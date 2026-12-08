@@ -10,6 +10,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
@@ -25,6 +26,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open Std.ExtHashMap
@@ -43,26 +45,11 @@ public theorem shl3_eq_mul8 (i : BitVec 64) : i <<< 3#64 = i * 8 := by
 
 public theorem bv64_and_mask8 (x : BitVec 64) :
     x &&& 0xfffffffffffffff8#64 = BitVec.ofNat 64 ((x.toNat / 8) * 8) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by decide : 0xfffffffffffffff8 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by have := x.isLt; omega : (x.toNat / 8) * 8 < 2 ^ 64)]
-  apply Nat.eq_of_testBit_eq
-  intro i; have h1 : (0xfffffffffffffff8 : Nat) = (2 ^ 61 - 1) <<< 3 := by decide
-  have h2 : (x.toNat / 8) * 8 = (x.toNat >>> 3) <<< 3 := by
-    simp [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-  rw [Nat.testBit_and, h1, h2, Nat.testBit_shiftLeft, Nat.testBit_shiftLeft,
-    Nat.testBit_two_pow_sub_one]
-  by_cases hi : i < 64
-  · by_cases h3 : 3 ≤ i
-    · have hsr : (x.toNat >>> 3).testBit (i - 3) = x.toNat.testBit i := by
-        rw [Nat.testBit_shiftRight, show 3 + (i - 3) = i by omega]
-      simp [h3, show i - 3 < 61 by omega, hsr]
-    · simp [h3]
-  · have hlt : x.toNat.testBit i = false :=
-      Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-    by_cases h3 : 3 ≤ i <;> simp [h3, show ¬(i - 3 < 61) by omega, hlt]
+  have h : x &&& 0xfffffffffffffff8#64 = (x >>> 3) <<< 3 := by c0_bv_bit_grind
+  rw [h]; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self x.toNat 8) x.isLt)]
 
 public theorem align8_bv_eq (sz : BitVec 64) (hsz : sz.toNat ≤ 268435448) :
     (sz + 7) &&& 18446744073709551608 = BitVec.ofNat 64 (align8 sz.toNat) := by
@@ -167,42 +154,19 @@ public theorem list_getD_set_self {α : Type} (xs : List α) {i : Nat} (v d : α
 
 public theorem list_take_set_append {α : Type _} (wb : List α) {len : Nat}
     (hlen : len < wb.length) (v : α) : (wb.set len v).take (len + 1) = wb.take len ++ [v] := by
-  apply List.ext_getElem
-  · simp; omega
-  · intro j hj1 hj2
-    have hlt : j < len + 1 := by
-      have : j < min (len + 1) (wb.set len v).length := by simpa [List.length_take] using hj1
-      omega
-    by_cases hjl : j = len
-    · subst hjl; rw [List.getElem_take, List.getElem_set_self]
-      have hlenT : (wb.take j).length = j := List.length_take_of_le (by omega)
-      rw [List.getElem_append_right (by omega)]; simp [hlenT]
-    · have hjlt : j < len := by omega
-      have hlenT : (wb.take len).length = len := List.length_take_of_le (by omega)
-      rw [List.getElem_take, List.getElem_set_ne (Ne.symm hjl)]
-      rw [List.getElem_append_left (by omega), List.getElem_take]
+  rw [List.take_succ_eq_append_getElem (by simp [hlen]),
+    LimbGrind.list_take_set_of_le wb len len v (Nat.le_refl _), List.getElem_set_self]
 
 public theorem cloMetaWord_nfix (a n : Nat) (ha : a < 65536) (hn : n < 65536) :
     ((cloMetaWord a n >>> 16) &&& 65535#64) = BitVec.ofNat 64 n := by
-  unfold cloMetaWord; apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq
-  intro i; have haM : a % 2 ^ 64 = a := Nat.mod_eq_of_lt (by omega)
-  have hnM : n % 2 ^ 64 = n := Nat.mod_eq_of_lt (by omega)
-  have h65 : (65535#64).toNat = 2 ^ 16 - 1 := rfl
-  simp only [BitVec.toNat_and, BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_shiftLeft,
-    BitVec.toNat_ofNat, h65, haM, hnM, Nat.testBit_and, Nat.testBit_shiftRight, Nat.testBit_or,
-    Nat.testBit_two_pow_sub_one, Nat.testBit_mod_two_pow]
-  by_cases hi : i < 16
-  · have hlt64 : 16 + i < 64 := by omega
-    have ha0 : a.testBit (16 + i) = false := Nat.testBit_lt_two_pow (by
-      calc a < 2 ^ 16 := ha
-        _ ≤ 2 ^ (16 + i) := Nat.pow_le_pow_right (by omega) (by omega))
-    have hge : 16 ≤ 16 + i := by omega
-    have hsub : 16 + i - 16 = i := by omega
-    simp [hi, hlt64, ha0, Nat.testBit_shiftLeft, hge, hsub]
-  · have hn0 : n.testBit i = false := Nat.testBit_lt_two_pow (by
-      calc n < 2 ^ 16 := hn
-        _ ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega))
-    simp [hi, hn0]
+  unfold cloMetaWord
+  have hba : (BitVec.ofNat 64 a).toNat < 65536 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ha
+  have hbn : (BitVec.ofNat 64 n).toNat < 65536 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hn
+  generalize BitVec.ofNat 64 a = ba at hba ⊢
+  generalize BitVec.ofNat 64 n = bn at hbn ⊢
+  c0_bv_bit_grind
 
 public theorem preservesMeta_trans {a b c : RtC0State}
     (h1 : b.PreservesMeta a) (h2 : c.PreservesMeta b) : c.PreservesMeta a :=
@@ -249,21 +213,10 @@ public theorem lcnfObjWf_withRc {o : LcnfObj} {rc' : BitVec 32}
 
 public theorem bv32_ofNat_and_hi_zero (rc : Nat) (hrc : rc < 2 ^ 32) (hi : BitVec 64)
     (hlo : (hi &&& 4294967295#64) = 0#64) : BitVec.ofNat 64 rc &&& hi = 0#64 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi64; rw [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-  by_cases hi32 : i < 32
-  · have hget := congrArg (fun bv : BitVec 64 => bv.getLsbD i) hlo
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero] at hget
-    have hmask : (4294967295#64).getLsbD i = true := by
-      rw [BitVec.getLsbD_ofNat, show (4294967295 : Nat) = 2 ^ 32 - 1 by decide,
-        Nat.testBit_two_pow_sub_one]
-      simp [hi64, hi32]
-    rw [hmask, Bool.and_true] at hget; rw [hget, Bool.and_false]
-  · have : (BitVec.ofNat 64 rc).getLsbD i = false := by
-      rw [BitVec.getLsbD_ofNat]; simp [hi64]
-      exact Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le hrc (Nat.pow_le_pow_right (by decide) (by omega)))
-    rw [this, Bool.false_and]
+  have hbrc : (BitVec.ofNat 64 rc).toNat < 2 ^ 32 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hrc
+  generalize BitVec.ofNat 64 rc = brc at hbrc ⊢
+  c0_bv_bit_grind
 
 public theorem obj_hi_lo_zero (o : LcnfObj)
     (hcs : o.csSz < 65536) (hoth : o.other < 256) (ht : o.tag < 256) :

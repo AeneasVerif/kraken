@@ -55,7 +55,7 @@ local macro "l4d_lets" : tactic => `(tactic| (
 
 /-! ## 1. Boxed (`n &&& 1 ≠ 0`) Path & Digit Fill Loops -/
 
-private theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8)
+public theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8)
     (hcap : FC.Later (cap ≤ strMaxCap)) (hfit : FC.Later (payload.length + 1 ≤ cap))
     (m : Mem 64)
     (hm : (cell64 r strHeaderWord ⋆

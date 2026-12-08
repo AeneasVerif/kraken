@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusInc
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # LCNF Perceus-Sound Simulation: `let_` Bind-Wrapper Lemmas (`PerceusLet2`)
@@ -27,6 +26,26 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section BindWrappers
+
+private theorem mem_localHandles_of_clean_owned {ctx : RcCtx} {envH : HValEnv}
+    (hnd : (ctx.vars.map RcVar.id).Nodup) (hclean : CleanVars ctx)
+    (pv0 : RcVar) (hpv0 : pv0 ∈ ctx.vars) (hno0 : pv0.noRc = false)
+    (hps0 : pv0.persistent = false) (hown0 : 0 < pv0.owned) (bp : BitVec 64)
+    (hbp : envH pv0.id = some (pv0.ty, .i64 bp))
+    (hev_bp : (bp &&& 1#64) = 0#64) : bp ∈ localHandles ctx envH := by
+  have hc := localHandles_count_eq_add hnd envH hpv0 bp
+  have hown0_ne : (pv0.owned == 0) = false := by simp; omega
+  have hvh : varHandles envH pv0 = List.replicate pv0.owned bp := by
+    simp [varHandles, hno0, hps0, (hclean pv0 hpv0).2.2.2.2, hown0_ne, hbp,
+      Word.toBV64?, Word.i64, hev_bp]
+  rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
+  simp only [beq_self_eq_true, ↓reduceIte]; omega
+
+private theorem backed_cons_fresh {objs : List LcnfObj} {roots : List (BitVec 64)}
+    (hwf_all : ∀ o ∈ objs, o.Wf) (newObj : LcnfObj) {bv : BitVec 64}
+    (hb : Backed objs roots bv) : Backed (newObj :: objs) roots bv :=
+  backed_mono_rc_pos (fun o ho _ => ⟨o, List.mem_cons_of_mem newObj ho, rfl, rfl, id,
+    fun h0 h => by rw [h] at h0; simp at h0⟩) hwf_all (fun _ hr => hr) hb
 
 public theorem bind_nonPtrFlag_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
@@ -61,34 +80,25 @@ public theorem bind_nonPtrFlag_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     owned := if (!ty.needsRc || false) = true then 0 else 1,
     excl := if (!ty.needsRc || false) = true then false else excl,
     resetTok := if (!ty.needsRc || false) = true then false else false }
-  have hpcb' : ParentChildBacked rf' σ.objs := by
-    apply parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
+  have hpcb' : ParentChildBacked rf' σ.objs :=
+    parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
       (v := vx) rfl rfl (roots := localHandles rf.ctx rf.envH)
-    · intro pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp
-      have hc := localHandles_count_eq_add hnd rf.envH hpv0 bp
-      have hrt0 : pv0.resetTok = false := (hclean pv0 hpv0).2.2.2.2
-      have hown0_ne : (pv0.owned == 0) = false := by simp; omega
-      have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
-        simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
-      rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
-      simp only [beq_self_eq_true, ↓reduceIte]; omega
-    · intro o ho howf _; exact ⟨o, ho, objDataEq_refl o howf, id⟩
-    · intro a ha; exact ha
+      (mem_localHandles_of_clean_owned hnd hclean)
+      (fun o ho howf _ => ⟨o, ho, objDataEq_refl o howf, id⟩) (fun _ ha => ha)
   have hsth' : SharedTargetsHeap rf' :=
-    sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun p hp => hp)
-  have hep' : EntryPres rf0 σ0 rf' σ := entryPres_bindNonPtr hnd hwf_all hfr (v := vx) rfl
-    (pv := pv) (fun hns => htag hns) hep
+    sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun _ hp => hp)
+  have hep' : EntryPres rf0 σ0 rf' σ :=
+    entryPres_bindNonPtr hnd hwf_all hfr (v := vx) rfl (pv := pv) htag hep
   have hsbp' : SharedBoolPreds (rf.ctx.put vx) := sharedBoolPreds_put_fresh hnd hsbp
     (fun p hp => (binderFreshOwned_mem_false hfr p hp).1)
-  have hsbv' := sharedBoolPreds_vars hsbp'
   have hexcl' : ExclCtorHeap rf' := by
     cases excl with
     | false => exact exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl (by simp [vx])
     | true =>
       exact exclCtorHeap_put_notCtor hnd hexcl (vx := vx) rfl
         (fun c fs sc h => absurd h (hexcl_pv rfl c fs sc))
-  have hshd' := shadowOk_put_same hnd hshd (vx := vx) rfl (pv := pv)
-  exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih, hep', hsbv', hsbp', hexcl', hshd'⟩
+  exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih, hep', sharedBoolPreds_vars hsbp', hsbp',
+    hexcl', shadowOk_put_same hnd hshd (vx := vx) rfl (pv := pv)⟩
 
 public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
@@ -148,59 +158,35 @@ public theorem bind_isShared_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     owned := if (!LcTy.uint8.needsRc || false) = true then 0 else 1,
     excl := if (!LcTy.uint8.needsRc || false) = true then false else false,
     resetTok := if (!LcTy.uint8.needsRc || false) = true then false else false }
-  have hpcb' : ParentChildBacked rf' σ.objs := by
-    have h1 : ParentChildBacked rf' σ.objs :=
-      parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
+  have hpcb' : ParentChildBacked rf' σ.objs := fun u hu hl hno_u hps hbr p hp bv_u hev hevn =>
+    parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
       (v := vx) rfl rfl (pv := PVal.bool b) (roots := localHandles rf.ctx rf.envH)
-      (fun pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp => by
-        have hc := localHandles_count_eq_add hnd rf.envH hpv0 bp
-        have hrt0 : pv0.resetTok = false := (hclean pv0 hpv0).2.2.2.2
-        have hown0_ne : (pv0.owned == 0) = false := by simp; omega
-        have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
-          simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
-        rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
-        simp only [beq_self_eq_true, ↓reduceIte]; omega)
-      (fun q hq hqwf _ => ⟨q, hq, objDataEq_refl q hqwf, id⟩)
-      (fun a ha => ha)
-    intro u hu hl hno_u hps hbr p hp bv_u hev hevn
-    exact h1 u hu hl hno_u hps hbr p hp bv_u hev hevn
-  have hxy_ne : y ≠ x := by
-    intro heq; subst heq
-    simp only [binderFreshOwned, Bool.and_eq_true, hgy, Bool.not_eq_true'] at hfr
-    rw [hylive] at hfr; simp at hfr
-  have hsth' : SharedTargetsHeap rf' := by
-    intro p hp vt hgt htno
-    change p ∈ (x, y) :: ctx1.sharedPreds at hp
-    rw [List.mem_cons] at hp
-    rcases hp with rfl | hp
+      (mem_localHandles_of_clean_owned hnd hclean)
+      (fun q hq hqwf _ => ⟨q, hq, objDataEq_refl q hqwf, id⟩) (fun _ ha => ha)
+      u hu hl hno_u hps hbr p hp bv_u hev hevn
+  have hxy_ne : y ≠ x := fun heq => by
+    subst heq; simp [binderFreshOwned, hgy, hylive] at hfr
+  have hsth' : SharedTargetsHeap rf' := fun p hp vt hgt htno => by
+    rcases List.mem_cons.mp hp with rfl | hp
     · have hgt1 : rf.ctx.get? y = some vt := by
-        have hget : ctx1.get? y = some vt := hgt
-        change (rf.ctx.put vx).get? y = some vt at hget
-        have hxid : vx.id = x := rfl
-        rw [RcCtx.put_get? hnd vx y, hxid] at hget
-        simp only [beq_false_of_ne hxy_ne, Bool.false_eq_true, ↓reduceIte] at hget
-        exact hget
+        change (rf.ctx.put vx).get? y = some vt at hgt
+        rwa [RcCtx.get?_put_ne hnd vx hxy_ne] at hgt
       rw [hgy] at hgt1; injection hgt1 with hvt; subst hvt
-      refine ⟨bv, by simp [rf', HValEnv.set, hxy_ne, hyh], ?_⟩
-      exact bv64_and1_eq_zero_of_mod8 (hoa ▸ (hwf_all o ho).2.1)
-    · have hsth1 : SharedTargetsHeap { rf' with ctx := ctx1 } :=
-        sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun q hq => hq)
-      exact hsth1 p hp vt hgt htno
-  have hep' : EntryPres rf0 σ0 rf' σ := by
-    have hep1 : EntryPres rf0 σ0 { rf' with ctx := ctx1 } σ :=
-      entryPres_bindNonPtr hnd hwf_all hfr (v := vx) rfl (pv := PVal.bool b)
-        (w := Word.i8 (if o.rc ≠ 1#32 then 1#8 else 0#8)) (fun h => absurd rfl h) hep
-    exact ⟨hep1.1, hep1.2.1, hep1.2.2⟩
+      exact ⟨bv, by simp [rf', HValEnv.set, hxy_ne, hyh],
+        bv64_and1_eq_zero_of_mod8 (hoa ▸ (hwf_all o ho).2.1)⟩
+    · exact (sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun _ hp => hp) :
+        SharedTargetsHeap { rf' with ctx := ctx1 }) p hp vt hgt htno
+  have hep1 : EntryPres rf0 σ0 { rf' with ctx := ctx1 } σ :=
+    entryPres_bindNonPtr hnd hwf_all hfr (v := vx) rfl (pv := PVal.bool b)
+      (w := Word.i8 (if o.rc ≠ 1#32 then 1#8 else 0#8)) (fun h => absurd rfl h) hep
   have hsbp' : SharedBoolPreds ctx' := sharedBoolPreds_bind_isShared hnd hfr hsbp (y := y)
-  have hsbv' := sharedBoolPreds_vars hsbp'
-  have hexcl' : ExclCtorHeap rf' := by
-    have h1 := exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl
-      (pv := PVal.bool b) (w := Word.i8 (if o.rc ≠ 1#32 then 1#8 else 0#8)) (by simp [vx])
-    exact fun v hv => h1 v hv
-  have hshd' : ShadowOk (sm.filter (fun e => e.1 != x)) ctx' (ρP.set x (PVal.bool b)) rf'.envP := by
-    have h1 := shadowOk_put_same hnd hshd (vx := vx) rfl (pv := PVal.bool b)
-    exact fun v hv => h1 v hv
-  exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih, hep', hsbv', hsbp', hexcl', hshd'⟩
+  have hexcl' : ExclCtorHeap rf' := fun v hv =>
+    exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl
+      (pv := PVal.bool b) (w := Word.i8 (if o.rc ≠ 1#32 then 1#8 else 0#8)) (by simp [vx]) v hv
+  have hshd' : ShadowOk (sm.filter (fun e => e.1 != x)) ctx' (ρP.set x (PVal.bool b)) rf'.envP :=
+    fun v hv => shadowOk_put_same hnd hshd (vx := vx) rfl (pv := PVal.bool b) v hv
+  exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih, ⟨hep1.1, hep1.2.1, hep1.2.2⟩,
+    sharedBoolPreds_vars hsbp', hsbp', hexcl', hshd'⟩
 
 public theorem bind_borrowed_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
@@ -394,14 +380,9 @@ public theorem box_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
       exact Or.inr ⟨rfl, newObj, List.mem_cons_self, rfl, hnew_wf, rfl, rfl, rfl⟩
     · exact bv64_and1_eq_zero_of_mod2 (by omega)
   have hfab := rcInv_fresh_alloc_bind hinv hclean hhih hres hrem hwr hnew_wf rfl hp_fr
-    hch_mem hno_self hrem_lb (by simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]) hbn (fun a ha => ha)
+    hch_mem hno_self hrem_lb (by simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]) hbn (fun _ ha => ha)
     (fun o ho hrc => by simp [newObj, LcnfObj.childFields])
-    (fun b hb =>
-      match hb with
-      | Or.inl ⟨q, hq, hqa, hqrc0⟩ => Or.inl ⟨q, List.mem_cons_of_mem newObj hq, hqa, hqrc0⟩
-      | Or.inr ⟨r, hr, hrr⟩ => Or.inr ⟨r, hr, nonPersistReach_mono_rc_pos
-          (fun o ho _ => ⟨o, List.mem_cons_of_mem newObj ho, rfl, rfl, id,
-            fun h0 h => by rw [h] at h0; simp at h0⟩) hwf_all hrr⟩)
+    (fun _ hb => backed_cons_fresh hwf_all newObj hb)
     hfr ty hty_nrc true hrep
   have hpo' : ParentsOwned ctx' := parentsOwned_bindOwned hnd hpo hfr ty true false false
   have hno' : NoRcCorrect ctx' := noRcCorrect_bindOwned hnd hno x ty true false false
@@ -411,38 +392,25 @@ public theorem box_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     owned := if (!ty.needsRc || false) = true then 0 else 1,
     excl := if (!ty.needsRc || false) = true then false else true,
     resetTok := if (!ty.needsRc || false) = true then false else false }
-  have hpcb' : ParentChildBacked rf' σ'.objs := by
-    apply parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
+  have hpcb' : ParentChildBacked rf' σ'.objs :=
+    parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
       (v := vx) rfl rfl (roots := localHandles rf.ctx rf.envH)
-    · intro pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp
-      have hc := localHandles_count_eq_add hnd rf.envH hpv0 bp
-      have hrt0 : pv0.resetTok = false := (hclean pv0 hpv0).2.2.2.2
-      have hown0_ne : (pv0.owned == 0) = false := by simp; omega
-      have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
-        simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
-      rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
-      simp only [beq_self_eq_true, ↓reduceIte]; omega
-    · intro o ho howf _; exact ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf, id⟩
-    · intro a ha
-      rcases ha with ⟨q, hq, hqa, hqrc0⟩ | ⟨r, hr, hrr⟩
-      · exact Or.inl ⟨q, List.mem_cons_of_mem newObj hq, hqa, hqrc0⟩
-      · exact Or.inr ⟨r, hr, nonPersistReach_mono_rc_pos
-          (fun o ho _ => ⟨o, List.mem_cons_of_mem newObj ho, rfl, rfl, id,
-            fun h0 h => by rw [h] at h0; simp at h0⟩) hwf_all hrr⟩
+      (mem_localHandles_of_clean_owned hnd hclean)
+      (fun o ho howf _ => ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf, id⟩)
+      (fun _ ha => backed_cons_fresh hwf_all newObj ha)
   have hsth' : SharedTargetsHeap rf' :=
-    sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun p hp => hp)
+    sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun _ hp => hp)
   have hep' : EntryPres rf0 σ0 rf' σ' :=
     entryPres_freshAlloc hnd hwf_all hwf_all hnew_wf rfl hp_fr
       (fun a _ _ => by simp [newObj, LcnfObj.childFields]) hmeta (v := vx) rfl
-      (pv := PVal.bits 64 bv) (fun a ha => ha) (fun _ => Nat.le_refl _) hep
+      (pv := PVal.bits 64 bv) (fun _ ha => ha) (fun _ => Nat.le_refl _) hep
   have hsbp' : SharedBoolPreds (rf.ctx.put vx) := sharedBoolPreds_put_fresh hnd hsbp
     (fun p hp => (binderFreshOwned_mem_false hfr p hp).1)
-  have hsbv' := sharedBoolPreds_vars hsbp'
   have hexcl' : ExclCtorHeap rf' := exclCtorHeap_put_notCtor hnd hexcl (vx := vx) rfl
     (fun _ _ _ h => by cases h)
-  have hshd' := shadowOk_put_same hnd hshd (vx := vx) rfl (pv := PVal.bits 64 bv)
-  exact ⟨hfab.1, hfab.2.1, hpo', hno', hpcb', hsth', hfab.2.2.1, hep', hsbv', hsbp',
-    hexcl', hshd', hfab.2.2.2.1⟩
+  exact ⟨hfab.1, hfab.2.1, hpo', hno', hpcb', hsth', hfab.2.2.1, hep',
+    sharedBoolPreds_vars hsbp', hsbp', hexcl',
+    shadowOk_put_same hnd hshd (vx := vx) rfl (pv := PVal.bits 64 bv), hfab.2.2.2.1⟩
 
 private theorem nonPersistRefs_eq_zero_of_all {objs : List LcnfObj} {a : BitVec 64}
     (h : ∀ q ∈ objs, q.rc ≠ 0#32 → ¬a ∈ q.childFields) : nonPersistRefs objs a = 0 := by
@@ -1085,21 +1053,12 @@ public theorem ctor_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
         rw [hc_vh, hnpre_y, heq_bvs]
         omega
   have hbk_frame :
-      ∀ bv, Backed σ.objs (frameHandles rf1) bv → Backed σ'.objs (frameHandles rf') bv := by
-    intro bv hbv
-    refine backed_mono_rc_pos ?_ hwf_all ?_ hbv
-    · intro o ho _
-      exact ⟨o, List.mem_cons_of_mem newObj ho, rfl, rfl, id,
-        fun h0 h => by rw [h] at h0; simp at h0⟩
-    · intro r hr
-      exact mem_frameHandles_put_fresh hnd1 hfr1 rfl hr
+      ∀ bv, Backed σ.objs (frameHandles rf1) bv → Backed σ'.objs (frameHandles rf') bv :=
+    fun _ hbv => backed_mono_roots (fun _ hr => mem_frameHandles_put_fresh hnd1 hfr1 rfl hr)
+      (backed_cons_fresh hwf_all newObj hbv)
   have hbk_ext : ∀ bv, Backed σ.objs (rf1.extH ++ rf1.ghostH) bv →
-      Backed σ'.objs (rf1.extH ++ rf1.ghostH) bv := by
-    intro bv hbv
-    refine backed_mono_rc_pos ?_ hwf_all (fun _ hr => hr) hbv
-    intro o ho _
-    exact ⟨o, List.mem_cons_of_mem newObj ho, rfl, rfl, id,
-      fun h0 h => by rw [h] at h0; simp at h0⟩
+      Backed σ'.objs (rf1.extH ++ rf1.ghostH) bv :=
+    fun _ hbv => backed_cons_fresh hwf_all newObj hbv
   have hspi' : SharedPredInv rf' σ'.objs :=
     sharedPredInv_ctor_alloc hinv hclean hpo ha hsh_as rfl hns_as hfr rfl hp_fr
       (newObj := newObj) rfl hnew_cf hbvs (Or.inl hvh_vx)
@@ -1108,22 +1067,14 @@ public theorem ctor_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     hvarX hhs' hbk_frame hbk_ext hspi'
   have hpo' : ParentsOwned ctx' := parentsOwned_bindOwned hnd1 hpo1 hfr1 ty true false false
   have hno' : NoRcCorrect ctx' := noRcCorrect_bindOwned hnd1 hno1 x ty true false false
-  have hpcb' : ParentChildBacked rf' σ'.objs := by
-    apply parentChildBacked_bindFreshOwned hnd1 hclean1 hwf_all hinv1.2.2.2.1 hpo1 hpcb1 hfr1
+  have hpcb' : ParentChildBacked rf' σ'.objs :=
+    parentChildBacked_bindFreshOwned hnd1 hclean1 hwf_all hinv1.2.2.2.1 hpo1 hpcb1 hfr1
       rfl rfl (roots := localHandles ctx1 rf.envH)
-    · intro pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp
-      have hc := localHandles_count_eq_add hnd1 rf.envH hpv0 bp
-      have hrt0 : pv0.resetTok = false := (hclean1 pv0 hpv0).2.2.2.2
-      have hown0_ne : (pv0.owned == 0) = false := by simp; omega
-      have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
-        dsimp only at hbp
-        simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
-      rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
-      simp only [beq_self_eq_true, ↓reduceIte]; omega
-    · intro o ho howf _; exact ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf, id⟩
-    · intro a ha_ext; exact hbk_ext a ha_ext
+      (mem_localHandles_of_clean_owned hnd1 hclean1)
+      (fun o ho howf _ => ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf, id⟩)
+      hbk_ext
   have hsth' : SharedTargetsHeap rf' :=
-    sharedTargetsHeap_put_fresh hnd1 hsth1 hfr1 rfl (fun q hq => hq)
+    sharedTargetsHeap_put_fresh hnd1 hsth1 hfr1 rfl (fun _ hq => hq)
   have hhih' : HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs :=
     fun a ha => let ⟨o, ho, hoa⟩ := hhih a ha; ⟨o, List.mem_cons_of_mem newObj ho, hoa⟩
   have hisol_cf : ∀ a, a ∈ rf0.extH ++ rf0.ghostH → IsolatedAddr a rf0 σ0.objs →
@@ -1299,21 +1250,13 @@ public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
   have hno' : NoRcCorrect ctx' := noRcCorrect_bindOwned hnd hno x ty false true false
   have hpcb' : ParentChildBacked rf' σ'.objs := by
     rw [hrf1_eq]
-    apply parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
+    exact parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
       (v := vx) rfl rfl (roots := localHandles rf.ctx rf.envH)
-    · intro pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp
-      have hc := localHandles_count_eq_add hnd rf.envH hpv0 bp
-      have hrt0 : pv0.resetTok = false := (hclean pv0 hpv0).2.2.2.2
-      have hown0_ne : (pv0.owned == 0) = false := by simp; omega
-      have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
-        simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
-      rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
-      simp only [beq_self_eq_true, ↓reduceIte]; omega
-    · intro o ho howf _; exact ⟨o, hmem_mono o ho, objDataEq_refl o howf, id⟩
-    · intro a ha; exact hback_step (rf.extH ++ rf.ghostH) a ha
+      (mem_localHandles_of_clean_owned hnd hclean)
+      (fun o ho howf _ => ⟨o, hmem_mono o ho, objDataEq_refl o howf, id⟩)
+      (fun a ha => hback_step (rf.extH ++ rf.ghostH) a ha)
   have hsth' : SharedTargetsHeap rf' := by
-    rw [hrf1_eq]
-    exact sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun q hq => hq)
+    rw [hrf1_eq]; exact sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun _ hq => hq)
   have hhih' : HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs :=
     fun a ha => let ⟨o, ho, hoa⟩ := hhih a ha; ⟨o, hmem_mono o ho, hoa⟩
   have hep_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' :=

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Logic.LimbGrind
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -13,6 +14,7 @@ public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import Lean.Elab.Command
 meta import Lean.Elab.Tactic
@@ -21,6 +23,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 
 /-!
 # Shared `LeanLCNF.Runtime` `[grind]`, `c0_record_bytes!`, and `FrameCalcExt` Pack (`Lib.GrindAttr`)
@@ -365,6 +368,50 @@ public theorem array64_split_at (a : BitVec 64) (xs : List (BitVec 64)) {k : Nat
       (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k)) (xs.drop k)) := by
   conv => lhs; rw [← List.take_append_drop k xs]
   rw [array64_append, List.length_take_of_le hk]
+
+public theorem bv64_8_mul_eq (x : BitVec 64) :
+    8#64 * x = BitVec.ofNat 64 (8 * x.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_mul_mod]
+
+public theorem bv64_ofNat_add (a b : Nat) :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, Nat.add_mod]
+
+public theorem bv64_add_ofNat (x : BitVec 64) (b : Nat) :
+    x + BitVec.ofNat 64 b = BitVec.ofNat 64 (x.toNat + b) := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, Nat.add_mod]
+
+public theorem bv64_sub_ofNat {x : BitVec 64} {c : Nat} (hle : c ≤ x.toNat) :
+    x - BitVec.ofNat 64 c = BitVec.ofNat 64 (x.toNat - c) := by
+  apply BitVec.eq_of_toNat_eq
+  have hc : c < 2 ^ 64 := Nat.lt_of_le_of_lt hle x.isLt
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc]; exact hle)),
+    BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc,
+    Nat.mod_eq_of_lt (by have := x.isLt; omega)]
+
+public theorem bv64_add_sub_ofNat {x y : BitVec 64} {c : Nat}
+    (hle : c ≤ x.toNat + y.toNat) (hlt : x.toNat + y.toNat < 2 ^ 64) :
+    x + y - BitVec.ofNat 64 c = BitVec.ofNat 64 (x.toNat + y.toNat - c) := by
+  have hxy : (x + y).toNat = x.toNat + y.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hlt]
+  rw [bv64_sub_ofNat (by rw [hxy]; exact hle), hxy]
+
+public theorem bv64_ofNat_sub {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
+  have hb : b < 2 ^ 64 := Nat.lt_of_le_of_lt hle ha
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt ha]
+      exact hle)),
+    BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt (by omega)]
+
+public theorem bv64_ptr_step8 (base : BitVec 64) (k : Nat) :
+    base + BitVec.ofNat 64 (8 * k) + 8#64 = base + BitVec.ofNat 64 (8 * (k + 1)) := by
+  rw [BitVec.add_assoc, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+    bv64_ofNat_add, show 8 * k + 8 = 8 * (k + 1) by omega]
 
 /-! ## 5. `c0_record_bytes!` Projections for `RtHdrRec` & `LcnfObj` / `Array` / `String` Headers -/
 

@@ -21,6 +21,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import Kraken.Separation
 
 /-!
@@ -33,6 +36,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
@@ -79,45 +83,24 @@ private theorem bv64_0_sub_1 : (0#64 : BitVec 64) - 1#64 = 0xffffffffffffffff#64
 
 private theorem mpzCanon_meta_shift {o : LcnfObj} (h : MpzCanon o) :
     o.mpzMeta >>> 32 = BitVec.ofNat 64 o.arrSize := by
-  have hcap : o.cap < 2 ^ 32 := by have := h.2.2.2.2.2.2.2.2; omega
-  have harr : o.arrSize < 2 ^ 32 := by
-    have := h.2.2.2.2.2.2.2.1; have := h.2.2.2.2.2.2.2.2; omega
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  have hm : o.mpzMeta = BitVec.ofNat 64 o.cap ||| (BitVec.ofNat 64 o.arrSize <<< 32) := rfl
-  rw [hm]
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
-    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
-  by_cases hi32 : i < 32
-  · have hcf : o.cap.testBit (32 + i) = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hcap (Nat.pow_le_pow_right (by decide) (by omega)))
-    simp [show i < 64 by omega, show 32 + i < 64 by omega, hcf]
-  · have haf : o.arrSize.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le harr (Nat.pow_le_pow_right (by decide) (by omega)))
-    have hnot : ¬(32 + i < 64) := by omega
-    by_cases hi64 : i < 64 <;> simp [hi64, haf, hnot]
+  unfold LcnfObj.mpzMeta
+  have hcap : (BitVec.ofNat 64 o.cap).toNat < 2 ^ 32 := by
+    have := h.2.2.2.2.2.2.2.2; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  have harr : (BitVec.ofNat 64 o.arrSize).toNat < 2 ^ 32 := by
+    have := h.2.2.2.2.2.2.2.1; have := h.2.2.2.2.2.2.2.2
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  generalize BitVec.ofNat 64 o.cap = bc at hcap ⊢
+  generalize BitVec.ofNat 64 o.arrSize = ba at harr ⊢
+  c0_bv_bit_grind
 
 private theorem list_take_succ_getElem {α : Type} (xs : List α) {k : Nat} (hk : k < xs.length) :
-    xs.take (k + 1) = xs.take k ++ [xs[k]] := by
-  induction xs generalizing k with
-  | nil => simp at hk
-  | cons x xs ih =>
-    cases k with
-    | zero => simp
-    | succ k =>
-      simp only [List.take_succ_cons, List.cons_append, List.getElem_cons_succ]
-      exact congrArg (x :: ·) (ih (by simp at hk; omega))
+    xs.take (k + 1) = xs.take k ++ [xs[k]] :=
+  List.take_succ_eq_append_getElem hk
 
 private theorem list_take_succ_set_self {α : Type} (xs : List α) {k : Nat}
     (hk : k < xs.length) (v : α) : (xs.set k v).take (k + 1) = xs.take k ++ [v] := by
-  induction xs generalizing k with
-  | nil => simp at hk
-  | cons x xs ih =>
-    cases k with
-    | zero => simp
-    | succ k =>
-      simp only [List.set_cons_succ, List.take_succ_cons, List.cons_append]
-      exact congrArg (x :: ·) (ih (by simp at hk; omega))
+  rw [List.take_succ_eq_append_getElem (by simp [hk]),
+    LimbGrind.list_take_set_of_le xs k k v (Nat.le_refl k), List.getElem_set_self]
 
 private theorem list_set_last_of_len {α : Type} (xs : List α) {n : Nat}
     (hlen : xs.length = n + 1) (v : α) : xs.set n v = xs.take n ++ [v] := by
@@ -206,58 +189,36 @@ private theorem mkMpzObj_mpzMeta (r : BitVec 64) (rc : BitVec 32) (limbs : List 
     (mkMpzObj r rc limbs).mpzMeta =
       BitVec.ofNat 64 limbs.length ||| (BitVec.ofNat 64 limbs.length <<< 32) := rfl
 
-private theorem bv64_odd_and1_toNat_mod2 {x : BitVec 64} (h : (x &&& 1#64) ≠ 0#64) :
-    x.toNat % 2 = 1 := by
-  have h1 : (x &&& 1#64).toNat ≠ 0 := fun hz => h (BitVec.eq_of_toNat_eq hz)
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod] at h1
-  omega
-
 private theorem bv64_eq_max_of_odd_shr1 {x : BitVec 64} (h : (x &&& 1#64) ≠ 0#64)
     (hs : x >>> 1 = 0x7fffffffffffffff#64) : x = 0xffffffffffffffff#64 := by
-  have hmod := bv64_odd_and1_toNat_mod2 h
-  have hdiv : x.toNat / 2 = 2 ^ 63 - 1 := by
-    have h1 := congrArg BitVec.toNat hs
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h1
-    simpa using h1
-  apply BitVec.eq_of_toNat_eq
-  change x.toNat = 2 ^ 64 - 1
-  omega
+  have h1 : (x &&& 1#64).toNat ≠ 0 := fun hz => h (BitVec.eq_of_toNat_eq hz)
+  have h2 := congrArg BitVec.toNat hs
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod] at h1
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+    show (0x7fffffffffffffff#64 : BitVec 64).toNat = 2 ^ 63 - 1 from rfl] at h2
+  apply BitVec.eq_of_toNat_eq; have := x.isLt
+  rw [show (0xffffffffffffffff#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl]; omega
 
 private theorem bv64_shr1_succ_lt_of_ne_max {x : BitVec 64}
     (h : (x &&& 1#64) ≠ 0#64) (hne : x ≠ 0xffffffffffffffff#64) :
     (x >>> 1).toNat + 1 < 2 ^ 63 := by
-  have hmod := bv64_odd_and1_toNat_mod2 h
-  have hlt : x.toNat < 2 ^ 64 - 1 := by
-    have hlt64 := x.isLt
-    have : x.toNat ≠ 2 ^ 64 - 1 := fun heq => hne (BitVec.eq_of_toNat_eq heq)
-    omega
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  simp only [Nat.pow_one]
-  omega
+  have h1 : (x &&& 1#64).toNat ≠ 0 := fun hz => h (BitVec.eq_of_toNat_eq hz)
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod] at h1
+  have : x.toNat ≠ 2 ^ 64 - 1 := fun heq => hne (BitVec.eq_of_toNat_eq heq)
+  have := x.isLt; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
 
 private theorem bv64_sext1_toNat : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
 
-private theorem bv64_ne_of_lt {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hlt : a < b) :
-    BitVec.ofNat 64 a ≠ BitVec.ofNat 64 b := by bv_omega
-
-private theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
-private theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 := by decide
-private theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 := by decide
-private theorem bv64_4_ne_0 : (4#64 : BitVec 64) ≠ 0#64 := by decide
-private theorem bv64_4_ne_1 : (4#64 : BitVec 64) ≠ 1#64 := by decide
-private theorem bv64_4_ne_2 : (4#64 : BitVec 64) ≠ 2#64 := by decide
-
-private theorem bv64_5_ne_0 : (5#64 : BitVec 64) ≠ 0#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_5_ne_1 : (5#64 : BitVec 64) ≠ 1#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_5_ne_2 : (5#64 : BitVec 64) ≠ 2#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_5_ne_4 : (5#64 : BitVec 64) ≠ 4#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
+private theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by c0_grind
+private theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 := by c0_grind
+private theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 := by c0_grind
+private theorem bv64_4_ne_0 : (4#64 : BitVec 64) ≠ 0#64 := by c0_grind
+private theorem bv64_4_ne_1 : (4#64 : BitVec 64) ≠ 1#64 := by c0_grind
+private theorem bv64_4_ne_2 : (4#64 : BitVec 64) ≠ 2#64 := by c0_grind
+private theorem bv64_5_ne_0 : (5#64 : BitVec 64) ≠ 0#64 := by c0_grind
+private theorem bv64_5_ne_1 : (5#64 : BitVec 64) ≠ 1#64 := by c0_grind
+private theorem bv64_5_ne_2 : (5#64 : BitVec 64) ≠ 2#64 := by c0_grind
+private theorem bv64_5_ne_4 : (5#64 : BitVec 64) ≠ 4#64 := by c0_grind
 
 private theorem strPosOpVal_op0 (bs : List UInt8) (idxV endV : BitVec 64) :
     strPosOpVal 0#64 bs idxV endV =
@@ -300,184 +261,30 @@ private theorem strPosOpVal_op5 (bs : List UInt8) (idxV endV : BitVec 64) :
 
 /-! ## 2. Named Sub-AST Projections for `lcnf_string_pos_op_body` -/
 
-private def posOp0Expr (s szV idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-              args := (Arg.var idxV, Arg.imm 1, ()) } fun p_4 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-              args := (Arg.var p_4.fst, Arg.imm 0, ()) } fun p_5 =>
-  Expr.jnz (Arg.var p_5.fst) (Expr.ret (Arg.imm 65, ()))
-    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_6 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                args := (Arg.var idxV, Arg.var p_6.fst, ()) } fun p_7 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool,
-                args := (Arg.var p_7.fst, Arg.var szV, ()) } fun p_8 =>
-    Expr.jnz (Arg.var p_8.fst) (Expr.ret (Arg.imm 65, ()))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var s, Arg.imm 32, ()) }
-        fun p =>
-      Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_utf8_decode_cp"
-        (Arg.var p.fst, Arg.var szV, Arg.var p_7.fst, ()) fun p =>
-      Expr.ret (Arg.var p.fst, ())))
+private c0_subexpr! posOp0Expr from lcnf_string_pos_op_body at
+  [letSkip 1, loadSkip 1, letSkip 2, jnzT]
 
-private def posOp1MpzCarryLoopExpr (nlV outV allOnesV : Val i64) :
-    Expr Val Cont [i64] :=
-  Expr.group (sig := [[]])
-    (fun _JsExit => Blocks.cons (fun _ => Expr.ret (Arg.var outV, ())) Blocks.nil)
-    fun JsExit =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
-                   args := (Arg.var allOnesV, Arg.imm 0, ()) } fun p_18 =>
-      Expr.jnz (Arg.var p_18.fst)
-        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var outV, Arg.imm 16, ()) } fun p_19 =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                     args := (Arg.imm 8, Arg.var nlV, ()) } fun p_20 =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var p_19.fst, Arg.var p_20.fst, ()) } fun p_21 =>
-        Expr.store (t := i64) (Arg.imm 1) (Arg.var p_21.fst) (Expr.jump JsExit.fst ()))
-        (Expr.jump JsExit.fst ())
+private c0_subexpr! posOp1MpzCarryLoopExpr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzT, letSkip 2, jnzT
+  , letSkip 1, loadSkip 1, letSkip 3, group, body 0, letSkip 1, jnzF, letSkip 1, callSkip 1
+  , group, body 0, letSkip 1, jnzF ]
 
-private def posOp1MpzLoop2Expr (idxV nlV outV allOnesV : Val i64) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i64]])
-    (fun Js2 =>
-      Blocks.cons
-        (fun p_16 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool,
-                      args := (Arg.var p_16.snd.fst, Arg.var nlV, ()) } fun p_17 =>
-          Expr.jnz (Arg.var p_17.fst)
-            (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var idxV, Arg.imm 16, ()) } fun p_18 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                         args := (Arg.imm 8, Arg.var p_16.snd.fst, ()) } fun p_19 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var p_18.fst, Arg.var p_19.fst, ()) } fun p_20 =>
-            Expr.load i64 (Arg.var p_20.fst) fun p_21 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var p_21, Arg.var p_16.fst, ()) } fun p_22 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var outV, Arg.imm 16, ()) } fun p_23 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                         args := (Arg.imm 8, Arg.var p_16.snd.fst, ()) } fun p_24 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var p_23.fst, Arg.var p_24.fst, ()) } fun p_25 =>
-            Expr.store (t := i64) (Arg.var p_22.fst) (Arg.var p_25.fst)
-              (Expr.group (sig := [[i64]])
-                (fun _Js3 =>
-                  Blocks.cons
-                    (fun p_26 =>
-                      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                   args := (Arg.var p_16.snd.fst, Arg.imm 1, ()) } fun p_27 =>
-                      Expr.jump Js2.fst (Arg.var p_26.fst, Arg.var p_27.fst, ()))
-                    Blocks.nil)
-                fun Js3 =>
-                  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
-                               args := (Arg.var p_22.fst, Arg.imm 0, ()) } fun p_26 =>
-                  Expr.jnz (Arg.var p_26.fst)
-                    (Expr.jump Js3.fst (Arg.imm 0, ()))
-                    (Expr.jump Js3.fst (Arg.var p_16.fst, ()))))
-            (posOp1MpzCarryLoopExpr nlV outV allOnesV))
-        Blocks.nil)
-    fun Js2 => Expr.jump Js2.fst (Arg.imm 1, Arg.imm 0, ())
+private c0_subexpr! posOp1MpzLoop2Expr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzT, letSkip 2, jnzT
+  , letSkip 1, loadSkip 1, letSkip 3, group, body 0, letSkip 1, jnzF, letSkip 1, callSkip 1 ]
 
-private def posOp1MpzExpr (rt idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var idxV, Arg.imm 8, ()) } fun p_7 =>
-  Expr.load i64 (Arg.var p_7.fst) fun p_8 =>
-  Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 32, ()) } fun p_9 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-              args := (Arg.var p_8, Arg.var p_9.fst, ()) } fun p_10 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
-              args := (Arg.imm 0, Arg.imm 1, ()) } fun p_11 =>
-  Expr.group (sig := [[i64, i64]])
-    (fun Js =>
-      Blocks.cons
-        (fun p_12 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool,
-                      args := (Arg.var p_12.snd.fst, Arg.var p_10.fst, ()) } fun p_13 =>
-          Expr.jnz (Arg.var p_13.fst)
-            (Expr.group (sig := [[i64]])
-              (fun _Js1 =>
-                Blocks.cons
-                  (fun p_14 =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var p_12.snd.fst, Arg.imm 1, ()) } fun p_15 =>
-                    Expr.jump Js.fst (Arg.var p_14.fst, Arg.var p_15.fst, ()))
-                  Blocks.nil)
-              (fun Js1 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var idxV, Arg.imm 16, ()) } fun p_14 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.imm 8, Arg.var p_12.snd.fst, ()) } fun p_15 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var p_14.fst, Arg.var p_15.fst, ()) } fun p_16 =>
-                Expr.load i64 (Arg.var p_16.fst) fun p_17 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
-                            args := (Arg.var p_17, Arg.var p_11.fst, ()) } fun p_18 =>
-                Expr.jnz (Arg.var p_18.fst)
-                  (Expr.jump Js1.fst (Arg.imm 0, ()))
-                  (Expr.jump Js1.fst (Arg.var p_12.fst, ()))))
-            (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var p_10.fst, Arg.var p_12.fst, ()) } fun p_14 =>
-            Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_alloc_mpz"
-              (Arg.var rt, Arg.var p_14.fst, Arg.var p_14.fst, ()) fun p_15 =>
-            posOp1MpzLoop2Expr idxV p_10.fst p_15.fst p_12.fst))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 1, Arg.imm 0, ())
+private c0_subexpr! posOp1MpzLoop1Expr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzT, letSkip 2, jnzT
+  , letSkip 1, loadSkip 1, letSkip 3 ]
 
-private def posOp1Expr (rt s szV idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-              args := (Arg.var idxV, Arg.imm 1, ()) } fun p_5 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-              args := (Arg.var p_5.fst, Arg.imm 0, ()) } fun p_6 =>
-  Expr.jnz (Arg.var p_6.fst) (posOp1MpzExpr rt idxV)
-    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_7 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                args := (Arg.var idxV, Arg.var p_7.fst, ()) } fun p_8 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool,
-                args := (Arg.var p_8.fst, Arg.var szV, ()) } fun p_9 =>
-    Expr.jnz (Arg.var p_9.fst)
-      (Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-                   args := (Arg.var p_8.fst, Arg.imm 9223372036854775807, ()) } fun p_10 =>
-      Expr.jnz (Arg.var p_10.fst)
-        (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_alloc_mpz"
-          (Arg.var rt, Arg.imm 1, Arg.imm 1, ()) fun p_11 =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var p_11.fst, Arg.imm 16, ()) } fun p_12 =>
-        Expr.store (t := i64) (Arg.imm 9223372036854775808) (Arg.var p_12.fst)
-          (Expr.ret (Arg.var p_11.fst, ())))
-        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var p_8.fst, Arg.imm 1, ()) } fun p_11 =>
-        Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_12 =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.shl i64,
-                     args := (Arg.var p_11.fst, Arg.var p_12.fst, ()) } fun p_13 =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.or i64,
-                     args := (Arg.var p_13.fst, Arg.imm 1, ()) } fun p_14 =>
-        Expr.ret (Arg.var p_14.fst, ())))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var s, Arg.imm 32, ()) }
-        fun p =>
-      Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_utf8_decode_step"
-        (Arg.var p.fst, Arg.var szV, Arg.var p_8.fst, ()) fun p =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p_8.fst, Arg.var p.fst, ()) } fun p =>
-      Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_10 =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.shl i64,
-                  args := (Arg.var p.fst, Arg.var p_10.fst, ()) } fun p =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.or i64,
-                  args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
-      Expr.ret (Arg.var p.fst, ())))
+private c0_subexpr! posOp1MpzExpr from lcnf_string_pos_op_body at
+  [letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzT, letSkip 2, jnzT]
 
-private def posOp2Expr (szV idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-              args := (Arg.var idxV, Arg.imm 1, ()) } fun p_6 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-              args := (Arg.var p_6.fst, Arg.imm 0, ()) } fun p_7 =>
-  Expr.jnz (Arg.var p_7.fst) (Expr.ret (Arg.imm 1, ()))
-    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_8 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                args := (Arg.var idxV, Arg.var p_8.fst, ()) } fun p =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool,
-                args := (Arg.var p.fst, Arg.var szV, ()) } fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 1, ())) (Expr.ret (Arg.imm 0, ())))
+private c0_subexpr! posOp1Expr from lcnf_string_pos_op_body at
+  [letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzT]
+
+private c0_subexpr! posOp2Expr from lcnf_string_pos_op_body at
+  [letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzT]
 
 private def posOp3ClampExpr (v szV : Val i64)
     (k : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
@@ -524,146 +331,24 @@ private def posOp3CountLoopExpr (s bV eV : Val i64)
         Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.var bV, ())
 
-private def posOp3SliceExpr (rt s bV eV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool,
-              args := (Arg.var bV, Arg.var eV, ()) } fun p_9 =>
-  Expr.jnz (Arg.var p_9.fst)
-    (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "r2b_str_alloc_cap"
-      (Arg.var rt, Arg.imm 1, Arg.imm 0, Arg.imm 0, ()) fun p =>
-    Expr.ret (Arg.var p.fst, ()))
-    (Expr.let_
-      { sig := [i64, i64], code := OpCode.sub i64, args := (Arg.var eV, Arg.var bV, ()) }
-      fun p_10 =>
-    posOp3CountLoopExpr s bV eV fun p_11 =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p_10.fst, Arg.imm 1, ()) } fun p_13 =>
-      Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "r2b_str_alloc_cap"
-        (Arg.var rt, Arg.var p_13.fst, Arg.var p_10.fst, Arg.var p_11.fst, ()) fun p_14 =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p_14.fst, Arg.imm 32, ()) } fun p_15 =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var s, Arg.imm 32, ()) } fun p =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p.fst, Arg.var bV, ()) } fun p =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "r2_mem_copy_bytes"
-        (Arg.var p_15.fst, Arg.var p.fst, Arg.var p_10.fst, ()) fun _ =>
-      Expr.ret (Arg.var p_14.fst, ()))
+private c0_subexpr! posOp3SliceExpr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzT
+  , group, body 0, group, body 0, group, body 0 ]
 
-private def posOp3AdjustExpr (s szV bV eV : Val i64)
-    (k : Val i64 → Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i64]])
-    (fun _Js => Blocks.cons (fun p => k p.fst p.snd.fst) Blocks.nil)
-    fun Js =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool,
-                args := (Arg.var bV, Arg.var eV, ()) } fun p_8 =>
-    Expr.jnz (Arg.var p_8.fst)
-      (Expr.group (sig := [[i64, i64]])
-        (fun _Js1 =>
-          Blocks.cons (fun p => Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ()))
-            Blocks.nil)
-        fun Js1 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var s, Arg.imm 32, ()) }
-          fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p.fst, Arg.var bV, ()) }
-          fun p =>
-        Expr.load i8 (Arg.var p.fst) fun ld =>
-        Expr.let_ { sig := [i8], code := OpCode.zext 8 64, args := (Arg.var ld, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.and i64, args := (Arg.var p.fst, Arg.imm 192, ()) }
-          fun p =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-                    args := (Arg.var p.fst, Arg.imm 128, ()) } fun p =>
-        Expr.jnz (Arg.var p.fst)
-          (Expr.jump Js1.fst (Arg.var szV, Arg.var eV, ()))
-          (Expr.group (sig := [[i64]])
-            (fun _Js2 =>
-              Blocks.cons (fun p => Expr.jump Js1.fst (Arg.var bV, Arg.var p.fst, ())) Blocks.nil)
-            fun Js2 =>
-            Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool,
-                        args := (Arg.var eV, Arg.var szV, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.group (sig := [[i64]])
-                (fun _Js3 =>
-                  Blocks.cons (fun p => Expr.jump Js2.fst (Arg.var p.fst, ())) Blocks.nil)
-                fun Js3 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var s, Arg.imm 32, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p.fst, Arg.var eV, ()) } fun p =>
-                Expr.load i8 (Arg.var p.fst) fun ld =>
-                Expr.let_
-                  { sig := [i8], code := OpCode.zext 8 64, args := (Arg.var ld, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.and i64,
-                    args := (Arg.var p.fst, Arg.imm 192, ()) } fun p =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-                            args := (Arg.var p.fst, Arg.imm 128, ()) } fun p =>
-                Expr.jnz (Arg.var p.fst)
-                  (Expr.jump Js3.fst (Arg.var szV, ()))
-                  (Expr.jump Js3.fst (Arg.var eV, ())))
-              (Expr.jump Js2.fst (Arg.var eV, ()))))
-      (Expr.jump Js.fst (Arg.var bV, Arg.var eV, ()))
+private c0_subexpr! posOp3AfterClampsExpr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzT
+  , group, body 0, group, body 0 ]
 
-private def posOp3Expr (rt s szV idxV endV : Val i64) : Expr Val Cont [i64] :=
-  posOp3ClampExpr idxV szV fun bV =>
-    posOp3ClampExpr endV szV fun eV =>
-      posOp3AdjustExpr s szV bV eV fun bV' eV' =>
-        posOp3SliceExpr rt s bV' eV'
+private c0_subexpr! posOp3Expr from lcnf_string_pos_op_body at
+  [letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzT]
 
-private def posOp4Expr (s szV idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-              args := (Arg.var idxV, Arg.imm 1, ()) } fun p_8 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-              args := (Arg.var p_8.fst, Arg.imm 0, ()) } fun p_9 =>
-  Expr.jnz (Arg.var p_9.fst) (Expr.ret (Arg.imm 0, ()))
-    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_10 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                args := (Arg.var idxV, Arg.var p_10.fst, ()) } fun p_11 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool,
-                args := (Arg.var p_11.fst, Arg.var szV, ()) } fun p_12 =>
-    Expr.jnz (Arg.var p_12.fst) (Expr.ret (Arg.imm 0, ()))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var s, Arg.imm 32, ()) }
-        fun p =>
-      Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p.fst, Arg.var p_11.fst, ()) } fun p =>
-      Expr.load i8 (Arg.var p.fst) fun ld =>
-      Expr.let_ { sig := [i8], code := OpCode.zext 8 64, args := (Arg.var ld, ()) } fun p =>
-      Expr.ret (Arg.var p.fst, ())))
+private c0_subexpr! posOp4Expr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzF
+  , letSkip 1, jnzF, letSkip 1, jnzT ]
 
-private def posOp5Expr (s szV idxV : Val i64) : Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-              args := (Arg.var idxV, Arg.imm 1, ()) } fun p_9 =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-              args := (Arg.var p_9.fst, Arg.imm 0, ()) } fun p_10 =>
-  Expr.jnz (Arg.var p_10.fst) (Expr.ret (Arg.imm 0, ()))
-    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_11 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                args := (Arg.var idxV, Arg.var p_11.fst, ()) } fun p_12 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool,
-                args := (Arg.var p_12.fst, Arg.var szV, ()) } fun p_13 =>
-    Expr.jnz (Arg.var p_13.fst) (Expr.ret (Arg.imm 0, ()))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool,
-          args := (Arg.var p_12.fst, Arg.var szV, ()) }
-        fun p_14 =>
-      Expr.jnz (Arg.var p_14.fst) (Expr.ret (Arg.imm 1, ()))
-        (Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var s, Arg.imm 32, ()) }
-          fun p =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p.fst, Arg.var p_12.fst, ()) } fun p =>
-        Expr.load i8 (Arg.var p.fst) fun ld =>
-        Expr.let_ { sig := [i8], code := OpCode.zext 8 64, args := (Arg.var ld, ()) } fun p =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-                    args := (Arg.var p.fst, Arg.imm 192, ()) } fun p =>
-        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
-                    args := (Arg.var p.fst, Arg.imm 128, ()) } fun p =>
-        Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 1, ())) (Expr.ret (Arg.imm 0, ())))))
+private c0_subexpr! posOp5Expr from lcnf_string_pos_op_body at
+  [ letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 1, jnzF, letSkip 1, jnzF
+  , letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzT ]
 
 /-! ## 3. Per-Opcode and Slice-Phase WP Helpers -/
 
@@ -676,19 +361,15 @@ private theorem lcnf_string_pos_op0_wp {Γ : Env}
     (hm : (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m)
     (hPost : ∀ m', (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
       Q (strPosOpVal 0#64 (strPayload sObj) idxV endV, ()) m') :
-    wp Γ Q X (posOp0Expr sObj.addr (BitVec.ofNat 64 (strPayload sObj).length) idxV) m := by
+    wp Γ Q X (posOp0Expr sObj.addr idxV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by
-    rw [← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      ← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      Std.ExtHashMap.sep_comm (lcnfObjMem sObj) (rtC0Inv rt st)]
-    exact hm
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
-  dsimp only [posOp0Expr]
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon
+    (R := rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) (sep_cast hm (by ac_rfl))
+  unfold posOp0Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
@@ -721,45 +402,22 @@ private theorem lcnf_string_pos_op0_wp {Γ : Env}
       rwa [strPosOpVal_op0, ite_eq_right ha1, ite_eq_left hlt] at hsp
 
 private theorem posOp1_mpz_loop1_wp {Γ : Env}
-    {iObj : LcnfObj} {xs : List (BitVec 64)} {Rest : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {kCont : Val i64 → Expr Val Cont [i64]}
+    {rt : BitVec 64} {iObj : LcnfObj} {xs : List (BitVec 64)} {Rest : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
     (hcanon : MpzCanon iObj) (hxs : xs = iObj.limbs.take iObj.arrSize)
     (hm : (array64 (iObj.addr + 16#64) iObj.limbs ⋆ Rest) m)
-    (hk : wp Γ Q X (kCont (if xs.all (· == 0xffffffffffffffff#64) then 1#64 else 0#64)) m) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64, i64]])
-        (fun Js =>
-          Blocks.cons
-            (fun p_12 =>
-              Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool,
-                          args := (Arg.var p_12.snd.fst,
-                                   Arg.var (BitVec.ofNat 64 iObj.arrSize), ()) } fun p_13 =>
-              Expr.jnz (Arg.var p_13.fst)
-                (Expr.group (sig := [[i64]])
-                  (fun _Js1 =>
-                    Blocks.cons
-                      (fun p_14 =>
-                        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var p_12.snd.fst, Arg.imm 1, ()) } fun p_15 =>
-                        Expr.jump Js.fst (Arg.var p_14.fst, Arg.var p_15.fst, ()))
-                      Blocks.nil)
-                  (fun Js1 =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var iObj.addr, Arg.imm 16, ()) } fun p_14 =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                args := (Arg.imm 8, Arg.var p_12.snd.fst, ()) } fun p_15 =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var p_14.fst, Arg.var p_15.fst, ()) } fun p_16 =>
-                    Expr.load i64 (Arg.var p_16.fst) fun p_17 =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
-                                args := (Arg.var p_17, Arg.var 0xffffffffffffffff#64, ()) }
-                      fun p_18 =>
-                    Expr.jnz (Arg.var p_18.fst)
-                      (Expr.jump Js1.fst (Arg.imm 0, ()))
-                      (Expr.jump Js1.fst (Arg.var p_12.fst, ()))))
-                (kCont p_12.fst))
-            Blocks.nil)
-        fun Js => Expr.jump Js.fst (Arg.imm 1, Arg.imm 0, ())) m := by
+    (hk :
+      let ao := if xs.all (· == 0xffffffffffffffff#64) then 1#64 else 0#64
+      wp Γ Q X
+        (Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64
+            args := (Arg.var (BitVec.ofNat 64 iObj.arrSize), Arg.var ao, ()) } fun p_14 =>
+        Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_alloc_mpz"
+          (Arg.var rt, Arg.var p_14.fst, Arg.var p_14.fst, ()) fun p_15 =>
+        posOp1MpzLoop2Expr iObj.addr (BitVec.ofNat 64 iObj.arrSize) ao p_15.fst) m) :
+    wp Γ Q X (posOp1MpzLoop1Expr rt iObj.addr (BitVec.ofNat 64 iObj.arrSize)
+      0xffffffffffffffff#64) m := by
+  unfold posOp1MpzLoop1Expr
   have hnlMax := hcanon.2.2.2.2.2.2.2.2
   have hnlLeCap := hcanon.2.2.2.2.2.2.2.1
   have hcapLen := hcanon.2.2.2.2.2.2.1
@@ -862,8 +520,8 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
           lcnfHeap (objs.eraseIdx k) ⋆ lcnfObjMem sObj ⋆ R))) m' →
       Q (out, ()) m') :
     wp Γ Q X
-      (posOp1MpzLoop2Expr iObj.addr (BitVec.ofNat 64 iObj.arrSize) out
-        (if xs.all (· == 0xffffffffffffffff#64) then 1#64 else 0#64)) m := by
+      (posOp1MpzLoop2Expr iObj.addr (BitVec.ofNat 64 iObj.arrSize)
+        (if xs.all (· == 0xffffffffffffffff#64) then 1#64 else 0#64) out) m := by
   let _ := hleMax
   have hnlMax := hcanon.2.2.2.2.2.2.2.2
   have hnlLeCap := hcanon.2.2.2.2.2.2.2.1
@@ -876,7 +534,7 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
   have hnewLenEq : (mpzLimbsSucc xs).length =
       if xs.all (· == 0xffffffffffffffff#64) then iObj.arrSize + 1 else iObj.arrSize := by
     rw [mpzLimbsSucc_length, hxsLen]
-  dsimp only [posOp1MpzLoop2Expr]
+  unfold posOp1MpzLoop2Expr
   refine FC.Ext.wp_loop_inv
     (fun (ps : Tup Val [i64, i64]) mL =>
       ∃ (outXs : List (BitVec 64)) (j : Nat),
@@ -999,7 +657,6 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
       have hsucc := (mpzLimbsSucc_eq_aux xs).1
       have htakeOut : (mpzLimbsSuccAux 1#64 xs).1 = outXs.take iObj.arrSize := by
         rw [hAux]
-      dsimp only [posOp1MpzCarryLoopExpr]
       refine wp_join_group (P := fun _ mE => ∃ outXsF, outXsF = mpzLimbsSucc xs ∧
         (array64 (out + 16#64) outXsF ⋆ (array64 (iObj.addr + 16#64) iObj.limbs ⋆
           (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆
@@ -1081,7 +738,7 @@ private theorem posOp1_mpz_wp {Γ : Env}
     dsimp only [newLimbs]; rw [mpzLimbsSucc_length, hxsLen]
   have hnewLt64 : newLimbs.length < 2 ^ 64 := by rw [hnewLenEq]; split <;> omega
   have hnl64 : iObj.arrSize < 2 ^ 64 := by omega
-  dsimp only [posOp1MpzExpr]
+  unfold posOp1MpzExpr
   r2b_lets
   have hldMeta := loadVal_cell64 (a := iObj.addr + 8#64) hmI
   refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ iObj.mpzMeta
@@ -1092,15 +749,8 @@ private theorem posOp1_mpz_wp {Γ : Env}
   have hsh : iObj.mpzMeta >>> 32 = BitVec.ofNat 64 iObj.arrSize :=
     mpzCanon_meta_shift hiCanon
   rw [show (0 : BitVec 64) - 1 = 0xffffffffffffffff#64 from bv64_0_sub_1, hsh]
-  refine posOp1_mpz_loop1_wp
-    (kCont := fun allOnes =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64
-          args := (Arg.var (BitVec.ofNat 64 iObj.arrSize), Arg.var allOnes, ()) } fun p_14 =>
-      Expr.call (as := [i64, i64, i64]) (bs := [i64]) "r2b_alloc_mpz"
-        (Arg.var rt, Arg.var p_14.fst, Arg.var p_14.fst, ()) fun p_15 =>
-      posOp1MpzLoop2Expr iObj.addr (BitVec.ofNat 64 iObj.arrSize) p_15.fst allOnes)
-    hiCanon rfl hmArr ?_
+  refine posOp1_mpz_loop1_wp hiCanon rfl hmArr ?_
+  dsimp only
   r2b_lets
   have haddEq :
       BitVec.ofNat 64 iObj.arrSize +
@@ -1128,88 +778,37 @@ private theorem posOp1_mpz_wp {Γ : Env}
     r2b_call hr2b_alloc_mpz
     dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
     rw [hnewTo, ite_eq_left ⟨Nat.le_refl _, hsmall⟩]
-    refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed,
-      (by rw [← Std.ExtHashMap.sep_assoc (rtC0Inv rt st),
-        ← Std.ExtHashMap.sep_assoc (rtC0Inv rt st)]; exact hm),
+    refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed, sep_cast hm (by ac_rfl),
       fun out st1 m1 hout0 hout8 hpr1 hrem1 _ hm1 => ?_⟩
-    rw [Std.ExtHashMap.sep_comm
-        ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-        (region (out + 16#64) (8 * newLimbs.length)),
-      Std.ExtHashMap.sep_assoc (region (out + 16#64) (8 * newLimbs.length))] at hm1
+    generalize hmW :
+      (BitVec.ofNat 64 newLimbs.length ||| (BitVec.ofNat 64 newLimbs.length <<< 32)) = mW at hm1
     obtain ⟨outXs0, houtXs0Len, hmOutArr⟩ :=
-      region_to_array64_sep (a := out + 16#64) (n := newLimbs.length) (by omega) hm1
+      region_to_array64_sep (a := out + 16#64) (n := newLimbs.length)
+        (R := rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) mW ⋆
+          lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R)
+        (by omega) (sep_cast hm1 (by ac_rfl))
     have hmLoop2 : (array64 (out + 16#64) outXs0 ⋆ (array64 (iObj.addr + 16#64) iObj.limbs ⋆
-        (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆
-          cell64 (out + 8#64)
-            (BitVec.ofNat 64 newLimbs.length ||| (BitVec.ofNat 64 newLimbs.length <<< 32)) ⋆
+        (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) mW ⋆
           cell64 iObj.addr iObj.header ⋆ cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆
           lcnfHeap (objs.eraseIdx k) ⋆ lcnfObjMem sObj ⋆ R))) m1 := by
-      refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hm' => ?_) hmOutArr
-      rw [hfocus, r2b_lcnfObjMem_mpz_eq hiTag,
-        Std.ExtHashMap.sep_comm
-          (cell64 iObj.addr iObj.header ⋆ cell64 (iObj.addr + 8#64) iObj.mpzMeta)
-          (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_assoc (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_comm_l (lcnfObjMem sObj) (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_assoc (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_comm_l _ (array64 (iObj.addr + 16#64) iObj.limbs)] at hm'
-      refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m'' hm'' => ?_) hm'
-      rw [← Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _),
-        Std.ExtHashMap.sep_comm (lcnfObjMem sObj),
-        ← Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _),
-        ← Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _),
-        ← Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-          (cell64 iObj.addr iObj.header) (cell64 (iObj.addr + 8#64) iObj.mpzMeta)] at hm''
-      exact hm''
+      rw [hfocus, r2b_lcnfObjMem_mpz_eq hiTag] at hmOutArr
+      exact sep_cast hmOutArr (by ac_rfl)
+    subst hmW
     refine posOp1_mpz_loop2_wp hiCanon rfl hsmall houtXs0Len hmLoop2 fun outXs m2 houtEq hm2 => ?_
     have hcanonOut : MpzCanon (mkMpzObj out 1#32 newLimbs) :=
       mkMpzObj_canon hout0 hout8 hsmall
     have hmemOut : (rtC0Inv rt st1 ⋆ lcnfObjMem (mkMpzObj out 1#32 newLimbs) ⋆
         lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m2 := by
-      rw [houtEq, ← Std.ExtHashMap.sep_assoc (array64 (iObj.addr + 16#64) iObj.limbs),
-        ← Std.ExtHashMap.sep_assoc (array64 (out + 16#64) newLimbs)] at hm2
-      refine Std.ExtHashMap.sep_mono (fun m' hm' => ?_) (fun _ h => h) hm2
-      rw [← Std.ExtHashMap.sep_assoc (array64 (iObj.addr + 16#64) iObj.limbs),
-        ← Std.ExtHashMap.sep_assoc (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_comm (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_assoc
-          (((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _) ⋆
-            cell64 iObj.addr iObj.header)
-          (cell64 (iObj.addr + 8#64) iObj.mpzMeta) (array64 (iObj.addr + 16#64) iObj.limbs),
-        Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-          (cell64 iObj.addr iObj.header)
-          (cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆ array64 (iObj.addr + 16#64) iObj.limbs),
-        ← Std.ExtHashMap.sep_assoc (cell64 iObj.addr iObj.header)
-          (cell64 (iObj.addr + 8#64) iObj.mpzMeta) (array64 (iObj.addr + 16#64) iObj.limbs),
-        ← r2b_lcnfObjMem_mpz_eq hiTag,
-        Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-          (lcnfObjMem iObj) (lcnfHeap (objs.eraseIdx k)),
-        ← hfocus,
-        Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-          (lcnfHeap objs) (lcnfObjMem sObj),
-        Std.ExtHashMap.sep_comm (lcnfHeap objs) (lcnfObjMem sObj),
-        ← Std.ExtHashMap.sep_assoc
-          ((rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord) ⋆ cell64 (out + 8#64) _)
-          (lcnfObjMem sObj) (lcnfHeap objs),
-        ← Std.ExtHashMap.sep_assoc (array64 (out + 16#64) newLimbs),
-        ← Std.ExtHashMap.sep_assoc (array64 (out + 16#64) newLimbs),
-        Std.ExtHashMap.sep_comm (array64 (out + 16#64) newLimbs),
-        Std.ExtHashMap.sep_assoc (rtC0Inv rt st1 ⋆ cell64 out mpzHeaderWord)
-          (cell64 (out + 8#64) _) (array64 (out + 16#64) newLimbs),
-        Std.ExtHashMap.sep_assoc (rtC0Inv rt st1) (cell64 out mpzHeaderWord),
-        ← Std.ExtHashMap.sep_assoc (cell64 out mpzHeaderWord) (cell64 (out + 8#64) _)
-          (array64 (out + 16#64) newLimbs),
-        ← mkMpzObj_header_eq (r := out) (limbs := newLimbs),
-        ← mkMpzObj_mpzMeta (r := out) (rc := 1#32) (limbs := newLimbs)] at hm'
-      rw [r2b_lcnfObjMem_mpz_eq (o := mkMpzObj out 1#32 newLimbs) rfl]
-      exact hm'
+      rw [r2b_lcnfObjMem_mpz_eq (o := mkMpzObj out 1#32 newLimbs) rfl,
+        mkMpzObj_header_eq, hfocus, r2b_lcnfObjMem_mpz_eq hiTag]
+      rw [houtEq, ← mkMpzObj_mpzMeta out 1#32 newLimbs] at hm2
+      change (rtC0Inv rt st1 ⋆
+        (cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) (mkMpzObj out 1#32 newLimbs).mpzMeta ⋆
+          array64 (out + 16#64) newLimbs) ⋆
+        lcnfObjMem sObj ⋆
+        ((cell64 iObj.addr iObj.header ⋆ cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆
+          array64 (iObj.addr + 16#64) iObj.limbs) ⋆ lcnfHeap (objs.eraseIdx k)) ⋆ R) m2
+      exact sep_cast hm2 (by ac_rfl)
     exact hkpost out st1 m2 hout0 hout8 hpr1 hrem1 hcanonOut hmemOut
 
 private theorem lcnf_string_pos_op1_wp {Γ : Env}
@@ -1230,18 +829,14 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
       else
         ∀ m', (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
           Q (strPosOpVal 1#64 (strPayload sObj) idxV endV, ()) m') :
-    wp Γ Q X (posOp1Expr rt sObj.addr (BitVec.ofNat 64 (strPayload sObj).length) idxV) m := by
+    wp Γ Q X (posOp1Expr rt sObj.addr idxV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by
-    rw [← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      ← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      Std.ExtHashMap.sep_comm (lcnfObjMem sObj) (rtC0Inv rt st)]
-    exact hm
-  dsimp only [posOp1Expr]
+  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := sep_cast hm (by ac_rfl)
+  unfold posOp1Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
@@ -1377,11 +972,11 @@ private theorem lcnf_string_pos_op2_wp {Γ : Env}
     (hm : (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m)
     (hPost : ∀ m', (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
       Q (strPosOpVal 2#64 (strPayload sObj) idxV endV, ()) m') :
-    wp Γ Q X (posOp2Expr (BitVec.ofNat 64 (strPayload sObj).length) idxV) m := by
+    wp Γ Q X (posOp2Expr idxV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
-  dsimp only [posOp2Expr]
+  unfold posOp2Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
@@ -1781,17 +1376,18 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
   exact hpostK dst st1 m2 hdst0 hdst8 hpr1 hrem1 hcanR hmR
 
 private theorem posOp3_adjust_wp {Γ : Env}
-    {sObj : LcnfObj} {idxV endV : BitVec 64} {Rest : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {k : Val i64 → Val i64 → Expr Val Cont [i64]}
+    {rt : BitVec 64} {sObj : LcnfObj} {idxV endV : BitVec 64} {Rest : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
     (hcanon : StrCanon sObj)
     (hmExp : (bytes (sObj.addr + 32#64) (strPayload sObj) ⋆ Rest) m)
     (hk : wp Γ Q X
-      (k (BitVec.ofNat 64 (strPosExtractRange (strPayload sObj) idxV endV).1)
+      (posOp3SliceExpr rt sObj.addr
+        (BitVec.ofNat 64 (strPosExtractRange (strPayload sObj) idxV endV).1)
         (BitVec.ofNat 64 (strPosExtractRange (strPayload sObj) idxV endV).2)) m) :
     wp Γ Q X
-      (posOp3AdjustExpr sObj.addr (BitVec.ofNat 64 (strPayload sObj).length)
+      (posOp3AfterClampsExpr rt sObj.addr (BitVec.ofNat 64 (strPayload sObj).length)
         (BitVec.ofNat 64 (strPosClamp idxV (strPayload sObj).length))
-        (BitVec.ofNat 64 (strPosClamp endV (strPayload sObj).length)) k) m := by
+        (BitVec.ofNat 64 (strPosClamp endV (strPayload sObj).length))) m := by
   let bs := strPayload sObj
   let b0 := strPosClamp idxV bs.length
   let e0 := strPosClamp endV bs.length
@@ -1808,7 +1404,7 @@ private theorem posOp3_adjust_wp {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
   have hbTo : (BitVec.ofNat 64 b0).toNat = b0 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb64]
   have heTo : (BitVec.ofNat 64 e0).toNat = e0 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt he64]
-  dsimp only [posOp3AdjustExpr]
+  unfold posOp3AfterClampsExpr
   refine wp_join_group
     (P := fun (xs : Tup Val [i64, i64]) m1 =>
       m1 = m ∧ xs.1 = BitVec.ofNat 64 range.1 ∧ xs.2.1 = BitVec.ofNat 64 range.2) ?_ ?_
@@ -1986,7 +1582,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
           lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
         Q (r, ()) m') :
     wp Γ Q X
-      (posOp3Expr rt sObj.addr (BitVec.ofNat 64 (strPayload sObj).length) idxV endV) m := by
+      (posOp3Expr rt sObj.addr idxV endV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   rcases hPost with ⟨hav, hpostK⟩
   let bs := strPayload sObj
   let b0 := strPosClamp idxV bs.length
@@ -2018,16 +1614,16 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
     · exact he0Le
   have hb64 : b < 2 ^ 64 := Nat.lt_of_le_of_lt hbLe hsz64
   have he64 : e < 2 ^ 64 := Nat.lt_of_le_of_lt heLe hsz64
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by
-    rw [← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      ← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      Std.ExtHashMap.sep_comm (lcnfObjMem sObj) (rtC0Inv rt st)]
-    exact hm
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
-  dsimp only [posOp3Expr]
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon
+    (R := rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) (sep_cast hm (by ac_rfl))
+  unfold posOp3Expr
+  change wp Γ Q X
+    (posOp3ClampExpr idxV (BitVec.ofNat 64 bs.length) fun bV =>
+      posOp3ClampExpr endV (BitVec.ofNat 64 bs.length) fun eV =>
+        posOp3AfterClampsExpr rt sObj.addr (BitVec.ofNat 64 bs.length) bV eV) m
   refine posOp3_clamp_wp hsz64 (posOp3_clamp_wp hsz64 ?_)
   refine posOp3_adjust_wp hcanon hmExp ?_
-  dsimp only [posOp3SliceExpr]
+  unfold posOp3SliceExpr
   r2b_lets
   by_cases hbe : b < e
   · have hnotGe : (BitVec.ofNat 64 e).ule (BitVec.ofNat 64 b) = false := by
@@ -2089,17 +1685,13 @@ private theorem lcnf_string_pos_op4_wp {Γ : Env}
     (hm : (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m)
     (hPost : ∀ m', (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
       Q (strPosOpVal 4#64 (strPayload sObj) idxV endV, ()) m') :
-    wp Γ Q X (posOp4Expr sObj.addr (BitVec.ofNat 64 (strPayload sObj).length) idxV) m := by
+    wp Γ Q X (posOp4Expr sObj.addr idxV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by
-    rw [← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      ← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      Std.ExtHashMap.sep_comm (lcnfObjMem sObj) (rtC0Inv rt st)]
-    exact hm
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
-  dsimp only [posOp4Expr]
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon
+    (R := rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) (sep_cast hm (by ac_rfl))
+  unfold posOp4Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
@@ -2147,19 +1739,15 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
     (hm : (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m)
     (hPost : ∀ m', (rtC0Inv rt st ⋆ lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m' →
       Q (strPosOpVal 5#64 (strPayload sObj) idxV endV, ()) m') :
-    wp Γ Q X (posOp5Expr sObj.addr (BitVec.ofNat 64 (strPayload sObj).length) idxV) m := by
+    wp Γ Q X (posOp5Expr sObj.addr idxV (BitVec.ofNat 64 (strPayload sObj).length)) m := by
   let bs := strPayload sObj
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   have hszTo : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
-  have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by
-    rw [← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      ← Std.ExtHashMap.sep_assoc (lcnfObjMem sObj),
-      Std.ExtHashMap.sep_comm (lcnfObjMem sObj) (rtC0Inv rt st)]
-    exact hm
-  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
-  dsimp only [posOp5Expr]
+  obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon
+    (R := rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) (sep_cast hm (by ac_rfl))
+  unfold posOp5Expr
   r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩

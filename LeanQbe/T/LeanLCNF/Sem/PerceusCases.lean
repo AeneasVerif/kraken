@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusDec
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # LCNF Perceus-Sound Simulation: `cases`, `markScalarBranch`, and `markExcl`
@@ -75,26 +74,6 @@ private theorem backed_of_perm {objs : List LcnfObj} {h1 h2 : List (BitVec 64)}
   · exact Or.inl hpers
   · exact Or.inr ⟨r, hp.mem_iff.mp hr, hreach⟩
 
-private theorem isLive_of_flags_eq {u w : RcVar} (hno : u.noRc = w.noRc)
-    (hp : u.persistent = w.persistent) (ho : u.owned = w.owned) (hrt : u.resetTok = w.resetTok)
-    (hbr : u.borrowed = true → w.borrowed = true) (hl : u.isLive = true) :
-    w.isLive = true := by
-  unfold RcVar.isLive at hl ⊢
-  rw [hno, hp, ho, hrt] at hl
-  simp only [Bool.or_eq_true] at hl ⊢
-  rcases hl with (((ha | hb) | hc) | hd) | he
-  · exact Or.inl (Or.inl (Or.inl (Or.inl ha)))
-  · exact Or.inl (Or.inl (Or.inl (Or.inr hb)))
-  · exact Or.inl (Or.inl (Or.inr hc))
-  · exact Or.inl (Or.inr (hbr hd))
-  · exact Or.inr he
-
-private theorem nonPersistReach_end_nonPersist {objs : List LcnfObj} {r v : BitVec 64}
-    (hr : NonPersistReach objs r v) : ∃ o, o ∈ objs ∧ o.addr = v ∧ o.rc ≠ 0#32 := by
-  cases hr with
-  | refl h => exact h
-  | step _ _ _ h => exact h
-
 private theorem nonPersistReach_eq_or_refs_pos {rt : BitVec 64} {σ : HState}
     (hc : HeapClean rt σ) {r bv : BitVec 64} (hr : NonPersistReach σ.objs r bv) :
     r = bv ∨ 0 < nonPersistRefs σ.objs bv := by
@@ -102,32 +81,15 @@ private theorem nonPersistReach_eq_or_refs_pos {rt : BitVec 64} {σ : HState}
   | refl => exact Or.inl rfl
   | step hru hstep _ _ =>
     obtain ⟨o, ho, hoa, hv⟩ := hstep
-    obtain ⟨ou, hou, houa, hou_rc⟩ := nonPersistReach_end_nonPersist hru
+    obtain ⟨ou, hou, houa, hou_rc⟩ := nonPersistReach_target_nonzero hru
     have hoeq : o = ou := obj_eq_of_addr_nodup hc.2 ho hou (hoa.trans houa.symm)
     exact Or.inr (nonPersistRefs_pos_of_mem_cf ho (hoeq ▸ hou_rc) hv)
 
 private theorem mem_localHandlesExcept_of_mem {ctx : RcCtx} {envH : HValEnv} {w : RcVar}
     (hw : w ∈ ctx.vars) {s : Nat} (hne : w.id ≠ s) {a : BitVec 64}
-    (ha : a ∈ varHandles envH w) : a ∈ localHandlesExcept ctx envH s := by
-  unfold localHandlesExcept
-  rw [List.mem_flatten]
-  refine ⟨varHandles envH w, List.mem_map.mpr ⟨w, List.mem_filter.mpr ⟨hw, ?_⟩, rfl⟩, ha⟩
-  simp [hne]
-
-private theorem varHandles_mem_of_live {envH : HValEnv} {w : RcVar} (hno : w.noRc = false)
-    (hp : w.persistent = false) (hrt : w.resetTok = false) (hown : 0 < w.owned)
-    {bv : BitVec 64} (hh : envH w.id = some (w.ty, Word.i64 bv)) (hev : bv &&& 1#64 = 0#64) :
-    bv ∈ varHandles envH w := by
-  unfold varHandles
-  have hskip : (w.noRc || w.persistent || w.resetTok || w.owned == 0) = false := by
-    cases h : (w.owned == 0) with
-    | false => simp [hno, hp, hrt]
-    | true => simp at h; omega
-  rw [hskip]
-  simp only [Bool.false_eq_true, ↓reduceIte, hh]
-  dsimp only [Word.toBV64?, Word.i64]
-  simp only [hev, beq_self_eq_true, ↓reduceIte, List.mem_replicate]
-  exact ⟨by omega, trivial⟩
+    (ha : a ∈ varHandles envH w) : a ∈ localHandlesExcept ctx envH s :=
+  List.mem_flatten.mpr
+    ⟨varHandles envH w, List.mem_map.mpr ⟨w, List.mem_filter.mpr ⟨hw, by simp [hne]⟩, rfl⟩, ha⟩
 
 private theorem not_borrowed_of_sharedZero {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
@@ -204,7 +166,7 @@ private theorem not_borrowed_of_sharedZero {rt : BitVec 64} {rf : RcFrame} {σ :
                 List.count_pos_iff.mpr (by simp [hmem])
               simp only [List.count_append] at hzero hc
               omega
-          have hvh := varHandles_mem_of_live pno' ppers' (hclean pw' hpw'm).2.2.2.2 pown'
+          have hvh := varHandles_mem_of_owned_eq pno' ppers' (hclean pw' hpw'm).2.2.2.2 pown'
             (hpw'id ▸ hhpw') hev
           have hmem_ex := mem_localHandlesExcept_of_mem hpw'm
             (fun heq => hpne (hpw'id.symm.trans heq)) hvh
@@ -370,56 +332,13 @@ private theorem markScalarBranch_nodup {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.
       rw [heq]; exact hnd1
     · simp only [hty, Bool.false_eq_true, ↓reduceIte]; exact hnd
 
-private theorem tagged_obj_bv_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs : List LcnfObj}
-    (htag : isTaggedPVal pv = true) (hrep : ValRep ty pv (Word.i64 bv) objs)
-    (hns : ¬ty.isScalar = true) : bv &&& 1#64 ≠ 0#64 := by
-  have hnsf : ty.isScalar = false := Bool.eq_false_iff.mpr hns
-  simp only [ValRep, hnsf, Bool.false_eq_true, ↓reduceIte] at hrep
-  obtain ⟨bv0, hweq, hobj, _, _⟩ := hrep
-  have hbveq : bv = bv0 := by cases hweq; rfl
-  subst hbveq
-  cases pv with
-  | erased =>
-    dsimp only [ObjRep] at hobj
-    rw [hobj]; decide
-  | bits w v =>
-    simp only [isTaggedPVal, decide_eq_true_eq] at htag
-    dsimp only [ObjRep] at hobj
-    rcases hobj with ⟨_, hbv⟩ | ⟨hw64, _⟩
-    · rw [hbv]; exact bv64_tagged_bits_and1 htag v
-    · omega
-  | nat n =>
-    simp only [isTaggedPVal, decide_eq_true_eq] at htag
-    dsimp only [ObjRep] at hobj
-    rw [(natRep_small htag).mp hobj]
-    exact boxNat_and1_ne_zero n
-  | ctor cidx fs sc =>
-    cases fs with
-    | cons _ _ => simp [isTaggedPVal] at htag
-    | nil =>
-      cases sc with
-      | cons _ _ => simp [isTaggedPVal] at htag
-      | nil =>
-        simp only [isTaggedPVal, decide_eq_true_eq] at htag
-        dsimp only [ObjRep] at hobj
-        rcases hobj with ⟨_, _, _, hbv⟩ | ⟨hne, _⟩
-        · rw [hbv]; exact boxNat_and1_ne_zero cidx
-        · exact absurd ⟨rfl, rfl⟩ hne
-  | str _ | arr _ | barr _ | int _ | clo _ _ _ => simp [isTaggedPVal] at htag
-
 private theorem varHandles_eq_empty_of_bv_odd {envH : HValEnv} {v : RcVar} {bv : BitVec 64}
     (hh : envH v.id = some (v.ty, Word.i64 bv)) (hodd : bv &&& 1#64 ≠ 0#64) :
     varHandles envH v = [] := by
   unfold varHandles
   by_cases hskip : (v.noRc || v.persistent || v.resetTok || v.owned == 0) = true
   · simp [hskip]
-  · have hmod : (bv &&& 1#64 == 0#64) = false := by
-      cases h : (bv &&& 1#64 == 0#64) with
-      | false => rfl
-      | true => exact absurd (beq_iff_eq.mp h) hodd
-    have hf : (v.noRc || v.persistent || v.resetTok || v.owned == 0) = false :=
-      Bool.eq_false_iff.mpr hskip
-    simp only [hf, Bool.false_eq_true, ↓reduceIte, hh, Word.toBV64?, Word.i64, hmod]
+  · simp [Bool.eq_false_iff.mpr hskip, hh, Word.toBV64?, Word.i64, beq_false_of_ne hodd]
 
 private theorem markScalarBranch_handles {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
@@ -448,7 +367,7 @@ private theorem markScalarBranch_handles {rt : BitVec 64} {rf : RcFrame} {σ : H
   rw [hxid] at hp0 hh0 hρ'
   rw [hρ'] at hp0; cases hp0
   obtain ⟨bv, rfl, _⟩ := hnon0 hns
-  have hodd := tagged_obj_bv_odd htag' hrep0 hns
+  have hodd := isTaggedPVal_odd hns htag' hrep0
   have hvx_empty := varHandles_eq_empty_of_bv_odd (hxid ▸ hh0) hodd
   have hvx'_empty : varHandles rf.envH vx' = [] := by simp [varHandles, vx']
   have hnd1 : (ctx1.vars.map RcVar.id).Nodup := by
@@ -472,134 +391,6 @@ private theorem markScalarBranch_handles {rt : BitVec 64} {rf : RcFrame} {σ : H
   have hpc := hperm.count_eq a
   simp only [List.count_append, hvh_eq, hus, hws] at hpu hpw
   omega
-
-private theorem markScalarBranch_var_invs {rt : BitVec 64} {rf : RcFrame} {σ : HState}
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hsth : SharedTargetsHeap rf) (hexcl : ExclCtorHeap rf)
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
-    (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    {x : Nat} {vx : RcVar} (hgx : rf.ctx.get? x = some vx) (hlx : vx.isLive = true)
-    {pv : PVal} (hρx : ρP x = some pv) (htag : isTaggedPVal pv = true)
-    (hty : (vx.ty == .tobject || vx.ty == .tagged) = true) :
-    let vx' : RcVar := { id := vx.id, ty := vx.ty, noRc := true }
-    let ctx1 := (rf.ctx.put vx').invalidateChildren x
-    let rf1 : RcFrame := { rf with ctx := ctx1 }
-    (localHandles ctx1 rf.envH).Perm (localHandles rf.ctx rf.envH) →
-      (∀ u ∈ ctx1.vars, VarInv u rf1 σ.objs) ∧
-        SharedTargetsHeap rf1 ∧ ExclCtorHeap rf1 ∧ ShadowOk sm ctx1 ρP rf1.envP ∧
-        (∀ a, IsolatedAddr a rf σ.objs → IsolatedAddr a rf1 σ.objs) := by
-  intro vx' ctx1 rf1 hperm
-  have hxm := (RcCtx.get?_mem hgx).1
-  have hxid := (RcCtx.get?_mem hgx).2
-  have hpo1 : ParentsOwned ctx1 := by
-    have h := parentsOwned_markScalarBranch hinv.2.1 hclean hpo x
-    simp only [RcCtx.markScalarBranch, hgx, hty, ↓reduceIte] at h
-    exact h
-  have hfh_perm : (frameHandles rf1).Perm (frameHandles rf) :=
-    (hperm.append_right rf.extH).append_right rf.ghostH
-  have hns : ¬vx.ty.isScalar = true := by
-    intro hsc
-    cases h : vx.ty <;> rw [h] at hsc hty <;>
-      first | (revert hsc; decide) | (revert hty; decide)
-  obtain ⟨pv', hρ', htag'⟩ := shadow_isTaggedPVal hshd hxm hlx (hxid.symm ▸ hρx) htag
-  obtain ⟨pv0, w0, hp0, hh0, hrep0, hnon0⟩ := hinv.2.2.2.1 vx hxm hlx
-  rw [hxid] at hp0 hh0 hρ'
-  rw [hρ'] at hp0; cases hp0
-  obtain ⟨bv, rfl, _⟩ := hnon0 hns
-  have hodd := tagged_obj_bv_odd htag' hrep0 hns
-  have hback : ∀ {u : RcVar}, u ∈ ctx1.vars → u.id ≠ x →
-      ∃ w, w ∈ rf.ctx.vars ∧ u.id = w.id ∧ u.ty = w.ty ∧ u.noRc = w.noRc ∧
-        u.persistent = w.persistent ∧ u.owned = w.owned ∧ u.excl = w.excl ∧
-        u.resetTok = w.resetTok ∧ (u.borrowed = true → w.borrowed = true ∧ w.parent? = u.parent?) ∧
-        (u.isLive = true → w.isLive = true) := by
-    intro u hu hne
-    obtain ⟨w, hw, hid, htyw, hnow, hpw, how, hew, hrw, hbrw⟩ := invalidateChildren_live_back x hu
-    rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hwm, _⟩
-    · exact absurd (hid.trans hxid) hne
-    · refine ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, hrw, hbrw,
-        fun hl => isLive_of_flags_eq hnow hpw how hrw (fun h => (hbrw h).1) hl⟩
-  refine ⟨fun u hu hul => ?_, fun p hp vx1 hgv hno => ?_, ?_, ?_, fun a hiso => ?_⟩
-  · by_cases hux : u.id = x
-    · obtain ⟨w, hw, hid, htyw, hnow, hpw, how, hew, hrw, hbrw⟩ := invalidateChildren_live_back x hu
-      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
-      · have hu_id : u.id = x := hid.trans hxid
-        have hu_no : u.noRc = true := hnow
-        have hu_pers : u.persistent = false := hpw
-        have hu_ex : u.excl = false := hew
-        rw [hu_id, htyw]
-        refine ⟨pv', Word.i64 bv, hρ', hh0, hrep0, fun _ => ?_⟩
-        refine ⟨bv, rfl, (fun _ => hodd), (fun h => by rw [hu_pers] at h; cases h),
-          (fun h => by rw [hu_ex] at h; cases h), (fun h => by rw [hu_no] at h; cases h)⟩
-      · exact absurd (hid.symm.trans hux) (fun heq => hne (heq.trans hxid.symm))
-    · obtain ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, hrw, hbrw, hlw⟩ := hback hu hux
-      obtain ⟨pu, wu, hpu, hhu, hrepu, hnonu⟩ := hinv.2.2.2.1 w hwm (hlw hul)
-      rw [← hid] at hpu hhu
-      refine ⟨pu, wu, hpu, htyw ▸ hhu, htyw ▸ hrepu, fun hnsu => ?_⟩
-      obtain ⟨bvu, hwbv, hnou, hpersu, hexu, hboru⟩ := hnonu (htyw ▸ hnsu)
-      refine ⟨bvu, hwbv, (fun hu_no => hnou (hnow ▸ hu_no)),
-        (fun hu_ps hev => hpersu (hpw ▸ hu_ps) hev),
-        (fun hu_ex => by
-          obtain ⟨hn, hp, ho, hbr⟩ := hexu (hew ▸ hu_ex)
-          exact ⟨hnow ▸ hn, hpw ▸ hp, how ▸ ho, hbr⟩),
-        (fun hu_no hu_ps hu_br hev => by
-          obtain ⟨hb1, hb2⟩ := hboru (hnow ▸ hu_no) (hpw ▸ hu_ps) (hbrw hu_br).1 hev
-          refine ⟨backed_of_perm hfh_perm.symm hb1, ?_⟩
-          cases hup : u.parent? with
-          | none =>
-            have hwp : w.parent? = none := (hbrw hu_br).2.trans hup
-            rw [hwp] at hb2; exact hb2
-          | some p =>
-            have hwp : w.parent? = some p := (hbrw hu_br).2.trans hup
-            rw [hwp] at hb2
-            obtain ⟨_, _, _, _, _, _, hpback⟩ := hb2
-            obtain ⟨pw1, hpw1m, hpw1id, hpw1no, hpw1p, hpw1o, _⟩ := hpo1 u hu p hup
-            exact ⟨pw1, hpw1m, hpw1id, hpw1no, hpw1p, Or.inl hpw1o, hpback⟩)⟩
-  · have hm1 := (RcCtx.get?_mem hgv).1
-    have hid1 := (RcCtx.get?_mem hgv).2
-    have hpx : p.2 ≠ x := by
-      intro heq
-      obtain ⟨w, hw, hid, _, hnow, _⟩ := invalidateChildren_live_back x hm1
-      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
-      · rw [hnow] at hno; cases hno
-      · exact hne (hid.symm.trans (hid1.trans (heq.trans hxid.symm)))
-    obtain ⟨w, hwm, hid, htyw, hnow, _⟩ := hback hm1 (hid1.symm ▸ hpx)
-    have hw_p : p.2 = w.id := hid1.symm.trans hid
-    have hgw : rf.ctx.get? p.2 = some w := by
-      rw [hw_p]; exact (RcCtx.mem_get?_iff hinv.2.1).mpr hwm
-    have hsp : p ∈ rf.ctx.sharedPreds := by
-      change p ∈ ctx1.sharedPreds at hp
-      simp only [ctx1, RcCtx.invalidateChildren, List.mem_filter] at hp
-      exact hp.1
-    obtain ⟨bvu, hh, hev⟩ := hsth p hsp w hgw (hnow ▸ hno)
-    exact ⟨bvu, htyw ▸ hh, hev⟩
-  · intro u hu hul huex huno hupers cidx fs sc henp
-    by_cases hux : u.id = x
-    · obtain ⟨w, hw, hid, _, _, _, _, hew, _⟩ := invalidateChildren_live_back x hu
-      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
-      · rw [hew] at huex; cases huex
-      · exact absurd (hid.symm.trans hux) (fun heq => hne (heq.trans hxid.symm))
-    · obtain ⟨w, hwm, hid, htyw, hnow, hpw, _, hew, _, _, hlw⟩ := hback hu hux
-      have henp' : rf.envP w.id = some (PVal.ctor cidx fs sc) := by rw [← hid]; exact henp
-      obtain ⟨bvu, hh, hev⟩ :=
-        hexcl w hwm (hlw hul) (hew ▸ huex) (hnow ▸ huno) (hpw ▸ hupers) cidx fs sc henp'
-      have hh' : rf1.envH u.id = some (u.ty, Word.i64 bvu) := by
-        dsimp only [rf1]; rw [hid, htyw]; exact hh
-      exact ⟨bvu, hh', hev⟩
-  · intro u hu hul
-    by_cases hux : u.id = x
-    · rw [hux, ← hxid]; exact hshd vx hxm hlx
-    · obtain ⟨w, hwm, hid, _, _, _, _, _, _, _, hlw⟩ := hback hu hux
-      rw [hid]; exact hshd w hwm (hlw hul)
-  · refine ⟨fun v hv hvl hvns w hhv => ?_, hiso.2.1, hiso.2.2⟩
-    by_cases hvx : v.id = x
-    · obtain ⟨w0, hw0, hid, htyw, _⟩ := invalidateChildren_live_back x hv
-      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw0 with rfl | ⟨_, hne⟩
-      · exact hiso.1 vx hxm hlx (htyw ▸ hvns) w
-          (by change rf.envH vx.id = some (vx.ty, w); rw [hxid, ← hvx, ← htyw]; exact hhv)
-      · exact absurd (hid.symm.trans hvx) (fun heq => hne (heq.trans hxid.symm))
-    · obtain ⟨w0, hwm, hid, htyw, _, _, _, _, _, _, hlw⟩ := hback hv hvx
-      exact hiso.1 w0 hwm (hlw hvl) (htyw ▸ hvns) w
-        (by change rf.envH w0.id = some (w0.ty, w); rw [← hid, ← htyw]; exact hhv)
 
 private theorem sp_inv_of_preserve {rf : RcFrame} {objs : List LcnfObj} {ctx' : RcCtx}
     {p : Nat × Nat} {wb wv vx1 : RcVar}
@@ -631,143 +422,6 @@ private theorem sp_inv_of_preserve {rf : RcFrame} {objs : List LcnfObj} {ctx' : 
   · obtain ⟨bv, hh, hev, o, hom, hoa, horc⟩ := h1 he1 (by rw [← hown]; exact ho1)
     exact ⟨bv, by rw [htyv]; exact hh, hev, o, hom, hoa, by rw [hown]; exact horc⟩
 
-private theorem markScalarBranch_var_invs' {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hepres : EntryPres rf0 σ0 rf σ)
-    (hsbv : SharedBoolVars rf.ctx) (hsbp : SharedBoolPreds rf.ctx) (hexcl : ExclCtorHeap rf)
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
-    (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    {x : Nat} {vx : RcVar} (hgx : rf.ctx.get? x = some vx) (hlx : vx.isLive = true)
-    {pv : PVal} (hρx : ρP x = some pv) (htag : isTaggedPVal pv = true)
-    (hty : (vx.ty == .tobject || vx.ty == .tagged) = true) :
-    let vx' : RcVar := { id := vx.id, ty := vx.ty, noRc := true }
-    let ctx1 := (rf.ctx.put vx').invalidateChildren x
-    let rf1 : RcFrame := { rf with ctx := ctx1 }
-    RcInv rt rf1 σ ∧ CleanVars ctx1 ∧ ParentsOwned ctx1 ∧ NoRcCorrect ctx1 ∧
-      ParentChildBacked rf1 σ.objs ∧ SharedTargetsHeap rf1 ∧ EntryPres rf0 σ0 rf1 σ ∧
-      SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 ∧ ExclCtorHeap rf1 ∧
-      ShadowOk sm ctx1 ρP rf1.envP ∧
-      (∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
-        (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true)) := by
-  intro vx' ctx1 rf1
-  have hxm := (RcCtx.get?_mem hgx).1
-  have hxid := (RcCtx.get?_mem hgx).2
-  have hnd1 : (ctx1.vars.map RcVar.id).Nodup := by
-    have h := markScalarBranch_nodup hinv.2.1 x
-    simp only [RcCtx.markScalarBranch, hgx, hty, ↓reduceIte] at h
-    exact h
-  have hclean1 : CleanVars ctx1 :=
-    cleanVars_invalidateChildren (cleanVars_put hinv.2.1 hclean (cleanVar_markScalarBranch vx)) x
-  have hpo1 : ParentsOwned ctx1 := by
-    have h := parentsOwned_markScalarBranch hinv.2.1 hclean hpo x
-    simp only [RcCtx.markScalarBranch, hgx, hty, ↓reduceIte] at h
-    exact h
-  have hnorc1 : NoRcCorrect ctx1 :=
-    noRcCorrect_invalidateChildren (noRcCorrect_put hinv.2.1 hnorc fun h => by simp at h) x
-  have hpcb1 : ParentChildBacked rf1 σ.objs := by
-    have h := parentChildBacked_markScalarBranch (rf := rf) (σ := σ) hinv.2.1 hclean x hpcb
-    simp only [RcCtx.markScalarBranch, hgx, hty, ↓reduceIte] at h
-    exact h
-  obtain ⟨hperm, hcount_ex⟩ := markScalarBranch_handles hinv hshd hgx hlx hρx htag hty
-  obtain ⟨hvar1, hsth1, hexcl1, hshd1, hiso1⟩ :=
-    markScalarBranch_var_invs hinv hclean hpo hsth hexcl hshd hgx hlx hρx htag hty hperm
-  have hfh_perm : (frameHandles rf1).Perm (frameHandles rf) :=
-    (hperm.append_right rf.extH).append_right rf.ghostH
-  have hsp_sub : ∀ {p : Nat × Nat}, p ∈ ctx1.sharedPreds → p ∈ rf.ctx.sharedPreds := by
-    intro p hp
-    simp only [ctx1, RcCtx.invalidateChildren, RcCtx.put, List.mem_filter] at hp
-    exact hp.1
-  have hsp_keep : ∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
-      (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true) := by
-    intro p hp
-    by_cases hpx : p.2 = x
-    · have hm : vx' ∈ (rf.ctx.put vx').vars := (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inl rfl)
-      let v1 := if (vx'.parent? == some x) = true then
-        { vx' with borrowed := false, parent? := none } else vx'
-      have hv1m : v1 ∈ ctx1.vars := List.mem_map.mpr ⟨vx', hm, rfl⟩
-      have hv1id : v1.id = p.2 := by
-        dsimp only [v1]; split <;> simp [vx', hxid, hpx]
-      have hv1no : v1.noRc = true := by
-        dsimp only [v1]; split <;> rfl
-      exact Or.inr ⟨hpx, v1, hv1id ▸ (RcCtx.mem_get?_iff hnd1).mpr hv1m, hv1no⟩
-    · refine Or.inl ?_
-      simp only [ctx1, RcCtx.invalidateChildren, RcCtx.put, List.mem_filter, bne_iff_ne, ne_eq]
-      exact ⟨hp, hpx⟩
-  have hpred1 : SharedPredInv rf1 σ.objs := by
-    intro p hp vb1 vx1 hgb1 hgv1 hlb1 hno1 hpers1
-    have hp0 : p ∈ rf.ctx.sharedPreds := hsp_sub hp
-    have hv1m := (RcCtx.get?_mem hgv1).1
-    have hv1id := (RcCtx.get?_mem hgv1).2
-    obtain ⟨wv, hwv, hidv, htyv, hnowv, hpswv, hownwv, _, hrwv, _⟩ :=
-      invalidateChildren_live_back x hv1m
-    rcases (RcCtx.put_mem_iff hinv.2.1).mp hwv with rfl | ⟨hwvm, hne⟩
-    · rw [hnowv] at hno1; cases hno1
-    · have hp2ne : p.2 ≠ x := fun heq => hne (hidv.symm.trans (hv1id.trans (heq.trans hxid.symm)))
-      have hwv_id : p.2 = wv.id := hv1id.symm.trans hidv
-      have hgv0 : rf.ctx.get? p.2 = some wv := by
-        rw [hwv_id]; exact (RcCtx.mem_get?_iff hinv.2.1).mpr hwvm
-      have hc_eq : ∀ a, List.count a (localHandlesExcept ctx1 rf.envH p.2) =
-          List.count a (localHandlesExcept rf.ctx rf.envH p.2) :=
-        hcount_ex p.2 hp2ne vx1 hv1m hv1id wv hwvm (hidv.symm.trans hv1id)
-          hnowv hpswv hownwv hrwv
-      have hb1m := (RcCtx.get?_mem hgb1).1
-      have hb1id := (RcCtx.get?_mem hgb1).2
-      obtain ⟨wb, hwb, hidb, _, hnob, hpsb, hownb, _, hrb, hbrb⟩ :=
-        invalidateChildren_live_back x hb1m
-      rcases (RcCtx.put_mem_iff hinv.2.1).mp hwb with rfl | ⟨hwbm, _⟩
-      · have hp1x : p.1 = x := hb1id.symm.trans (hidb.trans hxid)
-        have hgb0 : rf.ctx.get? p.1 = some vx := by rw [hp1x]; exact hgx
-        exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 hlx (hnowv ▸ hno1) (hpswv ▸ hpers1)
-          htyv hownwv hc_eq
-      · have hwb_id : p.1 = wb.id := hb1id.symm.trans hidb
-        have hgb0 : rf.ctx.get? p.1 = some wb := by
-          rw [hwb_id]; exact (RcCtx.mem_get?_iff hinv.2.1).mpr hwbm
-        have hlb0 : wb.isLive = true :=
-          isLive_of_flags_eq hnob hpsb hownb hrb (fun h => (hbrb h).1) hlb1
-        exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 hlb0 (hnowv ▸ hno1) (hpswv ▸ hpers1)
-          htyv hownwv hc_eq
-  have hsbv1 : SharedBoolVars ctx1 := by
-    intro p hp vb hgb
-    have hp0 : p ∈ rf.ctx.sharedPreds := hsp_sub hp
-    obtain ⟨w, hw, hid, _, hno, _⟩ := invalidateChildren_live_back x (RcCtx.get?_mem hgb).1
-    rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hwm, _⟩
-    · exact hno
-    · have hbw_id : p.1 = w.id := (RcCtx.get?_mem hgb).2.symm.trans hid
-      have hgw : rf.ctx.get? p.1 = some w := by
-        rw [hbw_id]; exact (RcCtx.mem_get?_iff hinv.2.1).mpr hwm
-      exact hno ▸ hsbv p hp0 w hgw
-  have hsbp1 : SharedBoolPreds ctx1 := by
-    intro p hp
-    have hp0 : p ∈ rf.ctx.sharedPreds := hsp_sub hp
-    obtain ⟨vb0, hgb0, hno0⟩ := hsbp p hp0
-    by_cases hp1x : p.1 = x
-    · have hm : vx' ∈ (rf.ctx.put vx').vars := (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inl rfl)
-      let vb1 := if (vx'.parent? == some x) = true then
-        { vx' with borrowed := false, parent? := none } else vx'
-      have hbm : vb1 ∈ ctx1.vars := List.mem_map.mpr ⟨vx', hm, rfl⟩
-      have hbid : vb1.id = p.1 := by simp [vb1, vx', hxid, hp1x]
-      have hbno : vb1.noRc = true := by simp [vb1, vx']
-      exact ⟨vb1, hbid ▸ (RcCtx.mem_get?_iff hnd1).mpr hbm, hbno⟩
-    · have hvbm := (RcCtx.get?_mem hgb0).1
-      have hvbid := (RcCtx.get?_mem hgb0).2
-      have hm : vb0 ∈ (rf.ctx.put vx').vars := (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inr
-        ⟨hvbm, fun heq => hp1x (hvbid.symm.trans (heq.trans hxid))⟩)
-      let vb1 := if (vb0.parent? == some x) = true then
-        { vb0 with borrowed := false, parent? := none } else vb0
-      have hbm : vb1 ∈ ctx1.vars := List.mem_map.mpr ⟨vb0, hm, rfl⟩
-      have hbid : vb1.id = p.1 := by
-        by_cases hpx : (vb0.parent? == some x) = true <;> simp [vb1, hpx, hvbid]
-      have hbno : vb1.noRc = true := by
-        by_cases hpx : (vb0.parent? == some x) = true <;> simp [vb1, hpx, hno0]
-      exact ⟨vb1, hbid ▸ (RcCtx.mem_get?_iff hnd1).mpr hbm, hbno⟩
-  have hrc1 : RcInv rt rf1 σ :=
-    ⟨hinv.1, hnd1, handlesRcSound_of_perm hfh_perm.symm hinv.2.2.1, hvar1, hpred1⟩
-  have hepres1 : EntryPres rf0 σ0 rf1 σ :=
-    ⟨hepres.1, fun a ha hiso => ⟨hiso1 a (hepres.2.1 a ha hiso).1, (hepres.2.1 a ha hiso).2⟩,
-      hepres.2.2⟩
-  exact ⟨hrc1, hclean1, hpo1, hnorc1, hpcb1, hsth1, hepres1, hsbv1, hsbp1, hexcl1, hshd1, hsp_keep⟩
-
 private theorem markScalarBranch_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
@@ -785,19 +439,179 @@ private theorem markScalarBranch_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ
       ShadowOk sm ctx1 ρP rf1.envP ∧
       (∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
         (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true)) := by
-  intro ctx1 rf1
-  by_cases hty : (vx.ty == .tobject || vx.ty == .tagged) = true
-  · have hsub : ctx1 =
-        (rf.ctx.put { id := vx.id, ty := vx.ty, noRc := true }).invalidateChildren x := by
-      simp [ctx1, RcCtx.markScalarBranch, hgx, hty]
-    simpa only [rf1, hsub] using
-      markScalarBranch_var_invs' hinv hclean hpo hnorc hpcb hsth hepres hsbv hsbp hexcl hshd
-        hgx hlx hρx htag hty
-  · have hsub : ctx1 = rf.ctx := by simp [ctx1, RcCtx.markScalarBranch, hgx, hty]
-    have hrf_eq : rf1 = rf := by cases rf; simp [rf1, hsub]
+  intro ctx1_top rf1_top
+  by_cases hty' : (vx.ty == .tobject || vx.ty == .tagged) = true
+  · let vx' : RcVar := { id := vx.id, ty := vx.ty, noRc := true }
+    let ctx1 := (rf.ctx.put vx').invalidateChildren x
+    let rf1 : RcFrame := { rf with ctx := ctx1 }
+    have hsub_top : ctx1_top = ctx1 := by
+      simp [ctx1_top, ctx1, vx', RcCtx.markScalarBranch, hgx, hty']
+    dsimp only [rf1_top]; rw [hsub_top]
+    change RcInv rt rf1 σ ∧ CleanVars ctx1 ∧ ParentsOwned ctx1 ∧ NoRcCorrect ctx1 ∧
+      ParentChildBacked rf1 σ.objs ∧ SharedTargetsHeap rf1 ∧ EntryPres rf0 σ0 rf1 σ ∧
+      SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 ∧ ExclCtorHeap rf1 ∧
+      ShadowOk sm ctx1 ρP rf1.envP ∧
+      (∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
+        (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true))
+    have ⟨hxm, hxid⟩ := RcCtx.get?_mem hgx
+    have hnd1 : (ctx1.vars.map RcVar.id).Nodup := by
+      simpa only [RcCtx.markScalarBranch, hgx, hty', ↓reduceIte] using
+        markScalarBranch_nodup hinv.2.1 x
+    have hclean1 : CleanVars ctx1 :=
+      cleanVars_invalidateChildren (cleanVars_put hinv.2.1 hclean (cleanVar_markScalarBranch vx)) x
+    have hpo1 : ParentsOwned ctx1 := by
+      simpa only [RcCtx.markScalarBranch, hgx, hty', ↓reduceIte] using
+        parentsOwned_markScalarBranch hinv.2.1 hclean hpo x
+    have hnorc1 : NoRcCorrect ctx1 :=
+      noRcCorrect_invalidateChildren (noRcCorrect_put hinv.2.1 hnorc fun h => by simp at h) x
+    have hpcb1 : ParentChildBacked rf1 σ.objs := by
+      simpa only [RcCtx.markScalarBranch, hgx, hty', ↓reduceIte] using
+        parentChildBacked_markScalarBranch (rf := rf) (σ := σ) hinv.2.1 hclean x hpcb
+    obtain ⟨hperm, hcount_ex⟩ := markScalarBranch_handles hinv hshd hgx hlx hρx htag hty'
+    have hfh_perm : (frameHandles rf1).Perm (frameHandles rf) :=
+      (hperm.append_right rf.extH).append_right rf.ghostH
+    have hns : ¬vx.ty.isScalar = true := fun hsc => by
+      cases h : vx.ty <;> rw [h] at hsc hty' <;>
+        first | (revert hsc; decide) | (revert hty'; decide)
+    obtain ⟨pv', hρ', htag'⟩ := shadow_isTaggedPVal hshd hxm hlx (hxid.symm ▸ hρx) htag
+    obtain ⟨pv0, w0, hp0, hh0, hrep0, hnon0⟩ := hinv.2.2.2.1 vx hxm hlx
+    rw [hxid] at hp0 hh0 hρ'; rw [hρ'] at hp0; cases hp0
+    obtain ⟨bv, rfl, _⟩ := hnon0 hns
+    have hodd := isTaggedPVal_odd hns htag' hrep0
+    have hback : ∀ {u : RcVar}, u ∈ ctx1.vars → u.id ≠ x →
+        ∃ w, w ∈ rf.ctx.vars ∧ u.id = w.id ∧ u.ty = w.ty ∧ u.noRc = w.noRc ∧
+          u.persistent = w.persistent ∧ u.owned = w.owned ∧ u.excl = w.excl ∧
+          u.resetTok = w.resetTok ∧
+          (u.borrowed = true → w.borrowed = true ∧ w.parent? = u.parent?) ∧
+          (u.isLive = true → w.isLive = true) := by
+      intro u hu hne
+      obtain ⟨w, hw, hid, htyw, hnow, hpw, how, hew, hrw, hbrw⟩ :=
+        invalidateChildren_live_back x hu
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hwm, _⟩
+      · exact absurd (hid.trans hxid) hne
+      · exact ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, hrw, hbrw,
+          fun hl => isLive_of_eq hnow.symm hpw.symm how.symm hrw.symm (fun h => (hbrw h).1) hl⟩
+    have hvar1 : ∀ u ∈ ctx1.vars, VarInv u rf1 σ.objs := fun u hu hul => by
+      by_cases hux : u.id = x
+      · obtain ⟨w, hw, hid, htyw, hnow, hpw, _, hew, _, _⟩ := invalidateChildren_live_back x hu
+        rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
+        · dsimp only [VarInv, vx'] at hnow hpw hew hid htyw ⊢
+          rw [hid, hxid, htyw]
+          exact ⟨pv', Word.i64 bv, hρ', hh0, hrep0, fun _ =>
+            ⟨bv, rfl, fun _ => hodd, fun h => (by simp [hpw] at h),
+              fun h => (by simp [hew] at h), fun h => (by simp [hnow] at h)⟩⟩
+        · exact absurd (hid.symm.trans hux) (fun heq => hne (heq.trans hxid.symm))
+      · obtain ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, _, hbrw, hlw⟩ := hback hu hux
+        obtain ⟨pu, wu, hpu, hhu, hrepu, hnonu⟩ := hinv.2.2.2.1 w hwm (hlw hul)
+        rw [← hid] at hpu hhu
+        refine ⟨pu, wu, hpu, htyw ▸ hhu, htyw ▸ hrepu, fun hnsu => ?_⟩
+        obtain ⟨bvu, hwbv, hnou, hpersu, hexu, hboru⟩ := hnonu (htyw ▸ hnsu)
+        refine ⟨bvu, hwbv, fun hu_no => hnou (hnow ▸ hu_no),
+          fun hu_ps hev => hpersu (hpw ▸ hu_ps) hev,
+          fun hu_ex =>
+            let ⟨hn, hp, ho, hbr⟩ := hexu (hew ▸ hu_ex); ⟨hnow ▸ hn, hpw ▸ hp, how ▸ ho, hbr⟩,
+          fun hu_no hu_ps hu_br hev => ?_⟩
+        obtain ⟨hb1, hb2⟩ := hboru (hnow ▸ hu_no) (hpw ▸ hu_ps) (hbrw hu_br).1 hev
+        refine ⟨backed_of_perm hfh_perm.symm hb1, ?_⟩
+        cases hup : u.parent? with
+        | none => rwa [(hbrw hu_br).2.trans hup] at hb2
+        | some p =>
+          rw [(hbrw hu_br).2.trans hup] at hb2
+          obtain ⟨_, _, _, _, _, _, hpback⟩ := hb2
+          obtain ⟨pw1, hpw1m, hpw1id, hpw1no, hpw1p, hpw1o, _⟩ := hpo1 u hu p hup
+          exact ⟨pw1, hpw1m, hpw1id, hpw1no, hpw1p, Or.inl hpw1o, hpback⟩
+    have hsp_sub : ∀ {p : Nat × Nat}, p ∈ ctx1.sharedPreds → p ∈ rf.ctx.sharedPreds := fun hp => by
+      simp only [ctx1, RcCtx.invalidateChildren, RcCtx.put, List.mem_filter] at hp; exact hp.1
+    have hsth1 : SharedTargetsHeap rf1 := fun p hp vx1 hgv hno => by
+      have ⟨hm1, hid1⟩ := RcCtx.get?_mem hgv
+      have hpx : p.2 ≠ x := fun heq => by
+        obtain ⟨w, hw, hid, _, hnow, _⟩ := invalidateChildren_live_back x hm1
+        rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
+        · rw [hnow] at hno; cases hno
+        · exact hne (hid.symm.trans (hid1.trans (heq.trans hxid.symm)))
+      obtain ⟨w, hwm, hid, htyw, hnow, _⟩ := hback hm1 (hid1.symm ▸ hpx)
+      obtain ⟨bvu, hh, hev⟩ := hsth p (hsp_sub hp) w
+        (hid1.symm.trans hid ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm) (hnow ▸ hno)
+      exact ⟨bvu, htyw ▸ hh, hev⟩
+    have hexcl1 : ExclCtorHeap rf1 := fun u hu hul huex huno hupers cidx fs sc henp => by
+      by_cases hux : u.id = x
+      · obtain ⟨w, hw, hid, _, _, _, _, hew, _⟩ := invalidateChildren_live_back x hu
+        rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨_, hne⟩
+        · rw [hew] at huex; cases huex
+        · exact absurd (hid.symm.trans hux) (fun heq => hne (heq.trans hxid.symm))
+      · obtain ⟨w, hwm, hid, htyw, hnow, hpw, _, hew, _, _, hlw⟩ := hback hu hux
+        obtain ⟨bvu, hh, hev⟩ :=
+          hexcl w hwm (hlw hul) (hew ▸ huex) (hnow ▸ huno) (hpw ▸ hupers) cidx fs sc (hid ▸ henp)
+        exact ⟨bvu, by dsimp only [rf1]; rwa [hid, htyw], hev⟩
+    have hshd1 : ShadowOk sm ctx1 ρP rf1.envP := fun u hu hul => by
+      by_cases hux : u.id = x
+      · rw [hux, ← hxid]; exact hshd vx hxm hlx
+      · obtain ⟨w, hwm, hid, _, _, _, _, _, _, _, hlw⟩ := hback hu hux
+        rw [hid]; exact hshd w hwm (hlw hul)
+    have hiso1 : ∀ a, IsolatedAddr a rf σ.objs → IsolatedAddr a rf1 σ.objs := fun a hiso =>
+      ⟨fun v hv hvl hvns w hhv => by
+        by_cases hvx : v.id = x
+        · obtain ⟨w0, hw0, hid, htyw, _⟩ := invalidateChildren_live_back x hv
+          rcases (RcCtx.put_mem_iff hinv.2.1).mp hw0 with rfl | ⟨_, hne⟩
+          · exact hiso.1 vx hxm hlx (htyw ▸ hvns) w
+              (by change rf.envH vx.id = some (vx.ty, w); rwa [hxid, ← hvx, ← htyw])
+          · exact absurd (hid.symm.trans hvx) (fun heq => hne (heq.trans hxid.symm))
+        · obtain ⟨w0, hwm, hid, htyw, _, _, _, _, _, _, hlw⟩ := hback hv hvx
+          exact hiso.1 w0 hwm (hlw hvl) (htyw ▸ hvns) w
+            (by change rf.envH w0.id = some (w0.ty, w); rwa [← hid, ← htyw]),
+        hiso.2.1, hiso.2.2⟩
+    have hsp_keep : ∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
+        (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true) := fun p hp => by
+      by_cases hpx : p.2 = x
+      · refine Or.inr ⟨hpx, ?_⟩
+        simp [ctx1, RcCtx.invalidateChildren_get?, RcCtx.put_get? hinv.2.1, vx', hxid, hpx]
+      · exact Or.inl (List.mem_filter.mpr ⟨hp, bne_iff_ne.mpr hpx⟩)
+    have hpred1 : SharedPredInv rf1 σ.objs := fun p hp vb1 vx1 hgb1 hgv1 hlb1 hno1 hpers1 => by
+      have hp0 := hsp_sub hp
+      have ⟨hv1m, hv1id⟩ := RcCtx.get?_mem hgv1
+      obtain ⟨wv, hwv, hidv, htyv, hnowv, hpswv, hownwv, _, hrwv, _⟩ :=
+        invalidateChildren_live_back x hv1m
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hwv with rfl | ⟨hwvm, hne⟩
+      · rw [hnowv] at hno1; cases hno1
+      · have hp2ne : p.2 ≠ x := fun heq => hne (hidv.symm.trans (hv1id.trans (heq.trans hxid.symm)))
+        have hgv0 : rf.ctx.get? p.2 = some wv :=
+          hv1id.symm.trans hidv ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwvm
+        have hc_eq := hcount_ex p.2 hp2ne vx1 hv1m hv1id wv hwvm (hidv.symm.trans hv1id)
+          hnowv hpswv hownwv hrwv
+        have ⟨hb1m, hb1id⟩ := RcCtx.get?_mem hgb1
+        obtain ⟨wb, hwb, hidb, _, hnob, hpsb, hownb, _, hrb, hbrb⟩ :=
+          invalidateChildren_live_back x hb1m
+        rcases (RcCtx.put_mem_iff hinv.2.1).mp hwb with rfl | ⟨hwbm, _⟩
+        · exact sp_inv_of_preserve hinv.2.2.2.2 hp0 (hb1id.symm.trans (hidb.trans hxid) ▸ hgx)
+            hgv0 hlx (hnowv ▸ hno1) (hpswv ▸ hpers1) htyv hownwv hc_eq
+        · exact sp_inv_of_preserve hinv.2.2.2.2 hp0
+            (hb1id.symm.trans hidb ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwbm) hgv0
+            (isLive_of_eq hnob.symm hpsb.symm hownb.symm hrb.symm (fun h => (hbrb h).1) hlb1)
+            (hnowv ▸ hno1) (hpswv ▸ hpers1) htyv hownwv hc_eq
+    have hsbv1 : SharedBoolVars ctx1 := fun p hp vb hgb => by
+      obtain ⟨w, hw, hid, _, hno, _⟩ := invalidateChildren_live_back x (RcCtx.get?_mem hgb).1
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hwm, _⟩
+      · exact hno
+      · exact hno ▸ hsbv p (hsp_sub hp) w
+          ((RcCtx.get?_mem hgb).2.symm.trans hid ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm)
+    have hsbp1 : SharedBoolPreds ctx1 := fun p hp => by
+      obtain ⟨vb0, hgb0, hno0⟩ := hsbp p (hsp_sub hp)
+      by_cases hp1x : p.1 = x
+      · simp [ctx1, RcCtx.invalidateChildren_get?, RcCtx.put_get? hinv.2.1, vx', hxid, hp1x]
+      · simp only [ctx1, RcCtx.invalidateChildren_get?, RcCtx.put_get? hinv.2.1, vx', hxid,
+          beq_false_of_ne hp1x, Bool.false_eq_true, ↓reduceIte, hgb0, Option.map]
+        refine ⟨_, rfl, ?_⟩
+        split <;> exact hno0
+    exact ⟨⟨hinv.1, hnd1, handlesRcSound_of_perm hfh_perm.symm hinv.2.2.1, hvar1, hpred1⟩,
+      hclean1, hpo1, hnorc1, hpcb1, hsth1,
+      ⟨hepres.1, fun a ha hiso => ⟨hiso1 a (hepres.2.1 a ha hiso).1, (hepres.2.1 a ha hiso).2⟩,
+        hepres.2.2⟩,
+      hsbv1, hsbp1, hexcl1, hshd1, hsp_keep⟩
+  · have hsub : ctx1_top = rf.ctx := by simp [ctx1_top, RcCtx.markScalarBranch, hgx, hty']
+    have hrf_eq : rf1_top = rf := by cases rf; simp [rf1_top, hsub]
     rw [hrf_eq, hsub]
     exact ⟨hinv, hclean, hpo, hnorc, hpcb, hsth, hepres, hsbv, hsbp, hexcl, hshd,
-      fun p hp => Or.inl hp⟩
+      fun _ hp => Or.inl hp⟩
 
 private theorem markExcl_varHandles_perm {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (envH : HValEnv) {vt : RcVar} (hgt : ctx.get? vt.id = some vt) :
@@ -951,23 +765,18 @@ private theorem markExcl_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
             have hu' : u ∈ ctx'.vars := by rw [hsub]; exact hu
             obtain ⟨pw', hpw'm, hpw'id, hpw'no, hpw'p, hpw'o, _⟩ := hpo' u hu' p hup
             exact ⟨pw', hpw'm, hpw'id, hpw'no, hpw'p, Or.inl hpw'o, hpback⟩
-      have hpred' : SharedPredInv rf' σ.objs := by
-        intro p hp vb1 vx1 hgb1 hgv1 hlb1 hno1 hpers1
-        change p ∈ ctx'.sharedPreds at hp
-        have hp0 : p ∈ rf.ctx.sharedPreds := by rw [hsub] at hp; exact hp
+      have hpred' : SharedPredInv rf' σ.objs := fun p hp vb1 vx1 hgb1 hgv1 hlb1 hno1 hpers1 => by
+        have hp0 : p ∈ rf.ctx.sharedPreds := by simpa [rf', hsub, RcCtx.put] using hp
         have hget_back : ∀ {z : Nat} {v' : RcVar}, ctx'.get? z = some v' →
             ∃ v0, rf.ctx.get? z = some v0 ∧ v'.id = v0.id ∧ v'.ty = v0.ty ∧
               v'.noRc = v0.noRc ∧ v'.persistent = v0.persistent ∧ v'.owned = v0.owned ∧
-              v'.isLive = v0.isLive := by
-          intro z v' hgz
-          have hv'm := (RcCtx.get?_mem hgz).1
-          have hv'id := (RcCtx.get?_mem hgz).2
-          rw [hsub] at hv'm
-          rcases (RcCtx.put_mem_iff hinv.2.1).mp hv'm with rfl | ⟨hwm, _⟩
-          · refine ⟨vt, hv'id ▸ htid ▸ hgt, rfl, rfl, rfl, rfl, rfl, ?_⟩
-            unfold RcVar.isLive; simp
-          · refine ⟨v', hv'id ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm,
-              rfl, rfl, rfl, rfl, rfl, rfl⟩
+              v'.isLive = v0.isLive := fun {z v'} hgz => by
+          rw [hsub, RcCtx.put_get? hinv.2.1] at hgz
+          by_cases hzt : z = vt.id
+          · subst hzt; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hgz
+            subst hgz; exact ⟨vt, htid ▸ hgt, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          · simp only [beq_false_of_ne hzt, Bool.false_eq_true, ↓reduceIte] at hgz
+            exact ⟨v', hgz, rfl, rfl, rfl, rfl, rfl, rfl⟩
         obtain ⟨vb0, hgb0, _, _, _, _, _, hlb0⟩ := hget_back hgb1
         obtain ⟨vx0, hgv0, _, htyv, hnov, hpsv, hownv, _⟩ := hget_back hgv1
         exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 (hlb0 ▸ hlb1)
@@ -975,64 +784,47 @@ private theorem markExcl_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
       have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup := by rw [hsub]; exact hnd'
       have hrc' : RcInv rt rf' σ :=
         ⟨hinv.1, hnd_ctx', handlesRcSound_of_perm hfh_perm.symm hinv.2.2.1, hvar', hpred'⟩
-      have hsth' : SharedTargetsHeap rf' := by
-        intro p hp vx1 hgv hno
-        change p ∈ ctx'.sharedPreds at hp
-        have hp0 : p ∈ rf.ctx.sharedPreds := by rw [hsub] at hp; exact hp
-        have hv1m := (RcCtx.get?_mem hgv).1
-        have hv1id := (RcCtx.get?_mem hgv).2
-        change vx1 ∈ ctx'.vars at hv1m
-        rw [hsub] at hv1m
-        rcases (RcCtx.put_mem_iff hinv.2.1).mp hv1m with rfl | ⟨hwm, _⟩
-        · exact hsth p hp0 vt (hv1id ▸ htid ▸ hgt) hno
-        · exact hsth p hp0 vx1 (hv1id ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm) hno
+      have hsth' : SharedTargetsHeap rf' := fun p hp vx1 hgv hno => by
+        have hp0 : p ∈ rf.ctx.sharedPreds := by simpa [rf', hsub, RcCtx.put] using hp
+        change ctx'.get? p.2 = some vx1 at hgv
+        rw [hsub, RcCtx.put_get? hinv.2.1] at hgv
+        by_cases hpt : p.2 = vt.id
+        · rw [hpt] at hgv; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hgv
+          subst hgv; exact hsth p hp0 vt (by rwa [hpt, htid]) hno
+        · simp only [beq_false_of_ne hpt, Bool.false_eq_true, ↓reduceIte] at hgv
+          exact hsth p hp0 vx1 hgv hno
       have hepres' : EntryPres rf0 σ0 rf' σ := by
         refine ⟨hepres.1, fun a ha hiso => ?_, hepres.2.2⟩
         obtain ⟨hiso_v, hiso_r, hiso_o⟩ := (hepres.2.1 a ha hiso).1
         refine ⟨⟨fun v hv hvl hvns w hhw => ?_, hiso_r, hiso_o⟩, (hepres.2.1 a ha hiso).2⟩
-        change v ∈ ctx'.vars at hv
-        rw [hsub] at hv
+        change v ∈ ctx'.vars at hv; rw [hsub] at hv
         rcases (RcCtx.put_mem_iff hinv.2.1).mp hv with rfl | ⟨hwm, _⟩
-        · exact hiso_v vt htm (by change vt.isLive = true; exact hvl) hvns w hhw
+        · exact hiso_v vt htm hvl hvns w hhw
         · exact hiso_v v hwm hvl hvns w hhw
-      have hsbv' : SharedBoolVars ctx' := by
-        intro p hp vb1 hgb
-        have hp0 : p ∈ rf.ctx.sharedPreds := by rw [hsub] at hp; exact hp
-        have hbm := (RcCtx.get?_mem hgb).1
-        have hbid := (RcCtx.get?_mem hgb).2
-        rw [hsub] at hbm
-        rcases (RcCtx.put_mem_iff hinv.2.1).mp hbm with rfl | ⟨hwm, _⟩
-        · exact hsbv p hp0 vt (hbid ▸ htid ▸ hgt)
-        · exact hsbv p hp0 vb1 (hbid ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm)
-      have hsbp' : SharedBoolPreds ctx' := by
-        intro p hp
-        have hp0 : p ∈ rf.ctx.sharedPreds := by rw [hsub] at hp; exact hp
-        obtain ⟨vb0, hgb0, hno0⟩ := hsbp p hp0
+      have hsbv' : SharedBoolVars ctx' := fun p hp vb1 hgb => by
+        have hp0 : p ∈ rf.ctx.sharedPreds := by simpa [hsub, RcCtx.put] using hp
+        rw [hsub, RcCtx.put_get? hinv.2.1] at hgb
+        by_cases hpt : p.1 = vt.id
+        · rw [hpt] at hgb; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hgb
+          subst hgb; exact hsbv p hp0 vt (by rwa [hpt, htid])
+        · simp only [beq_false_of_ne hpt, Bool.false_eq_true, ↓reduceIte] at hgb
+          exact hsbv p hp0 vb1 hgb
+      have hsbp' : SharedBoolPreds ctx' := fun p hp => by
+        obtain ⟨vb0, hgb0, hno0⟩ := hsbp p (by simpa [hsub, RcCtx.put] using hp)
+        rw [hsub]
         by_cases hp1t : p.1 = vt.id
-        · have hvt_eq : vb0 = vt := by
-            rw [hp1t, htid] at hgb0; rw [hgt] at hgb0; cases hgb0; rfl
-          have hm : vt' ∈ ctx'.vars := by
-            rw [hsub]; exact (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inl rfl)
-          have hno_vt' : vt'.noRc = true := by
-            change vt.noRc = true; rw [← hvt_eq]; exact hno0
-          exact ⟨vt', hp1t ▸ (RcCtx.mem_get?_iff hnd_ctx').mpr hm, hno_vt'⟩
-        · have hm : vb0 ∈ ctx'.vars := by
-            rw [hsub]; exact (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inr
-              ⟨(RcCtx.get?_mem hgb0).1,
-                fun heq => hp1t ((RcCtx.get?_mem hgb0).2.symm.trans heq)⟩)
-          exact ⟨vb0, (RcCtx.get?_mem hgb0).2 ▸ (RcCtx.mem_get?_iff hnd_ctx').mpr hm, hno0⟩
-      have hexcl' : ExclCtorHeap rf' := by
-        intro u hu hul huex huno hupers cidx fs sc henp
-        change u ∈ ctx'.vars at hu
-        rw [hsub] at hu
+        · rw [hp1t, htid, hgt] at hgb0; cases hgb0
+          exact ⟨vt', by simp [RcCtx.put_get? hinv.2.1, vt', hp1t], hno0⟩
+        · exact ⟨vb0, by simp [RcCtx.put_get? hinv.2.1, beq_false_of_ne hp1t, hgb0], hno0⟩
+      have hexcl' : ExclCtorHeap rf' := fun u hu hul huex huno hupers cidx fs sc henp => by
+        change u ∈ ctx'.vars at hu; rw [hsub] at hu
         rcases (RcCtx.put_mem_iff hinv.2.1).mp hu with rfl | ⟨hwm, _⟩
         · exact ⟨bv_t, htid ▸ hht_t', hev_t⟩
         · exact hexcl u hwm hul huex huno hupers cidx fs sc henp
-      have hshd' : ShadowOk sm ctx' ρP rf'.envP := by
-        intro u hu hul
+      have hshd' : ShadowOk sm ctx' ρP rf'.envP := fun u hu hul => by
         rw [hsub] at hu
         rcases (RcCtx.put_mem_iff hinv.2.1).mp hu with rfl | ⟨hwm, _⟩
-        · exact hshd vt htm (by change vt.isLive = true; exact hul)
+        · exact hshd vt htm hul
         · exact hshd u hwm hul
       exact ⟨hrc', hclean', hpo', hnorc', hpcb', hsth', hepres', hsbv', hsbp', hexcl', hshd'⟩
     · have hsub : ctx' = rf.ctx := by simp [ctx', RcCtx.markExcl, hgt, hcond]
@@ -1103,28 +895,19 @@ private theorem dflt_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
       rw [HWpDfltAlts.eq_3]
       rw [PRWpDfltAlts.eq_3] at hpr
       have hrest_wf : perceusAltsWf env retTy jps rf.ctx sm x scruTy target? rest = true := by
-        cases htg : target? with
-        | none =>
-          rw [htg] at hwf
-          have hne : ∀ (tgt : Nat) (name : String),
-              none = some tgt → LcPat.ctor ci cname = LcPat.ctor 0 name → False := by
-            intro _ _ h; cases h
-          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest
-            ci cname none hne] at hwf
-          simp only [Bool.and_eq_true] at hwf; exact hwf.2
-        | some tgt =>
-          by_cases h0 : ci = 0
-          · subst h0; rw [htg] at hwf
-            rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x scruTy b rest
-              0 cname tgt cname rfl] at hwf
-            simp only [Bool.and_eq_true] at hwf; exact hwf.2
-          · rw [htg] at hwf
-            have hne : ∀ (tgt' : Nat) (name : String),
-                some tgt = some tgt' → LcPat.ctor ci cname = LcPat.ctor 0 name → False := by
-              intro _ _ _ hc; cases hc; exact h0 rfl
-            rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest
-              ci cname (some tgt) hne] at hwf
-            simp only [Bool.and_eq_true] at hwf; exact hwf.2
+        match target?, ci with
+        | some tgt, 0 =>
+          rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x scruTy b rest 0 cname tgt cname rfl]
+            at hwf
+          exact (Bool.and_eq_true _ _ |>.mp hwf).2
+        | none, ci =>
+          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest ci cname none
+            (fun _ _ h => by cases h)] at hwf
+          exact (Bool.and_eq_true _ _ |>.mp hwf).2
+        | some tgt, ci + 1 =>
+          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest (ci + 1) cname (some tgt)
+            (fun _ _ _ h => by cases h)] at hwf
+          exact (Bool.and_eq_true _ _ |>.mp hwf).2
       exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hrest_wf hpr
 
 private theorem ctor_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
@@ -1160,159 +943,95 @@ private theorem ctor_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
       HWp Δh rt retTy J rf.envH Qh Xh b σ) :
     HWpCtorAlts Δh rt retTy J rf.envH Qh Xh tag alts'
       (HWpDfltAlts Δh rt retTy J rf.envH Qh Xh alts) σ := by
-  cases target? with
-  | some tgt =>
-    have hsp_tgt : (x, tgt) ∈ rf.ctx.sharedPreds := htgt tgt rfl
-    induction alts' with
-    | nil =>
-      rw [HWpCtorAlts.eq_1]
-      rw [PRWpCtorAlts.eq_1] at hpr
-      exact hpr_dflt hpr
-    | cons a rest ih =>
-      rcases a with ⟨pat, b⟩
-      cases pat with
-      | dflt =>
-        rw [HWpCtorAlts.eq_3]
-        rw [PRWpCtorAlts.eq_4] at hpr
-        have hne : ∀ (tgt' : Nat) (name : String),
-            some tgt = some tgt' → LcPat.dflt = LcPat.ctor 0 name → False := by
-          intro _ _ _ h; cases h
-        rw [perceusAltsWf.eq_4 env retTy jps rf.ctx sm x vx.ty b rest (some tgt) hne] at hwf
-        simp only [Bool.true_and, Bool.and_eq_true] at hwf
-        exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
-      | ctor ci cname =>
-        rw [HWpCtorAlts.eq_2]
-        have hstep_ctx1 : ∀
-            (htag_if : env.scalarCtors.contains cname = true → isTaggedPVal pv = true),
-            let ctx1 :=
-              if env.scalarCtors.contains cname = true then rf.ctx.markScalarBranch x else rf.ctx
-            let rf1 : RcFrame := { rf with ctx := ctx1 }
-            RcInv rt rf1 σ ∧ CleanVars ctx1 ∧ ParentsOwned ctx1 ∧ NoRcCorrect ctx1 ∧
-              ParentChildBacked rf1 σ.objs ∧ SharedTargetsHeap rf1 ∧ EntryPres rf0 σ0 rf1 σ ∧
-              SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 ∧ ExclCtorHeap rf1 ∧
-              ShadowOk sm ctx1 ρP rf1.envP ∧
-              (∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
-                (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true)) := by
-          intro htag_if ctx1 rf1
-          by_cases hsc : env.scalarCtors.contains cname = true
-          · simpa only [ctx1, rf1, hsc, ↓reduceIte] using
-              markScalarBranch_invs hinv hclean hpo hnorc hpcb hsth hepres hsbv hsbp hexcl
-                hshd hgx hlx hρx (htag_if hsc)
-          · have hsub : ctx1 = rf.ctx := ite_eq_right (fun hc => absurd hc hsc)
-            have hrfe : rf1 = rf := by cases rf; simp [rf1, hsub]
-            rw [hrfe, hsub]
-            exact ⟨hinv, hclean, hpo, hnorc, hpcb, hsth, hepres, hsbv, hsbp, hexcl, hshd,
-              fun p hp => Or.inl hp⟩
-        by_cases hci0 : ci = 0
-        · subst hci0
-          rw [PRWpCtorAlts.eq_2] at hpr
-          rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x vx.ty b rest
-            0 cname tgt cname rfl] at hwf
-          simp only [Bool.and_eq_true] at hwf
-          by_cases hhit : 0 = tag
-          · simp only [hhit, ↓reduceIte] at hpr ⊢
-            obtain ⟨htag_if, hpr_b⟩ := hpr
-            obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, hsp1⟩ :=
-              hstep_ctx1 htag_if
-            have hρ0 : (ρP x).bind PVal.tag? = some 0 := by rwa [hhit]
-            rcases hsp1 (x, tgt) hsp_tgt with hp1_mem | ⟨_, v1, hgv1, hno1⟩
-            · obtain ⟨hrc2, hc2, hpo2, hnr2, hpcb2, hsth2, hep2, hsbv2, hsbp2, hex2, hsh2⟩ :=
-                markExcl_invs hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hep1 hsbv1 hsbp1 hex1 hsh1 hp1_mem hρ0
-              exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
-                ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self, rfl⟩
-                hwf.1.2 hpr_b hrc2 hc2 hpo2 hnr2 hpcb2 hsth2 hih hep2 hsbv2 hsbp2 hex2 hsw hsh2 hrs
-            · have hctx_eq : (if env.scalarCtors.contains cname = true
-                  then rf.ctx.markScalarBranch x else rf.ctx).markExcl tgt =
-                  (if env.scalarCtors.contains cname = true
-                    then rf.ctx.markScalarBranch x else rf.ctx) := by
-                dsimp only at hgv1
-                unfold RcCtx.markExcl; rw [hgv1]; dsimp only; rw [hno1]; simp
-              rw [hctx_eq] at hwf hpr_b
-              exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
-                ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self, hctx_eq.symm⟩
-                hwf.1.2 hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
-          · simp only [hhit, ↓reduceIte] at hpr ⊢
-            exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
-        · have hne : ∀ (tgt' : Nat), some tgt = some tgt' → ci = 0 → False := fun _ _ h => hci0 h
-          have hne2 : ∀ (tgt' : Nat) (name : String),
-              some tgt = some tgt' → LcPat.ctor ci cname = LcPat.ctor 0 name → False :=
-            fun _ _ _ hc => by cases hc; exact hci0 rfl
-          rw [PRWpCtorAlts.eq_3 m env retTy Δr jps rf.ctx x (some tgt) pv Jp ρP tag rem wr rcr Qp Xp
-            _ ci cname b rest hne] at hpr
-          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x vx.ty b rest
-            ci cname (some tgt) hne2] at hwf
-          simp only [Bool.and_eq_true] at hwf
-          by_cases hhit : ci = tag
-          · simp only [hhit, ↓reduceIte] at hpr ⊢
-            obtain ⟨htag_if, hpr_b⟩ := hpr
-            obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, _⟩ :=
-              hstep_ctx1 htag_if
-            exact hbody ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self⟩ _
-              ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self, by
-                dsimp only [casesBranchCtx]
-                cases ci with
-                | zero => exact absurd rfl hci0
-                | succ _ => rfl⟩
+  induction alts' with
+  | nil =>
+    rw [HWpCtorAlts.eq_1]; rw [PRWpCtorAlts.eq_1] at hpr; exact hpr_dflt hpr
+  | cons a rest ih =>
+    rcases a with ⟨pat, b⟩
+    cases pat with
+    | dflt =>
+      rw [HWpCtorAlts.eq_3]; rw [PRWpCtorAlts.eq_4] at hpr
+      rw [perceusAltsWf.eq_4 env retTy jps rf.ctx sm x vx.ty b rest target?
+        (fun _ _ _ h => by cases h)] at hwf
+      simp only [Bool.true_and, Bool.and_eq_true] at hwf
+      exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
+    | ctor ci cname =>
+      rw [HWpCtorAlts.eq_2]
+      have hstep_ctx1 :
+          ∀ (htag_if : env.scalarCtors.contains cname = true → isTaggedPVal pv = true),
+          let ctx1 :=
+            if env.scalarCtors.contains cname = true then rf.ctx.markScalarBranch x else rf.ctx
+          let rf1 : RcFrame := { rf with ctx := ctx1 }
+          RcInv rt rf1 σ ∧ CleanVars ctx1 ∧ ParentsOwned ctx1 ∧ NoRcCorrect ctx1 ∧
+            ParentChildBacked rf1 σ.objs ∧ SharedTargetsHeap rf1 ∧ EntryPres rf0 σ0 rf1 σ ∧
+            SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 ∧ ExclCtorHeap rf1 ∧
+            ShadowOk sm ctx1 ρP rf1.envP ∧
+            (∀ p ∈ rf.ctx.sharedPreds, p ∈ ctx1.sharedPreds ∨
+              (p.2 = x ∧ ∃ v1, ctx1.get? p.2 = some v1 ∧ v1.noRc = true)) := by
+        intro htag_if ctx1 rf1
+        by_cases hsc : env.scalarCtors.contains cname = true
+        · simpa only [ctx1, rf1, hsc, ↓reduceIte] using
+            markScalarBranch_invs hinv hclean hpo hnorc hpcb hsth hepres hsbv hsbp hexcl
+              hshd hgx hlx hρx (htag_if hsc)
+        · have hsub : ctx1 = rf.ctx := ite_eq_right (fun hc => absurd hc hsc)
+          have hrfe : rf1 = rf := by cases rf; simp [rf1, hsub]
+          rw [hrfe, hsub]
+          exact ⟨hinv, hclean, hpo, hnorc, hpcb, hsth, hepres, hsbv, hsbp, hexcl, hshd,
+            fun _ hp => Or.inl hp⟩
+      by_cases hsp0 : ∃ tgt, target? = some tgt ∧ ci = 0
+      · obtain ⟨tgt, htg, rfl⟩ := hsp0
+        have hsp_tgt := htgt tgt htg
+        rw [htg] at hpr hwf
+        rw [PRWpCtorAlts.eq_2] at hpr
+        rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x vx.ty b rest 0 cname tgt cname rfl] at hwf
+        simp only [Bool.and_eq_true] at hwf
+        by_cases hhit : 0 = tag
+        · simp only [hhit, ↓reduceIte] at hpr ⊢
+          obtain ⟨htag_if, hpr_b⟩ := hpr
+          obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, hsp1⟩ :=
+            hstep_ctx1 htag_if
+          have hρ0 : (ρP x).bind PVal.tag? = some 0 := by rwa [hhit]
+          rcases hsp1 (x, tgt) hsp_tgt with hp1_mem | ⟨_, v1, hgv1, hno1⟩
+          · obtain ⟨hrc2, hc2, hpo2, hnr2, hpcb2, hsth2, hep2, hsbv2, hsbp2, hex2, hsh2⟩ :=
+              markExcl_invs hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hep1 hsbv1 hsbp1 hex1 hsh1 hp1_mem hρ0
+            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
+              ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self, by simp [casesBranchCtx, htg]⟩
+              hwf.1.2 hpr_b hrc2 hc2 hpo2 hnr2 hpcb2 hsth2 hih hep2 hsbv2 hsbp2 hex2 hsw hsh2 hrs
+          · have hctx_eq : (if env.scalarCtors.contains cname = true
+                then rf.ctx.markScalarBranch x else rf.ctx).markExcl tgt =
+                (if env.scalarCtors.contains cname = true
+                  then rf.ctx.markScalarBranch x else rf.ctx) := by
+              dsimp only at hgv1; unfold RcCtx.markExcl; rw [hgv1]; dsimp only; rw [hno1]; simp
+            rw [hctx_eq] at hwf hpr_b
+            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
+              ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self,
+                by simpa [casesBranchCtx, htg] using hctx_eq.symm⟩
               hwf.1.2 hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
-          · simp only [hhit, ↓reduceIte] at hpr ⊢
-            exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
-  | none =>
-    induction alts' with
-    | nil =>
-      rw [HWpCtorAlts.eq_1]
-      rw [PRWpCtorAlts.eq_1] at hpr
-      exact hpr_dflt hpr
-    | cons a rest ih =>
-      rcases a with ⟨pat, b⟩
-      cases pat with
-      | dflt =>
-        rw [HWpCtorAlts.eq_3]
-        rw [PRWpCtorAlts.eq_4] at hpr
-        have hne : ∀ (tgt' : Nat) (name : String),
-            none = some tgt' → LcPat.dflt = LcPat.ctor 0 name → False := by
-          intro _ _ h; cases h
-        rw [perceusAltsWf.eq_4 env retTy jps rf.ctx sm x vx.ty b rest none hne] at hwf
-        simp only [Bool.true_and, Bool.and_eq_true] at hwf
-        exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
-      | ctor ci cname =>
-        rw [HWpCtorAlts.eq_2]
-        have hne : ∀ (tgt' : Nat), none = some tgt' → ci = 0 → False := fun _ h => by cases h
+        · simp only [hhit, ↓reduceIte] at hpr ⊢
+          exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) (htg ▸ hwf.2) (htg ▸ hpr)
+      · have hne : ∀ (tgt' : Nat), target? = some tgt' → ci = 0 → False :=
+          fun tgt' h1 h2 => hsp0 ⟨tgt', h1, h2⟩
         have hne2 : ∀ (tgt' : Nat) (name : String),
-            none = some tgt' → LcPat.ctor ci cname = LcPat.ctor 0 name → False :=
-          fun _ _ h => by cases h
-        rw [PRWpCtorAlts.eq_3 m env retTy Δr jps rf.ctx x none pv Jp ρP tag rem wr rcr Qp Xp
+            target? = some tgt' → LcPat.ctor ci cname = LcPat.ctor 0 name → False :=
+          fun tgt' _ h1 hc => by cases hc; exact hsp0 ⟨tgt', h1, rfl⟩
+        rw [PRWpCtorAlts.eq_3 m env retTy Δr jps rf.ctx x target? pv Jp ρP tag rem wr rcr Qp Xp
           _ ci cname b rest hne] at hpr
-        rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x vx.ty b rest
-          ci cname none hne2] at hwf
+        rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x vx.ty b rest ci cname target? hne2] at hwf
         simp only [Bool.and_eq_true] at hwf
         by_cases hhit : ci = tag
         · simp only [hhit, ↓reduceIte] at hpr ⊢
           obtain ⟨htag_if, hpr_b⟩ := hpr
-          by_cases hsc : env.scalarCtors.contains cname = true
-          · obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, _⟩ :=
-              markScalarBranch_invs hinv hclean hpo hnorc hpcb hsth hepres hsbv hsbp hexcl
-                hshd hgx hlx hρx (htag_if hsc)
-            have hctx_eq :
-                (if env.scalarCtors.contains cname = true
-                  then rf.ctx.markScalarBranch x else rf.ctx) =
-                  rf.ctx.markScalarBranch x := ite_eq_left hsc
-            exact hbody ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self⟩
-              (rf.ctx.markScalarBranch x)
-              ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self,
-                by cases ci <;> exact hctx_eq.symm⟩
-              (hctx_eq ▸ hwf.1.2) (hctx_eq ▸ hpr_b)
-              hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
-          · have hctx_eq :
-                (if env.scalarCtors.contains cname = true
-                  then rf.ctx.markScalarBranch x else rf.ctx) =
-                  rf.ctx := ite_eq_right (fun hc => absurd hc hsc)
-            have hrfe : ({ rf with ctx := rf.ctx } : RcFrame) = rf := by cases rf; rfl
-            exact hbody ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self⟩ rf.ctx
-              ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self,
-                by cases ci <;> exact hctx_eq.symm⟩
-              (hctx_eq ▸ hwf.1.2) (hctx_eq ▸ hpr_b)
-              (hrfe ▸ hinv) hclean hpo hnorc (hrfe ▸ hpcb) (hrfe ▸ hsth) hih
-              (hrfe ▸ hepres) hsbv hsbp (hrfe ▸ hexcl) hsw (hrfe ▸ hshd) hrs
+          obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, _⟩ :=
+            hstep_ctx1 htag_if
+          exact hbody ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self⟩ _
+            ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self, by
+              dsimp only [casesBranchCtx]
+              cases htg : target? <;> cases ci
+              · rfl
+              · rfl
+              · exact absurd ⟨_, htg, rfl⟩ hsp0
+              · rfl⟩
+            hwf.1.2 hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
         · simp only [hhit, ↓reduceIte] at hpr ⊢
           exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
 

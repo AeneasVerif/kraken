@@ -146,56 +146,6 @@ private theorem strObjMem_of_bytes_mem {p : BitVec 64} {cap len : Nat} {payload 
   refine mkStrObj_mem_of_parts hcap hlen ?_
   framecalc using hm1
 
-private theorem baObjMem_of_bytes_mem {p : BitVec 64} {cap : Nat} {data : List UInt8}
-    (hcap : FC.Later (cap ≤ baMaxCap)) (hlen : FC.Later (data.length ≤ cap)) {m : Mem 64}
-    (h : bytes p (u64ListBytes [baHeaderWord, BitVec.ofNat 64 data.length, BitVec.ofNat 64 cap] ++
-      data ++ List.replicate (baAllocBytes cap - (24 + data.length)) 0) m) :
-    lcnfObjMem (mkBaObj p 1#32 cap data) m := by
-  have hbound : baAllocBytes cap ≤ 2 ^ 64 := by
-    have hcm : cap ≤ baMaxCap := hcap
-    unfold baMaxCap at hcm; unfold baAllocBytes align8; omega
-  have hfit : 24 + data.length ≤ baAllocBytes cap := by
-    have hdl : data.length ≤ cap := hlen
-    unfold baAllocBytes align8; omega
-  have hm0 : bytes p
-      [u64ListBytes [baHeaderWord], u64ListBytes [BitVec.ofNat 64 data.length],
-       u64ListBytes [BitVec.ofNat 64 cap], data,
-       List.replicate (baAllocBytes cap - (24 + data.length)) 0].flatten m := by
-    simpa only [u64ListBytes_cons, show u64ListBytes [] = [] from rfl,
-      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
-  have hm1 := bytesSeq_of_bytes p _ (by
-    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
-      u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; omega) hm0
-  dsimp only [bytesSeq] at hm1
-  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
-    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
-  rw [← Std.ExtHashMap.sep_emp (lcnfObjMem _)]
-  refine mkBaObj_mem_of_parts ?_
-  framecalc using hm1
-
-private theorem arrObjMem2_of_bytes_mem {p v0 v1 : BitVec 64} {m : Mem 64}
-    (h : bytes p (u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [v0, v1]) ++
-      List.replicate 16 0) m) :
-    lcnfObjMem (mkArrObj p 1#32 4 [v0, v1]) m := by
-  have hm0 : bytes p [u64ListBytes [arrHeaderWord], u64ListBytes [2#64],
-      u64ListBytes [4#64], u64ListBytes [v0], u64ListBytes [v1],
-      List.replicate 16 0].flatten m := by
-    simpa only [List.cons_append, List.nil_append, u64ListBytes_cons,
-      show u64ListBytes [] = [] from rfl,
-      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
-  have hm1 := bytesSeq_of_bytes p _ (by
-    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
-      u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; decide) hm0
-  dsimp only [bytesSeq] at hm1
-  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
-    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
-  have htag : (mkArrObj p 1#32 4 [v0, v1]).tag = arrayTag := rfl
-  unfold lcnfObjMem
-  rw [htag, ite_eq_right (by decide), ite_eq_left rfl, mkArrObj_header]
-  dsimp only [mkArrObj, List.length_cons, List.length_nil]
-  rw [array64_cons, array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
-  framecalc using hm1
-
 /-! ## Concrete `Mem 64` Non-Vacuity Witnesses -/
 
 @[expose] public def nvStr1Addr : BitVec 64 := 0x185a8#64
@@ -251,21 +201,6 @@ private theorem fc_mkListConsObj (p hd tl : BitVec 64)
 
 private theorem nvStr1Addr_eq : nvRtAddr + BitVec.ofNat 64 nvR2RtBytes.length = nvStr1Addr := by
   rw [nvR2RtBytes_length]; decide
-
-private theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2 : b2.length ≤ 1000)
-    {m : Mem 64} (hm : bytes nvRtAddr (nvR2RtBytes ++ b1 ++ b2) m) :
-    (bytes nvRtAddr nvR2RtBytes ⋆ bytes (nvRtAddr + 34216#64) b1 ⋆
-      bytes (nvRtAddr + 34216#64 + BitVec.ofNat 64 b1.length) b2) m := by
-  have h0 := nvR2RtBytes_length
-  have hm' : bytes nvRtAddr [nvR2RtBytes, b1, b2].flatten m := by
-    simp only [List.flatten_cons, List.flatten_nil, List.append_nil]
-    simpa only [List.append_assoc] using hm
-  have hs := bytesSeq_of_bytes nvRtAddr [nvR2RtBytes, b1, b2]
-    (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
-      h0]; omega) hm'
-  dsimp only [bytesSeq] at hs
-  rw [h0, Std.ExtHashMap.sep_emp] at hs
-  exact sep_cast hs (by rw [Std.ExtHashMap.sep_assoc])
 
 private theorem bytesSeq_slab2 (b : List UInt8) (hb : b.length ≤ 1000) {m : Mem 64}
     (hm : bytes nvRtAddr (nvR2RtBytes ++ b) m) :
@@ -324,81 +259,44 @@ private theorem nvBaSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvBa1] ⋆ bytes nvBa2Addr nvBa2Bytes)
       nvBaSlabMem := by
   have hm := bytesSeq_slab3 nvBa1Bytes nvBa2Bytes
-    (by decide) (by decide) (m := nvBaSlabMem) rfl
-  rw [show nvBa1Bytes.length = 32 by decide] at hm
-  have : nvRtAddr + 34216#64 = nvBa1Addr := rfl
-  have : nvBa1Addr + BitVec.ofNat 64 32 = nvBa2Addr := rfl
-  have hba1 : nvBa1Bytes =
-      u64ListBytes [baHeaderWord, BitVec.ofNat 64 2, BitVec.ofNat 64 8] ++
-        [65, 66] ++ List.replicate (baAllocBytes 8 - (24 + 2)) 0 := by decide
-  rw [hba1] at hm
-  dsimp only [lcnfHeap, nvBa1]
-  framecalc [← baObjMem_of_bytes_mem] <;> decide
+    (by rw [nvBa1Bytes_len]; omega) (by decide) (m := nvBaSlabMem) rfl
+  rw [nvBa1Bytes_len, show nvRtAddr + 34216#64 + 32#64 = nvBa2Addr by decide] at hm
+  have hba1 := fun (m : Mem 64) => baObjMem_of_bytes nvBa1_canon (m := m)
+  have ha1 : nvBa1.addr = nvRtAddr + 34216#64 := rfl
+  dsimp only [nvBa1Bytes] at hm; dsimp only [lcnfHeap]
+  framecalc [← hba1]
 
 private theorem nvArrSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1] ⋆ bytes nvArr2Addr nvArr2Bytes)
       nvArrSlabMem := by
   have hm := bytesSeq_slab3 nvArr1Bytes nvArr2Bytes
-    (by decide) (by decide) (m := nvArrSlabMem) rfl
-  rw [show nvArr1Bytes.length = 56 by decide] at hm
-  have : nvRtAddr + 34216#64 = nvArr1Addr := rfl
-  have : nvArr1Addr + BitVec.ofNat 64 56 = nvArr2Addr := rfl
-  have harr1 : nvArr1Bytes =
-      u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [3#64, 5#64]) ++ List.replicate 16 0 := by
-    decide
-  rw [harr1] at hm
-  dsimp only [lcnfHeap, nvArr1]
-  framecalc [← arrObjMem2_of_bytes_mem]
+    (by rw [nvArr1Bytes_len]; omega) (by decide) (m := nvArrSlabMem) rfl
+  rw [nvArr1Bytes_len, show nvRtAddr + 34216#64 + 56#64 = nvArr2Addr by decide] at hm
+  have harr1 := fun (m : Mem 64) => arrObjMem_of_bytes nvArr1_canon (m := m)
+  have ha1 : nvArr1.addr = nvRtAddr + 34216#64 := rfl
+  have hf1 : nvArr1.fields.length = 2 := rfl; have hk1 : nvArr1.cap = 4 := rfl
+  dsimp only [nvArr1Bytes] at hm; dsimp only [lcnfHeap]
+  framecalc [← harr1]
 
-private theorem nvStr1_canon : StrCanon nvStr1 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide, by decide,
-    by decide, by decide, by decide⟩
+private theorem nvStr1_canon : StrCanon nvStr1 :=
+  mkStrObj_canon (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
-private theorem nvStr2_canon : StrCanon nvStr2 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide, by decide,
-    by decide, by decide, by decide⟩
+private theorem nvStr2_canon : StrCanon nvStr2 :=
+  mkStrObj_canon (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
-private theorem nvStr1_wf : nvStr1.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvStr1, mkStrObj, closureTag, arrayTag, sarrayTag, stringTag]
+private theorem nvStr1_wf : nvStr1.Wf := nvStr1_canon.wf
+private theorem nvStr2_wf : nvStr2.Wf := nvStr2_canon.wf
 
-private theorem nvStr2_wf : nvStr2.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvStr2, mkStrObj, closureTag, arrayTag, sarrayTag, stringTag]
+private theorem nvNode2_canon : ListConsCanon nvNode2 :=
+  mkListConsObj_canon (by decide) (by decide) (by decide)
 
-private theorem nvNode2_canon : ListConsCanon nvNode2 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, rfl, rfl⟩
+private theorem nvNode1_canon : ListConsCanon nvNode1 :=
+  mkListConsObj_canon (by decide) (by decide) (by decide)
 
-private theorem nvNode1_canon : ListConsCanon nvNode1 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem nvNode2_wf : nvNode2.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvNode2, mkListConsObj, closureTag, arrayTag, sarrayTag, stringTag, mpzTag, listConsTag]
-
-private theorem nvNode1_wf : nvNode1.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvNode1, mkListConsObj, closureTag, arrayTag, sarrayTag, stringTag, mpzTag, listConsTag]
-
-private theorem nvBa1_canon : BaCanon nvBa1 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, rfl, by decide, by decide⟩
-
-private theorem nvBa1_wf : nvBa1.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvBa1, mkBaObj, closureTag, arrayTag, sarrayTag]
-
-private theorem nvArr1_canon : ArrCanon nvArr1 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide⟩
-
-private theorem nvArr1_wf : nvArr1.Wf := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, ?_⟩
-  simp [nvArr1, mkArrObj, closureTag, arrayTag]
+private theorem nvNode2_wf : nvNode2.Wf := nvNode2_canon.wf
+private theorem nvNode1_wf : nvNode1.Wf := nvNode1_canon.wf
+private theorem nvBa1_wf : nvBa1.Wf := nvBa1_canon.wf
+private theorem nvArr1_wf : nvArr1.Wf := nvArr1_canon.wf
 
 private theorem nvMpz1_canon : MpzCanon nvMpz1 := by
   refine ⟨by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide, by decide⟩

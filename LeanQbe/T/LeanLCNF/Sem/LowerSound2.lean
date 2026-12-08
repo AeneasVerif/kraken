@@ -255,40 +255,13 @@ theorem uint_shift_mod_eq {w : Nat} (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64
 
 /-! ## 2. `LMMono` Monotonicity Lemmas -/
 
-theorem pure_mono {α : Type} (a : α) : LMMono (pure a : LM α) := by
-  intro n a' n' h
-  rw [lm_pure_run] at h
-  injection h with hp
-  have hn : n = n' := congrArg Prod.snd hp
-  subst hn
-  exact Nat.le_refl _
-
-theorem bind_mono {α β : Type} {x : LM α} {f : α → LM β}
-    (hx : LMMono x) (hf : ∀ a, LMMono (f a)) : LMMono (x >>= f) := by
-  intro n b n' h
-  rw [lm_bind_run] at h
-  rcases h with ⟨a, n1, ha, hb⟩
-  exact Nat.le_trans (hx n a n1 ha) (hf a n1 b n' hb)
-
-theorem lfail_mono {α : Type} {msg : String} : LMMono (lfail msg : LM α) := by
-  intro _ _ _ h
-  cases h
-
-theorem op2_mono {t u : Ty} {sig : List Ty} {code : OpCode sig [t, u]} {args : List LArg}
-    {k : LArg → LArg → LM LExpr} (hk : ∀ a b, LMMono (k a b)) :
+@[scoped grind ←] theorem op2_mono {t u : Ty} {sig : List Ty} {code : OpCode sig [t, u]}
+    {args : List LArg} {k : LArg → LArg → LM LExpr} (hk : ∀ a b, LMMono (k a b)) :
     LMMono (LeanLCNF.op2 t u code args k) := by
   intro n e n' h
   unfold LeanLCNF.op2 at h
-  rw [lm_bind_run] at h; rcases h with ⟨v1, n1, hv1, h1⟩
-  rw [freshVar_run] at hv1; injection hv1 with hv1p
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hv1p).symm; subst hn1
-  rw [lm_bind_run] at h1; rcases h1 with ⟨v2, n2, hv2, h2⟩
-  rw [freshVar_run] at hv2; injection hv2 with hv2p
-  have hn2 : n2 = n + 2 := (congrArg Prod.snd hv2p).symm; subst hn2
-  rw [lm_bind_run] at h2; rcases h2 with ⟨ek, n3, hek, hp⟩
-  rw [lm_pure_run] at hp; injection hp with hpr
-  have hn3 : n3 = n' := congrArg Prod.snd hpr; subst hn3
-  exact Nat.le_trans (by omega) (hk _ _ (n + 2) ek n3 hek)
+  lm_bind_pure h => ek hek
+  exact Nat.le_trans (by omega) (hk _ _ (n + 2) ek n' hek)
 
 theorem tagBin_mono {rtArg : LArg} {fn : Sym} {code resW : Nat} {aArg bArg : LArg}
     {fast : LM LExpr → (LArg → LExpr) → LM LExpr} {k : LArg → LM LExpr}

@@ -301,20 +301,12 @@ private theorem nonRspLowEq_weaken {sp₀ sp₀' : BitVec 64} {scrBases : List (
     NonRspLowEq sp₀' scrBases curRa' e₂ d₁ d₂ := by
   unfold CtEnv.leRegsOnly at hle; simp only [Bool.and_eq_true, List.all_eq_true] at hle
   obtain ⟨⟨hgpr, hzmm⟩, hfl⟩ := hle
-  refine ⟨h.1, fun r hr => ?_, fun m hp => h.2.2.1 m ?_, fun hp => h.2.2.2 ?_⟩
-  · have hleR := hgpr r (mem_allReg64s r)
-    simp only [reg64_beq_false hr, Bool.false_eq_true, ↓reduceIte] at hleR
-    have htv := (h.2.1 r hr).mono hleR
-    have hi : (e₂.gpr r).isFrameIndep = true := (hind r (mem_allReg64s r)).resolve_left hr
-    cases hg : e₂.gpr r with
-    | pub | scrPtr _ _ => rw [hg] at htv; exact htv
-    | sec => trivial
-    | spRel _ | retAddr => rw [hg] at hi; cases hi
-  · have hm := hzmm m (mem_allRegMms m)
-    cases h1 : e₁.zmm m <;> cases h2 : e₂.zmm m <;>
-      simp [h1, h2, Taint.le, Taint.isPub] at hm hp ⊢
-  · cases h1 : e₁.flags <;> cases h2 : e₂.flags <;>
-      simp [h1, h2, Taint.le, Taint.isPub] at hfl hp ⊢
+  refine ⟨h.1, fun r hr => ?_,
+    fun m hp => h.2.2.1 m (Taint.isPub_of_le (hzmm m (mem_allRegMms m)) hp),
+    fun hp => h.2.2.2 (Taint.isPub_of_le hfl hp)⟩
+  have hleR := hgpr r (mem_allReg64s r)
+  simp only [reg64_beq_false hr, Bool.false_eq_true, ↓reduceIte] at hleR
+  exact ((h.2.1 r hr).mono hleR).frameIndep ((hind r (mem_allReg64s r)).resolve_left hr)
 
 private theorem nonRspLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
     {curRa : Int64} {e₁ e₂ : CtEnv} {d₁ d₂ : MachineData}
@@ -322,15 +314,12 @@ private theorem nonRspLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (Bi
     NonRspLowEq sp₀ scrBases curRa e₂ d₁ d₂ := by
   unfold CtEnv.leRegsOnly at hle; simp only [Bool.and_eq_true, List.all_eq_true] at hle
   obtain ⟨⟨hgpr, hzmm⟩, hfl⟩ := hle
-  refine ⟨h.1, fun r hr => ?_, fun m hp => h.2.2.1 m ?_, fun hp => h.2.2.2 ?_⟩
-  · have hleR := hgpr r (mem_allReg64s r)
-    simp only [reg64_beq_false hr, Bool.false_eq_true, ↓reduceIte] at hleR
-    exact (h.2.1 r hr).mono hleR
-  · have hm := hzmm m (mem_allRegMms m)
-    cases h1 : e₁.zmm m <;> cases h2 : e₂.zmm m <;>
-      simp [h1, h2, Taint.le, Taint.isPub] at hm hp ⊢
-  · cases h1 : e₁.flags <;> cases h2 : e₂.flags <;>
-      simp [h1, h2, Taint.le, Taint.isPub] at hfl hp ⊢
+  refine ⟨h.1, fun r hr => ?_,
+    fun m hp => h.2.2.1 m (Taint.isPub_of_le (hzmm m (mem_allRegMms m)) hp),
+    fun hp => h.2.2.2 (Taint.isPub_of_le hfl hp)⟩
+  have hleR := hgpr r (mem_allReg64s r)
+  simp only [reg64_beq_false hr, Bool.false_eq_true, ↓reduceIte] at hleR
+  exact (h.2.1 r hr).mono hleR
 
 /-- Core multi-step constant-time lockstep theorem for `ctCheckProg` across loops, branches, and
 nested interprocedural calls (strong induction on `(len, code.length - k)`). -/
@@ -596,11 +585,7 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                           rfl hcalMem hcalEntryChk.2 (hp1.trans hcalPc) (hp2.trans hcalPc) hcalSpEq
                           (by omega) hcalEntryChk.1 hcalLow hrest1 hrest2
                       have hleRefl : calSpec.postEnv.leRegsOnly calSpec.postEnv = true := by
-                        unfold CtEnv.leRegsOnly; simp only [Bool.and_eq_true, List.all_eq_true]
-                        have htl : ∀ t : Taint, Taint.le t t = true := fun t => by
-                          cases t <;> simp [Taint.le]
-                        exact ⟨⟨fun _ _ => by split <;> first | rfl | exact htl _,
-                          fun _ _ => htl _⟩, htl _⟩
+                        simp [CtEnv.leRegsOnly, List.all_eq_true]
                       have hnrPost := nonRspLowEq_weaken (sp₀' := sp₀) (curRa' := curRa) hleRefl
                         (fun r hr => by
                           by_cases heqR : r = .rsp

@@ -8,6 +8,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
@@ -34,6 +35,7 @@ namespace LeanQbe.T.LeanLCNF
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public theorem BaCanon.wf {o : LcnfObj} (h : BaCanon o) : o.Wf := by
   rcases h with ⟨h0, h8, hrc, hcs, ho, ht, hlen, hsc, hcap⟩
@@ -87,6 +89,7 @@ open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 /-! ## 1. Canonical Object Constructors & `HandlesRcSound` -/
 
@@ -304,156 +307,31 @@ public theorem rtC0Inv_store_s_ba_empty {rt : BitVec 64} {st : RtC0State} (p : B
   unfold rtC0Inv
   exact sep_cast h1.2 (by ac_rfl)
 
-private def lcnfObjMemTail (o : LcnfObj) : Mem 64 → Prop :=
-  if o.tag = closureTag then
-    cell64 (o.addr + 8#64) o.funId ⋆
-    cell64 (o.addr + 16#64) o.cloMeta ⋆
-    array64 (o.addr + 24#64) o.fields ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-      (o.csSz - (24 + 8 * o.fields.length))
-  else if o.tag = arrayTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    array64 (o.addr + 24#64) o.fields ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-      (8 * (o.cap - o.fields.length))
-  else if o.tag = sarrayTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.arrSize) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    bytes (o.addr + 24#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-      (o.totalBytes - (24 + o.scalarData.length))
-  else if o.tag = stringTag then
-    cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.arrSize) ⋆
-    cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-    cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
-    bytes (o.addr + 32#64) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-      (o.totalBytes - (32 + o.scalarData.length))
-  else if o.tag = mpzTag then
-    cell64 (o.addr + 8#64) o.mpzMeta ⋆
-    array64 (o.addr + 16#64) o.limbs
-  else
-    let soff := 8 + 8 * o.fields.length
-    array64 (o.addr + 8#64) o.fields ⋆
-    bytes (o.addr + BitVec.ofNat 64 soff) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (soff + o.scalarData.length))
-      (o.csSz - (soff + o.scalarData.length))
-
-private theorem lcnfObjMem_eq_header_tail (o : LcnfObj) :
-    lcnfObjMem o = (cell64 o.addr o.header ⋆ lcnfObjMemTail o) := by
-  unfold lcnfObjMem lcnfObjMemTail closureTag arrayTag sarrayTag stringTag mpzTag
-  by_cases h1 : o.tag = 245; · simp [h1, sep_assoc]
-  by_cases h2 : o.tag = 246; · simp [h2, sep_assoc]
-  by_cases h3 : o.tag = 248; · simp [h3, sep_assoc]
-  by_cases h4 : o.tag = 249; · simp [h4, sep_assoc]
-  by_cases h5 : o.tag = 250; · simp [h5, sep_assoc]
-  simp [h1, h2, h3, h4, h5, sep_assoc]
-
 public theorem lcnfObjMem_header_body (o : LcnfObj) :
     ∃ (body : Mem 64 → Prop),
       lcnfObjMem o = (cell64 o.addr o.header ⋆ body) ∧
       (∀ rc' : BitVec 32, lcnfObjMem { o with rc := rc' } =
         (cell64 o.addr { o with rc := rc' }.header ⋆ body)) :=
-  ⟨lcnfObjMemTail o, lcnfObjMem_eq_header_tail o,
-    fun rc' => by rw [lcnfObjMem_eq_header_tail]; rfl⟩
+  ⟨RtCommon.lcnfObjBody o, RtCommon.lcnfObjMem_eq_header_body o, fun rc' => by
+    rw [RtCommon.lcnfObjMem_eq_header_body, ← RtCommon.lcnfObjBody_withRc o rc']; rfl⟩
 
 public theorem r2_lcnfObjMem_load_header {o : LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header := by
-  obtain ⟨body, h, _⟩ := lcnfObjMem_header_body o
-  rw [h, sep_assoc] at hm
-  exact loadVal_cell64 hm
+    (hm : (lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header :=
+  RtCommon.lcnfObjMem_load_header hm
 
 public theorem lcnfObjMem_store_rc {o : LcnfObj} (rc' : BitVec 32)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
     storeOk m i64 o.addr ∧
-      (lcnfObjMem (o.withRc rc') ⋆ R) (storeMem m i64 o.addr (o.withRc rc').header) := by
-  obtain ⟨body, h, hw⟩ := lcnfObjMem_header_body o
-  rw [h, sep_assoc] at hm
-  obtain ⟨hok, hm'⟩ := store_cell64 (o.withRc rc').header hm
-  refine ⟨hok, ?_⟩
-  have heq : lcnfObjMem (o.withRc rc') = (cell64 o.addr (o.withRc rc').header ⋆ body) :=
-    hw rc'
-  rw [heq, sep_assoc]
-  exact hm'
-
-private theorem bv32_ofNat_and_hi_zero (rc : Nat) (hrc : rc < 2 ^ 32) (w : BitVec 64)
-    (hlo : (w &&& 4294967295#64) = 0#64) :
-    BitVec.ofNat 64 rc &&& w = 0#64 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi64
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-  by_cases hi32 : i < 32
-  · have hget := congrArg (fun bv : BitVec 64 => bv.getLsbD i) hlo
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero] at hget
-    have hmask : (4294967295#64 : BitVec 64).getLsbD i = true := by
-      rw [BitVec.getLsbD_ofNat, show (4294967295 : Nat) = 2 ^ 32 - 1 by decide,
-        Nat.testBit_two_pow_sub_one]
-      simp [hi64, hi32]
-    rw [hmask, Bool.and_true] at hget
-    simp [hget]
-  · have : (BitVec.ofNat 64 rc).getLsbD i = false := by
-      rw [BitVec.getLsbD_ofNat]
-      simp [hi64]
-      exact Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le hrc (Nat.pow_le_pow_right (by decide) (by omega)))
-    simp [this]
-
-private theorem obj_hi_lo_zero (o : LcnfObj)
-    (hcs : o.csSz < 65536) (hoth : o.other < 256) (ht : o.tag < 256) :
-    ((o.withRc 0#32).header &&& 4294967295#64) = 0#64 := by
-  have hc : (o.withRc 0#32).header &&& 18446744069414584320#64 = (o.withRc 0#32).header := by
-    simpa [LcnfObj.withRc] using LcnfObj.header_clear_rc (o.withRc 0#32) hcs hoth ht
-  rw [← hc, BitVec.and_assoc]
-  have hz : (18446744069414584320#64 &&& 4294967295#64) = 0#64 := by decide
-  rw [hz, BitVec.and_zero]
-
-private theorem obj_header_eq_add (o : LcnfObj)
-    (hcs : o.csSz < 65536) (hoth : o.other < 256) (ht : o.tag < 256) :
-    o.header = BitVec.ofNat 64 o.rc.toNat + (o.withRc 0#32).header := by
-  have hlo := obj_hi_lo_zero o hcs hoth ht
-  have hzero : BitVec.ofNat 64 o.rc.toNat &&& (o.withRc 0#32).header = 0#64 :=
-    bv32_ofNat_and_hi_zero o.rc.toNat o.rc.isLt _ hlo
-  rw [BitVec.add_eq_or_of_and_eq_zero _ _ hzero]
-  unfold LcnfObj.header LcnfObj.withRc
-  dsimp
-  simp [BitVec.zero_or, BitVec.or_assoc]
+      (lcnfObjMem (o.withRc rc') ⋆ R) (storeMem m i64 o.addr (o.withRc rc').header) :=
+  RtCommon.lcnfObjMem_store_rc rc' hm
 
 public theorem lcnfObjHeader_add1 (o : LcnfObj) (hwf : o.Wf) (hlt : o.rc.toInt < 2147483647) :
-    o.header + 1#64 = (o.withRc (o.rc + 1#32)).header := by
-  rcases hwf with ⟨_, _, h0, hcs, hoth, ht, _⟩
-  have hrc : o.rc.toNat < 2147483647 := by
-    rw [BitVec.toInt_eq_toNat_cond] at h0 hlt
-    split at hlt <;> omega
-  have hw := obj_header_eq_add (o.withRc (o.rc + 1#32)) hcs hoth ht
-  have hw1 : (o.withRc (o.rc + 1#32)).header =
-      BitVec.ofNat 64 (o.rc + 1#32).toNat + (o.withRc 0#32).header := by
-    simpa [LcnfObj.withRc] using hw
-  have hrc1 : BitVec.ofNat 64 (o.rc + 1#32).toNat = BitVec.ofNat 64 o.rc.toNat + 1#64 := by
-    apply BitVec.eq_of_toNat_eq; simp; omega
-  rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; ac_rfl
+    o.header + 1#64 = (o.withRc (o.rc + 1#32)).header :=
+  RtCommon.lcnfObjHeader_add1 o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1 hwf.2.2.1 hlt
 
 public theorem lcnfObjHeader_sub1 (o : LcnfObj) (hwf : o.Wf) (hgt : 1 < o.rc.toNat) :
-    o.header - 1#64 = (o.withRc (o.rc - 1#32)).header := by
-  rcases hwf with ⟨_, _, _, hcs, hoth, ht, _⟩
-  have hw := obj_header_eq_add (o.withRc (o.rc - 1#32)) hcs hoth ht
-  have hw1 : (o.withRc (o.rc - 1#32)).header =
-      BitVec.ofNat 64 (o.rc - 1#32).toNat + (o.withRc 0#32).header := by
-    simpa [LcnfObj.withRc] using hw
-  have hadd : BitVec.ofNat 64 o.rc.toNat = BitVec.ofNat 64 (o.rc - 1#32).toNat + 1#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have h1le32 : (1#32 : BitVec 32) ≤ o.rc := by
-      rw [BitVec.le_def]; exact Nat.le_of_lt hgt
-    have hlt64 : o.rc.toNat < 2 ^ 64 := Nat.lt_trans o.rc.isLt (by decide)
-    simp [BitVec.toNat_add, BitVec.toNat_sub_of_le h1le32,
-      Nat.mod_eq_of_lt hlt64, Nat.mod_eq_of_lt (by omega : o.rc.toNat - 1 < 2 ^ 64)]
-    omega
-  rw [obj_header_eq_add o hcs hoth ht, hw1, hadd]
-  have hcanc : ∀ x : BitVec 64, x + 1#64 - 1#64 = x := fun x => by
-    rw [BitVec.sub_eq_add_neg, BitVec.add_assoc,
-      show (1#64 : BitVec 64) + (-1#64) = 0#64 from by decide, BitVec.add_zero]
-  rw [BitVec.add_comm (BitVec.ofNat 64 (o.rc - 1#32).toNat + 1#64), ← BitVec.add_assoc,
-    hcanc, BitVec.add_comm]
+    o.header - 1#64 = (o.withRc (o.rc - 1#32)).header :=
+  RtCommon.lcnfObjHeader_sub1_wf o hwf hgt
 
 public theorem lcnfObjMem_sarray_eq {o : LcnfObj} (h : o.tag = sarrayTag) :
     lcnfObjMem o =
@@ -480,112 +358,42 @@ public theorem lcnfObjMem_array_eq {o : LcnfObj} (h : o.tag = arrayTag) :
 
 public theorem cell64_sep_ne {a1 a2 v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ R) m) : a1 ≠ a2 := by
-  intro heq
-  subst heq
-  have hm1 : (cell64 a1 v1 ⋆ (cell64 a1 v2 ⋆ R)) m := sep_cast h (by ac_rfl)
-  have hl1 : loadVal m i64 a1 = some v1 := loadVal_cell64 hm1
-  let vnew : BitVec 64 := if v1 = v2 + 1#64 then v2 + 2#64 else v2 + 1#64
-  have hm2 : (cell64 a1 v2 ⋆ (cell64 a1 v1 ⋆ R)) m := sep_cast h (by ac_rfl)
-  obtain ⟨_, hst⟩ := store_cell64 vnew hm2
-  have hst' : (cell64 a1 v1 ⋆ (cell64 a1 vnew ⋆ R)) (storeMem m i64 a1 vnew) :=
-    sep_cast hst (by ac_rfl)
-  have hl2 : loadVal (storeMem m i64 a1 vnew) i64 a1 = some v1 := loadVal_cell64 hst'
-  have hl3 : loadVal (storeMem m i64 a1 vnew) i64 a1 = some vnew := loadVal_cell64 hst
-  rw [hl2] at hl3
-  injection hl3 with hvv
-  dsimp [vnew] at hvv
-  split at hvv
-  · exact absurd hvv (by bv_omega)
-  · exact absurd hvv (by assumption)
+  rintro rfl; exact RtCommon.cell64_conflict a1 v1 v2 emp R m (sep_cast h (by ac_rfl))
 
 public theorem lcnfHeap_addr_ne {objs : List LcnfObj} {i j : Nat}
     (hij : i < j) (hj : j < objs.length)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ R) m) :
-    objs[i].addr ≠ objs[j].addr := by
-  have hi : i < objs.length := Nat.lt_trans hij hj
-  rw [lcnfHeap_focus objs hi] at hm
-  have hj' : j - (i + 1) < (objs.drop (i + 1)).length := by simp; omega
-  have heq : (objs.drop (i + 1))[j - (i + 1)] = objs[j] := by simp; congr 1; omega
-  rw [lcnfHeap_focus (objs.drop (i + 1)) hj', heq] at hm
-  obtain ⟨bi, hbi, _⟩ := lcnfObjMem_header_body objs[i]
-  obtain ⟨bj, hbj, _⟩ := lcnfObjMem_header_body objs[j]
-  rw [hbi, hbj] at hm
-  have h2 : (cell64 objs[i].addr objs[i].header ⋆ cell64 objs[j].addr objs[j].header ⋆
-      (bi ⋆ bj ⋆ lcnfHeap (objs.take i) ⋆ lcnfHeap ((objs.drop (i + 1)).take (j - (i + 1))) ⋆
-        lcnfHeap ((objs.drop (i + 1)).drop (j - (i + 1) + 1)) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact cell64_sep_ne h2
+    objs[i].addr ≠ objs[j].addr :=
+  RtCommon.lcnfHeap_addr_lt hm hij hj
 
 public theorem lcnfHeap_nodup_addrs {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lcnfHeap objs ⋆ R) m) : (objs.map LcnfObj.addr).Nodup := by
-  rw [List.Nodup, List.pairwise_iff_getElem]
-  intro i j hi hj hij
-  simp only [List.length_map] at hi hj
-  simp only [List.getElem_map]
-  exact lcnfHeap_addr_ne hij hj hm
+    (hm : (lcnfHeap objs ⋆ R) m) : (objs.map LcnfObj.addr).Nodup :=
+  RtCommon.lcnfHeap_nodup_addrs hm
 
 public theorem nodup_addr_eq_of_mem {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
-    {a b : LcnfObj} (ha : a ∈ objs) (hb : b ∈ objs) (heq : a.addr = b.addr) : a = b := by
-  rw [List.mem_iff_getElem] at ha hb
-  obtain ⟨i, hi, rfl⟩ := ha
-  obtain ⟨j, hj, rfl⟩ := hb
-  have hij : i = j := by
-    have hp := List.pairwise_iff_getElem.mp hnd
-    by_cases hlt : i < j
-    · have hne := hp i j (by simpa using hi) (by simpa using hj) hlt
-      simp only [List.getElem_map] at hne
-      exact absurd heq hne
-    · by_cases hgt : j < i
-      · have hne := hp j i (by simpa using hj) (by simpa using hi) hgt
-        simp only [List.getElem_map] at hne
-        exact absurd heq.symm hne
-      · omega
-  subst hij; rfl
+    {a b : LcnfObj} (ha : a ∈ objs) (hb : b ∈ objs) (heq : a.addr = b.addr) : a = b :=
+  RtCommon.nodup_addr_eq_of_mem hnd ha hb heq
 
 public theorem nonPersistRefs_foldl_shift (objs : List LcnfObj) (a : BitVec 64) (init : Nat) :
     objs.foldl (fun acc p => if p.rc = 0#32 then acc else acc + p.childFields.count a) init =
-      init + nonPersistRefs objs a := by
-  unfold nonPersistRefs
-  induction objs generalizing init with
-  | nil => simp
-  | cons o os ih =>
-    simp only [List.foldl_cons]
-    by_cases h0 : o.rc = 0#32
-    · simp only [h0, ↓reduceIte]; exact ih init
-    · simp only [h0, ↓reduceIte]
-      rw [ih (init + o.childFields.count a), ih (0 + o.childFields.count a)]
-      omega
+      init + nonPersistRefs objs a :=
+  RtCommon.nonPersistRefs_foldl_shift objs a init
 
 public theorem nonPersistRefs_cons (o : LcnfObj) (os : List LcnfObj) (a : BitVec 64) :
     nonPersistRefs (o :: os) a =
-      (if o.rc = 0#32 then 0 else o.childFields.count a) + nonPersistRefs os a := by
-  unfold nonPersistRefs
-  simp only [List.foldl_cons]
-  split
-  · simp
-  · rw [nonPersistRefs_foldl_shift]
-    change 0 + o.childFields.count a + nonPersistRefs os a = _ + nonPersistRefs os a
-    omega
+      (if o.rc = 0#32 then 0 else o.childFields.count a) + nonPersistRefs os a :=
+  RtCommon.nonPersistRefs_cons o os a
 
 public theorem nonPersistRefs_append (xs ys : List LcnfObj) (a : BitVec 64) :
-    nonPersistRefs (xs ++ ys) a = nonPersistRefs xs a + nonPersistRefs ys a := by
-  induction xs with
-  | nil => simp [nonPersistRefs]
-  | cons x xs ih => simp only [List.cons_append, nonPersistRefs_cons, ih]; omega
+    nonPersistRefs (xs ++ ys) a = nonPersistRefs xs a + nonPersistRefs ys a :=
+  RtCommon.nonPersistRefs_append xs ys a
 
 public theorem nonPersistRefs_focus (objs : List LcnfObj) {idx : Nat} (hidx : idx < objs.length)
     (a : BitVec 64) :
     nonPersistRefs objs a =
       (if objs[idx].rc = 0#32 then 0 else objs[idx].childFields.count a) +
-      nonPersistRefs (objs.eraseIdx idx) a := by
-  have hsp : objs = objs.take idx ++ objs[idx] :: objs.drop (idx + 1) := by
-    have h1 := List.take_append_drop idx objs
-    rw [List.drop_eq_getElem_cons hidx] at h1
-    exact h1.symm
-  conv => lhs; rw [hsp]
-  rw [nonPersistRefs_append, nonPersistRefs_cons, List.eraseIdx_eq_take_drop_succ,
-    nonPersistRefs_append]
-  omega
+      nonPersistRefs (objs.eraseIdx idx) a :=
+  RtCommon.nonPersistRefs_focus objs hidx a
 
 public theorem handlesRcSound_exclusive_no_aliases {a : BitVec 64}
     {extraHandles : List (BitVec 64)} {objs : List LcnfObj}

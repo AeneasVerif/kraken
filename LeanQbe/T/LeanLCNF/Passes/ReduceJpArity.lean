@@ -122,244 +122,387 @@ theorem bindAll_filterByMask_agree (body : LcCode) :
       refine bindAll_filterByMask_agree body hlen hy ?_
       simp [PValEnv.set, hne, heq]
 
+@[expose] def matchJpOpt (j : Nat) (arity? : Option Nat) (j' : Nat) (as : List LcArg) : Bool :=
+  j' == j && match arity? with | none => true | some n => as.length == n
+
+@[expose] def arityMatch (arity? : Option Nat) (len : Nat) : Prop :=
+  match arity? with | none => True | some n => len = n
+
 mutual
-/-- Rewrite every non-shadowed `.jmp j as` (of arity `keep.length`) to filter `as` by `keep`. -/
-@[expose] def rewriteJmpArgs (j : Nat) (keep : List Bool) : LcCode → LcCode
-  | .let_ x ty v k => .let_ x ty v (rewriteJmpArgs j keep k)
+/-- Replace every non-shadowed `.jmp j as` (matching `arity?`) with `mkTarget as`. -/
+@[expose] def replaceJpOpt (j : Nat) (arity? : Option Nat) (mkTarget : List LcArg → LcCode) :
+    LcCode → LcCode
+  | .let_ x ty v k => .let_ x ty v (replaceJpOpt j arity? mkTarget k)
   | .jp j' ps b k =>
     if j' == j then .jp j' ps b k
-    else .jp j' ps (rewriteJmpArgs j keep b) (rewriteJmpArgs j keep k)
+    else .jp j' ps (replaceJpOpt j arity? mkTarget b) (replaceJpOpt j arity? mkTarget k)
   | .jmp j' as =>
-    if j' == j && as.length == keep.length then .jmp j' (filterByMask keep as)
-    else .jmp j' as
-  | .cases x alts => .cases x (rewriteJmpArgsAlts j keep alts)
+    if matchJpOpt j arity? j' as then mkTarget as else .jmp j' as
+  | .cases x alts => .cases x (replaceJpOptAlts j arity? mkTarget alts)
   | .ret a => .ret a
   | .unreach => .unreach
-  | .oset x i y k => .oset x i y (rewriteJmpArgs j keep k)
-  | .uset x i y k => .uset x i y (rewriteJmpArgs j keep k)
-  | .sset x n off y ty k => .sset x n off y ty (rewriteJmpArgs j keep k)
-  | .setTag x cidx k => .setTag x cidx (rewriteJmpArgs j keep k)
-  | .inc x n chk k => .inc x n chk (rewriteJmpArgs j keep k)
-  | .dec x n chk k => .dec x n chk (rewriteJmpArgs j keep k)
-  | .del x k => .del x (rewriteJmpArgs j keep k)
+  | .oset x i y k => .oset x i y (replaceJpOpt j arity? mkTarget k)
+  | .uset x i y k => .uset x i y (replaceJpOpt j arity? mkTarget k)
+  | .sset x n off y ty k => .sset x n off y ty (replaceJpOpt j arity? mkTarget k)
+  | .setTag x cidx k => .setTag x cidx (replaceJpOpt j arity? mkTarget k)
+  | .inc x n chk k => .inc x n chk (replaceJpOpt j arity? mkTarget k)
+  | .dec x n chk k => .dec x n chk (replaceJpOpt j arity? mkTarget k)
+  | .del x k => .del x (replaceJpOpt j arity? mkTarget k)
 
-/-- Apply `rewriteJmpArgs` over `cases` alternatives. -/
-@[expose] def rewriteJmpArgsAlts (j : Nat) (keep : List Bool) :
+@[expose] def replaceJpOptAlts (j : Nat) (arity? : Option Nat) (mkTarget : List LcArg → LcCode) :
     List (LcPat × LcCode) → List (LcPat × LcCode)
   | [] => []
-  | (p, b) :: rest => (p, rewriteJmpArgs j keep b) :: rewriteJmpArgsAlts j keep rest
+  | (p, b) :: rest =>
+    (p, replaceJpOpt j arity? mkTarget b) :: replaceJpOptAlts j arity? mkTarget rest
 end
 
 mutual
-private theorem codeUsesVar_rewriteJmpArgs (j : Nat) (keep : List Bool) (y : Nat) :
-    ∀ (c : LcCode), codeUsesVar y (rewriteJmpArgs j keep c) = true → codeUsesVar y c = true
-  | .let_ x ty v k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
-    rcases h with hv | ⟨hne, hk⟩
-    · exact Or.inl hv
-    · exact Or.inr ⟨hne, codeUsesVar_rewriteJmpArgs j keep y k hk⟩
-  | .jp j' ps b k, h => by
-    dsimp only [rewriteJmpArgs] at h
-    by_cases hjj : (j' == j) = true
-    · rw [ite_eq_left hjj] at h; exact h
-    · rw [ite_eq_right hjj] at h
-      simp only [codeUsesVar, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
-      rcases h with ⟨hnp, hb⟩ | hk
-      · exact Or.inl ⟨hnp, codeUsesVar_rewriteJmpArgs j keep y b hb⟩
-      · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .jmp j' as, h => by
-    dsimp only [rewriteJmpArgs] at h
-    by_cases hc : (j' == j && as.length == keep.length) = true
-    · rw [ite_eq_left hc] at h
-      exact argsUseVar_filterByMask h
-    · rw [ite_eq_right hc] at h; exact h
-  | .cases x alts, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with hx | ha
-    · exact Or.inl hx
-    · exact Or.inr (altsUseVar_rewriteJmpArgs j keep y alts ha)
-  | .ret _, h => h
-  | .unreach, h => h
-  | .oset x i z k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with (hx | hz) | hk
-    · exact Or.inl (Or.inl hx)
-    · exact Or.inl (Or.inr hz)
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .uset x i z k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with (hx | hz) | hk
-    · exact Or.inl (Or.inl hx)
-    · exact Or.inl (Or.inr hz)
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .sset x n off z ty k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with (hx | hz) | hk
-    · exact Or.inl (Or.inl hx)
-    · exact Or.inl (Or.inr hz)
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .setTag x cidx k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with hx | hk
-    · exact Or.inl hx
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .inc x n chk k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with hx | hk
-    · exact Or.inl hx
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .dec x n chk k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with hx | hk
-    · exact Or.inl hx
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
-  | .del x k, h => by
-    simp only [rewriteJmpArgs, codeUsesVar, Bool.or_eq_true] at h ⊢
-    rcases h with hx | hk
-    · exact Or.inl hx
-    · exact Or.inr (codeUsesVar_rewriteJmpArgs j keep y k hk)
+/-- Check that `jmpOk as = true` at every non-shadowed `.jmp j as` in `c`. -/
+@[expose] def allJmpsOk (j : Nat) (jmpOk : List LcArg → Bool) : LcCode → Bool
+  | .let_ _ _ _ k | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
+  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => allJmpsOk j jmpOk k
+  | .jp j' _ b' k' => if j' == j then true else allJmpsOk j jmpOk b' && allJmpsOk j jmpOk k'
+  | .jmp j' as => if j' == j then jmpOk as else true
+  | .cases _ alts => allJmpsOkAlts j jmpOk alts
+  | .ret _ | .unreach => true
 
-private theorem altsUseVar_rewriteJmpArgs (j : Nat) (keep : List Bool) (y : Nat) :
-    ∀ (alts : List (LcPat × LcCode)),
-      altsUseVar y (rewriteJmpArgsAlts j keep alts) = true → altsUseVar y alts = true
-  | [], h => h
-  | (_, b) :: rest, h => by
-    simp only [rewriteJmpArgsAlts, altsUseVar, Bool.or_eq_true] at h ⊢
-    rcases h with hb | hr
-    · exact Or.inl (codeUsesVar_rewriteJmpArgs j keep y b hb)
-    · exact Or.inr (altsUseVar_rewriteJmpArgs j keep y rest hr)
+@[expose] def allJmpsOkAlts (j : Nat) (jmpOk : List LcArg → Bool) :
+    List (LcPat × LcCode) → Bool
+  | [] => true
+  | (_, arm) :: rest => allJmpsOk j jmpOk arm && allJmpsOkAlts j jmpOk rest
 end
 
 mutual
-private theorem rewriteJmpArgs_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (keep : List Bool) :
-    ∀ (c : LcCode) {J₁ J₂ : PJEnv},
+private theorem allJmpsOk_true (j : Nat) :
+    ∀ (c : LcCode), allJmpsOk j (fun _ => true) c = true
+  | .let_ _ _ _ k | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
+  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => allJmpsOk_true j k
+  | .jp j' _ b' k' => by
+    dsimp only [allJmpsOk]; split <;> simp [allJmpsOk_true j b', allJmpsOk_true j k']
+  | .jmp _ _ => by dsimp only [allJmpsOk]; split <;> rfl
+  | .cases _ alts => allJmpsOkAlts_true j alts
+  | .ret _ | .unreach => rfl
+
+private theorem allJmpsOkAlts_true (j : Nat) :
+    ∀ (alts : List (LcPat × LcCode)), allJmpsOkAlts j (fun _ => true) alts = true
+  | [] => rfl
+  | (_, arm) :: rest => by simp [allJmpsOkAlts, allJmpsOk_true j arm, allJmpsOkAlts_true j rest]
+end
+
+mutual
+/-- Unified soundness of `replaceJpOpt` covering arity reduction, unreachable-JP inlining,
+trivial-JP forwarding, and single-use non-recursive JP inlining. -/
+private theorem replaceJpOpt_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
+    (j : Nat) (arity? : Option Nat) (mkTarget : List LcArg → LcCode)
+    (jmpOk : List LcArg → Bool) (freeVar : Nat → Bool) (freeJp : Nat → Bool)
+    (ρ0 : PValEnv) (J0 : PJEnv) :
+    ∀ (c : LcCode) {J₁ J₂ : PJEnv} {ρ : PValEnv},
+      allJmpsOk j jmpOk c = true →
+      (∀ y, freeVar y = true → codeBindsOrMutates y c = false) →
+      (∀ j', freeJp j' = true → codeBindsJp j' c = false) →
+      (∀ y, freeVar y = true → ρ0 y = ρ y) →
+      (∀ j', freeJp j' = true → J0 j' = J₂ j') →
+      J0 j = J₂ j →
       (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → vs.length = keep.length ∧ J₂ j (filterByMask keep vs)) →
-      ∀ (ρ : PValEnv), PWp ar Δ J₁ ρ Q X c → PWp ar Δ J₂ ρ Q X (rewriteJmpArgs j keep c)
-  | .let_ x ty v k, _, _, hne, hj, ρ, hwp =>
-    PVal.wp_conseq (PEnv.le_refl Δ)
-      (fun r hk => rewriteJmpArgs_sound j keep k hne hj (ρ.set x r) hk) (fun _ hx => hx) hwp
-  | .jp j' ps b k, J₁, J₂, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs]
+      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
+        jmpOk as = true →
+        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
+        (∀ j', freeJp j' = true → J0 j' = J' j') →
+        J0 j = J' j →
+        ρ'.evalArgs as = some vs → J₁ j vs →
+        arityMatch arity? vs.length ∧
+          PWp ar Δ J' ρ' Q X (mkTarget as)) →
+      PWp ar Δ J₁ ρ Q X c → PWp ar Δ J₂ ρ Q X (replaceJpOpt j arity? mkTarget c)
+  | .let_ x ty v k, J₁, J₂, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
+    refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx) hwp
+    exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs
+      (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).2) hfj
+      (fun y hy => by
+        have h0 := Bool.or_eq_false_iff.mp (hfv y hy)
+        simp [PValEnv.set, Ne.symm (beq_eq_false_iff_ne.mp h0.1), hρ y hy])
+      hJ0 hJj hne hmk hk
+  | .jp j' ps b k, J₁, J₂, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt]
     by_cases hjj : (j' == j) = true
     · rw [ite_eq_left hjj]
       have heq : j' = j := beq_iff_eq.mp hjj; subst heq
       dsimp only [PWp] at hwp ⊢
       intro Jj hcl
       have hsetEq : J₁.set j' Jj = J₂.set j' Jj := by
-        funext i; dsimp only [PJEnv.set]
-        by_cases hi : i = j'
-        · simp [hi]
-        · simp [hi, hne i hi]
-      rw [← hsetEq]
-      exact hwp Jj fun as hlen hb => hcl as hlen (hsetEq ▸ hb)
+        funext i; dsimp only [PJEnv.set]; by_cases hi : i = j' <;> simp [hi, hne i]
+      rw [← hsetEq]; exact hwp Jj fun as hlen hb => hcl as hlen (hsetEq ▸ hb)
     · rw [ite_eq_right hjj]
+      dsimp only [allJmpsOk] at hs; rw [ite_eq_right hjj] at hs
+      simp only [Bool.and_eq_true] at hs
       have hne' : j' ≠ j := fun h0 => hjj (by simp [h0])
       dsimp only [PWp] at hwp ⊢
       intro Jj hcl
-      have hneS : ∀ i, i ≠ j → (J₁.set j' Jj) i = (J₂.set j' Jj) i := by
-        intro i hi; dsimp only [PJEnv.set]
-        by_cases hij : i = j' <;> simp [hij, hne i hi]
-      have hjS : ∀ vs, (J₁.set j' Jj) j vs →
-          vs.length = keep.length ∧ (J₂.set j' Jj) j (filterByMask keep vs) := by
-        intro vs h; simp only [PJEnv.set, Ne.symm hne', ↓reduceIte] at h ⊢; exact hj vs h
-      refine rewriteJmpArgs_sound j keep k hneS hjS ρ (hwp Jj fun as hlen hb => ?_)
-      exact hcl as hlen (rewriteJmpArgs_sound j keep b hneS hjS (ρ.bindAll ps as) hb)
-  | .jmp j' as, J₁, J₂, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
+      have hJ0' : ∀ i, freeJp i = true → J0 i = (J₂.set j' Jj) i := fun i hi => by
+        have h0 := hfj i hi
+        simp only [codeBindsJp, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
+        simp [PJEnv.set, Ne.symm h0.1.1, hJ0 i hi]
+      have hJj' : J0 j = (J₂.set j' Jj) j := by simp [PJEnv.set, Ne.symm hne', hJj]
+      have hneS : ∀ i, i ≠ j → (J₁.set j' Jj) i = (J₂.set j' Jj) i := fun i hi => by
+        dsimp only [PJEnv.set]; by_cases hij : i = j' <;> simp [hij, hne i hi]
+      have hmkS : ∀ as vs (ρ' : PValEnv) (J' : PJEnv),
+          jmpOk as = true →
+          (∀ y, freeVar y = true → ρ0 y = ρ' y) →
+          (∀ i, freeJp i = true → J0 i = J' i) →
+          J0 j = J' j →
+          ρ'.evalArgs as = some vs → (J₁.set j' Jj) j vs →
+          arityMatch arity? vs.length ∧
+            PWp ar Δ J' ρ' Q X (mkTarget as) := fun as vs ρ' J' hok hρ' hJ' hJ'j has hv => by
+        simp only [PJEnv.set, Ne.symm hne', ↓reduceIte] at hv
+        exact hmk as vs ρ' J' hok hρ' hJ' hJ'j has hv
+      refine replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs.2
+        (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).2)
+        (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).2)
+        hρ hJ0' hJj' hneS hmkS (hwp Jj fun as hlen hb => ?_)
+      have hρB : ∀ y, freeVar y = true → ρ0 y = (ρ.bindAll ps as) y := fun y hy => by
+        have h0 := hfv y hy
+        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
+        rw [PValEnv.bindAll_of_not_mem h0.1.1]; exact hρ y hy
+      exact hcl as hlen (replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 b hs.1
+        (fun y hy => by
+          have h0 := hfv y hy; simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
+          exact h0.1.2)
+        (fun i hi => by
+          have h0 := hfj i hi; simp only [codeBindsJp, Bool.or_eq_false_iff] at h0
+          exact h0.1.2)
+        hρB hJ0' hJj' hneS hmkS hb)
+  | .jmp j' as, J₁, J₂, ρ, hs, _, _, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
     cases has : ρ.evalArgs as with
     | none => simp [has] at hwp
     | some vs =>
       simp only [has] at hwp
       by_cases hjj : j' = j
       · subst hjj
-        obtain ⟨hvlen, hJ2⟩ := hj vs hwp
-        have halen : as.length = keep.length := by rw [← evalArgs_length_eq has, hvlen]
-        have hcnd : (j' == j' && as.length == keep.length) = true := by
-          simp [halen]
-        rw [ite_eq_left hcnd]
-        dsimp only [PWp]
-        rw [evalArgs_filterByMask halen.symm has]
-        exact hJ2
-      · have hcnd : (j' == j && as.length == keep.length) = false := by
-          simp [beq_false_of_ne hjj]
-        rw [ite_eq_right (by simp [hcnd])]
-        dsimp only [PWp]
-        rw [has, ← hne j' hjj]
-        exact hwp
-  | .cases x alts, _, _, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
+        dsimp only [allJmpsOk] at hs; simp only [beq_self_eq_true, ↓reduceIte] at hs
+        obtain ⟨har, hmt⟩ := hmk as vs ρ J₂ hs hρ hJ0 hJj has hwp
+        have hm : matchJpOpt j' arity? j' as = true := by
+          cases arity? with
+          | none => simp [matchJpOpt]
+          | some n =>
+            have halen : as.length = n := (evalArgs_length_eq has).symm.trans har
+            simp [matchJpOpt, halen]
+        rw [ite_eq_left hm]; exact hmt
+      · have hm : matchJpOpt j arity? j' as = false := by simp [matchJpOpt, beq_false_of_ne hjj]
+        rw [ite_eq_right (by simp [hm])]; dsimp only [PWp]; rw [has, ← hne j' hjj]; exact hwp
+  | .cases x alts, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
     cases ht : (ρ x).bind PVal.tag? with
     | none => simp [ht] at hwp
     | some tag =>
       simp only [ht] at hwp ⊢
-      exact rewriteJmpArgsAlts_ctor_sound j keep alts hne hj
-        (rewriteJmpArgsAlts_dflt_sound j keep alts hne hj ρ) ρ hwp
-  | .ret _, _, _, _, _, _, hwp => hwp
-  | .unreach, _, _, _, _, _, hwp => hwp
-  | .oset x i y k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
+      exact replaceJpOptAlts_ctor_sound j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 alts hs
+        (fun y hy => by simpa [codeBindsOrMutates] using hfv y hy)
+        (fun i hi => by simpa [codeBindsJp] using hfj i hi)
+        hρ hJ0 hJj hne hmk
+        (replaceJpOptAlts_dflt_sound j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 alts hs
+          (fun y hy => by simpa [codeBindsOrMutates] using hfv y hy)
+          (fun i hi => by simpa [codeBindsJp] using hfj i hi)
+          hρ hJ0 hJj hne hmk)
+        hwp
+  | .ret _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | .unreach, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | .oset x i y k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
     cases hx : ρ x <;> cases hy : ρ.evalArg y <;> simp [hx, hy] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setObj i yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact rewriteJmpArgs_sound j keep k hne hj _ hwp
-  | .uset x i y k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
+    cases hst : xv.setObj i yv <;> simp [hst] at hwp ⊢
+    exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs
+      (fun z hz => (Bool.or_eq_false_iff.mp (hfv z hz)).2) hfj
+      (fun z hz => by
+        have h0 := Bool.or_eq_false_iff.mp (hfv z hz)
+        simp [PValEnv.set, Ne.symm (beq_eq_false_iff_ne.mp h0.1), hρ z hz])
+      hJ0 hJj hne hmk hwp
+  | .uset x i y k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
     cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setUsize i yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact rewriteJmpArgs_sound j keep k hne hj _ hwp
-  | .sset x n off y ty k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
+    cases hst : xv.setUsize i yv <;> simp [hst] at hwp ⊢
+    exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs
+      (fun z hz => (Bool.or_eq_false_iff.mp (hfv z hz)).2) hfj
+      (fun z hz => by
+        have h0 := Bool.or_eq_false_iff.mp (hfv z hz)
+        simp [PValEnv.set, Ne.symm (beq_eq_false_iff_ne.mp h0.1), hρ z hz])
+      hJ0 hJj hne hmk hwp
+  | .sset x n off y ty k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
     cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setScalar n off ty yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact rewriteJmpArgs_sound j keep k hne hj _ hwp
-  | .setTag x cidx k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [rewriteJmpArgs, PWp] at hwp ⊢
-    cases hs : (ρ x).bind (·.setTag cidx) with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact rewriteJmpArgs_sound j keep k hne hj _ hwp
-  | .inc _ _ _ k, _, _, hne, hj, ρ, hwp => rewriteJmpArgs_sound j keep k hne hj ρ hwp
-  | .dec _ _ _ k, _, _, hne, hj, ρ, hwp => rewriteJmpArgs_sound j keep k hne hj ρ hwp
-  | .del _ k, _, _, hne, hj, ρ, hwp => rewriteJmpArgs_sound j keep k hne hj ρ hwp
+    cases hst : xv.setScalar n off ty yv <;> simp [hst] at hwp ⊢
+    exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs
+      (fun z hz => (Bool.or_eq_false_iff.mp (hfv z hz)).2) hfj
+      (fun z hz => by
+        have h0 := Bool.or_eq_false_iff.mp (hfv z hz)
+        simp [PValEnv.set, Ne.symm (beq_eq_false_iff_ne.mp h0.1), hρ z hz])
+      hJ0 hJj hne hmk hwp
+  | .setTag x cidx k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp => by
+    dsimp only [replaceJpOpt, PWp] at hwp ⊢
+    cases hst : (ρ x).bind (·.setTag cidx) <;> simp [hst] at hwp ⊢
+    exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs
+      (fun z hz => (Bool.or_eq_false_iff.mp (hfv z hz)).2) hfj
+      (fun z hz => by
+        have h0 := Bool.or_eq_false_iff.mp (hfv z hz)
+        simp [PValEnv.set, Ne.symm (beq_eq_false_iff_ne.mp h0.1), hρ z hz])
+      hJ0 hJj hne hmk hwp
+  | .inc _ _ _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp =>
+    replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs hfv hfj hρ hJ0 hJj hne
+      hmk hwp
+  | .dec _ _ _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp =>
+    replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs hfv hfj hρ hJ0 hJj hne
+      hmk hwp
+  | .del _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp =>
+    replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 k hs hfv hfj hρ hJ0 hJj hne
+      hmk hwp
 
-private theorem rewriteJmpArgsAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (keep : List Bool) {J₁ J₂ : PJEnv} {tag : Nat} :
+private theorem replaceJpOptAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
+    (j : Nat) (arity? : Option Nat) (mkTarget : List LcArg → LcCode)
+    (jmpOk : List LcArg → Bool) (freeVar : Nat → Bool) (freeJp : Nat → Bool)
+    (ρ0 : PValEnv) (J0 : PJEnv) {J₁ J₂ : PJEnv} {ρ : PValEnv} {tag : Nat} :
     ∀ (alts : List (LcPat × LcCode)) {kD₁ kD₂ : Prop},
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → vs.length = keep.length ∧ J₂ j (filterByMask keep vs)) →
+      allJmpsOkAlts j jmpOk alts = true →
+      (∀ y, freeVar y = true → altsBindOrMutate y alts = false) →
+      (∀ i, freeJp i = true → altsBindJp i alts = false) →
+      (∀ y, freeVar y = true → ρ0 y = ρ y) →
+      (∀ i, freeJp i = true → J0 i = J₂ i) →
+      J0 j = J₂ j →
+      (∀ i, i ≠ j → J₁ i = J₂ i) →
+      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
+        jmpOk as = true →
+        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
+        (∀ i, freeJp i = true → J0 i = J' i) →
+        J0 j = J' j →
+        ρ'.evalArgs as = some vs → J₁ j vs →
+        arityMatch arity? vs.length ∧
+          PWp ar Δ J' ρ' Q X (mkTarget as)) →
       (kD₁ → kD₂) →
-      ∀ (ρ : PValEnv),
-        PWpCtorAlts ar Δ J₁ ρ Q X tag alts kD₁ →
-        PWpCtorAlts ar Δ J₂ ρ Q X tag (rewriteJmpArgsAlts j keep alts) kD₂
-  | [], _, _, _, _, hkD, _, h => hkD h
-  | (.ctor ci _, b) :: rest, _, _, hne, hj, hkD, ρ, hwp => by
-    dsimp only [rewriteJmpArgsAlts, PWpCtorAlts] at hwp ⊢
+      PWpCtorAlts ar Δ J₁ ρ Q X tag alts kD₁ →
+      PWpCtorAlts ar Δ J₂ ρ Q X tag (replaceJpOptAlts j arity? mkTarget alts) kD₂
+  | [], _, _, _, _, _, _, _, _, _, _, hkD, h => hkD h
+  | (.ctor ci _, b) :: rest, _, _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hkD, hwp => by
+    simp only [allJmpsOkAlts, Bool.and_eq_true] at hs
+    dsimp only [replaceJpOptAlts, PWpCtorAlts] at hwp ⊢
     by_cases hci : ci = tag
-    · rw [ite_eq_left hci] at hwp ⊢; exact rewriteJmpArgs_sound j keep b hne hj ρ hwp
+    · rw [ite_eq_left hci] at hwp ⊢
+      exact replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 b hs.1
+        (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).1)
+        (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).1)
+        hρ hJ0 hJj hne hmk hwp
     · rw [ite_eq_right hci] at hwp ⊢
-      exact rewriteJmpArgsAlts_ctor_sound j keep rest hne hj hkD ρ hwp
-  | (.dflt, _) :: rest, _, _, hne, hj, hkD, ρ, hwp =>
-    rewriteJmpArgsAlts_ctor_sound j keep rest hne hj hkD ρ hwp
+      exact replaceJpOptAlts_ctor_sound j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 rest hs.2
+        (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).2)
+        (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).2)
+        hρ hJ0 hJj hne hmk hkD hwp
+  | (.dflt, _) :: rest, _, _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hkD, hwp =>
+    replaceJpOptAlts_ctor_sound j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 rest
+      (Bool.and_eq_true_iff.mp hs).2
+      (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).2)
+      (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).2)
+      hρ hJ0 hJj hne hmk hkD hwp
 
-private theorem rewriteJmpArgsAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (keep : List Bool) {J₁ J₂ : PJEnv} :
+private theorem replaceJpOptAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
+    (j : Nat) (arity? : Option Nat) (mkTarget : List LcArg → LcCode)
+    (jmpOk : List LcArg → Bool) (freeVar : Nat → Bool) (freeJp : Nat → Bool)
+    (ρ0 : PValEnv) (J0 : PJEnv) {J₁ J₂ : PJEnv} {ρ : PValEnv} :
     ∀ (alts : List (LcPat × LcCode)),
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → vs.length = keep.length ∧ J₂ j (filterByMask keep vs)) →
-      ∀ (ρ : PValEnv),
-        PWpDfltAlts ar Δ J₁ ρ Q X alts →
-        PWpDfltAlts ar Δ J₂ ρ Q X (rewriteJmpArgsAlts j keep alts)
-  | [], _, _, _, h => False.elim h
-  | (.dflt, b) :: _, hne, hj, ρ, hwp => rewriteJmpArgs_sound j keep b hne hj ρ hwp
-  | (.ctor _ _, _) :: rest, hne, hj, ρ, hwp =>
-    rewriteJmpArgsAlts_dflt_sound j keep rest hne hj ρ hwp
+      allJmpsOkAlts j jmpOk alts = true →
+      (∀ y, freeVar y = true → altsBindOrMutate y alts = false) →
+      (∀ i, freeJp i = true → altsBindJp i alts = false) →
+      (∀ y, freeVar y = true → ρ0 y = ρ y) →
+      (∀ i, freeJp i = true → J0 i = J₂ i) →
+      J0 j = J₂ j →
+      (∀ i, i ≠ j → J₁ i = J₂ i) →
+      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
+        jmpOk as = true →
+        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
+        (∀ i, freeJp i = true → J0 i = J' i) →
+        J0 j = J' j →
+        ρ'.evalArgs as = some vs → J₁ j vs →
+        arityMatch arity? vs.length ∧
+          PWp ar Δ J' ρ' Q X (mkTarget as)) →
+      PWpDfltAlts ar Δ J₁ ρ Q X alts →
+      PWpDfltAlts ar Δ J₂ ρ Q X (replaceJpOptAlts j arity? mkTarget alts)
+  | [], _, _, _, _, _, _, _, _, h => False.elim h
+  | (.dflt, b) :: _, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp =>
+    replaceJpOpt_sound_go j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 b
+      (Bool.and_eq_true_iff.mp hs).1
+      (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).1)
+      (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).1)
+      hρ hJ0 hJj hne hmk hwp
+  | (.ctor _ _, _) :: rest, hs, hfv, hfj, hρ, hJ0, hJj, hne, hmk, hwp =>
+    replaceJpOptAlts_dflt_sound j arity? mkTarget jmpOk freeVar freeJp ρ0 J0 rest
+      (Bool.and_eq_true_iff.mp hs).2
+      (fun y hy => (Bool.or_eq_false_iff.mp (hfv y hy)).2)
+      (fun i hi => (Bool.or_eq_false_iff.mp (hfj i hi)).2)
+      hρ hJ0 hJj hne hmk hwp
 end
+
+/-- Rewrite every non-shadowed `.jmp j as` (of arity `keep.length`) to filter `as` by `keep`. -/
+abbrev rewriteJmpArgs (j : Nat) (keep : List Bool) : LcCode → LcCode :=
+  replaceJpOpt j (some keep.length) (fun as => .jmp j (filterByMask keep as))
+
+abbrev rewriteJmpArgsAlts (j : Nat) (keep : List Bool) :
+    List (LcPat × LcCode) → List (LcPat × LcCode) :=
+  replaceJpOptAlts j (some keep.length) (fun as => .jmp j (filterByMask keep as))
+
+mutual
+private theorem codeUsesVar_rewriteJmpArgs (j : Nat) (keep : List Bool) (y : Nat) :
+    ∀ (c : LcCode), codeUsesVar y (rewriteJmpArgs j keep c) = true → codeUsesVar y c = true
+  | .let_ _ _ _ k, h => by
+    simp only [rewriteJmpArgs, replaceJpOpt, codeUsesVar, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp id fun ⟨hne, hk⟩ => ⟨hne, codeUsesVar_rewriteJmpArgs j keep y k hk⟩
+  | .jp j' _ b k, h => by
+    dsimp only [rewriteJmpArgs, replaceJpOpt] at h
+    by_cases hjj : (j' == j) = true
+    · rw [ite_eq_left hjj] at h; exact h
+    · rw [ite_eq_right hjj] at h
+      simp only [codeUsesVar, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+      exact h.imp (fun ⟨hnp, hb⟩ => ⟨hnp, codeUsesVar_rewriteJmpArgs j keep y b hb⟩)
+        (codeUsesVar_rewriteJmpArgs j keep y k)
+  | .jmp j' as, h => by
+    dsimp only [rewriteJmpArgs, replaceJpOpt] at h
+    by_cases hc : matchJpOpt j (some keep.length) j' as = true
+    · rw [ite_eq_left hc] at h; exact argsUseVar_filterByMask h
+    · rw [ite_eq_right hc] at h; exact h
+  | .cases _ alts, h => by
+    simp only [rewriteJmpArgs, replaceJpOpt, codeUsesVar, Bool.or_eq_true] at h ⊢
+    exact h.imp id (altsUseVar_rewriteJmpArgs j keep y alts)
+  | .ret _, h | .unreach, h => h
+  | .oset _ _ _ k, h | .uset _ _ _ k, h | .sset _ _ _ _ _ k, h => by
+    simp only [rewriteJmpArgs, replaceJpOpt, codeUsesVar, Bool.or_eq_true] at h ⊢
+    exact h.imp id (codeUsesVar_rewriteJmpArgs j keep y k)
+  | .setTag _ _ k, h | .inc _ _ _ k, h | .dec _ _ _ k, h | .del _ k, h => by
+    simp only [rewriteJmpArgs, replaceJpOpt, codeUsesVar, Bool.or_eq_true] at h ⊢
+    exact h.imp id (codeUsesVar_rewriteJmpArgs j keep y k)
+
+private theorem altsUseVar_rewriteJmpArgs (j : Nat) (keep : List Bool) (y : Nat) :
+    ∀ (alts : List (LcPat × LcCode)),
+      altsUseVar y (rewriteJmpArgsAlts j keep alts) = true → altsUseVar y alts = true
+  | [], h => h
+  | (_, b) :: rest, h => by
+    simp only [rewriteJmpArgsAlts, replaceJpOptAlts, altsUseVar, Bool.or_eq_true] at h ⊢
+    exact h.imp (codeUsesVar_rewriteJmpArgs j keep y b) (altsUseVar_rewriteJmpArgs j keep y rest)
+end
+
+private theorem rewriteJmpArgs_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
+    (j : Nat) (keep : List Bool) (c : LcCode) {J₁ J₂ : PJEnv}
+    (hne : ∀ j', j' ≠ j → J₁ j' = J₂ j')
+    (hj : ∀ vs, J₁ j vs → vs.length = keep.length ∧ J₂ j (filterByMask keep vs))
+    (ρ : PValEnv) (hwp : PWp ar Δ J₁ ρ Q X c) :
+    PWp ar Δ J₂ ρ Q X (rewriteJmpArgs j keep c) :=
+  replaceJpOpt_sound_go j (some keep.length) (fun as => .jmp j (filterByMask keep as))
+    (fun _ => true) (fun _ => false) (fun _ => false) ρ J₂ c (allJmpsOk_true j c)
+    (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
+    (fun _ h => by cases h) rfl hne
+    (fun as vs ρ' J' _ _ _ hJ'j has hv => by
+      obtain ⟨hvlen, hJ2⟩ := hj vs hv
+      have halen : keep.length = as.length := hvlen.symm.trans (evalArgs_length_eq has)
+      exact ⟨hvlen, by dsimp only [PWp]; rw [evalArgs_filterByMask halen has, ← hJ'j]; exact hJ2⟩)
+    hwp
 
 theorem elimDeadJpParams_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} (j : Nat) (ps : List LcParam) (b k : LcCode)
@@ -458,433 +601,32 @@ theorem evalArgs_substParamArg {ρ ρk : PValEnv} {ps : List LcParam} {as : List
     rw [evalArg_substParamArg hlen hev (fun y hy => hfree y (by simp [argsUseVar, hy])),
       evalArgs_substParamArg hlen hev (fun y hy => hfree y (by simp [argsUseVar, hy]))]
 
-mutual
 /-- Replace every non-shadowed `.jmp j as` with `.unreach`. -/
-@[expose] def inlineUnreachJp (j : Nat) : LcCode → LcCode
-  | .let_ x ty v k => .let_ x ty v (inlineUnreachJp j k)
-  | .jp j' ps b k =>
-    if j' == j then .jp j' ps b k
-    else .jp j' ps (inlineUnreachJp j b) (inlineUnreachJp j k)
-  | .jmp j' as => if j' == j then .unreach else .jmp j' as
-  | .cases x alts => .cases x (inlineUnreachJpAlts j alts)
-  | .ret a => .ret a
-  | .unreach => .unreach
-  | .oset x i y k => .oset x i y (inlineUnreachJp j k)
-  | .uset x i y k => .uset x i y (inlineUnreachJp j k)
-  | .sset x n off y ty k => .sset x n off y ty (inlineUnreachJp j k)
-  | .setTag x cidx k => .setTag x cidx (inlineUnreachJp j k)
-  | .inc x n chk k => .inc x n chk (inlineUnreachJp j k)
-  | .dec x n chk k => .dec x n chk (inlineUnreachJp j k)
-  | .del x k => .del x (inlineUnreachJp j k)
+abbrev inlineUnreachJp (j : Nat) : LcCode → LcCode :=
+  replaceJpOpt j none (fun _ => .unreach)
 
-@[expose] def inlineUnreachJpAlts (j : Nat) : List (LcPat × LcCode) → List (LcPat × LcCode)
-  | [] => []
-  | (p, b) :: rest => (p, inlineUnreachJp j b) :: inlineUnreachJpAlts j rest
-end
+abbrev inlineUnreachJpAlts (j : Nat) : List (LcPat × LcCode) → List (LcPat × LcCode) :=
+  replaceJpOptAlts j none (fun _ => .unreach)
 
-mutual
 private theorem inlineUnreachJp_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) :
-    ∀ (c : LcCode) {J₁ J₂ : PJEnv},
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → X panicUnreachable) →
-      ∀ (ρ : PValEnv), PWp ar Δ J₁ ρ Q X c → PWp ar Δ J₂ ρ Q X (inlineUnreachJp j c)
-  | .let_ x ty v k, _, _, hne, hj, ρ, hwp =>
-    PVal.wp_conseq (PEnv.le_refl Δ)
-      (fun r hk => inlineUnreachJp_sound_go j k hne hj (ρ.set x r) hk) (fun _ hx => hx) hwp
-  | .jp j' ps b k, J₁, J₂, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp]
-    by_cases hjj : (j' == j) = true
-    · rw [ite_eq_left hjj]
-      have heq : j' = j := beq_iff_eq.mp hjj; subst heq
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hsetEq : J₁.set j' Jj = J₂.set j' Jj := by
-        funext i; dsimp only [PJEnv.set]; by_cases hi : i = j' <;> simp [hi, hne i]
-      rw [← hsetEq]; exact hwp Jj fun as hlen hb => hcl as hlen (hsetEq ▸ hb)
-    · rw [ite_eq_right hjj]
-      have hne' : j' ≠ j := fun h0 => hjj (by simp [h0])
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hneS : ∀ i, i ≠ j → (J₁.set j' Jj) i = (J₂.set j' Jj) i := by
-        intro i hi; dsimp only [PJEnv.set]; by_cases hij : i = j' <;> simp [hij, hne i hi]
-      have hjS : ∀ vs, (J₁.set j' Jj) j vs → X panicUnreachable := by
-        intro vs hv; simp only [PJEnv.set, Ne.symm hne', ↓reduceIte] at hv; exact hj vs hv
-      refine inlineUnreachJp_sound_go j k hneS hjS ρ (hwp Jj fun as hlen hb => ?_)
-      exact hcl as hlen (inlineUnreachJp_sound_go j b hneS hjS (ρ.bindAll ps as) hb)
-  | .jmp j' as, J₁, J₂, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases has : ρ.evalArgs as with
-    | none => simp [has] at hwp
-    | some vs =>
-      simp only [has] at hwp
-      by_cases hjj : j' = j
-      · subst hjj; simp only [beq_self_eq_true, ↓reduceIte]; exact hj vs hwp
-      · simp only [beq_false_of_ne hjj, Bool.false_eq_true, ↓reduceIte, PWp, has, ← hne j' hjj]
-        exact hwp
-  | .cases x alts, _, _, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases ht : (ρ x).bind PVal.tag? with
-    | none => simp [ht] at hwp
-    | some tag =>
-      simp only [ht] at hwp ⊢
-      exact inlineUnreachJpAlts_ctor_sound j alts hne hj
-        (inlineUnreachJpAlts_dflt_sound j alts hne hj ρ) ρ hwp
-  | .ret _, _, _, _, _, _, hwp => hwp
-  | .unreach, _, _, _, _, _, hwp => hwp
-  | .oset x i y k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ.evalArg y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setObj i yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact inlineUnreachJp_sound_go j k hne hj _ hwp
-  | .uset x i y k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setUsize i yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact inlineUnreachJp_sound_go j k hne hj _ hwp
-  | .sset x n off y ty k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setScalar n off ty yv with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact inlineUnreachJp_sound_go j k hne hj _ hwp
-  | .setTag x cidx k, _, _, hne, hj, ρ, hwp => by
-    dsimp only [inlineUnreachJp, PWp] at hwp ⊢
-    cases hs : (ρ x).bind (·.setTag cidx) with
-    | none => simp [hs] at hwp
-    | some xv' => simp only [hs] at hwp ⊢; exact inlineUnreachJp_sound_go j k hne hj _ hwp
-  | .inc _ _ _ k, _, _, hne, hj, ρ, hwp => inlineUnreachJp_sound_go j k hne hj ρ hwp
-  | .dec _ _ _ k, _, _, hne, hj, ρ, hwp => inlineUnreachJp_sound_go j k hne hj ρ hwp
-  | .del _ k, _, _, hne, hj, ρ, hwp => inlineUnreachJp_sound_go j k hne hj ρ hwp
+    (j : Nat) (c : LcCode) {J₁ J₂ : PJEnv}
+    (hne : ∀ j', j' ≠ j → J₁ j' = J₂ j')
+    (hj : ∀ vs, J₁ j vs → X panicUnreachable)
+    (ρ : PValEnv) (hwp : PWp ar Δ J₁ ρ Q X c) :
+    PWp ar Δ J₂ ρ Q X (inlineUnreachJp j c) :=
+  replaceJpOpt_sound_go j none (fun _ => .unreach)
+    (fun _ => true) (fun _ => false) (fun _ => false) ρ J₂ c (allJmpsOk_true j c)
+    (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
+    (fun _ h => by cases h) rfl hne
+    (fun _ vs _ _ _ _ _ _ _ hv => ⟨trivial, hj vs hv⟩) hwp
 
-private theorem inlineUnreachJpAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) {J₁ J₂ : PJEnv} {tag : Nat} :
-    ∀ (alts : List (LcPat × LcCode)) {kD₁ kD₂ : Prop},
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → X panicUnreachable) →
-      (kD₁ → kD₂) →
-      ∀ (ρ : PValEnv),
-        PWpCtorAlts ar Δ J₁ ρ Q X tag alts kD₁ →
-        PWpCtorAlts ar Δ J₂ ρ Q X tag (inlineUnreachJpAlts j alts) kD₂
-  | [], _, _, _, _, hkD, _, h => hkD h
-  | (.ctor ci _, b) :: rest, _, _, hne, hj, hkD, ρ, hwp => by
-    dsimp only [inlineUnreachJpAlts, PWpCtorAlts] at hwp ⊢
-    by_cases hci : ci = tag
-    · rw [ite_eq_left hci] at hwp ⊢; exact inlineUnreachJp_sound_go j b hne hj ρ hwp
-    · rw [ite_eq_right hci] at hwp ⊢
-      exact inlineUnreachJpAlts_ctor_sound j rest hne hj hkD ρ hwp
-  | (.dflt, _) :: rest, _, _, hne, hj, hkD, ρ, hwp =>
-    inlineUnreachJpAlts_ctor_sound j rest hne hj hkD ρ hwp
+/-- Replace every non-shadowed `.jmp j as` (with `as.length == arity`) with `mkTarget as`. -/
+abbrev replaceJp (j : Nat) (arity : Nat) (mkTarget : List LcArg → LcCode) : LcCode → LcCode :=
+  replaceJpOpt j (some arity) mkTarget
 
-private theorem inlineUnreachJpAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) {J₁ J₂ : PJEnv} :
-    ∀ (alts : List (LcPat × LcCode)),
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ vs, J₁ j vs → X panicUnreachable) →
-      ∀ (ρ : PValEnv),
-        PWpDfltAlts ar Δ J₁ ρ Q X alts →
-        PWpDfltAlts ar Δ J₂ ρ Q X (inlineUnreachJpAlts j alts)
-  | [], _, _, _, h => False.elim h
-  | (.dflt, b) :: _, hne, hj, ρ, hwp => inlineUnreachJp_sound_go j b hne hj ρ hwp
-  | (.ctor _ _, _) :: rest, hne, hj, ρ, hwp =>
-    inlineUnreachJpAlts_dflt_sound j rest hne hj ρ hwp
-end
-
-mutual
-/-- Replace every non-shadowed `.jmp j as` (with `as.length == arity`) with a `LcCode`
-computed from `as` via `mkTarget`. -/
-@[expose] def replaceJp (j : Nat) (arity : Nat) (mkTarget : List LcArg → LcCode) :
-    LcCode → LcCode
-  | .let_ x ty v k => .let_ x ty v (replaceJp j arity mkTarget k)
-  | .jp j' ps b k =>
-    if j' == j then .jp j' ps b k
-    else .jp j' ps (replaceJp j arity mkTarget b) (replaceJp j arity mkTarget k)
-  | .jmp j' as =>
-    if j' == j && as.length == arity then mkTarget as else .jmp j' as
-  | .cases x alts => .cases x (replaceJpAlts j arity mkTarget alts)
-  | .ret a => .ret a
-  | .unreach => .unreach
-  | .oset x i y k => .oset x i y (replaceJp j arity mkTarget k)
-  | .uset x i y k => .uset x i y (replaceJp j arity mkTarget k)
-  | .sset x n off y ty k => .sset x n off y ty (replaceJp j arity mkTarget k)
-  | .setTag x cidx k => .setTag x cidx (replaceJp j arity mkTarget k)
-  | .inc x n chk k => .inc x n chk (replaceJp j arity mkTarget k)
-  | .dec x n chk k => .dec x n chk (replaceJp j arity mkTarget k)
-  | .del x k => .del x (replaceJp j arity mkTarget k)
-
-@[expose] def replaceJpAlts (j : Nat) (arity : Nat) (mkTarget : List LcArg → LcCode) :
-    List (LcPat × LcCode) → List (LcPat × LcCode)
-  | [] => []
-  | (p, b) :: rest => (p, replaceJp j arity mkTarget b) :: replaceJpAlts j arity mkTarget rest
-end
-
-mutual
-/-- Unified soundness of `replaceJp`: whenever `mkTarget as` is sound at every `.jmp j as`
-occurring in `c` (tracked by invariant predicates `freeVar` on `ρ` and `freeJp` on `J`),
-`replaceJp` preserves `PWp`. -/
-private theorem replaceJp_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j arity : Nat) (mkTarget : List LcArg → LcCode)
-    (freeVar : Nat → Bool) (freeJp : Nat → Bool)
-    (ρ0 : PValEnv) (J0 : PJEnv) :
-    ∀ (c : LcCode) {J₁ J₂ : PJEnv} {ρ : PValEnv},
-      (∀ y, freeVar y = true → codeBindsOrMutates y c = false) →
-      (∀ j', freeJp j' = true → codeBindsJp j' c = false) →
-      (∀ y, freeVar y = true → ρ0 y = ρ y) →
-      (∀ j', freeJp j' = true → J0 j' = J₂ j') →
-      (∀ j', j' ≠ j → J₁ j' = J₂ j') →
-      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
-        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
-        (∀ j', freeJp j' = true → J0 j' = J' j') →
-        ρ'.evalArgs as = some vs → J₁ j vs →
-        vs.length = arity ∧ PWp ar Δ J' ρ' Q X (mkTarget as)) →
-      PWp ar Δ J₁ ρ Q X c → PWp ar Δ J₂ ρ Q X (replaceJp j arity mkTarget c)
-  | .let_ x ty v k, J₁, J₂, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx) hwp
-    have hfvK : ∀ y, freeVar y = true → codeBindsOrMutates y k = false := fun y hy => by
-      have h0 := hfv y hy
-      simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-    have hρ' : ∀ y, freeVar y = true → ρ0 y = (ρ.set x r) y := fun y hy => by
-      have h0 := hfv y hy
-      simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-      simp [PValEnv.set, Ne.symm h0.1, hρ y hy]
-    exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-      hfvK hfj hρ' hJ0 hne hmk hk
-  | .jp j' ps b k, J₁, J₂, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp]
-    by_cases hjj : (j' == j) = true
-    · rw [ite_eq_left hjj]
-      have heq : j' = j := beq_iff_eq.mp hjj; subst heq
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hsetEq : J₁.set j' Jj = J₂.set j' Jj := by
-        funext i; dsimp only [PJEnv.set]; by_cases hi : i = j' <;> simp [hi, hne i]
-      rw [← hsetEq]; exact hwp Jj fun as hlen hb => hcl as hlen (hsetEq ▸ hb)
-    · rw [ite_eq_right hjj]
-      have hne' : j' ≠ j := fun h0 => hjj (by simp [h0])
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hfvK : ∀ y, freeVar y = true → codeBindsOrMutates y k = false := fun y hy => by
-        have h0 := hfv y hy
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hfvB : ∀ y, freeVar y = true → codeBindsOrMutates y b = false := fun y hy => by
-        have h0 := hfv y hy
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.1.2
-      have hfjK : ∀ i, freeJp i = true → codeBindsJp i k = false := fun i hi => by
-        have h0 := hfj i hi
-        simp only [codeBindsJp, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hfjB : ∀ i, freeJp i = true → codeBindsJp i b = false := fun i hi => by
-        have h0 := hfj i hi
-        simp only [codeBindsJp, Bool.or_eq_false_iff] at h0; exact h0.1.2
-      have hJ0' : ∀ i, freeJp i = true → J0 i = (J₂.set j' Jj) i := fun i hi => by
-        have h0 := hfj i hi
-        simp only [codeBindsJp, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PJEnv.set, Ne.symm h0.1.1, hJ0 i hi]
-      have hneS : ∀ i, i ≠ j → (J₁.set j' Jj) i = (J₂.set j' Jj) i := fun i hi => by
-        dsimp only [PJEnv.set]; by_cases hij : i = j' <;> simp [hij, hne i hi]
-      have hmkS : ∀ as vs (ρ' : PValEnv) (J' : PJEnv),
-          (∀ y, freeVar y = true → ρ0 y = ρ' y) →
-          (∀ i, freeJp i = true → J0 i = J' i) →
-          ρ'.evalArgs as = some vs → (J₁.set j' Jj) j vs →
-          vs.length = arity ∧ PWp ar Δ J' ρ' Q X (mkTarget as) := by
-        intro as vs ρ' J' hρ' hJ' has hv
-        simp only [PJEnv.set, Ne.symm hne', ↓reduceIte] at hv
-        exact hmk as vs ρ' J' hρ' hJ' has hv
-      refine replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-        hfvK hfjK hρ hJ0' hneS hmkS (hwp Jj fun as hlen hb => ?_)
-      have hρB : ∀ y, freeVar y = true → ρ0 y = (ρ.bindAll ps as) y := fun y hy => by
-        have h0 := hfv y hy
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
-        rw [PValEnv.bindAll_of_not_mem h0.1.1]; exact hρ y hy
-      exact hcl as hlen (replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 b
-        hfvB hfjB hρB hJ0' hneS hmkS hb)
-  | .jmp j' as, J₁, J₂, ρ, _, _, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases has : ρ.evalArgs as with
-    | none => simp [has] at hwp
-    | some vs =>
-      simp only [has] at hwp
-      by_cases hjj : j' = j
-      · subst hjj
-        obtain ⟨hvlen, hmt⟩ := hmk as vs ρ J₂ hρ hJ0 has hwp
-        have halen : as.length = arity := by rw [← evalArgs_length_eq has, hvlen]
-        have hcnd : (j' == j' && as.length == arity) = true := by simp [halen]
-        rw [ite_eq_left hcnd]; exact hmt
-      · have hcnd : (j' == j && as.length == arity) = false := by simp [beq_false_of_ne hjj]
-        rw [ite_eq_right (by simp [hcnd])]
-        dsimp only [PWp]; rw [has, ← hne j' hjj]; exact hwp
-  | .cases x alts, _, _, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases ht : (ρ x).bind PVal.tag? with
-    | none => simp [ht] at hwp
-    | some tag =>
-      simp only [ht] at hwp ⊢
-      exact replaceJpAlts_ctor_sound j arity mkTarget freeVar freeJp ρ0 J0 alts
-        (fun y hy => by simpa [codeBindsOrMutates] using hfv y hy)
-        (fun i hi => by simpa [codeBindsJp] using hfj i hi)
-        hρ hJ0 hne hmk
-        (replaceJpAlts_dflt_sound j arity mkTarget freeVar freeJp ρ0 J0 alts
-          (fun y hy => by simpa [codeBindsOrMutates] using hfv y hy)
-          (fun i hi => by simpa [codeBindsJp] using hfj i hi)
-          hρ hJ0 hne hmk)
-        hwp
-  | .ret _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | .unreach, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | .oset x i y k, _, _, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ.evalArg y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setObj i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      have hfvK : ∀ z, freeVar z = true → codeBindsOrMutates z k = false := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hρ' : ∀ z, freeVar z = true → ρ0 z = (ρ.set x xv') z := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PValEnv.set, Ne.symm h0.1, hρ z hz]
-      exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-        hfvK hfj hρ' hJ0 hne hmk hwp
-  | .uset x i y k, _, _, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setUsize i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      have hfvK : ∀ z, freeVar z = true → codeBindsOrMutates z k = false := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hρ' : ∀ z, freeVar z = true → ρ0 z = (ρ.set x xv') z := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PValEnv.set, Ne.symm h0.1, hρ z hz]
-      exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-        hfvK hfj hρ' hJ0 hne hmk hwp
-  | .sset x n off y ty k, _, _, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setScalar n off ty yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      have hfvK : ∀ z, freeVar z = true → codeBindsOrMutates z k = false := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hρ' : ∀ z, freeVar z = true → ρ0 z = (ρ.set x xv') z := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PValEnv.set, Ne.symm h0.1, hρ z hz]
-      exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-        hfvK hfj hρ' hJ0 hne hmk hwp
-  | .setTag x cidx k, _, _, ρ, hfv, hfj, hρ, hJ0, hne, hmk, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hs : (ρ x).bind (·.setTag cidx) with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      have hfvK : ∀ z, freeVar z = true → codeBindsOrMutates z k = false := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-      have hρ' : ∀ z, freeVar z = true → ρ0 z = (ρ.set x xv') z := fun z hz => by
-        have h0 := hfv z hz
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PValEnv.set, Ne.symm h0.1, hρ z hz]
-      exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k
-        hfvK hfj hρ' hJ0 hne hmk hwp
-  | .inc _ _ _ k, _, _, _, hfv, hfj, hρ, hJ0, hne, hmk, hwp =>
-    replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k hfv hfj hρ hJ0 hne hmk hwp
-  | .dec _ _ _ k, _, _, _, hfv, hfj, hρ, hJ0, hne, hmk, hwp =>
-    replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k hfv hfj hρ hJ0 hne hmk hwp
-  | .del _ k, _, _, _, hfv, hfj, hρ, hJ0, hne, hmk, hwp =>
-    replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 k hfv hfj hρ hJ0 hne hmk hwp
-
-private theorem replaceJpAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j arity : Nat) (mkTarget : List LcArg → LcCode)
-    (freeVar : Nat → Bool) (freeJp : Nat → Bool)
-    (ρ0 : PValEnv) (J0 : PJEnv) {J₁ J₂ : PJEnv} {ρ : PValEnv} {tag : Nat} :
-    ∀ (alts : List (LcPat × LcCode)) {kD₁ kD₂ : Prop},
-      (∀ y, freeVar y = true → altsBindOrMutate y alts = false) →
-      (∀ i, freeJp i = true → altsBindJp i alts = false) →
-      (∀ y, freeVar y = true → ρ0 y = ρ y) →
-      (∀ i, freeJp i = true → J0 i = J₂ i) →
-      (∀ i, i ≠ j → J₁ i = J₂ i) →
-      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
-        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
-        (∀ i, freeJp i = true → J0 i = J' i) →
-        ρ'.evalArgs as = some vs → J₁ j vs →
-        vs.length = arity ∧ PWp ar Δ J' ρ' Q X (mkTarget as)) →
-      (kD₁ → kD₂) →
-      PWpCtorAlts ar Δ J₁ ρ Q X tag alts kD₁ →
-      PWpCtorAlts ar Δ J₂ ρ Q X tag (replaceJpAlts j arity mkTarget alts) kD₂
-  | [], _, _, _, _, _, _, _, _, hkD, h => hkD h
-  | (.ctor ci _, b) :: rest, _, _, hfv, hfj, hρ, hJ0, hne, hmk, hkD, hwp => by
-    dsimp only [replaceJpAlts, PWpCtorAlts] at hwp ⊢
-    by_cases hci : ci = tag
-    · rw [ite_eq_left hci] at hwp ⊢
-      exact replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 b
-        (fun y hy => by
-          have h0 := hfv y hy; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.1)
-        (fun i hi => by
-          have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.1)
-        hρ hJ0 hne hmk hwp
-    · rw [ite_eq_right hci] at hwp ⊢
-      exact replaceJpAlts_ctor_sound j arity mkTarget freeVar freeJp ρ0 J0 rest
-        (fun y hy => by
-          have h0 := hfv y hy; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun i hi => by
-          have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hρ hJ0 hne hmk hkD hwp
-  | (.dflt, _) :: rest, _, _, hfv, hfj, hρ, hJ0, hne, hmk, hkD, hwp =>
-    replaceJpAlts_ctor_sound j arity mkTarget freeVar freeJp ρ0 J0 rest
-      (fun y hy => by
-        have h0 := hfv y hy; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-      hρ hJ0 hne hmk hkD hwp
-
-private theorem replaceJpAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j arity : Nat) (mkTarget : List LcArg → LcCode)
-    (freeVar : Nat → Bool) (freeJp : Nat → Bool)
-    (ρ0 : PValEnv) (J0 : PJEnv) {J₁ J₂ : PJEnv} {ρ : PValEnv} :
-    ∀ (alts : List (LcPat × LcCode)),
-      (∀ y, freeVar y = true → altsBindOrMutate y alts = false) →
-      (∀ i, freeJp i = true → altsBindJp i alts = false) →
-      (∀ y, freeVar y = true → ρ0 y = ρ y) →
-      (∀ i, freeJp i = true → J0 i = J₂ i) →
-      (∀ i, i ≠ j → J₁ i = J₂ i) →
-      (∀ as vs (ρ' : PValEnv) (J' : PJEnv),
-        (∀ y, freeVar y = true → ρ0 y = ρ' y) →
-        (∀ i, freeJp i = true → J0 i = J' i) →
-        ρ'.evalArgs as = some vs → J₁ j vs →
-        vs.length = arity ∧ PWp ar Δ J' ρ' Q X (mkTarget as)) →
-      PWpDfltAlts ar Δ J₁ ρ Q X alts →
-      PWpDfltAlts ar Δ J₂ ρ Q X (replaceJpAlts j arity mkTarget alts)
-  | [], _, _, _, _, _, _, h => False.elim h
-  | (.dflt, b) :: _, hfv, hfj, hρ, hJ0, hne, hmk, hwp =>
-    replaceJp_sound_go j arity mkTarget freeVar freeJp ρ0 J0 b
-      (fun y hy => by
-        have h0 := hfv y hy; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.1)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.1)
-      hρ hJ0 hne hmk hwp
-  | (.ctor _ _, _) :: rest, hfv, hfj, hρ, hJ0, hne, hmk, hwp =>
-    replaceJpAlts_dflt_sound j arity mkTarget freeVar freeJp ρ0 J0 rest
-      (fun y hy => by
-        have h0 := hfv y hy; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-      hρ hJ0 hne hmk hwp
-end
+abbrev replaceJpAlts (j : Nat) (arity : Nat) (mkTarget : List LcArg → LcCode) :
+    List (LcPat × LcCode) → List (LcPat × LcCode) :=
+  replaceJpOptAlts j (some arity) mkTarget
 
 /-- Safety check for inlining `.jp j ps (.ret a) k`. -/
 @[expose] def canInlineRetJp (ps : List LcParam) (a : LcArg) (k : LcCode) : Bool :=
@@ -908,12 +650,12 @@ theorem inlineRetJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     PWp ar Δ J ρ Q X (replaceJp j ps.length (fun as => .ret (substParamArg ps as a)) k) := by
   let Jj : List PVal → Prop := fun vs =>
     vs.length = ps.length ∧ PWp ar Δ J (ρ.bindAll ps vs) Q X (.ret a)
-  have hk : PWp ar Δ (J.set j Jj) ρ Q X k :=
-    h Jj fun as hlen hb => ⟨hlen, hb⟩
-  refine replaceJp_sound_go j ps.length (fun as => .ret (substParamArg ps as a))
-    (fun y => argUsesVar y a && !paramsHasId y ps) (fun _ => false) ρ J k
-    (fun y hy => ?_) (fun _ h0 => by cases h0) (fun _ _ => rfl) (fun _ _ => rfl)
-    (fun i hi => by simp [PJEnv.set, hi]) (fun as vs ρ' J' hρ' _ has hv => ?_) hk
+  have hk : PWp ar Δ (J.set j Jj) ρ Q X k := h Jj fun as hlen hb => ⟨hlen, hb⟩
+  refine replaceJpOpt_sound_go j (some ps.length) (fun as => .ret (substParamArg ps as a))
+    (fun _ => true) (fun y => argUsesVar y a && !paramsHasId y ps) (fun _ => false) ρ J k
+    (allJmpsOk_true j k)
+    (fun y hy => ?_) (fun _ h0 => by cases h0) (fun _ _ => rfl) (fun _ _ => rfl) rfl
+    (fun i hi => by simp [PJEnv.set, hi]) (fun as vs ρ' _ _ hρ' _ _ has hv => ?_) hk
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hy
     cases a with
     | erased => simp [argUsesVar] at hy
@@ -926,8 +668,7 @@ theorem inlineRetJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     have halen : as.length = ps.length := by rw [← evalArgs_length_eq has, hv.1]
     have hret := hv.2
     dsimp only [PWp] at hret ⊢
-    rw [← evalArg_substParamArg halen has fun y hy hnp => hρ' y (by simp [hy, hnp])]
-    exact hret
+    rwa [← evalArg_substParamArg halen has fun y hy hnp => hρ' y (by simp [hy, hnp])]
 
 theorem inlineFwdJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} (j : Nat) (ps : List LcParam) (j' : Nat)
@@ -946,15 +687,14 @@ theorem inlineFwdJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     dsimp only [PWp] at hb ⊢
     cases has : (ρ.bindAll ps as).evalArgs targetArgs with
     | none => simp [has] at hb
-    | some ws =>
-      simp only [has, PJEnv.set, hneJ, ↓reduceIte] at hb ⊢
-      exact hb
-  refine replaceJp_sound_go j ps.length
+    | some ws => simp only [has, PJEnv.set, hneJ, ↓reduceIte] at hb ⊢; exact hb
+  refine replaceJpOpt_sound_go j (some ps.length)
     (fun as => .jmp j' (targetArgs.map (substParamArg ps as)))
-    (fun y => argsUseVar y targetArgs && !paramsHasId y ps) (fun i => i == j') ρ J k
+    (fun _ => true) (fun y => argsUseVar y targetArgs && !paramsHasId y ps)
+    (fun i => i == j') ρ J k (allJmpsOk_true j k)
     (fun y hy => ?_) (fun i hi => by rw [beq_iff_eq.mp hi]; exact hnbJ)
-    (fun _ _ => rfl) (fun _ _ => rfl) (fun i hi => by simp [PJEnv.set, hi])
-    (fun as vs ρ' J' hρ' hJ' has hv => ?_) hk
+    (fun _ _ => rfl) (fun _ _ => rfl) rfl (fun i hi => by simp [PJEnv.set, hi])
+    (fun as vs ρ' J' _ hρ' hJ' _ has hv => ?_) hk
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hy
     have hmem : LcArg.var y ∈ targetArgs := by
       clear hall hneJ hnbJ hk h
@@ -965,18 +705,16 @@ theorem inlineFwdJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
         rcases hy.1 with ha | hr
         · cases a with
           | erased => simp [argUsesVar] at ha
-          | var z =>
-            have hz : z = y := beq_iff_eq.mp ha; subst hz; exact List.mem_cons_self
+          | var z => exact beq_iff_eq.mp ha ▸ List.mem_cons_self
         · exact List.mem_cons_of_mem _ (ih ⟨hr, hy.2⟩)
-    have h1 := hall (.var y) hmem
-    simpa [hy.2] using h1
+    simpa [hy.2] using hall (.var y) hmem
   · simp only [PJEnv.set, ↓reduceIte, Jj] at hv
     refine ⟨hv.1, ?_⟩
     have halen : as.length = ps.length := by rw [← evalArgs_length_eq has, hv.1]
     have hjp := hv.2
     dsimp only [PWp] at hjp ⊢
-    rw [← evalArgs_substParamArg halen has fun y hy hnp => hρ' y (by simp [hy, hnp])]
-    rw [← hJ' j' (by simp)]
+    rw [← evalArgs_substParamArg halen has fun y hy hnp => hρ' y (by simp [hy, hnp]),
+      ← hJ' j' (by simp)]
     exact hjp
 
 /-! ## 3. Single-Use Non-Recursive Join-Point Inlining -/
@@ -1042,30 +780,19 @@ mutual
   | (_, arm) :: rest => codeNoFreeJpCapture b arm && altsNoFreeJpCapture b rest
 end
 
-mutual
+@[expose] def singleJmpOk (ps : List LcParam) (b : LcCode) (as : List LcArg) : Bool :=
+  match extractVarArgs? as with
+  | some ys => as.length == ps.length && ys.all (fun y => !codeBindsOrMutates y b)
+  | none => false
+
 /-- Check that every non-shadowed `.jmp j as` in `k` passes variable arguments safe to substitute
 into `b` (no shadowing of `ys` in `b`). -/
-@[expose] def jmpsSafeToInline (j : Nat) (ps : List LcParam) (b : LcCode) : LcCode → Bool
-  | .let_ _ _ _ k => jmpsSafeToInline j ps b k
-  | .jp j' _ b' k' =>
-    if j' == j then true
-    else jmpsSafeToInline j ps b b' && jmpsSafeToInline j ps b k'
-  | .jmp j' as =>
-    if j' == j then
-      match extractVarArgs? as with
-      | some ys => as.length == ps.length && ys.all (fun y => !codeBindsOrMutates y b)
-      | none => false
-    else true
-  | .cases _ alts => altsJmpsSafeToInline j ps b alts
-  | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
-  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => jmpsSafeToInline j ps b k
-  | .ret _ | .unreach => true
+abbrev jmpsSafeToInline (j : Nat) (ps : List LcParam) (b : LcCode) : LcCode → Bool :=
+  allJmpsOk j (singleJmpOk ps b)
 
-@[expose] def altsJmpsSafeToInline (j : Nat) (ps : List LcParam) (b : LcCode) :
-    List (LcPat × LcCode) → Bool
-  | [] => true
-  | (_, arm) :: rest => jmpsSafeToInline j ps b arm && altsJmpsSafeToInline j ps b rest
-end
+abbrev altsJmpsSafeToInline (j : Nat) (ps : List LcParam) (b : LcCode) :
+    List (LcPat × LcCode) → Bool :=
+  allJmpsOkAlts j (singleJmpOk ps b)
 
 /-- Full decidable safety & profitability check for single-use non-recursive JP inlining. -/
 @[expose] def canInlineSingleJp (j : Nat) (ps : List LcParam) (b k : LcCode) : Bool :=
@@ -1169,40 +896,17 @@ private theorem noFreeVarCapture_implies {ps : List LcParam} {b : LcCode} :
     simp [codeBindsOrMutates, hnp', noFreeVarCapture_implies b' h.1.2 y hy hnp,
       noFreeVarCapture_implies k' h.2 y hy hnp]
   | .cases _ alts, h, y, hy, hnp => altsNoFreeVarCapture_implies alts h y hy hnp
-  | .oset x _ _ k, h, y, hy, hnp => by
+  | .oset x _ _ k, h, y, hy, hnp | .uset x _ _ k, h, y, hy, hnp
+  | .sset x _ _ _ _ k, h, y, hy, hnp | .setTag x _ k, h, y, hy, hnp => by
     simp only [codeNoFreeVarCapture, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     have hne : x ≠ y := fun heq => by
       subst heq; rcases h.1 with hp | hu
       · rw [hnp] at hp; cases hp
       · rw [hy] at hu; cases hu
     simp [codeBindsOrMutates, beq_false_of_ne hne, noFreeVarCapture_implies k h.2 y hy hnp]
-  | .uset x _ _ k, h, y, hy, hnp => by
-    simp only [codeNoFreeVarCapture, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    have hne : x ≠ y := fun heq => by
-      subst heq; rcases h.1 with hp | hu
-      · rw [hnp] at hp; cases hp
-      · rw [hy] at hu; cases hu
-    simp [codeBindsOrMutates, beq_false_of_ne hne, noFreeVarCapture_implies k h.2 y hy hnp]
-  | .sset x _ _ _ _ k, h, y, hy, hnp => by
-    simp only [codeNoFreeVarCapture, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    have hne : x ≠ y := fun heq => by
-      subst heq; rcases h.1 with hp | hu
-      · rw [hnp] at hp; cases hp
-      · rw [hy] at hu; cases hu
-    simp [codeBindsOrMutates, beq_false_of_ne hne, noFreeVarCapture_implies k h.2 y hy hnp]
-  | .setTag x _ k, h, y, hy, hnp => by
-    simp only [codeNoFreeVarCapture, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    have hne : x ≠ y := fun heq => by
-      subst heq; rcases h.1 with hp | hu
-      · rw [hnp] at hp; cases hp
-      · rw [hy] at hu; cases hu
-    simp [codeBindsOrMutates, beq_false_of_ne hne, noFreeVarCapture_implies k h.2 y hy hnp]
-  | .inc _ _ _ k, h, y, hy, hnp => noFreeVarCapture_implies k h y hy hnp
-  | .dec _ _ _ k, h, y, hy, hnp => noFreeVarCapture_implies k h y hy hnp
-  | .del _ k, h, y, hy, hnp => noFreeVarCapture_implies k h y hy hnp
-  | .jmp _ _, _, _, _, _ => rfl
-  | .ret _, _, _, _, _ => rfl
-  | .unreach, _, _, _, _ => rfl
+  | .inc _ _ _ k, h, y, hy, hnp | .dec _ _ _ k, h, y, hy, hnp | .del _ k, h, y, hy, hnp =>
+    noFreeVarCapture_implies k h y hy hnp
+  | .jmp _ _, _, _, _, _ | .ret _, _, _, _, _ | .unreach, _, _, _, _ => rfl
 
 private theorem altsNoFreeVarCapture_implies {ps : List LcParam} {b : LcCode} :
     ∀ (alts : List (LcPat × LcCode)), altsNoFreeVarCapture ps b alts = true →
@@ -1246,290 +950,6 @@ private theorem altsNoFreeJpCapture_implies {b : LcCode} :
       altsNoFreeJpCapture_implies rest h.2 i hi]
 end
 
-mutual
-private theorem inlineSingleJp_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (ps : List LcParam) (b : LcCode) (ρ0 : PValEnv) (J0 : PJEnv)
-    (hnd : paramsNodup ps = true)
-    (hpmut : ∀ p ∈ ps, codeMutatesVar p.id b = false) :
-    ∀ (k : LcCode) {J₁ J₂ : PJEnv} {ρ : PValEnv},
-      jmpsSafeToInline j ps b k = true →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → codeBindsOrMutates y k = false) →
-      (∀ i, codeUsesJp i b = true → codeBindsJp i k = false) →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → ρ0 y = ρ y) →
-      (∀ i, codeUsesJp i b = true → J0 i = J₂ i) →
-      (∀ i, i ≠ j → J₁ i = J₂ i) →
-      (∀ vs, J₁ j vs → vs.length = ps.length ∧ PWp ar Δ J0 (ρ0.bindAll ps vs) Q X b) →
-      PWp ar Δ J₁ ρ Q X k →
-      PWp ar Δ J₂ ρ Q X (replaceJp j ps.length (mkInlineBody ps b) k)
-  | .let_ x ty v k, J₁, J₂, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx) hwp
-    exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs
-      (fun y hy hnp => by
-        have h0 := hfv y hy hnp; simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
-        exact h0.2)
-      hfj
-      (fun y hy hnp => by
-        have h0 := hfv y hy hnp
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PValEnv.set, Ne.symm h0.1, hρ y hy hnp])
-      hJ0 hne hj hk
-  | .jp j' ps' b' k', J₁, J₂, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp]
-    by_cases hjj : (j' == j) = true
-    · rw [ite_eq_left hjj]
-      have heq : j' = j := beq_iff_eq.mp hjj; subst heq
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hsetEq : J₁.set j' Jj = J₂.set j' Jj := by
-        funext i; dsimp only [PJEnv.set]; by_cases hi : i = j' <;> simp [hi, hne i]
-      rw [← hsetEq]; exact hwp Jj fun as hlen hb => hcl as hlen (hsetEq ▸ hb)
-    · rw [ite_eq_right hjj]
-      dsimp only [jmpsSafeToInline] at hs
-      rw [ite_eq_right hjj] at hs
-      simp only [Bool.and_eq_true] at hs
-      have hne' : j' ≠ j := fun h0 => hjj (by simp [h0])
-      dsimp only [PWp] at hwp ⊢
-      intro Jj hcl
-      have hJ0' : ∀ i, codeUsesJp i b = true → J0 i = (J₂.set j' Jj) i := fun i hi => by
-        have h0 := hfj i hi
-        simp only [codeBindsJp, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-        simp [PJEnv.set, Ne.symm h0.1.1, hJ0 i hi]
-      have hneS : ∀ i, i ≠ j → (J₁.set j' Jj) i = (J₂.set j' Jj) i := fun i hi => by
-        dsimp only [PJEnv.set]; by_cases hij : i = j' <;> simp [hij, hne i hi]
-      have hjS : ∀ vs, (J₁.set j' Jj) j vs →
-          vs.length = ps.length ∧ PWp ar Δ J0 (ρ0.bindAll ps vs) Q X b := by
-        intro vs hv; simp only [PJEnv.set, Ne.symm hne', ↓reduceIte] at hv; exact hj vs hv
-      refine inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k' hs.2
-        (fun y hy hnp => by
-          have h0 := hfv y hy hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun i hi => by
-          have h0 := hfj i hi
-          simp only [codeBindsJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hρ hJ0' hneS hjS (hwp Jj fun as hlen hb => ?_)
-      have hρB : ∀ y, codeUsesVar y b = true → paramsHasId y ps = false →
-          ρ0 y = (ρ.bindAll ps' as) y := fun y hy hnp => by
-        have h0 := hfv y hy hnp
-        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0
-        rw [PValEnv.bindAll_of_not_mem h0.1.1]; exact hρ y hy hnp
-      exact hcl as hlen (inlineSingleJp_go j ps b ρ0 J0 hnd hpmut b' hs.1
-        (fun y hy hnp => by
-          have h0 := hfv y hy hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.1.2)
-        (fun i hi => by
-          have h0 := hfj i hi
-          simp only [codeBindsJp, Bool.or_eq_false_iff] at h0; exact h0.1.2)
-        hρB hJ0' hneS hjS hb)
-  | .jmp j' as, J₁, J₂, ρ, hs, _, _, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases has : ρ.evalArgs as with
-    | none => simp [has] at hwp
-    | some vs =>
-      simp only [has] at hwp
-      by_cases hjj : j' = j
-      · subst hjj
-        obtain ⟨hvlen, hbody⟩ := hj vs hwp
-        have halen : as.length = ps.length := by rw [← evalArgs_length_eq has, hvlen]
-        have hcnd : (j' == j' && as.length == ps.length) = true := by simp [halen]
-        rw [ite_eq_left hcnd]
-        dsimp only [jmpsSafeToInline] at hs
-        simp only [beq_self_eq_true, ↓reduceIte] at hs
-        dsimp only [mkInlineBody]
-        cases hex : extractVarArgs? as with
-        | none => simp [hex] at hs
-        | some ys =>
-          simp only [hex, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hs
-          have hbody' : PWp ar Δ J₂ (ρ0.bindAll ps vs) Q X b :=
-            PWp_agree_jp b hJ0 (ρ0.bindAll ps vs) hbody
-          refine PWp_substCode b ((ps.map (·.id)).zip ys) ?_ ?_ ?_ hbody'
-          · intro z hz
-            exact bindAll_zip_substVar hnd halen hex has (hρ z hz)
-          · intro p hp
-            exact hs.2 p.2 (mem_zip_snd hp)
-          · intro p hp
-            obtain ⟨q, hqm, hqid⟩ := List.mem_map.mp (mem_zip_fst hp)
-            rw [← hqid]; exact hpmut q hqm
-      · have hcnd : (j' == j && as.length == ps.length) = false := by simp [beq_false_of_ne hjj]
-        rw [ite_eq_right (by simp [hcnd])]
-        dsimp only [PWp]; rw [has, ← hne j' hjj]; exact hwp
-  | .cases x alts, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases ht : (ρ x).bind PVal.tag? with
-    | none => simp [ht] at hwp
-    | some tag =>
-      simp only [ht] at hwp ⊢
-      exact inlineSingleJpAlts_ctor j ps b ρ0 J0 hnd hpmut alts hs
-        (fun y hy hnp => by simpa [codeBindsOrMutates] using hfv y hy hnp)
-        (fun i hi => by simpa [codeBindsJp] using hfj i hi)
-        hρ hJ0 hne hj
-        (inlineSingleJpAlts_dflt j ps b ρ0 J0 hnd hpmut alts hs
-          (fun y hy hnp => by simpa [codeBindsOrMutates] using hfv y hy hnp)
-          (fun i hi => by simpa [codeBindsJp] using hfj i hi)
-          hρ hJ0 hne hj)
-        hwp
-  | .ret _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | .unreach, _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | .oset x i y k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ.evalArg y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hst : xv.setObj i yv with
-    | none => simp [hst] at hwp
-    | some xv' =>
-      simp only [hst] at hwp ⊢
-      exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hfj
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-          simp [PValEnv.set, Ne.symm h0.1, hρ z hz hnp])
-        hJ0 hne hj hwp
-  | .uset x i y k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hst : xv.setUsize i yv with
-    | none => simp [hst] at hwp
-    | some xv' =>
-      simp only [hst] at hwp ⊢
-      exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hfj
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-          simp [PValEnv.set, Ne.symm h0.1, hρ z hz hnp])
-        hJ0 hne hj hwp
-  | .sset x n off y ty k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hx : ρ x <;> cases hy : ρ y <;> simp [hx, hy] at hwp ⊢
-    rename_i xv yv
-    cases hst : xv.setScalar n off ty yv with
-    | none => simp [hst] at hwp
-    | some xv' =>
-      simp only [hst] at hwp ⊢
-      exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hfj
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-          simp [PValEnv.set, Ne.symm h0.1, hρ z hz hnp])
-        hJ0 hne hj hwp
-  | .setTag x cidx k, _, _, ρ, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    dsimp only [replaceJp, PWp] at hwp ⊢
-    cases hst : (ρ x).bind (·.setTag cidx) with
-    | none => simp [hst] at hwp
-    | some xv' =>
-      simp only [hst] at hwp ⊢
-      exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hfj
-        (fun z hz hnp => by
-          have h0 := hfv z hz hnp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h0
-          simp [PValEnv.set, Ne.symm h0.1, hρ z hz hnp])
-        hJ0 hne hj hwp
-  | .inc _ _ _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp =>
-    inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs hfv hfj hρ hJ0 hne hj hwp
-  | .dec _ _ _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp =>
-    inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs hfv hfj hρ hJ0 hne hj hwp
-  | .del _ k, _, _, _, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp =>
-    inlineSingleJp_go j ps b ρ0 J0 hnd hpmut k hs hfv hfj hρ hJ0 hne hj hwp
-
-private theorem inlineSingleJpAlts_ctor {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (ps : List LcParam) (b : LcCode) (ρ0 : PValEnv) (J0 : PJEnv)
-    (hnd : paramsNodup ps = true)
-    (hpmut : ∀ p ∈ ps, codeMutatesVar p.id b = false)
-    {J₁ J₂ : PJEnv} {ρ : PValEnv} {tag : Nat} :
-    ∀ (alts : List (LcPat × LcCode)) {kD₁ kD₂ : Prop},
-      altsJmpsSafeToInline j ps b alts = true →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → altsBindOrMutate y alts = false) →
-      (∀ i, codeUsesJp i b = true → altsBindJp i alts = false) →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → ρ0 y = ρ y) →
-      (∀ i, codeUsesJp i b = true → J0 i = J₂ i) →
-      (∀ i, i ≠ j → J₁ i = J₂ i) →
-      (∀ vs, J₁ j vs → vs.length = ps.length ∧ PWp ar Δ J0 (ρ0.bindAll ps vs) Q X b) →
-      (kD₁ → kD₂) →
-      PWpCtorAlts ar Δ J₁ ρ Q X tag alts kD₁ →
-      PWpCtorAlts ar Δ J₂ ρ Q X tag (replaceJpAlts j ps.length (mkInlineBody ps b) alts) kD₂
-  | [], _, _, _, _, _, _, _, _, _, hkD, h => hkD h
-  | (.ctor ci _, arm) :: rest, _, _, hs, hfv, hfj, hρ, hJ0, hne, hj, hkD, hwp => by
-    simp only [altsJmpsSafeToInline, Bool.and_eq_true] at hs
-    dsimp only [replaceJpAlts, PWpCtorAlts] at hwp ⊢
-    by_cases hci : ci = tag
-    · rw [ite_eq_left hci] at hwp ⊢
-      exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut arm hs.1
-        (fun y hy hnp => by
-          have h0 := hfv y hy hnp; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0
-          exact h0.1)
-        (fun i hi => by
-          have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.1)
-        hρ hJ0 hne hj hwp
-    · rw [ite_eq_right hci] at hwp ⊢
-      exact inlineSingleJpAlts_ctor j ps b ρ0 J0 hnd hpmut rest hs.2
-        (fun y hy hnp => by
-          have h0 := hfv y hy hnp; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0
-          exact h0.2)
-        (fun i hi => by
-          have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-        hρ hJ0 hne hj hkD hwp
-  | (.dflt, _) :: rest, _, _, hs, hfv, hfj, hρ, hJ0, hne, hj, hkD, hwp => by
-    simp only [altsJmpsSafeToInline, Bool.and_eq_true] at hs
-    exact inlineSingleJpAlts_ctor j ps b ρ0 J0 hnd hpmut rest hs.2
-      (fun y hy hnp => by
-        have h0 := hfv y hy hnp; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0
-        exact h0.2)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-      hρ hJ0 hne hj hkD hwp
-
-private theorem inlineSingleJpAlts_dflt {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    (j : Nat) (ps : List LcParam) (b : LcCode) (ρ0 : PValEnv) (J0 : PJEnv)
-    (hnd : paramsNodup ps = true)
-    (hpmut : ∀ p ∈ ps, codeMutatesVar p.id b = false)
-    {J₁ J₂ : PJEnv} {ρ : PValEnv} :
-    ∀ (alts : List (LcPat × LcCode)),
-      altsJmpsSafeToInline j ps b alts = true →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → altsBindOrMutate y alts = false) →
-      (∀ i, codeUsesJp i b = true → altsBindJp i alts = false) →
-      (∀ y, codeUsesVar y b = true → paramsHasId y ps = false → ρ0 y = ρ y) →
-      (∀ i, codeUsesJp i b = true → J0 i = J₂ i) →
-      (∀ i, i ≠ j → J₁ i = J₂ i) →
-      (∀ vs, J₁ j vs → vs.length = ps.length ∧ PWp ar Δ J0 (ρ0.bindAll ps vs) Q X b) →
-      PWpDfltAlts ar Δ J₁ ρ Q X alts →
-      PWpDfltAlts ar Δ J₂ ρ Q X (replaceJpAlts j ps.length (mkInlineBody ps b) alts)
-  | [], _, _, _, _, _, _, _, h => False.elim h
-  | (.dflt, arm) :: _, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    simp only [altsJmpsSafeToInline, Bool.and_eq_true] at hs
-    exact inlineSingleJp_go j ps b ρ0 J0 hnd hpmut arm hs.1
-      (fun y hy hnp => by
-        have h0 := hfv y hy hnp; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0
-        exact h0.1)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.1)
-      hρ hJ0 hne hj hwp
-  | (.ctor _ _, _) :: rest, hs, hfv, hfj, hρ, hJ0, hne, hj, hwp => by
-    simp only [altsJmpsSafeToInline, Bool.and_eq_true] at hs
-    exact inlineSingleJpAlts_dflt j ps b ρ0 J0 hnd hpmut rest hs.2
-      (fun y hy hnp => by
-        have h0 := hfv y hy hnp; simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0
-        exact h0.2)
-      (fun i hi => by
-        have h0 := hfj i hi; simp only [altsBindJp, Bool.or_eq_false_iff] at h0; exact h0.2)
-      hρ hJ0 hne hj hwp
-end
-
 theorem inlineSingleJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} (j : Nat) (ps : List LcParam) (b k : LcCode)
     (hsafe : canInlineSingleJp j ps b k = true)
@@ -1543,10 +963,30 @@ theorem inlineSingleJp_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv
     refine ⟨hlen, PWp_agree_jp b (fun i hi => ?_) (ρ.bindAll ps as) hb⟩
     have hne : i ≠ j := fun heq => by rw [heq, hnrec] at hi; cases hi
     simp [PJEnv.set, hne]
-  exact inlineSingleJp_go j ps b ρ J hnd hpmut k hjsafe
-    (noFreeVarCapture_implies k hfvCap) (noFreeJpCapture_implies k hfjCap)
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun i hi => by simp [PJEnv.set, hi])
-    (fun vs hv => by simpa [PJEnv.set, Jj] using hv) hk
+  refine replaceJpOpt_sound_go j (some ps.length) (mkInlineBody ps b) (singleJmpOk ps b)
+    (fun y => codeUsesVar y b && !paramsHasId y ps) (fun i => codeUsesJp i b) ρ J k hjsafe
+    (fun y hy => by
+      have h0 := Bool.and_eq_true_iff.mp hy
+      exact noFreeVarCapture_implies k hfvCap y h0.1 (by simpa using h0.2))
+    (noFreeJpCapture_implies k hfjCap)
+    (fun _ _ => rfl) (fun _ _ => rfl) rfl (fun i hi => by simp [PJEnv.set, hi])
+    (fun as vs ρ' J' hok hρ' hJ' _ has hv => ?_) hk
+  simp only [PJEnv.set, ↓reduceIte, Jj] at hv
+  obtain ⟨hvlen, hbody⟩ := hv
+  have halen : as.length = ps.length := by rw [← evalArgs_length_eq has, hvlen]
+  refine ⟨hvlen, ?_⟩
+  dsimp only [singleJmpOk, mkInlineBody] at hok ⊢
+  cases hex : extractVarArgs? as with
+  | none => simp [hex] at hok
+  | some ys =>
+    simp only [hex, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
+    exact PWp_substCode b ((ps.map (·.id)).zip ys)
+      (fun z hz => bindAll_zip_substVar hnd halen hex has fun hnp => hρ' z (by simp [hz, hnp]))
+      (fun p hp => hok.2 p.2 (mem_zip_snd hp))
+      (fun p hp => by
+        obtain ⟨q, hqm, hqid⟩ := List.mem_map.mp (mem_zip_fst hp)
+        exact hqid ▸ hpmut q hqm)
+      (PWp_agree_jp b hJ' (ρ.bindAll ps vs) hbody)
 
 /-! ## 4. Composed `reduceJpArity` Pass & Unconditional Soundness -/
 

@@ -222,10 +222,6 @@ theorem JEnvAgreeBelow.trans {n : Nat} {J'' J' J : JEnv}
     (ts : List Ty) (k : Cont ts) : JEnvAgreeBelow n (J.set lbl ts k) J :=
   fun _ us hl => JEnv.get_set_of_lt J hl hlbl ts us k
 
-/-- Monotonicity predicate for `LM` fresh-counter state. -/
-@[expose] def LMMono {α : Type} (m : LM α) : Prop :=
-  ∀ n a n', m.run n = .ok (a, n') → n ≤ n'
-
 /-! ## 3. Core `LM` Builder WP Combinators -/
 
 theorem op1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
@@ -1007,5 +1003,11 @@ theorem rtCall1_mono {rtArg : LArg} {fn : Sym} {args : List LArg} {resW : Nat}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (rtCall1 rtArg fn args resW k) :=
   rtCall1_go_mono hk args []
+
+attribute [scoped grind ←]
+  op1_mono add64_mono sub64_mono and64_mono or64_mono shl64_mono lshr64_mono cmpOp_mono
+  addrOf_mono loadAt_mono storeAt_mono callN_mono call1_mono call0_mono
+  convW_mono boxSmall_mono boolToU8_mono isScalarObj_mono
+  withJoin_mono withJoin1_mono rtCall1_mono
 
 end LeanQbe.T.LeanLCNF.Sem

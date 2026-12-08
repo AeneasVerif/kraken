@@ -10,6 +10,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_cmp_byte_slices
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
@@ -25,6 +26,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
@@ -41,16 +43,7 @@ public theorem lcnf_ba_cmp_op_wp (Γ : Env)
   by_cases hab : aObj.addr = bObj.addr
   · sym =>
       fsteps
-      all_goals tactic =>
-        first
-        | (have hop0 : op = 0#64 := by assumption
-           simpa [baCmpOpVal, hab, hop0] using hPost)
-        | (have hop0 : op ≠ 0#64 := by assumption
-           have hop1 : op = 1#64 := by assumption
-           simpa [baCmpOpVal, hab, hop0, hop1] using hPost)
-        | (have hop0 : op ≠ 0#64 := by assumption
-           have hop1 : op ≠ 1#64 := by assumption
-           simpa [baCmpOpVal, hab, hop0, hop1] using hPost)
+      all_goals tactic => simp_all [baCmpOpVal]
   · have hlenA : aObj.scalarData.length = aObj.arrSize := hca.2.2.2.2.2.2.1.symm
     have hlenB : bObj.scalarData.length = bObj.arrSize := hcb.2.2.2.2.2.2.1.symm
     have hsa64 := hca.arrSize_lt_64
@@ -96,49 +89,16 @@ public theorem lcnf_ba_cmp_op_wp (Γ : Env)
                       hmA', hmB', ?_⟩
                     sym =>
                       fsteps
-                      all_goals tactic =>
-                        first
-                        | (have hop0 : op = 0#64 := by assumption
-                           have hcmp : cmpByteSlices aObj.scalarData bObj.scalarData = 1#64 :=
-                             by assumption
-                           simpa [baCmpOpVal, hab, hop0, hlenEq0 hop0, hcmp] using hPost)
-                        | (have hop0 : op = 0#64 := by assumption
-                           have hcmp : cmpByteSlices aObj.scalarData bObj.scalarData ≠ 1#64 :=
-                             by assumption
-                           simpa [baCmpOpVal, hab, hop0, hcmp] using hPost)
-                        | (have hop0 : op ≠ 0#64 := by assumption
-                           have hop1 : op = 1#64 := by assumption
-                           have hcmp : cmpByteSlices aObj.scalarData bObj.scalarData = 0#64 :=
-                             by assumption
-                           simpa [baCmpOpVal, hab, hop0, hop1, hcmp] using hPost)
-                        | (have hop0 : op ≠ 0#64 := by assumption
-                           have hop1 : op = 1#64 := by assumption
-                           have hcmp : cmpByteSlices aObj.scalarData bObj.scalarData ≠ 0#64 :=
-                             by assumption
-                           simpa [baCmpOpVal, hab, hop0, hop1, hcmp] using hPost)
-                        | (have hop0 : op ≠ 0#64 := by assumption
-                           have hop1 : op ≠ 1#64 := by assumption
-                           simpa [baCmpOpVal, hab, hop0, hop1] using hPost)
+                      all_goals tactic => simp_all [baCmpOpVal]
               · intro J hJ
                 sym =>
                   fsteps
                   · tactic =>
-                      have hop0 : op = 0#64 := by assumption
-                      have hneLen : BitVec.ofNat 64 aObj.arrSize ≠ BitVec.ofNat 64 bObj.arrSize :=
-                        by assumption
                       have hneNat : aObj.scalarData.length ≠ bObj.scalarData.length := by
-                        intro h
-                        apply hneLen
-                        rw [← hlenA, ← hlenB, h]
-                      simpa [baCmpOpVal, hab, hop0, hneNat] using hPost
+                        rw [hlenA, hlenB]; c0_grind
+                      simp_all [baCmpOpVal]
                   · tactic =>
-                      have hop0 : op = 0#64 := by assumption
-                      have heqLen : BitVec.ofNat 64 aObj.arrSize = BitVec.ofNat 64 bObj.arrSize :=
-                        by assumption
-                      have hnat : aObj.scalarData.length = bObj.scalarData.length := by
-                        have := congrArg BitVec.toNat heqLen
-                        rwa [hlaTo, hlbTo] at this
-                      exact ⟨rfl, fun _ => hnat⟩
+                      exact ⟨rfl, fun _ => by rw [hlenA, hlenB]; c0_grind⟩
                   · tactic => exact ⟨rfl, fun h0 => absurd h0 (by assumption)⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

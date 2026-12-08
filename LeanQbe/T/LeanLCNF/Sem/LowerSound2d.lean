@@ -31,20 +31,6 @@ open Std.ExtHashMap
 
 /-! ## 1. `Array.*` Monotonicity & Simulation (`arrayPrim_sound`) -/
 
-public theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
-    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
-  by_cases h : c
-  · rw [dite_eq_left h]; exact ht h
-  · rw [dite_eq_right h]; exact he h
-
-private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
-    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
-    dite c t e = true → P := by
-  intro h
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
 public theorem arrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (arrayPrim rt op args k) := by
   unfold arrayPrim arrayPrim.match_1

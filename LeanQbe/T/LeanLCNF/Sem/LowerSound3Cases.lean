@@ -38,69 +38,17 @@ theorem mem_load_lcnfObj_tag {rt addr : BitVec 64} {σ : HState}
     Std.ExtHashMap.sep_comm_l] at hm
   exact lcnfObjMem_load_i8_tag hwf hm
 
-theorem fresh_mono : LMMono fresh := by
-  intro n a n' h
-  simp only [fresh, modifyGet, StateT.run, MonadStateOf.modifyGet, StateT.modifyGet,
-    Except.pure, Pure.pure, Except.ok.injEq, Prod.mk.injEq] at h
-  omega
-
-theorem freshVar_mono (t : Ty) : LMMono (freshVar t) :=
-  bind_mono fresh_mono (fun _ => pure_mono _)
-
-theorem var_mono (c : LCtx) (x : Nat) : LMMono (c.var x) := by
-  intro n p n' h
-  dsimp only [LCtx.var] at h
-  cases hlu : List.lookup x c.vars with
-  | none =>
-    simp [hlu, lfail, StateT.run, throw, throwThe, MonadExceptOf.throw,
-      StateT.lift, Functor.map, Except.map] at h
-  | some r =>
-    simp [hlu, pure, Pure.pure, StateT.run, StateT.pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at h
-    exact h.2 ▸ Nat.le_refl n
-
-theorem argAt_mono (c : LCtx) (a : LcArg) (t : LcTy) : LMMono (argAt c a t) := by
-  cases a with
-  | erased => exact pure_mono _
-  | var x =>
-    dsimp only [argAt]
-    refine bind_mono (var_mono c x) (fun ⟨_, _⟩ => ?_)
-    split
-    · exact pure_mono _
-    · exact lfail_mono
-
-theorem argOwn_mono (c : LCtx) (a : LcArg) : LMMono (argOwn c a) := by
-  cases a with
-  | erased => exact pure_mono _
-  | var x => exact bind_mono (var_mono c x) (fun _ => pure_mono _)
-
-theorem mapM_mono {α β : Type} {f : α → LM β} :
-    ∀ (xs : List α), (∀ x ∈ xs, LMMono (f x)) → LMMono (xs.mapM f)
-  | [], _ => by
-    intro n ys n' h
-    simp [List.mapM, List.mapM.loop, StateT.run, Pure.pure, StateT.pure, Except.pure,
-      Except.ok.injEq, Prod.mk.injEq] at h
-    exact h.2 ▸ Nat.le_refl n
-  | x :: xs, hf => by
-    have hfx : LMMono (f x) := hf x (by simp)
-    have hfxs : LMMono (xs.mapM f) := mapM_mono xs (fun y hy => hf y (by simp [hy]))
-    rw [List.mapM_cons]
-    exact bind_mono hfx (fun _ => bind_mono hfxs (fun _ => pure_mono _))
-
-theorem spillExtras_mono (rt : LArg) :
+@[scoped grind ←] theorem spillExtras_mono (rt : LArg) :
     ∀ (extras : List (LArg × Ty)) (off : Nat) (k : LM LExpr),
       LMMono k → LMMono (spillExtras rt off extras k)
   | [], _, _, hk => hk
   | (_, _) :: rest, off, k, hk =>
     storeAt_mono (spillExtras_mono rt rest (off + 1) k hk)
 
-theorem callFn_mono (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
+@[scoped grind ←] theorem callFn_mono (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (callFn rt sym args ret k) := by
-  dsimp only [callFn]
-  split
-  · exact bind_mono lfail_mono (fun _ => spillExtras_mono rt _ 0 _ (call1_mono hk))
-  · exact spillExtras_mono rt _ 0 _ (call1_mono hk)
+  dsimp only [callFn]; split <;> grind
 
 theorem m_decl_inFirstOrder {m : LcModule} (hfrag : m.inFirstOrderFragment = true)
     {d : LcDecl} (hd : d ∈ m.decls) : d.inFirstOrder m.decls = true := by
@@ -147,52 +95,141 @@ theorem lowerFap_mono_of_fo {m : LcModule} {env : LEnv}
     simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdFo
     exact hdFo.1.1.2) henv c f as ty hk
 
+@[scoped grind ←] theorem dispatchAlts_mono (tag : LArg) (w : Nat) :
+    ∀ (alts : List (LcPat × LM LExpr)), (∀ p ∈ alts, LMMono p.2) → LMMono (dispatchAlts tag w alts)
+  | [], _ => by rw [dispatchAlts.eq_1]; exact pure_mono _
+  | [(fst, b)], halts => by rw [dispatchAlts.eq_2]; exact halts (fst, b) (by simp)
+  | (.dflt, b) :: d :: tl, halts => by
+    rw [dispatchAlts.eq_3 tag w b (d :: tl) (by simp)]
+    exact halts (.dflt, b) (by simp)
+  | (.ctor ci nm, b) :: d :: tl, halts => by
+    rw [dispatchAlts.eq_4 tag w ci nm b (d :: tl) (by simp)]
+    have hb := halts (.ctor ci nm, b) (by simp)
+    have htl := dispatchAlts_mono tag w (d :: tl) (fun q hq => halts q (by simp [hq]))
+    grind
+
+theorem lowerCases_mono (c : LCtx) (x : Nat) (alts : List (LcPat × LM LExpr))
+    (halts : ∀ p ∈ alts, LMMono p.2) :
+    LMMono (lowerCases c x alts) := by
+  dsimp only [lowerCases]
+  refine bind_mono (var_mono c x) fun ⟨xa, xt⟩ => ?_
+  have hmem : ∀ (f1 f2 : LcPat × LM LExpr → Bool) p,
+      p ∈ alts.filter f1 ++ alts.filter f2 → LMMono p.2 := fun f1 f2 p hp => by
+    rcases List.mem_append.mp hp with hp | hp <;> exact halts p (List.mem_filter.mp hp).1
+  dsimp only
+  split
+  · exact pure_mono _
+  · next fst b heq => exact hmem _ _ (fst, b) (by rw [heq]; exact List.mem_cons_self)
+  · split
+    · exact dispatchAlts_mono xa xt.width _ (hmem _ _)
+    · split
+      · exact loadAt_mono fun t => dispatchAlts_mono t 8 _ (hmem _ _)
+      · split
+        · exact lshr64_mono fun t => dispatchAlts_mono t 64 _ (hmem _ _)
+        · refine isScalarObj_mono fun _ => withJoin1_mono
+            (fun t => dispatchAlts_mono t 64 _ (hmem _ _)) fun _ => by grind
+
+theorem sizeOf_snd_lt_of_mem_cases {x : Nat} {alts : List (LcPat × LcCode)}
+    {p : LcPat × LcCode} (hp : p ∈ alts) : sizeOf p.2 < sizeOf (LcCode.cases x alts) := by
+  have h1 : sizeOf p.2 < sizeOf p := by cases p; simp only [Prod.mk.sizeOf_spec]; omega
+  have h2 := List.sizeOf_lt_of_mem hp
+  simp only [LcCode.cases.sizeOf_spec]; omega
+
+theorem foldl_bind_jps : ∀ (l : List (LcParam × LArg)) (c : LCtx),
+    (l.foldl (fun cc x => cc.bind x.1.id x.2 x.1.ty) c).jps = c.jps
+  | [], _ => rfl
+  | pa :: rest, c => foldl_bind_jps rest (c.bind pa.1.id pa.2 pa.1.ty)
+
+theorem bindAll_jps (ps : List LcParam) (as : List LArg) (c : LCtx) :
+    (c.bindAll ps as).jps = c.jps :=
+  foldl_bind_jps (ps.zip as) c
+
+theorem lowerC0ExtArgs_mono (c : LCtx) :
+    ∀ (ts : List LcTy) (as : List LcArg), LMMono (lowerC0ExtArgs c ts as)
+  | [], [] => pure_mono _
+  | [], _ :: _ | _ :: _, [] => lfail_mono
+  | t :: ts, a :: as =>
+    bind_mono (argAt_mono c a t) fun _ =>
+      bind_mono (lowerC0ExtArgs_mono c ts as) fun _ => pure_mono _
+
+theorem lowerC0ExternCall_mono (c : LCtx) (ty : LcTy) (ext : C0Extern)
+    (args : List LcArg) {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
+    LMMono (lowerC0ExternCall c ty ext args k) := by
+  unfold lowerC0ExternCall
+  have hbody : ∀ _ : Unit, LMMono (do
+      let lowered ← lowerC0ExtArgs c ext.params args
+      let fullArgs := if ext.passRt then (i64, c.rt) :: lowered else lowered
+      if ext.c0Void || ext.retTy == .void then
+        call0 ext.c0Sym (fullArgs.map (·.1)) (fullArgs.map (·.2))
+          (k (imm ty.width (if ty.isScalar then 0 else 1)))
+      else
+        call1 ext.c0Sym (fullArgs.map (·.1)) ext.retTy.toTTy (fullArgs.map (·.2)) fun r =>
+          convW ext.retTy.width ty.width r k) := fun _ =>
+    bind_mono (lowerC0ExtArgs_mono c ext.params args) fun _ => by dsimp only; split <;> grind
+  dsimp only; split <;> (try refine bind_mono lfail_mono fun _ => ?_) <;>
+    (split <;> first | exact bind_mono lfail_mono hbody | exact hbody ())
+
+theorem lowerFapWithExts_mono_core {m : LcModule} {exts : List C0Extern} {env : LEnv}
+    (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
+    (henv : LEnvOk (m.stripExts exts) env)
+    (c : LCtx) (f : String) (as : List LcArg) (ty : LcTy)
+    {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
+    LMMono (lowerFapWithExts exts env c f as ty k) := by
+  unfold lowerFapWithExts
+  cases lookupC0Extern exts f with
+  | some ext => exact lowerC0ExternCall_mono c ty ext as hk
+  | none => exact lowerFap_mono_core hnoConst henv c f as ty hk
+
+theorem lowerValWithExts_mono_core {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {env : LEnv}
+    (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
+    (henv : LEnvOk (m.stripExts exts) env) (c : LCtx) (ty : LcTy) (v : LcVal)
+    (hval : LcVal.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls ty v = true)
+    {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
+    LMMono (lowerValWithExts exts env c ty v k) := by
+  cases v with
+  | lit l =>
+    cases l with
+    | nat natN =>
+      dsimp only [lowerValWithExts, lowerVal]
+      split
+      · exact hk _
+      · cases env.bigNatLits.lookup natN with
+        | none => exact lfail_mono
+        | some _ => exact readBigNatLit_mono hk
+    | scalar _ => exact hk _
+    | str _ => simp [LcVal.inFirstOrderExts] at hval
+  | erased => exact hk _
+  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ =>
+    simp [LcVal.inFirstOrderExts] at hval
+  | ctor ci as =>
+    dsimp only [lowerValWithExts, lowerVal]
+    by_cases hsc : ci.isScalar = true
+    · simp [hsc, hk]
+    · simp only [hsc, Bool.false_eq_true, ↓reduceIte]
+      exact bind_mono (mapM_mono as fun a _ => argAt_mono c a .tobject)
+        fun _ => allocObj_mono fun p => storeFields_mono 8 _ (k p) (hk p)
+  | oproj _ x | uproj _ x | sproj _ _ x => exact bind_mono (var_mono c x) fun _ => loadAt_mono hk
+  | fap f as => exact lowerFapWithExts_mono_core hnoConst henv c f as ty hk
+  | box t x =>
+    refine bind_mono (var_mono c x) fun ⟨xa, _⟩ => ?_
+    cases t <;> first
+      | exact boxU64_mono hk | exact convW_mono fun _ => boxSmall_mono hk | exact hk xa
+  | unbox x =>
+    refine bind_mono (var_mono c x) fun ⟨_, _⟩ => ?_
+    cases ty <;> first | exact loadAt_mono hk | exact lshr64_mono fun _ => convW_mono hk
+
 theorem lowerVal_mono_core {m : LcModule} {env : LEnv}
     (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
     (henv : LEnvOk m env) (c : LCtx) (ty : LcTy) (v : LcVal)
     (hval : LcVal.inFirstOrder m.decls ty v = true)
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (lowerVal env c ty v k) := by
-  cases v with
-  | lit l =>
-    cases l with
-    | nat natN =>
-      simp only [LcVal.inFirstOrder, Bool.and_eq_true, decide_eq_true_eq] at hval
-      dsimp only [lowerVal]
-      simp only [hval.1, ↓reduceIte]
-      exact hk _
-    | scalar _ => exact hk _
-    | str _ => simp [LcVal.inFirstOrder] at hval
-  | erased => exact hk _
-  | ap _ _ => simp [LcVal.inFirstOrder] at hval
-  | pap _ _ => simp [LcVal.inFirstOrder] at hval
-  | reset _ _ => simp [LcVal.inFirstOrder] at hval
-  | reuse _ _ _ _ => simp [LcVal.inFirstOrder] at hval
-  | isShared _ => simp [LcVal.inFirstOrder] at hval
-  | ctor ci as =>
-    dsimp only [lowerVal]
-    by_cases hsc : ci.isScalar = true
-    · simp [hsc, hk]
-    · simp only [hsc, Bool.false_eq_true, ↓reduceIte]
-      exact bind_mono (mapM_mono as (fun a _ => argAt_mono c a LcTy.tobject))
-        (fun _ => allocObj_mono (fun p => storeFields_mono 8 _ (k p) (hk p)))
-  | oproj _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | uproj _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | sproj _ _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | fap f as => exact lowerFap_mono_core hnoConst henv c f as ty hk
-  | box t x =>
-    dsimp only [lowerVal]
-    refine bind_mono (var_mono c x) (fun ⟨xa, _⟩ => ?_)
-    cases t <;> first
-      | exact boxU64_mono hk
-      | exact convW_mono (fun _ => boxSmall_mono hk)
-      | exact hk xa
-  | unbox x =>
-    dsimp only [lowerVal]
-    refine bind_mono (var_mono c x) (fun ⟨_, _⟩ => ?_)
-    cases ty <;> first
-      | exact loadAt_mono hk
-      | exact lshr64_mono (fun _ => convW_mono hk)
+  rw [← lowerValWithExts_nil]
+  exact lowerValWithExts_mono_core (m := m) (exts := []) (allowBigNat := false)
+    (by simpa [LcModule.stripExts_nil] using hnoConst)
+    (by simpa [LcModule.stripExts_nil] using henv) c ty v
+    (by simpa [LcModule.stripExts_nil, LcVal.inFirstOrderExts_nil_false] using hval) hk
 
 theorem lowerVal_mono_of_fo {m : LcModule} {env : LEnv}
     (hfrag : m.inFirstOrderFragment = true) (henv : LEnvOk m env)
@@ -202,109 +239,67 @@ theorem lowerVal_mono_of_fo {m : LcModule} {env : LEnv}
     LMMono (lowerVal env c ty v k) :=
   lowerVal_mono_core (fun d hd => by
     have hdFo := m_decl_inFirstOrder hfrag hd
-    simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdFo
-    exact hdFo.1.1.2) henv c ty v hval hk
+    simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdFo; exact hdFo.1.1.2) henv c ty v hval hk
 
-theorem dispatchAlts_mono (tag : LArg) (w : Nat) :
-    ∀ (alts : List (LcPat × LM LExpr)), (∀ p ∈ alts, LMMono p.2) → LMMono (dispatchAlts tag w alts)
-  | [], _ => by rw [dispatchAlts.eq_1]; exact pure_mono _
-  | [(fst, b)], halts => by rw [dispatchAlts.eq_2]; exact halts (fst, b) (by simp)
-  | (.dflt, b) :: d :: tl, halts => by
-    rw [dispatchAlts.eq_3 tag w b (d :: tl) (by simp)]
-    exact halts (.dflt, b) (by simp)
-  | (.ctor ci nm, b) :: d :: tl, halts => by
-    rw [dispatchAlts.eq_4 tag w ci nm b (d :: tl) (by simp)]
-    refine cmpOp_mono (fun _ => ?_)
-    refine bind_mono (halts (.ctor ci nm, b) (by simp)) (fun _ => ?_)
-    refine bind_mono (dispatchAlts_mono tag w (d :: tl) (fun q hq => halts q (by simp [hq])))
-      (fun _ => pure_mono _)
+theorem m_decl_inFirstOrderExts {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls) :
+    d.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls = true := by
+  simp only [LcModule.inFirstOrderFragmentExts, Bool.and_eq_true] at hfrag
+  exact List.all_eq_true.mp hfrag.1.2 d hd
 
-theorem lowerCases_mono (c : LCtx) (x : Nat) (alts : List (LcPat × LM LExpr))
-    (halts : ∀ p ∈ alts, LMMono p.2) :
-    LMMono (lowerCases c x alts) := by
-  dsimp only [lowerCases]
-  refine bind_mono (var_mono c x) (fun ⟨xa, xt⟩ => ?_)
-  have hmem : ∀ (f1 f2 : LcPat × LM LExpr → Bool) p,
-      p ∈ alts.filter f1 ++ alts.filter f2 → LMMono p.2 := by
-    intro f1 f2 p hp
-    simp only [List.mem_append, List.mem_filter] at hp
-    rcases hp with ⟨hp, _⟩ | ⟨hp, _⟩ <;> exact halts p hp
-  dsimp only
-  split
-  · exact pure_mono _
-  · next fst b heq => exact hmem _ _ (fst, b) (by rw [heq]; exact List.mem_cons_self)
-  · split
-    · exact dispatchAlts_mono xa xt.width _ (hmem _ _)
-    · split
-      · exact loadAt_mono (fun t => dispatchAlts_mono t 8 _ (hmem _ _))
-      · split
-        · exact lshr64_mono (fun t => dispatchAlts_mono t 64 _ (hmem _ _))
-        · refine isScalarObj_mono (fun _ => withJoin1_mono
-            (fun t => dispatchAlts_mono t 64 _ (hmem _ _)) (fun _ => ?_))
-          refine bind_mono (loadAt_mono (fun _ => convW_mono (fun _ => pure_mono _)))
-            (fun _ => bind_mono (lshr64_mono (fun _ => pure_mono _)) (fun _ => pure_mono _))
-
-theorem sizeOf_snd_lt_of_mem_cases {x : Nat} :
-    ∀ {alts : List (LcPat × LcCode)} {p : LcPat × LcCode},
-      p ∈ alts → sizeOf p.2 < sizeOf (LcCode.cases x alts) := by
-  intro alts p hp
-  have h1 : sizeOf p.2 < sizeOf p := by
-    cases p; simp only [Prod.mk.sizeOf_spec]; omega
-  have h2 : sizeOf p < sizeOf alts := List.sizeOf_lt_of_mem hp
-  have h3 : sizeOf alts < sizeOf (LcCode.cases x alts) := by
-    simp only [LcCode.cases.sizeOf_spec]; omega
-  omega
-
-theorem lowerAlts_eq_map (env : LEnv) (c : LCtx) :
+theorem lowerAltsWithExts_eq_map (exts : List C0Extern) (env : LEnv) (c : LCtx) :
     ∀ (alts : List (LcPat × LcCode)),
-      lowerAlts env c alts = alts.map (fun p => (p.1, lowerCode env c p.2))
-  | [] => by rw [lowerAlts.eq_1, List.map_nil]
+      lowerAltsWithExts exts env c alts =
+        alts.map (fun p => (p.1, lowerCodeWithExts exts env c p.2))
+  | [] => by rw [lowerAltsWithExts.eq_1, List.map_nil]
   | (_, _) :: rest => by
-    rw [lowerAlts.eq_2, List.map_cons, lowerAlts_eq_map env c rest]
+    rw [lowerAltsWithExts.eq_2, List.map_cons, lowerAltsWithExts_eq_map exts env c rest]
 
-theorem inFirstOrder_of_mem_alts {decls : List LcDecl}
-    {jps : List (Nat × List LcTy)} :
+theorem lowerAlts_eq_map (env : LEnv) (c : LCtx) (alts : List (LcPat × LcCode)) :
+    lowerAlts env c alts = alts.map (fun p => (p.1, lowerCode env c p.2)) := by
+  rw [← lowerAltsWithExts_nil, lowerAltsWithExts_eq_map]
+  simp only [lowerCodeWithExts_nil]
+
+theorem inFirstOrderExts_of_mem_alts {exts : List C0Extern} {allowBigNat : Bool}
+    {decls : List LcDecl} {jps : List (Nat × List LcTy)} :
     ∀ {alts : List (LcPat × LcCode)},
-      LcAlts.inFirstOrder decls jps alts = true →
+      LcAlts.inFirstOrderExts exts allowBigNat decls jps alts = true →
       ∀ p ∈ alts, (∀ ci nm, p.1 = .ctor ci nm → ci < 256) ∧
-        LcCode.inFirstOrder decls jps p.2 = true
+        LcCode.inFirstOrderExts exts allowBigNat decls jps p.2 = true
   | [], _, _, hp => by cases hp
   | (.ctor ci nm, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrder.eq_2] at hfo
+    rw [LcAlts.inFirstOrderExts.eq_2] at hfo
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hfo
-    rw [List.mem_cons] at hp
-    rcases hp with hpEq | hrest
-    · rw [hpEq]
-      exact ⟨fun _ _ heq => (LcPat.ctor.inj heq).1 ▸ hfo.1.1, hfo.1.2⟩
-    · exact inFirstOrder_of_mem_alts hfo.2 p hrest
+    rcases List.mem_cons.mp hp with rfl | hrest
+    · exact ⟨fun _ _ heq => (LcPat.ctor.inj heq).1 ▸ hfo.1.1, hfo.1.2⟩
+    · exact inFirstOrderExts_of_mem_alts hfo.2 p hrest
   | (.dflt, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrder.eq_3] at hfo
+    rw [LcAlts.inFirstOrderExts.eq_3] at hfo
     simp only [Bool.and_eq_true] at hfo
-    rw [List.mem_cons] at hp
-    rcases hp with hpEq | hrest
-    · rw [hpEq]
-      exact ⟨(fun _ _ heq => by cases heq), hfo.1.2⟩
-    · exact inFirstOrder_of_mem_alts hfo.2 p hrest
+    rcases List.mem_cons.mp hp with rfl | hrest
+    · exact ⟨fun _ _ heq => (by cases heq), hfo.1.2⟩
+    · exact inFirstOrderExts_of_mem_alts hfo.2 p hrest
 
-theorem foldl_bind_jps : ∀ (l : List (LcParam × LArg)) (c : LCtx),
-    (l.foldl (fun cc x => cc.bind x.1.id x.2 x.1.ty) c).jps = c.jps
-  | [], _ => rfl
-  | pa :: rest, c => by
-    simp only [List.foldl_cons]
-    exact (foldl_bind_jps rest (c.bind pa.1.id pa.2 pa.1.ty)).trans rfl
+theorem inFirstOrder_of_mem_alts {decls : List LcDecl} {jps : List (Nat × List LcTy)}
+    {alts : List (LcPat × LcCode)}
+    (hfo : LcAlts.inFirstOrder decls jps alts = true) :
+    ∀ p ∈ alts, (∀ ci nm, p.1 = .ctor ci nm → ci < 256) ∧
+      LcCode.inFirstOrder decls jps p.2 = true := fun p hp => by
+  have h := inFirstOrderExts_of_mem_alts (exts := []) (allowBigNat := false)
+    (by rwa [LcAlts.inFirstOrderExts_nil_false]) p hp
+  rwa [LcCode.inFirstOrderExts_nil_false] at h
 
-theorem bindAll_jps (ps : List LcParam) (as : List LArg) (c : LCtx) :
-    (c.bindAll ps as).jps = c.jps :=
-  foldl_bind_jps (ps.zip as) c
-
-theorem lowerCode_mono_of_fo {m : LcModule} {env : LEnv}
-    (hfrag : m.inFirstOrderFragment = true) (henv : LEnvOk m env) :
+private theorem lowerCodeWithExts_mono_core {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {env : LEnv}
+    (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
+    (henv : LEnvOk (m.stripExts exts) env) :
     ∀ (code : LcCode) (c : LCtx),
-      code.inFirstOrder m.decls (c.jps.map fun p => (p.1, p.2.2)) = true →
-      LMMono (lowerCode env c code)
+      code.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+        (c.jps.map fun p => (p.1, p.2.2)) = true →
+      LMMono (lowerCodeWithExts exts env c code)
   | .let_ x ty v k, c, hc => by
-    rw [lowerCode.eq_1]
-    rw [LcCode.inFirstOrder.eq_1, Bool.and_eq_true] at hc
+    rw [lowerCodeWithExts.eq_1]; rw [LcCode.inFirstOrderExts.eq_1, Bool.and_eq_true] at hc
     cases hst : selfTailJump? c (.let_ x ty v k) with
     | some jump =>
       dsimp only [selfTailJump?] at hst
@@ -314,79 +309,82 @@ theorem lowerCode_mono_of_fo {m : LcModule} {env : LEnv}
         simp only [hl] at hst
         cases hv : v with
         | fap f as =>
-          subst hv
-          simp only at hst
-          by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
-          · simp only [hself, ↓reduceIte] at hst
-            injection hst with hj
-            subst hj
-            exact bind_mono (mapM_mono _ (fun p _ => argAt_mono c p.1 p.2)) (fun _ => pure_mono _)
-          · simp [hself] at hst
+          subst hv; dsimp only at hst
+          split at hst
+          · injection hst with hj; subst hj; grind
+          · cases hst
         | _ => simp [hv] at hst
     | none =>
-      exact lowerVal_mono_of_fo hfrag henv c ty v hc.1
-        (fun r => lowerCode_mono_of_fo hfrag henv k (c.bind x r ty) hc.2)
+      exact lowerValWithExts_mono_core hnoConst henv c ty v hc.1
+        fun r => lowerCodeWithExts_mono_core hnoConst henv k (c.bind x r ty) hc.2
   | .jp j ps body k, c, hc => by
-    rw [lowerCode.eq_2]
-    rw [LcCode.inFirstOrder.eq_2, Bool.and_eq_true] at hc
-    refine bind_mono fresh_mono (fun lbl =>
-      bind_mono (mapM_mono ps (fun p _ => freshVar_mono p.ty.toTTy)) (fun pvs => ?_))
+    rw [lowerCodeWithExts.eq_2]; rw [LcCode.inFirstOrderExts.eq_2, Bool.and_eq_true] at hc
+    refine bind_mono fresh_mono fun lbl =>
+      bind_mono (mapM_mono ps fun p _ => freshVar_mono p.ty.toTTy) fun pvs => ?_
     let c' : LCtx := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
-    have hcBody : body.inFirstOrder m.decls
-        (((c'.bindAll ps (pvs.map vArg)).jps.map fun p => (p.1, p.2.2))) = true := by
-      rw [bindAll_jps]; exact hc.1
-    have hbodyMono := lowerCode_mono_of_fo hfrag henv body (c'.bindAll ps (pvs.map vArg)) hcBody
-    have hkMono := lowerCode_mono_of_fo hfrag henv k c' hc.2
-    exact bind_mono hbodyMono (fun _ => bind_mono hkMono (fun _ => pure_mono _))
+    have hbody := lowerCodeWithExts_mono_core hnoConst henv body (c'.bindAll ps (pvs.map vArg))
+      (by rw [bindAll_jps]; exact hc.1)
+    have hk := lowerCodeWithExts_mono_core hnoConst henv k c' hc.2
+    exact bind_mono hbody fun _ => bind_mono hk fun _ => pure_mono _
   | .jmp j as, c, _ => by
-    rw [lowerCode.eq_3]
+    rw [lowerCodeWithExts.eq_3]
     cases List.lookup j c.jps with
     | none => exact lfail_mono
-    | some p =>
-      dsimp only
-      have hmap : LMMono (List.mapM (fun x : LcArg × LcTy => argAt c x.1 x.2) (as.zip p.2)) :=
-        mapM_mono _ (fun q _ => argAt_mono c q.1 q.2)
-      split
-      · exact bind_mono lfail_mono (fun _ => bind_mono hmap (fun _ => pure_mono _))
-      · exact bind_mono hmap (fun _ => pure_mono _)
+    | some p => dsimp only; split <;> grind
   | .cases x alts, c, hc => by
-    rw [lowerCode.eq_4]
-    rw [LcCode.inFirstOrder.eq_4] at hc
-    refine lowerCases_mono c x (lowerAlts env c alts) (fun q hq => ?_)
-    rw [lowerAlts_eq_map, List.mem_map] at hq
+    rw [lowerCodeWithExts.eq_4]; rw [LcCode.inFirstOrderExts.eq_4] at hc
+    refine lowerCases_mono c x (lowerAltsWithExts exts env c alts) fun q hq => ?_
+    rw [lowerAltsWithExts_eq_map, List.mem_map] at hq
     obtain ⟨p, hpMem, rfl⟩ := hq
-    have hpFo := (inFirstOrder_of_mem_alts hc p hpMem).2
-    have hlt : sizeOf p.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_cases hpMem
-    exact lowerCode_mono_of_fo hfrag henv p.2 c hpFo
-  | .ret a, c, _ => by
-    rw [lowerCode.eq_5]
-    exact bind_mono (argAt_mono c a c.retTy) (fun _ => pure_mono _)
-  | .unreach, _, _ => by
-    rw [lowerCode.eq_6]
-    exact pure_mono _
+    have hlt := sizeOf_snd_lt_of_mem_cases (x := x) hpMem
+    exact lowerCodeWithExts_mono_core hnoConst henv p.2 c
+      (inFirstOrderExts_of_mem_alts hc p hpMem).2
+  | .ret a, c, _ => by rw [lowerCodeWithExts.eq_5]; grind
+  | .unreach, _, _ => by rw [lowerCodeWithExts.eq_6]; exact pure_mono _
   | .inc x n chk k, c, hc => by
-    rw [lowerCode.eq_11]
-    rw [LcCode.inFirstOrder.eq_7] at hc
-    exact bind_mono (var_mono c x) (fun ⟨_, _⟩ =>
-      emitInc_mono (lowerCode_mono_of_fo hfrag henv k c hc))
+    rw [lowerCodeWithExts.eq_11]; rw [LcCode.inFirstOrderExts.eq_7] at hc
+    exact bind_mono (var_mono c x) fun ⟨_, _⟩ =>
+      emitInc_mono (lowerCodeWithExts_mono_core hnoConst henv k c hc)
   | .dec x n chk k, c, hc => by
-    rw [lowerCode.eq_12]
-    rw [LcCode.inFirstOrder.eq_8] at hc
-    exact bind_mono (var_mono c x) (fun ⟨_, _⟩ =>
-      emitDec_mono (lowerCode_mono_of_fo hfrag henv k c hc) n)
-  | .oset _ _ _ _, _, hc => by simp [LcCode.inFirstOrder.eq_9] at hc
-  | .uset _ _ _ _, _, hc => by simp [LcCode.inFirstOrder.eq_10] at hc
-  | .sset _ _ _ _ _ _, _, hc => by simp [LcCode.inFirstOrder.eq_11] at hc
-  | .setTag _ _ _, _, hc => by simp [LcCode.inFirstOrder] at hc
-  | .del _ _, _, hc => by simp [LcCode.inFirstOrder] at hc
+    rw [lowerCodeWithExts.eq_12]; rw [LcCode.inFirstOrderExts.eq_8] at hc
+    exact bind_mono (var_mono c x) fun ⟨_, _⟩ =>
+      emitDec_mono (lowerCodeWithExts_mono_core hnoConst henv k c hc) n
+  | .oset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_9] at hc
+  | .uset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_10] at hc
+  | .sset _ _ _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_11] at hc
+  | .setTag _ _ _, _, hc | .del _ _, _, hc => by simp [LcCode.inFirstOrderExts] at hc
 termination_by code _ _ => sizeOf code
 decreasing_by
   all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
+    | (simp only [LcCode.let_.sizeOf_spec, LcCode.jp.sizeOf_spec, LcCode.inc.sizeOf_spec,
+        LcCode.dec.sizeOf_spec]; omega)
     | exact hlt
+
+theorem lowerCodeWithExts_mono_of_fo {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {env : LEnv}
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (henv : LEnvOk (m.stripExts exts) env) :
+    ∀ (code : LcCode) (c : LCtx),
+      code.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+        (c.jps.map fun p => (p.1, p.2.2)) = true →
+      LMMono (lowerCodeWithExts exts env c code) :=
+  lowerCodeWithExts_mono_core (fun d hd => by
+    have hdFo := m_decl_inFirstOrderExts hfrag hd
+    simp only [LcDecl.inFirstOrderExts, Bool.and_eq_true] at hdFo; exact hdFo.1.1.2) henv
+
+theorem lowerCode_mono_of_fo {m : LcModule} {env : LEnv}
+    (hfrag : m.inFirstOrderFragment = true) (henv : LEnvOk m env)
+    (code : LcCode) (c : LCtx)
+    (hc : code.inFirstOrder m.decls (c.jps.map fun p => (p.1, p.2.2)) = true) :
+    LMMono (lowerCode env c code) := by
+  rw [← lowerCodeWithExts_nil]
+  exact lowerCodeWithExts_mono_core (m := m) (exts := []) (allowBigNat := false)
+    (fun d hd => by
+      rw [LcModule.stripExts_nil] at hd
+      have hdFo := m_decl_inFirstOrder hfrag hd
+      simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdFo; exact hdFo.1.1.2)
+    (by simpa [LcModule.stripExts_nil] using henv) code c
+    (by simpa [LcModule.stripExts_nil, LcCode.inFirstOrderExts_nil_false] using hc)
 
 theorem ctxVar_run_eq {c : LCtx} {x n n' : Nat} {p : LArg × LcTy}
     (h : (c.var x).run n = .ok (p, n')) :
@@ -479,23 +477,8 @@ theorem VarRel.bindAll_of_pushJp {c' : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.
       (ps.map (·.ty.toTTy)) (pvs.map vArg) = some xs := by
     rw [VEnv.bind_cast_tys ρL pvs hpvTy.symm xs]
     exact evalArgs_bind_mkFreshVars (ps.map (·.ty.toTTy)) (n + 1) ρL xs
-  have hbound : ∀ b ∈ pvs, n + 1 ≤ b.id := by
-    intro b hb
-    clear hevVars hvar hpm hws hc
-    suffices ∀ (ts : List Ty) (m : Nat) (x : Frontend.C0.LVar),
-        x ∈ mkFreshVars ts m → m ≤ x.id from
-      this (ps.map (·.ty.toTTy)) (n + 1) b hb
-    intro ts
-    induction ts with
-    | nil => intro m x hx; simp [mkFreshVars] at hx
-    | cons _ _ ih =>
-      intro m x hx
-      simp only [mkFreshVars, List.mem_cons] at hx
-      rcases hx with rfl | hx'
-      · exact Nat.le_refl _
-      · exact Nat.le_trans (Nat.le_succ _) (ih (m + 1) x hx')
   have hvarFresh : VarRel c' ρH (ρL.bind pvs (pvs.map (·.ty)) (hpvTy ▸ xs)) :=
-    VarRel.bind_fresh _ hc hvar hbound
+    VarRel.bind_fresh _ hc hvar fun b hb => (mkFreshVars_id_bounds _ (n + 1) b hb).1
   have hlen : (pvs.map vArg).length = ps.length := by
     simp [pvs, mkFreshVars_length]
   refine VarRel.bindAll hvarFresh hlen hpm (fun i hi hia hiw => ?_)
@@ -527,20 +510,15 @@ private theorem larg_eval_width64 {ρ : Frontend.C0.VEnv} {a : LArg} {w : Nat}
   cases hw; subst hv; exact hev
 
 theorem pure_run_eq {α : Type} {a b : α} {n n' : Nat}
-    (h : (pure a : LM α).run n = .ok (b, n')) : a = b ∧ n = n' := by
-  simp only [pure, Pure.pure, StateT.run, StateT.pure, Except.pure] at h
-  injection h with hpair
-  injection hpair with h1 h2
-  exact ⟨h1, h2⟩
+    (h : (pure a : LM α).run n = .ok (b, n')) : a = b ∧ n = n' :=
+  (sem_lm_pure_run a n).mp h
 
 private theorem eq_of_bitVec_ofNat_eq {w tag ci : Nat}
     (h8 : 8 ≤ w) (ht : tag < 2 ^ w) (hc : ci < 256)
     (heq : BitVec.ofNat w tag = BitVec.ofNat w ci) :
     ci = tag := by
-  have hpow : 256 ≤ 2 ^ w := by
-    have : 2 ^ 8 ≤ 2 ^ w := Nat.pow_le_pow_right (by omega) h8
-    omega
-  have hcLt : ci < 2 ^ w := Nat.lt_of_lt_of_le hc hpow
+  have hcLt : ci < 2 ^ w :=
+    Nat.lt_of_lt_of_le hc (Nat.pow_le_pow_right (n := 2) (by decide) h8)
   have hnat := congrArg BitVec.toNat heq
   simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ht, Nat.mod_eq_of_lt hcLt] at hnat
   exact hnat.symm
@@ -550,43 +528,6 @@ private theorem eq_of_bitVec_ofNat_eq {w tag ci : Nat}
 
 @[expose] def isDfltPat (p : LcPat × LcCode) : Bool :=
   match p.1 with | .dflt => true | _ => false
-
-private theorem HWpCtorAlts_iff_filter {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
-    {J : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} {tag : Nat} {kD : HState → Prop}
-    {σ : HState} :
-    ∀ (alts : List (LcPat × LcCode)),
-      HWpCtorAlts Δ rt retTy J ρ Q X tag alts kD σ ↔
-      HWpCtorAlts Δ rt retTy J ρ Q X tag (alts.filter isCtorPat) kD σ
-  | [] => Iff.rfl
-  | (.ctor _ _, _) :: rest => by
-    simp only [List.filter_cons, isCtorPat, ↓reduceIte]
-    rw [HWpCtorAlts.eq_2, HWpCtorAlts.eq_2]
-    split <;> first | exact Iff.rfl | exact HWpCtorAlts_iff_filter rest
-  | (.dflt, _) :: rest => by
-    simp only [List.filter_cons, isCtorPat, Bool.false_eq_true, ↓reduceIte]
-    rw [HWpCtorAlts.eq_3]
-    exact HWpCtorAlts_iff_filter rest
-
-private theorem HWpDfltAlts_iff_filter {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
-    {J : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} {σ : HState} :
-    ∀ (alts : List (LcPat × LcCode)),
-      HWpDfltAlts Δ rt retTy J ρ Q X alts σ ↔
-      HWpDfltAlts Δ rt retTy J ρ Q X (alts.filter isDfltPat) σ
-  | [] => Iff.rfl
-  | (.dflt, _) :: _ => by
-    simp only [List.filter_cons, isDfltPat, ↓reduceIte]
-    rw [HWpDfltAlts.eq_2, HWpDfltAlts.eq_2]
-  | (.ctor _ _, _) :: rest => by
-    simp only [List.filter_cons, isDfltPat, Bool.false_eq_true, ↓reduceIte]
-    rw [HWpDfltAlts.eq_3]
-    exact HWpDfltAlts_iff_filter rest
-
-private theorem isCtorPat_iff {p : LcPat × LcCode} :
-    isCtorPat p = true ↔ ∃ ci nm, p.1 = .ctor ci nm := by
-  rcases p with ⟨pat, _⟩
-  cases pat with
-  | ctor ci nm => simp [isCtorPat]
-  | dflt => simp [isCtorPat]
 
 @[expose] def altsPred (tag : Nat) (B : LcCode → Prop) :
     List (LcPat × LcCode) → Prop → Prop
@@ -858,50 +799,28 @@ public theorem lowerCases_sound_core {Γ : Env}
         | nil =>
           simp only [hcd, List.map_cons, List.map_nil] at hrunCases
           have hp1Mem : p1 ∈ cs ++ ds := by rw [hcd]; simp
-          rcases List.mem_append.mp hp1Mem with hpCs | hpDs
-          · obtain ⟨ci, nm, hpPat, _⟩ := hcsPat p1 hpCs
-            have hcsEq : cs = [p1] := by
-              have hle : cs.length ≤ 1 := by
-                have := congrArg List.length hcd
-                simp only [List.length_append, List.length_cons, List.length_nil] at this
-                omega
-              cases hcsVal : cs with
-              | nil => rw [hcsVal] at hpCs; cases hpCs
-              | cons a tl =>
-                cases htlVal : tl with
-                | nil =>
-                  rw [hcsVal, htlVal, List.cons_append, List.nil_append] at hcd
-                  injection hcd with h1 _
-                  exact congrArg (· :: []) h1
-                | cons _ _ => rw [hcsVal, htlVal] at hle; simp at hle
-            have hdsEq : ds = [] := by
-              have hlen := congrArg List.length hcd
-              simp only [hcsEq, List.length_append, List.length_cons, List.length_nil] at hlen
-              exact List.eq_nil_of_length_eq_zero (by omega)
-            rw [hcsEq, hdsEq] at hhw
-            rcases p1 with ⟨pat1, b1⟩
-            dsimp only at hpPat; subst hpPat
-            dsimp only [altsPred, dfltPred] at hhw
+          cases hcsVal : cs with
+          | nil =>
+            rw [hcsVal, List.nil_append] at hcd
+            have hpPat := hdsPat p1 (by rw [hcd]; simp)
+            rcases p1 with ⟨pat1, b1⟩; dsimp only at hpPat; subst hpPat
+            rw [hcsVal, hcd] at hhw; dsimp only [altsPred, dfltPred] at hhw
+            exact hBrCD (.dflt, b1) hp1Mem n n' e ρL JL (Nat.le_refl n)
+              (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrunCases hhw
+          | cons a tl =>
+            have htlDs : tl = [] ∧ ds = [] ∧ p1 = a := by
+              rw [hcsVal, List.cons_append] at hcd
+              injection hcd with ha hrest
+              exact ⟨(List.append_eq_nil_iff.mp hrest).1,
+                (List.append_eq_nil_iff.mp hrest).2, ha.symm⟩
+            rcases htlDs with ⟨rfl, hds0, rfl⟩
+            obtain ⟨ci, nm, hpPat, _⟩ := hcsPat p1 (by rw [hcsVal]; simp)
+            rcases p1 with ⟨pat1, b1⟩; dsimp only at hpPat; subst hpPat
+            rw [hcsVal, hds0] at hhw; dsimp only [altsPred, dfltPred] at hhw
             split at hhw
             · exact hBrCD (.ctor ci nm, b1) hp1Mem n n' e ρL JL (Nat.le_refl n)
                 (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrunCases hhw
             · cases hhw
-          · have hpPat := hdsPat p1 hpDs
-            have hcs0 : cs = [] := by
-              cases hcsVal : cs with
-              | nil => rfl
-              | cons a tl =>
-                rw [hcsVal, List.cons_append] at hcd
-                injection hcd with _ htl
-                have hdsNil := (List.append_eq_nil_iff.mp htl).2
-                rw [hdsNil] at hpDs; cases hpDs
-            have hdsEq : ds = [p1] := by rw [hcs0, List.nil_append] at hcd; exact hcd
-            rw [hcs0, hdsEq] at hhw
-            rcases p1 with ⟨pat1, b1⟩
-            dsimp only at hpPat; subst hpPat
-            dsimp only [altsPred, dfltPred] at hhw
-            exact hBrCD (.dflt, b1) hp1Mem n n' e ρL JL (Nat.le_refl n)
-              (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrunCases hhw
         | cons p2 rest2 =>
           have hneCD : cs ++ ds ≠ [] := by rw [hcd]; simp
           have hmapCons : List.map (fun p => (p.1, lbr p.2)) (cs ++ ds) =
@@ -1152,244 +1071,7 @@ public theorem lowerCases_sound_generic {Δ : HEnv} {Γ : Env}
     (fun p hp nr nr' ek ρ' J' hnr hagr hJ hek hwpP =>
       hBr p hp nr nr' ek ρ' J' hnr hagr hJ hek (HSimInv.transfer hsim hnr hagr hJ) hwpP)
 
-/-! ## §4. Generalized `WithExts` & Big-Nat Monotonicity, Transfer, and Case Dispatch -/
-
-theorem lowerC0ExtArgs_mono (c : LCtx) :
-    ∀ (ts : List LcTy) (as : List LcArg), LMMono (lowerC0ExtArgs c ts as)
-  | [], [] => pure_mono _
-  | [], _ :: _ => lfail_mono
-  | _ :: _, [] => lfail_mono
-  | t :: ts, a :: as =>
-    bind_mono (argAt_mono c a t) fun _ =>
-      bind_mono (lowerC0ExtArgs_mono c ts as) fun _ => pure_mono _
-
-theorem lowerC0ExternCall_mono (c : LCtx) (ty : LcTy) (ext : C0Extern)
-    (args : List LcArg) {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
-    LMMono (lowerC0ExternCall c ty ext args k) := by
-  unfold lowerC0ExternCall
-  have hbody : ∀ _ : Unit, LMMono (do
-      let lowered ← lowerC0ExtArgs c ext.params args
-      let fullArgs := if ext.passRt then (i64, c.rt) :: lowered else lowered
-      if ext.c0Void || ext.retTy == .void then
-        call0 ext.c0Sym (fullArgs.map (·.1)) (fullArgs.map (·.2))
-          (k (imm ty.width (if ty.isScalar then 0 else 1)))
-      else
-        call1 ext.c0Sym (fullArgs.map (·.1)) ext.retTy.toTTy (fullArgs.map (·.2)) fun r =>
-          convW ext.retTy.width ty.width r k) := by
-    intro _
-    refine bind_mono (lowerC0ExtArgs_mono c ext.params args) fun _ => ?_
-    dsimp only
-    split
-    · exact call0_mono (hk _)
-    · exact call1_mono fun _ => convW_mono hk
-  dsimp only
-  split
-  · refine bind_mono lfail_mono fun _ => ?_
-    split
-    · exact bind_mono lfail_mono hbody
-    · exact hbody ()
-  · split
-    · exact bind_mono lfail_mono hbody
-    · exact hbody ()
-
-theorem lowerFapWithExts_mono_core {m : LcModule} {exts : List C0Extern} {env : LEnv}
-    (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
-    (henv : LEnvOk (m.stripExts exts) env)
-    (c : LCtx) (f : String) (as : List LcArg) (ty : LcTy)
-    {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
-    LMMono (lowerFapWithExts exts env c f as ty k) := by
-  unfold lowerFapWithExts
-  cases lookupC0Extern exts f with
-  | some ext => exact lowerC0ExternCall_mono c ty ext as hk
-  | none => exact lowerFap_mono_core hnoConst henv c f as ty hk
-
-theorem lowerValWithExts_mono_core {m : LcModule} {exts : List C0Extern}
-    {allowBigNat : Bool} {env : LEnv}
-    (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
-    (henv : LEnvOk (m.stripExts exts) env) (c : LCtx) (ty : LcTy) (v : LcVal)
-    (hval : LcVal.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls ty v = true)
-    {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
-    LMMono (lowerValWithExts exts env c ty v k) := by
-  cases v with
-  | lit l =>
-    cases l with
-    | nat natN =>
-      dsimp only [lowerValWithExts, lowerVal]
-      by_cases hlt : natN < 2 ^ 63
-      · simp only [hlt, ↓reduceIte]; exact hk _
-      · simp only [hlt, ↓reduceIte]
-        cases env.bigNatLits.lookup natN with
-        | none => exact lfail_mono
-        | some slot => exact readBigNatLit_mono hk
-    | scalar _ => exact hk _
-    | str _ => simp [LcVal.inFirstOrderExts] at hval
-  | erased => exact hk _
-  | ap _ _ => simp [LcVal.inFirstOrderExts] at hval
-  | pap _ _ => simp [LcVal.inFirstOrderExts] at hval
-  | reset _ _ => simp [LcVal.inFirstOrderExts] at hval
-  | reuse _ _ _ _ => simp [LcVal.inFirstOrderExts] at hval
-  | isShared _ => simp [LcVal.inFirstOrderExts] at hval
-  | ctor ci as =>
-    dsimp only [lowerValWithExts, lowerVal]
-    by_cases hsc : ci.isScalar = true
-    · simp [hsc, hk]
-    · simp only [hsc, Bool.false_eq_true, ↓reduceIte]
-      exact bind_mono (mapM_mono as (fun a _ => argAt_mono c a LcTy.tobject))
-        (fun _ => allocObj_mono (fun p => storeFields_mono 8 _ (k p) (hk p)))
-  | oproj _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | uproj _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | sproj _ _ x => exact bind_mono (var_mono c x) (fun _ => loadAt_mono hk)
-  | fap f as => exact lowerFapWithExts_mono_core hnoConst henv c f as ty hk
-  | box t x =>
-    dsimp only [lowerValWithExts, lowerVal]
-    refine bind_mono (var_mono c x) (fun ⟨xa, _⟩ => ?_)
-    cases t <;> first
-      | exact boxU64_mono hk
-      | exact convW_mono (fun _ => boxSmall_mono hk)
-      | exact hk xa
-  | unbox x =>
-    dsimp only [lowerValWithExts, lowerVal]
-    refine bind_mono (var_mono c x) (fun ⟨_, _⟩ => ?_)
-    cases ty <;> first
-      | exact loadAt_mono hk
-      | exact lshr64_mono (fun _ => convW_mono hk)
-
-theorem m_decl_inFirstOrderExts {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
-    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
-    {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls) :
-    d.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls = true := by
-  simp only [LcModule.inFirstOrderFragmentExts, Bool.and_eq_true] at hfrag
-  exact List.all_eq_true.mp hfrag.1.2 d hd
-
-theorem lowerAltsWithExts_eq_map (exts : List C0Extern) (env : LEnv) (c : LCtx) :
-    ∀ (alts : List (LcPat × LcCode)),
-      lowerAltsWithExts exts env c alts =
-        alts.map (fun p => (p.1, lowerCodeWithExts exts env c p.2))
-  | [] => by rw [lowerAltsWithExts.eq_1, List.map_nil]
-  | (_, _) :: rest => by
-    rw [lowerAltsWithExts.eq_2, List.map_cons, lowerAltsWithExts_eq_map exts env c rest]
-
-theorem inFirstOrderExts_of_mem_alts {exts : List C0Extern} {allowBigNat : Bool}
-    {decls : List LcDecl} {jps : List (Nat × List LcTy)} :
-    ∀ {alts : List (LcPat × LcCode)},
-      LcAlts.inFirstOrderExts exts allowBigNat decls jps alts = true →
-      ∀ p ∈ alts, (∀ ci nm, p.1 = .ctor ci nm → ci < 256) ∧
-        LcCode.inFirstOrderExts exts allowBigNat decls jps p.2 = true
-  | [], _, _, hp => by cases hp
-  | (.ctor ci nm, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrderExts.eq_2] at hfo
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hfo
-    rw [List.mem_cons] at hp
-    rcases hp with hpEq | hrest
-    · rw [hpEq]
-      exact ⟨fun _ _ heq => (LcPat.ctor.inj heq).1 ▸ hfo.1.1, hfo.1.2⟩
-    · exact inFirstOrderExts_of_mem_alts hfo.2 p hrest
-  | (.dflt, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrderExts.eq_3] at hfo
-    simp only [Bool.and_eq_true] at hfo
-    rw [List.mem_cons] at hp
-    rcases hp with hpEq | hrest
-    · rw [hpEq]
-      exact ⟨(fun _ _ heq => by cases heq), hfo.1.2⟩
-    · exact inFirstOrderExts_of_mem_alts hfo.2 p hrest
-
-theorem lowerCodeWithExts_mono_of_fo {m : LcModule} {exts : List C0Extern}
-    {allowBigNat : Bool} {env : LEnv}
-    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
-    (henv : LEnvOk (m.stripExts exts) env) :
-    ∀ (code : LcCode) (c : LCtx),
-      code.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
-        (c.jps.map fun p => (p.1, p.2.2)) = true →
-      LMMono (lowerCodeWithExts exts env c code)
-  | .let_ x ty v k, c, hc => by
-    rw [lowerCodeWithExts.eq_1]
-    rw [LcCode.inFirstOrderExts.eq_1, Bool.and_eq_true] at hc
-    cases hst : selfTailJump? c (.let_ x ty v k) with
-    | some jump =>
-      dsimp only [selfTailJump?] at hst
-      cases hl : c.loop? with
-      | none => simp [hl] at hst
-      | some lbl =>
-        simp only [hl] at hst
-        cases hv : v with
-        | fap f as =>
-          subst hv
-          simp only at hst
-          by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
-          · simp only [hself, ↓reduceIte] at hst
-            injection hst with hj
-            subst hj
-            exact bind_mono (mapM_mono _ (fun p _ => argAt_mono c p.1 p.2)) (fun _ => pure_mono _)
-          · simp [hself] at hst
-        | _ => simp [hv] at hst
-    | none =>
-      refine lowerValWithExts_mono_core (fun d hd => ?_) henv c ty v hc.1
-          (fun r => lowerCodeWithExts_mono_of_fo hfrag henv k (c.bind x r ty) hc.2)
-      have hdFo := m_decl_inFirstOrderExts hfrag hd
-      simp only [LcDecl.inFirstOrderExts, Bool.and_eq_true] at hdFo
-      exact hdFo.1.1.2
-  | .jp j ps body k, c, hc => by
-    rw [lowerCodeWithExts.eq_2]
-    rw [LcCode.inFirstOrderExts.eq_2, Bool.and_eq_true] at hc
-    refine bind_mono fresh_mono (fun lbl =>
-      bind_mono (mapM_mono ps (fun p _ => freshVar_mono p.ty.toTTy)) (fun pvs => ?_))
-    let c' : LCtx := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
-    have hcBody : body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
-        ((c'.bindAll ps (pvs.map vArg)).jps.map fun p => (p.1, p.2.2)) = true := by
-      rw [bindAll_jps]; exact hc.1
-    have hbodyMono := lowerCodeWithExts_mono_of_fo hfrag henv body (c'.bindAll ps (pvs.map vArg))
-      hcBody
-    have hkMono := lowerCodeWithExts_mono_of_fo hfrag henv k c' hc.2
-    exact bind_mono hbodyMono (fun _ => bind_mono hkMono (fun _ => pure_mono _))
-  | .jmp j as, c, _ => by
-    rw [lowerCodeWithExts.eq_3]
-    cases List.lookup j c.jps with
-    | none => exact lfail_mono
-    | some p =>
-      dsimp only
-      have hmap : LMMono (List.mapM (fun x : LcArg × LcTy => argAt c x.1 x.2) (as.zip p.2)) :=
-        mapM_mono _ (fun q _ => argAt_mono c q.1 q.2)
-      split
-      · exact bind_mono lfail_mono (fun _ => bind_mono hmap (fun _ => pure_mono _))
-      · exact bind_mono hmap (fun _ => pure_mono _)
-  | .cases x alts, c, hc => by
-    rw [lowerCodeWithExts.eq_4]
-    rw [LcCode.inFirstOrderExts.eq_4] at hc
-    refine lowerCases_mono c x (lowerAltsWithExts exts env c alts) (fun q hq => ?_)
-    rw [lowerAltsWithExts_eq_map, List.mem_map] at hq
-    obtain ⟨p, hpMem, rfl⟩ := hq
-    have hpFo := (inFirstOrderExts_of_mem_alts hc p hpMem).2
-    have hlt : sizeOf p.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_cases hpMem
-    exact lowerCodeWithExts_mono_of_fo hfrag henv p.2 c hpFo
-  | .ret a, c, _ => by
-    rw [lowerCodeWithExts.eq_5]
-    exact bind_mono (argAt_mono c a c.retTy) (fun _ => pure_mono _)
-  | .unreach, _, _ => by
-    rw [lowerCodeWithExts.eq_6]
-    exact pure_mono _
-  | .inc x n chk k, c, hc => by
-    rw [lowerCodeWithExts.eq_11]
-    rw [LcCode.inFirstOrderExts.eq_7] at hc
-    exact bind_mono (var_mono c x) (fun ⟨_, _⟩ =>
-      emitInc_mono (lowerCodeWithExts_mono_of_fo hfrag henv k c hc))
-  | .dec x n chk k, c, hc => by
-    rw [lowerCodeWithExts.eq_12]
-    rw [LcCode.inFirstOrderExts.eq_8] at hc
-    exact bind_mono (var_mono c x) (fun ⟨_, _⟩ =>
-      emitDec_mono (lowerCodeWithExts_mono_of_fo hfrag henv k c hc) n)
-  | .oset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_9] at hc
-  | .uset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_10] at hc
-  | .sset _ _ _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_11] at hc
-  | .setTag _ _ _, _, hc => by simp [LcCode.inFirstOrderExts] at hc
-  | .del _ _, _, hc => by simp [LcCode.inFirstOrderExts] at hc
-termination_by code _ _ => sizeOf code
-decreasing_by
-  all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
-    | exact hlt
+/-! ## §4. Generalized `WithExts` & Big-Nat Transfer and Case Dispatch -/
 
 /-- Transfers `HSimInvExts` across fresh variable/label allocations preserving ids below `n`. -/
 theorem HSimInvExts.transfer {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Passes.ElimDead
+public import LeanQbe.T.LeanLCNF.Passes.GrindAttr
 
 /-!
 # Verified Dominator-Scoped Common Subexpression Elimination for Impure `LeanLCNF` (`Cse`)
@@ -117,88 +118,16 @@ theorem CseKey.eval_agree {key : CseKey} {ρ₁ ρ₂ : PValEnv}
     dsimp only [CseKey.eval]
     rw [PValEnv.evalArgs_agree (fun y hy => h y (by simpa [CseKey.usesVar] using hy))]
 
-theorem CseKey.ofVal_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
-    {v : LcVal} {key : CseKey} {K : PPost} {X : PXPost}
-    (hkey : CseKey.ofVal ty v = some key)
-    (hwp : PVal.wp ar Δ ρ ty v K X) :
-    ∃ r, key.eval ρ = some r ∧ K r := by
+private theorem ofVal_isEliminable {ty : LcTy} {v : LcVal} {key : CseKey}
+    (hkey : CseKey.ofVal ty v = some key) : valIsEliminable v = true := by
   cases v with
-  | lit l =>
-    cases l <;> simp only [CseKey.ofVal, Option.some.injEq] at hkey <;> subst hkey
-    · exact ⟨_, rfl, hwp⟩
-    · exact ⟨_, rfl, hwp⟩
-    · exact ⟨_, rfl, hwp⟩
-  | erased =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    exact ⟨.erased, rfl, hwp⟩
-  | ctor ci as =>
-    dsimp only [CseKey.ofVal] at hkey
-    by_cases hsc : ci.isScalar = true
-    · rw [ite_eq_left hsc] at hkey
-      simp only [Option.some.injEq] at hkey; subst hkey
-      dsimp only [PVal.wp] at hwp
-      cases has : ρ.evalArgs as with
-      | none => simp [has] at hwp
-      | some vs =>
-        simp only [has, PVal.mkCtor, hsc, ↓reduceIte] at hwp
-        cases hty : ty.isScalar with
-        | true =>
-          simp only [hty, ↓reduceIte] at hwp
-          exact ⟨_, by simp [CseKey.eval], hwp⟩
-        | false =>
-          simp only [hty, Bool.false_eq_true, ↓reduceIte] at hwp
-          exact ⟨_, by simp [CseKey.eval], hwp⟩
-    · rw [ite_eq_right hsc] at hkey; cases hkey
-  | oproj i x =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    dsimp only [PVal.wp] at hwp
-    cases hp : (ρ x).bind (·.getObj? i) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp; exact ⟨r, hp, hwp⟩
-  | uproj i x =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    dsimp only [PVal.wp] at hwp
-    cases hp : (ρ x).bind (·.getUsize? i) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp; exact ⟨r, hp, hwp⟩
-  | sproj n off x =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    dsimp only [PVal.wp] at hwp
-    cases hp : (ρ x).bind (·.getScalar? n off ty) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp; exact ⟨r, hp, hwp⟩
-  | box t x =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    dsimp only [PVal.wp] at hwp
-    cases hp : (ρ x).bind (PVal.box t) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp; exact ⟨r, hp, hwp⟩
-  | unbox x =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    dsimp only [PVal.wp] at hwp
-    cases hp : (ρ x).bind (PVal.unbox ty) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp; exact ⟨r, hp, hwp⟩
-  | fap f args =>
+  | lit _ | erased | ctor _ _ | oproj _ _ | uproj _ _ | sproj _ _ _ | box _ _ | unbox _ => rfl
+  | fap f _ =>
     dsimp only [CseKey.ofVal] at hkey
     by_cases hp : (pIsPrimName f && f != "outOfBounds._redArg") = true
-    · rw [ite_eq_left hp] at hkey
-      simp only [Option.some.injEq] at hkey; subst hkey
-      simp only [Bool.and_eq_true, bne_iff_ne] at hp
-      dsimp only [PVal.wp] at hwp
-      cases has : ρ.evalArgs args with
-      | none => simp [has] at hwp
-      | some vs =>
-        have hoob : (f == "outOfBounds._redArg") = false := beq_false_of_ne hp.2
-        simp only [has, hoob, Bool.false_eq_true, ↓reduceIte, hp.1] at hwp
-        cases hpr : primP f vs with
-        | none => simp [hpr] at hwp
-        | some r =>
-          simp only [hpr] at hwp
-          exact ⟨r, by simp [CseKey.eval, has, hpr], hwp⟩
+    · exact hp
     · rw [ite_eq_right hp] at hkey; cases hkey
-  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ =>
-    simp [CseKey.ofVal] at hkey
+  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ => simp [CseKey.ofVal] at hkey
 
 theorem CseKey.ofVal_wp_of_eval {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
     {v : LcVal} {key : CseKey} {K₁ K₂ : PPost} {X : PXPost}
@@ -208,79 +137,69 @@ theorem CseKey.ofVal_wp_of_eval {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : L
     PVal.wp ar Δ ρ ty v K₂ X := by
   cases v with
   | lit l =>
-    cases l <;> simp only [CseKey.ofVal, Option.some.injEq] at hkey <;> subst hkey
-    · exact hK _ rfl hwp
-    · exact hK _ rfl hwp
-    · exact hK _ rfl hwp
+    cases l <;> simp only [CseKey.ofVal, Option.some.injEq] at hkey <;> subst hkey <;>
+      exact hK _ rfl hwp
   | erased =>
-    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
-    exact hK .erased rfl hwp
+    simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey; exact hK .erased rfl hwp
   | ctor ci as =>
     dsimp only [CseKey.ofVal] at hkey
     by_cases hsc : ci.isScalar = true
-    · rw [ite_eq_left hsc] at hkey
-      simp only [Option.some.injEq] at hkey; subst hkey
+    · rw [ite_eq_left hsc, Option.some.injEq] at hkey; subst hkey
       dsimp only [PVal.wp] at hwp ⊢
       cases has : ρ.evalArgs as with
       | none => simp [has] at hwp
       | some vs =>
         simp only [has, PVal.mkCtor, hsc, ↓reduceIte] at hwp ⊢
-        cases hty : ty.isScalar with
-        | true =>
-          simp only [hty, ↓reduceIte] at hK hwp ⊢
-          exact hK _ (by simp [CseKey.eval]) hwp
-        | false =>
-          simp only [hty, Bool.false_eq_true, ↓reduceIte] at hK hwp ⊢
+        cases hty : ty.isScalar <;> simp only [hty, Bool.false_eq_true, ↓reduceIte] at hK hwp ⊢ <;>
           exact hK _ (by simp [CseKey.eval]) hwp
     · rw [ite_eq_right hsc] at hkey; cases hkey
   | oproj i x =>
     simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
     dsimp only [PVal.wp] at hwp ⊢
-    cases hp : (ρ x).bind (·.getObj? i) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp ⊢; exact hK r hp hwp
+    cases hp : (ρ x).bind (fun v => v.getObj? i) <;> simp only [hp] at hwp ⊢
+    exact hK _ hp hwp
   | uproj i x =>
     simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
     dsimp only [PVal.wp] at hwp ⊢
-    cases hp : (ρ x).bind (·.getUsize? i) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp ⊢; exact hK r hp hwp
+    cases hp : (ρ x).bind (fun v => v.getUsize? i) <;> simp only [hp] at hwp ⊢
+    exact hK _ hp hwp
   | sproj n off x =>
     simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
     dsimp only [PVal.wp] at hwp ⊢
-    cases hp : (ρ x).bind (·.getScalar? n off ty) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp ⊢; exact hK r hp hwp
+    cases hp : (ρ x).bind (fun v => v.getScalar? n off ty) <;> simp only [hp] at hwp ⊢
+    exact hK _ hp hwp
   | box t x =>
     simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
     dsimp only [PVal.wp] at hwp ⊢
-    cases hp : (ρ x).bind (PVal.box t) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp ⊢; exact hK r hp hwp
+    cases hp : (ρ x).bind (PVal.box t) <;> simp only [hp] at hwp ⊢
+    exact hK _ hp hwp
   | unbox x =>
     simp only [CseKey.ofVal, Option.some.injEq] at hkey; subst hkey
     dsimp only [PVal.wp] at hwp ⊢
-    cases hp : (ρ x).bind (PVal.unbox ty) with
-    | none => simp [hp] at hwp
-    | some r => simp only [hp] at hwp ⊢; exact hK r hp hwp
+    cases hp : (ρ x).bind (PVal.unbox ty) <;> simp only [hp] at hwp ⊢
+    exact hK _ hp hwp
   | fap f args =>
     dsimp only [CseKey.ofVal] at hkey
     by_cases hp : (pIsPrimName f && f != "outOfBounds._redArg") = true
-    · rw [ite_eq_left hp] at hkey
-      simp only [Option.some.injEq] at hkey; subst hkey
-      simp only [Bool.and_eq_true, bne_iff_ne] at hp
-      dsimp only [PVal.wp] at hwp ⊢
+    · rw [ite_eq_left hp, Option.some.injEq] at hkey; subst hkey
+      simp only [Bool.and_eq_true, bne_iff_ne] at hp; dsimp only [PVal.wp] at hwp ⊢
       cases has : ρ.evalArgs args with
       | none => simp [has] at hwp
       | some vs =>
-        have hoob : (f == "outOfBounds._redArg") = false := beq_false_of_ne hp.2
-        simp only [has, hoob, Bool.false_eq_true, ↓reduceIte, hp.1] at hwp ⊢
+        simp only [has, beq_false_of_ne hp.2, Bool.false_eq_true, ↓reduceIte, hp.1] at hwp ⊢
         cases hpr : primP f vs with
         | none => simp [hpr] at hwp
         | some r => simp only [hpr] at hwp ⊢; exact hK r (by simp [CseKey.eval, has, hpr]) hwp
     · rw [ite_eq_right hp] at hkey; cases hkey
-  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ =>
-    simp [CseKey.ofVal] at hkey
+  | ap _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ => simp [CseKey.ofVal] at hkey
+
+theorem CseKey.ofVal_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
+    {v : LcVal} {key : CseKey} {K : PPost} {X : PXPost}
+    (hkey : CseKey.ofVal ty v = some key)
+    (hwp : PVal.wp ar Δ ρ ty v K X) :
+    ∃ r, key.eval ρ = some r ∧ K r :=
+  PVal.wp_elim (ofVal_isEliminable hkey)
+    (CseKey.ofVal_wp_of_eval hkey hwp fun _ hev hk => ⟨hev, hk⟩)
 
 /-! ## 2. CSE Table Invariant (`TableOk`) -/
 
@@ -510,98 +429,60 @@ private theorem cseCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPo
   | .unreach, _, _, _, _, _, _, _, _, _, hwp => hwp
   | .oset x i y k, sub, tbl, J, ρ₁, ρ₂, hok, hns, hnm, htbl, hwp => by
     dsimp only [cseCode, PWp] at hwp ⊢
-    have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+    have hx_eq : ρ₁ x = ρ₂ x :=
+      (hok x (by simp [codeUsesVar])).trans
+        (congrArg ρ₂ (substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])))
     rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by simp [codeUsesVar, hz]))]
     cases hx : ρ₁ x <;> cases hy' : ρ₁.evalArg y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setObj i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact cseCode_sound_go k sub (killCseVar x tbl)
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (htbl.set x xv') hwp
+    cases hs : xv.setObj i yv <;> simp [hs] at hwp ⊢; rename_i xv'
+    exact cseCode_sound_go k sub (killCseVar x tbl)
+      (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
+        (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) (htbl.set x xv') hwp
   | .uset x i y k, sub, tbl, J, ρ₁, ρ₂, hok, hns, hnm, htbl, hwp => by
     dsimp only [cseCode, PWp] at hwp ⊢
-    have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+    have hx_eq : ρ₁ x = ρ₂ x :=
+      (hok x (by simp [codeUsesVar])).trans
+        (congrArg ρ₂ (substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])))
     rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
     cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setUsize i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact cseCode_sound_go k sub (killCseVar x tbl)
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (htbl.set x xv') hwp
+    cases hs : xv.setUsize i yv <;> simp [hs] at hwp ⊢; rename_i xv'
+    exact cseCode_sound_go k sub (killCseVar x tbl)
+      (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
+        (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) (htbl.set x xv') hwp
   | .sset x n off y ty k, sub, tbl, J, ρ₁, ρ₂, hok, hns, hnm, htbl, hwp => by
     dsimp only [cseCode, PWp] at hwp ⊢
-    have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+    have hx_eq : ρ₁ x = ρ₂ x :=
+      (hok x (by simp [codeUsesVar])).trans
+        (congrArg ρ₂ (substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])))
     rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
     cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
     rename_i xv yv
-    cases hs : xv.setScalar n off ty yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact cseCode_sound_go k sub (killCseVar x tbl)
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (htbl.set x xv') hwp
+    cases hs : xv.setScalar n off ty yv <;> simp [hs] at hwp ⊢; rename_i xv'
+    exact cseCode_sound_go k sub (killCseVar x tbl)
+      (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
+        (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) (htbl.set x xv') hwp
   | .setTag x cidx k, sub, tbl, J, ρ₁, ρ₂, hok, hns, hnm, htbl, hwp => by
     dsimp only [cseCode, PWp] at hwp ⊢
-    have hx_self : substVar sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+    have hx_eq : ρ₁ x = ρ₂ x :=
+      (hok x (by simp [codeUsesVar])).trans
+        (congrArg ρ₂ (substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])))
     rw [← hx_eq]
-    cases hs : (ρ₁ x).bind (·.setTag cidx) with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact cseCode_sound_go k sub (killCseVar x tbl)
-        (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (htbl.set x xv') hwp
-  | .inc _ _ _ k, sub, tbl, _, _, _, hok, hns, hnm, htbl, hwp =>
-    cseCode_sound_go k sub tbl (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm htbl hwp
-  | .dec _ _ _ k, sub, tbl, _, _, _, hok, hns, hnm, htbl, hwp =>
-    cseCode_sound_go k sub tbl (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm htbl hwp
+    cases hs : (ρ₁ x).bind (·.setTag cidx) <;> simp [hs] at hwp ⊢; rename_i xv'
+    exact cseCode_sound_go k sub (killCseVar x tbl)
+      (SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
+        (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]))
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) (htbl.set x xv') hwp
+  | .inc _ _ _ k, sub, tbl, _, _, _, hok, hns, hnm, htbl, hwp
+  | .dec _ _ _ k, sub, tbl, _, _, _, hok, hns, hnm, htbl, hwp
   | .del _ k, sub, tbl, _, _, _, hok, hns, hnm, htbl, hwp =>
     cseCode_sound_go k sub tbl (fun z hz => hok z (by simp [codeUsesVar, hz])) hns hnm htbl hwp
 
@@ -612,8 +493,7 @@ private theorem cseAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PX
       (∀ y, altsUseVar y alts = true → ρ₁ y = ρ₂ (substVar sub y)) →
       (∀ p ∈ sub, altsBindOrMutate p.2 alts = false) →
       (∀ p ∈ sub, altsMutateVar p.1 alts = false) →
-      TableOk tbl ρ₂ →
-      (kD₁ → kD₂) →
+      TableOk tbl ρ₂ → (kD₁ → kD₂) →
       PWpCtorAlts ar Δ J ρ₁ Q X tag alts kD₁ →
       PWpCtorAlts ar Δ J ρ₂ Q X tag (cseAlts sub tbl alts) kD₂
   | [], _, _, _, _, _, _, _, _, hkD, h => hkD h
@@ -623,33 +503,18 @@ private theorem cseAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PX
     · rw [ite_eq_left hci] at hwp ⊢
       exact cseCode_sound_go b sub tbl
         (fun y hy => hok y (by simp [altsUseVar, hy]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.1)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [altsMutateVar, Bool.or_eq_false_iff] at h0; exact h0.1)
-        htbl hwp
+        (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).1)
+        (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).1) htbl hwp
     · rw [ite_eq_right hci] at hwp ⊢
       exact cseAlts_ctor_sound rest sub tbl
         (fun y hy => hok y (by simp [altsUseVar, hy]))
-        (fun p hp => by
-          have h0 := hns p hp
-          simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-        (fun p hp => by
-          have h0 := hnm p hp
-          simp only [altsMutateVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-        htbl hkD hwp
+        (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+        (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) htbl hkD hwp
   | (.dflt, _) :: rest, sub, tbl, _, _, hok, hns, hnm, htbl, hkD, hwp =>
     cseAlts_ctor_sound rest sub tbl
       (fun y hy => hok y (by simp [altsUseVar, hy]))
-      (fun p hp => by
-        have h0 := hns p hp
-        simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-      (fun p hp => by
-        have h0 := hnm p hp
-        simp only [altsMutateVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-      htbl hkD hwp
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) htbl hkD hwp
 
 private theorem cseAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
     {J : PJEnv} {ρ₁ ρ₂ : PValEnv} :
@@ -664,23 +529,13 @@ private theorem cseAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PX
   | (.dflt, b) :: _, sub, tbl, hok, hns, hnm, htbl, hwp =>
     cseCode_sound_go b sub tbl
       (fun y hy => hok y (by simp [altsUseVar, hy]))
-      (fun p hp => by
-        have h0 := hns p hp
-        simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.1)
-      (fun p hp => by
-        have h0 := hnm p hp
-        simp only [altsMutateVar, Bool.or_eq_false_iff] at h0; exact h0.1)
-      htbl hwp
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).1)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).1) htbl hwp
   | (.ctor _ _, _) :: rest, sub, tbl, hok, hns, hnm, htbl, hwp =>
     cseAlts_dflt_sound rest sub tbl
       (fun y hy => hok y (by simp [altsUseVar, hy]))
-      (fun p hp => by
-        have h0 := hns p hp
-        simp only [altsBindOrMutate, Bool.or_eq_false_iff] at h0; exact h0.2)
-      (fun p hp => by
-        have h0 := hnm p hp
-        simp only [altsMutateVar, Bool.or_eq_false_iff] at h0; exact h0.2)
-      htbl hwp
+      (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
+      (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) htbl hwp
 end
 
 /-- Unconditional Tier-P soundness of `cse` against `LeanQbe.T.LeanLCNF.Sem.PWp`. -/

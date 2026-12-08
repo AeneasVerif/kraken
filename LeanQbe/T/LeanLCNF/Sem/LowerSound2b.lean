@@ -37,26 +37,7 @@ private theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg 
     (hk : ∀ r, LMMono (k r)) : LMMono (uintToNat rtArg w aArg k) := by
   unfold uintToNat
   refine convW_mono fun _ => ?_
-  split
-  · exact boxSmall_mono hk
-  · refine withJoin1_mono hk fun _ => ?_
-    refine bind_mono (call1_mono fun _ => pure_mono _) fun _ => ?_
-    refine bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ => ?_
-    exact lshr64_mono fun _ => cmpOp_mono fun _ => pure_mono _
-
-private theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
-    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
-  by_cases h : c
-  · rw [dite_eq_left h]; exact ht h
-  · rw [dite_eq_right h]; exact he h
-
-private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
-    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
-    dite c t e = true → P := by
-  intro h
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
+  split <;> grind
 
 public theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :

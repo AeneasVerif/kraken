@@ -362,6 +362,19 @@ theorem RcCtx.get?_mem {ctx : RcCtx} {x : Nat} {v : RcVar} (h : ctx.get? x = som
     v.isLive = true := by
   simp [RcVar.isLive, h]
 
+attribute [scoped grind =]
+  List.count_replicate
+  LArg.eval_vArg_set_self LArg.eval_imm_self
+  JEnv.get_set_self JEnv.get_set_ne
+  RcCtx.put_mem_iff RcCtx.mem_get?_iff RcCtx.put_get?
+  RcCtx.get?_put_self RcCtx.get?_put_ne
+
+attribute [scoped grind →]
+  RcCtx.get?_mem_vars RcCtx.get?_id
+
+attribute [scoped grind ←]
+  RcCtx.put_nodup
+
 /-! ## 3. `LcTy`, `Nodup` Uniqueness, `Option`/`Except`/`ite`, `splitDot`, Tagged Helpers -/
 
 @[scoped grind =] theorem lcTy_toTTy_eq (t : LcTy) :
@@ -597,6 +610,73 @@ theorem sem_lm_bind_pure_run {α β : Type} (m : LM α) (g : α → β) (n : Nat
     exact ⟨a, ha, rfl⟩
   · rintro ⟨a, ha, hb⟩
     exact ⟨a, n', ha, (sem_lm_pure_run (g a) n').mpr ⟨hb, rfl⟩⟩
+
+/-! ### `LMMono` Fresh-Counter Monotonicity & `[scoped grind ←]` Pack -/
+
+/-- Monotonicity predicate for `LM` fresh-counter state. -/
+@[expose] def LMMono {α : Type} (m : LM α) : Prop :=
+  ∀ n a n', m.run n = .ok (a, n') → n ≤ n'
+
+@[scoped grind ←] theorem pure_mono {α : Type} (a : α) : LMMono (pure a : LM α) := by
+  intro n a' n' h
+  exact (sem_lm_pure_run a n).mp h |>.2 ▸ Nat.le_refl n
+
+@[scoped grind ←] theorem bind_mono {α β : Type} {x : LM α} {f : α → LM β}
+    (hx : LMMono x) (hf : ∀ a, LMMono (f a)) : LMMono (x >>= f) := by
+  intro n b n' h
+  rcases (sem_lm_bind_run x f n).mp h with ⟨a, n1, ha, hb⟩
+  exact Nat.le_trans (hx n a n1 ha) (hf a n1 b n' hb)
+
+@[scoped grind ←] theorem lfail_mono {α : Type} {msg : String} : LMMono (lfail msg : LM α) := by
+  intro _ _ _ h; cases h
+
+@[scoped grind ←] theorem fresh_mono : LMMono LeanLCNF.fresh := by
+  intro n a n' h
+  have := (sem_lm_fresh_run n).mp h; omega
+
+@[scoped grind ←] theorem freshVar_mono (t : Ty) : LMMono (LeanLCNF.freshVar t) :=
+  bind_mono fresh_mono fun _ => pure_mono _
+
+@[scoped grind ←] theorem var_mono (c : LCtx) (x : Nat) : LMMono (c.var x) := by
+  intro n p n' h; dsimp only [LCtx.var] at h
+  cases hlu : List.lookup x c.vars with
+  | none => rw [hlu] at h; cases h
+  | some r => rw [hlu] at h; exact pure_mono r n p n' h
+
+@[scoped grind ←] theorem argAt_mono (c : LCtx) (a : LcArg) (t : LcTy) : LMMono (argAt c a t) := by
+  cases a with
+  | erased => exact pure_mono _
+  | var x =>
+    dsimp only [argAt]
+    refine bind_mono (var_mono c x) fun ⟨_, _⟩ => ?_
+    split <;> first | exact pure_mono _ | exact lfail_mono
+
+@[scoped grind ←] theorem argOwn_mono (c : LCtx) (a : LcArg) : LMMono (argOwn c a) := by
+  cases a with
+  | erased => exact pure_mono _
+  | var x => exact bind_mono (var_mono c x) fun _ => pure_mono _
+
+@[scoped grind ←] theorem mapM_mono {α β : Type} {f : α → LM β} :
+    ∀ (xs : List α), (∀ x ∈ xs, LMMono (f x)) → LMMono (xs.mapM f)
+  | [], _ => pure_mono []
+  | x :: xs, hf => by
+    rw [List.mapM_cons]
+    exact bind_mono (hf x List.mem_cons_self) fun _ =>
+      bind_mono (mapM_mono xs fun y hy => hf y (List.mem_cons_of_mem _ hy)) fun _ => pure_mono _
+
+theorem lmMono_dite {c : Prop} [Decidable c]
+    {t : c → LM LExpr} {e : ¬c → LM LExpr}
+    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
+  by_cases hc : c
+  · rw [dite_eq_left hc]; exact ht hc
+  · rw [dite_eq_right hc]; exact he hc
+
+theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
+    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
+    dite c t e = true → P := by
+  intro h; by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
 
 /-- Simplify `fresh`/`freshVar`/`pure` chains in an `LM` run hypothesis. -/
 syntax "lm_step" " at " ident : tactic

@@ -29,11 +29,6 @@ open Std.ExtHashMap
 
 /-! ## 1. `LMMono` Monotonicity Lemmas for RC Builders -/
 
-private theorem pure_mono {α : Type} (a : α) : LMMono (pure a : LM α) := by
-  intro n a' n' h
-  lm_step at h
-  omega
-
 theorem incRef_mono {x : LArg} {cnt : Nat} {k : LM LExpr} (hk : LMMono k) :
     LMMono (incRef x cnt k) := by
   unfold incRef
@@ -81,6 +76,8 @@ theorem emitDec_mono {rt x : LArg} {ty : LcTy} {chk : Bool} {k : LM LExpr} (hk :
     ∀ cnt, LMMono (emitDec rt x ty cnt chk k)
   | 0 => hk
   | cnt' + 1 => emitDec1_mono (emitDec_mono hk cnt')
+
+attribute [scoped grind ←] incRef_mono emitInc_mono decRefJ_mono emitDec1_mono emitDec_mono
 
 /-! ## 2. `incRef` and `emitInc` Combinators -/
 
