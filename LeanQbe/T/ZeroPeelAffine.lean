@@ -576,4 +576,768 @@ affine widening given `unrollN` (`1 ≤ unrollN ≤ 64`) and stream count. -/
 
 end ZeroPeelAffine
 
+namespace ZeroPeelUnroll2
+
+open TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftLabelsTFlat)
+
+/-! ## 1. Shared Helpers (Total-Pure Check, 2-Param Signatures & Inlining) -/
+
+/-- True iff `c` is a deterministic, total (UB-free) bitvector/pair/bool opcode. -/
+@[expose] def isTotalPureOp : {as rs : List Ty} → OpCode as rs → Bool
+  | _, _, .copy _ => true
+  | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t
+  | _, _, .shl t | _, _, .lshr t | _, _, .ashr t | _, _, .rotl t | _, _, .rotr t => !t.hasFloat
+  | _, _, .and _ | _, _, .or _ | _, _, .xor _ | _, _, .not _
+  | _, _, .ternlog _ _ | _, _, .fshl _ | _, _, .fshr _
+  | _, _, .clz _ | _, _, .cls _ | _, _, .rbit _ | _, _, .ctz _ | _, _, .popcnt _ => true
+  | _, _, .cmp _ t _ _ => !t.hasFloat
+  | _, _, .select _ | _, _, .blend _ _ _ | _, _, .ofBool _ => true
+  | _, _, .zext m n | _, _, .sext m n => decide (m ≤ n)
+  | _, _, .trunc m n => decide (n ≤ m)
+  | _, _, .addc _ | _, _, .subb _ | _, _, .umulw _ | _, _, .smulw _
+  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .mkpair _ _ | _, _, .unpair _ _ => true
+  | _, _, _ => false
+
+/-- Bind an operand tuple evaluated at depth `d` via `.copy` instructions before `body`. -/
+@[expose] def letBindTup {rs : List Ty} :
+    {ts : List Ty} → Tup (Arg K) ts → Nat → TFlat rs → TFlat rs
+  | [], (), _, body => body
+  | t :: _, (a, as), d, body =>
+    .let_ (op1 (.copy t) (shiftArgAbove 0 d a)) (letBindTup as (d + 1) body)
+
+/-- Extract `header + trueArm` from a counted loop body. -/
+@[expose] def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (stripJnzTrue k)
+  | .jnz _ t _ => t
+  | tf => tf
+
+/-- Extract `header + falseArm` from a counted loop body. -/
+@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (stripJnzFalse k)
+  | .jnz _ _ e => e
+  | tf => tf
+
+mutual
+/-- Replace `jump targetL (a0, a1, ())` with `nextBody` bound to `(a0, a1)`. -/
+@[expose] def inlineJumpTarget2 {rs : List Ty} (nextBody : TFlat rs) (t0 t1 : Ty)
+    (targetL d : Nat) : TFlat rs → TFlat rs
+  | .let_ (ts := ts) op k =>
+    .let_ op (inlineJumpTarget2 nextBody t0 t1 targetL (d + ts.length) k)
+  | .load t a k => .load t a (inlineJumpTarget2 nextBody t0 t1 targetL (d + 1) k)
+  | .store v a k => .store v a (inlineJumpTarget2 nextBody t0 t1 targetL d k)
+  | .call f bs args k =>
+    .call f bs args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
+  | .jnz c t e =>
+    .jnz c (inlineJumpTarget2 nextBody t0 t1 targetL d t)
+      (inlineJumpTarget2 nextBody t0 t1 targetL d e)
+  | .jump (ts := ts) j args =>
+    if j == targetL then
+      if h : ts = [t0, t1] then
+        letBindTup (h ▸ args) 0 (shiftTFlat 2 (d + 2) (shiftLabelsTFlat 0 targetL nextBody))
+      else .jump j args
+    else .jump j args
+  | .group (sig := sig) bs k =>
+    .group (inlineJumpTarget2B nextBody t0 t1 (targetL + sig.length) d bs)
+      (inlineJumpTarget2 nextBody t0 t1 (targetL + sig.length) d k)
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+
+/-- Block-list companion of `inlineJumpTarget2`. -/
+@[expose] def inlineJumpTarget2B {rs : List Ty} (nextBody : TFlat rs) (t0 t1 : Ty)
+    (targetL d : Nat) : {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
+  | _, .nil => .nil
+  | _, .cons (ts := ts) b bs =>
+    .cons (inlineJumpTarget2 nextBody t0 t1 targetL (d + ts.length) b)
+      (inlineJumpTarget2B nextBody t0 t1 targetL d bs)
+end
+
+/-- Chain `u` sequential inlined copies of 2-param `stepBody`, ending with `jump 0 (p0, p1)`. -/
+@[expose] def mkUnrollChain2 {rs : List Ty} (stepBody : TFlat rs) (t0 t1 : Ty) : Nat → TFlat rs
+  | 0 => .jump (ts := [t0, t1]) 0 (.var 1, .var 0, ())
+  | u + 1 => inlineJumpTarget2 (mkUnrollChain2 stepBody t0 t1 u) t0 t1 0 0 stepBody
+
+/-- Signature `[t0, t1]` where one param is `.bits w` and the other is `tAcc`. -/
+@[expose, reducible] def pairSig (w : Nat) (tAcc : Ty) (ivIsSecond : Bool) : List Ty :=
+  if ivIsSecond then [tAcc, .bits w] else [.bits w, tAcc]
+
+/-- Construct a `pairSig` argument tuple from `(iv, acc)`. -/
+@[expose] def mkPairTup (w : Nat) (tAcc : Ty) :
+    (ivIsSecond : Bool) → Arg K (.bits w) → Arg K tAcc → Tup (Arg K) (pairSig w tAcc ivIsSecond)
+  | false, iv, acc => (iv, acc, ())
+  | true, iv, acc => (acc, iv, ())
+
+/-- Extract the IV argument from a `pairSig` argument tuple. -/
+@[expose] def getPairIv (w : Nat) (tAcc : Ty) :
+    (ivIsSecond : Bool) → Tup (Arg K) (pairSig w tAcc ivIsSecond) → Arg K (.bits w)
+  | false, (iv, _, ()) => iv
+  | true, (_, iv, ()) => iv
+
+/-- De Bruijn index of the IV parameter at local depth `d` inside a `pairSig` block. -/
+@[expose, reducible] def pairIvIdx (d : Nat) (ivIsSecond : Bool) : Nat :=
+  if ivIsSecond then d else d + 1
+
+/-- De Bruijn index of the accumulator parameter at local depth `d` inside a `pairSig` block. -/
+@[expose, reducible] def pairAccIdx (d : Nat) (ivIsSecond : Bool) : Nat :=
+  if ivIsSecond then d + 1 else d
+
+/-- Convert a matched 2-param counted loop body into a bottom-tested `do-while` scalar tail body
+(`label 0` = loop self, `label 1` = shared exit join block). -/
+@[expose] def mkDoWhileBody2 {rs : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecond isLt : Bool)
+    (bound : Arg K (.bits w)) (body : TFlat rs) : TFlat rs :=
+  let hMw : (Ty.bits w).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if isLt then .ult else .ule
+  let t0 := if ivIsSecond then tAcc else .bits w
+  let t1 := if ivIsSecond then .bits w else tAcc
+  let stepBody := shiftLabelsTFlat 1 1 (stripJnzTrue body)
+  let jumpOrExit : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) (.var (pairIvIdx 0 ivIsSecond)) (tArgShift 2 bound))
+      (.jnz (.var 0)
+        (.jump (ts := [t0, t1]) 0 (.var 2, .var 1, ()))
+        (.jump (ts := [t0, t1]) 1 (.var 2, .var 1, ())))
+  inlineJumpTarget2 jumpOrExit t0 t1 0 0 stepBody
+
+/-- Wrap `innerK` in `[exitBlk := stripJnzFalse body]` (`label 1`) and
+`[doWhileBody2]` (`label 0`). -/
+@[expose] def mkDoWhileTail2 {rs : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecond isLt : Bool)
+    (bound : Arg K (.bits w)) (body innerK : TFlat rs) : TFlat rs :=
+  let exitBlk := stripJnzFalse body
+  let doWhileBody := mkDoWhileBody2 w tAcc ivIsSecond isLt bound body
+  .group (sig := [pairSig w tAcc ivIsSecond]) (.cons exitBlk .nil)
+    (.group (sig := [pairSig w tAcc ivIsSecond]) (.cons doWhileBody .nil) innerK)
+
+/-! ## 2. 2-Param Symbolic Evaluator & Matchers -/
+
+/-- Symbolic expression relative to a 2-param loop (`iv : .bits w`, `acc : tAcc`). -/
+inductive Sym2
+  | iv
+  | acc
+  | ivZext64
+  | outer64 (idx0 : Nat)
+  | outer32 (idx0 : Nat)
+  | const64 (v : BitVec 64)
+  | const32 (v : BitVec 32)
+  | add64 (a b : Sym2)
+  | add32 (a b : Sym2)
+  | shlConst64 (a : Sym2) (s : Nat)
+  | cmpU32 (isLt : Bool) (bound : Arg K i32)
+  | cmpU64 (isLt : Bool) (bound : Arg K i64)
+  | loadedU32 (baseArg : Arg K i64) (baseDisp : BitVec 64) (off? : Option (Arg K i64))
+  | eqLoadedU32 (baseArg : Arg K i64) (baseDisp : BitVec 64) (off? : Option (Arg K i64))
+      (target : Arg K i32)
+  | accOrEqU32 (baseArg : Arg K i64) (baseDisp : BitVec 64) (off? : Option (Arg K i64))
+      (target : Arg K i32)
+  | accAddLoadedU32 (baseArg : Arg K i64) (baseDisp : BitVec 64) (off? : Option (Arg K i64))
+  | other
+  deriving Inhabited
+
+/-- Resolve an operand against local stack `env` (with 2 loop params below it). -/
+@[expose] def argToSym2 (is32 ivIsSecond : Bool) (tAcc : Ty) (env : Array Sym2) :
+    {t : Ty} → Arg K t → Sym2
+  | .bits 64, .imm v => .const64 v
+  | .bits 32, .imm v => .const32 v
+  | t, .var idx =>
+    let d := env.size
+    if idx < d then env[d - 1 - idx]!
+    else if idx == pairIvIdx d ivIsSecond then
+      if (is32 && t == i32) || (!is32 && t == i64) then .iv else .other
+    else if idx == pairAccIdx d ivIsSecond then
+      if t == tAcc then .acc else .other
+    else if idx ≥ d + 2 then
+      if t == i64 then .outer64 (idx - (d + 2))
+      else if t == i32 then .outer32 (idx - (d + 2))
+      else .other
+    else .other
+  | _, .imm _ => .other
+
+/-- Convert a loop-invariant symbolic value to an `Arg K i64` in `.group`-enclosing scope. -/
+@[expose] def sym2ToOuter64 : Sym2 → Option (Arg K i64)
+  | .outer64 idx0 => some (.var idx0)
+  | .const64 v => some (.imm v)
+  | _ => none
+
+/-- Convert a loop-invariant symbolic value to an `Arg K i32` in `.group`-enclosing scope. -/
+@[expose] def sym2ToOuter32 : Sym2 → Option (Arg K i32)
+  | .outer32 idx0 => some (.var idx0)
+  | .const32 v => some (.imm v)
+  | _ => none
+
+/-- Match a loop-invariant `base + constDisp` pointer expression (`disp = 0` for plain outer). -/
+@[expose] def sym2ToBaseDisp : Sym2 → Option (Arg K i64 × BitVec 64)
+  | .outer64 idx0 => some (.var idx0, 0#64)
+  | .const64 v => some (.imm v, 0#64)
+  | .add64 (.outer64 idx0) (.const64 c) => some (.var idx0, c)
+  | .add64 (.const64 c) (.outer64 idx0) => some (.var idx0, c)
+  | _ => none
+
+/-- Match `iv64` (`ivZext64` if `is32`, `iv` if `!is32`) or `iv64 + off` / `off + iv64`. -/
+@[expose] def matchIdxOff (is32 : Bool) : Sym2 → Option (Option (Arg K i64))
+  | .ivZext64 => if is32 then some none else none
+  | .iv => if !is32 then some none else none
+  | .add64 .ivZext64 x => if is32 then (sym2ToOuter64 x).map some else none
+  | .add64 x .ivZext64 => if is32 then (sym2ToOuter64 x).map some else none
+  | .add64 .iv x => if !is32 then (sym2ToOuter64 x).map some else none
+  | .add64 x .iv => if !is32 then (sym2ToOuter64 x).map some else none
+  | _ => none
+
+/-- Match `(base + disp) + ((iv64 + off?) <<< 2)` in either addition order. -/
+@[expose] def matchAddrU32 (is32 : Bool) :
+    Sym2 → Option (Arg K i64 × BitVec 64 × Option (Arg K i64))
+  | .add64 x y =>
+    let check (p idx : Sym2) : Option (Arg K i64 × BitVec 64 × Option (Arg K i64)) :=
+      match sym2ToBaseDisp p, idx with
+      | some (b, disp), .shlConst64 inner 2 =>
+        (matchIdxOff is32 inner).map fun off? => (b, disp, off?)
+      | _, _ => none
+    match check x y with
+    | some r => some r
+    | none => check y x
+  | _ => none
+
+/-- Match `iv + 1` or `1 + iv` at width `32` (`is32 = true`) or `64` (`is32 = false`). -/
+@[expose] def matchInc1Sym2 (is32 : Bool) : Sym2 → Bool
+  | .add32 .iv (.const32 1#32) => is32
+  | .add32 (.const32 1#32) .iv => is32
+  | .add64 .iv (.const64 1#64) => !is32
+  | .add64 (.const64 1#64) .iv => !is32
+  | _ => false
+
+/-- Symbolic evaluator for single-result 2-param loop ops. -/
+@[expose] def evalSym2Op1 (is32 ivIsSecond : Bool) (tAcc : Ty) (env : Array Sym2) {ts : List Ty}
+    (op : Op K ts) : Option Sym2 :=
+  let ⟨code, args⟩ := op
+  match code with
+  | .copy t =>
+    if h : t = i64 then some (argToSym2 is32 ivIsSecond tAcc env (h ▸ args).1)
+    else if h : t = i32 then some (argToSym2 is32 ivIsSecond tAcc env (h ▸ args).1)
+    else if h : t = .bool then some (argToSym2 is32 ivIsSecond tAcc env (h ▸ args).1)
+    else none
+  | .zext m n =>
+    if hm : m = 32 then
+      if n == 64 then
+        match argToSym2 is32 ivIsSecond tAcc env (hm ▸ args).1 with
+        | .iv => if is32 then some .ivZext64 else none
+        | _ => none
+      else none
+    else none
+  | .add t =>
+    if h : t = i64 then
+      let (a, b, ()) := h ▸ args
+      some (.add64 (argToSym2 is32 ivIsSecond tAcc env a) (argToSym2 is32 ivIsSecond tAcc env b))
+    else if h : t = i32 then
+      let (a, b, ()) := h ▸ args
+      let sa := argToSym2 is32 ivIsSecond tAcc env a
+      let sb := argToSym2 is32 ivIsSecond tAcc env b
+      some (match sa, sb with
+        | .acc, .loadedU32 bd dp of? => .accAddLoadedU32 bd dp of?
+        | .loadedU32 bd dp of?, .acc => .accAddLoadedU32 bd dp of?
+        | _, _ => .add32 sa sb)
+    else none
+  | .shl t =>
+    if h : t = i64 then
+      let (a, b, ()) := h ▸ args
+      some (match argToSym2 is32 ivIsSecond tAcc env b with
+        | .const64 v => .shlConst64 (argToSym2 is32 ivIsSecond tAcc env a) (v.toNat % 64)
+        | _ => .other)
+    else none
+  | .select t =>
+    if h : t = .bool then
+      let (c, vt, vf, ()) := h ▸ args
+      match argToSym2 is32 ivIsSecond tAcc env c, vt, argToSym2 is32 ivIsSecond tAcc env vf with
+      | .eqLoadedU32 b d o tgt, .imm true, .acc => some (.accOrEqU32 b d o tgt)
+      | _, _, _ => some .other
+    else none
+  | .or t =>
+    if h : t = .bool then
+      let (a, b, ()) := h ▸ args
+      let sa := argToSym2 is32 ivIsSecond tAcc env a
+      let sb := argToSym2 is32 ivIsSecond tAcc env b
+      some (match sa, sb with
+        | .eqLoadedU32 b d o tgt, .acc => .accOrEqU32 b d o tgt
+        | .acc, .eqLoadedU32 b d o tgt => .accOrEqU32 b d o tgt
+        | _, _ => .other)
+    else none
+  | .cmp o t _ _ =>
+    if h : t = i64 then
+      if is32 then none
+      else
+        let (a, b, ()) := h ▸ args
+        let sa := argToSym2 false ivIsSecond tAcc env a
+        let sb := argToSym2 false ivIsSecond tAcc env b
+        some <| (match o, sa, sb with
+          | .ult, .iv, _ => (sym2ToOuter64 sb).map (Sym2.cmpU64 true)
+          | .ule, .iv, _ => (sym2ToOuter64 sb).map (Sym2.cmpU64 false)
+          | .ugt, _, .iv => (sym2ToOuter64 sa).map (Sym2.cmpU64 true)
+          | .uge, _, .iv => (sym2ToOuter64 sa).map (Sym2.cmpU64 false)
+          | _, _, _ => none).getD .other
+    else if h : t = i32 then
+      let (a, b, ()) := h ▸ args
+      let sa := argToSym2 is32 ivIsSecond tAcc env a
+      let sb := argToSym2 is32 ivIsSecond tAcc env b
+      some <| (match o, sa, sb with
+        | .ult, .iv, _ => if is32 then (sym2ToOuter32 sb).map (Sym2.cmpU32 true) else none
+        | .ule, .iv, _ => if is32 then (sym2ToOuter32 sb).map (Sym2.cmpU32 false) else none
+        | .ugt, _, .iv => if is32 then (sym2ToOuter32 sa).map (Sym2.cmpU32 true) else none
+        | .uge, _, .iv => if is32 then (sym2ToOuter32 sa).map (Sym2.cmpU32 false) else none
+        | .eq, .loadedU32 b d o, _ => (sym2ToOuter32 sb).map (Sym2.eqLoadedU32 b d o)
+        | .eq, _, .loadedU32 b d o => (sym2ToOuter32 sa).map (Sym2.eqLoadedU32 b d o)
+        | _, _, _ => none).getD .other
+    else none
+  | _ => none
+
+/-- Abstractly evaluate `op` to a list of `Sym2` values matching `ts.length`. -/
+@[expose] def evalSym2Op (is32 ivIsSecond : Bool) (tAcc : Ty) (env : Array Sym2) {ts : List Ty}
+    (op : Op K ts) : List Sym2 :=
+  match ts, evalSym2Op1 is32 ivIsSecond tAcc env op with
+  | [_], some s => [s]
+  | _, _ => ts.map fun _ => .other
+
+/-! ## 3. Specialized `4×` `u32` Membership-Scan Unroller (`unrollScan4Single`) -/
+
+/-- Specification of a matched 2-param `u32` membership-scan loop
+`known' = known || (arr[j] == target); j' = j + 1`. -/
+structure Scan4Spec where
+  isLt : Bool
+  bound : Arg K i32
+  baseArg : Arg K i64
+  baseDisp : BitVec 64
+  off? : Option (Arg K i64)
+  target : Arg K i32
+
+/-- Match the true arm of a pure `u32` membership scan
+(`load i32 [arr[j]]`, `eq`, `or`, `jump 0`). -/
+@[expose] def matchScan4Tail (ivIsSecond : Bool) (env : Array Sym2) (hasLoad : Bool)
+    (isLt : Bool) (bound : Arg K i32) {rs : List Ty} : TFlat rs → Option Scan4Spec
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      matchScan4Tail ivIsSecond (env ++ (evalSym2Op true ivIsSecond .bool env op).toArray)
+        hasLoad isLt bound k
+    else none
+  | .load t a k =>
+    if hasLoad || t != i32 then none
+    else
+      match matchAddrU32 true (argToSym2 true ivIsSecond .bool env a) with
+      | some (baseArg, baseDisp, off?) =>
+        matchScan4Tail ivIsSecond (env.push (.loadedU32 baseArg baseDisp off?)) true isLt bound k
+      | none => none
+  | .jump (ts := ts) 0 args =>
+    if h : ts = pairSig 32 .bool ivIsSecond then
+      let args' := h ▸ args
+      let ivA := getPairIv 32 .bool ivIsSecond args'
+      let accA : Arg K .bool := match ivIsSecond, args' with
+        | false, (_, a, ()) => a
+        | true, (a, _, ()) => a
+      if matchInc1Sym2 true (argToSym2 true ivIsSecond .bool env ivA) then
+        match argToSym2 true ivIsSecond .bool env accA with
+        | .accOrEqU32 baseArg baseDisp off? target =>
+          some { isLt, bound, baseArg, baseDisp, off?, target }
+        | _ => none
+      else none
+    else none
+  | _ => none
+
+/-- Match a 2-param `[bool, i32]` / `[i32, bool]` `u32` membership-scan loop body. -/
+@[expose] def matchScan4Body (ivIsSecond : Bool) (env : Array Sym2) {rs : List Ty} :
+    TFlat rs → Option Scan4Spec
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      matchScan4Body ivIsSecond (env ++ (evalSym2Op true ivIsSecond .bool env op).toArray) k
+    else none
+  | .jnz c t _ =>
+    match argToSym2 true ivIsSecond .bool env c with
+    | .cmpU32 isLt bnd => matchScan4Tail ivIsSecond env false isLt bnd t
+    | _ => none
+  | _ => none
+
+/-- Build the `4×` membership-scan wide loop body + bottom-tested scalar tail + shared exit,
+hoisting `basePtr = baseArg + baseDisp` and `limit = bound - 4` outside the wide loop, loading
+`4` contiguous `u32` elements (`2 × ldp w`), and chaining `4` short-circuit `eq` checks
+(`cmp + 3 × ccmp + b.eq`) into a 0-arg `hit` block. -/
+@[expose] def mkScan4Wrapper {rs : List Ty} (ivIsSecond : Bool)
+    (initArgs : Tup (Arg K) (pairSig 32 .bool ivIsSecond))
+    (sp : Scan4Spec) (body : TFlat rs) : TFlat rs :=
+  let hM32 : (Ty.bits 32).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if sp.isLt then .ult else .ule
+  let initIv := getPairIv 32 .bool ivIsSecond initArgs
+  let ivIdx0 := pairIvIdx 0 ivIsSecond
+  let accIdx0 := pairAccIdx 0 ivIsSecond
+  let emitCore (d2 : Nat) : TFlat rs :=
+    -- At depth d2: ptr0 is at .var 0, GOuter shifted by d2 + 7.
+    let d3 := d2 + 7
+    let tgt := tArgShift (d3 + 7) sp.target
+    let hitBlk : TFlat rs :=
+      if sp.isLt then
+        .jump (ts := pairSig 32 .bool ivIsSecond) 3
+          (mkPairTup 32 .bool ivIsSecond (tArgShift (d3 + 7) sp.bound) (.imm true))
+      else
+        .let_ (op2 (.add i32) (.var (d3 + ivIdx0)) (.imm 4#32))
+          (.jump (ts := pairSig 32 .bool ivIsSecond) 1
+            (mkPairTup 32 .bool ivIsSecond (.var 0) (.imm true)))
+    let miss : TFlat rs :=
+      .let_ (op2 (.add i32) (.var (d3 + 4 + ivIdx0)) (.imm 4#32))
+        (.jump (ts := pairSig 32 .bool ivIsSecond) 1
+          (mkPairTup 32 .bool ivIsSecond (.var 0) (.var (d3 + 5 + accIdx0))))
+    let cmpChain : TFlat rs :=
+      .let_ (op2 (.eq i32) (.var 6) tgt)
+        (.jnz (.var 0) (.jump (ts := []) 0 ())
+          (.let_ (op2 (.eq i32) (.var 5) (tArgShift 1 tgt))
+            (.jnz (.var 0) (.jump (ts := []) 0 ())
+              (.let_ (op2 (.eq i32) (.var 4) (tArgShift 2 tgt))
+                (.jnz (.var 0) (.jump (ts := []) 0 ())
+                  (.let_ (op2 (.eq i32) (.var 3) (tArgShift 3 tgt))
+                    (.jnz (.var 0) (.jump (ts := []) 0 ()) miss)))))))
+    .load i32 (.var 0)
+      (.let_ (op2 (.add i64) (.var 1) (.imm 4#64))
+        (.load i32 (.var 0)
+          (.let_ (op2 (.add i64) (.var 3) (.imm 8#64))
+            (.load i32 (.var 0)
+              (.let_ (op2 (.add i64) (.var 5) (.imm 12#64))
+                (.load i32 (.var 0)
+                  (.group (sig := [[]]) (.cons hitBlk .nil) cmpChain)))))))
+  let withIdx (d1 : Nat) : TFlat rs :=
+    -- At depth d1: idx64 is at .var 0, basePtr is at .var (d1 + 2).
+    .let_ (op2 (.shl i64) (.var 0) (.imm 2#64))
+      (.let_ (op2 (.add i64) (.var (d1 + 3)) (.var 0))
+        (emitCore (d1 + 2)))
+  let wideBody : TFlat rs :=
+    -- At depth 1: iv is at .var (ivIdx0 + 1), GOuter shifted by 8.
+    .let_ (op1 (.zext 32 64) (.var (ivIdx0 + 1)))
+      (match sp.off? with
+       | none => withIdx 2
+       | some off =>
+         .let_ (op2 (.add i64) (.var 0) (tArgShift 9 off))
+           (withIdx 3))
+  let wb : TFlat rs :=
+    -- At wb entry (depth 0): params at 0,1; basePtr at 2; limit at 3; GOuter shifted by 7.
+    .let_ (op2 (.cmp .ule i32 .bool hM32) (.var ivIdx0) (.var 3))
+      (.jnz (.var 0) wideBody
+        (.let_ (op2 (.cmp cmpOp i32 .bool hM32) (.var (ivIdx0 + 1)) (tArgShift 8 sp.bound))
+          (.jnz (.var 0)
+            (.jump (ts := pairSig 32 .bool ivIsSecond) 1
+              (mkPairTup 32 .bool ivIsSecond (.var (ivIdx0 + 2)) (.var (accIdx0 + 2))))
+            (.jump (ts := pairSig 32 .bool ivIsSecond) 2
+              (mkPairTup 32 .bool ivIsSecond (.var (ivIdx0 + 2)) (.var (accIdx0 + 2)))))))
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp i32 .bool hM32) initIv sp.bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub i32) (tArgShift 1 sp.bound) (tArgShift 1 initIv))
+          (.let_ (op2 (.cmp .uge i32 .bool hM32) (.var 0) (.imm 4#32))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub i32) (tArgShift 3 sp.bound) (.imm 4#32))
+                (.let_ (op2 (.add i64) (tArgShift 4 sp.baseArg) (.imm sp.baseDisp))
+                  (.group (sig := [pairSig 32 .bool ivIsSecond]) (.cons wb .nil)
+                    (.jump (ts := pairSig 32 .bool ivIsSecond) 0 (shiftTupAbove 0 5 initArgs)))))
+              (.jump (ts := pairSig 32 .bool ivIsSecond) 0 (shiftTupAbove 0 3 initArgs)))))
+        (.jump (ts := pairSig 32 .bool ivIsSecond) 1 (shiftTupAbove 0 1 initArgs)))
+  mkDoWhileTail2 32 .bool ivIsSecond sp.isLt sp.bound body innerK
+
+/-- Attempt `4×` membership-scan unrolling on a 2-param `[bool, i32]` or `[i32, bool]` loop. -/
+@[expose] def unrollScan4Single (unrollN : Nat) (flsJumps0 : Nat) {rs : List Ty}
+    (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  if unrollN < 4 || unrollN > 64 || flsJumps0 > 0 then none
+  else
+    match ts0, k with
+    | [.bool, .bits 32], .jump (ts := [.bool, .bits 32]) 0 initArgs =>
+      match matchScan4Body true #[] body with
+      | some sp => some (mkScan4Wrapper true initArgs sp body)
+      | none => none
+    | [.bits 32, .bool], .jump (ts := [.bits 32, .bool]) 0 initArgs =>
+      match matchScan4Body false #[] body with
+      | some sp => some (mkScan4Wrapper false initArgs sp body)
+      | none => none
+    | _, _ => none
+
+/-! ## 3B. Specialized `4×` `u32` Exclusive Prefix-Sum Unroller (`unrollPrefixSum4Single`) -/
+
+/-- Specification of a matched 2-param `[i64, i32]` / `[i32, i64]` `u32` exclusive prefix-sum loop
+`c = arr[b]; arr[b] = pos; pos = pos + c; b = b + 1`. -/
+structure PrefixSum4Spec where
+  isLt : Bool
+  bound : Arg K i64
+  baseArg : Arg K i64
+  baseDisp : BitVec 64
+  off? : Option (Arg K i64)
+
+/-- Match the true arm of a `u32` exclusive prefix-sum loop (`load i32 [addr]`, `store i32 acc ->
+[addr]`, `acc' = acc + loaded`, `iv' = iv + 1`). -/
+@[expose] def matchPrefixSum4Tail (ivIsSecond : Bool) (env : Array Sym2)
+    (loadedAddr? : Option (Arg K i64 × BitVec 64 × Option (Arg K i64))) (hasStored : Bool)
+    (isLt : Bool) (bound : Arg K i64) {rs : List Ty} : TFlat rs → Option PrefixSum4Spec
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      matchPrefixSum4Tail ivIsSecond (env ++ (evalSym2Op false ivIsSecond i32 env op).toArray)
+        loadedAddr? hasStored isLt bound k
+    else none
+  | .load t a k =>
+    if loadedAddr?.isSome || hasStored || t != i32 then none
+    else
+      match matchAddrU32 false (argToSym2 false ivIsSecond i32 env a) with
+      | some addr@(baseArg, baseDisp, off?) =>
+        matchPrefixSum4Tail ivIsSecond (env.push (.loadedU32 baseArg baseDisp off?))
+          (some addr) false isLt bound k
+      | none => none
+  | .store (t := t) v a k =>
+    if hasStored || t != i32 then none
+    else
+      match loadedAddr?, argToSym2 false ivIsSecond i32 env v,
+            matchAddrU32 false (argToSym2 false ivIsSecond i32 env a) with
+      | some lAddr, .acc, some sAddr =>
+        if sAddr == lAddr then
+          matchPrefixSum4Tail ivIsSecond env (some lAddr) true isLt bound k
+        else none
+      | _, _, _ => none
+  | .jump (ts := ts) 0 args =>
+    if !hasStored then none
+    else if h : ts = pairSig 64 i32 ivIsSecond then
+      let args' := h ▸ args
+      let ivA := getPairIv 64 i32 ivIsSecond args'
+      let accA : Arg K i32 := match ivIsSecond, args' with
+        | false, (_, a, ()) => a
+        | true, (a, _, ()) => a
+      if matchInc1Sym2 false (argToSym2 false ivIsSecond i32 env ivA) then
+        match loadedAddr?, argToSym2 false ivIsSecond i32 env accA with
+        | some (b0, d0, o0), .accAddLoadedU32 b1 d1 o1 =>
+          if (b0, d0, o0) == (b1, d1, o1) then
+            some { isLt, bound, baseArg := b0, baseDisp := d0, off? := o0 }
+          else none
+        | _, _ => none
+      else none
+    else none
+  | _ => none
+
+/-- Match a 2-param `[i64, i32]` / `[i32, i64]` `u32` exclusive prefix-sum loop body. -/
+@[expose] def matchPrefixSum4Body (ivIsSecond : Bool) (env : Array Sym2) {rs : List Ty} :
+    TFlat rs → Option PrefixSum4Spec
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      matchPrefixSum4Body ivIsSecond (env ++ (evalSym2Op false ivIsSecond i32 env op).toArray) k
+    else none
+  | .jnz c t _ =>
+    match argToSym2 false ivIsSecond i32 env c with
+    | .cmpU64 isLt bnd => matchPrefixSum4Tail ivIsSecond env none false isLt bnd t
+    | _ => none
+  | _ => none
+
+/-- Build `4×`-unrolled `u32` exclusive prefix-sum wide loop (`4 × load i32` -> `4 × add i32` ->
+`4 × store i32`, fusing into `2 × ldp w` + `2 × stp w` on Arm64) + bottom-tested scalar tail. -/
+@[expose] def mkPrefixSum4Wrapper {rs : List Ty} (ivIsSecond : Bool)
+    (initArgs : Tup (Arg K) (pairSig 64 i32 ivIsSecond))
+    (sp : PrefixSum4Spec) (body : TFlat rs) : TFlat rs :=
+  let hM64 : (Ty.bits 64).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if sp.isLt then .ult else .ule
+  let initIv := getPairIv 64 i32 ivIsSecond initArgs
+  let ivIdx0 := pairIvIdx 0 ivIsSecond
+  let accIdx0 := pairAccIdx 0 ivIsSecond
+  let emitCore (d2 : Nat) : TFlat rs :=
+    -- At depth d2: ptr0 at .var 0, iv at (d2 + ivIdx0), acc at (d2 + accIdx0).
+    .load i32 (.var 0)
+      (.let_ (op2 (.add i64) (.var 1) (.imm 4#64))
+        (.load i32 (.var 0)
+          (.let_ (op2 (.add i64) (.var 3) (.imm 8#64))
+            (.load i32 (.var 0)
+              (.let_ (op2 (.add i64) (.var 5) (.imm 12#64))
+                (.load i32 (.var 0)
+                  (.let_ (op2 (.add i32) (.var (d2 + 7 + accIdx0)) (.var 6))
+                    (.let_ (op2 (.add i32) (.var 0) (.var 5))
+                      (.let_ (op2 (.add i32) (.var 0) (.var 4))
+                        (.let_ (op2 (.add i32) (.var 0) (.var 3))
+                          (.store (t := i32) (.var (d2 + 11 + accIdx0)) (.var 11)
+                            (.store (t := i32) (.var 3) (.var 9)
+                              (.store (t := i32) (.var 2) (.var 7)
+                                (.store (t := i32) (.var 1) (.var 5)
+                                  (.let_ (op2 (.add i64) (.var (d2 + 11 + ivIdx0)) (.imm 4#64))
+                                    (.jump (ts := pairSig 64 i32 ivIsSecond) 0
+                                      (mkPairTup 64 i32 ivIsSecond
+                                        (.var 0) (.var 1))))))))))))))))))
+  let withIdx (d1 : Nat) (idxVar : Arg K i64) : TFlat rs :=
+    .let_ (op2 (.shl i64) idxVar (.imm 2#64))
+      (.let_ (op2 (.add i64) (.var (d1 + 3)) (.var 0))
+        (emitCore (d1 + 2)))
+  let wideBody : TFlat rs :=
+    match sp.off? with
+    | none => withIdx 1 (.var (ivIdx0 + 1))
+    | some off =>
+      .let_ (op2 (.add i64) (.var (ivIdx0 + 1)) (tArgShift 8 off))
+        (withIdx 2 (.var 0))
+  let wb : TFlat rs :=
+    .let_ (op2 (.cmp .ule i64 .bool hM64) (.var ivIdx0) (.var 3))
+      (.jnz (.var 0) wideBody
+        (.let_ (op2 (.cmp cmpOp i64 .bool hM64) (.var (ivIdx0 + 1)) (tArgShift 8 sp.bound))
+          (.jnz (.var 0)
+            (.jump (ts := pairSig 64 i32 ivIsSecond) 1
+              (mkPairTup 64 i32 ivIsSecond (.var (ivIdx0 + 2)) (.var (accIdx0 + 2))))
+            (.jump (ts := pairSig 64 i32 ivIsSecond) 2
+              (mkPairTup 64 i32 ivIsSecond (.var (ivIdx0 + 2)) (.var (accIdx0 + 2)))))))
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp i64 .bool hM64) initIv sp.bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub i64) (tArgShift 1 sp.bound) (tArgShift 1 initIv))
+          (.let_ (op2 (.cmp .uge i64 .bool hM64) (.var 0) (.imm 4#64))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub i64) (tArgShift 3 sp.bound) (.imm 4#64))
+                (.let_ (op2 (.add i64) (tArgShift 4 sp.baseArg) (.imm sp.baseDisp))
+                  (.group (sig := [pairSig 64 i32 ivIsSecond]) (.cons wb .nil)
+                    (.jump (ts := pairSig 64 i32 ivIsSecond) 0 (shiftTupAbove 0 5 initArgs)))))
+              (.jump (ts := pairSig 64 i32 ivIsSecond) 0 (shiftTupAbove 0 3 initArgs)))))
+        (.jump (ts := pairSig 64 i32 ivIsSecond) 1 (shiftTupAbove 0 1 initArgs)))
+  mkDoWhileTail2 64 i32 ivIsSecond sp.isLt sp.bound body innerK
+
+/-- Attempt `4×` exclusive prefix-sum unrolling on a 2-param `[i64, i32]` or `[i32, i64]` loop. -/
+@[expose] def unrollPrefixSum4Single (unrollN : Nat) (flsJumps0 : Nat) {rs : List Ty}
+    (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  if unrollN < 4 || unrollN > 64 || flsJumps0 > 0 then none
+  else
+    match ts0, k with
+    | [.bits 64, .bits 32], .jump (ts := [.bits 64, .bits 32]) 0 initArgs =>
+      match matchPrefixSum4Body false #[] body with
+      | some sp => some (mkPrefixSum4Wrapper false initArgs sp body)
+      | none => none
+    | [.bits 32, .bits 64], .jump (ts := [.bits 32, .bits 64]) 0 initArgs =>
+      match matchPrefixSum4Body true #[] body with
+      | some sp => some (mkPrefixSum4Wrapper true initArgs sp body)
+      | none => none
+    | _, _ => none
+
+/-! ## 4. General 2-Param Order-Preserving `4×` Counted Loop Unrolling (`unrollCounted2Single`) -/
+
+/-- Recognized loop bound for a 2-param counted loop. -/
+inductive Bound2
+  | b32 (isLt : Bool) (bnd : Arg K i32)
+  | b64 (isLt : Bool) (bnd : Arg K i64)
+
+/-- Verify straight-line true arm of a 2-param counted loop: total-pure `.let_`s, loads, stores,
+ending in a single `jump 0 (next0, next1)` stepping the IV by `+1`. -/
+@[expose] def checkTrueArm2 (is32 ivIsSecond : Bool) (tAcc : Ty) (env : Array Sym2)
+    {rs : List Ty} : TFlat rs → Bool
+  | .let_ op k =>
+    isTotalPureOp op.code &&
+      checkTrueArm2 is32 ivIsSecond tAcc (env ++ (evalSym2Op is32 ivIsSecond tAcc env op).toArray) k
+  | .load _ _ k => checkTrueArm2 is32 ivIsSecond tAcc (env.push .other) k
+  | .store _ _ k => checkTrueArm2 is32 ivIsSecond tAcc env k
+  | .jump (ts := ts) 0 args =>
+    let w := if is32 then 32 else 64
+    if h : ts = pairSig w tAcc ivIsSecond then
+      let ivA := getPairIv w tAcc ivIsSecond (h ▸ args)
+      matchInc1Sym2 is32 (argToSym2 is32 ivIsSecond tAcc env ivA)
+    else false
+  | _ => false
+
+/-- Match a 2-param counted loop body (`header + jnz cond trueArm falseArm`). -/
+@[expose] def matchCountedBody2 (is32 ivIsSecond : Bool) (tAcc : Ty) (env : Array Sym2)
+    {rs : List Ty} : TFlat rs → Option Bound2
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      matchCountedBody2 is32 ivIsSecond tAcc
+        (env ++ (evalSym2Op is32 ivIsSecond tAcc env op).toArray) k
+    else none
+  | .jnz c t _ =>
+    if checkTrueArm2 is32 ivIsSecond tAcc env t then
+      match argToSym2 is32 ivIsSecond tAcc env c with
+      | .cmpU32 isLt bnd => if is32 then some (.b32 isLt bnd) else none
+      | .cmpU64 isLt bnd => if !is32 then some (.b64 isLt bnd) else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- Build `u×`-unrolled 2-param loop body + bottom-tested scalar tail + shared exit. -/
+@[expose] def mkUnrollWrapper2 {rs : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecond isLt : Bool)
+    (initArgs : Tup (Arg K) (pairSig w tAcc ivIsSecond)) (bound : Arg K (.bits w))
+    (body : TFlat rs) (u : Nat) : TFlat rs :=
+  let hMw : (Ty.bits w).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if isLt then .ult else .ule
+  let t0 := if ivIsSecond then tAcc else .bits w
+  let t1 := if ivIsSecond then .bits w else tAcc
+  let ivIdx0 := pairIvIdx 0 ivIsSecond
+  let initIv := getPairIv w tAcc ivIsSecond initArgs
+  let stepBody := stripJnzTrue body
+  let chain : TFlat rs :=
+    .let_ (op1 (.copy t0) (.var 2))
+      (.let_ (op1 (.copy t1) (.var 2))
+        (shiftTFlat 2 7 (mkUnrollChain2 stepBody t0 t1 u)))
+  let wb : TFlat rs :=
+    -- At wb entry (depth 0): params (p0, p1) at (1, 0), limit at 2, GOuter shifted by 6.
+    .let_ (op2 (.cmp .ule (.bits w) .bool hMw) (.var ivIdx0) (.var 2))
+      (.jnz (.var 0) chain
+        (.let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) (.var (ivIdx0 + 1)) (tArgShift 7 bound))
+          (.jnz (.var 0)
+            (.jump (ts := [t0, t1]) 1 (.var 3, .var 2, ()))
+            (.jump (ts := [t0, t1]) 2 (.var 3, .var 2, ())))))
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initIv bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initIv))
+          (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w u)))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub (.bits w)) (tArgShift 3 bound) (.imm (BitVec.ofNat w u)))
+                (.group (sig := [pairSig w tAcc ivIsSecond]) (.cons wb .nil)
+                  (.jump (ts := pairSig w tAcc ivIsSecond) 0 (shiftTupAbove 0 4 initArgs))))
+              (.jump (ts := pairSig w tAcc ivIsSecond) 0 (shiftTupAbove 0 3 initArgs)))))
+        (.jump (ts := pairSig w tAcc ivIsSecond) 1 (shiftTupAbove 0 1 initArgs)))
+  mkDoWhileTail2 w tAcc ivIsSecond isLt bound body innerK
+
+/-- Try matching either param 0 or param 1 as the counted IV of a 2-param loop `[t0, t1]`. -/
+@[expose] def tryUnroll2Arms {rs : List Ty} (t0 t1 : Ty)
+    (initArgs : Tup (Arg K) [t0, t1]) (body : TFlat rs) (u : Nat) : Option (TFlat rs) :=
+  let arm0 : Option (TFlat rs) :=
+    match t0, initArgs with
+    | .bits 32, args =>
+      match matchCountedBody2 true false t1 #[] body with
+      | some (.b32 isLt bnd) => some (mkUnrollWrapper2 32 t1 false isLt args bnd body u)
+      | _ => none
+    | .bits 64, args =>
+      match matchCountedBody2 false false t1 #[] body with
+      | some (.b64 isLt bnd) => some (mkUnrollWrapper2 64 t1 false isLt args bnd body u)
+      | _ => none
+    | _, _ => none
+  match arm0 with
+  | some g => some g
+  | none =>
+    match t1, initArgs with
+    | .bits 32, args =>
+      match matchCountedBody2 true true t0 #[] body with
+      | some (.b32 isLt bnd) => some (mkUnrollWrapper2 32 t0 true isLt args bnd body u)
+      | _ => none
+    | .bits 64, args =>
+      match matchCountedBody2 false true t0 #[] body with
+      | some (.b64 isLt bnd) => some (mkUnrollWrapper2 64 t0 true isLt args bnd body u)
+      | _ => none
+    | _, _ => none
+
+/-- True iff `[t0, t1]` is an eligible 2-param loop signature (`!hasSt`: any scalar pair;
+`hasSt`: mixed `[i64, i32]` / `[i32, i64]` prefix-sum shape, disjoint from `CopyWiden`). -/
+@[expose] def isEligibleSig2 (hasSt : Bool) (t0 t1 : Ty) : Bool :=
+  if hasSt then
+    (t0 == i64 && t1 == i32) || (t0 == i32 && t1 == i64)
+  else
+    let isScalar (t : Ty) : Bool := t == .bool || t == i32 || t == i64
+    isScalar t0 && isScalar t1
+
+/-- Attempt 2-param counted loop `4×` unrolling (first specialized `u32` membership scan, then
+general order-preserving `4×` unrolling for read-only reductions and `[i64, i32]` prefix sums). -/
+@[expose] def unrollCounted2Single (unrollN sz loops jnz flsJ0 : Nat)
+    (hasSt hasInd : Bool) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  if unrollN < 2 || unrollN > 64 || loops > 0 || jnz > 0 || flsJ0 > 0 ||
+      (hasSt && hasInd) || sz > 16 then none
+  else
+    let spec? :=
+      if !hasSt then unrollScan4Single unrollN flsJ0 ts0 body k
+      else unrollPrefixSum4Single unrollN flsJ0 ts0 body k
+    match spec? with
+    | some g => some g
+    | none =>
+      let u := min unrollN 4
+      if u < 2 then none
+      else
+        match ts0, k with
+        | [t0, t1], .jump (ts := [t0', t1']) 0 initArgs =>
+          if h : t0' = t0 ∧ t1' = t1 then
+            if isEligibleSig2 hasSt t0 t1 then
+              have hEq : [t0', t1'] = [t0, t1] := by rw [h.1, h.2]
+              tryUnroll2Arms t0 t1 (hEq ▸ initArgs) body u
+            else none
+          else none
+        | _, _ => none
+
+end ZeroPeelUnroll2
+
 end LeanQbe.T

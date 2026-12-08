@@ -42,8 +42,11 @@ public import LeanQbe.T.CopyLemmas
 public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.CopyWidenLemmas
 public import LeanQbe.T.CopyWidenLemmas0
+public import LeanQbe.T.CopyWidenLemmas0b
 public import LeanQbe.T.CopyWidenLemmas1
 public import LeanQbe.T.CopyWidenLemmas2
+public import LeanQbe.T.CopyWidenLemmas3
+public import LeanQbe.T.CopyWidenLemmas3b
 public import LeanQbe.T.Dce
 public import LeanQbe.T.DceLemmas
 public import LeanQbe.T.DceParam
@@ -582,6 +585,10 @@ public import LeanQbe.T.ZeroPeelLemmas4
 public import LeanQbe.T.ZeroPeelLemmas4a
 public import LeanQbe.T.ZeroPeelLemmasBase
 public import LeanQbe.T.ZeroPeelPrefixLemmas
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas0
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas1
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas2
 
 set_option autoImplicit false
 

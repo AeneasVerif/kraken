@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.ZeroPeelLemmas4a
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import Kraken.Mem
@@ -114,7 +115,11 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
      (∃ (initArg bnd : Arg K i64) (isLt : Bool),
         ts0 = [i64] ∧ k = .jump (ts := [i64]) 0 (initArg, ()) ∧
         matchCountedBody false #[] body = some (.b64 isLt bnd) ∧
-        res = mkUnrollWrapper 64 isLt initArg bnd body u)) := by
+        res = mkUnrollWrapper 64 isLt initArg bnd body u) ∨
+     ZeroPeelUnroll2.unrollCounted2Single unrollN (zpSize (stripJnzTrue body))
+       (zpLoops (stripJnzTrue body)) (zpJnz (stripJnzTrue body))
+       (zpJumps 0 (stripJnzFalse body)) (hasStore (stripJnzTrue body))
+       (hasIndirectStore (stripJnzTrue body)) ts0 body k = some res) := by
   dsimp only [unrollCountedSingle] at hu
   by_cases h1 : (unrollN < 2 || unrollN > 64) = true
   · rw [ite_eq_left h1] at hu; cases hu
@@ -139,67 +144,24 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
       have h64 : zpSize (stripJnzTrue body) ≤ 64 := by
         cases hS : hasStore (stripJnzTrue body) <;> simp_all [unrollPureMaxSize] <;> omega
       refine ⟨h1.1, h1.2, by omega, by omega, h2.2, h64, hu2, hu4, ?_⟩
-      rcases ts0 with _ | ⟨t0, _ | _⟩
-      · cases hu
-      · cases t0 with
-        | bits w =>
-          by_cases hw32 : w = 32
-          · subst hw32
-            cases k with
-            | jump j args =>
-              rename_i tsJ
-              rcases tsJ with _ | ⟨tj, _ | _⟩
-              · cases hu
-              · cases tj with
-                | bits wj =>
-                  by_cases hwj : wj = 32
-                  · subst hwj
-                    by_cases hj0 : j = 0
-                    · subst hj0; rcases args with ⟨initArg, ⟨⟩⟩
-                      cases hm : matchCountedBody true #[] body with
-                      | none => simp [hm] at hu
-                      | some fb =>
-                        cases fb with
-                        | b64 _ _ => simp [hm] at hu
-                        | b32 isLt bnd =>
-                          simp [hm] at hu; subst hu
-                          exact Or.inl ⟨initArg, bnd, isLt, rfl, rfl, rfl, by simp⟩
-                    · cases j <;> simp_all
-                  · simp [hwj] at hu
-                | bool | float _ | pair _ _ => cases hu
-              · simp at hu
-            | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _
-            | exit _ _ | hlt | group _ _ => cases hu
-          · by_cases hw64 : w = 64
-            · subst hw64
-              cases k with
-              | jump j args =>
-                rename_i tsJ
-                rcases tsJ with _ | ⟨tj, _ | _⟩
-                · cases hu
-                · cases tj with
-                  | bits wj =>
-                    by_cases hwj : wj = 64
-                    · subst hwj
-                      by_cases hj0 : j = 0
-                      · subst hj0; rcases args with ⟨initArg, ⟨⟩⟩
-                        cases hm : matchCountedBody false #[] body with
-                        | none => simp [hm] at hu
-                        | some fb =>
-                          cases fb with
-                          | b32 _ _ => simp [hm] at hu
-                          | b64 isLt bnd =>
-                            simp [hm] at hu; subst hu
-                            exact Or.inr ⟨initArg, bnd, isLt, rfl, rfl, rfl, by simp⟩
-                      · cases j <;> simp_all
-                    · simp [hwj] at hu
-                  | bool | float _ | pair _ _ => cases hu
-                · simp at hu
-              | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _
-              | exit _ _ | hlt | group _ _ => cases hu
-            · simp [hw32, hw64] at hu
-        | bool | float _ | pair _ _ => cases hu
-      · cases k <;> simp at hu
+      split at hu
+      · next initArg =>
+        cases hm : matchCountedBody true #[] body with
+        | none => rw [hm] at hu; cases hu
+        | some fb =>
+          rw [hm] at hu
+          cases fb with
+          | b64 _ _ => cases hu
+          | b32 isLt bnd => cases hu; exact Or.inl ⟨initArg, bnd, isLt, rfl, rfl, rfl, rfl⟩
+      · next initArg =>
+        cases hm : matchCountedBody false #[] body with
+        | none => rw [hm] at hu; cases hu
+        | some fb =>
+          rw [hm] at hu
+          cases fb with
+          | b32 _ _ => cases hu
+          | b64 isLt bnd => cases hu; exact Or.inr (Or.inl ⟨initArg, bnd, isLt, rfl, rfl, rfl, rfl⟩)
+      · exact Or.inr (Or.inr hu)
 
 private theorem wfCheck_mkUnrollWrapper {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {w : Nat} {isLt : Bool} {initArg bnd : Arg K (.bits w)}
@@ -335,9 +297,13 @@ public theorem unrollCountedSingle_wf {unrollN : Nat} {rs ts0 : List Ty}
     exact wfCheck_mkUnrollWrapper hwf1 hInitWf hBndWf
       (wfCheck_mkUnrollChain step (.bits w) hStep1 u)
   rcases hCase with ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩ |
-      ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩
+      ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩ | hu2
   · exact checkCase true 32 rfl initArg bnd isLt _ hwf.1 rfl hm
   · exact checkCase false 64 rfl initArg bnd isLt _ hwf.1 rfl hm
+  · exact ZeroPeelUnroll2.unrollCounted2Single_wf
+      (by
+        rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true]
+        exact hwf) hu2
 
 private theorem constUnrollSingle_eq_some {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
     {rs ts0 : List Ty} {body k res : TFlat rs}
@@ -1019,6 +985,12 @@ private theorem unrollCountedSingle_wp_case {Γ : Env} {rs : List Ty} {Q : Post 
   intro JLoop' JDoWhile JExit JUnr i' m' hStep' hSum hJL hDone
   exact hChainWp hdBnd hStep' i' m' hSum hJL hDone
 
+private theorem stripJnzFalse_unroll2_eq {rs : List Ty} :
+    (t : TFlat rs) → ZeroPeelUnroll2.stripJnzFalse t = ZeroPeel.stripJnzFalse t
+  | .let_ op k => congrArg (TFlat.let_ op) (stripJnzFalse_unroll2_eq k)
+  | .jnz _ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .jump _ _
+  | .ret _ | .exit _ _ | .hlt | .group _ _ => rfl
+
 public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}
     {GOuter : List Ty} {DOuter : List (List Ty)}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -1037,7 +1009,7 @@ public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs
   let k' := u - 1
   have hkEq : k' + 1 = u := by dsimp only [k', u]; omega
   rcases hCase with ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩ |
-      ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩
+      ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩ | hu2p
   · refine unrollCountedSingle_wp_case hCtxV true rfl hu2 hu4 hFlsJ0
       (matchCountedBody_checkTrueArm body hm) hwf.2 ?_ ?_ ?_ ?_ hwp
     · exact (matchCountedBody_wf (GOuter := GOuter) (D := [[i32]] ++ DOuter)
@@ -1068,6 +1040,8 @@ public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs
       rw [← hkEq]
       exact mkUnrollChain_succ_wp hm hdBnd hStepLoop hDone k' i' m' (Nat.le_refl _)
         (by dsimp only [bvToNatW]; rw [hkEq]; exact hSum) hJL
+  · exact ZeroPeelUnroll2.unrollCounted2Single_wp hCtxV hwf.1 hwf.2
+      (by rw [stripJnzFalse_unroll2_eq]) hu2p hwp
 
 private theorem callsOk_letBindTup {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {cont : TFlat rs} (hCont : PassFlatKit.callsOkTF allowed exits cont) :
@@ -1103,7 +1077,10 @@ public theorem unrollCountedSingle_callsOk {allowed : List SigEntry} {exits : Li
       PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump, and_true]
     exact callsOk_shiftTFlat 1 6 _ (callsOk_mkUnrollChain _ (.bits w) hStep u)
   rcases hCase with ⟨initArg, bnd, isLt, rfl, rfl, _, rfl⟩ |
-      ⟨initArg, bnd, isLt, rfl, rfl, _, rfl⟩ <;> exact hWrap _ _ _ _ _
+      ⟨initArg, bnd, isLt, rfl, rfl, _, rfl⟩ | hu2p
+  · exact hWrap _ _ _ _ _
+  · exact hWrap _ _ _ _ _
+  · exact ZeroPeelUnroll2.unrollCounted2Single_callsOk hb hu2p
 
 private theorem mkConstUnrollChain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}

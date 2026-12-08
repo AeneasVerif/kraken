@@ -259,7 +259,7 @@ end
 #guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy2U64)) == 2
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy2U64)) == 2
 #guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy2U64)) == 0
-#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy2U64)) == 6
+#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy2U64)) == 10
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } copy2U64) == true
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := false } copy2U64) == true
 
@@ -268,7 +268,7 @@ end
 #guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy4Arisca)) == 4
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy4Arisca)) == 2
 #guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy4Arisca)) == 0
-#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy4Arisca)) == 10
+#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc copy4Arisca)) == 17
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } copy4Arisca) == true
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := false } copy4Arisca) == true
 
