@@ -20,8 +20,6 @@ Proves:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
@@ -29,7 +27,7 @@ open LeanQbe.T
 /-! ## 1. Label Preservation of `pairDirs` -/
 
 /-- Extract the label name if a directive is `.label l`. -/
-def dirLabelOf? : Directive → Option String
+@[expose] public def dirLabelOf? : Directive → Option String
   | .label l => some l
   | _ => none
 
@@ -69,14 +67,14 @@ private theorem chunkList_filterMap_label (cs : List PairChunk) :
         filterMap_dirLabel_nil_of_instrs (fun d hd => (horig d hd).1),
         filterMap_dirLabel_nil_of_instrs hout, List.nil_append, ih]
 
-theorem pairDirs_filterMap_label (ds : List Directive) :
+public theorem pairDirs_filterMap_label (ds : List Directive) :
     (pairDirs ds).filterMap dirLabelOf? = ds.filterMap dirLabelOf? := by
   rw [← pairChunks_paired ds]
   have h1 := chunkList_filterMap_label (pairChunks ds)
   rw [pairChunks_orig ds] at h1
   exact h1
 
-theorem label_mem_pairDirs_iff (ds : List Directive) (l : String) :
+public theorem label_mem_pairDirs_iff (ds : List Directive) (l : String) :
     Kraken.Directive.label l ∈ pairDirs ds ↔ Kraken.Directive.label l ∈ ds := by
   have h1 : Kraken.Directive.label l ∈ pairDirs ds ↔
       l ∈ (pairDirs ds).filterMap dirLabelOf? := by
@@ -167,7 +165,7 @@ private theorem filterMap_dirLabel_le1 {xs : List Directive} {l : String}
       dsimp only [List.filterMap_cons, dirLabelOf?]
       exact ih fun i j hi hj => Nat.succ.inj (hu (i + 1) (j + 1) hi hj)
 
-theorem pairDirs_labelsUnique (ds : List Directive)
+public theorem pairDirs_labelsUnique (ds : List Directive)
     (hu : ∀ (i j : Nat) (l : String), ds[i]? = some (Kraken.Directive.label l) →
       ds[j]? = some (Kraken.Directive.label l) → i = j) :
     ∀ (i j : Nat) (l : String), (pairDirs ds)[i]? = some (Kraken.Directive.label l) →
@@ -182,7 +180,7 @@ theorem pairDirs_labelsUnique (ds : List Directive)
 
 /-! ## 2. PC-Independent Pure Instructions (`isPureDir` / `isPureDir_all_iff`) -/
 
-theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
+public theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) :
     (letI := L1; e.interp! p1) = (letI := L2; e.interp! p2) := by
   induction e with
@@ -203,11 +201,11 @@ theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e 
     simp only [ConstExpr.interp!, iha h]
   | label _ | before_current_instruction | after_current_instruction => cases h
 
-theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
+public theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
   isPureCE_interp_labels L L h p1 p2
 
-theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
+public theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
     (h : isPureExtOrImm e = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
     (letI := L1; e.interp (w := w) regs p1) = (letI := L2; e.interp (w := w) regs p2) := by
   cases e with
@@ -339,7 +337,7 @@ private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLi
   | addr a => exact addrExpr_interpLoad_congr_labels L1 L2 he s p1 p2 hr
   | lit l => exact literal_interpLoad_congr_labels L1 L2 he s p1 p2 hr
 
-theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
+public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
     (s : MachineData) (p1 p2 : Std.Rco Int64)
     (next1 next2 : MachineData → Effects)
     (jmp1 jmp2 : Int64 → MachineData → Effects)
@@ -402,7 +400,7 @@ theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDi
     | _ =>
       exact hnext _
 
-theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
+public theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
     (s : MachineData) (p1 p2 : Std.Rco Int64)
     (next1 next2 : MachineData → Effects)
     (jmp1 jmp2 : Int64 → MachineData → Effects)
@@ -422,7 +420,7 @@ private theorem isPureUnindexedAddr_pure {a : AddrExpr} (h : isPureUnindexedAddr
     rcases ia with ⟨imm, idx⟩
     cases imm <;> cases idx <;> first | rfl | cases h
 
-theorem isPurePairMem_isPureDir {d : Directive} (h : isPurePairMem d = true) :
+public theorem isPurePairMem_isPureDir {d : Directive} (h : isPurePairMem d = true) :
     isPureDir d = true := by
   cases d with
   | instr ins =>
@@ -436,7 +434,7 @@ theorem isPurePairMem_isPureDir {d : Directive} (h : isPurePairMem d = true) :
     | _ => cases h
   | _ => cases h
 
-theorem selfOrrStep_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+public theorem selfOrrStep_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
     isPureDir d1 = true ∧ isPureDir d2 = true := by
   cases d1 with
   | instr ins =>
@@ -503,7 +501,7 @@ theorem selfOrrStep_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = s
       | _ => cases h
   | _ => cases h
 
-theorem selfOrrStep_dp_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+public theorem selfOrrStep_dp_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
     isPureDir dp = true := by
   cases d1 with
   | instr ins =>
@@ -667,8 +665,9 @@ private theorem mkSelfMov32_after_set [Labels] (d : XReg) (s : MachineData) (v :
       p2 next jmp2).All post ↔
       (next { s with
         regs := s.regs.setXReg d (UInt64.ofBitVec ((v.setWidth 32).zeroExtend 64)) }).All post := by
-  simp [mkSelfMov32, _root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-    MachineData.setRegOrZr, Effects.All]
+  dsimp only [mkSelfMov32, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ShiftRegExpr.interp, MachineData.setRegOrZr]
+  simp [Effects.All]
 
 private theorem mkSelfMov32_after_upper32_zero [Labels] (d : XReg) (s : MachineData)
     (v : BitVec 64) (hv : (v.setWidth 32).zeroExtend 64 = v)
@@ -686,8 +685,9 @@ private theorem mkSelfUbfm64_after_set [Labels] (d : XReg) (imms : Nat) (s : Mac
       p2 next jmp2).All post ↔
       (next { s with
         regs := s.regs.setXReg d (UInt64.ofBitVec (evalUBFM (w := .W64) v 0 imms)) }).All post := by
-  simp [mkSelfUbfm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+  dsimp only [mkSelfUbfm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+  simp [Effects.All]
 
 private theorem mkSelfUbfm64_after_load [Labels] (d : XReg) (imms : Nat) (h63 : imms ≤ 63)
     {k : Nat} (hk : k ≤ imms + 1) (s : MachineData) (v : BitVec k)
@@ -996,7 +996,7 @@ private theorem selfOrrStep_movz_ubfm_effects_iff [Labels] (d : XReg) (imm : Int
   dsimp only [v1]; simp only [BitVec.shiftLeft_zero, BitVec.toNat_and]
   exact Nat.lt_of_le_of_lt Nat.and_le_left (hnat ▸ hltN)
 
-theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp)
+public theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp)
     [Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1039,9 +1039,9 @@ theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 =
         simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
         rename_i d imm hcond; rcases hcond with ⟨h0, hlt, hmov⟩; cases h
         rw [(isSelfMov32Reg_props hmov).1]
-        simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-          MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, RegWidth.bits, MemWidth.bits,
-          Effects.All]
+        dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
+          MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, RegWidth.bits, MemWidth.bits]
+        simp only [Effects.All]
         exact mkSelfMov32_after_upper32_zero d s _ (and64_imm_upper32_zero _ h0 hlt)
           p2 next jmp2 post
       | UBFM dst rn immr imms =>
@@ -1050,8 +1050,9 @@ theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 =
         split at h
         · rename_i hcond; rcases hcond with ⟨hle, h63, h32, hmov⟩; cases h
           rw [(isSelfMov32Reg_props hmov).1]
-          simp only [_root_.Directive.interp, Instr.interp, Operation.interp,
-            MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+          dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp,
+            MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+          simp only [Effects.All]
           exact mkSelfMov32_after_upper32_zero d s _ (ubfm64_extract_upper32_zero _ hle h63 h32)
             p2 next jmp2 post
         · split at h <;> try (cases h; done)

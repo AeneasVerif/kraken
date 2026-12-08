@@ -18,8 +18,6 @@ corollaries.
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 namespace AddrRangeOpt
@@ -518,10 +516,10 @@ private theorem mapARVal_recordAddProv (vs' : List ((t : Ty) × Val t)) {n : Nat
         try rfl
   · cases a.arProv.addr? with
     | none => simp [ho, hd, mapAddrDef]
-    | some ad1 => cases ad1 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+    | some ad1 => cases ad1 <;> rfl
   · cases b.arProv.addr? with
     | none => simp [ho, hd, mapAddrDef]
-    | some ad2 => cases ad2 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+    | some ad2 => cases ad2 <;> rfl
   · rfl
 
 private theorem mapARVal_recordSubProv (vs' : List ((t : Ty) × Val t)) {n : Nat}
@@ -557,7 +555,7 @@ private theorem mapARVal_recordSubProv (vs' : List ((t : Ty) × Val t)) {n : Nat
         try rfl
   · cases a.arProv.addr? with
     | none => simp [ho, hd, mapAddrDef]
-    | some ad1 => cases ad1 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+    | some ad1 => cases ad1 <;> rfl
   · rfl
   · rfl
 
@@ -1642,14 +1640,14 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
         cases st with
         | addrShl _ isSub base inv iv ivD sh hsh disp =>
           have hs := tryAddrReassocOne_sound hV.2.2.2 hra hrb hst_m
-          simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+          dsimp only [OpCode.wp, Ty.hasFloat, vals, lift2] at hw
           rw [← hcomm, ← hs.2] at hw
           exact applyARStep_addrShl_wp Γ₀ Q X m hV isSub hsh disp plan.foldDisp
             hst_wf.1 hst_wf.2.1 hst_wf.2.2 fun _ _ vRes hv hN hI hO hV' => by
               rw [hN, hI, hO]; exact ih (vRes, ()) hV' (hv ▸ hw)
         | addrPlain _ isSub base inv iv invD ivD disp =>
           have hs := tryAddrReassocOne_sound hV.2.2.2 hra hrb hst_m
-          simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+          dsimp only [OpCode.wp, Ty.hasFloat, vals, lift2] at hw
           rw [← hcomm, ← hs.2] at hw
           exact applyARStep_addrPlain_wp Γ₀ Q X m hV isSub disp plan.foldDisp
             hst_wf.1 hst_wf.2.1 hst_wf.2.2 fun _ _ vRes hv hN hI hO hV' => by
@@ -1668,7 +1666,7 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
         intro a₁ b₁ a₁' b₁' st ha₁ hb₁ hra hrb hst hcomm
         have hst_wf := tryAddrSameDispOne_wf ha₁ hb₁ hst
         have hst_m := tryAddrSameDispOne_mapARArg vs' hst
-        simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+        dsimp only [OpCode.wp, Ty.hasFloat, vals, lift2] at hw
         cases st with
         | addrAddDisp _ base scaled outD disp =>
           have hs := tryAddrSameDispOne_sound hV.2.2.2 hra hrb hst_m
@@ -1724,7 +1722,7 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
       rcases hrel with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       have ha1 := ((Bool.and_eq_true _ _).mp harArgs).1
       have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp harArgs).2).1
-      simp only [OpCode.wp, vals, lift2] at hw
+      dsimp only [OpCode.wp, vals, lift2] at hw
       dsimp only [Op.arStep, resolveEnvArgs]
       cases hfalse : ((resolveEnvArg inVD inVE a).arOut.imm? == some false ||
           (resolveEnvArg inVD inVE b).arOut.imm? == some false) with
@@ -1780,7 +1778,7 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
               rw [evalKArgs_tupArOut]
               dsimp only [Op.wp, resolveEnvArgs, mapARArgs]
               rw [(TRel.cons ha (.cons hb .nil)).arOut_vals hV.2.2.2]
-              simp only [OpCode.wp, vals, lift2]
+              dsimp only [OpCode.wp, vals, lift2]
               have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (av.val && bv.val, ()) hV
               dsimp only [pushTypes, List.length_cons, List.length_nil] at hfr ⊢
               rw [hlen]
@@ -1839,7 +1837,7 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
       rcases hrel with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       have ha1 := ((Bool.and_eq_true _ _).mp harArgs).1
       have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp harArgs).2).1
-      simp only [OpCode.wp, vals, lift2] at hw
+      dsimp only [OpCode.wp, vals, lift2] at hw
       dsimp only [Op.arStep, resolveEnvArgs]
       cases htrue : ((resolveEnvArg inVD inVE a).arOut.imm? == some true ||
           (resolveEnvArg inVD inVE b).arOut.imm? == some true) with
@@ -1895,7 +1893,7 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
               rw [evalKArgs_tupArOut]
               dsimp only [Op.wp, resolveEnvArgs, mapARArgs]
               rw [(TRel.cons ha (.cons hb .nil)).arOut_vals hV.2.2.2]
-              simp only [OpCode.wp, vals, lift2]
+              dsimp only [OpCode.wp, vals, lift2]
               have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (av.val || bv.val, ()) hV
               dsimp only [pushTypes, List.length_cons, List.length_nil] at hfr ⊢
               rw [hlen]
@@ -2156,7 +2154,7 @@ termination_by _ tb => sizeOf tb
 end
 
 /-- `AddrRangeOpt.addrRangeOptFlatWith` refines `Func.spec` on `denoteFunc`. -/
-theorem addrRangeOptFlatWith_spec (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+public theorem addrRangeOptFlatWith_spec (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true)
     {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ (denoteFunc (as := as) tf) xs m Q X) :
@@ -2170,13 +2168,13 @@ theorem addrRangeOptFlatWith_spec (foldDisp : Bool) {as rs : List Ty} (tf : TFla
       (fun _ _ _ hlk => by cases hlk) hwf m h
 
 /-- `AddrRangeOpt.addrRangeOptFlatWith` preserves `Func.Wf` on `denoteFunc`. -/
-theorem addrRangeOptFlatWith_wf (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs) :
+public theorem addrRangeOptFlatWith_wf (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs) :
     (denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf)).Wf :=
   Func.wf_of_denote _ rfl
 
 /-- `denoteFunc (addrRangeOptFlatWith foldDisp as tf) =
 Func.addrRangeOptWith foldDisp (denoteFunc tf)` under `wfCheck = true`. -/
-theorem denoteFunc_addrRangeOptFlatWith (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+public theorem denoteFunc_addrRangeOptFlatWith (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf) =
       Func.addrRangeOptWith foldDisp (denoteFunc (as := as) tf) := by
@@ -2186,7 +2184,7 @@ theorem denoteFunc_addrRangeOptFlatWith (foldDisp : Bool) {as rs : List Ty} (tf 
 
 /-- `addrRangeOptFlatWith foldDisp as tf =
 reifyFunc (Func.addrRangeOptWith foldDisp (denoteFunc tf))` under `wfCheck = true`. -/
-theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+public theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     addrRangeOptFlatWith foldDisp as tf =
       reifyFunc (Func.addrRangeOptWith foldDisp (denoteFunc (as := as) tf)) := by
@@ -2194,7 +2192,7 @@ theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat 
     reifyFunc_denoteFunc_eq _ (addrRangeOptFlatWith_wfCheck foldDisp tf hwf)]
 
 /-- `AddrRangeOpt.addrRangeOptFlat` refines `Func.spec` on `denoteFunc`. -/
-theorem addrRangeOptFlat_spec {as rs : List Ty} (tf : TFlat rs)
+public theorem addrRangeOptFlat_spec {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true)
     {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ (denoteFunc (as := as) tf) xs m Q X) :
@@ -2202,13 +2200,13 @@ theorem addrRangeOptFlat_spec {as rs : List Ty} (tf : TFlat rs)
   addrRangeOptFlatWith_spec false tf hwf h
 
 /-- `AddrRangeOpt.addrRangeOptFlat` preserves `Func.Wf` on `denoteFunc`. -/
-theorem addrRangeOptFlat_wf {as rs : List Ty} (tf : TFlat rs) :
+public theorem addrRangeOptFlat_wf {as rs : List Ty} (tf : TFlat rs) :
     (denoteFunc (as := as) (addrRangeOptFlat as tf)).Wf :=
   Func.wf_of_denote _ rfl
 
 /-- `denoteFunc (addrRangeOptFlat as tf) = Func.addrRangeOpt (denoteFunc tf)`
 under `wfCheck = true`. -/
-theorem denoteFunc_addrRangeOptFlat {as rs : List Ty} (tf : TFlat rs)
+public theorem denoteFunc_addrRangeOptFlat {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (addrRangeOptFlat as tf) =
       Func.addrRangeOpt (denoteFunc (as := as) tf) :=
@@ -2216,18 +2214,18 @@ theorem denoteFunc_addrRangeOptFlat {as rs : List Ty} (tf : TFlat rs)
 
 /-- `addrRangeOptFlat as tf = reifyFunc (Func.addrRangeOpt (denoteFunc tf))`
 under `wfCheck = true`. -/
-theorem addrRangeOptFlat_eq {as rs : List Ty} (tf : TFlat rs)
+public theorem addrRangeOptFlat_eq {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     addrRangeOptFlat as tf = reifyFunc (Func.addrRangeOpt (denoteFunc (as := as) tf)) :=
   addrRangeOptFlatWith_eq false tf hwf
 
 /-- `addrRangeOptFlatFn` preserves `wfCheck`. -/
-theorem addrRangeOptFlatFn_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true) :
+public theorem addrRangeOptFlatFn_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true) :
     (addrRangeOptFlatFn f).wfCheck = true :=
   addrRangeOptFlat_wfCheck f.body hwf
 
 /-- `(addrRangeOptFlatFn f).toFn = ⟨f.name, f.as, f.rs, Func.addrRangeOpt f.toFn.body⟩`. -/
-theorem addrRangeOptFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
+public theorem addrRangeOptFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
     (addrRangeOptFlatFn f).toFn = ⟨f.name, f.as, f.rs, Func.addrRangeOpt f.toFn.body⟩ := by
   dsimp only [addrRangeOptFlatFn, TFlatFn.toFn]
   exact congrArg (Fn.mk f.name f.as f.rs) (denoteFunc_addrRangeOptFlat f.body hwf)
@@ -2235,7 +2233,7 @@ theorem addrRangeOptFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
 end AddrRangeOpt
 
 /-- `Func.addrRangeOptWith` preserves well-formedness. -/
-theorem Func.addrRangeOptWith_wf (foldDisp : Bool) {as rs : List Ty} {f : Func as rs}
+public theorem Func.addrRangeOptWith_wf (foldDisp : Bool) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) : (Func.addrRangeOptWith foldDisp f).Wf := by
   dsimp only [Func.addrRangeOptWith]
   split
@@ -2243,7 +2241,7 @@ theorem Func.addrRangeOptWith_wf (foldDisp : Bool) {as rs : List Ty} {f : Func a
   · exact hf
 
 /-- `Func.addrRangeOptWith` refines function contracts. -/
-theorem Func.addrRangeOptWith_spec (foldDisp : Bool) {as rs : List Ty} {f : Func as rs}
+public theorem Func.addrRangeOptWith_spec (foldDisp : Bool) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.addrRangeOptWith foldDisp f) xs m Q X := by
   dsimp only [Func.addrRangeOptWith]
@@ -2260,12 +2258,12 @@ theorem Func.addrRangeOptWith_spec (foldDisp : Bool) {as rs : List Ty} {f : Func
     exact hsp
 
 /-- `Func.addrRangeOpt` preserves relational well-formedness. -/
-theorem Func.addrRangeOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+public theorem Func.addrRangeOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.addrRangeOpt f).Wf :=
   Func.addrRangeOptWith_wf false hf
 
 /-- `Func.addrRangeOpt` refines function contracts. -/
-theorem Func.addrRangeOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+public theorem Func.addrRangeOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.addrRangeOpt f) xs m Q X :=
   Func.addrRangeOptWith_spec false hf h

@@ -13,13 +13,11 @@ Shared non-flag post-Part-2 proofs unifying scratch and non-scratch specs:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
 
-theorem armMulHi_spec {h : Host} {k : Nat} {isSigned : Bool} {n : Nat}
+public theorem armMulHi_spec {h : Host} {k : Nat} {isSigned : Bool} {n : Nat}
     {pa pb : PArg Reg Empty ArmCond (.bits n)} {rd : Reg} {c : List Directive} {clob : FlagMask}
     {va vb : BitVec n} {s : MachineData} {post : MachineState → Prop}
     (hc_in : armMulHi isSigned n pa pb rd = some (c, clob))
@@ -119,14 +117,14 @@ theorem armMulHi_spec {h : Host} {k : Nat} {isSigned : Bool} {n : Nat}
             ⟨fun e => hr (e ▸ List.mem_cons_self), fun hm => hr (List.mem_cons_of_mem _ hm)⟩
           rw [get_wr_of_ne s₂ dhi _ r hr'.1]; exact hfr₂.1 r hr'.2
 
-theorem armMulHi_noLab {isSigned : Bool} {n : Nat} {pa pb : PArg Reg Empty ArmCond (.bits n)}
+public theorem armMulHi_noLab {isSigned : Bool} {n : Nat} {pa pb : PArg Reg Empty ArmCond (.bits n)}
     {rd : Reg} {c : List Directive} {clob : FlagMask}
     (hc : armMulHi isSigned n pa pb rd = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab hc l
 
 
-theorem setWidth64_of_zext {m n : Nat} (hle : m ≤ n) (va : BitVec m) :
+public theorem setWidth64_of_zext {m n : Nat} (hle : m ≤ n) (va : BitVec m) :
     va.setWidth 64 = (va.setWidth n).setWidth 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
@@ -135,7 +133,7 @@ theorem setWidth64_of_zext {m n : Nat} (hle : m ≤ n) (va : BitVec m) :
   · have him : ¬ (i < m) := fun h => hin (Nat.lt_of_lt_of_le h hle)
     simp [hin, BitVec.getLsbD_of_ge va i (Nat.le_of_not_lt him)]
 
-theorem armSetcc_zext (_ : armGpr.zeroExtSetcc = true) {h : Host} {k : Nat}
+public theorem armSetcc_zext (_ : armGpr.zeroExtSetcc = true) {h : Host} {k : Nat}
     {rd : Reg} {c : ArmCond} {s : MachineData} {post : MachineState → Prop}
     (_ : rd ∉ armScratch) :
     armMach.FallsTo armCondReads h k (armGpr.setcc rd c) (rd :: armScratch) [] FlagMask.none s
@@ -164,7 +162,7 @@ theorem armSetcc_zext (_ : armGpr.zeroExtSetcc = true) {h : Host} {k : Nat}
       simp only [get_reg]
       exact congrArg UInt64.toBitVec (Reg64s.getXReg_setXReg_of_ne s.regs .X16 xr _ hx)
 
-theorem armTestOp_zext (_ : armGpr.zeroExtBoolCmp = true) {h : Host} {k w : Nat} {neg : Bool}
+public theorem armTestOp_zext (_ : armGpr.zeroExtBoolCmp = true) {h : Host} {k w : Nat} {neg : Bool}
     {pa pb : PArg Reg Empty ArmCond (.bits w)} {rd : Reg} {c : List Directive} {clob : FlagMask}
     {va vb : BitVec w} {s : MachineData} {post : MachineState → Prop}
     (hc : armGpr.testOp w neg pa pb (.gpr rd) = some (c, clob))
@@ -181,7 +179,7 @@ theorem armTestOp_zext (_ : armGpr.zeroExtBoolCmp = true) {h : Host} {k w : Nat}
   exact ⟨⟨habi rd rfl, hdm⟩, by simpa using hfr⟩
 
 
-theorem armWrDst_scr_of_eq [Host] {c : List Directive} {n : Nat} (hn : n ≤ 64)
+public theorem armWrDst_scr_of_eq [Host] {c : List Directive} {n : Nat} (hn : n ≤ 64)
     (d : XReg) (hdS : XRegOrSp.reg d ∉ armScratch) {scr : List (Reg × BitVec 64)}
     {s : MachineData} {val64 : BitVec 64} {target : BitVec n}
     (hscr : ScrOk armMach armScratch scr s)
@@ -200,7 +198,7 @@ theorem armWrDst_scr_of_eq [Host] {c : List Directive} {n : Nat} (hn : n ≤ 64)
       simpa [get_wr_same] using hvalZ hn32, rfl, frame_wr d _ List.mem_cons_self maskNone,
       scrOk_wr_nonScr hscr hdS⟩
 
-theorem armZextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
+public theorem armZextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
     (d : XReg) (hdS : XRegOrSp.reg d ∉ armScratch) {scr : List (Reg × BitVec 64)}
     {va : BitVec m} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : armZextOpIns m n pa d = some (c, clob))
@@ -266,7 +264,7 @@ theorem armZextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits 
         subst hn64'
         exact fin0 (armMovRegDir_wp .W64 d rx s) (by simpa [BitVec.setWidth_eq] using hrx)
 
-theorem armOfBoolOp_scr_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond .bool)
+public theorem armOfBoolOp_scr_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond .bool)
     (d : XReg) (hdS : XRegOrSp.reg d ∉ armScratch) {scr : List (Reg × BitVec 64)}
     {b : Bool} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : armOfBoolOpIns n pa d = some (c, clob))
@@ -321,7 +319,7 @@ theorem armOfBoolOp_scr_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond .bool)
       have hpc : cond.interp s.status = b := hp
       exact fin0 (armCset64_wp d cond s) (by rw [hpc])
 
-theorem armSextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
+public theorem armSextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
     (d : XReg) (hdS : XRegOrSp.reg d ∉ armScratch) {scr : List (Reg × BitVec 64)}
     {va : BitVec m} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : armSextOpIns m n pa d = some (c, clob))
@@ -389,7 +387,7 @@ theorem armSextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits 
         exact armWrDst_scr_of_eq hn64 d hdS hscr (armMovRegDir_wp .W64 d rx s)
           (by simpa [BitVec.setWidth_eq] using hrx) (fun h => by cases h)
 
-theorem armTruncOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
+public theorem armTruncOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond (.bits m))
     (d : XReg) (hdS : XRegOrSp.reg d ∉ armScratch) {scr : List (Reg × BitVec 64)}
     {va : BitVec m} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : armTruncOpIns m n pa d = some (c, clob))
@@ -795,7 +793,7 @@ private theorem armBoolNoGpr_abi_wp [Host] {sig : List Ty} (code : OpCode sig [.
         exact fallback2 2 (.imm ca) (.imm cb) ha hb rfl rfl hpa hpb _ hwp rfl
   | _ => delta armBoolOpIns at hc; cases hc
 
-theorem armBinOpScr_and816_abi_wp [Host] {scr : List (Reg × BitVec 64)} {n : Nat}
+public theorem armBinOpScr_and816_abi_wp [Host] {scr : List (Reg × BitVec 64)} {n : Nat}
     (hn' : n = 8 ∨ n = 16) (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg)
     {va vb : BitVec n} {ci : List Instr} {clob : FlagMask}
     {scrOut : List (Reg × BitVec 64)} {s : MachineData}
@@ -1039,7 +1037,7 @@ private theorem armLshr816_abi_wp [Host] {n : Nat} (hn' : n = 8 ∨ n = 16)
         exact ⟨⟨hn64, by dsimp only [armMach]; rw [get_wr_same, hcb]⟩, rfl,
           frame_wr d _ List.mem_cons_self maskNone⟩
 
-theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
+public theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
     {code : OpCode sig [t0]} {pas : Tup (PArg Reg Empty ArmCond) sig}
     {rd : Reg} {vh : VariantHint} {c : List Directive} {clob : FlagMask}
     {vs : Tup Val sig} {P : Tup Val [t0] → Prop} {s : MachineData} {post : MachineState → Prop}
@@ -1187,7 +1185,7 @@ theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
           rcases hcMov with ⟨rfl, rfl⟩
           refine armFallsTo_of_wp (armWp_mono (armMovImm_wp d 0#64 s) ?_)
           rintro s' rfl
-          exact ⟨⟨⟨false, by simpa [OpCode.wp, lift2, hresF] using hwp,
+          exact ⟨⟨⟨false, hresF ▸ hwp,
             abiGprHolds_bool_01' (get_wr_same s d 0#64)⟩, rfl⟩,
             frame_wr d _ List.mem_cons_self maskNone⟩
       | bits w =>
@@ -1208,7 +1206,7 @@ theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         exact armFallsTo_of_wp (armWp_mono
           (armBinOpScr_and816_abi_wp hw816 pa pb d hz hci'' hrd (scrOk_nil s) hpa hpb)
-          fun _ ⟨habi, hm, hfr, _⟩ => ⟨⟨⟨va &&& vb, by simpa [OpCode.wp, lift2] using hwp, habi⟩,
+          fun _ ⟨habi, hm, hfr, _⟩ => ⟨⟨⟨va &&& vb, hwp, habi⟩,
             hm⟩, hfr⟩)
       | float _ | pair _ _ => dsimp only [armZeroExtOp] at hz; cases hz
     | «or» _ =>
@@ -1256,7 +1254,7 @@ theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
           rcases hcMov with ⟨rfl, rfl⟩
           refine armFallsTo_of_wp (armWp_mono (armMovImm_wp d 1#64 s) ?_)
           rintro s' rfl
-          exact ⟨⟨⟨true, by simpa [OpCode.wp, lift2, hresT] using hwp,
+          exact ⟨⟨⟨true, hresT ▸ hwp,
             abiGprHolds_bool_01' (get_wr_same s d 1#64)⟩, rfl⟩,
             frame_wr d _ List.mem_cons_self maskNone⟩
       | bits w =>
@@ -1300,7 +1298,7 @@ theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
             first | exact hr | exact Or.inl hr | exact Or.inr hr)
         exact armFallsTo_of_wp (armWp_mono (armLshr816_abi_wp hw816 pa pb d hc hga hgb hpa hpb)
           fun _ ⟨habi, hm, hfr⟩ =>
-            ⟨⟨⟨va >>> (vb.toNat % w), by simpa [OpCode.wp, lift2] using hwp, habi⟩, hm⟩, hfr⟩)
+            ⟨⟨⟨va >>> (vb.toNat % w), hwp, habi⟩, hm⟩, hfr⟩)
       | _ => dsimp only [armZeroExtOp] at hz; cases hz
     | add _ | sub _ | mul _ | neg _ | shl _ | ashr _ | rotl _ | rotr _ | bswap _
     | select _ | bitcast _ _ _ =>
