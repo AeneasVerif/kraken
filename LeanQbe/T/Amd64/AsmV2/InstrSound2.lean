@@ -48,12 +48,20 @@ theorem packetMatchesDesc_vex3 {p : EncPacket} {isOne isRel : Bool} {d : XedForm
         ((match p.imm with | .u8 _ => d.key.immShape == .brdisp8 | _ => false) ||
          (match p.imm with | .u32 _ => d.key.immShape == .brdisp32 | _ => false))
       else
-        let e := expectedEosz p.spine
+         let e := expectedEosz p.spine
         match p.imm, d.key.immShape with
         | .none, .none => true | .u8 _, .simm8 => true | .u8 _, .uimm8 => true
         | .u16 _, .simmz => e == 1 | .u32 _, .simmz => e != 1
         | .u16 _, .uimmv => e == 1 | .u32 _, .uimmv => e == 2 | .u64 _, .uimmv => e == 3
-        | _, _ => false) = true) :
+        | _, _ => false) = true)
+    (hnymm : rolesUseYmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done))) :
     PacketMatchesDesc p isOne isRel d = true := by
   unfold PacketMatchesDesc
   have hdfOk : (!(d.hasDf64 || d.hasForce64) ||
@@ -77,12 +85,18 @@ theorem packetMatchesDesc_vex3 {p : EncPacket} {isOne isRel : Bool} {d : XedForm
              (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
         !d.reqNovsr
       | .vex3 _ _ _ mmmmm w vvvv pp =>
-        d.key.isVex && d.mapNo == mmmmm.toNat && d.key.req66?.isNone && !d.key.reqF3 &&
+        d.key.isVex && d.mapNo == mmmmm.toNat && !rolesUseYmm d.roles &&
+        d.key.req66?.isNone && !d.key.reqF3 &&
+        d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&
+        (!d.reqNovsr || vvvv == 0#4)
+      | .vexAvx _ _ _ mmmmm w vvvv l pp =>
+        d.key.isVex && d.mapNo == mmmmm.toNat && (rolesUseYmm d.roles == l) &&
+        d.key.req66?.isNone && !d.key.reqF3 &&
         d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&
         (!d.reqNovsr || vvvv == 0#4)) = true := by
     rw [hsp]
     simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq]
-    exact ⟨⟨⟨⟨⟨⟨hvex, hmap⟩, by simp [h66]⟩, hf3⟩, hwok⟩, hpp⟩, hnov'⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨hvex, hmap⟩, hnymm⟩, by simp [h66]⟩, hf3⟩, hwok⟩, hpp⟩, hnov'⟩
   simp only [Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨⟨by simp [hic], by simp [hopc]⟩, by simp [hsrm]⟩, hmod⟩, hspOk⟩, hdfOk⟩, himm⟩
 
@@ -134,6 +148,30 @@ theorem packetMatchesDesc_vex3 {p : EncPacket} {isOne isRel : Bool} {d : XedForm
 
 @[simp] theorem bitcntDesc_iclass (ic : String) (op2 : UInt8) (m : Bool) :
     (bitcntDesc ic op2 m).key.iclass = ic := rfl
+
+@[simp] theorem rmGrpDesc_roles_hasVec (ic : String) (grp : Nat) (op8 opV : UInt8) (w8 m : Bool) :
+    rolesHasVec (rmGrpDesc ic grp op8 opV w8 m).roles = false := by
+  cases w8 <;> cases m <;> rfl
+
+@[simp] theorem shiftDesc_roles_hasVec (ic : String) (grp : Nat) (w8 m cl o : Bool) :
+    rolesHasVec (shiftDesc ic grp w8 m cl o).roles = false := by
+  cases w8 <;> cases m <;> cases cl <;> cases o <;> rfl
+
+@[simp] theorem doubleShiftDesc_roles_hasVec (ic : String) (oc oi : UInt8) (m cl : Bool) :
+    rolesHasVec (doubleShiftDesc ic oc oi m cl).roles = false := by
+  cases m <;> cases cl <;> rfl
+
+@[simp] theorem bmi2Desc_roles_hasVec (ic : String) (pp : Nat) (w64 m : Bool) :
+    rolesHasVec (bmi2Desc ic pp w64 m).roles = false := by
+  cases w64 <;> cases m <;> rfl
+
+@[simp] theorem bmi2Desc_roles_useYmm (ic : String) (pp : Nat) (w64 m : Bool) :
+    rolesUseYmm (bmi2Desc ic pp w64 m).roles = false := by
+  cases w64 <;> cases m <;> rfl
+
+@[simp] theorem bitcntDesc_roles_hasVec (ic : String) (op2 : UInt8) (m : Bool) :
+    rolesHasVec (bitcntDesc ic op2 m).roles = false := by
+  cases m <;> rfl
 
 @[expose] def adxDesc (isO isW64 isMem : Bool) : XedFormDesc :=
   ⟨⟨if isO then "ADOX" else "ADCX", false, [0x0F, 0x38, 0xF6], none, some (!isMem), none,
@@ -214,7 +252,15 @@ theorem hasFormSpec_adx (isO w64 mem : Bool) :
 
 private theorem descExpectedMemWidth_std {d : XedFormDesc}
     (hic : d.key.iclass ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX",
-      "MULX", "MOVSXD", "MOVSX", "MOVZX"]) :
+      "MULX", "MOVSXD", "MOVSX", "MOVZX"])
+    (hvec : rolesHasVec d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done))) :
     descExpectedMemWidth d = match d.key.opcodes with
       | [0x0F, b] =>
         if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
@@ -232,7 +278,7 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
     beq_false_of_ne hm, ite_eq_right Bool.false_ne_true,
     ite_eq_right (by simp [h2, h3, h4, h5, h6, h7, h8]),
     beq_false_of_ne h9, ite_eq_right Bool.false_ne_true,
-    beq_false_of_ne h10, beq_false_of_ne h11]; rfl
+    beq_false_of_ne h10, beq_false_of_ne h11, hvec]; rfl
 
 private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
     (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",

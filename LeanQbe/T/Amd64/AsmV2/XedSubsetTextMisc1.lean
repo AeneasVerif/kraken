@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextVec
+
 /-!
 # XED Verbatim Subset: Core & Data Transfer (Part 1)
 
@@ -863,6 +865,6 @@ namespace LeanQbe.T.Amd64.AsmV2
     "OPERANDS  : REG0=GPR8_B():rw",
     "}"
   ])
-]
+] ++ xedBlocksVecSseRaw
 
 end LeanQbe.T.Amd64.AsmV2

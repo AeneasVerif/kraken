@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.AsmV2.RuleTable
+public import LeanQbe.T.Amd64.AsmV2.RuleTableDataVec
 
 /-!
 # Kernel-Verified XED Rule Table Data (`RuleTableData`, `<= std3`)
@@ -1310,7 +1311,8 @@ namespace LeanQbe.T.Amd64.AsmV2
 @[expose] def ruleChunksList : List (List XedRuleEntry) :=
   [ ruleChunk0, ruleChunk1, ruleChunk2, ruleChunk3, ruleChunk4, ruleChunk5
   , ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9, ruleChunk10, ruleChunk11
-  , ruleChunk12, ruleChunk13, ruleChunk14, ruleChunk15, ruleChunk16, ruleChunk17 ]
+  , ruleChunk12, ruleChunk13, ruleChunk14, ruleChunk15, ruleChunk16, ruleChunk17
+  , ruleChunkVecSse, ruleChunkVecAvx ]
 
 @[expose] def allRuleEntries : List XedRuleEntry :=
   ruleChunksList.flatten
@@ -1418,7 +1420,7 @@ theorem allRuleEntries_sound :
   intro e he
   simp only [allRuleEntries, ruleChunksList, List.flatten_cons, List.flatten_nil,
     List.append_nil, List.mem_append] at he
-  rcases he with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  rcases he with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · have hok := List.all_eq_true.mp ruleChunk0_ok e h
     simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact checkEntryAgainstChunk_sound (ci := 0) (by decide) hok.1 hok.2
@@ -1471,6 +1473,12 @@ theorem allRuleEntries_sound :
     simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact checkEntryAgainstChunk_sound (ci := 16) (by decide) hok.1 hok.2
   · have hok := List.all_eq_true.mp ruleChunk17_ok e h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact checkEntryAgainstChunk_sound (ci := 17) (by decide) hok.1 hok.2
+  · have hok := List.all_eq_true.mp ruleChunkVecSse_ok e h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact checkEntryAgainstChunk_sound (ci := 13) (by decide) hok.1 hok.2
+  · have hok := List.all_eq_true.mp ruleChunkVecAvx_ok e h
     simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact checkEntryAgainstChunk_sound (ci := 17) (by decide) hok.1 hok.2
 

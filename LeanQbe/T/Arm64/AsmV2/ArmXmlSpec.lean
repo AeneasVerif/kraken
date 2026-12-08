@@ -30,7 +30,7 @@ namespace LeanQbe.T.Arm64.AsmV2
 inductive FieldName where
   | rd | rn | rm | ra | rt | rt2
   | imm12 | sh | n | immr | imms | imm16 | hw
-  | imm26 | imm19 | imm14 | imm9 | imm7 | imm6 | imm5 | imm3
+  | imm26 | imm19 | imm14 | imm9 | imm7 | imm6 | imm5 | imm4 | imm3 | idx2
   | immlo | immhi
   | b5 | b40 | cond | nzcv | shift | option | sBit
   deriving Repr, BEq, DecidableEq
@@ -96,6 +96,14 @@ inductive ArmXmlOp where
   | rbit | rev16 | rev | clz | cls
   -- Class 8: Data processing 3-source multiply
   | madd | msub | smaddl | umaddl | smulh | umulh
+  -- Class 9: Advanced SIMD (NEON) & FP-GPR transfers (32 official encodings across 6 groups)
+  | vldr64Pos | vldr64Reg | vldr128Pos | vldr128Reg
+  | vstr64Pos | vstr64Reg | vstr128Pos | vstr128Reg
+  | vldur64 | vldur128 | vstur64 | vstur128
+  | vadd4s | vadd2d | vsub4s | vsub2d
+  | vand16b | vorr16b | veor16b | bsl16b | vmvn16b | zip12d | ext16b
+  | vshl4s | vshl2d | vushr4s | vushr2d
+  | insD1X | umovWS | umovXD1 | fmovDX | fmovXD
   deriving Repr, BEq, DecidableEq
 
 /-- One declarative Arm `ISA_A64_xml` `<regdiagram>` encoding row. -/
@@ -848,19 +856,162 @@ def grpDp3Src : ArmXmlGroup :=
       mkMulh "UMULH_64_dp_3src"    .umulh  6#3
     ] }
 
-/-- All 19 disjoint official Arm `ISA_A64_xml` encoding groups. -/
+/-- All 19 disjoint official scalar Arm `ISA_A64_xml` encoding groups (`173` rows). -/
 def armXmlGroups : List ArmXmlGroup :=
   [ grpAddSubImm, grpLogImm, grpMoveWide, grpBitfieldExtr, grpPcRel, grpBranchSys
   , grpLoadLit, grpLdStPair, grpLdStPos, grpLdStReg, grpLdStUnscaled
   , grpAddSubReg, grpLogShift, grpAddSubCarry, grpCondCmp, grpCondSel
   , grpDp2Src, grpDp1Src, grpDp3Src ]
 
-/-- Flat table of all 158 official Arm `ISA_A64_xml` `<regdiagram>` rows. -/
+/-- Flat table of all 173 official scalar Arm `ISA_A64_xml` `<regdiagram>` rows. -/
 def armXmlTable : List ArmXmlRow :=
   armXmlGroups.flatMap (·.rows)
 
-/-- Declarative AArch64 word decoder grounded directly in `armXmlTable`. -/
+/-! ## 6. Official Arm `ISA_A64_xml` Advanced SIMD / NEON & FP-GPR Groups (6 Groups, 32 Rows) -/
+
+def mkSimdLdStPos (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+  { encId := id, op, width := .W64
+    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
+    fixedVal  := sz     ⧺ 0b111101#6 ⧺ opc    ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
+    fields := [⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
+
+def mkSimdLdStReg (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+  { encId := id, op, width := .W64
+    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
+    fixedVal  := sz     ⧺ 0b111100#6 ⧺ opc    ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#5
+    fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.sBit, 12, 1⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+    cond := .memExtOpt }
+
+def mkSimdLdStUnscaled (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+  { encId := id, op, width := .W64
+    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
+    fixedVal  := sz     ⧺ 0b111100#6 ⧺ opc    ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#5
+    fields := [⟨.imm9, 12, 9⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
+
+def mkSimdSame (id : String) (op : ArmXmlOp) (u : BitVec 1) (sz : BitVec 2)
+    (opc5 : BitVec 5) : ArmXmlRow :=
+  { encId := id, op, width := .W64
+    fixedMask := 0b111#3 ⧺ 0b11111#5 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0b11111#5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
+    fixedVal  := 0#1 ⧺ 1#1 ⧺ u ⧺ 0b01110#5 ⧺ sz ⧺ 1#1 ⧺ 0#5 ⧺ opc5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
+    fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
+
+def grpSimdLdStPos : ArmXmlGroup :=
+  { name := "simd_ldst_pos"
+    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
+    grpVal  := 0#2 ⧺ 0b111101#6 ⧺ 0#24
+    rows := [
+      mkSimdLdStPos "STR_D_ldst_pos" .vstr64Pos  3#2 0#2,
+      mkSimdLdStPos "LDR_D_ldst_pos" .vldr64Pos  3#2 1#2,
+      mkSimdLdStPos "STR_Q_ldst_pos" .vstr128Pos 0#2 2#2,
+      mkSimdLdStPos "LDR_Q_ldst_pos" .vldr128Pos 0#2 3#2
+    ] }
+
+def grpSimdLdStReg : ArmXmlGroup :=
+  { name := "simd_ldst_regoff"
+    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
+    grpVal  := 0#2 ⧺ 0b111100#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
+    rows := [
+      mkSimdLdStReg "STR_D_ldst_regoff" .vstr64Reg  3#2 0#2,
+      mkSimdLdStReg "LDR_D_ldst_regoff" .vldr64Reg  3#2 1#2,
+      mkSimdLdStReg "STR_Q_ldst_regoff" .vstr128Reg 0#2 2#2,
+      mkSimdLdStReg "LDR_Q_ldst_regoff" .vldr128Reg 0#2 3#2
+    ] }
+
+def grpSimdLdStUnscaled : ArmXmlGroup :=
+  { name := "simd_ldst_unscaled"
+    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#10
+    grpVal  := 0#2 ⧺ 0b111100#6 ⧺ 0#2 ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#10
+    rows := [
+      mkSimdLdStUnscaled "STUR_D_ldst_unscaled" .vstur64  3#2 0#2,
+      mkSimdLdStUnscaled "LDUR_D_ldst_unscaled" .vldur64  3#2 1#2,
+      mkSimdLdStUnscaled "STUR_Q_ldst_unscaled" .vstur128 0#2 2#2,
+      mkSimdLdStUnscaled "LDUR_Q_ldst_unscaled" .vldur128 0#2 3#2
+    ] }
+
+def grpSimdReg : ArmXmlGroup :=
+  { name := "simd_reg"
+    grpMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#24
+    grpVal  := 0#1 ⧺ 0#2 ⧺ 0b01110#5 ⧺ 0#24
+    rows := [
+      mkSimdSame "ADD_4S_asimdsame"  .vadd4s  0#1 2#2 0b10000#5,
+      mkSimdSame "ADD_2D_asimdsame"  .vadd2d  0#1 3#2 0b10000#5,
+      mkSimdSame "SUB_4S_asimdsame"  .vsub4s  1#1 2#2 0b10000#5,
+      mkSimdSame "SUB_2D_asimdsame"  .vsub2d  1#1 3#2 0b10000#5,
+      mkSimdSame "AND_16B_asimdsame" .vand16b 0#1 0#2 0b00011#5,
+      mkSimdSame "ORR_16B_asimdsame" .vorr16b 0#1 2#2 0b00011#5,
+      mkSimdSame "EOR_16B_asimdsame" .veor16b 1#1 0#2 0b00011#5,
+      mkSimdSame "BSL_16B_asimdsame" .bsl16b  1#1 1#2 0b00011#5,
+      { encId := "NOT_16B_asimdmisc", op := .vmvn16b, width := .W64
+        fixedMask := 0xfffffc00#32, fixedVal := 0x6e205800#32
+        fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "ZIP1_2D_asimdperm", op := .zip12d, width := .W64
+        fixedMask := 0xffe0fc00#32, fixedVal := 0x4ec03800#32
+        fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "EXT_16B_asimdext", op := .ext16b, width := .W64
+        fixedMask := 0xffe08400#32, fixedVal := 0x6e000000#32
+        fields := [⟨.rm, 16, 5⟩, ⟨.imm4, 11, 4⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "INS_D1_asimdins", op := .insD1X, width := .W64
+        fixedMask := 0xfffffc00#32, fixedVal := 0x4e181c00#32
+        fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "UMOV_32S_asimdins", op := .umovWS, width := .W64
+        fixedMask := 0xffe7fc00#32, fixedVal := 0x0e043c00#32
+        fields := [⟨.idx2, 19, 2⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "UMOV_64D1_asimdins", op := .umovXD1, width := .W64
+        fixedMask := 0xfffffc00#32, fixedVal := 0x4e183c00#32
+        fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
+    ] }
+
+def grpSimdShift : ArmXmlGroup :=
+  { name := "simd_shift"
+    grpMask := 0b11#2 ⧺ 0#1 ⧺ 0b11111#5 ⧺ 0#24
+    grpVal  := 0b01#2 ⧺ 0#1 ⧺ 0b01111#5 ⧺ 0#24
+    rows := [
+      { encId := "SHL_4S_asimdshf", op := .vshl4s, width := .W64
+        fixedMask := 0xffe0fc00#32, fixedVal := 0x4f205400#32
+        fields := [⟨.imm5, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "SHL_2D_asimdshf", op := .vshl2d, width := .W64
+        fixedMask := 0xffc0fc00#32, fixedVal := 0x4f405400#32
+        fields := [⟨.imm6, 16, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "USHR_4S_asimdshf", op := .vushr4s, width := .W64
+        fixedMask := 0xffe0fc00#32, fixedVal := 0x6f200400#32
+        fields := [⟨.imm5, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "USHR_2D_asimdshf", op := .vushr2d, width := .W64
+        fixedMask := 0xffc0fc00#32, fixedVal := 0x6f400400#32
+        fields := [⟨.imm6, 16, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
+    ] }
+
+def grpFloat2Int : ArmXmlGroup :=
+  { name := "float2int"
+    grpMask := 0b11111111#8 ⧺ 0#24
+    grpVal  := 0b10011110#8 ⧺ 0#24
+    rows := [
+      { encId := "FMOV_D64_float2int", op := .fmovDX, width := .W64
+        fixedMask := 0xfffffc00#32, fixedVal := 0x9e670000#32
+        fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "FMOV_64D_float2int", op := .fmovXD, width := .W64
+        fixedMask := 0xfffffc00#32, fixedVal := 0x9e660000#32
+        fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
+    ] }
+
+/-- All 6 disjoint official Arm `ISA_A64_xml` Advanced SIMD / NEON & FP-GPR groups (`32` rows). -/
+def armXmlNeonGroups : List ArmXmlGroup :=
+  [ grpSimdLdStPos, grpSimdLdStReg, grpSimdLdStUnscaled
+  , grpSimdReg, grpSimdShift, grpFloat2Int ]
+
+/-- Flat table of all 32 official Arm `ISA_A64_xml` NEON & FP-GPR `<regdiagram>` rows. -/
+def armXmlNeonTable : List ArmXmlRow :=
+  armXmlNeonGroups.flatMap (·.rows)
+
+/-- Combined list of all 25 disjoint Arm `ISA_A64_xml` groups (`173` scalar + `32` NEON = `205`). -/
+def armXmlAllGroups : List ArmXmlGroup :=
+  armXmlGroups ++ armXmlNeonGroups
+
+/-- Combined flat table of all 205 official Arm `ISA_A64_xml` `<regdiagram>` rows. -/
+def armXmlAllTable : List ArmXmlRow :=
+  armXmlAllGroups.flatMap (·.rows)
+
+/-- Declarative AArch64 word decoder grounded directly in `armXmlAllTable` (`205` rows). -/
 def decodeWord (word : BitVec 32) : Option ArmXmlDecoded :=
-  (armXmlTable.find? (matchRow · word)).map (mkDecoded · word)
+  (armXmlAllTable.find? (matchRow · word)).map (mkDecoded · word)
 
 end LeanQbe.T.Arm64.AsmV2

@@ -111,7 +111,11 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                 form.mapNo == stEnd.reqMap?.getD 1 && stEnd.req66?.isNone && !stEnd.reqF3
               else
                 form.mapNo == expectedLegacyMap stEnd.opcodes &&
-                  stEnd.reqMap?.all (· == form.mapNo))) = true
+                  stEnd.reqMap?.all (· == form.mapNo)) ||
+            !(if stEnd.seenVex then
+                stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+              else
+                !stEnd.seenVexVl)) = true
       · simp [hbad] at hextr
       · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hextr
         cases hvxnr :
@@ -130,7 +134,17 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                stEnd.opcodes != [0x0F, 0x38, 0xF6])) with
         | true => simp [hvxnr, himm66c, himm66ok] at hextr
         | false =>
-        simp only [hvxnr, himm66c, himm66ok, Bool.false_eq_true, ↓reduceIte,
+        cases href66c :
+            (stEnd.seenRefining66 != (rolesHasVec roles && isRefining66Iclass form.iclass)) with
+        | true => simp [hvxnr, himm66c, himm66ok, href66c] at hextr
+        | false =>
+        cases href66ok :
+            (stEnd.seenRefining66 &&
+              (stEnd.seenVex || stEnd.hasDf64 || stEnd.hasForce64 ||
+               stEnd.immShape == .simmz || stEnd.immShape == .uimmv)) with
+        | true => simp [hvxnr, himm66c, himm66ok, href66c, href66ok] at hextr
+        | false =>
+        simp only [hvxnr, himm66c, himm66ok, href66c, href66ok, Bool.false_eq_true, ↓reduceIte,
           pure, Option.some.injEq] at hextr
         have hchecks := hbad
         have hdk : d.key =
@@ -178,14 +192,26 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
             (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
              stEnd.opcodes != [0x0F, 0x38, 0xF6])) = false :=
           himm66ok
+        have heRef66 : stEnd.seenRefining66 =
+            (rolesHasVec d.roles && isRefining66Iclass d.key.iclass) := by
+          have hbeq : stEnd.seenRefining66 =
+              (rolesHasVec roles && isRefining66Iclass form.iclass) := by
+            cases ha : stEnd.seenRefining66 <;>
+              cases hb : (rolesHasVec roles && isRefining66Iclass form.iclass) <;>
+              first | rfl | (rw [ha, hb] at href66c; cases href66c)
+          simpa [heRoles, hic] using hbeq
+        have heRef66Ok : (stEnd.seenRefining66 &&
+            (stEnd.seenVex || stEnd.hasDf64 || stEnd.hasForce64 ||
+             stEnd.immShape == .simmz || stEnd.immShape == .uimmv)) = false :=
+          href66ok
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hchecks
         have hokMod : (stEnd.modIs3? == some false) = stEnd.seenModrmNt := by
-          have h1 := hchecks.1.1
+          have h1 := hchecks.1.1.1
           cases hm : (stEnd.modIs3? == some false) == stEnd.seenModrmNt
           · simp [hm] at h1
           · exact beq_iff_eq.mp hm
         have hokSpace : form.space = (if stEnd.seenVex then .vex else .legacy) := by
-          have h1 := hchecks.1.2
+          have h1 := hchecks.1.1.2
           cases hs : form.space == (if stEnd.seenVex then .vex else .legacy)
           · simp [hs] at h1
           · exact beq_iff_eq.mp hs
@@ -194,7 +220,7 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
             else
               form.mapNo == expectedLegacyMap stEnd.opcodes &&
                 stEnd.reqMap?.all (· == form.mapNo)) = true := by
-          have h1 := hchecks.2
+          have h1 := hchecks.1.2
           cases hm : (if stEnd.seenVex then
               form.mapNo == stEnd.reqMap?.getD 1 && stEnd.req66?.isNone && !stEnd.reqF3
             else
@@ -202,6 +228,25 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                 stEnd.reqMap?.all (· == form.mapNo))
           · simp [hm] at h1
           · rfl
+        have hokVl : (if stEnd.seenVex then
+              stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+            else
+              !stEnd.seenVexVl) = true := by
+          have h1 := hchecks.2
+          cases hv : (if stEnd.seenVex then
+              stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+            else
+              !stEnd.seenVexVl)
+          · simp [hv] at h1
+          · rfl
+        have heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+            else stEnd.seenVexVl = false := by
+          cases hvx : d.key.isVex
+          · have hsf : stEnd.seenVex = false := heVex.trans hvx
+            simpa [hsf] using hokVl
+          · have hst : stEnd.seenVex = true := heVex.trans hvx
+            simp only [hst, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hokVl
+            simpa [heRoles] using hokVl.2
         have heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
             else stEnd.reqMap?.all (· == d.mapNo) = true := by
           cases hvx : d.key.isVex
@@ -225,8 +270,8 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
           simp [scanPreBytes]
         obtain ⟨env₂, hmatPat, hfin⟩ :=
           matchPatToks_of_scanPatToks (tail := tail) hval hmatch hnBoth heOpc heSrm heMod heReg
-            heImm heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 hokMod
-            heImm66 heImm66Ok
+            heImm heVex heMap heVl he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 hokMod
+            heImm66 heImm66Ok heRef66 heRef66Ok
             form.pattern {} env₁ (by decide) (fun h => by simp at h) hscan hmono hEnv0
         rw [hpre0] at hmatPat
         have hspMatch : form.space = sp := by
@@ -238,10 +283,10 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
             have hvf : d.key.isVex = false := by
               simp only [Bool.and_eq_true, Bool.not_eq_true'] at hs; exact hs.1.1.1.1.1.1
             simp [hvf]
-          | vex3 _ _ _ _ _ _ _ =>
+          | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
             rw [hps] at hs
             have hvt : d.key.isVex = true := by
-              simp only [Bool.and_eq_true] at hs; exact hs.1.1.1.1.1.1
+              simp only [Bool.and_eq_true] at hs; exact hs.1.1.1.1.1.1.1
             simp [hvt]
         have hmpMatch : form.mapNo = mp := by
           have hs := hmatch_spineOk hmatch
@@ -251,10 +296,10 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
             rw [hps] at hs
             simp only [Bool.and_eq_true, beq_iff_eq] at hs
             exact hs.1.1.1.1.1.2
-          | vex3 _ _ _ _ _ _ _ =>
+          | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
             rw [hps] at hs
             simp only [Bool.and_eq_true, beq_iff_eq] at hs
-            exact hs.1.1.1.1.1.2
+            exact hs.1.1.1.1.1.1.2
         have hlenPos : 1 ≤ (encodePacket p).length := validPacket_len_pos hval
         have hlenArr : (encodePacket p).length ≤
             (ByteArray.mk (encodePacket p ++ tail).toArray).size := by
@@ -335,6 +380,14 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
     o.reg? = some (resolveGpr 3 (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) true)
   | .xmmR, o => o.reg? = some (xmmNames.getD (env.get "REXR" * 8 + env.get "REG") "XMM0")
   | .xmmB, o => o.reg? = some (xmmNames.getD (env.get "REXB" * 8 + env.get "RM") "XMM0")
+  | .xmmN, o =>
+    o.reg? = some (xmmNames.getD
+      (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) "XMM0")
+  | .ymmR, o => o.reg? = some (ymmNames.getD (env.get "REXR" * 8 + env.get "REG") "YMM0")
+  | .ymmB, o => o.reg? = some (ymmNames.getD (env.get "REXB" * 8 + env.get "RM") "YMM0")
+  | .ymmN, o =>
+    o.reg? = some (ymmNames.getD
+      (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) "YMM0")
   | .orAX, o => o.reg? = some (resolveGpr (env.get "EOSZ") 0 true)
   | .al, o => o.reg? = some "AL"
   | .cl, o => o.reg? = some "CL"
@@ -1236,9 +1289,41 @@ theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv
       "MOVSXD", "MOVSX", "MOVZX"]) : ic ≠ "ADOX" :=
   fun h => hic (by simp [h])
 
+@[expose] def opRoleIsVec : OpRole → Bool
+  | .xmmR | .xmmB | .xmmN | .ymmR | .ymmB | .ymmN => true
+  | _ => false
+
+@[simp] theorem opRoleIsVec_nonvec :
+    opRoleIsVec .mem = false ∧ opRoleIsVec .imm = false ∧ opRoleIsVec .relbr = false ∧
+    opRoleIsVec .reg8R = false ∧ opRoleIsVec .reg8B = false ∧ opRoleIsVec .reg8SB = false ∧
+    opRoleIsVec .regvR = false ∧ opRoleIsVec .regvB = false ∧ opRoleIsVec .regvSB = false ∧
+    opRoleIsVec .reg16R = false ∧ opRoleIsVec .reg16B = false ∧
+    opRoleIsVec .reg32R = false ∧ opRoleIsVec .reg32B = false ∧ opRoleIsVec .reg32N = false ∧
+    opRoleIsVec .reg64R = false ∧ opRoleIsVec .reg64B = false ∧ opRoleIsVec .reg64N = false ∧
+    opRoleIsVec .regzR = false ∧ opRoleIsVec .regzB = false ∧
+    opRoleIsVec .orAX = false ∧ opRoleIsVec .al = false ∧ opRoleIsVec .cl = false := by
+  decide
+
+@[simp] theorem rolesHasVec_nil : rolesHasVec [] = false := rfl
+
+@[simp] theorem rolesHasVec_cons (r : OpRole) (rs : List OpRole) :
+    rolesHasVec (r :: rs) = (opRoleIsVec r || rolesHasVec rs) := rfl
+
+@[simp] theorem opRoleIsVec_ite (c : Bool) (a b : OpRole) :
+    opRoleIsVec (if c then a else b) = (if c then opRoleIsVec a else opRoleIsVec b) := by
+  cases c <;> rfl
+
 theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
     (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done)))
+    (hnoVec66 : (rolesHasVec d.roles && isRefining66Iclass d.key.iclass) = false := by
       try dsimp +zetaDelta
       first
       | rfl
@@ -1255,7 +1340,7 @@ theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
   · intro h66 hF3 rex? hsp
     have h := hfin.1.2.2.2.2.2.2
     rw [hsp] at h
-    exact ⟨by simpa [hnoAdx] using h.2.2.2.2.1, h.2.2.2.2.2.1⟩
+    exact ⟨by simpa [hnoAdx, hnoVec66] using h.2.2.2.2.1, h.2.2.2.2.2.1⟩
   · intro r x b m w vvvv pp hsp
     have h := hfin.1.2.2.2.2.2.2
     rw [hsp] at h

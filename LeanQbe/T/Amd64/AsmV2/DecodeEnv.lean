@@ -125,6 +125,16 @@ theorem hmatch_spineOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
      | .vex3 _ _ _ mmmmm w vvvv pp =>
        d.key.isVex &&
        d.mapNo == mmmmm.toNat &&
+       !rolesUseYmm d.roles &&
+       d.key.req66?.isNone &&
+       !d.key.reqF3 &&
+       d.key.reqRexW?.all (· == w) &&
+       d.key.vexPp == decodeVexPp pp.toNat &&
+       (!d.reqNovsr || vvvv == 0#4)
+     | .vexAvx _ _ _ mmmmm w vvvv l pp =>
+       d.key.isVex &&
+       d.mapNo == mmmmm.toNat &&
+       (rolesUseYmm d.roles == l) &&
        d.key.req66?.isNone &&
        !d.key.reqF3 &&
        d.key.reqRexW?.all (· == w) &&
@@ -178,7 +188,7 @@ theorem hmatch_immOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
 
 @[expose] def EnvAt (p : EncPacket) (d : XedFormDesc) (isOne isRel : Bool)
     (st : PatScanState) (env : FieldEnv) : Prop :=
-  SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env st.seenImmune66 ∧
+  SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env (st.seenImmune66 || st.seenRefining66) ∧
   ((st.hasDf64 || st.hasForce64) = true → env.get "OSZ" = 0 → env.get "EOSZ" = 3) ∧
   (match p.srm?, st.srmBase? with
    | some (_, r), some _ => env.get "SRM" = (regLo3 r).toNat
@@ -200,7 +210,8 @@ theorem hmatch_immOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
 @[expose] def FinalEnvAt (p : EncPacket) (d : XedFormDesc) (isOne isRel : Bool)
     (env : FieldEnv) : Prop :=
   SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env
-    (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") ∧
+    (d.key.iclass == "ADCX" || d.key.iclass == "ADOX" ||
+      (rolesHasVec d.roles && isRefining66Iclass d.key.iclass)) ∧
   ((d.hasDf64 || d.hasForce64) = true → env.get "OSZ" = 0 → env.get "EOSZ" = 3) ∧
   (match p.srm? with | some (_, r) => env.get "SRM" = (regLo3 r).toNat | none => True) ∧
   (match p.modrm? with
@@ -299,7 +310,7 @@ theorem spineEnvInv_expectedMemEnv {p : EncPacket} {ce imm66 : Bool} {env : Fiel
         by rw [hget "REXR" (by decide)]; exact hr,
         by rw [hget "REXX" (by decide)]; exact hx,
         by rw [hget "REXB" (by decide)]; exact hb⟩
-  | vex3 r x b mmmmm w vvvv pp =>
+  | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
     rw [hs] at hsp
     rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, hosz, hrep, hrex, hvpp, hw, hr, hx, hb, hd3, hd210⟩
     exact ⟨by rw [hget "VEXVALID" (by decide)]; exact hvv,
@@ -432,12 +443,13 @@ theorem envAt_set_df64 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     rcases hdf with h | h <;> simp [h]
   have heqFlags : st1.srmBase? = st.srmBase? ∧ st1.modIs3? = st.modIs3? ∧
       st1.seenModrmNt = st.seenModrmNt ∧ st1.immShape = st.immShape ∧
-      st1.seenImmune66 = st.seenImmune66 ∧
+      (st1.seenImmune66 || st1.seenRefining66) = (st.seenImmune66 || st.seenRefining66) ∧
       (st1.hasDf64 || st1.hasForce64) = true := by
     rcases henv1 with ⟨rfl, _⟩ | ⟨rfl, _⟩
     · have hs := hval1 rfl; subst hs; simp
     · have hs := hval2 rfl; subst hs; simp
-  have hsp1 : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env1 st1.seenImmune66 := by
+  have hsp1 : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env1
+      (st1.seenImmune66 || st1.seenRefining66) := by
     rw [heqFlags.2.2.2.2.1]
     rcases henv1 with ⟨_, rfl⟩ | ⟨_, rfl⟩
     · exact spineEnvInv_set (spineEnvInv_set hEnv.1 (by decide) (by simp [hceF]) 1)
@@ -537,7 +549,7 @@ theorem spineEnvInv_set_noop {p : EncPacket} {ce imm66 : Bool} {env : FieldEnv}
       rcases rx with ⟨w, r, x, b⟩
       rcases hrx with ⟨hw, hr, hx, hb⟩
       exact ⟨by rw [hg]; exact hw, by rw [hg]; exact hr, by rw [hg]; exact hx, by rw [hg]; exact hb⟩
-  | vex3 r x b mmmmm w vvvv pp =>
+  | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
     rw [hs] at hsp
     rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, hosz, hrep, hrex, hvpp, hw, hr, hx, hb, hd3, hd210⟩
     exact ⟨by rw [hg]; exact hvv, by rw [hg]; exact hmp,
@@ -626,7 +638,7 @@ theorem envAt_set_immune66 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
         | some rx =>
           rcases rx with ⟨w, r, x, b⟩
           cases w <;> simp [hrx.1, expectedEosz]
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
         rw [hs] at hsp
         rcases hsp with ⟨_, _, _, _, _, _, _, hw, _⟩
         cases w <;> simp [hw, expectedEosz]
@@ -656,7 +668,7 @@ theorem envAt_set_immune66 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
             by rw [hget "REXR" (by decide)]; exact hr,
             by rw [hget "REXX" (by decide)]; exact hx,
             by rw [hget "REXB" (by decide)]; exact hb⟩
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
         rw [hs] at hsp
         rcases hsp with ⟨hvv, hmp, ⟨hvl, hp66⟩, _, hrep, hrex, hvpp, hw, hr, hx, hb, hd3, hd210⟩
         exact ⟨by rw [hget "VEXVALID" (by decide)]; exact hvv,
@@ -713,16 +725,28 @@ theorem envAt_set_immune66 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
         revert hi; cases p.imm <;> intro hi <;> dsimp only at hi ⊢ <;> try trivial
         all_goals rw [hget "UIMM0" (by decide), hget "IMM_WIDTH" (by decide)]; exact hi
 
+theorem envAt_set_refining66 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {st : PatScanState} {env : FieldEnv}
+    (hdfF : st.hasDf64 = false) (hf64F : st.hasForce64 = false)
+    (hEnv : EnvAt p d isOne isRel st env) :
+    EnvAt p d isOne isRel { st with seenRefining66 := true }
+      ((env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0) := by
+  have h1 := envAt_set_immune66 hdfF hf64F hEnv
+  refine ⟨?_, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2⟩
+  simpa using h1.1
+
 theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     {isOne isRel : Bool} {st st1 stEnd : PatScanState} {fld : String}
     {op : XedGuardOp} {v : Nat} {env : FieldEnv}
     (hg : applyGuardState st fld op v = some st1)
     (hmono : ScanMono st1 stEnd)
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
-    (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env st.seenImmune66)
+    (hsp : SpineEnvInv p (!d.hasDf64 && !d.hasForce64) env (st.seenImmune66 || st.seenRefining66))
     (heVex : stEnd.seenVex = d.key.isVex)
     (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
+    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+      else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?)
     (heF3 : stEnd.reqF3 = d.key.reqF3)
     (heW : stEnd.reqRexW? = d.key.reqRexW?)
@@ -756,15 +780,16 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hrex
         have hb0 : b0 = false := by cases b0 <;> simp [hnr] at hrex ⊢
         simp [hrx.2.2.2, hb0]
-    | vex3 r x b mmmmm w vvvv pp =>
+    | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
       rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
-      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1.1
       simp [hvx] at hnr
   · split at hg
     · cases hg
     · rename_i hnot
       simp only [Option.some.injEq] at hg; subst hg
-      have himmF : st.seenImmune66 = false := by cases h : st.seenImmune66 <;> simp [h] at hnot ⊢
+      have himmF : (st.seenImmune66 || st.seenRefining66) = false := by
+        cases h1 : st.seenImmune66 <;> cases h2 : st.seenRefining66 <;> simp [h1, h2] at hnot ⊢
       have h66 : stEnd.req66? = some true := hmono.req66 (by simp); rw [he66] at h66
       cases hsp0 : p.spine with
       | legacy h66p hF3p rex? =>
@@ -773,12 +798,14 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [h66, Option.all_some, beq_iff_eq] at ha66
         rcases hspin with ⟨_, _, _, _, hsz, _⟩
         simp [hsz, himmF, ha66]
-      | vex3 r x b mmmmm w vvvv pp => rw [hsp0] at hso; simp [h66] at hso
+      | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+        rw [hsp0] at hso; simp [h66] at hso
   · split at hg
     · cases hg
     · rename_i hnot
       simp only [Option.some.injEq] at hg; subst hg
-      have himmF : st.seenImmune66 = false := by cases h : st.seenImmune66 <;> simp [h] at hnot ⊢
+      have himmF : (st.seenImmune66 || st.seenRefining66) = false := by
+        cases h1 : st.seenImmune66 <;> cases h2 : st.seenRefining66 <;> simp [h1, h2] at hnot ⊢
       have h66 : stEnd.req66? = some false := hmono.req66 (by simp); rw [he66] at h66
       cases hsp0 : p.spine with
       | legacy h66p hF3p rex? =>
@@ -787,7 +814,8 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [h66, Option.all_some, beq_iff_eq] at ha66
         rcases hspin with ⟨_, _, _, _, hsz, _⟩
         simp [hsz, himmF, ha66]
-      | vex3 r x b mmmmm w vvvv pp => rw [hsp0] at hso; simp [h66] at hso
+      | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+        rw [hsp0] at hso; simp [h66] at hso
   · split at hg
     · cases hg
     · simp only [Option.some.injEq] at hg; subst hg
@@ -799,7 +827,7 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [hf3, beq_iff_eq] at haF3
         rcases hspin with ⟨_, _, _, _, _, hrep, _⟩
         simp [hrep, haF3]
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
         rw [hsp0] at hspin
         rcases hspin with ⟨_, _, _, _, hrep, _⟩
         simp [hrep]
@@ -814,7 +842,7 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [hf3, beq_iff_eq] at haF3
         rcases hspin with ⟨_, _, _, _, _, hrep, _⟩
         simp [hrep, haF3]
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
         rw [hsp0] at hspin
         rcases hspin with ⟨_, _, _, _, hrep, _⟩
         simp [hrep]
@@ -829,7 +857,8 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [hf3, beq_iff_eq] at haF3
         rcases hspin with ⟨_, _, _, _, _, hrep, _⟩
         simp [hrep, haF3]
-      | vex3 r x b mmmmm w vvvv pp => rw [hsp0] at hso; simp [hf3] at hso
+      | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+        rw [hsp0] at hso; simp [hf3] at hso
   · split at hg
     · cases hg
     · simp only [Option.some.injEq] at hg; subst hg
@@ -845,9 +874,9 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
           rcases rx with ⟨w, r0, x0, b0⟩
           simp only [hw, Option.all_some, Bool.and_eq_true, beq_iff_eq] at harw
           simp [hrx.1, harw.1]
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
         rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
-        rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, harw⟩, _⟩, _⟩
+        rcases hso with ⟨⟨⟨_, harw⟩, _⟩, _⟩
         simp only [hw, Option.all_some, beq_iff_eq] at harw
         rcases hspin with ⟨_, _, _, _, _, _, _, hrw, _⟩
         simp [hrw, harw]
@@ -866,9 +895,9 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
           rcases rx with ⟨w, r0, x0, b0⟩
           simp only [hw, Option.all_some, Bool.and_eq_true, beq_iff_eq] at harw
           simp [hrx.1, harw.1]
-      | vex3 r x b mmmmm w vvvv pp =>
+      | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
         rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
-        rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, harw⟩, _⟩, _⟩
+        rcases hso with ⟨⟨⟨_, harw⟩, _⟩, _⟩
         simp only [hw, Option.all_some, beq_iff_eq] at harw
         rcases hspin with ⟨_, _, _, _, _, _, _, hrw, _⟩
         simp [hrw, harw]
@@ -876,7 +905,8 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     have hv := hmono.vex (by simp); rw [heVex] at hv
     cases hsp0 : p.spine with
     | legacy h66p hF3p rex? => rw [hsp0] at hso; simp [hv] at hso
-    | vex3 r x b mmmmm w vvvv pp => rw [hsp0] at hspin; simp [hspin.1]
+    | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ =>
+      rw [hsp0] at hspin; simp [hspin.1]
   · have hm1 : st1.reqMap? = some v := by
       split at hg
       · next h0 =>
@@ -895,9 +925,9 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
       simp only [Bool.false_eq_true, ↓reduceIte, hmEnd, Option.all_some, beq_iff_eq] at heMap
       simp only [beq_iff_eq] at hmp
       rw [hspin.2.1, ← hmp, heMap]; simp
-    | vex3 r x b mm w vvvv pp =>
+    | vex3 r x b mm w vvvv pp | vexAvx r x b mm w vvvv _ pp =>
       rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
-      rcases hso with ⟨⟨⟨⟨⟨⟨hvx, hmp⟩, _⟩, _⟩, _⟩, _⟩, _⟩
+      rcases hso with ⟨⟨⟨⟨⟨⟨⟨hvx, hmp⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
       rw [hvx] at heMap
       simp only [↓reduceIte, hmEnd, Option.getD_some] at heMap
       simp only [beq_iff_eq] at hmp
@@ -913,21 +943,35 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         simp only [beq_iff_eq] at hvpp
         rcases hspin with ⟨_, _, hv1, _⟩
         rw [hv1, ← hvpp, hpp]; simp
-      | vex3 r x b mmmmm w vvvv pp0 =>
+      | vex3 r x b mmmmm w vvvv pp0 | vexAvx r x b mmmmm w vvvv _ pp0 =>
         rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
-        rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hvpp⟩, _⟩
+        rcases hso with ⟨⟨_, hvpp⟩, _⟩
         simp only [beq_iff_eq] at hvpp
         rcases hspin with ⟨_, _, _, _, _, _, hvpp2, _⟩
         rw [hvpp2, ← hvpp, hpp]; simp
-  · cases hsp0 : p.spine with
-    | legacy h66p hF3p rex? =>
-      rw [hsp0] at hspin
-      rcases hspin with ⟨_, _, _, ⟨hvl, _⟩, _⟩
-      simp [hvl]
-    | vex3 r x b mmmmm w vvvv pp =>
-      rw [hsp0] at hspin
-      rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
-      simp [hvl]
+  · split at hg
+    · cases hg
+    · simp only [Option.some.injEq] at hg; subst hg
+      have ⟨hvlSeen, hvlEq⟩ := hmono.vexVl (by simp); dsimp only at hvlEq
+      cases hsp0 : p.spine with
+      | legacy h66p hF3p rex? =>
+        rw [hsp0] at hso; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+        have hvxF : d.key.isVex = false := hso.1.1.1.1.1.1
+        rw [hvxF] at heVl; simp [hvlSeen] at heVl
+      | vex3 r x b mmmmm w vvvv pp =>
+        rw [hsp0] at hso hspin; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hso
+        have hvxT : d.key.isVex = true := hso.1.1.1.1.1.1.1
+        have hnymm : rolesUseYmm d.roles = false := hso.1.1.1.1.1.2
+        rw [hvxT, hnymm] at heVl; simp only [↓reduceIte, Bool.false_eq_true] at heVl
+        rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
+        rw [hvl, ← hvlEq, heVl]; simp
+      | vexAvx r x b mmmmm w vvvv l pp =>
+        rw [hsp0] at hso hspin; simp only [Bool.and_eq_true, beq_iff_eq] at hso
+        have hvxT : d.key.isVex = true := hso.1.1.1.1.1.1.1
+        have hymm : rolesUseYmm d.roles = l := hso.1.1.1.1.1.2
+        rw [hvxT, hymm] at heVl; simp only [↓reduceIte] at heVl
+        rcases hspin with ⟨_, _, ⟨hvl, _⟩, _⟩
+        rw [hvl, ← hvlEq, heVl]; simp
   · simp only [Option.some.injEq] at hg; subst hg
     have hnv := hmono.novsr (by simp); rw [heNovsr] at hnv
     cases hsp0 : p.spine with
@@ -935,7 +979,7 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
       rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
       rcases hso with ⟨_, hbad⟩
       simp [hnv] at hbad
-    | vex3 r x b mmmmm w vvvv pp =>
+    | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
       rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
       rcases hso with ⟨_, hok⟩
       simp only [hnv, Bool.not_true, Bool.false_or, beq_iff_eq] at hok
@@ -948,7 +992,7 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
       rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
       rcases hso with ⟨_, hbad⟩
       simp [hnv] at hbad
-    | vex3 r x b mmmmm w vvvv pp =>
+    | vex3 r x b mmmmm w vvvv pp | vexAvx r x b mmmmm w vvvv _ pp =>
       rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
       rcases hso with ⟨_, hok⟩
       simp only [hnv, Bool.not_true, Bool.false_or, beq_iff_eq] at hok
@@ -967,19 +1011,19 @@ theorem applyGuardState_preserved {st st1 : PatScanState} {fld : String}
     st1.hasDf64 = st.hasDf64 ∧ st1.hasForce64 = st.hasForce64 ∧
     st1.srmBase? = st.srmBase? ∧ st1.modIs3? = st.modIs3? ∧
     st1.seenModrmNt = st.seenModrmNt ∧ st1.immShape = st.immShape ∧
-    st1.seenImmune66 = st.seenImmune66 := by
+    st1.seenImmune66 = st.seenImmune66 ∧ st1.seenRefining66 = st.seenRefining66 := by
   unfold applyGuardState at hg
   split at hg <;> try (split at hg) <;> try (split at hg)
   all_goals first
     | (cases hg; done)
     | (simp only [Option.some.injEq] at hg; subst hg
-       exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (simp only [Option.some.injEq] at hg; subst hg; rename_i hnot
        simp only [Bool.or_eq_true, not_or] at hnot
-       exact ⟨by simp [hnot], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨by simp [hnot], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (simp only [Option.some.injEq] at hg; subst hg; rename_i hnot
        have hnotF := Bool.eq_false_iff.mpr hnot
-       exact ⟨by simp [hnotF], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+       exact ⟨by simp [hnotF], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
 
 private theorem evalImm_u8 {p : EncPacket} {d : XedFormDesc} {st : PatScanState} {env : FieldEnv}
     {pre tail : List UInt8} {nm : String} {ish : ImmShape}
@@ -1004,7 +1048,7 @@ theorem evalPatternNt_imm {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     (hmono : ScanMono { st with immShape := ish } stEnd)
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
     (heImm : stEnd.immShape = d.key.immShape)
-    (hnoImm66 : st.seenImmune66 = false)
+    (hnoImm66 : (ish = .simmz ∨ ish = .uimmv) → (st.seenImmune66 || st.seenRefining66) = false)
     (hEnv : EnvAt p d isOne isRel st env) :
     ∃ env',
       evalPatternNt (ByteArray.mk (pre ++ encodeImm p.imm ++ tail).toArray) pre.length env nm =
@@ -1024,7 +1068,7 @@ theorem evalPatternNt_imm {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
         simp [hd64, hf64, himmEnd] at hdfOk
         rcases hzu with rfl | rfl <;> simp at hdfOk
     have h6 := hEnv.1.2.2.2.2.2.1 hnf
-    simpa [hnoImm66] using h6
+    simpa [hnoImm66 hzu] using h6
   have hcases : (nm = "ONE" ∧ ish = .one) ∨ (nm = "SIMM8" ∧ ish = .simm8) ∨
       (nm = "UIMM8" ∧ ish = .uimm8) ∨ (nm = "SIMMz" ∧ ish = .simmz) ∨
       (nm = "UIMMv" ∧ ish = .uimmv) ∨ (nm = "BRDISP8" ∧ ish = .brdisp8) ∨

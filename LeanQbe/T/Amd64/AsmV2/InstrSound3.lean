@@ -70,8 +70,25 @@ open Kraken
 
 @[simp] theorem movsxDesc_iclass_ne_adx (ws : Width) (w64 m : Bool) :
     ((movsxDesc ws w64 m).key.iclass == "ADCX") = false ∧
-    ((movsxDesc ws w64 m).key.iclass == "ADOX") = false := by
+    ((movsxDesc ws w64 m).key.iclass == "ADOX") = false ∧
+    rolesHasVec (movsxDesc ws w64 m).roles = false := by
   cases ws <;> cases w64 <;> cases m <;> decide
+
+@[simp] theorem movRmImmDesc_roles_hasVec (w8 m : Bool) :
+    rolesHasVec (movRmImmDesc w8 m).roles = false := by
+  cases w8 <;> cases m <;> rfl
+
+@[simp] theorem movShortImmDesc_roles_hasVec (w8 : Bool) :
+    rolesHasVec (movShortImmDesc w8).roles = false := by
+  cases w8 <;> rfl
+
+@[simp] theorem movRegRmDesc_roles_hasVec (w8 m : Bool) :
+    rolesHasVec (movRegRmDesc w8 m).roles = false := by
+  cases w8 <;> cases m <;> rfl
+
+@[simp] theorem movMemSrcDesc_roles_hasVec (w8 : Bool) :
+    rolesHasVec (movMemSrcDesc w8).roles = false := by
+  cases w8 <;> rfl
 
 private theorem movDescs_ok :
     (let c := [ruleChunk14, ruleChunk15]
@@ -692,6 +709,8 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
       have hmf := hfin.2.2.2.1; rw [show pkt.modrm? = some (regLo3 rd, pS) from rfl] at hmf
       have heosz : w ≠ .W8 → env₂.get "EOSZ" = widthEosz w := fun hw => by
         have he := hfin.1.2.2.2.2.2.1 rfl
+        simp only [movsxDesc_iclass_ne_adx, Bool.false_and, Bool.or_self,
+          Bool.false_eq_true, ↓reduceIte] at he
         rw [he]; exact expectedEosz_mkRex w false (regHi1 rd) (rmRexXB pS).1 (rmRexXB pS).2
           (rmNeed8 .W8 pS) hw
       have ho0M := roleOp_regR_matches (resolveReg64_spec hrd) hrex.1 hmf.2.1

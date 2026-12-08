@@ -45,7 +45,8 @@ inductive OpRole where
   | reg32R | reg32B | reg32N
   | reg64R | reg64B | reg64N
   | regzR | regzB
-  | xmmR | xmmB
+  | xmmR | xmmB | xmmN
+  | ymmR | ymmB | ymmN
   | orAX | al | cl
   | imm | relbr
   deriving DecidableEq, Repr, Inhabited
@@ -83,7 +84,8 @@ theorem eqImmShape_eq_true_iff (a b : ImmShape) : eqImmShape a b = true ↔ a = 
   | .reg32R, .reg32R => true | .reg32B, .reg32B => true | .reg32N, .reg32N => true
   | .reg64R, .reg64R => true | .reg64B, .reg64B => true | .reg64N, .reg64N => true
   | .regzR, .regzR => true | .regzB, .regzB => true
-  | .xmmR, .xmmR => true | .xmmB, .xmmB => true
+  | .xmmR, .xmmR => true | .xmmB, .xmmB => true | .xmmN, .xmmN => true
+  | .ymmR, .ymmR => true | .ymmB, .ymmB => true | .ymmN, .ymmN => true
   | .orAX, .orAX => true | .al, .al => true | .cl, .cl => true
   | .imm, .imm => true | .relbr, .relbr => true
   | _, _ => false
@@ -168,6 +170,10 @@ theorem eqFormDesc_eq_true_iff (a b : XedFormDesc) : eqFormDesc a b = true ↔ a
     | "GPRz_B()" => some .regzB
     | "XMM_R()" => some .xmmR
     | "XMM_B()" => some .xmmB
+    | "XMM_N()" => some .xmmN
+    | "YMM_R()" => some .ymmR
+    | "YMM_B()" => some .ymmB
+    | "YMM_N()" => some .ymmN
     | "OrAX()" => some .orAX
     | "XED_REG_AL" => some .al
     | "XED_REG_CL" => some .cl
@@ -187,6 +193,8 @@ structure PatScanState where
   reqMap? : Option Nat := none
   seenVexPp : Bool := false
   vexPp : Nat := 0
+  seenVexVl : Bool := false
+  vexVl : Nat := 0
   reqNovsr : Bool := false
   reqNoRexB : Bool := false
   req66? : Option Bool := none
@@ -202,6 +210,7 @@ structure PatScanState where
   hasDf64 : Bool := false
   hasForce64 : Bool := false
   seenImmune66 : Bool := false
+  seenRefining66 : Bool := false
   immShape : ImmShape := .none
 
 @[expose] def applyGuardState (st : PatScanState) (fld : String) (op : XedGuardOp) (v : Nat) :
@@ -215,10 +224,10 @@ structure PatScanState where
   | "REXB4", .eq, 0 => some st
   | "REXB", .eq, 0 => some { st with reqNoRexB := true }
   | "OSZ", .eq, 1 =>
-    if st.seenImmune66 || st.req66? == some false then none
+    if st.seenImmune66 || st.seenRefining66 || st.req66? == some false then none
     else some { st with req66? := some true }
   | "OSZ", .eq, 0 =>
-    if st.seenImmune66 || st.req66? == some true then none
+    if st.seenImmune66 || st.seenRefining66 || st.req66? == some true then none
     else some { st with req66? := some false }
   | "REP", .eq, 0 =>
     if st.reqF3 then none else some { st with seenRep0 := true }
@@ -238,7 +247,9 @@ structure PatScanState where
   | "VEX_PREFIX", .eq, pp =>
     if st.seenVexPp && st.vexPp != pp then none
     else some { st with seenVexPp := true, vexPp := pp }
-  | "VL", .eq, 0 => some st
+  | "VL", .eq, vl =>
+    if (vl != 0 && vl != 1) || (st.seenVexVl && st.vexVl != vl) then none
+    else some { st with seenVexVl := true, vexVl := vl }
   | "VEXDEST3", .eq, 1 => some { st with reqNovsr := true }
   | "VEXDEST210", .eq, 7 => some { st with reqNovsr := true }
   | _, _, _ => none
@@ -301,6 +312,8 @@ structure PatScanState where
       scanPatToks { st with hasForce64 := true } rest
     else if nm == "IMMUNE66" then
       scanPatToks { st with seenImmune66 := true } rest
+    else if nm == "REFINING66" || nm == "IGNORE66" then
+      scanPatToks { st with seenRefining66 := true } rest
     else if nm == "IMMUNE66_LOOP64" then
       if !st.hasDf64 then none else scanPatToks st rest
     else if nm == "BRANCH_HINT" || nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT" then
@@ -320,6 +333,23 @@ structure PatScanState where
   | 0x0F :: _ => 1
   | _ => 0
 
+@[expose] def rolesUseYmm (rs : List OpRole) : Bool :=
+  rs.any fun
+    | .ymmR | .ymmB | .ymmN => true
+    | _ => false
+
+@[expose] def rolesHasVec (rs : List OpRole) : Bool :=
+  rs.any fun
+    | .xmmR | .xmmB | .xmmN | .ymmR | .ymmB | .ymmN => true
+    | _ => false
+
+@[expose] def isRefining66Iclass (ic : String) : Bool :=
+  ic == "MOVDQU" || ic == "MOVDQA" || ic == "PADDD" || ic == "PSHUFB" ||
+  ic == "PSHUFD" || ic == "PALIGNR" || ic == "PBLENDW"
+
+@[expose] def isClr66Iclass (ic : String) : Bool :=
+  ic == "ADCX" || ic == "ADOX" || isRefining66Iclass ic
+
 @[expose] def extractFormDesc (form : XedForm) : Option XedFormDesc := do
   let st ← scanPatToks {} form.pattern
   let roles ← collectOpRoles form.operands
@@ -330,13 +360,22 @@ structure PatScanState where
       form.mapNo == st.reqMap?.getD 1 && st.req66?.isNone && !st.reqF3
     else
       form.mapNo == expectedLegacyMap st.opcodes && st.reqMap?.all (· == form.mapNo)
-  if !okMod || !okSpace || !okMap then none
+  let okVl :=
+    if st.seenVex then
+      st.seenVexVl && st.vexVl == (if rolesUseYmm roles then 1 else 0)
+    else
+      !st.seenVexVl
+  if !okMod || !okSpace || !okMap || !okVl then none
   else if st.reqNoRexB !=
       (!st.seenVex && roles.isEmpty && st.opcodes == [0x90] && form.iclass == "NOP") then none
   else if st.seenImmune66 != (form.iclass == "ADCX" || form.iclass == "ADOX") then none
   else if st.seenImmune66 &&
       (st.hasDf64 || st.hasForce64 || st.immShape != .none ||
        st.opcodes != [0x0F, 0x38, 0xF6]) then none
+  else if st.seenRefining66 != (rolesHasVec roles && isRefining66Iclass form.iclass) then none
+  else if st.seenRefining66 &&
+      (st.seenVex || st.hasDf64 || st.hasForce64 ||
+       st.immShape == .simmz || st.immShape == .uimmv) then none
   else
     pure
       { key :=
@@ -373,6 +412,12 @@ structure PatScanState where
     match d.key.opcodes with
     | [0x0F, 0xBE] | [0x0F, 0xB6] => "b"
     | _ => "w"
+  else if rolesHasVec d.roles then
+    if d.key.iclass ∈ ["MOVAPS", "ADDPS", "SUBPS"] then "ps"
+    else if d.key.iclass == "VMOVD" then "d"
+    else if d.key.iclass == "VMOVQ" then "q"
+    else if rolesUseYmm d.roles then "qq"
+    else "dq"
   else
     match d.key.opcodes with
     | [0x0F, b] =>
