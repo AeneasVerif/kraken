@@ -77,6 +77,11 @@ extern \"C\" u64 sundance_frontend_bytes(
     u8 *out_ptr, u64 out_cap,
     u8 *heap_ptr, u64 heap_cap);
 
+extern \"C\" u64 sundance_frontend_query_bytes(
+    const u8 *in_ptr, u64 in_len_and_query,
+    u8 *out_ptr, u64 out_cap,
+    u8 *heap_ptr, u64 heap_cap);
+
 } // namespace sundance
 
 #endif
@@ -336,22 +341,37 @@ static inline u32 sort_theory_bit(SortKind k) {
   return 0u;
 }
 
+static inline u32 sort_unsup_bit(SortKind k) {
+  if (k == SortKind::ARRAY) { return UNSUP_ARRAY; }
+  if (k == SortKind::SEQ || k == SortKind::CHAR || k == SortKind::REGLAN) {
+    return UNSUP_SEQ_STR;
+  }
+  return 0u;
+}
+
 void classify_dag(TermArena const &a, CnfState &st) {
-  u32 mask = 0u; u32 lin = 1u;
+  u32 mask = 0u; u32 lin = 1u; u32 unsup = 0u;
   u32 n_sy = (a.prob_syms_mark != CPC_NONE_ID) ? a.prob_syms_mark : a.n_syms;
   u32 n_nd = (a.prob_nodes_mark != CPC_NONE_ID) ? a.prob_nodes_mark : a.n_nodes;
   u32 i = 0u;
   while (i < n_sy) {
     SymKind sk = sym_kind(a.syms[i]);
-    if (sk == SymKind::CTOR || sk == SymKind::SEL) { mask = mask | THEORY_DT; }
-    else if (sk == SymKind::FUN) {
+    SortKind rsk = static_cast<SortKind>(a.sorts[a.syms[i].ret_sort].kind);
+    unsup = unsup | sort_unsup_bit(rsk);
+    if (sk == SymKind::CTOR || sk == SymKind::SEL) {
+      mask = mask | THEORY_DT;
+    } else if (sk == SymKind::VAR) {
+      mask = mask | sort_theory_bit(rsk);
+    } else if (sk == SymKind::FUN) {
       u32 ar = sym_arity(a.syms[i]);
       if (ar > 0u) { mask = mask | THEORY_UF; }
-      mask = mask | sort_theory_bit(static_cast<SortKind>(a.sorts[a.syms[i].ret_sort].kind));
+      mask = mask | sort_theory_bit(rsk);
       u32 j = 0u;
       while (j < ar) {
         u32 asid = a.pool[a.syms[i].pool_off + j];
-        mask = mask | sort_theory_bit(static_cast<SortKind>(a.sorts[asid].kind));
+        SortKind ask = static_cast<SortKind>(a.sorts[asid].kind);
+        mask = mask | sort_theory_bit(ask);
+        unsup = unsup | sort_unsup_bit(ask);
         j = j + 1u;
       }
     }
@@ -360,6 +380,11 @@ void classify_dag(TermArena const &a, CnfState &st) {
   i = 0u;
   while (i < n_nd) {
     u32 op = a.nodes[i].op_ar & 0xFFFFu;
+    if (i >= 2u) {
+      SortKind nsk = static_cast<SortKind>(a.sorts[a.nodes[i].sort_id].kind);
+      mask = mask | sort_theory_bit(nsk);
+      unsup = unsup | sort_unsup_bit(nsk);
+    }
     if (op == static_cast<u32>(NodeOp::INT_POS) || op == static_cast<u32>(NodeOp::INT_NEG) ||
         (op >= 0x0020u && op <= 0x0032u)) {
       mask = mask | THEORY_LIA;
@@ -370,6 +395,11 @@ void classify_dag(TermArena const &a, CnfState &st) {
       mask = mask | THEORY_BV;
     } else if (op >= 0x0080u && op <= 0x0082u) {
       mask = mask | THEORY_ARRAY;
+    } else if (op == static_cast<u32>(NodeOp::STR_LIT)) {
+      unsup = unsup | UNSUP_SEQ_STR;
+    } else if (op == static_cast<u32>(NodeOp::LAMBDA) ||
+               op == static_cast<u32>(NodeOp::DT_UPDATER)) {
+      unsup = unsup | UNSUP_LAMBDA;
     } else if (op == static_cast<u32>(NodeOp::FORALL) || op == static_cast<u32>(NodeOp::EXISTS)) {
       mask = mask | THEORY_QUANT;
     } else if (op == static_cast<u32>(NodeOp::DT_TESTER)) {
@@ -384,8 +414,11 @@ void classify_dag(TermArena const &a, CnfState &st) {
     }
     i = i + 1u;
   }
+  if ((mask & THEORY_ARRAY) != 0u) { unsup = unsup | UNSUP_ARRAY; }
+  if (lin == 0u) { unsup = unsup | UNSUP_NONLINEAR; }
   st.theory_mask = mask;
   st.is_linear = lin;
+  st.unsup_flags = unsup;
 }
 
 /* ========================= CnfState Lifecycle & Buffers ========================= */
@@ -399,7 +432,8 @@ expected<void, FeErr> cnf_init(CnfState &st, TermArena &a) {
   st.n_clauses = 0u;       st.cap_clauses = 256u;
   st.n_steps = 0u;         st.n_step_words = 0u;  st.cap_step_words = 1024u;
   st.cap_todo = 256u;      st.cap_seen = cap_n;
-  st.theory_mask = 0u;     st.is_linear = 1u;     st.unsat_trivial = 0u; st.reserved = 0u;
+  st.theory_mask = 0u;     st.is_linear = 1u;
+  st.unsat_trivial = 0u;   st.unsup_flags = 0u;
 
   u64 q0 = sd_pages_alloc(h, static_cast<u64>(cap_n) * 4ULL);
   u64 q1 = sd_pages_alloc(h, 1024ULL);
@@ -998,20 +1032,24 @@ expected<u64, FeErr> cnf_serialize_dimacs(CnfState const &st, u8 *out_buf, u64 o
 
 static inline void write_summary_err(u8 *out_ptr, FeErr err) {
   u32 i = 0u;
-  while (i < 20u) {
+  while (i < 26u) {
     write_u32_le(out_ptr + static_cast<u64>(i) * 4ULL, 0u);
     i = i + 1u;
   }
   write_u32_le(out_ptr + 4ULL, static_cast<u32>(err));
 }
 
-extern \"C\" u64 sundance_frontend_bytes(
-    const u8 *in_ptr, u64 in_len,
+static u64 run_frontend_core(
+    const u8 *in_ptr, u64 in_len_and_target,
     u8 *out_ptr, u64 out_cap,
     u8 *heap_ptr, u64 heap_cap) {
   if (out_ptr == nullptr || out_cap < sizeof(FrontendSummary)) { return 0ULL; }
   write_summary_err(out_ptr, FeErr::OK);
-  if (in_ptr == nullptr) { write_summary_err(out_ptr, FeErr::SYNTAX); return 0ULL; }
+  u64 in_len = in_len_and_target & 0xFFFFFFFFULL;
+  u32 target_cs = static_cast<u32>(in_len_and_target >> 32);
+  if (in_ptr == nullptr || in_len > 0x7FFFFFFFULL) {
+    write_summary_err(out_ptr, FeErr::SYNTAX); return 0ULL;
+  }
   if (heap_ptr == nullptr || heap_cap < 65536ULL) {
     write_summary_err(out_ptr, FeErr::OOM); return 0ULL;
   }
@@ -1019,7 +1057,7 @@ extern \"C\" u64 sundance_frontend_bytes(
   PageBump *bump = reinterpret_cast<PageBump *>(heap_ptr);
   StrPool *strs = reinterpret_cast<StrPool *>(heap_ptr + 64ULL);
   TermArena *arena = reinterpret_cast<TermArena *>(heap_ptr + 128ULL);
-  CnfState *cnf = reinterpret_cast<CnfState *>(heap_ptr + 384ULL);
+  CnfState *cnf = reinterpret_cast<CnfState *>(heap_ptr + 512ULL);
 
   u64 pool_base = reinterpret_cast<u64>(heap_ptr) + 4096ULL;
   u64 pool_cap = heap_cap - 4096ULL;
@@ -1030,8 +1068,12 @@ extern \"C\" u64 sundance_frontend_bytes(
   if (!r_sp.is_ok()) { write_summary_err(out_ptr, r_sp.error_unchecked()); return 0ULL; }
   auto r_ar = arena_init(*arena, bump, strs);
   if (!r_ar.is_ok()) { write_summary_err(out_ptr, r_ar.error_unchecked()); return 0ULL; }
+  arena->target_check_sat = target_cs;
 
   bool is_cpc1 = (in_len >= 64ULL && read_u32_le(in_ptr) == CPC_PROB_MAGIC);
+  if (is_cpc1 && target_cs != CPC_NONE_ID) {
+    write_summary_err(out_ptr, FeErr::SYNTAX); return 0ULL;
+  }
   auto r_in = load_input_bytes(*arena, in_ptr, in_len);
   if (!r_in.is_ok()) { write_summary_err(out_ptr, r_in.error_unchecked()); return 0ULL; }
   if (!is_cpc1) {
@@ -1048,7 +1090,7 @@ extern \"C\" u64 sundance_frontend_bytes(
     cnf_free(*cnf); write_summary_err(out_ptr, r_ts.error_unchecked()); return 0ULL;
   }
 
-  u64 prob_off = 80ULL;
+  u64 prob_off = sizeof(FrontendSummary);
   auto r_pb = arena_serialize_prob(*arena, out_ptr + prob_off, out_cap - prob_off);
   if (!r_pb.is_ok()) {
     cnf_free(*cnf); write_summary_err(out_ptr, r_pb.error_unchecked()); return 0ULL;
@@ -1072,33 +1114,69 @@ extern \"C\" u64 sundance_frontend_bytes(
     cnf_free(*cnf); write_summary_err(out_ptr, r_dm.error_unchecked()); return 0ULL;
   }
   u64 dimacs_len = r_dm.value_unchecked();
+  u64 annot_off = 0ULL;
+  if (arena->n_patterns > 0u || arena->n_named > 0u) {
+    annot_off = align8_u64(dimacs_off + dimacs_len);
+    if (annot_off > out_cap) {
+      cnf_free(*cnf); write_summary_err(out_ptr, FeErr::BUF_TOO_SMALL); return 0ULL;
+    }
+    auto r_an = arena_serialize_annots(*arena, out_ptr + annot_off, out_cap - annot_off);
+    if (!r_an.is_ok()) {
+      cnf_free(*cnf); write_summary_err(out_ptr, r_an.error_unchecked()); return 0ULL;
+    }
+  }
 
   u32 n_sorts_p = (arena->prob_sorts_mark != CPC_NONE_ID) ? arena->prob_sorts_mark : arena->n_sorts;
   u32 n_syms_p  = (arena->prob_syms_mark  != CPC_NONE_ID) ? arena->prob_syms_mark  : arena->n_syms;
   u32 n_nodes_p = (arena->prob_nodes_mark != CPC_NONE_ID) ? arena->prob_nodes_mark : arena->n_nodes;
-  write_u32_le(out_ptr + 0ULL,  1u);
-  write_u32_le(out_ptr + 4ULL,  0u);
-  write_u32_le(out_ptr + 8ULL,  n_sorts_p);
-  write_u32_le(out_ptr + 12ULL, n_syms_p);
-  write_u32_le(out_ptr + 16ULL, n_nodes_p);
-  write_u32_le(out_ptr + 20ULL, arena->n_asserts);
-  write_u32_le(out_ptr + 24ULL, arena->n_dt);
-  write_u32_le(out_ptr + 28ULL, cnf->n_vars);
-  write_u32_le(out_ptr + 32ULL, cnf->n_clauses);
-  write_u32_le(out_ptr + 36ULL, cnf->n_steps);
-  write_u32_le(out_ptr + 40ULL, cnf->theory_mask);
-  write_u32_le(out_ptr + 44ULL, cnf->is_linear);
-  write_u32_le(out_ptr + 48ULL, static_cast<u32>(prob_off));
-  write_u32_le(out_ptr + 52ULL, static_cast<u32>(prob_len));
-  write_u32_le(out_ptr + 56ULL, static_cast<u32>(cert_off));
-  write_u32_le(out_ptr + 60ULL, static_cast<u32>(cert_len));
-  write_u32_le(out_ptr + 64ULL, static_cast<u32>(dimacs_off));
-  write_u32_le(out_ptr + 68ULL, static_cast<u32>(dimacs_len));
-  write_u32_le(out_ptr + 72ULL, arena->n_nodes - n_nodes_p);
-  write_u32_le(out_ptr + 76ULL, cnf->unsat_trivial);
+  write_u32_le(out_ptr + 0ULL,   1u);
+  write_u32_le(out_ptr + 4ULL,   0u);
+  write_u32_le(out_ptr + 8ULL,   n_sorts_p);
+  write_u32_le(out_ptr + 12ULL,  n_syms_p);
+  write_u32_le(out_ptr + 16ULL,  n_nodes_p);
+  write_u32_le(out_ptr + 20ULL,  arena->n_asserts);
+  write_u32_le(out_ptr + 24ULL,  arena->n_dt);
+  write_u32_le(out_ptr + 28ULL,  cnf->n_vars);
+  write_u32_le(out_ptr + 32ULL,  cnf->n_clauses);
+  write_u32_le(out_ptr + 36ULL,  cnf->n_steps);
+  write_u32_le(out_ptr + 40ULL,  cnf->theory_mask);
+  write_u32_le(out_ptr + 44ULL,  cnf->is_linear);
+  write_u32_le(out_ptr + 48ULL,  static_cast<u32>(prob_off));
+  write_u32_le(out_ptr + 52ULL,  static_cast<u32>(prob_len));
+  write_u32_le(out_ptr + 56ULL,  static_cast<u32>(cert_off));
+  write_u32_le(out_ptr + 60ULL,  static_cast<u32>(cert_len));
+  write_u32_le(out_ptr + 64ULL,  static_cast<u32>(dimacs_off));
+  write_u32_le(out_ptr + 68ULL,  static_cast<u32>(dimacs_len));
+  write_u32_le(out_ptr + 72ULL,  arena->n_nodes - n_nodes_p);
+  write_u32_le(out_ptr + 76ULL,  cnf->unsat_trivial);
+  write_u32_le(out_ptr + 80ULL,  arena->logic_id);
+  write_u32_le(out_ptr + 84ULL,  cnf->unsup_flags);
+  write_u32_le(out_ptr + 88ULL,  arena->n_patterns);
+  write_u32_le(out_ptr + 92ULL,  arena->n_named);
+  write_u32_le(out_ptr + 96ULL,  arena->n_check_sats);
+  write_u32_le(out_ptr + 100ULL, static_cast<u32>(annot_off));
 
   cnf_free(*cnf);
   return 1ULL;
+}
+
+extern \"C\" u64 sundance_frontend_bytes(
+    const u8 *in_ptr, u64 in_len,
+    u8 *out_ptr, u64 out_cap,
+    u8 *heap_ptr, u64 heap_cap) {
+  if (out_ptr == nullptr || out_cap < sizeof(FrontendSummary)) { return 0ULL; }
+  if (in_len > 0x7FFFFFFFULL) {
+    write_summary_err(out_ptr, FeErr::SYNTAX); return 0ULL;
+  }
+  u64 packed = in_len | (static_cast<u64>(CPC_NONE_ID) << 32);
+  return run_frontend_core(in_ptr, packed, out_ptr, out_cap, heap_ptr, heap_cap);
+}
+
+extern \"C\" u64 sundance_frontend_query_bytes(
+    const u8 *in_ptr, u64 in_len_and_query,
+    u8 *out_ptr, u64 out_cap,
+    u8 *heap_ptr, u64 heap_cap) {
+  return run_frontend_core(in_ptr, in_len_and_query, out_ptr, out_cap, heap_ptr, heap_cap);
 }
 
 } // namespace sundance

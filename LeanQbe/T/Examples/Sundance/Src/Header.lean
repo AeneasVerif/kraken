@@ -18,8 +18,9 @@ Registers `cpp0_header! "sundance_types.hpp"` defining:
   `ProbHdr`/`CertHdr` matching `Cpc.Wire.Format` bit-for-bit, with `static_assert` checks on
   every size and field offset.
 - Exact `Cpc.Wire.Opcodes` `NodeOp` (`0x0000..0x00A4`) and `StepOp` (`0x0001..0x00D8`) tables.
-- Small 4-byte `.regHandle` value classes (`TermId`, `Lit`), `PageBump` (32 B), `StrPool` (64 B),
-  `TermArena` (240 B), `CnfState` (136 B), and `FrontendSummary` (80 B).
+- Small 4-byte `.regHandle` value classes (`TermId`, `Lit`), `ScopeMark` (80 B),
+  `PatternEntry` (16 B), `NamedEntry` (8 B), `PageBump` (32 B), `StrPool` (64 B),
+  `TermArena` (312 B), `CnfState` (136 B), and `FrontendSummary` (104 B).
 - `sd_bump_*` / `sd_pages_*` bump-and-realloc page-arena adapter backed directly by verified
   `c0_heap_init`, `c0_buddy_alloc`, and `c0_buddy_free` (`Std.Alloc.Src.PageBuddy`).
 
@@ -63,6 +64,12 @@ static constexpr u32 THEORY_DT    = 1u << 4;
 static constexpr u32 THEORY_ARRAY = 1u << 5;
 static constexpr u32 THEORY_QUANT = 1u << 6;
 
+static constexpr u32 UNSUP_NONE      = 0u;
+static constexpr u32 UNSUP_ARRAY     = 1u << 0;
+static constexpr u32 UNSUP_NONLINEAR = 1u << 1;
+static constexpr u32 UNSUP_SEQ_STR   = 1u << 2;
+static constexpr u32 UNSUP_LAMBDA    = 1u << 3;
+
 enum class FeErr : u32 {
   OK            = 0,
   OOM           = 1,
@@ -72,7 +79,61 @@ enum class FeErr : u32 {
   DEPTH_LIMIT   = 5,
   BAD_CPC1      = 6,
   OVERFLOW      = 7,
-  BUF_TOO_SMALL = 8
+  BUF_TOO_SMALL = 8,
+  UNSUPPORTED   = 9
+};
+
+enum class LogicId : u32 {
+  UNSET        = 0,
+  ALL          = 1,
+  PROP         = 2,
+  QF_UF        = 3,
+  QF_LIA       = 4,
+  QF_IDL       = 5,
+  QF_LRA       = 6,
+  QF_RDL       = 7,
+  QF_LIRA      = 8,
+  QF_BV        = 9,
+  QF_DT        = 10,
+  QF_UFDT      = 11,
+  QF_UFLIA     = 12,
+  QF_UFIDL     = 13,
+  QF_UFLRA     = 14,
+  QF_UFLIRA    = 15,
+  QF_UFBV      = 16,
+  QF_UFDTLIA   = 17,
+  QF_UFDTLIRA  = 18,
+  QF_AX        = 19,
+  QF_ABV       = 20,
+  QF_AUFBV     = 21,
+  QF_ALIA      = 22,
+  QF_AUFLIA    = 23,
+  QF_ALIRA     = 24,
+  QF_AUFLIRA   = 25,
+  QF_AUFDTLIA  = 26,
+  QF_AUFDTLIRA = 27,
+  UF           = 28,
+  LIA          = 29,
+  LRA          = 30,
+  LIRA         = 31,
+  BV           = 32,
+  DT           = 33,
+  UFLIA        = 34,
+  UFLRA        = 35,
+  UFLIRA       = 36,
+  UFBV         = 37,
+  UFDT         = 38,
+  UFDTLIA      = 39,
+  UFDTLIRA     = 40,
+  AX           = 41,
+  ALIA         = 42,
+  AUFLIA       = 43,
+  ALIRA        = 44,
+  AUFLIRA      = 45,
+  ABV          = 46,
+  AUFBV        = 47,
+  AUFDTLIA     = 48,
+  AUFDTLIRA    = 49
 };
 
 enum class SortKind : u32 {
@@ -381,6 +442,41 @@ struct StrPool {
   u32 ht_mask;
 };
 
+struct ScopeMark {
+  u32 n_sorts;
+  u32 n_syms;
+  u32 n_nodes;
+  u32 n_pool;
+  u32 n_lits;
+  u32 n_asserts;
+  u32 n_lemmas;
+  u32 n_dt;
+  u32 next_usort_ord;
+  u32 next_dt_ord;
+  u32 n_patterns;
+  u32 n_pat_pool;
+  u32 n_named;
+  u32 p_sorts;
+  u32 p_syms;
+  u32 p_defs;
+  u32 p_def_params;
+  u32 p_par_dts;
+  u32 p_mono_dts;
+  u32 p_mono_args;
+};
+
+struct PatternEntry {
+  u32 quant_tid;
+  u32 quant_body_tid;
+  u32 n_pats;
+  u32 pat_pool_off;
+};
+
+struct NamedEntry {
+  u32 name_str;
+  u32 tid;
+};
+
 struct TermArena {
   PageBump *bump;
   StrPool *strs;
@@ -395,6 +491,10 @@ struct TermArena {
   u32 *dt_words;
   u32 *hc_slots;
   u32 *sort_slots;
+  ScopeMark *scopes;
+  PatternEntry *patterns;
+  u32 *pat_pool;
+  NamedEntry *named;
   u32 n_sorts;
   u32 cap_sorts;
   u32 n_syms;
@@ -427,8 +527,18 @@ struct TermArena {
   u32 prob_nodes_mark;
   u32 prob_pool_mark;
   u32 prob_lits_mark;
-  u32 reserved0;
-  u32 reserved1;
+  u32 n_scopes;
+  u32 cap_scopes;
+  u32 n_patterns;
+  u32 cap_patterns;
+  u32 n_pat_pool;
+  u32 cap_pat_pool;
+  u32 n_named;
+  u32 cap_named;
+  u32 logic_id;
+  u32 target_check_sat;
+  u32 n_check_sats;
+  u32 fe_flags;
 };
 
 struct CnfState {
@@ -456,7 +566,7 @@ struct CnfState {
   u32 theory_mask;
   u32 is_linear;
   u32 unsat_trivial;
-  u32 reserved;
+  u32 unsup_flags;
 };
 
 struct FrontendSummary {
@@ -480,6 +590,12 @@ struct FrontendSummary {
   u32 dimacs_len;
   u32 n_nodes_x;
   u32 unsat_trivial;
+  u32 logic_id;
+  u32 unsup_flags;
+  u32 n_patterns;
+  u32 n_named;
+  u32 n_check_sats;
+  u32 annot_off;
 };
 
 static_assert(sizeof(SortRec) == 16, \"SortRec must be 16 bytes\");
@@ -506,13 +622,16 @@ static_assert(offsetof(StepHdr, concl) == 4, \"StepHdr.concl\");
 static_assert(offsetof(StepHdr, n_prem) == 8, \"StepHdr.n_prem\");
 static_assert(offsetof(StepHdr, n_arg) == 12, \"StepHdr.n_arg\");
 
+static_assert(sizeof(ScopeMark) == 80, \"ScopeMark must be 80 bytes\");
+static_assert(sizeof(PatternEntry) == 16, \"PatternEntry must be 16 bytes\");
+static_assert(sizeof(NamedEntry) == 8, \"NamedEntry must be 8 bytes\");
 static_assert(sizeof(ProbHdr) == 64, \"ProbHdr must be 64 bytes\");
 static_assert(sizeof(CertHdr) == 64, \"CertHdr must be 64 bytes\");
 static_assert(sizeof(PageBump) == 32, \"PageBump must be 32 bytes\");
 static_assert(sizeof(StrPool) == 64, \"StrPool must be 64 bytes\");
-static_assert(sizeof(TermArena) == 240, \"TermArena must be 240 bytes\");
+static_assert(sizeof(TermArena) == 312, \"TermArena must be 312 bytes\");
 static_assert(sizeof(CnfState) == 136, \"CnfState must be 136 bytes\");
-static_assert(sizeof(FrontendSummary) == 80, \"FrontendSummary must be 80 bytes\");
+static_assert(sizeof(FrontendSummary) == 104, \"FrontendSummary must be 104 bytes\");
 
 static inline u64 align8_u64(u64 n) { return (n + 7ULL) & ~7ULL; }
 static inline u32 pack_sym_w1(SymKind k, u32 arity) {

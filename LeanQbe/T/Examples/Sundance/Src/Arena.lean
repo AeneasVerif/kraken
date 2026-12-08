@@ -20,8 +20,10 @@ Implements in pure acyclic `C0++` (zero recursion, `C0Alloc`-backed dyadic pages
   for both sorts and DAG nodes (zero pool/lit bloat on hash-cons hits; strict topological
   `child < self` enforced on every constructor).
 - `NodeOp` constructors (`mk_const0`, `mk_unary`, `mk_binary`, `mk_pooled`, `mk_node`,
-  `mk_sym_ref`, `mk_sym_app`, `mk_int_lit`, `mk_int_u64`, `mk_real_lit`, `mk_bv_lit`,
-  `mk_not`, `mk_eq`, `mk_ite`, `add_assert`, `add_dt_word`, `mark_prob_end`).
+  `mk_sym_ref`, `mk_sym_app`, `mk_dt_tester`, `mk_int_lit`, `mk_int_u64`, `mk_real_lit`,
+  `mk_real_lit_limbs`, `mk_bv_lit`, `mk_not`, `mk_eq`, `mk_ite`, `add_assert`, `add_dt_word`,
+  `push_scope`, `pop_scope`, `reset_assertions`, `reset`, `add_pattern`, `add_named`,
+  `mark_prob_end`).
 - `serialize_prob_bytes`: zero-translation `CPC1` binary `PROB` serializer with exact
   8-byte aligned sections and zero-padded odd `u32` trailers.
 
@@ -122,9 +124,13 @@ expected<u32, FeErr> arena_mk_node(TermArena &a, NodeOp op,
                                    span<const u32> args, u32 sort_id);
 expected<u32, FeErr> arena_mk_sym_ref(TermArena &a, u32 sym_id);
 expected<u32, FeErr> arena_mk_sym_app(TermArena &a, u32 sym_id, span<const u32> args);
+expected<u32, FeErr> arena_mk_dt_tester(TermArena &a, u32 x_tid, u32 ctor_sym);
 expected<u32, FeErr> arena_mk_int_lit(TermArena &a, bool is_neg, span<const u64> limbs);
 expected<u32, FeErr> arena_mk_int_u64(TermArena &a, u64 mag, bool is_neg);
 expected<u32, FeErr> arena_mk_real_lit(TermArena &a, bool is_neg, u64 num, u64 den);
+expected<u32, FeErr> arena_mk_real_lit_limbs(TermArena &a, bool is_neg,
+                                             span<const u64> num_limbs,
+                                             span<const u64> den_limbs);
 expected<u32, FeErr> arena_mk_bv_lit(TermArena &a, u32 width, span<const u64> limbs);
 expected<u32, FeErr> arena_mk_str_lit(TermArena &a, const u8 *bytes, u32 len);
 expected<u32, FeErr> arena_mk_not(TermArena &a, u32 t);
@@ -132,6 +138,14 @@ expected<u32, FeErr> arena_mk_eq(TermArena &a, u32 lhs, u32 rhs);
 expected<u32, FeErr> arena_mk_ite(TermArena &a, u32 cond, u32 thn, u32 els);
 expected<void, FeErr> arena_add_assert(TermArena &a, u32 tid);
 expected<void, FeErr> arena_add_dt_word(TermArena &a, u32 w);
+expected<void, FeErr> arena_push_scope(TermArena &a);
+expected<void, FeErr> arena_pop_scope(TermArena &a, u32 count, bool keep_decls);
+expected<void, FeErr> arena_reset_assertions(TermArena &a, bool keep_decls);
+expected<void, FeErr> arena_reset(TermArena &a);
+expected<void, FeErr> arena_add_pattern(TermArena &a, u32 quant_body_tid, span<const u32> pats);
+void arena_stamp_quant_patterns(TermArena &a, u32 pat_mark, u32 body_tid, u32 quant_tid);
+expected<void, FeErr> arena_add_named(TermArena &a, u32 name_str, u32 tid);
+expected<u64, FeErr> arena_serialize_annots(TermArena const &a, u8 *out_buf, u64 out_cap);
 expected<void, FeErr> arena_rebuild_indexes(TermArena &a);
 void arena_mark_prob_end(TermArena &a);
 expected<u32, FeErr> arena_subst_dag(TermArena &a, u32 root,
@@ -683,8 +697,22 @@ expected<void, FeErr> arena_init(TermArena &a, PageBump *bump, StrPool *strs) {
   a.prob_nodes_mark = CPC_NONE_ID;
   a.prob_pool_mark = CPC_NONE_ID;
   a.prob_lits_mark = CPC_NONE_ID;
-  a.reserved0 = 0u;
-  a.reserved1 = 0u;
+  a.scopes = nullptr;
+  a.patterns = nullptr;
+  a.pat_pool = nullptr;
+  a.named = nullptr;
+  a.n_scopes = 0u;
+  a.cap_scopes = 0u;
+  a.n_patterns = 0u;
+  a.cap_patterns = 0u;
+  a.n_pat_pool = 0u;
+  a.cap_pat_pool = 0u;
+  a.n_named = 0u;
+  a.cap_named = 0u;
+  a.logic_id = static_cast<u32>(LogicId::UNSET);
+  a.target_check_sat = CPC_NONE_ID;
+  a.n_check_sats = 0u;
+  a.fe_flags = 0u;
 
   u64 p_sorts = sd_pages_alloc(bump->heap, static_cast<u64>(a.cap_sorts) * 16ULL);
   u64 p_syms  = sd_pages_alloc(bump->heap, static_cast<u64>(a.cap_syms) * 16ULL);
@@ -875,6 +903,20 @@ expected<u32, FeErr> arena_mk_sym_app(TermArena &a, u32 sym_id, span<const u32> 
   return expected<u32, FeErr>::ok(tid);
 }
 
+expected<u32, FeErr> arena_mk_dt_tester(TermArena &a, u32 x_tid, u32 ctor_sym) {
+  if (x_tid >= a.n_nodes || ctor_sym >= a.n_syms) {
+    return expected<u32, FeErr>::err(FeErr::TYPE_ERR);
+  }
+  u32 x_sid = a.nodes[x_tid].sort_id;
+  if (a.sorts[x_sid].kind != static_cast<u32>(SortKind::DT) ||
+      sym_kind(a.syms[ctor_sym]) != SymKind::CTOR ||
+      a.syms[ctor_sym].ret_sort != x_sid) {
+    return expected<u32, FeErr>::err(FeErr::TYPE_ERR);
+  }
+  return intern_inline_node(a, NodeOp::DT_TESTER, ArityCode::INLINE1,
+                            x_tid, ctor_sym, a.sid_bool);
+}
+
 static expected<u32, FeErr> intern_lit_node(TermArena &a, NodeOp op, u32 sort_id,
                                             const u64 *limbs, u32 n_limbs) {
   if (sort_id >= a.n_sorts) {
@@ -955,6 +997,173 @@ expected<u32, FeErr> arena_mk_real_lit(TermArena &a, bool is_neg, u64 num, u64 d
   a.lits[tmp_off + 1u] = p;
   a.lits[tmp_off + 2u] = q;
   return intern_lit_node(a, NodeOp::REAL_LIT, a.sid_real, a.lits + tmp_off, 3u);
+}
+
+static inline u32 trim_limbs(const u64 *x, u32 n) {
+  while (n > 0u && x[n - 1u] == 0ULL) { n = n - 1u; }
+  return n;
+}
+
+static inline u32 ctz_limbs(const u64 *x, u32 n) {
+  u32 wi = 0u;
+  while (wi < n && x[wi] == 0ULL) { wi = wi + 1u; }
+  if (wi >= n) { return 0u; }
+  u64 v = x[wi]; u32 c = 0u;
+  while ((v & 1ULL) == 0ULL) { v = v >> 1; c = c + 1u; }
+  return wi * 64u + c;
+}
+
+static u32 shr_limbs(u64 *x, u32 n, u32 bits) {
+  if (n == 0u || bits == 0u) { return trim_limbs(x, n); }
+  u32 ws = bits >> 6; u32 bs = bits & 63u;
+  if (ws >= n) { return 0u; }
+  u32 out_n = n - ws; u32 i = 0u;
+  if (bs == 0u) {
+    while (i < out_n) { x[i] = x[i + ws]; i = i + 1u; }
+  } else {
+    while (i + 1u < out_n) {
+      x[i] = (x[i + ws] >> static_cast<u64>(bs)) |
+             (x[i + ws + 1u] << static_cast<u64>(64u - bs));
+      i = i + 1u;
+    }
+    x[out_n - 1u] = x[n - 1u] >> static_cast<u64>(bs);
+  }
+  return trim_limbs(x, out_n);
+}
+
+static i32 cmp_limbs(const u64 *a, u32 na, const u64 *b, u32 nb) {
+  if (na != nb) { return (na > nb) ? 1 : -1; }
+  u32 i = na;
+  while (i > 0u) {
+    i = i - 1u;
+    if (a[i] != b[i]) { return (a[i] > b[i]) ? 1 : -1; }
+  }
+  return 0;
+}
+
+static u32 sub_limbs_in_place(u64 *a, u32 na, const u64 *b, u32 nb) {
+  u64 borrow = 0ULL; u32 i = 0u;
+  while (i < na) {
+    u64 ai = a[i]; u64 bi = (i < nb) ? b[i] : 0ULL;
+    u64 d1 = ai - bi;
+    u64 bw1 = (ai < bi) ? 1ULL : 0ULL;
+    u64 d2 = d1 - borrow;
+    u64 bw2 = (d1 < borrow) ? 1ULL : 0ULL;
+    a[i] = d2; borrow = bw1 + bw2; i = i + 1u;
+  }
+  return trim_limbs(a, na);
+}
+
+static u32 shl1_or_bit(u64 *r, u32 nr, u64 bit) {
+  if (nr == 0u) {
+    if (bit == 0ULL) { return 0u; }
+    r[0] = 1ULL; return 1u;
+  }
+  u64 carry = bit; u32 i = 0u;
+  while (i < nr) {
+    u64 nv = (r[i] << 1) | carry;
+    carry = r[i] >> 63;
+    r[i] = nv; i = i + 1u;
+  }
+  if (carry != 0ULL) { r[nr] = carry; return nr + 1u; }
+  return nr;
+}
+
+static u32 div_limbs_quot(const u64 *num, u32 n_num, const u64 *den, u32 n_den,
+                          u64 *q_out, u64 *rem) {
+  u32 z = 0u;
+  while (z < n_num) { q_out[z] = 0ULL; z = z + 1u; }
+  if (n_num == 0u) { return 0u; }
+  u64 top_limb = num[n_num - 1u];
+  u32 hb = 63u;
+  while (hb > 0u && ((top_limb >> static_cast<u64>(hb)) & 1ULL) == 0ULL) { hb = hb - 1u; }
+  u32 total_bits = (n_num - 1u) * 64u + hb + 1u;
+  u32 nr = 0u; u32 b = total_bits;
+  while (b > 0u) {
+    b = b - 1u;
+    u64 bit = (num[b >> 6] >> static_cast<u64>(b & 63u)) & 1ULL;
+    nr = shl1_or_bit(rem, nr, bit);
+    if (cmp_limbs(rem, nr, den, n_den) >= 0) {
+      nr = sub_limbs_in_place(rem, nr, den, n_den);
+      q_out[b >> 6] = q_out[b >> 6] | (1ULL << static_cast<u64>(b & 63u));
+    }
+  }
+  return trim_limbs(q_out, n_num);
+}
+
+expected<u32, FeErr> arena_mk_real_lit_limbs(TermArena &a, bool is_neg,
+                                             span<const u64> num_limbs,
+                                             span<const u64> den_limbs) {
+  u32 nn = trim_limbs(num_limbs.data(), static_cast<u32>(num_limbs.size()));
+  u32 nd = trim_limbs(den_limbs.data(), static_cast<u32>(den_limbs.size()));
+  if (nd == 0u) {
+    return expected<u32, FeErr>::err(FeErr::TYPE_ERR);
+  }
+  if (nn == 0u) {
+    return intern_lit_node(a, NodeOp::REAL_LIT, a.sid_real, nullptr, 0u);
+  }
+  if (nn == 1u && nd == 1u) {
+    return arena_mk_real_lit(a, is_neg, num_limbs[0ULL], den_limbs[0ULL]);
+  }
+  u32 max_n = (nn > nd) ? nn : nd;
+  u32 stride = max_n + 2u;
+  u64 buf_bytes = static_cast<u64>(stride) * 7ULL * 8ULL;
+  u64 p_buf = sd_pages_alloc(a.bump->heap, buf_bytes);
+  if (p_buf == 0ULL) {
+    return expected<u32, FeErr>::err(FeErr::OOM);
+  }
+  u64 *p0    = reinterpret_cast<u64 *>(p_buf);
+  u64 *q0    = p0 + stride;
+  u64 *u     = q0 + stride;
+  u64 *v     = u + stride;
+  u64 *rem   = v + stride;
+  u64 *p_out = rem + stride;
+  u64 *q_out = p_out + stride;
+  u32 i = 0u;
+  while (i < nn) { u64 w = num_limbs[static_cast<u64>(i)]; p0[i] = w; u[i] = w; i = i + 1u; }
+  i = 0u;
+  while (i < nd) { u64 w = den_limbs[static_cast<u64>(i)]; q0[i] = w; v[i] = w; i = i + 1u; }
+  u32 su = ctz_limbs(u, nn);
+  u32 sv = ctz_limbs(v, nd);
+  u32 common_sh = (su < sv) ? su : sv;
+  u32 np0 = shr_limbs(p0, nn, common_sh);
+  u32 nq0 = shr_limbs(q0, nd, common_sh);
+  u32 nu = shr_limbs(u, nn, su);
+  u32 nv = shr_limbs(v, nd, sv);
+  while (nu > 0u && nv > 0u) {
+    i32 c = cmp_limbs(u, nu, v, nv);
+    if (c == 0) { break; }
+    if (c > 0) {
+      nu = sub_limbs_in_place(u, nu, v, nv);
+      nu = shr_limbs(u, nu, ctz_limbs(u, nu));
+    } else {
+      nv = sub_limbs_in_place(v, nv, u, nu);
+      nv = shr_limbs(v, nv, ctz_limbs(v, nv));
+    }
+  }
+  u32 np = 0u; u32 nq = 0u;
+  if (nu == 1u && u[0] == 1ULL) {
+    i = 0u; while (i < np0) { p_out[i] = p0[i]; i = i + 1u; }
+    i = 0u; while (i < nq0) { q_out[i] = q0[i]; i = i + 1u; }
+    np = np0; nq = nq0;
+  } else {
+    np = div_limbs_quot(p0, np0, u, nu, p_out, rem);
+    nq = div_limbs_quot(q0, nq0, u, nu, q_out, rem);
+  }
+  u32 tot = 1u + np + nq;
+  auto er = arena_ensure_lits(a, tot);
+  if (!er.is_ok()) {
+    sd_pages_free(a.bump->heap, p_buf, buf_bytes);
+    return expected<u32, FeErr>::err(er.error_unchecked());
+  }
+  u32 tmp_off = a.n_lits;
+  a.lits[tmp_off] = (is_neg ? 1ULL : 0ULL) | (static_cast<u64>(np) << 1);
+  i = 0u;
+  while (i < np) { a.lits[tmp_off + 1u + i] = p_out[i]; i = i + 1u; }
+  i = 0u;
+  while (i < nq) { a.lits[tmp_off + 1u + np + i] = q_out[i]; i = i + 1u; }
+  sd_pages_free(a.bump->heap, p_buf, buf_bytes);
+  return intern_lit_node(a, NodeOp::REAL_LIT, a.sid_real, a.lits + tmp_off, tot);
 }
 
 expected<u32, FeErr> arena_mk_bv_lit(TermArena &a, u32 width, span<const u64> limbs) {
@@ -1078,6 +1287,222 @@ void arena_mark_prob_end(TermArena &a) {
   a.prob_lits_mark = a.n_lits;
 }
 
+/* ========================= Scope Stack & Annotations ========================= */
+
+expected<void, FeErr> arena_push_scope(TermArena &a) {
+  u64 np = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.scopes),
+                      &a.cap_scopes, a.n_scopes + 1u, sizeof(ScopeMark));
+  if (np == 0ULL) { return expected<void, FeErr>::err(FeErr::OOM); }
+  a.scopes = reinterpret_cast<ScopeMark *>(np);
+  u32 idx = a.n_scopes;
+  a.scopes[idx].n_sorts        = a.n_sorts;
+  a.scopes[idx].n_syms         = a.n_syms;
+  a.scopes[idx].n_nodes        = a.n_nodes;
+  a.scopes[idx].n_pool         = a.n_pool;
+  a.scopes[idx].n_lits         = a.n_lits;
+  a.scopes[idx].n_asserts      = a.n_asserts;
+  a.scopes[idx].n_lemmas       = a.n_lemmas;
+  a.scopes[idx].n_dt           = a.n_dt;
+  a.scopes[idx].next_usort_ord = a.next_usort_ord;
+  a.scopes[idx].next_dt_ord    = a.next_dt_ord;
+  a.scopes[idx].n_patterns     = a.n_patterns;
+  a.scopes[idx].n_pat_pool     = a.n_pat_pool;
+  a.scopes[idx].n_named        = a.n_named;
+  a.scopes[idx].p_sorts        = 0u;
+  a.scopes[idx].p_syms         = 0u;
+  a.scopes[idx].p_defs         = 0u;
+  a.scopes[idx].p_def_params   = 0u;
+  a.scopes[idx].p_par_dts      = 0u;
+  a.scopes[idx].p_mono_dts     = 0u;
+  a.scopes[idx].p_mono_args    = 0u;
+  a.n_scopes = idx + 1u;
+  return expected<void, FeErr>::ok();
+}
+
+expected<void, FeErr> arena_pop_scope(TermArena &a, u32 count, bool keep_decls) {
+  if (count == 0u) { return expected<void, FeErr>::ok(); }
+  if (count > a.n_scopes) { return expected<void, FeErr>::err(FeErr::SYNTAX); }
+  u32 target = a.n_scopes - count;
+  const ScopeMark *m = a.scopes + target;
+  a.n_scopes = target;
+  a.n_asserts  = m->n_asserts;
+  a.n_lemmas   = m->n_lemmas;
+  a.n_patterns = m->n_patterns;
+  a.n_pat_pool = m->n_pat_pool;
+  a.n_named    = m->n_named;
+  if (!keep_decls) {
+    a.n_sorts        = m->n_sorts;
+    a.n_syms         = m->n_syms;
+    a.n_nodes        = m->n_nodes;
+    a.n_pool         = m->n_pool;
+    a.n_lits         = m->n_lits;
+    a.n_dt           = m->n_dt;
+    a.next_usort_ord = m->next_usort_ord;
+    a.next_dt_ord    = m->next_dt_ord;
+    TRY_VOID(arena_rebuild_indexes(a));
+  }
+  return expected<void, FeErr>::ok();
+}
+
+expected<void, FeErr> arena_reset_assertions(TermArena &a, bool keep_decls) {
+  if (a.n_scopes > 0u) {
+    TRY_VOID(arena_pop_scope(a, a.n_scopes, keep_decls));
+  }
+  a.n_asserts  = 0u;
+  a.n_lemmas   = 0u;
+  a.n_patterns = 0u;
+  a.n_pat_pool = 0u;
+  a.n_named    = 0u;
+  return expected<void, FeErr>::ok();
+}
+
+expected<void, FeErr> arena_reset(TermArena &a) {
+  a.n_sorts = 0u;
+  a.n_syms = 0u;
+  a.n_nodes = 0u;
+  a.n_pool = 0u;
+  a.n_lits = 0u;
+  a.n_asserts = 0u;
+  a.n_lemmas = 0u;
+  a.n_dt = 0u;
+  a.next_usort_ord = 0u;
+  a.next_dt_ord = 0u;
+  a.prob_sorts_mark = CPC_NONE_ID;
+  a.prob_syms_mark  = CPC_NONE_ID;
+  a.prob_nodes_mark = CPC_NONE_ID;
+  a.prob_pool_mark  = CPC_NONE_ID;
+  a.prob_lits_mark  = CPC_NONE_ID;
+  a.n_scopes = 0u;
+  a.n_patterns = 0u;
+  a.n_pat_pool = 0u;
+  a.n_named = 0u;
+  a.logic_id = static_cast<u32>(LogicId::UNSET);
+  a.n_check_sats = 0u;
+  a.fe_flags = 0u;
+  zero_u32_buf(a.hc_slots, a.hc_cap);
+  zero_u32_buf(a.sort_slots, a.sort_ht_cap);
+  TRY(auto sb, arena_intern_sort(a, SortKind::BOOL, 0u, 0u));
+  TRY(auto si, arena_intern_sort(a, SortKind::INT, 0u, 0u));
+  TRY(auto sr, arena_intern_sort(a, SortKind::REAL, 0u, 0u));
+  a.sid_bool = sb;
+  a.sid_int = si;
+  a.sid_real = sr;
+  TRY(auto tt, arena_mk_const0(a, NodeOp::BOOL_TRUE, sb));
+  TRY(auto tf, arena_mk_const0(a, NodeOp::BOOL_FALSE, sb));
+  a.tid_true = tt;
+  a.tid_false = tf;
+  return expected<void, FeErr>::ok();
+}
+
+expected<void, FeErr> arena_add_pattern(TermArena &a, u32 quant_body_tid, span<const u32> pats) {
+  u32 np = static_cast<u32>(pats.size());
+  if (quant_body_tid >= a.n_nodes || np == 0u) {
+    return expected<void, FeErr>::err(FeErr::TYPE_ERR);
+  }
+  u32 i = 0u;
+  while (i < np) {
+    if (pats[static_cast<u64>(i)] >= a.n_nodes) {
+      return expected<void, FeErr>::err(FeErr::TYPE_ERR);
+    }
+    i = i + 1u;
+  }
+  u64 pp = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.pat_pool),
+                      &a.cap_pat_pool, a.n_pat_pool + np, 4ULL);
+  u64 pe = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.patterns),
+                      &a.cap_patterns, a.n_patterns + 1u, sizeof(PatternEntry));
+  if (pp == 0ULL || pe == 0ULL) {
+    return expected<void, FeErr>::err(FeErr::OOM);
+  }
+  a.pat_pool = reinterpret_cast<u32 *>(pp);
+  a.patterns = reinterpret_cast<PatternEntry *>(pe);
+  u32 poff = a.n_pat_pool;
+  i = 0u;
+  while (i < np) {
+    a.pat_pool[poff + i] = pats[static_cast<u64>(i)];
+    i = i + 1u;
+  }
+  a.n_pat_pool = poff + np;
+  u32 idx = a.n_patterns;
+  a.patterns[idx].quant_tid      = CPC_NONE_ID;
+  a.patterns[idx].quant_body_tid = quant_body_tid;
+  a.patterns[idx].n_pats         = np;
+  a.patterns[idx].pat_pool_off   = poff;
+  a.n_patterns = idx + 1u;
+  return expected<void, FeErr>::ok();
+}
+
+void arena_stamp_quant_patterns(TermArena &a, u32 pat_mark, u32 body_tid, u32 quant_tid) {
+  u32 i = pat_mark;
+  while (i < a.n_patterns) {
+    if (a.patterns[i].quant_tid == CPC_NONE_ID && a.patterns[i].quant_body_tid == body_tid) {
+      a.patterns[i].quant_tid = quant_tid;
+    }
+    i = i + 1u;
+  }
+}
+
+expected<void, FeErr> arena_add_named(TermArena &a, u32 name_str, u32 tid) {
+  if (tid >= a.n_nodes) {
+    return expected<void, FeErr>::err(FeErr::TYPE_ERR);
+  }
+  u64 pn = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.named),
+                      &a.cap_named, a.n_named + 1u, sizeof(NamedEntry));
+  if (pn == 0ULL) {
+    return expected<void, FeErr>::err(FeErr::OOM);
+  }
+  a.named = reinterpret_cast<NamedEntry *>(pn);
+  u32 idx = a.n_named;
+  a.named[idx].name_str = name_str;
+  a.named[idx].tid      = tid;
+  a.n_named = idx + 1u;
+  return expected<void, FeErr>::ok();
+}
+
+expected<u64, FeErr> arena_serialize_annots(TermArena const &a, u8 *out_buf, u64 out_cap) {
+  if (a.n_patterns == 0u && a.n_named == 0u) {
+    return expected<u64, FeErr>::ok(0ULL);
+  }
+  u64 total = 16ULL
+    + static_cast<u64>(a.n_patterns) * 16ULL
+    + align8_u64(static_cast<u64>(a.n_pat_pool) * 4ULL)
+    + static_cast<u64>(a.n_named) * 8ULL;
+  if (out_buf == nullptr || total > out_cap || total > 0xFFFFFFFFULL) {
+    return expected<u64, FeErr>::err(FeErr::BUF_TOO_SMALL);
+  }
+  write_u32_le(out_buf + 0ULL,  a.n_patterns);
+  write_u32_le(out_buf + 4ULL,  a.n_pat_pool);
+  write_u32_le(out_buf + 8ULL,  a.n_named);
+  write_u32_le(out_buf + 12ULL, 0u);
+  u64 off = 16ULL;
+  u32 i = 0u;
+  while (i < a.n_patterns) {
+    write_u32_le(out_buf + off + 0ULL,  a.patterns[i].quant_tid);
+    write_u32_le(out_buf + off + 4ULL,  a.patterns[i].quant_body_tid);
+    write_u32_le(out_buf + off + 8ULL,  a.patterns[i].n_pats);
+    write_u32_le(out_buf + off + 12ULL, a.patterns[i].pat_pool_off);
+    off = off + 16ULL;
+    i = i + 1u;
+  }
+  i = 0u;
+  while (i < a.n_pat_pool) {
+    write_u32_le(out_buf + off, a.pat_pool[i]);
+    off = off + 4ULL;
+    i = i + 1u;
+  }
+  if ((a.n_pat_pool & 1u) != 0u) {
+    write_u32_le(out_buf + off, 0u);
+    off = off + 4ULL;
+  }
+  i = 0u;
+  while (i < a.n_named) {
+    write_u32_le(out_buf + off + 0ULL, a.named[i].name_str);
+    write_u32_le(out_buf + off + 4ULL, a.named[i].tid);
+    off = off + 8ULL;
+    i = i + 1u;
+  }
+  return expected<u64, FeErr>::ok(off);
+}
+
 /* ========================= Iterative DAG Substitution ========================= */
 
 expected<u32, FeErr> arena_subst_dag(TermArena &a, u32 root,
@@ -1158,7 +1583,9 @@ expected<u32, FeErr> arena_subst_dag(TermArena &a, u32 root,
       u32 c0 = memo[a0];
       if (c0 == a0) { memo[tid] = tid; }
       else {
-        auto mr = arena_mk_unary(a, op, c0, sid);
+        auto mr = (op == NodeOp::DT_TESTER)
+          ? arena_mk_dt_tester(a, c0, a1)
+          : arena_mk_unary(a, op, c0, sid);
         if (!mr.is_ok()) { err = mr.error_unchecked(); break; }
         memo[tid] = mr.value_unchecked();
       }
