@@ -238,7 +238,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             if ln.strip() and not ln.strip().startswith("#") and ln.strip().endswith("merge=leanqbe-hub")
         }
         self.assertEqual(marked, set(sync_hubs.HUB_PATHS))
-        self.assertEqual(len(marked), 12)
+        self.assertEqual(len(marked), 11)
         self.assertTrue(
             any(ln.strip() == "scripts/headlines.d/**/*.txt merge=union" for ln in attrs)
         )

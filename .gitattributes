@@ -9,7 +9,6 @@ LeanQbeAmd64.lean merge=leanqbe-hub
 LeanQbeArm64.lean merge=leanqbe-hub
 LeanQbeBootstrap0.lean merge=leanqbe-hub
 LeanQbe/T/CoreHub.lean merge=leanqbe-hub
-LeanQbe/T/Logic/ExtraHub.lean merge=leanqbe-hub
 LeanQbe/T/Wasm/Hub.lean merge=leanqbe-hub
 LeanQbe/T/Frontend/C0/Hub.lean merge=leanqbe-hub
 LeanQbe/T/LeanLCNF/Hub.lean merge=leanqbe-hub
