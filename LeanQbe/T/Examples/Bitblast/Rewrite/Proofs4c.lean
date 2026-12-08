@@ -71,11 +71,6 @@ end
 
 /-! ## 2. Workspace Partitioning & Merging Helpers -/
 
-private theorem bv32_u32At_n (bs : List UInt8) (idx : Nat) :
-    (BitVec.ofNat 32 (u32At bs idx)).toNat = u32At bs idx := by
-  have hlt : u32At bs idx < 2 ^ 32 := by simpa [u32Bound] using u32At_lt bs idx
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
 private theorem region_sep_split {a : BitVec 64} {n1 n2 : Nat} (h : n1 + n2 ≤ 2 ^ 64)
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (region a (n1 + n2) ⋆ F) m) :
     (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆ F) m := by
@@ -333,8 +328,8 @@ private theorem rw_cap_byte_eqs (inBs : List UInt8)
     ((BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) <<< (3 : Nat)) =
       BitVec.ofNat 64 (8 * ndCap) := by
   intro nn nc ndCap cwCap
-  have hnn_n := bv32_u32At_n inBs 3
-  have hnc_n := bv32_u32At_n inBs 4
+  have hnn_n := bv32_u32At_nat inBs 3
+  have hnc_n := bv32_u32At_nat inBs 4
   have hnn_lt : nn < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 3
   have hnc_lt : nc < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 4
   have hNdCapBv : (BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4#64 + 32#64).toNat = ndCap := by
@@ -396,7 +391,547 @@ private theorem rw_cap_byte_eqs (inBs : List UInt8)
   · apply BitVec.eq_of_toNat_eq
     rw [hKbBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-set_option maxHeartbeats 800000 in
+private theorem wp_rw_rd32_hdr4 {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 64}
+    {inPtr : BitVec 64} {inBs : List UInt8} {F : Mem 64 → Prop}
+    {afterHdr : Tup Val [i32] → Tup Val [i32] → Tup Val [i32] → Tup Val [i32] →
+      Expr Val Cont [i64]}
+    (hRd : Γ.Has "rw_rd32" rwRd32Spec)
+    (hGe32 : 32 ≤ inBs.length) (hInFit : inBs.length < 2 ^ 60)
+    (hm : (bytes inPtr inBs ⋆ F) mem)
+    (hNext : wp Γ Q X
+      (afterHdr (BitVec.ofNat 32 (u32At inBs 2), ()) (BitVec.ofNat 32 (u32At inBs 3), ())
+        (BitVec.ofNat 32 (u32At inBs 4), ()) (BitVec.ofNat 32 (u32At inBs 5), ())) mem) :
+    wp Γ Q X
+      (Expr.call "rw_rd32" (as := [i64, i64]) (bs := [i32])
+         (Arg.var inPtr, Arg.imm 2, ()) fun p2 =>
+       Expr.call "rw_rd32" (as := [i64, i64]) (bs := [i32])
+         (Arg.var inPtr, Arg.imm 3, ()) fun p3 =>
+       Expr.call "rw_rd32" (as := [i64, i64]) (bs := [i32])
+         (Arg.var inPtr, Arg.imm 4, ()) fun p4 =>
+       Expr.call "rw_rd32" (as := [i64, i64]) (bs := [i32])
+         (Arg.var inPtr, Arg.imm 5, ()) fun p5 =>
+       afterHdr p2 p3 p4 p5) mem := by
+  refine wp_call_of_spec _ _ (hRd (inPtr, 2#64, ()) mem _ X
+    ⟨inBs, F, hm, by change 4 * 2 + 4 ≤ _; omega, hInFit, ?_⟩)
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_call_of_spec _ _ (hRd (inPtr, 3#64, ()) mem _ X
+    ⟨inBs, F, hm, by change 4 * 3 + 4 ≤ _; omega, hInFit, ?_⟩)
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_call_of_spec _ _ (hRd (inPtr, 4#64, ()) mem _ X
+    ⟨inBs, F, hm, by change 4 * 4 + 4 ≤ _; omega, hInFit, ?_⟩)
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_call_of_spec _ _ (hRd (inPtr, 5#64, ()) mem _ X
+    ⟨inBs, F, hm, by change 4 * 5 + 4 ≤ _; omega, hInFit, ?_⟩)
+  exact hNext
+
+private abbrev stStoreZextExpr (wb0 : BitVec 64) (idx : Arg Val i64) (v32 : BitVec 32)
+    (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.let_ { code := .mul i64, args := (idx, .imm 8, ()) } fun p =>
+  Expr.let_ { code := .add i64, args := (.var wb0, .var p.fst, ()) } fun p =>
+  Expr.let_ { sig := [i32], code := .zext 32 64, args := (.var v32, ()) } fun pv =>
+  Expr.store (t := i64) (Arg.var pv.fst) (Arg.var p.fst) k
+
+private abbrev stStoreValExpr (wb0 : BitVec 64) (idx : Arg Val i64) (val : Arg Val i64)
+    (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.let_ { code := .mul i64, args := (idx, .imm 8, ()) } fun p =>
+  Expr.let_ { code := .add i64, args := (.var wb0, .var p.fst, ()) } fun p =>
+  Expr.store (t := i64) val (Arg.var p.fst) k
+
+private abbrev stBumpStoreExpr (wb0 pPrev sz : BitVec 64) (idx : Arg Val i64)
+    (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.let_ { code := .add i64, args := (.var pPrev, .var sz, ()) } fun p =>
+  stStoreValExpr wb0 idx (Arg.var p.fst) (k p.fst)
+
+private abbrev rwStInitExpr (inPtr wbRaw p0 pCw0 cwBytesBv ndBytesBv kbBytesBv htBytesBv
+    cwCapBv ndCapBv : BitVec 64) (nv32 nn32 nc32 rt32 : BitVec 32)
+    (afterInit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.store (t := i64) (Arg.var inPtr) (Arg.var p0)
+    (stStoreZextExpr wbRaw (.imm 1) nv32
+      (stStoreZextExpr wbRaw (.imm 2) nn32
+        (stStoreZextExpr wbRaw (.imm 3) nc32
+          (stStoreZextExpr wbRaw (.imm 4) rt32
+            (stStoreValExpr wbRaw (.imm 5) (Arg.var pCw0)
+              (stBumpStoreExpr wbRaw pCw0 cwBytesBv (.imm 6) fun p6 =>
+               stBumpStoreExpr wbRaw p6 ndBytesBv (.imm 7) fun p7 =>
+               stBumpStoreExpr wbRaw p7 kbBytesBv (.imm 8) fun p8 =>
+               stBumpStoreExpr wbRaw p8 kbBytesBv (.imm 9) fun p9 =>
+               stBumpStoreExpr wbRaw p9 htBytesBv (.imm 10) fun _ =>
+               stStoreValExpr wbRaw (.imm 11) (Arg.imm 0)
+                 (stStoreValExpr wbRaw (.imm 12) (Arg.var cwCapBv)
+                   (stStoreValExpr wbRaw (.imm 13) (Arg.imm 0)
+                     (stStoreValExpr wbRaw (.imm 14) (Arg.var ndCapBv)
+                       (Expr.let_ { code := .mul i64, args := (.imm 15, .imm 8, ()) } fun p =>
+                        Expr.let_ { code := .add i64,
+                                    args := (.var wbRaw, .var p.fst, ()) } fun p =>
+                        Expr.let_ { code := .sub i64, args := (.imm 4096, .imm 1, ()) } fun p15 =>
+                        Expr.store (t := i64) (Arg.var p15.fst) (Arg.var p.fst)
+                          (Expr.let_ { code := .mul i64, args := (.imm 9, .imm 8, ()) } fun p =>
+                           Expr.let_ { code := .add i64,
+                                       args := (.var wbRaw, .var p.fst, ()) } fun p =>
+                           Expr.load i64 (Arg.var p.fst) fun ld =>
+                           afterInit wbRaw ld)))))))))))
+
+private abbrev rwLoopsExpr (wb pHt outPtr outCap : BitVec 64)
+    (nn32 rt32 : BitVec 32) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i64]])
+    (fun Js => Blocks.cons (fun p =>
+      Expr.let_ { sig := [i64, i64], code := .cmp .ult i64 .bool rfl,
+                  args := (Arg.var p.fst, Arg.imm 4096, ()) } fun p_16 =>
+      Expr.jnz (Arg.var p_16.fst)
+        (Expr.let_ { code := .mul i64, args := (.var p.fst, .imm 4, ()) } fun p_17 =>
+         Expr.let_ { code := .add i64, args := (.var pHt, .var p_17.fst, ()) } fun p_18 =>
+         Expr.store (t := i32) (Arg.imm 0) (Arg.var p_18.fst)
+           (Expr.let_ { code := .add i64, args := (.var p.fst, .imm 1, ()) } fun p' =>
+            Expr.jump Js.fst (Arg.var p'.fst, ())))
+        (Expr.let_ { code := .mul i64, args := (.imm 10, .imm 8, ()) } fun p =>
+         Expr.let_ { code := .add i64, args := (.var wb, .var p.fst, ()) } fun p =>
+         Expr.load i64 (Arg.var p.fst) fun ldMp =>
+         Expr.group (sig := [[i32]])
+           (fun Js2 => Blocks.cons (fun q =>
+             Expr.let_ { sig := [i32, i32], code := .cmp .ult i32 .bool rfl,
+                         args := (Arg.var q.fst, Arg.var nn32, ()) } fun p_17 =>
+             Expr.jnz (Arg.var p_17.fst)
+               (Expr.call "rw_step_node" (as := [i64, i32]) (bs := [i32])
+                  (Arg.var wb, Arg.var q.fst, ()) fun p_18 =>
+                Expr.let_ { sig := [i32, i32], code := .cmp .eq i32 .bool rfl,
+                            args := (Arg.var p_18.fst, Arg.imm 4294967295, ()) } fun p_19 =>
+                Expr.jnz (Arg.var p_19.fst) (Expr.ret (Arg.imm 0, ()))
+                  (Expr.let_ { sig := [i32], code := .zext 32 64,
+                               args := (Arg.var q.fst, ()) } fun p_20 =>
+                   Expr.let_ { code := .mul i64, args := (.var p_20.fst, .imm 4, ()) } fun p_21 =>
+                   Expr.let_ { code := .add i64, args := (.var ldMp, .var p_21.fst, ()) } fun p22 =>
+                   Expr.store (t := i32) (Arg.var p_18.fst) (Arg.var p22.fst)
+                     (Expr.let_ { code := .add i32, args := (.var q.fst, .imm 1, ()) } fun q' =>
+                      Expr.jump Js2.fst (Arg.var q'.fst, ()))))
+               (Expr.let_ { sig := [i32], code := .zext 32 64, args := (Arg.var rt32, ()) } fun p =>
+                Expr.let_ { code := .mul i64, args := (.var p.fst, .imm 4, ()) } fun p =>
+                Expr.let_ { code := .add i64, args := (.var ldMp, .var p.fst, ()) } fun p =>
+                Expr.load i32 (Arg.var p.fst) fun ldRt =>
+                Expr.call "rw_dce_pack" (as := [i64, i64, i64, i32]) (bs := [i64])
+                  (Arg.var wb, Arg.var outPtr, Arg.var outCap, Arg.var ldRt, ()) fun p =>
+                Expr.ret (Arg.var p.fst, ()))) Blocks.nil)
+           (fun Js2 => Expr.jump Js2.fst (Arg.imm 0, ())))) Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
+
+private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {inPtr outPtr outCap workPtr : BitVec 64} {inBs outBs workBs : List UInt8}
+    {R : Mem 64 → Prop}
+    {inVars : BinTree VarEntry} {inCw : BinTree Nat} {inNodes : BinTree ProgNode}
+    {inProg : BVLogicalExpr}
+    {cw0 nd0 ht0 mp0 : List (BitVec 32)} {ok0_0 ok1_0 : List (BitVec 64)}
+    {WPad : Mem 64 → Prop} {pMp pHt pOk1 pOk0 pNd pCw wb : BitVec 64} {mStart : Mem 64}
+    (hStep : Γ.Has "rw_step_node" rwStepNodeSpec)
+    (hPack : Γ.Has "rw_dce_pack" rwDcePackSpec)
+    (hOutCap : outCap.toNat = outBs.length) (hOutFit : outBs.length < 2 ^ 60)
+    (hParsed : ParsedBVP1 inBs inVars inCw inNodes inProg)
+    (hnn_lt : u32At inBs 3 < 2 ^ 32) (hrt_lt : u32At inBs 5 < u32At inBs 3)
+    (hcwL : cw0.length = u32At inBs 4 + 4 * u32At inBs 3 + 32)
+    (hndL : nd0.length = 5 * (4 * u32At inBs 3 + 32))
+    (hok0L : ok0_0.length = 4 * u32At inBs 3 + 32)
+    (hok1L : ok1_0.length = 4 * u32At inBs 3 + 32)
+    (hhtL : ht0.length = 4096) (hmpL : mp0.length = u32At inBs 3)
+    (hQ : ∀ (ret : BitVec 64) (outBs' workBs' : List UInt8) (mem' : Mem 64),
+      outBs'.length = outBs.length → workBs'.length = workBs.length →
+      (bytes inPtr inBs ⋆ bytes outPtr outBs' ⋆ bytes workPtr workBs' ⋆ R) mem' →
+      (ret ≠ 0#64 → ret.toNat ≤ outBs'.length ∧
+        ∃ (inProg outProg : BVLogicalExpr),
+          BVProg.parse inBs = some inProg ∧
+          BVProg.parse (outBs'.take ret.toNat) = some outProg ∧
+          ∀ env, outProg.eval env = inProg.eval env) →
+      Q (ret, ()) mem')
+    (hRet0 : ∀ ob wb' m', ob.length = outBs.length → wb'.length = workBs.length →
+      (bytes inPtr inBs ⋆ bytes outPtr ob ⋆ bytes workPtr wb' ⋆ R) m' → Q (0#64, ()) m')
+    (hCfgWf : RwCfgWf
+      { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+        outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+        htPtr := pHt, mpPtr := pMp,
+        cwCap := u32At inBs 4 + 4 * u32At inBs 3 + 32,
+        ndCap := 4 * u32At inBs 3 + 32 })
+    (hStInit : (array (t := i64) wb
+      (rwStWords
+        { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+          outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+          htPtr := pHt, mpPtr := pMp,
+          cwCap := u32At inBs 4 + 4 * u32At inBs 3 + 32,
+          ndCap := 4 * u32At inBs 3 + 32 }
+        { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+          ok0 := ok0_0, ok1 := ok1_0, ht := ht0, cwMap := .empty, ndMap := .empty }) ⋆
+      array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
+      array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
+      array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
+      WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mStart)
+    (hRepack : ∀ (st' ok0' ok1' : List (BitVec 64)) (cw' nd' ht' mp' : List (BitVec 32))
+      (F' : Mem 64 → Prop) (m' : Mem 64),
+      st'.length = 16 → cw'.length = u32At inBs 4 + 4 * u32At inBs 3 + 32 →
+      nd'.length = 5 * (4 * u32At inBs 3 + 32) →
+      ok0'.length = 4 * u32At inBs 3 + 32 → ok1'.length = 4 * u32At inBs 3 + 32 →
+      ht'.length = 4096 → mp'.length = u32At inBs 3 →
+      (array (t := i64) wb st' ⋆ array (t := i32) pCw cw' ⋆
+        array (t := i32) pNd nd' ⋆ array (t := i64) pOk0 ok0' ⋆
+        array (t := i64) pOk1 ok1' ⋆ array (t := i32) pHt ht' ⋆
+        array (t := i32) pMp mp' ⋆ WPad ⋆ F') m' →
+      ∃ wb' : List UInt8, wb'.length = workBs.length ∧ (bytes workPtr wb' ⋆ F') m') :
+    wp Γ Q X
+      (rwLoopsExpr wb pHt outPtr outCap
+        (BitVec.ofNat 32 (u32At inBs 3)) (BitVec.ofNat 32 (u32At inBs 5))) mStart := by
+  let nn := u32At inBs 3; let nc := u32At inBs 4; let rt := u32At inBs 5
+  let ndCap := 4 * nn + 32; let cwCap := nc + 4 * nn + 32
+  have hnn_n := bv32_u32At_nat inBs 3; have hrt_n := bv32_u32At_nat inBs 5
+  let cfg : RwCfg :=
+    { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+      outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+      htPtr := pHt, mpPtr := pMp, cwCap := cwCap, ndCap := ndCap }
+  refine wp_while (ts := [i64]) (x0 := 0#64) (fun hi : BitVec 64 => (hi, ()))
+    (fun hi mH => hi.toNat ≤ 4096 ∧
+      ∃ ht : List (BitVec 32), ht.length = 4096 ∧
+        (RwMem cfg
+          { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+            ok0 := ok0_0, ok1 := ok1_0, ht := ht,
+            cwMap := .empty, ndMap := .empty } ⋆
+         array (t := i32) pMp mp0 ⋆ WPad ⋆ bytes inPtr inBs ⋆
+         bytes outPtr outBs ⋆ R) mH)
+    (fun hi => 4096 - hi.toNat) ?_
+    (by exact ⟨by simp, ht0, hhtL,
+          by unfold RwMem; dsimp only [cfg]; framecalc using hStInit⟩)
+  intro _J1 hi mH ⟨_hhi_le, ht, hhtLen, hmH⟩ _hJ1
+  unfold RwMem rwStWords at hmH; dsimp only [cfg] at hmH
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hhi_lt : hi.toNat < 4096 := hc
+        have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat ∧ (hi * 4#64).toNat % 4 = 0 := by
+          rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl,
+            Nat.mod_eq_of_lt (by omega)]; omega
+        have h1 := hhi4.1; have h2 := hhi4.2
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            have hhi1 : (hi + 1).toNat = hi.toNat + 1 := by
+              rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                Nat.mod_eq_of_lt (by omega)]
+            let ht' := ht.set hi.toNat 0#32
+            refine ⟨by rw [hhi1]; omega, by rw [hhi1]; omega, ht', by simp [ht', hhtLen], ?_⟩
+            unfold RwMem rwStWords; dsimp only [ht']; framecalc
+    · ftactic =>
+        let s0 : RwState :=
+          { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+            ok0 := ok0_0, ok1 := ok1_0, ht := ht, cwMap := .empty, ndMap := .empty }
+        have hInv0 : OutDagInv cfg s0 :=
+          ⟨Nat.zero_le _, Nat.zero_le _, hcwL, hndL, hok0L, hok1L, hhtLen,
+            fun _ h => (Nat.not_lt_zero _ h).elim,
+            fun _ h => (Nat.not_lt_zero _ h).elim,
+            fun _ h => (Nat.not_lt_zero _ h).elim⟩
+        have hMap0 : MapInv cfg inNodes s0 mp0 0 :=
+          ⟨hmpL, fun _ h => (Nat.not_lt_zero _ h).elim⟩
+        refine wp_while (ts := [i32]) (x0 := 0#32) (fun i : BitVec 32 => (i, ()))
+          (fun i mS => i.toNat ≤ nn ∧
+            ∃ (s : RwState) (mp : List (BitVec 32)),
+              OutDagInv cfg s ∧ MapInv cfg inNodes s mp i.toNat ∧
+              (RwMem cfg s ⋆ array (t := i32) pMp mp ⋆ WPad ⋆
+                bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mS)
+          (fun i => nn - i.toNat) ?_
+          (by exact ⟨by simp, s0, mp0, hInv0, hMap0,
+                by unfold RwMem rwStWords; framecalc using hmH⟩)
+        intro _J2 i mS ⟨hi_le, s, mp, hInvS, hMapS, hmS⟩ _hJ2
+        have hMpLen : mp.length = nn := hMapS.mpLen
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hi_lt : i.toNat < nn := by omega
+              refine wp_call_of_spec _ _ (hStep (wb, i, ()) mS _ X ?_)
+              refine ⟨cfg, inCw, inNodes, inProg, s, mp,
+                WPad ⋆ bytes outPtr outBs ⋆ R, rfl, hCfgWf, hInvS, hParsed,
+                hMapS, hi_lt, by framecalc using hmS, ?_⟩
+              intro res s1 m1 hInv1 hExt1 hm1 hres
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    unfold RwMem at hm1; dsimp only [cfg] at hm1
+                    obtain ⟨wb', hwbL, hmR⟩ := hRepack _ s1.ok0 s1.ok1 s1.outCw
+                      s1.outNd s1.ht mp (bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) m1 rfl
+                      hInv1.outCwLen hInv1.outNdLen hInv1.ok0Len hInv1.ok1Len
+                      hInv1.htLen hMpLen (by framecalc using hm1)
+                    exact hRet0 outBs wb' m1 rfl hwbL (by framecalc using hmR)
+                · ftactic =>
+                    have hne : res ≠ rwErr := by assumption
+                    obtain ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩ := hres hne
+                    have hi4 : (BitVec.setWidth 64 i * 4#64).toNat / 4 = i.toNat ∧
+                        (BitVec.setWidth 64 i * 4#64).toNat % 4 = 0 := by
+                      have hi64 : (BitVec.setWidth 64 i).toNat = i.toNat := by
+                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                      rw [BitVec.toNat_mul, hi64, show (4#64).toNat = 4 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]; omega
+                    have h1 := hi4.1; have h2 := hi4.2
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        have hi1 : (i + 1).toNat = i.toNat + 1 := by
+                          rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
+                            Nat.mod_eq_of_lt (by omega)]
+                        let mp' := mp.set i.toNat res
+                        have hMap1 : MapInv cfg inNodes s1 mp' (i + 1).toNat := by
+                          refine ⟨(List.length_set ..).trans hMapS.mpLen, fun j hj => ?_⟩
+                          rw [hi1] at hj
+                          by_cases hji : j = i.toNat
+                          · subst hji
+                            have hget : mp'.getD i.toNat 0#32 = res := by
+                              simp [mp', List.getD_eq_getElem?_getD,
+                                List.getElem?_set_self (by omega : i.toNat < mp.length)]
+                            rw [hget]; exact ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩
+                          · have hget : mp'.getD j 0#32 = mp.getD j 0#32 := by
+                              dsimp only [mp']
+                              rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji),
+                                ← List.getD_eq_getElem?_getD]
+                            rw [hget]; exact (hMapS.mono hExt1).mapped j (by omega)
+                        refine ⟨by rw [hi1]; omega, by rw [hi1]; omega, s1, mp', hInv1, hMap1, ?_⟩
+                        dsimp only [mp']; framecalc
+          · ftactic =>
+              have hi_eq : i.toNat = nn := by omega
+              rw [hi_eq] at hMapS
+              obtain ⟨hrt_lt_s, ndIn, ndOut, hndIn, hndOut, heq⟩ := hMapS.mapped rt hrt_lt
+              rw [hParsed.root_get] at hndIn; cases hndIn
+              cases heq with
+              | bool eRoot _ hEvRoot =>
+                have hrt4 : (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat / 4 = rt ∧
+                    (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat % 4 = 0 := by
+                  have h64 : (BitVec.setWidth 64 (BitVec.ofNat 32 rt)).toNat = rt := by
+                    rw [BitVec.toNat_setWidth, hrt_n, Nat.mod_eq_of_lt (by omega)]
+                  rw [BitVec.toNat_mul, h64, show (4#64).toNat = 4 from rfl,
+                    Nat.mod_eq_of_lt (by omega)]; omega
+                have h1 := hrt4.1; have h2 := hrt4.2
+                have hmp_rt : mp[rt]'(by omega) = mp.getD rt 0#32 := by
+                  simp [List.getD_eq_getElem?_getD, show rt < mp.length by omega]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    simp only [hrt_n]
+                    refine wp_call_of_spec _ _
+                      (hPack (wb, outPtr, outCap, mp[rt]'(by omega), ()) mS _ X ?_)
+                    rw [hmp_rt]
+                    refine ⟨cfg, s, eRoot, outBs, array (t := i32) pMp mp ⋆ WPad ⋆ R,
+                      rfl, hCfgWf, hInvS, hrt_lt_s, hndOut, hOutCap, hOutFit,
+                      by framecalc using hmS, ?_⟩
+                    intro ret ok0' ok1' outBs' m' hok0' hok1' hob' hm' hret
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        unfold RwMem at hm'; dsimp only [cfg] at hm'
+                        obtain ⟨wb', hwbL, hmR⟩ :=
+                          hRepack _ ok0' ok1' s.outCw s.outNd s.ht mp
+                            (bytes inPtr inBs ⋆ bytes outPtr outBs' ⋆ R) m'
+                            rfl hInvS.outCwLen hInvS.outNdLen hok0' hok1'
+                            hInvS.htLen hMpLen (by framecalc using hm')
+                        refine hQ ret outBs' wb' m' hob' hwbL (by framecalc using hmR) ?_
+                        intro hne
+                        obtain ⟨hle, outProg, hparseOut, hevOut⟩ := hret hne
+                        exact ⟨hle, inProg, outProg, hParsed.parse_eq, hparseOut,
+                          fun env => by rw [hevOut env, hEvRoot env]⟩
+
+private theorem bvp1_rewrite_st_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 64}
+    {inPtr outPtr workPtr : BitVec 64} {inBs outBs workBs : List UInt8} {R : Mem 64 → Prop}
+    {inVars : BinTree VarEntry} {inCw : BinTree Nat} {inNodes : BinTree ProgNode}
+    {inProg : BVLogicalExpr}
+    {wbRaw p0 pCw0 cwBytesBv ndBytesBv kbBytesBv htBytesBv cwCapBv ndCapBv : BitVec 64}
+    {afterInit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hValid : ValidBVP1 inBs)
+    (hParsed : ParsedBVP1 inBs inVars inCw inNodes inProg)
+    (hWorkFit : workBs.length < 2 ^ 60)
+    (hNdCapLt : 4 * u32At inBs 3 + 32 < 0x0FFFFFFF)
+    (hCwCapLt : u32At inBs 4 + 4 * u32At inBs 3 + 32 < 0x0FFFFFFF)
+    (hNeedLe : ((8#64 - (workPtr &&& 7#64)) &&& 7#64).toNat + 128 +
+      align8 (4 * (u32At inBs 4 + 4 * u32At inBs 3 + 32)) +
+      align8 (20 * (4 * u32At inBs 3 + 32)) +
+      8 * (4 * u32At inBs 3 + 32) + 8 * (4 * u32At inBs 3 + 32) +
+      4 * 4096 + align8 (4 * u32At inBs 3) ≤ workBs.length)
+    (hm : (bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R) mem)
+    (hWbRaw : wbRaw = workPtr + (8 - (workPtr &&& 7) &&& 7))
+    (hp0 : p0 = wbRaw + 0 * 8) (hpCw0 : pCw0 = wbRaw + 128)
+    (hCwC : cwCapBv = BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
+      BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64)
+    (hNdC : ndCapBv = BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64)
+    (hCwB : cwBytesBv = (cwCapBv <<< 2 + 7#64) &&& 18446744073709551608#64)
+    (hNdB : ndBytesBv = (ndCapBv * 20#64 + 7#64) &&& 18446744073709551608#64)
+    (hKbB : kbBytesBv = ndCapBv <<< 3)
+    (hHtB : htBytesBv = 4096#64 <<< 2)
+    (hNext : ∀ (cw0 nd0 ht0 mp0 : List (BitVec 32)) (ok0_0 ok1_0 : List (BitVec 64))
+      (WPad : Mem 64 → Prop) (pMp pHt pOk1 pOk0 pNd pCw wb : BitVec 64) (mStart : Mem 64),
+      cw0.length = u32At inBs 4 + 4 * u32At inBs 3 + 32 →
+      nd0.length = 5 * (4 * u32At inBs 3 + 32) →
+      ok0_0.length = 4 * u32At inBs 3 + 32 → ok1_0.length = 4 * u32At inBs 3 + 32 →
+      ht0.length = 4096 → mp0.length = u32At inBs 3 →
+      RwCfgWf
+        { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+          outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+          htPtr := pHt, mpPtr := pMp,
+          cwCap := u32At inBs 4 + 4 * u32At inBs 3 + 32,
+          ndCap := 4 * u32At inBs 3 + 32 } →
+      (array (t := i64) wb
+        (rwStWords
+          { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+            outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+            htPtr := pHt, mpPtr := pMp,
+            cwCap := u32At inBs 4 + 4 * u32At inBs 3 + 32,
+            ndCap := 4 * u32At inBs 3 + 32 }
+          { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+            ok0 := ok0_0, ok1 := ok1_0, ht := ht0, cwMap := .empty, ndMap := .empty }) ⋆
+        array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
+        array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
+        array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
+        WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mStart →
+      (∀ (st' ok0' ok1' : List (BitVec 64)) (cw' nd' ht' mp' : List (BitVec 32))
+        (F' : Mem 64 → Prop) (m' : Mem 64),
+        st'.length = 16 → cw'.length = u32At inBs 4 + 4 * u32At inBs 3 + 32 →
+        nd'.length = 5 * (4 * u32At inBs 3 + 32) →
+        ok0'.length = 4 * u32At inBs 3 + 32 → ok1'.length = 4 * u32At inBs 3 + 32 →
+        ht'.length = 4096 → mp'.length = u32At inBs 3 →
+        (array (t := i64) wb st' ⋆ array (t := i32) pCw cw' ⋆
+          array (t := i32) pNd nd' ⋆ array (t := i64) pOk0 ok0' ⋆
+          array (t := i64) pOk1 ok1' ⋆ array (t := i32) pHt ht' ⋆
+          array (t := i32) pMp mp' ⋆ WPad ⋆ F') m' →
+        ∃ wb' : List UInt8, wb'.length = workBs.length ∧ (bytes workPtr wb' ⋆ F') m') →
+      wp Γ Q X (afterInit wb pHt) mStart) :
+    wp Γ Q X
+      (rwStInitExpr inPtr wbRaw p0 pCw0 cwBytesBv ndBytesBv kbBytesBv htBytesBv
+        cwCapBv ndCapBv (BitVec.ofNat 32 (u32At inBs 2)) (BitVec.ofNat 32 (u32At inBs 3))
+        (BitVec.ofNat 32 (u32At inBs 4)) (BitVec.ofNat 32 (u32At inBs 5)) afterInit) mem := by
+  subst hp0; subst hpCw0; subst hWbRaw
+  subst hCwB; subst hNdB; subst hKbB; subst hHtB; subst hCwC; subst hNdC
+  let nv := u32At inBs 2; let nn := u32At inBs 3
+  let nc := u32At inBs 4; let rt := u32At inBs 5
+  let ndCap := 4 * nn + 32; let cwCap := nc + 4 * nn + 32
+  let padBv : BitVec 64 := (8#64 - (workPtr &&& 7#64)) &&& 7#64
+  have hnv_n := bv32_u32At_nat inBs 2; have hnn_n := bv32_u32At_nat inBs 3
+  have hnc_n := bv32_u32At_nat inBs 4; have hrt_n := bv32_u32At_nat inBs 5
+  have hnv_lt : nv < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 2
+  have hnn_lt : nn < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 3
+  have hnc_lt : nc < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 4
+  have hrt_lt : rt < nn := hValid.root_lt
+  obtain ⟨hNdCapBv, hCwCapBv, _, _, _, _, hCwBEq, hNdBEq, hKbBEq⟩ :=
+    rw_cap_byte_eqs inBs hNdCapLt hCwCapLt
+  obtain ⟨st0, cw0, nd0, ht0, mp0, ok0_0, ok1_0, WPad,
+    hstL, hcwL, hndL, hok0L, hok1L, hhtL, hmpL, hmPart, hRepack⟩ :=
+    work_partition (m := mem) (workPtr := workPtr) (workBs := workBs)
+      (pad := padBv.toNat) (cwCap := cwCap) (ndCap := ndCap) (nNodes := nn)
+      (F := bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) hWorkFit hNeedLe
+      (by framecalc using hm)
+  clear hm
+  let wb := workPtr + BitVec.ofNat 64 padBv.toNat
+  let pCw := wb + 128#64
+  let pNd := pCw + BitVec.ofNat 64 (align8 (4 * cwCap))
+  let pOk0 := pNd + BitVec.ofNat 64 (align8 (20 * ndCap))
+  let pOk1 := pOk0 + BitVec.ofNat 64 (8 * ndCap)
+  let pHt := pOk1 + BitVec.ofNat 64 (8 * ndCap)
+  let pMp := pHt + BitVec.ofNat 64 (4 * 4096)
+  have hWbEq : workPtr + (8 - (workPtr &&& 7) &&& 7) = wb := by
+    dsimp only [wb, padBv]; congr 1; apply BitVec.eq_of_toNat_eq; simp
+  let cfg : RwCfg :=
+    { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
+      outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
+      htPtr := pHt, mpPtr := pMp, cwCap := cwCap, ndCap := ndCap }
+  have hCfgWf : RwCfgWf cfg :=
+    ⟨hValid, by
+      dsimp only [cfg]
+      have h2 := u32At_lt inBs 2; have h3 := u32At_lt inBs 3
+      have h4 := u32At_lt inBs 4; have htl := hValid.total_len
+      unfold u32Bound at h2 h3 h4; omega,
+      hCwCapLt, hNdCapLt, hParsed.vars_get⟩
+  have hmSt0 : (array (t := i64) wb st0 ⋆
+      (array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
+       array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
+       array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
+       WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R)) mem := by
+    dsimp only [pCw, pNd, pOk0, pOk1, pHt, pMp, wb]; framecalc using hmPart
+  clear hmPart
+  rw [hWbEq]
+  revert hmSt0
+  generalize hF0 : (array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
+    array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
+    array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
+    WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) = F0
+  generalize hWb0 : wb = wb0
+  intro hmSt
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m0' pk0 pk_h0 hpk0 hm0' m1' pk1 pk_h1 hpk1 hm1'
+        m2' pk2 pk_h2 hpk2 hm2' m3' pk3 pk_h3 hpk3 hm3'
+        m4' pk4 pk_h4 hpk4 hm4' m5' pk5 pk_h5 hpk5 hm5'
+        m6' pk6 pk_h6 hpk6 hm6' m7' pk7 pk_h7 hpk7 hm7'
+        m8' pk8 pk_h8 hpk8 hm8' m9' pk9 pk_h9 hpk9 hm9'
+        m10' pk10 pk_h10 hpk10 hm10' m11' pk11 pk_h11 hpk11 hm11'
+        m12' pk12 pk_h12 hpk12 hm12' m13' pk13 pk_h13 hpk13 hm13'
+        m14' pk14 pk_h14 hpk14 hm14' mInit pk15 pk_h15 hpk15 hmInit
+      subst hWb0; subst hF0
+      have hStEq : pk15 = rwStWords cfg
+          { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+            ok0 := ok0_0, ok1 := ok1_0, ht := ht0,
+            cwMap := .empty, ndMap := .empty } := by
+        have hnv64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 2)) =
+            BitVec.ofNat 64 (u32At inBs 2) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_setWidth, hnv_n, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega : nv < 2 ^ 64)]
+        have hnn64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) =
+            BitVec.ofNat 64 (u32At inBs 3) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_setWidth, hnn_n, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64)]
+        have hnc64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) =
+            BitVec.ofNat 64 (u32At inBs 4) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_setWidth, hnc_n, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64)]
+        have hrt64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 5)) =
+            BitVec.ofNat 64 (u32At inBs 5) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_setWidth, hrt_n, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega : rt < 2 ^ 64)]
+        have hcw64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
+            BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) =
+            BitVec.ofNat 64 cwCap := by
+          apply BitVec.eq_of_toNat_eq
+          rw [hCwCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hnd64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
+            32#64) = BitVec.ofNat 64 ndCap := by
+          apply BitVec.eq_of_toNat_eq
+          rw [hNdCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hCwB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
+            BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) <<<
+              2 + 7#64 &&& 18446744073709551608#64) =
+            BitVec.ofNat 64 (align8 (4 * cwCap)) := hCwBEq
+        have hNdB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
+            32#64) * 20#64 + 7#64 &&& 18446744073709551608#64) =
+            BitVec.ofNat 64 (align8 (20 * ndCap)) := hNdBEq
+        have hKbB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
+            32#64) <<< 3) = BitVec.ofNat 64 (8 * ndCap) := hKbBEq
+        rw [pk_h15, pk_h14, pk_h13, pk_h12, pk_h11, pk_h10, pk_h9, pk_h8,
+          pk_h7, pk_h6, pk_h5, pk_h4, pk_h3, pk_h2, pk_h1, pk_h0]
+        rw [show 0 / 8 = 0 from rfl, show 8 / 8 = 1 from rfl,
+          show 16 / 8 = 2 from rfl, show 24 / 8 = 3 from rfl,
+          show 32 / 8 = 4 from rfl, show 40 / 8 = 5 from rfl,
+          show 48 / 8 = 6 from rfl, show 56 / 8 = 7 from rfl,
+          show 64 / 8 = 8 from rfl, show 72 / 8 = 9 from rfl,
+          show 80 / 8 = 10 from rfl, show 88 / 8 = 11 from rfl,
+          show 96 / 8 = 12 from rfl, show 104 / 8 = 13 from rfl,
+          show 112 / 8 = 14 from rfl, show 120 / 8 = 15 from rfl,
+          list_set_16 hstL]
+        rw [hCwB64, hNdB64, hKbB64, hcw64, hnd64, hnv64, hnn64, hnc64, hrt64]; rfl
+      have hStInit : (array (t := i64) wb
+          (rwStWords cfg
+            { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
+              ok0 := ok0_0, ok1 := ok1_0, ht := ht0,
+              cwMap := .empty, ndMap := .empty }) ⋆
+        array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
+        array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
+        array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
+        WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mInit := by
+        rw [hStEq] at hmInit; framecalc using hmInit
+      have hPk9 : pk15[72 / 8]'(by rw [hStEq]; simp [rwStWords]) = pHt := by
+        simp only [show 72 / 8 = 9 from rfl, hStEq, rwStWords]; rfl
+      rw [hPk9]
+      exact hNext cw0 nd0 ht0 mp0 ok0_0 ok1_0 WPad pMp pHt pOk1 pOk0 pNd pCw wb mInit
+        hcwL hndL hok0L hok1L hhtL hmpL hCfgWf hStInit hRepack
+
 public theorem bvp1_rewrite_bytes_wp (Γ : Env)
     (hVal : Γ.Has "bv_validate" bvValidateSpec)
     (hRd : Γ.Has "rw_rd32" rwRd32Spec)
@@ -433,31 +968,9 @@ public theorem bvp1_rewrite_bytes_wp (Γ : Env)
               have h : ¬ workCap.toNat < (padBv + 128#64).toNat := by assumption
               rw [BitVec.toNat_add, show (128#64).toNat = 128 from rfl,
                 Nat.mod_eq_of_lt (by omega), hWorkCap] at h; omega
-            refine wp_call_of_spec _ _ (hRd (inPtr, 2#64, ()) mem _ X
-              ⟨inBs, bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc using hm, by change 4 * 2 + 4 ≤ _; omega, hInFit, ?_⟩)
-            sym => fsteps_nogrp; ftactic =>
-            refine wp_call_of_spec _ _ (hRd (inPtr, 3#64, ()) mem _ X
-              ⟨inBs, bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc using hm, by change 4 * 3 + 4 ≤ _; omega, hInFit, ?_⟩)
-            sym => fsteps_nogrp; ftactic =>
-            refine wp_call_of_spec _ _ (hRd (inPtr, 4#64, ()) mem _ X
-              ⟨inBs, bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc using hm, by change 4 * 4 + 4 ≤ _; omega, hInFit, ?_⟩)
-            sym => fsteps_nogrp; ftactic =>
-            refine wp_call_of_spec _ _ (hRd (inPtr, 5#64, ()) mem _ X
-              ⟨inBs, bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc using hm, by change 4 * 5 + 4 ≤ _; omega, hInFit, ?_⟩)
-            have h2m : (2#64).toNat = 2 := rfl
-            have h3m : (3#64).toNat = 3 := rfl
-            have h4m : (4#64).toNat = 4 := rfl
-            have h5m : (5#64).toNat = 5 := rfl
-            simp only [h2m, h3m, h4m, h5m]
+            refine wp_rw_rd32_hdr4 hRd hGe32 hInFit (by framecalc using hm) ?_
             let nv := u32At inBs 2; let nn := u32At inBs 3
             let nc := u32At inBs 4; let rt := u32At inBs 5
-            have hnv_n := bv32_u32At_n inBs 2; have hnn_n := bv32_u32At_n inBs 3
-            have hnc_n := bv32_u32At_n inBs 4; have hrt_n := bv32_u32At_n inBs 5
-            have hnv_lt : nv < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 2
             have hnn_lt : nn < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 3
             have hnc_lt : nc < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 4
             have hrt_lt : rt < nn := hValid.root_lt
@@ -491,8 +1004,8 @@ public theorem bvp1_rewrite_bytes_wp (Γ : Env)
                     rw [hcap, h4, h32, Nat.mod_eq_of_lt hnc_lt, Nat.mod_eq_of_lt hnn_lt,
                       Nat.mod_eq_of_lt (by omega : u32At inBs 3 < 2 ^ 64)] at hCwOk
                     omega
-                  obtain ⟨hNdCapBv, hCwCapBv, hCwBytes, hNdBytes, hKbBytes, hMpBytes,
-                    hCwBEq, hNdBEq, hKbBEq⟩ := rw_cap_byte_eqs inBs hNdCapLt hCwCapLt
+                  obtain ⟨_, _, hCwBytes, hNdBytes, hKbBytes, hMpBytes, _, _, _⟩ :=
+                    rw_cap_byte_eqs inBs hNdCapLt hCwCapLt
                   have hNeedLe : padBv.toNat + 128 + align8 (4 * cwCap) + align8 (20 * ndCap) +
                       8 * ndCap + 8 * ndCap + 4 * 4096 + align8 (4 * nn) ≤ workBs.length := by
                     have hcwa := align8_le (4 * cwCap); have hnda := align8_le (20 * ndCap)
@@ -504,347 +1017,15 @@ public theorem bvp1_rewrite_bytes_wp (Γ : Env)
                     have hpadEq : (8 - (workPtr &&& 7) &&& 7 : BitVec 64).toNat = padBv.toNat := rfl
                     rw [hpadEq, hWorkCap] at hle
                     dsimp only [cwCap, ndCap, nc, nn] at hcwa hnda hmpa hNdCapLt hCwCapLt ⊢; omega
-                  obtain ⟨st0, cw0, nd0, ht0, mp0, ok0_0, ok1_0, WPad,
-                    hstL, hcwL, hndL, hok0L, hok1L, hhtL, hmpL, hmPart, hRepack⟩ :=
-                    work_partition (m := mem) (workPtr := workPtr) (workBs := workBs)
-                      (pad := padBv.toNat) (cwCap := cwCap) (ndCap := ndCap) (nNodes := nn)
-                      (F := bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) hWorkFit hNeedLe
-                      (by framecalc using hm)
-                  clear hm
-                  let wb := workPtr + BitVec.ofNat 64 padBv.toNat
-                  let pCw := wb + 128#64
-                  let pNd := pCw + BitVec.ofNat 64 (align8 (4 * cwCap))
-                  let pOk0 := pNd + BitVec.ofNat 64 (align8 (20 * ndCap))
-                  let pOk1 := pOk0 + BitVec.ofNat 64 (8 * ndCap)
-                  let pHt := pOk1 + BitVec.ofNat 64 (8 * ndCap)
-                  let pMp := pHt + BitVec.ofNat 64 (4 * 4096)
-                  have hWbEq : workPtr + (8 - (workPtr &&& 7) &&& 7) = wb := by
-                    dsimp only [wb, padBv]; congr 1; apply BitVec.eq_of_toNat_eq; simp
-                  let cfg : RwCfg :=
-                    { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
-                      outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
-                      htPtr := pHt, mpPtr := pMp, cwCap := cwCap, ndCap := ndCap }
-                  have hCfgWf : RwCfgWf cfg :=
-                    ⟨hValid, by
-                      dsimp only [cfg]
-                      have h2 := u32At_lt inBs 2; have h3 := u32At_lt inBs 3
-                      have h4 := u32At_lt inBs 4; have htl := hValid.total_len
-                      unfold u32Bound at h2 h3 h4; omega,
-                      hCwCapLt, hNdCapLt, hParsed.vars_get⟩
-                  -- Step through the 16 `st[k] = ...` stores into `st0` (opaque `wb0` & `F0`!)
-                  have hmSt0 : (array (t := i64) wb st0 ⋆
-                      (array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
-                       array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
-                       array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
-                       WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R)) mem := by
-                    dsimp only [pCw, pNd, pOk0, pOk1, pHt, pMp, wb]; framecalc using hmPart
-                  clear hmPart
-                  rw [hWbEq]
-                  revert hmSt0
-                  generalize hF0 : (array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
-                    array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
-                    array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
-                    WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) = F0
-                  generalize hWb0 : wb = wb0
-                  intro hmSt
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i m0' pk0 pk_h0 hpk0 hm0' m1' pk1 pk_h1 hpk1 hm1'
-                        m2' pk2 pk_h2 hpk2 hm2' m3' pk3 pk_h3 hpk3 hm3'
-                        m4' pk4 pk_h4 hpk4 hm4' m5' pk5 pk_h5 hpk5 hm5'
-                        m6' pk6 pk_h6 hpk6 hm6' m7' pk7 pk_h7 hpk7 hm7'
-                        m8' pk8 pk_h8 hpk8 hm8' m9' pk9 pk_h9 hpk9 hm9'
-                        m10' pk10 pk_h10 hpk10 hm10' m11' pk11 pk_h11 hpk11 hm11'
-                        m12' pk12 pk_h12 hpk12 hm12' m13' pk13 pk_h13 hpk13 hm13'
-                        m14' pk14 pk_h14 hpk14 hm14' mInit pk15 pk_h15 hpk15 hmInit
-                      subst hWb0
-                      subst hF0
-                      have hStEq : pk15 = rwStWords cfg
-                          { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
-                            ok0 := ok0_0, ok1 := ok1_0, ht := ht0,
-                            cwMap := .empty, ndMap := .empty } := by
-                        have hnv64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 2)) =
-                            BitVec.ofNat 64 (u32At inBs 2) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_setWidth, hnv_n, BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : nv < 2 ^ 64)]
-                        have hnn64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) =
-                            BitVec.ofNat 64 (u32At inBs 3) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_setWidth, hnn_n, BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64)]
-                        have hnc64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) =
-                            BitVec.ofNat 64 (u32At inBs 4) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_setWidth, hnc_n, BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64)]
-                        have hrt64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 5)) =
-                            BitVec.ofNat 64 (u32At inBs 5) := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_setWidth, hrt_n, BitVec.toNat_ofNat,
-                            Nat.mod_eq_of_lt (by omega : rt < 2 ^ 64)]
-                        have hcw64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
-                            BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) =
-                            BitVec.ofNat 64 cwCap := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [hCwCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                        have hnd64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
-                            32#64) = BitVec.ofNat 64 ndCap := by
-                          apply BitVec.eq_of_toNat_eq
-                          rw [hNdCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                        have hCwB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
-                            BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) <<<
-                              2 + 7#64 &&& 18446744073709551608#64) =
-                            BitVec.ofNat 64 (align8 (4 * cwCap)) := hCwBEq
-                        have hNdB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
-                            32#64) * 20#64 + 7#64 &&& 18446744073709551608#64) =
-                            BitVec.ofNat 64 (align8 (20 * ndCap)) := hNdBEq
-                        have hKbB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
-                            32#64) <<< 3) = BitVec.ofNat 64 (8 * ndCap) := hKbBEq
-                        rw [pk_h15, pk_h14, pk_h13, pk_h12, pk_h11, pk_h10, pk_h9, pk_h8,
-                          pk_h7, pk_h6, pk_h5, pk_h4, pk_h3, pk_h2, pk_h1, pk_h0]
-                        rw [show 0 / 8 = 0 from rfl, show 8 / 8 = 1 from rfl,
-                          show 16 / 8 = 2 from rfl, show 24 / 8 = 3 from rfl,
-                          show 32 / 8 = 4 from rfl, show 40 / 8 = 5 from rfl,
-                          show 48 / 8 = 6 from rfl, show 56 / 8 = 7 from rfl,
-                          show 64 / 8 = 8 from rfl, show 72 / 8 = 9 from rfl,
-                          show 80 / 8 = 10 from rfl, show 88 / 8 = 11 from rfl,
-                          show 96 / 8 = 12 from rfl, show 104 / 8 = 13 from rfl,
-                          show 112 / 8 = 14 from rfl, show 120 / 8 = 15 from rfl,
-                          list_set_16 hstL]
-                        rw [hCwB64, hNdB64, hKbB64, hcw64, hnd64, hnv64, hnn64, hnc64, hrt64]; rfl
-                      have hStInit :
-                          (array (t := i64) wb
-                            (rwStWords cfg
-                              { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
-                                ok0 := ok0_0, ok1 := ok1_0, ht := ht0,
-                                cwMap := .empty, ndMap := .empty }) ⋆
-                          array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
-                          array (t := i64) pOk0 ok0_0 ⋆ array (t := i64) pOk1 ok1_0 ⋆
-                          array (t := i32) pHt ht0 ⋆ array (t := i32) pMp mp0 ⋆
-                          WPad ⋆ bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mInit := by
-                        rw [hStEq] at hmInit; framecalc using hmInit
-                      have hPk9 : pk15[72 / 8]'(by rw [hStEq]; simp [rwStWords]) = pHt := by
-                        simp only [show 72 / 8 = 9 from rfl, hStEq, rwStWords]; rfl
-                      rw [hPk9]
-                      -- Abstract `mInit`, `WPad`, and pointers `wb..pMp` into opaque atoms!
-                      have hRepackF :
-                          ∀ (st' ok0' ok1' : List (BitVec 64))
-                            (cw' nd' ht' mp' : List (BitVec 32))
-                            (F' : Mem 64 → Prop) (m' : Mem 64),
-                          st'.length = 16 → cw'.length = cwCap → nd'.length = 5 * ndCap →
-                          ok0'.length = ndCap → ok1'.length = ndCap → ht'.length = 4096 →
-                          mp'.length = nn →
-                          (array (t := i64) wb st' ⋆ array (t := i32) pCw cw' ⋆
-                            array (t := i32) pNd nd' ⋆ array (t := i64) pOk0 ok0' ⋆
-                            array (t := i64) pOk1 ok1' ⋆ array (t := i32) pHt ht' ⋆
-                            array (t := i32) pMp mp' ⋆ WPad ⋆ F') m' →
-                          ∃ wb' : List UInt8, wb'.length = workBs.length ∧
-                            (bytes workPtr wb' ⋆ F') m' := hRepack
-                      clear hRepack
-                      dsimp only [cfg] at hStInit hCfgWf
-                      revert hStInit hCfgWf hRepackF
-                      generalize mInit = mStart; generalize WPad = WPad_a
-                      generalize pMp = pMp_a; generalize pHt = pHt_a; generalize pOk1 = pOk1_a
-                      generalize pOk0 = pOk0_a; generalize pNd = pNd_a; generalize pCw = pCw_a
-                      generalize wb = wb_a
-                      clear hmSt hmInit hStEq hPk9 hpk15 pk_h15 pk15 mInit
-                        hm14' hpk14 pk_h14 pk14 m14' hm13' hpk13 pk_h13 pk13 m13'
-                        hm12' hpk12 pk_h12 pk12 m12' hm11' hpk11 pk_h11 pk11 m11'
-                        hm10' hpk10 pk_h10 pk10 m10' hm9' hpk9 pk_h9 pk9 m9'
-                        hm8' hpk8 pk_h8 pk8 m8' hm7' hpk7 pk_h7 pk7 m7'
-                        hm6' hpk6 pk_h6 pk6 m6' hm5' hpk5 pk_h5 pk5 m5'
-                        hm4' hpk4 pk_h4 pk4 m4' hm3' hpk3 pk_h3 pk3 m3'
-                        hm2' hpk2 pk_h2 pk2 m2' hm1' hpk1 pk_h1 pk1 m1'
-                        hm0' hpk0 pk_h0 pk0 m0'
-                        cfg pMp pHt pOk1 pOk0 pNd pCw wb WPad
-                        hWbEq hCwBEq hNdBEq hKbBEq
-                        hCwBytes hNdBytes hKbBytes hMpBytes hNeedLe
-                        hNdOk hCwOk padBv hPadLe hPadCap
-                      revert WPad_a pMp_a pHt_a pOk1_a pOk0_a pNd_a pCw_a wb_a
-                      intro WPad pMp pHt pOk1 pOk0 pNd pCw wb hCfgWf hStInit hRepack
-                      let cfg : RwCfg :=
-                        { stPtr := wb, inPtr := inPtr, inBs := inBs, vars := inVars,
-                          outCwPtr := pCw, outNdPtr := pNd, ok0Ptr := pOk0, ok1Ptr := pOk1,
-                          htPtr := pHt, mpPtr := pMp, cwCap := cwCap, ndCap := ndCap }
-                      -- Loop 1: zero `ht[0..4095]`
-                      refine wp_while (ts := [i64]) (x0 := 0#64) (fun hi : BitVec 64 => (hi, ()))
-                        (fun hi mH => hi.toNat ≤ 4096 ∧
-                          ∃ ht : List (BitVec 32), ht.length = 4096 ∧
-                            (RwMem cfg
-                              { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
-                                ok0 := ok0_0, ok1 := ok1_0, ht := ht,
-                                cwMap := .empty, ndMap := .empty } ⋆
-                             array (t := i32) pMp mp0 ⋆ WPad ⋆ bytes inPtr inBs ⋆
-                             bytes outPtr outBs ⋆ R) mH)
-                        (fun hi => 4096 - hi.toNat) ?_
-                        (by exact ⟨by simp, ht0, hhtL,
-                              by unfold RwMem; dsimp only [cfg]; framecalc using hStInit⟩)
-                      intro _J1 hi mH ⟨_hhi_le, ht, hhtLen, hmH⟩ _hJ1
-                      unfold RwMem rwStWords at hmH; dsimp only [cfg] at hmH
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hhi_lt : hi.toNat < 4096 := hc
-                            have hhi4 :
-                                (hi * 4#64).toNat / 4 = hi.toNat ∧ (hi * 4#64).toNat % 4 = 0 := by
-                              rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]; omega
-                            have h1 := hhi4.1; have h2 := hhi4.2
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                have hhi1 : (hi + 1).toNat = hi.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
-                                let ht' := ht.set hi.toNat 0#32
-                                refine ⟨by rw [hhi1]; omega, by rw [hhi1]; omega, ht',
-                                  by simp [ht', hhtLen], ?_⟩
-                                unfold RwMem rwStWords; dsimp only [ht']; framecalc
-                        · ftactic =>
-                            -- Loop 1 done (`hi = 4096`): run `rw_step_node` loop!
-                            let s0 : RwState :=
-                              { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
-                                ok0 := ok0_0, ok1 := ok1_0, ht := ht,
-                                cwMap := .empty, ndMap := .empty }
-                            have hInv0 : OutDagInv cfg s0 :=
-                              ⟨Nat.zero_le _, Nat.zero_le _, hcwL, hndL, hok0L, hok1L, hhtLen,
-                                fun _ h => (Nat.not_lt_zero _ h).elim,
-                                fun _ h => (Nat.not_lt_zero _ h).elim,
-                                fun _ h => (Nat.not_lt_zero _ h).elim⟩
-                            have hMap0 : MapInv cfg inNodes s0 mp0 0 :=
-                              ⟨hmpL, fun _ h => (Nat.not_lt_zero _ h).elim⟩
-                            -- Loop 2: `while (i < n_nodes)`
-                            refine wp_while (ts := [i32]) (x0 := 0#32)
-                              (fun i : BitVec 32 => (i, ()))
-                              (fun i mS => i.toNat ≤ nn ∧
-                                ∃ (s : RwState) (mp : List (BitVec 32)),
-                                  OutDagInv cfg s ∧ MapInv cfg inNodes s mp i.toNat ∧
-                                  (RwMem cfg s ⋆ array (t := i32) pMp mp ⋆ WPad ⋆
-                                    bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) mS)
-                              (fun i => nn - i.toNat) ?_
-                              (by exact ⟨by simp, s0, mp0, hInv0, hMap0,
-                                    by unfold RwMem rwStWords; framecalc using hmH⟩)
-                            intro _J2 i mS ⟨hi_le, s, mp, hInvS, hMapS, hmS⟩ _hJ2
-                            have hMpLen : mp.length = nn := hMapS.mpLen
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hi_lt : i.toNat < nn := by omega
-                                  refine wp_call_of_spec _ _ (hStep (wb, i, ()) mS _ X ?_)
-                                  refine ⟨cfg, inCw, inNodes, inProg, s, mp,
-                                    WPad ⋆ bytes outPtr outBs ⋆ R, rfl, hCfgWf, hInvS, hParsed,
-                                    hMapS, hi_lt, by framecalc using hmS, ?_⟩
-                                  intro res s1 m1 hInv1 hExt1 hm1 hres
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        -- res == RW_ERR -> repack & return 0
-                                        unfold RwMem at hm1; dsimp only [cfg] at hm1
-                                        obtain ⟨wb', hwbL, hmR⟩ := hRepack _ s1.ok0 s1.ok1 s1.outCw
-                                          s1.outNd s1.ht mp
-                                          (bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) m1 rfl
-                                          hInv1.outCwLen hInv1.outNdLen hInv1.ok0Len hInv1.ok1Len
-                                          hInv1.htLen hMpLen (by framecalc using hm1)
-                                        exact hRet0 outBs wb' m1 rfl hwbL (by framecalc using hmR)
-                                    · ftactic =>
-                                        have hne : res ≠ rwErr := by assumption
-                                        obtain ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩ :=
-                                          hres hne
-                                        have hi4 :
-                                            (BitVec.setWidth 64 i * 4#64).toNat / 4 = i.toNat ∧
-                                            (BitVec.setWidth 64 i * 4#64).toNat % 4 = 0 := by
-                                          have hi64 : (BitVec.setWidth 64 i).toNat = i.toNat := by
-                                            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                                          rw [BitVec.toNat_mul, hi64,
-                                            show (4#64).toNat = 4 from rfl,
-                                            Nat.mod_eq_of_lt (by omega)]; omega
-                                        have h1 := hi4.1; have h2 := hi4.2
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic =>
-                                            have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                                              rw [BitVec.toNat_add,
-                                                show (1 : BitVec 32).toNat = 1 from rfl,
-                                                Nat.mod_eq_of_lt (by omega)]
-                                            let mp' := mp.set i.toNat res
-                                            have hMap1 :
-                                                MapInv cfg inNodes s1 mp' (i + 1).toNat := by
-                                              refine ⟨(List.length_set ..).trans hMapS.mpLen,
-                                                fun j hj => ?_⟩
-                                              rw [hi1] at hj
-                                              by_cases hji : j = i.toNat
-                                              · subst hji
-                                                have hget : mp'.getD i.toNat 0#32 = res := by
-                                                  simp [mp', List.getD_eq_getElem?_getD,
-                                                    List.getElem?_set_self
-                                                      (by omega : i.toNat < mp.length)]
-                                                rw [hget]
-                                                exact ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩
-                                              · have hget : mp'.getD j 0#32 = mp.getD j 0#32 := by
-                                                  dsimp only [mp']
-                                                  rw [List.getD_eq_getElem?_getD,
-                                                    List.getElem?_set_ne (Ne.symm hji),
-                                                    ← List.getD_eq_getElem?_getD]
-                                                rw [hget]
-                                                exact (hMapS.mono hExt1).mapped j (by omega)
-                                            refine ⟨by rw [hi1]; omega, by rw [hi1]; omega,
-                                              s1, mp', hInv1, hMap1, ?_⟩
-                                            dsimp only [mp']; framecalc
-                              · ftactic =>
-                                  -- Loop 2 done (`i = n_nodes`): call `rw_dce_pack`!
-                                  have hi_eq : i.toNat = nn := by omega
-                                  rw [hi_eq] at hMapS
-                                  obtain ⟨hrt_lt_s, ndIn, ndOut, hndIn, hndOut, heq⟩ :=
-                                    hMapS.mapped rt hrt_lt
-                                  rw [hParsed.root_get] at hndIn; cases hndIn
-                                  cases heq with
-                                  | bool eRoot _ hEvRoot =>
-                                    have hrt4 :
-                                        (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat /
-                                          4 = rt ∧
-                                        (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat %
-                                          4 = 0 := by
-                                      have h64 :
-                                          (BitVec.setWidth 64 (BitVec.ofNat 32 rt)).toNat = rt := by
-                                        rw [BitVec.toNat_setWidth, hrt_n,
-                                          Nat.mod_eq_of_lt (by omega)]
-                                      rw [BitVec.toNat_mul, h64, show (4#64).toNat = 4 from rfl,
-                                        Nat.mod_eq_of_lt (by omega)]; omega
-                                    have h1 := hrt4.1; have h2 := hrt4.2
-                                    have hmp_rt : mp[rt]'(by omega) = mp.getD rt 0#32 := by
-                                      simp [List.getD_eq_getElem?_getD,
-                                        show rt < mp.length by omega]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        simp only [hrt_n]
-                                        refine wp_call_of_spec _ _
-                                          (hPack (wb, outPtr, outCap, mp[rt]'(by omega), ())
-                                            mS _ X ?_)
-                                        rw [hmp_rt]
-                                        refine ⟨cfg, s, eRoot, outBs,
-                                          array (t := i32) pMp mp ⋆ WPad ⋆ R,
-                                          rfl, hCfgWf, hInvS, hrt_lt_s, hndOut, hOutCap, hOutFit,
-                                          by framecalc using hmS, ?_⟩
-                                        intro ret ok0' ok1' outBs' m' hok0' hok1' hob' hm' hret
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic =>
-                                            unfold RwMem at hm'; dsimp only [cfg] at hm'
-                                            obtain ⟨wb', hwbL, hmR⟩ :=
-                                              hRepack _ ok0' ok1' s.outCw s.outNd s.ht mp
-                                                (bytes inPtr inBs ⋆ bytes outPtr outBs' ⋆ R) m'
-                                                rfl hInvS.outCwLen hInvS.outNdLen hok0' hok1'
-                                                hInvS.htLen hMpLen (by framecalc using hm')
-                                            refine hQ ret outBs' wb' m' hob' hwbL
-                                              (by framecalc using hmR) ?_
-                                            intro hne
-                                            obtain ⟨hle, outProg, hparseOut, hevOut⟩ := hret hne
-                                            exact ⟨hle, inProg, outProg, hParsed.parse_eq,
-                                              hparseOut,
-                                              fun env => by rw [hevOut env, hEvRoot env]⟩
+                  exact bvp1_rewrite_st_init_wp
+                    (afterInit := fun wb pHt => rwLoopsExpr wb pHt outPtr outCap
+                      (BitVec.ofNat 32 (u32At inBs 3)) (BitVec.ofNat 32 (u32At inBs 5)))
+                    hValid hParsed hWorkFit hNdCapLt hCwCapLt
+                    hNeedLe hm rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                    fun cw0 nd0 ht0 mp0 ok0_0 ok1_0 WPad pMp pHt pOk1 pOk0 pNd pCw wb mStart
+                      hcwL hndL hok0L hok1L hhtL hmpL hCfgWf hStInit hRepack =>
+                      bvp1_rewrite_loops_wp hStep hPack hOutCap hOutFit hParsed hnn_lt hrt_lt
+                        hcwL hndL hok0L hok1L hhtL hmpL hQ hRet0 hCfgWf hStInit hRepack
         · ftactic => exact hRet0 outBs workBs mem rfl rfl hm
 
 /-! ## 4. Closed `rwModule_ok` (`0` Externs, `0` Exits, `<= std3`) & Top-Level Equivalence -/
