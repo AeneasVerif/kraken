@@ -20,8 +20,6 @@ simulation, yielding `x64_lowerFn_layout_correct` with zero per-ISel-snippet `Pu
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Amd64
 
 open Std
@@ -30,35 +28,37 @@ open LeanQbe.T.BlockLayout
 
 /-! ## 1. `LayoutOpsLaw x64LayoutOps` & Label-Hygiene Exports -/
 
-theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
+public theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
   labelOf_mkLabel _ := rfl
-  eq_mkLabel_of_labelOf d l h := by cases d <;> simp [x64LayoutOps] at h; subst h; rfl
+  eq_mkLabel_of_labelOf d l h := by cases d <;> cases h; rfl
   jmpOf_mkJmp _ := rfl
   eq_mkJmp_of_jmpOf d l h := by
     cases d with
     | instr i =>
       cases i with
       | regular a o op =>
-        cases a <;> cases o <;> try (simp [x64LayoutOps] at h)
-        cases op <;> try (simp at h)
-        rename_i tgt; cases tgt <;> try (simp at h)
-        rename_i ce; cases ce <;> try (simp at h)
+        cases a <;> cases o <;> try (cases h; done)
+        dsimp only [x64LayoutOps] at h
+        cases op <;> try (cases h; done)
+        rename_i tgt; cases tgt <;> try (cases h; done)
+        rename_i ce; cases ce <;> try (cases h; done)
         rename_i e1 e2
-        cases e1 <;> cases e2 <;> try (simp at h)
-        subst h; rfl
-      | avx _ _ _ => simp [x64LayoutOps] at h
-    | _ => simp [x64LayoutOps] at h
+        cases e1 <;> cases e2 <;> try (cases h; done)
+        injection h with h; subst h; rfl
+      | avx _ _ _ => cases h
+    | _ => cases h
   condOf_mkCond _ _ := rfl
   eq_mkCond_of_condOf d cc l h := by
     cases d with
     | instr i =>
       cases i with
       | regular a o op =>
-        cases a <;> cases o <;> try (simp [x64LayoutOps] at h)
-        cases op <;> try (simp at h)
-        obtain ⟨rfl, rfl⟩ := h; rfl
-      | avx _ _ _ => simp [x64LayoutOps] at h
-    | _ => simp [x64LayoutOps] at h
+        cases a <;> cases o <;> try (cases h; done)
+        dsimp only [x64LayoutOps] at h
+        cases op <;> try (cases h; done)
+        injection h with h; rcases Prod.mk.inj h with ⟨rfl, rfl⟩; rfl
+      | avx _ _ _ => cases h
+    | _ => cases h
   labelOf_mkJmp _ := rfl
   labelOf_mkCond _ _ := rfl
   jmpOf_mkLabel _ := rfl
@@ -74,21 +74,21 @@ theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
     cases d with
     | instr i =>
       cases i with
-      | regular _ _ op => cases op <;> simp [x64LayoutOps] at h ⊢
-      | avx _ _ _ => simp [x64LayoutOps] at h
-    | _ => simp [x64LayoutOps] at h
+      | regular _ _ op => cases op <;> first | rfl | cases h
+      | avx _ _ _ => cases h
+    | _ => cases h
 
-theorem x64LayoutDirs_label_mem_of_mem (ds : List Directive) (l : Sym)
+public theorem x64LayoutDirs_label_mem_of_mem (ds : List Directive) (l : Sym)
     (h : Kraken.Directive.label l ∈ ds) : Kraken.Directive.label l ∈ x64LayoutDirs ds :=
   layoutDirs_label_mem_of_mem x64LayoutOps_law ds l h
 
-theorem x64LayoutDirs_label_mem_or_syn (ds : List Directive) (fn l : Sym)
+public theorem x64LayoutDirs_label_mem_or_syn (ds : List Directive) (fn l : Sym)
     (h0 : ds.head? = some (Kraken.Directive.label fn))
     (h : Kraken.Directive.label l ∈ x64LayoutDirs ds) :
     Kraken.Directive.label l ∈ ds ∨ ∃ a : Nat, l = Rega.lname fn a :=
   layoutDirs_label_mem_or_syn x64LayoutOps_law ds fn l h0 h
 
-theorem x64LayoutDirs_labelsUnique (ds : List Directive)
+public theorem x64LayoutDirs_labelsUnique (ds : List Directive)
     (hu : ∀ (i j : Nat) (l : Sym), ds[i]? = some (Kraken.Directive.label l) →
       ds[j]? = some (Kraken.Directive.label l) → i = j) :
     ∀ (i j : Nat) (l : Sym), (x64LayoutDirs ds)[i]? = some (Kraken.Directive.label l) →
@@ -99,7 +99,7 @@ theorem x64LayoutDirs_labelsUnique (ds : List Directive)
 
 /-- Non-executable 1-byte trap directive separating `origCode` from external labels in `origProg`
 and terminating `x64BranchHost`. -/
-def x64PadDir : Directive := .byteArray (ByteArray.mk #[0])
+@[expose] public def x64PadDir : Directive := .byteArray (ByteArray.mk #[0])
 
 private theorem x64PadDir_size (L : Kraken.LayoutSpec _root_.Instr ConstExpr) (i : Nat) :
     L.size x64PadDir i = 1 := by
@@ -376,35 +376,35 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     (hn : ∀ s', (n1 s').All P1 → (n2 s').All P2 → (n3 s').All P3) :
     (@Operation.interp L3 _ w op p3 s n3 j3).All P3 := by
   cases op with
-  | jcc _ _ | jmp _ | call _ | ret => simp [x64OpStraightPure] at hp
+  | jcc _ _ | jmp _ | call _ | ret => cases hp
   | mov d src =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact opd_zip hp.2 h1 h2 fun v s' h1' h2' => set_zip hp.1 h1' h2' hn
   | movsx d src | movzx d src =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.2 h1 h2 fun v s' h1' h2' => set_zip hp.1 h1' h2' hn
   | cmovcc cc dst src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun v s' h1' h2' => hn _ h1' h2'
   | setcc cc dst =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact set_zip hp h1 h2 hn
   | lea dst a =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     rw [@x64AddrPure_interp_eq L1 L3 _ a hp s.regs p1 p3] at h1
     rw [@x64AddrPure_interp_eq L2 L3 _ a hp s.regs p2 p3] at h2
     exact hn _ h1 h2
   | push src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact opd_zip hp h1 h2 fun v s' h1' h2' => store_zip h1' h2' hn
   | pop dst =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact load_zip h1 h2 fun v s' h1' h2' => set_zip hp h1' h2' hn
   | movs rep =>
@@ -423,25 +423,25 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     · simp only [↓reduceIte] at h1 h2 ⊢
       exact repString_zip h1 h2 (fun s' _ _ _ _ _ _ ha hb hr => store_zip ha hb fun s'' => hr _) hn
   | add d src | adc d src | sub d src | sbb d src =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact opd_zip hp.2 h1 h2 fun a s1 h1' h2' =>
       rm_zip hp.1 h1' h2' fun b s2 h1'' h2'' => set_zip hp.1 h1'' h2'' hn
   | cmp d src =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun a s1 h1' h2' =>
       opd_zip hp.2 h1' h2' fun b s2 h1'' h2'' => hn _ h1'' h2''
   | inc d | dec d | neg d =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun a s1 h1' h2' => set_zip hp h1' h2' hn
   | adcx dst src | adox dst src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun b s1 h1' h2' => hn _ h1' h2'
   | mul src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun b s1 h1' h2' =>
       undef_zip h1' h2' fun _ h1' h2' =>
@@ -449,11 +449,11 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
       undef_zip h1' h2' fun _ h1' h2' =>
       undef_zip h1' h2' fun _ h1' h2' => hn _ h1' h2'
   | mulx hi lo src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun b s1 h1' h2' => hn _ h1' h2'
   | imul1 src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun b s1 h1' h2' =>
       undef_zip h1' h2' fun _ h1' h2' =>
@@ -461,7 +461,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
       undef_zip h1' h2' fun _ h1' h2' =>
       undef_zip h1' h2' fun _ h1' h2' => hn _ h1' h2'
   | imul dst? s1 s2 =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     cases dst? with
     | none =>
@@ -483,7 +483,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
             undef_zip ha hb fun _ ha hb =>
             undef_zip ha hb fun _ ha hb => hn _ ha hb
   | div src | idiv src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun b s1 h1' h2' => by
       by_cases hw : (w == .W8) = true
@@ -500,23 +500,23 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           | exact False.elim h1'
           | exact undef_zip h1' h2' fun _ ha hb => hn _ ha hb
   | test a b =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun va s1 h1' h2' =>
       opd_zip hp.2 h1' h2' fun vb s2 h1'' h2'' =>
         undef_zip h1'' h2'' fun _ ha hb => hn _ ha hb
   | and d src | or d src | xor d src =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun va s1 h1' h2' =>
       opd_zip hp.2 h1' h2' fun vb s2 h1'' h2'' =>
         undef_zip h1'' h2'' fun _ ha hb => set_zip hp.1 ha hb hn
   | not d =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun a s1 h1' h2' => set_zip hp h1' h2' hn
   | shl d sc | shr d sc =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun a s1 h1' h2' => by
       rw [@x64ShiftPure_interpMasked_eq L1 L3 sc hp.2 s1 p1 p3 w] at h1'
@@ -540,7 +540,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           · simp only [Bool.eq_false_iff.mpr h1c, Bool.false_eq_true, ↓reduceIte] at h1' h2' ⊢
             exact undef_zip h1' h2' fun _ ha hb => set_zip hp.1 ha hb hn
   | sar d sc =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun a s1 h1' h2' => by
       rw [@x64ShiftPure_interpMasked_eq L1 L3 sc hp.2 s1 p1 p3 w] at h1'
@@ -556,7 +556,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
         · simp only [Bool.eq_false_iff.mpr h1c, Bool.false_eq_true, ↓reduceIte] at h1' h2' ⊢
           exact undef_zip h1' h2' fun _ ha hb => set_zip hp.1 ha hb hn
   | shld d _ sc | shrd d _ sc =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun a s1 h1' h2' => by
       dsimp only [Reg.interp] at h1' h2' ⊢
@@ -577,7 +577,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           · simp only [Bool.eq_false_iff.mpr h1c, Bool.false_eq_true, ↓reduceIte] at h1' h2' ⊢
             exact undef_zip h1' h2' fun _ ha hb => set_zip hp.1 ha hb hn
   | rol d sc | ror d sc | rcl d sc | rcr d sc =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact rm_zip hp.1 h1 h2 fun a s1 h1' h2' => by
       rw [@x64ShiftPure_interpMasked_eq L1 L3 sc hp.2 s1 p1 p3 w] at h1'
@@ -602,7 +602,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     dsimp only [Operation.interp] at h1 h2 ⊢
     exact hn _ h1 h2
   | lzcnt _ src | tzcnt _ src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     cases w <;> dsimp only at h1 h2 ⊢
     · exact fun v st => hn _ (h1 v st) (h2 v st)
@@ -613,14 +613,14 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
         undef_zip h1' h2' fun _ h1' h2' =>
         undef_zip h1' h2' fun _ h1' h2' => hn _ h1' h2'
   | popcnt _ src =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     cases w <;> dsimp only at h1 h2 ⊢
     · exact fun v st => hn _ (h1 v st) (h2 v st)
     all_goals
       exact rm_zip hp h1 h2 fun a s1 h1' h2' => hn _ h1' h2'
   | shlx _ src _ | shrx _ src _ | sarx _ src _ =>
-    simp only [x64OpStraightPure] at hp
+    dsimp only [x64OpStraightPure] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     cases w <;> dsimp only at h1 h2 ⊢
     · exact fun v => hn _ (h1 v) (h2 v)
@@ -628,7 +628,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     · exact rm_zip hp h1 h2 fun a s1 h1' h2' => hn _ h1' h2'
     · exact rm_zip hp h1 h2 fun a s1 h1' h2' => hn _ h1' h2'
   | rorx _ src imm =>
-    simp only [x64OpStraightPure, Bool.and_eq_true] at hp
+    dsimp only [x64OpStraightPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [Operation.interp] at h1 h2 ⊢
     cases w <;> dsimp only at h1 h2 ⊢
     · exact fun v => hn _ (h1 v) (h2 v)
@@ -650,28 +650,28 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
     (@AvxOperation.interp L3 _ w op p3 s n3).All P3 := by
   cases op with
   | movups d src | movaps d src | movdqu d src | movdqa d src =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.2 h1 h2 fun v s1 h1' h2' => setAvxLegacy_zip hp.1 h1' h2' hn
   | vmovups d src | vmovdqu d src | vmovdqu32 d src | vmovdqa32 d src =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.2 h1 h2 fun v s1 h1' h2' => setAvx_zip hp.1 h1' h2' hn
   | subps d src | addps d src | paddd d src | pshufb d src
   | sha256rnds2 d src | sha256msg1 d src | sha256msg2 d src =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.2 h1 h2 fun a s1 h1' h2' =>
       avxRm_zip hp.1 h1' h2' fun b s2 h1'' h2'' => setAvxLegacy_zip hp.1 h1'' h2'' hn
   | pshufd d src imm =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.1.2 h1 h2 fun a s1 h1' h2' => by
       rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1'
       rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'
       exact setAvxLegacy_zip hp.1.1 h1' h2' hn
   | palignr d src imm | pblendw d src imm =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.1.2 h1 h2 fun a s1 h1' h2' =>
       avxRm_zip hp.1.1 h1' h2' fun b s2 h1'' h2'' => by
@@ -679,30 +679,30 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
         rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2''
         exact setAvxLegacy_zip hp.1.1 h1'' h2'' hn
   | vprord d src imm | vpsrld d src imm =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.1.2 h1 h2 fun b s1 h1' h2' => by
       rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1'
       rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'
       exact setAvx_zip hp.1.1 h1' h2' hn
   | vmovIn _ d src =>
-    simp only [x64AvxOpPure] at hp
+    dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
   | vmovOut _ d src =>
-    simp only [x64AvxOpPure] at hp
+    dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact set_zip hp h1 h2 hn
   | vmovq _ _ | vzeroupper =>
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact hn _ h1 h2
   | vpaddd d s1 s2 =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.2 h1 h2 fun b s1' h1' h2' =>
       avxRm_zip hp.1.2 h1' h2' fun a s2' h1'' h2'' => setAvx_zip hp.1.1 h1'' h2'' hn
   | vpternlogd d s2 s3 imm =>
-    simp only [x64AvxOpPure, Bool.and_eq_true] at hp
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp.1.2 h1 h2 fun c s1' h1' h2' =>
       avxRm_zip hp.1.1.2 h1' h2' fun b s2' h1'' h2'' =>
@@ -733,7 +733,7 @@ private theorem dir_size_one_of_reloc_or_pad (L : Kraken.LayoutSpec _root_.Instr
   · cases d with
     | instr _ => exact hsz i
     | label l => exact absurd rfl (hnl l)
-    | byteArray _ | word _ _ => simp [x64DirRelocatable] at hr
+    | byteArray _ | word _ _ => cases hr
   · exact x64PadDir_size L i
 
 private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (start : Int64)
@@ -1122,8 +1122,9 @@ private theorem x64_jmp_step_eventually (h : Host) {idx : Nat} {l : Sym}
   refine eventually_bind (Host.eventually_of_interp (d := x64MkJmp l) (p := []) hinf
       (post := fun st => st = ⟨s, Labels.label l⟩) ?_)
     (fun st hst => by rw [hst]; exact hcont)
-  simp only [x64MkJmp, Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
-    ConstExpr.interp!, Effects.All, int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec]
+  dsimp only [x64MkJmp, Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
+    ConstExpr.interp!]
+  simp only [Effects.All, int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec]
 
 private theorem x64_reaches_base (hl : LayoutHost x64Target x64LayoutOps) {j1 j2 : Nat}
     (hr : ReachesByLabelsOrJmp x64LayoutOps (layoutDirs x64LayoutOps hl.origCode) j1 j2)
@@ -1157,7 +1158,8 @@ private theorem x64_jcc_step_eventually (h : Host) {idx : Nat} {cc : CondCode} {
       cases hcc : cc.interp s.status
       · simpa using hf hcc
       · simpa [x64Mach, hostLabel] using ht hcc)
-  simp only [x64MkCond, Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  dsimp only [x64MkCond, Directive.interp, Instr.interp, Operation.interp]
+  simp only [Effects.All]
   cases hcc : cc.interp s.status <;> simp [Effects.All]
 
 /-! ## 6. Core Dual-Start Simulation (`x64_sim_branchHost`) -/
@@ -1488,7 +1490,7 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
           | label l =>
             exact absurd (by
               change Kraken.Directive.label l ∈ c; rw [← hc_i]; exact List.getElem_mem hlt) (hnl l)
-          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; simp [x64DirRelocatable] at hrel_ci
+          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; cases hrel_ci
         have hpos2 : 0 < h2.layout.size i := by
           rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x90000000) hget_c]
           cases hc_i : c[i] with
@@ -1496,7 +1498,7 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
           | label l =>
             exact absurd (by
               change Kraken.Directive.label l ∈ c; rw [← hc_i]; exact List.getElem_mem hlt) (hnl l)
-          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; simp [x64DirRelocatable] at hrel_ci
+          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; cases hrel_ci
         rw [show st1 = ⟨st1.data, x64Mach.addrOf h1 i⟩ from by cases st1; simp_all] at htr1
         have hi1 := (@Host.step1_iff_interp h1 i c[i] hget_c hpos1 mid1 st1.data).mp htr1
         have hi2 := (@Host.step1_iff_interp h2 i c[i] hget_c hpos2 mid2 st1.data).mp htr2
@@ -1591,15 +1593,16 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
         | label l =>
           exact absurd (by
             change Kraken.Directive.label l ∈ c; rw [← hd_eq]; exact List.getElem_mem hlt) (hnl l)
-        | byteArray _ | word _ _ => rw [hd_eq] at hrel_ci; simp [x64DirRelocatable] at hrel_ci
+        | byteArray _ | word _ _ => rw [hd_eq] at hrel_ci; cases hrel_ci
         | instr ins =>
           rw [hd_eq] at hrel_ci hi1 hi2
           cases ins with
           | avx addr_sz op_sz aop =>
-            simp only [x64DirRelocatable] at hrel_ci
-            refine hstraight_step (by simp [hd_eq, x64LayoutOps])
-              (by simp [hd_eq, x64LayoutOps]) (by simp [hd_eq, x64LayoutOps])
-              (by simp [hd_eq, x64LayoutOps]) fun P3 hP3 => ?_
+            dsimp only [x64DirRelocatable] at hrel_ci
+            refine hstraight_step (by rw [hd_eq]; rfl)
+              (fun _ h => by rw [hd_eq] at h; cases h)
+              (fun _ _ h => by rw [hd_eq] at h; cases h)
+              (by rw [hd_eq]; rfl) fun P3 hP3 => ?_
             rw [hd_eq]
             simp only [Directive.interp, Instr.interp, Effects.All] at hi1 hi2 ⊢
             letI : AddressSize := .mk addr_sz
@@ -1607,30 +1610,38 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
           | regular addr_sz op_sz rop =>
             by_cases hsp : x64OpStraightPure rop = true
             · have hnot_jmp : x64LayoutOps.jmpOf? (.instr (.regular addr_sz op_sz rop)) = none := by
-                cases rop <;> simp [x64OpStraightPure] at hsp <;> simp [x64LayoutOps]
+                cases addr_sz <;> cases op_sz <;>
+                  first | rfl | (cases rop <;> first | rfl | cases hsp)
               have hnot_cond : x64LayoutOps.condOf? (.instr (.regular addr_sz op_sz rop)) = none :=
                 by
-                cases rop <;> simp [x64OpStraightPure] at hsp <;> simp [x64LayoutOps]
+                cases addr_sz <;> cases op_sz <;>
+                  first | rfl | (cases rop <;> first | rfl | cases hsp)
               have hnot_nf : x64LayoutOps.isNoFall (.instr (.regular addr_sz op_sz rop)) = false :=
                 by
-                cases rop <;> simp [x64OpStraightPure] at hsp <;> simp [x64LayoutOps]
-              refine hstraight_step (by simp [hd_eq, x64LayoutOps])
-                (by simp [hd_eq, hnot_jmp]) (by simp [hd_eq, hnot_cond])
-                (by simp [hd_eq, hnot_nf]) fun P3 hP3 => ?_
+                cases rop with
+                | jmp _ | jcc _ _ | call _ | ret => cases hsp
+                | _ => rfl
+              refine hstraight_step (by rw [hd_eq]; rfl)
+                (fun _ h => by rw [hd_eq, hnot_jmp] at h; cases h)
+                (fun _ _ h => by rw [hd_eq, hnot_cond] at h; cases h)
+                (by rw [hd_eq]; exact hnot_nf) fun P3 hP3 => ?_
               rw [hd_eq]
               simp only [Directive.interp, Instr.interp, Effects.All] at hi1 hi2 ⊢
               letI : AddressSize := .mk addr_sz
               exact x64OpStraightPure_zip hsp st1.data _ _ _ hi1 hi2 fun s' ha hb => hP3 s' ha hb
-            · cases addr_sz <;> cases op_sz <;>
-                try (simp [x64DirRelocatable, hsp] at hrel_ci)
+            · have hspf : x64OpStraightPure rop = false := Bool.eq_false_iff.mpr hsp
+              cases addr_sz <;> cases op_sz <;> dsimp only [x64DirRelocatable] at hrel_ci <;>
+                try (rw [hspf] at hrel_ci; cases hrel_ci; done)
               cases rop with
               | jmp tgt =>
-                cases tgt <;> try (simp [hsp] at hrel_ci)
-                rename_i ce; cases ce <;> try (simp [hsp] at hrel_ci)
-                rename_i e1 e2; cases e1 <;> cases e2 <;> try (simp [hsp] at hrel_ci)
+                cases tgt <;> try (dsimp only at hrel_ci; cases hrel_ci; done)
+                rename_i ce; cases ce <;> try (dsimp only at hrel_ci; cases hrel_ci; done)
+                rename_i e1 e2; cases e1 <;> cases e2 <;>
+                  try (dsimp only at hrel_ci; cases hrel_ci; done)
                 rename_i tgtSym
-                simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
-                  ConstExpr.interp!, Effects.All, int64_add_sub_cancel_self,
+                dsimp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
+                  ConstExpr.interp!] at hi1 hi2
+                simp only [Effects.All, int64_add_sub_cancel_self,
                   Int64.ofBitVec_toBitVec] at hi1 hi2
                 cases hlq : l? with
                 | none =>
@@ -1687,7 +1698,8 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
                   · simp only [htl, ↓reduceIte] at hi1 hi2
                     exact False.elim (hreach_unres _ st1.data hi1 hi2)
               | jcc cc tgtSym =>
-                simp only [Directive.interp, Instr.interp, Operation.interp, Effects.All] at hi1 hi2
+                dsimp only [Directive.interp, Instr.interp, Operation.interp] at hi1 hi2
+                simp only [Effects.All] at hi1 hi2
                 rw [haddr_ki]
                 rw [hd_eq] at hget_orig
                 change hl.origCode[k + i]? = some (x64MkCond cc tgtSym) at hget_orig
@@ -1783,13 +1795,15 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
                     exact x64_reaches_base hl hreach (hfalse hcc)
               | call tgt =>
                 exfalso
-                cases tgt <;> try (simp [hsp] at hrel_ci)
-                rename_i ce; cases ce <;> try (simp [hsp] at hrel_ci)
-                rename_i e1 e2; cases e1 <;> cases e2 <;> try (simp [hsp] at hrel_ci)
+                cases tgt <;> try (dsimp only at hrel_ci; cases hrel_ci; done)
+                rename_i ce; cases ce <;> try (dsimp only at hrel_ci; cases hrel_ci; done)
+                rename_i e1 e2; cases e1 <;> cases e2 <;>
+                  try (dsimp only at hrel_ci; cases hrel_ci; done)
                 rename_i calSym
-                simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
-                  ConstExpr.interp!, int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec,
-                  MachineData.store, Effects.All, Effects.All_require_write_access] at hi1 hi2
+                dsimp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
+                  ConstExpr.interp!, MachineData.store] at hi1 hi2
+                simp only [int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec,
+                  Effects.All, Effects.All_require_write_access] at hi1 hi2
                 let rsp' := st1.data.regs.get64 .rsp - Width.W64.bytesv
                 cases hld : Mem.loadInt st1.data.dmem rsp' Width.W64.bytes with
                 | none =>
@@ -1804,8 +1818,9 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
                     st1.data i hlt calSym (hnext1 _ hi1) (hnext2 _ hi2)
               | ret =>
                 exfalso
-                simp only [Directive.interp, Instr.interp, Operation.interp, MachineData.load,
-                  Effects.All, Effects.All_require_read_access] at hi1 hi2
+                dsimp only [Directive.interp, Instr.interp, Operation.interp,
+                  MachineData.load] at hi1 hi2
+                simp only [Effects.All, Effects.All_require_read_access] at hi1 hi2
                 let rsp0 := st1.data.regs.get64 .rsp
                 cases hld : Mem.loadInt st1.data.dmem rsp0 Width.W64.bytes with
                 | none =>
@@ -1818,7 +1833,7 @@ private theorem x64_sim_branchHost (hl : LayoutHost x64Target x64LayoutOps)
                   simp only [Effects.All] at hi1 hi2
                   exact x64_sim_branchHost_ret_false l? hlen hsz1 Qfall Qjmp _ _
                     (hnext1 _ hi1) (hnext2 _ hi2)
-              | _ => simp [hsp] at hrel_ci
+              | _ => dsimp only at hrel_ci; rw [hspf] at hrel_ci; cases hrel_ci
       · have heq_ki : k + i = hl.origCode.length := by omega
         simp only [heq_ki, Nat.lt_irrefl, ↓reduceIte] at hget_orig
         have hpad_i : (branchProg c l?)[i]? = some x64PadDir :=
@@ -2125,7 +2140,7 @@ private def x64LayoutHostSpec (hcl : Rega.LabelClean x64Target.toIsa) :
 /-- **Main x86-64 X4 soundness theorem:** if `Rega.lowerFn` emits `origCode` and
 `x64LayoutDirs origCode` is placed at `k₀` in `host`, then `host` satisfies
 `x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
-theorem x64_lowerFn_layout_correct (hcl : Rega.LabelClean x64Target.toIsa)
+public theorem x64_lowerFn_layout_correct (hcl : Rega.LabelClean x64Target.toIsa)
     (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext) (f : Fn)
     (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
     {origCode : List Directive} {k₀ : Nat}

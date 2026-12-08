@@ -18,8 +18,6 @@ Modes 3A/3B/3C (`pairAnchorCluster?`).
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Arm64
 
 open Std
@@ -28,7 +26,7 @@ open LeanQbe.T
 /-! ## 1. Commuting Scan & `pairWindow?` Soundness -/
 
 /-- Convert a `PairMemPair` back into its `LDP`/`STP` directive. -/
-abbrev PairMemPair.toDir : PairMemPair → Directive
+public abbrev PairMemPair.toDir : PairMemPair → Directive
   | .stp w s1 s2 b o => .instr ⟨w, .STP s1 s2 (mkUnindexedImm b o)⟩
   | .ldp w r1 r2 b o => .instr ⟨w, .LDP r1 r2 (mkUnindexedImm b o)⟩
 
@@ -359,7 +357,7 @@ private theorem cand_comm_otherLoad_iff [Labels] {w : RegWidth} {r1 : RegOrZr w}
     · rintro ⟨hsp2, i2, hi2, hsp1, i1, hi1, hp⟩
       exact ⟨hsp1, i1, hi1, hsp2, i2, hi2, by rwa [hcomm]⟩
 
-theorem dirCommutesWithCand_effects_iff [Labels] {c : PairCand} {d : Directive}
+public theorem dirCommutesWithCand_effects_iff [Labels] {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -397,7 +395,7 @@ theorem dirCommutesWithCand_effects_iff [Labels] {c : PairCand} {d : Directive}
             simp only [ho, Bool.and_eq_true, Bool.not_eq_true'] at h
             exact cand_comm_otherLoad_iff ho h.1.1 h.1.2 h.2 s p next jmp post
 
-theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Directive}
+public theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Directive}
     (h : ∀ d ∈ mid, dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -415,8 +413,8 @@ theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Directive}
     exact isPureDir_all_iff (dirCommutesWithCand_isPureDir hd) s p p _ _ jmp jmp post post
       fun s' => ih hrest s'
 
-theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool} {dp : Directive}
-    {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid))
+public theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool}
+    {dp : Directive} {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (interpList orig s p next jmp).All post ↔
@@ -482,7 +480,7 @@ theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool} 
                 · cases h
   · cases h
 
-theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
+public theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -551,7 +549,7 @@ theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
                     s1 next
           · exact hrec
 
-theorem pairLocal_effects_iff [Labels] (ds : List Directive)
+public theorem pairLocal_effects_iff [Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -559,7 +557,7 @@ theorem pairLocal_effects_iff [Labels] (ds : List Directive)
       (interpList (pairLocal ds) s p next jmp).All post :=
   pairLocalAux_effects_iff ds.length ds hp s p next jmp post
 
-theorem pairLocal2_effects_iff [Labels] (ds : List Directive)
+public theorem pairLocal2_effects_iff [Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -569,7 +567,7 @@ theorem pairLocal2_effects_iff [Labels] (ds : List Directive)
     pairLocal_effects_iff (pairLocal ds) (pairLocal_isPureDir ds hp)]
   rfl
 
-theorem pairWindow_effects_iff [Labels] {orig out : List Directive}
+public theorem pairWindow_effects_iff [Labels] {orig out : List Directive}
     (h : pairWindow? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -597,7 +595,7 @@ theorem pairWindow_effects_iff [Labels] {orig out : List Directive}
 
 /-! ## 2. Duplicate Indexed-Address CSE (`pairDupAddIdx?`) Soundness -/
 
-theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
+public theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount} (h : addIdxExpr? d = some (rd, rb, ri, zext, amt))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -649,9 +647,10 @@ theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bo
                 · cases ha
         rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         all_goals
-          simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-            MachineData.setRegOrZr, Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64,
-            Effects.All, idxAddrVal, wr, Bool.false_eq_true, ↓reduceIte]
+          dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
+            MachineData.setRegOrZr, idxAddrVal, wr]
+          simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64,
+            Effects.All, Bool.false_eq_true, ↓reduceIte]
         · rw [show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hsh0]
         · rw [show (Int64.toInt 1).toNat = 1 from rfl, hsh]
         · rw [show (Int64.toInt 2).toNat = 2 from rfl, hsh]
@@ -670,25 +669,26 @@ theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bo
           rcases Option.map_eq_some_iff.mp h with ⟨a, ha, heq⟩
           simp only [Prod.mk.injEq] at heq
           rcases heq with ⟨rfl, rfl, rfl, rfl, rfl⟩
-          cases eamt <;> dsimp only [extToMemExt?] at ha <;> cases ha <;>
-            simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
-              ExtRegExpr.interp, BitVec.apply_extend, MachineData.setRegOrSp,
-              Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64,
-              RegOrZr.base, RegWidth.bits, MemWidth.bits, Effects.All, idxAddrVal, wr,
-              ↓reduceIte, hext]
+          cases eamt <;> dsimp only [extToMemExt?] at ha <;> cases ha <;> (
+            dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp,
+              ExtOrImmReg.interp, ExtRegExpr.interp, BitVec.apply_extend, MachineData.setRegOrSp,
+              Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits, MemWidth.bits, idxAddrVal, wr]
+            simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64,
+              Effects.All, ↓reduceIte, hext])
       | _ => cases h
 
-theorem mkMov64_all_iff [Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
+public theorem mkMov64_all_iff [Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkMov64 rd rs).interp s p next jmp).All post ↔
       (next (wr s rd (s.regs.getXReg rs).toBitVec)).All post := by
-  simp only [mkMov64, _root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Effects.All, wr]
+  dsimp only [mkMov64, _root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
+    MachineData.setRegOrZr, wr]
+  simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Effects.All]
   have hxzr : s.regs.getRegOrZr (.low .XZR .W64) = 0#64 := rfl
   rw [hxzr, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, BitVec.zero_or]
 
-theorem dirNoWriteReg_interp_inv [Labels] {d : Directive} {xs : List XReg}
+public theorem dirNoWriteReg_interp_inv [Labels] {d : Directive} {xs : List XReg}
     (h : ∀ x ∈ xs, dirNoWriteReg d x = true) (hne : xs ≠ [])
     (s : MachineData) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -810,7 +810,7 @@ private theorem setRegOrZr_setXReg_same_of_conflict {w : RegWidth} (regs : Reg64
     | W64 => exact Reg64s.setXReg_setXReg_same regs r v1 v2
     | W32 => exact Reg64s.setXReg_setXReg_same regs r v1 (v2.zeroExtend 64)
 
-theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
+public theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
     (h : pairDupAddIdx? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1501,7 +1501,7 @@ private theorem shiftAnchorList_sim_self [Labels] {xb : XReg} {anchor : Int64}
     exact isPureDir_all_iff hd_p s p p _ _ jmp jmp post post fun s1 =>
       ih (fun x hx => hds x (List.mem_cons_of_mem _ hx)) s1 next
 
-theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
     (h : pairAnchorSelf? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1714,7 +1714,7 @@ private theorem pairAnchorKilledAux_effects_iff [Labels] {pref : List Directive}
             · cases h
         · cases h
 
-theorem pairAnchorKilled_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorKilled_effects_iff [Labels] {orig out : List Directive}
     (h : pairAnchorKilled? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1744,7 +1744,7 @@ theorem pairAnchorKilled_effects_iff [Labels] {orig out : List Directive}
       · cases h
   · cases h
 
-theorem pairAnchorRev_effects_iff [Labels] {orig out : List Directive}
+public theorem pairAnchorRev_effects_iff [Labels] {orig out : List Directive}
     (h : pairAnchorRev? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1820,10 +1820,11 @@ private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
            (.imm { imm := .int64 imv, shift := sh })⟩]
         s p next jmp).All post := by
   cases w
-  · simp only [interpList, _root_.Directive.interp, Instr.interp, Operation.interp,
+  · dsimp only [interpList, _root_.Directive.interp, Instr.interp, Operation.interp,
       ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr, MachineData.setRegOrSp,
       Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
-      getRegOrSp_reg, getRegOrZr_reg, Effects.All, RegWidth.bits, MemWidth.bits,
+      RegWidth.bits, MemWidth.bits] at heq ⊢
+    simp only [getRegOrSp_reg, getRegOrZr_reg, Effects.All,
       Reg64s.getXReg_setXReg_same, Reg64s.setXReg_setXReg_same, UInt64.toBitVec_ofBitVec] at heq ⊢
     have hlo : (BitVec.zeroExtend 64
         (evalUBFM (w := .W32) ((s.regs.getXReg rn1).toBitVec.take 32) immr imms)).take 32 =
@@ -1831,10 +1832,11 @@ private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
       rw [← heq]; apply BitVec.eq_of_getLsbD_eq; intro i hi
       simp [BitVec.take, hi, show i < 64 by omega]
     rw [hlo]
-  · simp only [interpList, _root_.Directive.interp, Instr.interp, Operation.interp,
+  · dsimp only [interpList, _root_.Directive.interp, Instr.interp, Operation.interp,
       ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr, MachineData.setRegOrSp,
       Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
-      getRegOrSp_reg, getRegOrZr_reg, Effects.All, RegWidth.bits, MemWidth.bits,
+      RegWidth.bits, MemWidth.bits] at heq ⊢
+    simp only [getRegOrSp_reg, getRegOrZr_reg, Effects.All,
       Reg64s.getXReg_setXReg_same, Reg64s.setXReg_setXReg_same, UInt64.toBitVec_ofBitVec] at heq ⊢
     have hlo : (evalUBFM (w := .W64) ((s.regs.getXReg rn1).toBitVec.take 64) immr imms).take 64 =
         (s.regs.getXReg rd1).toBitVec.take 64 := by
@@ -1865,17 +1867,17 @@ private theorem pairDupUbfmAdd_effects_iff [Labels] {orig out : List Directive}
           s p k2 jmp).All post) := by
     intro k1 k2 hk
     cases w1
-    · simp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr,
-        Reg64s.setRegOrZr, Reg64s.setRegOrZr64, getRegOrZr_reg, Effects.All,
-        RegWidth.bits, MemWidth.bits]
+    · dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr,
+        Reg64s.setRegOrZr, Reg64s.setRegOrZr64, RegWidth.bits, MemWidth.bits]
+      simp only [getRegOrZr_reg, Effects.All]
       refine hk _ ?_
       simp only [getRegOrZr_reg, RegWidth.bits, MemWidth.bits,
         Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
         UInt64.toBitVec_ofBitVec]
       apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, hi, show i < 64 by omega]
-    · simp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr,
-        Reg64s.setRegOrZr, Reg64s.setRegOrZr64, getRegOrZr_reg, Effects.All,
-        RegWidth.bits, MemWidth.bits]
+    · dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr,
+        Reg64s.setRegOrZr, Reg64s.setRegOrZr64, RegWidth.bits, MemWidth.bits]
+      simp only [getRegOrZr_reg, Effects.All]
       refine hk _ ?_
       simp only [getRegOrZr_reg, RegWidth.bits, MemWidth.bits,
         Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
@@ -1909,7 +1911,7 @@ private theorem pairDupUbfmAdd_isPureDir {orig out : List Directive}
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl | rfl | rfl <;> first | rfl | exact hmid | exact hd5
 
-theorem pairBlock_effects_iff [Labels] {orig out : List Directive}
+public theorem pairBlock_effects_iff [Labels] {orig out : List Directive}
     (h : pairBlock? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1942,7 +1944,7 @@ theorem pairBlock_effects_iff [Labels] {orig out : List Directive}
             simp only [h5] at h
             exact pairWindow_effects_iff h s p next jmp post
 
-theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? orig = some out) :
+public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? orig = some out) :
     (∀ d ∈ orig, isPureDir d = true) ∧ (∀ d ∈ out, isPureDir d = true) := by
   dsimp only [pairBlock?, pairAnchorCluster?] at h
   cases h1 : pairAnchorSelf? orig with
