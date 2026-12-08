@@ -6,9 +6,11 @@ Detects two primary sources of `.olean` bloat:
      invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to synthesize
      67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public `.olean`,
      adding 5-10 MB per file). `dsimp` / `dsimp only` is safe and not flagged.
-  2. Artifact scan (`--top N`): reports top modules by public `.olean` MB, total `.olean*`
-     MB (`.olean` + `.olean.private` + `.olean.server`), and `congr_eq_*` tag count from
-     `.lake/build/lib/lean` (or warm-base cache fallback).
+  2. Artifact scan (`--top N`, `--fresh-only`): reports top modules by public `.olean` MB,
+     total `.olean*` MB (`.olean` + `.olean.private` + `.olean.server`), and `congr_eq_*`
+     tag count, automatically selecting the newer `.olean` per module between local
+     `.lake/build/lib/lean` and warm-base cache (unless `--olean-dir` is pinned) and flagging
+     stale artifacts (`artifact_mtime < source/git mtime`, or missing source) with `[STALE]`.
 
 Supports `--base <ref>` git-diff scoping and `--json` output for CI / preflight integration.
 """
@@ -61,6 +63,10 @@ class OleanStat:
     server_bytes: int
     total_bytes: int
     congr_eq_count: int
+    stale: bool = False
+    artifact_mtime: float = 0.0
+    source_mtime: float | None = None
+    source: str = "local"
 
     @property
     def pub_mb(self) -> float:
@@ -80,7 +86,18 @@ class OleanStat:
             "pub_mb": round(self.pub_mb, 3),
             "total_mb": round(self.total_mb, 3),
             "congr_eq_count": self.congr_eq_count,
+            "stale": self.stale,
+            "artifact_mtime": self.artifact_mtime,
+            "source_mtime": self.source_mtime,
+            "source": self.source,
         }
+
+
+@dataclass(frozen=True)
+class _GitFreshnessIndex:
+    is_git_repo: bool
+    dirty_paths: frozenset[str]
+    commit_times: dict[str, int]
 
 
 def strip_lean_comments_and_strings(src: str) -> str:
@@ -305,6 +322,41 @@ def scan_opwp_in_files(root: Path, files: Iterable[Path]) -> list[OpWpHit]:
     return hits
 
 
+def _dir_has_olean(olean_dir: Path) -> bool:
+    if not olean_dir.is_dir():
+        return False
+    try:
+        next(olean_dir.rglob("*.olean"))
+        return True
+    except StopIteration:
+        return False
+
+
+def resolve_olean_dirs(
+    root: Path,
+    explicit_dir: Path | None = None,
+    *,
+    allow_warm_fallback: bool = True,
+    warm_dir: Path = DEFAULT_WARM_OLEAN_DIR,
+) -> list[tuple[str, Path]]:
+    """Resolve candidate `(label, .lake/build/lib/lean)` directories for per-module merging."""
+    if explicit_dir is not None:
+        return [("explicit", explicit_dir)] if explicit_dir.is_dir() else []
+    dirs: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+    local_dir = root / ".lake" / "build" / "lib" / "lean"
+    if _dir_has_olean(local_dir):
+        dirs.append(("local", local_dir))
+        seen.add(local_dir.resolve())
+    if allow_warm_fallback and warm_dir.is_dir():
+        warm_resolved = warm_dir.resolve()
+        if warm_resolved not in seen and _dir_has_olean(warm_dir):
+            dirs.append(("warm", warm_dir))
+    if not dirs and local_dir.is_dir():
+        return [("local", local_dir)]
+    return dirs
+
+
 def resolve_olean_dir(
     root: Path,
     explicit_dir: Path | None = None,
@@ -313,33 +365,188 @@ def resolve_olean_dir(
     warm_dir: Path = DEFAULT_WARM_OLEAN_DIR,
 ) -> Path | None:
     """Resolve `.lake/build/lib/lean` directory, optionally falling back to warm-base."""
-    if explicit_dir is not None:
-        return explicit_dir if explicit_dir.is_dir() else None
-    local_dir = root / ".lake" / "build" / "lib" / "lean"
-    if local_dir.is_dir():
+    dirs = resolve_olean_dirs(
+        root,
+        explicit_dir,
+        allow_warm_fallback=allow_warm_fallback,
+        warm_dir=warm_dir,
+    )
+    return dirs[0][1] if dirs else None
+
+
+def _load_git_freshness_index(root: Path) -> _GitFreshnessIndex:
+    """Collect dirty `.lean` paths and last-commit `%ct` timestamps for tracked `.lean` files."""
+    inside = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return _GitFreshnessIndex(False, frozenset(), {})
+
+    dirty: set[str] = set()
+    st_res = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uall",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if st_res.returncode == 0:
+        tokens = st_res.stdout.split(b"\0")
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            idx += 1
+            if len(tok) < 4:
+                continue
+            code = tok[:2].decode("utf-8", errors="replace")
+            rel_s = tok[3:].decode("utf-8", errors="replace")
+            dirty.add(rel_s)
+            if (code[0] in ("R", "C") or code[1] in ("R", "C")) and idx < len(tokens):
+                if tokens[idx]:
+                    dirty.add(tokens[idx].decode("utf-8", errors="replace"))
+                idx += 1
+
+    commit_times: dict[str, int] = {}
+    log_cmds = (
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "core.quotepath=false",
+            "log",
+            "--first-parent",
+            "--diff-merges=first-parent",
+            "--format=CT:%ct",
+            "--name-only",
+            "--",
+            "*.lean",
+        ],
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "core.quotepath=false",
+            "log",
+            "--format=CT:%ct",
+            "--name-only",
+            "--",
+            "*.lean",
+        ],
+    )
+    log_out = ""
+    for cmd in log_cmds:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            log_out = proc.stdout
+            break
+    cur_ct = 0
+    for raw_ln in log_out.splitlines():
+        if raw_ln.startswith("CT:"):
+            ts_str = raw_ln[3:].strip()
+            cur_ct = int(ts_str) if ts_str.isdigit() else 0
+        elif raw_ln and raw_ln not in commit_times:
+            commit_times[raw_ln] = cur_ct
+
+    return _GitFreshnessIndex(True, frozenset(dirty), commit_times)
+
+
+def _artifact_mtime(pub_path: Path) -> float:
+    """Return effective `.olean` build timestamp, honoring Lake `.trace` restore times."""
+    art_mtime = pub_path.stat().st_mtime
+    trace_path = pub_path.with_suffix(".trace")
+    if trace_path.is_file():
         try:
-            next(local_dir.rglob("*.olean"))
-            return local_dir
-        except StopIteration:
+            art_mtime = max(art_mtime, trace_path.stat().st_mtime)
+        except OSError:
             pass
-    if allow_warm_fallback and warm_dir.is_dir():
-        return warm_dir
-    return local_dir if local_dir.is_dir() else None
+    return art_mtime
 
 
-def scan_olean_dir(
-    olean_dir: Path,
+def _source_freshness_mtime(
+    root: Path,
+    module: str,
+    git_idx: _GitFreshnessIndex,
+) -> tuple[bool, float | None]:
+    """Return `(source_exists, reference_mtime)` for `module` under `root`."""
+    rel = module.replace(".", "/") + ".lean"
+    src_path = root / rel
+    if not src_path.is_file():
+        return (False, None)
+    if (
+        git_idx.is_git_repo
+        and rel not in git_idx.dirty_paths
+        and rel in git_idx.commit_times
+    ):
+        return (True, float(git_idx.commit_times[rel]))
+    try:
+        return (True, src_path.stat().st_mtime)
+    except OSError:
+        return (False, None)
+
+
+def _scan_olean_dirs_internal(
+    olean_dirs: Sequence[tuple[str, Path] | Path],
     *,
     min_pub_mb: float = 0.0,
     min_congr: int = 0,
     sort_by: str = "pub",
-) -> list[OleanStat]:
-    """Scan `.olean` (+ `.olean.private`, `.olean.server`) sizes and `congr_eq_*` counts."""
-    stats: list[OleanStat] = []
-    min_pub_bytes = int(min_pub_mb * 1_000_000.0)
-    for pub_path in olean_dir.rglob("*.olean"):
-        if not pub_path.is_file():
+    source_root: Path | None = None,
+    fresh_only: bool = False,
+) -> tuple[list[OleanStat], int]:
+    """Scan one or more `.lake/build/lib/lean` dirs, selecting the newer `.olean` per module."""
+    chosen: dict[str, tuple[Path, float, str]] = {}
+    for idx, item in enumerate(olean_dirs):
+        if isinstance(item, tuple):
+            label, d = item
+        else:
+            label, d = (f"dir{idx}", item)
+        if not d.is_dir():
             continue
+        for pub_path in d.rglob("*.olean"):
+            if not pub_path.is_file():
+                continue
+            try:
+                art_mtime = _artifact_mtime(pub_path)
+            except OSError:
+                continue
+            rel = pub_path.relative_to(d).with_suffix("")
+            module = ".".join(rel.parts)
+            prev = chosen.get(module)
+            if prev is None or art_mtime > prev[1]:
+                chosen[module] = (pub_path, art_mtime, label)
+
+    git_idx = (
+        _load_git_freshness_index(source_root)
+        if source_root is not None
+        else _GitFreshnessIndex(False, frozenset(), {})
+    )
+    stats: list[OleanStat] = []
+    stale_count = 0
+    min_pub_bytes = int(min_pub_mb * 1_000_000.0)
+    for module, (pub_path, art_mtime, label) in chosen.items():
+        if source_root is not None:
+            src_exists, src_mtime = _source_freshness_mtime(source_root, module, git_idx)
+            is_stale = (not src_exists) or (src_mtime is not None and art_mtime < src_mtime)
+        else:
+            src_mtime = None
+            is_stale = False
+        if is_stale:
+            stale_count += 1
+            if fresh_only:
+                continue
         try:
             pub_bytes = pub_path.stat().st_size
         except OSError:
@@ -357,8 +564,6 @@ def scan_olean_dir(
         congr_cnt = len(CONGR_EQ_RE.findall(pub_data))
         if congr_cnt < min_congr:
             continue
-        rel = pub_path.relative_to(olean_dir).with_suffix("")
-        module = ".".join(rel.parts)
         stats.append(
             OleanStat(
                 module=module,
@@ -367,6 +572,10 @@ def scan_olean_dir(
                 server_bytes=server_bytes,
                 total_bytes=pub_bytes + priv_bytes + server_bytes,
                 congr_eq_count=congr_cnt,
+                stale=is_stale,
+                artifact_mtime=art_mtime,
+                source_mtime=src_mtime,
+                source=label,
             )
         )
     if sort_by == "total":
@@ -375,7 +584,48 @@ def scan_olean_dir(
         stats.sort(key=lambda s: (-s.congr_eq_count, -s.pub_bytes, s.module))
     else:
         stats.sort(key=lambda s: (-s.pub_bytes, -s.total_bytes, s.module))
+    return stats, stale_count
+
+
+def scan_olean_dirs(
+    olean_dirs: Sequence[tuple[str, Path] | Path],
+    *,
+    min_pub_mb: float = 0.0,
+    min_congr: int = 0,
+    sort_by: str = "pub",
+    source_root: Path | None = None,
+    fresh_only: bool = False,
+) -> list[OleanStat]:
+    """Scan `.olean*` sizes and `congr_eq_*` counts, preferring the newer artifact per module."""
+    stats, _ = _scan_olean_dirs_internal(
+        olean_dirs,
+        min_pub_mb=min_pub_mb,
+        min_congr=min_congr,
+        sort_by=sort_by,
+        source_root=source_root,
+        fresh_only=fresh_only,
+    )
     return stats
+
+
+def scan_olean_dir(
+    olean_dir: Path,
+    *,
+    min_pub_mb: float = 0.0,
+    min_congr: int = 0,
+    sort_by: str = "pub",
+    source_root: Path | None = None,
+    fresh_only: bool = False,
+) -> list[OleanStat]:
+    """Scan `.olean` (+ `.olean.private`, `.olean.server`) sizes and `congr_eq_*` counts."""
+    return scan_olean_dirs(
+        [("explicit", olean_dir)],
+        min_pub_mb=min_pub_mb,
+        min_congr=min_congr,
+        sort_by=sort_by,
+        source_root=source_root,
+        fresh_only=fresh_only,
+    )
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -395,9 +645,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Explicit `.lake/build/lib/lean` directory to scan.",
     )
     p.add_argument(
+        "--warm-dir",
+        type=Path,
+        default=DEFAULT_WARM_OLEAN_DIR,
+        help="Warm-base `.lake/build/lib/lean` directory for fallback/freshness merging.",
+    )
+    p.add_argument(
         "--no-warm-fallback",
         action="store_true",
         help="Do not fall back to warm-base cache if local `.lake/build/lib/lean` is absent/empty.",
+    )
+    p.add_argument(
+        "--fresh-only",
+        action="store_true",
+        help="Exclude stale `.olean` modules (`artifact_mtime < source/git mtime` or missing source).",
     )
     p.add_argument(
         "--top",
@@ -480,21 +741,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         scanned_lean_count = len(lean_files)
         opwp_hits = scan_opwp_in_files(root, lean_files)
 
-    olean_dir: Path | None = None
+    olean_dirs: list[tuple[str, Path]] = []
     all_stats: list[OleanStat] = []
     top_stats: list[OleanStat] = []
+    total_stale = 0
     if args.top > 0:
-        olean_dir = resolve_olean_dir(
+        olean_dirs = resolve_olean_dirs(
             root,
             args.olean_dir,
             allow_warm_fallback=not args.no_warm_fallback,
+            warm_dir=args.warm_dir,
         )
-        if olean_dir is not None and olean_dir.is_dir():
-            all_stats = scan_olean_dir(
-                olean_dir,
+        if olean_dirs:
+            all_stats, total_stale = _scan_olean_dirs_internal(
+                olean_dirs,
                 min_pub_mb=args.min_pub_mb,
                 min_congr=args.min_congr,
                 sort_by=args.sort,
+                source_root=root,
+                fresh_only=args.fresh_only,
             )
             top_stats = all_stats[: args.top]
 
@@ -506,8 +771,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload = {
             "root": str(root),
             "base": args.base,
-            "olean_dir": str(olean_dir) if olean_dir is not None else None,
+            "olean_dir": str(olean_dirs[0][1]) if olean_dirs else None,
+            "olean_dirs": [str(d) for _, d in olean_dirs],
+            "fresh_only": args.fresh_only,
             "olean_module_count": len(all_stats),
+            "olean_stale_count": total_stale,
             "olean_total_pub_mb": round(total_pub_bytes / 1_000_000.0, 3),
             "olean_total_all_mb": round(total_all_bytes / 1_000_000.0, 3),
             "olean_total_congr_eq": total_congr,
@@ -520,19 +788,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(payload, indent=2))
     else:
         if args.top > 0:
-            if olean_dir is None:
+            if not olean_dirs:
                 print("olean scan: no .lake/build/lib/lean directory found")
             else:
+                dirs_desc = " + ".join(str(d) for _, d in olean_dirs)
+                stale_desc = (
+                    f"skipped_stale={total_stale}" if args.fresh_only else f"stale={total_stale}"
+                )
                 print(
-                    f"olean scan: {olean_dir} ({len(all_stats)} modules, "
+                    f"olean scan: {dirs_desc} ({len(all_stats)} modules, "
                     f"pub={total_pub_bytes / 1e6:.2f} MB, tot={total_all_bytes / 1e6:.2f} MB, "
-                    f"congr_eq={total_congr})"
+                    f"congr_eq={total_congr}, {stale_desc})"
                 )
                 if top_stats:
                     print(f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6}  Module")
                     for s in top_stats:
+                        stale_tag = " [STALE]" if s.stale else ""
                         print(
-                            f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}  {s.module}"
+                            f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}  "
+                            f"{s.module}{stale_tag}"
                         )
         if check_opwp:
             scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"

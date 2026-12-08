@@ -1,0 +1,17 @@
+# One per line: <module to import> <fully qualified constant>.
+# LeanLCNF optimization pipeline & passes (`#assert_std3` guarded in `LeanQbe.T.LeanLCNF.Passes.Pipeline`).
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.elimDead
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.cse
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.reduceJpArity
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.lcCodeNodes
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.lcModuleNodes
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.lcModuleJpParams
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.elimDead_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.simpValue_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.cse_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.reduceJpArity_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.optLcCode_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOk
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOkIdx
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound
+LeanQbe.T.LeanLCNF.Passes.Pipeline LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound_idx

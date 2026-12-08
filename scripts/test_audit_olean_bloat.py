@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -17,7 +19,7 @@ import audit_olean_bloat as aob  # noqa: E402
 
 
 class TestAuditOleanBloat(unittest.TestCase):
-    """Covers `OpCode.wp` regex/comment stripping, `--base` diff filtering, and `.olean` scanning."""
+    """Covers `OpCode.wp` scan, `--base` diff filtering, and `.olean` freshness/merging."""
 
     def test_opwp_simp_detection_and_dsimp_exclusion(self) -> None:
         src = """
@@ -189,6 +191,283 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             self.assertEqual(data_bad["opwp_hit_count"], 1)
             self.assertEqual(data_bad["opwp_hits"][0]["file"], "NewBad.lean")
             self.assertEqual(data_bad["opwp_hits"][0]["tactic"], "simpa")
+
+    def test_stale_tagging_and_fresh_only_filtering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            commit_ts = 1_700_000_000
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{commit_ts} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{commit_ts} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            for name in ("Fresh.lean", "TraceFresh.lean", "Stale.lean", "Dirty.lean"):
+                (repo / name).write_text("theorem ok : True := trivial\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "Fresh.lean", "TraceFresh.lean", "Stale.lean", "Dirty.lean"],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+
+            # Simulate a fresh worktree checkout touching clean files to `now`,
+            # proving clean tracked files compare against `git log -1 %ct` rather than checkout mtime.
+            checkout_ts = commit_ts + 50_000
+            for name in ("Fresh.lean", "TraceFresh.lean", "Stale.lean"):
+                os.utime(repo / name, (checkout_ts, checkout_ts))
+
+            # Modify Dirty.lean locally without committing so its filesystem mtime is authoritative.
+            (repo / "Dirty.lean").write_text(
+                "theorem ok : True := by exact trivial\n", encoding="utf-8"
+            )
+            dirty_src_ts = commit_ts + 500
+            os.utime(repo / "Dirty.lean", (dirty_src_ts, dirty_src_ts))
+
+            olean_root = repo / ".lake" / "build" / "lib" / "lean"
+            olean_root.mkdir(parents=True)
+
+            # Fresh.olean built after commit (still older than worktree checkout_ts, yet fresh).
+            fresh_ol = olean_root / "Fresh.olean"
+            fresh_ol.write_bytes(b"LEAN" + b"F" * 4_000)
+            os.utime(fresh_ol, (commit_ts + 100, commit_ts + 100))
+
+            # TraceFresh.olean has an older hardlinked mtime, but its .trace was written after commit.
+            t_fresh_ol = olean_root / "TraceFresh.olean"
+            t_fresh_ol.write_bytes(b"LEAN" + b"T" * 3_000)
+            os.utime(t_fresh_ol, (commit_ts - 5_000, commit_ts - 5_000))
+            t_fresh_tr = olean_root / "TraceFresh.trace"
+            t_fresh_tr.write_text("{}", encoding="utf-8")
+            os.utime(t_fresh_tr, (commit_ts + 120, commit_ts + 120))
+
+            # Stale.olean + Stale.trace are older than commit_ts -> stale.
+            stale_ol = olean_root / "Stale.olean"
+            stale_ol.write_bytes(b"LEAN\x00congr_eq_1\x00" + b"S" * 10_000)
+            os.utime(stale_ol, (commit_ts - 2_000, commit_ts - 2_000))
+            stale_tr = olean_root / "Stale.trace"
+            stale_tr.write_text("{}", encoding="utf-8")
+            os.utime(stale_tr, (commit_ts - 1_000, commit_ts - 1_000))
+
+            # Dirty.olean is newer than commit_ts, yet older than dirty Dirty.lean -> stale.
+            dirty_ol = olean_root / "Dirty.olean"
+            dirty_ol.write_bytes(b"LEAN" + b"D" * 8_000)
+            os.utime(dirty_ol, (commit_ts + 100, commit_ts + 100))
+
+            # Orphaned.olean has no corresponding Orphaned.lean source -> stale.
+            orphan_ol = olean_root / "Orphaned.olean"
+            orphan_ol.write_bytes(b"LEAN" + b"O" * 6_000)
+            os.utime(orphan_ol, (commit_ts + 200, commit_ts + 200))
+
+            # Default scan flags stale modules with `[STALE]` in text and `stale=True` in JSON.
+            proc_txt = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--no-warm-fallback",
+                    "--top",
+                    "10",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_txt.returncode, 0, proc_txt.stderr)
+            self.assertIn("stale=3", proc_txt.stdout)
+            self.assertIn("Stale [STALE]", proc_txt.stdout)
+            self.assertIn("Dirty [STALE]", proc_txt.stdout)
+            self.assertIn("Orphaned [STALE]", proc_txt.stdout)
+            self.assertNotIn("Fresh [STALE]", proc_txt.stdout)
+            self.assertNotIn("TraceFresh [STALE]", proc_txt.stdout)
+
+            proc_json = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--no-warm-fallback",
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_json.returncode, 0, proc_json.stderr)
+            data_all = json.loads(proc_json.stdout)
+            self.assertEqual(data_all["olean_module_count"], 5)
+            self.assertEqual(data_all["olean_stale_count"], 3)
+            stale_by_mod = {row["module"]: row["stale"] for row in data_all["top_oleans"]}
+            self.assertEqual(
+                stale_by_mod,
+                {
+                    "Stale": True,
+                    "Dirty": True,
+                    "Orphaned": True,
+                    "Fresh": False,
+                    "TraceFresh": False,
+                },
+            )
+
+            # `--fresh-only` filters out stale & orphaned modules cleanly.
+            proc_fresh = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--no-warm-fallback",
+                    "--fresh-only",
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_fresh.returncode, 0, proc_fresh.stderr)
+            data_fresh = json.loads(proc_fresh.stdout)
+            self.assertTrue(data_fresh["fresh_only"])
+            self.assertEqual(data_fresh["olean_module_count"], 2)
+            self.assertEqual(data_fresh["olean_stale_count"], 3)
+            self.assertEqual(data_fresh["olean_total_congr_eq"], 0)
+            self.assertEqual(
+                [row["module"] for row in data_fresh["top_oleans"]],
+                ["Fresh", "TraceFresh"],
+            )
+
+    def test_newer_of_local_vs_warm_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            warm_dir = base / "warm" / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+            warm_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 10_000
+            for name in ("WarmWins", "LocalWins", "WarmOnly", "LocalOnly"):
+                src = repo / f"{name}.lean"
+                src.write_text("theorem ok : True := trivial\n", encoding="utf-8")
+                os.utime(src, (t0, t0))
+
+            # WarmWins: local is huge & stale (t0 - 500), warm is small & fresh (t0 + 500).
+            lw = local_dir / "WarmWins.olean"
+            lw.write_bytes(b"LEAN" + b"A" * 50_000)
+            os.utime(lw, (t0 - 500, t0 - 500))
+            ww = warm_dir / "WarmWins.olean"
+            ww.write_bytes(b"LEAN" + b"a" * 2_000)
+            os.utime(ww, (t0 + 500, t0 + 500))
+
+            # LocalWins: local is fresh & newer (t0 + 700), warm is stale & older (t0 - 300).
+            ll = local_dir / "LocalWins.olean"
+            ll.write_bytes(b"LEAN" + b"B" * 3_000)
+            os.utime(ll, (t0 + 700, t0 + 700))
+            wl = warm_dir / "LocalWins.olean"
+            wl.write_bytes(b"LEAN" + b"b" * 30_000)
+            os.utime(wl, (t0 - 300, t0 - 300))
+
+            # WarmOnly & LocalOnly.
+            wo = warm_dir / "WarmOnly.olean"
+            wo.write_bytes(b"LEAN" + b"c" * 4_000)
+            os.utime(wo, (t0 + 100, t0 + 100))
+            lo = local_dir / "LocalOnly.olean"
+            lo.write_bytes(b"LEAN" + b"d" * 5_000)
+            os.utime(lo, (t0 + 100, t0 + 100))
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["olean_module_count"], 4)
+            self.assertEqual(data["olean_stale_count"], 0)
+            by_mod = {row["module"]: row for row in data["top_oleans"]}
+            self.assertEqual(by_mod["WarmWins"]["source"], "warm")
+            self.assertEqual(by_mod["WarmWins"]["pub_bytes"], 2_004)
+            self.assertEqual(by_mod["LocalWins"]["source"], "local")
+            self.assertEqual(by_mod["LocalWins"]["pub_bytes"], 3_004)
+            self.assertEqual(by_mod["WarmOnly"]["source"], "warm")
+            self.assertEqual(by_mod["LocalOnly"]["source"], "local")
+
+            # Pinning `--olean-dir` disables warm merging and scans only the pinned dir.
+            proc_pinned = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--olean-dir",
+                    str(local_dir),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_pinned.returncode, 0, proc_pinned.stderr)
+            pinned = json.loads(proc_pinned.stdout)
+            self.assertEqual(pinned["olean_module_count"], 3)
+            self.assertEqual(pinned["olean_stale_count"], 1)
+            pinned_mods = {row["module"]: row for row in pinned["top_oleans"]}
+            self.assertNotIn("WarmOnly", pinned_mods)
+            self.assertTrue(pinned_mods["WarmWins"]["stale"])
+            self.assertEqual(pinned_mods["WarmWins"]["pub_bytes"], 50_004)
+
+    def test_non_git_dir_freshness_uses_filesystem_mtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            olean_root = root / ".lake" / "build" / "lib" / "lean"
+            olean_root.mkdir(parents=True)
+            t0 = int(time.time()) - 5_000
+            (root / "ModA.lean").write_text("theorem a : True := trivial\n", encoding="utf-8")
+            (root / "ModB.lean").write_text("theorem b : True := trivial\n", encoding="utf-8")
+            os.utime(root / "ModA.lean", (t0, t0))
+            os.utime(root / "ModB.lean", (t0, t0))
+
+            ol_a = olean_root / "ModA.olean"
+            ol_a.write_bytes(b"LEAN" + b"A" * 1_000)
+            os.utime(ol_a, (t0 + 10, t0 + 10))
+            ol_b = olean_root / "ModB.olean"
+            ol_b.write_bytes(b"LEAN" + b"B" * 2_000)
+            os.utime(ol_b, (t0 - 10, t0 - 10))
+
+            stats = aob.scan_olean_dir(olean_root, source_root=root)
+            by_mod = {s.module: s for s in stats}
+            self.assertFalse(by_mod["ModA"].stale)
+            self.assertTrue(by_mod["ModB"].stale)
+            fresh = aob.scan_olean_dir(olean_root, source_root=root, fresh_only=True)
+            self.assertEqual([s.module for s in fresh], ["ModA"])
 
 
 if __name__ == "__main__":
