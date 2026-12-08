@@ -474,6 +474,7 @@ globs = [
   "LeanQbe.T.Licm",
   "LeanQbe.T.Logic.Bytes",
   "LeanQbe.T.Logic.Cells",
+  "LeanQbe.T.Logic.PeelTactics",
   "LeanQbe.T.LoopRotate",
   "LeanQbe.T.Main",
   "LeanQbe.T.MemLoad",
