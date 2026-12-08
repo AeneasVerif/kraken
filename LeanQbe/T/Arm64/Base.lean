@@ -2,6 +2,7 @@ module
 
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
+meta import Lean.Elab.Command
 public import Kraken.LayoutSpec
 public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.WP
@@ -21,9 +22,9 @@ Shared directive/register/memory abbreviations, `get`/`wr` register-file accesso
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Arm64
+
+@[expose] public section
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
 
@@ -94,31 +95,35 @@ def get (s : MachineData) (r : Reg) : BitVec 64 :=
 abbrev wr (s : MachineData) (d : XReg) (v : BitVec 64) : MachineData :=
   { s with regs := s.regs.setXReg d v }
 
+end
+
+public section
+
 theorem get_reg (s : MachineData) (r : XReg) : get s (.reg r) = (s.regs.getXReg r).toBitVec := rfl
 
 theorem get_sp (s : MachineData) : get s .SP = s.regs.SP.toBitVec := rfl
 
 @[simp, grind =] theorem get_wr_same (s : MachineData) (d : XReg) (v : BitVec 64) :
     get (wr s d v) (.reg d) = v := by
-  simp [get_reg]
+  rw [get_reg]; dsimp only [wr]; rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]
 
 @[simp, grind =] theorem get_wr_of_ne (s : MachineData) (d : XReg) (v : BitVec 64) (r : Reg)
     (h : r ≠ .reg d) : get (wr s d v) r = get s r := by
   cases r with
-  | SP => simp [get_sp]
+  | SP => dsimp only [wr]; rw [get_sp, Reg64s.SP_setXReg, get_sp]
   | reg r =>
     have h' : d ≠ r := fun e => h (e ▸ rfl)
-    simp [get_reg, Reg64s.getXReg_setXReg_of_ne _ _ _ _ h']
+    dsimp only [wr]; rw [get_reg, Reg64s.getXReg_setXReg_of_ne _ _ _ _ h', get_reg]
 
 @[grind =] theorem get_wr (s : MachineData) (d : XReg) (v : BitVec 64) (r : Reg) :
     get (wr s d v) r = if r = .reg d then v else get s r := by
-  split
-  · subst r; exact get_wr_same s d v
-  · exact get_wr_of_ne s d v r ‹_›
+  by_cases h : r = .reg d
+  · subst h; rw [ite_eq_left rfl]; exact get_wr_same s d v
+  · rw [ite_eq_right h]; exact get_wr_of_ne s d v r h
 
 @[simp, grind =] theorem wr_wr_same (s : MachineData) (d : XReg) (v v' : BitVec 64) :
     wr (wr s d v) d v' = wr s d v' := by
-  simp [wr]
+  dsimp only [wr]; rw [Reg64s.setXReg_setXReg_same]
 
 @[simp, grind =] theorem getXReg_with_SP (regs : Reg64s) (v : UInt64) (xr : XReg) :
     ({ regs with SP := v } : Reg64s).getXReg xr = regs.getXReg xr := by
@@ -126,6 +131,10 @@ theorem get_sp (s : MachineData) : get s .SP = s.regs.SP.toBitVec := rfl
 
 @[simp] theorem dmem_wr (s : MachineData) (d : XReg) (v : BitVec 64) :
     (wr s d v).dmem = s.dmem := rfl
+
+end
+
+@[expose] public section
 
 /-! ## 3. `ArmCond`, clobber masks (`N=0, Z=1, C=2, V=3`), and `armCondReads` -/
 
@@ -170,6 +179,10 @@ def armCondReads : ArmCond → FlagMask
   | .ge | .lt => maskN ||| maskV
   | .gt | .le => maskZ ||| maskN ||| maskV
 
+end
+
+public section
+
 @[grind =] theorem armNegCond_interp (c : ArmCond) (st : StatusFlags) :
     (armNegCond c).interp st = !c.interp st := by
   rcases st with ⟨n, z, c', v⟩
@@ -179,15 +192,27 @@ theorem armNegCond_reads (c : ArmCond) :
     armCondReads (armNegCond c) = armCondReads c := by
   cases c <;> rfl
 
+end
+
+@[expose] public section
+
 /-! ## 4. Scratch registers, `armMach`, and flag framing -/
 
 /-- Scratch registers reserved for AArch64 lowering (`x16`, `x17`). -/
 @[reducible] def armScratch : List Reg := [.reg .X16, .reg .X17]
 
+end
+
+public section
+
 theorem ne_of_not_mem_armScratch {r : Reg} (hr : r ∉ armScratch) :
     r ≠ .reg .X16 ∧ r ≠ .reg .X17 := by
   simp only [armScratch, List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
   exact hr
+
+end
+
+@[expose] public section
 
 /-- Single-step relation of a laid-out Kraken AArch64 host program. -/
 def hostStep (h : Host) : MachineState → (MachineState → Prop) → Prop :=
@@ -222,6 +247,8 @@ def hostLabel (h : Host) (l : Label) : Int64 :=
   ofBits_addrBits _ := Int64.ofBitVec_toBitVec _
   step := hostStep
 
+end
+
 private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}
     (hm : m.getLsbD b = true) (hdisj : FlagMask.disjoint m clob = true) :
     clob.getLsbD b = false := by
@@ -229,6 +256,8 @@ private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}
     simp only [FlagMask.disjoint, beq_iff_eq] at hdisj
     rw [hdisj]; simp
   simpa [BitVec.getLsbD_and, hm] using h0
+
+public section
 
 /-- Bit-level sufficient condition for `armMach.UpdFlags armCondReads`. -/
 theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
@@ -238,12 +267,16 @@ theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
     (hv : clob.getLsbD 3 = false → s'.status.v = s.status.v) :
     armMach.UpdFlags armCondReads s s' clob := by
   intro c hdisj
-  cases c <;> simp only [armCondReads, ArmCond.interp, ArmCond.toKraken,
+  cases c <;> dsimp only [armCondReads, ArmCond.interp, ArmCond.toKraken,
     CondCode.interp] at hdisj ⊢ <;>
     (try rw [hn (flag_bit_clear (b := 0) (by decide) hdisj)]) <;>
     (try rw [hz (flag_bit_clear (b := 1) (by decide) hdisj)]) <;>
     (try rw [hc (flag_bit_clear (b := 2) (by decide) hdisj)]) <;>
-    (try rw [hv (flag_bit_clear (b := 3) (by decide) hdisj)])
+    (try rw [hv (flag_bit_clear (b := 3) (by decide) hdisj)]) <;> rfl
+
+end
+
+@[expose] public section
 
 /-! ## 5. `Program.wp` / `armMach.FallsTo` combinators and `[t_step_simp]` rules -/
 
@@ -252,6 +285,10 @@ def armDirFallsTo (d : Directive) (s : MachineData) (Q : MachineData → Prop) :
   ∀ [Labels] (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (P : MachineState → Prop),
     (∀ s', Q s' → (next s').All P) → (d.interp s p next jmp).All P
+
+end
+
+public section
 
 theorem armDirFallsTo_wp [Host] {d : Directive} {s : MachineData}
     {Q : MachineData → Prop} {E : Int64 → MachineData → Prop} (h : armDirFallsTo d s Q) :
@@ -300,10 +337,15 @@ theorem armFallsTo_of_wp {h : Host} {k : Nat} {c : List Directive}
   · dsimp only at ha; subst ha; exact hk s' hq hfr
   · exact False.elim hf
 
-attribute [t_step_simp] Directive.interp Instr.interp Operation.interp ConstExpr.interp!
-  ConstExpr.evalBranchTarget ExtOrImmReg.interp ShiftRegExpr.interp AddrOrLit.interpLoad
-  AddrExpr.interpLoad AddrExpr.interpStore AddrExpr.checkSPAlignment AddrExpr.eval Effects.All
-  MachineData.setRegOrZr MachineData.setRegOrSp
+run_cmd Lean.Elab.Command.liftCoreM do
+  let some ext ← Lean.Meta.getSimpExtension? `t_step_simp
+    | Lean.throwError "missing simp extension t_step_simp"
+  for nm in [``Directive.interp, ``Instr.interp, ``Operation.interp, ``ConstExpr.interp!,
+      ``ConstExpr.evalBranchTarget, ``ExtOrImmReg.interp, ``ShiftRegExpr.interp,
+      ``AddrOrLit.interpLoad, ``AddrExpr.interpLoad, ``AddrExpr.interpStore,
+      ``AddrExpr.checkSPAlignment, ``AddrExpr.eval, ``Effects.All,
+      ``MachineData.setRegOrZr, ``MachineData.setRegOrSp] do
+    ext.add (.toUnfold nm) .global
 
 attribute [grind =] Reg64s.getXReg_setXReg_same Reg64s.getXReg_setXReg_of_ne
   Reg64s.setXReg_setXReg_same Reg64s.SP_setXReg Reg64s.getRegOrSp_reg64 Reg64s.getRegOrSp_sp64
@@ -312,25 +354,31 @@ attribute [grind =] Reg64s.getXReg_setXReg_same Reg64s.getXReg_setXReg_of_ne
 @[t_step_simp, grind =]
 theorem setRegOrZr_zr (regs : Reg64s) (d : XReg) (w : RegWidth) (v : BitVec w.bits) :
     regs.setRegOrZr (zr d w) v = regs.setXReg d (v.setWidth 64) := by
-  cases w <;> simp [zr]
+  cases w <;> rfl
 
 @[t_step_simp, grind =]
 theorem getRegOrZr_zr (regs : Reg64s) (r : XReg) (w : RegWidth) :
     regs.getRegOrZr (zr r w) = (regs.getXReg r).toBitVec.setWidth w.bits := by
-  cases w <;> simp [zr]
+  cases w
+  · rfl
+  · dsimp only [zr, Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base]
+    rw [BitVec.take, BitVec.extractLsb'_eq_self, BitVec.setWidth_eq]
 
 @[t_step_simp, grind =]
 theorem getRegOrZr_xzr (regs : Reg64s) (w : RegWidth) :
     regs.getRegOrZr (xzr w) = 0#w.bits := by
-  simp [xzr]
+  cases w <;> rfl
 
 theorem armLdrPoolBv_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
     _root_.Program.wp [armLdrPoolBv d c]
       (fun s' => s' = wr s d c) (fun _ _ => False) s := by
   refine armDirFallsTo_wp (by
     intro _ p next jmp P hk
-    simp only [t_step_simp, Literal.interpLoad, BitVec.setWidth_eq]
-    rw [← Int64.toInt_toBitVec, Int64.toBitVec_ofBitVec, BitVec.ofInt_toInt]
+    dsimp only [armLdrPoolBv, ins, Directive.interp, Instr.interp, Operation.interp,
+      AddrOrLit.interpLoad, Literal.interpLoad, ConstExpr.interp!, MachineData.setRegOrZr,
+      Effects.All]
+    rw [setRegOrZr_zr, BitVec.setWidth_eq, ← Int64.toInt_toBitVec, Int64.toBitVec_ofBitVec,
+      BitVec.ofInt_toInt]
     exact hk _ rfl)
 
 theorem armMovToX_wp [Host] (d : XReg) (rs : Reg) (s : MachineData) :
@@ -338,12 +386,13 @@ theorem armMovToX_wp [Host] (d : XReg) (rs : Reg) (s : MachineData) :
       (fun s' => s' = wr s d (get s rs)) (fun _ _ => False) s := by
   refine armDirFallsTo_wp (by
     intro _ p next jmp P hk
-    simp only [t_step_simp, imm0, Int64.toInt_zero, Reg64s.setRegOrSp,
-      Reg64s.setRegOrSp64]
-    rw [show BitVec.ofInt RegWidth.W64.bits 0 = 0#64 from rfl, BitVec.add_zero]
+    dsimp only [armMovToX, ins, imm0, Directive.interp, Instr.interp, Operation.interp,
+      ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp,
+      Reg64s.setRegOrSp64, Effects.All]
+    rw [Int64.toInt_zero, show BitVec.ofInt RegWidth.W64.bits 0 = 0#64 from rfl, BitVec.add_zero]
     cases rs with
-    | SP => simp [Reg64s.getRegOrSp_sp64]; exact hk _ rfl
-    | reg x => simp [Reg64s.getRegOrSp_reg64]; exact hk _ rfl)
+    | SP => rw [Reg64s.getRegOrSp_sp64]; exact hk _ rfl
+    | reg x => rw [Reg64s.getRegOrSp_reg64]; exact hk _ rfl)
 
 theorem armMovToSp_wp [Host] (xs : XReg) (s : MachineData) :
     _root_.Program.wp [armMovToSp xs]
@@ -351,14 +400,18 @@ theorem armMovToSp_wp [Host] (xs : XReg) (s : MachineData) :
       (fun _ _ => False) s := by
   refine armDirFallsTo_wp (by
     intro _ p next jmp P hk
-    simp only [t_step_simp, imm0, Int64.toInt_zero, Reg64s.setRegOrSp_sp64,
-      Reg64s.getRegOrSp_reg64]
-    rw [show BitVec.ofInt RegWidth.W64.bits 0 = 0#64 from rfl, BitVec.add_zero]
+    dsimp only [armMovToSp, ins, imm0, Directive.interp, Instr.interp, Operation.interp,
+      ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Effects.All]
+    rw [Int64.toInt_zero, Reg64s.setRegOrSp_sp64, Reg64s.getRegOrSp_reg64,
+      show BitVec.ofInt RegWidth.W64.bits 0 = 0#64 from rfl, BitVec.add_zero]
     exact hk _ rfl)
 
 theorem armSymAddr_noLab (d : XReg) (sym l : Sym) :
     Kraken.Directive.label l ∉ armSymAddr d sym := by
-  simp [armSymAddr]
+  dsimp only [armSymAddr, armDirAdrp, armDirAddLo12, ins]
+  simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, not_false_eq_true]
+
+end
 
 private theorem bv64_page_add_lo12 (x : BitVec 64) :
     (x &&& ~~~0xFFF#64) + (x &&& 0xFFF#64) = x := by
@@ -393,16 +446,22 @@ private theorem bv64_page_add_lo12 (x : BitVec 64) :
   rw [BitVec.toNat_add, hhi, hlo, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
     hdiv, Nat.mod_eq_of_lt x.isLt]
 
+public section
+
 theorem armSymAddr_wp [Host] (d : XReg) (sym : Sym) (s : MachineData) :
     _root_.Program.wp (armSymAddr d sym)
       (fun s' => s' = wr s d (Labels.label sym).toBitVec) (fun _ _ => False) s := by
   refine _root_.Program.wp_cons (_root_.Program.wp_singleton (fun k hk => ?_))
-  · simp only [t_step_simp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+  · dsimp only [armSymAddr, armDirAdrp, armDirAddLo12, ins, Directive.interp, Instr.interp,
+      Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
+      MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
+      Reg64s.setRegOrSp64, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Effects.All]
     rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
-    refine Or.inl ⟨trivial, _root_.Program.wp_singleton (fun k' hk' => ?_)⟩
-    simp only [t_step_simp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
-      Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take,
-      BitVec.extractLsb'_eq_self, Effects.All]
+    refine Or.inl ⟨rfl, _root_.Program.wp_singleton (fun k' hk' => ?_)⟩
+    dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+      ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+      Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Effects.All]
+    rw [BitVec.take, BitVec.extractLsb'_eq_self]
     have hval : BitVec.ofInt 64 (Int64.toInt (Labels.label sym)) = (Labels.label sym).toBitVec := by
       rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
     have hlo : BitVec.ofInt 64
@@ -417,7 +476,7 @@ theorem armSymAddr_wp [Host] (d : XReg) (sym : Sym) (s : MachineData) :
         (Labels.label sym).toBitVec) = s.regs.setXReg d (Labels.label sym).toBitVec := by
       cases d <;> rfl
     rw [hval, hlo, hget, bv64_page_add_lo12, hset]
-    exact Or.inl ⟨trivial, rfl⟩
+    exact Or.inl ⟨rfl, rfl⟩
 
 section
 open Std.ExtHashMap
@@ -455,5 +514,7 @@ theorem armSymAddr_spec {h : Host} {k : Nat} {d : XReg} {sym : Sym} {s : Machine
   refine ⟨⟨get_reg _ _ ▸ get_wr_same _ _ _, rfl⟩,
     ⟨fun r hr => get_wr_of_ne s d _ r (fun e => hr (e ▸ List.mem_cons_self)),
       fun v => v.elim, fun _ _ => rfl⟩⟩
+
+end
 
 end LeanQbe.T.Arm64
