@@ -1,0 +1,25 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified Std/Containers P1 per-function WP proofs & segment certificates (`Proofs.{Arena,Vec,HashMap}`, <= std3, 0 unsafe).
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0_arena_init_wp
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0_arena_alloc_wp
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0_arena_mark_wp
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0_arena_reset_wp
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0_arena_free_wp
+LeanQbe.T.Std.Containers.Proofs.Arena LeanQbe.T.Std.Containers.Proofs.Arena.c0ArenaSegCert
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_init_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_free_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_reserve_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_push_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_pop_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_get_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0_vec_set_wp
+LeanQbe.T.Std.Containers.Proofs.Vec LeanQbe.T.Std.Containers.Proofs.Vec.c0VecSegCert
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_hash_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_insert_fresh_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_rehash_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_init_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_free_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_get_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_del_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0_map_put_wp
+LeanQbe.T.Std.Containers.Proofs.HashMap LeanQbe.T.Std.Containers.Proofs.HashMap.c0MapSegCert
