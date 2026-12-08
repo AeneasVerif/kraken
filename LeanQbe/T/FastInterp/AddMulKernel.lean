@@ -136,8 +136,8 @@ Lean LCNF CSE of the 32-bit halves across `a * b` and `addMulHi64 a b` in `clang
   s.toUSize * 8 + 7 < hi.usize
 
 /-- `O(1)` unboxed `USize`/`UInt64` guard ensuring wrap-free iteration (`cnt ≥ 1`, divisible by `4`
-when `unroll4 = true`) and `[bPtr + idx0*8, bPtr + lim*8) ∪ [oPtr + idx0*8, oPtr + lim*8) ⊆ [0, sz)`.
--/
+when `unroll4 = true`) and
+`[bPtr + idx0*8, bPtr + lim*8) ∪ [oPtr + idx0*8, oPtr + lim*8) ⊆ [0, sz)`. -/
 @[inline] def checkAddMulBoundsU (unroll4 : Bool) (sz : USize)
     (idx0 lim bPtr oPtr : UInt64) : Bool :=
   let sz64 := sz.toUInt64

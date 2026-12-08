@@ -278,9 +278,11 @@ private def checkBnMulNegative (P : Prog) : Bool :=
       let badZero := (checkAddMulAt P.fns fnZeroSlots sl liveIn d.headerOff).isNone
       let badLive := (checkAddMulAt P.fns fn sl liveIn.pop d.headerOff).isNone
       let tamperIdx := !checkAddMulSideTable P (all.set! 0 (fi + 1, d))
-      let tamperHdr := !checkAddMulSideTable P (all.set! 0 (fi, { d with headerOff := d.headerOff + 1 }))
+      let tamperHdr :=
+        !checkAddMulSideTable P (all.set! 0 (fi, { d with headerOff := d.headerOff + 1 }))
       let tamperSlot := !checkAddMulSideTable P (all.set! 0 (fi, { d with sIdx := d.sLim }))
-      let tamperMode := !checkAddMulSideTable P (all.set! 0 (fi, { d with isAddMul := !d.isAddMul }))
+      let tamperMode :=
+        !checkAddMulSideTable P (all.set! 0 (fi, { d with isAddMul := !d.isAddMul }))
       badAt0 && badAtEnd && badHdr && badBody && badClob && badZero && badLive &&
         tamperIdx && tamperHdr && tamperSlot && tamperMode
 
@@ -308,10 +310,12 @@ private def checkAllBnMulLoops (P : Prog) : Bool :=
           checkAddMulCase P fn d 0 4 0 maxU (if d.hasZeroInit then 77 else 0) b10 o10 &&
           checkAddMulCase P fn d 0 8 0x8000000000000003 0xfedcba9876543211
             (if d.hasZeroInit then 99 else 0) b10 o10 &&
-          checkAddMulCase P fn d 1 5 0xdeadbeefcafebabe maxU (if d.hasZeroInit then 11 else 0) b10 o10
+          checkAddMulCase P fn d 1 5 0xdeadbeefcafebabe maxU
+            (if d.hasZeroInit then 11 else 0) b10 o10
         else
           checkAddMulCase P fn d 0 1 0 maxU (if d.hasZeroInit then 55 else 0) b10 o10 &&
-          checkAddMulCase P fn d 0 5 0x123456789abcdef0 maxU (if d.hasZeroInit then 66 else 0) b10 o10 &&
+          checkAddMulCase P fn d 0 5 0x123456789abcdef0 maxU
+            (if d.hasZeroInit then 66 else 0) b10 o10 &&
           checkAddMulCase P fn d 2 6 0xffffffffffffffff 0x7fffffffffffffff
             (if d.hasZeroInit then 88 else 0) b10 o10
       -- Guard rejections: empty/inverted range `idx >= lim`, unaligned `unroll4` count,
