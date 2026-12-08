@@ -1,7 +1,6 @@
 module
 
-public import LeanQbe.T.Amd64.Native.ByteSemDecode
-public import LeanQbe.T.Amd64.Native.AbiClean
+public import LeanQbe.T.Amd64.Native.ByteSemInterpVec
 
 /-!
 # x86-64 Decode Completeness, Determinism, and Semantic Equivalence
@@ -112,7 +111,8 @@ private theorem xedDecodes_formCovered {bytes : ByteArray} {x : XedDecodedInst}
     rw [hblk2, hjn] at hparse; simp only [hparse] at hbiCov
     have hfiCov := List.all_eq_true.mp hbiCov.2 fi (List.mem_range.mpr hfiLt)
     rw [List.getElem?_eq_getElem hfiLt, hfiEq] at hfiCov
-    simp only [checkFormCovered, Bool.and_eq_true] at hfiCov
+    dsimp only [checkFormCovered] at hfiCov
+    simp only [Bool.and_eq_true] at hfiCov
     rcases hfiCov with ⟨hsafe, hnonOr⟩
     have hsafeM : ∀ t ∈ form.pattern, match t with
         | .capture fld _ => fld ≠ "MODE" ∧ fld ≠ "REX2" | _ => true := fun t ht => by
@@ -327,241 +327,12 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
     (h₁ : XedDecodes bytes x₁) (h₂ : XedDecodes bytes x₂) : x₁ = x₂ := by
   have hd₁ := decodeXed?_complete h₁; rw [decodeXed?_complete h₂] at hd₁
   exact (Option.some.inj hd₁).symm
-/-! ## 2. Constructive Kraken Decoder (`DecodedX64Step` & `decodeToKraken`) -/
+/-! ## 2. Constructive Kraken Decoder (`decodeToKrakenBody` & `decodeToKraken`) -/
 
-/-- Decoded Kraken x86-64 step produced purely from `XedDecodedInst` (zero `Host`/`Labels`). -/
-public structure DecodedX64Step where
-  len : Nat
-  instr : _root_.Instr
-  jccRel? : Option Int64 := none
-  deriving DecidableEq, Repr
-
-@[expose] public def allRegs64 : List Reg64 :=
-  [.rax, .rcx, .rdx, .rbx, .rsp, .rbp, .rsi, .rdi,
-   .r8, .r9, .r10, .r11, .r12, .r13, .r14, .r15]
-
-@[expose] public def decodeReg64? (nm : String) : Option Reg64 :=
-  allRegs64.find? (fun r => regName .W64 r == nm)
-@[expose] public def decodeRegAny? (nm : String) : Option (Σ w : Width, Reg w) :=
-  [Width.W64, .W32, .W16, .W8].findSome? fun w =>
-    (allRegs64.find? (fun r => regName w r == nm)).map fun r => ⟨w, .low r w⟩
-@[expose] public def decodeRegW? (w : Width) (nm : String) : Option (Reg w) :=
-  match decodeRegAny? nm with
-  | some ⟨w', r⟩ => if h : w' = w then some (h ▸ r) else none
-  | none => none
-@[expose] public def allCondCodes : List CondCode :=
-  [.o, .no, .c, .nc, .z, .nz, .be, .a, .s, .ns, .p, .np, .l, .ge, .le, .g]
-@[expose] public def decodeCondCode? (s : String) : Option CondCode :=
-  allCondCodes.find? (fun cc => condIclass cc == s)
-@[expose] public def decodeScale? : Nat → Option Width
-  | 1 => some .W8 | 2 => some .W16 | 4 => some .W32 | 8 => some .W64 | _ => none
-@[expose] public def decodeDispInt64? (disp dispWidth : Nat) : Option Int64 :=
-  match dispWidth with
-  | 0 => some 0
-  | 8 => some (Int64.ofBitVec ((BitVec.ofNat 8 disp).signExtend 64))
-  | 32 => some (Int64.ofBitVec ((BitVec.ofNat 32 disp).signExtend 64))
-  | _ => none
-@[expose] public def decodeAddr? (m : XedMem) : Option AddrExpr :=
-  match m.base? with
-  | some "RIP" =>
-    if m.index?.isNone && m.scale == 1 && m.dispWidth == 32 then
-      some { base := some .rip, idx := none
-             disp := .int64 (Int64.ofBitVec ((BitVec.ofNat 32 m.disp).signExtend 64)) }
-    else none
-  | some rbStr => do
-    let rb ← decodeReg64? rbStr
-    let idx? ← match m.index? with | none => some none | some idxStr => do
-      let ri ← decodeReg64? idxStr; let sc ← decodeScale? m.scale; some (some ⟨ri, sc⟩)
-    let d ← decodeDispInt64? m.disp m.dispWidth
-    some { base := some (.reg rb), idx := idx?, disp := .int64 d }
-  | none => match m.index? with
-    | some idxStr => if m.dispWidth == 32 then do
-        let ri ← decodeReg64? idxStr; let sc ← decodeScale? m.scale
-        some { base := none, idx := some ⟨ri, sc⟩
-               disp := .int64 (Int64.ofBitVec ((BitVec.ofNat 32 m.disp).signExtend 64)) }
-      else none
-    | none => none
-@[expose] public def decodeImmInt64? (w : Width) (immWidth iv : Nat) : Option Int64 :=
-  if immWidth == 8 then some (Int64.ofBitVec ((BitVec.ofNat 8 iv).signExtend 64))
-  else if w == .W64 && immWidth == 32 then
-    some (Int64.ofBitVec ((BitVec.ofNat 32 iv).signExtend 64))
-  else if immWidth == w.bits then
-    some (Int64.ofBitVec ((BitVec.ofNat w.bits iv).zeroExtend 64))
-  else none
-@[expose] public def decodeMemWidth? (op : XedDecOp) (env : FieldEnv) : Option Width :=
-  if op.width == "b" then some .W8
-  else if op.width == "v" then
-    match env.get "EOSZ" with | 1 => some .W16 | 2 => some .W32 | 3 => some .W64 | _ => none
-  else none
-@[expose] public def decodeExtSrcWidth? (op : XedDecOp) (env : FieldEnv) : Option Width :=
-  if op.width == "b" then some .W8
-  else if op.width == "w" then some .W16
-  else if op.width == "d" && env.get "EOSZ" == 3 then some .W32
-  else none
-@[expose] public def decodeRmWith? (wFn : XedDecOp → FieldEnv → Option Width)
-    (op : XedDecOp) (env : FieldEnv) : Option (Σ w : Width, RegOrMem w) :=
-  match op.reg? with
-  | some nm => (decodeRegAny? nm).map fun ⟨w, r⟩ => ⟨w, .reg r⟩
-  | none => op.mem?.bind fun m => do let w ← wFn op env; let a ← decodeAddr? m; some ⟨w, .mem a⟩
-@[expose] public def decodeRmAny? (op : XedDecOp) (env : FieldEnv) :
-    Option (Σ w : Width, RegOrMem w) := decodeRmWith? decodeMemWidth? op env
-@[expose] public def decodeMovExtSrc? (op : XedDecOp) (env : FieldEnv) :
-    Option (Σ w : Width, RegOrMem w) := decodeRmWith? decodeExtSrcWidth? op env
-@[expose] public def decodeRmW? (w : Width) (op : XedDecOp) : Option (RegOrMem w) :=
-  match op.reg? with
-  | some nm => .reg <$> decodeRegW? w nm
-  | none => .mem <$> (op.mem?.bind decodeAddr?)
-@[expose] public def allRegsMm16 : List RegMm :=
-  [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
-   .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15]
-@[expose] public def decodeXmm? (nm : String) : Option RegMm :=
-  allRegsMm16.find? (fun r => xmmRegName r == some nm)
-@[expose] public def decodeYmm? (nm : String) : Option RegMm :=
-  allRegsMm16.find? (fun r => ymmRegName r == some nm)
-@[expose] public def decodeAvxRegAny? (nm : String) : Option (Σ aw : AvxWidth, AvxReg aw) :=
-  match decodeXmm? nm with
-  | some r => some ⟨.W128, .xmm r⟩
-  | none => (decodeYmm? nm).map fun r => ⟨.W256, .ymm r⟩
-@[expose] public def decodeAvxRegW? (aw : AvxWidth) (nm : String) : Option (AvxReg aw) :=
-  match aw with
-  | .W128 => .xmm <$> decodeXmm? nm
-  | .W256 => .ymm <$> decodeYmm? nm
-  | .W512 => none
-@[expose] public def decodeAvxRm? (memW : String) (aw : AvxWidth) (op : XedDecOp) :
-    Option (AvxRegOrMem aw) :=
-  match op.reg? with
-  | some nm => .avx <$> decodeAvxRegW? aw nm
-  | none => if op.width == memW then .mem <$> (op.mem?.bind decodeAddr?) else none
-@[expose] public def decodeAvx128Rm? (op : XedDecOp) : Option (AvxRegOrMem .W128) :=
-  decodeAvxRm? "ps" .W128 op
-@[expose] public def decodeVexGprRm? (w : Width) (op : XedDecOp) : Option (RegOrMem w) :=
-  match op.reg? with
-  | some nm => .reg <$> decodeRegW? w nm
-  | none =>
-    if op.width == (if w == .W64 then "q" else "d") then .mem <$> (op.mem?.bind decodeAddr?)
-    else none
-@[expose] public def decodeOpdW? (w : Width) (op : XedDecOp) (env : FieldEnv) :
-    Option (Operand w) :=
-  match op.imm? with
-  | some iv => (decodeImmInt64? w (env.get "IMM_WIDTH") iv).map (.imm ∘ .int64)
-  | none => .regOrMem <$> decodeRmW? w op
-@[expose] public def decodeShift? (op : XedDecOp) : Option ShiftCountExpr :=
-  if op.reg? == some "CL" then some .cl
-  else op.imm?.map fun n => .imm8 (.int64 (Int64.ofNat n))
-
-/-- True iff `ic` is one of the 5 x86-64 iclasses whose mandatory refining prefix is `0xF3`
-(`REP = 3`). -/
-@[expose] public def iclassUsesF3 (ic : String) : Bool :=
-  ic == "POPCNT" || ic == "TZCNT" || ic == "LZCNT" || ic == "ADOX" || ic == "MOVDQU"
-
-/-- Upfront legacy-prefix gate matching `XedMatchesKraken.xedPrefixOk`: rejects unchecked
-`0x67` (`ASZ`), `FS:`/`GS:`/other segment overrides (`SEG_OVD`), `0xF0` (`LOCK`), and spurious
-`0xF2`/`0xF3` (`REP`) prefixes before decoding into Kraken semantics. -/
-@[expose] public def decodePrefixOk (x : XedDecodedInst) : Bool :=
-  x.env.get "ASZ" == 0 &&
-  x.env.get "SEG_OVD" == 0 &&
-  x.env.get "LOCK" == 0 &&
-  x.env.get "REP" == (if iclassUsesF3 x.iclass then 3 else 0)
-
-/-- Guard checking `dirClean (.instr step.instr)` cleanly without splitting `decodeToKrakenBody`. -/
-@[expose] public def guardDirClean (step : DecodedX64Step) : Option DecodedX64Step :=
-  if dirClean (.instr step.instr) then some step else none
-
-@[expose] public def decodeAvxPairWidth? (o0 o1 : XedDecOp) : Option AvxWidth :=
-  match o0.reg?.bind decodeAvxRegAny? with
-  | some ⟨aw, _⟩ => some aw
-  | none => (o1.reg?.bind decodeAvxRegAny?).map Sigma.fst
-
-/-- Constructive translator for SIMD-0 SSE4.2 / SHA / AVX / AVX2 instructions. -/
-@[expose] public def decodeAvxBody (x : XedDecodedInst) (ops : List XedDecOp)
-    (osz p66 : Nat) : Option DecodedX64Step :=
-  let mov128 (memW : String) (req66 : Bool)
-      (mk : AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128) : Option DecodedX64Step :=
-    if osz == 0 && (!req66 || p66 == 1) then match ops with
-      | [o0, o1] => do
-        let d ← decodeAvxRm? memW .W128 o0; let s ← decodeAvxRm? memW .W128 o1
-        some { len := x.len, instr := .avx .W64 .W128 (mk d s) }
-      | _ => none
-    else none
-  let bin128 (req66 : Bool)
-      (mk : AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128) : Option DecodedX64Step :=
-    if osz == 0 && (!req66 || p66 == 1) then match ops with
-      | [o0, o1] => do
-        let nm0 ← o0.reg?; let rd ← decodeXmm? nm0; let s ← decodeAvxRm? "dq" .W128 o1
-        some { len := x.len, instr := .avx .W64 .W128 (mk (.avx (.xmm rd)) s) }
-      | _ => none
-    else none
-  let imm128 (mk : AvxDst .W128 → AvxRegOrMem .W128 → ConstExpr → AvxOperation .W128) :
-      Option DecodedX64Step :=
-    if osz == 0 && p66 == 1 then match ops with
-      | [o0, o1, o2] => do
-        let nm0 ← o0.reg?; let rd ← decodeXmm? nm0; let s ← decodeAvxRm? "dq" .W128 o1
-        let n ← o2.imm?
-        some { len := x.len,
-               instr := .avx .W64 .W128 (mk (.avx (.xmm rd)) s (.int64 (Int64.ofNat n))) }
-      | _ => none
-    else none
-  let vmovPair (mk : {aw : AvxWidth} → AvxDst aw → AvxRegOrMem aw → AvxOperation aw) :
-      Option DecodedX64Step :=
-    if osz == 0 then match ops with
-      | [o0, o1] => do
-        let aw ← decodeAvxPairWidth? o0 o1; let memW := if aw == .W256 then "qq" else "dq"
-        let d ← decodeAvxRm? memW aw o0; let s ← decodeAvxRm? memW aw o1
-        some { len := x.len, instr := .avx .W64 aw (mk d s) }
-      | _ => none
-    else none
-  let vmovDQ (n : Width) (allowXmmXmm : Bool) : Option DecodedX64Step :=
-    if osz == 0 then match ops with
-      | [o0, o1] => match o0.reg?.bind decodeXmm? with
-        | some rd => match if allowXmmXmm then o1.reg?.bind decodeXmm? else none with
-          | some rs => some { len := x.len, instr := .avx .W64 .W128 (.vmovq (.xmm rd) (.xmm rs)) }
-          | none => do
-            let s ← decodeVexGprRm? n o1
-            some { len := x.len, instr := .avx .W64 .W128 (.vmovIn n (.xmm rd) s) }
-        | none => do
-          let d ← decodeVexGprRm? n o0; let nm1 ← o1.reg?; let rs ← decodeXmm? nm1
-          some { len := x.len, instr := .avx .W64 .W128 (.vmovOut n d (.xmm rs)) }
-      | _ => none
-    else none
-  match x.iclass with
-  | "MOVAPS" => mov128 "ps" false .movaps | "MOVDQU" => mov128 "dq" false .movdqu
-  | "MOVDQA" => mov128 "dq" true .movdqa
-  | "PADDD" => bin128 true .paddd | "PSHUFB" => bin128 true .pshufb
-  | "SHA256RNDS2" => bin128 false .sha256rnds2 | "SHA256MSG1" => bin128 false .sha256msg1
-  | "SHA256MSG2" => bin128 false .sha256msg2
-  | "PSHUFD" => imm128 .pshufd | "PALIGNR" => imm128 .palignr | "PBLENDW" => imm128 .pblendw
-  | "VMOVUPS" => vmovPair .vmovups | "VMOVDQU" => vmovPair .vmovdqu
-  | "VMOVD" => vmovDQ .W32 false | "VMOVQ" => vmovDQ .W64 true
-  | "VZEROUPPER" =>
-    if osz == 0 && ops.isEmpty then some { len := x.len, instr := .avx .W64 .W128 .vzeroupper }
-    else none
-  | "VPADDD" =>
-    if osz == 0 then match ops with
-      | [o0, o1, o2] => do
-        let nm0 ← o0.reg?; let ⟨aw, rd⟩ ← decodeAvxRegAny? nm0
-        let nm1 ← o1.reg?; let r1 ← decodeAvxRegW? aw nm1
-        let s2 ← decodeAvxRm? (if aw == .W256 then "qq" else "dq") aw o2
-        some { len := x.len, instr := .avx .W64 aw (.vpaddd (.avx rd) (.avx r1) s2) }
-      | _ => none
-    else none
-  | "VPSRLD" =>
-    if osz == 0 then match ops with
-      | [o0, o1, o2] => do
-        let nm0 ← o0.reg?; let ⟨aw, rd⟩ ← decodeAvxRegAny? nm0
-        let nm1 ← o1.reg?; let rs ← decodeAvxRegW? aw nm1; let n ← o2.imm?
-        some { len := x.len,
-               instr := .avx .W64 aw (.vpsrld (.avx rd) (.avx rs) (.int64 (Int64.ofNat n))) }
-      | _ => none
-    else none
-  | _ => none
-
-/-- Core constructive translator from a prefix-validated `XedDecodedInst` to `DecodedX64Step`. -/
-@[expose] public def decodeToKrakenBody (x : XedDecodedInst) : Option DecodedX64Step :=
-  let ops := x.ops.filter (fun o => o.vis != "SUPP")
-  let dw := x.env.get "DISP_WIDTH"
-  let osz := x.env.get "OSZ"
-  let p66 := x.env.get "PREFIX66"
-  let eosz := x.env.get "EOSZ"
+/-- Internal iclass/operand-parameterized dispatch for `decodeToKrakenBody` so proofs rewrite
+`iclass`/`ops`/`osz`/`p66`/`eosz` before unfolding the match table. -/
+@[expose] public def decodeToKrakenCore (ic : String) (x : XedDecodedInst) (ops : List XedDecOp)
+    (dw osz p66 eosz : Nat) : Option DecodedX64Step :=
   let wrap {w : Width} (op : Operation w) : DecodedX64Step :=
     { len := x.len, instr := .regular .W64 w op }
   let binOp (mk : {w : Width} → Dst w → Operand w → Operation w) : Option DecodedX64Step :=
@@ -614,7 +385,7 @@ public structure DecodedX64Step where
             let m ← o0.mem?; let a ← decodeAddr? m; some (wrap (w := .W64) (mk (.mem a)))
       | _ => none
     else none
-  (match x.iclass with
+  match ic with
   | "ADD" => binOp .add | "OR" => binOp .or | "ADC" => binOp .adc | "SBB" => binOp .sbb
   | "AND" => binOp .and | "SUB" => binOp .sub | "XOR" => binOp .xor | "CMP" => binOp .cmp
   | "MOV" => binOp .mov | "TEST" => binOp .test
@@ -711,15 +482,6 @@ public structure DecodedX64Step where
          else match ops with | [o0] => o0.mem?.isSome | _ => false) then
       some (wrap (w := .W64) (.nop x.len))
     else none
-  | "MOVUPS" =>
-    if osz == 0 then
-      match ops with
-      | [o0, o1] => do
-        let d ← decodeAvx128Rm? o0
-        let s ← decodeAvx128Rm? o1
-        some { len := x.len, instr := .avx .W64 .W128 (.movups d s) }
-      | _ => none
-    else none
   | ic => match allCondCodes.find? (fun cc => ic == "SET" ++ condIclass cc) with
     | some cc =>
       if osz == 0 then
@@ -739,7 +501,13 @@ public structure DecodedX64Step where
               some { len := x.len, instr := .regular .W64 .W64 (.jcc cc ""), jccRel? := some rel }
             | _ => none
           else none
-        | none => decodeAvxBody x ops osz p66) >>= guardDirClean
+        | none => decodeAvxBody x ops osz p66
+
+/-- Core constructive translator from a prefix-validated `XedDecodedInst` to `DecodedX64Step`. -/
+@[expose] public def decodeToKrakenBody (x : XedDecodedInst) : Option DecodedX64Step :=
+  decodeToKrakenCore x.iclass x (x.ops.filter (fun o => o.vis != "SUPP"))
+    (x.env.get "DISP_WIDTH") (x.env.get "OSZ") (x.env.get "PREFIX66") (x.env.get "EOSZ") >>=
+    guardDirClean
 
 /-- Constructive pure translator from a verified `XedDecodedInst` to `DecodedX64Step`, gated by
 `decodePrefixOk` (`ASZ = 0`, `SEG_OVD = 0`, `LOCK = 0`, exact `REP` per iclass) and per-iclass
@@ -747,58 +515,7 @@ public structure DecodedX64Step where
 @[expose] public def decodeToKraken (x : XedDecodedInst) : Option DecodedX64Step :=
   if decodePrefixOk x then decodeToKrakenBody x else none
 
-/-- Label resolver induced by `dec.jccRel?` for executing `dec.instr` at `pc`. -/
-@[expose, instance_reducible] public def decLabels (dec : DecodedX64Step) (pc : Int64) : Labels :=
-  ⟨fun _ => dec.jccRel?.map (fun rel => pc + Int64.ofNat dec.len + rel)⟩
-
 /-! ## 3. Semantic Equivalence & Prefix-Free Determinism -/
-
-private theorem decodeReg64?_regName (r : Reg64) : decodeReg64? (regName .W64 r) = some r := by
-  cases r <;> rfl
-private theorem regName_W64_ne_rip (r : Reg64) : regName .W64 r ≠ "RIP" := by cases r <;> decide
-private theorem decodeRegAny?_regName (w : Width) (r : Reg64) :
-    decodeRegAny? (regName w r) = some ⟨w, .low r w⟩ := by cases w <;> cases r <;> rfl
-private theorem decodeRegW?_of_matches {w : Width} {r : Reg w} {nm : String}
-    (h : xedRegMatches r nm) : decodeRegW? w nm = some r := by
-  obtain ⟨r64, rfl, rfl⟩ := h; simp [decodeRegW?, decodeRegAny?_regName]
-private theorem decodeScale?_bytes (w : Width) : decodeScale? w.bytes = some w := by cases w <;> rfl
-private theorem int64_eq_of_bv_eq {a b : Int64} (h : a.toBitVec = b.toBitVec) : a = b := by
-  simpa using congrArg Int64.ofBitVec h
-private theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
-    ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
-      ConstExpr.interp! c p = Int64.ofBitVec (BitVec.ofInt 64 v)
-  | .int64 _, _, h => by
-    simp only [evalConstInt, Except.ok.injEq] at h; subst h
-    exact int64_eq_of_bv_eq (by simp [ConstExpr.interp!])
-  | .add a b, _, h => by
-    dsimp only [evalConstInt, bind, Except.bind] at h
-    cases ha : evalConstInt a with
-    | error e => rw [ha] at h; cases h
-    | ok va =>
-      cases hb : evalConstInt b with
-      | error e => rw [ha, hb] at h; cases h
-      | ok vb =>
-        rw [ha, hb] at h; cases h
-        exact int64_eq_of_bv_eq (by
-          simp [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb,
-            Int64.toBitVec_add])
-  | .sub a b, _, h => by
-    dsimp only [evalConstInt, bind, Except.bind] at h
-    cases ha : evalConstInt a with
-    | error e => rw [ha] at h; cases h
-    | ok va =>
-      cases hb : evalConstInt b with
-      | error e => rw [ha, hb] at h; cases h
-      | ok vb =>
-        rw [ha, hb] at h; cases h
-        exact int64_eq_of_bv_eq (by
-          simp [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb,
-            Int64.toBitVec_sub, Int.sub_eq_add_neg, BitVec.sub_eq_add_neg])
-  | .label _, _, h | .before_current_instruction, _, h | .after_current_instruction, _, h => by
-    dsimp only [evalConstInt] at h; cases h
-private def XedOpsClean (ops : List XedDecOp) : Prop :=
-  ∀ o ∈ ops, o.vis != "SUPP" → (o.mem?.isSome → o.reg? = none) ∧
-    (o.imm?.isSome → o.reg? = none ∧ o.mem? = none) ∧ (o.lhs == "RELBR" → o.imm?.isSome)
 
 private theorem opSpecToRole?_clean (op : XedOpSpec) (env : FieldEnv) {r : OpRole}
     (hr : opSpecToRole? op = some r) :
@@ -949,81 +666,6 @@ private theorem decodeImmInt64?_of_matches [Labels] (p : Std.Rco Int64)
   · refine ⟨Int64.ofBitVec ((BitVec.ofNat 32 iv).signExtend 64),
       by simp [decodeImmInt64?, show (Width.W64 == Width.W64) = true from rfl], ?_⟩
     rw [hc]; simp [hbv]
-private theorem decodeDispInt64?_of_matches [Labels] (p : Std.Rco Int64)
-    {c : ConstExpr} {disp dw : Nat} (h : xedDispMatches c disp dw) :
-    ∃ d, decodeDispInt64? disp dw = some d ∧ ConstExpr.interp! c p = d := by
-  rcases h with ⟨v, hev, ⟨rfl, rfl⟩ | ⟨rfl, h8⟩ | ⟨rfl, h32⟩⟩
-  · exact ⟨0, rfl, (evalConstInt_interp p hev).trans (int64_eq_of_bv_eq (by simp))⟩
-  · exact ⟨_, rfl, (evalConstInt_interp p hev).trans (int64_eq_of_bv_eq (by simp [h8]))⟩
-  · exact ⟨_, rfl, (evalConstInt_interp p hev).trans (int64_eq_of_bv_eq (by simp [h32]))⟩
-private theorem decodeRelDisp_interp [L : Labels] {c : ConstExpr} {disp dw : Nat}
-    {pc : Int64} {sz : Nat} (hno : noBareRelLabelConst c = true)
-    (hrel : match extractRelLabel? c with
-      | some sym => pc + Int64.ofNat sz + Int64.ofBitVec ((BitVec.ofNat dw disp).signExtend 64) =
-          L.label sym
-      | none => ∃ v : Int, evalConstInt c = .ok v ∧
-          (BitVec.ofNat dw disp).signExtend 64 = BitVec.ofInt 64 v) :
-    Int64.ofBitVec ((BitVec.ofNat dw disp).signExtend 64) =
-      ConstExpr.interp! c ⟨pc, pc + Int64.ofNat sz⟩ := by
-  cases hc : extractRelLabel? c with
-  | none => rw [hc] at hrel; obtain ⟨v, hev, hbv⟩ := hrel
-            exact ((evalConstInt_interp _ hev).trans (congrArg Int64.ofBitVec hbv.symm)).symm
-  | some sym =>
-    rw [hc] at hrel
-    cases c with
-    | label _ => dsimp only [noBareRelLabelConst] at hno; cases hno
-    | sub a1 a2 =>
-      cases a1 with
-      | label l =>
-        cases a2 with
-        | after_current_instruction =>
-          dsimp only [extractRelLabel?] at hc; cases hc
-          simp only [ConstExpr.interp!]; apply int64_eq_of_bv_eq
-          change _ = Labels.label! _ at hrel
-          rw [← hrel]; simp only [Int64.toBitVec_sub, Int64.toBitVec_add]
-          rw [BitVec.add_comm, BitVec.add_sub_cancel]
-        | _ => dsimp only [extractRelLabel?] at hc; cases hc
-      | _ => dsimp only [extractRelLabel?] at hc; cases hc
-    | _ => dsimp only [extractRelLabel?] at hc; cases hc
-private theorem decodeAddr?_of_matches [L : Labels] {a : AddrExpr} {m : XedMem}
-    {pc : Int64} {sz : Nat} (hno : noBareRelLabelAddr a = true)
-    (h : xedMemMatches a m pc sz L.label) :
-    ∃ a' d, decodeAddr? m = some a' ∧ a'.base = a.base ∧ a'.idx = a.idx ∧
-      a'.disp = .int64 d ∧ d = ConstExpr.interp! a.disp ⟨pc, pc + Int64.ofNat sz⟩ := by
-  cases hb : a.base <;> cases hi : a.idx
-  · simp only [xedMemMatches, hb, hi] at h
-  · next i =>
-    simp only [xedMemMatches, hb, hi] at h; rcases h with ⟨hm1, hm2, hm3, _, hm5, v, hev, hbv⟩
-    let d := Int64.ofBitVec ((BitVec.ofNat 32 m.disp).signExtend 64)
-    exact ⟨{ base := none, idx := some i, disp := .int64 d }, d,
-      by simp [decodeAddr?, hm1, hm2, hm3, hm5, decodeReg64?_regName, decodeScale?_bytes, d],
-      rfl, rfl, rfl, ((evalConstInt_interp _ hev).trans (congrArg Int64.ofBitVec hbv.symm)).symm⟩
-  · next rb => cases rb with
-    | reg r =>
-      simp only [xedMemMatches, hb, hi] at h; rcases h with ⟨hm1, hm2, hm3, _, hdisp⟩
-      obtain ⟨d, hd, hdi⟩ := decodeDispInt64?_of_matches ⟨pc, pc + Int64.ofNat sz⟩ hdisp
-      exact ⟨{ base := some (.reg r), idx := none, disp := .int64 d }, d,
-        by simp [decodeAddr?, hm1, hm2, regName_W64_ne_rip, decodeReg64?_regName, hd],
-        rfl, rfl, rfl, hdi.symm⟩
-    | rip =>
-      simp only [xedMemMatches, hb, hi] at h; rcases h with ⟨hm1, hm2, hm3, hm4, hrel⟩
-      let d := Int64.ofBitVec ((BitVec.ofNat 32 m.disp).signExtend 64)
-      exact ⟨{ base := some .rip, idx := none, disp := .int64 d }, d,
-        by simp [decodeAddr?, hm1, hm2, hm3, hm4, d], rfl, rfl, rfl,
-        decodeRelDisp_interp (by simpa [noBareRelLabelAddr, hb] using hno) hrel⟩
-  · next rb i => cases rb with
-    | rip => simp only [xedMemMatches, hb, hi] at h
-    | reg r =>
-      simp only [xedMemMatches, hb, hi] at h; rcases h with ⟨hm1, hm2, hm3, _, hdisp⟩
-      obtain ⟨d, hd, hdi⟩ := decodeDispInt64?_of_matches ⟨pc, pc + Int64.ofNat sz⟩ hdisp
-      exact ⟨{ base := some (.reg r), idx := some i, disp := .int64 d }, d,
-        by simp [decodeAddr?, hm1, hm2, hm3, regName_W64_ne_rip, decodeReg64?_regName,
-             decodeScale?_bytes, hd], rfl, rfl, rfl, hdi.symm⟩
-private def RmAt (p : Std.Rco Int64) (L : Labels) {w : Width} : RegOrMem w → RegOrMem w → Prop
-  | .reg r₁, .reg r₂ => r₁ = r₂
-  | .mem a₁, .mem a₂ => a₁.base = a₂.base ∧ a₁.idx = a₂.idx ∧
-    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp! L a₂.disp p
-  | _, _ => False
 private def OpdAt (p : Std.Rco Int64) (L : Labels) {w : Width} : Operand w → Operand w → Prop
   | .regOrMem rm₁, .regOrMem rm₂ => RmAt p L rm₁ rm₂
   | .imm c₁, .imm c₂ => ∃ i : Int64, c₁ = .int64 i ∧
@@ -1136,29 +778,6 @@ private theorem decodeShift?_of_matches [L : Labels] {cnt : ShiftCountExpr}
       apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat, BitVec.toNat_ofInt]; omega
     rw [heq]
 
-private theorem rm_interp_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
-    {p : Std.Rco Int64} {rm₁ rm₂ : RegOrMem w} (h : RmAt p L₂ rm₁ rm₂)
-    (s : MachineData) {ret₁ ret₂ : w.type → MachineData → Effects}
-    (hret : ∀ v s', ret₁ v s' = ret₂ v s') :
-    @RegOrMem.interp w L₁ _ rm₁ s p ret₁ = @RegOrMem.interp w L₂ _ rm₂ s p ret₂ := by
-  cases rm₁ <;> cases rm₂
-  · simp only [RmAt] at h; subst h; exact hret _ _
-  · cases h
-  · cases h
-  · rcases h with ⟨hb, hi, d, hd1, hd2⟩
-    simp only [RegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
-    congr 1; funext v s'; exact hret v s'
-private theorem rm_set_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
-    {p : Std.Rco Int64} {d₁ d₂ : Dst w} (h : RmAt p L₂ d₁ d₂) (s : MachineData)
-    (v : w.type) {ret₁ ret₂ : MachineData → Effects} (hret : ∀ s', ret₁ s' = ret₂ s') :
-    @MachineData.set w L₁ _ s d₁ v p ret₁ = @MachineData.set w L₂ _ s d₂ v p ret₂ := by
-  cases d₁ <;> cases d₂
-  · simp only [RmAt] at h; subst h; exact hret _
-  · cases h
-  · cases h
-  · rcases h with ⟨hb, hi, d, hd1, hd2⟩
-    simp only [MachineData.set, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
-    congr 1; funext s'; exact hret s'
 private theorem opd_interp_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
     {p : Std.Rco Int64} {o₁ o₂ : Operand w} (h : OpdAt p L₂ o₁ o₂)
     (s : MachineData) {ret₁ ret₂ : w.type → MachineData → Effects}
@@ -1310,12 +929,6 @@ private theorem regRmTag_interp_eq (L₁ L₂ : Labels) [AddressSize] {w : Width
     first | (cases w <;> first | rfl | (apply rm_interp_congr L₁ L₂ hs; intro a s; rfl))
           | (apply rm_interp_congr L₁ L₂ hs; intro a s; rfl)
 
-private theorem op_clean_of_filter {ops : List XedDecOp} (hc : XedOpsClean ops)
-    {o : XedDecOp} (hm : o ∈ ops.filter (fun o => o.vis != "SUPP")) :
-    (o.vis != "SUPP") = true ∧ XedOpsClean [o] := by
-  obtain ⟨ho, hv⟩ := List.mem_filter.mp hm
-  exact ⟨hv, fun o' h => by simp only [List.mem_singleton] at h; exact h ▸ hc _ ho⟩
-
 private theorem instr_regular_congr (L₁ L₂ : Labels) {w : Width} {op₁ op₂ : Operation w}
     {st : MachineData} {p : Std.Rco Int64}
     {next : MachineData → Effects} {jmp : Int64 → MachineData → Effects}
@@ -1344,7 +957,7 @@ private theorem decBin (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64
   refine ⟨{ len := x.len, instr := .regular .W64 w (t.toOp d' s') }, ?_, rfl, fun st _ _ =>
     instr_regular_congr _ L (@binTag_interp_eq _ L ⟨.W64⟩ w _ t d' d s' s hda hsa st _ _)⟩
   cases t <;> (dsimp only [BinTag.iclass] at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
-               simp [bind, Option.bind, hd', hs']; rfl)
+               dsimp only [decodeToKrakenCore]; simp only [bind, Option.bind, hd', hs']; rfl)
 private theorem decUn (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (hc : XedOpsClean x.ops) (t : UnTag) {d : Dst w} (hic : x.iclass = t.iclass)
     (hnd : noBareRelLabelRm d = true) {o0 : XedDecOp}
@@ -1359,7 +972,7 @@ private theorem decUn (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
   refine ⟨{ len := x.len, instr := .regular .W64 w (t.toOp d') }, ?_, rfl, fun st _ _ =>
     instr_regular_congr _ L (@unTag_interp_eq _ L ⟨.W64⟩ w _ t d' d hda st _ _)⟩
   cases t <;> (dsimp only [UnTag.iclass] at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
-               simp [bind, Option.bind, hd']; rfl)
+               dsimp only [decodeToKrakenCore]; simp only [bind, Option.bind, hd']; rfl)
 private theorem decSh (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (hc : XedOpsClean x.ops) (t : ShTag) {d : Dst w} {cnt : ShiftCountExpr}
     (hic : x.iclass = t.iclass) (hnd : noBareRelLabelRm d = true) {o0 o1 : XedDecOp}
@@ -1378,7 +991,7 @@ private theorem decSh (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
   refine ⟨{ len := x.len, instr := .regular .W64 w (t.toOp d' cnt') }, ?_, rfl, fun st _ _ =>
     instr_regular_congr _ L (@shTag_interp_eq _ L ⟨.W64⟩ w _ t d' d cnt' cnt hda hca st _ _)⟩
   cases t <;> (dsimp only [ShTag.iclass] at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
-               simp [bind, Option.bind, hd', hc']; rfl)
+               dsimp only [decodeToKrakenCore]; simp only [bind, Option.bind, hd', hc']; rfl)
 private theorem decShd (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (hc : XedOpsClean x.ops) (t : ShdTag) {d : Dst w} {s : Reg w} {cnt : ShiftCountExpr}
     (hic : x.iclass = match t with | .shld => "SHLD" | .shrd => "SHRD")
@@ -1401,7 +1014,8 @@ private theorem decShd (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64
   refine ⟨{ len := x.len, instr := .regular .W64 w (t.toOp d' s cnt') }, ?_, rfl, fun st _ _ =>
     instr_regular_congr _ L (@shdTag_interp_eq _ L ⟨.W64⟩ w _ t d' d s cnt' cnt hda hca st _ _)⟩
   cases t <;> (dsimp only at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
-               simp [bind, Option.bind, hd', hreg1, decodeRegW?_of_matches hm1', hc']; rfl)
+               dsimp only [decodeToKrakenCore]
+               simp only [bind, Option.bind, hd', hreg1, decodeRegW?_of_matches hm1', hc']; rfl)
 private theorem decShx (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (hc : XedOpsClean x.ops) (t : ShxTag) {d : Reg w} {s1 : RegOrMem w} {s2 : Reg w}
     (hic : x.iclass = match t with | .shlx => "SHLX" | .sarx => "SARX" | .shrx => "SHRX")
@@ -1424,7 +1038,8 @@ private theorem decShx (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64
     fun st _ _ => instr_regular_congr _ L
       (@shxTag_interp_eq _ L ⟨.W64⟩ w _ t (.low r0 w) s1' s1 s2 hsa st _ _)⟩
   cases t <;> (dsimp only at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-               simp [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs1', hr2,
+               dsimp only [decodeToKrakenCore]
+               simp only [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs1', hr2,
                  decodeRegW?_of_matches hm2']; rfl)
 private theorem decRegRm (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (t : RegRmTag) {d : Reg w} {s : RegOrMem w}
@@ -1450,13 +1065,16 @@ private theorem decRegRm (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int
   cases t with
   | cmovcc cc => cases cc <;> (
     dsimp only [condIclass] at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
+    dsimp only [decodeToKrakenCore]
     simp only [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs']; rfl)
   | popcnt | tzcnt | lzcnt =>
     dsimp only at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops]
-    simp [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs']; rfl
+    dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs']; rfl
   | adcx | adox =>
     dsimp only at hic hosz; dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz.1, hosz.2]
-    simp [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs']; rfl
+    dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, hr0, decodeRegAny?_regName w r0, hs']; rfl
 private theorem decExt (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64}
     (isZx : Bool) (hc : XedOpsClean x.ops) {r0 : Reg w} {wSrc : Width} {s : RegOrMem wSrc}
     (hic : x.iclass = if isZx then "MOVZX" else (if wSrc == .W32 then "MOVSXD" else "MOVSX"))
@@ -1479,14 +1097,14 @@ private theorem decExt (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64
         dsimp only [Operation.interp]
         exact @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa st _ _ (fun _ _ => rfl))⟩
     rcases hmw with h1 | h1 <;> (
-      dsimp only [decodeToKrakenBody]; rw [h1, hops]
-      simp [bind, Option.bind, hr0, decodeRegAny?_regName, hs']; rfl)
+      dsimp only [decodeToKrakenBody]; rw [h1, hops]; dsimp only [decodeToKrakenCore]
+      simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hs']; rfl)
   · refine ⟨{ len := x.len, instr := .regular .W64 w (.movzx (.reg (.low r0 w)) s') },
       ?_, rfl, fun st _ _ => instr_regular_congr _ L (by
         dsimp only [Operation.interp]
         exact @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa st _ _ (fun _ _ => rfl))⟩
-    dsimp only [decodeToKrakenBody]; rw [hic, hops]
-    simp [bind, Option.bind, hr0, decodeRegAny?_regName, hs']; rfl
+    dsimp only [decodeToKrakenBody]; rw [hic, hops]; dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hs']; rfl
 private theorem decJmp (L : Labels) {x : XedDecodedInst} {pc : Int64} (isCall : Bool)
     (tgt : RelRegOrMem) (hic : x.iclass = if isCall then "CALL_NEAR" else "JMP")
     (hosz : x.env.get "OSZ" = 0) (hp66 : x.env.get "PREFIX66" = 0) (heosz : x.env.get "EOSZ" = 3)
@@ -1533,7 +1151,8 @@ private theorem decJmp (L : Labels) {x : XedDecodedInst} {pc : Int64} (isCall : 
     cases isCall <;> (
       simp only [Bool.false_eq_true, ↓reduceIte] at hic
       dsimp only [dec, mkOp, decodeToKrakenBody]; rw [hic, hops, hosz, hp66, heosz]
-      simp [bind, Option.bind, hlhs, himm]; rfl)
+      dsimp only [decodeToKrakenCore]
+      simp only [bind, Option.bind, hlhs, ↓reduceIte, himm]; rfl)
   | reg r =>
     obtain ⟨o0, nm, hops, hr0, hm0⟩ := hm
     have hlhs := hrelF hops (himmF (hops ▸ List.mem_cons_self) (Or.inl (by simp [hr0])))
@@ -1542,7 +1161,9 @@ private theorem decJmp (L : Labels) {x : XedDecodedInst} {pc : Int64} (isCall : 
     cases isCall <;> (
       simp only [Bool.false_eq_true, ↓reduceIte] at hic
       dsimp only [mkOp, decodeToKrakenBody]; rw [hic, hops, hosz, hp66, heosz]
-      simp [bind, Option.bind, hlhs, hr0, decodeRegW?_of_matches hm0]; rfl)
+      dsimp only [decodeToKrakenCore]
+      simp only [bind, Option.bind, hlhs, Bool.false_eq_true, ↓reduceIte, hr0,
+        decodeRegW?_of_matches hm0]; rfl)
   | mem a =>
     obtain ⟨o0, m, hops, hmem, hm'⟩ := hm
     have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
@@ -1559,7 +1180,8 @@ private theorem decJmp (L : Labels) {x : XedDecodedInst} {pc : Int64} (isCall : 
     cases isCall <;> (
       simp only [Bool.false_eq_true, ↓reduceIte] at hic
       dsimp only [dec, mkOp, decodeToKrakenBody]; rw [hic, hops, hosz, hp66, heosz]
-      simp [bind, Option.bind, hlhs, hreg0, hmem, ha']; rfl)
+      dsimp only [decodeToKrakenCore]
+      simp only [bind, Option.bind, hlhs, Bool.false_eq_true, ↓reduceIte, hreg0, hmem, ha']; rfl)
 private theorem decPushPop (L : Labels) (pc : Int64) {x : XedDecodedInst} (isPop : Bool)
     (r : Reg .W64) (hic : x.iclass = if isPop then "POP" else "PUSH")
     (hosz : x.env.get "OSZ" = 0) (heosz : x.env.get "EOSZ" = 3)
@@ -1573,12 +1195,12 @@ private theorem decPushPop (L : Labels) (pc : Int64) {x : XedDecodedInst} (isPop
   cases isPop <;> dsimp only at hic ⊢
   · refine ⟨{ len := x.len, instr := .regular .W64 .W64 (.push (.regOrMem (.reg r))) },
       ?_, rfl, fun _ _ _ => rfl⟩
-    dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz, heosz]
-    simp [bind, Option.bind, hr0, decodeRegW?_of_matches hm0]; rfl
+    dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz, heosz]; dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, hr0, decodeRegW?_of_matches hm0]; rfl
   · refine ⟨{ len := x.len, instr := .regular .W64 .W64 (.pop (.reg r)) },
       ?_, rfl, fun _ _ _ => rfl⟩
-    dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz, heosz]
-    simp [bind, Option.bind, hr0, decodeRegW?_of_matches hm0]; rfl
+    dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz, heosz]; dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, hr0, decodeRegW?_of_matches hm0]; rfl
 private theorem decImul2 (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int64} (r0 : Reg64)
     {dst? : Option (RegOrMem w)} (hdst : dst? = none ∨ dst? = some (.reg (.low r0 w)))
     {src2 s' : Operand w} (hsa : OpdAt ⟨pc, pc + Int64.ofNat x.len⟩ L s' src2)
@@ -1596,171 +1218,14 @@ private theorem decImul2 (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int
       intro _ s; exact @opd_interp_congr (decLabels _ pc) L ⟨.W64⟩ w
         ⟨pc, pc + Int64.ofNat x.len⟩ s' src2 hsa s _ _ (fun _ _ => rfl)))⟩
 
-private def AvxRmAt (p : Std.Rco Int64) (L : Labels) {aw : AvxWidth} :
-    AvxRegOrMem aw → AvxRegOrMem aw → Prop
-  | .avx r₁, .avx r₂ => r₁ = r₂
-  | .mem a₁, .mem a₂ => a₁.base = a₂.base ∧ a₁.idx = a₂.idx ∧
-    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp! L a₂.disp p
-  | _, _ => False
-
-private theorem decodeXmm?_of_matches {r : RegMm} {nm : String}
-    (h : xedXmmRegMatches r nm) : decodeXmm? nm = some r := by
-  cases r <;> (dsimp only [xedXmmRegMatches, xmmRegName, regMmIndex] at h; simp [xmmNames] at h) <;>
-    subst h <;> rfl
-
-private theorem decodeYmm?_of_matches {r : RegMm} {nm : String}
-    (h : xedYmmRegMatches r nm) : decodeYmm? nm = some r := by
-  cases r <;> (dsimp only [xedYmmRegMatches, ymmRegName, regMmIndex] at h; simp [ymmNames] at h) <;>
-    subst h <;> rfl
-
-private theorem decodeXmm?_of_ymm {r : RegMm} {nm : String}
-    (h : xedYmmRegMatches r nm) : decodeXmm? nm = none := by
-  cases r <;> (dsimp only [xedYmmRegMatches, ymmRegName, regMmIndex] at h; simp [ymmNames] at h) <;>
-    subst h <;> rfl
-
-private theorem decodeXmm?_regName_none (w : Width) (r : Reg64) :
-    decodeXmm? (regName w r) = none := by
-  cases w <;> cases r <;> rfl
-
-private theorem decodeAvxRegAny?_of_matches {aw : AvxWidth} {r : AvxReg aw} {nm : String}
-    (h : xedAvxRegMatches r nm) : decodeAvxRegAny? nm = some ⟨aw, r⟩ := by
-  cases r with
-  | xmm m => simp [decodeAvxRegAny?, decodeXmm?_of_matches h]
-  | ymm m => simp [decodeAvxRegAny?, decodeXmm?_of_ymm h, decodeYmm?_of_matches h]
-  | zmm _ => exact False.elim h
-
-private theorem decodeAvxRegW?_of_matches {aw : AvxWidth} {r : AvxReg aw} {nm : String}
-    (h : xedAvxRegMatches r nm) : decodeAvxRegW? aw nm = some r := by
-  cases r with
-  | xmm m => simp [decodeAvxRegW?, decodeXmm?_of_matches h]
-  | ymm m => simp [decodeAvxRegW?, decodeYmm?_of_matches h]
-  | zmm _ => exact False.elim h
-
-private theorem decodeAvxRm?_of_matches [L : Labels] {memW : String} {aw : AvxWidth}
-    {rm : AvxRegOrMem aw} {op : XedDecOp} {pc : Int64} {sz : Nat}
-    (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
-    (hno : noBareRelLabelAvxRm rm = true) (h : xedAvxRmMatches memW rm op pc sz L.label) :
-    ∃ rm', decodeAvxRm? memW aw op = some rm' ∧ AvxRmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm := by
-  cases rm with
-  | avx r =>
-    obtain ⟨nm, hreg, hm⟩ := h
-    exact ⟨.avx r, by simp [decodeAvxRm?, hreg, decodeAvxRegW?_of_matches hm], rfl⟩
-  | mem a =>
-    obtain ⟨m, hmem, hw, hm⟩ := h
-    have hreg0 : op.reg? = none := (hclean op List.mem_cons_self hvis).1 (by simp [hmem])
-    obtain ⟨a', d, ha', hb, hi, hda, hd⟩ := decodeAddr?_of_matches hno hm
-    exact ⟨.mem a', by simp [decodeAvxRm?, hreg0, hw, hmem, ha'], hb, hi, d, hda, hd⟩
-
-private theorem decodeAvxWidth_of_pair {L : Labels} {memW : String} {aw : AvxWidth}
-    {d : AvxDst aw} {s : AvxRegOrMem aw} {o0 o1 : XedDecOp} {pc : Int64} {sz : Nat}
-    (hc0 : (o0.vis != "SUPP") = true ∧ XedOpsClean [o0])
-    (hnotmm : match d, s with | .mem _, .mem _ => False | _, _ => True)
-    (hd : xedAvxRmMatches memW d o0 pc sz L.label)
-    (hs : xedAvxRmMatches memW s o1 pc sz L.label) :
-    decodeAvxPairWidth? o0 o1 = some aw := by
-  unfold decodeAvxPairWidth?
-  cases d with
-  | avx r => obtain ⟨nm, hreg, hm0⟩ := hd; simp [hreg, decodeAvxRegAny?_of_matches hm0]
-  | mem _ =>
-    cases s with
-    | mem _ => exact False.elim hnotmm
-    | avx r =>
-      have hreg0 : o0.reg? = none :=
-        (hc0.2 o0 List.mem_cons_self hc0.1).1 (by rcases hd with ⟨m, hm, _⟩; simp [hm])
-      obtain ⟨nm, hreg, hm1⟩ := hs; simp [hreg0, hreg, decodeAvxRegAny?_of_matches hm1]
-
-private theorem decodeVexGprRm?_of_matches [L : Labels] {w : Width}
-    {rm : RegOrMem w} {op : XedDecOp} {pc : Int64} {sz : Nat}
-    (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
-    (hno : noBareRelLabelRm rm = true) (h : xedVexGprRmMatches rm op pc sz L.label) :
-    ∃ rm', decodeVexGprRm? w op = some rm' ∧ RmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm ∧
-      op.reg?.bind decodeXmm? = none := by
-  cases rm with
-  | reg r =>
-    obtain ⟨nm, hreg, r64, rfl, rfl⟩ := h
-    exact ⟨.reg (.low r64 w),
-      by simp [decodeVexGprRm?, hreg, decodeRegW?, decodeRegAny?_regName], rfl,
-      by simp [hreg, decodeXmm?_regName_none]⟩
-  | mem a =>
-    obtain ⟨m, hmem, hw, hm⟩ := h
-    have hreg0 : op.reg? = none := (hclean op List.mem_cons_self hvis).1 (by simp [hmem])
-    obtain ⟨a', d, ha', hb, hi, hda, hd⟩ := decodeAddr?_of_matches hno hm
-    exact ⟨.mem a', by simp [decodeVexGprRm?, hreg0, hw, hmem, ha'],
-      ⟨hb, hi, d, hda, hd⟩, by simp [hreg0]⟩
-
-private theorem avxRm_interp_congr (L₁ L₂ : Labels) [AddressSize] {aw : AvxWidth}
-    {p : Std.Rco Int64} {rm₁ rm₂ : AvxRegOrMem aw} (h : AvxRmAt p L₂ rm₁ rm₂)
-    (s : MachineData) (checkAlign : Bool := false)
-    {ret₁ ret₂ : BitVec aw.bits → MachineData → Effects}
-    (hret : ∀ v s', ret₁ v s' = ret₂ v s') :
-    @AvxRegOrMem.interp aw L₁ _ rm₁ s p ret₁ checkAlign =
-    @AvxRegOrMem.interp aw L₂ _ rm₂ s p ret₂ checkAlign := by
-  have hretEq : ret₁ = ret₂ := funext fun v => funext fun s' => hret v s'; subst hretEq
-  cases rm₁ <;> cases rm₂ <;> first | (simp only [AvxRmAt] at h; subst h; rfl) | (cases h; done) |
-    (rcases h with ⟨hb, hi, d, hd1, hd2⟩
-     simp only [AvxRegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2])
-
-private theorem setAvxLegacy_congr (L₁ L₂ : Labels) [AddressSize] {aw : AvxWidth}
-    {p : Std.Rco Int64} {rm₁ rm₂ : AvxRegOrMem aw} (h : AvxRmAt p L₂ rm₁ rm₂)
-    (s : MachineData) (v : BitVec aw.bits) (next : MachineData → Effects)
-    (checkAlign : Bool := false) :
-    @MachineData.setAvxLegacy aw L₁ _ s rm₁ v p next checkAlign =
-    @MachineData.setAvxLegacy aw L₂ _ s rm₂ v p next checkAlign := by
-  cases rm₁ <;> cases rm₂ <;> first | (simp only [AvxRmAt] at h; subst h; rfl) | (cases h; done) |
-    (rcases h with ⟨hb, hi, d, hd1, hd2⟩
-     simp only [MachineData.setAvxLegacy, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2])
-
-private theorem setAvx_congr (L₁ L₂ : Labels) [AddressSize] {aw : AvxWidth}
-    {p : Std.Rco Int64} {rm₁ rm₂ : AvxRegOrMem aw} (h : AvxRmAt p L₂ rm₁ rm₂)
-    (s : MachineData) (v : BitVec aw.bits) (next : MachineData → Effects)
-    (checkAlign : Bool := false) :
-    @MachineData.setAvx aw L₁ _ s rm₁ v p next checkAlign =
-    @MachineData.setAvx aw L₂ _ s rm₂ v p next checkAlign := by
-  cases rm₁ <;> cases rm₂ <;> first | (simp only [AvxRmAt] at h; subst h; rfl) | (cases h; done) |
-    (rcases h with ⟨hb, hi, d, hd1, hd2⟩
-     simp only [MachineData.setAvx, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2])
-
-private theorem evalConstInt_u8_eq (L : Labels) (p : Std.Rco Int64) {c : ConstExpr} {n : Int}
-    (hev : evalConstInt c = .ok n) (hlo : 0 ≤ n) (hhi : n < 256) :
-    (Int64.ofNat n.toNat : Int64) = @ConstExpr.interp! L c p := by
-  rw [@evalConstInt_interp L p c n hev]; apply int64_eq_of_bv_eq
-  rw [Int64.toBitVec_ofNat', Int64.toBitVec_ofBitVec]
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat, BitVec.toNat_ofInt]; omega
-
 private theorem decodePrefixOk_of_xedMatches {x : XedDecodedInst} {ins : _root_.Instr}
     {pc : Int64} {sz : Nat} {labels : Kraken.Label → Int64}
     (hm : XedMatchesKraken x ins pc sz labels) : decodePrefixOk x = true := by
+  have hmOrig := hm
   rcases hm with ⟨_, ⟨hasz, hseg, hlock, hrep⟩, hbody⟩
   have hf3 : iclassUsesF3 x.iclass = xedUsesF3 ins := by
     cases ins with
-    | avx az aw op =>
-      cases az with
-      | W8 | W16 | W32 => cases hbody
-      | W64 =>
-        cases op with
-        | movups _ _ | movaps _ _ | movdqu _ _ | movdqa _ _ | addps _ _ | subps _ _
-        | paddd _ _ | pshufb _ _ | sha256rnds2 _ _ | sha256msg1 _ _ | sha256msg2 _ _
-        | pshufd _ _ _ | palignr _ _ _ | pblendw _ _ _ | vzeroupper =>
-          cases aw with
-          | W256 | W512 => cases hbody
-          | W128 => rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
-        | vmovups _ _ | vmovdqu _ _ | vpaddd _ _ _ | vpsrld _ _ _ =>
-          cases aw <;> (rcases hbody with ⟨_, hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl)
-        | vmovIn n dst _ =>
-          cases aw with | W256 | W512 => cases hbody | W128 =>
-          cases dst with | xmm _ =>
-          rcases hbody with ⟨hn, hic, _⟩
-          rcases hn with rfl | rfl <;> (dsimp only [xedUsesF3]; rw [hic]; rfl)
-        | vmovOut n _ src =>
-          cases aw with | W256 | W512 => cases hbody | W128 =>
-          cases src with | xmm _ =>
-          rcases hbody with ⟨hn, hic, _⟩
-          rcases hn with rfl | rfl <;> (dsimp only [xedUsesF3]; rw [hic]; rfl)
-        | vmovq dst src =>
-          cases aw with | W256 | W512 => cases hbody | W128 =>
-          cases dst with | xmm _ => cases src with | xmm _ =>
-          rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
-        | _ => cases aw <;> cases hbody
+    | avx az aw op => exact iclassUsesF3_avx_of_xedMatches hmOrig
     | regular az w op =>
       cases az with
       | W8 | W16 | W32 => cases hbody
@@ -1830,7 +1295,7 @@ private theorem decSetcc (L : Labels) {x : XedDecodedInst} {pc : Int64} (cc : Co
       exact @rm_set_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hda _ _ _ _ (fun _ => rfl))⟩
   cases cc <;> (
     dsimp only [condIclass] at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-    simp only [bind, Option.bind, hd']; rfl)
+    dsimp only [decodeToKrakenCore]; simp only [bind, Option.bind, hd']; rfl)
 
 private theorem decJcc (L : Labels) {x : XedDecodedInst} {pc : Int64} (cc : CondCode)
     (l : Kraken.Label) (hic : x.iclass = "J" ++ condIclass cc)
@@ -1852,368 +1317,16 @@ private theorem decJcc (L : Labels) {x : XedDecodedInst} {pc : Int64} (cc : Cond
       rw [hrel]; rfl)⟩
   cases cc <;> (
     dsimp only [condIclass] at hic; dsimp only [decodeToKrakenBody]
-    rw [hic, hops, hosz, hp66, heosz]; simp only [bind, Option.bind, himm]; rfl)
+    rw [hic, hops, hosz, hp66, heosz]; dsimp only [decodeToKrakenCore]
+    simp only [bind, Option.bind, himm]; rfl)
 
-private theorem decodeToKrakenBody_avx {x : XedDecodedInst}
-    (h : x.iclass ∈ ["MOVAPS", "MOVDQU", "MOVDQA", "PADDD", "PSHUFB", "SHA256RNDS2",
-      "SHA256MSG1", "SHA256MSG2", "PSHUFD", "PALIGNR", "PBLENDW", "VMOVUPS", "VMOVDQU",
-      "VMOVD", "VMOVQ", "VZEROUPPER", "VPADDD", "VPSRLD"]) :
+private theorem decodeToKrakenBody_avx {x : XedDecodedInst} (h : x.iclass ∈ avxBodyIclasses) :
     decodeToKrakenBody x = decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
       (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean := by
+  dsimp only [avxBodyIclasses] at h
   simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h <;>
+  rcases h with h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h <;>
     (dsimp only [decodeToKrakenBody]; rw [h]; rfl)
-
-private inductive AvxMovTag | movups | movaps | movdqu | movdqa
-private def AvxMovTag.toOp : AvxMovTag → AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128
-  | .movups => .movups | .movaps => .movaps | .movdqu => .movdqu | .movdqa => .movdqa
-private def AvxMovTag.memW : AvxMovTag → String
-  | .movups | .movaps => "ps" | .movdqu | .movdqa => "dq"
-private def AvxMovTag.ic : AvxMovTag → String
-  | .movups => "MOVUPS" | .movaps => "MOVAPS" | .movdqu => "MOVDQU" | .movdqa => "MOVDQA"
-
-private theorem decAvxMov128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t : AvxMovTag)
-    {d : AvxDst .W128} {s : AvxRegOrMem .W128} (hc : XedOpsClean x.ops) (hic : x.iclass = t.ic)
-    (hosz : x.env.get "OSZ" = 0) (hp66 : t = .movdqa → x.env.get "PREFIX66" = 1)
-    (hno : noBareRelLabelAvxRm d = true ∧ noBareRelLabelAvxRm s = true) {o0 o1 : XedDecOp}
-    (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
-    (hd : xedAvxRmMatches t.memW d o0 pc x.len L.label)
-    (hs : xedAvxRmMatches t.memW s o1 pc x.len L.label) :
-    ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = x.len ∧
-      ∀ st next jmp,
-        @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
-        @Instr.interp L (.avx .W64 .W128 (t.toOp d s)) st
-          ⟨pc, pc + Int64.ofNat x.len⟩ next jmp := by
-  have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
-  have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨d', hd', hda⟩ :=
-    @decodeAvxRm?_of_matches L t.memW .W128 d o0 pc x.len hc0.1 hc0.2 hno.1 hd
-  obtain ⟨s', hs', hsa⟩ :=
-    @decodeAvxRm?_of_matches L t.memW .W128 s o1 pc x.len hc1.1 hc1.2 hno.2 hs
-  refine ⟨{ len := x.len, instr := .avx .W64 .W128 (t.toOp d' s') }, ?_, rfl, fun st next _ => ?_⟩
-  · cases t with
-    | movups =>
-      dsimp only [AvxMovTag.ic, AvxMovTag.memW] at hic hd' hs'
-      dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-      simp [decodeAvx128Rm?, bind, Option.bind, hd', hs']; rfl
-    | movaps | movdqu =>
-      rw [decodeToKrakenBody_avx (by simp [hic, AvxMovTag.ic])]; dsimp only [decodeAvxBody]
-      rw [hic, hops, hosz]; simp [AvxMovTag.ic, AvxMovTag.memW] at hd' hs' ⊢; simp [hd', hs']; rfl
-    | movdqa =>
-      have h6 := hp66 rfl
-      rw [decodeToKrakenBody_avx (by simp [hic, AvxMovTag.ic])]; dsimp only [decodeAvxBody]
-      rw [hic, hops, hosz, h6]
-      simp [AvxMovTag.ic, AvxMovTag.memW] at hd' hs' ⊢; simp [hd', hs']; rfl
-  · cases t <;> (
-      dsimp only [Instr.interp, AvxOperation.interp, AvxMovTag.toOp]; congr 1; funext _
-      exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-        s' s hsa st _ _ _ (fun v st' =>
-          @setAvxLegacy_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-            d' d hda st' v next _))
-
-private inductive AvxBinTag | paddd | pshufb | sha256rnds2 | sha256msg1 | sha256msg2
-private def AvxBinTag.toOp : AvxBinTag → AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128
-  | .paddd => .paddd | .pshufb => .pshufb | .sha256rnds2 => .sha256rnds2
-  | .sha256msg1 => .sha256msg1 | .sha256msg2 => .sha256msg2
-private def AvxBinTag.ic : AvxBinTag → String
-  | .paddd => "PADDD" | .pshufb => "PSHUFB" | .sha256rnds2 => "SHA256RNDS2"
-  | .sha256msg1 => "SHA256MSG1" | .sha256msg2 => "SHA256MSG2"
-
-private theorem decAvxBin128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t : AvxBinTag)
-    {m : RegMm} {s : AvxRegOrMem .W128} (hc : XedOpsClean x.ops) (hic : x.iclass = t.ic)
-    (hosz : x.env.get "OSZ" = 0) (hp66 : t = .paddd ∨ t = .pshufb → x.env.get "PREFIX66" = 1)
-    (hno : noBareRelLabelAvxRm s = true) {o0 o1 : XedDecOp}
-    (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
-    (hm0 : ∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches m nm)
-    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label) :
-    ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = x.len ∧
-      ∀ st next jmp,
-        @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
-        @Instr.interp L (.avx .W64 .W128 (t.toOp (.avx (.xmm m)) s)) st
-          ⟨pc, pc + Int64.ofNat x.len⟩ next jmp := by
-  obtain ⟨nm0, hr0, hm0⟩ := hm0
-  have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨s', hs', hsa⟩ := @decodeAvxRm?_of_matches L "dq" .W128 s o1 pc x.len hc1.1 hc1.2 hno hs
-  refine ⟨{ len := x.len, instr := .avx .W64 .W128 (t.toOp (.avx (.xmm m)) s') }, ?_, rfl,
-    fun st next _ => ?_⟩
-  · cases t with
-    | paddd | pshufb =>
-      have h6 := hp66 (by simp); rw [decodeToKrakenBody_avx (by simp [hic, AvxBinTag.ic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, h6]
-      simp [AvxBinTag.ic, bind, Option.bind, hr0, decodeXmm?_of_matches hm0, hs']; rfl
-    | sha256rnds2 | sha256msg1 | sha256msg2 =>
-      rw [decodeToKrakenBody_avx (by simp [hic, AvxBinTag.ic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      simp [AvxBinTag.ic, bind, Option.bind, hr0, decodeXmm?_of_matches hm0, hs']; rfl
-  · cases t <;> (
-      dsimp only [Instr.interp, AvxOperation.interp, AvxBinTag.toOp]; congr 1; funext _
-      exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-        s' s hsa st true _ _ (fun _ _ => rfl))
-
-private inductive AvxImmTag | pshufd | palignr | pblendw
-private def AvxImmTag.toOp : AvxImmTag → AvxDst .W128 → AvxRegOrMem .W128 → ConstExpr →
-    AvxOperation .W128
-  | .pshufd => .pshufd | .palignr => .palignr | .pblendw => .pblendw
-private def AvxImmTag.ic : AvxImmTag → String
-  | .pshufd => "PSHUFD" | .palignr => "PALIGNR" | .pblendw => "PBLENDW"
-
-private theorem decAvxImm128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t : AvxImmTag)
-    {m : RegMm} {s : AvxRegOrMem .W128} {imm : ConstExpr} (hc : XedOpsClean x.ops)
-    (hic : x.iclass = t.ic) (hosz : x.env.get "OSZ" = 0) (hp66 : x.env.get "PREFIX66" = 1)
-    (hno : noBareRelLabelAvxRm s = true) {o0 o1 o2 : XedDecOp} {n : Int}
-    (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2])
-    (hm0 : ∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches m nm)
-    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label)
-    (hev : evalConstInt imm = .ok n) (hlo : 0 ≤ n) (hhi : n < 256)
-    (himm : o2.imm? = some n.toNat) :
-    ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = x.len ∧
-      ∀ st next jmp,
-        @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
-        @Instr.interp L (.avx .W64 .W128 (t.toOp (.avx (.xmm m)) s imm)) st
-          ⟨pc, pc + Int64.ofNat x.len⟩ next jmp := by
-  obtain ⟨nm0, hr0, hm0⟩ := hm0
-  have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨s', hs', hsa⟩ := @decodeAvxRm?_of_matches L "dq" .W128 s o1 pc x.len hc1.1 hc1.2 hno hs
-  have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
-  refine ⟨{ len := x.len,
-            instr := .avx .W64 .W128 (t.toOp (.avx (.xmm m)) s' (.int64 (Int64.ofNat n.toNat))) },
-    ?_, rfl, fun st next _ => ?_⟩
-  · cases t <;> (
-      rw [decodeToKrakenBody_avx (by simp [hic, AvxImmTag.ic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, hp66]
-      simp [AvxImmTag.ic, bind, Option.bind, hr0, decodeXmm?_of_matches hm0, hs', himm]; rfl)
-  · cases t <;> (
-      dsimp only [Instr.interp, AvxOperation.interp, AvxImmTag.toOp]; congr 1; funext _
-      exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-        s' s hsa st true _ _ (fun _ _ => by simp only [ConstExpr.interp!]; rw [hceq]; rfl))
-
-private theorem decVmovPair (L : Labels) {x : XedDecodedInst} {pc : Int64} (isUps : Bool)
-    {aw : AvxWidth} {d : AvxDst aw} {s : AvxRegOrMem aw} (hc : XedOpsClean x.ops)
-    (hic : x.iclass = if isUps then "VMOVUPS" else "VMOVDQU") (hosz : x.env.get "OSZ" = 0)
-    (hnotmm : match d, s with | .mem _, .mem _ => False | _, _ => True)
-    (hno : noBareRelLabelAvxRm d = true ∧ noBareRelLabelAvxRm s = true)
-    {o0 o1 : XedDecOp} (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
-    (hd : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") d o0 pc x.len L.label)
-    (hs : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s o1 pc x.len L.label) :
-    let mk {w : AvxWidth} (a : AvxDst w) (b : AvxRegOrMem w) : AvxOperation w :=
-      if isUps then .vmovups a b else .vmovdqu a b
-    ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = x.len ∧
-      ∀ st next jmp,
-        @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
-        @Instr.interp L (.avx .W64 aw (mk d s)) st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp := by
-  intro mk
-  have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
-  have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-  obtain ⟨d', hd', hda⟩ := @decodeAvxRm?_of_matches L _ aw d o0 pc x.len hc0.1 hc0.2 hno.1 hd
-  obtain ⟨s', hs', hsa⟩ := @decodeAvxRm?_of_matches L _ aw s o1 pc x.len hc1.1 hc1.2 hno.2 hs
-  have hawDet := decodeAvxWidth_of_pair (L := L) hc0 hnotmm hd hs
-  refine ⟨{ len := x.len, instr := .avx .W64 aw (mk d' s') }, ?_, rfl, fun st next _ => ?_⟩
-  · cases isUps <;> (
-      rw [decodeToKrakenBody_avx (by simp [hic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      simp only [beq_self_eq_true, ↓reduceIte, bind, Option.bind, hawDet, hd', hs']; rfl)
-  · cases isUps <;> (
-      dsimp only [Instr.interp, AvxOperation.interp, mk]; congr 1; funext _
-      exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ aw ⟨pc, pc + Int64.ofNat x.len⟩
-        s' s hsa st false _ _ (fun v st' =>
-          @setAvx_congr (decLabels _ pc) L ⟨.W64⟩ aw ⟨pc, pc + Int64.ofNat x.len⟩
-            d' d hda st' v next false))
-
-private theorem decodeAvx_of_xedMatches (L : Labels) {x : XedDecodedInst} {az : Width}
-    {aw : AvxWidth} {op : AvxOperation aw} {pc : Int64} (hc : XedOpsClean x.ops)
-    (hno : noBareRelLabelInstr (.avx az aw op) = true)
-    (hm : XedMatchesKraken x (.avx az aw op) pc x.len L.label) :
-    ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = x.len ∧
-      ∀ st next jmp,
-        @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
-        @Instr.interp L (.avx az aw op) st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp := by
-  rcases hm with ⟨_, _, hm⟩
-  cases az with
-  | W8 | W16 | W32 => cases hm
-  | W64 =>
-    cases op with
-    | addps _ _ | subps _ _ => dsimp only [noBareRelLabelInstr] at hno; cases hno
-    | movups d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      let ⟨hic, hosz, _, _, _, hops, hd, hs⟩ := hm
-      exact decAvxMov128 L .movups hc hic hosz nofun (by simpa [noBareRelLabelInstr] using hno)
-        hops (by cases d with | avx r => cases r; exact hd | mem _ => exact hd)
-        (by cases s with | avx r => cases r; exact hs | mem _ => exact hs)
-    | movaps d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      let ⟨hic, hosz, _, _, _, hops, hd, hs⟩ := hm
-      exact decAvxMov128 L .movaps hc hic hosz nofun (by simpa [noBareRelLabelInstr] using hno)
-        hops (by cases d with | avx r => cases r; exact hd | mem _ => exact hd)
-        (by cases s with | avx r => cases r; exact hs | mem _ => exact hs)
-    | movdqu d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      let ⟨hic, hosz, _, _, _, hops, hd, hs⟩ := hm
-      exact decAvxMov128 L .movdqu hc hic hosz nofun (by simpa [noBareRelLabelInstr] using hno)
-        hops hd hs
-    | movdqa d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      let ⟨hic, hosz, hp66, _, _, _, hops, hd, hs⟩ := hm
-      exact decAvxMov128 L .movdqa hc hic hosz (fun _ => hp66)
-        (by simpa [noBareRelLabelInstr] using hno) hops hd hs
-    | paddd d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, hp66, _, _, hops, hm0, hs⟩ := hm
-      exact decAvxBin128 L .paddd hc hic hosz (fun _ => hp66)
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs
-    | pshufb d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, hp66, _, _, hops, hm0, hs⟩ := hm
-      exact decAvxBin128 L .pshufb hc hic hosz (fun _ => hp66)
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs
-    | sha256rnds2 d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, _, _, hops, hm0, hs⟩ := hm
-      exact decAvxBin128 L .sha256rnds2 hc hic hosz (by rintro (h | h) <;> cases h)
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs
-    | sha256msg1 d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, _, _, hops, hm0, hs⟩ := hm
-      exact decAvxBin128 L .sha256msg1 hc hic hosz (by rintro (h | h) <;> cases h)
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs
-    | sha256msg2 d s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, _, _, hops, hm0, hs⟩ := hm
-      exact decAvxBin128 L .sha256msg2 hc hic hosz (by rintro (h | h) <;> cases h)
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs
-    | pshufd d s imm =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, hp66, _, _, _, _, hops, hm0, hs, hev, hlo, hhi, himm⟩ := hm
-      exact decAvxImm128 L .pshufd hc hic hosz hp66
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs hev hlo hhi himm
-    | palignr d s imm =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, hp66, _, _, _, _, hops, hm0, hs, hev, hlo, hhi, himm⟩ := hm
-      exact decAvxImm128 L .palignr hc hic hosz hp66
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs hev hlo hhi himm
-    | pblendw d s imm =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd => cases rd with | xmm m =>
-      let ⟨hic, hosz, hp66, _, _, _, _, hops, hm0, hs, hev, hlo, hhi, himm⟩ := hm
-      exact decAvxImm128 L .pblendw hc hic hosz hp66
-        (by simpa [noBareRelLabelInstr, noBareRelLabelAvxRm] using hno) hops hm0 hs hev hlo hhi himm
-    | vmovups d s =>
-      cases aw with
-      | W512 => rcases hm with ⟨haw, _⟩; rcases haw with h | h <;> cases h
-      | W128 | W256 =>
-        let ⟨_, hic, hosz, hnotmm, _, _, hops, hd, hs⟩ := hm
-        exact decVmovPair L true hc hic hosz hnotmm (by simpa [noBareRelLabelInstr] using hno)
-          hops hd hs
-    | vmovdqu d s =>
-      cases aw with
-      | W512 => rcases hm with ⟨haw, _⟩; rcases haw with h | h <;> cases h
-      | W128 | W256 =>
-        let ⟨_, hic, hosz, hnotmm, _, _, hops, hd, hs⟩ := hm
-        exact decVmovPair L false hc hic hosz hnotmm (by simpa [noBareRelLabelInstr] using hno)
-          hops hd hs
-    | vmovIn n dst s =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases dst with | xmm rd =>
-      rcases hm with ⟨hn, hic, hosz, o0, o1, hops, ⟨nm0, hr0, hm0⟩, hs⟩
-      have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-      obtain ⟨s', hs', hsa, hnotXmm⟩ :=
-        @decodeVexGprRm?_of_matches L n s o1 pc x.len hc1.1 hc1.2 hno hs
-      have ho0 : o0.reg?.bind decodeXmm? = some rd := by rw [hr0]; exact decodeXmm?_of_matches hm0
-      refine ⟨{ len := x.len, instr := .avx .W64 .W128 (.vmovIn n (.xmm rd) s') }, ?_, rfl,
-        fun st next _ => by
-          dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
-          exact @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ n ⟨pc, pc + Int64.ofNat x.len⟩
-            s' s hsa st _ _ (fun _ _ => rfl)⟩
-      rcases hn with rfl | rfl
-      · have hic' : x.iclass = "VMOVD" := hic; rw [decodeToKrakenBody_avx (by simp [hic'])]
-        dsimp only [decodeAvxBody]; rw [hic', hops, hosz]; dsimp only; rw [ho0]
-        simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, hs']; rfl
-      · have hic' : x.iclass = "VMOVQ" := hic; rw [decodeToKrakenBody_avx (by simp [hic'])]
-        dsimp only [decodeAvxBody]; rw [hic', hops, hosz]; dsimp only; rw [ho0, hnotXmm]
-        simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, hs']; rfl
-    | vmovOut n d src =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases src with | xmm rs =>
-      rcases hm with ⟨hn, hic, hosz, o0, o1, hops, hd, ⟨nm1, hr1, hm1⟩⟩
-      have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
-      obtain ⟨d', hd', hda, hnotXmm⟩ :=
-        @decodeVexGprRm?_of_matches L n d o0 pc x.len hc0.1 hc0.2 hno hd
-      refine ⟨{ len := x.len, instr := .avx .W64 .W128 (.vmovOut n d' (.xmm rs)) }, ?_, rfl,
-        fun st next _ => by
-          dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
-          exact @rm_set_congr (decLabels _ pc) L ⟨.W64⟩ n ⟨pc, pc + Int64.ofNat x.len⟩
-            d' d hda st _ _ _ (fun _ => rfl)⟩
-      rcases hn with rfl | rfl
-      · have hic' : x.iclass = "VMOVD" := hic; rw [decodeToKrakenBody_avx (by simp [hic'])]
-        dsimp only [decodeAvxBody]; rw [hic', hops, hosz]; dsimp only; rw [hnotXmm]
-        simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, hd', hr1,
-          decodeXmm?_of_matches hm1]; rfl
-      · have hic' : x.iclass = "VMOVQ" := hic; rw [decodeToKrakenBody_avx (by simp [hic'])]
-        dsimp only [decodeAvxBody]; rw [hic', hops, hosz]; dsimp only; rw [hnotXmm]
-        simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, hd', hr1,
-          decodeXmm?_of_matches hm1]; rfl
-    | vmovq dst src =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      cases dst with | xmm rd => cases src with | xmm rs =>
-      rcases hm with ⟨hic, hosz, o0, o1, hops, ⟨nm0, hr0, hm0⟩, ⟨nm1, hr1, hm1⟩⟩
-      have ho0 : o0.reg?.bind decodeXmm? = some rd := by rw [hr0]; exact decodeXmm?_of_matches hm0
-      have ho1 : o1.reg?.bind decodeXmm? = some rs := by rw [hr1]; exact decodeXmm?_of_matches hm1
-      refine ⟨{ len := x.len, instr := .avx .W64 .W128 (.vmovq (.xmm rd) (.xmm rs)) }, ?_, rfl,
-        fun _ _ _ => rfl⟩
-      rw [decodeToKrakenBody_avx (by simp [hic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]; dsimp only; rw [ho0, ho1]; rfl
-    | vzeroupper =>
-      cases aw with | W256 | W512 => cases hm | W128 =>
-      rcases hm with ⟨hic, hosz, hops⟩
-      refine ⟨{ len := x.len, instr := .avx .W64 .W128 .vzeroupper }, ?_, rfl, fun _ _ _ => rfl⟩
-      rw [decodeToKrakenBody_avx (by simp [hic])]
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]; rfl
-    | vpaddd d s1 s2 =>
-      cases aw with
-      | W512 => rcases hm with ⟨haw, _⟩; rcases haw with h | h <;> cases h
-      | W128 | W256 =>
-        cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd =>
-        cases s1 with | mem _ => exact False.elim hm.2.2.2 | avx r1 =>
-        rcases hm with ⟨_, hic, hosz, o0, o1, o2, hops, ⟨nm0, hr0, hm0⟩, ⟨nm1, hr1, hm1⟩, hs2⟩
-        dsimp only [noBareRelLabelInstr] at hno; simp only [Bool.and_eq_true] at hno
-        have hc2 := op_clean_of_filter hc
-          (hops ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-        obtain ⟨s2', hs2', hsa2⟩ :=
-          @decodeAvxRm?_of_matches L _ _ s2 o2 pc x.len hc2.1 hc2.2 hno.2 hs2
-        refine ⟨{ len := x.len, instr := .avx .W64 _ (.vpaddd (.avx rd) (.avx r1) s2') },
-          ?_, rfl, fun st next _ => by
-            dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
-            exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ ⟨pc, pc + Int64.ofNat x.len⟩
-              s2' s2 hsa2 st false _ _ (fun _ _ => rfl)⟩
-        rw [decodeToKrakenBody_avx (by simp [hic])]
-        dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-        simp [bind, Option.bind, hr0, decodeAvxRegAny?_of_matches hm0,
-          hr1, decodeAvxRegW?_of_matches hm1, hs2']; rfl
-    | vpsrld d s imm =>
-      cases aw with
-      | W512 => rcases hm with ⟨haw, _⟩; rcases haw with h | h <;> cases h
-      | W128 | W256 =>
-        cases d with | mem _ => exact False.elim hm.2.2.2 | avx rd =>
-        cases s with | mem _ => exact False.elim hm.2.2.2 | avx rs =>
-        rcases hm with ⟨_, hic, hosz, o0, o1, o2, n, hops, ⟨nm0, hr0, hm0⟩, ⟨nm1, hr1, hm1⟩,
-          hev, hlo, hhi, himm⟩
-        have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
-        refine ⟨{ len := x.len,
-                  instr := .avx .W64 _ (.vpsrld (.avx rd) (.avx rs)
-                    (.int64 (Int64.ofNat n.toNat))) }, ?_, rfl, fun st next _ => by
-          dsimp only [Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
-          congr 1; funext _; simp only [ConstExpr.interp!]; rw [hceq]; rfl⟩
-        rw [decodeToKrakenBody_avx (by simp [hic])]
-        dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-        simp [bind, Option.bind, hr0, decodeAvxRegAny?_of_matches hm0,
-          hr1, decodeAvxRegW?_of_matches hm1, himm]; rfl
-    | _ => cases aw <;> cases hm
 
 private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedInst}
     {ins : _root_.Instr} {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops)
@@ -2225,82 +1338,83 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
   have hmOrig := hm
   rcases hm with ⟨hlen, _, hm⟩; subst hlen
   cases ins with
-  | avx az aw op => exact decodeAvx_of_xedMatches L hc hno hmOrig
+  | avx az aw op =>
+    obtain ⟨dec, hbody, hicMem, hlen, hinterp⟩ := decodeAvxBody_of_xedMatches L hc hno hmOrig
+    exact ⟨dec, (decodeToKrakenBody_avx hicMem).trans hbody, hlen, hinterp⟩
   | regular az w op =>
     cases az with
     | W16 | W32 | W8 => cases hm
     | W64 =>
       let p : Std.Rco Int64 := ⟨pc, pc + Int64.ofNat x.len⟩
       cases op with
-      | add d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .add hic hno hops hd hs
-      | or d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .or hic hno hops hd hs
-      | adc d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .adc hic hno hops hd hs
-      | sbb d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .sbb hic hno hops hd hs
-      | and d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .and hic hno hops hd hs
-      | sub d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .sub hic hno hops hd hs
-      | xor d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .xor hic hno hops hd hs
-      | cmp d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .cmp hic hno hops hd hs
-      | mov d s => let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .mov hic hno hops hd hs
-      | test d s =>
-        let ⟨hic, _, _, _, hops, hd, hs⟩ := hm; exact decBin L hc .test hic hno hops hd hs
-      | not d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .not hic hno hops hd
-      | neg d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .neg hic hno hops hd
-      | mul d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .mul hic hno hops hd
-      | imul1 d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .imul1 hic hno hops hd
-      | div d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .div hic hno hops hd
-      | idiv d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .idiv hic hno hops hd
-      | inc d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .inc hic hno hops hd
-      | dec d => let ⟨hic, _, _, hops, hd⟩ := hm; exact decUn L hc .dec hic hno hops hd
-      | rol d c => let ⟨hic, _, _, _, hops, hd, hl⟩ := hm; exact decSh L hc .rol hic hno hops hd hl
-      | ror d c => let ⟨hic, _, _, _, hops, hd, hl⟩ := hm; exact decSh L hc .ror hic hno hops hd hl
-      | shl d c => let ⟨hic, _, _, _, hops, hd, hl⟩ := hm; exact decSh L hc .shl hic hno hops hd hl
-      | shr d c => let ⟨hic, _, _, _, hops, hd, hl⟩ := hm; exact decSh L hc .shr hic hno hops hd hl
-      | sar d c => let ⟨hic, _, _, _, hops, hd, hl⟩ := hm; exact decSh L hc .sar hic hno hops hd hl
-      | shld d s c => let ⟨_, hic, _, _, _, _, hops, hd, m1, hl⟩ := hm
+      | add _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .add ic hno ho d s
+      | or _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .or ic hno ho d s
+      | adc _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .adc ic hno ho d s
+      | sbb _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .sbb ic hno ho d s
+      | and _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .and ic hno ho d s
+      | sub _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .sub ic hno ho d s
+      | xor _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .xor ic hno ho d s
+      | cmp _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .cmp ic hno ho d s
+      | mov _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .mov ic hno ho d s
+      | test _ _ => rcases hm with ⟨ic, _, _, _, ho, d, s⟩; exact decBin L hc .test ic hno ho d s
+      | not d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .not hic hno hops hd
+      | neg d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .neg hic hno hops hd
+      | mul d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .mul hic hno hops hd
+      | imul1 d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .imul1 hic hno hops hd
+      | div d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .div hic hno hops hd
+      | idiv d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .idiv hic hno hops hd
+      | inc d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .inc hic hno hops hd
+      | dec d => rcases hm with ⟨hic, _, _, hops, hd⟩; exact decUn L hc .dec hic hno hops hd
+      | rol _ _ => rcases hm with ⟨ic, _, _, _, ho, d, l⟩; exact decSh L hc .rol ic hno ho d l
+      | ror _ _ => rcases hm with ⟨ic, _, _, _, ho, d, l⟩; exact decSh L hc .ror ic hno ho d l
+      | shl _ _ => rcases hm with ⟨ic, _, _, _, ho, d, l⟩; exact decSh L hc .shl ic hno ho d l
+      | shr _ _ => rcases hm with ⟨ic, _, _, _, ho, d, l⟩; exact decSh L hc .shr ic hno ho d l
+      | sar _ _ => rcases hm with ⟨ic, _, _, _, ho, d, l⟩; exact decSh L hc .sar ic hno ho d l
+      | shld d s c => rcases hm with ⟨_, hic, _, _, _, _, hops, hd, m1, hl⟩
                       exact decShd L hc .shld hic hno hops hd m1 hl
-      | shrd d s c => let ⟨_, hic, _, _, _, _, hops, hd, m1, hl⟩ := hm
+      | shrd d s c => rcases hm with ⟨_, hic, _, _, _, _, hops, hd, m1, hl⟩
                       exact decShd L hc .shrd hic hno hops hd m1 hl
-      | shlx d s1 s2 => let ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩ := hm
+      | shlx d s1 s2 => rcases hm with ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩
                         exact decShx L hc .shlx hic hosz hno hops m0 s1 m2
-      | sarx d s1 s2 => let ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩ := hm
+      | sarx d s1 s2 => rcases hm with ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩
                         exact decShx L hc .sarx hic hosz hno hops m0 s1 m2
-      | shrx d s1 s2 => let ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩ := hm
+      | shrx d s1 s2 => rcases hm with ⟨_, hic, hosz, _, _, _, hops, m0, s1, m2⟩
                         exact decShx L hc .shrx hic hosz hno hops m0 s1 m2
       | popcnt d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .popcnt hic trivial hops m0 (decodeAnyRmW?_of_matches hc1.1 hc1.2 hno hs)
       | tzcnt d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .tzcnt hic trivial hops m0 (decodeAnyRmW?_of_matches hc1.1 hc1.2 hno hs)
       | lzcnt d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .lzcnt hic trivial hops m0 (decodeAnyRmW?_of_matches hc1.1 hc1.2 hno hs)
       | adcx d s =>
-        let ⟨_, hic, hosz, hp66, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, hosz, hp66, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .adcx hic ⟨hosz, hp66⟩ hops m0
           (decodeFixedRmW?_of_matches hc1.1 hc1.2 hno hs)
       | adox d s =>
-        let ⟨_, hic, hosz, hp66, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, hosz, hp66, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .adox hic ⟨hosz, hp66⟩ hops m0
           (decodeFixedRmW?_of_matches hc1.1 hc1.2 hno hs)
       | cmovcc cc d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, m0, hs⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L (.cmovcc cc) hic trivial hops m0
           (decodeAnyRmW?_of_matches hc1.1 hc1.2 hno hs)
       | movsx d s =>
-        let ⟨_, hic, _, _, _, hops, hd, hdr, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, hd, hdr, hs⟩
         cases d with | mem _ => exact False.elim hdr | reg _ =>
         exact decExt L false hc hic
           (by dsimp only [noBareRelLabelInstr, noBareRelLabelOp] at hno
               exact (Bool.and_eq_true _ _ |>.mp hno).2) hops hd hs
       | movzx d s =>
-        let ⟨_, hic, _, _, _, hops, hd, hdr, hs⟩ := hm
+        rcases hm with ⟨_, hic, _, _, _, hops, hd, hdr, hs⟩
         cases d with | mem _ => exact False.elim hdr | reg _ =>
         exact decExt L true hc hic
           (by dsimp only [noBareRelLabelInstr, noBareRelLabelOp] at hno
@@ -2315,8 +1429,8 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
           fun _ _ _ => instr_regular_congr _ L (by
             dsimp only [Operation.interp, AddrExpr.interp]
             simp only [hb, hi, hda, ConstExpr.interp!, ← hd])⟩
-        dsimp only [decodeToKrakenBody]; rw [hic, hops]
-        simp [bind, Option.bind, hr0, decodeRegAny?_regName, hm, ha']; rfl
+        dsimp only [decodeToKrakenBody]; rw [hic, hops]; dsimp only [decodeToKrakenCore]
+        simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hm, ha']; rfl
       | imul dst src1 src2 => cases dst with | some _ => cases hm | none => cases src1 with
         | mem _ => cases hm
         | reg d => rcases hm with ⟨_, hic, _, hm⟩; cases src2 with
@@ -2327,24 +1441,23 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
               (by dsimp only [noBareRelLabelInstr, noBareRelLabelOp] at hno
                   exact (Bool.and_eq_true _ _ |>.mp hno).2) hrm
             exact decImul2 L r0 (Or.inl rfl) (s' := .regOrMem rm') hrma (by
-              dsimp only [decodeToKrakenBody]; rw [hic, hops]
-              simp [bind, Option.bind, hr0, decodeRegAny?_regName, hrm']; rfl)
+              dsimp only [decodeToKrakenBody]; rw [hic, hops]; dsimp only [decodeToKrakenCore]
+              simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hrm']; rfl)
           | imm c =>
             rcases hm with ⟨o0, o1, o2, iv, hops, ⟨nm0, hr0, r0, rfl, rfl⟩,
               ⟨nm1, hr1, hm1⟩, himm, hm⟩
             obtain ⟨i, hi, hbv⟩ := decodeImmInt64?_of_matches p hm
             exact decImul2 L r0 (Or.inr rfl) (s' := .imm (.int64 i)) ⟨i, rfl, hbv⟩ (by
-              dsimp only [decodeToKrakenBody]; rw [hic, hops]
-              simp [bind, Option.bind, hr0, decodeRegAny?_regName, decodeRmW?, hr1,
+              dsimp only [decodeToKrakenBody]; rw [hic, hops]; dsimp only [decodeToKrakenCore]
+              simp only [bind, Option.bind, hr0, decodeRegAny?_regName, decodeRmW?, hr1,
                 decodeRegW?_of_matches hm1, himm, hi]; rfl)
       | bswap d =>
         rcases hm with ⟨hw, hic, hosz, o0, hops, ⟨nm0, hr0, r0, rfl, rfl⟩⟩
         refine ⟨{ len := x.len, instr := .regular .W64 w (.bswap (.low r0 w)) },
           ?_, rfl, fun _ _ _ => rfl⟩
         rcases hw with rfl | rfl <;> (
-          dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-          simp [bind, Option.bind, hr0, decodeRegAny?_regName]
-          first | rfl | decide)
+          dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]; dsimp only [decodeToKrakenCore]
+          simp only [bind, Option.bind, hr0, decodeRegAny?_regName]; rfl)
       | rorx d s c =>
         rcases hm with ⟨_, hic, hosz, o0, o1, o2, n, hops, ⟨nm0, hr0, r0, rfl, rfl⟩,
           hs, hev, _, _, himm⟩
@@ -2362,8 +1475,8 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
             | rfl
             | (apply @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa
                intro _ _; simp only [ConstExpr.interp!]; rw [hceq]))⟩
-        dsimp only [ins, decodeToKrakenBody]; rw [hic, hops, hosz]
-        simp [bind, Option.bind, hr0, decodeRegAny?_regName, hs', himm]; rfl
+        dsimp only [ins, decodeToKrakenBody]; rw [hic, hops, hosz]; dsimp only [decodeToKrakenCore]
+        simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hs', himm]; rfl
       | mulx hi lo s =>
         rcases hm with ⟨_, hic, hosz, o0, o1, o2, hops, ⟨nm0, hr0, r0, rfl, rfl⟩,
           ⟨nm1, hr1, hm1⟩, hs⟩
@@ -2374,10 +1487,9 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
           fun st _ _ => instr_regular_congr _ L (by
             dsimp only [Operation.interp]
             exact @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa st _ _ (fun _ _ => rfl))⟩
-        dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-        simp [bind, Option.bind, hr0, decodeRegAny?_regName, hr1,
-          decodeRegW?_of_matches hm1, hs']
-        rfl
+        dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]; dsimp only [decodeToKrakenCore]
+        simp only [bind, Option.bind, hr0, decodeRegAny?_regName, hr1,
+          decodeRegW?_of_matches hm1, hs']; rfl
       | jcc cc l =>
         rcases hm with ⟨rfl, hic, hosz, hp66, heosz, o0, hops, hlhs, _, disp, himm, hrel⟩
         dsimp only [extractRelLabel?] at hrel
@@ -2416,20 +1528,22 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
           ?_, rfl, fun _ _ _ => rfl⟩
         cases hint <;> (
           dsimp only at hic; dsimp only [decodeToKrakenBody]; rw [hic, hops, hosz]
-          simp [hmem]; rfl)
+          dsimp only [decodeToKrakenCore]; simp only [hmem, Option.isSome_some, ↓reduceIte]; rfl)
       | nop len =>
         rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
         refine ⟨{ len := x.len, instr := .regular .W64 .W64 (.nop x.len) }, ?_, rfl,
           fun _ _ _ => rfl⟩
         dsimp only [decodeToKrakenBody]
-        rw [hlenEq, hic]
+        rw [hic]
         by_cases h2 : len ≤ 2
         · obtain ⟨hops, _⟩ := hlo h2
-          simp only [h1, h9, h2, hops, decide_true, Bool.true_and, ↓reduceIte,
+          rw [hops]; dsimp only [decodeToKrakenCore]
+          simp only [hlenEq, h1, h9, h2, decide_true, Bool.true_and, ↓reduceIte,
             List.isEmpty_nil]; rfl
         · have h3 : 3 ≤ len := by omega
           obtain ⟨o0, m, hops, hm0, _⟩ := hhi h3
-          simp only [h1, h9, h2, hops, hm0, decide_true, Bool.true_and, ↓reduceIte,
+          rw [hops]; dsimp only [decodeToKrakenCore]
+          simp only [hlenEq, h1, h9, h2, hm0, decide_true, Bool.true_and, ↓reduceIte,
             Option.isSome_some]; rfl
       | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _ => cases hm
 
