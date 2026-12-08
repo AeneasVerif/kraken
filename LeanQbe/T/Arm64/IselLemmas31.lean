@@ -746,6 +746,407 @@ private theorem armCarry_body_wp [Host] {n : Nat} (d : XReg)
   exact armCarryFinish_wp hn' res cflag d cout flagCond s s₃ (emitClean post) hpostClean
     hd₃ hf₃ hdm₃ hk₃
 
+private theorem armCarryOp_addc_wp [Host] {n : Nat}
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (cin : PArg Reg Empty ArmCond .bool)
+    (d : XReg) (cout : PDst Reg Empty ArmCond .bool) (vh : VariantHint)
+    {va vb : BitVec n} {vcin : Bool} {c : List Instr} {clob : FlagMask} {s : MachineData}
+    (hc : armAddcOpIns n pa pb cin d cout vh = some (c, clob))
+    (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
+    (hgc : ∀ r ∈ cin.gprs, r ∉ armScratch)
+    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
+    (hpc : armMach.PArgHolds s .bool cin vcin) :
+    _root_.Program.wp (emitClean c) (fun s' =>
+      (∃ rvs : Tup Val [.bits n, .bool],
+        rvs = (va + vb + BitVec.ofNat n vcin.toNat,
+          decide (2 ^ n ≤ va.toNat + vb.toNat + vcin.toNat), ()) ∧
+        TRel (armMach.PDstHoldsZ s') (as := [.bits n, .bool])
+          ((PDst.gpr (.reg d) : PDst Reg Empty ArmCond (.bits n)), cout, ()) rvs) ∧
+      armMach.mem s' = armMach.mem s ∧
+      armMach.Frame armCondReads s s'
+        (tupDstGprs (ts := [.bits n, .bool])
+          ((PDst.gpr (.reg d) : PDst Reg Empty ArmCond (.bits n)), cout, ()) ++ armScratch)
+        [] clob) (fun _ _ => False) s := by
+  let res : BitVec n := va + vb + BitVec.ofNat n vcin.toNat
+  let cflag : Bool := decide (2 ^ n ≤ va.toNat + vb.toNat + vcin.toNat)
+  let runCarryZr := armCarry_runCarryZr_wp false pa pb d (vcin := vcin) hga hgb hpa hpb
+  let runNoCinZr := armCarry_runNoCinZr_wp false pa pb d (vcin := vcin) hga hgb hpa hpb
+  let runImm12 := armCarry_runImm12_wp false d (va := va) (vb := vb) (vcin := vcin) (s := s)
+  let runGprCinZero :=
+    armCarry_runGprCinZero_wp false d (va := va) (vb := vb) (vcin := vcin) (s := s)
+  let preTrue := armCarry_preTrue_wp false s
+  dsimp only [armAddcOpIns] at hc; split at hc; · simp at hc
+  rename_i hok
+  have hn' : n = 32 ∨ n = 64 := by
+    by_cases h32 : n = 32
+    · exact Or.inl h32
+    · by_cases h64 : n = 64
+      · exact Or.inr h64
+      · exfalso; apply hok; simp [h32, h64]
+  have h1imm : armImm12? (1#n) = some (.imm { imm := .int64 1, shift := .S0 }) := by
+    rcases hn' with rfl | rfl <;> rfl
+  have h1nat : (1#n : BitVec n).toNat = 1 := by rcases hn' with rfl | rfl <;> decide
+  simp only [bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hc
+  rcases hc with ⟨post, hpost, m, hm, rfl, rfl⟩
+  have hpostClean := armCarryPost_unpack .cs d cout post (by
+    cases cout with
+    | vec vr => exact vr.elim
+    | flag cf => cases cf <;> first | exact hpost | simp at hpost
+    | gpr r => cases r with | SP => exact hpost | reg _ => exact hpost)
+  refine @armCarry_body_wp _ n d cout .cs res cflag _ _ s hn' post m hpostClean ⟨rfl, rfl⟩ _ rfl ?_
+  let Pmain : Prop := _root_.Program.wp (emitClean m) (fun s₃ =>
+    (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
+    ArmCond.cs.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
+    (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s
+  change Pmain
+  cases cin with
+  | vec vr => exact vr.elim
+  | flag cf =>
+    cases cf <;> try (simp at hm)
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
+    rcases hm with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+    simpa [Pmain] using runCarryZr hn' (pre := []) ha hb (armWp_nil ⟨fun _ _ => rfl, rfl, hpc⟩)
+  | imm bv =>
+    simp only [Machine.PArgHolds] at hpc; subst hpc
+    cases bv
+    · have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some (ca ++ cb ++ [armIselInsI (.ADDS_s (zr d (armWidthOf n)) ra
+            { reg := rb, amount := 0, shift := .LSL })])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runNoCinZr hn' rfl ha hb
+      cases pa with
+      | vec vr => exact vr.elim
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            dsimp only at hm
+            cases hei : armImm12? cb with
+            | some ei =>
+              rw [hei] at hm; rcases Option.some.inj hm with rfl
+              exact runImm12 hn' ra va cb ei hra hei (by simp [hcb]) (by simp [hcb])
+            | none =>
+              rw [hei] at hm
+              simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain, res, cflag] using
+                runNoCinZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl rfl hb
+      | imm ca => cases pb with
+        | vec vr => exact vr.elim
+        | imm _ => exact runFb hm
+        | gpr r2 => cases r2 with
+          | SP => exact runFb hm
+          | reg rb =>
+            have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
+            have hca : ca = va := hpa
+            dsimp only at hm
+            cases hei : armImm12? ca with
+            | some ei =>
+              rw [hei] at hm; rcases Option.some.inj hm with rfl
+              exact runImm12 hn' rb vb ca ei hrb hei
+                (by simp [hca, BitVec.add_comm])
+                (by simp [hca, Nat.add_comm])
+            | none =>
+              rw [hei] at hm
+              simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
+              rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
+              simpa [Pmain, sh, res, cflag] using
+                runNoCinZr hn' (cb := []) (rb := zr rb (armWidthOf n)) rfl ha rfl
+    · have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
+                  { reg := xzr .W32, amount := 0, shift := .LSL })] ++
+            ca ++ cb ++ [armIselInsI (.ADCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runCarryZr hn' ha hb preTrue
+      cases pa with
+      | vec vr => exact vr.elim
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            by_cases hz : (cb == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
+              exact runImm12 hn' ra va 1#n _ hra h1imm
+                (by simp [hvb0]) (by simp [hvb0, h1nat])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain, res, cflag] using
+                runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb preTrue
+      | imm ca => cases pb with
+        | vec vr => exact vr.elim
+        | imm _ => exact runFb hm
+        | gpr r2 => cases r2 with
+          | SP => exact runFb hm
+          | reg rb =>
+            have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
+            have hca : ca = va := hpa
+            by_cases hz : (ca == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hva0 : va = 0#n := hca.symm.trans (beq_iff_eq.mp hz)
+              exact runImm12 hn' rb vb 1#n _ hrb h1imm
+                (by simp [hva0]) (by simp [hva0, h1nat])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
+              simpa [Pmain, res, cflag] using
+                runCarryZr hn' (cb := []) (rb := zr rb (armWidthOf n)) ha rfl preTrue
+  | gpr r => cases r with
+    | SP => simp at hm
+    | reg rc =>
+      have hrc : (s.regs.getXReg rc).toBitVec.setWidth 8 = BitVec.ofNat 8 vcin.toNat := by
+        simpa [Machine.PArgHolds, GprHolds, get_reg] using hpc
+      have hpreGpr : _root_.Program.wp (emitClean
+          [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
+           armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
+             (.imm { imm := .int64 1, shift := .S0 }))])
+          (fun sx => (∀ r, r ∉ armScratch → get sx r = get s r) ∧ sx.dmem = s.dmem ∧
+            (if false then (!sx.status.c) = vcin else sx.status.c = vcin))
+          (fun _ _ => False) s :=
+        armAndi1Sub_wp false rc hrc
+          (xreg_ne_scratch_of_not_mem (hgc (.reg rc) (by simp [PArg.gprs]))).1
+      have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some ([armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
+                 armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
+                   (.imm { imm := .int64 1, shift := .S0 }))] ++
+            ca ++ cb ++ [armIselInsI (.ADCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runCarryZr hn' ha hb hpreGpr
+      cases pa with
+      | vec vr => exact vr.elim
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            by_cases hz : (cb == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
+              exact runGprCinZero hn' ra rc va (hga (.reg ra) (by simp)) hra hrc
+                (by simp [hvb0]) (by simp [hvb0])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain] using
+                runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb hpreGpr
+      | imm ca => cases pb with
+        | vec vr => exact vr.elim
+        | imm _ => exact runFb hm
+        | gpr r2 => cases r2 with
+          | SP => exact runFb hm
+          | reg rb =>
+            have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
+            have hca : ca = va := hpa
+            by_cases hz : (ca == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hva0 : va = 0#n := hca.symm.trans (beq_iff_eq.mp hz)
+              exact runGprCinZero hn' rb rc vb (hgb (.reg rb) (by simp)) hrb hrc
+                (by simp [hva0]) (by simp [hva0])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
+              simpa [Pmain] using
+                runCarryZr hn' (cb := []) (rb := zr rb (armWidthOf n)) ha rfl hpreGpr
+
+private theorem armCarryOp_subb_wp [Host] {n : Nat}
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (cin : PArg Reg Empty ArmCond .bool)
+    (d : XReg) (cout : PDst Reg Empty ArmCond .bool) (vh : VariantHint)
+    {va vb : BitVec n} {vcin : Bool} {c : List Instr} {clob : FlagMask} {s : MachineData}
+    (hc : armSubbOpIns n pa pb cin d cout vh = some (c, clob))
+    (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
+    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
+    (hpc : armMach.PArgHolds s .bool cin vcin) :
+    _root_.Program.wp (emitClean c) (fun s' =>
+      (∃ rvs : Tup Val [.bits n, .bool],
+        rvs = (va - vb - BitVec.ofNat n vcin.toNat,
+          decide (va.toNat < vb.toNat + vcin.toNat), ()) ∧
+        TRel (armMach.PDstHoldsZ s') (as := [.bits n, .bool])
+          ((PDst.gpr (.reg d) : PDst Reg Empty ArmCond (.bits n)), cout, ()) rvs) ∧
+      armMach.mem s' = armMach.mem s ∧
+      armMach.Frame armCondReads s s'
+        (tupDstGprs (ts := [.bits n, .bool])
+          ((PDst.gpr (.reg d) : PDst Reg Empty ArmCond (.bits n)), cout, ()) ++ armScratch)
+        [] clob) (fun _ _ => False) s := by
+  let res : BitVec n := va - vb - BitVec.ofNat n vcin.toNat
+  let cflag : Bool := decide (va.toNat < vb.toNat + vcin.toNat)
+  let runCarryZr := armCarry_runCarryZr_wp true pa pb d (vcin := vcin) hga hgb hpa hpb
+  let runNoCinZr := armCarry_runNoCinZr_wp true pa pb d (vcin := vcin) hga hgb hpa hpb
+  let runImm12 := armCarry_runImm12_wp true d (va := va) (vb := vb) (vcin := vcin) (s := s)
+  let runGprCinZero :=
+    armCarry_runGprCinZero_wp true d (va := va) (vb := vb) (vcin := vcin) (s := s)
+  let preTrue := armCarry_preTrue_wp true s
+  dsimp only [armSubbOpIns] at hc; split at hc; · simp at hc
+  rename_i hok
+  have hn' : n = 32 ∨ n = 64 := by
+    by_cases h32 : n = 32
+    · exact Or.inl h32
+    · by_cases h64 : n = 64
+      · exact Or.inr h64
+      · exfalso; apply hok; simp [h32, h64]
+  have h1imm : armImm12? (1#n) = some (.imm { imm := .int64 1, shift := .S0 }) := by
+    rcases hn' with rfl | rfl <;> rfl
+  have h1nat : (1#n : BitVec n).toNat = 1 := by rcases hn' with rfl | rfl <;> decide
+  simp only [bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hc
+  rcases hc with ⟨post, hpost, m, hm, rfl, rfl⟩
+  have hpostClean := armCarryPost_unpack .cc d cout post (by
+    cases cout with
+    | vec vr => exact vr.elim
+    | flag cf => cases cf <;> first | exact hpost | simp at hpost
+    | gpr r => cases r with | SP => exact hpost | reg _ => exact hpost)
+  refine @armCarry_body_wp _ n d cout .cc res cflag _ _ s hn' post m hpostClean ⟨rfl, rfl⟩ _ rfl ?_
+  let Pmain : Prop := _root_.Program.wp (emitClean m) (fun s₃ =>
+    (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
+    ArmCond.cc.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
+    (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s
+  change Pmain
+  cases cin with
+  | vec vr => exact vr.elim
+  | flag cf =>
+    cases cf <;> try (simp at hm)
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
+    rcases hm with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+    simpa [Pmain] using runCarryZr hn' (pre := []) ha hb (armWp_nil ⟨fun _ _ => rfl, rfl, hpc⟩)
+  | imm bv =>
+    simp only [Machine.PArgHolds] at hpc; subst hpc
+    cases bv
+    · have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some (ca ++ cb ++ [armIselInsI (.SUBS_s (zr d (armWidthOf n)) ra
+            { reg := rb, amount := 0, shift := .LSL })])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runNoCinZr hn' rfl ha hb
+      cases pa with
+      | vec vr => exact vr.elim
+      | imm _ => exact runFb hm
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            dsimp only at hm
+            cases hei : armImm12? cb with
+            | some ei =>
+              rw [hei] at hm; rcases Option.some.inj hm with rfl
+              exact runImm12 hn' ra va cb ei hra hei (by simp [hcb]) (by simp [hcb])
+            | none =>
+              rw [hei] at hm
+              simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain, res, cflag] using
+                runNoCinZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl rfl hb
+    · have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some ([armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
+                  { reg := xzr .W32, amount := 0, shift := .LSL })] ++
+            ca ++ cb ++ [armIselInsI (.SBCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runCarryZr hn' ha hb preTrue
+      cases pa with
+      | vec vr => exact vr.elim
+      | imm _ => exact runFb hm
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            by_cases hz : (cb == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
+              exact runImm12 hn' ra va 1#n _ hra h1imm
+                (by simp [hvb0]) (by simp [hvb0, h1nat])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain, res, cflag] using
+                runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb preTrue
+  | gpr r => cases r with
+    | SP => simp at hm
+    | reg rc =>
+      have hrc : (s.regs.getXReg rc).toBitVec.setWidth 8 = BitVec.ofNat 8 vcin.toNat := by
+        simpa [Machine.PArgHolds, GprHolds, get_reg] using hpc
+      have hpreGpr : _root_.Program.wp (emitClean
+          [armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
+            { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })])
+          (fun sx => (∀ r, r ∉ armScratch → get sx r = get s r) ∧ sx.dmem = s.dmem ∧
+            (if true then (!sx.status.c) = vcin else sx.status.c = vcin))
+          (fun _ _ => False) s :=
+        armSubbBorrowShift_wp rc hrc
+      have runFb : (do
+          let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
+          let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
+          some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
+                  { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })] ++
+            ca ++ cb ++ [armIselInsI (.SBCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
+        intro hdo
+        simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
+        rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
+        exact runCarryZr hn' ha hb hpreGpr
+      cases pa with
+      | vec vr => exact vr.elim
+      | imm _ => exact runFb hm
+      | gpr r1 => cases r1 with
+        | SP => exact runFb hm
+        | reg ra => cases pb with
+          | vec vr => exact vr.elim
+          | gpr _ => exact runFb hm
+          | imm cb =>
+            have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
+              simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
+            have hcb : cb = vb := hpb
+            by_cases hz : (cb == 0#n) = true
+            · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
+              have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
+              exact runGprCinZero hn' ra rc va (hga (.reg ra) (by simp)) hra hrc
+                (by simp [hvb0]) (by simp [hvb0])
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+                Option.some.injEq] at hm
+              rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
+              simpa [Pmain] using
+                runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb hpreGpr
+
 private theorem armCarryOp_wp [Host] (isSub : Bool) {n : Nat}
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (cin : PArg Reg Empty ArmCond .bool)
     (d : XReg) (cout : PDst Reg Empty ArmCond .bool) (vh : VariantHint)
@@ -769,422 +1170,9 @@ private theorem armCarryOp_wp [Host] (isSub : Bool) {n : Nat}
         (tupDstGprs (ts := [.bits n, .bool])
           ((PDst.gpr (.reg d) : PDst Reg Empty ArmCond (.bits n)), cout, ()) ++ armScratch)
         [] clob) (fun _ _ => False) s := by
-  let flagCond : ArmCond := if isSub then .cc else .cs
-  let res : BitVec n :=
-    if isSub then va - vb - BitVec.ofNat n vcin.toNat
-    else va + vb + BitVec.ofNat n vcin.toNat
-  let cflag : Bool :=
-    if isSub then decide (va.toNat < vb.toNat + vcin.toNat)
-    else decide (2 ^ n ≤ va.toNat + vb.toNat + vcin.toNat)
-  let hbody := @armCarry_body_wp _ n d cout flagCond res cflag c clob s
-  have runCarryZr : ∀ (hn' : n = 32 ∨ n = 64) {pre ca cb : List Instr}
-      {ra rb : RegOrZr (armWidthOf n)},
-      armArgInZrIns .X16 (armWidthOf n) pa = some (ca, ra) →
-      armArgInZrIns .X17 (armWidthOf n) pb = some (cb, rb) →
-      _root_.Program.wp (emitClean pre)
-        (fun sx => (∀ r, r ∉ armScratch → get sx r = get s r) ∧ sx.dmem = s.dmem ∧
-          (if isSub then (!sx.status.c) = vcin else sx.status.c = vcin))
-        (fun _ _ => False) s →
-      _root_.Program.wp (emitClean (pre ++ ca ++ cb ++ [armIselInsI (if isSub
-          then .SBCS (zr d (armWidthOf n)) ra rb
-          else .ADCS (zr d (armWidthOf n)) ra rb)]))
-        (fun s₃ => (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-          flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-          (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s :=
-    fun hn' {_ _ _ _ _} ha hb hpre =>
-      armCarry_runCarryZr_wp isSub pa pb d hga hgb hpa hpb hn' ha hb hpre
-  have runNoCinZr : ∀ (hn' : n = 32 ∨ n = 64) {ca cb : List Instr}
-      {ra rb : RegOrZr (armWidthOf n)},
-      vcin = false →
-      armArgInZrIns .X16 (armWidthOf n) pa = some (ca, ra) →
-      armArgInZrIns .X17 (armWidthOf n) pb = some (cb, rb) →
-      _root_.Program.wp (emitClean (ca ++ cb ++ [armIselInsI (if isSub
-          then .SUBS_s (zr d (armWidthOf n)) ra { reg := rb, amount := 0, shift := .LSL }
-          else .ADDS_s (zr d (armWidthOf n)) ra { reg := rb, amount := 0, shift := .LSL })]))
-        (fun s₃ => (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-          flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-          (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s :=
-    fun hn' {_ _ _ _} hvF ha hb =>
-      armCarry_runNoCinZr_wp isSub pa pb d hga hgb hpa hpb hn' hvF ha hb
-  have runImm12 : ∀ (hn' : n = 32 ∨ n = 64) (rx : XReg) (vr c12 : BitVec n) (ei : ExtOrImmReg),
-      (s.regs.getXReg rx).toBitVec.setWidth n = vr →
-      armImm12? c12 = some ei →
-      res = (if isSub then vr - c12 else vr + c12) →
-      cflag = (if isSub then decide (vr.toNat < c12.toNat)
-               else decide (2 ^ n ≤ vr.toNat + c12.toNat)) →
-      _root_.Program.wp (emitClean [armIselInsI (if isSub
-          then .SUBS_e (zr d (armWidthOf n)) (.low (.reg rx) (armWidthOf n)) ei
-          else .ADDS_e (zr d (armWidthOf n)) (.low (.reg rx) (armWidthOf n)) ei)])
-        (fun s₃ => (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-          flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-          (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s :=
-    fun hn' rx vr c12 ei hrx hei hresEq hcfEq =>
-      armCarry_runImm12_wp isSub d hn' rx vr c12 ei hrx hei hresEq hcfEq
-  have runGprCinZero : ∀ (hn' : n = 32 ∨ n = 64) (rx rc : XReg) (vr : BitVec n),
-      XRegOrSp.reg rx ∉ armScratch →
-      (s.regs.getXReg rx).toBitVec.setWidth n = vr →
-      (s.regs.getXReg rc).toBitVec.setWidth 8 = BitVec.ofNat 8 vcin.toNat →
-      res = (if isSub then vr - BitVec.ofNat n vcin.toNat else vr + BitVec.ofNat n vcin.toNat) →
-      cflag = (if isSub then decide (vr.toNat < vcin.toNat)
-               else decide (2 ^ n ≤ vr.toNat + vcin.toNat)) →
-      _root_.Program.wp (emitClean
-          [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-           armIselInsI (if isSub
-             then .SUBS_s (zr d (armWidthOf n)) (zr rx (armWidthOf n)) (sh .X16)
-             else .ADDS_s (zr d (armWidthOf n)) (zr rx (armWidthOf n)) (sh .X16))])
-        (fun s₃ => (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-          flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-          (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s :=
-    fun hn' rx rc vr hrxS hrx hrc hresEq hcfEq =>
-      armCarry_runGprCinZero_wp isSub d hn' rx rc vr hrxS hrx hrc hresEq hcfEq
-  let preTrue := armCarry_preTrue_wp isSub s
   cases isSub
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hc
-    dsimp only [armAddcOpIns] at hc; split at hc; · simp at hc
-    rename_i hok
-    have hn' : n = 32 ∨ n = 64 := by
-      by_cases h32 : n = 32
-      · exact Or.inl h32
-      · by_cases h64 : n = 64
-        · exact Or.inr h64
-        · exfalso; apply hok; simp [h32, h64]
-    have h1imm : armImm12? (1#n) = some (.imm { imm := .int64 1, shift := .S0 }) := by
-      rcases hn' with rfl | rfl <;> rfl
-    have h1nat : (1#n : BitVec n).toNat = 1 := by rcases hn' with rfl | rfl <;> decide
-    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨post, hpost, m, hm, rfl, rfl⟩
-    have hpostClean := armCarryPost_unpack .cs d cout post (by
-      cases cout with
-      | vec vr => exact vr.elim
-      | flag cf => cases cf <;> first | exact hpost | simp at hpost
-      | gpr r => cases r with | SP => exact hpost | reg _ => exact hpost)
-    refine hbody hn' post m hpostClean ⟨rfl, rfl⟩ _ rfl ?_
-    let Pmain : Prop := _root_.Program.wp (emitClean m) (fun s₃ =>
-      (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-      flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-      (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s
-    change Pmain
-    cases cin with
-    | vec vr => exact vr.elim
-    | flag cf =>
-      cases cf <;> try (simp at hm)
-      simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
-      rcases hm with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-      simpa [Pmain] using runCarryZr hn' (pre := []) ha hb (armWp_nil ⟨fun _ _ => rfl, rfl, hpc⟩)
-    | imm bv =>
-      simp only [Machine.PArgHolds] at hpc; subst hpc
-      cases bv
-      · have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some (ca ++ cb ++ [armIselInsI (.ADDS_s (zr d (armWidthOf n)) ra
-              { reg := rb, amount := 0, shift := .LSL })])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runNoCinZr hn' rfl ha hb
-        cases pa with
-        | vec vr => exact vr.elim
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              dsimp only at hm
-              cases hei : armImm12? cb with
-              | some ei =>
-                rw [hei] at hm; rcases Option.some.inj hm with rfl
-                exact runImm12 hn' ra va cb ei hra hei (by simp [res, hcb]) (by simp [cflag, hcb])
-              | none =>
-                rw [hei] at hm
-                simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runNoCinZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl rfl hb
-        | imm ca => cases pb with
-          | vec vr => exact vr.elim
-          | imm _ => exact runFb hm
-          | gpr r2 => cases r2 with
-            | SP => exact runFb hm
-            | reg rb =>
-              have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
-              have hca : ca = va := hpa
-              dsimp only at hm
-              cases hei : armImm12? ca with
-              | some ei =>
-                rw [hei] at hm; rcases Option.some.inj hm with rfl
-                exact runImm12 hn' rb vb ca ei hrb hei
-                  (by simp [res, hca, BitVec.add_comm])
-                  (by simp [cflag, hca, Nat.add_comm])
-              | none =>
-                rw [hei] at hm
-                simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
-                rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
-                simpa [Pmain, sh] using
-                  runNoCinZr hn' (cb := []) (rb := zr rb (armWidthOf n)) rfl ha rfl
-      · have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                    { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-              ca ++ cb ++ [armIselInsI (.ADCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runCarryZr hn' ha hb preTrue
-        cases pa with
-        | vec vr => exact vr.elim
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              by_cases hz : (cb == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
-                exact runImm12 hn' ra va 1#n _ hra h1imm
-                  (by simp [res, hvb0]) (by simp [cflag, hvb0, h1nat])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb preTrue
-        | imm ca => cases pb with
-          | vec vr => exact vr.elim
-          | imm _ => exact runFb hm
-          | gpr r2 => cases r2 with
-            | SP => exact runFb hm
-            | reg rb =>
-              have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
-              have hca : ca = va := hpa
-              by_cases hz : (ca == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hva0 : va = 0#n := hca.symm.trans (beq_iff_eq.mp hz)
-                exact runImm12 hn' rb vb 1#n _ hrb h1imm
-                  (by simp [res, hva0]) (by simp [cflag, hva0, h1nat])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (cb := []) (rb := zr rb (armWidthOf n)) ha rfl preTrue
-    | gpr r => cases r with
-      | SP => simp at hm
-      | reg rc =>
-        have hrc : (s.regs.getXReg rc).toBitVec.setWidth 8 = BitVec.ofNat 8 vcin.toNat := by
-          simpa [Machine.PArgHolds, GprHolds, get_reg] using hpc
-        have hpreGpr : _root_.Program.wp (emitClean
-            [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-             armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
-               (.imm { imm := .int64 1, shift := .S0 }))])
-            (fun sx => (∀ r, r ∉ armScratch → get sx r = get s r) ∧ sx.dmem = s.dmem ∧
-              (if false then (!sx.status.c) = vcin else sx.status.c = vcin))
-            (fun _ _ => False) s :=
-          armAndi1Sub_wp false rc hrc
-            (xreg_ne_scratch_of_not_mem (hgc (.reg rc) (by simp [PArg.gprs]))).1
-        have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some ([armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                   armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
-                     (.imm { imm := .int64 1, shift := .S0 }))] ++
-              ca ++ cb ++ [armIselInsI (.ADCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runCarryZr hn' ha hb hpreGpr
-        cases pa with
-        | vec vr => exact vr.elim
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              by_cases hz : (cb == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
-                exact runGprCinZero hn' ra rc va (hga (.reg ra) (by simp)) hra hrc
-                  (by simp [res, hvb0]) (by simp [cflag, hvb0])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb hpreGpr
-        | imm ca => cases pb with
-          | vec vr => exact vr.elim
-          | imm _ => exact runFb hm
-          | gpr r2 => cases r2 with
-            | SP => exact runFb hm
-            | reg rb =>
-              have hrb : (s.regs.getXReg rb).toBitVec.setWidth n = vb := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
-              have hca : ca = va := hpa
-              by_cases hz : (ca == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hva0 : va = 0#n := hca.symm.trans (beq_iff_eq.mp hz)
-                exact runGprCinZero hn' rb rc vb (hgb (.reg rb) (by simp)) hrb hrc
-                  (by simp [res, hva0]) (by simp [cflag, hva0])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨ca', ra⟩, ha, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (cb := []) (rb := zr rb (armWidthOf n)) ha rfl hpreGpr
-  · simp only [↓reduceIte] at hc
-    dsimp only [armSubbOpIns] at hc; split at hc; · simp at hc
-    rename_i hok
-    have hn' : n = 32 ∨ n = 64 := by
-      by_cases h32 : n = 32
-      · exact Or.inl h32
-      · by_cases h64 : n = 64
-        · exact Or.inr h64
-        · exfalso; apply hok; simp [h32, h64]
-    have h1imm : armImm12? (1#n) = some (.imm { imm := .int64 1, shift := .S0 }) := by
-      rcases hn' with rfl | rfl <;> rfl
-    have h1nat : (1#n : BitVec n).toNat = 1 := by rcases hn' with rfl | rfl <;> decide
-    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨post, hpost, m, hm, rfl, rfl⟩
-    have hpostClean := armCarryPost_unpack .cc d cout post (by
-      cases cout with
-      | vec vr => exact vr.elim
-      | flag cf => cases cf <;> first | exact hpost | simp at hpost
-      | gpr r => cases r with | SP => exact hpost | reg _ => exact hpost)
-    refine hbody hn' post m hpostClean ⟨rfl, rfl⟩ _ rfl ?_
-    let Pmain : Prop := _root_.Program.wp (emitClean m) (fun s₃ =>
-      (s₃.regs.getXReg d).toBitVec = res.setWidth 64 ∧
-      flagCond.interp s₃.status = cflag ∧ s₃.dmem = s.dmem ∧
-      (∀ r, r ∉ (.reg d :: armScratch) → get s₃ r = get s r)) (fun _ _ => False) s
-    change Pmain
-    cases cin with
-    | vec vr => exact vr.elim
-    | flag cf =>
-      cases cf <;> try (simp at hm)
-      simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
-      rcases hm with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-      simpa [Pmain] using runCarryZr hn' (pre := []) ha hb (armWp_nil ⟨fun _ _ => rfl, rfl, hpc⟩)
-    | imm bv =>
-      simp only [Machine.PArgHolds] at hpc; subst hpc
-      cases bv
-      · have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some (ca ++ cb ++ [armIselInsI (.SUBS_s (zr d (armWidthOf n)) ra
-              { reg := rb, amount := 0, shift := .LSL })])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runNoCinZr hn' rfl ha hb
-        cases pa with
-        | vec vr => exact vr.elim
-        | imm _ => exact runFb hm
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              dsimp only at hm
-              cases hei : armImm12? cb with
-              | some ei =>
-                rw [hei] at hm; rcases Option.some.inj hm with rfl
-                exact runImm12 hn' ra va cb ei hra hei (by simp [res, hcb]) (by simp [cflag, hcb])
-              | none =>
-                rw [hei] at hm
-                simp only [Option.bind_eq_some_iff, Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runNoCinZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl rfl hb
-      · have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some ([armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
-                    { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-              ca ++ cb ++ [armIselInsI (.SBCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runCarryZr hn' ha hb preTrue
-        cases pa with
-        | vec vr => exact vr.elim
-        | imm _ => exact runFb hm
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              by_cases hz : (cb == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
-                exact runImm12 hn' ra va 1#n _ hra h1imm
-                  (by simp [res, hvb0]) (by simp [cflag, hvb0, h1nat])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb preTrue
-    | gpr r => cases r with
-      | SP => simp at hm
-      | reg rc =>
-        have hrc : (s.regs.getXReg rc).toBitVec.setWidth 8 = BitVec.ofNat 8 vcin.toNat := by
-          simpa [Machine.PArgHolds, GprHolds, get_reg] using hpc
-        have hpreGpr : _root_.Program.wp (emitClean
-            [armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-              { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })])
-            (fun sx => (∀ r, r ∉ armScratch → get sx r = get s r) ∧ sx.dmem = s.dmem ∧
-              (if true then (!sx.status.c) = vcin else sx.status.c = vcin))
-            (fun _ _ => False) s :=
-          armSubbBorrowShift_wp rc hrc
-        have runFb : (do
-            let (ca, ra) ← armArgInZrIns .X16 (armWidthOf n) pa
-            let (cb, rb) ← armArgInZrIns .X17 (armWidthOf n) pb
-            some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                    { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })] ++
-              ca ++ cb ++ [armIselInsI (.SBCS (zr d (armWidthOf n)) ra rb)])) = some m → Pmain := by
-          intro hdo
-          simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hdo
-          rcases hdo with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, rfl⟩
-          exact runCarryZr hn' ha hb hpreGpr
-        cases pa with
-        | vec vr => exact vr.elim
-        | imm _ => exact runFb hm
-        | gpr r1 => cases r1 with
-          | SP => exact runFb hm
-          | reg ra => cases pb with
-            | vec vr => exact vr.elim
-            | gpr _ => exact runFb hm
-            | imm cb =>
-              have hra : (s.regs.getXReg ra).toBitVec.setWidth n = va := by
-                simpa [Machine.PArgHolds, GprHolds, get_reg] using hpa.2
-              have hcb : cb = vb := hpb
-              by_cases hz : (cb == 0#n) = true
-              · simp only [hz, ↓reduceIte, Option.some.injEq] at hm; subst hm
-                have hvb0 : vb = 0#n := hcb.symm.trans (beq_iff_eq.mp hz)
-                exact runGprCinZero hn' ra rc va (hga (.reg ra) (by simp)) hra hrc
-                  (by simp [res, hvb0]) (by simp [cflag, hvb0])
-              · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
-                  Option.some.injEq] at hm
-                rcases hm with ⟨⟨cb', rb⟩, hb, rfl⟩
-                simpa [Pmain] using
-                  runCarryZr hn' (ca := []) (ra := zr ra (armWidthOf n)) rfl hb hpreGpr
+  · exact armCarryOp_addc_wp pa pb cin d cout vh hc hga hgb hgc hpa hpb hpc
+  · exact armCarryOp_subb_wp pa pb cin d cout vh hc hga hgb hpa hpb hpc
 
 private theorem trel_pdstHoldsZ_to_pdstHolds {s' : MachineData} {ts : List Ty}
     {dsts : Tup (PDst Reg Empty ArmCond) ts} {rvs : Tup Val ts}

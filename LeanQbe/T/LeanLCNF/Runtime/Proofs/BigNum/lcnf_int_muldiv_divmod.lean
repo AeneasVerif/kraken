@@ -499,6 +499,406 @@ private theorem muldiv_from_limbs_ret {Γ : Env}
     fsteps_nogrp
     ftactic => exact hk res st' objs' m' hpm hrem hb' hrep' hpres' hm'
 
+private theorem muldiv_tdiv_group_wp {Γ : Env}
+    (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
+    {Q : Post [i64]} {X : XPost} {rt bufB bufQ bufR bufOut : BitVec 64}
+    {na nb qLen : Nat} {aVal bVal z : Int}
+    {st : RtC0State} {sB' sQ' sR' sOut : List (BitVec 64)} {objs : List LcnfObj}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hb_nz : bVal ≠ 0) (hz_t : z = aVal.tdiv bVal)
+    (hna_lt : na < 2 ^ 60) (hq_le : qLen ≤ na)
+    (hq_len_eq : qLen = limbLenNat (aVal.natAbs / bVal.natAbs))
+    (hq_trim : trimLenLoop sQ' qLen = qLen)
+    (hq_val : limbsVal (sQ'.take qLen) = aVal.natAbs / bVal.natAbs)
+    (hsQ_len : sQ'.length = na) (hsR_len : sR'.length = nb)
+    (hwf_b : st.Bounded48) (hz_max : limbLenNat z.natAbs ≤ mpzMaxLimbs)
+    (halloc : (z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) →
+      canAllocBytes st (16 + 8 * limbLenNat z.natAbs))
+    (hm : (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆
+      array64 bufOut sOut ⋆ lcnfHeap objs ⋆ F) m)
+    (hk : ∀ res st' objs' sQ'' sR'' sOut'' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
+      sQ''.length = na → sR''.length = nb → sOut''.length = sOut.length →
+      (rtC0Inv rt st' ⋆ array64 bufB sB' ⋆ array64 bufQ sQ'' ⋆ array64 bufR sR'' ⋆
+        array64 bufOut sOut'' ⋆ lcnfHeap objs' ⋆ F) m' →
+      Q (res, ()) m') :
+    wp Γ Q X
+      (.group (sig := [[i64]])
+        (fun _Js => Blocks.cons (fun p_32 =>
+          .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+            (Arg.var rt, Arg.var p_32.fst, Arg.var bufQ, Arg.var (BitVec.ofNat 64 qLen), ())
+            fun p => .ret (Arg.var p.fst, ())) Blocks.nil)
+        fun Js =>
+        .let_ ⟨OpCode.eq i64, (Arg.var (BitVec.ofNat 64 qLen), Arg.imm 0, ())⟩ fun p =>
+        .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 0, ()))
+          (.let_ ⟨OpCode.xor i64,
+              (Arg.var (if aVal < 0 then 1#64 else 0#64),
+               Arg.var (if bVal < 0 then 1#64 else 0#64), ())⟩ fun p =>
+          .jump Js.fst (Arg.var p.fst, ()))) m := by
+  have htd := l2e_muldiv_tdiv_facts aVal bVal hb_nz
+  have hz_nat : z.natAbs = aVal.natAbs / bVal.natAbs := by rw [hz_t]; exact htd.1
+  apply wp_join_group (fun xs m' => xs = (if z < 0 then 1#64 else 0#64, ()) ∧ m' = m)
+  · intro _ xs m_j ⟨hxs, hm_eq⟩
+    subst m_j; rw [hxs]
+    have hmQ : (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆
+        (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+    apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
+      (by rw [hq_len_eq, hz_nat]) hwf_b hq_trim (by rw [hq_val, hz_nat]) rfl hz_max halloc hmQ
+    intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
+    exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
+      (by framecalc)
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have hq0 : qLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
+          have hz0 : ¬z < 0 := by
+            have hdiv0 : aVal.natAbs / bVal.natAbs = 0 := by
+              by_cases hd : aVal.natAbs / bVal.natAbs = 0
+              · exact hd
+              · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
+            have : z.natAbs = 0 := by omega
+            omega
+          refine ⟨Prod.ext ?_ rfl, rfl⟩
+          simp [hz0]
+      · tactic =>
+          have hq_ne : qLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 qLen = 0› (by simp [h0])
+          have hd_ne : aVal.natAbs / bVal.natAbs ≠ 0 := fun h0 => by
+            rw [h0] at hq_len_eq; simp [limbLenNat] at hq_len_eq; exact hq_ne hq_len_eq
+          have hneg_iff : z < 0 ↔ ¬(aVal < 0) = (bVal < 0) := by rw [hz_t]; exact htd.2 hd_ne
+          refine ⟨Prod.ext ?_ rfl, rfl⟩
+          rw [l2e_muldiv_xor_bits]
+          by_cases hzs : z < 0
+          · simp [hzs, hneg_iff.mp hzs]
+          · have heq : (aVal < 0) = (bVal < 0) :=
+              Classical.byContradiction fun hne => hzs (hneg_iff.mpr hne)
+            simp [hzs, heq]
+
+private theorem muldiv_tmod_group_wp {Γ : Env}
+    (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
+    {Q : Post [i64]} {X : XPost} {rt bufB bufQ bufR bufOut : BitVec 64}
+    {na nb rLen : Nat} {aVal bVal z : Int}
+    {st : RtC0State} {sB' sQ' sR' sOut : List (BitVec 64)} {objs : List LcnfObj}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hz_t : z = aVal.tmod bVal) (hnb_lt : nb < 2 ^ 60) (hr_le : rLen ≤ nb)
+    (hr_len_eq : rLen = limbLenNat (aVal.natAbs % bVal.natAbs))
+    (hr_trim : trimLenLoop sR' rLen = rLen)
+    (hr_val : limbsVal (sR'.take rLen) = aVal.natAbs % bVal.natAbs)
+    (hsQ_len : sQ'.length = na) (hsR_len : sR'.length = nb)
+    (hwf_b : st.Bounded48) (hz_max : limbLenNat z.natAbs ≤ mpzMaxLimbs)
+    (halloc : (z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) →
+      canAllocBytes st (16 + 8 * limbLenNat z.natAbs))
+    (hm : (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆
+      array64 bufOut sOut ⋆ lcnfHeap objs ⋆ F) m)
+    (hk : ∀ res st' objs' sQ'' sR'' sOut'' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
+      sQ''.length = na → sR''.length = nb → sOut''.length = sOut.length →
+      (rtC0Inv rt st' ⋆ array64 bufB sB' ⋆ array64 bufQ sQ'' ⋆ array64 bufR sR'' ⋆
+        array64 bufOut sOut'' ⋆ lcnfHeap objs' ⋆ F) m' →
+      Q (res, ()) m') :
+    wp Γ Q X
+      (.group (sig := [[i64]])
+        (fun _Js => Blocks.cons (fun p_33 =>
+          .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+            (Arg.var rt, Arg.var p_33.fst, Arg.var bufR, Arg.var (BitVec.ofNat 64 rLen), ())
+            fun p => .ret (Arg.var p.fst, ())) Blocks.nil)
+        fun Js =>
+        .let_ ⟨OpCode.eq i64, (Arg.var (BitVec.ofNat 64 rLen), Arg.imm 0, ())⟩ fun p =>
+        .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 0, ()))
+          (.jump Js.fst (Arg.var (if aVal < 0 then 1#64 else 0#64), ()))) m := by
+  have htm := l2e_muldiv_tmod_facts aVal bVal
+  have hz_nat : z.natAbs = aVal.natAbs % bVal.natAbs := by rw [hz_t]; exact htm.1
+  apply wp_join_group (fun xs m' => xs = (if z < 0 then 1#64 else 0#64, ()) ∧ m' = m)
+  · intro _ xs m_j ⟨hxs, hm_eq⟩
+    subst m_j; rw [hxs]
+    have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
+        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+    apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
+      (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat]) rfl hz_max halloc hmR
+    intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
+    exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
+      (by framecalc)
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
+          have hz0 : ¬z < 0 := by
+            have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
+              by_cases hd : aVal.natAbs % bVal.natAbs = 0
+              · exact hd
+              · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
+            have : z.natAbs = 0 := by omega
+            omega
+          refine ⟨Prod.ext ?_ rfl, rfl⟩
+          simp [hz0]
+      · tactic =>
+          have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
+          have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
+            rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq; exact hr_ne hr_len_eq
+          have hneg_iff : z < 0 ↔ aVal < 0 := by rw [hz_t]; exact htm.2 hm_ne
+          refine ⟨Prod.ext ?_ rfl, rfl⟩
+          by_cases hzs : z < 0
+          · simp [hzs, hneg_iff.mp hzs]
+          · have : ¬aVal < 0 := fun ha => hzs (hneg_iff.mpr ha)
+            simp [hzs, this]
+
+private theorem muldiv_ediv_group_wp {Γ : Env}
+    (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
+    (hAddOne : Γ.Has "bn_add_one" bnAddOneSpec)
+    {Q : Post [i64]} {X : XPost} {rt bufB bufQ bufR bufOut : BitVec 64}
+    {na nb qLen rLen : Nat} {aVal bVal z : Int}
+    {st : RtC0State} {sB' sQ' sR' sOut : List (BitVec 64)} {objs : List LcnfObj}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hb_nz : bVal ≠ 0) (hz_eq : z = aVal.ediv bVal)
+    (hna_lt : na < 2 ^ 60) (hnb_lt : nb < 2 ^ 60) (hq_le : qLen ≤ na) (hr_le : rLen ≤ nb)
+    (hq_len_eq : qLen = limbLenNat (aVal.natAbs / bVal.natAbs))
+    (hr_len_eq : rLen = limbLenNat (aVal.natAbs % bVal.natAbs))
+    (hq_trim : trimLenLoop sQ' qLen = qLen)
+    (hq_val : limbsVal (sQ'.take qLen) = aVal.natAbs / bVal.natAbs)
+    (hsQ_len : sQ'.length = na) (hsR_len : sR'.length = nb)
+    (hsOut_le : max na nb + 2 ≤ sOut.length)
+    (hwf_b : st.Bounded48) (hz_max : limbLenNat z.natAbs ≤ mpzMaxLimbs)
+    (halloc : (z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) →
+      canAllocBytes st (16 + 8 * limbLenNat z.natAbs))
+    (hm : (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆
+      array64 bufOut sOut ⋆ lcnfHeap objs ⋆ F) m)
+    (hk : ∀ res st' objs' sQ'' sR'' sOut'' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
+      sQ''.length = na → sR''.length = nb → sOut''.length = sOut.length →
+      (rtC0Inv rt st' ⋆ array64 bufB sB' ⋆ array64 bufQ sQ'' ⋆ array64 bufR sR'' ⋆
+        array64 bufOut sOut'' ⋆ lcnfHeap objs' ⋆ F) m' →
+      Q (res, ()) m') :
+    wp Γ Q X
+      (.group (sig := [[]])
+        (fun _Js => Blocks.cons (fun _ =>
+          .group (sig := [[i64]])
+            (fun _Js_1 => Blocks.cons (fun p_35 =>
+              .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+                (Arg.var rt, Arg.var p_35.fst, Arg.var bufQ,
+                 Arg.var (BitVec.ofNat 64 qLen), ())
+                fun p => .ret (Arg.var p.fst, ())) Blocks.nil)
+            fun Js =>
+            .let_ ⟨OpCode.eq i64, (Arg.var (BitVec.ofNat 64 qLen), Arg.imm 0, ())⟩ fun p =>
+            .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 0, ()))
+              (.let_ ⟨OpCode.xor i64,
+                  (Arg.var (if aVal < 0 then 1#64 else 0#64),
+                   Arg.var (if bVal < 0 then 1#64 else 0#64), ())⟩ fun p =>
+              .jump Js.fst (Arg.var p.fst, ()))) Blocks.nil)
+        fun Js =>
+        .let_ ⟨OpCode.ne i64,
+            (Arg.var (if aVal < 0 then 1#64 else 0#64), Arg.imm 0, ())⟩ fun p_34 =>
+        .jnz (Arg.var p_34.fst)
+          (.let_ ⟨OpCode.ne i64, (Arg.var (BitVec.ofNat 64 rLen), Arg.imm 0, ())⟩ fun p_35 =>
+          .jnz (Arg.var p_35.fst)
+            (.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
+              (Arg.var bufQ, Arg.var (BitVec.ofNat 64 qLen), Arg.var bufOut, ())
+              fun p_36 =>
+              .let_ ⟨OpCode.xor i64,
+                  (Arg.var (if aVal < 0 then 1#64 else 0#64),
+                   Arg.var (if bVal < 0 then 1#64 else 0#64), ())⟩ fun p_37 =>
+              .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+                (Arg.var rt, Arg.var p_37.fst, Arg.var bufOut, Arg.var p_36.fst, ())
+                fun p => .ret (Arg.var p.fst, ()))
+            (.jump Js.fst ()))
+          (.jump Js.fst ())) m := by
+  have hed := l2e_muldiv_ediv_emod_facts aVal bVal hb_nz
+  apply wp_join_group (fun _ m' => (¬aVal < 0 ∨ aVal.natAbs % bVal.natAbs = 0) ∧ m' = m)
+  · intro _ _ m_j ⟨hcase, hm_eq⟩
+    subst m_j
+    have ⟨hed_t, _⟩ := hed.1 hcase
+    exact muldiv_tdiv_group_wp hIntFromLimbs hb_nz (hz_eq.trans hed_t) hna_lt hq_le hq_len_eq
+      hq_trim hq_val hsQ_len hsR_len hwf_b hz_max halloc hm hk
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have ha0 : aVal < 0 := by
+            have hne : (if aVal < 0 then 1#64 else 0#64) ≠ 0#64 := by
+              simpa using ‹¬(if aVal < 0 then 1#64 else 0#64) = 0›
+            by_cases h : aVal < 0
+            · exact h
+            · simp [h] at hne
+          have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
+          have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
+            rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq; exact hr_ne hr_len_eq
+          have ⟨hz_abs, hz_sign, _⟩ := hed.2 ⟨ha0, hm_ne⟩
+          rw [← hz_eq] at hz_abs hz_sign
+          have hq_bv : (BitVec.ofNat 64 qLen).toNat = qLen := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have hmA1 : (array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆
+              (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufR sR' ⋆
+               lcnfHeap objs ⋆ F)) m := by framecalc
+          apply l2e_bn_add_one_call_wp hAddOne (by omega) (by omega) (by omega) hmA1
+          intro sOut' m1 sum tn1 hsOut'_len htn_le hsOut'_val hm1
+          dsimp only [sum, tn1] at htn_le hsOut'_val ⊢
+          rw [hq_bv, hq_val, ← hz_abs] at htn_le hsOut'_val ⊢
+          let tn := limbLenNat z.natAbs
+          have htn_max : tn ≤ mpzMaxLimbs := hz_max
+          have htn_lt : tn < 2 ^ 60 := by unfold mpzMaxLimbs at htn_max; omega
+          have htrim : trimLenLoop sOut' tn = tn :=
+            l2e_trimLenLoop_of_le (by rw [hsOut'_len]; exact htn_le) (by rw [hsOut'_val])
+          have hneg_val : (Arg.var ((if aVal < 0 then 1#64 else 0#64) ^^^
+              (if bVal < 0 then 1#64 else 0#64)) : Arg Val i64).val =
+              if z < 0 then 1#64 else 0#64 := by
+            dsimp only [Arg.val]; rw [l2e_muldiv_xor_bits]
+            by_cases hneg : z < 0
+            · simp [hneg, hz_sign.mp hneg]
+            · have heq : (aVal < 0) = (bVal < 0) :=
+                Classical.byContradiction fun hne => hneg (hz_sign.mpr hne)
+              simp [hneg, heq]
+          have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
+              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by framecalc
+          sym =>
+            fsteps_nogrp
+            · tactic =>
+                apply muldiv_from_limbs_ret hIntFromLimbs htn_lt
+                  (by rw [hsOut'_len]; exact htn_le) rfl hwf_b htrim hsOut'_val
+                  hneg_val hz_max halloc hmOut
+                intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
+                exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
+                  hsQ_len hsR_len hsOut'_len (by framecalc)
+      · tactic =>
+          have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
+          have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
+            by_cases hd : aVal.natAbs % bVal.natAbs = 0
+            · exact hd
+            · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
+          exact ⟨Or.inr hmod0, rfl⟩
+      · tactic =>
+          have hna0 : ¬aVal < 0 := by
+            have heq0 : (if aVal < 0 then 1#64 else 0#64) = 0#64 := by simpa using hc
+            intro ha; simp [ha] at heq0
+          exact ⟨Or.inl hna0, rfl⟩
+
+private theorem muldiv_emod_group_wp {Γ : Env}
+    (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
+    (hSub : Γ.Has "bn_sub" bnSubSpec)
+    {Q : Post [i64]} {X : XPost} {rt bufB bufQ bufR bufOut : BitVec 64}
+    {na nb rLen : Nat} {aVal bVal z : Int}
+    {st : RtC0State} {sB' sQ' sR' sOut : List (BitVec 64)} {objs : List LcnfObj}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hb_nz : bVal ≠ 0) (hz_eq : z = aVal.emod bVal)
+    (hnb_lt : nb < 2 ^ 60) (hr_le : rLen ≤ nb)
+    (hr_len_eq : rLen = limbLenNat (aVal.natAbs % bVal.natAbs))
+    (hr_trim : trimLenLoop sR' rLen = rLen)
+    (hr_val : limbsVal (sR'.take rLen) = aVal.natAbs % bVal.natAbs)
+    (hsB_len : sB'.length = nb) (hsB_val : limbsVal sB' = bVal.natAbs)
+    (hsQ_len : sQ'.length = na) (hsR_len : sR'.length = nb)
+    (hsOut_le : max na nb + 2 ≤ sOut.length)
+    (hwf_b : st.Bounded48) (hz_max : limbLenNat z.natAbs ≤ mpzMaxLimbs)
+    (halloc : (z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) →
+      canAllocBytes st (16 + 8 * limbLenNat z.natAbs))
+    (hm : (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆
+      array64 bufOut sOut ⋆ lcnfHeap objs ⋆ F) m)
+    (hk : ∀ res st' objs' sQ'' sR'' sOut'' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
+      sQ''.length = na → sR''.length = nb → sOut''.length = sOut.length →
+      (rtC0Inv rt st' ⋆ array64 bufB sB' ⋆ array64 bufQ sQ'' ⋆ array64 bufR sR'' ⋆
+        array64 bufOut sOut'' ⋆ lcnfHeap objs' ⋆ F) m' →
+      Q (res, ()) m') :
+    wp Γ Q X
+      (.group (sig := [[]])
+        (fun _Js => Blocks.cons (fun _ =>
+          .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+            (Arg.var rt, Arg.imm 0, Arg.var bufR, Arg.var (BitVec.ofNat 64 rLen), ())
+            fun p => .ret (Arg.var p.fst, ())) Blocks.nil)
+        fun Js =>
+        .let_ ⟨OpCode.eq i64,
+            (Arg.var (if aVal < 0 then 1#64 else 0#64), Arg.imm 0, ())⟩ fun p_34 =>
+        .jnz (Arg.var p_34.fst) (.jump Js.fst ())
+          (.let_ ⟨OpCode.eq i64, (Arg.var (BitVec.ofNat 64 rLen), Arg.imm 0, ())⟩ fun p_35 =>
+          .jnz (Arg.var p_35.fst) (.jump Js.fst ())
+            (.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_sub"
+              (Arg.var bufB, Arg.var (BitVec.ofNat 64 nb),
+               Arg.var bufR, Arg.var (BitVec.ofNat 64 rLen), Arg.var bufOut, ())
+              fun p_36 =>
+              .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+                (Arg.var rt, Arg.imm 0, Arg.var bufOut, Arg.var p_36.fst, ())
+                fun p => .ret (Arg.var p.fst, ())))) m := by
+  have hed := l2e_muldiv_ediv_emod_facts aVal bVal hb_nz
+  apply wp_join_group (fun _ m' => (¬aVal < 0 ∨ aVal.natAbs % bVal.natAbs = 0) ∧ m' = m)
+  · intro _ _ m_j ⟨hcase, hm_eq⟩
+    subst m_j
+    have ⟨_, hem_t⟩ := hed.1 hcase
+    have hz_t : z = ((aVal.natAbs % bVal.natAbs : Nat) : Int) := hz_eq.trans hem_t
+    have hz_nat : z.natAbs = aVal.natAbs % bVal.natAbs := by rw [hz_t]; exact Int.natAbs_natCast _
+    have hz_nneg : ¬z < 0 := by rw [hz_t]; omega
+    have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
+        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+    apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
+      (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat])
+      (by dsimp only [Arg.val]; simp [hz_nneg])
+      hz_max halloc hmR
+    intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
+    exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
+      (by framecalc)
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have hna0 : ¬aVal < 0 := by
+            have heq0 : (if aVal < 0 then 1#64 else 0#64) = 0#64 := by simpa using hc
+            intro ha; simp [ha] at heq0
+          exact ⟨Or.inl hna0, rfl⟩
+      · tactic =>
+          have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
+          have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
+            by_cases hd : aVal.natAbs % bVal.natAbs = 0
+            · exact hd
+            · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
+          exact ⟨Or.inr hmod0, rfl⟩
+      · tactic =>
+          have ha0 : aVal < 0 := by
+            have hne : (if aVal < 0 then 1#64 else 0#64) ≠ 0#64 := by
+              simpa using ‹¬(if aVal < 0 then 1#64 else 0#64) = 0›
+            by_cases h : aVal < 0
+            · exact h
+            · simp [h] at hne
+          have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
+          have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
+            rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq; exact hr_ne hr_len_eq
+          have ⟨_, _, hem_val⟩ := hed.2 ⟨ha0, hm_ne⟩
+          have hz_t : z = ((bVal.natAbs - aVal.natAbs % bVal.natAbs : Nat) : Int) :=
+            hz_eq.trans hem_val
+          have hz_nat : z.natAbs = bVal.natAbs - aVal.natAbs % bVal.natAbs := by
+            rw [hz_t]; exact Int.natAbs_natCast _
+          have hz_nneg : ¬z < 0 := by rw [hz_t]; omega
+          have hlt_mod : aVal.natAbs % bVal.natAbs < bVal.natAbs :=
+            Nat.mod_lt _ (Int.natAbs_pos.mpr hb_nz)
+          have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have hr_bv : (BitVec.ofNat 64 rLen).toNat = rLen := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have htakeB : sB'.take nb = sB' := List.take_of_length_le (by omega)
+          have hle_sub : limbsVal (sR'.take (BitVec.ofNat 64 rLen).toNat) ≤
+              limbsVal (sB'.take (BitVec.ofNat 64 nb).toNat) := by
+            rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val]; omega
+          have hmS : (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆
+              (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆ F)) m := by framecalc
+          apply l2e_bn_sub_call_wp hSub (by omega) (by omega) (by omega) hle_sub hmS
+          intro sOut' m1 diff tn1 hsOut'_len htn_le hsOut'_val hm1
+          dsimp only [diff, tn1] at htn_le hsOut'_val ⊢
+          rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val, ← hz_nat] at htn_le hsOut'_val ⊢
+          let tn := limbLenNat z.natAbs
+          have htn_max : tn ≤ mpzMaxLimbs := hz_max
+          have htn_lt : tn < 2 ^ 60 := by unfold mpzMaxLimbs at htn_max; omega
+          have htrim : trimLenLoop sOut' tn = tn :=
+            l2e_trimLenLoop_of_le (by rw [hsOut'_len]; exact htn_le) (by rw [hsOut'_val])
+          have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
+              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by framecalc
+          apply muldiv_from_limbs_ret hIntFromLimbs htn_lt
+            (by rw [hsOut'_len]; exact htn_le) rfl hwf_b htrim hsOut'_val
+            (by dsimp only [Arg.val]; simp [hz_nneg])
+            hz_max halloc hmOut
+          intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
+          exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
+            hsQ_len hsR_len hsOut'_len (by framecalc)
+
 public theorem muldiv_divmod_post_wp {Γ : Env}
     (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
     (hAddOne : Γ.Has "bn_add_one" bnAddOneSpec)
@@ -610,227 +1010,21 @@ public theorem muldiv_divmod_post_wp {Γ : Env}
                     .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
                       (Arg.var rt, Arg.imm 0, Arg.var bufOut, Arg.var p_36.fst, ())
                       fun p => .ret (Arg.var p.fst, ()))))))) m := by
-  have htd := l2e_muldiv_tdiv_facts aVal bVal hb_nz
-  have htm := l2e_muldiv_tmod_facts aVal bVal
-  have hed := l2e_muldiv_ediv_emod_facts aVal bVal hb_nz
   sym =>
     fsteps_nogrp
     · tactic =>
         have hop14 : op.toNat = 14 := by rw [‹op = 14#64›]; decide
-        have hz_eq : intMulDivRes op.toNat aVal bVal = aVal.tdiv bVal := by
-          simp [intMulDivRes, hop14]
-        let z := intMulDivRes op.toNat aVal bVal
-        have hz_nat : z.natAbs = aVal.natAbs / bVal.natAbs := by
-          dsimp only [z]; rw [hz_eq]; exact htd.1
-        apply wp_join_group (fun xs m' =>
-          xs = (if z < 0 then 1#64 else 0#64, ()) ∧ m' = m)
-        · intro _ xs m_j ⟨hxs, hm_eq⟩
-          subst m_j; rw [hxs]
-          have hmQ : (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆
-              (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆ F)) m := by
-            framecalc
-          apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
-            (by rw [hq_len_eq, hz_nat]) hwf_b hq_trim (by rw [hq_val, hz_nat]) rfl
-            hz_max halloc hmQ
-          intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-          exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-            (by framecalc)
-        · intro _ _
-          sym =>
-            fsteps_nogrp
-            · tactic =>
-                have hq0 : qLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                have hz0 : ¬z < 0 := by
-                  have hdiv0 : aVal.natAbs / bVal.natAbs = 0 := by
-                    by_cases hd : aVal.natAbs / bVal.natAbs = 0
-                    · exact hd
-                    · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
-                  have : z.natAbs = 0 := by omega
-                  omega
-                refine ⟨Prod.ext ?_ rfl, rfl⟩
-                simp [hz0]
-            · tactic =>
-                have hq_ne : qLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 qLen = 0› (by simp [h0])
-                have hd_ne : aVal.natAbs / bVal.natAbs ≠ 0 := fun h0 => by
-                  rw [h0] at hq_len_eq; simp [limbLenNat] at hq_len_eq
-                  exact hq_ne hq_len_eq
-                have hneg_iff : z < 0 ↔ ¬(aVal < 0) = (bVal < 0) := by
-                  dsimp only [z]; rw [hz_eq]; exact htd.2 hd_ne
-                refine ⟨Prod.ext ?_ rfl, rfl⟩
-                rw [l2e_muldiv_xor_bits]
-                by_cases hzs : z < 0
-                · have hne : (aVal < 0) ≠ (bVal < 0) := hneg_iff.mp hzs
-                  simp [hzs, hne]
-                · have heq : (aVal < 0) = (bVal < 0) :=
-                    Classical.byContradiction fun hne => hzs (hneg_iff.mpr hne)
-                  simp [hzs, heq]
+        exact muldiv_tdiv_group_wp hIntFromLimbs hb_nz (by simp [intMulDivRes, hop14]) hna_lt hq_le
+          hq_len_eq hq_trim hq_val hsQ_len hsR_len hwf_b hz_max halloc hm hk
     · tactic =>
         have hop15 : op.toNat = 15 := by rw [‹op = 15#64›]; decide
-        have hz_eq : intMulDivRes op.toNat aVal bVal = aVal.tmod bVal := by
-          simp [intMulDivRes, hop15]
-        let z := intMulDivRes op.toNat aVal bVal
-        have hz_nat : z.natAbs = aVal.natAbs % bVal.natAbs := by
-          dsimp only [z]; rw [hz_eq]; exact htm.1
-        apply wp_join_group (fun xs m' =>
-          xs = (if z < 0 then 1#64 else 0#64, ()) ∧ m' = m)
-        · intro _ xs m_j ⟨hxs, hm_eq⟩
-          subst m_j; rw [hxs]
-          have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
-              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by
-            framecalc
-          apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
-            (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat]) rfl
-            hz_max halloc hmR
-          intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-          exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-            (by framecalc)
-        · intro _ _
-          sym =>
-            fsteps_nogrp
-            · tactic =>
-                have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                have hz0 : ¬z < 0 := by
-                  have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
-                    by_cases hd : aVal.natAbs % bVal.natAbs = 0
-                    · exact hd
-                    · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
-                  have : z.natAbs = 0 := by omega
-                  omega
-                refine ⟨Prod.ext ?_ rfl, rfl⟩
-                simp [hz0]
-            · tactic =>
-                have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
-                have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
-                  rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq
-                  exact hr_ne hr_len_eq
-                have hneg_iff : z < 0 ↔ aVal < 0 := by
-                  dsimp only [z]; rw [hz_eq]; exact htm.2 hm_ne
-                refine ⟨Prod.ext ?_ rfl, rfl⟩
-                by_cases hzs : z < 0
-                · simp [hzs, hneg_iff.mp hzs]
-                · have : ¬aVal < 0 := fun ha => hzs (hneg_iff.mpr ha)
-                  simp [hzs, this]
+        exact muldiv_tmod_group_wp hIntFromLimbs (by simp [intMulDivRes, hop15]) hnb_lt hr_le
+          hr_len_eq hr_trim hr_val hsQ_len hsR_len hwf_b hz_max halloc hm hk
     · tactic =>
         have hop7 : op.toNat = 7 := by rw [‹op = 7#64›]; decide
-        have hz_eq : intMulDivRes op.toNat aVal bVal = aVal.ediv bVal := by
-          simp [intMulDivRes, hop7]
-        apply wp_join_group (fun _ m' =>
-          (¬aVal < 0 ∨ aVal.natAbs % bVal.natAbs = 0) ∧ m' = m)
-        · intro _ _ m_j ⟨hcase, hm_eq⟩
-          subst m_j
-          have ⟨hed_t, _⟩ := hed.1 hcase
-          have hz_t : intMulDivRes op.toNat aVal bVal = aVal.tdiv bVal := by
-            rw [hz_eq, hed_t]
-          let z := intMulDivRes op.toNat aVal bVal
-          have hz_nat : z.natAbs = aVal.natAbs / bVal.natAbs := by
-            dsimp only [z]; rw [hz_t]; exact htd.1
-          apply wp_join_group (fun xs m' =>
-            xs = (if z < 0 then 1#64 else 0#64, ()) ∧ m' = m)
-          · intro _ xs m_j2 ⟨hxs, hm_eq2⟩
-            subst m_j2; rw [hxs]
-            have hmQ : (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆
-                (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆ F)) m := by
-              framecalc
-            apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
-              (by rw [hq_len_eq, hz_nat]) hwf_b hq_trim (by rw [hq_val, hz_nat]) rfl
-              hz_max halloc hmQ
-            intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-            exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-              (by framecalc)
-          · intro _ _
-            sym =>
-              fsteps_nogrp
-              · tactic =>
-                  have hq0 : qLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                  have hz0 : ¬z < 0 := by
-                    have hdiv0 : aVal.natAbs / bVal.natAbs = 0 := by
-                      by_cases hd : aVal.natAbs / bVal.natAbs = 0
-                      · exact hd
-                      · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
-                    have : z.natAbs = 0 := by omega
-                    omega
-                  refine ⟨Prod.ext ?_ rfl, rfl⟩
-                  simp [hz0]
-              · tactic =>
-                  have hq_ne : qLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 qLen = 0› (by simp [h0])
-                  have hd_ne : aVal.natAbs / bVal.natAbs ≠ 0 := fun h0 => by
-                    rw [h0] at hq_len_eq; simp [limbLenNat] at hq_len_eq
-                    exact hq_ne hq_len_eq
-                  have hneg_iff : z < 0 ↔ ¬(aVal < 0) = (bVal < 0) := by
-                    dsimp only [z]; rw [hz_t]; exact htd.2 hd_ne
-                  refine ⟨Prod.ext ?_ rfl, rfl⟩
-                  rw [l2e_muldiv_xor_bits]
-                  by_cases hzs : z < 0
-                  · have hne : (aVal < 0) ≠ (bVal < 0) := hneg_iff.mp hzs
-                    simp [hzs, hne]
-                  · have heq : (aVal < 0) = (bVal < 0) :=
-                      Classical.byContradiction fun hne => hzs (hneg_iff.mpr hne)
-                    simp [hzs, heq]
-        · intro _ _
-          sym =>
-            fsteps_nogrp
-            · tactic =>
-                have ha0 : aVal < 0 := by
-                  have hne : (if aVal < 0 then 1#64 else 0#64) ≠ 0#64 := by
-                    simpa using ‹¬(if aVal < 0 then 1#64 else 0#64) = 0›
-                  by_cases h : aVal < 0
-                  · exact h
-                  · simp [h] at hne
-                have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
-                have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
-                  rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq
-                  exact hr_ne hr_len_eq
-                have ⟨hz_abs, hz_sign, _⟩ := hed.2 ⟨ha0, hm_ne⟩
-                rw [← hz_eq] at hz_abs hz_sign
-                have hq_bv : (BitVec.ofNat 64 qLen).toNat = qLen := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                have hmA1 : (array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆
-                    (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufR sR' ⋆
-                     lcnfHeap objs ⋆ F)) m := by
-                  framecalc
-                apply l2e_bn_add_one_call_wp hAddOne (by omega) (by omega) (by omega) hmA1
-                intro sOut' m1 sum tn1 hsOut'_len htn_le hsOut'_val hm1
-                dsimp only [sum, tn1] at htn_le hsOut'_val ⊢
-                rw [hq_bv, hq_val, ← hz_abs] at htn_le hsOut'_val ⊢
-                let z := intMulDivRes op.toNat aVal bVal
-                let tn := limbLenNat z.natAbs
-                have htn_max : tn ≤ mpzMaxLimbs := hz_max
-                have htn_lt : tn < 2 ^ 60 := by unfold mpzMaxLimbs at htn_max; omega
-                have htrim : trimLenLoop sOut' tn = tn :=
-                  l2e_trimLenLoop_of_le (by rw [hsOut'_len]; exact htn_le) (by rw [hsOut'_val])
-                have hneg_val : (Arg.var ((if aVal < 0 then 1#64 else 0#64) ^^^
-                    (if bVal < 0 then 1#64 else 0#64)) : Arg Val i64).val =
-                    if z < 0 then 1#64 else 0#64 := by
-                  dsimp only [Arg.val]; rw [l2e_muldiv_xor_bits]
-                  by_cases hneg : z < 0
-                  · simp [hneg, hz_sign.mp hneg]
-                  · have heq : (aVal < 0) = (bVal < 0) :=
-                      Classical.byContradiction fun hne => hneg (hz_sign.mpr hne)
-                    simp [hneg, heq]
-                have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
-                    (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by
-                  framecalc
-                sym =>
-                  fsteps_nogrp
-                  · tactic =>
-                      apply muldiv_from_limbs_ret hIntFromLimbs htn_lt
-                        (by rw [hsOut'_len]; exact htn_le) rfl hwf_b htrim hsOut'_val
-                        hneg_val hz_max halloc hmOut
-                      intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-                      exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
-                        hsQ_len hsR_len hsOut'_len (by framecalc)
-            · tactic =>
-                have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
-                  by_cases hd : aVal.natAbs % bVal.natAbs = 0
-                  · exact hd
-                  · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
-                exact ⟨Or.inr hmod0, rfl⟩
-            · tactic =>
-                have hna0 : ¬aVal < 0 := by
-                  have heq0 : (if aVal < 0 then 1#64 else 0#64) = 0#64 := by simpa using hc
-                  intro ha; simp [ha] at heq0
-                exact ⟨Or.inl hna0, rfl⟩
+        exact muldiv_ediv_group_wp hIntFromLimbs hAddOne hb_nz (by simp [intMulDivRes, hop7])
+          hna_lt hnb_lt hq_le hr_le hq_len_eq hr_len_eq hq_trim hq_val hsQ_len hsR_len hsOut_le
+          hwf_b hz_max halloc hm hk
     · tactic =>
         have hne14 : op ≠ 14#64 := ‹_›
         have hne15 : op ≠ 15#64 := ‹_›
@@ -844,103 +1038,8 @@ public theorem muldiv_divmod_post_wp {Γ : Env}
           · rfl
           · exact absurd rfl hne14
           · exact absurd rfl hne15
-        have hz_eq : intMulDivRes op.toNat aVal bVal = aVal.emod bVal := by
-          simp [intMulDivRes, hop8]
-        apply wp_join_group (fun _ m' =>
-          (¬aVal < 0 ∨ aVal.natAbs % bVal.natAbs = 0) ∧ m' = m)
-        · intro _ _ m_j ⟨hcase, hm_eq⟩
-          subst m_j
-          have ⟨_, hem_t⟩ := hed.1 hcase
-          have hz_t : intMulDivRes op.toNat aVal bVal =
-              ((aVal.natAbs % bVal.natAbs : Nat) : Int) := by
-            rw [hz_eq, hem_t]
-          let z := intMulDivRes op.toNat aVal bVal
-          have hz_nat : z.natAbs = aVal.natAbs % bVal.natAbs := by
-            dsimp only [z]; rw [hz_t]; exact Int.natAbs_natCast _
-          have hz_nneg : ¬z < 0 := by dsimp only [z]; rw [hz_t]; omega
-          have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
-              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by
-            framecalc
-          apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
-            (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat])
-            (by
-              dsimp only [Arg.val]; split
-              · rename_i hlt; exact False.elim (hz_nneg hlt)
-              · rfl)
-            hz_max halloc hmR
-          intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-          exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-            (by framecalc)
-        · intro _ _
-          sym =>
-            fsteps_nogrp
-            · tactic =>
-                have hna0 : ¬aVal < 0 := by
-                  have heq0 : (if aVal < 0 then 1#64 else 0#64) = 0#64 := by simpa using hc
-                  intro ha; simp [ha] at heq0
-                exact ⟨Or.inl hna0, rfl⟩
-            · tactic =>
-                have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
-                  by_cases hd : aVal.natAbs % bVal.natAbs = 0
-                  · exact hd
-                  · have := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hd); omega
-                exact ⟨Or.inr hmod0, rfl⟩
-            · tactic =>
-                have ha0 : aVal < 0 := by
-                  have hne : (if aVal < 0 then 1#64 else 0#64) ≠ 0#64 := by
-                    simpa using ‹¬(if aVal < 0 then 1#64 else 0#64) = 0›
-                  by_cases h : aVal < 0
-                  · exact h
-                  · simp [h] at hne
-                have hr_ne : rLen ≠ 0 := fun h0 => ‹¬BitVec.ofNat 64 rLen = 0› (by simp [h0])
-                have hm_ne : aVal.natAbs % bVal.natAbs ≠ 0 := fun h0 => by
-                  rw [h0] at hr_len_eq; simp [limbLenNat] at hr_len_eq
-                  exact hr_ne hr_len_eq
-                have ⟨_, _, hem_val⟩ := hed.2 ⟨ha0, hm_ne⟩
-                have hz_t : intMulDivRes op.toNat aVal bVal =
-                    ((bVal.natAbs - aVal.natAbs % bVal.natAbs : Nat) : Int) := by
-                  rw [hz_eq, hem_val]
-                let z := intMulDivRes op.toNat aVal bVal
-                have hz_nat : z.natAbs = bVal.natAbs - aVal.natAbs % bVal.natAbs := by
-                  dsimp only [z]; rw [hz_t]; exact Int.natAbs_natCast _
-                have hz_nneg : ¬z < 0 := by dsimp only [z]; rw [hz_t]; omega
-                have hlt_mod : aVal.natAbs % bVal.natAbs < bVal.natAbs :=
-                  Nat.mod_lt _ (Int.natAbs_pos.mpr hb_nz)
-                have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                have hr_bv : (BitVec.ofNat 64 rLen).toNat = rLen := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                have htakeB : sB'.take nb = sB' := List.take_of_length_le (by omega)
-                have hle_sub : limbsVal (sR'.take (BitVec.ofNat 64 rLen).toNat) ≤
-                    limbsVal (sB'.take (BitVec.ofNat 64 nb).toNat) := by
-                  rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val]
-                  omega
-                have hmS : (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆
-                    (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆ F)) m := by
-                  framecalc
-                apply l2e_bn_sub_call_wp hSub (by omega) (by omega) (by omega) hle_sub hmS
-                intro sOut' m1 diff tn1 hsOut'_len htn_le hsOut'_val hm1
-                dsimp only [diff, tn1] at htn_le hsOut'_val ⊢
-                rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val,
-                  ← hz_nat] at htn_le hsOut'_val ⊢
-                let tn := limbLenNat z.natAbs
-                have htn_max : tn ≤ mpzMaxLimbs := hz_max
-                have htn_lt : tn < 2 ^ 60 := by unfold mpzMaxLimbs at htn_max; omega
-                have htrim : trimLenLoop sOut' tn = tn :=
-                  l2e_trimLenLoop_of_le (by rw [hsOut'_len]; exact htn_le) (by rw [hsOut'_val])
-                have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
-                    (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by
-                  framecalc
-                apply muldiv_from_limbs_ret hIntFromLimbs htn_lt
-                  (by rw [hsOut'_len]; exact htn_le) rfl hwf_b htrim hsOut'_val
-                  (by
-                    dsimp only [Arg.val]; split
-                    · rename_i hlt; exact False.elim (hz_nneg hlt)
-                    · rfl)
-                  hz_max halloc hmOut
-                intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
-                exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
-                  hsQ_len hsR_len hsOut'_len (by framecalc)
+        exact muldiv_emod_group_wp hIntFromLimbs hSub hb_nz (by simp [intMulDivRes, hop8])
+          hnb_lt hr_le hr_len_eq hr_trim hr_val hsB_len hsB_val hsQ_len hsR_len hsOut_le
+          hwf_b hz_max halloc hm hk
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
