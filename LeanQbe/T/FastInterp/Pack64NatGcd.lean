@@ -35,10 +35,10 @@ public structure CanonClosureFn where
   | .call c ab rb => .call (fnMap.getD c.toNat c) ab rb
   | ins => relocInstr entry ins
 
-/-- Canonical 0-based closure fn 0: `bn_nat_gcd` (`390` ops, `24` slots). -/
-@[expose] public def bnNatGcdCanon0 : Array Instr :=
+/-- Chunked canonical 0-based closure fn 0 (`bn_nat_gcd`, `390` ops across `≤ 81`-op chunks). -/
+@[expose] public def bnNatGcdCanon0Chunks : Array (Array Instr) :=
   let m64 : UInt64 := 0xffffffffffffffff
-  #[
+  #[#[
     .jtst 1 1 4, .ld8d 3 1 8 m64, .lshrI 3 3 32, .jmp 9, .lshrI 3 1 1, .cmpI 0 3 3 0 0,
     .movI 23 1, .movI 22 0, .select 3 3 22 23, .jtst 2 1 13, .ld8d 4 2 8 m64, .lshrI 4 4 32,
     .jmp 18, .lshrI 4 2 1, .cmpI 0 4 4 0 0, .movI 23 1, .movI 22 0, .select 4 4 22 23,
@@ -50,7 +50,8 @@ public structure CanonClosureFn where
     .cmpI 6 1 1 0 0, .select 11 1 15 13, .select 3 1 13 15, .select 10 1 6 12, .select 14 1 12 6,
     .jneI 3 0 56, .mov 9 0, .call 3 9 0, .ret 0, .jeqI 3 1 80, .mov 13 11, .mov 15 10, .mov 8 4,
     .subI 1 13 1 m64, .shlI 21 1 3 m64, .addM 1 15 21 m64, .ld8 1 1 m64, .clz 2 1 0, .jeqI 2 0 96,
-    .movI 4 64, .subM 4 4 2 m64, .shlM 1 1 2 64 m64, .subI 5 13 2 m64, .shlI 5 5 3 m64,
+    .movI 4 64, .subM 4 4 2 m64, .shlM 1 1 2 64 m64, .subI 5 13 2 m64, .shlI 5 5 3 m64
+  ], #[
     .addM 6 15 5 m64, .ld8 6 6 m64, .lshr 6 6 4 64, .or 1 1 6, .jeq 3 13 88, .addI 2 3 1 m64,
     .jeq 2 13 82, .movI 2 0, .jmp 101, .mov 8 14, .jmp 328, .subI 2 3 1 m64, .shlI 2 2 3 m64,
     .addM 2 14 2 m64, .ld8 2 2 m64, .lshr 2 2 4 64, .jmp 101, .addM 6 14 21 m64, .ld8 6 6 m64,
@@ -62,7 +63,8 @@ public structure CanonClosureFn where
     .mulM 7 12 2 m64, .addM 10 6 7 m64, .mulM 6 12 5 m64, .subM 4 4 6 m64, .juge 10 4 168,
     .jult 5 1 162, .subM 6 4 10 m64, .addM 7 4 11 m64, .addM 12 5 2 m64, .udiv 6 12 6,
     .subM 12 5 1 m64, .udiv 7 12 7, .jne 6 7 156, .jeqI 6 0 150, .mulM 7 6 11 m64,
-    .addM 1 1 7 m64, .mulM 7 6 10 m64, .addM 2 2 7 m64, .mulM 6 6 4 m64, .subM 5 5 6 m64,
+    .addM 1 1 7 m64, .mulM 7 6 10 m64, .addM 2 2 7 m64, .mulM 6 6 4 m64, .subM 5 5 6 m64
+  ], #[
     .mov 7 11, .mov 6 10, .jmp 107, .movI 4 1, .jmp 173, .movI 4 1, .jmp 173, .movI 4 1, .jmp 173,
     .movI 4 1, .jmp 173, .mov 7 1, .mov 6 2, .mov 1 11, .mov 2 10, .movI 4 0, .jmp 173, .mov 7 1,
     .mov 6 2, .mov 1 11, .mov 2 10, .movI 4 0, .jmp 173, .mov 7 1, .mov 6 2, .mov 1 11, .mov 2 10,
@@ -74,7 +76,8 @@ public structure CanonClosureFn where
     .shlI 2 1 3 m64, .addM 2 12 2 m64, .ld8 2 2 m64, .umulw 3 7 3 19 64 m64, .movI 22 0,
     .addc 3 5 3 5 22 64 m64, .addc 5 7 7 22 5 64 m64, .umulw 7 2 2 20 64 m64,
     .addc 7 6 7 6 22 64 m64, .addc 6 2 2 22 6 64 m64, .subb 2 4 3 7 4 m64, .shlI 3 1 3 m64,
-    .addM 3 9 3 m64, .st8 2 3, .incjlt 1 13 187, .jeqI 13 0 240, .movI 4 0, .movI 1 0, .movI 5 0,
+    .addM 3 9 3 m64, .st8 2 3, .incjlt 1 13 187, .jeqI 13 0 240, .movI 4 0, .movI 1 0, .movI 5 0
+  ], #[
     .movI 6 0, .jult 1 11 219, .movI 2 0, .jmp 222, .shlI 2 1 3 m64, .addM 2 10 2 m64,
     .ld8 2 2 m64, .jult 1 16 225, .movI 3 0, .jmp 228, .shlI 3 1 3 m64, .addM 3 12 3 m64,
     .ld8 3 3 m64, .umulw 3 7 3 18 64 m64, .movI 22 0, .addc 3 5 3 5 22 64 m64,
@@ -86,7 +89,8 @@ public structure CanonClosureFn where
     .ld8 1 1 m64, .jneI 1 0 242, .jmp 252, .mov 3 13, .jmp 242, .addM 1 8 21 m64, .ld8 1 1 m64,
     .jneI 1 0 272, .mov 1 13, .subI 1 1 1 m64, .jneI 1 0 277, .mov 2 9, .mov 9 15, .mov 4 14,
     .jmp 314, .mov 1 13, .mov 2 9, .mov 9 15, .mov 4 14, .jmp 314, .subI 2 1 1 m64,
-    .shlI 2 2 3 m64, .addM 2 8 2 m64, .ld8 2 2 m64, .jeqI 2 0 266, .mov 2 9, .mov 9 15, .mov 4 14,
+    .shlI 2 2 3 m64, .addM 2 8 2 m64, .ld8 2 2 m64, .jeqI 2 0 266, .mov 2 9, .mov 9 15, .mov 4 14
+  ], #[
     .jmp 314, .mov 16 13, .mov 17 14, .mov 18 3, .mov 19 9, .mov 20 8, .call 4 15 0,
     .subI 1 3 1 m64, .shlI 1 1 3 m64, .addM 1 8 1 m64, .ld8 1 1 m64, .jneI 1 0 303, .mov 1 3,
     .subI 1 1 1 m64, .jneI 1 0 307, .mov 2 14, .mov 4 15, .jmp 314, .mov 1 3, .mov 2 14,
@@ -98,12 +102,17 @@ public structure CanonClosureFn where
     .movI 11 1, .call 3 9 0, .ret 0, .ctz 4 1 64, .ctz 3 2 64, .cmp 2 5 4 3 0, .select 5 5 4 3,
     .lshr 1 1 4 64, .lshr 2 2 3 64, .jne 1 2 357, .shlM 1 1 5 64 m64, .st8 1 10, .mov 9 0,
     .movI 11 1, .call 3 9 0, .ret 0, .cmp 2 3 1 2 0, .select 4 3 2 1, .select 2 3 1 2,
-    .subM 1 4 2 m64, .ctz 3 1 64, .lshr 1 1 3 64, .jne 1 2 357, .shlM 1 1 5 64 m64, .jmp 352,
+    .subM 1 4 2 m64, .ctz 3 1 64, .lshr 1 1 3 64, .jne 1 2 357, .shlM 1 1 5 64 m64, .jmp 352
+  ], #[
     .trap, .trap, .ld8d 2 0 33672 m64, .ld8d 4 0 33680 m64, .jeqI 2 0 377, .jult 4 3 376,
     .call 1 1 3, .mov 1 0, .call 3 1 0, .ret 0, .trap, .trap, .ld8d 3 0 33672 m64,
     .ld8d 1 0 33680 m64, .jeqI 3 0 387, .jult 1 4 386, .call 1 2 4, .mov 2 0, .call 3 2 0, .ret 0,
     .trap, .trap, .trap, .trap
-  ]
+  ]]
+
+/-- Canonical 0-based closure fn 0: `bn_nat_gcd` (`390` ops, `24` slots). -/
+@[expose] public def bnNatGcdCanon0 : Array Instr :=
+  bnNatGcdCanon0Chunks.flatten
 
 /-- Canonical 0-based closure fn 1: `bn_load_nat` (`21` ops, `6` slots). -/
 @[expose] public def bnNatGcdCanon1 : Array Instr :=
@@ -142,10 +151,10 @@ public structure CanonClosureFn where
     .ret 5, .movI 7 1, .ret 7
   ]
 
-/-- Canonical 0-based closure fn 4: `bn_divmod` (`439` ops, `31` slots). -/
-@[expose] public def bnNatGcdCanon4 : Array Instr :=
+/-- Chunked canonical 0-based closure fn 4 (`bn_divmod`, `439` ops across `≤ 79`-op chunks). -/
+@[expose] public def bnNatGcdCanon4Chunks : Array (Array Instr) :=
   let m64 : UInt64 := 0xffffffffffffffff
-  #[
+  #[#[
     .jeqI 1 0 438, .jeqI 3 0 437, .jult 1 3 416, .jneI 1 1 12, .jneI 3 1 12, .ld8 0 0 m64,
     .ld8 1 2 m64, .udiv 2 0 1, .st8 2 4, .urem 0 0 1, .st8 0 5, .ret 0, .subI 6 3 1 m64,
     .shlI 27 6 3 m64, .addM 6 2 27 m64, .ld8 19 6 m64, .clz 22 19 0, .jne 1 3 54, .jnz 22 54,
@@ -159,7 +168,8 @@ public structure CanonClosureFn where
     .movI 30 64, .subM 8 30 22 m64, .lshr 7 7 8 64, .or 19 6 7, .jmp 67, .shlM 19 19 22 64 m64,
     .cmpI 5 6 19 18446744069414584320 0, .jnz 6 161, .lshrI 6 19 32, .addI 6 6 1 m64,
     .movI 29 m64, .udiv 6 29 6, .subI 6 6 4294967296 m64, .shlI 6 6 32 m64,
-    .umulw 8 7 6 19 64 m64, .addM 7 7 19 m64, .subM 7 29 7 m64, .umulw 9 8 7 6 64 m64,
+    .umulw 8 7 6 19 64 m64, .addM 7 7 19 m64, .subM 7 29 7 m64, .umulw 9 8 7 6 64 m64
+  ], #[
     .addM 6 6 7 m64, .addM 6 6 8 m64, .umulw 8 7 6 19 64 m64, .addM 7 7 19 m64, .subM 7 29 7 m64,
     .umulw 9 8 7 6 64 m64, .addM 6 6 7 m64, .addM 23 6 8 m64, .umulw 6 7 23 19 64 m64, .movI 28 0,
     .addc 7 8 7 19 28 64 m64, .jnz 8 414, .movI 29 m64, .subM 7 29 7 m64, .subM 6 29 6 m64,
@@ -172,7 +182,8 @@ public structure CanonClosureFn where
     .addM 6 5 2 m64, .addM 2 4 2 m64, .ld8 2 2 m64, .lshr 2 2 22 64, .addI 0 0 1 m64,
     .shlI 8 0 3 m64, .addM 8 4 8 m64, .ld8 8 8 m64, .shlM 8 8 9 64 m64, .or 2 2 8, .st8 2 6,
     .addI 2 0 1 m64, .jult 2 3 128, .addM 0 5 27 m64, .addM 2 4 27 m64, .ld8 2 2 m64,
-    .lshr 2 2 22 64, .st8 2 0, .jeqI 26 0 158, .movI 0 0, .addI 2 0 1 m64, .shlI 2 2 3 m64,
+    .lshr 2 2 22 64, .st8 2 0, .jeqI 26 0 158, .movI 0 0, .addI 2 0 1 m64, .shlI 2 2 3 m64
+  ], #[
     .addM 2 4 2 m64, .addM 5 3 0 m64, .shlI 5 5 3 m64, .addM 5 4 5 m64, .ld8 5 5 m64, .st8 5 2,
     .incjlt 0 26 149, .st8 7 4, .jult 21 1 335, .ret 0, .cmpI 0 6 19 18446744069414584320 0,
     .negM 7 19 m64, .movI 8 4294967297, .select 23 6 8 7, .jmp 87, .movI 6 0, .movI 18 0,
@@ -186,7 +197,8 @@ public structure CanonClosureFn where
     .addc 0 8 0 18 8 64 m64, .addI 0 0 1 m64, .mulM 8 0 19 m64, .subM 2 2 8 m64, .cmp 4 8 2 7 0,
     .subI 7 0 1 m64, .addM 9 2 19 m64, .select 7 8 7 0, .select 0 8 9 2, .cmp 5 2 0 19 0,
     .addI 9 7 1 m64, .subM 8 0 19 m64, .select 7 2 9 7, .select 0 2 8 0, .subI 2 6 2 m64,
-    .shlI 2 2 3 m64, .addM 2 4 2 m64, .ld8 2 2 m64, .umulw 8 6 7 25 64 m64, .jult 0 6 230,
+    .shlI 2 2 3 m64, .addM 2 4 2 m64, .ld8 2 2 m64, .umulw 8 6 7 25 64 m64, .jult 0 6 230
+  ], #[
     .jne 6 0 242, .juge 2 8 242, .subI 7 7 1 m64, .addM 0 0 19 m64, .jult 0 19 242,
     .umulw 8 6 7 25 64 m64, .jult 0 6 239, .jne 6 0 242, .juge 2 8 242, .subI 7 7 1 m64, .jmp 242,
     .subI 7 7 1 m64, .jmp 242, .movI 7 m64, .shlI 0 20 3 m64, .addM 6 4 0 m64, .cmpI 5 0 3 4 0,
@@ -200,7 +212,8 @@ public structure CanonClosureFn where
     .ld8 14 14 m64, .umulw 15 14 14 7 64 m64, .addc 13 15 15 10 13 64 m64, .addI 10 0 3 m64,
     .shlI 10 10 3 m64, .addM 16 5 10 m64, .ld8 16 16 m64, .umulw 17 16 16 7 64 m64,
     .addc 14 15 17 14 15 64 m64, .addc 15 16 16 28 15 64 m64, .addM 8 6 8 m64, .ld8 16 8 m64,
-    .subb 16 11 16 11 28 m64, .st8 16 8, .addM 2 6 2 m64, .ld8 8 2 m64, .subb 11 8 8 12 11 m64,
+    .subb 16 11 16 11 28 m64, .st8 16 8, .addM 2 6 2 m64, .ld8 8 2 m64, .subb 11 8 8 12 11 m64
+  ], #[
     .st8 11 2, .addM 2 6 9 m64, .ld8 9 2 m64, .subb 9 8 9 13 8 m64, .st8 9 2, .addM 2 6 10 m64,
     .ld8 9 2 m64, .subb 9 8 9 14 8 m64, .st8 9 2, .addc 2 8 15 28 8 64 m64, .addI 0 0 4 m64,
     .addI 8 0 4 m64, .juge 3 8 268, .jmp 248, .shlI 8 0 3 m64, .addM 9 5 8 m64, .ld8 9 9 m64,
@@ -214,7 +227,8 @@ public structure CanonClosureFn where
     .shlM 7 3 22 64 m64, .jneI 1 0 356, .movI 3 0, .jmp 361, .subI 3 1 1 m64, .shlI 3 3 3 m64,
     .addM 3 0 3 m64, .ld8 3 3 m64, .lshr 3 3 10 64, .or 3 7 3, .umulw 7 8 23 2 64 m64,
     .addc 7 9 7 3 28 64 m64, .addc 2 8 8 2 9 64 m64, .addI 2 2 1 m64, .mulM 8 2 19 m64,
-    .subM 3 3 8 m64, .cmp 4 8 3 7 0, .subI 7 2 1 m64, .addM 9 3 19 m64, .select 7 8 7 2,
+    .subM 3 3 8 m64, .cmp 4 8 3 7 0, .subI 7 2 1 m64, .addM 9 3 19 m64, .select 7 8 7 2
+  ], #[
     .select 2 8 9 3, .cmp 5 3 2 19 0, .addI 9 7 1 m64, .subM 8 2 19 m64, .select 7 3 9 7,
     .select 2 3 8 2, .addM 3 4 6 m64, .st8 7 3, .jneI 1 0 348, .lshr 0 2 22 64, .st8 0 5, .ret 0,
     .movI 2 0, .subI 1 1 1 m64, .shlI 6 1 3 m64, .addM 3 0 6 m64, .ld8 3 3 m64,
@@ -227,7 +241,11 @@ public structure CanonClosureFn where
     .addM 8 0 6 m64, .ld8 8 8 m64, .st8 8 7, .addM 6 4 6 m64, .movI 28 0, .st8 28 6,
     .incjlt 2 1 421, .jmp 418, .shlI 0 2 3 m64, .addM 0 5 0 m64, .movI 28 0, .st8 28 0,
     .incjlt 2 3 431, .ret 0, .ret 0, .ret 0
-  ]
+  ]]
+
+/-- Canonical 0-based closure fn 4: `bn_divmod` (`439` ops, `31` slots). -/
+@[expose] public def bnNatGcdCanon4 : Array Instr :=
+  bnNatGcdCanon4Chunks.flatten
 
 /-- Canonical 0-based closure fn 5: `lcnf_nat_alloc` (`29` ops, `5` slots). -/
 @[expose] public def bnNatGcdCanon5 : Array Instr :=
@@ -334,14 +352,84 @@ public theorem checkCodeSegRelocCall_sound {code seg : Array Instr} {entry : UIn
       checkCodeSegRelocCall P.code info.entry fnMap cf.code
   | _, _ => false
 
-set_option maxRecDepth 2048 in
+private theorem array_flatten_all {α : Type} (xs : Array (Array α)) (p : α → Bool) :
+    xs.flatten.toList.all p = xs.toList.all (fun a => a.toList.all p) := by
+  rw [Array.toList_flatten, List.all_flatten]
+  simp [List.all_map, Function.comp_def]
+
+private theorem array_flatten_size {α : Type} (xs : Array (Array α)) :
+    xs.flatten.size = (xs.toList.map Array.size).sum := by
+  rw [Array.size_flatten, ← Array.sum_toList, Array.toList_map]
+
+private theorem array_flatten_last_getD {α : Type} (xs : Array (Array α)) {i : Nat}
+    (hsz : xs.size = i + 1) (hb : 0 < (xs[i]'(by omega)).size) (d : α) :
+    xs.flatten.getD (xs.flatten.size - 1) d =
+      (xs[i]'(by omega)).getD ((xs[i]'(by omega)).size - 1) d := by
+  let b : Array α := xs[i]'(by omega)
+  change xs.flatten.getD (xs.flatten.size - 1) d = b.getD (b.size - 1) d
+  have hb' : 0 < b.size := hb
+  have hbl : 0 < b.toList.length := by rw [← Array.size_eq_length_toList]; exact hb'
+  have hlen : xs.toList.length = i + 1 := by rw [← Array.size_eq_length_toList]; exact hsz
+  have hdrop : xs.toList.drop i = [b] := by
+    have h1 := List.getElem_cons_drop (as := xs.toList) (i := i) (by omega)
+    rw [List.drop_of_length_le (by omega : xs.toList.length ≤ i + 1)] at h1
+    simpa [b, Array.getElem_toList] using h1.symm
+  have hxs : xs.toList = xs.toList.take i ++ [b] := by
+    rw [← hdrop, List.take_append_drop]
+  rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?]
+  rw [← Array.getElem?_toList, ← Array.getElem?_toList]
+  have hszF : xs.flatten.size = xs.flatten.toList.length := Array.size_eq_length_toList
+  have hszB : b.size = b.toList.length := Array.size_eq_length_toList
+  rw [hszF, hszB, Array.toList_flatten, hxs]
+  simp only [List.map_append, List.map_cons, List.map_nil,
+    List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil,
+    List.length_append]
+  rw [List.getElem?_append_right (by omega)]
+  have h2 : (List.map Array.toList (xs.toList.take i)).flatten.length + b.toList.length - 1 -
+      (List.map Array.toList (xs.toList.take i)).flatten.length = b.toList.length - 1 := by omega
+  rw [h2]
+
+/-- Number of instructions in canonical fn 0 (`bn_nat_gcd`). -/
+public theorem bnNatGcdCanon0_size : bnNatGcdCanon0.size = 390 := by
+  rw [bnNatGcdCanon0, array_flatten_size]
+  decide
+
+/-- Number of instructions in canonical fn 4 (`bn_divmod`). -/
+public theorem bnNatGcdCanon4_size : bnNatGcdCanon4.size = 439 := by
+  rw [bnNatGcdCanon4, array_flatten_size]
+  decide
+
+/-- Chunked `List.all` equivalence for canonical fn 0 (`bn_nat_gcd`). -/
+public theorem bnNatGcdCanon0_all (p : Instr → Bool) :
+    bnNatGcdCanon0.toList.all p = bnNatGcdCanon0Chunks.toList.all (fun a => a.toList.all p) :=
+  array_flatten_all bnNatGcdCanon0Chunks p
+
+/-- Chunked `List.all` equivalence for canonical fn 4 (`bn_divmod`). -/
+public theorem bnNatGcdCanon4_all (p : Instr → Bool) :
+    bnNatGcdCanon4.toList.all p = bnNatGcdCanon4Chunks.toList.all (fun a => a.toList.all p) :=
+  array_flatten_all bnNatGcdCanon4Chunks p
+
+/-- Last instruction of canonical fn 0 (`bn_nat_gcd`) is `.trap`. -/
+public theorem bnNatGcdCanon0_last :
+    bnNatGcdCanon0.getD (bnNatGcdCanon0.size - 1) .trap = .trap := by
+  rw [bnNatGcdCanon0, array_flatten_last_getD bnNatGcdCanon0Chunks (i := 5) rfl (by decide) .trap]
+  decide
+
+/-- Last instruction of canonical fn 4 (`bn_divmod`) is `.ret 0`. -/
+public theorem bnNatGcdCanon4_last :
+    bnNatGcdCanon4.getD (bnNatGcdCanon4.size - 1) .trap = .ret 0 := by
+  rw [bnNatGcdCanon4, array_flatten_last_getD bnNatGcdCanon4Chunks (i := 5) rfl (by decide) .trap]
+  decide
+
 /-- Check that every `.call c` inside `bnNatGcdCanonFns[k]` has `c < 7` (static closure check). -/
 public theorem bnNatGcdCanon_calls_closed :
     (bnNatGcdCanonFns.toList.all fun cf => cf.code.toList.all fun ins =>
       match ins with
       | .call c _ _ => decide (c.toNat < 7)
       | _ => true) = true := by
-  decide
+  simp only [bnNatGcdCanonFns, List.toList_toArray, List.all_cons, List.all_nil, Bool.and_true,
+    bnNatGcdCanon0_all, bnNatGcdCanon4_all, Bool.and_eq_true]
+  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
 
 /-- Check `0 ≤ k < 7` closure match plus root entry liveness and uniqueness. -/
 @[expose] public def checkBnNatGcdCanonWith (P : Prog) (fnMap : Array UInt32) : Bool :=
