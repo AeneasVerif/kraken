@@ -590,11 +590,10 @@ public theorem load4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakT
     (hk : wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m (tr ++ load4Leak p)) :
     wpGen ObsSem.ct Γ Q X (load4K p k) m tr := by
   unfold load4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, Arg.val, lift2]
-  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, trivial,
-    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm, trivial,
-    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm, trivial,
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2]
+  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, rfl,
+    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm, rfl,
+    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm, rfl,
     x3, by simpa using loadVal_array64 (i := 3) (by simp) hm, ?_⟩
   change wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m _
   simpa [load4Leak, List.append_assoc] using hk
@@ -609,8 +608,7 @@ public theorem store4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG Leak
     wpGen ObsSem.ct Γ Q X (store4K p x0 x1 x2 x3 k) m tr := by
   obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hlen
   unfold store4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, lift2, Arg.val]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, lift2, Arg.val]
   obtain ⟨h0, hm⟩ := store_array64 x0 (i := 0) (by simp) hm
   rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm
   obtain ⟨h1, hm⟩ := store_array64 x1 (i := 1) (by simp) hm
@@ -619,7 +617,7 @@ public theorem store4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG Leak
   simp only [List.set, show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl,
     show BitVec.ofNat 64 (8 * 2) = 16#64 from rfl,
     show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] at h1 h2 h3 hm
-  refine ⟨h0, trivial, h1, trivial, h2, trivial, h3, ?_⟩
+  refine ⟨h0, rfl, h1, rfl, h2, rfl, h3, ?_⟩
   change wpGen ObsSem.ct Γ Q X k _ _
   simpa [store4Leak, List.append_assoc] using hk _ hm
 

@@ -24,9 +24,9 @@ predicate `WellTyped`, and machine-checked round-trip + canonicality theorems (`
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Frontend.Bare
+
+@[expose] public section
 
 /-- Semantic value universe for IETF `draft-devault-bare-15` schemas. -/
 inductive BareVal : Type where
@@ -62,93 +62,128 @@ def BareVal.ofFloat32 (x : Float32) : BareVal :=
 def BareVal.ofFloat64 (x : Float) : BareVal :=
   .f64 x.toBits
 
-/-- Structural Boolean equality on `BareVal` (including exact `ByteArray` octet comparison). -/
-def beqBareVal : BareVal → BareVal → Bool
-  | .uint a, .uint b => a == b
-  | .int a, .int b => a == b
-  | .u8 a, .u8 b => a == b
-  | .u16 a, .u16 b => a == b
-  | .u32 a, .u32 b => a == b
-  | .u64 a, .u64 b => a == b
-  | .i8 a, .i8 b => a == b
-  | .i16 a, .i16 b => a == b
-  | .i32 a, .i32 b => a == b
-  | .i64 a, .i64 b => a == b
-  | .f32 a, .f32 b => a == b
-  | .f64 a, .f64 b => a == b
-  | .bool a, .bool b => a == b
-  | .str a, .str b => a == b
-  | .data a, .data b => a.data.toList == b.data.toList
-  | .void, .void => true
-  | .enum a, .enum b => a == b
-  | .optional a, .optional b => beqOpt a b
-  | .list a, .list b => beqList a b
-  | .map a, .map b => beqPairs a b
-  | .union ta pa, .union tb pb => ta == tb && beqBareVal pa pb
-  | .struct a, .struct b => beqList a b
-  | _, _ => false
-where
-  beqOpt : Option BareVal → Option BareVal → Bool
+end
+
+public section
+
+mutual
+  /-- Structural Boolean equality on `BareVal` (including exact `ByteArray` octet comparison). -/
+  def beqBareVal (a b : BareVal) : Bool :=
+    match a with
+    | .uint x => match b with | .uint y => x == y | _ => false
+    | .int x => match b with | .int y => x == y | _ => false
+    | .u8 x => match b with | .u8 y => x == y | _ => false
+    | .u16 x => match b with | .u16 y => x == y | _ => false
+    | .u32 x => match b with | .u32 y => x == y | _ => false
+    | .u64 x => match b with | .u64 y => x == y | _ => false
+    | .i8 x => match b with | .i8 y => x == y | _ => false
+    | .i16 x => match b with | .i16 y => x == y | _ => false
+    | .i32 x => match b with | .i32 y => x == y | _ => false
+    | .i64 x => match b with | .i64 y => x == y | _ => false
+    | .f32 x => match b with | .f32 y => x == y | _ => false
+    | .f64 x => match b with | .f64 y => x == y | _ => false
+    | .bool x => match b with | .bool y => x == y | _ => false
+    | .str x => match b with | .str y => x == y | _ => false
+    | .data x => match b with | .data y => x.data.toList == y.data.toList | _ => false
+    | .void => match b with | .void => true | _ => false
+    | .enum x => match b with | .enum y => x == y | _ => false
+    | .optional x => match b with | .optional y => beqBareVal.beqOpt x y | _ => false
+    | .list x => match b with | .list y => beqBareVal.beqList x y | _ => false
+    | .map x => match b with | .map y => beqBareVal.beqPairs x y | _ => false
+    | .union ta pa => match b with | .union tb pb => ta == tb && beqBareVal pa pb | _ => false
+    | .struct x => match b with | .struct y => beqBareVal.beqList x y | _ => false
+  termination_by sizeOf a
+
+  def beqBareVal.beqOpt : Option BareVal → Option BareVal → Bool
     | none, none => true
     | some a, some b => beqBareVal a b
     | _, _ => false
-  beqList : List BareVal → List BareVal → Bool
+  termination_by a => sizeOf a
+
+  def beqBareVal.beqList : List BareVal → List BareVal → Bool
     | [], [] => true
-    | a :: as, b :: bs => beqBareVal a b && beqList as bs
+    | a :: as, b :: bs => beqBareVal a b && beqBareVal.beqList as bs
     | _, _ => false
-  beqPairs : List (BareVal × BareVal) → List (BareVal × BareVal) → Bool
+  termination_by a => sizeOf a
+
+  def beqBareVal.beqPairs : List (BareVal × BareVal) → List (BareVal × BareVal) → Bool
     | [], [] => true
-    | (ka, va) :: as, (kb, vb) :: bs => beqBareVal ka kb && beqBareVal va vb && beqPairs as bs
+    | (ka, va) :: as, (kb, vb) :: bs =>
+      beqBareVal ka kb && beqBareVal va vb && beqBareVal.beqPairs as bs
     | _, _ => false
+  termination_by a => sizeOf a
+end
 
 instance : BEq BareVal := ⟨beqBareVal⟩
 
+end
+
+@[expose] public section
+
 /-- Typing predicate for BARE `map` key types (`KeyTy`). -/
-def valKeyB : KeyTy → BareVal → Bool
-  | .uint, .uint _ => true
-  | .int, .int _ => true
-  | .u8, .u8 _ => true
-  | .u16, .u16 _ => true
-  | .u32, .u32 _ => true
-  | .u64, .u64 _ => true
-  | .i8, .i8 _ => true
-  | .i16, .i16 _ => true
-  | .i32, .i32 _ => true
-  | .i64, .i64 _ => true
-  | .bool, .bool _ => true
-  | .str, .str s => decide (s.toUTF8.size < u64Limit)
-  | .enum vs, .enum tag => vs.any (fun p => p.2 == tag)
-  | _, _ => false
+def valKeyB (k : KeyTy) (v : BareVal) : Bool :=
+  match k with
+  | .uint => match v with | .uint _ => true | _ => false
+  | .int => match v with | .int _ => true | _ => false
+  | .u8 => match v with | .u8 _ => true | _ => false
+  | .u16 => match v with | .u16 _ => true | _ => false
+  | .u32 => match v with | .u32 _ => true | _ => false
+  | .u64 => match v with | .u64 _ => true | _ => false
+  | .i8 => match v with | .i8 _ => true | _ => false
+  | .i16 => match v with | .i16 _ => true | _ => false
+  | .i32 => match v with | .i32 _ => true | _ => false
+  | .i64 => match v with | .i64 _ => true | _ => false
+  | .bool => match v with | .bool _ => true | _ => false
+  | .str => match v with | .str s => decide (s.toUTF8.size < u64Limit) | _ => false
+  | .enum vs => match v with | .enum tag => vs.any (fun p => p.2 == tag) | _ => false
 
 /-- Check computable value well-typedness against a `ResolvedTy`. -/
-def valWfB : ResolvedTy → BareVal → Bool
-  | .uint, .uint _ => true
-  | .int, .int _ => true
-  | .u8, .u8 _ => true
-  | .u16, .u16 _ => true
-  | .u32, .u32 _ => true
-  | .u64, .u64 _ => true
-  | .i8, .i8 _ => true
-  | .i16, .i16 _ => true
-  | .i32, .i32 _ => true
-  | .i64, .i64 _ => true
-  | .f32, .f32 _ => true
-  | .f64, .f64 _ => true
-  | .bool, .bool _ => true
-  | .str, .str s => decide (s.toUTF8.size < u64Limit)
-  | .data none, .data bs => decide (bs.size < u64Limit)
-  | .data (some n), .data bs => bs.size == n.toNat
-  | .void, .void => true
-  | .enum vs, .enum tag => vs.any (fun p => p.2 == tag)
-  | .optional _, .optional none => true
-  | .optional inner, .optional (some x) => valWfB inner x
-  | .list elem none, .list xs => decide (xs.length < u64Limit) && valListB elem xs
-  | .list elem (some n), .list xs => (xs.length == n.toNat) && valListB elem xs
-  | .map key val, .map kvs =>
-    decide (kvs.length < u64Limit) && hasNoDupsB (kvs.map Prod.fst) && valMapB key val kvs
-  | .union arms, .union tag payload => valUnionB tag payload arms
-  | .struct fields, .struct vs => valStructB fields vs
-  | _, _ => false
+def valWfB (t : ResolvedTy) (v : BareVal) : Bool :=
+  match t with
+  | .uint => match v with | .uint _ => true | _ => false
+  | .int => match v with | .int _ => true | _ => false
+  | .u8 => match v with | .u8 _ => true | _ => false
+  | .u16 => match v with | .u16 _ => true | _ => false
+  | .u32 => match v with | .u32 _ => true | _ => false
+  | .u64 => match v with | .u64 _ => true | _ => false
+  | .i8 => match v with | .i8 _ => true | _ => false
+  | .i16 => match v with | .i16 _ => true | _ => false
+  | .i32 => match v with | .i32 _ => true | _ => false
+  | .i64 => match v with | .i64 _ => true | _ => false
+  | .f32 => match v with | .f32 _ => true | _ => false
+  | .f64 => match v with | .f64 _ => true | _ => false
+  | .bool => match v with | .bool _ => true | _ => false
+  | .str => match v with | .str s => decide (s.toUTF8.size < u64Limit) | _ => false
+  | .data none => match v with | .data bs => decide (bs.size < u64Limit) | _ => false
+  | .data (some n) => match v with | .data bs => bs.size == n.toNat | _ => false
+  | .void => match v with | .void => true | _ => false
+  | .enum vs => match v with | .enum tag => vs.any (fun p => p.2 == tag) | _ => false
+  | .optional inner =>
+    match v with
+    | .optional none => true
+    | .optional (some x) => valWfB inner x
+    | _ => false
+  | .list elem none =>
+    match v with
+    | .list xs => decide (xs.length < u64Limit) && valListB elem xs
+    | _ => false
+  | .list elem (some n) =>
+    match v with
+    | .list xs => (xs.length == n.toNat) && valListB elem xs
+    | _ => false
+  | .map key val =>
+    match v with
+    | .map kvs =>
+      decide (kvs.length < u64Limit) && hasNoDupsB (kvs.map Prod.fst) && valMapB key val kvs
+    | _ => false
+  | .union arms =>
+    match v with
+    | .union tag payload => valUnionB tag payload arms
+    | _ => false
+  | .struct fields =>
+    match v with
+    | .struct vs => valStructB fields vs
+    | _ => false
 where
   valListB (elem : ResolvedTy) : List BareVal → Bool
     | [] => true
@@ -169,52 +204,79 @@ def WellTyped (t : ResolvedTy) (v : BareVal) : Prop :=
   valWfB t v = true
 
 /-- Canonical wire encoder for BARE `map` key values. -/
-def encodeKey : KeyTy → BareVal → ByteArray
-  | .uint, .uint v => encodeUint v
-  | .int, .int v => encodeInt v
-  | .u8, .u8 v => encodeU8 v
-  | .u16, .u16 v => encodeU16 v
-  | .u32, .u32 v => encodeU32 v
-  | .u64, .u64 v => encodeU64 v
-  | .i8, .i8 v => encodeI8 v
-  | .i16, .i16 v => encodeI16 v
-  | .i32, .i32 v => encodeI32 v
-  | .i64, .i64 v => encodeI64 v
-  | .bool, .bool false => [0].toByteArray
-  | .bool, .bool true => [1].toByteArray
-  | .str, .str s => encodeUint (UInt64.ofNat s.toUTF8.size) ++ s.toUTF8
-  | .enum _, .enum tag => encodeUint tag
-  | _, _ => ByteArray.empty
+def encodeKey (k : KeyTy) (v : BareVal) : ByteArray :=
+  match k with
+  | .uint => match v with | .uint x => encodeUint x | _ => ByteArray.empty
+  | .int => match v with | .int x => encodeInt x | _ => ByteArray.empty
+  | .u8 => match v with | .u8 x => encodeU8 x | _ => ByteArray.empty
+  | .u16 => match v with | .u16 x => encodeU16 x | _ => ByteArray.empty
+  | .u32 => match v with | .u32 x => encodeU32 x | _ => ByteArray.empty
+  | .u64 => match v with | .u64 x => encodeU64 x | _ => ByteArray.empty
+  | .i8 => match v with | .i8 x => encodeI8 x | _ => ByteArray.empty
+  | .i16 => match v with | .i16 x => encodeI16 x | _ => ByteArray.empty
+  | .i32 => match v with | .i32 x => encodeI32 x | _ => ByteArray.empty
+  | .i64 => match v with | .i64 x => encodeI64 x | _ => ByteArray.empty
+  | .bool =>
+    match v with
+    | .bool false => [0].toByteArray
+    | .bool true => [1].toByteArray
+    | _ => ByteArray.empty
+  | .str =>
+    match v with
+    | .str s => encodeUint (UInt64.ofNat s.toUTF8.size) ++ s.toUTF8
+    | _ => ByteArray.empty
+  | .enum _ => match v with | .enum tag => encodeUint tag | _ => ByteArray.empty
 
 /-- Canonical wire encoder for BARE values (`draft-devault-bare-15` §3). -/
-def encode : ResolvedTy → BareVal → ByteArray
-  | .uint, .uint v => encodeUint v
-  | .int, .int v => encodeInt v
-  | .u8, .u8 v => encodeU8 v
-  | .u16, .u16 v => encodeU16 v
-  | .u32, .u32 v => encodeU32 v
-  | .u64, .u64 v => encodeU64 v
-  | .i8, .i8 v => encodeI8 v
-  | .i16, .i16 v => encodeI16 v
-  | .i32, .i32 v => encodeI32 v
-  | .i64, .i64 v => encodeI64 v
-  | .f32, .f32 bits => encodeU32 bits
-  | .f64, .f64 bits => encodeU64 bits
-  | .bool, .bool false => [0].toByteArray
-  | .bool, .bool true => [1].toByteArray
-  | .str, .str s => encodeUint (UInt64.ofNat s.toUTF8.size) ++ s.toUTF8
-  | .data none, .data bs => encodeUint (UInt64.ofNat bs.size) ++ bs
-  | .data (some _), .data bs => bs
-  | .void, .void => ByteArray.empty
-  | .enum _, .enum tag => encodeUint tag
-  | .optional _, .optional none => [0].toByteArray
-  | .optional inner, .optional (some x) => [1].toByteArray ++ encode inner x
-  | .list elem none, .list xs => encodeUint (UInt64.ofNat xs.length) ++ encodeList elem xs
-  | .list elem (some _), .list xs => encodeList elem xs
-  | .map key val, .map kvs => encodeUint (UInt64.ofNat kvs.length) ++ encodeMap key val kvs
-  | .union arms, .union tag payload => encodeUint tag ++ encodeUnion tag payload arms
-  | .struct fields, .struct vs => encodeStruct fields vs
-  | _, _ => ByteArray.empty
+def encode (t : ResolvedTy) (v : BareVal) : ByteArray :=
+  match t with
+  | .uint => match v with | .uint x => encodeUint x | _ => ByteArray.empty
+  | .int => match v with | .int x => encodeInt x | _ => ByteArray.empty
+  | .u8 => match v with | .u8 x => encodeU8 x | _ => ByteArray.empty
+  | .u16 => match v with | .u16 x => encodeU16 x | _ => ByteArray.empty
+  | .u32 => match v with | .u32 x => encodeU32 x | _ => ByteArray.empty
+  | .u64 => match v with | .u64 x => encodeU64 x | _ => ByteArray.empty
+  | .i8 => match v with | .i8 x => encodeI8 x | _ => ByteArray.empty
+  | .i16 => match v with | .i16 x => encodeI16 x | _ => ByteArray.empty
+  | .i32 => match v with | .i32 x => encodeI32 x | _ => ByteArray.empty
+  | .i64 => match v with | .i64 x => encodeI64 x | _ => ByteArray.empty
+  | .f32 => match v with | .f32 bits => encodeU32 bits | _ => ByteArray.empty
+  | .f64 => match v with | .f64 bits => encodeU64 bits | _ => ByteArray.empty
+  | .bool =>
+    match v with
+    | .bool false => [0].toByteArray
+    | .bool true => [1].toByteArray
+    | _ => ByteArray.empty
+  | .str =>
+    match v with
+    | .str s => encodeUint (UInt64.ofNat s.toUTF8.size) ++ s.toUTF8
+    | _ => ByteArray.empty
+  | .data none =>
+    match v with
+    | .data bs => encodeUint (UInt64.ofNat bs.size) ++ bs
+    | _ => ByteArray.empty
+  | .data (some _) => match v with | .data bs => bs | _ => ByteArray.empty
+  | .void => ByteArray.empty
+  | .enum _ => match v with | .enum tag => encodeUint tag | _ => ByteArray.empty
+  | .optional inner =>
+    match v with
+    | .optional none => [0].toByteArray
+    | .optional (some x) => [1].toByteArray ++ encode inner x
+    | _ => ByteArray.empty
+  | .list elem none =>
+    match v with
+    | .list xs => encodeUint (UInt64.ofNat xs.length) ++ encodeList elem xs
+    | _ => ByteArray.empty
+  | .list elem (some _) => match v with | .list xs => encodeList elem xs | _ => ByteArray.empty
+  | .map key val =>
+    match v with
+    | .map kvs => encodeUint (UInt64.ofNat kvs.length) ++ encodeMap key val kvs
+    | _ => ByteArray.empty
+  | .union arms =>
+    match v with
+    | .union tag payload => encodeUint tag ++ encodeUnion tag payload arms
+    | _ => ByteArray.empty
+  | .struct fields => match v with | .struct vs => encodeStruct fields vs | _ => ByteArray.empty
 where
   encodeList (elem : ResolvedTy) : List BareVal → ByteArray
     | [] => ByteArray.empty
@@ -404,13 +466,7 @@ def decodeExact (t : ResolvedTy) (bs : ByteArray) : Option BareVal :=
   | some (v, endPos) => if endPos == bs.size then some v else none
   | none => none
 
-end LeanQbe.T.Frontend.Bare
-
 end
-
-public section
-
-namespace LeanQbe.T.Frontend.Bare
 
 /-! ### `BEq`, `LawfulBEq`, and `DecidableEq BareVal` -/
 
@@ -419,17 +475,21 @@ private theorem byteArray_beq_iff (a b : ByteArray) :
   rw [beq_iff_eq]; exact ⟨fun h => ByteArray.ext (Array.ext' h), fun h => h ▸ rfl⟩
 
 mutual
-  theorem bareVal_eq_of_beq (a b : BareVal) (h : beqBareVal a b = true) : a = b := by
-    unfold beqBareVal at h; split at h <;> first
-      | (simp only [beq_iff_eq] at h; rw [h])
-      | (rw [(byteArray_beq_iff _ _).mp h])
-      | exact congrArg BareVal.optional (opt_eq_of_beq _ _ h)
-      | exact congrArg BareVal.list (list_eq_of_beq _ _ h)
-      | exact congrArg BareVal.map (pairs_eq_of_beq _ _ h)
-      | exact congrArg BareVal.struct (list_eq_of_beq _ _ h)
-      | (simp only [Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, bareVal_eq_of_beq _ _ h.2])
-      | rfl
-      | cases h
+  public theorem bareVal_eq_of_beq (a b : BareVal) (h : beqBareVal a b = true) : a = b := by
+    unfold beqBareVal at h
+    cases a <;> (
+      dsimp only at h
+      split at h
+      · first
+        | (simp only [beq_iff_eq] at h; rw [h])
+        | (rw [(byteArray_beq_iff _ _).mp h])
+        | exact congrArg BareVal.optional (opt_eq_of_beq _ _ h)
+        | exact congrArg BareVal.list (list_eq_of_beq _ _ h)
+        | exact congrArg BareVal.map (pairs_eq_of_beq _ _ h)
+        | exact congrArg BareVal.struct (list_eq_of_beq _ _ h)
+        | (simp only [Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, bareVal_eq_of_beq _ _ h.2])
+        | rfl
+      · cases h)
   termination_by sizeOf a
 
   private theorem opt_eq_of_beq (oa ob : Option BareVal) (h : beqBareVal.beqOpt oa ob = true) :
@@ -459,43 +519,45 @@ mutual
 end
 
 mutual
-  theorem beq_of_bareVal_eq (a : BareVal) : beqBareVal a a = true := by match a with
+  public theorem beq_of_bareVal_eq (a : BareVal) : beqBareVal a a = true := by match a with
     | .uint _ | .int _ | .u8 _ | .u16 _ | .u32 _ | .u64 _
     | .i8 _ | .i16 _ | .i32 _ | .i64 _ | .f32 _ | .f64 _
-    | .bool _ | .str _ | .void | .enum _ => simp [beqBareVal]
-    | .data d => simp only [beqBareVal]; exact (byteArray_beq_iff d d).mpr rfl
-    | .optional none => simp [beqBareVal, beqBareVal.beqOpt]
-    | .optional (some x) => simp only [beqBareVal, beqBareVal.beqOpt]; exact beq_of_bareVal_eq x
-    | .list xs => simp only [beqBareVal]; exact list_beq_refl xs
-    | .map kvs => simp only [beqBareVal]; exact pairs_beq_refl kvs
+    | .bool _ | .str _ | .enum _ =>
+      unfold beqBareVal; dsimp only; exact beq_self_eq_true _
+    | .void => unfold beqBareVal; rfl
+    | .data d => unfold beqBareVal; dsimp only; exact (byteArray_beq_iff d d).mpr rfl
+    | .optional none => unfold beqBareVal beqBareVal.beqOpt; rfl
+    | .optional (some x) => unfold beqBareVal beqBareVal.beqOpt; exact beq_of_bareVal_eq x
+    | .list xs => unfold beqBareVal; dsimp only; exact list_beq_refl xs
+    | .map kvs => unfold beqBareVal; dsimp only; exact pairs_beq_refl kvs
     | .union _ p =>
-      simp only [beqBareVal, beq_self_eq_true, Bool.true_and]; exact beq_of_bareVal_eq p
-    | .struct xs => simp only [beqBareVal]; exact list_beq_refl xs
+      unfold beqBareVal; dsimp only; rw [beq_self_eq_true, Bool.true_and]; exact beq_of_bareVal_eq p
+    | .struct xs => unfold beqBareVal; dsimp only; exact list_beq_refl xs
   termination_by sizeOf a
 
   private theorem list_beq_refl (xs : List BareVal) :
       beqBareVal.beqList xs xs = true := by match xs with
-    | [] => simp [beqBareVal.beqList]
+    | [] => unfold beqBareVal.beqList; rfl
     | x :: tl =>
-      simp only [beqBareVal.beqList, Bool.and_eq_true]
+      unfold beqBareVal.beqList; rw [Bool.and_eq_true]
       exact ⟨beq_of_bareVal_eq x, list_beq_refl tl⟩
   termination_by sizeOf xs
 
   private theorem pairs_beq_refl (kvs : List (BareVal × BareVal)) :
       beqBareVal.beqPairs kvs kvs = true := by match kvs with
-    | [] => simp [beqBareVal.beqPairs]
+    | [] => unfold beqBareVal.beqPairs; rfl
     | (k, v) :: tl =>
-      simp only [beqBareVal.beqPairs, Bool.and_eq_true]
+      unfold beqBareVal.beqPairs; simp only [Bool.and_eq_true]
       exact ⟨⟨beq_of_bareVal_eq k, beq_of_bareVal_eq v⟩, pairs_beq_refl tl⟩
   termination_by sizeOf kvs
 end
 
-instance : LawfulBEq BareVal where
+public instance : LawfulBEq BareVal where
   eq_of_beq h := bareVal_eq_of_beq _ _ h
   rfl := beq_of_bareVal_eq _
 
 /-- Constructive `DecidableEq BareVal` backed by `beqBareVal`. -/
-instance : DecidableEq BareVal := fun a b =>
+public instance : DecidableEq BareVal := fun a b =>
   if h : beqBareVal a b = true then
     isTrue (bareVal_eq_of_beq a b h)
   else
@@ -543,41 +605,79 @@ private theorem ba_getElem_byte (b : UInt8) (bs0 bs1 : ByteArray)
   simpa using byteArray_getElem_append_mid bs0 [b].toByteArray bs1 0 (by simp)
 
 /-- Well-typed key encoding is strictly nonempty (`≥ 1` octet). -/
-theorem encodeKey_size_pos {k : KeyTy} {v : BareVal} (h : valKeyB k v = true) :
+public theorem encodeKey_size_pos {k : KeyTy} {v : BareVal} (h : valKeyB k v = true) :
     1 ≤ (encodeKey k v).size := by
-  cases k <;> cases v <;> simp only [valKeyB] at h <;> try cases h
-  case uint.uint v => exact (encodeUint_size_bounds v).1
-  case int.int v => exact (encodeUint_size_bounds (zigzagEncode v)).1
-  case bool.bool b => cases b <;> decide
-  case str.str s =>
+  match k with
+  | .uint =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    rename_i x; exact (encodeUint_size_bounds x).1
+  | .int =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    rename_i x; exact (encodeUint_size_bounds (zigzagEncode x)).1
+  | .bool =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    rename_i b; cases b <;> decide
+  | .str =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    rename_i s
     have hb := (encodeUint_size_bounds (UInt64.ofNat s.toUTF8.size)).1
-    simp only [encodeKey, ByteArray.size_append]; omega
-  case enum.enum vs tag => exact (encodeUint_size_bounds tag).1
-  all_goals simp [encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
-    encodeI8, encodeI16, encodeI32, encodeI64, encodeFixedLE_size]
+    dsimp only [encodeKey]; rw [ByteArray.size_append]; omega
+  | .enum _ =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    rename_i tag; exact (encodeUint_size_bounds tag).1
+  | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64 =>
+    dsimp only [valKeyB] at h; split at h <;> try cases h
+    dsimp only [encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
+      encodeI8, encodeI16, encodeI32, encodeI64]
+    rw [encodeFixedLE_size]; decide
 
 local macro "rt_fixed" thm:ident : tactic =>
   `(tactic|
-    (simpa [decodeKeyAt, encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
-       encodeI8, encodeI16, encodeI32, encodeI64, encodeFixedLE_size] using $thm:ident _ _ _))
+    (dsimp only [decodeKeyAt, encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
+       encodeI8, encodeI16, encodeI32, encodeI64]
+     rw [encodeFixedLE_size]
+     simpa [encodeU8, encodeU16, encodeU32, encodeU64,
+       encodeI8, encodeI16, encodeI32, encodeI64] using $thm:ident _ _ _))
 
 /-- Round-trip of key decoding right after arbitrary prefix `bs0` and suffix `bs1`. -/
-theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v = true)
+public theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v = true)
     (bs0 bs1 : ByteArray) :
     decodeKeyAt k (bs0 ++ encodeKey k v ++ bs1) bs0.size =
       some (v, bs0.size + (encodeKey k v).size) := by
-  cases k <;> cases v <;> simp only [valKeyB] at hv <;> try cases hv
-  case uint.uint v => simp [decodeKeyAt, encodeKey, decodeUintAt_encodeUint_append]
-  case int.int v => simp [decodeKeyAt, encodeKey, decodeIntAt_encodeInt_append]
-  case u8.u8 v => rt_fixed decodeU8At_encodeU8_append
-  case u16.u16 v => rt_fixed decodeU16At_encodeU16_append
-  case u32.u32 v => rt_fixed decodeU32At_encodeU32_append
-  case u64.u64 v => rt_fixed decodeU64At_encodeU64_append
-  case i8.i8 v => rt_fixed decodeI8At_encodeI8_append
-  case i16.i16 v => rt_fixed decodeI16At_encodeI16_append
-  case i32.i32 v => rt_fixed decodeI32At_encodeI32_append
-  case i64.i64 v => rt_fixed decodeI64At_encodeI64_append
-  case bool.bool b =>
+  match k with
+  | .uint =>
+    dsimp only [valKeyB] at hv; split at hv <;> try cases hv
+    dsimp only [decodeKeyAt, encodeKey]; rw [decodeUintAt_encodeUint_append]; rfl
+  | .int =>
+    dsimp only [valKeyB] at hv; split at hv <;> try cases hv
+    dsimp only [decodeKeyAt, encodeKey]; rw [decodeIntAt_encodeInt_append]; rfl
+  | .u8 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeU8At_encodeU8_append
+  | .u16 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeU16At_encodeU16_append
+  | .u32 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeU32At_encodeU32_append
+  | .u64 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeU64At_encodeU64_append
+  | .i8 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeI8At_encodeI8_append
+  | .i16 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeI16At_encodeI16_append
+  | .i32 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeI32At_encodeI32_append
+  | .i64 =>
+    dsimp only [valKeyB] at hv; (split at hv <;> try cases hv)
+    rt_fixed decodeI64At_encodeI64_append
+  | .bool =>
+    dsimp only [valKeyB] at hv; split at hv <;> try cases hv
+    rename_i b
     cases b
     · have hlt : bs0.size < (bs0 ++ [0].toByteArray ++ bs1).size := by
         simp only [ByteArray.size_append, List.size_toByteArray, List.length_singleton]; omega
@@ -592,7 +692,9 @@ theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v
       simp only [hlt, ↓reduceDIte, hget, beq_false_of_ne (by decide : (1 : UInt8) ≠ 0),
         Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
         List.size_toByteArray, List.length_singleton]
-  case str.str s =>
+  | .str =>
+    dsimp only [valKeyB] at hv; split at hv <;> try cases hv
+    rename_i s
     have hs_lt : s.toUTF8.size < 2 ^ 64 := by simpa [u64Limit] using hv
     have hlen_nat : (UInt64.ofNat s.toUTF8.size).toNat = s.toUTF8.size := by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hs_lt]
@@ -605,7 +707,9 @@ theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v
     rw [ba_split2, hu]; dsimp only; rw [hlen_nat]
     simp only [hbd, ↓reduceIte, hextr, fromUTF8?_toUTF8]
     simp only [ByteArray.size_append, Nat.add_assoc]
-  case enum.enum vs tag =>
+  | .enum _ =>
+    dsimp only [valKeyB] at hv; split at hv <;> try cases hv
+    rename_i tag
     unfold decodeKeyAt encodeKey; dsimp only
     rw [decodeUintAt_encodeUint_append tag bs0 bs1]; simp [hv]
 
@@ -615,11 +719,11 @@ local macro "canon_fixed" thm:ident h:ident : tactic =>
      subst hvEq; exact ⟨rfl, h1, h2, hex⟩))
 
 /-- Canonicality of `decodeKeyAt`: guarantees well-typedness, bounds, and exact slice. -/
-theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat} {v : BareVal}
-    (h : decodeKeyAt k bs pos = some (v, endPos)) :
+public theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
+    {v : BareVal} (h : decodeKeyAt k bs pos = some (v, endPos)) :
     valKeyB k v = true ∧ pos < endPos ∧ endPos ≤ bs.size ∧
       bs.extract pos endPos = encodeKey k v := by
-  cases k <;> simp only [decodeKeyAt] at h
+  cases k <;> dsimp only [decodeKeyAt] at h
   case uint =>
     rcases wrap_canon encodeUint_of_decodeUintAt h with ⟨x, rfl, h1, h2, hex⟩
     exact ⟨rfl, h1, h2, hex⟩
@@ -651,9 +755,9 @@ theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
     · simp [hpos] at h
   case str =>
     cases hd : decodeUintAt bs pos with
-    | none => simp [hd] at h
+    | none => rw [hd] at h; cases h
     | some p =>
-      rcases p with ⟨len, dataPos⟩; simp only [hd] at h
+      rcases p with ⟨len, dataPos⟩; rw [hd] at h; dsimp only at h
       peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
       have hutfEq := toUTF8_of_fromUTF8? (by assumption)
@@ -663,7 +767,7 @@ theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
       have hsz' := hsz hutfEq
       have hs_lt : ∀ {n}, n = len.toNat → n < u64Limit := fun he => he ▸ len.toNat_lt
       have hlen_eq : UInt64.ofNat len.toNat = len := UInt64.ofNat_toNat
-      refine ⟨by simpa [valKeyB] using hs_lt hsz', by omega, hbd, ?_⟩
+      refine ⟨by dsimp only [valKeyB]; exact decide_eq_true (hs_lt hsz'), by omega, hbd, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
         hexLen, encodeKey, ← hutfEq, hsz', hlen_eq]
   case enum vs =>
@@ -677,16 +781,15 @@ private theorem asKeyTy?_roundtrip {t : ResolvedTy} {k : KeyTy}
 
 private theorem encode_asKeyTy {k : KeyTy} {v : BareVal} :
     encode k.toResolvedTy v = encodeKey k v := by
-  cases k <;> cases v <;> try simp [KeyTy.toResolvedTy, encode, encodeKey]
-  rename_i b; cases b <;> simp [encode]
+  cases k <;> (dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold encode; rfl)
 
 private theorem valWfB_asKeyTy {k : KeyTy} {v : BareVal} :
     valWfB k.toResolvedTy v = valKeyB k v := by
-  cases k <;> cases v <;> simp [KeyTy.toResolvedTy, valWfB, valKeyB]
+  cases k <;> (dsimp only [KeyTy.toResolvedTy, valKeyB]; unfold valWfB; rfl)
 
 private theorem decodeAt_key_eq (k : KeyTy) (bs : ByteArray) (pos : Nat) :
     decodeAt k.toResolvedTy bs pos = decodeKeyAt k bs pos := by
-  cases k <;> simp only [KeyTy.toResolvedTy] <;> rw [decodeAt]
+  cases k <;> (dsimp only [KeyTy.toResolvedTy]; unfold decodeAt; rfl)
 
 private theorem decodeKey_resolved_rt {k : KeyTy} {v : BareVal}
     (hwt : WellTyped k.toResolvedTy v) (bs0 bs1 : ByteArray) :
@@ -720,17 +823,38 @@ private theorem minWireBytes_key {k : KeyTy} {v : BareVal} (hwt : WellTyped k.to
     k.toResolvedTy.minWireBytes ≤ (encode k.toResolvedTy v).size := by
   have hk : valKeyB k v = true := by rw [← valWfB_asKeyTy]; exact hwt
   rw [encode_asKeyTy]
-  cases k <;> cases v <;> simp only [valKeyB] at hk <;> try exact absurd hk Bool.false_ne_true
-  case uint.uint v => exact (encodeUint_size_bounds v).1
-  case int.int v => exact (encodeUint_size_bounds (zigzagEncode v)).1
-  case bool.bool b => cases b <;> simp [KeyTy.toResolvedTy, ResolvedTy.minWireBytes, encodeKey]
-  case str.str s =>
+  match k with
+  | .uint =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    rename_i x
+    dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold ResolvedTy.minWireBytes
+    exact (encodeUint_size_bounds x).1
+  | .int =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    rename_i x
+    dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold ResolvedTy.minWireBytes
+    exact (encodeUint_size_bounds (zigzagEncode x)).1
+  | .bool =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    rename_i b
+    dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold ResolvedTy.minWireBytes
+    cases b <;> decide
+  | .str =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    rename_i s
     have hb := (encodeUint_size_bounds (UInt64.ofNat s.toUTF8.size)).1
-    simp only [KeyTy.toResolvedTy, ResolvedTy.minWireBytes, encodeKey, ByteArray.size_append]; omega
-  case enum.enum vs tag => exact (encodeUint_size_bounds tag).1
-  all_goals simp [KeyTy.toResolvedTy, ResolvedTy.minWireBytes, encodeKey,
-    encodeU8, encodeU16, encodeU32, encodeU64, encodeI8, encodeI16, encodeI32, encodeI64,
-    encodeFixedLE_size]
+    dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold ResolvedTy.minWireBytes
+    rw [ByteArray.size_append]; omega
+  | .enum _ =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    rename_i tag
+    dsimp only [KeyTy.toResolvedTy, encodeKey]; unfold ResolvedTy.minWireBytes
+    exact (encodeUint_size_bounds tag).1
+  | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64 =>
+    dsimp only [valKeyB] at hk; split at hk <;> try cases hk
+    dsimp only [KeyTy.toResolvedTy, encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
+      encodeI8, encodeI16, encodeI32, encodeI64]
+    unfold ResolvedTy.minWireBytes; rw [encodeFixedLE_size]; decide
 
 private theorem minWireBytes_key_of {t : ResolvedTy} {k : KeyTy} {v : BareVal}
     (hk : t.asKeyTy? = some k) (hwt : WellTyped t v) : t.minWireBytes ≤ (encode t v).size := by
@@ -740,94 +864,99 @@ private theorem minWireBytes_key_of {t : ResolvedTy} {k : KeyTy} {v : BareVal}
 
 mutual
   /-- Every well-formed, well-typed value meets its static minimum wire byte bound (`<= std3`). -/
-  theorem minWireBytes_le_encode (t : ResolvedTy) (v : BareVal)
+  public theorem minWireBytes_le_encode (t : ResolvedTy) (v : BareVal)
       (hwf : t.Wf) (hwt : WellTyped t v) : t.minWireBytes ≤ (encode t v).size := by
     match t with
     | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
     | .bool | .str | .enum _ =>
       exact minWireBytes_key_of rfl hwt
     | .f32 =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      simp [ResolvedTy.minWireBytes, encode, encodeU32, encodeFixedLE_size]
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
+      unfold ResolvedTy.minWireBytes encode
+      dsimp only [encodeU32]; rw [encodeFixedLE_size]; decide
     | .f64 =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      simp [ResolvedTy.minWireBytes, encode, encodeU64, encodeFixedLE_size]
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
+      unfold ResolvedTy.minWireBytes encode
+      dsimp only [encodeU64]; rw [encodeFixedLE_size]; decide
     | .data none =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i bs
       have hb := (encodeUint_size_bounds (UInt64.ofNat bs.size)).1
-      simp only [ResolvedTy.minWireBytes, encode, ByteArray.size_append]; omega
+      unfold ResolvedTy.minWireBytes encode; dsimp only; rw [ByteArray.size_append]; omega
     | .data (some n) =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      simp only [beq_iff_eq] at hwt
-      simp [ResolvedTy.minWireBytes, encode, hwt]
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
+      have hsz : _ = n.toNat := beq_iff_eq.mp hwt
+      unfold ResolvedTy.minWireBytes encode; dsimp only; omega
     | .void =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      decide
+      unfold ResolvedTy.minWireBytes; exact Nat.zero_le _
     | .optional _ =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      rename_i o
-      cases o
-      · rw [ResolvedTy.minWireBytes, encode]; decide
-      · simp only [ResolvedTy.minWireBytes, encode, ByteArray.size_append, List.size_toByteArray,
-          List.length_singleton]
+      unfold WellTyped valWfB at hwt
+      split at hwt
+      · unfold ResolvedTy.minWireBytes encode; dsimp only; decide
+      · unfold ResolvedTy.minWireBytes encode; dsimp only
+        simp only [ByteArray.size_append, List.size_toByteArray, List.length_singleton]
         exact Nat.le_add_right 1 _
+      · cases hwt
     | .list _ none =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i xs
       have hb := (encodeUint_size_bounds (UInt64.ofNat xs.length)).1
-      simp only [ResolvedTy.minWireBytes, encode, ByteArray.size_append]; omega
+      unfold ResolvedTy.minWireBytes encode; dsimp only; rw [ByteArray.size_append]; omega
     | .list elem (some n) =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i xs
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       simp only [Bool.and_eq_true, beq_iff_eq] at hwt
       have hle := encodeList_size_ge elem xs hwf.1.2 hwt.2
-      simp only [ResolvedTy.minWireBytes, encode, ← hwt.1]
-      exact hle
+      unfold ResolvedTy.minWireBytes encode; dsimp only; rw [← hwt.1]; exact hle
     | .map _ _ =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i kvs
       have hb := (encodeUint_size_bounds (UInt64.ofNat kvs.length)).1
-      simp only [ResolvedTy.minWireBytes, encode, ByteArray.size_append]; omega
+      unfold ResolvedTy.minWireBytes encode; dsimp only; rw [ByteArray.size_append]; omega
     | .union _ =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i tag _
       have hb := (encodeUint_size_bounds tag).1
-      simp only [ResolvedTy.minWireBytes, encode, ByteArray.size_append]; omega
+      unfold ResolvedTy.minWireBytes encode; dsimp only; rw [ByteArray.size_append]; omega
     | .struct fields =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-        Bool.and_eq_true] at hwf
-      simpa [ResolvedTy.minWireBytes, encode] using encodeStruct_size_ge fields _ hwf.2 hwt
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      simp only [Bool.and_eq_true] at hwf
+      unfold ResolvedTy.minWireBytes encode; dsimp only
+      exact encodeStruct_size_ge fields _ hwf.2 hwt
   termination_by (sizeOf t, 0)
 
   private theorem encodeList_size_ge (elem : ResolvedTy) (xs : List BareVal)
       (hwf : elem.Wf) (hl : valWfB.valListB elem xs = true) :
       xs.length * elem.minWireBytes ≤ (encode.encodeList elem xs).size := by
     match xs with
-    | [] => simp [encode.encodeList]
+    | [] => simp only [List.length_nil, Nat.zero_mul]; exact Nat.zero_le _
     | x :: tl =>
-      simp only [valWfB.valListB, Bool.and_eq_true] at hl
+      unfold valWfB.valListB at hl; rw [Bool.and_eq_true] at hl
       have hx := minWireBytes_le_encode elem x hwf hl.1
       have hxs := encodeList_size_ge elem tl hwf hl.2
-      simp only [encode.encodeList, ByteArray.size_append, List.length_cons, Nat.succ_mul]; omega
+      unfold encode.encodeList
+      simp only [ByteArray.size_append, List.length_cons, Nat.succ_mul]; omega
   termination_by (sizeOf elem, sizeOf xs + 1)
 
   private theorem encodeStruct_size_ge (fs : List (String × ResolvedTy)) (vs : List BareVal)
       (hwf : ResolvedTy.wfB.wfFieldList fs = true) (hvs : valWfB.valStructB fs vs = true) :
       ResolvedTy.minWireBytes.sumFieldMinBytes fs ≤
         (encode.encodeStruct fs vs).size := by match fs, vs with
-    | [], [] => simp [ResolvedTy.minWireBytes.sumFieldMinBytes, encode.encodeStruct]
+    | [], [] =>
+      unfold ResolvedTy.minWireBytes.sumFieldMinBytes encode.encodeStruct; exact Nat.zero_le _
     | (_, ft) :: fst, v :: vst =>
-      simp only [ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      simp only [valWfB.valStructB, Bool.and_eq_true] at hvs
+      unfold ResolvedTy.wfB.wfFieldList at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold valWfB.valStructB at hvs; rw [Bool.and_eq_true] at hvs
       have hf := minWireBytes_le_encode ft v hwf.1.2 hvs.1
       have hfs := encodeStruct_size_ge fst vst hwf.2 hvs.2
-      simp only [ResolvedTy.minWireBytes.sumFieldMinBytes, encode.encodeStruct,
-        ByteArray.size_append]; omega
-    | [], _ :: _ => simp only [valWfB.valStructB] at hvs; cases hvs
-    | _ :: _, [] => simp only [valWfB.valStructB] at hvs; cases hvs
+      unfold ResolvedTy.minWireBytes.sumFieldMinBytes encode.encodeStruct
+      rw [ByteArray.size_append]; omega
+    | [], _ :: _ => unfold valWfB.valStructB at hvs; cases hvs
+    | _ :: _, [] => unfold valWfB.valStructB at hvs; cases hvs
   termination_by (sizeOf fs, 0)
 end
 
@@ -842,17 +971,18 @@ private theorem list_len_le_encodeList {elem : ResolvedTy} {xs : List BareVal}
 private theorem map_len_le_encodeMap {key : KeyTy} {val : ResolvedTy} :
     ∀ {kvs : List (BareVal × BareVal)},
       valWfB.valMapB key val kvs = true → kvs.length ≤ (encode.encodeMap key val kvs).size
-  | [], _ => by simp [encode.encodeMap]
+  | [], _ => by unfold encode.encodeMap; exact Nat.zero_le _
   | (_, _) :: _, hm => by
-    simp only [valWfB.valMapB, Bool.and_eq_true] at hm
+    unfold valWfB.valMapB at hm; simp only [Bool.and_eq_true] at hm
     have hk := encodeKey_size_pos hm.1.1
     have hrest := map_len_le_encodeMap hm.2
-    simp only [encode.encodeMap, ByteArray.size_append, List.length_cons]
+    unfold encode.encodeMap
+    simp only [ByteArray.size_append, List.length_cons]
     omega
 
 mutual
   /-- Generalized round-trip theorem for any well-formed `t` and well-typed `v` (`<= std3`). -/
-  theorem decodeAt_encode_append (t : ResolvedTy) (v : BareVal)
+  public theorem decodeAt_encode_append (t : ResolvedTy) (v : BareVal)
       (hwf : t.Wf) (hwt : WellTyped t v) (bs0 bs1 : ByteArray) :
       decodeAt t (bs0 ++ encode t v ++ bs1) bs0.size =
         some (v, bs0.size + (encode t v).size) := by match t with
@@ -860,17 +990,17 @@ mutual
     | .bool | .str | .enum _ =>
       exact decodeKey_rt_of rfl hwt bs0 bs1
     | .f32 =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i b
-      simpa [decodeAt, encode, encodeU32, encodeFixedLE_size] using
-        decodeU32At_encodeU32_append b bs0 bs1
+      unfold decodeAt encode; dsimp only
+      rw [decodeU32At_encodeU32_append]; rfl
     | .f64 =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i b
-      simpa [decodeAt, encode, encodeU64, encodeFixedLE_size] using
-        decodeU64At_encodeU64_append b bs0 bs1
+      unfold decodeAt encode; dsimp only
+      rw [decodeU64At_encodeU64_append]; rfl
     | .data none =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i bs
       have hlt : bs.size < 2 ^ 64 := by simpa [u64Limit] using of_decide_eq_true hwt
       have hlen_nat : (UInt64.ofNat bs.size).toNat = bs.size := by
@@ -880,37 +1010,36 @@ mutual
       have hbd : bs0.size + (encodeUint (UInt64.ofNat bs.size)).size + bs.size ≤
           (bs0 ++ encodeUint (UInt64.ofNat bs.size) ++ (bs ++ bs1)).size := by
         simp only [ByteArray.size_append]; omega
-      rw [decodeAt, encode, ba_split2, hu]; dsimp only; rw [hlen_nat]
+      unfold decodeAt encode; dsimp only
+      rw [ba_split2, hu]; dsimp only; rw [hlen_nat]
       simp only [hbd, ↓reduceIte, hextr]; simp only [ByteArray.size_append, Nat.add_assoc]
     | .data (some n) =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i bs
       have hsz : bs.size = n.toNat := beq_iff_eq.mp hwt
       have hextr : (bs0 ++ bs ++ bs1).extract bs0.size (bs0.size + n.toNat) = bs :=
         hsz ▸ byteArray_extract_slice bs0 bs bs1
       have hbd : bs0.size + n.toNat ≤ (bs0 ++ bs ++ bs1).size := by
         simp only [ByteArray.size_append, hsz]; omega
-      rw [decodeAt, encode]; simp only [hbd, ↓reduceIte, hextr, hsz]
+      unfold decodeAt encode; dsimp only; simp only [hbd, ↓reduceIte, hextr, hsz]
     | .void =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
         simp only [ByteArray.size_append]; omega
-      rw [decodeAt, encode]; simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
+      unfold decodeAt encode; simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | .optional inner =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
-      rename_i o
-      cases o with
-      | none =>
-        have hlt : bs0.size < (bs0 ++ [0].toByteArray ++ bs1).size := by
+      unfold WellTyped valWfB at hwt
+      split at hwt
+      · have hlt : bs0.size < (bs0 ++ [0].toByteArray ++ bs1).size := by
           simp only [ByteArray.size_append, List.size_toByteArray, List.length_singleton]; omega
         have hget := ba_getElem_byte 0 bs0 bs1 hlt
-        rw [decodeAt, encode]
+        unfold decodeAt encode; dsimp only
         simp only [hlt, ↓reduceDIte, hget, beq_self_eq_true, ↓reduceIte,
           List.size_toByteArray, List.length_singleton]
-      | some x =>
+      · rename_i x
         have hinner_wf : inner.Wf := by
-          simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf; exact hwf.2
-        have hx_wt : WellTyped inner x := by simpa [WellTyped, valWfB] using hwt
+          unfold ResolvedTy.Wf ResolvedTy.wfB at hwf; rw [Bool.and_eq_true] at hwf; exact hwf.2
+        have hx_wt : WellTyped inner x := hwt
         have hlt : bs0.size < (bs0 ++ ([1].toByteArray ++ encode inner x) ++ bs1).size := by
           simp only [ByteArray.size_append, List.size_toByteArray, List.length_singleton]; omega
         have hlt2 : 0 < ([1].toByteArray ++ encode inner x).size := by
@@ -924,16 +1053,22 @@ mutual
         rw [ByteArray.size_append, List.size_toByteArray, List.length_singleton,
           ← ba_split2' bs0 [1].toByteArray (encode inner x) bs1,
           ← ba_split2 bs0 [1].toByteArray (encode inner x) bs1] at ih
-        rw [decodeAt, encode]; simp only [hlt, ↓reduceDIte]
+        have henc : encode (.optional inner) (.optional (some x)) =
+            [1].toByteArray ++ encode inner x := by
+          rw [encode]
+        rw [henc, decodeAt]
+        simp only [hlt, ↓reduceDIte]
         simp only [hget, beq_false_of_ne (by decide : (1 : UInt8) ≠ 0), Bool.false_eq_true,
           ↓reduceIte, beq_self_eq_true, ih, ByteArray.size_append, List.size_toByteArray,
           List.length_singleton, Nat.add_assoc]
+      · cases hwt
     | .list elem none =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i xs
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwt
-      have helem_ne : elem ≠ .void := fun hz => by subst hz; simp [ResolvedTy.isVoidB] at hwf
+      have helem_ne : elem ≠ .void := fun hz => by subst hz; cases hwf.1.1
       have hcnt_lt : xs.length < 2 ^ 64 := by simpa [u64Limit] using hwt.1
       have hcnt_nat : (UInt64.ofNat xs.length).toNat = xs.length := by
         rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hcnt_lt]
@@ -949,23 +1084,26 @@ mutual
         (bs0 ++ encodeUint (UInt64.ofNat xs.length)) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encodeUint (UInt64.ofNat xs.length))
         (encode.encodeList elem xs) bs1] at hrec
-      rw [decodeAt, encode, ba_split2, hu]; dsimp only; rw [hcnt_nat]
+      unfold decodeAt encode; dsimp only
+      rw [ba_split2, hu]; dsimp only; rw [hcnt_nat]
       simp only [hguard, ↓reduceIte, hrec]; simp only [ByteArray.size_append, Nat.add_assoc]
     | .list elem (some n) =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i xs
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       simp only [Bool.and_eq_true, beq_iff_eq] at hwt
-      have helem_ne : elem ≠ .void := fun hz => by subst hz; simp [ResolvedTy.isVoidB] at hwf
+      have helem_ne : elem ≠ .void := fun hz => by subst hz; cases hwf.1.1
       have hlen_bd := list_len_le_encodeList hwf.1.2 helem_ne hwt.2
       have hguard : n.toNat ≤ (bs0 ++ encode.encodeList elem xs ++ bs1).size - bs0.size := by
         simp only [ByteArray.size_append]; omega
       have hrec := decodeListAt_encode_append elem xs hwf.1.2 hwt.2 bs0 bs1
-      rw [decodeAt, encode]; simp only [hguard, ↓reduceIte]; rw [← hwt.1, hrec]
+      unfold decodeAt encode; dsimp only; simp only [hguard, ↓reduceIte]; rw [← hwt.1, hrec]
     | .map key val =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i kvs
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwt
       have hcnt_lt : kvs.length < 2 ^ 64 := by simpa [u64Limit] using hwt.1.1
       have hcnt_nat : (UInt64.ofNat kvs.length).toNat = kvs.length := by
@@ -982,30 +1120,30 @@ mutual
         (bs0 ++ encodeUint (UInt64.ofNat kvs.length)) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encodeUint (UInt64.ofNat kvs.length))
         (encode.encodeMap key val kvs) bs1] at hrec
-      rw [decodeAt, encode, ba_split2, hu]; dsimp only; rw [hcnt_nat]
+      unfold decodeAt encode; dsimp only
+      rw [ba_split2, hu]; dsimp only; rw [hcnt_nat]
       simp only [hguard, ↓reduceIte, hrec]
       simp only [hwt.1.2, ↓reduceIte, ByteArray.size_append, Nat.add_assoc]
     | .union arms =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i tag payload
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfUnionArmsB,
-        Bool.and_eq_true] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB at hwf
+      simp only [Bool.and_eq_true] at hwf
       have hu := decodeUintAt_encodeUint_append tag bs0 (encode.encodeUnion tag payload arms ++ bs1)
       have harm := decodeUnionArms_encode_append tag payload arms hwf.2 hwt
         (bs0 ++ encodeUint tag) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encodeUint tag)
         (encode.encodeUnion tag payload arms) bs1] at harm
-      rw [decodeAt, encode]
-      rw [ba_split2, hu]
-      simp only [harm, ByteArray.size_append, Nat.add_assoc]
+      unfold decodeAt encode; dsimp only
+      rw [ba_split2, hu]; dsimp only
+      rw [harm]; simp only [ByteArray.size_append, Nat.add_assoc]
     | .struct fields =>
-      cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
+      unfold WellTyped valWfB at hwt; split at hwt <;> try cases hwt
       rename_i vs
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-        Bool.and_eq_true] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      simp only [Bool.and_eq_true] at hwf
       have hrec := decodeStructFields_encode_append fields vs hwf.2 hwt bs0 bs1
-      rw [decodeAt, encode]
-      rw [hrec]
+      unfold decodeAt encode; dsimp only; rw [hrec]
   termination_by (sizeOf t, 0)
 
   private theorem decodeListAt_encode_append (elem : ResolvedTy) (xs : List BareVal)
@@ -1014,17 +1152,18 @@ mutual
         some (xs, bs0.size + (encode.encodeList elem xs).size) := by
     match xs with
     | [] =>
-      have hle : bs0.size ≤ (bs0 ++ encode.encodeList elem [] ++ bs1).size := by
+      have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
         simp only [ByteArray.size_append]; omega
-      simp [decodeListAt, encode.encodeList]
+      unfold decodeListAt encode.encodeList
+      simp only [List.length_nil, hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | x :: tl =>
-      simp only [valWfB.valListB, Bool.and_eq_true] at hl
+      unfold valWfB.valListB at hl; rw [Bool.and_eq_true] at hl
       have hx := decodeAt_encode_append elem x hwf hl.1 bs0 (encode.encodeList elem tl ++ bs1)
       have hxs := decodeListAt_encode_append elem tl hwf hl.2 (bs0 ++ encode elem x) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encode elem x)
         (encode.encodeList elem tl) bs1] at hxs
-      unfold decodeListAt
-      simp only [List.length_cons, encode.encodeList]
+      unfold decodeListAt encode.encodeList
+      dsimp only [List.length_cons]
       rw [ba_split2, hx]
       dsimp only
       rw [hxs]
@@ -1038,9 +1177,12 @@ mutual
         some (kvs, bs0.size + (encode.encodeMap key val kvs).size) := by
     match kvs with
     | [] =>
-      simp [decodeMapAt, encode.encodeMap]
+      have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
+        simp only [ByteArray.size_append]; omega
+      unfold decodeMapAt encode.encodeMap
+      simp only [List.length_nil, hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | (kv, vv) :: rest =>
-      simp only [valWfB.valMapB, Bool.and_eq_true] at hm
+      unfold valWfB.valMapB at hm; simp only [Bool.and_eq_true] at hm
       have hk := decodeKeyAt_encodeKey_append hm.1.1 bs0
         (encode val vv ++ encode.encodeMap key val rest ++ bs1)
       have hv := decodeAt_encode_append val vv hwf hm.1.2 (bs0 ++ encodeKey key kv)
@@ -1061,7 +1203,7 @@ mutual
           (encode.encodeMap key val rest ++ bs1) =
           ((bs0 ++ encodeKey key kv) ++ encode val vv) ++ encode.encodeMap key val rest ++ bs1 := by
         simp only [ByteArray.append_assoc]
-      unfold decodeMapAt; simp only [List.length_cons, encode.encodeMap]
+      unfold decodeMapAt encode.encodeMap; dsimp only [List.length_cons]
       rw [hassoc, hk]; dsimp only; rw [hassoc2, hv]; dsimp only; rw [hassoc3, hrest]
       simp only [ByteArray.size_append, Nat.add_assoc]
   termination_by (sizeOf val, sizeOf kvs + 1)
@@ -1072,9 +1214,9 @@ mutual
       decodeUnionArms tag arms (bs0 ++ encode.encodeUnion tag payload arms ++ bs1) bs0.size =
         some (.union tag payload, bs0.size + (encode.encodeUnion tag payload arms).size) := by
     match arms with
-    | [] => simp [valWfB.valUnionB] at hu
+    | [] => unfold valWfB.valUnionB at hu; cases hu
     | (t, ty) :: rest =>
-      simp only [ResolvedTy.wfB.wfArmList, Bool.and_eq_true] at hwf
+      unfold ResolvedTy.wfB.wfArmList at hwf; rw [Bool.and_eq_true] at hwf
       unfold valWfB.valUnionB at hu; unfold decodeUnionArms encode.encodeUnion
       by_cases hteq : t = tag
       · have hbeq : (t == tag) = true := beq_iff_eq.mpr hteq
@@ -1090,34 +1232,41 @@ mutual
       (hvs : valWfB.valStructB fs vs = true) (bs0 bs1 : ByteArray) :
       decodeStructFields fs (bs0 ++ encode.encodeStruct fs vs ++ bs1) bs0.size =
         some (vs, bs0.size + (encode.encodeStruct fs vs).size) := by match fs, vs with
-    | [], [] => simp [decodeStructFields, encode.encodeStruct]
+    | [], [] =>
+      have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
+        simp only [ByteArray.size_append]; omega
+      unfold decodeStructFields encode.encodeStruct
+      simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | (_, ft) :: fst, v :: vst =>
-      simp only [ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      simp only [valWfB.valStructB, Bool.and_eq_true] at hvs
+      unfold ResolvedTy.wfB.wfFieldList at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold valWfB.valStructB at hvs; rw [Bool.and_eq_true] at hvs
       have hf := decodeAt_encode_append ft v hwf.1.2 hvs.1 bs0 (encode.encodeStruct fst vst ++ bs1)
       have hfs := decodeStructFields_encode_append fst vst hwf.2 hvs.2 (bs0 ++ encode ft v) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encode ft v)
         (encode.encodeStruct fst vst) bs1] at hfs
       unfold decodeStructFields encode.encodeStruct
       rw [ba_split2, hf]; dsimp only; rw [hfs]; simp only [ByteArray.size_append, Nat.add_assoc]
-    | [], _ :: _ => simp only [valWfB.valStructB] at hvs; cases hvs
-    | _ :: _, [] => simp only [valWfB.valStructB] at hvs; cases hvs
+    | [], _ :: _ => unfold valWfB.valStructB at hvs; cases hvs
+    | _ :: _, [] => unfold valWfB.valStructB at hvs; cases hvs
   termination_by (sizeOf fs, 0)
 end
 
 /-- Standalone wire round-trip: decoding `encode t v` at offset `0` recovers `(v, size)`. -/
-theorem decode_encode {t : ResolvedTy} {v : BareVal} (hwf : t.Wf) (hwt : WellTyped t v) :
+public theorem decode_encode {t : ResolvedTy} {v : BareVal} (hwf : t.Wf) (hwt : WellTyped t v) :
     decodeAt t (encode t v) 0 = some (v, (encode t v).size) := by
   simpa using decodeAt_encode_append t v hwf hwt ByteArray.empty ByteArray.empty
 
 /-- Whole-buffer round-trip: `decodeExact t (encode t v) = some v` (`<= std3`). -/
-theorem decodeExact_encode {t : ResolvedTy} {v : BareVal} (hwf : t.Wf) (hwt : WellTyped t v) :
-    decodeExact t (encode t v) = some v := by simp [decodeExact, decode_encode hwf hwt]
+public theorem decodeExact_encode {t : ResolvedTy} {v : BareVal} (hwf : t.Wf)
+    (hwt : WellTyped t v) :
+    decodeExact t (encode t v) = some v := by
+  unfold decodeExact; rw [decode_encode hwf hwt]; simp
 
 mutual
   /-- Complete canonicality of `decodeAt`: accepted wire slices imply `WellTyped` and
   re-encode identically to `bs.extract pos endPos` (`<= std3`). -/
-  theorem encode_of_decodeAt (t : ResolvedTy) (bs : ByteArray) (pos endPos : Nat)
+  public theorem encode_of_decodeAt (t : ResolvedTy) (bs : ByteArray) (pos endPos : Nat)
       (v : BareVal) (hwf : t.Wf) (h : decodeAt t bs pos = some (v, endPos)) :
       WellTyped t v ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encode t v := by
     match t with
@@ -1125,23 +1274,25 @@ mutual
     | .bool | .str | .enum _ =>
       exact decodeKey_canon_of rfl h
     | .f32 =>
-      rw [decodeAt] at h; dsimp only at h
+      unfold decodeAt at h; dsimp only at h
       rcases wrap_canon (fun hd => by
         rcases encodeU32_of_decodeU32At hd with ⟨rfl, h2, hex⟩; exact ⟨by omega, h2, hex⟩) h with
         ⟨x, rfl, h1, h2, hex⟩
-      exact ⟨by simp [WellTyped, valWfB], Nat.le_of_lt h1, h2, by simpa [encode] using hex⟩
+      exact ⟨by unfold WellTyped valWfB; rfl, Nat.le_of_lt h1, h2,
+        by unfold encode; exact hex⟩
     | .f64 =>
-      rw [decodeAt] at h; dsimp only at h
+      unfold decodeAt at h; dsimp only at h
       rcases wrap_canon (fun hd => by
         rcases encodeU64_of_decodeU64At hd with ⟨rfl, h2, hex⟩; exact ⟨by omega, h2, hex⟩) h with
         ⟨x, rfl, h1, h2, hex⟩
-      exact ⟨by simp [WellTyped, valWfB], Nat.le_of_lt h1, h2, by simpa [encode] using hex⟩
+      exact ⟨by unfold WellTyped valWfB; rfl, Nat.le_of_lt h1, h2,
+        by unfold encode; exact hex⟩
     | .data none =>
-      rw [decodeAt] at h
+      unfold decodeAt at h
       cases hd : decodeUintAt bs pos with
-      | none => simp [hd] at h
+      | none => rw [hd] at h; cases h
       | some p =>
-        rcases p with ⟨len, dataPos⟩; simp only [hd] at h
+        rcases p with ⟨len, dataPos⟩; rw [hd] at h; dsimp only at h
         peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
         have hbd : dataPos + len.toNat ≤ bs.size := by assumption
@@ -1151,46 +1302,52 @@ mutual
           rw [hsz]; exact len.toNat_lt
         have hlen_eq : UInt64.ofNat (bs.extract dataPos (dataPos + len.toNat)).size = len := by
           rw [hsz]; exact UInt64.ofNat_toNat
-        refine ⟨by simpa [WellTyped, valWfB] using hlt64, by omega, hbd, ?_⟩
-        rw [encode, ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
+        refine ⟨by unfold WellTyped valWfB; exact decide_eq_true hlt64, by omega, hbd, ?_⟩
+        unfold encode; dsimp only
+        rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
           hexLen, hlen_eq]
     | .data (some n) =>
-      rw [decodeAt] at h; peel_opt h
+      unfold decodeAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       have hbd : pos + n.toNat ≤ bs.size := by assumption
       have hsz : (bs.extract pos (pos + n.toNat)).size = n.toNat := by
         simp [ByteArray.size_extract]; omega
-      exact ⟨by simp [WellTyped, valWfB, hsz], by omega, hbd, by simp [encode]⟩
+      exact ⟨by unfold WellTyped valWfB; exact beq_iff_eq.mpr hsz, by omega, hbd,
+        by unfold encode; rfl⟩
     | .void =>
-      rw [decodeAt] at h; peel_opt h
+      unfold decodeAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨by simp [WellTyped, valWfB], Nat.le_refl pos, (by assumption), by simp [encode]⟩
+      exact ⟨by unfold WellTyped valWfB; rfl, Nat.le_refl pos, (by assumption),
+        by unfold encode; simp⟩
     | .optional inner =>
       have hinner_wf : inner.Wf := by
-        simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf; exact hwf.2
-      rw [decodeAt] at h; by_cases hpos : pos < bs.size
+        unfold ResolvedTy.Wf ResolvedTy.wfB at hwf; rw [Bool.and_eq_true] at hwf; exact hwf.2
+      unfold decodeAt at h; by_cases hpos : pos < bs.size
       · simp only [hpos, ↓reduceDIte] at h; by_cases h0 : bs[pos] = 0
         · simp only [beq_iff_eq.mpr h0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩; refine ⟨by simp [WellTyped, valWfB], Nat.le_succ pos, hpos, ?_⟩
-          rw [ByteArray.extract_add_one hpos, h0]; simp [encode]
+          rcases h with ⟨rfl, rfl⟩
+          refine ⟨by unfold WellTyped valWfB; rfl, Nat.le_succ pos, hpos, ?_⟩
+          rw [ByteArray.extract_add_one hpos, h0]; unfold encode; rfl
         · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at h
           by_cases h1 : bs[pos] = 1
           · simp only [beq_iff_eq.mpr h1, ↓reduceIte] at h; peel_opt h
             simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
             rcases encode_of_decodeAt inner bs (pos + 1) _ _ hinner_wf (by assumption) with
               ⟨hxwt, hle1, hle2, hex⟩
-            refine ⟨by simpa [WellTyped, valWfB] using hxwt, by omega, hle2, ?_⟩
+            refine ⟨by unfold WellTyped valWfB; exact hxwt, by omega, hle2, ?_⟩
             rw [ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) hle1,
-              ByteArray.extract_add_one hpos, h1, hex]; simp [encode]
+              ByteArray.extract_add_one hpos, h1, hex]
+            rw [encode]
           · simp [beq_false_of_ne h1] at h
       · simp [hpos] at h
     | .list elem none =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      rw [decodeAt] at h
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold decodeAt at h
       cases hd : decodeUintAt bs pos with
-      | none => simp [hd] at h
+      | none => rw [hd] at h; cases h
       | some p =>
-        rcases p with ⟨cnt, itemsPos⟩; simp only [hd] at h; peel_opt h
+        rcases p with ⟨cnt, itemsPos⟩; rw [hd] at h; dsimp only at h; peel_opt h
         simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
         rcases encode_of_decodeListAt elem bs cnt.toNat itemsPos _ _ hwf.1.2 (by assumption) with
@@ -1199,24 +1356,32 @@ mutual
           fun _ h => h ▸ cnt.toNat_lt
         have hcnt_eq : ∀ xs : List BareVal, xs.length = cnt.toNat →
             UInt64.ofNat xs.length = cnt := fun _ h => h ▸ UInt64.ofNat_toNat
-        refine ⟨by simp [WellTyped, valWfB, hlt64 _ hxs_len, hxs_wt], by omega, hle1, ?_⟩
+        refine ⟨by
+          unfold WellTyped valWfB; dsimp only
+          rw [Bool.and_eq_true]; exact ⟨decide_eq_true (hlt64 _ hxs_len), hxs_wt⟩,
+          by omega, hle1, ?_⟩
+        unfold encode; dsimp only
         rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
-          hexCnt, hexList, ← hcnt_eq _ hxs_len]; simp [encode]
+          hexCnt, hexList, ← hcnt_eq _ hxs_len]
     | .list elem (some n) =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      rw [decodeAt] at h; peel_opt h
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold decodeAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeListAt elem bs n.toNat pos _ _ hwf.1.2 (by assumption) with
         ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
-      exact ⟨by simp [WellTyped, valWfB, hxs_len, hxs_wt], hpos1, hle1,
-        by simpa [encode] using hexList⟩
+      exact ⟨by
+        unfold WellTyped valWfB; dsimp only
+        rw [Bool.and_eq_true]; exact ⟨beq_iff_eq.mpr hxs_len, hxs_wt⟩,
+        hpos1, hle1, by unfold encode; exact hexList⟩
     | .map key val =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf
-      rw [decodeAt] at h
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true] at hwf
+      unfold decodeAt at h
       cases hd : decodeUintAt bs pos with
-      | none => simp [hd] at h
+      | none => rw [hd] at h; cases h
       | some p =>
-        rcases p with ⟨cnt, itemsPos⟩; simp only [hd] at h; peel_opt h
+        rcases p with ⟨cnt, itemsPos⟩; rw [hd] at h; dsimp only at h; peel_opt h
         simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
         rcases encode_of_decodeMapAt key val bs cnt.toNat itemsPos _ _ hwf.2 (by assumption) with
@@ -1225,32 +1390,37 @@ mutual
             kvs.length < u64Limit := fun _ h => h ▸ cnt.toNat_lt
         have hcnt_eq : ∀ kvs : List (BareVal × BareVal), kvs.length = cnt.toNat →
             UInt64.ofNat kvs.length = cnt := fun _ h => h ▸ UInt64.ofNat_toNat
-        refine ⟨by simp [WellTyped, valWfB, hlt64 _ hkvs_len, (by assumption : hasNoDupsB _ = true),
-          hkvs_wt], by omega, hle1, ?_⟩
+        refine ⟨by
+          unfold WellTyped valWfB; dsimp only
+          simp only [Bool.and_eq_true]
+          exact ⟨⟨decide_eq_true (hlt64 _ hkvs_len), (by assumption : hasNoDupsB _ = true)⟩,
+            hkvs_wt⟩,
+          by omega, hle1, ?_⟩
+        unfold encode; dsimp only
         rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
-          hexCnt, hexMap, ← hcnt_eq _ hkvs_len]; simp [encode]
+          hexCnt, hexMap, ← hcnt_eq _ hkvs_len]
     | .union arms =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfUnionArmsB,
-        Bool.and_eq_true] at hwf
-      rw [decodeAt] at h
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB at hwf
+      simp only [Bool.and_eq_true] at hwf
+      unfold decodeAt at h
       cases hd : decodeUintAt bs pos with
-      | none => simp [hd] at h
+      | none => rw [hd] at h; cases h
       | some p =>
-        rcases p with ⟨tag, armPos⟩; simp only [hd] at h
+        rcases p with ⟨tag, armPos⟩; rw [hd] at h; dsimp only at h
         rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexTag⟩
         rcases encode_of_decodeUnionArms tag arms bs armPos endPos v hwf.2 h with
           ⟨payload, rfl, hwtU, hpos1, hle1, hexArm⟩
-        refine ⟨by simpa [WellTyped, valWfB] using hwtU, by omega, hle1, ?_⟩
+        refine ⟨by unfold WellTyped valWfB; exact hwtU, by omega, hle1, ?_⟩
+        unfold encode; dsimp only
         rw [ByteArray.extract_eq_extract_append_extract armPos (by omega) hpos1, hexTag, hexArm]
-        simp [encode]
     | .struct fields =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-        Bool.and_eq_true] at hwf
-      rw [decodeAt] at h; peel_opt h
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      simp only [Bool.and_eq_true] at hwf
+      unfold decodeAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeStructFields fields bs pos _ _ hwf.2 (by assumption) with
         ⟨hwtS, h1, h2, hexS⟩
-      exact ⟨by simpa [WellTyped, valWfB] using hwtS, h1, h2, by simpa [encode] using hexS⟩
+      exact ⟨by unfold WellTyped valWfB; exact hwtS, h1, h2, by unfold encode; exact hexS⟩
   termination_by (sizeOf t, 0)
 
   private theorem encode_of_decodeListAt (elem : ResolvedTy) (bs : ByteArray)
@@ -1262,18 +1432,19 @@ mutual
     | 0 =>
       unfold decodeListAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, by simp [valWfB.valListB], Nat.le_refl pos, (by assumption),
-        by simp [encode.encodeList]⟩
+      exact ⟨rfl, by unfold valWfB.valListB; rfl, Nat.le_refl pos, (by assumption),
+        by unfold encode.encodeList; simp⟩
     | k + 1 =>
       unfold decodeListAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeAt elem bs pos _ _ hwf (by assumption) with ⟨hxwt, h1, _, hexX⟩
       rcases encode_of_decodeListAt elem bs k _ _ _ hwf (by assumption) with
         ⟨hlen, htwt, h2, hle, hexT⟩
-      simp only [WellTyped] at hxwt
-      refine ⟨by simp [hlen], by simp [valWfB.valListB, hxwt, htwt], by omega, hle, ?_⟩
+      unfold WellTyped at hxwt
+      refine ⟨by simp [hlen],
+        by unfold valWfB.valListB; rw [hxwt, htwt]; rfl, by omega, hle, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract _ h1 h2, hexX, hexT]
-      simp [encode.encodeList]
+      rw [encode.encodeList]
   termination_by (sizeOf elem, n + 1)
 
   private theorem encode_of_decodeMapAt (key : KeyTy) (val : ResolvedTy) (bs : ByteArray)
@@ -1284,8 +1455,8 @@ mutual
     | 0 =>
       unfold decodeMapAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, by simp [valWfB.valMapB], Nat.le_refl pos, (by assumption),
-        by simp [encode.encodeMap]⟩
+      exact ⟨rfl, by unfold valWfB.valMapB; rfl, Nat.le_refl pos, (by assumption),
+        by unfold encode.encodeMap; simp⟩
     | k + 1 =>
       unfold decodeMapAt at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
@@ -1293,11 +1464,12 @@ mutual
       rcases encode_of_decodeAt val bs _ _ _ hwf (by assumption) with ⟨hvwt, h2, _, hexV⟩
       rcases encode_of_decodeMapAt key val bs k _ _ _ hwf (by assumption) with
         ⟨hlen, hrwt, h3, hle, hexR⟩
-      simp only [WellTyped] at hvwt
-      refine ⟨by simp [hlen], by simp [valWfB.valMapB, hkwt, hvwt, hrwt], by omega, hle, ?_⟩
+      unfold WellTyped at hvwt
+      refine ⟨by simp [hlen],
+        by unfold valWfB.valMapB; rw [hkwt, hvwt, hrwt]; rfl, by omega, hle, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract _ (by omega) h3,
         ByteArray.extract_eq_extract_append_extract _ (by omega) h2, hexK, hexV, hexR]
-      simp [encode.encodeMap]
+      rw [encode.encodeMap]
   termination_by (sizeOf val, n + 1)
 
   private theorem encode_of_decodeUnionArms (tag : UInt64) (arms : List (UInt64 × ResolvedTy))
@@ -1310,21 +1482,28 @@ mutual
     match arms with
     | [] => unfold decodeUnionArms at h; cases h
     | (t, ty) :: rest =>
-      simp only [ResolvedTy.wfB.wfArmList, Bool.and_eq_true] at hwf
+      unfold ResolvedTy.wfB.wfArmList at hwf; rw [Bool.and_eq_true] at hwf
       unfold decodeUnionArms at h; by_cases hteq : t = tag
       · have hbeq : (t == tag) = true := beq_iff_eq.mpr hteq
         simp only [hbeq, ↓reduceIte] at h; peel_opt h
         simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         rcases encode_of_decodeAt ty bs pos _ _ hwf.1 (by assumption) with ⟨hwt, hpos1, hle, hex⟩
-        simp only [WellTyped] at hwt
-        exact ⟨_, rfl, by simp [valWfB.valUnionB, hbeq, hwt],
-          hpos1, hle, by simpa [encode.encodeUnion, hbeq] using hex⟩
+        unfold WellTyped at hwt
+        exact ⟨_, rfl,
+          by unfold valWfB.valUnionB; simp only [hbeq, ↓reduceIte]; exact hwt,
+          hpos1, hle,
+          by unfold encode.encodeUnion; simp only [hbeq, ↓reduceIte]; exact hex⟩
       · have hbeq : (t == tag) = false := beq_false_of_ne hteq
         simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at h
         rcases encode_of_decodeUnionArms tag rest bs pos endPos v hwf.2 h with
           ⟨payload, rfl, hwtR, hpos1, hle, hexR⟩
-        exact ⟨payload, rfl, by simp [valWfB.valUnionB, hbeq, hwtR],
-          hpos1, hle, by simpa [encode.encodeUnion, hbeq] using hexR⟩
+        exact ⟨payload, rfl,
+          by unfold valWfB.valUnionB; simp only [hbeq, Bool.false_eq_true, ↓reduceIte]; exact hwtR,
+          hpos1, hle,
+          by
+            unfold encode.encodeUnion
+            simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+            exact hexR⟩
   termination_by (sizeOf arms, 0)
 
   private theorem encode_of_decodeStructFields (fs : List (String × ResolvedTy))
@@ -1336,24 +1515,25 @@ mutual
     | [] =>
       unfold decodeStructFields at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨by simp [valWfB.valStructB], Nat.le_refl pos, (by assumption),
-        by simp [encode.encodeStruct]⟩
+      exact ⟨by unfold valWfB.valStructB; rfl, Nat.le_refl pos, (by assumption),
+        by unfold encode.encodeStruct; simp⟩
     | (_, ft) :: rest =>
-      simp only [ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold ResolvedTy.wfB.wfFieldList at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       unfold decodeStructFields at h; peel_opt h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeAt ft bs pos _ _ hwf.1.2 (by assumption) with ⟨hwt1, h1, _, hex1⟩
       rcases encode_of_decodeStructFields rest bs _ _ _ hwf.2 (by assumption) with
         ⟨hwtR, h2, hle, hexR⟩
-      simp only [WellTyped] at hwt1
-      refine ⟨by simp [valWfB.valStructB, hwt1, hwtR], by omega, hle, ?_⟩
+      unfold WellTyped at hwt1
+      refine ⟨by unfold valWfB.valStructB; rw [hwt1, hwtR]; rfl, by omega, hle, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract _ h1 h2, hex1, hexR]
-      simp [encode.encodeStruct]
+      rw [encode.encodeStruct]
   termination_by (sizeOf fs, 0)
 end
 
 /-- Injectivity of `encode` on well-typed values (`decode_encode_inj`, `<= std3`). -/
-theorem decode_encode_inj {t : ResolvedTy} {v1 v2 : BareVal}
+public theorem decode_encode_inj {t : ResolvedTy} {v1 v2 : BareVal}
     (hwf : t.Wf) (h1 : WellTyped t v1) (h2 : WellTyped t v2)
     (heq : encode t v1 = encode t v2) : v1 = v2 := by
   have hd1 := decode_encode hwf h1; have hd2 := decode_encode hwf h2
@@ -1361,7 +1541,7 @@ theorem decode_encode_inj {t : ResolvedTy} {v1 v2 : BareVal}
 
 /-- Whole-buffer canonicality: `decodeExact t bs = some v` forces `WellTyped t v` and
 `encode t v = bs` (`<= std3`). -/
-theorem encode_of_decodeExact {t : ResolvedTy} {bs : ByteArray} {v : BareVal}
+public theorem encode_of_decodeExact {t : ResolvedTy} {bs : ByteArray} {v : BareVal}
     (hwf : t.Wf) (h : decodeExact t bs = some v) : WellTyped t v ∧ encode t v = bs := by
   unfold decodeExact at h; peel_opt h
   have heq : _ = bs.size := beq_iff_eq.mp (by assumption)
@@ -1370,10 +1550,8 @@ theorem encode_of_decodeExact {t : ResolvedTy} {bs : ByteArray} {v : BareVal}
   rw [heq] at hex; exact ⟨hwt, by simpa using hex.symm⟩
 
 /-- Exact bidirectional soundness + completeness + canonicality of `decodeExact` (`<= std3`). -/
-theorem decodeExact_encode_iff {t : ResolvedTy} {bs : ByteArray} {v : BareVal} (hwf : t.Wf) :
+public theorem decodeExact_encode_iff {t : ResolvedTy} {bs : ByteArray} {v : BareVal} (hwf : t.Wf) :
     decodeExact t bs = some v ↔ WellTyped t v ∧ encode t v = bs :=
   ⟨encode_of_decodeExact hwf, fun ⟨hwt, heq⟩ => heq ▸ decodeExact_encode hwf hwt⟩
 
 end LeanQbe.T.Frontend.Bare
-
-end

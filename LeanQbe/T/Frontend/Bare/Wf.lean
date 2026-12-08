@@ -26,9 +26,9 @@ IETF `draft-devault-bare-15`:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Frontend.Bare
+
+@[expose] public section
 
 /-- Exclusive upper bound `2^64` for fixed lengths and enum/union tags. -/
 def u64Limit : Nat := 18446744073709551616
@@ -76,21 +76,37 @@ inductive NormTy : Type where
   | userRef (name : String) (idx : Nat)
   deriving Repr, Inhabited
 
+end
+
+public section
+
 mutual
-  def NormTy.beq : NormTy → NormTy → Bool
-    | .uint, .uint | .int, .int | .u8, .u8 | .u16, .u16 | .u32, .u32 | .u64, .u64
-    | .i8, .i8 | .i16, .i16 | .i32, .i32 | .i64, .i64 | .f32, .f32 | .f64, .f64
-    | .bool, .bool | .str, .str | .void, .void => true
-    | .data a, .data b => a == b
-    | .enum a, .enum b => a == b
-    | .optional a, .optional b => NormTy.beq a b
-    | .list e1 l1, .list e2 l2 => NormTy.beq e1 e2 && l1 == l2
-    | .map k1 v1, .map k2 v2 => NormTy.beq k1 k2 && NormTy.beq v1 v2
-    | .union a, .union b => beqArms a b
-    | .struct a, .struct b => beqFields a b
-    | .userRef n1 i1, .userRef n2 i2 => n1 == n2 && i1 == i2
-    | _, _ => false
-  termination_by a => sizeOf a
+  def NormTy.beq (a b : NormTy) : Bool :=
+    match a with
+    | .uint => match b with | .uint => true | _ => false
+    | .int => match b with | .int => true | _ => false
+    | .u8 => match b with | .u8 => true | _ => false
+    | .u16 => match b with | .u16 => true | _ => false
+    | .u32 => match b with | .u32 => true | _ => false
+    | .u64 => match b with | .u64 => true | _ => false
+    | .i8 => match b with | .i8 => true | _ => false
+    | .i16 => match b with | .i16 => true | _ => false
+    | .i32 => match b with | .i32 => true | _ => false
+    | .i64 => match b with | .i64 => true | _ => false
+    | .f32 => match b with | .f32 => true | _ => false
+    | .f64 => match b with | .f64 => true | _ => false
+    | .bool => match b with | .bool => true | _ => false
+    | .str => match b with | .str => true | _ => false
+    | .void => match b with | .void => true | _ => false
+    | .data x => match b with | .data y => x == y | _ => false
+    | .enum x => match b with | .enum y => x == y | _ => false
+    | .optional x => match b with | .optional y => NormTy.beq x y | _ => false
+    | .list e1 l1 => match b with | .list e2 l2 => NormTy.beq e1 e2 && l1 == l2 | _ => false
+    | .map k1 v1 => match b with | .map k2 v2 => NormTy.beq k1 k2 && NormTy.beq v1 v2 | _ => false
+    | .union x => match b with | .union y => beqArms x y | _ => false
+    | .struct x => match b with | .struct y => beqFields x y | _ => false
+    | .userRef n1 i1 => match b with | .userRef n2 i2 => n1 == n2 && i1 == i2 | _ => false
+  termination_by sizeOf a
 
   def NormTy.beqArms : List (UInt64 × NormTy) → List (UInt64 × NormTy) → Bool
     | [], [] => true
@@ -106,6 +122,10 @@ mutual
 end
 
 instance : BEq NormTy := ⟨NormTy.beq⟩
+
+end
+
+@[expose] public section
 
 /-- Self-contained resolved BARE wire type (user type aliases unfolded, map keys validated). -/
 inductive ResolvedTy : Type where
@@ -124,20 +144,36 @@ inductive ResolvedTy : Type where
   | struct (fields : List (String × ResolvedTy))
   deriving Repr, Inhabited
 
+end
+
+public section
+
 mutual
-  def ResolvedTy.beq : ResolvedTy → ResolvedTy → Bool
-    | .uint, .uint | .int, .int | .u8, .u8 | .u16, .u16 | .u32, .u32 | .u64, .u64
-    | .i8, .i8 | .i16, .i16 | .i32, .i32 | .i64, .i64 | .f32, .f32 | .f64, .f64
-    | .bool, .bool | .str, .str | .void, .void => true
-    | .data a, .data b => a == b
-    | .enum a, .enum b => a == b
-    | .optional a, .optional b => ResolvedTy.beq a b
-    | .list e1 l1, .list e2 l2 => ResolvedTy.beq e1 e2 && l1 == l2
-    | .map k1 v1, .map k2 v2 => k1 == k2 && ResolvedTy.beq v1 v2
-    | .union a, .union b => beqArms a b
-    | .struct a, .struct b => beqFields a b
-    | _, _ => false
-  termination_by a => sizeOf a
+  def ResolvedTy.beq (a b : ResolvedTy) : Bool :=
+    match a with
+    | .uint => match b with | .uint => true | _ => false
+    | .int => match b with | .int => true | _ => false
+    | .u8 => match b with | .u8 => true | _ => false
+    | .u16 => match b with | .u16 => true | _ => false
+    | .u32 => match b with | .u32 => true | _ => false
+    | .u64 => match b with | .u64 => true | _ => false
+    | .i8 => match b with | .i8 => true | _ => false
+    | .i16 => match b with | .i16 => true | _ => false
+    | .i32 => match b with | .i32 => true | _ => false
+    | .i64 => match b with | .i64 => true | _ => false
+    | .f32 => match b with | .f32 => true | _ => false
+    | .f64 => match b with | .f64 => true | _ => false
+    | .bool => match b with | .bool => true | _ => false
+    | .str => match b with | .str => true | _ => false
+    | .void => match b with | .void => true | _ => false
+    | .data x => match b with | .data y => x == y | _ => false
+    | .enum x => match b with | .enum y => x == y | _ => false
+    | .optional x => match b with | .optional y => ResolvedTy.beq x y | _ => false
+    | .list e1 l1 => match b with | .list e2 l2 => ResolvedTy.beq e1 e2 && l1 == l2 | _ => false
+    | .map k1 v1 => match b with | .map k2 v2 => k1 == k2 && ResolvedTy.beq v1 v2 | _ => false
+    | .union x => match b with | .union y => beqArms x y | _ => false
+    | .struct x => match b with | .struct y => beqFields x y | _ => false
+  termination_by sizeOf a
 
   def ResolvedTy.beqArms : List (UInt64 × ResolvedTy) → List (UInt64 × ResolvedTy) → Bool
     | [], [] => true
@@ -153,6 +189,10 @@ mutual
 end
 
 instance : BEq ResolvedTy := ⟨ResolvedTy.beq⟩
+
+end
+
+@[expose] public section
 
 /-- Embed a `KeyTy` into `ResolvedTy`. -/
 def KeyTy.toResolvedTy : KeyTy → ResolvedTy
@@ -291,6 +331,10 @@ structure ResolvedDecl where
 structure ResolvedSchema where
   decls : List ResolvedDecl
   deriving Repr, BEq, Inhabited
+
+end
+
+public section
 
 /-- Helper scanning `env` for `name` starting at index `idx`. -/
 def lookupDeclIdxGo (name : String) (idx : Nat) :
@@ -507,34 +551,7 @@ def checkSchema (s : RawSchema) : Except WfError ResolvedSchema :=
     | .error e => .error e
     | .ok decls => .ok { decls := decls }
 
-end LeanQbe.T.Frontend.Bare
-
 end
-
-public section
-
-namespace LeanQbe.T.Frontend.Bare
-
-local macro "wf_peel" h:ident : tactic =>
-  `(tactic|
-    (repeat (
-      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Except.bind, Except.pure,
-        Option.bind, Option.pure] at $h:ident)
-      (try simp only [Bool.true_eq_true, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at $h:ident)
-      split at $h:ident
-      <;> (try (first
-        | contradiction
-        | (cases $h:ident; done)
-        | (simp [wfErr] at $h:ident; done))))) <;>
-    all_goals (repeat (
-      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Except.bind, Except.pure,
-        Option.bind, Option.pure] at $h:ident)
-      (try simp only [Bool.true_eq_true, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at $h:ident)
-      split at $h:ident
-      <;> (try (first
-        | contradiction
-        | (cases $h:ident; done)
-        | (simp [wfErr] at $h:ident; done))))))
 
 private theorem contains_eq_false_not_mem {α : Type} [BEq α] [LawfulBEq α]
     {xs : List α} {x : α} (h : xs.contains x = false) : x ∉ xs := by
@@ -543,7 +560,7 @@ private theorem contains_eq_false_not_mem {α : Type} [BEq α] [LawfulBEq α]
   rw [h] at ht
   cases ht
 
-theorem hasNoDupsB_eq_true_iff {α : Type} [BEq α] [LawfulBEq α] :
+public theorem hasNoDupsB_eq_true_iff {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (xs : List α), hasNoDupsB xs = true ↔ xs.Nodup
   | [] => by simp [hasNoDupsB]
   | x :: xs => by
@@ -567,9 +584,9 @@ private theorem wf_of_lookup {env : List ResolvedDecl}
     h 0 env henv hl
   intro k xs hxs hgo
   induction xs generalizing k with
-  | nil => simp [lookupDeclIdxGo] at hgo
+  | nil => dsimp only [lookupDeclIdxGo] at hgo; cases hgo
   | cons x xs ih =>
-    simp only [lookupDeclIdxGo] at hgo
+    dsimp only [lookupDeclIdxGo] at hgo
     split at hgo
     · simp only [Option.some.injEq, Prod.mk.injEq] at hgo
       rcases hgo with ⟨_, rfl⟩
@@ -594,23 +611,25 @@ private theorem checkFixedLen_ne_zero {tn : String} {n : Nat} {u : UInt64}
       have hne0 : n ≠ 0 := by simp_all
       exact hne0 hNat
 
-private theorem checkEnumValues_props :
-    ∀ (tn : String) (evs : List EnumValDecl) (nextVal : Nat)
-      (seenN : List String) (seenT : List UInt64) (out : List (String × UInt64)),
+private theorem checkEnumValues_props (tn : String) (evs : List EnumValDecl) :
+    ∀ (nextVal : Nat) (seenN : List String) (seenT : List UInt64) (out : List (String × UInt64)),
       checkEnumValues tn evs nextVal seenN seenT = .ok out →
       (evs = [] → out = []) ∧
       (evs ≠ [] → out ≠ []) ∧
       hasNoDupsB (out.map Prod.fst) = true ∧
       hasNoDupsB (out.map Prod.snd) = true ∧
-      (∀ p ∈ out, p.1 ∉ seenN ∧ p.2 ∉ seenT)
-  | _, [], _, _, _, out, h => by
-    simp only [checkEnumValues, Except.ok.injEq] at h
-    subst h
-    refine ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl, rfl, fun _ hp => by cases hp⟩
-  | tn, ev :: rest, nextVal, seenN, seenT, out, h => by
+      (∀ p ∈ out, p.1 ∉ seenN ∧ p.2 ∉ seenT) := by
+  induction evs with
+  | nil =>
+    intro nextVal seenN seenT out h
+    dsimp only [checkEnumValues] at h
+    cases h
+    exact ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl, rfl, fun _ hp => by cases hp⟩
+  | cons ev rest ih =>
+    intro nextVal seenN seenT out h
     unfold checkEnumValues at h
     split at h
-    · simp [wfErr] at h
+    · cases h
     · rename_i hn
       cases hbind : resolveTag tn "enum" ev.val? nextVal with
       | error e => rw [hbind] at h; cases h
@@ -619,7 +638,7 @@ private theorem checkEnumValues_props :
         dsimp only at h
         let tag := UInt64.ofNat rawTag
         split at h
-        · simp [wfErr] at h
+        · cases h
         · rename_i ht
           cases htail : checkEnumValues tn rest (rawTag + 1) (ev.name :: seenN) (tag :: seenT) with
           | error e => rw [htail] at h; cases h
@@ -627,9 +646,8 @@ private theorem checkEnumValues_props :
             rw [htail] at h
             simp only [Except.ok.injEq] at h
             subst h
-            have ih := checkEnumValues_props tn rest (rawTag + 1)
-              (ev.name :: seenN) (tag :: seenT) tail htail
-            rcases ih with ⟨_, _, ihN, ihT, ihSeen⟩
+            rcases ih (rawTag + 1) (ev.name :: seenN) (tag :: seenT) tail htail with
+              ⟨_, _, ihN, ihT, ihSeen⟩
             have hnotN : ∀ p ∈ tail, p.1 ≠ ev.name := fun p hp heq =>
               (ihSeen p hp).1 (by rw [heq]; exact List.mem_cons_self)
             have hnotT : ∀ p ∈ tail, p.2 ≠ tag := fun p hp heq =>
@@ -665,16 +683,18 @@ private theorem checkEnumValues_props :
 
 private theorem wf_asKeyTy {rKey : ResolvedTy} {kty : KeyTy}
     (hr : rKey.Wf) (hk : rKey.asKeyTy? = some kty) : kty.wfB = true := by
-  cases rKey <;> cases kty <;>
-    simp_all [ResolvedTy.asKeyTy?, KeyTy.wfB, ResolvedTy.Wf, ResolvedTy.wfB]
+  cases rKey <;> dsimp only [ResolvedTy.asKeyTy?] at hk <;> cases hk
+  all_goals first | rfl | (unfold ResolvedTy.Wf ResolvedTy.wfB at hr; exact hr)
 
 private theorem wfArmList_of_forall :
     ∀ (xs : List (UInt64 × NormTy × ResolvedTy)),
       (∀ p ∈ xs, p.2.2.Wf) →
       ResolvedTy.wfB.wfArmList (xs.map fun p => (p.1, p.2.2)) = true
-  | [], _ => by simp [ResolvedTy.wfB.wfArmList]
+  | [], _ => by unfold ResolvedTy.wfB.wfArmList; rfl
   | p :: xs, h => by
-    simp only [List.map_cons, ResolvedTy.wfB.wfArmList, Bool.and_eq_true]
+    rw [List.map_cons]
+    unfold ResolvedTy.wfB.wfArmList
+    rw [Bool.and_eq_true]
     exact ⟨h p List.mem_cons_self,
       wfArmList_of_forall xs (fun q hq => h q (List.mem_cons_of_mem _ hq))⟩
 
@@ -682,9 +702,11 @@ private theorem wfFieldList_of_forall :
     ∀ (xs : List (String × NormTy × ResolvedTy)),
       (∀ p ∈ xs, p.2.2.isVoidB = false ∧ p.2.2.Wf) →
       ResolvedTy.wfB.wfFieldList (xs.map fun p => (p.1, p.2.2)) = true
-  | [], _ => by simp [ResolvedTy.wfB.wfFieldList]
+  | [], _ => by unfold ResolvedTy.wfB.wfFieldList; rfl
   | p :: xs, h => by
-    simp only [List.map_cons, ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true']
+    rw [List.map_cons]
+    unfold ResolvedTy.wfB.wfFieldList
+    simp only [Bool.and_eq_true, Bool.not_eq_true']
     have hp := h p List.mem_cons_self
     exact ⟨hp, wfFieldList_of_forall xs (fun q hq => h q (List.mem_cons_of_mem _ hq))⟩
 
@@ -697,75 +719,104 @@ mutual
     match rty with
     | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
     | .f32 | .f64 | .bool | .str | .void | .data none =>
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
+      unfold checkRawTy at h; cases h; unfold ResolvedTy.Wf ResolvedTy.wfB; rfl
     | .data (some n) =>
-      simp only [checkRawTy] at h
-      wf_peel h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-      simp [ResolvedTy.Wf, ResolvedTy.wfB, checkFixedLen_ne_zero (by assumption)]
+      unfold checkRawTy at h
+      cases hfl : checkFixedLen tn n with
+      | error e => rw [hfl] at h; cases h
+      | ok u =>
+        rw [hfl] at h; cases h
+        unfold ResolvedTy.Wf ResolvedTy.wfB
+        exact bne_iff_ne.mpr (checkFixedLen_ne_zero hfl)
     | .enum vs =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       by_cases he : vs.isEmpty
-      · simp [he, wfErr] at h
-      · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+      · rw [ite_eq_left he] at h; cases h
+      · rw [ite_eq_right he] at h
         cases hc : checkEnumValues tn vs 0 [] [] with
         | error e => rw [hc] at h; cases h
         | ok out =>
-          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+          rw [hc] at h; cases h
           obtain ⟨_, hne, hn1, hn2, _⟩ := checkEnumValues_props tn vs 0 [] [] out hc
           have hne_b : out.isEmpty = false := by
             cases out with
             | nil => exact absurd rfl (hne (fun h0 => he (by subst h0; rfl)))
             | cons _ _ => rfl
-          simp [ResolvedTy.Wf, ResolvedTy.wfB, hne_b, hn1, hn2]
+          unfold ResolvedTy.Wf ResolvedTy.wfB
+          rw [hne_b, hn1, hn2]; rfl
     | .optional inner =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       cases hc : checkRawTy tn env inner with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rw [hc] at h; dsimp only at h; wf_peel h
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-        have ih := checkRawTy_wf tn env henv inner hc
-        simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+        rcases pr with ⟨nInner, rInner⟩
+        rw [hc] at h; dsimp only at h
+        by_cases hv : rInner.isVoidB = true
+        · rw [ite_eq_left hv] at h; cases h
+        · rw [ite_eq_right hv] at h; cases h
+          have ih := checkRawTy_wf tn env henv inner hc
+          have hvf : rInner.isVoidB = false := Bool.eq_false_iff.mpr hv
+          unfold ResolvedTy.Wf ResolvedTy.wfB
+          rw [hvf, ih]; rfl
     | .list elem len? =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       cases hc : checkRawTy tn env elem with
       | error e => rw [hc] at h; cases h
       | ok pr =>
+        rcases pr with ⟨nElem, rElem⟩
         rw [hc] at h; dsimp only at h
         have ih := checkRawTy_wf tn env henv elem hc
-        wf_peel h
-        · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-          simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
-        · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-          have hne := checkFixedLen_ne_zero (by assumption)
-          simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+        by_cases hv : rElem.isVoidB = true
+        · rw [ite_eq_left hv] at h; cases h
+        · rw [ite_eq_right hv] at h
+          have hvf : rElem.isVoidB = false := Bool.eq_false_iff.mpr hv
+          cases len? with
+          | none =>
+            dsimp only at h; cases h
+            unfold ResolvedTy.Wf ResolvedTy.wfB
+            rw [hvf, ih]; rfl
+          | some n =>
+            dsimp only at h
+            cases hfl : checkFixedLen tn n with
+            | error e => rw [hfl] at h; cases h
+            | ok u =>
+              rw [hfl] at h; cases h
+              have hne : (u != 0) = true := bne_iff_ne.mpr (checkFixedLen_ne_zero hfl)
+              unfold ResolvedTy.Wf ResolvedTy.wfB; dsimp only
+              rw [hvf, ih, hne]; rfl
     | .map key val =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       cases hck : checkRawTy tn env key with
       | error e => rw [hck] at h; cases h
       | ok prK =>
+        rcases prK with ⟨nKey, rKey⟩
         rw [hck] at h; dsimp only at h
-        cases hkey : prK.2.asKeyTy? with
-        | none => rw [hkey] at h; simp [wfErr] at h
+        cases hkey : rKey.asKeyTy? with
+        | none => rw [hkey] at h; cases h
         | some kty =>
           rw [hkey] at h; dsimp only at h
           cases hcv : checkRawTy tn env val with
           | error e => rw [hcv] at h; cases h
           | ok prV =>
-            rw [hcv] at h; dsimp only at h; wf_peel h
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-            have hkWf := wf_asKeyTy (checkRawTy_wf tn env henv key hck) hkey
-            have ihV := checkRawTy_wf tn env henv val hcv
-            simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+            rcases prV with ⟨nVal, rVal⟩
+            rw [hcv] at h; dsimp only at h
+            by_cases hv : rVal.isVoidB = true
+            · rw [ite_eq_left hv] at h; cases h
+            · rw [ite_eq_right hv] at h; cases h
+              have hkWf := wf_asKeyTy (checkRawTy_wf tn env henv key hck) hkey
+              have ihV := checkRawTy_wf tn env henv val hcv
+              have hvf : rVal.isVoidB = false := Bool.eq_false_iff.mpr hv
+              unfold ResolvedTy.Wf ResolvedTy.wfB
+              rw [hkWf, hvf, ihV]; rfl
     | .union members =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       by_cases he : members.isEmpty
-      · simp [he, wfErr] at h
-      · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+      · rw [ite_eq_left he] at h; cases h
+      · rw [ite_eq_right he] at h
         cases hc : checkUnionMembers tn env members 0 [] [] with
         | error e => rw [hc] at h; cases h
         | ok arms =>
-          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+          rw [hc] at h; cases h
           obtain ⟨_, hne, hnodup, hwfArms, _⟩ :=
             checkUnionMembers_props tn env henv members 0 [] [] arms hc
           have hne_b : (arms.map fun p => (p.1, p.2.2)).isEmpty = false := by
@@ -774,17 +825,17 @@ mutual
             | cons _ _ => rfl
           have hmap_fst : (arms.map fun p => (p.1, p.2.2)).map Prod.fst = arms.map Prod.fst := by
             simp [List.map_map]
-          simp [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfUnionArmsB,
-            hne_b, hmap_fst, hnodup, wfArmList_of_forall arms hwfArms]
+          unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB
+          rw [hne_b, hmap_fst, hnodup, wfArmList_of_forall arms hwfArms]; rfl
     | .struct fields =>
-      simp only [checkRawTy] at h
+      unfold checkRawTy at h
       by_cases he : fields.isEmpty
-      · simp [he, wfErr] at h
-      · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+      · rw [ite_eq_left he] at h; cases h
+      · rw [ite_eq_right he] at h
         cases hc : checkStructFields tn env fields [] with
         | error e => rw [hc] at h; cases h
         | ok fs =>
-          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+          rw [hc] at h; cases h
           obtain ⟨_, hne, hnodup, hwfFs, _⟩ :=
             checkStructFields_props tn env henv fields [] fs hc
           have hne_b : (fs.map fun p => (p.1, p.2.2)).isEmpty = false := by
@@ -793,12 +844,16 @@ mutual
             | cons _ _ => rfl
           have hmap_fst : (fs.map fun p => (p.1, p.2.2)).map Prod.fst = fs.map Prod.fst := by
             simp [List.map_map]
-          simp [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-            hne_b, hmap_fst, hnodup, wfFieldList_of_forall fs hwfFs]
+          unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB
+          rw [hne_b, hmap_fst, hnodup, wfFieldList_of_forall fs hwfFs]; rfl
     | .userRef refName =>
-      simp only [checkRawTy] at h
-      wf_peel h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
-      exact wf_of_lookup henv (by assumption)
+      unfold checkRawTy at h
+      cases hl : lookupDeclIdx? env refName with
+      | none => rw [hl] at h; cases h
+      | some pr =>
+        rcases pr with ⟨idx, d⟩
+        rw [hl] at h; cases h
+        exact wf_of_lookup henv hl
     termination_by rty => sizeOf rty
 
   private theorem checkUnionMembers_props (tn : String) (env : List ResolvedDecl)
@@ -812,7 +867,7 @@ mutual
         (∀ p ∈ out, p.2.2.Wf) ∧
         (∀ p ∈ out, p.1 ∉ seenT)
     | [], _, _, _, out, h => by
-      simp only [checkUnionMembers, Except.ok.injEq] at h; subst h
+      unfold checkUnionMembers at h; cases h
       exact ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl,
         (fun _ hp => by cases hp), (fun _ hp => by cases hp)⟩
     | { ty := armTy, tag? := armTag? } :: rest, nextTag, seenT, seenN, out, h => by
@@ -827,15 +882,15 @@ mutual
           rw [htag] at h; dsimp only at h
           let tag := UInt64.ofNat rawTag
           split at h
-          · simp [wfErr] at h
+          · cases h
           · rename_i ht
             split at h
-            · simp [wfErr] at h
+            · cases h
             · cases htail : checkUnionMembers tn env rest (rawTag + 1)
                   (tag :: seenT) (nTy :: seenN) with
               | error e => rw [htail] at h; cases h
               | ok tail =>
-                rw [htail] at h; simp only [Except.ok.injEq] at h; subst h
+                rw [htail] at h; cases h
                 have ⟨_, _, ihDup, ihWf, ihSeen⟩ :=
                   checkUnionMembers_props tn env henv rest (rawTag + 1)
                     (tag :: seenT) (nTy :: seenN) tail htail
@@ -872,7 +927,7 @@ mutual
         (∀ p ∈ out, p.2.2.isVoidB = false ∧ p.2.2.Wf) ∧
         (∀ p ∈ out, p.1 ∉ seenN)
     | [], _, out, h => by
-      simp only [checkStructFields, Except.ok.injEq] at h; subst h
+      unfold checkStructFields at h; cases h
       exact ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl,
         (fun _ hp => by cases hp), (fun _ hp => by cases hp)⟩
     | { name := fname, ty := fty } :: rest, seenN, out, h => by
@@ -882,15 +937,15 @@ mutual
       | ok pr =>
         rcases pr with ⟨nTy, rTy⟩; rw [hc] at h; dsimp only at h
         split at h
-        · simp [wfErr] at h
+        · cases h
         · rename_i hn
           split at h
-          · simp [wfErr] at h
+          · cases h
           · rename_i hv
             cases htail : checkStructFields tn env rest (fname :: seenN) with
             | error e => rw [htail] at h; cases h
             | ok tail =>
-              rw [htail] at h; simp only [Except.ok.injEq] at h; subst h
+              rw [htail] at h; cases h
               have ⟨_, _, ihDup, ihWf, ihSeen⟩ :=
                 checkStructFields_props tn env henv rest (fname :: seenN) tail htail
               have htyWf := checkRawTy_wf tn env henv fty hc
@@ -917,39 +972,48 @@ mutual
     termination_by fs => sizeOf fs
 end
 
-private theorem checkDecls_wf :
-    ∀ (raws : List RawTypeDecl) (acc out : List ResolvedDecl),
+private theorem checkDecls_wf (raws : List RawTypeDecl) :
+    ∀ (acc out : List ResolvedDecl),
       (∀ d ∈ acc, d.ty.Wf) →
       checkDecls raws acc = .ok out →
-      ∀ d ∈ out, d.ty.Wf
-  | [], acc, out, hacc, h => by
-    simp only [checkDecls, Except.ok.injEq] at h; subst h; exact hacc
-  | decl :: rest, acc, out, hacc, h => by
+      ∀ d ∈ out, d.ty.Wf := by
+  induction raws with
+  | nil =>
+    intro acc out hacc h
+    dsimp only [checkDecls] at h; cases h; exact hacc
+  | cons decl rest ih =>
+    intro acc out hacc h
     unfold checkDecls at h
     by_cases hdup : (lookupDeclIdx? acc decl.name).isSome
-    · simp [hdup, wfErr] at h
-    · simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
+    · rw [ite_eq_left hdup] at h; cases h
+    · rw [ite_eq_right hdup] at h
       cases hc : checkRawTy decl.name acc decl.ty with
       | error e => rw [hc] at h; cases h
       | ok pr =>
         rw [hc] at h; dsimp only at h
         have htyWf := checkRawTy_wf decl.name acc hacc decl.ty hc
-        refine checkDecls_wf rest _ out (fun d hd => ?_) h
+        refine ih _ out (fun d hd => ?_) h
         rcases List.mem_append.mp hd with h1 | h2
         · exact hacc d h1
         · simp only [List.mem_singleton] at h2; subst h2; exact htyWf
 
 /-- Every type in a statically validated `ResolvedSchema` satisfies `ResolvedTy.Wf` (`<= std3`). -/
-theorem checkSchema_wf {s : RawSchema} {rs : ResolvedSchema}
+public theorem checkSchema_wf {s : RawSchema} {rs : ResolvedSchema}
     (h : checkSchema s = .ok rs) :
     ∀ d ∈ rs.decls, d.ty.Wf := by
-  unfold checkSchema at h; wf_peel h
-  simp only [Except.ok.injEq] at h; subst h
-  exact checkDecls_wf s.decls [] _ (fun _ hp => by cases hp) (by assumption)
+  unfold checkSchema at h
+  by_cases he : s.decls.isEmpty = true
+  · rw [ite_eq_left he] at h; cases h
+  · rw [ite_eq_right he] at h
+    cases hc : checkDecls s.decls [] with
+    | error e => rw [hc] at h; cases h
+    | ok decls =>
+      rw [hc] at h; cases h
+      exact checkDecls_wf s.decls [] decls (fun _ hp => by cases hp) hc
 
 mutual
   /-- Every well-formed non-`void` BARE type has wire size at least `1` byte (`<= std3`). -/
-  theorem minWireBytes_pos_of_ne_void :
+  public theorem minWireBytes_pos_of_ne_void :
       ∀ {t : ResolvedTy}, t.Wf → t ≠ .void → 1 ≤ t.minWireBytes := by
     intro t hwf hne
     match t with
@@ -957,26 +1021,27 @@ mutual
     | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
     | .f32 | .f64 | .bool | .str | .data none | .enum _
     | .optional _ | .list _ none | .map _ _ | .union _ =>
-      simp [ResolvedTy.minWireBytes]
+      unfold ResolvedTy.minWireBytes; decide
     | .data (some n) =>
-      have hne : n ≠ 0 := by simpa [ResolvedTy.Wf, ResolvedTy.wfB] using hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      have hne : n ≠ 0 := bne_iff_ne.mp hwf
       have hpos : 0 < n.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt64.toNat_inj.mp hz)
-      simp only [ResolvedTy.minWireBytes]; omega
+      unfold ResolvedTy.minWireBytes; omega
     | .list elem (some n) =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true',
-        bne_iff_ne, ne_eq] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at hwf
       rcases hwf with ⟨⟨hnotVoid, helemWf⟩, hn⟩
       have helemPos := minWireBytes_pos_of_ne_void helemWf fun hz => by
-        subst hz; simp [ResolvedTy.isVoidB] at hnotVoid
+        subst hz; cases hnotVoid
       have hnpos : 1 ≤ n.toNat :=
         Nat.pos_of_ne_zero fun hz => hn (UInt64.toNat_inj.mp hz)
-      simp only [ResolvedTy.minWireBytes]
+      unfold ResolvedTy.minWireBytes
       exact Nat.le_trans helemPos (Nat.le_mul_of_pos_left _ hnpos)
     | .struct fields =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-        Bool.and_eq_true, Bool.not_eq_true'] at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       have hne : fields ≠ [] := by
-        cases fields with | nil => simp at hwf | cons _ _ => exact List.cons_ne_nil _ _
+        cases fields with | nil => cases hwf.1.1 | cons _ _ => exact List.cons_ne_nil _ _
       exact sumFieldMinBytes_pos fields hne hwf.2
   termination_by t => sizeOf t
 
@@ -987,15 +1052,14 @@ mutual
         1 ≤ ResolvedTy.minWireBytes.sumFieldMinBytes fs
     | [], hne, _ => absurd rfl hne
     | (_, ty) :: _, _, hfl => by
-      simp only [ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true'] at hfl
+      unfold ResolvedTy.wfB.wfFieldList at hfl
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hfl
       have hneVoid : ty ≠ .void := by
-        intro hz; subst hz; simp [ResolvedTy.isVoidB] at hfl
+        intro hz; subst hz; cases hfl.1.1
       have h1 := minWireBytes_pos_of_ne_void hfl.1.2 hneVoid
-      simp only [ResolvedTy.minWireBytes.sumFieldMinBytes]
+      unfold ResolvedTy.minWireBytes.sumFieldMinBytes
       omega
   termination_by fs => sizeOf fs
 end
 
 end LeanQbe.T.Frontend.Bare
-
-end

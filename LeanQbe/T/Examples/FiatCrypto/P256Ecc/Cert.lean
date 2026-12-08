@@ -615,23 +615,39 @@ def scalarmultBytesCtSpec : SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64]
 /-- Complete 13-function DOIT constant-time procedure environment `WpEnvG LeakTrace` for
 `p256EccMod` (every single function in `p256EccMod` has a non-vacuous, closed specification). -/
 def p256EccCtEnv : WpEnvG LeakTrace where
-  call
-    | "p256_mul", [.bits 64, .bits 64, .bits 64], [] => feBinCtSpec
-    | "p256_sqr", [.bits 64, .bits 64], [] => feUnCtSpec
-    | "p256_add", [.bits 64, .bits 64, .bits 64], [] => feBinCtSpec
-    | "p256_sub", [.bits 64, .bits 64, .bits 64], [] => feBinCtSpec
-    | "p256_opp", [.bits 64, .bits 64], [] => feUnCtSpec
-    | "p256_selectznz", [.bits 64, .bits 64, .bits 64, .bits 64], [] => feSelCtSpec
-    | "p256_fe_sqr_n", [.bits 64, .bits 64], [] => feSqrNCtSpec
-    | "p256_fe_inv", [.bits 64, .bits 64, .bits 64], [] => feInvCtSpec
-    | "p256_point_neg", [.bits 64, .bits 64], [] => pointNegCtSpec
-    | "p256_point_double", [.bits 64, .bits 64, .bits 64], [] => pointDoubleCtSpec
-    | "p256_point_add", [.bits 64, .bits 64, .bits 64, .bits 64], [] => pointAddCtSpec
-    | "p256_scalarmult", [.bits 64, .bits 64, .bits 64, .bits 64], [] => scalarmultCtSpec
-    | "p256_scalarmult_bytes",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-        scalarmultBytesCtSpec
-    | _, _, _ => fun _ _ _ _ _ => False
+  call f as rs :=
+    if f = "p256_mul" then
+      if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feBinCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_sqr" then
+      if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feUnCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_add" then
+      if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feBinCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_sub" then
+      if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feBinCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_opp" then
+      if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feUnCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_selectznz" then
+      if h : as = [i64, i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feSelCtSpec
+      else fun _ _ _ _ _ => False
+    else if f = "p256_fe_sqr_n" then
+      if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feSqrNCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_fe_inv" then
+      if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ feInvCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_point_neg" then
+      if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ pointNegCtSpec else fun _ _ _ _ _ => False
+    else if f = "p256_point_double" then
+      if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ pointDoubleCtSpec
+      else fun _ _ _ _ _ => False
+    else if f = "p256_point_add" then
+      if h : as = [i64, i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ pointAddCtSpec
+      else fun _ _ _ _ _ => False
+    else if f = "p256_scalarmult" then
+      if h : as = [i64, i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ scalarmultCtSpec
+      else fun _ _ _ _ _ => False
+    else if f = "p256_scalarmult_bytes" then
+      if h : as = [i64, i64, i64, i64, i64, i64] ∧ rs = [i64] then h.1 ▸ h.2 ▸ scalarmultBytesCtSpec
+      else fun _ _ _ _ _ => False
+    else fun _ _ _ _ _ => False
 
 end
 
@@ -688,11 +704,10 @@ private theorem eccLoad4K_ct {p : BitVec 64} {R : Mem 64 → Prop}
   obtain ⟨xs, hxs, hm'⟩ := feAny_elim hm
   obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hxs
   unfold load4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, Arg.val, lift2]
-  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm', trivial,
-    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm', trivial,
-    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm', trivial,
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2]
+  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm', rfl,
+    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm', rfl,
+    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm', rfl,
     x3, by simpa using loadVal_array64 (i := 3) (by simp) hm', ?_⟩
   change wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m _
   simpa [eccLoad4Leak, List.append_assoc] using hk x0 x1 x2 x3
@@ -706,11 +721,10 @@ private theorem eccLoad4K_feMem_ct {p : BitVec 64} {v : Nat} {R : Mem 64 → Pro
   obtain ⟨xs, hxs, hv, hlt, hm'⟩ := feMem_elim hm
   obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hxs
   unfold load4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, Arg.val, lift2]
-  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm', trivial,
-    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm', trivial,
-    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm', trivial,
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2]
+  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm', rfl,
+    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm', rfl,
+    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm', rfl,
     x3, by simpa using loadVal_array64 (i := 3) (by simp) hm', ?_⟩
   change wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m _
   simpa [eccLoad4Leak, List.append_assoc] using hk x0 x1 x2 x3 hv hlt
@@ -721,8 +735,7 @@ private theorem eccStore4K_ct {p x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
     wpGen ObsSem.ct Γ Q X (store4K p x0 x1 x2 x3 k) m tr := by
   obtain ⟨old, hold, hm'⟩ := feAny_elim hm; obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hold
   unfold store4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, lift2, Arg.val]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, lift2, Arg.val]
   obtain ⟨h0, hm'⟩ := store_array64 x0 (i := 0) (by simp) hm'
   rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm'
   obtain ⟨h1, hm'⟩ := store_array64 x1 (i := 1) (by simp) hm'
@@ -731,7 +744,7 @@ private theorem eccStore4K_ct {p x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
   simp only [List.set, show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl,
     show BitVec.ofNat 64 (8 * 2) = 16#64 from rfl,
     show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] at h1 h2 h3 hm'
-  refine ⟨h0, trivial, h1, trivial, h2, trivial, h3, ?_⟩
+  refine ⟨h0, rfl, h1, rfl, h2, rfl, h3, ?_⟩
   change wpGen ObsSem.ct Γ Q X k _ _
   simpa [eccStore4Leak, List.append_assoc] using hk _ (feAny_intro rfl hm')
 
@@ -741,8 +754,7 @@ private theorem eccStoreConst4K_ct {p c0 c1 c2 c3 : BitVec 64} {R : Mem 64 → P
     wpGen ObsSem.ct Γ Q X (storeConst4K p c0 c1 c2 c3 k) m tr := by
   obtain ⟨old, hold, hm'⟩ := feAny_elim hm; obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hold
   unfold storeConst4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, lift2, Arg.val]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, lift2, Arg.val]
   obtain ⟨h0, hm'⟩ := store_array64 c0 (i := 0) (by simp) hm'
   rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm'
   obtain ⟨h1, hm'⟩ := store_array64 c1 (i := 1) (by simp) hm'
@@ -751,7 +763,7 @@ private theorem eccStoreConst4K_ct {p c0 c1 c2 c3 : BitVec 64} {R : Mem 64 → P
   simp only [List.set, show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl,
     show BitVec.ofNat 64 (8 * 2) = 16#64 from rfl,
     show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] at h1 h2 h3 hm'
-  refine ⟨h0, trivial, h1, trivial, h2, trivial, h3, ?_⟩
+  refine ⟨h0, rfl, h1, rfl, h2, rfl, h3, ?_⟩
   change wpGen ObsSem.ct Γ Q X k _ _
   simpa [eccStore4Leak, List.append_assoc] using hk _ (feAny_intro rfl hm')
 
@@ -779,9 +791,8 @@ private theorem eccIsZero4K_ct {p : BitVec 64} {R : Mem 64 → Prop}
     wpGen ObsSem.ct Γ Q X (isZero4K p k) m tr := by
   unfold isZero4K
   refine eccLoad4K_ct hm fun _ _ _ _ => ?_
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, hk _⟩
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, hk _⟩
 
 private theorem ct_add_step (a b : BitVec 64)
     (k : (BitVec 64 × Unit) → Expr Val (ContG LeakTrace) rs)
@@ -803,7 +814,8 @@ private theorem ct_cnel_step (a b : BitVec 64)
     (hk : wpGen ObsSem.ct Γ Q X (k (decide (a ≠ b), ())) m tr) :
     wpGen ObsSem.ct Γ Q X (.let_ (Op.mk (OpCode.ne i64) (.var a, .imm b, ())) k) m tr := by
   refine ⟨rfl, ?_⟩
-  by_cases h : a = b <;> simpa [OpCode.wp, liftCmp, CmpOp.ne, CmpOp.evalBits, i64, h] using hk
+  dsimp only [OpCode.wp, liftCmp, CmpOp.ne, CmpOp.evalBits, vals, Arg.val, i64]
+  by_cases h : a = b <;> simpa [h] using hk
 
 private theorem ct_ceql_self_jnz (a : BitVec 64)
     (t e : Expr Val (ContG LeakTrace) rs)
@@ -861,19 +873,16 @@ private theorem eccIsZero8K_ct {p : BitVec 64} {R : Mem 64 → Prop}
   refine eccLoad4K_ct (R := feAny (p + 32#64) ⋆ R) (by framecalc) fun _ _ _ _ => ?_
   refine ct_offsetK_step p 32#64 _ <|
     eccLoad4K_ct (R := feAny p ⋆ R) (by framecalc) fun _ _ _ _ => ?_
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, hk _⟩
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hk _⟩
 
 private theorem eccExtractBit4K_ct (k0 k1 k2 k3 bitIdx : BitVec 64)
     {k : BitVec 64 → Expr Val (ContG LeakTrace) rs}
     (hk : ∀ b, wpGen ObsSem.ct Γ Q X (k b) m tr) :
     wpGen ObsSem.ct Γ Q X (extractBit4K k0 k1 k2 k3 bitIdx k) m tr := by
   unfold extractBit4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial,
-    trivial, trivial, trivial, trivial, trivial, hk _⟩
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hk _⟩
 
 private theorem wpGen_ct_loop_break {brkTs lpTs : List Ty}
     {outerBodies : Tup (ContG LeakTrace) [brkTs] → Blocks Val (ContG LeakTrace) rs [brkTs]}
@@ -1598,6 +1607,18 @@ theorem p256ScalarmultBytes_functional_and_ct
     (fun (rc, ()) m' w ⟨⟨hrc, hout⟩, htr⟩ => ⟨hrc, hout, htr⟩)
     (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
 
+private theorem ite_sig_elim {P : Prop} [Decidable P] {as₀ rs₀ as rs : List Ty}
+    {F : as = as₀ ∧ rs = rs₀ → SpecG LeakTrace as rs} {E : SpecG LeakTrace as rs} {xs m tr Q X}
+    (h : (if P then (if hs : as = as₀ ∧ rs = rs₀ then F hs else fun _ _ _ _ _ => False)
+          else E) xs m tr Q X) :
+    (P ∧ as = as₀ ∧ rs = rs₀) ∨ E xs m tr Q X := by
+  by_cases hp : P
+  · rw [ite_eq_left hp] at h
+    by_cases hs : as = as₀ ∧ rs = rs₀
+    · exact Or.inl ⟨hp, hs⟩
+    · rw [dite_eq_right hs] at h; exact False.elim h
+  · rw [ite_eq_right hp] at h; exact Or.inr h
+
 /-- Every specification in `p256EccCtEnv` belongs to one of the 13 declared functions of
 `p256EccMod` (`0` unproved external or undeclared environment assumptions). -/
 theorem p256EccCtEnv_only_mod_sigs :
@@ -1605,7 +1626,10 @@ theorem p256EccCtEnv_only_mod_sigs :
       (f, as, rs) ∈ p256EccMod.sigs := by
   intro f as rs xs m tr Q X hc
   unfold p256EccCtEnv at hc; dsimp only at hc
-  split at hc <;> first | exact False.elim hc | decide
+  repeat (
+    rcases ite_sig_elim hc with ⟨rfl, rfl, rfl⟩ | hc
+    · decide)
+  exact False.elim hc
 
 /-- Closed 13-function `ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod` certificate:
 discharges every function in `p256EccMod` (`p256_mul` through `p256_scalarmult_bytes`) in

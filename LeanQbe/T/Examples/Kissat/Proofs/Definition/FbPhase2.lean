@@ -1239,7 +1239,7 @@ public theorem fb_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           DefUnitExt.tail (DefUnitExt.refl _)
             (fb_defUnitStep_work hfuel htp hws htm' hgu hscr' hgu23)
         rw [wp_let]
-        simp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits]
+        dsimp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits]
         rw [wp_jnz]
         simp only [Arg.val]
         constructor
