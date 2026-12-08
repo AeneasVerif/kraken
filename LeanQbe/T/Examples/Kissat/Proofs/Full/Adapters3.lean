@@ -896,12 +896,7 @@ public theorem search_initWorkspace_le :
     Proofs.Search.initWorkspaceSpec.Le Spec.Internal.kissatInitWorkspaceFullSpec := by
   rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
-  refine ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, ?_, ?_⟩
-  · intro m' hm' hbad
-    apply hFail m' hm'
-    rcases hbad with h1 | h2
-    · exact Or.inl h1
-    · exact Or.inr fun mv nc rest hp_ => h2 mv nc rest hp_
+  refine ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, ?_⟩
   · intro h0 ext0 a j rest m' hp hav3456 hext0 hsOk hm'
     let vs0 := initVsOfDynArrs h0 a
     let mx0 := h0.max_vars.toNat

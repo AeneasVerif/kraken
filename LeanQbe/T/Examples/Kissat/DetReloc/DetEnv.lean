@@ -138,7 +138,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
       (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m ∧
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m' →
         (∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-          avail.toNat < Spec.Internal.fullFixedBytes mv + nc * 40 + 136) →
+          Spec.Internal.initAvailInsufficient avail.toNat mv nc) →
         Q (false, ()) m') ∧
       (∀ (hd : FullHdr)
           (a : InitDynArrs hd.max_vars.toNat hd.arena_cap.toNat hd.wcap.toNat
@@ -166,7 +166,7 @@ public abbrev detInitStateSpec (ρ₁ : Placement) :
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
         (avail.toNat < 3456 ∨
           ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-            avail.toNat - 2304 < Spec.Internal.fullFixedBytes mv + nc * 40 + 136) →
+            Spec.Internal.initAvailInsufficient (avail.toNat - 2304) mv nc) →
         Q (0#64, ()) m') ∧
       (∀ (h : FullHdr) (ext : List (BitVec 64))
           (a : InitDynArrs h.max_vars.toNat h.arena_cap.toNat h.wcap.toNat
@@ -980,7 +980,7 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
       Nat.mod_eq_of_lt (by omega : alignPad work_ptr < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   · intro hlt; c0_hstraight
-    exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
+    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
       have := fullFixedBytes_ge_1472 mv; have : Spec.fullM6ExtBytes = 2304 := rfl; omega)
   intro hge
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
@@ -1038,14 +1038,14 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
       rw [region_merge_eq (by omega) hwlen] at hr1; framecalc using hr1
     refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
       (by
-        rintro ⟨mv, nc, i0, _, _, _, _, _, hhdr, _⟩
+        rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
         exfalso; rw [hav_eq] at hfail
         rcases hfail with hsmall | hshort
         · have := fullFixedBytes_ge_1472 mv; have : Spec.fullM6ExtBytes = 2304 := rfl; omega
-        · have := hshort mv nc (cnfBytes.drop i0) hhdr
-          have : Spec.Internal.fullFixedBytes mv = Spec.fullFixedBytes mv := rfl
+        · have hs : fullInitAvailInsufficient (wlen - alignPad work_ptr - 2304) mv nc :=
+            hshort mv nc (cnfBytes.drop i0) hhdr
           have : Spec.fullM6ExtBytes = 2304 := rfl
-          omega)
+          exact Proofs.Search.not_fullInitAvailInsufficient_of_le (by omega) hnc hs)
       (fun _ h => absurd h (by decide)) hm_reg
   · intro h0 ext0 a j rest m' hav3456 hext0 hsOk hm'
     have hcarve_hdr : ρ₁.base 2 = (work_base + 2304#64) + 1152#64 := by

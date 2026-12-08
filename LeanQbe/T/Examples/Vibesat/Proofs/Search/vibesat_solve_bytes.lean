@@ -112,7 +112,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
       (BitVec.ofNat 64 (alignPad work_ptr) + 3456#64)) = true at hc
     rw [BitVec.ult_iff_lt] at hc
     have hlt : wlen < alignPad work_ptr + 3456 := by wnf_omega
-    exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
+    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv
       have hext : fullM6ExtBytes = 2304 := rfl
       omega)
@@ -173,7 +173,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
           framecalc using h1
         rcases hpost with ⟨hr, h20, h10, huf⟩
         refine hk_done r m''
-          ⟨⟨hr, h20, fun ⟨mv, nc, i0, hcn, hwn, hfn, hneed, hi0, hph, hut⟩ => ?_⟩, h10⟩
+          ⟨⟨hr, h20, fun ⟨mv, nc, i0, hcn, hwn, hfn, ⟨hneed, hnc⟩, hi0, hph, hut⟩ => ?_⟩, h10⟩
           hm_out
         apply huf
         have hbn0 : work_ptr + BitVec.ofNat 64 (alignPad work_ptr) ≠ 0#64 := by
@@ -186,7 +186,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
         have hmod :
             (8 - (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat % 8) % 8 = 0 := by
           rw [base_mod8_eq0 hfit_hdr hfit_w]
-        exact ⟨mv, nc, i0, hcn, hbn0, hfn, by rw [hmod]; omega, hi0, hph, hut⟩
+        exact ⟨mv, nc, i0, hcn, hbn0, hfn, ⟨by rw [hmod]; omega, hnc⟩, hi0, hph, hut⟩
     · unfold CarveInv at hinv; simp only [hvm0, ↓reduceIte] at hinv
       rcases hinv with ⟨memBase, memLen, gap1, tailRem, hbm8, hbfit, hsum, hmb_eq, hvm_eq,
         hav3456, hhdr_ok, hwm⟩

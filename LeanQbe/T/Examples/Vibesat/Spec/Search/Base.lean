@@ -31,8 +31,8 @@ open LeanQbe.T.Examples.Kissat.Spec
     (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat) : Prop :=
   ∃ mv nc i0,
     cnf_ptr ≠ 0#64 ∧ work_ptr ≠ 0#64 ∧ 0 < fuel.toNat ∧
-    (8 - work_ptr.toNat % 8) % 8 + fullM6ExtBytes +
-      fullFixedBytes mv + nc * 40 + 136 ≤ wlen ∧
+    ((8 - work_ptr.toNat % 8) % 8 + fullM6ExtBytes +
+      fullFixedBytes mv + nc * 40 + 136 ≤ wlen ∧ nc ≤ 122) ∧
     i0 ≤ cnfBytes.length ∧
     parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) ∧
     UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc

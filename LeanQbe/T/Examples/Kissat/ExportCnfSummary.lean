@@ -110,7 +110,7 @@ theorem fullM6MemInitExactSpec_def
           (avail.toNat < fullM6HdrTotalBytes ∨
             ∀ mv nc rest,
               Ref.parseHeader cnfBytes = some (mv, nc, rest) →
-              avail.toNat - fullM6ExtBytes < fullFixedBytes mv + nc * 40 + 136) →
+              fullInitAvailInsufficient (avail.toNat - fullM6ExtBytes) mv nc) →
           Q (0#64, ()) m') ∧
         (∀ (h0 : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) (j : Nat) (rest : List UInt8)
             (Pad : Mem 64 → Prop) (m' : Mem 64),
@@ -257,7 +257,7 @@ theorem kissat_simplify_export_bytes_sound (Γ : Env)
           (∀ mv nc i0,
             cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
             fullAlignPad work_ptr + fullM6HdrTotalBytes ≤ wlen →
-            fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen →
+            ¬ fullInitAvailInsufficient (wlen - fullAlignPad work_ptr - fullM6ExtBytes) mv nc →
             i0 ≤ cnfBytes.length →
             parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
             UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →

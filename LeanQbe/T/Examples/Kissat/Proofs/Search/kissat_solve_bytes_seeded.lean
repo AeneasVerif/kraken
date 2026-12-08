@@ -142,7 +142,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
       Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   · intro hlt
     step_lets
-    exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
+    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv
       have hext : fullM6ExtBytes = 2304 := rfl
       omega)
@@ -195,16 +195,16 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
       framecalc using hr1
     refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
       (by
-        rintro ⟨mv, nc, i0, _, _, _, hfit, _, hhdr, _⟩
+        rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
         exfalso
         rw [hav_eq] at hfail
         rcases hfail with hsmall | hshort
         · have := fullFixedBytes_ge_1472 mv
           have hext : fullM6ExtBytes = 2304 := rfl
           omega
-        · have := hshort mv nc (cnfBytes.drop i0) hhdr
-          have hext : fullM6ExtBytes = 2304 := rfl
-          omega)
+        · have hext : fullM6ExtBytes = 2304 := rfl
+          exact not_fullInitAvailInsufficient_of_le (by omega) hnc
+            (hshort mv nc (cnfBytes.drop i0) hhdr))
       (fun _ h => absurd h (by decide)) hm_reg
   intro h0 ext0 vs0 j rest Pad m' hp hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hwlen0 hte0 hpr0 hlvl0 hfl0 hoom0 hinc0 hprob0 hvals0 hwvec0

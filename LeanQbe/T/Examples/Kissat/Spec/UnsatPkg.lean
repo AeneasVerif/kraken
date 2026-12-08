@@ -58,6 +58,26 @@ and all `u32[max_v]` tables) matching `kissat_init_ptrs`. -/
   1472 + 3 * valsBytes max_v + 5 * markBytes max_v + 16 * u32FullBytes max_v +
     80 * max_v + 8 * fullMinDepthOf max_v
 
+/-- Upper bound on dynamic-table bytes (`delayed + extend + min(scratch, 8M)`) checked before
+rejecting a zero-scratch workspace (`rem ≥ 8192`) in `kissat_init_state_impl`. -/
+@[expose] def fullInitMaxDynBytes (rem : Nat) : Nat :=
+  (if 524288 ≤ rem then 49152 else 96) + min (rem / 8) 16777216 + min (rem / 4) 33554432
+
+/-- Workspace size `avail` is rejected by `kissat_init_state_impl` for `(mv, nc)`:
+either too small for fixed tables + minimal arena/watch slack, or `rem ≥ 8192` with
+insufficient headroom for `delayed + extend + min(scratch, 8M)` without dropping scratch. -/
+@[expose] def fullInitAvailInsufficient (avail mv nc : Nat) : Prop :=
+  avail < fullFixedBytes mv + nc * 40 + 136 ∨
+  ∃ max_v, mv ≤ max_v ∧ fullFixedBytes max_v + nc * 40 + 136 ≤ avail ∧
+    let rem := avail - fullFixedBytes max_v
+    8192 ≤ rem ∧ rem < fullInitMaxDynBytes rem + nc * 40 + 136
+
+/-- Sufficient caller workspace bound for deterministic unit-contradiction non-vacuity
+(`3,456 B` M6 header + fixed arrays + clauses + 8-byte alignment slack, with `nc ≤ 122` so
+`rem ≥ 8192` always leaves `≥ 5,024 B ≥ nc * 40 + 136` dynamic-table headroom). -/
+@[expose] def fullUnitUnsatWorkOk (mv nc wlen : Nat) : Prop :=
+  fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen ∧ nc ≤ 122
+
 /-- Deterministic unit-only UNSAT trace (unit prefix ending in a unit conflict, valid tail). -/
 inductive UnitUnsatTrace (mv : Nat) : List (BitVec 8) → List UInt8 → Nat → Prop where
   | conflict {vals bs l rest k} :
@@ -106,7 +126,7 @@ clauses + slack) and the input admits a `UnitUnsatTrace`, the solver MUST return
     (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat) : Prop :=
   ∃ mv nc i0,
     cnf_ptr ≠ 0#64 ∧ work_ptr ≠ 0#64 ∧ 0 < fuel.toNat ∧
-    fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen ∧
+    fullUnitUnsatWorkOk mv nc wlen ∧
     i0 ≤ cnfBytes.length ∧
     parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) ∧
     UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc
@@ -229,7 +249,7 @@ abbrev fullNvWorkPtr (cnfBytes : List UInt8) : BitVec 64 :=
     (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
     (∀ mv nc i0,
       cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
-      fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+      fullUnitUnsatWorkOk mv nc wlen →
       i0 ≤ cnfBytes.length →
       parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
       UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →
@@ -271,7 +291,7 @@ and `vibesat_solve_bytes`. -/
     (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
     (∀ mv nc i0,
       cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
-      fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+      fullUnitUnsatWorkOk mv nc wlen →
       i0 ≤ cnfBytes.length →
       parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
       UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →

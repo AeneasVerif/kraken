@@ -288,6 +288,14 @@ and `kissat_switch_search_mode(h)` (mutate only `FullHdr` non-core scalars and `
 /-- Total M6 extended header + `FullHdr` byte size (`2,304 + 1,152 = 3,456` bytes). -/
 @[expose] public def m6HdrTotalBytes : Nat := fullM6ExtBytes + 1152
 
+public theorem not_fullInitAvailInsufficient_of_le {avail mv nc : Nat}
+    (hge : fullFixedBytes mv + nc * 40 + 136 ≤ avail) (hnc : nc ≤ 122) :
+    ¬ fullInitAvailInsufficient avail mv nc := by
+  rintro (hlt | ⟨max_v, _, _, h8192, hrem⟩)
+  · omega
+  · unfold fullInitMaxDynBytes at hrem
+    split at hrem <;> omega
+
 /-- Small-footprint contract for `kissat_init_workspace(cnf_ptr, cend, work_base, avail, fuel)`. -/
 @[expose] public def initWorkspaceSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (cnf_ptr, cend, work_base, avail, fuel, ()) m Q _ =>
@@ -299,7 +307,7 @@ and `kissat_switch_search_mode(h)` (mutate only `FullHdr` non-core scalars and `
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
         (avail.toNat < m6HdrTotalBytes ∨
           ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-            avail.toNat - fullM6ExtBytes < fullFixedBytes mv + nc * 40 + 136) →
+            fullInitAvailInsufficient (avail.toNat - fullM6ExtBytes) mv nc) →
         Q (0#64, ()) m') ∧
       (∀ (h0 : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) (j : Nat) (rest : List UInt8)
           (Pad : Mem 64 → Prop) (m' : Mem 64),
@@ -823,7 +831,7 @@ public theorem extraArrFrame_ok
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
         (avail.toNat < m6HdrTotalBytes ∨
           ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-            avail.toNat - fullM6ExtBytes < fullFixedBytes mv + nc * 40 + 136) →
+            fullInitAvailInsufficient (avail.toNat - fullM6ExtBytes) mv nc) →
         Q (0#64, ()) m') ∧
       (∀ (h0 : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) (j : Nat) (rest : List UInt8)
           (Pad : Mem 64 → Prop) (m' : Mem 64),
