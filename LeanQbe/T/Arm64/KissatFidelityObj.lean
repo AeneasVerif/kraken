@@ -89,8 +89,7 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Float64.cert.part0, Arm64.Float64.F64uMul.cert, Arm64.Float64.F64uDiv.cert,
-        Arm64.Float64.F64uInvU64.cert, Arm64.Float64.cert.part1,
-        Arm64.Float64.F64uLog10U64.cert, Arm64.Float64.cert.part2])
+        Arm64.Float64.F64uInvU64.cert, Arm64.Float64.cert.part1])
     KissatFidelityObjS0.h_sub_Float64 ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -121,13 +120,10 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Backtrack.KissatDeactivateVariable.cert, Arm64.Backtrack.cert.part0,
-        Arm64.Backtrack.KissatBacktrack.cert,
         Arm64.Backtrack.KissatBacktrackAfterConflict.cert])
     KissatFidelityObjS0.h_sub_Backtrack ?_
-  refine hints_append_allChunks (T := armTarget)
-    (ss₁ :=
-      [Arm64.Clause.KissatNewClause.cert, Arm64.Clause.cert.part0])
-    KissatFidelityObjS0.h_sub_Clause ?_
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact KissatFidelityObjS0.h_sub_Clause
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Tiers.cert.part0, Arm64.Tiers.KissatDecisionRateUpdate.cert,
@@ -142,8 +138,7 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     (ss₁ :=
       [Arm64.Internal.KissatZeroTablesPart1.cert, Arm64.Internal.KissatZeroTablesPart2.cert,
         Arm64.Internal.cert.part0, Arm64.Internal.KissatInitHeader.cert,
-        Arm64.Internal.cert.part1, Arm64.Internal.KissatInitStateImpl.cert,
-        Arm64.Internal.cert.part2])
+        Arm64.Internal.cert.part1])
     KissatFidelityObjS0.h_sub_Internal ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -153,7 +148,8 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     KissatFidelityObjS0.h_sub_PropSearch ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Parse.cert.part0, Arm64.Parse.KissatParseClause.cert, Arm64.Parse.cert.part1])
+      [Arm64.Parse.cert.part0, Arm64.Parse.KissatParseDimacsBodyImpl.cert,
+        Arm64.Parse.cert.part1])
     KissatFidelityObjS0.h_sub_Parse ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -188,32 +184,27 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Minimize.cert.part0, Arm64.Minimize.KissatSortDeducedClause.cert,
-        Arm64.Minimize.cert.part1, Arm64.Minimize.KissatShrinkBlock.cert,
+        Arm64.Minimize.KissatMinimizeLiteral.cert, Arm64.Minimize.cert.part1,
         Arm64.Minimize.KissatShrinkAndMinimizeImpl.cert])
     KissatFidelityObjS1.h_sub_Minimize ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Learn.cert.part0, Arm64.Learn.KissatOneLiteralOnConflictLevel.cert,
-        Arm64.Learn.cert.part1, Arm64.Learn.KissatLearnClause.cert])
+      [Arm64.Learn.cert.part0, Arm64.Learn.KissatEagerlySubsumeLastLearned.cert,
+        Arm64.Learn.cert.part1])
     KissatFidelityObjS1.h_sub_Learn ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Analyze.KissatAnalyzeFailedLiteral.cert, Arm64.Analyze.cert.part0,
         Arm64.Analyze.KissatAnalyzeReasonSideLiterals.cert, Arm64.Analyze.cert.part1])
     KissatFidelityObjS1.h_sub_Analyze ?_
-  refine hints_append_allChunks (T := armTarget)
-    (ss₁ :=
-      [Arm64.Decide.cert.part0, Arm64.Decide.KissatDecide.cert])
-    KissatFidelityObjS1.h_sub_Decide ?_
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact KissatFidelityObjS1.h_sub_Decide
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Restart.cert.part0, Arm64.Restart.KissatSwitchSearchMode.cert])
     KissatFidelityObjS1.h_sub_Restart ?_
-  refine hints_append_allChunks (T := armTarget)
-    (ss₁ :=
-      [Arm64.Extend.cert.part0, Arm64.Extend.KissatUnpermuteModel.cert,
-        Arm64.Extend.cert.part1])
-    KissatFidelityObjS1.h_sub_Extend ?_
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact KissatFidelityObjS1.h_sub_Extend
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Lucky.KissatLuckyOrder.cert, Arm64.Lucky.cert.part0,
@@ -234,9 +225,8 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     KissatFidelityObjS2.h_sub_Vivify ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Backbone.cert.part0, Arm64.Backbone.KissatKeepBackboneCandidates.cert,
-        Arm64.Backbone.cert.part1, Arm64.Backbone.KissatBackboneRound.cert,
-        Arm64.Backbone.KissatBinaryClausesBackbone.cert, Arm64.Backbone.cert.part2])
+      [Arm64.Backbone.cert.part0, Arm64.Backbone.KissatBackboneRound.cert,
+        Arm64.Backbone.KissatBinaryClausesBackbone.cert, Arm64.Backbone.cert.part1])
     KissatFidelityObjS2.h_sub_Backbone ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -251,10 +241,9 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     KissatFidelityObjS2.h_sub_Substitute ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Dense.cert.part0, Arm64.Dense.KissatEnterDenseModeOpts.cert,
-        Arm64.Dense.cert.part1, Arm64.Dense.KissatDensePropagateLiteral.cert,
-        Arm64.Dense.cert.part2, Arm64.Dense.KissatDenseFlushUnits.cert,
-        Arm64.Dense.cert.part3])
+      [Arm64.Dense.cert.part0, Arm64.Dense.KissatDensePropagateLiteral.cert,
+        Arm64.Dense.cert.part1, Arm64.Dense.KissatDenseFlushUnits.cert,
+        Arm64.Dense.cert.part2])
     KissatFidelityObjS2.h_sub_Dense ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -267,19 +256,18 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
         Arm64.Congruence.KissatCongruenceTryXorIte.cert,
         Arm64.Congruence.KissatCongruenceCountBinaries.cert,
         Arm64.Congruence.KissatCongruenceMatchBinary.cert, Arm64.Congruence.cert.part5,
-        Arm64.Congruence.KissatCongruenceSortLexPairs.cert,
         Arm64.Congruence.KissatCongruenceExtractBinaries.cert,
         Arm64.Congruence.KissatCongruenceFindUnitsEquivs.cert,
         Arm64.Congruence.KissatCongruenceExtractAndClause.cert,
         Arm64.Congruence.KissatCongruenceExtractGates.cert,
         Arm64.Congruence.KissatCongruenceMatchAnd.cert,
-        Arm64.Congruence.KissatCongruenceMatchXor.cert, Arm64.Congruence.cert.part6,
+        Arm64.Congruence.KissatCongruenceMatchXor.cert,
+        Arm64.Congruence.KissatCongruenceHtRemove.cert,
         Arm64.Congruence.KissatCongruenceEvalGate.cert,
         Arm64.Congruence.KissatCongruenceWorklistExtract.cert,
-        Arm64.Congruence.KissatCongruenceWorklistMerge.cert, Arm64.Congruence.cert.part7,
-        Arm64.Congruence.KissatCongruenceSortPairs.cert,
-        Arm64.Congruence.KissatCongruenceForwardSubsume.cert, Arm64.Congruence.cert.part8,
-        Arm64.Congruence.KissatCongruenceU64Sort.cert, Arm64.Congruence.cert.part9,
+        Arm64.Congruence.KissatCongruenceWorklistMerge.cert, Arm64.Congruence.cert.part6,
+        Arm64.Congruence.KissatCongruenceForwardSubsume.cert, Arm64.Congruence.cert.part7,
+        Arm64.Congruence.KissatCongruenceU64Sort.cert, Arm64.Congruence.cert.part8,
         Arm64.Congruence.KissatCongruenceCopyCondbin.cert,
         Arm64.Congruence.KissatCongruenceExtractCondeq.cert,
         Arm64.Congruence.KissatCongruenceMergeCondeq.cert,
@@ -298,9 +286,9 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     KissatFidelityObjS4.h_sub_Kitten ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Sweep.cert.part0, Arm64.Sweep.KissatSweepAddCone.cert, Arm64.Sweep.cert.part1,
+      [Arm64.Sweep.KissatSweepApplyCore.cert, Arm64.Sweep.cert.part0,
+        Arm64.Sweep.KissatSweepAddCone.cert, Arm64.Sweep.cert.part1,
         Arm64.Sweep.KissatSweepRandomizePhases.cert, Arm64.Sweep.cert.part2,
-        Arm64.Sweep.KissatSweepSimulate.cert,
         Arm64.Sweep.KissatSweepRefinePartitionStack.cert,
         Arm64.Sweep.KissatSweepBackboneUnits.cert,
         Arm64.Sweep.KissatSweepSubstituteArena.cert,

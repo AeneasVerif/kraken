@@ -13,8 +13,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Heap
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  Reg64.r15, Reg64.rsi, Reg64.rbx, Reg64.r12, Reg64.r14, Reg64.rax, Reg64.rbp, Reg64.r13,
-  Reg64.rcx, Reg64.r8]
+  Reg64.r15, Reg64.rsi, Reg64.rbx, Reg64.r12, Reg64.r14, Reg64.rax, Reg64.rbp, Reg64.r13]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
@@ -46,8 +45,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_push_heap : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_pop_heap : x64Isa.Hints := _decH #[
-  "H27160I081B1503002C0608290C0826020640016001000000002767F34FJCE5CBG007A001267F3022002X5",
-  "4308319042802910XmWiZXe50YaXWWW00XYWmWYG0mWaXWW00Zz/zx+//uV00021200"]
+  "H20160I081713040B2C0408290C0824020440014001000000002760F44FJCE3C7GB07A001260F40220000X",
+  "mWiZXe50YaXWWW00XYWmWYG0mWaXWW00Zz/zx+//uV000022300"]
 @[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) :=
   [(("kissat_bubble_down", [i64, i32], []), 72)]
 

@@ -15,8 +15,7 @@ open LeanQbe.T
   ("kissat_large_on_the_fly_strengthen", ["kissat_defrag_vectors"]),
   ("kissat_binary_on_the_fly_strengthen", ["kissat_defrag_vectors", "kissat_dec_clause_count",
       "kissat_arena_next"]),
-  ("kissat_deduce_first_uip_clause", ["kissat_analyze_literal", "kissat_on_the_fly_subsume",
-      "kissat_analyze_reason"])
+  ("kissat_deduce_first_uip_clause", ["kissat_analyze_literal", "kissat_on_the_fly_subsume"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce

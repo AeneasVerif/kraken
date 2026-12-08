@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Congruence
 import LeanQbe.T.MainCertFlat
@@ -22,6 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceForwa
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
+set_option maxRecDepth 2048 in
 fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Congruence.inl.flat.f28
   (hints := Oracle.Amd64.Congruence.hint_kissat_congruence_forward_subsume)
   (ext := Oracle.Amd64.Congruence.ext_kissat_congruence_forward_subsume) (maxBound := 2048)

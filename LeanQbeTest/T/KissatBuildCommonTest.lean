@@ -55,17 +55,20 @@ example : kissatInlPolicy.keepOutOfLine =
   , "kissat_set_watermark", "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
   , "kissat_propagate_ignore_hot", "kissat_reset_analyzed", "kitten_init"
   , "kitten_flip_literal", "kissat_forward_mark_removed_clause", "kissat_walk_break_value"
-  , "kissat_walk_flip_literal", "kissat_next_lit", "f64u_msb64", "f64u_add_slow", "f64u_add"
-  , "f64u_round_pack", "kissat_minimize_mark", "kissat_shrink_lower_literal" ] := rfl
+  , "kissat_walk_flip_literal", "kissat_next_lit", "f64u_msb64", "f64u_add_slow"
+  , "f64u_round_pack", "kissat_bump_variable", "kissat_move_to_front", "kissat_analyze_reason"
+  , "kissat_shrink_lower_literal" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
 example : kissatInlChunkPolicy.requireLoopSite = false := rfl
 
--- Step-13 Tier A, Tier B, OPT-9 Arm B, and Inl-PGO-v2 spot checks
-example : kissatPgoBudget "kissat_analyze_reason" = 480 := rfl
+-- Step-13 Tier A, Tier B, OPT-9 Arm B, W3-X64-INLINE-GPR, and Wave-6 P3 spot checks
+example : kissatPgoBudget "kissat_analyze_reason" = 0 := rfl
+example : kissatPgoBudget "kissat_bump_variable" = 0 := rfl
+example : kissatPgoBudget "kissat_move_to_front" = 0 := rfl
 example : kissatPgoBudget "f64u_round_pack" = 0 := rfl
 example : kissatPgoBudget "kissat_add_ticks" = 80 := rfl
-example : kissatPgoBudget "kissat_minimize_mark" = 0 := rfl
+example : kissatPgoBudget "kissat_minimize_mark" = 45 := rfl
 example : kissatPgoBudget "kissat_shrink_lower_literal" = 0 := rfl
 example : kissatPgoBudget "kissat_forward_scan_literal" = 260 := rfl
 example : kissatPgoBudget "kissat_update_target_and_best_phases" = 95 := rfl
@@ -73,7 +76,7 @@ example : kissatPgoBudget "kissat_assign_unit" = 0 := rfl
 example : kissatPgoBudget "kissat_tiers_init" = 0 := rfl
 example : kissatPgoBudget "kitten_init" = 0 := rfl
 example : kissatPgoBudget "kissat_next_lit" = 0 := rfl
-example : kissatPgoBudget "f64u_add" = 0 := rfl
+example : kissatPgoBudget "f64u_add" = 165 := rfl
 example : kissatPgoBudget "f64u_msb64" = 0 := rfl
 example : kissatPgoBudget "kissat_reset_analyzed" = 0 := rfl
 example : kissatPgoBudget "kissat_assign_at_level" = 0 := rfl

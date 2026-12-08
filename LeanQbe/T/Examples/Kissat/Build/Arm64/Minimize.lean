@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Minimize
 import LeanQbe.T.MainCertFlat
@@ -31,7 +31,7 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_sort_deduced_clause",
-    "kissat_shrink_block",
+    "kissat_minimize_literal",
     "kissat_shrink_and_minimize_impl"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize

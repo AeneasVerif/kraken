@@ -12,7 +12,7 @@ open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
   ("kissat_reorder_impl", ["kissat_rescale_scores", "kissat_arena_next", "kissat_bubble_up",
-      "kissat_reorder_sift", "kissat_move_to_front"])
+      "f64u_add", "kissat_reorder_sift"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder

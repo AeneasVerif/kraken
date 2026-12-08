@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertSeg
 
 /-!
 # Materialized AAPCS64 AArch64 Dual SAT+UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`454` fns)
@@ -36,8 +37,8 @@ theorem legalSigAll : LegalSigAll armLegalTarget kissatModule.fns :=
 /-- Exact AAPCS64 AArch64 stack bound (`1600` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
 theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1600 :=
   (fullCert.bound_eq_chunk (SegChunks.mem_allChunks
-    (List.getElem_mem (l := Build.Arm64.Search.cert.chunks) (n := 4) (by decide))
-    (List.mem_of_getElem? (rfl : allSegChunks[130]? = some _))) (by decide)).trans rfl
+    (List.getElem_mem (l := Build.Arm64.Search.cert.part1.chunks) (n := 1) (by decide))
+    (List.mem_of_getElem? (rfl : allSegChunks[282]? = some _))) (by decide)).trans rfl
 
 private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
     (hc : fullCert.code.IsInfixAt (armTarget.mach.prog hh) k₀) (hu : armTarget.LabelsUnique hh) :

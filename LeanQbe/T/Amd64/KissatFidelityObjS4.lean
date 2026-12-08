@@ -20,9 +20,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenFlipLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepApplyCore
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepAddCone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepRandomizePhases
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepRefinePartitionStack
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena
@@ -214,34 +214,33 @@ theorem h_sub_Kitten :
   exact hints_singleton_eq (T := x64Target) h_Kitten_13
 
 private theorem h_Sweep_0 :
-    [Oracle.Amd64.Sweep.hint_kissat_sweep_apply_core,
-      Oracle.Amd64.Sweep.hint_kissat_sweep_add_imported_clause] =
-      chunksHints Amd64.Sweep.cert.part0.chunks := by
+    [Oracle.Amd64.Sweep.hint_kissat_sweep_apply_core] =
+      chunksHints Amd64.Sweep.KissatSweepApplyCore.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Sweep_1 :
+    [Oracle.Amd64.Sweep.hint_kissat_sweep_add_imported_clause] =
+      chunksHints Amd64.Sweep.cert.part0.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_2 :
     [Oracle.Amd64.Sweep.hint_kissat_sweep_add_cone] =
       chunksHints Amd64.Sweep.KissatSweepAddCone.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_2 :
+private theorem h_Sweep_3 :
     [Oracle.Amd64.Sweep.hint_kissat_sweep_refine_signatures] =
       chunksHints Amd64.Sweep.cert.part1.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_3 :
+private theorem h_Sweep_4 :
     [Oracle.Amd64.Sweep.hint_kissat_sweep_randomize_phases] =
       chunksHints Amd64.Sweep.KissatSweepRandomizePhases.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_4 :
-    [Oracle.Amd64.Sweep.hint_kissat_sweep_solve] =
-      chunksHints Amd64.Sweep.cert.part2.chunks := by
-  t_kernel_rfl
-
 private theorem h_Sweep_5 :
-    [Oracle.Amd64.Sweep.hint_kissat_sweep_simulate] =
-      chunksHints Amd64.Sweep.KissatSweepSimulate.cert.chunks := by
+    [Oracle.Amd64.Sweep.hint_kissat_sweep_solve, Oracle.Amd64.Sweep.hint_kissat_sweep_simulate] =
+      chunksHints Amd64.Sweep.cert.part2.chunks := by
   t_kernel_rfl
 
 private theorem h_Sweep_6 :
@@ -299,9 +298,9 @@ private theorem h_Sweep_15 :
 theorem h_sub_Sweep :
     Oracle.Amd64.Sweep.hints =
       chunksHints (SegChunks.allChunks
-      [Amd64.Sweep.cert.part0, Amd64.Sweep.KissatSweepAddCone.cert, Amd64.Sweep.cert.part1,
+      [Amd64.Sweep.KissatSweepApplyCore.cert, Amd64.Sweep.cert.part0,
+        Amd64.Sweep.KissatSweepAddCone.cert, Amd64.Sweep.cert.part1,
         Amd64.Sweep.KissatSweepRandomizePhases.cert, Amd64.Sweep.cert.part2,
-        Amd64.Sweep.KissatSweepSimulate.cert,
         Amd64.Sweep.KissatSweepRefinePartitionStack.cert,
         Amd64.Sweep.KissatSweepBackboneUnits.cert,
         Amd64.Sweep.KissatSweepSubstituteArena.cert,
@@ -311,13 +310,13 @@ theorem h_sub_Sweep :
         Amd64.Sweep.KissatSweepCollectCandidates.cert,
         Amd64.Sweep.KissatSweepVariables.cert, Amd64.Sweep.cert.part4]) := by
   change
-    [Oracle.Amd64.Sweep.hint_kissat_sweep_apply_core,
-      Oracle.Amd64.Sweep.hint_kissat_sweep_add_imported_clause] ++
+    [Oracle.Amd64.Sweep.hint_kissat_sweep_apply_core] ++
+    ([Oracle.Amd64.Sweep.hint_kissat_sweep_add_imported_clause] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_add_cone] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_refine_signatures] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_randomize_phases] ++
-    ([Oracle.Amd64.Sweep.hint_kissat_sweep_solve] ++
-    ([Oracle.Amd64.Sweep.hint_kissat_sweep_simulate] ++
+    ([Oracle.Amd64.Sweep.hint_kissat_sweep_solve,
+      Oracle.Amd64.Sweep.hint_kissat_sweep_simulate] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_refine_partition_stack] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units] ++
     ([Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_arena] ++

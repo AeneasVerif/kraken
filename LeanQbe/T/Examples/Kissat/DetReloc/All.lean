@@ -19,29 +19,10 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.Check09
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check10
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check11
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount0
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount1
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount2
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount3
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount4
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount5
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount6
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount7
-import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount8
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Composed `417/418` Kissat Relocation Certificate (`Kissat.DetReloc.All`)
-
-Composes all `12` sharded `t_kernel_rfl` certificates (`Check01..Check12`) via
-`CalleeRelocChecked.of_fnSubsets` with ZERO re-checking:
-- **`411` phase functions:** `kissat_calleeRelocChecked` + `kissat_fnRelocLockstep` +
-  `kissat_calleeRelocChecked_extendRegions` (1-line Vibesat 5-region reuse).
-- **`6` `.hdr`-only init/entry wrappers:** `init_arenas_relocCheckEntry`,
-  `init_state_impl_relocCheckEntry`, `init_state_relocCheckEntry`,
-  `init_workspace_relocCheckEntry`, `solve_bytes_seeded_relocCheckEntry`,
-  `solve_bytes_relocCheckEntry` (re-exported from `Check02` and `Check12`).
-- Only `kissat_init_ptrs` (`1/418`) performs the cross-region carve (handled in `InitCarve.lean`).
 -/
 
 set_option autoImplicit false
@@ -52,32 +33,32 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Full
 
-@[expose] public section
-
-def kissatShardSubsets : List (List Fn) := [
-  shard01Fns, shard02Fns, shard03Fns, shard04Fns,
-  shard05Fns, shard06Fns, shard07Fns, shard08Fns,
-  shard09Fns, shard10Fns, shard11Fns, shard12Fns
-]
-
-end
-
 public section
+
+@[expose] def kissatShardSubsets : List (List Fn) := [
+  shard01Fns,
+  shard02Fns,
+  shard03Fns,
+  shard04Fns,
+  shard05Fns,
+  shard06Fns,
+  shard07Fns,
+  shard08Fns,
+  shard09Fns,
+  shard10Fns,
+  shard11Fns,
+  shard12Fns
+]
 
 theorem kissatRelocCfg_fieldRangesScalar : kissatRelocCfg.fieldRangesScalar = true := rfl
 
-private theorem mem_shard06_or_07_08 {fn : Fn}
-    (h : fn ∈ Dense.fns ++ Congruence.fns ++ Kitten.fns) :
-    ∃ s ∈ kissatShardSubsets, fn ∈ s := by
-  simp only [List.mem_append] at h
-  rcases h with (hd | hc) | hk
-  · exact ⟨shard06Fns, by simp [kissatShardSubsets], List.mem_append_left _ hd⟩
-  · rcases mem_slicePart_2 hc with h7 | h8
-    · exact ⟨shard07Fns, by simp [kissatShardSubsets], h7⟩
-    · exact ⟨shard08Fns, by simp [kissatShardSubsets], h8⟩
-  · exact ⟨shard06Fns, by simp [kissatShardSubsets], List.mem_append_right _ hk⟩
+private theorem find_getD_mem {fns : List Fn} {nm : Sym} {d : Fn}
+    (h : (fns.find? (·.name == nm)).isSome = true) :
+    (fns.find? (·.name == nm)).getD d ∈ fns := by
+  cases hf : fns.find? (·.name == nm) with
+  | none => simp [hf] at h
+  | some fn => exact List.mem_of_find?_eq_some hf
 
-/-- Every phase function in `kissatModule.fns` belongs to one of the `12` verified shards. -/
 theorem kissatShardSubsets_cover :
     ∀ fn ∈ kissatModule.fns, (kissatPhaseTbl.lookup fn.name).isSome = true →
       ∃ s ∈ kissatShardSubsets, fn ∈ s := by
@@ -86,16 +67,10 @@ theorem kissatShardSubsets_cover :
   unfold kissatFns at hmem
   simp only [List.mem_append] at hmem
   rcases hmem with
-    (((((((((((((((((((((((((((((((((((((((h0 | h1) | h2) | h3) | h4) | h5) |
-      h6) | h7) | h8) | h9) | h10) |
-      h11) | h12) | h13) | h14) | h15) |
-      h16) | h17) | h18) | h19) | h20) | h21) |
-      h22) | h23) | h24) | h25) | h26) | h27) |
-      h28) | h29) | h30) |
-      h31) |
-      h32) | h33) | h34) |
-      h35) | h36) |
-      h37) | h38) | h39) | h40
+    ((((((((((((((((((((((((((((((((((((((((h0 | h1) | h2) | h3) | h4) | h5) | h6) | h7) |
+      h8) | h9) | h10) | h11) | h12) | h13) | h14) | h15) | h16) | h17) | h18) | h19) | h20) |
+      h21) | h22) | h23) | h24) | h25) | h26) | h27) | h28) | h29) | h30) | h31) | h32) |
+      h33) | h34) | h35) | h36) | h37) | h38) | h39) | h40)
   · exact ⟨shard01Fns, by simp [kissatShardSubsets], by simp [shard01Fns, h0]⟩
   · exact ⟨shard01Fns, by simp [kissatShardSubsets], by simp [shard01Fns, h1]⟩
   · exact ⟨shard01Fns, by simp [kissatShardSubsets], by simp [shard01Fns, h2]⟩
@@ -125,10 +100,13 @@ theorem kissatShardSubsets_cover :
   · exact ⟨shard05Fns, by simp [kissatShardSubsets], by simp [shard05Fns, h25]⟩
   · exact ⟨shard05Fns, by simp [kissatShardSubsets], by simp [shard05Fns, h26]⟩
   · exact ⟨shard05Fns, by simp [kissatShardSubsets], by simp [shard05Fns, h27]⟩
-  · exact mem_shard06_or_07_08 (by simp [h28])
-  · exact mem_shard06_or_07_08 (by simp [h29])
-  · exact mem_shard06_or_07_08 (by simp [h30])
-  · exact ⟨shard09Fns, by simp [kissatShardSubsets], h31⟩
+  · exact ⟨shard06Fns, by simp [kissatShardSubsets], by simp [shard06Fns, h28]⟩
+  · rw [← List.take_append_drop 16 Congruence.fns] at h29
+    rcases List.mem_append.mp h29 with hA | hB
+    · exact ⟨shard07Fns, by simp [kissatShardSubsets], by simp [shard07Fns, hA]⟩
+    · exact ⟨shard08Fns, by simp [kissatShardSubsets], by simp [shard08Fns, hB]⟩
+  · exact ⟨shard06Fns, by simp [kissatShardSubsets], by simp [shard06Fns, h30]⟩
+  · exact ⟨shard09Fns, by simp [kissatShardSubsets], by simp [shard09Fns, h31]⟩
   · exact ⟨shard10Fns, by simp [kissatShardSubsets], by simp [shard10Fns, h32]⟩
   · exact ⟨shard10Fns, by simp [kissatShardSubsets], by simp [shard10Fns, h33]⟩
   · exact ⟨shard10Fns, by simp [kissatShardSubsets], by simp [shard10Fns, h34]⟩
@@ -159,21 +137,15 @@ private theorem kissatShardSubsets_checked :
   · exact ⟨shard11Hints, shard11_relocChecked⟩
   · exact ⟨shard12Hints, shard12_relocChecked⟩
 
-/-- Composed module-wide `CalleeRelocChecked` covering all `411` Kissat phase functions
-(all `418` fns in `kissatModule` except the `6` `relocCheckEntry` wrappers and `kissat_init_ptrs`),
-assembled from `12` sharded `t_kernel_rfl` certificates with ZERO re-checking. -/
 theorem kissat_calleeRelocChecked :
     CalleeRelocChecked kissatRelocCfg kissatPhaseTbl.lookup kissatModule :=
   CalleeRelocChecked.of_fnSubsets kissatShardSubsets_cover kissatShardSubsets_checked
 
-/-- 1-line region-extension lift for Vibesat's 5-region partition (`R_IN, R_HDR, R_DATA, R_WASM,
-R_VMCTX`) — reuses all `411` Kissat phase certificates with ZERO extra `t_kernel_rfl` work! -/
 theorem kissat_calleeRelocChecked_extendRegions (extra : List RegionSpec) :
-    CalleeRelocChecked ⟨kissatRelocCfg.regions ++ extra⟩ kissatPhaseTbl.lookup kissatModule :=
+    CalleeRelocChecked ⟨kissatRelocCfg.regions ++ extra⟩
+      kissatPhaseTbl.lookup kissatModule :=
   CalleeRelocChecked.extendRegions kissat_calleeRelocChecked
 
-/-- Every one of the `411` phase functions in `kissatModule` satisfies strong same-fuel lockstep
-relocation (`FnRelocLockstep`). -/
 theorem kissat_fnRelocLockstep {fn : Fn} (hfn : fn ∈ kissatModule.fns) {sig : RelocSig}
     (hsig : kissatPhaseTbl.lookup fn.name = some sig) :
     FnRelocLockstep kissatRelocCfg kissatModule fn sig := by
@@ -185,34 +157,29 @@ theorem kissat_fnRelocLockstep {fn : Fn} (hfn : fn ∈ kissatModule.fns) {sig : 
   rw [hsig] at hall
   exact Fn.relocCheck_lockstep kissat_calleeRelocChecked hall
 
-/-- Membership of the `6` `relocCheckEntry`-verified entry/init wrappers in `kissatModule.fns`. -/
 theorem fnInitArenas_mem : fnInitArenas ∈ kissatModule.fns := by
-  change fnInitArenas ∈ kissatFns
-  unfold kissatFns; simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_arenas") rfl]
+  have h : fnInitArenas ∈ Internal.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnInitStateImpl_mem : fnInitStateImpl ∈ kissatModule.fns := by
-  change fnInitStateImpl ∈ kissatFns
-  unfold kissatFns
-  simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_state_impl") rfl]
+  have h : fnInitStateImpl ∈ Internal.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnInitState_mem : fnInitState ∈ kissatModule.fns := by
-  change fnInitState ∈ kissatFns
-  unfold kissatFns; simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_state") rfl]
+  have h : fnInitState ∈ Internal.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnInitWorkspace_mem : fnInitWorkspace ∈ kissatModule.fns := by
-  change fnInitWorkspace ∈ kissatFns
-  unfold kissatFns
-  simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_workspace") rfl]
+  have h : fnInitWorkspace ∈ Internal.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnSolveBytesSeeded_mem : fnSolveBytesSeeded ∈ kissatModule.fns := by
-  change fnSolveBytesSeeded ∈ kissatFns
-  unfold kissatFns
-  simp [findFnByName_mem (xs := Search.fns) (name := "kissat_solve_bytes_seeded") rfl]
+  have h : fnSolveBytesSeeded ∈ Search.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnSolveBytes_mem : fnSolveBytes ∈ kissatModule.fns := by
-  change fnSolveBytes ∈ kissatFns
-  unfold kissatFns
-  simp [findFnByName_mem (xs := Search.fns) (name := "kissat_solve_bytes") rfl]
+  have h : fnSolveBytes ∈ Search.fns := find_getD_mem (by decide)
+  change _ ∈ kissatFns; unfold kissatFns; simp [h]
 
 theorem fnInitArenas_name : fnInitArenas.name = "kissat_init_arenas" := rfl
 theorem fnInitStateImpl_name : fnInitStateImpl.name = "kissat_init_state_impl" := rfl
@@ -226,17 +193,9 @@ theorem kissatShardSubsets_count :
   t_kernel_rfl
 
 theorem kissatPhaseFns_count :
-    (kissatModule.fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 411 := by
-  have hfns : kissatModule.fns =
-      ((((((((pc0Fns ++ pc1Fns) ++ pc2Fns) ++ pc3Fns) ++ pc4Fns) ++ pc5Fns) ++ pc6Fns) ++
-        pc7Fns) ++ pc8Fns) := by
-    unfold kissatModule kissatFns
-      pc0Fns pc1Fns pc2Fns pc3Fns pc4Fns pc5Fns pc6Fns pc7Fns pc8Fns
-    simp only [List.append_assoc]
-  rw [hfns]
-  simp only [List.filter_append, List.length_append,
-    pc0_count, pc1_count, pc2_count, pc3_count, pc4_count, pc5_count,
-    pc6_count, pc7_count, pc8_count]
+    (kissatModule.fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length =
+      411 := by
+  t_kernel_rfl
 
 end
 

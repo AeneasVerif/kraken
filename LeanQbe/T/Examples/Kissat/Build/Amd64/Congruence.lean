@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Congruence
 import LeanQbe.T.MainCertFlat
@@ -39,17 +39,16 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
     "kissat_congruence_try_xor_ite",
     "kissat_congruence_count_binaries",
     "kissat_congruence_match_binary",
-    "kissat_congruence_sort_lex_pairs",
     "kissat_congruence_extract_binaries",
     "kissat_congruence_find_units_equivs",
     "kissat_congruence_extract_and_clause",
     "kissat_congruence_extract_gates",
     "kissat_congruence_match_and",
     "kissat_congruence_match_xor",
+    "kissat_congruence_ht_remove",
     "kissat_congruence_eval_gate",
     "kissat_congruence_worklist_extract",
     "kissat_congruence_worklist_merge",
-    "kissat_congruence_sort_pairs",
     "kissat_congruence_forward_subsume",
     "kissat_congruence_u64_sort",
     "kissat_congruence_copy_condbin",

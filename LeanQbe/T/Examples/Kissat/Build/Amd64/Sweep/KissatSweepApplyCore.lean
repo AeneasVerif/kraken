@@ -10,20 +10,20 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 
 /-!
-# Isolated Heavy Function Cert `Sweep.kissat_sweep_simulate` on SysV x64
+# Isolated Heavy Function Cert `Sweep.kissat_sweep_apply_core` on SysV x64
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate
+namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepApplyCore
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f6
-  (hints := Oracle.Amd64.Sweep.hint_kissat_sweep_simulate)
-  (ext := Oracle.Amd64.Sweep.ext_kissat_sweep_simulate) (maxBound := 2048) (pruneExt := true)
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f0
+  (hints := Oracle.Amd64.Sweep.hint_kissat_sweep_apply_core)
+  (ext := Oracle.Amd64.Sweep.ext_kissat_sweep_apply_core) (maxBound := 2048) (pruneExt := true)
 
-end LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate
+end LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepApplyCore

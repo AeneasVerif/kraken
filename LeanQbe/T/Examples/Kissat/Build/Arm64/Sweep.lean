@@ -30,9 +30,9 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
+    "kissat_sweep_apply_core",
     "kissat_sweep_add_cone",
     "kissat_sweep_randomize_phases",
-    "kissat_sweep_simulate",
     "kissat_sweep_refine_partition_stack",
     "kissat_sweep_backbone_units",
     "kissat_sweep_substitute_arena",
