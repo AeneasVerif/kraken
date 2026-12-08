@@ -1,14 +1,8 @@
 module
 
+public import Kraken.X64.SIMD
+
 @[expose] public section
-
-/-- The four dwords of an xmm register's value, from the lowest up. -/
-def BitVec.toUInt32x4 (x : BitVec 128) : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 :=
-  (x.extractLsb' 0 32, x.extractLsb' 32 32, x.extractLsb' 64 32, x.extractLsb' 96 32)
-
-/-- The xmm register's value with the given four dwords, from the lowest up. -/
-def BitVec.ofUInt32x4 : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 → BitVec 128
-  | (x0, x1, x2, x3) => x3 ++ x2 ++ x1 ++ x0
 
 namespace Sha256
 
