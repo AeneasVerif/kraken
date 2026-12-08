@@ -204,15 +204,6 @@ private meta def parseRoInitVal (stx : TSyntax `ro_init_val) : CommandElabM Pars
   | `(ro_init_val| [ $ns:num,* ]) => return .numList (ns.getElems.toList.map (·.getNat))
   | _ => throwErrorAt stx "c0_rodata_struct_table!: invalid field initializer value"
 
-private meta def encodeHexLowerRo (ba : ByteArray) : String := Id.run do
-  let hexChar (n : Nat) : Char :=
-    if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + n - 10)
-  let mut out : String := ""
-  for i in [:ba.size] do
-    let b := ba[i]!.toNat
-    out := out.push (hexChar (b >>> 4)) |>.push (hexChar (b &&& 0xf))
-  return out
-
 private meta def writeScalarLE (buf : Array UInt8) (off bits : Nat) (v : Int) :
     Except String (Array UInt8 × Nat) := do
   let minSigned : Int := -(Int.ofNat (2 ^ (bits - 1)))
@@ -435,9 +426,9 @@ private meta def elabRodataStructTableCore (tblId sId : Syntax)
   let poolByteLen := poolBa.size
   let ns ← getCurrNamespace
   let tblBaseName := ns ++ Name.mkSimple nm
-  addHiddenStringDecl (Lean.Name.str tblBaseName "hex") (encodeHexLowerRo tableBa)
+  addHiddenStringDecl (Lean.Name.str tblBaseName "hex") (encodeHexLower tableBa)
   if poolByteLen > 0 then
-    addHiddenStringDecl (Lean.Name.str tblBaseName "poolHex") (encodeHexLowerRo poolBa)
+    addHiddenStringDecl (Lean.Name.str tblBaseName "poolHex") (encodeHexLower poolBa)
 
   -- Emit `Table.ba` first so we can check whether the enclosing section is `public`.
   elabRoCmd <|

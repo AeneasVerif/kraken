@@ -13,8 +13,7 @@ character-slice bijection lemmas for BARE `str`:
   (`C0..C1`, `E0 80..9F`, `F0 80..8F`), UTF-16 surrogates (`ED A0..BF`), code points
   `> U+10FFFF` (`F4 90..BF`, `F5..FF`), stray continuation bytes (`80..BF`), and truncated tails.
 * `utf8ValidBytes_iff_isValidUTF8`: proves `utf8ValidBytes bs = true ↔ bs.IsValidUTF8` (`<= std3`).
-* `fromUTF8?_toUTF8`, `toUTF8_of_fromUTF8?`, `fromUTF8?_eq_some_iff`: exact `String` codec inverse
-  theorems (`<= std3`).
+* `fromUTF8?_toUTF8`, `toUTF8_of_fromUTF8?`: exact `String` codec inverse theorems (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -449,11 +448,6 @@ theorem toUTF8_of_fromUTF8? {bs : ByteArray} {s : String}
     subst h
     rfl
   · cases h
-
-/-- Complete two-way equivalence for `String.fromUTF8?` (`<= std3`). -/
-theorem fromUTF8?_eq_some_iff {bs : ByteArray} {s : String} :
-    String.fromUTF8? bs = some s ↔ s.toUTF8 = bs :=
-  ⟨toUTF8_of_fromUTF8?, fun h => h ▸ fromUTF8?_toUTF8 s⟩
 
 /-- Strict RFC 3629 slice check agrees with `String.fromUTF8?` succeeding on the slice. -/
 theorem utf8ValidBytes_eq_isSome_fromUTF8? (bs : ByteArray) :

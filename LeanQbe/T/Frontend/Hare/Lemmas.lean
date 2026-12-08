@@ -992,24 +992,6 @@ theorem Expr.Wp.loop_measure {retTy st t : HareTy} {ds : List DeferWp}
           ⟨rfl, hsub⟩ ⟨rfl, fun _ _ h => h⟩
       exact hsim.wp_mono hds hsub (fun _ _ hr => hr) (fun _ _ ha => ha) (hstep n s0 m0 hI)
 
-/-- Convenient `ds = []` specialization of `Expr.Wp.loop_measure` when the initial state
-is already concrete (e.g. `.const` or `.mkTuple` of values). -/
-theorem Expr.Wp.loop_measure_val {retTy st t : HareTy}
-    {Q : Post t} {R : Post retTy} {A : AbortPost}
-    {body : Label st → Label t → Val st → Expr Val Label FnSpec retTy st}
-    (hbody_sim : ∀ c₁ c₂ k₁ k₂ s, LabelMono st c₁ c₂ → LabelMono t k₁ k₂ →
-      Expr.Sim ValEq LabelMono FnMono (body c₁ k₁ s) (body c₂ k₂ s))
-    (I : Nat → Post st) {n : Nat} {s0 : Val st} {m0 : Mem 64}
-    (hinit : I n s0 m0)
-    (hstep : ∀ n s m', I n s m' →
-      Expr.Wp [] (fun s' m'' => ∃ n', n' < n ∧ I n' s' m'') R A
-        (body (0, fun s' m'' => ∃ n', n' < n ∧ I n' s' m'') (0, Q) s) m') :
-    ∀ (Inv : Post st),
-      (∀ s m', Expr.Wp [] Inv R A (body (0, Inv) (0, Q) s) m' → Inv s m') →
-      Inv s0 m0 :=
-  Expr.Wp.loop_measure (init := .const s0) (body := body)
-    (.const s0) hbody_sim .nil I (m := m0) ⟨n, hinit⟩ hstep
-
 /-- Total-correctness sanity check: an infinite loop with no exit has no `Wp` derivation. -/
 theorem Expr.Wp.not_diverge {retTy t : HareTy} {Q : Post t} {R : Post retTy} {A : AbortPost}
     {m : Mem 64} :
@@ -1039,13 +1021,6 @@ theorem wp_or {retTy : HareTy} {ds : List DeferWp} {Q : Post .bool} {R : Post re
     Expr.Wp ds Q R A (.or_ e₁ e₂) m ↔
       Expr.Wp ds (fun b m' => (b = true → Q true m') ∧
         (b = false → Expr.Wp ds Q R A e₂ m')) R A e₁ m :=
-  Iff.rfl
-
-theorem wp_assert {retTy : HareTy} {ds : List DeferWp} {Q : Post .void} {R : Post retTy}
-    {A : AbortPost} {cond : Expr Val Label FnSpec retTy .bool} {m : Mem 64} :
-    Expr.Wp ds Q R A (.assert_ cond) m ↔
-      Expr.Wp ds (fun b m' => (b = true → Q () m') ∧ (b = false → A .assertFail m'))
-        R A cond m :=
   Iff.rfl
 
 private theorem wp_injectUnwrap {retTy : HareTy} {ds : List DeferWp} {R : Post retTy}
@@ -1344,112 +1319,6 @@ theorem Expr.Sim.mapFn_right {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Sim RV RL RF' e₁ (e₂.mapFn φ) :=
   Expr.mapFn_id e₁ ▸ h.mapFn_both (fun _ _ f => f) φ hφ
 
-/-! ### Derived-Combinator `mapFn` Rewrite Laws -/
-
-variable (φ : ∀ as r, F₁ as r → F₂ as r)
-
-theorem Expr.mapFn_seq {retTy t : HareTy} (e₁ : Expr V L F₁ retTy .void)
-    (e₂ : Expr V L F₁ retTy t) :
-    (Expr.seq e₁ e₂).mapFn φ = Expr.seq (e₁.mapFn φ) (e₂.mapFn φ) := rfl
-
-theorem Expr.mapFn_and {retTy : HareTy} (e₁ e₂ : Expr V L F₁ retTy .bool) :
-    (Expr.and_ e₁ e₂).mapFn φ = Expr.and_ (e₁.mapFn φ) (e₂.mapFn φ) := rfl
-
-theorem Expr.mapFn_or {retTy : HareTy} (e₁ e₂ : Expr V L F₁ retTy .bool) :
-    (Expr.or_ e₁ e₂).mapFn φ = Expr.or_ (e₁.mapFn φ) (e₂.mapFn φ) := rfl
-
-theorem Expr.mapFn_assert {retTy : HareTy} (c : Expr V L F₁ retTy .bool) :
-    (Expr.assert_ c).mapFn φ = Expr.assert_ (c.mapFn φ) := rfl
-
-theorem Expr.mapFn_mkTagged {retTy t : HareTy} {ts : List HareTy} (m : Member t ts)
-    (e : Expr V L F₁ retTy t) :
-    (Expr.mkTagged m e).mapFn φ = Expr.mkTagged m (e.mapFn φ) := rfl
-
-theorem Expr.mapFn_injectUnwrap {retTy t : HareTy} (x : V t) :
-    ∀ {okTs : List HareTy} (m : Member t okTs),
-      (Expr.injectUnwrap (L := L) (F := F₁) (retTy := retTy) m x).mapFn φ =
-        Expr.injectUnwrap m x
-  | [_], .here => rfl
-  | [_], .there m => nomatch m
-  | _ :: _ :: _, _ => rfl
-
-theorem Expr.mapFn_errInjectExpr {t retTy : HareTy} :
-    ∀ (inj : ErrInject t retTy) (e : Expr V L F₁ retTy t),
-      (Expr.errInjectExpr inj e).mapFn φ = Expr.errInjectExpr inj (e.mapFn φ)
-  | .refl, _ => rfl
-  | .union _, _ => rfl
-
-theorem Expr.mapFn_tryPropArms {retTy : HareTy} {fullOkTs : List HareTy} :
-    ∀ {ts okTs : List HareTy}
-      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
-      (part : ErrPartition ts okTs retTy),
-      (Expr.tryPropArms (V := V) (L := L) (F := F₁) lift part).mapFn φ =
-        Expr.tryPropArms lift part
-  | _, _, _, .nil => rfl
-  | _, _, lift, .ok _ rest => by
-      dsimp only [Expr.tryPropArms, MatchArms.mapFn]
-      rw [Expr.mapFn_tryPropArms (fun m => lift (.there m)) rest]
-      congr 1; funext x; exact Expr.mapFn_injectUnwrap φ x (lift .here)
-  | _, _, lift, .err _ inj rest => by
-      dsimp only [Expr.tryPropArms, MatchArms.mapFn]
-      rw [Expr.mapFn_tryPropArms lift rest]
-      congr 1; funext x
-      exact congrArg Expr.ret (Expr.mapFn_errInjectExpr φ inj (.var x))
-
-theorem Expr.mapFn_tryProp {retTy : HareTy} {ts okTs : List HareTy}
-    (part : ErrPartition ts okTs retTy) (e : Expr V L F₁ retTy (.tagged ts)) :
-    (Expr.tryProp part e).mapFn φ = Expr.tryProp part (e.mapFn φ) :=
-  congrArg (Expr.match_ (e.mapFn φ)) (Expr.mapFn_tryPropArms φ id part)
-
-theorem Expr.mapFn_tryAssertArms {retTy : HareTy} {fullOkTs : List HareTy} :
-    ∀ {ts okTs : List HareTy}
-      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
-      (part : AssertPartition ts okTs),
-      (Expr.tryAssertArms (V := V) (L := L) (F := F₁) (retTy := retTy) lift part).mapFn φ =
-        Expr.tryAssertArms lift part
-  | _, _, _, .nil => rfl
-  | _, _, lift, .ok _ rest => by
-      dsimp only [Expr.tryAssertArms, MatchArms.mapFn]
-      rw [Expr.mapFn_tryAssertArms (fun m => lift (.there m)) rest]
-      congr 1; funext x; exact Expr.mapFn_injectUnwrap φ x (lift .here)
-  | _, _, lift, .err _ rest => by
-      dsimp only [Expr.tryAssertArms, MatchArms.mapFn]
-      rw [Expr.mapFn_tryAssertArms lift rest]
-      rfl
-
-theorem Expr.mapFn_tryAssert {retTy : HareTy} {ts okTs : List HareTy}
-    (part : AssertPartition ts okTs) (e : Expr V L F₁ retTy (.tagged ts)) :
-    (Expr.tryAssert part e).mapFn φ = Expr.tryAssert part (e.mapFn φ) :=
-  congrArg (Expr.match_ (e.mapFn φ)) (Expr.mapFn_tryAssertArms φ id part)
-
-theorem Expr.mapFn_forWhile {retTy st resTy : HareTy}
-    (init : Expr V L F₁ retTy st)
-    (cond : V st → Expr V L F₁ retTy .bool)
-    (body : L st → L resTy → V st → Expr V L F₁ retTy st)
-    (elseExpr : V st → Expr V L F₁ retTy resTy) :
-    (Expr.forWhile init cond body elseExpr).mapFn φ =
-      Expr.forWhile (init.mapFn φ) (fun s => (cond s).mapFn φ)
-        (fun lc lb s => (body lc lb s).mapFn φ) (fun s => (elseExpr s).mapFn φ) := rfl
-
-theorem Expr.mapFn_forIter {retTy st elemTy resTy : HareTy}
-    (init : Expr V L F₁ retTy st)
-    (iter : V st → Expr V L F₁ retTy (.tagged [elemTy, .done]))
-    (body : L st → L resTy → V st → V elemTy → Expr V L F₁ retTy st)
-    (elseExpr : V st → Expr V L F₁ retTy resTy) :
-    (Expr.forIter init iter body elseExpr).mapFn φ =
-      Expr.forIter (init.mapFn φ) (fun s => (iter s).mapFn φ)
-        (fun lc lb s x => (body lc lb s x).mapFn φ) (fun s => (elseExpr s).mapFn φ) := rfl
-
-theorem Expr.mapFn_forSlice {retTy elemTy accTy resTy : HareTy}
-    (sliceExpr : Expr V L F₁ retTy (.slice elemTy))
-    (accInit : Expr V L F₁ retTy accTy)
-    (body : L (.tuple [.size, accTy]) → L resTy → V .size → V elemTy → V accTy →
-      Expr V L F₁ retTy accTy)
-    (elseExpr : V accTy → Expr V L F₁ retTy resTy) :
-    (Expr.forSlice sliceExpr accInit body elseExpr).mapFn φ =
-      Expr.forSlice (sliceExpr.mapFn φ) (accInit.mapFn φ)
-        (fun lc lb i e a => (body lc lb i e a).mapFn φ) (fun a => (elseExpr a).mapFn φ) := rfl
-
 end MapFnLemmas
 
 /-! ### `RecFnSpec.below` & `Expr.WpAt` Monotonicity / Framing -/
@@ -1458,11 +1327,6 @@ theorem RecFnSpec.below_mono {as : List HareTy} {r : HareTy} {S₁ S₂ : RecFnS
     (hS : RecFnMono as r S₁ S₂) {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
     FnMono as r (S₁.below k₁) (S₂.below k₂) :=
   fun args m Q A ⟨k', hlt, hs⟩ => ⟨k', Nat.lt_of_lt_of_le hlt hk, hS k' args m Q A hs⟩
-
-theorem RecFnSpec.below_mono_fuel {as : List HareTy} {r : HareTy} (S : RecFnSpec as r)
-    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
-    FnMono as r (S.below k₁) (S.below k₂) :=
-  RecFnSpec.below_mono (fun _ _ _ _ _ h => h) hk
 
 theorem RecFnSpec.below_frame {F : Mem 64 → Prop} {as : List HareTy} {r : HareTy}
     {S₁ S₂ : RecFnSpec as r} (hS : RecFnFrame F as r S₁ S₂) (k : Nat) :

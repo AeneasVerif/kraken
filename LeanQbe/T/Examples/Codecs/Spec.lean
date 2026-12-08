@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Frontend.Bare.Utf8
+
 /-!
 # Pure Mathematical Specifications for Verified Systems Codecs (`Codecs.Spec`)
 
@@ -269,63 +271,23 @@ def lz4Encode (src : List UInt8) : List UInt8 :=
 
 /-- Valid Unicode scalar value per RFC 3629 §3 (`0x0000..0xD7FF` or `0xE000..0x10FFFF`). -/
 def isUnicodeScalar (cp : Nat) : Bool :=
-  decide (cp ≤ 0x10FFFF) && !(decide (0xD800 ≤ cp) && decide (cp ≤ 0xDFFF))
+  Frontend.Bare.isUnicodeScalar cp
 
 /-- Canonical shortest-form RFC 3629 §3 UTF-8 encoder for a Unicode scalar value `cp`. -/
 def utf8EncodeScalar (cp : Nat) : List UInt8 :=
-  if cp ≤ 0x7F then
-    [UInt8.ofNat cp]
-  else if cp ≤ 0x7FF then
-    [UInt8.ofNat (0xC0 + cp / 64),
-     UInt8.ofNat (0x80 + cp % 64)]
-  else if cp ≤ 0xFFFF then
-    [UInt8.ofNat (0xE0 + cp / 4096),
-     UInt8.ofNat (0x80 + (cp / 64) % 64),
-     UInt8.ofNat (0x80 + cp % 64)]
-  else
-    [UInt8.ofNat (0xF0 + cp / 262144),
-     UInt8.ofNat (0x80 + (cp / 4096) % 64),
-     UInt8.ofNat (0x80 + (cp / 64) % 64),
-     UInt8.ofNat (0x80 + cp % 64)]
+  Frontend.Bare.utf8EncodeScalar cp
 
 /-- Generative RFC 3629 UTF-8 validity predicate. -/
 def Utf8Valid (bs : List UInt8) : Prop :=
-  ∃ cps : List Nat,
-    (∀ cp ∈ cps, isUnicodeScalar cp = true) ∧
-    cps.flatMap utf8EncodeScalar = bs
+  Frontend.Bare.Utf8ValidList bs
 
 /-- Continuation byte predicate `0x80..0xBF` (`(b & 0xC0) == 0x80`). -/
 def isUtf8Cont (b : UInt8) : Bool :=
-  (b &&& 0xC0) == 0x80
+  Frontend.Bare.isUtf8Cont b
 
 /-- Computable RFC 3629 §4 / Unicode Standard Table 3-7 UTF-8 validator. -/
-def validUtf8 : List UInt8 → Bool
-  | [] => true
-  | b0 :: rest =>
-    if b0.toNat < 0x80 then
-      validUtf8 rest
-    else if 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF then
-      match rest with
-      | b1 :: rest' => isUtf8Cont b1 && validUtf8 rest'
-      | _ => false
-    else if 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF then
-      match rest with
-      | b1 :: b2 :: rest' =>
-        isUtf8Cont b1 && isUtf8Cont b2 &&
-          !decide (b0.toNat = 0xE0 ∧ b1.toNat < 0xA0) &&
-          !decide (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat) &&
-          validUtf8 rest'
-      | _ => false
-    else if 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4 then
-      match rest with
-      | b1 :: b2 :: b3 :: rest' =>
-        isUtf8Cont b1 && isUtf8Cont b2 && isUtf8Cont b3 &&
-          !decide (b0.toNat = 0xF0 ∧ b1.toNat < 0x90) &&
-          !decide (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat) &&
-          validUtf8 rest'
-      | _ => false
-    else
-      false
+def validUtf8 (bs : List UInt8) : Bool :=
+  Frontend.Bare.utf8ValidList bs
 
 /-- 12-class Hoehrmann-style UTF-8 byte classifier (`0..11`). -/
 def utf8ByteClass (b : UInt8) : Nat :=
@@ -1412,294 +1374,11 @@ private theorem validUtf8_cons (b0 : UInt8) (rest : List UInt8) :
       else
         false) := by
   rcases rest with _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest'⟩⟩⟩ <;>
-    (conv => lhs; unfold validUtf8) <;> rfl
-
-private theorem isUtf8Cont_of_80 (k : Fin 64) :
-    isUtf8Cont (UInt8.ofNat (0x80 + k.val)) = true := by
-  decide +revert
-
-private theorem isUtf8Cont_iff_fin (hi lo : Fin 16) :
-    isUtf8Cont (UInt8.ofNat (16 * hi.val + lo.val)) =
-      decide (0x80 ≤ 16 * hi.val + lo.val ∧ 16 * hi.val + lo.val ≤ 0xBF) := by
-  decide +revert
-
-private theorem isUtf8Cont_iff (b : UInt8) :
-    isUtf8Cont b = true ↔ 0x80 ≤ b.toNat ∧ b.toNat ≤ 0xBF := by
-  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
-  have h1 := isUtf8Cont_iff_fin hi lo
-  have hnat : 16 * hi.val + lo.val = b.toNat := by
-    have ht := congrArg UInt8.toNat h
-    rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
-    exact ht
-  rw [h, hnat] at h1
-  rw [h1, decide_eq_true_iff]
-
-private theorem u8_lt80_ofNat (cp : Nat) (h : cp ≤ 0x7F) :
-    (UInt8.ofNat cp).toNat < 0x80 := by
-  rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem u8_ofNat_eq_of_lt (n : Nat) (b : UInt8) (hn : n < 256) (heq : n = b.toNat) :
-    UInt8.ofNat n = b := by
-  apply UInt8.toNat_inj.mp
-  rw [u8_ofNat_toNat, Nat.mod_eq_of_lt hn, heq]
-
-private theorem utf8Encode2_prop (b0 b1 : UInt8)
-    (h0 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) (h1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF) :
-    isUnicodeScalar ((b0.toNat - 0xC0) * 64 + (b1.toNat - 0x80)) = true ∧
-      utf8EncodeScalar ((b0.toNat - 0xC0) * 64 + (b1.toNat - 0x80)) = [b0, b1] := by
-  let cp := (b0.toNat - 0xC0) * 64 + (b1.toNat - 0x80)
-  change isUnicodeScalar cp = true ∧ utf8EncodeScalar cp = [b0, b1]
-  dsimp only [isUnicodeScalar, utf8EncodeScalar]
-  have hlo : 0x80 ≤ cp := by omega
-  have hhi : cp ≤ 0x7FF := by omega
-  refine ⟨?_, ?_⟩
-  · simp [show cp ≤ 0x10FFFF by omega, show ¬ (0xD800 ≤ cp) by omega]
-  · simp only [show ¬ (cp ≤ 0x7F) by omega, ↓reduceIte, hhi]
-    have e0 : UInt8.ofNat (0xC0 + cp / 64) = b0 := u8_ofNat_eq_of_lt _ b0 (by omega) (by omega)
-    have e1 : UInt8.ofNat (0x80 + cp % 64) = b1 := u8_ofNat_eq_of_lt _ b1 (by omega) (by omega)
-    rw [e0, e1]
-
-private theorem utf8Encode3_prop (b0 b1 b2 : UInt8)
-    (h0 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)
-    (h1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF)
-    (h2 : 0x80 ≤ b2.toNat ∧ b2.toNat ≤ 0xBF)
-    (hn0 : ¬ (b0.toNat = 0xE0 ∧ b1.toNat < 0xA0))
-    (hned : ¬ (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat)) :
-    isUnicodeScalar
-        ((b0.toNat - 0xE0) * 4096 + (b1.toNat - 0x80) * 64 + (b2.toNat - 0x80)) = true ∧
-      utf8EncodeScalar
-        ((b0.toNat - 0xE0) * 4096 + (b1.toNat - 0x80) * 64 + (b2.toNat - 0x80)) = [b0, b1, b2] := by
-  let cp := (b0.toNat - 0xE0) * 4096 + (b1.toNat - 0x80) * 64 + (b2.toNat - 0x80)
-  change isUnicodeScalar cp = true ∧ utf8EncodeScalar cp = [b0, b1, b2]
-  dsimp only [isUnicodeScalar, utf8EncodeScalar]
-  have hlo : 0x800 ≤ cp := by omega
-  have hhi : cp ≤ 0xFFFF := by omega
-  have hns : ¬ (0xD800 ≤ cp ∧ cp ≤ 0xDFFF) := by omega
-  refine ⟨?_, ?_⟩
-  · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-    refine ⟨by omega, ?_⟩
-    by_cases hs : 0xD800 ≤ cp
-    · simp [hs, show ¬ (cp ≤ 0xDFFF) by omega]
-    · simp [hs]
-  · simp only [show ¬ (cp ≤ 0x7F) by omega, show ¬ (cp ≤ 0x7FF) by omega, hhi, ↓reduceIte]
-    have e0 : UInt8.ofNat (0xE0 + cp / 4096) = b0 :=
-      u8_ofNat_eq_of_lt _ b0 (by omega) (by omega)
-    have e1 : UInt8.ofNat (0x80 + (cp / 64) % 64) = b1 :=
-      u8_ofNat_eq_of_lt _ b1 (by omega) (by omega)
-    have e2 : UInt8.ofNat (0x80 + cp % 64) = b2 :=
-      u8_ofNat_eq_of_lt _ b2 (by omega) (by omega)
-    rw [e0, e1, e2]
-
-private theorem utf8Encode4_prop (b0 b1 b2 b3 : UInt8)
-    (h0 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4)
-    (h1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF)
-    (h2 : 0x80 ≤ b2.toNat ∧ b2.toNat ≤ 0xBF)
-    (h3 : 0x80 ≤ b3.toNat ∧ b3.toNat ≤ 0xBF)
-    (hn0 : ¬ (b0.toNat = 0xF0 ∧ b1.toNat < 0x90))
-    (hn4 : ¬ (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat)) :
-    isUnicodeScalar ((b0.toNat - 0xF0) * 262144 + (b1.toNat - 0x80) * 4096 +
-        (b2.toNat - 0x80) * 64 + (b3.toNat - 0x80)) = true ∧
-      utf8EncodeScalar ((b0.toNat - 0xF0) * 262144 + (b1.toNat - 0x80) * 4096 +
-        (b2.toNat - 0x80) * 64 + (b3.toNat - 0x80)) = [b0, b1, b2, b3] := by
-  let cp := (b0.toNat - 0xF0) * 262144 + (b1.toNat - 0x80) * 4096 +
-    (b2.toNat - 0x80) * 64 + (b3.toNat - 0x80)
-  change isUnicodeScalar cp = true ∧ utf8EncodeScalar cp = [b0, b1, b2, b3]
-  dsimp only [isUnicodeScalar, utf8EncodeScalar]
-  have hlo : 0x10000 ≤ cp := by omega
-  have hhi : cp ≤ 0x10FFFF := by omega
-  refine ⟨?_, ?_⟩
-  · simp [hhi, show ¬ (cp ≤ 0xDFFF) by omega]
-  · simp only [show ¬ (cp ≤ 0x7F) by omega, show ¬ (cp ≤ 0x7FF) by omega,
-      show ¬ (cp ≤ 0xFFFF) by omega, ↓reduceIte]
-    have e0 : UInt8.ofNat (0xF0 + cp / 262144) = b0 :=
-      u8_ofNat_eq_of_lt _ b0 (by omega) (by omega)
-    have e1 : UInt8.ofNat (0x80 + (cp / 4096) % 64) = b1 :=
-      u8_ofNat_eq_of_lt _ b1 (by omega) (by omega)
-    have e2 : UInt8.ofNat (0x80 + (cp / 64) % 64) = b2 :=
-      u8_ofNat_eq_of_lt _ b2 (by omega) (by omega)
-    have e3 : UInt8.ofNat (0x80 + cp % 64) = b3 :=
-      u8_ofNat_eq_of_lt _ b3 (by omega) (by omega)
-    rw [e0, e1, e2, e3]
-
-private theorem utf8EncodeScalar_valid (cp : Nat) (h : isUnicodeScalar cp = true)
-    (rest : List UInt8) : validUtf8 (utf8EncodeScalar cp ++ rest) = validUtf8 rest := by
-  dsimp only [isUnicodeScalar, utf8EncodeScalar] at h ⊢
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with ⟨hle, hsurr⟩
-  have hnot_surr : ¬ (0xD800 ≤ cp ∧ cp ≤ 0xDFFF) := by
-    intro ⟨h1, h2⟩
-    simp [h1, h2] at hsurr
-  by_cases h1 : cp ≤ 0x7F
-  · simp only [h1, ↓reduceIte, List.singleton_append]
-    rw [validUtf8_cons]
-    simp only [u8_lt80_ofNat cp h1, ↓reduceIte]
-  · simp only [h1, ↓reduceIte]
-    by_cases h2 : cp ≤ 0x7FF
-    · simp only [h2, ↓reduceIte, List.cons_append, List.nil_append]
-      have hlo : ¬ ((UInt8.ofNat (0xC0 + cp / 64)).toNat < 0x80) := by
-        rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-      have h2b : 0xC2 ≤ (UInt8.ofNat (0xC0 + cp / 64)).toNat ∧
-          (UInt8.ofNat (0xC0 + cp / 64)).toNat ≤ 0xDF := by
-        rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-      have hc : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-        isUtf8Cont_of_80 ⟨cp % 64, by omega⟩
-      rw [validUtf8_cons]
-      simp only [hlo, ↓reduceIte, h2b, and_self, hc, Bool.true_and]
-    · simp only [h2, ↓reduceIte]
-      by_cases h3 : cp ≤ 0xFFFF
-      · simp only [h3, ↓reduceIte, List.cons_append, List.nil_append]
-        have hn1 : ¬ ((UInt8.ofNat (0xE0 + cp / 4096)).toNat < 0x80) := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have hn2 : ¬ (0xC2 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat ∧
-            (UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xDF) := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have h3b : 0xE0 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat ∧
-            (UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xEF := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have hc1 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 64) % 64)) = true :=
-          isUtf8Cont_of_80 ⟨(cp / 64) % 64, by omega⟩
-        have hc2 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-          isUtf8Cont_of_80 ⟨cp % 64, by omega⟩
-        have hne0 : decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat = 0xE0 ∧
-            (UInt8.ofNat (0x80 + (cp / 64) % 64)).toNat < 0xA0) = false := by
-          apply decide_eq_false
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega),
-            u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]
-          omega
-        have hned : decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat = 0xED ∧
-            0xA0 ≤ (UInt8.ofNat (0x80 + (cp / 64) % 64)).toNat) = false := by
-          apply decide_eq_false
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega),
-            u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]
-          omega
-        rw [validUtf8_cons]
-        simp only [hn1, ↓reduceIte, hn2, h3b, and_self, hc1, hc2, hne0, hned,
-          Bool.not_false, Bool.true_and]
-      · simp only [h3, ↓reduceIte, List.cons_append, List.nil_append]
-        have hn1 : ¬ ((UInt8.ofNat (0xF0 + cp / 262144)).toNat < 0x80) := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have hn2 : ¬ (0xC2 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat ∧
-            (UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xDF) := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have hn3 : ¬ (0xE0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat ∧
-            (UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xEF) := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have h4b : 0xF0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat ∧
-            (UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xF4 := by
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]; omega
-        have hc1 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 4096) % 64)) = true :=
-          isUtf8Cont_of_80 ⟨(cp / 4096) % 64, by omega⟩
-        have hc2 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 64) % 64)) = true :=
-          isUtf8Cont_of_80 ⟨(cp / 64) % 64, by omega⟩
-        have hc3 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-          isUtf8Cont_of_80 ⟨cp % 64, by omega⟩
-        have hnf0 : decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat = 0xF0 ∧
-            (UInt8.ofNat (0x80 + (cp / 4096) % 64)).toNat < 0x90) = false := by
-          apply decide_eq_false
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega),
-            u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]
-          omega
-        have hnf4 : decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat = 0xF4 ∧
-            0x90 ≤ (UInt8.ofNat (0x80 + (cp / 4096) % 64)).toNat) = false := by
-          apply decide_eq_false
-          rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega),
-            u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)]
-          omega
-        rw [validUtf8_cons]
-        simp only [hn1, ↓reduceIte, hn2, hn3, h4b, and_self, hc1, hc2, hc3, hnf0, hnf4,
-          Bool.not_false, Bool.true_and]
-
-private theorem utf8Valid_to_validUtf8 (bs : List UInt8) (h : Utf8Valid bs) :
-    validUtf8 bs = true := by
-  rcases h with ⟨cps, hcps, rfl⟩
-  induction cps with
-  | nil => rfl
-  | cons cp tl ih =>
-    simp only [List.flatMap_cons]
-    rw [utf8EncodeScalar_valid cp (hcps cp (by simp)),
-      ih (fun c hc => hcps c (by simp [hc]))]
-
-private theorem validUtf8_to_utf8Valid :
-    ∀ (n : Nat) (bs : List UInt8), bs.length ≤ n → validUtf8 bs = true → Utf8Valid bs
-  | _, [], _, _ => ⟨[], by simp, rfl⟩
-  | 0, _ :: _, hlen, _ => by simp at hlen
-  | n + 1, b0 :: rest, hlen, hv => by
-    rw [validUtf8_cons] at hv
-    by_cases h1 : b0.toNat < 0x80
-    · simp only [h1, ↓reduceIte] at hv
-      rcases validUtf8_to_utf8Valid n rest (by simp at hlen; omega) hv with ⟨cps, hcps, hflat⟩
-      refine ⟨b0.toNat :: cps, ?_, ?_⟩
-      · intro c hc
-        rcases List.mem_cons.mp hc with rfl | hmem
-        · simp [isUnicodeScalar]; omega
-        · exact hcps c hmem
-      · simp [List.flatMap_cons, utf8EncodeScalar, show b0.toNat ≤ 0x7F by omega, hflat]
-    · simp only [h1, ↓reduceIte] at hv
-      by_cases h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF
-      · simp only [h2, and_self, ↓reduceIte] at hv
-        rcases rest with _ | ⟨b1, rest'⟩
-        · simp at hv
-        · simp only [Bool.and_eq_true] at hv
-          rcases hv with ⟨hc1, hv'⟩
-          obtain ⟨hb1lo, hb1hi⟩ := (isUtf8Cont_iff b1).mp hc1
-          rcases validUtf8_to_utf8Valid n rest' (by simp at hlen; omega) hv' with
-            ⟨cps, hcps, hflat⟩
-          obtain ⟨hscal, henc⟩ := utf8Encode2_prop b0 b1 h2 ⟨hb1lo, hb1hi⟩
-          refine ⟨((b0.toNat - 0xC0) * 64 + (b1.toNat - 0x80)) :: cps, ?_, ?_⟩
-          · intro c hc
-            rcases List.mem_cons.mp hc with hceq | hmem
-            · rw [hceq]; exact hscal
-            · exact hcps c hmem
-          · simp [List.flatMap_cons, henc, hflat]
-      · simp only [h2, ↓reduceIte] at hv
-        by_cases h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF
-        · simp only [h3, and_self, ↓reduceIte] at hv
-          rcases rest with _ | ⟨b1, _ | ⟨b2, rest'⟩⟩
-          · simp at hv
-          · simp at hv
-          · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
-            rcases hv with ⟨⟨⟨⟨hc1, hc2⟩, hn0⟩, hned⟩, hv'⟩
-            obtain ⟨hb1lo, hb1hi⟩ := (isUtf8Cont_iff b1).mp hc1
-            obtain ⟨hb2lo, hb2hi⟩ := (isUtf8Cont_iff b2).mp hc2
-            rcases validUtf8_to_utf8Valid n rest' (by simp at hlen; omega) hv' with
-              ⟨cps, hcps, hflat⟩
-            obtain ⟨hscal, henc⟩ :=
-              utf8Encode3_prop b0 b1 b2 h3 ⟨hb1lo, hb1hi⟩ ⟨hb2lo, hb2hi⟩ hn0 hned
-            refine ⟨((b0.toNat - 0xE0) * 4096 + (b1.toNat - 0x80) * 64 +
-                (b2.toNat - 0x80)) :: cps, ?_, ?_⟩
-            · intro c hc
-              rcases List.mem_cons.mp hc with hceq | hmem
-              · rw [hceq]; exact hscal
-              · exact hcps c hmem
-            · simp [List.flatMap_cons, henc, hflat]
-        · simp only [h3, ↓reduceIte] at hv
-          by_cases h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4
-          · simp only [h4, and_self, ↓reduceIte] at hv
-            rcases rest with _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest'⟩⟩⟩
-            · simp at hv
-            · simp at hv
-            · simp at hv
-            · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
-              rcases hv with ⟨⟨⟨⟨⟨hc1, hc2⟩, hc3⟩, hnf0⟩, hnf4⟩, hv'⟩
-              obtain ⟨hb1lo, hb1hi⟩ := (isUtf8Cont_iff b1).mp hc1
-              obtain ⟨hb2lo, hb2hi⟩ := (isUtf8Cont_iff b2).mp hc2
-              obtain ⟨hb3lo, hb3hi⟩ := (isUtf8Cont_iff b3).mp hc3
-              rcases validUtf8_to_utf8Valid n rest' (by simp at hlen; omega) hv' with
-                ⟨cps, hcps, hflat⟩
-              obtain ⟨hscal, henc⟩ := utf8Encode4_prop b0 b1 b2 b3 h4
-                ⟨hb1lo, hb1hi⟩ ⟨hb2lo, hb2hi⟩ ⟨hb3lo, hb3hi⟩ hnf0 hnf4
-              refine ⟨((b0.toNat - 0xF0) * 262144 + (b1.toNat - 0x80) * 4096 +
-                  (b2.toNat - 0x80) * 64 + (b3.toNat - 0x80)) :: cps, ?_, ?_⟩
-              · intro c hc
-                rcases List.mem_cons.mp hc with hceq | hmem
-                · rw [hceq]; exact hscal
-                · exact hcps c hmem
-              · simp [List.flatMap_cons, henc, hflat]
-          · simp [h4] at hv
+    (conv => lhs; unfold validUtf8 Frontend.Bare.utf8ValidList) <;> rfl
 
 /-- Pure equivalence between Table 3-7 `validUtf8` and generative RFC 3629 `Utf8Valid`. -/
 theorem validUtf8_iff_utf8Valid (bs : List UInt8) : validUtf8 bs = true ↔ Utf8Valid bs :=
-  ⟨validUtf8_to_utf8Valid bs.length bs (Nat.le_refl _), utf8Valid_to_validUtf8 bs⟩
+  Frontend.Bare.utf8ValidList_iff_Utf8ValidList bs
 
 theorem utf8DfaStep_1_sink (cls : Nat) : utf8DfaStep 1 cls = 1 := rfl
 

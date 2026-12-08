@@ -43,43 +43,6 @@ namespace LeanQbe.T.Std.Containers
 
 open Lean Elab Command
 
-@[expose] public section
-
-/-- Combined C++0 container bundle item for multi-container header generation. -/
-inductive ContainerSpec where
-  | vec (cfg : VecConfig)
-  | fxmap (cfg : FxMapConfig)
-  | fxset (cfg : FxSetConfig)
-  | undoTrail (cfg : UndoTrailConfig)
-  deriving Repr, BEq, Inhabited
-
-/-- Render a list of `ContainerSpec`s into one deduplicated C++0 source/header string
-(emitting the `C0Alloc` buddy preamble at most once). -/
-def genContainerBundleCpp0 (specs : List ContainerSpec) : String := Id.run do
-  let mut emittedAlloc := false
-  let mut parts : List String := []
-  for sp in specs do
-    match sp with
-    | .vec cfg =>
-      let s := genVecCpp0 { cfg with emitAllocPreamble := !emittedAlloc }
-      if cfg.withC0Alloc then emittedAlloc := true
-      parts := parts ++ [s]
-    | .fxmap cfg =>
-      let s := genFxMapCpp0 { cfg with emitAllocPreamble := !emittedAlloc }
-      if cfg.withC0Alloc then emittedAlloc := true
-      parts := parts ++ [s]
-    | .fxset cfg =>
-      let s := genFxSetCpp0 { cfg with emitAllocPreamble := !emittedAlloc }
-      if cfg.withC0Alloc then emittedAlloc := true
-      parts := parts ++ [s]
-    | .undoTrail cfg =>
-      let s := genUndoTrailCpp0 { cfg with emitAllocPreamble := !emittedAlloc }
-      if cfg.withC0Alloc then emittedAlloc := true
-      parts := parts ++ [s]
-  return String.intercalate "\n" parts
-
-end
-
 public section
 
 declare_syntax_cat c0ContVal

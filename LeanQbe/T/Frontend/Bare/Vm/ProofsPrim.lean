@@ -39,9 +39,6 @@ theorem toBA_size (bs : List UInt8) : (toBA bs).size = bs.length := rfl
 
 theorem toBA_data_toList (bs : List UInt8) : (toBA bs).data.toList = bs := rfl
 
-theorem toBA_getElem (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
-    (toBA bs)[i]'hi = bs[i]'hi := rfl
-
 theorem toBA_extract_toList (bs : List UInt8) (lo hi : Nat) (hle : lo ≤ hi) (hhi : hi ≤ bs.length) :
     ((toBA bs).extract lo hi).data.toList = (bs.drop lo).take (hi - lo) := by
   apply List.ext_getElem
@@ -62,13 +59,6 @@ theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.le
     | cons _ _ ih => cases k with | zero => simp | succ _ => exact ih (by simpa using hk)
   rw [hdrop]; apply BitVec.eq_of_toNat_eq
   have := (bs[k]'hk).toNat_lt; simp [Int.ofBytes]
-
-theorem bv64_setWidth_bv8_ofInt {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
-    (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))))).toNat =
-      (bs[k]'hk).toNat := by
-  rw [bv8_ofInt_ofBytes_take1_drop hk, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  have hlt := (bs[k]'hk).toNat_lt
-  rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (by omega)]
 
 theorem int_toBytes1_bv8 (v : BitVec 8) :
     Int.toBytes 1 v.toInt = [UInt8.ofNat v.toNat] := by
@@ -191,14 +181,6 @@ theorem array64_split (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)
     (bytes p (bytesOf (t := i64) (ws.take k)) ⋆
       bytes (p + BitVec.ofNat 64 (8 * k)) (bytesOf (t := i64) (ws.drop k)))
   rw [hb, ← hlen]; exact happ
-
-theorem bytes_split_prefix (p : BitVec 64) (bs : List UInt8) (k : Nat)
-    (hk : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) :
-    bytes p bs = (bytes p (bs.take k) ⋆ bytes (p + BitVec.ofNat 64 k) (bs.drop k)) := by
-  have hlen : (bs.take k).length = k := List.length_take_of_le hk
-  have happ := eq_append_At p (bs.take k) (bs.drop k)
-    (by rw [List.length_take, List.length_drop]; omega)
-  rw [List.take_append_drop k bs, hlen] at happ; exact happ
 
 /-! ## 2. ZigZag Proofs (`bare_zigzag_enc_wp`, `bare_zigzag_dec_wp`) -/
 
