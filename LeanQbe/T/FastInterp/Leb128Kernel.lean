@@ -381,7 +381,7 @@ private theorem withLeb128Step3_some_eq_contAdd3 {mem : ByteArray} {memSz : UInt
   intro p2 a2 s2 _
   exact withLeb128Step_some_eq_contSucc hmemSz hmem p2 endPtr a2 s2 maxShift ptrCmpGe rem cont hcont
 
-private theorem scanLeb128ContLarge_fuel_eq {mem : ByteArray} {ptr endPtr acc sh maxShift : UInt64}
+public theorem scanLeb128ContLarge_fuel_eq {mem : ByteArray} {ptr endPtr acc sh maxShift : UInt64}
     {ptrCmpGe : Bool} {rem1 rem2 : Nat}
     (hmax : maxShift ≤ 70) (hsh : sh < maxShift)
     (hf1 : maxShift.toNat ≤ sh.toNat + 7 * rem1)
@@ -576,7 +576,7 @@ fails, allowing safe fallthrough to standard bytecode execution. -/
   else
     scanLeb128U64Large mem ptr endPtr acc sh maxShift ptrCmpGe isRotated
 
-private theorem withScanLeb128U64USize_eq {α : Type}
+public theorem withScanLeb128U64USize_eq {α : Type}
     {mem : ByteArray} (hmem : mem.size < USize.size)
     (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool)
     (onNone : Unit → α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α) :
@@ -633,7 +633,7 @@ bit 6 (`0x40`) is set and `sh + 7 < 64`. -/
   withSlebExt true r.exit r.acc r.sh r.lastByte fun acc' sh' =>
     { r with acc := acc', sh := sh' }
 
-private theorem withSlebExt_eq {α : Type} (signExt : Bool) (r : Leb128Result)
+public theorem withSlebExt_eq {α : Type} (signExt : Bool) (r : Leb128Result)
     (k : UInt64 → UInt64 → α) :
     withSlebExt signExt r.exit r.acc r.sh r.lastByte k =
       let r' := if signExt then applySleb128SignExt r else r
@@ -667,11 +667,10 @@ otherwise returns `some (exit, hi')` (memory is never modified). -/
 @[always_inline] def execLeb128KernelHi (desc : Leb128KernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Leb128Exit × ByteArray) :=
   if hmem : mem.size < USize.size then
-    let hiSz := hi.usize
-    if hPtrU : slotByteOkU hiSz desc.sPtr then
-      if hEndU : slotByteOkU hiSz desc.sEnd then
-        if hAccU : slotByteOkU hiSz desc.sAcc then
-          if hShU : slotByteOkU hiSz desc.sSh then
+    if hPtrU : slotByteOkU hi.usize desc.sPtr then
+      if hEndU : slotByteOkU hi.usize desc.sEnd then
+        if hAccU : slotByteOkU hi.usize desc.sAcc then
+          if hShU : slotByteOkU hi.usize desc.sSh then
             have hPtr : desc.sPtr.toNat * 8 + 7 < hi.size :=
               (slotByteOkU_iff hhi desc.sPtr).mp hPtrU
             have hEnd : desc.sEnd.toNat * 8 + 7 < hi.size :=
@@ -710,11 +709,10 @@ linearly (`0 lean_inc_ref`, `0 hi/mem COW`, `0 Option/Prod boxing`). -/
 @[noinline] def execLeb128KernelHiLin (desc : @& Leb128KernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : KernelLinOut Leb128Exit :=
   if hmem : mem.size < USize.size then
-    let hiSz := hi.usize
-    if hPtrU : slotByteOkU hiSz desc.sPtr then
-      if hEndU : slotByteOkU hiSz desc.sEnd then
-        if hAccU : slotByteOkU hiSz desc.sAcc then
-          if hShU : slotByteOkU hiSz desc.sSh then
+    if hPtrU : slotByteOkU hi.usize desc.sPtr then
+      if hEndU : slotByteOkU hi.usize desc.sEnd then
+        if hAccU : slotByteOkU hi.usize desc.sAcc then
+          if hShU : slotByteOkU hi.usize desc.sSh then
             have hPtr : desc.sPtr.toNat * 8 + 7 < hi.size :=
               (slotByteOkU_iff hhi desc.sPtr).mp hPtrU
             have hEnd : desc.sEnd.toNat * 8 + 7 < hi.size :=
@@ -784,6 +782,342 @@ public theorem execLeb128KernelHiLin_fallback_eq {desc : Leb128KernelDesc}
   cases hx : execLeb128KernelHi desc hi mem hhi <;> simp only [hx] at h
   · cases h; exact ⟨rfl, rfl⟩
   · cases h
+
+public theorem scanLeb128U64_eq_large {mem : ByteArray} (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool) :
+    scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated =
+      scanLeb128U64Large mem ptr endPtr acc sh maxShift ptrCmpGe isRotated := by
+  unfold scanLeb128U64
+  simp only [hmem, ↓reduceDIte]
+  exact withScanLeb128U64USize_some_eq_large mem hmem ptr endPtr acc sh maxShift ptrCmpGe isRotated
+
+/-- Dependent CPS eliminator over `KernelLinOut Leb128Exit` (proof-only helper). -/
+def leb128LinOutDispatch {α : Type} (desc : Leb128KernelDesc)
+    (o : KernelLinOut Leb128Exit)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧ o = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α) : α :=
+  @KernelLinOut.casesOn Leb128Exit (fun x => o = x → α) o
+    (fun ex hi' mem' h => kOk (USize.ofNat (desc.exitOff ex)) hi' mem' ⟨ex, rfl, h⟩)
+    (fun hi' mem' h => kFail hi' mem' h) rfl
+
+private theorem leb128LinOutDispatch_okEx {α : Type} {desc : Leb128KernelDesc}
+    {o : KernelLinOut Leb128Exit}
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧ o = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
+    {exitOffU : USize} {hi' mem' : ByteArray}
+    (h : ∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧ o = .ok ex hi' mem') :
+    kOk exitOffU hi' mem' h = leb128LinOutDispatch desc o kOk kFail := by
+  rcases h with ⟨ex, rfl, ho⟩; subst ho; rfl
+
+private theorem leb128LinOutDispatch_fallback {α : Type} {desc : Leb128KernelDesc}
+    {o : KernelLinOut Leb128Exit}
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧ o = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
+    {hi' mem' : ByteArray} (h : o = .fallback hi' mem') :
+    kFail hi' mem' h = leb128LinOutDispatch desc o kOk kFail := by
+  subst h; rfl
+
+@[always_inline] def mkLeb128Out (desc : @& Leb128KernelDesc) (hi : ByteArray)
+    (hhi : hi.size < USize.size)
+    (hPtr : desc.sPtr.toNat * 8 + 7 < hi.size)
+    (hAcc : desc.sAcc.toNat * 8 + 7 < hi.size)
+    (hSh : desc.sSh.toNat * 8 + 7 < hi.size)
+    (ptrF a s : UInt64) : ByteArray :=
+  let hi1 := Frame.set hi desc.sPtr ptrF hPtr hhi
+  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sPtr ptrF hPtr hhi
+  have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+  have hAcc1 : desc.sAcc.toNat * 8 + 7 < hi1.size := hsz1 ▸ hAcc
+  let hi2 := Frame.set hi1 desc.sAcc a hAcc1 hhi1
+  have hsz2 : hi2.size = hi.size := (Frame.set_size hi1 desc.sAcc a hAcc1 hhi1).trans hsz1
+  Frame.set hi2 desc.sSh s (by unfold Frame.SlotOk; rw [hsz2]; exact hSh) (hsz2 ▸ hhi)
+
+@[always_inline] def finishLeb128CPS {α : Type} (desc : @& Leb128KernelDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hPtr : desc.sPtr.toNat * 8 + 7 < hi.size)
+    (hAcc : desc.sAcc.toNat * 8 + 7 < hi.size)
+    (hSh : desc.sSh.toNat * 8 + 7 < hi.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧
+        execLeb128KernelHiLin desc hi mem hhi = .ok ex hi' mem') → α)
+    (ex : Leb128Exit) (ptrF accF shF : UInt64) (lastB : UInt8)
+    (hStep : ∀ (a s : UInt64),
+      let r0 : Leb128Result := ⟨ex, ptrF, accF, shF, lastB⟩
+      (a = (if desc.signExt then applySleb128SignExt r0 else r0).acc ∧
+       s = (if desc.signExt then applySleb128SignExt r0 else r0).sh) →
+      execLeb128KernelHiLin desc hi mem hhi =
+        .ok ex (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF a s) mem) : α :=
+  match hse : desc.signExt, ex with
+  | true, .done =>
+    if hbit : (lastB &&& 0x40) == 0 then
+      kOk (USize.ofNat (desc.exitOff .done)) (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF accF shF)
+        mem ⟨.done, rfl,
+          hStep accF shF (by simp [hse, applySleb128SignExt, withSlebExt, hbit])⟩
+    else
+      let sh1 := shF + 7
+      if h64 : sh1 < 64 then
+        let acc1 := accF ||| (0xffffffffffffffff <<< sh1)
+        kOk (USize.ofNat (desc.exitOff .done)) (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF acc1 sh1)
+          mem ⟨.done, rfl,
+            hStep acc1 sh1 (by
+              simp [hse, applySleb128SignExt, withSlebExt, hbit, sh1, h64, acc1])⟩
+      else
+        kOk (USize.ofNat (desc.exitOff .done)) (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF accF sh1)
+          mem ⟨.done, rfl,
+            hStep accF sh1 (by simp [hse, applySleb128SignExt, withSlebExt, hbit, sh1, h64])⟩
+  | false, ex' =>
+    kOk (USize.ofNat (desc.exitOff ex')) (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF accF shF)
+      mem ⟨ex', rfl, hStep accF shF (by simp [hse])⟩
+  | true, .fail =>
+    kOk (USize.ofNat (desc.exitOff .fail)) (mkLeb128Out desc hi hhi hPtr hAcc hSh ptrF accF shF)
+      mem ⟨.fail, rfl, hStep accF shF (by simp [hse, applySleb128SignExt, withSlebExt])⟩
+
+private theorem finishLeb128CPS_eq {α : Type} (desc : Leb128KernelDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hPtr : desc.sPtr.toNat * 8 + 7 < hi.size)
+    (hAcc : desc.sAcc.toNat * 8 + 7 < hi.size)
+    (hSh : desc.sSh.toNat * 8 + 7 < hi.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧
+        execLeb128KernelHiLin desc hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execLeb128KernelHiLin desc hi mem hhi = .fallback hi' mem' → α)
+    (ex : Leb128Exit) (ptrF accF shF : UInt64) (lastB : UInt8) (hStep) :
+    finishLeb128CPS desc hi mem hhi hPtr hAcc hSh kOk ex ptrF accF shF lastB hStep =
+      leb128LinOutDispatch desc (execLeb128KernelHiLin desc hi mem hhi) kOk kFail := by
+  unfold finishLeb128CPS
+  split
+  · split
+    · exact leb128LinOutDispatch_okEx kOk kFail _
+    · dsimp only; split <;> exact leb128LinOutDispatch_okEx kOk kFail _
+  · exact leb128LinOutDispatch_okEx kOk kFail _
+  · exact leb128LinOutDispatch_okEx kOk kFail _
+
+/-- Zero-allocation CPS flat-`ByteArray` executor for `Leb128KernelDesc`: 2-byte inline fast path
+(0 calls, 0 heap allocs, 0 stack growth on 1-2 byte LEB128 = ~95% of LRAT) + non-CPS fallback to
+`scanLeb128ContLarge` for 3..9-byte numbers (`@[inline]` so 6-arg `stepPackLimbStdK` always
+sibling-tail-calls `runPackedLoop` with `0` stack growth). -/
+@[inline] def execLeb128KernelHiCPS {α : Type}
+    (desc : @& Leb128KernelDesc) (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧
+        execLeb128KernelHiLin desc hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execLeb128KernelHiLin desc hi mem hhi = .fallback hi' mem' → α) : α :=
+  if hmem : mem.size < USize.size then
+    if hPtrU : slotByteOkU hi.usize desc.sPtr then
+      if hEndU : slotByteOkU hi.usize desc.sEnd then
+        if hAccU : slotByteOkU hi.usize desc.sAcc then
+          if hShU : slotByteOkU hi.usize desc.sSh then
+            have hPtr : desc.sPtr.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sPtr).mp hPtrU
+            have hEnd : desc.sEnd.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sEnd).mp hEndU
+            have hAcc : desc.sAcc.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sAcc).mp hAccU
+            have hSh : desc.sSh.toNat * 8 + 7 < hi.size := (slotByteOkU_iff hhi desc.sSh).mp hShU
+            let ptr0 := Frame.get hi desc.sPtr hPtr hhi
+            let endPtr := Frame.get hi desc.sEnd hEnd hhi
+            let acc0 := Frame.get hi desc.sAcc hAcc hhi
+            let sh0 := Frame.get hi desc.sSh hSh hhi
+            have hlinEq : execLeb128KernelHiLin desc hi mem hhi =
+                match scanLeb128U64Large mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
+                    desc.isRotated with
+                | none => .fallback hi mem
+                | some r =>
+                  let r' := if desc.signExt then applySleb128SignExt r else r
+                  .ok r.exit (mkLeb128Out desc hi hhi hPtr hAcc hSh r.ptr r'.acc r'.sh) mem := by
+              unfold execLeb128KernelHiLin
+              simp only [hmem, hPtrU, hEndU, hAccU, hShU, ↓reduceDIte]
+              rw [withScanLeb128U64USize_eq hmem, scanLeb128U64_eq_large hmem]
+              cases scanLeb128U64Large mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
+                  desc.isRotated with
+              | none => rfl
+              | some r => dsimp only; rw [withSlebExt_eq]; rfl
+            let finishOk (ex : Leb128Exit) (ptrF accF shF : UInt64) (lastB : UInt8)
+                (hRes : scanLeb128U64Large mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
+                  desc.isRotated =
+                  some { exit := ex, ptr := ptrF, acc := accF, sh := shF, lastByte := lastB }) :
+                α :=
+              finishLeb128CPS desc hi mem hhi hPtr hAcc hSh kOk ex ptrF accF shF lastB
+                (fun a s ⟨ha, hs⟩ => by rw [hlinEq, hRes]; dsimp only at ha hs ⊢; rw [ha, hs])
+            let memSz := memU64Size mem
+            if hguard : desc.maxShift ≤ 70 && sh0 ≤ 0xfffffffffffffff8 then
+              if hend0 : !desc.isRotated && leb128AtEnd desc.ptrCmpGe ptr0 endPtr then
+                finishOk .fail ptr0 acc0 sh0 0 (by
+                  unfold scanLeb128U64Large; simp only [hguard, hend0, ↓reduceIte])
+              else if hlt0 : ptr0 < memSz then
+                have hbd0 := ptr_uget_bound hmem hlt0
+                have hptr0Lt : ptr0.toNat < mem.size := hbd0.2 ▸ hbd0.1
+                let b0 := mem.uget ptr0.toUSize hbd0.1
+                let ptr1 := ptr0 + 1
+                let acc1 := acc0 ||| ((b0.toUInt64 &&& 0x7f) <<< sh0)
+                have hb0Eq : mem[ptr0.toNat]'hptr0Lt = b0 := by
+                  simp only [b0, ByteArray.uget]; congr 1; exact hbd0.2.symm
+                if hdone0 : (b0 &&& 0x80) == 0 then
+                  finishOk .done ptr1 acc1 sh0 b0 (by
+                    unfold scanLeb128U64Large
+                    simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt, ↓reduceDIte,
+                      hb0Eq, hdone0]; rfl)
+                else
+                  let sh1 := sh0 + 7
+                  if hsh1 : sh1 < desc.maxShift then
+                    have hmax70 : desc.maxShift ≤ 70 := by
+                      simp only [Bool.and_eq_true, decide_eq_true_eq] at hguard; exact hguard.1
+                    have hshLe : sh0 ≤ 0xfffffffffffffff8 := by
+                      simp only [Bool.and_eq_true, decide_eq_true_eq] at hguard; exact hguard.2
+                    have hsh1Add : sh1.toNat = sh0.toNat + 7 := by
+                      have hshN : sh0.toNat ≤ 0xfffffffffffffff8 := hshLe
+                      rw [UInt64.toNat_add, show (7 : UInt64).toNat = 7 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]
+                    have hremEq10 : scanLeb128ContLarge mem ptr1 endPtr acc1 sh1 desc.maxShift
+                        desc.ptrCmpGe 10 =
+                        scanLeb128ContLarge mem ptr1 endPtr acc1 sh1 desc.maxShift desc.ptrCmpGe
+                          9 :=
+                      scanLeb128ContLarge_fuel_eq hmax70 hsh1
+                        (by have : desc.maxShift.toNat ≤ 70 := hmax70; omega)
+                        (by have : desc.maxShift.toNat ≤ 70 := hmax70; omega)
+                    if hend1 : leb128AtEnd desc.ptrCmpGe ptr1 endPtr then
+                      finishOk .fail ptr1 acc1 sh1 0 (by
+                        unfold scanLeb128U64Large
+                        simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                          ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                        rw [hremEq10]; unfold scanLeb128ContLarge
+                        simp only [hend1, ↓reduceIte]; rfl)
+                    else if hlt1 : ptr1 < memSz then
+                      have hbd1 := ptr_uget_bound hmem hlt1
+                      have hptr1Lt : ptr1.toNat < mem.size := hbd1.2 ▸ hbd1.1
+                      let b1 := mem.uget ptr1.toUSize hbd1.1
+                      let ptr2 := ptr1 + 1
+                      let acc2 := acc1 ||| ((b1.toUInt64 &&& 0x7f) <<< sh1)
+                      have hb1Eq : mem[ptr1.toNat]'hptr1Lt = b1 := by
+                        simp only [b1, ByteArray.uget]; congr 1; exact hbd1.2.symm
+                      if hdone1 : (b1 &&& 0x80) == 0 then
+                        finishOk .done ptr2 acc2 sh1 b1 (by
+                          unfold scanLeb128U64Large
+                          simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                            ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                          rw [hremEq10]; conv => lhs; unfold scanLeb128ContLarge
+                          simp only [hend1, Bool.false_eq_true, ↓reduceIte, hptr1Lt, ↓reduceDIte,
+                            hb1Eq, hdone1]; rfl)
+                      else
+                        let sh2 := sh1 + 7
+                        if hsh2 : sh2 < desc.maxShift then
+                          match hres2 : scanLeb128ContLarge mem ptr2 endPtr acc2 sh2 desc.maxShift
+                              desc.ptrCmpGe 8 with
+                          | none =>
+                            kFail hi mem (by
+                              rw [hlinEq]; unfold scanLeb128U64Large
+                              simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                                ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                              rw [hremEq10]; conv => lhs; unfold scanLeb128ContLarge
+                              simp only [hend1, Bool.false_eq_true, ↓reduceIte, hptr1Lt,
+                                ↓reduceDIte, hb1Eq, hdone1, ptr2, acc2, sh2, hsh2, hres2])
+                          | some r =>
+                            finishOk r.exit r.ptr r.acc r.sh r.lastByte (by
+                              unfold scanLeb128U64Large
+                              simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                                ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                              rw [hremEq10]; conv => lhs; unfold scanLeb128ContLarge
+                              simp only [hend1, Bool.false_eq_true, ↓reduceIte, hptr1Lt,
+                                ↓reduceDIte, hb1Eq, hdone1, ptr2, acc2, sh2, hsh2, hres2])
+                        else
+                          finishOk .fail ptr2 acc2 sh2 b1 (by
+                            unfold scanLeb128U64Large
+                            simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                              ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                            rw [hremEq10]; conv => lhs; unfold scanLeb128ContLarge
+                            simp only [hend1, Bool.false_eq_true, ↓reduceIte, hptr1Lt,
+                              ↓reduceDIte, hb1Eq, hdone1, sh2, hsh2]; rfl)
+                    else
+                      kFail hi mem (by
+                        rw [hlinEq]
+                        have hnlt1 : ¬ ptr1.toNat < mem.size := fun h =>
+                          hlt1 (by
+                            change ptr1.toNat < memSz.toNat
+                            rw [memU64Size_toNat hmem]; exact h)
+                        unfold scanLeb128U64Large
+                        simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                          ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]
+                        rw [hremEq10]; unfold scanLeb128ContLarge
+                        simp only [hend1, Bool.false_eq_true, ↓reduceIte, hnlt1, ↓reduceDIte])
+                  else
+                    finishOk .fail ptr1 acc1 sh1 b0 (by
+                      unfold scanLeb128U64Large
+                      simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hptr0Lt,
+                        ↓reduceDIte, hb0Eq, hdone0, sh1, hsh1]; rfl)
+              else
+                kFail hi mem (by
+                  rw [hlinEq]
+                  have hnlt : ¬ ptr0.toNat < mem.size := fun h =>
+                    hlt0 (by change ptr0.toNat < memSz.toNat; rw [memU64Size_toNat hmem]; exact h)
+                  unfold scanLeb128U64Large
+                  simp only [hguard, hend0, Bool.false_eq_true, ↓reduceIte, hnlt, ↓reduceDIte])
+            else
+              kFail hi mem (by
+                rw [hlinEq]; unfold scanLeb128U64Large
+                simp only [hguard, Bool.false_eq_true, ↓reduceIte])
+          else kFail hi mem (by
+            unfold execLeb128KernelHiLin
+            simp only [hmem, ↓reduceDIte, hPtrU, hEndU, hAccU, hShU, Bool.false_eq_true])
+        else kFail hi mem (by
+          unfold execLeb128KernelHiLin
+          simp only [hmem, ↓reduceDIte, hPtrU, hEndU, hAccU, Bool.false_eq_true])
+      else kFail hi mem (by
+        unfold execLeb128KernelHiLin
+        simp only [hmem, ↓reduceDIte, hPtrU, hEndU, Bool.false_eq_true])
+    else kFail hi mem (by
+      unfold execLeb128KernelHiLin
+      simp only [hmem, ↓reduceDIte, hPtrU, Bool.false_eq_true])
+  else kFail hi mem (by unfold execLeb128KernelHiLin; simp only [hmem, ↓reduceDIte])
+
+public theorem execLeb128KernelHiCPS_eq {α : Type}
+    (desc : Leb128KernelDesc) (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat (desc.exitOff ex) ∧
+        execLeb128KernelHiLin desc hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execLeb128KernelHiLin desc hi mem hhi = .fallback hi' mem' → α) :
+    execLeb128KernelHiCPS desc hi mem hhi kOk kFail =
+      leb128LinOutDispatch desc (execLeb128KernelHiLin desc hi mem hhi) kOk kFail := by
+  have hFl := fun {hi' mem'} h =>
+    leb128LinOutDispatch_fallback kOk kFail (hi' := hi') (mem' := mem') h
+  unfold execLeb128KernelHiCPS
+  split
+  · split
+    · split
+      · split
+        · split
+          · extract_lets
+            split
+            · split
+              · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+              · split
+                · extract_lets
+                  split
+                  · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                  · split
+                    · split
+                      · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                      · split
+                        · extract_lets; split
+                          · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                          · split
+                            · split
+                              · exact hFl _
+                              · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                            · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                        · exact hFl _
+                    · exact finishLeb128CPS_eq desc hi mem hhi _ _ _ kOk kFail ..
+                · exact hFl _
+            · exact hFl _
+          · exact hFl _
+        · exact hFl _
+      · exact hFl _
+    · exact hFl _
+  · exact hFl _
 
 public theorem execLeb128KernelHiLin_ok {desc : Leb128KernelDesc}
     {hi mem hi' mem' : ByteArray} {ex : Leb128Exit} {hhi : hi.size < USize.size}

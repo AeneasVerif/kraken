@@ -921,7 +921,7 @@ private theorem stepCold_prefix {P : Prog} (pc : USize) (hiA hiB mem : ByteArray
     exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl⟩
   all_goals exact ⟨rfl, hbp, rfl⟩
 
-private theorem stepSafeAux_nonCallRet_prefix {P : Prog} (pc : USize) (hiA hiB mem : ByteArray)
+public theorem stepSafeAux_nonCallRet_prefix {P : Prog} (pc : USize) (hiA hiB mem : ByteArray)
     (hmem : mem.size < USize.size) (hhiA : hiA.size < USize.size) (hhiB : hiB.size < USize.size)
     (hbp : Frame.BytePrefix hiA hiB) (ins : Instr) (hcr : isCallOrRet ins = false)
     (hinsA : VM.InstrSafe P ⟨pc, hiA, mem, [], 0⟩ ins)

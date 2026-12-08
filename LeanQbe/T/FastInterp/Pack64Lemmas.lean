@@ -131,6 +131,15 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
       · rw [hretEq]
         obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hretSpec pc n s hpcB hn hsr
         exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
+    · next heq =>
+      rw [heq] at hspec
+      rcases stepPackLimbDispatchK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+        ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', _hlt, hkSpec, hkEq⟩
+      · rw [hkEq]
+        exact (hkSpec pc n s hpcB hn hsr).1
+      · rw [hkEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hkSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
 
 /-- Multi-step refinement between `runPackedLoop` (over pre-scaled `pcByte = pc * 8`, `CallBank` +
 dirty-frame reuse, STLF-free superops, `LimbKernel`, and `NatDivKernel`) and `VM.runSafeSlow`. -/
@@ -271,6 +280,15 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
         exact (hretSpec pc n s hpcB hn hsr).2
       · rw [hretEq]
         obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hretSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' inv').trans hsz'
+    · next heq =>
+      rw [heq] at hspec
+      rcases stepPackLimbDispatchK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+        ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', _hlt, hkSpec, hkEq⟩
+      · rw [hkEq]
+        exact (hkSpec pc n s hpcB hn hsr).2
+      · rw [hkEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hkSpec pc n s hpcB hn hsr
         exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' inv').trans hsz'
 
 /-- Memory-size preservation for `runPackedSafe` (zero reallocation of linear memory). -/

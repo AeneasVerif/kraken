@@ -201,6 +201,137 @@ public theorem execSortShiftHi_fallback_eq {desc : SortShiftDesc} {hi mem hi' me
     · cases h; exact ⟨rfl, rfl⟩
   · cases h; exact ⟨rfl, rfl⟩
 
+@[inline] def sortSlotByteOkU (hiSz sU : USize) : Bool :=
+  sU * 8 + 7 < hiSz
+
+public theorem sortSlotByteOkU_iff {hi : ByteArray} {s : Slot} (hhi : hi.size < USize.size) :
+    sortSlotByteOkU hi.usize s.toUSize = true ↔ s.toNat * 8 + 7 < hi.size := by
+  have hsLt : s.toNat < 65536 := s.toNat_lt
+  have husz : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hsU : s.toUSize.toNat = s.toNat := by simp
+  have h8 : (8 : USize).toNat = 8 := by
+    change (USize.ofNat 8).toNat = 8
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have h7 : (7 : USize).toNat = 7 := by
+    change (USize.ofNat 7).toNat = 7
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
+    rw [USize.toNat_mul, h8, hsU, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
+    rw [USize.toNat_add, h7, hmul, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hhiU : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
+  unfold sortSlotByteOkU
+  rw [decide_eq_true_iff, USize.lt_iff_toNat_lt, hadd, hhiU]
+
+/-- Dependent CPS eliminator over `KernelLinOut Unit` (proof-only helper). -/
+def sortLinOutDispatch {α : Type} (o : KernelLinOut Unit)
+    (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α) : α :=
+  @KernelLinOut.casesOn Unit (fun x => o = x → α) o
+    (fun u hi' mem' h => by cases u; exact kOk hi' mem' h)
+    (fun hi' mem' h => kFail hi' mem' h) rfl
+
+private theorem sortLinOutDispatch_ok {α : Type} {o : KernelLinOut Unit}
+    (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
+    {hi' mem' : ByteArray} (h : o = .ok () hi' mem') :
+    kOk hi' mem' h = sortLinOutDispatch o kOk kFail := by
+  subst h; rfl
+
+private theorem sortLinOutDispatch_fallback {α : Type} {o : KernelLinOut Unit}
+    (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
+    {hi' mem' : ByteArray} (h : o = .fallback hi' mem') :
+    kFail hi' mem' h = sortLinOutDispatch o kOk kFail := by
+  subst h; rfl
+
+/-- Zero-allocation, pure-`USize` CPS flat-frame executor for `SortShiftDesc` (`@[inline]` so
+the 6-arg `stepPackLimbStdK` calls non-CPS `sortShiftCore` and sibling-tail-calls `runPackedLoop`
+with `0` stack growth). -/
+@[inline] def execSortShiftHiCPS {α : Type} (desc : @& SortShiftDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (hi' mem' : ByteArray) → execSortShiftHi desc hi mem hhi = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → execSortShiftHi desc hi mem hhi = .fallback hi' mem' → α) :
+    α :=
+  let hiSz := hi.usize
+  if hsJU : sortSlotByteOkU hiSz desc.sJ.toUSize then
+    if hsBU : sortSlotByteOkU hiSz desc.sBase.toUSize then
+      if hsVU : sortSlotByteOkU hiSz desc.sVal.toUSize then
+        if hsKU : sortSlotByteOkU hiSz desc.sKey.toUSize then
+          have hsJ : desc.sJ.toNat * 8 + 7 < hi.size := (sortSlotByteOkU_iff hhi).mp hsJU
+          have hsB : desc.sBase.toNat * 8 + 7 < hi.size := (sortSlotByteOkU_iff hhi).mp hsBU
+          have hsV : desc.sVal.toNat * 8 + 7 < hi.size := (sortSlotByteOkU_iff hhi).mp hsVU
+          have hsK : desc.sKey.toNat * 8 + 7 < hi.size := (sortSlotByteOkU_iff hhi).mp hsKU
+          let j0 := Frame.get hi desc.sJ hsJ hhi
+          let base := Frame.get hi desc.sBase hsB hhi
+          let val0 := Frame.get hi desc.sVal hsV hhi
+          let key := Frame.get hi desc.sKey hsK hhi
+          if hok : checkSortShiftBounds j0 base mem then
+            have hp := sortShiftBounds_props hok
+            have hlimN : (j0 + 1).toNat = j0.toNat + 1 := by
+              rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl,
+                Nat.mod_eq_of_lt hp.2.2.1]
+            match hEq : sortShiftCore base key desc.sh (j0 + 1) mem hp.1 (hlimN ▸ hp.2.2.2)
+                j0 val0 hp.2.1 (by omega) with
+            | (jFinal, mem') =>
+              let hi' := Frame.set hi desc.sJ jFinal hsJ hhi
+              kOk hi' mem' (by
+                unfold execSortShiftHi
+                dsimp only [j0, base, val0, key] at hok hEq
+                simp only [hsJ, hsB, hsV, hsK, ↓reduceDIte, hok]
+                dsimp only [hi']
+                rw [hEq])
+          else kFail hi mem (by
+            unfold execSortShiftHi
+            simp only [hsJ, hsB, hsV, hsK, ↓reduceDIte]
+            exact dite_eq_right_of_eq_false (eq_false hok))
+        else kFail hi mem (by
+          have hnK : ¬ desc.sKey.toNat * 8 + 7 < hi.size :=
+            fun h => hsKU ((sortSlotByteOkU_iff hhi).mpr h)
+          have hsJ := (sortSlotByteOkU_iff hhi).mp hsJU
+          have hsB := (sortSlotByteOkU_iff hhi).mp hsBU
+          have hsV := (sortSlotByteOkU_iff hhi).mp hsVU
+          unfold execSortShiftHi; simp only [hsJ, hsB, hsV, hnK, ↓reduceDIte])
+      else kFail hi mem (by
+        have hnV : ¬ desc.sVal.toNat * 8 + 7 < hi.size :=
+          fun h => hsVU ((sortSlotByteOkU_iff hhi).mpr h)
+        have hsJ := (sortSlotByteOkU_iff hhi).mp hsJU
+        have hsB := (sortSlotByteOkU_iff hhi).mp hsBU
+        unfold execSortShiftHi; simp only [hsJ, hsB, hnV, ↓reduceDIte])
+    else kFail hi mem (by
+      have hnB : ¬ desc.sBase.toNat * 8 + 7 < hi.size :=
+        fun h => hsBU ((sortSlotByteOkU_iff hhi).mpr h)
+      have hsJ := (sortSlotByteOkU_iff hhi).mp hsJU
+      unfold execSortShiftHi; simp only [hsJ, hnB, ↓reduceDIte])
+  else kFail hi mem (by
+    have hnJ : ¬ desc.sJ.toNat * 8 + 7 < hi.size :=
+      fun h => hsJU ((sortSlotByteOkU_iff hhi).mpr h)
+    unfold execSortShiftHi; simp only [hnJ, ↓reduceDIte])
+
+public theorem execSortShiftHiCPS_eq {α : Type} (desc : SortShiftDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (hi' mem' : ByteArray) → execSortShiftHi desc hi mem hhi = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → execSortShiftHi desc hi mem hhi = .fallback hi' mem' → α) :
+    execSortShiftHiCPS desc hi mem hhi kOk kFail =
+      sortLinOutDispatch (execSortShiftHi desc hi mem hhi) kOk kFail := by
+  have hOk := fun {hi' mem'} h => sortLinOutDispatch_ok kOk kFail (hi' := hi') (mem' := mem') h
+  have hFl := fun {hi' mem'} h =>
+    sortLinOutDispatch_fallback kOk kFail (hi' := hi') (mem' := mem') h
+  unfold execSortShiftHiCPS
+  dsimp only
+  split
+  · split
+    · split
+      · split
+        · split
+          · exact hOk _
+          · exact hFl _
+        · exact hFl _
+      · exact hFl _
+    · exact hFl _
+  · exact hFl _
+
 /-! ## 3. Decidable Structural Pattern Recognizer (`checkSortShiftAt`) -/
 
 /-- Match commutative `addM d, a, b, ~0` where one arg is `key`. -/
