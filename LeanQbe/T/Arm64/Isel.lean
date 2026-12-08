@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.Arm64.IselCore
 public import LeanQbe.T.Arm64.IselCcmp
+public import LeanQbe.T.Arm64.IselBitfield
+public import LeanQbe.T.Arm64.IselExtOps
 
 /-!
 # AArch64 Scalar Instruction Selection (`GprIsa`)
@@ -750,6 +752,126 @@ non-scratch scalar ops (`OPT-7b`). -/
     Option (List Directive × FlagMask) :=
   emitCleanPair (armMulAddIns w isSub rn rm ra rd)
 
+/-- `.gprZ`-carry-aware `addc n` (`Instr` builder): elides `and w16, w_rc, #1` when
+`isZ (.reg rc) = true` (`rc` already holds `0#64` or `1#64`). -/
+@[expose] def armAddcOpZIns (isZ : Reg → Bool) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (cin : PArg Reg Empty ArmCond .bool)
+    (d : XReg) (cout : PDst Reg Empty ArmCond .bool) (vh : VariantHint) :
+    Option (List Instr × FlagMask) :=
+  match cin with
+  | .gpr (.reg rc) =>
+    if !isZ (.reg rc) then armAddcOpIns n pa pb cin d cout vh
+    else if !(n == 32 || n == 64) || vh != .default then none
+    else do
+      let w := armWidthOf n
+      let post : Option (List Instr) := match cout with
+        | .flag .cs => some []
+        | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cs]
+        | _ => none
+      let p ← post
+      let main : Option (List Instr) := match pa, pb with
+        | .gpr (.reg ra), .imm cb =>
+          if cb == 0#n then
+            some [armIselInsI (.ADDS_s (zr d w) (zr ra w) (sh rc))]
+          else do
+            let (cb', rb) ← armArgInZrIns .X17 w pb
+            some ([armIselInsI (.SUBS_e (xzr .W32) (.low (.reg rc) .W32)
+                    (.imm { imm := .int64 1, shift := .S0 }))] ++
+              cb' ++ [armIselInsI (.ADCS (zr d w) (zr ra w) rb)])
+        | .imm ca, .gpr (.reg rb) =>
+          if ca == 0#n then
+            some [armIselInsI (.ADDS_s (zr d w) (zr rb w) (sh rc))]
+          else do
+            let (ca', ra) ← armArgInZrIns .X16 w pa
+            some ([armIselInsI (.SUBS_e (xzr .W32) (.low (.reg rc) .W32)
+                    (.imm { imm := .int64 1, shift := .S0 }))] ++
+              ca' ++ [armIselInsI (.ADCS (zr d w) ra (zr rb w))])
+        | _, _ => do
+          let (ca, ra) ← armArgInZrIns .X16 w pa
+          let (cb, rb) ← armArgInZrIns .X17 w pb
+          some ([armIselInsI (.SUBS_e (xzr .W32) (.low (.reg rc) .W32)
+                  (.imm { imm := .int64 1, shift := .S0 }))] ++
+            ca ++ cb ++ [armIselInsI (.ADCS (zr d w) ra rb)])
+      let m ← main
+      some (m ++ p, maskNZCV)
+  | _ => armAddcOpIns n pa pb cin d cout vh
+
+/-- `.gprZ`-borrow-aware `subb n` (`Instr` builder): elides `and w16, w_rc, #1` on `pb = 0#n`
+when `isZ (.reg rc) = true`. -/
+@[expose] def armSubbOpZIns (isZ : Reg → Bool) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (bin : PArg Reg Empty ArmCond .bool)
+    (d : XReg) (bout : PDst Reg Empty ArmCond .bool) (vh : VariantHint) :
+    Option (List Instr × FlagMask) :=
+  match bin, pa, pb with
+  | .gpr (.reg rc), .gpr (.reg ra), .imm cb =>
+    if isZ (.reg rc) && cb == 0#n then
+      if !(n == 32 || n == 64) || vh != .default then none
+      else do
+        let w := armWidthOf n
+        let post : Option (List Instr) := match bout with
+          | .flag .cc => some []
+          | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cc]
+          | _ => none
+        let p ← post
+        some ([armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh rc))] ++ p, maskNZCV)
+    else armSubbOpIns n pa pb bin d bout vh
+  | _, _, _ => armSubbOpIns n pa pb bin d bout vh
+
+/-- `.gprZ`-operand scalar `opZ?` `Instr` dispatcher for `addc`/`subb`. -/
+@[expose] def armOpZIns (isZ : Reg → Bool) :
+    {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg Empty ArmCond) sig →
+    Tup (PDst Reg Empty ArmCond) rs → VariantHint → Option (List Instr × FlagMask)
+  | _, _, .addc n, (pa, pb, cin, ()), (.gpr (.reg d), cout, ()), vh =>
+    armAddcOpZIns isZ n pa pb cin d cout vh
+  | _, _, .subb n, (pa, pb, bin, ()), (.gpr (.reg d), bout, ()), vh =>
+    armSubbOpZIns isZ n pa pb bin d bout vh
+  | _, _, _, _, _, _ => none
+
+/-- Clean-directive `.gprZ`-operand scalar `opZ?` hook for `armGpr`. -/
+@[expose] def armOpZ (isZ : Reg → Bool) {sig rs : List Ty} (code : OpCode sig rs)
+    (pas : Tup (PArg Reg Empty ArmCond) sig) (dsts : Tup (PDst Reg Empty ArmCond) rs)
+    (vh : VariantHint) : Option (List Directive × FlagMask) :=
+  emitCleanPair (armOpZIns isZ code pas dsts vh)
+
+/-- Both `.gpr` outputs of `addc n` / `subb n` (`n ∈ {32, 64}`) satisfy `AbiGprHolds`
+(`PDstHoldsZ`). -/
+@[expose] def armZeroExtOpZ : {sig rs : List Ty} → OpCode sig rs →
+    Tup (PArg Reg Empty ArmCond) sig → Tup (PDst Reg Empty ArmCond) rs → Bool
+  | _, _, .addc n, _, _ => n == 32 || n == 64
+  | _, _, .subb n, _, _ => n == 32 || n == 64
+  | _, _, _, _, _ => false
+
+/-- Translate generic `BitfieldOp` to `ArmBitfieldOp`. -/
+@[expose] def armOfBitfieldOp : BitfieldOp → ArmBitfieldOp
+  | .ubfx => .ubfx
+  | .sbfx => .sbfx
+  | .ubfiz => .ubfiz
+
+/-- `GprIsa.bitfield?` adapter onto `armBitfield?`. -/
+@[expose] def armBitfieldHook (op : BitfieldOp) (w : Nat) (rn : Reg) (lsb width : Nat)
+    (rd : Reg) : Option (List Directive × FlagMask) :=
+  armBitfield? (armOfBitfieldOp op) w rn lsb width rd
+
+/-- `GprIsa.selectExt?` adapter onto `armSelectExt?` (`CSINC`/`CINC`/`CSINV`/`CINV`). -/
+@[expose] def armSelectExtHook (isInv : Bool) (n : Nat) (pc : PArg Reg Empty ArmCond .bool)
+    (ra rb : Reg) (opFirst : Bool) (rd : Reg) : Option (List Directive × FlagMask) :=
+  armSelectExt? (if isInv then .inv else .inc) n pc ra rb opFirst rd
+
+/-- `GprIsa.shiftInvAlu?` adapter onto `armShiftInvBitwise`, restricted to `.or _` (`ORN_s`,
+supported by `AsmV2.selectEncoding`). -/
+@[expose] def armShiftInvAluHook (w : Nat) (c : OpCode [.bits w, .bits w] [.bits w])
+    (ra rb : Reg) (sh : AluShift) (k : Nat) (rd : Reg) : Option (List Directive × FlagMask) :=
+  match c with
+  | .or _ => armShiftInvBitwise w c ra rb sh k rd
+  | _ => none
+
+/-- `GprIsa.shiftCmnNegEqNe?` adapter onto `armShiftedCmnNeg?` (`o ∈ {.eq, .ne}`). -/
+@[expose] def armShiftCmnNegEqNeHook (o : CmpOp) (w : Nat) (ra rb : Reg) (sh : AluShift)
+    (k : Nat) (lhsShiftNeg : Bool) (dst : PDst Reg Empty ArmCond .bool) :
+    Option (List Directive × FlagMask) :=
+  if o == .eq || o == .ne then armShiftedCmnNeg? o w ra rb (armAluShift sh) k lhsShiftNeg dst
+  else none
+
 /-- AArch64 `GprIsa` instance over `LeanQbe.T.Arm64.Base`. -/
 @[expose, reducible] def armGpr : GprIsa Reg Empty ArmCond Directive where
   condReads := armCondReads
@@ -828,5 +950,17 @@ non-scratch scalar ops (`OPT-7b`). -/
   loadSextZextIdxAddrScr? := some armLoadSextZextIdxAddrScr
   cmpZeroMemJcc? := some armCmpZeroMemJcc
   cmpZeroMemZextIdxJcc? := some armCmpZeroMemZextIdxJcc
+  opZ? := some armOpZ
+  zeroExtOpZ := armZeroExtOpZ
+  bitfield? := some armBitfieldHook
+  zeroUpper32Bitfield := true
+  selectExt? := some armSelectExtHook
+  zeroUpper32SelectExt := true
+  shiftInvAlu? := some armShiftInvAluHook
+  zeroUpper32ShiftInvAlu := true
+  shiftTest? := some armShiftTest
+  shiftCmnZero? := some armShiftCmnZero
+  cmnImmZero? := some armCmnImmZero?
+  shiftCmnNegEqNe? := some armShiftCmnNegEqNeHook
 
 end LeanQbe.T.Arm64

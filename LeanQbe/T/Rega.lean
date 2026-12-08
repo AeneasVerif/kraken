@@ -576,7 +576,9 @@ def tryFuseCmp (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
         | _, _ => none
       let wFuse := (tryWidenZextCmp I st vh co n a b pd).map fun (c, cl, fl, ex, iz, scr) =>
         (c, cl, fl, ex, iz, scr, none)
-      tFuse <|> eFuse <|> mFuse <|> sFuse <|> wFuse
+      let xFuse := (tryExtFuseCmp I st co n a b pd).map fun (c, cl, iz) =>
+        (c, cl, killFlags I cl st.flags, none, iz, [], none)
+      tFuse <|> eFuse <|> mFuse <|> sFuse <|> wFuse <|> xFuse
   | _, _, _, _, _ => none
 
 def recordBoolDef (defs : Trie DefFact) {sig ts : List Ty} (code : OpCode sig ts)
@@ -627,6 +629,7 @@ def trySelectBitMask (I : Isa) (st : SymState I) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
     Option (List I.Directive × FlagMask × Bool × List (I.Reg × BitVec 64)) :=
+  trySelectBitMaskSbfx I st code args dsts <|>
   if I.gpr.moviDeadFlags?.isNone then none
   else match I.gpr.opScr?, sig, ts, code, args, dsts with
     | some opScr, _, _, .select (.bits sw), (.var b, .imm ca, .imm cb, ()), (.gpr rd, ()) =>
@@ -893,7 +896,9 @@ def tryLeaArith (I : Isa) (st : SymState I) {sig ts : List Ty}
             | none =>
               (I.gpr.leaArith w rb? ri sc disp rd).map fun (c, cl) => (c, cl, z32, none))) <|>
       tryLeaArithZext I st code args (ts := [.bits w]) (.gpr rd, ())) <|>
-      (tryShiftAlu I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, st.scrAddr)
+      ((tryShiftAlu I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, st.scrAddr)) <|>
+      ((tryBitfieldArith I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, none)) <|>
+      ((tryShiftInvAlu I st w code args rd).map fun (c, cl, z32) => (c, cl, z32, none))
   | _, _ => none
 
 def normCmpOp {I : Isa} : {ts : List Ty} → Op VNat ts →
@@ -995,6 +1000,17 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
                  else st1.zeroExt32
     some ([], { st1 with regs := regs1, defs := defs1, zeroExt32 := zExt1 })
   | none =>
+    match tryCarryOpZ? I st1 vh op.code op.args dsts with
+    | some (c, clob, rl0, rl1, z32?) =>
+      let gClob := dstGprs ++ I.frame.scratch
+      let killed := killRegs I gClob [] clob st1.regs
+      let zExt := killZeroExt gClob st1.zeroExt32
+      let zExt1 := match z32? with | some r => r :: zExt | none => zExt
+      some (c, { st1 with
+        regs := (.var (nv + 1), rl1) :: (.var nv, rl0) :: killed, defs := defs1,
+        zeroExt32 := zExt1, flags := killFlags I clob st1.flags,
+        scrConsts := [], scrAddr := none, subZext := subZext1 })
+    | none =>
     let opN := normCmpOp (I := I) op dsts
     ((((tryReuseFlagCmp I st1 op.code op.args dsts <|>
         tryReuseFlagCmp I st1 opN.code opN.args dsts).map fun (c, cl, fl, ex, isZ, scr, sa) =>
@@ -1705,12 +1721,16 @@ def deferJnzNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : N
 def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
     (_mulAdd : Bool := false) (code : OpCode sig ts) : Bool :=
   match ts, code with
-  | [.bits w], .shl (.bits _) | [.bits w], .add (.bits _) | [.bits w], .sub (.bits _) =>
-    Nat.beq w 32 || Nat.beq w 64
-  | [.bits w], .lshr (.bits _) | [.bits w], .ashr (.bits _) =>
+  | [.bits w], .shl (.bits _) => Nat.beq w 32 || Nat.beq w 64
+  | [.bits w], .add (.bits _) | [.bits w], .sub (.bits _) =>
+    Nat.beq w 32 || Nat.beq w 64 || (selNeg && [8, 16].contains w)
+  | [.bits w], .lshr (.bits _) | [.bits w], .ashr (.bits _) | [.bits w], .and (.bits _) =>
     shr && (Nat.beq w 32 || Nat.beq w 64)
+  | [.bits _], .trunc w srcW =>
+    shr && (Nat.beq w 32 || Nat.beq w 64) && Nat.blt 0 srcW && Nat.blt srcW w
   | [.bits 64], .zext 32 64 => true
-  | [.bits w], .neg (.bits _) => selNeg && [8, 16, 32, 64].contains w
+  | [.bits w], .neg (.bits _) | [.bits w], .not (.bits _) | [.bits w], .xor (.bits _) =>
+    selNeg && [8, 16, 32, 64].contains w
   | [.bits w], .mul (.bits _) => Nat.beq w 32 || Nat.beq w 64
   | _, _ => false
 
@@ -1790,13 +1810,13 @@ def signShiftVar? {ts : List Ty} (op : Op VNat ts) : Option (Nat × Nat) :=
 3) `lshr/ashr x (w-1)` feeding `cmp (eq/ne) t 0; jnz` (`test %x, %x; js/jns`). -/
 def deferExtraNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : Nat)
     (st1 : SymState I) {ts : List Ty} (op : Op VNat ts) (k' : Expr VNat LNat rs) : Bool :=
-  if I.gpr.moviDeadFlags?.isNone then false
+  if I.gpr.moviDeadFlags?.isNone && I.gpr.bitfield?.isNone then false
   else
     match ts, k' with
     | [.bool], .let_ (ts := ts2) op2 k2 =>
       match recordBoolDef st1.defs op.code op.args with
       | some df@(.testBitVar _ _ _ mask) =>
-        if mask != 1#64 then false
+        if I.gpr.bitfield?.isNone && mask != 1#64 then false
         else match stepPre I h (ip + 1) { st1 with defs := st1.defs.insert nv df } with
           | some (_, stAfter) =>
             match resolveDsts I h ts2 (nv + 1) with
@@ -1807,6 +1827,8 @@ def deferExtraNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip :
           | none => false
       | _ => false
     | [.bits w0], .let_ (ts := ts2) op2 k2 =>
+      if I.gpr.moviDeadFlags?.isNone then false
+      else
       let ofBoolDefer :=
         if !Nat.beq w0 64 then false
         else match recordDefC I.gpr.addrCse st1.defs op.code op.args with

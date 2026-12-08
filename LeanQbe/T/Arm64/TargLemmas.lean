@@ -54,6 +54,17 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   cmpZeroJcc _ _ _ _ _ _ h l := armCmpZeroJcc_noLab h l
   cmpZeroMemJcc _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
   cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  opZ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  bitfield _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  selectExt _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  shiftInvAlu _ _ code _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; cases code <;> first | cases h2 | exact emitCleanPair_noLab h2 l
+  shiftTest _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  shiftCmnZero _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  cmnImmZero _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  shiftCmnNegEqNe _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; dsimp only [armShiftCmnNegEqNeHook] at h2
+    split at h2; exact emitCleanPair_noLab h2 l; cases h2
   testJcc _ _ _ _ _ _ _ h l := armTestJcc_noLab h l
   load _ _ _ _ _ h l := armLoad_noLab h l
   loadSext _ _ _ _ _ _ h l := armLoadSext_noLab h l

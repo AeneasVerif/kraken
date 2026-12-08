@@ -87,6 +87,207 @@ private theorem frame_comp_or {sa sb sc : T.mach.MData} {gC} {m1 m2 : FlagMask}
    fun cc hcc => (h2.2.2 cc (flagMask_disj_or _ _ _ hcc).2).trans
      (h1.2.2 cc (flagMask_disj_or _ _ _ hcc).1)⟩
 
+private theorem singleBitIdx?_ok {limit : Nat} {mask : BitVec 64} {lsb : Nat}
+    (h : singleBitIdx? limit mask = some lsb) : lsb < limit ∧ mask = 1#64 <<< lsb := by
+  dsimp only [singleBitIdx?] at h
+  obtain ⟨hp, l1, l2, hl, _⟩ := List.find?_eq_some_iff_append.mp h
+  have hmem : lsb ∈ List.range limit := by rw [hl]; simp
+  exact ⟨List.mem_range.mp hmem, beq_iff_eq.mp hp⟩
+
+private theorem sbfx1_bitMask_eq {sw w lsb srcLsb : Nat} (hsw : sw = 32 ∨ sw = 64)
+    (hw : w ≤ 64) (hlsb_w : lsb < w) (_hsrc_sw : srcLsb < sw)
+    (vx : BitVec w) (neg : Bool) (vsrc : BitVec sw)
+    (hbit : vsrc.getLsbD srcLsb = vx.getLsbD lsb) :
+    let bit := (if neg then CmpOp.ne else CmpOp.eq).evalBits
+      (vx &&& ((1#64 <<< lsb).setWidth w)) 0#w
+    let ca : BitVec sw := if neg then ~~~0#sw else 0#sw
+    let cb : BitVec sw := if neg then 0#sw else ~~~0#sw
+    ((vsrc >>> srcLsb).setWidth 1).signExtend sw = (if bit then ca else cb) := by
+  have h1bit : ∀ (i : Nat), i < w → ((1#64 <<< lsb).setWidth w).getLsbD i = decide (i = lsb) := by
+    intro i hi
+    simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and, BitVec.getLsbD_shiftLeft]
+    have hi64 : i < 64 := by omega
+    by_cases hlt : i < lsb
+    · simp [hi64, hlt, show i ≠ lsb from by omega]
+    · by_cases heq : i = lsb
+      · subst heq; simp [hi64]
+      · have hgt : 0 < i - lsb := by omega
+        cases hd : i - lsb with
+        | zero => omega
+        | succ _ => simp [hi64, hlt, heq]
+  have hzero_iff : (vx &&& ((1#64 <<< lsb).setWidth w) = 0#w) ↔ (vx.getLsbD lsb = false) := by
+    constructor
+    · intro hz
+      have h0 := congrArg (fun bv => bv.getLsbD lsb) hz
+      simp only [BitVec.getLsbD_and, h1bit lsb hlsb_w, decide_true, Bool.and_true,
+        BitVec.getLsbD_zero] at h0
+      exact h0
+    · intro hfalse
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      simp only [BitVec.getLsbD_and, h1bit i hi, BitVec.getLsbD_zero]
+      by_cases heq : i = lsb
+      · subst heq; simp [hfalse]
+      · simp [heq]
+  dsimp only
+  have hbit_eq :
+      ((if neg then CmpOp.ne else CmpOp.eq).evalBits (vx &&& ((1#64 <<< lsb).setWidth w)) 0#w) =
+        (if neg then vx.getLsbD lsb else !vx.getLsbD lsb) := by
+    cases neg <;> simp only [↓reduceIte, Bool.false_eq_true, CmpOp.evalBits, ne_eq, hzero_iff] <;>
+      cases vx.getLsbD lsb <;> decide
+  rw [hbit_eq]
+  have hsw_pos : 0 < sw := by rcases hsw with rfl | rfl <;> decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [BitVec.getLsbD_signExtend]
+  simp only [hi, decide_true, Bool.true_and]
+  by_cases hi0 : i < 1
+  · have h0 : i = 0 := by omega
+    subst h0
+    simp only [Nat.lt_one_iff.mpr rfl, ↓reduceIte, BitVec.getLsbD_setWidth, decide_true,
+      Bool.true_and, BitVec.getLsbD_ushiftRight, Nat.add_zero, hbit]
+    cases neg <;> cases vx.getLsbD lsb <;> simp [hsw_pos]
+  · simp only [hi0, ↓reduceIte, BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth,
+      Nat.sub_self, Nat.lt_one_iff.mpr rfl, decide_true, Bool.true_and,
+      BitVec.getLsbD_ushiftRight, Nat.add_zero, hbit]
+    cases neg <;> cases vx.getLsbD lsb <;> simp [hi]
+
+private theorem trySelectBitMaskSbfx_ok {G : VCtx} {nv k : Nat}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
+    {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
+    {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
+    {P : Tup Val ts → Prop} {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
+    {scrOut : List (T.Reg × BitVec 64)}
+    (hA : Agree T G nv st s σ) (hargs : TRel (ArgRel G) args₁ args)
+    (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch) (hwp : code.wp (vals args₁) P)
+    (h : trySelectBitMaskSbfx T.toIsa st code args dsts = some (c, clob, z32, scrOut)) :
+    T.mach.FallsTo T.gpr.condReads host k c (tupDstGprs dsts ++ T.frame.scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs ∧
+          (z32 = true → ∃ (ht : ts = [.bits 32]) (rd : T.Reg), dsts = ht ▸ (.gpr rd, ()) ∧
+            T.mach.getGpr s' rd = (ht ▸ rvs).1.setWidth 64)) ∧
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s') post := by
+  unfold trySelectBitMaskSbfx at h
+  cases hbf : T.gpr.bitfield? with
+  | none => simp [hbf] at h
+  | some bfFn =>
+    rw [hbf] at h
+    cases code <;> try (dsimp only at h; cases h; done)
+    rename_i t
+    cases t with
+    | bool | float _ | pair _ _ => dsimp only at h; cases h
+    | bits sw =>
+        rcases args with ⟨ac, aa, ab, ⟨⟩⟩; rcases args₁ with ⟨ac₁, aa₁, ab₁, ⟨⟩⟩
+        rcases dsts with ⟨pd, ⟨⟩⟩
+        cases ac <;> cases aa <;> cases ab <;> cases pd <;> try (dsimp only at h; cases h; done)
+        rename_i b ca cb rd
+        rcases hargs with _ | ⟨hac, _ | ⟨haa, _ | ⟨hab, -⟩⟩⟩
+        cases ac₁ with | imm _ => cases hac | var vb =>
+        cases hac with | var hmb => cases haa with | imm => cases hab with | imm =>
+        dsimp only at h
+        split at h; · simp at h
+        rename_i hsw_n
+        have hsw : sw = 32 ∨ sw = 64 := by
+          revert hsw_n
+          cases h32 : Nat.beq sw 32 <;> cases h64 : Nat.beq sw 64 <;> simp_all [Nat.beq_eq]
+        have hsw_le : sw ≤ 64 := by rcases hsw with rfl | rfl <;> decide
+        split at h; · simp at h
+        obtain ⟨caIsNeg1, hmode, h1⟩ := Option.bind_eq_some_iff.mp h
+        have hcab_eq : ca = (if caIsNeg1 then ~~~0#sw else 0#sw) ∧
+            cb = (if caIsNeg1 then 0#sw else ~~~0#sw) := by
+          split at hmode
+          · rename_i hm; rcases Bool.and_eq_true_iff.mp hm with ⟨ha1, hb1⟩
+            cases hmode; exact ⟨beq_iff_eq.mp ha1, beq_iff_eq.mp hb1⟩
+          · split at hmode
+            · rename_i hm; rcases Bool.and_eq_true_iff.mp hm with ⟨ha1, hb1⟩
+              cases hmode; exact ⟨beq_iff_eq.mp ha1, beq_iff_eq.mp hb1⟩
+            · cases hmode
+        cases hdef : st.defs.find? b with
+        | none => simp [hdef] at h1
+        | some df =>
+          cases df <;> try (simp [hdef] at h1; done)
+          rename_i neg w x mask
+          simp only [hdef] at h1
+          split at h1; · simp at h1
+          rename_i hwn_n
+          have hcn : caIsNeg1 = neg := by
+            revert hwn_n; cases heq : (caIsNeg1 == neg) <;> simp_all [beq_iff_eq]
+          subst hcn
+          obtain ⟨lsb, hbitIdx, h2⟩ := Option.bind_eq_some_iff.mp h1
+          obtain ⟨hlsb_min, rfl⟩ := singleBitIdx?_ok hbitIdx
+          have hlsb_w : lsb < w := Nat.lt_of_lt_of_le hlsb_min (Nat.min_le_left _ _)
+          have hlsb_sw : lsb < sw := Nat.lt_of_lt_of_le hlsb_min (Nat.min_le_right _ _)
+          obtain ⟨hw_le, hfun⟩ := hA.defs b _ hdef
+          obtain ⟨vx, hmx, hbv⟩ := hfun _ hmb
+          have hrd_sc : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs])
+          simp only [OpCode.wp_select, vals, Arg.val] at hwp
+          rw [hbv, hcab_eq.1, hcab_eq.2] at hwp
+          rcases orElse_eq_some h2 with hfold | hdir
+          · split at hfold <;> try (simp at hfold; done)
+            rename_i h64_32
+            have ⟨hsw64, hw32⟩ : sw = 64 ∧ w = 32 := by
+              simpa [Bool.and_eq_true, Nat.beq_eq] using h64_32
+            subst hsw64 hw32
+            cases hdx : st.defs.find? x with
+            | none => simp [hdx] at hfold
+            | some dfx =>
+              cases dfx <;> try (simp [hdx] at hfold; done)
+              rename_i m' n' u
+              simp only [hdx] at hfold
+              split at hfold; rotate_left; · simp at hfold
+              rename_i hmn64
+              have ⟨hm64, hn32⟩ : m' = 64 ∧ n' = 32 := by
+                simpa [Bool.and_eq_true, Nat.beq_eq] using hmn64
+              subst hm64 hn32
+              cases hdu : st.defs.find? u with
+              | none => simp [hdu] at hfold
+              | some dfu =>
+                cases dfu <;> try (simp [hdu] at hfold; done)
+                rename_i w'' sk g sh
+                cases sk <;> try (simp [hdu] at hfold; done)
+                simp only [hdu] at hfold
+                split at hfold; rotate_left; · simp at hfold
+                rename_i hwsh64
+                have ⟨hw64, hsh64⟩ : w'' = 64 ∧ sh + lsb < 64 := by
+                  simpa [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] using hwsh64
+                subst hw64
+                obtain ⟨rg, hrg_find, hfold⟩ := Option.bind_eq_some_iff.mp hfold
+                obtain ⟨⟨c0, cl0⟩, hcall, heq⟩ := Option.map_eq_some_iff.mp hfold
+                simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+                obtain ⟨hrg_sc, hrg_g⟩ := findGprFor_ok hA hrg_find
+                obtain ⟨vu, hmu, hvuEq⟩ := (hA.defs x _ hdx).2.2.2 vx hmx
+                obtain ⟨vg, hmg, hvgEq⟩ := (hA.defs u _ hdu).2.2 vu hmu
+                have hgg := hrg_g (.bits 64) vg hmg
+                have hbitEq : vg.getLsbD (sh + lsb) = vx.getLsbD lsb := by
+                  rw [hvuEq, hvgEq]; dsimp only [AluShift.eval, BitVec.truncate]
+                  simp [hlsb_w, BitVec.getLsbD_ushiftRight, Nat.add_comm sh lsb]
+                have hval := sbfx1_bitMask_eq (Or.inr rfl) (by decide) hlsb_w hsh64 vx caIsNeg1 vg
+                  hbitEq
+                refine (T.gprSpec.bitfield_spec hbf hcall hrg_sc hrd_sc hgg).conseq
+                  fun s' ⟨hg', _, hm'⟩ _ => ?_
+                dsimp only [BitfieldOp.eval] at hg'
+                rw [hval] at hg'
+                exact ⟨⟨(_, ()), hwp, .cons hg' .nil, fun hz => by cases hz⟩,
+                  hm', scrOk_nil _ _ _⟩
+          · obtain ⟨rx, hrx_find, hdir⟩ := Option.bind_eq_some_iff.mp hdir
+            obtain ⟨⟨c0, cl0⟩, hcall, heq⟩ := Option.map_eq_some_iff.mp hdir
+            simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+            obtain ⟨hrx_sc, hrx_g⟩ := findGprFor_ok hA hrx_find
+            have hvx : (T.mach.getGpr s rx).setWidth w = vx := (hrx_g (.bits w) vx hmx).2
+            let vsrc : BitVec sw := (T.mach.getGpr s rx).setWidth sw
+            have hsrcH : GprHolds (T.mach.getGpr s rx) (.bits sw) vsrc := ⟨hsw_le, rfl⟩
+            have hbitEq : vsrc.getLsbD lsb = vx.getLsbD lsb := by
+              rw [← hvx]; dsimp only [vsrc]
+              simp [hlsb_sw, hlsb_w]
+            have hval := sbfx1_bitMask_eq hsw hw_le hlsb_w hlsb_sw vx caIsNeg1 vsrc hbitEq
+            refine (T.gprSpec.bitfield_spec hbf hcall hrx_sc hrd_sc hsrcH).conseq
+              fun s' ⟨hg', hz32', hm'⟩ _ => ?_
+            dsimp only [BitfieldOp.eval] at hg' hz32'
+            rw [hval] at hg' hz32'
+            refine ⟨⟨(_, ()), hwp, .cons hg' .nil, fun hz => ?_⟩, hm', scrOk_nil _ _ _⟩
+            obtain ⟨hw32, hzu⟩ := Bool.and_eq_true_iff.mp hz
+            obtain rfl := Nat.beq_eq.mp hw32
+            exact ⟨rfl, rd, rfl, hz32' rfl hzu⟩
+
 theorem trySelectBitMask_ok {G : VCtx} {nv k : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -102,6 +303,12 @@ theorem trySelectBitMask_ok {G : VCtx} {nv k : Nat}
             T.mach.getGpr s' rd = (ht ▸ rvs).1.setWidth 64)) ∧
         T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s') post := by
   unfold trySelectBitMask at h
+  cases hsbfx : trySelectBitMaskSbfx T.toIsa st code args dsts with
+  | some res =>
+    rw [hsbfx] at h; cases h
+    exact trySelectBitMaskSbfx_ok hA hargs hdg hwp hsbfx
+  | none =>
+  rw [hsbfx] at h; dsimp only [HOrElse.hOrElse, OrElse.orElse] at h; clear hsbfx
   split at h; · simp at h
   cases hop : T.gpr.opScr? with
   | none => simp [hop] at h

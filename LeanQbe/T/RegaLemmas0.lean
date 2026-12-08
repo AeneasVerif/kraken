@@ -610,7 +610,8 @@ private theorem recordDef_rs {defs : Trie DefFact} {sig rs : List Ty} {code : Op
     {args : Tup (Arg VNat) sig} {df : DefFact} (hd : recordDef defs code args = some df) :
     ∃ w, rs = [.bits w] := by
   cases code with
-  | add t | sub t | mul t | neg t | shl t | copy t | and t | or t | xor t | lshr t | ashr t =>
+  | add t | sub t | mul t | neg t | not t | shl t | copy t | and t | or t | xor t
+  | lshr t | ashr t =>
     cases t with
     | bits n => exact ⟨n, rfl⟩
     | _ => cases hd
@@ -1051,6 +1052,32 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
         · cases hd
     | _ => cases hd
+  | not t =>
+    cases t with
+    | bits n =>
+      rcases args with ⟨a, ⟨⟩⟩
+      cases a with
+      | imm _ => cases hd
+      | var x =>
+        dsimp only [recordDef] at hd
+        split at hd
+        · rename_i hn
+          simp only [Nat.ble_eq] at hn
+          cases hd
+          rcases hrel with _ | ⟨h1, -⟩
+          cases h1 with | var hmx =>
+          simp only [OpCode.wp_not, vals, Arg.val, lift1, Tup.zip, Tup.levels] at hwp ⊢
+          refine ⟨hwp, by simp, hn, fun v hv => ?_⟩
+          cases mem_cons_top hlt hv
+          refine ⟨_, List.mem_cons_of_mem _ hmx, ?_⟩
+          apply BitVec.eq_of_getLsbD_eq
+          intro i hi
+          rw [show (~~~0#64) = BitVec.allOnes 64 from rfl]
+          simp only [RmwOp.eval, BitVec.getLsbD_not, BitVec.getLsbD_xor, BitVec.getLsbD_setWidth,
+            BitVec.getLsbD_allOnes, hi, show i < 64 from by omega, decide_true, Bool.true_and,
+            Bool.bne_true]
+        · cases hd
+    | _ => cases hd
   | ofBool n =>
     rcases args with ⟨a, ⟨⟩⟩
     cases a with
@@ -1095,6 +1122,9 @@ theorem recordDef_elide_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
   | neg _ =>
     simp only [OpCode.wp_neg, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
+    exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
+  | not _ =>
+    simp only [OpCode.wp_not] at hwp'
     exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
   | ofBool _ =>
     dsimp only [OpCode.wp] at hwp'

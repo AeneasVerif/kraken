@@ -634,6 +634,8 @@ def recordDef (defs : Trie DefFact) :
     | _, _ => none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
+  | _, _, .not (.bits n), (.var x, ()) =>
+    if Nat.ble n 64 then some (.binVarImm n .xor x (~~~0#64)) else none
   | _, _, .ofBool n, (.var b, ()) =>
     if Nat.blt 0 n && Nat.ble n 64 then some (.ofBoolVar n b) else none
   | _, _, _, _ => none
@@ -820,6 +822,62 @@ def lowerOpScr (I : Isa) (st1 : SymState I) (vh : VariantHint) {sig rs : List Ty
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) rs) :
     Option (List I.Directive × FlagMask × List (I.Reg × BitVec 64)) :=
   (lowerOpAddrScr I st1 vh code pas dsts).map fun (c, cl, s, _) => (c, cl, s)
+
+/-- Map a scalar `PDst` to its `RegLoc` (`gprZ` when `az = true`, rejecting `.vec`). -/
+def carryDstRegLoc? {I : Isa} {t : Ty} (az : Bool) :
+    PDst I.Reg I.VReg I.Cond t → Option (RegLoc I.Reg I.VReg I.Cond)
+  | .gpr r => some (if az then .gprZ r else .gpr r)
+  | .flag cc => some (.flag cc)
+  | .vec _ => none
+
+/-- Core helper for `tryCarryOpZ?` on a fixed `[.bits n, .bits n, .bool] → [.bits n, .bool]` op. -/
+def carryOpZGo (I : Isa) (st1 : SymState I) (vh : VariantHint) (n : Nat)
+    (code' : OpCode [.bits n, .bits n, .bool] [.bits n, .bool])
+    (a b : Arg VNat (.bits n)) (cin : Arg VNat .bool)
+    (d0 : PDst I.Reg I.VReg I.Cond (.bits n)) (d1 : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × RegLoc I.Reg I.VReg I.Cond ×
+      RegLoc I.Reg I.VReg I.Cond × Option I.Reg) :=
+  I.gpr.opZ?.bind fun opZFn =>
+    let pref := match d1 with | .flag cc => [cc] | _ => []
+    pickPArgsCode I st1 pref (sig₀ := [.bits n, .bits n, .bool]) code' 0
+        ((a, b, cin, ()) : Tup (Arg VNat) [.bits n, .bits n, .bool])
+        fun (pas : Tup (PArg I.Reg I.VReg I.Cond) [.bits n, .bits n, .bool]) =>
+      let (pa, pb, pcin, ()) := pas
+      if !(tupArgVecs pas).isEmpty then none
+      else
+        let dsts' : Tup (PDst I.Reg I.VReg I.Cond) [.bits n, .bool] := (d0, d1, ())
+        let allZ := I.gpr.zeroExtOpZ code' pas dsts'
+        (carryDstRegLoc? allZ d0).bind fun rl0 =>
+          (carryDstRegLoc? allZ d1).bind fun rl1 =>
+            let zCin? : Option I.Reg := match cin, pcin with
+              | .var xc, .gpr rc =>
+                if holdsVarGprZ I st1.regs xc rc &&
+                    !(pa.gprs.contains rc) && !(pb.gprs.contains rc) then
+                  some rc
+                else none
+              | _, _ => none
+            let isZ : I.Reg → Bool := match zCin? with
+              | some rc => (· == rc)
+              | none => fun _ => false
+            let z32? : Option I.Reg := match d0 with
+              | .gpr r => if allZ && Nat.beq n 32 then some r else none
+              | _ => none
+            (opZFn isZ code' pas dsts' vh).map fun (c, clob) =>
+              (c, clob, rl0, rl1, z32?)
+
+/-- Lower `addc n` / `subb n` via `I.gpr.opZ?` using `.gprZ` carry-in when available, returning
+`(code, clob, rl0, rl1, z32Reg?)` where `rl0`/`rl1` are `.gprZ` when `I.gpr.zeroExtOpZ` holds. -/
+def tryCarryOpZ? (I : Isa) (st1 : SymState I) (vh : VariantHint)
+    {sig ts : List Ty} (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × RegLoc I.Reg I.VReg I.Cond ×
+      RegLoc I.Reg I.VReg I.Cond × Option I.Reg) :=
+  match sig, ts, code, args, dsts with
+  | _, _, .addc n, (a, b, cin, ()), (d0, d1, ()) =>
+    carryOpZGo I st1 vh n (.addc n) a b cin d0 d1
+  | _, _, .subb n, (a, b, bin, ()), (d0, d1, ()) =>
+    carryOpZGo I st1 vh n (.subb n) a b bin d0 d1
+  | _, _, _, _, _ => none
 
 /-- Fuse `.trunc m n` of an elided `.load (.bits m)` (`memDefs`) into a narrow `.bits n` load. -/
 def tryLoadTrunc (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}

@@ -167,6 +167,31 @@ structure LabelClean (I : Isa) : Prop where
   cmpZeroMemZextIdxJcc : ∀ fn co w rb ri sc disp l c cl,
     I.gpr.cmpZeroMemZextIdxJcc? = some fn → fn co w rb ri sc disp l = some (c, cl) → NoLab I c :=
     by intros; contradiction
+  opZ : ∀ fn isZ {sig rs : List Ty} (code : OpCode sig rs) pas dsts vh c cl,
+    I.gpr.opZ? = some fn → fn isZ code pas dsts vh = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  bitfield : ∀ fn op w rn lsb width rd c cl,
+    I.gpr.bitfield? = some fn → fn op w rn lsb width rd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  selectExt : ∀ fn isInv n pc ra rb opFirst rd c cl,
+    I.gpr.selectExt? = some fn → fn isInv n pc ra rb opFirst rd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  shiftInvAlu : ∀ fn w code ra rb sh n rd c cl,
+    I.gpr.shiftInvAlu? = some fn → fn w code ra rb sh n rd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  shiftTest : ∀ fn neg w ra rb sh n lhsShift pd c cl,
+    I.gpr.shiftTest? = some fn → fn neg w ra rb sh n lhsShift pd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  shiftCmnZero : ∀ fn o w ra rb sh n lhsShift pd c cl,
+    I.gpr.shiftCmnZero? = some fn → fn o w ra rb sh n lhsShift pd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  cmnImmZero : ∀ fn o w ra imm pd c cl,
+    I.gpr.cmnImmZero? = some fn → fn o w ra imm pd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  shiftCmnNegEqNe : ∀ fn o w ra rb sh n lhsShiftNeg pd c cl,
+    I.gpr.shiftCmnNegEqNe? = some fn → fn o w ra rb sh n lhsShiftNeg pd = some (c, cl) →
+    NoLab I c :=
+    by intros; contradiction
   (load : ∀ t r a c cl, I.gpr.load t r a = some (c, cl) → NoLab I c)
   (store : ∀ t pa a c cl, I.gpr.store t pa a = some (c, cl) → NoLab I c)
   (clearFlags : NoLab I I.gpr.clearFlags) (vmov : ∀ w d s, NoLab I (I.vec.vmov w d s))
