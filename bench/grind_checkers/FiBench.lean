@@ -6,20 +6,20 @@ module
 
 import Common.MetaBench
 import Common.ExecJit
-import LeanQbe.T.FastInterp.ExecAdapter
-import LeanQbe.T.FastInterp.AttestBridge
+import LeanQbe.T.Exec.InterpAdapter
 import LeanQbe.T.Examples.GrindCheckers.BenchHarness
 import LeanQbe.T.Examples.GrindCheckers.AC.Proc
 import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
+import LeanQbe.T.Examples.Native.LratBytes
 import LeanQbe.T.Amd64.Examples.NativeLratBytes
 
 /-!
 # `FiBench`: Unified Compiled `FastInterp` (`Pack64`) & `LratBytes` 4-Way Benchmark Executable
 
 Replaces `AcFiBench.lean`, `CcFiBench.lean`, `RunFastInterp.lean`, and the `/tmp` Lake runner in
-`run_4way_grind_bench.py` with ONE compiled executable backed by `LeanQbe.T.FastInterp.ExecAdapter`
-(`loadFastInterpPolyProc` / `Verified6.toCompiledProgram`) and `Common.ExecJit`:
+`run_4way_grind_bench.py` with ONE compiled executable backed by `LeanQbe.T.FastInterp.Realization`
+(`loadFastInterpProgram` / `Common.ExecJit.loadFastInterpPolyProgram`) and `Common.ExecJit`:
 - `fi_bench [--suite ac|cc|cutsat] --setup`
 - `fi_bench [--suite ac|cc|cutsat] <prob.bin> <cert.bin> <work_len> <iters>`
 - `fi_bench --suite cutsat <manifest_dir>` (or `fi_bench --manifest <manifest_dir>`)
@@ -33,48 +33,55 @@ open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.AC
 open LeanQbe.T.Examples.GrindCheckers.CC
 open LeanQbe.T.Examples.GrindCheckers.Cutsat
+open LeanQbe.T.Examples.Native.LratBytes
 open Common.MetaBench Common.ExecJit
 
 private def loadSuiteProg (suite : String) : IO (Sym × (Nat → NativeAbi) × CompiledProgram) := do
   match suite with
   | "ac" =>
-    match ← loadFastInterpPolyProc (fun n => acProc n) with
+    match ← loadFastInterpPolyProgram acUnit "ac_check_bytes" (fun n => acProc n) with
     | .ok p => return ("ac_check_bytes", fun n => acAbi n, p)
-    | .error e => throw (IO.userError s!"loadFastInterpPolyProc(ac) failed: {reprStr e}")
+    | .error e => throw (IO.userError s!"loadFastInterpPolyProgram(ac) failed: {reprStr e}")
   | "cc" =>
-    match ← loadFastInterpPolyProc (fun n => ccProc n) with
+    match ← loadFastInterpPolyProgram ccUnit "cc_solve_bytes" (fun n => ccProc n) with
     | .ok p => return ("cc_solve_bytes", fun n => ccAbi n, p)
-    | .error e => throw (IO.userError s!"loadFastInterpPolyProc(cc) failed: {reprStr e}")
+    | .error e => throw (IO.userError s!"loadFastInterpPolyProgram(cc) failed: {reprStr e}")
   | "cutsat" =>
-    match ← loadFastInterpPolyProc (fun n => liaCheckProc n) with
+    match ← loadFastInterpPolyProgram liaUnit "lia_check_bytes" liaCheckProc with
     | .ok p => return ("lia_check_bytes", fun n => liaAbi n, p)
-    | .error e => throw (IO.userError s!"loadFastInterpPolyProc(cutsat) failed: {reprStr e}")
+    | .error e => throw (IO.userError s!"loadFastInterpPolyProgram(cutsat) failed: {reprStr e}")
   | _ => throw (IO.userError s!"unknown suite '{suite}' (expected ac, cc, or cutsat)")
 
 private def run4WayLrat (reps : Nat) (dumpDir : String) : IO UInt32 := do
   let r := max 1 reps
-  let lratProc := LeanQbe.T.Examples.Native.LratBytes.lratProc 8192
-  let tSet0 ← IO.monoNanosNow
-  let hRes := Pack64Handle.ofNativeProc ``LeanQbe.T.Examples.Native.LratBytes.lratUnit lratProc
-  let tSet1 ← IO.monoNanosNow
-  match hRes with
-  | .error e => IO.println s!"FI|lrat|0|ok=0|err={e}"
-  | .ok handle =>
-    let setupNs := tSet1 - tSet0
-    for sz in lratBaselineAdapter.sizes do
-      let prob := lratBaselineAdapter.genProblem sz
+  let proc := lratProc 8192
+  let fiRes ← loadFastInterpProgram lratUnit rfl {} #[FiProcGuard.ofArenaProc proc rfl]
+  let irProg ← match ← loadInterpProgram lratUnit (fuel := 20_000_000) with
+    | .ok p => pure p
+    | .error e => throw (IO.userError s!"loadInterpProgram(lrat) failed: {reprStr e}")
+  match fiRes with
+  | .error e => IO.println s!"FI|lrat|0|ok=0|err={reprStr e}"
+  | .ok fiProg =>
+    for sz in lratBaselineSizes do
+      let prob := lratBaselineProblem sz
       IO.FS.writeBinFile s!"{dumpDir}/lrat_{sz}.cnf" prob.bs1
       IO.FS.writeBinFile s!"{dumpDir}/lrat_{sz}.lrat" prob.bs2
-      match ← benchInterpVMvsPack64 s!"lrat_{sz}" lratProc.unit.mod handle
-          prob.bs1 prob.bs2 20000000 r with
+      let cases : Array ExecCase := #[{
+        label := s!"lrat_{sz}", fn := proc.fn, abi := proc.abi,
+        inputs := #[prob.bs1, prob.bs2], expectedRc? := some prob.expectedRc
+      }]
+      match ← benchEngines irProg fiProg cases r 1 1 with
       | .error e => IO.println s!"FI|lrat|{sz}|ok=0|err={e}"
-      | .ok cmp =>
+      | .ok rows =>
+        let row := rows[0]!
         let okBit :=
-          if cmp.pack64Rc == prob.expectedRc && cmp.interpRc == prob.expectedRc && cmp.outsEqual
+          if row.rcB == prob.expectedRc && row.rcA == prob.expectedRc && row.outputsEqual
           then 1 else 0
+        let speedup :=
+          if row.bestNsB == 0 then 0.0 else Float.ofNat row.bestNsA / Float.ofNat row.bestNsB
         IO.println (
-          s!"FI|lrat|{sz}|ok={okBit}|setup_ns={setupNs}|run_ns={cmp.pack64Ns}|" ++
-          s!"vm_ns={cmp.interpVmNs}|rc={cmp.pack64Rc}|speedup={fmtFloatFixed cmp.speedup 2}")
+          s!"FI|lrat|{sz}|ok={okBit}|setup_ns={fiProg.initNs}|run_ns={row.bestNsB}|" ++
+          s!"vm_ns={row.bestNsA}|rc={row.rcB}|speedup={fmtFloatFixed speedup 2}")
   let img := LeanQbe.T.Amd64.Examples.NativeLratBytes.lratImg
   let (_, _, jitProg) ← loadX64CodeImage img "lrat_check_bytes"
   let loadNs := jitProg.initNs
@@ -88,8 +95,8 @@ private def run4WayLrat (reps : Nat) (dumpDir : String) : IO UInt32 := do
     (NativeAbi.buf2Work 512) #[nvCnf, nvPrf] r 1 1
   IO.println
     s!"JIT|lrat_nv|512|ok=1|load_ns={loadNs}|run_ns={(nvMs * 1e6).toUInt64}|rc=1"
-  for sz in lratBaselineAdapter.sizes do
-    let prob := lratBaselineAdapter.genProblem sz
+  for sz in lratBaselineSizes do
+    let prob := lratBaselineProblem sz
     let runMs ← measureProgBestMs jitProg "lrat_check_bytes"
       (NativeAbi.buf2Work prob.workLen) #[prob.bs1, prob.bs2] r 1 prob.expectedRc
     IO.println (s!"JIT|lrat|{sz}|ok=1|load_ns={loadNs}|" ++

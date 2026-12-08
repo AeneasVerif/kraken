@@ -4,7 +4,7 @@
 Compares 4 execution paths across scaling problem sizes under single-core
 `taskset` CPU pinning and best-of-R timing:
   1. `grind` in-kernel   (`grind` tactic + C++ `Environment.addDeclCore` replay)
-  2. `FastInterp` Pack64 (`LeanQbe.T.FastInterp.ExecAdapter` / `AttestBridge`)
+  2. `FastInterp` Pack64 (`LeanQbe.T.FastInterp.Realization` / `AttestBridge`)
   3. `LeanQbeNative` JIT (`Common.ExecJit` / `LeanQbe.Native.Code`)
   4. `clang -O3`         (C99 reference baseline via `Common/c_bench_common.h`)
 """

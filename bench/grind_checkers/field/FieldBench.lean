@@ -7,14 +7,12 @@ module
 import Common.MetaBench
 import Common.ExecJit
 import Common.BenchCases
-import LeanQbe.T.FastInterp.ExecAdapter
-import LeanQbe.T.FastInterp.BenchProfile
 import LeanQbe.T.Examples.GrindCheckers.Field.Proc
 
 /-!
 # Compiled Native Execution Benchmark Driver (`FieldBench`)
 
-Measures verified `Pack64` `FastInterp` (`loadFastInterpPolyProc`) and verified `LeanQbeNative`
+Measures verified `Pack64` `FastInterp` (`loadFastInterpPolyProgram`) and verified `LeanQbeNative`
 W^X x86-64 JIT (`Common.ExecJit.loadX64ModuleProgram`, zero `Amd64.Native.Realize`/`Amd64.Targ`!)
 across all 16 `GrindCheckers.Field` instances, dumping `<dump_dir>/<label>.frat` binary payloads.
 -/
@@ -49,15 +47,16 @@ public def main (args : List String) : IO UInt32 := do
       IO.eprintln "Usage: field_bench <dump_dir> [reps]"
       return 2
 
-  let fiProg ← match ← loadFastInterpPolyProc (fun n => fieldProc n) with
+  let fiProg ← match ←
+      loadFastInterpPolyProgram fieldUnit "field_rat_eq_bytes" (fun n => fieldProc n) with
     | .ok p => pure p
     | .error e =>
-      IO.eprintln s!"loadFastInterpPolyProc(fieldProc) failed: {reprStr e}"
+      IO.eprintln s!"loadFastInterpPolyProgram(fieldProc) failed: {reprStr e}"
       return 1
   let (img, _, _, jitProg) ← loadX64ModuleProgram fieldModule "field_rat_eq_bytes"
 
-  IO.println ("STARTUP\tfi_compile_pack_ms=" ++ BenchProfile.fmtMs fiProg.initNs ++
-    "\tx64_compile_load_ms=" ++ BenchProfile.fmtMs jitProg.initNs ++
+  IO.println ("STARTUP\tfi_compile_pack_ms=" ++ fmtNsAsMs fiProg.initNs ++
+    "\tx64_compile_load_ms=" ++ fmtNsAsMs jitProg.initNs ++
     "\tx64_text_bytes=" ++ toString img.text.size)
 
   let abi := fieldAbi fieldDefaultWorkBytes

@@ -7,7 +7,6 @@ module
 import Common.MetaBench
 import Common.ExecJit
 import Common.BenchCases
-import LeanQbe.T.FastInterp.ExecAdapter
 import LeanQbe.T.FastInterp.LimbKernel
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
@@ -88,11 +87,13 @@ private def mustLoadFi (tag : String) (act : IO (Except ExecError CompiledProgra
     IO CompiledProgram := do
   match ← act with
   | .ok p => return p
-  | .error e => throw (IO.userError s!"loadFastInterpPolyProc({tag}) failed: {reprStr e}")
+  | .error e => throw (IO.userError s!"loadFastInterpPolyProgram({tag}) failed: {reprStr e}")
 
 private def runDirectMode : IO Unit := do
-  let dirFi ← mustLoadFi "lfkDirect" (loadFastInterpPolyProc (fun n => lfkDirectProc n))
-  let g1aFi ← mustLoadFi "lfk" (loadFastInterpPolyProc (fun n => lfkProc n))
+  let dirFi ← mustLoadFi "lfkDirect"
+    (loadFastInterpPolyProgram lfkDirectUnit "lfk_direct_check_bytes" lfkDirectProc)
+  let g1aFi ← mustLoadFi "lfk"
+    (loadFastInterpPolyProgram lfkUnit "lfk_check_bytes" lfkProc)
   let dirKernels ← match FastInterp.compile lfkDirectMod with
     | .ok P => pure (recognizeProgLimbKernels P).size
     | .error e => throw (IO.userError s!"lfkDirect compile failed: {reprStr e}")
@@ -147,8 +148,10 @@ private def runDirectMode : IO Unit := do
       10 50 dirFiIters dirJitIters
 
 private def runG1Mode (refBin : String) : IO Unit := do
-  let lfkFi ← mustLoadFi "lfk" (loadFastInterpPolyProc (fun n => lfkProc n))
-  let ordFi ← mustLoadFi "order" (loadFastInterpPolyProc (fun n => orderProc n))
+  let lfkFi ← mustLoadFi "lfk"
+    (loadFastInterpPolyProgram lfkUnit "lfk_check_bytes" lfkProc)
+  let ordFi ← mustLoadFi "order"
+    (loadFastInterpPolyProgram orderUnit "order_check_unsat_bytes" orderProc)
   let lfkKernels ← match FastInterp.compile lfkUnit.mod with
     | .ok P => pure (recognizeProgLimbKernels P).size
     | .error e => throw (IO.userError s!"lfk compile failed: {reprStr e}")

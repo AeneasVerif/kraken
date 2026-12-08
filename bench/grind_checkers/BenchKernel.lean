@@ -227,14 +227,15 @@ end
 open Lean Lean.Meta LeanQbe.Attest LeanQbe.T.FastInterp LeanQbe.T.Examples.GrindCheckers
   LeanQbe.T.Examples.Native.LratBytes in
 public meta def benchLratAttestHookPrint : Lean.MetaM Unit := do
-  let prob := lratBaselineAdapter.genProblem 192
+  let prob := lratBaselineProblem 192
   let procExpr := mkApp (mkConst ``lratProc) (mkNatLit 8192)
   let _ ← runExec procExpr #[prob.bs1, prob.bs2] { policy := some .interpOnly }
   let t0 ← IO.monoNanosNow
   let (r0, _) ← runExec procExpr #[prob.bs1, prob.bs2] { policy := some .interpOnly }
   let t1 ← IO.monoNanosNow
-  match ← registerPack64Proc ``lratUnit (lratProc 8192) with
-  | .error e => throwError "reg failed: {e}"
+  match ← registerFastInterpUnit ``lratUnit lratUnit rfl
+      (guards := #[FiProcGuard.ofArenaProc (lratProc 8192) rfl]) with
+  | .error e => throwError "reg failed: {reprStr e}"
   | .ok _ =>
     resetPack64HookStats
     let p0 ← IO.monoNanosNow

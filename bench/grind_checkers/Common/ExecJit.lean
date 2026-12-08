@@ -7,12 +7,14 @@ module
 public import LeanQbeNative
 public import LeanQbe.T.Exec.Core
 public import LeanQbe.T.Exec.Abi
+public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.MainHints
 public meta import LeanQbeNative
 public meta import LeanQbe.T.Exec.Core
 public meta import LeanQbe.T.Exec.Abi
+public meta import LeanQbe.T.FastInterp.Realization
 public meta import LeanQbe.T.Amd64.Isa
 public meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public meta import LeanQbe.T.MainHints
@@ -29,7 +31,7 @@ set_option autoImplicit false
 
 namespace Common.ExecJit
 
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2.NativeBridge
 
 @[expose] public section
@@ -128,6 +130,41 @@ def measureProgBestMs (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
     let dt := t1 - t0
     if dt < bestNs then bestNs := dt
   return (Float.ofNat bestNs / 1e6) / Float.ofNat nIters
+
+/-- Build a scratch-size-polymorphic `O(k)` `FiProcGuard U` dispatching fuel-free `Pack64VM`
+(`runPackedSafe`) for any `mkProc : Nat → NativeProc` whose single scratch capacity varies. -/
+def polyArenaProcGuard (U : QbeUnit) (fnNm : Sym) (mkProc : Nat → NativeProc)
+    (hunit : ∀ n, (mkProc n).unit = U := by intro _; rfl)
+    (hfn : ∀ n, (mkProc n).fn = fnNm := by intro _; rfl)
+    (hdomEq : ∀ n, (mkProc n).dom = nativeArenaDom (mkProc n).abi maxNativeArenaBytes := by
+      intro _; rfl) :
+    FiProcGuard U where
+  fn := fnNm
+  check abi inputs :=
+    if hscr : abi.scratch.size = 1 then
+      let n := abi.scratch[0]
+      let P := mkProc n
+      if habi : abi = P.abi then
+        if hba : nativeArenaDomBA P.abi inputs maxNativeArenaBytes = true then
+          have hdom : P.dom (baInputs inputs) = true :=
+            (hdomEq n) ▸ nativeArenaDom_of_ba hba
+          some ⟨habi ▸ (hfn n) ▸ QbeCallSpec.monoDom (fun _ hd => by
+            have heq := of_decide_eq_true hd; subst heq; exact hdom)
+            (((hunit n) ▸ P.spec).mono (fun _ _ _ _ => trivial))⟩
+        else none
+      else none
+    else none
+
+/-- Compile `U` once into a reusable pure-bytecode `FastInterpRealization` `CompiledProgram`
+carrying a polymorphic `FiProcGuard U` so all dynamic scratch sizes run via `Pack64VM`. -/
+def loadFastInterpPolyProgram (U : QbeUnit) (fnNm : Sym) (mkProc : Nat → NativeProc)
+    (hext : U.mod.externs = [] := by rfl)
+    (hunit : ∀ n, (mkProc n).unit = U := by intro _; rfl)
+    (hfn : ∀ n, (mkProc n).fn = fnNm := by intro _; rfl)
+    (hdomEq : ∀ n, (mkProc n).dom = nativeArenaDom (mkProc n).abi maxNativeArenaBytes := by
+      intro _; rfl) :
+    IO (Except ExecError CompiledProgram) :=
+  loadFastInterpProgram U hext {} #[polyArenaProcGuard U fnNm mkProc hunit hfn hdomEq]
 
 end
 
