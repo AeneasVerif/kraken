@@ -31,6 +31,12 @@ open LeanQbe.T.Amd64.AsmV2
     | some b' => (b == b') && bytesMatchOpcodes bytes (off + 1) rest
     | none => false
 
+/-- Legacy iclasses whose XED pattern carries `REP = 0` (`osz_refining_prefix`) and shares an
+opcode byte with an `f3_refining_prefix` (`REP = 3`) instruction (`ADCX`/`ADOX`, `MOVDQA`/
+`MOVDQU`). -/
+@[expose] public def iclassRequiresRep0 (ic : String) : Bool :=
+  ic == "ADCX" || ic == "MOVDQA"
+
 /-- Check whether `XedFormDesc` matches the deterministic spine `(isVex, mp, env₁)` and
 opcode/ModRM/SRM prefix bytes at `off₀`. -/
 @[expose] public def descMatchesPrefix (d : XedFormDesc) (isVex : Bool) (mp : Nat)
@@ -39,9 +45,10 @@ opcode/ModRM/SRM prefix bytes at `off₀`. -/
   (d.mapNo == mp) &&
   d.key.req66?.all (· == (env₁.get "OSZ" == 1)) &&
   (!d.key.reqF3 || env₁.get "REP" == 3) &&
-  (if d.key.iclass == "ADCX" then env₁.get "REP" == 0 else true) &&
+  (if iclassRequiresRep0 d.key.iclass then env₁.get "REP" == 0 else true) &&
   d.key.reqRexW?.all (· == (env₁.get "REXW" == 1)) &&
   (if d.key.isVex then d.key.vexPp == env₁.get "VEX_PREFIX" else true) &&
+  (if d.key.isVex then env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) &&
   (if d.reqNovsr then env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) &&
   bytesMatchOpcodes bytes off₀ d.key.opcodes &&
   (match d.key.srmBase? with
@@ -98,23 +105,27 @@ public theorem decodeXed?_sound {bytes : ByteArray} {x : XedDecodedInst}
     | .guard "OSZ" _ _ => false
     | _ => true
 
-/-- True iff no `OSZ` guard appears after `FORCE64()`, `IMMUNE66()`, or `IMMUNE66_LOOP64()`. -/
+/-- True iff no `OSZ` guard appears after `FORCE64()`, `IMMUNE66()`, `IMMUNE66_LOOP64()`,
+`REFINING66()`, or `IGNORE66()`. -/
 @[expose] public def noOszAfterReset : List XedPatTok → Bool
   | [] => true
   | .nt nm :: rest =>
-    if nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" then
+    if nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" ||
+        nm == "REFINING66" || nm == "IGNORE66" then
       noOszGuard rest
     else
       noOszAfterReset rest
   | _ :: rest => noOszAfterReset rest
 
 /-- True iff `form.pattern` never modifies `MODE`, `REX2`, `OSZ`, `REP`, `REXW`, `VEX_PREFIX`,
-`VEXDEST3`, `VEXDEST210` and never guards `OSZ` after `FORCE64`/`IMMUNE66`. -/
+`VL`, `VEXDEST3`, `VEXDEST210` and never guards `OSZ` after `FORCE64`/`IMMUNE66`/`REFINING66`/
+`IGNORE66`. -/
 @[expose] public def formPrefixSafe (form : XedForm) : Bool :=
   form.pattern.all (fun
     | .capture fld _ =>
       fld != "MODE" && fld != "REX2" && fld != "OSZ" && fld != "REP" &&
-      fld != "REXW" && fld != "VEX_PREFIX" && fld != "VEXDEST3" && fld != "VEXDEST210"
+      fld != "REXW" && fld != "VEX_PREFIX" && fld != "VL" &&
+      fld != "VEXDEST3" && fld != "VEXDEST210"
     | _ => true) &&
   noOszAfterReset form.pattern
 
@@ -130,7 +141,7 @@ public theorem decodeXed?_sound {bytes : ByteArray} {x : XedDecodedInst}
         | some st => st.seenVexPp
         | none => false
        else true) &&
-      (if d.key.iclass == "ADCX" then
+      (if iclassRequiresRep0 d.key.iclass then
         match scanPatToks {} form.pattern with
         | some st => st.seenRep0
         | none => false
@@ -187,7 +198,8 @@ public theorem chunkCov11 :
 public theorem chunkCov12 :
     checkChunkCovered 12 (xedSubsetRawChunks[12]'(by decide)) ruleChunk12 = true := by decide
 public theorem chunkCov13 :
-    checkChunkCovered 13 (xedSubsetRawChunks[13]'(by decide)) ruleChunk13 = true := by decide
+    checkChunkCovered 13 (xedSubsetRawChunks[13]'(by decide))
+      (ruleChunk13 ++ ruleChunkVecSse) = true := by decide
 public theorem chunkCov14 :
     checkChunkCovered 14 (xedSubsetRawChunks[14]'(by decide)) ruleChunk14 = true := by decide
 public theorem chunkCov15 :
@@ -195,7 +207,8 @@ public theorem chunkCov15 :
 public theorem chunkCov16 :
     checkChunkCovered 16 (xedSubsetRawChunks[16]'(by decide)) ruleChunk16 = true := by decide
 public theorem chunkCov17 :
-    checkChunkCovered 17 (xedSubsetRawChunks[17]'(by decide)) ruleChunk17 = true := by decide
+    checkChunkCovered 17 (xedSubsetRawChunks[17]'(by decide))
+      (ruleChunk17 ++ ruleChunkVecAvx) = true := by decide
 
 /-! ## 3. Pairwise Disjointness of All `409` XED Rules -/
 
@@ -225,10 +238,11 @@ public theorem chunkCov17 :
   (d₁.key.isVex == d₂.key.isVex) &&
   (d₁.mapNo == d₂.mapNo) &&
   optCompat d₁.key.req66? d₂.key.req66? &&
-  (if (d₁.key.reqF3 && d₂.key.iclass == "ADCX") ||
-      (d₂.key.reqF3 && d₁.key.iclass == "ADCX") then false else true) &&
+  (if (d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
+      (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) &&
   optCompat d₁.key.reqRexW? d₂.key.reqRexW? &&
   (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) &&
+  (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
   opcodesCompat d₁.key.opcodes d₁.key.srmBase? d₂.key.opcodes d₂.key.srmBase? &&
   (if d₁.key.opcodes.length == d₂.key.opcodes.length &&
       d₁.key.srmBase?.isNone && d₂.key.srmBase?.isNone then
@@ -265,6 +279,8 @@ public theorem chunkDisj14 : chunkDisjointAll ruleChunk14 = true := by decide
 public theorem chunkDisj15 : chunkDisjointAll ruleChunk15 = true := by decide
 public theorem chunkDisj16 : chunkDisjointAll ruleChunk16 = true := by decide
 public theorem chunkDisj17 : chunkDisjointAll ruleChunk17 = true := by decide
+public theorem chunkDisjVecSse : chunkDisjointAll ruleChunkVecSse = true := by decide
+public theorem chunkDisjVecAvx : chunkDisjointAll ruleChunkVecAvx = true := by decide
 
 /-! ## 4. Completeness of `decodeXed?` & `xedDecodes_deterministic` -/
 
@@ -334,12 +350,20 @@ public theorem evalSpinePrefix_mode_rex2 {bytes : ByteArray} {sp : XedSpace} {mp
           simp [FieldEnv.get_set_ne, hscanM, hscanR])
       · cases h
     · split at h
-      · cases h
-      · simp only [Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨_, _, rfl, _⟩
-        refine ⟨?_, ?_⟩ <;> (
-          rw [setLong64Sizes_get_ne _ (by decide)]
-          simp [FieldEnv.get_set_ne, hscanM, hscanR])
+      · split at h
+        · simp only [Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨_, _, rfl, _⟩
+          refine ⟨?_, ?_⟩ <;> (
+            unfold decodeVex2 decodeVex3; rw [setLong64Sizes_get_ne _ (by decide)]
+            simp [FieldEnv.get_set_ne, hscanM, hscanR])
+        · cases h
+      · split at h
+        · cases h
+        · simp only [Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨_, _, rfl, _⟩
+          refine ⟨?_, ?_⟩ <;> (
+            rw [setLong64Sizes_get_ne _ (by decide)]
+            simp [FieldEnv.get_set_ne, hscanM, hscanR])
 
 private theorem evalModrmTail_preserves (bytes : ByteArray) (off : Nat) (env : FieldEnv)
     {env' : FieldEnv} {off' : Nat} {k : String}
@@ -390,7 +414,8 @@ public theorem evalPatternNt_preserves (bytes : ByteArray) (off : Nat) (env : Fi
 
 private theorem evalPatternNt_preserves_osz (bytes : ByteArray) (off : Nat) (env : FieldEnv)
     (nm : String) {env' : FieldEnv} {off' : Nat}
-    (hnm : (nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64") = false)
+    (hnm : (nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" ||
+        nm == "REFINING66" || nm == "IGNORE66") = false)
     (h : evalPatternNt bytes off env nm = some (env', off')) :
     env'.get "OSZ" = env.get "OSZ" := by
   unfold evalPatternNt at h
@@ -465,7 +490,8 @@ private theorem matchPatToks_preserves (bytes : ByteArray) {k : String}
 
 public theorem formPrefixSafe_no_cap (form : XedForm) (hsafe : formPrefixSafe form = true)
     {k : String}
-    (hk : k ∈ ["MODE", "REX2", "OSZ", "REP", "REXW", "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]) :
+    (hk : k ∈ ["MODE", "REX2", "OSZ", "REP", "REXW", "VEX_PREFIX", "VL",
+      "VEXDEST3", "VEXDEST210"]) :
     ∀ t ∈ form.pattern, match t with | .capture fld _ => fld ≠ k | _ => true := by
   intro t hm
   have hsafe1 := (Bool.and_eq_true _ _ |>.mp hsafe).1
@@ -474,7 +500,7 @@ public theorem formPrefixSafe_no_cap (form : XedForm) (hsafe : formPrefixSafe fo
   | capture fld _ =>
     intro heq; subst heq
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at ht
+    rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at ht
   | bits _ | guard _ _ _ | nt _ => trivial
 
 public theorem formPrefixSafe_noOszAfterReset (form : XedForm)
@@ -513,7 +539,7 @@ private theorem noOszAfterReset_tail {t : XedPatTok} {rest : List XedPatTok}
 @[expose] public def safePrefixToks (toks : List XedPatTok) : Prop :=
   (∀ t ∈ toks, match t with
     | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-        "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
+        "VEX_PREFIX", "VL", "VEXDEST3", "VEXDEST210"]
     | _ => true) ∧
   noOszAfterReset toks = true
 
@@ -522,7 +548,7 @@ private theorem safePrefixToks_tail {t : XedPatTok} {rest : List XedPatTok}
   ⟨fun x hx => h.1 x (List.mem_cons_of_mem _ hx), noOszAfterReset_tail h.2⟩
 
 @[expose] public def envPrefixOk (env₁ env : FieldEnv) (toks : List XedPatTok) : Prop :=
-  (∀ fld ∈ ["REP", "REXW", "VEX_PREFIX", "VEXDEST3", "VEXDEST210"],
+  (∀ fld ∈ ["REP", "REXW", "VEX_PREFIX", "VL", "VEXDEST3", "VEXDEST210"],
     env.get fld = env₁.get fld) ∧
   (noOszGuard toks = true ∨ env.get "OSZ" = env₁.get "OSZ")
 
@@ -532,7 +558,7 @@ private theorem envPrefixOk_tail {env₁ env : FieldEnv} {t : XedPatTok} {rest :
 
 private theorem envPrefixOk_set_ne {env₁ env : FieldEnv} {toks : List XedPatTok}
     {fld : String} {v : Nat}
-    (hne : fld ∉ ["OSZ", "REP", "REXW", "VEX_PREFIX", "VEXDEST3", "VEXDEST210"])
+    (hne : fld ∉ ["OSZ", "REP", "REXW", "VEX_PREFIX", "VL", "VEXDEST3", "VEXDEST210"])
     (h : envPrefixOk env₁ env toks) : envPrefixOk env₁ (env.set fld v) toks := by
   refine ⟨fun k hk => ?_, ?_⟩
   · have hk' : k ≠ fld := fun he => by
@@ -886,6 +912,7 @@ public structure ScanPrefixInv (st : PatScanState) (env₁ : FieldEnv)
   rep_0 : st.seenRep0 = true → env₁.get "REP" = 0
   rexw_ok : ∀ b, st.reqRexW? = some b → (env₁.get "REXW" == 1) = b
   vexpp_ok : st.seenVexPp = true → env₁.get "VEX_PREFIX" = st.vexPp
+  vexvl_ok : st.seenVexVl = true → env₁.get "VL" = st.vexVl
 
 @[expose] public def scanCurOk (st : PatScanState) (off₀ curOff : Nat) : Prop :=
   (st.modIs3?.isSome || st.seenModrmNt || st.immShape != .none) = false →
@@ -908,6 +935,7 @@ private theorem applyGuardState_inv {st st' : PatScanState} {env env₁ : FieldE
   have hrep := henv.1 "REP" (by decide)
   have hrexw := henv.1 "REXW" (by decide)
   have hvpp := henv.1 "VEX_PREFIX" (by decide)
+  have hvl := henv.1 "VL" (by decide)
   unfold applyGuardState at hg
   split at hg
   all_goals
@@ -915,20 +943,24 @@ private theorem applyGuardState_inv {st st' : PatScanState} {env env₁ : FieldE
     | (cases hg; done)
     | (cases hg; exact { hinv with }; done)
     | (cases hg; exact { hinv with vexpp_ok := fun _ => hvpp ▸ hgEq }; done)
+    | (cases hg; exact { hinv with vexvl_ok := fun _ => hvl ▸ hgEq }; done)
     | (split at hg <;> (try split at hg) <;> cases hg <;> first
       | (exact { hinv with }; done)
       | (refine { hinv with
-          osz_ok := ?_, rep_f3 := ?_, rep_0 := ?_, rexw_ok := ?_, vexpp_ok := ?_ } <;>
+          osz_ok := ?_, rep_f3 := ?_, rep_0 := ?_, rexw_ok := ?_, vexpp_ok := ?_,
+          vexvl_ok := ?_ } <;>
         first
         | exact hinv.osz_ok
         | exact hinv.rep_f3
         | exact hinv.rep_0
         | exact hinv.rexw_ok
         | exact hinv.vexpp_ok
+        | exact hinv.vexvl_ok
         | (intro b hb; cases hb; simp [← hosz rfl, hgEq]; done)
         | (intro _; exact hrep ▸ hgEq; done)
         | (intro b hb; cases hb; simp [← hrexw, hgEq]; done)
-        | (intro _; exact hvpp ▸ hgEq; done)))
+        | (intro _; exact hvpp ▸ hgEq; done)
+        | (intro _; exact hvl ▸ hgEq; done)))
 
 private theorem applyGuardState_curOk {st st' : PatScanState} {off₀ curOff : Nat}
     {fld : String} {op : XedGuardOp} {v : Nat}
@@ -1088,9 +1120,10 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
           have hne : fld ∉ ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH",
               "DF64", "EOSZ", "OSZ", "UIMM0", "IMM_WIDTH"] := by
-            rcases hmem with rfl | rfl | rfl | rfl | rfl <;> decide
+            rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
           exact (evalPatternNt_preserves bytes curOff env nm hne hev).trans henvF
-        · cases hres : (nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64")
+        · cases hres : (nm == "FORCE64" || nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" ||
+              nm == "REFINING66" || nm == "IGNORE66")
           · have hoszEq := evalPatternNt_preserves_osz bytes curOff env nm hres hev
             exact (envPrefixOk_tail henv).2.elim Or.inl (fun ho => Or.inr (hoszEq.trans ho))
           · have hno := hsafe.2
@@ -1133,35 +1166,43 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                 { st with seenImmune66 := true }, r1.1, r1.2,
                 hsafeR, henv', { hinv with }, (fun hf => hr1 ▸ hcur hf), hscan, hmat
             · split at hscan
-              · next _ _ _ _ hloop =>
-                split at hscan
-                · cases hscan
-                · have heq : nm = "IMMUNE66_LOOP64" := beq_iff_eq.mp hloop
-                  have hr1 : r1.2 = curOff := by subst heq; cases hev; rfl
-                  xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st, r1.1, r1.2,
-                    hsafeR, henv', hinv, (fun hf => hr1 ▸ hcur hf), hscan, hmat
+              · next _ _ _ _ href66 =>
+                have hr1 : r1.2 = curOff := by
+                  simp only [Bool.or_eq_true, beq_iff_eq] at href66
+                  rcases href66 with rfl | rfl <;> (cases hev; rfl)
+                xed_scan_step! matchPatToks_scanPatToks_prefix, rest,
+                  { st with seenRefining66 := true }, r1.1, r1.2,
+                  hsafeR, henv', { hinv with }, (fun hf => hr1 ▸ hcur hf), hscan, hmat
               · split at hscan
-                · next _ _ _ _ _ himm =>
-                  have hr1 : r1.2 = curOff := by
-                    unfold evalPatternNt at hev
-                    simp only [Bool.or_eq_true, beq_iff_eq] at himm
-                    rcases himm with (rfl | rfl) | rfl <;> (cases hev; rfl)
-                  xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st, r1.1, r1.2,
-                    hsafeR, henv', hinv, (fun hf => hr1 ▸ hcur hf), hscan, hmat
-                · cases hnt : ntImmShape? nm with
-                  | none => rw [hnt] at hscan; cases hscan
-                  | some ish =>
-                    rw [hnt] at hscan; dsimp only at hscan
-                    split at hscan
-                    · cases hscan
-                    · have hcur' : scanCurOk { st with immShape := ish } off₀ r1.2 := fun hf => by
-                        have hne : ish ≠ .none := by
-                          unfold ntImmShape? at hnt
-                          split at hnt <;> cases hnt <;> decide
-                        simp [hne] at hf
-                      xed_scan_step! matchPatToks_scanPatToks_prefix, rest,
-                        { st with immShape := ish }, r1.1, r1.2,
-                        hsafeR, henv', { hinv with }, hcur', hscan, hmat
+                · next _ _ _ _ _ hloop =>
+                  split at hscan
+                  · cases hscan
+                  · have heq : nm = "IMMUNE66_LOOP64" := beq_iff_eq.mp hloop
+                    have hr1 : r1.2 = curOff := by subst heq; cases hev; rfl
+                    xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st, r1.1, r1.2,
+                      hsafeR, henv', hinv, (fun hf => hr1 ▸ hcur hf), hscan, hmat
+                · split at hscan
+                  · next _ _ _ _ _ _ himm =>
+                    have hr1 : r1.2 = curOff := by
+                      unfold evalPatternNt at hev
+                      simp only [Bool.or_eq_true, beq_iff_eq] at himm
+                      rcases himm with (rfl | rfl) | rfl <;> (cases hev; rfl)
+                    xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st, r1.1, r1.2,
+                      hsafeR, henv', hinv, (fun hf => hr1 ▸ hcur hf), hscan, hmat
+                  · cases hnt : ntImmShape? nm with
+                    | none => rw [hnt] at hscan; cases hscan
+                    | some ish =>
+                      rw [hnt] at hscan; dsimp only at hscan
+                      split at hscan
+                      · cases hscan
+                      · have hcur' : scanCurOk { st with immShape := ish } off₀ r1.2 := fun hf => by
+                          have hne : ish ≠ .none := by
+                            unfold ntImmShape? at hnt
+                            split at hnt <;> cases hnt <;> decide
+                          simp [hne] at hf
+                        xed_scan_step! matchPatToks_scanPatToks_prefix, rest,
+                          { st with immShape := ish }, r1.1, r1.2,
+                          hsafeR, henv', { hinv with }, hcur', hscan, hmat
   | .bits bs :: rest, st, stEnd, env, curOff, env₂, off₂, hsafe, henv, hinv, hcur, hscan, hmat => by
     unfold scanPatToks at hscan
     cases hb8 : bits8ToByte? bs with
@@ -1477,9 +1518,48 @@ public theorem exists_chunk_of_flat :
       rw [List.getElem_append_right (by simp; omega)]
       simpa [List.length_map] using hget
 
+@[expose] public def rulesForChunk : Nat → List XedRuleEntry
+  | 0 => ruleChunk0 | 1 => ruleChunk1 | 2 => ruleChunk2 | 3 => ruleChunk3
+  | 4 => ruleChunk4 | 5 => ruleChunk5 | 6 => ruleChunk6 | 7 => ruleChunk7
+  | 8 => ruleChunk8 | 9 => ruleChunk9 | 10 => ruleChunk10 | 11 => ruleChunk11
+  | 12 => ruleChunk12 | 13 => ruleChunk13 ++ ruleChunkVecSse | 14 => ruleChunk14
+  | 15 => ruleChunk15 | 16 => ruleChunk16 | 17 => ruleChunk17 ++ ruleChunkVecAvx
+  | _ => []
+
+public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 18)
+    {e : XedRuleEntry} (he : e ∈ rulesForChunk ci) : e ∈ allRuleEntries := by
+  have hmemChunk : ∀ c ∈ ruleChunksList, e ∈ c → e ∈ allRuleEntries := fun c hc hm =>
+    List.mem_flatten.mpr ⟨c, hc, hm⟩
+  match ci, he with
+  | 0, h => exact hmemChunk ruleChunk0 (by simp [ruleChunksList]) h
+  | 1, h => exact hmemChunk ruleChunk1 (by simp [ruleChunksList]) h
+  | 2, h => exact hmemChunk ruleChunk2 (by simp [ruleChunksList]) h
+  | 3, h => exact hmemChunk ruleChunk3 (by simp [ruleChunksList]) h
+  | 4, h => exact hmemChunk ruleChunk4 (by simp [ruleChunksList]) h
+  | 5, h => exact hmemChunk ruleChunk5 (by simp [ruleChunksList]) h
+  | 6, h => exact hmemChunk ruleChunk6 (by simp [ruleChunksList]) h
+  | 7, h => exact hmemChunk ruleChunk7 (by simp [ruleChunksList]) h
+  | 8, h => exact hmemChunk ruleChunk8 (by simp [ruleChunksList]) h
+  | 9, h => exact hmemChunk ruleChunk9 (by simp [ruleChunksList]) h
+  | 10, h => exact hmemChunk ruleChunk10 (by simp [ruleChunksList]) h
+  | 11, h => exact hmemChunk ruleChunk11 (by simp [ruleChunksList]) h
+  | 12, h => exact hmemChunk ruleChunk12 (by simp [ruleChunksList]) h
+  | 13, h =>
+    rcases List.mem_append.mp h with h1 | h2
+    · exact hmemChunk ruleChunk13 (by simp [ruleChunksList]) h1
+    · exact hmemChunk ruleChunkVecSse (by simp [ruleChunksList]) h2
+  | 14, h => exact hmemChunk ruleChunk14 (by simp [ruleChunksList]) h
+  | 15, h => exact hmemChunk ruleChunk15 (by simp [ruleChunksList]) h
+  | 16, h => exact hmemChunk ruleChunk16 (by simp [ruleChunksList]) h
+  | 17, h =>
+    rcases List.mem_append.mp h with h1 | h2
+    · exact hmemChunk ruleChunk17 (by simp [ruleChunksList]) h1
+    · exact hmemChunk ruleChunkVecAvx (by simp [ruleChunksList]) h2
+  | _ + 18, _ => exact absurd hci (by omega)
+
 public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 18),
     checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 18; exact hci))
-      (ruleChunksList[ci]'(by show ci < 18; exact hci)) = true
+      (rulesForChunk ci) = true
   | 0, _ => chunkCov0 | 1, _ => chunkCov1 | 2, _ => chunkCov2 | 3, _ => chunkCov3
   | 4, _ => chunkCov4 | 5, _ => chunkCov5 | 6, _ => chunkCov6 | 7, _ => chunkCov7
   | 8, _ => chunkCov8 | 9, _ => chunkCov9 | 10, _ => chunkCov10 | 11, _ => chunkCov11
@@ -1492,7 +1572,7 @@ public theorem chunkDisjAll (e₁ e₂ : XedRuleEntry)
   have hall : ∀ c ∈ ruleChunksList, chunkDisjointAll c = true := by
     intro c hc
     simp only [ruleChunksList, List.mem_cons, List.not_mem_nil, or_false] at hc
-    rcases hc with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    rcases hc with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
     · exact chunkDisj0
     · exact chunkDisj1
     · exact chunkDisj2
@@ -1511,6 +1591,8 @@ public theorem chunkDisjAll (e₁ e₂ : XedRuleEntry)
     · exact chunkDisj15
     · exact chunkDisj16
     · exact chunkDisj17
+    · exact chunkDisjVecSse
+    · exact chunkDisjVecAvx
   obtain ⟨c₁, hc₁, hm₁⟩ := List.mem_flatten.mp he₁
   obtain ⟨c₂, hc₂, hm₂⟩ := List.mem_flatten.mp he₂
   have hd := List.all_eq_true.mp (List.all_eq_true.mp
@@ -1601,22 +1683,22 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
     descsCompat d₁ d₂ = true := by
   unfold descMatchesPrefix at h1 h2
   simp only [Bool.and_eq_true] at h1 h2
-  rcases h1 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1_vis, h1_mp⟩, h1_66⟩, h1_f3⟩, h1_adcx⟩, h1_rw⟩, h1_vpp⟩,
-    h1_novsr⟩, h1_opc⟩, h1_srm⟩, h1_mod⟩
-  rcases h2 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h2_vis, h2_mp⟩, h2_66⟩, h2_f3⟩, h2_adcx⟩, h2_rw⟩, h2_vpp⟩,
-    h2_novsr⟩, h2_opc⟩, h2_srm⟩, h2_mod⟩
+  rcases h1 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1_vis, h1_mp⟩, h1_66⟩, h1_f3⟩, h1_rep0⟩, h1_rw⟩, h1_vpp⟩,
+    h1_vl⟩, h1_novsr⟩, h1_opc⟩, h1_srm⟩, h1_mod⟩
+  rcases h2 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h2_vis, h2_mp⟩, h2_66⟩, h2_f3⟩, h2_rep0⟩, h2_rw⟩, h2_vpp⟩,
+    h2_vl⟩, h2_novsr⟩, h2_opc⟩, h2_srm⟩, h2_mod⟩
   unfold descsCompat
   have hvis : d₁.key.isVex = d₂.key.isVex :=
     (beq_iff_eq.mp h1_vis).trans (beq_iff_eq.mp h2_vis).symm
   have hmp : d₁.mapNo = d₂.mapNo := (beq_iff_eq.mp h1_mp).trans (beq_iff_eq.mp h2_mp).symm
-  have hf3 : (if (d₁.key.reqF3 && (d₂.key.iclass == "ADCX")) ||
-      (d₂.key.reqF3 && (d₁.key.iclass == "ADCX")) then false else true) = true := by
-    by_cases hbad : ((d₁.key.reqF3 && (d₂.key.iclass == "ADCX")) ||
-        (d₂.key.reqF3 && (d₁.key.iclass == "ADCX"))) = true
-    · exfalso; simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hbad
+  have hf3 : (if (d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
+      (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) = true := by
+    by_cases hbad : ((d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
+        (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass)) = true
+    · exfalso; simp only [Bool.or_eq_true, Bool.and_eq_true] at hbad
       rcases hbad with ⟨hf, hic⟩ | ⟨hf, hic⟩
-      · simp [hf] at h1_f3; simp [hic] at h2_adcx; omega
-      · simp [hf] at h2_f3; simp [hic] at h1_adcx; omega
+      · simp [hf] at h1_f3; simp [hic] at h2_rep0; omega
+      · simp [hf] at h2_f3; simp [hic] at h1_rep0; omega
     · simp [hbad]
   have hvpp : (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) = true := by
     cases hv1 : d₁.key.isVex
@@ -1624,6 +1706,14 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
     · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
       have hisV : isVex = true := (beq_iff_eq.mp h1_vis) ▸ hv1; subst hisV
       simp [hv1] at h1_vpp; simp [hv2] at h2_vpp; simp [h1_vpp, h2_vpp]
+  have hvl : (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) = true := by
+    cases hv1 : d₁.key.isVex
+    · rfl
+    · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
+      simp only [hv1, ↓reduceIte, beq_iff_eq] at h1_vl
+      simp only [hv2, ↓reduceIte, beq_iff_eq] at h2_vl
+      cases hy1 : rolesUseYmm d₁.roles <;> cases hy2 : rolesUseYmm d₂.roles <;>
+        simp [hy1] at h1_vl <;> simp [hy2] at h2_vl <;> first | rfl | omega
   have hopc := opcodesCompat_of_matches bytes off₀ d₁.key.opcodes d₂.key.opcodes
     d₁.key.srmBase? d₂.key.srmBase? h1_opc h1_srm h2_opc h2_srm
   have hmod : (if (d₁.key.opcodes.length == d₂.key.opcodes.length) &&
@@ -1639,7 +1729,7 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
         d₂.key.modIs3? d₂.key.regFixed? (hc.1.1 ▸ h2_mod)
       simp [optCompat_of_all_eq hm1'.1 hm2'.1, optCompat_of_all_eq hm1'.2 hm2'.2]
     · rfl
-  rw [hvpp]
+  rw [hvpp, hvl]
   simp only [hvis, hmp, optCompat_of_all_eq h1_66 h2_66, hf3,
     optCompat_of_all_eq h1_rw h2_rw, hopc, hmod, beq_self_eq_true, Bool.true_and]
 
@@ -1693,10 +1783,20 @@ addresses. -/
   | .mem a => noBareRelLabelAddr a
 
 /-- True iff `ins` has no bare `.label _` in `.jmp (.rel _)`, `.call (.rel _)`, or RIP-relative
-memory operands. -/
+memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addps`/`subps`). -/
 @[expose] public def noBareRelLabelInstr : _root_.Instr → Bool
   | .regular _ _ op => noBareRelLabelOp op
-  | .avx _ _ (.movups d s) => noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
+  | .avx _ _ (.addps _ _) | .avx _ _ (.subps _ _) => false
+  | .avx _ _ (.movups d s) | .avx _ _ (.movaps d s) | .avx _ _ (.movdqu d s)
+  | .avx _ _ (.movdqa d s) | .avx _ _ (.paddd d s) | .avx _ _ (.pshufb d s)
+  | .avx _ _ (.sha256rnds2 d s) | .avx _ _ (.sha256msg1 d s) | .avx _ _ (.sha256msg2 d s)
+  | .avx _ _ (.pshufd d s _) | .avx _ _ (.palignr d s _) | .avx _ _ (.pblendw d s _)
+  | .avx _ _ (.vmovups d s) | .avx _ _ (.vmovdqu d s) | .avx _ _ (.vpsrld d s _) =>
+    noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
+  | .avx _ _ (.vpaddd d s1 s2) =>
+    noBareRelLabelAvxRm d && noBareRelLabelAvxRm s1 && noBareRelLabelAvxRm s2
+  | .avx _ _ (.vmovIn _ _ s) => noBareRelLabelRm s
+  | .avx _ _ (.vmovOut _ d _) => noBareRelLabelRm d
   | .avx _ _ _ => true
 
 /-- True iff no instruction in `prog` uses bare `.label _` in `.jmp`/`.call`/RIP-relative ops. -/
