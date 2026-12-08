@@ -261,19 +261,30 @@ u64 sc_lin_read_const(u64 prob_ptr, u64 node_off, u64 lit_off, u64 n_lit,
   u64 ar = w2 >> 16ULL;
   if (ar != SC_AR_LITERAL) { return 0ULL; }
   if (arith_sort == 0ULL) {
+    if (op == SC_OP_INT_POS && a1 == 0ULL && a0 <= n_lit) {
+      return 1ULL | (0x10000000ULL << 1ULL);
+    }
     if ((op == SC_OP_INT_POS || op == SC_OP_INT_NEG) && a1 == 1ULL && a0 < n_lit) {
       u64 mag = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
+      if (op == SC_OP_INT_NEG && mag == 0ULL) { return 0ULL; }
       if (mag >= 0x10000000ULL) { return 0ULL; }
       return (op == SC_OP_INT_POS) ? (1ULL | ((mag + 0x10000000ULL) << 1ULL))
                                    : (1ULL | ((0x10000000ULL - mag) << 1ULL));
     }
     return 0ULL;
   }
-  if (op == SC_OP_REAL_LIT && (a1 == 1ULL || a1 == 2ULL) && a0 + a1 <= n_lit) {
-    if (a1 == 2ULL && sc_rd64(prob_ptr, lit_off + (a0 + 1ULL) * 8ULL) != 1ULL) { return 0ULL; }
-    i64 num = (i64)sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
-    if (num <= -0x10000000LL || num >= 0x10000000LL) { return 0ULL; }
-    return 1ULL | (((u64)(num + 0x10000000LL)) << 1ULL);
+  if (op == SC_OP_REAL_LIT && a1 == 0ULL && a0 <= n_lit) {
+    return 1ULL | (0x10000000ULL << 1ULL);
+  }
+  if (op == SC_OP_REAL_LIT && a1 == 3ULL && a0 <= n_lit && 3ULL <= n_lit - a0) {
+    u64 hdr = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
+    u64 mag = sc_rd64(prob_ptr, lit_off + (a0 + 1ULL) * 8ULL);
+    u64 den = sc_rd64(prob_ptr, lit_off + (a0 + 2ULL) * 8ULL);
+    if ((hdr != 2ULL && hdr != 3ULL) || mag == 0ULL || mag >= 0x10000000ULL || den != 1ULL) {
+      return 0ULL;
+    }
+    return (hdr == 2ULL) ? (1ULL | ((mag + 0x10000000ULL) << 1ULL))
+                         : (1ULL | ((0x10000000ULL - mag) << 1ULL));
   }
   return 0ULL;
 }

@@ -42,6 +42,8 @@ def scValidateCertSpec : Spec [i64, i64, i64] [i64] :=
           ∃ cert : SundanceCert,
             decodeCertBytes? certBytes = some cert ∧
             CertDagWf prob cert ∧
+            (∀ M₀ : Cpc.SmtLib2.Model (probToSig prob),
+              evalProb prob M₀ → EvalProbInExt prob cert (liftCertModel prob cert M₀)) ∧
             st'.certPtr = certPtr ∧
             st'.certLen = certLen ∧
             st'.nSteps.toNat = cert.steps.size) →

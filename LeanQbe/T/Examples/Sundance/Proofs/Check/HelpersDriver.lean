@@ -46,21 +46,31 @@ public section
 
 /-! ## 1. Pure Soundness & State-Update Helpers -/
 
-private theorem factsSound_zero (prob : SundanceProb) (ft : List (BitVec 32)) :
-    FactsSound prob ft 0 := fun _ _ _ hk => absurd hk (Nat.not_lt_zero _)
+private theorem factsSound_zero {prob : SundanceProb} {cert : SundanceCert}
+    (hlift : ∀ M₀ : Model (probToSig prob), evalProb prob M₀ →
+      EvalProbInExt prob cert (liftCertModel prob cert M₀))
+    (ft : List (BitVec 32)) :
+    FactsSound prob cert ft 0 :=
+  fun M₀ hM₀ =>
+    ⟨liftCertModel prob cert M₀, hlift M₀ hM₀, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
 
 private theorem factsSound_step {prob : SundanceProb} {cert : SundanceCert}
     {ft : List (BitVec 32)} {s : Nat} {step : DecodedStep}
-    (hs : s < ft.length) (hprev : FactsSound prob ft s)
+    (hs : s < ft.length) (hrep : replayScopesTo? cert s = some ([], []))
+    (hprev : FactsSound prob cert ft s)
     (hstep : cert.steps[s]? = some step)
     (hsound : StepConclSound prob cert ft s) :
-    FactsSound prob (ft.set s step.hdr.concl.toBitVec) (s + 1) := by
-  intro M hM k hk
+    FactsSound prob cert (ft.set s step.hdr.concl.toBitVec) (s + 1) := by
+  intro M₀ hM₀
+  obtain ⟨M, hext, hlive⟩ := hprev M₀ hM₀
+  have hsc : activeScopesAt cert s = [] := activeScopesAt_of_empty hrep
+  refine ⟨M, hext, fun k hk => ?_⟩
   by_cases hlt : k < s
   · have hget : (ft.set s step.hdr.concl.toBitVec).getD k 0xFFFFFFFF#32 =
         ft.getD k 0xFFFFFFFF#32 := by
       simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega : s ≠ k)]
-    rw [hget]; exact hprev M hM k hlt
+    dsimp only; rw [hget]; intro hne _
+    exact hlive k hlt hne (by rw [hsc]; exact activeScopesHold_nil _ _ _)
   · have hkEq : k = s := by omega
     subst hkEq
     have hget : (ft.set k step.hdr.concl.toBitVec).getD k 0xFFFFFFFF#32 =
@@ -68,10 +78,11 @@ private theorem factsSound_step {prob : SundanceProb} {cert : SundanceCert}
       simp only [List.getD_eq_getElem?_getD, List.getElem?_set_self hs, Option.getD_some]
     dsimp only
     rw [hget]
-    intro _
+    intro _ _
     obtain ⟨step', hstep', hconcl⟩ := hsound
     rw [hstep, Option.some.injEq] at hstep'; subst hstep'
-    exact hconcl M hM (hprev M hM)
+    exact hconcl M hext (by rw [hsc]; intro _ hmem; cases hmem)
+      (fun j hj hne _ => hlive j hj hne (by rw [hsc]; exact activeScopesHold_nil _ _ _))
 
 private theorem arity_eq_inline0 {a : ArityCode} (h : a.toUInt16.toNat = 0) : a = .inline0 := by
   cases a <;> simp [ArityCode.toUInt16] at h; rfl
@@ -265,6 +276,8 @@ private theorem wp_validate_cert_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     (hk : ∀ rc st' m', (rc = 0#64 ∨ rc = 1#64) →
       (SundanceStateAt workPtr st' ⋆ bytes st1.probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R) m' →
       (rc = 1#64 → ∃ cert, decodeCertBytes? certBytes = some cert ∧ CertDagWf prob cert ∧
+        (∀ M₀ : Model (probToSig prob),
+          evalProb prob M₀ → EvalProbInExt prob cert (liftCertModel prob cert M₀)) ∧
         st'.certPtr = certPtr ∧ st'.certLen = certLen ∧ st'.nSteps.toNat = cert.steps.size) →
       wp Γ Q X (k (rc, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i64]) (bs := [i64]) "sc_validate_cert"
@@ -342,7 +355,8 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
     (hnoEq : nodeOff.toNat = prob.hdr.layout.nodeOff)
     (hstepAt : cert.steps[sIdx]? = some step)
     (hconclE : conclBv.toNat = step.hdr.concl.toNat)
-    (hfactsS : FactsSound prob ftS sIdx) (hsound : StepConclSound prob cert ftS sIdx)
+    (hrep : replayScopesTo? cert sIdx = some ([], []))
+    (hfactsS : FactsSound prob cert ftS sIdx) (hsound : StepConclSound prob cert ftS sIdx)
     (hpbF : (bytes probPtr probBytes ⋆ R) mF)
     (hret1 : SundanceUnsat prob → Q (1#64, ()) mF)
     (hk : wp Γ Q X k mF) :
@@ -352,6 +366,11 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
       .jnz (Arg.var c1.fst)
         (.let_ (Op.mk (.mul i64) (Arg.var conclBv, Arg.imm 16, ())) fun o16 =>
          .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var o16.fst, ())) fun crec =>
+         .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var crec.fst, ())
+           fun ca0 =>
+         .let_ (Op.mk (.add i64) (Arg.var crec.fst, Arg.imm 4, ())) fun p4 =>
+         .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p4.fst, ())
+           fun ca1 =>
          .let_ (Op.mk (.add i64) (Arg.var crec.fst, Arg.imm 8, ())) fun p8 =>
          .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p8.fst, ())
            fun cw2 =>
@@ -366,14 +385,22 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
             .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var arV.fst, Arg.imm 0, ()))
               fun cAr =>
             .jnz (Arg.var cAr.fst)
-              (.let_ (Op.mk (.mul i64) (Arg.var csid.fst, Arg.imm 16, ())) fun so16 =>
-               .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var so16.fst, ())) fun srec =>
-               .let_ (Op.mk (.add i64) (Arg.var srec.fst, Arg.imm 4, ())) fun sp4 =>
-               .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
-                 (Arg.var probPtr, Arg.var sp4.fst, ()) fun skV =>
-               .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var skV.fst, Arg.imm 0, ()))
-                 fun cSk =>
-               .jnz (Arg.var cSk.fst) (.ret (Arg.imm 1, ())) (.jump Jcont.fst ()))
+              (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ca0.fst, Arg.imm 0, ()))
+                 fun cA0 =>
+               .jnz (Arg.var cA0.fst)
+                 (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ca1.fst, Arg.imm 0, ()))
+                    fun cA1 =>
+                  .jnz (Arg.var cA1.fst)
+                    (.let_ (Op.mk (.mul i64) (Arg.var csid.fst, Arg.imm 16, ())) fun so16 =>
+                     .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var so16.fst, ())) fun srec =>
+                     .let_ (Op.mk (.add i64) (Arg.var srec.fst, Arg.imm 4, ())) fun sp4 =>
+                     .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+                       (Arg.var probPtr, Arg.var sp4.fst, ()) fun skV =>
+                     .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var skV.fst, Arg.imm 0, ()))
+                       fun cSk =>
+                     .jnz (Arg.var cSk.fst) (.ret (Arg.imm 1, ())) (.jump Jcont.fst ()))
+                    (.jump Jcont.fst ()))
+                 (.jump Jcont.fst ()))
               (.jump Jcont.fst ()))
            (.jump Jcont.fst ()))
         (.jump Jcont.fst ())) mF := by
@@ -383,9 +410,12 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
   rintro Jcont hJcont
   refine wp_let_cmp_ult_split (fun hcLt => ?_) (fun _ => by simp only [wp]; exact hJcont mF rfl)
   rw [hnpnE] at hcLt
-  obtain ⟨nd, hndAt, _, _, hopW, harW, hsidW⟩ := hpv.node_get conclBv.toNat hcLt
+  obtain ⟨nd, hndAt, ha0W, ha1W, hopW, harW, hsidW⟩ := hpv.node_get conclBv.toNat hcLt
   have hrec : (nodeOff + conclBv * 16#64).toNat = prob.hdr.layout.nodeOff + 16 * conclBv.toNat := by
     rw [bv64_add_mul16_toNat_fast (by rw [hnoEq]; omega), hnoEq]
+  have hr4 : (nodeOff + conclBv * 16#64 + 4#64).toNat =
+      prob.hdr.layout.nodeOff + 16 * conclBv.toNat + 4 := by
+    rw [bv64_add_toNat_eq (by rw [hrec]; change _ + 4 < _; omega), hrec]; rfl
   have hr8 : (nodeOff + conclBv * 16#64 + 8#64).toNat =
       prob.hdr.layout.nodeOff + 16 * conclBv.toNat + 8 := by
     rw [bv64_add_toNat_eq (by rw [hrec]; change _ + 8 < _; omega), hrec]; rfl
@@ -393,12 +423,22 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
       prob.hdr.layout.nodeOff + 16 * conclBv.toNat + 12 := by
     rw [bv64_add_toNat_eq (by rw [hrec]; change _ + 12 < _; omega), hrec]; rfl
   refine wp_let_mul_imm ?_; dsimp only; refine wp_let_add_var ?_; dsimp only
+  refine wp_rd32_at hRd32 hpbF hplen60
+    (by change (nodeOff + conclBv * 16#64).toNat + 4 ≤ _; rw [hrec]; omega) ?_; dsimp only
+  refine wp_let_add_imm_rd32 hRd32 hpbF hplen60
+    (by change (nodeOff + conclBv * 16#64 + 4#64).toNat + 4 ≤ _; rw [hr4]; omega) ?_; dsimp only
   refine wp_let_add_imm_rd32 hRd32 hpbF hplen60
     (by change (nodeOff + conclBv * 16#64 + 8#64).toNat + 4 ≤ _; rw [hr8]; omega) ?_; dsimp only
   refine wp_let_add_imm_rd32 hRd32 hpbF hplen60
     (by change (nodeOff + conclBv * 16#64 + 12#64).toNat + 4 ≤ _; rw [hr12]; omega) ?_; dsimp only
+  let ca0Bv := rd32Bv64 probBytes (nodeOff + conclBv * 16#64).toNat
+  let ca1Bv := rd32Bv64 probBytes (nodeOff + conclBv * 16#64 + 4#64).toNat
   let cw2Bv := rd32Bv64 probBytes (nodeOff + conclBv * 16#64 + 8#64).toNat
   let csidBv := rd32Bv64 probBytes (nodeOff + conclBv * 16#64 + 12#64).toNat
+  have hca0E : ca0Bv.toNat = nd.a0.toNat := by
+    dsimp only [ca0Bv]; rw [rd32Bv64_toNat, hrec, ← ha0W]
+  have hca1E : ca1Bv.toNat = nd.a1.toNat := by
+    dsimp only [ca1Bv]; rw [rd32Bv64_toNat, hr4, ← ha1W]
   have hcopE : (cw2Bv &&& 65535#64).toNat = nd.op.toNat :=
     rd32Bv64_u16_of_off (nodeOff + conclBv * 16#64 + 8#64) hr8 hopW
   have hcarE : (cw2Bv >>> (16 : Nat)).toNat = nd.ar.toUInt16.toNat :=
@@ -417,27 +457,42 @@ private theorem wp_drv_check_boolFalse {Γ : Env} {Q : Post [i64]} {X : XPost} {
   refine wp_let_lshr_imm (n := 16) rfl (by decide) ?_
   refine wp_let_cmp_eq_imm_split (fun har0 => ?_) (fun _ => by
     simp only [wp]; exact hJcont mF rfl)
+  refine wp_let_cmp_eq_imm_split (fun hca0z => ?_) (fun _ => by
+    simp only [wp]; exact hJcont mF rfl)
+  refine wp_let_cmp_eq_imm_split (fun hca1z => ?_) (fun _ => by
+    simp only [wp]; exact hJcont mF rfl)
   refine wp_let_mul_imm ?_; dsimp only; refine wp_let_add_var ?_; dsimp only
   refine wp_let_add_imm_rd32 hRd32 hpbF hplen60
     (by change (sortOff + csidBv * 16#64 + 4#64).toNat + 4 ≤ _; rw [hsk4]; omega) ?_; dsimp only
   refine wp_let_cmp_eq_imm_split (fun hsk0 => ?_) (fun _ => by
     simp only [wp]; exact hJcont mF rfl)
   simp only [wp]
-  refine hret1 fun M hM => ?_
+  refine hret1 fun M₀ hM₀ => ?_
   have hopEq : nd.op = NodeOp.boolFalse.toUInt16 := by
     have h := congrArg BitVec.toNat hopF; change (cw2Bv &&& 65535#64).toNat = 3 at h
     rw [hcopE] at h; exact u16_eq_of_toNat (by simpa [NodeOp.toUInt16] using h)
   have harEq : nd.ar = .inline0 := arity_eq_inline0 (by
     have h := congrArg BitVec.toNat har0; change (cw2Bv >>> (16 : Nat)).toNat = 0 at h; omega)
+  have ha0Eq : nd.a0 = 0 := by
+    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+    have h := congrArg BitVec.toNat hca0z; change ca0Bv.toNat = 0 at h
+    rw [hca0E] at h; exact h
+  have ha1Eq : nd.a1 = 0 := by
+    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+    have h := congrArg BitVec.toNat hca1z; change ca1Bv.toNat = 0 at h
+    rw [hca1E] at h; exact h
   have hbool : csr.kind = .bool := sortKind_eq_bool (by
     have h := congrArg BitVec.toNat hsk0
     change (rd32Bv64 probBytes (sortOff + csidBv * 16#64 + 4#64).toNat).toNat = 0 at h
     rw [rd32Bv64_toNat, hsk4, ← hcsrK] at h; exact h)
+  obtain ⟨M, hext, hlive⟩ := hfactsS M₀ hM₀
+  have hsc : activeScopesAt cert sIdx = [] := activeScopesAt_of_empty hrep
   obtain ⟨step', hstep', hconclM⟩ := hsound
   rw [hstepAt, Option.some.injEq] at hstep'; subst hstep'
-  have hhold := hconclM M hM (hfactsS M hM)
-  exact (evalBoolNode_boolFalse_iff M (defaultVarEnv M) (tid := step.hdr.concl)
-    (by rw [← hconclE]; exact hndAt) hopEq harEq
+  have hhold := hconclM M hext (by rw [hsc]; intro _ hmem; cases hmem)
+    (fun j hj hne _ => hlive j hj hne (by rw [hsc]; exact activeScopesHold_nil _ _ _))
+  exact (evalBoolNode_boolFalse_extendDag_iff M (defaultVarEnv M) (tid := step.hdr.concl)
+    (by rw [← hconclE]; exact hndAt) hopEq harEq ha0Eq ha1Eq
     (by rw [← hcsidE]; exact hcsrAt) hbool).mp hhold
 
 private theorem wp_drv_check_assume {Γ : Env} {Q : Post [i64]} {X : XPost} {mS1 : Mem 64}
@@ -531,7 +586,7 @@ private theorem wp_drv_check_assume {Γ : Env} {Q : Post [i64]} {X : XPost} {mS1
   refine wp_let_cmp_eq_split (fun haEqC => ?_) (fun _ => by
     simp only [wp]; exact hJa2 0#64 mS1 ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩)
   simp only [wp]
-  refine hJa2 1#64 mS1 ⟨rfl, Or.inr rfl, fun _ => ⟨step, hstepAt, fun M hM _ => ?_⟩⟩
+  refine hJa2 1#64 mS1 ⟨rfl, Or.inr rfl, fun _ => ⟨step, hstepAt, fun M hM _ _ => ?_⟩⟩
   have haAt := hpv.assert_get aidxBv.toNat haiLt
   have hmem : rd32Bs probBytes (prob.hdr.layout.assertOff + 4 * aidxBv.toNat) ∈
       prob.asserts.toList :=
@@ -559,7 +614,8 @@ private theorem wp_drv_dispatch_rest {Γ : Env} {Q : Post [i64]} {X : XPost} {mS
     (hmS1C : (CheckMem stS probBytes certBytes ftS sc0 [] ⋆ R) mS1)
     (hk : ∀ okBv mOk, (okBv = 0#64 ∨ okBv = 1#64) →
       (CheckMem stS probBytes certBytes ftS sc0 [] ⋆ R) mOk →
-      (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat) → wp Γ Q X (k (okBv, ())) mOk) :
+      (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat ∧
+        opcBv.toNat ≠ 3 ∧ opcBv.toNat ≠ 4) → wp Γ Q X (k (okBv, ())) mOk) :
     wp Γ Q X (.group (sig := [[i64]]) (fun _ => .cons k .nil) fun Jt =>
       .group (sig := [[]]) (fun _ => .cons (fun _ =>
         .group (sig := [[i64]])
@@ -628,7 +684,7 @@ private theorem wp_drv_dispatch_rest {Γ : Env} {Q : Post [i64]} {X : XPost} {mS
   let Pok : BitVec 64 → Mem 64 → Prop := fun okBv mOk =>
     (okBv = 0#64 ∨ okBv = 1#64) ∧
     (CheckMem stS probBytes certBytes ftS sc0 [] ⋆ R) mOk ∧
-    (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat)
+    (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat ∧ opcBv.toNat ≠ 3 ∧ opcBv.toNat ≠ 4)
   refine wp_join_grp1_bv (P := Pok) (fun okBv mOk ⟨h01, hm', hok⟩ => hk okBv mOk h01 hm' hok) ?_
   rintro Jt hJt
   refine wp_join_grp0_bv (P := fun m' => m' = mS1) (fun m' hm' => by
@@ -636,68 +692,73 @@ private theorem wp_drv_dispatch_rest {Γ : Env} {Q : Post [i64]} {X : XPost} {mS
     refine wp_join_grp1_bv (P := Pok)
       (fun okBv mOk h => by simp only [wp]; exact hJt okBv mOk h) ?_
     rintro Jcc hJcc
-    refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
+    refine wp_let_cmp_eq_imm_split (fun hopEq => ?_) (fun _ => ?_)
     · refine wp_sub_step_concl_at hCc
         ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
          rfl, hsiEq, hsLt, hinvS, hmS1C,
          fun rc m' h01 hm' hok => by
-           simp only [wp]; exact hJcc rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩
+           simp only [wp]
+           exact hJcc rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, by bv_omega, by bv_omega⟩⟩⟩
     · refine wp_join_grp1_bv (P := Pok)
         (fun okBv mOk h => by simp only [wp]; exact hJcc okBv mOk h) ?_
       rintro Jlfk hJlfk
-      refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
+      refine wp_let_cmp_eq_imm_split (fun hopEq => ?_) (fun _ => ?_)
       · refine wp_sub_step_concl_at hLfk
           ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
            rfl, hsiEq, hsLt, hinvS, hmS1C,
            fun rc m' h01 hm' hok => by
-             simp only [wp]; exact hJlfk rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩
+             simp only [wp]
+             exact hJlfk rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, by bv_omega, by bv_omega⟩⟩⟩
       · refine wp_join_grp1_bv (P := Pok)
           (fun okBv mOk h => by simp only [wp]; exact hJlfk okBv mOk h) ?_
         rintro Jbvp hJbvp
-        refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
+        refine wp_let_cmp_eq_imm_split (fun hopEq => ?_) (fun _ => ?_)
         · refine wp_sub_step_concl_at hBvp
             ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
              rfl, hsiEq, hsLt, hinvS, hmS1C,
              fun rc m' h01 hm' hok => by
-               simp only [wp]; exact hJbvp rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩
+               simp only [wp]
+               exact hJbvp rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, by bv_omega, by bv_omega⟩⟩⟩
         · refine wp_join_grp1_bv (P := Pok)
             (fun okBv mOk h => by simp only [wp]; exact hJbvp okBv mOk h) ?_
           rintro Jlia hJlia
-          refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
+          refine wp_let_cmp_eq_imm_split (fun hopEq => ?_) (fun _ => ?_)
           · refine wp_sub_step_concl_at hLia
               ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
                rfl, hsiEq, hsLt, hinvS, hmS1C,
                fun rc m' h01 hm' hok => by
-                 simp only [wp]; exact hJlia rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩
+                 simp only [wp]
+                 exact hJlia rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, by bv_omega, by bv_omega⟩⟩⟩
           · refine wp_join_grp1_bv (P := Pok)
               (fun okBv mOk h => by simp only [wp]; exact hJlia okBv mOk h) ?_
             rintro JdqOut hJdqOut
-            refine wp_join_grp0_bv (P := fun m'' => m'' = mS1) (fun m'' hm'' => by
-              subst m''
-              refine wp_sub_step_concl_at hDtQ
-                ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
-                 rfl, hsiEq, hsLt, hinvS, hmS1C,
-                 fun rc m' h01 hm' hok => by
-                   simp only [wp]
-                   exact hJdqOut rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩) ?_
+            refine wp_join_grp0_bv (P := fun m'' => m'' = mS1 ∧ opcBv.toNat ≠ 3 ∧ opcBv.toNat ≠ 4)
+              (fun m'' ⟨hm'', hne3, hne4⟩ => by
+                subst m''
+                refine wp_sub_step_concl_at hDtQ
+                  ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
+                   rfl, hsiEq, hsLt, hinvS, hmS1C,
+                   fun rc m' h01 hm' hok => by
+                     simp only [wp]
+                     exact hJdqOut rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, hne3, hne4⟩⟩⟩) ?_
             rintro Jdq hJdq
             refine wp_join_grp0_bv (P := fun m'' => m'' = mS1) (fun m'' hm'' => by
               subst m''
-              refine wp_let_cmp_uge_imm_split (fun _ => ?_) (fun _ => by
+              refine wp_let_cmp_uge_imm_split (fun hge => ?_) (fun _ => by
                 simp only [wp]
                 exact hJdqOut 0#64 mS1 ⟨Or.inl rfl, hmS1C, fun h => absurd h (by decide)⟩)
               refine wp_let_cmp_ule_imm_split (fun _ => by
-                simp only [wp]; exact hJdq mS1 rfl) (fun _ => by
+                simp only [wp]; exact hJdq mS1 ⟨rfl, by bv_omega, by bv_omega⟩) (fun _ => by
                 simp only [wp]
                 exact hJdqOut 0#64 mS1 ⟨Or.inl rfl, hmS1C, fun h => absurd h (by decide)⟩)) ?_
             rintro Jdt hJdt
-            refine wp_let_cmp_uge_imm_split (fun _ => ?_) (fun _ => by
+            refine wp_let_cmp_uge_imm_split (fun hge => ?_) (fun _ => by
               simp only [wp]; exact hJdt mS1 rfl)
             refine wp_let_cmp_ule_imm_split (fun _ => by
-              simp only [wp]; exact hJdq mS1 rfl) (fun _ => by
+              simp only [wp]; exact hJdq mS1 ⟨rfl, by bv_omega, by bv_omega⟩) (fun _ => by
               simp only [wp]; exact hJdt mS1 rfl)) ?_
   rintro JnotTsn hJnotTsn
-  refine wp_let_cmp_uge_imm_split (fun _ => ?_) (fun _ => by
+  refine wp_let_cmp_uge_imm_split (fun hge => ?_) (fun _ => by
     simp only [wp]; exact hJnotTsn mS1 rfl)
   refine wp_let_cmp_ule_imm_split (fun _ => ?_) (fun _ => by
     simp only [wp]; exact hJnotTsn mS1 rfl)
@@ -705,7 +766,8 @@ private theorem wp_drv_dispatch_rest {Γ : Env} {Q : Post [i64]} {X : XPost} {mS
     ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], R,
      rfl, hsiEq, hsLt, hinvS, hmS1C,
      fun rc m' h01 hm' hok => by
-       simp only [wp]; exact hJt rc m' ⟨h01, hm', fun h1 => (hok h1).2⟩⟩
+       simp only [wp]
+       exact hJt rc m' ⟨h01, hm', fun h1 => ⟨(hok h1).2, by bv_omega, by bv_omega⟩⟩⟩
 
 /-! ## 3. Main Theorem: `sundance_check_bytes_wp` -/
 
@@ -758,7 +820,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
       bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R) m2 := by
     rw [hst1P] at hm2; framecalc using hm2
   refine wp_let_cmp_eq_imm_ret0 (hret0 m2 (hcoll st2 m2 hm2')) fun hrcCNe => ?_
-  obtain ⟨cert, hcert, hcdag, _, _, _⟩ := hvcOk (h01C.resolve_left hrcCNe)
+  obtain ⟨cert, hcert, hcdag, hlift, _, _, _⟩ := hvcOk (h01C.resolve_left hrcCNe)
   have hpv := ProbWireView.of_decode hprob; have hcv := CertWireView.of_decode hcert
   have hplen60 := hpv.len_lt; have hplen64 := hpv.len_64; have hph := hpv.hdr_eq
   have hsoB := hpv.sort_bound; have hnoB := hpv.node_bound; have haoB := hpv.assert_bound
@@ -980,14 +1042,16 @@ theorem sundance_check_bytes_wp (Γ : Env)
       (fun (spBv, sBv, ()) mS =>
         sBv.toNat ≤ cert.steps.size ∧
         spBv.toNat = stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat ∧
+        replayScopesTo? cert sBv.toNat = some ([], []) ∧
         ∃ (ftS : List (BitVec 32)) (curPrev : BitVec 64),
-          ftS.length = cert.steps.size ∧ FactsSound prob ftS sBv.toNat ∧
+          ftS.length = cert.steps.size ∧ FactsSound prob cert ftS sBv.toNat ∧
           (CheckMem { stInit with curStep := curPrev } probBytes certBytes ftS sc0 [] ⋆ Pad ⋆ R) mS)
       (fun (_, sBv, ()) _ => cert.steps.size - sBv.toNat)
       (by rintro Js hJs; simp only [wp]
           exact hJs (0#64, 0#64, ()) ml
-            ⟨Nat.zero_le _, rfl, ftI, 0#64, hftIL, factsSound_zero prob ftI, hmI⟩) ?_
-    rintro Js ⟨spBv, sBv, ⟨⟩⟩ mS ⟨hsLe, hspEq, ftS, curPrev, hftSL, hfactsS, hmS⟩ ihS
+            ⟨Nat.zero_le _, rfl, replayScopesTo?_zero cert, ftI, 0#64, hftIL,
+             factsSound_zero hlift ftI, hmI⟩) ?_
+    rintro Js ⟨spBv, sBv, ⟨⟩⟩ mS ⟨hsLe, hspEq, hrep, ftS, curPrev, hftSL, hfactsS, hmS⟩ ihS
     try dsimp only [Blocks.get]
     have hret0S : Q (0#64, ()) mS := hret0 mS (hUnAll _ ftS sc0 [] mS hftSL hsc0L rfl
       rfl rfl rfl rfl rfl rfl rfl rfl hmS)
@@ -1009,7 +1073,8 @@ theorem sundance_check_bytes_wp (Γ : Env)
       unfold CheckMem; dsimp only [stS, stInit] at hmS1 ⊢; framecalc using hmS1
     have hinvS : CheckStateInv stS prob cert probBytes certBytes ftS sc0 [] :=
       ⟨hprob, hcert, hcdag, hpl, hcl, hprobFit, hcertFit, hworkFit, hnpnE, hnxE, hnsE, hmdE,
-       by omega, hftSL, hsc0L, rfl, rfl, hlaySc, hlayLm, hlaySub, hlayTot, hfactsS⟩
+       by omega, hftSL, hsc0L, rfl, rfl, hlaySc, hlayLm, hlaySub, hlayTot,
+       scopeStateInv_of_empty hrep, hfactsS⟩
     have hret0S1 : Q (0#64, ()) mS1 := hret0 mS1 (hUnAll stS ftS sc0 [] mS1 hftSL hsc0L rfl
       rfl rfl rfl rfl rfl rfl rfl rfl hmS1C)
     obtain ⟨step, hstepAt, hswEnd, hopcW, _, hconclW, hnpW, hnaW, _, hargSz, _, hargW, hnextW⟩ :=
@@ -1044,6 +1109,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
       (by change (soff + 8#64).toNat + 4 ≤ _; rw [hs8]; omega) ?_; dsimp only
     refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60
       (by change (soff + 12#64).toNat + 4 ≤ _; rw [hs12]; omega) ?_; dsimp only
+    have hopcE := rd32Bv64_u16_of_off soff (by rw [hsoffEq]; omega) hopcW
     have hconclE := rd32Bv64_u32_of_off (soff + 4#64) (by rw [hs4, hsoffEq]; omega) hconclW
     have hnpE := rd32Bv64_u32_of_off (soff + 8#64) (by rw [hs8, hsoffEq]; omega) hnpW
     have hnaE := rd32Bv64_u32_of_off (soff + 12#64) (by rw [hs12, hsoffEq]; omega) hnaW
@@ -1051,7 +1117,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
     generalize hgc : rd32Bv64 certBytes (soff + 4#64).toNat = conclBv
     generalize hgnp : rd32Bv64 certBytes (soff + 8#64).toNat = npBv
     generalize hgna : rd32Bv64 certBytes (soff + 12#64).toNat = naBv
-    rw [hgc] at hconclE; rw [hgnp] at hnpE; rw [hgna] at hnaE
+    rw [hgw0] at hopcE; rw [hgc] at hconclE; rw [hgnp] at hnpE; rw [hgna] at hnaE
     clear hgw0 hgc hgnp hgna
     refine wp_drv_next_pos ?_; dsimp only
     have hnextPosE : (spBv + 4#64 + npBv + naBv).toNat =
@@ -1063,7 +1129,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
     refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
     · refine wp_sub_step_concl_at hLrat
         ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], Pad ⋆ R,
-         rfl, rfl, hsLt, hinvS, by framecalc using hmS1C,
+         rfl, rfl, hsLt, activeScopesAt_of_empty hrep, hinvS, by framecalc using hmS1C,
          fun rc lm' mF h01 hlm' hmF hok => by
            simp only [wp]
            refine hQ rc mF h01 (hUnAll stS ftS sc0 lm' mF hftSL hsc0L (by simpa using hlm')
@@ -1075,13 +1141,17 @@ theorem sundance_check_bytes_wp (Γ : Env)
       refine wp_join_grp1_bv
         (P := fun okBv mOk => (okBv = 0#64 ∨ okBv = 1#64) ∧
           (CheckMem stS probBytes certBytes ftS sc0 [] ⋆ Pad ⋆ R) mOk ∧
-          (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat))
+          (okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat ∧
+            (w0Bv &&& 65535#64).toNat ≠ 3 ∧ (w0Bv &&& 65535#64).toNat ≠ 4))
         (fun okBv mOk ⟨hok01, hmOk, hokSound⟩ => by
           have hret0Ok : Q (0#64, ()) mOk := hret0 mOk (hUnAll stS ftS sc0 [] mOk hftSL hsc0L
             rfl rfl rfl rfl rfl rfl rfl rfl rfl hmOk)
           refine wp_let_cmp_eq_imm_ret0 hret0Ok fun hokNe0 => ?_
-          have hsound : StepConclSound prob cert ftS sBv.toNat :=
-            hokSound (hok01.resolve_left hokNe0)
+          obtain ⟨hsound, hne3, hne4⟩ := hokSound (hok01.resolve_left hokNe0)
+          have hrepNext : replayScopesTo? cert (sBv.toNat + 1) = some ([], []) := by
+            refine replayScopesTo?_step_nonScope hrep hstepAt ?_ ?_
+            · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
+            · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
           have hftMOk : (array (t := i32) (workPtr + 128#64) ftS ⋆
               (SundanceStateAt workPtr stS ⋆ bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆
                array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
@@ -1098,8 +1168,8 @@ theorem sundance_check_bytes_wp (Γ : Env)
           have hmFC : (CheckMem stS probBytes certBytes ftN sc0 [] ⋆ Pad ⋆ R) mF := by
             rw [htruncEq] at hmF; unfold CheckMem; dsimp only [stS, stInit]; framecalc using hmF
           have hftNL : ftN.length = cert.steps.size := by simp [ftN, hftSL]
-          have hfactsN : FactsSound prob ftN (sBv.toNat + 1) :=
-            factsSound_step (by omega) hfactsS hstepAt hsound
+          have hfactsN : FactsSound prob cert ftN (sBv.toNat + 1) :=
+            factsSound_step (by omega) hrep hfactsS hstepAt hsound
           have hpbF : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stS ⋆
               bytes certPtr certBytes ⋆ array (t := i32) (workPtr + 128#64) ftN ⋆
               array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
@@ -1107,19 +1177,19 @@ theorem sundance_check_bytes_wp (Γ : Env)
               region (workPtr + litMapOffBv) subWorkLenBv.toNat ⋆ Pad ⋆ R)) mF := by
             unfold CheckMem at hmFC; dsimp only [stS, stInit] at hmFC; framecalc using hmFC
           refine wp_drv_check_boolFalse hRd32 hprob hwf hnpnE hsoEq hnoEq hstepAt hconclE
-            hfactsS hsound hpbF
+            hrep hfactsS hsound hpbF
             (fun hunsat => hQ 1#64 mF (Or.inr rfl) (hUnAll stS ftN sc0 [] mF hftNL hsc0L rfl
               rfl rfl rfl rfl rfl rfl rfl rfl hmFC) fun _ => ⟨prob, hprob, hunsat⟩) ?_
           refine wp_let_add_imm_bv ?_; dsimp only; simp only [wp]
           have hs1 : (sBv + 1#64).toNat = sBv.toNat + 1 := bv64_toNat_add_one (by omega)
           exact ihS (spBv + 4#64 + npBv + naBv, sBv + 1#64, ()) mF
             (by dsimp only; rw [hs1]; omega)
-            ⟨by omega, by rw [hs1]; exact hnextPosE, ftN, sBv, hftNL,
+            ⟨by omega, by rw [hs1]; exact hnextPosE, by rw [hs1]; exact hrepNext, ftN, sBv, hftNL,
              by rw [hs1]; exact hfactsN, hmFC⟩) ?_
       -- Dispatch branches computing `(ok, mOk)`
       rintro Jok hJok
       -- 1. `SC_STEP_ASSUME`
-      refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
+      refine wp_let_cmp_eq_imm_split (fun hop1 => ?_) (fun _ => ?_)
       · have hpbS1 : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stS ⋆
             bytes certPtr certBytes ⋆ array (t := i32) (workPtr + 128#64) ftS ⋆
             array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
@@ -1128,7 +1198,8 @@ theorem sundance_check_bytes_wp (Γ : Env)
           unfold CheckMem at hmS1C; dsimp only [stS, stInit] at hmS1C; framecalc using hmS1C
         exact wp_drv_check_assume hRd32 hprob hcert haoEq hnAssertsE hstepAt hsoffEq hswEnd
           hconclE hnpE hnaE hpbS1 hcbS1 fun okBv h01 hok => by
-            simp only [wp]; exact hJok okBv mS1 ⟨h01, hmS1C, hok⟩
+            simp only [wp]
+            exact hJok okBv mS1 ⟨h01, hmS1C, fun h1 => ⟨hok h1, by bv_omega, by bv_omega⟩⟩
       · exact wp_drv_dispatch_rest (R := Pad ⋆ R) hTsn hDtQ hCc hLfk hBvp hLia rfl hsLt hinvS
           (by framecalc using hmS1C) fun okBv mOk h01 hmOk hok => by
             simp only [wp]; exact hJok okBv mOk ⟨h01, by framecalc using hmOk, hok⟩

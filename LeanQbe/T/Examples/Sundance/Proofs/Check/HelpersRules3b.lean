@@ -54,12 +54,12 @@ private def DtTestTidF (prob : SundanceProb) (concl isNeg : BitVec 64)
 
 private theorem ctor_term_of_spec {prob : SundanceProb} {nd : NodeRec} {cBv : BitVec 64}
     {target : Nat}
-    (hspec : ((nd.ar = .inline0 ∨ nd.ar = .symRef) ∧ nd.op = NodeOp.symRef.toUInt16 ∧
+    (hspec : (nd.ar = .symRef ∧ nd.op = NodeOp.symRef.toUInt16 ∧
         ∃ sr, prob.syms[nd.a0.toNat]? = some sr ∧ sr.kind ≠ .varSym ∧ cBv.toNat = nd.a0.toNat) ∨
       (nd.ar = .symApp ∧ nd.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ nd.a1.toNat ∧
         ∃ cid, prob.pool[nd.a0.toNat]? = some cid ∧ cBv.toNat = cid.toNat))
     (hEq : target = cBv.toNat) :
-    ((nd.ar = .inline0 ∨ nd.ar = .symRef) ∧ nd.op = NodeOp.symRef.toUInt16 ∧
+    (nd.ar = .symRef ∧ nd.op = NodeOp.symRef.toUInt16 ∧
       nd.a0.toNat = target ∧ ∃ sr, prob.syms[target]? = some sr ∧ sr.kind ≠ .varSym) ∨
     (nd.ar = .symApp ∧ nd.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ nd.a1.toNat ∧
       ∃ cid, prob.pool[nd.a0.toNat]? = some cid ∧ cid.toNat = target) := by

@@ -404,7 +404,7 @@ u64 sc_dt_term_ctor(u64 prob_ptr, u64 node_off, u64 pool_off, u64 tid) {
   u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
   u64 op = w2 & 0xFFFFULL;
   u64 ar = w2 >> 16ULL;
-  if ((ar == SC_AR_INLINE0 || ar == SC_AR_SYMREF) && op == SC_OP_SYMREF) {
+  if (ar == SC_AR_SYMREF && op == SC_OP_SYMREF) {
     u64 sym_off = sc_prob_section_off(prob_ptr, 1ULL);
     u64 sw1 = sc_rd32(prob_ptr, sym_off + a0 * 16ULL + 4ULL);
     if ((sw1 & 0xFFULL) != SC_SYM_VAR) { return a0; }
@@ -642,7 +642,8 @@ u64 sc_check_subst_iter(u64 state_ptr, u64 body_tid, u64 inst_tid,
   u64 pool_off = sc_prob_section_off(prob_ptr, 3ULL);
   u64 k = 0ULL;
   while (k < nv) {
-    u64 vk = sc_rd32(prob_ptr, pool_off + (bpo + k) * 4ULL);
+    u64 vtid = sc_rd32(prob_ptr, pool_off + (bpo + k) * 4ULL);
+    u64 vk = sc_rd32(prob_ptr, node_off + vtid * 16ULL);
     u64 tk = sc_rd32(cert_ptr, targs_off + k * 4ULL);
     if (tk >= st->n_prob_nodes) { return 0ULL; }
     u64 vret = sc_rd32(prob_ptr, sym_off + vk * 16ULL + 8ULL);
@@ -650,7 +651,8 @@ u64 sc_check_subst_iter(u64 state_ptr, u64 body_tid, u64 inst_tid,
     if (tsid != vret) { return 0ULL; }
     u64 j = 0ULL;
     while (j < k) {
-      if (sc_rd32(prob_ptr, pool_off + (bpo + j) * 4ULL) == vk) { return 0ULL; }
+      u64 jtid = sc_rd32(prob_ptr, pool_off + (bpo + j) * 4ULL);
+      if (sc_rd32(prob_ptr, node_off + jtid * 16ULL) == vk) { return 0ULL; }
       j = j + 1ULL;
     }
     k = k + 1ULL;
@@ -671,14 +673,15 @@ u64 sc_check_subst_iter(u64 state_ptr, u64 body_tid, u64 inst_tid,
     u64 uw2 = sc_rd32(prob_ptr, urec + 8ULL);
     u64 uop = uw2 & 0xFFFFULL;
     u64 uar = uw2 >> 16ULL;
-    if ((uar == SC_AR_INLINE0 || uar == SC_AR_SYMREF) && uop == SC_OP_SYMREF) {
+    if (uar == SC_AR_SYMREF && uop == SC_OP_SYMREF) {
       u64 usym = sc_rd32(prob_ptr, urec);
       u64 skind = sc_rd32(prob_ptr, sym_off + usym * 16ULL + 4ULL) & 0xFFULL;
       if (skind == SC_SYM_VAR) {
         u64 found = 0ULL;
         u64 idx = 0ULL;
         while (idx < nv) {
-          if (sc_rd32(prob_ptr, pool_off + (bpo + idx) * 4ULL) == usym) {
+          u64 btid = sc_rd32(prob_ptr, pool_off + (bpo + idx) * 4ULL);
+          if (sc_rd32(prob_ptr, node_off + btid * 16ULL) == usym) {
             u64 want = sc_rd32(cert_ptr, targs_off + idx * 4ULL);
             if (w != want) { return 0ULL; }
             found = 1ULL;

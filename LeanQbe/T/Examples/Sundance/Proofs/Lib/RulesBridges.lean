@@ -434,7 +434,8 @@ theorem decodeDtTableAux_step {ws : Array UInt32} {fuel pos : Nat} {acc : List D
 
 /-- When `dw ∈ prob.dts.toList` and `prob.sorts[dw.sortId.toNat]? = some sr` with `sr.kind = .dt`,
 its semantic `DtDecl` belongs to `probToDtDecls prob`. -/
-theorem mem_probToDtDecls_of_wire {prob : SundanceProb} {dw : DtDeclWire} {sr : SortRec}
+theorem mem_probToDtDecls_of_wire {prob : SundanceProb} (hdtWf : DtDeclsWf prob)
+    {dw : DtDeclWire} {sr : SortRec}
     (hdw : dw ∈ prob.dts.toList)
     (hsr : prob.sorts[dw.sortId.toNat]? = some sr) (hk : sr.kind = .dt) :
     let d : DtDecl := {
@@ -443,8 +444,9 @@ theorem mem_probToDtDecls_of_wire {prob : SundanceProb} {dw : DtDeclWire} {sr : 
         { ctorSym := cw.ctorSym.toNat, selSyms := cw.selSyms.toList.map UInt32.toNat }
     }
     d ∈ probToDtDecls prob := by
-  dsimp only [probToDtDecls]
-  rw [List.mem_filterMap]
+  unfold probToDtDecls probToDtDeclsRaw
+  unfold DtDeclsWf at hdtWf
+  simp only [hdtWf, ↓reduceIte, List.mem_filterMap]
   refine ⟨dw, hdw, ?_⟩
   rw [resolveSort_kind_dt hsr hk]
 
@@ -470,7 +472,7 @@ theorem evalBoolNode_dtTester_iff {prob : SundanceProb} (hwf : ProbDagWf prob)
   rw [har] at hbody
   obtain ⟨c0', hc0', sk0', hsk0', hcases⟩ := hbody
   have hbool : sr.kind = .bool := by
-    rcases hcases with ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, _, h1⟩
+    rcases hcases with ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, _, h1, _⟩
     · rw [hop] at ho; cases ho
     · rw [hop] at ho; cases ho
     · rw [hop] at ho; cases ho
@@ -502,7 +504,7 @@ theorem evalDagNode_dt_ctor_term {prob : SundanceProb} (hwf : ProbDagWf prob)
     (hn : prob.nodes[tid.toNat]? = some n)
     (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hdt : sr.kind = .dt)
     (hctor :
-      ((n.ar = .inline0 ∨ n.ar = .symRef) ∧ n.op = NodeOp.symRef.toUInt16 ∧ n.a0.toNat = csym ∧
+      (n.ar = .symRef ∧ n.op = NodeOp.symRef.toUInt16 ∧ n.a0.toNat = csym ∧
         ∃ sym, prob.syms[csym]? = some sym ∧ sym.kind ≠ .varSym) ∨
       (n.ar = .symApp ∧ n.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ n.a1.toNat ∧
         ∃ cid, prob.pool[n.a0.toNat]? = some cid ∧ cid.toNat = csym)) :
@@ -527,17 +529,9 @@ theorem evalDagNode_dt_ctor_term {prob : SundanceProb} (hwf : ProbDagWf prob)
   rw [hn, Option.some.injEq] at hn'; subst hn'
   rw [hsr, Option.some.injEq] at hsr'; subst hsr'
   rcases hctor with ⟨har, hop, ha0Eq, sym, hsym, hnv⟩ | ⟨har, hop, hge1, cid, hcid, hcidEq⟩
-  · have hsymInfo : sym.retSort = n.sortId ∧ sym.arity = 0 := by
-      rcases har with har | har
-      · rw [har] at hbody
-        rcases hbody with ⟨hbf, _⟩ | ⟨_, sym', hsym', hret', hka⟩
-        · rcases hbf with ho | ho <;> (rw [hop] at ho; cases ho)
-        · rw [ha0Eq, hsym, Option.some.injEq] at hsym'; subst hsym'
-          exact ⟨hret', hka.resolve_left hnv⟩
-      · rw [har] at hbody
-        obtain ⟨sym', hsym', hret', hka⟩ := hbody
-        rw [ha0Eq, hsym, Option.some.injEq] at hsym'; subst hsym'
-        exact ⟨hret', hka.resolve_left hnv⟩
+  · rw [har] at hbody
+    obtain ⟨_, ha1, sym', hsym', har0, hret'⟩ := hbody
+    rw [ha0Eq, hsym, Option.some.injEq] at hsym'; subst hsym'
     have hc : csym < (probToSig prob).funs.length := by
       simp only [probToSig, dagToSig, probToDag, List.length_map, Array.length_toList]
       cases Nat.lt_or_ge csym prob.syms.size with
@@ -549,27 +543,23 @@ theorem evalDagNode_dt_ctor_term {prob : SundanceProb} (hwf : ProbDagWf prob)
       have hltS : csym < prob.syms.size := by simpa [probToSig, dagToSig, probToDag] using hc
       rw [Array.getElem?_eq_getElem hltS, Option.some.injEq] at hsym; simp [hsym]
     have hargs : ((probToSig prob).funs.get ⟨csym, hc⟩).args = [] := by
-      rw [hfs]; simp [decodeSymFunSig, hsymInfo.2, resolveSortList]
+      rw [hfs]; simp [decodeSymFunSig, har0, resolveSortList]
     have hret : ((probToSig prob).funs.get ⟨csym, hc⟩).ret = .dt sr.a.toNat := by
-      rw [hfs]; simp [decodeSymFunSig, hsymInfo.1, hσ]
+      rw [hfs]; simp [decodeSymFunSig, hret', hσ]
     have hbeAux : ∀ (dom : List SmtSort) (hd : dom = []),
         @buildArgsVal? _ M dom [] = some (hd ▸ ArgsVal.nil) := by rintro _ rfl; rfl
     have hbe := hbeAux _ hargs
     have hvarF : (sym.kind == .varSym) = false := by
       cases hsk : sym.kind <;> first | exact (hnv hsk).elim | decide
-    refine ⟨hc, hret, hargs ▸ ArgsVal.nil, ?_, fun h => by
-      rcases har with h' | h' <;> simp [h'] at h⟩
-    rcases har with har | har
-    · conv => lhs; unfold evalDagNode
-      simp only [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, ha0Eq, hsym,
-        hvarF, Bool.false_eq_true, ↓reduceIte]
-      simp only [evalSymApply, hc, ↓reduceDIte, hbe]
-      rw [sigma_castSortVal_eq hret]
-    · conv => lhs; unfold evalDagNode
-      simp only [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, ha0Eq, hsym,
-        hvarF, Bool.false_eq_true, ↓reduceIte]
-      simp only [evalSymApply, hc, ↓reduceDIte, hbe]
-      rw [sigma_castSortVal_eq hret]
+    refine ⟨hc, hret, hargs ▸ ArgsVal.nil, ?_, fun h => by simp [har] at h⟩
+    conv => lhs; unfold evalDagNode
+    have hbadF : ((NodeOp.symRef != NodeOp.symRef) || (n.a1 != 0)) = false := by
+      simp [ha1]; decide
+    have hsrF : ((sym.arity != 0) || (sym.retSort != n.sortId)) = false := by simp [har0, hret']
+    simp only [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hbadF,
+      Bool.false_eq_true, ↓reduceIte, ha0Eq, hsym, hsrF, hvarF]
+    simp only [evalSymApply, hc, ↓reduceDIte, hbe]
+    rw [sigma_castSortVal_eq hret]
   · rw [har] at hbody
     obtain ⟨_, hpLe, symId, hsymIdP, sym, hsym, harEq, hretEq, hoffLe, hargCheck⟩ := hbody
     rw [hcid, Option.some.injEq] at hsymIdP; subst hsymIdP
@@ -630,7 +620,7 @@ theorem evalDagNode_dt_ctor_term {prob : SundanceProb} (hwf : ProbDagWf prob)
       simp [Array.getD_eq_getD_getElem?, hcid]
     refine ⟨hc, hret, args, ?_, fun _ => ⟨by rw [hfsArgs, hssLen]; omega, fun k hk => ?_⟩⟩
     · rw [evalDagNode_symApp (probToDag prob) M ρ hn
-        (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hge1]
+        (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hge1 hpLe]
       change evalSymApply M (prob.pool.getD n.a0.toNat 0).toNat argVals = _
       rw [hsymGetD]; simp only [evalSymApply, hc, ↓reduceDIte, hargs]
       rw [sigma_castSortVal_eq hret]
@@ -672,7 +662,7 @@ theorem dtSplit_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
   have hσxEq : σx = .dt sr.a.toNat := by
     have := resolveSort_kind_dt hsr hdt; rw [hσx, Option.some.injEq] at this; exact this
   subst hσxEq
-  have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdt
+  have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdt
   obtain ⟨cd, hcdMem, his⟩ := dtSplit_sound hdtAx hdMem x
   simp only [List.mem_map] at hcdMem
   obtain ⟨cw, hcwMem, rfl⟩ := hcdMem
@@ -702,13 +692,13 @@ theorem dtClash_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
     (hdw : dw ∈ prob.dts.toList) (hdsid : dw.sortId = n1.sortId)
     (hc1 : c1 ∈ dw.ctors.toList) (hc2 : c2 ∈ dw.ctors.toList) (hdiff : c1.ctorSym ≠ c2.ctorSym)
     (hterm1 :
-      ((n1.ar = .inline0 ∨ n1.ar = .symRef) ∧ n1.op = NodeOp.symRef.toUInt16 ∧
+      (n1.ar = .symRef ∧ n1.op = NodeOp.symRef.toUInt16 ∧
         n1.a0.toNat = c1.ctorSym.toNat ∧
         ∃ sym, prob.syms[c1.ctorSym.toNat]? = some sym ∧ sym.kind ≠ .varSym) ∨
       (n1.ar = .symApp ∧ n1.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ n1.a1.toNat ∧
         ∃ cid, prob.pool[n1.a0.toNat]? = some cid ∧ cid.toNat = c1.ctorSym.toNat))
     (hterm2 :
-      ((n2.ar = .inline0 ∨ n2.ar = .symRef) ∧ n2.op = NodeOp.symRef.toUInt16 ∧
+      (n2.ar = .symRef ∧ n2.op = NodeOp.symRef.toUInt16 ∧
         n2.a0.toNat = c2.ctorSym.toNat ∧
         ∃ sym, prob.syms[c2.ctorSym.toNat]? = some sym ∧ sym.kind ≠ .varSym) ∨
       (n2.ar = .symApp ∧ n2.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ n2.a1.toNat ∧
@@ -742,7 +732,7 @@ theorem dtClash_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
       evalBoolNode_eq_iff hwf htyp M ρ hne hoE haE, ht1, ht2, hev1, hev2]
   intro heq
   have hvEq := eq_of_heq (Sigma.mk.inj (Option.some.inj heq)).2
-  have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdt
+  have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdt
   have h1Mem : DtCtorDecl.mk c1.ctorSym.toNat (c1.selSyms.toList.map UInt32.toNat) ∈
       (dw.ctors.toList.map fun cw =>
         DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat)) :=
@@ -819,7 +809,7 @@ theorem dtInjective_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp 
     apply Or.inr
     rw [hev1, hev2] at heq
     have hvEq := eq_of_heq (Sigma.mk.inj (Option.some.inj heq)).2
-    have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdt
+    have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdt
     have hcMem : DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat) ∈
         (dw.ctors.toList.map fun cw =>
           DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat)) :=
@@ -963,7 +953,7 @@ theorem dtCollapseSel_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (hty
           (hdom ▸ ArgsVal.cons (castSortVal hretC (M.symApply ⟨cw.ctorSym.toNat, hcLt⟩ cArgs))
             ArgsVal.nil))⟩ := by
     rw [evalDagNode_symApp (probToDag prob) M ρ hnl
-      (by rw [hoL]; exact NodeOp.ofUInt16?_toUInt16 _) hσL haL (by omega)]
+      (by rw [hoL]; exact NodeOp.ofUInt16?_toUInt16 _) hσL haL (by omega) hpLeL]
     have hgd : ((probToDag prob).pool.getD nl.a0.toNat 0).toNat = selSym.toNat := by
       simp [probToDag, Array.getD_eq_getD_getElem?, hselP]
     have hexL' : ((probToDag prob).pool.extract (nl.a0.toNat + 1)
@@ -979,7 +969,7 @@ theorem dtCollapseSel_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (hty
     rw [sigma_castSortVal_eq hcod]
   -- Apply `StepSound.dtCollapseSelector_sound`!
   rw [evalBoolNode_eq_iff hwf htyp M ρ hne hoE haE, hlhs, hrhs, hevLhs, hevRhs]
-  have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdt
+  have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdt
   have hcMem : DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat) ∈
       (dw.ctors.toList.map fun cw =>
         DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat)) :=
@@ -1000,7 +990,7 @@ theorem dtCollapseTest_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (ht
     (hna : prob.nodes[argTid.toNat]? = some na)
     (hsr : prob.sorts[na.sortId.toNat]? = some sr) (hdt : sr.kind = .dt)
     (hterm :
-      ((na.ar = .inline0 ∨ na.ar = .symRef) ∧ na.op = NodeOp.symRef.toUInt16 ∧
+      (na.ar = .symRef ∧ na.op = NodeOp.symRef.toUInt16 ∧
         na.a0.toNat = gotC ∧ ∃ sym, prob.syms[gotC]? = some sym ∧ sym.kind ≠ .varSym) ∨
       (na.ar = .symApp ∧ na.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ na.a1.toNat ∧
         ∃ cid, prob.pool[na.a0.toNat]? = some cid ∧ cid.toNat = gotC))
@@ -1023,7 +1013,7 @@ theorem dtCollapseTest_of_check {prob : SundanceProb} (hwf : ProbDagWf prob) (ht
     exact dtCollapseTester_pos_sound M hcLt hret args
   · subst hc2Eq
     rw [evalBoolNode_not_iff hwf htyp M ρ hnc hoN haN, ha0N, hiff]
-    have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdt
+    have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdt
     have h1Mem : DtCtorDecl.mk c1.ctorSym.toNat (c1.selSyms.toList.map UInt32.toNat) ∈
         (dw.ctors.toList.map fun cw =>
           DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat)) :=
@@ -1080,7 +1070,7 @@ theorem dtDirectSubterm_of_check {prob : SundanceProb} (hwf : ProbDagWf prob)
   have hval : castSortVal harg (argsValGet args ⟨k - 1, by omega⟩) = xs :=
     hcastAux hevA.symm harg
   refine ⟨xs, castSortVal hret (M.symApply ⟨cw.ctorSym.toNat, hcLt⟩ args), hevS, hevP, ?_⟩
-  have hdMem := mem_probToDtDecls_of_wire hdw (by rwa [hdsid]) hdtP
+  have hdMem := mem_probToDtDecls_of_wire hwf.2.2.2 hdw (by rwa [hdsid]) hdtP
   have hcMem : DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat) ∈
       (dw.ctors.toList.map fun cw =>
         DtCtorDecl.mk cw.ctorSym.toNat (cw.selSyms.toList.map UInt32.toNat)) :=
@@ -1192,7 +1182,7 @@ theorem subst_step_var_bound {prob : SundanceProb} (htyp : ProbTyped prob)
     (hnd : ∀ i j (hi : i < vs.length) (hj : j < vs.length), i ≠ j → vs[i].1 ≠ vs[j].1)
     {u w : TermId} {nu : NodeRec} {sym : SymRec} {idx : Nat} (hidx : idx < vs.length)
     (hnu : prob.nodes[u.toNat]? = some nu) (hop : nu.op = NodeOp.symRef.toUInt16)
-    (har : nu.ar = .inline0 ∨ nu.ar = .symRef)
+    (har : nu.ar = .symRef)
     (hsym : prob.syms[nu.a0.toNat]? = some sym) (hvar : sym.kind = .varSym)
     (hvm : nu.a0.toNat = vs[idx].1)
     (hvs : resolveSort prob.sorts sym.retSort.toNat = some vs[idx].2)
@@ -1204,27 +1194,21 @@ theorem subst_step_var_bound {prob : SundanceProb} (htyp : ProbTyped prob)
     cases Nat.lt_or_ge u.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hnu; cases hnu
-  have hret : sym.retSort = nu.sortId := by
-    obtain ⟨nu', hnu', _, _, hbody⟩ := htyp.2 u.toNat hiU
-    rw [hnu, Option.some.injEq] at hnu'; subst hnu'
-    rcases har with har | har
-    · rw [har] at hbody
-      rcases hbody with ⟨hbf, _⟩ | ⟨_, sym', hsym', hret', _⟩
-      · rcases hbf with ho | ho <;> (rw [hop] at ho; cases ho)
-      · rw [hsym, Option.some.injEq] at hsym'; subst hsym'; exact hret'
-    · rw [har] at hbody
-      obtain ⟨sym', hsym', hret', _⟩ := hbody
-      rw [hsym, Option.some.injEq] at hsym'; subst hsym'; exact hret'
+  obtain ⟨nu', hnu', _, _, hbody⟩ := htyp.2 u.toNat hiU
+  rw [hnu, Option.some.injEq] at hnu'; subst hnu'
+  rw [har] at hbody
+  obtain ⟨_, ha1, sym', hsym', har0, hret⟩ := hbody
+  rw [hsym, Option.some.injEq] at hsym'; subst hsym'
   have hσ : resolveSort prob.sorts nu.sortId.toNat = some vs[idx].2 := by rwa [← hret]
   rw [hwVal]
   have hvarT : (sym.kind == .varSym) = true := by rw [hvar]; rfl
-  rcases har with har | har
-  · conv => lhs; unfold evalDagNode
-    simp only [probToDag, hnu, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hsym, hvarT, ↓reduceIte]
-    rw [hvm, varEnv_updateList_get vs args ρ hnd idx hidx]
-  · conv => lhs; unfold evalDagNode
-    simp only [probToDag, hnu, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hsym, hvarT, ↓reduceIte]
-    rw [hvm, varEnv_updateList_get vs args ρ hnd idx hidx]
+  have hbadF : ((NodeOp.symRef != NodeOp.symRef) || (nu.a1 != 0)) = false := by
+    simp [ha1]; decide
+  have hsrF : ((sym.arity != 0) || (sym.retSort != nu.sortId)) = false := by simp [har0, hret]
+  conv => lhs; unfold evalDagNode
+  simp only [probToDag, hnu, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hbadF,
+    Bool.false_eq_true, ↓reduceIte, hsym, hsrF, hvarT]
+  rw [hvm, varEnv_updateList_get vs args ρ hnd idx hidx]
 
 private theorem nodeOp_ofUInt16?_eq_toUInt16 {w : UInt16} {op : NodeOp}
     (h : NodeOp.ofUInt16? w = some op) : w = op.toUInt16 := by
@@ -1237,11 +1221,11 @@ theorem subst_step_same_leaf {prob : SundanceProb} (M : Model (probToSig prob)) 
     {vs : List (Nat × SmtSort)} {args : M.Args (vs.map Prod.snd)}
     {u : TermId} {nu : NodeRec} (hnu : prob.nodes[u.toNat]? = some nu)
     (hleaf :
-      ((nu.ar = .inline0 ∨ nu.ar = .symRef) ∧ nu.op = NodeOp.symRef.toUInt16 ∧
+      (nu.ar = .symRef ∧ nu.op = NodeOp.symRef.toUInt16 ∧
         (∀ p ∈ vs, p.1 ≠ nu.a0.toNat)) ∨
-      ((nu.ar = .inline0 ∨ nu.ar = .symRef) ∧ nu.op = NodeOp.symRef.toUInt16 ∧
+      (nu.ar = .symRef ∧ nu.op = NodeOp.symRef.toUInt16 ∧
         ∃ sym, prob.syms[nu.a0.toNat]? = some sym ∧ sym.kind ≠ .varSym) ∨
-      (nu.ar = .inline0 ∧ nu.op ≠ NodeOp.symRef.toUInt16) ∨
+      nu.ar = .inline0 ∨
       nu.ar = .literal) :
     evalDagNode (probToDag prob) M (ρ.updateList vs args) u.toNat =
       evalDagNode (probToDag prob) M ρ u.toNat := by
@@ -1255,37 +1239,34 @@ theorem subst_step_same_leaf {prob : SundanceProb} (M : Model (probToSig prob)) 
     | none => rfl
     | some resSort =>
       dsimp only
-      rcases hleaf with ⟨har, _, hnb⟩ | ⟨har, _, sym, hsym, hnv⟩ | ⟨har, hne⟩ | har
-      · rcases har with har | har <;> simp only [har]
-        · cases op <;> try rfl
-          cases hsr : prob.syms[nu.a0.toNat]? with
-          | none => rfl
-          | some sr =>
-            dsimp only
-            split
-            · rw [varEnv_updateList_not_mem vs args ρ nu.a0.toNat resSort hnb]
-            · rfl
+      rcases hleaf with ⟨har, _, hnb⟩ | ⟨har, _, sym, hsym, hnv⟩ | har | har
+      · simp only [har]
+        split
+        · rfl
         · cases hsr : prob.syms[nu.a0.toNat]? with
           | none => rfl
           | some sr =>
             dsimp only
             split
-            · rw [varEnv_updateList_not_mem vs args ρ nu.a0.toNat resSort hnb]
             · rfl
+            · split
+              · rw [varEnv_updateList_not_mem vs args ρ nu.a0.toNat resSort hnb]
+              · rfl
       · have hvarF : (sym.kind == .varSym) = false := by
           cases hsk : sym.kind <;> first | exact (hnv hsk).elim | decide
-        rcases har with har | har <;> simp only [har]
-        · cases op <;> try rfl
-          simp only [hsym, hvarF, Bool.false_eq_true, ↓reduceIte]
-        · simp only [hsym, hvarF, Bool.false_eq_true, ↓reduceIte]
+        simp only [har]
+        split
+        · rfl
+        · simp only [hsym]
+          split
+          · rfl
+          · simp only [hvarF, Bool.false_eq_true, ↓reduceIte]
       · simp only [har]
-        cases op <;> try rfl
-        exfalso; exact hne (nodeOp_ofUInt16?_eq_toUInt16 hop)
       · simp only [har]
 
 /-- Single worklist pop/push congruence for `inline1`, `inline2`, `symApp`, and non-quantifier
 `pooled` nodes in `sc_check_subst_iter`. -/
-theorem subst_step_compound {prob : SundanceProb} (hwf : ProbDagWf prob)
+theorem subst_step_compound {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
     (M : Model (probToSig prob)) (ρ ρ' : VarEnv M)
     {u w : TermId} {nu nw : NodeRec}
     (hnu : prob.nodes[u.toNat]? = some nu) (hnw : prob.nodes[w.toNat]? = some nw)
@@ -1346,11 +1327,33 @@ theorem subst_step_compound {prob : SundanceProb} (hwf : ProbDagWf prob)
       have hu1 : nu.a1.toNat < u.toNat := hchU _ (by simp [dagNodeChildIds, har])
       have hw0 : nw.a0.toNat < w.toNat := hchW _ (by simp [dagNodeChildIds, ← harEq, har])
       have hw1 : nw.a1.toNat < w.toNat := hchW _ (by simp [dagNodeChildIds, ← harEq, har])
-      rw [evalDagNode_inline2 (probToDag prob) M ρ' hnu hop hσ har hu0 hu1,
-          evalDagNode_inline2 (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) hw0 hw1, he0, he1]
+      have hnidx : isIndexedInline2Op op = false := by
+        obtain ⟨nu', hnu', _, _, hbodyU⟩ := htyp.2 u.toNat hiU
+        rw [hnu, Option.some.injEq] at hnu'; subst hnu'
+        rw [har] at hbodyU
+        obtain ⟨_, _, _, _, _, _, _, _, hcases⟩ := hbodyU
+        rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
+          ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
+        · rcases ho with ho | ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+        · rcases ho with ho | ho | ho <;>
+            (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+      rw [evalDagNode_inline2 (probToDag prob) M ρ' hnu hop hσ har hu0 hu1 hnidx,
+          evalDagNode_inline2 (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) hw0 hw1 hnidx,
+          he0, he1]
     · have ha1Nat : nu.a1.toNat = nw.a1.toNat := congrArg UInt32.toNat ha1Eq
-      rw [evalDagNode_symApp (probToDag prob) M ρ' hnu hop hσ har hge1,
-          evalDagNode_symApp (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) (ha1Eq ▸ hge1)]
+      rw [evalDagNode_symApp (probToDag prob) M ρ' hnu hop hσ har hge1 hpu,
+          evalDagNode_symApp (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) (ha1Eq ▸ hge1) hpw]
       dsimp only [probToDag]
       have hsymD : (prob.pool.getD nu.a0.toNat 0).toNat = (prob.pool.getD nw.a0.toNat 0).toNat := by
         simp [Array.getD_eq_getD_getElem?, hsymEq]
@@ -1386,62 +1389,82 @@ theorem subst_step_compound {prob : SundanceProb} (hwf : ProbDagWf prob)
         intro h; subst h; exact hnf (nodeOp_ofUInt16?_eq_toUInt16 hop)
       have hop2 : op ≠ .existsOp := by
         intro h; subst h; exact hne (nodeOp_ofUInt16?_eq_toUInt16 hop)
-      rw [evalDagNode_pooled_other (probToDag prob) M ρ' hnu hop hσ har hop1 hop2,
-          evalDagNode_pooled_other (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) hop1 hop2]
-      dsimp only [probToDag]
-      congr 1
-      apply List.ext_getElem (by simp; omega)
-      intro k hk1 hk2
-      have hkLt : k < nu.a1.toNat := by simp at hk1; omega
-      obtain ⟨cu, cw, hcu, hcw, hevEq⟩ := hall k hkLt
-      have hgu : (prob.pool.extract nu.a0.toNat (nu.a0.toNat + nu.a1.toNat)).toList[k]'(by
-          simp; omega) = cu := by
-        simp only [Array.getElem_toList, Array.getElem_extract]
-        rw [Array.getElem?_eq_getElem (by omega : nu.a0.toNat + k < prob.pool.size),
-          Option.some.injEq] at hcu; exact hcu
-      have hgw : (prob.pool.extract nw.a0.toNat (nw.a0.toNat + nw.a1.toNat)).toList[k]'(by
-          simp; omega) = cw := by
-        simp only [Array.getElem_toList, Array.getElem_extract]
-        rw [Array.getElem?_eq_getElem (by omega : nw.a0.toNat + k < prob.pool.size),
-          Option.some.injEq] at hcw; exact hcw
-      have hcuLt : cu.toNat < u.toNat := by
-        apply hchU cu.toNat
-        unfold dagNodeChildIds; rw [har, hop]
-        have hmem : ∀ (o : Option NodeOp), o ≠ some .forallOp → o ≠ some .existsOp →
-            cu.toNat ∈ (match o with
-              | some .forallOp | some .existsOp => if 0 < nu.a1.toNat then
-                  [((probToDag prob).pool.getD (nu.a0.toNat + nu.a1.toNat - 1) 0).toNat] else []
-              | _ => ((probToDag prob).pool.extract nu.a0.toNat
-                  (nu.a0.toNat + nu.a1.toNat)).toList.map UInt32.toNat) := by
-          intro o h1 h2
-          cases o with
-          | none => simp only [probToDag, List.mem_map]; exact ⟨cu, hgu ▸ List.getElem_mem _, rfl⟩
-          | some op' =>
-            cases op' <;> first
-              | exact (h1 rfl).elim
-              | exact (h2 rfl).elim
-              | (simp only [probToDag, List.mem_map]; exact ⟨cu, hgu ▸ List.getElem_mem _, rfl⟩)
-        exact hmem (some op) (by simp [hop1]) (by simp [hop2])
-      have hcwLt : cw.toNat < w.toNat := by
-        apply hchW cw.toNat
-        unfold dagNodeChildIds; rw [← harEq, har, hopW]
-        have hmem : ∀ (o : Option NodeOp), o ≠ some .forallOp → o ≠ some .existsOp →
-            cw.toNat ∈ (match o with
-              | some .forallOp | some .existsOp => if 0 < nw.a1.toNat then
-                  [((probToDag prob).pool.getD (nw.a0.toNat + nw.a1.toNat - 1) 0).toNat] else []
-              | _ => ((probToDag prob).pool.extract nw.a0.toNat
-                  (nw.a0.toNat + nw.a1.toNat)).toList.map UInt32.toNat) := by
-          intro o h1 h2
-          cases o with
-          | none => simp only [probToDag, List.mem_map]; exact ⟨cw, hgw ▸ List.getElem_mem _, rfl⟩
-          | some op' =>
-            cases op' <;> first
-              | exact (h1 rfl).elim
-              | exact (h2 rfl).elim
-              | (simp only [probToDag, List.mem_map]; exact ⟨cw, hgw ▸ List.getElem_mem _, rfl⟩)
-        exact hmem (some op) (by simp [hop1]) (by simp [hop2])
-      simp only [List.getElem_map, hgu, hgw, hcuLt, hcwLt, ↓reduceDIte]
-      exact hevEq
+      rw [evalDagNode_pooled_other (probToDag prob) M ρ' hnu hop hσ har hpu hop1 hop2,
+          evalDagNode_pooled_other (probToDag prob) M ρ hnw hopW hσW (harEq ▸ har) hpw hop1 hop2]
+      have hvalsEq :
+          (((probToDag prob).pool.extract nu.a0.toNat
+              (nu.a0.toNat + nu.a1.toNat)).toList.map fun cid =>
+            if _ : cid.toNat < u.toNat then evalDagNode (probToDag prob) M ρ' cid.toNat
+            else none) =
+          (((probToDag prob).pool.extract nw.a0.toNat
+              (nw.a0.toNat + nw.a1.toNat)).toList.map fun cid =>
+            if _ : cid.toNat < w.toNat then evalDagNode (probToDag prob) M ρ cid.toNat
+            else none) := by
+        dsimp only [probToDag]
+        apply List.ext_getElem (by simp; omega)
+        intro k hk1 hk2
+        have hkLt : k < nu.a1.toNat := by simp at hk1; omega
+        obtain ⟨cu, cw, hcu, hcw, hevEq⟩ := hall k hkLt
+        have hgu : (prob.pool.extract nu.a0.toNat (nu.a0.toNat + nu.a1.toNat)).toList[k]'(by
+            simp; omega) = cu := by
+          simp only [Array.getElem_toList, Array.getElem_extract]
+          rw [Array.getElem?_eq_getElem (by omega : nu.a0.toNat + k < prob.pool.size),
+            Option.some.injEq] at hcu; exact hcu
+        have hgw : (prob.pool.extract nw.a0.toNat (nw.a0.toNat + nw.a1.toNat)).toList[k]'(by
+            simp; omega) = cw := by
+          simp only [Array.getElem_toList, Array.getElem_extract]
+          rw [Array.getElem?_eq_getElem (by omega : nw.a0.toNat + k < prob.pool.size),
+            Option.some.injEq] at hcw; exact hcw
+        have hcuLt : cu.toNat < u.toNat := by
+          apply hchU cu.toNat
+          unfold dagNodeChildIds; rw [har]; simp only [probToDag, List.mem_map]
+          exact ⟨cu, hgu ▸ List.getElem_mem _, rfl⟩
+        have hcwLt : cw.toNat < w.toNat := by
+          apply hchW cw.toNat
+          unfold dagNodeChildIds; rw [← harEq, har]; simp only [probToDag, List.mem_map]
+          exact ⟨cw, hgw ▸ List.getElem_mem _, rfl⟩
+        simp only [List.getElem_map, hgu, hgw, hcuLt, hcwLt, ↓reduceDIte]
+        exact hevEq
+      rw [hvalsEq]
+      obtain ⟨nu', hnu', _, _, hbodyU⟩ := htyp.2 u.toNat hiU
+      rw [hnu, Option.some.injEq] at hnu'; subst hnu'
+      rw [har] at hbodyU
+      rcases hbodyU.2 with ⟨hq, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩
+      · rcases hq with ho | ho <;>
+          (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop;
+           first | exact (hop1 rfl).elim | exact (hop2 rfl).elim)
+      · rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop
+        unfold evalPooledOp
+        generalize
+          (((probToDag prob).pool.extract nw.a0.toNat
+              (nw.a0.toNat + nw.a1.toNat)).toList.map fun cid =>
+            if _ : cid.toNat < w.toNat then evalDagNode (probToDag prob) M ρ cid.toNat
+            else none) = vs
+        cases vs with
+        | nil => rfl
+        | cons a t1 =>
+          cases a with
+          | none => rfl
+          | some sa =>
+            rcases sa with ⟨σa, xa⟩
+            cases σa <;> try rfl
+            cases t1 with
+            | nil => rfl
+            | cons b t2 =>
+              cases b with
+              | none => rfl
+              | some sb =>
+                cases t2 with
+                | nil => rfl
+                | cons c t3 =>
+                  cases c with
+                  | none => rfl
+                  | some sc =>
+                    cases t3 <;> rfl
+      · rcases ho with ho | ho | ho <;>
+          (rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl)
+      · rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl
+      · rw [ho, NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hop; subst hop; rfl
 
 /-- `StepOp.instantiate` (`0x00C0`) soundness from substitution equality. -/
 theorem quant_instantiate_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
@@ -1453,7 +1476,7 @@ theorem quant_instantiate_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
     (hnNot : prob.nodes[nc.a0.toNat]? = some nNot) (hoN : nNot.op = NodeOp.not.toUInt16)
     (haN : nNot.ar = .inline1) (hqTid : nNot.a0 = qTid)
     (hnq : prob.nodes[qTid.toNat]? = some nq) (hoQ : nq.op = NodeOp.forallOp.toUInt16)
-    (haQ : nq.ar = .pooled) (hpos : 0 < nq.a1.toNat)
+    (haQ : nq.ar = .pooled) (hge2 : 2 ≤ nq.a1.toNat)
     (hbodyP : prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid)
     (hvs : decodeBinderVars (probToDag prob) nq.a0.toNat (nq.a1.toNat - 1) = some vs)
     (hsubst : evalDagNode (probToDag prob) M (ρ.updateList vs args) bodyTid.toNat =
@@ -1463,17 +1486,22 @@ theorem quant_instantiate_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
     cases Nat.lt_or_ge qTid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hnq; cases hnq
-  have hbodyLt : ((probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]?.getD 0).toNat <
-      qTid.toNat := by
-    have hmem : ((probToDag prob).pool.getD (nq.a0.toNat + nq.a1.toNat - 1) 0).toNat ∈
-        dagNodeChildIds (probToDag prob) nq := by
-      unfold dagNodeChildIds; rw [haQ, hoQ, NodeOp.ofUInt16?_toUInt16]; simp [hpos]
-    have hlt := (hwf.1.2 qTid.toNat hiQ nq hnq).2.2 _ hmem
-    have heq : nq.a0.toNat + (nq.a1.toNat - 1) = nq.a0.toNat + nq.a1.toNat - 1 := by omega
-    simpa [heq, Array.getD_eq_getD_getElem?] using hlt
   obtain ⟨nq', hnq', srQ, hsrQ, hbodyQ⟩ := htyp.2 qTid.toNat hiQ
   rw [hnq, Option.some.injEq] at hnq'; subst hnq'
   rw [haQ] at hbodyQ
+  have hpLeQ : nq.a0.toNat + nq.a1.toNat ≤ prob.pool.size := hbodyQ.1
+  have hbodyLt : ((probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]?.getD 0).toNat <
+      qTid.toNat := by
+    have hltP : nq.a0.toNat + (nq.a1.toNat - 1) < prob.pool.size := by omega
+    have hmem : bodyTid.toNat ∈ dagNodeChildIds (probToDag prob) nq := by
+      unfold dagNodeChildIds; rw [haQ]; simp only [probToDag, List.mem_map]
+      refine ⟨bodyTid, Array.mem_toList_iff.mpr ?_, rfl⟩
+      rw [Array.mem_iff_getElem]
+      refine ⟨nq.a1.toNat - 1, by simp [Array.size_extract]; omega, ?_⟩
+      simp only [Array.getElem_extract]
+      rw [Array.getElem?_eq_getElem hltP, Option.some.injEq] at hbodyP; exact hbodyP
+    have hlt := (hwf.1.2 qTid.toNat hiQ nq hnq).2.2 _ hmem
+    simpa [probToDag, hbodyP] using hlt
   have hboolQ : srQ.kind = .bool := by
     rcases hbodyQ.2 with ⟨_, _, hb, _⟩ | ⟨ho, _⟩ | ⟨_, hb, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩
     · exact hb
@@ -1486,7 +1514,7 @@ theorem quant_instantiate_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
       evalBoolNode_not_iff hwf htyp M ρ hnNot hoN haN, hqTid]
   unfold evalBoolNode
   rw [evalDagNode_forall (probToDag prob) M ρ hnq
-    (by rw [hoQ]; exact NodeOp.ofUInt16?_toUInt16 _) hσQ haQ hpos hbodyLt hvs]
+    (by rw [hoQ]; exact NodeOp.ofUInt16?_toUInt16 _) hσQ haQ hpLeQ hge2 hbodyLt hvs]
   have hbodyP' : (probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid := hbodyP
   rw [hbodyP']
   simp only [Option.getD_some]
@@ -1518,7 +1546,7 @@ theorem quant_exists_intro_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
     (hnNot : prob.nodes[nc.a0.toNat]? = some nNot) (hoN : nNot.op = NodeOp.not.toUInt16)
     (haN : nNot.ar = .inline1) (hinst : nNot.a0 = instTid)
     (hnq : prob.nodes[qTid.toNat]? = some nq) (hoQ : nq.op = NodeOp.existsOp.toUInt16)
-    (haQ : nq.ar = .pooled) (hpos : 0 < nq.a1.toNat)
+    (haQ : nq.ar = .pooled) (hge2 : 2 ≤ nq.a1.toNat)
     (hbodyP : prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid)
     (hvs : decodeBinderVars (probToDag prob) nq.a0.toNat (nq.a1.toNat - 1) = some vs)
     (hsubst : evalDagNode (probToDag prob) M (ρ.updateList vs args) bodyTid.toNat =
@@ -1528,17 +1556,22 @@ theorem quant_exists_intro_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
     cases Nat.lt_or_ge qTid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hnq; cases hnq
-  have hbodyLt : ((probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]?.getD 0).toNat <
-      qTid.toNat := by
-    have hmem : ((probToDag prob).pool.getD (nq.a0.toNat + nq.a1.toNat - 1) 0).toNat ∈
-        dagNodeChildIds (probToDag prob) nq := by
-      unfold dagNodeChildIds; rw [haQ, hoQ, NodeOp.ofUInt16?_toUInt16]; simp [hpos]
-    have hlt := (hwf.1.2 qTid.toNat hiQ nq hnq).2.2 _ hmem
-    have heq : nq.a0.toNat + (nq.a1.toNat - 1) = nq.a0.toNat + nq.a1.toNat - 1 := by omega
-    simpa [heq, Array.getD_eq_getD_getElem?] using hlt
   obtain ⟨nq', hnq', srQ, hsrQ, hbodyQ⟩ := htyp.2 qTid.toNat hiQ
   rw [hnq, Option.some.injEq] at hnq'; subst hnq'
   rw [haQ] at hbodyQ
+  have hpLeQ : nq.a0.toNat + nq.a1.toNat ≤ prob.pool.size := hbodyQ.1
+  have hbodyLt : ((probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]?.getD 0).toNat <
+      qTid.toNat := by
+    have hltP : nq.a0.toNat + (nq.a1.toNat - 1) < prob.pool.size := by omega
+    have hmem : bodyTid.toNat ∈ dagNodeChildIds (probToDag prob) nq := by
+      unfold dagNodeChildIds; rw [haQ]; simp only [probToDag, List.mem_map]
+      refine ⟨bodyTid, Array.mem_toList_iff.mpr ?_, rfl⟩
+      rw [Array.mem_iff_getElem]
+      refine ⟨nq.a1.toNat - 1, by simp [Array.size_extract]; omega, ?_⟩
+      simp only [Array.getElem_extract]
+      rw [Array.getElem?_eq_getElem hltP, Option.some.injEq] at hbodyP; exact hbodyP
+    have hlt := (hwf.1.2 qTid.toNat hiQ nq hnq).2.2 _ hmem
+    simpa [probToDag, hbodyP] using hlt
   have hboolQ : srQ.kind = .bool := by
     rcases hbodyQ.2 with ⟨_, _, hb, _⟩ | ⟨ho, _⟩ | ⟨_, hb, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩
     · exact hb
@@ -1551,7 +1584,7 @@ theorem quant_exists_intro_of_subst {prob : SundanceProb} (hwf : ProbDagWf prob)
       evalBoolNode_not_iff hwf htyp M ρ hnNot hoN haN, hinst]
   unfold evalBoolNode
   rw [evalDagNode_exists (probToDag prob) M ρ hnq
-    (by rw [hoQ]; exact NodeOp.ofUInt16?_toUInt16 _) hσQ haQ hpos hbodyLt hvs]
+    (by rw [hoQ]; exact NodeOp.ofUInt16?_toUInt16 _) hσQ haQ hpLeQ hge2 hbodyLt hvs]
   have hbodyP' : (probToDag prob).pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid := hbodyP
   rw [hbodyP']
   simp only [Option.getD_some]

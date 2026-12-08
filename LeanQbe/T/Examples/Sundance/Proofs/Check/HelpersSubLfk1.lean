@@ -153,13 +153,15 @@ theorem probTyped_lit_kind {prob : SundanceProb} (htyp : ProbTyped prob)
   rw [har] at hbody
   refine ⟨sr, hsr, ?_, ?_⟩
   · intro ho
-    rcases hbody with ⟨_, hi⟩ | ⟨hb, _⟩ | ⟨hr, _⟩
+    rcases hbody.2 with ⟨_, hi⟩ | ⟨_, hi, _⟩ | ⟨hb, _⟩ | ⟨hr, _, _⟩
+    · exact hi
     · exact hi
     · rcases ho with h | h <;> (rw [h] at hb; cases hb)
     · rcases ho with h | h <;> (rw [h] at hr; cases hr)
   · intro ho
-    rcases hbody with ⟨hi, _⟩ | ⟨hb, _⟩ | ⟨_, hr⟩
-    · rcases hi with h | h <;> (rw [ho] at h; cases h)
+    rcases hbody.2 with ⟨hp, _⟩ | ⟨hn, _, _⟩ | ⟨hb, _⟩ | ⟨_, hr, _⟩
+    · rw [ho] at hp; cases hp
+    · rw [ho] at hn; cases hn
     · rw [ho] at hb; cases hb
     · exact hr
 
@@ -214,7 +216,7 @@ theorem sc_lin_read_const_wp (Γ : Env)
       clear hg0 hg1 hg2
     fsteps_nogrp
     all_goals ftactic => try exact hret0
-    · -- arith_sort == 0 (Int): `.group` for `(op == 4 || op == 5)`
+    · -- arith_sort == 0 (Int): 0-limb zero OR 1-limb intPos/intNeg
       ftactic =>
         have has0 : arithSort = 0#64 := by assumption
         have harLit : nd.ar = .literal := by
@@ -223,96 +225,121 @@ theorem sc_lin_read_const_wp (Γ : Env)
             rw [← harE]; change (w2Bv >>> 16#64).toNat = 4; rw [h0]; rfl
           exact (arityCode_eq_of_u16_eq h1).2.2.2 rfl
         obtain ⟨sr, hsr, hsrInt, _⟩ := probTyped_lit_kind htyp htidLt hnd harLit
-        refine wp_join_grp_mem (fun _ =>
-          w2Bv &&& 65535#64 = 4#64 ∨ w2Bv &&& 65535#64 = 5#64) ?_ ?_
-      · ftactic => rintro _ hop45
-        fsteps_nogrp
-        all_goals ftactic => try exact hret0
-        ftactic =>
-          have ha1Eq : nd.a1.toNat = 1 := by bv_omega
-          have ha0Lt : nd.a0.toNat < prob.lits.size := by bv_omega
-          have hlO := bv64_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (by bv_omega)
-          refine wp_rd64_at hRd64 hm hplen60
-            (by change (litOff + a0Bv * 8#64).toNat + 8 ≤ _; rw [hlO]; omega) ?_
-          have hmagR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + a0Bv * 8#64)
-            (prob.hdr.layout.litOff + 8 * nd.a0.toNat) (by rw [hlO]; omega)
-          generalize hgm : rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = magBv
-          change rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = _ at hmagR
-          rw [hgm] at hmagR; clear hgm
-        fsteps_nogrp
-        all_goals ftactic => try exact hret0
-        ftactic => refine wp_ret_val_grp fun J hJ => ?_
+        refine wp_join_grp_mem (fun _ => True) ?_ ?_
+      · ftactic =>
+          rintro _ _
+          refine wp_join_grp_mem (fun _ =>
+            w2Bv &&& 65535#64 = 4#64 ∨ w2Bv &&& 65535#64 = 5#64) ?_ ?_
+        · ftactic => rintro _ hop45
+          fsteps_nogrp
+          all_goals ftactic => try exact hret0
+          ftactic =>
+            have ha1Eq : nd.a1.toNat = 1 := by bv_omega
+            have ha0Lt : nd.a0.toNat < prob.lits.size := by bv_omega
+            have hlO := bv64_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (by bv_omega)
+            refine wp_rd64_at hRd64 hm hplen60
+              (by change (litOff + a0Bv * 8#64).toNat + 8 ≤ _; rw [hlO]; omega) ?_
+            have hmagR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + a0Bv * 8#64)
+              (prob.hdr.layout.litOff + 8 * nd.a0.toNat) (by rw [hlO]; omega)
+            generalize hgm : rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = magBv
+            change rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = _ at hmagR
+            rw [hgm] at hmagR; clear hgm
+            refine wp_join_grp_mem (fun _ =>
+              w2Bv &&& 65535#64 = 5#64 → 0 < magBv.toNat) ?_ ?_
+          · ftactic => rintro _ hnegPos
+            fsteps_nogrp
+            all_goals ftactic => try exact hret0
+            ftactic => refine wp_ret_val_grp fun J hJ => ?_
+            fsteps_nogrp
+            · tactic =>
+                apply hQ; intro _
+                have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
+                have hsh : (magBv + 0x10000000#64).toNat = magBv.toNat + 0x10000000 := by
+                  rw [BitVec.toNat_add]; change (magBv.toNat + 0x10000000) % 2 ^ 64 = _; omega
+                have hu : ((1#64 ||| ((magBv + 0x10000000#64) <<< (1 : BitVec 64))) >>>
+                    (1 : BitVec 64)).toNat = magBv.toNat + 0x10000000 := by
+                  rw [lin_const_unpack (by omega), hsh]
+                have hopP : nd.op = NodeOp.intPos.toUInt16 :=
+                  u16_eq_of_toNat (by change nd.op.toNat = 4; bv_omega)
+                have hlit := hpv.lit_get nd.a0.toNat ha0Lt
+                have hmagN : (rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat)).toNat =
+                    magBv.toNat := by
+                  have := congrArg BitVec.toNat hmagR; simpa using this.symm
+                dsimp only
+                refine ⟨by change -268435456 < (((1#64 ||| ((magBv + 0x10000000#64) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
+                  by change (((1#64 ||| ((magBv + 0x10000000#64) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
+                     rw [hu]; omega,
+                  by change ((1#64 ||| ((magBv + 0x10000000#64) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
+                  fun M ρ => ?_⟩
+                split
+                · rw [(evalIntNode_lit M ρ hnd harLit ha1Eq hsr (hsrInt (Or.inl hopP)) hlit).1 hopP,
+                    hmagN]
+                  change (magBv.toNat : Int) = (((1#64 ||| ((magBv + 0x10000000#64) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456
+                  rw [hu]; omega
+                · exact absurd has0 (by assumption)
+            · tactic =>
+                apply hQ; intro _
+                have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
+                have hsh : (0x10000000#64 - magBv).toNat = 0x10000000 - magBv.toNat := by
+                  rw [BitVec.toNat_sub]; change (2 ^ 64 - magBv.toNat + 0x10000000) % 2 ^ 64 = _
+                  omega
+                have hu : ((1#64 ||| ((0x10000000#64 - magBv) <<< (1 : BitVec 64))) >>>
+                    (1 : BitVec 64)).toNat = 0x10000000 - magBv.toNat := by
+                  rw [lin_const_unpack (by omega), hsh]
+                have h5 : w2Bv &&& 65535#64 = 5#64 :=
+                  hop45.resolve_left (by assumption)
+                have hmagPos : 0 < magBv.toNat := hnegPos h5
+                have hopN : nd.op = NodeOp.intNeg.toUInt16 :=
+                  u16_eq_of_toNat (by change nd.op.toNat = 5; rw [← hopE, h5]; rfl)
+                have hlit := hpv.lit_get nd.a0.toNat ha0Lt
+                have hmagN : (rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat)).toNat =
+                    magBv.toNat := by
+                  have := congrArg BitVec.toNat hmagR; simpa using this.symm
+                dsimp only
+                refine ⟨by change -268435456 < (((1#64 ||| ((0x10000000#64 - magBv) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
+                  by change (((1#64 ||| ((0x10000000#64 - magBv) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
+                     rw [hu]; omega,
+                  by change ((1#64 ||| ((0x10000000#64 - magBv) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
+                  fun M ρ => ?_⟩
+                split
+                · rw [(evalIntNode_lit M ρ hnd harLit ha1Eq hsr (hsrInt (Or.inr hopN)) hlit).2 hopN
+                    (by omega), hmagN]
+                  change -(magBv.toNat : Int) = (((1#64 ||| ((0x10000000#64 - magBv) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456
+                  rw [hu]; omega
+                · exact absurd has0 (by assumption)
+          · ftactic => rintro Jnz hJnz
+            fsteps_nogrp
+            · tactic => exact hret0
+            · tactic => intro _; bv_omega
+            · tactic => intro h5; exact absurd h5 (by assumption)
+        · ftactic => rintro Jp hJp
+          fsteps_nogrp
+          all_goals ftactic => try exact hret0
+          · tactic => exact Or.inl (by assumption)
+          · tactic => exact Or.inr (by assumption)
+      · ftactic => rintro J0 hJ0
         fsteps_nogrp
         · tactic =>
             apply hQ; intro _
-            have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
-            have hsh : (magBv + 0x10000000#64).toNat = magBv.toNat + 0x10000000 := by
-              rw [BitVec.toNat_add]; change (magBv.toNat + 0x10000000) % 2 ^ 64 = _; omega
-            have hu : ((1#64 ||| ((magBv + 0x10000000#64) <<< (1 : BitVec 64))) >>>
-                (1 : BitVec 64)).toNat = magBv.toNat + 0x10000000 := by
-              rw [lin_const_unpack (by omega), hsh]
             have hopP : nd.op = NodeOp.intPos.toUInt16 :=
               u16_eq_of_toNat (by change nd.op.toNat = 4; bv_omega)
-            have hlit := hpv.lit_get nd.a0.toNat ha0Lt
-            have hmagN : (rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat)).toNat =
-                magBv.toNat := by
-              have := congrArg BitVec.toNat hmagR; simpa using this.symm
-            change -268435456 < ((_ : Nat) : Int) - 268435456 ∧ _
-            dsimp only
-            refine ⟨by change -268435456 < (((1#64 ||| ((magBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
-              by change (((1#64 ||| ((magBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
-                 rw [hu]; omega,
-              by change ((1#64 ||| ((magBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
-              fun M ρ => ?_⟩
+            have ha1Z : nd.a1.toNat = 0 := by bv_omega
+            have ha0Le : nd.a0.toNat ≤ prob.lits.size := by bv_omega
+            refine ⟨by decide, by decide, by decide, fun M ρ => ?_⟩
             split
-            · rw [(evalIntNode_lit M ρ hnd harLit ha1Eq hsr (hsrInt (Or.inl hopP)) hlit).1 hopP,
-                hmagN]
-              change (magBv.toNat : Int) = (((1#64 ||| ((magBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456
-              rw [hu]; omega
+            · rw [evalIntNode_lit_zero M ρ hnd hopP harLit ha1Z ha0Le hsr (hsrInt (Or.inl hopP))]
+              rfl
             · exact absurd has0 (by assumption)
-        · tactic =>
-            apply hQ; intro _
-            have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
-            have hsh : (0x10000000#64 - magBv).toNat = 0x10000000 - magBv.toNat := by
-              rw [BitVec.toNat_sub]; change (2 ^ 64 - magBv.toNat + 0x10000000) % 2 ^ 64 = _
-              omega
-            have hu : ((1#64 ||| ((0x10000000#64 - magBv) <<< (1 : BitVec 64))) >>>
-                (1 : BitVec 64)).toNat = 0x10000000 - magBv.toNat := by
-              rw [lin_const_unpack (by omega), hsh]
-            have h5 : w2Bv &&& 65535#64 = 5#64 :=
-              hop45.resolve_left (by assumption)
-            have hopN : nd.op = NodeOp.intNeg.toUInt16 :=
-              u16_eq_of_toNat (by change nd.op.toNat = 5; rw [← hopE, h5]; rfl)
-            have hlit := hpv.lit_get nd.a0.toNat ha0Lt
-            have hmagN : (rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat)).toNat =
-                magBv.toNat := by
-              have := congrArg BitVec.toNat hmagR; simpa using this.symm
-            dsimp only
-            refine ⟨by change -268435456 < (((1#64 ||| ((0x10000000#64 - magBv) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
-              by change (((1#64 ||| ((0x10000000#64 - magBv) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
-                 rw [hu]; omega,
-              by change ((1#64 ||| ((0x10000000#64 - magBv) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
-              fun M ρ => ?_⟩
-            split
-            · rw [(evalIntNode_lit M ρ hnd harLit ha1Eq hsr (hsrInt (Or.inr hopN)) hlit).2 hopN,
-                hmagN]
-              change -(magBv.toNat : Int) = (((1#64 ||| ((0x10000000#64 - magBv) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456
-              rw [hu]; omega
-            · exact absurd has0 (by assumption)
-      · ftactic => rintro Jp hJp
-        fsteps_nogrp
-        all_goals ftactic => try exact hret0
-        · tactic => exact Or.inl (by assumption)
-        · tactic => exact Or.inr (by assumption)
-    · -- arith_sort != 0 (Real): `.group` for `(a1 == 1 || a1 == 2)`
+        all_goals tactic => exact trivial
+    · -- arith_sort != 0 (Real): 0-limb zero OR canonical 3-limb `[2|3, mag, 1]`
       ftactic =>
         have hasNe : arithSort ≠ 0#64 := by assumption
         have harLit : nd.ar = .literal := by
@@ -321,89 +348,156 @@ theorem sc_lin_read_const_wp (Γ : Env)
             rw [← harE]; change (w2Bv >>> 16#64).toNat = 4; rw [h0]; rfl
           exact (arityCode_eq_of_u16_eq h1).2.2.2 rfl
         obtain ⟨sr, hsr, _, hsrReal⟩ := probTyped_lit_kind htyp htidLt hnd harLit
-        have hopR : nd.op = NodeOp.realLit.toUInt16 :=
-          u16_eq_of_toNat (by change nd.op.toNat = 62; bv_omega)
-        refine wp_join_grp_mem (fun _ => nd.a1.toNat = 1 ∨ nd.a1.toNat = 2) ?_ ?_
-      · ftactic => rintro _ ha12
+        refine wp_join_grp_mem (fun _ => True) ?_ ?_
+      · ftactic => rintro _ _
         fsteps_nogrp
         all_goals ftactic => try exact hret0
         ftactic =>
-          have ha0Lt32 : nd.a0.toNat < 2 ^ 32 := nd.a0.toNat_lt
-          have ha01Le : nd.a0.toNat + nd.a1.toNat ≤ prob.lits.size := by bv_omega
-          refine wp_join_grp_mem (fun _ =>
-            nd.a1.toNat = 1 ∨ (nd.a1.toNat = 2 ∧ prob.lits[nd.a0.toNat + 1]? = some 1)) ?_ ?_
-        · ftactic => rintro _ hcnt
-          fsteps_nogrp
-          ftactic =>
-            have hl0O := bv64_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (by bv_omega)
-            refine wp_rd64_at hRd64 hm hplen60
-              (by change (litOff + a0Bv * 8#64).toNat + 8 ≤ _; rw [hl0O]; omega) ?_
-            have hnumR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + a0Bv * 8#64)
-              (prob.hdr.layout.litOff + 8 * nd.a0.toNat) (by rw [hl0O]; omega)
-            generalize hgn : rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = numBv
-            change rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = _ at hnumR
-            rw [hgn] at hnumR; clear hgn
+          have hopR : nd.op = NodeOp.realLit.toUInt16 :=
+            u16_eq_of_toNat (by change nd.op.toNat = 62; bv_omega)
+          have ha1Eq : nd.a1.toNat = 3 := by bv_omega
+          have ha0Le : nd.a0.toNat + 3 ≤ prob.lits.size := by bv_omega
+          have hl0O := bv64_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (by bv_omega)
+          have hl1O := bv64_add_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (k := 1#64)
+            (by bv_omega)
+          have hl2O := bv64_add_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (k := 2#64)
+            (by bv_omega)
+          refine wp_rd64_at hRd64 hm hplen60
+            (by change (litOff + a0Bv * 8#64).toNat + 8 ≤ _; rw [hl0O]; omega) ?_
+        fsteps_nogrp
+        ftactic =>
+          refine wp_rd64_at hRd64 hm hplen60
+            (by change (litOff + (a0Bv + 1#64) * 8#64).toNat + 8 ≤ _
+                rw [hl1O]; change _ + 8 * (_ + 1) + 8 ≤ _; omega) ?_
+        fsteps_nogrp
+        ftactic =>
+          refine wp_rd64_at hRd64 hm hplen60
+            (by change (litOff + (a0Bv + 2#64) * 8#64).toNat + 8 ≤ _
+                rw [hl2O]; change _ + 8 * (_ + 2) + 8 ≤ _; omega) ?_
+          have hhdrR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + a0Bv * 8#64)
+            (prob.hdr.layout.litOff + 8 * nd.a0.toNat) (by rw [hl0O]; omega)
+          have hmagR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + (a0Bv + 1#64) * 8#64)
+            (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 1))
+            (by rw [hl1O]; change _ + 8 * (_ + 1) = _; omega)
+          have hdenR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + (a0Bv + 2#64) * 8#64)
+            (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 2))
+            (by rw [hl2O]; change _ + 8 * (_ + 2) = _; omega)
+          generalize ghdr : rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = hdrBv
+          generalize gmag : rd64Bv64 probBytes (litOff + (a0Bv + 1) * 8).toNat = magBv
+          generalize gden : rd64Bv64 probBytes (litOff + (a0Bv + 2) * 8).toNat = denBv
+          change rd64Bv64 probBytes (litOff + a0Bv * 8).toNat = _ at hhdrR
+          change rd64Bv64 probBytes (litOff + (a0Bv + 1) * 8).toNat = _ at hmagR
+          change rd64Bv64 probBytes (litOff + (a0Bv + 2) * 8).toNat = _ at hdenR
+          rw [ghdr] at hhdrR; rw [gmag] at hmagR; rw [gden] at hdenR
+          clear ghdr gmag gden
+          refine wp_join_grp_mem (fun _ => hdrBv = 2#64 ∨ hdrBv = 3#64) ?_ ?_
+        · ftactic => rintro _ hhdr23
           fsteps_nogrp
           all_goals ftactic => try exact hret0
-          tactic =>
+          ftactic => refine wp_ret_val_grp fun J hJ => ?_
+          fsteps_nogrp
+          · tactic =>
+              apply hQ; intro _
+              have hmagPos : 0 < magBv.toNat := by bv_omega
+              have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
+              have hsh : (magBv + 0x10000000#64).toNat = magBv.toNat + 0x10000000 := by
+                rw [BitVec.toNat_add]; change (magBv.toNat + 0x10000000) % 2 ^ 64 = _; omega
+              have hu : ((1#64 ||| ((magBv + 0x10000000#64) <<< (1 : BitVec 64))) >>>
+                  (1 : BitVec 64)).toNat = magBv.toNat + 0x10000000 := by
+                rw [lin_const_unpack (by omega), hsh]
+              have hl0 := hpv.lit_get nd.a0.toNat (by omega)
+              have hl1 := hpv.lit_get (nd.a0.toNat + 1) (by omega)
+              have hl2 := hpv.lit_get (nd.a0.toNat + 2) (by omega)
+              have hhdr2 : rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat) = 2 := by
+                have h2 : hdrBv = 2#64 := by bv_omega
+                apply UInt64.eq_of_toBitVec_eq; rw [← hhdrR, h2]; rfl
+              have hden1 : rd64Bs probBytes
+                  (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 2)) = 1 := by
+                have hd1 : denBv = 1#64 := by bv_omega
+                apply UInt64.eq_of_toBitVec_eq; rw [← hdenR, hd1]; rfl
+              have hmagN : (rd64Bs probBytes
+                  (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 1))).toNat =
+                  magBv.toNat := by
+                have := congrArg BitVec.toNat hmagR; simpa using this.symm
+              rw [hhdr2] at hl0; rw [hden1] at hl2
+              dsimp only
+              refine ⟨by change -268435456 < (((1#64 ||| ((magBv + 0x10000000#64) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
+                by change (((1#64 ||| ((magBv + 0x10000000#64) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
+                   rw [hu]; omega,
+                by change ((1#64 ||| ((magBv + 0x10000000#64) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
+                fun M ρ => ?_⟩
+              split
+              · exact absurd (by assumption) hasNe
+              · rw [evalRealNode_lit_canon3 M ρ hnd hopR harLit ha1Eq hsr (hsrReal hopR) hl0 hl1 hl2
+                  (Or.inl rfl) (by omega), hmagN]
+                change RealField.ofInt (if (2 : UInt64) = 3 then _ else (magBv.toNat : Int)) =
+                  RealField.ofInt ((((1#64 ||| ((magBv + 0x10000000#64) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456)
+                rw [hu]; simp
+          · tactic =>
+              apply hQ; intro _
+              have hmagPos : 0 < magBv.toNat := by bv_omega
+              have hmagLt : magBv.toNat < 0x10000000 := by bv_omega
+              have hsh : (0x10000000#64 - magBv).toNat = 0x10000000 - magBv.toNat := by
+                rw [BitVec.toNat_sub]
+                change (2 ^ 64 - magBv.toNat + 0x10000000) % 2 ^ 64 = _; omega
+              have hu : ((1#64 ||| ((0x10000000#64 - magBv) <<< (1 : BitVec 64))) >>>
+                  (1 : BitVec 64)).toNat = 0x10000000 - magBv.toNat := by
+                rw [lin_const_unpack (by omega), hsh]
+              have h3 : hdrBv = 3#64 := hhdr23.resolve_left (by assumption)
+              have hl0 := hpv.lit_get nd.a0.toNat (by omega)
+              have hl1 := hpv.lit_get (nd.a0.toNat + 1) (by omega)
+              have hl2 := hpv.lit_get (nd.a0.toNat + 2) (by omega)
+              have hhdr3 : rd64Bs probBytes (prob.hdr.layout.litOff + 8 * nd.a0.toNat) = 3 := by
+                apply UInt64.eq_of_toBitVec_eq; rw [← hhdrR, h3]; rfl
+              have hden1 : rd64Bs probBytes
+                  (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 2)) = 1 := by
+                have hd1 : denBv = 1#64 := by bv_omega
+                apply UInt64.eq_of_toBitVec_eq; rw [← hdenR, hd1]; rfl
+              have hmagN : (rd64Bs probBytes
+                  (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 1))).toNat =
+                  magBv.toNat := by
+                have := congrArg BitVec.toNat hmagR; simpa using this.symm
+              rw [hhdr3] at hl0; rw [hden1] at hl2
+              dsimp only
+              refine ⟨by change -268435456 < (((1#64 ||| ((0x10000000#64 - magBv) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
+                by change (((1#64 ||| ((0x10000000#64 - magBv) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
+                   rw [hu]; omega,
+                by change ((1#64 ||| ((0x10000000#64 - magBv) <<<
+                  (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
+                fun M ρ => ?_⟩
+              split
+              · exact absurd (by assumption) hasNe
+              · rw [evalRealNode_lit_canon3 M ρ hnd hopR harLit ha1Eq hsr (hsrReal hopR) hl0 hl1 hl2
+                  (Or.inr rfl) (by omega), hmagN]
+                change RealField.ofInt (if (3 : UInt64) = 3 then -(magBv.toNat : Int) else _) =
+                  RealField.ofInt ((((1#64 ||| ((0x10000000#64 - magBv) <<<
+                    (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456)
+                apply congrArg RealField.ofInt; rw [hu]; simp; omega
+        · ftactic => rintro Jh hJh
+          fsteps_nogrp
+          · tactic => exact hret0
+          · tactic => exact Or.inr (by assumption)
+          · tactic => exact Or.inl (by assumption)
+      · ftactic => rintro Jr0 hJr0
+        fsteps_nogrp
+        · tactic =>
             apply hQ; intro _
-            have hlo : -0x10000000 < numBv.toInt :=
-              bv64_toInt_gt_neg_of_sle_false (by assumption)
-            have hhi : numBv.toInt < 0x10000000 :=
-              bv64_toInt_lt_pos_of_sle_false (by assumption)
-            obtain ⟨hshLt, hshInt⟩ := bv64_signed_shift_off hlo hhi
-            have hu : ((1#64 ||| ((numBv + 0x10000000#64) <<< (1 : BitVec 64))) >>>
-                (1 : BitVec 64)).toNat = (numBv + 0x10000000#64).toNat :=
-              lin_const_unpack hshLt
-            have hl0 := hpv.lit_get nd.a0.toNat (by omega)
-            dsimp only
-            refine ⟨by change -268435456 < (((1#64 ||| ((numBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456; rw [hu]; omega,
-              by change (((1#64 ||| ((numBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) - 268435456 < 268435456
-                 rw [hu]; omega,
-              by change ((1#64 ||| ((numBv + 0x10000000#64) <<<
-                (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat < 536870912; rw [hu]; omega,
-              fun M ρ => ?_⟩
+            have hopR : nd.op = NodeOp.realLit.toUInt16 :=
+              u16_eq_of_toNat (by change nd.op.toNat = 62; bv_omega)
+            have ha1Z : nd.a1.toNat = 0 := by bv_omega
+            have ha0Le : nd.a0.toNat ≤ prob.lits.size := by bv_omega
+            refine ⟨by decide, by decide, by decide, fun M ρ => ?_⟩
             split
             · exact absurd (by assumption) hasNe
-            · rw [evalRealNode_lit_int M ρ hnd hopR harLit hsr (hsrReal hopR) hl0 hcnt, ← hnumR]
-              change RealField.ofInt numBv.toInt = RealField.ofInt ((((1#64 |||
-                ((numBv + 0x10000000#64) <<< (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat : Int) -
-                268435456)
-              rw [hu, hshInt]
-        · ftactic => rintro Jd hJd
-          fsteps_nogrp
-          · ftactic =>
-              have ha1Eq : nd.a1.toNat = 2 := by bv_omega
-              have hl1O := bv64_add_add_mul8_toNat_fast (b := litOff) (p := a0Bv) (k := 1#64)
-                (by bv_omega)
-              refine wp_rd64_at hRd64 hm hplen60
-                (by change (litOff + (a0Bv + 1#64) * 8#64).toNat + 8 ≤ _
-                    rw [hl1O]; change _ + 8 * (_ + 1) + 8 ≤ _; omega) ?_
-              have hdenR := rd64Bv64_eq_rd64Bs_of_off probBytes (litOff + (a0Bv + 1#64) * 8#64)
-                (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 1))
-                (by rw [hl1O]; change _ + 8 * (_ + 1) = _; omega)
-              generalize hgd : rd64Bv64 probBytes (litOff + (a0Bv + 1) * 8).toNat = denBv
-              change rd64Bv64 probBytes (litOff + (a0Bv + 1) * 8).toNat = _ at hdenR
-              rw [hgd] at hdenR; clear hgd
-            fsteps_nogrp
-            all_goals ftactic => try exact hret0
-            tactic =>
-              have hden1 :
-                  rd64Bs probBytes (prob.hdr.layout.litOff + 8 * (nd.a0.toNat + 1)) = 1 := by
-                apply UInt64.eq_of_toBitVec_eq; rw [← hdenR]; assumption
-              have hl1 := hpv.lit_get (nd.a0.toNat + 1) (by omega)
-              rw [hden1] at hl1
-              exact Or.inr ⟨ha1Eq, hl1⟩
-          · tactic =>
-              have h1 : nd.a1.toNat = 1 := ha12.resolve_right (by bv_omega)
-              exact Or.inl h1
-      · ftactic => rintro Ja hJa
-        fsteps_nogrp
-        all_goals ftactic => try exact hret0
-        · tactic => exact Or.inl (by bv_omega)
-        · tactic => exact Or.inr (by bv_omega)
+            · rw [evalRealNode_lit_zero M ρ hnd hopR harLit ha1Z ha0Le hsr (hsrReal hopR)]
+              rfl
+        all_goals tactic => exact trivial
 
 /-! ## 3. `sc_validate_vmap_wp` -/
 

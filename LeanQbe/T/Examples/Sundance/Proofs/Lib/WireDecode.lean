@@ -28,6 +28,7 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Sundance.Ref
 open LeanQbe.T.Examples.Sundance.Spec
+open LeanQbe.T.Examples.Sundance.Spec.Check
 
 @[expose] public section
 
@@ -117,6 +118,53 @@ def StepsValidFrom (stepWs : Array UInt32) (totalNodes : Nat) : Nat → Nat → 
     pos + 4 + np + na ≤ stepWs.size ∧
     (∀ p < np, (stepWs.getD (pos + 4 + p) 0).toNat < s) ∧
     StepsValidFrom stepWs totalNodes k (pos + 4 + np + na) (s + 1)
+
+
+/-- Closure of `prob`'s symbols and nodes within `prob`'s own tables so appending `CERT.*X`
+preserves `resolveSort`, `decodeSymFunSig`, `dagNodeChildIds`, and `evalDagNode`. -/
+def ProbExtClosed (prob : SundanceProb) : Prop :=
+  (∀ sr ∈ prob.syms.toList,
+    sr.retSort.toNat < prob.sorts.size ∧
+    sr.argPoolOff.toNat + sr.arity.toNat ≤ prob.pool.size ∧
+    ∀ k < sr.arity.toNat, ∃ sid, prob.pool[sr.argPoolOff.toNat + k]? = some sid ∧
+      sid.toNat < prob.sorts.size) ∧
+  (∀ n ∈ prob.nodes.toList,
+    (n.ar = .inline1 → n.op = NodeOp.dtTester.toUInt16 → n.a1.toNat < prob.syms.size) ∧
+    (n.ar = .symRef → n.a0.toNat < prob.syms.size) ∧
+    (n.ar = .literal → n.a0.toNat + n.a1.toNat ≤ prob.lits.size) ∧
+    (n.ar = .pooled → n.a0.toNat + n.a1.toNat ≤ prob.pool.size) ∧
+    (n.ar = .symApp → n.a0.toNat + n.a1.toNat ≤ prob.pool.size ∧
+      (1 ≤ n.a1.toNat → ∃ sid, prob.pool[n.a0.toNat]? = some sid ∧
+        sid.toNat < prob.syms.size)))
+
+/-- Restrict an extended-DAG model `M : Model (dagToSig (extendDag prob cert))` back to
+`Model (probToSig prob)`, preserving every `prob.syms` interpretation whose `FunSig` agrees. -/
+noncomputable def restrictCertModel (prob : SundanceProb) (cert : SundanceCert)
+    (M : Model (dagToSig (extendDag prob cert))) : Model (probToSig prob) where
+  R := M.R
+  realField := M.realField
+  U := M.U
+  uNonempty := M.uNonempty
+  D := M.D
+  dNonempty := M.dNonempty
+  sym := fun i =>
+    let sigOrig := probToSig prob
+    let sigExt := dagToSig (extendDag prob cert)
+    let fOrig := sigOrig.funs.get i
+    have hi : i.val < sigExt.funs.length := by
+      have hi0 := i.isLt
+      simp only [sigExt, probToSig, dagToSig, probToDag, extendDag,
+        List.length_map, Array.length_toList, Array.size_append] at hi0 ⊢
+      omega
+    let fExt := sigExt.funs.get ⟨i.val, hi⟩
+    if heq : fExt = fOrig then
+      castFunVal heq (M.sym ⟨i.val, hi⟩)
+    else
+      defaultFunVal M fOrig.args fOrig.ret
+  divZ := M.divZ
+  modZ := M.modZ
+  divR := M.divR
+
 
 end -- @[expose] public section
 
@@ -1327,6 +1375,902 @@ theorem bytesOf_i64_rd64Bs (ws : List (BitVec 64)) (k : Nat) (hk : k < ws.length
         rw [h0, hdrop 1, hdrop 2, hdrop 3, h4, h5, h6, h7]
       rw [hrd]
       exact ih j (by simpa using hk)
+
+/-! ## 8. `DtDeclsWf` (`checkDtDeclsWf`) & `ScopeStateInv` Pure Bridges -/
+
+theorem natListNodupB_of_nodup : ∀ xs : List Nat, xs.Nodup → natListNodupB xs = true
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [List.nodup_cons] at h
+    unfold natListNodupB
+    have hnc : xs.contains x = false := by
+      cases hc : xs.contains x with
+      | false => rfl
+      | true => exact (h.1 (List.contains_iff_mem.mp hc)).elim
+    simp only [hnc, Bool.not_false, Bool.true_and]
+    exact natListNodupB_of_nodup xs h.2
+
+theorem nodup_of_getElem_ne {xs : List Nat}
+    (h : ∀ k (hk : k < xs.length), ∀ j (hj : j < k), xs[j]'(by omega) ≠ xs[k]'hk) : xs.Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons a rest ih =>
+    rw [List.nodup_cons]
+    refine ⟨fun hmem => ?_, ih fun k hk j hj => ?_⟩
+    · obtain ⟨i, hi, heq⟩ := List.getElem_of_mem hmem
+      exact h (i + 1) (by simp; omega) 0 (by omega) (by simpa using heq.symm)
+    · exact h (k + 1) (by simp; omega) (j + 1) (by omega)
+
+theorem nodup_of_count_le_one {xs : List Nat} (h : ∀ x ∈ xs, xs.count x ≤ 1) : xs.Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons a rest ih =>
+    rw [List.nodup_cons]
+    constructor
+    · intro hmem
+      have hc := h a List.mem_cons_self
+      rw [List.count_cons_self] at hc
+      have hpos : 0 < rest.count a := List.count_pos_iff.mpr hmem
+      omega
+    · apply ih
+      intro x hx
+      have hc := h x (List.mem_cons_of_mem _ hx)
+      rw [List.count_cons] at hc
+      split at hc <;> omega
+
+theorem sortInhabitedWith_mono {declaredDts inhab₁ inhab₂ : List Nat}
+    (hsub : ∀ d, d ∈ inhab₁ → d ∈ inhab₂) :
+    ∀ σ : SmtSort, sortInhabitedWith declaredDts inhab₁ σ = true →
+      sortInhabitedWith declaredDts inhab₂ σ = true
+  | .bool, _ | .int, _ | .real, _ | .bv _, _ | .usort _, _ | .seq _, _ | .char, _ | .regLan, _ =>
+      rfl
+  | .array _ elem, h => sortInhabitedWith_mono hsub elem h
+  | .dt d, h => by
+    simp only [sortInhabitedWith, Bool.and_eq_true, List.contains_iff_mem] at h ⊢
+    exact ⟨h.1, hsub d h.2⟩
+
+theorem computeInhabitedDts_step (declaredDts : List Nat)
+    (specs : List (Nat × List (List SmtSort))) :
+    ∀ (fuel : Nat) (init : List Nat),
+      (∀ d, d ∈ computeInhabitedDts declaredDts specs fuel init →
+        d ∈ computeInhabitedDts declaredDts specs (fuel + 1) init) ∧
+      (∀ d ctorArgLists, (d, ctorArgLists) ∈ specs →
+        (∃ args ∈ ctorArgLists, ∀ σ ∈ args,
+          sortInhabitedWith declaredDts
+            (computeInhabitedDts declaredDts specs fuel init) σ = true) →
+        d ∈ computeInhabitedDts declaredDts specs (fuel + 1) init)
+  | 0, init => by
+    simp only [computeInhabitedDts]
+    let newly := specs.filterMap fun (dtId, ctorArgLists) =>
+      if init.contains dtId then none
+      else if ctorArgLists.any (fun args => args.all (sortInhabitedWith declaredDts init)) then
+        some dtId
+      else none
+    constructor
+    · intro d hd
+      change d ∈ (if newly.isEmpty then init
+        else computeInhabitedDts declaredDts specs 0 (init ++ newly))
+      by_cases hemp : newly.isEmpty = true
+      · simp [hemp, hd]
+      · simp [hemp, computeInhabitedDts, hd]
+    · intro d ctorArgLists hmem ⟨args, hargs, hall⟩
+      change d ∈ (if newly.isEmpty then init
+        else computeInhabitedDts declaredDts specs 0 (init ++ newly))
+      by_cases hin : d ∈ init
+      · by_cases hemp : newly.isEmpty = true
+        · simp [hemp, hin]
+        · simp [hemp, computeInhabitedDts, hin]
+      · have hnotc : init.contains d = false := by
+          cases hc : init.contains d with
+          | false => rfl
+          | true => exact (hin (List.contains_iff_mem.mp hc)).elim
+        have hany :
+            ctorArgLists.any (fun a => a.all (sortInhabitedWith declaredDts init)) = true := by
+          rw [List.any_eq_true]
+          exact ⟨args, hargs, List.all_eq_true.mpr hall⟩
+        have hdn : d ∈ newly := by
+          rw [List.mem_filterMap]
+          exact ⟨(d, ctorArgLists), hmem, by dsimp only; rw [hnotc, hany]; rfl⟩
+        have hne : newly.isEmpty = false := by
+          cases hn : newly with
+          | nil => rw [hn] at hdn; cases hdn
+          | cons _ _ => rfl
+        simp [hne, computeInhabitedDts, hdn]
+  | fuel + 1, init => by
+    let newly := specs.filterMap fun (dtId, ctorArgLists) =>
+      if init.contains dtId then none
+      else if ctorArgLists.any (fun args => args.all (sortInhabitedWith declaredDts init)) then
+        some dtId
+      else none
+    have hL : computeInhabitedDts declaredDts specs (fuel + 1) init =
+        if newly.isEmpty then init
+        else computeInhabitedDts declaredDts specs fuel (init ++ newly) := rfl
+    have hR : computeInhabitedDts declaredDts specs (fuel + 2) init =
+        if newly.isEmpty then init
+        else computeInhabitedDts declaredDts specs (fuel + 1) (init ++ newly) := rfl
+    rw [hL, hR]
+    by_cases hemp : newly.isEmpty = true
+    · simp only [hemp, ↓reduceIte]
+      refine ⟨fun _ h => h, fun d ctorArgLists hmem ⟨args, hargs, hall⟩ => ?_⟩
+      by_cases hin : d ∈ init
+      · exact hin
+      · have hnotc : init.contains d = false := by
+          cases hc : init.contains d with
+          | false => rfl
+          | true => exact (hin (List.contains_iff_mem.mp hc)).elim
+        have hany :
+            ctorArgLists.any (fun a => a.all (sortInhabitedWith declaredDts init)) = true := by
+          rw [List.any_eq_true]
+          exact ⟨args, hargs, List.all_eq_true.mpr hall⟩
+        have hdn : d ∈ newly := by
+          rw [List.mem_filterMap]
+          exact ⟨(d, ctorArgLists), hmem, by dsimp only; rw [hnotc, hany]; rfl⟩
+        cases hn : newly with
+        | nil => rw [hn] at hdn; cases hdn
+        | cons _ _ => rw [hn] at hemp; cases hemp
+    · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+      exact computeInhabitedDts_step declaredDts specs fuel (init ++ newly)
+
+theorem computeInhabitedDts_mono (declaredDts : List Nat)
+    (specs : List (Nat × List (List SmtSort))) :
+    ∀ {f1 f2 : Nat}, f1 ≤ f2 → ∀ d,
+      d ∈ computeInhabitedDts declaredDts specs f1 [] →
+      d ∈ computeInhabitedDts declaredDts specs f2 [] := by
+  intro f1 f2 hle
+  induction hle with
+  | refl => intro _ h; exact h
+  | step _ ih =>
+    intro d hd
+    exact (computeInhabitedDts_step declaredDts specs _ []).1 d (ih d hd)
+
+theorem replayScopesAux_append_step (steps : Array DecodedStep) (maxDepth : Nat) :
+    ∀ s i st st',
+      replayScopesAux steps maxDepth s i st = some st' →
+      i ≤ s →
+      ∀ step, steps[s]? = some step →
+      ∀ st'', stepScopeState maxDepth st' s step = some st'' →
+      replayScopesAux steps maxDepth (s + 1) i st = some st'' := by
+  intro s i
+  induction hlen : s - i generalizing i with
+  | zero =>
+    intro st st' hrep hle step hstep st'' htr
+    have hiEq : i = s := by omega
+    subst hiEq
+    unfold replayScopesAux at hrep
+    simp only [Nat.lt_irrefl, ↓reduceDIte, Option.some.injEq] at hrep
+    subst hrep
+    conv => lhs; unfold replayScopesAux
+    simp only [Nat.lt_succ_self, ↓reduceDIte, hstep, htr]
+    unfold replayScopesAux
+    simp only [Nat.lt_irrefl, ↓reduceDIte]
+  | succ d ih =>
+    intro st st' hrep hle step hstep st'' htr
+    have hlt : i < s := by omega
+    have hlt1 : i < s + 1 := by omega
+    unfold replayScopesAux at hrep
+    simp only [hlt, ↓reduceDIte] at hrep
+    cases hsi : steps[i]? with
+    | none => simp [hsi] at hrep
+    | some si =>
+      simp only [hsi] at hrep
+      cases hst1 : stepScopeState maxDepth st i si with
+      | none => simp [hst1] at hrep
+      | some st1 =>
+        simp only [hst1] at hrep
+        conv => lhs; unfold replayScopesAux
+        simp only [hlt1, ↓reduceDIte, hsi, hst1]
+        exact ih (i + 1) (by omega) st1 st' hrep (by omega) step hstep st'' htr
+
+theorem replayScopesTo?_zero (cert : SundanceCert) :
+    replayScopesTo? cert 0 = some ([], []) := by
+  unfold replayScopesTo? replayScopesAux
+  simp
+
+theorem replayScopesTo?_step_nonScope {cert : SundanceCert} {s : Nat} {step : DecodedStep}
+    (hprev : replayScopesTo? cert s = some ([], []))
+    (hstep : cert.steps[s]? = some step)
+    (hnPush : step.hdr.opc ≠ StepOp.push.toUInt16)
+    (hnPop : step.hdr.opc ≠ StepOp.pop.toUInt16) :
+    replayScopesTo? cert (s + 1) = some ([], []) := by
+  apply replayScopesAux_append_step cert.steps cert.hdr.maxDepth.toNat s 0 ([], []) ([], [])
+    hprev (Nat.zero_le _) step hstep ([], [])
+  unfold stepScopeState
+  have hp1 : (step.hdr.opc == StepOp.push.toUInt16) = false := beq_false_of_ne hnPush
+  have hp2 : (step.hdr.opc == StepOp.pop.toUInt16) = false := beq_false_of_ne hnPop
+  simp [hp1, hp2]
+
+theorem scopeStateInv_of_empty {cert : SundanceCert} {s : Nat}
+    {factTerms scopeWs : List (BitVec 32)}
+    (hrep : replayScopesTo? cert s = some ([], [])) :
+    ScopeStateInv cert s factTerms scopeWs :=
+  ⟨[], [], hrep, ⟨by simp, fun _ h => by simp at h⟩, fun _ hr => by cases hr⟩
+
+theorem activeScopesAt_of_empty {cert : SundanceCert} {s : Nat}
+    (hrep : replayScopesTo? cert s = some ([], [])) :
+    activeScopesAt cert s = [] := by
+  simp [activeScopesAt, hrep]
+
+
+theorem resolveSort_append_left (sorts sortsX : Array SortRec) :
+    ∀ i < sorts.size, resolveSort (sorts ++ sortsX) i = resolveSort sorts i := by
+  intro i
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    intro hi
+    unfold resolveSort
+    have hget : (sorts ++ sortsX)[i]? = sorts[i]? := by
+      rw [Array.getElem?_append_left hi]
+    rw [hget]
+    cases hs : sorts[i]? with
+    | none => rfl
+    | some r =>
+      cases hk : r.kind with
+      | bool | int | real | bv | usort | char | reglan | dt => simp [hk]
+      | array =>
+        simp only [hk]
+        by_cases ha : r.a.toNat < i
+        · simp only [ha, ↓reduceDIte]
+          by_cases hb : r.b.toNat < i
+          · simp only [hb, ↓reduceDIte, ih r.a.toNat ha (by omega), ih r.b.toNat hb (by omega)]
+          · simp only [hb, ↓reduceDIte]
+        · simp only [ha, ↓reduceDIte]
+      | seq =>
+        simp only [hk]
+        by_cases ha : r.a.toNat < i
+        · simp only [ha, ↓reduceDIte, ih r.a.toNat ha (by omega)]
+        · simp only [ha, ↓reduceDIte]
+
+theorem array_extract_append_left {α : Type} (a b : Array α) (s e : Nat)
+    (hle : e ≤ a.size) :
+    (a ++ b).extract s e = a.extract s e := by
+  apply Array.ext
+  · simp only [Array.size_extract, Array.size_append]; omega
+  · intro i h1 h2
+    simp only [Array.getElem_extract]
+    have hlt : s + i < a.size := by simp only [Array.size_extract] at h2; omega
+    exact Array.getElem_append_left hlt
+
+theorem resolveSortList_append_left {sorts sortsX : Array SortRec} {pool poolX : Array UInt32}
+    (off : Nat) :
+    ∀ k, off + k ≤ pool.size →
+      (∀ j < k, ∃ sid, pool[off + j]? = some sid ∧ sid.toNat < sorts.size) →
+      resolveSortList (sorts ++ sortsX) (pool ++ poolX) off k =
+        resolveSortList sorts pool off k
+  | 0, _, _ => rfl
+  | k + 1, hle, hall => by
+    obtain ⟨sid, hsid, hlt⟩ := hall 0 (by omega)
+    simp only [Nat.add_zero] at hsid
+    have hgetP : (pool ++ poolX)[off]? = some sid := by
+      rw [Array.getElem?_append_left (by omega), hsid]
+    have hres : resolveSort (sorts ++ sortsX) sid.toNat = resolveSort sorts sid.toNat :=
+      resolveSort_append_left sorts sortsX sid.toNat hlt
+    have hrest := resolveSortList_append_left (sorts := sorts) (sortsX := sortsX)
+      (pool := pool) (poolX := poolX) (off + 1) k
+      (by omega) (fun j hj => by
+        have := hall (j + 1) (by omega)
+        rwa [show off + (j + 1) = off + 1 + j by omega] at this)
+    unfold resolveSortList
+    simp only [Option.bind_eq_bind, hgetP, hsid, Option.bind_some, hres, hrest]
+
+theorem decodeSymFunSig_extendDag {prob : SundanceProb} {cert : SundanceCert} {sr : SymRec}
+    (hret : sr.retSort.toNat < prob.sorts.size)
+    (hpool : sr.argPoolOff.toNat + sr.arity.toNat ≤ prob.pool.size)
+    (hargs : ∀ k < sr.arity.toNat, ∃ sid, prob.pool[sr.argPoolOff.toNat + k]? = some sid ∧
+      sid.toNat < prob.sorts.size) :
+    decodeSymFunSig (extendDag prob cert).sorts (extendDag prob cert).pool sr =
+      decodeSymFunSig prob.sorts prob.pool sr := by
+  unfold decodeSymFunSig extendDag
+  dsimp only
+  rw [resolveSort_append_left prob.sorts cert.sortsX sr.retSort.toNat hret,
+    resolveSortList_append_left sr.argPoolOff.toNat sr.arity.toNat hpool hargs]
+
+theorem sig_funs_get_extendDag_eq {prob : SundanceProb} {cert : SundanceCert}
+    {symId : Nat} (hlt : symId < prob.syms.size) {sr : SymRec}
+    (hsr : prob.syms[symId]? = some sr)
+    (hret : sr.retSort.toNat < prob.sorts.size)
+    (hpool : sr.argPoolOff.toNat + sr.arity.toNat ≤ prob.pool.size)
+    (hargs : ∀ k < sr.arity.toNat, ∃ sid, prob.pool[sr.argPoolOff.toNat + k]? = some sid ∧
+      sid.toNat < prob.sorts.size) :
+    have h1 : symId < (probToSig prob).funs.length := by
+      simp [probToSig, dagToSig, probToDag]; exact hlt
+    have h2 : symId < (dagToSig (extendDag prob cert)).funs.length := by
+      simp [dagToSig, extendDag]; omega
+    (probToSig prob).funs.get ⟨symId, h1⟩ =
+      (dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩ := by
+  intro h1 h2
+  simp only [probToSig, dagToSig, probToDag, extendDag, List.get_eq_getElem, List.getElem_map]
+  have hget1 : prob.syms.toList[symId]'(by simpa using hlt) = sr := by
+    rw [Array.getElem?_eq_getElem hlt, Option.some.injEq] at hsr
+    simpa using hsr
+  have hget2 : (prob.syms ++ cert.symsX.map (rebaseCertSym prob.pool.size)).toList[symId]'(by
+      simp; omega) = sr := by
+    rw [Array.getElem_toList, Array.getElem_append_left hlt]
+    rw [Array.getElem?_eq_getElem hlt, Option.some.injEq] at hsr
+    exact hsr
+  rw [hget1, hget2]
+  exact (decodeSymFunSig_extendDag hret hpool hargs).symm
+
+private theorem castFunVal_apply' {R : Type} {U D : Nat → Type} {f₁ f₂ : FunSig}
+    (h : f₁ = f₂) (fn : FunVal R U D f₁.args f₁.ret) (args : ArgsVal R U D f₁.args) :
+    FunVal.apply (castFunVal h fn) (h ▸ args) =
+      (congrArg FunSig.ret h) ▸ FunVal.apply fn args := by
+  cases h; rfl
+
+theorem liftCertModel_symApply_eq {prob : SundanceProb} {cert : SundanceCert}
+    (M₀ : Model (probToSig prob)) {symId : Nat}
+    (h1 : symId < (probToSig prob).funs.length)
+    (h2 : symId < (dagToSig (extendDag prob cert)).funs.length)
+    (heq : (probToSig prob).funs.get ⟨symId, h1⟩ =
+      (dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩)
+    (args : M₀.Args ((probToSig prob).funs.get ⟨symId, h1⟩).args) :
+    (liftCertModel prob cert M₀).symApply ⟨symId, h2⟩ (heq ▸ args) =
+      castSortVal (congrArg FunSig.ret heq) (M₀.symApply ⟨symId, h1⟩ args) := by
+  unfold Model.symApply liftCertModel castSortVal
+  dsimp only
+  simp only [h1, ↓reduceDIte, heq]
+  exact castFunVal_apply' heq (M₀.sym ⟨symId, h1⟩) args
+
+theorem restrictCertModel_symApply_eq {prob : SundanceProb} {cert : SundanceCert}
+    (M : Model (dagToSig (extendDag prob cert))) {symId : Nat}
+    (h1 : symId < (probToSig prob).funs.length)
+    (h2 : symId < (dagToSig (extendDag prob cert)).funs.length)
+    (heq : (dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩ =
+      (probToSig prob).funs.get ⟨symId, h1⟩)
+    (args : M.Args ((dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩).args) :
+    (restrictCertModel prob cert M).symApply ⟨symId, h1⟩ (heq ▸ args) =
+      castSortVal (congrArg FunSig.ret heq) (M.symApply ⟨symId, h2⟩ args) := by
+  unfold Model.symApply restrictCertModel castSortVal
+  dsimp only
+  simp only [heq, ↓reduceDIte]
+  exact castFunVal_apply' heq (M.sym ⟨symId, h2⟩) args
+
+private theorem buildArgsVal?_liftCertModel {prob : SundanceProb} {cert : SundanceCert}
+    (M₀ : Model (probToSig prob)) :
+    ∀ (dom : List SmtSort) (vals : List (Option (Σ σ : SmtSort, M₀.Val σ))),
+      @buildArgsVal? _ (liftCertModel prob cert M₀) dom vals = @buildArgsVal? _ M₀ dom vals
+  | [], [] => rfl
+  | σ :: σs, v :: vs => by
+    simp only [buildArgsVal?]
+    have hc : @castVal? _ (liftCertModel prob cert M₀) σ v = @castVal? _ M₀ σ v := by
+      cases v <;> rfl
+    rw [hc, buildArgsVal?_liftCertModel M₀ σs vs]
+    rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+
+private theorem buildArgsVal?_restrictCertModel {prob : SundanceProb} {cert : SundanceCert}
+    (M : Model (dagToSig (extendDag prob cert))) :
+    ∀ (dom : List SmtSort) (vals : List (Option (Σ σ : SmtSort, M.Val σ))),
+      @buildArgsVal? _ (restrictCertModel prob cert M) dom vals = @buildArgsVal? _ M dom vals
+  | [], [] => rfl
+  | σ :: σs, v :: vs => by
+    simp only [buildArgsVal?]
+    have hc : @castVal? _ (restrictCertModel prob cert M) σ v = @castVal? _ M σ v := by
+      cases v <;> rfl
+    rw [hc, buildArgsVal?_restrictCertModel M σs vs]
+    rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+
+theorem evalSymApply_liftCertModel {prob : SundanceProb} {cert : SundanceCert}
+    (M₀ : Model (probToSig prob)) {symId : Nat}
+    (h1 : symId < (probToSig prob).funs.length)
+    (h2 : symId < (dagToSig (extendDag prob cert)).funs.length)
+    (heq : (probToSig prob).funs.get ⟨symId, h1⟩ =
+      (dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩)
+    (argVals : List (Option (Σ σ : SmtSort, M₀.Val σ))) :
+    evalSymApply (liftCertModel prob cert M₀) symId argVals =
+      evalSymApply M₀ symId argVals := by
+  unfold evalSymApply Model.symApply
+  simp only [h1, h2, ↓reduceDIte]
+  have hba := buildArgsVal?_liftCertModel (cert := cert) M₀
+    ((dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩).args argVals
+  rw [hba]
+  cases hb : @buildArgsVal? _ M₀
+      ((dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩).args argVals with
+  | none =>
+    have hb' : @buildArgsVal? _ M₀ ((probToSig prob).funs.get ⟨symId, h1⟩).args argVals = none := by
+      rw [heq]; exact hb
+    rw [hb']
+    rfl
+  | some a =>
+    have hb' : @buildArgsVal? _ M₀ ((probToSig prob).funs.get ⟨symId, h1⟩).args argVals =
+        some (heq.symm ▸ a) := by
+      have hsub : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂) (b : M₀.Args f₂.args),
+          @buildArgsVal? _ M₀ f₂.args argVals = some b →
+          @buildArgsVal? _ M₀ f₁.args argVals = some (h.symm ▸ b) := by
+        rintro f₁ _ rfl b h0; exact h0
+      exact hsub _ _ heq a hb
+    rw [hb']
+    dsimp only
+    have hgen : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂)
+        (fn₁ : FunVal M₀.R M₀.U M₀.D f₁.args f₁.ret)
+        (fn₂ : FunVal M₀.R M₀.U M₀.D f₂.args f₂.ret),
+        (∀ b, FunVal.apply fn₂ (h ▸ b) = (congrArg FunSig.ret h) ▸ FunVal.apply fn₁ b) →
+        ∀ a' : M₀.Args f₂.args,
+          some (⟨f₂.ret, FunVal.apply fn₂ a'⟩ : Σ σ, (liftCertModel prob cert M₀).Val σ) =
+            some (⟨f₁.ret, FunVal.apply fn₁ (h.symm ▸ a')⟩ : Σ σ, M₀.Val σ) := by
+      rintro f₁ _ rfl fn₁ fn₂ hfn a'
+      have hres : FunVal.apply fn₂ a' = FunVal.apply fn₁ a' := hfn a'
+      exact congrArg (fun v => some (⟨f₁.ret, v⟩ : Σ σ, (liftCertModel prob cert M₀).Val σ)) hres
+    exact hgen _ _ heq (M₀.sym ⟨symId, h1⟩) ((liftCertModel prob cert M₀).sym ⟨symId, h2⟩)
+      (fun b => by
+        have h := liftCertModel_symApply_eq M₀ h1 h2 heq b
+        simp only [Model.symApply, castSortVal] at h
+        exact h) a
+
+theorem evalSymApply_restrictCertModel {prob : SundanceProb} {cert : SundanceCert}
+    (M : Model (dagToSig (extendDag prob cert))) {symId : Nat}
+    (h1 : symId < (probToSig prob).funs.length)
+    (h2 : symId < (dagToSig (extendDag prob cert)).funs.length)
+    (heq : (dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩ =
+      (probToSig prob).funs.get ⟨symId, h1⟩)
+    (argVals : List (Option (Σ σ : SmtSort, M.Val σ))) :
+    evalSymApply (restrictCertModel prob cert M) symId argVals =
+      evalSymApply M symId argVals := by
+  unfold evalSymApply Model.symApply
+  simp only [h1, h2, ↓reduceDIte]
+  have hba := buildArgsVal?_restrictCertModel (cert := cert) M
+    ((probToSig prob).funs.get ⟨symId, h1⟩).args argVals
+  rw [hba]
+  cases hb : @buildArgsVal? _ M ((probToSig prob).funs.get ⟨symId, h1⟩).args argVals with
+  | none =>
+    have hb' : @buildArgsVal? _ M
+        ((dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩).args argVals = none := by
+      rw [heq]; exact hb
+    rw [hb']
+    rfl
+  | some a =>
+    have hb' : @buildArgsVal? _ M
+        ((dagToSig (extendDag prob cert)).funs.get ⟨symId, h2⟩).args argVals =
+        some (heq.symm ▸ a) := by
+      have hsub : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂) (b : M.Args f₂.args),
+          @buildArgsVal? _ M f₂.args argVals = some b →
+          @buildArgsVal? _ M f₁.args argVals = some (h.symm ▸ b) := by
+        rintro f₁ _ rfl b h0; exact h0
+      exact hsub _ _ heq a hb
+    rw [hb']
+    dsimp only
+    have hgen : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂)
+        (fn₁ : FunVal M.R M.U M.D f₁.args f₁.ret)
+        (fn₂ : FunVal M.R M.U M.D f₂.args f₂.ret),
+        (∀ b, FunVal.apply fn₂ (h ▸ b) = (congrArg FunSig.ret h) ▸ FunVal.apply fn₁ b) →
+        ∀ a' : M.Args f₂.args,
+          some (⟨f₂.ret, FunVal.apply fn₂ a'⟩ : Σ σ, (restrictCertModel prob cert M).Val σ) =
+            some (⟨f₁.ret, FunVal.apply fn₁ (h.symm ▸ a')⟩ : Σ σ, M.Val σ) := by
+      rintro f₁ _ rfl fn₁ fn₂ hfn a'
+      have hres : FunVal.apply fn₂ a' = FunVal.apply fn₁ a' := hfn a'
+      exact congrArg (fun v => some (⟨f₁.ret, v⟩ : Σ σ, (restrictCertModel prob cert M).Val σ)) hres
+    exact hgen _ _ heq (M.sym ⟨symId, h2⟩) ((restrictCertModel prob cert M).sym ⟨symId, h1⟩)
+      (fun b => by
+        have h := restrictCertModel_symApply_eq M h1 h2 heq b
+        simp only [Model.symApply, castSortVal] at h
+        exact h) a
+
+private theorem castSortVal_sameCarriers {R : Type} {rf : RealField R} {U D : Nat → Type}
+    {uNe : ∀ i, Nonempty (U i)} {dNe : ∀ i, Nonempty (D i)}
+    {dz mz : Int → Int} {dr : R → R} {sig₁ sig₂ : Sig}
+    {sym₁ : (i : Fin sig₁.funs.length) → FunVal R U D (sig₁.funs.get i).args (sig₁.funs.get i).ret}
+    {sym₂ : (i : Fin sig₂.funs.length) → FunVal R U D (sig₂.funs.get i).args (sig₂.funs.get i).ret}
+    {σ₁ σ₂ : SmtSort} (h : σ₁ = σ₂) (x : Value R U D σ₁) :
+    castSortVal (M := (⟨R, rf, U, uNe, D, dNe, sym₁, dz, mz, dr⟩ : Model sig₁)) h x =
+      castSortVal (M := (⟨R, rf, U, uNe, D, dNe, sym₂, dz, mz, dr⟩ : Model sig₂)) h x := by
+  cases h; rfl
+
+theorem isCtorVal_iff_of_sameCarriers {R : Type} {rf : RealField R} {U D : Nat → Type}
+    {uNe : ∀ i, Nonempty (U i)} {dNe : ∀ i, Nonempty (D i)}
+    {dz mz : Int → Int} {dr : R → R} {sig₁ sig₂ : Sig}
+    {sym₁ : (i : Fin sig₁.funs.length) → FunVal R U D (sig₁.funs.get i).args (sig₁.funs.get i).ret}
+    {sym₂ : (i : Fin sig₂.funs.length) → FunVal R U D (sig₂.funs.get i).args (sig₂.funs.get i).ret}
+    {dtId ctorSym : Nat}
+    (h1 : ctorSym < sig₁.funs.length) (h2 : ctorSym < sig₂.funs.length)
+    (heq : sig₁.funs.get ⟨ctorSym, h1⟩ = sig₂.funs.get ⟨ctorSym, h2⟩)
+    (happly : ∀ a : ArgsVal R U D (sig₁.funs.get ⟨ctorSym, h1⟩).args,
+      FunVal.apply (sym₂ ⟨ctorSym, h2⟩) (heq ▸ a) =
+        (congrArg FunSig.ret heq) ▸ FunVal.apply (sym₁ ⟨ctorSym, h1⟩) a)
+    (x : D dtId) :
+    isCtorVal (⟨R, rf, U, uNe, D, dNe, sym₁, dz, mz, dr⟩ : Model sig₁) dtId ctorSym x ↔
+      isCtorVal (⟨R, rf, U, uNe, D, dNe, sym₂, dz, mz, dr⟩ : Model sig₂) dtId ctorSym x := by
+  let M₁ : Model sig₁ := ⟨R, rf, U, uNe, D, dNe, sym₁, dz, mz, dr⟩
+  let M₂ : Model sig₂ := ⟨R, rf, U, uNe, D, dNe, sym₂, dz, mz, dr⟩
+  dsimp only [isCtorVal, Model.symApply]
+  have hgen : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂)
+      (fn₁ : FunVal R U D f₁.args f₁.ret) (fn₂ : FunVal R U D f₂.args f₂.ret),
+      (∀ a, FunVal.apply fn₂ (h ▸ a) = (congrArg FunSig.ret h) ▸ FunVal.apply fn₁ a) →
+      ((∃ (hret : f₁.ret = .dt dtId) (args : ArgsVal R U D f₁.args),
+          castSortVal (M := M₁) hret (FunVal.apply fn₁ args) = x) ↔
+       (∃ (hret : f₂.ret = .dt dtId) (args : ArgsVal R U D f₂.args),
+          castSortVal (M := M₂) hret (FunVal.apply fn₂ args) = x)) := by
+    rintro f₁ _ rfl fn₁ fn₂ hfn
+    constructor
+    · rintro ⟨hret, args, hx⟩
+      refine ⟨hret, args, ?_⟩
+      rw [← castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]
+      simpa [hfn args] using hx
+    · rintro ⟨hret, args, hx⟩
+      refine ⟨hret, args, ?_⟩
+      rw [castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]
+      simpa [hfn args] using hx
+  have hiff := hgen _ _ heq (sym₁ ⟨ctorSym, h1⟩) (sym₂ ⟨ctorSym, h2⟩) happly
+  constructor
+  · rintro ⟨_, hret, args, hx⟩; obtain ⟨hret2, args2, hx2⟩ := hiff.mp ⟨hret, args, hx⟩
+    exact ⟨h2, hret2, args2, hx2⟩
+  · rintro ⟨_, hret, args, hx⟩; obtain ⟨hret1, args1, hx1⟩ := hiff.mpr ⟨hret, args, hx⟩
+    exact ⟨h1, hret1, args1, hx1⟩
+
+private theorem dtModelAxioms_of_sameCarriers {R : Type} {rf : RealField R} {U D : Nat → Type}
+    {uNe : ∀ i, Nonempty (U i)} {dNe : ∀ i, Nonempty (D i)}
+    {dz mz : Int → Int} {dr : R → R} {sig₁ sig₂ : Sig} {dts : List DtDecl}
+    {sym₁ : (i : Fin sig₁.funs.length) → FunVal R U D (sig₁.funs.get i).args (sig₁.funs.get i).ret}
+    {sym₂ : (i : Fin sig₂.funs.length) → FunVal R U D (sig₂.funs.get i).args (sig₂.funs.get i).ret}
+    (hctors : ∀ d ∈ dts, ∀ c ∈ d.ctors,
+      ∃ (h1 : c.ctorSym < sig₁.funs.length) (h2 : c.ctorSym < sig₂.funs.length)
+        (heq : sig₁.funs.get ⟨c.ctorSym, h1⟩ = sig₂.funs.get ⟨c.ctorSym, h2⟩),
+        ∀ a : ArgsVal R U D (sig₁.funs.get ⟨c.ctorSym, h1⟩).args,
+          FunVal.apply (sym₂ ⟨c.ctorSym, h2⟩) (heq ▸ a) =
+            (congrArg FunSig.ret heq) ▸ FunVal.apply (sym₁ ⟨c.ctorSym, h1⟩) a)
+    (hsels : ∀ d ∈ dts, ∀ c ∈ d.ctors, ∀ s ∈ c.selSyms,
+      ∃ (h1 : s < sig₁.funs.length) (h2 : s < sig₂.funs.length)
+        (heq : sig₁.funs.get ⟨s, h1⟩ = sig₂.funs.get ⟨s, h2⟩),
+        ∀ a : ArgsVal R U D (sig₁.funs.get ⟨s, h1⟩).args,
+          FunVal.apply (sym₂ ⟨s, h2⟩) (heq ▸ a) =
+            (congrArg FunSig.ret heq) ▸ FunVal.apply (sym₁ ⟨s, h1⟩) a)
+    (hax : DtModelAxioms sig₁ dts ⟨R, rf, U, uNe, D, dNe, sym₁, dz, mz, dr⟩) :
+    DtModelAxioms sig₂ dts ⟨R, rf, U, uNe, D, dNe, sym₂, dz, mz, dr⟩ := by
+  let M₁ : Model sig₁ := ⟨R, rf, U, uNe, D, dNe, sym₁, dz, mz, dr⟩
+  let M₂ : Model sig₂ := ⟨R, rf, U, uNe, D, dNe, sym₂, dz, mz, dr⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro d hd x
+    obtain ⟨c, hc, his⟩ := hax.exhaustive d hd x
+    obtain ⟨h1, h2, heq, happly⟩ := hctors d hd c hc
+    exact ⟨c, hc, (isCtorVal_iff_of_sameCarriers h1 h2 heq happly x).mp his⟩
+  · intro d hd c hc h2 hret a₁ a₂ hEq
+    obtain ⟨h1, _, heq, happly⟩ := hctors d hd c hc
+    have hgen : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂)
+        (fn₁ : FunVal R U D f₁.args f₁.ret) (fn₂ : FunVal R U D f₂.args f₂.ret),
+        (∀ a, FunVal.apply fn₂ (h ▸ a) = (congrArg FunSig.ret h) ▸ FunVal.apply fn₁ a) →
+        (∀ (hr : f₁.ret = .dt d.dtId) (b₁ b₂ : ArgsVal R U D f₁.args),
+          castSortVal (M := M₁) hr (FunVal.apply fn₁ b₁) =
+            castSortVal (M := M₁) hr (FunVal.apply fn₁ b₂) → b₁ = b₂) →
+        ∀ (hr : f₂.ret = .dt d.dtId) (b₁ b₂ : ArgsVal R U D f₂.args),
+          castSortVal (M := M₂) hr (FunVal.apply fn₂ b₁) =
+            castSortVal (M := M₂) hr (FunVal.apply fn₂ b₂) → b₁ = b₂ := by
+      rintro f₁ _ rfl fn₁ fn₂ hfn hinj hr b₁ b₂ hE
+      apply hinj hr b₁ b₂
+      rw [castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂),
+          castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]
+      simpa [hfn b₁, hfn b₂] using hE
+    exact hgen _ _ heq (sym₁ ⟨c.ctorSym, h1⟩) (sym₂ ⟨c.ctorSym, h2⟩) happly
+      (fun hr b₁ b₂ hE => hax.injective d hd c hc h1 hr b₁ b₂ hE) hret a₁ a₂ hEq
+  · intro d hd c₁ hc₁ c₂ hc₂ hne h2₁ hr₁ a₁ h2₂ hr₂ a₂ hEq
+    obtain ⟨h1₁, _, heq₁, hap₁⟩ := hctors d hd c₁ hc₁
+    obtain ⟨h1₂, _, heq₂, hap₂⟩ := hctors d hd c₂ hc₂
+    have hgen : ∀ (f₁ g₁ f₂ g₂ : FunSig) (h₁ : f₁ = g₁) (h₂ : f₂ = g₂)
+        (fn₁ : FunVal R U D f₁.args f₁.ret) (gn₁ : FunVal R U D g₁.args g₁.ret)
+        (fn₂ : FunVal R U D f₂.args f₂.ret) (gn₂ : FunVal R U D g₂.args g₂.ret),
+        (∀ a, FunVal.apply gn₁ (h₁ ▸ a) = (congrArg FunSig.ret h₁) ▸ FunVal.apply fn₁ a) →
+        (∀ a, FunVal.apply gn₂ (h₂ ▸ a) = (congrArg FunSig.ret h₂) ▸ FunVal.apply fn₂ a) →
+        (∀ (r1 : f₁.ret = .dt d.dtId) (b1 : ArgsVal R U D f₁.args)
+           (r2 : f₂.ret = .dt d.dtId) (b2 : ArgsVal R U D f₂.args),
+          castSortVal (M := M₁) r1 (FunVal.apply fn₁ b1) ≠
+            castSortVal (M := M₁) r2 (FunVal.apply fn₂ b2)) →
+        ∀ (r1 : g₁.ret = .dt d.dtId) (b1 : ArgsVal R U D g₁.args)
+          (r2 : g₂.ret = .dt d.dtId) (b2 : ArgsVal R U D g₂.args),
+          castSortVal (M := M₂) r1 (FunVal.apply gn₁ b1) ≠
+            castSortVal (M := M₂) r2 (FunVal.apply gn₂ b2) := by
+      rintro f₁ _ f₂ _ rfl rfl fn₁ gn₁ fn₂ gn₂ hf1 hf2 hdisj r1 b1 r2 b2 hE
+      apply hdisj r1 b1 r2 b2
+      rw [castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂),
+          castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]
+      simpa [hf1 b1, hf2 b2] using hE
+    exact hgen _ _ _ _ heq₁ heq₂ (sym₁ ⟨c₁.ctorSym, h1₁⟩) (sym₂ ⟨c₁.ctorSym, h2₁⟩)
+      (sym₁ ⟨c₂.ctorSym, h1₂⟩) (sym₂ ⟨c₂.ctorSym, h2₂⟩) hap₁ hap₂
+      (fun r1 b1 r2 b2 => hax.disjoint d hd c₁ hc₁ c₂ hc₂ hne h1₁ r1 b1 h1₂ r2 b2)
+      hr₁ a₁ hr₂ a₂ hEq
+  · intro d hd c hc h2 hret j selSym hselMem h2s hdom hcod args
+    obtain ⟨h1c, _, heqc, hapc⟩ := hctors d hd c hc
+    obtain ⟨h1s, _, heqs, haps⟩ := hsels d hd c hc selSym (List.mem_of_getElem? hselMem)
+    have hgen : ∀ (fc gc fs gs : FunSig) (hcE : fc = gc) (hsE : fs = gs)
+        (fnc : FunVal R U D fc.args fc.ret) (gnc : FunVal R U D gc.args gc.ret)
+        (fns : FunVal R U D fs.args fs.ret) (gns : FunVal R U D gs.args gs.ret),
+        (∀ a, FunVal.apply gnc (hcE ▸ a) = (congrArg FunSig.ret hcE) ▸ FunVal.apply fnc a) →
+        (∀ a, FunVal.apply gns (hsE ▸ a) = (congrArg FunSig.ret hsE) ▸ FunVal.apply fns a) →
+        (∀ (hr : fc.ret = .dt d.dtId) (jj : Fin fc.args.length),
+          c.selSyms[jj.val]? = some selSym →
+          ∀ (hd' : fs.args = [.dt d.dtId]) (hcd' : fs.ret = fc.args.get jj)
+            (as : ArgsVal R U D fc.args),
+            castSortVal (M := M₁) hcd' (FunVal.apply fns
+              (hd' ▸ ArgsVal.cons (castSortVal (M := M₁) hr (FunVal.apply fnc as)) ArgsVal.nil)) =
+              argsValGet as jj) →
+        ∀ (hr : gc.ret = .dt d.dtId) (jj : Fin gc.args.length),
+          c.selSyms[jj.val]? = some selSym →
+          ∀ (hd' : gs.args = [.dt d.dtId]) (hcd' : gs.ret = gc.args.get jj)
+            (as : ArgsVal R U D gc.args),
+            castSortVal (M := M₂) hcd' (FunVal.apply gns
+              (hd' ▸ ArgsVal.cons (castSortVal (M := M₂) hr (FunVal.apply gnc as)) ArgsVal.nil)) =
+              argsValGet as jj := by
+      rintro fc _ fs _ rfl rfl fnc gnc fns gns hfc hfs hsel hr jj hm hd' hcd' as
+      rw [← castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂),
+          ← castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]
+      simpa [hfc as, hfs] using hsel hr jj hm hd' hcd' as
+    exact hgen _ _ _ _ heqc heqs (sym₁ ⟨c.ctorSym, h1c⟩) (sym₂ ⟨c.ctorSym, h2⟩)
+      (sym₁ ⟨selSym, h1s⟩) (sym₂ ⟨selSym, h2s⟩) hapc haps
+      (fun hr jj hm hd' hcd' as => hax.selector d hd c hc h1c hr jj selSym hm h1s hd' hcd' as)
+      hret j hselMem hdom hcod args
+  · obtain ⟨rank, hrank⟩ := hax.acyclic
+    refine ⟨rank, fun sub par hsub => hrank sub par ?_⟩
+    rcases hsub with ⟨d, hd, hdt, c, hc, h2, hret, args, j, harg, hpar, hsubEq⟩
+    obtain ⟨h1, _, heq, hap⟩ := hctors d hd c hc
+    have hgen : ∀ (f₁ f₂ : FunSig) (h : f₁ = f₂)
+        (fn₁ : FunVal R U D f₁.args f₁.ret) (fn₂ : FunVal R U D f₂.args f₂.ret),
+        (∀ a, FunVal.apply fn₂ (h ▸ a) = (congrArg FunSig.ret h) ▸ FunVal.apply fn₁ a) →
+        ∀ (hr : f₂.ret = .dt par.1) (as : ArgsVal R U D f₂.args) (jj : Fin f₂.args.length)
+          (ha : f₂.args.get jj = .dt sub.1),
+          castSortVal (M := M₂) hr (FunVal.apply fn₂ as) = par.2 →
+          castSortVal (M := M₂) ha (argsValGet as jj) = sub.2 →
+          ∃ (hr1 : f₁.ret = .dt par.1) (as1 : ArgsVal R U D f₁.args) (jj1 : Fin f₁.args.length)
+            (ha1 : f₁.args.get jj1 = .dt sub.1),
+            castSortVal (M := M₁) hr1 (FunVal.apply fn₁ as1) = par.2 ∧
+            castSortVal (M := M₁) ha1 (argsValGet as1 jj1) = sub.2 := by
+      rintro f₁ _ rfl fn₁ fn₂ hfn hr as jj ha hp hs
+      refine ⟨hr, as, jj, ha, ?_, ?_⟩
+      · rw [castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]; simpa [hfn as] using hp
+      · rw [castSortVal_sameCarriers (sym₁ := sym₁) (sym₂ := sym₂)]; exact hs
+    obtain ⟨hr1, as1, jj1, ha1, hp1, hs1⟩ :=
+      hgen _ _ heq (sym₁ ⟨c.ctorSym, h1⟩) (sym₂ ⟨c.ctorSym, h2⟩) hap hret args j harg hpar hsubEq
+    exact ⟨d, hd, hdt, c, hc, h1, hr1, as1, jj1, ha1, hp1, hs1⟩
+
+private theorem resolveSort_lt_of_some {sorts : Array SortRec} {sid : Nat} {σ : SmtSort}
+    (h : resolveSort sorts sid = some σ) : sid < sorts.size := by
+  unfold resolveSort at h
+  cases hs : sorts[sid]? with
+  | none => rw [hs] at h; cases h
+  | some _ =>
+    cases Nat.lt_or_ge sid sorts.size with
+    | inl hlt => exact hlt
+    | inr hge => rw [Array.getElem?_eq_none hge] at hs; cases hs
+
+private theorem resolveSortList_elem_bounds {sorts : Array SortRec} {pool : Array UInt32}
+    (off : Nat) :
+    ∀ k ss, resolveSortList sorts pool off k = some ss →
+      ∀ j < k, ∃ sid, pool[off + j]? = some sid ∧ sid.toNat < sorts.size
+  | 0, _, _, _, hj => by omega
+  | k + 1, ss, h, j, hj => by
+    unfold resolveSortList at h
+    simp only [Option.bind_eq_bind] at h
+    cases hp : pool[off]? with
+    | none => rw [hp] at h; cases h
+    | some sid =>
+      simp only [hp, Option.bind_some] at h
+      cases hs : resolveSort sorts sid.toNat with
+      | none => rw [hs] at h; cases h
+      | some s =>
+        simp only [hs, Option.bind_some] at h
+        cases hr : resolveSortList sorts pool (off + 1) k with
+        | none => rw [hr] at h; cases h
+        | some rest =>
+          cases j with
+          | zero => exact ⟨sid, by simpa using hp, resolveSort_lt_of_some hs⟩
+          | succ j' =>
+            obtain ⟨sid', h1, h2⟩ := resolveSortList_elem_bounds (off + 1) k rest hr j' (by omega)
+            exact ⟨sid', by rwa [show off + 1 + j' = off + (j' + 1) by omega] at h1, h2⟩
+
+private theorem dtDeclsWf_sym_bounds {prob : SundanceProb} (hdt : DtDeclsWf prob) :
+    ∀ d ∈ probToDtDecls prob, ∀ c ∈ d.ctors,
+      (∃ sr, prob.syms[c.ctorSym]? = some sr ∧
+        sr.retSort.toNat < prob.sorts.size ∧
+        sr.argPoolOff.toNat + sr.arity.toNat ≤ prob.pool.size ∧
+        ∀ k < sr.arity.toNat, ∃ sid, prob.pool[sr.argPoolOff.toNat + k]? = some sid ∧
+          sid.toNat < prob.sorts.size) ∧
+      (∀ s ∈ c.selSyms, ∃ sr, prob.syms[s]? = some sr ∧
+        sr.retSort.toNat < prob.sorts.size ∧
+        sr.argPoolOff.toNat + sr.arity.toNat ≤ prob.pool.size ∧
+        ∀ k < sr.arity.toNat, ∃ sid, prob.pool[sr.argPoolOff.toNat + k]? = some sid ∧
+          sid.toNat < prob.sorts.size) := by
+  have hwf : checkDtDeclsWf prob = true := hdt
+  unfold DtDeclsWf checkDtDeclsWf at hdt
+  cases hex : extractValidatedDts? prob prob.dts.toList with
+  | none => rw [hex] at hdt; cases hdt
+  | some specs =>
+    intro d hd c hc
+    unfold probToDtDecls at hd
+    simp only [hwf, ↓reduceIte] at hd
+    unfold probToDtDeclsRaw at hd
+    rw [List.mem_filterMap] at hd
+    obtain ⟨dw, hdwMem, hdwEq⟩ := hd
+    cases hrs : resolveSort prob.sorts dw.sortId.toNat with
+    | none => rw [hrs] at hdwEq; cases hdwEq
+    | some σ =>
+      cases σ with
+      | dt dtId =>
+        simp only [hrs, Option.some.injEq] at hdwEq
+        subst hdwEq
+        simp only [List.mem_map] at hc
+        obtain ⟨cw, hcwMem, rfl⟩ := hc
+        have hvalidDw : ∀ dws specs', extractValidatedDts? prob dws = some specs' →
+            ∀ dw' ∈ dws, ∃ dtId', resolveSort prob.sorts dw'.sortId.toNat = some (.dt dtId') ∧
+              ∀ cw' ∈ dw'.ctors.toList, ∃ argSorts,
+                validateDtCtorSorts? prob dw'.sortId dtId' cw' = some argSorts := by
+          intro dws
+          induction dws with
+          | nil => intro _ _ _ h; cases h
+          | cons dw0 rest ih =>
+            intro specs' h0 dw' hmem
+            unfold extractValidatedDts? at h0
+            split at h0
+            · cases h0
+            · cases hres0 : resolveSort prob.sorts dw0.sortId.toNat with
+              | none => rw [hres0] at h0; cases h0
+              | some σ0 =>
+                cases σ0 with
+                | dt dtId0 =>
+                  simp only [hres0, Option.bind_eq_bind] at h0
+                  cases hmap : dw0.ctors.toList.mapM
+                      (validateDtCtorSorts? prob dw0.sortId dtId0) with
+                  | none => rw [hmap] at h0; cases h0
+                  | some cal =>
+                    simp only [hmap, Option.bind_some] at h0
+                    cases htl : extractValidatedDts? prob rest with
+                    | none => rw [htl] at h0; cases h0
+                    | some tl =>
+                      rcases List.mem_cons.mp hmem with rfl | hmem'
+                      · refine ⟨dtId0, hres0, fun cw' hcw' => ?_⟩
+                        have hmapAll : ∀ (l : List DtCtorWire) ys,
+                            l.mapM (validateDtCtorSorts? prob dw'.sortId dtId0) = some ys →
+                            ∀ x ∈ l,
+                              ∃ a, validateDtCtorSorts? prob dw'.sortId dtId0 x = some a := by
+                          intro l
+                          induction l with
+                          | nil => intro _ _ _ hx; cases hx
+                          | cons a as iha =>
+                            intro ys hma x hx
+                            simp only [List.mapM_cons, Option.bind_eq_bind] at hma
+                            cases h1 : validateDtCtorSorts? prob dw'.sortId dtId0 a with
+                            | none => rw [h1] at hma; cases hma
+                            | some v =>
+                              simp only [h1, Option.bind_some] at hma
+                              cases h2 : as.mapM (validateDtCtorSorts? prob dw'.sortId dtId0) with
+                              | none => rw [h2] at hma; cases hma
+                              | some vs =>
+                                rcases List.mem_cons.mp hx with rfl | hx'
+                                · exact ⟨v, h1⟩
+                                · exact iha vs h2 x hx'
+                        exact hmapAll _ _ hmap cw' hcw'
+                      · exact ih tl htl dw' hmem'
+                | _ => simp [hres0] at h0
+        obtain ⟨dtId', hrs', hctorsValid⟩ := hvalidDw _ _ hex dw hdwMem
+        obtain ⟨argSorts, hvalCw⟩ := hctorsValid cw hcwMem
+        unfold validateDtCtorSorts? at hvalCw
+        simp only [Option.bind_eq_bind] at hvalCw
+        cases hsr : prob.syms[cw.ctorSym.toNat]? with
+        | none => rw [hsr] at hvalCw; cases hvalCw
+        | some sr =>
+          simp only [hsr, Option.bind_some] at hvalCw
+          split at hvalCw
+          · cases hvalCw
+          · rename_i hcond
+            simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, not_or,
+              Nat.not_lt] at hcond
+            rcases hcond with ⟨⟨⟨_, hretNe⟩, _⟩, hpoolLe⟩
+            have hretEq : sr.retSort = dw.sortId := Classical.byContradiction hretNe
+            cases hrsl : resolveSortList prob.sorts prob.pool
+                sr.argPoolOff.toNat sr.arity.toNat with
+            | none => rw [hrsl] at hvalCw; cases hvalCw
+            | some asorts =>
+              simp only [hrsl, Option.bind_some] at hvalCw
+              split at hvalCw
+              · rename_i hchkSels
+                constructor
+                · refine ⟨sr, rfl, ?_, hpoolLe, resolveSortList_elem_bounds _ _ _ hrsl⟩
+                  rw [hretEq]; exact resolveSort_lt_of_some hrs
+                · intro s hsMem
+                  simp only [List.mem_map] at hsMem
+                  obtain ⟨selId, hselMem, rfl⟩ := hsMem
+                  have hselAll : ∀ j sids as',
+                      validateDtCtorSorts?.checkSels prob dtId' j sids as' = true →
+                      ∀ sel ∈ sids, ∃ selSr, prob.syms[sel.toNat]? = some selSr ∧
+                        selSr.retSort.toNat < prob.sorts.size ∧
+                        selSr.argPoolOff.toNat + selSr.arity.toNat ≤ prob.pool.size ∧
+                        ∀ k < selSr.arity.toNat, ∃ sid,
+                          prob.pool[selSr.argPoolOff.toNat + k]? = some sid ∧
+                          sid.toNat < prob.sorts.size := by
+                    intro j sids
+                    induction sids generalizing j with
+                    | nil => intro _ _ _ h; cases h
+                    | cons s0 srest ihs =>
+                      intro as' hch sel hsm
+                      cases as' with
+                      | nil => unfold validateDtCtorSorts?.checkSels at hch; cases hch
+                      | cons a0 arest =>
+                        unfold validateDtCtorSorts?.checkSels at hch
+                        cases hss : prob.syms[s0.toNat]? with
+                        | none => rw [hss] at hch; cases hch
+                        | some selSr =>
+                          rw [hss] at hch
+                          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hch
+                          rcases hch with ⟨⟨⟨⟨⟨_, har1⟩, hpl1⟩, hrsl1⟩, hret1⟩, hrest⟩
+                          rcases List.mem_cons.mp hsm with rfl | hsm'
+                          · refine ⟨selSr, hss, resolveSort_lt_of_some hret1,
+                              by rw [har1]; exact hpl1, ?_⟩
+                            rw [har1]
+                            exact resolveSortList_elem_bounds _ 1 _ hrsl1
+                          · exact ihs (j + 1) arest hrest sel hsm'
+                  exact hselAll 0 cw.selSyms.toList asorts hchkSels selId hselMem
+              · cases hvalCw
+      | _ => simp [hrs] at hdwEq
+
+theorem liftCertModel_dtModelAxioms {prob : SundanceProb} {cert : SundanceCert}
+    (hdt : DtDeclsWf prob) (M₀ : Model (probToSig prob))
+    (hax : DtModelAxioms (probToSig prob) (probToDtDecls prob) M₀) :
+    DtModelAxioms (dagToSig (extendDag prob cert)) (probToDtDecls prob)
+      (liftCertModel prob cert M₀) := by
+  have hb := dtDeclsWf_sym_bounds hdt
+  cases M₀ with
+  | mk R rf U uNe D dNe sym dz mz dr =>
+    refine dtModelAxioms_of_sameCarriers ?_ ?_ hax
+    · intro d hd c hc
+      obtain ⟨sr, hsr, hret, hpool, hargs⟩ := (hb d hd c hc).1
+      have hlt : c.ctorSym < prob.syms.size := by
+        cases Nat.lt_or_ge c.ctorSym prob.syms.size with
+        | inl h => exact h
+        | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
+      have h1 : c.ctorSym < (probToSig prob).funs.length := by
+        simp [probToSig, dagToSig, probToDag]; exact hlt
+      have h2 : c.ctorSym < (dagToSig (extendDag prob cert)).funs.length := by
+        simp [dagToSig, extendDag]; omega
+      have heq := sig_funs_get_extendDag_eq (cert := cert) hlt hsr hret hpool hargs
+      exact ⟨h1, h2, heq, fun a =>
+        liftCertModel_symApply_eq ⟨R, rf, U, uNe, D, dNe, sym, dz, mz, dr⟩ h1 h2 heq a⟩
+    · intro d hd c hc s hs
+      obtain ⟨sr, hsr, hret, hpool, hargs⟩ := (hb d hd c hc).2 s hs
+      have hlt : s < prob.syms.size := by
+        cases Nat.lt_or_ge s prob.syms.size with
+        | inl h => exact h
+        | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
+      have h1 : s < (probToSig prob).funs.length := by
+        simp [probToSig, dagToSig, probToDag]; exact hlt
+      have h2 : s < (dagToSig (extendDag prob cert)).funs.length := by
+        simp [dagToSig, extendDag]; omega
+      have heq := sig_funs_get_extendDag_eq (cert := cert) hlt hsr hret hpool hargs
+      exact ⟨h1, h2, heq, fun a =>
+        liftCertModel_symApply_eq ⟨R, rf, U, uNe, D, dNe, sym, dz, mz, dr⟩ h1 h2 heq a⟩
+
+theorem restrictCertModel_dtModelAxioms {prob : SundanceProb} {cert : SundanceCert}
+    (hdt : DtDeclsWf prob) (M : Model (dagToSig (extendDag prob cert)))
+    (hax : DtModelAxioms (dagToSig (extendDag prob cert)) (probToDtDecls prob) M) :
+    DtModelAxioms (probToSig prob) (probToDtDecls prob)
+      (restrictCertModel prob cert M) := by
+  have hb := dtDeclsWf_sym_bounds hdt
+  cases M with
+  | mk R rf U uNe D dNe sym dz mz dr =>
+    refine dtModelAxioms_of_sameCarriers ?_ ?_ hax
+    · intro d hd c hc
+      obtain ⟨sr, hsr, hret, hpool, hargs⟩ := (hb d hd c hc).1
+      have hlt : c.ctorSym < prob.syms.size := by
+        cases Nat.lt_or_ge c.ctorSym prob.syms.size with
+        | inl h => exact h
+        | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
+      have h1 : c.ctorSym < (probToSig prob).funs.length := by
+        simp [probToSig, dagToSig, probToDag]; exact hlt
+      have h2 : c.ctorSym < (dagToSig (extendDag prob cert)).funs.length := by
+        simp [dagToSig, extendDag]; omega
+      have heq := (sig_funs_get_extendDag_eq (cert := cert) hlt hsr hret hpool hargs).symm
+      exact ⟨h2, h1, heq, fun a =>
+        restrictCertModel_symApply_eq ⟨R, rf, U, uNe, D, dNe, sym, dz, mz, dr⟩ h1 h2 heq a⟩
+    · intro d hd c hc s hs
+      obtain ⟨sr, hsr, hret, hpool, hargs⟩ := (hb d hd c hc).2 s hs
+      have hlt : s < prob.syms.size := by
+        cases Nat.lt_or_ge s prob.syms.size with
+        | inl h => exact h
+        | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
+      have h1 : s < (probToSig prob).funs.length := by
+        simp [probToSig, dagToSig, probToDag]; exact hlt
+      have h2 : s < (dagToSig (extendDag prob cert)).funs.length := by
+        simp [dagToSig, extendDag]; omega
+      have heq := (sig_funs_get_extendDag_eq (cert := cert) hlt hsr hret hpool hargs).symm
+      exact ⟨h2, h1, heq, fun a =>
+        restrictCertModel_symApply_eq ⟨R, rf, U, uNe, D, dNe, sym, dz, mz, dr⟩ h1 h2 heq a⟩
+
 
 end
 

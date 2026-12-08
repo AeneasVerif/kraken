@@ -560,7 +560,7 @@ private theorem wp_check_bb_leaf_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
       (rc = 1#64 →
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           BbTreeValid (probToDag prob) M (defaultVarEnv M) nodes idx
@@ -619,13 +619,14 @@ private def BbDfsLoopMem (st : SundanceStateView) (probBytes certBytes : List UI
 private theorem bb_dfs_loop_end {prob : SundanceProb} {cert : SundanceCert}
     {factTerms : List (BitVec 32)} {stepIdx : Nat} {step : DecodedStep}
     {args : SubLiaBbArgs} {nodes : Array BbTreeNode}
-    (hstep : cert.steps[stepIdx]? = some step)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hstep : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .liaBb)
     (hargs : step.subLiaBbArgs? = some args)
     (hdec : decodeBbTree? cert.aux args.treeOff args.nNodes = some nodes)
     (hroot : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
       BbTreeValid (probToDag prob) M (defaultVarEnv M) nodes args.rootIdx []) :
@@ -635,10 +636,11 @@ private theorem bb_dfs_loop_end {prob : SundanceProb} {cert : SundanceCert}
       step.subLiaBbArgs? = some args ∧
       decodeBbTree? cert.aux args.treeOff args.nNodes = some nodes) ∧
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨⟨step, args, nodes, hstep, hroute, hargs, hdec⟩, step, hstep, fun M hM hF =>
-    Classical.byContradiction fun hnc =>
-      liaBbTree_sound (probToDag prob) M (defaultVarEnv M) nodes args.rootIdx []
-        (hroot M hM hF hnc) (fun _ h => nomatch h)⟩
+  refine ⟨⟨step, args, nodes, hstep, hroute, hargs, hdec⟩,
+    stepConclSound_of_probDag hwf htyp hstep hconclLt fun M hM hF =>
+      Classical.byContradiction fun hnc =>
+        liaBbTree_sound (probToDag prob) M (defaultVarEnv M) nodes args.rootIdx []
+          (hroot M hM hF hnc) (fun _ h => nomatch h)⟩
 
 private def BbDfsStructInv (nodes : Array BbTreeNode) (di ds : List (BitVec 64))
     (sp depth : Nat) : Prop :=
@@ -962,13 +964,13 @@ private theorem bb_leaf_inv_step {prob : SundanceProb} {nodes : Array BbTreeNode
     (hSt : BbDfsStructInv nodes di ds spBv.toNat depBv.toNat)
     (hInvAll : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw spBv.toNat depBv.toNat)
     (hokL : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbTreeValid (probToDag prob) M (defaultVarEnv M) nodes
@@ -976,7 +978,7 @@ private theorem bb_leaf_inv_step {prob : SundanceProb} {nodes : Array BbTreeNode
     BbDfsStructInv nodes di ds (spBv - 1#64).toNat depBv.toNat ∧
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw (spBv - 1#64).toNat depBv.toNat := by
@@ -1006,7 +1008,7 @@ private theorem bb_phase0_inv_step {prob : SundanceProb} {nodes : Array BbTreeNo
     (hSt : BbDfsStructInv nodes di ds spBv.toNat depBv.toNat)
     (hInvAll : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw spBv.toNat depBv.toNat) :
@@ -1017,7 +1019,7 @@ private theorem bb_phase0_inv_step {prob : SundanceProb} {nodes : Array BbTreeNo
     BbDfsStructInv nodes di' ds' (spBv + 1#64).toNat (depBv + 1#64).toNat ∧
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di' ds' pw' (spBv + 1#64).toNat (depBv + 1#64).toNat := by
@@ -1054,7 +1056,7 @@ private theorem bb_phase1_inv_step {prob : SundanceProb} {nodes : Array BbTreeNo
     (hSt : BbDfsStructInv nodes di ds spBv.toNat depBv.toNat)
     (hInvAll : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw spBv.toNat depBv.toNat) :
@@ -1065,7 +1067,7 @@ private theorem bb_phase1_inv_step {prob : SundanceProb} {nodes : Array BbTreeNo
     BbDfsStructInv nodes di' ds' (spBv + 1#64).toNat depBv.toNat ∧
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di' ds' pw' (spBv + 1#64).toNat depBv.toNat := by
@@ -1092,14 +1094,14 @@ private theorem bb_phase2_inv_step {prob : SundanceProb} {nodes : Array BbTreeNo
     (hSt : BbDfsStructInv nodes di ds spBv.toNat depBv.toNat)
     (hInvAll : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw spBv.toNat depBv.toNat) :
     BbDfsStructInv nodes di ds (spBv - 1#64).toNat (depBv - 1#64).toNat ∧
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbDfsInv prob nodes rootIdx M di ds pw (spBv - 1#64).toNat (depBv - 1#64).toNat := by
@@ -1428,7 +1430,7 @@ theorem sc_check_sub_lia_bb_wp (Γ : Env) (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
           BbDfsStructInv nodes di ds sp.toNat depth.toNat ∧
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdxBv.toNat, let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             BbDfsInv prob nodes rootIdx.toNat M di ds pw sp.toNat depth.toNat)
@@ -1447,7 +1449,7 @@ theorem sc_check_sub_lia_bb_wp (Γ : Env) (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
     refine wp_join_grp_mem (fun () => spBv = 0#64 ∨ budBv = 0#64)
       (fun _ _ => wp_bb_exit_ret (fun hsp0 =>
         hQ 1#64 ml (Or.inr rfl) (hUnCarv di ds pw ml hdiL hdsL hpwL hmL) fun _ =>
-          bb_dfs_loop_end hstepAt hroute hargsOk hdecNodes fun M hM hF hnc =>
+          bb_dfs_loop_end hwf htyp hstepAt hconclLt hroute hargsOk hdecNodes fun M hM hF hnc =>
             ((hInvAll M hM hF hnc).2.2.1 (by dsimp only at hsp0; rw [hsp0]; rfl)).2) hret0L) ?_
     rintro Jexit hJexit
     refine wp_let_cmp_ugt_imm_split (fun hspPos => ?_) (fun hsp0 => by
@@ -1498,7 +1500,7 @@ theorem sc_check_sub_lia_bb_wp (Γ : Env) (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
           BbDfsStructInv nodes di' ds' sp'.toNat dep'.toNat ∧
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdxBv.toNat, let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             BbDfsInv prob nodes rootIdx.toNat M di' ds' pw' sp'.toNat dep'.toNat)

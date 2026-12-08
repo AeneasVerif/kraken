@@ -547,8 +547,8 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
     fun rc0 _ hok0 => ?_
   refine wp_let_cmp_eq_imm_split (fun hrc0 => ?_) (fun _ => ?_)
   · simp only [wp]
-    exact hQ 1#64 (Or.inr rfl) fun _ M ρ cl hcls htidH =>
-      lrat_lit_holds_of_match hwf M ρ hcls (hok0 hrc0) htidH
+    exact hQ 1#64 (Or.inr rfl) fun _ cert hcdag M ρ cl hcls htidH =>
+      lrat_lit_holds_of_match hcdag M ρ hcls (hok0 hrc0) htidH
   · obtain ⟨nd, hndAt, ha0W, ha1W, hopW, harW, _⟩ := hpv.node_get tidBv.toNat htidLt
     have hrec : (nodeOff + tidBv * 16#64).toNat = prob.hdr.layout.nodeOff + 16 * tidBv.toNat := by
       rw [bv64_add_mul16_toNat_fast (by rw [hno]; omega), hno]
@@ -608,8 +608,8 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
             hnClLe hcl61 fun r0 _ h0Ok => ?_
           refine wp_let_cmp_eq_imm_split (fun hr0 => ?_) (fun _ => ?_)
           · simp only [wp]
-            refine hQ 1#64 (Or.inr rfl) fun _ M ρ cl hcls htidH =>
-              lrat_clause_holds_of_and_inline2 hwf M ρ hcls
+            refine hQ 1#64 (Or.inr rfl) fun _ cert hcdag M ρ cl hcls htidH =>
+              lrat_clause_holds_of_and_inline2 hcdag M ρ hcls
                 (by rw [htidU32]; exact hndAt) hopEq harEq (Or.inl ?_) htidH
             have h := h0Ok hr0
             change ClCodesMatchLit _ _ _ (UInt32.ofNat c0Bv.toNat) at h
@@ -619,8 +619,8 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
             refine wp_let_cmp_eq_imm_split (fun hr1 => ?_) (fun _ => by
               simp only [wp]; exact hJend2 mem (hJend mem rfl))
             simp only [wp]
-            refine hQ 1#64 (Or.inr rfl) fun _ M ρ cl hcls htidH =>
-              lrat_clause_holds_of_and_inline2 hwf M ρ hcls
+            refine hQ 1#64 (Or.inr rfl) fun _ cert hcdag M ρ cl hcls htidH =>
+              lrat_clause_holds_of_and_inline2 hcdag M ρ hcls
                 (by rw [htidU32]; exact hndAt) hopEq harEq (Or.inr ?_) htidH
             have h := h1Ok hr1
             change ClCodesMatchLit _ _ _ (UInt32.ofNat c1Bv.toNat) at h
@@ -677,7 +677,7 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
           have hckE : ckBv.toNat = ck.toNat := by dsimp only [ckBv, ck]; rw [rd32Bv64_toNat, hpOff]
           have hckLt : ckBv.toNat < prob.nodes.size := by
             have hch := (hwf.1.2 tidBv.toNat htidLt nd hndAt).2.2 ck.toNat (by
-              unfold dagNodeChildIds; rw [harEq, hopEq, NodeOp.ofUInt16?_toUInt16]
+              unfold dagNodeChildIds; rw [harEq]
               refine List.mem_map.mpr ⟨ck, ?_, rfl⟩
               rw [Array.mem_toList_iff, Array.mem_iff_getElem]
               refine ⟨kBv.toNat, by simp [probToDag]; omega, ?_⟩
@@ -693,8 +693,8 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
             have hk1 : (kBv + 1#64).toNat = kBv.toNat + 1 := bv64_toNat_add_one (by omega)
             exact ihK (kBv + 1#64, ()) mem (by dsimp only; rw [hk1]; omega) ⟨rfl, by omega⟩)
           simp only [wp]
-          refine hQ 1#64 (Or.inr rfl) fun _ M ρ cl hcls htidH =>
-            lrat_clause_holds_of_and_pooled hwf M ρ hcls
+          refine hQ 1#64 (Or.inr rfl) fun _ cert hcdag M ρ cl hcls htidH =>
+            lrat_clause_holds_of_and_pooled hcdag M ρ hcls
               (by rw [htidU32]; exact hndAt) hopEq harEq hpFit (k := kBv.toNat) (by omega)
               (by rw [← hpoE]; exact hckAt) ?_ htidH
           have h := hkOk hrk1
@@ -760,7 +760,7 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
         have hdkE : dkBv.toNat = dk.toNat := by dsimp only [dkBv, dk]; rw [rd32Bv64_toNat, hpOff]
         have hdkLt : dkBv.toNat < prob.nodes.size := by
           have hch := (hwf.1.2 tidBv.toNat htidLt nd hndAt).2.2 dk.toNat (by
-            unfold dagNodeChildIds; rw [harEq, hopEq, NodeOp.ofUInt16?_toUInt16]
+            unfold dagNodeChildIds; rw [harEq]
             refine List.mem_map.mpr ⟨dk, ?_, rfl⟩
             rw [Array.mem_toList_iff, Array.mem_iff_getElem]
             refine ⟨kBv.toNat, by simp [probToDag]; omega, ?_⟩
@@ -787,8 +787,8 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
           rwa [hdkE, UInt32.ofNat_toNat] at h
       · simp only [wp]
         dsimp only at hkGe; change lenBv.toNat ≤ kBv.toNat at hkGe
-        refine hQ 1#64 (Or.inr rfl) fun _ M ρ cl hcls htidH =>
-          lrat_clause_holds_of_or_pooled hwf M ρ hcls
+        refine hQ 1#64 (Or.inr rfl) fun _ cert hcdag M ρ cl hcls htidH =>
+          lrat_clause_holds_of_or_pooled hcdag M ρ hcls
             (by rw [htidU32]; exact hndAt) hopEq harEq hpFit
             (fun j hj => hall j (by omega)) htidH
     · -- `if (ar == SC_AR_INLINE2)`
@@ -796,14 +796,15 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
         simp only [wp]; exact hJafterOr mem rfl)
       refine wp_loop_inv (ts := [i64, i64])
         (fun (curBv, budBv, ()) ml => ml = mem ∧ curBv.toNat < prob.nodes.size ∧
-          ∀ (M : Model (probToSig prob)) (ρ : VarEnv M) (cl : CNF.Clause Nat),
-            cl.literals = (clWs.take nCl.toNat).map decodeClCode →
-            evalBoolNode (probToDag prob) M ρ (UInt32.ofNat tidBv.toNat) →
-            evalBoolNode (probToDag prob) M ρ (UInt32.ofNat curBv.toNat) ∨
-            ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l)
+          ∀ (cert : SundanceCert), CertDagWf prob cert →
+            ∀ (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) (cl : CNF.Clause Nat),
+              cl.literals = (clWs.take nCl.toNat).map decodeClCode →
+              evalBoolNode (extendDag prob cert) M ρ (UInt32.ofNat tidBv.toNat) →
+              evalBoolNode (extendDag prob cert) M ρ (UInt32.ofNat curBv.toNat) ∨
+              ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l)
         (fun (_, budBv, ()) _ => budBv.toNat)
         (by rintro Jc hJc; simp only [wp]
-            exact hJc (tidBv, 1024#64, ()) mem ⟨rfl, htidLt, fun _ _ _ _ h => Or.inl h⟩) ?_
+            exact hJc (tidBv, 1024#64, ()) mem ⟨rfl, htidLt, fun _ _ _ _ _ _ h => Or.inl h⟩) ?_
       rintro Jc ⟨curBv, budBv, ⟨⟩⟩ ml ⟨hmlC, hcurLt, hcurOr⟩ ihC
       subst ml
       try dsimp only [Blocks.get]
@@ -839,9 +840,9 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
           subst m''
           refine wp_lrat_lit_in_cl_at hLit hm hprob hwf hno hcurLt hlmLen hnlMax hdecLm huniq
             hnClLe hcl61 fun rC h01C hCOk => ?_; dsimp only; simp only [wp]
-          refine hQ rC h01C fun hr1 M ρ cl hcls htidH => ?_
-          rcases hcurOr M ρ cl hcls htidH with hcurH | hlit
-          · exact lrat_lit_holds_of_match hwf M ρ hcls (hCOk hr1) hcurH
+          refine hQ rC h01C fun hr1 cert hcdag M ρ cl hcls htidH => ?_
+          rcases hcurOr cert hcdag M ρ cl hcls htidH with hcurH | hlit
+          · exact lrat_lit_holds_of_match hcdag M ρ hcls (hCOk hr1) hcurH
           · exact hlit) ?_
       rintro Jelse hJelse
       refine wp_let_and_imm ?_
@@ -876,17 +877,18 @@ theorem sc_lrat_formula_entails_cl_wp (Γ : Env)
         rd32Bv64_u32_of_off (nodeOff + curBv * 16#64 + 4#64) hcr4 hca1W
       have hl1Lt : l1Bv.toNat < prob.nodes.size := by
         have h := hchLt cnd.a1.toNat (by simp [dagNodeChildIds, hcarEq]); omega
-      refine ihC (l1Bv, budBv - 1#64, ()) mem hbud1 ⟨rfl, hl1Lt, fun M ρ cl hcls htidH => ?_⟩
-      rcases hcurOr M ρ cl hcls htidH with hcurH | hlit
+      refine ihC (l1Bv, budBv - 1#64, ()) mem hbud1
+        ⟨rfl, hl1Lt, fun cert hcdag M ρ cl hcls htidH => ?_⟩
+      rcases hcurOr cert hcdag M ρ cl hcls htidH with hcurH | hlit
       · have hcurU32 : (UInt32.ofNat curBv.toNat).toNat = curBv.toNat := by
           change curBv.toNat % 2 ^ 32 = curBv.toNat; exact Nat.mod_eq_of_lt (by omega)
-        rcases evalBoolNode_or_inline2_elim hwf M ρ (tid := UInt32.ofNat curBv.toNat)
+        rcases evalBoolNode_or_inline2_elim hcdag M ρ (tid := UInt32.ofNat curBv.toNat)
             (by rw [hcurU32]; exact hcndAt) hcopEq hcarEq hcurH with ha0H | ha1H
         · right
           have hm0 := h0Ok hr0_1
           change ClCodesMatchLit _ _ _ (UInt32.ofNat l0Bv.toNat) at hm0
           rw [hl0E, UInt32.ofNat_toNat] at hm0
-          exact lrat_lit_holds_of_match hwf M ρ hcls hm0 ha0H
+          exact lrat_lit_holds_of_match hcdag M ρ hcls hm0 ha0H
         · left; rw [hl1E, UInt32.ofNat_toNat]; exact ha1H
       · exact Or.inr hlit
 
@@ -907,10 +909,12 @@ private theorem wp_lrat_entails_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     (hdecLm : decodeLitMap? lmBytes 0 nLits.toNat = some litMap) (huniq : LitMapVarsUnique litMap)
     (hnClLe : nCl.toNat ≤ clWs.length) (hcl61 : clWs.length < 2 ^ 61)
     (hk : ∀ rc, (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 1#64 → ∀ (M : Model (probToSig prob)) (ρ : VarEnv M) (cl : CNF.Clause Nat),
-        cl.literals = (clWs.take nCl.toNat).map decodeClCode →
-        evalBoolNode (probToDag prob) M ρ (UInt32.ofNat tid.toNat) →
-        ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l) →
+      (rc = 1#64 →
+        ∀ (cert : SundanceCert), CertDagWf prob cert →
+          ∀ (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) (cl : CNF.Clause Nat),
+            cl.literals = (clWs.take nCl.toNat).map decodeClCode →
+            evalBoolNode (extendDag prob cert) M ρ (UInt32.ofNat tid.toNat) →
+            ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l) →
       wp Γ Q X (k (rc, ())) m) :
     wp Γ Q X (.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
       "sc_lrat_formula_entails_cl"
@@ -1191,6 +1195,7 @@ private theorem wp_lrat_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {ml 
     {R : Mem 64 → Prop}
     (hcert : decodeCertBytes? certBytes = some cert) (hstepAt : cert.steps[stepIdx]? = some step)
     (hopcEq : step.hdr.opc = StepOp.subLrat.toUInt16)
+    (hscopes0 : activeScopesAt cert stepIdx = [])
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .lrat)
     (hargsEq : step.subLratArgs? =
       some ⟨lmOff.toNat, nLits.toNat, dimOff.toNat, dimLen.toNat, lratOff.toNat, lratLen.toNat⟩)
@@ -1214,13 +1219,13 @@ private theorem wp_lrat_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {ml 
     (hscrFit : scr.toNat + st.subWorkLen.toNat < 2 ^ 64)
     (hcurLe : curIdx ≤ dimBytes.length) (hphDim : parseHeader dimBytes = some (mv, nc, rest0))
     (hpc0 : parseClauses mv nc CNF.empty rest0 = parseClauses mv 0 cnfAcc (dimBytes.drop curIdx))
-    (hcnfOk : ∀ (M : Model (probToSig prob)), evalProb prob M →
+    (hcnfOk : ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
       (∀ k < stepIdx,
         let raw := factTerms.getD k 0xFFFFFFFF#32
         raw ≠ 0xFFFFFFFF#32 →
-        evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+        evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ∀ cl ∈ cnfAcc.clauses.toList,
-        ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l)
+        ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l)
     (hmCBack : (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) ml)
     (hQ : ∀ (rc : BitVec 64) (litMapWs' : List (BitVec 32)) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → litMapWs'.length = litMapWs.length →
@@ -1311,7 +1316,8 @@ private theorem wp_lrat_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {ml 
     rw [Nat.min_eq_left (by omega)]
   refine ⟨⟨step, ⟨lmOff.toNat, nLits.toNat, dimOff.toNat, dimLen.toNat,
     lratOff.toNat, lratLen.toNat⟩, cnfAcc, hstepAt, hroute, hargsEq,
-    by rw [hdimAux]; exact hparseDim, hunsat'⟩, ⟨step, hstepAt, hopcEq, fun M hM hF => ?_⟩⟩
+    by rw [hdimAux]; exact hparseDim, hunsat'⟩,
+    ⟨step, hstepAt, hopcEq, hscopes0, fun M hM hF => ?_⟩⟩
   exact (subLrat_of_check M (defaultVarEnv M) hparseDim hrunTrue (hcnfOk M hM hF)).2
 
 private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : Mem 64}
@@ -1354,20 +1360,20 @@ private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
       array (t := i64) (scr + 128#64) clWsP ⋆ Rrest) mS)
     (hent01 : entBv = 0#64 ∨ entBv = 1#64)
     (hentOk : entBv = 1#64 →
-      ∀ (M : Model (probToSig prob)), evalProb prob M →
+      ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
         (∀ j < stepIdx,
           let raw := factTerms.getD j 0xFFFFFFFF#32
           raw ≠ 0xFFFFFFFF#32 →
-          evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-        ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l)
+          evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+        ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l)
     (hk : ∀ entN, (entN = 0#64 ∨ entN = 1#64) →
       (entN = 1#64 →
-        ∀ (M : Model (probToSig prob)), evalProb prob M →
+        ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
           (∀ j < stepIdx,
             let raw := factTerms.getD j 0xFFFFFFFF#32
             raw ≠ 0xFFFFFFFF#32 →
-            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-          ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l) →
+            evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+          ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l) →
       wp Γ Q X (k (entN, ())) mS) :
     wp Γ Q X (.let_ (Op.mk (.add i64) (Arg.imm 4, Arg.var pBv, ())) fun s =>
       .let_ (Op.mk (.mul i64) (Arg.var s.fst, Arg.imm 4, ())) fun o =>
@@ -1425,7 +1431,7 @@ private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
   have hpidLt : pidBv.toNat < stepIdx := by
     have hmem : UInt32.ofNat pidBv.toNat ∈ step.prems.toList :=
       Array.mem_toList_iff.mpr (Array.mem_of_getElem? hpidAt)
-    have hwfP := (hcdag.2.2 stepIdx hstepLt step hstepAt).2.2 (UInt32.ofNat pidBv.toNat) hmem
+    have hwfP := (hcdag.2.2.1 stepIdx hstepLt step hstepAt).2.2 (UInt32.ofNat pidBv.toNat) hmem
     have h32 : (UInt32.ofNat pidBv.toNat).toNat = pidBv.toNat := by
       change pidBv.toNat % 2 ^ 32 = pidBv.toNat
       exact Nat.mod_eq_of_lt (by
@@ -1442,12 +1448,12 @@ private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
   refine wp_join_grp1_bv
     (P := fun entN m' => m' = mS ∧ (entN = 0#64 ∨ entN = 1#64) ∧
       (entN = 1#64 →
-        ∀ (M : Model (probToSig prob)), evalProb prob M →
+        ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
           (∀ j < stepIdx,
             let raw := factTerms.getD j 0xFFFFFFFF#32
             raw ≠ 0xFFFFFFFF#32 →
-            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-          ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l))
+            evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+          ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l))
     (fun entN m' ⟨hm', h01N, hokN⟩ => by subst m'; exact hk entN h01N hokN) ?_
   rintro Jent hJent
   refine wp_let_cmp_ne_imm_split (fun hneNone => ?_) (fun _ => by
@@ -1459,12 +1465,12 @@ private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
   refine wp_join_grp1_bv
     (P := fun entN m' => m' = mS ∧ (entN = 0#64 ∨ entN = 1#64) ∧
       (entN = 1#64 →
-        ∀ (M : Model (probToSig prob)), evalProb prob M →
+        ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
           (∀ j < stepIdx,
             let raw := factTerms.getD j 0xFFFFFFFF#32
             raw ≠ 0xFFFFFFFF#32 →
-            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-          ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l))
+            evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+          ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l))
     (fun entN m' h => by simp only [wp]; exact hJent entN m' h) ?_
   rintro Jent2 hJent2
   refine wp_let_add_imm_bv ?_; dsimp only
@@ -1482,7 +1488,7 @@ private theorem wp_lrat_prem_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
     apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
     change ftidBv.toNat % 2 ^ 32 = raw32.toNat
     rw [hftidNat, Nat.mod_eq_of_lt raw32.isLt]
-  exact hokE hrcE1 M (defaultVarEnv M) cl (by rw [hnClBvNat]; exact hclLits)
+  exact hokE hrcE1 cert hcdag M (defaultVarEnv M) cl (by rw [hnClBvNat]; exact hclLits)
     (by rw [hEqId]; exact hfactH)
 
 private theorem wp_lrat_lm_uniq_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 64}
@@ -1694,12 +1700,12 @@ private theorem wp_lrat_prem_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
       array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLits] ⋆
       array (t := i64) (scr + 128#64) clWsP ⋆ Rrest) mS)
     (hret0S : Q (0#64, ()) mS)
-    (hk : (∀ (M : Model (probToSig prob)), evalProb prob M →
+    (hk : (∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
         (∀ j < stepIdx,
           let raw := factTerms.getD j 0xFFFFFFFF#32
           raw ≠ 0xFFFFFFFF#32 →
-          evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-        ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l) →
+          evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+        ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l) →
       wp Γ Q X k mS) :
     wp Γ Q X (lratPremLoopExpr st soff npBv nodeOff poolOff lmPtr scr
       (st.workPtr + st.factOff) k) mS := by
@@ -1707,12 +1713,12 @@ private theorem wp_lrat_prem_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mS : 
     (fun (entBv, pBv, ()) mlP =>
       mlP = mS ∧ pBv.toNat ≤ npBv.toNat ∧ (entBv = 0#64 ∨ entBv = 1#64) ∧
       (entBv = 1#64 →
-        ∀ (M : Model (probToSig prob)), evalProb prob M →
+        ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
           (∀ j < stepIdx,
             let raw := factTerms.getD j 0xFFFFFFFF#32
             raw ≠ 0xFFFFFFFF#32 →
-            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
-          ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l))
+            evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+          ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l))
     (fun (_, pBv, ()) _ => npBv.toNat - pBv.toNat)
     (by rintro Jp hJp; simp only [wp]
         exact hJp (0#64, 0#64, ()) mS ⟨rfl, Nat.zero_le _, Or.inl rfl,
@@ -1793,6 +1799,7 @@ private theorem wp_lrat_clause_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mH 
     (hnpn : st.nProbNodes.toNat = prob.nodes.size)
     (hstepLt : stepIdx < cert.steps.size) (hstepAt : cert.steps[stepIdx]? = some step)
     (hopcEq : step.hdr.opc = StepOp.subLrat.toUInt16)
+    (hscopes0 : activeScopesAt cert stepIdx = [])
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .lrat)
     (hargsEq : step.subLratArgs? =
       some ⟨lmOff.toNat, nLits.toNat, dimOff.toNat, dimLen.toNat, lratOff.toNat, lratLen.toNat⟩)
@@ -1884,13 +1891,13 @@ private theorem wp_lrat_clause_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mH 
          array (t := i64) (scr + 128#64) clWsC ⋆ RemScr ⋆ Rfix) ml ∧
         parseClauses mv nc CNF.empty rest0 =
           parseClauses mv (nc - ciBv.toNat) cnfAcc (dimBytes.drop curIdx) ∧
-        ∀ (M : Model (probToSig prob)), evalProb prob M →
+        ∀ (M : Model (dagToSig (extendDag prob cert))), EvalProbInExt prob cert M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
             raw ≠ 0xFFFFFFFF#32 →
-            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+            evalBoolNode (extendDag prob cert) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ∀ cl ∈ cnfAcc.clauses.toList,
-            ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M (defaultVarEnv M) litMap l)
+            ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M (defaultVarEnv M) litMap l)
     (fun (_, ciBv, ()) _ => nc - ciBv.toNat)
     (by rintro Jcl hJcl; simp only [wp]
         exact hJcl (cur0Bv, 0#64, ()) mH ⟨Nat.zero_le _, dimBytes.length - rest0.length,
@@ -1957,7 +1964,7 @@ private theorem wp_lrat_clause_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mH 
   · dsimp only at hciGe; rw [hncNat] at hciGe
     have hciEq : nc - ciBv.toNat = 0 := by omega
     rw [hciEq] at hpcEq
-    exact wp_lrat_final_check hSkip hLrat hcert hstepAt hopcEq hroute hargsEq habEq
+    exact wp_lrat_final_check hSkip hLrat hcert hstepAt hopcEq hscopes0 hroute hargsEq habEq
       hdimAuxLe hdimEndB hlratEndB hdisjDL hclen60 hdimDef hlratDef hdimPtrDef hdimEndEq
       hlratPtrDef hscrDef hdimBLen hlratBLen hdimFit hlratFit hscrFit hcurLe hphDim hpcEq
       hcnfOk (hmHdrBack o0c o1c i0c i1c i2c clWsC ml hclCL hmC) hQ
@@ -1989,6 +1996,7 @@ private theorem wp_lrat_after_lm_uniq {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       (litMapWs.length / 2) st.subWorkLen.toNat).totalBytes ≤ st.workLen.toNat)
     (hstepLt : stepIdx < cert.steps.size) (hstepAt : cert.steps[stepIdx]? = some step)
     (hopcEq : step.hdr.opc = StepOp.subLrat.toUInt16)
+    (hscopes0 : activeScopesAt cert stepIdx = [])
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .lrat)
     (hargsEq : step.subLratArgs? =
       some ⟨lmOff.toNat, nLits.toNat, dimOff.toNat, dimLen.toNat, lratOff.toNat, lratLen.toNat⟩)
@@ -2218,7 +2226,8 @@ private theorem wp_lrat_after_lm_uniq {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     refine wp_load_cell64_off hc32H ?_; refine wp_load_cell64_off hcell80H ?_
     refine wp_let_add_var ?_; dsimp only
     exact wp_lrat_clause_loop hRd32 hSkip hParseCl hEntails hLrat hprob hwf hcert hcdag hnpn
-      hstepLt hstepAt hopcEq hroute hargsEq hftLen hsteps30 hclen60 habEq hsoffEq hswEnd hnpE
+      hstepLt hstepAt hopcEq hscopes0 hroute hargsEq hftLen hsteps30 hclen60 habEq
+      hsoffEq hswEnd hnpE
       hpremW hdimAuxLe (by omega) (by omega) hdisjDL rfl rfl rfl hdimEndEq rfl rfl
       hdimBLen hlratBLen hdimFit hlratFit hscrFit hswGe256 hlmBLen hnlMax hdecLm
       huniqLm hnoEq hpoEq hphDim hmvB hrest0Eq hrest0Le hmvNat hncNat rfl hcapE hcl0L
@@ -2289,7 +2298,7 @@ theorem sc_check_sub_lrat_wp (Γ : Env)
     ∀ xs m Q X, scCheckSubLratSpec xs m Q X → Func.wp Γ sc_check_sub_lrat_body xs m Q X := by
   rintro ⟨statePtr, stepIdxBv, ⟨⟩⟩ mem Q X
     ⟨st, prob, cert, probBytes, certBytes, factTerms, scopeWs, litMapWs, R,
-     hstPtr, hsiEq, hstepLt, hinv, hm, hQ⟩
+     hstPtr, hsiEq, hstepLt, hscopes0, hinv, hm, hQ⟩
   subst hstPtr
   unfold Func.wp sc_check_sub_lrat_body
   obtain ⟨hprob, hcert, hcdag, _, _, _, hcertFit, hworkFit, hnpn, _, _, _, _, hftLen,
@@ -2465,7 +2474,7 @@ theorem sc_check_sub_lrat_wp (Γ : Env)
   have h_after := wp_lrat_after_lm_uniq (Γ := Γ) (Q := Q) (X := X) (mem := mem)
     hRd32 hProbSec hHdr hSkip hParseCl hEntails hLrat
     hprob hwf hcert hcdag hcertFit hworkFit hnpn hftLen hswOff hlayTot hstepLt hstepAt
-    hopcEq hroute hargsEq habEq hsoffEq hswEnd' hnpE hpremW hdimAuxLe hlratAuxLe hdisjDL
+    hopcEq hscopes0 hroute hargsEq habEq hsoffEq hswEnd' hnpE hpremW hdimAuxLe hlratAuxLe hdisjDL
     hswGe256 hlmBLen hnlMax hdecLm huniqLm hlmSplit hm hQ
   exact h_after
 

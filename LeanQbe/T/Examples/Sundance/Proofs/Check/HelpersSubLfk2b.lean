@@ -226,7 +226,7 @@ private theorem wp_justify_lfk_hyp_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           let _ : RealField M.R := M.realField
@@ -271,7 +271,7 @@ private def OrdEdgesInv (st : SundanceStateView) (prob : SundanceProb) (cert : S
   ∀ (M : Model (probToSig prob)), evalProb prob M →
     (∀ k < stepIdx,
       let raw := factTerms.getD k 0xFFFFFFFF#32
-      raw ≠ 0xFFFFFFFF#32 →
+      raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
       evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
     ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
     ∀ i < e.toNat,
@@ -648,7 +648,7 @@ private theorem wp_check_ord_edges_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           let _ : RealField M.R := M.realField
@@ -847,7 +847,7 @@ private theorem lfk_hyp_step_holds {prob : SundanceProb} {vmapBytes : List UInt8
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           let _ : RealField M.R := M.realField
@@ -860,7 +860,7 @@ private theorem lfk_hyp_step_holds {prob : SundanceProb} {vmapBytes : List UInt8
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx,
         let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       evalBoolNode (probToDag prob) M (defaultVarEnv M) concl := by
   intro M hM hF
@@ -932,7 +932,7 @@ private def SubLfkHypLoopInv (st : SundanceStateView) (prob : SundanceProb) (cer
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           let _ : RealField M.R := M.realField
@@ -1226,7 +1226,7 @@ private theorem subLfkHypLoopInv_snoc {st : SundanceStateView} {prob : SundanceP
       ∃ h, linHypFromBytes (sliceBytes lpBytes (8 * p) (8 * (1 + 2 * nt))) = some h ∧
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           let _ : RealField M.R := M.realField
@@ -1241,7 +1241,7 @@ private theorem subLfkHypLoopInv_snoc {st : SundanceStateView} {prob : SundanceP
       some hyp)
     (hhypHolds : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       let _ : RealField M.R := M.realField
@@ -1342,7 +1342,8 @@ private theorem lfk_branch_sound {prob : SundanceProb} {cert : SundanceCert}
     {vmapBytes lpBytes : List UInt8} {factTerms : List (BitVec 32)}
     {stepIdx nVars arithSort lpLen : Nat} {step : DecodedStep}
     {h1Bv : BitVec 64} {hs : List (Nat × Nat)} {pws : List (BitVec 64)}
-    (hstepAt : cert.steps[stepIdx]? = some step)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hstepAt : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .lfk1)
     (hlpBLen : lpBytes.length = lpLen) (hlpGe : 16 ≤ lpLen) (hlpMod8 : lpLen % 8 = 0)
     (hh1R : h1Bv = (rd64Bs lpBytes 8).toBitVec)
@@ -1360,7 +1361,7 @@ private theorem lfk_branch_sound {prob : SundanceProb} {cert : SundanceCert}
       ∃ h, linHypFromBytes (sliceBytes lpBytes (8 * p) (8 * (1 + 2 * nt))) = some h ∧
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           let _ : RealField M.R := M.realField
@@ -1398,7 +1399,8 @@ private theorem lfk_branch_sound {prob : SundanceProb} {cert : SundanceCert}
         | some k => exact ⟨k, rfl⟩
       exact ⟨by omega, hnt, by rw [← hrpN]; exact hntE, by omega, hkd⟩)
     hhsStart hhsChain
-  refine ⟨⟨step, pws, hstepAt, Or.inl ⟨hroute, hwit⟩⟩, step, hstepAt, fun M hM hF => ?_⟩
+  refine ⟨⟨step, pws, hstepAt, Or.inl ⟨hroute, hwit⟩⟩,
+    stepConclSound_of_probDag hwf htyp hstepAt hconclLt fun M hM hF => ?_⟩
   exact lfk_hyp_step_holds hwit hnhEq hdec hlenH hlink
     (fun idx p nt hg => (hhsAll idx p nt hg).2.2.2.2) M hM hF
 
@@ -1502,13 +1504,14 @@ private theorem ord_call_mem_pack {st : SundanceStateView}
 private theorem ord_branch_sound {prob : SundanceProb} {cert : SundanceCert}
     {vmapBytes lpBytes : List UInt8} {factTerms : List (BitVec 32)}
     {stepIdx nVars arithSort : Nat} {step : DecodedStep} {ordWs pws : List (BitVec 64)}
-    (hstepAt : cert.steps[stepIdx]? = some step)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hstepAt : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .ord1)
     (hordBo : bytes64 ordWs = lpBytes) (hpwsBo : bytes64 pws = lpBytes)
     (hwit : Spec.OrderUnsatWitness pws)
     (hokE : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
       let _ : RealField M.R := M.realField
@@ -1537,8 +1540,9 @@ private theorem ord_branch_sound {prob : SundanceProb} {cert : SundanceCert}
     simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1,
       List.getElem?_eq_getElem hi2] using h3
   subst hpwsEq
-  refine ⟨⟨step, pws, hstepAt, Or.inr ⟨hroute, hwit⟩⟩, step, hstepAt,
-    fun M hM hF => Classical.byContradiction fun hnc => ?_⟩
+  refine ⟨⟨step, pws, hstepAt, Or.inr ⟨hroute, hwit⟩⟩,
+    stepConclSound_of_probDag hwf htyp hstepAt hconclLt
+      fun M hM hF => Classical.byContradiction fun hnc => ?_⟩
   have hed := hokE M hM hF hnc
   dsimp only at hed
   by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hed
@@ -2172,7 +2176,7 @@ theorem sc_check_sub_lfk_wp (Γ : Env)
             exact wp_let_eq1_jump hJr (fun hl1 => by
               obtain ⟨pws, hpwsBo, hwit⟩ := hlfkOk hl1
               exact hQ 1#64 mlF (Or.inr rfl) hmF' fun _ =>
-                lfk_branch_sound hstepAt hroute hlpBLen hlpGe16 hlpMod8 hh1R
+                lfk_branch_sound hwf htyp hstepAt hconclLt hroute hlpBLen hlpGe16 hlpMod8 hh1R
                   (by rw [hhsLen, hhiEq]) hpwsBo hwit
                   (by cases hs with | nil => trivial | cons hd tl => exact hhsStart)
                   hhsChain hhsAll) (fun _ => hret0 mlF hmF')
@@ -2292,7 +2296,7 @@ theorem sc_check_sub_lfk_wp (Γ : Env)
     exact wp_let_eq1_jump hJr (fun ho1 => by
       obtain ⟨pws, hpwsBo, hwit⟩ := hordOk ho1
       exact hQ 1#64 mlF (Or.inr rfl) hmF' fun _ =>
-        ord_branch_sound hstepAt hroute hordBo hpwsBo hwit (hokE hrcE1))
+        ord_branch_sound hwf htyp hstepAt hconclLt hroute hordBo hpwsBo hwit (hokE hrcE1))
       (fun _ => hret0 mlF hmF')
 
 end

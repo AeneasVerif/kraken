@@ -84,8 +84,8 @@ private def ufUnsatProb : SundanceProb :=
     mkSym 2 .funSym 1 1 0
   ]
   let nodes := #[
-    mkNode .symRef    .inline0 1 0 0, -- 0: a
-    mkNode .symRef    .inline0 1 1 0, -- 1: b
+    mkNode .symRef    .symRef  1 0 0, -- 0: a
+    mkNode .symRef    .symRef  1 1 0, -- 1: b
     mkNode .symApp    .symApp  1 1 2, -- 2: f(a)
     mkNode .symApp    .symApp  1 3 2, -- 3: f(b)
     mkNode .eq        .inline2 0 0 1, -- 4: a = b
@@ -170,7 +170,7 @@ private def dtUnsatProb : SundanceProb :=
   ]
   let dts := #[⟨1, #[⟨0, #[]⟩, ⟨1, #[2]⟩]⟩]
   let nodes := #[
-    mkNode .symRef    .inline0 1 0 0, -- 0: Zero
+    mkNode .symRef    .symRef  1 0 0, -- 0: Zero
     mkNode .symApp    .symApp  1 2 2, -- 1: Succ(Zero)
     mkNode .eq        .inline2 0 0 1, -- 2: Zero = Succ(Zero)
     mkNode .not       .inline1 0 2 0, -- 3: not (Zero = Succ(Zero))
@@ -198,14 +198,14 @@ private def dtUnsatCert : SundanceCert :=
 /-- Quantifiers problem extending `Corpus.qiProb` with `boolFalse` at node `8`. -/
 private def qiUnsatProb : SundanceProb :=
   let sorts := #[mkSort 0 .bool, mkSort 1 .int]
-  let pool  := #[1, 0, 0, 1, 1, 0, 3]
+  let pool  := #[1, 0, 0, 0, 1, 0, 3]
   let syms  := #[
     mkSym 0 .funSym 1 0 0,
     mkSym 1 .varSym 0 1 0
   ]
   let lits  := #[0]
   let nodes := #[
-    mkNode .symRef    .inline0 1 1 0, -- 0: x
+    mkNode .symRef    .symRef  1 1 0, -- 0: x
     mkNode .symApp    .symApp  0 1 2, -- 1: P(x)
     mkNode .forallOp  .pooled  0 3 2, -- 2: (forall ((x Int)) (P x))
     mkNode .intPos    .literal 1 0 1, -- 3: 0
@@ -239,6 +239,48 @@ private def qiUnsatCert : SundanceCert :=
 /-- Reserved `StepOp.subLia` `flags = 1` (`AuxSubKind.liaCutsat`) cert (must fail closed). -/
 private def liaCutsatReservedCert : SundanceCert :=
   let steps := #[mkStep .assume 4 #[] #[0], liaCutsatReservedStep]
+  mkSundanceCert #[] #[] #[] #[] #[] steps [] 0 4096
+
+/-- Adversarial S4-09 regression: legacy `.inline0` `symRef` MUST be rejected (`rc = 0`). -/
+private def badInline0SymRefProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .usort 0]
+  let pool  := #[1, 2, 0, 2, 1]
+  let syms  := #[mkSym 0 .funSym 0 1 0, mkSym 1 .funSym 0 1 0, mkSym 2 .funSym 1 1 0]
+  let nodes := #[
+    mkNode .symRef    .inline0 1 0 0,
+    mkNode .symRef    .inline0 1 1 0,
+    mkNode .symApp    .symApp  1 1 2,
+    mkNode .symApp    .symApp  1 3 2,
+    mkNode .eq        .inline2 0 0 1,
+    mkNode .eq        .inline2 0 2 3,
+    mkNode .not       .inline1 0 5 0,
+    mkNode .or        .inline2 0 6 5,
+    mkNode .boolFalse .inline0 0 0 0
+  ]
+  mkSundanceProb sorts syms nodes pool #[] #[4, 6] #[]
+
+/-- Adversarial S4-04 regression: uninhabited recursive DT MUST be rejected (`rc = 0`). -/
+private def badDtUninhabProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .dt 0]
+  let pool  := #[1, 1, 0, 0]
+  let syms  := #[
+    mkSym 0 .ctorSym 1 1 0,
+    mkSym 1 .selSym  1 1 1
+  ]
+  let dts := #[⟨1, #[⟨0, #[1]⟩]⟩]
+  let nodes := #[
+    mkNode .boolFalse .inline0 0 0 0
+  ]
+  mkSundanceProb sorts syms nodes pool #[] #[0] #[] dts
+
+/-- Adversarial S4-09 regression: `boolFalse` with non-zero `a0` MUST be rejected (`rc = 0`). -/
+private def badBoolFalseArgsProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool]
+  let nodes := #[mkNode .boolFalse .inline0 0 1 0]
+  mkSundanceProb sorts #[] nodes #[] #[] #[0] #[]
+
+private def assumeNode0Cert : SundanceCert :=
+  let steps := #[mkStep .assume 0 #[] #[0]]
   mkSundanceCert #[] #[] #[] #[] #[] steps [] 0 4096
 
 /-! ## 3. Multi-Engine Execution Harness (`InterpVM`, `FastInterp`, `PrintC` ASan+UBSan) -/
@@ -350,7 +392,14 @@ private def ubsanDriverC : String :=
     ("empty_buffers",       ByteArray.empty,
                             ByteArray.empty,                      65536, 0),
     ("undersized_work",     toBA propProbBytes,
-                            toBA (encodeCertBytes propUnsatCert), 64,    0)
+                            toBA (encodeCertBytes propUnsatCert), 64,    0),
+    -- 5. SOUND-P0-5 (S4-04 / S4-09) fail-closed soundness regressions (`rc = 0`)
+    ("s4_09_inline0_symref", toBA (encodeProbBytes badInline0SymRefProb),
+                             toBA (encodeCertBytes ufUnsatCert),  65536, 0),
+    ("s4_04_dt_uninhab",     toBA (encodeProbBytes badDtUninhabProb),
+                             toBA (encodeCertBytes assumeNode0Cert), 65536, 0),
+    ("s4_09_bfalse_a0_nz",   toBA (encodeProbBytes badBoolFalseArgsProb),
+                             toBA (encodeCertBytes assumeNode0Cert), 65536, 0)
   ]
 
   -- Check `InterpVM` (`FlatInterp`) + `FastInterp` (`Pack64`) parity across all 22 fixtures

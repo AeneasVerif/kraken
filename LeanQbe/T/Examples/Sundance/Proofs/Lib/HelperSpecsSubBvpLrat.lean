@@ -279,7 +279,7 @@ def scBvJustifyHypSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             evalPoly (mkBvPolyEnv prob M (defaultVarEnv M) w vmap) poly = 0#w) →
@@ -392,7 +392,7 @@ def scBvJustifyGoalSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width vmap) bp.lhsProds ≠
@@ -501,10 +501,11 @@ def scLratFormulaEntailsClSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       nCl.toNat ≤ clWs.length ∧ clWs.length < 2 ^ 61 ∧
       ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
         (rc = 1#64 →
-          ∀ (M : Model (probToSig prob)) (ρ : VarEnv M) (cl : CNF.Clause Nat),
-            cl.literals = (clWs.take nCl.toNat).map decodeClCode →
-            evalBoolNode (probToDag prob) M ρ (UInt32.ofNat tid.toNat) →
-            ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l) →
+          ∀ (cert : SundanceCert), CertDagWf prob cert →
+            ∀ (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) (cl : CNF.Clause Nat),
+              cl.literals = (clWs.take nCl.toNat).map decodeClCode →
+              evalBoolNode (extendDag prob cert) M ρ (UInt32.ofNat tid.toNat) →
+              ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l) →
         Q (rc, ⟨⟩) m
 
 end -- @[expose] public section

@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Sundance.Check
 
 @[expose] public section
 
-/-- `19`-row specification table aligned 1-to-1 with `Validate.fns`. -/
+/-- `29`-row specification table aligned 1-to-1 with `Validate.fns`. -/
 def validateSpecs : List SpecEntry :=
   [ ⟨"sc_align8", [i64], [i64], scAlign8Spec, true⟩
   , ⟨"sc_rd32", [i64, i64], [i64], scRd32Spec, true⟩
@@ -47,12 +47,22 @@ def validateSpecs : List SpecEntry :=
   , ⟨"sc_cert_section_off", [i64, i64], [i64], scCertSectionOffSpec, true⟩
   , ⟨"sc_find_step_off", [i64, i64, i64, i64], [i64], scFindStepOffSpec, true⟩
   , ⟨"sc_validate_sorts", [i64, i64, i64, i64], [i64], scValidateSortsSpec, true⟩
-  , ⟨"sc_validate_syms", [i64, i64, i64], [i64], scValidateSymsSpec, true⟩
+  , ⟨"sc_validate_syms", [i64, i64, i64, i64], [i64], scValidateSymsSpec, true⟩
   , ⟨"sc_validate_ids_lt", [i64, i64, i64, i64], [i64], scValidateIdsLtSpec, true⟩
   , ⟨"sc_validate_prob_nodes", [i64, i64, i64, i64, i64, i64], [i64], scValidateProbNodesSpec, true⟩
   , ⟨"sc_validate_dt", [i64, i64, i64], [i64], scValidateDtSpec, true⟩
-  , ⟨"sc_validate_cert_nodes", [i64, i64, i64, i64, i64], [i64], scValidateCertNodesSpec, true⟩
+  , ⟨"sc_dt_has_dtid", [i64, i64, i64, i64, i64], [i64], scDtHasDtidSpec, true⟩
+  , ⟨"sc_dt_sym_count", [i64, i64, i64, i64], [i64], scDtSymCountSpec, true⟩
+  , ⟨"sc_dt_validate_ctor", [i64, i64, i64, i64], [i64], scDtValidateCtorSpec, true⟩
+  , ⟨"sc_dt_sort_inhab", [i64, i64, i64, i64, i64, i64], [i64], scDtSortInhabSpec, true⟩
+  , ⟨"sc_dt_ctor_inhab", [i64, i64, i64, i64, i64, i64], [i64], scDtCtorInhabSpec, true⟩
+  , ⟨"sc_validate_dt_decls", [i64], [i64], scValidateDtDeclsSpec, true⟩
+  , ⟨"sc_validate_prob_ext_closed", [i64], [i64], scValidateProbExtClosedSpec, true⟩
+  , ⟨"sc_validate_cert_nodes", [i64, i64, i64], [i64], scValidateCertNodesSpec, true⟩
   , ⟨"sc_validate_steps", [i64, i64, i64, i64, i64], [i64], scValidateStepsSpec, true⟩
+  , ⟨"sc_check_lit_typed", [i64, i64, i64, i64, i64], [i64], scCheckLitTypedSpec, true⟩
+  , ⟨"sc_check_binder_pool", [i64, i64, i64, i64, i64, i64], [i64], scCheckBinderPoolSpec, true⟩
+  , ⟨"sc_check_dt_tester_sym", [i64, i64, i64, i64], [i64], scCheckDtTesterSymSpec, true⟩
   , ⟨"sc_check_node_typed_one", [i64, i64, i64, i64, i64, i64], [i64],
       scCheckNodeTypedOneSpec, true⟩
   , ⟨"sc_check_prob_typed", [i64, i64], [i64], scCheckProbTypedSpec, true⟩
@@ -205,7 +215,7 @@ theorem sat_has_get {Γ : Env} {tbl : List SpecEntry} (h : Γ.Sat tbl)
     Γ.Has e.name e.spec :=
   Env.Sat.has h (List.mem_of_getElem? he) hX
 
--- Validate (0..18)
+-- Validate (0..28)
 theorem has_sc_align8 {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_align8" scAlign8Spec := sat_has_get h 0 rfl scAlign8Spec_xfree
 
@@ -255,29 +265,69 @@ theorem has_sc_validate_dt {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_dt" scValidateDtSpec :=
   sat_has_get h 12 rfl scValidateDtSpec_xfree
 
+theorem has_sc_dt_has_dtid {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_dt_has_dtid" scDtHasDtidSpec :=
+  sat_has_get h 13 rfl scDtHasDtidSpec_xfree
+
+theorem has_sc_dt_sym_count {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_dt_sym_count" scDtSymCountSpec :=
+  sat_has_get h 14 rfl scDtSymCountSpec_xfree
+
+theorem has_sc_dt_validate_ctor {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_dt_validate_ctor" scDtValidateCtorSpec :=
+  sat_has_get h 15 rfl scDtValidateCtorSpec_xfree
+
+theorem has_sc_dt_sort_inhab {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_dt_sort_inhab" scDtSortInhabSpec :=
+  sat_has_get h 16 rfl scDtSortInhabSpec_xfree
+
+theorem has_sc_dt_ctor_inhab {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_dt_ctor_inhab" scDtCtorInhabSpec :=
+  sat_has_get h 17 rfl scDtCtorInhabSpec_xfree
+
+theorem has_sc_validate_dt_decls {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_validate_dt_decls" scValidateDtDeclsSpec :=
+  sat_has_get h 18 rfl scValidateDtDeclsSpec_xfree
+
+theorem has_sc_validate_prob_ext_closed {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_validate_prob_ext_closed" scValidateProbExtClosedSpec :=
+  sat_has_get h 19 rfl scValidateProbExtClosedSpec_xfree
+
 theorem has_sc_validate_cert_nodes {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_cert_nodes" scValidateCertNodesSpec :=
-  sat_has_get h 13 rfl scValidateCertNodesSpec_xfree
+  sat_has_get h 20 rfl scValidateCertNodesSpec_xfree
 
 theorem has_sc_validate_steps {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_steps" scValidateStepsSpec :=
-  sat_has_get h 14 rfl scValidateStepsSpec_xfree
+  sat_has_get h 21 rfl scValidateStepsSpec_xfree
+
+theorem has_sc_check_lit_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_lit_typed" scCheckLitTypedSpec :=
+  sat_has_get h 22 rfl scCheckLitTypedSpec_xfree
+
+theorem has_sc_check_binder_pool {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_binder_pool" scCheckBinderPoolSpec :=
+  sat_has_get h 23 rfl scCheckBinderPoolSpec_xfree
+
+theorem has_sc_check_dt_tester_sym {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_dt_tester_sym" scCheckDtTesterSymSpec :=
+  sat_has_get h 24 rfl scCheckDtTesterSymSpec_xfree
 
 theorem has_sc_check_node_typed_one {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_node_typed_one" scCheckNodeTypedOneSpec :=
-  sat_has_get h 15 rfl scCheckNodeTypedOneSpec_xfree
+  sat_has_get h 25 rfl scCheckNodeTypedOneSpec_xfree
 
 theorem has_sc_check_prob_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_prob_typed" scCheckProbTypedSpec :=
-  sat_has_get h 16 rfl scCheckProbTypedSpec_xfree
+  sat_has_get h 26 rfl scCheckProbTypedSpec_xfree
 
 theorem has_sc_validate_prob' {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_prob" scValidateProbSpec :=
-  sat_has_get h 17 rfl scValidateProbSpec_xfree
+  sat_has_get h 27 rfl scValidateProbSpec_xfree
 
 theorem has_sc_validate_cert' {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_cert" scValidateCertSpec :=
-  sat_has_get h 18 rfl scValidateCertSpec_xfree
+  sat_has_get h 28 rfl scValidateCertSpec_xfree
 
 -- Rules (0..15)
 theorem has_sc_match_not {Γ : Env} (h : Γ.Sat rulesSpecs) :

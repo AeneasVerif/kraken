@@ -676,7 +676,7 @@ private theorem bv_monom_step_var {prob : SundanceProb} {vmapBytes : List UInt8}
 private theorem bv_monom_step_lit0 {prob : SundanceProb} {vmapBytes : List UInt8}
     {nVars w : Nat} {rootTid c m0 m1 tid : BitVec 64} {stkWs : List (BitVec 64)} {sp : Nat}
     {nd : NodeRec} {sr : SortRec}
-    (hw : ValidWidth w) (hnd : prob.nodes[tid.toNat]? = some nd)
+    (htyp : ProbTyped prob) (hw : ValidWidth w) (hnd : prob.nodes[tid.toNat]? = some nd)
     (hop : nd.op = NodeOp.bvLit.toUInt16) (har : nd.ar = .literal) (ha1 : nd.a1.toNat = 0)
     (hsr : prob.sorts[nd.sortId.toNat]? = some sr) (hbv : sr.kind = .bv) (hsw : sr.a.toNat = w)
     (hinv : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
@@ -694,14 +694,14 @@ private theorem bv_monom_step_lit0 {prob : SundanceProb} {vmapBytes : List UInt8
   intro M ρ env
   have heq := hinv M ρ
   have hl0 :=
-    (evalBvNode_lit M ρ (validWidth_pos hw) (validWidth_le64 hw) hnd hop har hsr hbv hsw).1 ha1
+    (evalBvNode_lit htyp M ρ (validWidth_pos hw) (validWidth_le64 hw) hnd hop har hsr hbv hsw).1 ha1
   simp only [hl0, BitVec.mul_zero] at heq
   unfold evalTerm; simp only [truncate_zero, BitVec.zero_mul]; exact heq
 
 private theorem bv_monom_step_lit {prob : SundanceProb} {vmapBytes : List UInt8}
     {nVars w : Nat} {rootTid c m0 m1 tid w0Bv : BitVec 64} {stkWs : List (BitVec 64)} {sp : Nat}
     {nd : NodeRec} {sr : SortRec} {w0 : UInt64}
-    (hw : ValidWidth w) (hnd : prob.nodes[tid.toNat]? = some nd)
+    (htyp : ProbTyped prob) (hw : ValidWidth w) (hnd : prob.nodes[tid.toNat]? = some nd)
     (hop : nd.op = NodeOp.bvLit.toUInt16) (har : nd.ar = .literal) (ha1 : 0 < nd.a1.toNat)
     (hlit : prob.lits[nd.a0.toNat]? = some w0) (hw0 : w0Bv = w0.toBitVec)
     (hsr : prob.sorts[nd.sortId.toNat]? = some sr) (hbv : sr.kind = .bv) (hsw : sr.a.toNat = w)
@@ -720,7 +720,7 @@ private theorem bv_monom_step_lit {prob : SundanceProb} {vmapBytes : List UInt8}
   intro M ρ env
   have heq := hinv M ρ
   have hlv :=
-    (evalBvNode_lit M ρ (validWidth_pos hw) (validWidth_le64 hw) hnd hop har hsr hbv hsw).2
+    (evalBvNode_lit htyp M ρ (validWidth_pos hw) (validWidth_le64 hw) hnd hop har hsr hbv hsw).2
       w0 ha1 hlit
   rw [hlv, ← hw0] at heq
   unfold evalTerm at heq ⊢; dsimp only at heq ⊢
@@ -1184,7 +1184,7 @@ theorem sc_bv_read_monom_wp (Γ : Env)
           · simp only [wp]
             refine hJl 0#64 ml ⟨rfl, ?_⟩
             rw [hm0Eq, hm1Eq]
-            exact bv_monom_step_lit0 hw hndAt hopEq harEq (by rw [← ha1E, ha1_0]; rfl)
+            exact bv_monom_step_lit0 htyp hw hndAt hopEq harEq (by rw [← ha1E, ha1_0]; rfl)
               hsrAt hsrBv hsrW hinvSplit
           · refine wp_let_cmp_ult_split (fun ha0Lt => ?_) (fun _ => by simp only [wp]; exact hret0L)
             have hlo8 : (litOff + a0Bv * 8#64).toNat = prob.hdr.layout.litOff + 8 * a0Bv.toNat := by
@@ -1202,7 +1202,7 @@ theorem sc_bv_read_monom_wp (Γ : Env)
               rw [← ha0E, Array.getD_eq_getD_getElem?, hlitAt]; rfl
             have ha1Pos : 0 < nd.a1.toNat := by rw [← ha1E]; exact bv64_ne0_toNat_pos ha1_ne0
             refine hJl _ ml ⟨rfl, ?_⟩; rw [hm0Eq, hm1Eq]
-            exact bv_monom_step_lit hw hndAt hopEq harEq ha1Pos hlitSome hw0Eq
+            exact bv_monom_step_lit htyp hw hndAt hopEq harEq ha1Pos hlitSome hw0Eq
               hsrAt hsrBv hsrW hinvSplit
         · refine wp_join_grp2_fwd_bv fun Jb2 hJb2 => ?_
           refine wp_let_eq_and_eq_split (fun har1 hopNeg => ?_) (fun _ => ?_)

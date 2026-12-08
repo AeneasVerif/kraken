@@ -401,7 +401,8 @@ private theorem sc_check_tseitin_nofast_nonin2 (Γ : Env)
                   tactic =>
                     refine hQ' rcN hrcN01 fun h1 => ?_
                     obtain ⟨op, _, hts, hev⟩ := hrcNOk h1
-                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩, step, hstep0, fun M _ _ => ?_⟩
+                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩,
+                      stepConclSound_of_probDag hwf htyp hstep0 (by omega) fun M _ _ => ?_⟩
                     obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
                     have h1' := himp (tseitin_rule_prop_valid op hts ps p q r)
                     rwa [hconclU32] at h1'

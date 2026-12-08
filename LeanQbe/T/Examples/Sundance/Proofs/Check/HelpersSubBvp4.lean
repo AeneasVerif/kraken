@@ -277,7 +277,7 @@ private theorem wp_bv_justify_hyp_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           evalPoly (mkBvPolyEnv prob M (defaultVarEnv M) ((nvAndW.toNat / 256) % 256) vmap)
@@ -475,7 +475,8 @@ private theorem wp_bvp_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     {factTerms scopeWs litMapWs : List (BitVec 32)} {bpWs : List (BitVec 64)}
     {stepIdx : Nat} {step : DecodedStep} {bp : BvPolyProb}
     {auxBase bpOff bpLen bcOff bcLen : BitVec 64} {nVars : Nat} {R : Mem 64 → Prop}
-    (hstepAt : cert.steps[stepIdx]? = some step)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hstepAt : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
     (hopcEq : step.hdr.opc = StepOp.subBvp.toUInt16)
     (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .bvp1_64)
     (habEq : auxBase.toNat = cert.hdr.layout.auxOff)
@@ -492,7 +493,7 @@ private theorem wp_bvp_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     (hdoneOk : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx,
         let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
       HypsZero (mkBvPolyEnv prob M (defaultVarEnv M) bp.width
@@ -501,7 +502,7 @@ private theorem wp_bvp_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       ∀ (M : Model (probToSig prob)), evalProb prob M →
         (∀ k < stepIdx,
           let raw := factTerms.getD k 0xFFFFFFFF#32
-          raw ≠ 0xFFFFFFFF#32 →
+          raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
           evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
         ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
         evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width
@@ -565,7 +566,7 @@ private theorem wp_bvp_final_check {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
   have hpEq : p = bp := Option.some.inj (hpsParse.symm.trans hparseBp)
   subst p
   refine ⟨⟨step, bp, hstepAt, hopcEq, hroute, hpValid⟩,
-    ⟨step, hstepAt, fun M hM hF => ?_⟩⟩
+    stepConclSound_of_probDag hwf htyp hstepAt hconclLt fun M hM hF => ?_⟩
   by_cases hm0 : bp.mode = 0
   · exact subBvp_mode0_of_check M (defaultVarEnv M) hpValid hm0
       (fun hnc => hdoneOk M hM hF hnc) (fun hnc => hgoalOk hm0 M hM hF hnc)
@@ -722,7 +723,7 @@ private theorem wp_bvp_loop4_step {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       (∀ (M : Model (probToSig prob)), evalProb prob M →
         (∀ k < stepIdx,
           let raw := factTerms.getD k 0xFFFFFFFF#32
-          raw ≠ 0xFFFFFFFF#32 →
+          raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
           evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
         ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
         evalPoly (mkBvPolyEnv prob M (defaultVarEnv M) w (bvVmapFromBytes vmapBytes nVars))
@@ -833,7 +834,7 @@ private theorem wp_bvp_mode0_goal {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : 
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width
@@ -856,7 +857,7 @@ private theorem wp_bvp_mode0_goal {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : 
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width
@@ -928,7 +929,7 @@ private theorem wp_bvp_loop4 {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 
       (∀ (M : Model (probToSig prob)), evalProb prob M →
         (∀ k < stepIdx,
           let raw := factTerms.getD k 0xFFFFFFFF#32
-          raw ≠ 0xFFFFFFFF#32 →
+          raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
           evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
         ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
         HypsZero (mkBvPolyEnv prob M (defaultVarEnv M) wBv.toNat
@@ -967,7 +968,7 @@ private theorem wp_bvp_loop4 {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           HypsZero (mkBvPolyEnv prob M (defaultVarEnv M) wBv.toNat
@@ -1423,7 +1424,7 @@ theorem sc_check_sub_bvp_wp (Γ : Env)
         refine wp_bvp_mode0_goal hJG hprob hwf htyp hcert hcdag hnpn hsiEq.symm hstepAt hconclLt
           hftLen hsoffEq hpk8 hwValid hvmapValid hbpBo hbpWs30 hparseBp rfl hsw32 hmJ hbackSplit
           hret0 fun mG hmG hgoalOk =>
-            wp_bvp_final_check hCB hstepAt hopcEq hroute habEq
+            wp_bvp_final_check hCB hwf htyp hstepAt hconclLt hopcEq hroute habEq
               (by change cert.hdr.layout.auxOff + bpOff.toNat + bpLen.toNat ≤ _; omega)
               (by change cert.hdr.layout.auxOff + bcOff.toNat + bcLen.toNat ≤ _; omega)
               hdisjAb hclen60 rfl rfl hbpBLen hbcBLen hbpBo hparseBp hsw32 hmodeLe hmG

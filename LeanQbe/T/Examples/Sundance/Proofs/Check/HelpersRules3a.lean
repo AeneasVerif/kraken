@@ -129,7 +129,7 @@ private def DtSplitCondP (dsidBv xSidBv ncBv clenBv : BitVec 64) (st : Tup Val [
   st.1 = true → dsidBv = xSidBv ∧ ncBv = clenBv
 
 private def DtSymRefCondP (nd : NodeRec) (st : Tup Val [.bool]) : Prop :=
-  st.1 = true → (nd.ar = .inline0 ∨ nd.ar = .symRef) ∧ nd.op = NodeOp.symRef.toUInt16
+  st.1 = true → nd.ar = .symRef ∧ nd.op = NodeOp.symRef.toUInt16
 
 private def DtSymAppCondP (nd : NodeRec) (st : Tup Val [.bool]) : Prop :=
   st.1 = true → nd.ar = .symApp ∧ nd.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ nd.a1.toNat
@@ -442,35 +442,24 @@ theorem sc_dt_term_ctor_wp (Γ : Env)
             (prob.hdr.layout.poolOff + 4 * nd.a0.toNat) (by bv_omega)
           exact hQ _ fun _ => ⟨nd, hnd, Or.inr ⟨harA, hopA, ha1Ge, _, hp0, hval⟩⟩
       all_goals tactic => exact hretNone
-    · -- `if ((ar == 0 || ar == 5) && op == 20)`
+    · -- `if (ar == 5 && op == 20)`
       ftactic => rintro Jelse hJelse
-      fsteps
-      all_goals ftactic => try exact trivial
-      all_goals
-        ftactic =>
+      fsteps_nogrp
+      · ftactic =>
           have hopS : nd.op = NodeOp.symRef.toUInt16 :=
             u16_eq_of_toNat (by simp [NodeOp.toUInt16]; bv_omega)
-          have harS : nd.ar = .inline0 ∨ nd.ar = .symRef := by
-            first
-            | have h : w2Bv >>> (16 : BitVec 64) = 0 := by assumption
-              exact Or.inl ((arityCode_of_toNat harEq.symm).1 (by rw [h]; rfl))
-            | have h : w2Bv >>> (16 : BitVec 64) = 5 := by assumption
-              exact Or.inr ((arityCode_of_toNat harEq.symm).2.2.2.2.2.1 (by rw [h]; rfl))
+          have harS : nd.ar = .symRef :=
+            (arityCode_of_toNat harEq.symm).2.2.2.2.2.1 (by
+              have h : w2Bv >>> (16 : BitVec 64) = 5 := by assumption
+              rw [h]; rfl)
           have hsymLt : nd.a0.toNat < prob.syms.size := by
             obtain ⟨nd', hnd', _, _, hbody⟩ := htyp.2 tid.toNat htid
             rw [hnd, Option.some.injEq] at hnd'; subst hnd'
-            rcases harS with h0 | h5
-            · rw [h0] at hbody
-              rcases hbody with ⟨ho, _⟩ | ⟨_, sr, hsr, _⟩
-              · rcases ho with ho | ho <;> (rw [hopS] at ho; simp [NodeOp.toUInt16] at ho)
-              · cases Nat.lt_or_ge nd.a0.toNat prob.syms.size with
-                | inl h => exact h
-                | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
-            · rw [h5] at hbody
-              obtain ⟨sr, hsr, _⟩ := hbody
-              cases Nat.lt_or_ge nd.a0.toNat prob.syms.size with
-              | inl h => exact h
-              | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
+            rw [harS] at hbody
+            obtain ⟨_, _, sr, hsr, _⟩ := hbody
+            cases Nat.lt_or_ge nd.a0.toNat prob.syms.size with
+            | inl h => exact h
+            | inr h => rw [Array.getElem?_eq_none h] at hsr; cases hsr
           obtain ⟨sr, hsr, hsk, _, _, _⟩ := hv.sym_get nd.a0.toNat hsymLt
         fcall hProbSec
         ftactic =>
@@ -491,6 +480,8 @@ theorem sc_dt_term_ctor_wp (Γ : Env)
             have : sr.kind.toUInt8.toNat = 1 := by rw [hv']; rfl
             bv_omega
         · tactic => exact hretNone
+      · tactic => exact trivial
+      · tactic => exact trivial
 
 private theorem dtTester_arg_dt_sort {prob : SundanceProb} (htyp : ProbTyped prob)
     {tid : Nat} {tn : NodeRec} (htid : tid < prob.nodes.size)

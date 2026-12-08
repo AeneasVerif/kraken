@@ -105,7 +105,7 @@ def scJustifyEqSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             if isDiseq = 0#64 then
@@ -283,7 +283,7 @@ def scJustifyLfkHypSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             let _ : RealField M.R := M.realField
@@ -361,7 +361,7 @@ def scCheckOrdEdgesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             let _ : RealField M.R := M.realField
@@ -445,7 +445,7 @@ def scCheckBbLeafSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           ∀ (M : Model (probToSig prob)), evalProb prob M →
             (∀ k < stepIdx,
               let raw := factTerms.getD k 0xFFFFFFFF#32
-              raw ≠ 0xFFFFFFFF#32 →
+              raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
               evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
             ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
             BbTreeValid (probToDag prob) M (defaultVarEnv M) nodes idx

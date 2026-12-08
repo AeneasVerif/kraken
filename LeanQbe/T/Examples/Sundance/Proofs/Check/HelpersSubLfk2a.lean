@@ -1824,9 +1824,11 @@ private theorem justify_lfk_prem_holds {prob : SundanceProb} {factTerms : List (
     (hfi : (pidBv * 4#64).toNat / 4 = pidBv.toNat)
     (hneNone : BitVec.setWidth 64 (factTerms[(pidBv * 4#64).toNat / 4]'(by omega)) ≠
       0xFFFFFFFF#64)
+    (hftLtN : (BitVec.setWidth 64 (factTerms[(pidBv * 4#64).toNat / 4]'(by omega))).toNat <
+      prob.nodes.size)
     (hFacts : ∀ k < stepIdx,
       let raw := factTerms.getD k 0xFFFFFFFF#32
-      raw ≠ 0xFFFFFFFF#32 →
+      raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
       evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) :
     evalBoolNode (probToDag prob) M (defaultVarEnv M)
       (UInt32.ofNat (BitVec.setWidth 64
@@ -1837,6 +1839,13 @@ private theorem justify_lfk_prem_holds {prob : SundanceProb} {factTerms : List (
       List.getElem?_eq_getElem hftLt, Option.getD_some]
   have hrawNe : factTerms.getD pidBv.toNat 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
     rw [hgetD]; intro hE; apply hneNone; rw [hE]; rfl
+  have hrawLt : (factTerms.getD pidBv.toNat 0xFFFFFFFF#32).toNat < prob.nodes.size := by
+    rw [hgetD]
+    have hsw : (BitVec.setWidth 64 (factTerms[(pidBv * 4#64).toNat / 4]'(by omega))).toNat =
+        (factTerms[(pidBv * 4#64).toNat / 4]'(by omega)).toNat := by
+      rw [BitVec.toNat_setWidth]
+      exact Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide))
+    omega
   have htidEq : UInt32.ofNat (BitVec.setWidth 64
       (factTerms[(pidBv * 4#64).toNat / 4]'(by omega))).toNat =
       UInt32.ofBitVec (factTerms.getD pidBv.toNat 0xFFFFFFFF#32) := by
@@ -1846,7 +1855,7 @@ private theorem justify_lfk_prem_holds {prob : SundanceProb} {factTerms : List (
       rw [BitVec.toNat_setWidth]; omega)]
     rw [BitVec.toNat_setWidth]
     exact Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide))
-  rw [htidEq]; exact hFacts pidBv.toNat hpidLt hrawNe
+  rw [htidEq]; exact hFacts pidBv.toNat hpidLt hrawNe hrawLt
 
 private theorem justify_lfk_or_inline2_not {prob : SundanceProb} (hwf : ProbDagWf prob)
     (htyp : ProbTyped prob) (M : Model (probToSig prob))
@@ -2048,7 +2057,7 @@ theorem sc_justify_lfk_hyp_wp (Γ : Env)
                 have hpidLt : pidBv.toNat < stepIdx := by
                   have hmem : step.prems[p.toNat]'(by omega) ∈ step.prems.toList :=
                     Array.mem_toList_iff.mpr (Array.getElem_mem _)
-                  have := (hcdag.2.2 stepIdx hstepIdx step hstepAt).2.2 _ hmem; omega
+                  have := (hcdag.2.2.1 stepIdx hstepIdx step hstepAt).2.2 _ hmem; omega
                 have hftLt : pidBv.toNat < factTerms.length := by omega
                 have hstLt30 := hcv.steps_size_lt
               fsteps_nogrp
@@ -2096,7 +2105,7 @@ theorem sc_justify_lfk_hyp_wp (Γ : Env)
                       refine hQ 1#64 m' (Or.inr rfl) hmP' fun _ M _ hFacts _ => ?_
                       have hok' := hok hrc1 M (defaultVarEnv M)
                       simp only [↓reduceIte] at hok'
-                      exact hok' (justify_lfk_prem_holds hpidLt hftLt hfi hneNone hFacts)
+                      exact hok' (justify_lfk_prem_holds hpidLt hftLt hfi hneNone hftLtN hFacts)
         · tactic =>
             -- Conclusion OR-chain loop `budget = 1024`
             clear hcpMem hpbMem Rpb Rcp
