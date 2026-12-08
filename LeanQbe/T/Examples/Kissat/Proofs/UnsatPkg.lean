@@ -80,10 +80,18 @@ public theorem nvM6Unsat_unitTrace :
   exact UnitUnsatTrace.step (l := 0) (by decide) hcl1 (by decide)
     (UnitUnsatTrace.conflict (l := 1) (by decide) hcl2 (by decide) ⟨CNF.empty, rfl⟩)
 
+public theorem not_fullInitAvailInsufficient_of_le {avail mv nc : Nat}
+    (hge : fullFixedBytes mv + nc * 40 + 136 ≤ avail) (hnc : nc ≤ 122) :
+    ¬ fullInitAvailInsufficient avail mv nc := by
+  rintro (hlt | ⟨max_v, _, _, h8192, hrem⟩)
+  · omega
+  · unfold fullInitMaxDynBytes at hrem
+    split at hrem <;> omega
+
 public theorem nvM6_unsat_bound :
-    fullM6ExtBytes + fullFixedBytes 1 + 2 * 40 + 136 + 8 ≤ nvM6WorkLen := by
-  unfold nvM6WorkLen fullM6ExtBytes fullFixedBytes valsBytes markBytes u32FullBytes
-    fullMinDepthOf
+    fullUnitUnsatWorkOk 1 2 nvM6WorkLen := by
+  unfold fullUnitUnsatWorkOk nvM6WorkLen fullM6ExtBytes fullFixedBytes valsBytes markBytes
+    u32FullBytes fullMinDepthOf
   decide
 
 public theorem m6NvWorkLen_eq : m6NvWorkLen = 6144 := rfl
@@ -103,8 +111,8 @@ public theorem m6NvPayload_sep (cnfBytes : List UInt8) (hcb : cnfBytes.length �
     rfl ⟨List.replicate m6NvWorkLen 0, List.length_replicate, rfl⟩
 
 public theorem m6Nv_unsat_bound :
-    fullM6ExtBytes + fullFixedBytes 1 + 2 * 40 + 136 + 8 ≤ m6NvWorkLen := by
-  unfold m6NvWorkLen fullM6ExtBytes fullFixedBytes valsBytes markBytes
+    fullUnitUnsatWorkOk 1 2 m6NvWorkLen := by
+  unfold fullUnitUnsatWorkOk m6NvWorkLen fullM6ExtBytes fullFixedBytes valsBytes markBytes
     u32FullBytes fullMinDepthOf
   decide
 

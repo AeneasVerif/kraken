@@ -525,7 +525,7 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
       Nat.mod_eq_of_lt (by omega : alignPad work_ptr < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   · intro hlt; c0_hstraight
-    exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
+    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv; have : fullM6ExtBytes = 2304 := rfl; omega)
   intro hge
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
@@ -574,7 +574,7 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
     refine hk 0#64 memLen m' (Nat.le_refl _)
       ⟨.inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
         by
-          rintro ⟨mv, nc, i0, _, _, _, hfit, _, hhdr, _⟩
+          rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
           exfalso
           have hpad_raw : (8 - work_ptr.toNat % 8) % 8 = 0 := hpad0
           rw [hpad_raw] at hfit
@@ -583,11 +583,10 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
           · have := fullFixedBytes_ge_1472 mv
             have : fullM6ExtBytes = 2304 := rfl
             omega
-          · have hfb_eq : Spec.Internal.fullFixedBytes mv = Spec.fullFixedBytes mv := rfl
-            have hs := hshort mv nc (cnfBytes.drop i0) hhdr
+          · have hs : fullInitAvailInsufficient (wlen - 0 - 2304) mv nc :=
+              hshort mv nc (cnfBytes.drop i0) hhdr
             have : fullM6ExtBytes = 2304 := rfl
-            rw [hfb_eq] at hs
-            omega⟩
+            exact Proofs.Search.not_fullInitAvailInsufficient_of_le (by omega) hnc hs⟩
       (fun h => absurd h (by decide))
       (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; framecalc using hm_reg))
   · intro h0 ext0 a j rest m' hav3456 hext0 hsOk hm'

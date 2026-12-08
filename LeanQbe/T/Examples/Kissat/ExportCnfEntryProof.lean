@@ -91,7 +91,7 @@ private def ExportEntryCallQ
     (∀ mv nc i0,
       cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
       fullAlignPad work_ptr + fullM6HdrTotalBytes ≤ wlen →
-      fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen →
+      ¬ fullInitAvailInsufficient (wlen - fullAlignPad work_ptr - fullM6ExtBytes) mv nc →
       i0 ≤ cnfBytes.length →
       parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
       UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →
@@ -160,12 +160,13 @@ private theorem simplify_export_after_mem_init
   · have hno_ok : ¬ ∃ mv nc i0,
         parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) ∧
         i0 ≤ cnfBytes.length ∧
-        fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen := by
+        ¬ fullInitAvailInsufficient (wlen - fullAlignPad work_ptr - fullM6ExtBytes) mv nc := by
       rintro ⟨mv, nc, i0, hph0, hi0, hfx0⟩
       rcases hfail with hsmall | hbody
       · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hsmall; omega
       · have hlt := hbody mv nc (cnfBytes.drop i0) hph0
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt; omega
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt
+        exact hfx0 hlt
     have heq : fullAlignPad work_ptr + (wlen - fullAlignPad work_ptr) = wlen := by
       unfold fullAlignPad Proofs.Search.alignPad at *; omega
     have hmerge : ∀ x, (region work_ptr (fullAlignPad work_ptr) ⋆
@@ -187,8 +188,8 @@ private theorem simplify_export_after_mem_init
         framecalc using hm2
       framecalc using hm
     exact hk0 m2 (hQ 0#64 [] 0 m2 (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, hm2_rec⟩)
-      (fun h => absurd rfl h) (fun mv nc i0 _ _ _ _ _ hi0 hph0 _ _ =>
-        absurd ⟨mv, nc, i0, hph0, hi0, by omega⟩ hno_ok))
+      (fun h => absurd rfl h) (fun mv nc i0 _ _ _ _ hfx0 hi0 hph0 _ _ =>
+        absurd ⟨mv, nc, i0, hph0, hi0, hfx0⟩ hno_ok))
   · let hp := fullM6WorkBase work_ptr + BitVec.ofNat 64 fullM6ExtBytes
     have hph_lrat :
         parseHeader cnfBytes = some (h0.d.mv.toNat, h0.d.nc.toNat, cnfBytes.drop j) := by
@@ -807,7 +808,7 @@ theorem kissat_simplify_export_bytes_sound (Γ : Env)
           (∀ mv nc i0,
             cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
             fullAlignPad work_ptr + fullM6HdrTotalBytes ≤ wlen →
-            fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen →
+            ¬ fullInitAvailInsufficient (wlen - fullAlignPad work_ptr - fullM6ExtBytes) mv nc →
             i0 ≤ cnfBytes.length →
             parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
             UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →

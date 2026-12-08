@@ -190,9 +190,9 @@ public theorem unitUnsatForced_to_vibesat {cnfBytes : List UInt8}
     {cnf_ptr work_ptr fuel : BitVec 64} {wlen : Nat}
     (hu : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen) :
     vibesatUnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen := by
-  rcases hu with ⟨mv, nc, i0, hc, hw, hf, hneed, hi0, hph, hut⟩
+  rcases hu with ⟨mv, nc, i0, hc, hw, hf, ⟨hneed, hnc⟩, hi0, hph, hut⟩
   have hpad : (8 - work_ptr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
-  exact ⟨mv, nc, i0, hc, hw, hf, by omega, hi0, hph, hut⟩
+  exact ⟨mv, nc, i0, hc, hw, hf, ⟨by omega, hnc⟩, hi0, hph, hut⟩
 
 public theorem vibesatUnitUnsatForced_of_aligned_base {cnfBytes : List UInt8}
     {cnf_ptr work_ptr fuel : BitVec 64} {wlen avail' : Nat}
@@ -203,7 +203,7 @@ public theorem vibesatUnitUnsatForced_of_aligned_base {cnfBytes : List UInt8}
     (hu : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen) :
     vibesatUnitUnsatForced cnfBytes cnf_ptr
       (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) fuel avail' := by
-  rcases hu with ⟨mv, nc, i0, hcn, hwn, hfn, _, hi0, hph, hut⟩
+  rcases hu with ⟨mv, nc, i0, hcn, hwn, hfn, ⟨_, hnc⟩, hi0, hph, hut⟩
   let base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   have hbn0 : base ≠ 0#64 := by
     intro hz
@@ -218,8 +218,8 @@ public theorem vibesatUnitUnsatForced_of_aligned_base {cnfBytes : List UInt8}
     rw [hz] at hlt0
     simp at hlt0
   have hmod : (8 - base.toNat % 8) % 8 = 0 := by rw [hbase_mod]
-  exact ⟨mv, nc, i0, hcn, hbn0, hfn, by rw [hmod]; exact hav mv nc (cnfBytes.drop i0) hph,
-    hi0, hph, hut⟩
+  exact ⟨mv, nc, i0, hcn, hbn0, hfn,
+    ⟨by rw [hmod]; exact hav mv nc (cnfBytes.drop i0) hph, hnc⟩, hi0, hph, hut⟩
 
 public theorem solve_bytes_dual_satisfies_post {cnfBytes : List UInt8}
     {cnf_ptr work_ptr fuel : BitVec 64} {wlen avail' : Nat} {r : BitVec 64}
