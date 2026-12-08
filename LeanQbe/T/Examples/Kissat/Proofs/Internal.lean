@@ -221,6 +221,8 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
+  have hInv := Spec.Float64.has_f64u_inv_u64 hFloat
+  have hSub := Spec.Float64.has_f64u_sub hFloat
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
   have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
   have hUp := Spec.Heap.has_kissat_bubble_up hHeap
@@ -255,7 +257,7 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hMark hPush),
+         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hInv hSub hMark hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩
 
@@ -268,6 +270,8 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
+  have hInv := Spec.Float64.has_f64u_inv_u64 hFloat
+  have hSub := Spec.Float64.has_f64u_sub hFloat
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
   have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
   have hUp := Spec.Heap.has_kissat_bubble_up hHeap
@@ -333,7 +337,7 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_full_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hMark hPush),
+         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hInv hSub hMark hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩
 

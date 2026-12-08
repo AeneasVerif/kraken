@@ -51,6 +51,7 @@ extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern void kissat_factor_unwatch_large(FullHdr *h, u32 lit, u32 cref);
 extern void kissat_factor_flush_large(FullHdr *h);
 extern void kissat_init_fresh_variable(FullHdr *h, u32 fv);
+extern void kissat_bubble_down(FullHdr *h, u32 v);
 
 u32 kissat_factor_steps_cap(u64 cap) {
   if (cap >= 8192ULL) { return 256u; }
@@ -1066,7 +1067,17 @@ u64 kissat_factor(FullHdr *h, u64 budget) {
     fheap[ci] = 0u; fpos[ci] = 0u;
     ci = ci + 1ULL;
   }
-  (void)init_cv;
+  {
+    u64 *sc = (u64 *)h->score;
+    u64 fi = h->cur_vars;
+    while (fi > init_cv) {
+      fi = fi - 1ULL;
+      if (sc[fi] != 0ULL) {
+        sc[fi] = 0ULL;
+        kissat_bubble_down(h, (u32)fi);
+      }
+    }
+  }
   {
     u64 cv = h->cur_vars;
     u32 *qn = (u32 *)h->q_next;

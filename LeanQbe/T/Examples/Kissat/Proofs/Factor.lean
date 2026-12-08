@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Src.Factor
@@ -84,7 +85,7 @@ public theorem specs_xfree :
 /-- Upstream specification table covering all `9` external callees of `Src.Factor`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++ Spec.Watch.specs ++ Spec.Limits.specs ++
-    Spec.Internal.specs ++ Spec.Backtrack.specs
+    Spec.Internal.specs ++ Spec.Heap.specs ++ Spec.Backtrack.specs
 
 /-- Canonical upward-only `14`-function segment certificate for `Kissat.Src.Factor`. -/
 public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
@@ -139,6 +140,10 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
       (e := ⟨"kissat_init_fresh_variable", [i64, i32], [],
         Internal.kissatInitFreshVariableSpec, true⟩)
       (by simp [deps, Spec.Internal.specs]) (by xfree)
+  have hBubbleDown : Γ.Has "kissat_bubble_down" Heap.bubbleDownSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_bubble_down", [i64, i32], [], Heap.bubbleDownSpec, true⟩)
+      (by simp [deps, Spec.Heap.specs]) (by xfree)
   have hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec :=
     Env.Sat.has hOwn (List.getElem_mem (l := Spec.Factor.specs) (n := 0) (by decide))
       factorStepsCapSpec_xfree
@@ -195,6 +200,6 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   · exact SpecEntry.Impl.of (kissat_factor_try_literal_wp Γ hCap hScan hPick hFilter hCommit)
   · exact SpecEntry.Impl.of (kissat_factor_update_literal_wp Γ hDeg hUp hDown)
   · exact SpecEntry.Impl.of
-      (kissat_factor_wp Γ hCap hConn hFlush hUp hDown hTry hUpd hExtGet hExtSet)
+      (kissat_factor_wp Γ hCap hConn hFlush hBubbleDown hUp hDown hTry hUpd hExtGet hExtSet)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

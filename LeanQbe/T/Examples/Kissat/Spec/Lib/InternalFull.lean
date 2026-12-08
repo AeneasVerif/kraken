@@ -37,7 +37,7 @@ fuel)`, retaining all `41` typed arrays (`initStateArrsMem`) alongside `InitStat
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
         (avail.toNat < 3456 ∨
           ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-            avail.toNat - 2304 < fullFixedBytes mv + nc * 40 + 136) →
+            initAvailInsufficient (avail.toNat - 2304) mv nc) →
         Q (0#64, ()) m') ∧
       (∀ (h : FullHdr) (ext : List (BitVec 64))
           (a : InitDynArrs h.max_vars.toNat h.arena_cap.toNat h.wcap.toNat

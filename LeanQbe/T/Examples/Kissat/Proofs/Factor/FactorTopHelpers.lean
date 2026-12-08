@@ -288,6 +288,9 @@ public theorem fac_arenaClauseRefs_mono_trans {ar0 ar1 ar2 : List (BitVec 32)}
 @[expose] public def facStampArrs : List ArrayFieldTag :=
   [.q_next, .q_stamp]
 
+@[expose] public def facHeapArrs : List ArrayFieldTag :=
+  [.heap, .pos, .score]
+
 public theorem facZeroArrs_sub : facZeroArrs ⊆ factorAllArrs := by decide
 public theorem facZeroArrs_nodup : facZeroArrs.Nodup := by decide
 public theorem facMainArrs_sub : facMainArrs ⊆ factorAllArrs := by decide
@@ -302,6 +305,8 @@ public theorem facEndZeroArrs_sub : facEndZeroArrs ⊆ factorAllArrs := by decid
 public theorem facEndZeroArrs_nodup : facEndZeroArrs.Nodup := by decide
 public theorem facStampArrs_sub : facStampArrs ⊆ factorAllArrs := by decide
 public theorem facStampArrs_nodup : facStampArrs.Nodup := by decide
+public theorem facHeapArrs_sub : facHeapArrs ⊆ factorAllArrs := by decide
+public theorem facHeapArrs_nodup : facHeapArrs.Nodup := by decide
 
 public theorem fac_arrLensOk_congr {h h' : FullHdr} {arrs : List ArrayFieldTag}
     {vs vs' : ArrVals} (hcfg : h.CfgEq h') (hl : ArrLensOk h arrs vs)
@@ -630,6 +635,29 @@ public theorem facSetTmTr_arrLensOk {h : FullHdr} {vs : ArrVals}
   cases a <;> simp [facSetTmTr, ArrVals.set, ArrVals.get] at *
   · exact htm.trans (hlen .tarjan_mark (by decide)).symm
   · exact htr.trans (hlen .tarjan_reach (by decide)).symm
+
+@[expose] public def facSetHeap (vs : ArrVals) (hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) : ArrVals :=
+  { vs with heap := hp, pos := ps, score := sc }
+
+public theorem facSetHeap_out {vs : ArrVals} {hp ps sc} :
+    ∀ a ∈ factorAllArrs, a ∉ facHeapArrs →
+      (facSetHeap vs hp ps sc).get a = vs.get a := by
+  intro a ha hna
+  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facHeapArrs) hna
+
+public theorem facSetHeap_arrLensOk {h : FullHdr} {vs : ArrVals}
+    {hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
+    (hlen : ArrLensOk h factorAllArrs vs)
+    (hhp : hp.length = h.max_vars.toNat)
+    (hps : ps.length = h.max_vars.toNat)
+    (hsc : sc.length = h.max_vars.toNat) :
+    ArrLensOk h factorAllArrs (facSetHeap vs hp ps sc) := by
+  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
+  cases a <;> simp [facSetHeap, ArrVals.get] at *
+  · exact hhp.trans (hlen .heap (by decide)).symm
+  · exact hps.trans (hlen .pos (by decide)).symm
+  · exact hsc.trans (hlen .score (by decide)).symm
 
 public theorem facSetQStamp_out {vs : ArrVals} {qs : List (BitVec 32)} :
     ∀ a ∈ factorAllArrs, a ∉ facStampArrs →

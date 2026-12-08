@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
@@ -773,7 +774,7 @@ private abbrev facMainLoopExpr
     (hp initCv tmPtr trPtr rpPtr flPtr valPtr : BitVec 64)
     (initHsz : BitVec 32) : Expr Val Cont [i64] :=
   facMainLoopSkel hp tmPtr trPtr initHsz
-    (fun s => facEndExitExpr hp tmPtr trPtr s)
+    (fun s => facEndExitExpr hp initCv tmPtr trPtr s)
     (fun ld ph Js => facPopStepExpr hp initCv tmPtr trPtr rpPtr flPtr valPtr ld ph.fst Js.fst)
 
 private theorem fac_main_loop_eq
@@ -781,12 +782,12 @@ private theorem fac_main_loop_eq
     {initHsz : BitVec 32}
     {e_exit : Val i32 → Expr Val Cont [i64]}
     {e_pop : Val i32 → Tup Val [i32] → Tup Cont [[i32]] → Expr Val Cont [i64]}
-    (h1 : ∀ s, e_exit s = facEndExitExpr hp tmPtr trPtr s)
+    (h1 : ∀ s, e_exit s = facEndExitExpr hp initCv tmPtr trPtr s)
     (h2 : ∀ ld ph Js, e_pop ld ph Js =
       facPopStepExpr hp initCv tmPtr trPtr rpPtr flPtr valPtr ld ph.fst Js.fst) :
     facMainLoopSkel hp tmPtr trPtr initHsz e_exit e_pop =
       facMainLoopExpr hp initCv tmPtr trPtr rpPtr flPtr valPtr initHsz := by
-  rw [show e_exit = fun s => facEndExitExpr hp tmPtr trPtr s from funext h1,
+  rw [show e_exit = fun s => facEndExitExpr hp initCv tmPtr trPtr s from funext h1,
     show e_pop = fun ld ph Js =>
       facPopStepExpr hp initCv tmPtr trPtr rpPtr flPtr valPtr ld ph.fst Js.fst from
     funext fun ld => funext fun ph => funext fun Js => h2 ld ph Js]
@@ -796,6 +797,7 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hExtGet : Γ.Has "kissat_ext_get64" Limits.extGet64Spec)
     (hExtSet : Γ.Has "kissat_ext_set64" Limits.extSet64Spec)
     (hFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec)
+    (hBubbleDown : Γ.Has "kissat_bubble_down" Heap.bubbleDownSpec)
     (hDown : Γ.Has "kissat_factor_heap_down" factorHeapDownSpec)
     (hTry : Γ.Has "kissat_factor_try_literal" factorTryLiteralSpec)
     (hUpd : Γ.Has "kissat_factor_update_literal" factorUpdateLiteralSpec)
@@ -844,9 +846,9 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hcfg_fl : h_m.flags = h.flags := by rw [h_is_all]; rfl
     have hcfg_vl : h_m.values = h.values := by rw [h_is_all]; rfl
     have hm_exit : ∀ m_x, (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_m ⋆ R) m_x →
-        wp Γ Q X (facEndExitExpr hp tmPtr trPtr hsz) m_x := by
+        wp Γ Q X (facEndExitExpr hp initCv tmPtr trPtr hsz) m_x := by
       intro m_x hmx
-      exact fac_end_exit_wp hExtGet hExtSet hFlush
+      exact fac_end_exit_wp hExtGet hExtSet hFlush hBubbleDown
         (htm_p.trans hcfg_tm.symm) (htr_p.trans hcfg_tr.symm)
         hb_m hlen_m hw_m hnod_m hmrk_m hlm_m hdm_m h_cv_le h_al_le h_refs h_te_le h_gu23_m
         hlw0_m h_is_all hmx hQ
@@ -935,6 +937,7 @@ public theorem kissat_factor_wp (Γ : Env)
     (hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec)
     (hConn : Γ.Has "kissat_factor_connect_clauses" factorConnectClausesSpec)
     (hFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec)
+    (hBubbleDown : Γ.Has "kissat_bubble_down" Heap.bubbleDownSpec)
     (hUp : Γ.Has "kissat_factor_heap_up" factorHeapUpSpec)
     (hDown : Γ.Has "kissat_factor_heap_down" factorHeapDownSpec)
     (hTry : Γ.Has "kissat_factor_try_literal" factorTryLiteralSpec)
@@ -1294,7 +1297,8 @@ public theorem kissat_factor_wp (Γ : Env)
                               have h_ml : wp Γ Q X
                                   (facMainLoopExpr hp h.cur_vars h.tarjan_mark h.tarjan_reach
                                     h.repr h.flags h.values hsz) mb :=
-                                fac_main_loop_wp hCap hExtGet hExtSet hFlush hDown hTry hUpd
+                                fac_main_loop_wp hCap hExtGet hExtSet hFlush hBubbleDown
+                                  hDown hTry hUpd
                                   rfl rfl rfl rfl rfl rfl hmin hQ
                               refine wp_eq_expr ?_ h_ml
                               refine (fac_main_loop_eq (fun _ => rfl) (fun ld ph Js =>
