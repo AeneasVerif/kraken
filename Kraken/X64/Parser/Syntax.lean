@@ -386,6 +386,8 @@ declare_syntax_cat x64_avx3_imm_op (behavior := both)
 syntax &"vpternlogd" : x64_avx3_imm_op
 /-- Shuffle packed single-precision values from two sources. -/
 syntax &"vshufps" : x64_avx3_imm_op
+/-- Insert 256 bits of packed quadwords into one half of the first source. -/
+syntax &"vinserti64x4" : x64_avx3_imm_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
@@ -498,7 +500,6 @@ syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_oper
 syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(&"vinserti64x4" ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr

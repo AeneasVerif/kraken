@@ -826,20 +826,24 @@ private def delabAvxImmOp (op : TSyntax `x64_avx_imm_op) (aw : Width) : X64Delab
   unless avxOperandDeterminesWidth src || avxOperandDeterminesWidth dst do failure
   `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand)
 
-private def delabAvx3Op (op : TSyntax `x64_avx3_op) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
+/-- Delaborate the destination and the two sources of a 3-operand `AvxOperation`, one of which must
+    determine the operation width. -/
+private def delabAvx3Operands (aw : Width) :
+    X64DelabM (TSyntax `x64_avx_operand × TSyntax `x64_avx_operand × TSyntax `x64_avx_operand) := do
   let dst ← withNaryArg 1 (delabAvxRegOrMem aw)
   let src1 ← withNaryArg 2 (delabAvxRegOrMem aw)
   let src2 ← withNaryArg 3 (delabAvxRegOrMem aw)
   unless [src2, src1, dst].any avxOperandDeterminesWidth do failure
+  return (dst, src1, src2)
+
+private def delabAvx3Op (op : TSyntax `x64_avx3_op) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
+  let (dst, src1, src2) ← delabAvx3Operands aw
   `(x64_instr| $op:x64_avx3_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand)
 
 private def delabAvx3ImmOp (op : TSyntax `x64_avx3_imm_op) (aw : Width) :
     X64DelabM (TSyntax `x64_instr) := do
-  let dst ← withNaryArg 1 (delabAvxRegOrMem aw)
-  let src1 ← withNaryArg 2 (delabAvxRegOrMem aw)
-  let src2 ← withNaryArg 3 (delabAvxRegOrMem aw)
+  let (dst, src1, src2) ← delabAvx3Operands aw
   let imm := mkImm (← withNaryArg 4 delabConstExpr)
-  unless [src2, src1, dst].any avxOperandDeterminesWidth do failure
   `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand)
 
 private def delabVmovGpOp (nExpr : Expr) : DelabM (TSyntax `x64_vmov_gp_op) := do
@@ -886,11 +890,7 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vshufps    _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vshufps))    aw
   | AvxOperation.vinserti64x4 _ _ _ _ _ =>
     unless w? == some .W512 do failure
-    let dst ← withNaryArg 1 (delabAvxRegOrMem aw)
-    let src1 ← withNaryArg 2 (delabAvxRegOrMem aw)
-    let src2 ← withNaryArg 3 (delabAvxRegOrMem aw)
-    let imm := mkImm (← withNaryArg 4 delabConstExpr)
-    `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand)
+    delabAvx3ImmOp (← `(x64_avx3_imm_op| vinserti64x4)) aw
   | AvxOperation.vmovq _ _ _ =>
     unless w? == some .W128 do failure
     let op ← `(x64_vmov_gp_op| vmovq)

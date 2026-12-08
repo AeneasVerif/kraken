@@ -653,6 +653,23 @@ def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef s
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
 
+/-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
+    `#[dst, src1, src2]`. In a mixed-width instruction the second source has width `src2Width?`. -/
+def elabAvx3Operands (src2 src1 dst : TSyntax `x64_avx_operand)
+    (src2Width? : Option AvxWidth := none) : X64ElabM (Array Expr) := do
+  let src2 ← match src2Width? with
+    | some w => withAvxOperandWidth w (elabAvxRegOrMem src2)
+    | none => elabAvxRegOrMem src2
+  let src1 ← elabAvxRegOrMem src1
+  let dst ← elabAvxRegOrMem dst
+  return #[dst, src1, src2]
+
+/-- Apply `mk`, the constructor of a 3-operand `AvxOperation` taking an immediate, to its operands. -/
+def mkAvx3ImmOp (mk : Expr) (imm : TSyntax `x64_imm) (src2 src1 dst : TSyntax `x64_avx_operand)
+    (src2Width? : Option AvxWidth := none) : X64ElabM Expr := do
+  let imm ← elabImm imm
+  mkAppWidth mk ((← elabAvx3Operands src2 src1 dst src2Width?).push imm)
+
 /-- The scalar transfer width of `vmovd` (`.W32`) or `vmovq` (`.W64`). -/
 def evalVmovGpWidth (stx : TSyntax `x64_vmov_gp_op) : TermElabM Width := withRef stx do
   match stx with
@@ -800,10 +817,7 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| $op:x64_avx3_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvx3Op op
-      let src2 ← elabAvxRegOrMem src2
-      let src1 ← elabAvxRegOrMem src1
-      let dst ← elabAvxRegOrMem dst
-      mkAppWidth mk #[dst, src1, src2]
+      mkAppWidth mk (← elabAvx3Operands src2 src1 dst)
   | `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxImmOp op
@@ -811,21 +825,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[dst, src, imm]
-  | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
-    mkAvxInstr do
-      let mk ← elabAvx3ImmOp op
-      let imm ← elabImm imm
-      let src2 ← elabAvxRegOrMem src2
-      let src1 ← elabAvxRegOrMem src1
-      let dst ← elabAvxRegOrMem dst
-      mkAppWidth mk #[dst, src1, src2, imm]
   | `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W512) do
-      let imm ← elabImm imm
-      let src2 ← withAvxOperandWidth .W256 (elabAvxRegOrMem src2)
-      let src1 ← elabAvxRegOrMem src1
-      let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.vinserti64x4) #[dst, src1, src2, imm]
+      mkAvx3ImmOp (mkConst ``AvxOperation.vinserti64x4) imm src2 src1 dst (src2Width? := some .W256)
+  | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr do
+      mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst
   | `(x64_instr| $op:x64_vmov_gp_op $src:x64_avx_reg, $dst:x64_avx_reg) =>
     let n ← evalVmovGpWidth op
     if n != .W64 then throwErrorAt op "vmovd takes no two xmm operands"
