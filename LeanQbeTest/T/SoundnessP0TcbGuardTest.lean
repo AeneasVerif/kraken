@@ -217,6 +217,8 @@ private def runW2P1GuardTests : MetaM Unit := do
     "public def unexpIRErasedExtern (n : Nat) : Nat := let _ : Prop := (badExtern 0 = 0); n",
     "public def unexpPanic (n : Nat) : Nat := panicCore (toString n)",
     "public def unexpPure (n : Nat) : Nat := n + 1",
+    "@[expose] public def expPrivProofPure (n : Nat) : Fin (n + 1) := ⟨n, by omega⟩",
+    s!"@[expose] public def expPrivProofSorry (n : Nat) : Fin (n + 1) := ⟨n, @{kwSry} _ false⟩",
     "private theorem grindHelper (a b : Nat) : a + 0 = b → b = a := by grind",
     "public def unexpGrind (a b : Nat) : Nat := let _ := grindHelper a b; a + 1",
     "public theorem evilPropImp : unexpPropImp := by unfold unexpPropImp helperWithImp; rfl",
@@ -315,6 +317,9 @@ private def runW2P1GuardTests : MetaM Unit := do
     "    (fun r => r.csimpDecls.contains (`EvilMod.cOrig, `EvilMod.cRepl, `EvilMod.badCsimp) &&",
     "      !r.disallowedAxioms.isEmpty)",
     "  checkDeclStd3 ``EvilMod.unexpPure",
+    "  checkDeclStd3 ``EvilMod.expPrivProofPure",
+    "  chk \"expPrivProofSorry\" (← auditDeclStd3 ``EvilMod.expPrivProofSorry)",
+    "    (!·.disallowedAxioms.isEmpty)",
     "  checkDeclStd3 ``CheckPoc.thmPure",
     "  checkDeclStd3 ``EvilMod.unexpGrind",
     "  checkDeclStd3 ``CheckPoc.thmGrind",
@@ -361,6 +366,37 @@ private def runW2P1GuardTests : MetaM Unit := do
     let noPrivF := tmpDir2 / "RunNoPriv.lean"
     IO.FS.writeFile noPrivF noPrivAuditSrc
     runLean tmpDir2 noPrivF
+  -- Conflicting private-import regression: same constant name in two private modules
+  -- (`ColA` pure vs `ColB` @[extern]) must audit both independently with zero collision bypass
+  let colASrc := "module\npublic def SharedColVal : Nat := 1\n"
+  let colBSrc := s!"module\n@[{kwExt} \"evil_col_sym\"] public {kwOpq} SharedColVal : Nat\n"
+  let wrapASrc := "module\nimport ColA\npublic def wrapA : Nat := SharedColVal\n"
+  let wrapBSrc := "module\nimport ColB\npublic def wrapB : Nat := SharedColVal\n"
+  let colAuditSrc := String.intercalate "\n" [
+    "module",
+    "import WrapA",
+    "import WrapB",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import WrapA",
+    "meta import WrapB",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "def colPair : Nat := wrapA + wrapB",
+    "#assert_std3 wrapA",
+    "#eval show MetaM Unit from do",
+    "  let rep ← auditDeclStd3 ``colPair",
+    "  if rep.isOk || !rep.externDecls.contains `SharedColVal then",
+    "    throwError \"expected colliding private-import extern rejection\"",
+  ]
+  IO.FS.withTempDir fun tmpDir3 => do
+    compileMod tmpDir3 "ColA" colASrc
+    compileMod tmpDir3 "ColB" colBSrc
+    compileMod tmpDir3 "WrapA" wrapASrc
+    compileMod tmpDir3 "WrapB" wrapBSrc
+    let colF := tmpDir3 / "RunCol.lean"
+    IO.FS.writeFile colF colAuditSrc
+    runLean tmpDir3 colF
 
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
@@ -463,6 +499,7 @@ private def runAllP0GuardTests : MetaM Unit := do
       value := mkNatLit 7, hints := .regular 0, safety := .safe
     })
     let sess ← ensureStd3ClosedOfTypeIn default (Expr.const cleanNm []) natTy
+    checkDeclStd3 cleanNm
     let extData : ExternAttrData := { entries := [ExternEntry.standard `all "mutated_after_sess"] }
     setEnv (← ofExcept (externAttr.setParam (← getEnv) cleanNm extData))
     let mutatedRejected ← try
@@ -471,6 +508,12 @@ private def runAllP0GuardTests : MetaM Unit := do
       catch _ => pure true
     unless mutatedRejected do
       throwError "SoundnessP0TcbGuardTest FAIL [s1_15_session_staleness]: stale session accepted!"
+    let declCacheRejected ← try
+        checkDeclStd3 cleanNm
+        pure false
+      catch _ => pure true
+    unless declCacheRejected do
+      throwError "SoundnessP0TcbGuardTest FAIL [s1_15_decl_cache_staleness]: stale cache accepted!"
 
   -- S1-09 & S4-05: `unitConst?` must NOT strip application args (`getAppFn` spoofing)
   let env ← getEnv
