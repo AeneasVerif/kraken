@@ -66,10 +66,12 @@ def p256SqrSpec : Spec [i64, i64] [] :=
   unaryAllLayoutsSpec 4 (fun as => limbsVal as < 2 ^ 256 - 2 ^ 223) p256SqrRel
 
 /-- Contract environment for `p256Module`. -/
-def p256Env : Env
-  | "p256_mul", [.bits 64, .bits 64, .bits 64], [] => p256MulSpec
-  | "p256_sqr", [.bits 64, .bits 64],           [] => p256SqrSpec
-  | _, _, _ => fun _ _ _ _ => False
+def p256Env : Env := fun f as rs =>
+  if f = "p256_mul" then
+    if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256MulSpec else fun _ _ _ _ => False
+  else if f = "p256_sqr" then
+    if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256SqrSpec else fun _ _ _ _ => False
+  else fun _ _ _ _ => False
 
 /-- Public 4-load leakage trace for `load4K p`. -/
 abbrev load4Leak := Kit.load4Leak
@@ -117,8 +119,6 @@ def p256UnCtSpec : SpecG LeakTrace [i64, i64] [] :=
   Kit.kitUn2CtSpec p256SqrLeak
 
 end
-
-public section
 
 /-! ## 1. Helper Lemmas & `SatKSpec` Stage Specs -/
 
@@ -205,8 +205,8 @@ private theorem productScanRaw_to_limbsArg
   rw [← eval_argVals, hzs_eq, WS.eval_encode WS.bound64_pos, pairVals_length, ← argVals_take,
     eval_argVals, WS.weight_bound64, Nat.mod_eq_of_lt hlt]
 
-theorem twoStepsP256SetupK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (x y : Arg Val i64)
+public theorem twoStepsP256SetupK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (x y : Arg Val i64)
     (k : Arg Val i64 → Arg Val i64 → Expr Val Cont rs)
     (hk : ∀ (xp h0c : Arg Val i64) (xt h0 : BitVec 64) (c0 : Bool),
       h0.toNat * 2 ^ 64 + xt.toNat = 2 ^ 32 * x.val.toNat →
@@ -238,8 +238,8 @@ theorem twoStepsP256SetupK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   exact hk (.var xp) (.var h0c) (x.val <<< (32 : Nat)) (x.val >>> (32 : Nat)) c0
     hsplit hc0 hh0c_eq
 
-theorem twoStepsP256Red6K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (x y a2 a3 a4 a5 : Arg Val i64)
+public theorem twoStepsP256Red6K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (x y a2 a3 a4 a5 : Arg Val i64)
     (hbound : limbsArg [x, y, a2, a3, a4, a5] ≤
       (2 ^ 256 + 2 ^ 129 - 2 ^ 96) * (2 ^ 128 - 1))
     (k : List (Arg Val i64) → Expr Val Cont rs)
@@ -297,8 +297,8 @@ theorem twoStepsP256Red6K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   exact hk (zs ++ [top]) (by simpa [pps] using hlen)
     ⟨x.val.toNat + 2 ^ 64 * xp.val.toNat, hid⟩ hz_lt_wide hbnds.1
 
-theorem twoStepsP256Red8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (s0 s1 s2 s3 s4 s5 s6 s7 : Arg Val i64)
+public theorem twoStepsP256Red8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (s0 s1 s2 s3 s4 s5 s6 s7 : Arg Val i64)
     (hbound : limbsArg [s0, s1, s2, s3, s4, s5, s6, s7] ≤
       (2 ^ 256 - 2 ^ 223) * (2 ^ 256 - 2 ^ 223))
     (k : List (Arg Val i64) → Expr Val Cont rs)
@@ -355,7 +355,7 @@ theorem twoStepsP256Red8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   rw [← hu6_eq] at hid hz_lt_mid
   exact hk zs hlen ⟨s0.val.toNat + 2 ^ 64 * xp.val.toNat, hid⟩ hz_lt_mid
 
-theorem mul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem mul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 y0 y1 y2 y3 : Arg Val i64)
     (k : Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 →
       Expr Val Cont rs)
@@ -440,7 +440,7 @@ theorem mul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
   simp only [limbsArg_cons, limbsArg_nil] at hrow0_eq hrow1_eq ⊢
   grind
 
-theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (u0 u1 u2 u3 u4 x2 x3 y0 y1 y2 y3 : Arg Val i64)
     (hu : limbsArg [u0, u1, u2, u3, u4] < P256ADX.p256 + P256ADX.p256)
     (hy : limbsArg [y0, y1, y2, y3] < P256ADX.p256)
@@ -539,7 +539,7 @@ theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
   simp only [limbsArg_cons, limbsArg_nil] at hrow2_eq hrow3_eq ⊢
   grind
 
-theorem condSubP256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem condSubP256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w5 : List (Arg Val i64)) (hlen : w5.length = 5)
     (hlt : limbsArg w5 < 2 ^ 256 + P256ADX.p256)
     (k : List (BitVec 64) → Expr Val Cont rs)
@@ -603,7 +603,7 @@ private theorem sqr4_alg_id {B x0 x1 x2 x3 : Nat} :
       (x0 + B * (x1 + B * (x2 + B * x3))) * (x0 + B * (x1 + B * (x2 + B * x3))) := by
   intro U; dsimp only [U]; grind
 
-theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 : Arg Val i64)
     (k : Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 →
          Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 → Expr Val Cont rs)
@@ -736,7 +736,7 @@ theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 
 
 /-! ## 2. Register-Core Correctness (`p256MulCoreK_spec` & `p256SqrCoreK_spec`) -/
 
-theorem p256MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem p256MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 y0 y1 y2 y3 : Arg Val i64)
     (hy : limbsArg [y0, y1, y2, y3] < P256ADX.p256)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
@@ -825,7 +825,7 @@ theorem p256MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   have hlt_z : limbsVal [z0, z1, z2, z3] < P256ADX.p256 := hlt4_if (hw5_tight_if hb2_tight)
   exact ⟨hlt_z, P256ADX.mont_eq_of_cong hlt_z hcong_z⟩
 
-theorem p256SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem p256SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 : Arg Val i64)
     (hx : limbsArg [x0, x1, x2, x3] < 2 ^ 256 - 2 ^ 223)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
@@ -897,7 +897,7 @@ private theorem bvVals_eq_of_eval_eq {rs : List (BitVec 64)} {zs : List Nat}
   rw [← h1, ← h2, hev]
 
 /-- Normative four-layout correctness of `p256Mul` (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`). -/
-theorem p256_mul_correct (Γ : Env) :
+public theorem p256_mul_correct (Γ : Env) :
     ∀ args m Q X, p256MulSpec args m Q X → Func.spec Γ p256Mul args m Q X :=
   binAllLayouts_prove
     fun out pa pb as bs out0 Rout m Q X has hbs hout0 hBlt hloadA hloadB hm hQ => by
@@ -924,7 +924,7 @@ theorem p256_mul_correct (Γ : Env) :
     exact ⟨hlt, hmont, bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩
 
 /-- Normative two-layout correctness of `p256Sqr` (`disjoint ∨ out=a`). -/
-theorem p256_sqr_correct (Γ : Env) :
+public theorem p256_sqr_correct (Γ : Env) :
     ∀ args m Q X, p256SqrSpec args m Q X → Func.spec Γ p256Sqr args m Q X :=
   unaryAllLayouts_prove fun out pa as out0 Rout m Q X has hout0 hAlt hloadA hm hQ => by
     dsimp only [Func.wp, p256Sqr]
@@ -944,7 +944,7 @@ theorem p256_sqr_correct (Γ : Env) :
       ⟨hcong, hlt, hmont, bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩ hm'
 
 /-- Shared-input aliasing corollary `p256_mul(out, pa, pa)` (`pa = pb`, disjoint `out`). -/
-theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
+public theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
     (as out0 : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64) (Q : Post []) (X : XPost)
     (has : as.length = 4) (hout0 : out0.length = 4) (hAlt : limbsVal as < P256ADX.p256)
     (hm : (array64 out out0 ⋆ array64 pa as ⋆ R) m)
@@ -974,12 +974,12 @@ theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
       bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩⟩
     (sep_ac hm')
 
-theorem p256Mul_wf : Func.Wf p256Mul := by t_wf_reify
-theorem p256Sqr_wf : Func.Wf p256Sqr := by t_wf_reify
-theorem p256Module_checkAcyclic : p256Module.checkAcyclic = true := by rfl
+public theorem p256Mul_wf : Func.Wf p256Mul := by t_wf_reify
+public theorem p256Sqr_wf : Func.Wf p256Sqr := by t_wf_reify
+public theorem p256Module_checkAcyclic : p256Module.checkAcyclic = true := by rfl
 
 /-- Closed `ModuleOk` proof for `p256Module` (`<= std3`). -/
-theorem p256_moduleOk : ModuleOk p256Env p256Module :=
+public theorem p256_moduleOk : ModuleOk p256Env p256Module :=
   Module.moduleOk_of_checkAcyclic p256Module_checkAcyclic
     (fun f hf => by
       simp only [p256Module, List.mem_cons, List.not_mem_nil, or_false] at hf
@@ -994,8 +994,8 @@ theorem p256_moduleOk : ModuleOk p256Env p256Module :=
 
 /-! ## 4. DOIT Constant-Time Proofs (`fnIsDoitSafe` & `Func.IsCT` Noninterference) -/
 
-theorem p256Mul_doitSafe : fnIsDoitSafe p256MulFn = true := by t_kernel_rfl
-theorem p256Sqr_doitSafe : fnIsDoitSafe p256SqrFn = true := by t_kernel_rfl
+public theorem p256Mul_doitSafe : fnIsDoitSafe p256MulFn = true := by t_kernel_rfl
+public theorem p256Sqr_doitSafe : fnIsDoitSafe p256SqrFn = true := by t_kernel_rfl
 
 private theorem twoStepsP256SetupK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -1003,9 +1003,8 @@ private theorem twoStepsP256SetupK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (k : Arg Val i64 → Arg Val i64 → Expr Val (ContG LeakTrace) rs)
     (hk : ∀ xp h0c, wpGen ObsSem.ct Γ Q X (k xp h0c) m tr) :
     wpGen ObsSem.ct Γ Q X (twoStepsP256SetupK x y k) m tr := by
-  simp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe,
-    Ty.hasFloat, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, hk _ _⟩
+  dsimp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+  exact ⟨rfl, rfl, rfl, rfl, hk _ _⟩
 
 private theorem condSubP256K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -1067,7 +1066,7 @@ private theorem p256SqrCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
 
 /-- Full DOIT constant-time contract (`Func.IsCT`) for `p256_mul`: secret limbs never affect
 memory addresses, branch directions (0 branches), or executed opcodes. -/
-theorem p256Mul_isCT (Γ : WpEnvG LeakTrace) :
+public theorem p256Mul_isCT (Γ : WpEnvG LeakTrace) :
     Func.IsCT (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := P256MulSec)
       Γ p256Mul
       (fun pub _ => (pub.1, pub.2.1, pub.2.2, ()))
@@ -1090,7 +1089,7 @@ theorem p256Mul_isCT (Γ : WpEnvG LeakTrace) :
 
 /-- Full DOIT constant-time contract (`Func.IsCT`) for `p256_sqr`: secret limbs never affect
 memory addresses, branch directions (0 branches), or executed opcodes. -/
-theorem p256Sqr_isCT (Γ : WpEnvG LeakTrace) :
+public theorem p256Sqr_isCT (Γ : WpEnvG LeakTrace) :
     Func.IsCT (Pub := BitVec 64 × BitVec 64) (Sec := P256SqrSec)
       Γ p256Sqr
       (fun pub _ => (pub.1, pub.2, ()))
@@ -1148,7 +1147,7 @@ private theorem p256Sqr_ct_core (Γ : WpEnvG LeakTrace)
 
 /-- Five-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa ∨ out=pb ∨ out=pa=pb ∨
 pa=pb`) for `p256_mul`. -/
-theorem p256Mul_ct_ok (Γ : WpEnvG LeakTrace) :
+public theorem p256Mul_ct_ok (Γ : WpEnvG LeakTrace) :
     ∀ args m tr Q X, p256BinCtSpec args m tr Q X →
       p256Mul.wpGen ObsSem.ct Γ args m tr Q X := by
   rintro ⟨out, pa, pb, ⟨⟩⟩ m tr Q X hspec
@@ -1158,7 +1157,7 @@ theorem p256Mul_ct_ok (Γ : WpEnvG LeakTrace) :
     hspec
 
 /-- Two-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa`) for `p256_sqr`. -/
-theorem p256Sqr_ct_ok (Γ : WpEnvG LeakTrace) :
+public theorem p256Sqr_ct_ok (Γ : WpEnvG LeakTrace) :
     ∀ args m tr Q X, p256UnCtSpec args m tr Q X →
       p256Sqr.wpGen ObsSem.ct Γ args m tr Q X := by
   rintro ⟨out, pa, ⟨⟩⟩ m tr Q X hspec
@@ -1166,7 +1165,5 @@ theorem p256Sqr_ct_ok (Γ : WpEnvG LeakTrace) :
     (fun o a as out0 _ _ has hout hma hmo hk =>
       p256Sqr_ct_core Γ has hout hma hmo hk)
     hspec
-
-end
 
 end LeanQbe.T.Examples.FiatCrypto.P256
