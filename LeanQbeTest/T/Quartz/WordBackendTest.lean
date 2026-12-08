@@ -316,7 +316,6 @@ private theorem evenCounter8_net_in : evenCounter8Elab.piIds.size = [1, 1, 1].su
 private theorem evenCounter8_net_reg : evenCounter8Elab.flops.size = [8].sum := rfl
 private theorem evenCounter8_net_out : evenCounter8Elab.poSigs.size = [8].sum := rfl
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` 1-step & unbounded `TraceEquiv` between `evenCounter8 : WordModule` and
 the structural gate-level cell & DFF netlist `evenCounter8Elab`. -/
 theorem evenCounter8_traceEquiv_netlist :
@@ -459,7 +458,6 @@ private def mixedSecProb : CecProb :=
 private def mixedSecSteps : List FraigStep :=
   autoFraigSteps mixedSecProb
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` unbounded hardware noninterference for `mixedSecPipe`. -/
 theorem mixedSecPipe_nonInterference :
     TraceNonInterference (mixedSecPipe.toSeqCircuit []) mixedSecPart :=
@@ -568,7 +566,6 @@ theorem mul4Word_eq_impl : ∀ ins : BitVecs [4, 4],
   wordComb_eq_of_fraig mul4WordSpec mul4WordImpl mul4WordSpec_wf mul4WordImpl_wf
     mul4_gold_compile mul4_impl_compile rfl 64 mul4Steps mul4_fraig_ok
 
-set_option maxHeartbeats 800000 in
 /-- Symbolic `Arisca.parseAig` round-trip on `encodeAigerSeq mul4GoldAig`. -/
 theorem mul4Word_arisca_parse_roundtrip :
     Arisca.parseAig ((encodeAigerSeq mul4GoldAig).map UInt8.toNat) = some mul4GoldAig.toArisca :=

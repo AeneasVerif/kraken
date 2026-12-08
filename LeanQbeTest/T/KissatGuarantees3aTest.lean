@@ -222,7 +222,22 @@ run_meta do
 
 /-! ## 3. `<= std3` Axiom Audit & Non-`unsafe` Check -/
 
-run_meta checkAllowedAxioms [
+run_meta checkDeclsStd3 [
+  ``check_dimacsDoc_crlf,
+  ``check_dimacsDoc_tabs,
+  ``check_dimacsDoc_comments,
+  ``check_dimacsDoc_comment_eof,
+  ``check_dimacsDoc_empty_cnf,
+  ``check_dimacsDoc_empty_clause,
+  ``check_dimacsDoc_rejects_int32_min,
+  ``check_dimacsDoc_rejects_neg_zero,
+  ``check_dimacsDoc_rejects_bound_overflow,
+  ``check_dimacsDoc_rejects_nc_mismatch,
+  ``check_dimacsDoc_rejects_trailing_junk,
+  ``check_dimacsDoc_rejects_satlib_percent,
+  ``check_dimacsDoc_unique_inst,
+  ``check_standard_dimacs_inst,
+  ``check_elf64_sound_types,
   ``LeanQbe.T.Examples.Kissat.Spec.parseDimacs_eq_dimacsDoc,
   ``LeanQbe.T.Examples.Kissat.Spec.dimacsDoc_unique,
   ``LeanQbe.T.Examples.Kissat.Spec.standardDimacsDoc_sound,

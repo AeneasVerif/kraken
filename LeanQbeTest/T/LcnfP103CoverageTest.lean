@@ -497,17 +497,31 @@ theorem bigNatMod_moduleOk :
 
 /-! ## 5. Standard-Axiom Purity Check (`<= std3`) -/
 
-#eval show Lean.Elab.Command.CommandElabM Unit from do
-  Lean.Elab.Command.liftTermElabM <| checkAllowedAxioms
-    [ ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_array_ok
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_byteArray_ok
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_int64_char_pos_ok
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.p103LcMod_inFirstOrder
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_moduleOk
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_lower
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_acyc
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNat_init_onceCell
-    , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_moduleOk ]
+#eval checkDeclsStd3
+  [ ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_array_ok
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_byteArray_ok
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.phase1Prim_int64_char_pos_ok
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.p103LcMod_inFirstOrder
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.p103Tfs_acyc
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_fo
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_lower
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_acyc
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Delta_retTyped
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_hModuleOk
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.sum8Mod_moduleOk
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.natToLimbs_bigNatVal
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_rej_base
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_rej_false
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_fo
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_env_lits
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.lowerCode_bigNat
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.lowerBigNatDeclRes_eq
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_lower
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_acyc
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatDelta_retTyped
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_hModuleOk
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNat_init_onceCell
+  , ``LeanQbeTest.T.LcnfP103CoverageTest.bigNatMod_moduleOk ]
 
 end LeanQbeTest.T.LcnfP103CoverageTest
 

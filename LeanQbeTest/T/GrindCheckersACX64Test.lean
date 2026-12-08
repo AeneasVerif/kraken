@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbeTest.T.GrindCheckersACX64
-import LeanQbe.T.Native.Std3GuardElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.GrindCheckersACX64
-meta import LeanQbe.T.Native.Std3GuardElab
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Leaf Consumer & `std3` Verification Test for `LeanQbeTest.T.GrindCheckersACX64`
@@ -30,7 +30,7 @@ theorem ac_x64_consistent_4k :
     ¬ QbeCallSpec acUnit "ac_check_bytes" (acAbi 4096) (acDom 4096) (fun _ _ => False) :=
   ac_x64_consistent (by decide)
 
-assert_std3 ac_x64_spec_4k
-assert_std3 ac_x64_consistent_4k
+#assert_std3 ac_x64_spec_4k
+#assert_std3 ac_x64_consistent_4k
 
 end LeanQbeTest.T.GrindCheckersACX64Test
