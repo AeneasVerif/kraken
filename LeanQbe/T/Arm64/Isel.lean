@@ -319,12 +319,12 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
         { reg := zr ri rw, amount := Int64.ofNat sc.shift, shift := .LSL })
       if dw == 0#w then some ([mkSft d], maskNone, sa)
       else
-        let addDisp ← armAddSubImmI? false rw d .X16 dw
-        if w == 64 then
-          let key : ScrAddr Reg := .idxShift false (.reg rb) (.reg ri) sc
-          if sa == some key then some ([addDisp], maskNone, some key)
-          else some ([mkSft .X16, addDisp], maskNone, some key)
-        else some ([mkSft .X16, addDisp], maskNone, none)
+        if w == 64 && sa == some (.idxShift false (.reg rb) (.reg ri) sc) then
+          let addDisp ← armAddSubImmI? false rw d .X16 dw
+          some ([addDisp], maskNone, sa)
+        else
+          let addDisp ← armAddSubImmI? false rw d d dw
+          some ([mkSft d, addDisp], maskNone, sa)
     | some .SP => none
     | none =>
       if sc.shift == 0 then
@@ -337,8 +337,8 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
           (.UBFM (zr dst rw) (zr ri rw) ((rw.bits - sc.shift) % rw.bits) (rw.bits - 1 - sc.shift))
         if dw == 0#w then some ([shDir d], maskNone, sa)
         else
-          let addDisp ← armAddSubImmI? false rw d .X16 dw
-          some ([shDir .X16, addDisp], maskNone, none)
+          let addDisp ← armAddSubImmI? false rw d d dw
+          some ([shDir d, addDisp], maskNone, sa)
 
 /-- Scratch-address aware `armLeaArith` returning clean directives and updated `ScrAddr`. -/
 @[expose] def armLeaArithScr (sa : Option (ScrAddr Reg)) (w : Nat) (base? : Option Reg)
@@ -367,14 +367,17 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     let amt ← armExtendAmount? shift
     if disp == 0 then some ([armAddUxtwI (.reg d) (.reg rb) ri amt], maskNone, sa)
     else
-      let addDisp ← armAddSubImmI? false .W64 d .X16 disp.toBitVec
       match AddrScale.ofShift? shift with
       | some sc =>
-        let key : ScrAddr Reg := .idxShift true (.reg rb) (.reg ri) sc
-        if sa == some key then some ([addDisp], maskNone, some key)
-        else some ([armAddUxtwI (.reg .X16) (.reg rb) ri amt, addDisp], maskNone, some key)
+        if sa == some (.idxShift true (.reg rb) (.reg ri) sc) then
+          let addDisp ← armAddSubImmI? false .W64 d .X16 disp.toBitVec
+          some ([addDisp], maskNone, sa)
+        else
+          let addDisp ← armAddSubImmI? false .W64 d d disp.toBitVec
+          some ([armAddUxtwI (.reg d) (.reg rb) ri amt, addDisp], maskNone, sa)
       | none =>
-        some ([armAddUxtwI (.reg .X16) (.reg rb) ri amt, addDisp], maskNone, none)
+        let addDisp ← armAddSubImmI? false .W64 d d disp.toBitVec
+        some ([armAddUxtwI (.reg d) (.reg rb) ri amt, addDisp], maskNone, sa)
   | some .SP => none
   | none =>
     if !Nat.ble shift 32 then none
@@ -384,8 +387,8 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
         else armIselInsI (.UBFM (zr dst .W64) (zr ri .W64) (64 - shift) 31)
       if disp == 0 then some ([mkSh d], maskNone, sa)
       else
-        let addDisp ← armAddSubImmI? false .W64 d .X16 disp.toBitVec
-        some ([mkSh .X16, addDisp], maskNone, none)
+        let addDisp ← armAddSubImmI? false .W64 d d disp.toBitVec
+        some ([mkSh d, addDisp], maskNone, sa)
 
 /-- Scratch-address aware `armLeaArithZext` returning clean directives and updated `ScrAddr`. -/
 @[expose] def armLeaArithZextScr (sa : Option (ScrAddr Reg)) (base? : Option Reg) (idx : Reg)

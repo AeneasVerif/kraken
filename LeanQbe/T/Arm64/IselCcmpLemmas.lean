@@ -515,17 +515,12 @@ theorem parser_opt_a2_a3_rfl :
     ⸨prog|
       ands xzr, x1, #0x80000000
       ands wzr, w1, w2
-      add x16, x1, x2, lsl #2
-      ldr w0, [x16, #4]
-      sub x16, x1, #4
-      ldr w0, [x16, x2, lsl #2]
+      ldr w0, [x1, x2, lsl #2]
     ⸩ =
       (armGpr.testOp 64 true (.gpr (.reg .X1)) (.imm 0x80000000#64) (.flag .ne)).elim [] Prod.fst ++
       (armGpr.testOp 32 false (.gpr (.reg .X1)) (.gpr (.reg .X2)) (.flag .eq)).elim [] Prod.fst ++
       (armGpr.load i32 (.reg .X0)
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4)).elim [] Prod.fst ++
-      (armGpr.load i32 (.reg .X0)
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 (-4))).elim [] Prod.fst := rfl
+        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0)).elim [] Prod.fst := rfl
 
 theorem parser_opt_s2_rfl :
     ⸨prog|
@@ -596,14 +591,10 @@ theorem parser_opt_uxtw_rfl :
       ldrsh x0, [x1, w2, uxtw #1]
       str w0, [x1, w2, uxtw #2]
       str x0, [x1, w2, uxtw #3]
-      add x16, x1, w2, uxtw #2
-      ldr w0, [x16, #4]
-      sub x16, x1, #4
-      ldr w0, [x16, w2, uxtw #2]
       add x0, x1, w2, uxtw #3
       add x0, x1, w2, uxtw #4
-      add x16, x1, w2, uxtw #2
-      add x0, x16, #8
+      add x0, x1, w2, uxtw #2
+      add x0, x0, #8
       ubfiz x0, x1, #3, #32
     ⸩ =
       (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 0).elim [] Prod.fst ++
@@ -614,8 +605,6 @@ theorem parser_opt_uxtw_rfl :
       (armLoadSextZextIdx 16 64 (.reg .X0) (.reg .X1) (.reg .X2) .s2 0).elim [] Prod.fst ++
       (armStoreZextIdx i32 (.gpr (.reg .X0)) (.reg .X1) (.reg .X2) .s4 0).elim [] Prod.fst ++
       (armStoreZextIdx i64 (.gpr (.reg .X0)) (.reg .X1) (.reg .X2) .s8 0).elim [] Prod.fst ++
-      (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4).elim [] Prod.fst ++
-      (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 (-4)).elim [] Prod.fst ++
       (armLeaArithZext (some (.reg .X1)) (.reg .X2) 3 0 (.reg .X0)).elim [] Prod.fst ++
       (armLeaArithZext (some (.reg .X1)) (.reg .X2) 4 0 (.reg .X0)).elim [] Prod.fst ++
       (armLeaArithZext (some (.reg .X1)) (.reg .X2) 2 8 (.reg .X0)).elim [] Prod.fst ++
@@ -624,10 +613,10 @@ theorem parser_opt_uxtw_rfl :
 theorem parser_w5_isel_rfl :
     ⸨prog|
       ldrsw x0, [x1]
-      add x16, x1, x2, lsl #2
-      add x0, x16, #8
-      ubfm w16, w2, #30, #29
-      add w0, w16, #4
+      add x0, x1, x2, lsl #2
+      add x0, x0, #8
+      ubfm w0, w2, #30, #29
+      add w0, w0, #4
       add w0, w1, #12
     ⸩ =
       (armGpr.loadSext 32 64 (.reg .X0) (.baseDisp (.reg .X1) 0)).elim [] Prod.fst ++

@@ -638,11 +638,43 @@ def recordDef (defs : Trie DefFact) :
     if Nat.blt 0 n && Nat.ble n 64 then some (.ofBoolVar n b) else none
   | _, _, _, _ => none
 
+/-- Under `cse` (AArch64), return a subset `defs'` of `defs` that avoids unwrapping `.addImm64`
+bases into non-zero-displacement `addrSum`/`scaleOff` chains, keeping hoisted `base + disp`
+registers intact so indexed loads/stores lower to single-instruction `[base, idx, lsl/uxtw #sc]`. -/
+def addrCseFilterDefs (defs : Trie DefFact) :
+    {sig rs : List Ty} → OpCode sig rs → Tup (Arg VNat) sig → Trie DefFact
+  | _, _, .add (.bits 64), (.var x, .var y, ()) =>
+    match defs.find? x, defs.find? y with
+    | some (.imm64 _), _ | _, some (.imm64 _) => defs
+    | some (.scaleOff idx sh d1), some (.addImm64 _ d2) =>
+      if d1 == 0#64 && d2 != 0#64 && !Nat.beq x y then
+        Trie.empty.insert x (.scaleOff idx sh d1)
+      else defs
+    | some (.addImm64 _ d2), some (.scaleOff idx sh d1) =>
+      if d1 == 0#64 && d2 != 0#64 && !Nat.beq x y then
+        Trie.empty.insert y (.scaleOff idx sh d1)
+      else defs
+    | some (.addImm64 _ d1), some (.addImm64 _ d2) =>
+      if d1 + d2 == 0#64 then defs else .empty
+    | some (.addImm64 _ d1), _ =>
+      if d1 != 0#64 then .empty else defs
+    | _, some (.addImm64 _ d2) =>
+      if d2 != 0#64 then .empty else defs
+    | _, _ => defs
+  | _, _, .shl (.bits 64), (.var x, .imm _, ()) =>
+    match defs.find? x with
+    | some (.addImm64 _ d) => if d != 0#64 then .empty else defs
+    | _ => defs
+  | _, _, _, _ => defs
+
 /-- `recordDef`, except that under `cse` an `x ± c` over a scaled `addrSum` `x` is recorded as
-`addImm64 x (±c)` (`recordDef` over empty facts), keeping `x` as the shared base register. -/
+`addImm64 x (±c)` (`recordDef` over empty facts), and `add`/`shl` over `.addImm64` preserves the
+hoisted base register (`addrCseFilterDefs`). -/
 def recordDefC (cse : Bool) (defs : Trie DefFact) {sig rs : List Ty} (code : OpCode sig rs)
     (args : Tup (Arg VNat) sig) : Option DefFact :=
-  if addrCseHit defs code args && cse then recordDef .empty code args
+  if cse then
+    recordDef (if addrCseHit defs code args then .empty else addrCseFilterDefs defs code args)
+      code args
   else recordDef defs code args
 
 /-! ## Shared `tryArg`, `tryAddr`, and Scratch-Aware / Narrowing Lowering Helpers -/

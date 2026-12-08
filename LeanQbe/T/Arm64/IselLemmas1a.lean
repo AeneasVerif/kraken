@@ -979,7 +979,7 @@ private theorem armSetupAddr_addImm12_wp [Host] (rb : XReg) (disp : Int64) {addI
 
 theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
     (sa : Option (ScrAddr Reg)) (zextIdx : Bool) (scale : Nat) (rb ri : XReg)
-    (sc : AddrScale) (disp : Int64) (s : MachineData) (hri16 : ri ≠ .X16)
+    (sc : AddrScale) (disp : Int64) (s : MachineData) (_hri16 : ri ≠ .X16)
     (hva : armAddrIdxValid scale sc disp = true)
     (hscr : ScrOk armMach armScratch scr s)
     (hsa : ScrAddrOk armMach armScratch (some (.reg .X16)) sa s) :
@@ -1027,97 +1027,8 @@ theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
           hscr, fun _ _ => hsa⟩⟩
         intro _ p; rw [armAtIdxExtScale_eval zextIdx s rb ri hamt p, hd0, BitVec.add_zero]
   · have hdisp0F : (disp == 0) = false := Bool.eq_false_iff.mpr hdisp0
-    simp only [hdisp0F, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    by_cases hfit : armFitsScaledOff scale disp = true
-    · simp only [hfit, ↓reduceIte]
-      by_cases hsaEq : (sa == some key) = true
-      · have hsaEq' : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = true := hsaEq
-        simp only [hsaEq', ↓reduceIte]
-        have hsa' := beq_iff_eq.mp hsaEq; subst hsa'
-        rcases hsa with ⟨sr, hsr, hmem, hregs, heval⟩; cases hsr
-        have h16 : (s.regs.getXReg .X16).toBitVec = key.eval (armMach.getGpr s) := heval
-        refine ⟨⟨.X16, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
-          Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone, hscr,
-          fun _ _ => ⟨.reg .X16, rfl, hmem, hregs, heval⟩⟩⟩
-        intro _ p; rw [armAtDisp_eval, h16]; cases zextIdx <;> simp [key, ScrAddr.eval, get_reg]
-      · have hsaNe : (sa == some (.idxShift zextIdx (.reg rb) (.reg ri) sc)) = false :=
-          Bool.eq_false_iff.mpr hsaEq
-        simp only [hsaNe, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨⟨.X16, rfl⟩, armWp_mono (armAddIdxShift_wp zextIdx rb ri sc s) ?_⟩
-        rintro s' rfl
-        have hx : ∀ x, x ≠ .X16 →
-            (wr s .X16 (key.eval (get s))).regs.getXReg x = s.regs.getXReg x :=
-          fun x hx => Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx.symm
-        refine ⟨fun {_} p => ?_, hx, rfl, rfl, rfl,
-          frame_wr .X16 _ List.mem_cons_self maskNone, scrOk_wr_kill hscr, fun hrb hri => ?_⟩
-        · rw [armAtDisp_eval]
-          simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]
-          cases zextIdx <;> simp [ScrAddr.eval, get_reg]
-        · have hrb16 : rb ≠ .X16 := (xreg_ne_scratch_of_not_mem hrb).1
-          have hkb : get (wr s .X16 (key.eval (get s))) (.reg rb) = get s (.reg rb) :=
-            congrArg UInt64.toBitVec (hx rb hrb16)
-          have hki : get (wr s .X16 (key.eval (get s))) (.reg ri) = get s (.reg ri) :=
-            congrArg UInt64.toBitVec (hx ri hri16)
-          refine ⟨.reg .X16, rfl, x16_mem_scratch, fun r hr => ?_, ?_⟩
-          · simp only [ScrAddr.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
-            rcases hr with rfl | rfl <;> assumption
-          · change get (wr s .X16 (key.eval (get s))) (.reg .X16) =
-              key.eval (get (wr s .X16 (key.eval (get s))))
-            rw [get_wr_same]
-            cases zextIdx <;> (dsimp only [key, ScrAddr.eval] at hkb hki ⊢; rw [hkb, hki])
-    · have hfitF : armFitsScaledOff scale disp = false := Bool.eq_false_iff.mpr hfit
-      simp only [hfitF, Bool.false_eq_true, ↓reduceIte]
-      have hboth : (armMemExtendAmount scale sc).isSome = true ∧
-          ((armImm12? disp.toBitVec).isSome = true ∨
-            (armImm12? (-disp.toBitVec)).isSome = true) := by
-        dsimp only [armAddrIdxValid] at hva
-        simpa [bne, hdisp0, hfitF, Bool.and_eq_true, Bool.or_eq_true] using hva
-      obtain ⟨amt, hamt⟩ := Option.isSome_iff_exists.mp hboth.1
-      have hadd : ∃ addIns,
-          armAddSubImmI? false .W64 .X16 rb disp.toBitVec = some addIns := by
-        dsimp only [armAddSubImmI?]
-        rcases hboth.2 with h1 | h2
-        · obtain ⟨ei, hei⟩ := Option.isSome_iff_exists.mp h1; simp [hei]
-        · obtain ⟨ei, hei⟩ := Option.isSome_iff_exists.mp h2
-          cases h1 : armImm12? disp.toBitVec <;> simp [hei]
-      obtain ⟨addIns, hadd⟩ := hadd
-      simp only [hamt, hadd]
-      let key : ScrAddr Reg := .baseDisp (.reg rb) disp.toBitVec
-      by_cases hsaEq : (sa == some key) = true
-      · have hsaEq' : (sa == some (.baseDisp (.reg rb) disp.toBitVec)) = true := hsaEq
-        simp only [hsaEq', ↓reduceIte]
-        have hsa' := beq_iff_eq.mp hsaEq; subst hsa'
-        rcases hsa with ⟨sr, hsr, hmem, hregs, heval⟩; cases hsr
-        have h16 : (s.regs.getXReg .X16).toBitVec = key.eval (armMach.getGpr s) := heval
-        refine ⟨⟨.X16, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
-          Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone, hscr,
-          fun _ _ => ⟨.reg .X16, rfl, hmem, hregs, heval⟩⟩⟩
-        intro _ p; rw [armAtIdxExtScale_eval zextIdx s .X16 ri hamt p, h16]
-        simp only [key, ScrAddr.eval, get_reg]
-        rw [BitVec.add_assoc, BitVec.add_comm disp.toBitVec, ← BitVec.add_assoc]
-      · have hsaNe : (sa == some (.baseDisp (.reg rb) disp.toBitVec)) = false :=
-          Bool.eq_false_iff.mpr hsaEq
-        simp only [hsaNe, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨⟨.X16, rfl⟩, armWp_mono (armSetupAddr_addImm12_wp rb disp hadd s) ?_⟩
-        rintro s' rfl
-        have hx : ∀ x, x ≠ .X16 →
-            (wr s .X16 (key.eval (get s))).regs.getXReg x = s.regs.getXReg x :=
-          fun x hx => Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx.symm
-        refine ⟨fun {_} p => ?_, hx, rfl, rfl, rfl,
-          frame_wr .X16 _ List.mem_cons_self maskNone, scrOk_wr_kill hscr, fun hrb _ => ?_⟩
-        · rw [armAtIdxExtScale_eval zextIdx _ .X16 ri hamt p]
-          have hki := congrArg UInt64.toBitVec (hx ri hri16)
-          simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, key, ScrAddr.eval,
-            get_reg] at hki ⊢
-          rw [hki, BitVec.add_assoc, BitVec.add_comm disp.toBitVec, ← BitVec.add_assoc]
-        · have hrb16 : rb ≠ .X16 := (xreg_ne_scratch_of_not_mem hrb).1
-          have hkb : get (wr s .X16 (key.eval (get s))) (.reg rb) = get s (.reg rb) :=
-            congrArg UInt64.toBitVec (hx rb hrb16)
-          refine ⟨.reg .X16, rfl, x16_mem_scratch, fun r hr => ?_, ?_⟩
-          · simp only [ScrAddr.regs, List.mem_singleton] at hr; subst hr; exact hrb
-          · change get (wr s .X16 (key.eval (get s))) (.reg .X16) =
-              key.eval (get (wr s .X16 (key.eval (get s))))
-            rw [get_wr_same]; dsimp only [key, ScrAddr.eval] at hkb ⊢; rw [hkb]
+    dsimp only [armAddrIdxValid] at hva
+    simp [hdisp0F] at hva
 
 theorem scrOk_kill16_of_keeps {scr : List (Reg × BitVec 64)} {s s' : MachineData}
     (hscr : ScrOk armMach armScratch scr s)
