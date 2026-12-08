@@ -83,7 +83,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[.bool]]) (fun (_Jg1, ()) => .cons (fun (ch', ()) => k ch') .nil)
     fun (Jg1, ()) =>
   evCmp64 .eq (.var rb) (.imm 2) fun v2 => .jnz (.var v2) (
-  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 1) (.var vo) (
   evL2 (.add i64) (.var h) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
   .jump Jg1 (ch_in, ()) )) ) (
   .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
@@ -105,7 +105,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[]]) (fun (_Jg1, ()) => .cons (fun () => k) .nil)
     fun (Jg1, ()) =>
   evCmp64 .eq (.var rb) (.imm 2) fun v2 => .jnz (.var v2) (
-  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 1) (.var vo) (
   evL2 (.add i64) (.var h) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
   .jump Jg1 () )) ) (
   evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (

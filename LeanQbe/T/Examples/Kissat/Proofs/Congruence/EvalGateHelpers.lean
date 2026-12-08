@@ -882,9 +882,9 @@ public theorem evCoreOk_oom_antsz {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
     (hok : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz
       scr0 scr_in h0 h vs0 vs) :
     EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in
-      h0 ((h.set_oom 0#64).set_ant_sz 1#64) vs0 vs := by
+      h0 ((h.set_oom 1#64).set_ant_sz 1#64) vs0 vs := by
   have hst := hok.1
-  let h' := (h.set_oom 0#64).set_ant_sz 1#64
+  let h' := (h.set_oom 1#64).set_ant_sz 1#64
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
@@ -1072,7 +1072,7 @@ private theorem ev_add_bin_tail_wp (Γ : Env)
     {R_tail : Mem 64 → Prop} {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
     {Jg1 : Cont [.bool]}
     (hm : (Eq (h1.At hp) ⋆ R_tail) m1)
-    (h_oom : ∀ m', (Eq (((h1.set_oom 0#64).set_ant_sz 1#64).At hp) ⋆ R_tail) m' →
+    (h_oom : ∀ m', (Eq (((h1.set_oom 1#64).set_ant_sz 1#64).At hp) ⋆ R_tail) m' →
       Jg1 (ch_in.val, ()) m')
     (h_dp : ∀ Jg2 : Cont [.bool], (∀ ch'' mj, Jg1 (ch'', ()) mj → Jg2 (ch'', ()) mj) →
       wp Γ Q X (.call "kissat_dense_propagate" (as := [i64]) (bs := [.bool])
@@ -1080,7 +1080,7 @@ private theorem ev_add_bin_tail_wp (Γ : Env)
         .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ()))) m1)
     (h_else : Jg1 (ch_in.val, ()) m1) :
     wp Γ Q X (evCmp64 .eq (.var r1) (.imm 2) fun v2 => .jnz (.var v2) (
-      evL2 (.add i64) (.var hp) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+      evL2 (.add i64) (.var hp) (.imm 760) fun vo => .store (t := i64) (.imm 1) (.var vo) (
       evL2 (.add i64) (.var hp) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
       .jump Jg1 (ch_in, ()) )) ) (
       .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
@@ -1173,10 +1173,10 @@ public theorem ev_add_bin_step_wp (Γ : Env)
             refine ev_add_bin_tail_wp Γ (R_tail := ArrSet h_ab congEvalGateArrs vs_m ⋆ R)
               (by framecalc using hm_m) ?_ ?_ ?_
             · intro m' hm'
-              have hm_oom : EvHeap ((h_ab.set_oom 0#64).set_ant_sz 1#64) hp vs_m R m' := by
+              have hm_oom : EvHeap ((h_ab.set_oom 1#64).set_ant_sz 1#64) hp vs_m R m' := by
                 dsimp only [EvHeap]
                 rw [← ArrSet.congr_hdr (as := congEvalGateArrs) (vs := vs_m)
-                  (rfl : h_ab.CfgEq ((h_ab.set_oom 0#64).set_ant_sz 1#64))]
+                  (rfl : h_ab.CfgEq ((h_ab.set_oom 1#64).set_ant_sz 1#64))]
                 framecalc using hm'
               exact hJg1 (ch_in.val, ()) m' ⟨Or.inr rfl, _, vs_m, htmp_m,
                 evCoreOk_oom_antsz hok_ab, hm_oom⟩
@@ -1206,12 +1206,12 @@ private theorem ev_add_bin_tail_void_wp (Γ : Env)
     {R_tail : Mem 64 → Prop} {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
     {Jg1 : Cont []}
     (hm : (Eq (h1.At hp) ⋆ R_tail) m1)
-    (h_oom : ∀ m', (Eq (((h1.set_oom 0#64).set_ant_sz 1#64).At hp) ⋆ R_tail) m' → Jg1 () m')
+    (h_oom : ∀ m', (Eq (((h1.set_oom 1#64).set_ant_sz 1#64).At hp) ⋆ R_tail) m' → Jg1 () m')
     (h_dp : wp Γ Q X (.call "kissat_dense_propagate" (as := [i64]) (bs := [.bool])
       (.var hp, ()) fun (rp, ()) => .jnz (.var rp) (.jump Jg1 ()) (.ret (.imm 2, ()))) m1)
     (h_else : Jg1 () m1) :
     wp Γ Q X (evCmp64 .eq (.var r1) (.imm 2) fun v2 => .jnz (.var v2) (
-      evL2 (.add i64) (.var hp) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+      evL2 (.add i64) (.var hp) (.imm 760) fun vo => .store (t := i64) (.imm 1) (.var vo) (
       evL2 (.add i64) (.var hp) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
       .jump Jg1 () )) ) (
       evCmp64 .eq (.var r1) (.imm 1) fun v1 => .jnz (.var v1) (
@@ -1293,10 +1293,10 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
             refine ev_add_bin_tail_void_wp Γ (R_tail := ArrSet h_ab congEvalGateArrs vs_m ⋆ R)
               (by framecalc using hm_m) ?_ ?_ ?_
             · intro m' hm'
-              have hm_oom : EvHeap ((h_ab.set_oom 0#64).set_ant_sz 1#64) hp vs_m R m' := by
+              have hm_oom : EvHeap ((h_ab.set_oom 1#64).set_ant_sz 1#64) hp vs_m R m' := by
                 dsimp only [EvHeap]
                 rw [← ArrSet.congr_hdr (as := congEvalGateArrs) (vs := vs_m)
-                  (rfl : h_ab.CfgEq ((h_ab.set_oom 0#64).set_ant_sz 1#64))]
+                  (rfl : h_ab.CfgEq ((h_ab.set_oom 1#64).set_ant_sz 1#64))]
                 framecalc using hm'
               exact hJg1 () m' ⟨_, vs_m, htmp_m, evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · have hm_dp := ev_carve_heap densePropArrs_sub_evalGate densePropArrs_nodup hm_m

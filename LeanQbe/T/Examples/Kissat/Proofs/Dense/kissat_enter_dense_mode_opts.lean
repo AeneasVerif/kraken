@@ -549,7 +549,7 @@ private abbrev edPushLoopAst (hp arenaPtr p : BitVec 64) (sz : BitVec 32) (J : C
               (Expr.let_
                 { sig := [i64, i64], code := OpCode.add i64,
                   args := (Arg.var hp, Arg.imm 760, ()) } fun p_10 =>
-              Expr.store (t := i64) (Arg.imm 0) (Arg.var p_10.fst)
+              Expr.store (t := i64) (Arg.imm 1) (Arg.var p_10.fst)
                 (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect" (Arg.var hp, ())
                   fun _ => Expr.ret (Arg.imm false, ()))))
             (Expr.jump (J, ()).fst (Arg.var p_1.fst, ())))
@@ -653,7 +653,7 @@ private theorem ed_push_loop_wp (Γ : Env)
                       hguP, hlmP, by dsimp only [hP1, vsP1]; framecalc⟩,
                     halP, hacP, hcvP, hmvP, hvpP, hapP, harP⟩
             · ftactic =>
-                let hP2 := hP1.set_oom 0#64
+                let hP2 := hP1.set_oom 1#64
                 refine wp_call_of_spec _ _ (hCollect _ _ _ X ?_)
                 dsimp only [sparseCollectCoreSpecWith, vals, Arg.val]
                 refine ⟨hP2, F0, F_cur3, vsP1, array64 (hp - 2304#64) ext3 ⋆ R,
