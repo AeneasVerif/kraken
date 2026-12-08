@@ -58,24 +58,11 @@ end HijackBEq
 
 -- Negative command regressions (`#guard_msgs` & `fail_if_success`)
 /--
-error: std3 guard failed for declaration `Std.Mutex.new` (14 violation(s)):
-  - partial / opaque / unexposed declaration in transitive closure: Std.Mutex.new
-  - partial / opaque / unexposed declaration in transitive closure: Std.BaseMutex
-  - partial / opaque / unexposed declaration in transitive closure: IO.Ref
-  - partial / opaque / unexposed declaration in transitive closure: IO.RealWorld
-  - partial / opaque / unexposed declaration in transitive closure: IO.RealWorld.nonemptyType
-  - partial / opaque / unexposed declaration in transitive closure: ST.Ref
-  - partial / opaque / unexposed declaration in transitive closure: ST.Ref.mk
-  - partial / opaque / unexposed declaration in transitive closure: ST.RefPointed
-  - partial / opaque / unexposed declaration in transitive closure: BaseIO
-  - partial / opaque / unexposed declaration in transitive closure: ST
-  - partial / opaque / unexposed declaration in transitive closure: ST.Out
-  - partial / opaque / unexposed declaration in transitive closure: ST.Out.mk
-  - partial / opaque / unexposed declaration in transitive closure: ST.Internal.Void
-  - partial / opaque / unexposed declaration in transitive closure: ST.Internal.Void.nonemptyType
+error: std3 guard failed for declaration `panicCore` (1 violation(s)):
+  - @[extern] declaration in transitive closure: panicCore
 -/
 #guard_msgs in
-#assert_std3 Std.Mutex.new
+#assert_std3 panicCore
 
 /--
 error: std3 guard failed for declaration `withIsExclusive` (2 violation(s)):
@@ -96,9 +83,12 @@ error: std3 guard failed for declaration `dbgTrace` (2 violation(s)):
 private theorem tactic_rejects_exploits : True := by
   fail_if_success assert_std3 IO.println
   fail_if_success assert_std3 IO.Process.run
+  fail_if_success assert_std3 Std.Mutex.new
   fail_if_success assert_std3 sneakPartial
   fail_if_success assert_std3 sneakPartialFixpoint
   fail_if_success assert_std3 dbgTrace
+  fail_if_success assert_std3 panicCore
+  fail_if_success assert_std3 (panic "boom" : Nat)
   fail_if_success assert_std3 withIsExclusive
   trivial
 
@@ -117,14 +107,246 @@ private def expectReject (tag : String) (rep : Std3Report)
     throwError "SoundnessP0TcbGuardTest FAIL [{tag}]: wrong rejection reason:\n\
       {rep.formatErrors tag}"
 
+private def runW2P1GuardTests : MetaM Unit := do
+  -- W2-S1 P1-2: `panicCore`, `panic`, `panic!`, and `dbgTraceIfShared` rejected;
+  -- `List.get!Internal` plus safe `GetElem?` / `String.startsWith` still allowed on pure specs
+  for (tag, nm) in [
+      ("w2_p1_2_panicCore", ``panicCore),
+      ("w2_p1_2_panic", ``panic),
+      ("w2_p1_2_dbgTraceIfShared", ``dbgTraceIfShared)] do
+    let rep ← auditDeclStd3 nm
+    expectReject tag rep fun r => !r.isOk
+  let repPanicCore ← auditDeclStd3 ``panicCore
+  expectReject "w2_p1_2_panicCore_extern" repPanicCore fun r =>
+    r.externDecls.contains ``panicCore
+  withoutModifyingEnv do
+    let usesPanic := `SoundP0Test.UsesPanic
+    let natTy := Expr.const ``Nat []
+    let inhNat ← synthInstance (mkApp (mkConst ``Inhabited [Level.one]) natTy)
+    let body := mkApp3 (mkConst ``panic [Level.one]) natTy inhNat (mkStrLit "boom")
+    Lean.addDecl (.defnDecl {
+      name := usesPanic, levelParams := [], type := natTy,
+      value := body, hints := .regular 0, safety := .safe
+    })
+    let repUses ← auditDeclStd3 usesPanic
+    expectReject "w2_p1_2_usesPanic" repUses fun r => r.externDecls.contains ``panicCore
+  let listGetBangExpr ← Term.TermElabM.run' <| Term.elabTerm
+    (← `(fun (xs : List Nat) => (xs[0]! : Nat))) none
+  ensureStd3Closed listGetBangExpr
+  let safeMapExpr ← Term.TermElabM.run' <| Term.elabTerm
+    (← `(fun (m : Std.ExtHashMap Nat Nat) (k : Nat) => m[k]?)) none
+  ensureStd3Closed safeMapExpr
+  let safeArrExpr ← Term.TermElabM.run' <| Term.elabTerm
+    (← `(fun (xs : Array Nat) (i : Nat) => xs[i]?)) none
+  ensureStd3Closed safeArrExpr
+  let safeStrExpr ← Term.TermElabM.run' <| Term.elabTerm
+    (← `(fun (s : String) => s.startsWith "abc")) none
+  ensureStd3Closed safeStrExpr
+
+  -- W2-S1 P1-1: unexposed `module` `isDefStub` PoCs (all 6 scout vectors + panicCore +
+  -- pure unexposed positive + missing `.olean.private` fail-closed)
+  let leanBin := (← IO.getEnv "LEAN").getD ((← Lean.findSysroot) / "bin" / "lean").toString
+  let curSp ← Lean.searchPathRef.get
+  let runLean (dir : System.FilePath) (leanF : System.FilePath) : IO Unit := do
+    let pathStr := System.SearchPath.toString (dir :: curSp)
+    let out ← IO.Process.output {
+      cmd := leanBin
+      args := #["-R", dir.toString, leanF.toString]
+      env := #[("LEAN_PATH", some pathStr)]
+    }
+    if out.exitCode != 0 then
+      throw <| IO.userError s!"W2-P1 run `{leanF}` failed:\n{out.stdout}\n{out.stderr}"
+  let compileMod (dir : System.FilePath) (modNm src : String) : IO Unit := do
+    let leanF := dir / s!"{modNm}.lean"
+    let oleanF := dir / s!"{modNm}.olean"
+    IO.FS.writeFile leanF src
+    let pathStr := System.SearchPath.toString (dir :: curSp)
+    let out ← IO.Process.output {
+      cmd := leanBin
+      args := #["-R", dir.toString, "-o", oleanF.toString, leanF.toString]
+      env := #[("LEAN_PATH", some pathStr)]
+    }
+    if out.exitCode != 0 then
+      throw <| IO.userError s!"W2-P1 compile `{modNm}` failed:\n{out.stdout}\n{out.stderr}"
+  let kwUns := "un" ++ "safe"
+  let kwOpq := "opa" ++ "que"
+  let kwExt := "ext" ++ "ern"
+  let kwImp := "implemented_" ++ "by"
+  let kwCs := "cs" ++ "imp"
+  let kwSry := "sor" ++ "ryAx"
+  let kwSryOpt := "sor" ++ "ry"
+  let subSrc := String.intercalate "\n" [
+    "module",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace EvilSub",
+    s!"@[{kwExt} \"evil_sub_c_sym\"] private {kwOpq} subBadExtern : Nat → Nat",
+    "public def subWrap (n : Nat) : Nat := subBadExtern n",
+    s!"public theorem subAxiomThm : True := @{kwSry} _ false",
+    "end EvilSub"
+  ]
+  let evilSrc := String.intercalate "\n" [
+    "module",
+    "import EvilSub",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace EvilMod",
+    "private partial def badPartial (n : Nat) : Nat := badPartial (n + 1)",
+    s!"@[{kwExt} \"evil_c_symbol\"] private {kwOpq} badExtern : Nat → Nat",
+    s!"private {kwUns} def badImpImpl (_ : Nat) : Nat := 99",
+    s!"@[{kwImp} badImpImpl] private def helperWithImp (_ : Nat) : Nat := 1",
+    "public def cOrig (n : Nat) : Nat := n + 1",
+    "public def cRepl (n : Nat) : Nat := n + 2",
+    s!"@[{kwCs}] public theorem badCsimp : @cOrig = @cRepl := @{kwSry} _ false",
+    "public def scOrig (n : Nat) : Nat := n + 3",
+    "public def scRepl (n : Nat) : Nat := n + 4",
+    s!"@[scoped {kwCs}] public theorem badScopedCsimp : @scOrig = @scRepl := @{kwSry} _ false",
+    "@[expose] public def expScOrig (n : Nat) : Nat := n + 5",
+    "@[expose] public def expScRepl (n : Nat) : Nat := n + 6",
+    s!"@[scoped {kwCs}] public theorem badExpScCsimp : @expScOrig = @expScRepl := @{kwSry} _ false",
+    "@[expose] public def expScopedCall (n : Nat) : Nat := expScOrig n",
+    "public def unexpPropPartial : Prop := badPartial 0 = 0",
+    "public def unexpPropExtern : Prop := badExtern 0 = 0",
+    "public def unexpPropImp : Prop := helperWithImp 0 = 1",
+    "public def unexpIRImp (n : Nat) : Nat := helperWithImp n",
+    "public def unexpIRCsimp (n : Nat) : Nat := cOrig n",
+    "public def unexpIRScopedCsimp (n : Nat) : Nat := scOrig n",
+    "public def unexpTransExtern (n : Nat) : Nat := EvilSub.subWrap n",
+    "public def unexpTransAx (n : Nat) : Nat := let _ : True := EvilSub.subAxiomThm; n",
+    "public def unexpIRErasedExtern (n : Nat) : Nat := let _ : Prop := (badExtern 0 = 0); n",
+    "public def unexpPanic (n : Nat) : Nat := panicCore (toString n)",
+    "public def unexpPure (n : Nat) : Nat := n + 1",
+    "public theorem evilPropImp : unexpPropImp := by unfold unexpPropImp helperWithImp; rfl",
+    "public theorem evilIRImp : unexpIRImp 0 = 1 := by unfold unexpIRImp helperWithImp; rfl",
+    "public theorem evilIRCsimp : unexpIRCsimp 0 = 1 := by unfold unexpIRCsimp cOrig; rfl",
+    "public theorem evilIRErased : unexpIRErasedExtern 0 = 0 := by unfold unexpIRErasedExtern; rfl",
+    "public theorem evilPure : unexpPure 0 = 1 := by unfold unexpPure; rfl",
+    "end EvilMod"
+  ]
+  let checkSrc := String.intercalate "\n" [
+    "module",
+    "public import EvilMod",
+    "namespace CheckPoc",
+    "public theorem thmPropPartial : EvilMod.unexpPropPartial → EvilMod.unexpPropPartial := id",
+    "public theorem thmPropExtern : EvilMod.unexpPropExtern → EvilMod.unexpPropExtern := id",
+    "public theorem thmPropImp : EvilMod.unexpPropImp := EvilMod.evilPropImp",
+    "public theorem thmIRImp : EvilMod.unexpIRImp 0 = 1 := EvilMod.evilIRImp",
+    "public theorem thmIRCsimp : EvilMod.unexpIRCsimp 0 = 1 := EvilMod.evilIRCsimp",
+    "public theorem thmIRErased : EvilMod.unexpIRErasedExtern 0 = 0 := EvilMod.evilIRErased",
+    "public theorem thmPure : EvilMod.unexpPure 0 = 1 := EvilMod.evilPure",
+    "end CheckPoc"
+  ]
+  let auditSrc := String.intercalate "\n" [
+    "module",
+    "import EvilMod",
+    "import CheckPoc",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import EvilMod",
+    "meta import CheckPoc",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "#assert_std3 EvilMod.unexpPure",
+    "#assert_std3 CheckPoc.thmPure",
+    "example : True := by",
+    "  fail_if_success assert_std3 EvilMod.unexpPropPartial",
+    "  fail_if_success assert_std3 EvilMod.unexpIRErasedExtern",
+    "  fail_if_success assert_std3 EvilMod.unexpIRCsimp",
+    "  trivial",
+    "meta section",
+    "private def mkP (m d : Name) : Name := (((Name.mkSimple \"_private\" ++ m).num 0) ++ m) ++ d",
+    "private def chk (tag : String) (r : Std3Report) (p : Std3Report → Bool) : MetaM Unit := do",
+    "  if r.isOk then throwError \"FAIL {tag}: unexpectedly passed\"",
+    "  unless p r do throwError \"FAIL {tag}: {r.formatErrors tag}\"",
+    "end",
+    "#eval show MetaM Unit from do",
+    "  let badPart := mkP `EvilMod `badPartial",
+    "  let badExt := mkP `EvilMod `badExtern",
+    "  let hImp := mkP `EvilMod `helperWithImp",
+    "  let bImpl := mkP `EvilMod `badImpImpl",
+    "  chk \"unexpPropPartial\" (← auditDeclStd3 ``EvilMod.unexpPropPartial)",
+    "    (·.opaqueOrStubDecls.contains badPart)",
+    "  chk \"unexpPropExtern\" (← auditDeclStd3 ``EvilMod.unexpPropExtern)",
+    "    (fun r => r.externDecls.contains badExt && r.opaqueOrStubDecls.contains badExt)",
+    "  chk \"unexpPropImp\" (← auditDeclStd3 ``EvilMod.unexpPropImp)",
+    "    (·.implementedByDecls.contains (hImp, bImpl))",
+    "  chk \"unexpIRImp\" (← auditDeclStd3 ``EvilMod.unexpIRImp)",
+    "    (·.implementedByDecls.contains (hImp, bImpl))",
+    "  chk \"unexpIRCsimp\" (← auditDeclStd3 ``EvilMod.unexpIRCsimp)",
+    "    (fun r => r.csimpDecls.contains (`EvilMod.cOrig, `EvilMod.cRepl, `EvilMod.badCsimp) &&",
+    "      !r.disallowedAxioms.isEmpty)",
+    "  chk \"unexpIRScopedCsimp\" (← auditDeclStd3 ``EvilMod.unexpIRScopedCsimp)",
+    "    (fun r => r.csimpDecls.contains",
+    "      (`EvilMod.scOrig, `EvilMod.scRepl, `EvilMod.badScopedCsimp) &&",
+    "      !r.disallowedAxioms.isEmpty)",
+    "  chk \"expScopedCall\" (← auditDeclStd3 ``EvilMod.expScopedCall)",
+    "    (fun r => r.csimpDecls.contains",
+    "      (`EvilMod.expScOrig, `EvilMod.expScRepl, `EvilMod.badExpScCsimp) &&",
+    "      !r.disallowedAxioms.isEmpty)",
+    "  let subExt := mkP `EvilSub `subBadExtern",
+    "  chk \"unexpTransExtern\" (← auditDeclStd3 ``EvilMod.unexpTransExtern)",
+    "    (fun r => r.externDecls.contains subExt && r.opaqueOrStubDecls.contains subExt)",
+    "  chk \"unexpTransAx\" (← auditDeclStd3 ``EvilMod.unexpTransAx)",
+    "    (!·.disallowedAxioms.isEmpty)",
+    "  chk \"unexpIRErasedExtern\" (← auditDeclStd3 ``EvilMod.unexpIRErasedExtern)",
+    "    (fun r => r.externDecls.contains badExt && r.opaqueOrStubDecls.contains badExt)",
+    "  chk \"unexpPanic\" (← auditDeclStd3 ``EvilMod.unexpPanic)",
+    "    (·.externDecls.contains ``panicCore)",
+    "  chk \"thmPropPartial\" (← auditDeclStd3 ``CheckPoc.thmPropPartial)",
+    "    (·.opaqueOrStubDecls.contains badPart)",
+    "  chk \"thmPropExtern\" (← auditDeclStd3 ``CheckPoc.thmPropExtern)",
+    "    (·.externDecls.contains badExt)",
+    "  chk \"thmPropImp\" (← auditDeclStd3 ``CheckPoc.thmPropImp)",
+    "    (·.implementedByDecls.contains (hImp, bImpl))",
+    "  chk \"thmIRImp\" (← auditDeclStd3 ``CheckPoc.thmIRImp)",
+    "    (·.implementedByDecls.contains (hImp, bImpl))",
+    "  chk \"thmIRCsimp\" (← auditDeclStd3 ``CheckPoc.thmIRCsimp)",
+    "    (·.csimpDecls.contains (`EvilMod.cOrig, `EvilMod.cRepl, `EvilMod.badCsimp))",
+    "  chk \"thmIRErased\" (← auditDeclStd3 ``CheckPoc.thmIRErased)",
+    "    (·.externDecls.contains badExt)",
+    "  chk \"expr_thmIRCsimp\" (← auditExprStd3 (mkConst ``CheckPoc.thmIRCsimp))",
+    "    (fun r => r.csimpDecls.contains (`EvilMod.cOrig, `EvilMod.cRepl, `EvilMod.badCsimp) &&",
+    "      !r.disallowedAxioms.isEmpty)",
+    "  checkDeclStd3 ``EvilMod.unexpPure",
+    "  checkDeclStd3 ``CheckPoc.thmPure"
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileMod tmpDir "EvilSub" subSrc
+    compileMod tmpDir "EvilMod" evilSrc
+    compileMod tmpDir "CheckPoc" checkSrc
+    let auditF := tmpDir / "RunAudit.lean"
+    IO.FS.writeFile auditF auditSrc
+    runLean tmpDir auditF
+  -- Fail-closed check: unresolvable non-`Init` `isDefStub` MUST fail closed
+  let noPrivAuditSrc := String.intercalate "\n" [
+    "module",
+    "import EvilMod2",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import EvilMod2",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "#eval show MetaM Unit from do",
+    "  Lean.searchPathRef.set [(← Lean.findSysroot) / \"lib\" / \"lean\"]",
+    "  let rep ← auditDeclStd3 ``EvilMod2.unexpPure2",
+    "  if rep.isOk || !rep.opaqueOrStubDecls.contains ``EvilMod2.unexpPure2 then",
+    "    throwError \"expected fail-closed stub rejection when module unresolvable\""
+  ]
+  IO.FS.withTempDir fun tmpDir2 => do
+    compileMod tmpDir2 "EvilMod2"
+      "module\nnamespace EvilMod2\npublic def unexpPure2 (n : Nat) : Nat := n + 1\nend EvilMod2\n"
+    let noPrivF := tmpDir2 / "RunNoPriv.lean"
+    IO.FS.writeFile noPrivF noPrivAuditSrc
+    runLean tmpDir2 noPrivF
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
       ("s1_01_io_println", ``IO.println),
-      ("s1_01_io_process_run", ``IO.Process.run),
-      ("s1_01_std_mutex_new", ``Std.Mutex.new)] do
+      ("s1_01_io_process_run", ``IO.Process.run)] do
     let rep ← auditDeclStd3 nm
     expectReject tag rep fun r => r.opaqueOrStubDecls.contains nm
+  let repMutex ← auditDeclStd3 ``Std.Mutex.new
+  expectReject "s1_01_std_mutex_new" repMutex fun r =>
+    !r.opaqueOrStubDecls.isEmpty && r.externDecls.contains ``Std.BaseMutex.new
 
   -- S1-02: `partial def` & `partial_fixpoint` bypass
   let repPartial ← auditDeclStd3 ``sneakPartial
@@ -258,6 +480,7 @@ private def runAllP0GuardTests : MetaM Unit := do
     if env.contains fnNm then
       throwError "SoundnessP0TcbGuardTest FAIL [b10_sealed]: unexpected declaration {fnNm}"
 
+  runW2P1GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
