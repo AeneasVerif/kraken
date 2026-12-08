@@ -75,13 +75,6 @@ private theorem split_append_elem_ex {α : Type _} : ∀ {xs ys pre post : List 
       rcases split_append_elem_ex h.2 with ⟨post₁, hxs, hpost⟩ | ⟨pre₂, hys, hpre⟩
       · exact Or.inl ⟨post₁, by rw [h.1, hxs]; rfl, hpost⟩
       · exact Or.inr ⟨pre₂, hys, by rw [h.1, hpre]; rfl⟩
-private theorem name_mem_of_sig_mem_fns_ex {fs : List Fn} {f : Sym} {as bs : List Ty}
-    (h : (f, as, bs) ∈ fs.map Fn.sig) : f ∈ fs.map Fn.name := by
-  obtain ⟨fn, hfn, hsig⟩ := List.mem_map.mp h
-  exact List.mem_map.mpr ⟨fn, hfn, congrArg Prod.fst hsig⟩
-private theorem name_mem_of_sig_mem_mod_ex {M : Module} {f : Sym} {as bs : List Ty}
-    (h : (f, as, bs) ∈ M.sigs) : f ∈ M.names := by
-  rw [← sigs_map_fst M]; exact List.mem_map.mpr ⟨_, h, rfl⟩
 end LinkExitsHelpers
 /-- Link lower provider module `M₁` with upper caller module `M₂`, resolving `M₂.externs` against
 `M₁.sigs` while preserving both modules' exit symbols (`M₁.exits ++ M₂.exits`). -/
@@ -127,8 +120,10 @@ public theorem ModuleOk.linkExits {Γ₁ Γ₂ : Env} {M₁ M₂ : Module} (hOk�
       rw [hM₁, List.map_append]; exact List.mem_append_right _ List.mem_cons_self
     refine ⟨hfnOk.1, fn_callsOk_mono_exits (fun _ h => h) (fun _ h => List.mem_append_left _ h)
         hfnOk.2.1, fun xs m Q X hs => ?_⟩
-    have hsp₁ : Γ₁ fn.name fn.as fn.rs xs m Q X := hs.elim And.right fun ⟨h2, _⟩ =>
-      absurd (List.mem_append_left _ hfnName₁) (hDisj fn.name (name_mem_of_sig_mem_fns_ex h2))
+    have hsp₁ : Γ₁ fn.name fn.as fn.rs xs m Q X := hs.elim And.right fun ⟨h2, _⟩ => by
+      obtain ⟨f', hf', hsig⟩ := List.mem_map.mp h2
+      exact absurd (List.mem_append_left _ hfnName₁)
+        (hDisj fn.name (List.mem_map.mpr ⟨f', hf', congrArg Prod.fst hsig⟩))
     refine wp_env_agree_of_callsOk (hfnOk.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs
         (Tup.units fn.as)) hfnOk.2.1
       (fun g as bs hg ys m' P' E hG => ?_) m (hOk₁.wp_restrict hM₁ hsp₁)
@@ -149,8 +144,8 @@ public theorem ModuleOk.linkExits {Γ₁ Γ₂ : Env} {M₁ M₂ : Module} (hOk�
         · exact List.mem_append_left _ (List.mem_append_left _ hM₁f)
         · exact List.mem_append_right _ hM₁e
     refine ⟨hfnOk.1, hcalls, fun xs m Q X hs => ?_⟩
-    have hsp₂ : Γ₂ fn.name fn.as fn.rs xs m Q X := hs.elim
-      (fun ⟨h1, _⟩ => absurd (name_mem_of_sig_mem_mod_ex h1) (hDisj fn.name hfnName₂)) And.right
+    have hsp₂ : Γ₂ fn.name fn.as fn.rs xs m Q X := hs.elim (fun ⟨h1, _⟩ => absurd
+      ((sigs_map_fst M₁) ▸ List.mem_map.mpr ⟨_, h1, rfl⟩) (hDisj fn.name hfnName₂)) And.right
     refine wp_env_agree_of_callsOk (hfnOk.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs
         (Tup.units fn.as)) hfnOk.2.1
       (fun g as bs hg ys m' P' E hG => ?_) m (hOk₂.wp_restrict hM₂ hsp₂)
@@ -279,6 +274,7 @@ private theorem ext_module_wp_exists {exports : List FnSig} :
       let sym := freshSym seen name
       let ⟨Fs, hFs⟩ := ext_module_wp_exists (hk F sym trivial) (sym :: seen) hrest
       ⟨⟨sym, _, _, F⟩ :: Fs, F, rfl, hF, hFs⟩
+  | _, _, .letMutRec _ _ _, _, _, hw => False.elim hw
   | _, _, .export_ _, _, _, hw => ⟨[], hw⟩
 private theorem ext_module_toT_walk {exports : List FnSig} {exts : List ExtDecl} {Γext : Env}
     {FsAll : List AnyHareSpec} : ∀ {m₁ : Frontend.Hare.Module HVal HSemLabel FnSpec exports}
@@ -319,6 +315,8 @@ private theorem ext_module_toT_walk {exports : List FnSig} {exts : List ExtDecl}
               have hadd : j + (k + 1) = j + 1 + k := by omega
               dsimp only [Frontend.Hare.Module.fnBody]; simp only [hadd, hne, ↓reduceIte]
               exact hbodies k S' hget xs m Q X hspec
+  | _, _, _, .letMutRec _ _ _, .letMutRec _ _ _, _, _, Fs, _, _, hw => by
+      cases Fs <;> exact hw.elim
   | _, _, _, .export_ hfs, .export_ hfs0, _, _, Fs, _, _, hw => by
       cases Fs with
       | cons => exact hw.elim
@@ -337,21 +335,14 @@ private theorem ext_mem_unique_anySpec : ∀ {Fs : List AnyHareSpec}, (Fs.map An
       · exact absurd (heq ▸ List.mem_map.mpr ⟨S₂, h2', rfl⟩) hnd.1
       · exact absurd (heq.symm ▸ List.mem_map.mpr ⟨S₁, h1', rfl⟩) hnd.1
       · exact ext_mem_unique_anySpec hnd.2 h1' h2' heq
-private theorem ext_argRel_weaken {V₁ V₂ : Ty → Type} {G G' : LeanQbe.T.Ctx V₁ V₂}
-    (hsub : ∀ p ∈ G, p ∈ G') :
-    ∀ {ts : List Ty} {xs : Tup (LeanQbe.T.Arg V₁) ts} {ys : Tup (LeanQbe.T.Arg V₂) ts},
-      TRel (LeanQbe.T.ArgRel G) xs ys → TRel (LeanQbe.T.ArgRel G') xs ys
-  | [], (), (), .nil => .nil
-  | _ :: _, _, _, .cons h1 h2 => by
-      refine .cons ?_ (ext_argRel_weaken hsub h2)
-      cases h1 with | var hm => exact .var (hsub _ hm) | imm v => exact .imm v
 private theorem ext_trel_tupVarsToArgs {V₁ V₂ : Ty → Type} {G : LeanQbe.T.Ctx V₁ V₂} :
     ∀ {ts : List Ty} (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts),
       TRel (LeanQbe.T.ArgRel (Tup.zip xs₁ xs₂ ++ G)) (tupVarsToArgs xs₁) (tupVarsToArgs xs₂)
   | [], (), () => .nil
   | _ :: _, (_, xs₁), (_, xs₂) =>
       .cons (.var List.mem_cons_self)
-        (ext_argRel_weaken (fun _ hp => List.mem_cons_of_mem _ hp) (ext_trel_tupVarsToArgs xs₁ xs₂))
+        (TRel.argRel_weaken (fun _ hp => List.mem_cons_of_mem _ hp)
+          (ext_trel_tupVarsToArgs xs₁ xs₂))
 private theorem ext_trel_tupSplit {V₁ V₂ : Ty → Type} {G : LeanQbe.T.Ctx V₁ V₂} :
     ∀ {as bs : List Ty} {xs₁ : Tup (LeanQbe.T.Arg V₁) (as ++ bs)}
       {xs₂ : Tup (LeanQbe.T.Arg V₂) (as ++ bs)}, TRel (LeanQbe.T.ArgRel G) xs₁ xs₂ →
@@ -367,6 +358,30 @@ private theorem ext_trel_splitArgTup {V₁ V₂ : Ty → Type} {G : LeanQbe.T.Ct
   | [], (), (), .nil => .nil
   | _ :: rest, _, _, h =>
       let ⟨h1, h2⟩ := ext_trel_tupSplit h; .cons h1 (ext_trel_splitArgTup rest h2)
+private theorem ext_zip_self_eq {α : Type} {f : α → Type} :
+    ∀ {xs : List α} (v : Tup f xs), ∀ p ∈ Tup.zip v v, p.2.1 = p.2.2
+  | [], (), _, hp => nomatch hp
+  | _ :: _, (_, vs), p, hp => by
+      cases hp with | head => rfl | tail _ hp' => exact ext_zip_self_eq vs p hp'
+private theorem ext_fnBodies_fnBody_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
+    ∀ {sigs : List FnSig} {Gf : FnCtx HFn HFn}
+      {bs₁ : FnBodies (HVar V₁) (HLabel L₁) HFn sigs}
+      {bs₂ : FnBodies (HVar V₂) (HLabel L₂) HFn sigs},
+      FnBodies.Wf Gf bs₁ bs₂ → (∀ p ∈ Gf, p.2.1 = p.2.2) →
+      ∀ (as : List HareTy) (r : HareTy) (xs₁ : Tup V₁ (HareTy.toQbeTysList as))
+        (xs₂ : Tup V₂ (HareTy.toQbeTysList as)) (idx : Nat),
+        LeanQbe.T.Wf (Tup.zip xs₁ xs₂) ([] : LeanQbe.T.Ctx L₁ L₂)
+          (FnBodies.fnBody as r xs₁ idx bs₁) (FnBodies.fnBody as r xs₂ idx bs₂)
+  | [], _, _, _, .nil, _, _, _, _, _, _ => .hlt
+  | (_, _) :: _, _, _, _, .cons hb _, hGf, as, r, xs₁, xs₂, 0 => by
+      dsimp only [FnBodies.fnBody]; split
+      · next h =>
+          rcases h with ⟨rfl, rfl⟩
+          have hargs := ext_trel_splitArgTup _ (ext_trel_tupVarsToArgs (G := []) xs₁ xs₂)
+          exact compileFuncBody_wf (hb _ _) (trel_zip_all (List.append_nil _ ▸ hargs)) hGf
+      · exact .hlt
+  | (_, _) :: _, _, _, _, .cons _ hrest, hGf, as, r, xs₁, xs₂, idx + 1 =>
+      ext_fnBodies_fnBody_wf hrest hGf as r xs₁ xs₂ idx
 private theorem ext_module_fnBody_wf {exports : List FnSig} {V₁ V₂ : Ty → Type}
     {L₁ L₂ : List Ty → Type} : ∀ {Gf : FnCtx HFn HFn}
       {m₁ : Frontend.Hare.Module (HVar V₁) (HLabel L₁) HFn exports}
@@ -389,6 +404,15 @@ private theorem ext_module_fnBody_wf {exports : List FnSig} {V₁ V₂ : Ty → 
       · exact ext_module_fnBody_wf (hk _ _)
           (fun p hp => by cases hp with | head => rfl | tail _ hp' => exact hGf p hp')
           as r xs₁ xs₂ i (j + 1) _
+  | _, _, _, .letMutRec names hbs hk, hGf, as, r, xs₁, xs₂, i, j, seen => by
+      dsimp only [Frontend.Hare.Module.fnBody]; let syms := (allocGroupSyms seen names).1
+      have hGf' : ∀ p ∈ (Tup.zip syms syms ++ _), p.2.1 = p.2.2 := fun p hp => by
+        rcases List.mem_append.mp hp with h1 | h2
+        · exact ext_zip_self_eq syms p h1
+        · exact hGf p h2
+      split
+      · exact ext_fnBodies_fnBody_wf (hbs syms syms) hGf' as r xs₁ xs₂ _
+      · exact ext_module_fnBody_wf (hk syms syms) hGf' as r xs₁ xs₂ i _ _
 /-- Every compiled function in `M.toT` is structurally well-formed (`LeanQbe.T.Fn.Wf`). -/
 public theorem HareExtModule.toT_fns_wf {exts : List ExtDecl} {exports : List FnSig}
     (M : HareExtModule exts exports) (hwf : M.Wf) : ∀ fn ∈ M.toT.fns, fn.Wf := by
@@ -504,8 +528,6 @@ private theorem nat_shiftLeft8_lor (x y : Nat) (hy : y < 256) : (x <<< 8 ||| y) 
       simp [hi, hge, hyb]
   · exact hy
 private theorem ui8_ofNat_toBitVec_toNat (n : Nat) : (UInt8.ofNat n).toBitVec.toNat = n % 256 := rfl
-private theorem ui8_toUInt8_toBitVec_toNat (n : Nat) :
-    (Nat.toUInt8 n).toBitVec.toNat = n % 256 := rfl
 private theorem ui8_ofNat_mod (n : Nat) : (UInt8.ofNat n).toNat = n % 256 := rfl
 private theorem bswap_arith (b0 b1 b2 b3 : Nat) : (((0 * 256 + b0) * 256 + b1) * 256 + b2)
     * 256 + b3 = b0 * 16777216 + b1 * 65536 + b2 * 256 + b3 := by omega
@@ -544,17 +566,6 @@ private theorem flatMap_wordToLEBytes_leBytesToWords :
           (by simp only [List.length_cons] at h; omega))
   | _ :: _, 0, h | [], _ + 1, h | [_], _ + 1, h | [_, _], _ + 1, h | [_, _, _], _ + 1, h => by
       simp at h; try omega
-private theorem leBytesToWords_wordToLEBytes_cons (w : Word) (rest : List UInt8) :
-    leBytesToWords (wordToLEBytes w ++ rest) = w :: leBytesToWords rest := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt; simp only [wordToLEBytes, List.cons_append, List.nil_append,
-    leBytesToWords]; refine congrArg (· :: leBytesToWords rest) (BitVec.eq_of_toNat_eq ?_)
-  simp only [leBytesToWord, ui8_ofNat_mod, BitVec.toNat_ofNat]; omega
-private theorem leBytesToWords_flatMap_wordToLEBytes :
-    ∀ (ws : List Word), leBytesToWords (ws.flatMap wordToLEBytes) = ws
-  | [] => rfl
-  | w :: ws => by
-      simp only [List.flatMap_cons, leBytesToWords_wordToLEBytes_cons,
-        leBytesToWords_flatMap_wordToLEBytes]
 private theorem int_toBytes4_eq_wordToLEBytes (w : Word) :
     Int.toBytes 4 (BitVec.setWidth 32 (toBits i32 w)).toInt = wordToLEBytes w := by
   have hw : w.toNat < 2 ^ 32 := w.isLt
@@ -566,7 +577,8 @@ private theorem int_toBytes4_eq_wordToLEBytes (w : Word) :
     Int.toBytes.eq_1]
   simp only [Int.take, wordToLEBytes, List.cons.injEq]; refine ⟨?_, ?_, ?_, ?_, trivial⟩ <;>
     exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by
-      rw [ui8_toUInt8_toBitVec_toNat, ui8_ofNat_toBitVec_toNat]; split <;> omega))
+      rw [show ∀ n, (Nat.toUInt8 n).toBitVec.toNat = n % 256 from fun _ => rfl,
+        ui8_ofNat_toBitVec_toNat]; split <;> omega))
 @[expose] public def sha256KBatchWords (b : Nat) : List Word :=
   [0, 1, 2, 3, 4, 5, 6, 7].map fun i => Crypto.Sha256.K (8 * b + i)
 @[expose] public def sha256LoadK8Spec : Spec [LeanQbe.T.i64, LeanQbe.T.i32] [] :=
@@ -656,10 +668,6 @@ private theorem add_u32_c (c t : Nat) (_hc : c < 2 ^ 32) (_ht : t + c < 2 ^ 32) 
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
 private theorem add_u32_1 (t : Nat) (ht : t + 1 < 2 ^ 32) : (BitVec.ofNat 32 t + (1 : Word))
     = BitVec.ofNat 32 (t + 1) := add_u32_c 1 t (by decide) ht
-private theorem add_u32_9 (t : Nat) (ht : t + 9 < 2 ^ 32) : (BitVec.ofNat 32 t + (9 : Word))
-    = BitVec.ofNat 32 (t + 9) := add_u32_c 9 t (by decide) ht
-private theorem add_u32_14 (t : Nat) (ht : t + 14 < 2 ^ 32) : (BitVec.ofNat 32 t + (14 : Word))
-    = BitVec.ofNat 32 (t + 14) := add_u32_c 14 t (by decide) ht
 private theorem and15_u32 (x : Nat) (hx : x < 2 ^ 32) : (BitVec.ofNat 32 x &&& (15 : Word))
     = BitVec.ofNat 32 (x % 16) := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx,
@@ -999,11 +1007,13 @@ private theorem sha256Compress_correct :
           show (3 : BitVec 32).toNat % 32 = 3 from rfl]
         rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat bn jn hbn8 hjn8,
           and15_u32 (8 * bn + jn) (by omega), zext32_shl2_nat ((8 * bn + jn) % 16) (by omega),
-          add_u32_9 (8 * bn + jn) (by omega), and15_u32 ((8 * bn + jn) + 9) (by omega),
+          show (9 : Word) = BitVec.ofNat 32 9 from rfl, add_u32_c 9 _ (by decide) (by omega),
+          and15_u32 ((8 * bn + jn) + 9) (by omega),
           zext32_shl2_nat (((8 * bn + jn) + 9) % 16) (by omega), add_u32_1 (8 * bn + jn) (by omega),
           and15_u32 ((8 * bn + jn) + 1) (by omega),
           zext32_shl2_nat (((8 * bn + jn) + 1) % 16) (by omega),
-          add_u32_14 (8 * bn + jn) (by omega), and15_u32 ((8 * bn + jn) + 14) (by omega),
+          show (14 : Word) = BitVec.ofNat 32 14 from rfl, add_u32_c 14 _ (by decide) (by omega),
+          and15_u32 ((8 * bn + jn) + 14) (by omega),
           zext32_shl2_nat (((8 * bn + jn) + 14) % 16) (by omega)]
         have hkLt : jn < outK.length := by simp [outK, sha256KBatchWords]; omega
         have hwkMod : ∀ x, x % 16 < workJ.length :=
@@ -1203,10 +1213,8 @@ public theorem eq_At_split3 {p : B64} {bs : Bytes} (a b : Nat) (hab : a + b ≤ 
     ← BitVec.ofNat_add, ← sep_assoc]
 private theorem eq_At_to_array32_1 {p : B64} {bs : Bytes} (h4 : bs.length = 4) :
     EA(bs, p) = array (t := i32) p [u32FromLE bs] := by
-  obtain ⟨hl, hf⟩ := bytesToWords32_spec 1 bs (by omega)
-  rcases hw : bytesToWords32 1 bs with _ | ⟨w, _ | _⟩ <;> simp [hw] at hl
-  have hwe := bytesToWords32_getElem 1 bs 0 (by simp [hw]); simp [hw] at hwe
-  rw [← hwe, array32_eq_At _ [w] (by simp), ← hf, hw]
+  rw [array32_eq_At _ [u32FromLE bs] (by simp), List.flatMap_singleton,
+    u32ToLE_u32FromLE (by omega), List.take_of_length_le (by omega)]
 private theorem eq_At_to_array64_2 {p : B64} {bs : Bytes} (h16 : bs.length = 16) :
     ∃ a b : B64, EA(bs, p) = array64 p [a, b] := by
   obtain ⟨hl, hf⟩ := bytesToWords64_spec 2 bs (by omega)
@@ -1240,11 +1248,6 @@ private theorem chacha20_xor_step (msg keyBs : Bytes) (ctr : BitVec 32) (nonceBs
   unfold chacha20_xor; rw [List.length_cons]; simp only [chacha20XorAux]; congr 1
   exact chacha20XorAux_congr rest.length ((b :: rest).drop 64).length _ _ _ _
     (by simp only [List.length_drop, List.length_cons]; omega) (Nat.le_refl _)
-private theorem xorBytes_len (xs ys : Bytes) :
-    (xorBytes xs ys).length = min xs.length ys.length := by
-  induction xs generalizing ys with
-  | nil => cases ys <;> rfl
-  | cons x xs ih => cases ys with | nil => rfl | cons y ys => simp [xorBytes, ih ys]
 private theorem chacha20_xor_le64 (msg keyBs : Bytes) (ctr : BitVec 32) (nonceBs : Bytes)
     (hpos : 1 ≤ msg.length) (hle : msg.length ≤ 64) :
     chacha20_xor keyBs ctr nonceBs msg = xorBytes msg (chacha20BlockBytes keyBs ctr nonceBs) := by
@@ -1262,7 +1265,8 @@ private theorem chacha20XorCore_byteXor_wp {cout pks cinp clen : B64} {remOut ks
       .group (fun (Js₁ : Tup Cont [[i64]]) => .cons (fun p =>
         xorLoopBody i8 1 (.var clen) cinp pks cout p.fst Js₁.fst Js.fst) .nil)
       fun Js₁ => .jump Js₁.fst (.imm 0, ())) m := by
-  have hxorL : (xorBytes remIn ks).length = remIn.length := by rw [xorBytes_len]; omega
+  have hxorL : (xorBytes remIn ks).length = remIn.length :=
+    xorBytes_length_left _ _ (by omega)
   refine wp_loop_break_group
     (fun _ m' => (EA(xorBytes remIn ks, cout) ⋆ EA(ks, pks) ⋆ EA(remIn, cinp) ⋆ R) m')
     (fun n (idx, ()) m1 => ∃ j < clen.toNat, n = clen.toNat - 1 - j ∧ idx = b64 j ∧
@@ -1541,7 +1545,8 @@ public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q
           (by omega), List.drop_take, show 64 * (d + 1) - 64 * d = 64 by omega]
         exact congrArg (outDone ++ ·)
           (chacha20_xor_le64 inBlk keyBs _ nonceBs (by omega) (by omega)).symm
-      have hxorL : (xorBytes inBlk ks1).length = 64 := by rw [xorBytes_len, hinBlkL, hks1L]; decide
+      have hxorL : (xorBytes inBlk ks1).length = 64 := by
+        rw [xorBytes_length_left _ _ (by omega), hinBlkL]
       have hm3' : (EA(chacha20_xor keyBs ctr nonceBs (inBs.take (64 * (d + 1))) ++ remOut', pout) ⋆
           EA(ks1, pks) ⋆ EA(inBs, pinp) ⋆ Rkn ⋆ R) m3 := by
         dsimp only [Rf] at hm3; rw [← hstepDone, eq_app3_At po1 po2 (a := outDone)
@@ -2016,12 +2021,6 @@ public theorem slice_dataAddr_of_pos {s : SliceVal} {n : Nat} (hv : SliceValid s
   have hs := hv.2.2.2 (by omega); cases hd : s.data with
   | none => simp [hd] at hs
   | some p => exact ⟨p, rfl, by simp [SliceVal.dataAddr, hd, nullablePtrAddr]⟩
-public theorem eq_At_append_take_drop (a : BitVec 64) (bs : List UInt8) (k : Nat)
-    (hk : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) : Eq (bs.At a) =
-      (Eq ((bs.take k).At a) ⋆ Eq ((bs.drop k).At (a + BitVec.ofNat 64 k))) := by
-  conv => lhs; rw [← List.take_append_drop k bs]
-  rw [eq_append_At a (bs.take k) (bs.drop k)
-    (by rw [← List.length_append, List.take_append_drop]; exact hfit), List.length_take_of_le hk]
 public theorem subslice_valid {s : SliceVal} {n lo hi : Nat} (hv : SliceValid s n)
     (hnw : SliceNoWrap s n) (hlo : lo ≤ hi) (hhi : hi ≤ n) : let sub : SliceVal :=
       match s.data with
