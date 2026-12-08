@@ -6,7 +6,7 @@ import Kraken.X64.Parser
 meta import Kraken.X64.Semantics
 public import Kraken.X64.Sep
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label! label?_eq_some_addrOf)
 open Kraken.X64.Parser
 
 public section
@@ -27,12 +27,12 @@ done:
 
 theorem ripRelativeData_correct [layout : WellFormedLayout ripRelativeData] (s : MachineData)
     (R : DataMem → Prop)
-    (h_mem : let := Executable.labels ripRelativeData.toExecutable
+    (h_mem : let := ripRelativeData.toExecutable.labels
       s.dmem =⋆
         Eq ((Int.toBytes 4 (label! "end" - label! "start").toInt).At (label! "size").toBitVec)
           ⋆ R) :
     Eventually (step1 ripRelativeData.toExecutable)
-      (fun s' => let := Executable.labels ripRelativeData.toExecutable
+      (fun s' => let := ripRelativeData.toExecutable.labels
         s'.pc = ripRelativeData.toExecutable.addrOf ripRelativeData.length ∧
         s'.data.regs.rax =
           UInt64.ofBitVec (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64))

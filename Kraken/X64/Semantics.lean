@@ -464,31 +464,7 @@ def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v 
           ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
       | .none => unimplemented "AVX nonmem store not supported")
 
-class Labels where label? : Label → Option Int64
-export Labels (label?)
-
-/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
-instance : HasSubset Labels where
-  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
-
--- This prevents proofs from reasoning about the concrete value of
--- unresolvedLabel -- see
--- https://leanprover.zulipchat.com/#narrow/channel/639556-Kraken/topic/non-existing.20labels.20resolve.20to.20address.20.28-1.29/near/630167467
--- for a rationale.
-opaque unresolvedLabel (l : Label) : Int64 :=
-  panic! s!"unresolved label: {l}"
-
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
-  | .some a => a
-  | .none => unresolvedLabel l
-
-export Labels (label!)
-
-@[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
-  simp [label!, h]
+open Kraken (Labels label!)
 
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
@@ -1130,16 +1106,11 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
 
-@[instance_reducible]
-def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
-
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
 def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := Executable.labels e
+  let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
