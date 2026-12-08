@@ -1633,4 +1633,70 @@ public theorem VerifiedProg.slotAlloc {M : Module} {P : Prog} {fn : Fn}
   V.slotAllocWith (FastInterp.slotAllocPar V.P workers threshold)
     (FastInterp.slotAllocPar_eq V.P workers threshold)
 
+/-- Post-compile bytecode slot allocation preserves `VerifiedModProp` (`<= std3`). -/
+public theorem VerifiedModProp.slotAlloc {M : Module} {P : Prog}
+    (hm : VerifiedModProp M P) :
+    VerifiedModProp M (FastInterp.slotAlloc P) where
+  wf := slotAlloc_wf P hm.wf
+  closed := slotAlloc_closed P hm.closed
+  fnSpec := by
+    intro g hg; obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
+    have hs := slotAlloc_fn_spec P g.name hfind hget
+    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
+  compileSound := by
+    intro g fuel args m res m' hg hrun
+    obtain ⟨steps, hrunA⟩ := hm.compileSound hg hrun
+    exact slotAlloc_avm_sim hm.wf hrunA
+
+/-- Apply a precomputed `P' = FastInterp.slotAlloc VM.P` to a multi-entry `VerifiedMod`
+without recomputing `slotAlloc` (`<= std3`). -/
+@[expose] public def VerifiedMod.slotAllocWith (VM : VerifiedMod) (P' : Prog)
+    (hP : P' = FastInterp.slotAlloc VM.P) : VerifiedMod :=
+  { M := VM.M, P := P', hMod := hP.symm ▸ VerifiedModProp.slotAlloc VM.hMod }
+
+/-- Apply verified bytecode slot allocation (`FastInterp.slotAlloc`) once to a multi-entry
+`VerifiedMod` (`<= std3`). -/
+@[expose] public def VerifiedMod.slotAlloc (VM : VerifiedMod) : VerifiedMod :=
+  VM.slotAllocWith (FastInterp.slotAlloc VM.P) rfl
+
+/-- Apply verified parallel bytecode slot allocation (`FastInterp.slotAllocPar`) once to a
+multi-entry `VerifiedMod` (`<= std3`). -/
+@[expose] public def VerifiedMod.slotAllocPar (VM : VerifiedMod)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : VerifiedMod :=
+  VM.slotAllocWith (FastInterp.slotAllocPar VM.P workers threshold)
+    (FastInterp.slotAllocPar_eq VM.P workers threshold)
+
+/-- Apply verified `slotAlloc` and `fuse` passes to `VM0`, optionally dispatching to
+`Task.spawn`-parallel `slotAllocPar` / `fusePar` (via `slotAllocPar_eq` / `fusePar_eq`, `<= std3`)
+whenever `useParallel = true` and `P.fns.size ≥ defaultParThreshold`. Keeps `M := VM0.M`
+definitionally fixed by `rfl`. -/
+@[expose] public def VerifiedMod.slotAllocFuseOpt (VM0 : VerifiedMod)
+    (useSlotAlloc : Bool := true) (useFuse : Bool := true)
+    (useParallel : Bool := true) : VerifiedMod :=
+  let s1 : { P : Prog // VerifiedModProp VM0.M P } :=
+    if useSlotAlloc then
+      if useParallel && VM0.P.fns.size ≥ defaultParThreshold then
+        ⟨FastInterp.slotAllocPar VM0.P,
+          (FastInterp.slotAllocPar_eq VM0.P).symm ▸ VerifiedModProp.slotAlloc VM0.hMod⟩
+      else
+        ⟨FastInterp.slotAlloc VM0.P, VerifiedModProp.slotAlloc VM0.hMod⟩
+    else
+      ⟨VM0.P, VM0.hMod⟩
+  let s2 : { P : Prog // VerifiedModProp VM0.M P } :=
+    if useFuse then
+      if useParallel && s1.1.fns.size ≥ defaultParThreshold then
+        ⟨FastInterp.fusePar s1.1,
+          (FastInterp.fusePar_eq s1.1).symm ▸ VerifiedModProp.fuse s1.2⟩
+      else
+        ⟨FastInterp.fuse s1.1, VerifiedModProp.fuse s1.2⟩
+    else
+      s1
+  { M := VM0.M, P := s2.1, hMod := s2.2 }
+
+/-- Apply verified `slotAlloc` and `fuse` passes to `VM0`, automatically switching to
+`Task.spawn`-parallel `slotAllocPar` / `fusePar` (`<= std3`) above `defaultParThreshold`. -/
+@[expose] public def VerifiedMod.slotAllocFusePar (VM0 : VerifiedMod)
+    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : VerifiedMod :=
+  VM0.slotAllocFuseOpt useSlotAlloc useFuse true
+
 end LeanQbe.T.FastInterp
