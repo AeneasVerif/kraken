@@ -537,6 +537,7 @@ name = "LeanQbeFastInterpRuntime"
 roots = []
 globs = [
   "LeanQbe.T.FastInterp.AVMFrameLemmas",
+  "LeanQbe.T.FastInterp.AddMulKernel",
   "LeanQbe.T.FastInterp.CallBank",
   "LeanQbe.T.FastInterp.CallBankLemmas",
   "LeanQbe.T.FastInterp.CallBankLiveLemmas",
@@ -597,6 +598,8 @@ precompileLibrary = true
 name = "LeanQbeFastInterpVMDeps"
 roots = []
 globs = [
+  "LeanQbe.T.FastInterp.AddMulKernelBaseLemmas",
+  "LeanQbe.T.FastInterp.AddMulKernelLemmas",
   "LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas",
   "LeanQbe.T.FastInterp.IndirectScanKernelLemmas",
   "LeanQbe.T.FastInterp.KernelProofBase",

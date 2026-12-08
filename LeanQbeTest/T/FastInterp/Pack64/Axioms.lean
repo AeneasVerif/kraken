@@ -599,6 +599,20 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.execMemKernelHiCPS_eq
 
 /-- info:
+'LeanQbe.T.FastInterp.execAddMulHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execAddMulHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec
+
+/-- info:
 'LeanQbe.T.FastInterp.execSortShiftHiCPS_eq'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
