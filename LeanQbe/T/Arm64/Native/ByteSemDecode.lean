@@ -128,6 +128,18 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
 @[expose] public def decRegOrZr (w : RegWidth) (n : Nat) : RegOrZr w :=
   .low (decXRegOrXzr n) w
 
+/-- Decode a 5-bit SIMD/FP vector register index `0..31` into `VReg` (defaulting to `.V0`). -/
+@[expose] public def decVReg : Nat → VReg
+  | 0 => .V0   | 1 => .V1   | 2 => .V2   | 3 => .V3
+  | 4 => .V4   | 5 => .V5   | 6 => .V6   | 7 => .V7
+  | 8 => .V8   | 9 => .V9   | 10 => .V10 | 11 => .V11
+  | 12 => .V12 | 13 => .V13 | 14 => .V14 | 15 => .V15
+  | 16 => .V16 | 17 => .V17 | 18 => .V18 | 19 => .V19
+  | 20 => .V20 | 21 => .V21 | 22 => .V22 | 23 => .V23
+  | 24 => .V24 | 25 => .V25 | 26 => .V26 | 27 => .V27
+  | 28 => .V28 | 29 => .V29 | 30 => .V30 | 31 => .V31
+  | _ => .V0
+
 /-- Decode a 4-bit condition code. -/
 @[expose] public def decCondCode : Nat → CondCode
   | 0 => .EQ  | 1 => .NE  | 2 => .CS  | 3 => .CC
@@ -171,7 +183,7 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   | 2 => some .UXTW | 3 => some .UXTX | 6 => some .SXTW | 7 => some .SXTX
   | _ => none
 
-/-- Decode the `S` bit for register-offset memory ops at access scale `1, 2, 4, 8`. -/
+/-- Decode the `S` bit for register-offset memory ops at access scale `1, 2, 4, 8, 16`. -/
 @[expose] public def decMemExtendAmt (scale sBit : Nat) : Option MemExtendAmount :=
   match scale, sBit with
   | 1, 0 => some .E0
@@ -182,6 +194,7 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   | 4, 1 => some .E2
   | 8, 0 => some .E0
   | 8, 1 => some .E3
+  | 16, 0 => some .E0
   | _, _ => none
 
 @[scoped grind =] private theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
@@ -197,6 +210,10 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   cases rx with
   | reg x => cases x <;> rfl
   | XZR => rfl
+
+@[scoped grind =] private theorem decVReg_vRegCode (v : VReg) :
+    decVReg (vRegCode v) = v := by
+  cases v <;> rfl
 
 @[scoped grind =] private theorem decCondCode_condCode (c : CondCode) :
     decCondCode (condCode c) = c := by
@@ -233,6 +250,7 @@ private theorem decMemExtendAmt_of_matches
   unfold memExtendSBitMatches at h
   split at h
   · rcases h with rfl | rfl <;> rfl
+  · subst h; rfl
   · subst h; rfl
   · subst h; rfl
   · subst h; rfl
@@ -288,6 +306,14 @@ private theorem decMemExtendAmt_of_matches
       | some p => some ⟨.W64, .PRFM p a⟩
       | none => none
     else none
+  | true, .vldr64Pos | false, .vldr64Reg =>
+    if w == .W64 then some ⟨.W64, .NEON (.VLDR .w64 (decVReg rt) a)⟩ else none
+  | true, .vldr128Pos | false, .vldr128Reg =>
+    if w == .W64 then some ⟨.W64, .NEON (.VLDR .w128 (decVReg rt) a)⟩ else none
+  | true, .vstr64Pos | false, .vstr64Reg =>
+    if w == .W64 then some ⟨.W64, .NEON (.VSTR .w64 (decVReg rt) a)⟩ else none
+  | true, .vstr128Pos | false, .vstr128Reg =>
+    if w == .W64 then some ⟨.W64, .NEON (.VSTR .w128 (decVReg rt) a)⟩ else none
   | _, _ => none
 
 @[expose] public def decMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
@@ -302,6 +328,10 @@ private theorem decMemExtendAmt_of_matches
   | .sturh => if w == .W32 then some ⟨.W32, .STURH (decRegOrZr .W32 rt) u⟩ else none
   | .ldursh => some ⟨w, .LDURSH (decRegOrZr w rt) u⟩
   | .ldursw => if w == .W64 then some ⟨.W64, .LDURSW (decRegOrZr .W64 rt) u⟩ else none
+  | .vldur64 => if w == .W64 then some ⟨.W64, .NEON (.VLDUR .w64 (decVReg rt) u)⟩ else none
+  | .vldur128 => if w == .W64 then some ⟨.W64, .NEON (.VLDUR .w128 (decVReg rt) u)⟩ else none
+  | .vstur64 => if w == .W64 then some ⟨.W64, .NEON (.VSTUR .w64 (decVReg rt) u)⟩ else none
+  | .vstur128 => if w == .W64 then some ⟨.W64, .NEON (.VSTUR .w128 (decVReg rt) u)⟩ else none
   | _ => none
 
 @[expose] public def scaleOfScalarMemOp (w : RegWidth) : ArmXmlOp → Option Nat
@@ -310,6 +340,8 @@ private theorem decMemExtendAmt_of_matches
   | .ldrhPos | .ldrhReg | .strhPos | .strhReg | .ldrshPos | .ldrshReg => some 2
   | .ldrswPos | .ldrswReg => some 4
   | .prfmPos | .prfmReg => some 8
+  | .vldr64Pos | .vldr64Reg | .vstr64Pos | .vstr64Reg => some 8
+  | .vldr128Pos | .vldr128Reg | .vstr128Pos | .vstr128Reg => some 16
   | _ => none
 
 @[expose] public def decShiftOp (op : ArmXmlOp) (w : RegWidth) (rd rn : Nat)
@@ -483,13 +515,15 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       some ⟨w, .STP (decRegOrZr w rt) (decRegOrZr w rt2)
         { base := decRegOrSp .W64 rn, off := .imm { imm, index := some .Post } }⟩
   | .ldrPos | .strPos | .ldrbPos | .strbPos | .ldrsbPos
-  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos => do
+  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos
+  | .vldr64Pos | .vldr128Pos | .vstr64Pos | .vstr128Pos => do
     let sc ← scaleOfScalarMemOp w dec.op
     let imm : ConstExpr := .int64 (Int64.ofNat (dec.vals.fget .imm12 * sc))
     decMemScalar true dec.op w rt
       { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }
   | .ldrReg | .strReg | .ldrbReg | .strbReg | .ldrsbReg
-  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg | .prfmReg => do
+  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg | .prfmReg
+  | .vldr64Reg | .vldr128Reg | .vstr64Reg | .vstr128Reg => do
     let sc ← scaleOfScalarMemOp w dec.op
     let extType ← decMemExtendType (dec.vals.fget .option)
     let amt ← decMemExtendAmt sc (dec.vals.fget .sBit)
@@ -499,7 +533,8 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       off := .reg { reg := ⟨regW, decRegOrZr regW rm⟩, ext := ⟨extType, amt⟩ }
     }
   | .ldur | .stur | .ldurb | .sturb | .ldursb
-  | .ldurh | .sturh | .ldursh | .ldursw =>
+  | .ldurh | .sturh | .ldursh | .ldursw
+  | .vldur64 | .vldur128 | .vstur64 | .vstur128 =>
     let imm : ConstExpr := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
     decMemUnscaled dec.op w rt { base := decRegOrSp .W64 rn, imm }
   | .addSh | .addsSh | .subSh | .subsSh =>
@@ -581,6 +616,76 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     if w == .W64 then
       some ⟨.W64, .UMULH (decRegOrZr .W64 rd) (decRegOrZr .W64 rn) (decRegOrZr .W64 rm)⟩
     else none
+  | .vadd4s =>
+    if w == .W64 then some ⟨.W64, .NEON (.VADD .v4s (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vadd2d =>
+    if w == .W64 then some ⟨.W64, .NEON (.VADD .v2d (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vsub4s =>
+    if w == .W64 then some ⟨.W64, .NEON (.VSUB .v4s (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vsub2d =>
+    if w == .W64 then some ⟨.W64, .NEON (.VSUB .v2d (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vand16b =>
+    if w == .W64 then some ⟨.W64, .NEON (.VBIT2 .and (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vorr16b =>
+    if w == .W64 then some ⟨.W64, .NEON (.VBIT2 .orr (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .veor16b =>
+    if w == .W64 then some ⟨.W64, .NEON (.VBIT2 .eor (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .vmvn16b =>
+    if w == .W64 then some ⟨.W64, .NEON (.VMVN (decVReg rd) (decVReg rn))⟩
+    else none
+  | .vshl4s =>
+    let sh := dec.vals.fget .imm5
+    if w == .W64 ∧ sh < 32 then some ⟨.W64, .NEON (.SHL_I .v4s (decVReg rd) (decVReg rn) sh)⟩
+    else none
+  | .vshl2d =>
+    let sh := dec.vals.fget .imm6
+    if w == .W64 ∧ sh < 64 then some ⟨.W64, .NEON (.SHL_I .v2d (decVReg rd) (decVReg rn) sh)⟩
+    else none
+  | .vushr4s =>
+    let imm5 := dec.vals.fget .imm5
+    if w == .W64 ∧ imm5 < 32 then
+      some ⟨.W64, .NEON (.USHR_I .v4s (decVReg rd) (decVReg rn) (32 - imm5))⟩
+    else none
+  | .vushr2d =>
+    let imm6 := dec.vals.fget .imm6
+    if w == .W64 ∧ imm6 < 64 then
+      some ⟨.W64, .NEON (.USHR_I .v2d (decVReg rd) (decVReg rn) (64 - imm6))⟩
+    else none
+  | .fmovDX =>
+    if w == .W64 then some ⟨.W64, .NEON (.FMOV_D_X (decVReg rd) (decRegOrZr .W64 rn))⟩
+    else none
+  | .fmovXD =>
+    if w == .W64 then some ⟨.W64, .NEON (.FMOV_X_D (decRegOrZr .W64 rd) (decVReg rn))⟩
+    else none
+  | .insD1X =>
+    if w == .W64 then some ⟨.W64, .NEON (.INS_D1_X (decVReg rd) (decRegOrZr .W64 rn))⟩
+    else none
+  | .umovWS =>
+    let idx := dec.vals.fget .idx2
+    if w == .W64 ∧ idx < 4 then
+      some ⟨.W64, .NEON (.UMOV_W_S (decRegOrZr .W32 rd) (decVReg rn) idx)⟩
+    else none
+  | .umovXD1 =>
+    if w == .W64 then some ⟨.W64, .NEON (.UMOV_X_D1 (decRegOrZr .W64 rd) (decVReg rn))⟩
+    else none
+  | .zip12d =>
+    if w == .W64 then some ⟨.W64, .NEON (.ZIP1_2D (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
+  | .ext16b =>
+    let imm4 := dec.vals.fget .imm4
+    if w == .W64 ∧ imm4 < 16 then
+      some ⟨.W64, .NEON (.EXT_16B (decVReg rd) (decVReg rn) (decVReg rm) imm4)⟩
+    else none
+  | .bsl16b =>
+    if w == .W64 then some ⟨.W64, .NEON (.BSL_16B (decVReg rd) (decVReg rn) (decVReg rm))⟩
+    else none
 
 /-- Constructively decode `dec` at byte offset `pcOff` in image bytes `text`. -/
 @[expose] public def decodeToKraken (text : ByteArray) (pcOff : Nat) (dec : ArmXmlDecoded) :
@@ -635,6 +740,13 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
       some (.pool { expr := .int64 (Int64.ofBitVec u.toBitVec) })
     | .error _ => none
+
+@[expose] public def normNeonOp : NeonOp → Option NeonOp
+  | .VLDR mw vt a => do some (.VLDR mw vt (← normAddrExpr a))
+  | .VSTR mw vt a => do some (.VSTR mw vt (← normAddrExpr a))
+  | .VLDUR mw vt u => do some (.VLDUR mw vt (← normUnscaledAddrExpr u))
+  | .VSTUR mw vt u => do some (.VSTUR mw vt (← normUnscaledAddrExpr u))
+  | op => some op
 
 /-- Normalize a Kraken `Instr` at byte offset `pcOff` into canonical form: pure integer
 `ConstExpr`s become `.int64`, branch targets become `.int64` PC-relative deltas via `labelsNat`,
@@ -731,6 +843,7 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨_, .SMULH rd rn rm⟩ => some ⟨.W64, .SMULH rd rn rm⟩
   | ⟨_, .UMULH rd rn rm⟩ => some ⟨.W64, .UMULH rd rn rm⟩
   | ⟨_, .PRFM prfop a⟩ => do some ⟨.W64, .PRFM prfop (← normAddrExpr a)⟩
+  | ⟨.W64, .NEON op⟩ => do some ⟨.W64, .NEON (← normNeonOp op)⟩
   | _ => none
 
 private theorem addrClean_of_normAddrExpr {a a' : AddrExpr} (h : normAddrExpr a = some a') :
@@ -803,6 +916,24 @@ public theorem opClean_of_normInstr {pcOff : Nat} {labelsNat : String → Option
     cases tgt <;> dsimp only [normInstr] at h
     case int64 => simp only [Option.some.injEq] at h; subst h; rfl
     all_goals cases h
+  | NEON nop =>
+    cases nop with
+    | VLDR mw vt a | VSTR mw vt a =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
+      cases ha : normAddrExpr a with
+      | none => rw [ha] at h; cases h
+      | some a' =>
+        rw [ha] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h
+        dsimp only [opClean, neonOpClean]; rw [addrClean_of_normAddrExpr ha]
+    | VLDUR mw vt u | VSTUR mw vt u =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
+      cases hu : normUnscaledAddrExpr u with
+      | none => rw [hu] at h; cases h
+      | some u' =>
+        rw [hu] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h; rfl
+    | _ =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at h
+      simp only [Option.some.injEq] at h; subst h; rfl
   | _ =>
     dsimp only [normInstr, bind, Option.bind] at h
     repeat (first
@@ -1594,6 +1725,119 @@ public theorem normInstr_eq_decodeToKrakenWith
   | LDURSW rt u =>
     exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rt, u, rfl⟩))))))))
+  | NEON nop =>
+    cases nop with
+    | VLDR mw vt a =>
+      cases mw <;> (
+        obtain ⟨hw, hrt, ⟨hop, hnorm⟩ | ⟨hop, extType, amt, ht, ha, hnorm⟩⟩ :=
+          decodeMemScalar_pos hm
+        · dsimp only at hw hrt hop hnorm; subst hw
+          unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+          rw [hnorm]
+          dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+          simp only [hrt, decVReg_vRegCode, w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+        · dsimp only at hw hrt hop ht ha hnorm; subst hw
+          unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+          dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+          simp only [hnorm, ht, ha, hrt, decVReg_vRegCode, w64_beq, ↓reduceIte,
+            Option.isSome_some, and_self])
+    | VSTR mw vt a =>
+      cases mw <;> (
+        obtain ⟨hw, hrt, ⟨hop, hnorm⟩ | ⟨hop, extType, amt, ht, ha, hnorm⟩⟩ :=
+          decodeMemScalar_pos hm
+        · dsimp only at hw hrt hop hnorm; subst hw
+          unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+          rw [hnorm]
+          dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+          simp only [hrt, decVReg_vRegCode, w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+        · dsimp only at hw hrt hop ht ha hnorm; subst hw
+          unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+          dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+          simp only [hnorm, ht, ha, hrt, decVReg_vRegCode, w64_beq, ↓reduceIte,
+            Option.isSome_some, and_self])
+    | VLDUR mw vt u | VSTUR mw vt u =>
+      cases mw <;> (
+        obtain ⟨hop, hw, hrt, hnorm⟩ := normUnscaledAddrExpr_of_matches hm
+        dsimp only at hop hw hrt hnorm; subst hw
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+        rw [hnorm]
+        dsimp only [bind, Option.bind, decMemUnscaled]
+        simp only [hrt, decVReg_vRegCode, w64_beq, ↓reduceIte, Option.isSome_some, and_self])
+    | VADD arr vd vn vm | VSUB arr vd vn vm =>
+      cases arr <;> (
+        rcases hm with ⟨hop, hw, hrd, hrn, hrm⟩
+        dsimp only at hop hw hrd hrn hrm; subst hw
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [bind, Option.bind, hrd, hrn, hrm, decVReg_vRegCode, w64_beq, ↓reduceIte,
+          Option.isSome_some, and_self])
+    | VBIT2 bitOp vd vn vm =>
+      cases bitOp <;> (
+        rcases hm with ⟨hop, hw, hrd, hrn, hrm⟩
+        dsimp only at hop hw hrd hrn hrm; subst hw
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [bind, Option.bind, hrd, hrn, hrm, decVReg_vRegCode, w64_beq, ↓reduceIte,
+          Option.isSome_some, and_self])
+    | VMVN vd vn =>
+      rcases hm with ⟨hop, hw, hrd, hrn⟩
+      dsimp only at hop hw hrd hrn; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, hrd, hrn, decVReg_vRegCode, w64_beq, ↓reduceIte,
+        Option.isSome_some, and_self]
+    | SHL_I arr vd vn sh =>
+      cases arr <;> (
+        rcases hm with ⟨hop, hw, hlt, himm, hrd, hrn⟩
+        dsimp only at hop hw himm hrd hrn; subst hw
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [bind, Option.bind, himm, hlt, hrd, hrn, decVReg_vRegCode, w64_beq,
+          and_self, ↓reduceIte, Option.isSome_some])
+    | USHR_I arr vd vn sh =>
+      cases arr with
+      | v4s =>
+        rcases hm with ⟨hop, hw, hlo, hhi, hsum, hrd, hrn⟩
+        dsimp only at hop hw hsum hrd hrn; subst hw
+        have hlt : vals.fget .imm5 < 32 := by omega
+        have hsub : 32 - vals.fget .imm5 = sh := by omega
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [bind, Option.bind, hlt, hsub, hrd, hrn, decVReg_vRegCode, w64_beq,
+          and_self, ↓reduceIte, Option.isSome_some]
+      | v2d =>
+        rcases hm with ⟨hop, hw, hlo, hhi, hsum, hrd, hrn⟩
+        dsimp only at hop hw hsum hrd hrn; subst hw
+        have hlt : vals.fget .imm6 < 64 := by omega
+        have hsub : 64 - vals.fget .imm6 = sh := by omega
+        unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [bind, Option.bind, hlt, hsub, hrd, hrn, decVReg_vRegCode, w64_beq,
+          and_self, ↓reduceIte, Option.isSome_some]
+    | FMOV_D_X vd xn | INS_D1_X vd xn =>
+      rcases hm with ⟨hop, hw, hrd, hrn⟩
+      dsimp only at hop hw hrd hrn; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, hrd, hrn, decVReg_vRegCode, decRegOrZr_regZrCode,
+        w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+    | FMOV_X_D xd vn | UMOV_X_D1 xd vn =>
+      rcases hm with ⟨hop, hw, hrd, hrn⟩
+      dsimp only at hop hw hrd hrn; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, hrd, hrn, decVReg_vRegCode, decRegOrZr_regZrCode,
+        w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+    | UMOV_W_S xd vn idx =>
+      rcases hm with ⟨hop, hw, hlt, hidx, hrd, hrn⟩
+      dsimp only at hop hw hidx hrd hrn; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, hidx, hlt, hrd, hrn, decVReg_vRegCode, decRegOrZr_regZrCode,
+        w64_beq, and_self, ↓reduceIte, Option.isSome_some]
+    | ZIP1_2D vd vn vm | BSL_16B vd vn vm =>
+      rcases hm with ⟨hop, hw, hrd, hrn, hrm⟩
+      dsimp only at hop hw hrd hrn hrm; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, hrd, hrn, hrm, decVReg_vRegCode, w64_beq, ↓reduceIte,
+        Option.isSome_some, and_self]
+    | EXT_16B vd vn vm imm4 =>
+      rcases hm with ⟨hop, hw, hlt, himm, hrd, hrn, hrm⟩
+      dsimp only at hop hw himm hrd hrn hrm; subst hw
+      unfold normInstr normNeonOp decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [bind, Option.bind, himm, hlt, hrd, hrn, hrm, decVReg_vRegCode, w64_beq,
+        and_self, ↓reduceIte, Option.isSome_some]
   | _ => exact False.elim hm
 
 /-- **Decode determinism of `ArmMatchesKraken`**: at any instruction `pcOff`, `labelsNat`, and

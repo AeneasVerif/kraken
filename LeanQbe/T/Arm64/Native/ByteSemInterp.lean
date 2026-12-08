@@ -507,9 +507,54 @@ public theorem instr_interp_eq_of_normInstr
       rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
       dsimp only [_root_.Instr.interp, Operation.interp]
       rw [unscaledAddrExpr_interpStore_eq s p hu]
+  | NEON nop =>
+    cases nop with
+    | VLDR mw vt a =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at hnorm
+      cases ha : normAddrExpr a with
+      | none => rw [ha] at hnorm; cases hnorm
+      | some a' =>
+        rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+        cases mw <;> (
+          dsimp only [_root_.Instr.interp, Operation.interp, NeonOp.interp]
+          rw [addrExpr_interpLoad_eq s p ha])
+    | VSTR mw vt a =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at hnorm
+      cases ha : normAddrExpr a with
+      | none => rw [ha] at hnorm; cases hnorm
+      | some a' =>
+        rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+        cases mw <;> (
+          dsimp only [_root_.Instr.interp, Operation.interp, NeonOp.interp]
+          rw [addrExpr_interpStore_eq s p ha])
+    | VLDUR mw vt u =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at hnorm
+      cases hu : normUnscaledAddrExpr u with
+      | none => rw [hu] at hnorm; cases hnorm
+      | some u' =>
+        rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+        cases mw <;> (
+          dsimp only [_root_.Instr.interp, Operation.interp, NeonOp.interp]
+          rw [unscaledAddrExpr_interpLoad_eq s p hu])
+    | VSTUR mw vt u =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at hnorm
+      cases hu : normUnscaledAddrExpr u with
+      | none => rw [hu] at hnorm; cases hnorm
+      | some u' =>
+        rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+        cases mw <;> (
+          dsimp only [_root_.Instr.interp, Operation.interp, NeonOp.interp]
+          rw [unscaledAddrExpr_interpStore_eq s p hu])
+    | VADD _ _ _ _ | VSUB _ _ _ _ | VBIT2 _ _ _ _ | VMVN _ _ | SHL_I _ _ _ _ | USHR_I _ _ _ _
+    | FMOV_D_X _ _ | FMOV_X_D _ _ | INS_D1_X _ _ | UMOV_W_S _ _ _ | UMOV_X_D1 _ _
+    | ZIP1_2D _ _ _ | EXT_16B _ _ _ _ | BSL_16B _ _ _ =>
+      dsimp only [normInstr, normNeonOp, bind, Option.bind] at hnorm
+      simp only [Option.some.injEq] at hnorm
+      subst hnorm
+      rfl
   | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
-  | CCMN_reg _ _ _ _ | NEON _ =>
+  | CCMN_reg _ _ _ _ =>
     dsimp only [normInstr] at hnorm
     cases hnorm
 
