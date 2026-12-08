@@ -1399,6 +1399,7 @@ public import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.LiraBb
+public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
