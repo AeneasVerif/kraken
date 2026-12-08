@@ -648,6 +648,7 @@ public import LeanQbe.T.Examples.Cec.Model.CutSim
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
+public import LeanQbe.T.Examples.Cec.Netlist.AigLowerCore
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
@@ -954,6 +955,7 @@ public import LeanQbe.T.Examples.Crypto.Sha256.Spec
 public import LeanQbe.T.Examples.Crypto.Sha512.Cert
 public import LeanQbe.T.Examples.Crypto.Sha512.Program
 public import LeanQbe.T.Examples.Crypto.Sha512.Proofs
+public import LeanQbe.T.Examples.Crypto.Sha512.ProofsWp
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.X25519.Cert
 public import LeanQbe.T.Examples.Crypto.X25519.Program
