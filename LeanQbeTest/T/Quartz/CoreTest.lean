@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Examples.Quartz.Syntax
 import LeanQbe.T.Examples.Quartz.Transform
 import LeanQbe.T.Examples.Quartz.Wf
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -165,12 +166,6 @@ private theorem redundantFns_wf : QFns.Wf redundantFns := by
 private def fifo1StateTy (t : QType) : QType :=
   .struct "Fifo1State" [("valid", .bool), ("payload", t)]
 
-private def fifo1PathValid (t : QType) : QPath :=
-  .struct "Fifo1State" [] "valid" .hole [("payload", t)]
-
-private def fifo1PathPayload : QPath :=
-  .struct "Fifo1State" [("valid", .bool)] "payload" .hole []
-
 -- Mixed reset tree: `valid := 0#1` (deterministic), `payload := undef` (unconstrained)
 private def fifo1ResetTree (t : QType) : QResetTree (fifo1StateTy t) :=
   .struct "Fifo1State" (.cons (.det (t := .bool) 0#1) (.cons (.undef t) .nil))
@@ -181,58 +176,56 @@ example : (fifo1ResetTree (.bits 4)).defaultState = (0#1, (0#4, ())) := rfl
 
 -- `QFn` modular methods matching `InterfaceExample.fifo1` in `Syntax.v`
 private def fifo1Cap (t : QType) {var : QType → Type} : QFn var (fifo1StateTy t) (.bits 32) :=
-  .mk fun (_ : var (fifo1StateTy t)) => .ret (.const (t := .bits 32) 1#32)
+  (quartz| fun _st => 1#32)
 
 private def fifo1Length (t : QType) {var : QType → Type} : QFn var (fifo1StateTy t) (.bits 32) :=
-  .mk fun st =>
-    .ret (.ite (.get (fifo1PathValid t) (.var st) .tt)
-      (.const (t := .bits 32) 1#32) (.const (t := .bits 32) 0#32))
+  (quartz| fun st => if st.valid then 1#32 else 0#32)
 
 private def fifo1Full (t : QType) {var : QType → Type} : QFn var (fifo1StateTy t) .bool :=
-  .mk fun st => .ret (.get (fifo1PathValid t) (.var st) .tt)
+  (quartz| fun st => st.valid)
 
 private def fifo1Empty (t : QType) {var : QType → Type} : QFn var (fifo1StateTy t) .bool :=
-  .mk fun st => .ret (.unop .isZero (.get (fifo1PathValid t) (.var st) .tt))
+  (quartz| fun st => !st.valid)
 
 private def fifo1Enq (t : QType) {var : QType → Type} :
     QFn var (.pair (fifo1StateTy t) t) (fifo1StateTy t) :=
-  .mk fun p =>
-    .letE "st" (.get (.pairL .hole t) (.var p) .tt) fun st =>
-    .letE "d" (.get (.pairR (fifo1StateTy t) .hole) (.var p) .tt) fun d =>
-    .bind "st1" (.upd (fifo1PathValid t) .tt (.var st) .btrue) fun st1 =>
-    .bind "st2" (.upd fifo1PathPayload .tt (.var st1) (.var d)) fun st2 =>
-    .ret (.var st2)
+  (quartz| fun p =>
+    let st := p.1
+    let d := p.2
+    let st1 := { st with valid := true }
+    let st2 := { st1 with payload := d }
+    st2)
 
 private def fifo1Deq (t : QType) {var : QType → Type} :
     QFn var (fifo1StateTy t) (.pair (fifo1StateTy t) t) :=
-  .mk fun st =>
-    .letE "out_d" (.get fifo1PathPayload (.var st) .tt) fun out_d =>
-    .bind "st_new" (.upd (fifo1PathValid t) .tt (.var st) .bfalse) fun st_new =>
-    .ret (.binop .mkPair (.var st_new) (.var out_d))
+  (quartz| fun st =>
+    let out_d := st.payload
+    let st_new := { st with valid := false }
+    (st_new, out_d))
 
 -- Combined `QFn` calling `fifo1Enq` then `fifo1Deq`
 private def fifo1EnqDeqFn (t : QType) {var : QType → Type} :
     QFn var (.pair (fifo1StateTy t) t) (.pair (fifo1StateTy t) t) :=
-  .mk fun p =>
-    .letE "st1" (.call (fifo1Enq t) (.var p)) fun st1 =>
-    .ret (.call (fifo1Deq t) (.var st1))
+  (quartz| fun p =>
+    let st1 := $(fifo1Enq t)(p)
+    $(fifo1Deq t)(st1))
 
 -- Equivalent monomorphized `QFns` package
 private def fifo1EnqDeqFns (t : QType) (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair (fifo1StateTy t) t) (.pair (fifo1StateTy t) t) :=
-  .letFn "enq" "p" (fun p =>
-    .letE "st" (.get (.pairL .hole t) (.var p) .tt) fun st =>
-    .letE "d" (.get (.pairR (fifo1StateTy t) .hole) (.var p) .tt) fun d =>
-    .bind "st1" (.upd (fifo1PathValid t) .tt (.var st) .btrue) fun st1 =>
-    .bind "st2" (.upd fifo1PathPayload .tt (.var st1) (.var d)) fun st2 =>
-    .ret (.var st2)) fun enqFn =>
-  .letFn "deq" "st" (fun st =>
-    .letE "out_d" (.get fifo1PathPayload (.var st) .tt) fun out_d =>
-    .bind "st_new" (.upd (fifo1PathValid t) .tt (.var st) .bfalse) fun st_new =>
-    .ret (.binop .mkPair (.var st_new) (.var out_d))) fun deqFn =>
-  .retFn "enq_deq" "p" fun p =>
-    .letE "st1" (.call enqFn (.var p)) fun st1 =>
-    .ret (.call deqFn (.var st1))
+  .letFn "enq" "p" (fun (p : var (.pair (fifo1StateTy t) t)) => (quartz|
+    let st := p.1
+    let d := p.2
+    let st1 := { st with valid := true }
+    let st2 := { st1 with payload := d }
+    st2)) fun enqFn =>
+  .letFn "deq" "st" (fun (st : var (fifo1StateTy t)) => (quartz|
+    let out_d := st.payload
+    let st_new := { st with valid := false }
+    (st_new, out_d))) fun deqFn =>
+  .retFn "enq_deq" "p" fun p => (quartz|
+    let st1 := enqFn(p)
+    deqFn(st1))
 
 -- Direct `rfl` equivalence between `QFns.interp` and `QFn.interp`!
 theorem fifo1_enqDeq_pkg_interp (t : QType) (x : (QType.pair (fifo1StateTy t) t).interp) :
@@ -247,7 +240,7 @@ theorem fifo1_not_full_and_empty (t : QType) (st : (fifo1StateTy t).interp) :
     (fifo1Empty t).interp st ≠ (fifo1Full t).interp st := by
   rcases st with ⟨v, p, u⟩
   simp only [fifo1Empty, fifo1Full, QFn.interp, QFnEExpr.interp, QFnExpr.interp,
-    QPath.get, QType.structGetAt, QUnop.interp, fifo1PathValid]
+    QPath.get, QType.structGetAt, QUnop.interp]
   rcases QType.bool_cases v with rfl | rfl <;> decide
 
 theorem fifo1_enq_deq_ok (t : QType) (st : (fifo1StateTy t).interp) (d : t.interp) :
@@ -264,46 +257,42 @@ private def fifo1OutTy (t : QType) : QType := .pair .bool (.pair .bool t)
 
 private def fifo1StepFns (t : QType) (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair (fifo1StateTy t) (fifo1InTy t)) (.pair (fifo1StateTy t) (fifo1OutTy t)) :=
-  .letFn "full" "st" (fun st =>
-    .ret (.get (fifo1PathValid t) (.var st) .tt)) fun fullFn =>
-  .letFn "empty" "st" (fun st =>
-    .ret (.unop .isZero (.get (fifo1PathValid t) (.var st) .tt))) fun emptyFn =>
-  .letFn "enq" "p" (fun p =>
-    .letE "st" (.get (.pairL .hole t) (.var p) .tt) fun st =>
-    .letE "d" (.get (.pairR (fifo1StateTy t) .hole) (.var p) .tt) fun d =>
-    .bind "st1" (.upd (fifo1PathValid t) .tt (.var st) .btrue) fun st1 =>
-    .bind "st2" (.upd fifo1PathPayload .tt (.var st1) (.var d)) fun st2 =>
-    .ret (.var st2)) fun enqFn =>
-  .letFn "deq" "st" (fun st =>
-    .letE "out_d" (.get fifo1PathPayload (.var st) .tt) fun out_d =>
-    .bind "st_new" (.upd (fifo1PathValid t) .tt (.var st) .bfalse) fun st_new =>
-    .ret (.binop .mkPair (.var st_new) (.var out_d))) fun deqFn =>
-  .retFn "fifo1_step" "si" fun si =>
-    .letE "st" (.get (.pairL .hole (fifo1InTy t)) (.var si) .tt) fun st =>
-    .letE "inp" (.get (.pairR (fifo1StateTy t) .hole) (.var si) .tt) fun inp =>
-    .letE "enq_en" (.get (.pairL .hole (.pair .bool t)) (.var inp) .tt) fun enqEn =>
-    .letE "deq_en" (.get (.pairR .bool (.pairL .hole t)) (.var inp) .tt) fun deqEn =>
-    .letE "enq_d" (.get (.pairR .bool (.pairR .bool .hole)) (.var inp) .tt) fun enqD =>
-    .letE "is_full" (.call fullFn (.var st)) fun isFull =>
-    .letE "is_empty" (.call emptyFn (.var st)) fun isEmpty =>
-    .letE "do_deq" (.binop .and (.var deqEn) (.var isFull)) fun doDeq =>
-    .letE "do_enq" (.binop .and (.var enqEn) (.var isEmpty)) fun doEnq =>
-    .letE "deq_res" (.call deqFn (.var st)) fun deqRes =>
-    .letE "st_deq" (.get (.pairL .hole t) (.var deqRes) .tt) fun stDeq =>
-    .letE "deq_d" (.get (.pairR (fifo1StateTy t) .hole) (.var deqRes) .tt) fun deqD =>
-    .letE "st_enq" (.call enqFn (.binop .mkPair (.var st) (.var enqD))) fun stEnq =>
-    .letE "next_st" (.ite (.var doDeq) (.var stDeq) (.ite (.var doEnq) (.var stEnq) (.var st)))
-      fun nextSt =>
-    .ret (.binop .mkPair (.var nextSt)
-      (.binop .mkPair (.var isFull) (.binop .mkPair (.var isEmpty) (.var deqD))))
+  .letFn "full" "st" (fun (st : var (fifo1StateTy t)) => (quartz| st.valid)) fun fullFn =>
+  .letFn "empty" "st" (fun (st : var (fifo1StateTy t)) => (quartz| !st.valid)) fun emptyFn =>
+  .letFn "enq" "p" (fun (p : var (.pair (fifo1StateTy t) t)) => (quartz|
+    let st := p.1
+    let d := p.2
+    let st1 := { st with valid := true }
+    let st2 := { st1 with payload := d }
+    st2)) fun enqFn =>
+  .letFn "deq" "st" (fun (st : var (fifo1StateTy t)) => (quartz|
+    let out_d := st.payload
+    let st_new := { st with valid := false }
+    (st_new, out_d))) fun deqFn =>
+  .retFn "fifo1_step" "si" fun si => (quartz|
+    let st := si.1
+    let inp := si.2
+    let enq_en := inp.1
+    let deq_en := inp.2.1
+    let enq_d := inp.2.2
+    let is_full := fullFn(st)
+    let is_empty := emptyFn(st)
+    let do_deq := deq_en && is_full
+    let do_enq := enq_en && is_empty
+    let deq_res := deqFn(st)
+    let st_deq := deq_res.1
+    let deq_d := deq_res.2
+    let st_enq := enqFn(st, enq_d)
+    let next_st := if do_deq then st_deq else if do_enq then st_enq else st
+    (next_st, (is_full, (is_empty, deq_d))))
 
 -- Safety failure predicate: `full && empty` (always `0#1`)
 private def fifo1BadFullAndEmpty (t : QType) (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair (fifo1StateTy t) (fifo1InTy t)) .bool :=
-  .retFn "bad_full_and_empty" "si" fun si =>
-    .letE "st" (.get (.pairL .hole (fifo1InTy t)) (.var si) .tt) fun st =>
-    .letE "v" (.get (fifo1PathValid t) (.var st) .tt) fun v =>
-    .ret (.binop .and (.var v) (.unop .isZero (.var v)))
+  .retFn "bad_full_and_empty" "si" fun si => (quartz|
+    let st := si.1
+    let v := st.valid
+    v && !v)
 
 private def fifo1SeqMod (t : QType) :
     QSeqModule (fifo1InTy t) (fifo1StateTy t) (fifo1OutTy t) where
@@ -323,7 +312,7 @@ theorem fifo1_bad_never_fires (t : QType)
   rcases st with ⟨v, p, u⟩
   simp only [fifo1SeqMod, List.any_cons, List.any_nil, Bool.or_false,
     fifo1BadFullAndEmpty, QFns.interp, QEExpr.interp, QExpr.interp, QPath.get,
-    QType.structGetAt, QUnop.interp, QBinop.interp, fifo1PathValid]
+    QType.structGetAt, QUnop.interp, QBinop.interp]
   rcases QType.bool_cases v with rfl | rfl <;> decide
 
 -- 2-cycle concrete simulation trace on 8-bit `Fifo1`: enqueue `0x42`, then dequeue `0x42`
