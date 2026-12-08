@@ -142,6 +142,9 @@ private def runW2P1GuardTests : MetaM Unit := do
   let safeStrExpr ← Term.TermElabM.run' <| Term.elabTerm
     (← `(fun (s : String) => s.startsWith "abc")) none
   ensureStd3Closed safeStrExpr
+  let safeUtf8Expr ← Term.TermElabM.run' <| Term.elabTerm
+    (← `(fun (bs : ByteArray) => (String.fromUTF8? bs).getD "")) none
+  ensureStd3Closed safeUtf8Expr
 
   -- W2-S1 P1-1: unexposed `module` `isDefStub` PoCs (all 6 scout vectors + panicCore +
   -- pure unexposed positive + missing `.olean.private` fail-closed)
@@ -214,11 +217,14 @@ private def runW2P1GuardTests : MetaM Unit := do
     "public def unexpIRErasedExtern (n : Nat) : Nat := let _ : Prop := (badExtern 0 = 0); n",
     "public def unexpPanic (n : Nat) : Nat := panicCore (toString n)",
     "public def unexpPure (n : Nat) : Nat := n + 1",
+    "private theorem grindHelper (a b : Nat) : a + 0 = b → b = a := by grind",
+    "public def unexpGrind (a b : Nat) : Nat := let _ := grindHelper a b; a + 1",
     "public theorem evilPropImp : unexpPropImp := by unfold unexpPropImp helperWithImp; rfl",
     "public theorem evilIRImp : unexpIRImp 0 = 1 := by unfold unexpIRImp helperWithImp; rfl",
     "public theorem evilIRCsimp : unexpIRCsimp 0 = 1 := by unfold unexpIRCsimp cOrig; rfl",
     "public theorem evilIRErased : unexpIRErasedExtern 0 = 0 := by unfold unexpIRErasedExtern; rfl",
     "public theorem evilPure : unexpPure 0 = 1 := by unfold unexpPure; rfl",
+    "public theorem evilGrind : unexpGrind 0 0 = 1 := by unfold unexpGrind; rfl",
     "end EvilMod"
   ]
   let checkSrc := String.intercalate "\n" [
@@ -232,6 +238,7 @@ private def runW2P1GuardTests : MetaM Unit := do
     "public theorem thmIRCsimp : EvilMod.unexpIRCsimp 0 = 1 := EvilMod.evilIRCsimp",
     "public theorem thmIRErased : EvilMod.unexpIRErasedExtern 0 = 0 := EvilMod.evilIRErased",
     "public theorem thmPure : EvilMod.unexpPure 0 = 1 := EvilMod.evilPure",
+    "public theorem thmGrind : EvilMod.unexpGrind 0 0 = 1 := EvilMod.evilGrind",
     "end CheckPoc"
   ]
   let auditSrc := String.intercalate "\n" [
@@ -246,6 +253,8 @@ private def runW2P1GuardTests : MetaM Unit := do
     "open Lean Meta LeanQbe.T.Native.Std3Guard",
     "#assert_std3 EvilMod.unexpPure",
     "#assert_std3 CheckPoc.thmPure",
+    "#assert_std3 EvilMod.unexpGrind",
+    "#assert_std3 CheckPoc.thmGrind",
     "example : True := by",
     "  fail_if_success assert_std3 EvilMod.unexpPropPartial",
     "  fail_if_success assert_std3 EvilMod.unexpIRErasedExtern",
@@ -306,7 +315,23 @@ private def runW2P1GuardTests : MetaM Unit := do
     "    (fun r => r.csimpDecls.contains (`EvilMod.cOrig, `EvilMod.cRepl, `EvilMod.badCsimp) &&",
     "      !r.disallowedAxioms.isEmpty)",
     "  checkDeclStd3 ``EvilMod.unexpPure",
-    "  checkDeclStd3 ``CheckPoc.thmPure"
+    "  checkDeclStd3 ``CheckPoc.thmPure",
+    "  checkDeclStd3 ``EvilMod.unexpGrind",
+    "  checkDeclStd3 ``CheckPoc.thmGrind",
+    "  let grEnv ← importModules #[{ module := `EvilMod }] {}",
+    "    (loadExts := false) (level := .private)",
+    "  let mut grVis : Std.HashSet Name := {}",
+    "  let mut grStk : Array Name := #[``EvilMod.unexpGrind]",
+    "  while !grStk.isEmpty do",
+    "    let c := grStk.back!; grStk := grStk.pop",
+    "    if !grVis.contains c then",
+    "      grVis := grVis.insert c",
+    "      if let some ci := grEnv.checked.get.find? c then",
+    "        for d in ci.type.getUsedConstants do grStk := grStk.push d",
+    "        if let some v := ci.value? (allowOpaque := true) then",
+    "          for d in v.getUsedConstants do grStk := grStk.push d",
+    "  unless grVis.contains ``Lean.Grind.intro_with_eq do",
+    "    throwError \"FAIL: EvilMod.unexpGrind did not transitively emit Lean.Grind.intro_with_eq\""
   ]
   IO.FS.withTempDir fun tmpDir => do
     compileMod tmpDir "EvilSub" subSrc

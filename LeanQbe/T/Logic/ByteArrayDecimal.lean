@@ -65,12 +65,9 @@ theorem toUTF8_concat_l (s1 s2 : String) (r : ByteArray) :
     s1.toUTF8 ++ (s2.toUTF8 ++ r) = (s1 ++ s2).toUTF8 ++ r := by
   rw [← ByteArray.append_assoc, ← toUTF8_append]
 
-theorem fromUTF8!_toUTF8 (s : String) : String.fromUTF8! s.toUTF8 = s := by
-  dsimp only [String.fromUTF8!]
-  rw [String.toUTF8_eq_toByteArray]
-  split
-  · exact String.fromUTF8_eq_ofByteArray
-  · exact absurd s.isValidUTF8 ‹_›
+theorem fromUTF8?_getD_toUTF8 (s : String) : (String.fromUTF8? s.toUTF8).getD "" = s := by
+  simp only [String.fromUTF8?, String.toUTF8_eq_toByteArray, s.isValidUTF8, ↓reduceDIte]
+  rfl
 
 theorem toUTF8_data_length (s : String) : s.toUTF8.data.toList.length = s.utf8ByteSize := by
   rw [String.toUTF8_eq_toByteArray, Array.length_toList]; rfl
