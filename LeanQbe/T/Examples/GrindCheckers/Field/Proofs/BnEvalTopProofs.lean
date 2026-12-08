@@ -854,6 +854,251 @@ private theorem bn_work_decompose {wXs : List (BitVec 64)} (hlen : 7335 ≤ wXs.
   simp only [List.append_assoc, stkXs, tail, g, r, q, gb, ga, t2, t1, p2, p1, lhsSave,
     List.take_append_drop, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1]
 
+private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
+    (hCmp : Γ.Has "bn_cmp" bnCmpSpec)
+    {Q : Post [i64]} {X : XPost}
+    {workPtr : BitVec 64} {slot1 stk2 : List (BitVec 64)}
+    {qL qR : Rat} {R : Mem 64 → Prop} {m3 : Mem 64}
+    (hslot1L : slot1.length = 99) (hstk2L : stk2.length = 6336)
+    (hslot1Inv : BnSlotInv slot1 qL) (hslotR : BnSlotInv (stk2.extract 0 99) qR)
+    (hm3Any : (bnScrAny (workPtr + 792#64) ⋆
+      (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m3)
+    (hFinish : ∀ (rc : BitVec 64) (mF : Mem 64),
+      (rc = 0#64 ∨ rc = 1#64) → (rc = 1#64 → qL = qR) →
+      (bnScrAny (workPtr + 792#64) ⋆
+        (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) mF →
+      Q (rc, ()) mF) :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun p =>
+       Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.var p.fst)) fun p =>
+       Expr.load i64 (Arg.var p.fst) fun ld =>
+       Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun p =>
+       Expr.let_ (op2 (.add i64) (Arg.var (workPtr + 8#64 * 999#64)) (Arg.var p.fst)) fun p =>
+       Expr.load i64 (Arg.var p.fst) fun ld_1 =>
+       Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+         Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun p =>
+         Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.var p.fst)) fun p =>
+         Expr.load i64 (Arg.var p.fst) fun ld_2 =>
+         Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun p =>
+         Expr.let_ (op2 (.add i64) (Arg.var (workPtr + 8#64 * 999#64)) (Arg.var p.fst)) fun p =>
+         Expr.load i64 (Arg.var p.fst) fun ld_3 =>
+         Expr.let_ (op2 (.cmp .eq i64 Ty.bool) (Arg.var ld) (Arg.imm 0#64)) fun p =>
+         Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0#64, ()))
+           (Expr.let_ (op2 (.cmp .eq i64 Ty.bool) (Arg.var ld_1) (Arg.imm 0#64)) fun p =>
+            Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0#64, ()))
+              (Expr.let_ (op2 (.cmp .ne i64 Ty.bool) (Arg.var ld_2) (Arg.var ld_3)) fun p =>
+               Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0#64, ()))
+                 (Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun p =>
+                  Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.var p.fst)) fun p =>
+                  Expr.load i64 (Arg.var p.fst) fun ld_4 =>
+                  Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun p =>
+                  Expr.let_ (op2 (.add i64) (Arg.var (workPtr + 8#64 * 999#64)) (Arg.var p.fst))
+                    fun p =>
+                  Expr.load i64 (Arg.var p.fst) fun ld_5 =>
+                  Expr.let_ (op2 (.mul i64) (Arg.imm 8#64) (Arg.imm 99#64)) fun p =>
+                  Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.var p.fst)) fun p =>
+                  Expr.let_ (op2 (.mul i64) (Arg.imm 8#64) (Arg.imm 199#64)) fun p_1 =>
+                  Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.var p_1.fst)) fun p_2 =>
+                  Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.imm 24#64)) fun p_3 =>
+                  Expr.let_ (op2 (.add i64) (Arg.var (workPtr + 8#64 * 999#64)) (Arg.imm 408#64))
+                    fun p_4 =>
+                  Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
+                    (Arg.var p_3.fst, Arg.var ld, Arg.var p_4.fst, Arg.var ld_5,
+                      Arg.var p.fst, ()) fun p_5 =>
+                  Expr.let_ (op2 (.add i64) (Arg.var (workPtr + 8#64 * 999#64)) (Arg.imm 24#64))
+                    fun p_6 =>
+                  Expr.let_ (op2 (.add i64) (Arg.var workPtr) (Arg.imm 408#64)) fun p_7 =>
+                  Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
+                    (Arg.var p_6.fst, Arg.var ld_1, Arg.var p_7.fst, Arg.var ld_4,
+                      Arg.var p_2.fst, ()) fun p_8 =>
+                  Expr.group (fun _ => Blocks.cons (fun (p : Tup Val [i64]) =>
+                    Expr.ret (Arg.var p.fst, ())) Blocks.nil) fun Js =>
+                  Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_cmp"
+                    (Arg.var p.fst, Arg.var p_5.fst, Arg.var p_2.fst, Arg.var p_8.fst, ())
+                    fun p =>
+                  Expr.let_ (op1 (.sext 32 64) (Arg.imm (0 : BitVec 32))) fun p_9 =>
+                  Expr.let_ (op2 (.cmp .eq i64 Ty.bool) (Arg.var p.fst) (Arg.var p_9.fst))
+                    fun p =>
+                  Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 1#64, ()))
+                    (Expr.jump Js.fst (Arg.imm 0#64, ())))))) Blocks.nil)
+       fun Js =>
+       Expr.let_ (op2 (.cmp .eq i64 Ty.bool) (Arg.var ld) (Arg.imm 0#64)) fun p =>
+       Expr.jnz (Arg.var p.fst)
+         (Expr.let_ (op2 (.cmp .eq i64 Ty.bool) (Arg.var ld_1) (Arg.imm 0#64)) fun p =>
+          Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 1#64, ())) (Expr.jump Js.fst ()))
+         (Expr.jump Js.fst ())) m3 := by
+  let stkPtr := workPtr + 7992#64
+  have hstk0_add : stkPtr + BitVec.ofNat 64 (8 * (99 * 0)) = stkPtr := by
+    change stkPtr + 0#64 = stkPtr; exact BitVec.add_zero stkPtr
+  obtain ⟨p1, p2, t1, t2, ga, gb, q, r, g, hwf3, hm3Scr⟩ := unpack_bnScrAny hm3Any
+  rcases hwf3 with ⟨hp1L, hp2L, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
+  obtain ⟨pre2, slot2, post2, _, hslot2Def, _, _, hslot2L, _, hspStk2⟩ :=
+    bnStack_split_slot stkPtr stk2 0 hstk2L (by decide)
+  rw [hstk0_add] at hspStk2
+  have hslot2Inv : BnSlotInv slot2 qR := hslot2Def ▸ hslotR
+  obtain ⟨hdrL, numL, denL, _, _, _, hhdrLL, hnumLL, hdenLL, hgL0, hgL1, hgL2,
+    hnumLTk, hdenLTk, hspSlotL⟩ := bnSlot_split3 workPtr slot1 hslot1L
+  obtain ⟨hdrR, numR, denR, _, _, _, hhdrRL, hnumRL, hdenRL, hgR0, hgR1, hgR2,
+    hnumRTk, hdenRTk, hspSlotR⟩ := bnSlot_split3 stkPtr slot2 hslot2L
+  have hmHdrL : (array64 workPtr hdrL ⋆
+      (array64 (workPtr + 24#64) numL ⋆ array64 (workPtr + 408#64) denL ⋆
+        array64 stkPtr hdrR ⋆ array64 (stkPtr + 24#64) numR ⋆
+        array64 (stkPtr + 408#64) denR ⋆
+        array64 stkPtr pre2 ⋆
+        array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
+        bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆ R)) m3 := by
+    unfold bnScrMem at hm3Scr ⊢
+    dsimp [stkPtr] at hspStk2 hspSlotR ⊢
+    rw [hspStk2, hspSlotL, hspSlotR] at hm3Scr
+    framecalc using hm3Scr
+  have hmHdrR : (array64 stkPtr hdrR ⋆
+      (array64 workPtr hdrL ⋆ array64 (workPtr + 24#64) numL ⋆
+        array64 (workPtr + 408#64) denL ⋆
+        array64 (stkPtr + 24#64) numR ⋆ array64 (stkPtr + 408#64) denR ⋆
+        array64 stkPtr pre2 ⋆
+        array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
+        bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆ R)) m3 := by
+    unfold bnScrMem at hmHdrL ⊢; framecalc using hmHdrL
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_load_array64 (i := 1) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
+  have hhL0 : hdrL[0]'(by omega) = slot1[0]! := by
+    rw [← getElem!_pos hdrL 0 (by omega)]; exact hgL0
+  have hhL1 : hdrL[1]'(by omega) = slot1[1]! := by
+    rw [← getElem!_pos hdrL 1 (by omega)]; exact hgL1
+  have hhL2 : hdrL[2]'(by omega) = slot1[2]! := by
+    rw [← getElem!_pos hdrL 2 (by omega)]; exact hgL2
+  have hhR0 : hdrR[0]'(by omega) = slot2[0]! := by
+    rw [← getElem!_pos hdrR 0 (by omega)]; exact hgR0
+  have hhR1 : hdrR[1]'(by omega) = slot2[1]! := by
+    rw [← getElem!_pos hdrR 1 (by omega)]; exact hgR1
+  have hhR2 : hdrR[2]'(by omega) = slot2[2]! := by
+    rw [← getElem!_pos hdrR 2 (by omega)]; exact hgR2
+  intro ⟨Jz, ⟨⟩⟩ ⟨hJz, _⟩
+  dsimp only
+  have hElse : Jz () m3 := by
+    apply hJz () m3
+    refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+    refine wp_load_array64 (i := 0) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
+    refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+    refine wp_load_array64 (i := 0) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
+    have hRej0 : Q (0#64, ()) m3 := hFinish 0#64 m3 (Or.inl rfl) (by simp) hm3Any
+    refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+    · intro _; rw [wp_ret]; exact hRej0
+    · intro hlnNzB
+      dsimp only [Arg.val, CmpOp.evalBits] at hlnNzB
+      have hlnNz : slot1[1]! ≠ 0#64 := hhL1 ▸ of_decide_eq_false hlnNzB
+      refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+      · intro _; rw [wp_ret]; exact hRej0
+      · intro hrnNzB
+        dsimp only [Arg.val, CmpOp.evalBits] at hrnNzB
+        have hrnNz : slot2[1]! ≠ 0#64 := hhR1 ▸ of_decide_eq_false hrnNzB
+        refine wp_step_cmp_i64 .ne ?_; rw [wp_jnz]; constructor
+        · intro _; rw [wp_ret]; exact hRej0
+        · intro hsEqB
+          dsimp only [Arg.val, CmpOp.evalBits] at hsEqB
+          have hsEq : slot1[0]! = slot2[0]! := by
+            have h := Classical.not_not.mp (of_decide_eq_false hsEqB)
+            rwa [hhL0, hhR0] at h
+          refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+          refine wp_load_array64 (i := 2) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
+          refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+          refine wp_load_array64 (i := 2) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
+          t_wp_unfold
+          rcases hslot1Inv with ⟨_, hnLLe, _, hdLLe, hllNL, _, _, hdLPos, hqLEq⟩
+          rcases hslot2Inv with ⟨_, hnRLe, _, hdRLe, hllNR, _, _, hdRPos, hqREq⟩
+          let nL := limbsVal (numL.take slot1[1]!.toNat)
+          let dL := limbsVal (denL.take slot1[2]!.toNat)
+          let nR := limbsVal (numR.take slot2[1]!.toNat)
+          let dR := limbsVal (denR.take slot2[2]!.toNat)
+          have hnLPos : 0 < nL := by
+            dsimp [nL]; rw [hnumLTk _ hnLLe]
+            exact (limbLenNat_pos_iff _).mp (by rw [hllNL]; exact bv64_toNat_pos_of_ne hlnNz)
+          have hnRPos : 0 < nR := by
+            dsimp [nR]; rw [hnumRTk _ hnRLe]
+            exact (limbLenNat_pos_iff _).mp (by rw [hllNR]; exact bv64_toNat_pos_of_ne hrnNz)
+          have hdLPos' : 0 < dL := by dsimp [dL]; rw [hdenLTk _ hdLLe]; exact hdLPos
+          have hdRPos' : 0 < dR := by dsimp [dR]; rw [hdenRTk _ hdRLe]; exact hdRPos
+          apply frat_bn_mul_call_wp hMul numL denR p1
+            (by dsimp [Arg.val]; rw [hhL1]; omega)
+            (by dsimp [Arg.val]; rw [hhR2]; omega)
+            (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
+            (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
+            (by
+              dsimp [Arg.val]; unfold bnScrMem at hmHdrL
+              dsimp [stkPtr] at hmHdrL; framecalc using hmHdrL)
+          intro p1' m4 hp1'L hlp1Le hp1'V hm4
+          dsimp only [Arg.val] at hlp1Le hp1'V hm4 ⊢
+          rw [hhL1, hhR2] at hlp1Le hp1'V ⊢
+          have hlp1_to : (BitVec.ofNat 64 (limbLenNat (nL * dR))).toNat =
+              limbLenNat (nL * dR) := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nL, dR]; omega)]
+          t_wp_unfold
+          apply frat_bn_mul_call_wp hMul numR denL p2
+            (by dsimp [Arg.val]; rw [hhR1]; omega)
+            (by dsimp [Arg.val]; rw [hhL2]; omega)
+            (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
+            (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
+            (by dsimp [Arg.val]; framecalc using hm4)
+          intro p2' m5 hp2'L hlp2Le hp2'V hm5
+          dsimp only [Arg.val] at hlp2Le hp2'V hm5 ⊢
+          rw [hhR1, hhL2] at hlp2Le hp2'V ⊢
+          have hlp2_to : (BitVec.ofNat 64 (limbLenNat (nR * dL))).toNat =
+              limbLenNat (nR * dL) := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nR, dL]; omega)]
+          have h792_800 : workPtr + 792#64 + 800#64 = workPtr + 8#64 * 199#64 := by
+            rw [BitVec.add_assoc]; rfl
+          have hm5Scr : (bnScrMem (workPtr + 792#64) p1' p2' t1 t2 ga gb q r g ⋆
+              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 := by
+            unfold bnScrMem
+            rw [h792_800, hspStk2, hspSlotL, hspSlotR]
+            dsimp [stkPtr] at hm5 ⊢
+            framecalc using hm5
+          have hwf5 : BnScrWf p1' p2' t1 t2 ga gb q r g :=
+            ⟨by omega, by omega, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
+          have hm5Any : (bnScrAny (workPtr + 792#64) ⋆
+              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 :=
+            sep_mono (fun _ => bnScrMem_intro_any hwf5) hm5Scr
+          intro ⟨Jret, ⟨⟩⟩ ⟨hJret, _⟩
+          dsimp only
+          apply frat_bn_cmp_call_wp hCmp p1' p2'
+            (by dsimp [Arg.val]; rw [hlp1_to]; dsimp [nL, dR]; omega)
+            (by dsimp [Arg.val]; rw [hlp2_to]; dsimp [nR, dL]; omega)
+            (by dsimp [Arg.val]; framecalc using hm5)
+          refine wp_step_sext32_64 ?_
+          refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+          · intro hcmpEqB
+            rw [wp_jump]; apply hJret (1#64, ()) m5; rw [wp_ret]
+            dsimp only [Arg.val, CmpOp.evalBits] at hcmpEqB
+            rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide,
+              hlp1_to, hlp2_to, hp1'V, hp2'V] at hcmpEqB
+            have hcross : nL * dR = nR * dL :=
+              (cmpResult64_eq_zero_iff _ _).mp (of_decide_eq_true hcmpEqB)
+            have hqEq : qL = qR := by
+              rw [hqLEq, hqREq, ← hnumLTk _ hnLLe, ← hdenLTk _ hdLLe,
+                ← hnumRTk _ hnRLe, ← hdenRTk _ hdRLe, hsEq]
+              exact (ratOfSigned_eq_iff_cross hdLPos' hdRPos').mpr
+                (Or.inr ⟨hnLPos, hnRPos, rfl, hcross⟩)
+            exact hFinish 1#64 m5 (Or.inr rfl) (fun _ => hqEq) hm5Any
+          · intro _
+            rw [wp_jump]; apply hJret (0#64, ()) m5; rw [wp_ret]
+            exact hFinish 0#64 m5 (Or.inl rfl) (by simp) hm5Any
+  refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+  · intro hln0B
+    dsimp only [Arg.val, CmpOp.evalBits] at hln0B
+    have hln0 : slot1[1]! = 0#64 := hhL1 ▸ of_decide_eq_true hln0B
+    refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+    · intro hrn0B
+      dsimp only [Arg.val, CmpOp.evalBits] at hrn0B
+      have hrn0 : slot2[1]! = 0#64 := hhR1 ▸ of_decide_eq_true hrn0B
+      rw [wp_ret]
+      exact hFinish 1#64 m3 (Or.inr rfl)
+        (fun _ => bnSlot_both_zero_eq hslot1Inv hslot2Inv hln0 hrn0) hm3Any
+    · intro _; rw [wp_jump]; exact hElse
+  · intro _; rw [wp_jump]; exact hElse
+
 public theorem frat_eval_bn_wp (Γ : Env)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -910,18 +1155,18 @@ public theorem frat_eval_bn_wp (Γ : Env)
       unfold bnScrMem at hmU ⊢; framecalc using hmU
     clear hm
     let mInit := m
-    have hFinishScr : ∀ (rc : BitVec 64)
-        (sv p1' p2' t1' t2' ga' gb' q' r' g' st : List (BitVec 64)) (mF : Mem 64),
-        sv.length = 99 → BnScrWf p1' p2' t1' t2' ga' gb' q' r' g' → st.length = 6336 →
+    have hFinishAny : ∀ (rc : BitVec 64) (sv st : List (BitVec 64)) (mF : Mem 64),
+        sv.length = 99 → st.length = 6336 →
         (rc = 0#64 ∨ rc = 1#64) →
         (rc = 1#64 → validFratRpnEq probBs) →
-        (bnScrMem (workPtr + 792#64) p1' p2' t1' t2' ga' gb' q' r' g' ⋆
+        (bnScrAny (workPtr + 792#64) ⋆
           (array64 workPtr sv ⋆ array64 (workPtr + 7992#64) st ⋆
             array64 (workPtr + 58680#64) tail0 ⋆
             array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
             array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) mF →
         Q (rc, ()) mF := by
-      intro rc sv p1' p2' t1' t2' ga' gb' q' r' g' st mF hsvL hwf' hstL hrc hok hmScrF
+      intro rc sv st mF hsvL hstL hrc hok hmF
+      obtain ⟨p1', p2', t1', t2', ga', gb', q', r', g', hwf', hmScrF⟩ := unpack_bnScrAny hmF
       have hlen' :
           (sv ++ p1' ++ p2' ++ t1' ++ t2' ++ ga' ++ gb' ++ q' ++ r' ++ g' ++ st ++ tail0).length =
           wXs.length := by
@@ -947,19 +1192,6 @@ public theorem frat_eval_bn_wp (Γ : Env)
           ac_rfl
         exact hac ▸ hmScrF
       exact hQ rc _ mF hlen' hrc hok hmJoinF
-    have hFinishAny : ∀ (rc : BitVec 64) (sv st : List (BitVec 64)) (mF : Mem 64),
-        sv.length = 99 → st.length = 6336 →
-        (rc = 0#64 ∨ rc = 1#64) →
-        (rc = 1#64 → validFratRpnEq probBs) →
-        (bnScrAny (workPtr + 792#64) ⋆
-          (array64 workPtr sv ⋆ array64 (workPtr + 7992#64) st ⋆
-            array64 (workPtr + 58680#64) tail0 ⋆
-            array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-            array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) mF →
-        Q (rc, ()) mF := by
-      intro rc sv st mF hsvL hstL hrc hok hmF
-      obtain ⟨p1', p2', t1', t2', ga', gb', q', r', g', hwf', hmScrF⟩ := unpack_bnScrAny hmF
-      exact hFinishScr rc sv p1' p2' t1' t2' ga' gb' q' r' g' st mF hsvL hwf' hstL hrc hok hmScrF
     refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
     refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hm0 ?_
     refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
@@ -1126,181 +1358,20 @@ public theorem frat_eval_bn_wp (Γ : Env)
         have hValidOfEq : qL = qR → validFratRpnEq probBs := fun hqEq =>
           validFratRpnEq_of_evals hdiv h32 (by rw [hpLen, htotW]) hpVal hmag hlOpsNz hrOpsNz
             hlWPos (by rw [hpLen]; exact hltW) hrunL hrunR hqEq
-        obtain ⟨p1, p2, t1, t2, ga, gb, q, r, g, hwf3, hm3Scr⟩ := unpack_bnScrAny hm3Any
-        rcases hwf3 with ⟨hp1L, hp2L, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
-        obtain ⟨pre2, slot2, post2, _, hslot2Def, _, _, hslot2L, _, hspStk2⟩ :=
-          bnStack_split_slot stkPtr stk2 0 hstk2L (by decide)
-        rw [hstk0_add] at hspStk2
-        have hslot2Inv : BnSlotInv slot2 qR := hslot2Def ▸ hslotR
-        obtain ⟨hdrL, numL, denL, _, _, _, hhdrLL, hnumLL, hdenLL, hgL0, hgL1, hgL2,
-          hnumLTk, hdenLTk, hspSlotL⟩ := bnSlot_split3 workPtr slot1 hslot1L
-        obtain ⟨hdrR, numR, denR, _, _, _, hhdrRL, hnumRL, hdenRL, hgR0, hgR1, hgR2,
-          hnumRTk, hdenRTk, hspSlotR⟩ := bnSlot_split3 stkPtr slot2 hslot2L
-        have hmHdrL : (array64 workPtr hdrL ⋆
-            (array64 (workPtr + 24#64) numL ⋆ array64 (workPtr + 408#64) denL ⋆
-              array64 stkPtr hdrR ⋆ array64 (stkPtr + 24#64) numR ⋆
-              array64 (stkPtr + 408#64) denR ⋆
-              array64 stkPtr pre2 ⋆
-              array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
-              bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆
-              array64 (workPtr + 58680#64) tail0 ⋆
-              array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-              array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) m3 := by
-          unfold bnScrMem at hm3Scr ⊢
-          dsimp [stkPtr] at hspStk2 hspSlotR ⊢
-          rw [hspStk2, hspSlotL, hspSlotR] at hm3Scr
-          framecalc using hm3Scr
-        have hmHdrR : (array64 stkPtr hdrR ⋆
-            (array64 workPtr hdrL ⋆ array64 (workPtr + 24#64) numL ⋆
-              array64 (workPtr + 408#64) denL ⋆
-              array64 (stkPtr + 24#64) numR ⋆ array64 (stkPtr + 408#64) denR ⋆
-              array64 stkPtr pre2 ⋆
-              array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
-              bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆
-              array64 (workPtr + 58680#64) tail0 ⋆
-              array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-              array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) m3 := by
-          unfold bnScrMem at hmHdrL ⊢; framecalc using hmHdrL
-        refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-        refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
-        refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-        refine wp_load_array64 (i := 1) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
-        have hhL0 : hdrL[0]'(by omega) = slot1[0]! := by
-          rw [← getElem!_pos hdrL 0 (by omega)]; exact hgL0
-        have hhL1 : hdrL[1]'(by omega) = slot1[1]! := by
-          rw [← getElem!_pos hdrL 1 (by omega)]; exact hgL1
-        have hhL2 : hdrL[2]'(by omega) = slot1[2]! := by
-          rw [← getElem!_pos hdrL 2 (by omega)]; exact hgL2
-        have hhR0 : hdrR[0]'(by omega) = slot2[0]! := by
-          rw [← getElem!_pos hdrR 0 (by omega)]; exact hgR0
-        have hhR1 : hdrR[1]'(by omega) = slot2[1]! := by
-          rw [← getElem!_pos hdrR 1 (by omega)]; exact hgR1
-        have hhR2 : hdrR[2]'(by omega) = slot2[2]! := by
-          rw [← getElem!_pos hdrR 2 (by omega)]; exact hgR2
-        intro ⟨Jz, ⟨⟩⟩ ⟨hJz, _⟩
-        dsimp only
-        have hElse : Jz () m3 := by
-          apply hJz () m3
-          refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-          refine wp_load_array64 (i := 0) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
-          refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-          refine wp_load_array64 (i := 0) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
-          have hRej0 : Q (0#64, ()) m3 :=
-            hFinishAny 0#64 slot1 stk2 m3 hslot1L hstk2L (Or.inl rfl) (by simp) hm3Any
-          refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
-          · intro _; rw [wp_ret]; exact hRej0
-          · intro hlnNzB
-            dsimp only [Arg.val, CmpOp.evalBits] at hlnNzB
-            have hlnNz : slot1[1]! ≠ 0#64 := hhL1 ▸ of_decide_eq_false hlnNzB
-            refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
-            · intro _; rw [wp_ret]; exact hRej0
-            · intro hrnNzB
-              dsimp only [Arg.val, CmpOp.evalBits] at hrnNzB
-              have hrnNz : slot2[1]! ≠ 0#64 := hhR1 ▸ of_decide_eq_false hrnNzB
-              refine wp_step_cmp_i64 .ne ?_; rw [wp_jnz]; constructor
-              · intro _; rw [wp_ret]; exact hRej0
-              · intro hsEqB
-                dsimp only [Arg.val, CmpOp.evalBits] at hsEqB
-                have hsEq : slot1[0]! = slot2[0]! := by
-                  have h := Classical.not_not.mp (of_decide_eq_false hsEqB)
-                  rwa [hhL0, hhR0] at h
-                refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-                refine wp_load_array64 (i := 2) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
-                refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-                refine wp_load_array64 (i := 2) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
-                t_wp_unfold
-                rcases hslot1Inv with ⟨_, hnLLe, _, hdLLe, hllNL, _, _, hdLPos, hqLEq⟩
-                rcases hslot2Inv with ⟨_, hnRLe, _, hdRLe, hllNR, _, _, hdRPos, hqREq⟩
-                let nL := limbsVal (numL.take slot1[1]!.toNat)
-                let dL := limbsVal (denL.take slot1[2]!.toNat)
-                let nR := limbsVal (numR.take slot2[1]!.toNat)
-                let dR := limbsVal (denR.take slot2[2]!.toNat)
-                have hnLPos : 0 < nL := by
-                  dsimp [nL]; rw [hnumLTk _ hnLLe]
-                  exact (limbLenNat_pos_iff _).mp (by rw [hllNL]; exact bv64_toNat_pos_of_ne hlnNz)
-                have hnRPos : 0 < nR := by
-                  dsimp [nR]; rw [hnumRTk _ hnRLe]
-                  exact (limbLenNat_pos_iff _).mp (by rw [hllNR]; exact bv64_toNat_pos_of_ne hrnNz)
-                have hdLPos' : 0 < dL := by dsimp [dL]; rw [hdenLTk _ hdLLe]; exact hdLPos
-                have hdRPos' : 0 < dR := by dsimp [dR]; rw [hdenRTk _ hdRLe]; exact hdRPos
-                apply frat_bn_mul_call_wp hMul numL denR p1
-                  (by dsimp [Arg.val]; rw [hhL1]; omega)
-                  (by dsimp [Arg.val]; rw [hhR2]; omega)
-                  (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
-                  (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
-                  (by
-                    dsimp [Arg.val]; unfold bnScrMem at hmHdrL
-                    dsimp [stkPtr] at hmHdrL; framecalc using hmHdrL)
-                intro p1' m4 hp1'L hlp1Le hp1'V hm4
-                dsimp only [Arg.val] at hlp1Le hp1'V hm4 ⊢
-                rw [hhL1, hhR2] at hlp1Le hp1'V ⊢
-                have hlp1_to : (BitVec.ofNat 64 (limbLenNat (nL * dR))).toNat =
-                    limbLenNat (nL * dR) := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nL, dR]; omega)]
-                t_wp_unfold
-                apply frat_bn_mul_call_wp hMul numR denL p2
-                  (by dsimp [Arg.val]; rw [hhR1]; omega)
-                  (by dsimp [Arg.val]; rw [hhL2]; omega)
-                  (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
-                  (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
-                  (by dsimp [Arg.val]; framecalc using hm4)
-                intro p2' m5 hp2'L hlp2Le hp2'V hm5
-                dsimp only [Arg.val] at hlp2Le hp2'V hm5 ⊢
-                rw [hhR1, hhL2] at hlp2Le hp2'V ⊢
-                have hlp2_to : (BitVec.ofNat 64 (limbLenNat (nR * dL))).toNat =
-                    limbLenNat (nR * dL) := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nR, dL]; omega)]
-                have h792_800 : workPtr + 792#64 + 800#64 = workPtr + 8#64 * 199#64 := by
-                  rw [BitVec.add_assoc]; rfl
-                have hm5Out : (bnScrMem (workPtr + 792#64) p1' p2' t1 t2 ga gb q r g ⋆
-                    (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆
-                      array64 (workPtr + 58680#64) tail0 ⋆
-                      array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-                      array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) m5 := by
-                  unfold bnScrMem
-                  rw [h792_800, hspStk2, hspSlotL, hspSlotR]
-                  dsimp [stkPtr, hdr, lhsWXs, rhsWXs, lw] at hm5 ⊢
-                  framecalc using hm5
-                have hwf5 : BnScrWf p1' p2' t1 t2 ga gb q r g :=
-                  ⟨by omega, by omega, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
-                intro ⟨Jret, ⟨⟩⟩ ⟨hJret, _⟩
-                dsimp only
-                apply frat_bn_cmp_call_wp hCmp p1' p2'
-                  (by dsimp [Arg.val]; rw [hlp1_to]; dsimp [nL, dR]; omega)
-                  (by dsimp [Arg.val]; rw [hlp2_to]; dsimp [nR, dL]; omega)
-                  (by dsimp [Arg.val]; framecalc using hm5)
-                refine wp_step_sext32_64 ?_
-                refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
-                · intro hcmpEqB
-                  rw [wp_jump]; apply hJret (1#64, ()) m5; rw [wp_ret]
-                  dsimp only [Arg.val, CmpOp.evalBits] at hcmpEqB
-                  rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide,
-                    hlp1_to, hlp2_to, hp1'V, hp2'V] at hcmpEqB
-                  have hcross : nL * dR = nR * dL :=
-                    (cmpResult64_eq_zero_iff _ _).mp (of_decide_eq_true hcmpEqB)
-                  have hqEq : qL = qR := by
-                    rw [hqLEq, hqREq, ← hnumLTk _ hnLLe, ← hdenLTk _ hdLLe,
-                      ← hnumRTk _ hnRLe, ← hdenRTk _ hdRLe, hsEq]
-                    exact (ratOfSigned_eq_iff_cross hdLPos' hdRPos').mpr
-                      (Or.inr ⟨hnLPos, hnRPos, rfl, hcross⟩)
-                  exact hFinishScr 1#64 slot1 p1' p2' t1 t2 ga gb q r g stk2 m5
-                    hslot1L hwf5 hstk2L (Or.inr rfl) (fun _ => hValidOfEq hqEq) hm5Out
-                · intro _
-                  rw [wp_jump]; apply hJret (0#64, ()) m5; rw [wp_ret]
-                  exact hFinishScr 0#64 slot1 p1' p2' t1 t2 ga gb q r g stk2 m5
-                    hslot1L hwf5 hstk2L (Or.inl rfl) (by simp) hm5Out
-        refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
-        · intro hln0B
-          dsimp only [Arg.val, CmpOp.evalBits] at hln0B
-          have hln0 : slot1[1]! = 0#64 := hhL1 ▸ of_decide_eq_true hln0B
-          refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
-          · intro hrn0B
-            dsimp only [Arg.val, CmpOp.evalBits] at hrn0B
-            have hrn0 : slot2[1]! = 0#64 := hhR1 ▸ of_decide_eq_true hrn0B
-            rw [wp_ret]
-            exact hFinishAny 1#64 slot1 stk2 m3 hslot1L hstk2L (Or.inr rfl)
-              (fun _ => hValidOfEq (bnSlot_both_zero_eq hslot1Inv hslot2Inv hln0 hrn0)) hm3Any
-          · intro _; rw [wp_jump]; exact hElse
-        · intro _; rw [wp_jump]; exact hElse
+        have hRFrame : (bnScrAny (workPtr + 792#64) ⋆
+            (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆
+              (array64 (workPtr + 58680#64) tail0 ⋆
+                array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
+                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R))) =
+            (bnScrAny (workPtr + 792#64) ⋆
+              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆
+                array64 (workPtr + 58680#64) tail0 ⋆
+                array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
+                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by ac_rfl
+        exact frat_eval_bn_cmp_slots_wp hMul hCmp hslot1L hstk2L hslot1Inv hslotR
+          (hRFrame.symm ▸ hm3Any)
+          fun rc mF hrc hok hmF =>
+            hFinishAny rc slot1 stk2 mF hslot1L hstk2L hrc (fun h1 => hValidOfEq (hok h1))
+              (hRFrame ▸ hmF)
 
 end LeanQbe.T.Examples.GrindCheckers.Field.Proofs
