@@ -1689,73 +1689,15 @@ public theorem copyWidenTF_group_single (cfg : CopyWidenConfig) {rs : List Ty}
     copyWidenTF cfg (.group (sig := [ts0]) (.cons body .nil) k) =
       match widenCopySingle cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k) with
       | some g => g
-      | none => .group (sig := [ts0]) (.cons (copyWidenTF cfg body) .nil) (copyWidenTF cfg k) := rfl
+      | none =>
+        match widenFillVec16Single cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k) with
+        | some g => g
+        | none =>
+          .group (sig := [ts0]) (.cons (copyWidenTF cfg body) .nil) (copyWidenTF cfg k) := rfl
 
-mutual
-public theorem wfCheck_copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty} :
-    ∀ (tf : TFlat rs) (G : List Ty) (D : List (List Ty)),
-      tf.wfCheck G D = true → (copyWidenTF cfg tf).wfCheck G D = true
-  | .let_ op k, G, D, h => by
-    rw [wfCheck_let_eq, Bool.and_eq_true] at h
-    dsimp only [copyWidenTF]; rw [wfCheck_let_eq, Bool.and_eq_true]
-    exact ⟨h.1, wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .load t a k, G, D, h => by
-    rw [wfCheck_load_eq, Bool.and_eq_true] at h
-    dsimp only [copyWidenTF]; rw [wfCheck_load_eq, Bool.and_eq_true]
-    exact ⟨h.1, wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .store v a k, G, D, h => by
-    rw [wfCheck_store_eq, Bool.and_eq_true] at h
-    dsimp only [copyWidenTF]; rw [wfCheck_store_eq, Bool.and_eq_true]
-    exact ⟨h.1, wfCheck_copyWidenTF cfg k G D h.2⟩
-  | .call f bs args k, G, D, h => by
-    rw [wfCheck_call_eq, Bool.and_eq_true] at h
-    dsimp only [copyWidenTF]; rw [wfCheck_call_eq, Bool.and_eq_true]
-    exact ⟨h.1, wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .jnz c t e, G, D, h => by
-    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
-    dsimp only [copyWidenTF]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-    exact ⟨⟨h.1.1, wfCheck_copyWidenTF cfg t G D h.1.2⟩, wfCheck_copyWidenTF cfg e G D h.2⟩
-  | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h => h
-  | .group (sig := sig) bs k, G, D, h => by
-    rw [wfCheck_group_eq, Bool.and_eq_true] at h
-    have hbs' := wfCheck_copyWidenBs cfg bs G (pushTypes sig D) h.1
-    have hk' := wfCheck_copyWidenTF cfg k G (pushTypes sig D) h.2
-    cases sig with
-    | nil =>
-      dsimp only [copyWidenTF]; rw [wfCheck_group_eq, Bool.and_eq_true]; exact ⟨hbs', hk'⟩
-    | cons ts0 sig' =>
-      cases sig' with
-      | cons _ _ =>
-        dsimp only [copyWidenTF]; rw [wfCheck_group_eq, Bool.and_eq_true]; exact ⟨hbs', hk'⟩
-      | nil =>
-        cases bs with
-        | cons body rest =>
-          cases rest with
-          | nil =>
-            dsimp only [copyWidenBs] at hbs'
-            rw [wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true] at hbs'
-            rw [copyWidenTF_group_single]
-            cases hw : widenCopySingle cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k)
-              with
-            | some g => exact wfCheck_widenCopySingle hbs' hk' hw
-            | none =>
-              rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
-                Bool.and_eq_true]
-              exact ⟨hbs', hk'⟩
+/-! ## Section 4: Static Call-Closure Helpers (`NoCalls`, `callsOk_widenCopySingle`) -/
 
-public theorem wfCheck_copyWidenBs (cfg : CopyWidenConfig) {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (G : List Ty) (D : List (List Ty)),
-      bs.wfCheck G D = true → (copyWidenBs cfg bs).wfCheck G D = true
-  | _, .nil, _, _, _ => rfl
-  | _, .cons b bs, G, D, h => by
-    rw [wfCheckB_cons_eq, Bool.and_eq_true] at h
-    dsimp only [copyWidenBs]; rw [wfCheckB_cons_eq, Bool.and_eq_true]
-    exact ⟨wfCheck_copyWidenTF cfg b _ D h.1, wfCheck_copyWidenBs cfg bs G D h.2⟩
-end
-
-/-! ## Section 4: Static Call-Closure Preservation (`callsOk_copyWidenTF`) -/
-
-private def NoCalls {rs : List Ty} : TFlat rs → Prop
+@[expose] public def NoCalls {rs : List Ty} : TFlat rs → Prop
   | .let_ _ k | .load _ _ k | .store _ _ k => NoCalls k
   | .jnz _ t e => NoCalls t ∧ NoCalls e
   | .jump _ _ | .ret _ | .hlt => True
@@ -1766,7 +1708,7 @@ where
     | _, .nil => True
     | _, .cons b bs => NoCalls b ∧ NoCallsB bs
 
-private theorem callsOk_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+public theorem callsOk_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     ∀ (tf : TFlat rs) (vs : List ((_ : Ty) × Unit)) (ls : List ((_ : List Ty) × Unit)),
       NoCalls tf → (denote (fun _ => Unit) (fun _ => Unit) tf vs ls).callsOk allowed exits
   | .let_ _ k, vs, ls, h => by
@@ -1977,6 +1919,231 @@ public theorem callsOk_widenCopySingle {allowed : List SigEntry} {exits : List S
   rw [denoteB_cons_eq, denoteB_nil_eq]
   exact ⟨hb, trivial⟩
 
+public theorem widenFillVec16Single_eq_some {cfg : CopyWidenConfig} {rs : List Ty}
+    {ts0 : List Ty} {body k g : TFlat rs}
+    (h : widenFillVec16Single cfg ts0 body k = some g) :
+    ∃ (sp : FillVec16Spec) (initArg : Arg K (.bits sp.w)),
+      ts0 = [.bits sp.w] ∧ k = .jump (ts := [.bits sp.w]) 0 (initArg, ()) ∧
+      matchFillVec16Header sp.w 0 body = some sp ∧
+      g = letBindTup (ts := [.bits sp.w]) (initArg, ()) 0
+        (buildFillVec16Entry sp initArg
+          (buildFillVec16Body sp (1 + sp.hdrDepth + sp.preDepth + 2) 1 body)
+          (1 + sp.hdrDepth + sp.preDepth + 2) body) := by
+  dsimp only [widenFillVec16Single] at h; split at h
+  · cases h
+  · cases ts0 with
+    | nil => cases h
+    | cons t0 tl0 =>
+      cases tl0 with
+      | cons _ _ => simp at h
+      | nil =>
+        cases t0 with
+        | bits w =>
+          cases k with
+          | @jump tsK j argsK =>
+            cases tsK with
+            | nil => cases h
+            | cons tK tlK =>
+              cases tlK with
+              | cons _ _ => simp at h
+              | nil =>
+                cases tK with
+                | bits w' =>
+                  cases j with
+                  | succ _ => simp at h
+                  | zero =>
+                    rcases argsK with ⟨initArg, ⟨⟩⟩
+                    have h' : (if hwCond : ((w == 32 || w == 64) && w' == w) = true then
+                        let hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hwCond |>.2)
+                        let initArg' : Arg K (.bits w) := hw ▸ initArg
+                        match matchFillVec16Header w 0 body with
+                        | some sp =>
+                          if hsp : sp.w = w then
+                            let sp' : FillVec16Spec :=
+                              { w := w, hdrDepth := sp.hdrDepth, preDepth := sp.preDepth,
+                                ptrIdx := sp.ptrIdx, fill64 := sp.fill64, halfN := sp.halfN,
+                                iIdx := sp.iIdx, step := hsp ▸ sp.step }
+                            let extraDepth := 1 + sp'.hdrDepth + sp'.preDepth + 2
+                            some (letBindTup (ts := [.bits w]) (initArg', ()) 0
+                              (buildFillVec16Entry sp' initArg'
+                                (buildFillVec16Body sp' extraDepth 1 body) extraDepth body))
+                          else none
+                        | none => none
+                      else none) = some g := h
+                    split at h'
+                    · next hwCond =>
+                      have hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hwCond |>.2)
+                      subst hw
+                      cases hm : matchFillVec16Header w' 0 body with
+                      | none => rw [hm] at h'; cases h'
+                      | some sp =>
+                        rw [hm] at h'; dsimp only at h'; split at h'
+                        · next hsp =>
+                          cases sp with
+                          | mk w0 hd pd pi f64 hn ii st =>
+                            dsimp only at hsp; subst hsp; cases h'
+                            exact ⟨⟨w0, hd, pd, pi, f64, hn, ii, st⟩, initArg,
+                              rfl, rfl, hm, rfl⟩
+                        · cases h'
+                    · cases h'
+                | _ => simp at h
+          | _ => simp at h
+        | _ => simp at h
+
+private theorem noCalls_of_noCallsBool {rs : List Ty} :
+    ∀ (tf : TFlat rs), noCallsBool tf = true → NoCalls tf
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h => noCalls_of_noCallsBool k h
+  | .jnz _ t e, h => by
+    dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
+    exact ⟨noCalls_of_noCallsBool t h.1, noCalls_of_noCallsBool e h.2⟩
+  | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
+  | .call .., h | .exit .., h => by cases h
+  | .group bs k, h => by
+    dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
+    exact ⟨noCallsB_of_noCallsBoolB bs h.1, noCalls_of_noCallsBool k h.2⟩
+where
+  noCallsB_of_noCallsBoolB {rs : List Ty} :
+      ∀ {sig : List (List Ty)} (bs : TBlocks rs sig), noCallsBoolB bs = true → NoCalls.NoCallsB bs
+    | _, .nil, _ => trivial
+    | _, .cons b bs, h => by
+      dsimp only [noCallsBoolB] at h; rw [Bool.and_eq_true] at h
+      exact ⟨noCalls_of_noCallsBool b h.1, noCallsB_of_noCallsBoolB bs h.2⟩
+
+private theorem noCalls_shiftTFlat {rs : List Ty} (cut k : Nat) :
+    ∀ (tf : TFlat rs), NoCalls tf → NoCalls (shiftTFlat cut k tf)
+  | .let_ (ts := ts) _ c, h => by
+    unfold shiftTFlat; exact noCalls_shiftTFlat (cut + ts.length) k c h
+  | .load _ _ c, h => by unfold shiftTFlat; exact noCalls_shiftTFlat (cut + 1) k c h
+  | .store _ _ c, h => by unfold shiftTFlat; exact noCalls_shiftTFlat cut k c h
+  | .jnz _ t e, h => by
+    unfold shiftTFlat; exact ⟨noCalls_shiftTFlat cut k t h.1, noCalls_shiftTFlat cut k e h.2⟩
+  | .jump _ _, _ => by unfold shiftTFlat; trivial
+  | .ret _, _ => by unfold shiftTFlat; trivial
+  | .hlt, _ => by unfold shiftTFlat; trivial
+  | .call .., h => False.elim h
+  | .exit .., h => False.elim h
+  | .group bs c, h => by
+    unfold shiftTFlat; exact ⟨noCallsB_shiftTBlocks cut k bs h.1, noCalls_shiftTFlat cut k c h.2⟩
+where
+  noCallsB_shiftTBlocks {rs : List Ty} (cut k : Nat) :
+      ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+        NoCalls.NoCallsB bs → NoCalls.NoCallsB (shiftTBlocks cut k bs)
+    | _, .nil, _ => by unfold shiftTBlocks; trivial
+    | _, .cons (ts := ts) b bs, h => by
+      unfold shiftTBlocks; dsimp only [NoCalls.NoCallsB] at h ⊢
+      exact ⟨noCalls_shiftTFlat (cut + ts.length) k b h.1, noCallsB_shiftTBlocks cut k bs h.2⟩
+
+private theorem noCalls_unshiftLabelsTFlat {rs : List Ty} (dl : Nat) :
+    ∀ (tf : TFlat rs), NoCalls tf → NoCalls (unshiftLabelsTFlat dl tf)
+  | .let_ _ c, h => by unfold unshiftLabelsTFlat; exact noCalls_unshiftLabelsTFlat dl c h
+  | .load _ _ c, h => by unfold unshiftLabelsTFlat; exact noCalls_unshiftLabelsTFlat dl c h
+  | .store _ _ c, h => by unfold unshiftLabelsTFlat; exact noCalls_unshiftLabelsTFlat dl c h
+  | .jnz _ t e, h => by
+    unfold unshiftLabelsTFlat
+    exact ⟨noCalls_unshiftLabelsTFlat dl t h.1, noCalls_unshiftLabelsTFlat dl e h.2⟩
+  | .jump _ _, _ => by unfold unshiftLabelsTFlat; trivial
+  | .ret _, _ => by unfold unshiftLabelsTFlat; trivial
+  | .hlt, _ => by unfold unshiftLabelsTFlat; trivial
+  | .call .., h => False.elim h
+  | .exit .., h => False.elim h
+  | .group (sig := sig) bs c, h => by
+    unfold unshiftLabelsTFlat
+    exact ⟨noCallsB_unshiftLabelsTBlocks (dl + sig.length) bs h.1,
+      noCalls_unshiftLabelsTFlat (dl + sig.length) c h.2⟩
+where
+  noCallsB_unshiftLabelsTBlocks {rs : List Ty} (dl : Nat) :
+      ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+        NoCalls.NoCallsB bs → NoCalls.NoCallsB (unshiftLabelsTBlocks dl bs)
+    | _, .nil, _ => by unfold unshiftLabelsTBlocks; trivial
+    | _, .cons b bs, h => by
+      unfold unshiftLabelsTBlocks; dsimp only [NoCalls.NoCallsB] at h ⊢
+      exact ⟨noCalls_unshiftLabelsTFlat dl b h.1, noCallsB_unshiftLabelsTBlocks dl bs h.2⟩
+
+private theorem noCalls_letBindTup {rs : List Ty} :
+    ∀ {ts : List Ty} (args : Tup (Arg K) ts) (d : Nat) {body : TFlat rs},
+      NoCalls body → NoCalls (letBindTup args d body)
+  | [], (), _, _, h => h
+  | _ :: _, (_, rest), d, _, h => noCalls_letBindTup rest (d + 1) h
+
+private theorem noCalls_mkV4i32StoreChainGo {rs : List Ty} (vfill0 ptr0 : Nat) :
+    ∀ (m r : Nat) {tail : TFlat rs}, NoCalls tail →
+      NoCalls (mkV4i32StoreChainGo vfill0 ptr0 m r tail)
+  | _, 0, _, h => h
+  | m, r + 1, _, h => noCalls_mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r h
+
+private theorem noCalls_mkV4i32StoreChain {rs : List Ty} (vfill0 ptr0 halfN : Nat)
+    {tail : TFlat rs} (h : NoCalls tail) :
+    NoCalls (mkV4i32StoreChain vfill0 ptr0 halfN tail) := by
+  cases halfN with | zero => trivial | succ r => exact noCalls_mkV4i32StoreChainGo vfill0 ptr0 1 r h
+
+private theorem noCalls_buildFillVec16Prefix {rs : List Ty} (sp : FillVec16Spec)
+    (extraDepth : Nat) :
+    ∀ (cut : Nat) (t : TFlat rs), NoCalls (buildFillVec16Prefix sp extraDepth cut t)
+  | cut, .let_ (ts := ts) _ k => noCalls_buildFillVec16Prefix sp extraDepth (cut + ts.length) k
+  | cut, .load .. | cut, .store .. | cut, .call .. | cut, .jnz .. | cut, .jump .. |
+    cut, .ret .. | cut, .exit .. | cut, .hlt | cut, .group .. =>
+    noCalls_mkV4i32StoreChain cut sp.ptrIdx sp.halfN trivial
+
+private theorem noCalls_buildFillVec16Body {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
+    (extraDepth : Nat) :
+    ∀ (cut hdrDepth : Nat) (body : TFlat rs),
+      matchFillVec16Header w hdrDepth body = some sp →
+      NoCalls (buildFillVec16Body sp extraDepth cut body)
+  | cut, hdrDepth, .let_ (ts := ts) _ k, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · exact noCalls_buildFillVec16Body extraDepth (cut + ts.length) (hdrDepth + ts.length) k hm
+    · cases hm
+  | cut, _, .jnz _ t e, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · next hcond =>
+      exact ⟨noCalls_buildFillVec16Prefix sp extraDepth cut t,
+        noCalls_shiftTFlat cut extraDepth e
+          (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
+    · cases hm
+  | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm | _, _, .jump .., hm |
+    _, _, .ret .., hm | _, _, .exit .., hm | _, _, .hlt, hm | _, _, .group .., hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+private theorem noCalls_buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16Spec)
+    (initArg : Arg K (.bits sp.w)) {vecBody : TFlat rs} (extraDepth : Nat)
+    (hv : NoCalls vecBody) :
+    ∀ (t : TFlat rs), NoCalls (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t)
+  | .let_ _ k => noCalls_buildFillVec16EntryPrefix sp initArg extraDepth hv k
+  | .load .. | .store .. | .call .. | .jnz .. | .jump .. | .ret .. | .exit .. | .hlt | .group .. =>
+    ⟨⟨hv, trivial⟩, trivial⟩
+
+private theorem noCalls_buildFillVec16Entry {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
+    (initArg : Arg K (.bits sp.w)) {vecBody : TFlat rs} (extraDepth : Nat)
+    (hv : NoCalls vecBody) :
+    ∀ (hdrDepth : Nat) (body : TFlat rs),
+      matchFillVec16Header w hdrDepth body = some sp →
+      NoCalls (buildFillVec16Entry sp initArg vecBody extraDepth body)
+  | hdrDepth, .let_ (ts := ts) _ k, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · exact noCalls_buildFillVec16Entry initArg extraDepth hv (hdrDepth + ts.length) k hm
+    · cases hm
+  | _, .jnz _ t e, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · next hcond =>
+      exact ⟨noCalls_buildFillVec16EntryPrefix sp initArg extraDepth hv t,
+        noCalls_unshiftLabelsTFlat 0 e
+          (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
+    · cases hm
+  | _, .load .., hm | _, .store .., hm | _, .call .., hm | _, .jump .., hm |
+    _, .ret .., hm | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+public theorem callsOk_widenFillVec16Single {allowed : List SigEntry} {exits : List Sym}
+    {cfg : CopyWidenConfig} {rs : List Ty} {ts0 : List Ty} {body k g : TFlat rs}
+    {vs : List ((_ : Ty) × Unit)} {ls : List ((_ : List Ty) × Unit)}
+    (h : widenFillVec16Single cfg ts0 body k = some g) :
+    (denote (fun _ => Unit) (fun _ => Unit) g vs ls).callsOk allowed exits := by
+  obtain ⟨sp, initArg, rfl, rfl, hm, rfl⟩ := widenFillVec16Single_eq_some h
+  apply callsOk_of_noCalls
+  have hv := noCalls_buildFillVec16Body (1 + sp.hdrDepth + sp.preDepth + 2) 1 0 body hm
+  exact noCalls_letBindTup (ts := [.bits sp.w]) (initArg, ()) 0
+    (noCalls_buildFillVec16Entry initArg (1 + sp.hdrDepth + sp.preDepth + 2) hv 0 body hm)
+
 mutual
 public theorem callsOk_copyWidenTF (cfg : CopyWidenConfig)
     {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
@@ -2031,14 +2198,17 @@ public theorem callsOk_copyWidenTF (cfg : CopyWidenConfig)
             dsimp only [copyWidenBs] at hbs'
             rw [denoteB_cons_eq, denoteB_nil_eq] at hbs'
             rw [copyWidenTF_group_single]
-            cases hw : widenCopySingle cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k)
-              with
+            cases hw : widenCopySingle cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k) with
             | some g => exact callsOk_widenCopySingle hbs'.1 hw
             | none =>
-              rw [denote_group_eq]
-              refine ⟨?_, hk'⟩
-              dsimp only; rw [denoteB_cons_eq, denoteB_nil_eq]
-              exact ⟨hbs'.1, trivial⟩
+              cases hf : widenFillVec16Single cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k)
+                with
+              | some g => exact callsOk_widenFillVec16Single hf
+              | none =>
+                rw [denote_group_eq]
+                refine ⟨?_, hk'⟩
+                dsimp only; rw [denoteB_cons_eq, denoteB_nil_eq]
+                exact ⟨hbs'.1, trivial⟩
 
 public theorem callsOk_copyWidenBs (cfg : CopyWidenConfig)
     {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
@@ -2048,29 +2218,11 @@ public theorem callsOk_copyWidenBs (cfg : CopyWidenConfig)
       (denoteB (fun _ => Unit) (fun _ => Unit) (copyWidenBs cfg bs) vs ls).callsOk allowed exits
   | _, .nil, _, _, _ => trivial
   | _, .cons b bs, vs, ls, h => by
-    rw [denoteB_cons_eq] at h
-    dsimp only [copyWidenBs]; rw [denoteB_cons_eq]
+    rw [denoteB_cons_eq] at h; dsimp only [copyWidenBs]; rw [denoteB_cons_eq]
     exact ⟨callsOk_copyWidenTF cfg b _ ls h.1, callsOk_copyWidenBs cfg bs vs ls h.2⟩
 end
 
 end CopyWiden
-
-/-- Syntactic well-scopedness preservation for `TFlat.copyWidenWith`. -/
-public theorem TFlat.wfCheck_copyWidenWith (cfg : CopyWidenConfig := {}) {rs : List Ty}
-    {tf : TFlat rs} {G : List Ty} {D : List (List Ty)}
-    (h : tf.wfCheck G D = true) : (tf.copyWidenWith cfg).wfCheck G D = true := by
-  dsimp only [TFlat.copyWidenWith]
-  split
-  · exact CopyWiden.wfCheck_copyWidenTF cfg tf G D h
-  · exact h
-
-/-- Relational PHOAS well-formedness preservation for `Func.copyWidenWith`. -/
-public theorem Func.copyWidenWith_wf (cfg : CopyWidenConfig := {}) {as rs : List Ty}
-    {f : Func as rs} (hf : f.Wf) : (f.copyWidenWith cfg).Wf := by
-  dsimp only [Func.copyWidenWith]
-  split
-  · exact Func.wf_of_denote (CopyWiden.copyWidenTF cfg (reifyFunc f)) rfl
-  · exact hf
 
 /-- Static call-closure preservation for `Func.copyWidenWith`. -/
 public theorem Func.copyWidenWith_callsOk (cfg : CopyWidenConfig := {})

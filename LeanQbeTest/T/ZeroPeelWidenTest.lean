@@ -75,12 +75,20 @@ where
 open LeanQbeTest.T.Common.StrUtil (strContains countLinesContaining)
 
 
-def compileX64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
-    Except String String := do
+def compileX64Dirs (name : String) (as rs : List Ty) (body : Func as rs) :
+    Except String (List Directive) := do
   let tf := reifyFunc body
   let h := Fn.computeHints x64Isa x64LegalTarget ⟨name, as, rs, body⟩
-  let ds ← compileFlatFn x64Isa x64LegalTarget h ⟨name, as, rs, tf⟩
-  pure (printAsm0 ds)
+  compileFlatFn x64Isa x64LegalTarget h ⟨name, as, rs, tf⟩
+
+def compileX64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
+    Except String String :=
+  (compileX64Dirs name as rs body).map printAsm0
+
+def countMovups (ds : List Directive) : Nat :=
+  (ds.filter fun
+    | .instr (.avx _ _ (.movups _ _)) => true
+    | _ => false).length
 
 /-! ## 1. `u32`-IV Single-Store Widening (`u32Zero8`, `u32Zero32`) -/
 
@@ -428,26 +436,32 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
     (reifyFunc Examples.Kissat.Plain.plain_zero_tables_body))
 
-#guard match compileX64Asm "plain_zero_tables" [i64] []
+#guard match compileX64Dirs "plain_zero_tables" [i64] []
     Examples.Kissat.Plain.plain_zero_tables_body with
-  | .ok optAsm => countLinesContaining optAsm "movq $0," >= 19
+  | .ok ds =>
+    countLinesContaining (printAsm0 ds) "movq $0," >= 7 &&
+    countMovups ds >= 10
   | .error _ => false
 
-#guard match compileX64Asm "plain_rephase" [i64] []
+#guard match compileX64Dirs "plain_rephase" [i64] []
     Examples.Kissat.Plain.plain_rephase_body with
-  | .ok optAsm =>
+  | .ok ds =>
+    let optAsm := printAsm0 ds
     countLinesContaining optAsm "movq $0," >= 4 &&
-    countLinesContaining optAsm "movq $-1," >= 8
+    countLinesContaining optAsm "movq $-1," >= 2 &&
+    countMovups ds >= 10
   | .error _ => false
 
 #guard countStoresTFlat
     (reifyFunc (Func.zeroPeel Examples.Kissat.Plain.plain_sweep_body)) >
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
     (reifyFunc Examples.Kissat.Plain.plain_sweep_body))
-#guard match compileX64Asm "plain_sweep" [i64] [i64]
+#guard match compileX64Dirs "plain_sweep" [i64] [i64]
     Examples.Kissat.Plain.plain_sweep_body with
-  | .ok optAsm =>
-    countLinesContaining optAsm "movq $-1," >= 16 &&
+  | .ok ds =>
+    let optAsm := printAsm0 ds
+    countLinesContaining optAsm "movq $-1," >= 4 &&
+    countMovups ds >= 10 &&
     strContains optAsm "addl $4,"
   | .error _ => false
 
