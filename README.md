@@ -69,11 +69,15 @@ The distinguishing features of Kraken are as follows.
 
 ## Status
 
-We are currently connecting Kraken to `mvcgen` to leverage the automation and
-program proof facilities provided by Lean itself. The latest snapshot is on
-[Sebastian Graf's branch](https://github.com/sgraf812/kraken/blob/vcgen/), and
-this is where we managed to scale past 10,000 instructions -- using agents, of
-course.
+Kraken is ready for experimental projects.
+
+We are actively preparing Kraken for an alpha release. To that end, our
+immediate goals are (as of Dec 2026):
+- complete support for all x64 user-mode instructions
+- connection to Sail and Intel SDM for increased confidence
+- a new integrations/ directory to connect Kraken to Lean's vcgen
+- reference examples that highlight our libraries for capturing ABI requirements
+- support for reading/writing to bss/data segments.
 
 ## X64 model scope
 
