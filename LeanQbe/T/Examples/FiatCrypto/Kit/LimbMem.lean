@@ -61,6 +61,22 @@ open LeanQbe.T Std.ExtHashMap LeanQbe.T.ProofUtil
     (p : V i64) (xs : List (V i64)) (k : Expr V L rs) : Expr V L rs :=
   storeArgsFromK p 0 (xs.map Arg.var) k
 
+/-- Void 2-pointer call helper `(a, b)`. -/
+@[expose] public def callVoid2K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
+  .call (as := [i64, i64]) (bs := []) callee (.var a, .var b, ()) (fun _ => k)
+
+/-- Void 3-pointer call helper `(a, b, c)`. -/
+@[expose] public def callVoid3K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
+  .call (as := [i64, i64, i64]) (bs := []) callee (.var a, .var b, .var c, ()) (fun _ => k)
+
+/-- Void 4-pointer/scalar call helper `(a, b, c, d)`. -/
+@[expose] public def callVoid4K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (callee : Sym) (a b c d : V i64) (k : Expr V L rs) : Expr V L rs :=
+  .call (as := [i64, i64, i64, i64]) (bs := []) callee
+    (.var a, .var b, .var c, .var d, ()) (fun _ => k)
+
 /-! ## 2. `loadNK_spec` and `storeNK_spec` -/
 
 private theorem bv64_add_8mul_succ (p : BitVec 64) (off : Nat) :

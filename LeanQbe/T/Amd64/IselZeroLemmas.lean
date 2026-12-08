@@ -14,26 +14,18 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
+open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 public section
 
 theorem x64Gpr_moviDeadFlags_noLab (rd : Reg64) (c : BitVec 64) :
     ∀ l, Kraken.Directive.label l ∉ (x64MoviDeadFlags rd c).1 := by
-  dsimp only [x64MoviDeadFlags]
-  split <;> exact emitClean_noLab _
+  dsimp only [x64MoviDeadFlags]; nolab_auto
 
 theorem fallsTo_xorl_zero (s : MachineData) (r : Reg64) :
     Directive.FallsTo (ins32 (.xor (.reg (d r)) (.reg (d r)))) s (fun s' =>
-      ∃ status, s' = { s with regs := s.regs.set64 r 0#64, status }) := by
-  intro _ _ _ _ _ hk
-  simp only [t_step_simp, Effects.All]
-  intro af
-  have hzero : ((s.regs.get64 r).setWidth 32 ^^^ (s.regs.get64 r).setWidth 32) = 0#32 := by
-    apply BitVec.eq_of_getElem_eq
-    intro i hi
-    simp
-  rw [hzero, BitVec.zeroExtend_eq_setWidth]
-  exact hk _ ⟨_, rfl⟩
+      ∃ status, s' = { s with regs := s.regs.set64 r 0#64, status }) :=
+  IselStep.fallsTo_xorl_zero s r
 
 theorem x64Gpr_moviDeadFlags_spec {h : Host} {k : Nat} {rd : Reg64} {c0 : BitVec 64}
     {s : MachineData} {post : MachineState → Prop} :
@@ -42,16 +34,10 @@ theorem x64Gpr_moviDeadFlags_spec {h : Host} {k : Nat} {rd : Reg64} {c0 : BitVec
       (fun s' => s'.regs.get64 rd = c0 ∧ s'.dmem = s.dmem) post := by
   dsimp only [x64MoviDeadFlags]
   split
-  · rename_i hc
-    have hc0 : c0 = 0#64 := beq_iff_eq.mp hc
-    subst hc0
-    refine dir_to_x64FallsTo (fallsTo_xorl_zero s rd) ?_
-    rintro s' ⟨st, rfl⟩
-    refine ⟨⟨Reg64s.get64_set64_same .., rfl⟩,
-      x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩
-    intro r hr
-    simp only [List.mem_cons, not_or] at hr
-    exact Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)
+  · rename_i hc; have hc' := beq_iff_eq.mp hc; subst hc'
+    refine x64_fallsTo_of_wp fun {_} _ => ?_
+    simp only [emitClean_cons, emitClean_nil]; isel_steps
+    exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
   · exact x64Gpr_movi_spec
 
 

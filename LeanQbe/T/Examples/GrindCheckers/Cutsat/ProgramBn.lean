@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `LIA1` Mode 1 (`LcnfC0BigNum` Arbitrary-Precision Fallback) Pure C0 Checker
@@ -27,13 +27,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
-local elab "lia_bn_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-lia_bn_c0! liaBn "
+grind_c0! liaBn "
 extern u64 bn_trim(u64 buf, u64 n);
 extern void bn_copy(u64 dst, u64 src, u64 n);
 extern i64 bn_cmp(u64 a, u64 na, u64 b, u64 nb);

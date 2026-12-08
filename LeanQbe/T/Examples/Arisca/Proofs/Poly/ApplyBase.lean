@@ -9,11 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import Kraken.Separation
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # ARiSCA `ar_apply` Pure Algebra, Bounds & Focus Helpers (`Arisca.Proofs.Poly.ApplyBase`)
@@ -24,18 +20,21 @@ lemmas, and `tMem`/`qMem`/`pool` splitting helpers supporting `ar_apply_wp`
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 /-! ## 1. Pure `bx` / `R` Sums & Substitution Algebra -/
 
@@ -102,6 +101,38 @@ public theorem apply_need_lt_u64 {nb nR slB slR : Nat}
   have h5 : 4000000000 * (2 ^ 32 - 1) < 2 ^ 64 := by decide
   omega
 
+private theorem strictIncBelow_mono {bx : List (BitVec 32)} {nb n : Nat}
+    (hinc : strictIncBelow bx nb n) {p q : Nat} (hpq : p ≤ q) (hq : q < nb) :
+    (bx.getD p 0#32).toNat ≤ (bx.getD q 0#32).toNat := by
+  induction q with
+  | zero => cases Nat.le_zero.mp hpq; exact le_refl _
+  | succ q ih =>
+    by_cases h : p = q + 1
+    · subst h; exact le_refl _
+    · exact Nat.le_trans (ih (by omega) (by omega)) (Nat.le_of_lt (hinc.2 q (by omega)))
+
+private theorem strictIncBelow_lo_pred {bx : List (BitVec 32)} {nb n m bp : Nat}
+    (hinc : strictIncBelow bx nb n) (hbp : bp ≤ nb) (hpos : 0 < bp)
+    (hlast : (bx.getD (bp - 1) 0#32).toNat ≤ m) :
+    ∀ p < bp - 1, (bx.getD p 0#32).toNat < m := by
+  intro p hp
+  have h1 := hinc.2 p (by omega)
+  have h2 := strictIncBelow_mono hinc (p := p + 1) (q := bp - 1) (by omega) (by omega)
+  omega
+
+private theorem strictIncBelow_lo_step {bx : List (BitVec 32)} {nb n m bp : Nat}
+    (hinc : strictIncBelow bx nb n) (hbp : bp ≤ nb)
+    (hlo : ∀ p < bp, (bx.getD p 0#32).toNat < m + 1)
+    (hmiss : ¬ ∃ _ : 0 < bp, (bx.getD (bp - 1) 0#32).toNat = m) :
+    ∀ p < bp, (bx.getD p 0#32).toNat < m := by
+  intro p hp
+  have hlast_lt : (bx.getD (bp - 1) 0#32).toNat < m := by
+    have := hlo (bp - 1) (by omega)
+    have hne : (bx.getD (bp - 1) 0#32).toNat ≠ m := fun he => hmiss ⟨by omega, he⟩
+    omega
+  have hle := strictIncBelow_mono hinc (p := p) (q := bp - 1) (by omega) (by omega)
+  omega
+
 private theorem polyEval_bx_split_aux (nOut : Nat) (σ : Nat → Bool)
     (pool tm : List (BitVec 32)) (tl th : List (BitVec 64)) (bx : List (BitVec 32))
     {nb n : Nat} (hinc : strictIncBelow bx nb n) (hnb : nb ≤ bx.length) :
@@ -121,21 +152,7 @@ private theorem polyEval_bx_split_aux (nOut : Nat) (σ : Nat → Bool)
     intro bp hbp_le hlo hhi
     by_cases hhit : ∃ hpos : 0 < bp, (bx.getD (bp - 1) 0#32).toNat = m
     · obtain ⟨hpos, heqm⟩ := hhit
-      have hlo' : ∀ p < bp - 1, (bx.getD p 0#32).toNat < m := by
-        intro p hp
-        have hlt := hinc.2 p (by omega)
-        have hmon : ∀ q, p + 1 ≤ q → q ≤ bp - 1 →
-            (bx.getD (p + 1) 0#32).toNat ≤ (bx.getD q 0#32).toNat := by
-          intro q hpq hqb
-          induction q with
-          | zero => omega
-          | succ q ihq =>
-            by_cases hpe : p + 1 = q + 1
-            · rw [hpe]; exact le_refl _
-            · exact Nat.le_trans (ihq (by omega) (by omega))
-                (Nat.le_of_lt (hinc.2 q (by omega)))
-        have hle := hmon (bp - 1) (by omega) (le_refl _)
-        omega
+      have hlo' := strictIncBelow_lo_pred (m := m) hinc hbp_le hpos (by omega)
       have hhi' : bp - 1 < nb → m ≤ (bx.getD (bp - 1) 0#32).toNat := fun _ => by omega
       have hih := ih (bp - 1) (by omega) hlo' hhi'
       have hany := strictIncBelow.any_eq (cur := m) hinc hnb (by omega) hlo' hhi'
@@ -147,39 +164,16 @@ private theorem polyEval_bx_split_aux (nOut : Nat) (σ : Nat → Bool)
       have hbp_succ : bp = (bp - 1) + 1 := by omega
       conv => rhs; rhs; rw [hbp_succ]
       rw [bxTermSum_succ, heqm, BitVec.add_assoc]
-    · have hlo' : ∀ p < bp, (bx.getD p 0#32).toNat < m := by
-        intro p hp
-        have hlt := hlo p hp
-        by_cases hlast : p = bp - 1
-        · subst hlast
-          have hpos : 0 < bp := by omega
-          have hne : (bx.getD (bp - 1) 0#32).toNat ≠ m := fun he => hhit ⟨hpos, he⟩
-          omega
-        · have h1 := hinc.2 p (by omega)
-          have hmon : ∀ q, p + 1 ≤ q → q ≤ bp - 1 →
-              (bx.getD (p + 1) 0#32).toNat ≤ (bx.getD q 0#32).toNat := by
-            intro q hpq hqb
-            induction q with
-            | zero => omega
-            | succ q ihq =>
-              by_cases hpe : p + 1 = q + 1
-              · rw [hpe]; exact le_refl _
-              · exact Nat.le_trans (ihq (by omega) (by omega))
-                  (Nat.le_of_lt (hinc.2 q (by omega)))
-          have hle := hmon (bp - 1) (by omega) (le_refl _)
-          have hltb := hlo (bp - 1) (by omega)
-          omega
+    · have hlo' := strictIncBelow_lo_step hinc hbp_le hlo hhit
       have hhi' : bp < nb → m ≤ (bx.getD bp 0#32).toNat := fun hbp => by
         have := hhi hbp; omega
       have hih := ih bp hbp_le hlo' hhi'
       have hany := strictIncBelow.any_eq (cur := m) hinc hnb hbp_le hlo' hhi'
-      have hne_bp : bp < nb → (bx.getD bp 0#32).toNat ≠ m := fun hbp he => by
-        have := hhi hbp; omega
       have hb_false : ((bp < nb) && ((bx.getD bp 0#32).toNat == m)) = false := by
         rw [Bool.and_eq_false_iff]
         by_cases hbp : bp < nb
         · right; simp only [beq_eq_false_iff_ne, ne_eq]
-          change (bx.getD bp 0#32).toNat ≠ m; exact hne_bp hbp
+          change (bx.getD bp 0#32).toNat ≠ m; have := hhi hbp; omega
         · left; simp [hbp]
       rw [hb_false] at hany
       rw [polyEval_succ, hih, nonBxRangeSum_succ, Nat.zero_add, hany,
@@ -211,49 +205,15 @@ private theorem bxSymLenSum_le_monoTotalWords_aux (pool tm bx : List (BitVec 32)
     intro bp hbp_le hlo hhi
     by_cases hhit : ∃ hpos : 0 < bp, (bx.getD (bp - 1) 0#32).toNat = m
     · obtain ⟨hpos, heqm⟩ := hhit
-      have hlo' : ∀ p < bp - 1, (bx.getD p 0#32).toNat < m := by
-        intro p hp
-        have hlt := hinc.2 p (by omega)
-        have hmon : ∀ q, p + 1 ≤ q → q ≤ bp - 1 →
-            (bx.getD (p + 1) 0#32).toNat ≤ (bx.getD q 0#32).toNat := by
-          intro q hpq hqb
-          induction q with
-          | zero => omega
-          | succ q ihq =>
-            by_cases hpe : p + 1 = q + 1
-            · rw [hpe]; exact le_refl _
-            · exact Nat.le_trans (ihq (by omega) (by omega))
-                (Nat.le_of_lt (hinc.2 q (by omega)))
-        have hle := hmon (bp - 1) (by omega) (le_refl _)
-        omega
-      have hih := ih (bp - 1) (by omega) hlo' (fun _ => by omega)
+      have hih := ih (bp - 1) (by omega)
+        (strictIncBelow_lo_pred (m := m) hinc hbp_le hpos (by omega))
+        (fun _ => by omega)
       have hbp_succ : bp = (bp - 1) + 1 := by omega
       conv => lhs; rw [hbp_succ]
       rw [bxSymLenSum_succ, heqm, monoTotalWords_succ]
       omega
-    · have hlo' : ∀ p < bp, (bx.getD p 0#32).toNat < m := by
-        intro p hp
-        have hlt := hlo p hp
-        by_cases hlast : p = bp - 1
-        · subst hlast
-          have hpos : 0 < bp := by omega
-          have hne : (bx.getD (bp - 1) 0#32).toNat ≠ m := fun he => hhit ⟨hpos, he⟩
-          omega
-        · have h1 := hinc.2 p (by omega)
-          have hmon : ∀ q, p + 1 ≤ q → q ≤ bp - 1 →
-              (bx.getD (p + 1) 0#32).toNat ≤ (bx.getD q 0#32).toNat := by
-            intro q hpq hqb
-            induction q with
-            | zero => omega
-            | succ q ihq =>
-              by_cases hpe : p + 1 = q + 1
-              · rw [hpe]; exact le_refl _
-              · exact Nat.le_trans (ihq (by omega) (by omega))
-                  (Nat.le_of_lt (hinc.2 q (by omega)))
-          have hle := hmon (bp - 1) (by omega) (le_refl _)
-          have hltb := hlo (bp - 1) (by omega)
-          omega
-      have hih := ih bp hbp_le hlo' (fun hbp => by have := hhi hbp; omega)
+    · have hih := ih bp hbp_le (strictIncBelow_lo_step hinc hbp_le hlo hhit)
+        (fun hbp => by have := hhi hbp; omega)
       rw [monoTotalWords_succ]
       omega
 
@@ -541,76 +501,36 @@ public theorem tqMem_apply_focus (s : ArCtxState)
            array (t := i32) s.qm qm' ⋆ array64 s.qs qs' ⋆ array64 s.ql ql' ⋆
            array64 s.qh qh' ⋆ array (t := i32) s.bx bx' ⋆ array (t := i32) s.vq_off vqOff' ⋆
            array (t := i32) s.vq vq' ⋆ array (t := i8) s.vq_skip vqSkip' ⋆ rest)) := by
-  have hpc' := bv32_lt2_cases hpc
-  have htc' := bv32_lt2_cases htc
-  have hu32 := arrayPad_u32_unfold
-  have hu8 := arrayPad_u8_tail
-  rcases hpc' with hp0 | hp1 <;> rcases htc' with ht0 | ht1
-  · have hp0' : s.pc.toNat = 0 := by rw [hp0]; rfl
-    have ht0' : s.tc.toNat = 0 := by rw [ht0]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      arrayPad i32 (s.pool.getD 1 0#64) pool1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
-      u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆ u32PadTail s.qm qm.length ⋆
-      arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ u32PadTail s.bx bx.length ⋆
-      u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
-      region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
-        (align8 vqSkip.length - vqSkip.length), ?_, ?_⟩
-    · simp only [tMem, qMem, hp0', ht0', ↓reduceIte, hu32, hu8]; ac_rfl
-    · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
-      simp only [tMem, qMem, hp0', ht0', ↓reduceIte, hu32, hu8, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-        h10, h11, h12, h13, h14, h15, l1, l2, l6, l7, l8, l9]; ac_rfl
-  · have hp0' : s.pc.toNat = 0 := by rw [hp0]; rfl
-    have ht1' : s.tc.toNat = 1 := by rw [ht1]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.pool.getD 1 0#64) pool1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
-      u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆ u32PadTail s.qm qm.length ⋆
-      arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ u32PadTail s.bx bx.length ⋆
-      u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
-      region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
-        (align8 vqSkip.length - vqSkip.length), ?_, ?_⟩
-    · simp only [tMem, qMem, hp0', ht1', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8]
+  let otherTm := if s.tc.toNat = 0 then tm1 else tm0
+  let otherTs := if s.tc.toNat = 0 then ts1 else ts0
+  let otherTl := if s.tc.toNat = 0 then tl1 else tl0
+  let otherTh := if s.tc.toNat = 0 then th1 else th0
+  let otherPool := if s.pc.toNat = 0 then pool1 else pool0
+  refine ⟨arrayPad i32 (s.tm.getD (1 - s.tc.toNat) 0#64) otherTm ⋆
+    array64 (s.ts.getD (1 - s.tc.toNat) 0#64) otherTs ⋆
+    array64 (s.tl.getD (1 - s.tc.toNat) 0#64) otherTl ⋆
+    array64 (s.th.getD (1 - s.tc.toNat) 0#64) otherTh ⋆
+    arrayPad i32 (s.pool.getD (1 - s.pc.toNat) 0#64) otherPool ⋆
+    u32PadTail (s.pool.getD s.pc.toNat 0#64) (if s.pc.toNat = 0 then pool0 else pool1).length ⋆
+    u32PadTail (s.tm.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then tm0 else tm1).length ⋆
+    u32PadTail s.qm qm.length ⋆ arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆
+    u32PadTail s.bx bx.length ⋆ u32PadTail s.vq_off vqOff.length ⋆
+    u32PadTail s.vq vq.length ⋆
+    region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
+      (align8 vqSkip.length - vqSkip.length), ?_, ?_⟩
+  · rcases bv32_lt2_cases hpc with hp | hp <;> rcases bv32_lt2_cases htc with ht | ht <;>
+      simp only [tMem, qMem, otherTm, otherTs, otherTl, otherTh, otherPool, hp, ht,
+        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.sub_zero, Nat.sub_self,
+        show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold, arrayPad_u8_tail] <;>
       ac_rfl
-    · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
-      simp only [tMem, qMem, hp0', ht1', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8,
-        h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, l1, l2, l6, l7, l8, l9]
-      ac_rfl
-  · have hp1' : s.pc.toNat = 1 := by rw [hp1]; rfl
-    have ht0' : s.tc.toNat = 0 := by rw [ht0]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
-      u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆ u32PadTail s.qm qm.length ⋆
-      arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ u32PadTail s.bx bx.length ⋆
-      u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
-      region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
-        (align8 vqSkip.length - vqSkip.length), ?_, ?_⟩
-    · simp only [tMem, qMem, hp1', ht0', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8]
-      ac_rfl
-    · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
-      simp only [tMem, qMem, hp1', ht0', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8,
-        h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, l1, l2, l6, l7, l8, l9]
-      ac_rfl
-  · have hp1' : s.pc.toNat = 1 := by rw [hp1]; rfl
-    have ht1' : s.tc.toNat = 1 := by rw [ht1]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
-      u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆ u32PadTail s.qm qm.length ⋆
-      arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ u32PadTail s.bx bx.length ⋆
-      u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
-      region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
-        (align8 vqSkip.length - vqSkip.length), ?_, ?_⟩
-    · simp only [tMem, qMem, hp1', ht1', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8]
-      ac_rfl
-    · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
-        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
-      simp only [tMem, qMem, hp1', ht1', show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu32, hu8,
-        h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, l1, l2, l6, l7, l8, l9]
+  · intro s' pool' qm' qs' ql' qh' bx' vqOff' vq' vqSkip'
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 l1 l2 _ _ _ l6 l7 l8 l9
+    rcases bv32_lt2_cases hpc with hp | hp <;> rcases bv32_lt2_cases htc with ht | ht <;>
+      simp only [tMem, qMem, otherTm, otherTs, otherTl, otherTh, otherPool, hp, ht,
+        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.sub_zero, Nat.sub_self,
+        show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold, arrayPad_u8_tail,
+        h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+        l1, l2, l6, l7, l8, l9] <;>
       ac_rfl
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

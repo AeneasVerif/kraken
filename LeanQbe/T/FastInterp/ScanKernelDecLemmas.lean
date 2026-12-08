@@ -1835,7 +1835,7 @@ private theorem scanU8SkipWsCore_step_ws {pEnd : UInt64} {mem : ByteArray}
     let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
     scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1 =
       scanU8SkipWsCore pEnd mem hsz hend (p + 1) c (p + 1) := by
-  dsimp only; conv => lhs; unfold scanU8SkipWsCore
+  dsimp only; conv => lhs; rw [scanU8SkipWsCore_eq_unfold]
   simp only [hlt, ↓reduceDIte, hws, ↓reduceIte]
 
 private theorem scanU8SkipWsCore_step_stop {pEnd : UInt64} {mem : ByteArray}
@@ -1844,14 +1844,14 @@ private theorem scanU8SkipWsCore_step_stop {pEnd : UInt64} {mem : ByteArray}
     (hws : isAsciiWs (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)) = false) :
     let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
     scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1 = (false, p, c, p + 1) := by
-  dsimp only; conv => lhs; unfold scanU8SkipWsCore
+  dsimp only; conv => lhs; rw [scanU8SkipWsCore_eq_unfold]
   simp only [hlt, ↓reduceDIte, hws, Bool.false_eq_true, ↓reduceIte]
 
 private theorem scanU8SkipWsCore_done {pEnd : UInt64} {mem : ByteArray}
     {hsz : mem.size < USize.size} {hend : pEnd.toNat ≤ mem.size}
     {p lastC lastP1 : UInt64} (hnlt : ¬ (p < pEnd)) :
     scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1 = (true, p, lastC, lastP1) := by
-  conv => lhs; unfold scanU8SkipWsCore
+  conv => lhs; rw [scanU8SkipWsCore_eq_unfold]
   simp only [hnlt, ↓reduceDIte]
 
 private theorem scanU8SkipWsCore_congr_init {pEnd : UInt64} {mem : ByteArray}
@@ -1859,8 +1859,8 @@ private theorem scanU8SkipWsCore_congr_init {pEnd : UInt64} {mem : ByteArray}
     {p c1 p1 c2 p2 : UInt64} (hlt : p < pEnd) :
     scanU8SkipWsCore pEnd mem hsz hend p c1 p1 =
       scanU8SkipWsCore pEnd mem hsz hend p c2 p2 := by
-  conv => lhs; unfold scanU8SkipWsCore
-  conv => rhs; unfold scanU8SkipWsCore
+  conv => lhs; rw [scanU8SkipWsCore_eq_unfold]
+  conv => rhs; rw [scanU8SkipWsCore_eq_unfold]
   simp only [hlt, ↓reduceDIte]
 
 /-- Soundness of `checkScanU8WsRotAt` + `execScanU8WsRotHi` (`<= std3`). -/
@@ -1933,8 +1933,8 @@ public theorem checkScanU8WsRotAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
         have husz : USize.size ≤ 2 ^ 64 := USize.size_le
         have hszNat : mem.size.toUInt64.toNat = mem.size := by
           rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-        simp only [checkScanU8WsRotBounds, hsz, ↓reduceDIte, Bool.and_eq_true,
-          decide_eq_true_eq] at hBdsChk
+        simp only [checkScanU8WsRotBounds, hsz, scanMemU64Size_eq_toUInt64 hsz, ↓reduceDIte,
+          Bool.and_eq_true, decide_eq_true_eq] at hBdsChk
         exact ⟨hBdsChk.1, by have : (Frame.get hi sEnd hOkEnd hhi).toNat ≤
           mem.size.toUInt64.toNat := hBdsChk.2; omega⟩
       have hend : (getSlotD hi sEnd).toNat ≤ mem.size := by

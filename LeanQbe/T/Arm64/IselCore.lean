@@ -439,11 +439,10 @@ def armUnscaledAddr? (scale : Nat) (addr : AddrExpr) : Option UnscaledAddrExpr :
     else none
   | _ => none
 
-/-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` using at most `.X16`. -/
+/-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` as a single hardware indexed
+addressing mode (`disp == 0` and `armMemExtendAmount scale sc` is `some`, zero `.X16`). -/
 def armAddrIdxValid (scale : Nat) (sc : AddrScale) (disp : Int64) : Bool :=
-  (disp != 0 && armFitsScaledOff scale disp) ||
-  ((armMemExtendAmount scale sc).isSome &&
-    (disp == 0 || (armImm12? disp.toBitVec).isSome || (armImm12? (-disp.toBitVec)).isSome))
+  disp == 0 && (armMemExtendAmount scale sc).isSome
 
 /-- Parametric `[rb, ri, lsl/uxtw #sh, #disp]` lowering with `(scr, sa)` caching (`Instr`). -/
 def armSetupIdxDispAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))

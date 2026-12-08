@@ -705,39 +705,43 @@ public theorem sa_checkSuccMap_eq_descr (fns : Array FnInfo) (ns : Nat) (ins : I
 
 public theorem saDescrSlotWf_of_wf {fns : Array FnInfo} {fn : FnInfo} {ins : Instr}
     (h : ins.wf fns fn = true) : saDescrSlotWf fns fn ins.sem = true := by
-  cases ins <;> simp only [Instr.wf, Instr.sem, saDescrSlotWf, Bool.and_eq_true] at h ⊢
+  cases ins <;> dsimp only [Instr.wf, Instr.sem, saDescrSlotWf] at h ⊢
   case call fnIdx _ _ => cases hg : fns[fnIdx.toNat]? <;> simp_all
   all_goals try simp_all
 
 public theorem saDescrIsDefSlot_def1 {fns : Array FnInfo} {v : Nat} {d : Descr} {sd0 : Slot}
     (h0 : saDescrDef0? d = some sd0) (h1 : saDescrDef1? d = none) (hne : v ≠ sd0.toNat) :
     saDescrIsDefSlot fns v d = false := by
-  cases d <;> simp_all [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot, beq_false_of_ne hne]
+  cases d <;> dsimp only [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot] at h0 h1 ⊢ <;>
+    simp_all [beq_false_of_ne hne]
 
 public theorem saDescrIsDefSlot_def2 {fns : Array FnInfo} {v : Nat} {d : Descr} {sd0 sd1 : Slot}
     (h0 : saDescrDef0? d = some sd0) (h1 : saDescrDef1? d = some sd1)
     (h0' : v ≠ sd0.toNat) (h1' : v ≠ sd1.toNat) : saDescrIsDefSlot fns v d = false := by
-  cases d <;> simp_all [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot,
-    beq_false_of_ne h0', beq_false_of_ne h1']
+  cases d <;> dsimp only [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot] at h0 h1 ⊢ <;>
+    simp_all [beq_false_of_ne h0', beq_false_of_ne h1']
 
 public theorem saDescrNoDef_props {fns : Array FnInfo} {d : Descr}
     (h0 : saDescrDef0? d = none) (hnc : ∀ f a r, d ≠ .call f a r) :
     saDescrDef1? d = none ∧ ∀ v, saDescrIsDefSlot fns v d = false := by
   cases d with
   | call f a r => exact absurd rfl (hnc f a r)
-  | _ => simp_all [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot]
+  | _ =>
+    dsimp only [saDescrDef0?, saDescrDef1?, saDescrIsDefSlot] at h0 ⊢
+    simp_all
 
 public theorem saDescrSuccs_fall {e n k : Nat} {d : Descr}
     (hnt : saDescrIsTerm d = false) (hk1 : k + 1 < n) : k + 1 ∈ saDescrSuccs e n k d := by
   cases d with
-  | br c _ => cases c <;> simp_all [saDescrIsTerm, saDescrSuccs]
-  | _ => simp_all [saDescrIsTerm, saDescrSuccs]
+  | br c _ => cases c <;> (dsimp only [saDescrIsTerm, saDescrSuccs] at hnt ⊢; simp_all)
+  | _ => dsimp only [saDescrIsTerm, saDescrSuccs] at hnt ⊢; simp_all
 
 public theorem saDescrSuccs_tgt {e n k : Nat} {d : Descr} {tgt : UInt32}
     (ht : saDescrTgt? d = some tgt) : tgt.toNat - e ∈ saDescrSuccs e n k d := by
   cases d with
-  | br c _ => cases c <;> simp_all [saDescrTgt?, saDescrSuccs] <;> split <;> simp
-  | _ => simp_all [saDescrTgt?, saDescrSuccs] <;> split <;> simp
+  | br c _ =>
+    cases c <;> (dsimp only [saDescrTgt?, saDescrSuccs] at ht ⊢; simp_all) <;> split <;> simp
+  | _ => (dsimp only [saDescrTgt?, saDescrSuccs] at ht ⊢; simp_all) <;> split <;> simp
 
 public theorem sa_isCopyInstr_spec {fns : Array FnInfo} {fn : FnInfo} {ins : Instr} {d a : Slot}
     (h : isCopyInstr ins = some (d, a)) :
@@ -745,7 +749,7 @@ public theorem sa_isCopyInstr_spec {fns : Array FnInfo} {fn : FnInfo} {ins : Ins
     (∀ p, forEachUse fns fn ins p = p a.toNat) ∧
     (∀ e n k, instrSuccs e n k ins = if k + 1 < n then [k + 1] else []) ∧
     (ins.wf fns fn = (d.toNat < fn.numSlots.toNat && a.toNat < fn.numSlots.toNat)) := by
-  cases ins <;> simp only [isCopyInstr] at h <;> try cases h
+  cases ins <;> dsimp only [isCopyInstr] at h <;> try cases h
   · exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl, rfl⟩
   · exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl, rfl⟩
 

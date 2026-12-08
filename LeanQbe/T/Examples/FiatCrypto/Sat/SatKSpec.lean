@@ -282,12 +282,12 @@ theorem prodPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace
   split
   · exact hk _ _
   · split
-    · simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-        Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+    · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
+      simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte]
       exact ⟨trivial, trivial, hk _ _⟩
     · split
-      · simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-          Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+      · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
+        simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte]
         exact ⟨trivial, trivial, hk _ _⟩
       · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
         exact ⟨rfl, hk _ _⟩

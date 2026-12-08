@@ -703,10 +703,11 @@ memory contents! Contains zero `.branch` events and zero `.call` events. -/
   roundLeak blkP 11 15 5 0 1 9 8 6 14 10 2 12 3 4 7 13 ++
   finalizeLeak out cvP
 
-/-- Predicate: a leakage event is purely a memory load or store (never a branch or call). -/
+/-- Predicate: a leakage event is purely a memory load or store
+(never a prefetch, branch, call, or exit). -/
 @[expose] public def LeakEvent.isMemOnly : LeakEvent → Bool
   | .load _ _ | .store _ _ => true
-  | .branch _ | .call _ => false
+  | .prefetch _ | .branch _ | .call _ | .exit _ => false
 
 private theorem roundLeak_memOnly (blkP : BitVec 64)
     (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 : Nat) :

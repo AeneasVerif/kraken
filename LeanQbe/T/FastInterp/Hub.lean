@@ -20,6 +20,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.EnvRelLemmas
+public import LeanQbe.T.FastInterp.ExecAdapter
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.Fuse
@@ -81,6 +82,7 @@ public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
+public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas

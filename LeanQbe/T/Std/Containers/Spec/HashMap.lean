@@ -742,224 +742,123 @@ theorem countUsed_set_same (slots : List C0MapSlot) {i : Nat} (hi : i < slots.le
   simp only [↓reduceIte] at h
   unfold countUsed; omega
 
-theorem SlotsModelWf_insert_empty {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
-    (hwf : SlotsModelWf slots len used cap mdl) {k v : BitVec 64} {s : Nat}
-    (hs : s < cap)
-    (hnone : mdl k = none)
-    (hempty : (slots.getD (probeIdx cap k s) default).state = mapEmpty)
-    (hno : ∀ t, t < s → (slots.getD (probeIdx cap k t) default).state ≠ mapEmpty) :
-    SlotsModelWf (slots.set (probeIdx cap k s) { key := k, val := v, state := mapOcc })
-      (len + 1) (used + 1) cap (mapPutModel mdl k v) := by
-  rcases hwf with ⟨hlen_s, hst, hlen_occ, hused_ne, hinj, hbk, hfw⟩
+private theorem SlotsModelWf_set_put {slots : List C0MapSlot} {len used cap len' used' : Nat}
+    {mdl : MapModel} (hwf : SlotsModelWf slots len used cap mdl)
+    {k v : BitVec 64} {s idx : Nat} (hs : s < cap) (hidx : idx = probeIdx cap k s)
+    (hlen' : len' = countOcc (slots.set idx { key := k, val := v, state := mapOcc }))
+    (hused' : used' = countUsed (slots.set idx { key := k, val := v, state := mapOcc }))
+    (hnone_or : mdl k = none ∨ (slots.getD idx default).state = mapOcc)
+    (hcur : (slots.getD idx default).state = mapOcc → (slots.getD idx default).key = k)
+    (hno_empty : ∀ t, t < s → (slots.getD (probeIdx cap k t) default).state ≠ mapEmpty) :
+    SlotsModelWf (slots.set idx { key := k, val := v, state := mapOcc })
+      len' used' cap (mapPutModel mdl k v) := by
+  rcases hwf with ⟨hlen_s, hst, _, _, hinj, hbk, hfw⟩
   have hpos : 0 < cap := Nat.lt_of_le_of_lt (Nat.zero_le _) hs
-  let idx := probeIdx cap k s
-  have hidx_lt : idx < cap := probeIdx_lt hpos k s
+  have hidx_lt : idx < cap := hidx ▸ probeIdx_lt hpos k s
   have hidx_len : idx < slots.length := by omega
-  let ns : C0MapSlot := { key := k, val := v, state := mapOcc }
-  refine ⟨by simp [hlen_s], ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hkey_ne : ∀ j, j < cap → j ≠ idx → (slots.getD j default).state = mapOcc →
+      (slots.getD j default).key ≠ k := by
+    intro j hj hne hjocc hkeq
+    rcases hnone_or with hnone | hiocc
+    · have hbad := hbk j hj hjocc; rw [hkeq, hnone] at hbad; cases hbad
+    · exact hinj j idx hj hidx_lt hne hjocc hiocc (hkeq.trans (hcur hiocc).symm)
+  refine ⟨by simp [hlen_s], ?_, hlen', hused', ?_, ?_, ?_⟩
   · intro i hi
     by_cases heq : i = idx
     · subst heq; rw [getD_set_eq _ hidx_len]; exact Or.inr (Or.inl rfl)
     · rw [getD_set_ne _ heq]; exact hst i hi
-  · rw [countOcc_set_inc slots hidx_len ns (by rw [hempty]; decide) rfl, hlen_occ]
-  · rw [countUsed_set_inc slots hidx_len ns hempty (by simp [ns, mapOcc, mapEmpty]), hused_ne]
-  · intro i j hi hj hij hiocc hjocc
-    by_cases hi_eq : i = idx
-    · subst hi_eq
-      rw [getD_set_eq _ hidx_len] at hiocc ⊢
-      rw [getD_set_ne _ hij.symm] at hjocc ⊢
-      intro hkeq
-      have hbad := hbk j hj hjocc
-      rw [← hkeq] at hbad
-      rw [hnone] at hbad; cases hbad
-    · by_cases hj_eq : j = idx
-      · subst hj_eq
-        rw [getD_set_ne _ hi_eq] at hiocc ⊢
-        rw [getD_set_eq _ hidx_len] at hjocc ⊢
-        intro hkeq
-        have hbad := hbk i hi hiocc
-        rw [hkeq] at hbad
-        rw [hnone] at hbad; cases hbad
-      · rw [getD_set_ne _ hi_eq] at hiocc ⊢
-        rw [getD_set_ne _ hj_eq] at hjocc ⊢
-        exact hinj i j hi hj hij hiocc hjocc
-  · intro i hi hiocc
-    by_cases heq : i = idx
-    · subst heq; rw [getD_set_eq _ hidx_len]; simp [mapPutModel]
-    · rw [getD_set_ne _ heq] at hiocc ⊢
-      have hk_ne : (slots.getD i default).key ≠ k := fun hkeq => by
-        have hbad := hbk i hi hiocc
-        rw [hkeq, hnone] at hbad; cases hbad
-      simp only [mapPutModel, ite_eq_right hk_ne]
-      exact hbk i hi hiocc
-  · intro k' v' hkv
-    by_cases heq_k : k' = k
-    · subst heq_k
-      simp only [mapPutModel, ↓reduceIte, Option.some.injEq] at hkv
-      subst hkv
-      refine ⟨s, hs, ?_, ?_, ?_, ?_⟩
-      · rw [getD_set_eq _ hidx_len]
-      · rw [getD_set_eq _ hidx_len]
-      · rw [getD_set_eq _ hidx_len]
-      · intro t ht
-        have hne_pt : probeIdx cap k' t ≠ idx := fun peq =>
-          absurd (probeIdx_inj hpos k' (by omega) hs peq) (by omega)
-        rw [getD_set_ne _ hne_pt]
-        exact hno t ht
-    · simp only [mapPutModel, heq_k, ↓reduceIte] at hkv
-      obtain ⟨s0, hs0, hocc0, hkey0, hval0, hne0⟩ := hfw k' v' hkv
-      have hne_s0 : probeIdx cap k' s0 ≠ idx := fun peq => by
-        rw [peq, hempty] at hocc0; exact absurd hocc0 (by decide)
-      refine ⟨s0, hs0, ?_, ?_, ?_, ?_⟩
-      · rw [getD_set_ne _ hne_s0]; exact hocc0
-      · rw [getD_set_ne _ hne_s0]; exact hkey0
-      · rw [getD_set_ne _ hne_s0]; exact hval0
-      · intro t ht
-        by_cases hteq : probeIdx cap k' t = idx
-        · rw [hteq, getD_set_eq _ hidx_len]; simp [mapOcc, mapEmpty]
-        · rw [getD_set_ne _ hteq]; exact hne0 t ht
-
-theorem SlotsModelWf_update_occ {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
-    (hwf : SlotsModelWf slots len used cap mdl) {k v : BitVec 64} {i : Nat}
-    (hi : i < cap)
-    (hocc : (slots.getD i default).state = mapOcc)
-    (hkey : (slots.getD i default).key = k) :
-    SlotsModelWf (slots.set i { key := k, val := v, state := mapOcc })
-      len used cap (mapPutModel mdl k v) := by
-  rcases hwf with ⟨hlen_s, hst, hlen_occ, hused_ne, hinj, hbk, hfw⟩
-  have hi_len : i < slots.length := by omega
-  let ns : C0MapSlot := { key := k, val := v, state := mapOcc }
-  refine ⟨by simp [hlen_s], ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro j hj
-    by_cases heq : j = i
-    · subst heq; rw [getD_set_eq _ hi_len]; exact Or.inr (Or.inl rfl)
-    · rw [getD_set_ne _ heq]; exact hst j hj
-  · rw [countOcc_set_same slots hi_len ns hocc rfl, hlen_occ]
-  · rw [countUsed_set_same slots hi_len ns (by rw [hocc]; decide) (by simp [ns, mapOcc, mapEmpty]),
-      hused_ne]
   · intro a b ha hb hab haocc hbocc
-    by_cases ha_eq : a = i
-    · subst ha_eq; rw [getD_set_eq _ hi_len] at haocc ⊢
+    by_cases ha_eq : a = idx
+    · subst ha_eq; rw [getD_set_eq _ hidx_len] at haocc ⊢
       rw [getD_set_ne _ hab.symm] at hbocc ⊢
-      rw [← hkey]; exact hinj a b ha hb hab hocc hbocc
-    · by_cases hb_eq : b = i
+      exact (hkey_ne b hb hab.symm hbocc).symm
+    · by_cases hb_eq : b = idx
       · subst hb_eq; rw [getD_set_ne _ ha_eq] at haocc ⊢
-        rw [getD_set_eq _ hi_len] at hbocc ⊢
-        rw [← hkey]; exact hinj a b ha hb hab haocc hocc
+        rw [getD_set_eq _ hidx_len] at hbocc ⊢
+        exact hkey_ne a ha ha_eq haocc
       · rw [getD_set_ne _ ha_eq] at haocc ⊢; rw [getD_set_ne _ hb_eq] at hbocc ⊢
         exact hinj a b ha hb hab haocc hbocc
   · intro j hj hjocc
-    by_cases heq : j = i
-    · subst heq; rw [getD_set_eq _ hi_len]; simp [mapPutModel]
+    by_cases heq : j = idx
+    · subst heq; rw [getD_set_eq _ hidx_len]; simp [mapPutModel]
     · rw [getD_set_ne _ heq] at hjocc ⊢
-      have hne_k : (slots.getD j default).key ≠ k := by
-        rw [← hkey]; exact hinj j i hj hi heq hjocc hocc
-      simp only [mapPutModel, ite_eq_right hne_k]
+      simp only [mapPutModel, ite_eq_right (hkey_ne j hj heq hjocc)]
       exact hbk j hj hjocc
   · intro k' v' hkv
     by_cases heq_k : k' = k
     · subst heq_k
       simp only [mapPutModel, ↓reduceIte, Option.some.injEq] at hkv
       subst hkv
-      have hmdl_old := hbk i hi hocc
-      rw [hkey] at hmdl_old
-      obtain ⟨s0, hs0, hocc0, hkey0, _, hne0⟩ := hfw k' _ hmdl_old
-      have hidx_eq : probeIdx cap k' s0 = i := by
-        by_cases heq_i : probeIdx cap k' s0 = i
-        · exact heq_i
-        · exact False.elim
-            (hinj _ i (probeIdx_lt (by omega) k' s0) hi heq_i hocc0 hocc (hkey0.trans hkey.symm))
-      refine ⟨s0, hs0, ?_, ?_, ?_, ?_⟩
-      · rw [hidx_eq, getD_set_eq _ hi_len]
-      · rw [hidx_eq, getD_set_eq _ hi_len]
-      · rw [hidx_eq, getD_set_eq _ hi_len]
+      refine ⟨s, hs, ?_, ?_, ?_, ?_⟩
+      · rw [← hidx, getD_set_eq _ hidx_len]
+      · rw [← hidx, getD_set_eq _ hidx_len]
+      · rw [← hidx, getD_set_eq _ hidx_len]
       · intro t ht
-        have hne_pt : probeIdx cap k' t ≠ i := fun peq =>
-          absurd (probeIdx_inj (by omega) k' (by omega) hs0 (peq.trans hidx_eq.symm)) (by omega)
-        rw [getD_set_ne _ hne_pt]; exact hne0 t ht
+        have hne_pt : probeIdx cap k' t ≠ idx := fun peq =>
+          absurd (probeIdx_inj hpos k' (by omega) hs (peq.trans hidx)) (by omega)
+        rw [getD_set_ne _ hne_pt]; exact hno_empty t ht
     · simp only [mapPutModel, heq_k, ↓reduceIte] at hkv
       obtain ⟨s0, hs0, hocc0, hkey0, hval0, hne0⟩ := hfw k' v' hkv
-      have hne_i : probeIdx cap k' s0 ≠ i := fun peq => by
-        rw [peq, hkey] at hkey0; exact heq_k hkey0.symm
+      have hne_idx : probeIdx cap k' s0 ≠ idx := fun peq =>
+        heq_k ((peq ▸ hkey0).symm.trans (hcur (peq ▸ hocc0)))
       refine ⟨s0, hs0, ?_, ?_, ?_, ?_⟩
-      · rw [getD_set_ne _ hne_i]; exact hocc0
-      · rw [getD_set_ne _ hne_i]; exact hkey0
-      · rw [getD_set_ne _ hne_i]; exact hval0
+      · rw [getD_set_ne _ hne_idx]; exact hocc0
+      · rw [getD_set_ne _ hne_idx]; exact hkey0
+      · rw [getD_set_ne _ hne_idx]; exact hval0
       · intro t ht
-        by_cases hteq : probeIdx cap k' t = i
-        · rw [hteq, getD_set_eq _ hi_len]; simp [mapOcc, mapEmpty]
+        by_cases hteq : probeIdx cap k' t = idx
+        · rw [hteq, getD_set_eq _ hidx_len]; simp [mapOcc, mapEmpty]
         · rw [getD_set_ne _ hteq]; exact hne0 t ht
+
+theorem SlotsModelWf_insert_empty {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
+    (hwf : SlotsModelWf slots len used cap mdl) {k v : BitVec 64} {s : Nat}
+    (hs : s < cap) (hnone : mdl k = none)
+    (hempty : (slots.getD (probeIdx cap k s) default).state = mapEmpty)
+    (hno : ∀ t, t < s → (slots.getD (probeIdx cap k t) default).state ≠ mapEmpty) :
+    SlotsModelWf (slots.set (probeIdx cap k s) { key := k, val := v, state := mapOcc })
+      (len + 1) (used + 1) cap (mapPutModel mdl k v) := by
+  have hpos : 0 < cap := Nat.lt_of_le_of_lt (Nat.zero_le _) hs
+  have hlen : probeIdx cap k s < slots.length := by rw [hwf.1]; exact probeIdx_lt hpos k s
+  exact SlotsModelWf_set_put hwf hs rfl
+    (by rw [countOcc_set_inc slots hlen _ (by rw [hempty]; decide) rfl, hwf.2.2.1])
+    (by rw [countUsed_set_inc slots hlen _ hempty (by simp [mapOcc, mapEmpty]), hwf.2.2.2.1])
+    (Or.inl hnone) (fun h => absurd h (by rw [hempty]; decide)) hno
+
+theorem SlotsModelWf_update_occ {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
+    (hwf : SlotsModelWf slots len used cap mdl) {k v : BitVec 64} {i : Nat}
+    (hi : i < cap) (hocc : (slots.getD i default).state = mapOcc)
+    (hkey : (slots.getD i default).key = k) :
+    SlotsModelWf (slots.set i { key := k, val := v, state := mapOcc })
+      len used cap (mapPutModel mdl k v) := by
+  have hlen : i < slots.length := by rw [hwf.1]; exact hi
+  have hmdl := hwf.2.2.2.2.2.1 i hi hocc
+  rw [hkey] at hmdl
+  obtain ⟨s0, hs0, hocc0, hkey0, _, hne0⟩ := hwf.2.2.2.2.2.2 k _ hmdl
+  have heq : probeIdx cap k s0 = i := by
+    by_cases heq : probeIdx cap k s0 = i
+    · exact heq
+    · exact False.elim
+        (hwf.2.2.2.2.1 _ i (probeIdx_lt (by omega) k s0) hi heq hocc0 hocc (hkey0.trans hkey.symm))
+  exact SlotsModelWf_set_put hwf hs0 heq.symm
+    (by rw [countOcc_set_same slots hlen _ hocc rfl, hwf.2.2.1])
+    (by rw [countUsed_set_same slots hlen _ (by rw [hocc]; decide) (by simp [mapOcc, mapEmpty]),
+      hwf.2.2.2.1])
+    (Or.inr hocc) (fun _ => hkey) hne0
 
 theorem SlotsModelWf_insert_tomb {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
     (hwf : SlotsModelWf slots len used cap mdl) {k v : BitVec 64} {st : Nat}
-    (hst_lt : st < cap)
-    (hnone : mdl k = none)
+    (hst_lt : st < cap) (hnone : mdl k = none)
     (htomb : (slots.getD (probeIdx cap k st) default).state = mapTomb)
     (hno_empty : ∀ t, t < st → (slots.getD (probeIdx cap k t) default).state ≠ mapEmpty) :
     SlotsModelWf (slots.set (probeIdx cap k st) { key := k, val := v, state := mapOcc })
       (len + 1) used cap (mapPutModel mdl k v) := by
-  rcases hwf with ⟨hlen_s, hst, hlen_occ, hused_ne, hinj, hbk, hfw⟩
   have hpos : 0 < cap := Nat.lt_of_le_of_lt (Nat.zero_le _) hst_lt
-  let ft := probeIdx cap k st
-  have hft_lt : ft < cap := probeIdx_lt hpos k st
-  have hft_len : ft < slots.length := by omega
-  let ns : C0MapSlot := { key := k, val := v, state := mapOcc }
-  refine ⟨by simp [hlen_s], ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i hi
-    by_cases heq : i = ft
-    · subst heq; rw [getD_set_eq _ hft_len]; exact Or.inr (Or.inl rfl)
-    · rw [getD_set_ne _ heq]; exact hst i hi
-  · rw [countOcc_set_inc slots hft_len ns (by rw [htomb]; decide) rfl, hlen_occ]
-  · rw [countUsed_set_same slots hft_len ns (by rw [htomb]; decide)
-        (by simp [ns, mapOcc, mapEmpty]), hused_ne]
-  · intro a b ha hb hab haocc hbocc
-    by_cases ha_eq : a = ft
-    · subst ha_eq; rw [getD_set_eq _ hft_len] at haocc ⊢
-      rw [getD_set_ne _ hab.symm] at hbocc ⊢
-      intro hkeq
-      have hbad := hbk b hb hbocc
-      rw [← hkeq, hnone] at hbad; cases hbad
-    · by_cases hb_eq : b = ft
-      · subst hb_eq; rw [getD_set_ne _ ha_eq] at haocc ⊢
-        rw [getD_set_eq _ hft_len] at hbocc ⊢
-        intro hkeq
-        have hbad := hbk a ha haocc
-        rw [hkeq, hnone] at hbad; cases hbad
-      · rw [getD_set_ne _ ha_eq] at haocc ⊢; rw [getD_set_ne _ hb_eq] at hbocc ⊢
-        exact hinj a b ha hb hab haocc hbocc
-  · intro i hi hiocc
-    by_cases heq : i = ft
-    · subst heq; rw [getD_set_eq _ hft_len]; simp [mapPutModel]
-    · rw [getD_set_ne _ heq] at hiocc ⊢
-      have hk_ne : (slots.getD i default).key ≠ k := fun hkeq => by
-        have hbad := hbk i hi hiocc; rw [hkeq, hnone] at hbad; cases hbad
-      simp only [mapPutModel, ite_eq_right hk_ne]
-      exact hbk i hi hiocc
-  · intro k' v' hkv
-    by_cases heq_k : k' = k
-    · subst heq_k
-      simp only [mapPutModel, ↓reduceIte, Option.some.injEq] at hkv
-      subst hkv
-      refine ⟨st, hst_lt, ?_, ?_, ?_, ?_⟩
-      · rw [getD_set_eq _ hft_len]
-      · rw [getD_set_eq _ hft_len]
-      · rw [getD_set_eq _ hft_len]
-      · intro t ht
-        have hne_pt : probeIdx cap k' t ≠ ft := fun peq =>
-          absurd (probeIdx_inj hpos k' (by omega) hst_lt peq) (by omega)
-        rw [getD_set_ne _ hne_pt]; exact hno_empty t ht
-    · simp only [mapPutModel, heq_k, ↓reduceIte] at hkv
-      obtain ⟨s0, hs0, hocc0, hkey0, hval0, hne0⟩ := hfw k' v' hkv
-      have hne_ft : probeIdx cap k' s0 ≠ ft := fun peq => by
-        rw [peq, htomb] at hocc0; exact absurd hocc0 (by decide)
-      refine ⟨s0, hs0, ?_, ?_, ?_, ?_⟩
-      · rw [getD_set_ne _ hne_ft]; exact hocc0
-      · rw [getD_set_ne _ hne_ft]; exact hkey0
-      · rw [getD_set_ne _ hne_ft]; exact hval0
-      · intro t ht
-        by_cases hteq : probeIdx cap k' t = ft
-        · rw [hteq, getD_set_eq _ hft_len]; simp [mapOcc, mapEmpty]
-        · rw [getD_set_ne _ hteq]; exact hne0 t ht
+  have hlen : probeIdx cap k st < slots.length := by rw [hwf.1]; exact probeIdx_lt hpos k st
+  exact SlotsModelWf_set_put hwf hst_lt rfl
+    (by rw [countOcc_set_inc slots hlen _ (by rw [htomb]; decide) rfl, hwf.2.2.1])
+    (by rw [countUsed_set_same slots hlen _ (by rw [htomb]; decide) (by simp [mapOcc, mapEmpty]),
+      hwf.2.2.2.1])
+    (Or.inl hnone) (fun h => absurd h (by rw [htomb]; decide)) hno_empty
 
 theorem SlotsModelWf_del_occ {slots : List C0MapSlot} {len used cap : Nat} {mdl : MapModel}
     (hwf : SlotsModelWf slots len used cap mdl) {k : BitVec 64} {i : Nat}

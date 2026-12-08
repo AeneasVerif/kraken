@@ -366,9 +366,10 @@ def addWordAtK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     ⟨k⟩
   }
 
-/-- `chacha20_block(out64, key32, ctr, nonce12)`: RFC 8439 §2.3 64-byte keystream block. -/
-def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
-  tqbe(%out64:l, %key32:l, %ctr:w, %nonce12:l) -> () {
+/-- Setup phase of `chacha20_block`: stores constants, 8 key words, `ctr`, and 3 nonce words. -/
+def chacha20BlockSetupK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (out64 key32 : V i64) (ctr : V i32) (nonce12 : V i64) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
     store (0x61707865:w), %out64
     %p1:l = add %out64, 4
     store (0x3320646e:w), %p1
@@ -401,7 +402,13 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
     store %n1, %p14
     %p15:l = add %out64, 60
     store %n2, %p15
+    ⟨k⟩
+  }
 
+/-- 20-round (10 double-round) ChaCha20 core loop over `out64[0..64)`. -/
+def chacha20BlockRoundsK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (out64 : V i64) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
     loop @lp(%cnt:w = 10) -> @done() {
       call $chacha_qr_mem(%out64, (0:l),  (16:l), (32:l), (48:l))
       call $chacha_qr_mem(%out64, (4:l),  (20:l), (36:l), (52:l))
@@ -415,7 +422,13 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
       %more:b = cnew %cnt1, 0
       jnz %more, continue @lp(%cnt1), break @done()
     }
+    ⟨k⟩
+  }
 
+/-- Feedforward phase of `chacha20_block`: adds initial state words back into `out64[0..64)`. -/
+def chacha20BlockFeedforwardK {V : Ty → Type} {L : List Ty → Type}
+    (out64 key32 : V i64) (ctr : V i32) (nonce12 : V i64) : Expr V L [] :=
+  tqbe {
     %c0:w = copy 0x61707865
     %c1:w = copy 0x3320646e
     %c2:w = copy 0x79622d32
@@ -450,7 +463,58 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
     ret
   }
 
+/-- `chacha20_block(out64, key32, ctr, nonce12)`: RFC 8439 §2.3 64-byte keystream block. -/
+def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
+  tqbe(%out64:l, %key32:l, %ctr:w, %nonce12:l) -> () {
+    use chacha20BlockSetupK(%out64, %key32, %ctr, %nonce12)
+    use chacha20BlockRoundsK(%out64)
+    ⟨chacha20BlockFeedforwardK out64 key32 ctr nonce12⟩
+  }
+
 def chacha20BlockFn : Fn := ⟨"chacha20_block", [i64, i64, i32, i64], [], chacha20BlockBody⟩
+
+/-- Scalar `< 64`-byte tail XOR helper for `chacha20_xor_core`. -/
+def chacha20XorTailK {V : Ty → Type} {L : List Ty → Type}
+    (rop rip rlen : V i64) (rctr : V i32) (ks64 kn44 nonce12 : V i64) : Expr V L [] :=
+  tqbe {
+    %has_rem:b = cnel %rlen, 0
+    jnz %has_rem, {
+      call $chacha20_block(%ks64, %kn44, %rctr, %nonce12)
+      loop @tlp(%i:l = 0) -> @tdone() {
+        %pi:l = add %rip, %i
+        %pk:l = add %ks64, %i
+        %po:l = add %rop, %i
+        %bi:i8 = load %pi
+        %ki:i8 = load %pk
+        %xi:i8 = xor %bi, %ki
+        store %xi, %po
+        %i1:l = add %i, 1
+        %more_t:b = cultl %i1, %rlen
+        jnz %more_t, continue @tlp(%i1), break @tdone()
+      }
+      ret
+    }, { ret }
+  }
+
+/-- Single 64-byte block (`8 × i64`) XOR helper for `chacha20_xor_core`. -/
+def chacha20XorBlock64K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (cop ks64 cip kn44 nonce12 : V i64) (cctr : V i32) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
+    call $chacha20_block(%ks64, %kn44, %cctr, %nonce12)
+    loop @wlp(%j:l = 0) -> @wdone() {
+      %wip:l = add %cip, %j
+      %wkp:l = add %ks64, %j
+      %wop:l = add %cop, %j
+      %wv:l = load %wip
+      %wk:l = load %wkp
+      %wx:l = xor %wv, %wk
+      store %wx, %wop
+      %j1:l = add %j, 8
+      %wmore:b = cultl %j1, 64
+      jnz %wmore, continue @wlp(%j1), break @wdone()
+    }
+    ⟨k⟩
+  }
 
 /-- `chacha20_xor_core(out, ks64, inp, len, kn44, ctr0)`: RFC 8439 §2.4 stream XOR using
 `kn44[0..32)` as `key32`, `kn44[32..44)` as `nonce12`, `8 × i64` word loop for full 64-byte
@@ -459,41 +523,13 @@ def chacha20XorCoreBody : Func [i64, i64, i64, i64, i64, i32] [] :=
   tqbe(%out:l, %ks64:l, %inp:l, %len:l, %kn44:l, %ctr0:w) -> () {
     %nonce12:l = add %kn44, 32
     @tail(%rop:l, %rip:l, %rlen:l, %rctr:w) {
-      %has_rem:b = cnel %rlen, 0
-      jnz %has_rem, {
-        call $chacha20_block(%ks64, %kn44, %rctr, %nonce12)
-        loop @tlp(%i:l = 0) -> @tdone() {
-          %pi:l = add %rip, %i
-          %pk:l = add %ks64, %i
-          %po:l = add %rop, %i
-          %bi:i8 = load %pi
-          %ki:i8 = load %pk
-          %xi:i8 = xor %bi, %ki
-          store %xi, %po
-          %i1:l = add %i, 1
-          %more_t:b = cultl %i1, %rlen
-          jnz %more_t, continue @tlp(%i1), break @tdone()
-        }
-        ret
-      }, { ret }
+      ⟨chacha20XorTailK rop rip rlen rctr ks64 kn44 nonce12⟩
     }
     %has64:b = culel 64, %len
     jnz %has64, {
       loop @blp(%cop:l = %out, %cip:l = %inp, %clen:l = %len, %cctr:w = %ctr0)
           -> @bdone(%nop:l, %nip:l, %nlen:l, %nctr:w) {
-        call $chacha20_block(%ks64, %kn44, %cctr, %nonce12)
-        loop @wlp(%j:l = 0) -> @wdone() {
-          %wip:l = add %cip, %j
-          %wkp:l = add %ks64, %j
-          %wop:l = add %cop, %j
-          %wv:l = load %wip
-          %wk:l = load %wkp
-          %wx:l = xor %wv, %wk
-          store %wx, %wop
-          %j1:l = add %j, 8
-          %wmore:b = cultl %j1, 64
-          jnz %wmore, continue @wlp(%j1), break @wdone()
-        }
+        use chacha20XorBlock64K(%cop, %ks64, %cip, %kn44, %nonce12, %cctr)
         %cop1:l = add %cop, 64
         %cip1:l = add %cip, 64
         %clen1:l = sub %clen, 64

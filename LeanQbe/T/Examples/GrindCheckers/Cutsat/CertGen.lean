@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Wire
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
 public import LeanQbe.T.Native.NatBytes
 
 /-!
@@ -25,40 +26,18 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
-open LeanQbe.T.Native
+open LeanQbe.T.Native LeanQbe.T.Examples.GrindCheckers.Common
+export Common (pushU64LE intToU64)
 
 /-! ## 1. Low-Level Little-Endian `u64` / `i64` / `BigInt` Encoding -/
 
-/-- Append a `UInt64` in little-endian order to a `ByteArray`. -/
-@[expose] public def pushU64LE (ba : ByteArray) (v : UInt64) : ByteArray :=
-  let b0 : UInt8 := (v &&& 0xff).toUInt8
-  let b1 : UInt8 := ((v >>> 8) &&& 0xff).toUInt8
-  let b2 : UInt8 := ((v >>> 16) &&& 0xff).toUInt8
-  let b3 : UInt8 := ((v >>> 24) &&& 0xff).toUInt8
-  let b4 : UInt8 := ((v >>> 32) &&& 0xff).toUInt8
-  let b5 : UInt8 := ((v >>> 40) &&& 0xff).toUInt8
-  let b6 : UInt8 := ((v >>> 48) &&& 0xff).toUInt8
-  let b7 : UInt8 := ((v >>> 56) &&& 0xff).toUInt8
-  (((((((ba.push b0).push b1).push b2).push b3).push b4).push b5).push b6).push b7
-
-/-- Encode a signed `Int` (fitting in `i64`) as a two's-complement `UInt64`. -/
-@[expose] public def intToU64 (x : Int) : UInt64 :=
-  UInt64.ofBitVec (BitVec.ofInt 64 x)
-
 /-- Encode a `List UInt64` as a `ByteArray`. -/
-@[expose] public def wordsToByteArray (ws : List UInt64) : ByteArray :=
-  ws.foldl pushU64LE (ByteArray.emptyWithCapacity (8 * ws.length))
-
-/-- Convert a `Nat` to base-`2^64` little-endian `UInt64` limbs. -/
-@[expose] public def natToLimbsAux : Nat → Nat → List UInt64
-  | 0, _ => []
-  | fuel + 1, n =>
-    if n == 0 then []
-    else UInt64.ofNat (n % 2 ^ 64) :: natToLimbsAux fuel (n / 2 ^ 64)
+public abbrev wordsToByteArray (ws : List UInt64) : ByteArray :=
+  wordsListToBA ws
 
 /-- Base-`2^64` little-endian limb list of `n : Nat`. -/
-@[expose] public def natToLimbs (n : Nat) : List UInt64 :=
-  natToLimbsAux (n.log2 / 64 + 2) n
+public abbrev natToLimbs (n : Nat) : List UInt64 :=
+  natToLimbs64 n
 
 /-- Encode an arbitrary `Int` in `LIAC` Mode 1 wire format: `(neg | (nlimbs << 1)) :: limbs`. -/
 @[expose] public def encodeSbn (x : Int) : List UInt64 :=

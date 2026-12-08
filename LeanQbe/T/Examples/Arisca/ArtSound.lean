@@ -116,7 +116,8 @@ theorem ble_true {a b : Nat} : Nat.ble a b = true ↔ a ≤ b := by
 
 /-! ## Tries -/
 
-theorem Tree.getP_empty {α : Type} (k d p : Nat) : Tree.getP (α := α) k d p .empty = none := by
+@[simp, grind =] theorem Tree.getP_empty {α : Type} (k d p : Nat) :
+    Tree.getP (α := α) k d p .empty = none := by
   cases d <;> rfl
 
 theorem Tree.getP_setP {α : Type} (k k' : Nat) (v x : α) (d : Nat) :
@@ -170,7 +171,8 @@ theorem Tree.get_set {α : Type} {d k k' : Nat} {v x : α} {t : Tree α}
     (h : (t.set d k v).get d k' = some x) : (k' = k ∧ x = v) ∨ t.get d k' = some x :=
   Tree.getP_setP k k' v x d k k' t h
 
-theorem Tree.get_empty {α : Type} (d k : Nat) : (Tree.empty : Tree α).get d k = none :=
+@[simp, grind =] theorem Tree.get_empty {α : Type} (d k : Nat) :
+    (Tree.empty : Tree α).get d k = none :=
   Tree.getP_empty k d k
 
 /-! ## CPS readers -/
@@ -201,7 +203,8 @@ theorem rdN_true {n : Nat} {k : List Nat → List Nat → Bool} {ws : List Nat}
 
 /-! ## AIG node lemmas -/
 
-theorem Aig.nodeVal_zero (g : Aig) (ρ : Nat → Bool) : g.nodeVal ρ 0 = false := by
+@[simp, grind =] theorem Aig.nodeVal_zero (g : Aig) (ρ : Nat → Bool) :
+    g.nodeVal ρ 0 = false := by
   rw [Aig.nodeVal]; simp
 
 theorem Aig.nodeVal_pi (g : Aig) (ρ : Nat → Bool) (n : Nat) (h0 : n ≠ 0) (h : n ≤ g.I) :

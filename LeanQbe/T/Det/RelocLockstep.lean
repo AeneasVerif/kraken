@@ -111,29 +111,16 @@ private theorem RelocEntriesRel.listGet? {cfg : RelocCfg} {sigs : SigLookup} {hi
       exact ⟨b, rfl, hlen, hchk⟩
     | succ j => exact ih hg
 
-private theorem pushLabelSpecs_acc (hints : BlockHints) :
+theorem pushLabelSpecs_acc (hints : BlockHints) :
     ∀ (sig : List (List Ty)) (hid : Nat) (acc : List LabelSpec),
       pushLabelSpecs hints sig hid acc = (pushLabelSpecs hints sig hid []).map (· ++ acc)
   | [], _, _ => rfl
   | ts :: rest, hid, acc => by
       dsimp only [pushLabelSpecs]
-      cases hints.find? hid with
-      | some ks =>
-        dsimp only; split
-        · rw [pushLabelSpecs_acc hints rest (hid + 1) ((ts, ks) :: acc),
-              pushLabelSpecs_acc hints rest (hid + 1) [(ts, ks)]]
-          cases pushLabelSpecs hints rest (hid + 1) [] with
-          | none => rfl
-          | some xs => simp [List.append_assoc]
-        · rfl
-      | none =>
-        dsimp only; split
-        · rw [pushLabelSpecs_acc hints rest (hid + 1) ((ts, ts.map fun _ => .scal .any) :: acc),
-              pushLabelSpecs_acc hints rest (hid + 1) [(ts, ts.map fun _ => .scal .any)]]
-          cases pushLabelSpecs hints rest (hid + 1) [] with
-          | none => rfl
-          | some xs => simp [List.append_assoc]
-        · rfl
+      cases hints.find? hid <;> (dsimp only; split <;> try rfl) <;> (
+        rw [pushLabelSpecs_acc hints rest (hid + 1) (_ :: acc),
+          pushLabelSpecs_acc hints rest (hid + 1) [_]]
+        cases pushLabelSpecs hints rest (hid + 1) [] <;> simp [List.append_assoc])
 
 private theorem relocCheckBlocksAux_entriesRel {cfg : RelocCfg} {sigs : SigLookup}
     {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
@@ -271,31 +258,12 @@ theorem CalleeRelocChecked.of_fnSubsets {cfg : RelocCfg} {tbl : SigTable} {M : M
     (hchk : ∀ s ∈ subsets, ∃ hintsOf, fnsRelocChecked cfg tbl hintsOf s = true) :
     CalleeRelocChecked cfg tbl.lookup M := by
   intro f as bs body sig hlook hsig
-  dsimp only [lookupFn] at hlook
-  cases hfind : M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as as &&
-      Ty.listBeq fn.rs bs) with
-  | none => rw [hfind] at hlook; cases hlook
-  | some fn =>
-    rw [hfind] at hlook; dsimp only at hlook
-    have hmem : fn ∈ M.fns := List.mem_of_find?_eq_some hfind
-    have hpred := List.find?_some hfind
-    simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at hpred
-    rcases hpred with ⟨⟨hname, _⟩, _⟩
-    cases h1 : listTyDecEq fn.as as with
-    | isFalse _ => rw [h1] at hlook; cases hlook
-    | isTrue heq1 =>
-      cases h2 : listTyDecEq fn.rs bs with
-      | isFalse _ => rw [h1, h2] at hlook; cases hlook
-      | isTrue heq2 =>
-        rw [h1, h2] at hlook; cases hlook
-        have hsome : (tbl.lookup fn.name).isSome = true := by rw [hname, hsig]; rfl
-        obtain ⟨s, hs_mem, hfn_s⟩ := hcov fn hmem hsome
-        obtain ⟨hintsOf, hshard⟩ := hchk s hs_mem
-        have hall := List.all_eq_true.mp hshard fn hfn_s
-        dsimp only [Fn.relocCheckTbl, Fn.relocCheck] at hall
-        rw [hname, hsig] at hall
-        subst heq1; subst heq2
-        exact ⟨hintsOf f, hall⟩
+  obtain ⟨fn, hmem, rfl, rfl, rfl, rfl⟩ := lookupFn_some hlook
+  obtain ⟨s, hs_mem, hfn_s⟩ := hcov fn hmem (by rw [hsig]; rfl)
+  obtain ⟨hintsOf, hshard⟩ := hchk s hs_mem
+  have hall := List.all_eq_true.mp hshard fn hfn_s
+  dsimp only [Fn.relocCheckTbl, Fn.relocCheck] at hall; rw [hsig] at hall
+  exact ⟨hintsOf fn.name, hall⟩
 
 /-- Lift any `CalleeRelocChecked` certificate across appended regions (`⟨cfg.regions ++ extra⟩`). -/
 theorem CalleeRelocChecked.extendRegions {cfg : RelocCfg} {extra : List RegionSpec}

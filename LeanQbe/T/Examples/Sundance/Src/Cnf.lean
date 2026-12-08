@@ -860,8 +860,7 @@ expected<u64, FeErr> cnf_serialize_cert(CnfState const &st, u8 *out_buf, u64 out
   u32 nn_x  = a.n_nodes - mn;
   u32 np_x  = a.n_pool  - mp;
   u32 nl_x  = a.n_lits  - ml;
-  u32 aux_words = 1u + st.n_vars;
-  u32 aux_bytes = aux_words * 4u;
+  u32 aux_bytes = st.n_vars * 8u;
 
   u64 total = 64ULL
     + static_cast<u64>(ns_x) * 16ULL
@@ -932,12 +931,13 @@ expected<u64, FeErr> cnf_serialize_cert(CnfState const &st, u8 *out_buf, u64 out
     write_u64_le(out_buf + off, a.lits[ml + i]); off = off + 8ULL; i = i + 1u;
   }
   off = write_u32_slice_aligned(out_buf, off, st.step_words, st.n_step_words);
-  write_u32_le(out_buf + off, st.n_vars); off = off + 4ULL;
   i = 1u;
   while (i <= st.n_vars) {
-    write_u32_le(out_buf + off, st.var_to_term[i]); off = off + 4ULL; i = i + 1u;
+    write_u32_le(out_buf + off, i);
+    write_u32_le(out_buf + off + 4ULL, st.var_to_term[i]);
+    off = off + 8ULL;
+    i = i + 1u;
   }
-  if ((aux_words & 1u) != 0u) { write_u32_le(out_buf + off, 0u); off = off + 4ULL; }
   return c_ok_64(off);
 }
 

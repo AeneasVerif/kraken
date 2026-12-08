@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 Top-Level WP Proofs: `lia_check_bn` & `lia_check_bytes` (`ProofsBnCheck`)
@@ -28,54 +29,10 @@ open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 /-! ## 1. 6-Segment Workspace Split/Rejoin & Step-Dispatch Helpers -/
-
-private theorem array64_split6 (w : BitVec 64) (ws : List (BitVec 64))
-    (n0 n1 n2 n3 n4 : Nat) (hsum : n0 + n1 + n2 + n3 + n4 ≤ ws.length) :
-    array64 w ws =
-      (array64 w (ws.take n0) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * n0)) ((ws.drop n0).take n1) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1))) ((ws.drop (n0 + n1)).take n2) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) ((ws.drop (n0 + n1 + n2)).take n3) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3)))
-          ((ws.drop (n0 + n1 + n2 + n3)).take n4) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3 + n4)))
-          (ws.drop (n0 + n1 + n2 + n3 + n4))) := by
-  have haddr : ∀ a b : Nat,
-      w + BitVec.ofNat 64 (8 * a) + BitVec.ofNat 64 (8 * b) =
-        w + BitVec.ofNat 64 (8 * (a + b)) := by
-    intro a b; rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [← Nat.add_mod, Nat.mul_add]
-  rw [array64_split_at w ws n0 (by omega)]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * n0)) (ws.drop n0) n1 (by simp; omega)]
-  rw [haddr n0 n1, List.drop_drop]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * (n0 + n1))) (ws.drop (n0 + n1)) n2
-    (by simp; omega)]
-  rw [haddr (n0 + n1) n2, List.drop_drop]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) (ws.drop (n0 + n1 + n2)) n3
-    (by simp; omega)]
-  rw [haddr (n0 + n1 + n2) n3, List.drop_drop]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3)))
-    (ws.drop (n0 + n1 + n2 + n3)) n4 (by simp; omega)]
-  rw [haddr (n0 + n1 + n2 + n3) n4, List.drop_drop]
-  simp only [sep_assoc]
-
-private theorem array64_join6 (w : BitVec 64) {n0 n1 n2 n3 n4 : Nat}
-    (l0 l1 l2 l3 l4 l5 : List (BitVec 64))
-    (h0 : l0.length = n0) (h1 : l1.length = n1) (h2 : l2.length = n2)
-    (h3 : l3.length = n3) (h4 : l4.length = n4) :
-    (array64 w l0 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * n0)) l1 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1))) l2 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) l3 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3))) l4 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3 + n4))) l5) =
-      array64 w (l0 ++ l1 ++ l2 ++ l3 ++ l4 ++ l5) := by
-  rw [array64_append, array64_append, array64_append, array64_append, array64_append]
-  simp only [List.length_append, h0, h1, h2, h3, h4, sep_assoc]
 
 private theorem list_set12_eq (xs : List (BitVec 64))
     (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 : BitVec 64) (hlen : 12 ≤ xs.length) :
@@ -533,6 +490,130 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 2. Replay Loop (`lia_check_bn_loop`) & `lia_check_bn_wp` -/
 
+private abbrev eBnDispatchLoop
+    (cert cwords work factsP bstackP accP tmpP : BitVec 64) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[]])
+    (fun Jw =>
+      Blocks.cons
+        (fun _ =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+            (Arg.imm 10, Arg.imm 8, ()) } fun p0 =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+            (Arg.var work, Arg.var p0.fst, ()) } fun p1 =>
+          Expr.load i64 (Arg.var p1.fst) fun ld0 =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl, args :=
+            (Arg.var ld0, Arg.var cwords, ()) } fun pc =>
+          Expr.jnz (Arg.var pc.fst)
+            (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+              (Arg.imm 10, Arg.imm 8, ()) } fun q0 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+              (Arg.var work, Arg.var q0.fst, ()) } fun q1 =>
+            Expr.load i64 (Arg.var q1.fst) fun ldOff =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+              (Arg.var ldOff, Arg.imm 8, ()) } fun q2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+              (Arg.var cert, Arg.var q2.fst, ()) } fun q3 =>
+            Expr.load i64 (Arg.var q3.fst) fun ldOp =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+              (Arg.imm 10, Arg.imm 8, ()) } fun q4 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+              (Arg.var work, Arg.var q4.fst, ()) } fun q5 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+              (Arg.var ldOff, Arg.imm 1, ()) } fun q6 =>
+            Expr.store (t := i64) (Arg.var q6.fst) (Arg.var q5.fst)
+            (Expr.group (sig := [[i64]])
+              (fun _ =>
+                Blocks.cons
+                  (fun pst =>
+                    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                args := (Arg.var pst.fst, Arg.imm 0, ()) } fun pz =>
+                    Expr.jnz (Arg.var pz.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
+                      (Expr.jump Jw.fst ()))
+                  Blocks.nil)
+              fun Jst =>
+                Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl, args :=
+                  (Arg.var ldOp, Arg.imm 1, ()) } fun r1 =>
+                Expr.jnz (Arg.var r1.fst)
+                  (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "lia_farkas_bn"
+                    (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP, Arg.var accP,
+                      Arg.var tmpP, ())
+                    fun r => Expr.jump Jst.fst (Arg.var r.fst, ()))
+                  (Expr.group (sig := [[i64]])
+                    (fun _ => Blocks.cons (fun p => Expr.jump Jst.fst (Arg.var p.fst, ()))
+                      Blocks.nil)
+                    fun J2 =>
+                      Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                  args := (Arg.var ldOp, Arg.imm 2, ()) } fun r2 =>
+                      Expr.jnz (Arg.var r2.fst)
+                        (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
+                          "lia_ceildiv_bn"
+                          (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
+                            Arg.var tmpP, ())
+                          fun r => Expr.jump J2.fst (Arg.var r.fst, ()))
+                        (Expr.group (sig := [[i64]])
+                          (fun _ => Blocks.cons (fun p => Expr.jump J2.fst (Arg.var p.fst, ()))
+                            Blocks.nil)
+                          fun J3 =>
+                            Expr.let_ { sig := [i64, i64],
+                                        code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                        args := (Arg.var ldOp, Arg.imm 3, ()) } fun r3 =>
+                            Expr.jnz (Arg.var r3.fst)
+                              (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+                                "lia_dvdcomb_bn"
+                                (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
+                                  Arg.var accP, Arg.var tmpP, ())
+                                fun r => Expr.jump J3.fst (Arg.var r.fst, ()))
+                              (Expr.group (sig := [[i64]])
+                                (fun _ => Blocks.cons
+                                  (fun p => Expr.jump J3.fst (Arg.var p.fst, ())) Blocks.nil)
+                                fun J4 =>
+                                  Expr.let_ { sig := [i64, i64],
+                                              code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                              args := (Arg.var ldOp, Arg.imm 4, ()) } fun r4 =>
+                                  Expr.jnz (Arg.var r4.fst)
+                                    (Expr.call (as := [i64, i64, i64, i64, i64, i64])
+                                      (bs := [i64]) "lia_dvdtight_bn"
+                                      (Arg.var cert, Arg.var cwords, Arg.var work,
+                                        Arg.var factsP, Arg.var accP, Arg.var tmpP, ())
+                                      fun r => Expr.jump J4.fst (Arg.var r.fst, ()))
+                                    (Expr.group (sig := [[i64]])
+                                      (fun _ => Blocks.cons
+                                        (fun p => Expr.jump J4.fst (Arg.var p.fst, ()))
+                                        Blocks.nil)
+                                      fun J5 =>
+                                        Expr.let_
+                                          { sig := [i64, i64],
+                                            code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                            args := (Arg.var ldOp, Arg.imm 5, ()) } fun r5 =>
+                                        Expr.jnz (Arg.var r5.fst)
+                                          (Expr.call (as := [i64, i64, i64, i64, i64, i64])
+                                            (bs := [i64]) "lia_branch_bn"
+                                            (Arg.var cert, Arg.var cwords, Arg.var work,
+                                              Arg.var factsP, Arg.var bstackP, Arg.var tmpP, ())
+                                            fun r => Expr.jump J5.fst (Arg.var r.fst, ()))
+                                          (Expr.let_
+                                            { sig := [i64, i64],
+                                              code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                              args := (Arg.var ldOp, Arg.imm 6, ()) } fun r6 =>
+                                          Expr.jnz (Arg.var r6.fst)
+                                            (Expr.call (as := [i64, i64, i64, i64, i64, i64])
+                                              (bs := [i64]) "lia_unsat_bn"
+                                              (Arg.var cert, Arg.var cwords, Arg.var work,
+                                                Arg.var factsP, Arg.var bstackP, Arg.var tmpP, ())
+                                              fun r =>
+                                                Expr.let_
+                                                  { sig := [i64, i64],
+                                                    code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                                    args := (Arg.var r.fst, Arg.imm 2, ()) }
+                                                  fun r2' =>
+                                                Expr.jnz (Arg.var r2'.fst)
+                                                  (Expr.ret (Arg.imm (t := i64) 1, ()))
+                                                  (Expr.jump J5.fst (Arg.var r.fst, ())))
+                                            (Expr.ret (Arg.imm (t := i64) 0, ())))))))))
+            (Expr.ret (Arg.imm (t := i64) 0, ())))
+        Blocks.nil)
+    fun Jw => Expr.jump Jw.fst ()
+
 private theorem lia_check_bn_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hFarkas : Γ.Has "lia_farkas_bn" liaStepBnAccSpec)
     (hCeil : Γ.Has "lia_ceildiv_bn" liaCeilDivBnSpec)
@@ -571,148 +652,7 @@ private theorem lia_check_bn_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       (array64 cert cs ⋆ array64 work ms' ⋆ array64 factsP fs' ⋆
         array64 bstackP bs' ⋆ array64 accP as' ⋆ array64 tmpP ts' ⋆ R) m' →
       (∀ ctx, ¬ (∀ h ∈ hyps, h.holds ctx)) → Q (1#64, ()) m') :
-    wp Γ Q X
-      (Expr.group (sig := [[]])
-        (fun Jw =>
-          Blocks.cons
-            (fun _ =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.imm 10, Arg.imm 8, ()) } fun p0 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var work, Arg.var p0.fst, ()) } fun p1 =>
-              Expr.load i64 (Arg.var p1.fst) fun ld0 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
-                  args := (Arg.var ld0, Arg.var cwords, ()) } fun pc =>
-              Expr.jnz (Arg.var pc.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 10, Arg.imm 8, ()) } fun q0 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var work, Arg.var q0.fst, ()) } fun q1 =>
-                Expr.load i64 (Arg.var q1.fst) fun ldOff =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var ldOff, Arg.imm 8, ()) } fun q2 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var cert, Arg.var q2.fst, ()) } fun q3 =>
-                Expr.load i64 (Arg.var q3.fst) fun ldOp =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 10, Arg.imm 8, ()) } fun q4 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var work, Arg.var q4.fst, ()) } fun q5 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var ldOff, Arg.imm 1, ()) } fun q6 =>
-                Expr.store (t := i64) (Arg.var q6.fst) (Arg.var q5.fst)
-                (Expr.group (sig := [[i64]])
-                  (fun _ =>
-                    Blocks.cons
-                      (fun pst =>
-                        Expr.let_
-                          { sig := [i64, i64],
-                            code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                            args := (Arg.var pst.fst, Arg.imm 0, ()) } fun pz =>
-                        Expr.jnz (Arg.var pz.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-                          (Expr.jump Jw.fst ()))
-                      Blocks.nil)
-                  fun Jst =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                        args := (Arg.var ldOp, Arg.imm 1, ()) } fun r1 =>
-                    Expr.jnz (Arg.var r1.fst)
-                      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-                        "lia_farkas_bn"
-                        (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP, Arg.var accP,
-                          Arg.var tmpP, ())
-                        fun r => Expr.jump Jst.fst (Arg.var r.fst, ()))
-                      (Expr.group (sig := [[i64]])
-                        (fun _ => Blocks.cons (fun p => Expr.jump Jst.fst (Arg.var p.fst, ()))
-                          Blocks.nil)
-                        fun J2 =>
-                          Expr.let_
-                            { sig := [i64, i64],
-                              code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                              args := (Arg.var ldOp, Arg.imm 2, ()) } fun r2 =>
-                          Expr.jnz (Arg.var r2.fst)
-                            (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
-                              "lia_ceildiv_bn"
-                              (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
-                                Arg.var tmpP, ())
-                              fun r => Expr.jump J2.fst (Arg.var r.fst, ()))
-                            (Expr.group (sig := [[i64]])
-                              (fun _ => Blocks.cons (fun p => Expr.jump J2.fst (Arg.var p.fst, ()))
-                                Blocks.nil)
-                              fun J3 =>
-                                Expr.let_
-                                  { sig := [i64, i64],
-                                    code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                    args := (Arg.var ldOp, Arg.imm 3, ()) } fun r3 =>
-                                Expr.jnz (Arg.var r3.fst)
-                                  (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-                                    "lia_dvdcomb_bn"
-                                    (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
-                                      Arg.var accP, Arg.var tmpP, ())
-                                    fun r => Expr.jump J3.fst (Arg.var r.fst, ()))
-                                  (Expr.group (sig := [[i64]])
-                                    (fun _ => Blocks.cons
-                                      (fun p => Expr.jump J3.fst (Arg.var p.fst, ())) Blocks.nil)
-                                    fun J4 =>
-                                      Expr.let_
-                                        { sig := [i64, i64],
-                                          code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                          args := (Arg.var ldOp, Arg.imm 4, ()) } fun r4 =>
-                                      Expr.jnz (Arg.var r4.fst)
-                                        (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                          (bs := [i64]) "lia_dvdtight_bn"
-                                          (Arg.var cert, Arg.var cwords, Arg.var work,
-                                            Arg.var factsP, Arg.var accP, Arg.var tmpP, ())
-                                          fun r => Expr.jump J4.fst (Arg.var r.fst, ()))
-                                        (Expr.group (sig := [[i64]])
-                                          (fun _ => Blocks.cons
-                                            (fun p => Expr.jump J4.fst (Arg.var p.fst, ()))
-                                            Blocks.nil)
-                                          fun J5 =>
-                                            Expr.let_
-                                              { sig := [i64, i64],
-                                                code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                args := (Arg.var ldOp, Arg.imm 5, ()) } fun r5 =>
-                                            Expr.jnz (Arg.var r5.fst)
-                                              (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                                (bs := [i64]) "lia_branch_bn"
-                                                (Arg.var cert, Arg.var cwords, Arg.var work,
-                                                  Arg.var factsP, Arg.var bstackP,
-                                                  Arg.var tmpP, ())
-                                                fun r => Expr.jump J5.fst (Arg.var r.fst, ()))
-                                              (Expr.let_
-                                                { sig := [i64, i64],
-                                                  code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                  args := (Arg.var ldOp, Arg.imm 6, ()) } fun r6 =>
-                                              Expr.jnz (Arg.var r6.fst)
-                                                (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                                  (bs := [i64]) "lia_unsat_bn"
-                                                  (Arg.var cert, Arg.var cwords, Arg.var work,
-                                                    Arg.var factsP, Arg.var bstackP,
-                                                    Arg.var tmpP, ())
-                                                  fun r =>
-                                                    Expr.let_
-                                                      { sig := [i64, i64],
-                                                        code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                        args := (Arg.var r.fst, Arg.imm 2, ()) }
-                                                      fun r2' =>
-                                                    Expr.jnz (Arg.var r2'.fst)
-                                                      (Expr.ret (Arg.imm (t := i64) 1, ()))
-                                                      (Expr.jump J5.fst (Arg.var r.fst, ())))
-                                                (Expr.ret (Arg.imm (t := i64) 0, ())))))))))
-                (Expr.ret (Arg.imm (t := i64) 0, ())))
-            Blocks.nil)
-        fun Jw => Expr.jump Jw.fst ()) m0 := by
+    wp Γ Q X (eBnDispatchLoop cert cwords work factsP bstackP accP tmpP) m0 := by
   let I_loop : Nat → Mem 64 → Prop :=
     fun offN mW =>
       ∃ (msW fsW bsW asW tsW : List (BitVec 64)),
@@ -854,152 +794,7 @@ private theorem lia_check_bn_after_init {Γ : Env} {Q : Post [i64]} {X : XPost}
           { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
             args := (Arg.var ok.fst, Arg.imm 0, ()) } fun pz =>
         Expr.jnz (Arg.var pz.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-          (Expr.group (sig := [[]])
-            (fun Jw =>
-              Blocks.cons
-                (fun _ =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.imm 10, Arg.imm 8, ()) } fun p0 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var work, Arg.var p0.fst, ()) } fun p1 =>
-                  Expr.load i64 (Arg.var p1.fst) fun ld0 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
-                      args := (Arg.var ld0, Arg.var cwords, ()) } fun pc =>
-                  Expr.jnz (Arg.var pc.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.imm 10, Arg.imm 8, ()) } fun q0 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var work, Arg.var q0.fst, ()) } fun q1 =>
-                    Expr.load i64 (Arg.var q1.fst) fun ldOff =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var ldOff, Arg.imm 8, ()) } fun q2 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var cert, Arg.var q2.fst, ()) } fun q3 =>
-                    Expr.load i64 (Arg.var q3.fst) fun ldOp =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.imm 10, Arg.imm 8, ()) } fun q4 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var work, Arg.var q4.fst, ()) } fun q5 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var ldOff, Arg.imm 1, ()) } fun q6 =>
-                    Expr.store (t := i64) (Arg.var q6.fst) (Arg.var q5.fst)
-                    (Expr.group (sig := [[i64]])
-                      (fun _ =>
-                        Blocks.cons
-                          (fun pst =>
-                            Expr.let_
-                              { sig := [i64, i64],
-                                code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                args := (Arg.var pst.fst, Arg.imm 0, ()) } fun pz' =>
-                            Expr.jnz (Arg.var pz'.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-                              (Expr.jump Jw.fst ()))
-                          Blocks.nil)
-                      fun Jst =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                            args := (Arg.var ldOp, Arg.imm 1, ()) } fun r1 =>
-                        Expr.jnz (Arg.var r1.fst)
-                          (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-                            "lia_farkas_bn"
-                            (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
-                              Arg.var accP, Arg.var tmpP, ())
-                            fun r => Expr.jump Jst.fst (Arg.var r.fst, ()))
-                          (Expr.group (sig := [[i64]])
-                            (fun _ => Blocks.cons (fun p => Expr.jump Jst.fst (Arg.var p.fst, ()))
-                              Blocks.nil)
-                            fun J2 =>
-                              Expr.let_
-                                { sig := [i64, i64],
-                                  code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                  args := (Arg.var ldOp, Arg.imm 2, ()) } fun r2 =>
-                              Expr.jnz (Arg.var r2.fst)
-                                (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
-                                  "lia_ceildiv_bn"
-                                  (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
-                                    Arg.var tmpP, ())
-                                  fun r => Expr.jump J2.fst (Arg.var r.fst, ()))
-                                (Expr.group (sig := [[i64]])
-                                  (fun _ => Blocks.cons
-                                    (fun p => Expr.jump J2.fst (Arg.var p.fst, ())) Blocks.nil)
-                                  fun J3 =>
-                                    Expr.let_
-                                      { sig := [i64, i64],
-                                        code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                        args := (Arg.var ldOp, Arg.imm 3, ()) } fun r3 =>
-                                    Expr.jnz (Arg.var r3.fst)
-                                      (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                        (bs := [i64]) "lia_dvdcomb_bn"
-                                        (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP,
-                                          Arg.var accP, Arg.var tmpP, ())
-                                        fun r => Expr.jump J3.fst (Arg.var r.fst, ()))
-                                      (Expr.group (sig := [[i64]])
-                                        (fun _ => Blocks.cons
-                                          (fun p => Expr.jump J3.fst (Arg.var p.fst, ()))
-                                          Blocks.nil)
-                                        fun J4 =>
-                                          Expr.let_
-                                            { sig := [i64, i64],
-                                              code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                              args := (Arg.var ldOp, Arg.imm 4, ()) } fun r4 =>
-                                          Expr.jnz (Arg.var r4.fst)
-                                            (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                              (bs := [i64]) "lia_dvdtight_bn"
-                                              (Arg.var cert, Arg.var cwords, Arg.var work,
-                                                Arg.var factsP, Arg.var accP, Arg.var tmpP, ())
-                                              fun r => Expr.jump J4.fst (Arg.var r.fst, ()))
-                                            (Expr.group (sig := [[i64]])
-                                              (fun _ => Blocks.cons
-                                                (fun p => Expr.jump J4.fst (Arg.var p.fst, ()))
-                                                Blocks.nil)
-                                              fun J5 =>
-                                                Expr.let_
-                                                  { sig := [i64, i64],
-                                                    code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                    args := (Arg.var ldOp, Arg.imm 5,
-                                                      ()) } fun r5 =>
-                                                Expr.jnz (Arg.var r5.fst)
-                                                  (Expr.call (as := [i64, i64, i64, i64, i64, i64])
-                                                    (bs := [i64]) "lia_branch_bn"
-                                                    (Arg.var cert, Arg.var cwords, Arg.var work,
-                                                      Arg.var factsP, Arg.var bstackP,
-                                                      Arg.var tmpP, ())
-                                                    fun r => Expr.jump J5.fst (Arg.var r.fst, ()))
-                                                  (Expr.let_
-                                                    { sig := [i64, i64],
-                                                      code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                      args := (Arg.var ldOp, Arg.imm 6, ()) }
-                                                      fun r6 =>
-                                                  Expr.jnz (Arg.var r6.fst)
-                                                    (Expr.call
-                                                      (as := [i64, i64, i64, i64, i64, i64])
-                                                      (bs := [i64]) "lia_unsat_bn"
-                                                      (Arg.var cert, Arg.var cwords, Arg.var work,
-                                                        Arg.var factsP, Arg.var bstackP,
-                                                        Arg.var tmpP, ())
-                                                      fun r =>
-                                                        Expr.let_
-                                                          { sig := [i64, i64],
-                                                            code := OpCode.cmp CmpOp.eq i64 Ty.bool
-                                                              rfl,
-                                                            args := (Arg.var r.fst, Arg.imm 2, ()) }
-                                                          fun r2' =>
-                                                        Expr.jnz (Arg.var r2'.fst)
-                                                          (Expr.ret (Arg.imm (t := i64) 1, ()))
-                                                          (Expr.jump J5.fst (Arg.var r.fst, ())))
-                                                    (Expr.ret (Arg.imm (t := i64) 0, ())))))))))
-                    (Expr.ret (Arg.imm (t := i64) 0, ())))
-                Blocks.nil)
-            fun Jw => Expr.jump Jw.fst ())) m12 := by
+          (eBnDispatchLoop cert cwords work factsP bstackP accP tmpP)) m12 := by
   have hmp12Cfg := cfg.toMetaCfg hval hmat
   apply wp_call_of_spec; apply hLoad
   dsimp only [liaLoadProbBnSpec, vals, Tup.map, Arg.val]

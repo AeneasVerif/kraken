@@ -38,6 +38,15 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Mono.Basic
+public import LeanQbe.T.LeanLCNF.Mono.ExplicitBoxing
+public import LeanQbe.T.LeanLCNF.Mono.ExtractElab
+public import LeanQbe.T.LeanLCNF.Mono.InlineSpecialize
+public import LeanQbe.T.LeanLCNF.Mono.LambdaLifting
+public import LeanQbe.T.LeanLCNF.Mono.PullFunDecls
+public import LeanQbe.T.LeanLCNF.Mono.Sem
+public import LeanQbe.T.LeanLCNF.Mono.ToImpure
+public import LeanQbe.T.LeanLCNF.Mono.ToMono
 public import LeanQbe.T.LeanLCNF.Passes.Control.CasesOpt
 public import LeanQbe.T.LeanLCNF.Passes.Control.FloatLet
 public import LeanQbe.T.LeanLCNF.Passes.Control.JpAnyOk
@@ -62,6 +71,10 @@ public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertWf
 public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.LowerFbipSound
 public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
 public import LeanQbe.T.LeanLCNF.Passes.SimpValue
+public import LeanQbe.T.LeanLCNF.Perceus.InsertRC
+public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMut
+public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMutCore
+public import LeanQbe.T.LeanLCNF.Perceus.Sound
 public import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops

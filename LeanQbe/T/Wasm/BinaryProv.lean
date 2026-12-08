@@ -11,6 +11,7 @@ public import LeanQbe.T.Wasm.Normalize
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Wasm.OrderAcyclic
 public import LeanQbe.T.Wasm.Safety
+import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # Kernel-Checked WebAssembly Binary Decoder Provenance (`LeanQbe.T.Wasm.BinaryProv`)
@@ -127,6 +128,7 @@ theorem WasmBinaryGuestProv.order_checkAcyclic {cfg : WNormConfig} {bs : ByteArr
   | 0, _ => []
   | k + 1, w => UInt8.ofNat (w &&& 0xFF) :: unpackWord k (w >>> 8)
 
+@[simp, scoped grind hom, scoped grind =]
 theorem unpackWord_length (k w : Nat) : (unpackWord k w).length = k := by
   induction k generalizing w with
   | zero => rfl
@@ -139,6 +141,7 @@ theorem unpackWord_length (k w : Nat) : (unpackWord k w).length = k := by
     if n ≤ 8 then unpackWord n w
     else unpackWord 8 w ++ unpackWords (n - 8) ws
 
+@[scoped grind =]
 theorem unpackWords_length : ∀ (n : Nat) (ws : List Nat),
     n ≤ 8 * ws.length → (unpackWords n ws).length = n
   | n, [], h => by
@@ -148,10 +151,8 @@ theorem unpackWords_length : ∀ (n : Nat) (ws : List Nat),
     simp only [unpackWords]
     split
     · exact unpackWord_length n w
-    · rename_i hgt
-      simp only [List.length_append, unpackWord_length]
-      have hsub : n - 8 ≤ 8 * ws.length := by simp [List.length_cons] at h; omega
-      have ih := unpackWords_length (n - 8) ws hsub
+    · simp only [List.length_append, unpackWord_length]
+      have ih := unpackWords_length (n - 8) ws (by simp [List.length_cons] at h; omega)
       omega
 
 /-! ## 3. `Reader` Cursor Projection & Slice Lemmas -/
@@ -160,10 +161,12 @@ theorem unpackWords_length : ∀ (n : Nat) (ws : List Nat),
 @[expose] def Reader.toList (r : Reader) : List UInt8 :=
   r.bytes.data.toList.drop r.pos
 
+@[simp, scoped grind hom, scoped grind =]
 theorem Reader.remaining_eq_toList_length (r : Reader) : r.remaining = r.toList.length := by
   simp only [Reader.remaining, Reader.toList, ByteArray.size, Array.size_eq_length_toList,
     List.length_drop]
 
+@[simp, scoped grind =]
 theorem Reader.toList_of_zero (xs : List UInt8) :
     (Reader.mk ⟨xs.toArray⟩ 0).toList = xs := by
   simp [Reader.toList]
@@ -468,55 +471,34 @@ theorem decodeULebAux_of_list (maxBytes lastMask : Nat) (label : String) :
       decodeULebL rem lastMask res shift xs = .ok (v, rest) →
       ∃ r', decodeULebAux maxBytes lastMask label rem res shift r = .ok (v, r') ∧
         r'.toList = rest ∧ r'.bytes = r.bytes ∧ r'.pos ≤ r.bytes.size
-  | 0, _, _, _, _, _, _, _, h => by simp [decodeULebL] at h
-  | _ + 1, _, _, _, [], _, _, _, h => by simp [decodeULebL] at h
+  | 0, _, _, _, _, _, _, _, h | _ + 1, _, _, _, [], _, _, _, h => by simp [decodeULebL] at h
   | rem + 1, res, shift, r, b :: tail, v, rest, hr, h => by
     obtain ⟨hread, htail, hle⟩ := Reader.readU8_of_toList hr
     simp only [decodeULebAux, Bind.bind, Except.bind, hread]
     simp only [decodeULebL] at h
     split at h
-    · rename_i hrem0
-      simp only [hrem0, ↓reduceIte]
+    · rename_i hrem0; simp only [hrem0, ↓reduceIte]
+      peel1 h => _ hmask; peel1 h => _ hcont
+      simp only [hmask, hcont, Bool.false_eq_true, ↓reduceIte]
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact ⟨_, rfl, htail, rfl, hle⟩
+    · rename_i hremNe; simp only [hremNe, Bool.false_eq_true, ↓reduceIte]
       split at h
-      · cases h
-      · rename_i hmask
-        simp only [hmask]
-        split at h
-        · cases h
-        · rename_i hcont
-          simp only [hcont]
-          simp only [Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          exact ⟨_, rfl, htail, rfl, hle⟩
-    · rename_i hremNe
-      simp only [hremNe]
-      split at h
-      · rename_i hdone
-        simp only [hdone, ↓reduceIte]
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+      · rename_i hdone; simp only [hdone, ↓reduceIte]
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         exact ⟨_, rfl, htail, rfl, hle⟩
-      · rename_i hmore
-        simp only [hmore]
-        exact decodeULebAux_of_list maxBytes lastMask label rem
-          (res ||| ((b.toNat &&& 0x7F) <<< shift)) (shift + 7)
-          { r with pos := r.pos + 1 } tail v rest htail h
+      · rename_i hmore; simp only [hmore, Bool.false_eq_true, ↓reduceIte]
+        exact decodeULebAux_of_list maxBytes lastMask label rem _ (shift + 7) _ tail v rest htail h
 
 theorem decodeU32_of_list {r : Reader} {xs rest : List UInt8} {v : UInt32}
     (hr : r.toList = xs) (h : decodeU32L xs = .ok (v, rest)) :
     ∃ r', decodeU32 r = .ok (v, r') ∧ r'.toList = rest ∧ r'.bytes = r.bytes ∧
       r'.pos ≤ r.bytes.size := by
-  simp only [decodeU32L, Functor.map, Except.map] at h
-  cases hu : decodeULebL 5 0x70 0 0 xs with
-  | error e => simp [hu] at h
-  | ok p =>
-    rcases p with ⟨n, tl⟩
-    simp only [hu, Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨r', hr', htl', hb', hle'⟩ :=
-      decodeULebAux_of_list 5 0x70 "u32" 5 0 0 r xs n tl hr hu
-    exact ⟨r', by simp [decodeU32, decodeULeb, Functor.map, Except.map, Prod.map, id, hr'],
-      htl', hb', hle'⟩
+  simp only [decodeU32L] at h; peel1 h => p hu; rcases p with ⟨n, tl⟩
+  simp only [Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  obtain ⟨r', hr', htl', hb', hle'⟩ := decodeULebAux_of_list 5 0x70 "u32" 5 0 0 r xs n tl hr hu
+  exact ⟨r', by simp [decodeU32, decodeULeb, Functor.map, Except.map, Prod.map, hr'],
+    htl', hb', hle'⟩
 
 theorem decodeU32L_append {xs suf rest : List UInt8} {v : UInt32}
     (h : decodeU32L xs = .ok (v, rest)) :
@@ -524,8 +506,7 @@ theorem decodeU32L_append {xs suf rest : List UInt8} {v : UInt32}
   have haux : ∀ (rem lastMask res shift : Nat) (a : List UInt8) (n : Nat) (tl : List UInt8),
       decodeULebL rem lastMask res shift a = .ok (n, tl) →
       decodeULebL rem lastMask res shift (a ++ suf) = .ok (n, tl ++ suf) := by
-    intro rem
-    induction rem with
+    intro rem; induction rem with
     | zero => intro _ _ _ _ _ _ h0; simp [decodeULebL] at h0
     | succ rem ih =>
       intro lastMask res shift a n tl h0
@@ -534,45 +515,27 @@ theorem decodeU32L_append {xs suf rest : List UInt8} {v : UInt32}
       | cons b bs =>
         simp only [List.cons_append, decodeULebL] at h0 ⊢
         split at h0
-        · rename_i hrem0
-          simp only [hrem0, ↓reduceIte]
-          split at h0
-          · cases h0
-          · rename_i h1; simp only [h1]
-            split at h0
-            · cases h0
-            · rename_i h2; simp only [h2]
-              simp only [Except.ok.injEq, Prod.mk.injEq] at h0
-              rcases h0 with ⟨rfl, rfl⟩; rfl
-        · rename_i hremNe
-          simp only [hremNe]
+        · rename_i hr0; simp only [hr0, ↓reduceIte]
+          peel1 h0 => _ h1; peel1 h0 => _ h2
+          simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩; rfl
+        · rename_i hrN; simp only [hrN, Bool.false_eq_true, ↓reduceIte]
           split at h0
           · rename_i h1; simp only [h1, ↓reduceIte]
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h0
-            rcases h0 with ⟨rfl, rfl⟩; rfl
-          · rename_i h1; simp only [h1]
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩; rfl
+          · rename_i h1; simp only [h1, Bool.false_eq_true, ↓reduceIte]
             exact ih lastMask _ _ bs n tl h0
-  simp only [decodeU32L, Functor.map, Except.map] at h ⊢
-  cases hu : decodeULebL 5 0x70 0 0 xs with
-  | error e => simp [hu] at h
-  | ok p =>
-    rcases p with ⟨n, tl⟩
-    simp only [hu, Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    rw [haux 5 0x70 0 0 xs n tl hu]; rfl
+  simp only [decodeU32L] at h ⊢; peel1 h => p hu; rcases p with ⟨n, tl⟩
+  simp only [Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  rw [haux 5 0x70 0 0 xs n tl hu]; rfl
 
 theorem decodeU32Nat_of_list {r : Reader} {xs rest : List UInt8} {v : Nat}
     (hr : r.toList = xs) (h : decodeU32NatL xs = .ok (v, rest)) :
     ∃ r', decodeU32Nat r = .ok (v, r') ∧ r'.toList = rest := by
-  simp only [decodeU32NatL, Functor.map, Except.map] at h
-  cases hu : decodeU32L xs with
-  | error e => simp [hu] at h
-  | ok p =>
-    rcases p with ⟨u, tl⟩
-    simp only [hu, Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨r', hr', htl', _, _⟩ := decodeU32_of_list hr hu
-    exact ⟨r', by simp [decodeU32Nat, Functor.map, Except.map, Prod.map, id, hr'], htl'⟩
+  simp only [decodeU32NatL] at h; peel1 h => p hu; rcases p with ⟨u, tl⟩
+  simp only [Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  obtain ⟨r', hr', htl', _, _⟩ := decodeU32_of_list hr hu
+  exact ⟨r', by simp [decodeU32Nat, Functor.map, Except.map, Prod.map, hr'], htl'⟩
 
 theorem decodeSLebAux_of_list (signMask padMask : Nat) (label : String) :
     ∀ (rem res shift : Nat) (r : Reader) (xs : List UInt8) (v : Int) (rest : List UInt8),
@@ -580,63 +543,40 @@ theorem decodeSLebAux_of_list (signMask padMask : Nat) (label : String) :
       decodeSLebL rem signMask padMask res shift xs = .ok (v, rest) →
       ∃ r', decodeSLebAux signMask padMask label rem res shift r = .ok (v, r') ∧
         r'.toList = rest
-  | 0, _, _, _, _, _, _, _, h => by simp [decodeSLebL] at h
-  | _ + 1, _, _, _, [], _, _, _, h => by simp [decodeSLebL] at h
+  | 0, _, _, _, _, _, _, _, h | _ + 1, _, _, _, [], _, _, _, h => by simp [decodeSLebL] at h
   | rem + 1, res, shift, r, b :: tail, v, rest, hr, h => by
     obtain ⟨hread, htail, _⟩ := Reader.readU8_of_toList hr
     simp only [decodeSLebAux, Bind.bind, Except.bind, hread]
     simp only [decodeSLebL] at h
     split at h
-    · rename_i hdone
-      simp only [hdone, ↓reduceIte]
+    · rename_i hdone; simp only [hdone, ↓reduceIte]
       split at h
-      · rename_i hrem0
-        simp only [hrem0, ↓reduceIte]
-        split at h
-        · cases h
-        · rename_i h1; simp only [h1]
-          split at h
-          · cases h
-          · rename_i h2; simp only [h2]
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            exact ⟨_, rfl, htail⟩
-      · rename_i hremNe
-        simp only [hremNe]
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+      · rename_i hrem0; simp only [hrem0, ↓reduceIte]
+        peel1 h => _ h1; peel1 h => _ h2
+        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         exact ⟨_, rfl, htail⟩
-    · rename_i hmore
-      simp only [hmore]
-      exact decodeSLebAux_of_list signMask padMask label rem
-        (res ||| ((b.toNat &&& 0x7F) <<< shift)) (shift + 7)
-        { r with pos := r.pos + 1 } tail v rest htail h
+      · rename_i hremNe; simp only [hremNe, Bool.false_eq_true, ↓reduceIte]
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        exact ⟨_, rfl, htail⟩
+    · rename_i hmore; simp only [hmore, Bool.false_eq_true, ↓reduceIte]
+      exact decodeSLebAux_of_list signMask padMask label rem _ (shift + 7) _ tail v rest htail h
 
 theorem decodeS32_of_list {r : Reader} {xs rest : List UInt8} {v : BitVec 32}
     (hr : r.toList = xs) (h : decodeS32L xs = .ok (v, rest)) :
     ∃ r', decodeS32 r = .ok (v, r') ∧ r'.toList = rest := by
-  simp only [decodeS32L, Functor.map, Except.map] at h
-  cases hs : decodeSLebL 5 0x08 0x70 0 0 xs with
-  | error e => simp [hs] at h
-  | ok p =>
-    rcases p with ⟨n, tl⟩
-    simp only [hs, Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨r', hr', htl'⟩ := decodeSLebAux_of_list 0x08 0x70 "s32" 5 0 0 r xs n tl hr hs
-    exact ⟨r', by simp [decodeS32, decodeSLeb, Functor.map, Except.map, Prod.map, id, hr'], htl'⟩
+  simp only [decodeS32L] at h; peel1 h => p hs; rcases p with ⟨n, tl⟩
+  simp only [Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  obtain ⟨r', hr', htl'⟩ := decodeSLebAux_of_list 0x08 0x70 "s32" 5 0 0 r xs n tl hr hs
+  exact ⟨r', by simp [decodeS32, decodeSLeb, Functor.map, Except.map, Prod.map, hr'], htl'⟩
 
 theorem decodeS64_of_list {r : Reader} {xs rest : List UInt8} {v : BitVec 64}
     (hr : r.toList = xs) (h : decodeS64L xs = .ok (v, rest)) :
     ∃ r', decodeS64 r = .ok (v, r') ∧ r'.toList = rest := by
-  simp only [decodeS64L, Functor.map, Except.map] at h
-  cases hs : decodeSLebL 10 0x01 0x7E 0 0 xs with
-  | error e => simp [hs] at h
-  | ok p =>
-    rcases p with ⟨n, tl⟩
-    simp only [hs, Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨r', hr', htl'⟩ := decodeSLebAux_of_list 0x01 0x7E "s64" 10 0 0 r xs n tl hr hs
-    exact ⟨r', by simp [decodeS64, decodeSLeb, Functor.map, Except.map, Prod.map, id, hr'], htl'⟩
+  simp only [decodeS64L] at h; peel1 h => p hs; rcases p with ⟨n, tl⟩
+  simp only [Prod.map, id, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  obtain ⟨r', hr', htl'⟩ := decodeSLebAux_of_list 0x01 0x7E "s64" 10 0 0 r xs n tl hr hs
+  exact ⟨r', by simp [decodeS64, decodeSLeb, Functor.map, Except.map, Prod.map, hr'], htl'⟩
 
 theorem decodeS33_of_list {r : Reader} {xs rest : List UInt8} {v : Int}
     (hr : r.toList = xs) (h : decodeS33L xs = .ok (v, rest)) :
@@ -647,16 +587,11 @@ theorem decodeS33_of_list {r : Reader} {xs rest : List UInt8} {v : Int}
 theorem decodeValTy_of_list {r : Reader} {xs rest : List UInt8} {ty : WValTy}
     (hr : r.toList = xs) (h : decodeValTyL xs = .ok (ty, rest)) :
     ∃ r', decodeValTy r = .ok (ty, r') ∧ r'.toList = rest := by
-  unfold decodeValTyL at h
-  split at h
-  · rename_i tl
-    simp only [Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
+  unfold decodeValTyL at h; split at h
+  · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
     obtain ⟨hread, htl, _⟩ := Reader.readU8_of_toList hr
     exact ⟨_, by simp [decodeValTy, Bind.bind, Except.bind, hread], htl⟩
-  · rename_i tl
-    simp only [Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
+  · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
     obtain ⟨hread, htl, _⟩ := Reader.readU8_of_toList hr
     exact ⟨_, by simp [decodeValTy, Bind.bind, Except.bind, hread], htl⟩
   · cases h
@@ -664,50 +599,23 @@ theorem decodeValTy_of_list {r : Reader} {xs rest : List UInt8} {ty : WValTy}
 theorem decodeBlockTy_of_list {r : Reader} {xs rest : List UInt8} {bt : WBlockTy}
     (hr : r.toList = xs) (h : decodeBlockTyL xs = .ok (bt, rest)) :
     ∃ r', decodeBlockTy r = .ok (bt, r') ∧ r'.toList = rest := by
-  simp only [decodeBlockTyL, Bind.bind, Except.bind] at h
-  cases hs : decodeS33L xs with
-  | error e => simp [hs] at h
-  | ok p =>
-    rcases p with ⟨v, xs1⟩
-    simp only [hs] at h
-    obtain ⟨r1, hr1, htl1⟩ := decodeS33_of_list hr hs
-    simp only [decodeBlockTy, Bind.bind, Except.bind, hr1]
-    split at h
-    · rename_i h1; simp only [h1, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-      rcases h with ⟨rfl, rfl⟩; exact ⟨r1, rfl, htl1⟩
-    · rename_i h1; simp only [h1] at h ⊢
-      split at h
-      · rename_i h2; simp only [h2, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-        rcases h with ⟨rfl, rfl⟩; exact ⟨r1, rfl, htl1⟩
-      · rename_i h2; simp only [h2] at h ⊢
-        split at h
-        · rename_i h3; simp only [h3, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-          rcases h with ⟨rfl, rfl⟩; exact ⟨r1, rfl, htl1⟩
-        · rename_i h3; simp only [h3] at h ⊢
-          split at h
-          · rename_i h4; simp only [h4, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-            rcases h with ⟨rfl, rfl⟩; exact ⟨r1, rfl, htl1⟩
-          · cases h
+  simp only [decodeBlockTyL] at h; peel1 h => p hs; rcases p with ⟨v, xs1⟩
+  obtain ⟨r1, hr1, htl1⟩ := decodeS33_of_list hr hs
+  simp only [decodeBlockTy, Bind.bind, Except.bind, hr1]
+  peel_det h
+  all_goals
+    simp_all only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq, Prod.mk.injEq]
+    rcases h with ⟨rfl, rfl⟩; exact ⟨r1, rfl, htl1⟩
 
 theorem decodeMemArg_of_list {r : Reader} {xs rest : List UInt8} {arg : WMemArg}
     (hr : r.toList = xs) (h : decodeMemArgL xs = .ok (arg, rest)) :
     ∃ r', decodeMemArg r = .ok (arg, r') ∧ r'.toList = rest := by
-  simp only [decodeMemArgL, Bind.bind, Except.bind] at h
-  cases h1 : decodeU32L xs with
-  | error e => simp [h1] at h
-  | ok p1 =>
-    rcases p1 with ⟨al, xs1⟩
-    simp only [h1] at h
-    cases h2 : decodeU32L xs1 with
-    | error e => simp [h2] at h
-    | ok p2 =>
-      rcases p2 with ⟨off, xs2⟩
-      simp only [h2, Except.ok.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr h1
-      obtain ⟨r2, hr2, htl2, _, _⟩ := decodeU32_of_list htl1 h2
-      exact ⟨r2, by
-        simp [decodeMemArg, Bind.bind, Except.bind, Pure.pure, Except.pure, hr1, hr2], htl2⟩
+  simp only [decodeMemArgL] at h; peel1 h => p1 h1; rcases p1 with ⟨al, xs1⟩
+  peel1 h => p2 h2; rcases p2 with ⟨off, xs2⟩
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr h1
+  obtain ⟨r2, hr2, htl2, _, _⟩ := decodeU32_of_list htl1 h2
+  exact ⟨r2, by simp [decodeMemArg, Bind.bind, Except.bind, Pure.pure, Except.pure, hr1, hr2], htl2⟩
 
 theorem decodeList_of_list {α : Type}
     {decR : Reader → Except String (α × Reader)}
@@ -718,31 +626,17 @@ theorem decodeList_of_list {α : Type}
       r.toList = xs →
       decodeListL fuel cnt decL xs = .ok (vs, rest) →
       ∃ r', decodeList fuel cnt decR r = .ok (vs, r') ∧ r'.toList = rest
-  | _, 0, r, xs, vs, rest, hr, h => by
+  | _, 0, r, _, _, _, hr, h => by
     simp only [decodeListL, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    exact ⟨r, rfl, hr⟩
-  | fuel, cnt + 1, r, xs, vs, rest, hr, h => by
-    simp only [decodeListL] at h
-    split at h
-    · cases h
-    · rename_i hne
-      simp only [Bind.bind, Except.bind] at h
-      cases hx : decL xs with
-      | error e => simp [hx] at h
-      | ok p1 =>
-        rcases p1 with ⟨x, xs1⟩
-        simp only [hx] at h
-        cases htl : decodeListL (fuel - 1) cnt decL xs1 with
-        | error e => simp [htl] at h
-        | ok p2 =>
-          rcases p2 with ⟨tl, xs2⟩
-          simp only [htl, Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          obtain ⟨r1, hr1, htl1⟩ := hsim hr hx
-          obtain ⟨r2, hr2, htl2⟩ :=
-            decodeList_of_list hsim (fuel - 1) cnt r1 xs1 tl xs2 htl1 htl
-          exact ⟨r2, by simp [decodeList, hne, Bind.bind, Except.bind, hr1, hr2], htl2⟩
+    rcases h with ⟨rfl, rfl⟩; exact ⟨r, rfl, hr⟩
+  | fuel, cnt + 1, r, xs, _, _, hr, h => by
+    simp only [decodeListL] at h; peel1 h => _ hne
+    peel1 h => p1 hx; rcases p1 with ⟨x, xs1⟩
+    peel1 h => p2 htl; rcases p2 with ⟨tl, xs2⟩
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    obtain ⟨r1, hr1, htl1⟩ := hsim hr hx
+    obtain ⟨r2, hr2, htl2⟩ := decodeList_of_list hsim (fuel - 1) cnt r1 xs1 tl xs2 htl1 htl
+    exact ⟨r2, by simp [decodeList, hne, Bind.bind, Except.bind, hr1, hr2], htl2⟩
 
 mutual
 theorem decodeInstrSeq_of_list (fuel : Nat) (stopOnElse : Bool) (r : Reader)
@@ -760,35 +654,23 @@ theorem decodeInstrSeq_of_list (fuel : Nat) (stopOnElse : Bool) (r : Reader)
       simp only [decodeInstrSeq, Bind.bind, Except.bind, hread]
       simp only [decodeInstrSeqL] at h
       split at h
-      · rename_i h0b
-        simp only [h0b, ↓reduceIte] at h ⊢
+      · rename_i h0b; simp only [h0b, ↓reduceIte] at h ⊢
         simp only [Except.ok.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨_, rfl, htl1⟩
-      · rename_i h0b; simp only [h0b] at h ⊢
+      · rename_i h0b; simp only [h0b, Bool.false_eq_true, ↓reduceIte] at h ⊢
         split at h
         · rename_i h05; simp only [h05, ↓reduceIte] at h ⊢
-          split at h
-          · rename_i hs
-            simp only [hs, ↓reduceIte] at h ⊢
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨_, rfl, htl1⟩
-          · cases h
-        · rename_i h05; simp only [h05, Bind.bind, Except.bind] at h ⊢
-          cases hi : decodeOneInstrL fuel opByte xs1 with
-          | error e => simp [hi] at h
-          | ok p1 =>
-            rcases p1 with ⟨ins, xs2⟩
-            simp only [hi] at h
-            cases hrest : decodeInstrSeqL fuel stopOnElse xs2 with
-            | error e => simp [hrest] at h
-            | ok p2 =>
-              rcases p2 with ⟨tl, ee, xs3⟩
-              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl, rfl⟩
-              obtain ⟨r2, hr2, htl2⟩ := decodeOneInstr_of_list fuel opByte _ xs1 ins xs2 htl1 hi
-              obtain ⟨r3, hr3, htl3⟩ :=
-                decodeInstrSeq_of_list fuel stopOnElse r2 xs2 tl ee xs3 htl2 hrest
-              exact ⟨r3, by simp [hr2, hr3], htl3⟩
+          peel1 h => _ hs; simp only [hs, ↓reduceIte] at h ⊢
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨_, rfl, htl1⟩
+        · rename_i h05; simp only [h05, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          peel1 h => p1 hi; rcases p1 with ⟨ins, xs2⟩
+          peel1 h => p2 hrest; rcases p2 with ⟨tl, ee, xs3⟩
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩
+          obtain ⟨r2, hr2, htl2⟩ := decodeOneInstr_of_list fuel opByte _ xs1 ins xs2 htl1 hi
+          obtain ⟨r3, hr3, htl3⟩ :=
+            decodeInstrSeq_of_list fuel stopOnElse r2 xs2 tl ee xs3 htl2 hrest
+          exact ⟨r3, by simp [hr2, hr3], htl3⟩
 
 theorem decodeOneInstr_of_list (fuel : Nat) (opByte : UInt8) (r : Reader)
     (xs : List UInt8) (instr : WInstr) (rest : List UInt8)
@@ -798,279 +680,148 @@ theorem decodeOneInstr_of_list (fuel : Nat) (opByte : UInt8) (r : Reader)
   cases fuel with
   | zero => simp [decodeOneInstrL] at h
   | succ fuel =>
+    have hu32 : ∀ (mkI : Nat → WInstr),
+        (do let (idx, xs1) ← decodeU32NatL xs; Except.ok (mkI idx, xs1)) = .ok (instr, rest) →
+        ∃ r', (do let (idx, r1) ← decodeU32Nat r; Except.ok (mkI idx, r1)) = .ok (instr, r') ∧
+          r'.toList = rest := by
+      intro mkI hm; peel1 hm => p hu; rcases p with ⟨idx, xs1⟩
+      simp only [Except.ok.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+      obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
+      exact ⟨r1, by simp [hr1], htl1⟩
+    have hexp0 : ∀ (what : String) (ins0 : WInstr),
+        (match xs with
+         | b :: xs1 => if b == 0 then Except.ok (ins0, xs1) else Except.error what
+         | _ => Except.error what) = .ok (instr, rest) →
+        ∃ r', (do let r1 ← r.expectZero what; Except.ok (ins0, r1)) = .ok (instr, r') ∧
+          r'.toList = rest := by
+      intro what ins0 hm
+      cases xs with
+      | nil => simp at hm
+      | cons b xs1 =>
+        dsimp only at hm; peel1 hm => _ hb0
+        have h0 : b = 0 := by simpa using hb0
+        subst h0; simp only [Except.ok.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
+        obtain ⟨hz, htl1, _⟩ := Reader.expectZero_of_toList what hr
+        exact ⟨_, by simp [Bind.bind, Except.bind, hz], htl1⟩
     simp only [decodeOneInstr, decodeOneInstrL] at h ⊢
     cases hp : decodePureOp? opByte with
     | some ins =>
-      simp only [hp, Pure.pure, Except.pure] at h ⊢
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩; exact ⟨r, rfl, hr⟩
+      simp only [hp, Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩; exact ⟨r, by simp [Pure.pure, Except.pure], hr⟩
     | none =>
       simp only [hp] at h ⊢
       cases hl : decodeLoadOp? opByte with
       | some triple =>
-        rcases triple with ⟨ty, w, sg⟩
-        simp only [hl, Bind.bind, Except.bind, Pure.pure, Except.pure] at h ⊢
-        cases ha : decodeMemArgL xs with
-        | error e => simp [ha] at h
-        | ok p =>
-          rcases p with ⟨arg, xs1⟩
-          simp only [ha, Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          obtain ⟨r1, hr1, htl1⟩ := decodeMemArg_of_list hr ha
-          exact ⟨r1, by simp [hr1], htl1⟩
+        rcases triple with ⟨ty, w, sg⟩; simp only [hl] at h ⊢
+        peel1 h => p ha; rcases p with ⟨arg, xs1⟩
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        obtain ⟨r1, hr1, htl1⟩ := decodeMemArg_of_list hr ha
+        exact ⟨r1, by simp [hr1], htl1⟩
       | none =>
         simp only [hl] at h ⊢
         cases hs : decodeStoreOp? opByte with
         | some pair =>
-          rcases pair with ⟨ty, w⟩
-          simp only [hs, Bind.bind, Except.bind, Pure.pure, Except.pure] at h ⊢
-          cases ha : decodeMemArgL xs with
-          | error e => simp [ha] at h
-          | ok p =>
-            rcases p with ⟨arg, xs1⟩
-            simp only [ha, Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            obtain ⟨r1, hr1, htl1⟩ := decodeMemArg_of_list hr ha
-            exact ⟨r1, by simp [hr1], htl1⟩
+          rcases pair with ⟨ty, w⟩; simp only [hs] at h ⊢
+          peel1 h => p ha; rcases p with ⟨arg, xs1⟩
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+          obtain ⟨r1, hr1, htl1⟩ := decodeMemArg_of_list hr ha
+          exact ⟨r1, by simp [hr1], htl1⟩
         | none =>
           simp only [hs] at h ⊢
           split at h
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTyL xs with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, xs1⟩; simp only [hbt] at h
-              cases hb : decodeInstrSeqL fuel false xs1 with
-              | error e => simp [hb] at h
-              | ok p2 =>
-                rcases p2 with ⟨body, ee, xs2⟩; simp only [hb] at h
-                cases ee with
-                | true => simp at h
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
-                  obtain ⟨r2, hr2, htl2⟩ :=
-                    decodeInstrSeq_of_list fuel false r1 xs1 body false xs2 htl1 hb
-                  exact ⟨r2, by simp [hr1, hr2], htl2⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTyL xs with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, xs1⟩; simp only [hbt] at h
-              cases hb : decodeInstrSeqL fuel false xs1 with
-              | error e => simp [hb] at h
-              | ok p2 =>
-                rcases p2 with ⟨body, ee, xs2⟩; simp only [hb] at h
-                cases ee with
-                | true => simp at h
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
-                  obtain ⟨r2, hr2, htl2⟩ :=
-                    decodeInstrSeq_of_list fuel false r1 xs1 body false xs2 htl1 hb
-                  exact ⟨r2, by simp [hr1, hr2], htl2⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTyL xs with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, xs1⟩; simp only [hbt] at h
-              cases ht : decodeInstrSeqL fuel true xs1 with
-              | error e => simp [ht] at h
-              | ok p2 =>
-                rcases p2 with ⟨tb, ee, xs2⟩; simp only [ht] at h
-                obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
-                obtain ⟨r2, hr2, htl2⟩ :=
-                  decodeInstrSeq_of_list fuel true r1 xs1 tb ee xs2 htl1 ht
-                cases ee with
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  exact ⟨r2, by simp [hr1, hr2], htl2⟩
-                | true =>
-                  simp only [↓reduceIte] at h
-                  cases he : decodeInstrSeqL fuel false xs2 with
-                  | error e => simp [he] at h
-                  | ok p3 =>
-                    rcases p3 with ⟨eb, ee2, xs3⟩; simp only [he] at h
-                    cases ee2 with
-                    | true => simp at h
-                    | false =>
-                      simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq,
-                        Prod.mk.injEq] at h
-                      rcases h with ⟨rfl, rfl⟩
-                      obtain ⟨r3, hr3, htl3⟩ :=
-                        decodeInstrSeq_of_list fuel false r2 xs2 eb false xs3 htl2 he
-                      exact ⟨r3, by simp [hr1, hr2, hr3], htl3⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, xs1⟩
+            peel1 h => p2 hb; rcases p2 with ⟨body, ee, xs2⟩
+            cases ee <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+              Prod.mk.injEq] at h <;> first
+              | contradiction
+              | (rcases h with ⟨rfl, rfl⟩
+                 obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
+                 obtain ⟨r2, hr2, htl2⟩ :=
+                   decodeInstrSeq_of_list fuel false r1 xs1 body false xs2 htl1 hb
+                 exact ⟨r2, by simp [hr1, hr2], htl2⟩)
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, xs1⟩
+            peel1 h => p2 hb; rcases p2 with ⟨body, ee, xs2⟩
+            cases ee <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+              Prod.mk.injEq] at h <;> first
+              | contradiction
+              | (rcases h with ⟨rfl, rfl⟩
+                 obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
+                 obtain ⟨r2, hr2, htl2⟩ :=
+                   decodeInstrSeq_of_list fuel false r1 xs1 body false xs2 htl1 hb
+                 exact ⟨r2, by simp [hr1, hr2], htl2⟩)
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, xs1⟩
+            peel1 h => p2 ht; rcases p2 with ⟨tb, ee, xs2⟩
+            obtain ⟨r1, hr1, htl1⟩ := decodeBlockTy_of_list hr hbt
+            obtain ⟨r2, hr2, htl2⟩ := decodeInstrSeq_of_list fuel true r1 xs1 tb ee xs2 htl1 ht
+            cases ee
+            · simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
               rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeU32L xs with
-            | error e => simp [hc] at h
-            | ok p1 =>
-              rcases p1 with ⟨cnt, xs1⟩; simp only [hc] at h
-              cases hts : decodeListL (xs1.length + 1) cnt.toNat decodeU32NatL xs1 with
-              | error e => simp [hts] at h
-              | ok p2 =>
-                rcases p2 with ⟨ts, xs2⟩; simp only [hts] at h
-                cases hd : decodeU32NatL xs2 with
-                | error e => simp [hd] at h
-                | ok p3 =>
-                  rcases p3 with ⟨defT, xs3⟩
-                  simp only [hd, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hc
-                  have hrem : r1.remaining = xs1.length := by
-                    rw [Reader.remaining_eq_toList_length, htl1]
-                  obtain ⟨r2, hr2, htl2⟩ :=
-                    decodeList_of_list (fun h1 h2 => decodeU32Nat_of_list h1 h2)
-                      (xs1.length + 1) cnt.toNat r1 xs1 ts xs2 htl1 hts
-                  obtain ⟨r3, hr3, htl3⟩ := decodeU32Nat_of_list htl2 hd
-                  exact ⟨r3, by simp [hr1, hrem, hr2, hr3], htl3⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32NatL xs with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, xs1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeU32Nat_of_list hr hu
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · cases xs with
-            | nil => simp at h
-            | cons b xs1 =>
-              simp only [] at h
-              split at h
-              · rename_i hb0
-                have h0 : b = 0 := by simpa using hb0
-                subst h0
-                simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                rcases h with ⟨rfl, rfl⟩
-                obtain ⟨hz, htl1, _⟩ := Reader.expectZero_of_toList "memory.size" hr
-                exact ⟨_, by simp [Bind.bind, Except.bind, hz], htl1⟩
-              · cases h
-          · cases xs with
-            | nil => simp at h
-            | cons b xs1 =>
-              simp only [] at h
-              split at h
-              · rename_i hb0
-                have h0 : b = 0 := by simpa using hb0
-                subst h0
-                simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                rcases h with ⟨rfl, rfl⟩
-                obtain ⟨hz, htl1, _⟩ := Reader.expectZero_of_toList "memory.grow" hr
-                exact ⟨_, by simp [Bind.bind, Except.bind, hz], htl1⟩
-              · cases h
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeS32L xs with
-            | error e => simp [hc] at h
-            | ok p =>
-              rcases p with ⟨c, xs1⟩
-              simp only [hc, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeS32_of_list hr hc
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeS64L xs with
-            | error e => simp [hc] at h
-            | ok p =>
-              rcases p with ⟨c, xs1⟩
-              simp only [hc, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              obtain ⟨r1, hr1, htl1⟩ := decodeS64_of_list hr hc
-              exact ⟨r1, by simp [hr1], htl1⟩
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hsub : decodeU32L xs with
-            | error e => simp [hsub] at h
-            | ok p =>
-              rcases p with ⟨subOp, xs1⟩; simp only [hsub] at h
-              obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hsub
-              simp only [hr1]
-              by_cases h10 : subOp.toNat = 0x0A
-              · simp only [h10] at h ⊢
+              exact ⟨r2, by simp [hr1, hr2], htl2⟩
+            · simp only [↓reduceIte] at h
+              peel1 h => p3 he; rcases p3 with ⟨eb, ee2, xs3⟩
+              cases ee2 <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+                Prod.mk.injEq] at h <;> first
+                | contradiction
+                | (rcases h with ⟨rfl, rfl⟩
+                   obtain ⟨r3, hr3, htl3⟩ :=
+                     decodeInstrSeq_of_list fuel false r2 xs2 eb false xs3 htl2 he
+                   exact ⟨r3, by simp [hr1, hr2, hr3], htl3⟩)
+          · exact hu32 _ h
+          · exact hu32 _ h
+          · peel1 h => p1 hc; rcases p1 with ⟨cnt, xs1⟩
+            peel1 h => p2 hts; rcases p2 with ⟨ts, xs2⟩
+            peel1 h => p3 hd; rcases p3 with ⟨defT, xs3⟩
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hc
+            obtain ⟨r2, hr2, htl2⟩ :=
+              decodeList_of_list (fun h1 h2 => decodeU32Nat_of_list h1 h2)
+                (xs1.length + 1) cnt.toNat r1 xs1 ts xs2 htl1 hts
+            obtain ⟨r3, hr3, htl3⟩ := decodeU32Nat_of_list htl2 hd
+            exact ⟨r3, by simp [hr1, htl1, hr2, hr3], htl3⟩
+          · exact hu32 _ h
+          · exact hu32 _ h
+          · exact hu32 _ h
+          · exact hu32 _ h
+          · exact hu32 _ h
+          · exact hexp0 "memory.size" .memory_size h
+          · exact hexp0 "memory.grow" .memory_grow h
+          · peel1 h => p hc; rcases p with ⟨c, xs1⟩
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨r1, hr1, htl1⟩ := decodeS32_of_list hr hc
+            exact ⟨r1, by simp [hr1], htl1⟩
+          · peel1 h => p hc; rcases p with ⟨c, xs1⟩
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨r1, hr1, htl1⟩ := decodeS64_of_list hr hc
+            exact ⟨r1, by simp [hr1], htl1⟩
+          · peel1 h => p hsub; rcases p with ⟨subOp, xs1⟩
+            obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hsub
+            simp only [hr1]
+            by_cases h10 : subOp.toNat = 0x0A
+            · simp only [h10] at h ⊢
+              cases xs1 with
+              | nil => simp at h
+              | cons b1 tl1 =>
+                cases tl1 with
+                | nil => simp at h
+                | cons b2 xs3 =>
+                  dsimp only at h; peel1 h => _ h00
+                  simp only [Bool.and_eq_true, beq_iff_eq] at h00; rcases h00 with ⟨rfl, rfl⟩
+                  simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+                  obtain ⟨hz1, htl2, _⟩ := Reader.expectZero_of_toList "memory.copy[0]" htl1
+                  obtain ⟨hz2, htl3, _⟩ := Reader.expectZero_of_toList "memory.copy[1]" htl2
+                  exact ⟨_, by simp [hz1, hz2], htl3⟩
+            · by_cases h11 : subOp.toNat = 0x0B
+              · simp only [h11] at h ⊢
                 cases xs1 with
                 | nil => simp at h
-                | cons b1 tl1 =>
-                  cases tl1 with
-                  | nil => simp at h
-                  | cons b2 xs3 =>
-                    simp only [] at h
-                    split at h
-                    · rename_i h00
-                      simp only [Bool.and_eq_true, beq_iff_eq] at h00
-                      rcases h00 with ⟨rfl, rfl⟩
-                      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                      rcases h with ⟨rfl, rfl⟩
-                      obtain ⟨hz1, htl2, _⟩ := Reader.expectZero_of_toList "memory.copy[0]" htl1
-                      obtain ⟨hz2, htl3, _⟩ := Reader.expectZero_of_toList "memory.copy[1]" htl2
-                      exact ⟨_, by simp [hz1, hz2], htl3⟩
-                    · cases h
-              · by_cases h11 : subOp.toNat = 0x0B
-                · simp only [h11] at h ⊢
-                  cases xs1 with
-                  | nil => simp at h
-                  | cons b1 xs2 =>
-                    simp only [] at h
-                    split at h
-                    · rename_i hb0
-                      have h0 : b1 = 0 := by simpa using hb0
-                      subst h0
-                      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                      rcases h with ⟨rfl, rfl⟩
-                      obtain ⟨hz1, htl2, _⟩ := Reader.expectZero_of_toList "memory.fill" htl1
-                      exact ⟨_, by simp [hz1], htl2⟩
-                    · cases h
-                · split at h
-                  · rename_i hEq; exact absurd hEq h10
-                  · rename_i hEq; exact absurd hEq h11
-                  · cases h
+                | cons b1 xs2 =>
+                  dsimp only at h; peel1 h => _ hb0
+                  have h0 : b1 = 0 := by simpa using hb0
+                  subst h0; simp only [Except.ok.injEq, Prod.mk.injEq] at h
+                  rcases h with ⟨rfl, rfl⟩
+                  obtain ⟨hz1, htl2, _⟩ := Reader.expectZero_of_toList "memory.fill" htl1
+                  exact ⟨_, by simp [hz1], htl2⟩
+              · split at h <;> first | exact absurd ‹_› h10 | exact absurd ‹_› h11 | cases h
           · cases h
 end
 
@@ -1080,72 +831,47 @@ theorem decodeLocalDecls_of_list (fnIdx : Nat) :
       r.toList = xs →
       decodeLocalDeclsL rem total xs acc = .ok (locs, rest) →
       ∃ r', decodeLocalDecls fnIdx rem total r acc = .ok (locs, r') ∧ r'.toList = rest
-  | 0, _, r, xs, acc, locs, rest, hr, h => by
+  | 0, _, r, _, _, _, _, hr, h => by
     simp only [decodeLocalDeclsL, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    exact ⟨r, rfl, hr⟩
+    rcases h with ⟨rfl, rfl⟩; exact ⟨r, rfl, hr⟩
   | rem + 1, total, r, xs, acc, locs, rest, hr, h => by
-    simp only [decodeLocalDeclsL, Bind.bind, Except.bind] at h
-    cases hc : decodeU32L xs with
-    | error e => simp [hc] at h
-    | ok p1 =>
-      rcases p1 with ⟨cnt, xs1⟩; simp only [hc] at h
-      cases ht : decodeValTyL xs1 with
-      | error e => simp [ht] at h
-      | ok p2 =>
-        rcases p2 with ⟨ty, xs2⟩; simp only [ht] at h
-        split at h
-        · cases h
-        · rename_i hcap
-          obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hc
-          obtain ⟨r2, hr2, htl2⟩ := decodeValTy_of_list htl1 ht
-          obtain ⟨r3, hr3, htl3⟩ := decodeLocalDecls_of_list fnIdx rem (total + cnt.toNat)
-            r2 xs2 (acc ++ List.replicate cnt.toNat ty) locs rest htl2 h
-          exact ⟨r3, by simp [decodeLocalDecls, Bind.bind, Except.bind, hr1, hr2, hcap, hr3], htl3⟩
+    simp only [decodeLocalDeclsL] at h
+    peel1 h => p1 hc; rcases p1 with ⟨cnt, xs1⟩
+    peel1 h => p2 ht; rcases p2 with ⟨ty, xs2⟩
+    peel1 h => _ hcap
+    obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr hc
+    obtain ⟨r2, hr2, htl2⟩ := decodeValTy_of_list htl1 ht
+    obtain ⟨r3, hr3, htl3⟩ := decodeLocalDecls_of_list fnIdx rem (total + cnt.toNat)
+      r2 xs2 (acc ++ List.replicate cnt.toNat ty) locs rest htl2 h
+    exact ⟨r3, by simp [decodeLocalDecls, Bind.bind, Except.bind, hr1, hr2, hcap, hr3], htl3⟩
 
 theorem decodeFuncBody_of_list {fnIdx bodyLen : Nat} {xs : List UInt8}
     {locals : List WValTy} {body : List WInstr}
     (hlen : xs.length = bodyLen)
     (h : decodeFuncBodyL bodyLen xs = .ok (locals, body)) :
     decodeFuncBody fnIdx ⟨xs.toArray⟩ = .ok (locals, body) := by
-  simp only [decodeFuncBodyL, Bind.bind, Except.bind] at h
-  cases hc : decodeU32L xs with
-  | error e => simp [hc] at h
-  | ok p1 =>
-    rcases p1 with ⟨cnt, xs1⟩; simp only [hc] at h
-    split at h
-    · cases h
-    · rename_i hcap
-      cases hl : decodeLocalDeclsL cnt.toNat 0 xs1 [] with
-      | error e => simp [hl] at h
-      | ok p2 =>
-        rcases p2 with ⟨locs, xs2⟩; simp only [hl] at h
-        cases hb : decodeInstrSeqL (bodyLen + 1) false xs2 with
-        | error e => simp [hb] at h
-        | ok p3 =>
-          rcases p3 with ⟨ins, ee, xs3⟩; simp only [hb] at h
-          cases ee with
-          | true => simp at h
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte] at h
-            cases xs3 with
-            | cons _ _ => simp at h
-            | nil =>
-              simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-                Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              have hr0 : (Reader.mk ⟨xs.toArray⟩ 0).toList = xs := Reader.toList_of_zero xs
-              have hrem : (Reader.mk ⟨xs.toArray⟩ 0).remaining = bodyLen := by
-                rw [Reader.remaining_eq_toList_length, hr0, hlen]
-              obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list hr0 hc
-              obtain ⟨r2, hr2, htl2⟩ :=
-                decodeLocalDecls_of_list fnIdx cnt.toNat 0 r1 xs1 [] locs xs2 htl1 hl
-              obtain ⟨r3, hr3, htl3⟩ :=
-                decodeInstrSeq_of_list (bodyLen + 1) false r2 xs2 ins false [] htl2 hb
-              have hemp := Reader.ensureEmpty_of_toList s!"function {fnIdx} code body" htl3
-              unfold decodeFuncBody
-              simp only [Bind.bind, Except.bind, hr1, hcap,
-                Bool.false_eq_true, ↓reduceIte, hr2, hrem, hr3, hemp]
+  simp only [decodeFuncBodyL] at h
+  peel1 h => p1 hc; rcases p1 with ⟨cnt, xs1⟩; peel1 h => _ hcap
+  peel1 h => p2 hl; rcases p2 with ⟨locs, xs2⟩
+  peel1 h => p3 hb; rcases p3 with ⟨ins, ee, xs3⟩
+  cases ee with
+  | true => simp at h
+  | false =>
+    cases xs3 with
+    | cons _ _ => simp at h
+    | nil =>
+      simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        Except.ok.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list (Reader.toList_of_zero xs) hc
+      obtain ⟨r2, hr2, htl2⟩ :=
+        decodeLocalDecls_of_list fnIdx cnt.toNat 0 r1 xs1 [] locs xs2 htl1 hl
+      obtain ⟨r3, hr3, htl3⟩ :=
+        decodeInstrSeq_of_list (bodyLen + 1) false r2 xs2 ins false [] htl2 hb
+      have hemp := Reader.ensureEmpty_of_toList s!"function {fnIdx} code body" htl3
+      unfold decodeFuncBody
+      simp only [Bind.bind, Except.bind, Reader.remaining_eq_toList_length, Reader.toList_of_zero,
+        hlen, hr1, hcap, Bool.false_eq_true, ↓reduceIte, hr2, hr3, hemp]
 
 theorem decodeExportEntries_of_list (numFuncs numTables numMems numGlobals : Nat) :
     ∀ (rem : Nat) (r : Reader) (xs : List UInt8) (seen : StrSet)
@@ -1157,113 +883,65 @@ theorem decodeExportEntries_of_list (numFuncs numTables numMems numGlobals : Nat
         decodeExportEntries numFuncs numTables numMems numGlobals rem r seen rev =
           .ok (exps, r') ∧
         r'.toList = rest
-  | 0, r, xs, seen, rev, exps, rest, hr, h => by
+  | 0, r, _, _, _, _, _, hr, h => by
     simp only [decodeExportEntriesL, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    exact ⟨r, rfl, hr⟩
+    rcases h with ⟨rfl, rfl⟩; exact ⟨r, rfl, hr⟩
   | rem + 1, r, xs, seen, rev, exps, rest, hr, h => by
-    simp only [decodeExportEntriesL, Bind.bind, Except.bind] at h
-    cases hlen : decodeU32L xs with
-    | error e => simp [hlen] at h
-    | ok p1 =>
-      rcases p1 with ⟨nlen, xs1⟩; simp only [hlen] at h
-      split at h
-      · cases h
-      · rename_i hge
-        have hsplit : xs1 = xs1.take nlen.toNat ++ xs1.drop nlen.toNat :=
-          (List.take_append_drop nlen.toNat xs1).symm
-        have htakeLen : (xs1.take nlen.toNat).length = nlen.toNat := by
-          rw [List.length_take]; omega
-        cases hutf : String.fromUTF8? ⟨(xs1.take nlen.toNat).toArray⟩ with
-        | none => simp [hutf] at h
-        | some nameStr =>
-          simp only [hutf] at h
-          split at h
-          · cases h
-          · rename_i hnotSeen
-            cases hdrop : xs1.drop nlen.toNat with
-            | nil => simp [hdrop] at h
-            | cons kind xs3 =>
-              simp only [hdrop] at h
-              split at h
-              · cases h
-              · rename_i hkindOk
-                cases hidx : decodeU32L xs3 with
-                | error e => simp [hidx] at h
-                | ok p2 =>
-                  rcases p2 with ⟨itemIdx, xs4⟩; simp only [hidx] at h
-                  obtain ⟨r1, hr1, htl1, hb1, hpos1⟩ := decodeU32_of_list hr hlen
-                  have htl1' : r1.toList = xs1.take nlen.toNat ++ (kind :: xs3) :=
-                    htl1.trans (hsplit.trans (congrArg (xs1.take nlen.toNat ++ ·) hdrop))
-                  obtain ⟨hrb, htl2, _⟩ :=
-                    Reader.readBytes_of_toList (by rw [hb1]; exact hpos1) htl1'
-                  have hrb' : r1.readBytes nlen.toNat =
-                      .ok (⟨(xs1.take nlen.toNat).toArray⟩,
-                        { r1 with pos := r1.pos + nlen.toNat }) := by
-                    simpa only [htakeLen] using hrb
-                  have htl2' : ({ r1 with pos := r1.pos + nlen.toNat } : Reader).toList =
-                      kind :: xs3 := by simpa only [htakeLen] using htl2
-                  obtain ⟨hrk, htl3, _⟩ := Reader.readU8_of_toList htl2'
-                  obtain ⟨r4, hr4, htl4, _, _⟩ := decodeU32_of_list htl3 hidx
-                  simp only [decodeExportEntries, Bind.bind, Except.bind, hr1, hrb', hutf,
-                    hnotSeen, Bool.false_eq_true, ↓reduceIte, hrk, hkindOk, hr4]
-                  split at h
-                  · split at h
-                    · cases h
-                    · rename_i hok
-                      simp only [hok, ↓reduceIte, Pure.pure, Except.pure] at h ⊢
-                      exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-                        rem r4 xs4 (seen.insert nameStr) ((itemIdx.toNat, nameStr) :: rev)
-                        exps rest htl4 h
-                  · split at h
-                    · cases h
-                    · rename_i hok
-                      simp only [hok, ↓reduceIte, Pure.pure, Except.pure] at h ⊢
-                      exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-                        rem r4 xs4 (seen.insert nameStr) rev exps rest htl4 h
-                  · split at h
-                    · cases h
-                    · rename_i hok
-                      simp only [hok, ↓reduceIte, Pure.pure, Except.pure] at h ⊢
-                      exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-                        rem r4 xs4 (seen.insert nameStr) rev exps rest htl4 h
-                  · split at h
-                    · cases h
-                    · rename_i hok
-                      simp only [hok, ↓reduceIte, Pure.pure, Except.pure] at h ⊢
-                      exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-                        rem r4 xs4 (seen.insert nameStr) rev exps rest htl4 h
-                  · simp only [Pure.pure, Except.pure] at h ⊢
-                    exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-                      rem r4 xs4 (seen.insert nameStr) rev exps rest htl4 h
+    simp only [decodeExportEntriesL] at h
+    peel1 h => p1 hlen; rcases p1 with ⟨nlen, xs1⟩
+    peel1 h => _ hge; dsimp only at hge
+    have hsplit : xs1 = xs1.take nlen.toNat ++ xs1.drop nlen.toNat :=
+      (List.take_append_drop nlen.toNat xs1).symm
+    have htakeLen : (xs1.take nlen.toNat).length = nlen.toNat := by rw [List.length_take]; omega
+    peel1 h => nameStr hutf; peel1 h => _ hnotSeen
+    cases hdrop : xs1.drop nlen.toNat with
+    | nil => simp [hdrop] at h
+    | cons kind xs3 =>
+      simp only [hdrop] at h; peel1 h => _ hkindOk
+      peel1 h => p2 hidx; rcases p2 with ⟨itemIdx, xs4⟩
+      obtain ⟨r1, hr1, htl1, hb1, hpos1⟩ := decodeU32_of_list hr hlen
+      have htl1' : r1.toList = xs1.take nlen.toNat ++ (kind :: xs3) :=
+        htl1.trans (hsplit.trans (congrArg (xs1.take nlen.toNat ++ ·) hdrop))
+      obtain ⟨hrb, htl2, _⟩ := Reader.readBytes_of_toList (by rw [hb1]; exact hpos1) htl1'
+      have hrb' : r1.readBytes nlen.toNat =
+          .ok (⟨(xs1.take nlen.toNat).toArray⟩, { r1 with pos := r1.pos + nlen.toNat }) := by
+        simpa only [htakeLen] using hrb
+      have htl2' : ({ r1 with pos := r1.pos + nlen.toNat } : Reader).toList = kind :: xs3 := by
+        simpa only [htakeLen] using htl2
+      obtain ⟨hrk, htl3, _⟩ := Reader.readU8_of_toList htl2'
+      obtain ⟨r4, hr4, htl4, _, _⟩ := decodeU32_of_list htl3 hidx
+      simp only [decodeExportEntries, Bind.bind, Except.bind, hr1, hrb', hutf,
+        hnotSeen, Bool.false_eq_true, ↓reduceIte, hrk, hkindOk, hr4]
+      rcases (show ∀ k : UInt8, ¬ k > 3 → k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by decide) kind hkindOk with
+        rfl | rfl | rfl | rfl
+      · peel1 h => _ hok; simp only [hok, ↓reduceIte]
+        exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
+          rem r4 xs4 (seen.insert nameStr) ((itemIdx.toNat, nameStr) :: rev) exps rest htl4 h
+      all_goals
+        dsimp only at h ⊢
+        peel1 h => _ hok; simp only [hok, ↓reduceIte]
+        exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
+          rem r4 xs4 (seen.insert nameStr) rev exps rest htl4 h
 
 theorem decodeExportSection_of_list {numFuncs numTables numMems numGlobals : Nat}
     {xs : List UInt8} {exps : List (Nat × String)}
     (h : decodeExportSectionL numFuncs numTables numMems numGlobals xs = .ok exps) :
     decodeExportSectionChecked numFuncs numTables numMems numGlobals ⟨⟨xs.toArray⟩, 0⟩ =
       .ok exps := by
-  simp only [decodeExportSectionL, Bind.bind, Except.bind] at h
-  cases hc : decodeU32L xs with
-  | error e => simp [hc] at h
-  | ok p1 =>
-    rcases p1 with ⟨cnt, xs1⟩; simp only [hc] at h
-    cases he :
-        decodeExportEntriesL numFuncs numTables numMems numGlobals cnt.toNat xs1 .empty [] with
-    | error e => simp [he] at h
-    | ok p2 =>
-      rcases p2 with ⟨es, xs2⟩; simp only [he] at h
-      cases xs2 with
-      | cons _ _ => simp at h
-      | nil =>
-        simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Except.ok.injEq] at h
-        subst h
-        obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list (Reader.toList_of_zero xs) hc
-        obtain ⟨r2, hr2, htl2⟩ :=
-          decodeExportEntries_of_list numFuncs numTables numMems numGlobals
-            cnt.toNat r1 xs1 .empty [] es [] htl1 he
-        have hemp := Reader.ensureEmpty_of_toList "export section" htl2
-        simp [decodeExportSectionChecked, Bind.bind, Except.bind, hr1, hr2, hemp]
+  simp only [decodeExportSectionL] at h
+  peel1 h => p1 hc; rcases p1 with ⟨cnt, xs1⟩
+  peel1 h => p2 he; rcases p2 with ⟨es, xs2⟩
+  cases xs2 with
+  | cons _ _ => simp at h
+  | nil =>
+    simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      Except.ok.injEq] at h
+    subst h
+    obtain ⟨r1, hr1, htl1, _, _⟩ := decodeU32_of_list (Reader.toList_of_zero xs) hc
+    obtain ⟨r2, hr2, htl2⟩ := decodeExportEntries_of_list numFuncs numTables numMems numGlobals
+      cnt.toNat r1 xs1 .empty [] es [] htl1 he
+    simp [decodeExportSectionChecked, Bind.bind, Except.bind, hr1, hr2,
+      Reader.ensureEmpty_of_toList "export section" htl2]
 
 /-! ## 5. Core -> Raw Instruction & Code-Section Equivalence -/
 
@@ -1303,41 +981,22 @@ theorem decodeInstrSeq_toRaw :
       decodeRawInstrSeq fuel stopOnElse r = .ok (ins.map WInstr.toRaw, ee, r')
   | 0, _, _, _, _, _, h => by simp [decodeInstrSeq] at h
   | fuel + 1, stopOnElse, r, ins, ee, r', h => by
-    simp only [decodeInstrSeq, Bind.bind, Except.bind] at h
-    cases hr : r.readU8 with
-    | error e => simp [hr] at h
-    | ok p =>
-      rcases p with ⟨opByte, r1⟩; simp only [hr] at h
-      simp only [decodeRawInstrSeq, Bind.bind, Except.bind, hr]
+    simp only [decodeInstrSeq, decodeRawInstrSeq] at h ⊢
+    peel1 h => p hr; rcases p with ⟨opByte, r1⟩
+    split at h
+    · rename_i h0b; simp only [h0b, ↓reduceIte] at h ⊢
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩; rfl
+    · rename_i h0b; simp only [h0b, Bool.false_eq_true, ↓reduceIte] at h ⊢
       split at h
-      · rename_i h0b
-        simp only [h0b, ↓reduceIte] at h ⊢
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl, rfl⟩; rfl
-      · rename_i h0b; simp only [h0b] at h ⊢
-        split at h
-        · rename_i h05; simp only [h05, ↓reduceIte] at h ⊢
-          split at h
-          · rename_i hs
-            simp only [hs, ↓reduceIte] at h ⊢
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl⟩; rfl
-          · cases h
-        · rename_i h05; simp only [h05] at h ⊢
-          cases hi : decodeOneInstr fuel opByte r1 with
-          | error e => simp [hi] at h
-          | ok p1 =>
-            rcases p1 with ⟨i, r2⟩; simp only [hi] at h
-            cases hrest : decodeInstrSeq fuel stopOnElse r2 with
-            | error e => simp [hrest] at h
-            | ok p2 =>
-              rcases p2 with ⟨tl, ee2, r3⟩
-              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl, rfl⟩
-              rw [decodeOneInstr_toRaw fuel opByte r1 i r2 hi]
-              simp only []
-              rw [decodeInstrSeq_toRaw fuel stopOnElse r2 tl ee2 r3 hrest]
-              rfl
+      · rename_i h05; simp only [h05, ↓reduceIte] at h ⊢
+        peel1 h => _ hs; simp only [hs, ↓reduceIte] at h ⊢
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩; rfl
+      · rename_i h05; simp only [h05, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        peel1 h => p1 hi; rcases p1 with ⟨i, r2⟩
+        peel1 h => p2 hrest; rcases p2 with ⟨tl, ee2, r3⟩
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩
+        simp [decodeOneInstr_toRaw fuel opByte r1 i r2 hi,
+          decodeInstrSeq_toRaw fuel stopOnElse r2 tl ee2 r3 hrest]
 
 theorem decodeOneInstr_toRaw :
     ∀ (fuel : Nat) (opByte : UInt8) (r : Reader) (i : WInstr) (r' : Reader),
@@ -1350,238 +1009,81 @@ theorem decodeOneInstr_toRaw :
     | some ins =>
       simp only [hp, Pure.pure, Except.pure] at h ⊢
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      rw [decodePureOp?_toRaw hp]
+      rcases h with ⟨rfl, rfl⟩; rw [decodePureOp?_toRaw hp]
     | none =>
       simp only [hp] at h ⊢
       cases hl : decodeLoadOp? opByte with
       | some triple =>
-        rcases triple with ⟨ty, w, sg⟩
-        simp only [hl, Bind.bind, Except.bind, Pure.pure, Except.pure] at h ⊢
-        cases ha : decodeMemArg r with
-        | error e => simp [ha] at h
-        | ok p =>
-          rcases p with ⟨arg, r1⟩
-          simp only [ha, Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
+        rcases triple with ⟨ty, w, sg⟩; simp only [hl] at h ⊢
+        peel1 h => p ha; rcases p with ⟨arg, r1⟩
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        simp [WInstr.toRaw]
       | none =>
         simp only [hl] at h ⊢
         cases hs : decodeStoreOp? opByte with
         | some pair =>
-          rcases pair with ⟨ty, w⟩
-          simp only [hs, Bind.bind, Except.bind, Pure.pure, Except.pure] at h ⊢
-          cases ha : decodeMemArg r with
-          | error e => simp [ha] at h
-          | ok p =>
-            rcases p with ⟨arg, r1⟩
-            simp only [ha, Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
+          rcases pair with ⟨ty, w⟩; simp only [hs] at h ⊢
+          peel1 h => p ha; rcases p with ⟨arg, r1⟩
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+          simp [WInstr.toRaw]
         | none =>
           simp only [hs] at h ⊢
-          split at h
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTy r with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, r1⟩; simp only [hbt] at h ⊢
-              cases hb : decodeInstrSeq fuel false r1 with
-              | error e => simp [hb] at h
-              | ok p2 =>
-                rcases p2 with ⟨body, ee, r2⟩; simp only [hb] at h
-                cases ee with
-                | true => simp at h
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  rw [decodeInstrSeq_toRaw fuel false r1 body false r2 hb]
-                  simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTy r with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, r1⟩; simp only [hbt] at h ⊢
-              cases hb : decodeInstrSeq fuel false r1 with
-              | error e => simp [hb] at h
-              | ok p2 =>
-                rcases p2 with ⟨body, ee, r2⟩; simp only [hb] at h
-                cases ee with
-                | true => simp at h
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩
-                  rw [decodeInstrSeq_toRaw fuel false r1 body false r2 hb]
-                  simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hbt : decodeBlockTy r with
-            | error e => simp [hbt] at h
-            | ok p1 =>
-              rcases p1 with ⟨bt, r1⟩; simp only [hbt] at h ⊢
-              cases ht : decodeInstrSeq fuel true r1 with
-              | error e => simp [ht] at h
-              | ok p2 =>
-                rcases p2 with ⟨tb, ee, r2⟩; simp only [ht] at h
-                rw [decodeInstrSeq_toRaw fuel true r1 tb ee r2 ht]
-                cases ee with
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-                  simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-                | true =>
-                  simp only [↓reduceIte] at h ⊢
-                  cases he : decodeInstrSeq fuel false r2 with
-                  | error e => simp [he] at h
-                  | ok p3 =>
-                    rcases p3 with ⟨eb, ee2, r3⟩; simp only [he] at h
-                    cases ee2 with
-                    | true => simp at h
-                    | false =>
-                      simp only [Bool.false_eq_true, ↓reduceIte, Except.ok.injEq,
-                        Prod.mk.injEq] at h
-                      rcases h with ⟨rfl, rfl⟩
-                      rw [decodeInstrSeq_toRaw fuel false r2 eb false r3 he]
-                      simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
+          split at h <;> try cases h
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, r1⟩
+            peel1 h => p2 hb; rcases p2 with ⟨body, ee, r2⟩
+            cases ee <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+              Prod.mk.injEq] at h <;> first
+              | contradiction
+              | (rcases h with ⟨rfl, rfl⟩
+                 simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, r1⟩
+            peel1 h => p2 hb; rcases p2 with ⟨body, ee, r2⟩
+            cases ee <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+              Prod.mk.injEq] at h <;> first
+              | contradiction
+              | (rcases h with ⟨rfl, rfl⟩
+                 simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
+          · peel1 h => p1 hbt; rcases p1 with ⟨bt, r1⟩
+            peel1 h => p2 ht; rcases p2 with ⟨tb, ee, r2⟩
+            rw [decodeInstrSeq_toRaw fuel true r1 tb ee r2 ht]; dsimp only
+            cases ee
+            · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+              simp only [Except.ok.injEq, Prod.mk.injEq] at h
               rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeU32 r with
-            | error e => simp [hc] at h
-            | ok p1 =>
-              rcases p1 with ⟨cnt, r1⟩; simp only [hc] at h ⊢
-              cases hts : decodeList (r1.remaining + 1) cnt.toNat decodeU32Nat r1 with
-              | error e => simp [hts] at h
-              | ok p2 =>
-                rcases p2 with ⟨ts, r2⟩; simp only [hts] at h ⊢
-                cases hd : decodeU32Nat r2 with
-                | error e => simp [hd] at h
-                | ok p3 =>
-                  rcases p3 with ⟨defT, r3⟩
-                  simp only [hd, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hu : decodeU32Nat r with
-            | error e => simp [hu] at h
-            | ok p =>
-              rcases p with ⟨idx, r1⟩; simp only [hu, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hz : r.expectZero "memory.size" with
-            | error e => simp [hz] at h
-            | ok r1 =>
-              simp only [hz, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hz : r.expectZero "memory.grow" with
-            | error e => simp [hz] at h
-            | ok r1 =>
-              simp only [hz, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeS32 r with
-            | error e => simp [hc] at h
-            | ok p =>
-              rcases p with ⟨c, r1⟩; simp only [hc, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hc : decodeS64 r with
-            | error e => simp [hc] at h
-            | ok p =>
-              rcases p with ⟨c, r1⟩; simp only [hc, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-          · simp only [Bind.bind, Except.bind] at h ⊢
-            cases hsub : decodeU32 r with
-            | error e => simp [hsub] at h
-            | ok p =>
-              rcases p with ⟨subOp, r1⟩; simp only [hsub] at h ⊢
-              split at h
-              · rename_i hsub10
-                simp only [hsub10]
-                cases hz1 : r1.expectZero "memory.copy[0]" with
-                | error e => simp [hz1] at h
-                | ok r2 =>
-                  simp only [hz1] at h ⊢
-                  cases hz2 : r2.expectZero "memory.copy[1]" with
-                  | error e => simp [hz2] at h
-                  | ok r3 =>
-                    simp only [hz2, Except.ok.injEq, Prod.mk.injEq] at h
-                    rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-              · rename_i hsub11
-                simp only [hsub11]
-                cases hz1 : r1.expectZero "memory.fill" with
-                | error e => simp [hz1] at h
-                | ok r2 =>
-                  simp only [hz1, Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
-              · cases h
-          · cases h
+            · simp only [↓reduceIte] at h ⊢
+              peel1 h => p3 he; rcases p3 with ⟨eb, ee2, r3⟩
+              cases ee2 <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
+                Prod.mk.injEq] at h <;> first
+                | contradiction
+                | (rcases h with ⟨rfl, rfl⟩
+                   simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r2 eb false r3 he])
+          all_goals
+            peel_det h
+            try (split at h <;> first | (cases h; done) | peel_det h)
+          all_goals
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            simp_all [WInstr.toRaw]
 end
 
 theorem decodeFuncBody_toRaw {fnIdx : Nat} {bodyBytes : ByteArray}
     {locals : List WValTy} {body : List WInstr}
     (h : decodeFuncBody fnIdx bodyBytes = .ok (locals, body)) :
     decodeRawFuncBody fnIdx bodyBytes = .ok (locals, body.map WInstr.toRaw) := by
-  simp only [decodeFuncBody, Bind.bind, Except.bind] at h
-  cases hc : decodeU32 ⟨bodyBytes, 0⟩ with
-  | error e => simp [hc] at h
-  | ok p1 =>
-    rcases p1 with ⟨cnt, r1⟩; simp only [hc] at h
-    split at h
-    · cases h
-    · rename_i hcap
-      cases hl : decodeLocalDecls fnIdx cnt.toNat 0 r1 [] with
-      | error e => simp [hl] at h
-      | ok p2 =>
-        rcases p2 with ⟨locs, r2⟩; simp only [hl] at h
-        cases hb : decodeInstrSeq ((Reader.mk bodyBytes 0).remaining + 1) false r2 with
-        | error e => simp [hb] at h
-        | ok p3 =>
-          rcases p3 with ⟨ins, ee, r3⟩; simp only [hb] at h
-          cases ee with
-          | true => simp at h
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte] at h
-            split at h
-            · cases h
-            · rename_i u hemp
-              simp only [Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩
-              unfold decodeRawFuncBody
-              simp only [Bind.bind, Except.bind, hc, hcap,
-                Bool.false_eq_true, ↓reduceIte, hl,
-                decodeInstrSeq_toRaw _ false r2 ins false r3 hb, hemp]
+  simp only [decodeFuncBody, decodeRawFuncBody] at h ⊢
+  peel1 h => p1 hc; rcases p1 with ⟨cnt, r1⟩
+  peel1 h => _ hcap; simp only [hcap, ↓reduceIte]
+  peel1 h => p2 hl; rcases p2 with ⟨locs, r2⟩
+  peel1 h => p3 hb; rcases p3 with ⟨ins, ee, r3⟩
+  cases ee with
+  | true => simp at h
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    peel1 h => _ hemp
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    try dsimp only at hb hemp
+    rw [decodeInstrSeq_toRaw _ false r2 ins false r3 hb]; dsimp only
+    rw [hemp]; simp
 
 /-! ## 6. Compositional Sharded Code-Section & 5-Section Module Assembly -/
 
@@ -1989,14 +1491,7 @@ private theorem scanRawInstr_of_coreClean (fnParams : Array (List WValTy))
       coreInstrNormClean fnParams.size i = true →
       ∃ called', scanRawInstr #[] fnParams maxWasmParams i.toRaw {} called =
         .ok ({}, called')
-  | .block bt body, called, hclean => by
-    cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
-    | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean] at hclean
-      simpa [WInstr.toRaw, scanRawInstr] using
-        scanRawSeq_of_coreClean fnParams hAllLe body called hclean
-  | .loop bt body, called, hclean => by
+  | .block bt body, called, hclean | .loop bt body, called, hclean => by
     cases bt with
     | func _ => simp [coreInstrNormClean] at hclean
     | empty | val _ | inline _ =>
@@ -2053,14 +1548,7 @@ private theorem rewriteRawInstr_of_coreClean (ctx : FnRewriteCtx)
     ∀ (i : WInstr) (acc : Array WInstr) (typesArr : Array WFuncTy),
       coreInstrNormClean ctx.fnParams.size i = true →
       rewriteRawInstr ctx i.toRaw acc typesArr = .ok (acc.push i, typesArr)
-  | .block bt body, acc, typesArr, hclean => by
-    cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
-    | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean] at hclean
-      have hb := rewriteRawSeq_of_coreClean ctx hshift hAllLe body #[] typesArr hclean
-      simp [WInstr.toRaw, rewriteRawInstr, Bind.bind, Except.bind, remapBlockTy, hb]
-  | .loop bt body, acc, typesArr, hclean => by
+  | .block bt body, acc, typesArr, hclean | .loop bt body, acc, typesArr, hclean => by
     cases bt with
     | func _ => simp [coreInstrNormClean] at hclean
     | empty | val _ | inline _ =>

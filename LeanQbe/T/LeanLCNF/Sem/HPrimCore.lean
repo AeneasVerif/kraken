@@ -994,13 +994,12 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
         let sObj := σ.objs[k]'hk
         let objs := σ.objs.eraseIdx k
         sObj.addr = s ∧ StrCanon sObj ∧
-        (op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-          ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
         (∀ o ∈ objs, o.Wf) ∧
         let bs := strPayload sObj
         if op = 3#64 then
-          let b := strPosClamp idxV bs.length
-          let e := strPosClamp endV bs.length
+          let range := strPosExtractRange bs idxV endV
+          let b := range.1
+          let e := range.2
           let sub := if b < e then (bs.take e).drop b else []
           let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
           canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
@@ -1008,12 +1007,23 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
             let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
             StrCanon rObj →
             K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+        else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+          let nextK (newLimbs : List (BitVec 64)) : Prop :=
+            if 33554429 < newLimbs.length then X panicCapCode σ
+            else
+              canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+              ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                st'.rem ≤ σ.st.rem →
+                let rObj := mkMpzObj r 1#32 newLimbs
+                MpzCanon rObj →
+                K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+          if (idxV &&& 1#64) = 0#64 then
+            ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+              nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+          else
+            nextK [0x8000000000000000#64]
         else
-          let σ' :=
-            if op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 then
-              { σ with objs := sObj :: incObjList idxV objs }
-            else σ
-          K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ'
+          K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
     | _, _, _ => False
   match parts, as with
   | ["toListImpl"], [ws] | ["data"], [ws] =>
@@ -1114,7 +1124,17 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
         K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
     | none => False
   | ["outOfBounds", "_redArg"] =>
-    match as with | [w] => if w.toBV64?.isSome then X panicOobCode σ else False | _ => False
+    match as with
+    | [w] =>
+      match w.toBV64? with
+      | none => False
+      | some v =>
+        (v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = v ∧ o.Wf) ∧
+        let objs' :=
+          if v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 then σ.objs
+          else σ.objs.map fun o => if o.addr = v then o.withRc (incRcVal o.rc) else o
+        K w { σ with objs := objs' }
+    | _ => False
   | [ty, op] =>
     match uintWidth? ty with
     | some w =>

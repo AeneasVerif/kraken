@@ -6,6 +6,8 @@ public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Verified RFC 3629 UTF-8 DFA & SWAR ASCII Validator (`utf8_validate_bytes`)
@@ -20,8 +22,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Codecs
 
-open LeanQbe.T
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 @[expose] public section
 
@@ -113,23 +115,6 @@ private theorem ofBytes_and_swar80_lt80 :
     · exact u8_lt_128_of_testBit7_false hb256 h7
     · exact ih (by simp at hlen; omega) htlAnd x hmem
 
-private theorem bv64_or_and_eq_zero {w0 w1 m : BitVec 64}
-    (h : ((w0 ||| w1) &&& m) = 0#64) :
-    (w0 &&& m) = 0#64 ∧ (w1 &&& m) = 0#64 := by
-  constructor <;> apply BitVec.eq_of_toNat_eq <;> apply Nat.eq_of_testBit_eq <;> intro i
-  · have ht := congrArg (fun x => x.toNat.testBit i) h
-    simp only [BitVec.toNat_and, BitVec.toNat_or, BitVec.toNat_zero,
-      Nat.testBit_and, Nat.testBit_or] at ht ⊢
-    revert ht
-    cases w0.toNat.testBit i <;> cases w1.toNat.testBit i <;>
-      cases m.toNat.testBit i <;> simp
-  · have ht := congrArg (fun x => x.toNat.testBit i) h
-    simp only [BitVec.toNat_and, BitVec.toNat_or, BitVec.toNat_zero,
-      Nat.testBit_and, Nat.testBit_or] at ht ⊢
-    revert ht
-    cases w0.toNat.testBit i <;> cases w1.toNat.testBit i <;>
-      cases m.toNat.testBit i <;> simp
-
 private theorem ofBytes_take8_and_swar_lt80 {bs : List UInt8} {off : Nat}
     (hoff : off + 8 ≤ bs.length)
     (hand : (BitVec.ofInt 64 (Int.ofBytes ((bs.drop off).take 8)) &&&
@@ -174,7 +159,10 @@ private theorem utf8DfaRun_ascii_extend16 {bs : List UInt8} {len i : Nat}
       BitVec.ofInt 64 (Int.ofBytes ((bs.drop (i + 8)).take 8))) &&&
       0x8080808080808080#64) = 0#64) :
     utf8DfaRun 0 ((bs.take len).take (i + 16)) = 0 := by
-  obtain ⟨h0, h1⟩ := bv64_or_and_eq_zero hand
+  have h0 : (BitVec.ofInt 64 (Int.ofBytes ((bs.drop i).take 8)) &&&
+      0x8080808080808080#64) = 0#64 := by c0_bv_bit_grind
+  have h1 : (BitVec.ofInt 64 (Int.ofBytes ((bs.drop (i + 8)).take 8)) &&&
+      0x8080808080808080#64) = 0#64 := by c0_bv_bit_grind
   have hr8 := utf8DfaRun_ascii_extend8 hlen (by omega) hrun0 h0
   exact utf8DfaRun_ascii_extend8 hlen (by omega) hr8 h1
 

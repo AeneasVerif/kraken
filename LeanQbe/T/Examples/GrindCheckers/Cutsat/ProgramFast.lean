@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `LIA1` Mode 0 (`i64`/`i128` Fast Path) Pure C0 Checker (`GrindCheckers.Cutsat.ProgramFast`)
@@ -34,13 +34,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
-local elab "lia_fast_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-lia_fast_c0! liaFast "
+grind_c0! liaFast "
 u64 lia_acc128_mul_add(u64 *acc, u64 w, u64 a) {
   if (w == 0x8000000000000000ULL || a == 0x8000000000000000ULL) {
     return 0ULL;

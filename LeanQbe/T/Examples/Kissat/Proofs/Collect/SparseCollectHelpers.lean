@@ -142,7 +142,7 @@ public theorem coreWitnessInv_zero_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {st : Nat} {arPre : List (BitVec 32)}
-    {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' nb' : BitVec 64} {m' : Mem 64}
+    {fl' wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' nb' : BitVec 64} {m' : Mem 64}
     (hb : DenseHdrBounds h) (_hlen : ArrLensOk h sparseCollectArrs vs) (hdm0 : h.dense_mode = 0#64)
     (hst_le : st ≤ h.arena_len.toNat)
     (hst_mem : st < h.arena_len.toNat → st ∈ arenaClauseRefs arPre h.arena_len.toNat)
@@ -152,7 +152,8 @@ public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
     (hwP : CoreWitnessInv F0 F_cur h (vs.set .arena arPre))
     (hbF : WatchHdrBounds (collectFlushHdr h wlen' wu' nb'))
     (hlenF : ArrLensOk (collectFlushHdr h wlen' wu' nb') sparseCollectArrs
-      ((((vs.set .arena arPre).set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'))
+      (((((vs.set .arena arPre).set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set
+        .wsort wsort'))
     (hlayF : WatchStackLayout h.cur_vars.toNat wlen'.toNat wvec' wstk')
     (hltF : ∀ l < 2 * h.cur_vars.toNat,
       WatchSliceLtOk (BitVec.ofNat 64 st).toNat F_cur h.cur_vars.toNat h.arena_len.toNat
@@ -164,13 +165,14 @@ public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
           (Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)))
     (hmF : (Eq ((collectFlushHdr h wlen' wu' nb').At hp) ⋆
       ArrSet (collectFlushHdr h wlen' wu' nb') sparseCollectArrs
-        ((((vs.set .arena arPre).set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') ⋆
+        (((((vs.set .arena arPre).set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set
+          .wsort wsort') ⋆
       R) m') :
     SweepLoopInv hp F0 F_cur h h vs (vs.set .arena arPre) R st
       (BitVec.ofNat 64 st) (BitVec.ofNat 64 st) 0xFFFFFFFF#64 false false false m' := by
   let hF := collectFlushHdr h wlen' wu' nb'
   let vsPre := vs.set .arena arPre
-  let vsF := ((vsPre.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+  let vsF := (((vsPre.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hst_lt_264 : st < 2 ^ 64 := by
     have := hb.arena_cap_lt; have := hb.arena_len_le; omega
@@ -184,7 +186,8 @@ public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
         dsimp only [vsF]
         rw [ArrVals.get_set_ne _ (ne_of_not_mem_sparse .wsort ha) wsort',
           ArrVals.get_set_ne _ (ne_of_not_mem_sparse .watch_stk ha) wstk',
-          ArrVals.get_set_ne _ (ne_of_not_mem_sparse .watch_vec ha) wvec']
+          ArrVals.get_set_ne _ (ne_of_not_mem_sparse .watch_vec ha) wvec',
+          ArrVals.get_set_ne _ (ne_of_not_mem_sparse .flags ha) fl']
         exact ArrVals.get_set_ne vs (ne_of_not_mem_sparse .arena ha) arPre
       te_le := fun _ => Nat.le_refl _
       vals_mono0 := fun _ _ _ _ => rfl

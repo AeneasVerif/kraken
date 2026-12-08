@@ -9,8 +9,7 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Examples.GrindCheckers.Field.Elab
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.Field.Program`: Verified C0 Direct Rational & PolyQ Equality Solver
@@ -37,7 +36,7 @@ open LeanQbe.T.LeanLCNF
 
 @[expose] public section
 
-field_c0! fieldLocal "
+grind_c0! fieldLocal "
 extern u64 bn_trim(u64 buf, u64 n);
 extern void bn_copy(u64 dst, u64 src, u64 n);
 extern void bn_zero(u64 dst, u64 n);

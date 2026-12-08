@@ -73,6 +73,9 @@ partial def ppQualType (qt : QualType) : String :=
     | .uniquePtr e => s!"UniquePtr<{ppQualType e}>"
     | .boringArray e => s!"Array<{ppQualType e}>"
     | .inplaceVector e cap => s!"InplaceVector<{ppQualType e}, {cap}>"
+    | .templateApp p _ _ _ => s!"{String.intercalate "::" p}<...>"
+    | .arrayExpr e _ => s!"{ppQualType e}[...]"
+    | .inplaceVectorExpr e _ => s!"InplaceVector<{ppQualType e}, ...>"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
   if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
@@ -122,6 +125,7 @@ mutual
     | .arrow p f => .arrow (rewriteSelfExpr p) f
     | .index a i => .index (rewriteSelfExpr a) (rewriteSelfExpr i)
     | .call fn isG args => .call fn isG (args.map rewriteSelfExpr)
+    | .callExpr c args => .callExpr (rewriteSelfExpr c) (args.map rewriteSelfExpr)
     | .methodCall o m args => .methodCall (rewriteSelfExpr o) m (args.map rewriteSelfExpr)
     | .arrowMethodCall p m args =>
       .arrowMethodCall (rewriteSelfExpr p) m (args.map rewriteSelfExpr)
@@ -211,6 +215,8 @@ private def validateFreeOpDecl (sym : SymbolTable) (od : OperatorDecl) :
     Except String Unit := do
   if od.op == .index then
     throw "operator[] must be declared as a non-static member function"
+  if od.op == .call then
+    throw "operator() must be declared as a non-static member function"
   if od.op == .convBool then
     throw "operator bool() must be declared as a non-static member function"
   if od.params.any (·.defaultVal.isSome) then
@@ -669,6 +675,8 @@ private def buildResolvedCallExpr (ctx : CheckCtx) (chk : CheckExprFn) (fi : FnI
       | .ref inner => some (fnParamRefAbiAt ctx.sym fi.mangledName idx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{fi.mangledName}'" abi?
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{fi.mangledName}'"
     finalExprs := finalExprs ++ [ce]
   pure {
     expr := .call [fi.mangledName] true finalExprs
@@ -1191,6 +1199,7 @@ private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : Cpp
       if !isIntOnlyTy it then
         throw s!"span subscript index must be an integer type, got '{ppQualType ti.ty}'"
       let tr ← chk ctx rhs
+      checkValueAssignMoveCopy ctx.sym elem op? tr "span element assignment"
       let re ← checkStdOrBaseCompat ctx.sym elem tr "span element assignment"
       let dataPtr := CppExpr.stdCall "__cpp_span_data" [elem] [ta.expr]
       return some (.assign (.index dataPtr ti.expr) op? re, [])
@@ -1202,6 +1211,7 @@ private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : Cpp
           if elem.isConst then
             throw "cannot write through const reference returned by 'operator[]'"
           let tr ← chk ctx rhs
+          checkValueAssignMoveCopy ctx.sym elem op? tr "operator[] assignment"
           let re ← checkStdOrBaseCompat ctx.sym elem tr "operator[] assignment"
           return some (.assign (.deref (.unary .addrOf idxCall.expr)) op? re, [])
         | _ =>

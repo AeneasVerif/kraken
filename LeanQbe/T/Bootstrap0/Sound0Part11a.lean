@@ -40,7 +40,7 @@ theorem nodeCount0_head_lt_2p31 {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : 
     (h : RegaStepInv0 ctx fnIdx fnMaxJump preRes nextSc preSt preWork seenJnz st ctrl
       (cur :: rest) metas) :
     nodeCount0 cur.node < 2 ^ 31 := by
-  have hnl := h.ctrl_nl.2
+  have hnl := h.ctrl_nl.2.2
   rw [List.map_cons] at hnl; dsimp only [workNodeCount0] at hnl
   omega
 
@@ -266,7 +266,7 @@ theorem regaRunAux0_step_prefix_defScope :
             rw [← hN, List.map_cons]; dsimp only [workNodeCount0]
             have := nodeCount0_pos cur.node; omega
           have hN_lt32 : N < 2 ^ 32 := by
-            have htot := hinv.ctrl_nl.2
+            have htot := hinv.ctrl_nl.2.2
             rw [List.cons_append] at htot
             have hN_le : N ≤ workNodeCount0 ((cur :: (rest₁ ++ w₂)).map RegaTask0.node) := by
               rw [← hN, List.map_cons, List.map_cons, List.map_append]
@@ -302,7 +302,7 @@ theorem regaRunAux0_step_prefix_defScope :
           rw [hcl.1, hcl.2.1, hout_eq] at hinv1
           have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
           simp only [List.cons_append, List.getElem_cons_zero] at hcur_ok
-          obtain ⟨hpn, _, _, _, _, _, _, hwf, hfit, hsbg, hnb, _⟩ := hcur_ok
+          obtain ⟨hpn, _, _, _, _, _, _, hwf, hfit, _⟩ := hcur_ok
           have hpre_nv_bd : preSt.nextVid.toNat + binderCount0 cur.node < 2 ^ 31 := by
             have hb := hinv.pre_inv.nextVid_bound
             rw [List.cons_append, List.map_cons] at hb
@@ -326,25 +326,26 @@ theorem regaRunAux0_step_prefix_defScope :
             | group bodies k =>
               simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
               dsimp only [preStepGroup0, preEnqueueGroup0]
-              have hsbg_p : (TFlat0.group bodies k).singleBlockGroups = true := hnd ▸ hpn ▸ hsbg
-              have hfit_p : (TFlat0.group bodies k).sigLensFitU32 = true := hnd ▸ hpn ▸ hfit
-              have hnb_p : (TFlat0.group bodies k).noNegBool = true := hnd ▸ hpn ▸ hnb
-              have hwf_p : WfNode0 ctx mCur.vT mCur.lT (.group bodies k) := hnd ▸ hpn ▸ hwf
-              obtain ⟨_, _, _, _, hcases⟩ :=
-                wfNode0_group_single_inv hwf_p hfit_p hsbg_p hnb_p
-              rcases hcases with rfl | ⟨pts, b, rfl, hpts_lt, _⟩
-              · dsimp only [prePushGroup0]; rw [hst1_nv, hst1_ds]
-                exact ⟨Nat.le_refl _, fun _ _ => rfl⟩
-              · dsimp only [prePushGroup0, prePushOne0]
-                have hlen_pts : (tyLenU0 pts 0).toNat = pts.length := tyLenU0_eq_of_lt hpts_lt
-                have hpts_bd : pts.length ≤ binderCount0 cur.node := by
-                  rw [← hpn, hnd]; dsimp only [binderCount0, blocksBinderCount0]; omega
-                refine ⟨?_, fun v hv => ?_⟩
-                · rw [preBindLoop0_nextVid_eq pts.length (tyLenU0 pts 0) nextSc curPre.venv
-                      preSt1 hlen_pts (by rw [hst1_nv]; omega), hst1_nv]
-                  omega
-                · rw [preBindLoop0_defScope_pres pts.length (tyLenU0 pts 0) nextSc curPre.venv
-                    preSt1 hlen_pts (by rw [hst1_nv]; omega) hst1_sz v (hst1_nv ▸ hv), hst1_ds]
+              have hfit_bs : blocksSigLensFitU32 bodies = true := by
+                have hfit_p : (TFlat0.group bodies k).sigLensFitU32 = true := hnd ▸ hpn ▸ hfit
+                dsimp only [TFlat0.sigLensFitU32] at hfit_p
+                simp only [Bool.and_eq_true] at hfit_p; exact hfit_p.1
+              have hnv_bd : preSt1.nextVid.toNat + blocksParamLen0 bodies < 2 ^ 32 := by
+                have := blocksParamLen0_le_binderCount0 bodies
+                rw [← hpn, hnd] at hpre_nv_bd; dsimp only [binderCount0] at hpre_nv_bd
+                rw [hst1_nv]; omega
+              have hsc_bd : nextSc.toNat + bodies.length < 2 ^ 32 := by
+                have hsc := hinv.pre_inv.nextSc_bound
+                rw [List.cons_append, List.map_cons, List.length_cons, hnd] at hsc
+                dsimp only [workNodeCount0, nodeCount0] at hsc
+                have := blocksNodeCount0_ge_len bodies
+                have := workPreNodeCount0_ge_len (restPre₁ ++ pw₂); omega
+              have hst1_eq : preSt1 = preSt := by dsimp only [preSt1]; rw [hnd]; rfl
+              have hsp := prePushGroup0_spec curPre.venv bodies preSt1 nextSc [] hfit_bs
+                hnv_bd hsc_bd hst1_sz (hst1_eq ▸ hinv.pre_inv.uses_sz)
+                (hst1_eq ▸ hinv.pre_inv.escaped_sz)
+              exact ⟨by rw [hsp.2.2.1, hst1_nv]; omega,
+                fun v hv => by rw [hsp.2.2.2.2.2.2.1 v (hst1_nv ▸ hv), hst1_ds]⟩
             | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ =>
               have hlin_p : isTerm0 curPre.node = false := by simp [isTerm0, hnd]
               have hnj_p : ∀ c t e, curPre.node ≠ .jnz c t e := fun _ _ _ he => by
@@ -594,7 +595,7 @@ theorem let1_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : LegalC
   have hng : ∀ bs k', cur.node ≠ .group bs k' := fun _ _ he => by rw [hnd] at he; cases he
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, hnb, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, hnb, _, _, _, _, _, _⟩ := hcur_ok
   have hop_chk : checkOp0 mCur.vT op args = true := by
     rw [hnd] at hwf; cases hwf; assumption
   have hne_neg : op ≠ .un .neg .bool := by
@@ -725,7 +726,7 @@ theorem umulw_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Legal
   have hng : ∀ bs k', cur.node ≠ .group bs k' := fun _ _ he => by rw [hnd] at he; cases he
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have ⟨hca, hcb⟩ : checkArg0 mCur.vT .b64 a = true ∧ checkArg0 mCur.vT .b64 b = true := by
     rw [hnd] at hwf; cases hwf; exact ⟨‹_›, ‹_›⟩
   have hva_ok : ∀ idx, a = .var idx → idx.toNat < cur.venv.length := fun idx he => by
@@ -842,7 +843,7 @@ theorem load_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : LegalC
   have hng : ∀ bs k', cur.node ≠ .group bs k' := fun _ _ he => by rw [hnd] at he; cases he
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have hcaddr : checkArg0 mCur.vT .b64 addr = true := by rw [hnd] at hwf; cases hwf; assumption
   have haddr_ok : ∀ idx, addr = .var idx → idx.toNat < cur.venv.length := fun idx he => by
     have hva := wfNode0_nodeArgsInVenv0 hwf; rw [← hvlen, hnd] at hva; exact hva idx he
@@ -950,7 +951,7 @@ theorem store_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Legal
   have hng : ∀ bs k', cur.node ≠ .group bs k' := fun _ _ he => by rw [hnd] at he; cases he
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have ⟨hcval, hcaddr⟩ : checkArg0 mCur.vT t val = true ∧ checkArg0 mCur.vT .b64 addr = true := by
     rw [hnd] at hwf; cases hwf; exact ⟨‹_›, ‹_›⟩
   have hval_ok : ∀ idx, val = .var idx → idx.toNat < cur.venv.length := fun idx he => by
@@ -1081,7 +1082,7 @@ theorem call_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : LegalC
   have hng : ∀ bs' k', cur.node ≠ .group bs' k' := fun _ _ he => by rw [hnd] at he; cases he
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have ⟨has6, hbs7, hcargs⟩ :
       as.length ≤ 6 ∧ bs.length ≤ 7 ∧ checkArgs0 mCur.vT as args = true := by
     rw [hnd] at hwf; cases hwf; exact ⟨‹_›, ‹_›, ‹_›⟩

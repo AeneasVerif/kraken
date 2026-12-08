@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Logic.MemLemmas
-public import LeanQbe.T.Native.NatBytes
-import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire32
 
 /-!
 # `GrindCheckers.CC.Wire`: `CC01` Binary Wire Format & Multi-Sorted Kernel Denotation
@@ -32,6 +30,10 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T.Examples.GrindCheckers.Common
+export Common (w32 drop32 stream32 slice32 stream32_lt w32_add_mul32 drop32_add_mul32
+  shiftRight_stream32_add w32_shiftRight_stream32 exists_words32 array32_eq_bytes
+  littleEndian_bytesOf32_eq_stream32 sizedBytes_eq_stream32_add)
 
 universe u
 
@@ -39,183 +41,6 @@ universe u
 
 /-- Little-endian ASCII `'CC01'` (`0x31304343`). -/
 def ccMagic : Nat := 0x31304343
-
-/-- Low 32-bit word of a `Nat` stream. -/
-abbrev w32 (s : Nat) : Nat := Nat.land s 4294967295
-
-/-- Advance a `Nat` stream by one 32-bit word. -/
-abbrev drop32 (s : Nat) : Nat := Nat.shiftRight s 32
-
-/-- Little-endian `Nat` value of a list of 32-bit words. -/
-def stream32 : List (BitVec 32) → Nat
-  | [] => 0
-  | w :: ws => w.toNat + 4294967296 * stream32 ws
-
-private theorem pow32_succ (k : Nat) : 2 ^ (32 * (k + 1)) = 4294967296 * 2 ^ (32 * k) := by
-  rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-
-theorem stream32_lt (ws : List (BitVec 32)) : stream32 ws < 2 ^ (32 * ws.length) := by
-  induction ws with
-  | nil => simp [stream32]
-  | cons w rest ih =>
-    simp only [stream32, List.length_cons, pow32_succ]
-    have hw := w.isLt
-    omega
-
-theorem w32_add_mul32 (a b : Nat) (ha : a < 4294967296) :
-    w32 (a + 4294967296 * b) = a := by
-  change (a + 4294967296 * b) &&& (2 ^ 32 - 1) = a
-  rw [Nat.and_two_pow_sub_one_eq_mod]
-  omega
-
-theorem drop32_add_mul32 (a b : Nat) (ha : a < 4294967296) :
-    drop32 (a + 4294967296 * b) = b := by
-  change (a + 4294967296 * b) >>> 32 = b
-  rw [Nat.shiftRight_eq_div_pow]
-  omega
-
-theorem shiftRight_stream32_add (ws : List (BitVec 32)) (extra k : Nat) (hk : k ≤ ws.length) :
-    Nat.shiftRight (stream32 ws + 2 ^ (32 * ws.length) * extra) (32 * k) =
-      stream32 (ws.drop k) + 2 ^ (32 * (ws.length - k)) * extra := by
-  induction k generalizing ws with
-  | zero => simp
-  | succ k ih =>
-    cases ws with
-    | nil => simp at hk
-    | cons w rest =>
-      have hk' : k ≤ rest.length := by simpa using hk
-      have hhead : stream32 (w :: rest) + 2 ^ (32 * (w :: rest).length) * extra =
-          w.toNat + 4294967296 * (stream32 rest + 2 ^ (32 * rest.length) * extra) := by
-        simp only [stream32, List.length_cons, pow32_succ]
-        rw [Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
-      have hsh : 32 * (k + 1) = 32 + 32 * k := by omega
-      change (stream32 (w :: rest) + 2 ^ (32 * (w :: rest).length) * extra) >>> (32 * (k + 1)) = _
-      rw [hhead, hsh, Nat.shiftRight_add]
-      change Nat.shiftRight (drop32 _) (32 * k) = _
-      rw [drop32_add_mul32 _ _ w.isLt, ih rest hk']
-      simp
-
-theorem w32_shiftRight_stream32 (ws : List (BitVec 32)) (extra idx : Nat) (hi : idx < ws.length) :
-    w32 (Nat.shiftRight (stream32 ws + 2 ^ (32 * ws.length) * extra) (32 * idx)) =
-      (ws[idx]).toNat := by
-  rw [shiftRight_stream32_add ws extra idx (Nat.le_of_lt hi)]
-  have hdrop := List.drop_eq_getElem_cons hi
-  rw [hdrop]
-  have hlen : ws.length - idx = ((ws.drop (idx + 1)).length + 1) := by
-    rw [List.length_drop]; omega
-  rw [hlen, pow32_succ]
-  simp only [stream32]
-  rw [Nat.mul_assoc, Nat.add_assoc, ← Nat.mul_add]
-  exact w32_add_mul32 _ _ ws[idx].isLt
-
-private theorem int_ofBytes_eq_littleEndian (bs : List UInt8) :
-    Int.ofBytes bs = (littleEndian bs : Int) := by
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [Int.ofBytes_cons, ih, littleEndian]
-    omega
-
-private theorem toBytes4_ofInt32_eq (x : Int) :
-    Int.toBytes 4 (BitVec.ofInt 32 x).toInt = Int.toBytes 4 x := by
-  rw [← Int.toBytes_emod 4, ← Int.toBytes_emod 4 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 32 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 32 x).toNat : Int) = x % (2 ^ 32 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 32 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 32 = ((2 ^ 32 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-private theorem bv32_toInt_take32 (w : BitVec 32) :
-    (w.toInt).take 32 = (w.toNat : Int) := by
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hw := w.isLt
-  cases w.msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-  · simp only [↓reduceIte]
-    have hsub : ((w.toNat : Int) - 4294967296) % 4294967296 = (w.toNat : Int) % 4294967296 :=
-      Int.sub_emod_right _ _
-    change ((w.toNat : Int) - 4294967296) % 4294967296 = _
-    rw [hsub]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-
-private theorem littleEndian_toBytes4 (w : BitVec 32) :
-    littleEndian (Int.toBytes 4 w.toInt) = w.toNat := by
-  have h := ofBytes_toBytes 4 w.toInt
-  rw [int_ofBytes_eq_littleEndian, show 8 * 4 = 32 from rfl, bv32_toInt_take32] at h
-  exact Int.ofNat.inj h
-
-/-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
-theorem exists_words32 :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 4 * k → ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil
-    exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h4 : 4 ≤ bs.length := by omega
-    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
-    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words32 k (bs.drop 4) hlen2
-    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 4 (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).toInt ++
-      bytesOf (t := i32) ws = bs
-    rw [hbw, toBytes4_ofInt32_eq]
-    have htb := Int.toBytes_ofBytes_all (bs.take 4)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 4 bs
-
-/-- An `array (t := i32)` of 32-bit words is spatially equal to its `bytesOf` buffer. -/
-theorem array32_eq_bytes (p : BitVec 64) (ws : List (BitVec 32))
-    (h : 4 * ws.length ≤ 2 ^ 64) : array (t := i32) p ws = bytes p (bytesOf (t := i32) ws) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    exact (array_eq_bytesOf (t := i32) p ws h hm).symm
-  · intro hm
-    rw [← hm]
-    exact array_bytes (t := i32) p ws h
-
-/-- Little-endian `Nat` value of `bytesOf (t := i32) ws` equals `stream32 ws`. -/
-theorem littleEndian_bytesOf32_eq_stream32 (ws : List (BitVec 32)) :
-    littleEndian (bytesOf (t := i32) ws) = stream32 ws := by
-  induction ws with
-  | nil => rfl
-  | cons w rest ih =>
-    have hcons : bytesOf (t := i32) (w :: rest) =
-        Int.toBytes 4 w.toInt ++ bytesOf (t := i32) rest := rfl
-    rw [hcons, littleEndian_append, Int.toBytes_length, littleEndian_toBytes4, ih]
-    rfl
-
-/-- Any `b : SizedBytes` whose decoded byte list is `bytesOf (t := i32) ws` satisfies
-`b.n = stream32 ws + 2 ^ (32 * ws.length) * (b.n / 2 ^ (8 * b.len))`. -/
-theorem sizedBytes_eq_stream32_add (b : SizedBytes) (ws : List (BitVec 32))
-    (hbs : bytesOf (t := i32) ws = b.toList) :
-    b.n = stream32 ws + 2 ^ (32 * ws.length) * (b.n / 2 ^ (8 * b.len)) := by
-  have hlen : b.len = 4 * ws.length := by
-    have h1 := congrArg List.length hbs
-    have h2 : (bytesOf (t := i32) ws).length = 4 * ws.length := by
-      simpa [Ty.bytes, Ty.size, i32] using bytesOf_length (t := i32) ws
-    rw [h2, SizedBytes.toList_length] at h1
-    exact h1.symm
-  have hle : b.toNat = stream32 ws := by
-    rw [← SizedBytes.littleEndian_toList, ← hbs, littleEndian_bytesOf32_eq_stream32]
-  have hdm := Nat.div_add_mod b.n (2 ^ (8 * b.len))
-  change _ = b.n at hdm
-  have h8 : 8 * b.len = 32 * ws.length := by omega
-  unfold SizedBytes.toNat at hle
-  rw [hle, h8] at hdm
-  rw [h8]
-  omega
 
 /-! ## 2. Persistent Binary Trie (`O(log N)` Kernel Table) -/
 
@@ -280,7 +105,7 @@ private theorem nat_beq_false_iff (a b : Nat) : Nat.beq a b = false ↔ a ≠ b 
     | false => rfl
     | true => exact absurd (Nat.eq_of_beq_eq_true hb) hne
 
-private theorem getK_empty {α : Type u} (dflt : α) (j : Nat) :
+@[simp, grind =] theorem BinTrie.getK_empty {α : Type u} (dflt : α) (j : Nat) :
     BinTrie.getK dflt .empty j = dflt := rfl
 
 private theorem getK_node_zero {α : Type u} (dflt w : α) (l r : BinTrie α) :
@@ -355,8 +180,8 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
       rw [setAuxK_succ_zero]
       cases t with
       | empty =>
-        rw [getK_node_split, getK_empty]
-        by_cases hj : j = 0 <;> simp [hj, getK_empty]
+        rw [getK_node_split, BinTrie.getK_empty]
+        by_cases hj : j = 0 <;> simp [hj]
       | node w l r =>
         rw [getK_node_split, getK_node_split]
         by_cases hj : j = 0 <;> simp [hj]
@@ -372,20 +197,20 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
         · rw [setAuxK_succ_even dflt v (m + 1) i t hi0 hev]
           cases t with
           | empty =>
-            rw [getK_node_split, getK_empty]
+            rw [getK_node_split, BinTrie.getK_empty]
             by_cases hj0 : j = 0
-            · simp [hj0, Ne.symm hi0, getK_empty]
+            · simp [hj0, Ne.symm hi0]
             · by_cases hjev : j % 2 = 0
               · have ih := BinTrie.getK_setAuxK dflt v (m + 1) (i / 2) (j / 2)
                   .empty (by omega) hiDiv
-                rw [getK_empty] at ih
+                rw [BinTrie.getK_empty] at ih
                 rw [ih]
                 by_cases hji : j = i
                 · subst hji; simp [hi0, hev]
                 · have hdivNe : j / 2 ≠ i / 2 := by omega
-                  simp [hj0, hjev, hji, hdivNe, getK_empty]
+                  simp [hj0, hjev, hji, hdivNe]
               · have hne : j ≠ i := by omega
-                simp [hj0, hjev, getK_empty, hne]
+                simp [hj0, hjev, hne]
           | node w l r =>
             rw [getK_node_split, getK_node_split]
             by_cases hj0 : j = 0
@@ -433,7 +258,7 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
                 · have hdivNe : j / 2 ≠ i / 2 := by omega
                   simp [hj0, hjev, hji, hdivNe]
 
-theorem BinTrie.getK_setK {α : Type u} (dflt v : α) {i : Nat} (hi : i < 2 ^ 32)
+@[simp, grind =] theorem BinTrie.getK_setK {α : Type u} (dflt v : α) {i : Nat} (hi : i < 2 ^ 32)
     (j : Nat) (t : BinTrie α) :
     (BinTrie.setK dflt v i t).getK dflt j = if j = i then v else t.getK dflt j :=
   BinTrie.getK_setAuxK dflt v 33 i j t (by decide) hi
@@ -588,10 +413,6 @@ theorem ne_to_optSigma {Sorts : Nat → Type u} {s : Nat} {a b : Sorts s} (h : a
   fun hs => h (option_sigma_snd_eq hs)
 
 /-! ## 4. Word-Level `CcEq` & `CcCheckValid` Soundness -/
-
-/-- Slice `len` 32-bit words starting at word index `off`. -/
-def slice32 (ws : List (BitVec 32)) (off len : Nat) : List (BitVec 32) :=
-  (ws.drop off).take len
 
 /-- Valid topologically-ordered `CC01` node table of `n` nodes starting at word `6`. -/
 def ValidNodes (ps : List (BitVec 32)) (n : Nat) : Prop :=

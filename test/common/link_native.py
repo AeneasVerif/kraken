@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link standalone Lean executables directly from `.lake/build/ir/*.setup.json`."""
+"""Link standalone Lean executables from workspace module closures and `.lake/build/ir` objects."""
 from __future__ import annotations
 
 import argparse
@@ -27,16 +27,13 @@ def parse_workspace_imports(path: Path) -> list[str]:
 
 
 def resolve_module_closure(root: Path, kir: Path, mod_name: str, memo: dict[str, list[str]]) -> list[str]:
+    """Return topological link-time module closure including private and meta imports.
+
+    Under Lean 4's module system (`requiresModuleSystem = true`), `.setup.json` `importArts`
+    only lists compile-time elaboration imports and omits transitive private imports whose
+    `initialize_*` symbols are still referenced by generated C objects.
+    """
     if mod_name in memo:
-        return memo[mod_name]
-    setup_p = kir / (mod_name.replace(".", "/") + ".setup.json")
-    if setup_p.is_file():
-        setup = json.loads(setup_p.read_text(encoding="utf-8"))
-        mods = [
-            m for m in (*setup.get("importArts", {}).keys(), setup.get("name", mod_name))
-            if m.startswith(("LeanQbe", "Kraken"))
-        ]
-        memo[mod_name] = list(dict.fromkeys(mods))
         return memo[mod_name]
 
     visited: set[str] = set()
@@ -45,19 +42,28 @@ def resolve_module_closure(root: Path, kir: Path, mod_name: str, memo: dict[str,
     def dfs(m: str) -> None:
         if m in visited or not m.startswith(("LeanQbe", "Kraken")):
             return
-        visited.add(m)
-        sp = kir / (m.replace(".", "/") + ".setup.json")
-        if sp.is_file():
-            for dep in json.loads(sp.read_text(encoding="utf-8")).get("importArts", {}).keys():
-                if dep.startswith(("LeanQbe", "Kraken")) and dep not in visited:
+        if m in memo:
+            for dep in memo[m]:
+                if dep not in visited:
                     visited.add(dep)
                     ordered.append(dep)
-            ordered.append(m)
             return
+        visited.add(m)
         src_p = root / (m.replace(".", "/") + ".lean")
         if src_p.is_file():
-            for dep in parse_workspace_imports(src_p):
-                dfs(dep)
+            deps = parse_workspace_imports(src_p)
+        else:
+            sp = kir / (m.replace(".", "/") + ".setup.json")
+            deps = (
+                [
+                    d for d in json.loads(sp.read_text(encoding="utf-8")).get("importArts", {}).keys()
+                    if d.startswith(("LeanQbe", "Kraken"))
+                ]
+                if sp.is_file()
+                else []
+            )
+        for dep in deps:
+            dfs(dep)
         ordered.append(m)
 
     dfs(mod_name)
@@ -137,9 +143,10 @@ def link_executables(
         extra_c = [m for m in union_mods if not (kir_dir / (m.replace(".", "/") + ".c.o.export")).is_file()]
         if extra_c:
             def cc_mod(m: str) -> None:
+                c_p = kir_dir / (m.replace(".", "/") + ".c")
                 out_o = work_obj / f"{m.replace('.', '_')}.o"
-                if not out_o.is_file():
-                    _run_checked([leanc, "-c", "-O2", "-DLEAN_EXPORTING", str(kir_dir / (m.replace(".", "/") + ".c")), "-o", str(out_o)],
+                if not out_o.is_file() or (c_p.is_file() and c_p.stat().st_mtime_ns > out_o.stat().st_mtime_ns):
+                    _run_checked([leanc, "-c", "-O2", "-DLEAN_EXPORTING", str(c_p), "-o", str(out_o)],
                                  cwd=root, env=clean_env, timeout=300.0)
             with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
                 for fut in [ex.submit(cc_mod, m) for m in extra_c]:
@@ -167,7 +174,7 @@ def link_executables(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Link standalone native Lean executables via .setup.json.")
+    ap = argparse.ArgumentParser(description="Link standalone native Lean executables from workspace imports.")
     ap.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     ap.add_argument("--bin-dir", type=Path, required=True)
     ap.add_argument("--obj-dir", type=Path, default=None)

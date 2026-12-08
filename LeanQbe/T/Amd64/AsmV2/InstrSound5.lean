@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.AsmV2.InstrSound2
+import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # Per-Family Instruction Encoding Soundness, Part 5 (`InstrSound5`, `<= std3`)
@@ -72,6 +73,16 @@ open Kraken
   ⟨⟨"CALL_NEAR", false, [0xE8], none, none, none, none, false, none, 0, .brdisp32⟩,
     0, true, true, false, [.relbr]⟩
 
+@[simp] theorem ctrlIndDesc_iclass (c m : Bool) :
+    (ctrlIndDesc c m).key.iclass = if c then "CALL_NEAR" else "JMP" := rfl
+
+@[simp] theorem pushPopDesc_iclass (p : Bool) :
+    (pushPopDesc p).key.iclass = if p then "POP" else "PUSH" := rfl
+
+@[simp] theorem jccDesc_iclass (cc : CondCode) (s : Bool) :
+    (jccDesc cc s).key.iclass = "J" ++ condIclass cc := by
+  cases s <;> rfl
+
 @[expose] def nop90Desc : XedFormDesc :=
   ⟨⟨"NOP", false, [0x90], none, none, none, none, false, none, 0, .none⟩,
     0, false, false, false, []⟩
@@ -80,98 +91,63 @@ open Kraken
   ⟨⟨"NOP", false, [0x0F, 0x1F], none, some false, none, none, false, none, 0, .none⟩,
     1, false, false, false, [.mem]⟩
 
-private theorem hasFormSpec_nop90 : hasFormSpec nop90Desc = true :=
-  hasFormSpec_of_chunks [ruleChunk17]
-    (fun _ h => by simp only [List.mem_singleton] at h; subst h; simp [ruleChunksList])
-    (by decide)
+private theorem hasFormSpec_nop90 : hasFormSpec nop90Desc = true := by
+  has_form_spec_auto [ruleChunk17]
 
-private theorem hasFormSpec_nop0f1fMem : hasFormSpec nop0f1fMemDesc = true :=
-  hasFormSpec_of_chunks [ruleChunk17]
-    (fun _ h => by simp only [List.mem_singleton] at h; subst h; simp [ruleChunksList])
-    (by decide)
+private theorem hasFormSpec_nop0f1fMem : hasFormSpec nop0f1fMemDesc = true := by
+  has_form_spec_auto [ruleChunk17]
 
-private def miscCtrlBranchDescs_ok : Bool :=
-  let c := [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
-  hasFormInChunks c bswapDesc &&
-  hasFormInChunks c retDesc &&
-  hasFormInChunks c callRelDesc &&
-  [false, true].all (fun a =>
-    hasFormInChunks c (pushPopDesc a) &&
-    hasFormInChunks c (jmpRelDesc a) &&
-    [false, true].all (fun b =>
-      hasFormInChunks c (rorxDesc a b) &&
-      hasFormInChunks c (mulxDesc a b) &&
-      hasFormInChunks c (ctrlIndDesc a b))) &&
-  allConds.all (fun cc =>
-    hasFormInChunks c (jccDesc cc true) && hasFormInChunks c (jccDesc cc false))
-
-private theorem miscCtrlBranchDescs_ok_eq : miscCtrlBranchDescs_ok = true := by decide
-
-private theorem miscCtrlBranchDescs_ok_parts :
-    let c := [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
-    hasFormInChunks c bswapDesc = true ∧
-    hasFormInChunks c retDesc = true ∧
-    hasFormInChunks c callRelDesc = true ∧
-    (∀ a, hasFormInChunks c (pushPopDesc a) = true ∧
-      hasFormInChunks c (jmpRelDesc a) = true ∧
-      ∀ b, hasFormInChunks c (rorxDesc a b) = true ∧
-        hasFormInChunks c (mulxDesc a b) = true ∧
-        hasFormInChunks c (ctrlIndDesc a b) = true) ∧
-    (∀ cc isShort, hasFormInChunks c (jccDesc cc isShort) = true) := by
-  have h := miscCtrlBranchDescs_ok_eq
-  simp only [miscCtrlBranchDescs_ok, Bool.and_eq_true, List.all_eq_true] at h
-  refine ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, fun a => ?_, fun cc isShort => ?_⟩
-  · have ha := h.1.2 a (by cases a <;> simp)
-    exact ⟨ha.1.1, ha.1.2, fun b =>
-      ⟨(ha.2 b (by cases b <;> simp)).1.1,
-       (ha.2 b (by cases b <;> simp)).1.2,
-       (ha.2 b (by cases b <;> simp)).2⟩⟩
-  · cases isShort
-    · exact (h.2 cc (mem_allConds cc)).2
-    · exact (h.2 cc (mem_allConds cc)).1
-
-private theorem chunksMiscCtrlBranch_in :
-    ∀ c ∈ [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16],
-      c ∈ ruleChunksList := by
-  intro c hc; simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [ruleChunksList]
+private theorem miscCtrlBranchDescs_ok :
+    (let c := [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+     hasFormInChunks c bswapDesc &&
+     hasFormInChunks c retDesc &&
+     hasFormInChunks c callRelDesc &&
+     [false, true].all (fun a =>
+       hasFormInChunks c (pushPopDesc a) &&
+       hasFormInChunks c (jmpRelDesc a) &&
+       [false, true].all (fun b =>
+         hasFormInChunks c (rorxDesc a b) &&
+         hasFormInChunks c (mulxDesc a b) &&
+         hasFormInChunks c (ctrlIndDesc a b))) &&
+     allConds.all (fun cc =>
+       [true, false].all (fun s => hasFormInChunks c (jccDesc cc s)))) = true := by decide
 
 theorem hasFormSpec_bswap : hasFormSpec bswapDesc = true := by
-  have h := miscCtrlBranchDescs_ok_parts.1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_ret : hasFormSpec retDesc = true := by
-  have h := miscCtrlBranchDescs_ok_parts.2.1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_callRel : hasFormSpec callRelDesc = true := by
-  have h := miscCtrlBranchDescs_ok_parts.2.2.1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_pushPop (isPop : Bool) : hasFormSpec (pushPopDesc isPop) = true := by
-  have h := (miscCtrlBranchDescs_ok_parts.2.2.2.1 isPop).1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_jmpRel (isShort : Bool) : hasFormSpec (jmpRelDesc isShort) = true := by
-  have h := (miscCtrlBranchDescs_ok_parts.2.2.2.1 isShort).2.1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_rorx (w64 m : Bool) : hasFormSpec (rorxDesc w64 m) = true := by
-  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_mulx (w64 m : Bool) : hasFormSpec (mulxDesc w64 m) = true := by
-  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).2.1
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_ctrlInd (isCall m : Bool) : hasFormSpec (ctrlIndDesc isCall m) = true := by
-  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 isCall).2.2 m).2.2
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_jcc (cc : CondCode) (isShort : Bool) :
     hasFormSpec (jccDesc cc isShort) = true := by
-  have h := miscCtrlBranchDescs_ok_parts.2.2.2.2 cc isShort
-  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
+  has_form_spec_auto miscCtrlBranchDescs_ok
+    [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 private theorem rorxDesc_memWidth (w64 isMem : Bool) :
     descExpectedMemWidth (rorxDesc w64 isMem) = (if w64 then "q" else "d") := by
@@ -191,12 +167,14 @@ private theorem ctrlIndDesc_memWidth (isCall isMem : Bool) :
       some (match hint with | .t0 => 1 | .t1 => 2), none, false, none, 0, .none⟩,
     1, false, false, false, [.mem]⟩
 
+@[simp] theorem prefetchDesc_iclass_ne_adx (hint : PrefetchLevel) :
+    ((prefetchDesc hint).key.iclass == "ADCX") = false ∧
+    ((prefetchDesc hint).key.iclass == "ADOX") = false := by
+  cases hint <;> decide
+
 theorem hasFormSpec_prefetch (hint : PrefetchLevel) :
     hasFormSpec (prefetchDesc hint) = true := by
-  apply hasFormSpec_of_chunks [ruleChunk17]
-  · intro c hc; simp only [List.mem_singleton] at hc; subst hc
-    simp [ruleChunksList]
-  · cases hint <;> decide
+  cases hint <;> has_form_spec_auto [ruleChunk17]
 
 private theorem prefetchDesc_memWidth (hint : PrefetchLevel) :
     descExpectedMemWidth (prefetchDesc hint) = "mprefetch" := by
@@ -267,32 +245,14 @@ theorem encodeBswapOp_sound {w : Width} {d : Reg w} {p : EncPacket} (tail : List
       | W32 => exact absurd (Or.inl rfl) hw32_64 | W64 => exact absurd (Or.inr rfl) hw32_64
     simp only [hbad, ↓reduceIte] at h; cases h
 
-theorem rorx_body_len_eq (w : Width) (rd : Reg64) (s : RegOrMem w) (imm : BitVec 8)
-    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
-    (do
-      let srm ← resolveRm rr1 0 s
+theorem rorx_body_len_eq (w : Width) (rd : Reg64) (s : RegOrMem w) (imm : BitVec 8) :
+    RipLenInv (fun rr => do
+      let srm ← resolveRm rr 0 s
       let (x, b) := rmRexXB srm
       @Except.ok String EncPacket
         { iclass := "RORX", spine := .vex3 (regHi1 rd) x b 3#5 (w == Width.W64) 0#4 3#2,
-          opcodes := [0xF0], modrm? := some (regLo3 rd, srm), imm := .u8 imm }) = .ok p1 →
-    (do
-      let srm ← resolveRm rr2 0 s
-      let (x, b) := rmRexXB srm
-      @Except.ok String EncPacket
-        { iclass := "RORX", spine := .vex3 (regHi1 rd) x b 3#5 (w == Width.W64) 0#4 3#2,
-          opcodes := [0xF0], modrm? := some (regLo3 rd, srm), imm := .u8 imm }) = .ok p2 →
-    (encodePacket p1).length = (encodePacket p2).length := by
-  intro h1 h2
-  dsimp only [bind, Except.bind] at h1 h2
-  cases hs1 : resolveRm rr1 0 s with
-  | error _ => rw [hs1] at h1; cases h1
-  | ok s1 =>
-    cases hs2 : resolveRm rr2 0 s with
-    | error _ => rw [hs2] at h2; cases h2
-    | ok s2 =>
-      rw [hs1] at h1; rw [hs2] at h2; simp only [Except.ok.injEq] at h1 h2
-      subst h1; subst h2
-      exact encodePacket_shape_len_eq rfl rfl rfl ((resolveRm_shape_eq hs1 hs2).2.2.2.1 _) rfl
+          opcodes := [0xF0], modrm? := some (regLo3 rd, srm), imm := .u8 imm }) :=
+  ripLenInv_resolveRm_pure s _ (fun _ _ _ _ => rfl) ⟨regLo3 rd, fun _ => rfl⟩
 
 theorem encodeRorxOp_sound {w : Width} {d : Reg w} {s : RegOrMem w} {c : ConstExpr}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
@@ -390,34 +350,15 @@ theorem encodeRorxOp_sound {w : Width} {d : Reg w} {s : RegOrMem w} {c : ConstEx
       | W32 => exact absurd (Or.inl rfl) hw32_64 | W64 => exact absurd (Or.inr rfl) hw32_64
     simp only [hbad, ↓reduceIte] at h; cases h
 
-theorem mulx_body_len_eq (w : Width) (rhi rlo : Reg64) (s : RegOrMem w)
-    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
-    (do
-      let srm ← resolveRm rr1 0 s
+theorem mulx_body_len_eq (w : Width) (rhi rlo : Reg64) (s : RegOrMem w) :
+    RipLenInv (fun rr => do
+      let srm ← resolveRm rr 0 s
       let (x, b) := rmRexXB srm
       @Except.ok String EncPacket
         { iclass := "MULX",
           spine := .vex3 (regHi1 rhi) x b 2#5 (w == Width.W64) (encReg64 rlo) 3#2,
-          opcodes := [0xF6], modrm? := some (regLo3 rhi, srm) }) = .ok p1 →
-    (do
-      let srm ← resolveRm rr2 0 s
-      let (x, b) := rmRexXB srm
-      @Except.ok String EncPacket
-        { iclass := "MULX",
-          spine := .vex3 (regHi1 rhi) x b 2#5 (w == Width.W64) (encReg64 rlo) 3#2,
-          opcodes := [0xF6], modrm? := some (regLo3 rhi, srm) }) = .ok p2 →
-    (encodePacket p1).length = (encodePacket p2).length := by
-  intro h1 h2
-  dsimp only [bind, Except.bind] at h1 h2
-  cases hs1 : resolveRm rr1 0 s with
-  | error _ => rw [hs1] at h1; cases h1
-  | ok s1 =>
-    cases hs2 : resolveRm rr2 0 s with
-    | error _ => rw [hs2] at h2; cases h2
-    | ok s2 =>
-      rw [hs1] at h1; rw [hs2] at h2; simp only [Except.ok.injEq] at h1 h2
-      subst h1; subst h2
-      exact encodePacket_shape_len_eq rfl rfl rfl ((resolveRm_shape_eq hs1 hs2).2.2.2.1 _) rfl
+          opcodes := [0xF6], modrm? := some (regLo3 rhi, srm) }) :=
+  ripLenInv_resolveRm_pure s _ (fun _ _ _ _ => rfl) ⟨regLo3 rhi, fun _ => rfl⟩
 
 theorem encodeMulxOp_sound {w : Width} {hi lo : Reg w} {s : RegOrMem w}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
@@ -531,7 +472,7 @@ theorem encodeCtrlRegInd_sound (isCall : Bool) {r : Reg .W64} {p : EncPacket}
       x.len = (encodePacket p).length ∧ x.iclass = (if isCall then "CALL_NEAR" else "JMP") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.reg? = some nm ∧ xedRegMatches r nm := by
   dsimp only [bind, Except.bind] at h
@@ -563,47 +504,24 @@ theorem encodeCtrlRegInd_sound (isCall : Bool) {r : Reg .W64} {p : EncPacket}
     have hmf := hfin.2.2.2.1
     rw [show pkt.modrm? = some (if isCall then 2#3 else 4#3, .reg rr) from rfl] at hmf
     have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+    have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin (by rfl : pkt.spine = _)
     have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 (by simp [ctrlIndDesc]) hoszRep.1
     have heosz : Width.W64 ≠ .W8 → env₂.get "EOSZ" = widthEosz .W64 := fun _ => he3
     obtain ⟨nm, hnm, hxm⟩ := roleOp_regB_matches (resolveReg64_spec hr) hrex.2.2 hmf.2.2 ho0 heosz
       (fun hbad => by cases hbad)
-    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66, he3,
       o0, nm, hopsEq, hnm, hxm⟩
 
-theorem ctrlMemInd_body_len_eq (isCall : Bool) (a : AddrExpr)
-    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
-    (do
-      let ma ← resolveMemAddr rr1 0 a
+theorem ctrlMemInd_body_len_eq (isCall : Bool) (a : AddrExpr) :
+    RipLenInv (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
       let (x, b) := addrRexXB ma
       @Except.ok String EncPacket
         { iclass := if isCall then "CALL_NEAR" else "JMP",
           spine := .legacy false false (mkRex? false false x b false),
-          opcodes := [0xFF], modrm? := some (if isCall then 2#3 else 4#3, .mem ma) }) = .ok p1 →
-    (do
-      let ma ← resolveMemAddr rr2 0 a
-      let (x, b) := addrRexXB ma
-      @Except.ok String EncPacket
-        { iclass := if isCall then "CALL_NEAR" else "JMP",
-          spine := .legacy false false (mkRex? false false x b false),
-          opcodes := [0xFF], modrm? := some (if isCall then 2#3 else 4#3, .mem ma) }) = .ok p2 →
-    (encodePacket p1).length = (encodePacket p2).length := by
-  intro h1 h2
-  dsimp only [bind, Except.bind] at h1 h2
-  cases ha1 : resolveMemAddr rr1 0 a with
-  | error _ => rw [ha1] at h1; cases h1
-  | ok ma1 =>
-    cases ha2 : resolveMemAddr rr2 0 a with
-    | error _ => rw [ha2] at h2; cases h2
-    | ok ma2 =>
-      rw [ha1] at h1; rw [ha2] at h2; simp only [Except.ok.injEq] at h1 h2
-      subst h1; subst h2
-      have ha := resolveMemAddr_shape_eq ha1 ha2
-      have hsp : (encodeSpine (.legacy false false
-          (mkRex? false false (addrRexXB ma1).1 (addrRexXB ma1).2 false))).length =
-          (encodeSpine (.legacy false false
-            (mkRex? false false (addrRexXB ma2).1 (addrRexXB ma2).2 false))).length := by
-        rw [ha.1]
-      exact encodePacket_shape_len_eq hsp rfl rfl (ha.2.2 _) rfl
+          opcodes := [0xFF], modrm? := some (if isCall then 2#3 else 4#3, .mem ma) }) :=
+  ripLenInv_resolveMemAddr_pure a _ (fun _ _ hxb => by dsimp only [addrRexXB] at hxb ⊢; rw [hxb])
+    ⟨if isCall then 2#3 else 4#3, fun _ => rfl⟩
 
 theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
@@ -620,7 +538,7 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = (if isCall then "CALL_NEAR" else "JMP") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
-      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.mem? = some m ∧ xedMemMatches a m pc (encodePacket p).length labels ∧
         xedMemWidthMatches .W64 o0 x.env := by
@@ -655,48 +573,24 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
       (fun c d32 _ _ hr => hrip c d32 hr) ho0
     have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+    have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin (by rfl : pkt.spine = _)
     have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 (by simp [ctrlIndDesc]) hoszRep.1
     have hmw : o0.width = "v" :=
       (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (ctrlIndDesc_memWidth ..)
-    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66,
       o0, m, hopsEq, hm, hxm, hmw, he3⟩
 
-theorem prefetch_body_len_eq (hint : PrefetchLevel) (a : AddrExpr)
-    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
-    (do
-      let ma ← resolveMemAddr rr1 0 a
+theorem prefetch_body_len_eq (hint : PrefetchLevel) (a : AddrExpr) :
+    RipLenInv (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
       let (x, b) := addrRexXB ma
       @Except.ok String EncPacket
         { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
           spine := .legacy false false (mkRex? false false x b false),
           opcodes := [0x0F, 0x18],
-          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) = .ok p1 →
-    (do
-      let ma ← resolveMemAddr rr2 0 a
-      let (x, b) := addrRexXB ma
-      @Except.ok String EncPacket
-        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
-          spine := .legacy false false (mkRex? false false x b false),
-          opcodes := [0x0F, 0x18],
-          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) = .ok p2 →
-    (encodePacket p1).length = (encodePacket p2).length := by
-  intro h1 h2
-  dsimp only [bind, Except.bind] at h1 h2
-  cases ha1 : resolveMemAddr rr1 0 a with
-  | error _ => rw [ha1] at h1; cases h1
-  | ok ma1 =>
-    cases ha2 : resolveMemAddr rr2 0 a with
-    | error _ => rw [ha2] at h2; cases h2
-    | ok ma2 =>
-      rw [ha1] at h1; rw [ha2] at h2; simp only [Except.ok.injEq] at h1 h2
-      subst h1; subst h2
-      have ha := resolveMemAddr_shape_eq ha1 ha2
-      have hsp : (encodeSpine (.legacy false false
-          (mkRex? false false (addrRexXB ma1).1 (addrRexXB ma1).2 false))).length =
-          (encodeSpine (.legacy false false
-            (mkRex? false false (addrRexXB ma2).1 (addrRexXB ma2).2 false))).length := by
-        rw [ha.1]
-      exact encodePacket_shape_len_eq hsp rfl rfl (ha.2.2 _) rfl
+          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) :=
+  ripLenInv_resolveMemAddr_pure a _ (fun _ _ hxb => by dsimp only [addrRexXB] at hxb ⊢; rw [hxb])
+    ⟨match hint with | .t0 => 1#3 | .t1 => 2#3, fun _ => rfl⟩
 
 private def prefetchReg3 : PrefetchLevel → BitVec 3
   | .t0 => 1#3
@@ -877,7 +771,7 @@ theorem encodeRet_sound (tail : List UInt8) :
       x.len = (encodePacket pkt).length ∧ x.iclass = "RET_NEAR" ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       x.ops.filter (fun o => o.vis != "SUPP") = [] := by
   intro pkt
   have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 := by
@@ -896,8 +790,9 @@ theorem encodeRet_sound (tail : List UInt8) :
     encodePacket_decodes_of_desc tail hasFormSpec_ret hval hmat (fun hc => by cases hc)
   have hroles0 : collectOpRoles form.operands = some [] := by simpa [retDesc] using hroles
   have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+  have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin rfl
   have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 rfl hoszRep.1
-  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66, he3,
     nonSuppOps_0 (env := env₂) hroles0⟩
 
 private theorem encodeNop12_sound (is2 : Bool) (tail : List UInt8) :
@@ -919,7 +814,7 @@ private theorem encodeNop12_sound (is2 : Bool) (tail : List UInt8) :
   have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
   have heosz : env₂.get "EOSZ" = (if is2 then 1 else 2) := by
     have he := hfin.1.2.2.2.2.2.1 (by simp [nop90Desc])
-    cases is2 <;> simpa [pkt, expectedEosz] using he
+    cases is2 <;> simpa [nop90Desc, pkt, expectedEosz] using he
   exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, heosz,
     nonSuppOps_0 (env := env₂) hroles0⟩
 
@@ -965,9 +860,25 @@ private theorem encodeNop39_sound (h66 : Bool) (ma : MemAddr)
   have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
   have heosz : env₂.get "EOSZ" = (if h66 then 1 else 2) := by
     have he := hfin.1.2.2.2.2.2.1 (by simp [nop0f1fMemDesc])
-    cases h66 <;> simpa [pkt, expectedEosz] using he
+    cases h66 <;> simpa [nop0f1fMemDesc, pkt, expectedEosz] using he
   exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, heosz,
     o0, m, hopsEq, hm, hmw⟩
+
+local macro "close_nop12" is2:term:max h:ident tail:ident : tactic =>
+  `(tactic| (
+    simp only [encodeNopPacket, Except.ok.injEq] at $h:ident; subst $h:ident
+    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, hops⟩ :=
+      encodeNop12_sound $is2 $tail
+    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
+      fun _ => ⟨hops, hosz, heosz⟩, fun _ => by omega⟩))
+
+local macro "close_nop39" h66:term:max ma:term:max h:ident tail:ident : tactic =>
+  `(tactic| (
+    simp only [encodeNopPacket, Except.ok.injEq] at $h:ident; subst $h:ident
+    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
+      encodeNop39_sound $h66 $ma rfl $tail
+    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
+      fun _ => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩))
 
 theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
     (h : encodeNopPacket len = .ok pkt)
@@ -975,60 +886,15 @@ theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
     XedKrakenDecodeRel (encodePacket pkt ++ tail) (encodePacket pkt).length
       (.regular .W64 .W64 (.nop len)) pc labels := by
   match len with
-  | 1 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, hops⟩ :=
-      encodeNop12_sound false tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun _ => ⟨hops, hosz, heosz⟩, fun h3 => by omega⟩
-  | 2 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, hops⟩ :=
-      encodeNop12_sound true tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun _ => ⟨hops, hosz, heosz⟩, fun h3 => by omega⟩
-  | 3 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound false (.baseDisp .rax .none) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 4 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound false (.baseDisp .rax (.disp8 0#8)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 5 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound false (.sib .rax .rax .W8 (.disp8 0#8)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 6 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound true (.sib .rax .rax .W8 (.disp8 0#8)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 7 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound false (.baseDisp .rax (.disp32 0#32)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 8 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound false (.sib .rax .rax .W8 (.disp32 0#32)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
-  | 9 =>
-    simp only [encodeNopPacket, Except.ok.injEq] at h; subst h
-    obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
-      encodeNop39_sound true (.sib .rax .rax .W8 (.disp32 0#32)) rfl tail
-    exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
-      fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
+  | 1 => close_nop12 false h tail
+  | 2 => close_nop12 true h tail
+  | 3 => close_nop39 false (.baseDisp .rax .none) h tail
+  | 4 => close_nop39 false (.baseDisp .rax (.disp8 0#8)) h tail
+  | 5 => close_nop39 false (.sib .rax .rax .W8 (.disp8 0#8)) h tail
+  | 6 => close_nop39 true (.sib .rax .rax .W8 (.disp8 0#8)) h tail
+  | 7 => close_nop39 false (.baseDisp .rax (.disp32 0#32)) h tail
+  | 8 => close_nop39 false (.sib .rax .rax .W8 (.disp32 0#32)) h tail
+  | 9 => close_nop39 true (.sib .rax .rax .W8 (.disp32 0#32)) h tail
   | 0 | _ + 10 => simp [encodeNopPacket] at h
 
 /-! ## 5. SSE2 `MOVUPS` Soundness -/
@@ -1042,10 +908,7 @@ theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
 
 private theorem hasFormSpec_movups (isStore isReg : Bool) :
     hasFormSpec (movupsDesc isStore isReg) = true := by
-  apply hasFormSpec_of_chunks [ruleChunk17]
-  · intro c hc; simp only [List.mem_singleton] at hc; subst hc
-    simp [ruleChunksList]
-  · cases isStore <;> cases isReg <;> decide
+  cases isStore <;> cases isReg <;> has_form_spec_auto [ruleChunk17]
 
 private theorem movupsDesc_memWidth (isStore isReg : Bool) :
     descExpectedMemWidth (movupsDesc isStore isReg) = "ps" := by
@@ -1058,42 +921,17 @@ private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64}
   unfold xedXmmRegMatches
   cases r <;> simp [xmmToReg64?] at h <;> subst h <;> decide
 
-theorem movups_mem_body_len_eq (isStore : Bool) (r64 : Reg64) (a : AddrExpr)
-    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
-    (do
-      let ma ← resolveMemAddr rr1 0 a
+theorem movups_mem_body_len_eq (isStore : Bool) (r64 : Reg64) (a : AddrExpr) :
+    RipLenInv (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
       let (x, b) := addrRexXB ma
       @Except.ok String EncPacket
         { iclass := "MOVUPS",
           spine := .legacy false false (mkRex? false (regHi1 r64) x b false),
           opcodes := [0x0F, if isStore then 0x11 else 0x10],
-          modrm? := some (regLo3 r64, .mem ma) }) = .ok p1 →
-    (do
-      let ma ← resolveMemAddr rr2 0 a
-      let (x, b) := addrRexXB ma
-      @Except.ok String EncPacket
-        { iclass := "MOVUPS",
-          spine := .legacy false false (mkRex? false (regHi1 r64) x b false),
-          opcodes := [0x0F, if isStore then 0x11 else 0x10],
-          modrm? := some (regLo3 r64, .mem ma) }) = .ok p2 →
-    (encodePacket p1).length = (encodePacket p2).length := by
-  intro h1 h2
-  dsimp only [bind, Except.bind] at h1 h2
-  cases ha1 : resolveMemAddr rr1 0 a with
-  | error _ => rw [ha1] at h1; cases h1
-  | ok ma1 =>
-    cases ha2 : resolveMemAddr rr2 0 a with
-    | error _ => rw [ha2] at h2; cases h2
-    | ok ma2 =>
-      rw [ha1] at h1; rw [ha2] at h2; simp only [Except.ok.injEq] at h1 h2
-      subst h1; subst h2
-      have ha := resolveMemAddr_shape_eq ha1 ha2
-      have hsp : (encodeSpine (.legacy false false
-          (mkRex? false (regHi1 r64) (addrRexXB ma1).1 (addrRexXB ma1).2 false))).length =
-          (encodeSpine (.legacy false false
-            (mkRex? false (regHi1 r64) (addrRexXB ma2).1 (addrRexXB ma2).2 false))).length := by
-        rw [ha.1]
-      simp only [encodePacket, encodeRm, List.length_append, hsp, ha.2]
+          modrm? := some (regLo3 r64, .mem ma) }) :=
+  ripLenInv_resolveMemAddr_pure a _ (fun _ _ hxb => by dsimp only [addrRexXB] at hxb ⊢; rw [hxb])
+    ⟨regLo3 r64, fun _ => rfl⟩
 
 private theorem encodeMovups_mem_core (isStore : Bool) {r : RegMm} {r64 : Reg64} {a : AddrExpr}
     {ma : MemAddr} {resRip : Nat → ConstExpr → Except String (BitVec 32)}

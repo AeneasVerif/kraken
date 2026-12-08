@@ -216,7 +216,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hval : encVal vr = encVal va := by
       rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
@@ -225,7 +225,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -259,7 +259,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -291,7 +291,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -325,7 +325,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -349,7 +349,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va &&& encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
@@ -362,7 +362,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va ||| encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
@@ -375,7 +375,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va ^^^ encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
@@ -388,7 +388,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -438,7 +438,7 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -474,7 +474,7 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -508,7 +508,7 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -540,7 +540,7 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -572,7 +572,7 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -629,7 +629,7 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     cases t with
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
@@ -668,7 +668,7 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     exact reachIn_emitBitUn hwf h65 s vs n a va vr
       (fun d sa => .clz d sa (UInt8.ofNat (64 - n)))
@@ -681,7 +681,7 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     exact reachIn_emitBitUn hwf h65 s vs n a va vr
       (fun d sa => .ctz d sa (UInt8.ofNat n)) (evalCtz (UInt8.ofNat n)) (fun _ _ => rfl) wf2_lt
@@ -693,7 +693,7 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     exact reachIn_emitBitUn hwf h65 s vs n a va vr .popcnt popcnt64 (fun _ _ => rfl) wf2_lt
       (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
@@ -730,7 +730,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     cases t with
     | bool =>
@@ -765,7 +765,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_three hxs with ⟨hc0, ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hf : (if encVal vc != 0 then encVal va else encVal vb) = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
@@ -780,7 +780,8 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, Bool.and_eq_true, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
     simp only [hsup.1, hsup.2] at hsim
     split at hsim <;> try cases hsim
     rename_i hmn
@@ -802,7 +803,8 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, Bool.and_eq_true, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
     simp only [hsup.1, hsup.2] at hsim
     split at hsim <;> try cases hsim
     rename_i hmn
@@ -837,7 +839,8 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, Bool.and_eq_true, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
     simp only [hsup.1, hsup.2] at hsim
     split at hsim <;> try cases hsim
     rename_i hnm
@@ -860,7 +863,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨c0, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hf : encVal vc &&& widthMask n = encVal vr := by
       rw [widthMask_eq_mask64 hsup, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
@@ -872,7 +875,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, tyFiSupported_eq, Bool.and_eq_true] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [tyFiSupported_eq, Bool.and_eq_true] at hsup
     simp only [hsup.1, hsup.2, Bool.and_self, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hval : encVal vr = encVal va := by
       rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
@@ -908,7 +911,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases r with ⟨r0, r1, ⟨⟩⟩
     rcases evalArgs_three hxs with ⟨ha, hb, hc0⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hf : evalAddc (UInt8.ofNat n) (widthMask n) (encVal va) (encVal vb) (encVal vc) =
         (encVal r0, encVal r1) := by
@@ -925,7 +928,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases r with ⟨r0, r1, ⟨⟩⟩
     rcases evalArgs_three hxs with ⟨ha, hb, hc0⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hf : evalSubb (widthMask n) (encVal va) (encVal vb) (encVal vc) =
         (encVal r0, encVal r1) := by
@@ -941,7 +944,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨r0, r1, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
@@ -971,7 +974,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨r0, r1, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
@@ -1002,7 +1005,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup] at hsim
     split at hsim <;> try cases hsim
     rename_i hbnz
@@ -1037,7 +1040,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
     split at hsim <;> try cases hsim
     rename_i hok
@@ -1067,7 +1070,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup] at hsim
     split at hsim <;> try cases hsim
     rename_i hbnz
@@ -1102,7 +1105,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, decide_true, Bool.true_and] at hsim
     split at hsim <;> try cases hsim
     rename_i hok
@@ -1132,7 +1135,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
@@ -1157,7 +1160,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
     dsimp only [evalWord, encWordTup] at hsim
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
     change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
@@ -1233,6 +1236,6 @@ theorem reachIn_emitOp {P : Prog} {info : FnInfo}
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>
-    simp [opCodeFiSupported] at hsup
+    dsimp only [opCodeFiSupported] at hsup; cases hsup
 
 end LeanQbe.T.FastInterp

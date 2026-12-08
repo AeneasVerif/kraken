@@ -1246,7 +1246,7 @@ theorem opFunnel_zero32_spec [Host] {E : Int64 → MachineData → Prop} (isRigh
 theorem x64Gpr_op_noLab {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
     {vh : VariantHint} {c : List Directive} {clob : FlagMask}
-    (h : x64Gpr.op code pas dsts vh = some (c, clob)) : ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    (h : x64Gpr.op code pas dsts vh = some (c, clob)) : ∀ l, Kraken.Directive.label l ∉ c := by
+  nolab_auto
 
 end LeanQbe.T.Amd64

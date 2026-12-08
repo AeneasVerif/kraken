@@ -193,28 +193,145 @@ mutual
         SwitchCases V L F retTy scrutTy resTy
 end
 
-/-! ## 2. Closed Functions and Acyclic Multi-Function Modules -/
+/-! ## 2. Closed Functions and Multi-Function Modules (Acyclic & Mutually Recursive) -/
 
 /-- A closed PHOAS Hare function taking parameter tuple `as` and returning `r`. -/
 abbrev Func (as : List HareTy) (r : HareTy) : Type 1 :=
   ∀ (V : HareTy → Type) (L : HareTy → Type) (F : List HareTy → HareTy → Type),
     Tup V as → Expr V L F r r
 
-/-- Acyclic PHOAS telescope of named Hare functions exporting `exports`
-(mirroring `WordLoop.Module` and `Quartz.QFns`). -/
+/-- Tuple of PHOAS function handles matching a list of signatures `sigs`. -/
+abbrev FnTup (F : List HareTy → HareTy → Type) (sigs : List FnSig) : Type :=
+  Tup (fun sig : FnSig => F sig.1 sig.2) sigs
+
+/-- Ordered list of PHOAS function bodies forming a mutually recursive SCC
+(mirrors `LeanQbe.T.Blocks`). -/
+inductive FnBodies (V : HareTy → Type) (L : HareTy → Type)
+    (F : List HareTy → HareTy → Type) : List FnSig → Type where
+  | nil : FnBodies V L F []
+  | cons {as : List HareTy} {r : HareTy} {sigs : List FnSig}
+      (body : Tup V as → Expr V L F r r)
+      (rest : FnBodies V L F sigs) :
+      FnBodies V L F ((as, r) :: sigs)
+
+/-- PHOAS telescope of named Hare functions (`letFn`) and mutually recursive SCC groups
+(`letMutRec`) exporting `exports`. Backward-compatible with existing acyclic `letFn`/`export_`. -/
 inductive Module (V : HareTy → Type) (L : HareTy → Type)
     (F : List HareTy → HareTy → Type) (exports : List FnSig) : Type where
   | letFn {as : List HareTy} {r : HareTy} (name : String)
       (body : Tup V as → Expr V L F r r)
       (rest : F as r → Module V L F exports) :
       Module V L F exports
-  | export_ (fns : Tup (fun sig : FnSig => F sig.1 sig.2) exports) :
+  | letMutRec {sigs : List FnSig}
+      (names : Tup (fun _ : FnSig => String) sigs)
+      (bodies : FnTup F sigs → FnBodies V L F sigs)
+      (rest : FnTup F sigs → Module V L F exports) :
       Module V L F exports
+  | export_ (fns : FnTup F exports) :
+      Module V L F exports
+
+/-- Single self-recursive function binding (1-function `letMutRec` SCC). -/
+def Module.letRec {V L F exports} {as : List HareTy} {r : HareTy} (name : String)
+    (body : F as r → Tup V as → Expr V L F r r)
+    (rest : F as r → Module V L F exports) : Module V L F exports :=
+  .letMutRec (sigs := [(as, r)]) (name, ())
+    (fun fs => .cons (body fs.1) .nil)
+    (fun fs => rest fs.1)
+
+/-- Two mutually recursive functions (2-function `letMutRec` SCC). -/
+def Module.letRec2 {V L F exports} {as₁ as₂ : List HareTy} {r₁ r₂ : HareTy}
+    (name₁ name₂ : String)
+    (body₁ : F as₁ r₁ → F as₂ r₂ → Tup V as₁ → Expr V L F r₁ r₁)
+    (body₂ : F as₁ r₁ → F as₂ r₂ → Tup V as₂ → Expr V L F r₂ r₂)
+    (rest : F as₁ r₁ → F as₂ r₂ → Module V L F exports) : Module V L F exports :=
+  .letMutRec (sigs := [(as₁, r₁), (as₂, r₂)]) (name₁, name₂, ())
+    (fun fs => .cons (body₁ fs.1 fs.2.1) (.cons (body₂ fs.1 fs.2.1) .nil))
+    (fun fs => rest fs.1 fs.2.1)
+
+/-- Structural witness that a module contains only acyclic `letFn`/`export_` bindings. -/
+def Module.IsAcyclic {V L F exports} : Module V L F exports → Prop
+  | .letFn _ _ rest => ∀ f, (rest f).IsAcyclic
+  | .letMutRec _ _ _ => False
+  | .export_ _ => True
 
 /-- A closed PHOAS Hare module exporting `exports`. -/
 abbrev ClosedModule (exports : List FnSig) : Type 1 :=
   ∀ (V : HareTy → Type) (L : HareTy → Type) (F : List HareTy → HareTy → Type),
     Module V L F exports
+
+/-! ### Functorial Mapping Over Function Handles (`Expr.mapFn`) -/
+
+mutual
+  /-- Map all PHOAS function handles inside an `Expr` via `φ`. -/
+  def Expr.mapFn {V : HareTy → Type} {L : HareTy → Type}
+      {F₁ F₂ : List HareTy → HareTy → Type} (φ : ∀ as r, F₁ as r → F₂ as r) :
+      {retTy t : HareTy} → Expr V L F₁ retTy t → Expr V L F₂ retTy t
+    | _, _, .var x => .var x
+    | _, _, .const v => .const v
+    | _, _, .unop op e => .unop op (e.mapFn φ)
+    | _, _, .binop op e₁ e₂ => .binop op (e₁.mapFn φ) (e₂.mapFn φ)
+    | _, _, .cast op e => .cast op (e.mapFn φ)
+    | _, _, .isType m e => .isType m (e.mapFn φ)
+    | _, _, .isNull e => .isNull (e.mapFn φ)
+    | _, _, .mkTuple elems => .mkTuple (elems.mapFn φ)
+    | _, _, .projTuple m e => .projTuple m (e.mapFn φ)
+    | _, _, .mkStruct name packed fields => .mkStruct name packed (fields.mapFn φ)
+    | _, _, .projStruct m e => .projStruct m (e.mapFn φ)
+    | _, _, .mkSlice d l c => .mkSlice (d.mapFn φ) (l.mapFn φ) (c.mapFn φ)
+    | _, _, .sliceLen e => .sliceLen (e.mapFn φ)
+    | _, _, .sliceCap e => .sliceCap (e.mapFn φ)
+    | _, _, .sliceData e => .sliceData (e.mapFn φ)
+    | _, _, .deref p => .deref (p.mapFn φ)
+    | _, _, .store p v => .store (p.mapFn φ) (v.mapFn φ)
+    | _, _, .sliceIndex s i => .sliceIndex (s.mapFn φ) (i.mapFn φ)
+    | _, _, .sliceStore s i v => .sliceStore (s.mapFn φ) (i.mapFn φ) (v.mapFn φ)
+    | _, _, .subslice s lo hi => .subslice (s.mapFn φ) (lo.mapFn φ) (hi.mapFn φ)
+    | _, _, .let_ e body => .let_ (e.mapFn φ) (fun x => (body x).mapFn φ)
+    | _, _, .if_ c t e => .if_ (c.mapFn φ) (t.mapFn φ) (e.mapFn φ)
+    | _, _, .switch_ s cs => .switch_ (s.mapFn φ) (cs.mapFn φ)
+    | _, _, .match_ s arms => .match_ (s.mapFn φ) (arms.mapFn φ)
+    | _, _, .matchNull s n p => .matchNull (s.mapFn φ) (n.mapFn φ) (fun x => (p x).mapFn φ)
+    | _, _, .block b => .block (fun l => (b l).mapFn φ)
+    | _, _, .loop i b => .loop (i.mapFn φ) (fun lc lb s => (b lc lb s).mapFn φ)
+    | _, _, .jump lbl e => .jump lbl (e.mapFn φ)
+    | _, _, .ret e => .ret (e.mapFn φ)
+    | _, _, .abort reason => .abort reason
+    | _, _, .absurd e => .absurd (e.mapFn φ)
+    | _, _, .defer_ c b => .defer_ (c.mapFn φ) (b.mapFn φ)
+    | _, _, .call f args => .call (φ _ _ f) (args.mapFn φ)
+
+  /-- Map all PHOAS function handles inside an `ExprList` via `φ`. -/
+  def ExprList.mapFn {V : HareTy → Type} {L : HareTy → Type}
+      {F₁ F₂ : List HareTy → HareTy → Type} (φ : ∀ as r, F₁ as r → F₂ as r) :
+      {retTy : HareTy} → {ts : List HareTy} →
+      ExprList V L F₁ retTy ts → ExprList V L F₂ retTy ts
+    | _, _, .nil => .nil
+    | _, _, .cons hd tl => .cons (hd.mapFn φ) (tl.mapFn φ)
+
+  /-- Map all PHOAS function handles inside an `ExprFields` via `φ`. -/
+  def ExprFields.mapFn {V : HareTy → Type} {L : HareTy → Type}
+      {F₁ F₂ : List HareTy → HareTy → Type} (φ : ∀ as r, F₁ as r → F₂ as r) :
+      {retTy : HareTy} → {fs : StructFields} →
+      ExprFields V L F₁ retTy fs → ExprFields V L F₂ retTy fs
+    | _, _, .nil => .nil
+    | _, _, .cons hd tl => .cons (hd.mapFn φ) (tl.mapFn φ)
+
+  /-- Map all PHOAS function handles inside a `MatchArms` via `φ`. -/
+  def MatchArms.mapFn {V : HareTy → Type} {L : HareTy → Type}
+      {F₁ F₂ : List HareTy → HareTy → Type} (φ : ∀ as r, F₁ as r → F₂ as r) :
+      {retTy resTy : HareTy} → {ts : List HareTy} →
+      MatchArms V L F₁ retTy resTy ts → MatchArms V L F₂ retTy resTy ts
+    | _, _, _, .nil => .nil
+    | _, _, _, .cons arm rest => .cons (fun x => (arm x).mapFn φ) (rest.mapFn φ)
+
+  /-- Map all PHOAS function handles inside a `SwitchCases` via `φ`. -/
+  def SwitchCases.mapFn {V : HareTy → Type} {L : HareTy → Type}
+      {F₁ F₂ : List HareTy → HareTy → Type} (φ : ∀ as r, F₁ as r → F₂ as r) :
+      {retTy scrutTy resTy : HareTy} →
+      SwitchCases V L F₁ retTy scrutTy resTy → SwitchCases V L F₂ retTy scrutTy resTy
+    | _, _, _, .default b => .default (b.mapFn φ)
+    | _, _, _, .case pat b rest => .case pat (b.mapFn φ) (rest.mapFn φ)
+end
 
 /-! ## 3. Upstream-Faithful Derived Combinators -/
 

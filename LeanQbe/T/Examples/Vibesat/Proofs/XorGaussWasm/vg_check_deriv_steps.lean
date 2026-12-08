@@ -481,11 +481,7 @@ private theorem vg_deriv_outer_loop_wp {Γ : Env}
             have hlt_bv : st % 2 ^ 64 < ns % 2 ^ 64 := by assumption
             rw [Nat.mod_eq_of_lt hst64, Nat.mod_eq_of_lt hns64] at hlt_bv
             exact hlt_bv
-          have hsc12 : scOff + 12 ≤ outEnd := by
-            rw [show ((12 : BitVec 64)).toNat = 12 from rfl] at hc
-            have hsc12_64 : scOff + 12 < 2 ^ 64 := by omega
-            rw [Nat.mod_eq_of_lt hsc12_64, Nat.mod_eq_of_lt hout64] at hc
-            omega
+          have hsc12 : scOff + 12 ≤ outEnd := hc
           have hso_addr_eq : memBase + BitVec.ofNat 64 soOff +
               BitVec.ofNat 64 st * 4 = memBase + BitVec.ofNat 64 (soOff + 4 * st) := by
             wnf_omega

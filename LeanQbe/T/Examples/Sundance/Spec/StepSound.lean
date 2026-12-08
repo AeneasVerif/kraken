@@ -258,13 +258,17 @@ noncomputable def StepSemanticValid {sig : Sig} (dag : DagTable) (dts : List DtD
   (∀ f ∈ facts, evalBoolNode dag M ρ f) →
   evalBoolNode dag M ρ concl
 
-/-- Certificate replay validity: every step in `cert` preserves validity over models of
-`evalProb prob`, and the final step derives `False` (via `boolFalse` or `subLrat`). -/
+/-- Certificate replay validity over `extendDag prob cert`: every model `M₀` of `evalProb prob`
+extends to a model `M` of `extendDag prob cert` satisfying `prob`'s datatype axioms and assertions
+in which every replayed fact holds and the final step derives `False` (via `boolFalse` or
+`subLrat`). -/
 def CertReplayValid (prob : SundanceProb) (cert : SundanceCert) : Prop :=
-  let dag := probToDag prob
-  ∀ (M : Model (probToSig prob)),
-    evalProb prob M →
-    ∃ (facts : List TermId),
+  let dag := extendDag prob cert
+  ∀ (M₀ : Model (probToSig prob)),
+    evalProb prob M₀ →
+    ∃ (M : Model (dagToSig dag)) (facts : List TermId),
+      DtModelAxioms (dagToSig dag) (probToDtDecls prob) M ∧
+      (∀ tid ∈ prob.asserts.toList, evalBoolNode dag M (defaultVarEnv M) tid) ∧
       (∀ f ∈ facts, evalBoolNode dag M (defaultVarEnv M) f) ∧
       ((∃ s ∈ cert.steps.toList,
           s.hdr.opc = StepOp.subLrat.toUInt16 ∧
@@ -925,12 +929,12 @@ If `CertReplayValid prob cert` holds, then `SundanceUnsat prob`, i.e.,
 theorem cert_replay_unsat_sound {prob : SundanceProb} {cert : SundanceCert}
     (hreplay : CertReplayValid prob cert) :
     SundanceUnsat prob := by
-  intro M hprob
-  rcases hreplay M hprob with ⟨facts, hfacts, hcontra⟩
+  intro M₀ hprob
+  rcases hreplay M₀ hprob with ⟨M, facts, _, _, hfacts, hcontra⟩
   rcases hcontra with
     ⟨s, _, _, litMap, dimacsBytes, cnf, hparse, hunsat, hclauses⟩ |
     ⟨f, hf, hfalse⟩
-  · exact subLrat_sound (probToDag prob) M (defaultVarEnv M) litMap dimacsBytes cnf
+  · exact subLrat_sound (extendDag prob cert) M (defaultVarEnv M) litMap dimacsBytes cnf
       hparse hunsat hclauses
   · have hhold := hfacts f hf
     unfold evalBoolNode at hhold

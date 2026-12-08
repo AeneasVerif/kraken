@@ -221,15 +221,9 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
                                           fsteps_nogrp
                                           · ftactic => exact hFail wmem0 m hw0Len hm0'
                                           · ftactic =>
-                                              have hr24_m : (outOff.toNat +
-                                                  (24 : BitVec 64).toNat) % 2 ^ 64 =
-                                                  outOff.toNat + 24 := by
-                                                rw [show ((24 : BitVec 64)).toNat = 24 from rfl,
-                                                  Nat.mod_eq_of_lt (by omega)]
                                               have hTotB : (rdU32At wmem0
-                                                  (outOff.toNat + 24)).toNat = outLen.toNat := by
-                                                rw [hr24_m] at hc
-                                                exact congrArg BitVec.toNat hc
+                                                  (outOff.toNat + 24)).toNat = outLen.toNat :=
+                                                congrArg BitVec.toNat hc
                                               let nb := (rdU32At wmem0 (outOff.toNat + 8)).toNat
                                               let nc := (rdU32At wmem0 (outOff.toNat + 12)).toNat
                                               let nbev := (rdU32At wmem0 (outOff.toNat + 16)).toNat

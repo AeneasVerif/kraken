@@ -290,94 +290,57 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
     rw [evalArg_of_denoteArg hv, evalArg_of_denoteArg ha]; dsimp only
     rw [hload_int]; exact hrun
   | .call f bs args k, ls_i, ls_d, vs, m, hrel, hwp => by
-    dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs args with
-    | none => rw [hargs] at hwp; exact hwp.elim
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      rcases hwp with ⟨P, E, hΓ, hP, hE⟩
-      obtain ⟨calleeBody, hlook, f_c, res_c, hrun_c, hne_c, hok_c⟩ :=
-        hEnv f _ bs (vals dargs) m P E hΓ
-      cases res_c with
-      | outOfFuel => exact False.elim (hne_c rfl)
-      | ub => exact False.elim hok_c
-      | exit sym eargs m' =>
-        refine ⟨f_c + 1, .exit sym eargs m', ?_, ?_, hE sym _ eargs m' hok_c⟩
-        · dsimp only [interpFlat]
-          rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
-          rw [hrun_c]
-        · intro h; cases h
-      | ok rets m' =>
-        obtain ⟨f_k, res_k, hrun_k, hne_k, hok_k⟩ :=
-          wp_terminates_flat hEnv Q X k ls_i ls_d (pushTup rets vs) m' hrel (hP rets m' hok_c)
-        let fuel := Nat.max f_c f_k
-        have hrun_c' : interpFlat M fuel [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m =
-            .ok rets m' := by
-          rw [← hrun_c]
-          exact interpFlat_mono (Nat.le_max_left f_c f_k) (hrun_c ▸ hne_c)
-        have hrun_k' : interpFlat M fuel ls_i (pushTup rets vs) k m' = res_k := by
-          rw [← hrun_k]
-          exact interpFlat_mono (Nat.le_max_right f_c f_k) (hrun_k ▸ hne_k)
-        refine ⟨fuel + 1, res_k, ?_, hne_k, hok_k⟩
-        dsimp only [interpFlat]
-        rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
-        rw [hrun_c']; exact hrun_k'
+    dsimp only [denote] at hwp; peel1 hwp => dargs hargs
+    dsimp only [wp] at hwp; rcases hwp with ⟨P, E, hΓ, hP, hE⟩
+    obtain ⟨calleeBody, hlook, f_c, res_c, hrun_c, hne_c, hok_c⟩ :=
+      hEnv f _ bs (vals dargs) m P E hΓ
+    cases res_c with
+    | outOfFuel => exact False.elim (hne_c rfl)
+    | ub => exact False.elim hok_c
+    | exit sym eargs m' =>
+      refine ⟨f_c + 1, .exit sym eargs m', ?_, (fun h => by cases h), hE sym _ eargs m' hok_c⟩
+      dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only; rw [hrun_c]
+    | ok rets m' =>
+      obtain ⟨f_k, res_k, hrun_k, hne_k, hok_k⟩ :=
+        wp_terminates_flat hEnv Q X k ls_i ls_d (pushTup rets vs) m' hrel (hP rets m' hok_c)
+      let fuel := Nat.max f_c f_k
+      have hrun_c' : interpFlat M fuel [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m =
+          .ok rets m' :=
+        (interpFlat_mono (Nat.le_max_left f_c f_k) (hrun_c ▸ hne_c)).trans hrun_c
+      have hrun_k' : interpFlat M fuel ls_i (pushTup rets vs) k m' = res_k :=
+        (interpFlat_mono (Nat.le_max_right f_c f_k) (hrun_k ▸ hne_k)).trans hrun_k
+      refine ⟨fuel + 1, res_k, ?_, hne_k, hok_k⟩
+      dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
+      rw [hrun_c']; exact hrun_k'
   | .jnz c t e, ls_i, ls_d, vs, m, hrel, hwp => by
-    dsimp only [denote] at hwp
-    cases hc : denoteArg vs c with
-    | none => rw [hc] at hwp; exact hwp.elim
-    | some dc =>
-      rw [hc] at hwp; dsimp only [wp] at hwp
-      cases hval : dc.val with
-      | true =>
-        obtain ⟨fuel, res, hrun, hne, hok⟩ :=
-          wp_terminates_flat hEnv Q X t ls_i ls_d vs m hrel (hwp.1 hval)
-        refine ⟨fuel + 1, res, ?_, hne, hok⟩
-        dsimp only [interpFlat]
-        rw [evalArg_of_denoteArg hc, hval]; exact hrun
-      | false =>
-        obtain ⟨fuel, res, hrun, hne, hok⟩ :=
-          wp_terminates_flat hEnv Q X e ls_i ls_d vs m hrel (hwp.2 hval)
-        refine ⟨fuel + 1, res, ?_, hne, hok⟩
-        dsimp only [interpFlat]
-        rw [evalArg_of_denoteArg hc, hval]; exact hrun
+    dsimp only [denote] at hwp; peel1 hwp => dc hc; dsimp only [wp] at hwp
+    cases hval : dc.val
+    · obtain ⟨fuel, res, hrun, hne, hok⟩ :=
+        wp_terminates_flat hEnv Q X e ls_i ls_d vs m hrel (hwp.2 hval)
+      refine ⟨fuel + 1, res, ?_, hne, hok⟩
+      dsimp only [interpFlat]; rw [evalArg_of_denoteArg hc, hval]; exact hrun
+    · obtain ⟨fuel, res, hrun, hne, hok⟩ :=
+        wp_terminates_flat hEnv Q X t ls_i ls_d vs m hrel (hwp.1 hval)
+      refine ⟨fuel + 1, res, ?_, hne, hok⟩
+      dsimp only [interpFlat]; rw [evalArg_of_denoteArg hc, hval]; exact hrun
   | .jump j args, ls_i, ls_d, vs, m, hrel, hwp => by
-    dsimp only [denote] at hwp
-    cases hj : lookupL ls_d _ j with
-    | none => rw [hj] at hwp; exact hwp.elim
-    | some j' =>
-      cases hargs : denoteArgs vs args with
-      | none => rw [hj, hargs] at hwp; exact hwp.elim
-      | some dargs =>
-        rw [hj, hargs] at hwp; dsimp only [wp] at hwp
-        rcases termFramesRel_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
-        obtain ⟨fuel, res, hrun, hne, hok⟩ := hcont (vals dargs) m hwp
-        refine ⟨fuel + 1, res, ?_, hne, hok⟩
-        dsimp only [interpFlat]
-        rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
-        cases hdec : listTyDecEq _ _ with
-        | isFalse hne_ty => exact absurd rfl hne_ty
-        | isTrue heq => cases heq; exact hrun
-  | .ret vs', ls_i, _, vs, m, _, hwp => by
-    dsimp only [denote] at hwp
-    cases hvs' : denoteArgs vs vs' with
-    | none => rw [hvs'] at hwp; exact hwp.elim
-    | some dargs =>
-      rw [hvs'] at hwp; dsimp only [wp] at hwp
-      refine ⟨1, .ok (vals dargs) m, ?_, ?_, hwp⟩
-      · dsimp only [interpFlat]
-        rw [evalArgs_of_denoteArgs hvs']
-      · intro h; cases h
-  | .exit f args, ls_i, _, vs, m, _, hwp => by
-    dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs args with
-    | none => rw [hargs] at hwp; exact hwp.elim
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      refine ⟨1, .exit f (vals dargs) m, ?_, ?_, hwp⟩
-      · dsimp only [interpFlat]
-        rw [evalArgs_of_denoteArgs hargs]
-      · intro h; cases h
+    dsimp only [denote] at hwp; peel1 hwp => j' hj; peel1 hwp => dargs hargs
+    dsimp only [wp] at hwp
+    rcases termFramesRel_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
+    obtain ⟨fuel, res, hrun, hne, hok⟩ := hcont (vals dargs) m hwp
+    refine ⟨fuel + 1, res, ?_, hne, hok⟩
+    dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
+    cases listTyDecEq _ _ with
+    | isFalse hne_ty => exact absurd rfl hne_ty
+    | isTrue heq => cases heq; exact hrun
+  | .ret vs', _, _, vs, m, _, hwp => by
+    dsimp only [denote] at hwp; peel1 hwp => dargs hvs'; dsimp only [wp] at hwp
+    exact ⟨1, .ok (vals dargs) m, by dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hvs'],
+      (fun h => by cases h), hwp⟩
+  | .exit f args, _, _, vs, m, _, hwp => by
+    dsimp only [denote] at hwp; peel1 hwp => dargs hargs; dsimp only [wp] at hwp
+    exact ⟨1, .exit f (vals dargs) m, by dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hargs],
+      (fun h => by cases h), hwp⟩
   | .hlt, _, _, _, _, _, hwp => False.elim hwp
   | .group bodies k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote, wp] at hwp
@@ -654,24 +617,18 @@ private theorem wpFramesRel_lookup {M : Module} {fuel : Nat} {rs : List Ty}
     by_cases hj_lt : j < frame.entries.length
     · simp only [hj_lt, ↓reduceIte] at hlook
       have hget := wpEntriesRel_listGet? hEntries j
-      cases hg1 : listGet? frame.entries j with
-      | none => rw [hg1] at hlook; cases hlook
-      | some entry =>
-        rcases entry with ⟨ts_e, b_e⟩
-        rw [hg1] at hlook; cases hlook
-        cases hg2 : listGet? seg j with
-        | none => rw [hg1, hg2] at hget; exact hget.elim
-        | some entry' =>
-          rcases entry' with ⟨ts_s, J⟩
-          rw [hg1, hg2] at hget
-          rcases hget with ⟨rfl, hdet, hJ⟩
-          refine ⟨J, ?_, hdet, hJ⟩
-          dsimp only [lookupL]
-          rw [listGet?_append_left seg ls_d' j (hlen ▸ hj_lt), hg2]
-          dsimp only [castListTy]
-          cases hdec : listTyDecEq ts ts with
-          | isFalse hne => exact absurd rfl hne
-          | isTrue _ => rfl
+      peel1 hlook => entry hg1; rcases entry with ⟨ts_e, b_e⟩; cases hlook; rw [hg1] at hget
+      cases hg2 : listGet? seg j with
+      | none => rw [hg2] at hget; exact hget.elim
+      | some entry' =>
+        rcases entry' with ⟨ts_s, J⟩; rw [hg2] at hget
+        rcases hget with ⟨rfl, hdet, hJ⟩
+        refine ⟨J, ?_, hdet, hJ⟩
+        dsimp only [lookupL]; rw [listGet?_append_left seg ls_d' j (hlen ▸ hj_lt), hg2]
+        dsimp only [castListTy]
+        cases listTyDecEq ts_e ts_e with
+        | isFalse hne => exact absurd rfl hne
+        | isTrue _ => rfl
     · simp only [hj_lt, ↓reduceIte] at hlook
       obtain ⟨J, hl, hdet, hJ⟩ := ih hlook
       refine ⟨J, ?_, hdet, hJ⟩
@@ -719,162 +676,91 @@ theorem interpFlat_complete_bound {M : Module} {Γ : Env} :
       rcases hlt with ⟨fnBody, f', res', hf', hlook, hrun', hne', hok'⟩
       exact ⟨fnBody, f', res', Nat.lt_trans hf' hf, hlook, hrun', hne', hok'⟩
     cases fuel with
-    | zero =>
-      dsimp only [interpFlat] at hrun
-      subst hrun
-      exact False.elim (hne rfl)
+    | zero => dsimp only [interpFlat] at hrun; subst hrun; exact False.elim (hne rfl)
     | succ fuel =>
       have hle : fuel ≤ fuel + 1 := Nat.le_succ fuel
       have hlt : fuel < fuel + 1 := Nat.lt_succ_self fuel
       have hFrel' := wpFramesRel_mono hle hFrel
+      cases res with
+      | outOfFuel => exact False.elim (hne rfl)
+      | ub => exact False.elim hok
+      | ok _ _ | exit _ _ _ =>
       cases tf with
       | let_ op k =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        simp only [Bool.and_eq_true] at hdetTf
-        dsimp only [interpFlat] at hrun
-        cases hop : evalOp vs op with
-        | none => rw [hop] at hrun; subst hrun; exact False.elim hok
-        | some r =>
-          rw [hop] at hrun; dsimp only at hrun
-          dsimp only [evalOp, Option.bind_eq_bind] at hop
-          cases hargs : evalArgs vs op.args with
-          | none => rw [hargs] at hop; cases hop
-          | some vargs =>
-            rw [hargs] at hop
-            obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs hargs
-            dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
-            exact opCode_wp_of_det_eval? op.code vargs _ hdetTf.1 hop
-              (ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m res hdetTf.2 hFrel' hrun hne hok)
+        dsimp only [TFlat.opsDet] at hdetTf; simp only [Bool.and_eq_true] at hdetTf
+        dsimp only [interpFlat] at hrun; peel1 hrun => r hop
+        dsimp only [evalOp, Option.bind_eq_bind] at hop; peel1 hop => vargs hargs
+        obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs hargs
+        dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
+        exact opCode_wp_of_det_eval? op.code vargs _ hdetTf.1 hop
+          (ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m _ hdetTf.2 hFrel' hrun hne hok)
       | load t a k =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        dsimp only [interpFlat] at hrun
-        cases ha : evalArg vs a with
-        | none => rw [ha] at hrun; subst hrun; exact False.elim hok
-        | some av =>
-          rw [ha] at hrun; dsimp only at hrun
-          cases hv : loadVal m t av with
-          | none => rw [hv] at hrun; subst hrun; exact False.elim hok
-          | some v =>
-            rw [hv] at hrun; dsimp only at hrun
-            obtain ⟨da, hda, hva⟩ := denoteArg_of_evalArg ha
-            dsimp only [denote]; rw [hda]; dsimp only [wp]; rw [hva]
-            exact ⟨v, hv, ih' fuel hlt Q X ls_i ls_d (⟨t, v⟩ :: vs) k m res hdetTf hFrel'
-              hrun hne hok⟩
+        dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
+        peel1 hrun => av ha; peel1 hrun => v hv
+        obtain ⟨da, hda, hva⟩ := denoteArg_of_evalArg ha
+        dsimp only [denote]; rw [hda]; dsimp only [wp]; rw [hva]
+        exact ⟨v, hv, ih' fuel hlt Q X ls_i ls_d (⟨t, v⟩ :: vs) k m _ hdetTf hFrel'
+          hrun hne hok⟩
       | store v a k =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        dsimp only [interpFlat] at hrun
-        cases hv : evalArg vs v with
-        | none => rw [hv] at hrun; subst hrun; exact False.elim hok
-        | some vv =>
-          cases ha : evalArg vs a with
-          | none => rw [hv, ha] at hrun; subst hrun; exact False.elim hok
-          | some av =>
-            rw [hv, ha] at hrun; dsimp only at hrun
-            cases hst : m.loadInt av _ with
-            | none => rw [hst] at hrun; subst hrun; exact False.elim hok
-            | some i =>
-              rw [hst] at hrun; dsimp only at hrun
-              obtain ⟨dv, hdv, hvv⟩ := denoteArg_of_evalArg hv
-              obtain ⟨da, hda, hav⟩ := denoteArg_of_evalArg ha
-              dsimp only [denote]; rw [hdv, hda]; dsimp only [wp]; rw [hvv, hav]
-              exact ⟨⟨i, hst⟩, ih' fuel hlt Q X ls_i ls_d vs k (storeMem m _ av vv) res
-                hdetTf hFrel' hrun hne hok⟩
+        dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
+        peel1 hrun => vv hv; peel1 hrun => av ha; peel1 hrun => i hst
+        obtain ⟨dv, hdv, hvv⟩ := denoteArg_of_evalArg hv
+        obtain ⟨da, hda, hav⟩ := denoteArg_of_evalArg ha
+        dsimp only [denote]; rw [hdv, hda]; dsimp only [wp]; rw [hvv, hav]
+        exact ⟨⟨i, hst⟩, ih' fuel hlt Q X ls_i ls_d vs k (storeMem m _ av vv) _
+          hdetTf hFrel' hrun hne hok⟩
       | call f bs args k =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        dsimp only [interpFlat] at hrun
-        cases ha : evalArgs vs args with
-        | none => rw [ha] at hrun; subst hrun; exact False.elim hok
-        | some vargs =>
-          rw [ha] at hrun; dsimp only at hrun
-          cases hl : lookupFn M f _ bs with
-          | none => rw [hl] at hrun; subst hrun; exact False.elim hok
-          | some calleeBody =>
-            rw [hl] at hrun; dsimp only at hrun
-            obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
-            dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]
-            cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
-            | outOfFuel => rw [hc] at hrun; subst hrun; exact False.elim (hne rfl)
-            | ub => rw [hc] at hrun; subst hrun; exact False.elim hok
-            | exit sym eargs m' =>
-              rw [hc] at hrun; subst hrun
-              refine ⟨fun _ _ => False, X, ?_, fun _ _ hf => False.elim hf, fun _ _ _ _ hx => hx⟩
-              refine hΓ _ _ _ _ _ _ _ ⟨calleeBody, fuel, .exit sym eargs m', hlt, hl, ?_, ?_, hok⟩
-              · simpa [interpFunc, hvals] using hc
-              · intro h; cases h
-            | ok rets m1 =>
-              rw [hc] at hrun; dsimp only at hrun
-              refine ⟨fun r m' => r = rets ∧ m' = m1, X, ?_, fun r m' ⟨hr, hm'⟩ => ?_,
-                fun _ _ _ _ hx => hx⟩
-              · refine hΓ _ _ _ _ _ _ _
-                  ⟨calleeBody, fuel, .ok rets m1, hlt, hl, ?_, ?_, ⟨rfl, rfl⟩⟩
-                · simpa [interpFunc, hvals] using hc
-                · intro h; cases h
-              · subst hr; subst hm'
-                exact ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m' res hdetTf hFrel'
-                  hrun hne hok
+        dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
+        peel1 hrun => vargs ha; peel1 hrun => calleeBody hl
+        obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
+        dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]
+        cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+        | outOfFuel => rw [hc] at hrun; cases hrun
+        | ub => rw [hc] at hrun; cases hrun
+        | exit sym eargs m' =>
+          rw [hc] at hrun; cases hrun
+          try exact ⟨fun _ _ => False, X, hΓ _ _ _ _ _ _ _
+            ⟨calleeBody, fuel, .exit _ _ _, hlt, hl, by simpa [interpFunc, hvals] using hc,
+              (fun h => by cases h), hok⟩, fun _ _ hf => False.elim hf, fun _ _ _ _ hx => hx⟩
+        | ok rets m1 =>
+          rw [hc] at hrun; dsimp only at hrun
+          refine ⟨fun r m' => r = rets ∧ m' = m1, X, hΓ _ _ _ _ _ _ _
+            ⟨calleeBody, fuel, .ok rets m1, hlt, hl, by simpa [interpFunc, hvals] using hc,
+              (fun h => by cases h), ⟨rfl, rfl⟩⟩, fun r m' ⟨rfl, rfl⟩ => ?_, fun _ _ _ _ hx => hx⟩
+          exact ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m' _ hdetTf hFrel' hrun hne hok
       | jnz c t e =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        simp only [Bool.and_eq_true] at hdetTf
-        dsimp only [interpFlat] at hrun
-        cases hc : evalArg vs c with
-        | none => rw [hc] at hrun; subst hrun; exact False.elim hok
-        | some b =>
-          obtain ⟨dc, hdc, hvc⟩ := denoteArg_of_evalArg hc
-          dsimp only [denote]; rw [hdc]; dsimp only [wp]; rw [hvc]
-          cases b with
-          | true =>
-            rw [hc] at hrun; dsimp only at hrun
-            exact ⟨fun _ => ih' fuel hlt Q X ls_i ls_d vs t m res hdetTf.1 hFrel' hrun hne hok,
-              fun h => nomatch h⟩
-          | false =>
-            rw [hc] at hrun; dsimp only at hrun
-            exact ⟨fun h => False.elim (Bool.noConfusion h),
-              fun _ => ih' fuel hlt Q X ls_i ls_d vs e m res hdetTf.2 hFrel' hrun hne hok⟩
+        dsimp only [TFlat.opsDet] at hdetTf; simp only [Bool.and_eq_true] at hdetTf
+        dsimp only [interpFlat] at hrun; peel1 hrun => b hc
+        obtain ⟨dc, hdc, hvc⟩ := denoteArg_of_evalArg hc
+        dsimp only [denote]; rw [hdc]; dsimp only [wp]; rw [hvc]
+        cases b
+        · exact ⟨(fun h => by cases h),
+            fun _ => ih' fuel hlt Q X ls_i ls_d vs e m _ hdetTf.2 hFrel' hrun hne hok⟩
+        · exact ⟨fun _ => ih' fuel hlt Q X ls_i ls_d vs t m _ hdetTf.1 hFrel' hrun hne hok,
+            (fun h => by cases h)⟩
       | jump j args =>
-        dsimp only [interpFlat] at hrun
-        cases ha : evalArgs vs args with
-        | none => rw [ha] at hrun; subst hrun; exact False.elim hok
-        | some vargs =>
-          rw [ha] at hrun; dsimp only at hrun
-          cases hl : lookupLabel ls_i j with
-          | none => rw [hl] at hrun; subst hrun; exact False.elim hok
-          | some entry =>
-            rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-            rw [hl] at hrun; dsimp only at hrun
-            cases hdec : listTyDecEq ts' _ with
-            | isFalse _ => rw [hdec] at hrun; subst hrun; exact False.elim hok
-            | isTrue heq =>
-              cases heq
-              rw [hdec] at hrun; dsimp only at hrun
-              obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
-              obtain ⟨J, hJlook, _, hJ⟩ := wpFramesRel_lookup hFrel hl
-              dsimp only [denote]; rw [hJlook, hdargs]; dsimp only [wp]; rw [hvals]
-              exact hJ fuel hlt vargs m res hrun hne hok
+        dsimp only [interpFlat] at hrun; peel1 hrun => vargs ha; peel1 hrun => entry hl
+        rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
+        cases hdec : listTyDecEq ts' _ with
+        | isFalse _ => rw [hdec] at hrun; cases hrun
+        | isTrue heq =>
+          cases heq; rw [hdec] at hrun; dsimp only at hrun
+          obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
+          obtain ⟨J, hJlook, _, hJ⟩ := wpFramesRel_lookup hFrel hl
+          dsimp only [denote]; rw [hJlook, hdargs]; dsimp only [wp]; rw [hvals]
+          exact hJ fuel hlt vargs m _ hrun hne hok
       | ret vs' =>
-        dsimp only [interpFlat] at hrun
-        cases ha : evalArgs vs vs' with
-        | none => rw [ha] at hrun; subst hrun; exact False.elim hok
-        | some rets =>
-          rw [ha] at hrun; subst hrun
-          obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
-          dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]
-          exact hok
+        dsimp only [interpFlat] at hrun; peel1 hrun => rets ha
+        try (cases hrun; obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
+             dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]; exact hok)
       | exit f args =>
-        dsimp only [interpFlat] at hrun
-        cases ha : evalArgs vs args with
-        | none => rw [ha] at hrun; subst hrun; exact False.elim hok
-        | some eargs =>
-          rw [ha] at hrun; subst hrun
-          obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
-          dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]
-          exact hok
-      | hlt =>
-        dsimp only [interpFlat] at hrun; subst hrun; exact False.elim hok
+        dsimp only [interpFlat] at hrun; peel1 hrun => eargs ha
+        try (cases hrun; obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
+             dsimp only [denote]; rw [hdargs]; dsimp only [wp]; rw [hvals]; exact hok)
+      | hlt => dsimp only [interpFlat] at hrun; cases hrun
       | group bodies k =>
-        dsimp only [TFlat.opsDet] at hdetTf
-        simp only [Bool.and_eq_true] at hdetTf
-        dsimp only [interpFlat] at hrun
-        dsimp only [denote, wp]
+        dsimp only [TFlat.opsDet] at hdetTf; simp only [Bool.and_eq_true] at hdetTf
+        dsimp only [interpFlat] at hrun; dsimp only [denote, wp]
         intro Js hclosed
         let frame := GroupFrame.ofTBlocks bodies vs
         have hrel_frame : ∀ f ≤ fuel,
@@ -889,7 +775,7 @@ theorem interpFlat_complete_bound {M : Module} {Γ : Env} :
                 (pushTup xs' vs) b' m' res0 hdetB (ihf f' hf' (by omega)) hrun0 hne0 hok0
             rw [pushTup_append Js ls_d]
             exact .cons frame ls_i (pushTup Js []) ls_d hE (wpFramesRel_mono (by omega) hFrel')
-        exact ih' fuel hlt Q X (frame :: ls_i) (pushTup Js ls_d) vs k m res hdetTf.2
+        exact ih' fuel hlt Q X (frame :: ls_i) (pushTup Js ls_d) vs k m _ hdetTf.2
           (hrel_frame fuel (Nat.le_refl _)) hrun hne hok
 
 /-- **T2 (`interpFlat_complete`):** Any terminating non-`outOfFuel` `interpFlat` execution of a

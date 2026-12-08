@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -32,8 +33,8 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.LratBytes
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.FC.SliceCarve
 
 private theorem replicate_zero_set {xs : List (BitVec 64)} {i : Nat} (hi : i < xs.length) :
     (List.replicate i 0 ++ xs.drop i).set i 0 =
@@ -75,18 +76,6 @@ private def regW8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
 @[local framecalc →] private theorem regW8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : regW8 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ word8Array a xs m := h
 
-private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
-    (hc : Contig a rs) (hf : (rs.map Prod.snd).sum ≤ 2 ^ 64)
-    {m : Mem 64} (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
-  induction rs generalizing a m with
-  | nil => exact FC.region_len0 a 0 rfl m hm
-  | cons p rs ih =>
-    rcases hc with ⟨rfl, hc'⟩
-    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
-    rw [← region_merge_eq rfl (by simpa using hf)] at hm'
-    exact sep_mono_r (fun _ => ih _ hc'
-      (by simp only [List.map_cons, List.sum_cons] at hf; omega)) hm'
-
 private abbrev wsMid (c : WorkCfg) : Mem 64 → Prop :=
   region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
   region c.tb c.tRaw ⋆ region c.tlim (c.tBytes - c.tRaw) ⋆ region c.pbase (4 * c.poolInts)
@@ -94,21 +83,18 @@ private abbrev wsMid (c : WorkCfg) : Mem 64 → Prop :=
 private theorem split_work80 {p : BitVec 64} {n : Nat} {A B R : Mem 64 → Prop} {m : Mem 64}
     (hn : 80 ≤ n) (hf : p.toNat + n < 2 ^ 64) (hm : ((A ⋆ B ⋆ region p n) ⋆ R) m) :
     (A ⋆ region p 80 ⋆ (region (p + 80) (n - 80) ⋆ B ⋆ R)) m := by
-  have h : ((A ⋆ B ⋆ regionSeq [(p, 80), (p + 80, n - 80)]) ⋆ R) m :=
-    sep_mono (fun _ => sep_mono_r (fun _ g => region_to_regionSeq p
-      [(p, 80), (p + 80, n - 80)] ⟨rfl, rfl, trivial⟩ (by simp; omega)
-      (by simpa [Nat.add_sub_cancel' hn] using g))) hm
-  dsimp only [regionSeq] at h; framecalc using h
+  have hm' := hm
+  rw [← regionSeq_eq_region (a := p) (rs := [(p, 80), (p + 80, n - 80)])
+    ⟨rfl, rfl, trivial⟩ (by simp; omega) (by omega)] at hm'
+  dsimp only [regionSeq] at hm'; framecalc using hm'
 
 private theorem collapse_work {p : BitVec 64} (k : Nat) {n : Nat} {A B R : Mem 64 → Prop}
     {m : Mem 64} (hk : k ≤ n) (hf : p.toNat + n < 2 ^ 64)
     (hm : (A ⋆ region p k ⋆ (region (p + BitVec.ofNat 64 k) (n - k) ⋆ B ⋆ R)) m) :
     ((A ⋆ B ⋆ region p n) ⋆ R) m := by
-  have h : (A ⋆ B ⋆ regionSeq [(p, k), (p + BitVec.ofNat 64 k, n - k)] ⋆ R) m := by
-    dsimp only [regionSeq]; framecalc using hm
-  exact sep_mono (fun _ => sep_mono_r (fun _ g => by
-    simpa [Nat.add_sub_cancel' hk] using regionSeq_to_region p
-      [(p, k), (p + BitVec.ofNat 64 k, n - k)] ⟨rfl, rfl, trivial⟩ (by simp; omega) g)) h
+  rw [← regionSeq_eq_region (a := p) (rs := [(p, k), (p + BitVec.ofNat 64 k, n - k)])
+    ⟨rfl, rfl, trivial⟩ (by simp; omega) (by omega)]
+  dsimp only [regionSeq]; framecalc using hm
 
 private theorem collapse_swap {p : BitVec 64} (k : Nat) {n : Nat} {A B R : Mem 64 → Prop}
     {m : Mem 64} (hk : k ≤ n) (hf : p.toNat + n < 2 ^ 64)
@@ -143,8 +129,8 @@ private theorem split_workspace (c : WorkCfg) (work_len : Nat)
         show (80 : BitVec 64) = BitVec.ofNat 64 80 from rfl]
       repeat rw [BitVec.add_assoc, ← BitVec.ofNat_add]
       congr 2; unfold WorkCfg.activeBytes; omega
-  have hrs : (Eq (hdrInit.At c.hdr) ⋆ regionSeq rs ⋆ R_rest) m := sep_mono (fun _ => sep_mono_r
-    (fun _ h => region_to_regionSeq c.vb rs hcon (hsum ▸ (by omega)) (hsum ▸ h))) hm
+  have hrs : (Eq (hdrInit.At c.hdr) ⋆ region c.vb (work_len - 80) ⋆ R_rest) m := hm
+  rw [← regionSeq_eq_region hcon hsum (by omega)] at hrs
   dsimp only [rs, regionSeq] at hrs
   have hregs : (regB1 c.vb (c.mv + 1) ⋆ regW8 c.cb c.cap ⋆ Eq (hdrInit.At c.hdr) ⋆ wsMid c ⋆
       region (c.hdr + BitVec.ofNat 64 c.activeBytes) (work_len - c.activeBytes) ⋆ R_rest) m := by

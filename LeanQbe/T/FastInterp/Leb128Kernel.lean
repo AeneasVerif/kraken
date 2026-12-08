@@ -80,19 +80,132 @@ structure Leb128KernelDesc where
   | .done => d.doneOff
   | .fail => d.failOff
 
-/-! ## 2. Pure-Lean LEB128 Decoder (1-Byte Fast Path + Multi-Byte Continuation) -/
+/-! ## 2. Pure-Lean LEB128 Decoder (`USize`-Indexed Hot Path + Multi-Byte Continuation) -/
 
 /-- Buffer-end comparison matching `jeq sPtr sEnd fail` (`ptrCmpGe = false`) or
 `juge sPtr sEnd fail` (`ptrCmpGe = true`). -/
 @[inline] def leb128AtEnd (ptrCmpGe : Bool) (ptr endPtr : UInt64) : Bool :=
   if ptrCmpGe then decide (endPtr ≤ ptr) else ptr == endPtr
 
-/-- Bounded multi-byte LEB128 continuation loop starting after the 1-byte fast path.
-With `maxShift ≤ 70` and `sh < maxShift`, `rem = 10` is strictly sufficient for all 64-bit
-varints (at most 10 continuation bytes). Returns `none` iff an in-loop byte read is out of
-bounds (causing safe fallthrough to bytecode trap). -/
-def scanLeb128Cont (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
-    (ptrCmpGe : Bool) : Nat → Option Leb128Result
+/-- `UInt64` byte length of `mem`, compiled as unboxed `(uint64_t)lean_sarray_size(mem)`. -/
+@[always_inline] def memU64Size (mem : ByteArray) : UInt64 :=
+  mem.usize.toUInt64
+
+theorem memU64Size_toNat {mem : ByteArray} (hmem : mem.size < USize.size) :
+    (memU64Size mem).toNat = mem.size := by
+  have husz : mem.usize.toNat = mem.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt hmem
+  change mem.usize.toUInt64.toNat = mem.size
+  rw [USize.toNat_toUInt64, husz]
+
+theorem ptr_uget_bound {mem : ByteArray} (hmem : mem.size < USize.size)
+    {ptr : UInt64} (hlt : ptr < memU64Size mem) :
+    ptr.toUSize.toNat < mem.size ∧ ptr.toUSize.toNat = ptr.toNat := by
+  have hltNat : ptr.toNat < (memU64Size mem).toNat := hlt
+  have hltMem : ptr.toNat < mem.size := by rw [← memU64Size_toNat hmem]; exact hltNat
+  have husz : ptr.toUSize.toNat = ptr.toNat := by
+    rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (Nat.lt_trans hltMem hmem)]
+  exact ⟨by omega, husz⟩
+
+private theorem uget_eq_getElem {mem : ByteArray} {u : USize} {h1 : u.toNat < mem.size}
+    {i : Nat} (hi : u.toNat = i) (h2 : i < mem.size) :
+    mem.uget u h1 = mem[i]'h2 := by
+  subst hi
+  rfl
+
+/-- Pure-`USize` slot-in-bounds predicate `s.toUSize * 8 + 7 < hiSz` (zero boxed `Nat`). -/
+@[always_inline] def slotByteOkU (hiSz : USize) (s : Slot) : Bool :=
+  s.toUSize * 8 + 7 < hiSz
+
+theorem slotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
+    slotByteOkU hi.usize s = true ↔ s.toNat * 8 + 7 < hi.size := by
+  have h16 : s.toNat < 2 ^ 16 := s.toNat_lt
+  have hsLt : s.toNat < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have hmulLt : s.toNat * 8 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have haddLt : s.toNat * 8 + 7 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have h8lt : 8 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have h7lt : 7 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have hsu : s.toUSize.toNat = s.toNat := UInt16.toNat_toUSize s
+  have h8 : (8 : USize).toNat = 8 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h8lt]
+  have h7 : (7 : USize).toNat = 7 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h7lt]
+  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
+    rw [USize.toNat_mul, hsu, h8, Nat.mod_eq_of_lt hmulLt]
+  have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
+    rw [USize.toNat_add, hmul, h7, Nat.mod_eq_of_lt haddLt]
+  have hhiu : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt hhi
+  unfold slotByteOkU
+  simp only [decide_eq_true_eq, USize.lt_iff_toNat_lt, hadd, hhiu]
+
+/-- Single continuation byte step for LEB128 decoding using `ByteArray.uget` (zero boxed `Nat`,
+zero result allocation). Calls `onExit` on termination/overflow/EOF, `onNone` on out-of-bounds,
+or `onCont ptr' acc' sh'` to continue. -/
+@[always_inline] def withLeb128Step {α : Type}
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size) (endPtr maxShift : UInt64) (ptrCmpGe : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α)
+    (ptr acc sh : UInt64) (onCont : UInt64 → UInt64 → UInt64 → α) : α :=
+  if leb128AtEnd ptrCmpGe ptr endPtr then
+    onExit .fail ptr acc sh 0
+  else if hlt : ptr < memSz then
+    have hbd := ptr_uget_bound hmem (hmemSz ▸ hlt)
+    let b := mem.uget ptr.toUSize hbd.1
+    let ptr' := ptr + 1
+    let acc' := acc ||| ((b.toUInt64 &&& 0x7f) <<< sh)
+    if (b &&& 0x80) == 0 then
+      onExit .done ptr' acc' sh b
+    else
+      let sh' := sh + 7
+      if sh' < maxShift then
+        onCont ptr' acc' sh'
+      else
+        onExit .fail ptr' acc' sh' b
+  else
+    onNone
+
+/-- Three composed inline LEB128 continuation steps via `withLeb128Step`. -/
+@[always_inline] def withLeb128Step3 {α : Type}
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size) (endPtr maxShift : UInt64) (ptrCmpGe : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α)
+    (ptr acc sh : UInt64) (onCont : UInt64 → UInt64 → UInt64 → α) : α :=
+  withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit ptr acc sh
+    fun p1 a1 s1 =>
+      withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit p1 a1 s1
+        fun p2 a2 s2 =>
+          withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit p2 a2 s2
+            onCont
+
+/-- `USize`-indexed LEB128 continuation loop (zero boxed `Nat` arithmetic, zero
+`lean_byte_array_fget`). -/
+def scanLeb128ContUSize (mem : ByteArray) (memSz : UInt64)
+    (hmemSz : memSz = memU64Size mem) (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe : Bool)
+    (rem : USize) : Option Leb128Result :=
+  if h0 : rem == 0 then none
+  else
+    withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+      none (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+      ptr acc sh
+      (fun ptr' acc' sh' =>
+        scanLeb128ContUSize mem memSz hmemSz hmem ptr' endPtr acc' sh' maxShift ptrCmpGe
+          (rem - 1))
+termination_by rem.toNat
+decreasing_by
+  have hne : rem ≠ 0 := by simpa using h0
+  have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun hz => hne (USize.toNat_inj.mp hz)
+  have h1lt : 1 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have h1 : (1 : USize).toNat = 1 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h1lt]
+  have hle : (1 : USize) ≤ rem := by rw [USize.le_iff_toNat_le, h1]; exact hpos
+  rw [USize.toNat_sub_of_le _ _ hle, h1]
+  omega
+
+/-- Cold mathematical fallback for `scanLeb128Cont` when `¬ (mem.size < USize.size ∧ rem <
+USize.size)` (unreachable on 64-bit runtime buffers and bounded `rem = 10`). -/
+@[noinline] def scanLeb128ContLarge (mem : ByteArray)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe : Bool) : Nat → Option Leb128Result
   | 0 => none
   | rem + 1 =>
     if leb128AtEnd ptrCmpGe ptr endPtr then
@@ -106,17 +219,259 @@ def scanLeb128Cont (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
       else
         let sh' := sh + 7
         if sh' < maxShift then
-          scanLeb128Cont mem ptr' endPtr acc' sh' maxShift ptrCmpGe rem
+          scanLeb128ContLarge mem ptr' endPtr acc' sh' maxShift ptrCmpGe rem
         else
           some { exit := .fail, ptr := ptr', acc := acc', sh := sh', lastByte := b }
     else none
 
-/-- Generic pure-Lean unsigned LEB128 byte-loop decoder (`scanLeb128U64`).
-Features a branch-light 1-byte fast path for single-byte varints (`b0 < 0x80`) and falls into
-bounded multi-byte continuation (`scanLeb128Cont`, up to 64-bit / `maxShift ≤ 70`).
-Returns `none` iff any runtime guard (`maxShift ≤ 70`, `sh ≤ 2^64 - 8`, or byte in-bounds)
-fails, allowing safe fallthrough to standard bytecode execution. -/
-@[inline] def scanLeb128U64 (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
+private theorem withLeb128Step_map {α β : Type} (f : α → β)
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size) (endPtr maxShift : UInt64) (ptrCmpGe : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α)
+    (ptr acc sh : UInt64) (onCont : UInt64 → UInt64 → UInt64 → α) :
+    f (withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit ptr acc sh
+        onCont) =
+      withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+        (f onNone) (fun ex p a s b => f (onExit ex p a s b)) ptr acc sh
+        (fun p a s => f (onCont p a s)) := by
+  unfold withLeb128Step
+  split
+  · rfl
+  · split
+    · dsimp only
+      split <;> first | rfl | (split <;> rfl)
+    · rfl
+
+private theorem withLeb128Step3_map {α β : Type} (f : α → β)
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size) (endPtr maxShift : UInt64) (ptrCmpGe : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α)
+    (ptr acc sh : UInt64) (onCont : UInt64 → UInt64 → UInt64 → α) :
+    f (withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit ptr acc sh
+        onCont) =
+      withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+        (f onNone) (fun ex p a s b => f (onExit ex p a s b)) ptr acc sh
+        (fun p a s => f (onCont p a s)) := by
+  unfold withLeb128Step3
+  rw [withLeb128Step_map f]
+  congr 1; funext p1 a1 s1
+  rw [withLeb128Step_map f]
+  congr 1; funext p2 a2 s2
+  exact withLeb128Step_map f _ _ _ _ _ _ _ _ _ _ _ _ _
+
+private theorem scanLeb128ContUSize_eq_large_aux (mem : ByteArray) (memSz : UInt64)
+    (hmemSz : memSz = memU64Size mem) (hmem : mem.size < USize.size)
+    (endPtr maxShift : UInt64) (ptrCmpGe : Bool) :
+    ∀ (n : Nat) (rem : USize) (ptr acc sh : UInt64), rem.toNat = n →
+      scanLeb128ContUSize mem memSz hmemSz hmem ptr endPtr acc sh maxShift ptrCmpGe rem =
+        scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe n
+  | 0, rem, ptr, acc, sh, hrem => by
+    have hrz : rem = 0 := USize.toNat_inj.mp hrem
+    subst hrz
+    unfold scanLeb128ContUSize scanLeb128ContLarge
+    simp
+  | n + 1, rem, ptr, acc, sh, hrem => by
+    have hne : rem ≠ 0 := fun h => by subst h; simp at hrem
+    have hpos : 0 < rem.toNat := by omega
+    have h1lt : 1 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+    have h1 : (1 : USize).toNat = 1 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h1lt]
+    have hle : (1 : USize) ≤ rem := by rw [USize.le_iff_toNat_le, h1]; exact hpos
+    have hsub : (rem - 1).toNat = n := by
+      have : (rem - 1).toNat = rem.toNat - 1 := by
+        rw [USize.toNat_sub_of_le _ _ hle, h1]
+      omega
+    unfold scanLeb128ContUSize
+    simp only [beq_iff_eq, hne, ↓reduceDIte]
+    unfold withLeb128Step scanLeb128ContLarge
+    split
+    · rfl
+    · have hm : memSz.toNat = mem.size := by rw [hmemSz, memU64Size_toNat hmem]
+      by_cases hltNat : ptr.toNat < mem.size
+      · have hlt : ptr < memSz := by
+          change ptr.toNat < memSz.toNat; rw [hm]; exact hltNat
+        simp only [hlt, hltNat, ↓reduceDIte]
+        have hbd := ptr_uget_bound hmem (hmemSz ▸ hlt)
+        rw [uget_eq_getElem hbd.2 hltNat]
+        split
+        · rfl
+        · split
+          · exact scanLeb128ContUSize_eq_large_aux mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+              n (rem - 1) _ _ _ hsub
+          · rfl
+      · have hnlt : ¬ ptr < memSz := fun h =>
+          hltNat (by change ptr.toNat < memSz.toNat at h; rw [hm] at h; exact h)
+        simp only [hnlt, hltNat, ↓reduceDIte]
+
+private theorem scanLeb128ContUSize_eq_large (mem : ByteArray) (memSz : UInt64)
+    (hmemSz : memSz = memU64Size mem) (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe : Bool) (rem : USize) :
+    scanLeb128ContUSize mem memSz hmemSz hmem ptr endPtr acc sh maxShift ptrCmpGe rem =
+      scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe rem.toNat :=
+  scanLeb128ContUSize_eq_large_aux mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+    rem.toNat rem ptr acc sh rfl
+
+/-- Bounded multi-byte LEB128 continuation loop starting after the 1-byte fast path.
+With `maxShift ≤ 70` and `sh < maxShift`, `rem = 10` is strictly sufficient for all 64-bit
+varints (at most 10 continuation bytes). Returns `none` iff an in-loop byte read is out of
+bounds (causing safe fallthrough to bytecode trap). -/
+def scanLeb128Cont (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
+    (ptrCmpGe : Bool) (rem : Nat) : Option Leb128Result :=
+  if h : mem.size < USize.size ∧ rem < USize.size then
+    scanLeb128ContUSize mem (memU64Size mem) rfl h.1 ptr endPtr acc sh maxShift ptrCmpGe
+      (USize.ofNat rem)
+  else
+    scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe rem
+
+private theorem scanLeb128Cont_eq_large (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
+    (ptrCmpGe : Bool) (rem : Nat) :
+    scanLeb128Cont mem ptr endPtr acc sh maxShift ptrCmpGe rem =
+      scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe rem := by
+  unfold scanLeb128Cont
+  split
+  · rename_i h
+    rw [scanLeb128ContUSize_eq_large, USize.toNat_ofNat', Nat.mod_eq_of_lt h.2]
+  · rfl
+
+private theorem withLeb128Step_some_eq_contSucc {mem : ByteArray} {memSz : UInt64}
+    (hmemSz : memSz = memU64Size mem) (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe : Bool) (rem : Nat)
+    (cont : UInt64 → UInt64 → UInt64 → Option Leb128Result)
+    (hcont : ∀ p a s, s < maxShift →
+      cont p a s = scanLeb128ContLarge mem p endPtr a s maxShift ptrCmpGe rem) :
+    withLeb128Step mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+      none (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+      ptr acc sh cont =
+      scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe (rem + 1) := by
+  unfold withLeb128Step scanLeb128ContLarge
+  split
+  · rfl
+  · have hm : memSz.toNat = mem.size := by rw [hmemSz, memU64Size_toNat hmem]
+    by_cases hltNat : ptr.toNat < mem.size
+    · have hlt : ptr < memSz := by
+        change ptr.toNat < memSz.toNat; rw [hm]; exact hltNat
+      simp only [hlt, hltNat, ↓reduceDIte]
+      have hbd := ptr_uget_bound hmem (hmemSz ▸ hlt)
+      rw [uget_eq_getElem hbd.2 hltNat]
+      split
+      · rfl
+      · split
+        · rename_i hsh; exact hcont _ _ _ hsh
+        · rfl
+    · have hnlt : ¬ ptr < memSz := fun h =>
+        hltNat (by change ptr.toNat < memSz.toNat at h; rw [hm] at h; exact h)
+      simp only [hnlt, hltNat, ↓reduceDIte]
+
+private theorem withLeb128Step3_some_eq_contAdd3 {mem : ByteArray} {memSz : UInt64}
+    (hmemSz : memSz = memU64Size mem) (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe : Bool) (rem : Nat)
+    (cont : UInt64 → UInt64 → UInt64 → Option Leb128Result)
+    (hcont : ∀ p a s, s < maxShift →
+      cont p a s = scanLeb128ContLarge mem p endPtr a s maxShift ptrCmpGe rem) :
+    withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe
+      none (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+      ptr acc sh cont =
+      scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe (rem + 3) := by
+  unfold withLeb128Step3
+  apply withLeb128Step_some_eq_contSucc hmemSz hmem ptr endPtr acc sh maxShift ptrCmpGe (rem + 2)
+  intro p1 a1 s1 _
+  apply withLeb128Step_some_eq_contSucc hmemSz hmem p1 endPtr a1 s1 maxShift ptrCmpGe (rem + 1)
+  intro p2 a2 s2 _
+  exact withLeb128Step_some_eq_contSucc hmemSz hmem p2 endPtr a2 s2 maxShift ptrCmpGe rem cont hcont
+
+private theorem scanLeb128ContLarge_fuel_eq {mem : ByteArray} {ptr endPtr acc sh maxShift : UInt64}
+    {ptrCmpGe : Bool} {rem1 rem2 : Nat}
+    (hmax : maxShift ≤ 70) (hsh : sh < maxShift)
+    (hf1 : maxShift.toNat ≤ sh.toNat + 7 * rem1)
+    (hf2 : maxShift.toNat ≤ sh.toNat + 7 * rem2) :
+    scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe rem1 =
+      scanLeb128ContLarge mem ptr endPtr acc sh maxShift ptrCmpGe rem2 := by
+  have hmaxN : maxShift.toNat ≤ 70 := hmax
+  induction rem1 generalizing rem2 ptr acc sh with
+  | zero =>
+    have hshN : sh.toNat < maxShift.toNat := hsh
+    omega
+  | succ r1 ih =>
+    have hshN : sh.toNat < maxShift.toNat := hsh
+    cases rem2 with
+    | zero => omega
+    | succ r2 =>
+      unfold scanLeb128ContLarge
+      split
+      · rfl
+      · split
+        · dsimp only
+          split
+          · rfl
+          · split
+            · rename_i hlt
+              have hadd : (sh + 7).toNat = sh.toNat + 7 := by
+                rw [UInt64.toNat_add, show (7 : UInt64).toNat = 7 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+              exact ih hlt (by rw [hadd]; omega) (by rw [hadd]; omega)
+            · rfl
+        · rfl
+
+/-- Zero-alloc CPS core for `scanLeb128U64` on `mem.size < USize.size`:
+unrolls all 9 possible 64-bit continuation steps via `withLeb128Step3` + `ByteArray.uget`,
+eliminating both boxed `Nat` indexing and intermediate `Option Leb128Result` heap allocations. -/
+@[always_inline] def withScanLeb128U64USize {α : Type}
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α) : α :=
+  if maxShift ≤ 70 && sh ≤ 0xfffffffffffffff8 then
+    if !isRotated && leb128AtEnd ptrCmpGe ptr endPtr then
+      onExit .fail ptr acc sh 0
+    else if hlt0 : ptr < memSz then
+      have hbd0 := ptr_uget_bound hmem (hmemSz ▸ hlt0)
+      let b0 := mem.uget ptr.toUSize hbd0.1
+      let ptr1 := ptr + 1
+      let acc1 := acc ||| ((b0.toUInt64 &&& 0x7f) <<< sh)
+      if (b0 &&& 0x80) == 0 then
+        onExit .done ptr1 acc1 sh b0
+      else
+        let sh1 := sh + 7
+        if sh1 < maxShift then
+          withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit ptr1 acc1
+            sh1 fun p4 a4 s4 =>
+            withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit p4 a4 s4
+              fun p7 a7 s7 =>
+                withLeb128Step3 mem memSz hmemSz hmem endPtr maxShift ptrCmpGe onNone onExit p7 a7
+                  s7 fun _ _ _ => onNone
+        else
+          onExit .fail ptr1 acc1 sh1 b0
+    else onNone
+  else onNone
+
+private theorem withScanLeb128U64USize_map {α β : Type} (f : α → β)
+    (mem : ByteArray) (memSz : UInt64) (hmemSz : memSz = memU64Size mem)
+    (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α) :
+    f (withScanLeb128U64USize mem memSz hmemSz hmem ptr endPtr acc sh maxShift
+        ptrCmpGe isRotated onNone onExit) =
+      withScanLeb128U64USize mem memSz hmemSz hmem ptr endPtr acc sh maxShift
+        ptrCmpGe isRotated (f onNone) (fun ex p a s b => f (onExit ex p a s b)) := by
+  unfold withScanLeb128U64USize
+  split
+  · split
+    · rfl
+    · split
+      · dsimp only
+        split
+        · rfl
+        · split
+          · rw [withLeb128Step3_map f]
+            congr 1; funext p4 a4 s4
+            rw [withLeb128Step3_map f]
+            congr 1; funext p7 a7 s7
+            exact withLeb128Step3_map f _ _ _ _ _ _ _ _ _ _ _ _ _
+          · rfl
+      · rfl
+  · rfl
+
+/-- Cold mathematical fallback for `scanLeb128U64` when `¬ (mem.size < USize.size)`. -/
+@[noinline] def scanLeb128U64Large (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
     (ptrCmpGe isRotated : Bool) : Option Leb128Result :=
   if maxShift ≤ 70 && sh ≤ 0xfffffffffffffff8 then
     if !isRotated && leb128AtEnd ptrCmpGe ptr endPtr then
@@ -130,25 +485,155 @@ fails, allowing safe fallthrough to standard bytecode execution. -/
       else
         let sh1 := sh + 7
         if sh1 < maxShift then
-          scanLeb128Cont mem ptr1 endPtr acc1 sh1 maxShift ptrCmpGe 10
+          scanLeb128ContLarge mem ptr1 endPtr acc1 sh1 maxShift ptrCmpGe 10
         else
           some { exit := .fail, ptr := ptr1, acc := acc1, sh := sh1, lastByte := b0 }
     else none
   else none
 
+private theorem withScanLeb128U64USize_some_eq_large (mem : ByteArray)
+    (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool) :
+    withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+      ptrCmpGe isRotated none
+      (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b }) =
+      scanLeb128U64Large mem ptr endPtr acc sh maxShift ptrCmpGe isRotated := by
+  unfold withScanLeb128U64USize scanLeb128U64Large
+  split
+  · rename_i hcond
+    have hmax : maxShift ≤ 70 := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.1
+    have hsh : sh ≤ 0xfffffffffffffff8 := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.2
+    split
+    · rfl
+    · have hm : (memU64Size mem).toNat = mem.size := memU64Size_toNat hmem
+      by_cases hltNat : ptr.toNat < mem.size
+      · have hlt : ptr < memU64Size mem := by
+          change ptr.toNat < (memU64Size mem).toNat; rw [hm]; exact hltNat
+        simp only [hlt, hltNat, ↓reduceDIte]
+        have hbd := ptr_uget_bound hmem hlt
+        rw [uget_eq_getElem hbd.2 hltNat]
+        split
+        · rfl
+        · split
+          · rename_i hsh1
+            let acc1 := acc ||| (((mem[ptr.toNat]'hltNat).toUInt64 &&& 0x7f) <<< sh)
+            have hstep9 :
+                withLeb128Step3 mem (memU64Size mem) rfl hmem endPtr maxShift ptrCmpGe none
+                  (fun ex p a s b =>
+                    some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+                  (ptr + 1) acc1 (sh + 7)
+                  (fun p4 a4 s4 =>
+                    withLeb128Step3 mem (memU64Size mem) rfl hmem endPtr maxShift ptrCmpGe none
+                      (fun ex p a s b =>
+                        some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+                      p4 a4 s4
+                      (fun p7 a7 s7 =>
+                        withLeb128Step3 mem (memU64Size mem) rfl hmem endPtr maxShift ptrCmpGe none
+                          (fun ex p a s b =>
+                            some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+                          p7 a7 s7 (fun _ _ _ => none))) =
+                  scanLeb128ContLarge mem (ptr + 1) endPtr acc1 (sh + 7) maxShift ptrCmpGe 9 := by
+              apply withLeb128Step3_some_eq_contAdd3 rfl hmem (ptr + 1) endPtr acc1 (sh + 7)
+                maxShift ptrCmpGe 6
+              intro p4 a4 s4 _
+              apply withLeb128Step3_some_eq_contAdd3 rfl hmem p4 endPtr a4 s4 maxShift ptrCmpGe 3
+              intro p7 a7 s7 _
+              exact withLeb128Step3_some_eq_contAdd3 rfl hmem p7 endPtr a7 s7 maxShift ptrCmpGe 0
+                (fun _ _ _ => none) (fun _ _ _ _ => rfl)
+            rw [hstep9]
+            have hshAdd : (sh + 7).toNat = sh.toNat + 7 := by
+              have hshN : sh.toNat ≤ 0xfffffffffffffff8 := hsh
+              rw [UInt64.toNat_add, show (7 : UInt64).toNat = 7 from rfl,
+                Nat.mod_eq_of_lt (by omega)]
+            have hmaxN : maxShift.toNat ≤ 70 := hmax
+            exact scanLeb128ContLarge_fuel_eq hmax hsh1
+              (by rw [hshAdd]; omega) (by rw [hshAdd]; omega)
+          · rfl
+      · have hnlt : ¬ ptr < memU64Size mem := fun h =>
+          hltNat (by change ptr.toNat < (memU64Size mem).toNat at h; rw [hm] at h; exact h)
+        simp only [hnlt, hltNat, ↓reduceDIte]
+  · rfl
+
+/-- Generic pure-Lean unsigned LEB128 byte-loop decoder (`scanLeb128U64`).
+Features a branch-light 1-byte fast path for single-byte varints (`b0 < 0x80`) and unrolled
+`USize`-indexed continuation (`maxShift ≤ 70`).
+Returns `none` iff any runtime guard (`maxShift ≤ 70`, `sh ≤ 2^64 - 8`, or byte in-bounds)
+fails, allowing safe fallthrough to standard bytecode execution. -/
+@[inline] def scanLeb128U64 (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
+    (ptrCmpGe isRotated : Bool) : Option Leb128Result :=
+  if hmem : mem.size < USize.size then
+    withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+      ptrCmpGe isRotated none
+      (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })
+  else
+    scanLeb128U64Large mem ptr endPtr acc sh maxShift ptrCmpGe isRotated
+
+private theorem withScanLeb128U64USize_eq {α : Type}
+    {mem : ByteArray} (hmem : mem.size < USize.size)
+    (ptr endPtr acc sh maxShift : UInt64) (ptrCmpGe isRotated : Bool)
+    (onNone : α) (onExit : Leb128Exit → UInt64 → UInt64 → UInt64 → UInt8 → α) :
+    withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+      ptrCmpGe isRotated onNone onExit =
+      match scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated with
+      | none => onNone
+      | some r => onExit r.exit r.ptr r.acc r.sh r.lastByte := by
+  let k : Option Leb128Result → α := fun
+    | none => onNone
+    | some r => onExit r.exit r.ptr r.acc r.sh r.lastByte
+  have hscan : scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated =
+      withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+        ptrCmpGe isRotated none
+        (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b }) := by
+    unfold scanLeb128U64
+    exact dite_eq_left_of_eq_true (eq_true hmem)
+  have hkNone : k none = onNone := rfl
+  have hkExit :
+      (fun ex p a s b => k (some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })) =
+        onExit := rfl
+  calc
+    withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+        ptrCmpGe isRotated onNone onExit
+      = withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+          ptrCmpGe isRotated (k none)
+          (fun ex p a s b =>
+            k (some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })) := by
+        rw [hkNone, hkExit]
+    _ = k (withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+          ptrCmpGe isRotated none
+          (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })) :=
+        (withScanLeb128U64USize_map k mem (memU64Size mem) rfl hmem ptr endPtr acc sh maxShift
+          ptrCmpGe isRotated none
+          (fun ex p a s b => some { exit := ex, ptr := p, acc := a, sh := s, lastByte := b })).symm
+    _ = k (scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated) := by rw [← hscan]
+
+/-- Conditional scalar SLEB128 sign extension via continuation `k`, sharing exact semantics with
+`applySleb128SignExt` without allocating an intermediate `Leb128Result`. -/
+@[always_inline] def withSlebExt {α : Type} (signExt : Bool) (ex : Leb128Exit)
+    (acc sh : UInt64) (lastByte : UInt8) (k : UInt64 → UInt64 → α) : α :=
+  match signExt, ex with
+  | true, .done =>
+    if (lastByte &&& 0x40) == 0 then k acc sh
+    else
+      let sh1 := sh + 7
+      if sh1 < 64 then k (acc ||| (0xffffffffffffffff <<< sh1)) sh1
+      else k acc sh1
+  | _, _ => k acc sh
+
 /-- Apply standard SLEB128 sign extension after the terminating byte (`lastByte`) when
 bit 6 (`0x40`) is set and `sh + 7 < 64`. -/
 @[inline] def applySleb128SignExt (r : Leb128Result) : Leb128Result :=
-  match r.exit with
-  | .fail => r
-  | .done =>
-    if (r.lastByte &&& 0x40) == 0 then r
-    else
-      let sh1 := r.sh + 7
-      if sh1 < 64 then
-        { r with acc := r.acc ||| (0xffffffffffffffff <<< sh1), sh := sh1 }
-      else
-        { r with sh := sh1 }
+  withSlebExt true r.exit r.acc r.sh r.lastByte fun acc' sh' =>
+    { r with acc := acc', sh := sh' }
+
+private theorem withSlebExt_eq {α : Type} (signExt : Bool) (r : Leb128Result)
+    (k : UInt64 → UInt64 → α) :
+    withSlebExt signExt r.exit r.acc r.sh r.lastByte k =
+      let r' := if signExt then applySleb128SignExt r else r
+      k r'.acc r'.sh := by
+  cases signExt <;> cases hex : r.exit <;> simp [withSlebExt, applySleb128SignExt, hex]
+  split <;> first | rfl | (split <;> rfl)
 
 /-- Generic pure-Lean signed LEB128 (SLEB128) decoder (`scanLeb128I64`). -/
 @[inline] def scanLeb128I64 (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
@@ -169,38 +654,44 @@ bit 6 (`0x40`) is set and `sh + 7 < 64`. -/
 
 /-- Execute a `Leb128KernelDesc` directly on a concrete flat `ByteArray` register frame `hi` and
 read-only linear memory `mem` (zero `List` allocation, matching `execMemKernelHi`'s interface).
+Uses pure-`USize` slot bounds checks and `ByteArray.uget` with direct CPS exit updates so hot
+inlined callers (`Pack64VMStep`) incur zero `Nat` boxing and zero intermediate heap allocations.
 Returns `none` iff any required slot is out of bounds or any `O(1)` runtime guard fails;
 otherwise returns `some (exit, hi')` (memory is never modified). -/
-@[inline] def execLeb128KernelHi (desc : Leb128KernelDesc) (hi mem : ByteArray)
+@[always_inline] def execLeb128KernelHi (desc : Leb128KernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Leb128Exit × ByteArray) :=
-  if mem.size < USize.size then
-    if hPtr : desc.sPtr.toNat * 8 + 7 < hi.size then
-      if hEnd : desc.sEnd.toNat * 8 + 7 < hi.size then
-        if hAcc : desc.sAcc.toNat * 8 + 7 < hi.size then
-          if hSh : desc.sSh.toNat * 8 + 7 < hi.size then
+  if hmem : mem.size < USize.size then
+    let hiSz := hi.usize
+    if hPtrU : slotByteOkU hiSz desc.sPtr then
+      if hEndU : slotByteOkU hiSz desc.sEnd then
+        if hAccU : slotByteOkU hiSz desc.sAcc then
+          if hShU : slotByteOkU hiSz desc.sSh then
+            have hPtr : desc.sPtr.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sPtr).mp hPtrU
+            have hEnd : desc.sEnd.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sEnd).mp hEndU
+            have hAcc : desc.sAcc.toNat * 8 + 7 < hi.size :=
+              (slotByteOkU_iff hhi desc.sAcc).mp hAccU
+            have hSh : desc.sSh.toNat * 8 + 7 < hi.size := (slotByteOkU_iff hhi desc.sSh).mp hShU
             let ptr0 := Frame.get hi desc.sPtr hPtr hhi
             let endPtr := Frame.get hi desc.sEnd hEnd hhi
             let acc0 := Frame.get hi desc.sAcc hAcc hhi
             let sh0 := Frame.get hi desc.sSh hSh hhi
-            let res? :=
-              if desc.signExt then
-                scanLeb128I64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe desc.isRotated
-              else
-                scanLeb128U64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe desc.isRotated
-            match res? with
-            | none => none
-            | some r =>
-              let hi1 := Frame.set hi desc.sPtr r.ptr hPtr hhi
-              have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sPtr r.ptr hPtr hhi
-              have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-              have hAcc1 : desc.sAcc.toNat * 8 + 7 < hi1.size := by rw [hsz1]; exact hAcc
-              let hi2 := Frame.set hi1 desc.sAcc r.acc hAcc1 hhi1
-              have hsz2 : hi2.size = hi.size := by
-                rw [Frame.set_size hi1 desc.sAcc r.acc hAcc1 hhi1, hsz1]
-              have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
-              have hSh2 : desc.sSh.toNat * 8 + 7 < hi2.size := by rw [hsz2]; exact hSh
-              let hi3 := Frame.set hi2 desc.sSh r.sh hSh2 hhi2
-              some (r.exit, hi3)
+            withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr0 endPtr acc0 sh0
+              desc.maxShift desc.ptrCmpGe desc.isRotated none
+              fun ex ptrF accF shF lastB =>
+                withSlebExt desc.signExt ex accF shF lastB fun accExt shExt =>
+                  let hi1 := Frame.set hi desc.sPtr ptrF hPtr hhi
+                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sPtr ptrF hPtr hhi
+                  have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
+                  have hAcc1 : desc.sAcc.toNat * 8 + 7 < hi1.size := by rw [hsz1]; exact hAcc
+                  let hi2 := Frame.set hi1 desc.sAcc accExt hAcc1 hhi1
+                  have hsz2 : hi2.size = hi.size := by
+                    rw [Frame.set_size hi1 desc.sAcc accExt hAcc1 hhi1, hsz1]
+                  have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
+                  have hSh2 : desc.sSh.toNat * 8 + 7 < hi2.size := by rw [hsz2]; exact hSh
+                  let hi3 := Frame.set hi2 desc.sSh shExt hSh2 hhi2
+                  some (ex, hi3)
           else none
         else none
       else none
@@ -636,6 +1127,123 @@ public theorem decodeZigZag64_encode (s : UInt64) : decodeZigZag64 (encodeZigZag
       show (1 : UInt64).toNat % 64 = 1 by decide, Nat.shiftRight_eq_div_pow]
     omega
 
+/-- Reference specification unfolding for `scanLeb128U64` (preserving pure `Nat`-indexed
+1-step + `scanLeb128Cont ... 10` semantics). -/
+public theorem scanLeb128U64_eq_spec (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
+    (ptrCmpGe isRotated : Bool) :
+    scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated =
+      if maxShift ≤ 70 && sh ≤ 0xfffffffffffffff8 then
+        if !isRotated && leb128AtEnd ptrCmpGe ptr endPtr then
+          some { exit := .fail, ptr := ptr, acc := acc, sh := sh, lastByte := 0 }
+        else if h0 : ptr.toNat < mem.size then
+          let b0 := mem[ptr.toNat]'h0
+          let ptr1 := ptr + 1
+          let acc1 := acc ||| ((b0.toUInt64 &&& 0x7f) <<< sh)
+          if (b0 &&& 0x80) == 0 then
+            some { exit := .done, ptr := ptr1, acc := acc1, sh := sh, lastByte := b0 }
+          else
+            let sh1 := sh + 7
+            if sh1 < maxShift then
+              scanLeb128Cont mem ptr1 endPtr acc1 sh1 maxShift ptrCmpGe 10
+            else
+              some { exit := .fail, ptr := ptr1, acc := acc1, sh := sh1, lastByte := b0 }
+        else none
+      else none := by
+  have hlarge : scanLeb128U64 mem ptr endPtr acc sh maxShift ptrCmpGe isRotated =
+      scanLeb128U64Large mem ptr endPtr acc sh maxShift ptrCmpGe isRotated := by
+    unfold scanLeb128U64
+    split
+    · rename_i hmem; exact withScanLeb128U64USize_some_eq_large mem hmem _ _ _ _ _ _ _
+    · rfl
+  rw [hlarge]
+  unfold scanLeb128U64Large
+  simp only [scanLeb128Cont_eq_large]
+
+/-- Reference specification unfolding for `execLeb128KernelHi`. -/
+public theorem execLeb128KernelHi_eq_spec (desc : Leb128KernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) :
+    execLeb128KernelHi desc hi mem hhi =
+      if mem.size < USize.size then
+        if hPtr : desc.sPtr.toNat * 8 + 7 < hi.size then
+          if hEnd : desc.sEnd.toNat * 8 + 7 < hi.size then
+            if hAcc : desc.sAcc.toNat * 8 + 7 < hi.size then
+              if hSh : desc.sSh.toNat * 8 + 7 < hi.size then
+                let ptr0 := Frame.get hi desc.sPtr hPtr hhi
+                let endPtr := Frame.get hi desc.sEnd hEnd hhi
+                let acc0 := Frame.get hi desc.sAcc hAcc hhi
+                let sh0 := Frame.get hi desc.sSh hSh hhi
+                let res? :=
+                  if desc.signExt then
+                    scanLeb128I64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
+                      desc.isRotated
+                  else
+                    scanLeb128U64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
+                      desc.isRotated
+                match res? with
+                | none => none
+                | some r =>
+                  let hi1 := Frame.set hi desc.sPtr r.ptr hPtr hhi
+                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sPtr r.ptr hPtr hhi
+                  have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
+                  have hAcc1 : desc.sAcc.toNat * 8 + 7 < hi1.size := by rw [hsz1]; exact hAcc
+                  let hi2 := Frame.set hi1 desc.sAcc r.acc hAcc1 hhi1
+                  have hsz2 : hi2.size = hi.size := by
+                    rw [Frame.set_size hi1 desc.sAcc r.acc hAcc1 hhi1, hsz1]
+                  have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
+                  have hSh2 : desc.sSh.toNat * 8 + 7 < hi2.size := by rw [hsz2]; exact hSh
+                  let hi3 := Frame.set hi2 desc.sSh r.sh hSh2 hhi2
+                  some (r.exit, hi3)
+              else none
+            else none
+          else none
+        else none
+      else none := by
+  unfold execLeb128KernelHi
+  by_cases hmem : mem.size < USize.size
+  · simp only [hmem, ↓reduceDIte]
+    by_cases hPtr : desc.sPtr.toNat * 8 + 7 < hi.size
+    · have hPtrU : slotByteOkU hi.usize desc.sPtr = true := (slotByteOkU_iff hhi desc.sPtr).mpr hPtr
+      simp only [hPtr, hPtrU, ↓reduceDIte]
+      by_cases hEnd : desc.sEnd.toNat * 8 + 7 < hi.size
+      · have hEndU : slotByteOkU hi.usize desc.sEnd = true :=
+          (slotByteOkU_iff hhi desc.sEnd).mpr hEnd
+        simp only [hEnd, hEndU, ↓reduceDIte]
+        by_cases hAcc : desc.sAcc.toNat * 8 + 7 < hi.size
+        · have hAccU : slotByteOkU hi.usize desc.sAcc = true :=
+            (slotByteOkU_iff hhi desc.sAcc).mpr hAcc
+          simp only [hAcc, hAccU, ↓reduceDIte]
+          by_cases hSh : desc.sSh.toNat * 8 + 7 < hi.size
+          · have hShU : slotByteOkU hi.usize desc.sSh = true :=
+              (slotByteOkU_iff hhi desc.sSh).mpr hSh
+            simp only [hSh, hShU, ↓reduceDIte]
+            rw [withScanLeb128U64USize_eq hmem]
+            unfold scanLeb128I64
+            generalize scanLeb128U64 mem (Frame.get hi desc.sPtr hPtr hhi)
+              (Frame.get hi desc.sEnd hEnd hhi) (Frame.get hi desc.sAcc hAcc hhi)
+              (Frame.get hi desc.sSh hSh hhi) desc.maxShift desc.ptrCmpGe desc.isRotated = res?
+            cases res? with
+            | none => cases desc.signExt <;> rfl
+            | some r =>
+              cases hse : desc.signExt <;> dsimp only <;> rw [withSlebExt_eq]
+              · simp
+              · simp only [↓reduceIte]
+                unfold applySleb128SignExt withSlebExt
+                cases hex : r.exit <;> dsimp only <;>
+                  first | rfl | (split <;> first | rfl | (split <;> rfl))
+          · have hShU : ¬ (slotByteOkU hi.usize desc.sSh = true) :=
+              fun h => hSh ((slotByteOkU_iff hhi desc.sSh).mp h)
+            simp only [hSh, hShU, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+        · have hAccU : ¬ (slotByteOkU hi.usize desc.sAcc = true) :=
+            fun h => hAcc ((slotByteOkU_iff hhi desc.sAcc).mp h)
+          simp only [hAcc, hAccU, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+      · have hEndU : ¬ (slotByteOkU hi.usize desc.sEnd = true) :=
+          fun h => hEnd ((slotByteOkU_iff hhi desc.sEnd).mp h)
+        simp only [hEnd, hEndU, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+    · have hPtrU : ¬ (slotByteOkU hi.usize desc.sPtr = true) :=
+        fun h => hPtr ((slotByteOkU_iff hhi desc.sPtr).mp h)
+      simp only [hPtr, hPtrU, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+  · simp only [hmem, ↓reduceDIte, ↓reduceIte]
+
 /-- 1-byte fast-path specification of `scanLeb128U64`: when `b0 < 0x80` (`(b0 &&& 0x80) == 0`),
 `scanLeb128U64` terminates in `O(1)` without entering `scanLeb128Cont`. -/
 public theorem scanLeb128U64_oneByte_fast {mem : ByteArray} {ptr endPtr acc sh maxShift : UInt64}
@@ -656,7 +1264,7 @@ public theorem scanLeb128U64_oneByte_fast {mem : ByteArray} {ptr endPtr acc sh m
     cases hnotEnd with
     | inl hr => simp [hr]
     | inr he => simp [he]
-  unfold scanLeb128U64
+  rw [scanLeb128U64_eq_spec]
   simp only [hcond, hne, hptr, hb0, ↓reduceIte, ↓reduceDIte, Bool.false_eq_true, beq_self_eq_true]
 
 /-- Fuel sufficiency: whenever `sh < maxShift ≤ 70`, `scanLeb128Cont` depends only on `rem`
@@ -668,31 +1276,8 @@ public theorem scanLeb128Cont_fuel_eq {mem : ByteArray} {ptr endPtr acc sh maxSh
     (hf2 : maxShift.toNat ≤ sh.toNat + 7 * rem2) :
     scanLeb128Cont mem ptr endPtr acc sh maxShift ptrCmpGe rem1 =
       scanLeb128Cont mem ptr endPtr acc sh maxShift ptrCmpGe rem2 := by
-  have hmaxN : maxShift.toNat ≤ 70 := hmax
-  induction rem1 generalizing rem2 ptr acc sh with
-  | zero =>
-    have hshN : sh.toNat < maxShift.toNat := hsh
-    omega
-  | succ r1 ih =>
-    have hshN : sh.toNat < maxShift.toNat := hsh
-    cases rem2 with
-    | zero => omega
-    | succ r2 =>
-      unfold scanLeb128Cont
-      split
-      · rfl
-      · split
-        · dsimp only
-          split
-          · rfl
-          · split
-            · rename_i hlt
-              have hadd : (sh + 7).toNat = sh.toNat + 7 := by
-                rw [UInt64.toNat_add, show (7 : UInt64).toNat = 7 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              exact ih hlt (by rw [hadd]; omega) (by rw [hadd]; omega)
-            · rfl
-        · rfl
+  simp only [scanLeb128Cont_eq_large]
+  exact scanLeb128ContLarge_fuel_eq hmax hsh hf1 hf2
 
 /-- Single-step unfolding of `scanLeb128Cont` for `rem + 1`. -/
 public theorem scanLeb128Cont_succ (mem : ByteArray) (ptr endPtr acc sh maxShift : UInt64)
@@ -712,6 +1297,8 @@ public theorem scanLeb128Cont_succ (mem : ByteArray) (ptr endPtr acc sh maxShift
             scanLeb128Cont mem ptr' endPtr acc' sh' maxShift ptrCmpGe rem
           else
             some { exit := .fail, ptr := ptr', acc := acc', sh := sh', lastByte := b }
-      else none := rfl
+      else none := by
+  simp only [scanLeb128Cont_eq_large]
+  rfl
 
 end LeanQbe.T.FastInterp

@@ -55,7 +55,8 @@ private meta def sharedEntry : Entry x64Isa.Reg x64Isa.VReg x64Isa.Cond :=
     | none => false
   | none => false
 
--- `buildEntryBaseZ` with `liveZ = [true, false]` on the same slot preserves both vars and `shuffle`.
+-- `buildEntryBaseZ` with `liveZ = [true, false]` on the same slot preserves both vars and
+-- `shuffle`.
 #guard match buildEntryBaseZ x64Isa 2 .empty sharedLive [true, false] emptySt with
   | some st =>
     holdsLoc x64Isa st (.var 0) (.slot 0 .w64) &&

@@ -17,16 +17,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_daxpy
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dcanon
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_install_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import Kraken.Separation
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # Shared Gate Validator Helpers, AST Extractors & Framing Predicates
@@ -39,22 +30,20 @@ shared across `GateEval`, `GateDense`, `GatePhases`, and `ar_do_gate`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
-open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca (Aig tOf tOf_bit tOf_lt xmask xmask_bit)
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
@@ -136,8 +125,8 @@ public theorem gate_ntt_bounds {nl : BitVec 32} (_h1 : 1 ≤ nl.toNat) (h6 : nl.
     (1#32 <<< nl).toNat = 2 ^ nl.toNat ∧ 1 ≤ 2 ^ nl.toNat ∧ 2 ^ nl.toNat ≤ 64 := by
   have hpow : 2 ^ nl.toNat ≤ 64 := Nat.pow_le_pow_right (by decide) h6
   have hsh : (1#32 <<< nl).toNat = 2 ^ nl.toNat := by
-    rw [bv_c0_toNat_shiftLeft_bv, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.one_mul,
-      Nat.mod_eq_of_lt (by omega)]
+    rw [FC.C0Stepper.normIdx_toNat_shiftLeft_bv, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.mul_one, Nat.mod_eq_of_lt (by omega)]
   exact ⟨hsh, Nat.one_le_pow _ _ (by decide), hpow⟩
 
 public theorem gate_row_of_tOf (g : Aig) (ρ : Nat → Bool) {nl nin nout : Nat}
@@ -177,6 +166,12 @@ public theorem gate_row_of_tOf (g : Aig) (ρ : Nat → Bool) {nl nin nout : Nat}
 
 /-! ## 2. Call-Step Wrappers for Dense / Ttsim / `ar_next_word` -/
 
+public theorem gate_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
+    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
+    (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.call f args k) m :=
+  ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ he => he⟩
+
 public theorem gate_dlit_step {Γ : LeanQbe.T.Env}
     (hDlit : Γ.Has "ar_dlit" arDlitSpec)
     {pa : Arg Val i64} {ja na : Arg Val i32} {p : BitVec 64} {j neg : BitVec 32}
@@ -186,7 +181,7 @@ public theorem gate_dlit_step {Γ : LeanQbe.T.Env}
     (hj : j.toNat < 4) (hd : d.length = 16) (hm : (array64 p d ⋆ F) m)
     (hk : ∀ d' m', d'.length = 16 → (array64 p d' ⋆ F) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "ar_dlit" (pa, ja, na, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [hpa, hja, hna]
+  apply gate_wp_call; dsimp only [vals]; rw [hpa, hja, hna]
   exact hDlit _ _ _ _
     ⟨d, F, by omega, hj, hm, fun d' m' hlen _ _ hm' => hk d' m' (hlen.trans hd) hm'⟩
 
@@ -197,7 +192,7 @@ public theorem gate_dzero_step {Γ : LeanQbe.T.Env}
     (hpa : pa.val = p) (hd : d.length = 16) (hm : (array64 p d ⋆ F) m)
     (hk : ∀ d' m', d'.length = 16 → (array64 p d' ⋆ F) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64]) (bs := []) "ar_dzero" (pa, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [hpa]
+  apply gate_wp_call; dsimp only [vals]; rw [hpa]
   exact hDzero _ _ _ _
     ⟨d, F, by omega, hm, fun d' m' hlen _ _ _ hm' => hk d' m' (hlen.trans hd) hm'⟩
 
@@ -212,7 +207,7 @@ public theorem gate_dmul_step {Γ : LeanQbe.T.Env}
     (hk : ∀ c' m', c'.length = 16 →
       (array64 pa a ⋆ array64 pb b ⋆ array64 pc c' ⋆ F) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i64, i64]) (bs := []) "ar_dmul" (aa, ba, ca, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [haa, hba, hca]
+  apply gate_wp_call; dsimp only [vals]; rw [haa, hba, hca]
   exact hDmul _ _ _ _ ⟨a, b, c, F, by omega, by omega, by omega, hm,
     fun c' m' hlen _ _ hm' => hk c' m' (hlen.trans hc) hm'⟩
 
@@ -227,7 +222,7 @@ public theorem gate_daxpy_step {Γ : LeanQbe.T.Env}
     (hk : ∀ y' m', y'.length = 16 →
       (array64 py y' ⋆ array64 px x ⋆ F) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i64, i64]) (bs := []) "ar_daxpy" (ya, ka, xa, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [hya, hka, hxa]
+  apply gate_wp_call; dsimp only [vals]; rw [hya, hka, hxa]
   exact hDaxpy _ _ _ _ ⟨y, x, F, by omega, by omega, hm,
     fun y' m' hlen _ _ _ hm' => hk y' m' (hlen.trans hy) hm'⟩
 
@@ -258,7 +253,7 @@ public theorem gate_ttsim_step {Γ : LeanQbe.T.Env}
       wp Γ Q X (k (ok, tv, ())) m') :
     wp Γ Q X (.call (as := [i64, i32, i32, i64]) (bs := [.bool, i64])
       "ar_ttsim" (cxa, lita, nla, alla, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; rw [hcxa, hlita, hnla, halla]
+  apply gate_wp_call; dsimp only [vals]; rw [hcxa, hlita, hnla, halla]
   exact hTtsim _ _ _ _ ⟨s, g, aig, olit, stkN, stkP, memoN, memoV, dense, gsy, gcl, gch, F,
     hsI, hsM, hAig, hnl6, hsn, hsp, hmn, hmv, hm, fun ok tv a b c d m' h1 h2 h3 h4 hok hm' =>
       hk ok tv a b c d m' h1 h2 h3 h4 hok hm'⟩
@@ -277,8 +272,7 @@ public theorem gate_nw_step {Γ : LeanQbe.T.Env}
       v = BitVec.ofNat 32 (wordAt artBytes s.pos.toNat) → s' = { s with pos := s.pos + 1 } →
       (arCtxMem cx s' ⋆ bytes s.art artBytes ⋆ F) m' → wp Γ Q X (k (true, v, ())) m') :
     wp Γ Q X (.call (as := [i64]) (bs := [.bool, i32]) "ar_next_word" (cxa, ()) k) m := by
-  apply wp_call_of_spec
-  dsimp only [vals]
+  apply gate_wp_call; dsimp only [vals]
   rw [hcxa]
   refine hNW _ _ _ _ ⟨s, artBytes, F, hart64, hnw4, hm, fun ok v s' m' hif hm' => ?_⟩
   cases hok : ok <;> rw [hok] at hif
@@ -403,7 +397,7 @@ public inductive GateStep
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-@[expose, reducible] public def gateAfterKind (cx : Val i64) (kraw : Val i32) :
+@[expose] public def gateAfterKind (cx : Val i64) (kraw : Val i32) :
     Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with
   | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 =>
@@ -425,7 +419,7 @@ public inductive GateStepT where
   | grp64 (v : Val i64)
   | grpB32 (ok : Val .bool) (v : Val i32)
 
-@[expose, reducible] public def runFastT :
+@[expose] public def runFastT :
     List GateStepT → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | [], e => e
   | .jnzT :: ss, e => match fastToJnz 12 e with | .jnz _ t _ => runFastT ss t | _ => e
@@ -446,28 +440,28 @@ public inductive GateStepT where
       runFastT ss (Blocks.get (b ((fun _ _ => False), ())) .here (ok, v, ()))
     | _ => e
 
-@[expose, reducible] public def gateInExpr (cx : Val i64) (kraw nout nin : Val i32) :
+@[expose] public def gateInExpr (cx : Val i64) (kraw nout nin : Val i32) :
     Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin,
     .grpB32 true 0#32, .jnzF, .grp0] (gateAfterKind cx kraw)
 
-@[expose, reducible] public def gateNlExpr (cx : Val i64) (kraw nout nin : Val i32) :
+@[expose] public def gateNlExpr (cx : Val i64) (kraw nout nin : Val i32) :
     Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin,
     .grpB32 true 0#32, .jnzF, .grp0, .grpB32 true 0#32, .jnzF] (gateAfterKind cx kraw)
 
-@[expose, reducible] public def gateLmaskExpr (cx : Val i64) (ok : Val .bool)
+@[expose] public def gateLmaskExpr (cx : Val i64) (ok : Val .bool)
     (kraw nout nin nl : Val i32) : Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin, .grpB32 true 0#32, .jnzF, .grp0,
     .grpB32 true 0#32, .jnzF, .grpB32 ok nl] (gateAfterKind cx kraw)
 
-@[expose, reducible] public def gateTailExpr (cx : Val i64) (ok : Val .bool)
+@[expose] public def gateTailExpr (cx : Val i64) (ok : Val .bool)
     (kraw nout nin nl : Val i32) (all : Val i64) : Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin, .grpB32 true 0#32, .jnzF, .grp0,
     .grpB32 true 0#32, .jnzF, .grpB32 false nl, .grp64 all, .grpB32 ok 0#32, .jnzF]
     (gateAfterKind cx kraw)
 
-@[expose, reducible] public def gateTtoExpr (cx : Val i64) (ok : Val .bool)
+@[expose] public def gateTtoExpr (cx : Val i64) (ok : Val .bool)
     (kraw nout nin nl : Val i32) (all : Val i64) : Expr Val Cont [.bool] :=
   runFastT [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin, .grpB32 true 0#32, .jnzF, .grp0,
     .grpB32 true 0#32, .jnzF, .grpB32 false nl, .grp64 all, .grpB32 false 0#32, .jnzF,
@@ -548,7 +542,7 @@ public theorem gate_mem_same_rw {cx : BitVec 64} {s sC : ArCtxState} (hs : GateS
         rsMem sC rsM rsL rsH rsPool) ⋆ R) := by ac_rfl
   rw [hL, h]; ac_rfl
 
-@[expose, reducible] public def gateBodyMem (s : ArCtxState)
+@[expose] public def gateBodyMem (s : ArCtxState)
     (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))

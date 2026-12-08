@@ -262,7 +262,8 @@ def Func.wp {as : List HareTy} {r : HareTy} (f : Func as r) : FnSpec as r :=
   Func.wpBody (f Val Label FnSpec)
 
 /-- Acyclic module WP semantics (mirroring `WordLoop.Module.Wp`): each `letFn` introduces
-a sound specification `S` for its body, and exported functions refine `specs`. -/
+a sound specification `S` for its body, and exported functions refine `specs`. Returns `False`
+on cyclic `letMutRec` bindings (use `Module.WpRec` for recursive/mixed modules). -/
 def Module.Wp {exports : List FnSig} :
     Module Val Label FnSpec exports →
     Tup (fun sig : FnSig => FnSpec sig.1 sig.2) exports → Prop
@@ -270,6 +271,7 @@ def Module.Wp {exports : List FnSig} :
       ∃ (S : FnSpec _ _),
         (∀ args m Q A, S args m Q A → Func.wpBody body args m Q A) ∧
         Module.Wp (rest S) specs
+  | .letMutRec _ _ _, _ => False
   | .export_ fns, specs =>
       TRel (fun _ spec f => ∀ args m Q A, spec args m Q A → f args m Q A) specs fns
 
@@ -277,6 +279,61 @@ def Module.Wp {exports : List FnSig} :
 def ClosedModule.Wp {exports : List FnSig} (M : ClosedModule exports)
     (specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) exports) : Prop :=
   Module.Wp (M Val Label FnSpec) specs
+
+/-! ## 4. Fuel-Indexed Recursive Module Semantics (`RecFnSpec`, `Expr.WpAt`, `Module.WpRec`) -/
+
+/-- Measure/fuel-indexed Hare function specification (aligned 1-to-1 with `LinkRec.ModuleRecOk`). -/
+abbrev RecFnSpec (as : List HareTy) (r : HareTy) : Type :=
+  Nat → FnSpec as r
+
+/-- Strictly-smaller-fuel projection of `S` available to callers executing at fuel `k`. -/
+def RecFnSpec.below {as : List HareTy} {r : HareTy} (S : RecFnSpec as r) (k : Nat) :
+    FnSpec as r :=
+  fun args m Q A => ∃ k', k' < k ∧ S k' args m Q A
+
+/-- Existentially closed (fuel-erased) specification projection (aligned with `Env.semScc`). -/
+def RecFnSpec.closed {as : List HareTy} {r : HareTy} (S : RecFnSpec as r) : FnSpec as r :=
+  fun args m Q A => ∃ k : Nat, S k args m Q A
+
+/-- Fuel-`k` WP of a `RecFnSpec`-parameterized expression: maps each handle `S ↦ S.below k`
+and delegates directly to `Expr.Wp`, preserving strict left-to-right evaluation, LIFO `defer_`,
+`HF-01` `never`-call unwinding, and `AbortPost` verbatim. -/
+def Expr.WpAt (k : Nat) {retTy t : HareTy} (ds : List DeferWp)
+    (Q : Post t) (R : Post retTy) (A : AbortPost)
+    (e : Expr Val Label RecFnSpec retTy t) (m : Mem 64) : Prop :=
+  Expr.Wp ds Q R A (e.mapFn (fun _ _ S => S.below k)) m
+
+/-- Fuel-`k` function body WP (`ds = []`). -/
+def Func.wpBodyAt (k : Nat) {as : List HareTy} {r : HareTy}
+    (body : Tup Val as → Expr Val Label RecFnSpec r r) : FnSpec as r :=
+  fun args m Q A => Expr.WpAt k [] Q Q A (body args) m
+
+/-- Pointwise fuel-indexed correctness obligation across a mutually recursive `FnBodies` group. -/
+def FnBodies.WpRec : {sigs : List FnSig} →
+    FnBodies Val Label RecFnSpec sigs → FnTup RecFnSpec sigs → Prop
+  | [], .nil, () => True
+  | _ :: _, .cons body rest, (S, Ss) =>
+      (∀ k args m Q A, S k args m Q A → Func.wpBodyAt k body args m Q A) ∧
+      FnBodies.WpRec rest Ss
+
+/-- Fuel-indexed recursive module WP supporting arbitrary mixes of `letFn` and `letMutRec`. -/
+def Module.WpRec {exports : List FnSig} :
+    Module Val Label RecFnSpec exports → FnTup RecFnSpec exports → Prop
+  | .letFn _ body rest, specs =>
+      ∃ (S : RecFnSpec _ _),
+        (∀ k args m Q A, S k args m Q A → Func.wpBodyAt k body args m Q A) ∧
+        Module.WpRec (rest S) specs
+  | .letMutRec _ bodies rest, specs =>
+      ∃ (Ss : FnTup RecFnSpec _),
+        FnBodies.WpRec (bodies Ss) Ss ∧
+        Module.WpRec (rest Ss) specs
+  | .export_ fns, specs =>
+      TRel (fun _ spec f => ∀ k args m Q A, spec k args m Q A → f k args m Q A) specs fns
+
+/-- Recursive WP semantics of a closed Hare Core module. -/
+def ClosedModule.WpRec {exports : List FnSig} (M : ClosedModule exports)
+    (specs : FnTup RecFnSpec exports) : Prop :=
+  Module.WpRec (M Val Label RecFnSpec) specs
 
 end
 

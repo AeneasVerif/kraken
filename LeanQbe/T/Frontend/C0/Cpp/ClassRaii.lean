@@ -473,7 +473,9 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
         some (fnParamRefAbiForSig ctx.sym false (QualType.plain .void) fullCtorParams fullIdx inner)
       | _ => none
     checkAssignCompat ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'" abi?
-    if !p.ty.isRef then checkClassCopyableImpl ctx p.ty
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'"
+      checkClassCopyableImpl ctx p.ty
   pure (ctor.mangledName, finalArgs.map (·.expr))
 
 /-- Resolve the unique best-matching method in `cands` for receiver constness & `targs`. -/
@@ -542,7 +544,9 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
           fullSigParams fullIdx inner)
       | _ => none
     checkAssignCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'" abi?
-    if !p.ty.isRef then checkClassCopyableImpl ctx p.ty
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'"
+      checkClassCopyableImpl ctx p.ty
   pure (winner, finalArgs.map (·.expr))
 
 /-! ## Pass 3: `classHooks : ResolveHooks` & `checkClassBodies` -/
@@ -574,12 +578,40 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
     let some ci := ctx.sym.classes.get? clsCanon | return none
     let cands := ci.methods.getD meth []
     if cands.isEmpty then
+      -- Support calling a callable functor data member (`obj.cmp(a, b)` / `ptr->cmp(a, b)`)
+      if let some fi := ci.fields.find? (·.name == meth) then
+        if fi.access == .private_ && ctx.enclosingClass != some ci.canonName then
+          throw s!"cannot access private member '{clsCanon}::{meth}' outside class '{clsCanon}'"
+        if let some fCls := classNameOfQualType? ctx.sym fi.ty.stripRef then
+          if let some fCi := ctx.sym.classes.get? fCls then
+            let callCands := fCi.methods.getD "__op_call" []
+            if !callCands.isEmpty then
+              let fIsConst := recvIsConst || fi.ty.isConst
+              let fExpr :=
+                if isArrow then CppExpr.arrow recv.expr meth else CppExpr.field recv.expr meth
+              let fTe : TypedExpr := {
+                expr := fExpr, ty := { fi.ty with isConst := fIsConst }
+                isLVal := isArrow || recv.isLVal, isMemBacked := isArrow || recv.isMemBacked
+              }
+              let (mi, finalArgs) ← resolveMethodOverload chkDef ctx fCi "__op_call"
+                callCands fIsConst false targs
+              if !mi.isConst && !fTe.isLVal then
+                throw s!"cannot call mutating 'operator()' on rvalue '{fCls}'"
+              if !mi.isConst then ctx.checkNotFrozenExpr fTe.expr
+              return some {
+                expr := .methodCall fTe.expr mi.mangledName finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+              }
+      if meth == "__op_call" then
+        throw s!"class '{clsCanon}' has no 'operator()' member function"
       throw s!"class '{clsCanon}' has no member function '{meth}'"
     let (mi, finalArgs) ← resolveMethodOverload chkDef ctx ci meth cands recvIsConst false targs
     if !isArrow && !mi.isConst && !mi.isStatic then
       if !recv.isLVal then
         throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
       ctx.checkNotFrozenExpr recv.expr
+    if isArrow && recv.expr == .thisExpr && !mi.isConst && !mi.isStatic then
+      ctx.checkNotFrozenVar "this"
     if mi.isStatic then
       pure (some {
         expr := .call [mi.mangledName] true finalArgs
@@ -680,10 +712,21 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
             expr := .call [mi.mangledName] true finalArgs
             ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
           }
+      -- Case B.5: Calling a local/parameter functor variable `f(args...)` via `operator()`
+      if !isG && fnPath.length == 1 then
+        let nm := fnPath.head!
+        if let some lv := ctx.lookupLocal nm then
+          if (classNameOfQualType? ctx.sym lv.ty.stripRef).isSome then
+            let recv : TypedExpr := {
+              expr := .var nm, ty := lv.ty, isLVal := lv.isLVal, isMemBacked := lv.isMemBacked
+            }
+            return ← resolveMethodImpl ctx recv "__op_call" false targs
+          else
+            throw s!"local variable '{nm}' is not callable (requires class with 'operator()')"
       -- Case C: Temporary constructor call `Cls(args...)` / `ns::Cls(args...)`
       if let some clsCanon ← resolveClassInScope ctx.sym ctx.curNs ctx.curUsings fnPath isG then
         return some (← resolveCtorExpr ctx clsCanon targs)
-      -- Case D: Unqualified member call inside a class method/ctor/dtor
+      -- Case D: Unqualified member call (or callable member field) inside a class method/ctor/dtor
       if !isG && fnPath.length == 1 then
         if let some clsCanon := ctx.enclosingClass then
           if let some ci := ctx.sym.classes.get? clsCanon then
@@ -705,6 +748,15 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
                     (.ptr { ty := .structTag [clsCanon] false, isConst := ctx.thisIsConst })
                 }
                 return ← resolveMethodImpl ctx thisRecv methNm true targs
+            else if let some fi := ci.fields.find? (·.name == methNm) then
+              if (ctx.lookupLocal "__cpp_static_method").isSome then
+                throw (s!"cannot access non-static member field '{clsCanon}::{methNm}' " ++
+                  "inside static method")
+              let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
+              let fieldRecv : TypedExpr := {
+                expr := .arrow .thisExpr methNm, ty := fty, isLVal := true, isMemBacked := true
+              }
+              return ← resolveMethodImpl ctx fieldRecv "__op_call" false targs
       pure none
 
     resolveMethodCall := resolveMethodImpl
@@ -829,7 +881,8 @@ where
     | .binary _ l r | .index l r | .spanMake _ l r => exprHasThis l || exprHasThis r
     | .ternary c t f => exprHasThis c || exprHasThis t || exprHasThis f
     | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as => as.any exprHasThis
-    | .methodCall o _ as | .arrowMethodCall o _ as => exprHasThis o || as.any exprHasThis
+    | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
+      exprHasThis o || as.any exprHasThis
     | .expOk _ _ (some e) | .expErr _ _ e => exprHasThis e
     | _ => false
   lvalHasThis : CppLVal → Bool
@@ -1041,7 +1094,7 @@ private structure LabelLoc : Type where
   deriving Repr, BEq, Inhabited
 
 private def isRaiiDecl (sym : SymbolTable) (ty : QualType) : Option (String × String) :=
-  if ty.isRef then none
+  if ty.isAnyRef then none
   else match classNameOfQualType? sym ty with
   | some cls =>
     match sym.classes.get? cls with
@@ -1051,7 +1104,7 @@ private def isRaiiDecl (sym : SymbolTable) (ty : QualType) : Option (String × S
 
 private def isManagedRaiiDecl (sym : SymbolTable) (ty : QualType) (nm : String) :
     Option (String × String) :=
-  if nm.startsWith "__cpp_rtmp_" then none
+  if nm.startsWith "__cpp_rtmp_" || nm.endsWith "__mvin" then none
   else isRaiiDecl sym ty
 
 private def isPrefixList (pfx xs : List Nat) : Bool :=
@@ -1060,10 +1113,11 @@ private def isPrefixList (pfx xs : List Nat) : Bool :=
 /-- Static pre-scan recording `(scopePath, raiiCount)` for every label in a function body,
 using the exact same deterministic child-index tree as `raiiStmtList`. -/
 private partial def scanLabelsList (sym : SymbolTable) (curPath : List Nat)
-    (stmts : List CppStmt) (lbls : Std.HashMap String LabelLoc) :
+    (stmts : List CppStmt) (lbls : Std.HashMap String LabelLoc)
+    (initRaiiCnt : Nat := 0) :
     Except String (Std.HashMap String LabelLoc) := do
   let mut curLbls := lbls
-  let mut raiiCnt : Nat := 0
+  let mut raiiCnt : Nat := initRaiiCnt
   for i in [:stmts.length] do
     let (nextLbls, delta) ← scanLabelsStmt sym curPath i raiiCnt stmts[i]! curLbls
     curLbls := nextLbls
@@ -1476,7 +1530,7 @@ private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bo
     let fi? := sym.fnByMangled.get? fn
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match fi?.bind (·.params[i]?) with
-        | some p => !p.ty.isRef
+        | some p => !p.ty.isAnyRef
         | none => false
       materializeExprTemps sym isByVal args[i]!
     if !allowTopElide then
@@ -1496,7 +1550,7 @@ private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bo
     let idxOff := match fi? with | some fi => if fi.isStatic then 0 else 1 | none => 1
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match fi?.bind (·.params[i + idxOff]?) with
-        | some p => !p.ty.isRef
+        | some p => !p.ty.isAnyRef
         | none => false
       materializeExprTemps sym isByVal args[i]!
     pure (.methodCall obj' meth args')
@@ -1506,7 +1560,7 @@ private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bo
     let idxOff := match fi? with | some fi => if fi.isStatic then 0 else 1 | none => 1
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match fi?.bind (·.params[i + idxOff]?) with
-        | some p => !p.ty.isRef
+        | some p => !p.ty.isAnyRef
         | none => false
       materializeExprTemps sym isByVal args[i]!
     pure (.arrowMethodCall ptr' meth args')
@@ -1608,7 +1662,7 @@ where
       else
         pure (pre ++ [.exprStmt e'] ++ emitTempDtors temps, id')
     | .decl ty nm (.expr e) =>
-      if ty.isRef then
+      if ty.isAnyRef then
         if let some (cls, _) := tempRaiiCtorCls? sym e then
           if let .call [fn] isG args := e then
             let (pre, temps, e', id') ← runMatExpr sym id true (.call [fn] isG args)
@@ -1659,7 +1713,7 @@ where
       let fi? := sym.fnByMangled.get? (manglePath fn)
       for i in [:args.length] do
         let isByVal := match fi?.bind (·.params[i]?) with
-          | some p => !p.ty.isRef
+          | some p => !p.ty.isAnyRef
           | none => false
         let (p, ts, a', nxt) ← runMatExpr sym curId isByVal args[i]!
         preAll := preAll ++ p
@@ -1671,9 +1725,9 @@ where
       else
         pure (preAll ++ [.callStmt tgts fn isG args'] ++ emitTempDtors tempsAll, curId)
     | .retStmt [v] =>
-      let (pre, temps, v', id') ← runMatExpr sym id false v
+      let (pre, temps, v', id') ← runMatExpr sym id (!retTy.isAnyRef) v
       if pre.isEmpty && temps.isEmpty then pure ([.retStmt [v']], id')
-      else if retTy.isRef then
+      else if retTy.isAnyRef then
         throw "cannot return reference to temporary RAII object"
       else if retTy.ty == .void then
         pure (pre ++ [.exprStmt v'] ++ emitTempDtors temps ++ [.retStmt []], id')
@@ -1763,12 +1817,28 @@ where
       | h :: tl => pure (.labelStmt l h :: tl, id')
     | _ => pure ([s], id)
 
-/-- Insert RAII destructors throughout a single function/method/ctor/dtor body. -/
-private def insertRaiiInBody (sym : SymbolTable) (retTy : QualType) (body : List CppStmt) :
-    Except String (List CppStmt) := do
+/-- Ensure every by-value RAII parameter has a concrete identifier so its destructor can run. -/
+private def ensureNamedRaiiParams (sym : SymbolTable) (params : List ParamDecl) : List ParamDecl :=
+  ((List.range params.length).zip params).map fun (idx, p) =>
+    if p.name.isNone && (isRaiiDecl sym p.ty).isSome then
+      { p with name := some s!"__cpp_unm_{idx}" }
+    else p
+
+/-- Insert RAII destructors throughout a single function/method/ctor/dtor body (including
+LIFO destruction of any by-value RAII parameters in `params` not already wrapped as `*__mvin`). -/
+private def insertRaiiInBody (sym : SymbolTable) (retTy : QualType) (params : List ParamDecl)
+    (body : List CppStmt) : Except String (List CppStmt) := do
+  let initObjs : List LiveObj := params.foldl (fun acc p =>
+    match p.name with
+    | some pnm =>
+      match isManagedRaiiDecl sym p.ty pnm with
+      | some (cls, dm) =>
+        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm } :: acc
+      | none => acc
+    | none => acc) []
   let (matBody, _) ← materializeRaiiTempsList sym retTy body 0
-  let lbls ← scanLabelsList sym [] matBody {}
-  let initStack : List ScopeFrame := [{ kind := .fnBody, path := [], objs := [] }]
+  let lbls ← scanLabelsList sym [] matBody {} initObjs.length
+  let initStack : List ScopeFrame := [{ kind := .fnBody, path := [], objs := initObjs }]
   let ((body', stAfter, _), _) ← (raiiStmtList sym retTy lbls initStack {} matBody).run {}
   let fnObjs := (stAfter.head?.map (·.objs)).getD []
   if !fnObjs.isEmpty && cppBlockMayFallThrough body' then
@@ -1824,25 +1894,33 @@ def insertRaiiDtors (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit
       match fd.body with
       | none => pure d
       | some body =>
-        let body' ← insertRaiiInBody sym fd.retTy body
-        pure (.fnDecl { fd with body := some body' })
+        let ps := ensureNamedRaiiParams sym fd.params
+        let body' ← insertRaiiInBody sym fd.retTy ps body
+        pure (.fnDecl { fd with params := ps, body := some body' })
     | .classDecl cd => do
       if cd.isForwardDecl then return d
       let some ci := sym.classes.get? cd.name | return d
       let methods' ← cd.methods.mapM fun m => do
         match m.body with
         | none => pure m
-        | some body => pure { m with body := some (← insertRaiiInBody sym m.retTy body) }
+        | some body =>
+          let ps := ensureNamedRaiiParams sym m.params
+          pure { m with params := ps, body := some (← insertRaiiInBody sym m.retTy ps body) }
       let ctors' ← cd.ctors.mapM fun c => do
         if c.isDeleted then return c
         match c.body with
         | none => pure c
         | some body =>
-          pure { c with body := some (← insertRaiiInBody sym (QualType.plain .void) body) }
+          let ps := ensureNamedRaiiParams sym c.params
+          pure {
+            c with
+            params := ps
+            body := some (← insertRaiiInBody sym (QualType.plain .void) ps body)
+          }
       let dtor' ←
         if ci.needsDtor then
           let rawBody := (cd.dtor.bind (·.body)).getD []
-          let body1 ← insertRaiiInBody sym (QualType.plain .void) rawBody
+          let body1 ← insertRaiiInBody sym (QualType.plain .void) [] rawBody
           let subDtors := buildSubobjDtorStmts sym ci
           let body2 :=
             if subDtors.isEmpty then body1

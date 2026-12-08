@@ -321,8 +321,10 @@ theorem factImpliesCmpBits_sound {ρ : PEnv} {w : Nat}
               split at himpl
               · next hxmatch =>
                 rw [symBitsBeq_eq hxmatch] at hx; rw [hx₁] at hx; cases hx
-                have hc1 : vy₁ = c₁ := by simp [SymBits.eval, FKey.eval] at hy₁; exact hy₁.symm
-                have hc2 : vy = c₂ := by simp [SymBits.eval, FKey.eval] at hy; exact hy.symm
+                have hc1 : vy₁ = c₁ := by
+                  dsimp only [SymBits.eval, FKey.eval] at hy₁; cases hy₁; rfl
+                have hc2 : vy = c₂ := by
+                  dsimp only [SymBits.eval, FKey.eval] at hy; cases hy; rfl
                 cases hc1; cases hc2
                 exact cmpConstImplies_sound o₁ _ o₂ _ b himpl hrel
               · cases himpl
@@ -333,7 +335,8 @@ theorem factImpliesCmpBits_sound {ρ : PEnv} {w : Nat}
             cases k with
             | var => cases himpl
             | imm c₂ =>
-              have hcy : vy = c₂ := by simp [SymBits.eval, FKey.eval] at hy; exact hy.symm
+              have hcy : vy = c₂ := by
+                dsimp only [SymBits.eval, FKey.eval] at hy; cases hy; rfl
               subst vy
               dsimp only at himpl
               split at himpl
@@ -372,7 +375,8 @@ theorem factImpliesCmpBits_sound {ρ : PEnv} {w : Nat}
           cases k with
           | var => cases himpl
           | imm c₂ =>
-            have hcy : vy = c₂ := by simp [SymBits.eval, FKey.eval] at hy; exact hy.symm
+            have hcy : vy = c₂ := by
+              dsimp only [SymBits.eval, FKey.eval] at hy; cases hy; rfl
             subst vy
             dsimp only at himpl
             split at himpl
@@ -468,7 +472,8 @@ theorem queryCmpBits_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : Facts
       dsimp only [queryCmpBits] at hq
       by_cases hw : w₁ = w
       · subst hw
-        simp only [↓reduceDIte] at hq
+        rw [dite_eq_left rfl] at hq
+        dsimp only at hq
         cases hi : factImpliesCmpBits o₁ x₁ y₁ o x y with
         | some b' =>
           rw [hi] at hq; cases hq
@@ -477,7 +482,8 @@ theorem queryCmpBits_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : Facts
         | none =>
           rw [hi] at hq
           exact ih hrest hq
-      · simp only [hw, ↓reduceDIte] at hq
+      · rw [dite_eq_right hw] at hq
+        dsimp only at hq
         exact ih hrest hq
 
 theorem queryCmpBool_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
@@ -776,19 +782,19 @@ theorem resolveBool?_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : Facts
     | none =>
       rw [hbind] at hr
       by_cases htf : (pInfo a).tf.any (factRefuted F) = true
-      · simp only [htf, ↓reduceIte, Option.some.injEq] at hr; cases hr
+      · rw [ite_eq_left htf] at hr; cases hr
         rcases List.any_eq_true.mp htf with ⟨f, hf, href⟩
         cases hv : v
         · rfl
         · exact absurd ((ha.2.2.1.1 hv) f hf) (factRefuted_sound hF href)
-      · simp only [htf, Bool.false_eq_true, ↓reduceIte] at hr
+      · rw [ite_eq_right htf] at hr; dsimp only at hr
         by_cases hff : (pInfo a).ff.any (factRefuted F) = true
-        · simp only [hff, ↓reduceIte, Option.some.injEq] at hr; cases hr
+        · rw [ite_eq_left hff] at hr; cases hr
           rcases List.any_eq_true.mp hff with ⟨f, hf, href⟩
           cases hv : v
           · exact absurd ((ha.2.2.1.2 hv) f hf) (factRefuted_sound hF href)
           · rfl
-        · simp only [hff, Bool.false_eq_true, ↓reduceIte] at hr; cases hr
+        · rw [ite_eq_right hff] at hr; cases hr
 
 private theorem PInfoOk.emptyBool {ρ : PEnv} {b : Nat} (v : Val .bool) : PInfoOk ρ b {} v :=
   PInfoOk.empty v
@@ -865,21 +871,22 @@ def pcCmpBitsSym {V : Ty → Type} {w : Nat} (F : List BoolFact) (next : Nat)
 theorem pcStepAux_cmpBits_n_ {V : Ty → Type} {w : Nat} (F : List BoolFact)
     (next : Nat) (o : CmpOp) {a b : Arg (PVal V) (.bits w)} (ha : (pOut a).imm? = none) :
     pcStepAux (.cmp o (.bits w)) (a, b, ()) F next = pcCmpBitsSym F next o o a b a b := by
-  cases hb : (pOut b).imm? <;> simp only [pcStepAux, pcCmpBitsSym, ha, hb] <;> rfl
+  dsimp only [pcStepAux, pcCmpBitsSym]
+  rw [ha]
+  cases hb : (pOut b).imm? <;> (dsimp only; rw [ha]; dsimp only; rfl)
 
 theorem pcStepAux_cmpBits_sn {V : Ty → Type} {w : Nat} (F : List BoolFact)
     (next : Nat) (o : CmpOp) {a b : Arg (PVal V) (.bits w)} {ca : BitVec w}
     (ha : (pOut a).imm? = some ca) (hb : (pOut b).imm? = none) :
     pcStepAux (.cmp o (.bits w)) (a, b, ()) F next = pcCmpBitsSym F next o o.swap a b b a := by
-  simp only [pcStepAux, pcCmpBitsSym, ha, hb]
-  rfl
+  dsimp only [pcStepAux, pcCmpBitsSym]; rw [ha, hb]; dsimp only; rw [hb, ha]; rfl
 
 theorem pcStepAux_cmpBits_ss {V : Ty → Type} {w : Nat} (F : List BoolFact)
     (next : Nat) (o : CmpOp) {a b : Arg (PVal V) (.bits w)} {ca cb : BitVec w}
     (ha : (pOut a).imm? = some ca) (hb : (pOut b).imm? = some cb) :
     pcStepAux (.cmp o (.bits w)) (a, b, ()) F next =
       .elim (pBoolImm (CmpOp.evalBits o ca cb), ()) := by
-  simp only [pcStepAux, ha, hb]
+  dsimp only [pcStepAux]; rw [ha, hb]; dsimp only; rw [ha, hb]
 
 private theorem pcCmpBitsSym_wp {ρ : PEnv} {next w : Nat} {G : Ctx (PVal Val) Val}
     (hG : PGoodCtx ρ next G) {F : List BoolFact} (hF : FactsOk ρ next F)
@@ -1769,21 +1776,21 @@ theorem pRelArg_pFKey_eq {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)} 
     pFKey a₁ = pFKey a₂ := by
   obtain ⟨ho, hi⟩ := argRel_pRel hG h
   dsimp only [pFKey]; rw [hi]
-  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> simp [h1, h2]
+  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> rw [h1, h2]
 
 theorem pRelArg_symBits_eq {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)} (hG : PRelG G' G)
     {w : Nat} {a₁ : Arg (PVal V₁) (.bits w)} {a₂ : Arg (PVal V₂) (.bits w)}
     (h : ArgRel G (.bits w) a₁ a₂) : symBits? a₁ = symBits? a₂ := by
   obtain ⟨ho, hi⟩ := argRel_pRel hG h
   dsimp only [symBits?]; rw [hi]
-  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> simp [h1, h2]
+  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> rw [h1, h2]
 
 theorem pRelArg_resolveBool?_eq {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)} (hG : PRelG G' G)
     (F : List BoolFact) {a₁ : Arg (PVal V₁) .bool} {a₂ : Arg (PVal V₂) .bool}
     (h : ArgRel G .bool a₁ a₂) : resolveBool? F a₁ = resolveBool? F a₂ := by
   obtain ⟨ho, hi⟩ := argRel_pRel hG h
   dsimp only [resolveBool?]; rw [hi]
-  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> simp [h1, h2]
+  rcases argRel_cases ho with ⟨_, _, h1, h2, _⟩ | ⟨_, h1, h2⟩ <;> rw [h1, h2]
 
 theorem argRel_resolveBoolArg {G' : Ctx V₁ V₂} {G : Ctx (PVal V₁) (PVal V₂)} (hG : PRelG G' G)
     (F : List BoolFact) {a₁ : Arg (PVal V₁) .bool} {a₂ : Arg (PVal V₂) .bool}

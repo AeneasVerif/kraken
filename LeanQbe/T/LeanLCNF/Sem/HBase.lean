@@ -301,7 +301,8 @@ abbrev HJEnv : Type := Nat → List Word → HState → Prop
       σ.objs[idx].addr = x ∧ 1 < σ.objs[idx].rc.toInt ∧
       σ' = { σ with objs := σ.objs.set idx (σ.objs[idx].withRc (σ.objs[idx].rc - 1#32)) }) ∨
     (σ'.st.PreservesMeta σ.st ∧ σ'.st.rem = σ.st.rem ∧
-      σ'.scr = σ.scr ∧ σ'.scrLimbs = σ.scrLimbs ∧ DecColdRel x σ.objs σ'.objs)
+      σ'.scr = σ.scr ∧ σ'.scrLimbs = σ.scrLimbs ∧
+      (σ'.objs.map LcnfObj.addr).Nodup ∧ DecColdRel x σ.objs σ'.objs)
 
 /-- Weakest precondition of `n` consecutive `dec` steps (`Lower.emitDec`). -/
 @[expose] def HDecN (x : BitVec 64) (ty : LcTy) (chk : Bool) :

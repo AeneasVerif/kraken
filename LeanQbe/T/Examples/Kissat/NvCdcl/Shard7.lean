@@ -9,9 +9,9 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard6
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 7: `kissat_substitute` (`9334` IR steps)
+# `3v8c` CDCL Checkpointed Shard 7: `kissat_substitute` (`8926` IR steps)
 
-Kernel-checked `USlabRun` shard (fuel `137`, deps `[]`, `<= std3`, `0` `Proof.*`).
+Kernel-checked `USlabRun` shard (fuel `120`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
 
 set_option autoImplicit false
@@ -52,12 +52,12 @@ shard6Out
     rets := shard7Rets, memOut := shard7Out }
 
 private theorem shard7_eval :
-    interpUMemo 3 cdclUTbl [] 137 []
+    interpUMemo 3 cdclUTbl [] 120 []
       (pushListRev shard7Args []) uf_246 shard7In =
       some (shard7Rets, shard7Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_substitute` (shard 7, `9334` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_substitute` (shard 7, `8926` IR steps). -/
 theorem shard7_run :
     USlabRun kissatModule "kissat_substitute" [i64] [i64]
       shard7Args shard7In shard7Rets shard7Out :=

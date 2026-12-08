@@ -182,7 +182,8 @@ public theorem forEachUse_and (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) (
     (hp : forEachUse fns fn ins p = true) (hq : forEachUse fns fn ins q = true) :
     forEachUse fns fn ins (fun u => p u && q u) = true := by
   rw [sa_forEachUse_eq_descr] at hp hq ⊢
-  cases hsem : ins.sem <;> rw [hsem] at hp hq <;> simp_all [saDescrForEachUse]
+  cases hsem : ins.sem <;> rw [hsem] at hp hq <;> dsimp only [saDescrForEachUse] at hp hq ⊢ <;>
+    try simp_all
   · case br cond _ => cases cond <;> simp_all
   · case call fnIdx argBase _ =>
     cases hf : fns[fnIdx.toNat]? <;> simp_all
@@ -197,10 +198,10 @@ public theorem evalCmpU_eq_evalCmpBool (o : CmpCode) (sh : UInt8) (a b : UInt64)
 public theorem swapCmpCode_evalCmpBool (o : CmpCode) (sh : UInt8) (a b : UInt64) :
     evalCmpBool (swapCmpCode o) sh b a = evalCmpBool o sh a b := by
   by_cases h0 : o = 0
-  · subst h0; simp only [swapCmpCode, evalCmpBool]
+  · subst h0; dsimp only [swapCmpCode, evalCmpBool]
     exact Bool.eq_iff_iff.mpr (by simp only [beq_iff_eq]; exact eq_comm)
   by_cases h1 : o = 1
-  · subst h1; simp only [swapCmpCode, evalCmpBool]
+  · subst h1; dsimp only [swapCmpCode, evalCmpBool]
     exact Bool.eq_iff_iff.mpr (by simp only [bne_iff_ne]; exact ne_comm)
   by_cases h2 : o = 2
   · subst h2; rfl
@@ -599,8 +600,8 @@ private theorem evalConstInstr_spec_un (fns : Array FnInfo) (fn : FnInfo)
     (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c)
     (hkind : isConstUnKind ins) :
     EvalConstGoal fns fn c P s ins := by
-  cases ins <;> simp only [isConstUnKind] at hkind <;>
-    first | contradiction | simp only [evalConstInstr] at hev
+  cases ins <;> dsimp only [isConstUnKind] at hkind <;>
+    first | contradiction | dsimp only [evalConstInstr] at hev
   case negM d a m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none with
@@ -780,8 +781,8 @@ private theorem evalConstInstr_spec_bin (fns : Array FnInfo) (fn : FnInfo)
     (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c)
     (hkind : isConstBinKind ins) :
     EvalConstGoal fns fn c P s ins := by
-  cases ins <;> simp only [isConstBinKind] at hkind <;>
-    first | contradiction | simp only [evalConstInstr] at hev
+  cases ins <;> dsimp only [isConstBinKind] at hkind <;>
+    first | contradiction | dsimp only [evalConstInstr] at hev
   case addM d a b m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
@@ -1038,21 +1039,21 @@ public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
   | sdiv | srem | udiv0 | sdiv0 | cmp =>
     exact evalConstInstr_spec_bin fns fn hwf hget hev trivial
   case mov d a =>
-    simp only [evalConstInstr] at hev
+    dsimp only [evalConstInstr] at hev
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
     simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
   case zext d a =>
-    simp only [evalConstInstr] at hev
+    dsimp only [evalConstInstr] at hev
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
     simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
   case movI d imm =>
-    simp only [evalConstInstr, Option.some.injEq] at hev; subst hev
+    dsimp only [evalConstInstr] at hev; simp only [Option.some.injEq] at hev; subst hev
     simp only [Instr.wf, decide_eq_true_eq] at hwf
     exact ⟨d, rfl, rfl, rfl, hwf, fun _ _ _ => rfl, fun _ => rfl, by simp [Instr.sem, AVM.dstep]⟩
   case select d cond a b =>
-    simp only [evalConstInstr] at hev
+    dsimp only [evalConstInstr] at hev
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
     by_cases hab : a = b
@@ -1071,7 +1072,7 @@ public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
           simp only [hcnz, ↓reduceIte] at hev
           simp only [Instr.sem, AVM.dstep, hget cond hwf.1.1.2 cv hc, hget a hwf.1.2 c hev,
             hcnz, ↓reduceIte]
-  all_goals simp only [evalConstInstr] at hev; cases hev
+  all_goals dsimp only [evalConstInstr] at hev; cases hev
 
 public theorem constBranchDir_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Array (Option UInt64)}
     {ins : Instr} {dir : Bool} {P : Prog} {s : AVM.State}
@@ -1088,7 +1089,7 @@ public theorem constBranchDir_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
       AVM.dstep P ins.sem s = .next { s with pc := if dir then tgt.toNat else s.pc + 1 } := by
   have hget : ∀ a : Slot, a.toNat < fn.numSlots.toNat → ∀ x, vc.getD a.toNat none = some x →
       AVM.frameGet s.frame a = x := fun a ha x hx => hvc a.toNat x ha hx
-  cases ins <;> simp only [constBranchDir] at hbr
+  cases ins <;> dsimp only [constBranchDir] at hbr
   all_goals try cases hbr
   case jnz c tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -1194,19 +1195,19 @@ public theorem nextOutVC_eq_of_def1 (fns : Array FnInfo) (vc : Array (Option UIn
     nextOutVC fns vc ins = vc.setIfInBounds sd0.toNat none ∨
     nextOutVC fns vc ins =
       vc.setIfInBounds sd0.toNat (evalConstInstr (fun s => vc.getD s.toNat none) ins) := by
-  cases ins <;> simp_all [instrDef0?, instrDef1?, nextOutVC]
+  cases ins <;> (dsimp only [instrDef0?, instrDef1?, nextOutVC] at h0 h1 ⊢; simp_all)
 
 public theorem nextOutVC_eq_of_def2 (fns : Array FnInfo) (vc : Array (Option UInt64)) {ins : Instr}
     {sd0 sd1 : Slot} (h0 : instrDef0? ins = some sd0) (h1 : instrDef1? ins = some sd1) :
     nextOutVC fns vc ins = (vc.setIfInBounds sd0.toNat none).setIfInBounds sd1.toNat none := by
-  cases ins <;> simp_all [instrDef0?, instrDef1?, nextOutVC]
+  cases ins <;> (dsimp only [instrDef0?, instrDef1?, nextOutVC] at h0 h1 ⊢; simp_all)
 
 public theorem nextOutVC_eq_of_noDef (fns : Array FnInfo) (vc : Array (Option UInt64)) {ins : Instr}
     (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r) :
     nextOutVC fns vc ins = vc := by
   cases ins with
   | call fn a r => exact absurd rfl (hnc fn a r)
-  | _ => simp_all [instrDef0?, instrDef1?, nextOutVC]
+  | _ => dsimp only [instrDef0?, instrDef1?, nextOutVC] at h0 ⊢ <;> simp_all
 
 
 public theorem nextOutVC_set1_ok (fns : Array FnInfo) (vc : Array (Option UInt64)) {ins : Instr}
@@ -1269,23 +1270,24 @@ public theorem nextOutPhys_eq_of_def1 (fns : Array FnInfo) (pc : Array (Option U
     nextOutPhys fns pc pe ins' = (pc.setIfInBounds d0.toNat none, peKill d0 pe) := by
   cases ins' with
   | movI d imm =>
-    simp [instrDef0?] at h0; subst h0
+    dsimp only [instrDef0?] at h0; cases h0
     exact Or.inl ⟨imm, rfl, rfl⟩
   | mov d a =>
-    simp [instrDef0?] at h0; subst h0
+    dsimp only [instrDef0?] at h0; cases h0
     exact Or.inr (Or.inl ⟨a, Or.inl rfl, rfl⟩)
   | zext d a =>
-    simp [instrDef0?] at h0; subst h0
+    dsimp only [instrDef0?] at h0; cases h0
     exact Or.inr (Or.inl ⟨a, Or.inr rfl, rfl⟩)
   | _ =>
-    exact Or.inr (Or.inr (by simp_all [instrDef0?, instrDef1?, nextOutPhys]))
+    exact Or.inr (Or.inr (by
+      dsimp only [instrDef0?, instrDef1?, nextOutPhys] at h0 h1 ⊢; simp_all))
 
 public theorem nextOutPhys_eq_of_def2 (fns : Array FnInfo) (pc : Array (Option UInt64))
     (pe : Array (Option Slot)) {ins' : Instr} {d0 d1 : Slot}
     (h0 : instrDef0? ins' = some d0) (h1 : instrDef1? ins' = some d1) :
     nextOutPhys fns pc pe ins' =
       ((pc.setIfInBounds d0.toNat none).setIfInBounds d1.toNat none, peKill d1 (peKill d0 pe)) := by
-  cases ins' <;> simp_all [instrDef0?, instrDef1?, nextOutPhys]
+  cases ins' <;> (dsimp only [instrDef0?, instrDef1?, nextOutPhys] at h0 h1 ⊢; simp_all)
 
 public theorem nextOutPhys_eq_of_noDef (fns : Array FnInfo) (pc : Array (Option UInt64))
     (pe : Array (Option Slot)) {ins' : Instr}
@@ -1293,7 +1295,7 @@ public theorem nextOutPhys_eq_of_noDef (fns : Array FnInfo) (pc : Array (Option 
     nextOutPhys fns pc pe ins' = (pc, pe) := by
   cases ins' with
   | call fn a r => exact absurd rfl (hnc fn a r)
-  | _ => simp_all [instrDef0?, instrDef1?, nextOutPhys]
+  | _ => dsimp only [instrDef0?, instrDef1?, nextOutPhys] at h0 ⊢ <;> simp_all
 
 public theorem nextOutPhys_set1_ok (fns : Array FnInfo) (pc : Array (Option UInt64))
     (pe : Array (Option Slot)) {ins' : Instr} {d0 : Slot} {ns' : Nat}

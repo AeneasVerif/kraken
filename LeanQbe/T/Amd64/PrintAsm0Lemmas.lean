@@ -810,7 +810,7 @@ theorem printAmd64Asm0NoTrail_eq_toATT (p : List Directive) (hsub : ∀ d ∈ p,
 theorem printAsm0_eq_toATT (p : List Directive) (hsub : ∀ d ∈ p, DirSubset0 d) :
     printAsm0 p = Kraken.X64.toATT p := by
   dsimp only [printAsm0]
-  rw [printAmd64Asm0NoTrail_eq_toATT p hsub, fromUTF8!_toUTF8]
+  rw [printAmd64Asm0NoTrail_eq_toATT p hsub, fromUTF8?_getD_toUTF8]
 
 /-- Exact UTF-8 byte equivalence between `printDir0Asm0` and `.text` + `.globl` +
 `Kraken.X64.toATT`. -/
@@ -839,7 +839,7 @@ theorem printModule0_eq_toATT (fnNames : List String) (p : List Directive)
         String.join (fnNames.map fun n => s!".globl {n}\n") ++
         if p.isEmpty then "" else Kraken.X64.toATT p ++ "\n" := by
   dsimp only [printModule0]
-  rw [printDir0Asm0_eq_emitAsm fnNames p hsub, fromUTF8!_toUTF8]
+  rw [printDir0Asm0_eq_emitAsm fnNames p hsub, fromUTF8?_getD_toUTF8]
 
 /-- Exact `String` equivalence between `printModule0` and `LeanQbe.T.Driver.emitAsm` wired with
 `fun code => Kraken.X64.toATT code ++ "\n"` on any non-empty `DirSubset0` program. -/

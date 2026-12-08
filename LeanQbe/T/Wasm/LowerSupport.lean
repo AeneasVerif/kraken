@@ -196,22 +196,10 @@ theorem emitMemAccess_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLower
     (hk : ∀ p c' nv' nl', (toTFlat (k p c') nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitMemAccess ctx vc mb ml0 f idx orig stkAfter checked rest arg bytes isLoad k)
       nv nl).supportsSource lt = true := by
-  cases idx with
-  | imm c =>
-    simp only [emitMemAccess]
-    split
-    · exact emitMemAddrUnchecked_ss hv mb (.imm c) arg _ (fun p => hk p _) nv nl
-    · exact emitMemBounds_ss hv ctx.retTys vc mb ml0 f (.imm c) arg _ _ (fun p => hk p _) nv nl
-  | var v =>
-    cases orig with
-    | none =>
-      simp only [emitMemAccess]
-      exact emitMemBounds_ss hv ctx.retTys vc mb ml0 f (.var v) arg _ _ (fun p => hk p _) nv nl
-    | some idx =>
-      simp only [emitMemAccess]
-      split
-      · exact emitMemAddrUnchecked_ss hv mb (.var v) arg _ (fun p => hk p _) nv nl
-      · exact emitMemBounds_ss hv ctx.retTys vc mb ml0 f (.var v) arg _ _ (fun p => hk p _) nv nl
+  cases idx <;> (try cases orig) <;> simp only [emitMemAccess] <;> (try split)
+  all_goals first
+    | exact emitMemAddrUnchecked_ss hv mb _ arg _ (fun p => hk p _) nv nl
+    | exact emitMemBounds_ss hv ctx.retTys vc mb ml0 f _ arg _ _ (fun p => hk p _) nv nl
 
 theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
     (vc mb ml0 ab f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))

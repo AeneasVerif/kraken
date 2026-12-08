@@ -1840,7 +1840,7 @@ public theorem kissat_sparse_collect_impl_wp (Γ : Env)
             refine wp_call_of_spec _ _ (flushBinRangeSparseSpec_of_spec hFlush _ mP _ X
               ⟨h, F_cur, vsPre, R, denseHdrBounds_to_watch hb,
                 col_arrLensOk_set hlen (a := .arena) harPre, hdm_imp, hwP.watches, hdwlF, hmP,
-                fun wvec' wstk' wsort' wlen' wu' nb' mF hbF hlenF hlayF _ hltF hwokF hmF => ?_⟩)
+                fun fl' wvec' wstk' wsort' wlen' wu' nb' mF hbF hlenF hlayF _ hltF hwokF hmF => ?_⟩)
             have hst_init := flush_post_ok hb hlen hdm0 hst_le hst_mem hcmpP hrmP hwP hbF hlenF
               hlayF hltF (fun _ => hwokF (by
                 rw [show (collectFlushHdr h wlen' wu' nb').dense_mode = h.dense_mode by

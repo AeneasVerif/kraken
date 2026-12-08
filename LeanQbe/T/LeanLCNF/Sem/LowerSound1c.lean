@@ -416,7 +416,10 @@ theorem decRefJ_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     have hDecRel : HDec1Rel vx ty σ σ' := by
       simp only [HDec1Rel, htyRc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotSc,
         ne_eq, not_true_eq_false]
-      exact Or.inr (Or.inr ⟨hpm, hrem, rfl, rfl, hrel⟩)
+      exact Or.inr (Or.inr ⟨hpm, hrem, rfl, rfl,
+        lcnfHeap_nodup_addrs (show (lcnfHeap σ'.objs ⋆ (rtC0Inv rt st' ⋆ scrFrame)) m' from
+          sep_cast hm' (by ac_rfl)),
+        hrel⟩)
     exact hj ρ2 m' σ' hagr21 (hinv_of_preservesMeta hinv hpm) hmOut hDecRel
   · intro hfalse
     have hrcNe1 : o.rc ≠ 1#32 := of_decide_eq_false hfalse

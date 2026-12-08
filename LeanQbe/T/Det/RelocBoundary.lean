@@ -507,32 +507,6 @@ private theorem EntryFramesRel.lookup {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       rw [lookupL_append_right ds_head ds_tail ts idx (by omega), hdlen] at hld
       exact ih hlk hld
 
-private theorem pushLabelSpecs_acc_entry (hints : BlockHints) :
-    ∀ (sig : List (List Ty)) (hid : Nat) (acc : List LabelSpec),
-      pushLabelSpecs hints sig hid acc = (pushLabelSpecs hints sig hid []).map (· ++ acc)
-  | [], _, _ => rfl
-  | ts :: rest, hid, acc => by
-      dsimp only [pushLabelSpecs]
-      cases hints.find? hid with
-      | some ks =>
-        dsimp only; split
-        · rw [pushLabelSpecs_acc_entry hints rest (hid + 1) ((ts, ks) :: acc),
-              pushLabelSpecs_acc_entry hints rest (hid + 1) [(ts, ks)]]
-          cases pushLabelSpecs hints rest (hid + 1) [] with
-          | none => rfl
-          | some xs => simp [List.append_assoc]
-        · rfl
-      | none =>
-        dsimp only; split
-        · rw [pushLabelSpecs_acc_entry hints rest (hid + 1)
-                ((ts, ts.map fun _ => .scal .any) :: acc),
-              pushLabelSpecs_acc_entry hints rest (hid + 1)
-                [(ts, ts.map fun _ => .scal .any)]]
-          cases pushLabelSpecs hints rest (hid + 1) [] with
-          | none => rfl
-          | some xs => simp [List.append_assoc]
-        · rfl
-
 private theorem entryEntriesRel_ofTBlocks {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {M : Module}
     {rs : List Ty} {retKinds : List RKind} {Q₁ : Post rs}
     (ls₁ ls₂ : List (GroupFrame rs)) (vs₁ vs₂ : List ((t : Ty) × Val t)) (hints : BlockHints) :
@@ -554,29 +528,22 @@ private theorem entryEntriesRel_ofTBlocks {cfg : RelocCfg} {ρ₁ ρ₂ : Placem
               entryJs cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ hints (hid + 1) bs) [])
             frame := by
         intro ks hps'
-        split at hps'
-        · rw [pushLabelSpecs_acc_entry hints rest (hid + 1) [(ts, ks)]] at hps'
-          cases hps0 : pushLabelSpecs hints rest (hid + 1) [] with
-          | none => rw [hps0] at hps'; cases hps'
-          | some frame0 =>
-            rw [hps0] at hps'; simp only [Option.map_some, Option.some.injEq] at hps'
-            subst hps'
-            have hih := entryEntriesRel_ofTBlocks (cfg := cfg) (ρ₁ := ρ₁) (ρ₂ := ρ₂) (M := M)
-              (retKinds := retKinds) (Q₁ := Q₁) ls₁ ls₂ vs₁ vs₂ hints bs hps0
-            change EntryEntriesRel cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂
-              (pushTBlocks bs [⟨ts, b⟩])
-              (pushTup (entryJs cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ hints (hid + 1) bs)
-                [⟨ts, entryCont cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ ks b⟩])
-              (frame0 ++ [(ts, ks)])
-            rw [pushTBlocks_append bs [⟨ts, b⟩],
-              pushTup_append (entryJs cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ hints (hid + 1) bs)
-                [⟨ts, entryCont cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ ks b⟩]]
-            exact hih.append (.cons b _ ks (fun xs₁ xs₂ m₁ m₂ hj ha hm => hj xs₂ m₂ ha hm) .nil)
-        · cases hps'
+        peel1 hps'
+        rw [pushLabelSpecs_acc hints rest (hid + 1) [(ts, ks)]] at hps'
+        peel1 hps' => frame0 hps0; rcases hps' with ⟨rfl⟩
+        have hih := entryEntriesRel_ofTBlocks (cfg := cfg) (ρ₁ := ρ₁) (ρ₂ := ρ₂) (M := M)
+          (retKinds := retKinds) (Q₁ := Q₁) ls₁ ls₂ vs₁ vs₂ hints bs hps0
+        change EntryEntriesRel cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂
+          (pushTBlocks bs [⟨ts, b⟩])
+          (pushTup (entryJs cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ hints (hid + 1) bs)
+            [⟨ts, entryCont cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ ks b⟩])
+          (frame0 ++ [(ts, ks)])
+        rw [pushTBlocks_append bs [⟨ts, b⟩],
+          pushTup_append (entryJs cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ hints (hid + 1) bs)
+            [⟨ts, entryCont cfg ρ₁ ρ₂ M retKinds Q₁ ls₁ ls₂ vs₁ vs₂ ks b⟩]]
+        exact hih.append (.cons b _ ks (fun xs₁ xs₂ m₁ m₂ hj ha hm => hj xs₂ m₂ ha hm) .nil)
       rw [entryJs]
-      cases hfd : hints.find? hid with
-      | some ks => rw [hfd] at hps; exact hstep ks hps
-      | none => rw [hfd] at hps; exact hstep (ts.map fun _ => .scal .any) hps
+      cases hfd : hints.find? hid <;> rw [hfd] at hps <;> exact hstep _ hps
 
 private theorem env_ofModule_zero_exit {M : Module} {Γ : Env} {f : Sym} {as bs : List Ty}
     {xs : Tup Val as} {m : Mem 64} {P : Post bs} {E : XPost}
@@ -724,170 +691,110 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
       · cases hchk
   | .jnz c t e, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
-      dsimp only [denote] at hwp
-      cases hc : denoteArg vs₁ c with
-      | none => rw [hc] at hwp; exact hwp.elim
-      | some dc =>
-        rw [hc] at hwp; dsimp only [wp] at hwp
-        have hc1 := evalArg_of_denoteArg hc
-        dsimp only [relocCheckFlatAux] at hchk
-        cases hci : argInfo nv env .bool c with
-        | none => rw [hci] at hchk; cases hchk
-        | some ci =>
-          rw [hci] at hchk; dsimp only at hchk
-          split at hchk
-          · next hsc =>
-            obtain ⟨b₂, hc2⟩ := evalArg_some_of_argInfo henv hci hc1
-            obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
-            have hb_eq : dc.val = b₂ := by
-              cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc
-              exact hcv.1
-            subst hb_eq
-            obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
-            simp only [cast_eq] at ht_refs hf_refs hkb
-            cases hkn : ci.knownBool with
-            | some b =>
-              rw [hkn] at hchk
-              have hb_val : dc.val = b := hkb b hkn
-              cases hb_b : dc.val with
-              | true =>
-                rw [hb_b] at hb_val; subst hb_val
-                dsimp only at hchk
-                split at hchk
-                · obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                    entryReloc_flat hEnv hvp hcal retKinds Q₁ t hfr
-                      (henv.refineBranchRefs (ht_refs hb_b)) hm hchk (hwp.1 hb_b)
-                  refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-                  · dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1
-                  · dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2
-                · cases hchk
-              | false =>
-                rw [hb_b] at hb_val; subst hb_val
-                dsimp only at hchk
-                split at hchk
-                · obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                    entryReloc_flat hEnv hvp hcal retKinds Q₁ e hfr
-                      (henv.refineBranchRefs (hf_refs hb_b)) hm hchk (hwp.2 hb_b)
-                  refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-                  · dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1
-                  · dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2
-                · cases hchk
-            | none =>
-              rw [hkn] at hchk; dsimp only at hchk
-              cases ht : relocCheckFlatAux cfg sigs hints retKinds ls_chk nv
-                  (applyBranchRefs env ci.trueRefs) hid t true with
-              | none => rw [ht] at hchk; cases hchk
-              | some hid1 =>
-                rw [ht] at hchk
-                cases hb_b : dc.val with
-                | true =>
-                  obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                    entryReloc_flat hEnv hvp hcal retKinds Q₁ t hfr
-                      (henv.refineBranchRefs (ht_refs hb_b)) hm ht (hwp.1 hb_b)
-                  refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-                  · dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1
-                  · dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2
-                | false =>
-                  obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                    entryReloc_flat hEnv hvp hcal retKinds Q₁ e hfr
-                      (henv.refineBranchRefs (hf_refs hb_b)) hm hchk (hwp.2 hb_b)
-                  refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-                  · dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1
-                  · dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2
-          · cases hchk
+      dsimp only [denote] at hwp; peel1 hwp => dc hc
+      dsimp only [wp] at hwp
+      have hc1 := evalArg_of_denoteArg hc
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => ci hci; peel1 hchk => _ hsc
+      obtain ⟨b₂, hc2⟩ := evalArg_some_of_argInfo henv hci hc1
+      obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
+      have hb_eq : dc.val = b₂ := by
+        cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc; exact hcv.1
+      subst hb_eq
+      obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
+      simp only [cast_eq] at ht_refs hf_refs hkb
+      cases hkn : ci.knownBool with
+      | some b =>
+        rw [hkn] at hchk
+        have hb_val : dc.val = b := hkb b hkn
+        cases hb_b : dc.val <;> (
+          rw [hb_b] at hb_val; subst hb_val; dsimp only at hchk; peel1 hchk
+          first
+          | (obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+               entryReloc_flat hEnv hvp hcal retKinds Q₁ t hfr
+                 (henv.refineBranchRefs (ht_refs hb_b)) hm hchk (hwp.1 hb_b)
+             exact ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2',
+               by dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1,
+               by dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2, hq1, hrv, hm'⟩)
+          | (obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+               entryReloc_flat hEnv hvp hcal retKinds Q₁ e hfr
+                 (henv.refineBranchRefs (hf_refs hb_b)) hm hchk (hwp.2 hb_b)
+             exact ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2',
+               by dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1,
+               by dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2, hq1, hrv, hm'⟩))
+      | none =>
+        rw [hkn] at hchk; dsimp only at hchk; peel1 hchk => hid1 ht
+        cases hb_b : dc.val
+        · obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+            entryReloc_flat hEnv hvp hcal retKinds Q₁ e hfr
+              (henv.refineBranchRefs (hf_refs hb_b)) hm hchk (hwp.2 hb_b)
+          exact ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2',
+            by dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1,
+            by dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2, hq1, hrv, hm'⟩
+        · obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+            entryReloc_flat hEnv hvp hcal retKinds Q₁ t hfr
+              (henv.refineBranchRefs (ht_refs hb_b)) hm ht (hwp.1 hb_b)
+          exact ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2',
+            by dsimp only [interpFlat]; rw [hc1, hb_b]; exact hr1,
+            by dsimp only [interpFlat]; rw [hc2, hb_b]; exact hr2, hq1, hrv, hm'⟩
   | .jump j args, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
-      dsimp only [denote] at hwp
-      cases hj : lookupL ls_d _ j with
-      | none => rw [hj] at hwp; exact hwp.elim
-      | some j' =>
-        cases hargs : denoteArgs vs₁ args with
-        | none => rw [hj, hargs] at hwp; exact hwp.elim
-        | some dargs =>
-          rw [hj, hargs] at hwp; dsimp only [wp] at hwp
-          have ha1 := evalArgs_of_denoteArgs hargs
-          dsimp only [relocCheckFlatAux] at hchk
-          cases hlk : lookupLabelSpec ls_chk j with
-          | none => rw [hlk] at hchk; cases hchk
-          | some spec =>
-            rcases spec with ⟨ts', ks⟩
-            rw [hlk] at hchk; dsimp only at hchk
-            split at hchk
-            · next hcond =>
-              simp only [Bool.and_eq_true, Ty.listBeq_iff_eq, beq_iff_eq] at hcond
-              rcases hcond with ⟨⟨rfl, _⟩, hsub⟩
-              obtain ⟨vargs₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hsub ha1
-              have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
-              obtain ⟨b, vs_t₁, vs_t₂, ls_t₁, ls_t₂, hll1, hll2, hstep⟩ := hfr.lookup hlk hj
-              obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                hstep (vals dargs) vargs₂ m₁ m₂ hwp hargs_rel hm
-              refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-              · dsimp only [interpFlat]; rw [ha1, hll1]; dsimp only
-                cases hdec : listTyDecEq ts' ts' with
-                | isFalse hne => exact absurd rfl hne
-                | isTrue heq => cases heq; exact hr1
-              · dsimp only [interpFlat]; rw [ha2, hll2]; dsimp only
-                cases hdec : listTyDecEq ts' ts' with
-                | isFalse hne => exact absurd rfl hne
-                | isTrue heq => cases heq; exact hr2
-            · cases hchk
+      dsimp only [denote] at hwp; peel1 hwp => j' hj; peel1 hwp => dargs hargs
+      dsimp only [wp] at hwp
+      have ha1 := evalArgs_of_denoteArgs hargs
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => spec hlk; rcases spec with ⟨ts', ks⟩
+      peel1 hchk => _ hcond
+      simp only [Bool.and_eq_true, Ty.listBeq_iff_eq, beq_iff_eq] at hcond
+      rcases hcond with ⟨⟨rfl, _⟩, hsub⟩
+      obtain ⟨vargs₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hsub ha1
+      have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
+      obtain ⟨b, vs_t₁, vs_t₂, ls_t₁, ls_t₂, hll1, hll2, hstep⟩ := hfr.lookup hlk hj
+      obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+        hstep (vals dargs) vargs₂ m₁ m₂ hwp hargs_rel hm
+      refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+      · dsimp only [interpFlat]; rw [ha1, hll1]; dsimp only
+        cases listTyDecEq ts' ts' with
+        | isFalse hne => exact absurd rfl hne
+        | isTrue heq => cases heq; exact hr1
+      · dsimp only [interpFlat]; rw [ha2, hll2]; dsimp only
+        cases listTyDecEq ts' ts' with
+        | isFalse hne => exact absurd rfl hne
+        | isTrue heq => cases heq; exact hr2
   | .ret vs', ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       _, henv, hm, hchk, hwp => by
-      dsimp only [denote] at hwp
-      cases hvs' : denoteArgs vs₁ vs' with
-      | none => rw [hvs'] at hwp; exact hwp.elim
-      | some dargs =>
-        rw [hvs'] at hwp; dsimp only [wp] at hwp
-        have ha1 := evalArgs_of_denoteArgs hvs'
-        dsimp only [relocCheckFlatAux] at hchk
-        split at hchk
-        · next hcond =>
-          simp only [Bool.and_eq_true] at hcond
-          obtain ⟨rets₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hcond.2 ha1
-          have hrets_rel := checkArgSubtypes_sound henv hcond.2 ha1 ha2
-          refine ⟨1, 1, vals dargs, m₁, rets₂, m₂, ?_, ?_, hwp, hrets_rel, hm⟩
-          · dsimp only [interpFlat]; rw [ha1]
-          · dsimp only [interpFlat]; rw [ha2]
-        · cases hchk
+      dsimp only [denote] at hwp; peel1 hwp => dargs hvs'
+      dsimp only [wp] at hwp
+      have ha1 := evalArgs_of_denoteArgs hvs'
+      dsimp only [relocCheckFlatAux] at hchk; peel1 hchk => _ hcond
+      simp only [Bool.and_eq_true] at hcond
+      obtain ⟨rets₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hcond.2 ha1
+      exact ⟨1, 1, vals dargs, m₁, rets₂, m₂, by dsimp only [interpFlat]; rw [ha1],
+        by dsimp only [interpFlat]; rw [ha2], hwp, checkArgSubtypes_sound henv hcond.2 ha1 ha2, hm⟩
   | .exit _ args, _, _, _, _, _, _, vs₁, _, _, _, _, _, _, _, _, _, hwp => by
-      dsimp only [denote] at hwp
-      cases hargs : denoteArgs vs₁ args with
-      | none => rw [hargs] at hwp; exact hwp.elim
-      | some dargs => rw [hargs] at hwp; exact False.elim hwp
+      dsimp only [denote] at hwp; cases hargs : denoteArgs vs₁ args <;> rw [hargs] at hwp <;>
+        exact hwp.elim
   | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => False.elim hwp
   | .group bodies k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote, wp] at hwp
       dsimp only [relocCheckFlatAux] at hchk
-      cases hps : pushLabelSpecs hints _ hid [] with
-      | none => rw [hps] at hchk; cases hchk
-      | some frame =>
-        rw [hps] at hchk; dsimp only at hchk
-        cases hb : relocCheckBlocksAux cfg sigs hints retKinds (frame :: ls_chk) nv env
-            hid (hid + _) bodies true with
-        | none => rw [hb] at hchk; cases hchk
-        | some hid2 =>
-          rw [hb] at hchk; dsimp only at hchk
-          let f₁ := GroupFrame.ofTBlocks bodies vs₁
-          let f₂ := GroupFrame.ofTBlocks bodies vs₂
-          let Js := entryJs cfg ρ₁ ρ₂ M retKinds Q₁ (f₁ :: ls₁) (f₂ :: ls₂) vs₁ vs₂ hints hid bodies
-          have hent : EntryEntriesRel cfg ρ₁ ρ₂ M retKinds Q₁ (f₁ :: ls₁) (f₂ :: ls₂) vs₁ vs₂
-              (pushTBlocks bodies []) (pushTup Js []) frame :=
-            entryEntriesRel_ofTBlocks (f₁ :: ls₁) (f₂ :: ls₂) vs₁ vs₂ hints bodies hps
-          have hfr' : EntryFramesRel cfg ρ₁ ρ₂ M retKinds Q₁ (f₁ :: ls₁) (f₂ :: ls₂)
-              (pushTup Js ls_d) (frame :: ls_chk) := by
-            rw [pushTup_append Js ls_d]
-            exact .cons (pushTBlocks bodies []) vs₁ vs₂ ls₁ ls₂ (pushTup Js []) ls_d frame ls_chk
-              hent hfr
-          have hclosed : Closed (Env.ofModule M Γ) Q₁ (fun _ _ _ _ => False)
-              (denoteB Val Cont bodies vs₁ (pushTup Js ls_d)) Js :=
-            entryReloc_closed hEnv hvp hcal retKinds Q₁ (frame :: ls_chk) (f₁ :: ls₁) (f₂ :: ls₂)
-              (pushTup Js ls_d) nv env vs₁ vs₂ hfr' henv bodies hb
-          obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-            entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr' henv hm hchk (hwp Js hclosed)
-          refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-          · dsimp only [interpFlat]; exact hr1
-          · dsimp only [interpFlat]; exact hr2
+      peel1 hchk => frame hps; peel1 hchk => hid2 hb
+      let f₁ := GroupFrame.ofTBlocks bodies vs₁
+      let f₂ := GroupFrame.ofTBlocks bodies vs₂
+      let Js := entryJs cfg ρ₁ ρ₂ M retKinds Q₁ (f₁ :: ls₁) (f₂ :: ls₂) vs₁ vs₂ hints hid bodies
+      have hent := entryEntriesRel_ofTBlocks (cfg := cfg) (ρ₁ := ρ₁) (ρ₂ := ρ₂) (M := M)
+        (retKinds := retKinds) (Q₁ := Q₁) (f₁ :: ls₁) (f₂ :: ls₂) vs₁ vs₂ hints bodies hps
+      have hfr' : EntryFramesRel cfg ρ₁ ρ₂ M retKinds Q₁ (f₁ :: ls₁) (f₂ :: ls₂)
+          (pushTup Js ls_d) (frame :: ls_chk) := by
+        rw [pushTup_append Js ls_d]
+        exact .cons (pushTBlocks bodies []) vs₁ vs₂ ls₁ ls₂ (pushTup Js []) ls_d frame ls_chk
+          hent hfr
+      have hclosed := entryReloc_closed hEnv hvp hcal retKinds Q₁ (frame :: ls_chk)
+        (f₁ :: ls₁) (f₂ :: ls₂) (pushTup Js ls_d) nv env vs₁ vs₂ hfr' henv bodies hb
+      obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+        entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr' henv hm hchk (hwp Js hclosed)
+      exact ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩
 
 private theorem entryReloc_closed {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
     {Γ : Env} {M : Module} (hEnv : EnvTerminates M (Env.ofModule M Γ))

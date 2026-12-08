@@ -5,9 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Program
+public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CC.Proofs1`: FrameCalc WP Proofs for CC Primitives
@@ -22,34 +25,23 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
+export Common (idx32_nat idx32_bv setWidth64_toNat_32)
 
 /-! ## 1. Pure Array & `SoundUFRel` Helpers -/
 
-public theorem idx32_nat (i : Nat) (h : i < 2 ^ 60) :
-    i * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i := by
-  omega
-
-public theorem idx32_bv (i : BitVec 64) (h : i.toNat < 2 ^ 60) :
-    (i * 4#64).toNat / 4 = i.toNat := by
-  bv_omega
-
 public theorem getD0_set_self (ws : List (BitVec 32)) (k : Nat) (v : BitVec 32)
-    (hk : k < ws.length) :
-    (ws.set k v).getD k 0#32 = v := by
-  simp [List.getD_eq_getElem?_getD, hk]
+    (hk : k < ws.length) : (ws.set k v).getD k 0#32 = v :=
+  getD_set_self ws k v 0#32 hk
 
 public theorem getD0_set_ne (ws : List (BitVec 32)) (k j : Nat) (v : BitVec 32) (hne : j ≠ k) :
-    (ws.set k v).getD j 0#32 = ws.getD j 0#32 := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
+    (ws.set k v).getD j 0#32 = ws.getD j 0#32 :=
+  getD_set_ne ws k j v 0#32 hne
 
 public theorem getD0_eq_getElem (ws : List (BitVec 32)) (k : Nat) (hk : k < ws.length) :
-    ws.getD k 0#32 = ws[k] := by
-  simp [List.getD_eq_getElem?_getD, hk]
-
-public theorem setWidth64_toNat_32 (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+    ws.getD k 0#32 = ws[k] :=
+  getD_eq_getElem ws k 0#32 hk
 
 public theorem soundUF_set_bv {R : Nat → Nat → Prop} (_hR : EquivRel R) {n : Nat}
     {ws : List (BitVec 32)} (huf : SoundUFRel R n ws) {idx : Nat} {val : BitVec 32}

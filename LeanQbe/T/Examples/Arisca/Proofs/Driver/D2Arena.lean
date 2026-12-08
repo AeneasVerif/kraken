@@ -12,14 +12,11 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.SlabLayout
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import Kraken.Separation
 
 /-!
 # ARiSCA Top-Level Checker State, Expressions & Arena Collapse (`Arisca.Proofs.Driver.D2Arena`)
@@ -32,13 +29,16 @@ collapse (`collapse_dyn_and_tables`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
@@ -46,7 +46,6 @@ open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Parse
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
@@ -264,87 +263,46 @@ public theorem d2_rsMem_unpack (s : ArCtxState) (rsM : List (BitVec 32))
        u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
   simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
 
-private theorem list_replicate_add {α : Type} (a b : Nat) (x : α) :
-    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
+private theorem bytesOf_i8_replicate_zero :
+    ∀ n, bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate n (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    simp only [List.replicate_succ, bytesOf, List.flatMap_cons]
+    exact congrArg ((0 : UInt8) :: ·) (bytesOf_i8_replicate_zero n)
+
+private theorem rep_u8_add (a b : Nat) :
+    List.replicate a (0 : UInt8) ++ List.replicate b (0 : UInt8) = List.replicate (a + b) 0 := by
   induction a with
   | zero => simp
-  | succ a ih =>
-    rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
+  | succ a ih => simp [List.replicate_succ, Nat.succ_add, ih]
 
-private theorem arCtxMem_zero_split (cx : BitVec 64) :
-    (arCtxTree cx zeroArCtxState).eval =
-      (array64 cx (List.replicate 77 0#64) ⋆
-       array (t := i32) (cx + 616) (List.replicate 40 0#32)) := by
-  have hrep64 : List.replicate 77 (0#64 : BitVec 64) =
-      List.replicate 26 0#64 ++ List.replicate 6 0#64 ++ List.replicate 3 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 6 0#64 ++ List.replicate 2 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 2 0#64 ++ List.replicate 2 0#64 ++
-      List.replicate 2 0#64 ++ List.replicate 24 0#64 := by
-    simp only [← list_replicate_add]
-  have hrep32 : List.replicate 40 (0#32 : BitVec 32) =
-      List.replicate 21 0#32 ++ List.replicate 2 0#32 ++ List.replicate 3 0#32 ++
-      List.replicate 3 0#32 ++ List.replicate 6 0#32 ++ List.replicate 4 0#32 ++ [0#32] := by
-    have : [0#32] = List.replicate 1 (0#32 : BitVec 32) := rfl
-    rw [this]; simp only [← list_replicate_add]
-  have hs64 : array64 cx (List.replicate 77 0#64) =
-      (array64 cx (List.replicate 26 0#64) ⋆ array64 (cx + 208) (List.replicate 6 0#64) ⋆
-       array64 (cx + 256) (List.replicate 3 0#64) ⋆ array64 (cx + 280) (List.replicate 2 0#64) ⋆
-       array64 (cx + 296) (List.replicate 6 0#64) ⋆ array64 (cx + 344) (List.replicate 2 0#64) ⋆
-       array64 (cx + 360) (List.replicate 2 0#64) ⋆ array64 (cx + 376) (List.replicate 2 0#64) ⋆
-       array64 (cx + 392) (List.replicate 2 0#64) ⋆ array64 (cx + 408) (List.replicate 2 0#64) ⋆
-       array64 (cx + 424) (List.replicate 24 0#64)) := by
-    conv => lhs; rw [hrep64]
-    repeat rw [array64_append]
-    simp [Nat.reduceAdd, Nat.reduceMul]
-  have hs32 : array (t := i32) (cx + 616) (List.replicate 40 0#32) =
-      (array (t := i32) (cx + 616) (List.replicate 21 0#32) ⋆
-       array (t := i32) (cx + 700) (List.replicate 2 0#32) ⋆
-       array (t := i32) (cx + 708) (List.replicate 3 0#32) ⋆
-       array (t := i32) (cx + 720) (List.replicate 3 0#32) ⋆
-       array (t := i32) (cx + 732) (List.replicate 6 0#32) ⋆
-       array (t := i32) (cx + 756) (List.replicate 4 0#32) ⋆
-       cell (t := i32) (cx + 772) 0#32) := by
-    conv => lhs; rw [hrep32]
-    repeat rw [array_append]
-    rw [array_cons, array_nil, sep_emp]
-    simp [Ty.bytes, Ty.size, ptr_add_ofNat]
-  rw [hs64, hs32]
-  simp only [arCtxTree, SepTree.eval, zeroArCtxState]
-  ac_rfl
+private theorem c0Arr64_zero_toBytes :
+    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64)
+      (mkC0Arr n 0#64 (List.replicate n (0#64 : BitVec 64))) = List.replicate (8 * n) (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    unfold FC.c0ArrToBytes
+    rw [mkC0Arr_toList (n + 1) 0#64 _ List.length_replicate]
+    simp only [List.replicate_succ, List.flatMap_cons]
+    have h0 : FC.c0ScalarToBytes 8 64 0#64 = List.replicate 8 (0 : UInt8) := rfl
+    have ih := c0Arr64_zero_toBytes n
+    unfold FC.c0ArrToBytes at ih
+    rw [mkC0Arr_toList n 0#64 _ List.length_replicate] at ih
+    rw [h0, ih, rep_u8_add]; congr 1; omega
 
-private theorem bytesOf_replicate_u8 (n : Nat) :
-    bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate n (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 1 ((toBits i8 (0#8 : Val i8)).setWidth 8).toInt ++
-      bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate (n + 1) 0
-    have h1 : Int.toBytes 1 ((toBits i8 (0#8 : Val i8)).setWidth 8).toInt = [0] := by decide
-    rw [ih, h1]; rfl
-
-private theorem bytes64_replicate_zero (n : Nat) :
-    bytes64 (List.replicate n (0#64 : BitVec 64)) = List.replicate (8 * n) (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 8 (0#64 : BitVec 64).toInt ++ bytes64 (List.replicate n 0#64) =
-      List.replicate (8 * (n + 1)) 0
-    rw [ih]
-    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := by decide
-    rw [h8, ← list_replicate_add, show 8 + 8 * n = 8 * (n + 1) by omega]
-
-private theorem bytesOf_replicate_u32 (n : Nat) :
-    bytesOf (t := i32) (List.replicate n (0#32 : Val i32)) =
-      List.replicate (4 * n) (0 : UInt8) := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    change Int.toBytes 4 ((toBits i32 (0#32 : Val i32)).setWidth 32).toInt ++
-      bytesOf (t := i32) (List.replicate n (0#32 : Val i32)) = List.replicate (4 * (n + 1)) 0
-    rw [ih]
-    have h4 : Int.toBytes 4 ((toBits i32 (0#32 : Val i32)).setWidth 32).toInt =
-        List.replicate 4 (0 : UInt8) := by decide
-    rw [h4, ← list_replicate_add, show 4 + 4 * n = 4 * (n + 1) by omega]
+private theorem c0Arr32_zero_toBytes :
+    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32)
+      (mkC0Arr n 0#32 (List.replicate n (0#32 : BitVec 32))) = List.replicate (4 * n) (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    unfold FC.c0ArrToBytes
+    rw [mkC0Arr_toList (n + 1) 0#32 _ List.length_replicate]
+    simp only [List.replicate_succ, List.flatMap_cons]
+    have h0 : FC.c0ScalarToBytes 4 32 0#32 = List.replicate 4 (0 : UInt8) := rfl
+    have ih := c0Arr32_zero_toBytes n
+    unfold FC.c0ArrToBytes at ih
+    rw [mkC0Arr_toList n 0#32 _ List.length_replicate] at ih
+    rw [h0, ih, rep_u8_add]; congr 1; omega
 
 public theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) ⋆ R) m) :
@@ -352,31 +310,15 @@ public theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} 
   refine sep_mono (fun m0 hm0 => ?_) hm
   have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
     (by rw [List.length_replicate]; decide) hm0
-  rw [bytesOf_replicate_u8, show (776 : Nat) = 8 * 77 + 4 * 40 by decide,
-    list_replicate_add, ← bytes64_replicate_zero 77, ← bytesOf_replicate_u32 40] at hm_eq
-  have h1 := array64_bytes cx (List.replicate 77 0#64) (by decide)
-  have h2 := array_bytes (t := i32) (cx + 616) (List.replicate 40 0#32)
-    (by rw [List.length_replicate]; decide)
-  have hlen : (bytes64 (List.replicate 77 0#64)).length +
-      (bytesOf (t := i32) (List.replicate 40 0#32)).length ≤ 2 ^ 64 := by
-    rw [bytes64_length, bytesOf_length, List.length_replicate, List.length_replicate]
-    decide
-  have hsep := Mem.At_append_sep (bytes64 (List.replicate 77 0#64))
-    (bytesOf (t := i32) (List.replicate 40 0#32)) cx hlen
-  rw [bytes64_length, List.length_replicate] at hsep
-  have hsep0 : (array64 cx (List.replicate 77 0#64) ⋆
-      array (t := i32) (cx + 616) (List.replicate 40 0#32)) m0 := by
-    have hm_sep : Eq ((bytes64 (List.replicate 77 0#64) ++
-        bytesOf (t := i32) (List.replicate 40 0#32)).At cx) m0 := hm_eq.symm
-    rw [hsep] at hm_sep
-    exact sep_mono2 (fun _ h => h ▸ h1) (fun _ h => h ▸ h2) _ hm_sep
-  have hm_tree : (arCtxTree cx zeroArCtxState).eval m0 := by
-    rw [arCtxMem_zero_split]; exact hsep0
-  exact ⟨⟨by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState], by simp [zeroArCtxState], by simp [zeroArCtxState],
-    by simp [zeroArCtxState]⟩, hm_tree⟩
+  have hbytes : bytesOf (t := i8) (List.replicate 776 (0#8 : Val i8)) =
+      zeroArCtxState.toArCtx.toBytes := by
+    rw [bytesOf_i8_replicate_zero]
+    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := rfl
+    have h4 : Int.toBytes 4 (0#32 : BitVec 32).toInt = List.replicate 4 (0 : UInt8) := rfl
+    simp only [ArCtx.toBytes, ArCtxState.toArCtx, zeroArCtxState,
+      h8, h4, c0Arr64_zero_toBytes, c0Arr32_zero_toBytes, rep_u8_add]
+  rw [hbytes] at hm_eq
+  exact arCtxMem_of_bytes_rule cx zeroArCtxState (by ar_ctx_lengths) m0 hm_eq.symm
 
 public theorem region776_to_array_u8 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a 776 ⋆ R) m) :

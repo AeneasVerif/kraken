@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTbl
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 6: `kissat_resume_sparse_nosort` (`5178` IR steps)
+# `3v8c` CDCL Checkpointed Shard 6: `kissat_resume_sparse_nosort` (`4754` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `188`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -119,7 +119,7 @@ private theorem shard6_eval :
       some (shard6Rets, shard6Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_resume_sparse_nosort` (shard 6, `5178` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_resume_sparse_nosort` (shard 6, `4754` IR steps). -/
 theorem shard6_run :
     USlabRun kissatModule "kissat_resume_sparse_nosort" [i64] [i64]
       shard6Args shard6In shard6Rets shard6Out :=

@@ -279,26 +279,12 @@ theorem emitMemAccess_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
     Wf G D (emitMemAccess ctx vc₁ mb₁ ml₁ f₁ i₁ orig s₁ checked rest arg bytes isLoad k₁)
            (emitMemAccess ctx vc₂ mb₂ ml₂ f₂ i₂ orig s₂ checked rest arg bytes isLoad k₂) := by
   have hmap := hs.map_bndTarget_eq
-  cases hi with
-  | imm c =>
-    simp only [emitMemAccess, hmap]
-    split
-    · exact emitMemAddrUnchecked_wf hmb (.imm c) arg fun h1 _ _ hp => hk h1 (fun _ h => h) _ _ _ hp
-    · exact emitMemBounds_wf ctx.retTys hvc hmb hml hf (.imm c) arg _ fun h1 hD1 _ _ hp =>
-        hk h1 hD1 _ _ _ hp
-  | var hv =>
-    cases orig with
-    | none =>
-      simp only [emitMemAccess]
-      exact emitMemBounds_wf ctx.retTys hvc hmb hml hf (.var hv) arg _ fun h1 hD1 _ _ hp =>
-        hk h1 hD1 _ _ _ hp
-    | some idx =>
-      simp only [emitMemAccess, hmap]
-      split
-      · exact emitMemAddrUnchecked_wf hmb (.var hv) arg fun h1 _ _ hp =>
-          hk h1 (fun _ h => h) _ _ _ hp
-      · exact emitMemBounds_wf ctx.retTys hvc hmb hml hf (.var hv) arg _ fun h1 hD1 _ _ hp =>
-          hk h1 hD1 _ _ _ hp
+  cases hi <;> (try cases orig) <;> simp only [emitMemAccess, hmap] <;> (try split)
+  all_goals first
+    | exact emitMemAddrUnchecked_wf hmb (by constructor <;> assumption) arg
+        fun h1 _ _ hp => hk h1 (fun _ h => h) _ _ _ hp
+    | exact emitMemBounds_wf ctx.retTys hvc hmb hml hf (by constructor <;> assumption) arg _
+        fun h1 hD1 _ _ hp => hk h1 hD1 _ _ _ hp
 
 local macro "wf_cont_push" hk:ident hf:ident hlocs:ident w:term : term =>
   `(fun h _ _ y => by wf_hk1 $hk h, $hf $hlocs (.cons (SValRel.ofArg $w y) (StkRel.mono h ‹_›)))

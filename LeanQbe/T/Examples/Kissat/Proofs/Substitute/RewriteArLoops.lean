@@ -59,7 +59,8 @@ c0_arr_set_lens!
 
 c0_subexpr! computable raRewriteSub from kissat_substitute_clauses_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, to_call, callSkip,
-   to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzT]
+   to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzT,
+   to_group, body 0, to_group, body 0]
 
 private c0_subexpr! raPostClearSub from raRewriteSub at
   [body 0, group, body 0, to_jnz, jnzF]
@@ -67,14 +68,19 @@ private c0_subexpr! raPostClearSub from raRewriteSub at
 private c0_subexpr! raGarbBodySub from raPostClearSub at
   [entry, group, body 0]
 
+private c0_subexpr! raMarkOrigSub from raGarbBodySub at
+  [entry]
+
 private c0_subexpr! raGarbCntSub from raGarbBodySub at
-  [to_group, entry]
+  [body 0, to_group, entry]
 
 /-- AST for the `chg = true` clause-rewrite body (Loop 2 value/dedup/taut + Loop 3 + post-clear). -/
 public abbrev raRewriteAst (J : Cont [i64, i64])
-    (hp ar_ptr rp_ptr lm_ptr vals_ptr ustk_ptr tmk_ptr p un ucap : BitVec 64)
-    (hdr sz : BitVec 32) (np : BitVec 64) : Expr Val Cont [.bool] :=
-  raRewriteSub hp ar_ptr rp_ptr vals_ptr lm_ptr ustk_ptr ucap tmk_ptr (J, ()) un p hdr sz np
+    (hp ar_ptr rp_ptr lm_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr
+      p un ucap : BitVec 64)
+    (hdr sz : BitVec 32) (np : BitVec 64) (saved : Bool) : Expr Val Cont [.bool] :=
+  raRewriteSub hp ar_ptr rp_ptr vals_ptr fl_ptr lvl_ptr cv orig_ptr lm_ptr ustk_ptr ucap tmk_ptr
+    (J, ()) un p hdr sz np saved
 
 private abbrev raLens (h0 : FullHdr) :=
   arrSetLens h0 substClausesArrs substClausesArrs_nodup
@@ -199,10 +205,105 @@ private theorem ra_garb_cnt {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} 
             refine ⟨h_ag.num_irred, ?_⟩
             rw [ra_set_num_irred_self]; unfold RaWsMem; framecalc using hm_ag
 
+private theorem ra_mark_orig_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp p : BitVec 64} {hdr sz : BitVec 32} {saved : Bool}
+    {h0 h_out : FullHdr} {vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
+    {Jm : Cont []}
+    (hfr0 : DenseHdrFrame h0 h_out) (hb : SubstHdrBounds h_out)
+    (hlen3 : ArrLensOk h_out substClausesArrs vs3)
+    (hp_blk : p.toNat + 3 + sz.toNat ≤ vs3.arena.length)
+    (hsaved : saved = true → sz.toNat ≤ vs3.scratch_buf.length)
+    (hm3 : RaWsMem F hp h0 h_out h_out vs3 R m3)
+    (hJm : ∀ fl' m', fl'.length = vs3.flags.length →
+      RaWsMem F hp h0 h_out h_out { vs3 with flags := fl' } R m' → Jm () m') :
+    wp Γ Q X (raMarkOrigSub h0.arena h0.values h0.flags h0.level h0.cur_vars h0.scratch_buf
+      p hdr sz saved (Jm, ())) m3 := by
+  have hcv_out : h_out.cur_vars = h0.cur_vars := hfr0.cur_vars
+  have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfr0.cfg
+  have hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
+    rw [← hcv_out, ← hmv_out]; exact hb.dense.cur_vars_le
+  have _hmx0 : h0.max_vars.toNat < 2 * dimacsBound := hmv_out ▸ hb.dense.max_vars_lt
+  have hac0 : h_out.arena_cap.toNat < 2 * dimacsBound := hb.dense.arena_cap_lt
+  have harl3 : vs3.arena.length = h_out.arena_cap.toNat := hlen3 .arena (by decide)
+  have hval3 : vs3.values.length = 2 * h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .values (by decide)
+  have hlvl3 : vs3.level.length = h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .level (by decide)
+  have hfl3 : vs3.flags.length = h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .flags (by decide)
+  unfold dimacsBound at _hmx0 hac0
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        floop_inv (fun (oi, ()) mM => ∃ flM, oi.toNat ≤ sz.toNat ∧ flM.length = vs3.flags.length ∧
+          RaWsMem F hp h0 h_out h_out { vs3 with flags := flM } R mM)
+          (fun (oi, ()) _ => sz.toNat - oi.toNat)
+        · sym =>
+            fsteps_nogrp
+            ftactic => exact ⟨vs3.flags, Nat.zero_le _, rfl, by cases vs3; exact hm3⟩
+        · rename_i mM hMLoop flM hoi_le hflM hmM
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hoi_lt : oi.toNat < sz.toNat := by assumption
+                have hoi1 : (oi + 1).toNat = oi.toNat + 1 :=
+                  ra_bv32_add1_toNat (by have := sz.isLt; omega)
+                fjoin! (fun (ol, ()) m_ol => m_ol = mM)
+                · rename_i m_ol rfl
+                  sym =>
+                    fsteps_nogrp
+                    fjoin0! (fun mJ => ∃ flJ, flJ.length = vs3.flags.length ∧
+                      RaWsMem F hp h0 h_out h_out { vs3 with flags := flJ } R mJ)
+                    · ftactic =>
+                        rename_i mJ flJ hflJ hmJ
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => rw [hoi1]; omega
+                          · ftactic => exact ⟨flJ, by rw [hoi1]; omega, hflJ, hmJ⟩
+                    · fsteps_nogrp
+                      · ftactic =>
+                          have hov_lt : (ol >>> 1#32).toNat < h0.cur_vars.toNat := by c0_grind
+                          have hov_mv : (ol >>> 1#32).toNat < h0.max_vars.toNat := by omega
+                          have hol_lt_va : ol.toNat < vs3.values.length := by
+                            rw [hval3]; c0_grind
+                          have hov_fl : (ol >>> 1#32).toNat < flM.length := by
+                            rw [hflM, hfl3]; exact hov_mv
+                          have hov_lv : (ol >>> 1#32).toNat < vs3.level.length := by
+                            rw [hlvl3]; exact hov_mv
+                          fjoin0! (fun m_b => m_b = mM)
+                          · have hmM_f := hmM
+                            ra_focus .flags at hmM_f
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rename_i m_b' pk _ hpk hm_b'
+                                ra_unfocus at hm_b'
+                                refine ⟨pk, hpk.trans hflM, ?_⟩
+                                unfold RaWsMem; framecalc using hm_b'
+                          · have hmM_vl := hmM
+                            ra_focus [.values, .level] at hmM_vl
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => rfl
+                              · ftactic => rfl
+                              · ftactic => exact ⟨flM, hflM, hmM⟩
+                      · ftactic => exact ⟨flM, hflM, hmM⟩
+                · cases hs : saved
+                  · have hmM_ar := hmM
+                    ra_focus .arena at hmM_ar
+                    sym => fsteps_nogrp; ftactic => rfl
+                  · have hoi_sb : oi.toNat < vs3.scratch_buf.length :=
+                      Nat.lt_of_lt_of_le hoi_lt (hsaved hs)
+                    have hmM_sb := hmM
+                    ra_focus .scratch_buf at hmM_sb
+                    sym => fsteps_nogrp; ftactic => rfl
+            · ftactic => exact hJm flM mM hflM hmM
+    · ftactic => exact hJm vs3.flags m3 rfl (by cases vs3; exact hm3)
+
 private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap : BitVec 64} {hdr sz nsz : BitVec 32} {taut : Bool}
-    {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
+    {hp p un ucap : BitVec 64} {hdr sz nsz : BitVec 32} {saved taut : Bool}
+    {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3_0 : ArrVals} {R : Mem 64 → Prop} {m3_0 : Mem 64}
     {Js_done : Cont [i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
     (ho : RaOuterPure F0 F_cur h0 h_out vs0 vs_out p.toNat un.toNat)
@@ -211,9 +312,10 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     (hng : arenaClauseGarb vs_out.arena p.toNat = false)
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hbrk : RaLoop2Brk F_cur h_out vs_out vs2 p.toNat sz.toNat taut nsz.toNat)
-    (hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat)
-    (hm3 : RaWsMem F hp h0 h_out h_out vs3 R m3)
+    (hclr_0 : RaClear3Pure h_out vs_out vs2 vs3_0 p.toNat nsz.toNat nsz.toNat)
+    (hm3_0 : RaWsMem F hp h0 h_out h_out vs3_0 R m3_0)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
       SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
@@ -227,8 +329,27 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     (hDone : ∀ un' : BitVec 64, ∀ h5 vs5 m5,
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → Js_done (un', ()) m5) :
-    wp Γ Q X (raGarbBodySub hp h0.arena h0.work_stk1 ucap h0.tarjan_mark un p hdr sz
-      taut nsz (Js_done, ())) m3 := by
+    wp Γ Q X (raGarbBodySub hp h0.arena h0.values h0.flags h0.level h0.cur_vars
+      h0.scratch_buf h0.work_stk1 ucap h0.tarjan_mark un p hdr sz saved taut nsz (Js_done, ()))
+      m3_0 := by
+  have harl3_0 : vs3_0.arena.length = h_out.arena_cap.toNat := hclr_0.len .arena (by decide)
+  have hwf0 := ho.inv.core.witness.arena.refs_wf p.toNat hp_ref
+  have hale_0 := ho.hb.dense.arena_len_le
+  have hsb_len : vs3_0.scratch_buf.length = h_out.scratch_cap.toNat :=
+    hclr_0.len .scratch_buf (by decide)
+  refine wp_join0
+    (fun m3 => ∃ fl', fl'.length = vs3_0.flags.length ∧
+      RaWsMem F hp h0 h_out h_out { vs3_0 with flags := fl' } R m3)
+    (fun _ m3 ⟨fl', hfl'_len, hm3⟩ => ?_)
+    (fun _ hJm => ra_mark_orig_wp ho.fr ho.hb hclr_0.len
+      (by rw [harl3_0, hsz_eq]; have := hwf0.2.2; omega)
+      (fun hs => by rw [hsb_len]; exact hsaved hs) hm3_0
+      (fun fl' m' hfl' hm' => hJm m' ⟨fl', hfl', hm'⟩))
+  rw [Blocks.get_here]
+  let vs3 : ArrVals := { vs3_0 with flags := fl' }
+  have hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat :=
+    ra_clear3_set_flags hclr_0 hfl'_len
+  clear hm3_0 hclr_0
   have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars ho.fr.cfg
   have hac_out : h_out.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap ho.fr.cfg
   have hmx0 : h0.max_vars.toNat < 2 * dimacsBound := hmv_out ▸ ho.hb.dense.max_vars_lt
@@ -476,7 +597,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
 
 private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap np : BitVec 64} {hdr sz nsz : BitVec 32} {taut : Bool}
+    {hp p un ucap np : BitVec 64} {hdr sz nsz : BitVec 32} {saved taut : Bool}
     {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
     {J : Cont [i64, i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
@@ -487,6 +608,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
     (hp2_get : vs_out.arena[p.toNat + 2]? = some sz)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hbrk : RaLoop2Brk F_cur h_out vs_out vs2 p.toNat sz.toNat taut nsz.toNat)
     (hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat)
     (hm3 : RaWsMem F hp h0 h_out h_out vs3 R m3)
@@ -503,8 +625,9 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
     (hNext : ∀ un' : BitVec 64, ∀ h5 vs5 m5,
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → J (un', np, ()) m5) :
-    wp Γ Q X (raPostClearSub hp h0.arena h0.work_stk1 ucap h0.tarjan_mark (J, ()) un p hdr sz
-      np taut nsz) m3 := by
+    wp Γ Q X (raPostClearSub hp h0.arena h0.values h0.flags h0.level h0.cur_vars
+      h0.scratch_buf h0.work_stk1 ucap h0.tarjan_mark (J, ()) un p hdr sz np saved taut nsz)
+      m3 := by
   have hac_out : h_out.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap ho.fr.cfg
   have hac0 : h0.arena_cap.toNat < 2 * dimacsBound := hac_out ▸ ho.hb.dense.arena_cap_lt
   have hale_o := ho.hb.dense.arena_len_le
@@ -522,7 +645,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
     exact hNext un' h5 vs5 md hd5 hmd
   · fjoin0_same
     · rename_i hJdone _
-      exact ra_garb_body hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hbrk hclr hm3 hQ
+      exact ra_garb_body hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hsaved hbrk hclr hm3 hQ
         (fun un' h5 vs5 m5 hd5 hm5 => hJdone (un', ()) m5 ⟨h5, vs5, hd5, hm5⟩)
     · cases ht : taut
       · sym =>
@@ -600,7 +723,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
 /-- Soundness proof for `raRewriteAst`. -/
 public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap np : BitVec 64} {hdr sz : BitVec 32}
+    {hp p un ucap np : BitVec 64} {hdr sz : BitVec 32} {saved : Bool}
     {h0 h_out : FullHdr} {vs0 vs_out : ArrVals} {R : Mem 64 → Prop} {ml : Mem 64}
     {J : Cont [i64, i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
@@ -612,6 +735,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
     (hp2_get : vs_out.arena[p.toNat + 2]? = some sz)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hml_open : RaScanMem0 F hp h0 h_out h_out vs_out R ml)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
@@ -627,7 +751,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → J (un', np, ()) m5) :
     wp Γ Q X (raRewriteAst J hp h0.arena h0.repr h0.lit_mark h0.values
-      h0.work_stk1 h0.tarjan_mark p un ucap hdr sz np) ml := by
+      h0.flags h0.level h0.scratch_buf h0.cur_vars
+      h0.work_stk1 h0.tarjan_mark p un ucap hdr sz np saved) ml := by
   have hml_ws := ra_scanMem0_to_ws ho.fr hml_open; clear hml_open
   have hcv_out : h_out.cur_vars = h0.cur_vars := ho.fr.cur_vars
   have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars ho.fr.cfg
@@ -686,8 +811,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
         · ftactic =>
             have hk3_eq : k3.toNat = nsz.toNat := by have := hc3.k3_le; omega
             rw [hk3_eq] at hc3
-            exact ra_post_clear hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hp2_get hbrk hc3
-              hm3 hQ hNext
+            exact ra_post_clear hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hp2_get hsaved
+              hbrk hc3 hm3 hQ hNext
   · -- Entry of `Js_brk`: Loop 2 (`while (k < sz)`)
     floop_inv (fun (k, nsz, ()) m2 => ∃ vs2,
       RaLoop2Inv F_cur h_out vs_out vs2 p.toNat sz.toNat k.toNat nsz.toNat ∧

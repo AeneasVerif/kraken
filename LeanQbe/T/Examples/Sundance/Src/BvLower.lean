@@ -269,7 +269,8 @@ struct ProbView {
     u32 ar = node_ar(idx);
     if (ar == AR_INLINE1) { return 1u; }
     if (ar == AR_INLINE2) { return 2u; }
-    if (ar == AR_POOLED || ar == AR_SYMAPP) { return node_a1(idx); }
+    if (ar == AR_POOLED)  { return node_a1(idx); }
+    if (ar == AR_SYMAPP)  { return (node_a1(idx) >= 1u) ? (node_a1(idx) - 1u) : 0u; }
     return 0u;
   }
   inline u32 child_at(u32 idx, u32 k) const {
@@ -314,7 +315,7 @@ static inline bool parse_and_validate_prob(const u8 *prob_ptr, u64 prob_len, Pro
   u64 dt_off     = align8_u64(lemma_off + static_cast<u64>(n_lemmas) * 4ULL);
   u64 total      = align8_u64(dt_off + static_cast<u64>(n_dt) * 4ULL);
   if (total > prob_len) { return false; }
-  if (hdr_bytes != 0u && static_cast<u64>(hdr_bytes) != total) { return false; }
+  if (static_cast<u64>(hdr_bytes) != total) { return false; }
   pv.base = prob_ptr;
   pv.len = prob_len;
   pv.n_sorts = n_sorts;
@@ -337,6 +338,8 @@ static inline bool parse_and_validate_prob(const u8 *prob_ptr, u64 prob_len, Pro
     u32 sa = pv.sort_a(s);
     if (pv.sort_self(s) != s || sk > 9u) { return false; }
     if (sk == SORT_BV && (sa == 0u || sa > MAX_BV_WIDTH || pv.sort_b(s) != 0u)) { return false; }
+    if (sk == 4u && (sa >= s || pv.sort_b(s) >= s)) { return false; }
+    if (sk == 6u && (sa >= s || pv.sort_b(s) != 0u)) { return false; }
   }
   for (u32 y = 0u; y < n_syms; y = y + 1u) {
     u64 yoff = sym_off + static_cast<u64>(y) * 16ULL;
@@ -345,16 +348,30 @@ static inline bool parse_and_validate_prob(const u8 *prob_ptr, u64 prob_len, Pro
     }
   }
   for (u32 i = 0u; i < n_nodes; i = i + 1u) {
+    u32 op = pv.node_op(i);
     u32 ar = pv.node_ar(i);
     u32 a0 = pv.node_a0(i);
     u32 a1 = pv.node_a1(i);
     if (pv.node_sort(i) >= n_sorts || ar > AR_SYMAPP) { return false; }
     if (ar == AR_POOLED && static_cast<u64>(a0) + static_cast<u64>(a1) > n_pool) { return false; }
-    if (ar == AR_SYMAPP && static_cast<u64>(a0) + 1ULL + static_cast<u64>(a1) > n_pool) {
+    if (ar == AR_SYMAPP &&
+        (a1 < 1u || static_cast<u64>(a0) + static_cast<u64>(a1) > n_pool ||
+         pv.get_pool(a0) >= n_syms)) {
       return false;
     }
     if (ar == AR_LITERAL && static_cast<u64>(a0) + static_cast<u64>(a1) > n_lit) { return false; }
     if (ar == AR_SYMREF && a0 >= n_syms) { return false; }
+    if (op == NOP_BV_LIT) {
+      if (ar != AR_LITERAL || pv.node_sort_kind(i) != SORT_BV) { return false; }
+      u32 bw = pv.node_bv_width(i);
+      u32 want = static_cast<u32>((static_cast<u64>(bw) + 63ULL) >> 6);
+      if (a1 != want) { return false; }
+      u32 rem = bw & 63u;
+      if (rem != 0u) {
+        u64 top = pv.get_lit(a0 + a1 - 1u);
+        if ((top >> rem) != 0ULL) { return false; }
+      }
+    }
     u32 nc = pv.child_count(i);
     for (u32 k = 0u; k < nc; k = k + 1u) {
       if (pv.child_at(i, k) >= i) { return false; }
@@ -874,6 +891,9 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
     auto hi_opt = read_nonneg_int_u64(ctx.pv, ctx.pv.child_at(tid, 0u));
     auto lo_opt = read_nonneg_int_u64(ctx.pv, ctx.pv.child_at(tid, 1u));
     u32 x_tid = ctx.pv.child_at(tid, 2u);
+    if (ctx.pv.node_sort_kind(x_tid) != SORT_BV) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
     u32 xw = ctx.pv.node_bv_width(x_tid);
     if (!hi_opt.has_value() || !lo_opt.has_value()) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
@@ -888,34 +908,50 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
   if ((op == NOP_BVZEROEXT || op == NOP_BVSIGNEXT) && nc == 2u) {
     auto k_opt = read_nonneg_int_u64(ctx.pv, ctx.pv.child_at(tid, 0u));
     u32 x_tid = ctx.pv.child_at(tid, 1u);
-    u32 xw = ctx.pv.node_bv_width(x_tid);
-    if (!k_opt.has_value() ||
-        static_cast<u64>(xw) + k_opt.value_unchecked() != static_cast<u64>(w)) {
+    if (ctx.pv.node_sort_kind(x_tid) != SORT_BV) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
     }
-    u32 k = static_cast<u32>(k_opt.value_unchecked());
+    u32 xw = ctx.pv.node_bv_width(x_tid);
+    if (!k_opt.has_value()) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
+    u64 k64 = k_opt.value_unchecked();
+    if (k64 > static_cast<u64>(w) ||
+        static_cast<u64>(xw) + k64 != static_cast<u64>(w)) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
+    u32 k = static_cast<u32>(k64);
     if (op == NOP_BVZEROEXT) { return ctx.mk_zero_ext(xw, k, ctx.val_map[x_tid]); }
     return ctx.mk_sign_ext(xw, k, ctx.val_map[x_tid]);
   }
   if (op == NOP_BVREPEAT && nc == 2u) {
     auto k_opt = read_nonneg_int_u64(ctx.pv, ctx.pv.child_at(tid, 0u));
     u32 x_tid = ctx.pv.child_at(tid, 1u);
-    u32 xw = ctx.pv.node_bv_width(x_tid);
-    if (!k_opt.has_value() || k_opt.value_unchecked() == 0ULL ||
-        static_cast<u64>(xw) * k_opt.value_unchecked() != static_cast<u64>(w)) {
+    if (ctx.pv.node_sort_kind(x_tid) != SORT_BV) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
     }
-    u32 k = static_cast<u32>(k_opt.value_unchecked());
+    u32 xw = ctx.pv.node_bv_width(x_tid);
+    if (!k_opt.has_value() || xw == 0u) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
+    u64 k64 = k_opt.value_unchecked();
+    if (k64 == 0ULL || k64 > static_cast<u64>(w) ||
+        static_cast<u64>(xw) * k64 != static_cast<u64>(w)) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
+    u32 k = static_cast<u32>(k64);
     if (k == 1u) { return expected<u32, BvLowerErr>::ok(ctx.val_map[x_tid]); }
     return ctx.emit_node(BB_OP_REPLICATE, w, ctx.val_map[x_tid], k, 0u);
   }
   if ((op == NOP_BVROTL || op == NOP_BVROTR) && nc == 2u) {
     u32 k_tid = ctx.pv.child_at(tid, 0u);
-    if (ctx.pv.node_op(k_tid) != NOP_INT_POS || ctx.pv.node_ar(k_tid) != AR_LITERAL) {
+    u32 x_tid = ctx.pv.child_at(tid, 1u);
+    if (ctx.pv.node_op(k_tid) != NOP_INT_POS || ctx.pv.node_ar(k_tid) != AR_LITERAL ||
+        ctx.pv.node_sort_kind(x_tid) != SORT_BV || ctx.pv.node_bv_width(x_tid) != w) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
     }
     u32 rem = mod_int_lit_by_u32(ctx.pv, k_tid, w);
-    u32 x_node = ctx.val_map[ctx.pv.child_at(tid, 1u)];
+    u32 x_node = ctx.val_map[x_tid];
     if (rem == 0u) { return expected<u32, BvLowerErr>::ok(x_node); }
     u32 bb_op = (op == NOP_BVROTL) ? BB_OP_ROTL : BB_OP_ROTR;
     return ctx.emit_node(bb_op, w, x_node, rem, 0u);

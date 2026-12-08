@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -23,14 +21,14 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero hub imports, zero `public sec
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
@@ -102,10 +100,8 @@ public theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     (ha : a.val = base + BitVec.setWidth 64 i * 8)
     (hi : i.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
     (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i64 a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (8 * i.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm i.toNat 8]
-  exact FC.Head.head_wp_load ha' (loadVal_array64 hi hm) hk
+  cases a <;> simp only [Arg.val] at ha <;> subst ha <;>
+    (sym => fstep; ftactic => simpa using hk)
 
 public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64} {k : Expr Val Cont rs}
@@ -114,10 +110,8 @@ public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
     (hi : idx.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
     (hk : ∀ m', (array64 base (xs.set idx.toNat val) ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (.store v a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
+  cases v <;> cases a <;> simp only [Arg.val] at hv ha <;> subst hv ha <;>
+    (sym => fstep; ftactic => exact hk _ (by framecalc))
 
 public theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     (List.range (a + b)).map f =
@@ -548,7 +542,7 @@ public theorem ins_e_val {qn i2 : BitVec 32} (hi2_lt : i2.toNat < qn.toNat)
     (hi2p16 : i2.toNat + 16 < 2 ^ 32) :
     (if (qn - i2) < 16#32 then qn else i2 + 16#32).toNat =
       min (i2.toNat + 16) qn.toNat := by
-  have hsub : (qn - i2).toNat = qn.toNat - i2.toNat := by c0_bv_omega [hi2_lt]
+  have hsub : (qn - i2).toNat = qn.toNat - i2.toNat := by wnf_omega
   have hadd : (i2 + 16#32).toNat = i2.toNat + 16 := by
     rw [BitVec.toNat_add, show (16#32 : BitVec 32).toNat = 16 from rfl, Nat.mod_eq_of_lt hi2p16]
   by_cases h : (qn - i2) < 16#32
@@ -564,9 +558,7 @@ public theorem merge_w_loop_bounds {qn : BitVec 32} {w : BitVec 64}
     2 * w.toNat < 2 ^ 64 ∧ (w <<< 1#64).toNat = 2 * w.toNat ∧
       (w <<< 1#64).toNat ≤ 2 * max 16 qn.toNat := by
   have hlt : 2 * w.toNat < 2 ^ 64 := by omega
-  have h1 : (w <<< 1#64).toNat = 2 * w.toNat := by
-    rw [bv_c0_toNat_shiftLeft_bv, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.pow_one, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+  have h1 : (w <<< 1#64).toNat = 2 * w.toNat := by wnf_omega
   exact ⟨hlt, h1, by omega⟩
 
 public theorem merge_slice_bounds {qn : BitVec 32} {lo w : BitVec 64}

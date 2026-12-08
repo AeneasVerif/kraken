@@ -5,14 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
-public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ProofKit
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -25,24 +20,26 @@ Pure definitions and lemmas supporting `ar_build_R_wp`:
 - Flip counting (`flipCond`, `flipCount`) and Pass 1 `bt` / `bw` overflow bounds
 - Deduplicating push (`dedupPush`) and sign-alternating subset expansion (`expandStep`,
   `expandSum`, `expandSum_eq`)
-- Complemented-rule evaluation (`rules_flipped_eval`), Pass 4 `CombineRInv`, `rMem` focus
-  lemmas, and `u32`/`u64` bit bridges.
+- Complemented-rule evaluation (`rules_flipped_eval`), `rMem` / `buildRPass2Ro` helpers, and
+  `u32`/`u64` bit bridges.
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 /-! ## 1. `rsMem` & Prefix Congruence Helpers -/
 
@@ -154,21 +151,6 @@ public theorem monoTotalWords_congr_prefix
         ((rsPool.getD mOff 0#32).toNat + 1))
     0
 
-/-- Loop invariant for Pass 4 deduplicating/combining sorted `ix[0..n)` into `(rm2, rl2, rh2)`. -/
-@[expose] public def CombineRInv (nOut : Nat) (σ : Nat → Bool) (rpool rm : List (BitVec 32))
-    (rl rh : List (BitVec 64)) (aArr : List (BitVec 32)) (n rcap : Nat)
-    (rm2Ptr rl2Ptr rh2Ptr : BitVec 64) (Rcmb : Mem 64 → Prop) (k2 i : Nat) (mC : Mem 64) :
-    Prop :=
-  ∃ (rm2C : List (BitVec 32)) (rl2C rh2C : List (BitVec 64)),
-    rcap ≤ rm2C.length ∧ rcap ≤ rl2C.length ∧ rcap ≤ rh2C.length ∧
-    k2 ≤ i ∧ i ≤ n ∧
-    (∀ p < k2, ∃ idx < n, rm2C.getD p 0#32 = rm.getD idx 0#32) ∧
-    polyEval nOut σ rpool rm2C rl2C rh2C k2 +
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr i (n - i) =
-      polyEval nOut σ rpool rm rl rh n ∧
-    (array (t := i32) rm2Ptr rm2C ⋆ array64 rl2Ptr rl2C ⋆
-      array64 rh2Ptr rh2C ⋆ Rcmb) mC
-
 public theorem SymsBound.congr_prefix {pool1 pool2 mOff1 mOff2 : List (BitVec 32)}
     {bdPool n bd : Nat}
     (hSb : SymsBound pool1 mOff1 n bd)
@@ -189,11 +171,6 @@ public theorem SymsBound.congr_prefix {pool1 pool2 mOff1 mOff2 : List (BitVec 32
     rw [hP _ (by omega)]
   rw [hsy] at hx
   exact hSb i hi x hx
-
-public theorem SymsBound.mono_range {pool mOff : List (BitVec 32)} {n bd off cnt : Nat}
-    (hSb : SymsBound pool mOff n bd) (hbd : off + cnt ≤ n) :
-    ∀ i < cnt, ∀ x ∈ symListAt pool (mOff.getD (off + i) 0#32).toNat, x / 2 < bd :=
-  fun i hi => hSb (off + i) (by omega)
 
 private theorem foldl_flipCount_init (flippedArr : List (BitVec 8)) (xs : List Nat) (init : Nat) :
     xs.foldl (fun f x => if flipCond flippedArr x then f + 1 else f) init =
@@ -497,64 +474,6 @@ public theorem ruleBw8_succ (flippedArr : List (BitVec 8)) (rsPool rsM : List (B
           ((rsPool.getD (rsM.getD (off + cnt) 0#32).toNat 0#32).toNat + 1) := by
   simp only [ruleBw8, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-public theorem monoTotalWords_range_le (pool tm : List (BitVec 32)) (off cnt n : Nat)
-    (hle : off + cnt ≤ n) :
-    (List.range cnt).foldl
-      (fun acc i => acc + ((pool.getD (tm.getD (off + i) 0#32).toNat 0#32).toNat + 1)) 0 ≤
-      monoTotalWords pool tm n := by
-  have hpref : ∀ a b : Nat, a ≤ b → monoTotalWords pool tm a ≤ monoTotalWords pool tm b := by
-    intro a b hab
-    induction hab with
-    | refl => exact le_refl _
-    | step _ ih => rw [monoTotalWords_succ]; omega
-  have hsub : (List.range cnt).foldl
-      (fun acc i => acc + ((pool.getD (tm.getD (off + i) 0#32).toNat 0#32).toNat + 1)) 0 ≤
-      monoTotalWords pool tm (off + cnt) := by
-    induction cnt with
-    | zero => simp [monoTotalWords]
-    | succ cnt ih =>
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-        show off + (cnt + 1) = (off + cnt) + 1 by omega, monoTotalWords_succ]
-      have := ih (by omega)
-      omega
-  exact Nat.le_trans hsub (hpref _ _ hle)
-
-public theorem ruleBt8_le (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
-    (off cnt : Nat) (hF : ∀ i < cnt, flipCount flippedArr
-      (symListAt rsPool (rsM.getD (off + i) 0#32).toNat) ≤ arRMaxF) :
-    ruleBt8 flippedArr rsPool rsM off cnt ≤ cnt * 2 ^ arRMaxF := by
-  induction cnt with
-  | zero => simp [ruleBt8]
-  | succ cnt ih =>
-    rw [ruleBt8_succ, Nat.succ_mul]
-    have h1 := ih (fun i hi => hF i (Nat.lt_succ_of_lt hi))
-    have h2 : 2 ^ flipCount flippedArr
-        (symListAt rsPool (rsM.getD (off + cnt) 0#32).toNat) ≤ 2 ^ arRMaxF :=
-      Nat.pow_le_pow_right (by decide) (hF cnt (Nat.lt_succ_self cnt))
-    omega
-
-public theorem ruleBw8_le (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
-    (off cnt : Nat) (hF : ∀ i < cnt, flipCount flippedArr
-      (symListAt rsPool (rsM.getD (off + i) 0#32).toNat) ≤ arRMaxF) :
-    ruleBw8 flippedArr rsPool rsM off cnt ≤
-      2 ^ arRMaxF * (List.range cnt).foldl
-        (fun acc i => acc + ((rsPool.getD (rsM.getD (off + i) 0#32).toNat 0#32).toNat + 1)) 0 := by
-  induction cnt with
-  | zero => simp [ruleBw8]
-  | succ cnt ih =>
-    rw [ruleBw8_succ, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    have h1 := ih (fun i hi => hF i (Nat.lt_succ_of_lt hi))
-    have h2 : 2 ^ flipCount flippedArr
-        (symListAt rsPool (rsM.getD (off + cnt) 0#32).toNat) ≤ 2 ^ arRMaxF :=
-      Nat.pow_le_pow_right (by decide) (hF cnt (Nat.lt_succ_self cnt))
-    have h3 : 2 ^ flipCount flippedArr (symListAt rsPool (rsM.getD (off + cnt) 0#32).toNat) *
-          ((rsPool.getD (rsM.getD (off + cnt) 0#32).toNat 0#32).toNat + 1) ≤
-        2 ^ arRMaxF * ((rsPool.getD (rsM.getD (off + cnt) 0#32).toNat 0#32).toNat + 1) :=
-      Nat.mul_le_mul_right _ h2
-    have hsum := Nat.add_le_add h1 h3
-    rw [← Nat.mul_add] at hsum
-    simpa only [Nat.add_assoc] using hsum
-
 public theorem rules_flipped_eval (nOut v : Nat) (σ : Nat → Bool)
     (rsPool rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (off cnt : Nat)
     (fv_b : Bool) (hσ : σ (2 * v + 1) = !(σ (2 * v)))
@@ -593,6 +512,8 @@ public theorem rMem_unfold (s : ArCtxState) (rm : List (BitVec 32))
   array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
   u32PadTail s.rpool rpoolLen ⋆ R
 
+fc_unfold buildRPass2Ro
+
 public theorem buildR_pass2_pack {cx : BitVec 64} {s : ArCtxState}
     {ruleOff ruleN rsM : List (BitVec 32)} {rsL rsH : List (BitVec 64)}
     {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
@@ -609,71 +530,6 @@ public theorem buildR_pass2_pack {cx : BitVec 64} {s : ArCtxState}
   dsimp only [buildRPass2Ro]
   ac_rfl
 
-public theorem buildRPass2Ro_flipped {s : ArCtxState} {ruleOff ruleN rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
-    {rmLen rpoolLen : Nat} {rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    ∃ rest, buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-      rm2 rl2 rh2 R = (array (t := i8) s.flipped flippedArr ⋆ rest) :=
-  ⟨array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
-    array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
-    array (t := i32) s.rs_pool rsPool ⋆ u32PadTail s.rs_m rsM.length ⋆
-    u32PadTail s.rs_pool rsPool.length ⋆ array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-    array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
-    u32PadTail s.rpool rpoolLen ⋆ R, by dsimp only [buildRPass2Ro]; ac_rfl⟩
-
-public theorem buildRPass2Ro_rsM {s : ArCtxState} {ruleOff ruleN rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
-    {rmLen rpoolLen : Nat} {rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    ∃ rest, buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-      rm2 rl2 rh2 R = (array (t := i32) s.rs_m rsM ⋆ rest) :=
-  ⟨array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
-    array (t := i8) s.flipped flippedArr ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
-    array (t := i32) s.rs_pool rsPool ⋆ u32PadTail s.rs_m rsM.length ⋆
-    u32PadTail s.rs_pool rsPool.length ⋆ array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-    array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
-    u32PadTail s.rpool rpoolLen ⋆ R, by dsimp only [buildRPass2Ro]; ac_rfl⟩
-
-public theorem buildRPass2Ro_rsL {s : ArCtxState} {ruleOff ruleN rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
-    {rmLen rpoolLen : Nat} {rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    ∃ rest, buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-      rm2 rl2 rh2 R = (array64 s.rs_l rsL ⋆ rest) :=
-  ⟨array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
-    array (t := i8) s.flipped flippedArr ⋆ array (t := i32) s.rs_m rsM ⋆ array64 s.rs_h rsH ⋆
-    array (t := i32) s.rs_pool rsPool ⋆ u32PadTail s.rs_m rsM.length ⋆
-    u32PadTail s.rs_pool rsPool.length ⋆ array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-    array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
-    u32PadTail s.rpool rpoolLen ⋆ R, by dsimp only [buildRPass2Ro]; ac_rfl⟩
-
-public theorem buildRPass2Ro_rsH {s : ArCtxState} {ruleOff ruleN rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
-    {rmLen rpoolLen : Nat} {rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    ∃ rest, buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-      rm2 rl2 rh2 R = (array64 s.rs_h rsH ⋆ rest) :=
-  ⟨array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
-    array (t := i8) s.flipped flippedArr ⋆ array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆
-    array (t := i32) s.rs_pool rsPool ⋆ u32PadTail s.rs_m rsM.length ⋆
-    u32PadTail s.rs_pool rsPool.length ⋆ array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-    array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
-    u32PadTail s.rpool rpoolLen ⋆ R, by dsimp only [buildRPass2Ro]; ac_rfl⟩
-
-public theorem buildRPass2Ro_rsPool {s : ArCtxState} {ruleOff ruleN rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)} {flippedArr : List (BitVec 8)}
-    {rmLen rpoolLen : Nat} {rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    ∃ rest, buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-      rm2 rl2 rh2 R = (array (t := i32) s.rs_pool rsPool ⋆ rest) :=
-  ⟨array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
-    array (t := i8) s.flipped flippedArr ⋆ array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆
-    array64 s.rs_h rsH ⋆ u32PadTail s.rs_m rsM.length ⋆
-    u32PadTail s.rs_pool rsPool.length ⋆ array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-    array64 s.rh2 rh2 ⋆ u32PadTail s.rm rmLen ⋆ u32PadTail s.rm2 rm2.length ⋆
-    u32PadTail s.rpool rpoolLen ⋆ R, by dsimp only [buildRPass2Ro]; ac_rfl⟩
-
 public theorem bv32_and1_eq_zero_iff (x : BitVec 32) :
     (x &&& 1#32 = 0#32) ↔ x.toNat % 2 = 0 := by
   rw [← BitVec.toNat_inj, BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
@@ -681,21 +537,6 @@ public theorem bv32_and1_eq_zero_iff (x : BitVec 32) :
 
 public theorem bv32_shr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
   simp [Nat.shiftRight_eq_div_pow]
-
-public theorem bv64_shl1_toNat (f : BitVec 32) (hf : f.toNat < 64) :
-    (1#64 <<< f.setWidth 64).toNat = 2 ^ f.toNat := by
-  have hf64 : (f.setWidth 64).toNat = f.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have hpow : 2 ^ f.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hf
-  rw [bv_c0_toNat_shiftLeft_bv, hf64, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.one_mul, Nat.mod_eq_of_lt hpow]
-
-public theorem bv64_shr_and1_toNat (S : BitVec 64) (fi : BitVec 32) (hfi : fi.toNat < 64) :
-    ((S >>> fi.setWidth 64) &&& 1#64).toNat = (S.toNat / 2 ^ fi.toNat) % 2 := by
-  have hfi64 : (fi.setWidth 64).toNat = fi.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_and, bv_c0_toNat_ushiftRight_bv, hfi64,
-    show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
 
 public theorem bv64_one_and_mlo {nOut : Nat} {mlo mhi : BitVec 64} (hm : MasksOk nOut mlo mhi) :
     (1#64 &&& mlo) = 1#64 := by
@@ -715,15 +556,7 @@ public theorem bv64_one_and_mlo {nOut : Nat} {mlo mhi : BitVec 64} (hm : MasksOk
   generalize 2 ^ (min nOut 64 - 1) = pow at hpos ⊢
   omega
 
-public theorem bv32_xor1_toNat (p : Nat) :
-    (BitVec.ofNat 32 p ^^^ 1#32).toNat = (p % 2 ^ 32) ^^^ 1 := by
-  rw [BitVec.toNat_xor, BitVec.toNat_ofNat, show (1#32 : BitVec 32).toNat = 1 from rfl]
-
-public theorem bv32_xor1_small (p : Nat) (hp : p < 2) :
-    (BitVec.ofNat 32 p ^^^ 1#32).toNat = p ^^^ 1 := by
-  rw [bv32_xor1_toNat, Nat.mod_eq_of_lt (by omega)]
-
-public theorem loadVal_arr8_idx {a base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32}
+private theorem loadVal_arr8_idx {a base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64}
     (ha : a = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
     (hm : (array (t := i8) base xs ⋆ R) m) :
@@ -742,19 +575,6 @@ public theorem wp_load_arr8_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i8 a k) m :=
   FC.Head.head_wp_load rfl (loadVal_arr8_idx ha hi hm) hk
 
-public theorem wp_store_arr64_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64}
-    {k : Expr Val Cont rs} {base : BitVec 64} {xs : List (BitVec 64)} {idx : BitVec 64}
-    {R : Mem 64 → Prop}
-    (hv : v.val = val) (ha : a.val = base + idx * 8)
-    (hi : idx.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (hk : ∀ m', (array64 base (xs.set idx.toNat val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
-
 private theorem arr32_add_idx_addr (base off64 : BitVec 64) (idx : BitVec 32) :
     base + off64 * 4 + BitVec.setWidth 64 idx * 4 =
       base + BitVec.ofNat 64 (4 * (off64.toNat + idx.toNat)) := by
@@ -769,30 +589,6 @@ public theorem wp_load_arr32_add {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     (hk : wp Γ Q X (k (xs[off64.toNat + idx.toNat])) m) : wp Γ Q X (.load i32 a k) m := by
   rw [arr32_add_idx_addr] at ha
   exact FC.Head.head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
-
-public theorem wp_store_arr32_add {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
-    {k : Expr Val Cont rs} {base off64 : BitVec 64} {xs : List (BitVec 32)} {idx : BitVec 32}
-    {R : Mem 64 → Prop}
-    (hv : v.val = val) (ha : a.val = base + off64 * 4 + BitVec.setWidth 64 idx * 4)
-    (hi : off64.toNat + idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : ∀ m', (array (t := i32) base (xs.set (off64.toNat + idx.toNat) val) ⋆ R) m' →
-      wp Γ Q X k m') : wp Γ Q X (.store v a k) m := by
-  rw [arr32_add_idx_addr] at ha
-  exact FC.Head.head_wp_store hv ha (store_array (t := i32) val (by decide) hi hm) hk
-
-public theorem wp_store_arr32_add0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
-    {k : Expr Val Cont rs} {base off64 : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64 → Prop}
-    (hv : v.val = val) (ha : a.val = base + off64 * 4 + BitVec.signExtend 64 0#32 * 4)
-    (hi : off64.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
-    (hk : ∀ m', (array (t := i32) base (xs.set off64.toNat val) ⋆ R) m' →
-      wp Γ Q X k m') : wp Γ Q X (.store v a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (4 * off64.toNat) := by
-    have hz : BitVec.signExtend 64 0#32 = 0#64 := by decide
-    rw [ha, hz, BitVec.zero_mul, BitVec.add_zero]
-    congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm off64.toNat 4]
-  exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
 /-! ## 4. Pass 2 Slice / Sortedness & Pass 4 `CombineRInv` Lemmas -/
 
@@ -1097,99 +893,5 @@ public theorem symListAt_take_succ {pool : List (BitVec 32)} {off j : Nat}
   congr 2
   simp only [symListAt, List.getElem_map, List.getElem_range]
   congr 2; omega
-
-public theorem CombineRInv.start {nOut : Nat} {σ : Nat → Bool} {rpool rm : List (BitVec 32)}
-    {rl rh : List (BitVec 64)} {aArr rm2 : List (BitVec 32)} {rl2 rh2 : List (BitVec 64)}
-    {n rcap : Nat} {rm2Ptr rl2Ptr rh2Ptr : BitVec 64} {Rcmb : Mem 64 → Prop} {m : Mem 64}
-    (hrm2 : rcap ≤ rm2.length) (hrl2 : rcap ≤ rl2.length) (hrh2 : rcap ≤ rh2.length)
-    (hperm : PermN aArr n)
-    (hm : (array (t := i32) rm2Ptr rm2 ⋆ array64 rl2Ptr rl2 ⋆
-      array64 rh2Ptr rh2 ⋆ Rcmb) m) :
-    CombineRInv nOut σ rpool rm rl rh aArr n rcap rm2Ptr rl2Ptr rh2Ptr Rcmb 0 0 m :=
-  ⟨rm2, rl2, rh2, hrm2, hrl2, hrh2, Nat.zero_le _, Nat.zero_le _, fun _ hp => by omega,
-    (by
-      have h1 : polyEvalIdxOf nOut σ rpool rm rl rh aArr 0 n =
-          ((List.range n).map (fun k => (aArr.getD k 0#32).toNat)).foldl
-            (fun acc idx => acc + termEval nOut σ rpool rm rl rh idx) 0#nOut := by
-        simp [polyEvalIdxOf, List.foldl_map]
-      have h2 : polyEval nOut σ rpool rm rl rh n =
-          (List.range n).foldl
-            (fun acc idx => acc + termEval nOut σ rpool rm rl rh idx) 0#nOut := by
-        simp [polyEval, polyEvalRange]
-      simp only [polyEval_zero, Nat.sub_zero, BitVec.zero_add]
-      rw [h1, h2]; exact foldl_add_perm _ hperm), hm⟩
-
-public theorem CombineRInv.step_drop {nOut : Nat} {σ : Nat → Bool} {rpool rm : List (BitVec 32)}
-    {rl rh : List (BitVec 64)} {aArr : List (BitVec 32)} {n rcap k2 i j : Nat}
-    {rm2Ptr rl2Ptr rh2Ptr : BitVec 64} {Rcmb : Mem 64 → Prop} {m : Mem 64}
-    {h0 : BitVec 32} {l h : BitVec 64}
-    (hinv : CombineRInv nOut σ rpool rm rl rh aArr n rcap rm2Ptr rl2Ptr rh2Ptr Rcmb k2 i m)
-    (hij : i + 1 ≤ j) (hjn : j ≤ n)
-    (hl0 : l = 0#64) (hh_0 : h = 0#64)
-    (hjSum : (if monoValL σ (symListAt rpool (rm.getD h0.toNat 0#32).toNat)
-        then coeff128 nOut l h else 0#nOut) +
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr j (n - j) =
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr i (n - i)) :
-    CombineRInv nOut σ rpool rm rl rh aArr n rcap rm2Ptr rl2Ptr rh2Ptr Rcmb k2 j m := by
-  obtain ⟨rm2C, rl2C, rh2C, hrm2, hrl2, hrh2, hk2i, hin, hpref, hev, hm⟩ := hinv
-  have hzero : (if monoValL σ (symListAt rpool (rm.getD h0.toNat 0#32).toNat)
-      then coeff128 nOut l h else 0#nOut) = 0#nOut := by
-    subst hl0; subst hh_0; simp [coeff128]
-  rw [hzero, BitVec.zero_add] at hjSum
-  exact ⟨rm2C, rl2C, rh2C, hrm2, hrl2, hrh2, by omega, hjn, hpref,
-    by rw [hjSum]; exact hev, hm⟩
-
-public theorem CombineRInv.step_emit {nOut : Nat} {σ : Nat → Bool} {rpool rm : List (BitVec 32)}
-    {rl rh : List (BitVec 64)} {aArr : List (BitVec 32)} {n rcap k2 i j : Nat}
-    {rm2Ptr rl2Ptr rh2Ptr : BitVec 64} {Rcmb : Mem 64 → Prop} {m' : Mem 64}
-    {h0 : BitVec 32} {l h : BitVec 64}
-    {rm2C : List (BitVec 32)} {rl2C rh2C : List (BitVec 64)}
-    (hrm2 : rcap ≤ rm2C.length) (hrl2 : rcap ≤ rl2C.length) (hrh2 : rcap ≤ rh2C.length)
-    (hk2i : k2 ≤ i) (hin : i < n) (hn_rcap : n ≤ rcap)
-    (hh0_lt : h0.toNat < n)
-    (hpref : ∀ p < k2, ∃ idx < n, rm2C.getD p 0#32 = rm.getD idx 0#32)
-    (hev : polyEval nOut σ rpool rm2C rl2C rh2C k2 +
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr i (n - i) =
-      polyEval nOut σ rpool rm rl rh n)
-    (hij : i + 1 ≤ j) (hjn : j ≤ n)
-    (hjSum : (if monoValL σ (symListAt rpool (rm.getD h0.toNat 0#32).toNat)
-        then coeff128 nOut l h else 0#nOut) +
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr j (n - j) =
-      polyEvalIdxOf nOut σ rpool rm rl rh aArr i (n - i))
-    (hstore : (array (t := i32) rm2Ptr (rm2C.set k2 (rm.getD h0.toNat 0#32)) ⋆
-      array64 rl2Ptr (rl2C.set k2 l) ⋆ array64 rh2Ptr (rh2C.set k2 h) ⋆ Rcmb) m') :
-    CombineRInv nOut σ rpool rm rl rh aArr n rcap rm2Ptr rl2Ptr rh2Ptr Rcmb (k2 + 1) j m' := by
-  have hk2_rm2 : k2 < rm2C.length := by omega
-  have hk2_rl2 : k2 < rl2C.length := by omega
-  have hk2_rh2 : k2 < rh2C.length := by omega
-  let rm2' := rm2C.set k2 (rm.getD h0.toNat 0#32)
-  let rl2' := rl2C.set k2 l
-  let rh2' := rh2C.set k2 h
-  have hkeep : ∀ t ≤ k2, polyEval nOut σ rpool rm2' rl2' rh2' t =
-      polyEval nOut σ rpool rm2C rl2C rh2C t := by
-    intro t ht
-    induction t with
-    | zero => rfl
-    | succ t ih =>
-      have hne : t ≠ k2 := by omega
-      rw [polyEval_succ, polyEval_succ, ih (by omega)]
-      congr 1
-      simp only [termEval, rm2', rl2', rh2', getD_set_eq _ 0#32 _ hk2_rm2,
-        getD_set_eq _ 0#64 _ hk2_rl2, getD_set_eq _ 0#64 _ hk2_rh2, ite_eq_right hne]
-  have hterm : termEval nOut σ rpool rm2' rl2' rh2' k2 =
-      (if monoValL σ (symListAt rpool (rm.getD h0.toNat 0#32).toNat)
-        then coeff128 nOut l h else 0#nOut) := by
-    simp only [termEval, rm2', rl2', rh2', getD_set_eq _ 0#32 _ hk2_rm2,
-      getD_set_eq _ 0#64 _ hk2_rl2, getD_set_eq _ 0#64 _ hk2_rh2, ↓reduceIte]
-  refine ⟨rm2', rl2', rh2', by simpa [rm2'], by simpa [rl2'], by simpa [rh2'], by omega, hjn,
-    fun p hp => ?_, ?_, hstore⟩
-  · by_cases hpk : p = k2
-    · subst hpk
-      exact ⟨h0.toNat, hh0_lt, by simp only [rm2', getD_set_eq _ 0#32 _ hk2_rm2, ↓reduceIte]⟩
-    · obtain ⟨idx, hidx, hEq⟩ := hpref p (by omega)
-      exact ⟨idx, hidx, by
-        simp only [rm2', getD_set_eq _ 0#32 _ hk2_rm2, ite_eq_right hpk, hEq]⟩
-  · rw [polyEval_succ, hkeep k2 (le_refl _), hterm, BitVec.add_assoc, hjSum]
-    exact hev
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

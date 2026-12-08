@@ -567,8 +567,6 @@ private def mkHarnessC (fe52Text fe44Text : ByteArray)
   "  fiat_timer_close(&timer);\n" ++
   "  return 0;\n}\n"
 
-open LeanQbeTest.T.Common.StrUtil (runCmdIO)
-
 private def pickCC : IO String := do
   let envCc ← IO.getEnv "CC"
   let cands := match envCc with
@@ -583,6 +581,8 @@ private def pickCC : IO String := do
   throw <| IO.userError "no C compiler found"
 
 end
+
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 #eval show IO Unit from do
   let x64_52 := LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe52.fe52CodeImage

@@ -221,20 +221,22 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hm := hs.mem
   refine wp_call_of_spec _ _ (hRec _ m _ X ?_)
   dsimp only [forwardReconnectIrredundantSpecWith, vals, Arg.val]
-  refine ⟨h, F_cur, vs.values, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, _,
+  refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, _,
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hlens .values (by decide),
-     hlens .arena (by decide), hlens .watch_vec (by decide), hlens .watch_stk (by decide),
-     hlens .wsort (by decide), hdm⟩,
+     hlens .flags (by decide), hlens .arena (by decide), hlens .watch_vec (by decide),
+     hlens .watch_stk (by decide), hlens .wsort (by decide), hdm⟩,
     hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, by framecalc using hm, ?_⟩
-  intro oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
+  intro oom' wl' wu' ag' ni' nr' fl' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs'
+    hsrch' hm'
   let h' := (((((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag').set_num_irred
     ni').set_num_redundant nr'
-  let vs' := { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  let vs' :=
+    { vs with flags := fl', arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   have hlen' : ArrLensOk h' forwardSubArrs vs' :=
-    arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .arena ar' hrok'.ar_len)
-      .watch_vec wvec' hrok'.wvec_len) .watch_stk wstk' hrok'.wstk_len)
-      .wsort wsort' hrok'.wsort_len
+    arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .flags fl'
+      hrok'.fl_len) .arena ar' hrok'.ar_len) .watch_vec wvec' hrok'.wvec_len)
+      .watch_stk wstk' hrok'.wstk_len) .wsort wsort' hrok'.wsort_len
   exact hK h' vs' m'
     ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
@@ -246,7 +248,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
        hsrch',
      hs.lm, hnd', hrefs'.trans hs.refs, hs.gu23,
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-        fcarve [.values, .arena, .watch_vec, .watch_stk, .wsort]
+        fcarve [.values, .flags, .arena, .watch_vec, .watch_stk, .wsort]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
         framecalc using hm'⟩ rfl
 

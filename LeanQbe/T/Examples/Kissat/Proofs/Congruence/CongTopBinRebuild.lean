@@ -1117,13 +1117,14 @@ private theorem cg_post_restore_wp (Γ : Env)
                                   cg_watchHdrBounds_of_denseHdr hst.core.bounds,
                                   (fun _ ha => hst.arr_lens _ (hsub_fl _ ha)),
                                   hst.core.witness.watches, ?_,
-                                  fun wv' ws' wso' wl' wu' nb' mf hwb' hlen' hbo' hmf => ?_⟩
+                                  fun fl' wv' ws' wso' wl' wu' nb' mf hwb' hlen' hbo' hmf => ?_⟩
                                 · refine sep_cast
                                     (P := Eq (h.At hp) ⋆ ArrSet h congAllArrs vs ⋆ R) hm ?_
                                   rw [cg_carve_flushBins]; ac_rfl
                                 let hf := collectFlushHdr h wl' wu' nb'
-                                let vs_fb := ((vs.set .watch_vec wv').set .watch_stk ws').set
-                                  .wsort wso'
+                                let vs_fb :=
+                                  (((vs.set .flags fl').set .watch_vec wv').set .watch_stk ws').set
+                                    .wsort wso'
                                 let vsf := cgOverlay collectFlushArrs vs_fb vs
                                 have hstf := cg_coreState_of_flushBins hst hwb' hlen' hbo'
                                 have hlmf : CongLitMarksClear hf.max_vars.toNat vsf.lit_mark := by

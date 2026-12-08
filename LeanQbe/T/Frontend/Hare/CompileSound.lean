@@ -562,7 +562,23 @@ private theorem module_wp_exists_with {exports : List FnSig} :
       let sym := freshSym seen name
       let ⟨Fs, hFs⟩ := module_wp_exists_with (hk F sym trivial) (sym :: seen) hrest
       ⟨⟨sym, _, _, F⟩ :: Fs, F, rfl, hF, hFs⟩
+  | _, _, .letMutRec _ _ _, _, _, hw => False.elim hw
   | _, _, .export_ _, _, _, hw => ⟨[], hw⟩
+
+private theorem module_wpWith_acyclic {exports : List FnSig} :
+    ∀ {m₁ : Module Val Label FnSpec exports}
+      {m₂ : Module (fun _ => Unit) (fun _ => Unit) HFn exports},
+      Module.Sim (L₁ := Label) (L₂ := fun _ => Unit) (fun _ _ _ => True) (fun _ _ _ _ => True)
+        m₁ m₂ →
+      ∀ (Fs : List AnyHareSpec) (seen : List Sym)
+        {specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) exports},
+        Module.WpWith Fs seen m₁ specs → m₂.IsAcyclic
+  | _, _, .letFn _ _ hk, _ :: Fs', _, _, ⟨F, _, _, hw'⟩ => fun f =>
+      module_wpWith_acyclic (hk F f trivial) Fs' _ hw'
+  | _, _, .letFn _ _ _, [], _, _, hw => False.elim hw
+  | _, _, .letMutRec _ _ _, [], _, _, hw => False.elim hw
+  | _, _, .letMutRec _ _ _, _ :: _, _, _, hw => False.elim hw
+  | _, _, .export_ _, _, _, _, _ => trivial
 
 private theorem envOfSpecs_fnOk {Fs : List AnyHareSpec} {S : AnyHareSpec} (hmem : S ∈ Fs) :
     FnOk (envOfSpecs Fs) S.as S.r S.spec S.sym :=
@@ -633,6 +649,8 @@ private theorem module_toT_walk {exports : List FnSig} {FsAll : List AnyHareSpec
               dsimp only [Module.fnBody]
               simp only [hadd, hne, ↓reduceIte]
               exact hbodies k S' hget xs m Q X hspec
+  | _, _, _, .letMutRec _ _ _, .letMutRec _ _ _, _, _, Fs, _, _, hw => by
+      cases Fs <;> exact hw.elim
   | _, _, _, .export_ hfs, .export_ hfs0, _, _, Fs, _, _, hw => by
       cases Fs with
       | cons => exact hw.elim
@@ -687,9 +705,12 @@ theorem ClosedModule.toT_ok_with {exports : List FnSig} (M : ClosedModule export
         | cons hd tl ih => exact congrArg (hd.sym :: ·) (ih (k + 1))
       exact go 0 Fs
     rwa [LeanQbe.T.Module.namesNodup, hmap] at hnd
+  have hacyc : (M (fun _ => Unit) (fun _ => Unit) HFn).IsAcyclic :=
+    module_wpWith_acyclic (hwf.toSim (fun _ _ _ => True) (fun _ _ _ _ => True)) Fs
+      [hareAbortSym] hw
   refine ⟨⟨M.toT_namesNodup, fun pre fn post hsplit => ?_⟩, hexps⟩
   have hmemFn : fn ∈ M.toT.fns := hsplit ▸ by simp
-  refine ⟨M.toT_fns_wf hwf fn hmemFn, M.toT_callsOk hwf pre fn post hsplit, ?_⟩
+  refine ⟨M.toT_fns_wf hwf fn hmemFn, M.toT_callsOk hwf hacyc pre fn post hsplit, ?_⟩
   simp only [ClosedModule.toT, List.mem_map] at hmemFn
   obtain ⟨⟨⟨sym, as, r⟩, i⟩, hmemZip, rfl⟩ := hmemFn
   have hi := List.mem_zipIdx_iff_getElem?.mp hmemZip

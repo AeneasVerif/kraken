@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -25,131 +26,14 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 /-! ## Shared List & Array Index Lemmas -/
 
-private theorem bv64_mul8_div8 (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
-    (x * 8#64).toNat / 8 = x.toNat := by
-  bv_omega
-
-private theorem nat_mul8_div8 (x : Nat) (hx : x < 2 ^ 60) :
-    x * (8 % 2 ^ 64) % 2 ^ 64 / 8 = x := by
-  omega
-
 private theorem getElem_eq_getD0 (l : List (BitVec 64)) {i j : Nat}
-    (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 := by
-  subst hij; simp [List.getD_eq_getElem?_getD, hi]
-
-private theorem take_set_ge {α : Type} (l : List α) (n i : Nat) (v : α) (h : n ≤ i) :
-    (l.set i v).take n = l.take n := by
-  apply List.ext_getElem
-  · simp [List.length_take]
-  · intro k hk1 hk2
-    have hkn : k < n ∧ k < l.length := by
-      have : k < min n l.length := by simpa [List.length_take] using hk2
-      omega
-    simp only [List.getElem_take]
-    rw [List.getElem_set_ne (by omega)]
-
-private theorem take_set_succ {α : Type} (l : List α) (i : Nat) (v : α) (hi : i < l.length) :
-    (l.set i v).take (i + 1) = l.take i ++ [v] := by
-  apply List.ext_getElem
-  · simp [List.length_take]; omega
-  · intro k hk1 hk2
-    have hki : k < i + 1 := by
-      have : k < min (i + 1) l.length := by simpa [List.length_take, List.length_set] using hk1
-      omega
-    have hlen : (l.take i).length = i := by simp [List.length_take]; omega
-    simp only [List.getElem_take]
-    by_cases hlt : k < i
-    · rw [List.getElem_set_ne (by omega), List.getElem_append_left (by rw [hlen]; exact hlt)]
-      simp
-    · have hkeq : k = i := by omega
-      subst hkeq
-      rw [List.getElem_set_self (by simp; omega), List.getElem_append_right (by rw [hlen]; omega)]
-      simp [hlen]
-
-private theorem drop_take_set_succ {α : Type} (l : List α) (base k : Nat) (v : α)
-    (hk : base + k < l.length) :
-    ((l.set (base + k) v).drop base).take (k + 1) = ((l.drop base).take k) ++ [v] := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]; omega
-  · intro j hj1 hj2
-    have hjk : j < k + 1 := by
-      have : j < min (k + 1) (l.length - base) := by
-        simpa [List.length_take, List.length_drop, List.length_set] using hj1
-      omega
-    have hlen : ((l.drop base).take k).length = k := by
-      simp [List.length_take, List.length_drop]; omega
-    simp only [List.getElem_take, List.getElem_drop]
-    by_cases hlt : j < k
-    · rw [List.getElem_set_ne (by omega), List.getElem_append_left (by rw [hlen]; exact hlt)]
-      simp
-    · have hjeq : j = k := by omega
-      subst hjeq
-      rw [List.getElem_set_self (by simp; omega), List.getElem_append_right (by rw [hlen]; omega)]
-      simp [hlen]
-
-private theorem drop_take_set_succ' {α : Type} (l : List α) (base o : Nat) (v : α)
-    (hbo : base ≤ o) (ho : o < l.length) :
-    ((l.set o v).drop base).take (o + 1 - base) = ((l.drop base).take (o - base)) ++ [v] := by
-  have h := drop_take_set_succ l base (o - base) v (by omega)
-  rwa [show base + (o - base) = o by omega, show o - base + 1 = o + 1 - base by omega] at h
-
-private theorem drop_take_set_lt {α : Type} (l : List α) (base k idx : Nat) (v : α)
-    (h : idx < base) :
-    ((l.set idx v).drop base).take k = (l.drop base).take k := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]
-  · intro j hj1 hj2
-    have hjl : base + j < l.length := by
-      have : j < min k (l.length - base) := by
-        simpa [List.length_take, List.length_drop] using hj2
-      omega
-    simp only [List.getElem_take, List.getElem_drop]
-    rw [List.getElem_set_ne (by omega)]
-
-private theorem drop_take_succ_cons {α : Type} (l : List α) (a len i : Nat)
-    (hi : i < len) (hlen : a + len ≤ l.length) :
-    ((l.drop a).take len).drop i =
-      l[a + i]'(by omega) :: ((l.drop a).take len).drop (i + 1) := by
-  apply List.ext_getElem
-  · simp [List.length_drop, List.length_take]; omega
-  · intro j hj1 hj2
-    simp only [List.length_drop, List.length_take] at hj1
-    cases j with
-    | zero => simp
-    | succ j' =>
-      simp only [List.getElem_drop, List.getElem_take, List.getElem_cons_succ]; congr 1; omega
-
-private theorem drop_take_split {α : Type} (l : List α) (a b c : Nat)
-    (hab : a ≤ b) (hbc : b ≤ c) (hc : c ≤ l.length) :
-    (l.drop a).take (b - a) ++ (l.drop b).take (c - b) = (l.drop a).take (c - a) := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]; omega
-  · intro j hj1 hj2
-    simp only [List.length_take, List.length_drop] at hj2
-    by_cases hlt : j < b - a
-    · rw [List.getElem_append_left (by simp [List.length_take, List.length_drop]; omega)]
-      simp
-    · rw [List.getElem_append_right (by simp [List.length_take, List.length_drop]; omega)]
-      have hlen : ((l.drop a).take (b - a)).length = b - a := by
-        simp [List.length_take, List.length_drop]; omega
-      simp only [hlen, List.getElem_take, List.getElem_drop]
-      congr 1; omega
-
-private theorem drop_take_cons_left {α : Type} (l : List α) (p mid : Nat)
-    (hp : p < mid) (hm : mid ≤ l.length) :
-    (l.drop p).take (mid - p) = l[p]'(by omega) :: (l.drop (p + 1)).take (mid - (p + 1)) := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]; omega
-  · intro j hj1 hj2
-    cases j with
-    | zero => simp
-    | succ j' =>
-      simp only [List.getElem_take, List.getElem_drop, List.getElem_cons_succ]; congr 1; omega
+    (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
+  Common.getElem_eq_getD l 0#64 hi hij
 
 /-! ## 1. `crp_min_wp` -/
 

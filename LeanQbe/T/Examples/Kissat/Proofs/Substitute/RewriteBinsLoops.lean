@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 /-! ## 1. `h0`-Anchored Spatial View, `StateLens` Workspace & Common Helpers -/
 
-/-- `7`-array + `M6HdrExt` + `rbScanRest` spatial predicate with `h0`-anchored array pointers
+/-- `8`-array + `M6HdrExt` + `rbScanRest` spatial predicate with `h0`-anchored array pointers
 so every array step inside the scan/clear/trim/push loops matches syntactically. -/
 public abbrev RbScanMem0 (F : SubstExtraFrame) (hp : BitVec 64) (ext : List (BitVec 64))
     (h0 h_out h1 : FullHdr) (vs1 : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -59,6 +59,7 @@ public abbrev RbScanMem0 (F : SubstExtraFrame) (hp : BitVec 64) (ext : List (Bit
   array (t := i32) h0.watch_stk vs1.watch_stk ⋆ array (t := i32) h0.wsort vs1.wsort ⋆
   array (t := i32) h0.shrink_stk vs1.shrink_stk ⋆
   array (t := i32) h0.scratch_buf vs1.scratch_buf ⋆
+  array (t := i32) h0.flags vs1.flags ⋆
   array64 (hp - 2304#64) ext ⋆ ArrSet h_out rbScanRest vs1 ⋆ F hp h_out ⋆ R
 
 public theorem rb_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
@@ -75,8 +76,9 @@ public theorem rb_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have h5 : h_out.wsort = h0.wsort := congrArg FullHdrCfg.wsort hfr0.cfg
   have h6 : h_out.shrink_stk = h0.shrink_stk := congrArg FullHdrCfg.shrink_stk hfr0.cfg
   have h7 : h_out.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr0.cfg
+  have h8 : h_out.flags = h0.flags := congrArg FullHdrCfg.flags hfr0.cfg
   unfold RbScanOpen at hm1; unfold RbScanMem0
-  rw [h1, h2, h3, h4, h5, h6, h7] at hm1; exact hm1
+  rw [h1, h2, h3, h4, h5, h6, h7, h8] at hm1; exact hm1
 
 public theorem rb_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     {hp : BitVec 64} {ext : List (BitVec 64)} {h0 h_out h1 : FullHdr}
@@ -91,8 +93,9 @@ public theorem rb_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have h5 : h_out.wsort = h0.wsort := congrArg FullHdrCfg.wsort hfr0.cfg
   have h6 : h_out.shrink_stk = h0.shrink_stk := congrArg FullHdrCfg.shrink_stk hfr0.cfg
   have h7 : h_out.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr0.cfg
+  have h8 : h_out.flags = h0.flags := congrArg FullHdrCfg.flags hfr0.cfg
   unfold RbScanMem0 at hm
-  rw [← h1, ← h2, ← h3, ← h4, ← h5, ← h6, ← h7] at hm
+  rw [← h1, ← h2, ← h3, ← h4, ← h5, ← h6, ← h7, ← h8] at hm
   exact rb_close_scan hF heq hm
 
 public theorem rb_arrSet_scanRest_lm {h_out : FullHdr} {vs : ArrVals} {lm : List (BitVec 8)} :
@@ -255,11 +258,16 @@ private c0_subexpr! rbClearOomSub from rbPostScanSub at
 c0_subexpr! computable rbFinalSub from kissat_substitute_binaries_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
 
+private c0_subexpr! rbDelBinSub from rbBinStepSub at
+  [body 0, entry, body 0, entry]
+
 /-- Exact AST of the binary-watch branch (`(w0 & PW_BIN_FLAG) != 0u`) inside the inner scan. -/
 public abbrev rbBinStepAst (hp nlits l p1 q un dn : BitVec 64) (ovf : Bool)
-    (rl _w0 ot : BitVec 32) (p_rp p_lm p_ws p_ustk p_dbuf dcap ucap : BitVec 64)
+    (rl _w0 ot : BitVec 32)
+    (p_rp p_lm p_vals p_fl p_lvl cv p_ws p_ustk p_dbuf dcap ucap : BitVec 64)
     (J1 : Cont [i64, i64, .bool, i64, i64]) : Expr Val Cont [.bool] :=
-  rbBinStepSub hp nlits p_rp p_lm p_dbuf dcap p_ustk ucap p_ws l rl (J1, ()) un dn ovf q p1 ot
+  rbBinStepSub hp nlits p_rp p_lm p_vals p_fl p_lvl cv p_dbuf dcap p_ustk ucap p_ws l rl (J1, ())
+    un dn ovf q p1 ot
 
 /-- Exact AST of the post-scan phase (`p >= end`): trim loop, slice commit, `wusable`, `ovf` check,
 and `kissat_push_watch` loop jumping back to the outer loop `J_out`. -/
@@ -274,6 +282,106 @@ public abbrev rbFinalAst (hp un p_lm p_va p_ustk : BitVec 64) : Expr Val Cont [.
   rbFinalSub hp p_lm p_va p_ustk un
 
 /-! ## 3. Binary-Watch Branch WP Proof (`rb_bin_step`) -/
+
+private theorem rb_del_bin_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp l : BitVec 64} {ot : BitVec 32} {h0 h_out h1 : FullHdr} {ext : List (BitVec 64)}
+    {vs1 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} {J : Cont []}
+    (hfr0 : DenseHdrFrame h0 h_out) (hfr1 : DenseHdrFrame h_out h1)
+    (hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
+    (_hmx0 : h0.max_vars.toNat < 2 * 2 ^ 28)
+    (hlen : ArrLensOk h1 substBinsArrs vs1)
+    (hm : RbWsMem F hp ext h0 h_out h1 vs1 R m)
+    (hJ : ∀ nb' fl' m', fl'.length = vs1.flags.length →
+      RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') { vs1 with flags := fl' } R m' →
+      J () m') :
+    wp Γ Q X (rbDelBinSub hp h0.values h0.flags h0.level h0.cur_vars l ot (J, ())) m := by
+  have hmv1 : h1.max_vars = h0.max_vars :=
+    (congrArg FullHdrCfg.max_vars hfr1.cfg).trans (congrArg FullHdrCfg.max_vars hfr0.cfg)
+  have hval_len : vs1.values.length = 2 * h0.max_vars.toNat := by
+    rw [← hmv1]; exact hlen .values (by decide)
+  have hlvl_len : vs1.level.length = h0.max_vars.toNat := by
+    rw [← hmv1]; exact hlen .level (by decide)
+  have hfl_len : vs1.flags.length = h0.max_vars.toNat := by
+    rw [← hmv1]; exact hlen .flags (by decide)
+  have hid : h1.set_num_binary h1.num_binary = h1 := by cases h1; rfl
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        fjoin0! (fun m_nb => ∃ nb',
+          RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') vs1 R m_nb)
+        · rename_i m_nb nb' hm_nb
+          fjoin0! (fun m1 => ∃ fl1, fl1.length = vs1.flags.length ∧
+            RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') { vs1 with flags := fl1 } R m1)
+          · rename_i m1 fl1 hfl1 hm1
+            fjoin0! (fun m2 => ∃ fl2, fl2.length = vs1.flags.length ∧
+              RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') { vs1 with flags := fl2 } R m2)
+            · rename_i m2 fl2 hfl2 hm2
+              sym => fsteps_nogrp; ftactic => exact hJ nb' fl2 m2 hfl2 hm2
+            · sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hot_cv : (ot >>> 1#32).toNat < h0.cur_vars.toNat := by c0_grind
+                    have hot_va : ot.toNat < vs1.values.length := by rw [hval_len]; omega
+                    have hot_fl : (ot >>> 1#32).toNat < fl1.length := by
+                      rw [hfl1, hfl_len]; omega
+                    have hot_lv : (ot >>> 1#32).toNat < vs1.level.length := by
+                      rw [hlvl_len]; omega
+                    fjoin0 (fun m_b => m_b = m1)
+                    · rename_i m_b hm_b
+                      subst hm_b
+                      have hm_f := hm1
+                      rb_focus .flags at hm_f
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          rename_i hm_f'
+                          rb_unfocus at hm_f'
+                          refine ⟨fl1.set (ot.toNat / 2) (fl1[ot.toNat / 2] ||| 16#32),
+                            by simp [hfl1], by unfold RbWsMem; framecalc using hm_f'⟩
+                    · have hm_f := hm1
+                      rb_focus [.values, .level] at hm_f
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic => rfl
+                        · ftactic => rfl
+                        · ftactic => exact ⟨fl1, hfl1, hm1⟩
+                · ftactic => exact ⟨fl1, hfl1, hm1⟩
+          · sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hl_cv : (l >>> 1#64).toNat < h0.cur_vars.toNat := by c0_grind
+                  have hl_va : l.toNat < vs1.values.length := by rw [hval_len]; omega
+                  have hl_fl : (l >>> 1#64).toNat < vs1.flags.length := by
+                    rw [hfl_len]; omega
+                  have hl_lv : (l >>> 1#64).toNat < vs1.level.length := by
+                    rw [hlvl_len]; omega
+                  fjoin0 (fun m_b => m_b = m_nb)
+                  · rename_i m_b hm_b
+                    subst hm_b
+                    have hm_f := hm_nb
+                    rb_focus .flags at hm_f
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rename_i hm_f'
+                        rb_unfocus at hm_f'
+                        refine ⟨vs1.flags.set (l.toNat / 2) (vs1.flags[l.toNat / 2] ||| 16#32),
+                          by simp, by unfold RbWsMem; framecalc using hm_f'⟩
+                  · have hm_f := hm_nb
+                    rb_focus [.values, .level] at hm_f
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => rfl
+                      · ftactic => rfl
+                      · ftactic => exact ⟨vs1.flags, rfl, hm_nb⟩
+              · ftactic => exact ⟨vs1.flags, rfl, hm_nb⟩
+        · have hm_h := hm
+          unfold RbWsMem at hm_h; dsimp only [FullHdr.At] at hm_h
+          sym =>
+            fsteps_nogrp
+            · ftactic => exact ⟨h1.num_binary - 1#64, by unfold RbWsMem; framecalc⟩
+            · ftactic => exact ⟨h1.num_binary, by rw [hid]; exact hm⟩
+    · ftactic => exact hJ h1.num_binary vs1.flags m rfl (by rw [hid]; exact hm)
 
 /-- WP proof for the binary-watch case (`(w0 & PW_BIN_FLAG) != 0u`) inside the inner scan loop. -/
 public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -299,8 +407,8 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
         RbScanMem0 F hp ext h0 h_out h2 vs2 R m2) →
       J1 (un', dn', ovf', p + 1, q', ()) m2) :
     wp Γ Q X (rbBinStepAst hp (h0.cur_vars <<< (1 : Nat)) l (p + 1) q un dn ovf rl w0
-      (w0 &&& 0x7FFFFFFF#32) h0.repr h0.lit_mark h0.watch_stk h0.shrink_stk h0.scratch_buf
-      h0.scratch_cap h0.max_vars J1) m1 := by
+      (w0 &&& 0x7FFFFFFF#32) h0.repr h0.lit_mark h0.values h0.flags h0.level h0.cur_vars
+      h0.watch_stk h0.shrink_stk h0.scratch_buf h0.scratch_cap h0.max_vars J1) m1 := by
   have hfr0 := rbHdrEq_denseFrame ho.hdr_eq
   have hm1_ws := rb_scanMem0_to_ws hfr0 hm1; clear hm1
   have hcv_out : h_out.cur_vars = h0.cur_vars := hfr0.cur_vars
@@ -349,32 +457,20 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
     · rename_i m2 h2 vs2 hin2 hm2
       exact hJ1 un' dn' ovf' q' m2 ⟨h2, vs2, hin2, rb_ws_to_scanMem0 hfr0 hm2⟩
     · rename_i hBin
-      fjoin0! (fun m_d => ∃ nb' : BitVec 64,
-        RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') vs1 R m_d)
-      · rename_i m_d nb' hm_d
-        fjoin0! (fun m_nb => ∃ nb2 : BitVec 64,
-          RbWsMem F hp ext h0 h_out (h1.set_num_binary nb2) vs1 R m_nb)
-        · rename_i m_nb nb2 hm_nb
-          exact ⟨_, vs1, by rw [hp1]; exact rb_bin_drop_step hin hp_lt hrem_p1, hm_nb⟩
-        · unfold RbWsMem at hm_d; dsimp only [FullHdr.At] at hm_d
-          have hid : (h1.set_num_binary nb').set_num_binary (h1.set_num_binary nb').num_binary =
-              h1.set_num_binary nb' := by cases h1; rfl
-          have hid2 : ∀ x, (h1.set_num_binary nb').set_num_binary x = h1.set_num_binary x :=
-            fun _ => by cases h1; rfl
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                rename_i hm_nb'
-                rw [hid2] at hm_nb'
-                exact ⟨nb' - 1#64, by unfold RbWsMem; framecalc using hm_nb'⟩
-            · ftactic => exact ⟨nb', by unfold RbWsMem; framecalc using hm_d⟩
-            · ftactic => exact ⟨nb', by unfold RbWsMem; framecalc using hm_d⟩
+      fjoin0_same
+      · fjoin0! (fun m_d => ∃ (nb' : BitVec 64) (fl' : List (BitVec 32)),
+          fl'.length = vs1.flags.length ∧
+          RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') { vs1 with flags := fl' } R m_d)
+        · rename_i m_d nb' fl' hfl' hm_d
+          exact ⟨_, { vs1 with flags := fl' },
+            by rw [hp1]; exact rb_bin_drop_step (rb_inner1_set_flags hin hfl') hp_lt hrem_p1,
+            hm_d⟩
+        · rename_i hNb
+          exact rb_del_bin_wp hfr0 hfr1 hcv_le0 hmx0 hin.len hm1_ws
+            fun nb' fl' m' hfl' hm' => hNb m' ⟨nb', fl', hfl', hm'⟩
       · sym =>
           fsteps_nogrp
-          · ftactic =>
-              have hid : h1.set_num_binary h1.num_binary = h1 := by cases h1; rfl
-              exact ⟨h1.num_binary, by rw [hid]; exact hm1_ws⟩
-          · ftactic =>
+          ftactic =>
               fjoin! (fun (un', dn', ovf', q', ()) m2 => ∃ h2 vs2,
                 RbInner1Pure F_cur h_out h2 vs_out vs2 l.toNat
                   (watchOff vs_out.watch_vec l.toNat) (watchSize vs_out.watch_vec l.toNat)
@@ -388,22 +484,27 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                       have hrot_rl : rot = rl := by assumption
                       have hent_u : (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat]) :=
                         entails_unit_of_dup (hrot_rl ▸ hent_sub)
-                      fjoin0! (fun m_nb => ∃ nb' : BitVec 64,
-                        RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') vs1 R m_nb)
-                      · rename_i m_nb nb' hm_nb
+                      fjoin0! (fun m_nb => ∃ (nb' : BitVec 64) (fl' : List (BitVec 32)),
+                        fl'.length = vs1.flags.length ∧
+                        RbWsMem F hp ext h0 h_out (h1.set_num_binary nb') { vs1 with flags := fl' }
+                          R m_nb)
+                      · rename_i m_nb nb' fl' hfl' hm_nb
                         let h1_nb := h1.set_num_binary nb'
+                        let vs1_fl : ArrVals := { vs1 with flags := fl' }
+                        have hin_fl := rb_inner1_set_flags hin hfl'
                         have hhdr_nb : RbHdrEq h_out h1_nb := rbHdrEq_set_num_binary hin.hdr_eq nb'
-                        have hin_nb : RbInner1Pure F_cur h_out h1_nb vs_out vs1 l.toNat
+                        have hin_nb : RbInner1Pure F_cur h_out h1_nb vs_out vs1_fl l.toNat
                             (watchOff vs_out.watch_vec l.toNat) (watchSize vs_out.watch_vec l.toNat)
                             dn.toNat un.toNat p.toNat q.toNat :=
-                          ⟨hhdr_nb, hin.wlen_eq, hin.oom_z,
+                          ⟨hhdr_nb, hin_fl.wlen_eq, hin_fl.oom_z,
                             arrLensOk_subset_congr_hdr
                               ((rbHdrEq_denseFrame hin.hdr_eq).cfg.symm.trans
                                 (rbHdrEq_denseFrame hhdr_nb).cfg)
-                              (fun _ ha => ha) hin.len,
-                            hin.wvec_eq, hin.repr_eq, hin.rest_eq, hin.q_lo, hin.qp, hin.p_hi,
-                            hin.dn_le, hin.un_le, hin.tail_eq, hin.out_eq, hin.rem, hin.kept,
-                            hin.kept_bin, hin.dbuf_ok, hin.ustk_ok, hin.lm_cov⟩
+                              (fun _ ha => ha) hin_fl.len,
+                            hin_fl.wvec_eq, hin_fl.repr_eq, hin_fl.rest_eq, hin_fl.q_lo, hin_fl.qp,
+                            hin_fl.p_hi, hin_fl.dn_le, hin_fl.un_le, hin_fl.tail_eq, hin_fl.out_eq,
+                            hin_fl.rem, hin_fl.kept, hin_fl.kept_bin, hin_fl.dbuf_ok,
+                            hin_fl.ustk_ok, hin_fl.lm_cov⟩
                         fjoin! (fun (un', ()) m_u => ∃ vs_u,
                           RbInner1Pure F_cur h_out h1_nb vs_out vs_u l.toNat
                             (watchOff vs_out.watch_vec l.toNat) (watchSize vs_out.watch_vec l.toNat)
@@ -416,7 +517,8 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                             rw [hp1]
                             exact hid ▸ rb_bin_drop_step (nb' := nb') hin_u hp_lt hrem_p1,
                             hm_u⟩
-                        · have hrl_lm : rl.toNat < vs1.lit_mark.length := by rw [hlml1]; omega
+                        · have hrl_lm : rl.toNat < vs1_fl.lit_mark.length := by
+                            dsimp only [vs1_fl]; rw [hlml1]; omega
                           have hm_nb_f := hm_nb
                           rb_focus [.lit_mark, .shrink_stk] at hm_nb_f
                           sym =>
@@ -425,16 +527,17 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                 have hun_lt_mv : un.toNat < h0.max_vars.toNat := by assumption
                                 have hun_lt : un.toNat < h_out.max_vars.toNat := hmv_out ▸ hun_lt_mv
                                 have hun1 : (un + 1).toNat = un.toNat + 1 := by c0_grind
-                                have hun_us : un.toNat < vs1.shrink_stk.length := hustl1 ▸ hun_lt
+                                have hun_us : un.toNat < vs1_fl.shrink_stk.length := by
+                                  dsimp only [vs1_fl]; rw [hustl1]; exact hun_lt
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                     rename_i hm_u_raw
                                     rb_unfocus at hm_u_raw
                                     let vs_u' : ArrVals :=
-                                      { vs1 with
-                                        lit_mark := vs1.lit_mark.set rl.toNat 1#8
-                                        shrink_stk := vs1.shrink_stk.set un.toNat rl }
+                                      { vs1_fl with
+                                        lit_mark := vs1_fl.lit_mark.set rl.toNat 1#8
+                                        shrink_stk := vs1_fl.shrink_stk.set un.toNat rl }
                                     refine ⟨vs_u', ?_, by unfold RbWsMem; framecalc using hm_u_raw⟩
                                     rw [hun1]
                                     have h' := rb_bin_unit_step ho.hb hin_nb hp_lt hun_lt hrl_lt
@@ -446,26 +549,18 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                       hin_nb.wvec_eq, hin_nb.repr_eq,
                                       fun a ha hn => by
                                         have hvs : ∀ x ∉ ([.lit_mark, .shrink_stk] :
-                                            List ArrayFieldTag), vs_u' x = vs1 x := by
+                                            List ArrayFieldTag), vs_u' x = vs1_fl x := by
                                           dsimp only [vs_u']; arr_congr
                                         rw [hvs a fun hm => hn (by revert a hm; decide)]
                                         exact hin_nb.rest_eq a ha hn,
                                       hin_nb.q_lo, hin_nb.qp, hin_nb.p_hi, hin_nb.dn_le, h'.un_le,
                                       hin_nb.tail_eq, hin_nb.out_eq, hin_nb.rem, hin_nb.kept,
                                       hin_nb.kept_bin, hin_nb.dbuf_ok, h'.ustk_ok, h'.lm_cov⟩
-                            · ftactic => exact ⟨vs1, hin_nb, hm_nb⟩
-                            · ftactic => exact ⟨vs1, hin_nb, hm_nb⟩
-                      · have hm1_u := hm1_ws
-                        unfold RbWsMem at hm1_u; dsimp only [FullHdr.At] at hm1_u
-                        have hid : h1.set_num_binary h1.num_binary = h1 := by cases h1; rfl
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              rename_i hm_nb'
-                              exact ⟨h1.num_binary - 1#64,
-                                by unfold RbWsMem; framecalc using hm_nb'⟩
-                          · ftactic => exact ⟨h1.num_binary, by rw [hid]; exact hm1_ws⟩
-                          · ftactic => exact ⟨h1.num_binary, by rw [hid]; exact hm1_ws⟩
+                            · ftactic => exact ⟨vs1_fl, hin_nb, hm_nb⟩
+                            · ftactic => exact ⟨vs1_fl, hin_nb, hm_nb⟩
+                      · rename_i hNb
+                        exact rb_del_bin_wp hfr0 hfr1 hcv_le0 hmx0 hin.len hm1_ws
+                          fun nb' fl' m' hfl' hm' => hNb m' ⟨nb', fl', hfl', hm'⟩
                   · ftactic =>
                       let dst := (rot &&& 0x7FFFFFFF#32) ||| 0x80000000#32
                       fjoin! (fun (dn', ovf', q', ()) m2 => ∃ vs2,

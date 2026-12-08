@@ -5,12 +5,10 @@ public import LeanQbe.T.Examples.GrindCheckers.Field.Spec
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.Helpers
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64Proofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64EvalProofs
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Ops
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 /-!
 # Top-level verification of `frat_i64_eval_expr` and `frat_eval_i64`
@@ -22,55 +20,12 @@ Completes the remaining RPN tags (`11, 0/1, 2/3, 6/7`), proves the loop invarian
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 
 open LeanQbe.T
+open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.Examples.GrindCheckers.Field
 open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
 /-! ## 1. `runRpnRat` Modulo Helper & Call Combinator -/
-
-private theorem nat_mod_land_mask64 {s rem : Nat} (hrem : 1 ≤ rem) :
-    (s % 2 ^ (64 * rem)) &&& mask64 = s &&& mask64 := by
-  have hdvd : 2 ^ 64 ∣ 2 ^ (64 * rem) := Nat.pow_dvd_pow 2 (by omega)
-  rw [show mask64 = 2 ^ 64 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_mod_of_dvd s hdvd
-
-private theorem nat_mod_shift_sub {s rem k : Nat} (hk : k ≤ rem) :
-    (s % 2 ^ (64 * rem)) >>> (64 * k) = (s >>> (64 * k)) % 2 ^ (64 * (rem - k)) := by
-  rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-    show 64 * rem = 64 * k + 64 * (rem - k) by omega, Nat.pow_add]
-  let A := 2 ^ (64 * k)
-  let B := 2 ^ (64 * (rem - k))
-  have hA : 0 < A := Nat.two_pow_pos _
-  have hB : 0 < B := Nat.two_pow_pos _
-  have hq : s / A = B * (s / (A * B)) + (s / A) % B := by
-    have h := (Nat.div_add_mod (s / A) B).symm
-    rwa [Nat.div_div_eq_div_mul, Nat.mul_comm _ B, Nat.mul_comm B A] at h
-  have hs : s = A * B * (s / (A * B)) + (A * ((s / A) % B) + s % A) := by
-    calc
-      s = A * (s / A) + s % A := (Nat.div_add_mod s A).symm
-      _ = A * (B * (s / (A * B)) + (s / A) % B) + s % A := congrArg (fun x => A * x + s % A) hq
-      _ = A * B * (s / (A * B)) + (A * ((s / A) % B) + s % A) := by
-        rw [Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
-  have hr : A * ((s / A) % B) + s % A < A * B := by
-    have h1 : (s / A) % B + 1 ≤ B := Nat.mod_lt _ hB
-    have h2 : s % A < A := Nat.mod_lt _ hA
-    calc
-      A * ((s / A) % B) + s % A < A * ((s / A) % B) + A := Nat.add_lt_add_left h2 _
-      _ = A * ((s / A) % B + 1) := by rw [Nat.mul_add, Nat.mul_one]
-      _ ≤ A * B := Nat.mul_le_mul_left A h1
-  have h1 : (A * B * (s / (A * B)) + (A * ((s / A) % B) + s % A)) % (A * B) =
-      A * ((s / A) % B) + s % A := by
-    rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr]
-  have hmod : s % (A * B) = A * ((s / A) % B) + s % A :=
-    (congrArg (· % (A * B)) hs).trans h1
-  change s % (A * B) / A = (s / A) % B
-  rw [hmod, Nat.add_comm, Nat.mul_comm A, Nat.add_mul_div_right _ _ hA,
-    Nat.div_eq_of_lt (Nat.mod_lt _ hA), Nat.zero_add]
-
-private theorem nat_mod_low_le {s rem k : Nat} (hk : k ≤ rem) :
-    (s % 2 ^ (64 * rem)) % 2 ^ (64 * k) = s % 2 ^ (64 * k) :=
-  Nat.mod_mod_of_dvd s (Nat.pow_dvd_pow 2 (by omega))
 
 private theorem stepRpnRat_tag_default {rem s : Nat} {stk : List Rat}
     (h1 : 1 ≤ rem) (htag : 12 ≤ (s &&& mask64) &&& 255) :

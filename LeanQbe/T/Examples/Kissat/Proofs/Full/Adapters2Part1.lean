@@ -97,7 +97,7 @@ private theorem arrSet_deleteBinary (h : FullHdr) (vs : ArrVals) :
 private theorem arrSet_collectFlush (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Collect.collectFlushArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
-        array (t := i32) h.watch_vec vs.watch_vec ⋆
+        array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
   simp only [Spec.Collect.collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
     sep_assoc]
@@ -150,11 +150,12 @@ public theorem forward_unwatchLarge_le :
 public theorem forward_flushBinaryWatches_le :
     Proofs.Forward.flushBinaryWatchesSpec.Le Spec.Collect.flushBinaryWatchesSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, alen, ar, vals, lvl, wvec, wstk, wsort, R,
-      hmv, hwc, hcv, hwl, hvl, hll, hwv, hws, hwo, hwat, hm, hQ⟩
+    ⟨h, F_cur, alen, ar, vals, lvl, fl, wvec, wstk, wsort, R,
+      hmv, hwc, hcv, hwl, hvl, hll, hfl, hwv, hws, hwo, hwat, hm, hQ⟩
   let vs : ArrVals :=
     { ArrVals.empty with
-      values := vals, level := lvl, watch_vec := wvec, watch_stk := wstk, wsort := wsort }
+      values := vals, level := lvl, flags := fl, watch_vec := wvec, watch_stk := wstk,
+      wsort := wsort }
   refine Proofs.Collect.flushBinaryWatchesC_le (hp, ()) m Q X
     ⟨(F_cur, alen, ar), h, vs, R, ⟨⟨hmv, hwc, hcv, hwl⟩, by arr_lens_ok, hwat⟩,
       by dsimp [Proofs.Collect.flushBinaryWatchesC, Proofs.Collect.flushBinaryWatchesImplC]
@@ -175,7 +176,8 @@ public theorem forward_flushBinaryWatches_le :
     | @bin p rem w0 hp_b hf _ _ _ _ ih =>
       unfold Spec.Arena.arenaWatchLargePairs
       rw [hp_b]; dsimp only [Option.getD]; rw [ite_eq_right hf]; exact ih
-  exact hQ wlen' wu' nb' vs'.watch_vec vs'.watch_stk vs'.wsort m' hb'.wlen_le
+  exact hQ wlen' wu' nb' vs'.flags vs'.watch_vec vs'.watch_stk vs'.wsort m' hb'.wlen_le
+    (hlen' .flags (by decide))
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) (hlen' .wsort (by decide))
     (Proofs.Collect.binOnlyWatchesInv_to_mode hbin) hnil'
     (sep_cast hm' (by

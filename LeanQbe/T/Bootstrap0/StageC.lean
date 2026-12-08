@@ -223,7 +223,7 @@ theorem stageC_host_ok :
     (List.all_eq_true.mp (by t_kernel_rfl :
       stageCTfs.all (fun tf => symNoLocPrefix0 tf.name) = true))
     (fun _ h => nomatch h) stageC_bounds_ok (fun _ h => nomatch h)
-    stageC_small stageC_moduleOk (fun _ h => nomatch h)
+    stageC_small stageC_moduleOk rfl
 
 /-- Concrete `i64 -> i64` Stage C native execution bridge via
 `TargetInit.run_ret1_i64_of_fnSpec`. -/

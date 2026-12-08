@@ -186,6 +186,9 @@ bool kissat_substitute_binaries(FullHdr *h) {
   u32 *wstk = (u32 *)h->watch_stk;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
+  u32 *fl = (u32 *)h->flags;
+  u32 *lvl = (u32 *)h->level;
+  u64 cv = h->cur_vars;
   u32 *dbuf = (u32 *)h->scratch_buf;
   u64 dcap = h->scratch_cap;
   u32 *ustk = (u32 *)h->shrink_stk;
@@ -219,9 +222,25 @@ bool kissat_substitute_binaries(FullHdr *h) {
       u32 ot = w0 & PW_LIT_MASK;
       u32 rot = ((u64)ot < nlits) ? repr[ot] : ot;
       if ((u64)rot >= nlits || rot == (rl ^ 1u)) {
-        if (l < (u64)ot && h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+        if (l < (u64)ot) {
+          if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+          if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u)) {
+            fl[l >> 1] = fl[l >> 1] | FL_ELIM_C;
+          }
+          if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u)) {
+            fl[ot >> 1] = fl[ot >> 1] | FL_ELIM_C;
+          }
+        }
       } else if (rot == rl) {
-        if (l < (u64)ot && h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+        if (l < (u64)ot) {
+          if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+          if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u)) {
+            fl[l >> 1] = fl[l >> 1] | FL_ELIM_C;
+          }
+          if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u)) {
+            fl[ot >> 1] = fl[ot >> 1] | FL_ELIM_C;
+          }
+        }
         if ((u64)rl < nlits && lm[rl] == (u8)0 && un < ucap) {
           lm[rl] = (u8)1;
           ustk[un] = rl;
@@ -290,6 +309,9 @@ bool kissat_substitute_clauses(FullHdr *h) {
   if (h->oom != 0ULL) { return true; }
   u32 *ar = (u32 *)h->arena; u32 *repr = (u32 *)h->repr;
   i8 *vals = (i8 *)h->values;
+  u32 *fl = (u32 *)h->flags; u32 *lvl = (u32 *)h->level;
+  u64 cv = h->cur_vars;
+  u32 *orig = (u32 *)h->scratch_buf; u64 orig_cap = h->scratch_cap;
   u8 *lm = (u8 *)h->lit_mark; u64 nlits = h->cur_vars << 1;
   u32 *ustk = (u32 *)h->work_stk1; u64 ucap = h->max_vars << 1;
   u32 *tmk = (u32 *)h->tarjan_mark;
@@ -305,6 +327,11 @@ bool kissat_substitute_clauses(FullHdr *h) {
       k = k + 1u;
     }
     if (!chg) { p = np; continue; }
+    bool saved = ((hdr & PH_RED) == 0u && (u64)sz <= orig_cap);
+    if (saved) {
+      k = 0u;
+      while (k < sz) { orig[k] = ar[p + 3ULL + (u64)k]; k = k + 1u; }
+    }
     bool taut = false; u32 nsz = 0u; k = 0u;
     while (k < sz) {
       u32 rl = repr[ar[p + 3ULL + (u64)k]];
@@ -317,6 +344,17 @@ bool kissat_substitute_clauses(FullHdr *h) {
     }
     k = 0u; while (k < nsz) { lm[ar[p + 3ULL + (u64)k]] = (u8)0; k = k + 1u; }
     if (taut || nsz <= 2u) {
+      if ((hdr & PH_RED) == 0u) {
+        u32 oi = 0u;
+        while (oi < sz) {
+          u32 ol = saved ? orig[oi] : ar[p + 3ULL + (u64)oi];
+          u32 ov = ol >> 1;
+          if ((u64)ov < cv && (vals[ol] == (i8)0 || lvl[ov] != 0u)) {
+            fl[ov] = fl[ov] | FL_ELIM_C;
+          }
+          oi = oi + 1u;
+        }
+      }
       ar[p] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
       if ((hdr & PH_RED) != 0u) {
         if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }

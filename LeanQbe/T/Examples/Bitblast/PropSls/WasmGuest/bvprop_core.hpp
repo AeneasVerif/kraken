@@ -162,6 +162,10 @@ struct Rng {
   }
 };
 
+inline uint64_t rand_upto(Rng& rng, uint64_t hi) noexcept {
+  return hi == UINT64_MAX ? rng.next() : (hi == 0ULL ? 0ULL : (rng.next() % (hi + 1ULL)));
+}
+
 // Concrete bottom-up evaluation of all nodes `0 .. n_nodes - 1` (`w <= 64`).
 inline bool eval_all(Span<const uint32_t> prog, uint32_t n_vars,
                      uint32_t n_cwords, uint32_t n_nodes,
@@ -707,10 +711,10 @@ inline uint32_t bvprop_solve_core(MemView mem, uint32_t in_off,
           if (pick_a_pref) {
             cur = a;
             const uint64_t span = am - vb;
-            target = vb + ((span == 0ULL) ? 0ULL : (rng.next() % (span + 1ULL)));
+            target = vb + rand_upto(rng, span);
           } else {
             cur = b;
-            target = (va == 0ULL) ? 0ULL : (rng.next() % (va + 1ULL));
+            target = rand_upto(rng, va);
           }
         }
       } else if (op == kOpGetLsbD) {
@@ -829,7 +833,7 @@ inline uint32_t bvprop_solve_core(MemView mem, uint32_t in_off,
             target = t;
           } else {
             const uint64_t max_q = (m - t) / vb;
-            const uint64_t q = (max_q == 0ULL) ? 0ULL : (rng.next() % (max_q + 1ULL));
+            const uint64_t q = rand_upto(rng, max_q);
             target = t + q * vb;
           }
         } else if (!b_const && va >= t) {

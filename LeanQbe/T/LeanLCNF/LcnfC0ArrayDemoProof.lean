@@ -207,8 +207,7 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
   let PostDec : Post [] := fun () m' =>
     ∃ st' : RtC0State, st'.PreservesMeta st ∧ st'.rem = st.rem ∧ (rtC0Inv rt st' ⋆ R) m'
   fjoin0 (fun (m' : Mem 64) => PostDec () m')
-  · next m' h =>
-    rcases h with ⟨st', hpr, hrem, hm'⟩
+  · next m' st' hpr hrem hm' =>
     exact hcont st' m' hpr hrem hm'
   · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hld) ?_
