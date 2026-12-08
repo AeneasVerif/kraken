@@ -42,7 +42,7 @@ Exercises:
    `lowerHier_fieldAcyclic_sound`, `lowerHier_reuse_traceEquiv` (exercising
    `compose_reuse_identical_of_fieldAcyclic` + automatic constant-pin assumption discharge),
    `lowerHier_traceEquiv` (exercising `compose_equiv_of_fieldAcyclic`), non-vacuous
-   multi-cycle execution witness, and `#print axioms` (`<= std3`).
+   multi-cycle execution witness, and `#assert_std3` (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -82,11 +82,13 @@ private def mkLaneVerilog (isImpl : Bool) : String :=
     if !isImpl then a ++ s!"  BUF u_ob{idx} (.A(q_d[{idx}]), .Y(out_data[{idx}]));\n"
     else a ++ s!"  INV u_ob_a{idx} (.A(q_d[{idx}]), .Y(inv_d[{idx}]));\n" ++
         s!"  INV u_ob_b{idx} (.A(inv_d[{idx}]), .Y(out_data[{idx}]));\n") ""
+  let wires :=
+    if !isImpl then "  wire q_v, nq_v, en_w;\n  wire [31:0] q_d;\n"
+    else "  wire q_v, n_or, en_w, aoi_w, oai_w;\n  wire [31:0] q_d;\n  wire [31:0] inv_d;\n"
   "module lane_node (\n  input clk, input test_en, input cfg_id,\n" ++
   "  input in_valid, input [31:0] in_data, input out_ready,\n" ++
   "  output in_ready, output out_valid, output [31:0] out_data\n);\n" ++
-  "  wire q_v, nq_v, n_or, en_w, aoi_w, oai_w;\n  wire [31:0] q_d;\n  wire [31:0] inv_d;\n" ++
-  body ++ dataBits ++ outAssigns ++ "endmodule\n"
+  wires ++ body ++ dataBits ++ outAssigns ++ "endmodule\n"
 
 private def mkRouterVerilog (isImpl : Bool) : String :=
   let ctrl :=
@@ -117,10 +119,15 @@ private def mkRouterVerilog (isImpl : Bool) : String :=
       s!"  MUX2 u_mx{i} (.A(up_data[{i}]), .B(buf_d[{i}]), .S(full), .Y(dn_data[{i}]));\n"
     else
       s!"  MUX2 u_mx{i} (.A(buf_d[{i}]), .B(up_data[{i}]), .S(n_full), .Y(dn_data[{i}]));\n") ""
+  let wires :=
+    if !isImpl then
+      "  wire full, n_full, n_dn_rdy, acc_w, enq_w, hold_w, next_full;\n  wire [31:0] buf_d;\n"
+    else
+      "  wire full, n_full, n_up_vld, n_dn_rdy, acc_w, enq_w, hold_w, next_full;\n" ++
+      "  wire [31:0] buf_d;\n"
   "module hs_router (\n  input clk, input up_valid, input [31:0] up_data, input dn_ready,\n" ++
   "  output up_ready, output dn_valid, output [31:0] dn_data\n);\n" ++
-  "  wire full, n_full, n_up_vld, n_dn_rdy, acc_w, enq_w, hold_w, next_full;\n" ++
-  "  wire [31:0] buf_d;\n" ++ ctrl ++ dataPath ++ "endmodule\n"
+  wires ++ ctrl ++ dataPath ++ "endmodule\n"
 
 private def topHierVerilog : String :=
   "module top_hier (\n  input clk, input in_valid, input [31:0] in_data, input out_ready,\n" ++
@@ -312,7 +319,7 @@ private def implSlots : Array ElabHierSlot :=
    , ⟨"lane_node", "u_lane1", laneLayout, laneImplElab, laneImpl_wf, rfl, rfl⟩
    , ⟨"hs_router", "u_router", routerLayout, routerImplElab, routerImpl_wf, rfl, rfl⟩ ]
 
--- Explicit topological field ranks (18 inFields + 11 outFields = 29 nodes):
+-- Explicit topological field ranks (16 inFields + 9 outFields = 25 nodes):
 --   Forward:  slot 0 out -> slot 1 in -> slot 2 in -> slot 2 out
 --   Backward: slot 2 dn_ready -> slot 2 up_ready -> slot 1 out_ready -> slot 0 in_ready
 private def hierFieldRanks : Array Nat :=

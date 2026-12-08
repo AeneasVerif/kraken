@@ -25,7 +25,7 @@ incomplete `memmove`.
   memory). Each load frames from the matching view without manual `using` or `toNat` facts.
 * `memmove` (two overlapping views, writes through one, reads through the other): the forward loop
   is done except the source view after the store, which framecalc cannot transport (the store is
-  not in the view's footprint, it is in its opaque frame). Deferred and commented out below.
+  not in the view's footprint, it is in its opaque frame). Deferred.
 -/
 
 set_option autoImplicit false
@@ -204,53 +204,9 @@ forward invariant carries a view of the source suffix in the current memory,
 `∃ s' Rs', (bytes src' s' ⋆ Rs') m'`. The load from `src'` is framed by it, the store to `dst'` by
 the destination view. After the store only the destination view is transported (`stepStore` keeps
 the hypotheses that frame the store; `dst'` lies in the source view's opaque frame `Rs'`), so the
-source view for the next iteration is lost (`srcview` below). Closing it needs a store rule for a
+source view for the next iteration is lost. Closing it needs a store rule for a
 view whose footprint is disjoint from the store (`Mem.storeBytes_sep_outside`, proved in scratch).
-The backward loop has the same blocker, so the theorem sketch is commented out until that store
-rule lands. -/
-
-/-
-fc_budget 39000 in
-theorem memmove_safe (Γ : Env) (X : XPost) (dst src n : BitVec 64) (d s : List UInt8)
-    (R Rs : Mem 64 → Prop) (m : Mem 64) (hs : s.length = n.toNat) (hd : d.length = n.toNat)
-    (hn : n.toNat ≤ 2 ^ 63) (hms : (bytes src s ⋆ Rs) m) (hmd : (bytes dst d ⋆ R) m) :
-    Func.wp Γ memmove_body (dst, src, n, ()) m
-      (fun _ m' => ∃ d' : List UInt8, d'.length = d.length ∧ (bytes dst d' ⋆ R) m') X := by
-  sym =>
-  fsteps
-  -- forward copy
-  next =>
-    ftactic =>
-      refine wp_loop_inv
-        (fun (dst', src', n', ()) m' => ∃ d' : List UInt8, d'.length = d.length ∧
-          (bytes dst d' ⋆ R) m' ∧
-          (∃ (s' : List UInt8) (Rs' : Mem 64 → Prop),
-            s'.length = n'.toNat ∧ (bytes src' s' ⋆ Rs') m') ∧
-          dst' = dst + (n - n') ∧ src' = src + (n - n') ∧ n'.toNat ≤ n.toNat)
-        (fun (_, _, n', ()) _ => n'.toNat) (fun J hJ => ?_)
-        (fun J (dst', src', n', ()) m' hi ih => ?_)
-    next =>
-      fsteps
-      framecalc
-    next =>
-      fsteps
-      -- measure
-      next => first (framecalc) (tactic => bv_omega)
-      -- back-edge invariant: everything but the source view is framecalc / bv_omega
-      next =>
-        ftactic => apply Exists.intro; refine ⟨?_, ?dst, ?srcview, ?_, ?_, ?_⟩
-        -- GAP: the source suffix at `src' + 1` in the memory after the store at `dst'`
-        case srcview => tactic => sorry
-        case dst => framecalc
-        all_goals first (framecalc) (tactic => bv_omega)
-      -- loop exit (`n' = 0`)
-      next => framecalc
-  -- backward copy: same blocker as the forward back-edge
-  next => tactic => sorry
-  -- `src = dst`: no-op
-  next => framecalc
-
-#eval Lean.collectAxioms ``memmove_safe
--/
+The backward loop has the same blocker, so `memmove_safe` is deferred until that store rule
+lands. -/
 
 end FCB2MemOpsTest
