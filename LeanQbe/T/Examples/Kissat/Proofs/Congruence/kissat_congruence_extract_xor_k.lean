@@ -961,6 +961,366 @@ private theorem exk_p5_sort_copy {Γ : Env} {Q : Post [i64]} {X : XPost}
         hws2l hws25 hws2_lt hodd hnp_par hi_ws2 hpres5 hpres5_hi hseq5 hpres_q
         hpres_q_hi hc hq_le hcov_q hperm_s hperm_j hm5c)
 
+private def exkSortCopyExpr (pTmp pScr cur_g : BitVec 64) (kArity i : BitVec 32)
+    (J5 : Cont [i64, i32]) : Expr Val Cont [i64] :=
+  .call (as := [i64, i32]) (bs := []) "kissat_sort_u32"
+    (Arg.var pTmp, Arg.var kArity, ()) fun _ =>
+    .group (sig := [[i32]]) (fun Js => Blocks.cons (fun p =>
+      .let_ { sig := [i32, i32], code := OpCode.cmp .ult i32 .bool (by decide),
+               args := (Arg.var p.fst, Arg.var kArity, ()) } fun p_1 =>
+        .jnz (.var p_1.fst)
+          (.let_ { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var cur_g, Arg.imm 2, ()) } fun p_2 =>
+            .let_ { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var p.fst, ()) } fun p_3 =>
+              .let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var p_2.fst, Arg.var p_3.fst, ()) } fun p_4 =>
+                .let_ { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var p_4.fst, Arg.imm 4, ()) } fun p_5 =>
+                  .let_ { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var pScr, Arg.var p_5.fst, ()) } fun p_6 =>
+                    .let_ { sig := [i32], code := OpCode.zext 32 64,
+                            args := (Arg.var p.fst, ()) } fun p_7 =>
+                      .let_ { sig := [i64, i64], code := OpCode.mul i64,
+                              args := (Arg.var p_7.fst, Arg.imm 4, ()) } fun p_8 =>
+                        .let_ { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var pTmp, Arg.var p_8.fst, ()) } fun p_9 =>
+                          .load i32 (.var p_9.fst) fun ld =>
+                            .store (.var ld) (.var p_6.fst)
+                              (.let_ { sig := [i32, i32], code := OpCode.add i32,
+                                       args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
+                                .jump Js.fst (Arg.var p.fst, ())))
+          (.let_ { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var cur_g, Arg.imm 2, ()) } fun p =>
+            .let_ { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var kArity, ()) } fun p_2 =>
+              .let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var p.fst, Arg.var p_2.fst, ()) } fun p =>
+                .let_ { sig := [i32, i32], code := OpCode.add i32,
+                        args := (Arg.var i, Arg.imm 1, ()) } fun p_3 =>
+                  .jump J5 (Arg.var p.fst, Arg.var p_3.fst, ())))
+      .nil) fun Js => .jump Js.fst (Arg.imm 0, ())
+
+private def exkAfterPhase4Expr (pWs2 pTmp pScr g_len : BitVec 64)
+    (k neg_p : BitVec 32) : Expr Val Cont [i64] :=
+  Expr.let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var k, Arg.imm 4, ())) fun p =>
+  Expr.jnz (Arg.var p.fst)
+    (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun p =>
+     Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var pWs2, Arg.var p.fst, ())) fun p =>
+     Expr.load i32 (Arg.var p.fst) fun ld =>
+     Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p =>
+     Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var pWs2, Arg.var p.fst, ())) fun p =>
+     Expr.load i32 (Arg.var p.fst) fun ld_1 =>
+     Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 2, ())) fun p =>
+     Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var pWs2, Arg.var p.fst, ())) fun p =>
+     Expr.load i32 (Arg.var p.fst) fun ld_2 =>
+     Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 3, ())) fun p =>
+     Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var pWs2, Arg.var p.fst, ())) fun p =>
+     Expr.load i32 (Arg.var p.fst) fun ld_3 =>
+     Expr.call (as := [i64, i64, i32, i32, i32, i32]) (bs := [i64])
+       "kissat_congruence_emit_xor4"
+       (Arg.var pScr, Arg.var g_len, Arg.var ld, Arg.var ld_1, Arg.var ld_2, Arg.var ld_3, ())
+       fun p1 =>
+     Expr.call (as := [i64, i64, i32, i32, i32, i32]) (bs := [i64])
+       "kissat_congruence_emit_xor4"
+       (Arg.var pScr, Arg.var p1.fst, Arg.var ld_1, Arg.var ld, Arg.var ld_2, Arg.var ld_3, ())
+       fun p2 =>
+     Expr.call (as := [i64, i64, i32, i32, i32, i32]) (bs := [i64])
+       "kissat_congruence_emit_xor4"
+       (Arg.var pScr, Arg.var p2.fst, Arg.var ld_2, Arg.var ld, Arg.var ld_1, Arg.var ld_3, ())
+       fun p3 =>
+     Expr.call (as := [i64, i64, i32, i32, i32, i32]) (bs := [i64])
+       "kissat_congruence_emit_xor4"
+       (Arg.var pScr, Arg.var p3.fst, Arg.var ld_3, Arg.var ld, Arg.var ld_1, Arg.var ld_2, ())
+       fun p4 => Expr.ret (Arg.var p4.fst, ()))
+    (Expr.let_ (Op.mk (.sub i32) (Arg.var k, Arg.imm 1, ())) fun p_ar =>
+     Expr.let_ (Op.mk (.and i32) (Arg.var neg_p, Arg.imm 1, ())) fun p_1 =>
+     Expr.let_ (Op.mk (.xor i32) (Arg.imm 1, Arg.var p_1.fst, ())) fun p_2 =>
+     Expr.group (sig := [[i64, i32]])
+       (fun Js =>
+         Blocks.cons
+           (fun p_3 =>
+             Expr.let_ (Op.mk (.cmp .ult i32 .bool (by decide))
+               (Arg.var p_3.snd.fst, Arg.var k, ())) fun p_4 =>
+             Expr.jnz (Arg.var p_4.fst)
+               (Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_3.snd.fst, ())) fun p_5 =>
+                Expr.let_ (Op.mk (.mul i64) (Arg.var p_5.fst, Arg.imm 4, ())) fun p_6 =>
+                Expr.let_ (Op.mk (.add i64) (Arg.var pWs2, Arg.var p_6.fst, ())) fun p_7 =>
+                Expr.load i32 (Arg.var p_7.fst) fun ld =>
+                Expr.let_ (Op.mk (.not i32) (Arg.imm 1, ())) fun p_8 =>
+                Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.var p_8.fst, ())) fun p_9 =>
+                Expr.let_ (Op.mk (.or i32) (Arg.var p_9.fst, Arg.var p_2.fst, ())) fun p_10 =>
+                Expr.let_ (Op.mk (.mul i64) (Arg.var p_3.fst, Arg.imm 4, ())) fun p_11 =>
+                Expr.let_ (Op.mk (.add i64) (Arg.var pScr, Arg.var p_11.fst, ())) fun p_12 =>
+                Expr.store (t := i32) (Arg.var p_10.fst) (Arg.var p_12.fst)
+                  (Expr.let_ (Op.mk (.add i64) (Arg.var p_3.fst, Arg.imm 1, ())) fun p_13 =>
+                   Expr.let_ (Op.mk (.mul i64) (Arg.var p_13.fst, Arg.imm 4, ())) fun p_14 =>
+                   Expr.let_ (Op.mk (.add i64) (Arg.var pScr, Arg.var p_14.fst, ())) fun p_15 =>
+                   Expr.let_ (Op.mk (.shl i32) (Arg.imm 1, Arg.imm 28, ())) fun p_16 =>
+                   Expr.let_ (Op.mk (.or i32) (Arg.var p_16.fst, Arg.var p_ar.fst, ())) fun p_17 =>
+                   Expr.store (t := i32) (Arg.var p_17.fst) (Arg.var p_15.fst)
+                     (Expr.group (sig := [[i32, i32]])
+                       (fun Js_1 =>
+                         Blocks.cons
+                           (fun p_18 =>
+                             Expr.let_ (Op.mk (.cmp .ult i32 .bool (by decide))
+                               (Arg.var p_18.snd.fst, Arg.var k, ())) fun p_19 =>
+                             Expr.jnz (Arg.var p_19.fst)
+                               (Expr.group (sig := [[i32]])
+                                 (fun _ =>
+                                   Blocks.cons
+                                     (fun pc =>
+                                       Expr.let_ (Op.mk (.add i32)
+                                         (Arg.var p_18.snd.fst, Arg.imm 1, ())) fun pj1 =>
+                                       Expr.jump Js_1.fst (Arg.var pc.fst, Arg.var pj1.fst, ()))
+                                     Blocks.nil)
+                                 fun Js_c =>
+                                 Expr.let_ (Op.mk (.cmp .ne i32 .bool (by decide))
+                                   (Arg.var p_18.snd.fst, Arg.var p_3.snd.fst, ())) fun p_ne =>
+                                 Expr.jnz (Arg.var p_ne.fst)
+                                   (Expr.let_ (Op.mk (.zext 32 64)
+                                     (Arg.var p_18.fst, ())) fun pa =>
+                                    Expr.let_ (Op.mk (.mul i64)
+                                     (Arg.var pa.fst, Arg.imm 4, ())) fun pb =>
+                                    Expr.let_ (Op.mk (.add i64)
+                                     (Arg.var pTmp, Arg.var pb.fst, ())) fun pc =>
+                                    Expr.let_ (Op.mk (.zext 32 64)
+                                     (Arg.var p_18.snd.fst, ())) fun pd =>
+                                    Expr.let_ (Op.mk (.mul i64)
+                                     (Arg.var pd.fst, Arg.imm 4, ())) fun pe =>
+                                    Expr.let_ (Op.mk (.add i64)
+                                     (Arg.var pWs2, Arg.var pe.fst, ())) fun pf =>
+                                    Expr.load i32 (Arg.var pf.fst) fun ld_b =>
+                                    Expr.let_ (Op.mk (.not i32) (Arg.imm 1, ())) fun pg =>
+                                    Expr.let_ (Op.mk (.and i32)
+                                      (Arg.var ld_b, Arg.var pg.fst, ())) fun ph =>
+                                    Expr.store (t := i32) (Arg.var ph.fst) (Arg.var pc.fst)
+                                      (Expr.let_ (Op.mk (.add i32)
+                                        (Arg.var p_18.fst, Arg.imm 1, ())) fun pi =>
+                                       Expr.jump Js_c.fst (Arg.var pi.fst, ())))
+                                   (Expr.jump Js_c.fst (Arg.var p_18.fst, ())))
+                               (exkSortCopyExpr pTmp pScr p_3.fst p_ar.fst p_3.snd.fst Js.fst))
+                           Blocks.nil)
+                       (fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0, Arg.imm 0, ())))))
+               (Expr.ret (Arg.var p_3.fst, ())))
+           Blocks.nil)
+       (fun Js => Expr.jump Js.fst (Arg.var g_len, Arg.imm 0, ())))
+
+private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hEmitXor4 : Γ.Has "kissat_congruence_emit_xor4" congEmitXor4Spec)
+    (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
+    {maxA : Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs vs4 : ArrVals}
+    {hp g_len g_cap : BitVec 64} {k neg_p : BitVec 32}
+    {R : Mem 64 → Prop} {m4 : Mem 64}
+    (hmax4 : 4 ≤ maxA) (hmax64 : maxA ≤ congAndArityMax)
+    (hk3 : 3 ≤ k.toNat) (hk5 : k.toNat ≤ 5) (hkcv : k.toNat ≤ h.cur_vars.toNat)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hmx : h.max_vars.toNat < 2 * 2 ^ 28) (hsc : h.scratch_cap.toNat < 2 ^ 28)
+    (hg_le : g_len.toNat ≤ g_cap.toNat) (hg_cap : g_cap.toNat ≤ h.scratch_cap.toNat)
+    (hcap_k : g_len.toNat + k.toNat * (k.toNat + 1) ≤ g_cap.toNat)
+    (hws2l : vs.work_stk2.length = 2 * h.max_vars.toNat)
+    (hws2_lt : ∀ q < k.toNat, (vs.work_stk2[q]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
+    (hnp_par : (neg_p &&& 1#32).toNat =
+      (List.range k.toNat).foldl (fun acc j => acc ^^^ ((vs.work_stk2[j]?.getD 0#32).toNat % 2)) 0)
+    (hseq0 : CongGateSeqOk maxA F_cur h.cur_vars.toNat vs.scratch_buf g_len.toNat 0)
+    (hl4 : ArrLensOk h congExtractXorKArrs vs4)
+    (hfr4 : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs4.get t = vs.get t)
+    (hmk4 : CongLitMarksClear h.max_vars.toNat vs4.lit_mark)
+    (heven_all : ∀ mc < 2 ^ k.toNat, xorKBitParity k.toNat mc = 0 →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause (xorKClause vs.work_stk2 k.toNat mc)))
+    (hm4 : (Eq (h.At hp) ⋆ ArrSet h congExtractXorKArrs vs4 ⋆ R) m4)
+    (hQ : ∀ (ret : BitVec 64) (tmp' : List (BitVec 32)) (lm' : List (BitVec 8))
+      (scr' : List (BitVec 32)) (m' : Mem 64),
+      let vs' := ((vs.set .tmp_lits tmp').set .lit_mark lm').set .scratch_buf scr'
+      tmp'.length = h.max_vars.toNat → lm'.length = 2 * h.max_vars.toNat →
+      scr'.length = h.scratch_cap.toNat → CongLitMarksClear h.max_vars.toNat lm' →
+      g_len.toNat ≤ ret.toNat → ret.toNat ≤ g_cap.toNat →
+      (∀ idx < g_len.toNat, scr'[idx]? = vs.scratch_buf[idx]?) →
+      (∀ idx, g_cap.toNat ≤ idx → scr'[idx]? = vs.scratch_buf[idx]?) →
+      CongGateSeqOk maxA F_cur h.cur_vars.toNat scr' ret.toNat 0 →
+      (Eq (h.At hp) ⋆ ArrSet h congExtractXorKArrs vs' ⋆ R) m' → Q (ret, ()) m') :
+    wp Γ Q X (exkAfterPhase4Expr h.work_stk2 h.tmp_lits h.scratch_buf g_len k neg_p) m4 := by
+  have hws24 : vs4.work_stk2 = vs.work_stk2 := hfr4 .work_stk2 (by decide) (by decide)
+  have hws24_len : vs4.work_stk2.length = 2 * h.max_vars.toNat := by rw [hws24, hws2l]
+  have hodd := xorK_eval_odd_of_even_clauses heven_all
+  have hws24_b : ∀ n < 4, (BitVec.ofNat 64 n).toNat < vs4.work_stk2.length := fun n hn => by
+    rw [hws24_len]; change n % 2 ^ 64 < _; rw [Nat.mod_eq_of_lt (by omega)]; omega
+  have h0_4 := hws24_b 0 (by omega); have h1_4 := hws24_b 1 (by omega)
+  have h2_4 := hws24_b 2 (by omega); have h3_4 := hws24_b 3 (by omega)
+  have hm4_ws2 : (array (t := i32) h.work_stk2 vs4.work_stk2 ⋆ (Eq (h.At hp) ⋆
+      ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs4 ⋆ R)) m4 := by
+    rw [exk_carve_ws2] at hm4; exact sep_cast hm4 (by ac_rfl)
+  unfold exkAfterPhase4Expr
+  step_exk
+  refine ⟨fun hc => ?_, fun _ => ?_⟩
+  · dsimp only [Arg.val] at hc; rw [decide_eq_true_eq] at hc
+    have hk4 : k.toNat = 4 := congrArg BitVec.toNat hc
+    have hg20 : g_len.toNat + 20 ≤ g_cap.toNat := by rw [hk4] at hcap_k; omega
+    clear hc; step_exk
+    refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
+      h0_4 hm4_ws2 ?_; step_exk
+    refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
+      h1_4 hm4_ws2 ?_; step_exk
+    refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
+      h2_4 hm4_ws2 ?_; step_exk
+    refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
+      h3_4 hm4_ws2 ?_; step_exk
+    rw [exk_k4_ws_idx hws2l hws24 (by omega) 0 (by omega) h0_4,
+      exk_k4_ws_idx hws2l hws24 (by omega) 1 (by omega) h1_4,
+      exk_k4_ws_idx hws2l hws24 (by omega) 2 (by omega) h2_4,
+      exk_k4_ws_idx hws2l hws24 (by omega) 3 (by omega) h3_4]
+    exact exk_k4_finish hEmitXor4 hmax4 hmax64 hsc hl4 hfr4 hmk4 hk4
+      (by omega) hg20 hg_cap (by rw [hws2l]; omega) hws2_lt hodd hseq0 hm4 hQ
+  · have hkm1 : (k - 1#32).toNat = k.toNat - 1 := by
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ k.toNat; omega))]; rfl
+    have hscr4_eq : vs4.scratch_buf = vs.scratch_buf := hfr4 .scratch_buf (by decide) (by decide)
+    step_exk
+    refine LeanQbe.T.wp_loop_inv (ts := [i64, i32])
+      (fun (cur_g, i, ()) m5 => ExkPhase5Inv maxA hp h vs F_cur k g_len g_cap R cur_g i m5)
+      (fun (_cur_g, i, ()) _ => k.toNat - i.toNat)
+      (fun J5 hJ5 => by
+        dsimp only [wp, vals, Arg.val]
+        exact hJ5 (g_len, 0#32, ()) m4 ⟨Nat.zero_le _, by simp, vs4, hl4,
+          fun t h1 h2 _ => hfr4 t h1 h2, hmk4, fun _ _ => by rw [hscr4_eq],
+          fun _ _ => by rw [hscr4_eq], by rw [hscr4_eq]; exact hseq0, hm4⟩)
+      (fun J5 (cur_g, i, ()) m5 ⟨hi_le, hcg_eq, vs5, hl5, hfr5, hmk5, hpres5,
+        hpres5_hi, hseq5, hm5⟩ ih5 => ?_)
+    have hws25 : vs5.work_stk2 = vs.work_stk2 :=
+      hfr5 .work_stk2 (by decide) (by decide) (by decide)
+    have hscr5l : vs5.scratch_buf.length = h.scratch_cap.toNat := hl5 .scratch_buf (by decide)
+    have htmp5l : vs5.tmp_lits.length = h.max_vars.toNat := hl5 .tmp_lits (by decide)
+    change vs5.scratch_buf.length = h.scratch_cap.toNat at hscr5l
+    change vs5.tmp_lits.length = h.max_vars.toNat at htmp5l
+    exk_split hc
+    · exk_ult_t hc
+      have hi_lt : i.toNat < k.toNat := hc
+      have hi_ws2 : (i.setWidth 64).toNat < vs5.work_stk2.length := by
+        rw [cg_bv_zext32_toNat, hws25]; omega
+      have hi_add_bd : i.toNat * (k.toNat + 1) + (k.toNat + 1) ≤ k.toNat * (k.toNat + 1) := by
+        rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
+      have hcg0 : cur_g.toNat < vs5.scratch_buf.length := by omega
+      have hcg1 : (cur_g + 1#64).toNat < vs5.scratch_buf.length := by
+        have : (cur_g + 1#64).toNat = cur_g.toNat + 1 := by bv_omega
+        omega
+      let lhs := (vs5.work_stk2[(i.setWidth 64).toNat]'hi_ws2 &&& ~~~1#32) |||
+        (1#32 ^^^ (neg_p &&& 1#32))
+      let scr_h := (vs5.scratch_buf.set cur_g.toNat lhs).set
+        (cur_g + 1#64).toNat ((1#32 <<< 28) ||| (k - 1#32))
+      have hm5_p5 : (array (t := i32) h.tmp_lits vs5.tmp_lits ⋆
+          array (t := i32) h.scratch_buf vs5.scratch_buf ⋆
+          array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
+          Eq (h.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter
+            (· ∉ [.tmp_lits, .scratch_buf, .work_stk2])) vs5 ⋆ R) m5 := by
+        rw [exk_carve_p5] at hm5; exact sep_cast hm5 (by ac_rfl)
+      clear hc
+      sym =>
+        fsteps_nogrp
+        · ftactic => {
+      rename_i _ pk0 hpk0 _ hm_p0 _ pk1 hpk1 _ hm_p1
+      rw [hpk1, hpk0] at hm_p1; clear hm5_p5 hm_p0
+      refine LeanQbe.T.wp_loop_inv (ts := [i32, i32])
+        (fun (cnt, j, ()) m5a => ExkPhase5aInv hp h vs vs5 scr_h k i R cnt j m5a)
+        (fun (_cnt, j, ()) _ => k.toNat - j.toNat)
+        (fun J5a hJ5a => by
+          dsimp only [wp, vals, Arg.val]
+          exact hJ5a (0#32, 0#32, ()) _ ⟨by simp, by simp, by simp, by simp, fun _ => rfl,
+            vs5.tmp_lits, htmp5l, by simp, by
+              dsimp only [FullHdr.At, scr_h, lhs]
+              rw [exk_p5a_init_scr hws25 hws2l (by omega) hcv_le (by bv_omega) hi_ws2]
+              exact sep_cast hm_p1 (by ac_rfl)⟩)
+        (fun J5a (cnt, j, ()) m5a ⟨hj_le, hcnt_j, hcnt_km1, hgt, hle, tmp_j, htmpl_j,
+          hperm_j, hm5a⟩ ih5a => ?_)
+      exk_split hc
+      · exk_ult_t hc
+        have hj_lt : j.toNat < k.toNat := hc
+        have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+        clear hc; step_exk
+        refine LeanQbe.T.wp_join_group (ts := [i32])
+          (fun (cnt', ()) m5a' => ExkPhase5aInv hp h vs vs5 scr_h k i R cnt' (j + 1#32) m5a')
+          (fun _ ⟨cnt', ⟨⟩⟩ m5a' h' => by
+            rw [Blocks.get_here]; step_exk
+            exact ih5a (cnt', j + 1#32, ()) m5a' (by dsimp only; omega) h') ?_
+        intro Jj hJj; refine ⟨fun hc => ?_, fun hc => ?_⟩
+        · exk_dsimp_cmp hc
+          have hne : j.toNat ≠ i.toNat := fun heq => by
+            rw [BitVec.eq_of_toNat_eq heq] at hc; simp at hc
+          have hcnt_lt : cnt.toNat < k.toNat - 1 := by
+            by_cases j.toNat < i.toNat <;>
+              first | (have := hle (by omega); omega) | (have := hgt (by omega); omega)
+          have hcnt_tmp : (cnt.setWidth 64).toNat < tmp_j.length := by
+            rw [cg_bv_zext32_toNat]; omega
+          have hj_ws2 : (j.setWidth 64).toNat < vs5.work_stk2.length := by
+            rw [cg_bv_zext32_toNat, hws25]; omega
+          clear hc; step_exk
+          refine exk_load32 rfl hj_ws2 (exk_sep_c_of_a_bcd hm5a) ?_; step_exk
+          refine exk_store32 rfl hcnt_tmp hm5a fun m hm => ?_; step_exk
+          dsimp only [Arg.val, vals, cast_eq, lift1, lift2, i32,
+            Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hm
+          have hm_step : (array (t := i32) h.tmp_lits
+              (tmp_j.set (cnt.setWidth 64).toNat
+                (vs5.work_stk2[(j.setWidth 64).toNat]'hj_ws2 &&& ~~~1#32)) ⋆
+              (array (t := i32) h.scratch_buf scr_h ⋆ array (t := i32) h.work_stk2
+                vs5.work_stk2 ⋆ Eq (h.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter
+                  (· ∉ [.tmp_lits, .scratch_buf, .work_stk2])) vs5 ⋆ R)) m := by
+            rw [show (1#32 : BitVec 32) = 1 from rfl]; exact sep_cast hm (by ac_rfl)
+          refine hJj (cnt + 1#32, ()) m (exk_p5a_step_inv hk5 hkcv hcv_le hws2l hws25
+            hi_lt hj_lt hj_le hcnt_km1 hgt hle htmpl_j hperm_j hne hcnt_tmp hj_ws2 hm_step)
+        · exk_dsimp_cmp hc
+          have heq : j.toNat = i.toNat := congrArg BitVec.toNat (by simpa using hc)
+          refine hJj (cnt, ()) m5a ⟨by rw [hj1]; omega, by rw [hj1]; omega,
+            hcnt_km1, fun _ => by rw [hj1]; have := hle (by omega); omega,
+            fun h => by rw [hj1] at h; omega, tmp_j, htmpl_j, ?_, sep_cast hm5a (by ac_rfl)⟩
+          rw [hj1, List.range_succ, List.filter_append, List.filter_cons, List.filter_nil]
+          simpa [heq] using hperm_j
+      · exk_ult_f hc
+        have hj_eq : j.toNat = k.toNat := by omega
+        have hcnt_eq : cnt.toNat = k.toNat - 1 := by
+          have := hgt (by rw [hj_eq]; exact hi_lt); omega
+        have hk1_len : (k - 1#32).toNat ≤ tmp_j.length := by omega
+        clear hc
+        unfold exkSortCopyExpr
+        exact exk_p5_sort_copy hSort hmax4 hk3 hk5 hkcv hcv_le hmx hi_lt hg_le
+          hcg_eq hcap_k hg_cap hsc hscr5l htmpl_j hl5 hfr5 hmk5 hws2l hws25 hws2_lt
+          hodd hnp_par hi_ws2 hpres5 hpres5_hi hseq5 hkm1 hk1_len
+          (by simpa [hcnt_eq, hj_eq] using hperm_j) hm5a ih5
+        }
+    · exk_ult_f hc
+      have hi_eq5 : i.toNat = k.toNat := by omega
+      have hcongr5 : ArrSet h congExtractXorKArrs vs5 = ArrSet h congExtractXorKArrs
+          (((vs.set .tmp_lits vs5.tmp_lits).set .lit_mark vs5.lit_mark).set
+            .scratch_buf vs5.scratch_buf) :=
+        exk_arrs_congr_tmp_lm_scr rfl rfl rfl hfr5
+      exact hQ cur_g vs5.tmp_lits vs5.lit_mark vs5.scratch_buf m5
+        (hl5 .tmp_lits (by decide)) (hl5 .lit_mark (by decide)) hscr5l hmk5
+        (by rw [hcg_eq, hi_eq5]; omega) (by rw [hcg_eq, hi_eq5]; omega)
+        hpres5 hpres5_hi hseq5 (hcongr5 ▸ hm5)
+
+private theorem exk_init_bounds_carve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {R : Mem 64 → Prop} {m0 : Mem 64}
+    (hwb : DenseHdrBounds h) (hcb : CongCapBounds h)
+    (hlen : ArrLensOk h congExtractXorKArrs vs)
+    (hm0 : (Eq (h.toBytes.At hp) ⋆ ArrSet h congExtractXorKArrs vs ⋆ R) m0) :
+    h.max_vars.toNat < 2 * 2 ^ 28 ∧ h.scratch_cap.toNat < 2 ^ 28 ∧
+    h.cur_vars.toNat ≤ h.max_vars.toNat ∧
+    vs.watch_vec.length = 4 * h.max_vars.toNat ∧
+    vs.work_stk1.length = 2 * h.max_vars.toNat ∧
+    vs.work_stk2.length = 2 * h.max_vars.toNat ∧
+    vs.scratch_buf.length = h.scratch_cap.toNat ∧
+    vs.tarjan_reach.length = 2 * h.max_vars.toNat ∧
+    (True → (array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+      (Eq (h.toBytes.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R))
+      m0) := by
+  have hmx := hwb.max_vars_lt; have hsc := hcb.scratch_cap_lt
+  unfold dimacsBound at hmx hsc
+  refine ⟨hmx, hsc, hwb.cur_vars_le, hlen .watch_vec (by decide), hlen .work_stk1 (by decide),
+    hlen .work_stk2 (by decide), hlen .scratch_buf (by decide), hlen .tarjan_reach (by decide),
+    fun _ => ?_⟩
+  rw [exk_carve_ws2] at hm0; exact sep_cast hm0 (by ac_rfl)
+
 /-- FrameCalc WP proof of `kissat_congruence_extract_xor_k`. -/
 public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
     (hHasClK : Γ.Has "kissat_congruence_has_clause_k" congHasClauseKSpec)
@@ -979,16 +1339,9 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
     ⟨maxA, F0, F_cur, h, vs, R, hmax4, hmax64, hwb, hcb, hlen, har, hnd, hwt,
       hvdom, hvf, hext, hmk, hcl0, hk3, hk5, hkcv, hg_le, hg_cap, hht, hseq0,
       hws2_lt, hnp_par, hent0, hm0, hQ⟩
-  have hmx := hwb.max_vars_lt; have hsc := hcb.scratch_cap_lt; have hcv_le := hwb.cur_vars_le
-  unfold dimacsBound at hmx hsc
-  have htmpl : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
-  have hlml : vs.lit_mark.length = 2 * h.max_vars.toNat := hlen .lit_mark (by decide)
-  have hwvl : vs.watch_vec.length = 4 * h.max_vars.toNat := hlen .watch_vec (by decide)
-  have hws1l : vs.work_stk1.length = 2 * h.max_vars.toNat := hlen .work_stk1 (by decide)
-  have hws2l : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
-  have hscrl : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  have htrjl : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
   dsimp only [FullHdr.At] at hm0
+  obtain ⟨hmx, hsc, hcv_le, hwvl, hws1l, hws2l, hscrl, htrjl, mkWs2⟩ :=
+    exk_init_bounds_carve hwb hcb hlen hm0
   refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ, fun _ => ?_⟩
   step_exk
   refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ, fun _ => ?_⟩
@@ -997,14 +1350,11 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
     fsteps_nogrp
     · ftactic => exact exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ
     · ftactic => {
+  have hm0_ws2 := mkWs2 trivial
   have hk_prod : k.toNat * (k.toNat + 1) ≤ 30 := by
     rcases (by omega : k.toNat = 3 ∨ k.toNat = 4 ∨ k.toNat = 5) with h | h | h <;> simp [h]
   have hcap_k : g_len.toNat + k.toNat * (k.toNat + 1) ≤ g_cap.toNat := by
     rename_i hc; rw [Nat.mod_eq_of_lt (by omega)] at hc; exact hc
-  have hm0_ws2 : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆
-      (Eq (h.toBytes.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R))
-      m0 := by
-    rw [exk_carve_ws2] at hm0; exact sep_cast hm0 (by ac_rfl)
   -- Phase 1: compute max literal and check distinct variables
   refine LeanQbe.T.wp_loop_inv (ts := [i32, i32])
     (fun (_mx, i, ()) mi => mi = m0 ∧ i.toNat ≤ k.toNat ∧
@@ -1248,166 +1598,9 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                   fun h => absurd h hne0, hm4a ▸ hm4⟩
         · exk_ult_f hc
           have hm_eq : mask.toNat = 2 ^ k.toNat := by rw [hlim_shl] at hc; omega
-          have hodd := xorK_eval_odd_of_even_clauses fun mc hmc => heven_i mc (by omega)
-          have hws24_b : ∀ n < 4, (BitVec.ofNat 64 n).toNat < vs4.work_stk2.length :=
-            fun n hn => by
-              rw [hws24_len]; change n % 2 ^ 64 < _; rw [Nat.mod_eq_of_lt (by omega)]; omega
-          have h0_4 := hws24_b 0 (by omega); have h1_4 := hws24_b 1 (by omega)
-          have h2_4 := hws24_b 2 (by omega); have h3_4 := hws24_b 3 (by omega)
-          clear hc
-          have hm4_ws2 : (array (t := i32) h.work_stk2 vs4.work_stk2 ⋆ (Eq (h.At hp) ⋆
-              ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs4 ⋆ R)) m4 := by
-            rw [exk_carve_ws2] at hm4; exact sep_cast hm4 (by ac_rfl)
-          step_exk
-          refine ⟨fun hc => ?_, fun _ => ?_⟩
-          · dsimp only [Arg.val] at hc; rw [decide_eq_true_eq] at hc
-            have hk4 : k.toNat = 4 := congrArg BitVec.toNat hc
-            have hg20 : g_len.toNat + 20 ≤ g_cap.toNat := by rw [hk4] at hcap_k; omega
-            clear hc; step_exk
-            refine exk_load32 (by
-              dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide)) h0_4 hm4_ws2 ?_
-            step_exk
-            refine exk_load32 (by
-              dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide)) h1_4 hm4_ws2 ?_
-            step_exk
-            refine exk_load32 (by
-              dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide)) h2_4 hm4_ws2 ?_
-            step_exk
-            refine exk_load32 (by
-              dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide)) h3_4 hm4_ws2 ?_
-            step_exk
-            rw [exk_k4_ws_idx hws2l hws24 (by omega) 0 (by omega) h0_4,
-              exk_k4_ws_idx hws2l hws24 (by omega) 1 (by omega) h1_4,
-              exk_k4_ws_idx hws2l hws24 (by omega) 2 (by omega) h2_4,
-              exk_k4_ws_idx hws2l hws24 (by omega) 3 (by omega) h3_4]
-            exact exk_k4_finish hEmitXor4 hmax4 hmax64 hsc hl4 hfr4 hmk4 hk4
-              (by omega) hg20 hg_cap (by rw [hws2l]; omega) hws2_lt hodd hseq0 hm4 hQ
-          · have hkm1 : (k - 1#32).toNat = k.toNat - 1 := by
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ k.toNat; omega))]; rfl
-            have hscr4_eq : vs4.scratch_buf = vs.scratch_buf :=
-              hfr4 .scratch_buf (by decide) (by decide)
-            step_exk
-            refine LeanQbe.T.wp_loop_inv (ts := [i64, i32])
-              (fun (cur_g, i, ()) m5 => ExkPhase5Inv maxA hp h vs F_cur k g_len g_cap R cur_g i m5)
-              (fun (_cur_g, i, ()) _ => k.toNat - i.toNat)
-              (fun J5 hJ5 => by
-                dsimp only [wp, vals, Arg.val]
-                exact hJ5 (g_len, 0#32, ()) m4 ⟨Nat.zero_le _, by simp, vs4, hl4,
-                  fun t h1 h2 _ => hfr4 t h1 h2, hmk4, fun _ _ => by rw [hscr4_eq],
-                  fun _ _ => by rw [hscr4_eq], by rw [hscr4_eq]; exact hseq0, hm4⟩)
-              (fun J5 (cur_g, i, ()) m5 ⟨hi_le, hcg_eq, vs5, hl5, hfr5, hmk5, hpres5,
-                hpres5_hi, hseq5, hm5⟩ ih5 => ?_)
-            have hws25 : vs5.work_stk2 = vs.work_stk2 :=
-              hfr5 .work_stk2 (by decide) (by decide) (by decide)
-            have hscr5l : vs5.scratch_buf.length = h.scratch_cap.toNat :=
-              hl5 .scratch_buf (by decide)
-            have htmp5l : vs5.tmp_lits.length = h.max_vars.toNat := hl5 .tmp_lits (by decide)
-            change vs5.scratch_buf.length = h.scratch_cap.toNat at hscr5l
-            change vs5.tmp_lits.length = h.max_vars.toNat at htmp5l
-            exk_split hc
-            · exk_ult_t hc
-              have hi_lt : i.toNat < k.toNat := hc
-              have hi_ws2 : (i.setWidth 64).toNat < vs5.work_stk2.length := by
-                rw [cg_bv_zext32_toNat, hws25]; omega
-              have hi_add_bd : i.toNat * (k.toNat + 1) + (k.toNat + 1) ≤
-                  k.toNat * (k.toNat + 1) := by
-                rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
-              have hcg0 : cur_g.toNat < vs5.scratch_buf.length := by omega
-              have hcg1 : (cur_g + 1#64).toNat < vs5.scratch_buf.length := by
-                have : (cur_g + 1#64).toNat = cur_g.toNat + 1 := by bv_omega
-                omega
-              let lhs := (vs5.work_stk2[(i.setWidth 64).toNat]'hi_ws2 &&& ~~~1#32) |||
-                (1#32 ^^^ (neg_p &&& 1#32))
-              let scr_h := (vs5.scratch_buf.set cur_g.toNat lhs).set
-                (cur_g + 1#64).toNat ((1#32 <<< 28) ||| (k - 1#32))
-              have hm5_p5 : (array (t := i32) h.tmp_lits vs5.tmp_lits ⋆
-                  array (t := i32) h.scratch_buf vs5.scratch_buf ⋆
-                  array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
-                  Eq (h.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter
-                    (· ∉ [.tmp_lits, .scratch_buf, .work_stk2])) vs5 ⋆ R) m5 := by
-                rw [exk_carve_p5] at hm5; exact sep_cast hm5 (by ac_rfl)
-              clear hc
-              sym =>
-                fsteps_nogrp
-                · ftactic => {
-              rename_i _ pk0 hpk0 _ hm_p0 _ pk1 hpk1 _ hm_p1
-              rw [hpk1, hpk0] at hm_p1; clear hm5_p5 hm_p0
-              refine LeanQbe.T.wp_loop_inv (ts := [i32, i32])
-                (fun (cnt, j, ()) m5a => ExkPhase5aInv hp h vs vs5 scr_h k i R cnt j m5a)
-                (fun (_cnt, j, ()) _ => k.toNat - j.toNat)
-                (fun J5a hJ5a => by
-                  dsimp only [wp, vals, Arg.val]
-                  exact hJ5a (0#32, 0#32, ()) _ ⟨by simp, by simp, by simp, by simp, fun _ => rfl,
-                    vs5.tmp_lits, htmp5l, by simp, by
-                      dsimp only [FullHdr.At, scr_h, lhs]
-                      rw [exk_p5a_init_scr hws25 hws2l (by omega) hcv_le (by bv_omega) hi_ws2]
-                      exact sep_cast hm_p1 (by ac_rfl)⟩)
-                (fun J5a (cnt, j, ()) m5a ⟨hj_le, hcnt_j, hcnt_km1, hgt, hle, tmp_j, htmpl_j,
-                  hperm_j, hm5a⟩ ih5a => ?_)
-              exk_split hc
-              · exk_ult_t hc
-                have hj_lt : j.toNat < k.toNat := hc
-                have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
-                clear hc; step_exk
-                refine LeanQbe.T.wp_join_group (ts := [i32])
-                  (fun (cnt', ()) m5a' =>
-                    ExkPhase5aInv hp h vs vs5 scr_h k i R cnt' (j + 1#32) m5a')
-                  (fun _ ⟨cnt', ⟨⟩⟩ m5a' h' => by
-                    rw [Blocks.get_here]; step_exk
-                    exact ih5a (cnt', j + 1#32, ()) m5a' (by dsimp only; omega) h') ?_
-                intro Jj hJj; refine ⟨fun hc => ?_, fun hc => ?_⟩
-                · exk_dsimp_cmp hc
-                  have hne : j.toNat ≠ i.toNat := fun heq => by
-                    rw [BitVec.eq_of_toNat_eq heq] at hc; simp at hc
-                  have hcnt_lt : cnt.toNat < k.toNat - 1 := by
-                    by_cases j.toNat < i.toNat <;>
-                      first | (have := hle (by omega); omega) | (have := hgt (by omega); omega)
-                  have hcnt_tmp : (cnt.setWidth 64).toNat < tmp_j.length := by
-                    rw [cg_bv_zext32_toNat]; omega
-                  have hj_ws2 : (j.setWidth 64).toNat < vs5.work_stk2.length := by
-                    rw [cg_bv_zext32_toNat, hws25]; omega
-                  clear hc; step_exk
-                  refine exk_load32 rfl hj_ws2 (exk_sep_c_of_a_bcd hm5a) ?_; step_exk
-                  refine exk_store32 rfl hcnt_tmp hm5a fun m hm => ?_; step_exk
-                  dsimp only [Arg.val, vals, cast_eq, lift1, lift2, i32,
-                    Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hm
-                  have hm_step : (array (t := i32) h.tmp_lits
-                      (tmp_j.set (cnt.setWidth 64).toNat
-                        (vs5.work_stk2[(j.setWidth 64).toNat]'hj_ws2 &&& ~~~1#32)) ⋆
-                      (array (t := i32) h.scratch_buf scr_h ⋆ array (t := i32) h.work_stk2
-                        vs5.work_stk2 ⋆ Eq (h.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter
-                          (· ∉ [.tmp_lits, .scratch_buf, .work_stk2])) vs5 ⋆ R)) m := by
-                    rw [show (1#32 : BitVec 32) = 1 from rfl]; exact sep_cast hm (by ac_rfl)
-                  refine hJj (cnt + 1#32, ()) m (exk_p5a_step_inv hk5 hkcv hcv_le hws2l hws25
-                    hi_lt hj_lt hj_le hcnt_km1 hgt hle htmpl_j hperm_j hne hcnt_tmp hj_ws2 hm_step)
-                · exk_dsimp_cmp hc
-                  have heq : j.toNat = i.toNat := congrArg BitVec.toNat (by simpa using hc)
-                  refine hJj (cnt, ()) m5a ⟨by rw [hj1]; omega, by rw [hj1]; omega,
-                    hcnt_km1, fun _ => by rw [hj1]; have := hle (by omega); omega,
-                    fun h => by rw [hj1] at h; omega, tmp_j, htmpl_j, ?_, sep_cast hm5a (by ac_rfl)⟩
-                  rw [hj1, List.range_succ, List.filter_append, List.filter_cons, List.filter_nil]
-                  simpa [heq] using hperm_j
-              · exk_ult_f hc
-                have hj_eq : j.toNat = k.toNat := by omega
-                have hcnt_eq : cnt.toNat = k.toNat - 1 := by
-                  have := hgt (by rw [hj_eq]; exact hi_lt); omega
-                have hk1_len : (k - 1#32).toNat ≤ tmp_j.length := by omega
-                clear hc
-                exact exk_p5_sort_copy hSort hmax4 hk3 hk5 hkcv hcv_le hmx hi_lt hg_le
-                  hcg_eq hcap_k hg_cap hsc hscr5l htmpl_j hl5 hfr5 hmk5 hws2l hws25 hws2_lt
-                  hodd hnp_par hi_ws2 hpres5 hpres5_hi hseq5 hkm1 hk1_len
-                  (by simpa [hcnt_eq, hj_eq] using hperm_j) hm5a ih5
-                }
-            · exk_ult_f hc
-              have hi_eq5 : i.toNat = k.toNat := by omega
-              have hcongr5 : ArrSet h congExtractXorKArrs vs5 = ArrSet h congExtractXorKArrs
-                  (((vs.set .tmp_lits vs5.tmp_lits).set .lit_mark vs5.lit_mark).set
-                    .scratch_buf vs5.scratch_buf) :=
-                exk_arrs_congr_tmp_lm_scr rfl rfl rfl hfr5
-              exact hQ cur_g vs5.tmp_lits vs5.lit_mark vs5.scratch_buf m5
-                (hl5 .tmp_lits (by decide)) (hl5 .lit_mark (by decide)) hscr5l hmk5
-                (by rw [hcg_eq, hi_eq5]; omega) (by rw [hcg_eq, hi_eq5]; omega)
-                hpres5 hpres5_hi hseq5 (hcongr5 ▸ hm5)
+          exact exk_after_phase4_wp hEmitXor4 hSort hmax4 hmax64 hk3 hk5 hkcv hcv_le hmx hsc
+            hg_le hg_cap hcap_k hws2l hws2_lt hnp_par hseq0 hl4 hfr4 hmk4
+            (fun mc hmc => heven_i mc (by omega)) hm4 hQ
   }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

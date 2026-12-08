@@ -169,6 +169,332 @@ private theorem apply_je_step_bd {pool tm rp rm bx : List (BitVec 32)}
   rw [← hlb] at h2
   omega
 
+private theorem apply_je_munion_pre
+    {cx : BitVec 64} {sym : BitVec 32} {s0 s : ArCtxState}
+    {tm0 tm1 pool0 pool1 tm0_1 tm1_1 pool0_1 pool1_1 qm : List (BitVec 32)}
+    {ts0 tl0 th0 ts1 tl1 th1 qs ql qh curRl curRh : List (BitVec 64)}
+    {ix ix2 bx vqOff' vq' partnerArr curRm curRp : List (BitVec 32)} {vqSkip' : List (BitVec 8)}
+    {Valid : (Nat → Bool) → Prop} {R rest4 : Mem 64 → Prop} {nb : BitVec 32}
+    {slB slR : BitVec 64} {qFin : Nat} {bB mOffBv rI mrOffBv : BitVec 32} {ptB ptI : BitVec 64}
+    {poolI qmI : List (BitVec 32)} {qsI qlI qhI : List (BitVec 64)}
+    {Qm : Post [i64]} {X : XPost} {mI : Mem 64}
+    (hCtx0 : ApplyLoopCtx cx sym s0 s tm0 tm1 pool0 pool1 ts0 tl0 th0 ts1 tl1 th1
+      tm0_1 tm1_1 pool0_1 pool1_1 qm qs ql qh ix ix2 bx vqOff' vq' vqSkip'
+      partnerArr curRm curRl curRh curRp Valid R rest4 nb slB slR qFin)
+    (hb_lt : bB.toNat < nb.toNat) (hr_lt : rI.toNat < s.cur_nr.toNat)
+    (hspt_le : s.ptop.toNat ≤ ptB.toNat)
+    (hptB_le : ptB.toNat ≤ s.ptop.toNat + (bB.toNat * rSymLenSum curRp curRm s.cur_nr.toNat +
+      s.cur_nr.toNat * bxSymLenSum (if s.pc.toNat = 0 then pool0_1 else pool1_1)
+        (if s.tc.toNat = 0 then tm0_1 else tm1_1) bx bB.toNat))
+    (hmSl_eq : MonoSliceOk (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat s.ptop.toNat ∧
+      ((if s.pc.toNat = 0 then pool0_1 else pool1_1).getD mOffBv.toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hmOff_eq : mOffBv.toNat = ((if s.tc.toNat = 0 then tm0_1 else tm1_1).getD
+      (bx.getD bB.toNat 0#32).toNat 0#32).toNat)
+    (hbxM0 : sym.toNat ∈ symListAt (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat)
+    (hmr_eq : mrOffBv.toNat = (curRm.getD rI.toNat 0#32).toNat)
+    (hptI_ge : ptB.toNat ≤ ptI.toNat)
+    (hptI_le : ptI.toNat ≤ ptB.toNat +
+      rI.toNat * ((if s.pc.toNat = 0 then pool0_1 else pool1_1).getD mOffBv.toNat 0#32).toNat +
+      rSymLenSum curRp curRm rI.toNat)
+    (hlI1 : poolI.length = (if s.pc.toNat = 0 then pool0_1 else pool1_1).length)
+    (hpreI : ∀ idx < s.ptop.toNat,
+      poolI.getD idx 0#32 = (if s.pc.toNat = 0 then pool0_1 else pool1_1).getD idx 0#32)
+    (hmI : (arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI ⋆
+      array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆ array64 s.ql qlI ⋆ array64 s.qh qhI ⋆
+      (array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
+       array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+       array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R)) mI)
+    (hPost : ∀ (sig : BitVec 64) (out' : List (BitVec 32)) (mU : Mem 64),
+      out'.length = poolI.length - ptI.toNat →
+      (out'.getD 0 0#32).toNat + 1 ≤
+        (poolI.getD mOffBv.toNat 0#32).toNat + (curRp.getD mrOffBv.toNat 0#32).toNat →
+      (∀ z, z ∈ symListAt out' 0 ↔
+        (z ∈ symListAt (poolI.take ptI.toNat) mOffBv.toNat ∧ z ≠ sym.toNat) ∨
+          z ∈ symListAt curRp mrOffBv.toNat) →
+      (MonoSorted (poolI.take ptI.toNat) mOffBv.toNat → MonoSorted curRp mrOffBv.toNat →
+        MonoSorted out' 0) →
+      (∀ x ∈ symListAt out' 0, (sig &&& sigBit (BitVec.ofNat 32 x)) ≠ 0#64) →
+      ptI.toNat ≤ poolI.length →
+      ptI.toNat + ((poolI.getD mOffBv.toNat 0#32).toNat + (curRp.getD mrOffBv.toNat 0#32).toNat) ≤
+        s0.pcap.toNat →
+      symListAt (poolI.take ptI.toNat) mOffBv.toNat =
+        symListAt (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat →
+      MonoSorted curRp mrOffBv.toNat →
+      (arCtxMem cx s ⋆
+        array (t := i32) (s.pool.getD s.pc.toNat 0#64) (poolI.take ptI.toNat ++ out') ⋆
+        array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆ array64 s.ql qlI ⋆ array64 s.qh qhI ⋆
+        (array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
+         array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+         array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R)) mU →
+      Qm (sig, ⟨⟩) mU) :
+    arMunionSpec
+      ⟨s.pool.getD s.pc.toNat 0#64 + ptI * 4#64,
+        s.pool.getD s.pc.toNat 0#64 + BitVec.setWidth 64 mOffBv * 4#64,
+        sym, s.cur_rp + BitVec.setWidth 64 mrOffBv * 4#64, ⟨⟩⟩ mI Qm X := by
+  let dstPool := if s.pc.toNat = 0 then pool0_1 else pool1_1
+  let dstTm := if s.tc.toNat = 0 then tm0_1 else tm1_1
+  let Rloop4 := array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
+    array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+    array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R
+  have hnr_eq : s.cur_nr = s0.cur_nr := by conv => lhs; rw [hCtx0.hs1]
+  have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
+  have hdstPool_len : s0.pcap.toNat ≤ dstPool.length := by
+    dsimp only [dstPool]; split; exact hCtx0.hp0_len; exact hCtx0.hp1_len
+  have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
+  have hmrSl := hCtx0.hcurSl rI.toNat hr_nr0
+  have hmr32 := hCtx0.hcurMr32 rI.toNat hr_nr0
+  have hmrSo := hCtx0.hcurSo rI.toNat hr_nr0
+  rw [← hmr_eq] at hmrSl hmr32 hmrSo
+  let la := (poolI.getD mOffBv.toNat 0#32).toNat
+  let lb := (curRp.getD mrOffBv.toNat 0#32).toNat
+  have hla_eq : la = (dstPool.getD mOffBv.toNat 0#32).toNat := by
+    dsimp only [la]; rw [hpreI _ hmSl_eq.1.1]
+  have hstep_bd : ptI.toNat + (la + lb) ≤ s0.pcap.toNat := by
+    have hptB' := hptB_le; have hptI' := hptI_le; have hcap := hCtx0.hpt_cap
+    rw [hnr_eq] at hptB'; dsimp only [dstPool] at hla_eq; rw [← hla_eq] at hptI'
+    rw [hCtx0.hslB, hCtx0.hslR] at hcap
+    exact apply_je_step_bd hb_lt hr_nr0 hcap hptB' hptI'
+      (by rw [← hmOff_eq]; exact hla_eq) (by dsimp only [lb]; rw [← hmr_eq])
+  have hpt_le_pool : ptI.toNat ≤ poolI.length := by
+    have hdp := hdstPool_len; dsimp only [dstPool] at hdp; omega
+  let poolPre := poolI.take ptI.toNat; let poolTail := poolI.drop ptI.toNat
+  have hpt4_eq : s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * ptI.toNat) =
+      s.pool.getD s.pc.toNat 0#64 + ptI * 4#64 := by
+    congr 1; apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm 4 ptI.toNat]
+  let RnoRp := array (t := i32) s.partner partnerArr ⋆
+    array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
+    array64 s.cur_rh curRh ⋆ rest4 ⋆ R
+  have hm_split : (array (t := i32) (s.pool.getD s.pc.toNat 0#64 + ptI * 4#64) poolTail ⋆
+      array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolPre ⋆
+      array (t := i32) s.cur_rp curRp ⋆
+      (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
+        array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp)) mI := by
+    have hsp := array32_split_at (s.pool.getD s.pc.toNat 0#64) poolI hpt_le_pool
+    have hm' := hmI; rw [hsp, hpt4_eq] at hm'
+    dsimp only [Rloop4, RnoRp, poolPre, poolTail] at hm' ⊢; framecalc using hm'
+  have hspt_I : s.ptop.toNat ≤ ptI.toNat := le_trans hspt_le hptI_ge
+  have hm_pre_sl : MonoSliceOk poolPre mOffBv.toNat poolPre.length := by
+    refine monoSliceOk_take ⟨Nat.lt_of_lt_of_le hmSl_eq.1.1 hspt_I, ?_⟩ hpt_le_pool
+    rw [hpreI _ hmSl_eq.1.1]; exact le_trans hmSl_eq.1.2 hspt_I
+  have hpre_take : ∀ idx < s.ptop.toNat,
+      poolPre.getD idx 0#32 = dstPool.getD idx 0#32 := fun idx hidx => by
+    rw [list_getD_take poolI 0#32 (by omega), hpreI idx hidx]
+  have hsym_pre := symListAt_congr_take hmSl_eq.1 hpre_take
+  have hm_has_sym : ∃ idx, 1 ≤ idx ∧ idx ≤ (poolPre.getD mOffBv.toNat 0#32).toNat ∧
+      poolPre.getD (mOffBv.toNat + idx) 0#32 = sym := by
+    have hmem' : sym.toNat ∈ symListAt poolPre mOffBv.toNat := by rw [hsym_pre]; exact hbxM0
+    obtain ⟨idx, hidx_m, hidx_eq⟩ := List.mem_map.mp hmem'
+    rw [List.mem_range] at hidx_m
+    refine ⟨1 + idx, by omega, by omega, BitVec.eq_of_toNat_eq ?_⟩
+    simpa only [Nat.add_assoc] using hidx_eq
+  have hla_pre : (poolPre.getD mOffBv.toNat 0#32).toNat = la := by
+    dsimp only [la, poolPre]
+    rw [list_getD_take poolI 0#32 (lt_of_lt_of_le hmSl_eq.1.1 hspt_I)]
+  refine ⟨poolTail, s.pool.getD s.pc.toNat 0#64, poolPre, mOffBv.toNat,
+    s.cur_rp, curRp, mrOffBv.toNat, _,
+    apply_je_ptr4 (s.pool.getD s.pc.toNat 0#64) mOffBv, apply_je_ptr4 s.cur_rp mrOffBv,
+    hm_pre_sl, hmrSl, by rw [hla_pre, hla_eq]; exact hmSl_eq.2, hmr32, hm_has_sym,
+    (by have hdp := hdstPool_len; dsimp only [dstPool] at hdp
+        dsimp only [poolTail]; rw [List.length_drop, hla_pre]; omega),
+    by rw [hla_pre, hla_eq]; exact Nat.lt_of_le_of_lt (by omega) hCtx0.hpcap32, hm_split,
+    fun sig out' mU hout_len hout_bd hout_sy hout_so hsig_u _ hmU => ?_⟩
+  let poolI' := poolPre ++ out'
+  have hout_len' : out'.length = poolI.length - ptI.toNat := by rw [hout_len, List.length_drop]
+  have hmU' : (arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI' ⋆
+      array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
+      array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ Rloop4) mU := by
+    have hsp := poolTail_split (s.pool.getD s.pc.toNat 0#64) poolPre out'
+    rw [List.length_take_of_le hpt_le_pool, hpt4_eq] at hsp
+    have hmU0 : (array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolPre ⋆
+        array (t := i32) (s.pool.getD s.pc.toNat 0#64 + ptI * 4#64) out' ⋆
+        (array (t := i32) s.cur_rp curRp ⋆
+          (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
+            array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp))) mU := by
+      framecalc using hmU
+    rw [hsp] at hmU0; dsimp only [Rloop4, RnoRp, poolI'] at hmU0 ⊢
+    framecalc using hmU0
+  rw [hla_pre] at hout_bd
+  exact hPost sig out' mU hout_len' hout_bd hout_sy hout_so hsig_u hpt_le_pool hstep_bd hsym_pre
+    hmrSo hmU'
+
+private theorem apply_je_emit_post
+    {cx : BitVec 64} {sym : BitVec 32} {s0 s : ArCtxState}
+    {tm0 tm1 pool0 pool1 tm0_1 tm1_1 pool0_1 pool1_1 qm : List (BitVec 32)}
+    {ts0 tl0 th0 ts1 tl1 th1 qs ql qh curRl curRh : List (BitVec 64)}
+    {ix ix2 bx vqOff' vq' partnerArr curRm curRp : List (BitVec 32)} {vqSkip' : List (BitVec 8)}
+    {Valid : (Nat → Bool) → Prop} {R rest4 : Mem 64 → Prop} {nb : BitVec 32}
+    {slB slR : BitVec 64} {qFin : Nat} {qnB bB mOffBv rI qnI mrOffBv : BitVec 32}
+    {ptB cl ch ptI rlBv rhBv l h sig : BitVec 64}
+    {poolB qmB poolI qmI out' : List (BitVec 32)} {qlB qhB qsI qlI qhI : List (BitVec 64)}
+    (hCtx0 : ApplyLoopCtx cx sym s0 s tm0 tm1 pool0 pool1 ts0 tl0 th0 ts1 tl1 th1
+      tm0_1 tm1_1 pool0_1 pool1_1 qm qs ql qh ix ix2 bx vqOff' vq' vqSkip'
+      partnerArr curRm curRl curRh curRp Valid R rest4 nb slB slR qFin)
+    (hb_lt : bB.toNat < nb.toNat) (hr_lt : rI.toNat < s.cur_nr.toNat)
+    (hqnB_le : qnB.toNat ≤ bB.toNat * s.cur_nr.toNat) (hspt_le : s.ptop.toNat ≤ ptB.toNat)
+    (hmSl_eq : MonoSliceOk (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat s.ptop.toNat ∧
+      ((if s.pc.toNat = 0 then pool0_1 else pool1_1).getD mOffBv.toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hmSo_eq : MonoSorted (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat)
+    (hrl_eq : rlBv = curRl.getD rI.toNat 0#64) (hrh_eq : rhBv = curRh.getD rI.toNat 0#64)
+    (hcmul : coeff128 s.modW l h = coeff128 s.modW cl ch * coeff128 s.modW rlBv rhBv)
+    (hmr_eq : mrOffBv.toNat = (curRm.getD rI.toNat 0#32).toNat)
+    (hqnI_ge : qnB.toNat ≤ qnI.toNat) (hqnI_le : qnI.toNat ≤ qnB.toNat + rI.toNat)
+    (hptI_ge : ptB.toNat ≤ ptI.toNat)
+    (hptI_le : ptI.toNat ≤ ptB.toNat +
+      rI.toNat * ((if s.pc.toNat = 0 then pool0_1 else pool1_1).getD mOffBv.toNat 0#32).toNat +
+      rSymLenSum curRp curRm rI.toNat)
+    (hlI1 : poolI.length = (if s.pc.toNat = 0 then pool0_1 else pool1_1).length)
+    (hlI2 : qmI.length = qm.length) (hlI3 : qsI.length = qs.length)
+    (hlI4 : qlI.length = ql.length) (hlI5 : qhI.length = qh.length)
+    (hpreI : ∀ idx < s.ptop.toNat,
+      poolI.getD idx 0#32 = (if s.pc.toNat = 0 then pool0_1 else pool1_1).getD idx 0#32)
+    (hSlI : ∀ i < qnI.toNat,
+      MonoSliceOk poolI (qmI.getD i 0#32).toNat ptI.toNat ∧
+        (poolI.getD (qmI.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hSoI : ∀ i < qnI.toNat, MonoSorted poolI (qmI.getD i 0#32).toNat)
+    (hSiI : SigOk poolI qmI qsI qnI.toNat)
+    (hWI : s.ptop.toNat + monoTotalWords poolI qmI qnI.toNat ≤ ptI.toNat)
+    (hSyI : ∀ bd : Nat,
+      (∀ x ∈ symListAt (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat, x / 2 < bd) →
+      SymsBound curRp curRm s.cur_nr.toNat bd →
+      (∀ i < qnB.toNat, ∀ x ∈ symListAt poolB (qmB.getD i 0#32).toNat, x / 2 < bd) →
+      SymsBound poolI qmI qnI.toNat bd)
+    (hEvI : ∀ σ, Valid σ →
+      polyEval s.modW σ poolI qmI qlI qhI qnI.toNat =
+        polyEval s.modW σ poolB qmB qlB qhB qnB.toNat +
+          (List.range rI.toNat).foldl (fun acc r0 =>
+            acc + (if monoValL σ ((symListAt (if s.pc.toNat = 0 then pool0_1 else pool1_1)
+                mOffBv.toNat).filter (fun z => decide (z ≠ sym.toNat)))
+              then coeff128 s.modW cl ch else 0#(s.modW)) *
+              termEval s.modW σ curRp curRm curRl curRh r0) 0#(s.modW))
+    (hout_len' : out'.length = poolI.length - ptI.toNat)
+    (hout_bd : (out'.getD 0 0#32).toNat + 1 ≤
+      (poolI.getD mOffBv.toNat 0#32).toNat + (curRp.getD mrOffBv.toNat 0#32).toNat)
+    (hout_sy : ∀ z, z ∈ symListAt out' 0 ↔
+      (z ∈ symListAt (poolI.take ptI.toNat) mOffBv.toNat ∧ z ≠ sym.toNat) ∨
+        z ∈ symListAt curRp mrOffBv.toNat)
+    (hout_so : MonoSorted (poolI.take ptI.toNat) mOffBv.toNat → MonoSorted curRp mrOffBv.toNat →
+      MonoSorted out' 0)
+    (hsig_u : ∀ x ∈ symListAt out' 0, (sig &&& sigBit (BitVec.ofNat 32 x)) ≠ 0#64)
+    (hpt_le_pool : ptI.toNat ≤ poolI.length)
+    (hstep_bd : ptI.toNat +
+      ((poolI.getD mOffBv.toNat 0#32).toNat + (curRp.getD mrOffBv.toNat 0#32).toNat) ≤
+      s0.pcap.toNat)
+    (hsym_pre : symListAt (poolI.take ptI.toNat) mOffBv.toNat =
+      symListAt (if s.pc.toNat = 0 then pool0_1 else pool1_1) mOffBv.toNat)
+    (hmrSo : MonoSorted curRp mrOffBv.toNat) :
+    let poolI' := poolI.take ptI.toNat ++ out'
+    let Rloop4 := array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
+      array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+      array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R
+    ptI.toNat < poolI'.length ∧ qnI.toNat < qmI.length ∧ qnI.toNat < qsI.length ∧
+      qnI.toNat < qlI.length ∧ qnI.toNat < qhI.length ∧
+      (∀ (hpt_lt' : ptI.toNat < poolI'.length) (mJ : Mem 64),
+        (arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI' ⋆
+          array (t := i32) s.qm (qmI.set qnI.toNat (ptI.setWidth 32)) ⋆
+          array64 s.qs (qsI.set qnI.toNat sig) ⋆ array64 s.ql (qlI.set qnI.toNat l) ⋆
+          array64 s.qh (qhI.set qnI.toNat h) ⋆ Rloop4) mJ →
+        ApplyInnerInv cx sym s pool0_1 pool1_1 qm qs ql qh curRm curRl curRh curRp Valid Rloop4
+          qnB.toNat ptB.toNat mOffBv.toNat cl ch poolB qmB qlB qhB (qnI + 1)
+          (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') + 1) (rI + 1#32) mJ) := by
+  let dstPool := if s.pc.toNat = 0 then pool0_1 else pool1_1
+  let poolPre := poolI.take ptI.toNat
+  let poolI' := poolPre ++ out'
+  let Rloop4 := array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
+    array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+    array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R
+  have hnr_eq : s.cur_nr = s0.cur_nr := by conv => lhs; rw [hCtx0.hs1]
+  have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
+  have hdstPool_len : s0.pcap.toNat ≤ dstPool.length := by
+    dsimp only [dstPool]; split; exact hCtx0.hp0_len; exact hCtx0.hp1_len
+  have hspt_I : s.ptop.toNat ≤ ptI.toNat := le_trans hspt_le hptI_ge
+  let la := (poolI.getD mOffBv.toNat 0#32).toNat
+  have hla_eq : la = (dstPool.getD mOffBv.toNat 0#32).toNat := by
+    dsimp only [la]; rw [hpreI _ hmSl_eq.1.1]
+  have hqnI_lt_qcap : qnI.toNat < s0.qcap.toNat := by
+    have := Nat.mul_le_mul_right s0.cur_nr.toNat hb_lt
+    have := Nat.succ_mul bB.toNat s0.cur_nr.toNat
+    have hqnB_le' : qnB.toNat ≤ bB.toNat * s0.cur_nr.toNat := by rw [← hnr_eq]; exact hqnB_le
+    have := hCtx0.hnb_nr_q; omega
+  have hqn_qm : qnI.toNat < qmI.length := by have := hCtx0.hqm_len; omega
+  have hqn_qs : qnI.toNat < qsI.length := by have := hCtx0.hqs_len; omega
+  have hqn_ql : qnI.toNat < qlI.length := by have := hCtx0.hql_len; omega
+  have hqn_qh : qnI.toNat < qhI.length := by have := hCtx0.hqh_len; omega
+  have hstep := apply_emit_step_inv (qlL := qlI) (qhL := qhI) (l := l) (h := h) hspt_I
+    (by have hdp := hdstPool_len; dsimp only [dstPool] at hdp; omega)
+    (Nat.lt_of_le_of_lt (by omega) hCtx0.hpcap32) hqn_qm hqn_qs hout_len'
+    (hout_so (by unfold MonoSorted; rw [hsym_pre]; exact hmSo_eq) hmrSo)
+    hsig_u hpreI hSlI hSoI hSiI hWI
+  have hptI_32 : ptI.toNat < 2 ^ 32 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hstep_bd) hCtx0.hpcap32
+  have hpt_32_eq : ptI.setWidth 32 = BitVec.ofNat 32 ptI.toNat := by
+    apply BitVec.eq_of_toNat_eq
+    rw [apply_bv32_of_pt hptI_32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptI_32]
+  have hpoolI'_len : poolI'.length = poolI.length := by
+    dsimp only [poolI', poolPre]
+    rw [List.length_append, List.length_take_of_le hpt_le_pool, hout_len']; omega
+  have hpt_lt0 : ptI.toNat < poolI'.length := by
+    have hdp := hdstPool_len; dsimp only [dstPool] at hdp hlI1; omega
+  refine ⟨hpt_lt0, hqn_qm, hqn_qs, hqn_ql, hqn_qh, fun hpt_lt' mJ hmJ => ?_⟩
+  have hpt_step : (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') + 1).toNat =
+      ptI.toNat + (out'.getD 0 0#32).toNat + 1 := by
+    have hlen0' : poolI'[ptI.toNat]'hpt_lt' = out'.getD 0 0#32 := by
+      rw [← getD_eq_getElem poolI' 0#32 hpt_lt']
+      simpa only [Nat.add_zero] using hstep.2.2.2.1 0 (Nat.zero_le _)
+    change (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') + 1#64).toNat = _
+    rw [hlen0']; exact apply_pt_plus_len (by omega) hCtx0.hpcap32
+  have hqn_p1' : (qnI + 1).toNat = qnI.toNat + 1 := apply_bv32_add1_lt (by omega) hCtx0.hqcap32
+  have hrp1 : (rI + 1#32).toNat = rI.toNat + 1 := apply_bv32_add1_lt hr_lt s.cur_nr.isLt
+  have hm_bd' : ptI.toNat + (out'.getD 0 0#32).toNat + 1 ≤
+      ptB.toNat + (rI.toNat + 1) * (dstPool.getD mOffBv.toNat 0#32).toNat +
+        rSymLenSum curRp curRm (rI.toNat + 1) := by
+    have hptI'' : ptI.toNat ≤ ptB.toNat + rI.toNat * la + rSymLenSum curRp curRm rI.toNat := by
+      dsimp only [dstPool] at hla_eq; rw [hla_eq]; exact hptI_le
+    rw [rSymLenSum_succ, ← hmr_eq, ← hla_eq, Nat.succ_mul]; omega
+  rw [hpt_32_eq] at hmJ
+  refine ⟨by omega, by rw [hqn_p1']; omega, by rw [hqn_p1', hrp1]; omega,
+    by rw [hpt_step]; omega, by rw [hpt_step, hrp1]; exact hm_bd',
+    poolI', qmI.set qnI.toNat (BitVec.ofNat 32 ptI.toNat),
+    qsI.set qnI.toNat sig, qlI.set qnI.toNat l, qhI.set qnI.toNat h,
+    by rw [hstep.1]; exact hlI1, by simp [hlI2], by simp [hlI3],
+    by simp [hlI4], by simp [hlI5], hstep.2.1,
+    by rw [hpt_step, hqn_p1']; exact hstep.2.2.2.2.1,
+    by rw [hqn_p1']; exact hstep.2.2.2.2.2.1,
+    by rw [hqn_p1']; exact hstep.2.2.2.2.2.2.1,
+    by rw [hpt_step, hqn_p1']; exact hstep.2.2.2.2.2.2.2,
+    (fun bd hSbM hSbR hBase i hi x hx => by
+      rw [hqn_p1'] at hi; rw [getD_set_eq qmI 0#32 _ hqn_qm] at hx
+      have hpt_toNat : (BitVec.ofNat 32 ptI.toNat).toNat = ptI.toNat := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptI_32]
+      by_cases heq : i = qnI.toNat
+      · simp only [heq, ↓reduceIte, hpt_toNat] at hx
+        have hsym_out : symListAt poolI' ptI.toNat = symListAt out' 0 := by
+          have h0 : poolI'.getD ptI.toNat 0#32 = out'.getD 0 0#32 := by
+            simpa only [Nat.add_zero] using hstep.2.2.2.1 0 (Nat.zero_le _)
+          simp only [symListAt, h0, Nat.zero_add]
+          apply List.map_congr_left; intro q hq; rw [List.mem_range] at hq
+          rw [show ptI.toNat + 1 + q = ptI.toNat + (1 + q) by omega,
+            hstep.2.2.2.1 (1 + q) (by omega)]
+        rw [hsym_out, hout_sy] at hx
+        rcases hx with ⟨hx, _⟩ | hx
+        · rw [hsym_pre] at hx; exact hSbM x hx
+        · rw [hmr_eq] at hx; exact hSbR rI.toNat hr_lt x hx
+      · have hilt : i < qnI.toNat := by omega
+        simp only [heq, ↓reduceIte] at hx
+        rw [symListAt_congr_take (hSlI i hilt).1 hstep.2.2.1] at hx
+        exact hSyI bd hSbM hSbR hBase i hilt x hx),
+    (fun σ hV => ?_), hmJ⟩
+  have hout_sy' : ∀ z, z ∈ symListAt out' 0 ↔
+      (z ∈ symListAt poolI mOffBv.toNat ∧ z ≠ sym.toNat) ∨
+        z ∈ symListAt curRp mrOffBv.toNat := fun z => by
+    rw [symListAt_congr_take hmSl_eq.1 hpreI, ← hsym_pre]; exact hout_sy z
+  rw [hqn_p1', apply_emit_step_eval hptI_32 hpt_le_pool hqn_qm hqn_ql hqn_qh hout_sy'
+      (fun i hi => (hSlI i hi).1) hstep.2.2.2.1 hcmul,
+    hEvI σ hV, symListAt_congr_take hmSl_eq.1 hpreI]
+  simp only [hrp1, List.range_succ, List.foldl_append, List.foldl_cons,
+    List.foldl_nil, termEval, ← hmr_eq, ← hrl_eq, ← hrh_eq]
+  ac_rfl
+
 private theorem apply_je_wp (Γ : T.Env)
     (hMhas : ∀ xs m Q X, arMhasFromSpec xs m Q X →
       Γ "ar_mhas_from" [i64, i32, i32] [.bool] xs m Q X)
@@ -259,6 +585,7 @@ private theorem apply_je_wp (Γ : T.Env)
     array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
     array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R
   have hnr_eq : s.cur_nr = s0.cur_nr := by conv => lhs; rw [hCtx0.hs1]
+  have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
   have hdstPool_len : s0.pcap.toNat ≤ dstPool.length := by
     dsimp only [dstPool]; split; exact hCtx0.hp0_len; exact hCtx0.hp1_len
   have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
@@ -333,211 +660,26 @@ private theorem apply_je_wp (Γ : T.Env)
                             dsimp only [mrOffBv]; rw [getD_eq_getElem curRm 0#32 hr_rm]
                         fsteps_nogrp
                         ftactic =>
-                          have hmrSl := hCtx0.hcurSl rI.toNat hr_nr0
-                          have hmr32 := hCtx0.hcurMr32 rI.toNat hr_nr0
-                          have hmrSo := hCtx0.hcurSo rI.toNat hr_nr0
-                          rw [← hmr_eq] at hmrSl hmr32 hmrSo
-                          let la := (poolI.getD mOffBv.toNat 0#32).toNat
-                          let lb := (curRp.getD mrOffBv.toNat 0#32).toNat
-                          have hla_eq : la = (dstPool.getD mOffBv.toNat 0#32).toNat := by
-                            dsimp only [la]; rw [hpreI _ hmSl_eq.1.1]
-                          have hstep_bd : ptI.toNat + (la + lb) ≤ s0.pcap.toNat := by
-                            have hptB' := hptB_le; have hptI' := hptI_le; have hcap := hCtx0.hpt_cap
-                            rw [hnr_eq] at hptB'; rw [← hla_eq] at hptI'
-                            rw [hCtx0.hslB, hCtx0.hslR] at hcap
-                            exact apply_je_step_bd hb_lt (by rw [← hnr_eq]; exact hr_lt) hcap
-                              hptB' hptI'
-                              (by dsimp only [dstPool, dstTm] at hla_eq
-                                  rw [← hmOff_eq]; exact hla_eq)
-                              (by dsimp only [lb]; rw [← hmr_eq])
-                          have hpt_le_pool : ptI.toNat ≤ poolI.length := by
-                            have hdp := hdstPool_len; dsimp only [dstPool] at hdp; omega
-                          let poolPre := poolI.take ptI.toNat; let poolTail := poolI.drop ptI.toNat
-                          have hpt4_eq :
-                              s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * ptI.toNat) =
-                              s.pool.getD s.pc.toNat 0#64 + ptI * 4#64 := by
-                            congr 1; apply BitVec.eq_of_toNat_eq
-                            simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm 4 ptI.toNat]
-                          let RnoRp := array (t := i32) s.partner partnerArr ⋆
-                            array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
-                            array64 s.cur_rh curRh ⋆ rest4 ⋆ R
-                          have hm_split : (array (t := i32)
-                              (s.pool.getD s.pc.toNat 0#64 + ptI * 4#64) poolTail ⋆
-                              array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolPre ⋆
-                              array (t := i32) s.cur_rp curRp ⋆
-                              (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
-                                array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp)) mI := by
-                            have hsp :=
-                              array32_split_at (s.pool.getD s.pc.toNat 0#64) poolI hpt_le_pool
-                            have hm' := hmI; rw [hsp, hpt4_eq] at hm'
-                            dsimp only [Rloop4, RnoRp, rest4, dstTm, srcTs, srcTl, srcTh,
-                              poolPre, poolTail]; framecalc using hm'
-                          have hspt_I : s.ptop.toNat ≤ ptI.toNat := le_trans hspt_le hptI_ge
-                          have hm_pre_sl : MonoSliceOk poolPre mOffBv.toNat poolPre.length := by
-                            refine monoSliceOk_take ⟨Nat.lt_of_lt_of_le hmSl_eq.1.1 hspt_I, ?_⟩
-                              hpt_le_pool
-                            rw [hpreI _ hmSl_eq.1.1]; exact le_trans hmSl_eq.1.2 hspt_I
-                          have hpre_take : ∀ idx < s.ptop.toNat,
-                              poolPre.getD idx 0#32 = dstPool.getD idx 0#32 := fun idx hidx => by
-                            rw [list_getD_take poolI 0#32 (by omega), hpreI idx hidx]
-                          have hsym_pre := symListAt_congr_take hmSl_eq.1 hpre_take
-                          have hm_has_sym :
-                              ∃ idx, 1 ≤ idx ∧ idx ≤ (poolPre.getD mOffBv.toNat 0#32).toNat ∧
-                                poolPre.getD (mOffBv.toNat + idx) 0#32 = sym := by
-                            have hmem' : sym.toNat ∈ symListAt poolPre mOffBv.toNat := by
-                              rw [hsym_pre]; exact hbxM0
-                            obtain ⟨idx, hidx_m, hidx_eq⟩ := List.mem_map.mp hmem'
-                            rw [List.mem_range] at hidx_m
-                            refine ⟨1 + idx, by omega, by omega, BitVec.eq_of_toNat_eq ?_⟩
-                            simpa only [Nat.add_assoc] using hidx_eq
-                          have hla_pre : (poolPre.getD mOffBv.toNat 0#32).toNat = la := by
-                            dsimp only [la, poolPre]
-                            rw [list_getD_take poolI 0#32 (lt_of_lt_of_le hmSl_eq.1.1 hspt_I)]
-                          have ha_ptr := apply_je_ptr4 (s.pool.getD s.pc.toNat 0#64) mOffBv
-                          have hb_ptr := apply_je_ptr4 s.cur_rp mrOffBv
                           refine FC.Head.head_wp_call rfl (hMun
                             ⟨s.pool.getD s.pc.toNat 0#64 + ptI * 4#64,
                               s.pool.getD s.pc.toNat 0#64 + BitVec.setWidth 64 mOffBv * 4#64,
                               sym, s.cur_rp + BitVec.setWidth 64 mrOffBv * 4#64, ⟨⟩⟩ mI _ X
-                            ⟨poolTail, s.pool.getD s.pc.toNat 0#64, poolPre, mOffBv.toNat,
-                              s.cur_rp, curRp, mrOffBv.toNat, _, ha_ptr, hb_ptr,
-                              hm_pre_sl, hmrSl, by rw [hla_pre, hla_eq]; exact hmSl_eq.2,
-                              hmr32, hm_has_sym,
-                              (by have hdp := hdstPool_len; dsimp only [dstPool] at hdp
-                                  dsimp only [poolTail]; rw [List.length_drop, hla_pre]; omega),
-                              by rw [hla_pre, hla_eq]
-                                 exact Nat.lt_of_le_of_lt (by omega) hCtx0.hpcap32, hm_split,
-                              fun sig out' mU hout_len hout_bd hout_sy hout_so hsig_u _ hmU => ?_⟩)
-                          let poolI' := poolPre ++ out'
-                          have hout_len' : out'.length = poolI.length - ptI.toNat := by
-                            rw [hout_len, List.length_drop]
-                          have hmU' : (arCtxMem cx s ⋆
-                              array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI' ⋆
-                              array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
-                              array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ Rloop4) mU := by
-                            have hsp := poolTail_split (s.pool.getD s.pc.toNat 0#64) poolPre out'
-                            rw [List.length_take_of_le hpt_le_pool, hpt4_eq] at hsp
-                            have hmU0 : (array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolPre ⋆
-                                array (t := i32) (s.pool.getD s.pc.toNat 0#64 + ptI * 4#64) out' ⋆
-                                (array (t := i32) s.cur_rp curRp ⋆
-                                  (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
-                                    array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp))) mU := by
-                              framecalc using hmU
-                            rw [hsp] at hmU0; dsimp only [Rloop4, RnoRp, poolI'] at hmU0 ⊢
-                            framecalc using hmU0
-                          clear hmU
-                          have hqnI_lt_qcap : qnI.toNat < s0.qcap.toNat := by
-                            have := Nat.mul_le_mul_right s0.cur_nr.toNat hb_lt
-                            have := Nat.succ_mul bB.toNat s0.cur_nr.toNat
-                            have hqnB_le' : qnB.toNat ≤ bB.toNat * s0.cur_nr.toNat := by
-                              rw [← hnr_eq]; exact hqnB_le
-                            have := hCtx0.hnb_nr_q; omega
-                          have hqn_qm : qnI.toNat < qmI.length := by have := hCtx0.hqm_len; omega
-                          have hqn_qs : qnI.toNat < qsI.length := by have := hCtx0.hqs_len; omega
-                          have hqn_ql : qnI.toNat < qlI.length := by have := hCtx0.hql_len; omega
-                          have hqn_qh : qnI.toNat < qhI.length := by have := hCtx0.hqh_len; omega
-                          have hstep := apply_emit_step_inv (qlL := qlI) (qhL := qhI) (l := l)
-                            (h := h) hspt_I
-                            (by have hdp := hdstPool_len; dsimp only [dstPool] at hdp
-                                rw [hla_pre] at hout_bd; omega)
-                            (by rw [hla_pre] at hout_bd
-                                exact Nat.lt_of_le_of_lt (by omega) hCtx0.hpcap32)
-                            hqn_qm hqn_qs hout_len'
-                            (hout_so (by unfold MonoSorted; rw [hsym_pre]; exact hmSo_eq) hmrSo)
-                            hsig_u hpreI hSlI hSoI hSiI hWI
-                          have hptI_32 : ptI.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt
-                            (Nat.le_trans (Nat.le_add_right _ _) hstep_bd) hCtx0.hpcap32
-                          have hpt_32_eq : ptI.setWidth 32 = BitVec.ofNat 32 ptI.toNat := by
-                            apply BitVec.eq_of_toNat_eq
-                            rw [apply_bv32_of_pt hptI_32, BitVec.toNat_ofNat,
-                              Nat.mod_eq_of_lt hptI_32]
-                          have hla_pos : 1 ≤ la := by
-                            obtain ⟨idx, h1, h2, _⟩ := hm_has_sym; rw [hla_pre] at h2; omega
-                          have hpoolI'_len : poolI'.length = poolI.length := by
-                            dsimp only [poolI', poolPre]
-                            rw [List.length_append, List.length_take_of_le hpt_le_pool, hout_len']
-                            omega
-                          have hpt_lt' : ptI.toNat < poolI'.length := by
-                            have hdp := hdstPool_len; dsimp only [dstPool] at hdp hlI1; omega
-                          have hpt_step :
-                              (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') + 1#64).toNat =
-                              ptI.toNat + (out'.getD 0 0#32).toNat + 1 := by
-                            have hlen0' : poolI'[ptI.toNat]'hpt_lt' = out'.getD 0 0#32 := by
-                              rw [← getD_eq_getElem poolI' 0#32 hpt_lt']
-                              simpa only [Nat.add_zero] using hstep.2.2.2.1 0 (Nat.zero_le _)
-                            rw [hlen0']
-                            exact apply_pt_plus_len
-                              (by have := hout_bd; rw [hla_pre] at this; omega) hCtx0.hpcap32
-                          have hqn_p1 : (qnI + 1#32).toNat = qnI.toNat + 1 :=
-                            apply_bv32_add1_lt (by omega) hCtx0.hqcap32
-                          have hqn_p1' : (qnI + 1).toNat = qnI.toNat + 1 := hqn_p1
-                          have hrp1 : (rI + 1#32).toNat = rI.toNat + 1 :=
-                            apply_bv32_add1_lt hr_lt s.cur_nr.isLt
-                          have hm_bd' : ptI.toNat + (out'.getD 0 0#32).toNat + 1 ≤
-                              ptB.toNat + (rI.toNat + 1) * (dstPool.getD mOffBv.toNat 0#32).toNat +
-                                rSymLenSum curRp curRm (rI.toNat + 1) := by
-                            have hptI'' : ptI.toNat ≤ ptB.toNat + rI.toNat * la +
-                                rSymLenSum curRp curRm rI.toNat := by
-                              dsimp only [dstPool] at hla_eq; rw [hla_eq]; exact hptI_le
-                            rw [rSymLenSum_succ, ← hmr_eq, ← hla_eq, Nat.succ_mul]
-                            have := hout_bd; rw [hla_pre] at this; omega
-                          have hqm_eq : qmI.set qnI.toNat (ptI.setWidth 32) =
-                              qmI.set qnI.toNat (BitVec.ofNat 32 ptI.toNat) := by rw [hpt_32_eq]
+                            (apply_je_munion_pre hCtx0 hb_lt hr_lt hspt_le hptB_le hmSl_eq
+                              hmOff_eq hbxM0 hmr_eq hptI_ge hptI_le hlI1 hpreI hmI
+                              fun sig out' mU hout_len' hout_bd hout_sy hout_so hsig_u
+                                  hpt_le_pool hstep_bd hsym_pre hmrSo hmU' => ?_))
+                          obtain ⟨hpt_lt', hqn_qm, hqn_qs, hqn_ql, hqn_qh, hfin⟩ :=
+                            apply_je_emit_post (l := l) (h := h) hCtx0 hb_lt hr_lt hqnB_le
+                              hspt_le hmSl_eq hmSo_eq hrl_eq hrh_eq hcmul hmr_eq hqnI_ge hqnI_le
+                              hptI_ge hptI_le hlI1 hlI2 hlI3 hlI4 hlI5 hpreI hSlI hSoI hSiI hWI
+                              hSyI hEvI hout_len' hout_bd hout_sy hout_so hsig_u hpt_le_pool
+                              hstep_bd hsym_pre hmrSo
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               try apply hJs3
-                              have hpt_step' :
-                                  (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') + 1).toNat =
-                                  ptI.toNat + (out'.getD 0 0#32).toNat + 1 := hpt_step
-                              refine ⟨by omega, by rw [hqn_p1']; omega,
-                                by rw [hqn_p1', hrp1]; omega, by rw [hpt_step']; omega,
-                                by rw [hpt_step', hrp1]; exact hm_bd',
-                                poolI', qmI.set qnI.toNat (BitVec.ofNat 32 ptI.toNat),
-                                qsI.set qnI.toNat sig, qlI.set qnI.toNat l, qhI.set qnI.toNat h,
-                                by rw [hstep.1]; exact hlI1, by simp [hlI2], by simp [hlI3],
-                                by simp [hlI4], by simp [hlI5], hstep.2.1,
-                                by rw [hpt_step', hqn_p1']; exact hstep.2.2.2.2.1,
-                                by rw [hqn_p1']; exact hstep.2.2.2.2.2.1,
-                                by rw [hqn_p1']; exact hstep.2.2.2.2.2.2.1,
-                                by rw [hpt_step', hqn_p1']; exact hstep.2.2.2.2.2.2.2,
-                                (fun bd hSbM hSbR hBase i hi x hx => by
-                                  rw [hqn_p1'] at hi; rw [getD_set_eq qmI 0#32 _ hqn_qm] at hx
-                                  have hpt_toNat : (BitVec.ofNat 32 ptI.toNat).toNat = ptI.toNat :=
-                                    by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptI_32]
-                                  by_cases heq : i = qnI.toNat
-                                  · simp only [heq, ↓reduceIte, hpt_toNat] at hx
-                                    have hsym_out :
-                                        symListAt poolI' ptI.toNat = symListAt out' 0 := by
-                                      have h0 : poolI'.getD ptI.toNat 0#32 = out'.getD 0 0#32 := by
-                                        simpa only [Nat.add_zero] using
-                                          hstep.2.2.2.1 0 (Nat.zero_le _)
-                                      simp only [symListAt, h0, Nat.zero_add]
-                                      apply List.map_congr_left; intro q hq
-                                      rw [List.mem_range] at hq
-                                      rw [show ptI.toNat + 1 + q = ptI.toNat + (1 + q) by omega,
-                                        hstep.2.2.2.1 (1 + q) (by omega)]
-                                    rw [hsym_out, hout_sy] at hx
-                                    rcases hx with ⟨hx, _⟩ | hx
-                                    · rw [hsym_pre] at hx; exact hSbM x hx
-                                    · rw [hmr_eq] at hx; exact hSbR rI.toNat hr_lt x hx
-                                  · have hilt : i < qnI.toNat := by omega
-                                    simp only [heq, ↓reduceIte] at hx
-                                    rw [symListAt_congr_take (hSlI i hilt).1 hstep.2.2.1] at hx
-                                    exact hSyI bd hSbM hSbR hBase i hilt x hx),
-                                (fun σ hV => ?_), by rw [← hqm_eq]; framecalc⟩
-                              have hout_sy' : ∀ z, z ∈ symListAt out' 0 ↔
-                                  (z ∈ symListAt poolI mOffBv.toNat ∧ z ≠ sym.toNat) ∨
-                                    z ∈ symListAt curRp mrOffBv.toNat := fun z => by
-                                rw [symListAt_congr_take hmSl_eq.1 hpreI, ← hsym_pre]
-                                exact hout_sy z
-                              rw [hqn_p1', apply_emit_step_eval hptI_32 hpt_le_pool hqn_qm
-                                  hqn_ql hqn_qh hout_sy' (fun i hi => (hSlI i hi).1)
-                                  hstep.2.2.2.1 hcmul,
-                                hEvI σ hV, symListAt_congr_take hmSl_eq.1 hpreI]
-                              simp only [hrp1, List.range_succ, List.foldl_append, List.foldl_cons,
-                                List.foldl_nil, termEval, ← hmr_eq, ← hrl_eq, ← hrh_eq]
-                              ac_rfl))
+                              refine hfin hpt_lt' _ ?_
+                              framecalc))
               (fun Js2 hJs2 => by
                 sym =>
                   fstep; fstep

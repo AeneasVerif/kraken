@@ -857,6 +857,253 @@ private theorem refPart_pass_le1_step {part0 : List (BitVec 32)} {kvals : List (
   have hp' := hp; rw [hp.2.1] at hp'
   exact refStage_finish_le1 hns ho hS hst hp'
 
+private def refPartPass2IterExpr (pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (other qNext out2 nf : BitVec 32) (J2 : Cont [i32, i32, i32]) : Expr Val Cont [i32] :=
+  Expr.let_ (Op.mk (.lshr i32) (Arg.var other, Arg.imm 1, ())) fun p_7 =>
+  Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_7.fst, ())) fun p_8 =>
+  Expr.let_ (Op.mk (.mul i64) (Arg.var p_8.fst, Arg.imm 4, ())) fun p_9 =>
+  Expr.let_ (Op.mk (.add i64) (Arg.var pMclr, Arg.var p_9.fst, ())) fun p_10 =>
+  Expr.load i32 (Arg.var p_10.fst) fun ld_1 =>
+  Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var ld_1, Arg.imm 0, ())) fun p_11 =>
+  Expr.jnz (Arg.var p_11.fst)
+    (Expr.jump J2 (Arg.var out2, Arg.var qNext, Arg.var nf, ()))
+    (Expr.let_ (Op.mk (.lshr i32) (Arg.var other, Arg.imm 1, ())) fun p_12 =>
+     Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_12.fst, ())) fun p_13 =>
+     Expr.let_ (Op.mk (.mul i64) (Arg.var p_13.fst, Arg.imm 4, ())) fun p_14 =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var kExtPtr, Arg.var p_14.fst, ())) fun p_15 =>
+     Expr.load i32 (Arg.var p_15.fst) fun ld_2 =>
+     Expr.let_ (Op.mk (.shl i32) (Arg.var ld_2, Arg.imm 1, ())) fun p_16 =>
+     Expr.let_ (Op.mk (.and i32) (Arg.var other, Arg.imm 1, ())) fun p_17 =>
+     Expr.let_ (Op.mk (.or i32) (Arg.var p_16.fst, Arg.var p_17.fst, ())) fun p_18 =>
+     Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_18.fst, ())) fun p_19 =>
+     Expr.let_ (Op.mk (.add i64) (Arg.var pValues, Arg.var p_19.fst, ())) fun p_20 =>
+     Expr.load i8 (Arg.var p_20.fst) fun ld_3 =>
+     Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0, ())) fun p_21 =>
+     Expr.let_ (Op.mk (.sext 8 32) (Arg.var ld_3, ())) fun p_22 =>
+     Expr.let_ (Op.mk (.sext 8 32) (Arg.var p_21.fst, ())) fun p_23 =>
+     Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var p_22.fst, Arg.var p_23.fst, ())) fun p_24 =>
+     Expr.jnz (Arg.var p_24.fst)
+       (Expr.jump J2 (Arg.var out2, Arg.var qNext, Arg.var nf, ()))
+       (Expr.group
+         (fun _ => Blocks.cons (fun p : Tup Val [i32, i32] =>
+           Expr.jump J2 (Arg.var p.fst, Arg.var qNext, Arg.var p.snd.fst, ())) Blocks.nil)
+         fun Js =>
+         Expr.let_ (Op.mk (.zext 32 64) (Arg.var other, ())) fun p =>
+         Expr.let_ (Op.mk (.add i64) (Arg.var kValsPtr, Arg.var p.fst, ())) fun p =>
+         Expr.load i8 (Arg.var p.fst) fun ld =>
+         Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 2, ())) fun p =>
+         Expr.let_ (Op.mk (.zext 8 32) (Arg.var ld, ())) fun p_1 =>
+         Expr.let_ (Op.mk (.zext 8 32) (Arg.var p.fst, ())) fun p =>
+         Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl) (Arg.var p_1.fst, Arg.var p.fst, ())) fun p =>
+         Expr.jnz (Arg.var p.fst)
+           (Expr.let_ (Op.mk (.zext 32 64) (Arg.var out2, ())) fun p =>
+            Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var pWsort, Arg.var p.fst, ())) fun p =>
+            Expr.store (t := i32) (Arg.var other) (Arg.var p.fst)
+              (Expr.let_ (Op.mk (.add i32) (Arg.var out2, Arg.imm 1, ())) fun p =>
+               Expr.let_ (Op.mk (.add i32) (Arg.var nf, Arg.imm 1, ())) fun p_2 =>
+               Expr.jump Js.fst (Arg.var p.fst, Arg.var p_2.fst, ())))
+           (Expr.jump Js.fst (Arg.var out2, Arg.var nf, ()))))
+
+private def refPartPass2Expr (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (out_mid p ec : BitVec 32) (Jouter : Cont [i32, i32]) : Expr Val Cont [i32] :=
+  Expr.group
+    (fun Js =>
+      Blocks.cons
+        (fun x : Tup Val [i32, i32, i32] =>
+          Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var x.snd.fst, Arg.var ec, ())) fun p_2 =>
+          Expr.jnz (Arg.var p_2.fst)
+            (Expr.let_ (Op.mk (.zext 32 64) (Arg.var x.snd.fst, ())) fun p_3 =>
+             Expr.let_ (Op.mk (.mul i64) (Arg.var p_3.fst, Arg.imm 4, ())) fun p_4 =>
+             Expr.let_ (Op.mk (.add i64) (Arg.var pPart, Arg.var p_4.fst, ())) fun p_5 =>
+             Expr.load i32 (Arg.var p_5.fst) fun ld =>
+             Expr.let_ (Op.mk (.add i32) (Arg.var x.snd.fst, Arg.imm 1, ())) fun p_6 =>
+             refPartPass2IterExpr pValues pMclr pWsort kExtPtr kValsPtr ld p_6.fst x.fst
+               x.snd.snd.fst Js.fst)
+            (Expr.group
+              (fun _ =>
+                Blocks.cons
+                  (fun y : Tup Val [i32] =>
+                    Expr.let_ (Op.mk (.add i32) (Arg.var ec, Arg.imm 1, ())) fun p_3 =>
+                    Expr.jump Jouter (Arg.var y.fst, Arg.var p_3.fst, ()))
+                  Blocks.nil)
+              fun Js_f =>
+              Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl)
+                (Arg.var x.snd.snd.fst, Arg.imm 1, ())) fun p_3 =>
+              Expr.jnz (Arg.var p_3.fst)
+                (Expr.let_ (Op.mk (.sub i32) (Arg.var x.fst, Arg.imm 1, ())) fun y =>
+                 Expr.jump Js_f.fst (Arg.var y.fst, ()))
+                (refPartElseGt1Expr pWsort x.snd.snd.fst x.fst Js_f.fst)))
+        Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.var out_mid, Arg.var p, Arg.imm 0, ()))
+
+private theorem refPart_pass2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {h : FullHdr} {vs : ArrVals} {L : KittenLayout} {ks : KittenState} {E : KittenSub}
+    {part0 k_ext_sl p2_mid : List (BitVec 32)} {k_ext_ptr : BitVec 64}
+    {part_n p ec out_mid : BitVec 32} {Rhdr Ridle : Mem 64 → Prop} {m_mid : Mem 64}
+    {Jouter : Cont [i32, i32]}
+    (hmv_30 : h.max_vars.toNat < 2 ^ 30) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hval_len : vs.values.length = 2 * h.max_vars.toNat)
+    (hmcl_len : vs.min_clr.length = h.max_vars.toNat)
+    (hpart0_len : part0.length = 2 * h.max_vars.toNat)
+    (hpart0_ok : SweepPartU32Ok ks.nv.toNat h.max_vars.toNat part_n.toNat part0)
+    (hknv_mv : ks.nv.toNat ≤ h.max_vars.toNat) (hknv_le_L : ks.nv.toNat ≤ L.maxV)
+    (hkext_len : k_ext_sl.length = L.maxV) (hkvals_ge : 2 * ks.nv.toNat ≤ ks.vals.length)
+    (hkext_get : ∀ i < L.maxV,
+      k_ext_sl[i]?.getD 0#32 = vs.scratch_buf[1280 + L.maxV + i]?.getD 0#32)
+    (hkext_lt : ∀ kv < ks.nv.toNat,
+      (vs.scratch_buf[1280 + L.maxV + kv]?.getD 0#32).toNat < h.cur_vars.toNat)
+    (hpec : p.toNat ≤ ec.toNat) (hec_lt : ec.toNat < part_n.toNat)
+    (hec_inb : ec.toNat < part0.length) (hec_sent : part0[ec.toNat]'hec_inb = 0xFFFFFFFF#32)
+    (hne_ec : ∀ i, p.toNat ≤ i → i < ec.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32)
+    (hns_ec : swpPartNonSent part0 ec.toNat = swpPartNonSent part0 p.toNat + (ec.toNat - p.toNat))
+    (hns_ec_le : swpPartNonSent part0 ec.toNat ≤ ks.nv.toNat)
+    (hcnt_sum : refPartCountVal part0 ks.vals 1#8 p.toNat ec.toNat +
+      refPartCountVal part0 ks.vals 2#8 p.toNat ec.toNat ≤ ec.toNat - p.toNat)
+    (hstm : RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+      (swpPartNonSent part0 p.toNat + refPartCountVal part0 ks.vals 1#8 p.toNat ec.toNat)
+      (fun r => r < p.toNat ∨ (p.toNat ≤ r ∧ r < ec.toNat ∧
+        ks.vals[(part0[r]?.getD 0#32).toNat]?.getD 0#8 = 1#8))
+      out_mid p2_mid)
+    (hm_mid : (array (t := i32) h.wsort p2_mid ⋆ array (t := i32) h.sim_sig part0 ⋆
+      ((array (t := i8) h.values vs.values ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
+        array (t := i32) k_ext_ptr k_ext_sl ⋆
+        array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals) ⋆
+        Rhdr ⋆ Ridle)) m_mid)
+    (hJ : ∀ (out_f : BitVec 32) (p2_f : List (BitVec 32)) (m_f : Mem 64),
+      (ec + 1).toNat ≤ part_n.toNat →
+      RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+        (swpPartNonSent part0 (ec + 1).toNat) (fun r => r < (ec + 1).toNat) out_f p2_f →
+      (array (t := i32) h.wsort p2_f ⋆ array (t := i32) h.sim_sig part0 ⋆
+        ((array (t := i8) h.values vs.values ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
+          array (t := i32) k_ext_ptr k_ext_sl ⋆
+          array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals) ⋆
+          Rhdr ⋆ Ridle)) m_f →
+      part_n.toNat - (ec + 1).toNat < part_n.toNat - p.toNat →
+      Jouter (out_f, ec + 1, ()) m_f) :
+    wp Γ Q X
+      (refPartPass2Expr h.sim_sig h.values h.min_clr h.wsort k_ext_ptr
+        (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) out_mid p ec Jouter) m_mid := by
+  let Rread : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
+    array (t := i32) h.min_clr vs.min_clr ⋆ array (t := i32) k_ext_ptr k_ext_sl ⋆
+    array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals
+  let Rro : Mem 64 → Prop := Rread ⋆ Rhdr ⋆ Ridle
+  let S1 : Nat → Prop := fun r => r < p.toNat ∨ (p.toNat ≤ r ∧ r < ec.toNat ∧
+    ks.vals[(part0[r]?.getD 0#32).toNat]?.getD 0#8 = 1#8)
+  unfold refPartPass2Expr
+  refine wp_loop_inv (ts := [i32, i32, i32])
+    (fun (out2, q2, nf, ()) m2 =>
+      p.toNat ≤ q2.toNat ∧ q2.toNat ≤ ec.toNat ∧
+      ∃ p2_2, RefPassInv part0 ks.vals 2#8 h.max_vars.toNat p.toNat out_mid.toNat
+        q2.toNat out2.toNat nf.toNat p2_mid p2_2 ∧
+        (array (t := i32) h.wsort p2_2 ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m2)
+    (fun (_, q2, _, ()) _ => ec.toNat - q2.toNat) ?_ ?_
+  · intro _ hJ2
+    sym => fsteps_nogrp; ftactic =>
+      exact ⟨Nat.le_refl _, hpec, p2_mid, refPassInv_init hstm.2.2.1, hm_mid⟩
+  · rintro _ ⟨out2, q2, nf, ⟨⟩⟩ m2 ⟨hpq2, hqe2, p2_2, hp2, hm2⟩ hJ2
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hq2_lt : q2.toNat < ec.toNat := by assumption
+          have hq2_ne := hne_ec q2.toNat hpq2 hq2_lt
+          obtain ⟨hq2_inb, _, _, _, _, hkv2_inb⟩ :=
+            refPart_iter_bounds hpart0_ok hpart0_len hmcl_len hval_len hkext_len hkvals_ge
+              hknv_mv hknv_le_L hcv_le (by omega) hkext_get hkext_lt hpq2 hq2_lt hec_lt hq2_ne
+          have hq2_1 : (q2 + 1).toNat = q2.toNat + 1 := by have := hpart0_ok.1; grind
+          have hskip2 := refPassInv_skip hpq2 hp2
+          dsimp only [Rro, Rread] at hm2
+          unfold refPartPass2IterExpr
+          sym =>
+            fsteps_nogrp
+            · ftactic => rw [hq2_1]; omega
+            · ftactic =>
+                exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2_2,
+                  by rw [hq2_1]; exact hskip2, hm2⟩
+            · ftactic => rw [hq2_1]; omega
+            · ftactic =>
+                exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2_2,
+                  by rw [hq2_1]; exact hskip2, hm2⟩
+            · ftactic =>
+                refine wp_join_state
+                  (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) => (x.1, x.2.1, ()))
+                  (fun (o', nf', p2') m' =>
+                    RefPassInv part0 ks.vals 2#8 h.max_vars.toNat p.toNat out_mid.toNat
+                      (q2.toNat + 1) o'.toNat nf'.toNat p2_mid p2' ∧
+                    (array (t := i32) h.wsort p2' ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m')
+                  (fun _ _ _ hfin => by
+                    rw [Blocks.get_here]
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => rw [hq2_1]; omega
+                      · ftactic =>
+                          exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, _,
+                            by rw [hq2_1]; exact hfin.1, hfin.2⟩)
+                  (fun Jk2 hJk2 => by
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          let idx := (part0[q2.toNat]'hq2_inb).toNat
+                          have hkv2 : ks.vals[idx]'hkv2_inb = 2#8 := by
+                            have hc : BitVec.setWidth 32 (ks.vals[idx]'hkv2_inb) = 2#32 := by
+                              assumption
+                            grind
+                          have := refPart_cnt_push_lt hpq2 hq2_lt hp2.2.2.1 hq2_inb hkv2_inb hkv2
+                          have hout2_lt : out2.toNat < 2 * h.max_vars.toNat := by
+                            have := hstm.1; have := hp2.2.1; omega
+                          exact refPart_store_push_wp (by rw [hp2.1]; exact hout2_lt) hm2
+                            fun m' hm' => hJk2 (out2 + 1, nf + 1, _) m'
+                              ⟨refPart_push_step hpart0_ok hmv_30 hpq2 hq2_lt hec_lt hq2_inb
+                                hkv2_inb hq2_ne hkv2 hp2 hout2_lt rfl, hm'⟩
+                      · ftactic => exact hJk2 (out2, nf, p2_2) m2 ⟨hskip2, hm2⟩)
+      · ftactic =>
+          have hge : ¬(q2.toNat < ec.toNat) := by assumption
+          have hq2_eq : q2.toNat = ec.toNat := by omega
+          rw [hq2_eq] at hp2
+          have hec_p1 : (ec + 1).toNat = ec.toNat + 1 := by have := hpart0_ok.1; grind
+          have hns_ec1 : swpPartNonSent part0 (ec + 1).toNat = swpPartNonSent part0 ec.toNat := by
+            rw [hec_p1, swpPartNonSent_succ, List.getElem?_eq_getElem hec_inb]
+            simp [hec_sent]
+          have hS1_lt : ∀ r, S1 r → r < (ec + 1).toNat := fun r hr => by
+            rw [hec_p1]; rcases hr with h1 | ⟨_, h2, _⟩ <;> omega
+          refine wp_join_state (fun x : BitVec 32 × List (BitVec 32) => (x.1, ()))
+            (fun (out_f, p2_f) m_f =>
+              (ec + 1).toNat ≤ part_n.toNat ∧
+              RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+                (swpPartNonSent part0 (ec + 1).toNat) (fun r => r < (ec + 1).toNat) out_f p2_f ∧
+              (array (t := i32) h.wsort p2_f ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m_f)
+            (fun _ ⟨out_f, p2_f⟩ m_f ⟨hle_f, hst_f, hm_f⟩ => by
+              rw [Blocks.get_here]
+              sym =>
+                fsteps_nogrp
+                ftactic => exact hJ out_f p2_f m_f hle_f hst_f hm_f (by rw [hec_p1]; omega))
+            (fun Jf2 hJf2 => by
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have : nf = 1#32 := by assumption
+                    exact hJf2 (out2 - 1, p2_2) m2
+                      ⟨by rw [hec_p1]; omega,
+                       refPart_pass_le1_step (by rw [hns_ec1, hns_ec]; omega) hS1_lt hstm hp2
+                         (by have := hp2.2.1; grind), hm2⟩
+                · ftactic =>
+                    exact refPart_else_gt1_wp (by assumption) hm2
+                      (fun hgt => by
+                        rw [hp2.1]; have := hstm.1; have := hp2.2.1; have := hp2.2.2.1; omega)
+                      (fun hgt m' hm' =>
+                        hJf2 (out2 + 1, p2_2.set out2.toNat 0xFFFFFFFF#32) m'
+                          ⟨by rw [hec_p1]; omega,
+                           by rw [hec_p1]
+                              exact refPart_pass2_ge2 hpart0_ok hpec hec_lt hknv_mv
+                                (by rw [← hec_p1]; exact hns_ec1) hns_ec hns_ec_le hcnt_sum
+                                hstm hp2 hgt hmv_30, hm'⟩)
+                      (fun _ =>
+                        hJf2 (out2, p2_2) m2
+                          ⟨by rw [hec_p1]; omega,
+                           refPart_pass_le1_step (by rw [hns_ec1, hns_ec]; omega) hS1_lt hstm hp2
+                             (by have := hp2.2.1; grind), hm2⟩))
+
 /-! ## WP Soundness Proof -/
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_refine_partition_stack`. -/
@@ -1088,190 +1335,13 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
                                               array (t := i32) h.sim_sig part0 ⋆ Rro) m_mid)
                                           (fun _ (out_mid, p2_mid) m_mid ⟨hstm, hm_mid⟩ => by
                                             rw [Blocks.get_here]
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                refine wp_loop_inv (ts := [i32, i32, i32])
-                                                  (fun (out2, q2, nf, ()) m2 =>
-                                                    p.toNat ≤ q2.toNat ∧ q2.toNat ≤ ec.toNat ∧
-                                                    ∃ p2_2, RefPassInv part0 ks.vals 2#8
-                                                      h.max_vars.toNat p.toNat out_mid.toNat
-                                                      q2.toNat out2.toNat nf.toNat p2_mid p2_2 ∧
-                                                      (array (t := i32) h.wsort p2_2 ⋆
-                                                        array (t := i32) h.sim_sig part0 ⋆ Rro) m2)
-                                                  (fun (_, q2, _, ()) _ => ec.toNat - q2.toNat)
-                                                  ?_ ?_
-                                                · intro _ hJ2
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    ftactic =>
-                                                      exact ⟨Nat.le_refl _, hpec, p2_mid,
-                                                        refPassInv_init hstm.2.2.1, hm_mid⟩
-                                                · rintro _ ⟨out2, q2, nf, ⟨⟩⟩ m2
-                                                    ⟨hpq2, hqe2, p2_2, hp2, hm2⟩ hJ2
-                                                  rw [Blocks.get_here]; dsimp only
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        have hq2_lt : q2.toNat < ec.toNat := by
-                                                          assumption
-                                                        have hq2_ne := hne_ec q2.toNat hpq2 hq2_lt
-                                                        obtain ⟨hq2_inb, _, _, _, _, hkv2_inb⟩ :=
-                                                          refPart_iter_bounds hpart0_ok hpart0_len
-                                                            hmcl_len hval_len hkext_len hkvals_ge
-                                                            hknv_mv hknv_le_L hcv_le (by omega)
-                                                            hkext_get hkext_lt hpq2 hq2_lt hec_lt
-                                                            hq2_ne
-                                                        have hq2_1 :
-                                                            (q2 + 1).toNat = q2.toNat + 1 := by
-                                                          have := hpart0_ok.1; grind
-                                                        have hskip2 := refPassInv_skip hpq2 hp2
-                                                        dsimp only [Rro, Rread] at hm2
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          · ftactic => rw [hq2_1]; omega
-                                                          · ftactic =>
-                                                              exact ⟨by rw [hq2_1]; omega,
-                                                                by rw [hq2_1]; omega, p2_2,
-                                                                by rw [hq2_1]; exact hskip2, hm2⟩
-                                                          · ftactic => rw [hq2_1]; omega
-                                                          · ftactic =>
-                                                              exact ⟨by rw [hq2_1]; omega,
-                                                                by rw [hq2_1]; omega, p2_2,
-                                                                by rw [hq2_1]; exact hskip2, hm2⟩
-                                                          · ftactic =>
-                                                              refine wp_join_state
-                                                                (fun x : BitVec 32 × BitVec 32 ×
-                                                                  List (BitVec 32) =>
-                                                                  (x.1, x.2.1, ()))
-                                                                (fun (o', nf', p2') m' =>
-                                                                  RefPassInv part0 ks.vals 2#8
-                                                                    h.max_vars.toNat p.toNat
-                                                                    out_mid.toNat (q2.toNat + 1)
-                                                                    o'.toNat nf'.toNat p2_mid p2' ∧
-                                                                  (array (t := i32) h.wsort p2' ⋆
-                                                                    array (t := i32) h.sim_sig part0
-                                                                    ⋆ Rro) m')
-                                                                (fun _ _ _ hfin => by
-                                                                  rw [Blocks.get_here]
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    · ftactic => rw [hq2_1]; omega
-                                                                    · ftactic =>
-                                                                        exact ⟨by rw [hq2_1]; omega,
-                                                                          by rw [hq2_1]; omega, _,
-                                                                          by rw [hq2_1]
-                                                                             exact hfin.1, hfin.2⟩)
-                                                                (fun Jk2 hJk2 => by
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    · ftactic =>
-                                                                        let idx :=
-                                                                          (part0[q2.toNat]'
-                                                                            hq2_inb).toNat
-                                                                        have hkv2 :
-                                                                            ks.vals[idx]'hkv2_inb =
-                                                                              2#8 := by
-                                                                          have hc : BitVec.setWidth
-                                                                            32 (ks.vals[idx]'
-                                                                              hkv2_inb) = 2#32 := by
-                                                                            assumption
-                                                                          grind
-                                                                        have := refPart_cnt_push_lt
-                                                                          hpq2 hq2_lt hp2.2.2.1
-                                                                          hq2_inb hkv2_inb hkv2
-                                                                        have hout2_lt : out2.toNat <
-                                                                            2 * h.max_vars.toNat :=
-                                                                          by have := hstm.1
-                                                                             have := hp2.2.1; omega
-                                                                        exact refPart_store_push_wp
-                                                                          (by rw [hp2.1]
-                                                                              exact hout2_lt) hm2
-                                                                          fun m' hm' => hJk2
-                                                                            (out2 + 1, nf + 1, _) m'
-                                                                            ⟨refPart_push_step
-                                                                              hpart0_ok hmv_30 hpq2
-                                                                              hq2_lt hec_lt hq2_inb
-                                                                              hkv2_inb hq2_ne hkv2
-                                                                              hp2 hout2_lt rfl, hm'⟩
-                                                                    · ftactic =>
-                                                                        exact hJk2 (out2, nf, p2_2)
-                                                                          m2 ⟨hskip2, hm2⟩)
-                                                    · ftactic =>
-                                                        have hge : ¬(q2.toNat < ec.toNat) := by
-                                                          assumption
-                                                        have hq2_eq : q2.toNat = ec.toNat := by
-                                                          omega
-                                                        rw [hq2_eq] at hp2
-                                                        have hec_p1 :
-                                                            (ec + 1).toNat = ec.toNat + 1 := by
-                                                          have := hpart0_ok.1; grind
-                                                        have hns_ec1 :
-                                                            swpPartNonSent part0 (ec + 1).toNat =
-                                                              swpPartNonSent part0 ec.toNat := by
-                                                          rw [hec_p1, swpPartNonSent_succ]
-                                                          have heq : part0[ec.toNat]'hec_inb =
-                                                              0xFFFFFFFF#32 := by assumption
-                                                          rw [List.getElem?_eq_getElem hec_inb]
-                                                          simp [heq]
-                                                        have hS1_lt : ∀ r, S1 r →
-                                                            r < (ec + 1).toNat := fun r hr => by
-                                                          rw [hec_p1]
-                                                          rcases hr with h1 | ⟨_, h2, _⟩ <;> omega
-                                                        refine wp_join_state
-                                                          (fun x : BitVec 32 × List (BitVec 32) =>
-                                                            (x.1, ()))
-                                                          (fun (out_f, p2_f) m_f =>
-                                                            OuterInv out_f (ec + 1) m_f)
-                                                          (fun _ _ _ houtf => by
-                                                            rw [Blocks.get_here]
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic => rw [hec_p1]; omega
-                                                              · ftactic => exact houtf)
-                                                          (fun Jf2 hJf2 => by
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  have : nf = 1#32 := by assumption
-                                                                  exact hJf2 (out2 - 1, p2_2) m2
-                                                                    ⟨by rw [hec_p1]; omega, p2_2,
-                                                                     refPart_pass_le1_step
-                                                                      (by rw [hns_ec1, hns_ec]
-                                                                          omega)
-                                                                      hS1_lt hstm hp2
-                                                                      (by have := hp2.2.1; grind),
-                                                                     hm2⟩
-                                                              · ftactic =>
-                                                                  exact refPart_else_gt1_wp
-                                                                    (by assumption) hm2
-                                                                    (fun hgt => by
-                                                                      rw [hp2.1]; have := hstm.1
-                                                                      have := hp2.2.1
-                                                                      have := hp2.2.2.1; omega)
-                                                                    (fun hgt m' hm' =>
-                                                                      hJf2 (out2 + 1, p2_2.set
-                                                                        out2.toNat 0xFFFFFFFF#32) m'
-                                                                        ⟨by rw [hec_p1]; omega, _,
-                                                                         by
-                                                                          rw [hec_p1]
-                                                                          exact refPart_pass2_ge2
-                                                                            hpart0_ok hpec hec_lt
-                                                                            hknv_mv
-                                                                            (by rw [← hec_p1]
-                                                                                exact hns_ec1)
-                                                                            hns_ec hns_ec_le
-                                                                            hcnt_sum hstm hp2 hgt
-                                                                            hmv_30, hm'⟩)
-                                                                    (fun hnf0 =>
-                                                                      hJf2 (out2, p2_2) m2
-                                                                        ⟨by rw [hec_p1]; omega,
-                                                                         p2_2, refPart_pass_le1_step
-                                                                          (by rw [hns_ec1, hns_ec]
-                                                                              omega)
-                                                                          hS1_lt hstm hp2
-                                                                          (by have := hp2.2.1
-                                                                              grind), hm2⟩)))
+                                            exact refPart_pass2_wp hmv_30 hcv_le hval_len hmcl_len
+                                              hpart0_len hpart0_ok hknv_mv hknv_le_L hkext_len
+                                              hkvals_ge hkext_get hkext_lt hpec hec_lt hec_inb
+                                              (by assumption) hne_ec hns_ec hns_ec_le hcnt_sum
+                                              hstm hm_mid fun out_f p2_f m_f hle_f hst_f hm_f hlt =>
+                                                hJ (out_f, ec + 1, ()) m_f hlt
+                                                  ⟨hle_f, p2_f, hst_f, hm_f⟩)
                                           (fun Jf1 hJf1 => by
                                             sym =>
                                               fsteps_nogrp

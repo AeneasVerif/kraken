@@ -501,6 +501,320 @@ private def compactPostHeapExpr (hp ast ncv : Val i64) : Expr Val Cont [i64] :=
        (Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 760, ())⟩ fun p =>
         Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst) (Expr.ret (Arg.imm 0, ()))))
 
+private def CompactClearInv (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (hp ncv : BitVec 64) (h9 : FullHdr) (F_cur : List (List Nat))
+    (ext1 : List (BitVec 64)) (vs2 vs9 : ArrVals) (R : Mem 64 → Prop)
+    (n : Nat) (mL : Mem 64) : Prop :=
+  ∃ (valsL : List (BitVec 8)) (lvlL rsnL : List (BitVec 32)),
+    valsL.length = vs9.values.length ∧
+    lvlL.length = vs9.level.length ∧
+    rsnL.length = vs9.reason.length ∧
+    (∀ i, n ≤ i → i < ncv.toNat →
+      lvlL[i]? = vs9.level[i]? ∧ rsnL[i]? = vs9.reason[i]? ∧
+      valsL[2 * i]? = vs9.values[2 * i]? ∧
+      valsL[2 * i + 1]? = vs9.values[2 * i + 1]?) ∧
+    (∀ i < n,
+      (lvlL[i]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
+          valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 1#8 →
+          rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)]))) ∧
+    (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      array (t := i8) h9.values valsL ⋆ array (t := i32) h9.level lvlL ⋆
+      array (t := i32) h9.reason rsnL ⋆
+      ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
+      swpSchedRegion h9 ⋆ F hp h9 ⋆ R) mL
+
+private theorem compact_clear_step_tail
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {hp ncv : BitVec 64} {h9 : FullHdr}
+    {F_cur : List (List Nat)} {ext1 : List (BitVec 64)} {vs2 vs9 : ArrVals} {R : Mem 64 → Prop}
+    {n : Nat} {valsL valsN : List (BitVec 8)} {lvlL rsnL lvlN rsnN : List (BitVec 32)}
+    {mN : Mem 64}
+    (hloL : ∀ i < n,
+      (lvlL[i]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
+          valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 1#8 →
+          rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)])))
+    (hvN : valsN.length = vs9.values.length)
+    (hlN : lvlN.length = vs9.level.length)
+    (hrN : rsnN.length = vs9.reason.length)
+    (hhiN : ∀ i, n + 1 ≤ i → i < ncv.toNat →
+      lvlN[i]? = vs9.level[i]? ∧ rsnN[i]? = vs9.reason[i]? ∧
+      valsN[2 * i]? = vs9.values[2 * i]? ∧ valsN[2 * i + 1]? = vs9.values[2 * i + 1]?)
+    (hprvN : ∀ i < n,
+      lvlN[i]? = lvlL[i]? ∧ rsnN[i]? = rsnL[i]? ∧
+      valsN[2 * i]? = valsL[2 * i]? ∧ valsN[2 * i + 1]? = valsL[2 * i + 1]?)
+    (hcurN : (lvlN[n]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsN[2 * n + s]?.getD 0#8 = 0#8 ∨
+          valsN[2 * n + s]?.getD 0#8 = 1#8 ∨
+          valsN[2 * n + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsN[2 * n + s]?.getD 0#8 = 0xFF#8 ↔
+          valsN[(2 * n + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsN[2 * n + s]?.getD 0#8 = 1#8 →
+          rsnN[n]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * n + s)])))
+    (hmN : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      array (t := i8) h9.values valsN ⋆ array (t := i32) h9.level lvlN ⋆
+      array (t := i32) h9.reason rsnN ⋆
+      ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
+      swpSchedRegion h9 ⋆ F hp h9 ⋆ R) mN) :
+    CompactClearInv F hp ncv h9 F_cur ext1 vs2 vs9 R (n + 1) mN := by
+  refine ⟨valsN, lvlN, rsnN, hvN, hlN, hrN, hhiN, fun i hi => ?_, hmN⟩
+  by_cases hlt_i : i < n
+  · obtain ⟨hl_eq, hr_eq, hv0_eq, hv1_eq⟩ := hprvN i hlt_i
+    have hlo_i := hloL i hlt_i
+    refine ⟨by rw [hl_eq]; exact hlo_i.1, fun s hs => ?_⟩
+    have hs_i := hlo_i.2 s hs
+    rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
+    · have hs_z : s = 0 := by omega
+      subst hs_z
+      simp only [Nat.add_zero, two_mul_xor1_c] at hs_i ⊢
+      rw [hv0_eq, hv1_eq]
+      exact ⟨hs_i.1, hs_i.2.1, fun h1v => by
+        have h1_res := hs_i.2.2 h1v
+        exact ⟨by rw [hr_eq]; exact h1_res.1, h1_res.2⟩⟩
+    · subst hs1
+      simp only [two_mul_add1_xor1_c] at hs_i ⊢
+      rw [hv0_eq, hv1_eq]
+      refine ⟨hs_i.1, hs_i.2.1, fun h1v => ?_⟩
+      have h1_res := hs_i.2.2 h1v
+      exact ⟨by rw [hr_eq]; exact h1_res.1, h1_res.2⟩
+    · omega
+  · have hieq : i = n := by omega
+    subst hieq; exact hcurN
+
+private theorem compact_clear_step_upd
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {hp ncv : BitVec 64} {h9 : FullHdr}
+    {F_cur : List (List Nat)} {ext1 : List (BitVec 64)} {vs2 vs9 : ArrVals} {R : Mem 64 → Prop}
+    {n : Nat} {valsL : List (BitVec 8)} {lvlL rsnL : List (BitVec 32)} {m_upd : Mem 64}
+    (hvl_len : valsL.length = 2 * h9.max_vars.toNat)
+    (hll_len : lvlL.length = h9.max_vars.toNat)
+    (hst_max : n < h9.max_vars.toNat)
+    (hvlL : valsL.length = vs9.values.length)
+    (hllL : lvlL.length = vs9.level.length)
+    (hrlL : rsnL.length = vs9.reason.length)
+    (hhiL : ∀ i, n ≤ i → i < ncv.toNat →
+      lvlL[i]? = vs9.level[i]? ∧ rsnL[i]? = vs9.reason[i]? ∧
+      valsL[2 * i]? = vs9.values[2 * i]? ∧ valsL[2 * i + 1]? = vs9.values[2 * i + 1]?)
+    (hloL : ∀ i < n,
+      (lvlL[i]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
+          valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 1#8 →
+          rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)])))
+    (hm_upd' : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      array (t := i8) h9.values ((valsL.set (2 * n) 0#8).set (2 * n + 1) 0#8) ⋆
+      array (t := i32) h9.level (lvlL.set n 0#32) ⋆
+      array (t := i32) h9.reason (rsnL.set n 0xFFFFFFFF#32) ⋆
+      ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
+      swpSchedRegion h9 ⋆ F hp h9 ⋆ R) m_upd) :
+    CompactClearInv F hp ncv h9 F_cur ext1 vs2 vs9 R (n + 1) m_upd :=
+  compact_clear_step_tail hloL (by simp [hvlL]) (by simp [hllL]) (by simp [hrlL])
+    (fun i hi1 hi2 => by
+      have hhi := hhiL i (by omega) hi2
+      refine ⟨by rw [List.getElem?_set_ne (by omega)]; exact hhi.1,
+        by rw [List.getElem?_set_ne (by omega)]; exact hhi.2.1,
+        by rw [List.getElem?_set_ne (by omega),
+            List.getElem?_set_ne (by omega)]; exact hhi.2.2.1,
+        by rw [List.getElem?_set_ne (by omega),
+            List.getElem?_set_ne (by omega)]; exact hhi.2.2.2⟩)
+    (fun i hi =>
+      ⟨List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        (List.getElem?_set_ne (by omega)).trans (List.getElem?_set_ne (by omega)),
+        (List.getElem?_set_ne (by omega)).trans (List.getElem?_set_ne (by omega))⟩)
+    ⟨by rw [List.getElem?_set_self (by omega), Option.getD_some]; rfl,
+     fun s hs => by
+      have hv0 : ((valsL.set (2 * n) 0#8).set (2 * n + 1) 0#8)[2 * n]? = some 0#8 := by
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]
+      have hv1 : ((valsL.set (2 * n) 0#8).set (2 * n + 1) 0#8)[2 * n + 1]? = some 0#8 := by
+        rw [List.getElem?_set_self (by simp only [List.length_set]; omega)]
+      rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
+      · have hs_z : s = 0 := by omega
+        subst hs_z
+        simp only [Nat.add_zero, two_mul_xor1_c]
+        rw [hv0, hv1, Option.getD_some]
+        refine ⟨Or.inl rfl, ⟨fun h => by cases h;, fun h => by cases h⟩, fun h => by cases h⟩
+      · subst hs1
+        simp only [two_mul_add1_xor1_c]
+        rw [hv0, hv1, Option.getD_some]
+        refine ⟨Or.inl rfl, ⟨fun h => by cases h;, fun h => by cases h⟩, fun h => by cases h⟩
+      · omega⟩
+    hm_upd'
+
+private theorem compact_clear_step_keep
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {hp ncv : BitVec 64} {h9 : FullHdr}
+    {F_cur : List (List Nat)} {ext1 : List (BitVec 64)} {vs2 vs9 : ArrVals} {R : Mem 64 → Prop}
+    {n : Nat} {valsL : List (BitVec 8)} {lvlL rsnL : List (BitVec 32)} {mL : Mem 64}
+    (hst_lt : n < ncv.toNat)
+    (hdom9 : ∀ l < 2 * ncv.toNat,
+      vs9.values[l]?.getD 0#8 = 0#8 ∨ vs9.values[l]?.getD 0#8 = 1#8 ∨
+      vs9.values[l]?.getD 0#8 = 0xFF#8)
+    (hneg9 : ∀ l < 2 * ncv.toNat,
+      vs9.values[l]?.getD 0#8 = 0xFF#8 ↔ vs9.values[l ^^^ 1]?.getD 0#8 = 1#8)
+    (hrsn0_9 : ∀ l < 2 * ncv.toNat,
+      vs9.values[l]?.getD 0#8 = 1#8 → (vs9.level[l / 2]?.getD 0#32).toNat = 0 →
+      vs9.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
+    (hsound9 : ∀ l < 2 * ncv.toNat,
+      vs9.values[l]?.getD 0#8 = 1#8 → (vs9.level[l / 2]?.getD 0#32).toNat = 0 →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [compactUnmapLit vs2.work_stk2 l]))
+    (hvlL : valsL.length = vs9.values.length)
+    (hllL : lvlL.length = vs9.level.length)
+    (hrlL : rsnL.length = vs9.reason.length)
+    (hhiL : ∀ i, n ≤ i → i < ncv.toNat →
+      lvlL[i]? = vs9.level[i]? ∧ rsnL[i]? = vs9.reason[i]? ∧
+      valsL[2 * i]? = vs9.values[2 * i]? ∧ valsL[2 * i + 1]? = vs9.values[2 * i + 1]?)
+    (hloL : ∀ i < n,
+      (lvlL[i]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
+          valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 1#8 →
+          rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)])))
+    (hl0_cur : (lvlL[n]?.getD 0#32).toNat = 0)
+    (hmL : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      array (t := i8) h9.values valsL ⋆ array (t := i32) h9.level lvlL ⋆
+      array (t := i32) h9.reason rsnL ⋆
+      ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
+      swpSchedRegion h9 ⋆ F hp h9 ⋆ R) mL) :
+    CompactClearInv F hp ncv h9 F_cur ext1 vs2 vs9 R (n + 1) mL := by
+  have hcur_eq := hhiL n (Nat.le_refl _) hst_lt
+  exact compact_clear_step_tail hloL hvlL hllL hrlL
+    (fun i hi1 hi2 => hhiL i (by omega) hi2)
+    (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)
+    ⟨hl0_cur, fun s hs => by
+      have hlt_l : 2 * n + s < 2 * ncv.toNat := by omega
+      have hl_9 : (vs9.level[n]?.getD 0#32).toNat = 0 := by rw [← hcur_eq.1]; exact hl0_cur
+      have hdom_l := hdom9 (2 * n + s) hlt_l
+      have hneg_l := hneg9 (2 * n + s) hlt_l
+      rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
+      · have hs_z : s = 0 := by omega
+        subst hs_z
+        simp only [Nat.add_zero, two_mul_xor1_c] at hdom_l hneg_l ⊢
+        rw [hcur_eq.2.2.1, hcur_eq.2.2.2]
+        refine ⟨hdom_l, hneg_l, fun h1v => ?_⟩
+        rw [hcur_eq.2.1]
+        refine ⟨by simpa only [show 2 * n / 2 = n from by omega] using
+            hrsn0_9 (2 * n) (by omega) h1v (by rw [show 2 * n / 2 = n from by omega]; exact hl_9),
+          hsound9 (2 * n) (by omega) h1v (by rw [show 2 * n / 2 = n from by omega]; exact hl_9)⟩
+      · subst hs1
+        simp only [two_mul_add1_xor1_c] at hdom_l hneg_l ⊢
+        rw [hcur_eq.2.2.1, hcur_eq.2.2.2]
+        refine ⟨hdom_l, hneg_l, fun h1v => ?_⟩
+        rw [hcur_eq.2.1]
+        have hdiv_n : (2 * n + 1) / 2 = n := by omega
+        refine ⟨by simpa only [hdiv_n] using hrsn0_9 (2 * n + 1) (by omega) h1v (by rwa [hdiv_n]),
+          hsound9 (2 * n + 1) (by omega) h1v (by rwa [hdiv_n])⟩
+      · omega⟩
+    hmL
+
+private theorem compact_clear_exit_post
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    (hF_clr : ∀ hp h m, F hp h m →
+      F hp (((h.set_cur_level 0#64).set_trail_end 0#64).set_propagated 0#64) m)
+    {hp ncv al6 wl6 : BitVec 64} {h9 : FullHdr} {F_cur : List (List Nat)}
+    {ext1 : List (BitVec 64)} {vs2 vs9 : ArrVals} {R : Mem 64 → Prop}
+    {n : Nat} {valsL : List (BitVec 8)} {lvlL rsnL : List (BitVec 32)} {m10 : Mem 64}
+    (hst_eq : n = ncv.toNat)
+    (hinc9 : h9.inconsistent = 0#64) (hdm9 : h9.dense_mode = 0#64)
+    (h9_cv : h9.cur_vars = ncv) (h9_al : h9.arena_len = al6) (h9_wl : h9.wlen = wl6)
+    (hlen9 : ArrLensOk h9 compactArrs vs9)
+    (hvlL : valsL.length = vs9.values.length)
+    (hllL : lvlL.length = vs9.level.length)
+    (hrlL : rsnL.length = vs9.reason.length)
+    (hloL : ∀ i < n,
+      (lvlL[i]?.getD 0#32).toNat = 0 ∧
+      ∀ s < 2,
+        (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
+          valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
+          valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
+        (valsL[2 * i + s]?.getD 0#8 = 1#8 →
+          rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+          (cnfOfClauses F_cur).EntailsClause
+            (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)])))
+    (hm10 : (Eq ((((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated 0#64).toBytes.At hp) ⋆
+      (array64 (hp - 2304#64) ext1 ⋆
+        (array (t := i8) h9.values valsL ⋆
+          (array (t := i32) h9.level lvlL ⋆
+            (array (t := i32) h9.reason rsnL ⋆
+              (ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
+                (swpSchedRegion h9 ⋆ (F hp h9 ⋆ R)))))))) m10) :
+    compactRootPost F hp ncv al6 wl6 F_cur ext1 h9 vs2 vs9 R m10 := by
+  have hsubClr : ([.values, .level, .reason] : List ArrayFieldTag) ⊆ compactArrs := by decide
+  let h10 := ((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated 0#64
+  let vsL := { vs9 with values := valsL, level := lvlL, reason := rsnL }
+  have hlenL : ArrLensOk h9 compactArrs vsL := by
+    intro a ha
+    cases a with
+    | values => exact hvlL.trans (hlen9 .values (by decide))
+    | level => exact hllL.trans (hlen9 .level (by decide))
+    | reason => exact hrlL.trans (hlen9 .reason (by decide))
+    | _ => exact hlen9 _ ha
+  have hm10' : (Eq (h10.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      ArrSet h10 compactArrs vsL ⋆ swpSchedRegion h10 ⋆ F hp h10 ⋆ R) m10 := by
+    rw [ArrSet.carve [.values, .level, .reason] hsubClr compactArrs_nodup (by decide)]
+    simp only [ArrSet.congr_hdr (show h10.CfgEq h9 from rfl)]
+    rw [← ArrSet.congr_vals
+      (as := compactArrs.filter (· ∉ [.values, .level, .reason]))
+      (vs := vsL) (vs' := vs9) (fun a ha => by
+        simp only [List.mem_filter, decide_eq_true_eq] at ha
+        obtain ⟨_, hna⟩ := ha
+        cases a <;> first | rfl | exact absurd (by decide) hna)]
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+    dsimp only [vsL]
+    have hswp10 : swpSchedRegion h10 = swpSchedRegion h9 := rfl
+    rw [hswp10]
+    rw [show (((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated
+        0#64).toBytes.At hp = h10.At hp from rfl] at hm10
+    have hm10_f := sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
+      (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
+        (fun _ => sep_mono_r (fun _ =>
+          sep_mono (hF_clr hp h9)))))))) hm10
+    simpa only [sep_assoc] using hm10_f
+  exact ⟨h10, vsL, rfl, rfl, rfl, rfl, rfl, rfl,
+    h9_cv, h9_al, h9_wl, rfl, rfl, rfl, hinc9, hdm9,
+    rfl, rfl, hlenL, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    fun l hl => (hloL (l / 2) (by omega)).2 (l % 2) (by omega) |>.1 |> fun h0 => by
+      rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0; exact h0,
+    fun l hl => by
+      have h0 := ((hloL (l / 2) (by omega)).2 (l % 2) (by omega)).2.1
+      rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0; exact h0,
+    fun l hl h1v => by
+      have hlv_i := (hloL (l / 2) (by omega)).1
+      have h1v' : valsL[2 * (l / 2) + l % 2]?.getD 0#8 = 1#8 := by
+        rw [show 2 * (l / 2) + l % 2 = l from by omega]; exact h1v
+      have h0 := ((hloL (l / 2) (by omega)).2 (l % 2) (by omega)).2.2 h1v'
+      rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0
+      exact ⟨hlv_i, h0.1, h0.2⟩,
+    hm10'⟩
+
 private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF_clr : ∀ hp h m, F hp h m →
@@ -552,31 +866,7 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
           exact sep_cast hm9c (by ac_rfl)
         clear hm9'
         let ClearInv : { n : Nat // n ≤ ncv.toNat } → Mem 64 → Prop :=
-          fun st mL => ∃ (valsL : List (BitVec 8)) (lvlL rsnL : List (BitVec 32)),
-            valsL.length = vs9.values.length ∧
-            lvlL.length = vs9.level.length ∧
-            rsnL.length = vs9.reason.length ∧
-            (∀ i, st.1 ≤ i → i < ncv.toNat →
-              lvlL[i]? = vs9.level[i]? ∧ rsnL[i]? = vs9.reason[i]? ∧
-              valsL[2 * i]? = vs9.values[2 * i]? ∧
-              valsL[2 * i + 1]? = vs9.values[2 * i + 1]?) ∧
-            (∀ i < st.1,
-              (lvlL[i]?.getD 0#32).toNat = 0 ∧
-              ∀ s < 2,
-                (valsL[2 * i + s]?.getD 0#8 = 0#8 ∨
-                  valsL[2 * i + s]?.getD 0#8 = 1#8 ∨
-                  valsL[2 * i + s]?.getD 0#8 = 0xFF#8) ∧
-                (valsL[2 * i + s]?.getD 0#8 = 0xFF#8 ↔
-                  valsL[(2 * i + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
-                (valsL[2 * i + s]?.getD 0#8 = 1#8 →
-                  rsnL[i]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
-                  (cnfOfClauses F_cur).EntailsClause
-                    (cnfClause [compactUnmapLit vs2.work_stk2 (2 * i + s)]))) ∧
-            (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-              array (t := i8) h9.values valsL ⋆ array (t := i32) h9.level lvlL ⋆
-              array (t := i32) h9.reason rsnL ⋆
-              ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
-              swpSchedRegion h9 ⋆ F hp h9 ⋆ R) mL
+          fun st mL => CompactClearInv F hp ncv h9 F_cur ext1 vs2 vs9 R st.1 mL
         refine wp_while_state (ts := [i64])
           (fun st : { n : Nat // n ≤ ncv.toNat } => (BitVec.ofNat 64 st.1, ()))
           (fun st => ncv.toNat - st.1) ClearInv ?_ ?_
@@ -614,62 +904,6 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                       simpa only [hnext] using
                         ih ⟨st.1 + 1, hst_next_le⟩ m_next hmu_lt hm_next
                 · intro Js_step hJs_step
-                  have hstep_tail : ∀ valsN lvlN rsnN mN,
-                      valsN.length = vs9.values.length →
-                      lvlN.length = vs9.level.length →
-                      rsnN.length = vs9.reason.length →
-                      (∀ i, st.1 + 1 ≤ i → i < ncv.toNat →
-                        lvlN[i]? = vs9.level[i]? ∧ rsnN[i]? = vs9.reason[i]? ∧
-                        valsN[2 * i]? = vs9.values[2 * i]? ∧
-                        valsN[2 * i + 1]? = vs9.values[2 * i + 1]?) →
-                      (∀ i < st.1,
-                        lvlN[i]? = lvlL[i]? ∧ rsnN[i]? = rsnL[i]? ∧
-                        valsN[2 * i]? = valsL[2 * i]? ∧
-                        valsN[2 * i + 1]? = valsL[2 * i + 1]?) →
-                      ((lvlN[st.1]?.getD 0#32).toNat = 0 ∧
-                        ∀ s < 2,
-                          (valsN[2 * st.1 + s]?.getD 0#8 = 0#8 ∨
-                            valsN[2 * st.1 + s]?.getD 0#8 = 1#8 ∨
-                            valsN[2 * st.1 + s]?.getD 0#8 = 0xFF#8) ∧
-                          (valsN[2 * st.1 + s]?.getD 0#8 = 0xFF#8 ↔
-                            valsN[(2 * st.1 + s) ^^^ 1]?.getD 0#8 = 1#8) ∧
-                          (valsN[2 * st.1 + s]?.getD 0#8 = 1#8 →
-                            rsnN[st.1]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
-                            (cnfOfClauses F_cur).EntailsClause
-                              (cnfClause [compactUnmapLit vs2.work_stk2
-                                (2 * st.1 + s)]))) →
-                      (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-                        array (t := i8) h9.values valsN ⋆ array (t := i32) h9.level lvlN ⋆
-                        array (t := i32) h9.reason rsnN ⋆
-                        ArrSet h9 (compactArrs.filter (· ∉ [.values, .level, .reason])) vs9 ⋆
-                        swpSchedRegion h9 ⋆ F hp h9 ⋆ R) mN →
-                      ClearInv ⟨st.1 + 1, by omega⟩ mN := by
-                    intro valsN lvlN rsnN mN hvN hlN hrN hhiN hprvN hcurN hmN
-                    refine ⟨valsN, lvlN, rsnN, hvN, hlN, hrN, hhiN,
-                      fun i hi => ?_, hmN⟩
-                    dsimp only at hi
-                    by_cases hlt_i : i < st.1
-                    · obtain ⟨hl_eq, hr_eq, hv0_eq, hv1_eq⟩ := hprvN i hlt_i
-                      have hlo_i := hloL i hlt_i
-                      refine ⟨by rw [hl_eq]; exact hlo_i.1, fun s hs => ?_⟩
-                      have hs_i := hlo_i.2 s hs
-                      rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
-                      · have hs_z : s = 0 := by omega
-                        subst hs_z
-                        simp only [Nat.add_zero, two_mul_xor1_c] at hs_i ⊢
-                        rw [hv0_eq, hv1_eq]
-                        exact ⟨hs_i.1, hs_i.2.1, fun h1v => by
-                          have h1_res := hs_i.2.2 h1v
-                          exact ⟨by rw [hr_eq]; exact h1_res.1, h1_res.2⟩⟩
-                      · subst hs1
-                        simp only [two_mul_add1_xor1_c] at hs_i ⊢
-                        rw [hv0_eq, hv1_eq]
-                        refine ⟨hs_i.1, hs_i.2.1, fun h1v => ?_⟩
-                        have h1_res := hs_i.2.2 h1v
-                        exact ⟨by rw [hr_eq]; exact h1_res.1, h1_res.2⟩
-                      · omega
-                    · have hieq : i = st.1 := by omega
-                      subst hieq; exact hcurN
                   have h32 : st.1 < 2 ^ 64 := by have := st.2; omega
                   have hst_max : st.1 < h9.max_vars.toNat :=
                     Nat.lt_of_lt_of_le hst_lt (h9_cv ▸ hncv_max9)
@@ -713,24 +947,14 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                         rename_i pk_v0 hv0_eq _ _ _ pk_v1 hv1_eq _ _ _
                           pk_l hl_eq _ _ m_upd pk_r hr_eq _ hm_upd
                         subst hv1_eq; subst hv0_eq; subst hl_eq; subst hr_eq
-                        have hshl1_s : (BitVec.ofNat 64 st.1 <<< 1).toNat / 1 =
-                            2 * st.1 := by
+                        have hshl1_s : (BitVec.ofNat 64 st.1 <<< 1).toNat / 1 = 2 * st.1 := by
                           rw [Nat.div_one]; exact hshl1
                         have hor1_s : ((BitVec.ofNat 64 st.1 <<< 1) ||| 1#64).toNat / 1 =
                             2 * st.1 + 1 := by
                           rw [Nat.div_one]; exact hor1
-                        have hmul4_lit : (BitVec.ofNat 64 st.1 * 4#64).toNat / 4 =
-                            st.1 := by
+                        have hmul4_lit : (BitVec.ofNat 64 st.1 * 4#64).toNat / 4 = st.1 := by
                           rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 % 2 ^ 64 from rfl]
                           exact hst_mul4
-                        have hvals_upd :
-                            ((valsL.set (2 * st.1) 0#8).set (2 * st.1 + 1) 0#8).length =
-                            vs9.values.length := by simp [hvlL]
-                        have hlvl_upd : (lvlL.set st.1 0#32).length = vs9.level.length := by
-                          simp [hllL]
-                        have hrsn_upd :
-                            (rsnL.set st.1 0xFFFFFFFF#32).length = vs9.reason.length := by
-                          simp [hrlL]
                         have hm_upd' : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
                             array (t := i8) h9.values
                               ((valsL.set (2 * st.1) 0#8).set (2 * st.1 + 1) 0#8) ⋆
@@ -741,46 +965,8 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                           rw [show h9.toBytes.At hp = h9.At hp from rfl, hshl1_s, hor1_s,
                             hmul4_lit] at hm_upd
                           simpa only [sep_assoc] using hm_upd
-                        exact hstep_tail _ _ _ m_upd
-                          hvals_upd hlvl_upd hrsn_upd
-                          (fun i hi1 hi2 => by
-                            have hhi := hhiL i (by omega) hi2
-                            refine ⟨by rw [List.getElem?_set_ne (by omega)]; exact hhi.1,
-                              by rw [List.getElem?_set_ne (by omega)]; exact hhi.2.1,
-                              by rw [List.getElem?_set_ne (by omega),
-                                  List.getElem?_set_ne (by omega)]; exact hhi.2.2.1,
-                              by rw [List.getElem?_set_ne (by omega),
-                                  List.getElem?_set_ne (by omega)]; exact hhi.2.2.2⟩)
-                          (fun i hi => by
-                            refine ⟨List.getElem?_set_ne (by omega),
-                              List.getElem?_set_ne (by omega),
-                              (List.getElem?_set_ne (by omega)).trans
-                                (List.getElem?_set_ne (by omega)),
-                              (List.getElem?_set_ne (by omega)).trans
-                                (List.getElem?_set_ne (by omega))⟩)
-                          ⟨by rw [List.getElem?_set_self (by omega), Option.getD_some]; rfl,
-                           fun s hs => by
-                            have hv0 : ((valsL.set (2 * st.1) 0#8).set (2 * st.1 + 1)
-                                0#8)[2 * st.1]? = some 0#8 := by
-                              rw [List.getElem?_set_ne (by omega),
-                                  List.getElem?_set_self (by omega)]
-                            have hv1 : ((valsL.set (2 * st.1) 0#8).set (2 * st.1 + 1)
-                                0#8)[2 * st.1 + 1]? = some 0#8 := by
-                              rw [List.getElem?_set_self (by simp only [List.length_set]; omega)]
-                            rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
-                            · have hs_z : s = 0 := by omega
-                              subst hs_z
-                              simp only [Nat.add_zero, two_mul_xor1_c]
-                              rw [hv0, hv1, Option.getD_some]
-                              refine ⟨Or.inl rfl, ⟨fun h => by cases h;, fun h => by cases h⟩,
-                                fun h => by cases h⟩
-                            · subst hs1
-                              simp only [two_mul_add1_xor1_c]
-                              rw [hv0, hv1, Option.getD_some]
-                              refine ⟨Or.inl rfl, ⟨fun h => by cases h;, fun h => by cases h⟩,
-                                fun h => by cases h⟩
-                            · omega⟩
-                          hm_upd'
+                        exact compact_clear_step_upd hvl_len hll_len hst_max hvlL hllL hrlL
+                          hhiL hloL hm_upd'
                     · ftactic =>
                         have hl0_cur : (lvlL[st.1]?.getD 0#32).toNat = 0 := by
                           have hidx : st.1 % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = st.1 := by
@@ -789,92 +975,16 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                           have hz : (0 : BitVec 32).toNat = 0 := rfl
                           omega
-                        have hcur_eq := hhiL st.1 (Nat.le_refl _) hst_lt
-                        exact hstep_tail _ _ _ mL hvlL hllL hrlL
-                          (fun i hi1 hi2 => hhiL i (by omega) hi2)
-                          (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)
-                          ⟨hl0_cur, fun s hs => by
-                            have hlt_l : 2 * st.1 + s < 2 * ncv.toNat := by omega
-                            have hl_9 : (vs9.level[st.1]?.getD 0#32).toNat = 0 := by
-                              rw [← hcur_eq.1]; exact hl0_cur
-                            have hdom_l := hdom9 (2 * st.1 + s) hlt_l
-                            have hneg_l := hneg9 (2 * st.1 + s) hlt_l
-                            rcases Nat.lt_trichotomy s 1 with hs0 | hs1 | hs2
-                            · have hs_z : s = 0 := by omega
-                              subst hs_z
-                              simp only [Nat.add_zero, two_mul_xor1_c] at hdom_l hneg_l ⊢
-                              rw [hcur_eq.2.2.1, hcur_eq.2.2.2]
-                              refine ⟨hdom_l, hneg_l, fun h1v => ?_⟩
-                              rw [hcur_eq.2.1]
-                              refine ⟨by simpa only [show 2 * st.1 / 2 = st.1 from by omega] using
-                                  hrsn0_9 (2 * st.1) (by omega) h1v (by
-                                    rw [show 2 * st.1 / 2 = st.1 from by omega]; exact hl_9),
-                                hsound9 (2 * st.1) (by omega) h1v (by
-                                  rw [show 2 * st.1 / 2 = st.1 from by omega]; exact hl_9)⟩
-                            · subst hs1
-                              simp only [two_mul_add1_xor1_c] at hdom_l hneg_l ⊢
-                              rw [hcur_eq.2.2.1, hcur_eq.2.2.2]
-                              refine ⟨hdom_l, hneg_l, fun h1v => ?_⟩
-                              rw [hcur_eq.2.1]
-                              refine ⟨by simpa only [show (2 * st.1 + 1) / 2 = st.1 from by omega]
-                                  using hrsn0_9 (2 * st.1 + 1) (by omega) h1v (by
-                                    rw [show (2 * st.1 + 1) / 2 = st.1 from by omega]; exact hl_9),
-                                hsound9 (2 * st.1 + 1) (by omega) h1v (by
-                                  rw [show (2 * st.1 + 1) / 2 = st.1 from by omega]; exact hl_9)⟩
-                            · omega⟩
-                          hmL
+                        exact compact_clear_step_keep hst_lt hdom9 hneg9 hrsn0_9 hsound9
+                          hvlL hllL hrlL hhiL hloL hl0_cur hmL
             · ftactic =>
                 have hst_eq : st.1 = ncv.toNat := by
                   have h32 : st.1 < 2 ^ 64 := by have := st.2; omega
                   rw [Nat.mod_eq_of_lt h32] at hc
                   have hle := st.2; omega
                 rename_i m10 hm10
-                let h10 := ((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated 0#64
-                let vsL := { vs9 with values := valsL, level := lvlL, reason := rsnL }
-                have hlenL : ArrLensOk h9 compactArrs vsL := by
-                  intro a ha
-                  cases a with
-                  | values => exact hvlL.trans (hlen9 .values (by decide))
-                  | level => exact hllL.trans (hlen9 .level (by decide))
-                  | reason => exact hrlL.trans (hlen9 .reason (by decide))
-                  | _ => exact hlen9 _ ha
-                have hm10' : (Eq (h10.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-                    ArrSet h10 compactArrs vsL ⋆ swpSchedRegion h10 ⋆ F hp h10 ⋆ R) m10 := by
-                  rw [ArrSet.carve [.values, .level, .reason] hsubClr compactArrs_nodup (by decide)]
-                  simp only [ArrSet.congr_hdr (show h10.CfgEq h9 from rfl)]
-                  rw [← ArrSet.congr_vals
-                    (as := compactArrs.filter (· ∉ [.values, .level, .reason]))
-                    (vs := vsL) (vs' := vs9) (fun a ha => by
-                      simp only [List.mem_filter, decide_eq_true_eq] at ha
-                      obtain ⟨_, hna⟩ := ha
-                      cases a <;> first | rfl | exact absurd (by decide) hna)]
-                  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
-                  dsimp only [vsL]
-                  have hswp10 : swpSchedRegion h10 = swpSchedRegion h9 := rfl
-                  rw [hswp10]
-                  rw [show (((h9.set_cur_level 0#64).set_trail_end 0#64).set_propagated
-                      0#64).toBytes.At hp = h10.At hp from rfl] at hm10
-                  have hm10_f := sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
-                    (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r
-                      (fun _ => sep_mono_r (fun _ =>
-                        sep_mono (hF_clr hp h9)))))))) hm10
-                  simpa only [sep_assoc] using hm10_f
-                exact ⟨h10, vsL, rfl, rfl, rfl, rfl, rfl, rfl,
-                  h9_cv, h9_al, h9_wl, rfl, rfl, rfl, hinc9, hdm9,
-                  rfl, rfl, hlenL, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                  fun l hl => (hloL (l / 2) (by omega)).2 (l % 2) (by omega) |>.1 |> fun h0 => by
-                    rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0; exact h0,
-                  fun l hl => by
-                    have h0 := ((hloL (l / 2) (by omega)).2 (l % 2) (by omega)).2.1
-                    rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0; exact h0,
-                  fun l hl h1v => by
-                    have hlv_i := (hloL (l / 2) (by omega)).1
-                    have h1v' : valsL[2 * (l / 2) + l % 2]?.getD 0#8 = 1#8 := by
-                      rw [show 2 * (l / 2) + l % 2 = l from by omega]; exact h1v
-                    have h0 := ((hloL (l / 2) (by omega)).2 (l % 2) (by omega)).2.2 h1v'
-                    rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0
-                    exact ⟨hlv_i, h0.1, h0.2⟩,
-                  hm10'⟩
+                exact compact_clear_exit_post hF_clr hst_eq hinc9 hdm9 h9_cv h9_al h9_wl
+                  hlen9 hvlL hllL hrlL hloL hm10
     · ftactic =>
         have hcl0_9 : h9.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
           have hz : (0 : BitVec 64).toNat = 0 := rfl
@@ -1042,14 +1152,276 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
           hext_sound hbin9 har9 (hast0_9 hast0) hll9 hfd9 hgu9 hdom9 hneg9 hsound9
           hm9' hQ
 
-private def compactPostVarsExpr (hp old_cv ast ncv : Val i64) : Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_compact_variables"
-    (Arg.var hp, Arg.var old_cv, Arg.var ncv, ()) fun _p_15 =>
+private def compactPostQueueExpr (hp ast ncv : Val i64) : Expr Val Cont [i64] :=
   Expr.call (as := [i64, i64]) (bs := []) "kissat_compact_queue"
     (Arg.var hp, Arg.var ncv, ()) fun _p_16 =>
   Expr.call (as := [i64, i64]) (bs := []) "kissat_compact_heap"
     (Arg.var hp, Arg.var ncv, ()) fun _p_17 =>
   compactPostHeapExpr hp ast ncv
+
+private def compactPostVarsExpr (hp old_cv ast ncv : Val i64) : Expr Val Cont [i64] :=
+  Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_compact_variables"
+    (Arg.var hp, Arg.var old_cv, Arg.var ncv, ()) fun _p_15 =>
+  compactPostQueueExpr hp ast ncv
+
+private theorem compact_post_queue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hcal : CompactCallees Γ F)
+    {hp ast ncv old_cv al6 wl6 : BitVec 64} {h h7 : FullHdr}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {ext ext1 : List (BitVec 64)} {vs vs2 vs7 : ArrVals} {R : Mem 64 → Prop} {m7 : Mem 64}
+    (hmx_7 : h7.max_vars.toNat < 2 * dimacsBound)
+    (hac_7 : h7.arena_cap.toNat < 2 * dimacsBound)
+    (hwc_7 : h7.wcap.toNat < 2 * dimacsBound)
+    (hext_cap7 : h7.extend_cap.toNat < dimacsBound)
+    (hdel_cap7 : h7.delayed_cap.toNat < dimacsBound)
+    (hncv_max7 : ncv.toNat ≤ h7.max_vars.toNat)
+    (hal_le7 : al6.toNat ≤ h7.arena_cap.toNat)
+    (hwl_le7 : wl6.toNat ≤ h7.wcap.toNat)
+    (hte7_le : h7.trail_end.toNat ≤ h7.cur_vars.toNat)
+    (hpr7_le : h7.propagated.toNat ≤ h7.trail_end.toNat)
+    (hinc7 : h7.inconsistent = 0#64) (hdm7 : h7.dense_mode = 0#64)
+    (h7_cv : h7.cur_vars = ncv) (h7_al : h7.arena_len = al6) (h7_wl : h7.wlen = wl6)
+    (hncv_le : ncv.toNat ≤ old_cv.toNat) (hncv_h : ncv.toNat ≤ h.cur_vars.toNat)
+    (hcl7_le : h7.cur_level.toNat ≤ h.cur_level.toNat)
+    (hfu7 : h7.fuel.toNat ≤ h.fuel.toNat)
+    (hel7 : h7.extend_len.toNat ≤ h7.extend_cap.toNat)
+    (hw2a_1 : M6ExtW2aRel ext ext1) (hm6_1 : M6Geom hp ext1)
+    (hfr7 : CompactHdrFrame h h7) (hlen7 : ArrLensOk h7 compactArrs vs7)
+    (hext_sound : ExtUnsatSound F0 old_cv.toNat F_cur)
+    (hunsat2 : ast = 2#64 → F0.Unsat)
+    (hret_cases : ast = 0#64 ∨ ast = 2#64 ∨ ast = 3#64)
+    (hbin7 : CompactUnmapBinsOk ncv.toNat vs2.work_stk2 F_cur old_cv.toNat wl6.toNat
+      vs7.watch_vec vs7.watch_stk)
+    (har7 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur al6.toNat vs7.arena)
+    (hast0_7 : ast = 0#64 → CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h7 vs7)
+    (hll7 : LastLearnedWf al6.toNat vs7.arena vs7.last_learned)
+    (hfd7_new : FrameDecOk h7 vs7.frame_dec)
+    (hgu7 : (vs7.glue_used[23]?.getD 0#32).toNat ≤ h7.max_vars.toNat + 1)
+    (hdom7 : ∀ l < 2 * ncv.toNat,
+      vs7.values[l]?.getD 0#8 = 0#8 ∨ vs7.values[l]?.getD 0#8 = 1#8 ∨
+      vs7.values[l]?.getD 0#8 = 0xFF#8)
+    (hneg7 : ∀ l < 2 * ncv.toNat,
+      vs7.values[l]?.getD 0#8 = 0xFF#8 ↔ vs7.values[l ^^^ 1]?.getD 0#8 = 1#8)
+    (hlvl_le7 : ∀ l < 2 * ncv.toNat,
+      vs7.values[l]?.getD 0#8 = 1#8 → (vs7.level[l / 2]?.getD 0#32).toNat ≤ h7.cur_level.toNat)
+    (hrsn0_7 : ∀ l < 2 * ncv.toNat,
+      vs7.values[l]?.getD 0#8 = 1#8 → (vs7.level[l / 2]?.getD 0#32).toNat = 0 →
+      vs7.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
+    (hsound7 : ∀ l < 2 * ncv.toNat,
+      vs7.values[l]?.getD 0#8 = 1#8 → (vs7.level[l / 2]?.getD 0#32).toNat = 0 →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [compactUnmapLit vs2.work_stk2 l]))
+    (hft7_0 : (vs7.frame_trail[0]?.getD 0#32).toNat = 0)
+    (h7_cl0 : h7.cur_level = 0#64 → h7.trail_end = 0#64 ∧ h7.propagated = 0#64)
+    (hm7' : (Eq (h7.At hp) ⋆ ArrSet h7 compactArrs vs7 ⋆ F hp h7 ⋆
+      (array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h7 ⋆ R)) m7)
+    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+      (m' : Mem 64),
+      M6Geom hp ext' → M6ExtW2aRel ext ext' →
+      CompactHdrFrame h h' → CompactHdrBounds h' → ArrLensOk h' compactArrs vs' →
+      (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+      DenseWatchLargeOk h' vs' →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
+      h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+      h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
+      (r = 20#64 → F0.Unsat) →
+      ((vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 →
+        (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' compactArrs vs' ⋆
+        swpSchedRegion h' ⋆ F hp h' ⋆ R) m' →
+      Q (r, ()) m') :
+    wp Γ Q X (compactPostQueueExpr hp ast ncv) m7 := by
+  unfold compactPostQueueExpr
+  have hq_ok7 : CompactQueueOk ncv vs7.q_stamp vs7.q_prev vs7.q_next vs7.wsort vs7.flags := by
+    have hqs7 : vs7.q_stamp.length = h7.max_vars.toNat := hlen7 .q_stamp (by decide)
+    have hqp7 : vs7.q_prev.length = h7.max_vars.toNat := hlen7 .q_prev (by decide)
+    have hqn7 : vs7.q_next.length = h7.max_vars.toNat := hlen7 .q_next (by decide)
+    have hws7' : vs7.wsort.length = 2 * h7.max_vars.toNat := hlen7 .wsort (by decide)
+    have hfl7 : vs7.flags.length = h7.max_vars.toNat := hlen7 .flags (by decide)
+    have hd7 := hmx_7; unfold dimacsBound at hd7
+    exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
+  have hncv_le_q : ncv.toNat ≤ h7.cur_vars.toNat := by rw [h7_cv]; exact Nat.le_refl _
+  refine wp_call_of_spec _ _ (hcal.queue _ _ _ X ?_)
+  refine ⟨h7, vs7, array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h7 ⋆ R,
+    hncv_le_q, hq_ok7, hlen7, hm7',
+    fun qf8 ql8 qsi8 qss8 qcs8 qs8 qp8 qn8 ws8 m8 hqs8 hqp8 hqn8 hws8 hm8 => ?_⟩
+  dsimp only [Arg.val] at hm8
+  let h8 := compactQueueUpdHdr h7 qf8 ql8 qsi8 qss8 qcs8
+  let vs8 : ArrVals :=
+    { vs7 with q_stamp := qs8, q_prev := qp8, q_next := qn8, wsort := ws8 }
+  have hlen8 : ArrLensOk h8 compactArrs vs8 := by
+    intro a ha
+    have hcmp78 : CompactCfgCompat h7 h8 := CompactCfgCompat.of_cfgEq rfl
+    rw [hcmp78.expectedArrLen_eq a]
+    cases a with
+    | q_stamp => exact hqs8.trans (hlen7 .q_stamp (by decide))
+    | q_prev => exact hqp8.trans (hlen7 .q_prev (by decide))
+    | q_next => exact hqn8.trans (hlen7 .q_next (by decide))
+    | wsort => exact hws8.trans (hlen7 .wsort (by decide))
+    | _ => exact hlen7 _ ha
+  have hhp_ok8 : CompactHeapOk h8 ncv vs8.score vs8.heap vs8.pos vs8.flags vs8.work_stk1 := by
+    have hcv_le_m8 : h8.cur_vars.toNat ≤ h8.max_vars.toNat := by
+      dsimp only [h8, compactQueueUpdHdr]; rw [h7_cv]; exact hncv_max7
+    have hsc8 : vs8.score.length = h8.max_vars.toNat := hlen8 .score (by decide)
+    have hhp8 : vs8.heap.length = h8.max_vars.toNat := hlen8 .heap (by decide)
+    have hps8 : vs8.pos.length = h8.max_vars.toNat := hlen8 .pos (by decide)
+    have hfl8 : vs8.flags.length = h8.max_vars.toNat := hlen8 .flags (by decide)
+    have hws1_8 : vs8.work_stk1.length = 2 * h8.max_vars.toNat := hlen8 .work_stk1 (by decide)
+    exact ⟨hmx_7, hcv_le_m8, hncv_max7, hsc8, hhp8, hps8, hfl8, hws1_8⟩
+  refine wp_call_of_spec _ _ (hcal.heap _ _ _ X ?_)
+  refine ⟨h8, vs8, array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h7 ⋆ R,
+    hncv_le_q, hhp_ok8, hlen8, hm8,
+    fun hlen9 hparr9 ps9 m9 hhp9 hps9 hm9 => ?_⟩
+  dsimp only [Arg.val] at hm9
+  let h9 := h8.set_heap_len hlen9
+  let vs9 : ArrVals := { vs8 with heap := hparr9, pos := ps9 }
+  have hlen9 : ArrLensOk h9 compactArrs vs9 := by
+    intro a ha
+    have hcmp89 : CompactCfgCompat h8 h9 := CompactCfgCompat.of_cfgEq rfl
+    rw [hcmp89.expectedArrLen_eq a]
+    cases a with
+    | heap => exact hhp9.trans (hlen8 .heap (by decide))
+    | pos => exact hps9.trans (hlen8 .pos (by decide))
+    | _ => exact hlen8 _ ha
+  have hswp9 : swpSchedRegion h9 = swpSchedRegion h7 := rfl
+  have hm9' : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+      ArrSet h9 compactArrs vs9 ⋆ swpSchedRegion h9 ⋆ F hp h9 ⋆ R) m9 := by
+    rw [hswp9]; exact sep_cast hm9 (by ac_rfl)
+  have hfr9 : CompactHdrFrame h h9 :=
+    hfr7.trans (CompactHdrFrame.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+  have h9_cv : h9.cur_vars = ncv := by
+    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_cv
+  have h9_al : h9.arena_len = al6 := by
+    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_al
+  have h9_wl : h9.wlen = wl6 := by
+    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_wl
+  have hcmp79 : CompactCfgCompat h7 h9 := by
+    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact CompactCfgCompat.of_cfgEq rfl
+  have hmx_9 : h9.max_vars.toNat < 2 * dimacsBound := hcmp79.max_vars_eq ▸ hmx_7
+  have hac_9 : h9.arena_cap.toNat < 2 * dimacsBound := hcmp79.arena_cap_eq ▸ hac_7
+  have hwc_9 : h9.wcap.toNat < 2 * dimacsBound := hcmp79.wcap_eq ▸ hwc_7
+  have hext_cap9 : h9.extend_cap.toNat < dimacsBound := hcmp79.extend_cap_eq ▸ hext_cap7
+  have hdel_cap9 : h9.delayed_cap.toNat < dimacsBound := hcmp79.delayed_cap_eq ▸ hdel_cap7
+  have hncv_max9 : h9.cur_vars.toNat ≤ h9.max_vars.toNat := by
+    rw [h9_cv, hcmp79.max_vars_eq]; exact hncv_max7
+  have hal_le9 : h9.arena_len.toNat ≤ h9.arena_cap.toNat := by
+    rw [h9_al, hcmp79.arena_cap_eq]; exact hal_le7
+  have hwl_le9 : h9.wlen.toNat ≤ h9.wcap.toNat := by
+    rw [h9_wl, hcmp79.wcap_eq]; exact hwl_le7
+  have hast0_9 : ast = 0#64 →
+      CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h9 vs9 := fun hast0 => by
+    have htw7 := hast0_7 hast0
+    exact { htw7 with }
+  exact compact_post_heap hcal
+    hmx_9 hac_9 hwc_9 hext_cap9 hdel_cap9 hncv_max9 hal_le9 hwl_le9
+    (by rw [h9_cv, ← h7_cv]; exact hte7_le) hpr7_le hinc7 hdm7
+    h9_cv h9_al h9_wl hncv_le hncv_h hcl7_le hfu7 hel7
+    hw2a_1 hm6_1 hfr9 hlen9 hext_sound hunsat2 hret_cases
+    (by simpa only [h9_wl] using hbin7)
+    (by simpa only [h9_al] using har7)
+    hast0_9
+    (by simpa only [h9_al] using hll7)
+    hfd7_new
+    (by simpa only [hcmp79.max_vars_eq] using hgu7)
+    hdom7 hneg7 hlvl_le7 hrsn0_7 hsound7 hft7_0 h7_cl0 hm9' hQ
+
+private theorem compact_vars_hdr7_props
+    {ncv al6 fred6 ni6 nr6 wl6 wu6 nb6 oom6 tgt7 bst7 n_unass7 qsi7 : BitVec 64}
+    {h h1 h3 h5 : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs1 vs2 : ArrVals}
+    (hfr3 : CompactHdrFrame h h3) (hb1_c : CompactHdrBounds h1)
+    (hw1c : CoreWitnessInv F0 F_cur h1 vs1)
+    (hbij2 : CompactBijOk h1.cur_vars.toNat ncv.toNat vs1.values vs2.work_stk1 vs2.work_stk2)
+    (hguard : 0 < h1.cur_level.toNat → PosLevelGuardOk h1 ncv vs2)
+    (hvs2_def : vs2 = { vs1 with work_stk1 := vs2.work_stk1, work_stk2 := vs2.work_stk2 })
+    (hinc_eq0 : h1.inconsistent = 0#64) (hdm1 : h1.dense_mode = 0#64)
+    (hcl1 : h1.cur_level.toNat ≤ h.cur_level.toNat) (hfu1 : h1.fuel.toNat ≤ h.fuel.toNat)
+    (hf35 : CompactHdrFrame h3 h5) (h5_mv : h5.max_vars = h1.max_vars)
+    (h5_el : h5.extend_len = h3.extend_len) (hel3 : h3.extend_len.toNat ≤ h3.extend_cap.toNat)
+    (h5_cl : h5.cur_level = h1.cur_level) (h5_te : h5.trail_end = h1.trail_end)
+    (h5_pr : h5.propagated = h1.propagated) (h5_inc : h5.inconsistent = h1.inconsistent)
+    (h5_dm : h5.dense_mode = h1.dense_mode) (h5_fu : h5.fuel = h1.fuel)
+    (h5_exeq : h5.extend_cap = h3.extend_cap) (hncv_le : ncv.toNat ≤ h1.cur_vars.toNat) :
+    let h6 := compactArenaUpdHdr h5 al6 fred6 ni6 nr6 wl6 wu6 nb6 oom6
+    let h7 := compactVarsUpdHdr h6 ncv tgt7 bst7 n_unass7 qsi7
+    CompactCfgCompat h6 h7 ∧
+    CompactHdrFrame h h7 ∧
+    h7.cur_vars = ncv ∧ h7.arena_len = al6 ∧ h7.wlen = wl6 ∧
+    h7.trail_end.toNat ≤ h7.cur_vars.toNat ∧
+    h7.propagated.toNat ≤ h7.trail_end.toNat ∧
+    h7.cur_level.toNat ≤ h.cur_level.toNat ∧
+    h7.inconsistent = 0#64 ∧ h7.dense_mode = 0#64 ∧
+    h7.fuel.toNat ≤ h.fuel.toNat ∧
+    h7.extend_len.toNat ≤ h7.extend_cap.toNat ∧
+    h7.cur_level = h1.cur_level ∧
+    (h7.cur_level = 0#64 → h7.trail_end = 0#64 ∧ h7.propagated = 0#64) := by
+  intro h6 h7
+  have hcv1_le := hb1_c.dense.cur_vars_le
+  have h2_vals : vs2.values = vs1.values := hvs2_def ▸ rfl
+  have hncv_max : ncv.toNat ≤ h6.max_vars.toNat := h5_mv ▸ Nat.le_trans hncv_le hcv1_le
+  have hcmp67 : CompactCfgCompat h6 h7 := compactVarsUpdHdr_compat hncv_max
+  have hf36 : CompactHdrFrame h3 h6 :=
+    hf35.trans
+      ⟨by dsimp only [h6]; unfold compactArenaUpdHdr; exact CompactCfgCompat.of_cfgEq rfl,
+       by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
+       by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
+       by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
+       by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
+       by dsimp only [h6]; unfold compactArenaUpdHdr; rfl⟩
+  have hfr67 : CompactHdrFrame h6 h7 :=
+    ⟨hcmp67,
+     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl⟩
+  have h7_cv : h7.cur_vars = ncv := by
+    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
+  have h7_cl_eq : h7.cur_level = h1.cur_level := by
+    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_cl
+  have h7_cl0 : h7.cur_level = 0#64 → h7.trail_end = 0#64 ∧ h7.propagated = 0#64 := fun hcl0_7 => by
+    have hcl0_6 : h6.cur_level = 0#64 := h5_cl.trans (h7_cl_eq.symm.trans hcl0_7)
+    refine ⟨?_, ?_⟩
+    · dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
+      rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]; split <;> rfl
+    · dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
+      rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]; split <;> rfl
+  refine ⟨hcmp67, (hfr3.trans hf36).trans hfr67, h7_cv,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
+    ?_, ?_, h7_cl_eq ▸ hcl1,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_inc.trans hinc_eq0,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_dm.trans hdm1,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_fu ▸ hfu1,
+    ?_, h7_cl_eq, h7_cl0⟩
+  · rw [h7_cv]
+    by_cases hcl0_6 : h6.cur_level = 0#64
+    · rw [(h7_cl0 (h7_cl_eq.trans (h5_cl.symm.trans hcl0_6))).1]; exact Nat.zero_le _
+    · have hcl_pos : 0 < h1.cur_level.toNat :=
+        Nat.zero_lt_of_ne_zero fun h0 =>
+          hcl0_6 (BitVec.eq_of_toNat_eq (by rw [← h5_cl] at h0; exact h0))
+      have hte_eq : h7.trail_end = h1.trail_end := by
+        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
+        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]; split <;> exact h5_te
+      rw [hte_eq]
+      exact compactTrailEnd_le_ncv (hvs2_def ▸ coreWitnessInv_of_work_ext hw1c)
+        (h2_vals ▸ hbij2) (hguard hcl_pos)
+  · by_cases hcl0_6 : h6.cur_level = 0#64
+    · obtain ⟨hte0, hpr0⟩ := h7_cl0 (h7_cl_eq.trans (h5_cl.symm.trans hcl0_6))
+      rw [hte0, hpr0]; exact Nat.le_refl _
+    · have hte_eq : h7.trail_end = h1.trail_end := by
+        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
+        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]; split <;> exact h5_te
+      have hpr_eq : h7.propagated = h1.propagated := by
+        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
+        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]; split <;> exact h5_pr
+      rw [hte_eq, hpr_eq]; exact hb1_c.dense.propagated_le
+  · have hel_eq : h7.extend_len = h6.extend_len := by
+      dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
+    rw [hel_eq, hcmp67.extend_cap_eq]
+    have h6_ec : h6.extend_cap = h3.extend_cap := h5_exeq
+    have h6_el : h6.extend_len = h3.extend_len := h5_el
+    rw [h6_ec, h6_el]; exact hel3
 
 private def compactMidExpr (hp old_cv ncv : Val i64) : Expr Val Cont [i64] :=
   Expr.call (as := [i64, i64, i64]) (bs := [.bool]) "kissat_compact_record_extend"
@@ -1229,92 +1601,17 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          simpa [h6_fd, h6_ws1] using hf⟩,
     hm6', fun tgt7 bst7 n_unass7 qsi7 vs7 m7 hlen7 hpres7 hft7 _ hfd7_new
       hlvl7 hrsn7 htrl7 _ _ hgu7 hm7 => ?_⟩
-  dsimp only [Arg.val] at hm7
+  dsimp only [Arg.val] at hm7 hgu7
   let h7 := compactVarsUpdHdr h6 ncv tgt7 bst7 n_unass7 qsi7
   have hncv_max : ncv.toNat ≤ h6.max_vars.toNat :=
     h5_mv ▸ Nat.le_trans hncv_le hcv1_le
-  have hcmp67 : CompactCfgCompat h6 h7 := compactVarsUpdHdr_compat hncv_max
-  have hmx_7 : h7.max_vars.toNat < 2 * dimacsBound := hcmp67.max_vars_eq ▸ h5_mv ▸ hmx_1
-  have hf36 : CompactHdrFrame h3 h6 :=
-    hf35.trans
-      ⟨by dsimp only [h6]; unfold compactArenaUpdHdr; exact CompactCfgCompat.of_cfgEq rfl,
-      by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
-      by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
-      by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
-      by dsimp only [h6]; unfold compactArenaUpdHdr; rfl,
-      by dsimp only [h6]; unfold compactArenaUpdHdr; rfl⟩
-  have hfr67 : CompactHdrFrame h6 h7 :=
-    ⟨hcmp67,
-     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
-     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
-     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
-     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
-     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl⟩
-  have hfr7 : CompactHdrFrame h h7 := (hfr3.trans hf36).trans hfr67
-  have h7_cv : h7.cur_vars = ncv := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
-  have h7_al : h7.arena_len = al6 := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
-  have h7_wl : h7.wlen = wl6 := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
-  have hte7_le : h7.trail_end.toNat ≤ h7.cur_vars.toNat := by
-    rw [h7_cv]
-    by_cases hcl0_6 : h6.cur_level = 0#64
-    · have : h7.trail_end = 0#64 := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-        split <;> rfl
-      rw [this]; exact Nat.zero_le _
-    · have hcl_pos : 0 < h1.cur_level.toNat := by
-        have h6cl : h6.cur_level = h1.cur_level := h5_cl
-        exact Nat.zero_lt_of_ne_zero fun h0 =>
-          hcl0_6 (BitVec.eq_of_toNat_eq (by rw [h6cl]; exact h0))
-      have hte_eq : h7.trail_end = h1.trail_end := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]
-        split <;> exact h5_te
-      rw [hte_eq]
-      exact compactTrailEnd_le_ncv
-        (hvs2_def ▸ coreWitnessInv_of_work_ext hw1c)
-        (h2_vals ▸ hbij2) (hguard hcl_pos)
-  have hpr7_le : h7.propagated.toNat ≤ h7.trail_end.toNat := by
-    by_cases hcl0_6 : h6.cur_level = 0#64
-    · have hte0 : h7.trail_end = 0#64 := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-        split <;> rfl
-      have hpr0 : h7.propagated = 0#64 := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-        split <;> rfl
-      rw [hte0, hpr0]; exact Nat.le_refl _
-    · have hte_eq : h7.trail_end = h1.trail_end := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]
-        split <;> exact h5_te
-      have hpr_eq : h7.propagated = h1.propagated := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]
-        split <;> exact h5_pr
-      rw [hte_eq, hpr_eq]; exact hb1_c.dense.propagated_le
-  have hcl7_le : h7.cur_level.toNat ≤ h.cur_level.toNat := by
-    have : h7.cur_level = h1.cur_level := by
-      dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_cl
-    rw [this]; exact hcl1
-  have hinc7 : h7.inconsistent = 0#64 := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-    split <;> exact h5_inc.trans hinc_eq0
-  have hdm7 : h7.dense_mode = h1.dense_mode := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_dm
-  have hfu7 : h7.fuel.toNat ≤ h.fuel.toNat := by
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_fu ▸ hfu1
-  have hel7 : h7.extend_len.toNat ≤ h7.extend_cap.toNat := by
-    have : h7.extend_len = h6.extend_len := by
-      dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl
-    rw [this, hcmp67.extend_cap_eq]
-    have h6_ec : h6.extend_cap = h3.extend_cap := h5_exeq
-    have h6_el : h6.extend_len = h3.extend_len := h5_el
-    rw [h6_ec, h6_el]; exact hel3
+  obtain ⟨hcmp67, hfr7, h7_cv, h7_al, h7_wl, hte7_le, hpr7_le, hcl7_le,
+    hinc7, hdm7, hfu7, hel7, h7_cl_eq, h7_cl0⟩ :=
+    compact_vars_hdr7_props (al6 := al6) (fred6 := fred6) (ni6 := ni6) (nr6 := nr6)
+      (wl6 := wl6) (wu6 := wu6) (nb6 := nb6) (oom6 := oom6) (tgt7 := tgt7) (bst7 := bst7)
+      (n_unass7 := n_unass7) (qsi7 := qsi7) hfr3 hb1_c hw1c hbij2 hguard hvs2_def
+      hinc_eq0 hdm1 hcl1 hfu1 hf35 h5_mv h5_el hel3 h5_cl h5_te h5_pr h5_inc h5_dm
+      h5_fu h5_exeq hncv_le
   have hft_len : 0 < vs6.frame_trail.length := by
     have h0 : vs6.frame_trail.length = h6.max_vars.toNat + 1 :=
       hlen6 .frame_trail (by decide)
@@ -1339,12 +1636,7 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h7 vs7 := by
     intro hast0
     by_cases hcl0_6 : h6.cur_level = 0#64
-    · have hte0 : h7.trail_end = 0#64 := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-        rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-        split <;> rfl
-      have hcl0_7 : h7.cur_level = 0#64 := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact hcl0_6
+    · have hcl0_7 : h7.cur_level = 0#64 := h7_cl_eq.trans (h5_cl.symm.trans hcl0_6)
       have hlvl0_7 : ∀ l < 2 * ncv.toNat,
           vs7.values[l]?.getD 0#8 = 1#8 →
           (vs7.level[l / 2]?.getD 0#32).toNat = 0 := fun l hl h1v => by
@@ -1352,19 +1644,16 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         rw [show h1.cur_level = h6.cur_level from h5_cl.symm, hcl0_6] at this
         have hz : (0#64 : BitVec 64).toNat = 0 := rfl
         omega
-      refine compactTrailWitness_of_root hte0 hcl0_7
+      refine compactTrailWitness_of_root (h7_cl0 hcl0_7).1 hcl0_7
         (by rw [hft7, List.getElem?_set_self hft_len, Option.getD_some]; rfl)
         hlvl0_7 (fun l hl h1v => hrsn0_7 l hl h1v (hlvl0_7 l hl h1v))
-    · have hcl_pos : 0 < h1.cur_level.toNat := by
-        have h6cl : h6.cur_level = h1.cur_level := h5_cl
-        exact Nat.zero_lt_of_ne_zero fun h0 =>
-          hcl0_6 (BitVec.eq_of_toNat_eq (by rw [h6cl]; exact h0))
+    · have hcl_pos : 0 < h1.cur_level.toNat :=
+        Nat.zero_lt_of_ne_zero fun h0 =>
+          hcl0_6 (BitVec.eq_of_toNat_eq (by rw [h6_cl]; exact h0))
       have hte_eq : h7.trail_end = h1.trail_end := by
         dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
         rw [ite_eq_right_iff.mpr (fun hp => absurd hp hcl0_6)]
         split <;> exact h5_te
-      have hcl_eq : h7.cur_level = h1.cur_level := by
-        dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_cl
       exact compactTrailWitness_of_ast0 (vs6 := vs6) (vs7 := vs7)
         hw1c hw3m (h2_vals ▸ hbij2) (hguard hcl_pos)
         (by
@@ -1372,154 +1661,45 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             using hpost6.reasons_post hast0)
         hmx_1 hcv1_le
         h3_te h2_trl h2_lvl h2_rsn hvs3_eq.1 hvs3_eq.2.1 hvs3_eq.2.2
-        hte_eq hcl_eq h7_al
+        hte_eq h7_cl_eq h7_al
         h6_lvl h6_vals rfl h6_trl h6_ws1 h6_ws2
         h6_ftrl (hpres7 .arena (by decide) (by decide))
         hft7
         (fun nv hnv => by simpa [h6_ws2] using hlvl7 nv hnv)
-        (fun nv hnv => by
-          simpa [h6_ws2, h6_ws1] using hrsn7 nv hnv)
+        (fun nv hnv => by simpa [h6_ws2, h6_ws1] using hrsn7 nv hnv)
         (fun i hi => by
           have hpos6 : 0 < h6.cur_level.toNat := by simpa [h6_cl] using hcl_pos
           have hi6 : i < h6.trail_end.toNat := by simpa [h6_te] using hi
           simpa [h6_te, h6_trl, h6_ws1] using (htrl7 hpos6).1 i hi6)
         hlvl_le7 hrsn0_7
-  have hncv_max7 : ncv.toNat ≤ h7.max_vars.toNat := hcmp67.max_vars_eq ▸ hncv_max
-  have hq_ok7 : CompactQueueOk ncv vs7.q_stamp vs7.q_prev vs7.q_next vs7.wsort vs7.flags := by
-    have hqs7 : vs7.q_stamp.length = h7.max_vars.toNat := hlen7 .q_stamp (by decide)
-    have hqp7 : vs7.q_prev.length = h7.max_vars.toNat := hlen7 .q_prev (by decide)
-    have hqn7 : vs7.q_next.length = h7.max_vars.toNat := hlen7 .q_next (by decide)
-    have hws7' : vs7.wsort.length = 2 * h7.max_vars.toNat := hlen7 .wsort (by decide)
-    have hfl7 : vs7.flags.length = h7.max_vars.toNat := hlen7 .flags (by decide)
-    have hd7 := hmx_7; unfold dimacsBound at hd7
-    exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
-  have hncv_le_q : ncv.toNat ≤ h7.cur_vars.toNat := by rw [h7_cv]; exact Nat.le_refl _
-  refine wp_call_of_spec _ _ (hcal.queue _ _ _ X ?_)
-  refine ⟨h7, vs7, array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h7 ⋆ R,
-    hncv_le_q, hq_ok7, hlen7, hm7',
-    fun qf8 ql8 qsi8 qss8 qcs8 qs8 qp8 qn8 ws8 m8 hqs8 hqp8 hqn8 hws8 hm8 => ?_⟩
-  dsimp only [Arg.val] at hm8
-  let h8 := compactQueueUpdHdr h7 qf8 ql8 qsi8 qss8 qcs8
-  let vs8 : ArrVals :=
-    { vs7 with q_stamp := qs8, q_prev := qp8, q_next := qn8, wsort := ws8 }
-  have hlen8 : ArrLensOk h8 compactArrs vs8 := by
-    intro a ha
-    have hcmp78 : CompactCfgCompat h7 h8 := CompactCfgCompat.of_cfgEq rfl
-    rw [hcmp78.expectedArrLen_eq a]
-    cases a with
-    | q_stamp => exact hqs8.trans (hlen7 .q_stamp (by decide))
-    | q_prev => exact hqp8.trans (hlen7 .q_prev (by decide))
-    | q_next => exact hqn8.trans (hlen7 .q_next (by decide))
-    | wsort => exact hws8.trans (hlen7 .wsort (by decide))
-    | _ => exact hlen7 _ ha
-  have hhp_ok8 : CompactHeapOk h8 ncv vs8.score vs8.heap vs8.pos vs8.flags vs8.work_stk1 := by
-    have hcv_le_m8 : h8.cur_vars.toNat ≤ h8.max_vars.toNat := by
-      dsimp only [h8, compactQueueUpdHdr]; rw [h7_cv]; exact hncv_max7
-    have hsc8 : vs8.score.length = h8.max_vars.toNat := hlen8 .score (by decide)
-    have hhp8 : vs8.heap.length = h8.max_vars.toNat := hlen8 .heap (by decide)
-    have hps8 : vs8.pos.length = h8.max_vars.toNat := hlen8 .pos (by decide)
-    have hfl8 : vs8.flags.length = h8.max_vars.toNat := hlen8 .flags (by decide)
-    have hws1_8 : vs8.work_stk1.length = 2 * h8.max_vars.toNat := hlen8 .work_stk1 (by decide)
-    exact ⟨hmx_7, hcv_le_m8, hncv_max7, hsc8, hhp8, hps8, hfl8, hws1_8⟩
-  refine wp_call_of_spec _ _ (hcal.heap _ _ _ X ?_)
-  refine ⟨h8, vs8, array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h7 ⋆ R,
-    hncv_le_q, hhp_ok8, hlen8, hm8,
-    fun hlen9 hparr9 ps9 m9 hhp9 hps9 hm9 => ?_⟩
-  dsimp only [Arg.val] at hm9
-  let h9 := h8.set_heap_len hlen9
-  let vs9 : ArrVals := { vs8 with heap := hparr9, pos := ps9 }
-  have hlen9 : ArrLensOk h9 compactArrs vs9 := by
-    intro a ha
-    have hcmp89 : CompactCfgCompat h8 h9 := CompactCfgCompat.of_cfgEq rfl
-    rw [hcmp89.expectedArrLen_eq a]
-    cases a with
-    | heap => exact hhp9.trans (hlen8 .heap (by decide))
-    | pos => exact hps9.trans (hlen8 .pos (by decide))
-    | _ => exact hlen8 _ ha
-  have hswp9 : swpSchedRegion h9 = swpSchedRegion h7 := rfl
-  have hm9' : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-      ArrSet h9 compactArrs vs9 ⋆ swpSchedRegion h9 ⋆ F hp h9 ⋆ R) m9 := by
-    rw [hswp9]; exact sep_cast hm9 (by ac_rfl)
-  have hfr9 : CompactHdrFrame h h9 :=
-    (hfr7.trans (CompactHdrFrame.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩))
-  have h9_cv : h9.cur_vars = ncv := by
-    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_cv
-  have h9_al : h9.arena_len = al6 := by
-    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_al
-  have h9_wl : h9.wlen = wl6 := by
-    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_wl
-  have hcmp79 : CompactCfgCompat h7 h9 := by
-    dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact CompactCfgCompat.of_cfgEq rfl
-  have hmx_9 : h9.max_vars.toNat < 2 * dimacsBound := hcmp79.max_vars_eq ▸ hmx_7
-  have hac_9 : h9.arena_cap.toNat < 2 * dimacsBound :=
-    hcmp79.arena_cap_eq ▸ hcmp67.arena_cap_eq ▸ h5_ac ▸ hac_1
-  have hwc_9 : h9.wcap.toNat < 2 * dimacsBound :=
-    hcmp79.wcap_eq ▸ hcmp67.wcap_eq ▸ h5_wc ▸ hwc_1
-  have hext_cap9 : h9.extend_cap.toNat < dimacsBound :=
-    hcmp79.extend_cap_eq ▸ hcmp67.extend_cap_eq ▸ h5_ec ▸ hb1_c.extend_cap_lt
-  have hdel_cap9 : h9.delayed_cap.toNat < dimacsBound :=
-    hcmp79.delayed_cap_eq ▸ hcmp67.delayed_cap_eq ▸ h5_dc ▸ hb1_c.delayed_cap_lt
-  have hncv_max9 : h9.cur_vars.toNat ≤ h9.max_vars.toNat := by
-    rw [h9_cv, hcmp79.max_vars_eq]; exact hncv_max7
-  have hal_le9 : h9.arena_len.toNat ≤ h9.arena_cap.toNat := by
-    rw [h9_al, hcmp79.arena_cap_eq, hcmp67.arena_cap_eq]; exact hpost6.al_le
-  have hwl_le9 : h9.wlen.toNat ≤ h9.wcap.toNat := by
-    rw [h9_wl, hcmp79.wcap_eq, hcmp67.wcap_eq]; exact hpost6.wl_le
   have hwv7 : vs7.watch_vec = vs6.watch_vec := hpres7 .watch_vec (by decide) (by decide)
   have hws7 : vs7.watch_stk = vs6.watch_stk := hpres7 .watch_stk (by decide) (by decide)
   have har7 : vs7.arena = vs6.arena := hpres7 .arena (by decide) (by decide)
   have hll7 : vs7.last_learned = vs6.last_learned :=
     hpres7 .last_learned (by decide) (by decide)
-  have hbin9 : CompactUnmapBinsOk ncv.toNat vs2.work_stk2 F_cur
-      h1.cur_vars.toNat h9.wlen.toNat vs9.watch_vec vs9.watch_stk := by
-    change CompactUnmapBinsOk ncv.toNat vs2.work_stk2 F_cur
-      h1.cur_vars.toNat h9.wlen.toNat vs7.watch_vec vs7.watch_stk
-    rw [hwv7, hws7, h9_wl]
-    simpa [hfold_cv] using hpost6.bins_ok
-  have har9 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur h9.arena_len.toNat vs9.arena := by
-    change CompactArenaOk ncv.toNat vs2.work_stk2 F_cur h9.arena_len.toNat vs7.arena
-    rw [har7, h9_al]; exact hpost6.arena_ok
-  have hll9 : LastLearnedWf h9.arena_len.toNat vs9.arena vs9.last_learned := by
-    change LastLearnedWf h9.arena_len.toNat vs7.arena vs7.last_learned
-    rw [har7, hll7, h9_al]; exact hpost6.last_learned_wf
-  have hfd9 : FrameDecOk h9 vs9.frame_dec := hfd7_new
-  have hgu9 : (vs9.glue_used[23]?.getD 0#32).toNat ≤ h9.max_vars.toNat + 1 := by
-    dsimp only [Arg.val] at hgu7
-    change (vs7.glue_used[23]?.getD 0#32).toNat ≤ h9.max_vars.toNat + 1
-    simpa only [hcmp79.max_vars_eq] using hgu7
-  have hncv_h : ncv.toNat ≤ h.cur_vars.toNat := by rw [← hcv1_eq]; exact hncv_le
-  have hast0_9 : ast = 0#64 →
-      CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h9 vs9 := fun hast0 => by
-    have htw7 := hast0_7 hast0
-    exact { htw7 with }
-  have hft9_0 : (vs9.frame_trail[0]?.getD 0#32).toNat = 0 := by
-    change (vs7.frame_trail[0]?.getD 0#32).toNat = 0
-    rw [hft7, List.getElem?_set_self hft_len, Option.getD_some]; rfl
-  have h9_cl_eq : h9.cur_level = h1.cur_level := by
-    change h7.cur_level = h1.cur_level
-    dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> exact h5_cl
-  have h9_cl0 : h9.cur_level = 0#64 →
-      h9.trail_end = 0#64 ∧ h9.propagated = 0#64 := fun hcl0_9 => by
-    have hcl0_6 : h6.cur_level = 0#64 := h6_cl.trans (h9_cl_eq.symm.trans hcl0_9)
-    refine ⟨?_, ?_⟩
-    · change h7.trail_end = 0#64
-      dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-      rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-      split <;> rfl
-    · change h7.propagated = 0#64
-      dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
-      rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]
-      split <;> rfl
-  exact compact_post_heap hcal
-    hmx_9 hac_9 hwc_9 hext_cap9 hdel_cap9 hncv_max9 hal_le9 hwl_le9
-    (by rw [h9_cv, ← h7_cv]; exact hte7_le) hpr7_le hinc7 (hdm7.trans hdm1)
-    h9_cv h9_al h9_wl hncv_le hncv_h hcl7_le hfu7 hel7
-    hw2a_1 hm6_1 hfr9 hlen9 hw1c.ext_sound
+  exact compact_post_queue_wp hcal
+    (hcmp67.max_vars_eq ▸ h5_mv ▸ hmx_1)
+    (hcmp67.arena_cap_eq ▸ h5_ac ▸ hac_1)
+    (hcmp67.wcap_eq ▸ h5_wc ▸ hwc_1)
+    (hcmp67.extend_cap_eq ▸ h5_ec ▸ hb1_c.extend_cap_lt)
+    (hcmp67.delayed_cap_eq ▸ h5_dc ▸ hb1_c.delayed_cap_lt)
+    (hcmp67.max_vars_eq ▸ hncv_max)
+    (hcmp67.arena_cap_eq ▸ hpost6.al_le)
+    (hcmp67.wcap_eq ▸ hpost6.wl_le)
+    hte7_le hpr7_le hinc7 hdm7 h7_cv h7_al h7_wl
+    hncv_le (hcv1_eq ▸ hncv_le) hcl7_le hfu7 hel7
+    hw2a_1 hm6_1 hfr7 hlen7 hw1c.ext_sound
     hpost6.unsat_of_2 hpost6.ret_cases
-    hbin9 har9 hast0_9 hll9 hfd9 hgu9
-    hdom7 hneg7 (fun l hl h1v => h9_cl_eq ▸ hlvl_le7 l hl h1v)
-    hrsn0_7 (fun l hl h1v hl0 => by simpa [h6_ws2] using hsound7 l hl h1v hl0)
-    hft9_0 h9_cl0 hm9' hQ
+    (by rw [hwv7, hws7]; simpa [hfold_cv] using hpost6.bins_ok)
+    (by rw [har7]; exact hpost6.arena_ok)
+    hast0_7
+    (by rw [har7, hll7]; exact hpost6.last_learned_wf)
+    hfd7_new hgu7 hdom7 hneg7
+    (fun l hl h1v => h7_cl_eq ▸ hlvl_le7 l hl h1v)
+    hrsn0_7
+    (fun l hl h1v hl0 => by simpa [h6_ws2] using hsound7 l hl h1v hl0)
+    (by rw [hft7, List.getElem?_set_self hft_len, Option.getD_some]; rfl)
+    h7_cl0 hm7' hQ
 
 private theorem compact_after_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hcal : CompactCallees Γ F)
