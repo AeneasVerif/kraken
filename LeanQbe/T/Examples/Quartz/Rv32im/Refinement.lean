@@ -188,10 +188,7 @@ private theorem rv32imExecStepBody_interp (st : rv32iCoreStateTy.interp)
   rw [qMkCoreOut32_interp]
   simp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QBinop.interp, QUnop.interp, pStPc, pStRegs, pStRegElem,
-    pDecAluOp, pDecBranchOp, pDecUseImm, pDecIsBranch, pDecIsLui, pDecIsAuipc,
-    pDecIsJal, pDecIsJalr, pDecRegWe, pDecRd, pDecRs1, pDecRs2, pDecImm,
-    pMDecIsMulDiv, pMDecOp,
+    QBinop.interp, QUnop.interp,
     rv32iCoreStateTy, QType.default, QType.defaultStruct,
     hdec, hmdec, haluFn, hbrFn, hmdFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
     hisJalr, hregWe, hrd, hrs1, hrs2, himm, hisM, hmdOp, bv1_and_ofBool, bv1_or_ofBool,
@@ -280,8 +277,7 @@ theorem rv32imCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
       (stdExecStepBody (regs, pc, ()) rst instr (.const (BitVec.ofBool false))
         (.const 0#5) (.const 0#32)).interp := by
     simp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
-      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-      pCoreInRst, pCoreInInstr]
+      QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
     rfl
   dsimp only at hexec ⊢
   rw [hstepEq, hexec]
@@ -347,8 +343,7 @@ theorem rv32imCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
           dsimp only [QSeqModule.stateAt]
           rw [h]
           simp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
-            QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-            pCoreInRst, pCoreInInstr, hrst]
+            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
         rw [hstep', hstep.1]
         exact rv32imStepWithRst_preserves_wf ih (rst != 0#1) instr
   have hk := hwf k
@@ -391,9 +386,8 @@ theorem rv32imFwdCore_nop_equiv_core (st : rv32iCoreStateTy.interp)
       rv32imCore.stepFn st (mkCoreIn instr rst) := by
   rcases st with ⟨regs, pc, u⟩; cases u
   simp only [QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, rv32imCore, rv32imCoreStep,
-    QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp, qfst, qsnd,
-    QPath.get, QType.structGetAt, pFwdInRst, pFwdInInstr, pFwdInWe, pFwdInRd, pFwdInData,
-    pCoreInRst, pCoreInInstr]
+    QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp,
+    QPath.get, QType.structGetAt]
   rfl
 
 /-- EX/WB forwarding bypass refinement for all RV32IM instructions (including forwarding into
@@ -418,8 +412,7 @@ theorem rv32imFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
   have hfEq : r = (stdExecStepBody st rst instr (.const (BitVec.ofBool fwdWe)) (.const fwdRd)
       (.const fwdData)).interp := by
     simp only [r, QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, QFns.interp, mkFwdIn,
-      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-      pFwdInRst, pFwdInInstr, pFwdInWe, pFwdInRd, pFwdInData]
+      QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
     rfl
   rw [hfEq, hexec]
   have hread (idx : BitVec 5) :
@@ -793,14 +786,11 @@ private theorem rv32imTrapBody_interp (ti : rv32imTrapInTy.interp) :
   have hNeg1 (x y : BitVec 1) : (!(x == y)) = (x != y) := rfl
   have hNeg2 (x y : BitVec 2) : (!(x == y)) = (x != y) := rfl
   dsimp only [rv32imTrapBody, evalTrapSpec, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt,
-    pTInPc, pTInInstr, pTInMemAddr, pTInRawNextPc, pTInMemWidth, pTInIsIll, pTInIsEcall,
-    pTInIsEbreak, pTInIsLoad, pTInIsStore, pTInIsJumpOrBr,
-    pTOutTrap, pTOutCause, pTOutVal, rv32imTrapOutTy, QType.default, QType.defaultStruct]
+    QType.structGetAt, QType.structUpdAt, rv32imTrapOutTy, QType.default, QType.defaultStruct]
   rw [← bv1_ofBool_bne_zero isIllBv, ← bv1_ofBool_bne_zero isEcallBv,
       ← bv1_ofBool_bne_zero isEbreakBv, ← bv1_ofBool_bne_zero isLoadBv,
       ← bv1_ofBool_bne_zero isStoreBv, ← bv1_ofBool_bne_zero isJumpOrBrBv]
-  simp only [qMemAddrMisaligned, qOr, qAnd, qNot, qEqConst, qSlice,
+  simp only [qMemAddrMisaligned,
     QExpr.interp, QUnop.interp, QBinop.interp, bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool,
     ofBool_bne_zero, hNeg1, hNeg2, memAddrMisaligned, Bool.or_assoc]
   rfl
@@ -973,14 +963,7 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
       qMkMemTrapOut_interp_local]
     simp only [qMemLoadExtract_interp, evalTrapSpec,
       QExpr.interp, qReadRegFwd32, qEqConst,
-      qfst, qsnd, QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      pFullInInstr, pFullInMemRData, pFullInRst,
-      pFStPc, pFStRegs, pFStMtvec, pFStMepc, pFStMcause, pFStMtval, pFStTrapped, pFStRegElem,
-      pSCtrlAluOp, pSCtrlBrOp, pSCtrlUseImm, pSCtrlIsBranch, pSCtrlIsLui, pSCtrlIsAuipc,
-      pSCtrlIsJal, pSCtrlIsJalr, pSCtrlIsLoad, pSCtrlIsStore, pSCtrlIsIllegal, pSCtrlIsEcall,
-      pSCtrlIsEbreak, pSCtrlRegWe, pSCtrlIsMulDiv, pSCtrlMulDivOp,
-      pSOpsMemF3, pSOpsRd, pSOpsRs1, pSOpsRs2, pSOpsImm, pFOutCore, pFOutBus,
-      pTOutTrap, pTOutCause, pTOutVal,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
       rv32imFullStateTy, rv32imFullOutTy, QType.default, QType.defaultStruct,
       QUnop.interp, QBinop.interp, hctrl, hops, rv32iAluFn_eval, rv32iBranchFn_eval,
       rv32imMulDivFn_eval,
@@ -1092,7 +1075,6 @@ private theorem rv32imFullExecStepBody_x0_zero (st : rv32imFullStateTy.interp)
   dsimp only at h0
   dsimp only [rv32imFullExecStepBody, QEExpr.interp, QExpr.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    pFStPc, pFStRegs, pFStMtvec, pFStMepc, pFStMcause, pFStMtval, pFStTrapped, pFStRegElem,
     rv32imFullStateTy, QType.default, QType.defaultStruct]
   cases rst
   · simp only [ofBool_bne_zero, Bool.false_eq_true, ↓reduceIte]
@@ -1100,7 +1082,9 @@ private theorem rv32imFullExecStepBody_x0_zero (st : rv32imFullStateTy.interp)
     dsimp only [QExpr.tt, QExpr.interp, QUnop.interp]
     by_cases hwe :
         ((~~~(pTOutTrap.get trOut 0#0) &&& pSCtrlRegWe.get (ctrlFn instr) 0#0) != 0#1) = true
-    · simp only [hwe, ↓reduceIte]
+    · have hwe' := hwe
+      dsimp only [QPath.get, QType.structGetAt, pTOutTrap, pSCtrlRegWe] at hwe'
+      simp only [hwe', ↓reduceIte]
       have hregWeT : (pSCtrlRegWe.get (ctrlFn instr) 0#0 != 0#1) = true := by
         rcases QType.bool_cases (pSCtrlRegWe.get (ctrlFn instr) 0#0) with h0b | h1b
         · rw [h0b] at hwe; simp at hwe
@@ -1111,7 +1095,9 @@ private theorem rv32imFullExecStepBody_x0_zero (st : rv32imFullStateTy.interp)
       change (regs.set (pSOpsRd.get (opsFn instr) 0#0).toNat _).getD 0#32 0 = 0#32
       rw [QVec.getD_set_ne (j := 0) 0#32 regs _ hrdPos]
       exact h0
-    · simp only [hwe]
+    · have hwe' := hwe
+      dsimp only [QPath.get, QType.structGetAt, pTOutTrap, pSCtrlRegWe] at hwe'
+      simp only [hwe', Bool.false_eq_true, ↓reduceIte]
       exact h0
   · simp only [ofBool_bne_zero, ↓reduceIte]
     exact qvec_getD_replicate 0#32 32 0
@@ -1183,8 +1169,7 @@ theorem rv32imFullCore_x0_invariant (s0 : rv32imFullStateTy.interp)
         dsimp only [QSeqModule.stateAt]
         rw [hin]
         simp only [QSeqModule.stepFn, rv32imFullCore, rv32imFullCoreStep, QFns.interp,
-          QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-          pFullInRst, pFullInInstr, pFullInMemRData, hrst]
+          QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
       rw [hstep]
       exact rv32imFullExecStepBody_x0_zero _ (rst != 0#1) instr memRData _ _ _ _ _ _ ih hRdNz
   have h0 : (rv32imFullCore.stateAt s0 inputs k).1.getD 0#32 0 = 0#32 := hwf k
@@ -1195,8 +1180,8 @@ theorem rv32imFullCore_x0_invariant (s0 : rv32imFullStateTy.interp)
   cases u
   have h0' : regs.getD 0#32 0 = 0#32 := by simpa [hst] using h0
   simp only [rv32imFullCore, rv32imFullBadX0, List.any_cons, List.any_nil,
-    Bool.or_false, QFns.interp, QEExpr.interp, QExpr.interp, qfst, qNot, qEqConst,
-    QPath.get, pFStRegElem, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
+    Bool.or_false, QFns.interp, QEExpr.interp, QExpr.interp,
+    QPath.get, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
     QType.structGetAt]
   have htz : (0#5 : BitVec 5).toNat = 0 := rfl
   rw [htz, h0']

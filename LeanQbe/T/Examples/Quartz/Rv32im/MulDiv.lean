@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 public import LeanQbe.T.Examples.Quartz.Rv32im.Isa
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 
 /-!
 # RV32M Multiply/Divide Hardware Unit in Quartz (`Rv32im.MulDiv`)
@@ -74,32 +76,25 @@ def udiv32LoopPure (den33 : BitVec 33) (num : BitVec 32) :
 def rv32imMulU64Fns {var fn} :
     QFns var fn (.pair (.bits 32) (.bits 32)) (.bits 64) :=
   .retFn "rv32imMulU64" "ab" fun ab =>
-    .ret (.binop (.mul (n := 32) (m := 32) (z := 64))
-      (.get (.pairL .hole (.bits 32)) (.var ab) .tt)
-      (.get (.pairR (.bits 32) .hole) (.var ab) .tt))
+    (quartz| mul(64, ab.1, ab.2))
 
 /-- Shared 64-bit multiplier body serving `MUL`, `MULH`, `MULHSU`, and `MULHU`. -/
 def rv32imMulBody {var fn} (op : QExpr var fn (.bits 3))
     (a b : QExpr var fn (.bits 32)) : QEExpr var fn (.bits 32) :=
-  .letE "mul_isMul" (qEqConst op 0#3) fun isMul =>
-  .letE "mul_isMulh" (qEqConst op 1#3) fun isMulh =>
-  .letE "mul_isMulhsu" (qEqConst op 2#3) fun isMulhsu =>
-  .letE "mul_aSigned" (qOr (.var isMulh) (.var isMulhsu)) fun aSigned =>
-  .letE "mul_aExt64"
-    (.ite (.var aSigned) (.unop (.resize true) a) (.unop (.resize false) a)) fun aExt =>
-  .letE "mul_bExt64"
-    (.ite (.var isMulh) (.unop (.resize true) b) (.unop (.resize false) b)) fun bExt =>
-  .letE "mul_prod64"
-    (.binop (.mul (n := 64) (m := 64) (z := 64)) (.var aExt) (.var bExt)) fun prod =>
-  .ret (.ite (.var isMul) (qSlice 0 32 (.var prod)) (qSlice 32 32 (.var prod)))
+  (quartz|
+    let isMul := ($op == 0#3)
+    let isMulh := ($op == 1#3)
+    let isMulhsu := ($op == 2#3)
+    let aSigned := isMulh || isMulhsu
+    let aExt := if aSigned then sext(64, $a) else zext(64, $a)
+    let bExt := if isMulh then sext(64, $b) else zext(64, $b)
+    let prod := aExt * bExt
+    if isMul then prod[31:0] else prod[63:32])
 
 /-- Packable `QFns` package for the shared 64-bit RV32M multiplier subunit. -/
 def rv32imMulFns {var fn} : QFns var fn rv32imMulDivInTy (.bits 32) :=
   .retFn "rv32imMul" "mulIn" fun inp =>
-    let op := qStructField "Rv32imMulDivIn" [] "op" [("a", .bits 32), ("b", .bits 32)] (.var inp)
-    let a := qStructField "Rv32imMulDivIn" [("op", .bits 3)] "a" [("b", .bits 32)] (.var inp)
-    let b := qStructField "Rv32imMulDivIn" [("op", .bits 3), ("a", .bits 32)] "b" [] (.var inp)
-    rv32imMulBody op a b
+    rv32imMulBody (quartz| inp.op) (quartz| inp.a) (quartz| inp.b)
 
 /-! ## 3. 32-Stage Restoring Binary Divider (`DIV/DIVU/REM/REMU`) -/
 
@@ -109,79 +104,72 @@ def mkUdiv32Loop {var fn} {t : QType} :
     var (.bits 33) → var (.bits 32) → var (.bits 33) → var (.bits 32) →
     (QExpr var fn (.bits 32) → QExpr var fn (.bits 32) → QEExpr var fn t) →
     QEExpr var fn t
-  | 0, _, _, rem, q, k => k (.var q) (qSlice 0 32 (.var rem))
+  | 0, _, _, rem, q, k => k (quartz| q) (quartz| rem[31:0])
   | n + 1, den33, num, rem, q, k =>
-      .letE (s!"div_rsh_{n}") (qCat (qSlice 0 32 (.var rem)) (qBit n (.var num))) fun rsh =>
-      .letE (s!"div_ge_{n}") (.binop (.compare false .ge) (.var rsh) (.var den33)) fun ge =>
-      .letE (s!"div_rem_{n}")
-        (.ite (.var ge) (.binop .sub (.var rsh) (.var den33)) (.var rsh)) fun remNext =>
-      .letE (s!"div_q_{n}") (qCat (qSlice 0 31 (.var q)) (.var ge)) fun qNext =>
-        mkUdiv32Loop n den33 num remNext qNext k
+      (quartz|
+        let rsh := rem[31:0] ++ num[$n]
+        let ge := rsh >= den33
+        let remNext := if ge then rsh - den33 else rsh
+        let qNext := q[30:0] ++ ge
+        $(mkUdiv32Loop n den33 num remNext qNext k))
 
 /-- 32-bit combinational unsigned restoring divider (`num / den`, `num % den`). -/
 def mkUdiv32 {var fn} {t : QType}
     (num den : QExpr var fn (.bits 32))
     (k : QExpr var fn (.bits 32) → QExpr var fn (.bits 32) → QEExpr var fn t) :
     QEExpr var fn t :=
-  .letE "div_num" num fun numV =>
-  .letE "div_den33" (.unop (.resize false) den) fun den33 =>
-  .letE "div_rem_init" (.const 0#33) fun rem0 =>
-  .letE "div_q_init" (.const 0#32) fun q0 =>
-    mkUdiv32Loop 32 den33 numV rem0 q0 k
+  (quartz|
+    let numV := $num
+    let den33 := zext(33, $den)
+    let rem0 := 0#33
+    let q0 := 0#32
+    $(mkUdiv32Loop 32 den33 numV rem0 q0 k))
 
 /-- Sign-magnitude RV32M divider body serving `DIV`, `DIVU`, `REM`, and `REMU`
 per RISC-V Unprivileged Spec §7.2 Table 7.1. -/
 def rv32imDivBody {var fn} (op : QExpr var fn (.bits 3))
     (a b : QExpr var fn (.bits 32)) : QEExpr var fn (.bits 32) :=
-  .letE "div_isSigned" (qNot (qBit 0 op)) fun isSigned =>
-  .letE "div_isRem" (qBit 1 op) fun isRem =>
-  .letE "div_aNeg" (qAnd (.var isSigned) (qBit 31 a)) fun aNeg =>
-  .letE "div_bNeg" (qAnd (.var isSigned) (qBit 31 b)) fun bNeg =>
-  .letE "div_aMag" (.ite (.var aNeg) (.unop .opp a) a) fun aMag =>
-  .letE "div_bMag" (.ite (.var bNeg) (.unop .opp b) b) fun bMag =>
-  mkUdiv32 (.var aMag) (.var bMag) fun qMag rMag =>
-  .letE "div_qSignNeg" (.binop .xor (.var aNeg) (.var bNeg)) fun qSignNeg =>
-  .letE "div_qSigned" (.ite (.var qSignNeg) (.unop .opp qMag) qMag) fun qSigned =>
-  .letE "div_rSigned" (.ite (.var aNeg) (.unop .opp rMag) rMag) fun rSigned =>
-  .letE "div_isZero" (qEqConst b 0#32) fun isZero =>
-  .letE "div_isOvf"
-    (qAnd (.var isSigned) (qAnd (qEqConst a 0x80000000#32) (qEqConst b 0xFFFFFFFF#32)))
-    fun isOvf =>
-  .letE "div_qOut"
-    (.ite (.var isZero) (.const 0xFFFFFFFF#32)
-      (.ite (.var isOvf) (.const 0x80000000#32) (.var qSigned))) fun qOut =>
-  .letE "div_rOut"
-    (.ite (.var isZero) a
-      (.ite (.var isOvf) (.const 0#32) (.var rSigned))) fun rOut =>
-  .ret (.ite (.var isRem) (.var rOut) (.var qOut))
+  (quartz|
+    let isSigned := ~~~($op[0])
+    let isRem := $op[1]
+    let aNeg := isSigned && $a[31]
+    let bNeg := isSigned && $b[31]
+    let aMag := if aNeg then -$a else $a
+    let bMag := if bNeg then -$b else $b
+    $(mkUdiv32 (quartz| aMag) (quartz| bMag) fun qMag rMag =>
+      (quartz|
+        let qSignNeg := aNeg ^^^ bNeg
+        let qSigned := if qSignNeg then -$qMag else $qMag
+        let rSigned := if aNeg then -$rMag else $rMag
+        let isZero := ($b == 0#32)
+        let isOvf := isSigned && (($a == 0x80000000#32) && ($b == 0xFFFFFFFF#32))
+        let qOut :=
+          if isZero then 0xFFFFFFFF#32 else if isOvf then 0x80000000#32 else qSigned
+        let rOut := if isZero then $a else if isOvf then 0#32 else rSigned
+        if isRem then rOut else qOut)))
 
 /-- Packable `QFns` package for the 32-bit RV32M divider subunit. -/
 def rv32imDivFns {var fn} : QFns var fn rv32imMulDivInTy (.bits 32) :=
   .retFn "rv32imDiv" "divIn" fun inp =>
-    let op := qStructField "Rv32imMulDivIn" [] "op" [("a", .bits 32), ("b", .bits 32)] (.var inp)
-    let a := qStructField "Rv32imMulDivIn" [("op", .bits 3)] "a" [("b", .bits 32)] (.var inp)
-    let b := qStructField "Rv32imMulDivIn" [("op", .bits 3), ("a", .bits 32)] "b" [] (.var inp)
-    rv32imDivBody op a b
+    rv32imDivBody (quartz| inp.op) (quartz| inp.a) (quartz| inp.b)
 
 /-! ## 4. Unified 8-Operation RV32M Unit -/
 
 /-- Unified combinational Quartz body implementing all 8 RV32M instructions. -/
 def rv32imMulDivBody {var fn} (op : QExpr var fn (.bits 3))
     (a b : QExpr var fn (.bits 32)) : QEExpr var fn (.bits 32) :=
-  .letE "md_op" op fun opV =>
-  .letE "md_a" a fun aV =>
-  .letE "md_b" b fun bV =>
-  .bind "md_mul" (rv32imMulBody (.var opV) (.var aV) (.var bV)) fun mulR =>
-  .bind "md_div" (rv32imDivBody (.var opV) (.var aV) (.var bV)) fun divR =>
-  .ret (.ite (qBit 2 (.var opV)) (.var divR) (.var mulR))
+  (quartz|
+    let opV := $op
+    let aV := $a
+    let bV := $b
+    let mulR := $(rv32imMulBody (quartz| opV) (quartz| aV) (quartz| bV))
+    let divR := $(rv32imDivBody (quartz| opV) (quartz| aV) (quartz| bV))
+    if opV[2] then divR else mulR)
 
 /-- Packable `QFns` package for the complete 8-operation RV32M multiply/divide unit. -/
 def rv32imMulDivFns {var fn} : QFns var fn rv32imMulDivInTy (.bits 32) :=
   .retFn "rv32imMulDiv" "mdIn" fun inp =>
-    let op := qStructField "Rv32imMulDivIn" [] "op" [("a", .bits 32), ("b", .bits 32)] (.var inp)
-    let a := qStructField "Rv32imMulDivIn" [("op", .bits 3)] "a" [("b", .bits 32)] (.var inp)
-    let b := qStructField "Rv32imMulDivIn" [("op", .bits 3), ("a", .bits 32)] "b" [] (.var inp)
-    rv32imMulDivBody op a b
+    rv32imMulDivBody (quartz| inp.op) (quartz| inp.a) (quartz| inp.b)
 
 end LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
 
@@ -226,9 +214,9 @@ theorem rv32imMulBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
       (.unop (.resize false)
         (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))) fun _ _ =>
     .letE _ (.binop .mul (.var (.tail _ (.head _))) (.var (.head _))) fun _ _ =>
-    .ret (.ite (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
-      (.unop (.slice 0 32) (.var (.head _)))
-      (.unop (.slice 32 32) (.var (.head _))))
+    .ite (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
+      (.ret (.unop (.slice 0 32) (.var (.head _))))
+      (.ret (.unop (.slice 32 32) (.var (.head _))))
 
 theorem mkUdiv32Loop_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type} {t : QType} :
     ∀ (n : Nat) {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
@@ -341,9 +329,9 @@ theorem rv32imDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
             .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (hSub1 h)))))))
           (.ite (.var (.tail _ (.head _))) (.const (t := .bits 32) 0#32)
             (.var (.tail _ (.tail _ (.tail _ (.head _))))))) fun _ _ =>
-        .ret (.ite
+        .ite
           (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hIsRem))))))))
-          (.var (.head _)) (.var (.tail _ (.head _)))))
+          (.ret (.var (.head _))) (.ret (.var (.tail _ (.head _)))))
 
 theorem rv32imMulDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
@@ -364,8 +352,8 @@ theorem rv32imMulDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → Q
       (rv32imDivBody_rel (.var (.tail _ (.tail _ (.tail _ (.head _)))))
         (.var (.tail _ (.tail _ (.head _)))) (.var (.tail _ (.head _))))
       fun _ _ =>
-    .ret (.ite (.unop (.slice 2 1) (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
-      (.var (.head _)) (.var (.tail _ (.head _))))
+    .ite (.unop (.slice 2 1) (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
+      (.ret (.var (.head _))) (.ret (.var (.tail _ (.head _))))
 
 theorem rv32imMulFns_wf : QFns.Wf (fun _ _ => rv32imMulFns) := by
   intro var1 var2 fn1 fn2
@@ -405,25 +393,25 @@ theorem rv32imMulBody_equiv_spec (op : MulDivOp) (h : op.isMul = true) (a b : Bi
   cases op with
   | mul =>
       dsimp only [rv32imMulBody, MulDivOp.toBv, QEExpr.interp, QExpr.interp,
-        qEqConst, qOr, qSlice, QBinop.interp, QUnop.interp]
+        QBinop.interp, QUnop.interp]
       change (QBinop.interp (.mul (n := 64) (m := 64) (z := 64))
         (a.setWidth 64) (b.setWidth 64)).extractLsb' 0 32 = MulDivOp.eval .mul a b
       rw [qBinop_mul64_eq, mul_eq_low32_mul64_unsigned]
   | mulh =>
       dsimp only [rv32imMulBody, MulDivOp.toBv, QEExpr.interp, QExpr.interp,
-        qEqConst, qOr, qSlice, QBinop.interp, QUnop.interp]
+        QBinop.interp, QUnop.interp]
       change (QBinop.interp (.mul (n := 64) (m := 64) (z := 64))
         (a.signExtend 64) (b.signExtend 64)).extractLsb' 32 32 = MulDivOp.eval .mulh a b
       rw [qBinop_mul64_eq]; rfl
   | mulhsu =>
       dsimp only [rv32imMulBody, MulDivOp.toBv, QEExpr.interp, QExpr.interp,
-        qEqConst, qOr, qSlice, QBinop.interp, QUnop.interp]
+        QBinop.interp, QUnop.interp]
       change (QBinop.interp (.mul (n := 64) (m := 64) (z := 64))
         (a.signExtend 64) (b.setWidth 64)).extractLsb' 32 32 = MulDivOp.eval .mulhsu a b
       rw [qBinop_mul64_eq]; rfl
   | mulhu =>
       dsimp only [rv32imMulBody, MulDivOp.toBv, QEExpr.interp, QExpr.interp,
-        qEqConst, qOr, qSlice, QBinop.interp, QUnop.interp]
+        QBinop.interp, QUnop.interp]
       change (QBinop.interp (.mul (n := 64) (m := 64) (z := 64))
         (a.setWidth 64) (b.setWidth 64)).extractLsb' 32 32 = MulDivOp.eval .mulhu a b
       rw [qBinop_mul64_eq]; rfl
@@ -435,7 +423,7 @@ private theorem rv32imMulBody_var_eq
     (rv32imMulBody op a b).interp =
       (rv32imMulBody (var := QType.interp) (fn := QType.interpFn)
         (.var op.interp) (.var a.interp) (.var b.interp)).interp := by
-  dsimp only [rv32imMulBody, qEqConst, qOr, qSlice, QEExpr.interp, QExpr.interp]
+  dsimp only [rv32imMulBody, QEExpr.interp, QExpr.interp]
   rfl
 
 theorem rv32imMulFns_equiv_spec (op : MulDivOp) (h : op.isMul = true) (a b : BitVec 32) :
@@ -488,7 +476,7 @@ private theorem mkUdiv32Loop_interp {t : QType} :
   | 0, _, _, _, _, _ => rfl
   | n + 1, den33, num, rem, q, k => by
       dsimp only [mkUdiv32Loop, udiv32LoopPure, udiv32StepPure, QEExpr.interp, QExpr.interp,
-        qCat, qSlice, qBit, QBinop.interp, QUnop.interp]
+        QBinop.interp, QUnop.interp]
       cases hge : den33.ule
           ((rem.extractLsb' 0 32 ++ num.extractLsb' n 1).cast (by decide)) <;>
         exact mkUdiv32Loop_interp n den33 num _ _ k
@@ -789,9 +777,9 @@ private theorem rv32imDivBody_eval_parts (isSigned isRem : Bool) (a b : BitVec 3
   have hc71 : (7#3 : BitVec 3).extractLsb' 1 1 = BitVec.ofBool true := by decide
   cases isRem <;> cases isSigned <;> (
     dsimp only [rv32imDivBody, mkUdiv32, QEExpr.interp, QExpr.interp,
-      qNot, qBit, qSlice, qAnd, qEqConst, QUnop.interp, QBinop.interp]
+      QUnop.interp, QBinop.interp]
     rw [mkUdiv32Loop_interp]
-    dsimp only [QEExpr.interp, QExpr.interp, qSlice, qAnd, qEqConst, QUnop.interp, QBinop.interp]
+    dsimp only [QEExpr.interp, QExpr.interp, qSlice, QUnop.interp, QBinop.interp]
     simp only [hc40, hc41, hc50, hc51, hc60, hc61, hc70, hc71,
       hBit31, hAndOfBool, hXorOfBool, hOfBoolBne, Bool.true_and, Bool.false_and,
       Bool.false_eq_true, ↓reduceIte, Bool.xor_false])
@@ -882,8 +870,7 @@ private theorem rv32imDivBody_var_eq
     (rv32imDivBody op a b).interp =
       (rv32imDivBody (var := QType.interp) (fn := QType.interpFn)
         (.var op.interp) (.var a.interp) (.var b.interp)).interp := by
-  dsimp only [rv32imDivBody, mkUdiv32, qNot, qBit, qSlice, qAnd, qEqConst,
-    QEExpr.interp, QExpr.interp]
+  dsimp only [rv32imDivBody, mkUdiv32, QEExpr.interp, QExpr.interp]
   rw [mkUdiv32Loop_interp, mkUdiv32Loop_interp]
   rfl
 
@@ -896,7 +883,7 @@ theorem rv32imDivFns_equiv_spec (op : MulDivOp) (h : op.isDivRem = true) (a b : 
 theorem rv32imMulDivBody_equiv_spec (op : MulDivOp) (a b : BitVec 32) :
     (rv32imMulDivBody (var := QType.interp) (fn := QType.interpFn)
       (.var op.toBv) (.var a) (.var b)).interp = op.eval a b := by
-  dsimp only [rv32imMulDivBody, QEExpr.interp, QExpr.interp, qBit, qSlice, QUnop.interp]
+  dsimp only [rv32imMulDivBody, QEExpr.interp, QExpr.interp, QUnop.interp]
   cases op with
   | mul | mulh | mulhsu | mulhu =>
       exact rv32imMulBody_equiv_spec _ rfl a b
