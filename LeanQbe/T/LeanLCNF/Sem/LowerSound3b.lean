@@ -256,6 +256,273 @@ private theorem fragExts_props {m : LcModule} {exts : List C0Extern} {allowBigNa
   simp only [LcDecl.inFirstOrderExts, Bool.and_eq_true] at hdFo
   exact hdFo.1.1.2
 
+private theorem lowerCodeWithExts_selfTail_sound {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    {x : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} {c : LCtx} {n n' : Nat} {e : LExpr}
+    {jump : LM LExpr}
+    {rt : BitVec 64} {R : Mem 64 → Prop} {QH : HPost} {XH : HXPost}
+    {QT : Post [c.retTy.toTTy]} {XT : XPost} {JH : HJEnv} {ρH : HValEnv}
+    {ρL : Frontend.C0.VEnv} {JL : JEnv} {σ : HState} {mem : Mem 64}
+    (hc1 : v.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls ty = true)
+    (hst : selfTailJump? c (.let_ x ty v k) = some jump)
+    (hrun : jump.run n = .ok (e, n'))
+    (hsim : HSimInvExts Δ env.bigNatLits rt R c n QH XH QT XT JH ρH ρL JL)
+    (hloop : ∀ lbl, c.loop? = some lbl →
+      ∃ d, (m.stripExts exts).decls.find? (·.name == c.fn) = some d ∧
+        c.params = d.params.map (·.ty))
+    (hinv : HInv rt σ) (honce : OnceCellGlobalsOk env.bigNatLits σ)
+    (hm : (HState.mem rt σ ⋆ R) mem)
+    (hwp : HWp Δ rt c.retTy JH ρH QH XH (.let_ x ty v k) σ) :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  dsimp only [selfTailJump?] at hst
+  cases hcl : c.loop? with
+  | none => simp [hcl] at hst
+  | some lbl =>
+    simp only [hcl] at hst
+    cases hv : v with
+    | fap f as =>
+      subst hv
+      simp only at hst
+      by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
+      · simp only [hself, ↓reduceIte] at hst
+        injection hst with hj
+        subst hj
+        cases hk : k with
+        | ret arg =>
+          cases arg with
+          | var y =>
+            dsimp only [isSelfTail] at hself
+            simp only [hk, Bool.and_eq_true, beq_iff_eq] at hself
+            rcases hself with ⟨⟨rfl, rfl⟩, _⟩
+            obtain ⟨d, hfind, hcParams⟩ := hloop lbl hcl
+            have hdMem : d ∈ (m.stripExts exts).decls := List.mem_of_find?_eq_some hfind
+            have hdNameEq : d.name = c.fn :=
+              beq_iff_eq.mp (List.find?_some (p := fun x : LcDecl => x.name == c.fn) hfind)
+            have hExtNone : lookupC0Extern exts c.fn = none := by
+              rw [← hdNameEq]; exact (lookupC0Extern_of_mem_stripExts hdMem).2
+            obtain ⟨hnPrim, _, hargsOk⟩ :=
+              LcVal.inFirstOrderExts_fap_of_find hc1 hExtNone hfind
+            have hargsOkC : argsOkForTys as c.params = true := hcParams ▸ hargsOk
+            rw [HWp.eq_1, HVal.wp.eq_10] at hwp
+            cases hevH : ρH.evalArgsOwn as with
+            | none => simp [hevH] at hwp
+            | some ws =>
+              have hnp : isPrimName c.fn = false := by
+                revert hnPrim; cases isPrimName c.fn <;> decide
+              simp only [hevH] at hwp
+              split at hwp
+              · next ht => rw [hnp] at ht; cases ht
+              · have ⟨P, E, hcall, hP, hE⟩ :
+                    ∃ P E, Δ c.fn ws σ P E ∧
+                      (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧
+                        HWp Δ rt c.retTy JH (ρH.set x ty r') QH XH k σ') ∧
+                      (∀ c σ', E c σ' → XH c σ') := by
+                  by_cases hreg : as.length ≤ regArgs
+                  · rw [ite_eq_left hreg] at hwp; exact hwp
+                  · rw [ite_eq_right hreg] at hwp; exact hwp σ.st.extraArgs σ.st.extraLen
+                rw [lm_bind_run] at hrun
+                rcases hrun with ⟨las, n1, hmap, hpure⟩
+                obtain ⟨hpe1, hn1Eq⟩ := pure_run_eq hpure
+                subst hpe1; subst hn1Eq
+                obtain ⟨rfl, _, xs, hevL, hws⟩ :=
+                  mapM_argAt_tys_spec hargsOkC hevH hsim.idsOk hsim.varRel hmap
+                obtain ⟨kLoop, hgetLoop, hkLoop⟩ := hsim.loopRel lbl hcl
+                refine wp_jump hgetLoop hevL
+                  (hkLoop ws σ P E hcall hinv honce ?_ hE xs hws mem hm)
+                intro r σ' hrP
+                obtain ⟨r', htoW, hretWp⟩ := hP r σ' hrP
+                rw [hk, HWp.eq_5] at hretWp
+                cases hevRet : (ρH.set x ty r').evalArgAt (.var x) c.retTy with
+                | none => simp [hevRet] at hretWp
+                | some w =>
+                  simp only [hevRet] at hretWp
+                  obtain ⟨rw, hrw, rfl⟩ := evalArgAt_selfTail_ret htoW hevRet
+                  exact ⟨rw, hrw, hretWp⟩
+          | erased => simp [isSelfTail, hk] at hself
+        | let_ _ _ _ _ => simp [isSelfTail, hk] at hself
+        | jp _ _ _ _ => simp [isSelfTail, hk] at hself
+        | jmp _ _ => simp [isSelfTail, hk] at hself
+        | cases _ _ => simp [isSelfTail, hk] at hself
+        | unreach => simp [isSelfTail, hk] at hself
+        | oset _ _ _ _ => simp [isSelfTail, hk] at hself
+        | uset _ _ _ _ => simp [isSelfTail, hk] at hself
+        | sset _ _ _ _ _ _ => simp [isSelfTail, hk] at hself
+        | setTag _ _ _ => simp [isSelfTail, hk] at hself
+        | inc _ _ _ _ => simp [isSelfTail, hk] at hself
+        | dec _ _ _ _ => simp [isSelfTail, hk] at hself
+        | del _ _ => simp [isSelfTail, hk] at hself
+      · simp [hself] at hst
+    | _ => simp [hv] at hst
+
+private theorem lowerCodeWithExts_jp_sound {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (henv : LEnvOk (m.stripExts exts) env)
+    {j : Nat} {ps : List LcParam} {body k : LcCode} {c : LCtx} {n n' : Nat} {e : LExpr}
+    {rt : BitVec 64} {R : Mem 64 → Prop} {QH : HPost} {XH : HXPost}
+    {QT : Post [c.retTy.toTTy]} {XT : XPost} {JH : HJEnv} {ρH : HValEnv}
+    {ρL : Frontend.C0.VEnv} {JL : JEnv} {σ : HState} {mem : Mem 64}
+    (hc : (LcCode.jp j ps body k).inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+      (c.jps.map fun p => (p.1, p.2.2)) = true)
+    (hbn : BigNatLitsOk env.bigNatLits (.jp j ps body k))
+    (hrun : (lowerCodeWithExts exts env c (.jp j ps body k)).run n = .ok (e, n'))
+    (hsim : HSimInvExts Δ env.bigNatLits rt R c n QH XH QT XT JH ρH ρL JL)
+    (hloop : ∀ lbl, c.loop? = some lbl →
+      ∃ d, (m.stripExts exts).decls.find? (·.name == c.fn) = some d ∧
+        c.params = d.params.map (·.ty))
+    (hwp : HWp Δ rt c.retTy JH ρH QH XH (.jp j ps body k) σ)
+    (hBodyRec : ∀ (cB : LCtx) (nB nB' : Nat) (eB : LExpr) {QTB : Post [cB.retTy.toTTy]}
+      {JHB : HJEnv} {ρHB : HValEnv} {ρLB : Frontend.C0.VEnv} {JLB : JEnv} {σB : HState}
+      {memB : Mem 64},
+      body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+        (cB.jps.map fun p => (p.1, p.2.2)) = true →
+      BigNatLitsOk env.bigNatLits body →
+      (lowerCodeWithExts exts env cB body).run nB = .ok (eB, nB') →
+      HSimInvExts Δ env.bigNatLits rt R cB nB QH XH QTB XT JHB ρHB ρLB JLB →
+      (∀ lbl, cB.loop? = some lbl →
+        ∃ d, (m.stripExts exts).decls.find? (·.name == cB.fn) = some d ∧
+          cB.params = d.params.map (·.ty)) →
+      HInv rt σB → OnceCellGlobalsOk env.bigNatLits σB → (HState.mem rt σB ⋆ R) memB →
+      HWp Δ rt cB.retTy JHB ρHB QH XH body σB →
+      LExpr.wp Γ QTB XT eB ρLB JLB memB)
+    (hKRec : ∀ (nK nK' : Nat) (eK : LExpr) {JHK : HJEnv} {JLK : JEnv},
+      let cK : LCtx := { c with jps := (j, n, ps.map (·.ty)) :: c.jps }
+      k.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+        (cK.jps.map fun p => (p.1, p.2.2)) = true →
+      BigNatLitsOk env.bigNatLits k →
+      (lowerCodeWithExts exts env cK k).run nK = .ok (eK, nK') →
+      HSimInvExts Δ env.bigNatLits rt R cK nK QH XH QT XT JHK ρH ρL JLK →
+      (∀ lbl, cK.loop? = some lbl →
+        ∃ d, (m.stripExts exts).decls.find? (·.name == cK.fn) = some d ∧
+          cK.params = d.params.map (·.ty)) →
+      HWp Δ rt cK.retTy JHK ρH QH XH k σ →
+      LExpr.wp Γ QT XT eK ρL JLK mem) :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  rw [lowerCodeWithExts.eq_2] at hrun
+  rw [LcCode.inFirstOrderExts.eq_2, Bool.and_eq_true] at hc
+  obtain ⟨hbnB, hbnK⟩ := bigNatLitsOk_jp hbn
+  simp only [lm_bind_run] at hrun
+  rcases hrun with ⟨lbl, n1, hfresh, pvs, n2, hpvs, b, n3, hbRun, kk, n4, hkkRun, hpure⟩
+  simp only [fresh, modifyGet, StateT.run, MonadStateOf.modifyGet, StateT.modifyGet,
+    Except.pure, Pure.pure, Except.ok.injEq, Prod.mk.injEq] at hfresh
+  rcases hfresh with ⟨rfl, rfl⟩
+  rw [list_mapM_map (fun p : LcParam => p.ty.toTTy) freshVar ps, mapM_freshVar_run] at hpvs
+  injection hpvs with hpvPair
+  have hpvEq : pvs = mkFreshVars (ps.map (·.ty.toTTy)) (n + 1) :=
+    (congrArg Prod.fst hpvPair).symm
+  have hn2Eq : n2 = n + 1 + ps.length := by
+    have h2 := congrArg Prod.snd hpvPair
+    simp only [List.length_map] at h2
+    exact h2.symm
+  subst hpvEq; subst hn2Eq
+  obtain ⟨hpe1, hn4Eq⟩ := pure_run_eq hpure
+  subst hpe1; subst hn4Eq
+  let c' : LCtx := { c with jps := (j, n, ps.map (·.ty)) :: c.jps }
+  have hpvTy : (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty) = ps.map (·.ty.toTTy) :=
+    mkFreshVars_map_ty _ (n + 1)
+  rw [LExpr.wp.eq_10]
+  intro Js hcl
+  rcases Js with ⟨kL, ⟨⟩⟩
+  have hJLbind : JL.bind (lBlockIds [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)])
+      (lBlockSig [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)]) (kL, PUnit.unit) =
+      JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL := rfl
+  rw [hJLbind] at hcl ⊢
+  rw [LExpr.closed.eq_2] at hcl
+  let kTyped : Cont (ps.map (·.ty.toTTy)) := hpvTy ▸ kL
+  have hkSetEq : JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL =
+      JL.set n (ps.map (·.ty.toTTy)) kTyped :=
+    jenv_set_cast_eq JL n hpvTy kL
+  rw [hkSetEq] at hcl ⊢
+  let Jj : List Word → HState → Prop := fun ws σ' =>
+    HInv rt σ' → OnceCellGlobalsOk env.bigNatLits σ' →
+      ∀ (xs : Tup Val (ps.map (·.ty.toTTy))), wordsOfTup xs = ws →
+        ∀ m', (HState.mem rt σ' ⋆ R) m' → kTyped xs m'
+  rw [HWp.eq_2] at hwp
+  have hBodyRule : ∀ (as : List Word) (σ' : HState), paramsMatch ps as →
+      HWp Δ rt c.retTy (JH.set j Jj) (ρH.bindAll ps as) QH XH body σ' → Jj as σ' := by
+    intro as σ' hpm hbodyWp hinv' honce' xs hws m' hm'
+    refine tup_apply_cast hpvTy kL xs m' (hcl.1 (hpvTy.symm ▸ xs) m' ?_)
+    let pvsL := (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map vArg
+    let cBody : LCtx := c'.bindAll ps pvsL
+    obtain ⟨hJpsEq, hLoopEq, hFnEq, hParamsEq, hRetEq, hRtEq⟩ := bindAll_fields ps pvsL c'
+    have hcIds1 : ctxIdsBelow c (n + 1) := ctxIdsBelow_mono (Nat.le_succ n) hsim.idsOk
+    have hc'Ids1 : ctxIdsBelow c' (n + 1) := ctxIdsBelow_pushJp hcIds1 (Nat.lt_succ_self n)
+    have hc'Ids2 : ctxIdsBelow c' (n + 1 + ps.length) :=
+      ctxIdsBelow_mono (by omega) hc'Ids1
+    have hc'BindIds : ctxIdsBelow cBody (n + 1 + ps.length) :=
+      ctxIdsBelow_bindAll hc'Ids2 (fun a ha => by
+        have ha' := mkFreshVars_vArg_ltBound a ha
+        simpa [List.length_map] using ha')
+    have hrt' : LArg.eval
+        (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
+          ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs))
+        i64 cBody.rt = some rt := by
+      rw [hRtEq, LArg.eval_bind_of_ltBound (n := n + 1)]
+      · exact hsim.rtOk
+      · exact argIdsBelow_mono (Nat.le_succ n) hsim.idsOk.1
+      · intro b1 hb1; exact mkFreshVars_id_ge _ (n + 1) b1 hb1
+    have hvar' : VarRel cBody (ρH.bindAll ps as)
+        (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
+          ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs)) :=
+      VarRel.bindAll_of_pushJp hc'Ids1 hsim.varRel hpm hws
+    have hjp' : JpRelExts rt env.bigNatLits R c' (JH.set j Jj)
+        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+      jprelExts_push_jp_params hsim.idsOk hsim.jpRel (Nat.le_refl n)
+    have hjpBind : JpRelExts rt env.bigNatLits R cBody (JH.set j Jj)
+        (JL.set n (ps.map (·.ty.toTTy)) kTyped) := by
+      intro jj ll ts hlu
+      rw [hJpsEq] at hlu
+      exact hjp' jj ll ts hlu
+    have hloopRel' : LoopRelExts Δ env.bigNatLits rt R c' QH XH
+        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+      LoopRelExts.push_jp hsim.idsOk hsim.loopRel (Nat.le_refl n)
+    have hloopBind : LoopRelExts Δ env.bigNatLits rt R cBody QH XH
+        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+      loopRelExts_of_eq hLoopEq hFnEq hParamsEq hRetEq hloopRel'
+    have hpostBody : HPostRelExts rt cBody.retTy env.bigNatLits R QH (hRetEq.symm ▸ QT) :=
+      postRelExts_cast hRetEq hsim.postRel
+    have hsimBody : HSimInvExts Δ env.bigNatLits rt R cBody (n + 1 + ps.length)
+        QH XH (hRetEq.symm ▸ QT) XT (JH.set j Jj) (ρH.bindAll ps as)
+        (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
+          ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs))
+        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+      HSimInvExts.mk hc'BindIds hrt' hvar' hjpBind hloopBind hpostBody hsim.xpostRel
+    have hcBodyFo : body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+        (cBody.jps.map fun p => (p.1, p.2.2)) = true := by
+      rw [hJpsEq]; exact hc.1
+    have hloopBody : ∀ lbl_l, cBody.loop? = some lbl_l →
+        ∃ d, (m.stripExts exts).decls.find? (·.name == cBody.fn) = some d ∧
+          cBody.params = d.params.map (·.ty) := by
+      intro lbl_l heq
+      rw [hLoopEq] at heq; rw [hFnEq, hParamsEq]
+      exact hloop lbl_l heq
+    have hbodyWp' : HWp Δ rt cBody.retTy (JH.set j Jj) (ρH.bindAll ps as) QH XH body σ' := by
+      rw [hRetEq]; exact hbodyWp
+    refine post_cast_wp hRetEq ?_
+    exact hBodyRec cBody (n + 1 + ps.length) n3 b hcBodyFo hbnB hbRun hsimBody hloopBody
+      hinv' honce' hm' hbodyWp'
+  have hkWp := hwp Jj hBodyRule
+  have hc1Bind : body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
+      ((c'.bindAll ps ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map vArg)).jps.map
+        fun p => (p.1, p.2.2)) = true := by
+    rw [bindAll_jps]; exact hc.1
+  have hn3 : n + 1 + ps.length ≤ n3 :=
+    lowerCodeWithExts_mono_of_fo hfrag henv body _ hc1Bind _ _ _ hbRun
+  have hc'IdsN3 : ctxIdsBelow c' n3 :=
+    ctxIdsBelow_mono hn3 (ctxIdsBelow_mono (by omega)
+      (ctxIdsBelow_pushJp (ctxIdsBelow_mono (Nat.le_succ n) hsim.idsOk) (Nat.lt_succ_self n)))
+  have hjpK : JpRelExts rt env.bigNatLits R c' (JH.set j Jj)
+      (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+    jprelExts_push_jp_params hsim.idsOk hsim.jpRel (Nat.le_refl n)
+  have hloopRelK : LoopRelExts Δ env.bigNatLits rt R c' QH XH
+      (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+    LoopRelExts.push_jp hsim.idsOk hsim.loopRel (Nat.le_refl n)
+  have hvarK : VarRel c' ρH ρL := hsim.varRel
+  have hsimK : HSimInvExts Δ env.bigNatLits rt R c' n3 QH XH QT XT (JH.set j Jj) ρH ρL
+      (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
+    HSimInvExts.mk hc'IdsN3 hsim.rtOk hvarK hjpK hloopRelK hsim.postRel hsim.xpostRel
+  exact hKRec n3 n4 kk hc.2 hbnK hkkRun hsimK hloop hkWp
+
 private theorem lowerCodeWithExts_sound_aux {m : LcModule} {exts : List C0Extern}
     {allowBigNat : Bool} {env : LEnv}
     (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
@@ -288,85 +555,7 @@ private theorem lowerCodeWithExts_sound_aux {m : LcModule} {exts : List C0Extern
     | some jump =>
       rw [hst] at hrun
       dsimp only at hrun
-      dsimp only [selfTailJump?] at hst
-      cases hcl : c.loop? with
-      | none => simp [hcl] at hst
-      | some lbl =>
-        simp only [hcl] at hst
-        cases hv : v with
-        | fap f as =>
-          subst hv
-          simp only at hst
-          by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
-          · simp only [hself, ↓reduceIte] at hst
-            injection hst with hj
-            subst hj
-            cases hk : k with
-            | ret arg =>
-              cases arg with
-              | var y =>
-                dsimp only [isSelfTail] at hself
-                simp only [hk, Bool.and_eq_true, beq_iff_eq] at hself
-                rcases hself with ⟨⟨rfl, rfl⟩, _⟩
-                obtain ⟨d, hfind, hcParams⟩ := hloop lbl hcl
-                have hdMem : d ∈ (m.stripExts exts).decls := List.mem_of_find?_eq_some hfind
-                have hdNameEq : d.name = c.fn :=
-                  beq_iff_eq.mp (List.find?_some (p := fun x : LcDecl => x.name == c.fn) hfind)
-                have hExtNone : lookupC0Extern exts c.fn = none := by
-                  rw [← hdNameEq]; exact (lookupC0Extern_of_mem_stripExts hdMem).2
-                obtain ⟨hnPrim, _, hargsOk⟩ :=
-                  LcVal.inFirstOrderExts_fap_of_find hc.1 hExtNone hfind
-                have hargsOkC : argsOkForTys as c.params = true := hcParams ▸ hargsOk
-                rw [HWp.eq_1, HVal.wp.eq_10] at hwp
-                cases hevH : ρH.evalArgsOwn as with
-                | none => simp [hevH] at hwp
-                | some ws =>
-                  have hnp : isPrimName c.fn = false := by
-                    revert hnPrim; cases isPrimName c.fn <;> decide
-                  simp only [hevH] at hwp
-                  split at hwp
-                  · next ht => rw [hnp] at ht; cases ht
-                  · have ⟨P, E, hcall, hP, hE⟩ :
-                        ∃ P E, Δ c.fn ws σ P E ∧
-                          (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧
-                            HWp Δ rt c.retTy JH (ρH.set x ty r') QH XH k σ') ∧
-                          (∀ c σ', E c σ' → XH c σ') := by
-                      by_cases hreg : as.length ≤ regArgs
-                      · rw [ite_eq_left hreg] at hwp; exact hwp
-                      · rw [ite_eq_right hreg] at hwp; exact hwp σ.st.extraArgs σ.st.extraLen
-                    rw [lm_bind_run] at hrun
-                    rcases hrun with ⟨las, n1, hmap, hpure⟩
-                    obtain ⟨hpe1, hn1Eq⟩ := pure_run_eq hpure
-                    subst hpe1; subst hn1Eq
-                    obtain ⟨rfl, _, xs, hevL, hws⟩ :=
-                      mapM_argAt_tys_spec hargsOkC hevH hsim.idsOk hsim.varRel hmap
-                    obtain ⟨kLoop, hgetLoop, hkLoop⟩ := hsim.loopRel lbl hcl
-                    refine wp_jump hgetLoop hevL
-                      (hkLoop ws σ P E hcall hinv honce ?_ hE xs hws mem hm)
-                    intro r σ' hrP
-                    obtain ⟨r', htoW, hretWp⟩ := hP r σ' hrP
-                    rw [hk, HWp.eq_5] at hretWp
-                    cases hevRet : (ρH.set x ty r').evalArgAt (.var x) c.retTy with
-                    | none => simp [hevRet] at hretWp
-                    | some w =>
-                      simp only [hevRet] at hretWp
-                      obtain ⟨rw, hrw, rfl⟩ := evalArgAt_selfTail_ret htoW hevRet
-                      exact ⟨rw, hrw, hretWp⟩
-              | erased => simp [isSelfTail, hk] at hself
-            | let_ _ _ _ _ => simp [isSelfTail, hk] at hself
-            | jp _ _ _ _ => simp [isSelfTail, hk] at hself
-            | jmp _ _ => simp [isSelfTail, hk] at hself
-            | cases _ _ => simp [isSelfTail, hk] at hself
-            | unreach => simp [isSelfTail, hk] at hself
-            | oset _ _ _ _ => simp [isSelfTail, hk] at hself
-            | uset _ _ _ _ => simp [isSelfTail, hk] at hself
-            | sset _ _ _ _ _ _ => simp [isSelfTail, hk] at hself
-            | setTag _ _ _ => simp [isSelfTail, hk] at hself
-            | inc _ _ _ _ => simp [isSelfTail, hk] at hself
-            | dec _ _ _ _ => simp [isSelfTail, hk] at hself
-            | del _ _ => simp [isSelfTail, hk] at hself
-          · simp [hself] at hst
-        | _ => simp [hv] at hst
+      exact lowerCodeWithExts_selfTail_sound hc.1 hst hrun hsim hloop hinv honce hm hwp
     | none =>
       rw [hst] at hrun
       dsimp only at hrun
@@ -390,131 +579,14 @@ private theorem lowerCodeWithExts_sound_aux {m : LcModule} {exts : List C0Extern
         nr nk ek hc.2 hbnK hek hsim' hloop hinv' honce' hm' hwpK
   | .jp j ps body k, c, n, n', e, rt, R, QH, XH, QT, XT, JH, ρH, ρL, JL, σ, mem,
       hc, hbn, hrun, hsim, hloop, hinv, honce, hm, hwp => by
-    rw [lowerCodeWithExts.eq_2] at hrun
-    rw [LcCode.inFirstOrderExts.eq_2, Bool.and_eq_true] at hc
-    obtain ⟨hbnB, hbnK⟩ := bigNatLitsOk_jp hbn
-    simp only [lm_bind_run] at hrun
-    rcases hrun with ⟨lbl, n1, hfresh, pvs, n2, hpvs, b, n3, hbRun, kk, n4, hkkRun, hpure⟩
-    simp only [fresh, modifyGet, StateT.run, MonadStateOf.modifyGet, StateT.modifyGet,
-      Except.pure, Pure.pure, Except.ok.injEq, Prod.mk.injEq] at hfresh
-    rcases hfresh with ⟨rfl, rfl⟩
-    rw [list_mapM_map (fun p : LcParam => p.ty.toTTy) freshVar ps, mapM_freshVar_run] at hpvs
-    injection hpvs with hpvPair
-    have hpvEq : pvs = mkFreshVars (ps.map (·.ty.toTTy)) (n + 1) :=
-      (congrArg Prod.fst hpvPair).symm
-    have hn2Eq : n2 = n + 1 + ps.length := by
-      have h2 := congrArg Prod.snd hpvPair
-      simp only [List.length_map] at h2
-      exact h2.symm
-    subst hpvEq; subst hn2Eq
-    obtain ⟨hpe1, hn4Eq⟩ := pure_run_eq hpure
-    subst hpe1; subst hn4Eq
-    let c' : LCtx := { c with jps := (j, n, ps.map (·.ty)) :: c.jps }
-    have hpvTy : (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty) = ps.map (·.ty.toTTy) :=
-      mkFreshVars_map_ty _ (n + 1)
-    rw [LExpr.wp.eq_10]
-    intro Js hcl
-    rcases Js with ⟨kL, ⟨⟩⟩
-    have hJLbind : JL.bind (lBlockIds [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)])
-        (lBlockSig [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)]) (kL, PUnit.unit) =
-        JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL := rfl
-    rw [hJLbind] at hcl ⊢
-    rw [LExpr.closed.eq_2] at hcl
-    let kTyped : Cont (ps.map (·.ty.toTTy)) := hpvTy ▸ kL
-    have hkSetEq : JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL =
-        JL.set n (ps.map (·.ty.toTTy)) kTyped :=
-      jenv_set_cast_eq JL n hpvTy kL
-    rw [hkSetEq] at hcl ⊢
-    let Jj : List Word → HState → Prop := fun ws σ' =>
-      HInv rt σ' → OnceCellGlobalsOk env.bigNatLits σ' →
-        ∀ (xs : Tup Val (ps.map (·.ty.toTTy))), wordsOfTup xs = ws →
-          ∀ m', (HState.mem rt σ' ⋆ R) m' → kTyped xs m'
-    rw [HWp.eq_2] at hwp
-    have hBodyRule : ∀ (as : List Word) (σ' : HState), paramsMatch ps as →
-        HWp Δ rt c.retTy (JH.set j Jj) (ρH.bindAll ps as) QH XH body σ' → Jj as σ' := by
-      intro as σ' hpm hbodyWp hinv' honce' xs hws m' hm'
-      refine tup_apply_cast hpvTy kL xs m' (hcl.1 (hpvTy.symm ▸ xs) m' ?_)
-      let pvsL := (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map vArg
-      let cBody : LCtx := c'.bindAll ps pvsL
-      obtain ⟨hJpsEq, hLoopEq, hFnEq, hParamsEq, hRetEq, hRtEq⟩ := bindAll_fields ps pvsL c'
-      have hcIds1 : ctxIdsBelow c (n + 1) := ctxIdsBelow_mono (Nat.le_succ n) hsim.idsOk
-      have hc'Ids1 : ctxIdsBelow c' (n + 1) := ctxIdsBelow_pushJp hcIds1 (Nat.lt_succ_self n)
-      have hc'Ids2 : ctxIdsBelow c' (n + 1 + ps.length) :=
-        ctxIdsBelow_mono (by omega) hc'Ids1
-      have hc'BindIds : ctxIdsBelow cBody (n + 1 + ps.length) :=
-        ctxIdsBelow_bindAll hc'Ids2 (fun a ha => by
-          have ha' := mkFreshVars_vArg_ltBound a ha
-          simpa [List.length_map] using ha')
-      have hrt' : LArg.eval
-          (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
-            ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs))
-          i64 cBody.rt = some rt := by
-        rw [hRtEq, LArg.eval_bind_of_ltBound (n := n + 1)]
-        · exact hsim.rtOk
-        · exact argIdsBelow_mono (Nat.le_succ n) hsim.idsOk.1
-        · intro b1 hb1; exact mkFreshVars_id_ge _ (n + 1) b1 hb1
-      have hvar' : VarRel cBody (ρH.bindAll ps as)
-          (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
-            ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs)) :=
-        VarRel.bindAll_of_pushJp hc'Ids1 hsim.varRel hpm hws
-      have hjp' : JpRelExts rt env.bigNatLits R c' (JH.set j Jj)
-          (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-        jprelExts_push_jp_params hsim.idsOk hsim.jpRel (Nat.le_refl n)
-      have hjpBind : JpRelExts rt env.bigNatLits R cBody (JH.set j Jj)
-          (JL.set n (ps.map (·.ty.toTTy)) kTyped) := by
-        intro jj ll ts hlu
-        rw [hJpsEq] at hlu
-        exact hjp' jj ll ts hlu
-      have hloopRel' : LoopRelExts Δ env.bigNatLits rt R c' QH XH
-          (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-        LoopRelExts.push_jp hsim.idsOk hsim.loopRel (Nat.le_refl n)
-      have hloopBind : LoopRelExts Δ env.bigNatLits rt R cBody QH XH
-          (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-        loopRelExts_of_eq hLoopEq hFnEq hParamsEq hRetEq hloopRel'
-      have hpostBody : HPostRelExts rt cBody.retTy env.bigNatLits R QH (hRetEq.symm ▸ QT) :=
-        postRelExts_cast hRetEq hsim.postRel
-      have hsimBody : HSimInvExts Δ env.bigNatLits rt R cBody (n + 1 + ps.length)
-          QH XH (hRetEq.symm ▸ QT) XT (JH.set j Jj) (ρH.bindAll ps as)
-          (ρL.bind (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1))
-            ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) (hpvTy.symm ▸ xs))
-          (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-        HSimInvExts.mk hc'BindIds hrt' hvar' hjpBind hloopBind hpostBody hsim.xpostRel
-      have hcBodyFo : body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
-          (cBody.jps.map fun p => (p.1, p.2.2)) = true := by
-        rw [hJpsEq]; exact hc.1
-      have hloopBody : ∀ lbl_l, cBody.loop? = some lbl_l →
-          ∃ d, (m.stripExts exts).decls.find? (·.name == cBody.fn) = some d ∧
-            cBody.params = d.params.map (·.ty) := by
-        intro lbl_l heq
-        rw [hLoopEq] at heq; rw [hFnEq, hParamsEq]
-        exact hloop lbl_l heq
-      have hbodyWp' : HWp Δ rt cBody.retTy (JH.set j Jj) (ρH.bindAll ps as) QH XH body σ' := by
-        rw [hRetEq]; exact hbodyWp
-      refine post_cast_wp hRetEq ?_
-      exact lowerCodeWithExts_sound_aux hfrag henv hΓ hret hexts hbnEmpty body cBody
-        (n + 1 + ps.length) n3 b hcBodyFo hbnB hbRun hsimBody hloopBody hinv' honce' hm' hbodyWp'
-    have hkWp := hwp Jj hBodyRule
-    have hc1Bind : body.inFirstOrderExts exts allowBigNat (m.stripExts exts).decls
-        ((c'.bindAll ps ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map vArg)).jps.map
-          fun p => (p.1, p.2.2)) = true := by
-      rw [bindAll_jps]; exact hc.1
-    have hn3 : n + 1 + ps.length ≤ n3 :=
-      lowerCodeWithExts_mono_of_fo hfrag henv body _ hc1Bind _ _ _ hbRun
-    have hc'IdsN3 : ctxIdsBelow c' n3 :=
-      ctxIdsBelow_mono hn3 (ctxIdsBelow_mono (by omega)
-        (ctxIdsBelow_pushJp (ctxIdsBelow_mono (Nat.le_succ n) hsim.idsOk) (Nat.lt_succ_self n)))
-    have hjpK : JpRelExts rt env.bigNatLits R c' (JH.set j Jj)
-        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-      jprelExts_push_jp_params hsim.idsOk hsim.jpRel (Nat.le_refl n)
-    have hloopRelK : LoopRelExts Δ env.bigNatLits rt R c' QH XH
-        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-      LoopRelExts.push_jp hsim.idsOk hsim.loopRel (Nat.le_refl n)
-    have hvarK : VarRel c' ρH ρL := hsim.varRel
-    have hsimK : HSimInvExts Δ env.bigNatLits rt R c' n3 QH XH QT XT (JH.set j Jj) ρH ρL
-        (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
-      HSimInvExts.mk hc'IdsN3 hsim.rtOk hvarK hjpK hloopRelK hsim.postRel hsim.xpostRel
-    exact lowerCodeWithExts_sound_aux hfrag henv hΓ hret hexts hbnEmpty k c' n3 n4 kk
-      hc.2 hbnK hkkRun hsimK hloop hinv honce hm hkWp
+    exact lowerCodeWithExts_jp_sound hfrag henv hc hbn hrun hsim hloop hwp
+      (fun cB nB nB' eB _ _ _ _ _ _ _ hcB hbnB hrB hsimB hlB hinvB honceB hmB hwpB =>
+        lowerCodeWithExts_sound_aux hfrag henv hΓ hret hexts hbnEmpty body cB nB nB' eB
+          hcB hbnB hrB hsimB hlB hinvB honceB hmB hwpB)
+      (fun nK nK' eK _ _ hcK hbnK hrK hsimK hlK hwpK =>
+        lowerCodeWithExts_sound_aux hfrag henv hΓ hret hexts hbnEmpty k
+          { c with jps := (j, n, ps.map (·.ty)) :: c.jps } nK nK' eK
+          hcK hbnK hrK hsimK hlK hinv honce hm hwpK)
   | .jmp j as, c, n, n', e, rt, R, QH, XH, QT, XT, JH, ρH, ρL, JL, σ, mem,
       hc, _, hrun, hsim, _, hinv, honce, hm, hwp => by
     rw [lowerCodeWithExts.eq_3] at hrun
