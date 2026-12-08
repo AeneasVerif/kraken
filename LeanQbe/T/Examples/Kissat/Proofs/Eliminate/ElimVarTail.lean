@@ -42,9 +42,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 public abbrev evTailExpr (p : Tup Val [i64, i32]) (acap wcap r_off : BitVec 64)
-    (pl nl np nn neg_off : BitVec 32) (push_pos : Bool)
+    (pl nl np nn neg_off : BitVec 32) (push_pos ext_ok : Bool)
     (p_43 : Tup Val [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  Expr.group (fun _Js => Blocks.cons (fun (p_44 : Tup Val [.bool]) => Expr.jnz (Arg.var p_44.fst)
+  Expr.group (fun _Js => Blocks.cons (fun (_p_44 : Tup Val []) =>
+    Expr.jnz (Arg.var p_43.snd.snd.snd.fst)
     (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "kissat_bve_commit_resolvents"
       (Arg.var p.fst, Arg.var r_off, Arg.var p_43.fst, ()) fun p_50 => Expr.let_ (Op.mk
       (OpCode.cmp CmpOp.ne i64 Ty.bool rfl) (Arg.var p_50.fst, Arg.imm 1, ())) fun p_51 =>
@@ -72,36 +73,55 @@ public abbrev evTailExpr (p : Tup Val [i64, i32]) (acap wcap r_off : BitVec 64)
       (Arg.var p.fst, Arg.var pl, Arg.imm 0, Arg.var np, ()) fun p => Expr.jnz (Arg.var p.fst)
       (Expr.jump Js.fst (Arg.imm true, ())) (Expr.jump Js.fst (Arg.imm false, ()))) (Expr.jump
       Js.fst (Arg.imm false, ())))))) (Expr.ret (Arg.imm 1, ()))) Blocks.nil) fun Js => Expr.jnz
-    (Arg.var p_43.snd.snd.snd.fst) (Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var p_43.fst, Arg.var
-    r_off, ())) fun p_44 => Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_43.snd.fst, Arg.imm 2,
-    ())) fun p_45 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_44.fst, Arg.var p_45.fst, ()))
-    fun p_46 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_46.fst, Arg.imm 16, ())) fun p_47 =>
-    Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_43.snd.fst, Arg.imm 4, ())) fun p_48 =>
-    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_43.snd.snd.fst, Arg.var p_48.fst, ())) fun p_49 =>
-    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_49.fst, Arg.imm 16, ())) fun p_50 => Expr.group
-    (fun _Js_2 => Blocks.cons (fun (p : Tup Val [.bool]) => Expr.jump Js.fst (Arg.var p.fst, ()))
-    Blocks.nil) fun Js => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 48, ())) fun
-    p_51 => Expr.load i64 (Arg.var p_51.fst) fun ld => Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var
-    acap, Arg.var ld, ())) fun p_52 => Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
-    (Arg.var p_47.fst, Arg.var p_52.fst, ())) fun p_53 => Expr.jnz (Arg.var p_53.fst) (Expr.jump
-    Js.fst (Arg.imm false, ())) (Expr.group (fun _Js_2 => Blocks.cons (fun (p : Tup Val [.bool]) =>
-    Expr.jump Js.fst (Arg.var p.fst, ())) Blocks.nil) fun Js => Expr.let_ (Op.mk (OpCode.add i64)
-    (Arg.var p.fst, Arg.imm 56, ())) fun p_54 => Expr.load i64 (Arg.var p_54.fst) fun ld =>
-    Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var wcap, Arg.var ld, ())) fun p_55 => Expr.let_ (Op.mk
-    (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl) (Arg.var p_50.fst, Arg.var p_55.fst, ())) fun p_56 =>
-    Expr.jnz (Arg.var p_56.fst) (Expr.group (fun _Js_2 => Blocks.cons (fun (_p_57 : Tup Val []) =>
-    Expr.group (fun _Js_3 => Blocks.cons (fun (p : Tup Val [.bool]) => Expr.jump Js.fst (Arg.var
-    p.fst, ())) Blocks.nil) fun Js => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm
-    56, ())) fun p => Expr.load i64 (Arg.var p.fst) fun ld => Expr.let_ (Op.mk (OpCode.sub i64)
-    (Arg.var wcap, Arg.var ld, ())) fun p => Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool
-    rfl) (Arg.var p_50.fst, Arg.var p.fst, ())) fun p => Expr.jnz (Arg.var p.fst) (Expr.jump
-    Js.fst (Arg.imm false, ())) (Expr.jump Js.fst (Arg.var p_43.snd.snd.snd.fst, ()))) Blocks.nil)
-    fun Js => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 464, ())) fun p_57 =>
-    Expr.load i64 (Arg.var p_57.fst) fun ld => Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool
-    rfl) (Arg.var ld, Arg.imm 0, ())) fun p_58 => Expr.jnz (Arg.var p_58.fst) (Expr.call (as :=
-    [i64]) (bs := []) "kissat_defrag_vectors" (Arg.var p.fst, ()) fun _p => Expr.jump Js.fst ())
-    (Expr.jump Js.fst ())) (Expr.jump Js.fst (Arg.var p_43.snd.snd.snd.fst, ())))) (Expr.jump
-    Js.fst (Arg.var p_43.snd.snd.snd.fst, ()))
+    (Arg.var p_43.snd.snd.snd.fst)
+    (Expr.jnz (Arg.var ext_ok)
+      (Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var p_43.fst, Arg.var r_off, ())) fun p_44 =>
+      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_43.snd.fst, Arg.imm 2, ())) fun p_45 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_44.fst, Arg.var p_45.fst, ())) fun p_46 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_46.fst, Arg.imm 16, ())) fun p_47 =>
+      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_43.snd.fst, Arg.imm 4, ())) fun p_48 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_43.snd.snd.fst, Arg.var p_48.fst, ()))
+        fun p_49 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_49.fst, Arg.imm 16, ())) fun p_50 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 48, ())) fun p_51 =>
+      Expr.load i64 (Arg.var p_51.fst) fun ld =>
+      Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var acap, Arg.var ld, ())) fun p_52 =>
+      Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl) (Arg.var p_47.fst, Arg.var p_52.fst,
+        ())) fun p_53 =>
+      Expr.jnz (Arg.var p_53.fst)
+        (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 760, ())) fun p =>
+         Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst) (Expr.ret (Arg.imm 2, ())))
+        (Expr.group (fun _Js_2 => Blocks.cons (fun (_ : Tup Val []) => Expr.jump Js.fst ())
+           Blocks.nil) fun Js =>
+         Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 56, ())) fun p_54 =>
+         Expr.load i64 (Arg.var p_54.fst) fun ld =>
+         Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var wcap, Arg.var ld, ())) fun p_55 =>
+         Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
+           (Arg.var p_50.fst, Arg.var p_55.fst, ())) fun p_56 =>
+         Expr.jnz (Arg.var p_56.fst)
+           (Expr.group (fun _Js_2 => Blocks.cons (fun (_p_57 : Tup Val []) =>
+             Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 56, ())) fun p_a =>
+             Expr.load i64 (Arg.var p_a.fst) fun ld =>
+             Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var wcap, Arg.var ld, ())) fun p_b =>
+             Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
+               (Arg.var p_50.fst, Arg.var p_b.fst, ())) fun p_c =>
+             Expr.jnz (Arg.var p_c.fst)
+               (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 760, ())) fun p_o =>
+                Expr.store (t := i64) (Arg.imm 1) (Arg.var p_o.fst) (Expr.ret (Arg.imm 2, ())))
+               (Expr.jump Js.fst ())) Blocks.nil)
+            fun Js =>
+              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 464, ())) fun p_57 =>
+              Expr.load i64 (Arg.var p_57.fst) fun ld =>
+              Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
+                (Arg.var ld, Arg.imm 0, ())) fun p_58 =>
+              Expr.jnz (Arg.var p_58.fst)
+                (Expr.call (as := [i64]) (bs := []) "kissat_defrag_vectors" (Arg.var p.fst, ())
+                  fun _p => Expr.jump Js.fst ())
+                (Expr.jump Js.fst ()))
+           (Expr.jump Js.fst ())))
+      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 760, ())) fun p =>
+       Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst) (Expr.ret (Arg.imm 2, ()))))
+    (Expr.jump Js.fst ())
 
 public theorem bveWeakItemOk_of_entry {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {lit : Nat} {w : BitVec 32}
@@ -128,7 +148,7 @@ public theorem bveWeakItemOk_mono_refs {cv al al' : Nat} {ar ar' : List (BitVec 
 
 public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp acap wcap r_off rp r_cnt w_est : BitVec 64}
-    {v pl nl np nn neg_off : BitVec 32} {push_pos fit : Bool}
+    {v pl nl np nn neg_off : BitVec 32} {push_pos ext_ok fit : Bool}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hDef : Γ.Has "kissat_defrag_vectors" (defragVectorsSpecWith F))
@@ -164,21 +184,21 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (evTailExpr (hp, v, ()) acap wcap r_off pl nl np nn neg_off push_pos
+    wp Γ Q X (evTailExpr (hp, v, ()) acap wcap r_off pl nl np nn neg_off push_pos ext_ok
       (rp, r_cnt, w_est, fit, ())) m := by
   dsimp only [evTailExpr]
-  let FitInv : (Bool × FullHdr × ArrVals) → Mem 64 → Prop := fun (_, h1, vs1) m1 =>
+  let FitInv : (FullHdr × ArrVals) → Mem 64 → Prop := fun (h1, vs1) m1 =>
     ElimVarInv F F0 F_cur hp h0 vs0 R h1 vs1 m1 ∧
     vs1.arena = vs.arena ∧ vs1.scratch_buf = vs.scratch_buf ∧
     h1.arena_len = h.arena_len ∧ h1.cur_vars = h.cur_vars ∧ h1.scratch_cap = h.scratch_cap
-  refine wp_join_state (ts := [.bool]) (α := Bool × FullHdr × ArrVals)
-    (fun s => (s.1, ())) FitInv ?_ ?_
-  · rintro _ ⟨fit1, h1, vs1⟩ m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
-    rw [Blocks.get_here]; dsimp only
+  refine wp_join_state (ts := []) (α := FullHdr × ArrVals)
+    (fun _ => ()) FitInv ?_ ?_
+  · rintro _ ⟨h1, vs1⟩ m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
+    rw [Blocks.get_here]
     have hbhi1 : bveHeapIdx h1 = bveHeapIdx h := by simp only [bveHeapIdx, hsc1]
     have hhi1 : (vs1.scratch_buf[bveHeapIdx h1]?.getD 0#32).toNat ≤ h1.cur_vars.toNat := by
       rw [hbhi1, hcv1, hscr1]; exact hhi_ok
-    cases fit1 with
+    cases fit with
     | false =>
       sym =>
        fsteps_nogrp
@@ -378,63 +398,65 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
     | false =>
       sym =>
        fsteps_nogrp
-       ftactic => exact hJfit (false, h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
+       ftactic => exact hJfit (h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
     | true =>
       have hm4 := ev_sep_lr4.mpr hs.mem
-      sym =>
-       fsteps_nogrp
-       ftactic =>
-        refine wp_join_state (ts := [.bool]) (α := Bool × FullHdr × ArrVals)
-          (fun s => (s.1, ())) FitInv ?_ ?_
-        · rintro _ s m' hinv
-          rw [Blocks.get_here]; dsimp only
-          exact hJfit s m' hinv
-        · intro _ hJfit2
-          sym =>
-           fsteps_nogrp
-           · ftactic => exact hJfit2 (false, h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
-           · ftactic =>
-              refine wp_join_state (ts := [.bool]) (α := Bool × FullHdr × ArrVals)
-                (fun s => (s.1, ())) FitInv ?_ ?_
-              · rintro _ s m' hinv
-                rw [Blocks.get_here]; dsimp only
-                exact hJfit2 s m' hinv
-              · intro _ hJfit3
-                sym =>
-                 fsteps_nogrp
-                 · ftactic =>
-                    refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
-                      (fun (h1, vs1) m1 => FitInv (true, h1, vs1) m1) ?_ ?_
-                    · rintro _ ⟨h1, vs1⟩ m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
-                      rw [Blocks.get_here]; dsimp only
-                      have hm1_4 := ev_sep_lr4.mpr hs1.mem
-                      sym =>
-                       fsteps_nogrp
-                       ftactic =>
-                        refine wp_join_state (ts := [.bool]) (α := Bool × FullHdr × ArrVals)
-                          (fun s => (s.1, ())) FitInv ?_ ?_
-                        · rintro _ s m' hinv
-                          rw [Blocks.get_here]; dsimp only
-                          exact hJfit3 s m' hinv
-                        · intro _ hJfit4
-                          sym =>
-                           fsteps_nogrp
-                           · ftactic =>
-                              exact hJfit4 (false, h1, vs1) m1
-                                ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
-                           · ftactic =>
-                              exact hJfit4 (true, h1, vs1) m1
-                                ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
-                    · intro _ hJdef
-                      sym =>
-                       fsteps_nogrp
-                       · ftactic =>
-                          refine elimVar_call_defrag hDef hs ?_
-                          intro h1 vs1 m1 hs1 har1 hscr1 hal1 hcv1 hsc1
-                          exact hJdef (h1, vs1) m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
-                       · ftactic =>
-                          exact hJdef (h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
-                 · ftactic =>
-                    exact hJfit3 (true, h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
+      cases ext_ok with
+      | false =>
+        sym =>
+         fsteps_nogrp
+         ftactic =>
+          rename_i mOom hmOom
+          have hsOom := ev_set_oom hF hs hmOom
+          exact hQ 2#64 _ _ _ hsOom.frame hsOom.bounds hsOom.lens hsOom.wit hsOom.lm
+            hsOom.tmk hsOom.nodup (fun _ => hhi_ok) hsOom.refs_mono (Or.inr (Or.inl rfl))
+            (fun h => by cases h) hsOom.gu23 hsOom.mem
+      | true =>
+        sym =>
+         fsteps_nogrp
+         · ftactic =>
+            rename_i mOom hmOom
+            have hsOom := ev_set_oom hF hs hmOom
+            exact hQ 2#64 _ _ _ hsOom.frame hsOom.bounds hsOom.lens hsOom.wit hsOom.lm
+              hsOom.tmk hsOom.nodup (fun _ => hhi_ok) hsOom.refs_mono (Or.inr (Or.inl rfl))
+              (fun h => by cases h) hsOom.gu23 hsOom.mem
+         · ftactic =>
+            refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ()) FitInv ?_ ?_
+            · rintro _ s m' hinv
+              rw [Blocks.get_here]; exact hJfit s m' hinv
+            · intro _ hJfit2
+              sym =>
+               fsteps_nogrp
+               · ftactic =>
+                  refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
+                    FitInv ?_ ?_
+                  · rintro _ ⟨h1, vs1⟩ m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
+                    rw [Blocks.get_here]; dsimp only
+                    have hm1_4 := ev_sep_lr4.mpr hs1.mem
+                    have hbhi1 : bveHeapIdx h1 = bveHeapIdx h := by simp only [bveHeapIdx, hsc1]
+                    have hhi1 : (vs1.scratch_buf[bveHeapIdx h1]?.getD 0#32).toNat ≤
+                        h1.cur_vars.toNat := by
+                      rw [hbhi1, hcv1, hscr1]; exact hhi_ok
+                    sym =>
+                     fsteps_nogrp
+                     · ftactic =>
+                        rename_i mOom hmOom
+                        have hsOom := ev_set_oom hF hs1 hmOom
+                        exact hQ 2#64 _ _ _ hsOom.frame hsOom.bounds hsOom.lens hsOom.wit hsOom.lm
+                          hsOom.tmk hsOom.nodup (fun _ => hhi1) hsOom.refs_mono
+                          (Or.inr (Or.inl rfl)) (fun h => by cases h) hsOom.gu23 hsOom.mem
+                     · ftactic =>
+                        exact hJfit2 (h1, vs1) m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
+                  · intro _ hJdef
+                    sym =>
+                     fsteps_nogrp
+                     · ftactic =>
+                        refine elimVar_call_defrag hDef hs ?_
+                        intro h1 vs1 m1 hs1 har1 hscr1 hal1 hcv1 hsc1
+                        exact hJdef (h1, vs1) m1 ⟨hs1, har1, hscr1, hal1, hcv1, hsc1⟩
+                     · ftactic =>
+                        exact hJdef (h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
+               · ftactic =>
+                  exact hJfit2 (h, vs) m ⟨hs, rfl, rfl, rfl, rfl, rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

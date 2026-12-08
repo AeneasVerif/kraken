@@ -107,13 +107,16 @@ private theorem hp_wp {Q : Post τ} (hHPush : Γ.Has "kissat_elim_heap_push" eli
   dsimp only [ResHeap] at hm0; unfold hpE; sym => fsteps_nogrp; ftactic =>
     refine wp_call_of_spec _ _ (hHPush _ _ _ X ?_); dsimp only [elimHeapPushSpec, vals, Arg.val]
     refine ⟨resHdr h ag ni nr h.tmp_len, vs.watch_vec, vs.watch_stk, vs.q_stamp, ws1, vs.score, ss,
+      some vs.work_stk2,
       array (t := i8) h.lit_mark lm ⋆ array (t := i8) h.values vs.values ⋆
       array (t := i32) h.flags fl
       ⋆ array (t := i32) h.arena ar ⋆ array (t := i32) h.scratch_buf scr ⋆ array (t := i32)
-      h.tmp_lits tmp ⋆ R, hp_arrs ctx hws1 hss, ctx.hwl, sep_hpush.mp hm0, fun hlen' ws1' ss' m2
+      h.tmp_lits tmp ⋆ R, hp_arrs ctx hws1 hss, ctx.ws2, ctx.hwl,
+      by dsimp only [bveOccFrame]; exact sep_hpush.mp hm0, fun hlen' ws1' ss' m2
       hws1' hss' hbd hm2 => ?_⟩
     have hbd' : hlen'.toNat ≤ h.cur_vars.toNat := by
       apply hbd; rw [Common.bv32_setWidth64_toNat, ← hhidx, gD_eq hidx_lt] at *; exact hhlen
+    dsimp only [bveOccFrame] at hm2
     have hm2_u := sep_hpush.mpr hm2; clear hm0 hm2; sym => fsteps_nogrp; ftactic =>
       rename_i m3 scr' hscr' _ hm3
       have ⟨hfr', hhlen'⟩ := scr_set_hp hfr ctx.scr h1060 (by omega) hbd'

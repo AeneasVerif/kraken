@@ -45,70 +45,70 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `10`-array footprint of `kissat_bve_collect_occurrences`
-(`= Gates.bveElimClauseArrs`). -/
+/-- Exact `11`-array footprint of `kissat_bve_collect_occurrences`
+(`Gates.bveElimClauseArrs` + `work_stk2`). -/
 @[expose] def bveCollectArrs : List ArrayFieldTag :=
-  bveElimClauseArrs
+  bveElimClauseArrs ++ [.work_stk2]
 
-/-- Exact `12`-array footprint of `kissat_generate_resolvent_pair_lit`
-(`Gates.bveGateM8Arrs` + `tmp_lits`). -/
+/-- Exact `13`-array footprint of `kissat_generate_resolvent_pair_lit`
+(`Gates.bveGateM8Arrs` + `tmp_lits`, `work_stk2`). -/
 @[expose] def bveResolvePairArrs : List ArrayFieldTag :=
-  bveGateM8Arrs ++ [.tmp_lits]
+  bveGateM8Arrs ++ [.tmp_lits, .work_stk2]
 
-/-- Exact `19`-array footprint of `kissat_bve_flush_units_while_connected`
-(`Dense.densePropArrs` + `work_stk1`, `sim_sig`, `scratch_buf`). -/
+/-- Exact `20`-array footprint of `kissat_bve_flush_units_while_connected`
+(`Dense.densePropArrs` + `work_stk1`, `work_stk2`, `sim_sig`, `scratch_buf`). -/
 @[expose] def bveFlushArrs : List ArrayFieldTag :=
-  densePropArrs ++ [.work_stk1, .sim_sig, .scratch_buf]
+  densePropArrs ++ [.work_stk1, .work_stk2, .sim_sig, .scratch_buf]
 
-/-- Exact `12`-array transitive footprint of `kissat_bve_weaken_clauses`. -/
+/-- Exact `13`-array transitive footprint of `kissat_bve_weaken_clauses`. -/
 @[expose] def bveWeakenArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .arena, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1,
+   .work_stk2, .sim_sig, .extend_stk, .scratch_buf]
+
+/-- Exact `12`-array transitive footprint of `kissat_bve_weaken_unit`. -/
+@[expose] def bveWeakenUnitArrs : List ArrayFieldTag :=
+  [.values, .flags, .arena, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2,
    .sim_sig, .extend_stk, .scratch_buf]
 
-/-- Exact `11`-array transitive footprint of `kissat_bve_weaken_unit`. -/
-@[expose] def bveWeakenUnitArrs : List ArrayFieldTag :=
-  [.values, .flags, .arena, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig,
-   .extend_stk, .scratch_buf]
-
-/-- Exact `25`-array transitive footprint of `kissat_bve_commit_resolvents`
-(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`).
--/
+/-- Exact `26`-array transitive footprint of `kissat_bve_commit_resolvents`
+(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `work_stk2`, `sim_sig`,
+`scratch_buf`). -/
 @[expose] def bveCommitArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.tmp_lits, .wsort, .glue_used, .work_stk1, .sim_sig, .scratch_buf]
+    [.tmp_lits, .wsort, .glue_used, .work_stk1, .work_stk2, .sim_sig, .scratch_buf]
 
-/-- Exact `28`-array transitive footprint of `kissat_eliminate_variable`
+/-- Exact `29`-array transitive footprint of `kissat_eliminate_variable`
 (`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `scratch_buf`, `extend_stk`,
-`tarjan_mark`, `glue_used`, `work_stk1`, `sim_sig`). Frames out `work_stk2`, `min_clr`,
+`tarjan_mark`, `glue_used`, `work_stk1`, `work_stk2`, `sim_sig`). Frames out `min_clr`,
 `red_refs`, `last_learned`, `delayed`, and all non-BVE arrays. -/
 @[expose] def elimVarArrs : List ArrayFieldTag :=
   denseUnitArrs ++
     [.lit_mark, .tmp_lits, .wsort, .scratch_buf, .extend_stk,
-     .tarjan_mark, .glue_used, .work_stk1, .sim_sig]
+     .tarjan_mark, .glue_used, .work_stk1, .work_stk2, .sim_sig]
 
 /-- Exact `32`-array transitive footprint of `kissat_eliminate_variables`
-(`elimVarArrs` + `red_refs`, `min_clr`, `work_stk2`, `last_learned`). -/
+(`elimVarArrs` + `red_refs`, `min_clr`, `last_learned`). -/
 @[expose] def elimVarsArrs : List ArrayFieldTag :=
-  elimVarArrs ++ [.red_refs, .min_clr, .work_stk2, .last_learned]
+  elimVarArrs ++ [.red_refs, .min_clr, .last_learned]
 
 /-- Exact `33`-array transitive footprint of `kissat_eliminate`
 (`elimVarsArrs` + `delayed`, paired with `M6HdrExt`). -/
 @[expose] def eliminateArrs : List ArrayFieldTag :=
   elimVarsArrs ++ [.delayed]
 
-theorem bveCollectArrs_length : bveCollectArrs.length = 10 := by decide
+theorem bveCollectArrs_length : bveCollectArrs.length = 11 := by decide
 theorem bveCollectArrs_nodup : bveCollectArrs.Nodup := by decide
-theorem bveResolvePairArrs_length : bveResolvePairArrs.length = 12 := by decide
+theorem bveResolvePairArrs_length : bveResolvePairArrs.length = 13 := by decide
 theorem bveResolvePairArrs_nodup : bveResolvePairArrs.Nodup := by decide
-theorem bveFlushArrs_length : bveFlushArrs.length = 19 := by decide
+theorem bveFlushArrs_length : bveFlushArrs.length = 20 := by decide
 theorem bveFlushArrs_nodup : bveFlushArrs.Nodup := by decide
-theorem bveWeakenArrs_length : bveWeakenArrs.length = 12 := by decide
+theorem bveWeakenArrs_length : bveWeakenArrs.length = 13 := by decide
 theorem bveWeakenArrs_nodup : bveWeakenArrs.Nodup := by decide
-theorem bveWeakenUnitArrs_length : bveWeakenUnitArrs.length = 11 := by decide
+theorem bveWeakenUnitArrs_length : bveWeakenUnitArrs.length = 12 := by decide
 theorem bveWeakenUnitArrs_nodup : bveWeakenUnitArrs.Nodup := by decide
-theorem bveCommitArrs_length : bveCommitArrs.length = 25 := by decide
+theorem bveCommitArrs_length : bveCommitArrs.length = 26 := by decide
 theorem bveCommitArrs_nodup : bveCommitArrs.Nodup := by decide
-theorem elimVarArrs_length : elimVarArrs.length = 28 := by decide
+theorem elimVarArrs_length : elimVarArrs.length = 29 := by decide
 theorem elimVarArrs_nodup : elimVarArrs.Nodup := by decide
 theorem elimVarsArrs_length : elimVarsArrs.length = 32 := by decide
 theorem elimVarsArrs_nodup : elimVarsArrs.Nodup := by decide

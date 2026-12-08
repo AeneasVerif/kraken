@@ -125,6 +125,21 @@ structure BveHeapPushOk (h : FullHdr) (wvec wstk qs ws1 : List (BitVec 32))
   score : BveVarScoreOk h wvec wstk qs sc
   heap : BveHeapOk h ws1 ss
 
+/-- Optional `work_stk2` frame for `kissat_eliminate_variable_score` and `kissat_elim_heap_push`:
+empty when `ws2 = none` (requiring `h.ant_sz ≠ 1#64`), or `array h.work_stk2 a` when
+`ws2 = some a` (for the O(1) BVE occurrence-count cache). -/
+@[expose] def bveOccFrame (h : FullHdr) (ws2 : Option (List (BitVec 32))) : Mem 64 → Prop :=
+  match ws2 with
+  | none => Std.ExtHashMap.emp
+  | some a => array (t := i32) h.work_stk2 a
+
+/-- Side condition pairing `bveOccFrame`: either `h.ant_sz ≠ 1#64` (cache inactive, `ws2 = none`),
+or `a.length = 2 * h.max_vars.toNat` (cache buffer present, valid for any `h.ant_sz`). -/
+@[expose] def BveOccOk (h : FullHdr) (ws2 : Option (List (BitVec 32))) : Prop :=
+  match ws2 with
+  | none => h.ant_sz ≠ 1#64
+  | some a => a.length = 2 * h.max_vars.toNat
+
 /-- Exact `10`-array footprint of `kissat_bve_elim_clause`, `kissat_bve_get_ternary_clause`, and
 `kissat_match_ternary_clause`. -/
 @[expose] def bveElimClauseArrs : List ArrayFieldTag :=

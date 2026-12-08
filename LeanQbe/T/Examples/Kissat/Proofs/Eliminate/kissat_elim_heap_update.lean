@@ -43,7 +43,7 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
     (hDown : Γ.Has "kissat_elim_heap_down" elimHeapDownSpec) :
     ∀ a m Q X, elimHeapUpdateSpec a m Q X →
       Func.wp Γ kissat_elim_heap_update_body a m Q X := by
-  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay, hm, hQ⟩
+  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, qs, ws1, ws2, sc, ss, R, hok, hws2, hlay, hm, hQ⟩
   have hmx := hok.heap.max_vars_lt
   unfold dimacsBound at hmx
   have hcv := hok.heap.cur_vars_le
@@ -67,9 +67,9 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
           ftactic =>
             refine wp_call_of_spec _ _ (hScore _ _ _ X ?_)
             dsimp only [eliminateVariableScoreSpec, vals, Arg.val]
-            refine ⟨h, wvec, wstk, qs, sc,
+            refine ⟨h, wvec, wstk, qs, sc, some ws2,
               array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ R,
-              hok.score, hlay, by framecalc using hm, fun nk => ?_⟩
+              hok.score, hws2, hlay, by dsimp only [bveOccFrame]; framecalc using hm, fun nk => ?_⟩
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -84,7 +84,8 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
                       refine ⟨h, ws1, ss1,
                         array (t := i32) h.watch_vec wvec ⋆
                           array (t := i32) h.watch_stk wstk ⋆
-                          array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆ R,
+                          array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
+                          array (t := i32) h.work_stk2 ws2 ⋆ R,
                         ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le, hws1_len,
                           by rw [hss1_len, hss_len]⟩,
                         by framecalc using hm1,
@@ -103,7 +104,8 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
                             refine ⟨h, ws1, ss1,
                               array (t := i32) h.watch_vec wvec ⋆
                                 array (t := i32) h.watch_stk wstk ⋆
-                                array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆ R,
+                                array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
+                                array (t := i32) h.work_stk2 ws2 ⋆ R,
                               ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le, hws1_len,
                                 by rw [hss1_len, hss_len]⟩,
                               by framecalc using hm1,

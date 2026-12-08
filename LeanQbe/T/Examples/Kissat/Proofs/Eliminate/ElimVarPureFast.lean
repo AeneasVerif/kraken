@@ -228,6 +228,17 @@ public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
    by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
 
+private theorem ev_set_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m m' : Mem 64} (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
+    {ws2' : List (BitVec 32)} (hws2 : ws2'.length = 2 * h.max_vars.toNat)
+    (hm' : (Eq (h.At hp) ⋆ ArrSet h elimVarArrs { vs with work_stk2 := ws2' } ⋆ F hp h ⋆ R) m') :
+    ElimVarInv F F0 F_cur hp h0 vs0 R h { vs with work_stk2 := ws2' } m' :=
+  ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk2 ws2' hws2,
+   coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23, hm'⟩
+
 /-! ## 3. Sub-Block Expressions Extracted via `c0_subexpr!` -/
 
 c0_subexpr! computable evPureFastSub from kissat_eliminate_variable_body at
@@ -242,7 +253,7 @@ private c0_subexpr! evPureBinBranchSub from evPureLoopSub at
 private c0_subexpr! evPureOccBranchSub from evPureLoopSub at
   [body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzF]
 private c0_subexpr! evPureMarkPushSub from evPureBinBranchSub at
-  [to_group, entry, to_jnz, jnzT, to_group, body 0, to_group, entry]
+  [to_group, entry, to_jnz, jnzT, to_group, body 0, to_group, body 0, to_group, entry]
 private c0_subexpr! evPureOccMarkLoopSub from evPureOccBranchSub at
   [entry, to_jnz, jnzT, to_group, entry, to_jnz, jnzT, to_group]
 
@@ -429,6 +440,7 @@ private theorem ev_pure_bin_branch_wp {Γ : Env} {F : ElimExtraFrame} (hF : Elim
     (hpend_eq : pend.toNat = poff.toNat + psz.toNat)
     (hp_lt : p.toNat < pend.toNat) (hpend_rem : pend.toNat - (p.toNat + 1) = rem)
     (hp1_nat : (p + 1#64).toNat = p.toNat + 1)
+    (hot_lt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * h0.cur_vars.toNat)
     (htail : DenseWatchSliceOk F_cur hL.cur_vars.toNat hL.arena_len.toNat
       vsL.arena vsL.watch_stk pure_lit.toNat (p.toNat + 1) rem)
     (hJbin : ∀ (hR : FullHdr) (vsR : ArrVals) (mR : Mem 64),
@@ -442,7 +454,7 @@ private theorem ev_pure_bin_branch_wp {Γ : Env} {F : ElimExtraFrame} (hF : Elim
         vsR.arena vsR.watch_stk pure_lit.toNat (p + 1#64).toNat (pend.toNat - (p + 1#64).toNat) →
       wp Γ Q X (Expr.jump Js (Arg.var (p + 1#64), ())) mR) :
     wp Γ Q X
-      (evPureBinBranchSub hp v h0.scratch_buf h0.values pure_lit h0.flags h0.cur_vars
+      (evPureBinBranchSub hp v h0.scratch_buf h0.values h0.watch_vec pure_lit h0.flags h0.cur_vars
         hidx w0 (p + 1#64) (Js, ())) mL := by
   have hcvL : hL.cur_vars = h0.cur_vars := hsL.frame.cur_vars
   have hwlenL := hsL.bounds.wlen_le
@@ -468,60 +480,119 @@ private theorem ev_pure_bin_branch_wp {Γ : Env} {F : ElimExtraFrame} (hF : Elim
           fsteps_nogrp
           · ftactic =>
               have hot_ne : (w0 &&& 0x7FFFFFFF#32) ≠ pure_lit := by assumption
-              refine elimVar_call_remove_bin hRem hsL hot_ne (by rw [hcvL]; exact hpure_lt) ?_
-              intro wu' vsR mR hsR harR _ _ hscrR hoffR hszR hstkR
-              have htailR : DenseWatchSliceOk F_cur hL.cur_vars.toNat hL.arena_len.toNat
-                  vsR.arena vsR.watch_stk pure_lit.toNat (p + 1#64).toNat
-                  (pend.toNat - (p + 1#64).toNat) := by
-                rw [hp1_nat, hpend_rem, harR]
-                have hent : (cnfOfClauses F_cur).Entails (cnfOfClauses F_cur) := by
-                  rw [CNF.entails_def]; exact fun _ h => h
-                exact denseWatchSliceOk_mono hent (Nat.le_refl _) (fun _ h => h)
-                  (fun j hj => hstkR (p.toNat + 1 + j) (by omega)
-                    (by rw [hoffL]; omega) (by rw [hoffL, hszL]; omega)) htail
-              refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
-                (fun s m' => ElimVarInv F F0 F_cur hp h0 vs0 R s.1 s.2 m' ∧
-                  s.1.extend_len.toNat < s.1.extend_cap.toNat ∧
-                  s.1.scratch_cap = h0.scratch_cap ∧
-                  watchOff s.2.watch_vec pure_lit.toNat = poff.toNat ∧
-                  watchSize s.2.watch_vec pure_lit.toNat = psz.toNat ∧
-                  (s.2.scratch_buf[bveHeapIdx s.1]?.getD 0#32).toNat ≤ s.1.cur_vars.toNat ∧
-                  DenseWatchSliceOk F_cur s.1.cur_vars.toNat s.1.arena_len.toNat
-                    s.2.arena s.2.watch_stk pure_lit.toNat (p + 1#64).toNat
-                    (pend.toNat - (p + 1#64).toNat)) ?_ ?_
-              · rintro _ ⟨hM, vsM⟩ mM ⟨hsM, helM, hscM, hoffM, hszM, hhiM, hslM⟩
-                rw [Blocks.get_here]; dsimp only
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    have hfl_M : hM.flags = h0.flags := congrArg FullHdrCfg.flags hsM.frame.cfg
-                    have hval_M : hM.values = h0.values := congrArg FullHdrCfg.values hsM.frame.cfg
-                    have hscr_M : hM.scratch_buf = h0.scratch_buf :=
-                      congrArg FullHdrCfg.scratch_buf hsM.frame.cfg
-                    have hcv_M : hM.cur_vars = h0.cur_vars := hsM.frame.cur_vars
-                    have hhidxM : hidx.toNat = bveHeapIdx hM := by
-                      rw [hhidx_eq]; dsimp only [bveHeapIdx]; rw [hscM]
-                    rw [← hfl_M, ← hval_M, ← hscr_M, ← hcv_M]
-                    refine ev_pure_mark_push_wp hPush hsM (by rw [hscM]; exact hscap_ge) hhidxM
-                      hhiM ?_
-                    intro vsN mN hsN harN _ hwvN hwsN _ hhiN
-                    exact hJstep (hM, vsN) mN
-                      ⟨hsN, helM, hscM, by rw [hwvN]; exact hoffM,
-                       by rw [hwvN]; exact hszM, hhiN, by rw [harN, hwsN]; exact hslM⟩
-              · intro _ hJnb
-                have hmR4 := ev_sep_lr4.mpr hsR.mem
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      rename_i mNb hmNb
-                      exact hJnb ((hL.set_wusable wu').set_num_binary
-                          ((hL.set_wusable wu').num_binary - 1#64), vsR) mNb
-                        ⟨ev_set_num_binary hF hsR hmNb, helL, hscL, hoffR.trans hoffL,
-                         hszR.trans hszL, by rw [hscrR]; exact hhiL, htailR⟩
-                  · ftactic =>
-                      exact hJnb (hL.set_wusable wu', vsR) mR
-                        ⟨hsR, helL, hscL, hoffR.trans hoffL, hszR.trans hszL,
-                         by rw [hscrR]; exact hhiL, htailR⟩
+              have hmvL := hsL.bounds.max_vars_lt; unfold dimacsBound at hmvL
+              have hcvL_le := hsL.bounds.cur_vars_le
+              have hwv_pL : hL.watch_vec = h0.watch_vec :=
+                congrArg FullHdrCfg.watch_vec hsL.frame.cfg
+              have hwvlL : vsL.watch_vec.length = 4 * hL.max_vars.toNat :=
+                hsL.lens .watch_vec (by decide)
+              have hmW0 := hsL.mem
+              rw [arrSet_eq_wsAt hL elimVarArrs elimVarArrs_nodup] at hmW0
+              focus_slice .watch_vec at hmW0
+              dsimp only [ArrVals.get] at hmW0
+              rw [hwv_pL] at hmW0
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  clear hmW0
+                  refine elimVar_call_remove_bin hRem hsL hot_ne
+                    (by rw [hcvL]; exact hpure_lt) ?_
+                  intro wu' vsR mR hsR harR _ _ hscrR hoffR hszR hstkR
+                  have htailR : DenseWatchSliceOk F_cur hL.cur_vars.toNat hL.arena_len.toNat
+                      vsR.arena vsR.watch_stk pure_lit.toNat (p + 1#64).toNat
+                      (pend.toNat - (p + 1#64).toNat) := by
+                    rw [hp1_nat, hpend_rem, harR]
+                    have hent : (cnfOfClauses F_cur).Entails (cnfOfClauses F_cur) := by
+                      rw [CNF.entails_def]; exact fun _ h => h
+                    exact denseWatchSliceOk_mono hent (Nat.le_refl _) (fun _ h => h)
+                      (fun j hj => hstkR (p.toNat + 1 + j) (by omega)
+                        (by rw [hoffL]; omega) (by rw [hoffL, hszL]; omega)) htail
+                  let hR := hL.set_wusable wu'
+                  have hws2_R : vsR.work_stk2.length = 2 * hL.max_vars.toNat :=
+                    hsR.lens .work_stk2 (by decide)
+                  have hwvlR : vsR.watch_vec.length = 4 * hL.max_vars.toNat :=
+                    hsR.lens .watch_vec (by decide)
+                  refine wp_join_state0 (α := List (BitVec 32))
+                    (fun ws2' mO => ws2'.length = 2 * hL.max_vars.toNat ∧
+                      ElimVarInv F F0 F_cur hp h0 vs0 R hR { vsR with work_stk2 := ws2' } mO)
+                    (fun _ ws2' mO ⟨_, hsO⟩ => ?_)
+                    (fun _ hJocc => ?_)
+                  · rw [Blocks.get_here]
+                    let vsO := { vsR with work_stk2 := ws2' }
+                    refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
+                      (fun s m' => ElimVarInv F F0 F_cur hp h0 vs0 R s.1 s.2 m' ∧
+                        s.1.extend_len.toNat < s.1.extend_cap.toNat ∧
+                        s.1.scratch_cap = h0.scratch_cap ∧
+                        watchOff s.2.watch_vec pure_lit.toNat = poff.toNat ∧
+                        watchSize s.2.watch_vec pure_lit.toNat = psz.toNat ∧
+                        (s.2.scratch_buf[bveHeapIdx s.1]?.getD 0#32).toNat ≤ s.1.cur_vars.toNat ∧
+                        DenseWatchSliceOk F_cur s.1.cur_vars.toNat s.1.arena_len.toNat
+                          s.2.arena s.2.watch_stk pure_lit.toNat (p + 1#64).toNat
+                          (pend.toNat - (p + 1#64).toNat)) ?_ ?_
+                    · rintro _ ⟨hM, vsM⟩ mM ⟨hsM, helM, hscM, hoffM, hszM, hhiM, hslM⟩
+                      rw [Blocks.get_here]; dsimp only
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          have hfl_M : hM.flags = h0.flags :=
+                            congrArg FullHdrCfg.flags hsM.frame.cfg
+                          have hval_M : hM.values = h0.values :=
+                            congrArg FullHdrCfg.values hsM.frame.cfg
+                          have hscr_M : hM.scratch_buf = h0.scratch_buf :=
+                            congrArg FullHdrCfg.scratch_buf hsM.frame.cfg
+                          have hcv_M : hM.cur_vars = h0.cur_vars := hsM.frame.cur_vars
+                          have hhidxM : hidx.toNat = bveHeapIdx hM := by
+                            rw [hhidx_eq]; dsimp only [bveHeapIdx]; rw [hscM]
+                          rw [← hfl_M, ← hval_M, ← hscr_M, ← hcv_M]
+                          refine ev_pure_mark_push_wp hPush hsM (by rw [hscM]; exact hscap_ge)
+                            hhidxM hhiM ?_
+                          intro vsN mN hsN harN _ hwvN hwsN _ hhiN
+                          exact hJstep (hM, vsN) mN
+                            ⟨hsN, helM, hscM, by rw [hwvN]; exact hoffM,
+                             by rw [hwvN]; exact hszM, hhiN, by rw [harN, hwsN]; exact hslM⟩
+                    · intro _ hJnb
+                      have hmO4 := ev_sep_lr4.mpr hsO.mem
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            rename_i mNb hmNb
+                            exact hJnb (hR.set_num_binary (hR.num_binary - 1#64), vsO) mNb
+                              ⟨ev_set_num_binary hF hsO hmNb, helL, hscL, hoffR.trans hoffL,
+                               hszR.trans hszL, by rw [hscrR]; exact hhiL, htailR⟩
+                        · ftactic =>
+                            exact hJnb (hR, vsO) mO
+                              ⟨hsO, helL, hscL, hoffR.trans hoffL, hszR.trans hszL,
+                               by rw [hscrR]; exact hhiL, htailR⟩
+                  · have hmO := hsR.mem
+                    rw [arrSet_eq_wsAt hR elimVarArrs elimVarArrs_nodup] at hmO
+                    focus_slice [.watch_vec, .work_stk2] at hmO
+                    dsimp only [ArrVals.get] at hmO
+                    have hwv_pR : hR.watch_vec = h0.watch_vec := hwv_pL
+                    rw [hwv_pR, show hR.work_stk2 = hL.work_stk2 from rfl] at hmO
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          refine wp_join_state0 (α := List (BitVec 32))
+                            (fun ws2' mO => ws2'.length = 2 * hL.max_vars.toNat ∧
+                              ElimVarInv F F0 F_cur hp h0 vs0 R hR
+                                { vsR with work_stk2 := ws2' } mO)
+                            (fun _ ws2' mO hinv => by
+                              rw [Blocks.get_here]; exact hJocc ws2' mO hinv)
+                            (fun _ hJdec => ?_)
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                rename_i mD ws2' hws2' hpk_l hmD
+                                rw [← hwv_pR, show hL.work_stk2 = hR.work_stk2 from rfl] at hmD
+                                unfocus_slice at hmD
+                                rw [wsAt_eq_arrSet hR elimVarArrs elimVarArrs_nodup] at hmD
+                                dsimp only [SetLens.set, id] at hmD
+                                exact hJdec ws2' mD ⟨hpk_l.trans hws2_R,
+                                  ev_set_ws2 hsR (hpk_l.trans hws2_R)
+                                    (by dsimp only [ArrVals.set] at hmD; framecalc)⟩
+                            · ftactic => exact hJdec vsR.work_stk2 mR ⟨hws2_R, hsR⟩
+                      · ftactic => exact hJocc vsR.work_stk2 mR ⟨hws2_R, hsR⟩
+                      · ftactic => exact hJocc vsR.work_stk2 mR ⟨hws2_R, hsR⟩
           · ftactic =>
               exact hJstep (hL, vsL) mL
                 ⟨hsL, helL, hscL, hoffL, hszL, hhiL, by rw [hp1_nat, hpend_rem]; exact htail⟩
@@ -716,6 +787,48 @@ private theorem ev_pure_occ_branch_wp {Γ : Env} {F : ElimExtraFrame} (hF : Elim
                     ⟨hsL, helL, hscL, hoffL, hszL, hhiL,
                      by rw [hp2_nat, show pend.toNat - (p.toNat + 2) = rem by omega]; exact htail⟩
 
+private theorem ev_pure_clear_occ_wp {Γ : Env} {F : ElimExtraFrame}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {pure_lit : BitVec 32}
+    {h0 hClr : FullHdr} {vs0 vsClr : ArrVals} {R : Mem 64 → Prop} {mClr : Mem 64}
+    {Q : Post [i64]} {X : XPost} {J0 : Cont []}
+    (hsClr : ElimVarInv F F0 F_cur hp h0 vs0 R hClr vsClr mClr)
+    (hpure_lt : pure_lit.toNat < 2 * hClr.cur_vars.toNat)
+    (hJ0 : ∀ ws2' mO, ws2'.length = 2 * hClr.max_vars.toNat ∧
+      ElimVarInv F F0 F_cur hp h0 vs0 R hClr { vsClr with work_stk2 := ws2' } mO →
+      J0 () mO) :
+    wp Γ Q X
+      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ())) fun p =>
+       Expr.load i64 (Arg.var p.fst) fun ld =>
+       Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
+         (Arg.var ld, Arg.imm 1, ())) fun p =>
+       Expr.jnz (Arg.var p.fst)
+         (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 856, ())) fun p =>
+          Expr.load i64 (Arg.var p.fst) fun ld =>
+          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var pure_lit, ())) fun p =>
+          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+          Expr.store (Arg.imm (t := i32) 0) (Arg.var p.fst) (Expr.jump (rs := [i64]) J0 ()))
+         (Expr.jump (rs := [i64]) J0 ())) mClr := by
+  have hmv := hsClr.bounds.max_vars_lt; unfold dimacsBound at hmv
+  have hcv := hsClr.bounds.cur_vars_le
+  have hws2_l : vsClr.work_stk2.length = 2 * hClr.max_vars.toNat :=
+    hsClr.lens .work_stk2 (by decide)
+  have hmO := hsClr.mem
+  rw [arrSet_eq_wsAt hClr elimVarArrs elimVarArrs_nodup] at hmO
+  focus_slice .work_stk2 at hmO
+  dsimp only [ArrVals.get] at hmO
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i mO ws2' hws2' hpk_l hmO'
+        unfocus_slice at hmO'
+        rw [wsAt_eq_arrSet hClr elimVarArrs elimVarArrs_nodup] at hmO'
+        dsimp only [SetLens.set, id] at hmO'
+        exact hJ0 ws2' mO ⟨hpk_l.trans hws2_l,
+          ev_set_ws2 hsClr (hpk_l.trans hws2_l)
+            (by dsimp only [ArrVals.set] at hmO'; framecalc)⟩
+    · ftactic => exact hJ0 vsClr.work_stk2 mClr ⟨hws2_l, hsClr⟩
+
 private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {v pure_lit : BitVec 32}
     {poff psz pend : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals}
@@ -792,39 +905,49 @@ private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : Eli
               have hsClr := elimVar_clear_pure_watches hF hsL
                 (by rw [hcvL]; exact hpure_lt) hkl
                 (fun idx hidx hor => hothK idx hidx (by rw [hoffL, hszL] at hor; omega)) hmClr
-              have hmExt := elimVar_carve_ext hsClr
-              dsimp only at hmExt
-              rw [show ∀ x, (hL.set_wusable x).extend_stk = hL.extend_stk from fun _ => rfl]
-                at hmExt
-              have hex_len : vsL.extend_stk.length = hL.extend_cap.toNat :=
-                hsClr.lens .extend_stk (by decide)
-              have hec_lt : hL.extend_cap.toNat < dimacsBound := hsClr.cap.extend_cap_lt
-              unfold dimacsBound at hec_lt
+              let hClr := hL.set_wusable (hL.wusable + psz)
+              let vsClr := { vsL with watch_vec := vsL.watch_vec.set (2 * pure_lit.toNat + 1) 0#32,
+                                      watch_stk := wstkK }
               clear hmK hmW hmClr
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i mE pkE _ hpkE_len pkW2 hpkW2_eq _ hmE mExt hmExt'
-                  rw [hpkW2_eq] at hmExt'
-                  have hel1 : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
-                    wnf_omega
-                  have hsExt := elimVar_update_ext hF hsClr (hpkE_len.trans hex_len)
-                    (by omega : (hL.extend_len + 1#64).toNat ≤ hL.extend_cap.toNat) hmExt'
-                  refine elimVar_call_deactivate hDeact hsExt
-                    (by rw [hsExt.frame.cur_vars]; exact hv0) ?_
-                  intro hD vsD mD hsD _ _ hscrD hcvD hscD
-                  have hmD4 := ev_sep_lr4.mpr hsD.mem
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i mFin hmFin
-                      have hsFin := ev_set_bve_cnt hF hsD hmFin
-                      have hhiFin : (vsD.scratch_buf[bveHeapIdx hD]?.getD 0#32).toNat ≤
-                          hD.cur_vars.toNat := by
-                        rw [hcvD]; dsimp only [bveHeapIdx]; rw [hscD, hscrD]; exact hhiL
-                      exact hQ 1#64 _ _ _ hsFin.frame hsFin.bounds hsFin.lens hsFin.wit
-                        hsFin.lm hsFin.tmk hsFin.nodup (fun _ => hhiFin) hsFin.refs_mono
-                        (Or.inl rfl) (fun h => by cases h) hsFin.gu23 hsFin.mem
+              refine wp_join_state0 (α := List (BitVec 32))
+                (fun ws2' mO => ws2'.length = 2 * hL.max_vars.toNat ∧
+                  ElimVarInv F F0 F_cur hp h0 vs0 R hClr { vsClr with work_stk2 := ws2' } mO)
+                (fun _ ws2' mO ⟨_, hsClr2⟩ => ?_)
+                (fun _ hJocc => ?_)
+              · rw [Blocks.get_here]
+                have hmExt := elimVar_carve_ext hsClr2
+                dsimp only at hmExt
+                have hex_len : vsClr.extend_stk.length = hClr.extend_cap.toNat :=
+                  hsClr2.lens .extend_stk (by decide)
+                have hec_lt : hClr.extend_cap.toNat < dimacsBound := hsClr2.cap.extend_cap_lt
+                have helL' : hClr.extend_len.toNat < hClr.extend_cap.toNat := helL
+                unfold dimacsBound at hec_lt
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    rename_i mE pkE _ hpkE_len hmE mExt hmExt'
+                    have hel1 : (hClr.extend_len + 1#64).toNat = hClr.extend_len.toNat + 1 := by
+                      wnf_omega
+                    have hsExt := elimVar_update_ext hF hsClr2 (hpkE_len.trans hex_len)
+                      (by omega : (hClr.extend_len + 1#64).toNat ≤ hClr.extend_cap.toNat) hmExt'
+                    refine elimVar_call_deactivate hDeact hsExt
+                      (by rw [hsExt.frame.cur_vars]; exact hv0) ?_
+                    intro hD vsD mD hsD _ _ hscrD hcvD hscD
+                    have hmD4 := ev_sep_lr4.mpr hsD.mem
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rename_i mFin hmFin
+                        have hsFin := ev_set_bve_cnt hF hsD hmFin
+                        have hhiFin : (vsD.scratch_buf[bveHeapIdx hD]?.getD 0#32).toNat ≤
+                            hD.cur_vars.toNat := by
+                          rw [hcvD]; dsimp only [bveHeapIdx]; rw [hscD, hscrD]; exact hhiL
+                        exact hQ 1#64 _ _ _ hsFin.frame hsFin.bounds hsFin.lens hsFin.wit
+                          hsFin.lm hsFin.tmk hsFin.nodup (fun _ => hhiFin) hsFin.refs_mono
+                          (Or.inl rfl) (fun h => by cases h) hsFin.gu23 hsFin.mem
+              · exact ev_pure_clear_occ_wp hsClr
+                  (by change pure_lit.toNat < 2 * hL.cur_vars.toNat; rw [hcvL]; exact hpure_lt)
+                  hJocc
 
 private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -919,7 +1042,7 @@ private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameO
             generalize hrem_eq : pend.toNat - p.toNat = rem_tot at hsliceL
             cases hsliceL with
             | empty => omega
-            | @bin _ rem w0 hw0_get hbin_ne _ _ _ htail =>
+            | @bin _ rem w0 hw0_get hbin_ne _ hot_lt _ htail =>
               have hw0_eq : vsL.watch_stk[p.toNat]'(by rw [hwslL]; omega) = w0 := by
                 have h1 : vsL.watch_stk[p.toNat]? = some w0 := hw0_get
                 rw [List.getElem?_eq_getElem (by rw [hwslL]; omega)] at h1
@@ -930,7 +1053,7 @@ private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameO
                 · ftactic =>
                     refine ev_pure_bin_branch_wp (w0 := w0) hF hRem hPush hsL hscap_ge hhidx_eq
                       hscL hhiL helL hpure_lt hoffL hszL hpo_le hpend_eq hp_lt (by omega) hp1_nat
-                      htail ?_
+                      (by rw [← hcvL]; exact hot_lt) htail ?_
                     intro hR vsR mR hsR helR hscR hoffR hszR hhiR hslR
                     exact hJstep (p + 1#64, hR, vsR) mR
                       ⟨by dsimp only; omega, hsR, by omega, by omega, helR, hscR, hoffR, hszR,

@@ -97,7 +97,8 @@ public theorem arrSet_unp (h : FullHdr) (vs : ArrVals) : ArrSet h bveResolvePair
      array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
      array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
      array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array64 h.sim_sig vs.sim_sig ⋆
-     array (t := i32) h.scratch_buf vs.scratch_buf ⋆ array (t := i32) h.tmp_lits vs.tmp_lits) := by
+     array (t := i32) h.scratch_buf vs.scratch_buf ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
+     array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveResolvePairArrs, bveGateM8Arrs, bveElimClauseArrs, List.cons_append,
     List.nil_append, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 public noncomputable abbrev ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
@@ -107,7 +108,8 @@ public noncomputable abbrev ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R :
   array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
   array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
   array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
-  array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.tmp_lits tmp ⋆ R) m
+  array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.tmp_lits tmp ⋆
+  array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R) m
 public structure ResCtx (F_cur : LLN) (h : FullHdr) (vs : ArrVals) : Prop where
   hb : DenseHdrBounds h
   h1060 : 1060 ≤ h.scratch_cap.toNat
@@ -135,6 +137,8 @@ public theorem ResCtx.scr (c : ResCtx F h vs) :
     vs.scratch_buf.length = h.scratch_cap.toNat := c.hlens .scratch_buf (by decide)
 public theorem ResCtx.tmp (c : ResCtx F h vs) :
     vs.tmp_lits.length = h.max_vars.toNat := c.hlens .tmp_lits (by decide)
+public theorem ResCtx.ws2 (c : ResCtx F h vs) :
+    vs.work_stk2.length = 2 * h.max_vars.toNat := c.hlens .work_stk2 (by decide)
 public theorem ResCtx.mx (c : ResCtx F h vs) : h.max_vars.toNat < 2 ^ 29 := by
   have := c.hb.max_vars_lt; unfold dimacsBound at this; exact this
 public theorem ResCtx.ac (c : ResCtx F h vs) : h.arena_cap.toNat < 2 ^ 29 := by
@@ -193,11 +197,11 @@ public noncomputable abbrev RH0 (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64
   h.num_redundant h.tmp_len lm vs.flags vs.arena vs.work_stk1 vs.sim_sig vs.scratch_buf tmp m
 @[expose] public def GInv (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64) (nc : B32) (lm : L8)
     (tmp : L32) (s : GOut) (m : Mem 64) : Prop := GOk h vs nc s ∧ RH hp h vs R s lm tmp m
-public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 : M64} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) m ↔
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P13)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) =
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P13)) by ac_rfl]
+public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : M64} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
+    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
+  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
+    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) by ac_rfl]
 public theorem hp_arrs {F_cur : LLN} {h : FullHdr} {vs : ArrVals} {ag ni nr tl : B64}
     {ws1 : L32} {ss : L64} (ctx : ResCtx F_cur h vs) (hws1 : ws1.length = 2 * h.max_vars.toNat)
     (hss : ss.length = h.max_vars.toNat) :

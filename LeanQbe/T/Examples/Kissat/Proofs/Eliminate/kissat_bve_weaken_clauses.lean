@@ -50,58 +50,59 @@ private theorem wcls_arrSet_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.q_stamp vs.q_stamp ⋆
        array64 h.score vs.score ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
        array64 h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.extend_stk vs.extend_stk ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [bveWeakenArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
 private theorem wcls_sep_weakenBin
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P1 ⋆ P3 ⋆ P11 ⋆ P13 ⋆
-      (P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P1 ⋆ P3 ⋆ P11 ⋆ P13 ⋆
-        (P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12 ⋆ P14)) := by ac_rfl
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) m ↔
+    (P0 ⋆ P1 ⋆ P3 ⋆ P12 ⋆ P14 ⋆
+      (P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13 ⋆ P15)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) =
+      (P0 ⋆ P1 ⋆ P3 ⋆ P12 ⋆ P14 ⋆
+        (P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13 ⋆ P15)) := by ac_rfl
   rw [heq]
 
 private theorem wcls_sep_delBin
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P2 ⋆ P5 ⋆ P6 ⋆ P13 ⋆
-      (P1 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P2 ⋆ P5 ⋆ P6 ⋆ P13 ⋆
-        (P1 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) m ↔
+    (P0 ⋆ P2 ⋆ P5 ⋆ P6 ⋆ P14 ⋆
+      (P1 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P15)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) =
+      (P0 ⋆ P2 ⋆ P5 ⋆ P6 ⋆ P14 ⋆
+        (P1 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P15)) := by ac_rfl
   rw [heq]
 
 private theorem wcls_sep_weakenCls
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P1 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P13 ⋆
-      (P2 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P1 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P13 ⋆
-        (P2 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12 ⋆ P14)) := by ac_rfl
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) m ↔
+    (P0 ⋆ P1 ⋆ P3 ⋆ P4 ⋆ P12 ⋆ P14 ⋆
+      (P2 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13 ⋆ P15)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) =
+      (P0 ⋆ P1 ⋆ P3 ⋆ P4 ⋆ P12 ⋆ P14 ⋆
+        (P2 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13 ⋆ P15)) := by ac_rfl
   rw [heq]
 
 private theorem wcls_sep_dec
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P13 ⋆
-        (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) m ↔
+    (P0 ⋆ P14 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P15)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) =
+      (P0 ⋆ P14 ⋆
+        (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P15)) := by ac_rfl
   rw [heq]
 
 private theorem wcls_sep_push
-    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆
-      (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆
-        (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) m ↔
+    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P10 ⋆ P14 ⋆
+      (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P12 ⋆ P13 ⋆ P15)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14 ⋆ P15) =
+      (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P10 ⋆ P14 ⋆
+        (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P12 ⋆ P13 ⋆ P15)) := by ac_rfl
   rw [heq]
 
 private theorem wcls_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
@@ -113,6 +114,7 @@ private theorem wcls_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
       array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
   rw [wcls_arrSet_eq hL vsL] at hm
@@ -125,10 +127,11 @@ private theorem wcls_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
   have hp7 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
   have hp8 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
   have hp9 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
+  have hp9b : hL.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hcfg
   have hp10 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
   have hp11 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
   have hp12 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [← hp1, ← hp2, ← hp3, ← hp4, ← hp5, ← hp6, ← hp7, ← hp8, ← hp9, ← hp10, ← hp11, ← hp12]
+  rw [← hp1, ← hp2, ← hp3, ← hp4, ← hp5, ← hp6, ← hp7, ← hp8, ← hp9, ← hp9b, ← hp10, ← hp11, ← hp12]
   simpa only [sep_assoc] using hm
 
 private theorem wcls_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
@@ -139,6 +142,7 @@ private theorem wcls_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
       array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL) :
     (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenArrs vsL ⋆ F hp hL ⋆ R) mL := by
@@ -152,10 +156,11 @@ private theorem wcls_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
   have hp7 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
   have hp8 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
   have hp9 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
+  have hp9b : hL.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hcfg
   have hp10 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
   have hp11 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
   have hp12 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, hp9, hp10, hp11, hp12]
+  rw [hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, hp9, hp9b, hp10, hp11, hp12]
   simpa only [sep_assoc] using hm
 
 private theorem wcls_scrFrame_refl (s : List (BitVec 32)) (k : Nat) :
@@ -204,6 +209,14 @@ private theorem wcls_arrLens_garb {h : FullHdr} {vs : ArrVals} {ag' : BitVec 64}
   intro a ha; have h0 := hl a ha
   cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
     first | exact h0 | exact har.trans h0
+
+private theorem wcls_arrLens_ws2 {h : FullHdr} {vs : ArrVals}
+    {ws2' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenArrs vs)
+    (hws2 : ws2'.length = vs.work_stk2.length) :
+    ArrLensOk h bveWeakenArrs { vs with work_stk2 := ws2' } := by
+  intro a ha; have h0 := hl a ha
+  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+    first | exact h0 | exact hws2.trans h0
 
 private theorem wcls_arrLens_push {h : FullHdr} {vs : ArrVals}
     {fl' ws1' scr' : List (BitVec 32)} {ss' : List (BitVec 64)}
@@ -286,6 +299,7 @@ private structure WclsInv (F : ElimExtraFrame) (F_cur : List (List Nat)) (hp : B
     array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
     array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
     array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+    array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
     array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
     array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL
 
@@ -319,6 +333,7 @@ private theorem wcls_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Li
       array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) m1)
     (hK : ∀ hlen' ws1' ss' m2,
@@ -329,6 +344,7 @@ private theorem wcls_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Li
         array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
         array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
         array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 ws1' ⋆
+        array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
         array64 h0.sim_sig ss' ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
         array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) m2 →
       wp Γ Q X (k (hlen', ())) m2) :
@@ -347,6 +363,7 @@ private theorem wcls_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Li
   have hp_qs : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hinv.fr.cfg
   have hp_sc : hL.score = h0.score := congrArg FullHdrCfg.score hinv.fr.cfg
   have hp_w1 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hinv.fr.cfg
+  have hp_w2 : hL.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hinv.fr.cfg
   have hp_ss : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hinv.fr.cfg
   have hcur_le : ((vsL.scratch_buf[hidx.toNat]'hsc_lt).setWidth 64).toNat ≤ hL.cur_vars.toNat := by
     have hhi := hinv.hhi
@@ -355,16 +372,18 @@ private theorem wcls_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Li
     rw [BitVec.toNat_setWidth,
       Nat.mod_eq_of_lt (by have := (vsL.scratch_buf[hidx.toNat]'hsc_lt).isLt; omega)]
     exact hhi
-  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.score, vsL.sim_sig,
+  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.work_stk2,
+    vsL.score, vsL.sim_sig,
     array (t := i8) h0.values vsL.values ⋆ array (t := i32) h0.flags fl1 ⋆
       array (t := i32) h0.level vsL.level ⋆ array (t := i32) h0.arena vsL.arena ⋆
       array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ R,
     wcls_heap_push_ok hb hinv.fr hinv.lens,
+    hinv.lens .work_stk2 (by decide),
     modeWatchesInv_layout hinv.wat,
-    by rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_ss]; exact wcls_sep_push.mp hm1,
+    by rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_w2, hp_ss]; exact wcls_sep_push.mp hm1,
     fun hlen' ws1' ss' m2 hws1' hss' hbd hm2 => ?_⟩
-  rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_ss] at hm2
+  rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_w2, hp_ss] at hm2
   exact hK hlen' ws1' ss' m2 (hbd hcur_le) hws1' hss' (wcls_sep_push.mpr hm2)
 
 private theorem wcls_inv_after_push {F : ElimExtraFrame} {F_cur : List (List Nat)}
@@ -382,6 +401,7 @@ private theorem wcls_inv_after_push {F : ElimExtraFrame} {F_cur : List (List Nat
       array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 ws1' ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig ss' ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
       array (t := i32) h0.scratch_buf scr1 ⋆ F hp hL ⋆ R) m2) :
     WclsInv F F_cur hp h0 vs0 R hL
@@ -425,6 +445,7 @@ private theorem wcls_after_mark_garb {F : ElimExtraFrame} {F_cur : List (List Na
       array (t := i32) h0.arena ar1 ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk ext' ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp h2 ⋆ R) m3) :
     WclsInv F F_cur hp h0 vs0 R h3 { vsL with extend_stk := ext', arena := ar1 } m3 := by
@@ -443,6 +464,7 @@ private theorem wcls_after_mark_garb {F : ElimExtraFrame} {F_cur : List (List Na
       array (t := i32) h0.arena ar1 ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.q_stamp vsL.q_stamp ⋆
       array64 h0.score vsL.score ⋆ array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h0.work_stk2 vsL.work_stk2 ⋆
       array64 h0.sim_sig vsL.sim_sig ⋆ array (t := i32) h0.extend_stk ext' ⋆
       array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp h3 ⋆ R) m3 := by
     rw [← hFeq]; exact hm3
@@ -535,7 +557,8 @@ private theorem wcls_weakenBin_call {Γ : Env} {F : ElimExtraFrame} {F_cur : Lis
     array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.arena vsL.arena ⋆
       array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
       array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
-      array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array64 h.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
+      array64 h.sim_sig vsL.sim_sig ⋆
       array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
     hwok, by rw [hpv, hpl, hpe]; exact wcls_sep_weakenBin.mp hinv.mem,
     fun ok el' ext' m1 hext' hel' _ hm1 => ?_⟩
@@ -569,6 +592,7 @@ private theorem wcls_delBin_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (
     array (t := i8) h.values vsL.values ⋆ array (t := i32) h.level vsL.level ⋆
       array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.q_stamp vsL.q_stamp ⋆
       array64 h.score vsL.score ⋆ array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
       array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
       array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
     by rw [hmv]; exact hb.max_vars_lt, by rw [hwc]; exact hb.wcap_lt,
@@ -621,6 +645,7 @@ private theorem wcls_weakenCls_call {Γ : Env} {F : ElimExtraFrame} {F_cur : Lis
     array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.watch_vec vsL.watch_vec ⋆
       array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.q_stamp vsL.q_stamp ⋆
       array64 h.score vsL.score ⋆ array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+      array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
       array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
     hwcok, by rw [hpv, hpl, hpa, hpe]; exact wcls_sep_weakenCls.mp hinv.mem,
     fun ok el' ext' m1 hext' hel' _ hm1 => ?_⟩
@@ -641,7 +666,8 @@ private theorem wcls_dec_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
         array (t := i32) h.level vs1.level ⋆ array (t := i32) h.arena vs1.arena ⋆
         array (t := i32) h.watch_vec vs1.watch_vec ⋆ array (t := i32) h.watch_stk vs1.watch_stk ⋆
         array (t := i32) h.q_stamp vs1.q_stamp ⋆ array64 h.score vs1.score ⋆
-        array (t := i32) h.work_stk1 vs1.work_stk1 ⋆ array64 h.sim_sig vs1.sim_sig ⋆
+        array (t := i32) h.work_stk1 vs1.work_stk1 ⋆ array (t := i32) h.work_stk2 vs1.work_stk2 ⋆
+        array64 h.sim_sig vs1.sim_sig ⋆
         array (t := i32) h.extend_stk vs1.extend_stk ⋆
         array (t := i32) h.scratch_buf vs1.scratch_buf ⋆ F hp h2 ⋆ R) m2 →
       wp Γ Q X (k ()) m2) :
@@ -654,12 +680,197 @@ private theorem wcls_dec_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
       array (t := i32) h.level vs1.level ⋆ array (t := i32) h.arena vs1.arena ⋆
       array (t := i32) h.watch_vec vs1.watch_vec ⋆ array (t := i32) h.watch_stk vs1.watch_stk ⋆
       array (t := i32) h.q_stamp vs1.q_stamp ⋆ array64 h.score vs1.score ⋆
-      array (t := i32) h.work_stk1 vs1.work_stk1 ⋆ array64 h.sim_sig vs1.sim_sig ⋆
+      array (t := i32) h.work_stk1 vs1.work_stk1 ⋆ array (t := i32) h.work_stk2 vs1.work_stk2 ⋆
+      array64 h.sim_sig vs1.sim_sig ⋆
       array (t := i32) h.extend_stk vs1.extend_stk ⋆
       array (t := i32) h.scratch_buf vs1.scratch_buf ⋆ R,
     wcls_sep_dec.mp hinv1.mem, fun m2 hm2 => ?_⟩
   obtain ⟨h2, hh2⟩ : ∃ h2, h2 = decClauseCountHdr h1 hdrW := ⟨_, rfl⟩
   exact hk h2 m2 hh2 (by rw [hh2]; exact wcls_sep_dec.mpr hm2)
+
+private def wclsOccDecSubExpr {τ : List Ty} (occ_p : BitVec 64) (lit old_l new_l : BitVec 32)
+    (J : Cont []) : Expr Val Cont τ :=
+  Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 .bool (by decide), (Arg.var new_l, Arg.var old_l, ())⟩
+    fun p =>
+  Expr.jnz (Arg.var p.fst)
+    (Expr.let_ ⟨OpCode.sub i32, (Arg.var old_l, Arg.var new_l, ())⟩ fun pd =>
+     Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lit, ())⟩ fun p1 =>
+     Expr.let_ ⟨OpCode.mul i64, (Arg.var p1.fst, Arg.imm 4, ())⟩ fun p2 =>
+     Expr.let_ ⟨OpCode.add i64, (Arg.var occ_p, Arg.var p2.fst, ())⟩ fun p3 =>
+     Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pv =>
+       Expr.store (Arg.var pv.fst) (Arg.var p3.fst) (Expr.jump J ())) Blocks.nil) fun Js =>
+     Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lit, ())⟩ fun p4 =>
+     Expr.let_ ⟨OpCode.mul i64, (Arg.var p4.fst, Arg.imm 4, ())⟩ fun p5 =>
+     Expr.let_ ⟨OpCode.add i64, (Arg.var occ_p, Arg.var p5.fst, ())⟩ fun p6 =>
+     Expr.load i32 (Arg.var p6.fst) fun ld0 =>
+     Expr.let_ ⟨OpCode.cmp CmpOp.ugt i32 .bool (by decide), (Arg.var ld0, Arg.var pd.fst, ())⟩
+       fun p7 =>
+     Expr.jnz (Arg.var p7.fst)
+       (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lit, ())⟩ fun p8 =>
+        Expr.let_ ⟨OpCode.mul i64, (Arg.var p8.fst, Arg.imm 4, ())⟩ fun p9 =>
+        Expr.let_ ⟨OpCode.add i64, (Arg.var occ_p, Arg.var p9.fst, ())⟩ fun p10 =>
+        Expr.load i32 (Arg.var p10.fst) fun ld1 =>
+        Expr.let_ ⟨OpCode.sub i32, (Arg.var ld1, Arg.var pd.fst, ())⟩ fun p11 =>
+        Expr.jump Js.fst (Arg.var p11.fst, ()))
+       (Expr.jump Js.fst (Arg.imm 0, ())))
+    (Expr.jump J ())
+
+private def wclsOccDecBinExpr {τ : List Ty} (hp wvec_p : BitVec 64)
+    (blk_lit ot old_b old_o : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
+  Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 1136, ())⟩ fun p0 =>
+  Expr.load i64 (Arg.var p0.fst) fun ld =>
+  Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 .bool (by decide), (Arg.var ld, Arg.imm 1, ())⟩ fun p1 =>
+  Expr.jnz (Arg.var p1.fst)
+    (Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 856, ())⟩ fun p2 =>
+     Expr.load i64 (Arg.var p2.fst) fun occ_p =>
+     Expr.let_ ⟨OpCode.zext 32 64, (Arg.var blk_lit, ())⟩ fun p3 =>
+     Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p4 =>
+     Expr.let_ ⟨OpCode.shl i64, (Arg.var p3.fst, Arg.var p4.fst, ())⟩ fun p5 =>
+     Expr.let_ ⟨OpCode.add i64, (Arg.var p5.fst, Arg.imm 1, ())⟩ fun p6 =>
+     Expr.let_ ⟨OpCode.mul i64, (Arg.var p6.fst, Arg.imm 4, ())⟩ fun p7 =>
+     Expr.let_ ⟨OpCode.add i64, (Arg.var wvec_p, Arg.var p7.fst, ())⟩ fun p8 =>
+     Expr.load i32 (Arg.var p8.fst) fun new_b =>
+     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump J ()) Blocks.nil)
+         fun Jo =>
+       Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 .bool (by decide), (Arg.var ot, Arg.var blk_lit, ())⟩
+         fun p9 =>
+       Expr.jnz (Arg.var p9.fst)
+         (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ot, ())⟩ fun p10 =>
+          Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p11 =>
+          Expr.let_ ⟨OpCode.shl i64, (Arg.var p10.fst, Arg.var p11.fst, ())⟩ fun p12 =>
+          Expr.let_ ⟨OpCode.add i64, (Arg.var p12.fst, Arg.imm 1, ())⟩ fun p13 =>
+          Expr.let_ ⟨OpCode.mul i64, (Arg.var p13.fst, Arg.imm 4, ())⟩ fun p14 =>
+          Expr.let_ ⟨OpCode.add i64, (Arg.var wvec_p, Arg.var p14.fst, ())⟩ fun p15 =>
+          Expr.load i32 (Arg.var p15.fst) fun new_o =>
+          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jo.fst ()) Blocks.nil)
+            fun Jo2 => wclsOccDecSubExpr occ_p ot old_o new_o Jo2.fst)
+         (Expr.jump Jo.fst ())) Blocks.nil) fun Jb =>
+     wclsOccDecSubExpr occ_p blk_lit old_b new_b Jb.fst)
+    (Expr.jump J ())
+
+private theorem wcls_occ_dec_sub_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X : XPost}
+    {occ_p : BitVec 64} {lit old_l new_l : BitVec 32} {ws2 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64} {J : Cont []}
+    (hlit : lit.toNat < ws2.length) (_hbd : ws2.length < 2 ^ 30)
+    (hm : (array (t := i32) occ_p ws2 ⋆ R) m)
+    (hJ : ∀ ws2' m', ws2'.length = ws2.length →
+      (array (t := i32) occ_p ws2' ⋆ R) m' → J () m') :
+    wp Γ Q X (wclsOccDecSubExpr occ_p lit old_l new_l J) m := by
+  unfold wclsOccDecSubExpr
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_join_group (ts := [i32]) (fun _ m' => m' = m) ?_ ?_
+        · rintro _ ⟨nv, ⟨⟩⟩ m' hm'; subst m'; rw [Blocks.get_here]; dsimp only
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i m1 ws2' hws2' _ hm1
+              exact hJ ws2' m1 (by rw [hws2', List.length_set]) hm1
+        · intro _ hJt; sym => fsteps_nogrp <;> ftactic => exact rfl
+    · ftactic => exact hJ ws2 m rfl hm
+
+private theorem wcls_occ_dec_bin_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
+    {F_cur : List (List Nat)} {Q : Post τ} {X : XPost}
+    {hp : BitVec 64} {blk_lit ot old_b old_o : BitVec 32}
+    {h h2 : FullHdr} {vs vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64} {J : Cont []}
+    (hb : BveWeakenBounds h) (hinv2 : WclsInv F F_cur hp h vs R h2 vs2 m2)
+    (hblk : blk_lit.toNat < 2 * h.cur_vars.toNat) (hot : ot.toNat < 2 * h.cur_vars.toNat)
+    (hJ : ∀ ws2' m', WclsInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2' } m' → J () m') :
+    wp Γ Q X (wclsOccDecBinExpr hp h.watch_vec blk_lit ot old_b old_o J) m2 := by
+  have hmx := hb.max_vars_lt; unfold dimacsBound at hmx
+  have hcv := hb.cur_vars_le
+  have hwv2_l : vs2.watch_vec.length = 4 * h.max_vars.toNat := (wcls_inv_lens hinv2).2.2.2.1
+  have hmv2 : h2.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hinv2.fr.cfg
+  have hpw2 : h2.work_stk2 = h.work_stk2 := congrArg FullHdrCfg.work_stk2 hinv2.fr.cfg
+  have hws2_l : vs2.work_stk2.length = 2 * h.max_vars.toNat := by
+    rw [← hmv2]; exact hinv2.lens .work_stk2 (by decide)
+  have hmem := hinv2.mem
+  have hsep : ∀ ws2' m',
+      (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆ array (t := i32) h.flags vs2.flags ⋆
+        array (t := i32) h.level vs2.level ⋆ array (t := i32) h.arena vs2.arena ⋆
+        array (t := i32) h.watch_vec vs2.watch_vec ⋆ array (t := i32) h.watch_stk vs2.watch_stk ⋆
+        array (t := i32) h.q_stamp vs2.q_stamp ⋆ array64 h.score vs2.score ⋆
+        array (t := i32) h.work_stk1 vs2.work_stk1 ⋆ array (t := i32) h.work_stk2 ws2' ⋆
+        array64 h.sim_sig vs2.sim_sig ⋆ array (t := i32) h.extend_stk vs2.extend_stk ⋆
+        array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R) m' ↔
+      (array (t := i32) h.work_stk2 ws2' ⋆
+        (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆ array (t := i32) h.flags vs2.flags ⋆
+          array (t := i32) h.level vs2.level ⋆ array (t := i32) h.arena vs2.arena ⋆
+          array (t := i32) h.watch_vec vs2.watch_vec ⋆ array (t := i32) h.watch_stk vs2.watch_stk ⋆
+          array (t := i32) h.q_stamp vs2.q_stamp ⋆ array64 h.score vs2.score ⋆
+          array (t := i32) h.work_stk1 vs2.work_stk1 ⋆ array64 h.sim_sig vs2.sim_sig ⋆
+          array (t := i32) h.extend_stk vs2.extend_stk ⋆
+          array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) m' := fun ws2' m' => by
+    rw [show (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆
+      array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.level vs2.level ⋆
+      array (t := i32) h.arena vs2.arena ⋆ array (t := i32) h.watch_vec vs2.watch_vec ⋆
+      array (t := i32) h.watch_stk vs2.watch_stk ⋆ array (t := i32) h.q_stamp vs2.q_stamp ⋆
+      array64 h.score vs2.score ⋆ array (t := i32) h.work_stk1 vs2.work_stk1 ⋆
+      array (t := i32) h.work_stk2 ws2' ⋆ array64 h.sim_sig vs2.sim_sig ⋆
+      array (t := i32) h.extend_stk vs2.extend_stk ⋆
+      array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R) =
+      (array (t := i32) h.work_stk2 ws2' ⋆
+        (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆ array (t := i32) h.flags vs2.flags ⋆
+          array (t := i32) h.level vs2.level ⋆ array (t := i32) h.arena vs2.arena ⋆
+          array (t := i32) h.watch_vec vs2.watch_vec ⋆ array (t := i32) h.watch_stk vs2.watch_stk ⋆
+          array (t := i32) h.q_stamp vs2.q_stamp ⋆ array64 h.score vs2.score ⋆
+          array (t := i32) h.work_stk1 vs2.work_stk1 ⋆ array64 h.sim_sig vs2.sim_sig ⋆
+          array (t := i32) h.extend_stk vs2.extend_stk ⋆
+          array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) by ac_rfl]
+  have hupd : ∀ ws2' m', ws2'.length = vs2.work_stk2.length →
+      (array (t := i32) h.work_stk2 ws2' ⋆
+        (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆ array (t := i32) h.flags vs2.flags ⋆
+          array (t := i32) h.level vs2.level ⋆ array (t := i32) h.arena vs2.arena ⋆
+          array (t := i32) h.watch_vec vs2.watch_vec ⋆ array (t := i32) h.watch_stk vs2.watch_stk ⋆
+          array (t := i32) h.q_stamp vs2.q_stamp ⋆ array64 h.score vs2.score ⋆
+          array (t := i32) h.work_stk1 vs2.work_stk1 ⋆ array64 h.sim_sig vs2.sim_sig ⋆
+          array (t := i32) h.extend_stk vs2.extend_stk ⋆
+          array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) m' →
+      WclsInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2' } m' := fun ws2' m' hl hm' =>
+    ⟨hinv2.fr, wcls_arrLens_ws2 hinv2.lens hl, hinv2.vals, hinv2.lvl, hinv2.qs, hinv2.sc,
+     hinv2.scr, hinv2.hhi, hinv2.ar, hinv2.srch, hinv2.nd, hinv2.wat, hinv2.refs,
+     (hsep ws2' m').mpr hm'⟩
+  unfold wclsOccDecBinExpr
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_join_state0 (α := List (BitVec 32))
+          (fun ws2a mA => ws2a.length = vs2.work_stk2.length ∧
+            (array (t := i32) h.work_stk2 ws2a ⋆
+              (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆
+                array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.level vs2.level ⋆
+                array (t := i32) h.arena vs2.arena ⋆ array (t := i32) h.watch_vec vs2.watch_vec ⋆
+                array (t := i32) h.watch_stk vs2.watch_stk ⋆
+                array (t := i32) h.q_stamp vs2.q_stamp ⋆
+                array64 h.score vs2.score ⋆ array (t := i32) h.work_stk1 vs2.work_stk1 ⋆
+                array64 h.sim_sig vs2.sim_sig ⋆ array (t := i32) h.extend_stk vs2.extend_stk ⋆
+                array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) mA) ?_ ?_
+        · rintro _ ws2a mA ⟨hws2a, hmA⟩
+          rw [Blocks.get_here]
+          have hmA' := (hsep ws2a mA).mpr hmA
+          clear hmA
+          refine wp_join_state0 (α := List (BitVec 32))
+            (fun ws2b mB => WclsInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2b } mB)
+            (fun _ ws2b mB hinvB => by rw [Blocks.get_here]; exact hJ ws2b mB hinvB) ?_
+          intro _ hJo
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                refine wp_join_state0 (α := List (BitVec 32))
+                  (fun ws2b mB => WclsInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2b } mB)
+                  (fun _ ws2b mB hinvB => by rw [Blocks.get_here]; exact hJo ws2b mB hinvB) ?_
+                intro _ hJo2
+                rw [hpw2]
+                exact wcls_occ_dec_sub_wp (by omega) (by omega) ((hsep ws2a mA).mp hmA')
+                  fun ws2b mB hlenB hmB => hJo2 ws2b mB (hupd ws2b mB (hlenB.trans hws2a) hmB)
+            · ftactic => exact hJo ws2a mA (hupd ws2a mA hws2a ((hsep ws2a mA).mp hmA'))
+        · intro _ hJb
+          rw [hpw2]
+          exact wcls_occ_dec_sub_wp (by omega) (by omega) ((hsep vs2.work_stk2 m2).mp hmem)
+            fun ws2a mA hlenA hmA => hJb ws2a mA ⟨hlenA, hmA⟩
+    · ftactic => exact hJ vs2.work_stk2 m2 hinv2
 
 /-- Framed FrameCalc WP soundness proof for `kissat_bve_weaken_clauses`. -/
 public theorem kissat_bve_weaken_clauses_wp_framed (Γ : Env)
@@ -762,49 +973,77 @@ public theorem kissat_bve_weaken_clauses_wp_framed (Γ : Env)
                                 rw [ite_eq_left hbin] at hitem
                                 refine wcls_weakenBin_call hb hWb hinvL
                                   (fun ok h1 vs1 m1 hinv1 hva1 hscr1 => ?_)
+                                clear hm0 hmL hinvL hfrL
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      refine wcls_delBin_call hb hDb hinv1 hblk
-                                        (by simpa [hoffi_n] using hitem)
-                                        (fun h2 vs2 m2 hinv2 hva2 hscr2 => ?_)
-                                      have hm2 := hinv2.mem
-                                      obtain ⟨_, hfl2_len, _, _, _, _, _, _⟩ := wcls_inv_lens hinv2
-                                      have _hfl_bd : vs2.flags.length < 2 ^ 30 := by omega
-                                      have _hva_bd : vs2.values.length < 2 ^ 32 := by
-                                        rw [hva2, hva1]; omega
-                                      have _hscr_bd : vs2.scratch_buf.length < 2 ^ 30 := by
-                                        rw [hscr2, hscr1]; omega
-                                      have hhidx_lt : hidx.toNat < vs2.scratch_buf.length := by
-                                        rw [hscr2, hscr1, hscr_lenL, hhidx]
-                                        exact wcls_bveHeapIdx_lt hb
+                                      have hm1_inv := hinv1.mem
+                                      have hwv1_l : vs1.watch_vec.length = 4 * h.max_vars.toNat :=
+                                        (wcls_inv_lens hinv1).2.2.2.1
+                                      have hpwv1 : h1.watch_vec = h.watch_vec :=
+                                        congrArg FullHdrCfg.watch_vec hinv1.fr.cfg
+                                      have hot_lt : (vsL.scratch_buf[off.toNat + i.toNat] &&&
+                                          0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
+                                        simpa [hoffi_n] using hitem
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
-                                          refine wp_join_state0 (α := FullHdr × ArrVals)
-                                            (fun (hK, vsK) mK =>
-                                              WclsInv F F_cur hp h vs R hK vsK mK)
-                                            (fun _ ⟨hK, vsK⟩ mK hinvK => by
-                                              rw [Blocks.get_here]; exact hJ (hK, vsK) mK hinvK)
-                                            (fun _ hK => ?_)
+                                          refine wcls_delBin_call hb hDb hinv1 hblk
+                                            (by simpa [hoffi_n] using hitem)
+                                            (fun h2 vs2 m2 hinv2 hva2 hscr2 => ?_)
+                                          clear hm1_inv hinv1
+                                          obtain ⟨_, hfl2_len, _, _, _, _, _, _⟩ :=
+                                            wcls_inv_lens hinv2
+                                          refine wp_join_state0 (α := List (BitVec 32))
+                                            (fun ws2' m' =>
+                                              WclsInv F F_cur hp h vs R h2
+                                                { vs2 with work_stk2 := ws2' } m')
+                                            (fun _ ws2' m2' hinv2' => ?_)
+                                            (fun _ hJocc => by
+                                              rw [hpwv1]
+                                              exact wcls_occ_dec_bin_wp hb hinv2 hblk hot_lt hJocc)
+                                          rw [Blocks.get_here]
+                                          let vs2' := { vs2 with work_stk2 := ws2' }
+                                          have hm2' := hinv2'.mem
+                                          have _hfl_bd : vs2'.flags.length < 2 ^ 30 := by
+                                            dsimp only [vs2']; omega
+                                          have _hva_bd : vs2'.values.length < 2 ^ 32 := by
+                                            dsimp only [vs2']; rw [hva2, hva1]; omega
+                                          have _hscr_bd : vs2'.scratch_buf.length < 2 ^ 30 := by
+                                            dsimp only [vs2']; rw [hscr2, hscr1]; omega
+                                          have hhidx_lt : hidx.toNat < vs2'.scratch_buf.length := by
+                                            dsimp only [vs2']; rw [hscr2, hscr1, hscr_lenL, hhidx]
+                                            exact wcls_bveHeapIdx_lt hb
                                           sym =>
                                             fsteps_nogrp
-                                            · ftactic =>
-                                                rename_i m3 fl1 hfl1_eq hfl1_len hm3
-                                                refine wcls_push_call hb hPush hinv2 hhidx
-                                                  (by simpa only [sep_assoc] using hm3)
-                                                  (fun hlen' ws1' ss' m4 hbd hws1' hss' hm4 => ?_)
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  ftactic =>
-                                                    rename_i m5 scr1 hscr1_eq _ hm5
-                                                    exact hK (h2, { vs2 with
-                                                        flags := fl1, work_stk1 := ws1',
-                                                        sim_sig := ss', scratch_buf := scr1 }) m5
-                                                      (wcls_inv_after_push hb hinv2 hhidx
-                                                        hfl1_len hws1' hss' hbd hscr1_eq
-                                                        (by simpa only [sep_assoc] using hm5))
-                                            all_goals (ftactic => exact hK (h2, vs2) m2 hinv2)
+                                            ftactic =>
+                                              refine wp_join_state0 (α := FullHdr × ArrVals)
+                                                (fun (hK, vsK) mK =>
+                                                  WclsInv F F_cur hp h vs R hK vsK mK)
+                                                (fun _ ⟨hK, vsK⟩ mK hinvK => by
+                                                  rw [Blocks.get_here]; exact hJ (hK, vsK) mK hinvK)
+                                                (fun _ hK => ?_)
+                                              sym =>
+                                                fsteps_nogrp
+                                                · ftactic =>
+                                                    rename_i m3 fl1 hfl1_eq hfl1_len hm3
+                                                    refine wcls_push_call hb hPush hinv2' hhidx
+                                                      (by simpa only [sep_assoc] using hm3)
+                                                      (fun hlen' ws1' ss' m4 hbd hws1' hss' hm4 =>
+                                                        ?_)
+                                                    sym =>
+                                                      fsteps_nogrp
+                                                      ftactic =>
+                                                        rename_i m5 scr1 hscr1_eq _ hm5
+                                                        exact hK (h2, { vs2' with
+                                                            flags := fl1, work_stk1 := ws1',
+                                                            sim_sig := ss', scratch_buf := scr1 })
+                                                          m5
+                                                          (wcls_inv_after_push hb hinv2' hhidx
+                                                            hfl1_len hws1' hss' hbd hscr1_eq
+                                                            (by simpa only [sep_assoc] using hm5))
+                                                all_goals
+                                                  (ftactic => exact hK (h2, vs2') m2' hinv2')
                                   · ftactic => exact wcls_finish hQ false hinv1
                             · ftactic =>
                                 have hnb : (vsL.scratch_buf[(off + i).toNat] &&& 0x80000000#32) =
@@ -879,6 +1118,7 @@ public theorem kissat_bve_weaken_clauses_wp_framed (Γ : Env)
                                                         array (t := i32) h.q_stamp vsL.q_stamp ⋆
                                                         array64 h.score vsL.score ⋆
                                                         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+                                                        array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
                                                         array64 h.sim_sig vsL.sim_sig ⋆
                                                         array (t := i32) h.extend_stk ext' ⋆
                                                         array (t := i32) h.scratch_buf

@@ -93,8 +93,16 @@ bool kissat_find_equivalence_gate_dir(FullHdr *h, u32 np, u32 nn, bool swap) {
 
 u64 kissat_eliminate_variable_score(FullHdr *h, u32 v) {
   if ((u64)v >= h->cur_vars) { return 0ULL; }
-  u64 pos = kissat_count_watches(h, v << 1);
-  u64 neg = kissat_count_watches(h, (v << 1) | 1u);
+  u64 pos = 0ULL;
+  u64 neg = 0ULL;
+  if (h->ant_sz == 1ULL) {
+    u32 *occ = (u32 *)h->work_stk2;
+    pos = (u64)occ[(u64)v << 1];
+    neg = (u64)occ[((u64)v << 1) | 1ULL];
+  } else {
+    pos = kissat_count_watches(h, v << 1);
+    neg = kissat_count_watches(h, (v << 1) | 1u);
+  }
   if (pos > 2000ULL) { pos = 2000ULL; }
   if (neg > 2000ULL) { neg = 2000ULL; }
   u64 prod = pos * neg;
@@ -199,6 +207,8 @@ void kissat_bve_elim_clause(FullHdr *h, u32 cr, u32 except_lit) {
   u32 *ar = (u32 *)h->arena;
   u32 hdr = ar[cr];
   if ((hdr & PH_GARB) != 0u) { return; }
+  u64 saved_ant = h->ant_sz;
+  h->ant_sz = 0ULL;
   kissat_dec_clause_count(h, hdr);
   u32 sz = ar[(u64)cr + 2ULL];
   ar[cr] = hdr | PH_GARB;
@@ -221,6 +231,7 @@ void kissat_bve_elim_clause(FullHdr *h, u32 cr, u32 except_lit) {
     }
     i = i + 1u;
   }
+  h->ant_sz = saved_ant;
 }
 
 bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
