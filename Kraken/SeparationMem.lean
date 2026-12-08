@@ -43,10 +43,6 @@ private theorem Std.ExtHashMap.union_union_override {key value : Type} [BEq key]
     · rfl
   · rfl
 
-private theorem List.range_get_eq_map_some {α : Type} (l : List α) :
-    (List.range l.length).map (fun i => if h : i < l.length then some (l.get ⟨i, h⟩) else none) = l.map some := by
-  apply List.ext_get <;> simp
-
 private theorem mem_At_samerange {w : Nat} (_bs bs : List UInt8) (a : BitVec w) (h_len : _bs.length = bs.length) (k : BitVec w) :
     (k ∈ bs.At a) = (k ∈ _bs.At a) := by
   exact propext (by simp [mem_At_iff, h_len])
@@ -66,20 +62,13 @@ theorem loadBytes_sep {w : Nat} (bs : List UInt8) (a : BitVec w) (n : Nat) (R : 
     m.loadBytes a n = some bs := by
   have ⟨m1, m2, h_union, h_inter, hm1, hR⟩ := Hsep
   subst hm1
-  rw [← h_union]
-  have h_get : ∀ i (h : i < n), ((bs.At a).union m2).get? (a + BitVec.ofNat w i) = some (bs.get ⟨i, Hl ▸ h⟩) := by
-    intro i hi
-    apply get_union_l_disjoint
-    · exact h_inter
-    · rw [get?_At_idx _ _ _ (by omega) (Hl.symm ▸ Hlw)]
-      exact getElem?_eq_getElem (Hl ▸ hi)
-  rw [Mem.loadBytes]
-  rw [show (List.range n).map (fun i => ((bs.At a).union m2).get? (a + BitVec.ofNat w i)) =
-           (List.range n).map (fun i => if h : i < n then some (bs.get ⟨i, Hl ▸ h⟩) else none) by
-    apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi; rw [dif_pos hi]; exact h_get i hi]
   cases Hl
-  rw [List.range_get_eq_map_some]
-  simpa using List.mapM_pure (m := Option) (f := id) (l := bs)
+  rw [← h_union]
+  apply loadBytes_of_lookups
+  intro i hi
+  rw [getElem?_eq_getElem hi]
+  apply get_union_l_disjoint _ _ _ _ h_inter
+  rw [get?_At_idx _ _ _ (by omega) Hlw, getElem?_eq_getElem hi]
 
 theorem storeBytes_sep {w : Nat} (a : BitVec w) (n : Nat) (_bs bs : List UInt8)
     (R : Mem w → Prop) (m : Mem w)

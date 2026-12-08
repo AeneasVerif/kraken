@@ -23,8 +23,28 @@ abbrev Mem (w) := ExtHashMap (BitVec w) UInt8
 def Mem.loadBytes {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option (List UInt8) :=
   ((List.range n).map (fun i => m.get? (a + .ofNat _ i))).mapM id
 
+theorem Mem.loadBytes_of_lookups {w : Nat} (m : Mem w) (a : BitVec w) (bs : List UInt8)
+    (h : ∀ i : Nat, i < bs.length → m.get? (a + .ofNat w i) = bs[i]?) :
+    m.loadBytes a bs.length = some bs := by
+  have h_map : (List.range bs.length).map (fun i => m.get? (a + .ofNat w i)) = bs.map some := by
+    apply List.ext_getElem (by simp)
+    intro i hi _
+    simp only [List.length_map, List.length_range] at hi
+    simpa only [List.getElem_map, List.getElem_range] using
+      (h i hi).trans (List.getElem?_eq_getElem hi)
+  rw [Mem.loadBytes, h_map]
+  simpa using (List.mapM_pure (m := Option) (f := id) (l := bs))
+
 def Mem.loadInt {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option Int :=
   (loadBytes m a n).map Int.ofBytes
+
+example (m : Mem 64) (a : BitVec 64) :
+    let bs : List UInt8 := [8, 7, 6, 5, 4, 3, 2, 1]
+    (∀ i : Nat, i < 8 → m.get? (a + .ofNat 64 i) = bs[i]?) →
+    m.loadInt a 8 = some 0x0102030405060708 := by
+  intro bs h
+  rw [Mem.loadInt, show m.loadBytes a 8 = some bs from Mem.loadBytes_of_lookups m a bs h]
+  rfl
 
 
 -- JP: can't use the Mem abbreviation here because it resolves to List.Mem (the
