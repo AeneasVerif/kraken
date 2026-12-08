@@ -4,12 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.FastInterp.AttestBridge
-public import LeanQbe.T.FastInterp.BenchProfile
-public import LeanQbe.T.Native.Portable
-public import LeanQbe.T.Native.InterpCodec
-public import LeanQbe.T.Examples.Native.LratBytes
-
 /-!
 # Unified 4-Way `grind` C0 Checker Benchmark Harness (`Examples.GrindCheckers.BenchHarness`)
 
@@ -17,27 +11,22 @@ Reusable, arch-free, `M3`-clean (`0` `Lean` meta imports, `0` `LeanQbeNative` im
 harness comparing **4 execution paths** across scaling problem sizes:
 
 1. **`grind` in-kernel**: `grind` tactic elaboration + pure C++ kernel `addDeclCore` checking.
-2. **`FastInterp` (`Pack64`)**: `Verified6.slotAlloc.fuse.pack64` execution + linear `denoteK`.
+2. **`FastInterp` (`Pack64`)**: `FastInterpRealization` (`EXEC-PR2`) execution + linear `denoteK`.
 3. **`LeanQbeNative` JIT**: verified machine code loaded & executed via `LeanQbe.Native.Code`.
 4. **`clang -O3`**: C99 reference compilation baseline on identical byte buffers.
 
 Provides:
-* Shared data types (`BenchProblem`, `FourWayRow`, `GrindSuiteAdapter`) and Markdown/speedup
-  table renderers (geomeans, `grind/FastInterp`, `grind/JIT`, `FastInterp/clang`, `JIT/clang`).
+* Shared data types (`BenchProblem`, `FourWayRow`) and Markdown/speedup table renderers (geomeans,
+  `grind/FastInterp`, `grind/JIT`, `FastInterp/clang`, `JIT/clang`).
 * Scaling `grind` problem generators matching all 5 checker domains (`G1` Linarith/Order, `G2`
   CommRing Geo/Ideal/Prod, `G3` AC, `G4` Cutsat/LIA, `G5` Field exact rational).
-* Pinned best-of-R `Pack64` vs `InterpVM` timing utilities (`benchPack64Entry`,
-  `benchInterpVMvsPack64`) and pluggable runtime suite registration (`registerGrindSuite`).
+* Deterministic synthetic `LratBytes` baseline payload generators (`lratBaselineSizes`,
+  `lratBaselineProblem`).
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers
-
-open LeanQbe.T
-open LeanQbe.T.Native
-open LeanQbe.T.FastInterp
-open LeanQbe.T.FastInterp.BenchProfile
 
 /-! ## 1. Benchmark Data Model & Timing Results -/
 
@@ -52,33 +41,6 @@ public structure BenchProblem where
   expectedOut? : Option ByteArray := none
   grindGoal : String := ""
   deriving Inhabited
-
-/-- Timing breakdown for one `FastInterp` (`Pack64`) workload evaluation. -/
-public structure FastInterpTiming where
-  name : String
-  sizeParam : Nat
-  setupMs : Float := 0.0
-  slotAllocMs : Float := 0.0
-  fuseMs : Float := 0.0
-  packMs : Float := 0.0
-  encodeNs : Nat := 0
-  runNs : Nat := 0
-  denoteKernelNs : Nat := 0
-  rc : UInt64 := 0
-  ok : Bool := false
-  err : String := ""
-  deriving Repr, Inhabited
-
-/-- Timing breakdown for one `InterpVM` (`interpFlatCallBA`) vs `Pack64` comparison. -/
-public structure InterpVsPack64Timing where
-  name : String
-  interpVmNs : Nat
-  pack64Ns : Nat
-  interpRc : UInt64
-  pack64Rc : UInt64
-  outsEqual : Bool
-  speedup : Float
-  deriving Repr, Inhabited
 
 /-- Combined 4-way row rendered into Markdown comparison tables. -/
 public structure FourWayRow where
@@ -98,20 +60,6 @@ public structure FourWayRow where
   clangMs? : Option Float := none
   rcMatch : Bool := true
   deriving Repr, Inhabited
-
-/-- Pluggable benchmark adapter (`Type 0`) for `G1..G5` checkers (`canon3BufAbi` or
-`canon3BufNoOutAbi`). Each checker registers one adapter to plug into the unified CLI/tables. -/
-public structure GrindSuiteAdapter : Type where
-  id : String
-  title : String
-  fnName : String
-  sizes : Array Nat
-  hasOut : Bool := false
-  genProblem : Nat → BenchProblem
-  setupPack64 : IO (Except String (Float × Pack64Entry))
-  c0Hint : String := ""
-  notes : String := ""
-  deriving Inhabited
 
 /-! ## 2. Float / Speedup / Markdown Formatting Helpers -/
 
@@ -328,90 +276,7 @@ public def genFieldTelescopingGoal (n : Nat) : String := Id.run do
   s!"∀ (α : Type) [Lean.Grind.Field α] [Lean.Grind.IsCharP α 0], " ++
     s!"({sumStr} : Rat) = ({n'} : Rat) / {n' + 1}"
 
-/-! ## 4. Pinned Micro-Benchmark Runners (`FastInterp Pack64` vs `InterpVM`) -/
-
-/-- Run `act` `reps` times under `ioApplyBarrierEq`, returning `(bestNs, lastResult)`. -/
-public def benchBestOf {α β : Type} (reps : Nat) (f : α → β) (x : α) : IO (Nat × β) := do
-  let r := max reps 1
-  -- Warmup pass outside timing brackets.
-  let warm ← ioApplyBarrierEq f x
-  let mut best := (1 <<< 62 : Nat)
-  let mut last := warm.1
-  for _ in [:r] do
-    let t0 ← IO.monoNanosNow
-    let res ← ioApplyBarrierEq f x
-    let t1 ← IO.monoNanosNow
-    let dt := t1 - t0
-    if dt < best then best := dt
-    last := res.1
-  return (best, last)
-
-/-- Benchmark `Pack64Entry` on `prob : BenchProblem`, verifying return code (`expectedRc`) and
-reporting best-of-`reps` execution nanoseconds alongside setup time. -/
-public def benchPack64Entry (entry : Pack64Entry) (prob : BenchProblem)
-    (setupMs : Float := 0.0) (reps : Nat := 5) : IO FastInterpTiming := do
-  let inputs := #[prob.bs1, prob.bs2]
-  let (runNs, execRes) ← benchBestOf reps (entry.runAt prob.workLen) inputs
-  match execRes with
-  | .error msg =>
-    return {
-      name := prob.name, sizeParam := prob.sizeParam, setupMs,
-      runNs, ok := false, err := msg
-    }
-  | .ok (rc, outs) =>
-    let outOk := match prob.expectedOut? with
-      | some want => outs == #[want]
-      | none => true
-    let rcOk := rc == prob.expectedRc && outOk
-    let errMsg := if rcOk then "" else
-      s!"rc/out mismatch: got rc={rc}, expected={prob.expectedRc}, outOk={outOk}"
-    return {
-      name := prob.name, sizeParam := prob.sizeParam, setupMs,
-      runNs, rc, ok := rcOk, err := errMsg
-    }
-
-/-- Directly compare old `InterpVM` (`interpFlatCallBA`) vs verified `Pack64Handle` (`runDirect`)
-on identical `(mod, fn, abi, bs1, bs2)` inputs, returning measured ns and exact parity flag. -/
-public def benchInterpVMvsPack64 (label : String) (mod : Module) (h : Pack64Handle)
-    (bs1 bs2 : ByteArray) (fuel : Nat := 10000000) (reps : Nat := 5) :
-    IO (Except String InterpVsPack64Timing) := do
-  let fm := FlatModule.ofModule mod
-  let insBA := #[bs1, bs2]
-  let r := max reps 1
-  let (vmNs, vmRes) ← benchBestOf r (fun inp => interpFlatCallBA fm h.fn h.abi inp fuel) insBA
-  let (interpRc, interpOuts) ← match vmRes with
-    | .ok rc outs => pure (rc, outs)
-    | .outOfFuel => return .error s!"{label}: InterpVM outOfFuel (fuel={fuel})"
-    | _ => return .error s!"{label}: InterpVM error"
-  let (fiNs, fiRes) ← benchBestOf r h.run insBA
-  let (packRc, packOuts) ← match fiRes with
-    | .ok p => pure p
-    | .error e => return .error s!"{label}: Pack64 error: {e}"
-  let outsEqual := interpOuts == packOuts
-  let sp := if fiNs == 0 then 0.0 else Float.ofNat vmNs / Float.ofNat fiNs
-  return .ok {
-    name := label,
-    interpVmNs := vmNs,
-    pack64Ns := fiNs,
-    interpRc := interpRc,
-    pack64Rc := packRc,
-    outsEqual := outsEqual,
-    speedup := sp
-  }
-
-/-! ## 5. Pluggable `GrindSuiteAdapter` Registry & Built-In Baseline (`LratBytes`) -/
-
-private initialize suiteRegistryRef : IO.Ref (Array GrindSuiteAdapter) ← IO.mkRef #[]
-
-/-- Register a `GrindSuiteAdapter` (`G1..G5` or custom C0 checker) in the harness registry. -/
-public def registerGrindSuite (s : GrindSuiteAdapter) : IO Unit :=
-  suiteRegistryRef.modify fun arr =>
-    let kept := arr.filter (·.id != s.id)
-    kept.push s
-
-/-- List all currently registered `GrindSuiteAdapter`s. -/
-public def getRegisteredGrindSuites : IO (Array GrindSuiteAdapter) :=
-  suiteRegistryRef.get
+/-! ## 4. Synthetic Built-In `LratBytes` Baseline Payloads -/
 
 private def strToBytes (s : String) : ByteArray := s.toUTF8
 
@@ -442,41 +307,13 @@ private def lratSynthProof (clauses : Nat) : ByteArray :=
       encodeLeb128Arr (2 * 1) ++ encodeLeb128Arr (2 * (nVars + 1)) ++ #[0]
   ⟨bytes⟩
 
-/-- Built-in verified C0 `LratBytes` baseline (`attest/Test/AttestInterpTest` workload,
-scaled cleanly up to `192` clauses at `workLen := 8192`) using `Pack64Handle` + `AttestBridge`. -/
-public def lratBaselineAdapter : GrindSuiteAdapter where
-  id := "lrat_baseline"
-  title := "Verified C0 LRAT Baseline (`LratBytes.lratProc`, `Pack64` via `AttestBridge`)"
-  fnName := "lrat_check_bytes"
-  sizes := #[16, 64, 192]
-  hasOut := false
-  genProblem := fun clauses =>
-    { name := s!"lrat_{clauses}", sizeParam := clauses,
-      bs1 := lratSynthDimacs clauses, bs2 := lratSynthProof clauses,
-      workLen := 8192, expectedRc := 1, grindGoal := "" }
-  setupPack64 := do
-    let proc := LeanQbe.T.Examples.Native.LratBytes.lratProc 8192
-    let t0 ← IO.monoNanosNow
-    match Pack64Handle.ofNativeProc ``LeanQbe.T.Examples.Native.LratBytes.lratUnit proc with
-    | .error e => return .error e
-    | .ok h =>
-      let t1 ← IO.monoNanosNow
-      return .ok (nsToMs (t1 - t0), h.toEntry)
-  c0Hint := "LeanQbe/T/Examples/Native/LratBytes.lean"
-  notes := "Verifies `Pack64Handle` + `AttestBridge` without waiting for G1..G5 merges."
+/-- Clause counts exercised by the built-in `LratBytes` baseline (`16`, `64`, `192`). -/
+public def lratBaselineSizes : Array Nat := #[16, 64, 192]
 
-/-- Run `setupPack64` + `benchPack64Entry` for every size in a `GrindSuiteAdapter`, returning one
-`FastInterpTiming` per size and clean setup diagnostics. -/
-public def runAdapterFastInterp (s : GrindSuiteAdapter) (reps : Nat := 5) :
-    IO (Except String (Array FastInterpTiming)) := do
-  match ← s.setupPack64 with
-  | .error e => return .error e
-  | .ok (setupMs, entry) =>
-    let mut out : Array FastInterpTiming := #[]
-    for sz in s.sizes do
-      let prob := s.genProblem sz
-      let row ← benchPack64Entry entry prob setupMs reps
-      out := out.push row
-    return .ok out
+/-- Generate a synthetic verified `LratBytes` benchmark instance at `clauses` (`workLen = 8192`). -/
+public def lratBaselineProblem (clauses : Nat) : BenchProblem :=
+  { name := s!"lrat_{clauses}", sizeParam := clauses,
+    bs1 := lratSynthDimacs clauses, bs2 := lratSynthProof clauses,
+    workLen := 8192, expectedRc := 1, grindGoal := "" }
 
 end LeanQbe.T.Examples.GrindCheckers

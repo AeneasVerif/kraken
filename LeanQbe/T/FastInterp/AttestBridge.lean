@@ -26,18 +26,12 @@ Non-TCB bridge (`0` custom axioms, `<= std3`, zero `Lean` meta imports, zero `ev
    - `Spec6At.ofQbeCallSpecNoOut`, `pack64_noOut_qbeCallSpec_post`, and
      `pack64_noOut_eq_interpFlatCallBA_of_func`: extends the zero-axiom bridge to `outs := #[]`
      6-arg procedures such as `LratBytes.lratProc`.
-   - `Spec6At.ofQbeCallSpecAtFn` & `Spec6At.ofQbeCallSpecNoOutAtFn` + poly variants: computably
-     looks up `fn` from `U.mod.fns` without `Classical.choose` so `Pack64Handle.ofNativeProc`
-     is 100% computable.
-2. **Pre-compiled runtime cache & `pack64InterpHook` dispatch:**
-   - `Pack64Handle` / `Pack64PolyHandle` compile `Verified6.ofSpec` + `slotAllocFusePar` +
-     `pack64` + `checkPacked` once at registration time (automatically dispatching to
-     `Task.spawn`-parallel `compilePar`, `slotAllocPar`, and `fusePar` via `ParallelCompile`
-     `*_eq` theorems whenever `≥ defaultParThreshold`) and project to universe-0 `Pack64Entry`
-     closures executing `runFastInterpPackedCheckedWith`.
-   - `Pack64PolyHandle.ofVerified6`, `Pack64PolyHandle.ofSpec6`, `Pack64PolyHandle.ofNativeProc`,
-     `registerPack64PolyVerified6`, and `registerPack64PolyProc` share ONE compiled `(V, pp, hchk)`
-     across all scratch capacities `n` without recompiling when `workCap` changes.
+   - `Spec6At.ofQbeCallSpecAtFn` & `Spec6At.ofQbeCallSpecNoOutAtFn` + poly variants: transport
+     `QbeCallSpec` onto a concrete `fn ∈ U.mod.fns` without `Classical.choose`.
+2. **Pre-compiled runtime `FastInterpUnitEntry` cache & `pack64InterpHook` dispatch:**
+   - `registerFastInterpUnit` compiles `FastInterpRealization.compile` once per `QbeUnit` and
+     registers a `FastInterpUnitEntry` (`CompiledProgram`) covering all exported symbols,
+     `0..6`-arg `NativeAbi`s, and dynamic scratch capacities.
    - `pack64InterpHook` has direct callback signature
      (`Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))`).
 -/
@@ -546,316 +540,12 @@ public theorem pack64_noOut_eq_interpFlatNatResult_of_func (np : NativeProc) (n 
   rw [decodeFlatModule_encodeModuleToNat]
   exact hcall
 
-/-! ## 3. Computable `Pack64Handle` Cache & `pack64InterpHook` Dispatch -/
-
-/-- Compiled, translation-validated `Pack64` handle for a verified `NativeProc` (or `Verified6`
-bundle). Runs `runFastInterpPackedCheckedWith` (`runPackedSafe`) using `slotAlloc` + `fuse` +
-`Pack64` + `dirtyOk` + `LimbKernel`. -/
-public structure Pack64Handle where
-  unitName : Lean.Name := .anonymous
-  flatNat? : Option Nat := none
-  fn : String
-  n : Nat
-  hasOut : Bool
-  abi : NativeAbi
-  dom : NativeDom
-  V : Verified6
-  pp : PackedProg
-  hchk : checkPacked V.P pp = true
-  hPre : ∀ bs1 bs2, dom #[bs1, bs2] = true → V.Pre bs1 bs2 n
-
-/-- Format a FastInterp compilation diagnostic cleanly for runtime errors. -/
-@[expose] public def formatCompileError (e : CompileError) : String :=
-  reprStr e
-
-/-- Computable entry function lookup in `fns` by exact name, returning membership and name proof. -/
-private def findFnNamed : (fns : List Fn) → (nm : Sym) →
-    Option { f : Fn // f ∈ fns ∧ f.name = nm }
-  | [], _ => none
-  | g :: gs, nm =>
-    if hnm : g.name = nm then
-      some ⟨g, List.mem_cons_self, hnm⟩
-    else
-      match findFnNamed gs nm with
-      | some ⟨f, hmem, hf⟩ => some ⟨f, List.mem_cons_of_mem _ hmem, hf⟩
-      | none => none
-
-/-- Optimize (`slotAllocPar` + `fusePar` when `V0.P.fns.size ≥ defaultParThreshold`), pack, and
-validate a `Verified6` bundle directly into a reusable `Pack64Handle`. -/
-public def Pack64Handle.ofVerified6 (unitName : Lean.Name := .anonymous)
-    (flatNat? : Option Nat := none) (abi : NativeAbi) (dom : NativeDom)
-    (n : Nat) (hasOut : Bool) (V0 : Verified6)
-    (hPre0 : ∀ bs1 bs2, dom #[bs1, bs2] = true → V0.Pre bs1 bs2 n)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : Except String Pack64Handle :=
-  let V := V0.slotAllocFusePar useSlotAlloc useFuse
-  have hPreV : ∀ bs1 bs2, dom #[bs1, bs2] = true → V.Pre bs1 bs2 n := by
-    intro bs1 bs2 hdom
-    dsimp only [V]
-    rw [Verified6.slotAllocFusePar_pre]
-    exact hPre0 bs1 bs2 hdom
-  let pp := V.pack64
-  if hchk : checkPacked V.P pp = true then
-    .ok {
-      unitName, flatNat?, fn := V.fn.name, n, hasOut, abi, dom, V, pp, hchk,
-      hPre := hPreV
-    }
-  else
-    .error s!"attest-pack64: checkPacked failed for `{V.fn.name}`"
-
-private def Pack64Handle.buildFromSpec (unitName : Lean.Name) (np : NativeProc)
-    (flatNat? : Option Nat) (computeFlatNat useSlotAlloc useFuse : Bool)
-    (hext : np.unit.mod.externs = []) {fnEntry : Fn} (hmemFn : fnEntry ∈ np.unit.mod.fns)
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (n : Nat) (hasOut : Bool)
-    (hSpec6 : Spec6At np.unit.env np.unit.mod fnEntry
-      (fun bs1 bs2 n' => n' = n ∧ np.dom #[bs1, bs2] = true) Post) :
-    Except String Pack64Handle :=
-  let ⟨cRes, hcEq⟩ := compileAutoPar np.unit.mod
-  match cRes, hcEq with
-  | .error e, _ =>
-    .error s!"attest-pack64: compile failed for `{np.fn}`: {formatCompileError e}"
-  | .ok _, hcEq' =>
-    let V0 := Verified6.ofSpec np.unit.modOk hext hmemFn hSpec6 hcEq'.symm
-    let fn? := flatNat?.orElse fun _ =>
-      if computeFlatNat then some (encodeModuleToNat np.unit.mod) else none
-    Pack64Handle.ofVerified6 unitName fn? np.abi np.dom n hasOut V0
-      (fun _ _ hdom => ⟨rfl, hdom⟩) useSlotAlloc useFuse
-
-/-- Computably build a `Pack64Handle` from any verified `NativeProc` whose ABI is either
-`canon3BufAbi n` (`outs := #[⟨0, n⟩]`) or `canon3BufNoOutAbi n` (`outs := #[]`). -/
-public def Pack64Handle.ofNativeProc (unitName : Lean.Name) (np : NativeProc)
-    (flatNat? : Option Nat := none) (computeFlatNat : Bool := false)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : Except String Pack64Handle :=
-  match hext : np.unit.mod.externs with
-  | _ :: _ => .error s!"attest-pack64: `{np.fn}` has non-empty module externs"
-  | [] =>
-    let n := np.abi.scratch.getD 0 0
-    match findFnNamed np.unit.mod.fns np.fn with
-    | none => .error s!"attest-pack64: entry `{np.fn}` not found in `np.unit.mod.fns`"
-    | some ⟨_, hmemFn, hnameFn⟩ =>
-      if habiOut : np.abi = canon3BufAbi n then
-        let hSpec6 := Spec6At.ofQbeCallSpecAtFn hmemFn hnameFn (habiOut ▸ np.spec)
-        Pack64Handle.buildFromSpec unitName np flatNat? computeFlatNat useSlotAlloc useFuse
-          hext hmemFn n true hSpec6
-      else if habiNo : np.abi = canon3BufNoOutAbi n then
-        let hSpec6 := Spec6At.ofQbeCallSpecNoOutAtFn hmemFn hnameFn (habiNo ▸ np.spec)
-        Pack64Handle.buildFromSpec unitName np flatNat? computeFlatNat useSlotAlloc useFuse
-          hext hmemFn n false hSpec6
-      else
-        .error s!"attest-pack64: `{np.fn}` ABI is not canon3BufAbi/canon3BufNoOutAbi"
-
-/-- Zero-copy `Pack64` execution when callers already hold `hPre` and `hFit`. -/
-@[expose, inline] public def Pack64Handle.runDirect (h : Pack64Handle) (bs1 bs2 : ByteArray)
-    (hPre : h.V.Pre bs1.data.toList bs2.data.toList h.n)
-    (hFit : bs1.size + bs2.size + h.n < USize.size) : UInt64 × Array ByteArray :=
-  runFastInterpPackedCheckedWith h.V h.pp h.hchk bs1 bs2 h.n hPre hFit fun rc mem' =>
-    if h.hasOut then (rc, #[extractOut bs1.size bs2.size h.n mem']) else (rc, #[])
-
-/-- Checked runtime `Pack64` execution from an arbitrary `Array ByteArray` input array. -/
-public def Pack64Handle.run (h : Pack64Handle) (inputs : Array ByteArray) :
-    Except String (UInt64 × Array ByteArray) :=
-  if h2 : inputs.size = 2 then
-    let bs1 := inputs[0]
-    let bs2 := inputs[1]
-    if hdom : h.dom #[bs1.data.toList, bs2.data.toList] = true then
-      if hFit : bs1.size + bs2.size + h.n < USize.size then
-        .ok (h.runDirect bs1 bs2 (h.hPre _ _ hdom) hFit)
-      else
-        .error "attest-pack64: input + scratch size exceeds USize.size"
-    else
-      .error s!"attest-pack64: `{h.fn}` domain check failed"
-  else
-    .error s!"attest-pack64: expected 2 inputs for `{h.fn}`, got {inputs.size}"
-
-/-- Polymorphic-`n` compiled `Pack64` handle sharing ONE `(V, pp, hchk)` across all scratch sizes
-matching `canon3BufAbi n` (`hasOut = true`) or `canon3BufNoOutAbi n` (`hasOut = false`). -/
-public structure Pack64PolyHandle where
-  unitName : Lean.Name := .anonymous
-  flatNat? : Option Nat := none
-  fn : String
-  hasOut : Bool
-  domAt : Nat → NativeDom
-  V : Verified6
-  pp : PackedProg
-  hchk : checkPacked V.P pp = true
-  hPre : ∀ bs1 bs2 n, domAt n #[bs1, bs2] = true → V.Pre bs1 bs2 n
-
-/-- Optimize (`slotAllocPar` + `fusePar` when `V0.P.fns.size ≥ defaultParThreshold`), pack, and
-validate a `Verified6` bundle ONCE into a polymorphic-`n` `Pack64PolyHandle` shared across all
-scratch capacities `n` (`<= std3`). -/
-public def Pack64PolyHandle.ofVerified6 (unitName : Lean.Name := .anonymous)
-    (flatNat? : Option Nat := none) (domAt : Nat → NativeDom)
-    (hasOut : Bool) (V0 : Verified6)
-    (hPre0 : ∀ bs1 bs2 n, domAt n #[bs1, bs2] = true → V0.Pre bs1 bs2 n)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) :
-    Except String Pack64PolyHandle :=
-  let V := V0.slotAllocFusePar useSlotAlloc useFuse
-  have hPreV : ∀ bs1 bs2 n, domAt n #[bs1, bs2] = true → V.Pre bs1 bs2 n := by
-    intro bs1 bs2 n hdom
-    dsimp only [V]
-    rw [Verified6.slotAllocFusePar_pre]
-    exact hPre0 bs1 bs2 n hdom
-  let pp := V.pack64
-  if hchk : checkPacked V.P pp = true then
-    .ok {
-      unitName, flatNat?, fn := V.fn.name, hasOut, domAt, V, pp, hchk,
-      hPre := hPreV
-    }
-  else
-    .error s!"attest-pack64: checkPacked failed for `{V.fn.name}`"
-
-/-- Compile `U.mod` ONCE (via `compilePar` when `U.mod.fns.length ≥ defaultParThreshold`),
-optimize (`slotAllocPar` + `fusePar`), pack, and validate any polymorphic `Spec6At` into a
-`Pack64PolyHandle` shared across all scratch capacities `n` (`<= std3`). -/
-public def Pack64PolyHandle.ofSpec6 (unitName : Lean.Name := .anonymous)
-    (U : QbeUnit) (domAt : Nat → NativeDom) (hasOut : Bool)
-    {fnEntry : Fn} (hmemFn : fnEntry ∈ U.mod.fns)
-    {Pre : List UInt8 → List UInt8 → Nat → Prop}
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (hSpec6 : Spec6At U.env U.mod fnEntry Pre Post)
-    (hPre0 : ∀ bs1 bs2 n, domAt n #[bs1, bs2] = true → Pre bs1 bs2 n)
-    (flatNat? : Option Nat := none) (computeFlatNat : Bool := false)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) :
-    Except String Pack64PolyHandle :=
-  match hext : U.mod.externs with
-  | _ :: _ => .error s!"attest-pack64: `{fnEntry.name}` has non-empty module externs"
-  | [] =>
-    let ⟨cRes, hcEq⟩ := compileAutoPar U.mod
-    match cRes, hcEq with
-    | .error e, _ =>
-      .error s!"attest-pack64: compile failed for `{fnEntry.name}`: {formatCompileError e}"
-    | .ok _, hcEq' =>
-      let V0 := Verified6.ofSpec U.modOk hext hmemFn hSpec6 hcEq'.symm
-      let fn? := flatNat?.orElse fun _ =>
-        if computeFlatNat then some (encodeModuleToNat U.mod) else none
-      Pack64PolyHandle.ofVerified6 unitName fn? domAt hasOut V0 hPre0 useSlotAlloc useFuse
-
-/-- Computably build a `Pack64PolyHandle` from a scratch-size-indexed `NativeProc` family
-`mkProc : Nat → NativeProc` over a fixed `(unit, fn)` with `canon3BufAbi n` or
-`canon3BufNoOutAbi n`, compiling `(mkProc 0).unit.mod` ONCE across all scratch capacities `n`. -/
-public def Pack64PolyHandle.ofNativeProc (unitName : Lean.Name)
-    (mkProc : Nat → NativeProc)
-    (flatNat? : Option Nat := none) (computeFlatNat : Bool := false)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true)
-    (hunit : ∀ n, (mkProc n).unit = (mkProc 0).unit := by intro _; rfl)
-    (hfn : ∀ n, (mkProc n).fn = (mkProc 0).fn := by intro _; rfl)
-    (habi : ∀ n, (mkProc n).abi =
-      (if (mkProc 0).abi.outs.isEmpty then canon3BufNoOutAbi n else canon3BufAbi n) := by
-      intro _; rfl) :
-    Except String Pack64PolyHandle :=
-  let np0 := mkProc 0
-  let domAt : Nat → NativeDom := fun n => (mkProc n).dom
-  let postAt : Nat → NativePost := fun n => (mkProc n).post
-  match findFnNamed np0.unit.mod.fns np0.fn with
-  | none => .error s!"attest-pack64: entry `{np0.fn}` not found in `np0.unit.mod.fns`"
-  | some ⟨_, hmemFn, hnameFn⟩ =>
-    if hempty : np0.abi.outs.isEmpty = true then
-      have hspecNo : ∀ n, QbeCallSpec np0.unit np0.fn (canon3BufNoOutAbi n)
-          (domAt n) (postAt n) := by
-        intro n
-        have hs := (mkProc n).spec
-        have habiN : (mkProc n).abi = canon3BufNoOutAbi n := by
-          have h := habi n
-          simpa [np0, hempty] using h
-        rw [hunit n, hfn n, habiN] at hs
-        exact hs
-      let hSpec6 := Spec6At.ofQbeCallSpecNoOutPoly hmemFn hnameFn hspecNo
-      Pack64PolyHandle.ofSpec6 unitName np0.unit domAt false hmemFn hSpec6
-        (fun _ _ _ h => h) flatNat? computeFlatNat useSlotAlloc useFuse
-    else
-      have hspecOut : ∀ n, QbeCallSpec np0.unit np0.fn (canon3BufAbi n)
-          (domAt n) (postAt n) := by
-        intro n
-        have hs := (mkProc n).spec
-        have habiN : (mkProc n).abi = canon3BufAbi n := by
-          have h := habi n
-          simpa [np0, hempty] using h
-        rw [hunit n, hfn n, habiN] at hs
-        exact hs
-      let hSpec6 := Spec6At.ofQbeCallSpecPoly hmemFn hnameFn hspecOut
-      Pack64PolyHandle.ofSpec6 unitName np0.unit domAt true hmemFn hSpec6
-        (fun _ _ _ h => h) flatNat? computeFlatNat useSlotAlloc useFuse
-
-/-- Check whether `abi` matches this polymorphic handle and extract scratch size `n`. -/
-@[expose] public def Pack64PolyHandle.matchAbi (p : Pack64PolyHandle) (abi : NativeAbi) :
-    Option Nat :=
-  if hscr : abi.scratch.size = 1 then
-    let n := abi.scratch[0]
-    let target := if p.hasOut then canon3BufAbi n else canon3BufNoOutAbi n
-    if abi == target then some n else none
-  else none
-
-/-- Zero-copy `Pack64` execution of a `Pack64PolyHandle` at scratch size `n` when callers already
-hold `hPre` and `hFit`. -/
-@[expose, inline] public def Pack64PolyHandle.runDirect (p : Pack64PolyHandle) (n : Nat)
-    (bs1 bs2 : ByteArray)
-    (hPre : p.V.Pre bs1.data.toList bs2.data.toList n)
-    (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 × Array ByteArray :=
-  runFastInterpPackedCheckedWith p.V p.pp p.hchk bs1 bs2 n hPre hFit fun rc mem' =>
-    if p.hasOut then (rc, #[extractOut bs1.size bs2.size n mem']) else (rc, #[])
-
-/-- Execute a `Pack64PolyHandle` for scratch size `n`. -/
-public def Pack64PolyHandle.run (p : Pack64PolyHandle) (n : Nat)
-    (inputs : Array ByteArray) : Except String (UInt64 × Array ByteArray) :=
-  if h2 : inputs.size = 2 then
-    let bs1 := inputs[0]
-    let bs2 := inputs[1]
-    if hdom : p.domAt n #[bs1.data.toList, bs2.data.toList] = true then
-      if hFit : bs1.size + bs2.size + n < USize.size then
-        .ok (p.runDirect n bs1 bs2 (p.hPre _ _ n hdom) hFit)
-      else
-        .error "attest-pack64: input + scratch size exceeds USize.size"
-    else
-      .error s!"attest-pack64: `{p.fn}` domain check failed at n={n}"
-  else
-    .error s!"attest-pack64: expected 2 inputs for `{p.fn}`, got {inputs.size}"
-
-/-- Universe-0 (`Type`) closure wrapper for storing `Pack64Handle` / `Pack64PolyHandle` in
-`IO.Ref` registries without universe-level contamination from `Verified6 : Type 1`. -/
-public structure Pack64Entry : Type where
-  unitName : Lean.Name := .anonymous
-  flatNat? : Option Nat := none
-  fn : String := ""
-  abi? : Option NativeAbi := none
-  hasOut : Bool := false
-  runAt : Nat → Array ByteArray → Except String (UInt64 × Array ByteArray) :=
-    fun _ _ => .error "uninitialized"
-  deriving Inhabited
-
-/-- Project a verified `Pack64Handle` (`Type 1`) to a universe-0 `Pack64Entry` closure. -/
-public def Pack64Handle.toEntry (h : Pack64Handle) : Pack64Entry :=
-  { unitName := h.unitName
-    flatNat? := h.flatNat?
-    fn := h.fn
-    abi? := some h.abi
-    hasOut := h.hasOut
-    runAt := fun _ inputs => h.run inputs }
-
-/-- Project a verified `Pack64PolyHandle` (`Type 1`) to a universe-0 `Pack64Entry` closure. -/
-public def Pack64PolyHandle.toEntry (p : Pack64PolyHandle) : Pack64Entry :=
-  { unitName := p.unitName
-    flatNat? := p.flatNat?
-    fn := p.fn
-    abi? := none
-    hasOut := p.hasOut
-    runAt := fun n inputs => p.run n inputs }
-
-private def entryMatchScratch? (e : Pack64Entry) (abi : NativeAbi) : Option Nat :=
-  match e.abi? with
-  | some fixedAbi => if fixedAbi == abi then some 0 else none
-  | none =>
-    if hscr : abi.scratch.size = 1 then
-      let n := abi.scratch[0]
-      let target := if e.hasOut then canon3BufAbi n else canon3BufNoOutAbi n
-      if abi == target then some n else none
-    else none
+/-! ## 3. Computable `FastInterpUnitEntry` Cache & `pack64InterpHook` Dispatch -/
 
 /-- Runtime statistics for `pack64InterpHook`. -/
 public structure Pack64HookStats where
   hits : Nat := 0
   misses : Nat := 0
-  fixedCount : Nat := 0
-  polyCount : Nat := 0
   unitCount : Nat := 0
   deriving Repr, Inhabited
 
@@ -867,86 +557,12 @@ public structure FastInterpUnitEntry : Type where
   prog : LeanQbe.T.Exec.CompiledProgram
 
 private structure RegistryState where
-  fixed : Array Pack64Entry := #[]
-  poly : Array Pack64Entry := #[]
   units : Array FastInterpUnitEntry := #[]
   hits : Nat := 0
   misses : Nat := 0
   deriving Inhabited
 
 private initialize registryRef : IO.Ref RegistryState ← IO.mkRef {}
-
-/-- Register or replace a universe-0 `Pack64Entry` in the `.interp` accelerator registry. -/
-public def registerPack64Entry (e : Pack64Entry) : IO Unit :=
-  registryRef.modify fun st =>
-    if e.abi?.isSome then
-      let kept := st.fixed.filter fun g =>
-        !(g.fn == e.fn && g.abi? == e.abi? &&
-          ((e.unitName != .anonymous && g.unitName == e.unitName) ||
-            (e.flatNat?.isSome && g.flatNat? == e.flatNat?)))
-      { st with fixed := kept.push e }
-    else
-      let kept := st.poly.filter fun g =>
-        !(g.fn == e.fn && g.hasOut == e.hasOut &&
-          ((e.unitName != .anonymous && g.unitName == e.unitName) ||
-            (e.flatNat?.isSome && g.flatNat? == e.flatNat?)))
-      { st with poly := kept.push e }
-
-/-- Register or replace a `Pack64Handle` in the `.interp` accelerator registry. -/
-public def registerPack64Handle (h : Pack64Handle) : IO Unit :=
-  registerPack64Entry h.toEntry
-
-/-- Register or replace a polymorphic-`n` `Pack64PolyHandle`. -/
-public def registerPack64PolyHandle (p : Pack64PolyHandle) : IO Unit :=
-  registerPack64Entry p.toEntry
-
-/-- Computably compile, slot-allocate, fuse, pack, check, and register any verified
-`canon3BufAbi` / `canon3BufNoOutAbi` `NativeProc`. -/
-public def registerPack64Proc (unitName : Lean.Name) (np : NativeProc)
-    (flatNat? : Option Nat := none) (computeFlatNat : Bool := false)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : IO (Except String Pack64Entry) := do
-  match Pack64Handle.ofNativeProc unitName np flatNat? computeFlatNat useSlotAlloc useFuse with
-  | .error e => return .error e
-  | .ok h =>
-    let ent := h.toEntry
-    registerPack64Entry ent
-    return .ok ent
-
-/-- Optimize (`slotAllocPar` + `fusePar`), pack, validate, and register a `Verified6` bundle ONCE
-as a polymorphic-`n` `Pack64Entry` shared across all scratch capacities `n`. -/
-public def registerPack64PolyVerified6 (unitName : Lean.Name := .anonymous)
-    (flatNat? : Option Nat := none) (domAt : Nat → NativeDom)
-    (hasOut : Bool) (V0 : Verified6)
-    (hPre0 : ∀ bs1 bs2 n, domAt n #[bs1, bs2] = true → V0.Pre bs1 bs2 n)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : IO (Except String Pack64Entry) := do
-  match Pack64PolyHandle.ofVerified6 unitName flatNat? domAt hasOut V0 hPre0
-      useSlotAlloc useFuse with
-  | .error e => return .error e
-  | .ok p =>
-    let ent := p.toEntry
-    registerPack64Entry ent
-    return .ok ent
-
-/-- Compile `(mkProc 0).unit.mod` ONCE (via `compilePar` + `slotAllocPar` + `fusePar`), pack,
-validate, and register a scratch-size-polymorphic `NativeProc` family `mkProc : Nat → NativeProc`
-reused across all `workCap` scratch sizes `n`. -/
-public def registerPack64PolyProc (unitName : Lean.Name)
-    (mkProc : Nat → NativeProc)
-    (flatNat? : Option Nat := none) (computeFlatNat : Bool := false)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true)
-    (hunit : ∀ n, (mkProc n).unit = (mkProc 0).unit := by intro _; rfl)
-    (hfn : ∀ n, (mkProc n).fn = (mkProc 0).fn := by intro _; rfl)
-    (habi : ∀ n, (mkProc n).abi =
-      (if (mkProc 0).abi.outs.isEmpty then canon3BufNoOutAbi n else canon3BufAbi n) := by
-      intro _; rfl) :
-    IO (Except String Pack64Entry) := do
-  match Pack64PolyHandle.ofNativeProc unitName mkProc flatNat? computeFlatNat useSlotAlloc useFuse
-      hunit hfn habi with
-  | .error e => return .error e
-  | .ok p =>
-    let ent := p.toEntry
-    registerPack64Entry ent
-    return .ok ent
 
 /-- Register ANY verified `QbeUnit` (`hext : U.mod.externs = []`) into `pack64InterpHook` via
 `FastInterpRealization.compile` — accelerating ALL `0..6`-arg `NativeAbi`s and ALL scratch sizes
@@ -971,53 +587,27 @@ public def registerFastInterpUnit (unitName : Lean.Name) (U : QbeUnit)
       { st with units := kept.push ent }
     return .ok ()
 
-/-- Clear all registered `Pack64` entries and reset stats. -/
+/-- Clear all registered `FastInterp` unit entries and reset stats. -/
 public def clearPack64Registry : IO Unit := registryRef.set {}
 
 /-- Reset `Pack64HookStats` hit/miss counters while preserving registered entries. -/
 public def resetPack64HookStats : IO Unit :=
   registryRef.modify fun st => { st with hits := 0, misses := 0 }
 
-/-- Inspect current `Pack64` accelerator hit/miss and registration counts. -/
+/-- Inspect current `FastInterp` accelerator hit/miss and registration counts. -/
 public def getPack64HookStats : IO Pack64HookStats := do
   let st ← registryRef.get
-  return ⟨st.hits, st.misses, st.fixed.size, st.poly.size, st.units.size⟩
-
-private def matchesKey (uc : Lean.Name) (flatNat : Nat) (fn : String)
-    (uName : Lean.Name) (fNat? : Option Nat) (hFn : String) : Bool :=
-  hFn == fn &&
-    ((uc != .anonymous && uName == uc) || fNat? == some flatNat)
+  return ⟨st.hits, st.misses, st.units.size⟩
 
 private def matchesUnitKey (uc : Lean.Name) (flatNat : Nat)
     (uName : Lean.Name) (fNat? : Option Nat) : Bool :=
   (uc != .anonymous && uName == uc) || fNat? == some flatNat
 
-/-- Direct `Pack64` backend dispatch helper: matches registered procedures or units by
-unit/flatNat to verified `Pack64` / `FastInterpRealization` execution, falling back cleanly
-(`none`) for unregistered targets. -/
+/-- Direct `FastInterp` backend dispatch helper: matches registered `FastInterpRealization` units
+by unit/flatNat, falling back cleanly (`none`) for unregistered targets. -/
 public def pack64InterpHook (uc : Lean.Name) (flatNat : Nat) (fn : String) (abi : NativeAbi)
     (inputs : Array ByteArray) : IO (Option (UInt64 × Array ByteArray)) := do
   let st ← registryRef.get
-  for g in st.fixed do
-    if matchesKey uc flatNat fn g.unitName g.flatNat? g.fn then
-      if let some n := entryMatchScratch? g abi then
-        match g.runAt n inputs with
-        | .ok res =>
-          registryRef.modify fun s => { s with hits := s.hits + 1 }
-          return some res
-        | .error _ =>
-          registryRef.modify fun s => { s with misses := s.misses + 1 }
-          return none
-  for p in st.poly do
-    if matchesKey uc flatNat fn p.unitName p.flatNat? p.fn then
-      if let some n := entryMatchScratch? p abi then
-        match p.runAt n inputs with
-        | .ok res =>
-          registryRef.modify fun s => { s with hits := s.hits + 1 }
-          return some res
-        | .error _ =>
-          registryRef.modify fun s => { s with misses := s.misses + 1 }
-          return none
   for u in st.units do
     if matchesUnitKey uc flatNat u.unitName u.flatNat? && u.prog.exports.contains fn then
       match ← u.prog.runRaw fn abi inputs none with

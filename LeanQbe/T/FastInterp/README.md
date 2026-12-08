@@ -87,7 +87,7 @@ worker concurrency via Lean options or per-call `ExecConfig` (`policy`, `interpF
 - `leanqbe.exec.jobs`: max concurrent `IO.asTask` workers for `runExecBatch` / `probeExecBatch`
   *(default `16`)*.
 - Direct single-call `Pack64VM` execution (`runExec`-free, `0` axioms): `FastInterp.AttestBridge.pack64InterpHook`
-  after `registerPack64Proc` / `registerPack64PolyHandle` ([`AttestBridge.lean`](AttestBridge.lean)).
+  after `registerFastInterpUnit` ([`AttestBridge.lean`](AttestBridge.lean)).
 
 ```bash
 # Run standalone runExec showcases (native JIT, forced .interp, host/none, and .kernelOnly)

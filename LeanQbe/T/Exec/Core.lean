@@ -15,8 +15,8 @@ Pure, architecture-free, `FastInterp`-free, `LeanQbeNative`-free (`<= std3`, `0`
 `0` `@[extern]`, `0` `Lean` meta imports) common execution layer:
 1. `ExecCert U`: uniform backend-agnostic execution certificate (`<= std3`) unifying
    `Realization sem U` (`ExecCert.ofRealization`), `InterpRealization U` (`ExecCert.ofInterp`),
-   and `Verified6` / `Pack64` bundles (`ExecCert.ofVerified6` in
-   `LeanQbe.T.FastInterp.ExecAdapter`),
+   and `FastInterpRealization U` (`FastInterpRealization.toExecCert` in
+   `LeanQbe.T.FastInterp.Realization`),
    with `post_of_run`, `consistent`, `exists_post`, and cross-backend parity `agree_of_func`.
 2. `ExecEngine`, `ExecMode`, `ExecError`, `ExecTelemetry`, `ExecOutcome`, `ExecProbeSlices`,
    `runParallelIO`, and `CompiledProgram`: reusable universe-0 runtime handles amortizing

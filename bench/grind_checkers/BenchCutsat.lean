@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
 public meta import Lean
-public meta import LeanQbe.T.FastInterp.ExecAdapter
 public meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
 public meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen
 public meta import Common.MetaBench
@@ -165,9 +164,9 @@ def runBench (outDir : System.FilePath) : MetaM Unit := do
   IO.FS.createDirAll outDir
   let env ← getEnv
   let opts ← getOptions
-  let fiProg ← match ← loadFastInterpPolyProc (fun n => liaCheckProc n) with
+  let fiProg ← match ← loadFastInterpPolyProgram liaUnit "lia_check_bytes" liaCheckProc with
     | .ok p => pure p
-    | .error e => throwError s!"loadFastInterpPolyProc(liaCheckProc) failed: {reprStr e}"
+    | .error e => throwError s!"loadFastInterpPolyProgram(liaCheckProc) failed: {reprStr e}"
   IO.eprintln s!"[fi] compiled liaModule Pack64 in {fiProg.initNs.toFloat / 1e6}ms"
   compileX64Image outDir
   let mut manifestLines : Array String := #[]
