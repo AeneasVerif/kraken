@@ -160,6 +160,75 @@ theorem rodata_validation_rejects_bad :
     (serializeElf64 badNonPow2AlignInput).isOk = false := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide
 
+def badRelocPastEndInput : Elf64Input :=
+  { mach := .x86_64
+    text := ByteArray.mk #[0x90]
+    syms := [{ name := "f", textOff := 0, isGlobal := true, isDefined := false, size := 0 }]
+    relocs := [{ offset := 1, sym := "f", kind := .x86_64Plt32, addend := -4 }] }
+
+def badRelocPartial4BInput : Elf64Input :=
+  { mach := .x86_64
+    text := ByteArray.mk #[0x90, 0x90, 0x90, 0x90]
+    syms := [{ name := "f", textOff := 0, isGlobal := true, isDefined := false, size := 0 }]
+    relocs := [{ offset := 1, sym := "f", kind := .x86_64Plt32, addend := -4 }] }
+
+def badOobTextSymInput : Elf64Input :=
+  { mach := .x86_64
+    text := ByteArray.mk #[0x90, 0xc3]
+    syms := [{ name := "f", textOff := 1, isGlobal := true, isDefined := true,
+               size := 2, isFunc := true }] }
+
+def badOobMapSymInput : Elf64Input :=
+  { mach := .aarch64
+    text := ByteArray.mk #[0x1f, 0x20, 0x03, 0xd5]
+    syms := []
+    mapSyms := [{ name := "$x", textOff := 8 }] }
+
+def okExact4BRelocInput : Elf64Input :=
+  { mach := .x86_64
+    text := ByteArray.mk #[0x90, 0x90, 0x90, 0x90]
+    syms := [{ name := "f", textOff := 0, isGlobal := true, isDefined := false, size := 0 }]
+    relocs := [{ offset := 0, sym := "f", kind := .x86_64Plt32, addend := -4 }] }
+
+private theorem rejected_of_sound_absurd {inp : Elf64Input}
+    (habs : ∀ elf, serializeElf64 inp = .ok elf → False) :
+    (serializeElf64 inp).isOk = false := by
+  cases h : serializeElf64 inp with
+  | error _ => rfl
+  | ok elf => exact False.elim (habs elf h)
+
+/-- Wave-2 P1-2: `serializeElf64` enforces 4-byte relocation slots (`offset + 4 <= text.size`),
+defined `.text` symbol bounds, and mapping symbol offset bounds (`<= std3`). -/
+theorem p1_2_reloc_and_sym_bounds_enforced :
+    (serializeElf64 badRelocPastEndInput).isOk = false ∧
+    (serializeElf64 badRelocPartial4BInput).isOk = false ∧
+    (serializeElf64 badOobTextSymInput).isOk = false ∧
+    (serializeElf64 badOobMapSymInput).isOk = false := by
+  refine ⟨rejected_of_sound_absurd ?_, rejected_of_sound_absurd ?_, by decide, by decide⟩
+  · intro elf h
+    obtain ⟨w⟩ := serializeElf64_sound _ elf h
+    have h4 := (w.rela_entries 0 (by decide)).1
+    simp [badRelocPastEndInput, ByteArray.size] at h4
+  · intro elf h
+    obtain ⟨w⟩ := serializeElf64_sound _ elf h
+    have h4 := (w.rela_entries 0 (by decide)).1
+    simp [badRelocPartial4BInput, ByteArray.size] at h4
+
+/-- General Wave-2 P1-2 constructive witness: any valid `serializeElf64` output guarantees
+4-byte relocation slot bounds, `.text` symbol bounds, mapping symbol bounds, and `.symtab`/`.strtab`
+32-bit bounds. -/
+theorem p1_2_elf64_sound_bounds_witness (inp : Elf64Input) (elf : ByteArray)
+    (h : serializeElf64 inp = .ok elf) :
+    (∀ (j : Nat) (hj : j < inp.relocs.length), inp.relocs[j].offset + 4 ≤ inp.text.size) ∧
+    (∀ s ∈ inp.syms, s.isDefined = true → s.inRodata = false →
+      s.textOff + s.size ≤ inp.text.size) ∧
+    (∀ ms ∈ inp.mapSyms, ms.textOff ≤ inp.text.size) ∧
+    (∃ w : Elf64SoundWitness inp elf,
+      w.symEntries.size < 4294967296 ∧ w.strtabBytes.size < 4294967296) := by
+  obtain ⟨w⟩ := serializeElf64_sound inp elf h
+  refine ⟨fun j hj => (w.rela_entries j hj).1, w.sym_text_wf,
+    fun ms hms => (w.mapSyms_wf ms hms).2.2, ⟨w, w.symtab_u32_bounds⟩⟩
+
 /-! ## 3. Kernel-Checked `Elf64Sound` Instantiations (`<= std3`) -/
 
 theorem x64_rodata_section_verified (elf : ByteArray)
@@ -362,6 +431,11 @@ run_meta do
     requireSub "small_pow2/readelf -SW" smallSec "  8\n"
     verifyClangLinkExec dir x64Obj ["-no-pie"] "nopie"
     verifyClangLinkExec dir x64Obj ["-fPIE", "-pie"] "pie"
+    let ok4RelocElf ← IO.ofExcept (serializeElf64 okExact4BRelocInput)
+    let ok4RelocObj := dir / "ok_exact_4b_reloc.o"
+    IO.FS.writeBinFile ok4RelocObj ok4RelocElf
+    let rel4Out ← runCmd ["readelf", "-rW", ok4RelocObj.toString]
+    requireSub "ok_exact_4b_reloc/readelf -rW" rel4Out "R_X86_64_PLT32"
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
@@ -379,5 +453,7 @@ run_meta do
 #assert_std3 x64_rodata_global_and_hidden_syms_verified
 #assert_std3 arm64_rodata_page_align_and_relocs_verified
 #assert_std3 small_pow2_align_rounds_to_8
+#assert_std3 p1_2_reloc_and_sym_bounds_enforced
+#assert_std3 p1_2_elf64_sound_bounds_witness
 
 end LeanQbeTest.T.Elf64RodataSymTest

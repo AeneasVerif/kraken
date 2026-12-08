@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. Subset Lists & `ArrSet` Carve Helpers -/
 
 public def subReconnectArrs : List ArrayFieldTag :=
-  [.values, .arena, .watch_vec, .watch_stk, .wsort]
+  [.values, .flags, .arena, .watch_vec, .watch_stk, .wsort]
 
 public def subCollectArrs : List ArrayFieldTag :=
   [.values, .flags, .arena, .red_refs, .scratch_buf]
@@ -100,6 +100,14 @@ public theorem sub_sep_arr5 {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : 
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P7 ⋆ (P6 ⋆ P8)) m := by
   have heq : (P0 ⋆ ((P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ emp))))) ⋆ P6) ⋆ P7 ⋆ P8) =
       (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P7 ⋆ (P6 ⋆ P8)) := by
+    simp only [sep_emp]; ac_rfl
+  rw [heq]
+
+public theorem sub_sep_arr6 {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ ((P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ emp)))))) ⋆ P7) ⋆ P8 ⋆ P9) m ↔
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P8 ⋆ (P7 ⋆ P9)) m := by
+  have heq : (P0 ⋆ ((P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ emp)))))) ⋆ P7) ⋆ P8 ⋆ P9) =
+      (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P8 ⋆ (P7 ⋆ P9)) := by
     simp only [sep_emp]; ac_rfl
   rw [heq]
 
@@ -319,24 +327,25 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (.call (as := [i64]) "kissat_forward_reconnect_irredundant"
       (Arg.var hp, PUnit.unit) k) m := by
   have hdm := hs.dense_nz hdm0
-  have hrok : ReconnectIrredOk h vs.values vs.arena vs.watch_vec vs.watch_stk vs.wsort :=
+  have hrok : ReconnectIrredOk h vs.values vs.flags vs.arena vs.watch_vec vs.watch_stk vs.wsort :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.lens .values (by decide),
-     hs.lens .arena (by decide), hs.lens .watch_vec (by decide), hs.lens .watch_stk (by decide),
-     hs.lens .wsort (by decide), hdm⟩
+     hs.lens .flags (by decide), hs.lens .arena (by decide), hs.lens .watch_vec (by decide),
+     hs.lens .watch_stk (by decide), hs.lens .wsort (by decide), hdm⟩
   have hcarve := ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subReconnectArrs
     subReconnectArrs_sub forwardSubArrs_nodup subReconnectArrs_nodup
   have hm := hs.mem
   rw [hcarve] at hm; simp only [subReconnectArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hRec _ m _ X ?_)
   dsimp only [forwardReconnectIrredundantSpecWith, vals, Arg.val]
-  refine ⟨h, F_cur, vs.values, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
+  refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (forwardSubArrs.filter (· ∉ subReconnectArrs)) vs ⋆ R,
-    hrok, hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, sub_sep_arr5.mp hm, ?_⟩
-  intro oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
+    hrok, hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, sub_sep_arr6.mp hm, ?_⟩
+  intro oom' wl' wu' ag' ni' nr' fl' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
   let h' := (((((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag').set_num_irred
     ni').set_num_redundant nr'
-  let vs' := { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  let vs' :=
+    { vs with flags := fl', arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   have hfrStep : ForwardDenseFrame h h' :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hs.frame.cur_level_zero⟩
   have hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
@@ -345,6 +354,9 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     simp only [ModeWatchesInv, hdm', ↓reduceIte]; exact hdw'
   have hlen' : ArrLensOk h' forwardSubArrs vs' := sub_lens_upd rfl hs.lens fun a _ => by
     cases a with
+    | flags =>
+      rw [show (vs'.get .flags).length = fl'.length from rfl, hrok'.fl_len]
+      exact (hs.lens .flags (by decide)).symm
     | arena =>
       rw [show (vs'.get .arena).length = ar'.length from rfl, hrok'.ar_len]
       exact (hs.lens .arena (by decide)).symm
@@ -369,7 +381,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           simpa [List.mem_filter] using (List.mem_filter.mp ha).2
         cases a <;> first | rfl | exact absurd (by decide) hnot
     rw [hrest]; simp only [subReconnectArrs, ArrSet.cons, ArrSet.nil, arrAtom]
-    exact sub_sep_arr5.mpr hm'
+    exact sub_sep_arr6.mpr hm'
   exact hK h' vs' m' ⟨hs.frame.trans hfrStep, { hs.bounds with wlen_le := hrok'.wlen_le },
     ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl

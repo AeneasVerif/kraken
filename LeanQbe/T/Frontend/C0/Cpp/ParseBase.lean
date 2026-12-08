@@ -140,6 +140,43 @@ def isEllipsisAt : ParserM Bool := do
     return t1.kind == .sym "." && t2.kind == .sym "."
   pure false
 
+def matchEllipsis : ParserM Bool := do
+  let t0 ← peekTok 0
+  if t0.kind == .sym "..." then
+    let _ ← nextTok
+    return true
+  if t0.kind == .sym "." then
+    let t1 ← peekTok 1
+    let t2 ← peekTok 2
+    if t1.kind == .sym "." && t2.kind == .sym "." then
+      let _ ← nextTok
+      let _ ← nextTok
+      let _ ← nextTok
+      return true
+  pure false
+
+def parseFoldOp : ParserM FoldOp := do
+  if ← matchSym "+" then pure (.bin .add)
+  else if ← matchSym "-" then pure (.bin .sub)
+  else if ← matchSym "*" then pure (.bin .mul)
+  else if ← matchSym "/" then pure (.bin .div)
+  else if ← matchSym "%" then pure (.bin .mod)
+  else if ← matchSym "&" then pure (.bin .bitand)
+  else if ← matchSym "|" then pure (.bin .bitor)
+  else if ← matchSym "^" then pure (.bin .bitxor)
+  else if ← matchSym "<<" then pure (.bin .shl)
+  else if ← matchSym ">>" then pure (.bin .shr)
+  else if ← matchSym "==" then pure (.bin .eq)
+  else if ← matchSym "!=" then pure (.bin .ne)
+  else if ← matchSym "<=" then pure (.bin .le)
+  else if ← matchSym ">=" then pure (.bin .ge)
+  else if ← matchSym "<" then pure (.bin .lt)
+  else if ← matchSym ">" then pure (.bin .gt)
+  else if ← matchSym "&&" then pure (.bin .logand)
+  else if ← matchSym "||" then pure (.bin .logor)
+  else if ← matchSym "," then pure .comma
+  else failAt s!"expected fold expression operator, got {tokDesc (← peekTok).kind}"
+
 def tryBacktrack {α : Type} (p : ParserM α) : ParserM (Option α) := do
   let saved ← get
   match p.run saved with

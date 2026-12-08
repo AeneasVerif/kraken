@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Vibesat.Xor.ProofsComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Vibesat.Xor.ProofsCert`: FrameCalc WP Proof for `vxg2_cert_gauss_clause`
@@ -24,7 +23,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.C0Step
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Vibesat.Ref
@@ -231,66 +229,59 @@ private theorem cert_imp_clear_inv {F0 : List (List Nat)} {mrkJ tqJ tmpJ : List 
         hs, hxorReq, bv32_imp_req_rhs_bne impLitBv, hαIv]
       cases ((impLitBv &&& 1#32) != 0#32) <;> rfl⟩
 
-private def vxg2CertEmitTailExpr (work clOff : Val i64) (nRv32 : Val i32) :
+private def vxg2CertEmitTailExpr (work tot : Val i64) :
     Expr Val Cont [i64] :=
-  .let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var clOff, Arg.var (BitVec.setWidth 64 nRv32), ()) } fun p =>
-    .let_
-      { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool (by decide),
-        args := (Arg.var p.fst, Arg.imm 0, ()) } fun p_1 =>
-      .jnz (Arg.var p_1.fst) (.ret (Arg.imm 2, ()))
-        (.group
-          (fun _ =>
-            Blocks.cons
-              (fun (_ : Tup Val []) =>
-                .call (as := [i64, i64, i64]) (bs := [i64]) "vxg2_append_clause"
-                  (Arg.var work, Arg.var (work + 393216#64), Arg.var p.fst, ()) fun _ =>
-                  .ret (Arg.imm 1, ()))
-              Blocks.nil)
-          fun Js =>
+  .group
+    (fun _ =>
+      Blocks.cons
+        (fun (_ : Tup Val []) =>
+          .call (as := [i64, i64, i64]) (bs := [i64]) "vxg2_append_clause"
+            (Arg.var work, Arg.var (work + 98304 * 4), Arg.var tot, ()) fun _ =>
+            .ret (Arg.imm 1, ()))
+        Blocks.nil)
+    fun Js =>
+      .let_
+        { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool (by decide),
+          args := (Arg.var tot, Arg.imm 1, ()) } fun p =>
+        .jnz (Arg.var p.fst)
+          (.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.imm 0, Arg.imm 4, ()) } fun p =>
             .let_
-              { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool (by decide),
-                args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
-              .jnz (Arg.var p.fst)
-                (.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 0, Arg.imm 4, ()) } fun p =>
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var (work + 98304 * 4), Arg.var p.fst, ()) } fun p =>
+              .load i32 (Arg.var p.fst) fun ld =>
+                .let_
+                  { sig := [i32, i32], code := OpCode.xor i32,
+                    args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
                   .let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var (work + 393216#64), Arg.var p.fst, ()) } fun p =>
-                    .load i32 (Arg.var p.fst) fun ld =>
+                    { sig := [i32], code := OpCode.zext 32 64,
+                      args := (Arg.var p.fst, ()) } fun p =>
+                    .let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
                       .let_
-                        { sig := [i32, i32], code := OpCode.xor i32,
-                          args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
-                        .let_
-                          { sig := [i32], code := OpCode.zext 32 64,
-                            args := (Arg.var p.fst, ()) } fun p =>
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var (work + 32768 * 4), Arg.var p.fst, ()) } fun p =>
+                        .load i32 (Arg.var p.fst) fun ld_1 =>
                           .let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                            .let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (work + 131072#64), Arg.var p.fst, ()) } fun p =>
-                              .load i32 (Arg.var p.fst) fun ld_1 =>
+                            { sig := [i32, i32],
+                              code := OpCode.cmp CmpOp.ne i32 .bool (by decide),
+                              args := (Arg.var ld_1, Arg.imm 0, ()) } fun p =>
+                            .jnz (Arg.var p.fst) (.ret (Arg.imm 2, ()))
+                              (.let_
+                                { sig := [i32], code := OpCode.zext 32 64,
+                                  args := (Arg.var ld, ()) } fun p =>
                                 .let_
-                                  { sig := [i32, i32],
-                                    code := OpCode.cmp CmpOp.ne i32 .bool (by decide),
-                                    args := (Arg.var ld_1, Arg.imm 0, ()) } fun p =>
-                                  .jnz (Arg.var p.fst) (.ret (Arg.imm 2, ()))
-                                    (.let_
-                                      { sig := [i32], code := OpCode.zext 32 64,
-                                        args := (Arg.var ld, ()) } fun p =>
-                                      .let_
-                                        { sig := [i64, i64], code := OpCode.mul i64,
-                                          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                                        .let_
-                                          { sig := [i64, i64], code := OpCode.add i64,
-                                            args := (Arg.var (work + 131072#64), Arg.var p.fst,
-                                              ()) } fun p =>
-                                          .store (t := i32) (Arg.imm 1) (Arg.var p.fst)
-                                            (.jump (ts := []) Js.fst ())))
-                (.jump (ts := []) Js.fst ()))
+                                  { sig := [i64, i64], code := OpCode.mul i64,
+                                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                                  .let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var (work + 32768 * 4), Arg.var p.fst,
+                                        ()) } fun p =>
+                                    .store (t := i32) (Arg.imm 1) (Arg.var p.fst)
+                                      (.jump (ts := []) Js.fst ())))
+          (.jump (ts := []) Js.fst ())
 
 private theorem vxg2_cert_emit_tail_wp {Γ : Env}
     {cert work nv clOff : BitVec 64} {nRv32 : BitVec 32}
@@ -310,8 +301,10 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
       xorMrk32Sum mrkF α nv.toNat = true)
     (hmlF : (array (t := i32) cert certs ⋆
       Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkF tqJ tmpJ ⋆ R) mlQ) :
-    wp Γ Q X (vxg2CertEmitTailExpr work clOff nRv32) mlQ := by
+    wp Γ Q X (vxg2CertEmitTailExpr work (clOff + BitVec.setWidth 64 nRv32)) mlQ := by
   unfold vxg2CertEmitTailExpr
+  rw [show (98304 * 4 : BitVec 64) = 393216#64 from rfl,
+    show (32768 * 4 : BitVec 64) = 131072#64 from rfl]
   let nRvBv := BitVec.setWidth 64 nRv32
   have hnRvBvNat : nRvBv.toNat = nRv32.toNat := bv_setWidth64_toNat_x nRv32
   have htotNat : (clOff + nRvBv).toNat = clOff.toNat + nRv32.toNat := by
@@ -322,95 +315,266 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
     rw [htotNat]; exact clauseSat_take_of_contradiction (by rw [htmpJL]; omega) hmrkZero hsumF
   have hclBnd : ∀ l ∈ (tmpJ.take (clOff + nRvBv).toNat).map BitVec.toNat, l < 2 * nv.toNat := by
     rw [htotNat]; exact map_take_bnd_of_getD (by rw [htmpJL]; omega) htmpJBnd
-  c0_hstraight
-  refine wp_jnz_of (fun htot0B => ?_) (fun _ => ?_)
-  · have htot0 : (clOff + nRvBv).toNat = 0 := by
-      have h1 : clOff + BitVec.setWidth 64 nRv32 = 0#64 := by simpa [CmpOp.evalBits] using htot0B
-      change (clOff + BitVec.setWidth 64 nRv32).toNat = 0; rw [h1]; rfl
-    rw [htot0] at hclEnt
-    c0_hsteps
-    exact hctx.hQ 2#64 outWs valsWs mrkF tqJ tmpJ mlQ
-      ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
-      (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
-      (fun _ => unsat_of_clauseSat_take_zero hclEnt) hmlF
-  · refine wp_join_state0
-      (fun (_ : Unit) mlU => ∃ valsU : List (BitVec 32),
-        valsU.length = 16384 ∧ ValsSound F0 (2 * nv.toNat) valsU ∧
-        (array (t := i32) cert certs ⋆
-          Vxg2WorkSlices work outWs offsWs valsU poolWs mrkF tqJ tmpJ ⋆ R) mlU)
-      (fun _ () mlU hInvU => ?_) (fun Ju1 hJu1 => ?_)
-    rotate_left
-    · c0_hstraight
-      refine wp_jnz_of (fun htot1B => ?_) (fun _ => ?_)
-      · have htot1 : (clOff + nRvBv).toNat = 1 := by
-          have h1 : clOff + BitVec.setWidth 64 nRv32 = 1#64 := by
-            simpa [CmpOp.evalBits] using htot1B
-          change (clOff + BitVec.setWidth 64 nRv32).toNat = 1; rw [h1]; rfl
-        have huEnt : ∀ α : Nat → Bool, ClausesSat α F0 →
-            litEval α (tmpJ.getD 0 0#32).toNat = true := by
-          rw [htot1] at hclEnt
-          exact unit_entailed_of_clauseSat_take_one (by rw [htmpJL]; decide) hclEnt
-        have hulLt : (tmpJ.getD 0 0#32).toNat < 2 * nv.toNat := htmpJBnd 0 (by omega)
-        have htmp0Ld : (0 * 4#64).toNat / 4 < tmpJ.length := by rw [htmpJL]; decide
-        have hulEq : tmpJ[(0 * 4#64).toNat / 4]'htmp0Ld = tmpJ.getD 0 0#32 :=
-          getElem_idx_eq_getD_x tmpJ htmp0Ld (by rw [htmpJL]; decide) rfl
-        let ulBv := tmpJ[(0 * 4#64).toNat / 4]'htmp0Ld
-        have hulBvLt : ulBv.toNat < 2 * nv.toNat := by dsimp only [ulBv]; rw [hulEq]; exact hulLt
-        have hulNegLt : (ulBv ^^^ 1#32).toNat < 2 * nv.toNat := by
-          rw [bv32_xor1_toNat_x]; exact xor1_lt_even hulBvLt (by omega)
-        have hldNeg : (BitVec.setWidth 64 (ulBv ^^^ 1#32) * 4#64).toNat / 4 < valsWs.length := by
-          rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
-            bv_setWidth64_toNat_x, hvalsL]; omega
-        have hstUl : (BitVec.setWidth 64 ulBv * 4#64).toNat / 4 < valsWs.length := by
-          rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
-            bv_setWidth64_toNat_x, hvalsL]; omega
-        unfold Vxg2WorkSlices at hmlF
-        have hmU1Pre : (array (t := i32) (work + 393216#64) tmpJ ⋆
+  refine wp_join_state0
+    (fun (_ : Unit) mlU => ∃ valsU : List (BitVec 32),
+      valsU.length = 16384 ∧ ValsSound F0 (2 * nv.toNat) valsU ∧
+      (array (t := i32) cert certs ⋆
+        Vxg2WorkSlices work outWs offsWs valsU poolWs mrkF tqJ tmpJ ⋆ R) mlU)
+    (fun _ () mlU hInvU => ?_) (fun Ju1 hJu1 => ?_)
+  rotate_left
+  · sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have htot1 : (clOff + nRvBv).toNat = 1 := by
+            have h1 : clOff + BitVec.setWidth 64 nRv32 = 1#64 := ‹_›
+            change (clOff + BitVec.setWidth 64 nRv32).toNat = 1; rw [h1]; rfl
+          have huEnt : ∀ α : Nat → Bool, ClausesSat α F0 →
+              litEval α (tmpJ.getD 0 0#32).toNat = true := by
+            rw [htot1] at hclEnt
+            exact unit_entailed_of_clauseSat_take_one (by rw [htmpJL]; decide) hclEnt
+          have hulLt : (tmpJ.getD 0 0#32).toNat < 2 * nv.toNat := htmpJBnd 0 (by omega)
+          have htmp0Ld : (0 * 4#64).toNat / 4 < tmpJ.length := by rw [htmpJL]; decide
+          have hulEq : tmpJ[(0 * 4#64).toNat / 4]'htmp0Ld = tmpJ.getD 0 0#32 :=
+            getElem_idx_eq_getD_x tmpJ htmp0Ld (by rw [htmpJL]; decide) rfl
+          let ulBv := tmpJ[(0 * 4#64).toNat / 4]'htmp0Ld
+          have hulBvLt : ulBv.toNat < 2 * nv.toNat := by
+            dsimp only [ulBv]; rw [hulEq]; exact hulLt
+          have hulNegLt : (ulBv ^^^ 1#32).toNat < 2 * nv.toNat := by
+            rw [bv32_xor1_toNat_x]; exact xor1_lt_even hulBvLt (by omega)
+          have hldNeg :
+              (BitVec.setWidth 64 (ulBv ^^^ 1#32) * 4#64).toNat / 4 < valsWs.length := by
+            rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
+              bv_setWidth64_toNat_x, hvalsL]; omega
+          have hstUl : (BitVec.setWidth 64 ulBv * 4#64).toNat / 4 < valsWs.length := by
+            rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
+              bv_setWidth64_toNat_x, hvalsL]; omega
+          unfold Vxg2WorkSlices at hmlF
+          have hmU1Pre : (array (t := i32) (work + 393216#64) tmpJ ⋆
+              array (t := i32) (work + 131072#64) valsWs ⋆
+              (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
+                array (t := i32) (work + 65536#64) offsWs ⋆
+                array (t := i32) (work + 196608#64) poolWs ⋆
+                array (t := i32) (work + 262144#64) mrkF ⋆
+                array (t := i32) (work + 327680#64) tqJ ⋆ R)) mlQ := by
+            framecalc using hmlF
+          clear hmlF
+          sym =>
+            fsteps_nogrp
+            · tactic =>
+                have hnegNz : valsWs.getD (ulBv.toNat ^^^ 1) 0#32 ≠ 0#32 := by
+                  have h1 := hc
+                  simp only [getElem_eq_getD_u32_x, bv32_xor1_toNat_x] at h1
+                  dsimp only [ulBv]; rw [hulEq]; exact h1
+                exact hctx.hQ 2#64 outWs valsWs mrkF tqJ tmpJ mlQ
+                  ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
+                  (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
+                  (fun _ => unsat_of_conflicting_vals hvals hulBvLt
+                    (by dsimp only [ulBv]; rw [hulEq]; exact huEnt) hnegNz)
+                  (by unfold Vxg2WorkSlices; framecalc using hmU1Pre)
+            · tactic =>
+                rename_i _ vals1 hvals1Eq hvals1L hmU1
+                refine hJu1 () _ ⟨vals1, by rw [hvals1L, hvalsL], ?_,
+                  by unfold Vxg2WorkSlices; framecalc using hmU1⟩
+                rw [hvals1Eq, getElem_eq_getD_u32_x tmpJ 0 (by rw [htmpJL]; decide)]
+                exact valsSound_set hvals huEnt
+      · tactic => exact hJu1 () mlQ ⟨valsWs, hvalsL, hvals, hmlF⟩
+  · clear hmlF hvals; simp only [Blocks.get_here]
+    rcases hInvU with ⟨valsU, hvalsUL, hvalsUSnd, hmlU⟩
+    unfold Vxg2WorkSlices at hmlU
+    refine wp_call_of_spec _ _ (hctx.hApp
+      (work, work + 393216#64, clOff + BitVec.setWidth 64 nRv32, ())
+      mlU _ X ⟨outWs, tmpJ, nv.toNat, F0, Facc,
+        array (t := i32) cert certs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
+          array (t := i32) (work + 131072#64) valsU ⋆
+          array (t := i32) (work + 196608#64) poolWs ⋆
+          array (t := i32) (work + 262144#64) mrkF ⋆
+          array (t := i32) (work + 327680#64) tqJ ⋆ R,
+        by framecalc using hmlU, houtL, htotLeTmp, by rw [htmpJL]; decide,
+        hdecOut, hinv, hclBnd, hclEnt, ?_⟩)
+    intro _ out1 mE hout1L _ hinvE hmE
+    sym =>
+      fsteps
+      tactic =>
+        exact hctx.hQ 1#64 out1 valsU mrkF tqJ tmpJ mE
+          ⟨hout1L, hctx.hoffsL, hvalsUL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
+          (Or.inr (Or.inl rfl)) hmrkZero hvalsUSnd hinvE (fun h => absurd h (by decide))
+          (by unfold Vxg2WorkSlices; framecalc using hmE)
+
+private theorem vxg2_cert_loop2_emit_wp {Γ : Env}
+    {cert work nv clOff tcntJ : BitVec 64} {nRv32 : BitVec 32}
+    {certs outWs offsWs valsWs poolWs mrkF tqJ tmpJ : List (BitVec 32)}
+    {F0 Facc : List (List Nat)} {R : Mem 64 → Prop} {mlF : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hctx : Vxg2CertCtx Γ cert work nv certs offsWs poolWs F0 R Q X)
+    (houtL : outWs.length = 16384) (hvalsL : valsWs.length = 16384)
+    (hmrkFL : mrkF.length = 16384) (htqJL : tqJ.length = 16384) (htmpJL : tmpJ.length = 16384)
+    (hnv8192 : nv.toNat ≤ 8192) (hclOffLe1 : clOff.toNat ≤ 1) (hnRvLe64 : nRv32.toNat ≤ 64)
+    (htcntJLe : tcntJ.toNat ≤ 16384)
+    (htqJBnd : ∀ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat < nv.toNat)
+    (hcovF : ∀ v < nv.toNat, mrkF.getD v 0#32 ≠ 0#32 →
+      ∃ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat = v)
+    (hdecOut : Cnf1Decoded outWs nv.toNat Facc) (hinv : Vxg2StreamInv nv.toNat F0 Facc)
+    (hvals : ValsSound F0 (2 * nv.toNat) valsWs)
+    (htmpJBnd : ∀ i < clOff.toNat + nRv32.toNat, (tmpJ.getD i 0#32).toNat < 2 * nv.toNat)
+    (hsumF : ∀ α : Nat → Bool, ClausesSat α F0 →
+      (∀ i < clOff.toNat + nRv32.toNat, litEval α (tmpJ.getD i 0#32).toNat = false) →
+      xorMrk32Sum mrkF α nv.toNat = true)
+    (hmlF : (array (t := i32) cert certs ⋆
+      Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkF tqJ tmpJ ⋆ R) mlF) :
+    wp Γ Q X
+      (.group
+        (fun Js =>
+          Blocks.cons
+            (fun (p_q : Tup Val [i64]) =>
+              .let_
+                { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 .bool (by decide),
+                  args := (Arg.var p_q.fst, Arg.var tcntJ, ()) } fun p =>
+                .jnz (Arg.var p.fst)
+                  (.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var p_q.fst, Arg.imm 4, ()) } fun p_1 =>
+                    .let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var (work + 81920 * 4), Arg.var p_1.fst, ()) } fun p_2 =>
+                      .load i32 (Arg.var p_2.fst) fun v =>
+                        .let_
+                          { sig := [i32], code := OpCode.zext 32 64,
+                            args := (Arg.var v, ()) } fun p_3 =>
+                          .let_
+                            { sig := [i64, i64], code := OpCode.mul i64,
+                              args := (Arg.var p_3.fst, Arg.imm 4, ()) } fun p_4 =>
+                            .let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var (work + 65536 * 4), Arg.var p_4.fst, ()) }
+                              fun p_5 =>
+                              .load i32 (Arg.var p_5.fst) fun mv =>
+                                .let_
+                                  { sig := [i32, i32],
+                                    code := OpCode.cmp CmpOp.ne i32 .bool (by decide),
+                                    args := (Arg.var mv, Arg.imm 0, ()) } fun p_6 =>
+                                  .jnz (Arg.var p_6.fst)
+                                    (.call (as := [i64, i64, i64]) (bs := [i64])
+                                      "vxg2_clear_marks"
+                                      (Arg.var (work + 65536 * 4), Arg.var (work + 81920 * 4),
+                                        Arg.var tcntJ, ())
+                                      fun _ => .ret (Arg.imm 0, ()))
+                                    (.let_
+                                      { sig := [i64, i64], code := OpCode.add i64,
+                                        args := (Arg.var p_q.fst, Arg.imm 1, ()) } fun q' =>
+                                      .jump Js.fst (Arg.var q'.fst, ())))
+                  (.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var clOff, Arg.var (BitVec.setWidth 64 nRv32), ()) } fun p =>
+                    .let_
+                      { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool (by decide),
+                        args := (Arg.var p.fst, Arg.imm 0, ()) } fun p_1 =>
+                      .jnz (Arg.var p_1.fst) (.ret (Arg.imm 2, ()))
+                        (vxg2CertEmitTailExpr work p.fst)))
+            Blocks.nil)
+        fun Js => .jump (ts := [i64]) Js.fst (Arg.imm 0, ()))
+      mlF := by
+  rw [show (81920 * 4 : BitVec 64) = 327680#64 from rfl,
+    show (65536 * 4 : BitVec 64) = 262144#64 from rfl]
+  refine wp_loop_inv (ts := [i64])
+    (fun (q, ()) mlQ =>
+      mlQ = mlF ∧ q.toNat ≤ tcntJ.toNat ∧
+      ∀ q' < q.toNat, mrkF.getD (tqJ.getD q' 0#32).toNat 0#32 = 0#32)
+    (fun (q, ()) _ => tcntJ.toNat - q.toNat)
+    (fun J2 hJ2 => ?_) (fun J2 (q, ()) mlQ hQinv ih2 => ?_)
+  · sym =>
+      fsteps
+      tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩
+  · rcases hQinv with ⟨rfl, hqLe, hqChk⟩
+    dsimp only [Blocks.get]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hqLt : q.toNat < tcntJ.toNat := hc
+          have hloadTq : (q * 4#64).toNat / 4 < tqJ.length := by
+            rw [idx32_bv_x q (by omega), htqJL]; omega
+          have htqQvLt :
+              (tqJ[(q * 4#64).toNat / 4]'hloadTq).toNat < mrkF.length := by
+            rw [getElem_idx_eq_getD_x tqJ hloadTq (by rw [htqJL]; omega)
+              (idx32_bv_x q (by omega)), hmrkFL]
+            have := htqJBnd q.toNat hqLt; omega
+          have hloadMrkQ :
+              (BitVec.setWidth 64 (tqJ[(q * 4#64).toNat / 4]'hloadTq) *
+                4#64).toNat / 4 < mrkF.length := by
+            rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
+              bv_setWidth64_toNat_x]; exact htqQvLt
+          have hq1 : (q + 1 : BitVec 64).toNat = q.toNat + 1 :=
+            bv64_add_x q 1 (by show q.toNat + 1 < 2 ^ 64; omega)
+          unfold Vxg2WorkSlices at hmlF
+          have hmQPre : (array (t := i32) (work + 262144#64) mrkF ⋆
+              array (t := i32) (work + 327680#64) tqJ ⋆
+              (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
+                array (t := i32) (work + 65536#64) offsWs ⋆
+                array (t := i32) (work + 131072#64) valsWs ⋆
+                array (t := i32) (work + 196608#64) poolWs ⋆
+                array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlQ := by
+            framecalc using hmlF
+          clear hmlF
+          generalize hRq : (array (t := i32) cert certs ⋆
+            array (t := i32) work outWs ⋆
+            array (t := i32) (work + 65536#64) offsWs ⋆
             array (t := i32) (work + 131072#64) valsWs ⋆
-            (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
-              array (t := i32) (work + 65536#64) offsWs ⋆
-              array (t := i32) (work + 196608#64) poolWs ⋆
-              array (t := i32) (work + 262144#64) mrkF ⋆
-              array (t := i32) (work + 327680#64) tqJ ⋆ R)) mlQ := by framecalc using hmlF
-        clear hmlF
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-              have hnegNz : valsWs.getD (ulBv.toNat ^^^ 1) 0#32 ≠ 0#32 := by
-                have h1 := hc
-                simp only [getElem_eq_getD_u32_x, bv32_xor1_toNat_x] at h1
-                dsimp only [ulBv]; rw [hulEq]; exact h1
-              exact hctx.hQ 2#64 outWs valsWs mrkF tqJ tmpJ mlQ
-                ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
-                (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
-                (fun _ => unsat_of_conflicting_vals hvals hulBvLt
-                  (by dsimp only [ulBv]; rw [hulEq]; exact huEnt) hnegNz)
-                (by unfold Vxg2WorkSlices; framecalc using hmU1Pre)
-          · tactic =>
-              rename_i _ vals1 hvals1Eq hvals1L hmU1
-              refine hJu1 () _ ⟨vals1, by rw [hvals1L, hvalsL], ?_,
-                by unfold Vxg2WorkSlices; framecalc using hmU1⟩
-              rw [hvals1Eq, getElem_eq_getD_u32_x tmpJ 0 (by rw [htmpJL]; decide)]
-              exact valsSound_set hvals huEnt
-      · dsimp only [wp, vals]; exact hJu1 () mlQ ⟨valsWs, hvalsL, hvals, hmlF⟩
-    · clear hmlF hvals; simp only [Blocks.get_here]
-      rcases hInvU with ⟨valsU, hvalsUL, hvalsUSnd, hmlU⟩
-      unfold Vxg2WorkSlices at hmlU
-      refine wp_call_of_spec _ _ (hctx.hApp
-        (work, work + 393216#64, clOff + BitVec.setWidth 64 nRv32, ())
-        mlU _ X ⟨outWs, tmpJ, nv.toNat, F0, Facc,
-          array (t := i32) cert certs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-            array (t := i32) (work + 131072#64) valsU ⋆
             array (t := i32) (work + 196608#64) poolWs ⋆
-            array (t := i32) (work + 262144#64) mrkF ⋆
-            array (t := i32) (work + 327680#64) tqJ ⋆ R,
-          by framecalc using hmlU, houtL, htotLeTmp, by rw [htmpJL]; decide,
-          hdecOut, hinv, hclBnd, hclEnt, ?_⟩)
-      intro _ out1 mE hout1L _ hinvE hmE; c0_hsteps
-      exact hctx.hQ 1#64 out1 valsU mrkF tqJ tmpJ mE
-        ⟨hout1L, hctx.hoffsL, hvalsUL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
-        (Or.inr (Or.inl rfl)) hmrkZero hvalsUSnd hinvE (fun h => absurd h (by decide))
-        (by unfold Vxg2WorkSlices; framecalc using hmE)
+            array (t := i32) (work + 393216#64) tmpJ ⋆ R) = R_q at hmQPre
+          sym =>
+            fsteps
+            · ftactic =>
+                subst hRq
+                exact vxg2_clear_marks_ret_wp hctx.hClear hmrkFL htqJL
+                  hnv8192 htcntJLe htqJBnd hcovF hmQPre
+                  fun mrk' m' hL hZ hm' =>
+                    hctx.hQ 0#64 outWs valsWs mrk' tqJ tmpJ m'
+                      ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hL, htqJL, htmpJL⟩
+                      (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
+                      (fun h => absurd h (by decide))
+                      (by unfold Vxg2WorkSlices; framecalc using hm')
+            · tactic => omega
+            · tactic =>
+                have hmrkQ0 : mrkF.getD (tqJ.getD q.toNat 0#32).toNat 0#32 = 0#32 := by
+                  have h1 := hc
+                  have hqIdx : q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q.toNat := by omega
+                  simp only [getElem_eq_getD_u32_x, hqIdx] at h1; exact h1
+                refine ⟨rfl, by rw [hq1]; omega, fun q' hq' => ?_⟩
+                rw [hq1] at hq'
+                by_cases hqq : q' = q.toNat
+                · subst hqq; exact hmrkQ0
+                · exact hqChk q' (by omega)
+      · ftactic =>
+          have hqGe : tcntJ.toNat ≤ q.toNat := by
+            have hlt : ¬ q.toNat < tcntJ.toNat := ‹¬ q.toNat < tcntJ.toNat›; omega
+          have hqEq : q.toNat = tcntJ.toNat := by omega
+          rw [hqEq] at hqChk
+          have hmrkZero : ∀ v < nv.toNat, mrkF.getD v 0#32 = 0#32 :=
+            mrk_all_zero_of_tq_checked hcovF hqChk
+          have htot0 : clOff.toNat + nRv32.toNat = 0 := by
+            have h1 : clOff + BitVec.setWidth 64 nRv32 = 0#64 := ‹_›
+            have h2 := congrArg BitVec.toNat h1
+            rw [bv64_add_x clOff _ (by rw [bv_setWidth64_toNat_x]; omega),
+              bv_setWidth64_toNat_x] at h2
+            exact h2
+          exact hctx.hQ 2#64 outWs valsWs mrkF tqJ tmpJ mlQ
+            ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
+            (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
+            (fun _ => unsat_of_clauseSat_take_zero
+              (clauseSat_take_of_contradiction (tmpWs := tmpJ) (len := 0)
+                (Nat.zero_le _) hmrkZero
+                (fun α hα _ => hsumF α hα (fun i hi => absurd hi (by omega)))))
+            hmlF
+      · ftactic =>
+          have hqGe : tcntJ.toNat ≤ q.toNat := by
+            have hlt : ¬ q.toNat < tcntJ.toNat := ‹¬ q.toNat < tcntJ.toNat›; omega
+          have hqEq : q.toNat = tcntJ.toNat := by omega
+          rw [hqEq] at hqChk
+          have hmrkZero : ∀ v < nv.toNat, mrkF.getD v 0#32 = 0#32 :=
+            mrk_all_zero_of_tq_checked hcovF hqChk
+          clear ih2 J2 hqGe hqLe hqEq hqChk hcovF htqJBnd htcntJLe
+          change wp Γ Q X (vxg2CertEmitTailExpr work (clOff + BitVec.setWidth 64 nRv32)) mlQ
+          exact vxg2_cert_emit_tail_wp hctx houtL hvalsL hmrkFL htqJL htmpJL
+            hnv8192 hclOffLe1 hnRvLe64 hdecOut hinv hvals hmrkZero htmpJBnd hsumF hmlF
 
 private theorem vxg2_cert_clear_ret0_wp {Γ : Env} {cert work nv tcnt : BitVec 64}
     {certs outWs offsWs valsWs poolWs mrk tq tmp : List (BitVec 32)}
@@ -492,394 +656,347 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
         ⟨certs, outWs, offsWs, valsWs, poolWs, mrkWs, tqWs, tmpWs, nv.toNat, F0, R, hm, hlens,
           hnv8192, by rw [hcpos4Nat, hnSrcsBvNat]; omega, hcert60, hpool, hmrkZ, ?_⟩)
       intro packed mrk1 tq1 m1 hmrk1L htq1L hm1 hpackFail hpackOk
-      clear hm hmrkZ hpool; c0_hstraight
-      refine wp_jnz_of (fun hfailB => ?_) (fun hokB => ?_)
-      · have hfailEq : packed = 0xFFFFFFFFFFFFFFFF#64 := by simpa [CmpOp.evalBits] using hfailB
-        c0_hsteps
-        exact hctx.hQ 0#64 outWs valsWs mrk1 tq1 tmpWs m1
-          ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hmrk1L, htq1L, hlens.2.2.2.2.2.2⟩
-          (Or.inl rfl) (hpackFail hfailEq) hvals ⟨Facc, hdecOut, hinv⟩
-          (fun h => absurd h (by decide)) hm1
-      · have hokNe : packed ≠ 0xFFFFFFFFFFFFFFFF#64 := by simpa [CmpOp.evalBits] using hokB
-        obtain ⟨htcntLe, hmrk1_01, htq1Bnd, hcov1, hsum1⟩ := hpackOk hokNe
-        have ⟨hxorRhsBne, hxorRhs01⟩ := unpack_tcnt_rhs_x packed; c0_hstraight
-        have hsumRhs0 : ∀ α : Nat → Bool, ClausesSat α F0 →
-            xorMrk32Sum mrk1 α nv.toNat = (BitVec.setWidth 32 (packed &&& (1 : Val i64)) != 0#32) :=
-          fun α hα => (hsum1 α hα).trans hxorRhsBne.symm
-        have hxor0Le1 : (BitVec.setWidth 32 (packed &&& (1 : Val i64))).toNat ≤ 1 := hxorRhs01
-        generalize packed >>> (1 : Nat) = tcnt0 at htcntLe htq1Bnd hcov1 ⊢
-        generalize BitVec.setWidth 32 (packed &&& (1 : Val i64)) = xorRhs0 at hsumRhs0 hxor0Le1 ⊢
-        clear hxorRhsBne hxorRhs01 hokNe hokB hpackFail hpackOk hsum1 packed
-        have hrvPosNat : (cpos + 4#64 + BitVec.setWidth 64 nSrcs32).toNat =
-            cpos.toNat + 4 + nSrcs32.toNat := by
-          change (cpos + 4#64 + nSrcsBv).toNat = _
-          rw [bv64_add_x _ _ (by rw [hcpos4Nat, hnSrcsBvNat]; omega), hcpos4Nat, hnSrcsBvNat]
-        generalize cpos + 4#64 + BitVec.setWidth 64 nSrcs32 = rvPos at hrvPosNat ⊢
-        clear nSrcsBv hnSrcsBvNat hcpos4Nat hnSrcsNat hnRvNat hget1 hget2 hnRv64
-        refine wp_join_state1 (fun clOff : Val i64 => clOff)
-          (fun clOff m' => m1 = m' ∧
-            ((impLitBv = 0xFFFFFFFF#32 ∧ clOff = 0#64) ∨ (impLitBv ≠ 0xFFFFFFFF#32 ∧ clOff = 1#64)))
-          (fun _ clOff _ ⟨hmEq1, hclCase⟩ => ?_) (fun Jcl hJcl => ?_)
-        rotate_left
-        · c0_hstraight; refine wp_jnz_of (fun heqF => ?_) (fun hneF => ?_)
-          · have himpEq : impLitBv = 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using heqF
-            dsimp only [wp, vals]; exact hJcl 0#64 m1 ⟨rfl, Or.inl ⟨himpEq, rfl⟩⟩
-          · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneF
-            dsimp only [wp, vals]; exact hJcl 1#64 m1 ⟨rfl, Or.inr ⟨himpNe, rfl⟩⟩
-        · subst hmEq1; simp only [Blocks.get_here]
-          refine wp_join_state0
-            (fun (_ : Unit) m2 => ∃ tmp0 : List (BitVec 32), tmp0.length = 16384 ∧
-              ((impLitBv = 0xFFFFFFFF#32 ∧ clOff = 0#64) ∨ (impLitBv ≠ 0xFFFFFFFF#32 ∧
-                clOff = 1#64 ∧ impLitBv.toNat < 2 * nv.toNat ∧ tmp0.getD 0 0#32 = impLitBv)) ∧
-              (array (t := i32) cert certs ⋆
-                Vxg2WorkSlices work outWs offsWs valsWs poolWs mrk1 tq1 tmp0 ⋆ R) m2)
-            (fun _ () m2 hInv2 => ?_) (fun Jimp hJimp => ?_)
-          rotate_left
-          · c0_hstraight; refine wp_jnz_of (fun hneB => ?_) (fun heqB => ?_)
-            · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneB
-              have hcl1 : clOff = 1#64 := hclCase.elim (fun h => absurd h.1 himpNe) And.right
-              c0_hstraight
-              refine wp_jnz_of (fun _ =>
-                vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrk1L htq1L
-                  hlens.2.2.2.2.2.2 hnv8192 htcntLe htq1Bnd hcov1 hvals hdecOut hinv hm1)
-                (fun himpLtB => ?_)
-              have himpLt : impLitBv.toNat < 2 * nv.toNat := by
-                have h1 : (BitVec.setWidth 64 impLitBv).toNat < (nv * 2#64).toNat := by
-                  simpa [CmpOp.evalBits, BitVec.ule] using himpLtB
-                rw [bv_setWidth64_toNat_x, bv64_mul2_x nv (by omega)] at h1; exact h1
-              have htmp0St : (0 * 4#64).toNat / 4 < tmpWs.length := by
-                rw [hlens.2.2.2.2.2.2]; decide
-              unfold Vxg2WorkSlices at hm1
-              have hmTmpPre : (array (t := i32) (work + 393216#64) tmpWs ⋆
-                  (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
-                    array (t := i32) (work + 65536#64) offsWs ⋆
-                    array (t := i32) (work + 131072#64) valsWs ⋆
-                    array (t := i32) (work + 196608#64) poolWs ⋆
-                    array (t := i32) (work + 262144#64) mrk1 ⋆
-                    array (t := i32) (work + 327680#64) tq1 ⋆ R)) m1 := by framecalc using hm1
-              clear hm1
-              sym =>
+      clear hm hmrkZ hpool
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            have hfailEq : packed = 0xFFFFFFFFFFFFFFFF#64 := ‹_›
+            exact hctx.hQ 0#64 outWs valsWs mrk1 tq1 tmpWs m1
+              ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hmrk1L, htq1L,
+                hlens.2.2.2.2.2.2⟩
+              (Or.inl rfl) (hpackFail hfailEq) hvals ⟨Facc, hdecOut, hinv⟩
+              (fun h => absurd h (by decide)) hm1
+        · ftactic =>
+            have hokNe : packed ≠ 0xFFFFFFFFFFFFFFFF#64 := ‹_›
+            obtain ⟨htcntLe, hmrk1_01, htq1Bnd, hcov1, hsum1⟩ := hpackOk hokNe
+            have ⟨hxorRhsBne, hxorRhs01⟩ := unpack_tcnt_rhs_x packed
+            have hsumRhs0 : ∀ α : Nat → Bool, ClausesSat α F0 →
+                xorMrk32Sum mrk1 α nv.toNat =
+                  (BitVec.setWidth 32 (packed &&& (1 : Val i64)) != 0#32) :=
+              fun α hα => (hsum1 α hα).trans hxorRhsBne.symm
+            have hxor0Le1 : (BitVec.setWidth 32 (packed &&& (1 : Val i64))).toNat ≤ 1 :=
+              hxorRhs01
+            generalize packed >>> (1 : Nat) = tcnt0 at htcntLe htq1Bnd hcov1 ⊢
+            generalize BitVec.setWidth 32 (packed &&& (1 : Val i64)) =
+              xorRhs0 at hsumRhs0 hxor0Le1 ⊢
+            clear hxorRhsBne hxorRhs01 hokNe hpackFail hpackOk hsum1
+            have hrvPosNat : (cpos + 4#64 + BitVec.setWidth 64 nSrcs32).toNat =
+                cpos.toNat + 4 + nSrcs32.toNat := by
+              change (cpos + 4#64 + nSrcsBv).toNat = _
+              rw [bv64_add_x _ _ (by rw [hcpos4Nat, hnSrcsBvNat]; omega),
+                hcpos4Nat, hnSrcsBvNat]
+            generalize cpos + 4#64 + BitVec.setWidth 64 nSrcs32 = rvPos at hrvPosNat ⊢
+            clear nSrcsBv hnSrcsBvNat hcpos4Nat hnSrcsNat hnRvNat hget1 hget2 hnRv64
+            refine wp_join_state1 (fun clOff : Val i64 => clOff)
+              (fun clOff m' => m1 = m' ∧
+                ((impLitBv = 0xFFFFFFFF#32 ∧ clOff = 0#64) ∨
+                  (impLitBv ≠ 0xFFFFFFFF#32 ∧ clOff = 1#64)))
+              (fun _ clOff _ ⟨hmEq1, hclCase⟩ => ?_) (fun Jcl hJcl => ?_)
+            rotate_left
+            · sym =>
                 fsteps_nogrp
-                tactic =>
-                  rename_i _ tmp0 htmp0Eq htmp0L hm2
-                  refine hJimp () _ ⟨tmp0, by rw [htmp0L, hlens.2.2.2.2.2.2],
-                    Or.inr ⟨himpNe, hcl1, himpLt, ?_⟩,
-                    by unfold Vxg2WorkSlices; framecalc using hm2⟩
-                  rw [htmp0Eq, show (0 : Nat) / 4 = 0 from rfl,
-                    getD_set_self_x _ _ _ _ (by rw [hlens.2.2.2.2.2.2]; decide)]
-            · have himpEq : impLitBv = 0xFFFFFFFF#32 :=
-                Classical.not_not.mp (by simpa [CmpOp.evalBits] using heqB)
-              have hcl0 : clOff = 0#64 := hclCase.elim And.right (fun h => absurd himpEq h.1)
-              dsimp only [wp, vals]
-              exact hJimp () m1 ⟨tmpWs, hlens.2.2.2.2.2.2, Or.inl ⟨himpEq, hcl0⟩, hm1⟩
-          · clear hm1 hclCase; simp only [Blocks.get_here]
-            rcases hInv2 with ⟨tmp0, htmp0L, himpInv0, hm2⟩
-            have hclOffLe1 : clOff.toNat ≤ 1 := by
-              rcases himpInv0 with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> decide
-            have htmp0Bnd : ∀ i < clOff.toNat, (tmp0.getD i 0#32).toNat < 2 * nv.toNat := by
-              intro i hi; rcases himpInv0 with ⟨_, rfl⟩ | ⟨_, rfl, himpLt, h0Eq⟩
-              · simp at hi
-              · have hi0 : i = 0 := by change i < 1 at hi; omega
-                subst hi0; rw [h0Eq]; exact himpLt
-            refine wp_loop_inv (ts := [i64, i32, i64])
-              (fun (tcntJ, xorRhsJ, j, ()) mlJ => ∃ mrkJ tqJ tmpJ : List (BitVec 32),
-                mrkJ.length = 16384 ∧ tqJ.length = 16384 ∧ tmpJ.length = 16384 ∧
-                j.toNat ≤ nRv32.toNat ∧ tcntJ.toNat ≤ 16384 ∧ xorRhsJ.toNat ≤ 1 ∧
-                (impLitBv ≠ 0xFFFFFFFF#32 → tmpJ.getD 0 0#32 = impLitBv) ∧
-                (∀ i < clOff.toNat + j.toNat, (tmpJ.getD i 0#32).toNat < 2 * nv.toNat) ∧
-                (∀ v < nv.toNat, mrkJ.getD v 0#32 = 0#32 ∨ mrkJ.getD v 0#32 = 1#32) ∧
-                (∀ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat < nv.toNat) ∧
-                (∀ v < nv.toNat, mrkJ.getD v 0#32 ≠ 0#32 →
-                  ∃ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat = v) ∧
-                (∀ α : Nat → Bool, ClausesSat α F0 →
-                  (∀ i, clOff.toNat ≤ i → i < clOff.toNat + j.toNat →
-                    litEval α (tmpJ.getD i 0#32).toNat = false) →
-                  xorMrk32Sum mrkJ α nv.toNat = (xorRhsJ != 0#32)) ∧
-                (array (t := i32) cert certs ⋆
-                  Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkJ tqJ tmpJ ⋆ R) mlJ)
-              (fun (_, _, j, ()) _ => nRv32.toNat - j.toNat)
-              (fun J1 hJ1 => ?_) (fun J1 (tcntJ, xorRhsJ, j, ()) mlJ hJinv ih1 => ?_)
-            · c0_hstraight
-              refine hJ1 _ _ ⟨mrk1, tq1, tmp0, hmrk1L, htq1L, htmp0L, Nat.zero_le _,
-                htcntLe, hxor0Le1,
-                fun hne => himpInv0.elim (fun h => absurd h.1 hne) (fun h => h.2.2.2),
-                fun i hi => htmp0Bnd i (by simpa using hi), hmrk1_01, htq1Bnd, hcov1,
-                fun α hα _ => hsumRhs0 α hα, hm2⟩
-            · clear hm2 hsumRhs0 hcov1 htq1Bnd hmrk1_01 htcntLe hxor0Le1 htmp0Bnd htmp0L mrk1 tq1
-                hmrk1L htq1L
-              rcases hJinv with ⟨mrkJ, tqJ, tmpJ, hmrkJL, htqJL, htmpJL, hjLe, htcntJLe, hxorJLe1,
-                htmpJ0, htmpJBnd, hmrkJ01, htqJBnd, hcovJ, hsumJ, hmlJ⟩
-              dsimp only [Blocks.get]; c0_hstraight
-              refine wp_jnz_of (fun hjTrue => ?_) (fun hjFalse => ?_)
-              · have hjLt : j.toNat < nRv32.toNat := by
-                  simpa [CmpOp.evalBits, BitVec.ult] using hjTrue
-                have hj2Nat := bv64_mul2_x j (by omega)
-                have hidxRv : ((rvPos + j * 2#64) * 4#64).toNat / 4 =
-                    rvPos.toNat + 2 * j.toNat := by
-                  rw [idx32_add_bv_x rvPos (j * 2#64) (by rw [hrvPosNat, hj2Nat]; omega), hj2Nat]
-                have hidxPol : ((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4 =
-                    rvPos.toNat + 2 * j.toNat + 1 := by
-                  rw [idx32_add3_bv_x rvPos (j * 2#64) 1#64
-                    (by rw [hrvPosNat, hj2Nat]
-                        change cpos.toNat + 4 + nSrcs32.toNat + 2 * j.toNat + 1 < 2 ^ 60; omega),
-                    hj2Nat]; rfl
-                have hloadRv : ((rvPos + j * 2#64) * 4#64).toNat / 4 < certs.length := by
-                  rw [hidxRv, hrvPosNat]; omega
-                have hloadPol : ((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4 < certs.length := by
-                  rw [hidxPol, hrvPosNat]; omega
-                have hj1 : (j + 1 : BitVec 64).toNat = j.toNat + 1 :=
-                  bv64_add_x j 1 (by show j.toNat + 1 < 2 ^ 64; omega)
-                unfold Vxg2WorkSlices at hmlJ
-                have hmJPre : (array (t := i32) cert certs ⋆
-                    array (t := i32) (work + 262144#64) mrkJ ⋆
-                    array (t := i32) (work + 327680#64) tqJ ⋆
-                    array (t := i32) (work + 393216#64) tmpJ ⋆
-                    (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-                      array (t := i32) (work + 131072#64) valsWs ⋆
-                      array (t := i32) (work + 196608#64) poolWs ⋆ R)) mlJ := by
-                  framecalc using hmlJ
-                clear hmlJ
-                generalize hRj : (array (t := i32) work outWs ⋆
-                  array (t := i32) (work + 65536#64) offsWs ⋆
-                  array (t := i32) (work + 131072#64) valsWs ⋆
-                  array (t := i32) (work + 196608#64) poolWs ⋆ R) = R_j at hmJPre
-                sym =>
+                · tactic =>
+                    have himpEq : impLitBv = 0xFFFFFFFF#32 := ‹_›
+                    exact ⟨rfl, Or.inl ⟨himpEq, rfl⟩⟩
+                · tactic =>
+                    have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := ‹_›
+                    exact ⟨rfl, Or.inr ⟨himpNe, rfl⟩⟩
+            · subst hmEq1; simp only [Blocks.get_here]
+              refine wp_join_state0
+                (fun (_ : Unit) m2 => ∃ tmp0 : List (BitVec 32), tmp0.length = 16384 ∧
+                  ((impLitBv = 0xFFFFFFFF#32 ∧ clOff = 0#64) ∨
+                    (impLitBv ≠ 0xFFFFFFFF#32 ∧ clOff = 1#64 ∧
+                      impLitBv.toNat < 2 * nv.toNat ∧ tmp0.getD 0 0#32 = impLitBv)) ∧
+                  (array (t := i32) cert certs ⋆
+                    Vxg2WorkSlices work outWs offsWs valsWs poolWs mrk1 tq1 tmp0 ⋆ R) m2)
+                (fun _ () m2 hInv2 => ?_) (fun Jimp hJimp => ?_)
+              rotate_left
+              · sym =>
                   fsteps_nogrp
-                  ftactic =>
-                    generalize certs[((rvPos + j * 2#64) * 4#64).toNat / 4]'hloadRv = rv32 at ⊢
-                    generalize certs[((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4]'hloadPol =
-                      pol32 at ⊢
-                    refine wp_join_state0 (fun (_ : Unit) m' => mlJ = m')
-                      (fun _ () _ hmEqF => by
-                        subst hmEqF; simp only [Blocks.get_here]; subst hRj
-                        exact vxg2_clear_marks_ret_wp hctx.hClear hmrkJL htqJL hnv8192
-                          htcntJLe htqJBnd hcovJ (by framecalc using hmJPre)
-                          fun mrk' m' hL hZ hm' => hctx.hQ 0#64 outWs valsWs mrk' tqJ tmpJ m'
-                            ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hL, htqJL, htmpJL⟩
-                            (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
-                            (fun h => absurd h (by decide))
-                            (by unfold Vxg2WorkSlices; framecalc using hm'))
-                      (fun Jfail hJfail => ?_)
-                    c0_hstraight
-                    refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
-                      (fun hrvGeF => ?_)
-                    have hrvLtNv : rv32.toNat < nv.toNat := by
-                      have h1 : (BitVec.setWidth 64 rv32).toNat < nv.toNat := by
-                        simpa [CmpOp.evalBits, BitVec.ule] using hrvGeF
-                      rwa [bv_setWidth64_toNat_x] at h1
-                    c0_hstraight
-                    refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
-                      (fun hpolGtF => ?_)
-                    have hpolLe1 : pol32.toNat ≤ 1 := by
-                      have h1 : ¬ (1 : BitVec 32).toNat < pol32.toNat := by
-                        simpa [CmpOp.evalBits, BitVec.ult] using hpolGtF
-                      change ¬ 1 < pol32.toNat at h1; omega
-                    c0_hstraight
-                    refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
-                      (fun htcntGeF => ?_)
-                    have htcntLt : tcntJ.toNat < 16384 := by
-                      simpa [CmpOp.evalBits, BitVec.ule] using htcntGeF
-                    have hrvLtMrk : rv32.toNat < mrkJ.length := by rw [hmrkJL]; omega
-                    have hidxMrkRv : (BitVec.setWidth 64 rv32 * 4#64).toNat / 4 = rv32.toNat := by
-                      rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
-                        bv_setWidth64_toNat_x]
-                    have hloadMrkRv : (BitVec.setWidth 64 rv32 * 4#64).toNat / 4 < mrkJ.length := by
-                      rw [hidxMrkRv]; exact hrvLtMrk
-                    have hidxTq := idx32_bv_x tcntJ (by omega)
-                    have hstTq : (tcntJ * 4#64).toNat / 4 < tqJ.length := by
-                      rw [hidxTq, htqJL]; exact htcntLt
-                    have hidxTmpJ := idx32_add_bv_x clOff j (by omega)
-                    have hstTmpJ : ((clOff + j) * 4#64).toNat / 4 < tmpJ.length := by
-                      rw [hidxTmpJ, htmpJL]; omega
-                    have htcnt1 : (tcntJ + 1 : BitVec 64).toNat = tcntJ.toNat + 1 :=
-                      bv64_add_x tcntJ 1 (by show tcntJ.toNat + 1 < 2 ^ 64; omega)
-                    sym =>
-                      fsteps
-                      · tactic => exact hJfail () mlJ rfl
-                      · tactic => change nRv32.toNat - (j + 1 : BitVec 64).toNat < _; omega
-                      · tactic =>
-                          rename_i _ mrkN hmrkNEq hmrkNL _ _ tqN htqNEq htqNL _ _ tmpN htmpNEq
-                            htmpNL hmJN
-                          subst hRj
-                          have hmrkNEq' : mrkN = mrkJ.set rv32.toNat
-                              (mrkJ.getD rv32.toNat 0#32 ^^^ 1#32) := by
-                            rw [hmrkNEq]; simp only [getElem_eq_getD_u32_x mrkJ rv32.toNat hrvLtMrk]
-                          have htqNEq' : tqN = tqJ.set tcntJ.toNat rv32 := by rw [htqNEq, hidxTq]
-                          have htmpNEq' : tmpN = tmpJ.set (clOff.toNat + j.toNat)
-                              ((rv32 <<< (1 : BitVec 32)) ||| pol32) := by
-                            rw [htmpNEq, hidxTmpJ]; rfl
-                          obtain ⟨hs1, hs2, hs3, hs4, hs5, hs6⟩ :=
-                            cert_j_inv_step hnv8192 hmrkJL htqJL htmpJL hclOffLe1 (by omega)
-                              hrvLtNv hrvLtMrk hpolLe1 htcntLt hxorJLe1 hj1 htcnt1
-                              (fun hne => himpInv0.elim (fun h => absurd h.1 hne)
-                                (fun h => by rw [h.2.1]; rfl))
-                              htmpJ0 htmpJBnd hmrkJ01 htqJBnd hcovJ hsumJ
-                          rw [← hmrkNEq'] at hs3 hs5 hs6; rw [← htqNEq'] at hs4 hs5
-                          rw [← htmpNEq'] at hs1 hs2 hs6
-                          exact ⟨mrkN, tqN, tmpN,
-                            by rw [hmrkNL, hmrkJL], by rw [htqNL, htqJL], by rw [htmpNL, htmpJL],
-                            by rw [hj1]; omega, by rw [htcnt1]; omega,
-                            xor_u32_01_le1 hxorJLe1 hpolLe1, hs1, hs2, hs3, hs4, hs5, hs6,
-                            by unfold Vxg2WorkSlices; framecalc using hmJN⟩
-              · have hjGe : nRv32.toNat ≤ j.toNat := by
-                  simpa [CmpOp.evalBits, BitVec.ult] using hjFalse
-                have hjEq : j.toNat = nRv32.toNat := by omega
-                rw [hjEq] at htmpJBnd hsumJ; clear ih1 J1 hjFalse hjGe hjLe hjEq
-                refine wp_join_state0
-                  (fun (_ : Unit) mlF => ∃ mrkF : List (BitVec 32), mrkF.length = 16384 ∧
-                    (∀ v < nv.toNat, mrkF.getD v 0#32 ≠ 0#32 →
-                      ∃ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat = v) ∧
-                    (∀ α : Nat → Bool, ClausesSat α F0 →
-                      (∀ i < clOff.toNat + nRv32.toNat,
-                        litEval α (tmpJ.getD i 0#32).toNat = false) →
-                      xorMrk32Sum mrkF α nv.toNat = true) ∧
-                    (array (t := i32) cert certs ⋆
-                      Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkF tqJ tmpJ ⋆ R) mlF)
-                  (fun _ () mlF hInvF => ?_) (fun Jpost hJpost => ?_)
-                rotate_left
-                · c0_hstraight; refine wp_jnz_of (fun heqFB => ?_) (fun hneFB => ?_)
-                  · have himpEq : impLitBv = 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using heqFB
-                    have hcl0 : clOff.toNat = 0 :=
-                      himpInv0.elim (fun h => by rw [h.2]; rfl) (fun h => absurd himpEq h.1)
-                    c0_hstraight
-                    refine wp_jnz_of (fun _ =>
-                      vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL htqJL htmpJL
-                        hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut hinv hmlJ)
-                      (fun hxor1B => ?_)
-                    have hxorEq1 : xorRhsJ = 1#32 :=
-                      Classical.not_not.mp (by simpa [CmpOp.evalBits] using hxor1B)
-                    c0_hsteps
-                    exact hJpost () mlJ ⟨mrkJ, hmrkJL, hcovJ, fun α hα hall => by
-                      have hs := hsumJ α hα (fun i _ hhi => hall i hhi); rwa [hxorEq1] at hs, hmlJ⟩
-                  · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneFB
-                    have ⟨hcl1, himpLt⟩ : clOff.toNat = 1 ∧ impLitBv.toNat < 2 * nv.toNat :=
-                      himpInv0.elim (fun h => absurd h.1 himpNe)
-                        (fun h => ⟨by rw [h.2.1]; rfl, h.2.2.1⟩)
-                    have htmp0Imp : tmpJ.getD 0 0#32 = impLitBv := htmpJ0 himpNe
-                    have hivNat := bv32_ushr1_toNat_x impLitBv
-                    have hivLtNv : (impLitBv >>> (1 : BitVec 32)).toNat < nv.toNat := by
-                      rw [hivNat]; omega
-                    have hivLtMrk : (impLitBv >>> (1 : BitVec 32)).toNat < mrkJ.length := by
-                      rw [hmrkJL]; omega
-                    have hidxIv :
-                        (BitVec.setWidth 64 (impLitBv >>> (1 : BitVec 32)) * 4#64).toNat / 4 =
-                        (impLitBv >>> (1 : BitVec 32)).toNat := by
-                      rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
-                        bv_setWidth64_toNat_x]
-                    have hloadIv :
-                        (BitVec.setWidth 64 (impLitBv >>> (1 : BitVec 32)) * 4#64).toNat / 4 <
-                        mrkJ.length := by rw [hidxIv]; exact hivLtMrk
-                    unfold Vxg2WorkSlices at hmlJ
-                    have hmIvPre : (array (t := i32) (work + 262144#64) mrkJ ⋆
-                        array (t := i32) (work + 327680#64) tqJ ⋆
-                        (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
-                          array (t := i32) (work + 65536#64) offsWs ⋆
-                          array (t := i32) (work + 131072#64) valsWs ⋆
-                          array (t := i32) (work + 196608#64) poolWs ⋆
-                          array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlJ := by
-                      framecalc using hmlJ
-                    clear hmlJ
-                    sym =>
-                      fsteps
-                      · ftactic =>
-                          exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL htqJL
-                            htmpJL hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut hinv
-                            (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
-                      · ftactic =>
-                          exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL htqJL
-                            htmpJL hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut hinv
-                            (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
-                      · tactic =>
-                          rename_i _ mrkC hmrkCEq hmrkCL hmC
-                          have hmrkIv1 : mrkJ.getD (impLitBv >>> (1 : BitVec 32)).toNat 0#32 =
-                              1#32 := by
-                            have h1 : mrkJ[(impLitBv >>> (1 : Val i32)).toNat]'hivLtMrk =
-                                (1 : Val i32) := ‹_›
-                            rw [← getElem_eq_getD_u32_x mrkJ _ hivLtMrk]; exact h1
-                          have hxorReq : xorRhsJ = (impLitBv &&& 1#32) ^^^ 1#32 := ‹_›
-                          have hmrkCEq' : mrkC =
-                              mrkJ.set (impLitBv >>> (1 : BitVec 32)).toNat 0#32 := hmrkCEq
-                          obtain ⟨hc1, hc2⟩ := cert_imp_clear_inv hmrkJL hnv8192 hcl1 htmp0Imp
-                            hivLtNv hivLtMrk hmrkIv1 hxorReq hcovJ hsumJ
-                          rw [← hmrkCEq'] at hc1 hc2
-                          exact hJpost () _ ⟨mrkC, by rw [hmrkCL, hmrkJL], hc1, hc2,
-                            by unfold Vxg2WorkSlices; framecalc using hmC⟩
-                · clear hmlJ hmrkJL hcovJ hsumJ hmrkJ01 htmpJ0 himpInv0 mrkJ hxorJLe1
-                  simp only [Blocks.get_here]
-                  rcases hInvF with ⟨mrkF, hmrkFL, hcovF, hsumF, hmlF⟩
-                  -- Loop 2: `while (q < tcnt)` — verify `mrkF[tqJ[q]] == 0`
-                  refine wp_loop_inv (ts := [i64])
-                    (fun (q, ()) mlQ =>
-                      mlQ = mlF ∧ q.toNat ≤ tcntJ.toNat ∧
-                      ∀ q' < q.toNat, mrkF.getD (tqJ.getD q' 0#32).toNat 0#32 = 0#32)
-                    (fun (q, ()) _ => tcntJ.toNat - q.toNat)
-                    (fun J2 hJ2 => ?_) (fun J2 (q, ()) mlQ hQinv ih2 => ?_)
-                  · c0_hstraight; exact hJ2 _ _ ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩
-                  · rcases hQinv with ⟨rfl, hqLe, hqChk⟩
-                    dsimp only [Blocks.get]; c0_hstraight
-                    refine wp_jnz_of (fun hqTrue => ?_) (fun hqFalse => ?_)
-                    · have hqLt : q.toNat < tcntJ.toNat := by
-                        simpa [CmpOp.evalBits, BitVec.ult] using hqTrue
-                      have hloadTq : (q * 4#64).toNat / 4 < tqJ.length := by
-                        rw [idx32_bv_x q (by omega), htqJL]; omega
-                      have htqQvLt : (tqJ[(q * 4#64).toNat / 4]'hloadTq).toNat < mrkF.length := by
-                        rw [getElem_idx_eq_getD_x tqJ hloadTq (by rw [htqJL]; omega)
-                          (idx32_bv_x q (by omega)), hmrkFL]
-                        have := htqJBnd q.toNat hqLt; omega
-                      have hloadMrkQ :
-                          (BitVec.setWidth 64 (tqJ[(q * 4#64).toNat / 4]'hloadTq) * 4#64).toNat /
-                            4 < mrkF.length := by
-                        rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
-                          bv_setWidth64_toNat_x]; exact htqQvLt
-                      have hq1 : (q + 1 : BitVec 64).toNat = q.toNat + 1 :=
-                        bv64_add_x q 1 (by show q.toNat + 1 < 2 ^ 64; omega)
-                      unfold Vxg2WorkSlices at hmlF
-                      have hmQPre : (array (t := i32) (work + 262144#64) mrkF ⋆
-                          array (t := i32) (work + 327680#64) tqJ ⋆
+                  · ftactic =>
+                      exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrk1L htq1L
+                        hlens.2.2.2.2.2.2 hnv8192 htcntLe htq1Bnd hcov1 hvals hdecOut hinv hm1
+                  · ftactic =>
+                      have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := ‹_›
+                      have hcl1 : clOff = 1#64 :=
+                        hclCase.elim (fun h => absurd h.1 himpNe) And.right
+                      have himpLt : impLitBv.toNat < 2 * nv.toNat := by
+                        have h1 : ¬ nv.toNat * BitVec.toNat 2 % 2 ^ 64 ≤ impLitBv.toNat % 2 ^ 64 :=
+                          hc
+                        change ¬ (nv.toNat * 2) % 2 ^ 64 ≤ impLitBv.toNat % 2 ^ 64 at h1; omega
+                      have htmp0St : (0 * 4#64).toNat / 4 < tmpWs.length := by
+                        rw [hlens.2.2.2.2.2.2]; decide
+                      unfold Vxg2WorkSlices at hm1
+                      have hmTmpPre : (array (t := i32) (work + 393216#64) tmpWs ⋆
                           (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
                             array (t := i32) (work + 65536#64) offsWs ⋆
                             array (t := i32) (work + 131072#64) valsWs ⋆
                             array (t := i32) (work + 196608#64) poolWs ⋆
-                            array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlQ := by
-                        framecalc using hmlF
-                      clear hmlF
-                      generalize hRq : (array (t := i32) cert certs ⋆
-                        array (t := i32) work outWs ⋆
-                        array (t := i32) (work + 65536#64) offsWs ⋆
-                        array (t := i32) (work + 131072#64) valsWs ⋆
-                        array (t := i32) (work + 196608#64) poolWs ⋆
-                        array (t := i32) (work + 393216#64) tmpJ ⋆ R) = R_q at hmQPre
+                            array (t := i32) (work + 262144#64) mrk1 ⋆
+                            array (t := i32) (work + 327680#64) tq1 ⋆ R)) m1 := by
+                        framecalc using hm1
+                      clear hm1
                       sym =>
-                        fsteps
-                        · ftactic =>
-                            subst hRq
-                            exact vxg2_clear_marks_ret_wp hctx.hClear hmrkFL htqJL hnv8192
-                              htcntJLe htqJBnd hcovF hmQPre fun mrk' m' hL hZ hm' =>
-                                hctx.hQ 0#64 outWs valsWs mrk' tqJ tmpJ m'
-                                  ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hL, htqJL,
-                                    htmpJL⟩
-                                  (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
-                                  (fun h => absurd h (by decide))
-                                  (by unfold Vxg2WorkSlices; framecalc using hm')
-                        · tactic => omega
-                        · tactic =>
-                            have hmrkQ0 : mrkF.getD (tqJ.getD q.toNat 0#32).toNat 0#32 = 0#32 := by
-                              have h1 := hc
-                              have hqIdx : q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q.toNat := by omega
-                              simp only [getElem_eq_getD_u32_x, hqIdx] at h1; exact h1
-                            refine ⟨rfl, by rw [hq1]; omega, fun q' hq' => ?_⟩
-                            rw [hq1] at hq'
-                            by_cases hqq : q' = q.toNat
-                            · subst hqq; exact hmrkQ0
-                            · exact hqChk q' (by omega)
-                    · have hqGe : tcntJ.toNat ≤ q.toNat := by
-                        simpa [CmpOp.evalBits, BitVec.ult] using hqFalse
-                      have hqEq : q.toNat = tcntJ.toNat := by omega
-                      rw [hqEq] at hqChk
-                      have hmrkZero : ∀ v < nv.toNat, mrkF.getD v 0#32 = 0#32 :=
-                        mrk_all_zero_of_tq_checked hcovF hqChk
-                      clear ih2 J2 hqFalse hqGe hqLe hqEq hqChk hcovF htqJBnd htcntJLe
-                      exact vxg2_cert_emit_tail_wp hctx hlens.1 hlens.2.2.1 hmrkFL htqJL htmpJL
-                        hnv8192 hclOffLe1 hnRvLe64 hdecOut hinv hvals hmrkZero htmpJBnd hsumF hmlF
+                        fsteps_nogrp
+                        tactic =>
+                          rename_i _ tmp0 htmp0Eq htmp0L hm2
+                          refine hJimp () _ ⟨tmp0, by rw [htmp0L, hlens.2.2.2.2.2.2],
+                            Or.inr ⟨himpNe, hcl1, himpLt, ?_⟩,
+                            by unfold Vxg2WorkSlices; framecalc using hm2⟩
+                          rw [htmp0Eq, show (0 : Nat) / 4 = 0 from rfl,
+                            getD_set_self_x _ _ _ _ (by rw [hlens.2.2.2.2.2.2]; decide)]
+                  · tactic =>
+                      have himpEq : impLitBv = 0xFFFFFFFF#32 := ‹_›
+                      have hcl0 : clOff = 0#64 :=
+                        hclCase.elim And.right (fun h => absurd himpEq h.1)
+                      exact hJimp () m1 ⟨tmpWs, hlens.2.2.2.2.2.2, Or.inl ⟨himpEq, hcl0⟩, hm1⟩
+              · clear hm1 hclCase; simp only [Blocks.get_here]
+                rcases hInv2 with ⟨tmp0, htmp0L, himpInv0, hm2⟩
+                have hclOffLe1 : clOff.toNat ≤ 1 := by
+                  rcases himpInv0 with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> decide
+                have htmp0Bnd : ∀ i < clOff.toNat, (tmp0.getD i 0#32).toNat < 2 * nv.toNat := by
+                  intro i hi; rcases himpInv0 with ⟨_, rfl⟩ | ⟨_, rfl, himpLt, h0Eq⟩
+                  · simp at hi
+                  · have hi0 : i = 0 := by change i < 1 at hi; omega
+                    subst hi0; rw [h0Eq]; exact himpLt
+                refine wp_loop_inv (ts := [i64, i32, i64])
+                  (fun (tcntJ, xorRhsJ, j, ()) mlJ => ∃ mrkJ tqJ tmpJ : List (BitVec 32),
+                    mrkJ.length = 16384 ∧ tqJ.length = 16384 ∧ tmpJ.length = 16384 ∧
+                    j.toNat ≤ nRv32.toNat ∧ tcntJ.toNat ≤ 16384 ∧ xorRhsJ.toNat ≤ 1 ∧
+                    (impLitBv ≠ 0xFFFFFFFF#32 → tmpJ.getD 0 0#32 = impLitBv) ∧
+                    (∀ i < clOff.toNat + j.toNat, (tmpJ.getD i 0#32).toNat < 2 * nv.toNat) ∧
+                    (∀ v < nv.toNat, mrkJ.getD v 0#32 = 0#32 ∨ mrkJ.getD v 0#32 = 1#32) ∧
+                    (∀ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat < nv.toNat) ∧
+                    (∀ v < nv.toNat, mrkJ.getD v 0#32 ≠ 0#32 →
+                      ∃ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat = v) ∧
+                    (∀ α : Nat → Bool, ClausesSat α F0 →
+                      (∀ i, clOff.toNat ≤ i → i < clOff.toNat + j.toNat →
+                        litEval α (tmpJ.getD i 0#32).toNat = false) →
+                      xorMrk32Sum mrkJ α nv.toNat = (xorRhsJ != 0#32)) ∧
+                    (array (t := i32) cert certs ⋆
+                      Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkJ tqJ tmpJ ⋆ R) mlJ)
+                  (fun (_, _, j, ()) _ => nRv32.toNat - j.toNat)
+                  (fun J1 hJ1 => ?_) (fun J1 (tcntJ, xorRhsJ, j, ()) mlJ hJinv ih1 => ?_)
+                · sym =>
+                    fsteps
+                    tactic =>
+                      refine ⟨mrk1, tq1, tmp0, hmrk1L, htq1L, htmp0L, Nat.zero_le _,
+                        htcntLe, hxor0Le1,
+                        fun hne => himpInv0.elim (fun h => absurd h.1 hne) (fun h => h.2.2.2),
+                        fun i hi => htmp0Bnd i (by simpa using hi), hmrk1_01, htq1Bnd, hcov1,
+                        fun α hα _ => hsumRhs0 α hα, hm2⟩
+                · clear hm2 hsumRhs0 hcov1 htq1Bnd hmrk1_01 htcntLe hxor0Le1 htmp0Bnd htmp0L
+                    mrk1 tq1 hmrk1L htq1L
+                  rcases hJinv with ⟨mrkJ, tqJ, tmpJ, hmrkJL, htqJL, htmpJL, hjLe, htcntJLe,
+                    hxorJLe1, htmpJ0, htmpJBnd, hmrkJ01, htqJBnd, hcovJ, hsumJ, hmlJ⟩
+                  dsimp only [Blocks.get]
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hjLt : j.toNat < nRv32.toNat := by
+                          have hlt : j.toNat < nRv32.toNat % 2 ^ 64 := hc; omega
+                        have hj2Nat := bv64_mul2_x j (by omega)
+                        have hidxRv : ((rvPos + j * 2#64) * 4#64).toNat / 4 =
+                            rvPos.toNat + 2 * j.toNat := by
+                          rw [idx32_add_bv_x rvPos (j * 2#64) (by rw [hrvPosNat, hj2Nat]; omega),
+                            hj2Nat]
+                        have hidxPol : ((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4 =
+                            rvPos.toNat + 2 * j.toNat + 1 := by
+                          rw [idx32_add3_bv_x rvPos (j * 2#64) 1#64
+                            (by rw [hrvPosNat, hj2Nat]
+                                change cpos.toNat + 4 + nSrcs32.toNat + 2 * j.toNat + 1 < 2 ^ 60
+                                omega),
+                            hj2Nat]; rfl
+                        have hloadRv : ((rvPos + j * 2#64) * 4#64).toNat / 4 < certs.length := by
+                          rw [hidxRv, hrvPosNat]; omega
+                        have hloadPol :
+                            ((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4 < certs.length := by
+                          rw [hidxPol, hrvPosNat]; omega
+                        have hj1 : (j + 1 : BitVec 64).toNat = j.toNat + 1 :=
+                          bv64_add_x j 1 (by show j.toNat + 1 < 2 ^ 64; omega)
+                        unfold Vxg2WorkSlices at hmlJ
+                        have hmJPre : (array (t := i32) cert certs ⋆
+                            array (t := i32) (work + 262144#64) mrkJ ⋆
+                            array (t := i32) (work + 327680#64) tqJ ⋆
+                            array (t := i32) (work + 393216#64) tmpJ ⋆
+                            (array (t := i32) work outWs ⋆
+                              array (t := i32) (work + 65536#64) offsWs ⋆
+                              array (t := i32) (work + 131072#64) valsWs ⋆
+                              array (t := i32) (work + 196608#64) poolWs ⋆ R)) mlJ := by
+                          framecalc using hmlJ
+                        clear hmlJ
+                        generalize hRj : (array (t := i32) work outWs ⋆
+                          array (t := i32) (work + 65536#64) offsWs ⋆
+                          array (t := i32) (work + 131072#64) valsWs ⋆
+                          array (t := i32) (work + 196608#64) poolWs ⋆ R) = R_j at hmJPre
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            generalize certs[((rvPos + j * 2#64) * 4#64).toNat / 4]'hloadRv =
+                              rv32 at ⊢
+                            generalize certs[((rvPos + j * 2#64 + 1#64) * 4#64).toNat / 4]'hloadPol
+                              = pol32 at ⊢
+                            refine wp_join_state0 (fun (_ : Unit) m' => mlJ = m')
+                              (fun _ () _ hmEqF => by
+                                subst hmEqF; simp only [Blocks.get_here]; subst hRj
+                                exact vxg2_clear_marks_ret_wp hctx.hClear hmrkJL htqJL hnv8192
+                                  htcntJLe htqJBnd hcovJ (by framecalc using hmJPre)
+                                  fun mrk' m' hL hZ hm' =>
+                                    hctx.hQ 0#64 outWs valsWs mrk' tqJ tmpJ m'
+                                      ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hL,
+                                        htqJL, htmpJL⟩
+                                      (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
+                                      (fun h => absurd h (by decide))
+                                      (by unfold Vxg2WorkSlices; framecalc using hm'))
+                              (fun Jfail hJfail => ?_)
+                            sym =>
+                              fsteps_nogrp
+                              · tactic => exact hJfail () mlJ rfl
+                              · tactic => exact hJfail () mlJ rfl
+                              · tactic => exact hJfail () mlJ rfl
+                              · tactic => exact hJfail () mlJ rfl
+                              · tactic =>
+                                  change nRv32.toNat - (j + 1 : BitVec 64).toNat < _; omega
+                              · tactic =>
+                                  have hrvLtNv : rv32.toNat < nv.toNat := by
+                                    have h1 : ¬ nv.toNat ≤ rv32.toNat % 2 ^ 64 := ‹_›; omega
+                                  have hpolLe1 : pol32.toNat ≤ 1 := by
+                                    have h1 : ¬ BitVec.toNat 1 < pol32.toNat := ‹_›
+                                    change ¬ 1 < pol32.toNat at h1; omega
+                                  have htcntLt : tcntJ.toNat < 16384 := by
+                                    have h1 : ¬ BitVec.toNat 16384 ≤ tcntJ.toNat := ‹_›
+                                    change ¬ 16384 ≤ tcntJ.toNat at h1; omega
+                                  have hrvLtMrk : rv32.toNat < mrkJ.length := by rw [hmrkJL]; omega
+                                  have hidxTq := idx32_bv_x tcntJ (by omega)
+                                  have hidxTmpJ := idx32_add_bv_x clOff j (by omega)
+                                  have htcnt1 : (tcntJ + 1 : BitVec 64).toNat = tcntJ.toNat + 1 :=
+                                    bv64_add_x tcntJ 1 (by show tcntJ.toNat + 1 < 2 ^ 64; omega)
+                                  rename_i _ mrkN hmrkNEq hmrkNL _ _ tqN htqNEq htqNL _ _
+                                    tmpN htmpNEq htmpNL hmJN
+                                  subst hRj
+                                  have hmrkNEq' : mrkN = mrkJ.set rv32.toNat
+                                      (mrkJ.getD rv32.toNat 0#32 ^^^ 1#32) := by
+                                    rw [hmrkNEq]
+                                    simp only [getElem_eq_getD_u32_x mrkJ rv32.toNat hrvLtMrk]
+                                  have htqNEq' : tqN = tqJ.set tcntJ.toNat rv32 := by
+                                    rw [htqNEq, hidxTq]
+                                  have htmpNEq' : tmpN = tmpJ.set (clOff.toNat + j.toNat)
+                                      ((rv32 <<< (1 : BitVec 32)) ||| pol32) := by
+                                    rw [htmpNEq, hidxTmpJ]; rfl
+                                  obtain ⟨hs1, hs2, hs3, hs4, hs5, hs6⟩ :=
+                                    cert_j_inv_step hnv8192 hmrkJL htqJL htmpJL hclOffLe1
+                                      (by omega) hrvLtNv hrvLtMrk hpolLe1 htcntLt hxorJLe1
+                                      hj1 htcnt1
+                                      (fun hne => himpInv0.elim (fun h => absurd h.1 hne)
+                                        (fun h => by rw [h.2.1]; rfl))
+                                      htmpJ0 htmpJBnd hmrkJ01 htqJBnd hcovJ hsumJ
+                                  rw [← hmrkNEq'] at hs3 hs5 hs6
+                                  rw [← htqNEq'] at hs4 hs5
+                                  rw [← htmpNEq'] at hs1 hs2 hs6
+                                  exact ⟨mrkN, tqN, tmpN,
+                                    by rw [hmrkNL, hmrkJL], by rw [htqNL, htqJL],
+                                    by rw [htmpNL, htmpJL],
+                                    by rw [hj1]; omega, by rw [htcnt1]; omega,
+                                    xor_u32_01_le1 hxorJLe1 hpolLe1, hs1, hs2, hs3, hs4,
+                                    hs5, hs6, by unfold Vxg2WorkSlices; framecalc using hmJN⟩
+                    · ftactic =>
+                        have hjGe : nRv32.toNat ≤ j.toNat := by
+                          have hlt : ¬ j.toNat < nRv32.toNat % 2 ^ 64 := hc; omega
+                        have hjEq : j.toNat = nRv32.toNat := by omega
+                        rw [hjEq] at htmpJBnd hsumJ; clear ih1 J1 hjGe hjLe hjEq
+                        refine wp_join_state0
+                          (fun (_ : Unit) mlF => ∃ mrkF : List (BitVec 32), mrkF.length = 16384 ∧
+                            (∀ v < nv.toNat, mrkF.getD v 0#32 ≠ 0#32 →
+                              ∃ q < tcntJ.toNat, (tqJ.getD q 0#32).toNat = v) ∧
+                            (∀ α : Nat → Bool, ClausesSat α F0 →
+                              (∀ i < clOff.toNat + nRv32.toNat,
+                                litEval α (tmpJ.getD i 0#32).toNat = false) →
+                              xorMrk32Sum mrkF α nv.toNat = true) ∧
+                            (array (t := i32) cert certs ⋆
+                              Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkF tqJ tmpJ ⋆ R)
+                                mlF)
+                          (fun _ () mlF hInvF => ?_) (fun Jpost hJpost => ?_)
+                        rotate_left
+                        · sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL htqJL
+                                  htmpJL hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut hinv hmlJ
+                            · tactic =>
+                                have himpEq : impLitBv = 0xFFFFFFFF#32 := ‹_›
+                                have hcl0 : clOff.toNat = 0 :=
+                                  himpInv0.elim (fun h => by rw [h.2]; rfl)
+                                    (fun h => absurd himpEq h.1)
+                                have hxorEq1 : xorRhsJ = 1#32 := ‹_›
+                                exact hJpost () mlJ ⟨mrkJ, hmrkJL, hcovJ, fun α hα hall => by
+                                  have hs := hsumJ α hα (fun i _ hhi => hall i hhi)
+                                  rwa [hxorEq1] at hs, hmlJ⟩
+                            · ftactic =>
+                                have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := ‹_›
+                                have ⟨hcl1, himpLt⟩ : clOff.toNat = 1 ∧
+                                    impLitBv.toNat < 2 * nv.toNat :=
+                                  himpInv0.elim (fun h => absurd h.1 himpNe)
+                                    (fun h => ⟨by rw [h.2.1]; rfl, h.2.2.1⟩)
+                                have htmp0Imp : tmpJ.getD 0 0#32 = impLitBv := htmpJ0 himpNe
+                                have hivNat := bv32_ushr1_toNat_x impLitBv
+                                have hivLtNv : (impLitBv >>> (1 : BitVec 32)).toNat < nv.toNat :=
+                                  by rw [hivNat]; omega
+                                have hivLtMrk :
+                                    (impLitBv >>> (1 : BitVec 32)).toNat < mrkJ.length := by
+                                  rw [hmrkJL]; omega
+                                have hidxIv :
+                                    (BitVec.setWidth 64 (impLitBv >>> (1 : BitVec 32)) *
+                                      4#64).toNat / 4 =
+                                    (impLitBv >>> (1 : BitVec 32)).toNat := by
+                                  rw [idx32_bv_x _ (by rw [bv_setWidth64_toNat_x]; omega),
+                                    bv_setWidth64_toNat_x]
+                                have hloadIv :
+                                    (BitVec.setWidth 64 (impLitBv >>> (1 : BitVec 32)) *
+                                      4#64).toNat / 4 < mrkJ.length := by
+                                  rw [hidxIv]; exact hivLtMrk
+                                unfold Vxg2WorkSlices at hmlJ
+                                have hmIvPre : (array (t := i32) (work + 262144#64) mrkJ ⋆
+                                    array (t := i32) (work + 327680#64) tqJ ⋆
+                                    (array (t := i32) cert certs ⋆ array (t := i32) work outWs ⋆
+                                      array (t := i32) (work + 65536#64) offsWs ⋆
+                                      array (t := i32) (work + 131072#64) valsWs ⋆
+                                      array (t := i32) (work + 196608#64) poolWs ⋆
+                                      array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlJ := by
+                                  framecalc using hmlJ
+                                clear hmlJ
+                                sym =>
+                                  fsteps
+                                  · ftactic =>
+                                      exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL
+                                        htqJL htmpJL hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut
+                                        hinv (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
+                                  · ftactic =>
+                                      exact vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL
+                                        htqJL htmpJL hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut
+                                        hinv (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
+                                  · tactic =>
+                                      rename_i _ mrkC hmrkCEq hmrkCL hmC
+                                      have hmrkIv1 :
+                                          mrkJ.getD (impLitBv >>> (1 : BitVec 32)).toNat 0#32 =
+                                          1#32 := by
+                                        have h1 :
+                                            mrkJ[(impLitBv >>> (1 : Val i32)).toNat]'hivLtMrk =
+                                              (1 : Val i32) := ‹_›
+                                        rw [← getElem_eq_getD_u32_x mrkJ _ hivLtMrk]; exact h1
+                                      have hxorReq : xorRhsJ = (impLitBv &&& 1#32) ^^^ 1#32 := ‹_›
+                                      have hmrkCEq' : mrkC =
+                                          mrkJ.set (impLitBv >>> (1 : BitVec 32)).toNat 0#32 :=
+                                        hmrkCEq
+                                      obtain ⟨hc1, hc2⟩ := cert_imp_clear_inv hmrkJL hnv8192 hcl1
+                                        htmp0Imp hivLtNv hivLtMrk hmrkIv1 hxorReq hcovJ hsumJ
+                                      rw [← hmrkCEq'] at hc1 hc2
+                                      exact hJpost () _ ⟨mrkC, by rw [hmrkCL, hmrkJL], hc1, hc2,
+                                        by unfold Vxg2WorkSlices; framecalc using hmC⟩
+                        · clear hmlJ hmrkJL hcovJ hsumJ hmrkJ01 htmpJ0 himpInv0 mrkJ hxorJLe1
+                          simp only [Blocks.get_here]
+                          rcases hInvF with ⟨mrkF, hmrkFL, hcovF, hsumF, hmlF⟩
+                          exact vxg2_cert_loop2_emit_wp hctx hlens.1 hlens.2.2.1 hmrkFL htqJL
+                            htmpJL hnv8192 hclOffLe1 hnRvLe64 htcntJLe htqJBnd hcovF hdecOut hinv
+                            hvals htmpJBnd hsumF hmlF
 
 end LeanQbe.T.Examples.Vibesat.Xor

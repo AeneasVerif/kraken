@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocEnvLemmas
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Pointer Arithmetic, Masking, and Comparison Soundness (`RelocCmpLemmas`)
@@ -417,19 +418,7 @@ namespace DetGrind
 attribute [scoped grind →] boundedPtrRegion?_sound isInRegKind_sound ptrRegion?_sound
 end DetGrind
 
-private theorem bv_ult_eq_decide {n : Nat} (a b : BitVec n) :
-    a.ult b = decide (a.toNat < b.toNat) := by
-  cases h : a.ult b
-  · symm; rw [decide_eq_false_iff_not]
-    intro hlt; have := (BitVec.ult_iff_toNat_lt).mpr hlt; rw [h] at this; cases this
-  · symm; rw [decide_eq_true_iff]; exact (BitVec.ult_iff_toNat_lt).mp h
-
-private theorem bv_ule_eq_decide {n : Nat} (a b : BitVec n) :
-    a.ule b = decide (a.toNat ≤ b.toNat) := by
-  cases h : a.ule b
-  · symm; rw [decide_eq_false_iff_not]
-    intro hle; have := (BitVec.ule_iff_toNat_le).mpr hle; rw [h] at this; cases this
-  · symm; rw [decide_eq_true_iff]; exact (BitVec.ule_iff_toNat_le).mp h
+open scoped LeanQbe.T.DetGrind
 
 private theorem scalCmpRefs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {n : Nat} {o : CmpOp} {lvl c : Nat}
@@ -444,72 +433,28 @@ private theorem scalCmpRefs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv
       lookupLvl vs₂ nv (.bits m) lvl = some v₂ → v₁.toNat = a.toNat := by
     intro m v₁ v₂ hv1 _
     unfold lookupLvl lookupV at hl1 hv1
-    cases hg : listGet? vs₁ (nv - 1 - lvl) with
-    | none => rw [hg] at hl1; cases hl1
-    | some s =>
-      rcases s with ⟨ts, vs⟩
-      rw [hg] at hl1 hv1
-      obtain ⟨h1, hx1⟩ := castTy_eq_some_iff.mp hl1
-      obtain ⟨h2, hx2⟩ := castTy_eq_some_iff.mp hv1
-      subst h1; cases h2; subst hx1; subst hx2; rfl
+    peel1 hl1 => s hg; rcases s with ⟨ts, vs⟩
+    rw [hg] at hv1
+    obtain ⟨h1, hx1⟩ := castTy_eq_some_iff.mp hl1
+    obtain ⟨h2, hx2⟩ := castTy_eq_some_iff.mp hv1
+    cases h1; cases h2; cases hx1; cases hx2; rfl
   cases o with
-  | ult =>
-    simp only [scalCmpRefs, CmpOp.evalBits, bv_ult_eq_decide, decide_eq_true_eq,
-      decide_eq_false_iff_not]
-    constructor
-    · intro hlt ref href
-      split at href
-      · simp only [List.mem_singleton] at href; subst href
-        exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-      · cases href
-    · intro hge ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-  | ule =>
-    simp only [scalCmpRefs, CmpOp.evalBits, bv_ule_eq_decide, decide_eq_true_eq,
-      decide_eq_false_iff_not]
-    constructor
-    · intro hle ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-    · intro hgt ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-  | ugt =>
-    simp only [scalCmpRefs, CmpOp.evalBits, bv_ult_eq_decide, decide_eq_true_eq,
-      decide_eq_false_iff_not]
-    constructor
-    · intro hgt ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-    · intro hle ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-  | uge =>
-    simp only [scalCmpRefs, CmpOp.evalBits, bv_ule_eq_decide, decide_eq_true_eq,
-      decide_eq_false_iff_not]
-    constructor
-    · intro hge ref href
-      simp only [List.mem_singleton] at href; subst href
-      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-    · intro hlt ref href
-      split at href
-      · simp only [List.mem_singleton] at href; subst href
-        exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-      · cases href
+  | ult | ule | ugt | uge =>
+    simp only [scalCmpRefs, CmpOp.evalBits, BitVec.ult_eq_decide, BitVec.ule_eq_decide,
+      decide_eq_true_eq, decide_eq_false_iff_not]
+    refine ⟨fun _ ref href => ?_, fun _ ref href => ?_⟩ <;> (
+      (try split at href) <;> first
+        | exact False.elim (List.not_mem_nil href)
+        | (simp only [List.mem_singleton] at href; subst href
+           exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩))
   | eq =>
     simp only [scalCmpRefs, CmpOp.evalBits, decide_eq_true_eq]
-    constructor
-    · intro heq ref href
-      subst heq
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at href
-      rcases href with rfl | rfl
-      · exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-      · exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
-    · intro _ _ h; cases h
+    refine ⟨fun heq ref href => ?_, fun _ _ h => by cases h⟩
+    subst heq; simp only [List.mem_cons, List.not_mem_nil, or_false] at href
+    rcases href with rfl | rfl <;>
+      exact ⟨hlvl, fun m v₁ v₂ h1 h2 => by have := huniq m v₁ v₂ h1 h2; omega⟩
   | ne | slt | sle | sgt | sge =>
-    simp only [scalCmpRefs]
-    exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+    simp only [scalCmpRefs]; exact ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
 
 private theorem swapCmpOp_evalBits {n : Nat} (o : CmpOp) (a b : BitVec n) :
     (swapCmpOp o).evalBits b a = o.evalBits a b := by
@@ -520,111 +465,44 @@ private theorem scalCmpKnownBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     (ha : ScalRel cfg ρ₁ ρ₂ sa (.bits n) a) (hb : ScalRel cfg ρ₁ ρ₂ sb (.bits n) b)
     {kb : Bool} (hkb : scalCmpKnownBool o sa sb = some kb) :
     o.evalBits a b = kb := by
-  cases sa with
-  | range lo₁ hi₁ _ =>
-    cases sb with
-    | range lo₂ hi₂ _ =>
-      rcases ha with ⟨hlo1, hhi1, _⟩; rcases hb with ⟨hlo2, hhi2, _⟩
-      unfold scalCmpKnownBool at hkb
-      cases o with
-      | eq =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
-          have hne : a ≠ b := fun h => by rw [h] at hlo1 hhi1; omega
-          simp [CmpOp.evalBits, hne]
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-            have heq : a = b := BitVec.eq_of_toNat_eq (by omega)
-            simp [CmpOp.evalBits, heq]
-          · cases hkb
-      | ne =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
-          have hne : a ≠ b := fun h => by rw [h] at hlo1 hhi1; omega
-          simp [CmpOp.evalBits, hne]
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-            have heq : a = b := BitVec.eq_of_toNat_eq (by omega)
-            simp [CmpOp.evalBits, heq]
-          · cases hkb
-      | ult =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [CmpOp.evalBits, bv_ult_eq_decide]
-          exact decide_eq_true (by omega)
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [CmpOp.evalBits, bv_ult_eq_decide]
-            exact decide_eq_false (by omega)
-          · cases hkb
-      | ule =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [CmpOp.evalBits, bv_ule_eq_decide]
-          exact decide_eq_true (by omega)
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [CmpOp.evalBits, bv_ule_eq_decide]
-            exact decide_eq_false (by omega)
-          · cases hkb
-      | ugt =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [CmpOp.evalBits, bv_ult_eq_decide]
-          exact decide_eq_true (by omega)
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [CmpOp.evalBits, bv_ult_eq_decide]
-            exact decide_eq_false (by omega)
-          · cases hkb
-      | uge =>
-        dsimp only at hkb
-        split at hkb
-        · next hc =>
-          cases hkb; simp only [CmpOp.evalBits, bv_ule_eq_decide]
-          exact decide_eq_true (by omega)
-        · split at hkb
-          · next hc =>
-            cases hkb; simp only [CmpOp.evalBits, bv_ule_eq_decide]
-            exact decide_eq_false (by omega)
-          · cases hkb
-      | slt | sle | sgt | sge => cases hkb
-    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hkb
-  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hkb
+  unfold scalCmpKnownBool at hkb; split at hkb <;> try cases hkb
+  rcases ha with ⟨hlo1, hhi1, _⟩; rcases hb with ⟨hlo2, hhi2, _⟩
+  cases o <;> try cases hkb
+  · dsimp only at hkb; split at hkb <;> (try split at hkb) <;> try cases hkb
+    · next hc =>
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+      have hne : a ≠ b := fun h => by rw [h] at hlo1 hhi1; omega
+      simp [CmpOp.evalBits, hne]
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      simp [CmpOp.evalBits, show a = b from BitVec.eq_of_toNat_eq (by omega)]
+  · dsimp only at hkb; split at hkb <;> (try split at hkb) <;> try cases hkb
+    · next hc =>
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+      have hne : a ≠ b := fun h => by rw [h] at hlo1 hhi1; omega
+      simp [CmpOp.evalBits, hne]
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      simp [CmpOp.evalBits, show a = b from BitVec.eq_of_toNat_eq (by omega)]
+  all_goals
+    dsimp only at hkb; split at hkb <;> (try split at hkb) <;> try cases hkb
+    all_goals
+      simp only [CmpOp.evalBits, BitVec.ult_eq_decide, BitVec.ule_eq_decide]
+      first | exact decide_eq_true (by omega) | exact decide_eq_false (by omega)
 
 private theorem unsigned_lt_cmp_const {o : CmpOp} (hu : isUnsignedOrEqCmp o = true)
     {x₁ x₂ y₁ y₂ : BitVec 64} (h1 : x₁.toNat < y₁.toNat) (h2 : x₂.toNat < y₂.toNat) :
     o.evalBits y₁ x₁ = o.evalBits y₂ x₂ := by
-  cases o with
-  | eq =>
-    have hne1 : y₁ ≠ x₁ := fun h => by rw [h] at h1; omega
-    have hne2 : y₂ ≠ x₂ := fun h => by rw [h] at h2; omega
-    simp only [CmpOp.evalBits, decide_eq_false hne1, decide_eq_false hne2]
-  | ne =>
-    have hne1 : y₁ ≠ x₁ := fun h => by rw [h] at h1; omega
-    have hne2 : y₂ ≠ x₂ := fun h => by rw [h] at h2; omega
-    simp only [CmpOp.evalBits, decide_eq_true hne1, decide_eq_true hne2]
-  | ult =>
-    simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_false (by omega : ¬ y₁.toNat < x₁.toNat),
-      decide_eq_false (by omega : ¬ y₂.toNat < x₂.toNat)]
-  | ule =>
-    simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_false (by omega : ¬ y₁.toNat ≤ x₁.toNat),
-      decide_eq_false (by omega : ¬ y₂.toNat ≤ x₂.toNat)]
-  | ugt =>
-    simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_true h1, decide_eq_true h2]
-  | uge =>
-    simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_true (by omega : x₁.toNat ≤ y₁.toNat),
-      decide_eq_true (by omega : x₂.toNat ≤ y₂.toNat)]
-  | slt | sle | sgt | sge => cases hu
+  have hne1 : y₁ ≠ x₁ := fun h => by rw [h] at h1; omega
+  have hne2 : y₂ ≠ x₂ := fun h => by rw [h] at h2; omega
+  cases o <;> try cases hu
+  all_goals
+    simp only [CmpOp.evalBits, BitVec.ult_eq_decide, BitVec.ule_eq_decide]
+    first
+    | rw [decide_eq_false hne1, decide_eq_false hne2]
+    | rw [decide_eq_true hne1, decide_eq_true hne2]
+    | rw [decide_eq_true (by omega), decide_eq_true (by omega)]
+    | rw [decide_eq_false (by omega), decide_eq_false (by omega)]
 
 private theorem bv64_allOnes_sub_toNat (b : BitVec 64) :
     (BitVec.allOnes 64 - b).toNat = 2 ^ 64 - 1 - b.toNat := by
@@ -935,38 +813,38 @@ private theorem checkCmpBits_ord_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         (ρ₁.base r₁ + BitVec.ofNat 64 ob).toNat ↔
         (ρ₂.base r₁ + BitVec.ofNat 64 oa).toNat <
         (ρ₂.base r₁ + BitVec.ofNat 64 ob).toNat := by omega
-    refine ⟨by simp only [CmpOp.evalBits, bv_ult_eq_decide]; exact decide_eq_decide.mpr hiff,
+    refine ⟨by simp only [CmpOp.evalBits, BitVec.ult_eq_decide]; exact decide_eq_decide.mpr hiff,
       fun ht => hmk_strict la hb hob (by
-        simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_true_eq] at ht; omega) hla,
+        simp only [CmpOp.evalBits, BitVec.ult_eq_decide, decide_eq_true_eq] at ht; omega) hla,
       fun hf => hmk_gelo la hb hoa hob (by
-        simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_false_iff_not] at hf; omega) hla⟩
+        simp only [CmpOp.evalBits, BitVec.ult_eq_decide, decide_eq_false_iff_not] at hf; omega) hla⟩
   · have hiff : (ρ₁.base r₁ + BitVec.ofNat 64 oa).toNat ≤
         (ρ₁.base r₁ + BitVec.ofNat 64 ob).toNat ↔
         (ρ₂.base r₁ + BitVec.ofNat 64 oa).toNat ≤
         (ρ₂.base r₁ + BitVec.ofNat 64 ob).toNat := by omega
-    refine ⟨by simp only [CmpOp.evalBits, bv_ule_eq_decide]; exact decide_eq_decide.mpr hiff,
+    refine ⟨by simp only [CmpOp.evalBits, BitVec.ule_eq_decide]; exact decide_eq_decide.mpr hiff,
       fun ht => hmk_gelo lb ha hob hoa (by
-        simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_true_eq] at ht; omega) hlb,
+        simp only [CmpOp.evalBits, BitVec.ule_eq_decide, decide_eq_true_eq] at ht; omega) hlb,
       fun hf => hmk_strict lb ha hoa (by
-        simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_false_iff_not] at hf; omega) hlb⟩
+        simp only [CmpOp.evalBits, BitVec.ule_eq_decide, decide_eq_false_iff_not] at hf; omega) hlb⟩
   · have hiff : (ρ₁.base r₁ + BitVec.ofNat 64 ob).toNat <
         (ρ₁.base r₁ + BitVec.ofNat 64 oa).toNat ↔
         (ρ₂.base r₁ + BitVec.ofNat 64 ob).toNat <
         (ρ₂.base r₁ + BitVec.ofNat 64 oa).toNat := by omega
-    refine ⟨by simp only [CmpOp.evalBits, bv_ult_eq_decide]; exact decide_eq_decide.mpr hiff,
+    refine ⟨by simp only [CmpOp.evalBits, BitVec.ult_eq_decide]; exact decide_eq_decide.mpr hiff,
       fun ht => hmk_strict lb ha hoa (by
-        simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_true_eq] at ht; omega) hlb,
+        simp only [CmpOp.evalBits, BitVec.ult_eq_decide, decide_eq_true_eq] at ht; omega) hlb,
       fun hf => hmk_gelo lb ha hob hoa (by
-        simp only [CmpOp.evalBits, bv_ult_eq_decide, decide_eq_false_iff_not] at hf; omega) hlb⟩
+        simp only [CmpOp.evalBits, BitVec.ult_eq_decide, decide_eq_false_iff_not] at hf; omega) hlb⟩
   · have hiff : (ρ₁.base r₁ + BitVec.ofNat 64 ob).toNat ≤
         (ρ₁.base r₁ + BitVec.ofNat 64 oa).toNat ↔
         (ρ₂.base r₁ + BitVec.ofNat 64 ob).toNat ≤
         (ρ₂.base r₁ + BitVec.ofNat 64 oa).toNat := by omega
-    refine ⟨by simp only [CmpOp.evalBits, bv_ule_eq_decide]; exact decide_eq_decide.mpr hiff,
+    refine ⟨by simp only [CmpOp.evalBits, BitVec.ule_eq_decide]; exact decide_eq_decide.mpr hiff,
       fun ht => hmk_gelo la hb hoa hob (by
-        simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_true_eq] at ht; omega) hla,
+        simp only [CmpOp.evalBits, BitVec.ule_eq_decide, decide_eq_true_eq] at ht; omega) hla,
       fun hf => hmk_strict la hb hob (by
-        simp only [CmpOp.evalBits, bv_ule_eq_decide, decide_eq_false_iff_not] at hf; omega) hla⟩
+        simp only [CmpOp.evalBits, BitVec.ule_eq_decide, decide_eq_false_iff_not] at hf; omega) hla⟩
 
 private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -1016,226 +894,115 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       exact heqNe_of_iff (by simp [h1, h2])
     · exact heqNe_of_iff (hbase_iff r hr oa ob hoa hob)
   have hcomm : ∀ x : BitVec 64, o.evalBits 0#64 x = o.evalBits x 0#64 := fun x => by
-    rcases ho with rfl | rfl
-    · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr eq_comm
-    · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr ne_comm
+    rcases ho with rfl | rfl <;> simp only [CmpOp.evalBits]
+    · exact decide_eq_decide.mpr eq_comm
+    · exact decide_eq_decide.mpr ne_comm
+  have hnoRef : o.evalBits a₁ b₁ = o.evalBits a₂ b₂ →
+      ValRel cfg ρ₁ ρ₂ (VarInfo.ofKind (.scal .any)).kind .bool
+        (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
+      (o.evalBits a₁ b₁ = true → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).trueRefs,
+        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (o.evalBits a₁ b₁ = false → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).falseRefs,
+        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (∀ kb', (VarInfo.ofKind (.scal .any)).knownBool = some kb' → o.evalBits a₁ b₁ = kb') :=
+    fun heq => ⟨⟨heq, trivial⟩, (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+      (fun _ h => by cases h)⟩
+  have hopt_of : ∀ {k : RKind} {r : RegionId} {x₁ x₂ : BitVec 64},
+      ValRel cfg ρ₁ ρ₂ k i64 x₁ x₂ →
+      ((∃ bnd, k = .optPtr r bnd) ∨ (∃ off, k = .optHdr r off) ∨
+        boundedPtrRegion? k = some r ∨ (∃ st, k = .scal (.range 0 0 st))) →
+      (x₁ = 0 ∧ x₂ = 0) ∨ ∃ o ≤ ρ₁.size r + relocSlack,
+        x₁ = ρ₁.base r + BitVec.ofNat 64 o ∧ x₂ = ρ₂.base r + BitVec.ofNat 64 o := by
+    intro k r x₁ x₂ hv hkind
+    rcases hkind with ⟨bnd, rfl⟩ | ⟨off, rfl⟩ | hbd | ⟨_, rfl⟩
+    · rcases hv.2 with h0 | ⟨ox, hox, h1, h2⟩
+      · exact Or.inl h0
+      · exact Or.inr ⟨ox, by cases bnd <;> simp at hox <;> omega, h1, h2⟩
+    · rcases hv.2 with h0 | ⟨hox, h1, h2⟩
+      · exact Or.inl h0
+      · exact Or.inr ⟨off, hox, h1, h2⟩
+    · obtain ⟨_, ox, hox, h1, h2⟩ := boundedPtrRegion?_sound hbd hv
+      exact Or.inr ⟨ox, hox, h1, h2⟩
+    · rcases hv with ⟨rfl, _, hhi0, _⟩
+      have h0 : x₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+      exact Or.inl ⟨h0, h0⟩
   unfold checkCmpBitsEqNe at hchk
   split at hchk
-  · split at hchk
-    · next hr =>
-      cases hchk
-      rcases hb with ⟨rfl, _, hhi0, _⟩
-      have hb0 : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-      subst hb0
-      obtain ⟨heq, htr, hfl⟩ := optPtr_zero_cmp_sound hvp ho hr la ha hla
-      rcases ho with rfl | rfl
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-    · cases hchk
-  · split at hchk
-    · next hr =>
-      cases hchk
-      rcases ha with ⟨rfl, _, hhi0, _⟩
-      have ha0 : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-      subst ha0
-      rw [hcomm b₁, hcomm b₂]
-      obtain ⟨heq, htr, hfl⟩ := optPtr_zero_cmp_sound hvp ho hr lb hb hlb
-      rcases ho with rfl | rfl
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-    · cases hchk
-  · split at hchk
-    · next hr =>
-      cases hchk
-      rcases hb with ⟨rfl, _, hhi0, _⟩
-      have hb0 : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-      subst hb0
-      obtain ⟨heq, htr, hfl⟩ := optHdr_zero_cmp_sound hvp ho hr la ha hla
-      rcases ho with rfl | rfl
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-    · cases hchk
-  · split at hchk
-    · next hr =>
-      cases hchk
-      rcases ha with ⟨rfl, _, hhi0, _⟩
-      have ha0 : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-      subst ha0
-      rw [hcomm b₁, hcomm b₂]
-      obtain ⟨heq, htr, hfl⟩ := optHdr_zero_cmp_sound hvp ho hr lb hb hlb
-      rcases ho with rfl | rfl
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-      · exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
-    · cases hchk
-  · next r bnd r' bnd' =>
-    split at hchk
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      rcases hcond with ⟨hr, rfl⟩; cases hchk
-      refine ⟨⟨hopt_pair hr ?_ ?_, trivial⟩,
-        (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · rcases ha.2 with h0 | ⟨oa, hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨oa, by cases bnd <;> simp at hoa <;> omega, h1, h2⟩
-      · rcases hb.2 with h0 | ⟨ob, hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨ob, by cases bnd' <;> simp at hob <;> omega, h1, h2⟩
-    · cases hchk
-  · next r oa r' ob =>
-    split at hchk
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      rcases hcond with ⟨hr, rfl⟩; cases hchk
-      refine ⟨⟨hopt_pair hr ?_ ?_, trivial⟩,
-        (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · rcases ha.2 with h0 | ⟨hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨oa, hoa, h1, h2⟩
-      · rcases hb.2 with h0 | ⟨hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨ob, hob, h1, h2⟩
-    · cases hchk
-  · next r bnd r' ob =>
-    split at hchk
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      rcases hcond with ⟨hr, rfl⟩; cases hchk
-      refine ⟨⟨hopt_pair hr ?_ ?_, trivial⟩,
-        (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · rcases ha.2 with h0 | ⟨oa, hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨oa, by cases bnd <;> simp at hoa <;> omega, h1, h2⟩
-      · rcases hb.2 with h0 | ⟨hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨ob, hob, h1, h2⟩
-    · cases hchk
-  · next r oa r' bnd' =>
-    split at hchk
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      rcases hcond with ⟨hr, rfl⟩; cases hchk
-      refine ⟨⟨hopt_pair hr ?_ ?_, trivial⟩,
-        (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · rcases ha.2 with h0 | ⟨hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨oa, hoa, h1, h2⟩
-      · rcases hb.2 with h0 | ⟨ob, hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨ob, by cases bnd' <;> simp at hob <;> omega, h1, h2⟩
-    · cases hchk
-  · cases hbd : boundedPtrRegion? kb with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r' =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hcond =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-        rcases hcond with ⟨hr, hreq⟩; subst hreq; cases hchk
-        obtain ⟨_, ob, hob, rfl, rfl⟩ := boundedPtrRegion?_sound hbd hb
-        refine ⟨⟨hopt_pair hr ?_ (Or.inr ⟨ob, hob, rfl, rfl⟩), trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        rcases ha.2 with h0 | ⟨oa, hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨oa, by split at hoa <;> omega, h1, h2⟩
-      · cases hchk
-  · cases hbd : boundedPtrRegion? ka with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hcond =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-        rcases hcond with ⟨hr, hreq⟩; subst hreq; cases hchk
-        obtain ⟨_, oa, hoa, rfl, rfl⟩ := boundedPtrRegion?_sound hbd ha
-        refine ⟨⟨hopt_pair hr (Or.inr ⟨oa, hoa, rfl, rfl⟩) ?_, trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        rcases hb.2 with h0 | ⟨ob, hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨ob, by split at hob <;> omega, h1, h2⟩
-      · cases hchk
-  · cases hbd : boundedPtrRegion? kb with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r' =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hcond =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-        rcases hcond with ⟨hr, hreq⟩; subst hreq; cases hchk
-        obtain ⟨_, ob, hob, rfl, rfl⟩ := boundedPtrRegion?_sound hbd hb
-        refine ⟨⟨hopt_pair hr ?_ (Or.inr ⟨ob, hob, rfl, rfl⟩), trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        rcases ha.2 with h0 | ⟨hoa, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨_, hoa, h1, h2⟩
-      · cases hchk
-  · cases hbd : boundedPtrRegion? ka with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hcond =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-        rcases hcond with ⟨hr, hreq⟩; subst hreq; cases hchk
-        obtain ⟨_, oa, hoa, rfl, rfl⟩ := boundedPtrRegion?_sound hbd ha
-        refine ⟨⟨hopt_pair hr (Or.inr ⟨oa, hoa, rfl, rfl⟩) ?_, trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        rcases hb.2 with h0 | ⟨hob, h1, h2⟩
-        · exact Or.inl h0
-        · exact Or.inr ⟨_, hob, h1, h2⟩
-      · cases hchk
-  · cases hbd : boundedPtrRegion? ka with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hr =>
-        cases hchk
-        rcases hb with ⟨rfl, _, hhi0, _⟩
-        have hb0 : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-        subst hb0
-        obtain ⟨_, oa, hoa, rfl, rfl⟩ := boundedPtrRegion?_sound hbd ha
-        have h1 := hvp.valid₁.add_ofNat_ne_zero hr hoa
-        have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hvp.sameSize r hr]; exact hoa)
-        exact ⟨⟨heqNe_of_iff (by simp [h1, h2]), trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · cases hchk
-  · cases hbd : boundedPtrRegion? kb with
-    | none => rw [hbd] at hchk; cases hchk
-    | some r =>
-      rw [hbd] at hchk; dsimp only at hchk
-      split at hchk
-      · next hr =>
-        cases hchk
-        rcases ha with ⟨rfl, _, hhi0, _⟩
-        have ha0 : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-        subst ha0
-        obtain ⟨_, ob, hob, rfl, rfl⟩ := boundedPtrRegion?_sound hbd hb
-        have h1 := hvp.valid₁.add_ofNat_ne_zero hr hob
-        have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hvp.sameSize r hr]; exact hob)
-        exact ⟨⟨heqNe_of_iff (by simp [Ne.symm h1, Ne.symm h2]), trivial⟩,
-          (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-      · cases hchk
-  · cases hp1 : ptrRegion? ka with
-    | none => rw [hp1] at hchk; cases hchk
-    | some r₁ =>
-      cases hp2 : ptrRegion? kb with
-      | none => rw [hp1, hp2] at hchk; cases hchk
-      | some r₂ =>
-        rw [hp1, hp2] at hchk; dsimp only at hchk
-        split at hchk
-        · next hcond =>
-          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-          rcases hcond with ⟨hr, rfl⟩; cases hchk
-          obtain ⟨_, ha2⟩ := ptrRegion?_sound hp1 ha
-          obtain ⟨_, hb2⟩ := ptrRegion?_sound hp2 hb
-          rw [ha2, hb2]
-          have hiff : a₁ = b₁ ↔ a₁ + ρ₁.delta ρ₂ r₁ = b₁ + ρ₁.delta ρ₂ r₁ :=
-            ⟨fun h => congrArg (· + _) h, fun h => by
-              have := congrArg (· - ρ₁.delta ρ₂ r₁) h
-              simpa [BitVec.add_sub_cancel] using this⟩
-          exact ⟨⟨heqNe_of_iff hiff, trivial⟩,
-            (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
-        · cases hchk
+  · peel1 hchk => _ hr; cases hchk
+    rcases hb with ⟨rfl, _, hhi0, _⟩
+    obtain rfl : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+    obtain ⟨heq, htr, hfl⟩ := optPtr_zero_cmp_sound hvp ho hr la ha hla
+    by_cases ho_eq : o == .eq <;> simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+      exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
+  · peel1 hchk => _ hr; cases hchk
+    rcases ha with ⟨rfl, _, hhi0, _⟩
+    obtain rfl : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+    rw [hcomm b₁, hcomm b₂]
+    obtain ⟨heq, htr, hfl⟩ := optPtr_zero_cmp_sound hvp ho hr lb hb hlb
+    by_cases ho_eq : o == .eq <;> simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+      exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
+  · peel1 hchk => _ hr; cases hchk
+    rcases hb with ⟨rfl, _, hhi0, _⟩
+    obtain rfl : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+    obtain ⟨heq, htr, hfl⟩ := optHdr_zero_cmp_sound hvp ho hr la ha hla
+    by_cases ho_eq : o == .eq <;> simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+      exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
+  · peel1 hchk => _ hr; cases hchk
+    rcases ha with ⟨rfl, _, hhi0, _⟩
+    obtain rfl : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+    rw [hcomm b₁, hcomm b₂]
+    obtain ⟨heq, htr, hfl⟩ := optHdr_zero_cmp_sound hvp ho hr lb hb hlb
+    by_cases ho_eq : o == .eq <;> simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+      exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩
+  · peel1 hchk => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, rfl⟩; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inl ⟨_, rfl⟩)) (hopt_of hb (Or.inl ⟨_, rfl⟩)))
+  · peel1 hchk => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, rfl⟩; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inl ⟨_, rfl⟩)))
+      (hopt_of hb (Or.inr (Or.inl ⟨_, rfl⟩))))
+  · peel1 hchk => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, rfl⟩; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inl ⟨_, rfl⟩))
+      (hopt_of hb (Or.inr (Or.inl ⟨_, rfl⟩))))
+  · peel1 hchk => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, rfl⟩; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inl ⟨_, rfl⟩)))
+      (hopt_of hb (Or.inl ⟨_, rfl⟩)))
+  · peel1 hchk => r' hbd; peel1 hchk => _ hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, hreq⟩; subst hreq; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inl ⟨_, rfl⟩))
+      (hopt_of hb (Or.inr (Or.inr (Or.inl hbd)))))
+  · peel1 hchk => r hbd; peel1 hchk => _ hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, hreq⟩; subst hreq; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inr (Or.inl hbd))))
+      (hopt_of hb (Or.inl ⟨_, rfl⟩)))
+  · peel1 hchk => r' hbd; peel1 hchk => _ hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, hreq⟩; subst hreq; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inl ⟨_, rfl⟩)))
+      (hopt_of hb (Or.inr (Or.inr (Or.inl hbd)))))
+  · peel1 hchk => r hbd; peel1 hchk => _ hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    rcases hc with ⟨hr, hreq⟩; subst hreq; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inr (Or.inl hbd))))
+      (hopt_of hb (Or.inr (Or.inl ⟨_, rfl⟩))))
+  · peel1 hchk => r hbd; peel1 hchk => _ hr; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inr (Or.inl hbd))))
+      (hopt_of hb (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩)))))
+  · peel1 hchk => r hbd; peel1 hchk => _ hr; rcases hchk with ⟨rfl⟩
+    exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩))))
+      (hopt_of hb (Or.inr (Or.inr (Or.inl hbd)))))
+  · peel1 hchk => r₁ hp1; peel1 hchk => r₂ hp2; peel1 hchk => _ hcond
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+    rcases hcond with ⟨hr, rfl⟩; rcases hchk with ⟨rfl⟩
+    have ha2 := (ptrRegion?_sound hp1 ha).2
+    have hb2 := (ptrRegion?_sound hp2 hb).2
+    exact hnoRef (heqNe_of_iff ⟨fun h => by rw [ha2, hb2, h], fun h => by
+      rw [ha2, hb2] at h
+      simpa [BitVec.add_sub_cancel] using congrArg (· - ρ₁.delta ρ₂ r₁) h⟩)
 
 private theorem checkCmpBits_eq_nonScal (cfg : RelocCfg) (o : CmpOp)
     (la lb : Option Nat) (ka kb : RKind) (hns : ka.isScal = false ∨ kb.isScal = false) :

@@ -38,11 +38,6 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     LeanQbeTest.T.C0Test LeanQbeTest.T.PrintCTest LeanQbeTest.T.KissatC0Test \
     LeanQbeTest.T.XedSpecD0Test LeanQbeTest.T.XedDbD1Test
 fi
-timeout 120 lake env lean --run LeanQbeTest/T/C0Test.lean "$OUT"
-timeout 120 lake env lean --run LeanQbeTest/T/PrintCTest.lean "$OUT"
-timeout 120 lake env lean --run LeanQbeTest/T/KissatC0Test.lean "$OUT"
-
-# Emit PrintC C99 + .h for Kissat (25-fn verified solver) as well
 cat > "$OUT/emit_kissat_printc.lean" <<'EOF'
 import LeanQbe.T.Examples.Kissat.Solver
 import LeanQbe.T.PrintC
@@ -57,7 +52,29 @@ def main (args : List String) : IO UInt32 := do
   | .error e, _ => throw (IO.userError e)
   | _, .error e => throw (IO.userError e)
 EOF
-timeout 120 lake env lean --run "$OUT/emit_kissat_printc.lean" "$OUT"
+
+emit_cmds=(
+  "LeanQbeTest/T/C0Test.lean"
+  "LeanQbeTest/T/PrintCTest.lean"
+  "LeanQbeTest/T/KissatC0Test.lean"
+  "$OUT/emit_kissat_printc.lean"
+)
+emit_pids=()
+for i in "${!emit_cmds[@]}"; do
+  timeout 120 lake env lean --run "${emit_cmds[$i]}" "$OUT" >"$OUT/emit_${i}.log" 2>&1 &
+  emit_pids+=("$!")
+done
+emit_fail=0
+for i in "${!emit_pids[@]}"; do
+  rc=0
+  wait "${emit_pids[$i]}" || rc=$?
+  [ -s "$OUT/emit_${i}.log" ] && cat "$OUT/emit_${i}.log"
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL: emit step ${emit_cmds[$i]} exited with rc=$rc" >&2
+    emit_fail=1
+  fi
+done
+[ "$emit_fail" -eq 0 ] || exit 1
 
 # Populate deterministic seed corpora (XED 16 instruction vectors + C0/LRAT + Kissat CNFs)
 leanqbe_kissat_cases_tsv "$OUT/kissat_cases.h" > "$OUT/kissat_cases.tsv"
@@ -288,7 +305,17 @@ timeout 60 gcc -std=c99 -O2 -Wall -Wextra -Werror -Wpedantic $STRICT_SAN \
 ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/test_kissat_printc"
 
 echo "== 5. Intel XED v2026.08.23 D0/D1 Verification Suite =="
-timeout 120 lake env lean --run LeanQbeTest/T/XedSpecD0Test.lean
-timeout 180 lake env lean --run LeanQbeTest/T/XedDbD1Test.lean
+timeout 120 lake env lean --run LeanQbeTest/T/XedSpecD0Test.lean >"$OUT/xed_d0.log" 2>&1 &
+pid_xed_d0=$!
+timeout 180 lake env lean --run LeanQbeTest/T/XedDbD1Test.lean >"$OUT/xed_d1.log" 2>&1 &
+pid_xed_d1=$!
+rc_d0=0; wait "$pid_xed_d0" || rc_d0=$?
+rc_d1=0; wait "$pid_xed_d1" || rc_d1=$?
+[ -s "$OUT/xed_d0.log" ] && cat "$OUT/xed_d0.log"
+[ -s "$OUT/xed_d1.log" ] && cat "$OUT/xed_d1.log"
+if [ "$rc_d0" -ne 0 ] || [ "$rc_d1" -ne 0 ]; then
+  echo "FAIL: XED D0/D1 verification failed (rc_d0=$rc_d0, rc_d1=$rc_d1)" >&2
+  exit 1
+fi
 
 echo "== test/c0/run_fuzz_ubsan.sh: ALL PASSED =="

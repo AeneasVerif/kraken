@@ -59,18 +59,15 @@ private theorem vecMaxCap_toNat : (0x0FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = ve
 private theorem vecHalfCap_toNat : (0x07FFFFFFFFFFFFFF#64 : BitVec 64).toNat = vecHalfCap := by
   decide
 
-private theorem bv64_mul8_eq {k : BitVec 64} (_hk : 8 * k.toNat < 2 ^ 64) :
-    k * 8#64 = BitVec.ofNat 64 (8 * k.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mul_comm]
+private theorem bv64_mul8_eq {k : BitVec 64} (hk : 8 * k.toNat < 2 ^ 64) :
+    k * 8#64 = BitVec.ofNat 64 (8 * k.toNat) :=
+  BitVec.eq_of_toNat_eq (by rw [bv64_mul8_toNat_of_lt hk, bv64_ofNat_toNat_of_lt hk])
 
 private theorem bv64_mul8_ofNat_eq {k : Nat} (hk : 8 * k < 2 ^ 64) :
-    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) := by
-  have hk2 : k < 2 ^ 64 := by omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk2, Nat.mul_comm]
+    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [bv64_mul8_toNat_of_lt (by rw [bv64_ofNat_toNat_of_lt (by omega)]; exact hk),
+      bv64_ofNat_toNat_of_lt (by omega), bv64_ofNat_toNat_of_lt hk])
 
 /-- Pure geometric growth recursion matching `c0_vec_reserve`'s doubling loop. -/
 private def vecGrowLoop (cur need : Nat) : Nat :=
@@ -324,7 +321,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
            · unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
              exact sep_cast ‹_› (by ac_rfl))
   · by_cases hmax : vecMaxCap < initCap.toNat
-    · have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
+    · have hmv := vecMaxCap_toNat
       sym =>
         fsteps_nogrp
         all_goals ftactic =>
@@ -340,7 +337,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
       have hcap_le : initCap.toNat ≤ vecMaxCap := Nat.le_of_not_lt hmax
       have hfit8 : 8 * initCap.toNat < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
       have hmul8 : initCap * 8#64 = BitVec.ofNat 64 (8 * initCap.toNat) := bv64_mul8_eq hfit8
-      have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
+      have hmv := vecMaxCap_toNat
       sym =>
         fsteps_nogrp
         all_goals ftactic =>
@@ -480,8 +477,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
   have hcap_le_max : cap ≤ vecMaxCap := hmem.2.1
   have hlen_le_cap : xs.length ≤ cap := hmem.1
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
-  have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_264]
+  have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := bv64_ofNat_toNat_of_lt hcap_264
   have hm_hdr : (bytes v
       ({ data := buf, len := BitVec.ofNat 64 xs.length,
          cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
@@ -504,7 +500,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
            unfold Vec.At; exact sep_cast ‹_› (by ac_rfl))
   · have hlt : cap < needCap.toNat := Nat.lt_of_not_le hfit
     by_cases hmax : vecMaxCap < needCap.toNat
-    · have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
+    · have hmv := vecMaxCap_toNat
       sym =>
         fsteps_nogrp
         all_goals ftactic =>
@@ -514,8 +510,8 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
           | (refine Or.inl ⟨rfl, Or.inl hmax, ?_⟩
              unfold Vec.At; exact sep_cast ‹_› (by ac_rfl))
     · have hneed_le : needCap.toNat ≤ vecMaxCap := Nat.le_of_not_lt hmax
-      have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
-      have hhalf : @BitVec.toNat 64 0x07FFFFFFFFFFFFFF = vecHalfCap := by decide
+      have hmv := vecMaxCap_toNat
+      have hhalf := vecHalfCap_toNat
       let nc0 : Nat := if cap = 0 then 8 else cap
       have hnc0_pos : 0 < nc0 := by dsimp [nc0]; split <;> omega
       have hnc0_le : nc0 ≤ vecMaxCap := by
@@ -796,10 +792,9 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
   have hcap_le_max : cap ≤ vecMaxCap := hmem.2.1
   have hlen_264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le_max; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen_264]
-  have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_264]
+  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length :=
+    bv64_ofNat_toNat_of_lt hlen_264
+  have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := bv64_ofNat_toNat_of_lt hcap_264
   have hm_hdr : (bytes v
       ({ data := buf, len := BitVec.ofNat 64 xs.length,
          cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
@@ -881,7 +876,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                  exact sep_cast hm_hdr (by ac_rfl))
         · have hge : cap ≤ xs.length := Nat.le_of_not_lt hfull
           by_cases hmax : vecMaxCap ≤ xs.length
-          · have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
+          · have hmv := vecMaxCap_toNat
             sym =>
               fsteps_nogrp
               all_goals ftactic =>
@@ -895,7 +890,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
             have hneed_bv : (BitVec.ofNat 64 xs.length + 1).toNat = xs.length + 1 := by
               rw [BitVec.toNat_add, hlen_bv, show (1 : BitVec 64).toNat = 1 from rfl,
                 Nat.mod_eq_of_lt hneed_264]
-            have hmv : @BitVec.toNat 64 0x0FFFFFFFFFFFFFFF = vecMaxCap := by decide
+            have hmv := vecMaxCap_toNat
             sym =>
               fsteps_nogrp
               all_goals ftactic =>
@@ -940,8 +935,7 @@ theorem c0_vec_pop_wp (Γ : Env) :
   have hcap_le : cap ≤ vecMaxCap := hwf.2.1
   have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
   have hcap_264 : cap < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h264]
+  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
   by_cases hne : xs = []
   · subst hne
     unfold Vec.At at hm
@@ -1003,8 +997,7 @@ theorem c0_vec_get_wp (Γ : Env) :
   have hlen_le : xs.length ≤ cap := hwf.1
   have hcap_le : cap ≤ vecMaxCap := hwf.2.1
   have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h264]
+  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
   by_cases hlt : idx.toNat < xs.length
   · have hb : buf ≠ 0#64 := fun hb0 => by
       have hbuf_eq := hwf.2.2; rw [ite_eq_left hb0] at hbuf_eq
@@ -1043,8 +1036,7 @@ theorem c0_vec_set_wp (Γ : Env) :
   have hlen_le : xs.length ≤ cap := hwf.1
   have hcap_le : cap ≤ vecMaxCap := hwf.2.1
   have h264 : xs.length < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
-  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h264]
+  have hlen_bv : (BitVec.ofNat 64 xs.length).toNat = xs.length := bv64_ofNat_toNat_of_lt h264
   by_cases hlt : idx.toNat < xs.length
   · have hb : buf ≠ 0#64 := fun hb0 => by
       have hbuf_eq := hwf.2.2; rw [ite_eq_left hb0] at hbuf_eq

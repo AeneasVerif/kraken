@@ -43,23 +43,10 @@ private theorem emitMemAccess_callsOk (allowed : List SigEntry) (exits : List Sy
     (hk : ∀ p cb, (k p cb).callsOk allowed exits) :
     (emitMemAccess ctx vc mb ml0 f idx orig stkAfter checked rest arg bytes isLoad k).callsOk
       allowed exits := by
-  cases idx with
-  | imm c =>
-    simp only [emitMemAccess]; split
-    · exact emitMemAddrUnchecked_callsOk allowed exits mb (.imm c) arg _ fun p => hk p _
-    · exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f (.imm c) arg _ _
-        fun p => hk p _
-  | var v =>
-    cases orig with
-    | none =>
-      simp only [emitMemAccess]
-      exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f (.var v) arg _ _
-        fun p => hk p _
-    | some _ =>
-      simp only [emitMemAccess]; split
-      · exact emitMemAddrUnchecked_callsOk allowed exits mb (.var v) arg _ fun p => hk p _
-      · exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f (.var v) arg _ _
-          fun p => hk p _
+  cases idx <;> (try cases orig) <;> simp only [emitMemAccess] <;> (try split)
+  all_goals first
+    | exact emitMemAddrUnchecked_callsOk allowed exits mb _ arg _ fun p => hk p _
+    | exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f _ arg _ _ fun p => hk p _
 
 mutual
 /-- Check that all `.call` targets inside `i` satisfy predicate `p`. -/

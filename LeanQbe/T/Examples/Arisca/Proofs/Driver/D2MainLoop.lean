@@ -9,18 +9,11 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cneg
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import Kraken.Separation
 
 /-!
 # Top-Level `n_main` Loop of `ar_check_main` (`Arisca.Proofs.Driver.D2MainLoop`)
@@ -30,22 +23,24 @@ WP proof for the `n_main` replay/flip loop and final `pos == nw` / `tn == 0` che
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 600000
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
@@ -300,8 +295,8 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
       exact sep_cast hmR' (by ac_rfl))
   cases hokR_v : okR
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    ar_hstraight
-    exact main_fail_collapse hb htLen hs1_eq lfl hdLenR hsR_s1 hixSwR hmR_ar hFail
+    exact FC.Head.head_wp_ret rfl
+      (main_fail_collapse hb htLen hs1_eq lfl hdLenR hsR_s1 hixSwR hmR_ar hFail)
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain hR_cases := hokR hokR_v
     dsimp only [Arg.val] at hR_cases
@@ -346,30 +341,36 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           (hR_cases.imp id (fun ⟨h1, h2, h3, h4, _, h5⟩ => ⟨h1, h2, h3, h4, h5⟩))
           hmR_ar hFail hkJ)
       (fun Js hJs => by
-        ar_hsteps_nogrp
-        · refine hJs _ mR ⟨?_, rfl⟩
-          have hc' : flL.getD v.toNat 0#8 ≠ 0#8 := by
-            intro h
-            apply hc
-            simp only [getD_eq_getElem flL 0#8 hv_in] at h
-            rw [h]; rfl
-          try rw [show (2 : BitVec 32) = 2#32 from rfl]
-          simp only [hc', ↓reduceIte, ne_eq, not_false_eq_true]
-          rw [BitVec.toNat_add, BitVec.toNat_mul,
-            Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega),
-            Nat.mod_eq_of_lt (by rw [BitVec.toNat_ofNat]; omega)]
-          rfl
-        · refine hJs _ mR ⟨?_, rfl⟩
-          have hc' : ¬ (flL.getD v.toNat 0#8 ≠ 0#8) := by
-            intro h; apply h
-            simp only [getD_eq_getElem flL 0#8 hv_in]
-            have h' := congrArg BitVec.toNat hc
-            simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h'
-            exact BitVec.eq_of_toNat_eq (by simpa [hsw_v] using h')
-          try rw [show (2 : BitVec 32) = 2#32 from rfl]
-          simp only [hc', ↓reduceIte]
-          rw [BitVec.toNat_mul, Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
-          rfl)
+        generalize hRf : (array (t := i32) sR.rule_off t.ruleOff ⋆
+          array (t := i32) sR.rule_n t.ruleN ⋆ rsMem sR dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
+          rMem sR rmR rlR rhR rm2R rl2R rh2R rpoolR ⋆ array (t := i32) sR.ix ixR ⋆
+          array (t := i32) sR.ix2 ix2R ⋆ Rbr) = Rf
+        have hmR_fl : (arCtxMem cx sR ⋆ array (t := i8) sR.flipped flL ⋆ Rf) mR := by
+          rw [← hRf]; dsimp only [Arg.val] at hmR; exact sep_cast hmR (by ac_rfl)
+        clear hmR hmR_ar hRf
+        have hv_fl64 : (BitVec.setWidth 64 v).toNat < flL.length := by rw [hsw_v]; exact hv_in
+        sym =>
+          fsteps
+          · ftactic =>
+              refine ⟨?_, rfl⟩
+              have hc' : flL.getD v.toNat 0#8 ≠ 0#8 := by
+                simp only [List.getD_eq_getElem?_getD, hsw_v,
+                  List.getElem?_eq_getElem hv_in] at *
+                c0_grind
+              simp only [hc', ↓reduceIte, not_false_eq_true]
+              rw [BitVec.toNat_add, BitVec.toNat_mul,
+                Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega),
+                Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
+              rfl
+          · ftactic =>
+              refine ⟨?_, rfl⟩
+              have hc' : ¬ (flL.getD v.toNat 0#8 ≠ 0#8) := by
+                simp only [List.getD_eq_getElem?_getD, hsw_v,
+                  List.getElem?_eq_getElem hv_in] at *
+                c0_grind
+              simp only [hc', ↓reduceIte]
+              rw [BitVec.toNat_mul, Nat.mod_eq_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
+              rfl)
 
 private theorem main_loop_exit_ok {cx : Val i64} {Q : Post [.bool]}
     {s0 s1 sL : ArCtxState} {rsN : BitVec 32} {rsPtop : BitVec 64}
@@ -411,20 +412,12 @@ private theorem main_loop_exit_ok {cx : Val i64} {Q : Post [.bool]}
     ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, htLen.2.2.2.2.1,
      htLen.2.2.2.2.2.1, lfl ▸ htLen.2.2.2.2.2.2.1,
      htLen.2.2.2.2.2.2.2⟩
-  have hdGeomL : DynGeom sL top0 s0.qcap.toNat :=
-    DynGeom.preserve hb.dgeom (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) hixSw (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-      (by rw [hsL, hs1_eq])
-  have htGeomL := tgeom_rw (s := sL) hb.tgeom (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-    (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-    (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-    (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-    (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
+  have hdGeomL : DynGeom sL top0 s0.qcap.toNat := by
+    refine DynGeom.preserve hb.dgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hixSw
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> rw [hsL, hs1_eq]
+  have htGeomL := by
+    refine tgeom_rw (s := sL) hb.tgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
+      rw [hsL, hs1_eq]
   have hcol := collapse_dyn_and_tables (t := { t with flippedArr := flL })
     hb htLenL hdL hdGeomL (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
     (by rw [show sL.top = s0.top by rw [hsL, hs1_eq],
@@ -549,313 +542,312 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
       ⟨hi_le, _, sL, flL, dL, lfl, hdL, hrsm_eq, hrsl_eq, hrsh_eq, hrsp_eq,
        hsL, hixSw, hpcL, htcL, htnL, hptL, hposL, hSlL, hSortL, hSigL, hTotL, hEvL, hmL⟩
     have hnm_eq : sL.n_main = s0.n_main := by rw [hsL, hs1_eq]
-    ar_hstraight
-    ar_hstep
-    · have hi_lt : i.toNat < s0.n_main.toNat := by rw [← hnm_eq]; exact hc
-      have hip1 := bv32_add1_lt hi_lt
-      let tL : CmTabArrs := { t with flippedArr := flL }
-      have hmL_nw : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆
-          (cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R)) mL := by
-        rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact sep_cast hmL (by ac_rfl)
-      ar_hsteps_nogrp
-      dsimp only [Arg.val]; apply wp_call_of_spec
-      refine hNW _ _ _ _ ⟨sL, artBytes, cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R,
-        by rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact hb.art_fit,
-        by rw [show sL.nw = s0.nw by rw [hsL, hs1_eq]]; exact hnw4, hmL_nw,
-        fun ok1 op s1' m1' hif1 hm1' => ?_⟩
-      cases hok1 : ok1
-      · rw [hok1] at hif1; dsimp only
-        refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        ar_hstraight
-        have hs1'_eq : s1' = sL := by
-          by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
-          · cases hif1.1
-          · exact hif1.2.2
-        have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
-            cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
-          rw [show sL.art = s0.art by rw [hsL, hs1_eq], ← hs1'_eq] at hm1'
-          exact sep_cast hm1' (by ac_rfl)
-        exact main_fail_collapse hb htLen hs1_eq lfl hdL (by rw [hs1'_eq, hsL])
-          (by rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
-              exact hixSw) hm1_ar hFail
-      · rw [hok1] at hif1; dsimp only
-        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-        have hpos_lt : sL.pos.toNat < sL.nw.toNat := by
-          by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
-          · exact hlt
-          · cases hif1.1
-        simp only [hpos_lt, ↓reduceIte] at hif1
-        rcases hif1 with ⟨_, _, hs1'_eq⟩
-        have hs1'_pos : s1'.pos.toNat ≤ s0.nw.toNat := by
-          have := s0.nw.isLt; rw [show sL.nw = s0.nw by rw [hsL, hs1_eq]] at hpos_lt
-          rw [hs1'_eq, BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]; omega
-        have hs1'_s1 : s1' = { s1 with
-            pos := s1'.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
-            tc := s1'.tc, tn := s1'.tn, pc := s1'.pc, ptop := s1'.ptop, qn := s1'.qn,
-            ix := s1'.ix, ix2 := s1'.ix2, cur_rm := s1'.cur_rm, cur_rl := s1'.cur_rl,
-            cur_rh := s1'.cur_rh, cur_rp := s1'.cur_rp, cur_nr := s1'.cur_nr } := by
-          rw [hs1'_eq, hsL]
-        have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
-            cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
-          rw [show sL.art = s0.art by rw [hsL, hs1_eq]] at hm1'
-          rw [s1'_ar_eq (by rw [hs1'_eq])]; exact sep_cast hm1' (by ac_rfl)
-        have hixSw1' : (s1'.ix = s0.ix ∧ s1'.ix2 = s0.ix2) ∨
-            (s1'.ix = s0.ix2 ∧ s1'.ix2 = s0.ix) := by
-          rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
-          exact hixSw
-        ar_hstraight
-        ar_hstep
-        · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
-        · let v := op >>> 1#32
-          have hv_lt : v.toNat < s0.n_nets.toNat := by
-            have h1 : (op >>> 1#32).toNat < s1'.n_nets.toNat := by
-              simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using hc
-            have h2 : s1'.n_nets = s0.n_nets := by rw [hs1'_s1, hs1_eq]
-            rw [← h2]
-            exact h1
-          have hv_rn : (BitVec.setWidth 64 v).toNat < t.ruleN.length := by
-            rw [bv64_sw_toNat]; have := htLen.2.2.2.2.1; omega
-          have hv_fl : (BitVec.setWidth 64 v).toNat < flL.length := by
-            rw [bv64_sw_toNat, lfl]; have := htLen.2.2.2.2.2.2.1; omega
-          have h2v1_lt : 2 * v.toNat + 1 < 2 ^ 32 := by have := hb.nnets_bd; omega
-          have hRep1' := main_rulesRep_step hs2_eq hs1'_s1 hrsm_eq hrsl_eq hrsh_eq hrsp_eq hRep
-          have hs1'_L : s1'.pc = sL.pc ∧ s1'.tc = sL.tc ∧ s1'.tn = sL.tn ∧
-              s1'.ptop = sL.ptop := by simp [hs1'_eq]
-          ar_hstep
-          ar_hstraight
-          ar_hstep
-          · -- Even (`APPLY`) branch (`(op & 1) == 0`)
-            let Rbr : Mem 64 → Prop :=
-              aigArraysMem s1' tL.aig tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
-              u32PadTail s1'.rule_off tL.ruleOff.length ⋆
-              u32PadTail s1'.rule_n tL.ruleN.length ⋆
-              arrayPad i32 s1'.partner tL.partnerArr ⋆
-              u8PadTail s1'.flipped tL.flippedArr.length ⋆
-              arrayPad i32 s1'.in_net tL.inNetArr ⋆ arrayPad i32 s1'.out_ref tL.outRefArr ⋆
-              gateScratchMem s1' tL.stkN tL.stkP tL.memoN tL.memoV tL.dense tL.gsy
-                tL.gcl tL.gch ⋆
-              region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
-              tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
-                dL.pool0 dL.pool1 ⋆
-              arrayPad i32 s1'.qm dL.qm ⋆ array64 s1'.qs dL.qs ⋆ array64 s1'.ql dL.ql ⋆
-              array64 s1'.qh dL.qh ⋆ u32PadTail s1'.ix dL.ix.length ⋆
-              u32PadTail s1'.ix2 dL.ix2.length ⋆ arrayPad i32 s1'.bx dL.bx ⋆
-              arrayPad i32 s1'.vq_off dL.vqOff ⋆ arrayPad i32 s1'.vq dL.vq ⋆
-              arrayPad i8 s1'.vq_skip dL.vqSkip ⋆
-              region (s1'.w + s1'.top) (s1'.wlen.toNat - s1'.top.toNat) ⋆
-              bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R
-            have hm_br : (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_off t.ruleOff ⋆
-                array (t := i32) s1'.rule_n t.ruleN ⋆ array (t := i8) s1'.flipped flL ⋆
-                rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
-                rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
-                array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆ Rbr) m1' := by
-              rw [arena_unpack_buildR] at hm1_ar
-              exact sep_cast hm1_ar (by dsimp only [Rbr]; ac_rfl)
-            ar_hstraight
-            ar_hstep
-            · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
-            · have hv_ne : t.ruleN.getD v.toNat 0#32 ≠ cNone32 := by
-                rw [getD_eq_getElem t.ruleN 0#32 (by have := htLen.2.2.2.2.1; omega)]
-                have h1 : t.ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn ≠ 0xFFFFFFFF#32 := ‹_›
-                simpa only [bv64_sw_toNat, cNone32] using h1
-              dsimp only [Arg.val]
-              refine main_even_buildR_call Γ hBuildR hApply hb htLen hdL lfl
-                hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
-                (by rw [hs1'_L.1]; exact hpcL) (by rw [hs1'_L.2.1]; exact htcL)
-                (by rw [hs1'_L.2.2.1]; exact htnL) (by rw [hs1'_L.2.2.2]; exact hptL)
-                hs1'_pos hv_lt (by rw [hs2_eq, hs1_eq]) hv_ne hv_fl h2v1_lt
-                hSortRs hOkRs hTotRs hSyRs hRep hRep1'
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hSlL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSortL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSigL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hTotL)
-                (fun ρ => by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hEvL ρ)
-                rfl hm_br hFail ?_
-              intro sB dB mB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB hpcB htcB htnB hptB
-                hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
-              ar_hstraight
-              exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB (by omega)
-                ⟨by omega, by rw [hip1], sB, flL, dB, lfl, hdB,
-                  hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
-                  by rw [hposB]; exact hs1'_pos, hSlB, hSortB, hSigB, hTotB, hEvB, hmB_ar⟩
-          · -- Odd (`FLIP`) branch (`(op & 1) != 0`)
-            have hrm_l16 : 16 ≤ dL.rm.length := by rw [CmDynArrs.len_rm hdL]; exact hb.cap_lo
-            have hrl_l16 : 16 ≤ dL.rl.length := by rw [CmDynArrs.len_rl hdL]; exact hb.cap_lo
-            have hrh_l16 : 16 ≤ dL.rh.length := by rw [CmDynArrs.len_rh hdL]; exact hb.cap_lo
-            have hrp_l192 : 192 ≤ dL.rpool.length := by
-              rw [CmDynArrs.len_rpool hdL]; have := hb.cap_lo; omega
-            let Rflip0 : Mem 64 → Prop :=
-              aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
-              arrayPad i32 s1'.rule_off t.ruleOff ⋆ arrayPad i32 s1'.rule_n t.ruleN ⋆
-              u32PadTail s1'.partner t.partnerArr.length ⋆ u8PadTail s1'.flipped flL.length ⋆
-              arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆
-              gateScratchMem s1' t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
-              region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
-              rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
-              u32PadTail s1'.rm dL.rm.length ⋆
-              arrayPad i32 s1'.rm2 dL.rm2 ⋆ array64 s1'.rl2 dL.rl2 ⋆ array64 s1'.rh2 dL.rh2 ⋆
-              u32PadTail s1'.rpool dL.rpool.length ⋆
-              region (s1'.w + s1'.top) (s1'.wlen.toNat - s1'.top.toNat)
-            have hm_fl0 : (arCtxMem cx s1' ⋆ array (t := i8) s1'.flipped flL ⋆
-                array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
-                array64 s1'.rh dL.rh ⋆ array (t := i32) s1'.rpool dL.rpool ⋆
-                array (t := i32) s1'.partner t.partnerArr ⋆
-                tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
-                  dL.pool0 dL.pool1 ⋆
-                qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx dL.vqOff dL.vq dL.vqSkip ⋆
-                Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) m1' := by
-              rw [arena_unpack_apply] at hm1_ar
-              dsimp only [rMem] at hm1_ar
-              rw [arrayPad_u8_unfold s1'.flipped flL,
-                arrayPad_u32_unfold s1'.rm dL.rm,
-                arrayPad_u32_unfold s1'.rpool dL.rpool] at hm1_ar
-              exact sep_cast hm1_ar (by dsimp only [Rflip0]; ac_rfl)
-            ar_hstraight
-            ar_hstep
-            · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
-            · let Rbase : Mem 64 → Prop :=
-                array (t := i8) s1'.flipped flL ⋆ array (t := i32) s1'.partner t.partnerArr ⋆
-                tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
-                  dL.pool0 dL.pool1 ⋆
-                qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx dL.vqOff dL.vq dL.vqSkip ⋆
-                Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R
-              ar_hsteps_nogrp
-              refine wp_store_arr32_abs (base := s1'.rpool) (xs := dL.rpool) (idx := 0#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
-                  array64 s1'.rh dL.rh ⋆ Rbase)
-                rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
-                (sep_cast ‹_› (by dsimp only [Rbase]; ac_rfl)) fun _ _ => ?_
-              ar_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
-                (xs := dL.rpool.set 0 0#32) (idx := 1#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
-                  array64 s1'.rh dL.rh ⋆ Rbase)
-                rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
-                ‹_› fun _ _ => ?_
-              ar_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
-                (xs := (dL.rpool.set 0 0#32).set 1 1#32) (idx := 2#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
-                  array64 s1'.rh dL.rh ⋆ Rbase)
-                rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
-                ‹_› fun _ hm_rp2 => ?_
-              ar_hstraight
-              let rpF := ((dL.rpool.set 0 0#32).set 1 1#32).set 2 (2#32 * v + 1#32)
-              refine wp_store_arr32_abs (base := s1'.rm) (xs := dL.rm) (idx := 0#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
-                  array64 s1'.rl dL.rl ⋆ array64 s1'.rh dL.rh ⋆ Rbase)
-                rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
-                (by rw [show ((2#64 : BitVec 64).toNat) = 2 from rfl] at hm_rp2
-                    dsimp only [Arg.val, v, rpF] at hm_rp2 ⊢
-                    rw [show (2 : BitVec 32) = 2#32 from rfl] at hm_rp2
-                    exact sep_cast hm_rp2 (by ac_rfl)) fun _ _ => ?_
-              ar_hstraight; refine wp_store_arr64_abs (base := s1'.rl) (xs := dL.rl) (idx := 0#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
-                  array (t := i32) s1'.rm (dL.rm.set 0 0#32) ⋆ array64 s1'.rh dL.rh ⋆ Rbase)
-                rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
-                (sep_cast ‹_› (by ac_rfl)) fun _ _ => ?_
-              ar_hstraight
-              let rlF0 := dL.rl.set 0 (1#64 &&& s1'.mlo)
-              refine wp_store_arr64_abs (base := s1'.rh) (xs := dL.rh) (idx := 0#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
-                  array (t := i32) s1'.rm (dL.rm.set 0 0#32) ⋆ array64 s1'.rl rlF0 ⋆ Rbase)
-                rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
-                (sep_cast ‹_› (by dsimp only [rlF0]; ac_rfl)) fun _ _ => ?_
-              ar_hstraight
-              let rhF0 := dL.rh.set 0 0#64
-              refine wp_store_arr32_abs (base := s1'.rm) (xs := dL.rm.set 0 0#32) (idx := 1#64)
-                (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
-                  array64 s1'.rl rlF0 ⋆ array64 s1'.rh rhF0 ⋆ Rbase)
-                rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
-                (sep_cast ‹_› (by dsimp only [rhF0]; ac_rfl)) fun _ hm_rm1 => ?_
-              ar_hstraight
-              let rmF := (dL.rm.set 0 0#32).set 1 1#32
-              let Rcneg : Mem 64 → Prop := array (t := i32) s1'.rm rmF ⋆
-                array64 s1'.rl rlF0 ⋆ array64 s1'.rh rhF0 ⋆
-                array (t := i32) s1'.rpool rpF ⋆ Rbase
-              apply wp_call_of_spec
-              refine hCneg _ _ _ _ ⟨s1', Rcneg,
-                by rw [show s1'.modW = s0.modW by
-                         simp only [ArCtxState.modW,
-                           show s1'.spec = s0.spec by rw [hs1'_s1, hs1_eq],
-                           show s1'.n_out = s0.n_out by rw [hs1'_s1, hs1_eq]],
-                       show s1'.mlo = s0.mlo by rw [hs1'_s1, hs1_eq],
-                       show s1'.mhi = s0.mhi by rw [hs1'_s1, hs1_eq]]; exact hb.masks,
-                sep_cast ‹_› (by dsimp only [Rbase, Rcneg, rmF]; ac_rfl), fun nl nh hcneg => ?_⟩
-              ar_hsteps_nogrp
-              let RcnegTail : Mem 64 → Prop :=
-                array (t := i32) s1'.rm rmF ⋆ array (t := i32) s1'.rpool rpF ⋆ Rbase
-              refine wp_store_arr64_abs (base := s1'.rl) (xs := rlF0) (idx := 1#64)
-                (R := arCtxMem cx s1' ⋆ array64 s1'.rh rhF0 ⋆ RcnegTail)
-                rfl rfl (by simp only [rlF0, List.length_set, BitVec.toNat_ofNat]; omega)
-                (by rw [show ((1#64 : BitVec 64).toNat) = 1 from rfl] at hm_rm1
-                    dsimp only [Arg.val] at hm_rm1
-                    exact sep_cast hm_rm1 (by dsimp only [Rbase, RcnegTail, rmF]; ac_rfl))
-                fun _ _ => ?_
-              ar_hstraight
-              refine wp_store_arr64_abs (base := s1'.rh) (xs := rhF0) (idx := 1#64)
-                (R := arCtxMem cx s1' ⋆ array64 s1'.rl (rlF0.set 1 nl) ⋆ RcnegTail)
-                rfl rfl (by simp only [rhF0, List.length_set, BitVec.toNat_ofNat]; omega)
-                (sep_cast ‹_› (by ac_rfl)) fun _ hm_rh1 => ?_
-              ar_hsteps_nogrp
-              dsimp only [Arg.val]
-              refine main_odd_flip_apply Γ hApply hb htLen hdL lfl
-                hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
-                (by rw [hs1'_L.1]; exact hpcL) (by rw [hs1'_L.2.1]; exact htcL)
-                (by rw [hs1'_L.2.2.1]; exact htnL) (by rw [hs1'_L.2.2.2]; exact hptL)
-                hs1'_pos hv_fl h2v1_lt hcneg rfl hRep
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hSlL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSortL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSigL)
-                (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hTotL)
-                (fun ρ => by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hEvL ρ)
-                (by
-                  have hm_end : (arCtxMem cx _ ⋆ _) _ := ‹_›
-                  rw [show ((1#64 : BitVec 64).toNat) = 1 from rfl] at hm_end
-                  dsimp only
-                  dsimp only [Arg.val, RcnegTail, Rbase, Rflip0, rmF, rlF0, rhF0, rpF,
-                    v, tMem, qMem] at hm_end ⊢
-                  have hsh_rl : op >>> (1#32 : BitVec 32) = op >>> (1 : Nat) := by
-                    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight]
-                  try rw [hsh_rl] at hm_end; try rw [hsh_rl]
-                  try rw [show (2 : BitVec 32) = 2#32 from rfl] at hm_end
-                  try rw [show (2 : BitVec 32) = 2#32 from rfl]
-                  try rw [show (1#32 + 2#32 * (op >>> (1 : Nat)) : BitVec 32) =
-                    2#32 * (op >>> (1 : Nat)) + 1#32 from BitVec.add_comm _ _] at hm_end
-                  try rw [show (1#32 + 2#32 * (op >>> (1 : Nat)) : BitVec 32) =
-                    2#32 * (op >>> (1 : Nat)) + 1#32 from BitVec.add_comm _ _]
-                  try rw [show (s1'.mlo &&& 1#64) = (1#64 &&& s1'.mlo) from BitVec.and_comm _ _]
-                    at hm_end
-                  try rw [show (s1'.mlo &&& 1#64) = (1#64 &&& s1'.mlo) from BitVec.and_comm _ _]
-                  try rw [show s1'.top + s1'.w = s1'.w + s1'.top from BitVec.add_comm _ _]
-                    at hm_end
-                  try rw [show s1'.top + s1'.w = s1'.w + s1'.top from BitVec.add_comm _ _]
-                  exact sep_cast hm_end (by ac_rfl))
-                hFail ?_
-              intro sB flB dB mB lflB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB
-                hpcB htcB htnB hptB hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
-              ar_hstraight
-              exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB (by omega)
-                ⟨by omega, by rw [hip1], sB, flB, dB, lflB, hdB,
-                  hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
-                  by rw [hposB]; exact hs1'_pos, hSlB, hSortB, hSigB, hTotB, hEvB, hmB_ar⟩
-    · have hc1 := hc
-      ar_hstraight
-      refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun _ => ?_)
-      · ar_hstraight
-        exact main_fail_collapse hb htLen hs1_eq lfl hdL hsL hixSw hmL hFail
-      · ar_hstraight
-        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc_tn => ?_)
-        · ar_hstraight
+    sym =>
+      fsteps
+      · ftactic =>
+          have hi_lt : i.toNat < s0.n_main.toNat := by c0_grind
+          have hip1 := bv32_add1_lt hi_lt
+          let tL : CmTabArrs := { t with flippedArr := flL }
+          have hmL_nw : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆
+              (cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R)) mL := by
+            rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact sep_cast hmL (by ac_rfl)
+          dsimp only [Arg.val]; apply wp_call_of_spec
+          refine hNW _ _ _ _ ⟨sL, artBytes, cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R,
+            by rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact hb.art_fit,
+            by rw [show sL.nw = s0.nw by rw [hsL, hs1_eq]]; exact hnw4, hmL_nw,
+            fun ok1 op s1' m1' hif1 hm1' => ?_⟩
+          cases hok1 : ok1
+          · rw [hok1] at hif1; dsimp only
+            refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+            have hs1'_eq : s1' = sL := by
+              by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
+              · cases hif1.1
+              · exact hif1.2.2
+            have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
+                cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
+              rw [show sL.art = s0.art by rw [hsL, hs1_eq], ← hs1'_eq] at hm1'
+              exact sep_cast hm1' (by ac_rfl)
+            exact FC.Head.head_wp_ret rfl (main_fail_collapse hb htLen hs1_eq lfl hdL
+              (by rw [hs1'_eq, hsL])
+              (by rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
+                  exact hixSw) hm1_ar hFail)
+          · rw [hok1] at hif1; dsimp only
+            refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+            have hpos_lt : sL.pos.toNat < sL.nw.toNat := by
+              by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
+              · exact hlt
+              · cases hif1.1
+            simp only [hpos_lt, ↓reduceIte] at hif1
+            rcases hif1 with ⟨_, _, hs1'_eq⟩
+            have hs1'_pos : s1'.pos.toNat ≤ s0.nw.toNat := by
+              have := s0.nw.isLt; rw [show sL.nw = s0.nw by rw [hsL, hs1_eq]] at hpos_lt
+              rw [hs1'_eq, BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                Nat.mod_eq_of_lt (by omega)]; omega
+            have hs1'_s1 : s1' = { s1 with
+                pos := s1'.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
+                tc := s1'.tc, tn := s1'.tn, pc := s1'.pc, ptop := s1'.ptop, qn := s1'.qn,
+                ix := s1'.ix, ix2 := s1'.ix2, cur_rm := s1'.cur_rm, cur_rl := s1'.cur_rl,
+                cur_rh := s1'.cur_rh, cur_rp := s1'.cur_rp, cur_nr := s1'.cur_nr } := by
+              rw [hs1'_eq, hsL]
+            have hm1_ar : (arCtxMem cx s1' ⋆ bytes s0.art artBytes ⋆
+                cmArenaMem s1' s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R) m1' := by
+              rw [show sL.art = s0.art by rw [hsL, hs1_eq]] at hm1'
+              rw [s1'_ar_eq (by rw [hs1'_eq])]; exact sep_cast hm1' (by ac_rfl)
+            clear hm1'
+            have hixSw1' : (s1'.ix = s0.ix ∧ s1'.ix2 = s0.ix2) ∨
+                (s1'.ix = s0.ix2 ∧ s1'.ix2 = s0.ix) := by
+              rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
+              exact hixSw
+            sym =>
+              fsteps
+              · ftactic =>
+                  exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
+              · -- Even (`APPLY`) branch (`(op & 1) == 0`), paused at `cx->rule_n[v]`
+                ftactic =>
+                  let v := op >>> 1#32
+                  have hv_lt : v.toNat < s0.n_nets.toNat := by
+                    have hnn1' : s1'.n_nets = s0.n_nets := by rw [hs1'_s1, hs1_eq]
+                    dsimp only [v]; c0_grind
+                  have hv_rn : (BitVec.setWidth 64 v).toNat < t.ruleN.length := by
+                    rw [bv64_sw_toNat]; have := htLen.2.2.2.2.1; omega
+                  have hv_fl : (BitVec.setWidth 64 v).toNat < flL.length := by
+                    rw [bv64_sw_toNat, lfl]; have := htLen.2.2.2.2.2.2.1; omega
+                  have h2v1_lt : 2 * v.toNat + 1 < 2 ^ 32 := by have := hb.nnets_bd; omega
+                  have hRep1' :=
+                    main_rulesRep_step hs2_eq hs1'_s1 hrsm_eq hrsl_eq hrsh_eq hrsp_eq hRep
+                  have hs1'_L : s1'.pc = sL.pc ∧ s1'.tc = sL.tc ∧ s1'.tn = sL.tn ∧
+                      s1'.ptop = sL.ptop := by simp [hs1'_eq]
+                  let Rbr : Mem 64 → Prop :=
+                    aigArraysMem s1' tL.aig tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
+                    u32PadTail s1'.rule_off tL.ruleOff.length ⋆
+                    u32PadTail s1'.rule_n tL.ruleN.length ⋆
+                    arrayPad i32 s1'.partner tL.partnerArr ⋆
+                    u8PadTail s1'.flipped tL.flippedArr.length ⋆
+                    arrayPad i32 s1'.in_net tL.inNetArr ⋆ arrayPad i32 s1'.out_ref tL.outRefArr ⋆
+                    gateScratchMem s1' tL.stkN tL.stkP tL.memoN tL.memoV tL.dense tL.gsy
+                      tL.gcl tL.gch ⋆
+                    region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
+                    tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
+                      dL.pool0 dL.pool1 ⋆
+                    arrayPad i32 s1'.qm dL.qm ⋆ array64 s1'.qs dL.qs ⋆ array64 s1'.ql dL.ql ⋆
+                    array64 s1'.qh dL.qh ⋆ u32PadTail s1'.ix dL.ix.length ⋆
+                    u32PadTail s1'.ix2 dL.ix2.length ⋆ arrayPad i32 s1'.bx dL.bx ⋆
+                    arrayPad i32 s1'.vq_off dL.vqOff ⋆ arrayPad i32 s1'.vq dL.vq ⋆
+                    arrayPad i8 s1'.vq_skip dL.vqSkip ⋆
+                    region (s1'.w + s1'.top) (s1'.wlen.toNat - s1'.top.toNat) ⋆
+                    bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R
+                  have hFail1' : Q (false, ⟨⟩) m1' :=
+                    main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
+                  have hm_br0 : (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_off t.ruleOff ⋆
+                      array (t := i32) s1'.rule_n t.ruleN ⋆ array (t := i8) s1'.flipped flL ⋆
+                      rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
+                      rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
+                      array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆
+                      Rbr) m1' := by
+                    rw [arena_unpack_buildR] at hm1_ar
+                    exact sep_cast hm1_ar (by dsimp only [Rbr]; ac_rfl)
+                  clear hm1_ar
+                  generalize hRrn : (array (t := i32) s1'.rule_off t.ruleOff ⋆
+                    array (t := i8) s1'.flipped flL ⋆
+                    rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
+                    rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
+                    array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆
+                    Rbr) = Rrn
+                  have h_eq_br :
+                      (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_off t.ruleOff ⋆
+                        array (t := i32) s1'.rule_n t.ruleN ⋆ array (t := i8) s1'.flipped flL ⋆
+                        rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
+                        rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
+                        array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆ Rbr) =
+                      (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) := by
+                    rw [← hRrn]; ac_rfl
+                  have hm_rn :
+                      (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) m1' :=
+                    h_eq_br ▸ hm_br0
+                  clear hm_br0 hRrn
+                  have hv_rn_raw : (BitVec.setWidth 64 (op >>> 1#32)).toNat < t.ruleN.length :=
+                    hv_rn
+                  sym =>
+                    fsteps
+                    · ftactic => exact hFail1'
+                    · ftactic =>
+                        have hm_br := h_eq_br.symm ▸ hm_rn
+                        have hv_ne : t.ruleN.getD v.toNat 0#32 ≠ cNone32 := by
+                          have hv_in_rn : v.toNat < t.ruleN.length := by
+                            have := htLen.2.2.2.2.1; omega
+                          dsimp only [v, cNone32] at *
+                          simp only [List.getD_eq_getElem?_getD, bv64_sw_toNat,
+                            List.getElem?_eq_getElem hv_in_rn] at *
+                          c0_grind
+                        dsimp only [Arg.val]
+                        refine main_even_buildR_call Γ hBuildR hApply hb htLen hdL lfl
+                          hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
+                          (by rw [hs1'_L.1]; exact hpcL) (by rw [hs1'_L.2.1]; exact htcL)
+                          (by rw [hs1'_L.2.2.1]; exact htnL) (by rw [hs1'_L.2.2.2]; exact hptL)
+                          hs1'_pos hv_lt (by rw [hs2_eq, hs1_eq]) hv_ne hv_fl h2v1_lt
+                          hSortRs hOkRs hTotRs hSyRs hRep hRep1'
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hSlL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSortL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSigL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hTotL)
+                          (fun ρ => by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hEvL ρ)
+                          rfl hm_br hFail ?_
+                        intro sB dB mB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB hpcB htcB htnB hptB
+                          hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
+                        sym =>
+                          fsteps
+                          ftactic =>
+                            exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB
+                              (by omega)
+                              ⟨by omega, by rw [hip1], sB, flL, dB, lfl, hdB,
+                                hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
+                                by rw [hposB]; exact hs1'_pos, hSlB, hSortB, hSigB, hTotB, hEvB,
+                                hmB_ar⟩
+              · -- Odd (`FLIP`) branch (`(op & 1) != 0`), paused at `cx->flipped[v]`
+                ftactic =>
+                  let v := op >>> 1#32
+                  have hv_lt : v.toNat < s0.n_nets.toNat := by
+                    have hnn1' : s1'.n_nets = s0.n_nets := by rw [hs1'_s1, hs1_eq]
+                    dsimp only [v]; c0_grind
+                  have hv_fl : (BitVec.setWidth 64 v).toNat < flL.length := by
+                    rw [bv64_sw_toNat, lfl]; have := htLen.2.2.2.2.2.2.1; omega
+                  have hv_fl_raw : (BitVec.setWidth 64 (op >>> 1#32)).toNat < flL.length := hv_fl
+                  have h2v1_lt : 2 * v.toNat + 1 < 2 ^ 32 := by have := hb.nnets_bd; omega
+                  have hs1'_L : s1'.pc = sL.pc ∧ s1'.tc = sL.tc ∧ s1'.tn = sL.tn ∧
+                      s1'.ptop = sL.ptop := by simp [hs1'_eq]
+                  have hrm_l16 : 16 ≤ dL.rm.length := by
+                    rw [CmDynArrs.len_rm hdL]; exact hb.cap_lo
+                  have hrl_l16 : 16 ≤ dL.rl.length := by
+                    rw [CmDynArrs.len_rl hdL]; exact hb.cap_lo
+                  have hrh_l16 : 16 ≤ dL.rh.length := by
+                    rw [CmDynArrs.len_rh hdL]; exact hb.cap_lo
+                  have hrp_l192 : 192 ≤ dL.rpool.length := by
+                    rw [CmDynArrs.len_rpool hdL]; have := hb.cap_lo; omega
+                  let Rflip0 : Mem 64 → Prop :=
+                    aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
+                    arrayPad i32 s1'.rule_off t.ruleOff ⋆ arrayPad i32 s1'.rule_n t.ruleN ⋆
+                    u32PadTail s1'.partner t.partnerArr.length ⋆ u8PadTail s1'.flipped flL.length ⋆
+                    arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆
+                    gateScratchMem s1' t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
+                    region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
+                    rsMem s1' dL.rsM dL.rsL dL.rsH dL.rsPool ⋆
+                    u32PadTail s1'.rm dL.rm.length ⋆
+                    arrayPad i32 s1'.rm2 dL.rm2 ⋆ array64 s1'.rl2 dL.rl2 ⋆ array64 s1'.rh2 dL.rh2 ⋆
+                    u32PadTail s1'.rpool dL.rpool.length ⋆
+                    region (s1'.w + s1'.top) (s1'.wlen.toNat - s1'.top.toNat)
+                  have hm_fl0 : (arCtxMem cx s1' ⋆ array (t := i8) s1'.flipped flL ⋆
+                      array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
+                      array64 s1'.rh dL.rh ⋆ array (t := i32) s1'.rpool dL.rpool ⋆
+                      array (t := i32) s1'.partner t.partnerArr ⋆
+                      tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
+                        dL.pool0 dL.pool1 ⋆
+                      qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx dL.vqOff dL.vq
+                        dL.vqSkip ⋆
+                      Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) m1' := by
+                    have hm1_tmp := hm1_ar
+                    rw [arena_unpack_apply] at hm1_tmp
+                    dsimp only [rMem] at hm1_tmp
+                    rw [arrayPad_u8_unfold s1'.flipped flL,
+                      arrayPad_u32_unfold s1'.rm dL.rm,
+                      arrayPad_u32_unfold s1'.rpool dL.rpool] at hm1_tmp
+                    exact sep_cast hm1_tmp (by dsimp only [Rflip0]; ac_rfl)
+                  have hFail1' : Q (false, ⟨⟩) m1' :=
+                    main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
+                  have hlens1' : ArCtxLengthsOk s1' := by ar_ctx_lengths
+                  generalize hRtail :
+                    (array (t := i32) s1'.partner t.partnerArr ⋆
+                     tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0 dL.ts1 dL.tl1 dL.th1
+                       dL.pool0 dL.pool1 ⋆
+                     qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx dL.vqOff dL.vq
+                       dL.vqSkip ⋆
+                     Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) = Rtail
+                  have hm_fl_small : (arCtxMem cx s1' ⋆ array (t := i8) s1'.flipped flL ⋆
+                      array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
+                      array64 s1'.rh dL.rh ⋆ array (t := i32) s1'.rpool dL.rpool ⋆
+                      Rtail) m1' := by
+                    rw [← hRtail]; exact sep_cast hm_fl0 (by ac_rfl)
+                  have hmasks1' : MasksOk s1'.modW s1'.mlo s1'.mhi := by
+                    rw [show s1'.modW = s0.modW by
+                          simp only [ArCtxState.modW,
+                            show s1'.spec = s0.spec by rw [hs1'_s1, hs1_eq],
+                            show s1'.n_out = s0.n_out by rw [hs1'_s1, hs1_eq]],
+                        show s1'.mlo = s0.mlo by rw [hs1'_s1, hs1_eq],
+                        show s1'.mhi = s0.mhi by rw [hs1'_s1, hs1_eq]]
+                    exact hb.masks
+                  clear hm1_ar hm_fl0 hs2_eq hsL hs1'_eq hSl2 hSort2 hSig2 hTot2 hEv2 hm2
+                  sym =>
+                    fsteps
+                    · ftactic => exact hFail1'
+                    · fstep using hm_fl_small
+                      fsteps
+                      fcall hCneg
+                      fsteps
+                      ftactic =>
+                        rename_i nl nh hcneg _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m_post hm_post
+                        dsimp only [Arg.val]
+                        refine main_odd_flip_apply (nl := nl) (nh := nh) Γ hApply hb htLen hdL lfl
+                          hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
+                          (by rw [hs1'_L.1]; exact hpcL) (by rw [hs1'_L.2.1]; exact htcL)
+                          (by rw [hs1'_L.2.2.1]; exact htnL) (by rw [hs1'_L.2.2.2]; exact hptL)
+                          hs1'_pos hv_fl h2v1_lt hcneg rfl hRep
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hSlL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSortL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hSigL)
+                          (by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1, hs1'_L.2.2.2]; exact hTotL)
+                          (fun ρ => by rw [hs1'_L.1, hs1'_L.2.1, hs1'_L.2.2.1]; exact hEvL ρ)
+                          (by
+                            have hv_nat : op >>> (1 : Nat) = v := by
+                              dsimp only [v]
+                              apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight]
+                            have hrp_noop :
+                                s1'.toArCtx.set_rpool s1'.toArCtx.rpool = s1'.toArCtx := by
+                              cases s1'; rfl
+                            have hm_small :
+                                (arCtxMem cx { s1' with
+                                    cur_rm := s1'.rm, cur_rl := s1'.rl, cur_rh := s1'.rh,
+                                    cur_rp := s1'.rpool, cur_nr := 2#32 } ⋆
+                                  array (t := i8) s1'.flipped flL ⋆
+                                  array (t := i32) s1'.rm ((dL.rm.set 0 0#32).set 1 1#32) ⋆
+                                  array64 s1'.rl ((dL.rl.set 0 (1#64 &&& s1'.mlo)).set 1 nl) ⋆
+                                  array64 s1'.rh ((dL.rh.set 0 0#64).set 1 nh) ⋆
+                                  array (t := i32) s1'.rpool
+                                    (((dL.rpool.set 0 0#32).set 1 1#32).set 2 (2#32 * v + 1#32)) ⋆
+                                  Rtail) m_post := by
+                              simp only [hrp_noop,
+                                toArCtx_set_cur_rm, toArCtx_set_cur_rl, toArCtx_set_cur_rh,
+                                toArCtx_set_cur_rp, toArCtx_set_cur_nr] at hm_post
+                              rw [← hv_nat]
+                              framecalc using hm_post
+                            rw [← hRtail] at hm_small
+                            rw [hv_nat]
+                            dsimp only [tMem, qMem, Rflip0, i32, i8] at hm_small ⊢
+                            exact sep_cast hm_small (by ac_rfl))
+                          hFail ?_
+                        intro sB flB dB mB lflB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB
+                          hpcB htcB htnB hptB hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
+                        sym =>
+                          fsteps
+                          ftactic =>
+                            exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB
+                              (by omega)
+                              ⟨by omega, by rw [hip1], sB, flB, dB, lflB, hdB,
+                                hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
+                                by rw [hposB]; exact hs1'_pos, hSlB, hSortB, hSigB, hTotB, hEvB,
+                                hmB_ar⟩
+                      ftactic => exact hmasks1'
+      · ftactic =>
           exact main_fail_collapse hb htLen hs1_eq lfl hdL hsL hixSw hmL hFail
-        · ar_hstraight
-          have htn0 : sL.tn = 0#32 := by
-            dsimp only [Arg.val] at hc_tn
-            simp only [Bool.eq_false_iff, bne_iff_ne, ne_eq] at hc_tn
-            exact Classical.not_not.mp hc_tn
+      · ftactic =>
+          exact main_fail_collapse hb htLen hs1_eq lfl hdL hsL hixSw hmL hFail
+      · ftactic =>
+          have htn0 : sL.tn = 0#32 := by c0_grind
           exact main_loop_exit_ok hb htLen lfl hdL hs1_eq hsL hixSw htn0 hEvL hmL hTrue
-  · intro J hJ; ar_hsteps
-    exact hJ s0.n_main.toNat (0#32, ⟨⟩) m2 ⟨Nat.zero_le _, Nat.sub_zero _, s2,
-      t.flippedArr, d0, rfl, hdLen, rfl, rfl, rfl, rfl, hs2_eq, hixSw2, hpc2, htc2,
-      htn2, hpt2, hpos2, hSl2, hSort2, hSig2, hTot2, hEv2, hm2⟩
+  · intro J hJ
+    sym =>
+      fsteps
+      ftactic =>
+        exact hJ s0.n_main.toNat (0#32, ⟨⟩) m2 ⟨Nat.zero_le _, Nat.sub_zero _, s2,
+          t.flippedArr, d0, rfl, hdLen, rfl, rfl, rfl, rfl, hs2_eq, hixSw2, hpc2, htc2,
+          htn2, hpt2, hpos2, hSl2, hSort2, hSig2, hTot2, hEv2, hm2⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

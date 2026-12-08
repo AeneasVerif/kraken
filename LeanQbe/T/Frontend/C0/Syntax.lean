@@ -255,45 +255,225 @@ structure TranslationUnit : Type where
   | .logand => pure (if va != 0 && vb != 0 then 1 else 0)
   | .logor => pure (if va != 0 || vb != 0 then 1 else 0)
 
+/-- Typed compile-time integer value carrying C99/C++ signedness and bit-width. -/
+structure ConstInt : Type where
+  isBool : Bool := false
+  signed : Bool := true
+  bits : Nat := 32
+  val : Int
+  deriving BEq, Inhabited, Repr
+
+@[expose] def normConstSignedBits (signed : Bool) (bits : Nat) (v : Int) : Int :=
+  if bits == 0 then v
+  else if signed then (BitVec.ofInt bits v).toInt
+  else Int.ofNat (BitVec.ofInt bits v).toNat
+
+@[expose] def constIntOfSignedBits (signed : Bool) (bits : Nat) (v : Int) : ConstInt :=
+  { isBool := false, signed, bits, val := normConstSignedBits signed bits v }
+
+@[expose] def constIntOfBool (b : Bool) : ConstInt :=
+  { isBool := true, signed := false, bits := 1, val := if b then 1 else 0 }
+
+@[expose] def constIntOfLit (v : Int) (suf : IntSuffix) (isDec : Bool) : ConstInt :=
+  match suf with
+  | .ull | .ul => constIntOfSignedBits false 64 v
+  | .ll | .l =>
+    if !isDec && v > (2 ^ 63 - 1 : Int) then constIntOfSignedBits false 64 v
+    else constIntOfSignedBits true 64 v
+  | .u =>
+    if v >= 0 && v < (2 ^ 32 : Int) then constIntOfSignedBits false 32 v
+    else constIntOfSignedBits false 64 v
+  | .none =>
+    if isDec then
+      if v >= -(2 ^ 31 : Int) && v < (2 ^ 31 : Int) then constIntOfSignedBits true 32 v
+      else if v >= -(2 ^ 63 : Int) && v < (2 ^ 63 : Int) then constIntOfSignedBits true 64 v
+      else constIntOfSignedBits false 64 v
+    else
+      if v >= -(2 ^ 31 : Int) && v < (2 ^ 31 : Int) then constIntOfSignedBits true 32 v
+      else if v >= 0 && v < (2 ^ 32 : Int) then constIntOfSignedBits false 32 v
+      else if v >= -(2 ^ 63 : Int) && v < (2 ^ 63 : Int) then constIntOfSignedBits true 64 v
+      else constIntOfSignedBits false 64 v
+
+@[expose] def ConstInt.promote (c : ConstInt) : ConstInt :=
+  if c.isBool || c.bits < 32 then constIntOfSignedBits true 32 c.val else c
+
+@[expose] def usualArithSignedBits (s1 : Bool) (n1 : Nat) (s2 : Bool) (n2 : Nat) : Bool × Nat :=
+  let (ps1, pn1) := if n1 < 32 then (true, 32) else (s1, n1)
+  let (ps2, pn2) := if n2 < 32 then (true, 32) else (s2, n2)
+  if ps1 == ps2 then (ps1, Nat.max pn1 pn2)
+  else if !ps1 && pn1 >= pn2 then (false, pn1)
+  else if !ps2 && pn2 >= pn1 then (false, pn2)
+  else if ps1 && pn1 > pn2 then (true, pn1)
+  else (false, pn2)
+
+@[expose] def constIntCastC0 (ty : C0Type) (v : Int) : Except String ConstInt :=
+  match ty with
+  | .bool => pure (constIntOfBool (v != 0))
+  | .int s w =>
+    if w == 8 || w == 16 || w == 32 || w == 64 then pure (constIntOfSignedBits s w v)
+    else throw s!"unsupported integer width {w} in constant cast"
+  | .ptr _ => pure (constIntOfSignedBits false 64 v)
+  | .typedefRef nm => throw s!"unresolved typedef '{nm}' in constant cast"
+  | _ => throw "unsupported cast target in integer constant expression"
+
+@[expose] def evalConstIntUnary (op : UnaryOp) (c : ConstInt) : Except String ConstInt :=
+  match op with
+  | .pos => pure c.promote
+  | .neg =>
+    let p := c.promote
+    pure (constIntOfSignedBits p.signed p.bits (-p.val))
+  | .bitnot =>
+    let p := c.promote
+    let bv := ~~~(BitVec.ofInt p.bits p.val)
+    let rv := if p.signed then bv.toInt else Int.ofNat bv.toNat
+    pure { isBool := false, signed := p.signed, bits := p.bits, val := rv }
+  | .lognot =>
+    pure (constIntOfSignedBits true 32 (if c.val == 0 then 1 else 0))
+  | _ => throw "unsupported unary operator in constant expression"
+
+@[expose] def evalConstIntBinary (op : BinOp) (ca cb : ConstInt) : Except String ConstInt :=
+  match op with
+  | .shl =>
+    let pa := ca.promote
+    let pb := cb.promote
+    if pb.val < 0 || pb.val >= Int.ofNat pa.bits then
+      throw s!"shift count {pb.val} out of range [0, {pa.bits}) in constant expression"
+    else
+      let bv := (BitVec.ofInt pa.bits pa.val) <<< pb.val.toNat
+      let rv := if pa.signed then bv.toInt else Int.ofNat bv.toNat
+      pure { isBool := false, signed := pa.signed, bits := pa.bits, val := rv }
+  | .shr =>
+    let pa := ca.promote
+    let pb := cb.promote
+    if pb.val < 0 || pb.val >= Int.ofNat pa.bits then
+      throw s!"shift count {pb.val} out of range [0, {pa.bits}) in constant expression"
+    else
+      let rv :=
+        if pa.signed then ((BitVec.ofInt pa.bits pa.val).sshiftRight pb.val.toNat).toInt
+        else Int.ofNat ((BitVec.ofNat pa.bits pa.val.toNat) >>> pb.val.toNat).toNat
+      pure { isBool := false, signed := pa.signed, bits := pa.bits, val := rv }
+  | _ =>
+    let pa := ca.promote
+    let pb := cb.promote
+    let (cs, cw) := usualArithSignedBits pa.signed pa.bits pb.signed pb.bits
+    let va := normConstSignedBits cs cw pa.val
+    let vb := normConstSignedBits cs cw pb.val
+    match op with
+    | .add => pure (constIntOfSignedBits cs cw (va + vb))
+    | .sub => pure (constIntOfSignedBits cs cw (va - vb))
+    | .mul => pure (constIntOfSignedBits cs cw (va * vb))
+    | .div =>
+      if vb == 0 then throw "division by zero in constant expression"
+      else pure (constIntOfSignedBits cs cw (Int.tdiv va vb))
+    | .mod =>
+      if vb == 0 then throw "modulo by zero in constant expression"
+      else pure (constIntOfSignedBits cs cw (Int.tmod va vb))
+    | .bitand =>
+      let bv := BitVec.ofInt cw va &&& BitVec.ofInt cw vb
+      pure { isBool := false, signed := cs, bits := cw
+             val := if cs then bv.toInt else Int.ofNat bv.toNat }
+    | .bitor =>
+      let bv := BitVec.ofInt cw va ||| BitVec.ofInt cw vb
+      pure { isBool := false, signed := cs, bits := cw
+             val := if cs then bv.toInt else Int.ofNat bv.toNat }
+    | .bitxor =>
+      let bv := BitVec.ofInt cw va ^^^ BitVec.ofInt cw vb
+      pure { isBool := false, signed := cs, bits := cw
+             val := if cs then bv.toInt else Int.ofNat bv.toNat }
+    | .eq => pure (constIntOfSignedBits true 32 (if va == vb then 1 else 0))
+    | .ne => pure (constIntOfSignedBits true 32 (if va != vb then 1 else 0))
+    | .lt => pure (constIntOfSignedBits true 32 (if va < vb then 1 else 0))
+    | .le => pure (constIntOfSignedBits true 32 (if va <= vb then 1 else 0))
+    | .gt => pure (constIntOfSignedBits true 32 (if va > vb then 1 else 0))
+    | .ge => pure (constIntOfSignedBits true 32 (if va >= vb then 1 else 0))
+    | .logand => pure (constIntOfSignedBits true 32 (if va != 0 && vb != 0 then 1 else 0))
+    | .logor => pure (constIntOfSignedBits true 32 (if va != 0 || vb != 0 then 1 else 0))
+    | .shl | .shr => pure (constIntOfSignedBits cs cw va)
+
+@[expose] partial def inferConstExprSignedBits (lookupConst : String → Option Int) :
+    Expr → Option (Bool × Nat)
+  | .intLit v suf isDec =>
+    let c := constIntOfLit v suf isDec
+    some (c.signed, c.bits)
+  | .boolLit _ => some (false, 1)
+  | .var nm =>
+    (lookupConst nm).map fun v =>
+      let c := constIntOfLit v .none true
+      (c.signed, c.bits)
+  | .cast .bool _ => some (false, 1)
+  | .cast (.int s w) _ => some (s, w)
+  | .cast (.ptr _) _ => some (false, 64)
+  | .sizeofTy _ | .sizeofExpr _ | .offsetof _ _ => some (false, 64)
+  | .unary .lognot _ => some (true, 32)
+  | .unary .pos sub | .unary .neg sub | .unary .bitnot sub =>
+    (inferConstExprSignedBits lookupConst sub).map fun (s, w) =>
+      if w < 32 then (true, 32) else (s, w)
+  | .binary op a b =>
+    match op with
+    | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => some (true, 32)
+    | .shl | .shr =>
+      (inferConstExprSignedBits lookupConst a).map fun (s, w) =>
+        if w < 32 then (true, 32) else (s, w)
+    | _ =>
+      match inferConstExprSignedBits lookupConst a, inferConstExprSignedBits lookupConst b with
+      | some (s1, w1), some (s2, w2) => some (usualArithSignedBits s1 w1 s2 w2)
+      | _, _ => none
+  | .ternary _ t e =>
+    match inferConstExprSignedBits lookupConst t, inferConstExprSignedBits lookupConst e with
+    | some (s1, w1), some (s2, w2) => some (usualArithSignedBits s1 w1 s2 w2)
+    | _, _ => none
+  | _ => none
+
+@[expose] partial def evalConstIntTypedWith (lookupConst : String → Option Int)
+    (onSpecial : Expr → Except String Int) : Expr → Except String ConstInt
+  | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
+  | .boolLit b => pure (constIntOfBool b)
+  | .var nm =>
+    match lookupConst nm with
+    | some v => pure (constIntOfLit v .none true)
+    | none => throw s!"unknown constant '{nm}' in integer constant expression"
+  | .cast ty e => do
+    let c ← evalConstIntTypedWith lookupConst onSpecial e
+    constIntCastC0 ty c.val
+  | .unary op e => do
+    let c ← evalConstIntTypedWith lookupConst onSpecial e
+    evalConstIntUnary op c
+  | .binary .logand a b => do
+    let ca ← evalConstIntTypedWith lookupConst onSpecial a
+    if ca.val == 0 then pure (constIntOfSignedBits true 32 0)
+    else do
+      let cb ← evalConstIntTypedWith lookupConst onSpecial b
+      pure (constIntOfSignedBits true 32 (if cb.val != 0 then 1 else 0))
+  | .binary .logor a b => do
+    let ca ← evalConstIntTypedWith lookupConst onSpecial a
+    if ca.val != 0 then pure (constIntOfSignedBits true 32 1)
+    else do
+      let cb ← evalConstIntTypedWith lookupConst onSpecial b
+      pure (constIntOfSignedBits true 32 (if cb.val != 0 then 1 else 0))
+  | .binary op a b => do
+    let ca ← evalConstIntTypedWith lookupConst onSpecial a
+    let cb ← evalConstIntTypedWith lookupConst onSpecial b
+    evalConstIntBinary op ca cb
+  | .ternary c t e => do
+    let vc ← evalConstIntTypedWith lookupConst onSpecial c
+    let (chosen, otherE) := if vc.val != 0 then (t, e) else (e, t)
+    let res ← evalConstIntTypedWith lookupConst onSpecial chosen
+    match inferConstExprSignedBits lookupConst otherE with
+    | some (os, ow) =>
+      let pr := res.promote
+      let (cs, cw) := usualArithSignedBits pr.signed pr.bits os ow
+      pure (constIntOfSignedBits cs cw pr.val)
+    | none => pure res
+  | e => do
+    let v ← onSpecial e
+    if v >= 0 && v < (2 ^ 64 : Int) then pure (constIntOfSignedBits false 64 v)
+    else pure (constIntOfLit v .none true)
+
 /-- Shared integer constant-expression evaluator parameterized by constant lookup and
 layout-dependent leaf evaluation (`sizeof`, `offsetof`). -/
 @[expose] partial def evalConstIntWith (lookupConst : String → Option Int)
-    (onSpecial : Expr → Except String Int) : Expr → Except String Int
-  | .intLit v _ _ => pure v
-  | .boolLit b => pure (if b then 1 else 0)
-  | .var nm => match lookupConst nm with
-    | some v => pure v
-    | none => throw s!"unknown constant '{nm}' in integer constant expression"
-  | .cast _ e => evalConstIntWith lookupConst onSpecial e
-  | .unary .neg e => do pure (-(← evalConstIntWith lookupConst onSpecial e))
-  | .unary .pos e => evalConstIntWith lookupConst onSpecial e
-  | .unary .bitnot e => do
-    let v ← evalConstIntWith lookupConst onSpecial e
-    pure (-(v + 1))
-  | .unary .lognot e => do
-    let v ← evalConstIntWith lookupConst onSpecial e
-    pure (if v == 0 then 1 else 0)
-  | .binary .logand a b => do
-    let va ← evalConstIntWith lookupConst onSpecial a
-    if va == 0 then pure 0
-    else do
-      let vb ← evalConstIntWith lookupConst onSpecial b
-      pure (if vb != 0 then 1 else 0)
-  | .binary .logor a b => do
-    let va ← evalConstIntWith lookupConst onSpecial a
-    if va != 0 then pure 1
-    else do
-      let vb ← evalConstIntWith lookupConst onSpecial b
-      pure (if vb != 0 then 1 else 0)
-  | .binary op a b => do
-    let va ← evalConstIntWith lookupConst onSpecial a
-    let vb ← evalConstIntWith lookupConst onSpecial b
-    evalConstBinOp op va vb
-  | .ternary c t e => do
-    let vc ← evalConstIntWith lookupConst onSpecial c
-    if vc != 0 then evalConstIntWith lookupConst onSpecial t
-    else evalConstIntWith lookupConst onSpecial e
-  | e => onSpecial e
+    (onSpecial : Expr → Except String Int) (e : Expr) : Except String Int := do
+  pure (← evalConstIntTypedWith lookupConst onSpecial e).val
 
 
 section ReprInstances

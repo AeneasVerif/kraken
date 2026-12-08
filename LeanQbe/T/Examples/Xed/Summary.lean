@@ -37,11 +37,14 @@ For any lowered Intel XED database `db : LoweredXedDb`:
   kernel; however, the full `11,018`-form lowered XED DB is currently validated via `checkDbWf`
   in `IO` (`LeanQbeTest/T/XedDbD1Test.lean`) rather than via a single kernel proof, so the full
   table's `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
-* **`47/76` no-op pattern nonterminals (`classifyNt` / `classifyPatternNt`)**: `classifyNt`
-  (`LeanQbe/T/Examples/Xed/Db/DisjointSig.lean`) hardcodes `76` nonterminal names, of which
-  `47` map to `.noop` (including `OSZ_NONTERM`, `ASZ_NONTERM`, `REFINING66`, `PREFIX66`,
-  `IMMUNE66`, `IMMUNE_REXW`, and AVX-512/EVEX/NELEM/ESIZE nonterminals), simplifying away `EOSZ`
-  rules present in Intel XED `all-dec-patterns.txt`.
+* **`25/76` remaining no-op pattern nonterminals (`classifyNt` / `evalZeroWidthUpdates`)**:
+  `classifyNt` (`LeanQbe/T/Examples/Xed/Db/DisjointSig.lean`) classifies `76` nonterminal names:
+  `DF64` (including `REXW=1` override), `FORCE64`, `IMMUNE66`, `IMMUNE66_LOOP64`, `IMMUNE_REXW`,
+  `REFINING66`, `IGNORE66`, `CR_WIDTH`, `EVAPX` (`MASK`/`NF` guards), `EVAPX_SCC`, `SAE`,
+  `EVEXR4_ONE`, `BRANCH_HINT`, `CET_NO_TRACK`, `REMOVE_SEGMENT`, `FIX_ROUND_LEN128/512`,
+  `AVX512_ROUND`, and `ESIZE_*_BITS` are modeled explicitly in `evalZeroWidthUpdates`, while
+  `25` (`OSZ_NONTERM`/`ASZ_NONTERM` spine-handled, `OVERRIDE_SEG0/1` XED-empty, `PREFIX66`, and
+  `20` `NELEM_*` EVEX disp8-scaling metadata NTs) remain `.noop`.
 * **Pure-Lean lowering (`Db/Lower.lean`), unverified vendor text inputs**: Post-parse lowering from
   parsed XED datafiles into `LoweredXedDb` is pure total Lean (`Db/Lower.lean`: `lowerDb`), NOT
   Python preprocessing; however, the vendored Intel XED build-intermediate files (`all-dec-*`) are

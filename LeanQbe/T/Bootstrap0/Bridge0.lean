@@ -25,6 +25,16 @@ namespace LeanQbe.T.Bootstrap0
 open LeanQbe.T
 open LeanQbe.T.Amd64
 
+/-- Format a `Ty` without `Repr` (avoiding `partial def Std.Format.be`). -/
+def tyDesc : Ty → String
+  | .bool => "bool"
+  | .bits n => s!"bits {n}"
+  | .float .h => "float h"
+  | .float .s => "float s"
+  | .float .d => "float d"
+  | .float .q => "float q"
+  | .pair a b => s!"pair ({tyDesc a}) ({tyDesc b})"
+
 /-- Convert a supported scalar `Ty` into `Ty0`. -/
 def tyToTy0 : Ty → Except String Ty0
   | .bool => .ok .bool
@@ -32,7 +42,7 @@ def tyToTy0 : Ty → Except String Ty0
   | .bits 16 => .ok .b16
   | .bits 32 => .ok .b32
   | .bits 64 => .ok .b64
-  | t => .error s!"ofTFlatModule: unsupported type {repr t}"
+  | t => .error s!"ofTFlatModule: unsupported type {tyDesc t}"
 
 /-- Convert a `List Ty` into `List Ty0`. -/
 def tyListToTy0 : List Ty → Except String (List Ty0)
@@ -54,7 +64,7 @@ def argToArg0 : (t : Ty) → Arg K t → Except String Arg0
   | .bits n, .imm c => do
     let w ← bitsToWidth0 n
     .ok (.immBits w (UInt64.ofNat c.toNat))
-  | t, .imm _ => .error s!"ofTFlatModule: unsupported immediate type {repr t}"
+  | t, .imm _ => .error s!"ofTFlatModule: unsupported immediate type {tyDesc t}"
 
 /-- Translate a typed operand tuple `Tup (Arg K) ts` into `List Arg0`. -/
 def tupArgsToList0 : (ts : List Ty) → Tup (Arg K) ts → Except String (List Arg0)

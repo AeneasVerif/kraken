@@ -2,9 +2,9 @@ module
 
 public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.CopyWidenLemmas0
+public import LeanQbe.T.CopyWidenLemmas2
 public import LeanQbe.T.Module
 import LeanQbe.T.CopyWidenLemmas1
-import LeanQbe.T.CopyWidenLemmas2
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
@@ -2095,12 +2095,16 @@ private theorem copyWidenTF_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty}
             rw [copyWidenTF_group_single]
             dsimp only [copyWidenBs] at hGroupStep
             cases hw : widenCopySingle cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k) with
-            | none => exact hGroupStep
             | some g =>
               have hwfB' := wfCheck_copyWidenTF cfg body (pushTypes ts0 G) (ts0 :: D)
                 (by rw [wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true] at hwf; exact hwf.1)
               have hwfK' := wfCheck_copyWidenTF cfg k G (ts0 :: D) hwf.2
               exact widenCopySingle_wp hCtxV hwfB' hwfK' hw hGroupStep
+            | none =>
+              cases hf : widenFillVec16Single cfg ts0 (copyWidenTF cfg body) (copyWidenTF cfg k)
+                with
+              | none => exact hGroupStep
+              | some g => exact widenFillVec16Single_wp hf hGroupStep
 
 private theorem copyWidenBs_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} :

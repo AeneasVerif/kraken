@@ -103,7 +103,8 @@ private def isPureInitStubModule (m : Name) : Bool :=
 
 private def isImpureInitDecl (c : Name) : Bool :=
   c == ``dbgTrace || c == ``dbgSleep || c == ``dbgStackTrace || c == ``dbgTraceVal ||
-    c == ``withIsExclusive || c == ``withIsExclusiveUnsafe || c == ``Lean.Order.fix ||
+    c == ``dbgTraceIfShared || c == ``panicCore || c == ``withIsExclusive ||
+    c == ``withIsExclusiveUnsafe || c == ``Lean.Order.fix ||
     c.getRoot == `ShareCommon || c.getRoot == `IO || c.getRoot == `ST ||
     c.getRoot == `EIO || c.getRoot == `BaseIO || c.getRoot == `Task
 
@@ -234,18 +235,56 @@ private def isGenuineBVDecideOverride (env : Environment) (c impName : Name) (ci
 private def hasUnboundLevelParam (allowed : List Name) (e : Expr) : Bool :=
   e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)
 
-private def isAutoParamSyntax (c : Name) (ci : ConstantInfo) : Bool :=
-  ci.type == Expr.const ``Lean.Syntax [] &&
-    match c with | .str _ s => s == "_autoParam" || s.startsWith "_auto_" | _ => false
+private def isTrustedMeta (env : Environment) (isRoot : Bool) (c : Name) (ci : ConstantInfo) :
+    Bool :=
+  !isRoot && !ci.isUnsafe &&
+    ((ci.type == Expr.const ``Lean.Syntax [] &&
+      match c with | .str _ s => s == "_autoParam" || s.startsWith "_auto_" | _ => false) ||
+     ((c == `gimmickId || c == `gimmick || c == `gimmickInv) &&
+      getModuleName? env c == some `Kraken.Tactics))
+
+private def isPanicLeaf (d : Name) : Bool :=
+  d == ``panicCore || d == ``panic || d == ``panicWithPos || d == ``panicWithPosWithDecl
+
+private def isPartialPanicSite (initMods : Std.HashSet Name) (env : Environment) (c : Name) :
+    Bool :=
+  let isBang := match c with
+    | .str (.str _ p) "_f" | .str (.str _ p) "_sunfold" => p.endsWith "!"
+    | .str _ s => s.endsWith "!"
+    | _ => false
+  (getModuleName? env c).any fun m =>
+    let ms := m.toString
+    (initMods.contains m && (c == ``List.get!Internal ||
+      c == Name.str ``List.get!Internal "_f" || c == ``outOfBounds ||
+      c == ``String.Slice.Pos.sliceOrPanic ||
+      ((m == `Init.GetElem || ms.startsWith "Init.Data.") && isBang))) ||
+    ((ms.startsWith "Std.Data." || ms.startsWith "Std.Internal.List.") && isBang) ||
+    (m == `Kraken.X64.Semantics && c == `unresolvedLabel) ||
+    (m == `Kraken.AArch64.Semantics && c == `Labels.label!)
+
+private abbrev AuditCSimpMap := Std.HashMap Name (Array Lean.Compiler.CSimp.Entry)
+
+private def collectAllCSimp (env : Environment) : AuditCSimpMap := Id.run do
+  let active := (Lean.Compiler.CSimp.ext.getState env).map
+  let mut out : AuditCSimpMap := {}
+  for i in [:env.header.moduleNames.size] do
+    for ent in Lean.Compiler.CSimp.ext.ext.getModuleEntries env i do
+      let e := match ent with | .global x | .scoped _ x => x
+      let arr := out[e.fromDeclName]?.getD #[]
+      if !arr.any (·.thmName == e.thmName) then out := out.insert e.fromDeclName (arr.push e)
+  for (_, e) in active.toList do
+    let arr := out[e.fromDeclName]?.getD #[]
+    if !arr.any (·.thmName == e.thmName) then out := out.insert e.fromDeclName (arr.push e)
+  return out
 
 /-- Iterative O(V + E) purity & compiler-override audit across reachable constants:
     checks `isUnsafe`, `isMarkedMeta`, `partial`/opaque, `@[extern]`, `@[implemented_by]`,
     `@[csimp]` (including `thmName` axioms and `toDeclName`), unbound `Level.param`, and
     unexposed non-`Init` module stubs (signaling `needsPriv = true` when loaded at `.exported`). -/
-private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (isPriv : Bool)
-    (root : Name) (visited : Std.HashSet Name) (errors : Array String) :
+private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
+    (csimpMap : AuditCSimpMap) (isPriv : Bool) (root : Name)
+    (visited : Std.HashSet Name) (errors : Array String) :
     Std.HashSet Name × Array String × Bool := Id.run do
-  let csimpMap := (Lean.Compiler.CSimp.ext.getState env).map
   let mut vis := visited
   let mut errs := errors
   let mut needsPriv := false
@@ -260,7 +299,7 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (is
       if Lean.isMarkedMeta env c then
         errs := errs.push s!"meta decl {c} (from {root})"
     | some ci =>
-      if Lean.isMarkedMeta env c && (c == root || !isAutoParamSyntax c ci) then
+      if Lean.isMarkedMeta env c && !isTrustedMeta env (c == root) c ci then
         errs := errs.push s!"meta decl {c} (from {root})"
       if ci.isUnsafe then
         errs := errs.push s!"unsafe decl {c} (from {root})"
@@ -301,7 +340,7 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (is
       if Lean.isExtern env c then
         if !isTrustedInitDef initMods env c ci then
           errs := errs.push s!"@[extern] decl {c} (from {root})"
-      if let some ent := csimpMap.find? c then
+      for ent in csimpMap[c]?.getD #[] do
         let csimpOk := isInitModule initMods env c &&
           isInitModule initMods env ent.thmName &&
           isInitModule initMods env ent.toDeclName &&
@@ -317,22 +356,21 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (is
         if !vis.contains ent.toDeclName then stack := stack.push ent.toDeclName
       for d in ci.type.getUsedConstants do
         if !vis.contains d then stack := stack.push d
-      let skipListGetBang := c == ``List.get!Internal && isInitModule initMods env c
-      if !skipListGetBang then
-        match ci.value? (allowOpaque := true) with
-        | some val =>
-          for d in val.getUsedConstants do
-            if !vis.contains d then stack := stack.push d
-        | none =>
-          match ci with
-          | .inductInfo v =>
-            for d in v.all do if !vis.contains d then stack := stack.push d
-            for d in v.ctors do if !vis.contains d then stack := stack.push d
-          | .ctorInfo v =>
-            if !vis.contains v.induct then stack := stack.push v.induct
-          | .recInfo v =>
-            for d in v.all do if !vis.contains d then stack := stack.push d
-          | _ => pure ()
+      let skipPanic := isPartialPanicSite initMods env c
+      match ci.value? (allowOpaque := true) with
+      | some val =>
+        for d in val.getUsedConstants do
+          if !(skipPanic && isPanicLeaf d) && !vis.contains d then stack := stack.push d
+      | none =>
+        match ci with
+        | .inductInfo v =>
+          for d in v.all do if !vis.contains d then stack := stack.push d
+          for d in v.ctors do if !vis.contains d then stack := stack.push d
+        | .ctorInfo v =>
+          if !vis.contains v.induct then stack := stack.push v.induct
+        | .recInfo v =>
+          for d in v.all do if !vis.contains d then stack := stack.push d
+        | _ => pure ()
   return (vis, errs, needsPriv)
 
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
@@ -354,6 +392,7 @@ private def runAuditEntries (env : Environment) (isPriv : Bool) (grp : String)
     (entries : Array (Name × Name)) (printFp : Bool) :
     IO (Nat × Array String × Nat × Bool × Bool) := do
   let initMods := collectInitModules env
+  let csimpMap := collectAllCSimp env
   let mut vis : Std.HashSet Name := {}
   let mut errs : Array String := #[]
   let mut checked := 0
@@ -371,7 +410,7 @@ private def runAuditEntries (env : Environment) (isPriv : Bool) (grp : String)
       for ax in axs do
         if !allowedAxioms.contains ax then
           errs := errs.push s!"disallowed axiom {ax} (from {nm})"
-      let (vis', errs', np) := checkPurityRec env initMods isPriv resolvedNm vis errs
+      let (vis', errs', np) := checkPurityRec env initMods csimpMap isPriv resolvedNm vis errs
       vis := vis'
       errs := errs'
       needsPriv := needsPriv || np
@@ -677,6 +716,7 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
     let runClaims (e : Environment) (priv : Bool) (emitFp : Bool) :
         IO (Nat × Array String × Bool) := do
       let initMods := collectInitModules e
+      let csimpMap := collectAllCSimp e
       let mut vis : Std.HashSet Name := {}
       let mut errs : Array String := #[]
       let mut checked := 0
@@ -694,7 +734,7 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
               for ax in axs do
                 if !allowedAxioms.contains ax then
                   errs := errs.push s!"disallowed axiom {ax} (from {resolvedNm})"
-              let (vis', errs', np) := checkPurityRec e initMods priv resolvedNm vis errs
+              let (vis', errs', np) := checkPurityRec e initMods csimpMap priv resolvedNm vis errs
               vis := vis'; errs := errs'; needP := needP || np
             let bErrs ← checkClaimBinders e c resolvedNm
             for be in bErrs do errs := errs.push be

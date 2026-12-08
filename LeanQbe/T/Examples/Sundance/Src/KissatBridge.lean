@@ -842,7 +842,9 @@ bool kb_validate_cert_ext(ProbView const & pv, const u8 *cert_ptr, u64 cert_len)
     u32 gid = pv.n_nodes + i;
     u32 a0 = read_u32_le(cert_ptr, noff + 0ULL);
     u32 a1 = read_u32_le(cert_ptr, noff + 4ULL);
-    u32 ar = read_u32_le(cert_ptr, noff + 8ULL) >> 16;
+    u32 op_ar = read_u32_le(cert_ptr, noff + 8ULL);
+    u32 op = op_ar & 0xFFFFu;
+    u32 ar = op_ar >> 16;
     u32 sid = read_u32_le(cert_ptr, noff + 12ULL);
     if (sid >= tot_sorts || ar > AR_SYMAPP) { return false; }
     if (ar == AR_INLINE0 && (a0 != 0u || a1 != 0u)) { return false; }
@@ -850,6 +852,23 @@ bool kb_validate_cert_ext(ProbView const & pv, const u8 *cert_ptr, u64 cert_len)
     if (ar == AR_INLINE2 && (a0 >= gid || a1 >= gid)) { return false; }
     if (ar == AR_LITERAL && static_cast<u64>(a0) + static_cast<u64>(a1) > n_lit_x) {
       return false;
+    }
+    if (op == NOP_BV_LIT) {
+      if (ar != AR_LITERAL ||
+          combined_sort_kind(pv, cert_ptr, sort_x_off, n_sorts_x, sid) != SORT_BV) {
+        return false;
+      }
+      u32 bw = (sid < pv.n_sorts)
+                   ? pv.sort_a(sid)
+                   : read_u32_le(cert_ptr,
+                                 sort_x_off + static_cast<u64>(sid - pv.n_sorts) * 16ULL + 8ULL);
+      u32 want = static_cast<u32>((static_cast<u64>(bw) + 63ULL) >> 6);
+      if (a1 != want) { return false; }
+      u32 rem = bw & 63u;
+      if (rem != 0u) {
+        u64 top = read_u64_le(cert_ptr, lit_x_off + static_cast<u64>(a0 + a1 - 1u) * 8ULL);
+        if ((top >> rem) != 0ULL) { return false; }
+      }
     }
     if (ar == AR_SYMREF && (a0 >= tot_syms || a1 != 0u)) { return false; }
     if (ar == AR_POOLED) {

@@ -243,8 +243,8 @@ def symDefType (s : ElfSymDef) : UInt8 :=
 def symDefShndx (s : ElfSymDef) : Nat :=
   if !s.isDefined then 0 else if s.inRodata then 2 else 1
 
-/-- Validate a single `ElfSymDef` against `.rodata` presence and bounds. -/
-def validateSymDef (hasRodata : Bool) (rodataSize : Nat) (s : ElfSymDef) :
+/-- Validate a single `ElfSymDef` against `.text` and `.rodata` presence and bounds. -/
+def validateSymDef (hasRodata : Bool) (textSize rodataSize : Nat) (s : ElfSymDef) :
     Except String Unit :=
   if s.name.isEmpty then
     .error "Elf64: empty symbol name"
@@ -256,6 +256,8 @@ def validateSymDef (hasRodata : Bool) (rodataSize : Nat) (s : ElfSymDef) :
     .error s!"Elf64: symbol '{s.name}' cannot be both isFunc and inRodata"
   else if s.inRodata && s.textOff + s.size > rodataSize then
     .error s!"Elf64: .rodata symbol '{s.name}' exceeds .rodata size {rodataSize}"
+  else if s.isDefined && !s.inRodata && s.textOff + s.size > textSize then
+    .error s!"Elf64: .text symbol '{s.name}' exceeds .text size {textSize}"
   else
     .ok ()
 
@@ -266,14 +268,15 @@ def buildSymTab (inp : Elf64Input) :
     throw "Elf64: NUL byte in symbol name"
   if inp.relocs.any (fun r => hasNulByte r.sym) then
     throw "Elf64: NUL byte in relocation symbol"
-  if inp.mapSyms.any (fun ms => ms.name.isEmpty || hasNulByte ms.name) then
-    throw "Elf64: invalid mapping symbol name"
+  if inp.mapSyms.any (fun ms =>
+      ms.name.isEmpty || hasNulByte ms.name || ms.textOff > inp.text.size) then
+    throw "Elf64: invalid mapping symbol"
   let hasRodata := !inp.rodata.isEmpty
   let mut seenNames : Std.HashMap String Bool := {}
   let mut localSyms : List ElfSymDef := []
   let mut globalSyms : List ElfSymDef := []
   for s in inp.syms do
-    validateSymDef hasRodata inp.rodata.size s
+    validateSymDef hasRodata inp.text.size inp.rodata.size s
     if seenNames.contains s.name then
       throw s!"Elf64: duplicate symbol '{s.name}'"
     else
@@ -340,6 +343,8 @@ def buildSymTab (inp : Elf64Input) :
     }
     idxMap := idxMap.insert s.name idx
 
+  if entries.size ≥ 4294967296 || strtab.bytes.size ≥ 4294967296 then
+    throw "Elf64: .symtab or .strtab exceeds 32-bit ELF index space"
   pure (entries, shInfo, strtab, idxMap)
 
 /-- Validate `.rodata` section alignment when `.rodata` is non-empty. -/
@@ -357,8 +362,8 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let (symEntries, symShInfo, strtab, idxMap) ← buildSymTab inp
   let mut relaBytes := ByteArray.empty
   for r in inp.relocs do
-    if r.offset > inp.text.size then
-      throw s!"Elf64: relocation offset {r.offset} exceeds .text size {inp.text.size}"
+    if r.offset + 4 > inp.text.size then
+      throw s!"Elf64: reloc slot [{r.offset}, {r.offset + 4}) exceeds .text size {inp.text.size}"
     let some symIdx := idxMap.get? r.sym
       | throw s!"Elf64: missing symbol index for '{r.sym}'"
     let rInfo : UInt64 := (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)

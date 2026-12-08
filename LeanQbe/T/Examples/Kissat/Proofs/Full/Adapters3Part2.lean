@@ -592,7 +592,9 @@ public theorem dense_flushBinaryWatches_le :
     { max_vars_lt := hb.max_vars_lt, arena_cap_lt := hb.arena_cap_lt, wcap_lt := hb.wcap_lt
       cur_vars_le := hb.cur_vars_le, arena_len_le := hb.arena_len_le, wlen_le := hwhb'.wlen_le
       trail_end_le := hb.trail_end_le, propagated_le := hb.propagated_le }
-    hlen'' hcw' hdw' hcl0 hdm rfl rfl e_ar e_ll rfl rfl ?_
+    hlen'' hcw' hdw' hcl0 hdm rfl rfl e_ar e_ll
+    (congrArg (·[23]?) (ArrVals.patch_get_of_not_mem (a := .glue_used) (by decide)))
+    (ArrVals.patch_get_of_not_mem (a := .lit_mark) (by decide)) ?_
   simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm'
 
 public theorem dense_assignAtLevel_le :

@@ -919,9 +919,10 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
           (Arena.arenaWatchLargePairs vs.watch_stk
             (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
-      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
+      ∀ (fl' wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
-        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        let vs' :=
+          (((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
         WatchHdrBounds h' →
         ArrLensOk h' sparseCollectArrs vs' →
         WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
@@ -947,20 +948,22 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
       hb, col_arrLensOk_mono collectFlushArrs_sub_sparse hlen, hdm, hwat, hok0,
       arrSet_carve_wrap collectFlushArrs_sub_sparse sparseCollectArrs_nodup
         collectFlushArrs_nodup hm,
-      fun wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hok' hm' => ?_⟩
+      fun fl' wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hok' hm' => ?_⟩
   let h' := collectFlushHdr h wlen' wu' nb'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectFlushArrs,
-      (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') a = vs a := by
+      ((((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') a =
+        vs a := by
     intro a ha
-    exact arrVals_set3_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
-      (fun h => ha (h ▸ by decide))
-  have har_eq : (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort').arena =
+    exact arrVals_set4_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
+      (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
+  have har_eq :
+      ((((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort').arena =
       vs.arena := rfl
   have hal_eq : (collectFlushHdr h wlen' wu' nb').arena_len = h.arena_len := by cases h; rfl
   have hcv_eq : (collectFlushHdr h wlen' wu' nb').cur_vars = h.cur_vars := by cases h; rfl
   have hoom_eq : (collectFlushHdr h wlen' wu' nb').oom = h.oom := by cases h; rfl
-  refine hQ wvec' wstk' wsort' wlen' wu' nb' m' hb' (arrLensOk_upd_sub hc hlen' hlen hunw)
+  refine hQ fl' wvec' wstk' wsort' wlen' wu' nb' m' hb' (arrLensOk_upd_sub hc hlen' hlen hunw)
     hlay' (by simpa [har_eq, hal_eq] using hmode') (by simpa [har_eq] using hlt')
     (by simpa [har_eq, hal_eq, hcv_eq, hoom_eq] using hok') ?_
   exact arrSet_merge_wrap hc collectFlushArrs_sub_sparse sparseCollectArrs_nodup

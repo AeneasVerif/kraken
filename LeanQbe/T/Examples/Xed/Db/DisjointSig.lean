@@ -185,14 +185,33 @@ public inductive ImmLenRule where
   | vEasz
   deriving DecidableEq, Repr
 
+/-- Classification of zero-byte pattern nonterminals modeled by `evalPatternNt`. -/
+public inductive ZeroWidthNt where
+  | df64
+  | force64
+  | immune66
+  | immuneRexw
+  | refining66
+  | crWidth
+  | evapx
+  | evapxScc
+  | sae
+  | evexr4One
+  | branchHint
+  | cetNoTrack
+  | removeSegment
+  | fixRoundLen (vlVal : Nat)
+  | avx512Round
+  | esize (bits : Nat)
+  | noop
+  deriving DecidableEq, Repr
+
 /-- Unified static classification of XED pattern nonterminals. -/
 public inductive NtKind where
   | modrm
   | readImm (valField widthField : String) (rule : ImmLenRule)
-  | df64
-  | force64
   | one
-  | noop
+  | zeroWidth (zw : ZeroWidthNt)
   | unknown
   deriving DecidableEq, Repr
 
@@ -202,8 +221,6 @@ public inductive NtKind where
   | "MODRM" | "MODRM64alt32" | "MODRM32" | "MODRM16"
   | "VMODRM_XMM" | "VMODRM_YMM"
   | "UISA_VMODRM_XMM" | "UISA_VMODRM_YMM" | "UISA_VMODRM_ZMM" => .modrm
-  | "DF64" => .df64
-  | "FORCE64" => .force64
   | "ONE" => .one
   | "SIMM8" | "UIMM8" | "SE_IMM8" => .readImm "UIMM0" "IMM_WIDTH" (.fixed 1 8)
   | "UIMM8_1" => .readImm "UIMM1" "IMM1_BYTES" (.fixed 1 1)
@@ -217,19 +234,35 @@ public inductive NtKind where
   | "BRDISPz" => .readImm "DISP" "DISP_WIDTH" .zEosz
   | "BRDISP64" => .readImm "DISP" "DISP_WIDTH" (.fixed 8 64)
   | "MEMDISP" | "MEMDISPv" => .readImm "DISP" "DISP_WIDTH" .vEasz
-  | "IMMUNE66" | "IMMUNE66_LOOP64" | "IMMUNE_REXW" | "IGNORE66"
-  | "BRANCH_HINT" | "CET_NO_TRACK" | "REMOVE_SEGMENT" | "CR_WIDTH"
-  | "OSZ_NONTERM" | "ASZ_NONTERM" | "REFINING66" | "PREFIX66"
-  | "FIX_ROUND_LEN128" | "FIX_ROUND_LEN512" | "EVAPX" | "EVAPX_SCC"
+  | "DF64" => .zeroWidth .df64
+  | "FORCE64" | "IMMUNE66_LOOP64" => .zeroWidth .force64
+  | "IMMUNE66" => .zeroWidth .immune66
+  | "IMMUNE_REXW" => .zeroWidth .immuneRexw
+  | "REFINING66" | "IGNORE66" => .zeroWidth .refining66
+  | "CR_WIDTH" => .zeroWidth .crWidth
+  | "EVAPX" => .zeroWidth .evapx
+  | "EVAPX_SCC" => .zeroWidth .evapxScc
+  | "SAE" => .zeroWidth .sae
+  | "EVEXR4_ONE" => .zeroWidth .evexr4One
+  | "BRANCH_HINT" => .zeroWidth .branchHint
+  | "CET_NO_TRACK" => .zeroWidth .cetNoTrack
+  | "REMOVE_SEGMENT" => .zeroWidth .removeSegment
+  | "FIX_ROUND_LEN128" => .zeroWidth (.fixRoundLen 0)
+  | "FIX_ROUND_LEN512" => .zeroWidth (.fixRoundLen 2)
+  | "AVX512_ROUND" => .zeroWidth .avx512Round
+  | "ESIZE_4_BITS" => .zeroWidth (.esize 4)
+  | "ESIZE_8_BITS" => .zeroWidth (.esize 8)
+  | "ESIZE_16_BITS" => .zeroWidth (.esize 16)
+  | "ESIZE_32_BITS" => .zeroWidth (.esize 32)
+  | "ESIZE_64_BITS" => .zeroWidth (.esize 64)
+  | "ESIZE_128_BITS" => .zeroWidth (.esize 128)
+  | "OSZ_NONTERM" | "ASZ_NONTERM" | "PREFIX66" | "OVERRIDE_SEG0" | "OVERRIDE_SEG1"
   | "NELEM_FULL" | "NELEM_HALF" | "NELEM_FULLMEM" | "NELEM_TUPLE1"
   | "NELEM_TUPLE2" | "NELEM_TUPLE4" | "NELEM_TUPLE8" | "NELEM_MOVDDUP"
   | "NELEM_GSCAT" | "NELEM_MEM128" | "NELEM_OCTUPLE" | "NELEM_QUARTERMEM"
   | "NELEM_HALFMEM" | "NELEM_TUPLE1_4X" | "NELEM_TUPLE1_BYTE"
   | "NELEM_TUPLE1_WORD" | "NELEM_TUPLE1_SCALAR"
-  | "NELEM_EIGHTHMEM" | "NELEM_ONE" | "NELEM_QUARTER"
-  | "AVX512_ROUND" | "SAE" | "EVEXR4_ONE" | "OVERRIDE_SEG0" | "OVERRIDE_SEG1"
-  | "ESIZE_4_BITS" | "ESIZE_8_BITS" | "ESIZE_16_BITS" | "ESIZE_32_BITS"
-  | "ESIZE_64_BITS" | "ESIZE_128_BITS" => .noop
+  | "NELEM_EIGHTHMEM" | "NELEM_ONE" | "NELEM_QUARTER" => .zeroWidth .noop
   | _ => .unknown
 
 /-- True iff `nm` is a ModRM nonterminal dispatched to `evalModrmTail`. -/
@@ -241,7 +274,7 @@ public inductive NtKind where
 /-- True iff `nm` is a zero-byte pattern nonterminal in `classifyPatternNt`. -/
 @[expose] public def isZeroWidthNt (nm : String) : Bool :=
   match classifyNt nm with
-  | .df64 | .force64 | .one | .noop => true
+  | .one | .zeroWidth _ => true
   | _ => false
 
 /-- True iff `nm` is a variable-byte pattern nonterminal in `classifyPatternNt`. -/
@@ -250,15 +283,30 @@ public inductive NtKind where
   | .modrm | .readImm .. => true
   | _ => false
 
+/-- Fields that a zero-width nonterminal `zw` may modify in `FieldEnv`. -/
+@[expose] public def ZeroWidthNt.modifies : ZeroWidthNt → List String
+  | .df64 => ["DF64", "EOSZ"]
+  | .force64 | .immune66 | .refining66 => ["EOSZ", "OSZ"]
+  | .immuneRexw => ["EOSZ"]
+  | .crWidth => ["EOSZ", "DF32", "DF64", "OSZ"]
+  | .evapx => ["EVVSPACE", "MASK", "SCC", "BCRC"]
+  | .evapxScc => ["EVVSPACE", "DFV", "MASK", "VEXDEST4", "NF", "BCRC"]
+  | .sae => ["SAE"]
+  | .evexr4One | .noop => []
+  | .branchHint | .cetNoTrack => ["HINT"]
+  | .removeSegment => ["SEG0"]
+  | .fixRoundLen _ => ["VL", "VL_IGN"]
+  | .avx512Round => ["ROUNDC", "SAE"]
+  | .esize _ => ["ELEMENT_SIZE"]
+
 /-- Fields that `evalPatternNt bytes off env nm` may write in `FieldEnv`. -/
 @[expose] public def evalNtModifies (nm : String) : List String :=
   match classifyNt nm with
   | .modrm => ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH"]
   | .readImm vf wf _ => [vf, wf]
-  | .df64 => ["DF64", "EOSZ"]
-  | .force64 => ["EOSZ"]
   | .one => ["UIMM0"]
-  | .noop | .unknown => []
+  | .zeroWidth zw => zw.modifies
+  | .unknown => []
 
 @[expose] public def assocLookup? {α : Type} : List (String × α) → String → Option α
   | [], _ => none

@@ -94,7 +94,7 @@ private theorem singleFn_host_ok {fn : TFlatFn0} {symName : Sym0 → Sym} {Γ : 
   have hnd : ([fn].map (fun f => symName f.name) ++ ([] : List Sym0).map symName).Nodup := by simp
   obtain ⟨hu, hfns⟩ := leanqbe0Compile_sound_layout (Γ := Γ) hc hg hnd
     (fun _ hm => by simp at hm; subst hm; exact hnoloc)
-    (fun _ h => nomatch h) hsmall hbd (fun _ h => nomatch h) hwp
+    (fun _ h => nomatch h) hsmall hbd rfl hwp
   obtain ⟨hdef, hspec⟩ := hfns fn (by simp)
   exact ⟨hu, leanqbe0Compile_printAsm0 hc, hdef, hspec⟩
 
@@ -404,7 +404,7 @@ private theorem c0_host_ok :
     (by t_kernel_rfl) List.nodup_nil (fun _ h => nomatch h)
     (List.all_eq_true.mp (by t_kernel_rfl : c0Tfs.all (fun tf => symNoLocPrefix0 tf.name) = true))
     (fun _ h => nomatch h) c0_bounds_ok (fun _ h => nomatch h)
-    c0_small c0_moduleOk (fun _ h => nomatch h)
+    c0_small c0_moduleOk rfl
   obtain ⟨hdef, hspec⟩ := hfns c0AddTwoTf (by simp [c0Tfs])
   have hspec₀ : x64ScalarTarget.FnSpec (as := [i64]) (bs := [i64]) c0Host "c0_add_two"
       (Env.ofModule c0Mod c0Env "c0_add_two" [i64] [i64])
@@ -495,9 +495,11 @@ theorem neg_neg_bool_guards :
 #assert_std3 compileModuleLoop0_sound
 #assert_std3 leanqbe0Compile_fnSpec
 #assert_std3 leanqbe0Compile_sound_layout
+#assert_std3 leanqbe0Compile_sound_linked_layout
 #assert_std3 leanqbe0Compile_printAsm0
 #assert_std3 bridge_leanqbe0Compile_fnSpec
 #assert_std3 bridge_leanqbe0Compile_layout
+#assert_std3 bridge_leanqbe0Compile_linked_layout
 #assert_std3 add_ok
 #assert_std3 add_exec
 #assert_std3 loop_ok

@@ -29,6 +29,11 @@ public section
 
 variable {w : Nat} {σ : Nat → Bool}
 
+@[simp, grind =] theorem evalT_empty : evalT w σ .empty = 0 := rfl
+@[simp, grind =] theorem evalT_tip (k : Nat) (v : Poly) : evalT w σ (.tip k v) = evalP w σ v := rfl
+@[simp, grind =] theorem evalT_br (l r : Tree Poly) :
+    evalT w σ (.br l r) = evalT w σ l + evalT w σ r := rfl
+
 theorem Tree.setNEP_eval (k : Nat) (v : Poly) (d : Nat) :
     ∀ (p : Nat) (t t' : Tree Poly), Tree.setNEP k v d p t = some t' →
       evalT w σ t' + evalP w σ (Option.rec Poly.nil (fun q => q) (Tree.getP k d p t)) =
@@ -116,14 +121,15 @@ theorem allNil_eval (t : Tree Poly) (h : allNil t = true) : evalT w σ t = 0 := 
     obtain ⟨hl, hr⟩ := band_true h
     simp only [evalT, ihl hl, ihr hr]; exact BitVec.add_zero _
 
-theorem appendP_eval (p q : Poly) : evalP w σ (appendP p q) = evalP w σ p + evalP w σ q := by
+@[grind =] theorem appendP_eval (p q : Poly) :
+    evalP w σ (appendP p q) = evalP w σ p + evalP w σ q := by
   induction p with
   | nil => show evalP w σ q = 0 + evalP w σ q; exact (BitVec.zero_add _).symm
   | cons c m p ih =>
     show BitVec.ofNat w c * monoVal w σ m + evalP w σ (appendP p q) = _
     rw [ih, evalP_cons]; grind
 
-theorem run_eval (b : Nat) (q : Poly) :
+@[grind =] theorem run_eval (b : Nat) (q : Poly) :
     evalP w σ (takeRun b q) + evalP w σ (dropRun b q) = evalP w σ q := by
   induction q with
   | nil => show (0 : BitVec w) + 0 = 0; exact BitVec.add_zero _

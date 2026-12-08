@@ -9,9 +9,10 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 Signed-BigNum Primitive WP Proofs (`GrindCheckers.Cutsat.ProofsBnPrim`)
@@ -75,25 +76,14 @@ public theorem limbsVal_eq_zero_of_take_zero (xs : List (BitVec 64)) :
 
 private theorem list_set01_eq {α : Type _} (xs : List α) (a b : α) (h : 2 ≤ xs.length) :
     (xs.set 0 a).set 1 b = a :: b :: xs.drop 2 := by
-  cases xs with
-  | nil => simp at h
-  | cons x r =>
-    cases r with
-    | nil => simp at h
-    | cons y t => rfl
+  rcases xs with _ | ⟨_, _ | ⟨_, _⟩⟩
+  all_goals first | rfl | (simp at h)
 
 private theorem list_take1_drop2_set012 {α : Type _} (xs : List α) (a b c : α)
     (h : 3 ≤ xs.length) :
     ((((xs.set 0 a).set 1 b).set 2 c).drop 2).take 1 = [c] := by
-  cases xs with
-  | nil => simp at h
-  | cons x r =>
-    cases r with
-    | nil => simp at h
-    | cons y r2 =>
-      cases r2 with
-      | nil => simp at h
-      | cons z t => rfl
+  rcases xs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
+  all_goals first | rfl | (simp at h)
 
 private theorem limbLenNat_le_of_lt_pow_lia {n k : Nat} (h : n < 2 ^ (64 * k)) :
     limbLenNat n ≤ k := by

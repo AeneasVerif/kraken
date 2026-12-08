@@ -211,8 +211,8 @@ theorem lcnf_nat_alloc_rem_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
     dsimp only [bytes]; bv_omega
   fjoin_state (proj := fun n'v : BitVec 64 => (n'v, ()))
     (inv := fun n'v m1 => m1 = m ∧ n'v = BitVec.ofNat 64 n')
-  · next n'v m1 h =>
-    obtain ⟨rfl, rfl⟩ := h
+  · next n'v m1 hm1 hn'v =>
+    obtain rfl := hm1; obtain rfl := hn'v
     c0_hstraight
     have hnotgt : BitVec.ult 33554429#64 (BitVec.ofNat 64 n') = false := by
       simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, hnbv]
@@ -238,8 +238,8 @@ theorem lcnf_nat_alloc_rem_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
     c0_hstraight
     fjoin_state (proj := fun csV : BitVec 64 => (csV, ()))
       (inv := fun csV m2 => m2 = m1 ∧ csV = BitVec.ofNat 64 csSz)
-    · next csV m2 h =>
-      obtain ⟨rfl, hcsV⟩ := h
+    · next csV m2 hm2 hcsV =>
+      obtain rfl := hm2
       c0_hsteps!
       apply wp_call_step
       apply rtC0CoreEnv_le_loopRtEnv
@@ -429,8 +429,8 @@ theorem bn_nat_from_limbs_rem_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64)
       rw [show trimLenLoop bufXs (BitVec.toNat n) = 0 from htn0]
       rfl
     fjoin0 (fun (m1 : Mem 64) => m1 = m ∧ 2 ^ 63 ≤ val)
-    · next m1 h =>
-      obtain ⟨rfl, hge63⟩ := h
+    · next m1 hm1 hge63 =>
+      obtain rfl := hm1
       apply wp_call_step
       dsimp only [vals, Arg.val]
       refine Or.inr (Or.inl ⟨⟨rfl, rfl⟩, rfl, ?_⟩)

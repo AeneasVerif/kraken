@@ -7,13 +7,14 @@ module
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
+import LeanQbe.T.Wasm.ContractFrame
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Unit & `#assert_std3` Tests for `FrameCalc/Std/{Index64,BytesU32,SliceCarve}`
+# Unit & `#assert_std3` Tests for `FrameCalc/Std/*` and `Wasm.ContractFrame`
 
 Verifies:
 1. `Index64`: native `BitVec 64` stride-8/4/2 cancellations, `bv64_slot_idx_*`, raw `C0Step`
@@ -22,9 +23,9 @@ Verifies:
 2. `BytesU32`: 1-byte/4-byte LE `u32` load/pack (`ofInt8_ofBytes_take1`, `u32OfBytesLE_pack`,
    `ofInt32_ofBytes_take4`), `bytes_store_u32_chain` / `bytes_store_u32_i32cell`, and
    `u32AtBytes_write_self` / `u32AtBytes_write_ne`.
-3. `SliceCarve`: generic N-slice `array32Slices` / `array64Slices` carve & collapse, 7-slice /
-   6-slice+tail workspace combinators, and `WasmMemInv` `bytes` / `array32` / `array64` split &
-   merge round-trips.
+3. `SliceCarve` & `Wasm.ContractFrame`: generic N-slice `array32Slices` / `array64Slices` carve &
+   collapse, 7-slice / 6-slice+tail workspace combinators, and `WasmMemInv` `bytes` / `array32` /
+   `array64` split & merge round-trips.
 4. `#assert_std3` kernel purity verification (`<= std3`, `0` unsafe, `0` sorry) on every exported
    helper theorem.
 -/
@@ -265,12 +266,14 @@ private theorem test_wasmMemInv_bytes_and_array32_roundtrip
 #assert_std3 LeanQbe.T.FC.SliceCarve.region_collapse_array32_7
 #assert_std3 LeanQbe.T.FC.SliceCarve.region_carve_window
 #assert_std3 LeanQbe.T.FC.SliceCarve.region_merge_window
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_carve_bytes
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_carve_array32
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_carve_array64
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_merge_bytes
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_merge_array32
-#assert_std3 LeanQbe.T.FC.SliceCarve.wasmMemInv_merge_array64
+
+-- Wasm.ContractFrame
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_carve_bytes
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_carve_array32
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_carve_array64
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_merge_bytes
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_merge_array32
+#assert_std3 LeanQbe.T.Wasm.wasmMemInv_merge_array64
 
 -- Test compositions
 #assert_std3 test_bv64_stride_cancellations

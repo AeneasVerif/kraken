@@ -18,6 +18,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
+open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. Kraken AT&T Parser Checks for BMI2 & Bit-Counting Instructions -/
 
@@ -69,22 +70,7 @@ theorem cpop__eq {w : Nat} (x : BitVec w) : x.cpop_ = x.cpop := by
 
 private theorem sshiftRight_sub_one_xor {w : Nat} (hw : 0 < w) (x : BitVec w) :
     x.sshiftRight (w - 1) ^^^ x = if x.msb = true then ~~~x else x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_sshiftRight, BitVec.msb_eq_getLsbD_last]
-  have hnot_i : (~~~x).getLsbD i = !x.getLsbD i := by
-    rw [BitVec.getLsbD_not, decide_eq_true hi, Bool.true_and]
-  by_cases h0 : i = 0
-  · subst h0
-    simp only [show ¬ (w ≤ 0) by omega, decide_false, Bool.not_false, Bool.true_and,
-      show w - 1 + 0 = w - 1 by omega, show w - 1 < w by omega, ↓reduceIte]
-    cases hmsb : x.getLsbD (w - 1) <;> cases h0b : x.getLsbD 0 <;> simp [hnot_i, h0b]
-  · simp only [show ¬ (w ≤ i) by omega, decide_false, Bool.not_false, Bool.true_and]
-    rw [show (if w - 1 + i < w then x.getLsbD (w - 1 + i) else x.getLsbD (w - 1)) =
-        x.getLsbD (w - 1) from by
-      by_cases hlt : w - 1 + i < w
-      · exfalso; omega
-      · simp [hlt]]
-    cases hmsb : x.getLsbD (w - 1) <;> cases hib : x.getLsbD i <;> simp [hnot_i, hib]
+  split <;> bv_bit_grind
 
 private theorem cls_sub_33_eq {n : Nat} (hn : 0 < n) (hn32 : n < 32) (a : BitVec n) :
     (if (a.signExtend 32).msb = true then (~~~a.signExtend 32).clz else (a.signExtend 32).clz) -
@@ -208,15 +194,10 @@ private theorem opBitcnt_narrow_zx_wp [Host] {E : Int64 → MachineData → Prop
       ∃ st, (s1.regs.get64 rd).setWidth 32 = va.setWidth 32 ∧
         (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
         s1.dmem = s.dmem ∧ s1.zmms = s.zmms ∧ st = s1.status) E s := by
-  rcases hw with rfl | rfl
-  · refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx8 s rd ra)) ?_
-    rintro s1 rfl
-    refine ⟨s.status, ?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl, rfl⟩
-    rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), hpa]
-  · refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx16 s rd ra)) ?_
-    rintro s1 rfl
-    refine ⟨s.status, ?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl, rfl⟩
-    rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), hpa]
+  isel_steps
+  exact ⟨s.status, by rcases hw with rfl | rfl <;> (dsimp only; rw [Reg64s.get64_set64_same,
+    BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), hpa]),
+    fun _ _ => by dsimp only; grind, rfl, rfl, rfl⟩
 
 private theorem opBitcnt_narrow_sx_wp [Host] {E : Int64 → MachineData → Prop}
     (w : Width) (hw : w = .W8 ∨ w = .W16) (rd ra : Reg64) {va : BitVec w.bits}
@@ -227,17 +208,14 @@ private theorem opBitcnt_narrow_sx_wp [Host] {E : Int64 → MachineData → Prop
       (s1.regs.get64 rd).setWidth 32 = va.signExtend 32 ∧
       (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
       s1.dmem = s.dmem ∧ s1.zmms = s.zmms) E s := by
-  rcases hw with rfl | rfl
-  · refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movsx8 .W32 (.inl rfl) s rd ra)) ?_
-    rintro s1 rfl
-    refine ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl⟩
-    rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
-      BitVec.setWidth_eq, hpa]
-  · refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movsx16 .W32 (.inl rfl) s rd ra)) ?_
-    rintro s1 rfl
-    refine ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl⟩
-    rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
-      BitVec.setWidth_eq, hpa]
+  rcases hw with rfl | rfl <;>
+    (first
+      | refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movsx8 .W32 (.inl rfl) s rd ra)) ?_
+      | refine Program.wp.mono
+          (Directive.FallsTo.wp (fallsTo_movsx16 .W32 (.inl rfl) s rd ra)) ?_) <;>
+    (rintro _ rfl; exact ⟨by rw [Reg64s.get64_set64_same,
+      BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq, hpa],
+      fun _ _ => by grind, rfl, rfl⟩)
 
 abbrev OpBitcntZ (gClob : List Reg64) (z32 : Bool) (w : Width) (rd : Reg64)
     (v : BitVec w.bits) (clob : FlagMask) (s s' : MachineData) : Prop :=

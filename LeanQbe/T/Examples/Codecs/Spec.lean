@@ -412,26 +412,46 @@ private theorem bv32_bit1_getLsbD (m : Fin 32) :
     (1#32 : BitVec 32).getLsbD m.val = decide (m.val = 0) := by
   decide +revert
 
+private theorem bv32_maskFF_getLsbD (i : Fin 32) :
+    (0xFF#32 : BitVec 32).getLsbD i.val = decide (i.val < 8) := by
+  decide +revert
+
+private theorem bv32_one_bit (k : Nat) : (1#32 : BitVec 32).getLsbD k = decide (k = 0) := by
+  by_cases hk : k < 32
+  · exact bv32_bit1_getLsbD ⟨k, hk⟩
+  · have hpow : (2 : Nat) ^ 32 ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) (by omega)
+    rw [BitVec.getLsbD, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.testBit_lt_two_pow (by omega),
+      show decide (k = 0) = false from decide_eq_false (by omega)]
+
+private theorem bv32_ff_bit (k : Nat) : (0xFF#32 : BitVec 32).getLsbD k = decide (k < 8) := by
+  by_cases hk : k < 32
+  · exact bv32_maskFF_getLsbD ⟨k, hk⟩
+  · have hpow : (2 : Nat) ^ 32 ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) (by omega)
+    rw [BitVec.getLsbD, show (0xFF#32 : BitVec 32).toNat = 255 from rfl,
+      Nat.testBit_lt_two_pow (by omega),
+      show decide (k < 8) = false from decide_eq_false (by omega)]
+
+local macro "bv32_bit_grind" : tactic => `(tactic| (
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_or, BitVec.getLsbD_and,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_zero, UInt32.toBitVec_or, bv32_one_bit, bv32_ff_bit,
+    hi, decide_true, Bool.true_and]
+  grind))
+
 private theorem bv32_and1_ne0_iff (x : BitVec 32) :
     ((x &&& 1#32) != 0#32) = x.getLsbD 0 := by
   by_cases h : x.getLsbD 0
-  · have ha : x &&& 1#32 = 1#32 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_and, bv32_bit1_getLsbD ⟨i, hi⟩]
-      cases i with
-      | zero => rw [h]; rfl
-      | succ k => simp
+  · have ha : x &&& 1#32 = 1#32 := by bv32_bit_grind
     rw [ha, h]; rfl
-  · have hx0 : x.getLsbD 0 = false := Bool.eq_false_iff.mpr h
+  · have h0 : x[0] = false := by simpa [BitVec.getLsbD_eq_getElem] using h
     have ha : x &&& 1#32 = 0#32 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_and, bv32_bit1_getLsbD ⟨i, hi⟩]
-      cases i with
-      | zero => rw [hx0]; rfl
-      | succ k => simp
-    rw [ha, hx0]; rfl
+      apply BitVec.eq_of_getLsbD_eq; intro i _
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, bv32_one_bit]
+      by_cases hi0 : i = 0 <;> simp [hi0, h0]
+    rw [ha, Bool.eq_false_iff.mpr h]; rfl
 
 theorem crc32cStep0Bit_eq_and1 (c : BitVec 32) :
     crc32cStep0Bit c = (c >>> 1) ^^^ (if (c &&& 1#32) != 0#32 then crc32cPoly else 0#32) := by
@@ -513,24 +533,7 @@ theorem crc32cStep0N_shl :
       rw [hp] at hmul
       rw [Nat.mod_eq_of_lt (by omega)]
       exact hmul
-    have hshl_eq : z <<< (k + 1) = (z <<< k) <<< 1 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
-      by_cases hi0 : i = 0
-      · subst hi0; simp
-      · by_cases hik : k + 1 ≤ i
-        · have hn1 : ¬ (i < 1) := by omega
-          have hn2 : ¬ (i < k + 1) := by omega
-          have his : i - 1 < 32 := by omega
-          have hnk1 : ¬ (i - 1 < k) := by omega
-          have hsub : i - 1 - k = i - (k + 1) := by omega
-          simp [hn1, hn2, his, hnk1, hsub]
-        · have hn1 : ¬ (i < 1) := by omega
-          have hlt2 : i < k + 1 := by omega
-          have his : i - 1 < 32 := by omega
-          have hlt3 : i - 1 < k := by omega
-          simp [hn1, hlt2, his, hlt3]
+    have hshl_eq : z <<< (k + 1) = (z <<< k) <<< 1 := by bv32_bit_grind
     simp only [crc32cStep0N, hshl_eq, crc32cStep0Bit_shl1 hshl_lt]
     exact crc32cStep0N_shl k z (by omega) (by omega)
 
@@ -583,13 +586,9 @@ private theorem crc32cByteBitsAux_eq (b : UInt8) :
     rw [crc32cStep0Bit_comm_N]
 
 private theorem lowBits32_8 (b : UInt8) : lowBits32 b.toBitVec 8 = b.toBitVec.setWidth 32 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [lowBits32_getLsbD b.toBitVec i hi 8 (Nat.le_refl 8), BitVec.getLsbD_setWidth]
-  by_cases hi8 : i < 8
-  · simp [hi, hi8]
-  · have hge : b.toBitVec.getLsbD i = false := BitVec.getLsbD_of_ge _ _ (by omega)
-    simp [hi, hi8, hge]
+  grind
 
 /-- Bitwise 1-byte CRC32C equals applying linear `crc32cStep0` to `crc ^^^ b`. -/
 theorem crc32cByteBits_eq_step0 (crc : BitVec 32) (b : UInt8) :
@@ -597,20 +596,9 @@ theorem crc32cByteBits_eq_step0 (crc : BitVec 32) (b : UInt8) :
   dsimp only [crc32cByteBits, crc32cStep0]
   rw [crc32cByteBitsAux_eq b 8 (Nat.le_refl 8) crc, lowBits32_8]
 
-private theorem bv32_maskFF_getLsbD (i : Fin 32) :
-    (0xFF#32 : BitVec 32).getLsbD i.val = decide (i.val < 8) := by
-  decide +revert
-
 private theorem bv32_split_low8 (x : BitVec 32) :
     x = (x &&& 0xFF#32) ^^^ ((x >>> 8) <<< 8) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_ushiftRight, hi, decide_true, Bool.true_and, bv32_maskFF_getLsbD ⟨i, hi⟩]
-  by_cases hi8 : i < 8
-  · simp [hi8]
-  · have ha : 8 + (i - 8) = i := by omega
-    simp [hi8, ha]
+  bv32_bit_grind
 
 private theorem bv32_shr8_lt (x : BitVec 32) : (x >>> 8).toNat < 2 ^ 24 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -677,41 +665,14 @@ private theorem bv32_decomp_bytes (x : BitVec 32) :
       (((x >>> 8) &&& 0xFF#32) <<< 8) ^^^
       (((x >>> 16) &&& 0xFF#32) <<< 16) ^^^
       ((x >>> 24) <<< 24) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_ushiftRight, hi, decide_true, Bool.true_and, bv32_maskFF_getLsbD ⟨i, hi⟩]
-  by_cases h8 : i < 8
-  · simp only [decide_eq_true h8, Bool.and_true, decide_eq_true (show i < 16 by omega),
-      decide_eq_true (show i < 24 by omega), Bool.not_true, Bool.false_and,
-      Bool.bne_false]
-  · by_cases h16 : i < 16
-    · have hs8 : i - 8 < 32 := by omega
-      have ha8 : 8 + (i - 8) = i := by omega
-      rw [bv32_maskFF_getLsbD ⟨i - 8, hs8⟩, ha8]
-      simp only [decide_eq_false h8, Bool.and_false, Bool.not_false, Bool.true_and,
-        decide_eq_true (show i - 8 < 8 by omega), decide_eq_true h16, Bool.and_true,
-        decide_eq_true (show i < 24 by omega), Bool.not_true, Bool.false_and,
-        Bool.false_bne, Bool.bne_false]
-    · by_cases h24 : i < 24
-      · have hs8 : i - 8 < 32 := by omega
-        have hs16 : i - 16 < 32 := by omega
-        have ha16 : 16 + (i - 16) = i := by omega
-        rw [bv32_maskFF_getLsbD ⟨i - 8, hs8⟩, bv32_maskFF_getLsbD ⟨i - 16, hs16⟩, ha16]
-        simp only [decide_eq_false h8, Bool.and_false,
-          decide_eq_false (show ¬ (i - 8 < 8) by omega),
-          decide_eq_false h16, Bool.not_false, Bool.true_and,
-          decide_eq_true (show i - 16 < 8 by omega), decide_eq_true h24, Bool.and_true,
-          Bool.not_true, Bool.false_and, Bool.false_bne, Bool.bne_false]
-      · have hs8 : i - 8 < 32 := by omega
-        have hs16 : i - 16 < 32 := by omega
-        have hs24 : i - 24 < 32 := by omega
-        have ha24 : 24 + (i - 24) = i := by omega
-        rw [bv32_maskFF_getLsbD ⟨i - 8, hs8⟩, bv32_maskFF_getLsbD ⟨i - 16, hs16⟩, ha24]
-        simp only [decide_eq_false h8, decide_eq_false (show ¬ (i - 8 < 8) by omega),
-          decide_eq_false h16, decide_eq_false (show ¬ (i - 16 < 8) by omega),
-          decide_eq_false h24, Bool.and_false, Bool.not_false, Bool.true_and,
-          Bool.false_bne, Bool.bne_false]
+  bv32_bit_grind
+
+private theorem bv32_andFF_eq_u8 {b : UInt8} {x : BitVec 32} (h : x.toNat % 256 = b.toNat) :
+    x &&& 0xFF#32 = b.toBitVec.setWidth 32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, show (0xFF#32 : BitVec 32).toNat = 2 ^ 8 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod, h, BitVec.toNat_setWidth, UInt8.toNat_toBitVec,
+    Nat.mod_eq_of_lt (Nat.lt_trans b.toNat_lt (by decide))]
 
 private theorem bv32_pack4Bytes_xor (b0 b1 b2 b3 : UInt8) :
     BitVec.ofNat 32 (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) =
@@ -719,42 +680,21 @@ private theorem bv32_pack4Bytes_xor (b0 b1 b2 b3 : UInt8) :
       (b1.toBitVec.setWidth 32 <<< 8) ^^^
       (b2.toBitVec.setWidth 32 <<< 16) ^^^
       (b3.toBitVec.setWidth 32 <<< 24) := by
-  have hb0 : b0.toNat < 256 := b0.toNat_lt
-  have hb1 : b1.toNat < 256 := b1.toNat_lt
-  have hb2 : b2.toNat < 256 := b2.toNat_lt
-  have hb3 : b3.toNat < 256 := b3.toNat_lt
-  have hff : (0xFF#32 : BitVec 32).toNat = 2 ^ 8 - 1 := rfl
+  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt; have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
   let w := BitVec.ofNat 32 (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)))
-  have hw_lt : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32 := by
-    omega
-  have hw0 : w &&& 0xFF#32 = b0.toBitVec.setWidth 32 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, hff, Nat.and_two_pow_sub_one_eq_mod]
-    simp only [w, BitVec.toNat_ofNat, BitVec.toNat_setWidth, UInt8.toNat_toBitVec]
-    rw [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32)]
-    omega
-  have hw1 : (w >>> 8) &&& 0xFF#32 = b1.toBitVec.setWidth 32 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, hff, Nat.and_two_pow_sub_one_eq_mod]
-    simp only [w, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-      BitVec.toNat_setWidth, UInt8.toNat_toBitVec, Nat.shiftRight_eq_div_pow]
-    rw [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt (by omega : b1.toNat < 2 ^ 32)]
-    omega
-  have hw2 : (w >>> 16) &&& 0xFF#32 = b2.toBitVec.setWidth 32 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, hff, Nat.and_two_pow_sub_one_eq_mod]
-    simp only [w, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-      BitVec.toNat_setWidth, UInt8.toNat_toBitVec, Nat.shiftRight_eq_div_pow]
-    rw [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt (by omega : b2.toNat < 2 ^ 32)]
-    omega
+  have hwNat : w.toNat = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) := by
+    simp only [w, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  have hw0 := bv32_andFF_eq_u8 (b := b0) (x := w) (by rw [hwNat]; omega)
+  have hw1 := bv32_andFF_eq_u8 (b := b1) (x := w >>> 8) (by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hwNat]; omega)
+  have hw2 := bv32_andFF_eq_u8 (b := b2) (x := w >>> 16) (by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hwNat]; omega)
   have hw3 : w >>> 24 = b3.toBitVec.setWidth 32 := by
     apply BitVec.eq_of_toNat_eq
-    simp only [w, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-      UInt8.toNat_toBitVec, Nat.shiftRight_eq_div_pow]
-    rw [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt (by omega : b3.toNat < 2 ^ 32)]
+    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hwNat,
+      BitVec.toNat_setWidth, UInt8.toNat_toBitVec, Nat.mod_eq_of_lt (by omega : b3.toNat < 2 ^ 32)]
     omega
-  change w = _
-  rw [bv32_decomp_bytes w, hw0, hw1, hw2, hw3]
+  change w = _; rw [bv32_decomp_bytes w, hw0, hw1, hw2, hw3]
 
 private theorem crc32cBitUpdate_four (crc : BitVec 32) (b0 b1 b2 b3 : UInt8) :
     crc32cBitUpdate crc [b0, b1, b2, b3] =
@@ -775,45 +715,18 @@ private theorem crc32cBitUpdate_four (crc : BitVec 32) (b0 b1 b2 b3 : UInt8) :
   rw [bv32_pack4Bytes_xor]
   simp only [BitVec.xor_assoc]
 
-private theorem crc32cStep0N_byte0 (m : Nat) (b : BitVec 32) (hb : b.toNat < 256) :
-    crc32cStep0N (8 * (m + 1)) b = crc32cTable m b.toNat := by
+private theorem crc32cStep0N_byte_shl (j m : Nat) (hj : j ≤ 3) (hm : j ≤ m)
+    (b : BitVec 32) (hb : b.toNat < 256) :
+    crc32cStep0N (8 * (m + 1)) (b <<< (8 * j)) = crc32cTable (m - j) b.toNat := by
   have hb_eq : BitVec.ofNat 32 (b.toNat % 256) = b := by
     rw [Nat.mod_eq_of_lt hb, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hpow : b.toNat < 2 ^ (32 - 8 * j) := by
+    have : 256 ≤ 2 ^ (32 - 8 * j) := by
+      rcases (show j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 by omega) with rfl | rfl | rfl | rfl <;> decide
+    omega
+  have hsplit : 8 * (m + 1) = 8 * (m - j + 1) + 8 * j := by omega
+  rw [hsplit, crc32cStep0N_add, crc32cStep0N_shl (8 * j) b (by omega) hpow]
   simp [crc32cTable_eq_iter, hb_eq]
-
-private theorem crc32cStep0N_byte8 (m : Nat) (hm : 1 ≤ m) (b : BitVec 32) (hb : b.toNat < 256) :
-    crc32cStep0N (8 * (m + 1)) (b <<< 8) = crc32cTable (m - 1) b.toNat := by
-  have hb_eq : BitVec.ofNat 32 (b.toNat % 256) = b := by
-    rw [Nat.mod_eq_of_lt hb, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  cases m with
-  | zero => omega
-  | succ m' =>
-    have hsplit : 8 * (m' + 1 + 1) = 8 * (m' + 1) + 8 := by omega
-    rw [hsplit, crc32cStep0N_add, crc32cStep0N_shl 8 b (by decide) (by omega)]
-    simp [crc32cTable_eq_iter, hb_eq]
-
-private theorem crc32cStep0N_byte16 (m : Nat) (hm : 2 ≤ m) (b : BitVec 32) (hb : b.toNat < 256) :
-    crc32cStep0N (8 * (m + 1)) (b <<< 16) = crc32cTable (m - 2) b.toNat := by
-  have hb_eq : BitVec.ofNat 32 (b.toNat % 256) = b := by
-    rw [Nat.mod_eq_of_lt hb, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  rcases m with _ | _ | m'
-  · omega
-  · omega
-  · have hsplit : 8 * (m' + 2 + 1) = 8 * (m' + 1) + 16 := by omega
-    rw [hsplit, crc32cStep0N_add, crc32cStep0N_shl 16 b (by decide) (by omega)]
-    simp [crc32cTable_eq_iter, hb_eq]
-
-private theorem crc32cStep0N_byte24 (m : Nat) (hm : 3 ≤ m) (b : BitVec 32) (hb : b.toNat < 256) :
-    crc32cStep0N (8 * (m + 1)) (b <<< 24) = crc32cTable (m - 3) b.toNat := by
-  have hb_eq : BitVec.ofNat 32 (b.toNat % 256) = b := by
-    rw [Nat.mod_eq_of_lt hb, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  rcases m with _ | _ | _ | m'
-  · omega
-  · omega
-  · omega
-  · have hsplit : 8 * (m' + 3 + 1) = 8 * (m' + 1) + 24 := by omega
-    rw [hsplit, crc32cStep0N_add, crc32cStep0N_shl 24 b (by decide) (by omega)]
-    simp [crc32cTable_eq_iter, hb_eq]
 
 private theorem crc32cStep0N_bytes4 (m : Nat) (hm : 3 ≤ m) (x : BitVec 32) :
     crc32cStep0N (8 * (m + 1)) x =
@@ -823,12 +736,14 @@ private theorem crc32cStep0N_bytes4 (m : Nat) (hm : 3 ≤ m) (x : BitVec 32) :
       crc32cTable (m - 3) (x >>> 24).toNat := by
   conv => lhs; rw [bv32_decomp_bytes x]
   rw [crc32cStep0N_xor, crc32cStep0N_xor, crc32cStep0N_xor]
-  rw [crc32cStep0N_byte0 m _ (bv32_andFF_lt x),
-    crc32cStep0N_byte8 m (by omega) _ (bv32_andFF_lt _),
-    crc32cStep0N_byte16 m (by omega) _ (bv32_andFF_lt _),
-    crc32cStep0N_byte24 m (by omega) (x >>> 24) (by
+  rw [show (x &&& 0xFF#32) = (x &&& 0xFF#32) <<< (8 * 0) by simp,
+    crc32cStep0N_byte_shl 0 m (by omega) (by omega) _ (bv32_andFF_lt x),
+    crc32cStep0N_byte_shl 1 m (by omega) (by omega) _ (bv32_andFF_lt _),
+    crc32cStep0N_byte_shl 2 m (by omega) (by omega) _ (bv32_andFF_lt _),
+    crc32cStep0N_byte_shl 3 m (by omega) (by omega) (x >>> 24) (by
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       have := x.isLt; omega)]
+  simp
 
 /-- Main 8-byte Slicing-by-8 identity: `crc32cSlice8Step` equals 8 bitwise updates. -/
 theorem crc32cSlice8Step_eq_bitUpdate (crc : BitVec 32) (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
@@ -1117,9 +1032,6 @@ private theorem u8_split_hi_lo (b : UInt8) :
   refine ⟨⟨b.toNat / 16, by omega⟩, ⟨b.toNat % 16, by omega⟩, ?_⟩
   rw [show 16 * (b.toNat / 16) + b.toNat % 16 = b.toNat by omega, UInt8.ofNat_toNat]
 
-private theorem u8_toUInt32_toBitVec (b : UInt8) :
-    b.toUInt32.toBitVec = b.toBitVec.setWidth 32 := rfl
-
 private theorem u32_pack4_toBitVec (b0 b1 b2 b3 : UInt8) :
     (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
       (b3.toUInt32 <<< 24)).toBitVec =
@@ -1134,32 +1046,7 @@ private theorem u32_pack4_toBitVec (b0 b1 b2 b3 : UInt8) :
     rw [← h2]; exact u8_shl16_fin hi2 lo2
   have hshl3 : (b3.toUInt32 <<< 24).toBitVec = b3.toBitVec.setWidth 32 <<< 24 := by
     rw [← h3]; exact u8_shl24_fin hi3 lo3
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [UInt32.toBitVec_or, BitVec.getLsbD_or, BitVec.getLsbD_xor,
-    u8_toUInt32_toBitVec, hshl1, hshl2, hshl3, BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
-  by_cases h8 : i < 8
-  · simp only [decide_eq_true h8, decide_eq_true (show i < 16 by omega),
-      decide_eq_true (show i < 24 by omega), Bool.not_true, Bool.false_and,
-      Bool.or_false, Bool.xor_false]
-  · have hb0 : b0.toBitVec.getLsbD i = false := BitVec.getLsbD_of_ge _ _ (by omega)
-    by_cases h16 : i < 16
-    · simp only [hb0, decide_eq_false h8, Bool.not_false, Bool.true_and,
-        decide_eq_true h16, decide_eq_true (show i < 24 by omega), Bool.not_true,
-        Bool.false_and, Bool.false_or, Bool.or_false, Bool.false_xor, Bool.xor_false,
-        show i - 8 < 32 by omega, decide_true]
-    · have hb1 : b1.toBitVec.getLsbD (i - 8) = false := BitVec.getLsbD_of_ge _ _ (by omega)
-      by_cases h24 : i < 24
-      · simp only [hb0, hb1, decide_eq_false h8, decide_eq_false h16, Bool.not_false,
-          Bool.true_and, decide_eq_true h24, Bool.not_true, Bool.false_and,
-          Bool.false_or, Bool.or_false, Bool.false_xor, Bool.xor_false,
-          show i - 8 < 32 by omega, show i - 16 < 32 by omega, decide_true]
-      · have hb2 : b2.toBitVec.getLsbD (i - 16) = false := BitVec.getLsbD_of_ge _ _ (by omega)
-        simp only [hb0, hb1, hb2, decide_eq_false h8, decide_eq_false h16, decide_eq_false h24,
-          Bool.not_false, Bool.true_and, Bool.false_or, Bool.or_false,
-          Bool.false_xor, Bool.xor_false, show i - 8 < 32 by omega,
-          show i - 16 < 32 by omega, show i - 24 < 32 by omega, decide_true]
+  bv32_bit_grind
 
 private theorem arrReadU32_eq {arr : Array UInt8} {a b : Nat}
     (ha : a + 4 ≤ arr.size) (hb : b + 4 ≤ arr.size)
@@ -1921,37 +1808,33 @@ private theorem utf8DfaStep8_fin (hi lo : Fin 16) :
         decide (16 * hi.val + lo.val < 0x90) then 3 else 1 := by
   decide +revert
 
+private theorem u8_split_hi_lo_nat (b : UInt8) :
+    ∃ hi lo : Fin 16, UInt8.ofNat (16 * hi.val + lo.val) = b ∧ 16 * hi.val + lo.val = b.toNat := by
+  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
+  have hnat : 16 * hi.val + lo.val = b.toNat := by
+    have ht := congrArg UInt8.toNat h
+    rwa [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
+  exact ⟨hi, lo, h, hnat⟩
+
 private theorem utf8DfaStep4_eq (b : UInt8) :
     utf8DfaStep 4 (utf8ByteClass b) =
       if isUtf8Cont b && decide (0xA0 ≤ b.toNat) then 2 else 1 := by
-  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
+  obtain ⟨hi, lo, h, hnat⟩ := u8_split_hi_lo_nat b
   have h1 := utf8DfaStep4_fin hi lo
-  have hnat : 16 * hi.val + lo.val = b.toNat := by
-    have ht := congrArg UInt8.toNat h
-    rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
-    exact ht
   rwa [h, hnat] at h1
 
 private theorem utf8DfaStep5_eq (b : UInt8) :
     utf8DfaStep 5 (utf8ByteClass b) =
       if isUtf8Cont b && decide (b.toNat < 0xA0) then 2 else 1 := by
-  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
+  obtain ⟨hi, lo, h, hnat⟩ := u8_split_hi_lo_nat b
   have h1 := utf8DfaStep5_fin hi lo
-  have hnat : 16 * hi.val + lo.val = b.toNat := by
-    have ht := congrArg UInt8.toNat h
-    rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
-    exact ht
   rwa [h, hnat] at h1
 
 private theorem utf8DfaStep6_eq (b : UInt8) :
     utf8DfaStep 6 (utf8ByteClass b) =
       if isUtf8Cont b && decide (0x90 ≤ b.toNat) then 3 else 1 := by
-  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
+  obtain ⟨hi, lo, h, hnat⟩ := u8_split_hi_lo_nat b
   have h1 := utf8DfaStep6_fin hi lo
-  have hnat : 16 * hi.val + lo.val = b.toNat := by
-    have ht := congrArg UInt8.toNat h
-    rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
-    exact ht
   rwa [h, hnat] at h1
 
 private theorem utf8DfaStep7_eq (b : UInt8) :
@@ -1963,12 +1846,8 @@ private theorem utf8DfaStep7_eq (b : UInt8) :
 private theorem utf8DfaStep8_eq (b : UInt8) :
     utf8DfaStep 8 (utf8ByteClass b) =
       if isUtf8Cont b && decide (b.toNat < 0x90) then 3 else 1 := by
-  obtain ⟨hi, lo, h⟩ := u8_split_hi_lo b
+  obtain ⟨hi, lo, h, hnat⟩ := u8_split_hi_lo_nat b
   have h1 := utf8DfaStep8_fin hi lo
-  have hnat : 16 * hi.val + lo.val = b.toNat := by
-    have ht := congrArg UInt8.toNat h
-    rw [u8_ofNat_toNat, Nat.mod_eq_of_lt (by omega)] at ht
-    exact ht
   rwa [h, hnat] at h1
 
 private theorem utf8DfaRun_2step (b0 b1 : UInt8) (hb0 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) :

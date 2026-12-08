@@ -6,17 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.FrameCalc
-import Kraken.Separation
 
 /-!
 # Top-Level `n_main` Loop Helpers (`Arisca.Proofs.Driver.D2MainBase`)
@@ -27,21 +20,22 @@ Arena unpack/repack lemmas, `ar_apply` bridge (`main_apply_step`), failure colla
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 /-! ## 1. Rule-Store Drop & Split Helpers -/
@@ -486,8 +480,8 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
     dsimp only [Rrest] at hmB; exact sep_cast hmB (by ac_rfl)
   cases okB
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    ar_hstraight
-    exact hFail sB dB mB hdLenB hsB hix_sw0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hmB'
+    exact FC.Head.head_wp_ret rfl
+      (hFail sB dB mB hdLenB hsB hix_sw0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hmB')
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain ⟨hSlB, hSortB, hSigB, hTotB, _, hEvB⟩ := hokB rfl
     exact hkTrue sB dB mB hdLenB hsB hix_sw0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -501,31 +495,7 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
 public theorem s1'_ar_eq {s1' sL s0 : ArCtxState} {top0 : Nat}
     {tL : CmTabArrs} {dL : CmDynArrs} (hs : s1' = { sL with pos := s1'.pos }) :
     cmArenaMem s1' s0 top0 tL dL = cmArenaMem sL s0 top0 tL dL := by
-  dsimp only [cmArenaMem, aigArraysMem, netTablesMem, gateScratchMem, rsMem, tMem, qMem, rMem]
-  rw [show s1'.aig = sL.aig by rw [hs],
-    show s1'.olit = sL.olit by rw [hs], show s1'.bind = sL.bind by rw [hs],
-    show s1'.rule_off = sL.rule_off by rw [hs], show s1'.rule_n = sL.rule_n by rw [hs],
-    show s1'.partner = sL.partner by rw [hs], show s1'.flipped = sL.flipped by rw [hs],
-    show s1'.in_net = sL.in_net by rw [hs], show s1'.out_ref = sL.out_ref by rw [hs],
-    show s1'.stk_n = sL.stk_n by rw [hs], show s1'.stk_p = sL.stk_p by rw [hs],
-    show s1'.memo_n = sL.memo_n by rw [hs], show s1'.memo_v = sL.memo_v by rw [hs],
-    show s1'.dense = sL.dense by rw [hs], show s1'.gsy = sL.gsy by rw [hs],
-    show s1'.gcl = sL.gcl by rw [hs], show s1'.gch = sL.gch by rw [hs],
-    show s1'.rs_m = sL.rs_m by rw [hs], show s1'.rs_l = sL.rs_l by rw [hs],
-    show s1'.rs_h = sL.rs_h by rw [hs], show s1'.rs_pool = sL.rs_pool by rw [hs],
-    show s1'.tm = sL.tm by rw [hs], show s1'.ts = sL.ts by rw [hs],
-    show s1'.tl = sL.tl by rw [hs], show s1'.th = sL.th by rw [hs],
-    show s1'.pool = sL.pool by rw [hs], show s1'.qm = sL.qm by rw [hs],
-    show s1'.qs = sL.qs by rw [hs], show s1'.ql = sL.ql by rw [hs],
-    show s1'.qh = sL.qh by rw [hs], show s1'.ix = sL.ix by rw [hs],
-    show s1'.ix2 = sL.ix2 by rw [hs], show s1'.bx = sL.bx by rw [hs],
-    show s1'.vq_off = sL.vq_off by rw [hs], show s1'.vq = sL.vq by rw [hs],
-    show s1'.vq_skip = sL.vq_skip by rw [hs], show s1'.rm = sL.rm by rw [hs],
-    show s1'.rl = sL.rl by rw [hs], show s1'.rh = sL.rh by rw [hs],
-    show s1'.rm2 = sL.rm2 by rw [hs], show s1'.rl2 = sL.rl2 by rw [hs],
-    show s1'.rh2 = sL.rh2 by rw [hs], show s1'.rpool = sL.rpool by rw [hs],
-    show s1'.w = sL.w by rw [hs], show s1'.top = sL.top by rw [hs],
-    show s1'.wlen = sL.wlen by rw [hs]]
+  (conv => lhs; rw [hs]); rfl
 
 public theorem d_LenOk_buildR {dL : CmDynArrs} {cap : Nat} (hdL : dL.LenOk cap)
     {rmR rm2R : List (BitVec 32)} {rlR rhR rl2R rh2R : List (BitVec 64)}
@@ -847,22 +817,13 @@ public theorem main_fail_collapse {cx aig : Val i64} {s0 s1 s2 sF : ArCtxState}
     ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, htLen.2.2.2.2.1, htLen.2.2.2.2.2.1,
      lflF ▸ htLen.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2⟩
     hdF
-    (DynGeom.preserve hb.dgeom (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) hixF (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]))
+    (by refine DynGeom.preserve hb.dgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hixF
+          ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> rw [hsF, hs1_eq])
     (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
     (by rw [show sF.top = s0.top by rw [hsF, hs1_eq],
             show sF.wlen = s0.wlen by rw [hsF, hs1_eq]]; exact hb.top_le_wlen)
-    (tgeom_rw (s := sF) hb.tgeom (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]))
+    (by refine tgeom_rw (s := sF) hb.tgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
+          rw [hsF, hs1_eq])
     hmF)
 
 public theorem CmDynArrs.len_ix {d : CmDynArrs} {cap : Nat} (h : d.LenOk cap) :

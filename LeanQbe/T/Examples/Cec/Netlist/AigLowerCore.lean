@@ -49,6 +49,11 @@ def deps : NetSig → List NetId
   | .const _ => []
   | .net id => [id]
 
+/-- True iff a `NetSig` is a dynamic net (not tied to a static constant `0`/`1`). -/
+def isDynamic : NetSig → Bool
+  | .const _ => false
+  | .net _ => true
+
 end NetSig
 
 /-- Numeric-ID combinational Boolean expression. -/
@@ -209,6 +214,39 @@ def evalNetlistNext (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.s
     (st : Bits nl.flops.size) : Bits nl.flops.size :=
   let env := evalDrivers (initEnv nl inp st) nl.drivers
   fun j => evalFlopNext clkActive env nl.flops[j] (st j)
+
+/-- True iff flop `f` is driven by a dynamic (non-constant) root clock net. -/
+def ElabFlop.hasDynamicClock (f : ElabFlop) : Bool :=
+  f.rootClock.isDynamic
+
+/-- True iff every flop in `nl` is driven by a dynamic (non-constant) root clock net. -/
+def checkDynamicClocks (nl : ElabNetlist) : Bool :=
+  nl.flops.toList.all ElabFlop.hasDynamicClock
+
+/-- Strict single-clock-domain check: rejects BOTH constant-clocked flops (`.CLK(1'b0)` /
+`.CLK(1'b1)`, S5-04) AND multi-clock / mixed-polarity domains. -/
+def checkSingleDynamicClockDomain (nl : ElabNetlist) : Bool :=
+  match nl.flops.toList with
+  | [] => true
+  | f0 :: rest =>
+    f0.hasDynamicClock &&
+    rest.all fun f =>
+      f.hasDynamicClock && f.rootClock == f0.rootClock && f.clkPol == f0.clkPol
+
+/-- Hardware-faithful clock-aware flop next-state semantics (closes S5-04):
+a flop whose `rootClock` is tied to a constant (`.const b`) never sees a clock edge
+(`clkActive && f.rootClock.isDynamic = false`), so clocked `D`/sync-reset updates hold `curQ`
+while asynchronous reset/preset overrides still fire immediately. -/
+def evalFlopNextClockAware (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
+    (curQ : Bool) : Bool :=
+  evalFlopNext (clkActive && f.rootClock.isDynamic) env f curQ
+
+/-- Direct netlist next-state evaluation respecting constant-tied clocks
+(`evalFlopNextClockAware`). -/
+def evalNetlistNextClockAware (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.size)
+    (st : Bits nl.flops.size) : Bits nl.flops.size :=
+  let env := evalDrivers (initEnv nl inp st) nl.drivers
+  fun j => evalFlopNextClockAware clkActive env nl.flops[j] (st j)
 
 /-- Direct netlist primary-output evaluation. -/
 def evalNetlistOut (nl : ElabNetlist) (inp : Bits nl.piIds.size)
@@ -415,6 +453,55 @@ def lowerElabToAig (nl : ElabNetlist) :
   let (g2, nextLits) ← lowerFlopsAux g1 lm1 #[] nl.flops.toList
   let outLits := nl.poSigs.map (lowerNetSig lm1)
   .ok (g2, nextLits, outLits)
+
+/-- Lower one flip-flop lane's next-state function respecting constant-tied clocks (S5-04):
+if `f.rootClock` is `.const _`, clocked capture and sync resets are permanently disabled
+(`effEnLit := 0`) so the flop holds `curLit`, while async preset/reset overrides still fire. -/
+def lowerFlopNextClockAware (g : Aig) (litMap : Array UInt32) (f : ElabFlop) :
+    Except String (Aig × UInt32) := do
+  let curLit := litMap.getD f.qId 0
+  let dLit := lowerNetSig litMap f.dSig
+  let (g1, effEnLit) ←
+    if f.rootClock.isDynamic then lowerEnableList g litMap f.enConds
+    else .ok (g, 0)
+  let rstActiveLit : UInt32 := sigActiveLit litMap f.rst.sig? f.rst.active
+  let setActiveLit : UInt32 := sigActiveLit litMap f.rst.setSig? f.rst.setActive
+  let rstValLit : UInt32 := if f.rst.resetVal then 1 else 0
+  let setValLit : UInt32 := if f.rst.setVal then 1 else 0
+  let (g2, d1Lit) ← emitOptOverride f.rst.setKind .sync g1 setActiveLit setValLit dLit
+  let (g3, syncLit) ← emitOptOverride f.rst.kind .sync g2 rstActiveLit rstValLit d1Lit
+  let (g4, clkLit) ← emitIte g3 effEnLit syncLit curLit
+  let (g5, afterAsyncSet) ← emitOptOverride f.rst.setKind .async g4 setActiveLit setValLit clkLit
+  emitOptOverride f.rst.kind .async g5 rstActiveLit rstValLit afterAsyncSet
+
+/-- Lower a list of flip-flops under clock-aware constant-clock semantics. -/
+def lowerFlopsClockAwareAux (g : Aig) (litMap : Array UInt32) (acc : Array UInt32) :
+    List ElabFlop → Except String (Aig × Array UInt32)
+  | [] => .ok (g, acc)
+  | f :: fs => do
+    let (g1, nl) ← lowerFlopNextClockAware g litMap f
+    lowerFlopsClockAwareAux g1 litMap (acc.push nl) fs
+
+/-- Clock-aware AIG lowering (closes S5-04): constant-clocked flops hold state unless
+asynchronously reset/preset, while dynamic-clocked flops tick normally. -/
+def lowerElabToAigClockAware (nl : ElabNetlist) :
+    Except String (Aig × Array UInt32 × Array UInt32) := do
+  if !(2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296) then
+    .error "AIG atom capacity exceeded"
+  let g0 : Aig := { A := nl.piIds.size + nl.flops.size, nodes := #[] }
+  let lm0 := initLitMap nl
+  let (g1, lm1) ← lowerDrivers g0 lm0 nl.drivers
+  let (g2, nextLits) ← lowerFlopsClockAwareAux g1 lm1 #[] nl.flops.toList
+  let outLits := nl.poSigs.map (lowerNetSig lm1)
+  .ok (g2, nextLits, outLits)
+
+/-- Strict single-clock AIG lowering (closes S5-04): rejects any netlist containing a
+constant-clocked flop or mismatched `(rootClock, clkPol)` domain before lowering. -/
+def lowerElabToAigChecked (nl : ElabNetlist) :
+    Except String (Aig × Array UInt32 × Array UInt32) := do
+  if !checkSingleDynamicClockDomain nl then
+    .error "constant-clocked or multi-clock-domain flop rejected by single-clock lowering"
+  lowerElabToAig nl
 
 end
 
@@ -1326,6 +1413,232 @@ theorem lowerElabToAig_lits_wf {nl : ElabNetlist} (hwf : checkElabWf nl = true)
     have hSig := lowerNetSig_spec hdSpec.2 nl.poSigs[j]
       (hParts.2.1 _ (Array.getElem_mem_toList hjPo))
     simpa [Array.getElem_map] using lit_lt_ext hfSpec.1 hSig.1
+
+/-! ## 6. Constant-Clock Soundness (`S5-04`, `<= std3`) -/
+
+theorem checkSingleDynamicClockDomain_implies_dynamic {nl : ElabNetlist}
+    (h : checkSingleDynamicClockDomain nl = true) :
+    ∀ f ∈ nl.flops.toList, f.rootClock.isDynamic = true := by
+  unfold checkSingleDynamicClockDomain at h
+  cases hf : nl.flops.toList with
+  | nil => intro f hm; cases hm
+  | cons f0 rest =>
+    rw [hf] at h
+    simp only [Bool.and_eq_true] at h
+    intro f hm
+    rcases List.mem_cons.mp hm with rfl | hmem
+    · exact h.1
+    · have hf' := List.all_eq_true.mp h.2 f hmem
+      simp only [Bool.and_eq_true] at hf'
+      exact hf'.1.1
+
+theorem evalFlopNextClockAware_const_clock_holds (clkActive : Bool) (env : NetId → Bool)
+    (f : ElabFlop) (curQ : Bool) (b : Bool) (hconst : f.rootClock = .const b)
+    (hNoArst : f.rst.kind ≠ .async) (hNoAset : f.rst.setKind ≠ .async) :
+    evalFlopNextClockAware clkActive env f curQ = curQ := by
+  unfold evalFlopNextClockAware evalFlopNext
+  rw [hconst]
+  cases hk : f.rst.kind <;> cases hsk : f.rst.setKind <;> simp_all [NetSig.isDynamic]
+
+theorem evalFlopNextClockAware_const_clock_async_rst (clkActive : Bool) (env : NetId → Bool)
+    (f : ElabFlop) (curQ : Bool) (b : Bool) (rSig : NetSig)
+    (_hconst : f.rootClock = .const b)
+    (hRK : f.rst.kind = .async) (hRS : f.rst.sig? = some rSig)
+    (hAct : rSig.eval env = f.rst.active) :
+    evalFlopNextClockAware clkActive env f curQ = f.rst.resetVal := by
+  simp [evalFlopNextClockAware, evalFlopNext, hRK, hRS, hAct]
+
+theorem evalFlopNextClockAware_eq_of_dynamic (clkActive : Bool) (env : NetId → Bool)
+    (f : ElabFlop) (curQ : Bool) (hdyn : f.rootClock.isDynamic = true) :
+    evalFlopNextClockAware clkActive env f curQ = evalFlopNext clkActive env f curQ := by
+  simp [evalFlopNextClockAware, hdyn]
+
+private theorem lowerFlopNextClockAware_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
+    {env : NetId → Bool} {ρ : Nat → Bool} {f : ElabFlop} {curQ : Bool} {out : UInt32}
+    (hm : LitMapMatches g lm numNets env ρ)
+    (hcur : f.qId < numNets) (hqEq : env f.qId = curQ)
+    (hd : ∀ id ∈ f.dSig.deps, id < numNets)
+    (hen : ∀ e ∈ f.enConds, ∀ id ∈ e.deps, id < numNets)
+    (hrst : ∀ id ∈ f.rst.deps, id < numNets)
+    (h : lowerFlopNextClockAware g lm f = .ok (g', out)) :
+    g ≤ g' ∧ g'.Wf ∧ (out >>> 1).toNat < g'.A + 1 + g'.nodes.size ∧
+      g'.evalLit ρ out = evalFlopNextClockAware true env f curQ := by
+  unfold lowerFlopNextClockAware at h
+  cases hdyn : f.rootClock.isDynamic with
+  | true =>
+    simp only [hdyn, ↓reduceIte] at h
+    cases hEn : lowerEnableList g lm f.enConds with
+    | error err => simp [hEn, bind, Except.bind] at h
+    | ok p1 =>
+      simp only [hEn, bind, Except.bind] at h
+      have hsEn := lowerEnableList_spec hm hen hEn
+      have hsT := lowerFlopTail_spec (clkActive := true) hm hsEn.1 hsEn.2.1 hsEn.2.2.1
+        (by simpa using hsEn.2.2.2) hcur hqEq hd hrst h
+      exact ⟨Aig.extends_trans hsEn.1 hsT.1, hsT.2.1, hsT.2.2.1, by
+        simpa [evalFlopNextClockAware, hdyn] using hsT.2.2.2⟩
+  | false =>
+    simp only [hdyn, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h
+    have hsT := lowerFlopTail_spec (clkActive := false) hm (Aig.extends_rfl g) hm.1
+      (by simp; omega) (by simp) hcur hqEq hd hrst h
+    exact ⟨hsT.1, hsT.2.1, hsT.2.2.1, by
+      simpa [evalFlopNextClockAware, hdyn] using hsT.2.2.2⟩
+
+private theorem lowerFlopsClockAwareAux_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
+    {env : NetId → Bool} {ρ : Nat → Bool} {acc acc' : Array UInt32} {fs : List ElabFlop}
+    (hm : LitMapMatches g lm numNets env ρ)
+    (hacc : ∀ (k : Nat), k < acc.size →
+      ((acc.getD k 0) >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hfs : ∀ f ∈ fs,
+      f.qId < numNets ∧
+      (∀ id ∈ f.dSig.deps, id < numNets) ∧
+      (∀ e ∈ f.enConds, ∀ id ∈ e.deps, id < numNets) ∧
+      (∀ id ∈ f.rst.deps, id < numNets))
+    (h : lowerFlopsClockAwareAux g lm acc fs = .ok (g', acc')) :
+    g ≤ g' ∧ g'.Wf ∧ acc'.size = acc.size + fs.length ∧
+      (∀ k : Nat, k < acc.size →
+        acc'.getD k 0 = acc.getD k 0 ∧
+        g'.evalLit ρ (acc.getD k 0) = g.evalLit ρ (acc.getD k 0)) ∧
+      (∀ (k : Nat) (hk : k < fs.length),
+        ((acc'.getD (acc.size + k) 0) >>> 1).toNat < g'.A + 1 + g'.nodes.size ∧
+        g'.evalLit ρ (acc'.getD (acc.size + k) 0) =
+          evalFlopNextClockAware true env fs[k] (env fs[k].qId)) :=
+  lowerFlopsFold_spec (Inv := fun ga => LitMapMatches ga lm numNets env ρ) (ρ := ρ)
+    (fun ga f => lowerFlopNextClockAware ga lm f)
+    (fun ga acc l => lowerFlopsClockAwareAux ga lm acc l)
+    (fun f => evalFlopNextClockAware true env f (env f.qId))
+    (fun _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun hm' hext hwf' => litMapMatches_extend hext hwf' hm') hm hm.1 hacc
+    (fun hm' _ hf hstep =>
+      let hb := hfs _ hf
+      lowerFlopNextClockAware_spec hm' hb.1 rfl hb.2.1 hb.2.2.1 hb.2.2.2 hstep) h
+
+private theorem lowerElabToAigClockAware_decomp {nl : ElabNetlist}
+    {aig : Aig} {nextLits outLits : Array UInt32}
+    (h : lowerElabToAigClockAware nl = .ok (aig, nextLits, outLits)) :
+    ∃ (_ : 2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296)
+      (p1 : Aig × Array UInt32) (p2 : Aig × Array UInt32),
+      lowerDrivers { A := nl.piIds.size + nl.flops.size, nodes := #[] }
+        (initLitMap nl) nl.drivers = .ok p1 ∧
+      lowerFlopsClockAwareAux p1.1 p1.2 #[] nl.flops.toList = .ok p2 ∧
+      aig = p2.1 ∧ nextLits = p2.2 ∧ outLits = nl.poSigs.map (lowerNetSig p1.2) := by
+  unfold lowerElabToAigClockAware at h
+  split at h
+  · simp [bind, Except.bind] at h
+  · next hnot =>
+    have hcap : 2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296 := by simpa using hnot
+    simp only [bind, Except.bind] at h
+    cases hdrv : lowerDrivers { A := nl.piIds.size + nl.flops.size, nodes := #[] }
+        (initLitMap nl) nl.drivers with
+    | error e => simp [hdrv] at h
+    | ok p1 =>
+      simp only [hdrv] at h
+      cases hfl : lowerFlopsClockAwareAux p1.1 p1.2 #[] nl.flops.toList with
+      | error e => simp [hfl] at h
+      | ok p2 =>
+        simp only [hfl, Except.ok.injEq, Prod.mk.injEq] at h
+        refine ⟨hcap, p1, p2, rfl, ?_, h.1.symm, h.2.1.symm, h.2.2.symm⟩
+        rw [hfl]
+
+/-- Soundness of clock-aware AIG lowering (`S5-04`, `<= std3`): constant-clocked flops
+hold state (modulo async reset/preset) instead of falsely clocking every cycle. -/
+theorem lowerElabToAigClockAware_sound {nl : ElabNetlist} (hwf : checkElabWf nl = true)
+    {aig : Aig} {nextLits outLits : Array UInt32}
+    (h : lowerElabToAigClockAware nl = .ok (aig, nextLits, outLits)) :
+    aig.Wf ∧
+    (∀ inp st (i : Fin nl.flops.size),
+      aig.evalLit (encodeEnv nl inp st) (nextLits.getD i.val 0) =
+        evalNetlistNextClockAware true nl inp st i) ∧
+    (∀ inp st (j : Fin nl.poSigs.size),
+      aig.evalLit (encodeEnv nl inp st) (outLits.getD j.val 0) =
+        evalNetlistOut nl inp st j) := by
+  obtain ⟨hcap, p1, p2, hdrv, hfl, rfl, rfl, rfl⟩ := lowerElabToAigClockAware_decomp h
+  have hParts := checkElabWf_parts hwf
+  have hStep (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :=
+    let hm0 := initLitMap_matches nl inp st hcap
+    let hdSpec := lowerDrivers_spec hm0 hParts.2.2.2.1 hdrv
+    let hfSpec :=
+      lowerFlopsClockAwareAux_spec hdSpec.2 (fun k hk => by simp at hk) hParts.2.2.1 hfl
+    And.intro hdSpec hfSpec
+  refine ⟨(hStep (fun _ => false) (fun _ => false)).2.2.1, fun inp st i => ?_, fun inp st j => ?_⟩
+  · have hGet := (hStep inp st).2.2.2.2.2 i.val (by simp)
+    simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList] at hGet
+    dsimp only [evalNetlistNextClockAware]
+    have hq := initEnv_flop_qId hParts.2.2.2.2.1 inp st i
+    rw [hGet.2]; congr 1
+  · have ⟨hdSpec, hfSpec⟩ := hStep inp st
+    have hSig := lowerNetSig_spec hdSpec.2 nl.poSigs[j.val]
+      (hParts.2.1 _ (Array.getElem_mem_toList j.isLt))
+    dsimp only [evalNetlistOut]
+    simp only [Array.getD_eq_getD_getElem?,
+      Array.getElem?_eq_getElem (by simp : j.val < (nl.poSigs.map (lowerNetSig p1.2)).size),
+      Option.getD_some, Array.getElem_map]
+    rw [Aig.evalLit_extend_node hfSpec.1 hSig.1, hSig.2]; rfl
+
+/-- Exact array-size and literal-bound guarantees for `lowerElabToAigClockAware`. -/
+theorem lowerElabToAigClockAware_lits_wf {nl : ElabNetlist} (hwf : checkElabWf nl = true)
+    {aig : Aig} {nextLits outLits : Array UInt32}
+    (h : lowerElabToAigClockAware nl = .ok (aig, nextLits, outLits)) :
+    aig.A = nl.piIds.size + nl.flops.size ∧
+    nextLits.size = nl.flops.size ∧
+    outLits.size = nl.poSigs.size ∧
+    (∀ i (_hi : i < nextLits.size), (nextLits[i] >>> 1).toNat < aig.A + 1 + aig.nodes.size) ∧
+    (∀ j (_hj : j < outLits.size), (outLits[j] >>> 1).toNat < aig.A + 1 + aig.nodes.size) := by
+  obtain ⟨hcap, p1, p2, hdrv, hfl, rfl, rfl, rfl⟩ := lowerElabToAigClockAware_decomp h
+  have hParts := checkElabWf_parts hwf
+  have hm0 := initLitMap_matches nl (fun _ => false) (fun _ => false) hcap
+  have hdSpec := lowerDrivers_spec hm0 hParts.2.2.2.1 hdrv
+  have hfSpec :=
+    lowerFlopsClockAwareAux_spec hdSpec.2 (fun k hk => by simp at hk) hParts.2.2.1 hfl
+  have hA : p2.1.A = nl.piIds.size + nl.flops.size := by
+    have h1 := hdSpec.1.1; dsimp only at h1; have h2 := hfSpec.1.1; omega
+  have hNextSz : p2.2.size = nl.flops.size := by simpa using hfSpec.2.2.1
+  refine ⟨hA, hNextSz, by simp, fun i hi => ?_, fun j hj => ?_⟩
+  · have hGet := (hfSpec.2.2.2.2 i (by simpa [hNextSz] using hi)).1
+    simpa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hi] using hGet
+  · have hjPo : j < nl.poSigs.size := by simpa using hj
+    have hSig := lowerNetSig_spec hdSpec.2 nl.poSigs[j]
+      (hParts.2.1 _ (Array.getElem_mem_toList hjPo))
+    simpa [Array.getElem_map] using lit_lt_ext hfSpec.1 hSig.1
+
+/-- `lowerElabToAigChecked` rejects any netlist containing a constant-clocked flop (S5-04). -/
+theorem lowerElabToAigChecked_rejects_const_clock {nl : ElabNetlist}
+    (hconst : ∃ f ∈ nl.flops.toList, ∃ b : Bool, f.rootClock = .const b) :
+    (lowerElabToAigChecked nl).isOk = false := by
+  rcases hconst with ⟨f, hf, b, hrc⟩
+  have hNotDyn : checkSingleDynamicClockDomain nl = false := by
+    cases hc : checkSingleDynamicClockDomain nl with
+    | false => rfl
+    | true =>
+      have hd := checkSingleDynamicClockDomain_implies_dynamic hc f hf
+      rw [hrc] at hd
+      cases hd
+  simp [lowerElabToAigChecked, hNotDyn, bind, Except.bind, Except.isOk, Except.toBool]
+
+/-- Soundness of `lowerElabToAigChecked`: every accepted netlist has a single dynamic clock
+domain and lowers faithfully to both `evalNetlistNextClockAware true` and `evalNetlistNext true`. -/
+theorem lowerElabToAigChecked_sound {nl : ElabNetlist} (hwf : checkElabWf nl = true)
+    {aig : Aig} {nextLits outLits : Array UInt32}
+    (h : lowerElabToAigChecked nl = .ok (aig, nextLits, outLits)) :
+    checkSingleDynamicClockDomain nl = true ∧
+    aig.Wf ∧
+    (∀ inp st (i : Fin nl.flops.size),
+      aig.evalLit (encodeEnv nl inp st) (nextLits.getD i.val 0) =
+        evalNetlistNextClockAware true nl inp st i) ∧
+    (∀ inp st (j : Fin nl.poSigs.size),
+      aig.evalLit (encodeEnv nl inp st) (outLits.getD j.val 0) =
+        evalNetlistOut nl inp st j) := by
+  unfold lowerElabToAigChecked at h
+  cases hc : checkSingleDynamicClockDomain nl with
+  | false => simp [hc, bind, Except.bind] at h
+  | true =>
+    simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    obtain ⟨haigWf, hNext, hOut⟩ := lowerElabToAig_sound hwf h
+    refine ⟨rfl, haigWf, fun inp st i => ?_, hOut⟩
+    have hdyn := checkSingleDynamicClockDomain_implies_dynamic hc nl.flops[i]
+      (Array.getElem_mem_toList i.isLt)
+    rw [hNext inp st i]
+    dsimp only [evalNetlistNext, evalNetlistNextClockAware, evalFlopNextClockAware]
+    rw [hdyn]; rfl
 
 end
 

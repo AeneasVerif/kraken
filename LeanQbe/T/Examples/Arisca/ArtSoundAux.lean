@@ -261,11 +261,11 @@ theorem xmask_bit (j t : Nat) (hj : j < 6) (ht : t < 64) : (xmask j).testBit t =
 
 /-! ## Initial polynomial -/
 
-theorem evalL_append (l₁ l₂ : List Poly) :
+@[grind =] theorem evalL_append (l₁ l₂ : List Poly) :
     evalL w σ (l₁ ++ l₂) = evalL w σ l₁ + evalL w σ l₂ := by
   induction l₁ with
-  | nil => rw [List.nil_append, evalL_nil]; grind
-  | cons a t ih => rw [List.cons_append, evalL_cons, evalL_cons, ih]; grind
+  | nil => grind
+  | cons a t ih => grind
 
 theorem woTerms_eq (M : Nat) (refs : List Nat) : woTerms M refs = woFrom M refs 0 := rfl
 
@@ -292,8 +292,8 @@ theorem woFrom_eval (M : Nat) (hM : M = 2 ^ w) (refs : List Nat) (j : Nat) :
     rcases Nat.mod_two_eq_zero_or_one r with h | h <;> rw [h] <;> cases σ (2 * (r / 2)) <;>
       simp [bv, e0]
 
-theorem wSum_nil : wSum w σ [] = 0 := rfl
-theorem wSum_cons (a : Nat × Nat) (A : List (Nat × Nat)) :
+@[grind =] theorem wSum_nil : wSum w σ [] = 0 := rfl
+@[grind =] theorem wSum_cons (a : Nat × Nat) (A : List (Nat × Nat)) :
     wSum w σ (a :: A) = BitVec.ofNat w a.1 * monoVal w σ a.2 + wSum w σ A := rfl
 
 theorem prodRow_cons (M : Nat) (a : Nat × Nat) (tail : List Poly) (b : Nat × Nat)

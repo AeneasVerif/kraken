@@ -366,6 +366,17 @@ mutual
         SwitchCases.Wf Gv Gl Gf (.case pat b₁ r₁) (.case pat b₂ r₂)
 end
 
+/-- Context-based relational parametricity on `FnBodies`. -/
+inductive FnBodies.Wf : {sigs : List FnSig} → FnCtx F₁ F₂ →
+    FnBodies V₁ L₁ F₁ sigs → FnBodies V₂ L₂ F₂ sigs → Prop where
+  | nil {Gf} : FnBodies.Wf Gf .nil .nil
+  | cons {as r} {sigs : List FnSig} {Gf}
+      {b₁ : Tup V₁ as → Expr V₁ L₁ F₁ r r} {b₂ : Tup V₂ as → Expr V₂ L₂ F₂ r r}
+      {bs₁ : FnBodies V₁ L₁ F₁ sigs} {bs₂ : FnBodies V₂ L₂ F₂ sigs} :
+      (∀ xs₁ xs₂, Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (b₁ xs₁) (b₂ xs₂)) →
+      FnBodies.Wf Gf bs₁ bs₂ →
+      FnBodies.Wf Gf (.cons b₁ bs₁) (.cons b₂ bs₂)
+
 /-- Context-based relational parametricity on `Module`. -/
 inductive Module.Wf : {exports : List FnSig} → FnCtx F₁ F₂ →
     Module V₁ L₁ F₁ exports → Module V₂ L₂ F₂ exports → Prop where
@@ -375,6 +386,14 @@ inductive Module.Wf : {exports : List FnSig} → FnCtx F₁ F₂ →
       (∀ xs₁ xs₂, Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (b₁ xs₁) (b₂ xs₂)) →
       (∀ f₁ f₂, Module.Wf (⟨(as, r), f₁, f₂⟩ :: Gf) (k₁ f₁) (k₂ f₂)) →
       Module.Wf Gf (.letFn name b₁ k₁) (.letFn name b₂ k₂)
+  | letMutRec {exports sigs Gf} (names : Tup (fun _ : FnSig => String) sigs)
+      {bs₁ : FnTup F₁ sigs → FnBodies V₁ L₁ F₁ sigs}
+      {bs₂ : FnTup F₂ sigs → FnBodies V₂ L₂ F₂ sigs}
+      {k₁ : FnTup F₁ sigs → Module V₁ L₁ F₁ exports}
+      {k₂ : FnTup F₂ sigs → Module V₂ L₂ F₂ exports} :
+      (∀ fs₁ fs₂, FnBodies.Wf (Tup.zip fs₁ fs₂ ++ Gf) (bs₁ fs₁) (bs₂ fs₂)) →
+      (∀ fs₁ fs₂, Module.Wf (Tup.zip fs₁ fs₂ ++ Gf) (k₁ fs₁) (k₂ fs₂)) →
+      Module.Wf Gf (.letMutRec names bs₁ k₁) (.letMutRec names bs₂ k₂)
   | export_ {exports Gf} {fs₁ fs₂} :
       TRel (fun sig f₁ f₂ => ⟨sig, f₁, f₂⟩ ∈ Gf) fs₁ fs₂ →
       Module.Wf (exports := exports) Gf (.export_ fs₁) (.export_ fs₂)
@@ -553,6 +572,18 @@ mutual
         SwitchCases.Sim (.case pat b₁ r₁) (.case pat b₂ r₂)
 end
 
+/-- Relation-based simulation on `FnBodies` (quantifying freshly over `RL` per body). -/
+inductive FnBodies.Sim : {sigs : List FnSig} →
+    FnBodies V₁ L₁ F₁ sigs → FnBodies V₂ L₂ F₂ sigs → Prop where
+  | nil : FnBodies.Sim .nil .nil
+  | cons {as r} {sigs : List FnSig}
+      {b₁ : Tup V₁ as → Expr V₁ L₁ F₁ r r} {b₂ : Tup V₂ as → Expr V₂ L₂ F₂ r r}
+      {bs₁ : FnBodies V₁ L₁ F₁ sigs} {bs₂ : FnBodies V₂ L₂ F₂ sigs} :
+      (∀ (RL' : ∀ t, L₁ t → L₂ t → Prop) (xs₁ : Tup V₁ as) (xs₂ : Tup V₂ as),
+        TRel RV xs₁ xs₂ → Expr.Sim RV RL' RF (b₁ xs₁) (b₂ xs₂)) →
+      FnBodies.Sim bs₁ bs₂ →
+      FnBodies.Sim (.cons b₁ bs₁) (.cons b₂ bs₂)
+
 /-- Relation-based simulation on `Module` (quantifying freshly over `RL` per function body). -/
 inductive Module.Sim : {exports : List FnSig} →
     Module V₁ L₁ F₁ exports → Module V₂ L₂ F₂ exports → Prop where
@@ -563,6 +594,16 @@ inductive Module.Sim : {exports : List FnSig} →
         TRel RV xs₁ xs₂ → Expr.Sim RV RL' RF (b₁ xs₁) (b₂ xs₂)) →
       (∀ f₁ f₂, RF as r f₁ f₂ → Module.Sim (k₁ f₁) (k₂ f₂)) →
       Module.Sim (.letFn name b₁ k₁) (.letFn name b₂ k₂)
+  | letMutRec {exports sigs} (names : Tup (fun _ : FnSig => String) sigs)
+      {bs₁ : FnTup F₁ sigs → FnBodies V₁ L₁ F₁ sigs}
+      {bs₂ : FnTup F₂ sigs → FnBodies V₂ L₂ F₂ sigs}
+      {k₁ : FnTup F₁ sigs → Module V₁ L₁ F₁ exports}
+      {k₂ : FnTup F₂ sigs → Module V₂ L₂ F₂ exports} :
+      (∀ fs₁ fs₂, TRel (fun (sig : FnSig) f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂ →
+        FnBodies.Sim RV RF (bs₁ fs₁) (bs₂ fs₂)) →
+      (∀ fs₁ fs₂, TRel (fun (sig : FnSig) f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂ →
+        Module.Sim (k₁ fs₁) (k₂ fs₂)) →
+      Module.Sim (.letMutRec names bs₁ k₁) (.letMutRec names bs₂ k₂)
   | export_ {exports} {fs₁ fs₂} :
       TRel (fun sig f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂ →
       Module.Sim (exports := exports) (.export_ fs₁) (.export_ fs₂)
@@ -865,6 +906,32 @@ mutual
         .case pat (hb.toSim hGv hGl hGf) (hr.toSim hGv hGl hGf)
 end
 
+private theorem fn_ctx_rel_append {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+    {sigs : List FnSig} {fs₁ : FnTup F₁ sigs} {fs₂ : FnTup F₂ sigs} {Gf : FnCtx F₁ F₂}
+    (hfs : TRel (fun sig f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂)
+    (hGf : ∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) :
+    ∀ p ∈ (Tup.zip fs₁ fs₂ ++ Gf), RF p.1.1 p.1.2 p.2.1 p.2.2 := by
+  intro p hp
+  rcases List.mem_append.mp hp with h1 | h2
+  · exact trel_zip_all hfs p h1
+  · exact hGf p h2
+
+/-- Bridge `FnBodies.Wf → FnBodies.Sim`. -/
+theorem FnBodies.Wf.toSim
+    {RV : ∀ t, V₁ t → V₂ t → Prop} {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+    {sigs : List FnSig} {Gf : FnCtx F₁ F₂}
+    {bs₁ : FnBodies V₁ L₁ F₁ sigs} {bs₂ : FnBodies V₂ L₂ F₂ sigs}
+    (h : FnBodies.Wf Gf bs₁ bs₂)
+    (hGf : ∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) :
+    FnBodies.Sim RV RF bs₁ bs₂ := by
+  induction h with
+  | nil => exact .nil
+  | cons hb _ ih =>
+      exact .cons
+        (fun RL' xs₁ xs₂ hxs =>
+          (hb xs₁ xs₂).toSim (trel_zip_all hxs) (fun _ hp => nomatch hp) hGf)
+        (ih hGf)
+
 /-- Bridge `Module.Wf → Module.Sim`. -/
 theorem Module.Wf.toSim
     {RV : ∀ t, V₁ t → V₂ t → Prop} {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
@@ -879,6 +946,10 @@ theorem Module.Wf.toSim
         (fun RL' xs₁ xs₂ hxs =>
           (hb xs₁ xs₂).toSim (trel_zip_all hxs) (fun _ hp => nomatch hp) hGf)
         (fun f₁ f₂ hf => ihk f₁ f₂ (fn_ctx_rel_cons hf hGf))
+  | letMutRec names hbs _ ihk =>
+      exact .letMutRec names
+        (fun fs₁ fs₂ hfs => (hbs fs₁ fs₂).toSim (fn_ctx_rel_append hfs hGf))
+        (fun fs₁ fs₂ hfs => ihk fs₁ fs₂ (fn_ctx_rel_append hfs hGf))
   | export_ hfs =>
       exact .export_ (trel_of_mem_fnCtx hGf hfs)
 
@@ -896,6 +967,232 @@ theorem ClosedModule.Wf.toSim {exports : List FnSig} {M : ClosedModule exports} 
     (RV : ∀ t, V₁ t → V₂ t → Prop) (RF : ∀ ps rt, F₁ ps rt → F₂ ps rt → Prop) :
     Module.Sim (L₁ := L₁) (L₂ := L₂) RV RF (M V₁ L₁ F₁) (M V₂ L₂ F₂) :=
   (hwf V₁ V₂ L₁ L₂ F₁ F₂).toSim (fun _ hp => nomatch hp)
+
+/-! ### Functorial Simulation Transfer (`Expr.Sim.mapFn_left`, `Expr.Sim.mapFn_both`) -/
+
+section MapFnSim
+variable {F₁' F₂' : List HareTy → HareTy → Type}
+
+mutual
+  /-- Transfer `Expr.Sim` across `Expr.mapFn φ` on the left operand. -/
+  theorem Expr.Sim.mapFn_left
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂ as r → Prop}
+      (φ : ∀ as r, F₁ as r → F₁' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ as r f₁) f₂) :
+      {retTy t : HareTy} → {e₁ : Expr V₁ L₁ F₁ retTy t} → {e₂ : Expr V₂ L₂ F₂ retTy t} →
+      Expr.Sim RV RL RF e₁ e₂ → Expr.Sim RV RL RF' (e₁.mapFn φ) e₂
+    | _, _, _, _, .var h => .var h
+    | _, _, _, _, .const v => .const v
+    | _, _, _, _, .unop op he => .unop op (he.mapFn_left φ hφ)
+    | _, _, _, _, .binop op h1 h2 => .binop op (h1.mapFn_left φ hφ) (h2.mapFn_left φ hφ)
+    | _, _, _, _, .cast op he => .cast op (he.mapFn_left φ hφ)
+    | _, _, _, _, .isType m he => .isType m (he.mapFn_left φ hφ)
+    | _, _, _, _, .isNull he => .isNull (he.mapFn_left φ hφ)
+    | _, _, _, _, .mkTuple hes => .mkTuple (hes.mapFn_left φ hφ)
+    | _, _, _, _, .projTuple m he => .projTuple m (he.mapFn_left φ hφ)
+    | _, _, _, _, .mkStruct nm pk hes => .mkStruct nm pk (hes.mapFn_left φ hφ)
+    | _, _, _, _, .projStruct m he => .projStruct m (he.mapFn_left φ hφ)
+    | _, _, _, _, .mkSlice hd hl hc =>
+        .mkSlice (hd.mapFn_left φ hφ) (hl.mapFn_left φ hφ) (hc.mapFn_left φ hφ)
+    | _, _, _, _, .sliceLen he => .sliceLen (he.mapFn_left φ hφ)
+    | _, _, _, _, .sliceCap he => .sliceCap (he.mapFn_left φ hφ)
+    | _, _, _, _, .sliceData he => .sliceData (he.mapFn_left φ hφ)
+    | _, _, _, _, .deref hp => .deref (hp.mapFn_left φ hφ)
+    | _, _, _, _, .store hp hv => .store (hp.mapFn_left φ hφ) (hv.mapFn_left φ hφ)
+    | _, _, _, _, .sliceIndex hs hi => .sliceIndex (hs.mapFn_left φ hφ) (hi.mapFn_left φ hφ)
+    | _, _, _, _, .sliceStore hs hi hv =>
+        .sliceStore (hs.mapFn_left φ hφ) (hi.mapFn_left φ hφ) (hv.mapFn_left φ hφ)
+    | _, _, _, _, .subslice hs hl hh =>
+        .subslice (hs.mapFn_left φ hφ) (hl.mapFn_left φ hφ) (hh.mapFn_left φ hφ)
+    | _, _, _, _, .let_ he hk =>
+        .let_ (he.mapFn_left φ hφ) (fun x₁ x₂ hx => (hk x₁ x₂ hx).mapFn_left φ hφ)
+    | _, _, _, _, .if_ hc ht he =>
+        .if_ (hc.mapFn_left φ hφ) (ht.mapFn_left φ hφ) (he.mapFn_left φ hφ)
+    | _, _, _, _, .switch_ hs hcs => .switch_ (hs.mapFn_left φ hφ) (hcs.mapFn_left φ hφ)
+    | _, _, _, _, .match_ hs has => .match_ (hs.mapFn_left φ hφ) (has.mapFn_left φ hφ)
+    | _, _, _, _, .matchNull hs hn hp =>
+        .matchNull (hs.mapFn_left φ hφ) (hn.mapFn_left φ hφ)
+          (fun x₁ x₂ hx => (hp x₁ x₂ hx).mapFn_left φ hφ)
+    | _, _, _, _, .block hb => .block (fun l₁ l₂ hl => (hb l₁ l₂ hl).mapFn_left φ hφ)
+    | _, _, _, _, .loop hi hb =>
+        .loop (hi.mapFn_left φ hφ) fun c₁ c₂ k₁ k₂ s₁ s₂ hc hk hs =>
+          (hb c₁ c₂ k₁ k₂ s₁ s₂ hc hk hs).mapFn_left φ hφ
+    | _, _, _, _, .jump hl he => .jump hl (he.mapFn_left φ hφ)
+    | _, _, _, _, .ret he => .ret (he.mapFn_left φ hφ)
+    | _, _, _, _, .abort r => .abort r
+    | _, _, _, _, .absurd he => .absurd (he.mapFn_left φ hφ)
+    | _, _, _, _, .defer_ hc hb => .defer_ (hc.mapFn_left φ hφ) (hb.mapFn_left φ hφ)
+    | _, _, _, _, .call hf hes => .call (hφ _ _ _ _ hf) (hes.mapFn_left φ hφ)
+
+  theorem ExprList.Sim.mapFn_left
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂ as r → Prop}
+      (φ : ∀ as r, F₁ as r → F₁' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ as r f₁) f₂) :
+      {retTy : HareTy} → {ts : List HareTy} →
+      {es₁ : ExprList V₁ L₁ F₁ retTy ts} → {es₂ : ExprList V₂ L₂ F₂ retTy ts} →
+      ExprList.Sim RV RL RF es₁ es₂ → ExprList.Sim RV RL RF' (es₁.mapFn φ) es₂
+    | _, _, _, _, .nil => .nil
+    | _, _, _, _, .cons hh ht => .cons (hh.mapFn_left φ hφ) (ht.mapFn_left φ hφ)
+
+  theorem ExprFields.Sim.mapFn_left
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂ as r → Prop}
+      (φ : ∀ as r, F₁ as r → F₁' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ as r f₁) f₂) :
+      {retTy : HareTy} → {fs : StructFields} →
+      {es₁ : ExprFields V₁ L₁ F₁ retTy fs} → {es₂ : ExprFields V₂ L₂ F₂ retTy fs} →
+      ExprFields.Sim RV RL RF es₁ es₂ → ExprFields.Sim RV RL RF' (es₁.mapFn φ) es₂
+    | _, _, _, _, .nil => .nil
+    | _, _, _, _, .cons hh ht => .cons (hh.mapFn_left φ hφ) (ht.mapFn_left φ hφ)
+
+  theorem MatchArms.Sim.mapFn_left
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂ as r → Prop}
+      (φ : ∀ as r, F₁ as r → F₁' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ as r f₁) f₂) :
+      {retTy resTy : HareTy} → {ts : List HareTy} →
+      {as₁ : MatchArms V₁ L₁ F₁ retTy resTy ts} → {as₂ : MatchArms V₂ L₂ F₂ retTy resTy ts} →
+      MatchArms.Sim RV RL RF as₁ as₂ → MatchArms.Sim RV RL RF' (as₁.mapFn φ) as₂
+    | _, _, _, _, _, .nil => .nil
+    | _, _, _, _, _, .cons ha hr =>
+        .cons (fun x₁ x₂ hx => (ha x₁ x₂ hx).mapFn_left φ hφ) (hr.mapFn_left φ hφ)
+
+  theorem SwitchCases.Sim.mapFn_left
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂ as r → Prop}
+      (φ : ∀ as r, F₁ as r → F₁' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ as r f₁) f₂) :
+      {retTy scrutTy t : HareTy} →
+      {cs₁ : SwitchCases V₁ L₁ F₁ retTy scrutTy t} →
+      {cs₂ : SwitchCases V₂ L₂ F₂ retTy scrutTy t} →
+      SwitchCases.Sim RV RL RF cs₁ cs₂ → SwitchCases.Sim RV RL RF' (cs₁.mapFn φ) cs₂
+    | _, _, _, _, _, .default hb => .default (hb.mapFn_left φ hφ)
+    | _, _, _, _, _, .case pat hb hr => .case pat (hb.mapFn_left φ hφ) (hr.mapFn_left φ hφ)
+end
+
+mutual
+  /-- Transfer `Expr.Sim` across `Expr.mapFn` on both operands. -/
+  theorem Expr.Sim.mapFn_both
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂' as r → Prop}
+      (φ₁ : ∀ as r, F₁ as r → F₁' as r)
+      (φ₂ : ∀ as r, F₂ as r → F₂' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ₁ as r f₁) (φ₂ as r f₂)) :
+      {retTy t : HareTy} → {e₁ : Expr V₁ L₁ F₁ retTy t} → {e₂ : Expr V₂ L₂ F₂ retTy t} →
+      Expr.Sim RV RL RF e₁ e₂ → Expr.Sim RV RL RF' (e₁.mapFn φ₁) (e₂.mapFn φ₂)
+    | _, _, _, _, .var h => .var h
+    | _, _, _, _, .const v => .const v
+    | _, _, _, _, .unop op he => .unop op (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .binop op h1 h2 =>
+        .binop op (h1.mapFn_both φ₁ φ₂ hφ) (h2.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .cast op he => .cast op (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .isType m he => .isType m (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .isNull he => .isNull (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .mkTuple hes => .mkTuple (hes.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .projTuple m he => .projTuple m (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .mkStruct nm pk hes => .mkStruct nm pk (hes.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .projStruct m he => .projStruct m (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .mkSlice hd hl hc =>
+        .mkSlice (hd.mapFn_both φ₁ φ₂ hφ) (hl.mapFn_both φ₁ φ₂ hφ) (hc.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .sliceLen he => .sliceLen (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .sliceCap he => .sliceCap (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .sliceData he => .sliceData (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .deref hp => .deref (hp.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .store hp hv => .store (hp.mapFn_both φ₁ φ₂ hφ) (hv.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .sliceIndex hs hi =>
+        .sliceIndex (hs.mapFn_both φ₁ φ₂ hφ) (hi.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .sliceStore hs hi hv =>
+        .sliceStore (hs.mapFn_both φ₁ φ₂ hφ) (hi.mapFn_both φ₁ φ₂ hφ) (hv.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .subslice hs hl hh =>
+        .subslice (hs.mapFn_both φ₁ φ₂ hφ) (hl.mapFn_both φ₁ φ₂ hφ) (hh.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .let_ he hk =>
+        .let_ (he.mapFn_both φ₁ φ₂ hφ) (fun x₁ x₂ hx => (hk x₁ x₂ hx).mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .if_ hc ht he =>
+        .if_ (hc.mapFn_both φ₁ φ₂ hφ) (ht.mapFn_both φ₁ φ₂ hφ) (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .switch_ hs hcs =>
+        .switch_ (hs.mapFn_both φ₁ φ₂ hφ) (hcs.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .match_ hs has =>
+        .match_ (hs.mapFn_both φ₁ φ₂ hφ) (has.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .matchNull hs hn hp =>
+        .matchNull (hs.mapFn_both φ₁ φ₂ hφ) (hn.mapFn_both φ₁ φ₂ hφ)
+          (fun x₁ x₂ hx => (hp x₁ x₂ hx).mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .block hb => .block (fun l₁ l₂ hl => (hb l₁ l₂ hl).mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .loop hi hb =>
+        .loop (hi.mapFn_both φ₁ φ₂ hφ) fun c₁ c₂ k₁ k₂ s₁ s₂ hc hk hs =>
+          (hb c₁ c₂ k₁ k₂ s₁ s₂ hc hk hs).mapFn_both φ₁ φ₂ hφ
+    | _, _, _, _, .jump hl he => .jump hl (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .ret he => .ret (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .abort r => .abort r
+    | _, _, _, _, .absurd he => .absurd (he.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .defer_ hc hb => .defer_ (hc.mapFn_both φ₁ φ₂ hφ) (hb.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, .call hf hes => .call (hφ _ _ _ _ hf) (hes.mapFn_both φ₁ φ₂ hφ)
+
+  theorem ExprList.Sim.mapFn_both
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂' as r → Prop}
+      (φ₁ : ∀ as r, F₁ as r → F₁' as r)
+      (φ₂ : ∀ as r, F₂ as r → F₂' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ₁ as r f₁) (φ₂ as r f₂)) :
+      {retTy : HareTy} → {ts : List HareTy} →
+      {es₁ : ExprList V₁ L₁ F₁ retTy ts} → {es₂ : ExprList V₂ L₂ F₂ retTy ts} →
+      ExprList.Sim RV RL RF es₁ es₂ → ExprList.Sim RV RL RF' (es₁.mapFn φ₁) (es₂.mapFn φ₂)
+    | _, _, _, _, .nil => .nil
+    | _, _, _, _, .cons hh ht => .cons (hh.mapFn_both φ₁ φ₂ hφ) (ht.mapFn_both φ₁ φ₂ hφ)
+
+  theorem ExprFields.Sim.mapFn_both
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂' as r → Prop}
+      (φ₁ : ∀ as r, F₁ as r → F₁' as r)
+      (φ₂ : ∀ as r, F₂ as r → F₂' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ₁ as r f₁) (φ₂ as r f₂)) :
+      {retTy : HareTy} → {fs : StructFields} →
+      {es₁ : ExprFields V₁ L₁ F₁ retTy fs} → {es₂ : ExprFields V₂ L₂ F₂ retTy fs} →
+      ExprFields.Sim RV RL RF es₁ es₂ → ExprFields.Sim RV RL RF' (es₁.mapFn φ₁) (es₂.mapFn φ₂)
+    | _, _, _, _, .nil => .nil
+    | _, _, _, _, .cons hh ht => .cons (hh.mapFn_both φ₁ φ₂ hφ) (ht.mapFn_both φ₁ φ₂ hφ)
+
+  theorem MatchArms.Sim.mapFn_both
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂' as r → Prop}
+      (φ₁ : ∀ as r, F₁ as r → F₁' as r)
+      (φ₂ : ∀ as r, F₂ as r → F₂' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ₁ as r f₁) (φ₂ as r f₂)) :
+      {retTy resTy : HareTy} → {ts : List HareTy} →
+      {as₁ : MatchArms V₁ L₁ F₁ retTy resTy ts} → {as₂ : MatchArms V₂ L₂ F₂ retTy resTy ts} →
+      MatchArms.Sim RV RL RF as₁ as₂ → MatchArms.Sim RV RL RF' (as₁.mapFn φ₁) (as₂.mapFn φ₂)
+    | _, _, _, _, _, .nil => .nil
+    | _, _, _, _, _, .cons ha hr =>
+        .cons (fun x₁ x₂ hx => (ha x₁ x₂ hx).mapFn_both φ₁ φ₂ hφ) (hr.mapFn_both φ₁ φ₂ hφ)
+
+  theorem SwitchCases.Sim.mapFn_both
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+      {RF' : ∀ as r, F₁' as r → F₂' as r → Prop}
+      (φ₁ : ∀ as r, F₁ as r → F₁' as r)
+      (φ₂ : ∀ as r, F₂ as r → F₂' as r)
+      (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r (φ₁ as r f₁) (φ₂ as r f₂)) :
+      {retTy scrutTy t : HareTy} →
+      {cs₁ : SwitchCases V₁ L₁ F₁ retTy scrutTy t} →
+      {cs₂ : SwitchCases V₂ L₂ F₂ retTy scrutTy t} →
+      SwitchCases.Sim RV RL RF cs₁ cs₂ →
+      SwitchCases.Sim RV RL RF' (cs₁.mapFn φ₁) (cs₂.mapFn φ₂)
+    | _, _, _, _, _, .default hb => .default (hb.mapFn_both φ₁ φ₂ hφ)
+    | _, _, _, _, _, .case pat hb hr =>
+        .case pat (hb.mapFn_both φ₁ φ₂ hφ) (hr.mapFn_both φ₁ φ₂ hφ)
+end
+
+end MapFnSim
 
 /-! ### `Wf` Lemmas for Derived `?` / `!` Combinators -/
 
@@ -1061,9 +1358,9 @@ macro "hare_wf" : tactic =>
   `(tactic| (
     (try unfold Func.Wf)
     (try unfold ClosedModule.Wf)
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
-      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
-      Expr.voidLit, Expr.doneLit, Expr.nullLit])
+    (try dsimp only [Module.letRec, Module.letRec2, Expr.seq, Expr.and_, Expr.or_, Expr.assert_,
+      Expr.mkTagged, Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_,
+      Expr.continue_, Expr.voidLit, Expr.doneLit, Expr.nullLit])
     repeat
       first
       | intro _ _ _ _ _ _ _ _
@@ -1074,7 +1371,10 @@ macro "hare_wf" : tactic =>
       | refine Expr.tryProp_wf _ ?_
       | refine Expr.tryAssert_wf _ ?_
       | refine Module.Wf.letFn _ ?_ ?_
+      | refine Module.Wf.letMutRec _ ?_ ?_
       | refine Module.Wf.export_ ?_
+      | exact FnBodies.Wf.nil
+      | refine FnBodies.Wf.cons ?_ ?_
       | exact ExprList.Wf.nil
       | refine ExprList.Wf.cons ?_ ?_
       | exact ExprFields.Wf.nil

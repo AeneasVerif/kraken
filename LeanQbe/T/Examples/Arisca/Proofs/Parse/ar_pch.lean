@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pch
 public import LeanQbe.T.Examples.Arisca.Src.Parse
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_pch` (`Arisca.Proofs.Parse.ar_pch`)
@@ -16,12 +14,15 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Parse
 open LeanQbe.T.Examples.Arisca.Src.Parse
 
@@ -29,19 +30,20 @@ open LeanQbe.T.Examples.Arisca.Src.Parse
 public theorem ar_pch_wp (Γ : LeanQbe.T.Env) :
     ∀ xs m Q X, arPchSpec xs m Q X → Func.wp Γ ar_pch_body xs m Q X := by
   rintro ⟨b, n, pos, c, ⟨⟩⟩ m Q X ⟨bs, R, hn, hlen, hm, hQ⟩
-  unfold Func.wp ar_pch_body
   sym =>
     fsteps
-    · tactic => exact ⟨fun h => by omega, fun _ => ⟨rfl, rfl⟩⟩
-    · tactic =>
-        refine ⟨fun h => absurd ?_ hc, fun _ => ⟨rfl, rfl⟩⟩
+    · ftactic => exact ⟨fun h => by omega, fun _ => ⟨rfl, rfl⟩⟩
+    · ftactic =>
+        refine ⟨fun h => absurd ?_ ‹¬BitVec.setWidth 32 _ = BitVec.setWidth 32 c›,
+          fun _ => ⟨rfl, rfl⟩⟩
         simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
         apply BitVec.eq_of_toNat_eq
         have := (bs.getD pos.toNat 0).toNat_lt; have := c.isLt
         simp only [BitVec.toNat_setWidth, UInt8.toNat_toBitVec, h.2]
-    · tactic =>
+    · ftactic =>
         have hlt : pos.toNat < n.toNat := by omega
         have heq : (bs.getD pos.toNat 0).toNat = c.toNat := by
+          have hc := ‹BitVec.setWidth 32 _ = BitVec.setWidth 32 c›
           simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD] at hc
           have h := congrArg BitVec.toNat hc
           have := (bs.getD pos.toNat 0).toNat_lt; have := c.isLt

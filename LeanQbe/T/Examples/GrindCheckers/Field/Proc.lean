@@ -30,10 +30,9 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod
-import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # `GrindCheckers.Field.Proc`: Verified `QbeUnit`, `NativeProc`, `FastInterp` Bundle & Soundness

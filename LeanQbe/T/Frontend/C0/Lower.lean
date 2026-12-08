@@ -21,6 +21,36 @@ open LeanQbe.T
 
 /-! ## Mutually Recursive Expression, Condition, Call, and Statement Lowering -/
 
+private partial def resolveExprCasts (env : LayoutEnv) : Expr → Except String Expr
+  | .cast ty sub => do
+    pure (.cast (← resolveType env ty) (← resolveExprCasts env sub))
+  | .unary op sub => do
+    pure (.unary op (← resolveExprCasts env sub))
+  | .binary op a b => do
+    pure (.binary op (← resolveExprCasts env a) (← resolveExprCasts env b))
+  | .ternary c t e => do
+    pure (.ternary (← resolveExprCasts env c) (← resolveExprCasts env t) (← resolveExprCasts env e))
+  | e => pure e
+
+private partial def isConstIdxExprCand (ctx : LowerCtx) (env : LocalEnv) : Expr → Bool
+  | .intLit _ _ _ | .boolLit _ => true
+  | .var nm => (lookupEnv? env nm).isNone && ctx.enums.contains nm
+  | .cast _ sub => isConstIdxExprCand ctx env sub
+  | .unary .pos sub | .unary .neg sub | .unary .bitnot sub | .unary .lognot sub =>
+    isConstIdxExprCand ctx env sub
+  | .binary _ a b => isConstIdxExprCand ctx env a && isConstIdxExprCand ctx env b
+  | .ternary c t e =>
+    isConstIdxExprCand ctx env c && isConstIdxExprCand ctx env t && isConstIdxExprCand ctx env e
+  | _ => false
+
+private def tryEvalConstIdx (ctx : LowerCtx) (env : LocalEnv) (e : Expr) :
+    Except String (Option Int) := do
+  if !isConstIdxExprCand ctx env e then
+    pure none
+  else
+    let e' ← resolveExprCasts ctx.layout e
+    pure (some (← evalConstIntExpr ctx.layout ctx.enums e'))
+
 mutual
   private partial def lowerIndexAddr (ctx : LowerCtx) (env : LocalEnv) (arrE idxE : Expr)
       (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
@@ -188,7 +218,10 @@ mutual
     | .index (.var nm) idxE =>
       if (lookupEnv? env nm).isNone then
         if let some tbl := ctx.constTables.get? nm then
-          lowerConstTableLookupWith lowerExpr ctx env tbl idxE k
+          let idxE' := match (tryEvalConstIdx ctx env idxE).toOption.join with
+            | some cIdx => .intLit cIdx .none true
+            | none => idxE
+          lowerConstTableLookupWith lowerExpr ctx env tbl idxE' k
         else
           lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa =>
             loadMemScalar ctx.layout elemTy pa k
@@ -473,7 +506,7 @@ mutual
         breakTarget := none, contTarget := none, contInlineStep := none, gotoTargets := {}
         retTy := rRet, retCont := none
       }
-      lowerStmtList ctxBody innerEnv initStmts fun env' =>
+      lowerStmtList none ctxBody innerEnv initStmts fun env' =>
         evalAndPassRets ctxBody env' retC0Tys lastRet k
     else
       let jLbl ← freshLblId
@@ -487,7 +520,7 @@ mutual
         retTy := rRet
         retCont := some fun vals => pure (.jump jLbl bsTys (vals.map (·.2)))
       }
-      let entry ← lowerStmtList ctx' innerEnv fd.body fun _ =>
+      let entry ← lowerStmtList none ctx' innerEnv fd.body fun _ =>
         if bsTys.isEmpty then pure (.jump jLbl [] [])
         else throw s!"non-void inline function '{fd.name}' reaches end without return"
       pure (.group [(jLbl, jVars, joinBody)] entry)
@@ -663,8 +696,8 @@ mutual
       (rhsTy : C0Type) (rhsArg : LArg) (k : LocalEnv → LowerM LExpr) : LowerM LExpr :=
     lowerLValWriteWith ctx env lv none none (some (rhsTy, rhsArg)) k
 
-  private partial def lowerStmtList (ctx : LowerCtx) (env : LocalEnv) (stmts : List Stmt)
-      (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+  private partial def lowerStmtList (contEnvLen? : Option Nat) (ctx : LowerCtx) (env : LocalEnv)
+      (stmts : List Stmt) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
     let lastLabelIdx? := Id.run do
       let mut idx : Option Nat := none
       for i in [:stmts.length] do
@@ -684,11 +717,11 @@ mutual
       let firstUseIdx := (prefixStmts.findIdx? fun st =>
         allLbls.any (stmtHasGoto · st)).getD prefixStmts.length
       if firstUseIdx == prefixStmts.length then
-        lowerStmtList ctx env (prefixStmts ++ afterStmts) k
+        lowerStmtList contEnvLen? ctx env (prefixStmts ++ afterStmts) k
       else
         let leadStmts := prefixStmts.take firstUseIdx
         let regionStmts := prefixStmts.drop firstUseIdx
-        lowerStmtList ctx env leadStmts fun envMid => do
+        lowerStmtList contEnvLen? ctx env leadStmts fun envMid => do
           let mutSet :=
             regionStmts.foldl (fun acc s => setUnion acc (stmtMutatedLocals false false s)) {}
           let envMutVars ← MonadExcept.ofExcept (selectJoinVars envMid mutSet)
@@ -697,17 +730,17 @@ mutual
           recordGroup "goto_join" s!"lbl_{lblName}" lvs
           let target : JumpTarget := { lblId, vars := envMutVars }
           let envAfter := rebindJoinVars envMid envMutVars lvs
-          let suffixBody ← lowerStmtList ctx envAfter afterStmts k
+          let suffixBody ← lowerStmtList contEnvLen? ctx envAfter afterStmts k
           let ctxPrefix := { ctx with gotoTargets := ctx.gotoTargets.insert lblName target }
-          let prefixBody ← lowerStmtList ctxPrefix envMid regionStmts fun env' => do
+          let prefixBody ← lowerStmtList contEnvLen? ctxPrefix envMid regionStmts fun env' => do
             let args ← MonadExcept.ofExcept (snapshotArgs env' envMutVars)
             pure (.jump lblId (lvs.map (·.ty)) args)
           pure (.group [(lblId, lvs, suffixBody)] prefixBody)
     | none =>
-      lowerPlainStmts ctx env stmts k
+      lowerPlainStmts contEnvLen? ctx env stmts k
 
-  private partial def lowerPlainStmts (ctx : LowerCtx) (env : LocalEnv) (stmts : List Stmt)
-      (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+  private partial def lowerPlainStmts (contEnvLen? : Option Nat) (ctx : LowerCtx) (env : LocalEnv)
+      (stmts : List Stmt) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
     match stmts with
     | [] => k env
     | s :: rest =>
@@ -721,14 +754,15 @@ mutual
             | [], tailBody => pure tailBody
             | (c, tb) :: more, tailBody => lowerCond ctx env c (pure tb) (buildChain more tailBody)
           if falling.isEmpty then
-            let tBodies ← arms.mapM fun (_, t) => lowerStmt ctx env t fun _ => pure .hlt
-            let tailBody ← lowerStmt ctx env tail fun _ => pure .hlt
+            let tBodies ← arms.mapM fun (_, t) => lowerStmt contEnvLen? ctx env t fun _ => pure .hlt
+            let tailBody ← lowerStmt contEnvLen? ctx env tail fun _ => pure .hlt
             buildChain (arms.zip tBodies |>.map fun ((c, _), tb) => (c, tb)) tailBody
           else if falling.length == 1 then
             let lowerBranch (b : Stmt) : LowerM LExpr :=
               if stmtMayFallThrough b then
-                lowerStmt ctx env b fun env' => lowerPlainStmts ctx env' rest k
-              else lowerStmt ctx env b fun _ => pure .hlt
+                lowerStmt contEnvLen? ctx env b fun env' =>
+                  lowerPlainStmts contEnvLen? ctx env' rest k
+              else lowerStmt contEnvLen? ctx env b fun _ => pure .hlt
             let tBodies ← arms.mapM fun (_, t) => lowerBranch t
             let tailBody ← lowerBranch tail
             buildChain (arms.zip tBodies |>.map fun ((c, _), tb) => (c, tb)) tailBody
@@ -740,13 +774,13 @@ mutual
             let jLvs ← allocJoinVars mVars
             recordGroup "if_join" s!"if_{jLbl}" jLvs
             let envAfter := rebindJoinVars env mVars jLvs
-            let joinBody ← lowerPlainStmts ctx envAfter rest k
+            let joinBody ← lowerPlainStmts contEnvLen? ctx envAfter rest k
             let mkJump := fun envBranch => do
               let args ← MonadExcept.ofExcept (snapshotArgs envBranch mVars)
               pure (.jump jLbl (jLvs.map (·.ty)) args)
             let lowerBranch (b : Stmt) : LowerM LExpr :=
-              if stmtMayFallThrough b then lowerStmt ctx env b mkJump
-              else lowerStmt ctx env b fun _ => pure .hlt
+              if stmtMayFallThrough b then lowerStmt contEnvLen? ctx env b mkJump
+              else lowerStmt contEnvLen? ctx env b fun _ => pure .hlt
             let tBodies ← arms.mapM fun (_, t) => lowerBranch t
             let tailBody ← lowerBranch tail
             let entry ← buildChain
@@ -757,16 +791,18 @@ mutual
           let thnFalls := stmtMayFallThrough thn
           let elsFalls := stmtMayFallThrough els
           if !thnFalls && !elsFalls then
-            let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
-            let eBody ← lowerStmt ctx env els fun _ => pure .hlt
+            let tBody ← lowerStmt contEnvLen? ctx env thn fun _ => pure .hlt
+            let eBody ← lowerStmt contEnvLen? ctx env els fun _ => pure .hlt
             lowerCond ctx env cond (pure tBody) (pure eBody)
           else if thnFalls && !elsFalls then
-            let eBody ← lowerStmt ctx env els fun _ => pure .hlt
-            let tBody ← lowerStmt ctx env thn fun env' => lowerPlainStmts ctx env' rest k
+            let eBody ← lowerStmt contEnvLen? ctx env els fun _ => pure .hlt
+            let tBody ← lowerStmt contEnvLen? ctx env thn fun env' =>
+              lowerPlainStmts contEnvLen? ctx env' rest k
             lowerCond ctx env cond (pure tBody) (pure eBody)
           else if !thnFalls && elsFalls then
-            let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
-            let eBody ← lowerStmt ctx env els fun env' => lowerPlainStmts ctx env' rest k
+            let tBody ← lowerStmt contEnvLen? ctx env thn fun _ => pure .hlt
+            let eBody ← lowerStmt contEnvLen? ctx env els fun env' =>
+              lowerPlainStmts contEnvLen? ctx env' rest k
             lowerCond ctx env cond (pure tBody) (pure eBody)
           else
             let mutSet :=
@@ -776,30 +812,32 @@ mutual
             let jLvs ← allocJoinVars mVars
             recordGroup "if_join" s!"if_{jLbl}" jLvs
             let envAfter := rebindJoinVars env mVars jLvs
-            let joinBody ← lowerPlainStmts ctx envAfter rest k
+            let joinBody ← lowerPlainStmts contEnvLen? ctx envAfter rest k
             let mkJump := fun envBranch => do
               let args ← MonadExcept.ofExcept (snapshotArgs envBranch mVars)
               pure (.jump jLbl (jLvs.map (·.ty)) args)
-            let tBody ← lowerStmt ctx env thn mkJump
-            let eBody ← lowerStmt ctx env els mkJump
+            let tBody ← lowerStmt contEnvLen? ctx env thn mkJump
+            let eBody ← lowerStmt contEnvLen? ctx env els mkJump
             let entry ← lowerCond ctx env cond (pure tBody) (pure eBody)
             pure (.group [(jLbl, jLvs, joinBody)] entry)
-      | .whileStmt cond body => lowerLoop ctx env none (some cond) none body false rest k
-      | .doWhileStmt body cond => lowerLoop ctx env none (some cond) none body true rest k
+      | .whileStmt cond body =>
+        lowerLoop contEnvLen? ctx env none (some cond) none body false rest k
+      | .doWhileStmt body cond =>
+        lowerLoop contEnvLen? ctx env none (some cond) none body true rest k
       | .forStmt init? cond? step? body =>
         match init? with
         | some initS =>
           let initStmts := match initS with | .block ss => ss | s => [s]
-          lowerStmtList ctx env initStmts fun env' =>
-            lowerLoop ctx env' (some env) cond? step? body false rest k
-        | none => lowerLoop ctx env none cond? step? body false rest k
+          lowerStmtList contEnvLen? ctx env initStmts fun env' =>
+            lowerLoop contEnvLen? ctx env' (some env) cond? step? body false rest k
+        | none => lowerLoop contEnvLen? ctx env none cond? step? body false rest k
       | _ =>
         if stmtMayFallThrough s then
-          lowerStmt ctx env s fun env' => lowerPlainStmts ctx env' rest k
+          lowerStmt contEnvLen? ctx env s fun env' => lowerPlainStmts contEnvLen? ctx env' rest k
         else
-          lowerStmt ctx env s fun _ => pure .hlt
+          lowerStmt contEnvLen? ctx env s fun _ => pure .hlt
 
-  private partial def lowerLoop (ctx : LowerCtx) (env : LocalEnv)
+  private partial def lowerLoop (outerContLen? : Option Nat) (ctx : LowerCtx) (env : LocalEnv)
       (outerEnvBeforeInit? : Option LocalEnv)
       (cond? : Option Expr) (step? : Option Stmt) (body : Stmt) (isDoWhile : Bool)
       (rest : List Stmt) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
@@ -812,6 +850,7 @@ mutual
     recordGroup "loop" s!"lp_{lpLbl}" lpLvs
     let lpTarget : JumpTarget := { lblId := lpLbl, vars := lVars }
     let envLoop := rebindJoinVars env lVars lpLvs
+    let bodyContLen? : Option Nat := some envLoop.length
     let initArgs ← MonadExcept.ofExcept (snapshotArgs env lVars)
     let reconcile (envExit : LocalEnv) : LocalEnv :=
       match outerEnvBeforeInit? with
@@ -834,10 +873,11 @@ mutual
         let jumpCont := fun envCur => do
           let args ← MonadExcept.ofExcept (snapshotArgs envCur contVars)
           pure (.jump contLbl (contLvs.map (·.ty)) args)
-        let doBody ← lowerStmt { ctxB with contTarget := some contTgt } envLoop body jumpCont
+        let doBody ← lowerStmt bodyContLen? { ctxB with contTarget := some contTgt }
+          envLoop body jumpCont
         pure (.group [(contLbl, contLvs, contCond)] doBody)
       else
-        lowerStmt ctxB envLoop body fun envAfterBody =>
+        lowerStmt bodyContLen? ctxB envLoop body fun envAfterBody =>
           lowerCond ctx envAfterBody (cond?.getD (.boolLit true))
             (jumpLp envAfterBody) (exitJump envAfterBody)
 
@@ -850,7 +890,7 @@ mutual
       recordGroup "loop_break" s!"brk_{brkLbl}" brkLvs
       let brkTarget : JumpTarget := { lblId := brkLbl, vars := brkVars }
       let envAfter := rebindJoinVars brkEnvBase brkVars brkLvs
-      let afterBody ← lowerPlainStmts ctx envAfter rest k
+      let afterBody ← lowerPlainStmts outerContLen? ctx envAfter rest k
       let jumpBrk := fun envCur => do
         let args ← MonadExcept.ofExcept (snapshotArgs envCur brkVars)
         pure (.jump brkLbl (brkLvs.map (·.ty)) args)
@@ -862,9 +902,10 @@ mutual
         if isDoWhile then
           mkDoWhileBody ctxBody jumpBrk
         else
-          let bodyPlusStep ← lowerStmt ctxBody envLoop body fun envAfterBody =>
+          let bodyPlusStep ← lowerStmt bodyContLen? ctxBody envLoop body fun envAfterBody =>
             match step? with
-            | some st => lowerStmt ctxBody envAfterBody st jumpLp
+            | some st => lowerStmt none { ctxBody with contInlineStep := none }
+                envAfterBody st jumpLp
             | none => jumpLp envAfterBody
           match cond? with
           | some c => lowerCond ctx envLoop c (pure bodyPlusStep) (jumpBrk envLoop)
@@ -884,26 +925,27 @@ mutual
         | _ => false
       let exitCont :=
         if infLoop then fun _ => pure .hlt
-        else fun envExit => lowerPlainStmts ctx (reconcile envExit) rest k
+        else fun envExit => lowerPlainStmts outerContLen? ctx (reconcile envExit) rest k
       let lpBody ←
         if isDoWhile then
           mkDoWhileBody ctxBody exitCont
         else
-          let bodyPlusStep ← lowerStmt ctxBody envLoop body fun envAfterBody =>
+          let bodyPlusStep ← lowerStmt bodyContLen? ctxBody envLoop body fun envAfterBody =>
             match step? with
-            | some st => lowerStmt ctxBody envAfterBody st jumpLp
+            | some st => lowerStmt none { ctxBody with contInlineStep := none }
+                envAfterBody st jumpLp
             | none => jumpLp envAfterBody
           match cond? with
           | some c => lowerCond ctx envLoop c (pure bodyPlusStep) (exitCont envLoop)
           | none => pure bodyPlusStep
       pure (.group [(lpLbl, lpLvs, lpBody)] (.jump lpLbl (lpLvs.map (·.ty)) initArgs))
 
-  private partial def lowerStmt (ctx : LowerCtx) (env : LocalEnv) (s : Stmt)
-      (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+  private partial def lowerStmt (contEnvLen? : Option Nat) (ctx : LowerCtx) (env : LocalEnv)
+      (s : Stmt) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
     match s with
     | .empty => k env
     | .block ss =>
-      lowerStmtList ctx env ss fun envAfter =>
+      lowerStmtList contEnvLen? ctx env ss fun envAfter =>
         k (envAfter.take env.length)
     | .decl ty nm init =>
       let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
@@ -962,13 +1004,16 @@ mutual
     | .continueStmt =>
       match ctx.contTarget with
       | some tgt =>
+        let envStep := match contEnvLen? with
+          | some n => env.take n
+          | none => env
         match ctx.contInlineStep with
         | some step =>
-          lowerStmt { ctx with contInlineStep := none } env step fun env' => do
+          lowerStmt none { ctx with contInlineStep := none } envStep step fun env' => do
             let args ← MonadExcept.ofExcept (snapshotArgs env' tgt.vars)
             pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
         | none =>
-          let args ← MonadExcept.ofExcept (snapshotArgs env tgt.vars)
+          let args ← MonadExcept.ofExcept (snapshotArgs envStep tgt.vars)
           pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
       | none => throw "`continue` outside loop"
     | .gotoStmt lbl =>
@@ -977,7 +1022,7 @@ mutual
         let args ← MonadExcept.ofExcept (snapshotArgs env tgt.vars)
         pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
       | none => throw s!"goto target '{lbl}' is not a forward label in an enclosing block"
-    | .labelStmt _ inner => lowerStmt ctx env inner k
+    | .labelStmt _ inner => lowerStmt contEnvLen? ctx env inner k
     | .retStmt es =>
       let retC0Tys : List C0Type := match ctx.retTy with
         | .void => [] | .tuple ts => ts | t => [t]
@@ -1003,13 +1048,15 @@ mutual
     | .staticAssertStmt cond msg =>
       let tblTy? := fun nm =>
         ctx.constTables.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
-      let res ← MonadExcept.ofExcept (evalConstIntExprWithVars ctx.layout ctx.enums tblTy? cond)
+      let cond' ← MonadExcept.ofExcept (resolveExprCasts ctx.layout cond)
+      let res ← MonadExcept.ofExcept (evalConstIntExprWithVars ctx.layout ctx.enums tblTy? cond')
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
       k env
-    | .switchStmt scrut arms => lowerSwitchWith lowerExpr lowerStmtList ctx env scrut arms k
+    | .switchStmt scrut arms =>
+      lowerSwitchWith lowerExpr (lowerStmtList contEnvLen?) ctx env scrut arms k
     | .ifStmt _ _ _ | .whileStmt _ _ | .doWhileStmt _ _ | .forStmt _ _ _ _ =>
-      lowerPlainStmts ctx env [s] k
+      lowerPlainStmts contEnvLen? ctx env [s] k
 
 end
 
@@ -1031,7 +1078,7 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
   let rRet ← resolveType ctx.layout fd.retTy
   let rs ← lowerRetTys ctx.layout rRet
   let ctxFn : LowerCtx := { ctx with retTy := rRet, retCont := none }
-  let (body, st') ← (lowerStmtList ctxFn env fd.body fun _ =>
+  let (body, st') ← (lowerStmtList none ctxFn env fd.body fun _ =>
     if rs.isEmpty then pure (.ret [] [])
     else throw s!"non-void function '{fd.name}' reaches end without return").run st
   let shape : FnShape := {

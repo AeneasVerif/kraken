@@ -156,23 +156,32 @@ mutual
         if ← matchCppKw "typename" then pure true
         else matchCppKw "class"
       if isTypeParam then
-        if ← isEllipsisAt then
-          failAt "variadic template parameter packs ('typename...') are not yet supported in C++0"
+        let isPack ← matchEllipsis
         let nm ← expectIdent
-        let defTy? ← if ← matchSym "=" then
-            pure (some (← withInTemplateArgExpr true parseType))
-          else pure none
-        modify fun st => { st with activeTypeParams := st.activeTypeParams.insert nm }
-        params := params ++ [.typeParam nm defTy?]
+        if isPack then
+          if ← matchSym "=" then
+            failAt s!"template parameter pack '{nm}' cannot have a default argument"
+          modify fun st => { st with activeTypeParams := st.activeTypeParams.insert nm }
+          params := params ++ [.typePackParam nm]
+        else
+          let defTy? ← if ← matchSym "=" then
+              pure (some (← withInTemplateArgExpr true parseType))
+            else pure none
+          modify fun st => { st with activeTypeParams := st.activeTypeParams.insert nm }
+          params := params ++ [.typeParam nm defTy?]
       else
         let pty ← withInTemplateArgExpr true parseType
-        if ← isEllipsisAt then
-          failAt "variadic template parameter packs ('...') are not yet supported in C++0"
+        let isPack ← matchEllipsis
         let nm ← expectIdent
-        let defVal? ← if ← matchSym "=" then
-            pure (some (← withInTemplateArgExpr true parseExpr))
-          else pure none
-        params := params ++ [.nonTypeParam pty nm defVal?]
+        if isPack then
+          if ← matchSym "=" then
+            failAt s!"template parameter pack '{nm}' cannot have a default argument"
+          params := params ++ [.nonTypePackParam pty nm]
+        else
+          let defVal? ← if ← matchSym "=" then
+              pure (some (← withInTemplateArgExpr true parseExpr))
+            else pure none
+          params := params ++ [.nonTypeParam pty nm defVal?]
       more ← matchSym ","
     expectTemplateClose
     pure params
@@ -189,15 +198,17 @@ mutual
         let tyArg? ← tryBacktrack do
           unless ← isKnownTypeStart do failAt "not a type"
           let ty ← parseType
+          let isPack ← matchEllipsis
           let nxt := (← peekTok).kind
           unless nxt == .sym "," || nxt == .sym ">" || nxt == .sym ">>" do
             failAt "not end of template type argument"
-          pure (TemplateArg.typeArg ty)
+          pure (if isPack then TemplateArg.packExpandType ty else TemplateArg.typeArg ty)
         match tyArg? with
         | some ta => args := args ++ [ta]
         | none =>
           let e ← parseExpr
-          args := args ++ [.exprArg e]
+          let isPack ← matchEllipsis
+          args := args ++ [if isPack then .packExpandExpr e else .exprArg e]
         more ← matchSym ","
       expectTemplateClose
       pure args
@@ -429,9 +440,12 @@ mutual
     expectSym "("
     withInTemplateArgExpr false do
       if ← matchSym ")" then return []
-      let mut args : List CppExpr := [← parseExpr]
+      let parseOne : ParserM CppExpr := do
+        let e ← parseExpr
+        if ← matchEllipsis then pure (.packExpand e) else pure e
+      let mut args : List CppExpr := [← parseOne]
       while ← matchSym "," do
-        args := args ++ [← parseExpr]
+        args := args ++ [← parseOne]
       expectSym ")"
       pure args
 
@@ -465,9 +479,31 @@ mutual
       pure (.reinterpretCast ty e)
     | .sym "(" =>
       let _ ← nextTok
-      let e ← withInTemplateArgExpr false parseExpr
-      expectSym ")"
-      pure e
+      withInTemplateArgExpr false do
+        -- C++17 unary left fold `(... op rhs)`
+        if ← matchEllipsis then
+          let op ← parseFoldOp
+          let rhs ← parseCast
+          expectSym ")"
+          return .foldExpr .unaryLeft op rhs none
+        -- C++17 unary right fold `(lhs op ...)` or binary fold `(lhs op ... op rhs)`
+        let foldPrefix? ← tryBacktrack do
+          let lhs ← parseCast
+          let op ← parseFoldOp
+          unless ← matchEllipsis do failAt "not a fold expression"
+          pure (lhs, op)
+        if let some (lhs, op) := foldPrefix? then
+          if ← matchSym ")" then
+            return .foldExpr .unaryRight op lhs none
+          let op2 ← parseFoldOp
+          if op2 != op then
+            failAt "binary fold expression must use the same operator on both sides of '...'"
+          let rhs ← parseCast
+          expectSym ")"
+          return .foldExpr .binary op lhs (some rhs)
+        let e ← parseExpr
+        expectSym ")"
+        pure e
     | .ident "C0_TUP2" | .ident "C0_TUP3" | .ident "C0_TUP4" =>
       let arity := (c0TupArity? tok.kind).getD 2
       let _ ← nextTok
@@ -518,6 +554,9 @@ mutual
         let args ← parseArgList
         return .stdCall stdFn tyArgs args
       if (← peekTok).kind == .sym "<" then
+        if (isBuiltinTypeTraitVPath parts).isSome then
+          let targs ← parseTemplateArgList
+          return .templateQualVar parts isG targs []
         let st ← get
         let joined := String.intercalate "::" parts
         let last := parts.getLast!
@@ -631,7 +670,8 @@ mutual
   private partial def parsePostfix : ParserM CppExpr := do
     let mut e ← parsePrimary
     while true do
-      if ← matchSym "." then
+      if (← peekTok).kind == .sym "." && !(← isEllipsisAt) then
+        let _ ← nextTok
         let hasTmplKw ← matchCppKw "template"
         let fld ← expectIdent
         if (← peekTok).kind == .sym "<" then
@@ -690,7 +730,12 @@ mutual
     | .sym "&" => let _ ← nextTok; pure (.unary .addrOf (← parseCast))
     | .kw "sizeof" =>
       let _ ← nextTok
-      if (← peekTok).kind == .sym "(" then
+      if ← matchEllipsis then
+        expectSym "("
+        let packNm ← expectIdent
+        expectSym ")"
+        pure (.sizeofPack packNm)
+      else if (← peekTok).kind == .sym "(" then
         let tyOpt ← tryBacktrack do
           expectSym "("
           unless ← isKnownTypeStart do failAt "not a type"
@@ -1281,11 +1326,14 @@ mutual
     let mut more := true
     while more do
       let ty ← parseType
+      let isPack ← matchEllipsis
       let nm? ← match (← peekTok).kind with
         | .ident s => let _ ← nextTok; pure (some s)
         | _ => pure none
       let defVal? ← if ← matchSym "=" then pure (some (← parseExpr)) else pure none
-      ps := ps ++ [{ ty, name := nm?, defaultVal := defVal? }]
+      if isPack && defVal?.isSome then
+        failAt "function parameter pack cannot have a default argument"
+      ps := ps ++ [{ ty, name := nm?, defaultVal := defVal?, isPack }]
       more ← matchSym ","
     expectSym ")"
     pure ps

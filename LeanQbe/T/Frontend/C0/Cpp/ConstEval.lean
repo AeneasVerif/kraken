@@ -227,31 +227,30 @@ def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
       { env.layoutEnv with structs := env.layoutEnv.structs.insert canonName lay }
   return { env with layoutEnv := le }
 
-private partial def constUnsignedWidth? (env : ConstEvalEnv) : CppExpr → Option Nat
-  | .intLit _ .ull _ | .intLit _ .ul _ => some 64
-  | .intLit _ .u _ => some 32
-  | .var nm =>
-    match env.constTys.get? nm with
-    | some qt => match (resolveConstAlias env qt).ty with | .int false w => some w | _ => none
-    | none => none
-  | .qualVar path _ =>
-    let k := String.intercalate "::" path
-    match (env.constTys.get? k).orElse (fun () => env.constTys.get? (manglePath path)) with
-    | some qt => match (resolveConstAlias env qt).ty with | .int false w => some w | _ => none
-    | none => none
-  | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ =>
-    match (resolveConstAlias env ty).ty with | .int false w => some w | _ => none
-  | .unary .bitnot s | .unary .pos s | .unary .neg s => constUnsignedWidth? env s
-  | .binary op a b =>
-    match op with
-    | .lt | .le | .gt | .ge | .eq | .ne | .logand | .logor => none
-    | .shl | .shr => constUnsignedWidth? env a
-    | _ =>
-      match constUnsignedWidth? env a, constUnsignedWidth? env b with
-      | some w1, some w2 => some (Nat.max w1 w2)
-      | some w, none | none, some w => some (Nat.max w 32)
-      | none, none => none
-  | _ => none
+private partial def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (v : Int) :
+    ConstInt :=
+  let rqt := resolveConstAlias env qt
+  match rqt.ty with
+  | .bool => constIntOfBool (v != 0)
+  | .int s w =>
+    if w == 8 || w == 16 || w == 32 || w == 64 then constIntOfSignedBits s w v
+    else constIntOfLit v .none true
+  | .ptr _ | .nullptrTy => constIntOfSignedBits false 64 v
+  | .enumTag path _ | .named path _ =>
+    match lookupConstEnumBase? env path with
+    | some bty => constIntOfEnvQualType env bty v
+    | none => constIntOfLit v .none true
+  | _ => constIntOfLit v .none true
+
+private def topDeclNamesOfStmts (ss : List CppStmt) : List String :=
+  ss.filterMap fun
+    | .decl _ nm _ | .autoDecl _ nm _ | .ctorDecl _ nm _ => some nm
+    | _ => none
+
+private def popScopedTypedLocals (outer after : Std.HashMap String ConstInt)
+    (declared : List String) : Std.HashMap String ConstInt :=
+  outer.toList.foldl (fun m (k, v) =>
+    m.insert k (if declared.contains k then v else after.getD k v)) {}
 
 inductive EvalFlow : Type
   | next
@@ -269,6 +268,16 @@ private def lookupConstKey? (consts : Std.HashMap String Int) (path : List Strin
       | [s] => consts.get? s
       | _ => none
 
+private def lookupConstTyKey? (constTys : Std.HashMap String QualType) (path : List String) :
+    Option QualType :=
+  let joined := String.intercalate "::" path
+  let mangled := manglePath path
+  (constTys.get? joined).orElse fun () =>
+    (constTys.get? mangled).orElse fun () =>
+      match path with
+      | [s] => constTys.get? s
+      | _ => none
+
 private def lookupEvalFn? (fns : Std.HashMap String ConstEvalFn) (path : List String) :
     Option ConstEvalFn :=
   let joined := String.intercalate "::" path
@@ -278,36 +287,43 @@ private def lookupEvalFn? (fns : Std.HashMap String ConstEvalFn) (path : List St
       path.getLast?.bind fns.get?
 
 mutual
-  /-- Evaluate a compile-time integer/boolean constant expression under `env`. -/
-  partial def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
-      (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  private partial def evalConstTyped (env : ConstEvalEnv)
+      (locals : Std.HashMap String ConstInt := {})
+      (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
     if fuel == 0 then
       throw "constexpr evaluation exceeded step budget"
     match e with
-    | .intLit v _ _ => pure v
-    | .boolLit b => pure (if b then 1 else 0)
+    | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
+    | .boolLit b => pure (constIntOfBool b)
     | .var nm =>
-      if let some v := locals.get? nm then pure v
-      else if let some v := env.consts.get? nm then pure v
+      if let some c := locals.get? nm then pure c
+      else if let some v := env.consts.get? nm then
+        match env.constTys.get? nm with
+        | some qt => pure (constIntOfEnvQualType env qt v)
+        | none => pure (constIntOfLit v .none true)
       else throw s!"'{nm}' is not a compile-time constant"
     | .qualVar path _ =>
       match lookupConstKey? env.consts path with
-      | some v => pure v
+      | some v =>
+        match lookupConstTyKey? env.constTys path with
+        | some qt => pure (constIntOfEnvQualType env qt v)
+        | none => pure (constIntOfLit v .none true)
       | none => throw s!"'{String.intercalate "::" path}' is not a compile-time constant"
     | .cast ty s | .staticCast ty s =>
-      let v ← evalConstInt env locals (fuel - 1) s
-      pure (normalizeConstForTy env ty v)
-    | .reinterpretCast _ s =>
-      evalConstInt env locals (fuel - 1) s
+      let c ← evalConstTyped env locals (fuel - 1) s
+      pure (constIntOfEnvQualType env ty c.val)
+    | .reinterpretCast ty s =>
+      let c ← evalConstTyped env locals (fuel - 1) s
+      pure (constIntOfEnvQualType env ty c.val)
     | .sizeofTy ty =>
       let (sz, _) ← evalTypeSizeAlign env ty
-      pure (Int.ofNat sz)
+      pure (constIntOfSignedBits false 64 (Int.ofNat sz))
     | .alignofTy ty =>
       let (_, al) ← evalTypeSizeAlign env ty
-      pure (Int.ofNat al)
+      pure (constIntOfSignedBits false 64 (Int.ofNat al))
     | .offsetof ty fld =>
       let off ← evalFieldOffset env ty fld
-      pure (Int.ofNat off)
+      pure (constIntOfSignedBits false 64 (Int.ofNat off))
     | .sizeofExpr sub =>
       let qt? : Option QualType := match sub with
         | .boolLit _ => some (QualType.plain .bool)
@@ -316,77 +332,75 @@ mutual
           | .int s w => some (QualType.plain (.int s w))
           | _ => some (QualType.plain CppType.i32)
         | .cast t _ | .staticCast t _ | .reinterpretCast t _ => some t
-        | .var nm => env.constTys.get? nm
-        | .qualVar p _ =>
-          (env.constTys.get? (String.intercalate "::" p)).orElse
-            (fun () => env.constTys.get? (manglePath p))
+        | .var nm =>
+          match locals.get? nm with
+          | some c => some (qualTypeOfConstInt c)
+          | none => env.constTys.get? nm
+        | .qualVar p _ => lookupConstTyKey? env.constTys p
         | _ => none
       match qt? with
       | some qt =>
         let (sz, _) ← evalTypeSizeAlign env qt
-        pure (Int.ofNat sz)
+        pure (constIntOfSignedBits false 64 (Int.ofNat sz))
       | none => throw s!"unsupported 'sizeof(expr)' in compile-time constant: {repr sub}"
-    | .unary .pos s => evalConstInt env locals (fuel - 1) s
-    | .unary .neg s => pure (-(← evalConstInt env locals (fuel - 1) s))
-    | .unary .bitnot s =>
-      let v ← evalConstInt env locals (fuel - 1) s
-      pure (-(v + 1))
-    | .unary .lognot s =>
-      let v ← evalConstInt env locals (fuel - 1) s
-      pure (if v == 0 then 1 else 0)
+    | .unary op s =>
+      evalConstIntUnary op (← evalConstTyped env locals (fuel - 1) s)
     | .binary .logand l r =>
-      let vl ← evalConstInt env locals (fuel - 1) l
-      if vl == 0 then pure 0
+      let vl ← evalConstTyped env locals (fuel - 1) l
+      if vl.val == 0 then pure (constIntOfBool false)
       else
-        let vr ← evalConstInt env locals (fuel - 1) r
-        pure (if vr != 0 then 1 else 0)
+        let vr ← evalConstTyped env locals (fuel - 1) r
+        pure (constIntOfBool (vr.val != 0))
     | .binary .logor l r =>
-      let vl ← evalConstInt env locals (fuel - 1) l
-      if vl != 0 then pure 1
+      let vl ← evalConstTyped env locals (fuel - 1) l
+      if vl.val != 0 then pure (constIntOfBool true)
       else
-        let vr ← evalConstInt env locals (fuel - 1) r
-        pure (if vr != 0 then 1 else 0)
+        let vr ← evalConstTyped env locals (fuel - 1) r
+        pure (constIntOfBool (vr.val != 0))
     | .binary op l r =>
-      let vlRaw ← evalConstInt env locals (fuel - 1) l
-      let vr ← evalConstInt env locals (fuel - 1) r
-      let vl :=
-        if op == .shr then
-          match constUnsignedWidth? env l with
-          | some w => normalizeConstForTy env (QualType.plain (.int false w)) vlRaw
-          | none => vlRaw
-        else vlRaw
-      evalCppConstBinOp op vl vr
+      let cl ← evalConstTyped env locals (fuel - 1) l
+      let cr ← evalConstTyped env locals (fuel - 1) r
+      evalConstIntBinary op cl cr
     | .ternary c t f =>
-      let vc ← evalConstInt env locals (fuel - 1) c
-      if vc != 0 then evalConstInt env locals (fuel - 1) t
-      else evalConstInt env locals (fuel - 1) f
+      let vc ← evalConstTyped env locals (fuel - 1) c
+      let (chosen, other) := if vc.val != 0 then (t, f) else (f, t)
+      let res ← evalConstTyped env locals (fuel - 1) chosen
+      match evalConstTyped env locals (fuel - 1) other with
+      | .ok otherRes =>
+        if res.isBool && otherRes.isBool then pure res
+        else
+          let pr := res.promote
+          let po := otherRes.promote
+          let (cs, cw) := usualArithSignedBits pr.signed pr.bits po.signed po.bits
+          pure (constIntOfSignedBits cs cw pr.val)
+      | .error _ => pure res
     | .call path _ args =>
       let some ent := lookupEvalFn? env.fns path
         | throw s!"call to non-constexpr function '{String.intercalate "::" path}'"
       if args.length > ent.params.length then
         throw s!"too many arguments to constexpr function '{ent.name}'"
-      let argVals ← args.mapM (evalConstInt env locals (fuel - 1))
-      let mut callLocs : Std.HashMap String Int := {}
+      let argVals ← args.mapM (evalConstTyped env locals (fuel - 1))
+      let mut callLocs : Std.HashMap String ConstInt := {}
       for i in [:ent.params.length] do
         let p := ent.params[i]!
-        let rawV ← match argVals[i]? with
+        let rawC ← match argVals[i]? with
           | some av => pure av
           | none =>
             match p.defaultVal with
-            | some defE => evalConstInt env callLocs (fuel - 1) defE
+            | some defE => evalConstTyped env callLocs (fuel - 1) defE
             | none => throw s!"too few arguments to constexpr function '{ent.name}'"
         if let some pnm := p.name then
-          callLocs := callLocs.insert pnm (normalizeConstForTy env p.ty rawV)
+          callLocs := callLocs.insert pnm (constIntOfEnvQualType env p.ty rawC.val)
       let (fl, _) ← evalConstStmtList env callLocs (fuel - 1) ent.body
       match fl with
-      | .ret rv => pure (normalizeConstForTy env ent.retTy rv)
+      | .ret rv => pure (constIntOfEnvQualType env ent.retTy rv)
       | _ => throw s!"constexpr function '{ent.name}' did not return a value"
     | other =>
       throw s!"expression is not a compile-time constant: {repr other}"
 
-  private partial def evalConstStmtList (env : ConstEvalEnv) (locals : Std.HashMap String Int)
-      (fuel : Nat) (stmts : List CppStmt) :
-      Except String (EvalFlow × Std.HashMap String Int) := do
+  private partial def evalConstStmtList (env : ConstEvalEnv)
+      (locals : Std.HashMap String ConstInt) (fuel : Nat) (stmts : List CppStmt) :
+      Except String (EvalFlow × Std.HashMap String ConstInt) := do
     if fuel == 0 then throw "constexpr evaluation exceeded step budget"
     let mut cur := locals
     for s in stmts do
@@ -395,39 +409,46 @@ mutual
       if fl != .next then return (fl, cur)
     pure (.next, cur)
 
-  private partial def evalConstStmt (env : ConstEvalEnv) (locals : Std.HashMap String Int)
-      (fuel : Nat) (s : CppStmt) : Except String (EvalFlow × Std.HashMap String Int) := do
+  private partial def evalConstStmt (env : ConstEvalEnv) (locals : Std.HashMap String ConstInt)
+      (fuel : Nat) (s : CppStmt) : Except String (EvalFlow × Std.HashMap String ConstInt) := do
     if fuel == 0 then throw "constexpr evaluation exceeded step budget"
+    let recastLocal (nm : String) (v : Int) : ConstInt :=
+      match locals.get? nm with
+      | some old =>
+        if old.isBool then constIntOfBool (v != 0)
+        else constIntOfSignedBits old.signed old.bits v
+      | none => constIntOfLit v .none true
     match s with
     | .empty | .usingStmt _ => pure (.next, locals)
     | .staticAssertStmt c msg =>
-      let vc ← evalConstInt env locals (fuel - 1) c
-      if vc == 0 then throw s!"static assertion failed: \"{msg}\""
+      let vc ← evalConstTyped env locals (fuel - 1) c
+      if vc.val == 0 then throw s!"static assertion failed: \"{msg}\""
       pure (.next, locals)
     | .block ss =>
       let (fl, after) ← evalConstStmtList env locals (fuel - 1) ss
-      let kept := locals.toList.foldl (fun m (k, v) => m.insert k (after.getD k v)) {}
-      pure (fl, kept)
+      pure (fl, popScopedTypedLocals locals after (topDeclNamesOfStmts ss))
     | .decl ty nm (.expr e) =>
-      let v ← evalConstInt env locals (fuel - 1) e
-      pure (.next, locals.insert nm (normalizeConstForTy env ty v))
-    | .decl _ nm .zeroInit =>
-      pure (.next, locals.insert nm 0)
+      let c ← evalConstTyped env locals (fuel - 1) e
+      pure (.next, locals.insert nm (constIntOfEnvQualType env ty c.val))
+    | .decl ty nm .zeroInit =>
+      pure (.next, locals.insert nm (constIntOfEnvQualType env ty 0))
     | .autoDecl _ nm e =>
-      let v ← evalConstInt env locals (fuel - 1) e
-      pure (.next, locals.insert nm v)
+      let c ← evalConstTyped env locals (fuel - 1) e
+      pure (.next, locals.insert nm c)
     | .assign (.var nm) op? rhs =>
-      let rv ← evalConstInt env locals (fuel - 1) rhs
+      let rc ← evalConstTyped env locals (fuel - 1) rhs
       let nv ← match op? with
-        | none => pure rv
-        | some bop => evalCppConstBinOp bop (locals.getD nm 0) rv
-      pure (.next, locals.insert nm nv)
+        | none => pure rc.val
+        | some bop =>
+          let prev := locals.getD nm (constIntOfSignedBits true 32 0)
+          pure (← evalConstIntBinary bop prev rc).val
+      pure (.next, locals.insert nm (recastLocal nm nv))
     | .incDec (.var nm) isInc =>
-      let prev := locals.getD nm 0
-      pure (.next, locals.insert nm (if isInc then prev + 1 else prev - 1))
+      let prev := (locals.getD nm (constIntOfSignedBits true 32 0)).val
+      pure (.next, locals.insert nm (recastLocal nm (if isInc then prev + 1 else prev - 1)))
     | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let vc ← evalConstInt env locals (fuel - 1) c
-      if vc != 0 then evalConstStmt env locals (fuel - 1) t
+      let vc ← evalConstTyped env locals (fuel - 1) c
+      if vc.val != 0 then evalConstStmt env locals (fuel - 1) t
       else match e? with
         | some els => evalConstStmt env locals (fuel - 1) els
         | none => pure (.next, locals)
@@ -436,8 +457,8 @@ mutual
       let mut bud := fuel
       while bud > 0 do
         bud := bud - 1
-        let vc ← evalConstInt env cur bud c
-        if vc == 0 then return (.next, cur)
+        let vc ← evalConstTyped env cur bud c
+        if vc.val == 0 then return (.next, cur)
         let (fl, next) ← evalConstStmt env cur bud b
         cur := next
         match fl with
@@ -456,10 +477,14 @@ mutual
         | .brk => return (.next, cur)
         | .ret rv => return (.ret rv, cur)
         | .next | .cont =>
-          let vc ← evalConstInt env cur bud c
-          if vc == 0 then return (.next, cur)
+          let vc ← evalConstTyped env cur bud c
+          if vc.val == 0 then return (.next, cur)
       throw "constexpr do-while loop exceeded step budget"
     | .forStmt i? c? st? b =>
+      let initDecls := match i? with
+        | some (.block ss) => topDeclNamesOfStmts ss
+        | some initS => topDeclNamesOfStmts [initS]
+        | none => []
       let (_, cur0) ← match i? with
         | some initS => evalConstStmt env locals (fuel - 1) initS
         | none => pure (.next, locals)
@@ -468,12 +493,12 @@ mutual
       while bud > 0 do
         bud := bud - 1
         if let some ce := c? then
-          let vc ← evalConstInt env cur bud ce
-          if vc == 0 then return (.next, cur)
+          let vc ← evalConstTyped env cur bud ce
+          if vc.val == 0 then return (.next, popScopedTypedLocals locals cur initDecls)
         let (fl, next1) ← evalConstStmt env cur bud b
         match fl with
-        | .brk => return (.next, locals)
-        | .ret rv => return (.ret rv, locals)
+        | .brk => return (.next, popScopedTypedLocals locals next1 initDecls)
+        | .ret rv => return (.ret rv, popScopedTypedLocals locals next1 initDecls)
         | .next | .cont =>
           let (_, next2) ← match st? with
             | some stS => evalConstStmt env next1 bud stS
@@ -481,15 +506,18 @@ mutual
           cur := next2
       throw "constexpr for loop exceeded step budget"
     | .switchStmt scrut arms =>
-      let sv ← evalConstInt env locals (fuel - 1) scrut
+      let sc ← evalConstTyped env locals (fuel - 1) scrut
+      let sv := sc.val
       let mut hitIdx? : Option Nat := none
       let mut defIdx? : Option Nat := none
       for k in [:arms.length] do
         let arm := arms[k]!
         if arm.hasDefault && defIdx?.isNone then defIdx? := some k
         for ve in arm.vals do
-          let av ← evalConstInt env locals (fuel - 1) ve
-          if av == sv && hitIdx?.isNone then hitIdx? := some k
+          let av ← evalConstTyped env locals (fuel - 1) ve
+          let avNorm := if sc.isBool then (if av.val != 0 then 1 else 0)
+            else normConstSignedBits sc.signed sc.bits av.val
+          if avNorm == sv && hitIdx?.isNone then hitIdx? := some k
       let some startIdx := hitIdx?.orElse (fun () => defIdx?) | return (.next, locals)
       let mut cur := locals
       for k in [startIdx:arms.length] do
@@ -504,16 +532,123 @@ mutual
     | .breakStmt => pure (.brk, locals)
     | .continueStmt => pure (.cont, locals)
     | .retStmt [e] =>
-      let v ← evalConstInt env locals (fuel - 1) e
-      pure (.ret v, locals)
+      let c ← evalConstTyped env locals (fuel - 1) e
+      pure (.ret c.val, locals)
     | other =>
       throw s!"unsupported statement in constexpr function evaluation: {repr other}"
 end
+
+/-- Evaluate a compile-time integer/boolean constant expression under `env`. -/
+partial def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  let typedLocs := locals.toList.foldl (fun m (k, v) =>
+    let ci := match env.constTys.get? k with
+      | some qt => constIntOfEnvQualType env qt v
+      | none => constIntOfLit v .none true
+    m.insert k ci) ({} : Std.HashMap String ConstInt)
+  pure (← evalConstTyped env typedLocs fuel e).val
 
 /-- Evaluate `e` as a non-negative compile-time `Nat` dimension/capacity. -/
 def evalConstNat (env : ConstEvalEnv) (e : CppExpr) (fuel : Nat := 2048) : Except String Nat := do
   let v ← evalConstInt env {} fuel e
   if v >= 0 then pure v.toNat
   else throw s!"negative compile-time dimension ({v})"
+
+/-! ## Intrinsic C++17 Type Traits (`std::is_*_v`, `cpp0::is_*_v`, `is_*::value`) -/
+
+/-- Structural canonical equality on resolved `QualType`s for `is_same` / `is_same_v`. -/
+partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
+  let ra := resolveConstAlias env a
+  let rb := resolveConstAlias env b
+  ra.isConst == rb.isConst &&
+  match ra.ty, rb.ty with
+  | .void, .void | .bool, .bool | .f64, .f64 | .auto, .auto | .nullptrTy, .nullptrTy => true
+  | .int s1 w1, .int s2 w2 => s1 == s2 && w1 == w2
+  | .ptr e1, .ptr e2 | .ref e1, .ref e2 | .rvalRef e1, .rvalRef e2
+  | .optional e1, .optional e2 | .span e1, .span e2
+  | .uniquePtr e1, .uniquePtr e2 | .boringArray e1, .boringArray e2 => constQualEq env e1 e2
+  | .expected o1 e1, .expected o2 e2 => constQualEq env o1 o2 && constQualEq env e1 e2
+  | .array e1 n1, .array e2 n2 => n1 == n2 && constQualEq env e1 e2
+  | .inplaceVector e1 c1, .inplaceVector e2 c2 => c1 == c2 && constQualEq env e1 e2
+  | .tuple ts1, .tuple ts2 =>
+    ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => constQualEq env x y
+  | .structTag p1 _, .structTag p2 _
+  | .structTag p1 _, .named p2 _
+  | .named p1 _, .structTag p2 _
+  | .named p1 _, .named p2 _
+  | .unionTag p1 _, .unionTag p2 _
+  | .unionTag p1 _, .named p2 _
+  | .named p1 _, .unionTag p2 _
+  | .enumTag p1 _, .enumTag p2 _
+  | .enumTag p1 _, .named p2 _
+  | .named p1 _, .enumTag p2 _ =>
+    manglePath p1 == manglePath p2
+  | _, _ => ra.ty == rb.ty
+
+private def builtinTraitBaseName? (raw : String) (isVarForm : Bool) : Option String :=
+  let stem? :=
+    if isVarForm then
+      if raw.endsWith "_v" then some (raw.dropEnd 2).toString else none
+    else some raw
+  stem?.bind fun s =>
+    match s with
+    | "is_same" | "is_const" | "is_pointer" | "is_reference"
+    | "is_lvalue_reference" | "is_rvalue_reference" | "is_integral"
+    | "is_unsigned" | "is_signed" | "is_void" | "is_floating_point" | "is_array" => some s
+    | _ => none
+
+/-- True if `parts` names a C++17 `*_v` variable-template type trait (`std::is_same_v`,
+`cpp0::is_pointer_v`, or unqualified `is_const_v`). -/
+def isBuiltinTypeTraitVPath (parts : List String) : Option String :=
+  match parts with
+  | [nm] | ["std", nm] | ["cpp0", nm] => builtinTraitBaseName? nm true
+  | _ => none
+
+/-- Recognize either `std::is_*_v<...>` (`tail == []`) or `std::is_*<...>::value`
+(`tail == ["value"]`). -/
+def matchBuiltinTypeTraitPath (parts : List String) (tail : List String) : Option String :=
+  if tail.isEmpty then isBuiltinTypeTraitVPath parts
+  else if tail == ["value"] then
+    match parts with
+    | [nm] | ["std", nm] | ["cpp0", nm] => builtinTraitBaseName? nm false
+    | _ => none
+  else none
+
+/-- Evaluate an intrinsic C++17 type trait `traitName` on normalized `QualType` arguments. -/
+def evalBuiltinTypeTrait (env : ConstEvalEnv) (traitName : String) (args : List QualType) :
+    Except String Bool := do
+  match traitName, args with
+  | "is_same", [a, b] => pure (constQualEq env a b)
+  | "is_same", _ =>
+    throw s!"type trait 'is_same' expects exactly 2 type arguments, got {args.length}"
+  | _, [t] =>
+    let rt := resolveConstAlias env t
+    match traitName with
+    | "is_const" => pure (rt.isConst && !rt.isAnyRef)
+    | "is_pointer" => pure rt.isPtr
+    | "is_reference" => pure rt.isAnyRef
+    | "is_lvalue_reference" => pure rt.isRef
+    | "is_rvalue_reference" => pure rt.isRValRef
+    | "is_integral" =>
+      match rt.ty with
+      | .bool | .int _ _ => pure true
+      | _ => pure false
+    | "is_unsigned" =>
+      match rt.ty with
+      | .bool | .int false _ => pure true
+      | _ => pure false
+    | "is_signed" =>
+      match rt.ty with
+      | .int true _ => pure true
+      | _ => pure false
+    | "is_void" => pure (rt.ty == .void)
+    | "is_floating_point" => pure (rt.ty == .f64)
+    | "is_array" =>
+      match rt.ty with
+      | .array _ _ => pure true
+      | _ => pure false
+    | _ => throw s!"unknown builtin type trait '{traitName}'"
+  | _, _ =>
+    throw s!"type trait '{traitName}' expects exactly 1 type argument, got {args.length}"
 
 end LeanQbe.T.Frontend.C0.Cpp

@@ -29,6 +29,7 @@ public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptBase
 public import LeanQbe.T.CondThreadOptCross
+public import LeanQbe.T.CondThreadOptCrossLemmas
 public import LeanQbe.T.CondThreadOptLemmas
 public import LeanQbe.T.CondThreadOptLemmas0
 public import LeanQbe.T.CondThreadOptLemmas1
@@ -112,12 +113,17 @@ public import LeanQbe.T.Frontend.Hare.Compile
 public import LeanQbe.T.Frontend.Hare.CompileCalls
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.CompileSoundOps
+public import LeanQbe.T.Frontend.Hare.CompileSoundRec
 public import LeanQbe.T.Frontend.Hare.CompileTy
 public import LeanQbe.T.Frontend.Hare.CompileWf
 public import LeanQbe.T.Frontend.Hare.Lemmas
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Frontend.Hare.Ops
 public import LeanQbe.T.Frontend.Hare.Sem
+public import LeanQbe.T.Frontend.Hare.Std.Asn1
+public import LeanQbe.T.Frontend.Hare.Std.Bytes
+public import LeanQbe.T.Frontend.Hare.Std.Hash
+public import LeanQbe.T.Frontend.Hare.Std.Pem
 public import LeanQbe.T.Frontend.Hare.Surface.Ast
 public import LeanQbe.T.Frontend.Hare.Surface.Elab
 public import LeanQbe.T.Frontend.Hare.Surface.Lexer
@@ -189,6 +195,7 @@ public import LeanQbe.T.Live
 public import LeanQbe.T.LiveW62
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.BvBitTactics
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
@@ -250,6 +257,7 @@ public import LeanQbe.T.Logic.LimbGrind
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
+public import LeanQbe.T.Logic.PeelTactics
 public import LeanQbe.T.Logic.ProofKit
 public import LeanQbe.T.Logic.ProofKitMasks
 public import LeanQbe.T.Logic.ProofKitRules

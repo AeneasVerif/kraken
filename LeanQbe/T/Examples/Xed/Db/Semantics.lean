@@ -318,9 +318,80 @@ public theorem evalSpinePrefix_append_of_some {mode : XedMode} {bs tail : ByteAr
 public inductive PatternNtAction where
   | modrm
   | readLE (valField widthField : String) (nBytes : Nat) (widthVal : Nat)
-  | setEnv (f : FieldEnv → FieldEnv)
+  | updEnv (f : FieldEnv → Option FieldEnv)
   | noop
   | unknown
+
+/-- Apply a list of `(field, value)` updates sequentially to `FieldEnv`. -/
+@[expose] public def applyFieldUpdates (env : FieldEnv) : List (String × Nat) → FieldEnv
+  | [] => env
+  | (k, v) :: rest => applyFieldUpdates (env.set k v) rest
+
+/-- Compute field updates `(k, v)` for a zero-width `ZeroWidthNt`, or `none` if rejected. -/
+@[expose] public def evalZeroWidthUpdates (env : FieldEnv) :
+    ZeroWidthNt → Option (List (String × Nat))
+  | .df64 =>
+    if env.get "MODE" == 2 then
+      let eosz :=
+        if env.get "REXW" == 1 then 3
+        else if env.get "OSZ" == 1 then 1
+        else 3
+      some [("DF64", 1), ("EOSZ", eosz)]
+    else some []
+  | .force64 =>
+    if env.get "MODE" == 2 then some [("EOSZ", 3), ("OSZ", 0)] else some []
+  | .immune66 =>
+    if env.get "REP" != 0 && env.get "OSZ" != 0 then none
+    else
+      let eosz := if env.get "MODE" == 2 && env.get "REXW" == 1 then 3 else 2
+      some [("EOSZ", eosz), ("OSZ", 0)]
+  | .immuneRexw =>
+    if env.get "MODE" == 2 then
+      let eosz := if env.get "OSZ" == 1 && env.get "REXW" == 0 then 1 else 2
+      some [("EOSZ", eosz)]
+    else some []
+  | .refining66 =>
+    let mode := env.get "MODE"
+    let eosz :=
+      if mode == 0 then 1
+      else if mode == 2 && env.get "REXW" == 1 then 3
+      else 2
+    some [("EOSZ", eosz), ("OSZ", 0)]
+  | .crWidth =>
+    if env.get "MODE" == 2 then some [("EOSZ", 3), ("DF64", 1), ("OSZ", 0)]
+    else some [("EOSZ", 2), ("DF32", 1), ("OSZ", 0)]
+  | .evapx =>
+    if env.get "NO_APX" == 0 then
+      if env.get "NF" == 0 && env.get "MASK" == 0 then
+        some [("EVVSPACE", 1), ("SCC", 0), ("BCRC", 0)]
+      else if env.get "NF" == 1 && env.get "MASK" == 4 then
+        some [("EVVSPACE", 1), ("MASK", 0), ("SCC", 0), ("BCRC", 0)]
+      else none
+    else none
+  | .evapxScc =>
+    let v3 := env.get "VEXDEST3"
+    let v210 := env.get "VEXDEST210"
+    if v3 < 2 && v210 < 8 then
+      some [("EVVSPACE", 2), ("DFV", v3 * 8 + v210), ("MASK", 0),
+            ("VEXDEST4", 0), ("NF", 0), ("BCRC", 0)]
+    else none
+  | .sae =>
+    if env.get "BCRC" == 1 then some [("SAE", 1)] else none
+  | .evexr4One =>
+    if env.get "NO_APX" != 0 && env.get "REXR4" == 1 then none else some []
+  | .branchHint =>
+    let h := env.get "HINT"
+    if h == 1 then some [("HINT", 3)]
+    else if h == 2 then some [("HINT", 4)]
+    else some []
+  | .cetNoTrack =>
+    if env.get "HINT" == 2 then some [("HINT", 5)] else some []
+  | .removeSegment => some [("SEG0", 0)]
+  | .fixRoundLen vlVal => some [("VL", vlVal), ("VL_IGN", 1)]
+  | .avx512Round => some [("ROUNDC", env.get "LLRC" % 4 + 1), ("SAE", 1)]
+  | .esize bits =>
+    if env.get "REX" == 0 then some [("ELEMENT_SIZE", bits)] else none
+  | .noop => some []
 
 /-- Helper converting `ImmLenRule` to `(nBytes, widthVal)` using `env`. -/
 @[expose] public def evalImmLenRule (env : FieldEnv) : ImmLenRule → Nat × Nat
@@ -339,19 +410,13 @@ public inductive PatternNtAction where
 
 /-- Pure classifier for standard XED pattern nonterminals. -/
 @[expose] public def classifyPatternNt (env : FieldEnv) (nm : String) : PatternNtAction :=
-  let mode := env.get "MODE"
-  let osz := env.get "OSZ"
   match classifyNt nm with
   | .modrm => .modrm
   | .readImm vf wf rule =>
     let (n, w) := evalImmLenRule env rule
     .readLE vf wf n w
-  | .df64 => .setEnv fun e =>
-      let e1 := e.set "DF64" 1
-      if mode == 2 then e1.set "EOSZ" (if osz == 1 then 1 else 3) else e1
-  | .force64 => .setEnv fun e => if mode == 2 then e.set "EOSZ" 3 else e
-  | .one => .setEnv fun e => e.set "UIMM0" 1
-  | .noop => .noop
+  | .one => .updEnv fun e => some (e.set "UIMM0" 1)
+  | .zeroWidth zw => .updEnv fun e => (evalZeroWidthUpdates e zw).map (applyFieldUpdates e)
   | .unknown => .unknown
 
 /-- Evaluate a pattern-level nonterminal call (ModRM, DISP, IMM, DF64, FORCE64, etc.). -/
@@ -363,7 +428,7 @@ public inductive PatternNtAction where
     match readUIntLE? bytes off n with
     | some v => some ((env.set vf v).set wf wv, off + n)
     | none => none
-  | .setEnv f => some (f env, off)
+  | .updEnv f => (f env).map fun e' => (e', off)
   | .noop => some (env, off)
   | .unknown => none
 
@@ -875,6 +940,27 @@ private theorem evalModrmTail_preserves (bytes : ByteArray) (off : Nat) (env : F
             rcases h with ⟨rfl, _⟩; simp [FieldEnv.get_set_ne, hk]
           · cases h; rfl
 
+private theorem applyFieldUpdates_preserves {env : FieldEnv} {upds : List (String × Nat)}
+    {k : String} (hk : ∀ p ∈ upds, p.1 ≠ k) :
+    (applyFieldUpdates env upds).get k = env.get k := by
+  induction upds generalizing env with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [applyFieldUpdates]
+    rw [ih (fun q hq => hk q (List.mem_cons_of_mem _ hq))]
+    exact FieldEnv.get_set_ne env (Ne.symm (hk p List.mem_cons_self)) p.2
+
+private theorem evalZeroWidthUpdates_keys {env : FieldEnv} {zw : ZeroWidthNt}
+    {upds : List (String × Nat)} (h : evalZeroWidthUpdates env zw = some upds) :
+    ∀ p ∈ upds, p.1 ∈ zw.modifies := by
+  cases zw <;> unfold evalZeroWidthUpdates at h <;> dsimp only at h
+  all_goals try (split at h)
+  all_goals try (split at h)
+  all_goals try (split at h)
+  all_goals try cases h
+  all_goals try (injection h with h; subst h)
+  all_goals simp [ZeroWidthNt.modifies]
+
 private theorem evalPatternNt_preserves (bytes : ByteArray) (off : Nat) (env : FieldEnv)
     (nm : String) {env' : FieldEnv} {off' : Nat} {k : String}
     (hk : k ∉ evalNtModifies nm)
@@ -891,16 +977,15 @@ private theorem evalPatternNt_preserves (bytes : ByteArray) (off : Nat) (env : F
       rw [hevr] at h; dsimp only at h
       cases hr : readUIntLE? bytes off n <;> simp [hr] at h
       rcases h with ⟨rfl, _⟩; simp [FieldEnv.get_set_ne, hk]
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
-    split <;> simp [FieldEnv.get_set_ne, hk]
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
-    simp only [List.mem_singleton] at hk
-    split <;> simp [FieldEnv.get_set_ne, hk]
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
+  · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, _⟩
     simp only [List.mem_singleton] at hk
     exact FieldEnv.get_set_ne env hk 1
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩; rfl
+  · rename_i zw
+    cases hu : evalZeroWidthUpdates env zw <;> simp [hu] at h
+    rcases h with ⟨rfl, _⟩
+    exact applyFieldUpdates_preserves fun p hp =>
+      fun heq => hk (heq ▸ evalZeroWidthUpdates_keys hu p hp)
   · cases h
 
 private theorem evalPatternNt_unknown {bytes : ByteArray} {off : Nat} {env : FieldEnv}
@@ -917,8 +1002,15 @@ private theorem evalPatternNt_zeroWidth {bytes : ByteArray} {off : Nat} {env : F
     off' = off := by
   unfold evalPatternNt classifyPatternNt at h
   simp only [isZeroWidthNt] at hz
-  cases hcl : classifyNt nm <;> simp only [hcl] at hz h <;>
-    simp_all [Option.some.injEq, Prod.mk.injEq]
+  cases hcl : classifyNt nm <;> simp only [hcl] at hz h
+  · cases hz
+  · cases hz
+  · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+    exact h.2.symm
+  · rename_i zw
+    cases hu : evalZeroWidthUpdates env zw <;> simp [hu] at h
+    exact h.2.symm
+  · cases hz
 
 private theorem evalPatternNt_modrm {bytes : ByteArray} {off : Nat} {env : FieldEnv}
     {nm : String} (hm : isModrmNt nm = true) :

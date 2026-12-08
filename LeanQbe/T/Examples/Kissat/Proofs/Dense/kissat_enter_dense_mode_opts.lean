@@ -298,7 +298,7 @@ private theorem ed_push_upd {HFr : FullHdr → FullHdr → Prop} {F0 : CNF Nat}
 private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h hL : FullHdr}
-    {extL : List (BitVec 64)} {vsL : ArrVals} {R : Mem 64 → Prop}
+    {extL : List (BitVec 64)} {vsL : ArrVals} {fl' : List (BitVec 32)} {R : Mem 64 → Prop}
     {p ag' ni' : BitVec 64} {m' : Mem 64}
     (hHFr : HdrFrameOps HFr)
     (hF : ∀ hp h h', DenseHdrFrame h h' → h'.cur_level = h.cur_level →
@@ -312,13 +312,15 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
     (hl0L : hL.cur_level = 0#64)
     (hp_mem : p.toNat ∈ arenaClauseRefs vsL.arena hL.arena_len.toNat)
     (hp_lt : p.toNat < vsL.arena.length)
+    (hfl'_len : fl'.length = vsL.flags.length)
     (hm' : (Eq (((hL.set_arena_garbage ag').set_num_irred ni').At hp) ⋆
       array64 (hp - 2304#64) extL ⋆ array (t := i8) hL.values vsL.values ⋆
       array (t := i32) hL.arena (vsL.arena.set p.toNat (vsL.arena[p.toNat]'hp_lt |||
-        0x00080000#32)) ⋆ ArrSet hL EdScanRest vsL ⋆ F hp hL ⋆ R) m') :
+        0x00080000#32)) ⋆ array (t := i32) hL.flags fl' ⋆
+      ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) m') :
     let h' := (hL.set_arena_garbage ag').set_num_irred ni'
     let ar' := vsL.arena.set p.toNat (arenaHdr vsL.arena p.toNat ||| 0x00080000#32)
-    let vs' := { vsL with arena := ar' }
+    let vs' := { vsL with arena := ar', flags := fl' }
     HFr h h' ∧ DenseHdrBounds h' ∧ DenseM6CapBounds h' ∧
     ArrLensOk h' enterDenseArrs vs' ∧ CoreWitnessInv F0 F_cur h' vs' ∧
     DenseWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
@@ -331,9 +333,12 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
       F hp h' ⋆ R) m' := by
   intro h' ar' vs'
   have har_len : vsL.arena.length = hL.arena_cap.toNat := hlenL .arena (by decide)
+  have hfl_len : vsL.flags.length = hL.max_vars.toNat := hlenL .flags (by decide)
   have halen : hL.arena_len.toNat ≤ vsL.arena.length := by have := hbL.arena_len_le; omega
   obtain ⟨hrefs, hw', hnd', hll'⟩ :=
     coreWitnessInv_markGarb_level0 halen hwL hl0L hp_mem ag' ni'
+  have hw'' : CoreWitnessInv F0 F_cur h' vs' :=
+    { hw' with }
   have hhdr : arenaHdr vsL.arena p.toNat = vsL.arena[p.toNat]'hp_lt := by
     unfold arenaHdr; rw [List.getElem?_eq_getElem hp_lt, Option.getD_some]
   have hdw' : DenseWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
@@ -342,21 +347,28 @@ private theorem ed_mark_garb_upd {HFr : FullHdr → FullHdr → Prop}
       denseWatchSliceOk_mono (by rw [CNF.entails_def]; exact fun _ p => p) (Nat.le_refl _)
         (fun r hr => hrefs.symm ▸ hr) (fun _ _ => rfl) (hdwL.slices l hl)⟩
   refine ⟨hHFr.trans hfrL (hHFr.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩),
-    { hbL with }, { hm6cL with }, ?_, hw', hdw',
+    { hbL with }, { hm6cL with }, ?_, hw'', hdw',
     hnd' hndL, hll' hllL, hrefs, ?_⟩
   · intro a ha
     cases a with
     | arena =>
       change (vsL.arena.set _ _).length = hL.arena_cap.toNat
       rw [List.length_set]; exact har_len
+    | flags =>
+      change fl'.length = hL.max_vars.toNat
+      rw [hfl'_len]; exact hfl_len
     | _ => exact hlenL _ ha
-  · have hrest : ArrSet hL EdScanRest vs' = ArrSet hL EdScanRest vsL :=
+  · have hrest : ArrSet hL EdScanRest.tail vs' = ArrSet hL EdScanRest.tail vsL :=
       ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-    rw [← ArrSet.congr_hdr (h := hL) (h' := h') rfl, arrSet_carve_enterDense_scan, hrest,
+    have hfl_eq : ArrSet hL EdScanRest vs' =
+        (array (t := i32) hL.flags fl' ⋆ ArrSet hL EdScanRest.tail vsL) := by
+      change (array (t := i32) hL.flags fl' ⋆ ArrSet hL EdScanRest.tail vs') = _
+      rw [hrest]
+    rw [← ArrSet.congr_hdr (h := hL) (h' := h') rfl, arrSet_carve_enterDense_scan, hfl_eq,
       ← hF hp hL h' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl rfl]
     change (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) extL ⋆
       (array (t := i8) hL.values vsL.values ⋆ array (t := i32) hL.arena ar' ⋆
-        ArrSet hL EdScanRest vsL) ⋆ F hp hL ⋆ R) m'
+        (array (t := i32) hL.flags fl' ⋆ ArrSet hL EdScanRest.tail vsL)) ⋆ F hp hL ⋆ R) m'
     rw [show ar' = vsL.arena.set p.toNat (vsL.arena[p.toNat]'hp_lt ||| 0x00080000#32) from by
       dsimp only [ar']; rw [hhdr]]
     simpa only [sep_assoc] using hm'
@@ -704,6 +716,116 @@ private theorem ed_arena_next_pre {HFr : FullHdr → FullHdr → Prop}
   have hnp_mem := arenaClauseRefs_next_mem hwN.arena hp_memN
   exact hK np32 hnp_n (by rw [hnp_n, ← halN]; omega) (by rw [hnp_n, ← halN]; exact hnp_mem)
 
+private abbrev edMarkElimAst (hp arenaPtr valuesPtr p : Val i64) (sz : Val i32)
+    (k : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 800, ()) }
+    fun p_fl =>
+  Expr.load i64 (Arg.var p_fl.fst) fun fl_s =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 776, ()) }
+    fun p_cv =>
+  Expr.load i64 (Arg.var p_cv.fst) fun cv_s =>
+  Expr.group
+    (fun (Js : Tup Cont [[i32]]) =>
+      Blocks.cons
+        (fun (p_mk : Tup Val [i32]) =>
+          Expr.let_
+            { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+              args := (Arg.var p_mk.fst, Arg.var sz, ()) } fun p_c =>
+          Expr.jnz (Arg.var p_c.fst)
+            (Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p, Arg.imm 3, ()) } fun p_3 =>
+            Expr.let_
+              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_mk.fst, ()) }
+              fun p_mk64 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_3.fst, Arg.var p_mk64.fst, ()) } fun p_idx =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_idx.fst, Arg.imm 4, ()) } fun p_off =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var arenaPtr, Arg.var p_off.fst, ()) } fun p_ptr =>
+            Expr.load i32 (Arg.var p_ptr.fst) fun ld_l =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.lshr i32,
+                args := (Arg.var ld_l, Arg.imm 1, ()) } fun p_mv =>
+            Expr.group
+              (fun (_ : Tup Cont [[]]) =>
+                Blocks.cons
+                  (fun (_ : Tup Val []) =>
+                    Expr.let_
+                      { sig := [i32, i32], code := OpCode.add i32,
+                        args := (Arg.var p_mk.fst, Arg.imm 1, ()) } fun p_n =>
+                    Expr.jump Js.fst (Arg.var p_n.fst, ()))
+                  Blocks.nil)
+              fun (Jn : Tup Cont [[]]) =>
+            Expr.let_
+              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_mv.fst, ()) }
+              fun p_mv64 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
+                args := (Arg.var p_mv64.fst, Arg.var cv_s, ()) } fun p_lt =>
+            Expr.jnz (Arg.var p_lt.fst)
+              (Expr.let_
+                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_mv.fst, ()) }
+                fun p_mv64b =>
+              Expr.let_
+                { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) }
+                fun p_sh1 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.shl i64,
+                  args := (Arg.var p_mv64b.fst, Arg.var p_sh1.fst, ()) } fun p_vidx =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var valuesPtr, Arg.var p_vidx.fst, ()) } fun p_vptr =>
+              Expr.load i8 (Arg.var p_vptr.fst) fun ld_v =>
+              Expr.let_
+                { sig := [i32], code := OpCode.trunc 32 8,
+                  args := (Arg.imm 0, ()) } fun p_z8 =>
+              Expr.let_
+                { sig := [i8], code := OpCode.sext 8 32,
+                  args := (Arg.var ld_v, ()) } fun p_v32 =>
+              Expr.let_
+                { sig := [i8], code := OpCode.sext 8 32,
+                  args := (Arg.var p_z8.fst, ()) } fun p_z32 =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+                  args := (Arg.var p_v32.fst, Arg.var p_z32.fst, ()) } fun p_vz =>
+              Expr.jnz (Arg.var p_vz.fst)
+                (Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var p_mv.fst, ()) } fun p_f1 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p_f1.fst, Arg.imm 4, ()) } fun p_fo1 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var fl_s, Arg.var p_fo1.fst, ()) } fun p_fp1 =>
+                Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var p_mv.fst, ()) } fun p_f2 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p_f2.fst, Arg.imm 4, ()) } fun p_fo2 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var fl_s, Arg.var p_fo2.fst, ()) } fun p_fp2 =>
+                Expr.load i32 (Arg.var p_fp2.fst) fun ld_f =>
+                Expr.let_
+                  { sig := [i32, i32], code := OpCode.or i32,
+                    args := (Arg.var ld_f, Arg.imm 16, ()) } fun p_fn =>
+                Expr.store (Arg.var p_fn.fst) (Arg.var p_fp1.fst)
+                  (Expr.jump Jn.fst ()))
+                (Expr.jump Jn.fst ()))
+              (Expr.jump Jn.fst ()))
+            k)
+        Blocks.nil)
+    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+
 private abbrev edConnectLoopAst (hp valuesPtr arenaPtr nlits : BitVec 64) (Jconn : Cont []) :
     Expr Val Cont [Ty.bool] :=
   Expr.group
@@ -774,61 +896,62 @@ private abbrev edConnectLoopAst (hp valuesPtr arenaPtr nlits : BitVec 64) (Jconn
                               Blocks.nil)
                           fun (Js_3 : Tup Cont [[i32]]) =>
                         Expr.jnz (Arg.var p_26.fst)
-                          (Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p_14.fst, Arg.imm 4, ()) } fun p_27 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.add i64,
-                              args := (Arg.var arenaPtr, Arg.var p_27.fst, ()) } fun p_28 =>
-                          Expr.let_
-                            { sig := [i32, i32], code := OpCode.or i32,
-                              args := (Arg.var ld_4, Arg.imm 524288, ()) } fun p_29 =>
-                          Expr.store (Arg.var p_29.fst) (Arg.var p_28.fst)
+                          (edMarkElimAst hp arenaPtr valuesPtr p_14.fst ld_5
                             (Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var hp, Arg.imm 472, ()) } fun p_30 =>
-                            Expr.load i64 (Arg.var p_30.fst) fun ld =>
+                              { sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var p_14.fst, Arg.imm 4, ()) } fun p_27 =>
                             Expr.let_
                               { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var ld, Arg.imm 3, ()) } fun p_31 =>
+                                args := (Arg.var arenaPtr, Arg.var p_27.fst, ()) } fun p_28 =>
                             Expr.let_
-                              { sig := [i32], code := OpCode.zext 32 64,
-                                args := (Arg.var ld_5, ()) } fun p_32 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var p_31.fst, Arg.var p_32.fst, ()) } fun p_33 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var hp, Arg.imm 472, ()) } fun p_34 =>
-                            Expr.store (Arg.var p_33.fst) (Arg.var p_34.fst)
-                              (Expr.group
-                                (fun (_ : Tup Cont [[]]) =>
-                                  Blocks.cons
-                                    (fun (_ : Tup Val []) =>
-                                      Expr.jump Js_3.fst (Arg.var p_26.snd.fst, ()))
-                                    Blocks.nil)
-                                fun (Js_4 : Tup Cont [[]]) =>
+                              { sig := [i32, i32], code := OpCode.or i32,
+                                args := (Arg.var ld_4, Arg.imm 524288, ()) } fun p_29 =>
+                            Expr.store (Arg.var p_29.fst) (Arg.var p_28.fst)
+                              (Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var hp, Arg.imm 472, ()) } fun p_30 =>
+                              Expr.load i64 (Arg.var p_30.fst) fun ld =>
                               Expr.let_
                                 { sig := [i64, i64], code := OpCode.add i64,
-                                  args := (Arg.var hp, Arg.imm 488, ()) } fun p_35 =>
-                              Expr.load i64 (Arg.var p_35.fst) fun ld =>
+                                  args := (Arg.var ld, Arg.imm 3, ()) } fun p_31 =>
                               Expr.let_
-                                { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-                                  args := (Arg.var ld, Arg.imm 0, ()) } fun p_36 =>
-                              Expr.jnz (Arg.var p_36.fst)
-                                (Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var hp, Arg.imm 488, ()) } fun p_37 =>
-                                Expr.load i64 (Arg.var p_37.fst) fun ld =>
+                                { sig := [i32], code := OpCode.zext 32 64,
+                                  args := (Arg.var ld_5, ()) } fun p_32 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var p_31.fst, Arg.var p_32.fst, ()) } fun p_33 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var hp, Arg.imm 472, ()) } fun p_34 =>
+                              Expr.store (Arg.var p_33.fst) (Arg.var p_34.fst)
+                                (Expr.group
+                                  (fun (_ : Tup Cont [[]]) =>
+                                    Blocks.cons
+                                      (fun (_ : Tup Val []) =>
+                                        Expr.jump Js_3.fst (Arg.var p_26.snd.fst, ()))
+                                      Blocks.nil)
+                                  fun (Js_4 : Tup Cont [[]]) =>
                                 Expr.let_
-                                  { sig := [i64, i64], code := OpCode.sub i64,
-                                    args := (Arg.var ld, Arg.imm 1, ()) } fun p_38 =>
-                                Expr.let_
                                   { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var hp, Arg.imm 488, ()) } fun p =>
-                                Expr.store (Arg.var p_38.fst) (Arg.var p.fst)
-                                  (Expr.jump Js_4.fst ()))
-                                (Expr.jump Js_4.fst ()))))
+                                    args := (Arg.var hp, Arg.imm 488, ()) } fun p_35 =>
+                                Expr.load i64 (Arg.var p_35.fst) fun ld =>
+                                Expr.let_
+                                  { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
+                                    args := (Arg.var ld, Arg.imm 0, ()) } fun p_36 =>
+                                Expr.jnz (Arg.var p_36.fst)
+                                  (Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var hp, Arg.imm 488, ()) } fun p_37 =>
+                                  Expr.load i64 (Arg.var p_37.fst) fun ld =>
+                                  Expr.let_
+                                    { sig := [i64, i64], code := OpCode.sub i64,
+                                      args := (Arg.var ld, Arg.imm 1, ()) } fun p_38 =>
+                                  Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var hp, Arg.imm 488, ()) } fun p =>
+                                  Expr.store (Arg.var p_38.fst) (Arg.var p.fst)
+                                    (Expr.jump Js_4.fst ()))
+                                  (Expr.jump Js_4.fst ())))))
                           (edPushLoopAst hp arenaPtr p_14.fst ld_5 Js_3.fst))
                       Blocks.nil)
                   fun (Js_2 : Tup Cont [[Ty.bool, i32]]) =>
@@ -972,44 +1095,114 @@ private theorem ed_connect_loop_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              refine wp_join_group (ts := []) (fun _ mG => ∃ ni',
-                                (Eq (((hL.set_arena_garbage
-                                  (hL.arena_garbage + 3#64 + sz.setWidth 64)).set_num_irred
-                                  ni').At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                                  array (t := i8) hL.values vsL.values ⋆
-                                  array (t := i32) hL.arena
-                                    (vsL.arena.set p.toNat (vsL.arena[p.toNat]'hp_ar |||
-                                      0x00080000#32)) ⋆ ArrSet hL EdScanRest vsL ⋆
-                                  F hp hL ⋆ R) mG) ?_ ?_
-                              · rintro _ ⟨⟩ mG ⟨ni', hmG⟩
-                                rw [Blocks.get_here]
-                                obtain ⟨hfr', hb', hm6c', hlen', hw', hdw', hnd', hll', hrefs',
-                                  hm'⟩ := ed_mark_garb_upd hHFr hF hfrL hbL hm6cL hlenL hwL hdwL
-                                  hndL hllL hl0L hp_mem hp_ar hmG
-                                exact hAfterP _ mG ⟨_, _, ⟨hfr', hb', hm6c', hlen', hw', hdw',
-                                  hnd', hll', hflL, hl0L, hdmL, hguL, hlmL, hm'⟩, halL, hacL,
-                                  hcvL, hmvL, hvpL, hapL, by rw [← halL]; exact hrefs'⟩
-                              · intro _ hNi
-                                have har_eq :
-                                    vsL.arena.set p.toNat
-                                      (vsL.arena[p.toNat]'hp_ar ||| 0x00080000#32) =
-                                    vsL.arena.set ((p * 4#64).toNat / 4)
-                                      (vsL.arena[(p * 4#64).toNat / 4]'(by
-                                        rw [hidxp0]; exact hp_ar) ||| 0x00080000#32) := by
-                                  simp only [hidxp0]
+                              have hflL_len : vsL.flags.length = hL.max_vars.toNat :=
+                                hlenL .flags (by decide)
+                              have hmL_fl : (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                                  array (t := i8) h4.values vsL.values ⋆
+                                  array (t := i32) h4.arena vsL.arena ⋆
+                                  array (t := i32) hL.flags vsL.flags ⋆
+                                  ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mS := by
+                                change (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                                  array (t := i8) h4.values vsL.values ⋆
+                                  array (t := i32) h4.arena vsL.arena ⋆
+                                  (array (t := i32) hL.flags vsL.flags ⋆
+                                    ArrSet hL EdScanRest.tail vsL) ⋆ F hp hL ⋆ R) mS at hmL_s
+                                simpa only [sep_assoc] using hmL_s
+                              let MInv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+                                fun st mM =>
+                                st.1.toNat ≤ sz.toNat ∧ st.2.length = vsL.flags.length ∧
+                                (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                                  array (t := i8) h4.values vsL.values ⋆
+                                  array (t := i32) h4.arena vsL.arena ⋆
+                                  array (t := i32) hL.flags st.2 ⋆
+                                  ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mM
+                              refine wp_while_state1 (t := i32)
+                                (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
+                                (fun st => sz.toNat - st.1.toNat) MInv ?_ ?_
+                              · intro _ hMLoop
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    exact hMLoop (0#32, vsL.flags) mS
+                                      ⟨Nat.zero_le _, rfl, hmL_fl⟩
+                              · rintro _ ⟨mk, flM⟩ mM ⟨hmk_le, hflM_len, hmM⟩ hMLoop
+                                rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      refine ⟨hL.num_irred - 1#64, ?_⟩
-                                      rw [hvpL, hapL, har_eq]; framecalc
+                                      have hmk_lt : mk.toNat < sz.toNat := by assumption
+                                      have hidx_mk := ed_idx_add3_zext_mul4 p mk (by omega)
+                                      have hmk_ar : p.toNat + 3 + mk.toNat < vsL.arena.length := by
+                                        omega
+                                      have hmk1_lt : (mk + 1#32).toNat = mk.toNat + 1 := by
+                                        rw [BitVec.toNat_add,
+                                          show (1#32 : BitVec 32).toNat = 1 from rfl,
+                                          Nat.mod_eq_of_lt (by omega)]
+                                      refine wp_join_group (ts := []) (fun _ mJ =>
+                                        ∃ flJ, flJ.length = vsL.flags.length ∧
+                                          (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                                            array (t := i8) h4.values vsL.values ⋆
+                                            array (t := i32) h4.arena vsL.arena ⋆
+                                            array (t := i32) hL.flags flJ ⋆
+                                            ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mJ) ?_ ?_
+                                      · rintro _ ⟨⟩ mJ ⟨flJ, hflJ_len, hmJ⟩
+                                        rw [Blocks.get_here]
+                                        sym =>
+                                          fsteps_nogrp
+                                          ftactic =>
+                                            exact hMLoop (mk + 1#32, flJ) mJ
+                                              (by change sz.toNat - (mk + 1#32).toNat <
+                                                    sz.toNat - mk.toNat
+                                                  rw [hmk1_lt]; omega)
+                                              ⟨by rw [hmk1_lt]; omega, hflJ_len, hmJ⟩
+                                      · intro _ hMJ
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              refine ⟨_, ?_, by framecalc⟩
+                                              exact Eq.trans (by assumption) hflM_len
+                                          · ftactic => exact ⟨flM, hflM_len, hmM⟩
+                                          · ftactic => exact ⟨flM, hflM_len, hmM⟩
                                   · ftactic =>
-                                      refine ⟨hL.num_irred, ?_⟩
-                                      have heq :
-                                          (hL.set_arena_garbage (hL.arena_garbage + 3#64 +
-                                            sz.setWidth 64)).set_num_irred hL.num_irred =
-                                          hL.set_arena_garbage (hL.arena_garbage + 3#64 +
-                                            sz.setWidth 64) := by cases hL; rfl
-                                      rw [heq, hvpL, hapL, har_eq]; framecalc
+                                      refine wp_join_group (ts := []) (fun _ mG => ∃ ni',
+                                        (Eq (((hL.set_arena_garbage
+                                          (hL.arena_garbage + 3#64 + sz.setWidth 64)).set_num_irred
+                                          ni').At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                                          array (t := i8) hL.values vsL.values ⋆
+                                          array (t := i32) hL.arena
+                                            (vsL.arena.set p.toNat (vsL.arena[p.toNat]'hp_ar |||
+                                              0x00080000#32)) ⋆ array (t := i32) hL.flags flM ⋆
+                                          ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mG) ?_ ?_
+                                      · rintro _ ⟨⟩ mG ⟨ni', hmG⟩
+                                        rw [Blocks.get_here]
+                                        obtain ⟨hfr', hb', hm6c', hlen', hw', hdw', hnd', hll',
+                                          hrefs', hm'⟩ := ed_mark_garb_upd hHFr hF hfrL hbL hm6cL
+                                          hlenL hwL hdwL hndL hllL hl0L hp_mem hp_ar hflM_len hmG
+                                        exact hAfterP _ mG ⟨_, _, ⟨hfr', hb', hm6c', hlen', hw',
+                                          hdw', hnd', hll', hflL, hl0L, hdmL, hguL, hlmL, hm'⟩,
+                                          halL, hacL, hcvL, hmvL, hvpL, hapL,
+                                          by rw [← halL]; exact hrefs'⟩
+                                      · intro _ hNi
+                                        have har_eq :
+                                            vsL.arena.set p.toNat
+                                              (vsL.arena[p.toNat]'hp_ar ||| 0x00080000#32) =
+                                            vsL.arena.set ((p * 4#64).toNat / 4)
+                                              (vsL.arena[(p * 4#64).toNat / 4]'(by
+                                                rw [hidxp0]; exact hp_ar) ||| 0x00080000#32) := by
+                                          simp only [hidxp0]
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              refine ⟨hL.num_irred - 1#64, ?_⟩
+                                              rw [hvpL, hapL, har_eq]; framecalc
+                                          · ftactic =>
+                                              refine ⟨hL.num_irred, ?_⟩
+                                              have heq :
+                                                  (hL.set_arena_garbage (hL.arena_garbage + 3#64 +
+                                                    sz.setWidth 64)).set_num_irred hL.num_irred =
+                                                  hL.set_arena_garbage (hL.arena_garbage + 3#64 +
+                                                    sz.setWidth 64) := by cases hL; rfl
+                                              rw [heq, hvpL, hapL, har_eq]; framecalc
                           · ftactic =>
                               exact ed_push_loop_wp Γ hHFr F hF hCollect hPush Q X hp p sz Jp
                                 h h4 hL F0 F_cur3 ext ext3 vs vsL R mS hm6g3 hm6r3 hreadyL

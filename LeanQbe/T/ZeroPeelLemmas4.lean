@@ -465,7 +465,7 @@ public theorem constUnrollSingle_wf {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
   · exact checkCase true 32 rfl initVal isLt (.imm bndVal) trip hwf.1 hm
   · exact checkCase false 64 rfl initVal isLt (.imm bndVal) trip hwf.1 hm
 
-private theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs) →
+public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs) →
     isTotalPureOp c = true → ∀ (args : Tup Val as) (p : Tup Val rs → Prop),
     c.wp args p →
     ∃ v : Tup Val rs, ∀ q : Tup Val rs → Prop, (q v → c.wp args q) ∧ (c.wp args q → q v)

@@ -7,11 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
-public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -23,18 +19,21 @@ Shared pure range/word-sum invariants, focus lemma, and `MergeProdInv` step lemm
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 /-! ## 3. Merge-Products Pure Helpers, Focus Lemma & `MergeProdInv` -/
 
@@ -143,8 +142,7 @@ public theorem tqMem_merge_focus (s : ArCtxState)
         simp only [tMem, qMem, h0, ht1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_self, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
           hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
-  · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
+  · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
       u32PadTail s.qm qm.length ⋆ u32PadTail s.ix ix.length ⋆ arrayPad i32 s.ix2 ix2 ⋆
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
@@ -156,8 +154,7 @@ public theorem tqMem_merge_focus (s : ArCtxState)
         simp only [tMem, qMem, h1, ht0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
           Nat.sub_zero, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
           hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs, hdt1]; ac_rfl⟩
-  · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
+  · refine ⟨arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
       u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
       u32PadTail s.qm qm.length ⋆ u32PadTail s.ix ix.length ⋆ arrayPad i32 s.ix2 ix2 ⋆
       u32PadTail s.bx bx.length ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆

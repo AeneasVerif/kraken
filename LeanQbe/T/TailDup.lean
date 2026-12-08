@@ -63,6 +63,8 @@ structure TailDupConfig where
   maxLatchPreds : Nat := 8
   /-- Require `.jnz` latch candidates to target an enclosing self-loop header block. -/
   requireLoopHdr : Bool := true
+  /-- Allow duplicating multi-arm `selectConst` (`cneg`/`csel`) compare-join blocks. -/
+  allowSelCmpJoin : Bool := true
   /-- Specialize multi-caller / self-recursive join blocks on constant parameters
   that resolve a `.jnz`. -/
   constSpec : Bool := true
@@ -195,6 +197,441 @@ def mergeReachJumps (nl : Nat) (dropDead : Bool) (reach : List Nat) :
     let acc' := if isReach then acc.merge bi.jumps else acc
     mergeReachJumps nl dropDead reach (idx + 1) rest acc'
 
+/-- Pure opcodes safe for compile-time constant folding during join specialization. -/
+def isSpecFoldOp {sig rs : List Ty} : OpCode sig rs → Bool
+  | .copy _ => true
+  | .not t => !t.hasFloat
+  | .and t | .or t | .xor t => !t.hasFloat
+  | .cmp _ t _ _ => !t.hasFloat
+  | .select t => !t.hasFloat
+  | .add t | .sub t | .mul t | .neg t => !t.hasFloat
+  | .shl t | .lshr t | .ashr t | .rotl t | .rotr t => !t.hasFloat
+  | .zext m n | .sext m n => Nat.ble m n
+  | .trunc m n => Nat.ble n m
+  | .ofBool _ => true
+  | _ => false
+
+/-- Only `.bool` and `.bits w` parameters are eligible for specialization. -/
+def isSpecTy : Ty → Bool
+  | .bool => true
+  | .bits _ => true
+  | _ => false
+
+/-- Two-valued constant provenance `(ty, tVal, fVal)` for `select (.bits w) c (.imm k1) (.imm k2)`
+and `ofBool w c` bindings in `TFlat`. -/
+abbrev SelConstEntry := (t : Ty) × Val t × Val t
+
+/-- Local binder-level `Trie` mapping `vd` (`0` at `TFlat` root) to `SelConstEntry`. -/
+abbrev SelConstEnv := Trie SelConstEntry
+
+/-- Incoming `.jump` argument summary: dynamic variable, immediate constant, or 2-valued
+`selectConst` (`cneg` / `ofBool`) variable. -/
+inductive ArgValOpt : Type
+  | dyn
+  | imm (t : Ty) (v : Val t)
+  | selConst (t : Ty) (v1 v2 : Val t)
+
+/-- True iff `a` carries 2-valued `selectConst` provenance. -/
+def ArgValOpt.isSelConst : ArgValOpt → Bool
+  | .selConst _ _ _ => true
+  | _ => false
+
+mutual
+/-- Per-`.group` exact incoming `.jump` argument summaries mirroring `TFlat` structure (avoiding
+sibling `.group` level collisions at identical nesting depths `nl`). -/
+inductive SpecStatTree : Type
+  | empty
+  | node1 (k : SpecStatTree)
+  | node2 (t e : SpecStatTree)
+  | group (blkCalls : List (List (List ArgValOpt))) (bs : SpecStatTreeB) (k : SpecStatTree)
+
+/-- Block-list companion of `SpecStatTree`. -/
+inductive SpecStatTreeB : Type
+  | nil
+  | cons (b : SpecStatTree) (bs : SpecStatTreeB)
+end
+
+/-- Alias preserved for `OptFlatBranch` compatibility (`collectSpecStats` / `buildSpecPlan`). -/
+abbrev SpecStatTrie := SpecStatTree
+
+/-- Scoped bottom-up jump-call map with small-to-large merge and range erasure. -/
+structure CallMap where
+  trie : Trie (List (List ArgValOpt))
+  keys : List Nat
+  card : Nat
+
+def CallMap.empty : CallMap := ⟨.empty, [], 0⟩
+
+def CallMap.singleton (lvl : Nat) (args : List ArgValOpt) : CallMap :=
+  ⟨Trie.empty.insert lvl [args], [lvl], 1⟩
+
+def CallMap.get (m : CallMap) (lvl : Nat) : List (List ArgValOpt) :=
+  m.trie.getD lvl []
+
+def CallMap.addList (m : CallMap) (lvl : Nat) (cs : List (List ArgValOpt)) : CallMap :=
+  if cs.isEmpty then m
+  else match m.trie.find? lvl with
+  | none => ⟨m.trie.insert lvl cs, lvl :: m.keys, m.card + 1⟩
+  | some cur => ⟨m.trie.insert lvl (cs ++ cur), m.keys, m.card⟩
+
+def CallMap.merge (a b : CallMap) : CallMap :=
+  if a.card == 0 then b
+  else if b.card == 0 then a
+  else
+    let (small, big) := if a.card ≤ b.card then (a, b) else (b, a)
+    small.keys.foldl (fun acc k =>
+      match small.trie.find? k with
+      | some cs => acc.addList k cs
+      | none => acc) big
+
+def CallMap.eraseRange (m : CallMap) (lo len : Nat) : CallMap :=
+  if m.card == 0 || len == 0 then m
+  else
+    let rec go (t : Trie (List (List ArgValOpt))) (cur : Nat) :
+        Nat → Trie (List (List ArgValOpt))
+      | 0 => t
+      | rem + 1 =>
+        let t' := if (t.find? cur).isSome then t.erase cur else t
+        go t' (cur + 1) rem
+    let keys' := m.keys.filter fun k => !(lo ≤ k && k < lo + len)
+    if keys'.isEmpty then .empty
+    else ⟨go m.trie lo len, keys', keys'.length⟩
+
+def readGroupCalls (nl : Nat) : Nat → CallMap → List (List (List ArgValOpt))
+  | 0, _ => []
+  | len + 1, m => m.get nl :: readGroupCalls (nl + 1) len m
+
+/-- Record 2-valued constant provenance for `select (.bits w) c (.imm v1) (.imm v2)`, `ofBool w c`,
+and `.copy` chains at local binder depth `vd`. -/
+def extendSelConstEnv (vd : Nat) (env : SelConstEnv) :
+    {sig dts : List Ty} → OpCode sig dts → Tup (Arg K) sig → SelConstEnv
+  | _, _, .copy _, (.var idx, ()) =>
+    if idx < vd then
+      match env.find? (vd - 1 - idx) with
+      | some e => env.insert vd e
+      | none => env
+    else env
+  | _, _, .select (.bits w), (_, .imm v1, .imm v2, ()) =>
+    env.insert vd ⟨.bits w, v1, v2⟩
+  | _, _, .ofBool w, (_, ()) =>
+    if 0 < w then env.insert vd ⟨.bits w, BitVec.ofNat w 1, 0#w⟩ else env
+  | _, _, _, _ => env
+
+/-- Summarize one `.jump` operand at local binder depth `vd` under `SelConstEnv`. -/
+def argToValOpt (vd : Nat) (env : SelConstEnv) : {t : Ty} → Arg K t → ArgValOpt
+  | t, .imm v => .imm t v
+  | t, .var idx =>
+    if idx < vd then
+      match env.find? (vd - 1 - idx) with
+      | some ⟨t', v1, v2⟩ =>
+        match tyDecEq t' t with
+        | isTrue h => .selConst t (h ▸ v1) (h ▸ v2)
+        | isFalse _ => .dyn
+      | none => .dyn
+    else .dyn
+
+/-- Extract `List ArgValOpt` from `Tup (Arg K) ts` under `(vd, env)`. -/
+def tupToArgOpts (vd : Nat) (env : SelConstEnv) : {ts : List Ty} → Tup (Arg K) ts → List ArgValOpt
+  | [], () => []
+  | _ :: _, (a, as) => argToValOpt vd env a :: tupToArgOpts vd env as
+
+mutual
+/-- Build scoped `SpecStatTree` bottom-up while tracking top-down `(vd, SelConstEnv)` and `nl`. -/
+def collectSpecTreeAux {rs : List Ty} (vd : Nat) (env : SelConstEnv) (nl : Nat) :
+    TFlat rs → SpecStatTree × CallMap
+  | .let_ (ts := dts) ⟨code, args⟩ k =>
+    let (sk, m) := collectSpecTreeAux (vd + dts.length) (extendSelConstEnv vd env code args) nl k
+    (.node1 sk, m)
+  | .load _ _ k =>
+    let (sk, m) := collectSpecTreeAux (vd + 1) env nl k
+    (.node1 sk, m)
+  | .store _ _ k =>
+    let (sk, m) := collectSpecTreeAux vd env nl k
+    (.node1 sk, m)
+  | .call _ bs _ k =>
+    let (sk, m) := collectSpecTreeAux (vd + bs.length) env nl k
+    (.node1 sk, m)
+  | .jnz _ t e =>
+    let (st, mt) := collectSpecTreeAux vd env nl t
+    let (se, me) := collectSpecTreeAux vd env nl e
+    (.node2 st se, mt.merge me)
+  | .jump j args =>
+    if j < nl then
+      (.empty, CallMap.singleton (nl - 1 - j) (tupToArgOpts vd env args))
+    else (.empty, .empty)
+  | .ret _ | .exit _ _ | .hlt => (.empty, .empty)
+  | .group (sig := sig) bs k =>
+    let len := sig.length
+    let nl' := nl + len
+    let (sbs, mb) := collectSpecTreeAuxB vd env nl' bs
+    let (sk, mk) := collectSpecTreeAux vd env nl' k
+    let mAll := mb.merge mk
+    let gCalls := readGroupCalls nl len mAll
+    (.group gCalls sbs sk, mAll.eraseRange nl len)
+
+/-- Block-list companion of `collectSpecTreeAux`. -/
+def collectSpecTreeAuxB {rs : List Ty} (vd : Nat) (env : SelConstEnv) (nl : Nat) :
+    {s : List (List Ty)} → TBlocks rs s → SpecStatTreeB × CallMap
+  | _, .nil => (.nil, .empty)
+  | ts :: _, .cons b bs =>
+    let (sb, mb) := collectSpecTreeAux (vd + ts.length) env nl b
+    let (sbs, mbs) := collectSpecTreeAuxB vd env nl bs
+    (.cons sb sbs, mb.merge mbs)
+end
+
+/-- Collect scoped per-`.group` incoming `.jump` argument summaries across `TFlat`. -/
+def collectSpecStats {rs : List Ty} (nl : Nat) (_acc : SpecStatTrie) (tf : TFlat rs) :
+    SpecStatTrie :=
+  (collectSpecTreeAux 0 .empty nl tf).1
+
+mutual
+/-- Exact AST node count of `TFlat rs`. -/
+def specFlatSize {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + specFlatSize k
+  | .jnz _ t e => 1 + specFlatSize t + specFlatSize e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
+  | .group bs k => 1 + specBlocksSize bs + specFlatSize k
+
+/-- Block-list companion of `specFlatSize`. -/
+def specBlocksSize {rs : List Ty} : {s : List (List Ty)} → TBlocks rs s → Nat
+  | _, .nil => 0
+  | _, .cons b bs => specFlatSize b + specBlocksSize bs
+end
+
+/-- Evaluator environment for Phase 1 surviving-size estimation. -/
+abbrev SpecSimEnv := Nat → Option ((t : Ty) × Val t)
+
+/-- Look up an `Arg K t` in `SpecSimEnv`. -/
+def specSimArg (env : SpecSimEnv) (nv : Nat) {t : Ty} : Arg K t → Option (Val t)
+  | .imm c => some c
+  | .var idx =>
+    if idx < nv then
+      match env (nv - 1 - idx) with
+      | some ⟨t', v⟩ => castTy t' t v
+      | none => none
+    else none
+
+/-- Look up all operands in `Tup (Arg K) ts`. -/
+def specSimArgs (env : SpecSimEnv) (nv : Nat) :
+    {ts : List Ty} → Tup (Arg K) ts → Option (Tup Val ts)
+  | [], () => some ()
+  | _ :: _, (a, as) => do
+    let v ← specSimArg env nv a
+    let vs ← specSimArgs env nv as
+    pure (v, vs)
+
+/-- Extend `SpecSimEnv` at `nv`. -/
+def specSimPush (env : SpecSimEnv) (nv : Nat) (t : Ty) (v? : Option (Val t)) : SpecSimEnv :=
+  fun k => if k == nv then v?.map fun v => ⟨t, v⟩ else env k
+
+/-- Push `none`s for `dts` into `SpecSimEnv`. -/
+def specSimPushNones (env : SpecSimEnv) (nv : Nat) : List Ty → SpecSimEnv
+  | [] => env
+  | t :: ts => specSimPushNones (specSimPush env nv t none) (nv + 1) ts
+
+/-- Push `Tup Val dts` into `SpecSimEnv`. -/
+def specSimPushVals (env : SpecSimEnv) (nv : Nat) : {ts : List Ty} → Tup Val ts → SpecSimEnv
+  | [], () => env
+  | t :: _, (v, vs) => specSimPushVals (specSimPush env nv t (some v)) (nv + 1) vs
+
+/-- Evaluate a single `.let_` step in `SpecSimEnv` if inputs are constant. -/
+def specSimLetStep (env : SpecSimEnv) (nv : Nat) :
+    {sig dts : List Ty} → OpCode sig dts → Tup (Arg K) sig → Option (Tup Val dts)
+  | _, _, .copy _, (a, ()) => (specSimArg env nv a).map fun v => (v, ())
+  | _, _, .select _, (c, a, b, ()) =>
+    match specSimArg env nv c with
+    | some true => (specSimArg env nv a).map fun v => (v, ())
+    | some false => (specSimArg env nv b).map fun v => (v, ())
+    | none => none
+  | _, _, code, args =>
+    if isSpecFoldOp code then (specSimArgs env nv args).bind code.eval? else none
+
+/-- Build initial `SpecSimEnv` setting parameter `p` (`u`) to `c`, all others `none`. -/
+def initSpecSimEnv (p : Nat) (u : Ty) (c : Val u) : Nat → List Ty → SpecSimEnv
+  | _, [] => fun _ => none
+  | idx, t :: ts =>
+    let v? : Option ((t' : Ty) × Val t') :=
+      if idx == p then
+        if h : t = u then some ⟨t, h ▸ c⟩ else none
+      else none
+    let rest := initSpecSimEnv p u c (idx + 1) ts
+    fun k => if k == idx then v? else rest k
+
+/-- Detailed outcome of simulating a candidate join block under a fixed constant parameter. -/
+structure SimOutcome where
+  resJnz : Bool
+  resSel : Bool
+  survSz : Nat
+  condPath : List Bool
+
+/-- Bounded head simulator checking whether setting parameter `p` to `c` resolves at least one
+`.jnz` branch or `.select` condition, tracking surviving node count and resolved branch outcomes. -/
+def simSpecDetail {rs : List Ty} (fuel : Nat) (nv : Nat) (env : SpecSimEnv) :
+    TFlat rs → SimOutcome
+  | .let_ (ts := dts) ⟨code, args⟩ k =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
+    | fuel' + 1 =>
+      match code, args with
+      | .select t, (c, a, bArg, ()) =>
+        match specSimArg env nv c with
+        | some condVal =>
+          let chosen? := specSimArg env nv (if condVal then a else bArg)
+          let sub := simSpecDetail fuel' (nv + 1) (specSimPush env nv t chosen?) k
+          ⟨sub.resJnz, true, sub.survSz, condVal :: sub.condPath⟩
+        | none =>
+          let sub := simSpecDetail fuel' (nv + 1) (specSimPush env nv t none) k
+          ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+      | _, _ =>
+        match specSimLetStep env nv code args with
+        | some res => simSpecDetail fuel' (nv + dts.length) (specSimPushVals env nv res) k
+        | none =>
+          let sub := simSpecDetail fuel' (nv + dts.length) (specSimPushNones env nv dts) k
+          ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+  | .load t _ k =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
+    | fuel' + 1 =>
+      let sub := simSpecDetail fuel' (nv + 1) (specSimPushNones env nv [t]) k
+      ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+  | .store _ _ k =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
+    | fuel' + 1 =>
+      let sub := simSpecDetail fuel' nv env k
+      ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+  | .call _ dts _ k =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
+    | fuel' + 1 =>
+      let sub := simSpecDetail fuel' (nv + dts.length) (specSimPushNones env nv dts) k
+      ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+  | .jnz c t e =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize t + specFlatSize e, []⟩
+    | fuel' + 1 =>
+      match specSimArg env nv c with
+      | some true =>
+        let sub := simSpecDetail fuel' nv env t
+        ⟨true, sub.resSel, sub.survSz, true :: sub.condPath⟩
+      | some false =>
+        let sub := simSpecDetail fuel' nv env e
+        ⟨true, sub.resSel, sub.survSz, false :: sub.condPath⟩
+      | none =>
+        let st := simSpecDetail fuel' nv env t
+        let se := simSpecDetail fuel' nv env e
+        ⟨st.resJnz || se.resJnz, st.resSel || se.resSel, 1 + st.survSz + se.survSz,
+          st.condPath ++ se.condPath⟩
+  | tf => ⟨false, false, specFlatSize tf, []⟩
+
+/-- Estimate post-`Fold` surviving size when block `b` (`ts`, `bSize`) is duplicated into a
+`selectConst (v1, v2)` caller at parameter `p : u` (discounting asymmetric `≤ 2`-node exit arms
+whose address-arithmetic `TFlat` trees fold into indexed machine loads/stores). -/
+def selPairSurvSz? {rs : List Ty} (ts : List Ty) (b : TFlat rs) (bSize p : Nat) (u : Ty)
+    (v1 v2 : Val u) : Option Nat :=
+  let o1 := simSpecDetail 20 ts.length (initSpecSimEnv p u v1 0 ts) b
+  let o2 := simSpecDetail 20 ts.length (initSpecSimEnv p u v2 0 ts) b
+  if (o1.resJnz || o1.resSel) && (o2.resJnz || o2.resSel) then
+    if o1.condPath == o2.condPath && !o1.condPath.isEmpty then
+      some (max o1.survSz o2.survSz)
+    else if min o1.survSz o2.survSz ≤ 2 && o1.resJnz && o2.resJnz then
+      some ((bSize + 1) / 4)
+    else
+      some (bSize - 1)
+  else none
+
+mutual
+/-- Scan `tf` for `(hasCall, hasMem, termsOk)` under `cfg`. -/
+def scanSelJoinFlags (cfg : TailDupConfig) {rs : List Ty} : TFlat rs → Bool × Bool × Bool
+  | .let_ _ k => scanSelJoinFlags cfg k
+  | .load _ _ k | .store _ _ k =>
+    let (hc, _, hok) := scanSelJoinFlags cfg k
+    (hc, true, hok)
+  | .call _ _ _ k =>
+    let (_, hm, hok) := scanSelJoinFlags cfg k
+    (true, hm, hok)
+  | .jnz _ t e =>
+    let (hc1, hm1, hok1) := scanSelJoinFlags cfg t
+    let (hc2, hm2, hok2) := scanSelJoinFlags cfg e
+    (hc1 || hc2, hm1 || hm2, hok1 && hok2)
+  | .jump _ _ => (false, false, true)
+  | .ret _ => (false, false, cfg.allowRet)
+  | .exit _ _ | .hlt => (false, false, cfg.allowExit)
+  | .group bs k =>
+    let (hc1, hm1, hok1) := scanSelJoinFlagsB cfg bs
+    let (hc2, hm2, hok2) := scanSelJoinFlags cfg k
+    (hc1 || hc2, hm1 || hm2, hok1 && hok2)
+
+/-- Block-list companion of `scanSelJoinFlags`. -/
+def scanSelJoinFlagsB (cfg : TailDupConfig) {rs : List Ty} :
+    {s : List (List Ty)} → TBlocks rs s → Bool × Bool × Bool
+  | _, .nil => (false, false, true)
+  | _, .cons b bs =>
+    let (hc1, hm1, hok1) := scanSelJoinFlags cfg b
+    let (hc2, hm2, hok2) := scanSelJoinFlagsB cfg bs
+    (hc1 || hc2, hm1 || hm2, hok1 && hok2)
+end
+
+/-- Check whether block `b` (`ts`) with incoming `calls` qualifies as a multi-arm `selectConst`
+(`cneg`/`csel`) compare-join candidate; returns `some calls.length` when all incoming edges resolve
+a constant-compared parameter within post-`Fold` size bounds (deferring to `constSpec` when `≥ 2`
+edges share an identical immediate constant). -/
+def selCmpJoinReqPreds? (cfg : TailDupConfig) {rs : List Ty} (ts : List Ty) (b : TFlat rs)
+    (calls : List (List ArgValOpt)) : Option Nat :=
+  let total := calls.length
+  if !cfg.allowSelCmpJoin || total == 0 || total > 6 then none
+  else if !calls.any (fun c => c.any ArgValOpt.isSelConst) then none
+  else
+    let (hasC, hasM, termsOk) := scanSelJoinFlags cfg b
+    if (!cfg.allowCall && hasC) || (!cfg.allowMem && hasM) || !termsOk then none
+    else
+      let bSize := specFlatSize b
+      if bSize > 128 then none
+      else
+        let rec tryParam (p : Nat) : List Ty → Bool
+          | [] => false
+          | u :: rest =>
+            let okHere :=
+              if !isSpecTy u then false
+              else
+                let rec evalCalls (cs : List (List ArgValOpt))
+                    (immSeen : List (Val u)) (selCnt survAcc : Nat) : Bool :=
+                  match cs with
+                  | [] => selCnt > 0 && survAcc ≤ 54 && survAcc ≤ bSize + 40
+                  | c :: cs' =>
+                    match (c.drop p).headD .dyn with
+                    | .dyn => false
+                    | .imm t' v =>
+                      match castTy t' u v with
+                      | none => false
+                      | some vu =>
+                        if cfg.constSpec && immSeen.any (· == vu) then false
+                        else
+                          let o := simSpecDetail 20 ts.length (initSpecSimEnv p u vu 0 ts) b
+                          if o.resJnz || o.resSel then
+                            evalCalls cs' (vu :: immSeen) selCnt (survAcc + o.survSz)
+                          else false
+                    | .selConst t' v1 v2 =>
+                      match castTy t' u v1, castTy t' u v2 with
+                      | some u1, some u2 =>
+                        match selPairSurvSz? ts b bSize p u u1 u2 with
+                        | some sz => evalCalls cs' immSeen (selCnt + 1) (survAcc + sz)
+                        | none => false
+                      | _, _ => false
+                evalCalls calls [] 0 0
+            if okHere then true else tryParam (p + 1) rest
+        if tryParam 0 ts then some total else none
+
+/-- True iff `bi` at `lvl` matches a pre-checked `selCmpJoinReqPreds?` count and is acyclic. -/
+def isSelCmpJoinCandidate (lvl : Nat) (totalJumps : JumpMap) (bi : PlanInfo)
+    (selCand : Option Nat) : Bool :=
+  match selCand with
+  | some reqPreds => totalJumps.get lvl == reqPreds && bi.jumps.get lvl == 0
+  | none => false
+
+/-- Per-block extra tail-dup candidate info: `(latchCand, selCmpJoinReqPreds?)`. -/
+abbrev ExtraDupCand := Option (Nat × Bool) × Option Nat
+
 /-- Check if block `bi` at `lvl` is an eligible tiny non-self-recursive tail-dup candidate. -/
 def isDupCandidate (cfg : TailDupConfig) (lvl : Nat) (totalJumps : JumpMap)
     (bi : PlanInfo) : Bool :=
@@ -254,45 +691,47 @@ def isJnzLatchCandidate (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat ×
 2-block mutual cycle: only defer to `t > lvl` when `t` does not jump back to `lvl`. -/
 def hasAcyclicHigherEligible (cfg : TailDupConfig) (nl len lvl : Nat)
     (adj : List (Nat × List Nat)) (entryJumps totalJumps : JumpMap) (loopHdrs : List Nat)
-    (reach : List Nat) (bis : List PlanInfo) (latchCands : List (Option (Nat × Bool)))
+    (reach : List Nat) (bis : List PlanInfo) (cands : List ExtraDupCand)
     (localSuccs : List Nat) : Bool :=
-  let rec checkIdx (idx : Nat) : List PlanInfo → List (Option (Nat × Bool)) → Bool
+  let rec checkIdx (idx : Nat) : List PlanInfo → List ExtraDupCand → Bool
     | [], _ => false
     | b :: bs, lcs =>
       let t := nl + idx
-      let lc := lcs.headD none
+      let (lc, sc) := lcs.headD (none, none)
       let elig := isDupCandidate cfg t totalJumps b ||
-        isJnzLatchCandidate cfg nl len adj entryJumps t totalJumps loopHdrs b lc
+        isJnzLatchCandidate cfg nl len adj entryJumps t totalJumps loopHdrs b lc ||
+        isSelCmpJoinCandidate t totalJumps b sc
       if t > lvl && localSuccs.contains t && (!cfg.dropDead || reach.contains t) &&
           elig && b.jumps.get lvl == 0 then true
       else checkIdx (idx + 1) bs (lcs.drop 1)
-  checkIdx 0 bis latchCands
+  checkIdx 0 bis cands
 
 /-- Select `DupAct` for each block in a `.group`, guaranteeing no `.dup` block targets `.dup` or
-`.drop` in the same `.group` (including optional tiny `.jnz` loop-latch candidates). -/
+`.drop` in the same `.group` (including `.jnz` loop latches and `selectConst` compare joins). -/
 def chooseActs (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat × List Nat))
     (entryJumps : JumpMap) (reach : List Nat) (totalJumps : JumpMap) (loopHdrs : List Nat)
-    (allBis : List PlanInfo) (allLcs : List (Option (Nat × Bool))) :
-    Nat → List PlanInfo → List (Option (Nat × Bool)) → List Nat → List Nat → List DupAct
+    (allBis : List PlanInfo) (allCands : List ExtraDupCand) :
+    Nat → List PlanInfo → List ExtraDupCand → List Nat → List Nat → List DupAct
   | _, [], _, _, _ => []
   | idx, bi :: rest, lcRest, dupSet, dupTargets =>
     let lvl := nl + idx
     if cfg.dropDead && !reach.contains lvl then
-      .drop :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allLcs
+      .drop :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
         (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
     else
       let localSuccs := collectLocal nl len bi.jumps
+      let (lc, sc) := lcRest.headD (none, none)
       let cand := isDupCandidate cfg lvl totalJumps bi ||
-        isJnzLatchCandidate cfg nl len adj entryJumps lvl totalJumps loopHdrs bi
-          (lcRest.headD none)
+        isJnzLatchCandidate cfg nl len adj entryJumps lvl totalJumps loopHdrs bi lc ||
+        isSelCmpJoinCandidate lvl totalJumps bi sc
       let conflict := dupTargets.contains lvl || localSuccs.any (fun t => dupSet.contains t)
       let defer := hasAcyclicHigherEligible cfg nl len lvl adj entryJumps totalJumps loopHdrs
-        reach allBis allLcs localSuccs
+        reach allBis allCands localSuccs
       if cand && !conflict && !defer then
-        .dup :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allLcs
+        .dup :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
           (idx + 1) rest (lcRest.drop 1) (lvl :: dupSet) (localSuccs ++ dupTargets)
       else
-        .keep :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allLcs
+        .keep :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
           (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
 
 /-- Merge outer jumps and `changed` flag across `acts` and `bis`, scaling `.dup` blocks' outer
@@ -314,7 +753,7 @@ def mergeGroupInfo (nl len : Nat) (totalJumps : JumpMap) :
 /-- Decide the `.group` plan and post-duplication `PlanInfo`. -/
 def decideGroup (cfg : TailDupConfig) (nl : Nat) (loopHdrs : List Nat)
     (sig : List (List Ty)) (pbs : DupPlanB) (bis : List PlanInfo)
-    (latchCands : List (Option (Nat × Bool))) (pk : DupPlan) (ik : PlanInfo) :
+    (cands : List ExtraDupCand) (pk : DupPlan) (ik : PlanInfo) :
     DupPlan × PlanInfo :=
   let len := sig.length
   if len == 0 then
@@ -325,8 +764,8 @@ def decideGroup (cfg : TailDupConfig) (nl : Nat) (loopHdrs : List Nat)
     let reach :=
       if cfg.dropDead then reachFixpoint forwardReachStep adj (len + 1) init else []
     let totalJumps := mergeReachJumps nl cfg.dropDead reach 0 bis ik.jumps
-    let acts := chooseActs cfg nl len adj ik.jumps reach totalJumps loopHdrs bis latchCands 0 bis
-      latchCands [] []
+    let acts := chooseActs cfg nl len adj ik.jumps reach totalJumps loopHdrs bis cands 0 bis
+      cands [] []
     let (jumps, changed) :=
       mergeGroupInfo nl len totalJumps 0 acts bis (ik.jumps.eraseRange nl len) ik.changed
     (.group acts pbs pk, ⟨jumps, none, changed⟩)
@@ -347,24 +786,51 @@ def collectSelfLoopHdrs (nl : Nat) (loopHdrs : List Nat) (bis : List PlanInfo) :
       go (idx + 1) acc' rest
   go 0 loopHdrs bis
 
+/-- Child `SpecStatTree` projection helpers for `buildPlanWithHdrs`. -/
+def SpecStatTree.sub1 : SpecStatTree → SpecStatTree
+  | .node1 k => k
+  | _ => .empty
+
+def SpecStatTree.subT : SpecStatTree → SpecStatTree
+  | .node2 t _ => t
+  | _ => .empty
+
+def SpecStatTree.subE : SpecStatTree → SpecStatTree
+  | .node2 _ e => e
+  | _ => .empty
+
+def SpecStatTree.grpParts :
+    SpecStatTree → List (List (List ArgValOpt)) × SpecStatTreeB × SpecStatTree
+  | .group cs bs k => (cs, bs, k)
+  | _ => ([], .nil, .empty)
+
+def SpecStatTreeB.hd : SpecStatTreeB → SpecStatTree
+  | .cons b _ => b
+  | .nil => .empty
+
+def SpecStatTreeB.tl : SpecStatTreeB → SpecStatTreeB
+  | .cons _ bs => bs
+  | .nil => .nil
+
 mutual
-/-- Pass-1 planner tracking enclosing self-loop headers `loopHdrs` alongside label depth `nl`. -/
-def buildPlanWithHdrs (cfg : TailDupConfig) {rs : List Ty} (loopHdrs : List Nat) (nl : Nat) :
-    TFlat rs → DupPlan × PlanInfo
+/-- Pass-1 planner tracking enclosing self-loop headers `loopHdrs`, scoped `SpecStatTree`,
+and label depth `nl`. -/
+def buildPlanWithHdrs (cfg : TailDupConfig) (stats : SpecStatTree) {rs : List Ty}
+    (loopHdrs : List Nat) (nl : Nat) : TFlat rs → DupPlan × PlanInfo
   | .let_ _ k =>
-    let (pk, ik) := buildPlanWithHdrs cfg loopHdrs nl k
+    let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     (.node1 pk, ⟨ik.jumps, ik.tailInstrs?.map (· + 1), ik.changed⟩)
   | .load _ _ k | .store _ _ k =>
-    let (pk, ik) := buildPlanWithHdrs cfg loopHdrs nl k
+    let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowMem then ik.tailInstrs?.map (· + 1) else none
     (.node1 pk, ⟨ik.jumps, ti, ik.changed⟩)
   | .call _ _ _ k =>
-    let (pk, ik) := buildPlanWithHdrs cfg loopHdrs nl k
+    let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowCall then ik.tailInstrs?.map (· + 1) else none
     (.node1 pk, ⟨ik.jumps, ti, ik.changed⟩)
   | .jnz _ t e =>
-    let (pt, it) := buildPlanWithHdrs cfg loopHdrs nl t
-    let (pe, ie) := buildPlanWithHdrs cfg loopHdrs nl e
+    let (pt, it) := buildPlanWithHdrs cfg stats.subT loopHdrs nl t
+    let (pe, ie) := buildPlanWithHdrs cfg stats.subE loopHdrs nl e
     (.node2 pt pe, ⟨it.jumps.merge ie.jumps, none, it.changed || ie.changed⟩)
   | .jump j _ =>
     if j < nl then
@@ -377,31 +843,37 @@ def buildPlanWithHdrs (cfg : TailDupConfig) {rs : List Ty} (loopHdrs : List Nat)
     (.leaf, ⟨.empty, if cfg.allowExit then some 0 else none, false⟩)
   | .group (sig := sig) bodies k =>
     let nl' := nl + sig.length
+    let (gCalls, sbs, sk) := stats.grpParts
     let innerHdrs :=
       if cfg.allowJnzLatch then
-        let (_, rawBis, _) :=
-          buildPlanWithHdrsB { cfg with allowJnzLatch := false } loopHdrs nl' bodies
+        let rawCfg := { cfg with allowJnzLatch := false, allowSelCmpJoin := false }
+        let (_, rawBis, _) := buildPlanWithHdrsB rawCfg .nil [] loopHdrs nl' bodies
         collectSelfLoopHdrs nl loopHdrs rawBis
       else loopHdrs
-    let (pbs, bis, latchCands) := buildPlanWithHdrsB cfg innerHdrs nl' bodies
-    let (pk, ik) := buildPlanWithHdrs cfg innerHdrs nl' k
-    decideGroup cfg nl loopHdrs sig pbs bis latchCands pk ik
+    let (pbs, bis, cands) := buildPlanWithHdrsB cfg sbs gCalls innerHdrs nl' bodies
+    let (pk, ik) := buildPlanWithHdrs cfg sk innerHdrs nl' k
+    decideGroup cfg nl loopHdrs sig pbs bis cands pk ik
 
 /-- Block-list companion of `buildPlanWithHdrs`. -/
-def buildPlanWithHdrsB (cfg : TailDupConfig) {rs : List Ty} (loopHdrs : List Nat) (nl : Nat) :
-    {sig : List (List Ty)} → TBlocks rs sig → DupPlanB × List PlanInfo × List (Option (Nat × Bool))
+def buildPlanWithHdrsB (cfg : TailDupConfig) (sbs : SpecStatTreeB)
+    (gCalls : List (List (List ArgValOpt))) {rs : List Ty}
+    (loopHdrs : List Nat) (nl : Nat) :
+    {sig : List (List Ty)} → TBlocks rs sig → DupPlanB × List PlanInfo × List ExtraDupCand
   | _, .nil => (.nil, [], [])
-  | _, .cons b bs =>
-    let (pb, ib) := buildPlanWithHdrs cfg loopHdrs nl b
-    let (pbs, bis, lcs) := buildPlanWithHdrsB cfg loopHdrs nl bs
+  | ts :: _, .cons b bs =>
+    let (pb, ib) := buildPlanWithHdrs cfg sbs.hd loopHdrs nl b
+    let (pbs, bis, lcs) := buildPlanWithHdrsB cfg sbs.tl (gCalls.drop 1) loopHdrs nl bs
     let lc := if cfg.allowJnzLatch then trivJnzInfo? cfg b 0 false else none
-    (.cons pb pbs, ib :: bis, lc :: lcs)
+    let sc :=
+      if cfg.allowSelCmpJoin then selCmpJoinReqPreds? cfg ts b (gCalls.headD []) else none
+    (.cons pb pbs, ib :: bis, (lc, sc) :: lcs)
 end
 
 /-- Single-pass bottom-up planner over `TFlat rs` tracking enclosing label depth `nl`. -/
 def buildPlan (cfg : TailDupConfig) {rs : List Ty} (nl : Nat) (tf : TFlat rs) :
     DupPlan × PlanInfo :=
-  buildPlanWithHdrs cfg [] nl tf
+  let stats := if cfg.allowSelCmpJoin then collectSpecStats nl .empty tf else .empty
+  buildPlanWithHdrs cfg stats [] nl tf
 
 /-! ## Phase 2: Verified `O(N)` Plan Validator & Single-Pass PHOAS Rewriter -/
 
@@ -678,60 +1150,12 @@ end
 
 /-! ### Phase 1: Untrusted `O(N)` `TFlat` Constant-Arg Join Planner (`buildSpecPlan`) -/
 
-/-- Pure opcodes safe for compile-time constant folding during join specialization. -/
-def isSpecFoldOp {sig rs : List Ty} : OpCode sig rs → Bool
-  | .copy _ => true
-  | .not t => !t.hasFloat
-  | .and t | .or t | .xor t => !t.hasFloat
-  | .cmp _ t _ _ => !t.hasFloat
-  | .select t => !t.hasFloat
-  | .add t | .sub t | .mul t | .neg t => !t.hasFloat
-  | .shl t | .lshr t | .ashr t | .rotl t | .rotr t => !t.hasFloat
-  | .zext m n | .sext m n => Nat.ble m n
-  | .trunc m n => Nat.ble n m
-  | .ofBool _ => true
-  | _ => false
-
-/-- Only `.bool` and `.bits w` parameters are eligible for specialization. -/
-def isSpecTy : Ty → Bool
-  | .bool => true
-  | .bits _ => true
-  | _ => false
-
-/-- Optional typed constant value for one `.jump` argument slot. -/
-abbrev ArgValOpt := Option ((t : Ty) × Val t)
-
-/-- Per-block incoming `.jump` argument list map indexed by label level `lvl`. -/
-abbrev SpecStatTrie := Trie (List (List ArgValOpt))
-
-/-- Extract `List ArgValOpt` from `Tup (Arg K) ts`. -/
-def tupToArgOpts : {ts : List Ty} → Tup (Arg K) ts → List ArgValOpt
-  | [], () => []
-  | t :: _, (.imm v, as) => some ⟨t, v⟩ :: tupToArgOpts as
-  | _ :: _, (.var _, as) => none :: tupToArgOpts as
-
-mutual
-/-- Collect incoming `.jump` argument summaries across `TFlat` into `SpecStatTrie`. -/
-def collectSpecStats {rs : List Ty} (nl : Nat) (acc : SpecStatTrie) :
-    TFlat rs → SpecStatTrie
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => collectSpecStats nl acc k
-  | .jnz _ t e => collectSpecStats nl (collectSpecStats nl acc t) e
-  | .jump j args =>
-    if j < nl then
-      let lvl := nl - 1 - j
-      acc.insert lvl (tupToArgOpts args :: acc.getD lvl [])
-    else acc
-  | .ret _ | .exit _ _ | .hlt => acc
-  | .group (sig := sig) bs k =>
-    let nl' := nl + sig.length
-    collectSpecStats nl' (collectSpecStatsB nl' acc bs) k
-
-/-- Block-list companion of `collectSpecStats`. -/
-def collectSpecStatsB {rs : List Ty} (nl : Nat) (acc : SpecStatTrie) :
-    {s : List (List Ty)} → TBlocks rs s → SpecStatTrie
-  | _, .nil => acc
-  | _, .cons b bs => collectSpecStatsB nl (collectSpecStats nl acc b) bs
-end
+/-- True iff argument `p` of `args` is an `.imm` constant. -/
+def hasImmArgAt : Nat → {ts : List Ty} → Tup (Arg K) ts → Bool
+  | _, [], () => false
+  | 0, _ :: _, (.imm _, _) => true
+  | 0, _ :: _, (.var _, _) => false
+  | p + 1, _ :: _, (_, as) => hasImmArgAt p as
 
 mutual
 /-- Count self-recursive jumps inside `tf` targeting `selfIdx` (`immCount, totalSelf`). -/
@@ -743,9 +1167,7 @@ def countSelfImmJumps {rs : List Ty} (selfIdx p : Nat) : TFlat rs → Nat × Nat
     (a1 + a2, b1 + b2)
   | .jump j args =>
     if j == selfIdx then
-      match (tupToArgOpts args).drop p |>.headD none with
-      | some _ => (1, 1)
-      | none => (0, 1)
+      if hasImmArgAt p args then (1, 1) else (0, 1)
     else (0, 0)
   | .group (sig := sig) bs k =>
     let (a1, b1) := countSelfImmJumpsB (selfIdx + sig.length) p bs
@@ -764,20 +1186,6 @@ def countSelfImmJumpsB {rs : List Ty} (selfIdx p : Nat) :
 end
 
 mutual
-/-- Exact AST node count of `TFlat rs`. -/
-def specFlatSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + specFlatSize k
-  | .jnz _ t e => 1 + specFlatSize t + specFlatSize e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
-  | .group bs k => 1 + specBlocksSize bs + specFlatSize k
-
-/-- Block-list companion of `specFlatSize`. -/
-def specBlocksSize {rs : List Ty} : {s : List (List Ty)} → TBlocks rs s → Nat
-  | _, .nil => 0
-  | _, .cons b bs => specFlatSize b + specBlocksSize bs
-end
-
-mutual
 /-- True iff `tf` contains a jump targeting `targetIdx`. -/
 def specJumpsTo {rs : List Ty} (targetIdx : Nat) : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => specJumpsTo targetIdx k
@@ -793,114 +1201,6 @@ def specJumpsToB {rs : List Ty} (targetIdx : Nat) : {s : List (List Ty)} → TBl
   | _, .cons b bs => specJumpsTo targetIdx b || specJumpsToB targetIdx bs
 end
 
-/-- Evaluator environment for Phase 1 surviving-size estimation. -/
-abbrev SpecSimEnv := Nat → Option ((t : Ty) × Val t)
-
-/-- Look up an `Arg K t` in `SpecSimEnv`. -/
-def specSimArg (env : SpecSimEnv) (nv : Nat) {t : Ty} : Arg K t → Option (Val t)
-  | .imm c => some c
-  | .var idx =>
-    if idx < nv then
-      match env (nv - 1 - idx) with
-      | some ⟨t', v⟩ => castTy t' t v
-      | none => none
-    else none
-
-/-- Look up all operands in `Tup (Arg K) ts`. -/
-def specSimArgs (env : SpecSimEnv) (nv : Nat) :
-    {ts : List Ty} → Tup (Arg K) ts → Option (Tup Val ts)
-  | [], () => some ()
-  | _ :: _, (a, as) => do
-    let v ← specSimArg env nv a
-    let vs ← specSimArgs env nv as
-    pure (v, vs)
-
-/-- Extend `SpecSimEnv` at `nv`. -/
-def specSimPush (env : SpecSimEnv) (nv : Nat) (t : Ty) (v? : Option (Val t)) : SpecSimEnv :=
-  fun k => if k == nv then v?.map fun v => ⟨t, v⟩ else env k
-
-/-- Push `none`s for `dts` into `SpecSimEnv`. -/
-def specSimPushNones (env : SpecSimEnv) (nv : Nat) : List Ty → SpecSimEnv
-  | [] => env
-  | t :: ts => specSimPushNones (specSimPush env nv t none) (nv + 1) ts
-
-/-- Push `Tup Val dts` into `SpecSimEnv`. -/
-def specSimPushVals (env : SpecSimEnv) (nv : Nat) : {ts : List Ty} → Tup Val ts → SpecSimEnv
-  | [], () => env
-  | t :: _, (v, vs) => specSimPushVals (specSimPush env nv t (some v)) (nv + 1) vs
-
-/-- Evaluate a single `.let_` step in `SpecSimEnv` if inputs are constant. -/
-def specSimLetStep (env : SpecSimEnv) (nv : Nat) :
-    {sig dts : List Ty} → OpCode sig dts → Tup (Arg K) sig → Option (Tup Val dts)
-  | _, _, .copy _, (a, ()) => (specSimArg env nv a).map fun v => (v, ())
-  | _, _, .select _, (c, a, b, ()) =>
-    match specSimArg env nv c with
-    | some true => (specSimArg env nv a).map fun v => (v, ())
-    | some false => (specSimArg env nv b).map fun v => (v, ())
-    | none => none
-  | _, _, code, args =>
-    if isSpecFoldOp code then (specSimArgs env nv args).bind code.eval? else none
-
-/-- Build initial `SpecSimEnv` setting parameter `p` (`u`) to `c`, all others `none`. -/
-def initSpecSimEnv (p : Nat) (u : Ty) (c : Val u) : Nat → List Ty → SpecSimEnv
-  | _, [] => fun _ => none
-  | idx, t :: ts =>
-    let v? : Option ((t' : Ty) × Val t') :=
-      if idx == p then
-        if h : t = u then some ⟨t, h ▸ c⟩ else none
-      else none
-    let rest := initSpecSimEnv p u c (idx + 1) ts
-    fun k => if k == idx then v? else rest k
-
-/-- Bounded head simulator checking if setting parameter `p` to `c` resolves at least one
-`.jnz` branch (recursing across straight-line ops and dynamic `.jnz`s) and returning
-`(resolved?, survivingNodes)`. -/
-def simSpecSurviving {rs : List Ty} (fuel : Nat) (nv : Nat) (env : SpecSimEnv) :
-    TFlat rs → Bool × Nat
-  | .let_ (ts := dts) ⟨code, args⟩ k =>
-    match fuel with
-    | 0 => (false, 1 + specFlatSize k)
-    | fuel' + 1 =>
-      match specSimLetStep env nv code args with
-      | some res => simSpecSurviving fuel' (nv + dts.length) (specSimPushVals env nv res) k
-      | none =>
-        let (res, sz) := simSpecSurviving fuel' (nv + dts.length) (specSimPushNones env nv dts) k
-        (res, 1 + sz)
-  | .load t _ k =>
-    match fuel with
-    | 0 => (false, 1 + specFlatSize k)
-    | fuel' + 1 =>
-      let (res, sz) := simSpecSurviving fuel' (nv + 1) (specSimPushNones env nv [t]) k
-      (res, 1 + sz)
-  | .store _ _ k =>
-    match fuel with
-    | 0 => (false, 1 + specFlatSize k)
-    | fuel' + 1 =>
-      let (res, sz) := simSpecSurviving fuel' nv env k
-      (res, 1 + sz)
-  | .call _ dts _ k =>
-    match fuel with
-    | 0 => (false, 1 + specFlatSize k)
-    | fuel' + 1 =>
-      let (res, sz) := simSpecSurviving fuel' (nv + dts.length) (specSimPushNones env nv dts) k
-      (res, 1 + sz)
-  | .jnz c t e =>
-    match fuel with
-    | 0 => (false, 1 + specFlatSize t + specFlatSize e)
-    | fuel' + 1 =>
-      match specSimArg env nv c with
-      | some true =>
-        let (_, sz) := simSpecSurviving fuel' nv env t
-        (true, sz)
-      | some false =>
-        let (_, sz) := simSpecSurviving fuel' nv env e
-        (true, sz)
-      | none =>
-        let (rt, szt) := simSpecSurviving fuel' nv env t
-        let (re, sze) := simSpecSurviving fuel' nv env e
-        (rt || re, 1 + szt + sze)
-  | tf => (false, specFlatSize tf)
-
 /-- Insert or increment `(v, 1)` in an association list `(Val u × Nat)`. -/
 def addValCount {u : Ty} (v : Val u) : List (Val u × Nat) → List (Val u × Nat)
   | [] => [(v, 1)]
@@ -914,6 +1214,15 @@ def insertDescCount {u : Ty} (e : Val u × Nat × Nat) :
   | [] => [e]
   | x :: xs => if e.2.1 ≥ x.2.1 then e :: x :: xs else x :: insertDescCount e xs
 
+/-- Accumulate post-`Fold` surviving node counts across a list of `selectConst` caller pairs. -/
+def sumSelSurvSz? {rs : List Ty} (ts : List Ty) (b : TFlat rs) (bSize p : Nat) (u : Ty) :
+    List (Val u × Val u) → Nat → Option Nat
+  | [], acc => some acc
+  | (v1, v2) :: rest, acc =>
+    match selPairSurvSz? ts b bSize p u v1 v2 with
+    | some sz => sumSelSurvSz? ts b bSize p u rest (acc + sz)
+    | none => none
+
 /-- Choose the best `BlockSpecAct` for block `b` (`ts`) under incoming `calls` and size caps. -/
 def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat rs)
     (calls : List (List ArgValOpt)) : BlockSpecAct :=
@@ -924,6 +1233,7 @@ def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat 
     if bSize > 512 then .keep
     else
       let selfRec := specJumpsTo selfIdx b
+      let hasCall := (scanSelJoinFlags {} b).1
       let rec tryParams (p : Nat) : List Ty → Option (BlockSpecAct × Nat)
         | [] => none
         | u :: rest =>
@@ -931,28 +1241,43 @@ def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat 
           if !isSpecTy u then next
           else
             let imms : List (Val u) := calls.filterMap fun c =>
-              match (c.drop p).headD none with
-              | some ⟨t', v⟩ => castTy t' u v
-              | none => none
+              match (c.drop p).headD .dyn with
+              | .imm t' v => castTy t' u v
+              | _ => none
             if imms.isEmpty then next
             else
+              let sels : List (Val u × Val u) := calls.filterMap fun c =>
+                match (c.drop p).headD .dyn with
+                | .selConst t' v1 v2 =>
+                  match castTy t' u v1, castTy t' u v2 with
+                  | some u1, some u2 => some (u1, u2)
+                  | _, _ => none
+                | _ => none
+              let allNonImmSel :=
+                !selfRec && !hasCall && !sels.isEmpty && imms.length + sels.length == total
+              let selSurv? :=
+                if allNonImmSel then sumSelSurvSz? ts b bSize p u sels 0 else none
+              let selCovered := match selSurv? with | some s => s ≤ 54 | none => false
               let counts := imms.foldl (fun acc v => addValCount v acc) []
               let resolving := counts.foldl (fun acc (v, cnt) =>
-                let (res, survSz) := simSpecSurviving 12 ts.length (initSpecSimEnv p u v 0 ts) b
-                if res then insertDescCount (v, cnt, survSz) acc else acc) []
+                let o := simSpecDetail 20 ts.length (initSpecSimEnv p u v 0 ts) b
+                let res := o.resJnz || (selCovered && o.resSel)
+                if res then insertDescCount (v, cnt, o.survSz) acc else acc) []
               if resolving.isEmpty then next
               else
                 let allImmCovered := total == imms.length && resolving.length == counts.length
+                let allSelAndImmCovered :=
+                  selCovered && resolving.length == counts.length && counts.length ≤ 3
                 let (selfImm, _) := countSelfImmJumps selfIdx p b
                 let cloneOk := fun ((_, cnt, survSz) : Val u × Nat × Nat) =>
                   survSz ≤ 16 || (cnt ≥ 2 && survSz ≤ 28) ||
                     (selfRec && selfImm > 0 && survSz ≤ 36)
                 let candidates :=
-                  if allImmCovered && resolving.length ≤ 3 then resolving
+                  if (allImmCovered && resolving.length ≤ 3) || allSelAndImmCovered then resolving
                   else resolving.filter cloneOk
                 if candidates.isEmpty then next
                 else
-                  let maxClones := if allImmCovered then 3 else 2
+                  let maxClones := if allImmCovered || allSelAndImmCovered then 3 else 2
                   let picked := candidates.take maxClones
                   let covered := picked.foldl (fun acc x => acc + x.2.1) 0
                   let keepOrig := total > covered
@@ -962,6 +1287,8 @@ def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat 
                       (picked.length == 1) ||
                       (picked.length == 2 && addedSz ≤ bSize + 24) ||
                       (picked.length == 3 && addedSz ≤ bSize + 32 && bSize ≤ 64)
+                    else if allSelAndImmCovered then
+                      addedSz + selSurv?.getD 0 ≤ bSize + 48
                     else
                       (!selfRec || selfImm > 0) &&
                       addedSz ≤ 40 &&
@@ -979,26 +1306,28 @@ def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat 
       | none => .keep
 
 mutual
-/-- Top-down `O(N)` `TFlat` planner building a `SpecPlan` from precomputed `SpecStatTrie`. -/
+/-- Top-down `O(N)` `TFlat` planner building a `SpecPlan` from scoped `SpecStatTree`. -/
 def buildSpecPlan {rs : List Ty} (nl : Nat) (stats : SpecStatTrie) : TFlat rs → SpecPlan
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => .node1 (buildSpecPlan nl stats k)
-  | .jnz _ t e => .node2 (buildSpecPlan nl stats t) (buildSpecPlan nl stats e)
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+    .node1 (buildSpecPlan nl stats.sub1 k)
+  | .jnz _ t e => .node2 (buildSpecPlan nl stats.subT t) (buildSpecPlan nl stats.subE e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => .leaf
   | .group (sig := sig) bs k =>
     let nl' := nl + sig.length
-    let (acts, pbs) := buildSpecPlanB nl nl' sig.length 0 stats bs
-    .group acts pbs (buildSpecPlan nl' stats k)
+    let (gCalls, sbs, sk) := stats.grpParts
+    let (acts, pbs) := buildSpecPlanB nl' sig.length 0 sbs gCalls bs
+    .group acts pbs (buildSpecPlan nl' sk k)
 
 /-- Block-list companion of `buildSpecPlan`. -/
-def buildSpecPlanB {rs : List Ty} (nl nl' len idx : Nat) (stats : SpecStatTrie) :
+def buildSpecPlanB {rs : List Ty} (nl' len idx : Nat) (sbs : SpecStatTreeB)
+    (gCalls : List (List (List ArgValOpt))) :
     {s : List (List Ty)} → TBlocks rs s → List BlockSpecAct × SpecPlanB
   | _, .nil => ([], .nil)
   | ts :: _, .cons b bs =>
-    let lvl := nl + idx
     let selfIdx := len - 1 - idx
-    let act := chooseBlockSpecAct selfIdx ts b (stats.getD lvl [])
-    let pb := buildSpecPlan nl' stats b
-    let (acts, pbs) := buildSpecPlanB nl nl' len (idx + 1) stats bs
+    let act := chooseBlockSpecAct selfIdx ts b (gCalls.headD [])
+    let pb := buildSpecPlan nl' sbs.hd b
+    let (acts, pbs) := buildSpecPlanB nl' len (idx + 1) sbs.tl (gCalls.drop 1) bs
     (act :: acts, .cons pb pbs)
 end
 

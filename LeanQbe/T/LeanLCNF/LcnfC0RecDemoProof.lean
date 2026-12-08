@@ -219,8 +219,8 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
     c0_hstraight
     fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
       (inv := fun tag m' => tag = 0#64 ∧ m' = m)
-    · next tag m' h =>
-      obtain ⟨rfl, rfl⟩ := h
+    · next tag m' htag hm' =>
+      obtain rfl := htag; obtain rfl := hm'
       dsimp only [tagBlk]
       c0_hstraight
       rw [wp_jnz]

@@ -7,24 +7,23 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cfrom_small
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_cfrom_small` (`Arisca.Proofs.Header.ar_cfrom_small`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Src.Header
 
@@ -77,20 +76,20 @@ private theorem coeff128_from_small_pos (n : Nat) (v : BitVec 64) (hmsb : v.toNa
 public theorem ar_cfrom_small_wp (Γ : Env) :
     ∀ xs m Q X, arCfromSmallSpec xs m Q X → Func.wp Γ ar_cfrom_small_body xs m Q X := by
   rintro ⟨cx, v, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  ar_hsteps
-  · refine hQ _ _ ?_
-    rw [coeff128_mask hmasks]
-    have hmsb : 2 ^ 63 ≤ v.toNat := by
-      have hnz : (v >>> (63 : Nat)).toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h)
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hnz
-      omega
-    exact coeff128_from_small_neg s.modW hmasks.2.1 v hmsb
-  · refine hQ _ _ ?_
-    rw [coeff128_mask hmasks]
-    have hmsb : v.toNat < 2 ^ 63 := by
-      have hz : (v >>> (63 : Nat)).toNat = 0 := congrArg BitVec.toNat hc
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hz
-      omega
-    exact coeff128_from_small_pos s.modW v hmsb
+  sym =>
+    fsteps
+    · ftactic =>
+        rw [coeff128_mask hmasks]
+        have hmsb : 2 ^ 63 ≤ v.toNat := by
+          have hnz : (v >>> (63 : Nat)).toNat ≠ 0 :=
+            fun h => ‹¬v >>> (63 : Nat) = 0› (BitVec.eq_of_toNat_eq h)
+          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hnz; omega
+        exact coeff128_from_small_neg s.modW hmasks.2.1 v hmsb
+    · ftactic =>
+        rw [coeff128_mask hmasks]
+        have hmsb : v.toNat < 2 ^ 63 := by
+          have hz : (v >>> (63 : Nat)).toNat = 0 := congrArg BitVec.toNat ‹v >>> (63 : Nat) = 0›
+          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hz; omega
+        exact coeff128_from_small_pos s.modW v hmsb
 
 end LeanQbe.T.Examples.Arisca.Proofs.Header

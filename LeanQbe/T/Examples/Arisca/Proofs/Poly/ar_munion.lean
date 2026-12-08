@@ -7,13 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_munion
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Src.Poly
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import Kraken.Separation
 
 /-!
@@ -22,17 +17,18 @@ import Kraken.Separation
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
 private def slicePref (xs : List (BitVec 32)) (k : Nat) : List Nat :=
@@ -483,7 +479,14 @@ public theorem ar_munion_wp (Γ : T.Env)
   have hB0 : bOff < bArr.length := hB.1
   let la := (aArr.getD aOff 0#32).toNat
   let lb := (bArr.getD bOff 0#32).toNat
-  unfold Func.wp ar_munion_body
+  have hla_elem : (aArr[aOff]'hA0).toNat = la := by
+    dsimp only [la]; rw [getD_eq_getElem aArr 0#32 hA0]
+  have hlb_elem : (bArr[bOff]'hB0).toNat = lb := by
+    dsimp only [lb]; rw [getD_eq_getElem bArr 0#32 hB0]
+  have hA_len : aOff + 1 + (aArr[aOff]'hA0).toNat ≤ aArr.length := by
+    rw [hla_elem]; exact hA.2
+  have hB_len : bOff + 1 + (bArr[bOff]'hB0).toNat ≤ bArr.length := by
+    rw [hlb_elem]; exact hB.2
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -492,292 +495,217 @@ public theorem ar_munion_wp (Γ : T.Env)
       · intro J rem ⟨i, j, k, g, ⟨⟩⟩ m' hrec
           ⟨outCur, hout_cur_len, hi1, hile, hj1, hjle, hk1, hk_bd, hrem, hpres, hmem_inv,
             hsig_inv, hsort_inv, hm'⟩
-        let Ra' := array (t := i32) outPtr outCur ⋆ array (t := i32) bBase bArr ⋆ R
-        let Rb' := array (t := i32) outPtr outCur ⋆ array (t := i32) aBase aArr ⋆ R
-        have hk_w64 : (BitVec.setWidth 64 k).toNat = k.toNat := by
-          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := k.isLt; omega)]
-        ar_hsteps
-        · -- `i <= la`, check `a[i] == s`
-          have hi_le_la : i.toNat ≤ la := by
-            have h0 : aArr[4 * aOff / 4]'(by simpa using hA0) = aArr[aOff]'hA0 := by
-              simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-            have hle' := ‹i ≤ aArr[4 * aOff / 4]'(by simpa using hA0)›
-            rw [h0, ← getD_eq_getElem aArr 0#32 hA0] at hle'
-            exact hle'
-          have hlt_a : aOff + i.toNat < aArr.length := by have := hA.2; omega
-          try ar_hsteps
-          · exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
-              rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                ar_hsteps
-                · -- `a[i] == sym`: skip `i`
-                  have ha_eq : aArr.getD (aOff + i.toNat) 0#32 = sym := by
-                    rw [getD_eq_getElem aArr 0#32 hlt_a]
-                    exact ‹aArr[aOff + i.toNat]'hlt_a = sym›
-                  exact hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
-                    (i + 1#32, j, k, g, ⟨⟩) m' (by
+        have h0_lt : 0 < outCur.length := by omega
+        sym =>
+          peel_blocks; fsteps
+          · -- 1. `i <= la`, `a[i] == sym`: skip `i`
+            ftactic =>
+              have hi_le_la : i.toNat ≤ la := by
+                rw [← hla_elem]; exact BitVec.le_def.mp (by simpa using ‹i ≤ aArr[_]'_›)
+              have hlt_a : aOff + i.toNat < aArr.length := by omega
+              have ha_eq : aArr.getD (aOff + i.toNat) 0#32 = sym := by
+                rw [getD_eq_getElem aArr 0#32 hlt_a]; simpa
+              exact hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
+                (i + 1#32, j, k, g, ⟨⟩) m' (by
+                  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                    Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]; omega)
+                (munion_skip_inv hla32 hi1 hi_le_la hj1 hjle hk1 hk_bd hout_cur_len hpres
+                  hmem_inv hsig_inv hsort_inv ha_eq hm')
+          · -- 2. `i <= la`, `a[i] != sym`, `j > lb`: push `a[i]`
+            ftactic =>
+              have hi_le_la : i.toNat ≤ la := by
+                rw [← hla_elem]; exact BitVec.le_def.mp (by simpa using ‹i ≤ aArr[_]'_›)
+              have hlt_a : aOff + i.toNat < aArr.length := by omega
+              have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
+                rw [getD_eq_getElem aArr 0#32 hlt_a]; simpa
+              have hj_gt_lb : lb < j.toNat := by
+                rw [← hlb_elem]; exact BitVec.lt_def.mp (by simpa using ‹bArr[_]'_ < j›)
+              have hk_lt_len : k.toNat < la + lb := by
+                by_cases hlt : idx0 < i.toNat
+                · simp only [hlt, ↓reduceIte] at hk_bd; omega
+                · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
+                  simp only [hlt, ↓reduceIte] at hk_bd; omega
+              have hk_lt_out : k.toNat < outCur.length := by omega
+              sym =>
+                fsteps; fcall hSig; fsteps
+                ftactic =>
+                  refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
+                    (i + 1#32, j, k + 1#32, g ||| _, ⟨⟩) _ (by
                       rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                         Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]; omega)
-                    (munion_skip_inv hla32 hi1 hi_le_la hj1 hjle hk1 hk_bd hout_cur_len hpres
-                      hmem_inv hsig_inv hsort_inv ha_eq hm')
-                · -- `a[i] != sym`, `j > lb`: `x = a[i]`, `i' = i+1`, `j' = j`
-                  have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
-                    rw [getD_eq_getElem aArr 0#32 hlt_a]
-                    exact ‹aArr[aOff + i.toNat]'hlt_a ≠ sym›
-                  have hk_lt_len : k.toNat < la + lb := by
-                    by_cases hlt : idx0 < i.toNat
-                    · simp only [hlt, ↓reduceIte] at hk_bd; omega
-                    · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
-                      simp only [hlt, ↓reduceIte] at hk_bd; omega
-                  have hk_lt_out : k.toNat < outCur.length := by omega
-                  have hj_gt_lb : lb < j.toNat := by
-                    have hlt_nat : (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat < j.toNat := hc
-                    have h0 : (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat =
-                        (bArr.getD bOff 0#32).toNat := by
-                      have hb0 : bArr[4 * bOff / 4]'(by simpa using hB0) = bArr[bOff]'hB0 := by
-                        simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-                      rw [hb0, ← getD_eq_getElem bArr 0#32 hB0]
-                    omega
-                  exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
-                    rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                    try ar_hsteps
-                    refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-                    ar_hsteps
-                    dsimp only [Arg.val] at hsig
-                    refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
-                      (i + 1#32, j, k + 1#32, g ||| sig, ⟨⟩) _ (by
-                        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]; omega)
-                      (munion_push_a_inv hla32 hsum32 hi1 hi_le_la hj1 hjle hk1 hk_lt_len hk_bd
-                        hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_a rfl hne_s
-                        (fun h => hne_s (by rw [h, hidx_eq])) hsig
-                        (fun _ y hy => by rw [sliceSuf_gt_eq_nil hj_gt_lb] at hy; simp at hy)
-                        (by
-                          have hstore := ‹(array outPtr _ ⋆ _) _›
-                          rw [hk_w64] at hstore
-                          exact sep_cast hstore
-                            (by simp only [Std.ExtHashMap.sep_assoc]))))
-                · -- `a[i] != sym`, `j <= lb` -> load `a[i]`, load `b[j]`, compare
-                  have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
-                    rw [getD_eq_getElem aArr 0#32 hlt_a]
-                    exact ‹aArr[aOff + i.toNat]'hlt_a ≠ sym›
-                  have hk_lt_len : k.toNat < la + lb := by
-                    by_cases hlt : idx0 < i.toNat
-                    · simp only [hlt, ↓reduceIte] at hk_bd; omega
-                    · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
-                      simp only [hlt, ↓reduceIte] at hk_bd; omega
-                  have hk_lt_out : k.toNat < outCur.length := by omega
-                  have hj_le_lb : j.toNat ≤ lb := by
-                    have hnot : ¬ (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat < j.toNat := ‹_›
-                    have h0 : (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat =
-                        (bArr.getD bOff 0#32).toNat := by
-                      have hb0 : bArr[4 * bOff / 4]'(by simpa using hB0) = bArr[bOff]'hB0 := by
-                        simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-                      rw [hb0, ← getD_eq_getElem bArr 0#32 hB0]
-                    omega
-                  have hlt_b : bOff + j.toNat < bArr.length := by have := hB.2; omega
-                  exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
-                    rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                    try ar_hsteps
-                    · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j) (R := Rb')
-                        rfl hlt_b (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                        ar_hsteps
-                        · -- `a[i] < b[j]`: x = a[i], i' = i+1, j' = j
-                          have hab_lt : (aArr[aOff + i.toNat]'hlt_a).toNat <
-                              (bArr[bOff + j.toNat]'hlt_b).toNat := hc
-                          try ar_hsteps
-                          exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i)
-                            (R := Ra') rfl hlt_a
-                            (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                            try ar_hsteps
-                            refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-                            ar_hsteps
-                            dsimp only [Arg.val] at hsig
-                            refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
-                              (i + 1#32, j, k + 1#32, g ||| sig, ⟨⟩) _ (by
-                                rw [BitVec.toNat_add,
-                                  show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]; omega)
-                              (munion_push_a_inv hla32 hsum32 hi1 hi_le_la hj1 hjle hk1
-                                hk_lt_len hk_bd hout_cur_len hk_lt_out hpres hmem_inv hsig_inv
-                                hsort_inv hlt_a rfl hne_s (fun h => hne_s (by rw [h, hidx_eq]))
-                                hsig (fun hmsB y hy => by
-                                  rw [mem_sliceSuf_succ hj_le_lb] at hy
-                                  rcases hy with rfl | hy'
-                                  · rwa [getD_eq_getElem bArr 0#32 hlt_b]
-                                  · have := sliceSuf_head_lt hmsB hj1 hj_le_lb y hy'
-                                    rw [getD_eq_getElem bArr 0#32 hlt_b] at this; omega)
-                                (by
-                                  have hs := ‹(array outPtr _ ⋆ _) _›; rw [hk_w64] at hs
-                                  exact sep_cast hs (by simp only [Std.ExtHashMap.sep_assoc]))))
-                        · -- `¬ (a[i] < b[j])`: reload `a[i]`, `b[j]`
-                          try ar_hsteps
-                          · exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i)
-                              (R := Ra') rfl hlt_a
-                              (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                              try ar_hsteps
-                              · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j)
-                                  (R := Rb') rfl hlt_b
-                                  (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                                  ar_hsteps
-                                  · -- `a[i] > b[j]`: `x = b[j]`, `i' = i`, `j' = j+1`
-                                    have hba_lt : (bArr[bOff + j.toNat]'hlt_b).toNat <
-                                        (aArr[aOff + i.toNat]'hlt_a).toNat := hc
-                                    try ar_hsteps
-                                    exact wp_load_arr32_idx (base := bBase) (off := bOff)
-                                      (i := j) (R := Rb') rfl hlt_b
-                                      (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                                      try ar_hsteps
-                                      refine wp_call_of_spec _ _
-                                        (hSig _ _ _ _ (fun sig hsig => ?_))
-                                      ar_hsteps
-                                      dsimp only [Arg.val] at hsig
-                                      refine hrec
-                                        ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
-                                        (i, j + 1#32, k + 1#32, g ||| sig, ⟨⟩) _ (by
-                                          rw [BitVec.toNat_add,
-                                            show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                            Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
-                                          omega)
-                                        (munion_push_b_inv hlb32 hsum32 hi1 hile hj1
-                                          hj_le_lb hk1
-                                          hk_lt_len (by
-                                            by_cases hlt : idx0 < i.toNat
-                                            · simp only [hlt, ↓reduceIte] at hk_bd ⊢; omega
-                                            · have hne_i : i.toNat ≠ idx0 := fun h =>
-                                                hne_s (by rw [h, hidx_eq])
-                                              simp only [hlt, ↓reduceIte] at hk_bd ⊢; omega)
-                                          hout_cur_len hk_lt_out
-                                          hpres hmem_inv hsig_inv hsort_inv hlt_b rfl hsig
-                                          (fun hmsA y hy => by
-                                            rw [mem_sliceSuf_succ hi_le_la] at hy
-                                            rcases hy with rfl | hy'
-                                            · rwa [getD_eq_getElem aArr 0#32 hlt_a]
-                                            · have := sliceSuf_head_lt hmsA hi1 hi_le_la y hy'
-                                              rw [getD_eq_getElem aArr 0#32 hlt_a] at this
-                                              omega)
-                                          (by
-                                            have hs := ‹(array outPtr _ ⋆ _) _›
-                                            rw [hk_w64] at hs
-                                            exact sep_cast hs
-                                              (by simp only [Std.ExtHashMap.sep_assoc]))))
-                                  · -- `a[i] == b[j]`: `x = a[i]`, `i' = i+1`, `j' = j+1`
-                                    try ar_hsteps
-                                    exact wp_load_arr32_idx (base := aBase) (off := aOff)
-                                      (i := i) (R := Ra') rfl hlt_a
-                                      (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                                      try ar_hsteps
-                                      refine wp_call_of_spec _ _
-                                        (hSig _ _ _ _ (fun sig hsig => ?_))
-                                      ar_hsteps
-                                      dsimp only [Arg.val] at hsig
-                                      have heq_ab :
-                                          (aArr[aOff + i.toNat]'hlt_a) =
-                                            (bArr[bOff + j.toNat]'hlt_b) :=
-                                        bv32_eq_of_ult_false ‹_› ‹_›
-                                      refine hrec ((la + 1 - (i + 1#32).toNat) +
-                                            (lb + 1 - (j + 1#32).toNat))
-                                          (i + 1#32, j + 1#32, k + 1#32, g ||| sig, ⟨⟩) _
-                                          (by
-                                            rw [BitVec.toNat_add, BitVec.toNat_add,
-                                              show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                              Nat.mod_eq_of_lt
-                                                (by omega : i.toNat + 1 < 2 ^ 32),
-                                              Nat.mod_eq_of_lt
-                                                (by omega : j.toNat + 1 < 2 ^ 32)]
-                                            omega)
-                                          (munion_push_ab_inv hla32 hlb32 hsum32 hi1 hi_le_la
-                                            hj1 hj_le_lb hk1 hk_lt_len hk_bd hout_cur_len
-                                            hk_lt_out hpres hmem_inv hsig_inv hsort_inv
-                                            hlt_a hlt_b rfl rfl hne_s
-                                            (fun h => hne_s (by rw [h, hidx_eq])) heq_ab hsig
-                                            (by
-                                              have hs := ‹(array outPtr _ ⋆ _) _›
-                                              rw [hk_w64] at hs
-                                              exact sep_cast hs (by simp only [
-                                                Std.ExtHashMap.sep_assoc])))))))))
-        · -- `i > la`, `j <= lb` -> `x = b[j]`, `i' = i`, `j' = j+1`
-          have hi_eq : i.toNat = la + 1 := by
-            have hlt_nat : (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat < i.toNat := ‹_›
-            have h0 : (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat =
-                (aArr.getD aOff 0#32).toNat := by
-              have ha0 : aArr[4 * aOff / 4]'(by simpa using hA0) = aArr[aOff]'hA0 := by
-                simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-              rw [ha0, ← getD_eq_getElem aArr 0#32 hA0]
-            omega
-          have hj_le_lb : j.toNat ≤ lb := by
-            have h0 : bArr[4 * bOff / 4]'(by simpa using hB0) = bArr[bOff]'hB0 := by
-              simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-            have hle' : j ≤ bArr[4 * bOff / 4]'(by simpa using hB0) := ‹_›
-            rw [h0, ← getD_eq_getElem bArr 0#32 hB0] at hle'
-            exact hle'
-          have hk_lt_len : k.toNat < la + lb := by
-            have hif : idx0 < i.toNat := by omega
-            simp only [hif, ↓reduceIte] at hk_bd; omega
-          have hk_lt_out : k.toNat < outCur.length := by omega
-          have hlt_b : bOff + j.toNat < bArr.length := by have := hB.2; omega
-          try ar_hsteps
-          · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j) (R := Rb')
-              rfl hlt_b (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-              try ar_hsteps
-              refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-              ar_hsteps
-              dsimp only [Arg.val] at hsig
-              exact hrec ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
-                (i, j + 1#32, k + 1#32, g ||| sig, ⟨⟩) _ (by
-                  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]; omega)
-                (munion_push_b_inv hlb32 hsum32 hi1 hile hj1 hj_le_lb hk1 hk_lt_len
-                  (by have hif : idx0 < i.toNat := by omega
-                      simp only [hif, ↓reduceIte] at hk_bd ⊢; omega)
-                  hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_b rfl hsig
-                  (fun _ y hy => by
-                    rw [sliceSuf_gt_eq_nil (by omega : la < i.toNat)] at hy; simp at hy)
-                  (by
-                    have hstore := ‹(array outPtr _ ⋆ _) _›
-                    rw [hk_w64] at hstore
-                    exact sep_cast hstore
-                      (by simp only [Std.ExtHashMap.sep_assoc]))))
-        · -- `i > la` and `j > lb`: exit loop, store `out[0] = k - 1`, return `g`
-          have hi_done : i.toNat = la + 1 := by
-            have hlt_nat : (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat < i.toNat :=
-              Nat.lt_of_not_le ‹¬ i.toNat ≤ (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat›
-            have h0 : (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat =
-                (aArr.getD aOff 0#32).toNat := by
-              have ha0 : aArr[4 * aOff / 4]'(by simpa using hA0) = aArr[aOff]'hA0 := by
-                simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-              rw [ha0, ← getD_eq_getElem aArr 0#32 hA0]
-            omega
-          have hj_done : j.toNat = lb + 1 := by
-            have hlt_nat : (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat < j.toNat :=
-              Nat.lt_of_not_le ‹¬ j.toNat ≤ (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat›
-            have h0 : (bArr[4 * bOff / 4]'(by simpa using hB0)).toNat =
-                (bArr.getD bOff 0#32).toNat := by
-              have hb0 : bArr[4 * bOff / 4]'(by simpa using hB0) = bArr[bOff]'hB0 := by
-                simp [Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
-              rw [hb0, ← getD_eq_getElem bArr 0#32 hB0]
-            omega
-          have hkl : k.toNat ≤ la + lb := by
-            have hif : idx0 < i.toNat := by omega
-            simp only [hif, ↓reduceIte] at hk_bd; omega
-          have h0_lt : 0 < outCur.length := by omega
-          try ar_hsteps
-          have hstore := ‹(array outPtr _ ⋆ _) _›
-          simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hstore
-          refine munion_exit_post (outPtr := outPtr) (aBase := aBase) (bBase := bBase)
-            (R := R) hk1 hkl h0_lt hout_cur_len hi_done hj_done hpres
-            hmem_inv hsig_inv hsort_inv ?_ hQ
-          rw [show (1 : BitVec 32) = 1#32 from rfl] at hstore
-          exact sep_cast hstore (by simp only [Std.ExtHashMap.sep_assoc])
+                    (munion_push_a_inv hla32 hsum32 hi1 hi_le_la hj1 hjle hk1 hk_lt_len hk_bd
+                      hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_a rfl hne_s
+                      (fun h => hne_s (by rw [h, hidx_eq])) ‹_ = sigBit _›
+                      (fun _ y hy => by rw [sliceSuf_gt_eq_nil hj_gt_lb] at hy; simp at hy)
+                      (by framecalc))
+          · -- 3. `i <= la`, `a[i] != sym`, `j <= lb`, `a[i] < b[j]`: push `a[i]`
+            ftactic =>
+              have hi_le_la : i.toNat ≤ la := by
+                rw [← hla_elem]; exact BitVec.le_def.mp (by simpa using ‹i ≤ aArr[_]'_›)
+              have hj_le_lb : j.toNat ≤ lb := by
+                rw [← hlb_elem]
+                exact BitVec.le_def.mp (BitVec.not_lt.mp (by simpa using ‹¬ bArr[_]'_ < j›))
+              have hlt_a : aOff + i.toNat < aArr.length := by omega
+              have hlt_b : bOff + j.toNat < bArr.length := by omega
+              have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
+                rw [getD_eq_getElem aArr 0#32 hlt_a]; simpa
+              have hab_lt : (aArr[aOff + i.toNat]'hlt_a).toNat <
+                  (bArr[bOff + j.toNat]'hlt_b).toNat :=
+                BitVec.lt_def.mp (by simpa using ‹aArr[aOff + _]'_ < bArr[bOff + _]'_›)
+              have hk_lt_len : k.toNat < la + lb := by
+                by_cases hlt : idx0 < i.toNat
+                · simp only [hlt, ↓reduceIte] at hk_bd; omega
+                · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
+                  simp only [hlt, ↓reduceIte] at hk_bd; omega
+              have hk_lt_out : k.toNat < outCur.length := by omega
+              sym =>
+                fsteps; fcall hSig; fsteps
+                ftactic =>
+                  refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
+                    (i + 1#32, j, k + 1#32, g ||| _, ⟨⟩) _ (by
+                      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]; omega)
+                    (munion_push_a_inv hla32 hsum32 hi1 hi_le_la hj1 hjle hk1 hk_lt_len hk_bd
+                      hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_a rfl hne_s
+                      (fun h => hne_s (by rw [h, hidx_eq])) ‹_ = sigBit _›
+                      (fun hmsB y hy => by
+                        rw [mem_sliceSuf_succ hj_le_lb] at hy
+                        rcases hy with rfl | hy'
+                        · rwa [getD_eq_getElem bArr 0#32 hlt_b]
+                        · have := sliceSuf_head_lt hmsB hj1 hj_le_lb y hy'
+                          rw [getD_eq_getElem bArr 0#32 hlt_b] at this; omega)
+                      (by framecalc))
+          · -- 4. `i <= la`, `a[i] != sym`, `j <= lb`, `b[j] < a[i]`: push `b[j]`
+            ftactic =>
+              have hi_le_la : i.toNat ≤ la := by
+                rw [← hla_elem]; exact BitVec.le_def.mp (by simpa using ‹i ≤ aArr[_]'_›)
+              have hj_le_lb : j.toNat ≤ lb := by
+                rw [← hlb_elem]
+                exact BitVec.le_def.mp (BitVec.not_lt.mp (by simpa using ‹¬ bArr[_]'_ < j›))
+              have hlt_a : aOff + i.toNat < aArr.length := by omega
+              have hlt_b : bOff + j.toNat < bArr.length := by omega
+              have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
+                rw [getD_eq_getElem aArr 0#32 hlt_a]; simpa
+              have hba_lt : (bArr[bOff + j.toNat]'hlt_b).toNat <
+                  (aArr[aOff + i.toNat]'hlt_a).toNat :=
+                BitVec.lt_def.mp (by simpa using ‹bArr[bOff + _]'_ < aArr[aOff + _]'_›)
+              have hk_lt_len : k.toNat < la + lb := by
+                by_cases hlt : idx0 < i.toNat
+                · simp only [hlt, ↓reduceIte] at hk_bd; omega
+                · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
+                  simp only [hlt, ↓reduceIte] at hk_bd; omega
+              have hk_lt_out : k.toNat < outCur.length := by omega
+              sym =>
+                fsteps; fcall hSig; fsteps
+                ftactic =>
+                  refine hrec ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
+                    (i, j + 1#32, k + 1#32, g ||| _, ⟨⟩) _ (by
+                      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]; omega)
+                    (munion_push_b_inv hlb32 hsum32 hi1 hile hj1 hj_le_lb hk1 hk_lt_len
+                      (by by_cases hlt : idx0 < i.toNat
+                          · simp only [hlt, ↓reduceIte] at hk_bd ⊢; omega
+                          · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
+                            simp only [hlt, ↓reduceIte] at hk_bd ⊢; omega)
+                      hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_b rfl
+                      ‹_ = sigBit _›
+                      (fun hmsA y hy => by
+                        rw [mem_sliceSuf_succ hi_le_la] at hy
+                        rcases hy with rfl | hy'
+                        · rwa [getD_eq_getElem aArr 0#32 hlt_a]
+                        · have := sliceSuf_head_lt hmsA hi1 hi_le_la y hy'
+                          rw [getD_eq_getElem aArr 0#32 hlt_a] at this; omega)
+                      (by framecalc))
+          · -- 5. `i <= la`, `a[i] != sym`, `j <= lb`, `a[i] == b[j]`: push `a[i]`, advance both
+            ftactic =>
+              have hi_le_la : i.toNat ≤ la := by
+                rw [← hla_elem]; exact BitVec.le_def.mp (by simpa using ‹i ≤ aArr[_]'_›)
+              have hj_le_lb : j.toNat ≤ lb := by
+                rw [← hlb_elem]
+                exact BitVec.le_def.mp (BitVec.not_lt.mp (by simpa using ‹¬ bArr[_]'_ < j›))
+              have hlt_a : aOff + i.toNat < aArr.length := by omega
+              have hlt_b : bOff + j.toNat < bArr.length := by omega
+              have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
+                rw [getD_eq_getElem aArr 0#32 hlt_a]; simpa
+              have heq_ab : aArr[aOff + i.toNat]'hlt_a = bArr[bOff + j.toNat]'hlt_b :=
+                bv32_eq_of_ult_false (by omega) (by omega)
+              have hk_lt_len : k.toNat < la + lb := by
+                by_cases hlt : idx0 < i.toNat
+                · simp only [hlt, ↓reduceIte] at hk_bd; omega
+                · have hne_i : i.toNat ≠ idx0 := fun h => hne_s (by rw [h, hidx_eq])
+                  simp only [hlt, ↓reduceIte] at hk_bd; omega
+              have hk_lt_out : k.toNat < outCur.length := by omega
+              sym =>
+                fsteps; fcall hSig; fsteps
+                ftactic =>
+                  refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - (j + 1#32).toNat))
+                    (i + 1#32, j + 1#32, k + 1#32, g ||| _, ⟨⟩) _ (by
+                      rw [BitVec.toNat_add, BitVec.toNat_add,
+                        show (1#32 : BitVec 32).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32),
+                        Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]; omega)
+                    (munion_push_ab_inv hla32 hlb32 hsum32 hi1 hi_le_la hj1 hj_le_lb hk1
+                      hk_lt_len hk_bd hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv
+                      hlt_a hlt_b rfl rfl hne_s (fun h => hne_s (by rw [h, hidx_eq])) heq_ab
+                      ‹_ = sigBit _› (by framecalc))
+          · -- 6. `i > la`, `j <= lb`: push `b[j]`
+            ftactic =>
+              have hi_gt_la : la < i.toNat := by
+                rw [← hla_elem]
+                exact BitVec.lt_def.mp (BitVec.not_le.mp (by simpa using ‹¬ i ≤ aArr[_]'_›))
+              have hj_le_lb : j.toNat ≤ lb := by
+                rw [← hlb_elem]; exact BitVec.le_def.mp (by simpa using ‹j ≤ bArr[_]'_›)
+              have hlt_b : bOff + j.toNat < bArr.length := by omega
+              have hk_lt_len : k.toNat < la + lb := by
+                have hif : idx0 < i.toNat := by omega
+                simp only [hif, ↓reduceIte] at hk_bd; omega
+              have hk_lt_out : k.toNat < outCur.length := by omega
+              sym =>
+                fsteps; fcall hSig; fsteps
+                ftactic =>
+                  exact hrec ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
+                    (i, j + 1#32, k + 1#32, g ||| _, ⟨⟩) _ (by
+                      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]; omega)
+                    (munion_push_b_inv hlb32 hsum32 hi1 hile hj1 hj_le_lb hk1 hk_lt_len
+                      (by have hif : idx0 < i.toNat := by omega
+                          simp only [hif, ↓reduceIte] at hk_bd ⊢; omega)
+                      hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_b rfl
+                      ‹_ = sigBit _›
+                      (fun _ y hy => by rw [sliceSuf_gt_eq_nil hi_gt_la] at hy; simp at hy)
+                      (by framecalc))
+          · -- 7. `i > la` and `j > lb`: exit loop
+            ftactic =>
+              have hi_done : i.toNat = la + 1 := by
+                have hgt : la < i.toNat := by
+                  rw [← hla_elem]
+                  exact BitVec.lt_def.mp (BitVec.not_le.mp (by simpa using ‹¬ i ≤ aArr[_]'_›))
+                omega
+              have hj_done : j.toNat = lb + 1 := by
+                have hgt : lb < j.toNat := by
+                  rw [← hlb_elem]
+                  exact BitVec.lt_def.mp (BitVec.not_le.mp (by simpa using ‹¬ j ≤ bArr[_]'_›))
+                omega
+              have hkl : k.toNat ≤ la + lb := by
+                have hif : idx0 < i.toNat := by omega
+                simp only [hif, ↓reduceIte] at hk_bd; omega
+              refine wp_store_arr32_abs (base := outPtr) (idx := 0#64) (val := k - 1#32)
+                (R := array (t := i32) aBase aArr ⋆ array (t := i32) bBase bArr ⋆ R)
+                rfl (by simp) h0_lt (by framecalc) fun m1 hm1 => ?_
+              refine FC.Head.head_wp_ret rfl ?_
+              exact munion_exit_post (outPtr := outPtr) (aBase := aBase) (bBase := bBase)
+                (R := R) hk1 hkl h0_lt hout_cur_len hi_done hj_done hpres
+                hmem_inv hsig_inv hsort_inv (by framecalc using hm1) hQ
       · intro J hJ
         sym =>
           fsteps_nogrp
-          tactic =>
+          ftactic =>
             have h1_32 : (1#32 : BitVec 32).toNat = 1 := rfl
             have hnot1 : ¬ idx0 < 1 := by omega
             refine hJ ((la + 1 - 1) + (lb + 1 - 1)) (1#32, 1#32, 1#32, 0#64, ⟨⟩) m
               ⟨out0, rfl, by decide, by rw [h1_32]; omega, by decide, by rw [h1_32]; omega,
                 by decide, by rw [h1_32]; simp only [hnot1, ↓reduceIte]; omega, rfl,
-                fun idx _ => rfl, ?_, ?_, ?_, hm⟩
+                fun _ _ => rfl, ?_, ?_, ?_, hm⟩
             · intro z; simp [slicePref, sliceSuf, symListAt, la, lb]
             · intro z hz; simp [slicePref] at hz
             · intro _ _; simp [slicePref]

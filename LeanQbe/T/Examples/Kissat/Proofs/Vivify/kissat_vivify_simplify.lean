@@ -880,6 +880,264 @@ private theorem viv_simplify_nsz2_prep_wp {Γ : Env}
       exact Or.inr (by omega)))
     hl0_lt hl1_lt hent hQ rfl hmL
 
+private theorem viv_simp_rem_carve (h : FullHdr) (vs : ArrVals) :
+    ArrSet h vivSimpRemArrs vs =
+      (array (t := i32) h.flags vs.flags ⋆ ArrSet h vivSimpRemArrs.tail vs) := by
+  rfl
+
+private theorem viv_simp_upd_flags {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 : FullHdr} {vs0 : ArrVals} {fl1 : List (BitVec 32)}
+    (hlen0 : ArrLensOk h0 vivSimplifyArrs vs0)
+    (hcw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hfl1 : fl1.length = vs0.flags.length) :
+    let vs2 : ArrVals := { vs0 with flags := fl1 }
+    ArrLensOk h0 vivSimplifyArrs vs2 ∧
+    CoreWitnessInv F0 F_cur h0 vs2 ∧
+    (∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a) ∧
+    ArrSet h0 vivSimpRemArrs vs2 =
+      (array (t := i32) h0.flags fl1 ⋆ ArrSet h0 vivSimpRemArrs.tail vs0) := by
+  intro vs2
+  refine ⟨fun a ha => ?_, { hcw0 with }, fun a ha => ?_, ?_⟩
+  · cases a with
+    | flags => exact hfl1.trans (hlen0 .flags (by decide))
+    | _ => exact hlen0 _ ha
+  · have hne : a ≠ .flags := fun h => ha (h ▸ by decide)
+    cases a <;> first | exact False.elim (hne rfl) | rfl
+  · change (array (t := i32) h0.flags fl1 ⋆ ArrSet h0 vivSimpRemArrs.tail vs2) = _
+    rfl
+
+private abbrev vivMarkLitAst (fl_s cv_s vals_ptr : Val i64) (v : Val i32) (Jn : Cont []) :
+    Expr Val Cont [i64] :=
+  Expr.let_
+    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_v64 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
+      args := (Arg.var p_v64.fst, Arg.var cv_s, ()) } fun p_lt =>
+  Expr.jnz (Arg.var p_lt.fst)
+    (Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_v64b =>
+    Expr.let_
+      { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_sh1 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.shl i64,
+        args := (Arg.var p_v64b.fst, Arg.var p_sh1.fst, ()) } fun p_vidx =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var vals_ptr, Arg.var p_vidx.fst, ()) } fun p_vptr =>
+    Expr.load i8 (Arg.var p_vptr.fst) fun ld_v =>
+    Expr.let_
+      { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_z8 =>
+    Expr.let_
+      { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var ld_v, ()) } fun p_v32 =>
+    Expr.let_
+      { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p_z8.fst, ()) } fun p_z32 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+        args := (Arg.var p_v32.fst, Arg.var p_z32.fst, ()) } fun p_vz =>
+    Expr.jnz (Arg.var p_vz.fst)
+      (Expr.let_
+        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_f1 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p_f1.fst, Arg.imm 4, ()) } fun p_fo1 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var fl_s, Arg.var p_fo1.fst, ()) } fun p_fp1 =>
+      Expr.let_
+        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_f2 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p_f2.fst, Arg.imm 4, ()) } fun p_fo2 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var fl_s, Arg.var p_fo2.fst, ()) } fun p_fp2 =>
+      Expr.load i32 (Arg.var p_fp2.fst) fun ld_f =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.or i32,
+          args := (Arg.var ld_f, Arg.imm 16, ()) } fun p_fn =>
+      Expr.store (Arg.var p_fn.fst) (Arg.var p_fp1.fst) (Expr.jump Jn ()))
+      (Expr.jump Jn ()))
+    (Expr.jump Jn ())
+
+private theorem viv_mark_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {fl_ptr cv_s vals_ptr : BitVec 64} {v : BitVec 32} {Jn : Cont []}
+    {vals : List (BitVec 8)} {fl : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i8) vals_ptr vals ⋆ array (t := i32) fl_ptr fl ⋆ R) m)
+    (hcv_le : cv_s.toNat ≤ fl.length) (_hmv_lt : fl.length < 2 * 2 ^ 28)
+    (hvals_len : vals.length = 2 * fl.length)
+    (hJn : ∀ fl' m', fl'.length = fl.length →
+      (array (t := i8) vals_ptr vals ⋆ array (t := i32) fl_ptr fl' ⋆ R) m' → Jn () m') :
+    wp Γ Q X (vivMarkLitAst fl_ptr cv_s vals_ptr v Jn) m := by
+  unfold vivMarkLitAst
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine hJn _ _ ?_ (by framecalc)
+        assumption
+    · ftactic => exact hJn fl m rfl hm
+    · ftactic => exact hJn fl m rfl hm
+
+private theorem viv_mark_lit_jmp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {fl_ptr cv_s vals_ptr : BitVec 64} {v : BitVec 32} {J : Cont []}
+    {vals : List (BitVec 8)} {fl : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i8) vals_ptr vals ⋆ array (t := i32) fl_ptr fl ⋆ R) m)
+    (hcv_le : cv_s.toNat ≤ fl.length) (hmv_lt : fl.length < 2 * 2 ^ 28)
+    (hvals_len : vals.length = 2 * fl.length)
+    (hJ : ∀ fl' m', fl'.length = fl.length →
+      (array (t := i8) vals_ptr vals ⋆ array (t := i32) fl_ptr fl' ⋆ R) m' → J () m') :
+    wp Γ Q X
+      (Expr.group (sig := [[]])
+        (fun _ => Blocks.cons (fun _ => Expr.jump J ()) Blocks.nil)
+        (fun Jn => vivMarkLitAst fl_ptr cv_s vals_ptr v Jn.fst)) m := by
+  refine wp_join_group (ts := []) (fun _ m' => ∃ fl', fl'.length = fl.length ∧
+    (array (t := i8) vals_ptr vals ⋆ array (t := i32) fl_ptr fl' ⋆ R) m') ?_ ?_
+  · rintro _ ⟨⟩ m' ⟨fl', hfl', hm'⟩
+    rw [Blocks.get_here]; sym => fsteps_nogrp; ftactic => exact hJ fl' m' hfl' hm'
+  · intro _ hJn
+    exact viv_mark_lit_wp hm hcv_le hmv_lt hvals_len fun fl' m' hlen' hm' =>
+      hJn () m' ⟨fl', hlen', hm'⟩
+
+private theorem viv_simp_flag_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr}
+    {vs0 : ArrVals} {ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Expr Val Cont [i64]} {body : Tup Cont [[]] → Expr Val Cont [i64]}
+    (hlen0 : ArrLensOk h0 vivSimplifyArrs vs0) (hcw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hm : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆
+      array (t := i8) h0.values vs0.values ⋆ ArrSet h0 vivSimpRemArrs vs0 ⋆ R) m)
+    (hBody : ∀ (J : Cont []),
+      (∀ fl1 m_f, fl1.length = vs0.flags.length →
+        (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆ array (t := i8) h0.values vs0.values ⋆
+          array (t := i32) h0.flags fl1 ⋆ ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m_f →
+        J () m_f) →
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆ array (t := i8) h0.values vs0.values ⋆
+        array (t := i32) h0.flags vs0.flags ⋆ ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m →
+      wp Γ Q X (body (J, ())) m)
+    (hAfter : ∀ fl1 m_f,
+      ArrLensOk h0 vivSimplifyArrs { vs0 with flags := fl1 } →
+      CoreWitnessInv F0 F_cur h0 { vs0 with flags := fl1 } →
+      (∀ a, a ∉ vivSimplifyArrs → ({ vs0 with flags := fl1 } : ArrVals) a = vs0 a) →
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆ array (t := i8) h0.values vs0.values ⋆
+        ArrSet h0 vivSimpRemArrs { vs0 with flags := fl1 } ⋆ R) m_f →
+      wp Γ Q X k m_f) :
+    wp Γ Q X (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => k) Blocks.nil) body) m := by
+  have hmf : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆
+      array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags vs0.flags ⋆
+      ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m := by
+    rw [viv_simp_rem_carve] at hm; simpa only [sep_assoc] using hm
+  clear hm
+  refine wp_join_group (ts := []) (fun _ m_f => ∃ fl1, fl1.length = vs0.flags.length ∧
+    (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆ array (t := i8) h0.values vs0.values ⋆
+      array (t := i32) h0.flags fl1 ⋆ ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m_f) ?_ ?_
+  · rintro _ ⟨⟩ m_f ⟨fl1, hfl1_len, hm_f⟩
+    rw [Blocks.get_here]
+    obtain ⟨hlen2, hcw2, hun2, hrem2⟩ := viv_simp_upd_flags hlen0 hcw0 hfl1_len
+    have hm_f2 : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆
+        array (t := i8) h0.values vs0.values ⋆
+        ArrSet h0 vivSimpRemArrs { vs0 with flags := fl1 } ⋆ R) m_f := by
+      rw [hrem2]; simpa only [sep_assoc] using hm_f
+    exact hAfter fl1 m_f hlen2 hcw2 hun2 hm_f2
+  · intro J hJ
+    exact hBody J (fun fl1 m_f hfl1 hm_f => hJ () m_f ⟨fl1, hfl1, hm_f⟩) hmf
+
+private abbrev vivSatMarkLoopAst (ar_ptr fl_ptr cv_s vals_ptr : Val i64)
+    (cref sz_bv : Val i32) (J : Cont []) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i32]])
+    (fun Jlp => Blocks.cons (fun ks =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+          args := (Arg.var ks.fst, Arg.var sz_bv, ()) } fun p_lt =>
+      Expr.jnz (Arg.var p_lt.fst)
+        (Expr.let_
+          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun p_c64 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p_c64.fst, Arg.imm 3, ()) } fun p_c3 =>
+        Expr.let_
+          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ks.fst, ()) } fun p_k64 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p_c3.fst, Arg.var p_k64.fst, ()) } fun p_ck =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p_ck.fst, Arg.imm 4, ()) } fun p_off =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var ar_ptr, Arg.var p_off.fst, ()) } fun p_ap =>
+        Expr.load i32 (Arg.var p_ap.fst) fun ld_l =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.lshr i32,
+            args := (Arg.var ld_l, Arg.imm 1, ()) } fun p_v =>
+        Expr.group (sig := [[]])
+          (fun _ => Blocks.cons (fun _ =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.add i32,
+                args := (Arg.var ks.fst, Arg.imm 1, ()) } fun p_k1 =>
+            Expr.jump Jlp.fst (Arg.var p_k1.fst, ())) Blocks.nil)
+          (fun Jn => vivMarkLitAst fl_ptr cv_s vals_ptr p_v.fst Jn.fst))
+        (Expr.jump J ())) Blocks.nil)
+    (fun Jlp => Expr.jump Jlp.fst (Arg.imm 0, ()))
+
+private theorem viv_sat_mark_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp : BitVec 64} {cref : BitVec 32} {h0 : FullHdr} {vs0 : ArrVals} {R : Mem 64 → Prop}
+    {m : Mem 64} {old_sz : Nat} {sz_bv : BitVec 32} {J : Cont []}
+    (hsz_eq : sz_bv = BitVec.ofNat 32 old_sz)
+    (hold_lt32 : old_sz < 2 ^ 32)
+    (hblk_le : cref.toNat + 3 + old_sz ≤ vs0.arena.length)
+    (hblk64 : cref.toNat + 3 + old_sz < 2 * dimacsBound)
+    (hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
+    (hmv_lt0 : h0.max_vars.toNat < 2 * 2 ^ 28)
+    (hval0_len : vs0.values.length = 2 * h0.max_vars.toNat)
+    (hfl0_len : vs0.flags.length = h0.max_vars.toNat)
+    (hm0f : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+      array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags vs0.flags ⋆
+      ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m)
+    (hJ : ∀ fl1 m_f, fl1.length = vs0.flags.length →
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+        array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags fl1 ⋆
+        ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m_f →
+      J () m_f) :
+    wp Γ Q X (vivSatMarkLoopAst h0.arena h0.flags h0.cur_vars h0.values cref sz_bv J) m := by
+  unfold vivSatMarkLoopAst
+  let MInv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop := fun st mM =>
+    st.1.toNat ≤ old_sz ∧ st.2.length = vs0.flags.length ∧
+    (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+      array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags st.2 ⋆
+      ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) mM
+  refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32))
+    (fun st => st.1) (fun st => old_sz - st.1.toNat) MInv ?_ ?_
+  · intro _ hMLoop
+    sym => fsteps_nogrp; ftactic => exact hMLoop (0#32, vs0.flags) m ⟨Nat.zero_le _, rfl, hm0f⟩
+  · rintro _ ⟨ks, flM⟩ mM ⟨hks_le, hflM_len, hmM⟩ hMLoop
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hks_c : ks.toNat < sz_bv.toNat := by assumption
+          have hks_lt : ks.toNat < old_sz := by
+            rw [hsz_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hold_lt32] at hks_c; exact hks_c
+          have hidx_ks := viv_bv64_word_off2 cref ks 3 (by omega)
+          have hks_ar : cref.toNat + 3 + ks.toNat < vs0.arena.length := by omega
+          have hks1 : (ks + 1#32).toNat = ks.toNat + 1 := viv_bv32_succ_toNat ks (by omega)
+          refine wp_join_group (ts := []) (fun _ mJ => ∃ flJ, flJ.length = vs0.flags.length ∧
+            (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+              array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags flJ ⋆
+              ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) mJ) ?_ ?_
+          · rintro _ ⟨⟩ mJ ⟨flJ, hflJ_len, hmJ⟩
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact hMLoop (ks + 1#32, flJ) mJ
+                  (by change old_sz - (ks + 1#32).toNat < old_sz - ks.toNat; rw [hks1]; omega)
+                  ⟨by rw [hks1]; omega, hflJ_len, hmJ⟩
+          · intro _ hMJ
+            exact viv_mark_lit_wp (vals := vs0.values) (fl := flM) (by framecalc)
+              (by rw [hflM_len, hfl0_len]; exact hcv_le0)
+              (by rw [hflM_len, hfl0_len]; exact hmv_lt0)
+              (by rw [hflM_len, hfl0_len]; exact hval0_len)
+              fun fl' m' hlen' hm' => hMJ () m' ⟨fl', hlen'.trans hflM_len, by framecalc⟩
+      · ftactic => exact hJ flM mM hflM_len hmM
+
 public theorem kissat_vivify_simplify_wp (Γ : Env)
     (hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec)
     (hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec) :
@@ -888,6 +1146,10 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
     ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hcw0, hnd0, hdm0, hl0, href0, hgarb0, hm0, hQ⟩
   have har0_len : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
   have hval0_len : vs0.values.length = 2 * h0.max_vars.toNat := hlen0 .values (by decide)
+  have hfl0_len_top : vs0.flags.length = h0.max_vars.toNat := hlen0 .flags (by decide)
+  have hmv_lt0 : h0.max_vars.toNat < 2 * 2 ^ 28 := by
+    have := hb0.max_vars_lt; unfold dimacsBound at this; exact this
+  have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.cur_vars_le
   have hal_len0 : h0.arena_len.toNat ≤ vs0.arena.length := by
     have := hb0.arena_len_le; omega
   have hcb := viv_arena_clause_bounds hcw0.arena hal_len0
@@ -961,27 +1223,28 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hsext : (0#32).slt (BitVec.signExtend 32
-                          (vs0.values[(vs0.arena[cref.toNat + i.toNat + 3]'hidx_len2).toNat]'
-                            hlit_elem)) = true := by assumption
-                      have heq_idx : cref.toNat + 3 + i.toNat = cref.toNat + i.toNat + 3 := by omega
-                      have hget : vs0.arena[cref.toNat + 3 + i.toNat]?.getD 0#32 =
-                          vs0.arena[cref.toNat + i.toNat + 3]'hidx_len2 := by
-                        rw [heq_idx, List.getElem?_eq_getElem hidx_len2, Option.getD_some]
-                      have hv1 : vs0.values[(vs0.arena[cref.toNat + 3 + i.toNat]?.getD
-                          0#32).toNat]?.getD 0#8 = 1#8 := by
-                        rw [hget, List.getElem?_eq_getElem hlit_elem, Option.getD_some]
-                        have hv_dom := hcw0.vals_domain _ hlit_lt
-                        rw [hget, List.getElem?_eq_getElem hlit_elem, Option.getD_some] at hv_dom
-                        rcases hv_dom with h0v | h0v | h0v
-                        · simp [h0v] at hsext
-                        · exact h0v
-                        · simp [h0v] at hsext
-                      rename_i m_es1 pk1 hpk1 _ _ m_es2 hm_es2
-                      exact viv_simplify_early_sat_wp (h0 := h0) (h2 := h0) (vs0 := vs0)
-                        (vs2 := vs0) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl
-                        rfl rfl rfl id rfl (fun _ _ => rfl) rfl
-                        href0 hcref_lt rfl hpk1 hQ hm_es2
+                      refine viv_simp_flag_branch_wp hlen0 hcw0 hm0c ?_ ?_
+                      · intro J hJ hm0f
+                        clear hm0c
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              exact viv_sat_mark_loop_wp h2_eq hold_lt32
+                                (by have := hcb.1; omega)
+                                (by have := hcb.1; have := hb0.arena_len_le
+                                    have := hb0.arena_cap_lt; omega)
+                                hcv_le0 hmv_lt0 hval0_len hfl0_len_top hm0f hJ
+                          · ftactic => exact hJ vs0.flags m rfl hm0f
+                      · intro fl1 m_f hlen2 hcw2 hun2 hm_f2
+                        clear hm0c
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            rename_i m_es1 pk1 hpk1 _ _ m_es2 hm_es2
+                            exact viv_simplify_early_sat_wp (h0 := h0) (h2 := h0) (vs0 := vs0)
+                              (vs2 := { vs0 with flags := fl1 }) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
+                              rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                              href0 hcref_lt rfl hpk1 hQ hm_es2
                   · ftactic =>
                       have hc_n1 : (0#32).slt (BitVec.signExtend 32
                           (vs0.values[(vs0.arena[cref.toNat + i.toNat + 3]'hidx_len2).toNat]'
@@ -1172,27 +1435,44 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                           have hnsz0 : nsz ≠ 0#32 := by assumption
                           have hnsz1 : nsz = 1#32 := by
                             first | assumption | exact Classical.not_not.mp (by assumption)
-                          rename_i m_ar pk pk_h hpk_len hm_ar m' hm'
                           have hi2_eq : i2.toNat = old_sz := by
                             rw [h2_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hold_lt32] at hi2_nlt
                             omega
                           have hkp := vivSimpKept_props hcw0 hnd0 hl0 hal_len0 href0 hgarb0 hne1_all
-                          rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
-                          exact viv_simplify_nsz1_prep_wp hUnit (h0 := h0) (h2 := h0)
-                            (vs0 := vs0) (vs2 := vs0) (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
-                            (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
-                            (old_sz := old_sz) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0
-                            rfl rfl rfl rfl rfl rfl rfl id rfl (fun _ _ => rfl) rfl
-                            href0 hcref_lt rfl
-                            (by have := hcb.1; omega)
-                            (by have := hcb.1; have := hb0.arena_len_le; have := hb0.arena_cap_lt
-                                unfold dimacsBound at *; omega)
-                            harL_len (by rw [← hi2_eq]; exact hin 0 (by rw [hnsz1]; decide))
-                            (fun q hq => hout q (by
-                              rcases hq with h | h; exact Or.inl h
-                              rw [hnsz1]; exact Or.inr h))
-                            (by rw [← hi2_eq, ← hnsz_len, hnsz1]; rfl)
-                            hkp.2.2.2.1 hkp.1 rfl pk_h hQ hm'
+                          have harL3 : cref.toNat + 3 < arL.length := by have := hcb.1; omega
+                          refine viv_simp_flag_branch_wp hlen0 hcw0 hmL ?_ ?_
+                          · intro J hJ hmLf
+                            clear hmL
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  exact viv_mark_lit_jmp_wp (vals := vs0.values) (fl := vs0.flags)
+                                    (by framecalc using hmLf) (by omega) (by omega) (by omega)
+                                    fun fl' m' hlen' hm' => hJ fl' m' hlen' (by framecalc using hm')
+                              · ftactic => exact hJ vs0.flags mL rfl hmLf
+                          · intro fl1 m_f hlen2 hcw2 hun2 hm_f2
+                            clear hmL
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rename_i m_ar pk pk_h hpk_len hm_ar m' hm'
+                                rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
+                                exact viv_simplify_nsz1_prep_wp hUnit (h0 := h0) (h2 := h0)
+                                  (vs0 := vs0) (vs2 := { vs0 with flags := fl1 })
+                                  (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
+                                  (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
+                                  (old_sz := old_sz) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
+                                  rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                                  href0 hcref_lt rfl
+                                  (by have := hcb.1; omega)
+                                  (by have := hcb.1; have := hb0.arena_len_le
+                                      have := hb0.arena_cap_lt; unfold dimacsBound at *; omega)
+                                  harL_len (by rw [← hi2_eq]; exact hin 0 (by rw [hnsz1]; decide))
+                                  (fun q hq => hout q (by
+                                    rcases hq with h | h; exact Or.inl h
+                                    rw [hnsz1]; exact Or.inr h))
+                                  (by rw [← hi2_eq, ← hnsz_len, hnsz1]; rfl)
+                                  hkp.2.2.2.1 hkp.1 rfl pk_h hQ hm'
                       · ftactic =>
                           have hi2_nlt : ¬ i2.toNat < vs0.arena[cref.toNat + 2].toNat := by
                             assumption
@@ -1207,19 +1487,52 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                           have harL3 : cref.toNat + 3 < arL.length := by have := hcb.1; omega
                           have harL4 : cref.toNat + 4 < arL.length := by
                             have := hcb.1; have := hcb.2.1; omega
-                          exact viv_simplify_nsz2_prep_wp hBin (h0 := h0) (h2 := h0)
-                            (vs0 := vs0) (vs2 := vs0) (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
-                            (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
-                            (old_sz := old_sz) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0
-                            rfl rfl rfl rfl rfl rfl rfl id rfl (fun _ _ => rfl) rfl
-                            href0 hcref_lt rfl harL_len harL3 harL4 rfl rfl
-                            (by rw [← hi2_eq]; exact hin 0 (by rw [hnsz2]; decide))
-                            (by rw [← hi2_eq]; exact hin 1 (by rw [hnsz2]; decide))
-                            (fun q hq => hout q (by
-                              rcases hq with h | h; exact Or.inl h
-                              rw [hnsz2]; exact Or.inr h))
-                            (by rw [← hi2_eq, ← hnsz_len, hnsz2]; rfl)
-                            hkp.2.2.2.1 hkp.1 rfl hQ hmL
+                          refine viv_simp_flag_branch_wp hlen0 hcw0 hmL ?_ ?_
+                          · intro J hJ hmLf
+                            clear hmL
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  refine wp_join_group (ts := []) (fun _ m_a => ∃ fl_a,
+                                    fl_a.length = vs0.flags.length ∧
+                                    (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
+                                      array (t := i8) h0.values vs0.values ⋆
+                                      array (t := i32) h0.flags fl_a ⋆
+                                      ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m_a) ?_ ?_
+                                  · rintro _ ⟨⟩ m_a ⟨fl_a, hfl_a_len, hm_a⟩
+                                    rw [Blocks.get_here]
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        exact viv_mark_lit_jmp_wp (vals := vs0.values) (fl := fl_a)
+                                          (by framecalc using hm_a) (by omega) (by omega) (by omega)
+                                          fun fl' m' hlen' hm' =>
+                                          hJ fl' m' (hlen'.trans hfl_a_len) (by framecalc using hm')
+                                  · intro _ hAfterV0
+                                    exact viv_mark_lit_wp (vals := vs0.values) (fl := vs0.flags)
+                                      (by framecalc using hmLf) (by omega) (by omega) (by omega)
+                                      fun fl' m' hlen' hm' =>
+                                      hAfterV0 () m' ⟨fl', hlen', by framecalc using hm'⟩
+                              · ftactic => exact hJ vs0.flags mL rfl hmLf
+                          · intro fl1 m_f hlen2 hcw2 hun2 hm_f2
+                            clear hmL
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                exact viv_simplify_nsz2_prep_wp hBin (h0 := h0) (h2 := h0)
+                                  (vs0 := vs0) (vs2 := { vs0 with flags := fl1 })
+                                  (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
+                                  (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
+                                  (old_sz := old_sz) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
+                                  rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                                  href0 hcref_lt rfl harL_len harL3 harL4 rfl rfl
+                                  (by rw [← hi2_eq]; exact hin 0 (by rw [hnsz2]; decide))
+                                  (by rw [← hi2_eq]; exact hin 1 (by rw [hnsz2]; decide))
+                                  (fun q hq => hout q (by
+                                    rcases hq with h | h; exact Or.inl h
+                                    rw [hnsz2]; exact Or.inr h))
+                                  (by rw [← hi2_eq, ← hnsz_len, hnsz2]; rfl)
+                                  hkp.2.2.2.1 hkp.1 rfl hQ hm_f2
                       · ftactic =>
                           have hi2_nlt : ¬ i2.toNat < vs0.arena[cref.toNat + 2].toNat := by
                             assumption

@@ -433,15 +433,15 @@ u64 run_core_templates(void * heap, u32 seed) {
 
 section NegativeTemplateTests
 
--- 2.1 Variadic type parameter pack rejected
+-- 2.1 Non-trailing variadic type parameter pack in primary class template rejected
 #guard errHas (compileCpp0ToC0 "
-template<typename... Args> struct Pack { u32 x; };
-") "variadic template parameter packs"
+template<typename... Args, typename Tail> struct Pack { u32 x; };
+") "template parameter pack must be the last parameter"
 
--- 2.2 Variadic NTTP pack rejected
+-- 2.2 Default argument on variadic NTTP parameter pack rejected
 #guard errHas (compileCpp0ToC0 "
-template<size_t... Ns> struct NPack { u32 x; };
-") "variadic template parameter packs"
+template<size_t... Ns = 1> struct NPack { u32 x; };
+") "cannot have a default argument"
 
 -- 2.3 Template-template parameter rejected
 #guard errHas (compileCpp0ToC0 "
@@ -625,11 +625,11 @@ struct MutF {
 void f(const MutF & g) { g(1u); }
 ") "cannot call non-const method"
 
--- 2.30 Explicit/partial specialization cleanly gated for CPP-TMPL-2
+-- 2.30 Partial specialization of function template rejected per ISO C++
 #guard errHas (compileCpp0ToC0 "
-template<typename T> struct Hash { u64 v; };
-template<> struct Hash<u64> { u64 v; };
-") "CPP-TMPL-2"
+template<typename T> u64 hash_val(T x) { return static_cast<u64>(x); }
+template<typename T> u64 hash_val<T *>(T * p) { return 1ULL; }
+") "partial specialization of function template"
 
 -- 2.31 `alignof` on non-type expression rejected
 #guard errHas (compileCpp0ToC0 "

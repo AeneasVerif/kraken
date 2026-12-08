@@ -420,11 +420,11 @@ index `0` and `i` at `iDepth`, then jump back to label `0` with `i + stepK`. -/
     .store (t := i64) (.imm fill64) (.var 0) (mkStoreChainGoRest fill64 stepK 1 (r + 1) iDepth)
 
 /-- Build the wide-loop body (`label 0` of inner `.group`, while `label 1` is the enclosing scalar
-tail loop). -/
+tail loop), assuming `limit = bound - stepK` is at `.var 0` of the enclosing scope (`GOuter'`) and
+`spec.base` / `spec.off?` are already shifted into `GOuter'`. -/
 @[expose] def mkWideBody {rs : List Ty} (spec : FillSpec) (unrollN : Nat) : TFlat rs :=
   let k64 := 8 >>> spec.shift
   let stepK := unrollN * k64
-  let bnd1 := tArgShift 1 spec.bound
   let withBase (d : Nat) (idxVar : Arg K i64) : TFlat rs :=
     .let_ (op2 (.add i64) (tArgShift d spec.base) idxVar)
       (mkStoreChain spec.fill64 stepK unrollN d)
@@ -435,27 +435,35 @@ tail loop). -/
         (withBase (d + 1) (.var 0))
   let bodyTrue : TFlat rs :=
     match spec.off? with
-    | none => withShift 3 (.var 2)
+    | none => withShift 2 (.var 1)
     | some off =>
-      .let_ (op2 (.add i64) (.var 2) (tArgShift 3 off))
-        (withShift 4 (.var 0))
-  .let_ (op2 (.sub i64) bnd1 (.var 0))
-    (.let_ (op2 (.uge i64) (.var 0) (.imm (BitVec.ofNat 64 stepK)))
-      (.jnz (.var 0) bodyTrue (.jump (ts := [i64]) 1 (.var 2, ()))))
+      .let_ (op2 (.add i64) (.var 1) (tArgShift 2 off))
+        (withShift 3 (.var 0))
+  .let_ (op2 (.ule i64) (.var 0) (.var 1))
+    (.jnz (.var 0) bodyTrue (.jump (ts := [i64]) 1 (.var 1, ())))
 
-/-- Build the wide-loop wrapper group (`label 0` = wide loop, `label 1` = outer scalar tail)
-with an entry bounds guard. -/
+/-- Build the wide-loop wrapper (`label 0` in enclosing scope is the outer scalar tail loop):
+checks `cmpOp initArg bound` and `(bound - initArg) ≥u stepK`, precomputes `limit = bound - stepK`,
+and enters the wide loop (`label 0` of inner `.group`). -/
 @[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
     (initArg : Arg K i64) : TFlat rs :=
+  let k64 := 8 >>> spec.shift
+  let stepK := unrollN * k64
   let cmpOp : CmpOp := if spec.isLt then .ult else .ule
   let h : (Ty.bits 64).mask = Ty.bool := rfl
-  let wb := mkWideBody spec unrollN
-  let kCheck : TFlat rs :=
-    .let_ (op2 (.cmp cmpOp (.bits 64) .bool h) initArg spec.bound)
-      (.jnz (.var 0)
-        (.jump (ts := [i64]) 0 (tArgShift 1 initArg, ()))
-        (.jump (ts := [i64]) 1 (tArgShift 1 initArg, ())))
-  .group (sig := [[i64]]) (.cons wb .nil) kCheck
+  let spec4 : FillSpec :=
+    { spec with base := tArgShift 4 spec.base, off? := spec.off?.map (tArgShift 4) }
+  let wb := mkWideBody spec4 unrollN
+  .let_ (op2 (.cmp cmpOp (.bits 64) .bool h) initArg spec.bound)
+    (.jnz (.var 0)
+      (.let_ (op2 (.sub i64) (tArgShift 1 spec.bound) (tArgShift 1 initArg))
+        (.let_ (op2 (.uge i64) (.var 0) (.imm (BitVec.ofNat 64 stepK)))
+          (.jnz (.var 0)
+            (.let_ (op2 (.sub i64) (tArgShift 3 spec.bound) (.imm (BitVec.ofNat 64 stepK)))
+              (.group (sig := [[i64]]) (.cons wb .nil)
+                (.jump (ts := [i64]) 0 (tArgShift 4 initArg, ()))))
+            (.jump (ts := [i64]) 0 (tArgShift 3 initArg, ())))))
+      (.jump (ts := [i64]) 0 (tArgShift 1 initArg, ())))
 
 /-! ## Extended `u32`/multi-store constant-fill widening & order-preserving unrolling -/
 
