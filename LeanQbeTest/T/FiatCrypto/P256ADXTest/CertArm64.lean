@@ -86,7 +86,7 @@ private noncomputable def p256Arm64RealRaw : Realization arm64ByteSem p256Unit :
     p256Arm64_abiClean_priv p256Arm64_noLitAddr
 
 /-- Verified AArch64 `CodeImage` for `p256Unit`. -/
-public def p256Arm64CodeImage : CodeImage := p256Arm64Img.image
+@[expose] public def p256Arm64CodeImage : CodeImage := p256Arm64Img.image
 
 public theorem p256Arm64Real_lift :
     ∀ {fn abi dom post},
@@ -97,7 +97,7 @@ public theorem p256Arm64Real_lift :
   exact p256Arm64RealRaw.lift
 
 /-- Closed host-free AArch64 `byteSem` realization of `p256Unit` (`<= std3`). -/
-@[native_realization] public def p256Arm64Real : Realization arm64ByteSem p256Unit :=
+@[expose, native_realization] public def p256Arm64Real : Realization arm64ByteSem p256Unit :=
   Realization.mk p256Arm64CodeImage ["p256_mul_limbs", "p256_sqr_limbs"] p256Arm64Real_lift
 
 public theorem p256Arm64Real_exports :
