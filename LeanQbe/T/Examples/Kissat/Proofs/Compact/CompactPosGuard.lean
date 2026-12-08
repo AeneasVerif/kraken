@@ -8,11 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactTrail0
 public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.FrameCalc
-public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc Positive-Level Guard Phase for `kissat_compact`
@@ -385,37 +382,35 @@ private theorem compact_pos_guard_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold compactPosGuardBinExpr
   sym =>
     fsteps_nogrp
-    ftactic =>
-      refine wp_join_group (ts := [.bool]) Qbin ?_ ?_
-      · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-        rw [Blocks.get_here]; dsimp only
+    fjoin Qbin
+    · ftactic =>
+        rename_i _J xs m' hq
+        rcases xs with ⟨ok', ⟨⟩⟩
         exact hJ (ok', ()) m' hq
-      · intro J_bin hJ_bin
-        sym =>
-          fsteps_nogrp
-          · ftactic => exact hfail
-          · ftactic => exact hfail
-          · ftactic => exact hfail
-          · ftactic =>
-              rename_i h_ov2_ge h_lvl_nz
-              refine hok_step fun _ => ?_
-              have hmask : (2147483647 : BitVec 32) = 0x7FFFFFFF#32 := rfl
-              simp only [hmask] at h_ov2_ge h_lvl_nz hc
-              have hr_shr := bv32_ushr1_toNat (r0 &&& 0x7FFFFFFF#32)
-              simp only [hr_shr] at h_ov2_ge h_lvl_nz hc
-              rw [Nat.mod_eq_of_lt (by have := (r0 &&& 0x7FFFFFFF#32).isLt; omega)] at h_ov2_ge
-              have hov2_lt : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < h1.cur_vars.toNat := by omega
-              rw [Nat.mod_eq_of_lt (by
-                have := (vs2.work_stk1[(r0 &&& 0x7FFFFFFF#32).toNat / 2]).isLt; omega)] at hc
-              have hlvl_d := list_getElem_eq_getD
-                (by omega : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < vs2.level.length) 0#32
-              have hws_d := list_getElem_eq_getD
-                (by omega : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < vs2.work_stk1.length)
-                0xFFFFFFFF#32
-              rw [hlvl_d] at h_lvl_nz
-              rw [hws_d] at hc
-              refine ⟨hov2_lt, ?_, by omega⟩
-              exact Nat.zero_lt_of_ne_zero fun hz => h_lvl_nz (BitVec.eq_of_toNat_eq hz)
+    · ftactic => rename_i _J_bin _hJ_bin
+      fsteps_nogrp
+      · ftactic => exact hfail
+      · ftactic => exact hfail
+      · ftactic => exact hfail
+      · ftactic =>
+          rename_i h_ov2_ge h_lvl_nz
+          refine hok_step fun _ => ?_
+          have hmask : (2147483647 : BitVec 32) = 0x7FFFFFFF#32 := rfl
+          simp only [hmask] at h_ov2_ge h_lvl_nz hc
+          have hr_shr := bv32_ushr1_toNat (r0 &&& 0x7FFFFFFF#32)
+          simp only [hr_shr] at h_ov2_ge h_lvl_nz hc
+          rw [Nat.mod_eq_of_lt (by have := (r0 &&& 0x7FFFFFFF#32).isLt; omega)] at h_ov2_ge
+          have hov2_lt : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < h1.cur_vars.toNat := by omega
+          rw [Nat.mod_eq_of_lt (by
+            have := (vs2.work_stk1[(r0 &&& 0x7FFFFFFF#32).toNat / 2]).isLt; omega)] at hc
+          have hlvl_d := list_getElem_eq_getD
+            (by omega : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < vs2.level.length) 0#32
+          have hws_d := list_getElem_eq_getD
+            (by omega : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < vs2.work_stk1.length) 0xFFFFFFFF#32
+          rw [hlvl_d] at h_lvl_nz
+          rw [hws_d] at hc
+          refine ⟨hov2_lt, ?_, by omega⟩
+          exact Nat.zero_lt_of_ne_zero fun hz => h_lvl_nz (BitVec.eq_of_toNat_eq hz)
 
 private theorem compact_pos_guard_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {h1 : FullHdr} {ncv : BitVec 64} {vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -450,29 +445,27 @@ private theorem compact_pos_guard_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPos
   let posCount3 : Nat → Nat := fun j =>
     ((List.range j).filter fun k =>
       0 < (vs2.level[(vs2.arena[r0.toNat + 3 + k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat).length
-  let Inv3 : { st : Bool × Nat × Nat // st.2.1 ≤ st.2.2 ∧ st.2.2 ≤ sz32.toNat } →
-      Mem 64 → Prop := fun st m =>
-    m = m2 ∧
-    (st.1.1 = true → init_ok = true ∧
-      st.1.2.1 = posCount3 st.1.2.2 ∧
-      ∀ k < st.1.2.2,
-        let qv := (vs2.arena[r0.toNat + 3 + k]?.getD 0#32).toNat / 2
-        qv < h1.cur_vars.toNat ∧
-        (0 < (vs2.level[qv]?.getD 0#32).toNat →
-          (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat))
+  let Inv3 : { st : Bool × Nat × Nat // st.2.1 ≤ st.2.2 ∧ st.2.2 ≤ sz32.toNat } → Prop :=
+    fun st =>
+      st.1.1 = true → init_ok = true ∧
+        st.1.2.1 = posCount3 st.1.2.2 ∧
+        ∀ k < st.1.2.2,
+          let qv := (vs2.arena[r0.toNat + 3 + k]?.getD 0#32).toNat / 2
+          qv < h1.cur_vars.toNat ∧
+          (0 < (vs2.level[qv]?.getD 0#32).toNat →
+            (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)
   unfold compactPosGuardLoop3Expr
-  refine wp_while_state (ts := [.bool, i64, i64])
-    (fun st : { s : Bool × Nat × Nat // s.2.1 ≤ s.2.2 ∧ s.2.2 ≤ sz32.toNat } =>
-      (st.1.1, BitVec.ofNat 64 st.1.2.1, BitVec.ofNat 64 st.1.2.2, ()))
-    (fun st => sz32.toNat - st.1.2.2) Inv3 ?_ ?_
-  · intro J3 hJ3
-    exact hJ3 ⟨(init_ok, 0, 0), Nat.zero_le _, Nat.zero_le _⟩ m2
-      ⟨rfl, fun hok => ⟨hok, rfl, fun _ h0 => absurd h0 (Nat.not_lt_zero _)⟩⟩
-  · intro J3 st3 mL3 ⟨hmL3, hinv3⟩ ih3
-    subst mL3
-    dsimp only
-    rw [Blocks.get_here]
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun st : { s : Bool × Nat × Nat // s.2.1 ≤ s.2.2 ∧ s.2.2 ≤ sz32.toNat } =>
+        (st.1.1, BitVec.ofNat 64 st.1.2.1, BitVec.ofNat 64 st.1.2.2, ()))
+      (μ := fun st => sz32.toNat - st.1.2.2)
+      (inv := Inv3)
+    · ftactic =>
+        rename_i _J3 hJ3
+        exact hJ3 ⟨(init_ok, 0, 0), Nat.zero_le _, Nat.zero_le _⟩
+          (fun hok => ⟨hok, rfl, fun _ h0 => absurd h0 (Nat.not_lt_zero _)⟩)
+    · ftactic => rename_i _J3 st3 hinv3 ih3
       fsteps_nogrp
       · ftactic =>
           have hj_lt : st3.1.2.2 < sz32.toNat := by
@@ -480,180 +473,150 @@ private theorem compact_pos_guard_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             have h32_sz : sz32.toNat < 2 ^ 64 := by have := sz32.isLt; omega
             rw [Nat.mod_eq_of_lt h64_j, Nat.mod_eq_of_lt h32_sz] at hc
             exact hc
-          have har_idx :
-              (((BitVec.setWidth 64 r0 + 3#64 + BitVec.ofNat 64 st3.1.2.2) * 4#64).toNat / 4) =
-                r0.toNat + 3 + st3.1.2.2 := by
-            have hr0_32 := r0.isLt
-            have h64_j : st3.1.2.2 < 2 ^ 64 := by have := st3.2; omega
-            simp only [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_setWidth,
-              BitVec.toNat_ofNat]
-            have : (3#64 : BitVec 64).toNat = 3 := rfl
-            have : (4#64 : BitVec 64).toNat = 4 := rfl
-            omega
           let qv := (vs2.arena[r0.toNat + 3 + st3.1.2.2]?.getD 0#32).toNat / 2
-          refine wp_join_group (ts := [.bool, i64])
-            (fun (ok', pc', _) m =>
-              m = m2 ∧ pc'.toNat ≤ st3.1.2.2 + 1 ∧
-              (ok' = true → st3.1.1 = true ∧
-                pc'.toNat = posCount3 (st3.1.2.2 + 1) ∧
-                qv < h1.cur_vars.toNat ∧
+        fjoin_same (fun (ok', pc', ()) =>
+          pc'.toNat ≤ st3.1.2.2 + 1 ∧
+          (ok' = true → st3.1.1 = true ∧
+            pc'.toNat = posCount3 (st3.1.2.2 + 1) ∧
+            qv < h1.cur_vars.toNat ∧
+            (0 < (vs2.level[qv]?.getD 0#32).toNat →
+              (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)))
+        · ftactic => rename_i _J_ar3 hpc_le hstep
+          fsteps_nogrp
+          ftactic =>
+            have h64 : st3.1.2.2 + 1 < 2 ^ 64 := by have := st3.2; omega
+            have hnext : BitVec.ofNat 64 st3.1.2.2 + 1 = BitVec.ofNat 64 (st3.1.2.2 + 1) := by
+              apply BitVec.eq_of_toNat_eq
+              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+              have : (1 : BitVec 64).toNat = 1 := rfl
+              omega
+            have hpc_bv : BitVec.ofNat 64 pc'.toNat = pc' := BitVec.eq_of_toNat_eq (by simp)
+            rw [hnext, ← hpc_bv]
+            refine ih3 ⟨(ok', pc'.toNat, st3.1.2.2 + 1), hpc_le, hj_lt⟩
+              (by dsimp only; omega) fun hok => ?_
+            obtain ⟨hst3_ok, hpc_eq, hqv_lt, hws_lt⟩ := hstep hok
+            refine ⟨(hinv3 hst3_ok).1, hpc_eq, fun k hk => ?_⟩
+            dsimp only at hk
+            by_cases hk_eq : k = st3.1.2.2
+            · subst hk_eq; exact ⟨hqv_lt, hws_lt⟩
+            · exact (hinv3 hst3_ok).2.2 k (by omega)
+        · ftactic => rename_i _J_ar3 _hJ_ar3
+          fsteps_nogrp
+          · ftactic =>
+              have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
+              refine ⟨?_, fun h => by cases h⟩
+              simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
+              have := st3.2; omega
+          · ftactic =>
+              have hr0_lt := r0.isLt
+              have har_eq :
+                  (r0.toNat + 3 + st3.1.2.2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                    r0.toNat + 3 + st3.1.2.2 := by
+                have := st3.2; omega
+              have har_d := list_getElem_eq_getD_of_eq har_eq
+                (by omega : r0.toNat + 3 + st3.1.2.2 < vs2.arena.length) 0#32
+              have hqv_nat := bv32_ushr1_toNat (vs2.arena[r0.toNat + 3 + st3.1.2.2]?.getD 0#32)
+              rw [har_d, hqv_nat] at hc
+              rw [Nat.mod_eq_of_lt (by
+                have := (vs2.arena[r0.toNat + 3 + st3.1.2.2]?.getD 0#32).isLt; omega)] at hc
+              have hqv_lt : qv < h1.cur_vars.toNat := by dsimp only [qv]; omega
+              have hqv_arg :
+                  ((vs2.arena[(r0.toNat + 3 + st3.1.2.2) % 2 ^ 64 * (4 % 2 ^ 64) %
+                      2 ^ 64 / 4]'(by rw [har_eq]; omega)) >>> (1 : Nat)).toNat = qv := by
+                rw [har_d]; exact hqv_nat
+              have hlvl_d_arg := list_getElem_eq_getD_of_eq hqv_arg
+                (by omega : qv < vs2.level.length) 0#32
+              have hws_d_arg := list_getElem_eq_getD_of_eq hqv_arg
+                (by omega : qv < vs2.work_stk1.length) 0xFFFFFFFF#32
+            fjoin_same (fun (ok'1, pc'1, ()) =>
+              pc'1.toNat ≤ st3.1.2.2 + 1 ∧
+              (ok'1 = true → st3.1.1 = true ∧
+                pc'1.toNat = st3.1.2.1 +
+                  (if 0 < (vs2.level[qv]?.getD 0#32).toNat then 1 else 0) ∧
                 (0 < (vs2.level[qv]?.getD 0#32).toNat →
-                  (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat))) ?_ ?_
-          · rintro _ ⟨ok', pc', ⟨⟩⟩ m' ⟨hm', hpc_le, hstep⟩
-            subst m'
-            rw [Blocks.get_here]; dsimp only
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                have h64 : st3.1.2.2 + 1 < 2 ^ 64 := by have := st3.2; omega
-                have hnext : BitVec.ofNat 64 st3.1.2.2 + 1 =
-                    BitVec.ofNat 64 (st3.1.2.2 + 1) := by
-                  apply BitVec.eq_of_toNat_eq
-                  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                  have : (1 : BitVec 64).toNat = 1 := rfl
-                  omega
-                have hpc_bv : BitVec.ofNat 64 pc'.toNat = pc' :=
-                  BitVec.eq_of_toNat_eq (by simp)
-                rw [hnext, ← hpc_bv]
-                refine ih3 ⟨(ok', pc'.toNat, st3.1.2.2 + 1), hpc_le, hj_lt⟩ m2
-                  (by dsimp only; omega) ⟨rfl, fun hok => ?_⟩
-                obtain ⟨hst3_ok, hpc_eq, hqv_lt, hws_lt⟩ := hstep hok
-                refine ⟨(hinv3 hst3_ok).1, hpc_eq, fun k hk => ?_⟩
-                dsimp only at hk
-                by_cases hk_eq : k = st3.1.2.2
-                · subst hk_eq
-                  exact ⟨hqv_lt, hws_lt⟩
-                · exact (hinv3 hst3_ok).2.2 k (by omega)
-          · intro J_ar3 hJ_ar3
-            sym =>
+                  (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)))
+            · ftactic =>
+                rename_i _J_lvl hpc_le hlvl_ok
+                refine ⟨hpc_le, fun hok => ?_⟩
+                obtain ⟨hst3_ok, hpc_eq, hws_lt⟩ := hlvl_ok hok
+                obtain ⟨_, hpc_prev, _⟩ := hinv3 hst3_ok
+                refine ⟨hst3_ok, ?_, hqv_lt, hws_lt⟩
+                rw [hpc_eq, hpc_prev]
+                dsimp only [posCount3, qv]
+                rw [list_range_filter_succ]
+                by_cases hl : 0 < (vs2.level[qv]?.getD 0#32).toNat <;> simp [qv, hl]
+            · ftactic => rename_i _J_lvl _hJ_lvl
               fsteps_nogrp
               · ftactic =>
+                  rw [hlvl_d_arg] at hc
+                  have hlvl_gt : 0 < (vs2.level[qv]?.getD 0#32).toNat := hc
+                fjoin_same (fun (ok'2, ()) =>
+                  ok'2 = true → st3.1.1 = true ∧
+                    (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)
+                · ftactic => rename_i _J_ws hws_ok
+                  fsteps_nogrp
+                  ftactic =>
+                    have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
+                    have hpc_add : (BitVec.ofNat 64 st3.1.2.1 + 1).toNat = st3.1.2.1 + 1 := by
+                      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+                      have : (1 : BitVec 64).toNat = 1 := rfl
+                      omega
+                    refine ⟨by rw [hpc_add]; have := st3.2; omega, fun hok => ?_⟩
+                    obtain ⟨hst3_ok, hws_lt⟩ := hws_ok hok
+                    refine ⟨hst3_ok, ?_, fun _ => hws_lt⟩
+                    rw [hpc_add]
+                    split
+                    · rfl
+                    · next hneg => exact absurd hlvl_gt hneg
+                · ftactic => rename_i _J_ws _hJ_ws
+                  fsteps_nogrp
+                  · ftactic => intro h; cases h
+                  · ftactic =>
+                      rw [hws_d_arg] at hc
+                      rw [Nat.mod_eq_of_lt (by
+                        have := (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).isLt; omega)] at hc
+                      exact fun hok => ⟨hok, by dsimp only [qv] at hc ⊢; omega⟩
+              · ftactic =>
+                  rw [hlvl_d_arg] at hc
+                  have hlvl_zero : ¬ (0 < (vs2.level[qv]?.getD 0#32).toNat) := by
+                    dsimp only [qv] at hc ⊢; exact hc
                   have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
-                  refine ⟨rfl, ?_, fun h => by cases h⟩
-                  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
-                  have := st3.2; omega
-              · ftactic =>
-                  have hr0_lt := r0.isLt
-                  have har_eq :
-                      (r0.toNat + 3 + st3.1.2.2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                        r0.toNat + 3 + st3.1.2.2 := by
+                  refine ⟨?_, fun hok => ⟨hok, ?_, fun hpos => absurd hpos hlvl_zero⟩⟩
+                  · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
                     have := st3.2; omega
-                  have har_d := list_getElem_eq_getD_of_eq har_eq
-                    (by omega : r0.toNat + 3 + st3.1.2.2 < vs2.arena.length) 0#32
-                  have hqv_nat := bv32_ushr1_toNat (vs2.arena[r0.toNat + 3 + st3.1.2.2]?.getD 0#32)
-                  rw [har_d, hqv_nat] at hc
-                  rw [Nat.mod_eq_of_lt (by
-                    have := (vs2.arena[r0.toNat + 3 + st3.1.2.2]?.getD 0#32).isLt
-                    omega)] at hc
-                  have hqv_lt : qv < h1.cur_vars.toNat := by dsimp only [qv]; omega
-                  have hqv_arg :
-                      ((vs2.arena[(r0.toNat + 3 + st3.1.2.2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                          2 ^ 64 / 4]'(by
-                        rw [har_eq]; omega)) >>> (1 : Nat)).toNat = qv := by
-                    rw [har_d]; exact hqv_nat
-                  have hlvl_d_arg := list_getElem_eq_getD_of_eq hqv_arg
-                    (by omega : qv < vs2.level.length) 0#32
-                  have hws_d_arg := list_getElem_eq_getD_of_eq hqv_arg
-                    (by omega : qv < vs2.work_stk1.length) 0xFFFFFFFF#32
-                  let LvlOk3 : Tup Val [.bool, i64] → Mem 64 → Prop := fun (ok', pc', _) m =>
-                    m = m2 ∧ pc'.toNat ≤ st3.1.2.2 + 1 ∧
-                    (ok' = true → st3.1.1 = true ∧
-                      pc'.toNat = st3.1.2.1 +
-                        (if 0 < (vs2.level[qv]?.getD 0#32).toNat then 1 else 0) ∧
-                      (0 < (vs2.level[qv]?.getD 0#32).toNat →
-                        (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat))
-                  refine wp_join_group (ts := [.bool, i64]) LvlOk3 ?_ ?_
-                  · rintro _ ⟨ok', pc', ⟨⟩⟩ m' ⟨hm', hpc_le, hlvl_ok⟩
-                    subst m'
-                    rw [Blocks.get_here]; dsimp only
-                    refine hJ_ar3 (ok', pc', ()) m2 ⟨rfl, hpc_le, fun hok => ?_⟩
-                    obtain ⟨hst3_ok, hpc_eq, hws_lt⟩ := hlvl_ok hok
-                    obtain ⟨_, hpc_prev, _⟩ := hinv3 hst3_ok
-                    refine ⟨hst3_ok, ?_, hqv_lt, hws_lt⟩
-                    rw [hpc_eq, hpc_prev]
-                    dsimp only [posCount3, qv]
-                    rw [list_range_filter_succ]
-                    by_cases hl : 0 < (vs2.level[qv]?.getD 0#32).toNat <;>
-                      simp [qv, hl]
-                  · intro J_lvl hJ_lvl
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          rw [hlvl_d_arg] at hc
-                          have hlvl_gt : 0 < (vs2.level[qv]?.getD 0#32).toNat := hc
-                          refine wp_join_group (ts := [.bool])
-                            (fun (ok', _) m =>
-                              m = m2 ∧
-                              (ok' = true → st3.1.1 = true ∧
-                                (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)) ?_ ?_
-                          · rintro _ ⟨ok', ⟨⟩⟩ m' ⟨hm', hws_ok⟩
-                            subst m'
-                            rw [Blocks.get_here]; dsimp only
-                            have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
-                            have hpc_add :
-                                (BitVec.ofNat 64 st3.1.2.1 + 1).toNat = st3.1.2.1 + 1 := by
-                              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                              have : (1 : BitVec 64).toNat = 1 := rfl
-                              omega
-                            refine hJ_lvl (ok', BitVec.ofNat 64 st3.1.2.1 + 1, ()) m2
-                              ⟨rfl, by rw [hpc_add]; have := st3.2; omega, fun hok => ?_⟩
-                            obtain ⟨hst3_ok, hws_lt⟩ := hws_ok hok
-                            refine ⟨hst3_ok, ?_, fun _ => hws_lt⟩
-                            rw [hpc_add]
-                            split
-                            · rfl
-                            · next hneg => exact absurd hlvl_gt hneg
-                          · intro J_ws hJ_ws
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => exact ⟨rfl, fun h => by cases h⟩
-                              · ftactic =>
-                                  rw [hws_d_arg] at hc
-                                  rw [Nat.mod_eq_of_lt (by
-                                    have := (vs2.work_stk1[qv]?.getD 0xFFFFFFFF#32).isLt
-                                    omega)] at hc
-                                  exact ⟨rfl, fun hok => ⟨hok, by dsimp only [qv] at hc ⊢; omega⟩⟩
-                      · ftactic =>
-                          rw [hlvl_d_arg] at hc
-                          have hlvl_zero : ¬ (0 < (vs2.level[qv]?.getD 0#32).toNat) := by
-                            dsimp only [qv] at hc ⊢; exact hc
-                          have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
-                          refine ⟨rfl, ?_, fun hok => ⟨hok, ?_, fun hpos => absurd hpos hlvl_zero⟩⟩
-                          · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
-                            have := st3.2; omega
-                          · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
-                            split
-                            · next hpos => exact absurd hpos hlvl_zero
-                            · rfl
+                  · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpc64]
+                    split
+                    · next hpos => exact absurd hpos hlvl_zero
+                    · rfl
       · ftactic =>
           have hsz_eq : st3.1.2.2 = sz32.toNat := by
             have h64_j : st3.1.2.2 < 2 ^ 64 := by have := st3.2; omega
             have h32_sz : sz32.toNat < 2 ^ 64 := by have := sz32.isLt; omega
             rw [Nat.mod_eq_of_lt h64_j, Nat.mod_eq_of_lt h32_sz] at hc
             have := st3.2; omega
-          refine wp_join_group (ts := [.bool]) Qar ?_ ?_
-          · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-            rw [Blocks.get_here]; dsimp only
+        fjoin Qar
+        · ftactic =>
+            rename_i _J_pc xs m' hq
+            rcases xs with ⟨ok', ⟨⟩⟩
             exact hJ (ok', ()) m' hq
-          · intro J_pc hJ_pc
-            sym =>
-              fsteps_nogrp
-              · ftactic => exact hfail
-              · ftactic =>
-                  have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
-                  rw [Nat.mod_eq_of_lt hpc64] at hc
-                  by_cases hst3_ok : st3.1.1 = true
-                  · obtain ⟨hinit, hcnt, hrest⟩ := hinv3 hst3_ok
-                    rw [hst3_ok, ← hinit]
-                    refine hok_step fun _ => ?_
-                    refine ⟨fun j hj => hrest j (by rw [hsz_eq, hsz32_eq]; exact hj), ?_⟩
-                    have hge2 : 2 ≤ st3.1.2.1 := Nat.le_of_not_lt hc
-                    rw [hcnt] at hge2
-                    rw [← hsz32_eq, ← hsz_eq]
-                    exact hge2
-                  · simp only [Bool.not_eq_true] at hst3_ok
-                    rw [hst3_ok]
-                    exact hfail
+        · ftactic => rename_i _J_pc _hJ_pc
+          fsteps_nogrp
+          · ftactic => exact hfail
+          · ftactic =>
+              have hpc64 : st3.1.2.1 < 2 ^ 64 := by have := st3.2; omega
+              rw [Nat.mod_eq_of_lt hpc64] at hc
+              by_cases hst3_ok : st3.1.1 = true
+              · obtain ⟨hinit, hcnt, hrest⟩ := hinv3 hst3_ok
+                rw [hst3_ok, ← hinit]
+                refine hok_step fun _ => ?_
+                refine ⟨fun j hj => hrest j (by rw [hsz_eq, hsz32_eq]; exact hj), ?_⟩
+                have hge2 : 2 ≤ st3.1.2.1 := Nat.le_of_not_lt hc
+                rw [hcnt] at hge2
+                rw [← hsz32_eq, ← hsz_eq]
+                exact hge2
+              · simp only [Bool.not_eq_true] at hst3_ok
+                rw [hst3_ok]
+                exact hfail
 
 private theorem compact_pos_guard_rsn_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {h1 : FullHdr} {ncv : BitVec 64} {vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -693,93 +656,88 @@ private theorem compact_pos_guard_rsn_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (compactPosGuardRsnExpr h1.cur_vars ncv h1.level h1.work_stk1 h1.arena h1.arena_len
         r0 init_ok J) m2 := by
   unfold compactPosGuardRsnExpr
-  refine wp_join_group (ts := [.bool]) Qrsn ?_ ?_
-  · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-    rw [Blocks.get_here]; dsimp only
-    exact hJ (ok', ()) m' hq
-  · intro J_rsn1 hJ_rsn1
-    sym =>
+  sym =>
+    fjoin Qrsn
+    · ftactic =>
+        rename_i _J_rsn1 xs m' hq
+        rcases xs with ⟨ok', ⟨⟩⟩
+        exact hJ (ok', ()) m' hq
+    · ftactic => rename_i _J_rsn1 hJ_rsn1
       fsteps_nogrp
-      · ftactic =>
-          refine wp_join_group (ts := [.bool]) Qrsn ?_ ?_
-          · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-            rw [Blocks.get_here]; dsimp only
+      · fjoin Qrsn
+        · ftactic =>
+            rename_i _J_rsn2 xs m' hq
+            rcases xs with ⟨ok', ⟨⟩⟩
             exact hJ_rsn1 (ok', ()) m' hq
-          · intro J_rsn2 hJ_rsn2
-            sym =>
+        · ftactic => rename_i _J_rsn2 hJ_rsn2
+          fsteps_nogrp
+          · ftactic =>
+              have hmask : (2147483648 : BitVec 32) = 0x80000000#32 := rfl
+              have hz32 : (0 : BitVec 32) = 0#32 := rfl
+              have hr0_bin : (r0 &&& 0x80000000#32) ≠ 0#32 := by
+                simpa only [hmask, hz32] using hc
+              have hm_bin : (array (t := i32) h1.level vs2.level ⋆
+                  array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
+                  (array (t := i32) h1.arena vs2.arena ⋆ R)) m2 :=
+                sep_cast hm (by ac_rfl)
+              exact compact_pos_guard_bin_wp hmx_1 hcv1_le hlen_lvl hlen_ws1 hm_bin hfail
+                (fun h => hok_step fun hinit => Or.inr (Or.inl ⟨hr0_bin, h hinit⟩))
+                fun xs m' hq => hJ_rsn2 xs m' hq
+          · fjoin Qrsn
+            · ftactic =>
+                rename_i _J_ar1 xs m' hq
+                rcases xs with ⟨ok', ⟨⟩⟩
+                exact hJ_rsn2 (ok', ()) m' hq
+            · ftactic => rename_i _J_ar1 hJ_ar1
               fsteps_nogrp
+              · ftactic => exact hfail
               · ftactic =>
+                  rename_i _h_not_ff h_bin_z
                   have hmask : (2147483648 : BitVec 32) = 0x80000000#32 := rfl
                   have hz32 : (0 : BitVec 32) = 0#32 := rfl
-                  have hr0_bin : (r0 &&& 0x80000000#32) ≠ 0#32 := by
-                    simpa only [hmask, hz32] using hc
-                  have hm_bin : (array (t := i32) h1.level vs2.level ⋆
-                      array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
-                      (array (t := i32) h1.arena vs2.arena ⋆ R)) m2 :=
-                    sep_cast hm (by ac_rfl)
-                  exact compact_pos_guard_bin_wp hmx_1 hcv1_le hlen_lvl hlen_ws1 hm_bin hfail
-                    (fun h => hok_step fun hinit => Or.inr (Or.inl ⟨hr0_bin, h hinit⟩))
-                    fun xs m' hq => hJ_rsn2 xs m' hq
-              · ftactic =>
-                  refine wp_join_group (ts := [.bool]) Qrsn ?_ ?_
-                  · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-                    rw [Blocks.get_here]; dsimp only
-                    exact hJ_rsn2 (ok', ()) m' hq
-                  · intro J_ar1 hJ_ar1
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => exact hfail
-                      · ftactic =>
-                          rename_i _h_not_ff h_bin_z
-                          have hmask : (2147483648 : BitVec 32) = 0x80000000#32 := rfl
-                          have hz32 : (0 : BitVec 32) = 0#32 := rfl
-                          have hr0_lg : (r0 &&& 0x80000000#32) = 0#32 := by
-                            simpa only [hmask, hz32] using h_bin_z
-                          have hr0_lt := r0.isLt
-                          have h3_val : (BitVec.toNat (3 : BitVec 64)) = 3 := rfl
-                          rw [h3_val, Nat.mod_eq_of_lt (by omega)] at hc
-                          have hr0_3 : r0.toNat + 3 ≤ h1.arena_len.toNat := by omega
-                          refine wp_join_group (ts := [.bool]) Qrsn ?_ ?_
-                          · rintro _ ⟨ok', ⟨⟩⟩ m' hq
-                            rw [Blocks.get_here]; dsimp only
-                            exact hJ_ar1 (ok', ()) m' hq
-                          · intro J_ar2 hJ_ar2
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => exact hfail
-                              · ftactic =>
-                                  have har_idx2 :
-                                      (r0.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                        r0.toNat + 2 := by
-                                    omega
-                                  have har_d := list_getElem_eq_getD_of_eq har_idx2
-                                    (by omega : r0.toNat + 2 < vs2.arena.length) 0#32
-                                  rw [har_d] at hc
-                                  have har2_idx :
-                                      ((BitVec.setWidth 64 r0 + 2#64) * 4#64).toNat / 4 =
-                                        r0.toNat + 2 := by
-                                    simp only [BitVec.toNat_mul, BitVec.toNat_add,
-                                      BitVec.toNat_setWidth,
-                                      show (2#64 : BitVec 64).toNat = 2 from rfl,
-                                      show (4#64 : BitVec 64).toNat = 4 from rfl]
-                                    omega
-                                  have hsz_eq_arg := list_getElem_eq_getD_of_eq har2_idx
-                                    (by omega : r0.toNat + 2 < vs2.arena.length) 0#32
-                                  let sz32 := vs2.arena[r0.toNat + 2]?.getD 0#32
-                                  have hsz32_lt := sz32.isLt
-                                  have h3_val : (BitVec.toNat (3 : BitVec 64)) = 3 := rfl
-                                  rw [h3_val, Nat.mod_eq_of_lt
-                                    (by dsimp only [sz32] at hsz32_lt ⊢; omega)] at hc
-                                  have hsz_le : r0.toNat + 3 + sz32.toNat ≤ h1.arena_len.toNat := by
-                                    dsimp only [sz32]; omega
-                                  exact compact_pos_guard_loop3_wp hmx_1 hac_1 hcv1_le hal1_le
-                                    hlen_lvl hlen_ws1 hlen_ar hsz_eq_arg
-                                    (by rw [hsz_eq_arg]; exact hsz_le) hm hfail
-                                    (fun h => hok_step fun hinit =>
-                                      Or.inr (Or.inr ⟨hr0_lg, hr0_3, hsz_le, h hinit⟩))
-                                    fun xs m' hq => hJ_ar2 xs m' hq
-      · ftactic =>
-          exact hok_step fun _ => Or.inl hc
+                  have hr0_lg : (r0 &&& 0x80000000#32) = 0#32 := by
+                    simpa only [hmask, hz32] using h_bin_z
+                  have hr0_lt := r0.isLt
+                  have h3_val : (BitVec.toNat (3 : BitVec 64)) = 3 := rfl
+                  rw [h3_val, Nat.mod_eq_of_lt (by omega)] at hc
+                  have hr0_3 : r0.toNat + 3 ≤ h1.arena_len.toNat := by omega
+                fjoin Qrsn
+                · ftactic =>
+                    rename_i _J_ar2 xs m' hq
+                    rcases xs with ⟨ok', ⟨⟩⟩
+                    exact hJ_ar1 (ok', ()) m' hq
+                · ftactic => rename_i _J_ar2 hJ_ar2
+                  fsteps_nogrp
+                  · ftactic => exact hfail
+                  · ftactic =>
+                      have har_idx2 :
+                          (r0.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                            r0.toNat + 2 := by omega
+                      have har_d := list_getElem_eq_getD_of_eq har_idx2
+                        (by omega : r0.toNat + 2 < vs2.arena.length) 0#32
+                      rw [har_d] at hc
+                      have har2_idx :
+                          ((BitVec.setWidth 64 r0 + 2#64) * 4#64).toNat / 4 = r0.toNat + 2 := by
+                        simp only [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_setWidth,
+                          show (2#64 : BitVec 64).toNat = 2 from rfl,
+                          show (4#64 : BitVec 64).toNat = 4 from rfl]
+                        omega
+                      have hsz_eq_arg := list_getElem_eq_getD_of_eq har2_idx
+                        (by omega : r0.toNat + 2 < vs2.arena.length) 0#32
+                      let sz32 := vs2.arena[r0.toNat + 2]?.getD 0#32
+                      have hsz32_lt := sz32.isLt
+                      have h3_val : (BitVec.toNat (3 : BitVec 64)) = 3 := rfl
+                      rw [h3_val, Nat.mod_eq_of_lt
+                        (by dsimp only [sz32] at hsz32_lt ⊢; omega)] at hc
+                      have hsz_le : r0.toNat + 3 + sz32.toNat ≤ h1.arena_len.toNat := by
+                        dsimp only [sz32]; omega
+                      exact compact_pos_guard_loop3_wp hmx_1 hac_1 hcv1_le hal1_le
+                        hlen_lvl hlen_ws1 hlen_ar hsz_eq_arg
+                        (by rw [hsz_eq_arg]; exact hsz_le) hm hfail
+                        (fun h => hok_step fun hinit =>
+                          Or.inr (Or.inr ⟨hr0_lg, hr0_3, hsz_le, h hinit⟩))
+                        fun xs m' hq => hJ_ar2 xs m' hq
+      · ftactic => exact hok_step fun _ => Or.inl hc
 
 private theorem compact_pos_guard_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {h1 : FullHdr} {ncv : BitVec 64} {vs2 : ArrVals}
@@ -808,112 +766,100 @@ private theorem compact_pos_guard_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPos
   have hte1_le := hb1_c.dense.trail_end_le
   have hal1_le := hb1_c.dense.arena_len_le
   unfold dimacsBound at hmx_1 hac_1
-  let Inv2 : { st : Bool × Nat // st.2 ≤ h1.trail_end.toNat } → Mem 64 → Prop := fun st m =>
-    m = m2 ∧ (st.1.1 = true → init_ok = true ∧
-      ∀ i < st.1.2, PosTrailEntryOk h1 ncv vs2 i)
+  let Inv2 : { st : Bool × Nat // st.2 ≤ h1.trail_end.toNat } → Prop := fun st =>
+    st.1.1 = true → init_ok = true ∧ ∀ i < st.1.2, PosTrailEntryOk h1 ncv vs2 i
   unfold compactPosGuardLoop2Expr
-  refine wp_while_state (ts := [.bool, i64])
-    (fun st : { s : Bool × Nat // s.2 ≤ h1.trail_end.toNat } =>
-      (st.1.1, BitVec.ofNat 64 st.1.2, ()))
-    (fun st => h1.trail_end.toNat - st.1.2) Inv2 ?_ ?_
-  · intro J2 hJ2
-    exact hJ2 ⟨(init_ok, 0), Nat.zero_le _⟩ m2
-      ⟨rfl, fun hok => ⟨hok, fun _ h0 => absurd h0 (Nat.not_lt_zero _)⟩⟩
-  · intro J2 st2 mL2 ⟨hmL2, hinv2⟩ ih2
-    subst mL2
-    dsimp only
-    rw [Blocks.get_here]
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun st : { s : Bool × Nat // s.2 ≤ h1.trail_end.toNat } =>
+        (st.1.1, BitVec.ofNat 64 st.1.2, ()))
+      (μ := fun st => h1.trail_end.toNat - st.1.2)
+      (inv := Inv2)
+    · ftactic =>
+        rename_i _J2 hJ2
+        exact hJ2 ⟨(init_ok, 0), Nat.zero_le _⟩
+          (fun hok => ⟨hok, fun _ h0 => absurd h0 (Nat.not_lt_zero _)⟩)
+    · ftactic => rename_i _J2 st2 hinv2 ih2
       fsteps_nogrp
       · ftactic =>
           have hti_lt : st2.1.2 < h1.trail_end.toNat := by
             have h64 : st2.1.2 < 2 ^ 64 := by have := st2.2; omega
-            rw [Nat.mod_eq_of_lt h64] at hc
-            exact hc
+            rw [Nat.mod_eq_of_lt h64] at hc; exact hc
           have htr_mul4 : ((BitVec.ofNat 64 st2.1.2) * 4#64).toNat / 4 = st2.1.2 :=
             bv64_mul4_div4_of_lt (by have := st2.2; omega)
-          refine wp_join_group (ts := [.bool])
-            (fun (ok', _) m' => Inv2 ⟨(ok', st2.1.2 + 1), by omega⟩ m') ?_ ?_
-          · rintro _ ⟨ok', ⟨⟩⟩ m' hinv2'
-            rw [Blocks.get_here]; dsimp only
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                have h64 : st2.1.2 + 1 < 2 ^ 64 := by have := st2.2; omega
-                have hnext : BitVec.ofNat 64 st2.1.2 + 1 =
-                    BitVec.ofNat 64 (st2.1.2 + 1) := by
-                  apply BitVec.eq_of_toNat_eq
-                  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                  have : (1 : BitVec 64).toNat = 1 := rfl
-                  omega
-                simpa only [hnext] using ih2 ⟨(ok', st2.1.2 + 1), by omega⟩ m'
-                  (by dsimp only; omega) hinv2'
-          · intro J_tr hJ_tr
-            sym =>
-              fsteps_nogrp
-              · ftactic => exact ⟨rfl, fun h => by cases h⟩
-              · ftactic => exact ⟨rfl, fun h => by cases h⟩
-              · ftactic => exact ⟨rfl, fun h => by cases h⟩
-              · ftactic =>
-                  rename_i hv_not_ge hlvl_ne
-                  have hidx_tr :
-                      (st2.1.2 % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4) = st2.1.2 := by
-                    simpa only [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                      show (4#64 : BitVec 64).toNat = 4 from rfl] using htr_mul4
-                  simp only [hidx_tr] at hv_not_ge hlvl_ne hc
-                  have htrl_eq := list_getElem_eq_getD (by omega : st2.1.2 < vs2.trail.length) 0#32
-                  have hv_nat := bv32_ushr1_toNat (vs2.trail[st2.1.2]?.getD 0#32)
-                  simp only [htrl_eq, hv_nat] at hv_not_ge hlvl_ne hc
-                  rw [Nat.mod_eq_of_lt (by
-                    have := (vs2.trail[st2.1.2]?.getD 0#32).isLt; omega)] at hv_not_ge
-                  have hv_lt : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < h1.cur_vars.toNat := by
-                    omega
-                  have hlvl_d := list_getElem_eq_getD
-                    (by omega : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < vs2.level.length) 0#32
-                  have hlvl_pos : 0 <
-                      (vs2.level[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
-                    rw [hlvl_d] at hlvl_ne
-                    exact Nat.zero_lt_of_ne_zero fun hz => hlvl_ne (BitVec.eq_of_toNat_eq hz)
-                  have hws_d := list_getElem_eq_getD
-                    (by omega : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < vs2.work_stk1.length)
-                    0xFFFFFFFF#32
-                  have hmap_lt :
-                      (vs2.work_stk1[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]?.getD
-                        0xFFFFFFFF#32).toNat < ncv.toNat := by
-                    rw [Nat.mod_eq_of_lt (by
-                      have := (vs2.work_stk1[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]).isLt
-                      omega)] at hc
-                    rw [← hws_d]
-                    omega
-                  let v := (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2
-                  have hrsn_d := list_getElem_eq_getD
-                    (by omega : v < vs2.reason.length) 0xFFFFFFFF#32
-                  let r0 := vs2.reason[v]?.getD 0xFFFFFFFF#32
-                  have hm_rsn : (array (t := i32) h1.level vs2.level ⋆
-                      array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
-                      array (t := i32) h1.arena vs2.arena ⋆
-                      (array (t := i32) h1.reason vs2.reason ⋆
-                       array (t := i32) h1.trail vs2.trail ⋆ R)) m2 :=
-                    sep_cast hm (by ac_rfl)
-                  have hrsn_arg := list_getElem_eq_getD_of_eq
-                    (show ((vs2.trail[(BitVec.ofNat 64 st2.1.2 * 4#64).toNat / 4]'(by
-                        rw [htr_mul4]; omega)) >>> (1 : Nat)).toNat = v by
-                      have h2 := list_getElem_eq_getD_of_eq htr_mul4
-                        (by omega : st2.1.2 < vs2.trail.length) 0#32
-                      simp only [h2]; exact bv32_ushr1_toNat _)
-                    (by omega : v < vs2.reason.length) 0xFFFFFFFF#32
-                  rw [hrsn_arg]
-                  exact compact_pos_guard_rsn_wp hmx_1 hac_1 hcv1_le hal1_le
-                    hlen_lvl hlen_ws1 hlen_ar hm_rsn ⟨rfl, fun h => by cases h⟩
-                    (fun hrsn_ok => ⟨rfl, fun hok => by
-                      have hst2_ok : st2.1.1 = true := hok
-                      refine ⟨(hinv2 hst2_ok).1, fun k hk => ?_⟩
-                      dsimp only at hk
-                      by_cases hk_eq : k = st2.1.2
-                      · subst hk_eq
-                        exact ⟨hv_lt, hlvl_pos, hmap_lt, hrsn_ok hst2_ok⟩
-                      · exact (hinv2 hst2_ok).2 k (by omega)⟩)
-                    fun xs m' h => hJ_tr xs m' h
+        fjoin_same (fun (ok', ()) => Inv2 ⟨(ok', st2.1.2 + 1), by omega⟩)
+        · ftactic => rename_i _J_tr hinv2'
+          fsteps_nogrp
+          ftactic =>
+            have h64 : st2.1.2 + 1 < 2 ^ 64 := by have := st2.2; omega
+            have hnext : BitVec.ofNat 64 st2.1.2 + 1 = BitVec.ofNat 64 (st2.1.2 + 1) := by
+              apply BitVec.eq_of_toNat_eq
+              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+              have : (1 : BitVec 64).toNat = 1 := rfl
+              omega
+            simpa only [hnext] using ih2 ⟨(ok', st2.1.2 + 1), by omega⟩
+              (by dsimp only; omega) hinv2'
+        · ftactic => rename_i _J_tr hJ_tr
+          fsteps_nogrp
+          · ftactic => intro h; cases h
+          · ftactic => intro h; cases h
+          · ftactic => intro h; cases h
+          · ftactic =>
+              rename_i hv_not_ge hlvl_ne
+              have hidx_tr : (st2.1.2 % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4) = st2.1.2 := by
+                simpa only [BitVec.toNat_mul, BitVec.toNat_ofNat,
+                  show (4#64 : BitVec 64).toNat = 4 from rfl] using htr_mul4
+              simp only [hidx_tr] at hv_not_ge hlvl_ne hc
+              have htrl_eq := list_getElem_eq_getD (by omega : st2.1.2 < vs2.trail.length) 0#32
+              have hv_nat := bv32_ushr1_toNat (vs2.trail[st2.1.2]?.getD 0#32)
+              simp only [htrl_eq, hv_nat] at hv_not_ge hlvl_ne hc
+              rw [Nat.mod_eq_of_lt (by
+                have := (vs2.trail[st2.1.2]?.getD 0#32).isLt; omega)] at hv_not_ge
+              have hv_lt : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < h1.cur_vars.toNat := by
+                omega
+              have hlvl_d := list_getElem_eq_getD
+                (by omega : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < vs2.level.length) 0#32
+              have hlvl_pos : 0 <
+                  (vs2.level[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
+                rw [hlvl_d] at hlvl_ne
+                exact Nat.zero_lt_of_ne_zero fun hz => hlvl_ne (BitVec.eq_of_toNat_eq hz)
+              have hws_d := list_getElem_eq_getD
+                (by omega : (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2 < vs2.work_stk1.length)
+                0xFFFFFFFF#32
+              have hmap_lt :
+                  (vs2.work_stk1[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]?.getD
+                    0xFFFFFFFF#32).toNat < ncv.toNat := by
+                rw [Nat.mod_eq_of_lt (by
+                  have := (vs2.work_stk1[(vs2.trail[st2.1.2]?.getD 0#32).toNat / 2]).isLt
+                  omega)] at hc
+                rw [← hws_d]; omega
+              let v := (vs2.trail[st2.1.2]?.getD 0#32).toNat / 2
+              have hm_rsn : (array (t := i32) h1.level vs2.level ⋆
+                  array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
+                  array (t := i32) h1.arena vs2.arena ⋆
+                  (array (t := i32) h1.reason vs2.reason ⋆
+                   array (t := i32) h1.trail vs2.trail ⋆ R)) m2 :=
+                sep_cast hm (by ac_rfl)
+              have hrsn_arg := list_getElem_eq_getD_of_eq
+                (show ((vs2.trail[(BitVec.ofNat 64 st2.1.2 * 4#64).toNat / 4]'(by
+                    rw [htr_mul4]; omega)) >>> (1 : Nat)).toNat = v by
+                  have h2 := list_getElem_eq_getD_of_eq htr_mul4
+                    (by omega : st2.1.2 < vs2.trail.length) 0#32
+                  simp only [h2]; exact bv32_ushr1_toNat _)
+                (by omega : v < vs2.reason.length) 0xFFFFFFFF#32
+              rw [hrsn_arg]
+              exact compact_pos_guard_rsn_wp
+                (Qrsn := fun (ok', _) m' => m' = m2 ∧ Inv2 ⟨(ok', st2.1.2 + 1), by omega⟩)
+                hmx_1 hac_1 hcv1_le hal1_le hlen_lvl hlen_ws1 hlen_ar hm_rsn
+                ⟨rfl, fun h => by cases h⟩
+                (fun hrsn_ok => ⟨rfl, fun hok => by
+                  have hst2_ok : st2.1.1 = true := hok
+                  refine ⟨(hinv2 hst2_ok).1, fun k hk => ?_⟩
+                  dsimp only at hk
+                  by_cases hk_eq : k = st2.1.2
+                  · subst hk_eq; exact ⟨hv_lt, hlvl_pos, hmap_lt, hrsn_ok hst2_ok⟩
+                  · exact (hinv2 hst2_ok).2 k (by omega)⟩)
+                fun xs _ ⟨hm', h⟩ => hm' ▸ hJ_tr xs h
       · ftactic =>
           rename_i hc_tr_exit
           have hst2_eq : st2.1.2 = h1.trail_end.toNat := by
@@ -948,123 +894,106 @@ public theorem compact_pos_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hlen_fd : vs2.frame_dec.length = h1.max_vars.toNat + 1 := hlen2 .frame_dec (by decide)
   have hlen_ws1 : vs2.work_stk1.length = 2 * h1.max_vars.toNat := hlen2 .work_stk1 (by decide)
   have hlen_ar : vs2.arena.length = h1.arena_cap.toNat := hlen2 .arena (by decide)
+  let subPG : List ArrayFieldTag := [.level, .reason, .trail, .frame_dec, .work_stk1, .arena]
+  have hsubPG : subPG ⊆ compactArrs := by decide
+  rw [ArrSet.carve subPG hsubPG compactArrs_nodup (by decide)] at hm2
+  simp only [subPG, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm2
+  replace hm2 : (Eq (h1.At hp) ⋆ array (t := i32) h1.frame_dec vs2.frame_dec ⋆
+      array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
+      (array (t := i32) h1.level vs2.level ⋆ array (t := i32) h1.reason vs2.reason ⋆
+        array (t := i32) h1.trail vs2.trail ⋆ array (t := i32) h1.arena vs2.arena ⋆
+        ArrSet h1 (compactArrs.filter (· ∉ subPG)) vs2 ⋆ F hp h1 ⋆
+        array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h1 ⋆ R)) m2 :=
+    sep_cast hm2 (by ac_rfl)
+  let Inv1 : { st : Bool × Nat // 1 ≤ st.2 ∧ st.2 ≤ h1.cur_level.toNat + 1 } → Prop := fun st =>
+    st.1.1 = true → ∀ L, 1 ≤ L → L < st.1.2 →
+      let dv := (vs2.frame_dec[L]?.getD 0#32).toNat / 2
+      dv < h1.cur_vars.toNat ∧ (vs2.work_stk1[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat
   unfold compactPosGuardExpr
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        let subPG : List ArrayFieldTag :=
-          [.level, .reason, .trail, .frame_dec, .work_stk1, .arena]
-        have hsubPG : subPG ⊆ compactArrs := by decide
-        rw [ArrSet.carve subPG hsubPG compactArrs_nodup (by decide)] at hm2
-        simp only [subPG, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm2
-        replace hm2 : (Eq (h1.At hp) ⋆ array (t := i32) h1.frame_dec vs2.frame_dec ⋆
-            array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
-            (array (t := i32) h1.level vs2.level ⋆ array (t := i32) h1.reason vs2.reason ⋆
-              array (t := i32) h1.trail vs2.trail ⋆ array (t := i32) h1.arena vs2.arena ⋆
-              ArrSet h1 (compactArrs.filter (· ∉ subPG)) vs2 ⋆ F hp h1 ⋆
-              array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h1 ⋆ R)) m2 :=
-          sep_cast hm2 (by ac_rfl)
-        let Inv1 : { st : Bool × Nat // 1 ≤ st.2 ∧ st.2 ≤ h1.cur_level.toNat + 1 } →
-            Mem 64 → Prop := fun st m =>
-          m = m2 ∧ (st.1.1 = true → ∀ L, 1 ≤ L → L < st.1.2 →
-            let dv := (vs2.frame_dec[L]?.getD 0#32).toNat / 2
-            dv < h1.cur_vars.toNat ∧ (vs2.work_stk1[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)
-        refine wp_while_state (ts := [.bool, i64])
-          (fun st : { s : Bool × Nat // 1 ≤ s.2 ∧ s.2 ≤ h1.cur_level.toNat + 1 } =>
-            (st.1.1, BitVec.ofNat 64 st.1.2, ()))
-          (fun st => h1.cur_level.toNat + 1 - st.1.2) Inv1 ?_ ?_
-        · intro J1 hJ1
-          exact hJ1 ⟨(true, 1), by omega, by omega⟩ m2
-            ⟨rfl, fun _ _ h1L hL1 => False.elim (by dsimp only at hL1; omega)⟩
-        · intro J1 st1 mL ⟨hmL, hinv1⟩ ih1
-          subst mL
-          dsimp only
-          rw [Blocks.get_here]
-          sym =>
+    · fwhile
+        (proj := fun st : { s : Bool × Nat // 1 ≤ s.2 ∧ s.2 ≤ h1.cur_level.toNat + 1 } =>
+          (st.1.1, BitVec.ofNat 64 st.1.2, ()))
+        (μ := fun st => h1.cur_level.toNat + 1 - st.1.2)
+        (inv := Inv1)
+      · ftactic =>
+          rename_i _J1 hJ1
+          exact hJ1 ⟨(true, 1), by omega, by omega⟩
+            (fun _ _ _ hL1 => False.elim (by dsimp only at hL1; omega))
+      · ftactic => rename_i _J1 st1 hinv1 ih1
+        fsteps_nogrp
+        · ftactic =>
+            have hli_le : st1.1.2 ≤ h1.cur_level.toNat := by
+              have h64 : st1.1.2 < 2 ^ 64 := by have := st1.2; omega
+              rw [Nat.mod_eq_of_lt h64] at hc; exact hc
+            have hli_mul4 : ((BitVec.ofNat 64 st1.1.2) * 4#64).toNat / 4 = st1.1.2 :=
+              bv64_mul4_div4_of_lt (by have := st1.2; omega)
+          fjoin_same (fun (ok', ()) => Inv1 ⟨(ok', st1.1.2 + 1), by omega, by omega⟩)
+          · ftactic => rename_i _J_fd hinv1'
             fsteps_nogrp
+            ftactic =>
+              have h64 : st1.1.2 + 1 < 2 ^ 64 := by have := st1.2; omega
+              have hnext : BitVec.ofNat 64 st1.1.2 + 1 = BitVec.ofNat 64 (st1.1.2 + 1) := by
+                apply BitVec.eq_of_toNat_eq
+                simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+                have : (1 : BitVec 64).toNat = 1 := rfl
+                omega
+              simpa only [hnext] using ih1 ⟨(ok', st1.1.2 + 1), by omega, by omega⟩
+                (by dsimp only; omega) hinv1'
+          · ftactic => rename_i _J_fd _hJ_fd
+            fsteps_nogrp
+            · ftactic => intro h; cases h
+            · ftactic => intro h; cases h
             · ftactic =>
-                have hli_le : st1.1.2 ≤ h1.cur_level.toNat := by
-                  have h64 : st1.1.2 < 2 ^ 64 := by have := st1.2; omega
-                  rw [Nat.mod_eq_of_lt h64] at hc
-                  exact hc
-                have hli_mul4 : ((BitVec.ofNat 64 st1.1.2) * 4#64).toNat / 4 = st1.1.2 :=
-                  bv64_mul4_div4_of_lt (by have := st1.2; omega)
-                refine wp_join_group (ts := [.bool])
-                  (fun (ok', _) m' =>
-                    Inv1 ⟨(ok', st1.1.2 + 1), by omega, by omega⟩ m') ?_ ?_
-                · rintro _ ⟨ok', ⟨⟩⟩ m' hinv1'
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      have h64 : st1.1.2 + 1 < 2 ^ 64 := by have := st1.2; omega
-                      have hnext : BitVec.ofNat 64 st1.1.2 + 1 =
-                          BitVec.ofNat 64 (st1.1.2 + 1) := by
-                        apply BitVec.eq_of_toNat_eq
-                        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                        have : (1 : BitVec 64).toNat = 1 := rfl
-                        omega
-                      simpa only [hnext] using ih1 ⟨(ok', st1.1.2 + 1), by omega, by omega⟩ m'
-                        (by dsimp only; omega) hinv1'
-                · intro J_fd hJ_fd
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨rfl, fun h => by cases h⟩
-                    · ftactic => exact ⟨rfl, fun h => by cases h⟩
-                    · ftactic =>
-                        rename_i hdv_lt
-                        refine ⟨rfl, fun hok L h1L hL_lt => ?_⟩
-                        by_cases hL : L = st1.1.2
-                        · rw [hL]
-                          have hidx_eq :
-                              (st1.1.2 % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4) =
-                                st1.1.2 := by
-                            simpa only [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                              show (4#64 : BitVec 64).toNat = 4 from rfl] using hli_mul4
-                          simp only [hidx_eq] at hdv_lt hc
-                          have hfd_L := list_getElem_eq_getD
-                            (by omega : st1.1.2 < vs2.frame_dec.length) 0#32
-                          have hdv_nat := bv32_ushr1_toNat (vs2.frame_dec[st1.1.2]?.getD 0#32)
-                          simp only [hfd_L, hdv_nat] at hdv_lt hc
-                          rw [Nat.mod_eq_of_lt (by
-                            have := (vs2.frame_dec[st1.1.2]?.getD 0#32).isLt; omega)] at hdv_lt
-                          have hlt_cv : (vs2.frame_dec[st1.1.2]?.getD 0#32).toNat / 2 <
-                              h1.cur_vars.toNat := by
-                            omega
-                          rw [Nat.mod_eq_of_lt (by
-                            have := (vs2.work_stk1[(vs2.frame_dec[st1.1.2]?.getD 0#32).toNat /
-                              2]).isLt
-                            omega)] at hc
-                          have hd_eq := list_getElem_eq_getD
-                            (by omega : (vs2.frame_dec[st1.1.2]?.getD 0#32).toNat / 2 <
-                              vs2.work_stk1.length) 0xFFFFFFFF#32
-                          exact ⟨hlt_cv, by rw [← hd_eq]; omega⟩
-                        · dsimp only at hL_lt
-                          exact hinv1 hok L h1L (by omega)
-            · ftactic =>
-                have hst1_eq : st1.1.2 = h1.cur_level.toNat + 1 := by
-                  have h64 : st1.1.2 < 2 ^ 64 := by have := st1.2; omega
-                  rw [Nat.mod_eq_of_lt h64] at hc
-                  have := st1.2; omega
-                have hfdec_all : st1.1.1 = true →
-                    ∀ L, 1 ≤ L → L ≤ h1.cur_level.toNat →
-                      let dv := (vs2.frame_dec[L]?.getD 0#32).toNat / 2
-                      dv < h1.cur_vars.toNat ∧
-                      (vs2.work_stk1[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat :=
-                  fun hok L h1L hL_le => hinv1 hok L h1L (by omega)
-                have hm2_l2 : (array (t := i32) h1.level vs2.level ⋆
-                    array (t := i32) h1.reason vs2.reason ⋆
-                    array (t := i32) h1.trail vs2.trail ⋆
-                    array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
-                    array (t := i32) h1.arena vs2.arena ⋆
-                    (Eq (h1.At hp) ⋆ array (t := i32) h1.frame_dec vs2.frame_dec ⋆
-                      ArrSet h1 (compactArrs.filter (· ∉ subPG)) vs2 ⋆ F hp h1 ⋆
-                      array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h1 ⋆ R)) m2 :=
-                  sep_cast hm2 (by ac_rfl)
-                exact compact_pos_guard_loop2_wp hb1_c hlen_lvl hlen_rsn hlen_trl hlen_ws1 hlen_ar
-                  hm2_l2 hfdec_all hJs hret1
-    · ftactic =>
-        exact ⟨rfl, fun h => False.elim (hc h)⟩
+                rename_i hdv_lt
+                intro hok L h1L hL_lt
+                by_cases hL : L = st1.1.2
+                · rw [hL]
+                  have hidx_eq : (st1.1.2 % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4) = st1.1.2 := by
+                    simpa only [BitVec.toNat_mul, BitVec.toNat_ofNat,
+                      show (4#64 : BitVec 64).toNat = 4 from rfl] using hli_mul4
+                  simp only [hidx_eq] at hdv_lt hc
+                  have hfd_L := list_getElem_eq_getD
+                    (by omega : st1.1.2 < vs2.frame_dec.length) 0#32
+                  have hdv_nat := bv32_ushr1_toNat (vs2.frame_dec[st1.1.2]?.getD 0#32)
+                  simp only [hfd_L, hdv_nat] at hdv_lt hc
+                  rw [Nat.mod_eq_of_lt (by
+                    have := (vs2.frame_dec[st1.1.2]?.getD 0#32).isLt; omega)] at hdv_lt
+                  have hlt_cv : (vs2.frame_dec[st1.1.2]?.getD 0#32).toNat / 2 <
+                      h1.cur_vars.toNat := by omega
+                  rw [Nat.mod_eq_of_lt (by
+                    have := (vs2.work_stk1[(vs2.frame_dec[st1.1.2]?.getD 0#32).toNat / 2]).isLt
+                    omega)] at hc
+                  have hd_eq := list_getElem_eq_getD
+                    (by omega : (vs2.frame_dec[st1.1.2]?.getD 0#32).toNat / 2 <
+                      vs2.work_stk1.length) 0xFFFFFFFF#32
+                  exact ⟨hlt_cv, by rw [← hd_eq]; omega⟩
+                · dsimp only at hL_lt
+                  exact hinv1 hok L h1L (by omega)
+        · ftactic =>
+            have hst1_eq : st1.1.2 = h1.cur_level.toNat + 1 := by
+              have h64 : st1.1.2 < 2 ^ 64 := by have := st1.2; omega
+              rw [Nat.mod_eq_of_lt h64] at hc
+              have := st1.2; omega
+            have hfdec_all : st1.1.1 = true →
+                ∀ L, 1 ≤ L → L ≤ h1.cur_level.toNat →
+                  let dv := (vs2.frame_dec[L]?.getD 0#32).toNat / 2
+                  dv < h1.cur_vars.toNat ∧
+                  (vs2.work_stk1[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat :=
+              fun hok L h1L hL_le => hinv1 hok L h1L (by omega)
+            have hm2_l2 : (array (t := i32) h1.level vs2.level ⋆
+                array (t := i32) h1.reason vs2.reason ⋆
+                array (t := i32) h1.trail vs2.trail ⋆
+                array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
+                array (t := i32) h1.arena vs2.arena ⋆
+                (Eq (h1.At hp) ⋆ array (t := i32) h1.frame_dec vs2.frame_dec ⋆
+                  ArrSet h1 (compactArrs.filter (· ∉ subPG)) vs2 ⋆ F hp h1 ⋆
+                  array64 (hp - 2304#64) ext1 ⋆ swpSchedRegion h1 ⋆ R)) m2 :=
+              sep_cast hm2 (by ac_rfl)
+            exact compact_pos_guard_loop2_wp hb1_c hlen_lvl hlen_rsn hlen_trl hlen_ws1 hlen_ar
+              hm2_l2 hfdec_all hJs hret1
+    · ftactic => exact ⟨rfl, fun h => False.elim (hc h)⟩
 
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

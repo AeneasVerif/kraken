@@ -1,5 +1,6 @@
 module
 
+public import Kraken.LayoutSpec
 public import Kraken.X64.OmniSemantics
 public import Kraken.X64.WP
 public import Kraken.X64.Sep
@@ -22,6 +23,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
+
+/-- Program-independent x64 layout specification. -/
+abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
 
 /-- 64-bit x64 directive wrapper. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)
@@ -226,12 +230,76 @@ end Program
 /-! ## 5. `[t_step_simp]` and `grind` rules -/
 
 attribute [t_step_simp] Directive.interp Instr.interp Operation.interp Operand.interp
-  RegOrMem.interp RelRegOrMem.interp ConstExpr.interp ShiftCountExpr.interp
+  RegOrMem.interp RelRegOrMem.interp ConstExpr.interp! ShiftCountExpr.interp
   ShiftCountExpr.interpMasked Effects.All MachineData.set MachineData.setReg
   Reg64s.get_low32 Reg64s.set_low32
 
 attribute [grind =] Reg64s.get64_set64 Reg64s.get64_set64_same Reg64s.get64_set64_of_ne
-  Reg64s.get_low32 Reg64s.set_low32 Reg64s.set64_set64_same
+  Reg64s.get_low64 Reg64s.set_low64 Reg64s.get_low32 Reg64s.set_low32
+  Reg64s.set64_set64_same Reg64s.set64_set64_comm Reg64s.set64_get64_self
+
+@[grind hom]
+theorem take_eq_setWidth {m n : Nat} (v : BitVec m) : BitVec.take v n = v.setWidth n := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, hi]
+
+theorem getLsbD_take {w : Nat} (x : BitVec w) (n i : Nat) :
+    (x.take n).getLsbD i = (decide (i < n) && x.getLsbD i) := by
+  rw [take_eq_setWidth, BitVec.getLsbD_setWidth]
+
+theorem getLsbD_drop {w : Nat} (x : BitVec w) (n i : Nat) :
+    (x.drop n).getLsbD i = (decide (i < w - n) && x.getLsbD (n + i)) := by
+  simp [BitVec.drop, BitVec.getLsbD_extractLsb']
+
+theorem getLsbD_replaceLow {w n : Nat} (old : BitVec w) (v : BitVec n) (i : Nat) :
+    (old.replaceLow v).getLsbD i =
+      (decide (i < w) && if i < n then v.getLsbD i else old.getLsbD i) := by
+  simp only [BitVec.replaceLow, BitVec.getLsbD_setWidth]
+  rw [show (old.drop n).append v = (old.drop n) ++ v from rfl, BitVec.getLsbD_append, getLsbD_drop]
+  by_cases hw : i < w
+  · by_cases hn : i < n
+    · simp [hw, hn]
+    · have hsub : i - n < w - n := by omega
+      have hadd : n + (i - n) = i := by omega
+      simp [hw, hn, hsub, hadd]
+  · simp [hw]
+
+@[grind =]
+theorem setWidth_replaceLow {w n : Nat} (hn : n ≤ w) (old : BitVec w) (new : BitVec n) :
+    (old.replaceLow new).setWidth n = new := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hw : i < w := Nat.lt_of_lt_of_le hi hn
+  rw [BitVec.getLsbD_setWidth, getLsbD_replaceLow]
+  simp [hi, hw]
+
+@[grind =]
+theorem Reg64s.get64_set_low32 (regs : Reg64s) (r r' : Reg64) (v : BitVec 32) :
+    (regs.set (d r) v).get64 r' = if r = r' then v.setWidth 64 else regs.get64 r' := by
+  rw [Reg64s.set_low32, BitVec.zeroExtend_eq_setWidth, Reg64s.get64_set64]
+
+@[simp, grind =] theorem MachineData.dmem_setReg (s : MachineData) {w : Width}
+    (r : Reg w) (v : w.type) : (s.setReg r v).dmem = s.dmem := rfl
+@[simp, grind =] theorem MachineData.status_setReg (s : MachineData) {w : Width}
+    (r : Reg w) (v : w.type) : (s.setReg r v).status = s.status := rfl
+@[simp, grind =] theorem MachineData.zmms_setReg (s : MachineData) {w : Width}
+    (r : Reg w) (v : w.type) : (s.setReg r v).zmms = s.zmms := rfl
+@[simp, grind =] theorem MachineData.regs_setReg (s : MachineData) {w : Width}
+    (r : Reg w) (v : w.type) : (s.setReg r v).regs = s.regs.set r v := rfl
+@[simp, grind =] theorem MachineData.dmem_setAvxReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxReg r v).dmem = s.dmem := rfl
+@[simp, grind =] theorem MachineData.status_setAvxReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxReg r v).status = s.status := rfl
+@[simp, grind =] theorem MachineData.regs_setAvxReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxReg r v).regs = s.regs := rfl
+@[simp, grind =] theorem MachineData.zmms_setAvxReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxReg r v).zmms = s.zmms.set r v := rfl
+@[simp, grind =] theorem MachineData.dmem_setAvxLegacyReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxLegacyReg r v).dmem = s.dmem := rfl
+@[simp, grind =] theorem MachineData.status_setAvxLegacyReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxLegacyReg r v).status = s.status := rfl
+@[simp, grind =] theorem MachineData.regs_setAvxLegacyReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxLegacyReg r v).regs = s.regs := rfl
+@[simp, grind =] theorem MachineData.zmms_setAvxLegacyReg (s : MachineData) {w : AvxWidth}
+    (r : AvxReg w) (v : w.type) : (s.setAvxLegacyReg r v).zmms = s.zmms.setLegacy r v := rfl
 
 @[t_step_simp, grind =]
 theorem get_q (regs : Reg64s) (r : Reg64) : regs.get (q r) = regs.get64 r :=
@@ -243,34 +311,26 @@ theorem set_q (regs : Reg64s) (r : Reg64) (v : BitVec 64) : regs.set (q r) v = r
 
 @[t_step_simp, grind =]
 theorem get_b8 (regs : Reg64s) (r : Reg64) : regs.get (b8 r) = (regs.get64 r).setWidth 8 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp [Reg64s.get, BitVec.take, BitVec.drop, Reg.base, Reg.offset, hi]
+  simp [Reg64s.get, take_eq_setWidth, BitVec.drop, Reg.base, Reg.offset]
 
 @[t_step_simp, grind =]
 theorem get_h16 (regs : Reg64s) (r : Reg64) : regs.get (h16 r) = (regs.get64 r).setWidth 16 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp [Reg64s.get, BitVec.take, BitVec.drop, Reg.base, Reg.offset, hi]
+  simp [Reg64s.get, take_eq_setWidth, BitVec.drop, Reg.base, Reg.offset]
 
 @[t_step_simp]
 theorem atReg_interp [Labels] (regs : Reg64s) (r : Reg64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atReg r) regs p).zeroExtend 64 = regs.get64 r := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp [AddrExpr.interp, ConstExpr.interp, BitVec.toAddressSize, BitVec.signed,
-    BitVec.ofInt_toInt, BitVec.take, hi]
+  simp [AddrExpr.interp, ConstExpr.interp!, BitVec.toAddressSize, BitVec.signed,
+    BitVec.ofInt_toInt, take_eq_setWidth]
 
 theorem atSIB_interp [Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrScale)
     (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atSIB rb ri sc off) regs p).zeroExtend 64 =
       regs.get64 rb + (regs.get64 ri <<< sc.shift) + off.toBitVec := by
-  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp,
-    BitVec.signed, BitVec.extractLsb'_eq_self, BitVec.zeroExtend_eq_setWidth,
-    BitVec.setWidth_eq, Width.bits]
-  rw [BitVec.ofInt_add, BitVec.ofInt_add, BitVec.ofInt_mul]
-  simp only [BitVec.ofInt_toInt, BitVec.ofInt_natCast]
-  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+  simp only [AddrExpr.interp, BitVec.toAddressSize, take_eq_setWidth, ConstExpr.interp!,
+    BitVec.signed, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Width.bits,
+    BitVec.ofInt_add, BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.ofInt_natCast,
+    ← Int64.toInt_toBitVec]
   cases sc <;> simp [scaleWidth, AddrScale.shift, Width.bytes] <;> bv_omega
 
 end LeanQbe.T.Amd64

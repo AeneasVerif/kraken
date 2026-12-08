@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CondThreadOptCross
+public import LeanQbe.T.OptFlatBranchShortcircuit
 
 /-!
 # Conditional Branch Threading & Known-Condition Elimination (`LeanQbe.T.CondThreadOpt`)
@@ -1036,8 +1037,9 @@ def Func.condThreadPassOnce {as rs : List Ty} (splitOnly : Bool := false)
   let tf := reifyFunc f
   let (st, _) := collectStats 0 tf
   let plan := buildCTPlan [] tf st splitOnly
-  if plan.hasChanges then (Func.condThreadWithPlan plan (denoteFunc tf), true)
-  else (denoteFunc tf, false)
+  if plan.hasChanges then
+    (Func.boolShortcircuit (Func.condThreadWithPlan plan (denoteFunc tf)), true)
+  else (denoteFunc (OptFlatBranch.boolShortcircuitFlat tf), false)
 
 open CondThreadOpt in
 /-- Bounded two-iteration constant-arg branch threading and bool-param block splitting on a

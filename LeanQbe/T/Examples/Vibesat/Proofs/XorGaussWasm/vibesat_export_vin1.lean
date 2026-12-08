@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -50,33 +51,33 @@ c0_subexpr! exportLoop3Sub from Part1.vibesat_export_vin1_body at
    body 0, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, body 0]
 
 private theorem bv64_add_nat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by bv_omega
+    (a + b).toNat = a.toNat + b.toNat := by wnf_omega
 
 private theorem bv64_add_c (a b : BitVec 64) (n : Nat)
     (hbn : b.toNat = n := by decide) (h : a.toNat + n < 2 ^ 64 := by omega) :
-    (a + b).toNat = a.toNat + n := by subst hbn; bv_omega
+    (a + b).toNat = a.toNat + n := by subst hbn; wnf_omega
 
 private theorem bv64_mul2_nat (a : BitVec 64) (h : 2 * a.toNat < 2 ^ 64) :
-    (a * 2).toNat = 2 * a.toNat := by bv_omega
+    (a * 2).toNat = 2 * a.toNat := by wnf_omega
 
 private theorem bv64_mul4_nat (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
-    (a * 4).toNat = a.toNat * 4 := by bv_omega
+    (a * 4).toNat = a.toNat * 4 := by wnf_omega
 
 private theorem bv64_mul4_div4 (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
-    (a * 4).toNat / 4 = a.toNat := by bv_omega
+    (a * 4).toNat / 4 = a.toNat := by wnf_omega
 
 private theorem bv_sw32_nat (a : BitVec 64) (h : a.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 a).toNat = a.toNat := by bv_omega
+    (BitVec.setWidth 32 a).toNat = a.toNat := by wnf_omega
 
 private theorem bv_sw64_nat (a : BitVec 32) :
-    (BitVec.setWidth 64 a).toNat = a.toNat := by bv_omega
+    (BitVec.setWidth 64 a).toNat = a.toNat := by wnf_omega
 
 private theorem export_loop3_epilogue_wp (Γ : Env)
     (hWr32 : Γ.Has "vg_wr32" vgWr32Spec)
     (hWr16 : Γ.Has "vg_wr16" vgWr16Spec)
     {F0 : CNF Nat} {hp memBase memBytes : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {memCap : BitVec 64} {R : Mem 64 → Prop}
-    {pos n_cls unused : BitVec 64} {w2 : List UInt8} {ml2 : Mem 64}
+    {pos n_cls : BitVec 64} {w2 : List UInt8} {ml2 : Mem 64}
     {Q : Post [.bool, i32, i32]} {X : XPost}
     (_hb : SearchHdrBounds h) (hl : ArrLensOk h preprocessArrs vs)
     (hsp : SearchSparseInv F0 h vs)
@@ -113,7 +114,7 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3) +
           (memBytes - (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))) / 3#64 &&& ~~~7#64)
-        h.values pos n_cls unused)
+        h.values pos n_cls)
       ml2 := by
   let v11 : BitVec 64 := h.cur_vars * 2 + 3 &&& ~~~3
   let v12 : BitVec 64 := 16384#64 + 32#64 + v11
@@ -124,7 +125,7 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
   rw [BitVec.ofNat_toNat] at hv11_b
   have hv11_lo : 2 * h.cur_vars.toNat ≤ v11.toNat := hv11_b.1
   have hv11_hi : v11.toNat ≤ 2 * h.cur_vars.toNat + 3 := hv11_b.2
-  have hv12_eq : v12.toNat = 16416 + v11.toNat := by dsimp only [v12]; bv_omega
+  have hv12_eq : v12.toNat = 16416 + v11.toNat := by dsimp only [v12]; wnf_omega
   unfold exportLoop3Sub
   let MemInv := ExportMemInv hp h ext vs memBase memCap R
   let pos3 := pos
@@ -298,7 +299,8 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
                                                   have hpp4 : (pos_p + 4).toNat + 4 ≤
                                                       memCap.toNat := by
                                                     rw [bv64_add_c pos_p 4 4]; omega
-                                                  refine export_vg_wr32 hWr32 (by omega) hwp' ?_
+                                                  refine export_vg_wr32 hWr32
+                                                    (by dsimp only; omega) hwp' ?_
                                                   intro wb1 mb1 hwb1
                                                   sym =>
                                                     fsteps_nogrp
@@ -470,7 +472,7 @@ private theorem export_loop2_wp (Γ : Env)
           n_cls.toNat ≤ pos.toNat ∧ ExportMemInv hp h ext vs memBase memCap R w2 ml2) →
       outJ xs ml2) :
     wp Γ Q X
-      (exportLoop2Sub hp memBase memBytes (h.cur_vars * 2)
+      (exportLoop2Sub hp memBase (h.cur_vars * 2)
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3) +
           (memBytes - (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))) / 3#64 &&& ~~~7#64)
@@ -483,7 +485,7 @@ private theorem export_loop2_wp (Γ : Env)
   rw [BitVec.ofNat_toNat] at hv11_b
   have hv11_lo : 2 * h.cur_vars.toNat ≤ v11.toNat := hv11_b.1
   have hv11_hi : v11.toNat ≤ 2 * h.cur_vars.toNat + 3 := hv11_b.2
-  have hv12_eq : v12.toNat = 16416 + v11.toNat := by dsimp only [v12]; bv_omega
+  have hv12_eq : v12.toNat = 16416 + v11.toNat := by dsimp only [v12]; wnf_omega
   have hv19_lo' : v12.toNat ≤ v19.toNat := hv19_lo
   have hv19_hi' : v19.toNat ≤ memBytes.toNat := hv19_hi
   let MemInv := ExportMemInv hp h ext vs memBase memCap R
@@ -647,7 +649,7 @@ private theorem export_loop2_wp (Γ : Env)
                                             at hnlt
                                           omega
                                         refine export_vg_wr32 hWr32
-                                          (by omega) hw2 ?_
+                                          (by dsimp only; omega) hw2 ?_
                                         intro w2a m2a hw2a
                                         sym =>
                                           fsteps_nogrp
@@ -866,7 +868,7 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
             · ftactic =>
                 have hvi_lt : vi.toNat < 2 * h.cur_vars.toNat := by
                   have : vi < h.cur_vars * 2 := by assumption
-                  bv_omega
+                  wnf_omega
                 have hvi_vals : vi.toNat < vs.values.length := by omega
                 have hvi_mem : (16384#64 + 32#64).toNat + vi.toNat < w.length := by
                   rw [show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl, hw_m.1]; omega
@@ -874,14 +876,14 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
                 dsimp only [ExportCarvedMem] at hm_carved; clear hw_m
                 sym =>
                   fsteps_nogrp
-                  · ftactic => bv_omega
+                  · ftactic => wnf_omega
                   · ftactic =>
                       rename_i m' pk hpk_eq hpk_len hm'
-                      refine ⟨pk, by bv_omega, hpk_len.trans hw_len, ?_⟩
+                      refine ⟨pk, by wnf_omega, hpk_len.trans hw_len, ?_⟩
                       dsimp only [ExportCarvedMem]; framecalc
             · ftactic =>
                 have hvi_nlt : ¬ vi < h.cur_vars * 2 := by assumption
-                have hvi_eq : vi.toNat = 2 * h.cur_vars.toNat := by bv_omega
+                have hvi_eq : vi.toNat = 2 * h.cur_vars.toNat := by wnf_omega
                 refine wp_loop_inv (ts := [i64])
                   (fun (vi1, _) ml1 => ∃ w1, vi1.toNat ≤ v11.toNat ∧ MemInv w1 ml1)
                   (fun (vi1, _) _ => v11.toNat - vi1.toNat) ?_ ?_
@@ -900,10 +902,10 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
                         dsimp only [ExportCarvedMem] at hm_carved; clear hw1_m
                         sym =>
                           fsteps_nogrp
-                          · ftactic => bv_omega
+                          · ftactic => wnf_omega
                           · ftactic =>
                               rename_i m' pk hpk_eq hpk_len hm'
-                              refine ⟨pk, by bv_omega, hpk_len.trans hw1_len, ?_⟩
+                              refine ⟨pk, by wnf_omega, hpk_len.trans hw1_len, ?_⟩
                               dsimp only [ExportCarvedMem]; framecalc
                     · ftactic =>
                         have haren_cap : vs.arena.length = h.arena_cap.toNat :=
@@ -928,12 +930,11 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
                               (fun (pos, n_cls, _, ()) ml2 =>
                                 ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
                                   n_cls.toNat ≤ pos.toNat ∧ MemInv w2 ml2) ?_ ?_
-                            · rintro _ ⟨pos, n_cls, unused, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
+                            · rintro _ ⟨pos, n_cls, _, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
                               peel_blocks
                               exact export_loop3_epilogue_wp Γ hWr32 hWr16 hb hl hsp hMin hLe hLt32
                                 hcv_pos hcv_le2m hcv_le_max hvals_len hwv_len hws_len hwlen_le
                                 hwstk_lt hv12_lt hv19_lo hv19_hi hp_lo hp_hi hn_le hw2 hQ
-                                (unused := unused)
                             · intro _ hJoinLoop2
                               exact export_loop2_wp Γ hNext hWr32 hb hl hLe hLt32 hcv_pos
                                 hcv_le2m hvals_len hcv_le_max haren_cap haren_len haren_lt

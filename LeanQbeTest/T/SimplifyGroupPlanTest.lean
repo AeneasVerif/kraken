@@ -7,6 +7,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.Opt
@@ -29,7 +30,7 @@ Covers:
 3. `checkTFlat = true` and sub-second (`< 1s`) benchmark across:
    - All 102 `LeanLCNF.Demo` functions (including 622-deep `RBNode_balance` and 35-deep `run`,
      both unmodified and with deep dead + single-use joins injected at the bottom of the spine),
-   - All 6 `LratBytes` functions (raw and post-`earlyCore`),
+   - All 8 `LratBytes` functions (raw and post-`earlyCore`),
    - All 166 `Kissat.Full` functions (raw and post-`earlyCore` + `ifOptBits`).
 4. `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -280,8 +281,8 @@ def demoTfs : List LeanQbe.T.Frontend.C0.TFlatFn :=
 
 def demoFns : List Fn := Frontend.C0.tflatFnsToFns demoTfs
 
--- LratBytes: all 6 functions (raw + post-`earlyCore`)
-#guard lratBytesFns.length == 6
+-- LratBytes: all 8 functions (raw + post-`earlyCore`)
+#guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn => (Func.simplifyGroupPlan fn.body).checkTFlat
 #guard lratBytesFns.all fun fn => (Func.simplifyGroupPlan (Func.earlyCore fn.body)).checkTFlat
 
@@ -312,11 +313,11 @@ def cliffCheckFn (suffix : String) : Bool :=
 
 /-! ## 5. Axiom audits -/
 
-#print axioms LeanQbe.T.Func.simplifyGroupWithPlan_wf
-#print axioms LeanQbe.T.Func.simplifyGroupWithPlan_spec
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_wf
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_spec
-#print axioms mb3Diamond_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupWithPlan_wf
+#assert_std3 LeanQbe.T.Func.simplifyGroupWithPlan_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_wf
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_spec
+#assert_std3 mb3Diamond_spec
 
 /-! ## 6. Wall-clock benchmark (`main`) -/
 
@@ -422,7 +423,7 @@ def runBench : IO Unit := do
   let totalMs := lcnfMs + cliffMs + lratMs + kisMs
   IO.println (s!"LeanLCNF.Demo (102 fns): {lcnfMs} ms, ok={lcnfOk}/102, " ++
     s!"groups={lcnfGroupsBefore}->{lcnfGroupsAfter}")
-  IO.println s!"LratBytes (6 fns):       {lratMs} ms, ok={lratOk}/6"
+  IO.println s!"LratBytes (8 fns):       {lratMs} ms, ok={lratOk}/8"
   IO.println (s!"Kissat.Plain raw (59):   {kisMs} ms, ok={kisOk}/59, " ++
     s!"groups={kisGroupsBefore}->{kisGroupsAfter}")
   IO.println (s!"Kissat.Plain opt (59):   {kisOptMs} ms, ok={kisOptOk}/59, " ++

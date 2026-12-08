@@ -8,6 +8,7 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
 import LeanQbeTest.T.WasmCertKit
 import LeanQbeTest.T.WasmBulkMemTest
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Safety
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
@@ -890,16 +891,16 @@ theorem checkedOptQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ check
   wasm_preserves_host_mem checkedOptMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
-#print axioms checkedOpt_oob_still_traps
-#print axioms checkedOpt_localSet_oob_traps
-#print axioms checkedOpt_stackOrigin_oob_traps
-#print axioms checkedOpt_grow_slowpath_succeeds
-#print axioms checkedOpt_localCopy_coalesce_ok
-#print axioms checkedOpt_localCopy_exceeds_oob_traps
-#print axioms checkedOpt_localCopy_overwrite_oob_traps
-#print axioms checkedOptQbe_wf
-#print axioms checkedOptQbe_semScc
-#print axioms checkedOptQbe_preserves_host
+#assert_std3 checkedOpt_oob_still_traps
+#assert_std3 checkedOpt_localSet_oob_traps
+#assert_std3 checkedOpt_stackOrigin_oob_traps
+#assert_std3 checkedOpt_grow_slowpath_succeeds
+#assert_std3 checkedOpt_localCopy_coalesce_ok
+#assert_std3 checkedOpt_localCopy_exceeds_oob_traps
+#assert_std3 checkedOpt_localCopy_overwrite_oob_traps
+#assert_std3 checkedOptQbe_wf
+#assert_std3 checkedOptQbe_semScc
+#assert_std3 checkedOptQbe_preserves_host
 
 end LeanQbeTest.T.WasmCheckedOptTest
 

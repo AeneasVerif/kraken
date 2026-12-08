@@ -40,12 +40,6 @@ public theorem Modifies.trans {S : List HdrField} {h1 h2 h3 : BVHdrState}
     (h12 : Modifies S h1 h2) (h23 : Modifies S h2 h3) : Modifies S h1 h3 :=
   fun f hf => (h23 f hf).trans (h12 f hf)
 
-public theorem Modifies.trans_append {S T : List HdrField} {h1 h2 h3 : BVHdrState}
-    (h12 : Modifies S h1 h2) (h23 : Modifies T h2 h3) : Modifies (S ++ T) h1 h3 :=
-  fun f hf =>
-    (h23 f fun h => hf (List.mem_append_right S h)).trans
-      (h12 f fun h => hf (List.mem_append_left T h))
-
 public theorem Modifies.mono {S T : List HdrField} {h1 h2 : BVHdrState}
     (h : Modifies S h1 h2) (hsub : S ⊆ T := by decide) : Modifies T h1 h2 :=
   fun f hf => h f (fun hmem => hf (hsub hmem))
@@ -54,19 +48,6 @@ public theorem Modifies.get_eq {S : List HdrField} {h1 h2 : BVHdrState}
     (h : Modifies S h1 h2) (f : HdrField) (hf : f ∉ S := by decide) :
     h2.get f = h1.get f :=
   h f hf
-
-public theorem Modifies.erase_of_eq {S : List HdrField} {x : HdrField} {h1 h2 : BVHdrState}
-    (h : Modifies (x :: S) h1 h2) (heq : h2.get x = h1.get x) :
-    Modifies S h1 h2 :=
-  fun f hf => if hfx : f = x then hfx ▸ heq else h f fun hm =>
-    match hm with
-    | .head _ => hfx rfl
-    | .tail _ hm' => hf hm'
-
-public theorem Modifies.drop_lits_len {h1 h2 : BVHdrState}
-    (h : Modifies [.aig_len, .lits_len, .oom] h1 h2) (hlen : h2.lits_len = h1.lits_len) :
-    Modifies [.aig_len, .oom] h1 h2 :=
-  (h.mono (T := [.lits_len, .aig_len, .oom]) (by decide)).erase_of_eq hlen
 
 public theorem Modifies.work_base {S : List HdrField} {h1 h2 : BVHdrState}
     (h : Modifies S h1 h2) (hf : .work_base ∉ S := by decide) :
@@ -179,11 +160,6 @@ public theorem Modifies.with_lits_len_oom {S : List HdrField} {h0 h1 : BVHdrStat
     (hl : .lits_len ∈ S := by decide) (ho : .oom ∈ S := by decide) :
     Modifies S h0 { h1 with lits_len := l, oom := o } :=
   (h.with_lits_len l hl).with_oom o ho
-
-public theorem Modifies.set_lits_len_oom (S : List HdrField) (h : BVHdrState) (l o : BitVec 32)
-    (hl : .lits_len ∈ S := by decide) (ho : .oom ∈ S := by decide) :
-    Modifies S h { h with lits_len := l, oom := o } :=
-  (Modifies.refl S h).with_lits_len_oom l o hl ho
 
 public theorem AigInv.of_modifies {hdr hdr' : BVHdrState} {g : Aig}
     {aigWords : List (BitVec 64)} {htSlots : List (BitVec 32)} {S : List HdrField}

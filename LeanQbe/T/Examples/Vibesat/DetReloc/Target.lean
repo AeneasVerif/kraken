@@ -412,7 +412,9 @@ private theorem vibesatHostFns_opsDet : Full.vibesatHostFns.all Fn.opsDet = true
   · rw [List.all_eq_true]
     intro fn hfn
     exact List.all_eq_true.mp kissatModule_opsDet fn (kissat40Fns_sub_kissat hfn)
-  · have htail : ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) = true := by
+  · have htail :
+        (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) =
+          true := by
       t_kernel_rfl
     rw [List.all_eq_true]
     intro fn hfn

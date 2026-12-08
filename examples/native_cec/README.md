@@ -2,7 +2,7 @@
 
 Self-contained Lean 4 showcase demonstrating verified **in-process Combinational Equivalence
 Checking (CEC)** via `LeanQbe.Attest.runExec` over `cecProc` (`LeanQbe.T.Examples.Native.CecProc`,
-`523` verified C0 functions: Kissat 4.0.4 + Kitten + Bitblast Core + CEC v2 Core).
+`520` verified C0 functions: Kissat 4.0.4 + Kitten + Bitblast Core + CEC v2 Core).
 
 ## Architecture
 
@@ -26,10 +26,10 @@ Checking (CEC)** via `LeanQbe.Attest.runExec` over `cecProc` (`LeanQbe.T.Example
   4. `elab_add2_eq`: combinational `ElabNetlist` gate-level equivalence (`evalNetlistOut`).
   5. `buggy8_rejected` & `good8_ne_buggy8`: negative rejection (`0` axioms) & certified SAT
      counterexample (`rc = 10#64`, `piMask = 0x0808`) on a carry-broken 8-bit adder.
-- **`CecFdHost`** (`examples/_common`, `host/{x64,arm64,none}`): selects the `544`-function
+- **`CecFdHost`** (`examples/_common`, `host/{x64,arm64,none}`): selects the `541`-function
   `CecFrontDoorProc` host `@[native_realization]` (`cecFdRealX64` on Linux x86-64,
   `cecFdRealArm64` on Linux AArch64, or empty shim on `none`).
-- **`NativeCecFdDemo.lean`**: runs `LeanQbe.T.Examples.Native.CecFrontDoorProc` (`544` fns,
+- **`NativeCecFdDemo.lean`**: runs `LeanQbe.T.Examples.Native.CecFrontDoorProc` (`541` fns,
   `cec_fd_check_bytes`) under `leanqbe.exec.policy = "nativeOnly"` against `CecFdHost`
   (`mechanism = .native .x86_64`, `loadedImages = 1`), proving:
   1. `mux_evalComb_eq` & `combNv_evalComb_eq`: `L = 0` combinational `AigerSeq.evalComb`
@@ -39,11 +39,13 @@ Checking (CEC)** via `LeanQbe.Attest.runExec` over `cecProc` (`LeanQbe.T.Example
   3. `combNv_stepSat`, `combNv_miterNonEquiv` & `ne_equiv_rejected`: `rc = 10#64`
      `MiterNonEquiv` counterexample and `0`-axiom negative rejection.
 - **`NativeCecInterpDemo.lean`**: fast `host/none` (`LEANQBE_NATIVE_HOST=none`) verification of the
-  `attest` registry + live `523`-function `decodeFlatModule cecInterpRealization.flatNat` +
+  `attest` registry + live `520`-function `decodeFlatModule cecInterpRealization.flatNat` +
   `interpFlatCallBA` fallback on 2:1 mux, 2-bit ripple vs CLA adder, 2-bit buggy CEX, and safe
-  rejection. *(Note: `cecInterpRealization` uses unreduced `InterpRealization.ofUnit` over `523`
-  functions / `1.1 MiB`, so invoking `.interp` via `runExec`'s `kNatLit` kernel reduction would
-  take several minutes; `NativeCecInterpDemo` exercises `interpFlatCallBA` directly.)*
+  rejection. *(Note: `cecInterpRealization` uses unreduced `InterpRealization.ofUnit` over `520`
+  functions / `~1.1 MiB`, so invoking `.interp` via `runExec`'s `kNatLit` kernel reduction would
+  take several minutes; `NativeCecInterpDemo` exercises `interpFlatCallBA` directly. Known bug on
+  `HEAD`: `NativeCecInterpDemo.lean:138` still checks `fm.fns.size == 523` from before the Kissat
+  function trim and needs updating to `520`.)*
 
 ## Building & Running
 

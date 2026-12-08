@@ -149,6 +149,35 @@ abbrev armJnzGprIns (r : Reg) (l : Sym) : List Instr × FlagMask :=
     | _, _ => none
   | _ => none
 
+/-- `some k` (`0 < k < n`) when `c == 1#n <<< k` (non-unit power of two). -/
+@[expose] def armCmpPow2? {n : Nat} (c : BitVec n) : Option Nat :=
+  (List.range n).tail.find? fun k => c == 1#n <<< k
+
+/-- `some (k, wantZero)` when unsigned comparison `o` of `va` against `cb` reduces to testing
+`(va &&& ~~~((1#n <<< k) - 1#n)) ==/!= 0` (`wantZero = true` for `== 0`, `false` for `!= 0`). -/
+@[expose] def armCmpRangeMask? (o : CmpOp) {n : Nat} (cb : BitVec n) : Option (Nat × Bool) :=
+  match o with
+  | .ult => (armCmpPow2? cb).map (·, true)
+  | .uge => (armCmpPow2? cb).map (·, false)
+  | .ule =>
+    if cb == ~~~0#n then none
+    else (armCmpPow2? (cb + 1#n)).map (·, true)
+  | .ugt =>
+    if cb == ~~~0#n then none
+    else (armCmpPow2? (cb + 1#n)).map (·, false)
+  | _ => none
+
+/-- `true` when `o` against `cb` at `n ∈ {32, 64}` uses a specialized non-`SUBS` lowering
+(1-insn `ADDS_s xzr, ra, ra` / `UBFM` for `ult`/`uge` vs `2^(n-1)`, or `ANDS_i + CSET` for
+`dst = .gpr _` unsigned power-of-2 range test). -/
+@[expose] def armCmpPow2Special (o : CmpOp) (n : Nat) (cb : BitVec n)
+    (dst : PDst Reg Empty ArmCond .bool) : Bool :=
+  if !(n == 32 || n == 64) then false
+  else if (armCmpImmIns? (armWidthOf n) .X16 cb).isSome then false
+  else
+    ((o == .ult || o == .uge) && cb == (1#n <<< (n - 1))) ||
+    (match dst with | .gpr (.reg _) => (armCmpRangeMask? o cb).isSome | _ => false)
+
 /-- Comparison operand order (`some true` = `va - vb`, `some false` = `vb - va`, `none` = full
 comparison flags not guaranteed) matching `armCmpOpIns` unconditionally. -/
 @[expose] def armCmpFlagsOut (o : CmpOp) (n : Nat)
@@ -161,6 +190,7 @@ comparison flags not guaranteed) matching `armCmpOpIns` unconditionally. -/
       match pa, pb with
       | .gpr (.reg ra), .imm cb =>
         if cb == 0#n && (!(n == 32 || n == 64) || (armZeroCmpIns? o n ra pd).isSome) then none
+        else if cb != 0#n && armCmpPow2Special o n cb pd then none
         else some true
       | .imm ca, .gpr (.reg rb) =>
         if ca == 0#n then

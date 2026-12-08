@@ -59,9 +59,11 @@ u64 kissat_collect_lit_rank(i8 *vals, u32 *lvl, u32 l) {
 }
 
 void kissat_flush_binary_watches_range(FullHdr *h, u64 keep_large_before) {
-  u64 nlits = h->cur_vars << 1;
+  u64 cv = h->cur_vars;
+  u64 nlits = cv << 1;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
+  u32 *fl = (u32 *)h->flags;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
   bool prop_done = (h->propagated >= h->trail_end);
@@ -82,8 +84,16 @@ void kissat_flush_binary_watches_range(FullHdr *h, u64 keep_large_before) {
         bool ofix = ((u64)ot < nlits && lvl[ot >> 1] == 0u &&
           (vals[ot] > (i8)0 || (prop_done && vals[ot] < (i8)0)));
         if (lfix || ofix) {
-          if ((u64)l < (u64)ot && h->num_binary > 0ULL) {
-            h->num_binary = h->num_binary - 1ULL;
+          if ((u64)l < (u64)ot) {
+            if (h->num_binary > 0ULL) {
+              h->num_binary = h->num_binary - 1ULL;
+            }
+            if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u)) {
+              fl[l >> 1] = fl[l >> 1] | FL_ELIM_C;
+            }
+            if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u)) {
+              fl[ot >> 1] = fl[ot >> 1] | FL_ELIM_C;
+            }
           }
         } else {
           wstk[q] = w0; q = q + 1ULL;
@@ -120,16 +130,20 @@ bool kissat_rewatch_clauses_range(FullHdr *h, u64 start, u64 dst) {
   while (p < dst) {
     u32 sz = ar[p + 2ULL];
     if (sz >= 3u) {
-      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
       u32 i = 1u;
-      while (i < sz) {
-        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
-        if (rk > r0) { r0 = rk; i0 = i; }
-        i = i + 1u;
-      }
-      if (i0 != 0u) {
-        u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
-        ar[p + 3ULL + (u64)i0] = t;
+      if (vals[ar[p + 3ULL]] != (i8)0) {
+        u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
+        while (i < sz) {
+          u32 li = ar[p + 3ULL + (u64)i];
+          if (vals[li] == (i8)0) { i0 = i; break; }
+          u64 rk = kissat_collect_lit_rank(vals, lvl, li);
+          if (rk > r0) { r0 = rk; i0 = i; }
+          i = i + 1u;
+        }
+        if (i0 != 0u) {
+          u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
+          ar[p + 3ULL + (u64)i0] = t;
+        }
       }
       bool sie1 = (vals[ar[p + 3ULL]] >= (i8)0);
       u32 i1 = 1u;
@@ -174,16 +188,20 @@ void kissat_watch_large_clauses(FullHdr *h) {
     u32 sz = ar[p + 2ULL];
     u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & PH_GARB) == 0u && sz >= 3u && p + 3ULL + (u64)sz <= h->arena_len) {
-      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
       u32 i = 1u;
-      while (i < sz) {
-        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
-        if (rk > r0) { r0 = rk; i0 = i; }
-        i = i + 1u;
-      }
-      if (i0 != 0u) {
-        u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
-        ar[p + 3ULL + (u64)i0] = t;
+      if (vals[ar[p + 3ULL]] != (i8)0) {
+        u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
+        while (i < sz) {
+          u32 li = ar[p + 3ULL + (u64)i];
+          if (vals[li] == (i8)0) { i0 = i; break; }
+          u64 rk = kissat_collect_lit_rank(vals, lvl, li);
+          if (rk > r0) { r0 = rk; i0 = i; }
+          i = i + 1u;
+        }
+        if (i0 != 0u) {
+          u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
+          ar[p + 3ULL + (u64)i0] = t;
+        }
       }
       bool sie1 = (vals[ar[p + 3ULL]] >= (i8)0);
       u32 i1 = 1u;
@@ -315,9 +333,11 @@ void kissat_flush_elim_large_clauses(FullHdr *h) {
 }
 
 void kissat_flush_binary_watches_impl(FullHdr *h) {
-  u64 nlits = h->cur_vars << 1;
+  u64 cv = h->cur_vars;
+  u64 nlits = cv << 1;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
+  u32 *fl = (u32 *)h->flags;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
   u32 *seen = (u32 *)h->wsort;
@@ -350,8 +370,16 @@ void kissat_flush_binary_watches_impl(FullHdr *h) {
         bool drop = lfix || ofix || ot == lneg ||
           ((u64)ot < nlits && seen[ot] == ltag);
         if (drop) {
-          if (l < (u64)ot && h->num_binary > 0ULL) {
-            h->num_binary = h->num_binary - 1ULL;
+          if (l < (u64)ot) {
+            if (h->num_binary > 0ULL) {
+              h->num_binary = h->num_binary - 1ULL;
+            }
+            if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u)) {
+              fl[l >> 1] = fl[l >> 1] | FL_ELIM_C;
+            }
+            if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u)) {
+              fl[ot >> 1] = fl[ot >> 1] | FL_ELIM_C;
+            }
           }
         } else {
           if ((u64)ot < nlits) { seen[ot] = ltag; }

@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -28,7 +27,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -180,7 +178,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
     (hRmLen : s.rmap_len.toNat = rmapBs.length)
     (hRmNw : s.rmap_len ≠ 0#64 →
       s.rmap_ptr ≠ 0#64 ∧ s.rmap_ptr.toNat + s.rmap_len.toNat < 2 ^ 64)
-    (hCec64 : cec2Bs.length < 2 ^ 64)
+    (_hCec64 : cec2Bs.length < 2 ^ 64)
     (hL0Len : lnxt0.length = hdr0.L) (hL1Len : lnxt1.length = hdr1.L)
     (hLn0Eq : lnxt0 = g0.latchNext.toList.map UInt32.toBitVec)
     (hLn1Eq : lnxt1 = g1.latchNext.toList.map UInt32.toBitVec)
@@ -242,7 +240,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
           have hiLt : i.toNat < hdr1.L := by
             have : i < s.L1 := ‹_›; rw [BitVec.lt_def, hL1] at this; exact this
           have hIAdd : (i + 1).toNat = i.toNat + 1 := by
-            have := s.L1.isLt; c0_bv_omega [hL1, hiLt]
+            have := s.L1.isLt; bv_omega
           obtain ⟨w, hwZ, hwNz, hEntryEq⟩ :=
             fd_emit_latch_rmap_word (s := s) hRmLen hRmap hRmWf hM1Max hiLt
           refine wp_join_group (ts := [i32])
@@ -311,7 +309,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                       rw [fdCountMapped_full, hAdd1] at hLe
                       omega
                     have hMkAdd : (m_k + 1).toNat = m_k.toNat + 1 := by
-                      have := m_k.isLt; c0_bv_omega [hMkLt, hNM]
+                      have := m_k.isLt; bv_omega
                     let pair := (fdLatchPairOf g0 g1 rm s.n_pi_m.toNat i.toNat).getD (0, 0)
                     have hPairSome : fdLatchPairOf g0 g1 rm s.n_pi_m.toNat i.toNat = some pair := by
                       dsimp only [pair, fdLatchPairOf]
@@ -338,7 +336,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                           s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * m_k.toNat) := by
                         dsimp only [dst, baseOff]
                         have := s.O0.isLt; have := s.n_gates_m.isLt; have := m_k.isLt
-                        c0_bv_omega [hO0, hLen, hCec64, hCecNzLen, hMkLt]
+                        bv_omega
                       have hSl := cec2_slice_for_pair (dst := dst)
                         (R := Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
                           array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
@@ -559,7 +557,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                         s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * i.toNat) := by
                       have := i.isLt
                       have hRmNw' := hRmNw hrZ
-                      c0_bv_omega [hRmLen, hOff, hRmNw'.2]
+                      bv_omega
                     rw [bytesMem_slice s.rmap_ptr rmapBs (off := 16 + 4 * i.toNat)
                       (len := 4) hOff, ← hPtr] at hm
                     have hLd : 4 ≤ ((rmapBs.drop (16 + 4 * i.toNat)).take 4).length := by
@@ -657,7 +655,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
           8#64 * BitVec.setWidth 64 s.O0
         have hDstEq : dst = s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * 0) := by
           dsimp only [dst, baseOff]; have := s.n_gates_m.isLt
-          c0_bv_omega [hO0, hO0Z, hCec64, hCecZLen]
+          bv_omega
         have hSl := cec2_slice_for_pair (dst := dst)
           (R := Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
             array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆

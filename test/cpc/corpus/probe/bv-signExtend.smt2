@@ -1,0 +1,6 @@
+(set-logic QF_BV)
+(declare-const x (_ BitVec 8))
+(assert (= x #xff))
+(assert (not (= ((_ sign_extend 8) x) #xffff)))
+(check-sat)
+(get-proof)

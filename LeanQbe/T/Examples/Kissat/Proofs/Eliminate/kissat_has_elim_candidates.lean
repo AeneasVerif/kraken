@@ -38,7 +38,6 @@ public theorem kissat_has_elim_candidates_wp (Γ : Env) :
   unfold dimacsBound at hmx
   have hcv : h.cur_vars.toNat ≤ h.max_vars.toNat := hok.cur_vars_le
   have hfl_len : fl.length = h.max_vars.toNat := hok.fl_len
-  have hvals_len : vals.length = 2 * h.max_vars.toNat := hok.vals_len
   unfold Func.wp kissat_has_elim_candidates_body
   sym =>
     fsteps_nogrp
@@ -58,8 +57,6 @@ public theorem kissat_has_elim_candidates_wp (Γ : Env) :
             have hv_lt : v.toNat < h.cur_vars.toNat := by omega
             have hv1_n : (v + 1).toNat = v.toNat + 1 := by
               rw [BitVec.toNat_add]; simp; omega
-            have hv_shl : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-              rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
             refine wp_join0 (fun m2 => m2 = m) ?_ ?_
             · intro _ m2 hm2
               subst m2
@@ -71,7 +68,6 @@ public theorem kissat_has_elim_candidates_wp (Γ : Env) :
             · intro _ _
               sym =>
                 fsteps_nogrp
-                · ftactic => rfl
                 · ftactic => rfl
                 · ftactic => rfl
 

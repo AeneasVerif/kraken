@@ -5,8 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.AC.Proofs2
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.AC.Proofs3`: WP proofs for `ac_check_mode1`, `ac_check_bytes`, & `ModuleOk`
@@ -21,7 +23,9 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 private theorem toNat_shr2 (x : BitVec 64) : (x >>> (2 : BitVec 64)).toNat = x.toNat / 4 := by
   change x.toNat >>> 2 = x.toNat / 4
@@ -30,11 +34,6 @@ private theorem toNat_shr2 (x : BitVec 64) : (x >>> (2 : BitVec 64)).toNat = x.t
 private theorem toNat_shr4 (x : BitVec 64) : (x >>> (4 : BitVec 64)).toNat = x.toNat / 16 := by
   change x.toNat >>> 4 = x.toNat / 16
   rw [Nat.shiftRight_eq_div_pow]
-
-private theorem toNat_mod4_of_and3 (x : BitVec 64) (h : x &&& 3 = 0) : x.toNat % 4 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  change x.toNat &&& (2 ^ 2 - 1) = 0 at h1
-  rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
 
 private theorem toNat_mod16_of_and15 (x : BitVec 64) (h : x &&& 15 = 0) : x.toNat % 16 = 0 := by
   have h1 := congrArg BitVec.toNat h
@@ -63,7 +62,7 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)} {pwords : BitVec 64}
           have := BitVec.isLt (ps[4]'(by omega))
           have hb1' : ¬ pwords.toNat ≤ (5 + (ps[4]'(by omega)).toNat) % 2 ^ 64 := hb1
           rw [Nat.mod_eq_of_lt (by omega)] at hb1'
-          rw [BitVec.toNat_mul, BitVec.toNat_add, bv_setWidth64_toNat2]
+          rw [BitVec.toNat_mul, BitVec.toNat_add, setWidth64_toNat_32]
           simp only [BitVec.toNat_ofNat]; omega))).toNat) = some (1, vb))
     (hscanRel : ScanHypsRel ps
       ((5 : BitVec 64) + BitVec.setWidth 64 (ps[16 / 4]'(by omega)) + (1 : BitVec 64) +
@@ -72,7 +71,7 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)} {pwords : BitVec 64}
             have := BitVec.isLt (ps[4]'(by omega))
             have hb1' : ¬ pwords.toNat ≤ (5 + (ps[4]'(by omega)).toNat) % 2 ^ 64 := hb1
             rw [Nat.mod_eq_of_lt (by omega)] at hb1'
-            rw [BitVec.toNat_mul, BitVec.toNat_add, bv_setWidth64_toNat2]
+            rw [BitVec.toNat_mul, BitVec.toNat_add, setWidth64_toNat_32]
             simp only [BitVec.toNat_ofNat]; omega))).toNat
       posEnd (offs1.take (ps.getD 3 0#32).toNat))
     (hnHypsOffs : (ps.getD 3 0#32).toNat ≤ offs1.length)
@@ -99,13 +98,13 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)} {pwords : BitVec 64}
     rw [Nat.mod_eq_of_lt (by omega)] at hb2; omega
   have hrhsPos : (5#64 + BitVec.setWidth 64 ps[4]).toNat = 5 + ps[4].toNat := by
     have := BitVec.isLt ps[4]
-    rw [BitVec.toNat_add, bv_setWidth64_toNat2]; simp only [BitVec.toNat_ofNat]; omega
+    rw [BitVec.toNat_add, setWidth64_toNat_32]; simp only [BitVec.toNat_ofNat]; omega
   have hrhsIdx : ((5#64 + BitVec.setWidth 64 ps[4]) * 4#64).toNat / 4 = 5 + ps[4].toNat := by
     rw [BitVec.toNat_mul, hrhsPos]; simp only [BitVec.toNat_ofNat]; omega
   have hflA' : ExprFlattensAt ps 4 va := by
     refine ⟨by omega, by omega, ?_⟩
     change rpnFlatRun (slice32 ps 5 (BitVec.setWidth 64 ps[4]).toNat) = _ at hflA
-    rw [bv_setWidth64_toNat2] at hflA; exact hflA
+    rw [setWidth64_toNat_32] at hflA; exact hflA
   have hp1Pos :
       ((5 : BitVec 64) + BitVec.setWidth 64 ps[16 / 4] + (1 : BitVec 64)).toNat =
       5 + ps[4].toNat + 1 := by
@@ -114,7 +113,7 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)} {pwords : BitVec 64}
     rw [BitVec.toNat_add, hrhsPos]; simp only [BitVec.toNat_ofNat]; omega
   have hflB' : ExprFlattensAt ps (5 + ps[4].toNat) vb := by
     refine ⟨hposR_lt, hendB_le, ?_⟩
-    rw [hp1Pos, getElem_eq_idx2 ps _ hposR_lt hrhsIdx, bv_setWidth64_toNat2] at hflB
+    rw [hp1Pos, getElem_eq_idx2 ps _ hposR_lt hrhsIdx, setWidth64_toNat_32] at hflB
     exact hflB
   have hhypsStart :
       ((5 : BitVec 64) + BitVec.setWidth 64 ps[16 / 4] + (1 : BitVec 64) +
@@ -127,7 +126,7 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)} {pwords : BitVec 64}
     have := BitVec.isLt ps[5 + ps[4].toNat]
     change (((5 : BitVec 64) + BitVec.setWidth 64 ps[16 / 4] + (1 : BitVec 64)) +
       BitVec.setWidth 64 ps[5 + ps[4].toNat]).toNat = _
-    rw [BitVec.toNat_add, hp1Pos, bv_setWidth64_toNat2, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, hp1Pos, setWidth64_toNat_32, Nat.mod_eq_of_lt (by omega)]
   rw [hhypsStart] at hscanRel
   rw [hps2Get, hps3Get] at hchain
   rw [hps3Get] at hscanRel hnHypsOffs
@@ -207,7 +206,7 @@ public theorem ac_check_mode1_wp (Γ : Env)
                 rw [hcur0Tk] at hnCur0
                 have hnHypsNat :
                     (BitVec.setWidth 64 ps[12 / 4]).toNat = (ps.getD 3 0#32).toNat := by
-                  rw [hps3Get]; exact bv_setWidth64_toNat2 ps[3]
+                  rw [hps3Get]; exact setWidth64_toNat_32 ps[3]
                 rw [hnHypsNat] at hnHypsCap hscanRel
                 have hnHypsOffs : (ps.getD 3 0#32).toNat ≤ offs1.length := by
                   rw [hoffs1]; exact hnHypsCap
@@ -301,7 +300,7 @@ public theorem ac_check_mode1_wp (Γ : Env)
                           · tactic =>
                               have := BitVec.isLt cs[0]
                               change s.toNat < cs[0].toNat % 2 ^ 64 at hsLt
-                              rw [bv_setWidth64_toNat2]
+                              rw [setWidth64_toNat_32]
                               have hs1 : (s + 1).toNat = s.toNat + 1 := by bv_omega
                               omega
                           · tactic =>
@@ -364,8 +363,8 @@ private theorem check_bytes_setup {prob cert work plen clen wlen : BitVec 64}
         array (t := i32) (work + BitVec.ofNat 64 (8 * (wlen >>> (4 : BitVec 64)).toNat)) s2 ⋆
         array (t := i32) (work + BitVec.ofNat 64 (12 * (wlen >>> (4 : BitVec 64)).toNat)) s3 ⋆
         R) mem := by
-  have hpMod := toNat_mod4_of_and3 plen hpAlign
-  have hcMod := toNat_mod4_of_and3 clen hcAlign
+  have hpMod := Common.toNat_mod4_of_and3 plen hpAlign
+  have hcMod := Common.toNat_mod4_of_and3 clen hcAlign
   have hwMod := toNat_mod16_of_and15 wlen hwAlign
   have hpShr := toNat_shr2 plen
   have hcShr := toNat_shr2 clen

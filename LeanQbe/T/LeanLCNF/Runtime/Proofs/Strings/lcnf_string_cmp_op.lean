@@ -10,7 +10,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_cmp_byte_slices
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -34,7 +33,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF

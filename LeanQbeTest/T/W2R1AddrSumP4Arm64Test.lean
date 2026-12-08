@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Spill
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Arm64DirPreds
 
@@ -62,6 +63,6 @@ meta def mul10AddVar32ZextFn : Fn :=
 #guard countDirs isArmAddX16 (armCode [mul10DimacsDigit64Fn]) == 0
 #guard countDirs isArmAddX16 (armCode [mul10AddVar32ZextFn]) == 0
 
-#print axioms LeanQbe.T.Arm64.arm_gprSpec
+#assert_std3 LeanQbe.T.Arm64.arm_gprSpec
 
 end LeanQbeTest.T.W2R1AddrSumP4Arm64Test

@@ -4,11 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Main
+public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Examples.Vibesat.Ref.XorF2
-public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 public import LeanQbe.T.Examples.Vibesat.Src.Full
-public import LeanQbe.T.Examples.Vibesat.Proofs.Full
-public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 
 /-!
 # Vibesat GF(2) XOR, `VXG1` Verifier & Wasm SFI Definitions (`Core/VibesatGf2Defs.lean`)

@@ -1,0 +1,7 @@
+(set-logic QF_LIA)
+(declare-const x Int)
+(assert (<= 100 x))
+(assert (<= x 10000))
+(assert (= (mod (* 3 x) 20000) 0))
+(check-sat)
+(get-proof)

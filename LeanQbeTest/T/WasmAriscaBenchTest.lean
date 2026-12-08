@@ -6,7 +6,9 @@ module
 
 import LeanQbeTest.T.WasmAriscaPilotTacticCore
 import LeanQbeTest.T.WasmAriscaCircuitGen
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.WasmAriscaPilotTactic
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Ported ARiSCA Arithmetic Test Suite (`WasmAriscaBenchTest`)
@@ -221,58 +223,21 @@ theorem bv64_let_or_sharing (x y : BitVec 64) :
     (t + 1#64) - 1#64 = (x ||| y) * (x ^^^ y) := by
   arisca_wasm_decide
 
-#print axioms adder_three_64
-#print axioms adder_cin_1_64
-#print axioms adder_ripple_16
-#print axioms adder_ripple_32_cin
-#print axioms adder_cla_8
-#print axioms adder_cla_16
-#print axioms mul_comm_8
-#print axioms mul_comm_32
-#print axioms mul_comm_64
-#print axioms mul_shift_add_16
-#print axioms mul_shift_add_32
-#print axioms mul_shift_add_64
-#print axioms mul_array_4
-#print axioms mul_split_limb_32
-#print axioms mul_split_limb_64
-#print axioms mul_karatsuba_32
-#print axioms mul_karatsuba_64
-#print axioms mul_booth4_16
-#print axioms mul_booth4_32
-#print axioms mul_trunc_63x65_128
-#print axioms mul_trunc_low_64_of_128
-#print axioms mac_63x65_128
-#print axioms mac_split_32
-#print axioms dot_4x16
-#print axioms dot_16x8
-#print axioms mba_add_64
-#print axioms mba_sub_64
-#print axioms mba_mul_64
-#print axioms iccad22a_test17_shape_34
-#print axioms divider_restoring_4
-#print axioms divider_restoring_5
-#print axioms extract_append_roundtrip_32
-#print axioms shl1_eq_double_64
-#print axioms neg_sub_64
-#print axioms mul3_shl_add_128
-#print axioms uint64_add_mul_distrib
-#print axioms uint64_bitwise_or_xor
-#print axioms uint32_shift_mul
-#print axioms uint16_bitwise_neg
-#print axioms uint8_shift_neg
-#print axioms int64_neg_sub_cancel
-#print axioms int32_demorgan
-#print axioms bv64_rotate_inv
-#print axioms bv32_reverse_inv
-#print axioms bv16_clz_append_zero
-#print axioms bv32_cpop_not
-#print axioms bv8_cpop_reverse
-#print axioms bv4_udiv_umod_decomp
-#print axioms bv32_var_shl_double
-#print axioms bv32_var_lshr_setwidth
-#print axioms bv32_sshiftRight_const_var
-#print axioms bv16_replicate_append
-#print axioms bv64_let_or_sharing
+#assert_std3 adder_three_64
+#assert_std3 adder_cin_1_64
+#assert_std3 adder_ripple_16
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``adder_ripple_32_cin, ``adder_cla_8, ``adder_cla_16, ``mul_comm_8, ``mul_comm_32,
+  ``mul_comm_64, ``mul_shift_add_16, ``mul_shift_add_32, ``mul_shift_add_64, ``mul_array_4,
+  ``mul_split_limb_32, ``mul_split_limb_64, ``mul_karatsuba_32, ``mul_karatsuba_64,
+  ``mul_booth4_16, ``mul_booth4_32, ``mul_trunc_63x65_128, ``mul_trunc_low_64_of_128,
+  ``mac_63x65_128, ``mac_split_32, ``dot_4x16, ``dot_16x8, ``mba_add_64, ``mba_sub_64,
+  ``mba_mul_64, ``iccad22a_test17_shape_34, ``divider_restoring_4, ``divider_restoring_5,
+  ``extract_append_roundtrip_32, ``shl1_eq_double_64, ``neg_sub_64, ``mul3_shl_add_128,
+  ``uint64_add_mul_distrib, ``uint64_bitwise_or_xor, ``uint32_shift_mul, ``uint16_bitwise_neg,
+  ``uint8_shift_neg, ``int64_neg_sub_cancel, ``int32_demorgan, ``bv64_rotate_inv,
+  ``bv32_reverse_inv, ``bv16_clz_append_zero, ``bv32_cpop_not, ``bv8_cpop_reverse,
+  ``bv4_udiv_umod_decomp, ``bv32_var_shl_double, ``bv32_var_lshr_setwidth,
+  ``bv32_sshiftRight_const_var, ``bv16_replicate_append, ``bv64_let_or_sharing]
 
 end LeanQbeTest.T.WasmAriscaBenchTest

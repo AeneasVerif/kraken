@@ -2,6 +2,8 @@ module
 
 public import LeanQbeNative
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Native.Image
+public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
@@ -24,7 +26,9 @@ End-to-end single-file showcase (`<= 100` cols, zero ISA/compiler internals):
 2. Verified `tqbe` IR (`collatzCheckFn`), loop-invariant WP proof (`collatzMod_ok`), `collatzProc`.
 3. `qbe_realize collatzUnit exports ["collatz_check"]` lowers, checks image, & registers.
 4. Visible `qbe_exec` tactic loads native bytes (or falls back to verified interp / 0-axiom
-   kernel) and mints one `NativeProc.Returns` axiom at the QBE boundary to discharge Collatz.
+   kernel), mints one narrow `CodeImage.Returns` / `interpFlatNatResult` observation axiom, and
+   derives `NativeProc.Returns` inside the Lean kernel via `Realization.returns` /
+   `InterpRealization.returns`.
 -/
 
 set_option autoImplicit false
@@ -167,14 +171,15 @@ namespace LeanQbe.Examples.CollatzOneFile
 open Lean Elab Meta Tactic LeanQbe.Native LeanQbe.T.Native LeanQbe.T.Native.Std3Guard
 
 private def runNative (arch : Arch) (nArch : NativeArch) (pin pinMod aCtor : Name)
-    (env : Environment) (unit fnE real : Lean.Expr) (fn : String) (args : Array NativeArg)
-    (scr : Array Nat) (outs : Array (Nat × Nat)) (allowFb : Bool) :
-    MetaM (Option ExecResult) := do
+    (env : Environment) (unit fnE real : Lean.Expr) (fn : String) (abi : NativeAbi)
+    (allowFb : Bool) : MetaM (Option (ExecResult × Name × Lean.Expr × Lean.Expr × Lean.Expr)) := do
   unless (env.getModuleIdxFor? pin).bind (env.header.moduleNames[·]?) == some pinMod do
     throwError "qbe_exec: pinned semantics `{pin}` mismatch"
   ensureStd3ClosedOfType real (← mkAppM ``Realization #[mkConst pin, unit])
-  let hasExp ← mkAppM ``List.contains #[← mkAppM ``Realization.exports #[real], fnE]
-  kBoolTrue env "not exported" hasExp
+  let expE ← mkAppM ``Realization.exports #[real]
+  kBoolTrue env "not exported" (mkApp2 (mkConst ``exported) fnE expE)
+  let hfn := mkApp3 (mkConst ``mem_of_exported) fnE expE (← mkEqRefl (mkConst ``Bool.true))
+  ensureStd3ClosedOfType hfn (← mkAppM ``Membership.mem #[expE, fnE])
   let img ← mkAppM ``Realization.image #[real]
   let (``CodeImage.mk, #[archE, textE, _]) := (← kWhnf env img).getAppFnArgs
     | throwError "qbe_exec: malformed CodeImage"
@@ -193,9 +198,10 @@ private def runNative (arch : Arch) (nArch : NativeArch) (pin pinMod aCtor : Nam
   let cvt : NativeArg → Arg
     | .imm v => .imm v | .ptr i => .ptr i | .len i => .len i
     | .scratchPtr j => .ptr j | .scratchLen j => .len j
-  let rs := outs.map fun (j, l) => (j, 0, l)
-  let r ← c.run entry (scr.map (Buf.mk .empty ·)) (args.map cvt) rs
-  return some { rc := r.rc, outputs := r.outputs, mechanism := .native nArch }
+  let rs := abi.outs.map fun (j, l) => (j, 0, l)
+  let r ← c.run entry (abi.scratch.map (Buf.mk .empty ·)) (abi.args.map cvt) rs
+  return some ({ rc := r.rc, outputs := r.outputs, mechanism := .native nArch },
+    pin, real, img, hfn)
 
 private def closePostGoal (prf tgt : Lean.Expr) (rc : UInt64) : MetaM Lean.Expr := do
   let prfTy ← inferType prf
@@ -210,49 +216,42 @@ def qbeExecProof (proc tgt : Lean.Expr) : MetaM (ExecResult × Lean.Expr) := do
   let ((pol, fuel), env, proc) :=
     (← resolvePolicyFuel, (← getEnv).setExporting false, ← instantiateMVars proc)
   ensureStd3ClosedOfType proc (mkConst ``NativeProc)
-  let (unit, abiE, fnE, maxE) := (mkApp (mkConst ``NativeProc.unit) proc,
-    mkApp (mkConst ``NativeProc.abi) proc, mkApp (mkConst ``NativeProc.fn) proc,
-    mkConst ``maxNativeArenaBytes)
-  let kL f := do kListElems env (← mkAppM ``Array.toList #[mkApp (mkConst f) abiE])
-  let args ← (← kL ``NativeAbi.args).mapM (kNativeArg env)
-  let scr ← (← kL ``NativeAbi.scratch).mapM (kNatLit env)
-  let outs ← (← kL ``NativeAbi.outs).mapM fun e => do
-    let (``Prod.mk, #[_, _, jE, lE]) := (← kWhnf env e).getAppFnArgs
-      | throwError "qbe_exec: bad out"
-    pure (← kNatLit env jE, ← kNatLit env lE)
-  let (bsE, dom) := (← mkSizedBytesArray #[], mkApp (mkConst ``NativeProc.dom) proc)
-  let (insE, lenOnly) := (mkApp (mkConst ``sizedInputs) bsE,
-    (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true)
-  kBoolTrue env "input outside dom" <|
-    if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
+  let (unit, abiE, fnE) := (mkApp (mkConst ``NativeProc.unit) proc,
+    mkApp (mkConst ``NativeProc.abi) proc, mkApp (mkConst ``NativeProc.fn) proc)
+  let abi ← kNativeAbi env abiE
+  unless Kernel.isDefEq env {} abiE (← abiToExpr abi) matches .ok true do
+    throwError "qbe_exec: ABI round-trip mismatch"
+  let (bsE, insE) ← mkInputsExpr #[]
+  let (lenOnly, hdom) ← kDomCheck env proc abiE bsE insE
+  ensureStd3ClosedOfType hdom
+    (← mkEq (mkApp (mkApp (mkConst ``NativeProc.dom) proc) insE) (mkConst ``Bool.true))
   let .lit (.strVal fn) ← kWhnf env fnE | throwError "qbe_exec: expected string fn"
-  let (abi, modE, uc) : NativeAbi × _ × _ :=
-    (⟨args, scr, outs⟩, mkApp (mkConst ``QbeUnit.mod) unit, unitConst? env unit |>.getD .anonymous)
+  let (modE, uc) := (mkApp (mkConst ``QbeUnit.mod) unit, unitConst? env unit |>.getD .anonymous)
   if pol == .kernelOnly then
     kBoolTrue env "externs disallowed"
       (← mkAppM ``List.isEmpty #[mkApp (mkConst ``LeanQbe.T.Module.externs) modE])
     let (res, obsE, prf) ← mkKernelExec env proc unit abiE bsE insE lenOnly fuel
     ensureStd3ClosedOfType prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
     return (res, ← closePostGoal prf tgt res.rc)
-  let out? ← match pol, hostArch?.bind fun a => (a, ·) <$> QbeCompiler.hostPin? a with
+  let nat? ← match pol, hostArch?.bind fun a => (a, ·) <$> QbeCompiler.hostPin? a with
     | .auto, some (a, (nArch, pin, pinMod, aCtor))
     | .nativeOnly, some (a, (nArch, pin, pinMod, aCtor)) =>
       if let some rC := findNativeRealization? env uc nArch then
-        runNative a nArch pin pinMod aCtor env unit fnE (mkConst rC) fn args scr outs
-          (pol == .auto)
+        runNative a nArch pin pinMod aCtor env unit fnE (mkConst rC) fn abi (pol == .auto)
       else pure none
     | .nativeOnly, none => throwError "qbe_exec: unsupported host architecture"
     | _, _ => pure none
-  let res ← match out? with
-    | some r => pure r
+  let (res, ir?) ← match nat? with
+    | some (r, pin, real, img, hfn) => pure (r, Sum.inl (pin, real, img, hfn))
     | none =>
       if pol == .nativeOnly then throwError "qbe_exec: no Realization for `{uc}`"
-      kBoolTrue env "externs disallowed"
-        (← mkAppM ``List.isEmpty #[mkApp (mkConst ``LeanQbe.T.Module.externs) modE])
-      let flatNat ← kNatLit env (mkApp (mkConst ``encodeModuleToNat) modE)
+      let irE ← kInterpTarget env unit modE uc #[]
+      ensureStd3ClosedOfType irE (← mkAppM ``InterpRealization #[unit])
+      let fnNatE := mkApp2 (mkConst ``InterpRealization.flatNat) unit irE
+      let flatNat ← kNatLit env fnNatE
       let some fm := decodeFlatModule flatNat | throwError "qbe_exec: bad FlatModule"
       match interpFlatCallBA fm fn abi #[] fuel with
-      | .ok rc outs => pure { rc, outputs := outs, mechanism := .interp }
+      | .ok rc outs => pure ({ rc, outputs := outs, mechanism := .interp }, Sum.inr (irE, fnNatE))
       | .outOfFuel => throwError "qbe_exec: interpreter out of fuel ({fuel})"
       | _ => throwError "qbe_exec: interpreter error"
   let obsE ← mkObsExpr res.rc res.outputs
@@ -264,13 +263,18 @@ def qbeExecProof (proc tgt : Lean.Expr) : MetaM (ExecResult × Lean.Expr) := do
     unless (← isDefEq l r) && (← isDefEq (rhs.instantiate1 (← mkEqRefl r)) tgt) do
       throwError "qbe_exec: guard failed (rc={res.rc})"
     guardArg? := some (← mkEqRefl r)
-  let k := if res.mechanism matches .native _ then `_native_obs else `_interp_obs
+  let (ty, retPrf) ← match ir? with
+    | .inl (pin, real, img, hfn) =>
+      pure (mkApp6 (mkConst ``CodeImage.Returns) img (mkConst pin) fnE abiE insE obsE,
+        mkApp8 (mkConst ``Realization.returns) (mkConst pin) proc real hfn insE obsE hdom)
+    | .inr (irE, fnNatE) =>
+      let (fE, okE) := (mkNatLit fuel, mkApp (mkConst ``InterpCallResult.ok) obsE)
+      pure (← mkEq (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE fE) okE,
+        mkApp7 (mkConst ``InterpRealization.returns) proc irE insE fE obsE hdom)
+  let k := if ir?.isLeft then `_native_obs else `_interp_obs
   let ax ← mkAuxDeclName k
-  addDecl (.axiomDecl {
-    name := ax, levelParams := []
-    type := mkApp3 (mkConst ``NativeProc.Returns) proc insE obsE
-    isUnsafe := false })
-  let prf := mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (mkConst ax)
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  let prf := mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (retPrf (mkConst ax))
   return (res, guardArg?.elim prf (mkApp prf ·))
 
 @[tactic qbeExecTactic]

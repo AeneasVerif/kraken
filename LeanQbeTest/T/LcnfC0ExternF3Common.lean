@@ -2,10 +2,12 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.E2E
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.C0Extern
 meta import LeanQbe.T.LeanLCNF.C0ExternElab
 meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Shared Arch-Neutral Shard `F3` End-to-End `C0Extern` Specs & Proofs (`LcnfC0ExternF3Common`)
@@ -608,5 +610,16 @@ theorem f3MixCallerTopSpec_le {rt ba : BitVec 64} {m : Mem 64}
     hbaMem, haddr, hcan, fun st' hpmEx hEnd hRem => ⟨rfl, ?_⟩⟩
   intro m' hinv' _ hmem'
   exact hcont st' m' hpmEx hEnd hRem hinv' hmem'
+
+
+#assert_std3 f3KernelMod_acyc
+#assert_std3 fnF3AddK_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``f3KernelMod_moduleOk, ``f3Exts_valid, ``f3RealLc_fo, ``f3RealLc_lower, ``f3RealLc_acyc,
+  ``f3RealTfs_wf, ``f3MixLcMod_fo, ``f3MixLcMod_lower, ``f3MixLcMod_acyc, ``f3MixLcMod_noLoop,
+  ``f3MixTfs_wf, ``matchesSym_cases, ``lcnfHeap_focus_local, ``baObj_mem_of_lcnfHeap,
+  ``f3Delta_baLen, ``f3Delta_addK, ``f3Delta_getEnd, ``f3Delta_restoreScratch, ``f3Delta_extsOk,
+  ``f3Delta_mix_retTyped, ``f3Delta_extsEnv_le, ``f3MixLcMod_hModuleOk,
+  ``f3MixCallerTopSpec_xfree, ``f3Delta_mixCaller, ``f3MixCallerTopSpec_le]
 
 end LeanQbeTest.T.LcnfC0ExternF3Common

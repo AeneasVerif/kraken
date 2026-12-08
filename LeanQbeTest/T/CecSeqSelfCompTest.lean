@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Cec.Seq.Model
 import LeanQbe.T.Examples.Cec.Seq.StepMiter
 import LeanQbe.T.Examples.Cec.Seq.Compose
 import LeanQbe.T.Examples.Cec.Seq.SelfComp
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Tests & Axiom Audits for Self-Composition Noninterference (`Cec.Seq.SelfComp`)
@@ -654,17 +655,17 @@ end
 
 /-! ## 5. Axiom Audits (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiter_implies_traceNonInterference
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiter_with_invariant
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiter_cex_implies_leak
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiterWithInv_cex_implies_leak
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiter_complete
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiterWithInv_complete
-#print axioms LeanQbe.T.Examples.Cec.Seq.selfCompMiter_cex_of_leak
-#print axioms LeanQbe.T.Examples.Cec.Seq.nonInterference_compose
-#print axioms maskedFilter_traceNonInterference
-#print axioms isolatedPipe_traceNonInterference
-#print axioms leakyBranch_rejected
-#print axioms compSys_traceNonInterference
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiter_implies_traceNonInterference
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiter_with_invariant
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiter_cex_implies_leak
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiterWithInv_cex_implies_leak
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiter_complete
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiterWithInv_complete
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.selfCompMiter_cex_of_leak
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.nonInterference_compose
+#assert_std3 maskedFilter_traceNonInterference
+#assert_std3 isolatedPipe_traceNonInterference
+#assert_std3 leakyBranch_rejected
+#assert_std3 compSys_traceNonInterference
 
 end LeanQbeTest.T.CecSeqSelfCompTest

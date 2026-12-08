@@ -471,10 +471,6 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
   cLet (OpCode.mul i64) (Arg.var p1.1, Arg.imm 4, ()) fun p1off =>
   cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var p1off.1, ()) fun p1addr =>
   cLd i32 (Arg.var p1addr.1) fun cref =>
-  cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun pfcr64 =>
-  cLet (OpCode.mul i64) (Arg.var pfcr64.1, Arg.imm 4, ()) fun pfcroff =>
-  cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var pfcroff.1, ()) fun pfcraddr =>
-  cLet (OpCode.prefetch .t1) (Arg.var pfcraddr.1, ()) fun _ =>
   cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 2, ()) fun p2 =>
   cLet (OpCode.zext 32 64) (Arg.var w0, ()) fun w0_64 =>
   cLet (OpCode.add i64) (Arg.var ctx.valsPtr, Arg.var w0_64.1, ()) fun wvaddr =>
@@ -485,7 +481,11 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
   cLet (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide)) (Arg.var swv.1, Arg.var sz8.1, ()) fun wsgt =>
   Expr.jnz (Arg.var wsgt.1)
     (innerStorePairContExpr wstkPtr w0 cref st st.ticks p2.1 jLp)
-    (cLet (OpCode.add i64) (Arg.var st.ticks, Arg.imm 1, ()) fun tk1 =>
+    (cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun pfcr64 =>
+     cLet (OpCode.mul i64) (Arg.var pfcr64.1, Arg.imm 4, ()) fun pfcroff =>
+     cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var pfcroff.1, ()) fun pfcraddr =>
+     cLet (OpCode.prefetch .t1) (Arg.var pfcraddr.1, ()) fun _ =>
+     cLet (OpCode.add i64) (Arg.var st.ticks, Arg.imm 1, ()) fun tk1 =>
      cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun cr64 =>
      cLet (OpCode.mul i64) (Arg.var cr64.1, Arg.imm 4, ()) fun croff =>
      cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var croff.1, ()) fun craddr =>

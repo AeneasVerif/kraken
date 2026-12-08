@@ -149,7 +149,7 @@ theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       assembleX64With rc fullCert.code none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc fullCert.code baseAddr
-      let exe := Kraken.Layout.apply layout fullCert.code
+      let exe := layout.apply fullCert.code
       (∃ hsmall : exe.sizeBefore fullCert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host fullCert.code layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
@@ -165,7 +165,7 @@ theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule
       assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc dirsAligned baseAddr
-      let exe := Kraken.Layout.apply layout dirsAligned
+      let exe := layout.apply dirsAligned
       (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

@@ -20,7 +20,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
-#include <math.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -92,6 +91,50 @@ static double now_sec(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+/* Self-contained IEEE-754 natural log & exp so static builds need no -lm. */
+static double fast_ln(double x) {
+  if (x <= 0.0) return -1e300;
+  uint64_t bits = 0;
+  memcpy(&bits, &x, sizeof(bits));
+  int e = (int)((bits >> 52) & 0x7FFULL) - 1023;
+  bits = (bits & ((1ULL << 52) - 1ULL)) | (1023ULL << 52);
+  double m = 1.0;
+  memcpy(&m, &bits, sizeof(m));
+  if (m > 1.4142135623730951) {
+    m *= 0.5;
+    e += 1;
+  }
+  double t = (m - 1.0) / (m + 1.0);
+  double t2 = t * t;
+  double p = t;
+  double sum = t;
+  for (int k = 3; k <= 19; k += 2) {
+    p *= t2;
+    sum += p / (double)k;
+  }
+  return 2.0 * sum + (double)e * 0.69314718055994530942;
+}
+
+static double fast_exp(double x) {
+  if (x > 700.0) return 1e300;
+  if (x < -700.0) return 0.0;
+  const double inv_ln2 = 1.44269504088896340736;
+  const double ln2 = 0.69314718055994530942;
+  double kf = x * inv_ln2;
+  int k = (kf >= 0.0) ? (int)(kf + 0.5) : (int)(kf - 0.5);
+  double r = x - (double)k * ln2;
+  double term = 1.0;
+  double sum = 1.0;
+  for (int i = 1; i <= 14; i++) {
+    term *= r / (double)i;
+    sum += term;
+  }
+  uint64_t scale_bits = (uint64_t)(k + 1023) << 52;
+  double scale = 1.0;
+  memcpy(&scale, &scale_bits, sizeof(scale));
+  return sum * scale;
 }
 
 static const char *host_arch_str(void) {
@@ -779,6 +822,7 @@ int main(int argc, char **argv) {
   const char *order_mode = "palindrome";
   const char *suites_csv = "all";
   const char *lanes_spec = "all";
+  int lanes_explicit = 0;
   int rounds = 3;
   int reps = 1;
   int no_pin = 0;
@@ -795,6 +839,7 @@ int main(int argc, char **argv) {
       out_path = argv[++i];
     } else if (strcmp(argv[i], "--lanes") == 0 && i + 1 < argc) {
       lanes_spec = argv[++i];
+      lanes_explicit = 1;
     } else if (strcmp(argv[i], "--rounds") == 0 && i + 1 < argc) {
       rounds = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
@@ -855,6 +900,12 @@ int main(int argc, char **argv) {
     return 3;
   }
 
+  if (!lanes_explicit && !items[0].has_fi_col) {
+    active_lanes[0] = LANE_CLANG;
+    active_lanes[1] = LANE_LEANQBE;
+    n_active = 2;
+  }
+
   for (int k = 0; k < n_active; k++) {
     if (active_lanes[k] == LANE_FASTINTERP && !items[0].has_fi_col) {
       fprintf(stderr, "ERROR: fastinterp lane requested, but %s has only 6 columns\n", manifest_path);
@@ -865,9 +916,15 @@ int main(int argc, char **argv) {
 
   if (list_only) {
     for (int i = 0; i < nitems; i++) {
-      printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-             items[i].suite, items[i].workload, items[i].kind,
-             items[i].bins[0], items[i].bins[1], items[i].bins[2], items[i].args);
+      if (items[i].has_fi_col) {
+        printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+               items[i].suite, items[i].workload, items[i].kind,
+               items[i].bins[0], items[i].bins[1], items[i].bins[2], items[i].args);
+      } else {
+        printf("%s\t%s\t%s\t%s\t%s\t%s\n",
+               items[i].suite, items[i].workload, items[i].kind,
+               items[i].bins[0], items[i].bins[1], items[i].args);
+      }
     }
     free(items);
     return 0;
@@ -1000,16 +1057,16 @@ int main(int argc, char **argv) {
     double mc = best_ms[wi * NUM_LANES + LANE_CLANG];
     double mq = best_ms[wi * NUM_LANES + LANE_LEANQBE];
     double mf = best_ms[wi * NUM_LANES + LANE_FASTINTERP];
-    if (mc >= 0.05 && mf > 0.0) { log_fi_c += log(mf / mc); n_fi_c++; }
-    if (mq >= 0.05 && mf > 0.0) { log_fi_q += log(mf / mq); n_fi_q++; }
-    if (mc >= 0.05 && mq > 0.0) { log_q_c += log(mq / mc); n_q_c++; }
+    if (mc >= 0.05 && mf > 0.0) { log_fi_c += fast_ln(mf / mc); n_fi_c++; }
+    if (mq >= 0.05 && mf > 0.0) { log_fi_q += fast_ln(mf / mq); n_fi_q++; }
+    if (mc >= 0.05 && mq > 0.0) { log_q_c += fast_ln(mq / mc); n_q_c++; }
   }
 
   fprintf(stderr, "[fi_suite_runner] DONE total_runs=%d parity_failures=%d",
           total_runs, parity_failures);
-  if (n_q_c > 0) fprintf(stderr, " geomean_qbe_vs_c=%.3fx", exp(log_q_c / n_q_c));
-  if (n_fi_c > 0) fprintf(stderr, " geomean_fi_vs_c=%.3fx", exp(log_fi_c / n_fi_c));
-  if (n_fi_q > 0) fprintf(stderr, " geomean_fi_vs_qbe=%.3fx", exp(log_fi_q / n_fi_q));
+  if (n_q_c > 0) fprintf(stderr, " geomean_qbe_vs_c=%.3fx", fast_exp(log_q_c / n_q_c));
+  if (n_fi_c > 0) fprintf(stderr, " geomean_fi_vs_c=%.3fx", fast_exp(log_fi_c / n_fi_c));
+  if (n_fi_q > 0) fprintf(stderr, " geomean_fi_vs_qbe=%.3fx", fast_exp(log_fi_q / n_fi_q));
   fputc('\n', stderr);
 
   if (fo != stdout) fclose(fo);

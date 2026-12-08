@@ -14,8 +14,7 @@ import LeanQbe.T.Logic.Bytes
 # Shared `Strings` L4a Helpers (`Runtime.Proofs.Strings.L4aHelpers`)
 
 Provides:
-1. `@[c0_load]` / `@[c0_store]` offset/byte-slice bridges over `Runtime.Proofs.Lib.Containers`
-   and `bytes_to_region` (used by `L4a` leaves and re-exported by `LcnfC0StringsProof1` shell).
+1. Offset/byte-slice bridges over `Runtime.Proofs.Lib.Containers` and `bytes_to_region`.
 2. Shared bit-mask, UTF-8 counting, string-payload/layout (`strRest`, `str_load_sz`,
    `strObj_expose_bytes`), and `List` update helpers used across `L4a` leaf proofs.
 -/
@@ -26,30 +25,29 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-/-! ## 1. `@[c0_load]` / `@[c0_store]` Bridges & Region Helpers -/
+/-! ## 1. Offset / Byte-Slice Bridges & Region Helpers -/
 
-@[c0_load] public theorem r2b_c0_load_cell64_add24 {a v : BitVec 64} {R : Mem 64 → Prop}
+public theorem r2b_c0_load_cell64_add24 {a v : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (h : (cell64 (a + 24#64) v ⋆ R) m) : loadVal m i64 (a + 24#64) = some v :=
   loadVal_cell64 h
 
-@[c0_store] public theorem r2b_c0_store_cell64_add24 {a v0 : BitVec 64} (v : BitVec 64)
+public theorem r2b_c0_store_cell64_add24 {a v0 : BitVec 64} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 (a + 24#64) v0 ⋆ R) m) :
     storeOk m i64 (a + 24#64) ∧ (cell64 (a + 24#64) v ⋆ R) (storeMem m i64 (a + 24#64) v) :=
   store_cell64 v h
 
-@[c0_load] public theorem r2b_c0_load_array64_add8_mul8 {a i : BitVec 64}
+public theorem r2b_c0_load_array64_add8_mul8 {a i : BitVec 64}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 8#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
     loadVal m i64 (a + 8#64 + 8#64 * i) = some xs[i.toNat] := by
   rw [bv64_8mul_eq_ofNat]
   exact loadVal_array64 hi h
 
-@[c0_store] public theorem r2b_c0_store_array64_add8_mul8 {a i : BitVec 64}
+public theorem r2b_c0_store_array64_add8_mul8 {a i : BitVec 64}
     {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 8#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
     storeOk m i64 (a + 8#64 + 8#64 * i) ∧
@@ -57,14 +55,14 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
   rw [bv64_8mul_eq_ofNat]
   exact store_array64 v hi h
 
-@[c0_load] public theorem r2b_c0_load_array64_add16_mul8 {a i : BitVec 64}
+public theorem r2b_c0_load_array64_add16_mul8 {a i : BitVec 64}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 16#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
     loadVal m i64 (a + 16#64 + 8#64 * i) = some xs[i.toNat] := by
   rw [bv64_8mul_eq_ofNat]
   exact loadVal_array64 hi h
 
-@[c0_store] public theorem r2b_c0_store_array64_add16_mul8 {a i : BitVec 64}
+public theorem r2b_c0_store_array64_add16_mul8 {a i : BitVec 64}
     {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 16#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
     storeOk m i64 (a + 16#64 + 8#64 * i) ∧
@@ -73,13 +71,13 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
   rw [bv64_8mul_eq_ofNat]
   exact store_array64 v hi h
 
-@[c0_load] public theorem r2b_c0_load_bytes_add32 {a i : BitVec 64} {bs : List UInt8}
+public theorem r2b_c0_load_bytes_add32 {a i : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes (a + 32#64) bs ⋆ R) m)
     (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + 32#64 + i) = some (BitVec.ofNat 8 bs[i.toNat].toNat) :=
   r2_load_bytes_bv h hi hlen
 
-@[c0_store] public theorem r2b_c0_store_bytes_add32 {a i : BitVec 64} {bs : List UInt8}
+public theorem r2b_c0_store_bytes_add32 {a i : BitVec 64} {bs : List UInt8}
     (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (bytes (a + 32#64) bs ⋆ R) m) (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     storeOk m i8 (a + 32#64 + i) ∧
@@ -87,7 +85,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
         (storeMem m i8 (a + 32#64 + i) v) :=
   store_bytes_at_bv v hi hlen h
 
-@[c0_load] public theorem r2b_c0_load_bytes_bv_addk {a i k : BitVec 64} {bs : List UInt8}
+public theorem r2b_c0_load_bytes_bv_addk {a i k : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m)
     (hi : (i + k).toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + i + k) = some (BitVec.ofNat 8 bs[(i + k).toNat].toNat) := by
@@ -95,7 +93,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
   rw [ha]
   exact r2_load_bytes_bv h hi hlen
 
-@[c0_load] public theorem r2b_c0_load_bytes_head {a : BitVec 64} {b : UInt8} {bs : List UInt8}
+public theorem r2b_c0_load_bytes_head {a : BitVec 64} {b : UInt8} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a (b :: bs) ⋆ R) m)
     (hlen : (b :: bs).length ≤ 2 ^ 64) :
     loadVal m i8 a = some (BitVec.ofNat 8 b.toNat) := by
@@ -103,7 +101,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
   rw [ha]
   exact r2_load_bytes_bv (a := a) (i := 0#64) h (by simp) hlen
 
-@[c0_store] public theorem r2b_c0_store_bytes_single {a : BitVec 64} {b : UInt8} (v : BitVec 8)
+public theorem r2b_c0_store_bytes_single {a : BitVec 64} {b : UInt8} (v : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a [b] ⋆ R) m) :
     storeOk m i8 a ∧ (bytes a [UInt8.ofNat v.toNat] ⋆ R) (storeMem m i8 a v) := by
   have ha : a = a + 0#64 := (BitVec.add_zero a).symm

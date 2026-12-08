@@ -15,7 +15,7 @@ XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, with zero `hbuild
 ## Plain-English Claim
 * **Standalone `45`-fn pure-C0 ARiSCA ART v1.5 checker (`arisca_check_bytes`, `byteSem`):**
   - `ariscaX64_byteSem_spec`: closed host-free `CodeImage.Spec` on `ariscaImg` (`0` build
-    hypotheses, `abiClean` checked, `704 B ≤ 2048 B` stack bound) establishing `(obs.rc = 0#64 ∨
+    hypotheses, `abiClean` checked, `816 B ≤ 2048 B` stack bound) establishing `(obs.rc = 0#64 ∨
     obs.rc = 20#64) ∧ (obs.rc = 20#64 → ∃ g, parseAig ... = some g ∧ ariscaCircuitProp ... g)`.
   - `ariscaX64_byteSem_returns_accept_mul2` & `ariscaProc_x64_returns_accept_mul2`: closed
     operational `ByteSteps` / `NativeProc.Returns` witnesses returning `20#64` on a `2×2`
@@ -32,8 +32,9 @@ XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, with zero `hbuild
   `X64ConformingCall`, `parseAig`, `ariscaCircuitProp`, `wordAt`.
 
 ## Explicit Non-Claims / Known Gaps
-* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
-  `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by `292` Intel XED blocks, step
+* **Assumption A1 (`CPU = byteSem`, `CPUID.LZCNT = 1`, `CPUID.BMI1 = 1`):** Physical CPU execution
+  from `img.text` is modeled by `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by
+  `297` verbatim Intel XED blocks assuming `CPUID.LZCNT = 1` and `CPUID.BMI1` / `TZCNT = 1`, step
   by Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw data
   directives at realization.
 * **External OS / Runtime TCB:** `CodeImage` is relocation-free and non-ELF; OS `mmap`/`mprotect`,

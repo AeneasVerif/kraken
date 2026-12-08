@@ -776,9 +776,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hfc1_gt : 1 < (fc + 1#32).toNat := hc
-                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by
-                            intro h1; rw [h1] at hfc1_gt; revert hfc1_gt; decide
+                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by have := hc; bv_omega
                           exact hJpost (ml, md, fc + 1#32, k, lm) m'
                             ⟨Nat.le_of_lt hk_lt, hlm, fun h1 => absurd h1 hfc1_ne1, hml_lt, hm'⟩
                       · ftactic =>
@@ -800,7 +798,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                               0#32).toNat]?.getD 0#8 &&& 1#8) ≠ 0#8 := by
                             rw [har_idx_eq, ← lmBit2Inv_preserves_bit0 hlm hl_lt_mv]; exact hb0_ne
                           have hfc1_le : (fc + 1#32).toNat ≤ 1 := by
-                            have : ¬ 1 < (fc + 1#32).toNat := hc; omega
+                            have : fc.toNat + 1 ≤ 1 := hc; bv_omega
                           exact hJinc (ml, md, fc + 1#32, lm) m'
                             ⟨hfc1_le, hml_lt, lmBit2Inv_skip hlm hlm0_b0, hm'⟩
                       · ftactic =>
@@ -1245,11 +1243,7 @@ public theorem kissat_factor_filter_row_wp {Γ : Env}
                     fsteps_nogrp
                     · ftactic =>
                         have hqi_lt : qi.toNat < cur_qn.toNat := by assumption
-                        have hnq_lt : nq.toNat < par_off.toNat - nrow_off.toNat := by
-                          have hsub : (par_off - nrow_off).toNat =
-                              par_off.toNat - nrow_off.toNat := by
-                            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hno_po)]
-                          rw [← hsub]; exact hc
+                        have hnq_lt : nq.toNat < par_off.toNat - nrow_off.toNat := hc
                         have hsb_cur_len : sb.length = h.scratch_cap.toNat := hout.1
                         have hm_r := hmat.2.2.2.2.2 (step - 1) (by omega)
                         have hro_qi : (row_off + qi).toNat = row_off.toNat + qi.toNat := by

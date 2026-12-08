@@ -16,7 +16,9 @@ stages plus pure-Lean assembly:
 2. **Target legalization ([`Legal.lean`](Legal.lean), [`LegalFlat.lean`](LegalFlat.lean)):**
    Lowers source types and operations to each target's `LegalTarget` (`x64LegalTarget`: `[8, 16,
    32, 64]` scalar + `[128, 256, 512]` packed `i32`/`f32` SIMD; `armLegalTarget`: `[8, 16, 32, 64]`
-   scalar only, `VReg := Empty`), gated by `supportsSource`.
+   scalar only, `VReg := Empty`, with experimental `armNeonTarget` / `armNeonLegalTarget` adding
+   `128`-bit NEON `v4i32` / `.pair` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean)), gated by
+   `supportsSource`.
 3. **Late mid-end optimization ([`Opt.lean`](Opt.lean), [`Main.lean`](Main.lean), [`MainFlat.lean`](MainFlat.lean)):**
    `divConst`, `memLoad`, `loadGather`, `assumeBits`, `ifOptBits`, `simplifyGroupFast`,
    `assumeElim`, `deadLoadElim`, `copyWiden`, `addrRangeOpt`, `gvn`, `licm`, `dceP`, `loopRotate`,
@@ -36,9 +38,9 @@ stages plus pure-Lean assembly:
    encodes AArch64 against **`173`** official Arm `ISA_A64_xml` `<regdiagram>` rows across **`19`**
    disjoint groups ([`ArmXmlSpec.lean`](Arm64/AsmV2/ArmXmlSpec.lean)) plus 8B-aligned literal pools,
    emitting non-ELF `CodeImage`s or ELF64 `ET_REL` `.o` objects ([`Asm/Elf64.lean`](Asm/Elf64.lean)).
-   *(Older docstrings in [`LeanQbe-README.md`](../../LeanQbe-README.md) & `Claims/*/AsmV2.lean` still
-   cite pre-expansion `292` XED blocks and `148` Arm XML rows / `17` groups before `prefetch`/`NOP`/
-   `ADR`/`LDP`-pre-post/`LDUR` additions.)*
+   *(Older docstrings in `Claims/*/AsmV2.lean` & `ArmXmlSpec.lean` still cite pre-expansion `292`
+   XED blocks and `148`/`158` Arm XML rows / `17` groups before `prefetch`/`NOP`/`ADR`/`LDP`-pre-post/
+   `LDUR` additions.)*
 
 ---
 
@@ -54,8 +56,9 @@ stages plus pure-Lean assembly:
 ### 1. Standalone CLI Compilers (`leanqbe`, `leanqbe-arm64`, `tools/leanqbe_run/`)
 
 The two arch-isolated binaries [`Main.lean`](../../Main.lean) (`leanqbe`) and
-[`MainArm64.lean`](../../MainArm64.lean) (`leanqbe-arm64`) expose `19` built-in programs
-([`Examples/Programs.lean`](Examples/Programs.lean)), `-O0`–`-O3`, `--opt-flags=<spec>`,
+[`MainArm64.lean`](../../MainArm64.lean) (`leanqbe-arm64`) expose `19` built-in CLI names (`17`
+distinct programs; `uf`, `unionfind`, and `uf_bench` alias `ufFns` in
+[`Examples/Programs.lean`](Examples/Programs.lean)), `-O0`–`-O3`, `--opt-flags=<spec>`,
 `--no-loop-align`, `--emit={asm,obj,c99,h}`, and `--il` via [`Driver.lean`](Driver.lean).
 [`tools/leanqbe_run/leanqbe_run.py`](../../tools/leanqbe_run/README.md) wraps external `.qbe`/`.tqbe`,
 `.c0`, `.wasm`, and `.lean` inputs:
@@ -146,11 +149,11 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
 | Layer / Mode | Level | Headline Theorems & `Claims/` Entrypoints | What Is Proved |
 | :--- | :---: | :--- | :--- |
 | **Core Compiler & Machine Model** | **Assembly** (`∀ Host`) + **QBE** | [`Core/Compiler`](../Claims/Core/Compiler.lean) (`compileModule_sound`, `compileFlatFn_eq_compileFn`, `compileModuleFlat_eq`), [`Core/MachineModel`](../Claims/Core/MachineModel.lean) (`Eventually_iff`, `Eventually_least`, `AbiGprHolds_bits_def`, `link_scc_static`, `link_scc_static_of_scc`, `fnSpec_iff_forall_targetSafe_cptr`), [`MainLink`](MainLink.lean) (`linkCompiled{,List}_fnSpec`) | Target-generic total-correctness preservation (`Func.wp → Target.FnSpec`) across all 4 compiler stages, bit-for-bit flat-vs-PHOAS parity, multi-chunk & cyclic-SCC linear stack-bound linking, and exact XCAP `TargetSafe` equivalence |
-| **x86-64 & AArch64 Backends (`step1`)** | **Assembly** (`∀ Host`) | [`X64/Compiler`](../Claims/X64/Compiler.lean) (`compile_x64_sound`, `linkedCert_x64_fnSpec`, `x64_{gprSpec,vecSpec,frameSpec,labelClean}`, `x64SupportsOp_parity`), [`Arm64/Compiler`](../Claims/Arm64/Compiler.lean) (`compile_arm64_sound`, `linkedCert_arm64_fnSpec`, `armGprSpec`, `arm_frameSpec`, `armLabelClean`), [`X64/Machine`](../Claims/X64/Machine.lean) & [`Arm64/Machine`](../Claims/Arm64/Machine.lean), plus `isEven`/`recSum`/`tracer` specs & concrete witnesses | Exact SysV (`rsp+8 ≡ 0 (16)`, `rbx/rbp/r12–r15`) & AAPCS64 (`SP % 16 = 0`, `X30 = ra`, `X19–X29`) ABI/frame preservation, verified GPR/SIMD isel, label uniqueness, and non-vacuous mutual-recursion, exit-path, and heap-mutation runs |
+| **x86-64 & AArch64 Backends (`step1`)** | **Assembly** (`∀ Host`) | [`X64/Compiler`](../Claims/X64/Compiler.lean) (`compile_x64_sound`, `linkedCert_x64_fnSpec`, `x64_{gprSpec,vecSpec,frameSpec,labelClean}`, `x64SupportsOp_parity`), [`Arm64/Compiler`](../Claims/Arm64/Compiler.lean) (`compile_arm64_sound`, `linkedCert_arm64_fnSpec`, `armGprSpec`, `arm_frameSpec`, `armLabelClean`), [`X64/Machine`](../Claims/X64/Machine.lean) & [`Arm64/Machine`](../Claims/Arm64/Machine.lean), plus `isEven`/`recSum`/`tracer` specs & concrete witnesses | SysV (`rsp+8 ≡ 0 (16)`, `rbx/rbp/r12–r15`) & AAPCS64 (`SP % 16 = 0`, `X30 = ra`, `X19–X29`) ABI/frame preservation (requiring 64-bit zero-extended sub-64-bit args in `AbiGprHolds`, with `DF`/`MXCSR`/`x18`/`d8–d15` checked statically at `byteSem` via `abiClean`), verified GPR/SIMD isel, label uniqueness, and non-vacuous mutual-recursion, exit-path, and heap-mutation runs |
 | **Untrusted-Hint `[H1]` Firewall & Layout** | **Assembly** + CI guard | [`RegaLemmas`](RegaLemmas.lean) (`lowerFn_correct`, `lowerFn_labelsUnique`), [`BlockLayoutLemmas`](BlockLayoutLemmas.lean) (`layoutDirs_labelsUnique`), [`Main.lean`](Main.lean) (`PostPairOk`), [`scripts/check_firewall.py`](../../scripts/check_firewall.py) (`check_h1_hints_firewall`) | `Live`/`LiveW62`/`Spill` (and `MainHints`/`MainSplice`) sit **100% outside the TCB**: faulty hints can only cause lowering rejection; CI statically forbids transitive `Live`/`Spill` imports in `Build/*`, `MainCert*`, & `Claims/*` (`12` shrink-only grandfathered legacy `Claims/` files) |
-| **Address-Independent Determinism** | **QBE** & **Assembly** (`∀ Host`) | [`Core/Determinism`](../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `{kissat,bv,vibesat}_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`), [`X64/Determinism`](../Claims/X64/Determinism.lean) & [`Arm64/Determinism`](../Claims/Arm64/Determinism.lean) (`{kissat,bv}_solve_bytes_det_{x64,arm64}`) | Existence of a pure buffer-address-free function `F` predicting return code, SAT model, and masked scalar workspace bytes across all valid `DetBuffersOk` buffer placements and arbitrary `Host` embeddings |
-| **Vendor-Table `AsmV2` & `byteSem` (`stepB`)** | **Assembly** (host-free `stepB`) | [`X64/AsmV2`](../Claims/X64/AsmV2.lean) & [`Arm64/AsmV2`](../Claims/Arm64/AsmV2.lean) (`assemble{X64,Arm64}CodeImage_spec`, `*HostOfBuild_loaded`, `*_linkedCert{,Scc}_native_spec`, `lrat{X64,Arm64}_{spec,returns_accept,returns_rat_accept,returns_reject,consistent}`), [`X64/ByteSem`](../Claims/X64/ByteSem.lean) & [`Arm64/ByteSem`](../Claims/Arm64/ByteSem.lean) (`byteSem_mayReturn_def`, `arisca*_byteSem_*`), [`Amd64`](Amd64/AsmV2/ElfLowerSound.lean) / [`Arm64`](Arm64/AsmV2/ElfLower.lean) `lowerDirectives_closed_sound{,_aligned}` | Zero-reproof lifting of any closed `LinkedCert`/`LinkedCertScc` onto fetched-byte `stepB`/`ByteSteps` semantics (`XedKrakenDecodeRel` / `ArmXmlKrakenDecodeRel` + `Arm64PoolSound`, `abiClean` checked) and closed-module (`relocs = []`) `.text` byte refinement (`loopAlign = false` and `true`) |
-| **Standalone CLI & `runExec` Runtime** | **Mixed** | [`Driver.lean`](Driver.lean), [`LeanQbeAttest.lean`](../../attest/LeanQbeAttest.lean), [`LeanQbeNative.lean`](../../native/LeanQbeNative.lean) | `runExec` mints 1 narrow observation axiom per accepting run (`.kernelOnly`: `0`); standalone CLI `.s`/`.o` binaries carry no automatic per-binary `emit_eq` unless linked through certified `Build/` `EmitData` |
+| **Address-Independent Determinism** | **QBE** & **Assembly** (`∀ Host`) | [`Core/Determinism`](../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `{kissat,bv,vibesat}_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`), [`X64/Determinism`](../Claims/X64/Determinism.lean) & [`Arm64/Determinism`](../Claims/Arm64/Determinism.lean) (`{kissat,bv}_solve_bytes_det_{x64,arm64}`) | Existence of a noncomputable (`Classical.choose`) pure buffer-address-free function `F` predicting return code, SAT model, and masked scalar workspace bytes across all valid `DetBuffersOk` buffer placements (`workPtr % 64 = 0`, `2^40` headroom) and arbitrary `Host` embeddings (`kissat_reloc_checked_420` covers `411` phase fns + `6` entry + `init_ptrs` = all `418/418` live Kissat fns; `vibesat_solve_bytes_det_ir` leaves `hGuestReloc` uninstantiated on any concrete Wasm guest) |
+| **Vendor-Table `AsmV2` & `byteSem` (`stepB`)** | **Assembly** (host-free `stepB`) | [`X64/AsmV2`](../Claims/X64/AsmV2.lean) & [`Arm64/AsmV2`](../Claims/Arm64/AsmV2.lean) (`assemble{X64,Arm64}CodeImage_spec`, `*HostOfBuild_loaded`, `*_linkedCert{,Scc}_native_spec`, `lrat{X64,Arm64}_{spec,returns_accept,returns_rat_accept,returns_reject,consistent}`), [`X64/ByteSem`](../Claims/X64/ByteSem.lean) & [`Arm64/ByteSem`](../Claims/Arm64/ByteSem.lean) (`byteSem_mayReturn_def`, `arisca*_byteSem_*`), [`Amd64`](Amd64/AsmV2/ElfLowerSound.lean) `lowerDirectives_closed_sound{,_aligned}` / [`Arm64`](Arm64/AsmV2/ElfLower.lean) `lowerDirectives_closed_sound` (w/ `loopAlign`) | Zero-reproof lifting of any closed `LinkedCert`/`LinkedCertScc` onto fetched-byte `stepB`/`ByteSteps` semantics (`XedKrakenDecodeRel` / `ArmXmlKrakenDecodeRel` + `Arm64PoolSound`, `abiClean` checked) and closed-module (`lm.relocs = []`) `.text` byte refinement (`loopAlign = false` and `true`) |
+| **Standalone CLI & `runExec` Runtime** | **Mixed** | [`Driver.lean`](Driver.lean), [`LeanQbeAttest.lean`](../../attest/LeanQbeAttest.lean), [`LeanQbeNative.lean`](../../native/LeanQbeNative.lean) | `runExec` mints 1 narrow observation axiom per accepting run (`.kernelOnly`: `0`; `.interpOnly` trusts Lean compiler/runtime to evaluate `interpFlatCallBA`, with zero C/ISA TCB and arbitrary `.interp` hooks sealed); standalone CLI `.s`/`.o` binaries carry no automatic per-binary `emit_eq` unless linked through certified `Build/` `EmitData` |
 
 ### Trusted Computing Base & Explicit Non-Claims
 
@@ -173,12 +176,16 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
 - **Floating-point, SIMD, & syscall scope:** Scalar floating-point is unsupported (`Ty.float` fails
   `Isa.isLegalTy`/`hasBank`; only 128-bit packed `f32` `fadd`/`fsub` exist on x64 `IselVec`, and
   `abiClean` rejects SSE FP `addps`/`subps` on `byteSem`). `Amd64/AsmV2/Codec` excludes
-  `AvxOperation` and high-byte `%ah..%dh`; `Arm64/AsmV2/Encode` is scalar-only (`VReg := Empty`)
-  and excludes `BFM`/`BIC_s`/`BICS_s`/`EON_s`. The IR has no syscalls, threads, exceptions, or
-  heap allocator — all memory enters as caller-provided flat byte buffers or declared `exit`s.
+  `AvxOperation` and high-byte `%ah..%dh`; `Arm64/AsmV2/Encode` is scalar-only (`armLegalTarget`,
+  `VReg := Empty`; experimental `armNeonTarget` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean) is
+  separate from `AsmV2`) and excludes `BFM`/`BIC_s`/`BICS_s`/`EON_s`. The IR has no syscalls,
+  threads, exceptions, or heap allocator — all memory enters as caller-provided flat byte buffers
+  or declared `exit`s.
 - **Execution runtime & Lean kernel:** Lean 4's kernel is trusted everywhere; `runExec` native JIT
-  additionally trusts the `23`-line `W^X` C loader ([`native/LeanQbeNative.lean`](../../native/LeanQbeNative.lean)),
-  and `.interpOnly` trusts Lean's compiler/runtime (`.kernelOnly` adds `0` extra axioms).
+  (`.nativeOnly`) additionally trusts the `23`-line `W^X` C loader ([`native/LeanQbeNative.lean`](../../native/LeanQbeNative.lean)),
+  Kraken, and the host CPU; `.interpOnly` trusts Lean's compiler/runtime (`interpFlatCallBA`,
+  zero C/ISA TCB, arbitrary `.interp` hooks permanently sealed out of `LeanQbeAttest`); `.kernelOnly`
+  adds `0` extra axioms.
 
 ---
 
@@ -251,9 +258,9 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/`](.) (`274` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
-| [`Amd64/`](Amd64/) (`441` files) & [`Arm64/`](Arm64/) (`415` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`29` x64 XED + `10` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
-| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`19`), [`Det/`](Det/) (`23`), [`Xcap/`](Xcap/) (`4`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, and XCAP `TargetSafe` bridges |
+| [`LeanQbe/T/`](.) (`289` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
+| [`Amd64/`](Amd64/) (`443` files) & [`Arm64/`](Arm64/) (`420` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends (`Arm64/VecTarg` adds experimental NEON), `AsmV2/` (`29` x64 XED + `10` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
+| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`22`), [`Det/`](Det/) (`23`), [`Xcap/`](Xcap/) (`4`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, and XCAP `TargetSafe` bridges |
 | [`Main.lean`](../../Main.lean), [`MainArm64.lean`](../../MainArm64.lean), [`tools/leanqbe_run/`](../../tools/leanqbe_run/README.md) | Standalone `leanqbe` / `leanqbe-arm64` CLI binaries and unified multi-frontend Python driver |
 | [`test/kraken_isa/`](../../test/kraken_isa/README.md), [`test/asm_elf64/`](../../test/asm_elf64/), [`examples/native_collatz/`](../../examples/native_collatz/README.md) | Kraken ISA differential-fuzzing suite, ELF64 GAS/LLVM link+exec tests, and `runExec` `byteSem` showcases |
 

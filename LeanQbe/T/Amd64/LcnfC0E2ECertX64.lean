@@ -1,3 +1,7 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
 public import LeanQbe.T.LeanLCNF.E2EDemos
@@ -5,30 +9,24 @@ public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.LcnfC0RecDemoCertX64
 public import LeanQbe.T.Amd64.LcnfC0TreeDemoCertX64
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertSeg
-meta import Lean
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
+meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64
 meta import LeanQbe.T.LeanLCNF.E2EDemos
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
-meta import Kraken.X64.Syntax
 meta import LeanQbe.T.MainHints
 
 /-!
 # End-to-End SysV x86-64 `lean_fn_compiled` Certificates (`LcnfC0E2ECertX64`)
 
 Arbitrary-host (`[hh : Host]` containing `cert.code` at `k₀`, unique labels, `lcnf_panic`
-defined) x86-64 native machine-code compilation theorems instantiated from the target-parametric
-proofs in `LeanQbe.T.LeanLCNF.E2EDemos` while reusing pre-verified runtime/demo certificates
-with ZERO runtime recompilation and ZERO hand-written Tier-H or Tier-T WP:
-
-1. `e2eAddNatX64_fnSpec` (`E2EAddNat.addNat`, `lean_fn_compiled_acyclic`)
-2. `e2eFactAccX64_fnSpec` (`E2EFactAcc.factAcc`, `lean_fn_compiled_loop`)
-3. `e2eListSumX64_fnSpec` (`RecDemo.listSum`, `lean_fn_compiled_scc` reusing `recDemoX64Cert`)
-4. `e2eTreeSumX64_fnSpec` & `e2eTreeSizeX64_fnSpec` (`TreeDemo.{treeSum,treeSize}`, reusing
-   `treeDemoX64Cert`)
+defined) SysV x86-64 native machine-code compilation theorems instantiated from the
+target-parametric proofs in `LeanQbe.T.LeanLCNF.E2EDemos` while reusing pre-verified
+runtime/demo certificates with ZERO runtime recompilation and ZERO hand-written Tier-H or
+Tier-T WP.
 -/
 
 set_option autoImplicit false
@@ -39,12 +37,13 @@ namespace LeanQbe.T.Amd64.LcnfC0E2ECertX64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Amd64
 open LeanQbe.T.LeanLCNF.E2EDemos Kraken
+open scoped LeanQbe.T
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreCert`) -/
 
 linked_seg_cert! e2eAddNatX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
   (lcnfProgMod e2eAddNatTfs) (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms)
-  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
+  (nX := 64) (chunkSize := 1) (maxBound := 2048) (maxDirs := 600)
 
 noncomputable def e2eAddNatX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
@@ -55,7 +54,7 @@ theorem e2eAddNatLinkedMod_x64_legalSig :
     LegalSigAll x64LegalTarget e2eAddNatLinkedMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Arbitrary-host x86-64 machine-code theorem for extracted `E2EAddNat.addNat`. -/
+/-- Arbitrary-host SysV x86-64 machine-code theorem for extracted `E2EAddNat.addNat`. -/
 theorem e2eAddNatX64_fnSpec [hh : Host] (k₀ : Nat)
     (hc : e2eAddNatX64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (hexits : ∀ g ∈ rtExitSyms, x64Target.Defined hh g) :
@@ -71,7 +70,7 @@ theorem e2eAddNatX64_fnSpec [hh : Host] (k₀ : Nat)
 
 linked_seg_cert! e2eFactAccX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
   (lcnfProgMod e2eFactAccTfs) (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms)
-  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
+  (nX := 64) (chunkSize := 1) (maxBound := 2048) (maxDirs := 600)
 
 noncomputable def e2eFactAccX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
@@ -82,7 +81,7 @@ theorem e2eFactAccLinkedMod_x64_legalSig :
     LegalSigAll x64LegalTarget e2eFactAccLinkedMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Arbitrary-host x86-64 machine-code theorem for extracted `E2EFactAcc.factAcc` (`k = 20`). -/
+/-- Arbitrary-host SysV x86-64 machine-code theorem for `E2EFactAcc.factAcc` (`k = 20`). -/
 theorem e2eFactAccX64_fnSpec [hh : Host] (k₀ : Nat)
     (hc : e2eFactAccX64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (hexits : ∀ g ∈ rtExitSyms, x64Target.Defined hh g) :
@@ -98,7 +97,7 @@ theorem e2eFactAccX64_fnSpec [hh : Host] (k₀ : Nat)
 
 /-! ## 3. Reusing `recDemoX64Cert` & `treeDemoX64Cert` (Zero Recompilation) -/
 
-/-- Arbitrary-host x86-64 `lean_fn_compiled_scc` theorem for `RecDemo.listSum` reusing
+/-- Arbitrary-host SysV x86-64 `lean_fn_compiled_scc` theorem for `RecDemo.listSum` reusing
 `recDemoX64Cert`. -/
 theorem e2eListSumX64_fnSpec [hh : Host] (k₀ : Nat)
     (hc : recDemoX64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
@@ -114,7 +113,7 @@ theorem e2eListSumX64_fnSpec [hh : Host] (k₀ : Nat)
     ⟨_, _, _, _, _, rfl⟩ recDemoLinkedMod_fns_wf
     (by rw [recDemoX64Cert_listSum_bound]; decide) (by decide) (by decide)
 
-/-- Arbitrary-host x86-64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSum` reusing
+/-- Arbitrary-host SysV x86-64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSum` reusing
 `treeDemoX64Cert`. -/
 theorem e2eTreeSumX64_fnSpec [hh : Host] (k₀ : Nat)
     (hc : treeDemoX64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
@@ -130,7 +129,7 @@ theorem e2eTreeSumX64_fnSpec [hh : Host] (k₀ : Nat)
     ⟨_, _, _, _, _, _, _, _, rfl⟩ treeDemoLinkedMod_fns_wf
     (by rw [treeDemoX64Cert_treeSum_bound]; decide) (by decide) (by decide)
 
-/-- Arbitrary-host x86-64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSize` reusing
+/-- Arbitrary-host SysV x86-64 `lean_fn_compiled_scc` theorem for `TreeDemo.treeSize` reusing
 `treeDemoX64Cert`. -/
 theorem e2eTreeSizeX64_fnSpec [hh : Host] (k₀ : Nat)
     (hc : treeDemoX64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)

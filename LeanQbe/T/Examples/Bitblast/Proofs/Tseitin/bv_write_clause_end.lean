@@ -6,14 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_write_clause_end` (`Proofs.Tseitin.bv_write_clause_end`)
-
-Proves `bv_write_clause_end_wp` (`Γ`-parametric `Func.wp` soundness for `bv_write_clause_end`).
 -/
 
 set_option autoImplicit false
@@ -22,17 +19,11 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
 open Std.ExtHashMap
-open LeanQbe.T
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
-
-@[local framecalc ←] private theorem bytes_cons2_fc (a : BitVec 64) (x y : UInt8)
-    (xs : List UInt8) (hfit : FC.Later (1 + (y :: xs).length ≤ 2 ^ 64)) (m : Mem 64)
-    (h : (bytes a [x] ⋆ bytes (a + BitVec.ofNat 64 1) (y :: xs)) m) :
-    bytes a (x :: y :: xs) m :=
-  FC.bytes_append_imp a [x] (y :: xs) hfit m h
 
 /-- WP soundness proof for `bv_write_clause_end` against `bvWriteClauseEndSpec`. -/
 public theorem bv_write_clause_end_wp (Γ : Env) :

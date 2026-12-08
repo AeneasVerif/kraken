@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause
 import LeanQbe.T.MainCertFlat

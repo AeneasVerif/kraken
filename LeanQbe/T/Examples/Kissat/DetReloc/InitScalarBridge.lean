@@ -9,13 +9,8 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Kissat Initial Scalar Normalization Equivalence (`Kissat.DetReloc.InitScalarBridge`)
@@ -33,7 +28,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

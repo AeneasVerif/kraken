@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
 import LeanQbe.T.AbiLemmas
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.MainCertProof
@@ -64,9 +65,9 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public noncomputable def vibesatLeafInlFns : List Fn :=
   InlSeg.allFns vibesatLeafSegs
 
-/-- Source tail functions (`XorGaussWasm.fns ++ Vibesat.Src.Search.fns`, `23` fns). -/
+/-- Source tail functions (`(XorGaussWasm.fns ++ Cardinality.fns) ++ Search.fns`, `25` fns). -/
 @[expose] public def vibesatTailSrcFns : List Fn :=
-  XorGaussWasm.fns ++ Vibesat.Src.Search.fns
+  (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns
 
 /-- Empty-plan normalized tail functions compiled by `Amd64`/`Arm64` link shards. -/
 @[expose] public def vibesatTailInlFns : List Fn :=
@@ -80,11 +81,11 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public noncomputable def vibesatTailInlExterns : List Extern :=
   (vibesatLeafInlFns.map fun f => ⟨f.name, f.as, f.rs⟩) ++ [XorGaussWasm.vibesat_wasm_extern]
 
-/-- Standalone `23`-fn tail module compiled by `compile_linked_chunks!`. -/
+/-- Standalone `25`-fn tail module compiled by `compile_linked_chunks!`. -/
 @[expose] public noncomputable def vibesatTailInlMod : Module :=
   { fns := vibesatTailInlFns, externs := vibesatTailInlExterns, exits := [] }
 
-/-- Plan-inlined full host module (`449` leaf + `23` tail functions). -/
+/-- Plan-inlined full host module (`449` leaf + `25` tail functions). -/
 @[expose] public def vibesatHostInlMod : Module :=
   Full.vibesatHostModule.inlinePlan fullPlan
 
@@ -140,13 +141,14 @@ private def vibesatTailNames : List Sym :=
    "vg_expected_mask", "vg_clear_marks", "vibesat_export_vin1", "vg_check_base_recs",
    "vg_check_clause_evs", "vg_check_bin_evs", "vg_check_deriv_steps", "vibesat_verify_vxg1",
    "vibesat_commit_vxg1", "vibesat_xorgauss_wasm_fuel", "vibesat_xorgauss_wasm",
+   "vibesat_card_uf_find", "vibesat_card_refute",
    "vibesat_preprocess_m6", "vibesat_simplify_m6", "vibesat_search_m6",
    "vibesat_solve_bytes_wasm", "vibesat_solve_bytes"]
 
 private theorem vibesatTailSrcFns_names_eq :
     vibesatTailSrcFns.map Fn.name = vibesatTailNames := by
   simp only [vibesatTailSrcFns, XorGaussWasm.fns, XorGaussWasm.Part1.fns,
-    XorGaussWasm.Part2.fns, Vibesat.Src.Search.fns, List.map_append]
+    XorGaussWasm.Part2.fns, Cardinality.fns, Vibesat.Src.Search.fns, List.map_append]
   rfl
 
 private theorem planFor_eq_nil_of_all_ne {nm : Sym} :
@@ -160,8 +162,7 @@ private theorem planFor_eq_nil_of_all_ne {nm : Sym} :
 
 private theorem fullPlan_tail_disj :
     fullPlan.all (fun e => !vibesatTailNames.contains e.1) = true := by
-  simp only [fullPlan, List.all_append, Bool.and_eq_true]
-  repeat' constructor <;> decide
+  t_kernel_rfl
 
 private theorem vibesatTail_planFor_empty :
     ∀ fn ∈ vibesatTailSrcFns, planFor fullPlan fn.name = [] := by
@@ -206,12 +207,12 @@ private theorem vibesatLeafInlFns_eq :
     omega
   exact (List.append_inj heq hlen_left).1
 
-/-- `vibesatHostInlMod.fns` decomposes into frozen Kissat leaf chunks `++` `23` tail functions. -/
+/-- `vibesatHostInlMod.fns` decomposes into frozen Kissat leaf chunks `++` `25` tail functions. -/
 public theorem vibesatHostInlMod_fns_eq :
     vibesatHostInlMod.fns = vibesatLeafInlFns ++ vibesatTailInlFns := by
   have hf : Full.vibesatHostModule.fns = Kissat.Proofs.Full.fullLeafFns ++ vibesatTailSrcFns := by
     dsimp only [Full.vibesatHostModule, vibesatTailSrcFns]
-    rw [vibesatHostFns_eq, List.append_assoc]
+    simp only [vibesatHostFns_eq, List.append_assoc]
   dsimp only [vibesatHostInlMod, Module.inlinePlan]
   rw [hf, inlineFnsPlan_append, vibesatLeafInlFns_eq]
   refine congrArg (vibesatLeafInlFns ++ ·) ?_

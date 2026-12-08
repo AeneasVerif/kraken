@@ -8,8 +8,9 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.Examples.LratTrimProg
 import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Main
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.LratTrimProg
 meta import LeanQbe.T.Examples.Kissat.Plain1
 
@@ -290,7 +291,7 @@ theorem plain_sort_reds_param_count_dceP :
 
 -- `LratTrim` callee-first module (`5` functions) compiles cleanly on x64 after `Func.dceP`
 -- wiring (`checkCompile = true`).
-splice_module_hints lratTrimHints (x64Target.toIsa) x64LegalTarget lratTrimFns
+splice_module_hints lratTrimHints (x64Isa) x64LegalTarget lratTrimFns
 
 theorem lratTrim_x64_checkCompile :
     checkCompile x64Target x64Layout x64LegalTarget [] ["lrat_fail"] 0
@@ -303,7 +304,7 @@ def kissatPropSlice : List Fn :=
   [plain_assign, plain_find_repl, plain_red_less, plain_sort_reds]
 
 -- Compile the Kissat propagation slice on x64 (`checkCompile = true`).
-splice_module_hints kissatPropHints (x64Target.toIsa) x64LegalTarget kissatPropSlice
+splice_module_hints kissatPropHints (x64Isa) x64LegalTarget kissatPropSlice
 
 theorem kissatPropSlice_x64_checkCompile :
     checkCompile x64Target x64Layout x64LegalTarget [] [] 0
@@ -312,15 +313,15 @@ theorem kissatPropSlice_x64_checkCompile :
 
 /-! ## 7. Axiom audits -/
 
-#print axioms LeanQbe.T.Func.dcePWith_wf
-#print axioms LeanQbe.T.Func.dcePWith_spec
-#print axioms LeanQbe.T.Func.dceP_wf
-#print axioms LeanQbe.T.Func.dceP_spec
-#print axioms LeanQbe.T.Func.opt_wf
-#print axioms LeanQbe.T.Func.opt_spec
-#print axioms LeanQbe.T.Func.earlyOpt_wf
-#print axioms LeanQbe.T.Func.earlyOpt_spec
-#print axioms LeanQbe.T.Func.lateOpt_wf
-#print axioms LeanQbe.T.Func.lateOpt_spec
+#assert_std3 LeanQbe.T.Func.dcePWith_wf
+#assert_std3 LeanQbe.T.Func.dcePWith_spec
+#assert_std3 LeanQbe.T.Func.dceP_wf
+#assert_std3 LeanQbe.T.Func.dceP_spec
+#assert_std3 LeanQbe.T.Func.opt_wf
+#assert_std3 LeanQbe.T.Func.opt_spec
+#assert_std3 LeanQbe.T.Func.earlyOpt_wf
+#assert_std3 LeanQbe.T.Func.earlyOpt_spec
+#assert_std3 LeanQbe.T.Func.lateOpt_wf
+#assert_std3 LeanQbe.T.Func.lateOpt_spec
 
 end LeanQbeTest.T.DceParamTest

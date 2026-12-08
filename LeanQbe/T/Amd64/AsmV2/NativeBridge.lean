@@ -70,14 +70,14 @@ public theorem x64EffectsReach_exists (eff : Effects) {P : MachineState → Prop
   | require_exec_access _ _ ih => exact ih () hall
 
 /-- Operational single-step transition relation dual to `Kraken.X64.step1`. -/
-@[expose] public def x64StepRel [Layout] (e : Executable) (s st' : MachineState) : Prop :=
+@[expose] public def x64StepRel (e : Executable) (s st' : MachineState) : Prop :=
   x64EffectsReach st' (Executable.step e s .done)
 
-public theorem x64StepRel_sound [Layout] {e : Executable} {s st' : MachineState}
+public theorem x64StepRel_sound {e : Executable} {s st' : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) (hr : x64StepRel e s st') : P st' :=
   x64EffectsReach_sound (Executable.step e s .done) hstep hr
 
-public theorem x64StepRel_exists [Layout] {e : Executable} {s : MachineState}
+public theorem x64StepRel_exists {e : Executable} {s : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) :
     ∃ st', x64StepRel e s st' ∧ P st' :=
   x64EffectsReach_exists (Executable.step e s .done) hstep
@@ -179,9 +179,9 @@ public theorem x64_initMemAt_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : Li
   arch := .x86_64
   abi := x64BenchAbi
   addrEq := rfl
-  stepRel := fun h => @x64StepRel h.layout (@Host.exe h)
-  stepRel_sound := fun {h _ _ _} hstep hr => @x64StepRel_sound h.layout (@Host.exe h) _ _ _ hstep hr
-  stepRel_exists := fun {h _ _} hstep => @x64StepRel_exists h.layout (@Host.exe h) _ _ hstep
+  stepRel := fun h => x64StepRel (@Host.exe h)
+  stepRel_sound := fun {h _ _ _} hstep hr => x64StepRel_sound hstep hr
+  stepRel_exists := fun {h _ _} hstep => x64StepRel_exists hstep
   argsIn_0 := ⟨_, rfl, .nil⟩
   argsIn_4 {s _ _ _ _} h0 h1 h2 h3 :=
     ⟨_, rfl, .cons ⟨by decide, by simpa using show s.regs.get64 .rdi = _ from h0⟩

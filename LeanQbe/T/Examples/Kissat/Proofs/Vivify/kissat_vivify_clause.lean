@@ -23,6 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -39,7 +40,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -131,104 +132,16 @@ private def vivClauseLoopInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
 
 /-! ## 2. Post-Loop (`best_implied` + `finish` + clear `PH_VIV`) -/
 
-private def vivClauseAfterLoopExpr (hp arPtr : BitVec 64) (cref nsz i_b : BitVec 32)
+private c0_subexpr! vivClauseUnitPhaseSub from kissat_vivify_clause_body at
+  [to_jnz, jnzF, to_group, entry, to_jnz 2, jnzF, to_group, body 0, to_jnz 3, jnzF]
+private c0_subexpr! vivClauseMainPhaseSub from vivClauseUnitPhaseSub at [body 0, body 0]
+private c0_subexpr! vivClauseAfterLoopSub from vivClauseMainPhaseSub at [to_group, body 0]
+private c0_subexpr! vivClauseAssignPropSub from vivClauseMainPhaseSub at
+  [to_group, entry, body 0, to_jnz, jnzT, to_group, body 0, to_jnz 3, jnzF, to_call "kissat_assign"]
+
+private noncomputable def vivClauseAfterLoopExpr (hp arPtr : BitVec 64) (cref nsz i_b : BitVec 32)
     (confl : Bool) (implied : BitVec 32) : Expr Val Cont [i64] :=
-  @Expr.group Val Cont [i64] [[i32]]
-    (fun _ => Blocks.cons
-      (fun p_31 =>
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-            args := (Arg.var i_b, Arg.var nsz, ()) }
-          fun p_32 =>
-          @Expr.call Val Cont [i64] "kissat_vivify_finish"
-            [i64, i32, i32, .bool, i32, .bool] [i64]
-            (Arg.var hp, Arg.var cref, Arg.var nsz, Arg.var confl, Arg.var p_31.fst,
-              Arg.var p_32.fst, ())
-            fun p_33 =>
-            @Expr.group Val Cont [i64] [[]]
-              (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.var p_33.fst, ())) Blocks.nil)
-              fun Js =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
-                  args := (Arg.var p_33.fst, Arg.imm 2, ()) }
-                fun p_2 =>
-                Expr.jnz (Arg.var p_2.fst)
-                  (Expr.let_
-                    { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
-                      args := (Arg.var p_33.fst, Arg.imm 20, ()) }
-                    fun p =>
-                    Expr.jnz (Arg.var p.fst)
-                      (Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) }
-                        fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) }
-                          fun p =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.add i64,
-                              args := (Arg.var arPtr, Arg.var p.fst, ()) }
-                            fun p =>
-                            Expr.load i32 (Arg.var p.fst) fun ld =>
-                              Expr.let_
-                                { sig := [i32, i32], code := OpCode.and i32,
-                                  args := (Arg.var ld, Arg.imm 524288, ()) }
-                                fun p =>
-                                Expr.let_
-                                  { sig := [i32, i32],
-                                    code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                    args := (Arg.var p.fst, Arg.imm 0, ()) }
-                                  fun p =>
-                                  Expr.jnz (Arg.var p.fst)
-                                    (Expr.let_
-                                      { sig := [i32], code := OpCode.zext 32 64,
-                                        args := (Arg.var cref, ()) }
-                                      fun p =>
-                                      Expr.let_
-                                        { sig := [i64, i64], code := OpCode.mul i64,
-                                          args := (Arg.var p.fst, Arg.imm 4, ()) }
-                                        fun p =>
-                                        Expr.let_
-                                          { sig := [i64, i64], code := OpCode.add i64,
-                                            args := (Arg.var arPtr, Arg.var p.fst, ()) }
-                                          fun p =>
-                                          Expr.let_
-                                            { sig := [i32], code := OpCode.zext 32 64,
-                                              args := (Arg.var cref, ()) }
-                                            fun p_3 =>
-                                            Expr.let_
-                                              { sig := [i64, i64], code := OpCode.mul i64,
-                                                args := (Arg.var p_3.fst, Arg.imm 4, ()) }
-                                              fun p_4 =>
-                                              Expr.let_
-                                                { sig := [i64, i64], code := OpCode.add i64,
-                                                  args := (Arg.var arPtr, Arg.var p_4.fst, ()) }
-                                                fun p_5 =>
-                                                Expr.load i32 (Arg.var p_5.fst) fun ld =>
-                                                  Expr.let_
-                                                    { sig := [i32], code := OpCode.not i32,
-                                                      args := (Arg.imm 1048576, ()) }
-                                                    fun p_6 =>
-                                                    Expr.let_
-                                                      { sig := [i32, i32], code := OpCode.and i32,
-                                                        args := (Arg.var ld, Arg.var p_6.fst, ()) }
-                                                      fun p_7 =>
-                                                      Expr.store (t := i32) (Arg.var p_7.fst)
-                                                        (Arg.var p.fst)
-                                                        (Expr.jump Js.fst ()))
-                                    (Expr.jump Js.fst ()))
-                      (Expr.jump Js.fst ()))
-                  (Expr.jump Js.fst ()))
-      Blocks.nil)
-    fun Js =>
-    Expr.let_
-      { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
-        args := (Arg.var implied, Arg.imm 4294967295, ()) }
-      fun p_31 =>
-      Expr.jnz (Arg.var p_31.fst)
-        (@Expr.call Val Cont [i64] "kissat_vivify_best_implied" [i64, i32] [i32]
-          (Arg.var hp, Arg.var nsz, ()) fun p => Expr.jump Js.fst (Arg.var p.fst, ()))
-        (Expr.jump Js.fst (Arg.var implied, ()))
+  vivClauseAfterLoopSub hp cref arPtr nsz i_b confl implied
 
 private theorem viv_clause_after_loop_wp {Γ : Env}
     (hBest : Γ.Has "kissat_vivify_best_implied" vivBestImpliedSpec)
@@ -326,103 +239,13 @@ private theorem viv_clause_after_loop_wp {Γ : Env}
 
 /-! ## 3. Decision Assign, Propagate & Implied-Literal Scan -/
 
-private abbrev clOp {ts : List Ty} (sig : List Ty) (code : OpCode sig ts)
-    (args : Tup (Arg Val) sig) : Op Val ts :=
-  { sig := sig, code := code, args := args }
-
 private theorem bv32_shr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
   rw [show (x >>> 1#32) = x >>> 1 from rfl, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
-private def vivClauseAssignPropExpr (hp arPtr tmpPtr valsPtr : BitVec 64)
+private noncomputable def vivClauseAssignPropExpr (hp arPtr tmpPtr valsPtr : BitVec 64)
     (cref nsz i dlit imp_l : BitVec 32) (rlvl_n : BitVec 64)
     (B : Cont [i32, .bool, i32, i64]) (L : Cont [i32, i32, i64]) : Expr Val Cont [i64] :=
-  @Expr.call Val Cont [i64] "kissat_assign" [i64, i32, i32] []
-    (Arg.var hp, Arg.var dlit, Arg.imm 4294967295, ()) fun _ =>
-  Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 152, ())) fun p_60 =>
-  Expr.load i64 (Arg.var p_60.fst) fun ld_15 =>
-  Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var cref, ())) fun p_61 =>
-  @Expr.call Val Cont [i64] "kissat_propagate_ignore" [i64, i64] [i64]
-    (Arg.var hp, Arg.var p_61.fst, ()) fun p_62 =>
-  Expr.let_ (clOp [i64, i64] (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-    (Arg.var p_62.fst, Arg.imm 2, ())) fun p_63 =>
-  Expr.jnz (Arg.var p_63.fst)
-    (@Expr.call Val Cont [i64] "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, Arg.imm 0, ()) fun _ =>
-      Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var cref, ())) fun p_65 =>
-      Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_65.fst, Arg.imm 4, ())) fun p_66 =>
-      Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var arPtr, Arg.var p_66.fst, ())) fun p_67 =>
-      Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var cref, ())) fun p =>
-      Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
-      Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var arPtr, Arg.var p.fst, ())) fun p =>
-      Expr.load i32 (Arg.var p.fst) fun ld =>
-      Expr.let_ (clOp [i32] (OpCode.not i32) (Arg.imm 1048576, ())) fun p =>
-      Expr.let_ (clOp [i32, i32] (OpCode.and i32) (Arg.var ld, Arg.var p.fst, ())) fun p =>
-      Expr.store (t := i32) (Arg.var p.fst) (Arg.var p_67.fst) (Expr.ret (Arg.imm 2, ())))
-    (Expr.let_ (clOp [i64, i64] (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-      (Arg.var p_62.fst, Arg.imm 1, ())) fun p_64 =>
-    Expr.jnz (Arg.var p_64.fst)
-      (Expr.jump B (Arg.var i, Arg.imm true, Arg.var imp_l, Arg.var rlvl_n, ()))
-      (Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 360, ())) fun p =>
-      Expr.load i64 (Arg.var p.fst) fun ld_tp =>
-      @Expr.group Val Cont [i64] [[i32, i32]]
-        (fun _ => Blocks.cons
-          (fun p =>
-            Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide))
-              (Arg.var p.fst, Arg.imm 4294967295, ())) fun p_65 =>
-            Expr.jnz (Arg.var p_65.fst)
-              (Expr.jump B (Arg.var i, Arg.imm false, Arg.var p.fst, Arg.var rlvl_n, ()))
-              (Expr.let_ (clOp [i32, i32] (OpCode.add i32) (Arg.var i, Arg.imm 1, ())) fun p_66 =>
-                Expr.jump L (Arg.var p_66.fst, Arg.var p.fst, Arg.var rlvl_n, ())))
-          Blocks.nil)
-        fun Js_b =>
-        @Expr.group Val Cont [i64] [[i32]]
-          (fun Js_3 => Blocks.cons
-            (fun p =>
-              Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-                (Arg.var p.fst, Arg.var nsz, ())) fun p_65 =>
-              Expr.jnz (Arg.var p_65.fst)
-                (Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p.fst, ())) fun p_66 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_66.fst, Arg.imm 4, ()))
-                  fun p_67 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var tmpPtr, Arg.var p_67.fst, ()))
-                  fun p_68 =>
-                Expr.load i32 (Arg.var p_68.fst) fun ld_16 =>
-                @Expr.group Val Cont [i64] [[]]
-                  (fun _ => Blocks.cons
-                    (fun _ =>
-                      Expr.let_ (clOp [i32, i32] (OpCode.add i32) (Arg.var p.fst, Arg.imm 1, ()))
-                        fun p =>
-                      Expr.jump Js_3.fst (Arg.var p.fst, ()))
-                    Blocks.nil)
-                  fun Js_4 =>
-                  Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var ld_16, ())) fun p_69 =>
-                  Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                    (Arg.var valsPtr, Arg.var p_69.fst, ())) fun p_70 =>
-                  Expr.load i8 (Arg.var p_70.fst) fun ld_17 =>
-                  Expr.let_ (clOp [i32] (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p_71 =>
-                  Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var ld_17, ())) fun p_72 =>
-                  Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var p_71.fst, ())) fun p_73 =>
-                  Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide))
-                    (Arg.var p_72.fst, Arg.var p_73.fst, ())) fun p_74 =>
-                  Expr.jnz (Arg.var p_74.fst)
-                    (Expr.let_ (clOp [i32, i32] (OpCode.lshr i32) (Arg.var ld_16, Arg.imm 1, ()))
-                      fun p_75 =>
-                    Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_75.fst, ())) fun p_76 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_76.fst, Arg.imm 4, ()))
-                      fun p_77 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                      (Arg.var ld_tp, Arg.var p_77.fst, ())) fun p_78 =>
-                    Expr.load i32 (Arg.var p_78.fst) fun ld_v =>
-                    Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var ld_v, ())) fun p_79 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.cmp CmpOp.uge i64 Ty.bool (by decide))
-                      (Arg.var p_79.fst, Arg.var ld_15, ())) fun p_80 =>
-                    Expr.jnz (Arg.var p_80.fst)
-                      (Expr.jump Js_b.fst (Arg.var ld_16, Arg.var p.fst, ()))
-                      (Expr.jump Js_4.fst ()))
-                    (Expr.jump Js_4.fst ()))
-                (Expr.jump Js_b.fst (Arg.var imp_l, Arg.var p.fst, ())))
-            Blocks.nil)
-          fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
+  vivClauseAssignPropSub hp cref arPtr tmpPtr valsPtr nsz (B, ()) (L, ()) imp_l i rlvl_n dlit
 
 private theorem viv_clause_assign_prop_wp {Γ : Env}
     (hAssign : Γ.Has "kissat_assign" Backtrack.assignSpec)
@@ -733,138 +556,9 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
 
 /-! ## 4. Main Phase (`sort_by_counts` + Reuse/Decide Loop + `after_loop`) -/
 
-private def vivClauseMainPhaseExpr (hp arPtr tmpPtr valsPtr : BitVec 64)
+private noncomputable def vivClauseMainPhaseExpr (hp arPtr tmpPtr valsPtr : BitVec 64)
     (cref nsz : BitVec 32) : Expr Val Cont [i64] :=
-  @Expr.call Val Cont [i64] "kissat_vivify_sort_by_counts" [i64, i32] []
-    (Arg.var hp, Arg.var nsz, ()) fun _ =>
-  Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 832, ())) fun p_26 =>
-  Expr.load i64 (Arg.var p_26.fst) fun ld_8 =>
-  Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 840, ())) fun p_27 =>
-  Expr.load i64 (Arg.var p_27.fst) fun ld_9 =>
-  Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 528, ())) fun p_28 =>
-  Expr.store (t := i64) (Arg.imm 0) (Arg.var p_28.fst)
-    (Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 176, ())) fun p_29 =>
-    Expr.store (t := i64) (Arg.imm 4294967295) (Arg.var p_29.fst)
-      (@Expr.group Val Cont [i64] [[i32, .bool, i32, i64]]
-        (fun _ => Blocks.cons
-          (fun p_30 =>
-            vivClauseAfterLoopExpr hp arPtr cref nsz p_30.fst p_30.snd.fst p_30.snd.snd.fst)
-          Blocks.nil)
-        fun Js =>
-        @Expr.group Val Cont [i64] [[i32, i32, i64]]
-          (fun Js_1 => Blocks.cons
-            (fun p_30 =>
-              Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-                (Arg.var p_30.fst, Arg.var nsz, ())) fun p_31 =>
-              Expr.jnz (Arg.var p_31.fst)
-                (Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_30.fst, ())) fun p_32 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_32.fst, Arg.imm 4, ()))
-                  fun p_33 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var tmpPtr, Arg.var p_33.fst, ()))
-                  fun p_34 =>
-                Expr.load i32 (Arg.var p_34.fst) fun ld_10 =>
-                @Expr.group Val Cont [i64] [[i32, i64]]
-                  (fun _ => Blocks.cons
-                    (fun p_35 =>
-                      Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var ld_10, ())) fun p_36 =>
-                      Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                        (Arg.var valsPtr, Arg.var p_36.fst, ())) fun p_37 =>
-                      Expr.load i8 (Arg.var p_37.fst) fun ld_11 =>
-                      Expr.let_ (clOp [i32] (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p_38 =>
-                      Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var ld_11, ())) fun p_39 =>
-                      Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var p_38.fst, ())) fun p_40 =>
-                      Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.slt i32 Ty.bool (by decide))
-                        (Arg.var p_39.fst, Arg.var p_40.fst, ())) fun p_41 =>
-                      Expr.jnz (Arg.var p_41.fst)
-                        (Expr.let_ (clOp [i32, i32] (OpCode.add i32)
-                          (Arg.var p_35.fst, Arg.imm 1, ())) fun p =>
-                        Expr.jump Js_1.fst
-                          (Arg.var p.fst, Arg.var p_30.snd.fst, Arg.var p_35.snd.fst, ()))
-                        (Expr.let_ (clOp [i32] (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p_42 =>
-                        Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var ld_11, ())) fun p_43 =>
-                        Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var p_42.fst, ())) fun p_44 =>
-                        Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide))
-                          (Arg.var p_43.fst, Arg.var p_44.fst, ())) fun p_45 =>
-                        Expr.jnz (Arg.var p_45.fst)
-                          (Expr.jump Js.fst
-                            (Arg.var p_35.fst, Arg.imm false, Arg.var ld_10,
-                              Arg.var p_35.snd.fst, ()))
-                          (Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                            (Arg.var hp, Arg.imm 160, ())) fun p_46 =>
-                          Expr.load i64 (Arg.var p_46.fst) fun ld_12 =>
-                          Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                            (Arg.var ld_12, Arg.imm 1, ())) fun p_47 =>
-                          Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                            (Arg.var hp, Arg.imm 768, ())) fun p_48 =>
-                          Expr.load i64 (Arg.var p_48.fst) fun ld_13 =>
-                          Expr.let_ (clOp [i64, i64] (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
-                            (Arg.var p_47.fst, Arg.var ld_13, ())) fun p_49 =>
-                          Expr.jnz (Arg.var p_49.fst)
-                            (Expr.jump Js.fst
-                              (Arg.var p_35.fst, Arg.imm false, Arg.var p_30.snd.fst,
-                                Arg.var p_35.snd.fst, ()))
-                            (Expr.let_ (clOp [i64, i64] (OpCode.mul i64)
-                              (Arg.var p_47.fst, Arg.imm 4, ())) fun p_50 =>
-                            Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                              (Arg.var ld_8, Arg.var p_50.fst, ())) fun p_51 =>
-                            Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                              (Arg.var hp, Arg.imm 144, ())) fun p_52 =>
-                            Expr.load i64 (Arg.var p_52.fst) fun ld_14 =>
-                            Expr.let_ (clOp [i64] (OpCode.trunc 64 32) (Arg.var ld_14, ()))
-                              fun p_53 =>
-                            Expr.store (t := i32) (Arg.var p_53.fst) (Arg.var p_51.fst)
-                              (Expr.let_ (clOp [i64, i64] (OpCode.mul i64)
-                                (Arg.var p_47.fst, Arg.imm 4, ())) fun p_54 =>
-                              Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                                (Arg.var ld_9, Arg.var p_54.fst, ())) fun p_55 =>
-                              Expr.let_ (clOp [i32, i32] (OpCode.xor i32)
-                                (Arg.var ld_10, Arg.imm 1, ())) fun p_56 =>
-                              Expr.store (t := i32) (Arg.var p_56.fst) (Arg.var p_55.fst)
-                                (Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                                  (Arg.var hp, Arg.imm 160, ())) fun p_57 =>
-                                Expr.store (t := i64) (Arg.var p_47.fst) (Arg.var p_57.fst)
-                                  (Expr.let_ (clOp [i32, i32] (OpCode.xor i32)
-                                    (Arg.var ld_10, Arg.imm 1, ())) fun p_58 =>
-                                  vivClauseAssignPropExpr hp arPtr tmpPtr valsPtr cref nsz
-                                    p_35.fst p_58.fst p_30.snd.fst p_35.snd.fst
-                                    Js.fst Js_1.fst)))))))
-                    Blocks.nil)
-                  fun Js_2 =>
-                  Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()))
-                    fun p_35 =>
-                  Expr.load i64 (Arg.var p_35.fst) fun ld =>
-                  Expr.let_ (clOp [i64, i64] (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide))
-                    (Arg.var p_30.snd.snd.fst, Arg.var ld, ())) fun p_36 =>
-                  Expr.jnz (Arg.var p_36.fst)
-                    (Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                      (Arg.var p_30.snd.snd.fst, Arg.imm 1, ())) fun p_37 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_37.fst, Arg.imm 4, ()))
-                      fun p_38 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                      (Arg.var ld_9, Arg.var p_38.fst, ())) fun p_39 =>
-                    Expr.load i32 (Arg.var p_39.fst) fun ld =>
-                    Expr.let_ (clOp [i32, i32] (OpCode.xor i32) (Arg.var ld_10, Arg.imm 1, ()))
-                      fun p_40 =>
-                    Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
-                      (Arg.var ld, Arg.var p_40.fst, ())) fun p_41 =>
-                    Expr.jnz (Arg.var p_41.fst)
-                      (Expr.let_ (clOp [i32, i32] (OpCode.add i32)
-                        (Arg.var p_30.fst, Arg.imm 1, ())) fun p =>
-                      Expr.jump Js_1.fst
-                        (Arg.var p.fst, Arg.var p_30.snd.fst, Arg.var p_37.fst, ()))
-                      (Expr.let_ (clOp [i64, i64] (OpCode.sub i64)
-                        (Arg.var p_37.fst, Arg.imm 1, ())) fun p_42 =>
-                      @Expr.call Val Cont [i64] "kissat_backtrack" [i64, i64] []
-                        (Arg.var hp, Arg.var p_42.fst, ()) fun _ =>
-                      Expr.jump Js_2.fst (Arg.var p_30.fst, Arg.var p_37.fst, ())))
-                    (Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                      (Arg.var p_30.snd.snd.fst, Arg.imm 1, ())) fun p =>
-                    Expr.jump Js_2.fst (Arg.var p_30.fst, Arg.var p.fst, ())))
-                (Expr.jump Js.fst
-                  (Arg.var p_30.fst, Arg.imm false, Arg.var p_30.snd.fst,
-                    Arg.var p_30.snd.snd.fst, ())))
-            Blocks.nil)
-          fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm 4294967295, Arg.imm 0, ())))
+  vivClauseMainPhaseSub hp cref arPtr tmpPtr valsPtr nsz
 private theorem viv_clause_main_phase_wp {Γ : Env}
     (hSort : Γ.Has "kissat_vivify_sort_by_counts" vivSortCountsSpec)
     (hAssign : Γ.Has "kissat_assign" Backtrack.assignSpec)
@@ -1198,108 +892,9 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
 
 /-! ## 5. Unit-Reason Check Phase (`unit_ok` loop + optional backtrack + `main_phase`) -/
 
-private def vivClauseUnitPhaseExpr (hp arPtr tmpPtr valsPtr lvlPtr rsnPtr : BitVec 64)
+private noncomputable def vivClauseUnitPhaseExpr (hp arPtr tmpPtr valsPtr lvlPtr rsnPtr : BitVec 64)
     (cref sz nsz : BitVec 32) : Expr Val Cont [i64] :=
-  @Expr.group Val Cont [i64] [[i32, i32, .bool]]
-    (fun _ => Blocks.cons
-      (fun p_23 =>
-        @Expr.group Val Cont [i64] [[]]
-          (fun _ => Blocks.cons
-            (fun _ => vivClauseMainPhaseExpr hp arPtr tmpPtr valsPtr cref nsz)
-            Blocks.nil)
-          fun Js =>
-          Expr.jnz (Arg.var p_23.snd.snd.fst)
-            (Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide))
-              (Arg.var p_23.snd.fst, Arg.imm 4294967295, ())) fun p_24 =>
-            Expr.jnz (Arg.var p_24.fst)
-              (Expr.let_ (clOp [i32, i32] (OpCode.lshr i32) (Arg.var p_23.snd.fst, Arg.imm 1, ()))
-                fun p_25 =>
-              @Expr.group Val Cont [i64] [[]]
-                (fun _ => Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil)
-                fun Js_bt =>
-                Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_25.fst, ())) fun p_26 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_26.fst, Arg.imm 4, ()))
-                  fun p_27 =>
-                Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var lvlPtr, Arg.var p_27.fst, ()))
-                  fun p_28 =>
-                Expr.load i32 (Arg.var p_28.fst) fun ld =>
-                Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide))
-                  (Arg.var ld, Arg.imm 0, ())) fun p_29 =>
-                Expr.jnz (Arg.var p_29.fst)
-                  (Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_25.fst, ())) fun p_30 =>
-                  Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_30.fst, Arg.imm 4, ()))
-                    fun p_31 =>
-                  Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                    (Arg.var rsnPtr, Arg.var p_31.fst, ())) fun p_32 =>
-                  Expr.load i32 (Arg.var p_32.fst) fun ld =>
-                  Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
-                    (Arg.var ld, Arg.var cref, ())) fun p_33 =>
-                  Expr.jnz (Arg.var p_33.fst)
-                    (Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_25.fst, ())) fun p_34 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p_34.fst, Arg.imm 4, ()))
-                      fun p_35 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.add i64)
-                      (Arg.var lvlPtr, Arg.var p_35.fst, ())) fun p_36 =>
-                    Expr.load i32 (Arg.var p_36.fst) fun ld =>
-                    Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var ld, ())) fun p_37 =>
-                    Expr.let_ (clOp [i64, i64] (OpCode.sub i64) (Arg.var p_37.fst, Arg.imm 1, ()))
-                      fun p_38 =>
-                    @Expr.call Val Cont [i64] "kissat_backtrack" [i64, i64] []
-                      (Arg.var hp, Arg.var p_38.fst, ()) fun _ => Expr.jump Js_bt.fst ())
-                    (Expr.jump Js_bt.fst ()))
-                  (Expr.jump Js_bt.fst ()))
-              (Expr.jump Js.fst ()))
-            (Expr.jump Js.fst ()))
-      Blocks.nil)
-    fun Js =>
-    @Expr.group Val Cont [i64] [[i32, i32]]
-      (fun Js_1 => Blocks.cons
-        (fun p_23 =>
-          Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-            (Arg.var p_23.fst, Arg.var sz, ())) fun p_24 =>
-          Expr.jnz (Arg.var p_24.fst)
-            (Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var cref, ())) fun p =>
-            Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var p.fst, Arg.imm 3, ())) fun p =>
-            Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var p_23.fst, ())) fun p_25 =>
-            Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var p.fst, Arg.var p_25.fst, ()))
-              fun p =>
-            Expr.let_ (clOp [i64, i64] (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
-            Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var arPtr, Arg.var p.fst, ())) fun p =>
-            Expr.load i32 (Arg.var p.fst) fun ld =>
-            Expr.let_ (clOp [i32] (OpCode.zext 32 64) (Arg.var ld, ())) fun p =>
-            Expr.let_ (clOp [i64, i64] (OpCode.add i64) (Arg.var valsPtr, Arg.var p.fst, ()))
-              fun p =>
-            Expr.load i8 (Arg.var p.fst) fun ld_8 =>
-            Expr.let_ (clOp [i32] (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p =>
-            Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var ld_8, ())) fun p_26 =>
-            Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var p.fst, ())) fun p =>
-            Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
-              (Arg.var p_26.fst, Arg.var p.fst, ())) fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.fst, Arg.imm false, ()))
-              (@Expr.group Val Cont [i64] [[i32, .bool]]
-                (fun _ => Blocks.cons
-                  (fun p =>
-                    Expr.let_ (clOp [i32, i32] (OpCode.add i32) (Arg.var p_23.fst, Arg.imm 1, ()))
-                      fun p_27 =>
-                    Expr.jump Js_1.fst (Arg.var p_27.fst, Arg.var p.fst, ()))
-                  Blocks.nil)
-                fun Js_2 =>
-                Expr.let_ (clOp [i32] (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p =>
-                Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var ld_8, ())) fun p_27 =>
-                Expr.let_ (clOp [i8] (OpCode.sext 8 32) (Arg.var p.fst, ())) fun p =>
-                Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide))
-                  (Arg.var p_27.fst, Arg.var p.fst, ())) fun p =>
-                Expr.jnz (Arg.var p.fst)
-                  (Expr.let_ (clOp [i32, i32] (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide))
-                    (Arg.var p_23.snd.fst, Arg.imm 4294967295, ())) fun p =>
-                  Expr.jnz (Arg.var p.fst)
-                    (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.fst, Arg.imm false, ()))
-                    (Expr.jump Js_2.fst (Arg.var ld, Arg.imm true, ())))
-                  (Expr.jump Js_2.fst (Arg.var p_23.snd.fst, Arg.imm true, ()))))
-            (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.fst, Arg.imm true, ())))
-        Blocks.nil)
-      fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm 4294967295, ())
+  vivClauseUnitPhaseSub hp cref arPtr sz tmpPtr valsPtr lvlPtr rsnPtr nsz
 
 private theorem viv_clause_unit_phase_wp {Γ : Env}
     (hSort : Γ.Has "kissat_vivify_sort_by_counts" vivSortCountsSpec)
@@ -1551,9 +1146,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
             fsteps_nogrp
             · ftactic => exact hJ_clr () m hm
             · ftactic =>
-                have hsz_le_cv : sz.toNat ≤ h0.cur_vars.toNat := by
-                  have hngt : ¬ h0.cur_vars.toNat < sz.toNat % 2 ^ 64 := by assumption
-                  omega
+                have hsz_le_cv : sz.toNat ≤ h0.cur_vars.toNat := by omega
                 have hsz_le_mv : sz.toNat ≤ h0.max_vars.toNat :=
                   Nat.le_trans hsz_le_cv hdb.cur_vars_le
                 have htmp_len0 : vs0.tmp_lits.length = h0.max_vars.toNat :=

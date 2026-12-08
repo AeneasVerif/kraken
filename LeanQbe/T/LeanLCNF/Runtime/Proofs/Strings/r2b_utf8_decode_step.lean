@@ -9,29 +9,29 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_step
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `r2b_utf8_decode_step` (`Runtime.Proofs.Strings.r2b_utf8_decode_step`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
+open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
-
-@[local c0_load] private theorem r2b_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length)
-    (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 (a + i) = some (BitVec.ofNat 8 bs[i.toNat].toNat) :=
-  r2_load_bytes_bv h hi hlen
+private theorem fc_ofBytes_take1_ofNat (bs : List UInt8) (i : Nat) (h : i < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop i bs))) =
+      BitVec.ofNat 8 (bs[i]'h).toNat := by
+  rw [show List.take 1 (List.drop i bs) = (bs.drop i).take 1 from rfl,
+    FC.ofInt_ofBytes_take1 bs i h]
+  apply BitVec.eq_of_toNat_eq; simp
 
 /-- `Γ`-parametric WP soundness proof for `r2b_utf8_decode_step`. -/
 public theorem r2b_utf8_decode_step_wp (Γ : Env) :
@@ -43,12 +43,16 @@ public theorem r2b_utf8_decode_step_wp (Γ : Env) :
   unfold utf8DecodeStepAt at hQ
   by_cases hge : sz.toNat ≤ idx.toNat
   · rw [ite_eq_left (by omega)] at hQ
-    r2b_steps
-    exact hQ
+    change LeanQbe.T.wp _ _ _ _ _
+    sym =>
+      fsteps
+      all_goals tactic =>
+        first
+        | exact hQ
+        | omega
   · rw [ite_eq_right (by omega)] at hQ
     have hlt : idx.toNat < bs.length := by omega
     rw [getElem!_pos bs idx.toNat hlt] at hQ
-    have _ := r2_load_bytes_bv hm hlt (by omega)
     have hsubRaw : (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 = sz.toNat - idx.toNat := by
       have := sz.isLt; omega
     have hm1 : BitVec.toNat (1 : BitVec 64) < sz.toNat - idx.toNat ↔ idx.toNat + 1 < bs.length := by
@@ -57,15 +61,19 @@ public theorem r2b_utf8_decode_step_wp (Γ : Env) :
       change 2 < _ ↔ _; omega
     have hm3 : BitVec.toNat (3 : BitVec 64) < sz.toNat - idx.toNat ↔ idx.toNat + 3 < bs.length := by
       change 3 < _ ↔ _; omega
-    r2b_steps
-    all_goals
-      simp only [bv8_zext_mask_iff, hsubRaw, hm1, hm2, hm3,
-        show (128 : BitVec 64).toNat = 128 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
-        show (224 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
-        show (240 : BitVec 64).toNat = 240 from rfl,
-        show (248 : BitVec 64).toNat = 248 from rfl] at *
-      all_goals
+    change LeanQbe.T.wp _ _ _ _ _
+    sym =>
+      fsteps
+      all_goals tactic =>
+        try simp +zetaDelta only [fc_ofBytes_take1_ofNat bs idx.toNat hlt] at *
+        try simp only [bv8_zext_mask_iff, hsubRaw, hm1, hm2, hm3,
+          show (128 : BitVec 64).toNat = 128 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
+          show (224 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
+          show (240 : BitVec 64).toNat = 240 from rfl,
+          show (248 : BitVec 64).toNat = 248 from rfl] at *
         simp_all
         try (split at hQ <;> first | exact hQ | (exfalso; omega))
+        try exact hQ
+        try (exfalso; omega)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

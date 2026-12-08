@@ -20,12 +20,12 @@ open LeanQbe.T
   ("kissat_bve_commit_resolvents", ["kissat_new_binary_clause", "kissat_allocate_clause"]),
   ("kissat_bve_weaken_unit", ["kissat_dec_clause_count"]),
   ("kissat_eliminate_variable", ["kissat_defrag_vectors", "kissat_bve_extend_need",
-      "kissat_dec_clause_count", "kissat_remove_binary_watch", "kissat_assign_at_level"]),
+      "kissat_dec_clause_count", "kissat_remove_binary_watch"]),
   ("kissat_elim_heap_pop", ["kissat_elim_heap_down"]),
-  ("kissat_eliminate_variables", ["kissat_flush_large_connected", "kissat_elim_heap_pop"]),
-  ("kissat_eliminate", ["kissat_enter_dense_mode_extended", "kissat_set_watermark",
-      "f64u_to_u64", "kissat_has_elim_candidates", "kissat_elim_delta_ticks",
-      "kissat_classify"])
+  ("kissat_eliminate_variables", ["kissat_flush_large_connected"]),
+  ("kissat_eliminate", ["kissat_enter_dense_mode_extended", "f64u_to_u64",
+      "kissat_has_elim_candidates", "kissat_elim_delta_ticks", "kissat_classify",
+      "kissat_scale_delta"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate

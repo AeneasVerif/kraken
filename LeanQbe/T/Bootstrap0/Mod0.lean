@@ -7,7 +7,7 @@ public import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.Bootstrap0.Compiler0
 meta import LeanQbe.T.Bootstrap0.Splice0
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 
 /-!

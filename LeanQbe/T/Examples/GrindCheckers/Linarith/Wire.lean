@@ -4,6 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
+
 /-!
 # `GrindCheckers.Linarith.Wire`: `LFK1` and `ORD1` Wire Formats, Kernel Denoters & Soundness
 
@@ -35,7 +38,11 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Lean.Grind Lean.Grind.Linarith
+open Std Lean.Grind Lean.Grind.Linarith LeanQbe.T.Examples.GrindCheckers.Common
+export Common (mask64 mask32 mask24 mask8 coefK streamOf coefK_eq_toInt
+  land_mask64 land_mask32 land_mask24 land_mask8 shiftRight_streamOf_drop
+  land_mask64_streamOf_cons streamOf_getD_eq shiftRight_add_eq
+  encodeWords64 intToU64 natToLimbs64)
 
 /-! ## 1. Common 64-Bit Stream & Two's-Complement Helpers -/
 
@@ -44,101 +51,6 @@ abbrev lfkMagic : Nat := 0x314B464C
 
 /-- `ORD1` magic constant (`'ORD1'` little-endian = `0x3144524F`). -/
 abbrev ordMagic : Nat := 0x3144524F
-
-/-- Mask for low 64 bits (`2^64 - 1`). -/
-abbrev mask64 : Nat := 18446744073709551615
-
-/-- Mask for low 32 bits (`2^32 - 1`). -/
-abbrev mask32 : Nat := 4294967295
-
-/-- Mask for low 24 bits (`2^24 - 1`). -/
-abbrev mask24 : Nat := 16777215
-
-/-- Mask for low 8 bits (`2^8 - 1`). -/
-abbrev mask8 : Nat := 255
-
-/-- Signed two's-complement value of a 64-bit word `w < 2^64` (kernel-fast via `Bool.rec`). -/
-noncomputable def coefK (w : Nat) : Int :=
-  Bool.rec (Int.negSucc (Nat.sub 18446744073709551615 w)) (Int.ofNat w)
-    (Nat.blt w 9223372036854775808)
-
-/-- Little-endian `Nat` stream of a list of 64-bit words. -/
-def streamOf : List (BitVec 64) → Nat
-  | [] => 0
-  | w :: ws => w.toNat + 2 ^ 64 * streamOf ws
-
-theorem coefK_eq_toInt (w : BitVec 64) : coefK w.toNat = w.toInt := by
-  unfold coefK
-  have hlt := w.isLt
-  by_cases h : w.toNat < 9223372036854775808
-  · have hb : Nat.blt w.toNat 9223372036854775808 = true := by
-      rw [Nat.blt_eq]; exact h
-    rw [hb]
-    show Int.ofNat w.toNat = w.toInt
-    rw [BitVec.toInt_eq_toNat_cond]
-    have h2 : 2 * w.toNat < 2 ^ 64 := by omega
-    simp [h2]
-  · have hb : Nat.blt w.toNat 9223372036854775808 = false := by
-      cases h' : Nat.blt w.toNat 9223372036854775808
-      · rfl
-      · rw [Nat.blt_eq] at h'; exact absurd h' h
-    rw [hb]
-    show Int.negSucc (18446744073709551615 - w.toNat) = w.toInt
-    rw [BitVec.toInt_eq_toNat_cond]
-    have h2 : ¬ 2 * w.toNat < 2 ^ 64 := by omega
-    simp only [h2, ↓reduceIte]
-    omega
-
-theorem land_mask64 (n : Nat) : Nat.land n mask64 = n % 2 ^ 64 := by
-  change n &&& (2 ^ 64 - 1) = n % 2 ^ 64
-  exact Nat.and_two_pow_sub_one_eq_mod n 64
-
-theorem land_mask32 (n : Nat) : Nat.land n mask32 = n % 2 ^ 32 := by
-  change n &&& (2 ^ 32 - 1) = n % 2 ^ 32
-  exact Nat.and_two_pow_sub_one_eq_mod n 32
-
-theorem land_mask24 (n : Nat) : Nat.land n mask24 = n % 2 ^ 24 := by
-  change n &&& (2 ^ 24 - 1) = n % 2 ^ 24
-  exact Nat.and_two_pow_sub_one_eq_mod n 24
-
-theorem land_mask8 (n : Nat) : Nat.land n mask8 = n % 2 ^ 8 := by
-  change n &&& (2 ^ 8 - 1) = n % 2 ^ 8
-  exact Nat.and_two_pow_sub_one_eq_mod n 8
-
-theorem shiftRight_streamOf_drop (ws : List (BitVec 64)) :
-    ∀ k, Nat.shiftRight (streamOf ws) (64 * k) = streamOf (ws.drop k)
-  | 0 => by simp [Nat.shiftRight]
-  | k + 1 => by
-    cases ws with
-    | nil =>
-      change streamOf [] >>> (64 * (k + 1)) = streamOf []
-      simp [streamOf, Nat.shiftRight_eq_div_pow]
-    | cons w rest =>
-      rw [show 64 * (k + 1) = 64 + 64 * k by omega]
-      change (streamOf (w :: rest)) >>> (64 + 64 * k) = _
-      rw [Nat.shiftRight_eq_div_pow, Nat.pow_add, ← Nat.div_div_eq_div_mul]
-      have hdiv : streamOf (w :: rest) / 2 ^ 64 = streamOf rest := by
-        simp only [streamOf]
-        rw [Nat.mul_comm (2 ^ 64), Nat.add_mul_div_right _ _ (by decide)]
-        rw [Nat.div_eq_of_lt w.isLt, Nat.zero_add]
-      rw [hdiv, ← Nat.shiftRight_eq_div_pow]
-      exact shiftRight_streamOf_drop rest k
-
-theorem land_mask64_streamOf_cons (w : BitVec 64) (ws : List (BitVec 64)) :
-    Nat.land (streamOf (w :: ws)) mask64 = w.toNat := by
-  rw [land_mask64, streamOf, Nat.mul_comm (2 ^ 64), Nat.add_mul_mod_self_right,
-    Nat.mod_eq_of_lt w.isLt]
-
-theorem streamOf_getD_eq (ws : List (BitVec 64)) (k : Nat) (hk : k < ws.length) :
-    Nat.land (Nat.shiftRight (streamOf ws) (64 * k)) mask64 = (ws[k]'hk).toNat := by
-  rw [shiftRight_streamOf_drop]
-  have hdrop : ws.drop k = ws[k] :: ws.drop (k + 1) := List.drop_eq_getElem_cons hk
-  rw [hdrop, land_mask64_streamOf_cons]
-
-theorem shiftRight_add_eq (n a b : Nat) :
-    Nat.shiftRight (Nat.shiftRight n a) b = Nat.shiftRight n (a + b) := by
-  change (n >>> a) >>> b = n >>> (a + b)
-  simp only [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul, Nat.pow_add]
 
 /-! ## 2. `LFK1` Kernel-Fast Denotation (`polyStreamK`, `hypsHoldK`) -/
 
@@ -930,18 +842,6 @@ theorem bellman_ford_unsat_sound {α : Type} [LE α] [LT α] [Std.LawfulOrderLT 
 
 /-! ## 7. Pure Encoders for Wire Formats (`LFK1` and `ORD1`) -/
 
-/-- Encode a list of `BitVec 64` words to little-endian `ByteArray`. -/
-def encodeWords64 (ws : Array UInt64) : ByteArray := Id.run do
-  let mut out := ByteArray.emptyWithCapacity (8 * ws.size)
-  for w in ws do
-    for i in [0:8] do
-      out := out.push (UInt8.ofNat ((w >>> (UInt64.ofNat (8 * i))).toNat % 256))
-  return out
-
-/-- Encode an `Int` (`-2^63 ≤ c < 2^63`) as two's-complement `UInt64`. -/
-def intToU64 (c : Int) : UInt64 :=
-  UInt64.ofBitVec (BitVec.ofInt 64 c)
-
 /-- Encode an `LFK1` problem buffer from `nVars` and `List LinHyp`. -/
 def encodeLfkProb (nVars : Nat) (hyps : List LinHyp) : ByteArray := Id.run do
   let mut totTerms : Nat := 0
@@ -966,14 +866,6 @@ def encodeLfkCertI64 (weights : List Int) : ByteArray := Id.run do
   for w in weights do
     ws := ws.push (intToU64 w)
   return encodeWords64 ws
-
-/-- Decompose a nonnegative `Nat` into little-endian 64-bit limbs. -/
-def natToLimbs64 (n : Nat) : List UInt64 :=
-  if n = 0 then []
-  else UInt64.ofNat (n % 2 ^ 64) :: natToLimbs64 (n / 2 ^ 64)
-termination_by n
-decreasing_by
-  exact Nat.div_lt_self (Nat.pos_of_ne_zero ‹_›) (by decide)
 
 /-- Encode an `LFK1` Mode-1 (`LcnfC0BigNum` arbitrary-precision) Farkas certificate buffer. -/
 def encodeLfkCertBig (weights : List Int) (maxLimbs : Nat := 0) : ByteArray := Id.run do

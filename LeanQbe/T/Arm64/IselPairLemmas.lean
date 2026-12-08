@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPair
+public import LeanQbe.T.Arm64.IselPairLemmas6
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Targ
@@ -26,7 +27,7 @@ Proves:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -127,7 +128,7 @@ private theorem setRegOrZr_comm {w : RegWidth} (regs : Reg64s) (r1 r2 : RegOrZr 
        have hab : a ≠ b := fun e => hdiff (e ▸ rfl)
        exact Reg64s.setXReg_setXReg_comm regs a b _ _ hab)
 
-private theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
+theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
     (dst : RegOrZr w) (base : RegOrSp .W64) (v : w.type)
     (hnc : regOrZrConflictsBase dst base = false) :
     (regs.setRegOrZr dst v).getRegOrSp base = regs.getRegOrSp base := by
@@ -143,7 +144,7 @@ private theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64
       have hne' : a ≠ b := by simpa [regOrZrConflictsBase] using hnc
       cases w <;> simp [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-private theorem sp_setRegOrZr {w : RegWidth} (regs : Reg64s) (dst : RegOrZr w) (v : w.type) :
+theorem sp_setRegOrZr {w : RegWidth} (regs : Reg64s) (dst : RegOrZr w) (v : w.type) :
     (regs.setRegOrZr dst v).SP = regs.SP := by
   rcases dst with ⟨x, wx⟩
   cases w <;> cases x <;> simp
@@ -381,7 +382,7 @@ theorem pairStep_effects_iff {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some 
 
 /-! ## 1b. Three-Instruction `3 -> 2` Peephole Bisimulation (`pairStep3_effects_iff`) -/
 
-private theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
+theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
     (r1 : RegOrZr w1) (r2 : RegOrZr w2) (v1 : w1.type) (v2 : w2.type)
     (hnc : regOrZrConflictsReg r1 r2 = false) :
     (regs.setRegOrZr r1 v1).setRegOrZr r2 v2 =
@@ -395,7 +396,7 @@ private theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
        have hab : a ≠ b := by simpa [regOrZrConflictsReg] using hnc
        exact Reg64s.setXReg_setXReg_comm regs a b _ _ hab)
 
-private theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
+theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (d : XReg) (v1 : w.type) (v2 : BitVec 64)
     (hnc : regOrZrConflictsBase r (.low (.reg d) .W64) = false) :
     (regs.setRegOrZr r v1).setXReg d v2 = (regs.setXReg d v2).setRegOrZr r v1 := by
@@ -406,7 +407,7 @@ private theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
     have hne : a ≠ d := by simpa [regOrZrConflictsBase] using hnc
     cases w <;> exact Reg64s.setXReg_setXReg_comm regs a d _ _ hne
 
-private theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
+theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (d : XReg) (v : BitVec 64)
     (hnc : regOrZrConflictsBase r (.low (.reg d) .W64) = false) :
     (regs.setXReg d v).getRegOrZr r = regs.getRegOrZr r := by
@@ -418,7 +419,7 @@ private theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
     cases w <;> simp [Reg64s.getRegOrZr_reg32, Reg64s.getRegOrZr_reg64,
       Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne]
 
-private theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
+theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
     (d : XReg) (v : BitVec 64) (hne : b ≠ .low (.reg d) .W64) :
     (regs.setXReg d v).getRegOrSp b = regs.getRegOrSp b := by
   rcases b with ⟨y, _⟩
@@ -428,7 +429,7 @@ private theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
     have hne' : d ≠ a := fun e => hne (e ▸ rfl)
     simp [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-private theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
+theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (a : XReg) (v : w.type)
     (hnc : regOrZrConflictsBase r (.low (.reg a) .W64) = false) :
     (regs.setRegOrZr r v).getXReg a = regs.getXReg a := by
@@ -436,15 +437,12 @@ private theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
   simp only [Reg64s.getRegOrSp_reg64] at h
   exact UInt64.eq_of_toBitVec_eq h
 
-private theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
-    (h : offDisjoint o1 w1 o2 w2 = true) (bval : BitVec 64)
-    {i j : Nat} (hi : i < (w1 : MemWidth).bytes) (hj : j < (w2 : MemWidth).bytes) :
+theorem offDisjointBytes_addr_ne {o1 o2 : Int64} {s1 s2 : Nat}
+    (h : offDisjointBytes o1 s1 o2 s2 = true) (hs1 : s1 < 2 ^ 64) (hs2 : s2 < 2 ^ 64)
+    (bval : BitVec 64) {i j : Nat} (hi : i < s1) (hj : j < s2) :
     BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
       BitVec.ofInt 64 (bval.signed + o2.toInt) + BitVec.ofNat 64 j := by
-  simp only [offDisjoint, decide_eq_true_eq] at h
-  have hs1 : (regWidthScale w1).toNat = (w1 : MemWidth).bytes := by cases w1 <;> rfl
-  have hs2 : (regWidthScale w2).toNat = (w2 : MemWidth).bytes := by cases w2 <;> rfl
-  rw [hs1, hs2] at h
+  simp only [offDisjointBytes, decide_eq_true_eq] at h
   have h1 : BitVec.ofInt 64 (bval.signed + o1.toInt) = bval + o1.toBitVec := by
     rw [BitVec.ofInt_add, BitVec.signed, BitVec.ofInt_toInt, Int64.toInt, BitVec.ofInt_toInt]
   have h2 : BitVec.ofInt 64 (bval.signed + o2.toInt) = bval + o2.toBitVec := by
@@ -455,12 +453,23 @@ private theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
     bv_omega
   have hnat := congrArg BitVec.toNat hsub
   simp only [BitVec.toNat_ofNat, BitVec.toNat_add] at hnat
-  have hb1 : (w1 : MemWidth).bytes < 2 ^ 64 := by cases w1 <;> decide
-  have hb2 : (w2 : MemWidth).bytes < 2 ^ 64 := by cases w2 <;> decide
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
   omega
 
-private theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
+theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
+    (h : offDisjoint o1 w1 o2 w2 = true) (bval : BitVec 64)
+    {i j : Nat} (hi : i < (w1 : MemWidth).bytes) (hj : j < (w2 : MemWidth).bytes) :
+    BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
+      BitVec.ofInt 64 (bval.signed + o2.toInt) + BitVec.ofNat 64 j := by
+  have hs1 : (regWidthScale w1).toNat = (w1 : MemWidth).bytes := by cases w1 <;> rfl
+  have hs2 : (regWidthScale w2).toNat = (w2 : MemWidth).bytes := by cases w2 <;> rfl
+  have hb1 : (w1 : MemWidth).bytes < 2 ^ 64 := by cases w1 <;> decide
+  have hb2 : (w2 : MemWidth).bytes < 2 ^ 64 := by cases w2 <;> decide
+  dsimp only [offDisjoint] at h
+  rw [hs1, hs2] at h
+  exact offDisjointBytes_addr_ne h hb1 hb2 bval hi hj
+
+theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
     (hdisj : ∀ i < sc1, ∀ j < sc2, a1 + BitVec.ofNat 64 i ≠ a2 + BitVec.ofNat 64 j) (v1 : Int) :
     Mem.loadInt (Mem.storeInt m a1 sc1 v1) a2 sc2 = Mem.loadInt m a2 sc2 := by
   simp only [mem_loadInt_def, mem_loadBytes_def, mem_storeInt_def, mem_storeBytes_def]
@@ -475,7 +484,7 @@ private theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {
   simp only [ExtHashMap.get?_eq_getElem?, ExtHashMap.union_eq, ExtHashMap.getElem?_union, hnone,
     Option.none_or]
 
-private theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
+theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
     (hdisj : ∀ i < sc1, ∀ j < sc2, a1 + BitVec.ofNat 64 i ≠ a2 + BitVec.ofNat 64 j)
     (v1 v2 : Int) :
     Mem.storeInt (Mem.storeInt m a1 sc1 v1) a2 sc2 v2 =
@@ -498,7 +507,7 @@ private theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1
     simp only [hnone1, Option.none_or]
 
 /-- 64-bit effective address value computed by both `mkIndexedAddr` and `mkAddIdxX16`. -/
-private def idxAddrVal (regs : Reg64s) (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) :
+@[expose] def idxAddrVal (regs : Reg64s) (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) :
     BitVec 64 :=
   let rbv := (regs.getXReg rb).toBitVec
   let riv := (regs.getXReg ri).toBitVec
@@ -507,7 +516,7 @@ private def idxAddrVal (regs : Reg64s) (rb ri : XReg) (zext : Bool) (amt : MemEx
     | .E0 => ext | .E1 => ext <<< 1 | .E2 => ext <<< 2 | .E3 => ext <<< 3
   BitVec.ofInt 64 (rbv.signed + sh)
 
-private theorem idxAddrVal_congr {r1 r2 : Reg64s} {rb ri : XReg} {zext : Bool}
+theorem idxAddrVal_congr {r1 r2 : Reg64s} {rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount}
     (hb : r1.getXReg rb = r2.getXReg rb) (hi : r1.getXReg ri = r2.getXReg ri) :
     idxAddrVal r1 rb ri zext amt = idxAddrVal r2 rb ri zext amt := by
@@ -566,7 +575,7 @@ private theorem movImmDst_all_iff {d2 : Directive} {d : XReg} (hm : movImmDst? d
       (post : MachineState → Prop),
       (d2.interp s p next jmp).All post ↔
         (next { s with regs := s.regs.setXReg d v }).All post := by
-  dsimp only [movImmDst?] at hm
+  delta movImmDst? at hm
   split at hm
   · rename_i r imm sh
     simp only [Option.some.injEq] at hm; subst hm
@@ -582,7 +591,7 @@ private theorem movImmDst_all_iff {d2 : Directive} {d : XReg} (hm : movImmDst? d
     simp only [Option.some.injEq] at hm; subst hm
     refine ⟨BitVec.ofInt 64 (Int64.toInt imm), ?_⟩
     intro _ s p next jmp post
-    simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp,
+    simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
       MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, Reg64s.getRegOrZr_xzr,
       RegWidth.bits, MemWidth.bits, Effects.All]
     have hz : (0 : BitVec 64) ||| BitVec.ofInt 64 (Int64.toInt imm) =
@@ -594,7 +603,7 @@ private theorem checkSP_mkIndexedAddr (rb ri : XReg) (zext : Bool) (amt : MemExt
     (s : MachineData) (k : Unit → Effects) :
     (mkIndexedAddr rb ri zext amt).checkSPAlignment s k = k () := rfl
 
-private theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
+theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -609,7 +618,7 @@ private theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
   simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
     addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff, Effects.All]
 
-private theorem ldr_unindexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
+theorem ldr_unindexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -773,7 +782,7 @@ private theorem pairStep3Idx_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
         d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
     (dp1.interp s q1 (fun s₁ =>
       dp2.interp s₁ q2 next j2) j1).All post := by
-  dsimp only [pairStep3Idx?] at h
+  delta pairStep3Idx? at h
   split at h
   · exact pairStep3IdxAux_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
   · exact pairStep3IdxAux_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
@@ -932,7 +941,7 @@ private theorem pairStep3Mem_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
         d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
     (dp1.interp s q1 (fun s₁ =>
       dp2.interp s₁ q2 next j2) j1).All post := by
-  dsimp only [pairStep3Mem?] at h
+  delta pairStep3Mem? at h
   cases hc1 : pairCand? d1 with
   | none => simp [hc1] at h
   | some c1 =>
@@ -987,6 +996,60 @@ private theorem pairStep3Mem_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
                     jmp1 jmp2 jmp3 j1 j2 post
                 · cases h
 
+theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkAddImm64 rd rn imm).interp s p next jmp).All post ↔
+      (next (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt))).All post := by
+  simp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+
+theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkSubImm64 rd rn imm).interp s p next jmp).All post ↔
+      (next (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt))).All post := by
+  simp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+
+private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2))
+    [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (d1.interp s p1 (fun s₁ =>
+      d2.interp s₁ p2 (fun s₂ =>
+        d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
+    (dp1.interp s q1 (fun s₁ =>
+      dp2.interp s₁ q2 next j2) j1).All post := by
+  dsimp only [pairStep3Add?] at h
+  cases ha : addImm64? d1 with
+  | none => simp [ha] at h
+  | some a =>
+    rcases a with ⟨rd, rb, imm⟩
+    cases hc2 : pairCand? d2 with
+    | none => simp [ha, hc2] at h
+    | some c2 =>
+      have hd1 := addImm64_eq ha
+      have hd2 := pairCand_toDir hc2
+      simp only [ha, hc2] at h
+      cases c2 <;> dsimp only at h <;> split at h <;> try cases h
+      all_goals
+        rename_i hcond
+        obtain ⟨hne, rfl, rfl⟩ := hcond
+        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+        subst hd1 hd2
+        rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+          ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+        simp only [PairCand.toDir, str_unindexed_all_iff, ldr_unindexed_all_iff, wr,
+          Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same,
+          Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne, UInt64.toBitVec_ofBitVec, Int64.toInt_zero,
+          Int.add_zero, BitVec.signed, BitVec.ofInt_toInt, BitVec.ofInt_add,
+          RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+
 theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2))
     [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
@@ -1010,238 +1073,15 @@ theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
       exact pairStep3Mov_effects_iff h2 p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
     | none =>
       simp only [h2] at h
-      exact pairStep3Mem_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
+      cases h3 : pairStep3Mem? d1 d2 d3 with
+      | some p =>
+        simp only [h3, Option.some.injEq] at h; subst h
+        exact pairStep3Mem_effects_iff h3 p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
+      | none =>
+        simp only [h3] at h
+        exact pairStep3Add_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
 
-/-! ## 2. PC-Independent Pure Instructions (`isPureDir` / `isPureDir_all_iff`) -/
-
-theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
-    (p1 p2 : Std.Rco Int64) :
-    (letI := L1; e.interp p1) = (letI := L2; e.interp p2) := by
-  induction e with
-  | int64 _ => rfl
-  | add a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp, iha h.1, ihb h.2]
-  | sub a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp, iha h.1, ihb h.2]
-  | pg_hi21 a iha =>
-    simp only [isPureCE] at h
-    simp only [ConstExpr.interp, iha h]
-  | lo12 a iha =>
-    simp only [isPureCE] at h
-    simp only [ConstExpr.interp, iha h]
-  | label _ => simp [isPureCE] at h
-  | before_current_instruction => simp [isPureCE] at h
-  | after_current_instruction => simp [isPureCE] at h
-
-theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
-    (p1 p2 : Std.Rco Int64) : e.interp p1 = e.interp p2 :=
-  isPureCE_interp_labels L L h p1 p2
-
-private theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
-    (h : isPureExtOrImm e = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; e.interp (w := w) regs p1) = (letI := L2; e.interp (w := w) regs p2) := by
-  cases e with
-  | ext _ => rfl
-  | imm i =>
-    simp only [isPureExtOrImm] at h
-    simp only [ExtOrImmReg.interp, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
-    (h : isPureAddrExpr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
-  rcases a with ⟨base, off⟩
-  cases off with
-  | reg _ => rfl
-  | imm i =>
-    simp only [isPureAddrExpr] at h
-    simp only [AddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Labels) {a : UnscaledAddrExpr}
-    (h : isPureUnscaledAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
-  simp only [UnscaledAddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem checkSP_congr (m : AddrExpr) (s : MachineData) {k1 k2 : Unit → Effects}
-    {P1 P2 : MachineState → Prop} (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
-    (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, off⟩
-  cases b with | low x =>
-  cases x with
-  | SP =>
-    dsimp only [AddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
-  | reg _ => exact hk ()
-
-private theorem unscaled_checkSP_congr (m : UnscaledAddrExpr) (s : MachineData)
-    {k1 k2 : Unit → Effects} {P1 P2 : MachineState → Prop}
-    (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
-    (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, imm⟩
-  cases b with | low x =>
-  cases x with
-  | SP =>
-    dsimp only [UnscaledAddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
-  | reg _ => exact hk ()
-
-private theorem load_congr (s : MachineData) (addr : BitVec 64) (w : MemWidth)
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (s.load addr w r1).All P1 ↔ (s.load addr w r2).All P2 := by
-  simp only [MachineData.load, Effects.All]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
-
-private theorem store_congr (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type)
-    {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (s.store addr v r1).All P1 ↔ (s.store addr v r2).All P2 := by
-  simp only [MachineData.store, Effects.All]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
-
-private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
-    (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [AddrExpr.interpLoad]
-  refine checkSP_congr m s fun _ => ?_
-  rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
-  exact load_congr _ _ w hr
-
-private theorem addrExpr_interpStore_congr_labels (L1 L2 : Labels) {m : AddrExpr}
-    (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
-    {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (letI := L1; m.interpStore s p1 val r1).All P1 ↔
-      (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [AddrExpr.interpStore]
-  refine checkSP_congr m s fun _ => ?_
-  rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
-  exact store_congr _ _ val hr
-
-private theorem unscaled_interpLoad_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
-    (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpLoad]
-  refine unscaled_checkSP_congr m s fun _ => ?_
-  rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
-  exact load_congr _ _ w hr
-
-private theorem unscaled_interpStore_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
-    (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
-    {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (letI := L1; m.interpStore s p1 val r1).All P1 ↔
-      (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpStore]
-  refine unscaled_checkSP_congr m s fun _ => ?_
-  rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
-  exact store_congr _ _ val hr
-
-private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
-    (hl : isPureLit l = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; l.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; l.interpLoad (w := w) s p2 r2).All P2 := by
-  cases l with
-  | addr _ => simp [isPureLit] at hl
-  | pool lp =>
-    simp only [isPureLit] at hl
-    simp only [Literal.interpLoad, isPureCE_interp_labels L1 L2 hl p1 p2]
-    exact hr _ s
-
-private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLit}
-    (he : isPureAddrOrLit e = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; e.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; e.interpLoad (w := w) s p2 r2).All P2 := by
-  cases e with
-  | addr a => exact addrExpr_interpLoad_congr_labels L1 L2 he s p1 p2 hr
-  | lit l => exact literal_interpLoad_congr_labels L1 L2 he s p1 p2 hr
-
-theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
-    (s : MachineData) (p1 p2 : Std.Rco Int64)
-    (next1 next2 : MachineData → Effects)
-    (jmp1 jmp2 : Int64 → MachineData → Effects)
-    (P1 P2 : MachineState → Prop)
-    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
-    (letI := L1; d.interp s p1 next1 jmp1).All P1 ↔
-      (letI := L2; d.interp s p2 next2 jmp2).All P2 := by
-  cases d with
-  | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    simp only [isPureDir, isPureInstr] at hd
-    simp only [_root_.Directive.interp, Instr.interp, Effects.All]
-    cases op with
-    | LDR dst src =>
-      exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STR src dst =>
-      exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDUR dst src =>
-      exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STUR src dst =>
-      exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDP dst1 dst2 src =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr src s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | STP src1 src2 dst =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr dst s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact store_congr _ _ _ fun _ => store_congr _ _ _ hnext
-    | LDRB dst src | LDRSB dst src | LDRH dst src | LDRSH dst src =>
-      exact addrExpr_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDURB dst src | LDURSB dst src | LDURH dst src | LDURSH dst src | LDURSW dst src =>
-      exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STRB src dst | STRH src dst =>
-      exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | STURB src dst | STURH src dst =>
-      exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDRSW dst src =>
-      exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDPSW dst1 dst2 src =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr src s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | ADD_e dst src1 src2 | ADDS_e dst src1 src2 | SUB_e dst src1 src2 | SUBS_e dst src1 src2 =>
-      dsimp only [Operation.interp]
-      rw [isPureExtOrImm_interp_labels L1 L2 hd s.regs p1 p2]
-      exact hnext _
-    | AND_i dst src1 imm | ANDS_i dst src1 imm | ORR_i dst src1 imm | EOR_i dst src1 imm
-    | MOVZ dst imm shift | MOVK dst imm shift | MOVN dst imm shift =>
-      dsimp only [Operation.interp]
-      rw [isPureCE_interp_labels L1 L2 hd p1 p2]
-      exact hnext _
-    | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
-      simp [isPureOp] at hd
-    | _ =>
-      exact hnext _
-
-theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
-    (s : MachineData) (p1 p2 : Std.Rco Int64)
-    (next1 next2 : MachineData → Effects)
-    (jmp1 jmp2 : Int64 → MachineData → Effects)
-    (P1 P2 : MachineState → Prop)
-    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
-    (d.interp s p1 next1 jmp1).All P1 ↔ (d.interp s p2 next2 jmp2).All P2 :=
-  isPureDir_all_iff_labels L L hd s p1 p2 next1 next2 jmp1 jmp2 P1 P2 hnext
+/-! ## 2. Purity of Paired Directives (`pairStep_isPureDir`, `pairStep3_isPureDir`) -/
 
 theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     isPureDir d1 = true ∧ isPureDir d2 = true := by
@@ -1255,7 +1095,7 @@ theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp
       rw [pairCand_toDir hc1, pairCand_toDir hc2]
       cases c1 <;> cases c2 <;> exact ⟨rfl, rfl⟩
 
-private theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
+theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairStoreAux? w s1 b1 o1 s2 b2 o2 = some dp) : isPureDir dp = true := by
   dsimp only [pairStoreAux?] at h
@@ -1265,7 +1105,7 @@ private theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
     · subst h; rfl
   · cases h
 
-private theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
+theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairLoadAux? w r1 b1 o1 r2 b2 o2 = some dp) : isPureDir dp = true := by
   dsimp only [pairLoadAux?] at h
@@ -1274,6 +1114,20 @@ private theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
     · cases h
     · subst h; rfl
   · cases h
+
+theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+    isPureDir d = true := by
+  rw [pairCand_toDir h]; cases c <;> rfl
+
+theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+    isPureDir dp = true := by
+  dsimp only [pairStep?] at h
+  cases hc1 : pairCand? d1 <;> cases hc2 : pairCand? d2 <;> simp [hc1, hc2] at h
+  rename_i c1 c2
+  cases c1 <;> cases c2
+  all_goals try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2)
+  all_goals try (cases h; done)
+  all_goals first | exact pairStoreAux_isPureDir h | exact pairLoadAux_isPureDir h
 
 private theorem pairStep3IdxAux_isPureDir {isStore : Bool} {w : RegWidth} {t1 : RegOrZr w}
     {a1 : AddrExpr} {d2 d3 dp1 dp2 : Directive}
@@ -1310,6 +1164,27 @@ private theorem pairStep3IdxAux_isPureDir {isStore : Bool} {w : RegWidth} {t1 : 
           · cases h
       · cases h
 
+private theorem pairStep3Add_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2)) :
+    isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
+    isPureDir dp1 = true ∧ isPureDir dp2 = true := by
+  dsimp only [pairStep3Add?] at h
+  cases ha : addImm64? d1 with
+  | none => simp [ha] at h
+  | some a =>
+    rcases a with ⟨rd, rb, imm⟩
+    cases hc2 : pairCand? d2 with
+    | none => simp [ha, hc2] at h
+    | some c2 =>
+      have hp1 : isPureDir d1 = true := by rw [addImm64_eq ha]; rfl
+      simp only [ha, hc2] at h
+      cases c2 <;> dsimp only at h <;> split at h <;> try cases h
+      all_goals
+        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+        exact ⟨hp1, pairCand_isPureDir hc2, (pairStep_isPureDir hq).2, hp1,
+          pairStep_dp_isPureDir hq⟩
+
 theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
     isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
@@ -1320,7 +1195,7 @@ theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
   cases h1 : pairStep3Idx? d1 d2 d3 with
   | some p =>
     simp only [h1, Option.some.injEq] at h; subst h
-    dsimp only [pairStep3Idx?] at h1
+    delta pairStep3Idx? at h1
     split at h1
     · obtain ⟨ha, h2, h3, hp1, hp2⟩ := pairStep3IdxAux_isPureDir h1
       exact ⟨ha, h2, h3, hp1, hp2⟩
@@ -1348,8 +1223,21 @@ theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
           | some c3 =>
             simp only [hc1, hm, hc3] at h2
             have hp2 : isPureDir d2 = true := by
-              dsimp only [movImmDst?] at hm
-              split at hm <;> first | rfl | cases hm
+              cases d2 with
+              | label _ | byteArray _ | word _ _ => cases hm
+              | instr ins =>
+                rcases ins with ⟨w, op⟩
+                cases w with
+                | W32 => cases hm
+                | W64 =>
+                  cases op with
+                  | MOVZ dst ce _ | MOVN dst ce _ =>
+                    rcases dst with ⟨rd, _⟩
+                    cases rd <;> cases ce <;> first | rfl | cases hm
+                  | ORR_i dst rn ce =>
+                    rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
+                    cases rd <;> cases rn0 <;> cases ce <;> first | rfl | cases hm
+                  | _ => cases hm
             cases c1 <;> cases c3
             all_goals try (rename_i w1 _ _ _ w3 _ _ _; cases w1 <;> cases w3)
             all_goals try dsimp only at h2
@@ -1362,892 +1250,1106 @@ theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
               · cases h2
     | none =>
       simp only [h2] at h
-      dsimp only [pairStep3Mem?] at h
-      cases hc1 : pairCand? d1 with
-      | none => simp [hc1] at h
-      | some c1 =>
-        cases hc2 : pairCand? d2 with
-        | none => simp [hc1, hc2] at h
-        | some c2 =>
-          cases hc3 : pairCand? d3 with
-          | none => simp [hc1, hc2, hc3] at h
-          | some c3 =>
-            simp only [hc1, hc2, hc3] at h
-            cases c1 <;> cases c2 <;> cases c3
-            all_goals try (rename_i w1 _ _ _ _ _ _ _ w3 _ _ _; cases w1 <;> cases w3)
-            all_goals try dsimp only at h
-            all_goals try (cases h; done)
-            all_goals
-              split at h
-              · rcases Option.map_eq_some_iff.mp h with ⟨q, hq, heq⟩
-                simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
-                refine ⟨hpureCand hc1, hpureCand hc2, hpureCand hc3, hpureCand hc2, ?_⟩
-                first | exact pairStoreAux_isPureDir hq | exact pairLoadAux_isPureDir hq
-              · cases h
+      cases h3 : pairStep3Mem? d1 d2 d3 with
+      | some p =>
+        simp only [h3, Option.some.injEq] at h; subst h
+        delta pairStep3Mem? at h3
+        cases hc1 : pairCand? d1 with
+        | none => simp [hc1] at h3
+        | some c1 =>
+          cases hc2 : pairCand? d2 with
+          | none => simp [hc1, hc2] at h3
+          | some c2 =>
+            cases hc3 : pairCand? d3 with
+            | none => simp [hc1, hc2, hc3] at h3
+            | some c3 =>
+              simp only [hc1, hc2, hc3] at h3
+              cases c1 <;> cases c2 <;> cases c3
+              all_goals try (rename_i w1 _ _ _ _ _ _ _ w3 _ _ _; cases w1 <;> cases w3)
+              all_goals try dsimp only at h3
+              all_goals try (cases h3; done)
+              all_goals
+                split at h3
+                · rcases Option.map_eq_some_iff.mp h3 with ⟨q, hq, heq⟩
+                  simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+                  refine ⟨hpureCand hc1, hpureCand hc2, hpureCand hc3, hpureCand hc2, ?_⟩
+                  first | exact pairStoreAux_isPureDir hq | exact pairLoadAux_isPureDir hq
+                · cases h3
+      | none =>
+        simp only [h3] at h
+        exact pairStep3Add_isPureDir h
 
-/-! ## 3. Paired-Program Machine (`pairMach`), Bisimulation, and `FallsTo` Lifting -/
+/-! ## 3. Multi-Directive Block Primitives (`interpList`, `aluRW_step`, `otherLoadRW_step`) -/
 
-/-- Synthetic 1-byte-per-instruction layout for local straight-line evaluation. -/
-@[instance_reducible] def unitLayout : Kraken.Layout Instr ConstExpr where
-  start := 0
-  instrSize _ := 1
-  instrSize_pos _ := by decide
+/-- Sequential interpretation of a list of directives at fixed range `p`. -/
+@[expose] def interpList [Labels] : List Directive → MachineData → Std.Rco Int64 →
+    (MachineData → Effects) → (Int64 → MachineData → Effects) → Effects
+  | [], s, _, next, _ => next s
+  | d :: rest, s, p, next, jmp =>
+    d.interp s p (fun s' => interpList rest s' p next jmp) jmp
 
-private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
-    (hl : ∀ d ∈ l, isPureDir d = true) (k : Nat) (hk : k ≤ l.length) :
-    ((l.mapIdx fun idx d =>
-      ({ directive := d, size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + idx) } :
-        Kraken.Sized Directive)).take k |>.map (·.size)).sum = k := by
-  induction l generalizing n k with
-  | nil => simp [Nat.le_zero.mp hk]
+theorem interpList_all_congr [Labels] {ds : List Directive} (hp : ∀ d ∈ ds, isPureDir d = true)
+    (s : MachineData) (p1 p2 : Std.Rco Int64) (next1 next2 : MachineData → Effects)
+    (jmp1 jmp2 : Int64 → MachineData → Effects) (P1 P2 : MachineState → Prop)
+    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
+    (interpList ds s p1 next1 jmp1).All P1 ↔ (interpList ds s p2 next2 jmp2).All P2 := by
+  induction ds generalizing s with
+  | nil => exact hnext s
   | cons d rest ih =>
-    cases k with
-    | zero => simp
-    | succ k' =>
-      have hd := hl d List.mem_cons_self
-      cases d with
-      | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
-      | instr ins =>
-        have hk' : k' ≤ rest.length := Nat.le_of_succ_le_succ hk
-        have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k' hk'
-        simp only [List.mapIdx_cons, List.take_succ_cons, List.map_cons, List.sum_cons,
-          Kraken.Layout.size]
-        have hshift :
-            (rest.mapIdx fun idx d =>
-              ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + 1 + idx) } :
-                Kraken.Sized Directive)) =
-            (rest.mapIdx fun idx d =>
-              ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
-                Kraken.Sized Directive)) := by
-          congr 1; funext idx d; simp [show n + 1 + idx = n + (idx + 1) from by omega]
-        change unitLayout.instrSize (n + 0) +
-          ((rest.mapIdx fun idx d =>
-            ({ directive := d,
-               size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
-              Kraken.Sized Directive)).take k' |>.map (·.size)).sum = k' + 1
-        rw [← hshift, hih]
-        have hsz : unitLayout.instrSize (n + 0) = 1 := rfl
-        omega
+    exact isPureDir_all_iff (hp d List.mem_cons_self) s p1 p2 _ _ jmp1 jmp2 P1 P2
+      fun s' => ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) s'
 
-private theorem unitLayout_sizeBefore_le (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
-    (k : Nat) (hk : k ≤ c.length) : (unitLayout.apply c).sizeBefore k = k := by
-  have h := unitLayout_sizeBefore_aux 0 c hc k hk
-  simpa [Kraken.Executable.sizeBefore, Kraken.Layout.apply] using h
-
-/-- Construct a Kraken `Host` for a pure straight-line directive list `c` of bounded length. -/
-@[instance_reducible] def unitHost (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
-    (hlen : c.length < 2 ^ 64) : Host :=
-  Host.ofLayout c unitLayout (by
-    simpa [unitLayout_sizeBefore_le c hc c.length (Nat.le_refl _)] using hlen)
-
-theorem unitHost_size {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
-    (hlen : c.length < 2 ^ 64) {i : Nat} {d : Directive} (hi : c[i]? = some d) :
-    (unitHost c hc hlen).layout.size d i = 1 := by
-  have hd := hc d (List.mem_of_getElem? hi)
-  cases d with
-  | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
-  | instr _ => rfl
-
-theorem unitHost_addrOf_inj {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
-    (hlen : c.length < 2 ^ 64) {i j : Nat} (hi : i ≤ c.length) (hj : j ≤ c.length)
-    (heq : @Host.addrOf (unitHost c hc hlen) i = @Host.addrOf (unitHost c hc hlen) j) :
-    i = j := by
-  letI := unitHost c hc hlen
-  have hsb := Host.sizeBefore_eq_of_addrOf_eq heq
-  change (unitLayout.apply c).sizeBefore i = (unitLayout.apply c).sizeBefore j at hsb
-  rw [unitLayout_sizeBefore_le c hc i hi, unitLayout_sizeBefore_le c hc j hj] at hsb
-  omega
-
-private theorem dropWhile_eq_nil_of {α : Type} (p : α → Bool) (l : List α)
-    (h : ∀ x ∈ l, p x = true) : l.dropWhile p = [] := by
-  induction l with
+theorem interpList_append_all_iff [Labels] {xs ys : List Directive}
+    (hp : ∀ d ∈ xs, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (P : MachineState → Prop) :
+    (interpList (xs ++ ys) s p next jmp).All P ↔
+      (interpList xs s p (fun s' => interpList ys s' p next jmp) jmp).All P := by
+  induction xs generalizing s with
   | nil => rfl
-  | cons x xs ih =>
-    simp [h x List.mem_cons_self]
-    exact ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+  | cons d rest ih =>
+    exact isPureDir_all_iff (hp d List.mem_cons_self) s p p _ _ jmp jmp P P
+      fun s' => ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) s'
 
-theorem unitHost_step1_end {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
-    (hlen : c.length < 2 ^ 64) {s : MachineData} {P : MachineState → Prop} :
-    (letI := unitHost c hc hlen; step1 Host.exe ⟨s, Host.addrOf c.length⟩ P) ↔
-      P ⟨s, @Host.addrOf (unitHost c hc hlen) c.length⟩ := by
-  letI : Host := unitHost c hc hlen
-  have hdw : Host.exe.withAddresses.dropWhile (·.addr ≠ Host.addrOf c.length) = [] := by
-    refine dropWhile_eq_nil_of _ _ fun x hx => ?_
-    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-    rw [Kraken.Executable.getElem?_withAddresses_eq, Host.exe_getElem?] at hk
-    have hprog : Host.prog[k]? = c[k]? := rfl
-    rw [hprog] at hk
-    cases hck : c[k]? with
-    | none => simp [hck] at hk
-    | some dk =>
-      simp only [hck, Option.map_some, Option.some.injEq] at hk
-      subst hk
-      have hlt : k < c.length := (List.getElem?_eq_some_iff.mp hck).1
-      rw [decide_eq_true_iff]
-      exact fun heq => Nat.ne_of_lt hlt
-        (unitHost_addrOf_inj hc hlen (Nat.le_of_lt hlt) (Nat.le_refl _) heq)
-  have hd : Host.exe.directivesAtAddress (Host.addrOf c.length) = [] := by
-    rw [Kraken.Executable.directivesAtAddress, hdw]; rfl
-  change step1 Host.exe ⟨s, Host.addrOf c.length⟩ P ↔ _
-  simp [step1, _root_.Executable.step, hd, Directives.interp, Effects.All]
+theorem unindexedImm_eq {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
+    (h : unindexedImm? a = some (b, o)) : a = mkUnindexedImm b o := by
+  cases a with | mk base off =>
+    cases off with
+    | reg _ => cases h
+    | imm ia =>
+      rcases ia with ⟨imm, idx⟩
+      cases imm <;> cases idx <;> try (cases h; done)
+      simp only [unindexedImm?, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩; rfl
 
-theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
-    (hi : h.prog[i]? = some (.instr d1)) (hj : h.prog[j]? = some (.instr d2))
-    (heq : @Host.addrOf h i = @Host.addrOf h j) : i = j := by
-  letI := h
-  have hsb : Host.exe.sizeBefore i = Host.exe.sizeBefore j :=
-    Host.sizeBefore_eq_of_addrOf_eq heq
-  rcases Nat.lt_trichotomy i j with hlt | rfl | hgt
-  · have hs1 : Host.exe.sizeBefore (i + 1) =
-        Host.exe.sizeBefore i + Host.layout.instrSize i := by
-      have hc : Host.exe.program[i]? = some ⟨.instr d1, Host.layout.instrSize i⟩ := by
-        rw [Host.exe_getElem?, hi]; rfl
-      exact Kraken.Executable.sizeBefore_succ Host.exe hc
-    have hpos : 0 < Host.layout.instrSize i := Host.layout.instrSize_pos i
-    have hmono : Host.exe.sizeBefore (i + 1) ≤ Host.exe.sizeBefore j :=
-      Host.exe.sizeBefore_mono (Nat.succ_le_of_lt hlt)
-    omega
-  · rfl
-  · have hs2 : Host.exe.sizeBefore (j + 1) =
-        Host.exe.sizeBefore j + Host.layout.instrSize j := by
-      have hc : Host.exe.program[j]? = some ⟨.instr d2, Host.layout.instrSize j⟩ := by
-        rw [Host.exe_getElem?, hj]; rfl
-      exact Kraken.Executable.sizeBefore_succ Host.exe hc
-    have hpos : 0 < Host.layout.instrSize j := Host.layout.instrSize_pos j
-    have hmono : Host.exe.sizeBefore (j + 1) ≤ Host.exe.sizeBefore i :=
-      Host.exe.sizeBefore_mono (Nat.succ_le_of_lt hgt)
-    omega
+theorem pairMemPair_toDir {d : Directive} {pm : PairMemPair} (h : pairMemPair? d = some pm) :
+    d = match pm with
+      | .stp w s1 s2 b o => .instr ⟨w, .STP s1 s2 (mkUnindexedImm b o)⟩
+      | .ldp w r1 r2 b o => .instr ⟨w, .LDP r1 r2 (mkUnindexedImm b o)⟩ := by
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w <;> cases op <;> try (cases h; done)
+    all_goals
+      rcases Option.map_eq_some_iff.mp h with ⟨⟨b, o⟩, hu, heq⟩
+      have ha := unindexedImm_eq hu; subst ha; subst heq; rfl
 
-/-- Address type for the paired-code simulation machine: either a real address in the base
-host executable or a virtual mid-point inside a `.paired` (`2 -> 1`) or `.paired3` (`3 -> 2`)
-chunk. -/
-inductive PairAddr
-  | real (a : Int64)
-  | mid (cIdx pIdx : Nat)
-  | mid3_1 (cIdx pIdx : Nat)
-  | mid3_2 (cIdx pIdx : Nat)
-  deriving DecidableEq, Repr
+theorem aluRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
+    (h : aluRW? d = some p) : isPureDir d = true := by
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases op with
+    | ADD_e dst _ rhs | SUB_e dst _ rhs =>
+      cases rhs with
+      | ext _ => rfl
+      | imm im =>
+        rcases im with ⟨ce, _⟩
+        cases ce <;> try rfl
+        all_goals (delta aluRW? extOrImmReads? at h; dsimp only at h
+                   cases regOrSpNonSpDst? dst <;> simp at h)
+    | ADDS_e _ _ rhs | SUBS_e _ _ rhs =>
+      cases rhs with
+      | ext _ => rfl
+      | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases h
+    | AND_i dst _ ce | ORR_i dst _ ce | EOR_i dst _ ce =>
+      cases ce <;> first | rfl | cases h
+    | ANDS_i _ _ ce | MOVZ _ ce _ | MOVN _ ce _ | MOVK _ ce _ =>
+      cases ce <;> first | rfl | cases h
+    | LDR _ src =>
+      cases src with
+      | addr _ => cases h
+      | lit l =>
+        cases l with
+        | addr _ => cases h
+        | pool lp => rcases lp with ⟨ce⟩; cases ce <;> first | rfl | cases h
+    | _ => first | rfl | cases h
 
-/-- Machine state for `pairMach`. -/
-structure PairState where
-  data : MachineData
-  pc : PairAddr
+theorem pairMemPair_isPureDir {d : Directive} {p : PairMemPair}
+    (h : pairMemPair? d = some p) : isPureDir d = true := by
+  rw [pairMemPair_toDir h]; cases p <;> rfl
 
-/-- A base Kraken host together with an embedded paired region `(pairDirs origCode)` at `k0`. -/
-structure PairHost where
-  base : armMach.Host
-  origCode : List Directive
-  k0 : Nat
-  hk0 : k0 + (pairDirs origCode).length ≤ (armMach.prog base).length
-  hInfix : (pairDirs origCode).IsInfixAt (armMach.prog base) k0
+theorem pureAddrReads_isPure {a : AddrExpr} {rds : List XRegOrSp}
+    (h : pureAddrReads? a = some rds) : isPureAddrExpr a = true := by
+  rcases a with ⟨b, off⟩
+  cases off with
+  | reg _ => rfl
+  | imm im => rcases im with ⟨ce, idx⟩; cases ce <;> cases idx <;> first | rfl | cases h
 
-/-- Reconstruct the host directive list before pairing by replacing `(pairDirs origCode)` at `k0`
-with `origCode`. -/
-def origProg (hp : PairHost) : List Directive :=
-  (armMach.prog hp.base).take hp.k0 ++ hp.origCode ++
-    (armMach.prog hp.base).drop (hp.k0 + (pairDirs hp.origCode).length)
+theorem otherLoadRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
+    (h : otherLoadRW? d = some p) : isPureDir d = true := by
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases op with
+    | LDRB _ a | LDRSB _ a | LDRH _ a | LDRSH _ a =>
+      rcases Option.map_eq_some_iff.mp h with ⟨_, hr, _⟩; exact pureAddrReads_isPure hr
+    | LDRSW _ src =>
+      cases src with
+      | lit _ => cases h
+      | addr a => rcases Option.map_eq_some_iff.mp h with ⟨_, hr, _⟩; exact pureAddrReads_isPure hr
+    | LDR _ src =>
+      cases src with
+      | lit _ => cases h
+      | addr a => rcases a with ⟨_, off⟩; cases off with | imm _ => cases h | reg _ => rfl
+    | _ => cases h
 
-theorem origCode_infix_origProg (hp : PairHost) :
-    hp.origCode.IsInfixAt (origProg hp) hp.k0 := by
-  have hle := hp.hk0
-  rw [List.IsInfixAt, origProg, List.append_assoc,
-    List.drop_left' (List.length_take_of_le (by omega))]
-  exact ⟨_, rfl⟩
+theorem isPureMidElem_isPureDir {d : Directive} (h : isPureMidElem d = true) :
+    isPureDir d = true := by
+  dsimp only [isPureMidElem] at h
+  simp only [Bool.or_eq_true, Option.isSome_iff_exists] at h
+  rcases h with ((⟨_, ha⟩ | ⟨_, hc⟩) | ⟨_, hp⟩) | ⟨_, ho⟩
+  · exact aluRW_isPureDir ha
+  · exact pairCand_isPureDir hc
+  · exact pairMemPair_isPureDir hp
+  · exact otherLoadRW_isPureDir ho
 
-/-- Starting offset in `cs.flatMap PairChunk.out` of chunk `cIdx`. -/
-def chunkOutPos (cs : List PairChunk) (cIdx : Nat) : Nat :=
-  ((cs.take cIdx).flatMap PairChunk.out).length
+theorem dirCommutesWithCand_isPureDir {c : PairCand} {d : Directive}
+    (h : dirCommutesWithCand c d = true) : isPureDir d = true := by
+  dsimp only [dirCommutesWithCand] at h
+  cases ha : aluRW? d with
+  | some _ => exact aluRW_isPureDir ha
+  | none =>
+    simp only [ha] at h
+    cases hc : pairCand? d with
+    | some _ => exact pairCand_isPureDir hc
+    | none =>
+      simp only [hc] at h
+      cases hp : pairMemPair? d with
+      | some _ => exact pairMemPair_isPureDir hp
+      | none =>
+        simp only [hp] at h
+        cases ho : otherLoadRW? d with
+        | some _ => exact otherLoadRW_isPureDir ho
+        | none => cases c <;> simp [ho] at h
 
-theorem chunkOutPos_getElem_single {cs : List PairChunk} {cIdx : Nat} {d : Directive}
-    (hc : cs[cIdx]? = some (.single d)) :
-    (cs.flatMap PairChunk.out)[chunkOutPos cs cIdx]? = some d := by
-  induction cs generalizing cIdx with
-  | nil => simp at hc
-  | cons c rest ih =>
-    cases cIdx with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hc; subst hc
-      simp [chunkOutPos, PairChunk.out]
-    | succ c' =>
-      simp only [List.getElem?_cons_succ] at hc
-      have hsub := ih hc
-      dsimp only [chunkOutPos] at hsub ⊢
-      simp only [List.take_succ_cons, List.flatMap_cons, List.length_append]
-      rw [List.getElem?_append_right (by omega)]
-      simpa [Nat.add_sub_cancel_left] using hsub
+theorem dirNoReadReg_isPureDir {d : Directive} {x : XReg}
+    (h : dirNoReadReg d x = true) : isPureDir d = true := by
+  dsimp only [dirNoReadReg] at h
+  cases ha : aluRW? d with
+  | some _ => exact aluRW_isPureDir ha
+  | none =>
+    simp only [ha] at h
+    cases hc : pairCand? d with
+    | some _ => exact pairCand_isPureDir hc
+    | none =>
+      simp only [hc] at h
+      cases hp : pairMemPair? d with
+      | some _ => exact pairMemPair_isPureDir hp
+      | none =>
+        simp only [hp] at h
+        cases ho : otherLoadRW? d with
+        | some _ => exact otherLoadRW_isPureDir ho
+        | none => simp [ho] at h
 
-theorem chunkOutPos_getElem_paired {cs : List PairChunk} {cIdx : Nat} {d1 d2 dp : Directive}
-    {hpair : pairStep? d1 d2 = some dp}
-    (hc : cs[cIdx]? = some (.paired d1 d2 dp hpair)) :
-    (cs.flatMap PairChunk.out)[chunkOutPos cs cIdx]? = some dp := by
-  induction cs generalizing cIdx with
-  | nil => simp at hc
-  | cons c rest ih =>
-    cases cIdx with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hc; subst hc
-      simp [chunkOutPos, PairChunk.out]
-    | succ c' =>
-      simp only [List.getElem?_cons_succ] at hc
-      have hsub := ih hc
-      dsimp only [chunkOutPos] at hsub ⊢
-      simp only [List.take_succ_cons, List.flatMap_cons, List.length_append]
-      rw [List.getElem?_append_right (by omega)]
-      simpa [Nat.add_sub_cancel_left] using hsub
+theorem dirNoWriteReg_isPureDir {d : Directive} {x : XReg}
+    (h : dirNoWriteReg d x = true) : isPureDir d = true := by
+  dsimp only [dirNoWriteReg] at h
+  cases ha : aluRW? d with
+  | some _ => exact aluRW_isPureDir ha
+  | none =>
+    simp only [ha] at h
+    cases hc : pairCand? d with
+    | some _ => exact pairCand_isPureDir hc
+    | none =>
+      simp only [hc] at h
+      cases hp : pairMemPair? d with
+      | some _ => exact pairMemPair_isPureDir hp
+      | none =>
+        simp only [hp] at h
+        cases ho : otherLoadRW? d with
+        | some _ => exact otherLoadRW_isPureDir ho
+        | none => simp [ho] at h
 
-theorem chunkOutPos_getElem_paired3 {cs : List PairChunk} {cIdx : Nat}
-    {d1 d2 d3 dp1 dp2 : Directive} {hpair3 : pairStep3? d1 d2 d3 = some (dp1, dp2)}
-    (hc : cs[cIdx]? = some (.paired3 d1 d2 d3 dp1 dp2 hpair3)) :
-    (cs.flatMap PairChunk.out)[chunkOutPos cs cIdx]? = some dp1 ∧
-    (cs.flatMap PairChunk.out)[chunkOutPos cs cIdx + 1]? = some dp2 := by
-  induction cs generalizing cIdx with
-  | nil => simp at hc
-  | cons c rest ih =>
-    cases cIdx with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hc; subst hc
-      simp [chunkOutPos, PairChunk.out]
-    | succ c' =>
-      simp only [List.getElem?_cons_succ] at hc
-      obtain ⟨h1, h2⟩ := ih hc
-      dsimp only [chunkOutPos] at h1 h2 ⊢
-      simp only [List.take_succ_cons, List.flatMap_cons, List.length_append]
-      refine ⟨?_, ?_⟩
-      · rw [List.getElem?_append_right (by omega)]
-        simpa [Nat.add_sub_cancel_left] using h1
-      · rw [List.getElem?_append_right (by omega)]
-        rw [show c.out.length + ((rest.take c').flatMap PairChunk.out).length + 1 - c.out.length =
-            ((rest.take c').flatMap PairChunk.out).length + 1 from by omega]
-        exact h2
+theorem dirKillsReg_isPureDir {d : Directive} {x : XReg}
+    (h : dirKillsReg d x = true) : isPureDir d = true := by
+  dsimp only [dirKillsReg] at h
+  cases ha : aluRW? d with
+  | some _ => exact aluRW_isPureDir ha
+  | none =>
+    simp only [ha] at h
+    cases hc : pairCand? d with
+    | some _ => exact pairCand_isPureDir hc
+    | none =>
+      simp only [hc] at h
+      cases ho : otherLoadRW? d with
+      | some _ => exact otherLoadRW_isPureDir ho
+      | none => simp [ho] at h
 
-/-- Position of an `orig` offset inside `cs`: either aligned with output index `pIdx`
-(`.atBase pIdx`), or at a virtual mid-point inside chunk `cIdx` starting at `pIdx`. -/
-inductive ChunkPos
-  | atBase (pIdx : Nat)
-  | inPair (cIdx pIdx : Nat)
-  | inPair3_1 (cIdx pIdx : Nat)
-  | inPair3_2 (cIdx pIdx : Nat)
-  deriving DecidableEq, Repr
+theorem addIdxExpr_isPureDir {d : Directive}
+    {p : XReg × XReg × XReg × Bool × MemExtendAmount} (h : addIdxExpr? d = some p) :
+    isPureDir d = true := by
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | ADD_e dst src1 rhs =>
+        rcases dst with ⟨rd, _⟩; rcases src1 with ⟨rs, _⟩
+        cases rd <;> cases rs <;> cases rhs <;> first | rfl | cases h
+      | ADD_s _ _ _ => rfl
+      | _ => cases h
 
-/-- Shift chunk and output indices of a `ChunkPos` by `(dc, dp)`. -/
-def ChunkPos.shift (dc dp : Nat) : ChunkPos → ChunkPos
-  | .atBase p => .atBase (p + dp)
-  | .inPair c p => .inPair (c + dc) (p + dp)
-  | .inPair3_1 c p => .inPair3_1 (c + dc) (p + dp)
-  | .inPair3_2 c p => .inPair3_2 (c + dc) (p + dp)
+theorem validAnchorElem_isPureDir {xb : XReg} {anchor : Int64} {d : Directive}
+    (h : validAnchorElem xb anchor d = true) : isPureDir d = true := by
+  dsimp only [validAnchorElem] at h
+  cases hc : pairCand? d with
+  | some _ => exact pairCand_isPureDir hc
+  | none =>
+    simp only [hc] at h
+    cases ha : aluRW? d with
+    | some _ => exact aluRW_isPureDir ha
+    | none => simp [ha] at h
 
-/-- Output index associated with a `ChunkPos`. -/
-def ChunkPos.basePos : ChunkPos → Nat
-  | .atBase p => p
-  | .inPair _ p => p
-  | .inPair3_1 _ p => p
-  | .inPair3_2 _ p => p
-
-/-- Map an offset `off` inside `cs.flatMap PairChunk.orig` (or past its end) to a `ChunkPos`. -/
-def mapChunksPos : List PairChunk → Nat → Nat → Nat → ChunkPos
-  | [], _, pIdx, off => .atBase (pIdx + off)
-  | .single _ :: _, _, pIdx, 0 => .atBase pIdx
-  | .single _ :: rest, cIdx, pIdx, off + 1 => mapChunksPos rest (cIdx + 1) (pIdx + 1) off
-  | .paired _ _ _ _ :: _, _, pIdx, 0 => .atBase pIdx
-  | .paired _ _ _ _ :: _, cIdx, pIdx, 1 => .inPair cIdx pIdx
-  | .paired _ _ _ _ :: rest, cIdx, pIdx, off + 2 => mapChunksPos rest (cIdx + 1) (pIdx + 1) off
-  | .paired3 _ _ _ _ _ _ :: _, _, pIdx, 0 => .atBase pIdx
-  | .paired3 _ _ _ _ _ _ :: _, cIdx, pIdx, 1 => .inPair3_1 cIdx pIdx
-  | .paired3 _ _ _ _ _ _ :: _, cIdx, pIdx, 2 => .inPair3_2 cIdx pIdx
-  | .paired3 _ _ _ _ _ _ :: rest, cIdx, pIdx, off + 3 =>
-    mapChunksPos rest (cIdx + 1) (pIdx + 2) off
-
-private theorem mapChunksPos_shift (cs : List PairChunk) (cIdx dc pIdx dp off : Nat) :
-    mapChunksPos cs (cIdx + dc) (pIdx + dp) off =
-      (mapChunksPos cs cIdx pIdx off).shift dc dp := by
-  induction cs generalizing cIdx pIdx off with
-  | nil => simp [mapChunksPos, ChunkPos.shift]; omega
-  | cons c rest ih =>
+theorem shiftAnchorDir_isPureDir (ra xb : XReg) (anchor : Int64) {d : Directive}
+    (hp : isPureDir d = true) : isPureDir (shiftAnchorDir ra xb anchor d) = true := by
+  dsimp only [shiftAnchorDir]
+  cases pairCand? d with
+  | none => exact hp
+  | some c =>
     cases c with
-    | single _ =>
-      cases off with
-      | zero => rfl
-      | succ off' =>
-        dsimp only [mapChunksPos]
-        rw [Nat.add_right_comm cIdx dc 1, Nat.add_right_comm pIdx dp 1]
-        exact ih (cIdx + 1) (pIdx + 1) off'
-    | paired _ _ _ _ =>
-      cases off with
-      | zero => rfl
-      | succ off' =>
-        cases off' with
-        | zero => rfl
-        | succ off'' =>
-          dsimp only [mapChunksPos]
-          rw [Nat.add_right_comm cIdx dc 1, Nat.add_right_comm pIdx dp 1]
-          exact ih (cIdx + 1) (pIdx + 1) off''
-    | paired3 _ _ _ _ _ _ =>
-      cases off with
-      | zero => rfl
-      | succ off' =>
-        cases off' with
-        | zero => rfl
-        | succ off'' =>
-          cases off'' with
-          | zero => rfl
-          | succ off''' =>
-            dsimp only [mapChunksPos]
-            rw [Nat.add_right_comm cIdx dc 1, Nat.add_right_comm pIdx dp 2]
-            exact ih (cIdx + 1) (pIdx + 2) off'''
+    | store w src b o => dsimp only; split; rfl; exact hp
+    | load w dst b o => dsimp only; split; rfl; exact hp
 
-private theorem flatMap_orig_cons_single (d : Directive) (rest : List PairChunk) :
-    ((PairChunk.single d :: rest).flatMap PairChunk.orig).length =
-      (rest.flatMap PairChunk.orig).length + 1 := by simp [PairChunk.orig]
+theorem pairGapSplit_isPureDir {orig : List Directive} {sink : Bool} {dp : Directive}
+    {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid)) :
+    isPureDir dp = true ∧ ∀ d ∈ mid, isPureDir d = true := by
+  dsimp only [pairGapSplit?] at h
+  split at h
+  · cases orig with
+    | nil => cases h
+    | cons a tail =>
+      cases hrev : tail.reverse with
+      | nil => simp [hrev] at h
+      | cons b midRev =>
+        simp only [hrev] at h
+        cases hc1 : pairCand? a <;> cases hc2 : pairCand? b <;>
+          cases hs : pairStep? a b <;> simp [hc1, hc2, hs] at h
+        split at h
+        · rename_i hall
+          rcases h with ⟨_, rfl, rfl⟩
+          exact ⟨pairStep_dp_isPureDir hs,
+            fun x hx => dirCommutesWithCand_isPureDir (hall x (List.mem_reverse.mp hx))⟩
+        · split at h
+          · rename_i hall
+            rcases h with ⟨_, rfl, rfl⟩
+            exact ⟨pairStep_dp_isPureDir hs,
+              fun x hx => dirCommutesWithCand_isPureDir (hall x (List.mem_reverse.mp hx))⟩
+          · cases h
+  · cases h
 
-private theorem flatMap_orig_cons_paired (d1 d2 dp : Directive)
-    (h : pairStep? d1 d2 = some dp) (rest : List PairChunk) :
-    ((PairChunk.paired d1 d2 dp h :: rest).flatMap PairChunk.orig).length =
-      (rest.flatMap PairChunk.orig).length + 2 := by simp [PairChunk.orig]
+theorem pairLocalAux_isPureDir (fuel : Nat) (ds : List Directive)
+    (hp : ∀ d ∈ ds, isPureDir d = true) :
+    ∀ d ∈ pairLocalAux fuel ds, isPureDir d = true := by
+  induction fuel generalizing ds with
+  | zero => exact hp
+  | succ fuel ih =>
+    match ds with
+    | [] => intro _ h; simp [pairLocalAux] at h
+    | [d0] => intro x hx; simp [pairLocalAux] at hx; subst hx; exact hp _ List.mem_cons_self
+    | d1 :: d2 :: rest =>
+      dsimp only [pairLocalAux]
+      split
+      · rename_i dp hs
+        intro d hd
+        rcases List.mem_cons.mp hd with rfl | hr
+        · exact pairStep_dp_isPureDir hs
+        · exact ih rest
+            (fun x hx => hp x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))) d hr
+      · cases hfl : findGapLen? (d1 :: d2 :: rest) with
+        | none =>
+          intro d hd
+          rcases List.mem_cons.mp hd with rfl | hr
+          · exact hp _ List.mem_cons_self
+          · exact ih (d2 :: rest) (fun x hx => hp x (List.mem_cons_of_mem _ hx)) d hr
+        | some len =>
+          simp only
+          split
+          · rename_i hlen
+            cases hg : pairGapSplit? ((d1 :: d2 :: rest).take len) with
+            | none =>
+              intro d hd
+              rcases List.mem_cons.mp hd with rfl | hr
+              · exact hp _ List.mem_cons_self
+              · exact ih (d2 :: rest) (fun x hx => hp x (List.mem_cons_of_mem _ hx)) d hr
+            | some p =>
+              rcases p with ⟨sink, dp, mid⟩
+              have hgp := pairGapSplit_isPureDir hg
+              cases sink
+              · intro d hd
+                simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+                rcases hd with (hm1 | rfl) | hr
+                · exact ih mid hgp.2 d hm1
+                · exact hgp.1
+                · exact ih ((d1 :: d2 :: rest).drop len)
+                    (fun x hx => hp x (List.mem_of_mem_drop hx)) d hr
+              · intro d hd
+                rcases List.mem_cons.mp hd with rfl | hr
+                · exact hgp.1
+                · exact ih (mid ++ (d1 :: d2 :: rest).drop len)
+                    (fun x hx => (List.mem_append.mp hx).elim
+                      (fun h1 => hgp.2 x h1) (fun h2 => hp x (List.mem_of_mem_drop h2))) d hr
+          · intro d hd
+            rcases List.mem_cons.mp hd with rfl | hr
+            · exact hp _ List.mem_cons_self
+            · exact ih (d2 :: rest) (fun x hx => hp x (List.mem_cons_of_mem _ hx)) d hr
 
-private theorem flatMap_orig_cons_paired3 (d1 d2 d3 dp1 dp2 : Directive)
-    (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) (rest : List PairChunk) :
-    ((PairChunk.paired3 d1 d2 d3 dp1 dp2 h :: rest).flatMap PairChunk.orig).length =
-      (rest.flatMap PairChunk.orig).length + 3 := by simp [PairChunk.orig]
+theorem pairLocal_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
+    ∀ d ∈ pairLocal ds, isPureDir d = true :=
+  pairLocalAux_isPureDir ds.length ds hp
 
-private theorem flatMap_out_cons_single (d : Directive) (rest : List PairChunk) :
-    ((PairChunk.single d :: rest).flatMap PairChunk.out).length =
-      (rest.flatMap PairChunk.out).length + 1 := by simp [PairChunk.out]
+theorem pairLocal2_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
+    ∀ d ∈ pairLocal2 ds, isPureDir d = true :=
+  pairLocal_isPureDir (pairLocal ds) (pairLocal_isPureDir ds hp)
 
-private theorem flatMap_out_cons_paired (d1 d2 dp : Directive)
-    (h : pairStep? d1 d2 = some dp) (rest : List PairChunk) :
-    ((PairChunk.paired d1 d2 dp h :: rest).flatMap PairChunk.out).length =
-      (rest.flatMap PairChunk.out).length + 1 := by simp [PairChunk.out]
+/-! ### Pure ALU & Register-Effect Helpers (`AluStepSpec`, `aluRW_step`) -/
 
-private theorem flatMap_out_cons_paired3 (d1 d2 d3 dp1 dp2 : Directive)
-    (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) (rest : List PairChunk) :
-    ((PairChunk.paired3 d1 d2 d3 dp1 dp2 h :: rest).flatMap PairChunk.out).length =
-      (rest.flatMap PairChunk.out).length + 2 := by simp [PairChunk.out]
+theorem reg64s_ext {r1 r2 : Reg64s} (hsp : r1.SP = r2.SP)
+    (hx : ∀ r : XReg, r1.getXReg r = r2.getXReg r) : r1 = r2 := by
+  cases r1; cases r2
+  simp only [Reg64s.mk.injEq]
+  exact ⟨hx .X0, hx .X1, hx .X2, hx .X3, hx .X4, hx .X5, hx .X6, hx .X7,
+    hx .X8, hx .X9, hx .X10, hx .X11, hx .X12, hx .X13, hx .X14, hx .X15,
+    hx .X16, hx .X17, hx .X18, hx .X19, hx .X20, hx .X21, hx .X22, hx .X23,
+    hx .X24, hx .X25, hx .X26, hx .X27, hx .X28, hx .X29, hx .X30, hsp⟩
 
-theorem mapChunksPos_past (cs : List PairChunk) (off : Nat) :
-    mapChunksPos cs 0 0 ((cs.flatMap PairChunk.orig).length + off) =
-      .atBase ((cs.flatMap PairChunk.out).length + off) := by
-  induction cs generalizing off with
-  | nil => simp [mapChunksPos]
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      rw [flatMap_orig_cons_single, flatMap_out_cons_single]
-      rw [show (rest.flatMap PairChunk.orig).length + 1 + off =
-          ((rest.flatMap PairChunk.orig).length + off) + 1 from by omega]
-      dsimp only [mapChunksPos]
-      rw [← Nat.zero_add 1, mapChunksPos_shift, ih]
-      simp [ChunkPos.shift]; omega
-    | paired d1 d2 dp h =>
-      rw [flatMap_orig_cons_paired, flatMap_out_cons_paired]
-      rw [show (rest.flatMap PairChunk.orig).length + 2 + off =
-          ((rest.flatMap PairChunk.orig).length + off) + 2 from by omega]
-      dsimp only [mapChunksPos]
-      rw [← Nat.zero_add 1, mapChunksPos_shift, ih]
-      simp [ChunkPos.shift]; omega
-    | paired3 d1 d2 d3 dp1 dp2 h =>
-      rw [flatMap_orig_cons_paired3, flatMap_out_cons_paired3]
-      rw [show (rest.flatMap PairChunk.orig).length + 3 + off =
-          ((rest.flatMap PairChunk.orig).length + off) + 3 from by omega]
-      dsimp only [mapChunksPos]
-      rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-        mapChunksPos_shift, ih]
-      simp [ChunkPos.shift]; omega
+theorem not_mem_of_contains_xregOrSp_false {rds : List XRegOrSp} {x : XRegOrSp}
+    (h : rds.contains x = false) : x ∉ rds := by
+  induction rds with
+  | nil => simp
+  | cons a rest ih =>
+    simp only [List.contains_cons, Bool.or_eq_false_iff] at h
+    intro hm
+    rcases List.mem_cons.mp hm with rfl | hmem
+    · have : (x == x) = true := by
+        cases x with | SP => rfl | reg xr => cases xr <;> rfl
+      simp [this] at h
+    · exact ih h.2 hmem
 
-private theorem mapChunksPos_zero (cs : List PairChunk) (cIdx pIdx : Nat) :
-    mapChunksPos cs cIdx pIdx 0 = .atBase pIdx := by
-  cases cs with
-  | nil => simp [mapChunksPos]
-  | cons x _ => cases x <;> rfl
+theorem getRegOrSp64_setXReg_of_ne (regs : Reg64s) (r : XRegOrSp) (d : XReg)
+    (v : BitVec 64) (hne : r ≠ .reg d) :
+    (regs.setXReg d v).getRegOrSp64 r = regs.getRegOrSp64 r := by
+  cases r with
+  | SP => simp [Reg64s.getRegOrSp64, Reg64s.SP_setXReg]
+  | reg x =>
+    have hne' : d ≠ x := fun e => hne (e ▸ rfl)
+    simp [Reg64s.getRegOrSp64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-theorem mapChunksPos_atBase_spec (cs : List PairChunk) (off pIdx : Nat)
-    (hoff : off < (cs.flatMap PairChunk.orig).length)
-    (hm : mapChunksPos cs 0 0 off = .atBase pIdx) :
-    pIdx < (cs.flatMap PairChunk.out).length ∧
-    ∃ cIdx, cIdx < cs.length ∧ pIdx = chunkOutPos cs cIdx ∧
-      match cs[cIdx]? with
-      | some (.single d) =>
-        (cs.flatMap PairChunk.orig)[off]? = some d ∧
-        (cs.flatMap PairChunk.out)[pIdx]? = some d ∧
-        mapChunksPos cs 0 0 (off + 1) = .atBase (pIdx + 1)
-      | some (.paired d1 _ dp _) =>
-        (cs.flatMap PairChunk.orig)[off]? = some d1 ∧
-        (cs.flatMap PairChunk.out)[pIdx]? = some dp ∧
-        mapChunksPos cs 0 0 (off + 1) = .inPair cIdx pIdx
-      | some (.paired3 d1 _ _ dp1 dp2 _) =>
-        (cs.flatMap PairChunk.orig)[off]? = some d1 ∧
-        (cs.flatMap PairChunk.out)[pIdx]? = some dp1 ∧
-        (cs.flatMap PairChunk.out)[pIdx + 1]? = some dp2 ∧
-        mapChunksPos cs 0 0 (off + 1) = .inPair3_1 cIdx pIdx
-      | none => False := by
-  induction cs generalizing off pIdx with
-  | nil => simp at hoff
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      cases off with
-      | zero =>
-        simp only [mapChunksPos, ChunkPos.atBase.injEq] at hm; subst hm
-        refine ⟨by simp [PairChunk.out], 0, by simp, rfl, ?_⟩
-        simp [PairChunk.orig, PairChunk.out, mapChunksPos, mapChunksPos_zero]
-      | succ off' =>
-        simp only [mapChunksPos] at hm
-        rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-        cases hsub : mapChunksPos rest 0 0 off' with
-        | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-        | atBase p' =>
-          simp only [hsub, ChunkPos.shift, ChunkPos.atBase.injEq] at hm; subst hm
-          rw [flatMap_orig_cons_single] at hoff
-          obtain ⟨hplt, c', hclt, hp', hrest⟩ := ih off' p' (by omega) hsub
-          refine ⟨by rw [flatMap_out_cons_single]; omega, c' + 1, by simp; omega, ?_, ?_⟩
-          · simp [chunkOutPos, PairChunk.out, hp']
-          · have hnext : mapChunksPos (PairChunk.single d :: rest) 0 0 (off' + 1 + 1) =
-                (mapChunksPos rest 0 0 (off' + 1)).shift 1 1 := by
-              simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift]
-            have hflat : ((PairChunk.single d :: rest).flatMap PairChunk.orig)[off' + 1]? =
-                (rest.flatMap PairChunk.orig)[off']? := by simp [PairChunk.orig]
-            have hout : ∀ k, ((PairChunk.single d :: rest).flatMap PairChunk.out)[k + 1]? =
-                (rest.flatMap PairChunk.out)[k]? := fun _ => by simp [PairChunk.out]
-            cases hc : rest[c']? with
-            | none => simp [hc] at hrest
-            | some x =>
-              rw [hc] at hrest
-              simp only [List.getElem?_cons_succ, hc, hflat, hnext]
-              cases x <;>
-                simp only [hrest, hout, ChunkPos.shift, show p' + 1 + 1 = (p' + 1) + 1 from rfl,
-                  and_self]
-    | paired d1 d2 dp hp =>
-      cases off with
-      | zero =>
-        simp only [mapChunksPos, ChunkPos.atBase.injEq] at hm; subst hm
-        refine ⟨by simp [PairChunk.out], 0, by simp, rfl, ?_⟩
-        simp [PairChunk.orig, PairChunk.out, mapChunksPos]
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          simp only [mapChunksPos] at hm
-          rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-          cases hsub : mapChunksPos rest 0 0 off'' with
-          | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-          | atBase p' =>
-            simp only [hsub, ChunkPos.shift, ChunkPos.atBase.injEq] at hm; subst hm
-            rw [flatMap_orig_cons_paired] at hoff
-            obtain ⟨hplt, c', hclt, hp', hrest⟩ := ih off'' p' (by omega) hsub
-            refine ⟨by rw [flatMap_out_cons_paired]; omega, c' + 1, by simp; omega, ?_, ?_⟩
-            · simp [chunkOutPos, PairChunk.out, hp']
-            · have hnext : mapChunksPos (PairChunk.paired d1 d2 dp hp :: rest) 0 0 (off'' + 2 + 1) =
-                  (mapChunksPos rest 0 0 (off'' + 1)).shift 1 1 := by
-                simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift]
-              have hflat :
-                  ((PairChunk.paired d1 d2 dp hp :: rest).flatMap PairChunk.orig)[off'' + 2]? =
-                  (rest.flatMap PairChunk.orig)[off'']? := by simp [PairChunk.orig]
-              have hout : ∀ k,
-                  ((PairChunk.paired d1 d2 dp hp :: rest).flatMap PairChunk.out)[k + 1]? =
-                  (rest.flatMap PairChunk.out)[k]? := fun _ => by simp [PairChunk.out]
-              cases hc : rest[c']? with
-              | none => simp [hc] at hrest
-              | some x =>
-                rw [hc] at hrest
-                simp only [List.getElem?_cons_succ, hc, hflat, hnext]
-                cases x <;>
-                  simp only [hrest, hout, ChunkPos.shift, show p' + 1 + 1 = (p' + 1) + 1 from rfl,
-                    and_self]
-    | paired3 d1 d2 d3 dp1 dp2 hp =>
-      cases off with
-      | zero =>
-        simp only [mapChunksPos, ChunkPos.atBase.injEq] at hm; subst hm
-        refine ⟨by simp [PairChunk.out], 0, by simp, rfl, ?_⟩
-        simp [PairChunk.orig, PairChunk.out, mapChunksPos]
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          cases off'' with
-          | zero => simp [mapChunksPos] at hm
-          | succ off''' =>
-            simp only [mapChunksPos] at hm
-            rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-              mapChunksPos_shift] at hm
-            cases hsub : mapChunksPos rest 0 0 off''' with
-            | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-            | atBase p' =>
-              simp only [hsub, ChunkPos.shift, ChunkPos.atBase.injEq] at hm; subst hm
-              rw [flatMap_orig_cons_paired3] at hoff
-              obtain ⟨hplt, c', hclt, hp', hrest⟩ := ih off''' p' (by omega) hsub
-              refine ⟨by rw [flatMap_out_cons_paired3]; omega, c' + 1, by simp; omega, ?_, ?_⟩
-              · simp [chunkOutPos, PairChunk.out, hp']
-              · have hnext :
-                    mapChunksPos (PairChunk.paired3 d1 d2 d3 dp1 dp2 hp :: rest) 0 0
-                      (off''' + 3 + 1) =
-                    (mapChunksPos rest 0 0 (off''' + 1)).shift 1 2 := by
-                  simp only [mapChunksPos]
-                  rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-                    mapChunksPos_shift]
-                have hflat :
-                    ((PairChunk.paired3 d1 d2 d3 dp1 dp2 hp :: rest).flatMap
-                      PairChunk.orig)[off''' + 3]? =
-                    (rest.flatMap PairChunk.orig)[off''']? := by simp [PairChunk.orig]
-                have hout : ∀ k,
-                    ((PairChunk.paired3 d1 d2 d3 dp1 dp2 hp :: rest).flatMap
-                      PairChunk.out)[k + 2]? =
-                    (rest.flatMap PairChunk.out)[k]? := fun _ => by simp [PairChunk.out]
-                cases hc : rest[c']? with
-                | none => simp [hc] at hrest
-                | some x =>
-                  rw [hc] at hrest
-                  simp only [List.getElem?_cons_succ, hc, hflat, hnext]
-                  cases x with
-                  | single _ | paired _ _ _ _ =>
-                    simp only [hrest, hout, ChunkPos.shift,
-                      show p' + 1 + 2 = p' + 2 + 1 from by omega, and_self]
-                  | paired3 _ _ _ _ _ _ =>
-                    simp only [hrest, hout, ChunkPos.shift,
-                      show p' + 2 + 1 = (p' + 1) + 2 from by omega, and_self]
+theorem getRegOrZr_setRegOrZr_of_noConflict {w1 w2 : RegWidth} (regs : Reg64s)
+    (r1 : RegOrZr w1) (r2 : RegOrZr w2) (v : w1.type)
+    (hnc : regOrZrConflictsReg r1 r2 = false) :
+    (regs.setRegOrZr r1 v).getRegOrZr r2 = regs.getRegOrZr r2 := by
+  rcases r1 with ⟨x1, _⟩; rcases r2 with ⟨x2, _⟩
+  cases x1 with
+  | XZR => cases w1 <;> rfl
+  | reg a =>
+    cases x2 with
+    | XZR => cases w2 <;> rfl
+    | reg b =>
+      have hab : a ≠ b := by simpa [regOrZrConflictsReg] using hnc
+      cases w1 <;> cases w2 <;>
+        simp [Reg64s.getRegOrZr_reg64, Reg64s.getRegOrZr_reg32,
+          Reg64s.setRegOrZr_reg64, Reg64s.setRegOrZr_reg32,
+          Reg64s.getXReg_setXReg_of_ne _ _ _ _ hab]
 
-theorem mapChunksPos_inPair_spec (cs : List PairChunk) (off cIdx pIdx : Nat)
-    (hm : mapChunksPos cs 0 0 off = .inPair cIdx pIdx) :
-    off < (cs.flatMap PairChunk.orig).length ∧ cIdx < cs.length ∧
-    pIdx < (cs.flatMap PairChunk.out).length ∧ pIdx = chunkOutPos cs cIdx ∧
-      ∃ d1 d2 dp h,
-        cs[cIdx]? = some (.paired d1 d2 dp h) ∧
-        (cs.flatMap PairChunk.orig)[off]? = some d2 ∧
-        (cs.flatMap PairChunk.out)[pIdx]? = some dp ∧
-        mapChunksPos cs 0 0 (off + 1) = .atBase (pIdx + 1) := by
-  induction cs generalizing off cIdx pIdx with
-  | nil => simp [mapChunksPos] at hm
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        simp only [mapChunksPos] at hm
-        rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-        cases hsub : mapChunksPos rest 0 0 off' with
-        | atBase _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-        | inPair c' p' =>
-          simp only [hsub, ChunkPos.shift, ChunkPos.inPair.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          obtain ⟨hoff', hclt, hplt, hp', d1, d2, dp, hp, hget, hflat, hout, hnext⟩ :=
-            ih off' c' p' hsub
-          rw [flatMap_orig_cons_single, flatMap_out_cons_single]
-          refine ⟨by omega, by simp; omega, by omega,
-            by simp [chunkOutPos, PairChunk.out, hp'],
-            d1, d2, dp, hp, hget, ?_, ?_, ?_⟩
-          · simpa [PairChunk.orig] using hflat
-          · simpa [PairChunk.out] using hout
-          · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]; rfl
-    | paired d1 d2 dp hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero =>
-          simp only [mapChunksPos, ChunkPos.inPair.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          refine ⟨by simp [PairChunk.orig], by simp, by simp [PairChunk.out], rfl,
-            d1, d2, dp, hp, rfl, rfl, rfl, ?_⟩
-          simp only [mapChunksPos, mapChunksPos_zero]
-        | succ off'' =>
-          simp only [mapChunksPos] at hm
-          rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-          cases hsub : mapChunksPos rest 0 0 off'' with
-          | atBase _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-          | inPair c' p' =>
-            simp only [hsub, ChunkPos.shift, ChunkPos.inPair.injEq] at hm
-            rcases hm with ⟨rfl, rfl⟩
-            obtain ⟨hoff'', hclt, hplt, hpos', d1', d2', dp', hp', hget, hflat, hout, hnext⟩ :=
-              ih off'' c' p' hsub
-            rw [flatMap_orig_cons_paired, flatMap_out_cons_paired]
-            refine ⟨by omega, by simp; omega, by omega,
-              by simp [chunkOutPos, PairChunk.out, hpos'],
-              d1', d2', dp', hp', hget, ?_, ?_, ?_⟩
-            · simpa [PairChunk.orig] using hflat
-            · simpa [PairChunk.out] using hout
-            · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]; rfl
-    | paired3 d1 d2 d3 dp1 dp2 hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          cases off'' with
-          | zero => simp [mapChunksPos] at hm
-          | succ off''' =>
-            simp only [mapChunksPos] at hm
-            rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-              mapChunksPos_shift] at hm
-            cases hsub : mapChunksPos rest 0 0 off''' with
-            | atBase _ | inPair3_1 _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-            | inPair c' p' =>
-              simp only [hsub, ChunkPos.shift, ChunkPos.inPair.injEq] at hm
-              rcases hm with ⟨rfl, rfl⟩
-              obtain ⟨hoff''', hclt, hplt, hpos', d1', d2', dp', hp', hget, hflat, hout, hnext⟩ :=
-                ih off''' c' p' hsub
-              rw [flatMap_orig_cons_paired3, flatMap_out_cons_paired3]
-              refine ⟨by omega, by simp; omega, by omega,
-                by simp [chunkOutPos, PairChunk.out, hpos'],
-                d1', d2', dp', hp', hget, ?_, ?_, ?_⟩
-              · simpa [PairChunk.orig] using hflat
-              · simpa [PairChunk.out] using hout
-              · simp only [mapChunksPos]
-                rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-                  mapChunksPos_shift, hnext]
-                simp [ChunkPos.shift]; try omega
+private theorem getRegOrSp_congr {w : RegWidth} {r1 r2 : Reg64s} (x : RegOrSp w)
+    (h : ∀ r ∈ regOrSpReads x, r1.getRegOrSp64 r = r2.getRegOrSp64 r) :
+    r1.getRegOrSp x = r2.getRegOrSp x := by
+  rcases x with ⟨b, _⟩
+  have hb := h b (by simp [regOrSpReads])
+  simp [Reg64s.getRegOrSp, RegOrSp.base, hb]
 
-theorem mapChunksPos_inPair3_1_spec (cs : List PairChunk) (off cIdx pIdx : Nat)
-    (hm : mapChunksPos cs 0 0 off = .inPair3_1 cIdx pIdx) :
-    off + 1 < (cs.flatMap PairChunk.orig).length ∧ cIdx < cs.length ∧
-    pIdx + 1 < (cs.flatMap PairChunk.out).length ∧ pIdx = chunkOutPos cs cIdx ∧
-      ∃ d1 d2 d3 dp1 dp2 h,
-        cs[cIdx]? = some (.paired3 d1 d2 d3 dp1 dp2 h) ∧
-        (cs.flatMap PairChunk.orig)[off]? = some d2 ∧
-        (cs.flatMap PairChunk.orig)[off + 1]? = some d3 ∧
-        mapChunksPos cs 0 0 (off + 1) = .inPair3_2 cIdx pIdx := by
-  induction cs generalizing off cIdx pIdx with
-  | nil => simp [mapChunksPos] at hm
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        simp only [mapChunksPos] at hm
-        rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-        cases hsub : mapChunksPos rest 0 0 off' with
-        | atBase _ | inPair _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-        | inPair3_1 c' p' =>
-          simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_1.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          obtain ⟨hoff', hclt, hplt, hp', d1, d2, d3, dp1, dp2, hp, hget, hf1, hf2, hnext⟩ :=
-            ih off' c' p' hsub
-          rw [flatMap_orig_cons_single, flatMap_out_cons_single]
-          refine ⟨by omega, by simp; omega, by omega,
-            by simp [chunkOutPos, PairChunk.out, hp'],
-            d1, d2, d3, dp1, dp2, hp, hget, ?_, ?_, ?_⟩
-          · simpa [PairChunk.orig] using hf1
-          · simpa [PairChunk.orig] using hf2
-          · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]; rfl
-    | paired d1 d2 dp hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          simp only [mapChunksPos] at hm
-          rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-          cases hsub : mapChunksPos rest 0 0 off'' with
-          | atBase _ | inPair _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-          | inPair3_1 c' p' =>
-            simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_1.injEq] at hm
-            rcases hm with ⟨rfl, rfl⟩
-            obtain ⟨hoff'', hclt, hplt, hpos', d1', d2', d3', dp1', dp2', hp',
-                hget, hf1, hf2, hnext⟩ := ih off'' c' p' hsub
-            rw [flatMap_orig_cons_paired, flatMap_out_cons_paired]
-            refine ⟨by omega, by simp; omega, by omega,
-              by simp [chunkOutPos, PairChunk.out, hpos'],
-              d1', d2', d3', dp1', dp2', hp', hget, ?_, ?_, ?_⟩
-            · simpa [PairChunk.orig] using hf1
-            · simpa [PairChunk.orig] using hf2
-            · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]; rfl
-    | paired3 d1 d2 d3 dp1 dp2 hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero =>
-          simp only [mapChunksPos, ChunkPos.inPair3_1.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          refine ⟨by simp [PairChunk.orig], by simp, by simp [PairChunk.out], rfl,
-            d1, d2, d3, dp1, dp2, hp, rfl, rfl, rfl, rfl⟩
-        | succ off'' =>
-          cases off'' with
-          | zero => simp [mapChunksPos] at hm
-          | succ off''' =>
-            simp only [mapChunksPos] at hm
-            rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-              mapChunksPos_shift] at hm
-            cases hsub : mapChunksPos rest 0 0 off''' with
-            | atBase _ | inPair _ _ | inPair3_2 _ _ => simp [hsub, ChunkPos.shift] at hm
-            | inPair3_1 c' p' =>
-              simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_1.injEq] at hm
-              rcases hm with ⟨rfl, rfl⟩
-              obtain ⟨hoff''', hclt, hplt, hpos', d1', d2', d3', dp1', dp2', hp',
-                  hget, hf1, hf2, hnext⟩ := ih off''' c' p' hsub
-              rw [flatMap_orig_cons_paired3, flatMap_out_cons_paired3]
-              refine ⟨by omega, by simp; omega, by omega,
-                by simp [chunkOutPos, PairChunk.out, hpos'],
-                d1', d2', d3', dp1', dp2', hp', hget, ?_, ?_, ?_⟩
-              · simpa [PairChunk.orig] using hf1
-              · simpa [PairChunk.orig] using hf2
-              · simp only [mapChunksPos]
-                rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-                  mapChunksPos_shift, hnext]; rfl
+private theorem getRegOrZr_congr {w : RegWidth} {r1 r2 : Reg64s} (x : RegOrZr w)
+    (h : ∀ r ∈ regOrZrReads x, r1.getRegOrSp64 r = r2.getRegOrSp64 r) :
+    r1.getRegOrZr x = r2.getRegOrZr x := by
+  rcases x with ⟨b, _⟩
+  cases b with
+  | XZR => simp [Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base]
+  | reg rx =>
+    have hb := h (.reg rx) (by simp [regOrZrReads])
+    simp only [Reg64s.getRegOrSp64] at hb
+    simp [Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base, hb]
 
-theorem mapChunksPos_inPair3_2_spec (cs : List PairChunk) (off cIdx pIdx : Nat)
-    (hm : mapChunksPos cs 0 0 off = .inPair3_2 cIdx pIdx) :
-    off < (cs.flatMap PairChunk.orig).length ∧ cIdx < cs.length ∧
-    pIdx + 1 < (cs.flatMap PairChunk.out).length ∧ pIdx = chunkOutPos cs cIdx ∧
-      ∃ d1 d2 d3 dp1 dp2 h,
-        cs[cIdx]? = some (.paired3 d1 d2 d3 dp1 dp2 h) ∧
-        (cs.flatMap PairChunk.orig)[off]? = some d3 ∧
-        mapChunksPos cs 0 0 (off + 1) = .atBase (pIdx + 2) := by
-  induction cs generalizing off cIdx pIdx with
-  | nil => simp [mapChunksPos] at hm
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        simp only [mapChunksPos] at hm
-        rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-        cases hsub : mapChunksPos rest 0 0 off' with
-        | atBase _ | inPair _ _ | inPair3_1 _ _ => simp [hsub, ChunkPos.shift] at hm
-        | inPair3_2 c' p' =>
-          simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_2.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          obtain ⟨hoff', hclt, hplt, hp', d1, d2, d3, dp1, dp2, hp, hget, hf, hnext⟩ :=
-            ih off' c' p' hsub
-          rw [flatMap_orig_cons_single, flatMap_out_cons_single]
-          refine ⟨by omega, by simp; omega, by omega,
-            by simp [chunkOutPos, PairChunk.out, hp'],
-            d1, d2, d3, dp1, dp2, hp, hget, ?_, ?_⟩
-          · simpa [PairChunk.orig] using hf
-          · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]
-            simp [ChunkPos.shift]; try omega
-    | paired d1 d2 dp hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          simp only [mapChunksPos] at hm
-          rw [← Nat.zero_add 1, mapChunksPos_shift] at hm
-          cases hsub : mapChunksPos rest 0 0 off'' with
-          | atBase _ | inPair _ _ | inPair3_1 _ _ => simp [hsub, ChunkPos.shift] at hm
-          | inPair3_2 c' p' =>
-            simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_2.injEq] at hm
-            rcases hm with ⟨rfl, rfl⟩
-            obtain ⟨hoff'', hclt, hplt, hpos', d1', d2', d3', dp1', dp2', hp', hget, hf, hnext⟩ :=
-              ih off'' c' p' hsub
-            rw [flatMap_orig_cons_paired, flatMap_out_cons_paired]
-            refine ⟨by omega, by simp; omega, by omega,
-              by simp [chunkOutPos, PairChunk.out, hpos'],
-              d1', d2', d3', dp1', dp2', hp', hget, ?_, ?_⟩
-            · simpa [PairChunk.orig] using hf
-            · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hnext]
-              simp [ChunkPos.shift]; try omega
-    | paired3 d1 d2 d3 dp1 dp2 hp =>
-      cases off with
-      | zero => simp [mapChunksPos] at hm
-      | succ off' =>
-        cases off' with
-        | zero => simp [mapChunksPos] at hm
-        | succ off'' =>
-          cases off'' with
-          | zero =>
-            simp only [mapChunksPos, ChunkPos.inPair3_2.injEq] at hm
-            rcases hm with ⟨rfl, rfl⟩
-            refine ⟨by simp [PairChunk.orig], by simp, by simp [PairChunk.out], rfl,
-              d1, d2, d3, dp1, dp2, hp, rfl, rfl, ?_⟩
-            simp only [mapChunksPos, mapChunksPos_zero]
-          | succ off''' =>
-            simp only [mapChunksPos] at hm
-            rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-              mapChunksPos_shift] at hm
-            cases hsub : mapChunksPos rest 0 0 off''' with
-            | atBase _ | inPair _ _ | inPair3_1 _ _ => simp [hsub, ChunkPos.shift] at hm
-            | inPair3_2 c' p' =>
-              simp only [hsub, ChunkPos.shift, ChunkPos.inPair3_2.injEq] at hm
-              rcases hm with ⟨rfl, rfl⟩
-              obtain ⟨hoff''', hclt, hplt, hpos', d1', d2', d3', dp1', dp2', hp',
-                  hget, hf, hnext⟩ := ih off''' c' p' hsub
-              rw [flatMap_orig_cons_paired3, flatMap_out_cons_paired3]
-              refine ⟨by omega, by simp; omega, by omega,
-                by simp [chunkOutPos, PairChunk.out, hpos'],
-                d1', d2', d3', dp1', dp2', hp', hget, ?_, ?_⟩
-              · simpa [PairChunk.orig] using hf
-              · simp only [mapChunksPos]
-                rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-                  mapChunksPos_shift, hnext]
-                simp [ChunkPos.shift]; try omega
+private theorem extOrImm_congr {w : RegWidth} {e : ExtOrImmReg} {rds : List XRegOrSp}
+    (he : extOrImmReads? e = some rds) [Labels] {r1 r2 : Reg64s} (p1 p2 : Std.Rco Int64)
+    (h : ∀ r ∈ rds, r1.getRegOrSp64 r = r2.getRegOrSp64 r) :
+    e.interp (w := w) r1 p1 = e.interp (w := w) r2 p2 := by
+  cases e with
+  | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases he
+  | ext ex =>
+    rcases ex with ⟨⟨_, rx⟩, _⟩
+    simp only [extOrImmReads?, Option.some.injEq] at he; subst he
+    rcases rx with ⟨bx, _⟩
+    cases bx with
+    | XZR => rfl
+    | reg xr =>
+      have hb := h (.reg xr) (by simp [regOrZrReads])
+      simp only [Reg64s.getRegOrSp64] at hb
+      simp [ExtOrImmReg.interp, ExtRegExpr.interp, Reg64s.getRegOrZr64, RegOrZr.base, hb]
 
-theorem mapChunksPos_label_preimage (cs : List PairChunk) {pIdx : Nat} {l : Sym}
-    (hc : (cs.flatMap PairChunk.out)[pIdx]? = some (.label l)) :
-    ∃ off < (cs.flatMap PairChunk.orig).length,
-      mapChunksPos cs 0 0 off = .atBase pIdx ∧
-      (cs.flatMap PairChunk.orig)[off]? = some (.label l) := by
-  induction cs generalizing pIdx with
-  | nil => simp at hc
-  | cons c rest ih =>
-    cases c with
-    | single d =>
-      cases pIdx with
-      | zero =>
-        simp only [List.flatMap_cons, PairChunk.out, List.singleton_append,
-          List.getElem?_cons_zero, Option.some.injEq] at hc
-        subst hc
-        exact ⟨0, by simp [PairChunk.orig], by simp [mapChunksPos], by simp [PairChunk.orig]⟩
-      | succ p' =>
-        simp only [List.flatMap_cons, PairChunk.out, List.singleton_append,
-          List.getElem?_cons_succ] at hc
-        obtain ⟨off', hoff', hm', hget'⟩ := ih hc
-        rw [flatMap_orig_cons_single]
-        refine ⟨off' + 1, by omega, ?_, ?_⟩
-        · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hm']; rfl
-        · simpa [PairChunk.orig] using hget'
-    | paired d1 d2 dp hp =>
-      cases pIdx with
-      | zero =>
-        simp only [List.flatMap_cons, PairChunk.out, List.singleton_append,
-          List.getElem?_cons_zero, Option.some.injEq] at hc
-        exact absurd hc (pairStep_not_label hp l).2.2
-      | succ p' =>
-        simp only [List.flatMap_cons, PairChunk.out, List.singleton_append,
-          List.getElem?_cons_succ] at hc
-        obtain ⟨off', hoff', hm', hget'⟩ := ih hc
-        rw [flatMap_orig_cons_paired]
-        refine ⟨off' + 2, by omega, ?_, ?_⟩
-        · simp only [mapChunksPos]; rw [← Nat.zero_add 1, mapChunksPos_shift, hm']; rfl
-        · simpa [PairChunk.orig] using hget'
-    | paired3 d1 d2 d3 dp1 dp2 hp =>
-      cases pIdx with
-      | zero =>
-        simp only [List.flatMap_cons, PairChunk.out, List.cons_append, List.nil_append,
-          List.getElem?_cons_zero, Option.some.injEq] at hc
-        exact absurd hc (pairStep3_not_label hp l).2.2.2.1
-      | succ p' =>
-        cases p' with
-        | zero =>
-          simp only [List.flatMap_cons, PairChunk.out, List.cons_append, List.nil_append,
-            List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hc
-          exact absurd hc (pairStep3_not_label hp l).2.2.2.2
-        | succ p'' =>
-          simp only [List.flatMap_cons, PairChunk.out, List.cons_append, List.nil_append,
-            List.getElem?_cons_succ] at hc
-          obtain ⟨off', hoff', hm', hget'⟩ := ih hc
-          rw [flatMap_orig_cons_paired3]
-          refine ⟨off' + 3, by omega, ?_, ?_⟩
-          · simp only [mapChunksPos]
-            rw [show (1 : Nat) = 0 + 1 from rfl, show (2 : Nat) = 0 + 2 from rfl,
-              mapChunksPos_shift, hm']; rfl
-          · simpa [PairChunk.orig] using hget'
+private theorem shiftReg_congr {w : RegWidth} (sr : ShiftRegExpr w)
+    {r1 r2 : Reg64s} (p1 p2 : Std.Rco Int64)
+    (h : ∀ r ∈ regOrZrReads sr.reg, r1.getRegOrSp64 r = r2.getRegOrSp64 r) :
+    sr.interp r1 p1 = sr.interp r2 p2 := by
+  simp [ShiftRegExpr.interp, getRegOrZr_congr sr.reg h]
 
-/-- Address of the `i`-th directive of `origProg hp` in `pairMach`. -/
-def pairAddrOf (hp : PairHost) (i : Nat) : PairAddr :=
-  letI := hp.base
-  if i < hp.k0 then .real (Host.addrOf i)
-  else
-    match mapChunksPos (pairChunks hp.origCode) 0 0 (i - hp.k0) with
-    | .atBase pIdx => .real (Host.addrOf (hp.k0 + pIdx))
-    | .inPair cIdx pIdx => .mid cIdx pIdx
-    | .inPair3_1 cIdx pIdx => .mid3_1 cIdx pIdx
-    | .inPair3_2 cIdx pIdx => .mid3_2 cIdx pIdx
+private theorem setRegOrSp_of_nonSpDst {w : RegWidth} {dst : RegOrSp w} {rd : XReg}
+    (h : regOrSpNonSpDst? dst = some rd) (v : w.type) :
+    ∃ v64 : BitVec 64, ∀ regs : Reg64s, regs.setRegOrSp dst v = regs.setXReg rd v64 := by
+  rcases dst with ⟨b, _⟩
+  cases b with
+  | SP => cases h
+  | reg rx =>
+    simp only [regOrSpNonSpDst?, Option.some.injEq] at h; subst h
+    cases w with | W64 => exact ⟨v, fun _ => rfl⟩ | W32 => exact ⟨v.zeroExtend 64, fun _ => rfl⟩
+
+private theorem setRegOrZr_to_opt {w : RegWidth} (dst : RegOrZr w) (v : w.type) :
+    match regOrZrXReg? dst with
+    | some rd => ∃ v64 : BitVec 64, ∀ regs : Reg64s, regs.setRegOrZr dst v = regs.setXReg rd v64
+    | none => ∀ regs : Reg64s, regs.setRegOrZr dst v = regs := by
+  rcases dst with ⟨b, _⟩
+  cases b with
+  | XZR => intro regs; cases w <;> rfl
+  | reg rx =>
+    cases w with | W64 => exact ⟨v, fun _ => rfl⟩ | W32 => exact ⟨v.zeroExtend 64, fun _ => rfl⟩
+
+/-- Semantic specification of any pure ALU/pool instruction matched by `aluRW?`. -/
+structure AluStepSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
+  step : MachineData → MachineData
+  interp_iff : ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop),
+    (d.interp s p next jmp).All post ↔ (next (step s)).All post
+  dmem_eq : ∀ s, (step s).dmem = s.dmem
+  dmem_upd : ∀ s m, step { s with dmem := m } = { step s with dmem := m }
+  vregs_eq : ∀ s, (step s).vregs = s.vregs
+  sp_eq : ∀ s, (step s).regs.SP = s.regs.SP
+  other_reg : ∀ s r, wr? ≠ some r → (step s).regs.getXReg r = s.regs.getXReg r
+  congr : ∀ s1 s2, s1.status = s2.status →
+    (∀ r ∈ rds, s1.regs.getRegOrSp64 r = s2.regs.getRegOrSp64 r) →
+    (step s1).status = (step s2).status ∧
+    (∀ r, wr? = some r → (step s1).regs.getXReg r = (step s2).regs.getXReg r)
+
+private def aluEffData (s : MachineData) : Effects → MachineData
+  | .done ms => ms.data
+  | .require_exec_access _ ok => match ok () with | .done ms => ms.data | _ => s
+  | _ => s
+
+private def aluStep (d : Directive) (s : MachineData) : MachineData :=
+  letI : Labels := { label? := fun _ => some 0 }
+  aluEffData s (d.interp s ⟨0, 0⟩ (fun s' => .done ⟨s', 0⟩) (fun _ s' => .done ⟨s', 0⟩))
+
+private theorem other_reg_setRegOrZr {w : RegWidth} (dst : RegOrZr w) (v : w.type)
+    (regs : Reg64s) (r : XReg) (hne : regOrZrXReg? dst ≠ some r) :
+    (regs.setRegOrZr dst v).getXReg r = regs.getXReg r := by
+  have hopt := setRegOrZr_to_opt dst v
+  cases hxr : regOrZrXReg? dst with
+  | none => rw [hxr] at hopt; rw [hopt]
+  | some rd =>
+    rw [hxr] at hopt hne; obtain ⟨v64, hv⟩ := hopt; rw [hv]
+    exact Reg64s.getXReg_setXReg_of_ne _ _ _ _ (fun e => hne (e ▸ rfl))
+
+private theorem getXReg_setRegOrZr_eq {w : RegWidth} (dst : RegOrZr w) {r : XReg}
+    (hr : regOrZrXReg? dst = some r) (r1 r2 : Reg64s) {v1 v2 : w.type} (hv : v1 = v2) :
+    (r1.setRegOrZr dst v1).getXReg r = (r2.setRegOrZr dst v2).getXReg r := by
+  subst hv
+  have hopt := setRegOrZr_to_opt dst v1
+  rw [hr] at hopt; obtain ⟨v64, hset⟩ := hopt
+  rw [hset r1, hset r2, Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_same]
+
+private theorem sp_setRegOrSp_of_nonSp {w : RegWidth} {dst : RegOrSp w} {rd : XReg}
+    (hd : regOrSpNonSpDst? dst = some rd) (v : w.type) (regs : Reg64s) :
+    (regs.setRegOrSp dst v).SP = regs.SP := by
+  obtain ⟨_, hset⟩ := setRegOrSp_of_nonSpDst hd v
+  rw [hset, Reg64s.SP_setXReg]
+
+private theorem other_reg_setRegOrSp_of_nonSp {w : RegWidth} {dst : RegOrSp w} {rd : XReg}
+    (hd : regOrSpNonSpDst? dst = some rd) (v : w.type) (regs : Reg64s) (r : XReg)
+    (hne : some rd ≠ some r) : (regs.setRegOrSp dst v).getXReg r = regs.getXReg r := by
+  obtain ⟨_, hset⟩ := setRegOrSp_of_nonSpDst hd v
+  rw [hset]; exact Reg64s.getXReg_setXReg_of_ne _ _ _ _ (fun e => hne (e ▸ rfl))
+
+private theorem getXReg_setRegOrSp_eq_of_nonSp {w : RegWidth} {dst : RegOrSp w} {rd r : XReg}
+    (hd : regOrSpNonSpDst? dst = some rd) (hr : some rd = some r) (r1 r2 : Reg64s)
+    {v1 v2 : w.type} (hv : v1 = v2) :
+    (r1.setRegOrSp dst v1).getXReg r = (r2.setRegOrSp dst v2).getXReg r := by
+  cases hr; subst hv
+  obtain ⟨_, hset⟩ := setRegOrSp_of_nonSpDst hd v1
+  rw [hset r1, hset r2, Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_same]
+
+private theorem mkAlu {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (h1 : ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
+      (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+      (post : MachineState → Prop),
+      (d.interp s p next jmp).All post ↔ (next (aluStep d s)).All post)
+    (h2 : ∀ s, (aluStep d s).dmem = s.dmem)
+    (h3 : ∀ s m, aluStep d { s with dmem := m } = { aluStep d s with dmem := m })
+    (h4 : ∀ s, (aluStep d s).regs.SP = s.regs.SP)
+    (h5 : ∀ s r, wr? ≠ some r → (aluStep d s).regs.getXReg r = s.regs.getXReg r)
+    (h6 : ∀ s1 s2, s1.status = s2.status →
+      (∀ r ∈ rds, s1.regs.getRegOrSp64 r = s2.regs.getRegOrSp64 r) →
+      (aluStep d s1).status = (aluStep d s2).status ∧
+      (∀ r, wr? = some r → (aluStep d s1).regs.getXReg r = (aluStep d s2).regs.getXReg r))
+    (h7 : ∀ s, (aluStep d s).vregs = s.vregs := by intro _; rfl) :
+    Nonempty (AluStepSpec d rds wr?) :=
+  ⟨⟨aluStep d, h1, h2, h3, h7, h4, h5, h6⟩⟩
+
+theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (h : aluRW? d = some (rds, wr?)) : Nonempty (AluStepSpec d rds wr?) := by
+  have hr_l : ∀ {a b : List XRegOrSp} {r1 r2 : Reg64s},
+      (∀ r ∈ a ++ b, r1.getRegOrSp64 r = r2.getRegOrSp64 r) →
+      ∀ r ∈ a, r1.getRegOrSp64 r = r2.getRegOrSp64 r :=
+    fun h r hr => h r (List.mem_append_left _ hr)
+  have hr_r : ∀ {a b : List XRegOrSp} {r1 r2 : Reg64s},
+      (∀ r ∈ a ++ b, r1.getRegOrSp64 r = r2.getRegOrSp64 r) →
+      ∀ r ∈ b, r1.getRegOrSp64 r = r2.getRegOrSp64 r :=
+    fun h r hr => h r (List.mem_append_right _ hr)
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases op with
+    | ADD_e dst rn rhs | SUB_e dst rn rhs =>
+      delta aluRW? at h; dsimp only at h
+      cases hd : regOrSpNonSpDst? dst with
+      | none => simp [hd] at h
+      | some rd =>
+        cases he : extOrImmReads? rhs with
+        | none => simp [hd, he] at h
+        | some r2 =>
+          simp only [hd, he, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+          have hpR : isPureExtOrImm rhs = true := by
+            cases rhs with
+            | ext _ => rfl
+            | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases he
+          exact mkAlu
+            (fun s p next jmp post => by
+              simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrSp, Effects.All]
+              rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
+            (fun _ => rfl) (fun _ _ => rfl)
+            (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
+            (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
+            (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrSp]
+              refine getXReg_setRegOrSp_eq_of_nonSp hd hr s1.regs s2.regs ?_
+              rw [getRegOrSp_congr rn (hr_l hreg),
+                @extOrImm_congr w rhs _ he { label? := fun _ => some 0 }
+                  s1.regs s2.regs ⟨0, 0⟩ ⟨0, 0⟩ (hr_r hreg)]⟩)
+    | ADDS_e dst rn rhs | SUBS_e dst rn rhs =>
+      delta aluRW? at h; dsimp only at h
+      cases he : extOrImmReads? rhs with
+      | none => simp [he] at h
+      | some r2 =>
+        simp only [he, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        have hpR : isPureExtOrImm rhs = true := by
+          cases rhs with
+          | ext _ => rfl
+          | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases he
+        exact mkAlu
+          (fun s p next jmp post => by
+            simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrZr, Effects.All]
+            rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
+          (fun _ => rfl) (fun _ _ => rfl)
+          (fun s => sp_setRegOrZr s.regs dst _)
+          (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+          (fun s1 s2 _ hreg => by
+            have h1 := getRegOrSp_congr rn (hr_l hreg)
+            have h2 := @extOrImm_congr w rhs _ he { label? := fun _ => some 0 }
+              s1.regs s2.regs ⟨0, 0⟩ ⟨0, 0⟩ (hr_r hreg)
+            refine ⟨by
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrZr]
+              simp only [h1, h2],
+              fun r hr => by
+                dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                  Operation.interp, MachineData.setRegOrZr]
+                refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+                simp only [h1, h2]⟩)
+    | ADD_s dst rn sr | SUB_s dst rn sr | AND_s dst rn sr | ORR_s dst rn sr | ORN_s dst rn sr
+    | EOR_s dst rn sr | BIC_s dst rn sr | EON_s dst rn sr =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+            Operation.interp, MachineData.setRegOrZr]
+          refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+          have h1 := getRegOrZr_congr rn (hr_l hreg)
+          have h2 := shiftReg_congr sr ⟨0, 0⟩ ⟨0, 0⟩ (hr_r hreg)
+          simp only [h1, h2]⟩)
+    | ADDS_s dst rn sr | SUBS_s dst rn sr | ANDS_s dst rn sr | BICS_s dst rn sr =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 _ hreg => by
+          have h1 := getRegOrZr_congr rn (hr_l hreg)
+          have h2 := shiftReg_congr sr ⟨0, 0⟩ ⟨0, 0⟩ (hr_r hreg)
+          refine ⟨by
+            dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrZr]
+            simp only [h1, h2],
+            fun r hr => by
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrZr]
+              refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+              simp only [h1, h2]⟩)
+    | AND_i dst rn ce | ORR_i dst rn ce | EOR_i dst rn ce =>
+      cases ce <;> try (cases h; done)
+      delta aluRW? at h; dsimp only at h
+      cases hd : regOrSpNonSpDst? dst with
+      | none => simp [hd] at h
+      | some rd =>
+        simp only [hd, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+          (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
+          (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
+          (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
+            dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrSp]
+            refine getXReg_setRegOrSp_eq_of_nonSp hd hr s1.regs s2.regs ?_
+            simp only [getRegOrZr_congr rn hreg]⟩)
+    | ANDS_i dst rn ce =>
+      cases ce <;> try (cases h; done)
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 _ hreg => by
+          have h1 := getRegOrZr_congr rn hreg
+          refine ⟨by
+            dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrZr]
+            simp only [h1],
+            fun r hr => by
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrZr]
+              refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+              simp only [h1]⟩)
+    | MOVZ dst ce _ | MOVN dst ce _ =>
+      cases ce <;> try (cases h; done)
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 hst _ => ⟨hst, fun r hr => getXReg_setRegOrZr_eq dst hr s1.regs s2.regs rfl⟩)
+    | MOVK dst ce _ =>
+      cases ce <;> try (cases h; done)
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+            Operation.interp, MachineData.setRegOrZr]
+          refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+          simp only [getRegOrZr_congr dst hreg]⟩)
+    | UBFM dst src _ _ | SBFM dst src _ _ | CLZ dst src | CLS dst src | RBIT dst src
+    | REV dst src | REV16 dst src | REV32 dst src =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+            Operation.interp, MachineData.setRegOrZr]
+          refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+          simp only [getRegOrZr_congr src hreg]⟩)
+    | EXTR dst s1 s2 _ | LSLV dst s1 s2 | LSRV dst s1 s2 | ASRV dst s1 s2 | RORV dst s1 s2
+    | SDIV dst s1 s2 | UDIV dst s1 s2 | ADC dst s1 s2 | SBC dst s1 s2
+    | SMULH dst s1 s2 | UMULH dst s1 s2
+    | CSEL dst s1 s2 _ | CSINC dst s1 s2 _ | CSINV dst s1 s2 _ | CSNEG dst s1 s2 _ =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun m1 m2 hst hreg => ⟨hst, fun r hr => by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+            Operation.interp, MachineData.setRegOrZr]
+          refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
+          have h1 := getRegOrZr_congr s1 (hr_l hreg)
+          have h2 := getRegOrZr_congr s2 (hr_r hreg)
+          simp only [h1, h2, hst]⟩)
+    | ADCS dst s1 s2 | SBCS dst s1 s2 =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun m1 m2 hst hreg => by
+          have h1 := getRegOrZr_congr s1 (hr_l hreg)
+          have h2 := getRegOrZr_congr s2 (hr_r hreg)
+          refine ⟨by
+            dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrZr]
+            simp only [h1, h2, hst],
+            fun r hr => by
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrZr]
+              refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
+              simp only [h1, h2, hst]⟩)
+    | MADD dst s1 s2 s3 | MSUB dst s1 s2 s3
+    | SMADDL dst s1 s2 s3 | UMADDL dst s1 s2 s3 | SMSUBL dst s1 s2 s3 | UMSUBL dst s1 s2 s3 =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun s => sp_setRegOrZr s.regs dst _)
+        (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+        (fun m1 m2 hst hreg => ⟨hst, fun r hr => by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+            Operation.interp, MachineData.setRegOrZr]
+          refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
+          have h1 := getRegOrZr_congr s1 (hr_l (hr_l hreg))
+          have h2 := getRegOrZr_congr s2 (hr_r (hr_l hreg))
+          have h3 := getRegOrZr_congr s3 (hr_r hreg)
+          simp only [h1, h2, h3]⟩)
+    | CCMP_reg s1 s2 _ _ | CCMN_reg s1 s2 _ _ =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun _ => rfl) (fun _ _ _ => rfl)
+        (fun m1 m2 hst hreg => ⟨by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp, Operation.interp]
+          have h1 := getRegOrZr_congr s1 (hr_l hreg)
+          have h2 := getRegOrZr_congr s2 (hr_r hreg)
+          simp only [h1, h2, hst], fun _ hr => by cases hr⟩)
+    | CCMP_imm s1 _ _ _ | CCMN_imm s1 _ _ _ =>
+      delta aluRW? at h; dsimp only at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        (fun _ => rfl) (fun _ _ _ => rfl)
+        (fun m1 m2 hst hreg => ⟨by
+          dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp, Operation.interp]
+          simp only [getRegOrZr_congr s1 hreg, hst], fun _ hr => by cases hr⟩)
+    | LDR dst src =>
+      cases src with
+      | addr _ => cases h
+      | lit l =>
+        cases l with
+        | addr _ => cases h
+        | pool lp =>
+          rcases lp with ⟨ce⟩; cases ce <;> try (cases h; done)
+          delta aluRW? at h; dsimp only at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+          exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+            (fun s => sp_setRegOrZr s.regs dst _)
+            (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
+            (fun m1 m2 hst _ => ⟨hst, fun r hr =>
+              getXReg_setRegOrZr_eq dst hr m1.regs m2.regs rfl⟩)
+    | _ => cases h
+
+theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
+    (hnr : rds.contains (.reg x) = false) (hnw : wr? ≠ some x) :
+    sp.step (wr s x v) = wr (sp.step s) x v := by
+  have hregs : ∀ r ∈ rds, (wr s x v).regs.getRegOrSp64 r = s.regs.getRegOrSp64 r := by
+    intro r hr
+    have hne : r ≠ .reg x := fun he => not_mem_of_contains_xregOrSp_false hnr (he ▸ hr)
+    exact getRegOrSp64_setXReg_of_ne s.regs r x v hne
+  obtain ⟨hst, hwr⟩ := sp.congr (wr s x v) s rfl hregs
+  have hsp_eq : (sp.step (wr s x v)).regs.SP = (wr (sp.step s) x v).regs.SP := by
+    rw [sp.sp_eq, Reg64s.SP_setXReg, Reg64s.SP_setXReg, sp.sp_eq]
+  have hdmem : (sp.step (wr s x v)).dmem = (wr (sp.step s) x v).dmem := by
+    rw [sp.dmem_eq]; exact (sp.dmem_eq s).symm
+  have hst' : (sp.step (wr s x v)).status = (wr (sp.step s) x v).status := hst
+  have hx : ∀ r : XReg,
+      (sp.step (wr s x v)).regs.getXReg r = (wr (sp.step s) x v).regs.getXReg r := by
+    intro r
+    by_cases hrx : r = x
+    · subst hrx
+      rw [sp.other_reg _ _ hnw, Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_same]
+    · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
+      by_cases hrw : wr? = some r
+      · exact hwr r hrw
+      · rw [sp.other_reg _ _ hrw, sp.other_reg _ _ hrw,
+          Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
+  have hvregs : (sp.step (wr s x v)).vregs = (wr (sp.step s) x v).vregs := by
+    rw [sp.vregs_eq]; exact (sp.vregs_eq s).symm
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, vregs1, st1, m1⟩
+  rcases h2 : wr (sp.step s) x v with ⟨regs2, vregs2, st2, m2⟩
+  rw [h1, h2] at hst' hvregs hsp_eq hdmem hx; dsimp only at hst' hvregs hsp_eq hdmem hx
+  subst hvregs; subst hst'; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+
+theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
+    (hnr : rds.contains (.reg x) = false) (hw : wr? = some x) :
+    sp.step (wr s x v) = sp.step s := by
+  have hregs : ∀ r ∈ rds, (wr s x v).regs.getRegOrSp64 r = s.regs.getRegOrSp64 r := by
+    intro r hr
+    have hne : r ≠ .reg x := fun he => not_mem_of_contains_xregOrSp_false hnr (he ▸ hr)
+    exact getRegOrSp64_setXReg_of_ne s.regs r x v hne
+  obtain ⟨hst, hwr⟩ := sp.congr (wr s x v) s rfl hregs
+  have hsp_eq : (sp.step (wr s x v)).regs.SP = (sp.step s).regs.SP := by
+    rw [sp.sp_eq, sp.sp_eq, Reg64s.SP_setXReg]
+  have hdmem : (sp.step (wr s x v)).dmem = (sp.step s).dmem := by
+    rw [sp.dmem_eq, sp.dmem_eq]
+  have hx : ∀ r : XReg, (sp.step (wr s x v)).regs.getXReg r = (sp.step s).regs.getXReg r := by
+    intro r
+    by_cases hrx : r = x
+    · subst hrx; exact hwr r hw
+    · have hnw : wr? ≠ some r := by rw [hw]; exact fun e => hrx (Option.some.inj e).symm
+      rw [sp.other_reg _ _ hnw, sp.other_reg _ _ hnw,
+        Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
+  have hvregs : (sp.step (wr s x v)).vregs = (sp.step s).vregs := by
+    rw [sp.vregs_eq, sp.vregs_eq]
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, vregs1, st1, m1⟩
+  rcases h2 : sp.step s with ⟨regs2, vregs2, st2, m2⟩
+  rw [h1, h2] at hst hvregs hsp_eq hdmem hx; dsimp only at hst hvregs hsp_eq hdmem hx
+  subst hvregs; subst hst; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+
+theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (sp : AluStepSpec d rds wr?) (s : MachineData) (b : RegOrSp .W64)
+    (hnc : optXRegConflictsBase wr? b = false) :
+    (sp.step s).regs.getRegOrSp b = s.regs.getRegOrSp b := by
+  rcases b with ⟨y, _⟩
+  cases y with
+  | SP => simp [Reg64s.getRegOrSp_sp64, sp.sp_eq]
+  | reg ry =>
+    have hne : wr? ≠ some ry := by
+      cases wr? with
+      | none => simp
+      | some rx => intro he; cases he; simp [optXRegConflictsBase] at hnc
+    simp [Reg64s.getRegOrSp_reg64, sp.other_reg s ry hne]
+
+theorem aluSpec_getRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
+    {wr? : Option XReg} (sp : AluStepSpec d rds wr?) (s : MachineData) (r : RegOrZr w)
+    (hnc : optXRegConflictsZr wr? r = false) :
+    (sp.step s).regs.getRegOrZr r = s.regs.getRegOrZr r := by
+  rcases r with ⟨y, _⟩
+  cases y with
+  | XZR => cases w <;> rfl
+  | reg ry =>
+    have hne : wr? ≠ some ry := by
+      cases wr? with
+      | none => simp
+      | some rx => intro he; cases he; simp [optXRegConflictsZr] at hnc
+    cases w <;> simp [Reg64s.getRegOrZr_reg64, Reg64s.getRegOrZr_reg32, sp.other_reg s ry hne]
+
+theorem aluSpec_comm_setRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
+    {wr? : Option XReg} (sp : AluStepSpec d rds wr?) (s : MachineData) (dst : RegOrZr w)
+    (v : w.type) (hnr : zrInReads dst rds = false) (hnw : optXRegConflictsZr wr? dst = false) :
+    sp.step { s with regs := s.regs.setRegOrZr dst v } =
+      { sp.step s with regs := (sp.step s).regs.setRegOrZr dst v } := by
+  rcases dst with ⟨y, _⟩
+  cases y with
+  | XZR => cases w <;> rfl
+  | reg rx =>
+    have hnr' : rds.contains (.reg rx) = false := by simpa [zrInReads] using hnr
+    have hnw' : wr? ≠ some rx := by
+      cases wr? with
+      | none => simp
+      | some rz => intro he; cases he; simp [optXRegConflictsZr] at hnw
+    cases w with
+    | W64 => exact aluSpec_comm_setXReg sp s rx v hnr' hnw'
+    | W32 => exact aluSpec_comm_setXReg sp s rx (v.zeroExtend 64) hnr' hnw'
+
+/-! ### `LDP`/`STP` & `otherLoadRW?` Helpers -/
+
+theorem stp_unindexed_all_iff [Labels] {w : RegWidth} (s1 s2 : RegOrZr w)
+    (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp
+      (Kraken.Directive.instr (Instr.mk w (.STP s1 s2 (mkUnindexedImm b o)))) s p next jmp).All
+      post ↔
+    (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
+    (∃ i, Mem.loadInt s.dmem (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
+      (w : MemWidth).bytes = some i) ∧
+    (∃ i, Mem.loadInt (Mem.storeInt s.dmem
+        (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
+        (w : MemWidth).bytes (s.regs.getRegOrZr s1).toInt)
+      (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt) + w.bytesv)
+      (w : MemWidth).bytes = some i) ∧
+    (next { s with dmem := (Mem.storeInt (Mem.storeInt s.dmem
+        (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
+        (w : MemWidth).bytes (s.regs.getRegOrZr s1).toInt)
+        (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt) + w.bytesv)
+        (w : MemWidth).bytes (s.regs.getRegOrZr s2).toInt) }).All post := by
+  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, addrEval_mkUnindexedImm,
+    checkSP_all_eq, storeAll_iff, Effects.All]
+
+theorem ldp_unindexed_all_iff [Labels] {w : RegWidth} (r1 r2 : RegOrZr w)
+    (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp
+      (Kraken.Directive.instr (Instr.mk w (.LDP r1 r2 (mkUnindexedImm b o)))) s p next jmp).All
+      post ↔
+    (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
+    ∃ i1, Mem.loadInt s.dmem (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
+      (w : MemWidth).bytes = some i1 ∧
+    ∃ i2, Mem.loadInt s.dmem
+      (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt) + w.bytesv)
+      (w : MemWidth).bytes = some i2 ∧
+    (next { s with regs :=
+        ((s.regs.setRegOrZr r1 (.ofInt (w : MemWidth).bits i1)).setRegOrZr r2
+          (.ofInt (w : MemWidth).bits i2)) }).All post := by
+  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, addrEval_mkUnindexedImm,
+    checkSP_all_eq, loadAll_iff, MachineData.setRegOrZr, Effects.All]
+
+/-- Semantic specification of any pure non-pair load matched by `otherLoadRW?`. -/
+structure OtherLoadSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
+  checkSp : Reg64s → Prop
+  addrFn : Reg64s → BitVec 64
+  mw : MemWidth
+  valFn : mw.type → BitVec 64
+  interp_iff : ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop),
+    (d.interp s p next jmp).All post ↔
+      checkSp s.regs ∧
+      ∃ i, Mem.loadInt s.dmem (addrFn s.regs) mw.bytes = some i ∧
+        (next (match wr? with
+          | some rd => wr s rd (valFn (.ofInt mw.bits i))
+          | none => s)).All post
+  sp_dep : ∀ r1 r2, r1.SP = r2.SP → (checkSp r1 ↔ checkSp r2)
+  addr_congr : ∀ r1 r2, (∀ r ∈ rds, r1.getRegOrSp64 r = r2.getRegOrSp64 r) →
+    addrFn r1 = addrFn r2
+
+private theorem addrExpr_pure_eval {a : AddrExpr} {rds : List XRegOrSp}
+    (h : pureAddrReads? a = some rds) :
+    ∃ (addrFn : Reg64s → BitVec 64),
+      (∀ [Labels] (s : MachineData) (p : Std.Rco Int64), a.eval s p = (addrFn s.regs, s)) ∧
+      (∀ r1 r2, (∀ r ∈ rds, r1.getRegOrSp64 r = r2.getRegOrSp64 r) → addrFn r1 = addrFn r2) := by
+  rcases a with ⟨b, off⟩
+  cases off with
+  | imm im =>
+    rcases im with ⟨ce, idx⟩
+    cases ce <;> cases idx <;> try (cases h; done)
+    simp only [pureAddrReads?, Option.some.injEq] at h; subst h
+    refine ⟨fun regs => BitVec.ofInt 64 ((regs.getRegOrSp b).signed + Int64.toInt _),
+      fun _ _ => rfl, fun r1 r2 hreg => by dsimp only; rw [getRegOrSp_congr b hreg]⟩
+  | reg mr =>
+    rcases mr with ⟨⟨wx, rx⟩, ext⟩
+    simp only [pureAddrReads?, Option.some.injEq] at h; subst h
+    refine ⟨fun regs =>
+      BitVec.ofInt 64 ((regs.getRegOrSp b).signed +
+        BitVec.apply_mem_extend (regs.getRegOrZr64 rx.base) ext),
+      fun _ _ => rfl, fun r1 r2 hreg => by
+        dsimp only
+        rw [getRegOrSp_congr b (fun r hr => hreg r (List.mem_append_left _ hr))]
+        rcases rx with ⟨bx, _⟩
+        cases bx with
+        | XZR => rfl
+        | reg xr =>
+          have hb := hreg (.reg xr) (List.mem_append_right _ (by simp [regOrZrReads]))
+          simp only [Reg64s.getRegOrSp64] at hb
+          simp [Reg64s.getRegOrZr64, RegOrZr.base, hb]⟩
+
+private theorem checkSP_any_eq (a : AddrExpr) (s : MachineData) (k : Effects)
+    (post : MachineState → Prop) :
+    (a.checkSPAlignment s (fun _ => k)).All post ↔
+      (a.base = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧ k.All post := by
+  rcases a with ⟨b, off⟩
+  simp only [AddrExpr.checkSPAlignment]
+  cases b with | low bsp =>
+  cases bsp with
+  | SP =>
+    simp only [Reg64s.getRegOrSp_sp64]
+    by_cases hal : (s.regs.SP.toBitVec % 16#64 != 0#64) = true
+    · simp [hal, Effects.All]
+    · simp [Bool.eq_false_iff.mpr hal]
+  | reg _ => simp
+
+theorem otherLoadRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+    (h : otherLoadRW? d = some (rds, wr?)) : Nonempty (OtherLoadSpec d rds wr?) := by
+  have mkSpec : ∀ {w : RegWidth} (a : AddrExpr) (mw : MemWidth) (dst : RegOrZr w)
+      (conv : mw.type → w.type) (hpa : pureAddrReads? a = some rds) (hwr : regOrZrXReg? dst = wr?)
+      (hI : ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
+        (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+        (post : MachineState → Prop),
+        (d.interp s p next jmp).All post ↔
+          (a.interpLoad (w := mw) s p (fun val s' => s'.setRegOrZr dst (conv val) next)).All post),
+      Nonempty (OtherLoadSpec d rds wr?) := by
+    intro w a mw dst conv hpa hwr hI
+    obtain ⟨addrFn, heval, hcongr⟩ := addrExpr_pure_eval hpa
+    let val64 : mw.type → BitVec 64 := fun v =>
+      match w, conv v with | .W64, x => x | .W32, x => x.zeroExtend 64
+    refine ⟨⟨fun regs => a.base = .low .SP .W64 → (regs.SP.toBitVec % 16#64 != 0#64) = false,
+      addrFn, mw, val64, ?_, fun r1 r2 hsp => by rw [hsp], hcongr⟩⟩
+    intro _ s p next jmp post
+    rw [hI s p next jmp post]
+    simp only [AddrExpr.interpLoad, heval, checkSP_any_eq, loadAll_iff, MachineData.setRegOrZr]
+    subst hwr; rcases dst with ⟨bx, _⟩; cases bx <;> cases w <;> rfl
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases op with
+    | LDRB dst a =>
+      rcases Option.map_eq_some_iff.mp h with ⟨_, hpa, heq⟩
+      simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+      exact mkSpec a .W8 dst (·.zeroExtend RegWidth.W32.bits) hpa rfl (fun _ _ _ _ _ => Iff.rfl)
+    | LDRSB dst a =>
+      rcases Option.map_eq_some_iff.mp h with ⟨_, hpa, heq⟩
+      simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+      exact mkSpec a .W8 dst (·.signExtend w.bits) hpa rfl (fun _ _ _ _ _ => Iff.rfl)
+    | LDRH dst a =>
+      rcases Option.map_eq_some_iff.mp h with ⟨_, hpa, heq⟩
+      simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+      exact mkSpec a .W16 dst (·.zeroExtend RegWidth.W32.bits) hpa rfl (fun _ _ _ _ _ => Iff.rfl)
+    | LDRSH dst a =>
+      rcases Option.map_eq_some_iff.mp h with ⟨_, hpa, heq⟩
+      simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+      exact mkSpec a .W16 dst (·.signExtend w.bits) hpa rfl (fun _ _ _ _ _ => Iff.rfl)
+    | LDRSW dst src =>
+      cases src with
+      | lit _ => cases h
+      | addr a =>
+        rcases Option.map_eq_some_iff.mp h with ⟨_, hpa, heq⟩
+        simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+        exact mkSpec a .W32 dst (·.signExtend RegWidth.W64.bits) hpa rfl
+          (fun _ _ _ _ _ => Iff.rfl)
+    | LDR dst src =>
+      cases src with
+      | lit _ => cases h
+      | addr a =>
+        rcases a with ⟨b, off⟩
+        cases off with
+        | imm _ => cases h
+        | reg mr =>
+          rcases mr with ⟨⟨wx, rx⟩, ext⟩
+          delta otherLoadRW? at h; dsimp only at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl⟩
+          exact mkSpec { base := b, off := .reg { reg := ⟨wx, rx⟩, ext := ext } }
+            (w : MemWidth) dst id rfl rfl (fun _ _ _ _ _ => Iff.rfl)
+    | _ => cases h
+
+theorem offDisjointBytes_pair_disj {o1 o2 : Int64} {w1 w2 : RegWidth}
+    (h : offDisjointBytes o1 (regWidthScale w1).toNat o2 (2 * (regWidthScale w2).toNat) = true)
+    (bval : BitVec 64) :
+    (∀ i < (w1 : MemWidth).bytes, ∀ j < (w2 : MemWidth).bytes,
+      BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
+        BitVec.ofInt 64 (bval.signed + o2.toInt) + BitVec.ofNat 64 j) ∧
+    (∀ i < (w1 : MemWidth).bytes, ∀ j < (w2 : MemWidth).bytes,
+      BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
+        (BitVec.ofInt 64 (bval.signed + o2.toInt) + w2.bytesv) + BitVec.ofNat 64 j) := by
+  have hs1 : (regWidthScale w1).toNat = (w1 : MemWidth).bytes := by cases w1 <;> rfl
+  have hs2 : (regWidthScale w2).toNat = (w2 : MemWidth).bytes := by cases w2 <;> rfl
+  have hb1 : (w1 : MemWidth).bytes < 2 ^ 64 := by cases w1 <;> decide
+  have hb2 : 2 * (w2 : MemWidth).bytes < 2 ^ 64 := by cases w2 <;> decide
+  rw [hs1, hs2] at h
+  refine ⟨fun i hi j hj => offDisjointBytes_addr_ne h hb1 hb2 bval hi (by omega),
+    fun i hi j hj => ?_⟩
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  exact offDisjointBytes_addr_ne h hb1 hb2 bval hi (by omega)
 
 end LeanQbe.T.Arm64

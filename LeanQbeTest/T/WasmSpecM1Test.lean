@@ -9,6 +9,7 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
 import LeanQbe.T.Driver
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Normalize
 meta import LeanQbe.T.Wasm.Pipeline
@@ -294,13 +295,13 @@ theorem m1_bulk_semScc (Γext : Env) :
       ((lowerModule m1BulkMod).fns.map Fn.sig)).le (Env.semScc (lowerModule m1BulkMod) Γext) :=
   lowerModule_semScc m1BulkMod_valid rfl Γext
 
-#print axioms m1_memFill_oof_atomic
-#print axioms m1_memCopy_oof_atomic
-#print axioms m1_dataCount0_semScc
-#print axioms m1_alias_decode_semScc
-#print axioms m1_alias_norm_semScc
-#print axioms m1_alias_norm_legacy_semScc
-#print axioms m1_poly_semScc
-#print axioms m1_bulk_semScc
+#assert_std3 m1_memFill_oof_atomic
+#assert_std3 m1_memCopy_oof_atomic
+#assert_std3 m1_dataCount0_semScc
+#assert_std3 m1_alias_decode_semScc
+#assert_std3 m1_alias_norm_semScc
+#assert_std3 m1_alias_norm_legacy_semScc
+#assert_std3 m1_poly_semScc
+#assert_std3 m1_bulk_semScc
 
 end LeanQbeTest.T.WasmSpecM1Test

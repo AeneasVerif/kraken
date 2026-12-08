@@ -11,16 +11,10 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_clz
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ClzHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_clz` (`Proofs.OpsShiftMul.bv_blast_clz`)
-
-Proves canonical `Func.wp` contract for `bv_blast_clz` against `bvBlastClzSpec`
-using FrameCalc (`set_option framecalc.check true`).
 -/
 
 set_option autoImplicit false
@@ -28,11 +22,9 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.Tactic.BVDecide
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -40,7 +32,14 @@ open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
-attribute [local framecalc] bvHdrMem_eq_bytes
+c0_subexpr! clzInnerSub from bv_blast_clz_body at
+  [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   callSkip 1, jnzT, callSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, jnzF, letSkip 1, loadSkip 1,
+   body 0, letSkip 1, jnzF,
+   body 0, letSkip 1, jnzT, letSkip 4, loadSkip 1,
+   entry, letSkip 1, jnzT, letSkip 2]
 
 private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 64}
     (hIte : Γ.Has "bv_aig_ite" bvAigIteSpec)
@@ -59,144 +58,122 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
       (∃ hdrN gN awN htN lpN,
         ClzOuterInv aOff w hdr0 g0 lp0 R (curr + 1, hdrN, gN, awN, htN, lpN) mN h) →
       J_next (j, ()) mN)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig) (aigWords' : List (BitVec 64))
-      (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-      hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
-      litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ sliceOkBool hdr0 aOff w = false → hdr'.oom ≠ 0#32) →
-      (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr'.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ sliceOkBool hdr0 aOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) va.clz) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    wp Γ Q X (clzInnerExpr h w hdr0.lits_len hdr0.lits_ptr
-      (BitVec.ofNat 32 curr) xc J_next) mC := by
-  dsimp only [clzInnerExpr, m2Cmp, m2Bin, m2AddrLit, m2LoadLit, m2LoadOom, m2Zext, m2Add64]
+    (hQ : ClzPostQ h aOff w hdr0 g0 lp0 R Q) :
+    wp Γ Q X (clzInnerSub h w hdr0.lits_len hdr0.lits_ptr xc (J_next, ())
+      (w - (1 : BitVec 32) - BitVec.ofNat 32 curr)) mC := by
+  dsimp only [clzInnerSub]
   rcases hinvC with ⟨_, hfrC, hextC, haigC, hoomC, hlenC, hlpC_len, hpreC, hwfC, hevC, hmC⟩
   have hwf_xcC : (xc >>> 1).toNat < gC.A + 1 + gC.nodes.size := by
     have hsz : g0.A + 1 + g0.nodes.size ≤ gC.A + 1 + gC.nodes.size := by
       have := hextC.1; have := hextC.2.1; omega
     rw [hxc_eq]; exact Nat.lt_of_lt_of_le (hwfa0 curr hcurr) hsz
-  have hval_eq : (w - 1#32 - BitVec.ofNat 32 curr).toNat = w.toNat - 1 - curr := by
+  have hval_eq : (w - (1 : BitVec 32) - BitVec.ofNat 32 curr).toNat = w.toNat - 1 - curr := by
     rw [mul2_sub_eq_toNat (by
-      rw [mul2_sub_eq_toNat (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega),
-        show (1#32 : BitVec 32).toNat = 1 from rfl, hcurr32]
+      rw [mul2_sub_eq_toNat (by rw [show ((1 : BitVec 32)).toNat = 1 from rfl]; omega),
+        show ((1 : BitVec 32)).toNat = 1 from rfl, hcurr32]
       omega),
-      mul2_sub_eq_toNat (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega),
-      show (1#32 : BitVec 32).toNat = 1 from rfl, hcurr32]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_while_state (ts := [i32])
-        (α := Nat × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32) × List (BitVec 32))
-        (fun (j, _) => (BitVec.ofNat 32 j, ())) (fun (j, _) => w.toNat - j)
-        (fun st mJ => ClzInnerInv aOff w curr xc hdr0 g0 lp0 R st mJ h) ?_ ?_
-      · intro J_j hJ_j
-        sym =>
-          fsteps
-          ftactic =>
-            exact hJ_j (0, hdrC, gC, awC, htC, lpC) mC
-              ⟨Nat.zero_le _, hfrC, hextC, haigC, hoomC, hlenC, hlpC_len, hpreC, hwf_xcC, hwfC,
-                fun ρ va i hi hva => by
-                  rw [ite_eq_right (by omega), ← evalPoolSlice_getLsbD hi, hevC ρ va hva],
-                by framecalc⟩
-      · intro J_j ⟨j, hdrJ, gJ, awJ, htJ, lpJ⟩ mJ hinvJ ih_j
-        have hj_w := hinvJ.1
-        have hj32 : (BitVec.ofNat 32 j).toNat = j := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := w.isLt; omega)]
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hj_lt : j < w.toNat := by bv_omega
-              rcases hinvJ with ⟨_, hfrJ, hextJ, haigJ, hoomJ, hlenJ, hlpJ_len, hpreJ,
-                hwf_xcJ, hwf_sJ, hbefJ, hmJ⟩
-              let cbit : BitVec 32 :=
-                if BitVec.ofNat 32 j < 32#32 then
-                  (w - 1#32 - BitVec.ofNat 32 curr) >>> BitVec.ofNat 32 j &&& 1#32
-                else 0#32
-              refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun c => (c, ()))
-                (fun c mCb => c = cbit ∧ mCb = mJ) ?_ ?_
-              · intro _ cb mCb ⟨hcb, hmCb⟩; subst hcb hmCb
-                have houtj_sw : (hdr0.lits_len + BitVec.ofNat 32 j).toNat =
-                    hdr0.lits_len.toNat + j := by
-                  rw [BitVec.toNat_add, hj32,
-                    Nat.mod_eq_of_lt (by have := hdr0.lits_cap.isLt; omega)]
-                have hout_ag :
-                    lpJ[(hdr0.lits_len + BitVec.ofNat 32 j).toNat]'(by
-                      rw [houtj_sw, hlpJ_len, hcap0]; omega) =
-                    lpJ.getD (hdr0.lits_len.toNat + j) 0#32 := by
-                  rw [← ops_getD_eq_getElem lpJ 0#32 (by rw [houtj_sw, hlpJ_len, hcap0]; omega),
-                    houtj_sw]
-                have hwf_cb : (cbit >>> 1).toNat < gJ.A + 1 + gJ.nodes.size := by
-                  dsimp only [cbit]; split
-                  · exact mul2_clz_bitSelect_wf gJ _ _
-                  · exact SliceLitsWf.zero_shr1 gJ
-                sym =>
-                  fsteps
-                  ftactic =>
-                    c0_hcall hIte
-                    refine ⟨hdrJ, gJ, awJ, htJ, array (t := i32) hdr0.lits_ptr lpJ ⋆ R, haigJ,
-                      fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_xcJ,
-                        by rw [haigJ.aig_len_eq]; exact hwf_cb,
-                        by rw [hout_ag, haigJ.aig_len_eq]; exact hwf_sJ j hj_lt⟩,
-                      by framecalc, ?_⟩
-                    intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
-                    have hfr0N := hfrJ.trans hfrN.mono
-                    have hext0N := Aig.extends_trans hextJ hextN
-                    have hlenN : hdrN.lits_len = hdr0.lits_len + w := hfrN.lits_len.trans hlenJ
-                    sym =>
-                      fsteps
-                      · ftactic =>
-                          have hoom_ne : hdrN.oom ≠ 0#32 := by bv_omega
-                          exact clz_oom_close (lp' := lpJ.set (hdr0.lits_len.toNat + j) ret)
-                            hfr0N hext0N haigN (by simp [hlpJ_len])
-                            (by rw [hlenN, hl1_eq]; omega)
-                            (by rw [hlenN, hl1_eq, hfr0N.lits_cap]; omega)
-                            (fun q hq => by
-                              rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
-                                ← List.getD_eq_getElem?_getD]
-                              exact hpreJ q hq)
-                            hoom_ne (by rw [hfr0N.lits_ptr, ← houtj_sw]; framecalc) hQ
-                      · ftactic =>
-                          have hoomN0 : hdrN.oom = 0#32 := by bv_omega
-                          obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
-                          rw [haigN.aig_len_eq] at hret_bd
-                          have hstep := clz_ite_step_ok hlpJ_len hpreJ hwf_xcJ hxc_eq hwfa0
-                            hwf_sJ hbefJ hval_eq hcurr hj_lt hj32
-                            (by rw [hlpJ_len, hcap0]; omega) (by rw [hcap0]; omega) hextJ
-                            hextN hret_bd (fun ρ => by rw [hret_ev ρ, hout_ag]) rfl
-                          rw [mul2_bv32_succ_add (by have := w.isLt; omega)]
-                          exact ih_j (j + 1, hdrN, gN, awN, htN, _) _ (by dsimp only; omega)
-                            ⟨by omega, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
-                              hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2,
-                              by rw [← houtj_sw]; framecalc⟩
-              · intro J_cb hJ_cb
+      mul2_sub_eq_toNat (by rw [show ((1 : BitVec 32)).toNat = 1 from rfl]; omega),
+      show ((1 : BitVec 32)).toNat = 1 from rfl, hcurr32]
+  refine wp_while_state (ts := [i32])
+    (α := Nat × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32) × List (BitVec 32))
+    (fun (j, _) => (BitVec.ofNat 32 j, ())) (fun (j, _) => w.toNat - j)
+    (fun st mJ => ClzInnerInv aOff w curr xc hdr0 g0 lp0 R st mJ h) ?_ ?_
+  · intro J_j hJ_j
+    sym =>
+      fsteps
+      ftactic =>
+        exact hJ_j (0, hdrC, gC, awC, htC, lpC) mC
+          ⟨Nat.zero_le _, hfrC, hextC, haigC, hoomC, hlenC, hlpC_len, hpreC, hwf_xcC, hwfC,
+            fun ρ va i hi hva => by
+              rw [ite_eq_right (by omega), ← evalPoolSlice_getLsbD hi, hevC ρ va hva],
+            by framecalc⟩
+  · intro J_j ⟨j, hdrJ, gJ, awJ, htJ, lpJ⟩ mJ hinvJ ih_j
+    have hj_w := hinvJ.1
+    have hj32 : (BitVec.ofNat 32 j).toNat = j := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := w.isLt; omega)]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hj_lt : j < w.toNat := by bv_omega
+          rcases hinvJ with ⟨_, hfrJ, hextJ, haigJ, hoomJ, hlenJ, hlpJ_len, hpreJ,
+            hwf_xcJ, hwf_sJ, hbefJ, hmJ⟩
+          let cbit : BitVec 32 :=
+            if BitVec.ofNat 32 j < 32#32 then
+              (w - (1 : BitVec 32) - BitVec.ofNat 32 curr) >>> BitVec.ofNat 32 j &&& 1#32
+            else 0#32
+          refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun c => (c, ()))
+            (fun c mCb => c = cbit ∧ mCb = mJ) ?_ ?_
+          · intro _ cb mCb ⟨hcb, hmCb⟩; subst hcb hmCb
+            have houtj_sw : (hdr0.lits_len + BitVec.ofNat 32 j).toNat =
+                hdr0.lits_len.toNat + j := by
+              rw [BitVec.toNat_add, hj32,
+                Nat.mod_eq_of_lt (by have := hdr0.lits_cap.isLt; omega)]
+            have hout_ag :
+                lpJ[(hdr0.lits_len + BitVec.ofNat 32 j).toNat]'(by
+                  rw [houtj_sw, hlpJ_len, hcap0]; omega) =
+                lpJ.getD (hdr0.lits_len.toNat + j) 0#32 := by
+              rw [← ops_getD_eq_getElem lpJ 0#32 (by rw [houtj_sw, hlpJ_len, hcap0]; omega),
+                houtj_sw]
+            have hwf_cb : (cbit >>> 1).toNat < gJ.A + 1 + gJ.nodes.size := by
+              dsimp only [cbit]; split
+              · exact mul2_clz_bitSelect_wf gJ _ _
+              · exact SliceLitsWf.zero_shr1 gJ
+            sym =>
+              fsteps
+              ftactic =>
+                refine wp_call_of_spec _ _ (hIte _ _ _ _ ?_); try simp only [vals, Arg.val]
+                refine ⟨hdrJ, gJ, awJ, htJ, array (t := i32) hdr0.lits_ptr lpJ ⋆ R, haigJ,
+                  fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_xcJ,
+                    by rw [haigJ.aig_len_eq]; exact hwf_cb,
+                    by rw [hout_ag, haigJ.aig_len_eq]; exact hwf_sJ j hj_lt⟩,
+                  by framecalc, ?_⟩
+                intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
+                have hfr0N := hfrJ.trans hfrN.mono
+                have hext0N := Aig.extends_trans hextJ hextN
+                have hlenN : hdrN.lits_len = hdr0.lits_len + w := hfrN.lits_len.trans hlenJ
                 sym =>
                   fsteps
                   · ftactic =>
-                      have hj32_lt : BitVec.ofNat 32 j < 32#32 := by
-                        rw [BitVec.lt_def, hj32]; bv_omega
-                      have hmod : (BitVec.ofNat 32 j).toNat % 32 = (BitVec.ofNat 32 j).toNat :=
-                        Nat.mod_eq_of_lt (BitVec.lt_def.mp hj32_lt)
-                      exact ⟨by dsimp only [cbit]; rw [ite_eq_left hj32_lt, hmod]; rfl, rfl⟩
+                      have hoom_ne : hdrN.oom ≠ 0#32 := by bv_omega
+                      exact clz_oom_close (lp' := lpJ.set (hdr0.lits_len.toNat + j) ret)
+                        hfr0N hext0N haigN (by simp [hlpJ_len])
+                        (by rw [hlenN, hl1_eq]; omega)
+                        (by rw [hlenN, hl1_eq, hfr0N.lits_cap]; omega)
+                        (fun q hq => by
+                          rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+                            ← List.getD_eq_getElem?_getD]
+                          exact hpreJ q hq)
+                        hoom_ne (by rw [hfr0N.lits_ptr, ← houtj_sw]; framecalc) hQ
                   · ftactic =>
-                      have hj32_ge : ¬ BitVec.ofNat 32 j < 32#32 := by
-                        rw [BitVec.lt_def, hj32]; bv_omega
-                      exact ⟨by dsimp only [cbit]; rw [ite_eq_right hj32_ge]; rfl, rfl⟩
-          · ftactic =>
-              have hj_eq : j = w.toNat := by bv_omega
-              subst hj_eq
-              exact ⟨hdrJ, gJ, awJ, htJ, lpJ, clzInnerInv_done hcurr hinvJ⟩
+                      have hoomN0 : hdrN.oom = 0#32 := by bv_omega
+                      obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
+                      rw [haigN.aig_len_eq] at hret_bd
+                      have hstep := clz_ite_step_ok hlpJ_len hpreJ hwf_xcJ hxc_eq hwfa0
+                        hwf_sJ hbefJ hval_eq hcurr hj_lt hj32
+                        (by rw [hlpJ_len, hcap0]; omega) (by rw [hcap0]; omega) hextJ
+                        hextN hret_bd (fun ρ => by rw [hret_ev ρ, hout_ag]) rfl
+                      rw [mul2_bv32_succ_add (by have := w.isLt; omega)]
+                      exact ih_j (j + 1, hdrN, gN, awN, htN, _) _ (by dsimp only; omega)
+                        ⟨by omega, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
+                          hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2,
+                          by rw [← houtj_sw]; framecalc⟩
+          · intro J_cb hJ_cb
+            sym =>
+              fsteps
+              · ftactic =>
+                  have hj32_lt : BitVec.ofNat 32 j < 32#32 := by
+                    rw [BitVec.lt_def, hj32]; bv_omega
+                  have hmod : (BitVec.ofNat 32 j).toNat % 32 = (BitVec.ofNat 32 j).toNat :=
+                    Nat.mod_eq_of_lt (BitVec.lt_def.mp hj32_lt)
+                  exact ⟨by dsimp only [cbit]; rw [ite_eq_left hj32_lt, hmod]; rfl, rfl⟩
+              · ftactic =>
+                  have hj32_ge : ¬ BitVec.ofNat 32 j < 32#32 := by
+                    rw [BitVec.lt_def, hj32]; bv_omega
+                  exact ⟨by dsimp only [cbit]; rw [ite_eq_right hj32_ge]; rfl, rfl⟩
+      · ftactic =>
+          have hj_eq : j = w.toNat := by bv_omega
+          subst hj_eq
+          exact ⟨hdrJ, gJ, awJ, htJ, lpJ, clzInnerInv_done hcurr hinvJ⟩
 
 /-- FrameCalc WP soundness proof for `bv_blast_clz` against `bvBlastClzSpec`. -/
 public theorem bv_blast_clz_wp (Γ : Env)
@@ -209,9 +186,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
     Func.wp Γ bv_blast_clz_body xs m Q X := by
   rcases xs with ⟨h, aOff, w, ⟨⟩⟩
   rcases hpre with ⟨hdr0, g0, aw0, ht0, lp0, R, haig0, hcap0, hwfa_imp, hm0, hQ⟩
-  dsimp only [Func.wp]
-  rw [bv_blast_clz_split_eq]
-  dsimp only [m2Cmp, m2Bin, m2Add64, m2Zext, m2LoadLit, m2AddrLit, m2LoadOom]
+  dsimp only [Func.wp, bv_blast_clz_body]
   refine wp_join_state (ts := []) (α := Unit) (fun _ => ())
     (fun _ mB => (hdr0.oom ≠ 0#32 ∨ sliceOkBool hdr0 aOff w = false) ∧ mB = m) ?_ ?_
   · intro _ _ mB ⟨hbad, hmB⟩

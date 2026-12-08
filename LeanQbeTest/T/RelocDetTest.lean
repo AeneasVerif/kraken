@@ -10,7 +10,9 @@ import LeanQbe.T.Det.RelocLockstep
 import LeanQbe.T.Det.RelocInfer
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Kissat.Src.Congruence
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FlatLemmas
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Theorem B Relocation Determinism Test Suite (`RelocDetTest`)
@@ -508,23 +510,23 @@ theorem kissat_congruence_inferSlots :
 
 /-! ## 7. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
 
-#print axioms LeanQbe.T.GoodPair.exists_mid
-#print axioms LeanQbe.T.relocCheckFlatAux_lockstep
-#print axioms LeanQbe.T.Fn.relocCheck_lockstep
-#print axioms LeanQbe.T.Fn.relocCheck_sound
-#print axioms LeanQbe.T.Module.relocCheck_lockstep
-#print axioms LeanQbe.T.Module.relocCheck_sound
-#print axioms LeanQbe.T.Fn.detOutcome_reloc_goodPair
-#print axioms LeanQbe.T.Fn.detOutcome_reloc_any_valid
-#print axioms LeanQbe.T.Module.detOutcome_reloc_moduleOk
-#print axioms multiFnMod_relocCheck
-#print axioms fnHdrCall_reloc_sound
-#print axioms fnHdrCall_detOutcome_any_valid
-#print axioms fnOptPtrStore_reloc_sound
-#print axioms fnHomogPtrArr_reloc_sound
-#print axioms fnAlignCarve_reloc_sound
-#print axioms fnPtrLoop_reloc_sound
-#print axioms kissat_congruence_eval_gate_relocCheck
-#print axioms kissat_congruence_eval_gate_reloc_sound
+#assert_std3 LeanQbe.T.GoodPair.exists_mid
+#assert_std3 LeanQbe.T.relocCheckFlatAux_lockstep
+#assert_std3 LeanQbe.T.Fn.relocCheck_lockstep
+#assert_std3 LeanQbe.T.Fn.relocCheck_sound
+#assert_std3 LeanQbe.T.Module.relocCheck_lockstep
+#assert_std3 LeanQbe.T.Module.relocCheck_sound
+#assert_std3 LeanQbe.T.Fn.detOutcome_reloc_goodPair
+#assert_std3 LeanQbe.T.Fn.detOutcome_reloc_any_valid
+#assert_std3 LeanQbe.T.Module.detOutcome_reloc_moduleOk
+#assert_std3 multiFnMod_relocCheck
+#assert_std3 fnHdrCall_reloc_sound
+#assert_std3 fnHdrCall_detOutcome_any_valid
+#assert_std3 fnOptPtrStore_reloc_sound
+#assert_std3 fnHomogPtrArr_reloc_sound
+#assert_std3 fnAlignCarve_reloc_sound
+#assert_std3 fnPtrLoop_reloc_sound
+#assert_std3 kissat_congruence_eval_gate_relocCheck
+#assert_std3 kissat_congruence_eval_gate_reloc_sound
 
 end LeanQbeTest.T.RelocDetTest

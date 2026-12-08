@@ -8,19 +8,21 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_bin_bitwise
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsCoreTemplates
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # Shared Bitwise & Arithmetic Helpers (`Proofs.OpsCore.Basic`)
 
 Pure BitVec / Aig / Spec adapter lemmas shared across `Proofs/OpsCore/*.lean`
-(`0` `Src.*` imports, `0` `Proof.*` imports, `0` `public section`).
+(`0` `Src.*` imports, `0` `Proof.*` imports).
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore

@@ -79,11 +79,15 @@ private theorem ra_close_mem_inc {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
     (congrArg FullHdrCfg.work_stk1 hfr.cfg).trans (congrArg FullHdrCfg.work_stk1 hfr0.cfg)
   have h1t : h1.tarjan_mark = h0.tarjan_mark :=
     (congrArg FullHdrCfg.tarjan_mark hfr.cfg).trans (congrArg FullHdrCfg.tarjan_mark hfr0.cfg)
+  have h1f : h1.flags = h0.flags :=
+    (congrArg FullHdrCfg.flags hfr.cfg).trans (congrArg FullHdrCfg.flags hfr0.cfg)
+  have h1s : h1.scratch_buf = h0.scratch_buf :=
+    (congrArg FullHdrCfg.scratch_buf hfr.cfg).trans (congrArg FullHdrCfg.scratch_buf hfr0.cfg)
   have hr : ArrSet h_out raScanRest vs = ArrSet h1 (substClausesArrs.filter (· ∉ raScanArrs)) vs :=
     ArrSet.congr_hdr hfr.cfg
   have hm1 : (SubstMem hp h1 raScanArrs vs ⋆ ArrSet h_out raScanRest vs ⋆ (F hp h_out ⋆ R)) m := by
     simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
-      h1a, h1r, h1l, h1v, h1w, h1t]
+      h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s]
     unfold RaScanMem0 at hm; framecalc using hm
   rw [hr] at hm1
   have hm2 := substMem_merge_sub substClausesArrs_nodup (sub := raScanArrs) (by decide) (by decide)
@@ -126,10 +130,114 @@ public abbrev raGarbCntAst (Js_cnt : Cont []) (hp : BitVec 64) (hdr : BitVec 32)
         Expr.store (t := i64) (.var p_47.fst) (.var p_i2.fst) (Expr.jump Js_i.fst ()))
       (Expr.jump Js_i.fst ())))
 
+/-- AST for the `if ((hdr & PH_RED) == 0u) { ... }` FL_ELIM_C marking loop in `raGarbBodyAst`. -/
+public abbrev raMarkOrigAst (ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv p : BitVec 64)
+    (hdr sz : BitVec 32) (saved : Bool) (k : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => k) Blocks.nil)
+    (fun Jm =>
+      Expr.let_ (raOp2 (.and i32) (.var hdr) (.imm 4194304)) fun p_r =>
+      Expr.let_ (raOp2 (.cmp .eq i32 .bool (by decide)) (.var p_r.fst) (.imm 0)) fun p_eq =>
+      Expr.jnz (.var p_eq.fst)
+        (Expr.group (sig := [[i32]])
+          (fun Jlp => Blocks.cons (fun p_oi =>
+            Expr.let_ (raOp2 (.cmp .ult i32 .bool (by decide)) (.var p_oi.fst) (.var sz))
+              fun p_lt =>
+            Expr.jnz (.var p_lt.fst)
+              (Expr.group (sig := [[i32]])
+                (fun _ => Blocks.cons (fun p_ol =>
+                  Expr.let_ (raOp2 (.lshr i32) (.var p_ol.fst) (.imm 1)) fun p_ov =>
+                  Expr.group (sig := [[]])
+                    (fun _ => Blocks.cons (fun _ =>
+                      Expr.let_ (raOp2 (.add i32) (.var p_oi.fst) (.imm 1)) fun p_n =>
+                      Expr.jump Jlp.fst (.var p_n.fst, ())) Blocks.nil)
+                    (fun Jn =>
+                      Expr.let_ (raOp1 (.zext 32 64) (.var p_ov.fst)) fun p_ov64 =>
+                      Expr.let_ (raOp2 (.cmp .ult i64 .bool (by decide))
+                          (.var p_ov64.fst) (.var cv))
+                        fun p_cv =>
+                      Expr.jnz (.var p_cv.fst)
+                        (Expr.group (sig := [[]])
+                          (fun _ => Blocks.cons (fun _ =>
+                            Expr.let_ (raOp1 (.zext 32 64) (.var p_ov.fst)) fun p_f1 =>
+                            Expr.let_ (raOp2 (.mul i64) (.var p_f1.fst) (.imm 4)) fun p_fo1 =>
+                            Expr.let_ (raOp2 (.add i64) (.var fl_ptr) (.var p_fo1.fst)) fun p_fp1 =>
+                            Expr.let_ (raOp1 (.zext 32 64) (.var p_ov.fst)) fun p_f2 =>
+                            Expr.let_ (raOp2 (.mul i64) (.var p_f2.fst) (.imm 4)) fun p_fo2 =>
+                            Expr.let_ (raOp2 (.add i64) (.var fl_ptr) (.var p_fo2.fst)) fun p_fp2 =>
+                            Expr.load i32 (.var p_fp2.fst) fun ld_f =>
+                            Expr.let_ (raOp2 (.or i32) (.var ld_f) (.imm 16)) fun p_fn =>
+                            Expr.store (t := i32) (.var p_fn.fst) (.var p_fp1.fst)
+                              (Expr.jump Jn.fst ())) Blocks.nil)
+                          (fun Jb =>
+                            Expr.let_ (raOp1 (.zext 32 64) (.var p_ol.fst)) fun p_ol64 =>
+                            Expr.let_ (raOp2 (.add i64) (.var vals_ptr) (.var p_ol64.fst))
+                              fun p_vp =>
+                            Expr.load i8 (.var p_vp.fst) fun ld_v =>
+                            Expr.let_ (raOp1 (.trunc 32 8) (.imm 0)) fun p_z8 =>
+                            Expr.let_ (raOp1 (.sext 8 32) (.var ld_v)) fun p_v32 =>
+                            Expr.let_ (raOp1 (.sext 8 32) (.var p_z8.fst)) fun p_z32 =>
+                            Expr.let_ (raOp2 (.cmp .eq i32 .bool (by decide)) (.var p_v32.fst)
+                              (.var p_z32.fst)) fun p_veq =>
+                            Expr.jnz (.var p_veq.fst) (Expr.jump Jb.fst ())
+                              (Expr.let_ (raOp1 (.zext 32 64) (.var p_ov.fst)) fun p_l1 =>
+                              Expr.let_ (raOp2 (.mul i64) (.var p_l1.fst) (.imm 4)) fun p_lo =>
+                              Expr.let_ (raOp2 (.add i64) (.var lvl_ptr) (.var p_lo.fst))
+                                fun p_lp =>
+                              Expr.load i32 (.var p_lp.fst) fun ld_lv =>
+                              Expr.let_ (raOp2 (.cmp .ne i32 .bool (by decide)) (.var ld_lv)
+                                (.imm 0)) fun p_lne =>
+                              Expr.jnz (.var p_lne.fst) (Expr.jump Jb.fst ())
+                                (Expr.jump Jn.fst ()))))
+                        (Expr.jump Jn.fst ()))) Blocks.nil)
+                (fun Jol =>
+                  Expr.jnz (.var saved)
+                    (Expr.let_ (raOp1 (.zext 32 64) (.var p_oi.fst)) fun p_s1 =>
+                    Expr.let_ (raOp2 (.mul i64) (.var p_s1.fst) (.imm 4)) fun p_so =>
+                    Expr.let_ (raOp2 (.add i64) (.var orig_ptr) (.var p_so.fst)) fun p_sp =>
+                    Expr.load i32 (.var p_sp.fst) fun ld_o =>
+                    Expr.jump Jol.fst (.var ld_o, ()))
+                    (Expr.let_ (raOp2 (.add i64) (.var p) (.imm 3)) fun p_a1 =>
+                    Expr.let_ (raOp1 (.zext 32 64) (.var p_oi.fst)) fun p_a2 =>
+                    Expr.let_ (raOp2 (.add i64) (.var p_a1.fst) (.var p_a2.fst)) fun p_a3 =>
+                    Expr.let_ (raOp2 (.mul i64) (.var p_a3.fst) (.imm 4)) fun p_ao =>
+                    Expr.let_ (raOp2 (.add i64) (.var ar_ptr) (.var p_ao.fst)) fun p_ap =>
+                    Expr.load i32 (.var p_ap.fst) fun ld_a =>
+                    Expr.jump Jol.fst (.var ld_a, ()))))
+              (Expr.jump Jm.fst ())) Blocks.nil)
+          (fun Jlp => Expr.jump Jlp.fst (.imm 0, ())))
+        (Expr.jump Jm.fst ()))
+
+/-- AST for the `!taut && nsz == 0` early-UNSAT block inside `raGarbBodyAst`. -/
+public abbrev raGarbNsz0Ast (Js_zero : Cont [])
+    (hp ustk_ptr tmk_ptr un : BitVec 64) (taut : Bool) (nsz : BitVec 32) :
+    Expr Val Cont [.bool] :=
+  Expr.jnz (.var taut) (Expr.jump Js_zero ()) (
+  Expr.let_ (raOp2 (.cmp .eq i32 .bool (by decide)) (.var nsz) (.imm 0)) fun p_43 =>
+  Expr.jnz (.var p_43.fst) (
+    Expr.group (sig := [[i64]]) (fun Js_zk => Blocks.cons (fun p_44 =>
+      Expr.let_ (raOp2 (.cmp .ult i64 .bool (by decide)) (.var p_44.fst) (.var un)) fun p_45 =>
+      Expr.jnz (.var p_45.fst) (
+        Expr.let_ (raOp2 (.mul i64) (.var p_44.fst) (.imm 4)) fun p_z1 =>
+        Expr.let_ (raOp2 (.add i64) (.var ustk_ptr) (.var p_z1.fst)) fun p_z2 =>
+        Expr.load i32 (.var p_z2.fst) fun ld_z =>
+        Expr.let_ (raOp2 (.lshr i32) (.var ld_z) (.imm 1)) fun p_z3 =>
+        Expr.let_ (raOp1 (.zext 32 64) (.var p_z3.fst)) fun p_z4 =>
+        Expr.let_ (raOp2 (.mul i64) (.var p_z4.fst) (.imm 4)) fun p_z5 =>
+        Expr.let_ (raOp2 (.add i64) (.var tmk_ptr) (.var p_z5.fst)) fun p_z6 =>
+        Expr.store (t := i32) (.imm 0) (.var p_z6.fst) (
+        Expr.let_ (raOp2 (.add i64) (.var p_44.fst) (.imm 1)) fun p_z7 =>
+        Expr.jump Js_zk.fst (.var p_z7.fst, ()))) (
+      Expr.let_ (raOp2 (.add i64) (.var hp) (.imm 1024)) fun p_inc =>
+      Expr.store (t := i64) (.imm 1) (.var p_inc.fst) (
+      Expr.ret (.imm false, ())))) Blocks.nil)
+    (fun Js_zk => Expr.jump Js_zk.fst (.imm 0, ())))
+  (Expr.jump Js_zero ()))
+
 /-- AST for the `if (taut || nsz <= 2)` block of `kissat_substitute_clauses`. -/
 public abbrev raGarbBodyAst (Js_done : Cont [i64])
-    (hp ar_ptr ustk_ptr tmk_ptr p un ucap : BitVec 64)
-    (hdr sz : BitVec 32) (taut : Bool) (nsz : BitVec 32) : Expr Val Cont [.bool] :=
+    (hp ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr p un ucap : BitVec 64)
+    (hdr sz : BitVec 32) (saved taut : Bool) (nsz : BitVec 32) : Expr Val Cont [.bool] :=
+  raMarkOrigAst ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv p hdr sz saved (
   Expr.let_ (raOp2 (.mul i64) (.var p) (.imm 4)) fun p_34 =>
   Expr.let_ (raOp2 (.add i64) (.var ar_ptr) (.var p_34.fst)) fun p_35 =>
   Expr.let_ (raOp2 (.or i32) (.var hdr) (.imm 524288)) fun p_36 =>
@@ -234,28 +342,8 @@ public abbrev raGarbBodyAst (Js_done : Cont [i64])
               (Expr.jump Js_bit.fst (.imm 1, ()))))
         (Expr.jump Js_unit.fst (.var un, ()))))) Blocks.nil)
     (fun Js_zero =>
-      Expr.jnz (.var taut) (Expr.jump Js_zero.fst ()) (
-      Expr.let_ (raOp2 (.cmp .eq i32 .bool (by decide)) (.var nsz) (.imm 0)) fun p_43 =>
-      Expr.jnz (.var p_43.fst) (
-        Expr.group (sig := [[i64]]) (fun Js_zk => Blocks.cons (fun p_44 =>
-          Expr.let_ (raOp2 (.cmp .ult i64 .bool (by decide)) (.var p_44.fst) (.var un)) fun p_45 =>
-          Expr.jnz (.var p_45.fst) (
-            Expr.let_ (raOp2 (.mul i64) (.var p_44.fst) (.imm 4)) fun p_z1 =>
-            Expr.let_ (raOp2 (.add i64) (.var ustk_ptr) (.var p_z1.fst)) fun p_z2 =>
-            Expr.load i32 (.var p_z2.fst) fun ld_z =>
-            Expr.let_ (raOp2 (.lshr i32) (.var ld_z) (.imm 1)) fun p_z3 =>
-            Expr.let_ (raOp1 (.zext 32 64) (.var p_z3.fst)) fun p_z4 =>
-            Expr.let_ (raOp2 (.mul i64) (.var p_z4.fst) (.imm 4)) fun p_z5 =>
-            Expr.let_ (raOp2 (.add i64) (.var tmk_ptr) (.var p_z5.fst)) fun p_z6 =>
-            Expr.store (t := i32) (.imm 0) (.var p_z6.fst) (
-            Expr.let_ (raOp2 (.add i64) (.var p_44.fst) (.imm 1)) fun p_z7 =>
-            Expr.jump Js_zk.fst (.var p_z7.fst, ()))) (
-          Expr.let_ (raOp2 (.add i64) (.var hp) (.imm 1024)) fun p_inc =>
-          Expr.store (t := i64) (.imm 1) (.var p_inc.fst) (
-          Expr.ret (.imm false, ())))) Blocks.nil)
-        (fun Js_zk => Expr.jump Js_zk.fst (.imm 0, ())))
-      (Expr.jump Js_zero.fst ())))) Blocks.nil)
-  (fun Js_cnt => raGarbCntAst Js_cnt.fst hp hdr)))
+      raGarbNsz0Ast Js_zero.fst hp ustk_ptr tmk_ptr un taut nsz)) Blocks.nil)
+  (fun Js_cnt => raGarbCntAst Js_cnt.fst hp hdr))))
 
 private theorem ra_set_num_irred_self (h : FullHdr) : h.set_num_irred h.num_irred = h := by
   cases h; rfl
@@ -297,6 +385,7 @@ private theorem ra_garb_cnt {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} 
       array (t := i32) h0.repr vs4.repr ⋆ array (t := i8) h0.lit_mark vs4.lit_mark ⋆
       array (t := i8) h0.values vs4.values ⋆ array (t := i32) h0.work_stk1 vs4.work_stk1 ⋆
       array (t := i32) h0.tarjan_mark vs4.tarjan_mark ⋆
+      array (t := i32) h0.flags vs4.flags ⋆ array (t := i32) h0.scratch_buf vs4.scratch_buf ⋆
       ArrSet h_out raScanRest vs4 ⋆ F hp h_out ⋆ R) m_ag := by
     unfold RaScanMem0 at hm_ag; framecalc using hm_ag
   clear hm_ag; simp only [sep_assoc] at hm_ag'
@@ -354,11 +443,312 @@ private theorem ra_garb_cnt {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} 
               refine ⟨h_ag.num_irred, ?_⟩
               rw [ra_set_num_irred_self]; framecalc using hm_ag'
 
+private theorem ra_mark_orig_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp p : BitVec 64} {hdr sz : BitVec 32} {saved : Bool}
+    {h0 h_out : FullHdr} {vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
+    {k : Expr Val Cont [.bool]}
+    (hfr0 : DenseHdrFrame h0 h_out) (hb : SubstHdrBounds h_out)
+    (hlen3 : ArrLensOk h_out substClausesArrs vs3)
+    (hp_blk : p.toNat + 3 + sz.toNat ≤ vs3.arena.length)
+    (hsaved : saved = true → sz.toNat ≤ vs3.scratch_buf.length)
+    (hm3 : RaScanMem0 F hp h0 h_out h_out vs3 R m3)
+    (hk : ∀ fl' m', fl'.length = vs3.flags.length →
+      RaScanMem0 F hp h0 h_out h_out { vs3 with flags := fl' } R m' → wp Γ Q X k m') :
+    wp Γ Q X (raMarkOrigAst h0.arena h0.values h0.flags h0.level h0.scratch_buf h0.cur_vars
+      p hdr sz saved k) m3 := by
+  have hcv_out : h_out.cur_vars = h0.cur_vars := hfr0.cur_vars
+  have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfr0.cfg
+  have hlv_ptr : h_out.level = h0.level := congrArg FullHdrCfg.level hfr0.cfg
+  have hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
+    rw [← hcv_out, ← hmv_out]; exact hb.dense.cur_vars_le
+  have _hmx0 : h0.max_vars.toNat < 2 * 2 ^ 28 := by
+    rw [← hmv_out]; have := hb.dense.max_vars_lt; unfold dimacsBound at this; exact this
+  have hac0 : h_out.arena_cap.toNat < 2 * 2 ^ 28 := by
+    have := hb.dense.arena_cap_lt; unfold dimacsBound at this; exact this
+  have harl3 : vs3.arena.length = h_out.arena_cap.toNat := hlen3 .arena (by decide)
+  have hval3 : vs3.values.length = 2 * h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .values (by decide)
+  have hlvl3 : vs3.level.length = h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .level (by decide)
+  have hfl3 : vs3.flags.length = h0.max_vars.toNat := by
+    rw [← hmv_out]; exact hlen3 .flags (by decide)
+  have hrest_carve : ∀ fl',
+      ArrSet h_out raScanRest { vs3 with flags := fl' } =
+        (array (t := i32) h0.level vs3.level ⋆ ArrSet h_out raScanRest.tail vs3) := by
+    intro fl'
+    have hsplit : raScanRest = .level :: raScanRest.tail := by decide
+    have htail : ArrSet h_out raScanRest.tail { vs3 with flags := fl' } =
+        ArrSet h_out raScanRest.tail vs3 :=
+      ArrSet.congr_vals fun a ha => by
+        have hne : a ≠ .flags := fun h => by subst h; exact absurd ha (by decide)
+        cases a <;> first | exact False.elim (hne rfl) | rfl
+    rw [hsplit, ArrSet.cons, htail]
+    simp only [arrAtom, hlv_ptr]
+    rfl
+  let Rest := Eq (h_out.At hp) ⋆ array (t := i32) h0.repr vs3.repr ⋆
+    array (t := i8) h0.lit_mark vs3.lit_mark ⋆ array (t := i32) h0.work_stk1 vs3.work_stk1 ⋆
+    array (t := i32) h0.tarjan_mark vs3.tarjan_mark ⋆
+    ArrSet h_out raScanRest.tail vs3 ⋆ F hp h_out ⋆ R
+  have hm3_c : (array (t := i32) h0.arena vs3.arena ⋆ array (t := i8) h0.values vs3.values ⋆
+      array (t := i32) h0.level vs3.level ⋆ array (t := i32) h0.scratch_buf vs3.scratch_buf ⋆
+      array (t := i32) h0.flags vs3.flags ⋆ Rest) m3 := by
+    unfold RaScanMem0 at hm3
+    have hr0 := hrest_carve vs3.flags
+    have hv0 : ({ vs3 with flags := vs3.flags } : ArrVals) = vs3 := by cases vs3; rfl
+    rw [hv0] at hr0; rw [hr0] at hm3; dsimp only [Rest]; framecalc using hm3
+  clear hm3
+  have hclose : ∀ fl' m',
+      (array (t := i32) h0.arena vs3.arena ⋆ array (t := i8) h0.values vs3.values ⋆
+        array (t := i32) h0.level vs3.level ⋆ array (t := i32) h0.scratch_buf vs3.scratch_buf ⋆
+        array (t := i32) h0.flags fl' ⋆ Rest) m' →
+      RaScanMem0 F hp h0 h_out h_out { vs3 with flags := fl' } R m' := by
+    intro fl' m' hm'
+    unfold RaScanMem0; rw [hrest_carve fl']; dsimp only [Rest] at hm'; framecalc using hm'
+  unfold raMarkOrigAst
+  refine wp_join0 (fun m' => ∃ fl', fl'.length = vs3.flags.length ∧
+    (array (t := i32) h0.arena vs3.arena ⋆ array (t := i8) h0.values vs3.values ⋆
+      array (t := i32) h0.level vs3.level ⋆ array (t := i32) h0.scratch_buf vs3.scratch_buf ⋆
+      array (t := i32) h0.flags fl' ⋆ Rest) m') ?_ ?_
+  · rintro _ m' ⟨fl', hfl', hm'⟩
+    rw [Blocks.get_here]
+    exact hk fl' m' hfl' (hclose fl' m' hm')
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          let MInv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop := fun st mM =>
+            st.1.toNat ≤ sz.toNat ∧ st.2.length = vs3.flags.length ∧
+            (array (t := i32) h0.arena vs3.arena ⋆ array (t := i8) h0.values vs3.values ⋆
+              array (t := i32) h0.level vs3.level ⋆
+              array (t := i32) h0.scratch_buf vs3.scratch_buf ⋆
+              array (t := i32) h0.flags st.2 ⋆ Rest) mM
+          refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32))
+            (fun st => st.1) (fun st => sz.toNat - st.1.toNat) MInv ?_ ?_
+          · intro _ hMLoop
+            sym =>
+              fsteps_nogrp
+              ftactic => exact hMLoop (0#32, vs3.flags) m3 ⟨Nat.zero_le _, rfl, hm3_c⟩
+          · rintro _ ⟨oi, flM⟩ mM ⟨hoi_le, hflM, hmM⟩ hMLoop
+            rw [Blocks.get_here]; dsimp only
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hoi_lt : oi.toNat < sz.toNat := by assumption
+                  have hoi1 : (oi + 1#32).toNat = oi.toNat + 1 :=
+                    ra_bv32_add1_toNat (by have := sz.isLt; omega)
+                  refine wp_join_group (ts := [i32]) (fun _ m_ol => m_ol = mM) ?_ ?_
+                  · rintro _ ⟨ol, ⟨⟩⟩ m_ol rfl
+                    rw [Blocks.get_here]; dsimp only
+                    refine wp_join0 (fun mJ => ∃ flJ, flJ.length = vs3.flags.length ∧
+                      (array (t := i32) h0.arena vs3.arena ⋆ array (t := i8) h0.values vs3.values ⋆
+                        array (t := i32) h0.level vs3.level ⋆
+                        array (t := i32) h0.scratch_buf vs3.scratch_buf ⋆
+                        array (t := i32) h0.flags flJ ⋆ Rest) mJ) ?_ ?_
+                    · rintro _ mJ ⟨flJ, hflJ, hmJ⟩
+                      rw [Blocks.get_here]
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          exact hMLoop (oi + 1#32, flJ) mJ
+                            (by change sz.toNat - (oi + 1#32).toNat < sz.toNat - oi.toNat
+                                rw [hoi1]; omega)
+                            ⟨by rw [hoi1]; omega, hflJ, hmJ⟩
+                    · intro _ _
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            have hov_lt : (ol >>> 1#32).toNat < h0.cur_vars.toNat := by
+                              have h1 : (ol >>> 1#32).toNat % 2 ^ 64 < h0.cur_vars.toNat := by
+                                simpa [lift2] using (by assumption :
+                                  BitVec.toNat (lift2 (fun {n} x y => x >>> (y.toNat % n))
+                                    (fun x _ => x) (Ty.bits 32) ol 1) % 2 ^ 64 <
+                                    h0.cur_vars.toNat)
+                              rw [Nat.mod_eq_of_lt (by have := (ol >>> 1#32).isLt; omega)] at h1
+                              exact h1
+                            have hov_mv : (ol >>> 1#32).toNat < h0.max_vars.toNat := by omega
+                            have hol_lt_va : ol.toNat < vs3.values.length := by
+                              have hsh : (ol >>> 1#32).toNat = ol.toNat / 2 := by
+                                simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                              rw [hval3]; omega
+                            have hov_fl : (ol >>> 1#32).toNat < flM.length := by
+                              rw [show flM.length = vs3.flags.length from hflM, hfl3]; exact hov_mv
+                            have hov_lv : (ol >>> 1#32).toNat < vs3.level.length := by
+                              rw [hlvl3]; exact hov_mv
+                            refine wp_join0 (fun m_b => m_b = m_ol) ?_ ?_
+                            · rintro _ m_b rfl
+                              rw [Blocks.get_here]
+                              dsimp only [lift2, Arg.val]
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  refine ⟨_, ?_, by framecalc⟩
+                                  exact Eq.trans (by assumption) hflM
+                            · intro _ _
+                              dsimp only [lift2, Arg.val]
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => rfl
+                                · ftactic => rfl
+                                · ftactic => exact ⟨flM, hflM, hmM⟩
+                        · ftactic => exact ⟨flM, hflM, hmM⟩
+                  · intro _ _
+                    cases hs : saved
+                    · sym => fsteps_nogrp; ftactic => rfl
+                    · have hoi_sb : oi.toNat < vs3.scratch_buf.length :=
+                        Nat.lt_of_lt_of_le hoi_lt (hsaved hs)
+                      sym => fsteps_nogrp; ftactic => rfl
+              · ftactic => exact ⟨flM, hflM, hmM⟩
+      · ftactic => exact ⟨vs3.flags, rfl, hm3_c⟩
+
+/-- Soundness proof for `raGarbNsz0Ast` (`!taut && nsz == 0` early-UNSAT exit). -/
+private theorem ra_garb_nsz0_wp {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
+    {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp p un : BitVec 64} {sz nsz : BitVec 32} {taut : Bool}
+    {h0 h_out h4 : FullHdr} {vs0 vs_out vs3 vs4 : ArrVals} {R : Mem 64 → Prop} {m4 : Mem 64}
+    {Js_zero : Cont []}
+    (ho : RaOuterPure F0 F_cur h0 h_out vs0 vs_out p.toNat un.toNat)
+    (heq4 : RaHdrEq h_out h4) (hmv4 : h4.max_vars = h_out.max_vars)
+    (hd4 : RaDonePure F0 F_cur h0 h_out h4 vs0 vs_out vs4 un.toNat)
+    (hp_ref : p.toNat ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat)
+    (hng : arenaClauseGarb vs_out.arena p.toNat = false)
+    (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
+    (harl_o : vs_out.arena.length = h_out.arena_cap.toNat)
+    (htmkl3 : vs3.tarjan_mark.length = 2 * h_out.max_vars.toNat)
+    (htmk_eq : vs4.tarjan_mark = vs3.tarjan_mark)
+    (hcov3 : taut = false → ∀ j < sz.toNat,
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause [(vs_out.arena[p.toNat + 3 + j]?.getD 0#32).toNat ^^^ 1]) ∨
+      ∃ m < nsz.toNat,
+        LitEquiv (cnfOfClauses F_cur) (vs_out.arena[p.toNat + 3 + j]?.getD 0#32).toNat
+          (vs3.arena[p.toNat + 3 + m]?.getD 0#32).toNat)
+    (hm4_open : RaScanMem0 F hp h0 h_out h4 vs4 R m4)
+    (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
+      SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+      RaNoLargePres h0 h' vs0 vs' →
+      h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat =
+        arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      (ok = false → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      (SubstMem hp h' substClausesArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m')
+    (hJz : Js_zero () m4) :
+    wp Γ Q X (raGarbNsz0Ast Js_zero hp h0.work_stk1 h0.tarjan_mark un taut nsz) m4 := by
+  have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars ho.fr.cfg
+  have hmx0 : h0.max_vars.toNat < 2 * 2 ^ 28 := by
+    rw [← hmv_out]; have := ho.hb.dense.max_vars_lt; unfold dimacsBound at this; exact this
+  have hale_o := ho.hb.dense.arena_len_le
+  have hwf := ho.inv.core.witness.arena.refs_wf p.toNat hp_ref
+  unfold raGarbNsz0Ast
+  cases ht : taut
+  · sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hnsz0_bv : nsz = 0#32 := by assumption
+          have hnsz0 : nsz.toNat = 0 := by rw [hnsz0_bv]; rfl
+          have ⟨hcur_unsat, hf0_unsat⟩ := ra_nsz0_unsat ho.inv.core.witness hp_ref hng
+            (by rw [harl_o]; omega) hsz_eq
+            (fun j hj => by simpa [hnsz0] using hcov3 ht j hj)
+          refine wp_loop_inv (ts := [i64])
+            (fun (zk, ()) mz => ∃ tmk',
+              tmk'.length = 2 * h4.max_vars.toNat ∧
+              zk.toNat ≤ un.toNat ∧
+              RaScanMem0 F hp h0 h_out h4 { vs4 with tarjan_mark := tmk' } R mz)
+            (fun (zk, ()) _ => un.toNat - zk.toNat) ?_ ?_
+          · intro _ hLzk
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine ⟨vs4.tarjan_mark, ?_, Nat.zero_le _, by simpa using hm4_open⟩
+                rw [htmk_eq, htmkl3, hmv4]
+          rintro _ ⟨zk, ⟨⟩⟩ mz ⟨tmk', htmk'_len, hzk_le, hmz_open⟩ hLzk
+          rw [Blocks.get_here]; dsimp only
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hzk_lt : zk.toNat < un.toNat := by assumption
+                obtain ⟨hzk_ws1, hshr_tmk, htmk''_len⟩ := ra_nsz0_tmk_step hd4.hb
+                  hd4.len hd4.ustk_ok hd4.un_le hzk_lt htmk'_len
+                have hun_mv : un.toNat ≤ 2 * h4.max_vars.toNat := hd4.un_le
+                have hzk1 : (zk + 1).toNat = zk.toNat + 1 := by
+                  have h2 := hmx0; rw [hmv4, hmv_out] at hun_mv
+                  rw [BitVec.toNat_add]
+                  simp [Nat.mod_eq_of_lt (by omega : zk.toNat + 1 < 2 ^ 64)]
+                have hzk_div : (zk * 4#64).toNat / 4 = zk.toNat := by
+                  have h2 := hmx0; rw [hmv4, hmv_out] at hun_mv
+                  exact bv64_mul4_div4 zk (by omega)
+                have hzk_ws1' : (zk * 4#64).toNat / 4 < vs4.work_stk1.length := by
+                  rw [hzk_div]; exact hzk_ws1
+                have htmk_idx' :
+                    ((BitVec.setWidth 64
+                      ((vs4.work_stk1[(zk * 4#64).toNat / 4]'hzk_ws1') >>>
+                      1#32)) * 4#64).toNat / 4 < tmk'.length := by
+                  have hu_eq : vs4.work_stk1[(zk * 4#64).toNat / 4]'hzk_ws1' =
+                      vs4.work_stk1[zk.toNat]?.getD 0#32 := by
+                    rw [getElem_congr_idx _ _ hzk_div, List.getElem?_eq_getElem hzk_ws1,
+                      Option.getD_some]
+                  rw [hu_eq, show ((BitVec.setWidth 64
+                      (vs4.work_stk1[zk.toNat]?.getD 0#32 >>>
+                    1#32)) * 4#64).toNat / 4 =
+                    (BitVec.setWidth 64 (vs4.work_stk1[zk.toNat]?.getD 0#32 >>>
+                      1#32)).toNat by grind]
+                  exact hshr_tmk
+                sym =>
+                  fsteps_nogrp
+                  · ftactic => rw [hzk1]; omega
+                  · ftactic =>
+                      rename_i mz' tmk'' htmk''_h _ hm_z'
+                      have htmk''_len' : tmk''.length = 2 * h4.max_vars.toNat := by
+                        rw [htmk''_h, List.length_set]; exact htmk'_len
+                      have hm_z_sr :
+                          (Eq (h4.At hp) ⋆ array (t := i32) h0.arena vs4.arena ⋆
+                            array (t := i32) h0.repr vs4.repr ⋆
+                            array (t := i8) h0.lit_mark vs4.lit_mark ⋆
+                            array (t := i8) h0.values vs4.values ⋆
+                            array (t := i32) h0.work_stk1 vs4.work_stk1 ⋆
+                            array (t := i32) h0.tarjan_mark tmk'' ⋆
+                            array (t := i32) h0.flags vs4.flags ⋆
+                            array (t := i32) h0.scratch_buf vs4.scratch_buf ⋆
+                            ArrSet h_out raScanRest { vs4 with tarjan_mark := tmk' } ⋆
+                            F hp h_out ⋆ R) mz' := by
+                        simpa only [sep_assoc] using hm_z'
+                      rw [ra_scanRest_eq] at hm_z_sr
+                      refine ⟨tmk'', htmk''_len', by rw [hzk1]; omega, ?_⟩
+                      change RaScanMem0 F hp h0 h_out h4 { vs4 with tarjan_mark := tmk'' }
+                        R mz'
+                      unfold RaScanMem0; rw [ra_scanRest_eq]; framecalc using hm_z_sr
+            · ftactic =>
+                rename_i m_inc hm_inc_raw
+                have hm_inc_raw' :
+                    (Eq ((h4.set_inconsistent 1#64).At hp) ⋆
+                      array (t := i32) h0.arena vs4.arena ⋆
+                      array (t := i32) h0.repr vs4.repr ⋆
+                      array (t := i8) h0.lit_mark vs4.lit_mark ⋆
+                      array (t := i8) h0.values vs4.values ⋆
+                      array (t := i32) h0.work_stk1 vs4.work_stk1 ⋆
+                      array (t := i32) h0.tarjan_mark tmk' ⋆
+                      array (t := i32) h0.flags vs4.flags ⋆
+                      array (t := i32) h0.scratch_buf vs4.scratch_buf ⋆
+                      ArrSet h_out raScanRest { vs4 with tarjan_mark := tmk' } ⋆
+                      F hp h_out ⋆ R) m_inc := by
+                  simpa only [sep_assoc] using hm_inc_raw
+                have hm_inc_open : RaScanMem0 F hp h0 h_out (h4.set_inconsistent 1#64)
+                    { vs4 with tarjan_mark := tmk' } R m_inc := by
+                  unfold RaScanMem0; framecalc using hm_inc_raw'
+                have hm_inc_closed := ra_close_mem_inc hF ho.fr heq4 hm_inc_open
+                obtain ⟨_, hfr0_inc, hb_inc, hlen_t, hinv_t, hwat_t, hnol_t, hfl_inc,
+                  hal_inc, hrefs_t⟩ := ra_nsz0_fail_done ho hd4 tmk' htmk'_len hcur_unsat
+                exact hQ false (h4.set_inconsistent 1#64) { vs4 with tarjan_mark := tmk' }
+                  m_inc hfr0_inc hb_inc hlen_t hinv_t hwat_t hnol_t hfl_inc hal_inc hrefs_t
+                  (fun _ => hf0_unsat) (hd4.gu_eq.trans ho.gu_eq) hm_inc_closed
+  · sym =>
+      fsteps_nogrp
+
 /-- Soundness proof for `raGarbBodyAst`. -/
 public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap : BitVec 64} {hdr sz nsz : BitVec 32} {taut : Bool}
-    {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
+    {hp p un ucap : BitVec 64} {hdr sz nsz : BitVec 32} {saved taut : Bool}
+    {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3_0 : ArrVals} {R : Mem 64 → Prop} {m3_0 : Mem 64}
     {Js_done : Cont [i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
     (ho : RaOuterPure F0 F_cur h0 h_out vs0 vs_out p.toNat un.toNat)
@@ -367,9 +757,10 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     (hng : arenaClauseGarb vs_out.arena p.toNat = false)
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hbrk : RaLoop2Brk F_cur h_out vs_out vs2 p.toNat sz.toNat taut nsz.toNat)
-    (hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat)
-    (hm3 : RaScanMem0 F hp h0 h_out h_out vs3 R m3)
+    (hclr_0 : RaClear3Pure h_out vs_out vs2 vs3_0 p.toNat nsz.toNat nsz.toNat)
+    (hm3_0 : RaScanMem0 F hp h0 h_out h_out vs3_0 R m3_0)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
       SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
@@ -383,8 +774,21 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     (hDone : ∀ un' : BitVec 64, ∀ h5 vs5 m5,
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → Js_done (un', ()) m5) :
-    wp Γ Q X (raGarbBodyAst Js_done hp h0.arena h0.work_stk1 h0.tarjan_mark
-      p un ucap hdr sz taut nsz) m3 := by
+    wp Γ Q X (raGarbBodyAst Js_done hp h0.arena h0.values h0.flags h0.level h0.scratch_buf
+      h0.cur_vars h0.work_stk1 h0.tarjan_mark p un ucap hdr sz saved taut nsz) m3_0 := by
+  have harl3_0 : vs3_0.arena.length = h_out.arena_cap.toNat := hclr_0.len .arena (by decide)
+  have hwf0 := ho.inv.core.witness.arena.refs_wf p.toNat hp_ref
+  have hale_0 := ho.hb.dense.arena_len_le
+  have hsb_len : vs3_0.scratch_buf.length = h_out.scratch_cap.toNat :=
+    hclr_0.len .scratch_buf (by decide)
+  unfold raGarbBodyAst
+  refine ra_mark_orig_wp ho.fr ho.hb hclr_0.len (by rw [harl3_0, hsz_eq]; omega)
+    (fun hs => by rw [hsb_len]; exact hsaved hs) hm3_0 ?_
+  intro fl' m3 hfl'_len hm3
+  let vs3 : ArrVals := { vs3_0 with flags := fl' }
+  have hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat :=
+    ra_clear3_set_flags hclr_0 hfl'_len
+  clear hm3_0 hclr_0
   have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars ho.fr.cfg
   have hac_out : h_out.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap ho.fr.cfg
   have hmx0 : h0.max_vars.toNat < 2 * dimacsBound := by
@@ -407,7 +811,6 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
     bv64_mul4_div4 p (by rw [hac_out] at hale_o; omega)
   have hp_lt3 : p.toNat < vs3.arena.length := by rw [harl3]; omega
   have hp_ar3' : (p * 4#64).toNat / 4 < vs3.arena.length := by rw [hp_div]; exact hp_lt3
-  unfold raGarbBodyAst
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -634,112 +1037,8 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                 fsteps_nogrp
                 ftactic => exact ⟨vs4, hd4, (fun h => by rw [ht] at h; cases h.1), hm4_open⟩
         · -- Entry of Join 1 (`!taut && nsz == 0`)
-          cases ht : taut
-          · sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hnsz0_bv : nsz = 0#32 := by assumption
-                  have hnsz0 : nsz.toNat = 0 := by rw [hnsz0_bv]; rfl
-                  have hbd4 : p.toNat + 3 + sz.toNat ≤ vs4.arena.length := by
-                    have hlen4 : vs4.arena.length = h_out.arena_cap.toNat := by simp [vs4, harl3]
-                    rw [hlen4]; omega
-                  have ⟨hcur_unsat, hf0_unsat⟩ := ra_nsz0_unsat ho.inv.core.witness hp_ref hng
-                    (by rw [harl_o]; omega) hsz_eq
-                    (fun j hj => by simpa [hnsz0] using hcov3 ht j hj)
-                  have hmv4 : h4.max_vars = h_out.max_vars := rfl
-                  refine wp_loop_inv (ts := [i64])
-                    (fun (zk, ()) mz => ∃ tmk',
-                      tmk'.length = 2 * h4.max_vars.toNat ∧
-                      zk.toNat ≤ un.toNat ∧
-                      RaScanMem0 F hp h0 h_out h4 { vs4 with tarjan_mark := tmk' } R mz)
-                    (fun (zk, ()) _ => un.toNat - zk.toNat) ?_ ?_
-                  · intro _ hLzk
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        refine ⟨vs4.tarjan_mark, ?_, Nat.zero_le _, by simpa using hm4_open⟩
-                        change vs3.tarjan_mark.length = _
-                        rw [htmkl3, hmv4]
-                  rintro _ ⟨zk, ⟨⟩⟩ mz ⟨tmk', htmk'_len, hzk_le, hmz_open⟩ hLzk
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hzk_lt : zk.toNat < un.toNat := by assumption
-                        obtain ⟨hzk_ws1, hshr_tmk, htmk''_len⟩ := ra_nsz0_tmk_step hd4.hb
-                          hd4.len hd4.ustk_ok hd4.un_le hzk_lt htmk'_len
-                        have hun_mv : un.toNat ≤ 2 * h4.max_vars.toNat := hd4.un_le
-                        have hzk1 : (zk + 1).toNat = zk.toNat + 1 := by
-                          have h2 := hmx0; rw [hmv4, hmv_out] at hun_mv
-                          rw [BitVec.toNat_add]
-                          simp [Nat.mod_eq_of_lt (by omega : zk.toNat + 1 < 2 ^ 64)]
-                        have hzk_div : (zk * 4#64).toNat / 4 = zk.toNat := by
-                          have h2 := hmx0; rw [hmv4, hmv_out] at hun_mv
-                          exact bv64_mul4_div4 zk (by omega)
-                        have hzk_ws1' : (zk * 4#64).toNat / 4 < vs4.work_stk1.length := by
-                          rw [hzk_div]; exact hzk_ws1
-                        have htmk_idx' :
-                            ((BitVec.setWidth 64
-                              ((vs4.work_stk1[(zk * 4#64).toNat / 4]'hzk_ws1') >>>
-                              1#32)) * 4#64).toNat / 4 < tmk'.length := by
-                          have hu_eq : vs4.work_stk1[(zk * 4#64).toNat / 4]'hzk_ws1' =
-                              vs4.work_stk1[zk.toNat]?.getD 0#32 := by
-                            rw [getElem_congr_idx _ _ hzk_div, List.getElem?_eq_getElem hzk_ws1,
-                              Option.getD_some]
-                          rw [hu_eq, show ((BitVec.setWidth 64
-                              (vs4.work_stk1[zk.toNat]?.getD 0#32 >>>
-                            1#32)) * 4#64).toNat / 4 =
-                            (BitVec.setWidth 64 (vs4.work_stk1[zk.toNat]?.getD 0#32 >>>
-                              1#32)).toNat by grind]
-                          exact hshr_tmk
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => rw [hzk1]; omega
-                          · ftactic =>
-                              rename_i mz' tmk'' htmk''_h _ hm_z'
-                              have htmk''_len' : tmk''.length = 2 * h4.max_vars.toNat := by
-                                rw [htmk''_h, List.length_set]; exact htmk'_len
-                              have hm_z_sr :
-                                  (Eq (h4.At hp) ⋆ array (t := i32) h0.arena vs4.arena ⋆
-                                    array (t := i32) h0.repr vs4.repr ⋆
-                                    array (t := i8) h0.lit_mark vs4.lit_mark ⋆
-                                    array (t := i8) h0.values vs4.values ⋆
-                                    array (t := i32) h0.work_stk1 vs4.work_stk1 ⋆
-                                    array (t := i32) h0.tarjan_mark tmk'' ⋆
-                                    ArrSet h_out raScanRest { vs4 with tarjan_mark := tmk' } ⋆
-                                    F hp h_out ⋆ R) mz' := by
-                                simpa only [sep_assoc] using hm_z'
-                              rw [ra_scanRest_eq] at hm_z_sr
-                              refine ⟨tmk'', htmk''_len', by rw [hzk1]; omega, ?_⟩
-                              change RaScanMem0 F hp h0 h_out h4 { vs4 with tarjan_mark := tmk'' }
-                                R mz'
-                              unfold RaScanMem0; rw [ra_scanRest_eq]; framecalc using hm_z_sr
-                    · ftactic =>
-                        rename_i m_inc hm_inc_raw
-                        have hm_inc_raw' :
-                            (Eq ((h4.set_inconsistent 1#64).At hp) ⋆
-                              array (t := i32) h0.arena vs4.arena ⋆
-                              array (t := i32) h0.repr vs4.repr ⋆
-                              array (t := i8) h0.lit_mark vs4.lit_mark ⋆
-                              array (t := i8) h0.values vs4.values ⋆
-                              array (t := i32) h0.work_stk1 vs4.work_stk1 ⋆
-                              array (t := i32) h0.tarjan_mark tmk' ⋆
-                              ArrSet h_out raScanRest { vs4 with tarjan_mark := tmk' } ⋆
-                              F hp h_out ⋆ R) m_inc := by
-                          simpa only [sep_assoc] using hm_inc_raw
-                        have hm_inc_open : RaScanMem0 F hp h0 h_out (h4.set_inconsistent 1#64)
-                            { vs4 with tarjan_mark := tmk' } R m_inc := by
-                          unfold RaScanMem0; framecalc using hm_inc_raw'
-                        have hm_inc_closed := ra_close_mem_inc hF ho.fr heq4 hm_inc_open
-                        obtain ⟨_, hfr0_inc, hb_inc, hlen_t, hinv_t, hwat_t, hnol_t, hfl_inc,
-                          hal_inc, hrefs_t⟩ := ra_nsz0_fail_done ho hd4 tmk' htmk'_len hcur_unsat
-                        exact hQ false (h4.set_inconsistent 1#64) { vs4 with tarjan_mark := tmk' }
-                          m_inc hfr0_inc hb_inc hlen_t hinv_t hwat_t hnol_t hfl_inc hal_inc hrefs_t
-                          (fun _ => hf0_unsat) (hd4.gu_eq.trans ho.gu_eq) hm_inc_closed
-              · ftactic => rfl
-          · sym =>
-              fsteps_nogrp
-              ftactic => rfl
+          exact ra_garb_nsz0_wp hF ho heq4 rfl hd4 hp_ref hng hsz_eq harl_o htmkl3 rfl
+            hcov3 hm4_open hQ (hJz m4 rfl)
       · -- Entry of Join 0 (`Js_cnt`: decrement `num_redundant` / `num_irred`)
         have hm_ag_open : RaScanMem0 F hp h0 h_out h_ag vs4 R m_ag := by
           unfold RaScanMem0; framecalc using hm_ag
@@ -750,14 +1049,15 @@ public theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
 
 /-- AST after Loop 3 (`lit_mark` clear): `if (taut || nsz <= 2) ... else if (nsz < sz) ...`. -/
 public abbrev raPostClearAst (J : Cont [i64, i64])
-    (hp ar_ptr ustk_ptr tmk_ptr p un ucap : BitVec 64)
-    (hdr sz : BitVec 32) (np : BitVec 64) (taut : Bool) (nsz : BitVec 32) :
+    (hp ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr p un ucap : BitVec 64)
+    (hdr sz : BitVec 32) (np : BitVec 64) (saved taut : Bool) (nsz : BitVec 32) :
     Expr Val Cont [.bool] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun un' =>
     Expr.jump J (.var un'.fst, .var np, ())) Blocks.nil)
   (fun Js_done =>
     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-      raGarbBodyAst Js_done.fst hp ar_ptr ustk_ptr tmk_ptr p un ucap hdr sz taut nsz) Blocks.nil)
+      raGarbBodyAst Js_done.fst hp ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr
+        p un ucap hdr sz saved taut nsz) Blocks.nil)
     (fun Js_garb =>
       Expr.jnz (.var taut) (Expr.jump Js_garb.fst ()) (
       Expr.let_ (raOp2 (.cmp .ule i32 .bool (by decide)) (.var nsz) (.imm 2)) fun p_4 =>
@@ -799,7 +1099,7 @@ public abbrev raPostClearAst (J : Cont [i64, i64])
 /-- Soundness proof for `raPostClearAst`. -/
 public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap np : BitVec 64} {hdr sz nsz : BitVec 32} {taut : Bool}
+    {hp p un ucap np : BitVec 64} {hdr sz nsz : BitVec 32} {saved taut : Bool}
     {h0 h_out : FullHdr} {vs0 vs_out vs2 vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
     {J : Cont [i64, i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
@@ -810,6 +1110,7 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
     (hp2_get : vs_out.arena[p.toNat + 2]? = some sz)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hbrk : RaLoop2Brk F_cur h_out vs_out vs2 p.toNat sz.toNat taut nsz.toNat)
     (hclr : RaClear3Pure h_out vs_out vs2 vs3 p.toNat nsz.toNat nsz.toNat)
     (hm3 : RaScanMem0 F hp h0 h_out h_out vs3 R m3)
@@ -826,8 +1127,8 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     (hNext : ∀ un' : BitVec 64, ∀ h5 vs5 m5,
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → J (un', np, ()) m5) :
-    wp Γ Q X (raPostClearAst J hp h0.arena h0.work_stk1 h0.tarjan_mark
-      p un ucap hdr sz np taut nsz) m3 := by
+    wp Γ Q X (raPostClearAst J hp h0.arena h0.values h0.flags h0.level h0.scratch_buf
+      h0.cur_vars h0.work_stk1 h0.tarjan_mark p un ucap hdr sz np saved taut nsz) m3 := by
   have hac_out : h_out.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap ho.fr.cfg
   have hac0 : h0.arena_cap.toNat < 2 * dimacsBound := by
     rw [← hac_out]; exact ho.hb.dense.arena_cap_lt
@@ -851,7 +1152,7 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
   refine wp_join0 (fun mg => mg = m3)
     (fun _ mg hmg => by
       subst hmg; rw [Blocks.get_here]
-      exact ra_garb_body hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hbrk hclr hm3 hQ
+      exact ra_garb_body hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hsaved hbrk hclr hm3 hQ
         (fun un' h5 vs5 m5 hd5 hm5 => hJdone (un', ()) m5 ⟨h5, vs5, hd5, hm5⟩))
     (fun _ hJgarb => ?_)
   cases ht : taut
@@ -942,8 +1243,9 @@ public theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
 
 /-- AST for the `chg = true` clause-rewrite body (Loop 2 value/dedup/taut + Loop 3 + post-clear). -/
 public abbrev raRewriteAst (J : Cont [i64, i64])
-    (hp ar_ptr rp_ptr lm_ptr vals_ptr ustk_ptr tmk_ptr p un ucap : BitVec 64)
-    (hdr sz : BitVec 32) (np : BitVec 64) : Expr Val Cont [.bool] :=
+    (hp ar_ptr rp_ptr lm_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr
+      p un ucap : BitVec 64)
+    (hdr sz : BitVec 32) (np : BitVec 64) (saved : Bool) : Expr Val Cont [.bool] :=
   Expr.group (sig := [[i32, .bool, i32]]) (fun _ => Blocks.cons (fun p_1 =>
     Expr.group (sig := [[i32]]) (fun Js_c => Blocks.cons (fun p_2 =>
       Expr.let_ (raOp2 (.cmp .ult i32 .bool (by decide)) (.var p_2.fst) (.var p_1.snd.snd.fst))
@@ -961,8 +1263,8 @@ public abbrev raRewriteAst (J : Cont [i64, i64])
         Expr.store (t := i8) (.var p_z8.fst) (.var p_c7.fst) (
         Expr.let_ (raOp2 (.add i32) (.var p_2.fst) (.imm 1)) fun p_k1 =>
         Expr.jump Js_c.fst (.var p_k1.fst, ())))
-      (raPostClearAst J hp ar_ptr ustk_ptr tmk_ptr p un ucap hdr sz np
-        p_1.snd.fst p_1.snd.snd.fst)) Blocks.nil)
+      (raPostClearAst J hp ar_ptr vals_ptr fl_ptr lvl_ptr orig_ptr cv ustk_ptr tmk_ptr
+        p un ucap hdr sz np saved p_1.snd.fst p_1.snd.snd.fst)) Blocks.nil)
     (fun Js_c => Expr.jump Js_c.fst (.imm 0, ()))) Blocks.nil)
   (fun Js_brk =>
     Expr.group (sig := [[i32, i32]]) (fun Js_lp => Blocks.cons (fun p_1 =>
@@ -1038,7 +1340,7 @@ public abbrev raRewriteAst (J : Cont [i64, i64])
 /-- Soundness proof for `raRewriteAst`. -/
 public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp p un ucap np : BitVec 64} {hdr sz : BitVec 32}
+    {hp p un ucap np : BitVec 64} {hdr sz : BitVec 32} {saved : Bool}
     {h0 h_out : FullHdr} {vs0 vs_out : ArrVals} {R : Mem 64 → Prop} {ml : Mem 64}
     {J : Cont [i64, i64]}
     (hAddBin : Γ.Has "kissat_new_binary_clause_raw" (addBinRawSpecWith substClausesArrs F))
@@ -1050,6 +1352,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
     (hhdr_eq : arenaHdr vs_out.arena p.toNat = hdr)
     (hsz_eq : sz.toNat = arenaClauseSize vs_out.arena p.toNat)
     (hp2_get : vs_out.arena[p.toNat + 2]? = some sz)
+    (hsaved : saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)
     (hml_open : RaScanMem0 F hp h0 h_out h_out vs_out R ml)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       DenseHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
@@ -1065,7 +1368,8 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
       RaDonePure F0 F_cur h0 h_out h5 vs0 vs_out vs5 un'.toNat →
       (SubstMem hp h5 substClausesArrs vs5 ⋆ F hp h5 ⋆ R) m5 → J (un', np, ()) m5) :
     wp Γ Q X (raRewriteAst J hp h0.arena h0.repr h0.lit_mark h0.values
-      h0.work_stk1 h0.tarjan_mark p un ucap hdr sz np) ml := by
+      h0.flags h0.level h0.scratch_buf h0.cur_vars
+      h0.work_stk1 h0.tarjan_mark p un ucap hdr sz np saved) ml := by
   have hcv_out : h_out.cur_vars = h0.cur_vars := ho.fr.cur_vars
   have hmv_out : h_out.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars ho.fr.cfg
   have hac_out : h_out.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap ho.fr.cfg
@@ -1137,7 +1441,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
           have hk3_ge : ¬ k3.toNat < nsz.toNat := by assumption
           have hk3_eq : k3.toNat = nsz.toNat := by have := hc3.k3_le; omega
           rw [hk3_eq] at hc3
-          exact ra_post_clear hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hp2_get hbrk hc3
+          exact ra_post_clear hF hAddBin ho hucap hp_ref hng hhdr_eq hsz_eq hp2_get hsaved hbrk hc3
             hm3 hQ hNext
   · -- Entry of `Js_brk`: Loop 2 (`while (k < sz)`)
     refine wp_loop_inv (ts := [i32, i32])

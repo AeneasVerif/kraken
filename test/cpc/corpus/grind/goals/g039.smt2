@@ -1,0 +1,8 @@
+(set-logic ALL)
+(declare-const a Int)
+(declare-const b Int)
+(assert (exists ((k1 Int)) (= (+ a 1) (* 2 k1))))
+(assert (= a (* 2 b)))
+(assert (not false))
+(check-sat)
+(get-proof)

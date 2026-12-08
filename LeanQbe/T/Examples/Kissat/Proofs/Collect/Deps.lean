@@ -37,30 +37,25 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 
 /-!
 # `Spec.Collect` `XFree` Witnesses, `ArrSet` Helpers & Framed Callee Bridges (`Proofs.Collect.Deps`)
 
-Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`,
-`framecalc.check = true`.
+Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -217,9 +212,8 @@ private theorem arrSet_carve_wrap {hp : BitVec 64} {h : FullHdr} {sup sub : List
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hsub : sub ⊆ sup) (hnd_sup : sup.Nodup) (hnd_sub : sub.Nodup)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sup vs ⋆ R) m) :
-    (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ (ArrSet h (sup.filter (· ∉ sub)) vs ⋆ R)) m := by
-  rw [ArrSet.carve sub hsub hnd_sup hnd_sub] at hm
-  framecalc using hm
+    (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ (ArrSet h (sup.filter (· ∉ sub)) vs ⋆ R)) m :=
+  ArrSet.carve_mem hsub hnd_sup hnd_sub hp h vs hm
 
 private theorem arrSet_merge_wrap {hp : BitVec 64} {h h' : FullHdr} {sup sub : List ArrayFieldTag}
     {vs vs' vsM : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -229,14 +223,8 @@ private theorem arrSet_merge_wrap {hp : BitVec 64} {h h' : FullHdr} {sup sub : L
     (hm' : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
       (ArrSet h (sup.filter (· ∉ sub)) vs ⋆ R)) m') :
     (Eq (h'.At hp) ⋆ ArrSet h' sup vsM ⋆ R) m' := by
-  have hL : ArrSet h' sub vs' = ArrSet h' sub vsM :=
-    ArrSet.congr_vals fun a ha => hIn a ha
-  have hR : ArrSet h (sup.filter (· ∉ sub)) vs = ArrSet h' (sup.filter (· ∉ sub)) vsM := by
-    rw [ArrSet.congr_hdr hc]
-    exact ArrSet.congr_vals fun a ha =>
-      hOut a (by simpa only [List.mem_filter, decide_eq_true_eq] using (List.mem_filter.mp ha).2)
-  rw [ArrSet.carve sub hsub hnd_sup hnd_sub, ← hL, ← hR]
-  framecalc using hm'
+  rw [ArrSet.congr_vals hIn] at hm'
+  exact ArrSet.merge_eq_mem hsub hnd_sup hnd_sub hp hc (fun a ha => (hOut a ha).symm) hm'
 
 /-! ## 4. Framed `Watch` Callee Specs for `col-a` (`collectFlushArrs`, `collectRewatchArrs`) -/
 
@@ -457,8 +445,8 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         vs.trail_pos ⋆
         (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R)) m := by
       simp only [AssignMem, collectAssignArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-        ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm_carve ⊢
-      framecalc using hm_carve
+        ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm_carve ⊢
+      exact sep_cast hm_carve (by ac_rfl)
     refine hAssign (hp, lit, rsn, alvl, ()) m Q X
       ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
         ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R, hok, ?_⟩
@@ -505,10 +493,19 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           vs.trail_pos ⋆ AssignDeactExtraMem h vs.q_prev vs.q_next vs.q_stamp vs.heap vs.pos
           vs.score ⋆ (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignLvl0Arrs)) vs ⋆
           R)) m := by
-        simp only [AssignMem, AssignDeactExtraMem, collectAssignLvl0Arrs, collectAssignArrs,
-          List.cons_append, List.nil_append, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-          ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm_carve ⊢
-        framecalc using hm_carve
+        have h_sub : ArrSet h collectAssignLvl0Arrs vs =
+            array (t := i8) h.values vs.values ⋆ array (t := i8) h.phases vs.phases ⋆
+            array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
+            array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
+            array (t := i32) h.trail_pos vs.trail_pos ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
+            array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
+            array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
+            array64 h.score vs.score := by
+          simp only [collectAssignLvl0Arrs, collectAssignArrs, List.cons_append, List.nil_append,
+            ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+        rw [h_sub] at hm_carve
+        unfold AssignMem AssignDeactExtraMem
+        exact sep_cast hm_carve (by ac_rfl)
       simp only [hnoop, ↓reduceIte, halvl0] at hQ
       refine hAssign (hp, lit, rsn, alvl, ()) m Q X
         ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
@@ -554,10 +551,18 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         by_cases h0 : (lit &&& 1#32) = 0#32 <;> simp [h0]
       have htp_eq : BitVec.setWidth 32 h.trail_end = BitVec.ofNat 32 h.trail_end.toNat :=
         rfl
-      have hunw : ∀ a ∉ collectAssignLvl0Arrs, vsTgt a = vs a := by
-        intro a ha
-        simp only [collectAssignLvl0Arrs, collectAssignArrs] at ha
-        cases a <;> first | rfl | exact absurd (by decide) ha
+      have hunw : ∀ a ∉ collectAssignLvl0Arrs, vsTgt a = vs a := fun a ha =>
+        (ArrVals.get_set_of_not_mem (a := .pos) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .heap) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .q_next) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .q_prev) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .trail) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .reason) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .level) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .flags) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .phases) (by decide) ha).trans <|
+        (ArrVals.get_set_of_not_mem (a := .values) (by decide) ha)
       refine arrSet_merge_wrap (vs' := vsSub) (vsM := vsTgt) hc
         collectAssignLvl0Arrs_sub_sweepClause collectSweepClauseArrs_nodup
           collectAssignLvl0Arrs_nodup
@@ -581,19 +586,29 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           · rfl
           · rfl)
         (fun a ha => (hunw a ha).symm) ?_
+      have h_sub' : ArrSet h' collectAssignLvl0Arrs vsSub =
+          array (t := i8) h'.values vsSub.values ⋆ array (t := i8) h'.phases vsSub.phases ⋆
+          array (t := i32) h'.flags vsSub.flags ⋆ array (t := i32) h'.level vsSub.level ⋆
+          array (t := i32) h'.reason vsSub.reason ⋆ array (t := i32) h'.trail vsSub.trail ⋆
+          array (t := i32) h'.trail_pos vsSub.trail_pos ⋆ array (t := i32) h'.q_prev vsSub.q_prev ⋆
+          array (t := i32) h'.q_next vsSub.q_next ⋆ array (t := i32) h'.q_stamp vsSub.q_stamp ⋆
+          array (t := i32) h'.heap vsSub.heap ⋆ array (t := i32) h'.pos vsSub.pos ⋆
+          array64 h'.score vsSub.score := by
+        simp only [collectAssignLvl0Arrs, collectAssignArrs, List.cons_append, List.nil_append,
+          ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+      rw [h_sub']
       dsimp only [assignPostLvl0Mem, AssignMem, AssignDeactExtraMem] at hm'
-      simp only [collectAssignLvl0Arrs, collectAssignArrs, List.cons_append, List.nil_append,
-        ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-        ArrVals.get, ArrVals.set, vsSub]
-      framecalc using hm'
+      dsimp only [h', vsSub, ArrVals.set]
+      erw [hph_eq]
+      exact sep_cast hm' (by ac_rfl)
     · have hm_carve := arrSet_carve_wrap collectAssignArrs_sub_sweepClause
         collectSweepClauseArrs_nodup collectAssignArrs_nodup hm
       have hm_assign : (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail
           vs.trail_pos ⋆
           (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R)) m := by
         simp only [AssignMem, collectAssignArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-          ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm_carve ⊢
-        framecalc using hm_carve
+          ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm_carve ⊢
+        exact sep_cast hm_carve (by ac_rfl)
       simp only [hnoop, ↓reduceIte, halvl0] at hQ
       refine hAssign (hp, lit, rsn, alvl, ()) m Q X
         ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
@@ -651,9 +666,17 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           · rfl
           · dsimp only [vsSub, vsTgt]; simp only [htp_eq]; rfl)
         (fun a ha => (hunw a ha).symm) ?_
-      simp only [collectAssignArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-        ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vsSub]
-      framecalc using hm'
+      have h_sub' : ArrSet h' collectAssignArrs vsSub =
+          array (t := i8) h'.values vsSub.values ⋆ array (t := i8) h'.phases vsSub.phases ⋆
+          array (t := i32) h'.flags vsSub.flags ⋆ array (t := i32) h'.level vsSub.level ⋆
+          array (t := i32) h'.reason vsSub.reason ⋆ array (t := i32) h'.trail vsSub.trail ⋆
+          array (t := i32) h'.trail_pos vsSub.trail_pos := by
+        simp only [collectAssignArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+      rw [h_sub']
+      simp only [halvl0, ↓reduceIte] at hm'
+      dsimp only [h', vsSub, ArrVals.set]
+      erw [hph_eq]
+      exact sep_cast hm' (by ac_rfl)
 
 /-- Framed `collectSweepClauseArrs` contract for `kissat_backtrack(h, target_lvl)`. -/
 @[expose] public def backtrackSweepSpec : Spec [i64, i64] [] :=
@@ -688,9 +711,18 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
   have hm_bt : (BacktrackMem hp h vs.values vs.phases_target vs.phases_best vs.flags vs.level
       vs.reason vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score ⋆
       (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectBacktrackArrs)) vs ⋆ R)) m := by
-    simp only [BacktrackMem, collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm_carve ⊢
-    framecalc using hm_carve
+    have h_sub : ArrSet h collectBacktrackArrs vs =
+        array (t := i8) h.values vs.values ⋆ array (t := i8) h.phases_target vs.phases_target ⋆
+        array (t := i8) h.phases_best vs.phases_best ⋆ array (t := i32) h.flags vs.flags ⋆
+        array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
+        array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
+        array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
+        array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
+        array64 h.score vs.score := by
+      simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    rw [h_sub] at hm_carve
+    unfold BacktrackMem
+    exact sep_cast hm_carve (by ac_rfl)
   refine hBt (hp, target_lvl, ()) m Q X
     ⟨h, vs.values, vs.phases_target, vs.phases_best, vs.flags, vs.level, vs.reason,
       vs.trail, vs.trail_pos, vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score,
@@ -710,16 +742,31 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
       pbst').set .level lvl').set .reason rsns').set .trail trl').set .trail_pos
       tpos').set .heap hp').set .pos ps'
     have hc : h.CfgEq h' := rfl
-    have hunw : ∀ a ∉ collectBacktrackArrs, vs' a = vs a := by
-      intro a ha
-      cases a <;> first | rfl | exact absurd (by decide) ha
+    have hunw : ∀ a ∉ collectBacktrackArrs, vs' a = vs a := fun a ha =>
+      (ArrVals.get_set_of_not_mem (a := .pos) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .heap) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .reason) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .level) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .phases_best) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .phases_target) (by decide) ha).trans <|
+      (ArrVals.get_set_of_not_mem (a := .values) (by decide) ha)
     refine arrSet_merge_wrap hc collectBacktrackArrs_sub_sweepClause collectSweepClauseArrs_nodup
       collectBacktrackArrs_nodup (fun _ _ => rfl) (fun a ha => (hunw a ha).symm) ?_
+    have h_sub' : ArrSet h' collectBacktrackArrs vs' =
+        array (t := i8) h'.values vs'.values ⋆ array (t := i8) h'.phases_target vs'.phases_target ⋆
+        array (t := i8) h'.phases_best vs'.phases_best ⋆ array (t := i32) h'.flags vs'.flags ⋆
+        array (t := i32) h'.level vs'.level ⋆ array (t := i32) h'.reason vs'.reason ⋆
+        array (t := i32) h'.trail vs'.trail ⋆ array (t := i32) h'.trail_pos vs'.trail_pos ⋆
+        array (t := i32) h'.q_stamp vs'.q_stamp ⋆ array (t := i32) h'.frame_trail vs'.frame_trail ⋆
+        array (t := i32) h'.heap vs'.heap ⋆ array (t := i32) h'.pos vs'.pos ⋆
+        array64 h'.score vs'.score := by
+      simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    rw [h_sub']
     dsimp only [BacktrackMem] at hm'
-    simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
-    framecalc using hm'
+    dsimp only [vs', ArrVals.set]
+    exact sep_cast hm' (by ac_rfl)
 
 /-- Framed `collectSweepClauseArrs` contract for `kissat_push_watch(h, lit, w0, w1, cnt)`. -/
 @[expose] public def pushWatchSweepSpec : Spec [i64, i32, i32, i32, i32] [.bool] :=
@@ -852,10 +899,10 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
   have hm1 := arrSet_carve_wrap (sub := [.arena]) (by decide) sparseCollectArrs_nodup
     (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get] at hm1
+    ArrVals.get, sep_emp] at hm1
   exact hNext (hp, cref, ()) m Q X
     ⟨h, vs.arena, ArrSet h (sparseCollectArrs.filter (· ∉ [.arena])) vs ⋆ R, hok,
-      by framecalc using hm1, hQ⟩
+      sep_cast hm1 (by ac_rfl), hQ⟩
 
 /-- Framed `sparseCollectArrs` contract for `kissat_flush_binary_watches_range(h, keep)`. -/
 @[expose] public def flushBinRangeSparseSpec : Spec [i64, i64] [] :=
@@ -872,9 +919,10 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
           (Arena.arenaWatchLargePairs vs.watch_stk
             (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
-      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
+      ∀ (fl' wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
-        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        let vs' :=
+          (((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
         WatchHdrBounds h' →
         ArrLensOk h' sparseCollectArrs vs' →
         WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
@@ -900,213 +948,26 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
       hb, col_arrLensOk_mono collectFlushArrs_sub_sparse hlen, hdm, hwat, hok0,
       arrSet_carve_wrap collectFlushArrs_sub_sparse sparseCollectArrs_nodup
         collectFlushArrs_nodup hm,
-      fun wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hok' hm' => ?_⟩
+      fun fl' wvec' wstk' wsort' wlen' wu' nb' m' hb' hlen' hlay' hmode' hlt' hok' hm' => ?_⟩
   let h' := collectFlushHdr h wlen' wu' nb'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectFlushArrs,
-      (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') a = vs a := by
+      ((((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') a =
+        vs a := by
     intro a ha
-    exact arrVals_set3_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
-      (fun h => ha (h ▸ by decide))
-  have har_eq : (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort').arena =
+    exact arrVals_set4_ne (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
+      (fun h => ha (h ▸ by decide)) (fun h => ha (h ▸ by decide))
+  have har_eq :
+      ((((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort').arena =
       vs.arena := rfl
   have hal_eq : (collectFlushHdr h wlen' wu' nb').arena_len = h.arena_len := by cases h; rfl
   have hcv_eq : (collectFlushHdr h wlen' wu' nb').cur_vars = h.cur_vars := by cases h; rfl
   have hoom_eq : (collectFlushHdr h wlen' wu' nb').oom = h.oom := by cases h; rfl
-  refine hQ wvec' wstk' wsort' wlen' wu' nb' m' hb' (arrLensOk_upd_sub hc hlen' hlen hunw)
+  refine hQ fl' wvec' wstk' wsort' wlen' wu' nb' m' hb' (arrLensOk_upd_sub hc hlen' hlen hunw)
     hlay' (by simpa [har_eq, hal_eq] using hmode') (by simpa [har_eq] using hlt')
     (by simpa [har_eq, hal_eq, hcv_eq, hoom_eq] using hok') ?_
   exact arrSet_merge_wrap hc collectFlushArrs_sub_sparse sparseCollectArrs_nodup
     collectFlushArrs_nodup (fun _ _ => rfl) (fun a ha => (hunw a ha).symm) hm'
-
-/-- Framed `sparseCollectArrs` contract for
-`kissat_sparse_sweep_clause(h, src, dst, old_sz, at_root)`. -/
-@[expose] public def sweepClauseSparseSpec : Spec [i64, i64, i64, i32, .bool] [i64] :=
-  fun (hp, src, dst, old_sz, _at_root, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
-      (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧
-      ArrLensOk h sparseCollectArrs vs ∧
-      dst.toNat ≤ src.toNat ∧
-      3 ≤ old_sz.toNat ∧
-      src.toNat + 3 + old_sz.toNat ≤ h.arena_len.toNat ∧
-      h.dense_mode = 0#64 ∧
-      (∀ j < old_sz.toNat,
-        (vs.arena[src.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
-      SweepClauseCoreInv F0 F_cur dst.toNat h vs ∧
-      (cnfOfClauses F_cur).EntailsClause
-        (cnfClause (((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
-      ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        CollectSweepHdrFrame h h' →
-        DenseHdrBounds h' →
-        ArrLensOk h' sparseCollectArrs vs' →
-        (∀ a, a ∉ sparseCollectArrs → vs' a = vs a) →
-        (∀ i, i < dst.toNat + 3 ∨ dst.toNat + 3 + old_sz.toNat ≤ i →
-          vs'.arena[i]? = vs.arena[i]?) →
-        SweepClauseCoreInv F0 F_cur dst.toNat h' vs' →
-        h'.cur_level.toNat ≤ h.cur_level.toNat →
-        (0 < h'.cur_level.toNat →
-          h'.cur_level = h.cur_level ∧ vs'.values = vs.values ∧ vs'.level = vs.level ∧
-          vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
-          vs'.frame_trail = vs.frame_trail ∧ h'.trail_end = h.trail_end ∧
-          h'.unflushed = h.unflushed ∧ r ≠ 1#64 ∧ r ≠ 0xFFFFFFFE#64 ∧ r ≠ 0xFFFFFFFD#64 ∧
-          (r = 0xFFFFFFFF#64 →
-            (vs'.reason = vs.reason ∧
-              ((vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∨
-                ∃ j < old_sz.toNat,
-                  let lit := vs.arena[src.toNat + 3 + j]?.getD 0#32
-                  lit.toNat / 2 < h.cur_vars.toNat ∧
-                  (vs.level[lit.toNat / 2]?.getD 0#32).toNat = 0 ∧
-                  vs.values[lit.toNat]?.getD 0#8 = 1#8)) ∨
-            (let l0 := vs'.arena[dst.toNat + 3]?.getD 0#32
-             let l1 := vs'.arena[dst.toNat + 4]?.getD 0#32
-             let lits0 := ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat
-             l0.toNat < 2 * h.cur_vars.toNat ∧ l1.toNat < 2 * h.cur_vars.toNat ∧
-             List.Sublist [l0.toNat, l1.toNat] lits0 ∧
-             l0.toNat ∈ lits0 ∧ l1.toNat ∈ lits0 ∧
-             (∀ l ∈ lits0, l = l0.toNat ∨ l = l1.toNat ∨
-               (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
-                 vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
-             (cnfOfClauses F_cur).EntailsClause (cnfClause [l0.toNat, l1.toNat]) ∧
-             vs'.reason =
-               (if (vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 then vs.reason
-                else if l0.toNat / 2 < h.cur_vars.toNat ∧
-                    (vs.reason[l0.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
-                  vs.reason.set (l0.toNat / 2) ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-                else if l1.toNat / 2 < h.cur_vars.toNat ∧
-                    (vs.reason[l1.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
-                  vs.reason.set (l1.toNat / 2) ((l0 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-                else vs.reason)))) →
-        (h.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
-        (r = 0xFFFFFFFE#64 ∨ r = 0xFFFFFFFD#64 ∨ r = 1#64 ∨ r = 0xFFFFFFFF#64 ∨
-          (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat)) →
-        (r = 0xFFFFFFFE#64 → h'.cur_level = 0#64 ∧ F0.Unsat) →
-        (r = 0xFFFFFFFD#64 → h'.cur_level = 0#64 ∧ h'.oom = 1#64) →
-        (r ≠ 0xFFFFFFFD#64 → h'.oom = h.oom) →
-        (r = 1#64 →
-          h'.cur_level = 0#64 ∧
-          (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
-        (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
-          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
-        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
-          vs'.values[l]?.getD 0#8 = 1#8 ∧
-          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
-        (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat →
-          h' = h ∧ (∀ a, a ≠ .arena → vs' a = vs a) ∧
-          (∀ j < r.toNat,
-            (vs'.arena[dst.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
-          List.Sublist (((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat)
-            (((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat) ∧
-          (∀ l ∈ ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat,
-            l ∈ ((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat ∨
-            (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
-              vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
-          (cnfOfClauses F_cur).EntailsClause
-            (cnfClause (((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat))) →
-        (∀ l < 2 * h'.cur_vars.toNat,
-          Arena.arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
-            (watchSize vs'.watch_vec l) =
-          Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
-            (watchSize vs.watch_vec l)) →
-        (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
-        Q (r, ()) m'
-
-public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
-    (hSweep : Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec) :
-    Γ.Has "kissat_sparse_sweep_clause" sweepClauseSparseSpec := by
-  rintro ⟨hp, src, dst, old_sz, at_root, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hlen, hds, hsz, hfit, hdm, hlits, hinv, hent, hm, hQ⟩
-  refine hSweep (hp, src, dst, old_sz, at_root, ()) m Q X
-    ⟨h, F0, F_cur, vs, ArrSet h (sparseCollectArrs.filter (· ∉ collectSweepClauseArrs)) vs ⋆ R,
-      hb, col_arrLensOk_mono collectSweepClauseArrs_sub_sparse hlen, hds, hsz, hfit, hdm, hlits,
-      hinv, hent,
-      arrSet_carve_wrap collectSweepClauseArrs_sub_sparse sparseCollectArrs_nodup
-        collectSweepClauseArrs_nodup hm,
-      fun r h' vs' m' hfr hb' hlen' hunw hout hc' hclle hpos hte0 hrc h2 hd hnd h1 hvm h1v hsub hwlp
-        hm' => ?_⟩
-  let vsM := colMergeArrVals collectSweepClauseArrs vs' vs
-  have hc : h.CfgEq h' := hfr.cfg
-  have hlen_full := col_arrLensOk_merge hc hlen' hlen
-  have hmem_eq : ∀ a ∈ collectSweepClauseArrs, vsM a = vs' a := fun _ ha => colMergeArrVals_mem ha
-  have hunwM : ∀ a, a ∉ sparseCollectArrs → vsM a = vs a := fun a ha => by
-    by_cases hc2 : a ∈ collectSweepClauseArrs
-    · exact absurd (collectSweepClauseArrs_sub_sparse hc2) ha
-    · exact colMergeArrVals_not_mem hc2
-  have har_eq : vsM.arena = vs'.arena := colMergeArrVals_mem (a := .arena) (by decide)
-  have hva : vsM.values = vs'.values := colMergeArrVals_mem (a := .values) (by decide)
-  have hlv : vsM.level = vs'.level := colMergeArrVals_mem (a := .level) (by decide)
-  have hrs : vsM.reason = vs'.reason := colMergeArrVals_mem (a := .reason) (by decide)
-  have htl : vsM.trail = vs'.trail := colMergeArrVals_mem (a := .trail) (by decide)
-  have htp : vsM.trail_pos = vs'.trail_pos := colMergeArrVals_mem (a := .trail_pos) (by decide)
-  have hft : vsM.frame_trail = vs'.frame_trail :=
-    colMergeArrVals_mem (a := .frame_trail) (by decide)
-  have hwv_eq : vsM.watch_vec = vs'.watch_vec := colMergeArrVals_mem (a := .watch_vec) (by decide)
-  have hws_eq : vsM.watch_stk = vs'.watch_stk := colMergeArrVals_mem (a := .watch_stk) (by decide)
-  have hti : Spec.Backtrack.BacktrackTrailInv h' vsM.values vsM.level vsM.trail vsM.trail_pos
-      vsM.frame_trail := by
-    rw [hva, hlv, htl, htp, hft]; exact hc'.trail_inv
-  have hcM : SweepClauseCoreInv F0 F_cur dst.toNat h' vsM :=
-    { ext_sound := hc'.ext_sound
-      inconsistent_sound := hc'.inconsistent_sound
-      trail_inv := hti
-      cur_level_le := hc'.cur_level_le
-      dec_earliest := by simpa only [hlv, hrs, htl] using hc'.dec_earliest
-      levels_inhabited := by simpa only [hlv, htl] using hc'.levels_inhabited
-      vals_level0_sound := by simpa only [hva, hlv] using hc'.vals_level0_sound
-      vals_level0_rsn_none := by simpa only [hva, hlv, hrs] using hc'.vals_level0_rsn_none
-      arena := by simpa only [har_eq] using hc'.arena
-      srch_ok := by simpa only [har_eq] using hc'.srch_ok
-      watch_layout := by simpa only [hwv_eq, hws_eq] using hc'.watch_layout
-      watch_slices := by simpa only [har_eq, hwv_eq, hws_eq] using hc'.watch_slices }
-  have hposM : 0 < h'.cur_level.toNat →
-      h'.cur_level = h.cur_level ∧ vsM.values = vs.values ∧ vsM.level = vs.level ∧
-      vsM.trail = vs.trail ∧ vsM.trail_pos = vs.trail_pos ∧
-      vsM.frame_trail = vs.frame_trail ∧ h'.trail_end = h.trail_end ∧
-      h'.unflushed = h.unflushed ∧ r ≠ 1#64 ∧ r ≠ 0xFFFFFFFE#64 ∧ r ≠ 0xFFFFFFFD#64 ∧
-      (r = 0xFFFFFFFF#64 →
-        (vsM.reason = vs.reason ∧
-          ((vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∨
-            ∃ j < old_sz.toNat,
-              let lit := vs.arena[src.toNat + 3 + j]?.getD 0#32
-              lit.toNat / 2 < h.cur_vars.toNat ∧
-              (vs.level[lit.toNat / 2]?.getD 0#32).toNat = 0 ∧
-              vs.values[lit.toNat]?.getD 0#8 = 1#8)) ∨
-        (let l0 := vsM.arena[dst.toNat + 3]?.getD 0#32
-         let l1 := vsM.arena[dst.toNat + 4]?.getD 0#32
-         let lits0 := ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat
-         l0.toNat < 2 * h.cur_vars.toNat ∧ l1.toNat < 2 * h.cur_vars.toNat ∧
-         List.Sublist [l0.toNat, l1.toNat] lits0 ∧
-         l0.toNat ∈ lits0 ∧ l1.toNat ∈ lits0 ∧
-         (∀ l ∈ lits0, l = l0.toNat ∨ l = l1.toNat ∨
-           (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
-             vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
-         (cnfOfClauses F_cur).EntailsClause (cnfClause [l0.toNat, l1.toNat]) ∧
-         vsM.reason =
-           (if (vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 then vs.reason
-            else if l0.toNat / 2 < h.cur_vars.toNat ∧
-                (vs.reason[l0.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
-              vs.reason.set (l0.toNat / 2) ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-            else if l1.toNat / 2 < h.cur_vars.toNat ∧
-                (vs.reason[l1.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
-              vs.reason.set (l1.toNat / 2) ((l0 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-            else vs.reason))) := by
-    intro hpl
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hpos hpl
-    exact ⟨a1, hva.trans a2, hlv.trans a3, htl.trans a4, htp.trans a5, hft.trans a6, a7, a8, a9,
-      a10, a11, fun hr => by simpa only [hrs, har_eq] using a12 hr⟩
-  refine hQ r h' vsM m' hfr hb' hlen_full hunwM
-    (fun i hi => by rw [har_eq]; exact hout i hi) hcM hclle hposM hte0 hrc h2 hd hnd h1
-    (by simpa only [hva] using hvm) (by simpa only [hva] using h1v)
-    (fun h3 => let ⟨h1a, h1b, h1c⟩ := hsub h3; ⟨h1a, fun a ha => by
-      by_cases hm : a ∈ collectSweepClauseArrs
-      · exact (colMergeArrVals_mem hm).trans (h1b a ha)
-      · exact colMergeArrVals_not_mem hm,
-      by simpa only [har_eq] using h1c⟩)
-    (by simpa only [hwv_eq, hws_eq] using hwlp) ?_
-  exact arrSet_merge_wrap hc collectSweepClauseArrs_sub_sparse sparseCollectArrs_nodup
-    collectSweepClauseArrs_nodup (fun a ha => (hmem_eq a ha).symm)
-    (fun a ha => (colMergeArrVals_not_mem ha).symm) hm'
 
 /-- Framed `sparseCollectArrs` contract for `kissat_move_redundant_clauses_to_end`. -/
 @[expose] public def moveEndSparseSpec : Spec [i64, i64, i64] [] :=
@@ -1128,11 +989,11 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
   have hm1 := arrSet_carve_wrap collectMoveEndArrs_sub_sparse sparseCollectArrs_nodup
     collectMoveEndArrs_nodup hm
   simp only [collectMoveEndArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get] at hm1
+    ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm1
   refine hMove (hp, first_red, dst, ()) m Q X
     ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0,
       ArrSet h (sparseCollectArrs.filter (· ∉ collectMoveEndArrs)) vs ⋆ R, hpre,
-      by framecalc using hm1, fun ar' scr' rsns' fred' rwOut m' hpost hm' => ?_⟩
+      sep_cast hm1 (by ac_rfl), fun ar' scr' rsns' fred' rwOut m' hpost hm' => ?_⟩
   let h' := h.set_first_reducible fred'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectMoveEndArrs,
@@ -1149,8 +1010,8 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
     (fun a ha => (hunw a ha).symm) ?_
   rw [ArrSet.congr_hdr hc.symm]
   simp only [collectMoveEndArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
-  framecalc using hm'
+    ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, sep_emp]
+  exact sep_cast hm' (by ac_rfl)
 
 /-- Framed `sparseCollectArrs` contract for `kissat_rewatch_clauses_range(h, start, dst)`. -/
 @[expose] public def rewatchRangeSparseSpec : Spec [i64, i64, i64] [.bool] :=

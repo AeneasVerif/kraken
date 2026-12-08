@@ -101,6 +101,8 @@ inductive BitsIdiom (V : Ty → Type) : Nat → Type
   | addcChain {n : Nat} (s1Key : FKey (.bits n)) (c1Key : FKey .bool)
       (cout : Arg V .bool) (coutKey : FKey .bool) : BitsIdiom V n
   | ofBoolVal {n : Nat} (hpos : 0 < n) (c : Arg V .bool) (ck : FKey .bool) : BitsIdiom V n
+  | selectConst {n : Nat} (cond : Arg V .bool) (condKey : FKey .bool)
+      (tVal fVal : BitVec n) : BitsIdiom V n
   | addOfBool {n : Nat} (hpos : 0 < n) (a : Arg V (.bits n)) (ak : FKey (.bits n))
       (c : Arg V .bool) (ck : FKey .bool) : BitsIdiom V n
   | subOfBool {n : Nat} (hpos : 0 < n) (a : Arg V (.bits n)) (ak : FKey (.bits n))
@@ -852,6 +854,68 @@ def simpProvBoolOr? {V : Ty → Type} (a b : Arg (FVal V) .bool) :
       if b.fkey == c1Key then some ⟨cout, coutKey, .none, none, .none⟩ else none
     | _ => none
 
+/-- Extract `(cond, condKey, tVal, fVal)` from `selectConst` or `ofBoolVal` (`1#n` / `0#n`). -/
+def asSelectConst? {V : Ty → Type} {n : Nat} : BitsIdiom V n →
+    Option (Arg V .bool × FKey .bool × BitVec n × BitVec n)
+  | .selectConst cond condKey k1 k2 => some (cond, condKey, k1, k2)
+  | .ofBoolVal _ cond condKey => some (cond, condKey, 1#n, 0#n)
+  | _ => none
+
+/-- Simplify `cmp o (select c k1 k2) k3` when it collapses to a constant bool or `c`. -/
+def simpProvSelectCmpOne? {V : Ty → Type} (o : CmpOp) {n : Nat}
+    (a : Arg (FVal V) (.bits n)) (k3 : BitVec n) : Option (FVal V .bool) :=
+  match asSelectConst? a.fidiom with
+  | some (cond, condKey, k1, k2) =>
+    let bt := o.evalBits k1 k3
+    let bf := o.evalBits k2 k3
+    if bt == bf then some (fimm bt)
+    else if bt then some ⟨cond, condKey, .none, none, .none⟩
+    else none
+  | none => none
+
+/-- Simplify `cmp o (select c k1 k2) k3` (and symmetric `cmp o k3 (select c k1 k2)`) when the
+comparison evaluates to a constant bool or `c`. -/
+def simpProvSelectCmp? {V : Ty → Type} (o : CmpOp) (n : Nat)
+    (a b : Arg (FVal V) (.bits n)) : Option (FVal V .bool) :=
+  match b.fout.imm? with
+  | some k3 => simpProvSelectCmpOne? o a k3
+  | none =>
+    match a.fout.imm? with
+    | some k3 => simpProvSelectCmpOne? o.swap b k3
+    | none => none
+
+/-- Match `cmp o (select c k1 k2) k3` evaluating to `!c`. -/
+def selectConstNegOne? {V : Ty → Type} (o : CmpOp) {n : Nat}
+    (a : Arg (FVal V) (.bits n)) (k3 : BitVec n) : Option (Arg V .bool × FKey .bool) :=
+  match asSelectConst? a.fidiom with
+  | some (cond, condKey, k1, k2) =>
+    if !o.evalBits k1 k3 && o.evalBits k2 k3 then some (cond, condKey) else none
+  | none => none
+
+/-- Match `cmp o (select c k1 k2) k3` (or symmetric `cmp o k3 (select c k1 k2)`) evaluating to
+`!c`. -/
+def selectConstNeg? {V : Ty → Type} (o : CmpOp) (n : Nat)
+    (a b : Arg (FVal V) (.bits n)) : Option (Arg V .bool × FKey .bool) :=
+  match b.fout.imm? with
+  | some k3 => selectConstNegOne? o a k3
+  | none =>
+    match a.fout.imm? with
+    | some k3 => selectConstNegOne? o.swap b k3
+    | none => none
+
+/-- Idiom provenance for kept `select (.bits n) c a b`. -/
+def selectBitsIdiom {V : Ty → Type} (n : Nat)
+    (c : Arg (FVal V) .bool) (a b : Arg (FVal V) (.bits n)) : BitsIdiom V n :=
+  if hpos : 0 < n then
+    if a.fout.imm? == some 1#n && b.fout.imm? == some 0#n then
+      .ofBoolVal hpos c.fout c.fkey
+    else match a.fout.imm?, b.fout.imm? with
+      | some k1, some k2 => .selectConst c.fout c.fkey k1 k2
+      | _, _ => .none
+  else match a.fout.imm?, b.fout.imm? with
+    | some k1, some k2 => .selectConst c.fout c.fkey k1 k2
+    | _, _ => .none
+
 def Op.simpProv? {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) :
     Option (Tup (FVal V) rs) :=
   let ⟨code, args⟩ := op
@@ -880,7 +944,10 @@ def Op.simpProv? {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) :
     | none => none
   | .cmp o (.bits n) m h, (a, b, ()) =>
     match m, h with
-    | .bool, rfl => (simpProvCarryCmp? o n a b).map (·, ())
+    | .bool, rfl =>
+      match simpProvCarryCmp? o n a b with
+      | some fv => some (fv, ())
+      | none => (simpProvSelectCmp? o n a b).map (·, ())
   | .or .bool, (a, b, ()) =>
     (simpProvBoolOr? a b).map (·, ())
   | _, _ => none
@@ -1179,13 +1246,18 @@ def Op.foldRewrite {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Op V
   let ⟨code, args⟩ := op
   match code, args with
   | .cmp o (.bits n) m h, (a, b, ()) =>
-    let nc := narrowCmp o n a b
-    match nc.rhs.imm? with
-    | some c =>
-      let (o', c') := normBitsCmpImm nc.op nc.w c
-      op2 (.cmp o' (.bits nc.w) m h) nc.lhs (.imm c')
-    | none =>
-      op2 (.cmp nc.op (.bits nc.w) m h) nc.lhs nc.rhs
+    match m, h with
+    | .bool, rfl =>
+      match selectConstNeg? o n a b with
+      | some (cond, _) => op1 (.not .bool) cond
+      | none =>
+        let nc := narrowCmp o n a b
+        match nc.rhs.imm? with
+        | some c =>
+          let (o', c') := normBitsCmpImm nc.op nc.w c
+          op2 (.cmp o' (.bits nc.w) .bool rfl) nc.lhs (.imm c')
+        | none =>
+          op2 (.cmp nc.op (.bits nc.w) .bool rfl) nc.lhs nc.rhs
   | .cmp o t m h, (a, b, ()) =>
     if !t.hasFloat && a.fout.imm?.isSome && b.fout.imm?.isNone then
       op2 (.cmp o.swap t m h) b.fout a.fout
@@ -1245,11 +1317,7 @@ def Op.foldWrap {V : Ty → Type} {ts : List Ty} (op : Op (FVal V) ts) (next : N
       (⟨.var r, .var next, .none, some ⟨.not_, c.fout, c.fkey⟩, .none⟩, ())
     else freshFVals [.bool] (r, ()) next
   | .select (.bits n), (c, a, b, ()), (r, ()) =>
-    if hpos : 0 < n then
-      if a.fout.imm? == some 1#n && b.fout.imm? == some 0#n then
-        (⟨.var r, .var next, .none, none, .ofBoolVal hpos c.fout c.fkey⟩, ())
-      else freshFVals [.bits n] (r, ()) next
-    else freshFVals [.bits n] (r, ()) next
+    (⟨.var r, .var next, .none, none, selectBitsIdiom n c a b⟩, ())
   | .ofBool n, (c, ()), (r, ()) =>
     if hpos : 0 < n then
       (⟨.var r, .var next, .none, none, .ofBoolVal hpos c.fout c.fkey⟩, ())
@@ -1268,7 +1336,11 @@ def Op.foldWrap {V : Ty → Type} {ts : List Ty} (op : Op (FVal V) ts) (next : N
     (⟨.var r, .var next, .none, none, subBitsIdiom n a b⟩, ())
   | .cmp o (.bits n) m h, (a, b, ()), (r, ()) =>
     match m, h with
-    | .bool, rfl => (⟨.var r, .var next, .none, none, cmpBitsBoolIdiom o n a b⟩, ())
+    | .bool, rfl =>
+      match selectConstNeg? o n a b with
+      | some (cond, condKey) =>
+        (⟨.var r, .var next, .none, some ⟨.not_, cond, condKey⟩, .none⟩, ())
+      | none => (⟨.var r, .var next, .none, none, cmpBitsBoolIdiom o n a b⟩, ())
   | _, _, xs => freshFVals ts xs next
 
 /-- Output of lowering one kept `.let_` binding in `fold`, allowing 1-result instructions to

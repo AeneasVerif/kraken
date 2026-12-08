@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 
@@ -493,89 +494,28 @@ private abbrev litC64 (op : CmpOp) (a b : Arg Val i64)
     (k : Tup Val [.bool] → Expr Val Cont [.bool]) :=
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp op i64 .bool (by decide), args := (a, b, ()) } k
 
-private abbrev elsLitTailFlushCoreAst (hp wvecPtr wstkPtr scrPtr sz dn off pi qi : BitVec 64)
-    (l rl : BitVec 32) : Expr Val Cont [.bool] :=
-  Expr.group (sig := [[i64, i64]]) (fun Js => Blocks.cons (fun p =>
-    litC64 .ult (Arg.var p.1) (Arg.var sz) fun p1 =>
-    Expr.jnz (Arg.var p1.1)
-      (litA64 (Arg.var off) (Arg.var p.2.1) fun p2 =>
-      litM64 (Arg.var p2.1) (Arg.imm 4) fun p3 =>
-      litA64 (Arg.var wstkPtr) (Arg.var p3.1) fun p4 =>
-      litA64 (Arg.var off) (Arg.var p.1) fun p5 =>
-      litM64 (Arg.var p5.1) (Arg.imm 4) fun p6 =>
-      litA64 (Arg.var wstkPtr) (Arg.var p6.1) fun p7 =>
-      Expr.load i32 (Arg.var p7.1) fun ld =>
-      Expr.store (Arg.var ld) (Arg.var p4.1)
-        (litA64 (Arg.var p.2.1) (Arg.imm 1) fun p8 =>
-        litA64 (Arg.var p.1) (Arg.imm 1) fun p => Expr.jump Js.1 (Arg.var p.1, Arg.var p8.1, ())))
-      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun p2 =>
-        litC64 .ult (Arg.var p2.1) (Arg.var sz) fun p3 =>
-        Expr.jnz (Arg.var p3.1)
-          (litA64 (Arg.var off) (Arg.var p2.1) fun p =>
-          litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-          litA64 (Arg.var wstkPtr) (Arg.var p.1) fun p =>
-          Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p.1)
-            (litA64 (Arg.var p2.1) (Arg.imm 1) fun p => Expr.jump Js.1 (Arg.var p.1, ())))
-          (litZ32 (Arg.var l) fun p4 => litSx (Arg.imm 1) fun p5 =>
-          litShl64 (Arg.var p4.1) (Arg.var p5.1) fun p6 =>
-          litA64 (Arg.var p6.1) (Arg.imm 1) fun p7 =>
-          litM64 (Arg.var p7.1) (Arg.imm 4) fun p8 =>
-          litA64 (Arg.var wvecPtr) (Arg.var p8.1) fun p9 =>
-          litTr64 (Arg.var p.2.1) fun p10 =>
-          Expr.store (Arg.var p10.1) (Arg.var p9.1)
-            (litA64 (Arg.var hp) (Arg.imm 464) fun p11 =>
-            Expr.load i64 (Arg.var p11.1) fun ld =>
-            litS64 (Arg.var sz) (Arg.var p.2.1) fun p =>
-            litA64 (Arg.var ld) (Arg.var p.1) fun p =>
-            litA64 (Arg.var hp) (Arg.imm 464) fun p12 =>
-            Expr.store (Arg.var p.1) (Arg.var p12.1)
-              (Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun _ =>
-                litA64 (Arg.var hp) (Arg.imm 1024) fun p =>
-                Expr.load i64 (Arg.var p.1) fun ld =>
-                litC64 .eq (Arg.var ld) (Arg.imm 0) fun p =>
-                Expr.ret (Arg.var p.1, ())) Blocks.nil) fun Js =>
-              Expr.group (sig := [[i64]]) (fun Js1 => Blocks.cons (fun p =>
-                litC64 .ult (Arg.var p.1) (Arg.var dn) fun p13 =>
-                Expr.jnz (Arg.var p13.1)
-                  (litA64 (Arg.var hp) (Arg.imm 760) fun p14 =>
-                  Expr.load i64 (Arg.var p14.1) fun ld =>
-                  litC64 .eq (Arg.var ld) (Arg.imm 0) fun p15 =>
-                  Expr.jnz (Arg.var p15.1)
-                    (litM64 (Arg.var p.1) (Arg.imm 4) fun p16 =>
-                    litA64 (Arg.var scrPtr) (Arg.var p16.1) fun p17 =>
-                    Expr.load i32 (Arg.var p17.1) fun d0 =>
-                    litA64 (Arg.var p.1) (Arg.imm 1) fun p18 =>
-                    litM64 (Arg.var p18.1) (Arg.imm 4) fun p19 =>
-                    litA64 (Arg.var scrPtr) (Arg.var p19.1) fun p20 =>
-                    Expr.load i32 (Arg.var p20.1) fun d1 =>
-                    litA64 (Arg.var p.1) (Arg.imm 2) fun di2 =>
-                    Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pc =>
-                      Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                        "kissat_push_watch"
-                        (Arg.var hp, Arg.var rl, Arg.var d0, Arg.var d1, Arg.var pc.1, ()) fun ok =>
-                      Expr.jnz (Arg.var ok.1) (Expr.jump Js1.1 (Arg.var di2.1, ()))
-                        (litA64 (Arg.var hp) (Arg.imm 760) fun po =>
-                        Expr.store (t := i64) (Arg.imm 1) (Arg.var po.1)
-                          (Expr.jump Js.1 (Arg.var di2.1, ())))) Blocks.nil) fun Jc =>
-                    litN32 (Arg.var d0) (Arg.imm 2147483648) fun pn =>
-                    litC32 .ne (Arg.var pn.1) (Arg.imm 0) fun pb =>
-                    Expr.jnz (Arg.var pb.1) (Expr.jump Jc.1 (Arg.imm 1, ()))
-                      (Expr.jump Jc.1 (Arg.imm 2, ())))
-                    (Expr.jump Js.1 (Arg.var p.1, ())))
-                  (Expr.jump Js.1 (Arg.var p.1, ()))) Blocks.nil) fun Js =>
-              Expr.jump Js.1 (Arg.imm 0, ()))))) Blocks.nil) fun Js =>
-      Expr.jump Js.1 (Arg.var p.2.1, ()))) Blocks.nil) fun Js =>
-  Expr.jump Js.1 (Arg.var pi, Arg.var qi, ())
+private c0_subexpr! elsLitRoot from kissat_sweep_substitute_literal_body at
+  [to_group, entry, to_jnz 5, jnzF, to_group, body 0, to_group]
+private c0_subexpr! elsLitTailFlushSub from elsLitRoot at [body 0]
+private c0_subexpr! elsLitTailFlushCoreSub from elsLitTailFlushSub at [to_group]
+private c0_subexpr! elsLitLoopRoot from elsLitRoot at
+  [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_group, entry]
+private c0_subexpr! elsLitBinBranchSub from elsLitLoopRoot at [to_jnz, jnzT, to_group]
+private c0_subexpr! elsLitOpScanPushSub from elsLitBinBranchSub at [entry, to_jnz 5, jnzF, to_group]
+private c0_subexpr! elsLitDeferPushBinSub from elsLitOpScanPushSub at [body 0, entry]
+private c0_subexpr! elsLitOccBranchSub from elsLitLoopRoot at
+  [to_jnz 2, jnzF, to_call "kissat_sweep_substitute_arena"]
+private c0_subexpr! elsLitDeferPushOccSub from elsLitLoopRoot at
+  [to_jnz 4, jnzF, entry, to_jnz, jnzF, entry, to_jnz, jnzT, entry]
 
-private abbrev elsLitTailFlushAst (hp wvecPtr wstkPtr scrPtr sz dn pi qi : BitVec 64)
+private noncomputable abbrev elsLitTailFlushCoreAst (hp wvecPtr wstkPtr scrPtr sz dn off pi qi :
+  BitVec 64)
     (l rl : BitVec 32) : Expr Val Cont [.bool] :=
-  litZ32 (Arg.var l) fun pl0 => litSx (Arg.imm 1) fun pl1 =>
-  litShl64 (Arg.var pl0.1) (Arg.var pl1.1) fun pl2 =>
-  litM64 (Arg.var pl2.1) (Arg.imm 4) fun pl3 =>
-  litA64 (Arg.var wvecPtr) (Arg.var pl3.1) fun pl4 =>
-  Expr.load i32 (Arg.var pl4.1) fun off32 =>
-  litZ32 (Arg.var off32) fun off64 =>
-  elsLitTailFlushCoreAst hp wvecPtr wstkPtr scrPtr sz dn off64.1 pi qi l rl
+  elsLitTailFlushCoreSub hp l rl wvecPtr scrPtr sz wstkPtr dn pi qi off
+
+private noncomputable abbrev elsLitTailFlushAst (hp wvecPtr wstkPtr scrPtr sz dn pi qi : BitVec 64)
+    (l rl : BitVec 32) : Expr Val Cont [.bool] :=
+  elsLitTailFlushSub hp l rl wvecPtr scrPtr sz wstkPtr dn pi qi
 
 private theorem elsLit_tail_flush_core_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -1280,41 +1220,11 @@ private theorem elsLit_pay_toNat (r : BitVec 64) :
 
 /-! ## 4. Factored Main-Loop Branch Sub-Proofs -/
 
-private abbrev elsLitDeferPushBinAst (Jcont : Cont [i64, i64, i64])
+private noncomputable abbrev elsLitDeferPushBinAst (Jcont : Cont [i64, i64, i64])
     (Jout : Cont [i64, i64, i64, i64, i64])
     (hp wvecPtr wstkCur scrPtr dcap dn off pi' qi : BitVec 64) (l rl pay : BitVec 32) :
     Expr Val Cont [.bool] :=
-  litA64 (Arg.var dn) (Arg.imm 2) fun p =>
-  litC64 .ule (Arg.var p.1) (Arg.var dcap) fun p =>
-  Expr.jnz (Arg.var p.1)
-    (litM64 (Arg.var dn) (Arg.imm 4) fun p =>
-    litA64 (Arg.var scrPtr) (Arg.var p.1) fun p =>
-    litN32 (Arg.var pay) (Arg.imm 2147483647) fun p1 =>
-    litO32 (Arg.var p1.1) (Arg.imm 2147483648) fun p2 =>
-    Expr.store (Arg.var p2.1) (Arg.var p.1)
-      (litA64 (Arg.var dn) (Arg.imm 1) fun p =>
-      litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-      litA64 (Arg.var scrPtr) (Arg.var p.1) fun p =>
-      Expr.store (t := i32) (Arg.imm 0) (Arg.var p.1)
-        (litA64 (Arg.var dn) (Arg.imm 2) fun p =>
-        Expr.jump Jcont (Arg.var wstkCur, Arg.var p.1, Arg.var off, ()))))
-    (litN32 (Arg.var pay) (Arg.imm 2147483647) fun p =>
-    litO32 (Arg.var p.1) (Arg.imm 2147483648) fun p =>
-    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
-      (Arg.var hp, Arg.var rl, Arg.var p.1, Arg.imm 0, Arg.imm 1, ()) fun p =>
-    Expr.jnz (Arg.var p.1)
-      (litA64 (Arg.var hp) (Arg.imm 120) fun p =>
-      Expr.load i64 (Arg.var p.1) fun ld =>
-      litZ32 (Arg.var l) fun p => litSx (Arg.imm 1) fun p1 =>
-      litShl64 (Arg.var p.1) (Arg.var p1.1) fun p =>
-      litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-      litA64 (Arg.var wvecPtr) (Arg.var p.1) fun p =>
-      Expr.load i32 (Arg.var p.1) fun ld1 =>
-      litZ32 (Arg.var ld1) fun p =>
-      Expr.jump Jcont (Arg.var ld, Arg.var dn, Arg.var p.1, ()))
-      (litA64 (Arg.var hp) (Arg.imm 760) fun p =>
-      Expr.store (t := i64) (Arg.imm 1) (Arg.var p.1)
-        (Expr.jump Jout (Arg.var wstkCur, Arg.var dn, Arg.var off, Arg.var pi', Arg.var qi, ()))))
+  elsLitDeferPushBinSub hp l rl wvecPtr scrPtr dcap (Jout, ()) wstkCur dn off qi pi' pay (Jcont, ())
 
 private theorem elsLit_defer_push_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -1416,39 +1326,12 @@ private theorem elsLit_defer_push_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
             ⟨rfl, elsState_set_oom stP 1#64, hszP', hqp, hps, hoffP ▸ hpreP, hoffP ▸ hsufP,
              hdefP, hscrTP, hmO_pk⟩
 
-private abbrev elsLitDeferPushOccAst (Jcont : Cont [i64, i64, i64])
+private noncomputable abbrev elsLitDeferPushOccAst (Jcont : Cont [i64, i64, i64])
     (Jout : Cont [i64, i64, i64, i64, i64])
     (hp wvecPtr wstkCur scrPtr dcap dn off pi' qi : BitVec 64) (l rl pay cr : BitVec 32) :
     Expr Val Cont [.bool] :=
-  litA64 (Arg.var dn) (Arg.imm 2) fun p =>
-  litC64 .ule (Arg.var p.1) (Arg.var dcap) fun p =>
-  Expr.jnz (Arg.var p.1)
-    (litM64 (Arg.var dn) (Arg.imm 4) fun p =>
-    litA64 (Arg.var scrPtr) (Arg.var p.1) fun p =>
-    litN32 (Arg.var pay) (Arg.imm 2147483647) fun p1 =>
-    Expr.store (t := i32) (Arg.var p1.1) (Arg.var p.1)
-      (litA64 (Arg.var dn) (Arg.imm 1) fun p =>
-      litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-      litA64 (Arg.var scrPtr) (Arg.var p.1) fun p =>
-      Expr.store (t := i32) (Arg.var cr) (Arg.var p.1)
-        (litA64 (Arg.var dn) (Arg.imm 2) fun p =>
-        Expr.jump Jcont (Arg.var wstkCur, Arg.var p.1, Arg.var off, ()))))
-    (litN32 (Arg.var pay) (Arg.imm 2147483647) fun p =>
-    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
-      (Arg.var hp, Arg.var rl, Arg.var p.1, Arg.var cr, Arg.imm 2, ()) fun p =>
-    Expr.jnz (Arg.var p.1)
-      (litA64 (Arg.var hp) (Arg.imm 120) fun p =>
-      Expr.load i64 (Arg.var p.1) fun ld =>
-      litZ32 (Arg.var l) fun p => litSx (Arg.imm 1) fun p1 =>
-      litShl64 (Arg.var p.1) (Arg.var p1.1) fun p =>
-      litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-      litA64 (Arg.var wvecPtr) (Arg.var p.1) fun p =>
-      Expr.load i32 (Arg.var p.1) fun ld1 =>
-      litZ32 (Arg.var ld1) fun p =>
-      Expr.jump Jcont (Arg.var ld, Arg.var dn, Arg.var p.1, ()))
-      (litA64 (Arg.var hp) (Arg.imm 760) fun p =>
-      Expr.store (t := i64) (Arg.imm 1) (Arg.var p.1)
-        (Expr.jump Jout (Arg.var wstkCur, Arg.var dn, Arg.var off, Arg.var pi', Arg.var qi, ()))))
+  elsLitDeferPushOccSub hp l rl wvecPtr scrPtr dcap (Jout, ()) dn qi cr pi' pay wstkCur off (Jcont,
+    ())
 
 private theorem elsLit_defer_push_occ_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -1547,40 +1430,11 @@ private theorem elsLit_defer_push_occ_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
             ⟨rfl, elsState_set_oom stP 1#64, hszP', hqp, hps, hoffP ▸ hpreP, hoffP ▸ hsufP,
              hdefP, hscrTP, hmO_pk⟩
 
-private abbrev elsLitOpScanPushAst (Jstep Jout : Cont [i64, i64, i64, i64, i64])
+private noncomputable abbrev elsLitOpScanPushAst (Jstep Jout : Cont [i64, i64, i64, i64, i64])
     (hp wvecPtr wstkPtr scrPtr dcap dn off pi' qi ooff osz : BitVec 64) (l rl ot : BitVec 32) :
     Expr Val Cont [.bool] :=
-  Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun _ =>
-    Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
-      Expr.jump Jstep (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, Arg.var pi', Arg.var qi, ()))
-      Blocks.nil) fun Js =>
-    elsLitDeferPushBinAst Js.1 Jout hp wvecPtr wstkPtr scrPtr dcap dn off pi' qi l rl ot)
-    Blocks.nil) fun Js =>
-  Expr.group (sig := [[i64]]) (fun Js1 => Blocks.cons (fun p =>
-    litC64 .ult (Arg.var p.1) (Arg.var osz) fun p1 =>
-    Expr.jnz (Arg.var p1.1)
-      (litA64 (Arg.var ooff) (Arg.var p.1) fun p2 =>
-      litM64 (Arg.var p2.1) (Arg.imm 4) fun p3 =>
-      litA64 (Arg.var wstkPtr) (Arg.var p3.1) fun p4 =>
-      Expr.load i32 (Arg.var p4.1) fun ld =>
-      Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
-        Expr.jump Js1.1 (Arg.var p.1, ())) Blocks.nil) fun Js2 =>
-      litN32 (Arg.var ld) (Arg.imm 2147483648) fun p5 =>
-      litC32 .ne (Arg.var p5.1) (Arg.imm 0) fun p6 =>
-      Expr.jnz (Arg.var p6.1)
-        (litN32 (Arg.var ld) (Arg.imm 2147483647) fun p7 =>
-        litC32 .eq (Arg.var p7.1) (Arg.var l) fun p8 =>
-        Expr.jnz (Arg.var p8.1)
-          (litA64 (Arg.var ooff) (Arg.var p.1) fun p9 =>
-          litM64 (Arg.var p9.1) (Arg.imm 4) fun p10 =>
-          litA64 (Arg.var wstkPtr) (Arg.var p10.1) fun p11 =>
-          litN32 (Arg.var rl) (Arg.imm 2147483647) fun p12 =>
-          litO32 (Arg.var p12.1) (Arg.imm 2147483648) fun p13 =>
-          Expr.store (Arg.var p13.1) (Arg.var p11.1) (Expr.jump Js.1 (Arg.var p.1, ())))
-          (litA64 (Arg.var p.1) (Arg.imm 1) fun p => Expr.jump Js2.1 (Arg.var p.1, ())))
-        (litA64 (Arg.var p.1) (Arg.imm 2) fun p => Expr.jump Js2.1 (Arg.var p.1, ())))
-      (Expr.jump Js.1 (Arg.var p.1, ()))) Blocks.nil) fun Js =>
-  Expr.jump Js.1 (Arg.imm 0, ())
+  elsLitOpScanPushSub hp l rl wvecPtr scrPtr dcap (Jout, ()) wstkPtr dn off qi pi' (Jstep,
+    ()) ot ooff osz
 
 private theorem elsLit_op_scan_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -1704,53 +1558,10 @@ private theorem elsLit_op_scan_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         · ftactic =>
           exact hJop_out (op, vsL) mL ⟨stL, rfl, rfl, rfl, hpre, hsuf, hmL_u⟩
 
-private abbrev elsLitOccBranchAst (Jloop Jstep Jout : Cont [i64, i64, i64, i64, i64])
+private noncomputable abbrev elsLitOccBranchAst (Jloop Jstep Jout : Cont [i64, i64, i64, i64, i64])
     (hp wvecPtr scrPtr dcap dn pi2 qi : BitVec 64) (l rl w0 cr : BitVec 32) :
     Expr Val Cont [.bool] :=
-  Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_sweep_substitute_arena"
-    (Arg.var hp, Arg.var cr, Arg.var l, Arg.var rl, ()) fun p =>
-  litSx (Arg.imm 32) fun p1 => litLshr64 (Arg.var p.1) (Arg.var p1.1) fun p2 =>
-  litTr64 (Arg.var p2.1) fun p3 =>
-  litN64 (Arg.var p.1) (Arg.imm 4294967295) fun p => litTr64 (Arg.var p.1) fun p =>
-  litA64 (Arg.var hp) (Arg.imm 120) fun p4 => Expr.load i64 (Arg.var p4.1) fun ld =>
-  litZ32 (Arg.var l) fun p5 => litSx (Arg.imm 1) fun p6 =>
-  litShl64 (Arg.var p5.1) (Arg.var p6.1) fun p7 => litM64 (Arg.var p7.1) (Arg.imm 4) fun p8 =>
-  litA64 (Arg.var wvecPtr) (Arg.var p8.1) fun p9 => Expr.load i32 (Arg.var p9.1) fun ld1 =>
-  litZ32 (Arg.var ld1) fun p10 =>
-  litC32 .eq (Arg.var p3.1) (Arg.imm 0) fun p11 =>
-  Expr.jnz (Arg.var p11.1)
-    (litA64 (Arg.var p10.1) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-    litA64 (Arg.var ld) (Arg.var p.1) fun p => Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-      (litA64 (Arg.var p10.1) (Arg.var qi) fun p => litA64 (Arg.var p.1) (Arg.imm 1) fun p =>
-      litM64 (Arg.var p.1) (Arg.imm 4) fun p => litA64 (Arg.var ld) (Arg.var p.1) fun p =>
-      Expr.store (t := i32) (Arg.var cr) (Arg.var p.1)
-        (litA64 (Arg.var qi) (Arg.imm 2) fun p =>
-        Expr.jump Jout (Arg.var ld, Arg.var dn, Arg.var p10.1, Arg.var pi2, Arg.var p.1, ()))))
-    (litC32 .eq (Arg.var p3.1) (Arg.imm 1) fun p12 =>
-    Expr.jnz (Arg.var p12.1)
-      (litA64 (Arg.var p10.1) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-      litA64 (Arg.var ld) (Arg.var p.1) fun p => Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-        (litA64 (Arg.var p10.1) (Arg.var qi) fun p => litA64 (Arg.var p.1) (Arg.imm 1) fun p =>
-        litM64 (Arg.var p.1) (Arg.imm 4) fun p => litA64 (Arg.var ld) (Arg.var p.1) fun p =>
-        Expr.store (t := i32) (Arg.var cr) (Arg.var p.1)
-          (litA64 (Arg.var qi) (Arg.imm 2) fun p =>
-          Expr.jump Jloop (Arg.var ld, Arg.var dn, Arg.var p10.1, Arg.var pi2, Arg.var p.1, ()))))
-      (Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
-        Expr.jump Jstep (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, Arg.var pi2, Arg.var qi, ()))
-        Blocks.nil) fun Js =>
-      litC32 .eq (Arg.var p3.1) (Arg.imm 2) fun p13 =>
-      Expr.jnz (Arg.var p13.1)
-        (Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
-          Expr.jump Js.1 (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, ())) Blocks.nil) fun Js =>
-        elsLitDeferPushBinAst Js.1 Jout hp wvecPtr ld scrPtr dcap dn p10.1 pi2 qi l rl p.1)
-        (Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
-          Expr.jump Js.1 (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, ())) Blocks.nil) fun Js =>
-        litC32 .eq (Arg.var p3.1) (Arg.imm 3) fun p14 =>
-        Expr.jnz (Arg.var p14.1)
-          (Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
-            Expr.jump Js.1 (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, ())) Blocks.nil) fun Js =>
-          elsLitDeferPushOccAst Js.1 Jout hp wvecPtr ld scrPtr dcap dn p10.1 pi2 qi l rl p.1 cr)
-          (Expr.jump Js.1 (Arg.var ld, Arg.var dn, Arg.var p10.1, ())))))
+  elsLitOccBranchSub hp l rl wvecPtr scrPtr dcap (Jout, ()) (Jloop, ()) dn qi w0 (Jstep, ()) cr pi2
 
 private theorem elsLit_occ_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -1934,59 +1745,11 @@ private theorem elsLit_occ_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     ⟨rfl, stA, hoffA, hszA', by omega, by omega, hpreA, hsufA, hdefA, hscrTA,
                      elsLit_pack_cfg hcfgA hmA_u⟩
 
-private abbrev elsLitBinBranchAst (Jloop Jstep Jout : Cont [i64, i64, i64, i64, i64])
+private noncomputable abbrev elsLitBinBranchAst (Jloop Jstep Jout : Cont [i64, i64, i64, i64, i64])
     (hp valsPtr wvecPtr wstkPtr scrPtr nlits dcap dn off pi1 qi : BitVec 64)
     (l rl w0 ot : BitVec 32) : Expr Val Cont [.bool] :=
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    litA64 (Arg.var off) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-    litA64 (Arg.var wstkPtr) (Arg.var p.1) fun p => Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-      (litA64 (Arg.var qi) (Arg.imm 1) fun p =>
-      Expr.jump Jloop (Arg.var wstkPtr, Arg.var dn, Arg.var off, Arg.var pi1, Arg.var p.1, ())))
-    Blocks.nil) fun Js =>
-  litZ32 (Arg.var ot) fun p1 => litC64 .uge (Arg.var p1.1) (Arg.var nlits) fun p2 =>
-  Expr.jnz (Arg.var p2.1) (Expr.jump Js.1 ())
-    (litX32 (Arg.var rl) (Arg.imm 1) fun p3 => litC32 .eq (Arg.var ot) (Arg.var p3.1) fun p4 =>
-    Expr.jnz (Arg.var p4.1) (Expr.jump Js.1 ())
-      (litZ32 (Arg.var ot) fun p5 => litA64 (Arg.var valsPtr) (Arg.var p5.1) fun p6 =>
-      Expr.load i8 (Arg.var p6.1) fun ld =>
-      litTr32_8 (Arg.imm 0) fun p7 => litSx8_32 (Arg.var ld) fun p8 =>
-      litSx8_32 (Arg.var p7.1) fun p9 => litC32 .slt (Arg.var p8.1) (Arg.var p9.1) fun p10 =>
-      Expr.jnz (Arg.var p10.1)
-        (litA64 (Arg.var off) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-        litA64 (Arg.var wstkPtr) (Arg.var p.1) fun p =>
-        Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-          (litA64 (Arg.var qi) (Arg.imm 1) fun p =>
-          Expr.jump Jout (Arg.var wstkPtr, Arg.var dn, Arg.var off, Arg.var pi1, Arg.var p.1, ())))
-        (litTr32_8 (Arg.imm 0) fun p11 => litSx8_32 (Arg.var ld) fun p12 =>
-        litSx8_32 (Arg.var p11.1) fun p13 => litC32 .sgt (Arg.var p12.1) (Arg.var p13.1) fun p14 =>
-        Expr.jnz (Arg.var p14.1)
-          (litA64 (Arg.var off) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-          litA64 (Arg.var wstkPtr) (Arg.var p.1) fun p =>
-          Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-            (litA64 (Arg.var qi) (Arg.imm 1) fun p =>
-            Expr.jump Jloop (Arg.var wstkPtr, Arg.var dn, Arg.var off, Arg.var pi1, Arg.var p.1,
-              ())))
-          (litC32 .eq (Arg.var ot) (Arg.var rl) fun p15 =>
-          Expr.jnz (Arg.var p15.1)
-            (litA64 (Arg.var off) (Arg.var qi) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-            litA64 (Arg.var wstkPtr) (Arg.var p.1) fun p =>
-            Expr.store (t := i32) (Arg.var w0) (Arg.var p.1)
-              (litA64 (Arg.var qi) (Arg.imm 1) fun p =>
-              Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
-                (Arg.var hp, Arg.var l, ()) fun _ =>
-              Expr.jump Jout (Arg.var wstkPtr, Arg.var dn, Arg.var off, Arg.var pi1, Arg.var p.1,
-                ())))
-            (litZ32 (Arg.var ot) fun p => litSx (Arg.imm 1) fun p1 =>
-            litShl64 (Arg.var p.1) (Arg.var p1.1) fun p => litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-            litA64 (Arg.var wvecPtr) (Arg.var p.1) fun p => Expr.load i32 (Arg.var p.1) fun ld =>
-            litZ32 (Arg.var ld) fun pOoff =>
-            litZ32 (Arg.var ot) fun p => litSx (Arg.imm 1) fun p1 =>
-            litShl64 (Arg.var p.1) (Arg.var p1.1) fun p => litA64 (Arg.var p.1) (Arg.imm 1) fun p =>
-            litM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-            litA64 (Arg.var wvecPtr) (Arg.var p.1) fun p => Expr.load i32 (Arg.var p.1) fun ld =>
-            litZ32 (Arg.var ld) fun pOsz =>
-            elsLitOpScanPushAst Jstep Jout hp wvecPtr wstkPtr scrPtr dcap dn off pi1 qi
-              pOoff.1 pOsz.1 l rl ot)))))
+  elsLitBinBranchSub hp l rl nlits valsPtr wvecPtr scrPtr dcap (Jout, ()) (Jloop, ()) wstkPtr
+    dn off qi w0 pi1 (Jstep, ()) ot
 
 private theorem elsLit_bin_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hUnit : Γ.Has "kissat_assign_unit" Clause.assignUnitSpec)

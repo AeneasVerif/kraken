@@ -177,66 +177,42 @@ public theorem prettyHexNat_safe (n : Nat) :
     | inl hz => simp [hz]; exact ⟨0, rfl⟩
     | inr hn => simp [hn]; exact natToHexCharsPos_chars n
   have hne : prettyHexNat n ≠ "" := by
-    intro h
-    have hp := parseHexNat_prettyHexNat n
-    rw [h] at hp; simp [parseHexNat?] at hp
+    intro h; have hp := parseHexNat_prettyHexNat n; rw [h] at hp; simp [parseHexNat?] at hp
   have hlist : (prettyHexNat n).toList = '0' :: 'x' :: natToHexChars n := by
     unfold prettyHexNat; rw [String.toList_ofList]
-  refine ⟨⟨⟨⟨hne, ?_⟩, ?_, ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-  · intro c hc
-    rw [hlist] at hc
+  have hws : ∀ c ∈ (prettyHexNat n).toList, isAsciiWs c = false := by
+    intro c hc; rw [hlist] at hc
     rcases List.mem_cons.mp hc with rfl | hc'
     · decide
     · rcases List.mem_cons.mp hc' with rfl | hm
       · decide
       · obtain ⟨d, rfl⟩ := hchars c hm; exact (hexChar_safe_aux d).1
-  · intro hm; rw [hlist] at hm
+  have hneC : ∀ ch : Char, (∀ d, hexChar d ≠ ch) → ch ≠ '0' → ch ≠ 'x' →
+      ch ∉ (prettyHexNat n).toList := by
+    intro ch hd h0 hx hm; rw [hlist] at hm
     rcases List.mem_cons.mp hm with h | hm'
-    · cases h
+    · exact h0 h
     · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars '#' hm''; exact (hexChar_safe_aux d).2.1 hd.symm
-  · intro hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · cases h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars '\\' hm''; exact (hexChar_safe_aux d).2.2.1 hd.symm
-  · intro hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · cases h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars '/' hm''; exact (hexChar_safe_aux d).2.2.2.1 hd.symm
-  · intro hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · cases h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars ':' hm''; exact (hexChar_safe_aux d).2.2.2.2.1 hd.symm
-  · intro hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · cases h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars '\'' hm''; exact (hexChar_safe_aux d).2.2.2.2.2.1 hd.symm
-  · intro hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · cases h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · cases h
-      · obtain ⟨d, hd⟩ := hchars '"' hm''; exact (hexChar_safe_aux d).2.2.2.2.2.2 hd.symm
+      · exact hx h
+      · obtain ⟨d, hch⟩ := hchars ch hm''; exact hd d hch.symm
+  exact ⟨⟨⟨⟨hne, hws⟩,
+    hneC '#' (fun d => (hexChar_safe_aux d).2.1) (by decide) (by decide),
+    hneC '\\' (fun d => (hexChar_safe_aux d).2.2.1) (by decide) (by decide)⟩,
+    hneC '/' (fun d => (hexChar_safe_aux d).2.2.2.1) (by decide) (by decide),
+    hneC ':' (fun d => (hexChar_safe_aux d).2.2.2.2.1) (by decide) (by decide)⟩,
+    hneC '\'' (fun d => (hexChar_safe_aux d).2.2.2.2.2.1) (by decide) (by decide),
+    hneC '"' (fun d => (hexChar_safe_aux d).2.2.2.2.2.2) (by decide) (by decide)⟩
 
 -- ============================================================================
 -- 2. Common Prefix / Suffix / Split Inversion Lemmas
 -- ============================================================================
 
-public theorem startsWithStr_eq (a b : String) :
+@[grind =] public theorem startsWithStr_eq (a b : String) :
     startsWithStr (a ++ b) a = true := by
   unfold startsWithStr
   simp [String.toList_append]
 
-public theorem stripPrefixStr_eq (a b : String) :
+@[grind =] public theorem stripPrefixStr_eq (a b : String) :
     stripPrefixStr a (a ++ b) = some b := by
   unfold stripPrefixStr
   rw [startsWithStr_eq]
@@ -309,7 +285,8 @@ private theorem dropLeadingWs_le_len (cs : List Char) :
     simp only [dropLeadingWs]
     cases isAsciiWs c <;> simp <;> omega
 
-public theorem splitFirstStr_single_hit (sep : Char) (a b : String) (ha : sep ∉ a.toList) :
+@[grind =] public theorem splitFirstStr_single_hit (sep : Char) (a b : String)
+    (ha : sep ∉ a.toList) :
     splitFirstStr (String.ofList [sep]) (a ++ String.ofList [sep] ++ b) = some (a, b) := by
   unfold splitFirstStr
   have hne : (String.ofList [sep]).isEmpty = false :=
@@ -958,29 +935,25 @@ public theorem parseConvTables_pretty (ts : List ConvTable) (hts : ∀ t ∈ ts,
 @[expose] public def ChipDeclWf (c : ChipDecl) : Prop :=
   SafePlainTok c.name ∧ ∀ e ∈ c.exprs, ChipExprWf e
 
-private theorem safeTok_append {a b : String} (ha : SafeTok a) (hb : SafeTok b) :
+@[grind .] public theorem safeTok_append {a b : String} (ha : SafeTok a) (hb : SafeTok b) :
     SafeTok (a ++ b) := by
-  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
-  · intro heq; apply ha.1.1
-    have hlen := congrArg (fun x : String => x.toList.length) heq
-    rw [String.toList_append, List.length_append] at hlen
-    have hlen' : a.toList.length + b.toList.length = 0 := by simpa using hlen
-    have h0 : a.toList.length = 0 := by omega
-    cases hal : a.toList with
-    | nil => rw [← String.ofList_toList (s := a), hal]
-    | cons _ _ => rw [hal] at h0; cases h0
-  · intro c hc; rw [String.toList_append, List.mem_append] at hc
-    rcases hc with h1 | h2
-    · exact ha.1.2 c h1
-    · exact hb.1.2 c h2
-  · intro hm; rw [String.toList_append, List.mem_append] at hm
+  have hne : a ++ b ≠ "" := fun heq => ha.1.1 (by simpa using heq : a = "" ∧ b = "").1
+  refine ⟨⟨hne, fun c hc => ?_⟩, fun hm => ?_, fun hm => ?_⟩
+  all_goals
+    rw [String.toList_append, List.mem_append] at *
+    rcases ‹_ ∨ _› with h1 | h2
+    · first | exact ha.1.2 c h1 | exact ha.2.1 h1 | exact ha.2.2 h1
+    · first | exact hb.1.2 c h2 | exact hb.2.1 h2 | exact hb.2.2 h2
+
+@[grind .] public theorem safePlainTok_append {a b : String}
+    (ha : SafePlainTok a) (hb : SafePlainTok b) :
+    SafePlainTok (a ++ b) := by
+  refine ⟨safeTok_append ha.1 hb.1, fun hm => ?_, fun hm => ?_⟩
+  all_goals
+    rw [String.toList_append, List.mem_append] at hm
     rcases hm with h1 | h2
-    · exact ha.2.1 h1
-    · exact hb.2.1 h2
-  · intro hm; rw [String.toList_append, List.mem_append] at hm
-    rcases hm with h1 | h2
-    · exact ha.2.2 h1
-    · exact hb.2.2 h2
+    · first | exact ha.2.1 h1 | exact ha.2.2 h1
+    · first | exact hb.2.1 h2 | exact hb.2.2 h2
 
 private theorem safeTok_of_decide {s : String} (h : isSafeTok s = true) : SafeTok s :=
   safeTok_of_isSafeTok h

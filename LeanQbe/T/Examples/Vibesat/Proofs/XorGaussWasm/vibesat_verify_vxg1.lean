@@ -37,7 +37,7 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Search
@@ -48,19 +48,7 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 open Kraken.Bedrock2.Test
 
 private theorem bv64_add_off (a : BitVec 64) (k : Nat) (hk : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by bv_omega
-
-private theorem verVxg_vg_rd32 {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
-    (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
-    {memBase addr : BitVec 64} {wmem : List UInt8}
-    {P R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont bs}
-    (hoff : addr.toNat + 4 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
-    (hm : (P ⋆ wasmMemBytes memBase wmem ⋆ R) m)
-    (hk : wp Γ Q X (k (rdU32At wmem addr.toNat, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "vg_rd32"
-      (.var memBase, .var addr, ()) k) m :=
-  wp_call_of_spec _ _ (hRd32 (memBase, addr, ()) m _ X
-    ⟨wmem, P ⋆ R, hoff, hw64, by framecalc, hk⟩)
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by wnf_omega
 
 public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -162,7 +150,7 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
         have hout_fit : ∀ k, k + 4 ≤ 32 → outOff.toNat + k + 4 ≤ wmem0.length := fun k hk => by
           have := houtLen32; have := houtIn; omega
         have houtOff_eq : outOff = BitVec.ofNat 64 outOff.toNat := (bv64_ofNat_toNat_id outOff).symm
-        refine verVxg_vg_rd32 hRd32
+        refine prep_vg_rd32 hRd32
           (by dsimp only; rw [hw0Len]; exact Nat.le_trans (by omega) houtIn) hw0_lt64 hm0' ?_
         sym =>
           fsteps_nogrp
@@ -198,50 +186,44 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
                           rwa [rdU16At_ofNat16_setWidth] at hc
                         have hr8 : (outOff + 8).toNat = outOff.toNat + 8 :=
                           bv64_add_off outOff 8 (by omega)
-                        refine verVxg_vg_rd32 hRd32
+                        refine prep_vg_rd32 hRd32
                           (by rw [hr8]; exact hout_fit 8 (by decide)) hw0_lt64 hm0' ?_
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             have hr12 : (outOff + 12).toNat = outOff.toNat + 12 :=
                               bv64_add_off outOff 12 (by omega)
-                            refine verVxg_vg_rd32 hRd32
+                            refine prep_vg_rd32 hRd32
                               (by rw [hr12]; exact hout_fit 12 (by decide)) hw0_lt64 hm0' ?_
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 have hr16 : (outOff + 16).toNat = outOff.toNat + 16 :=
                                   bv64_add_off outOff 16 (by omega)
-                                refine verVxg_vg_rd32 hRd32
+                                refine prep_vg_rd32 hRd32
                                   (by rw [hr16]; exact hout_fit 16 (by decide)) hw0_lt64 hm0' ?_
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                     have hr20 : (outOff + 20).toNat = outOff.toNat + 20 :=
                                       bv64_add_off outOff 20 (by omega)
-                                    refine verVxg_vg_rd32 hRd32
+                                    refine prep_vg_rd32 hRd32
                                       (by rw [hr20]; exact hout_fit 20 (by decide)) hw0_lt64 hm0' ?_
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
                                         have hr24 : (outOff + 24).toNat = outOff.toNat + 24 :=
                                           bv64_add_off outOff 24 (by omega)
-                                        refine verVxg_vg_rd32 hRd32
+                                        refine prep_vg_rd32 hRd32
                                           (by rw [hr24]; exact hout_fit 24 (by decide))
                                           hw0_lt64 hm0' ?_
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic => exact hFail wmem0 m hw0Len hm0'
                                           · ftactic =>
-                                              have hr24_m : (outOff.toNat +
-                                                  (24 : BitVec 64).toNat) % 2 ^ 64 =
-                                                  outOff.toNat + 24 := by
-                                                rw [show ((24 : BitVec 64)).toNat = 24 from rfl,
-                                                  Nat.mod_eq_of_lt (by omega)]
                                               have hTotB : (rdU32At wmem0
-                                                  (outOff.toNat + 24)).toNat = outLen.toNat := by
-                                                rw [hr24_m] at hc
-                                                exact congrArg BitVec.toNat hc
+                                                  (outOff.toNat + 24)).toNat = outLen.toNat :=
+                                                congrArg BitVec.toNat hc
                                               let nb := (rdU32At wmem0 (outOff.toNat + 8)).toNat
                                               let nc := (rdU32At wmem0 (outOff.toNat + 12)).toNat
                                               let nbev := (rdU32At wmem0 (outOff.toNat + 16)).toNat

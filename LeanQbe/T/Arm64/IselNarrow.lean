@@ -12,8 +12,6 @@ public import LeanQbe.T.Arm64.IselShift
 Provides self-contained, Part-2-ready ISel helpers (free of `*Lemmas*` imports) for:
 * `armCmpZextOp`: elides dead `UBFM #0, #7`/`#15` in `8`/`16`-bit unsigned/equality compares when
   the caller establishes `AbiGprHolds` (`az`/`bz = true`, e.g. from `ldrb`/`ldrh` / `hasVarGprZ`).
-* `armCmpZeroZextJcc`: emits 1-instruction `CBZ`/`CBNZ` (instead of `UBFM` + `CBZ`/`CBNZ`) for
-  `8`/`16`-bit zero-provenance operands.
 * `armCmpMem`: fused `LDRSB`/`LDRSH`/`LDRB`/`LDRH`/`LDR` + `CMP` targeting `.flag c` or `.gpr d`
   (turning `ldrb + sxtb + cmp` into `ldrsb + cmp`), plus `armCmpMemFlagsOut`.
 -/
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
 
-/-! ## 1. Zero-Provenance Narrow Compare (`armCmpZextOp`, `armCmpZeroZextJcc`) -/
+/-! ## 1. Zero-Provenance Narrow Compare (`armCmpZextOp`) -/
 
 /-- Compare `rx : XReg` against immediate `cb : BitVec n` at `.W32` (`SUBS_e`/`ADDS_e` or `MOV` +
 `SUBS_s`) assuming upper bits `n..31` of `rx` match `cb.setWidth 32` (zero-extended). -/
@@ -73,26 +71,5 @@ def armCmpZextOp (o : CmpOp) (n : Nat) (az bz : Bool)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (dst : PDst Reg Empty ArmCond .bool) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (armCmpZextOpIns o n az bz pa pb dst)
-
-/-- Compare-against-zero branch lowering with `isZext : Bool` provenance. When `isZext = true`
-at `n ∈ {8, 16}` for `.eq`/`.ne`/`.ule`/`.ugt`, emits 1-instruction `CBZ`/`CBNZ w_x, l` instead
-of `UBFM` + `CBZ`/`CBNZ`. Falls back to `armCmpZeroJccIns` otherwise. -/
-@[expose]
-def armCmpZeroZextJccIns (isZext : Bool) (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
-    Option (List Instr × FlagMask) :=
-  if isZext && (n == 8 || n == 16) then
-    match r, co with
-    | .reg x, .eq | .reg x, .ule =>
-      some ([armIselInsI (w := .W32) (.CBZ (zr x .W32) (.label l))], maskNone)
-    | .reg x, .ne | .reg x, .ugt =>
-      some ([armIselInsI (w := .W32) (.CBNZ (zr x .W32) (.label l))], maskNone)
-    | _, _ => armCmpZeroJccIns co n r l
-  else armCmpZeroJccIns co n r l
-
-/-- Clean directive lowering for `armCmpZeroZextJccIns`. -/
-@[expose]
-def armCmpZeroZextJcc (isZext : Bool) (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
-    Option (List Directive × FlagMask) :=
-  emitCleanPair (armCmpZeroZextJccIns isZext co n r l)
 
 end LeanQbe.T.Arm64

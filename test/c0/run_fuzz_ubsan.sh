@@ -11,6 +11,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=test/common/clang_probe.sh
+source "$ROOT/test/common/clang_probe.sh"
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-c0-fuzz.XXXXXX")}"
@@ -27,48 +29,7 @@ C0_FUZZ_RUNS="${C0_FUZZ_RUNS:-4000}"
 KISSAT_FUZZ_RUNS="${KISSAT_FUZZ_RUNS:-600}"
 C0_COV_MIN_PCT="${C0_COV_MIN_PCT:-80}"
 
-# Toolchain capability discovery: prefer native Clang libFuzzer + llvm-cov when present;
-# seamlessly fall back to GCC -fsanitize-coverage=trace-pc + standalone driver + gcov.
-RAW_CLANG="$(command -v clang || true)"
-if [ -z "$RAW_CLANG" ]; then
-  TOOLCHAIN_CLANG="$HOME/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/clang"
-  if [ -x "$TOOLCHAIN_CLANG" ]; then
-    RAW_CLANG="$TOOLCHAIN_CLANG"
-  fi
-fi
-GCC_INC_DIR="$(gcc -print-file-name=include 2>/dev/null || true)"
-if [ -n "$RAW_CLANG" ]; then
-  if ! echo '#include <stddef.h>' | "$RAW_CLANG" -x c - -fsyntax-only >/dev/null 2>&1 \
-      && [ -n "$GCC_INC_DIR" ] && [ -d "$GCC_INC_DIR" ]; then
-    cat > "$OUT/bin/clang" <<EOF
-#!/usr/bin/env bash
-exec "$RAW_CLANG" -isystem "$GCC_INC_DIR" "\$@"
-EOF
-    chmod +x "$OUT/bin/clang"
-    export PATH="$OUT/bin:$PATH"
-  fi
-fi
-
-HAS_LIBFUZZER=0
-if command -v clang >/dev/null 2>&1; then
-  if printf '#include <stddef.h>\n#include <stdint.h>\nint LLVMFuzzerTestOneInput(const uint8_t *d,size_t n){(void)d;(void)n;return 0;}\n' \
-      | clang -x c - -fsanitize=fuzzer,undefined,address,signed-integer-overflow,shift \
-        -fno-sanitize-recover=all -o "$OUT/probe_libfuzzer" >/dev/null 2>&1; then
-    HAS_LIBFUZZER=1
-    rm -f "$OUT/probe_libfuzzer"
-  fi
-fi
-
-HAS_LLVM_COV=0
-if command -v clang >/dev/null 2>&1 && command -v llvm-profdata >/dev/null 2>&1 \
-    && command -v llvm-cov >/dev/null 2>&1; then
-  if echo 'int main(void){return 0;}' | clang -x c - -fprofile-instr-generate -fcoverage-mapping \
-      -o "$OUT/probe_llvm_cov" >/dev/null 2>&1; then
-    HAS_LLVM_COV=1
-    rm -f "$OUT/probe_llvm_cov"
-  fi
-fi
-
+leanqbe_probe_clang "$OUT" --wrap-path --probe-fuzz
 STRICT_SAN="-fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all"
 
 echo "== 1. Build Lean targets & emit PrintC C99 + Kissat corpus artifacts =="
@@ -77,11 +38,6 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     LeanQbeTest.T.C0Test LeanQbeTest.T.PrintCTest LeanQbeTest.T.KissatC0Test \
     LeanQbeTest.T.XedSpecD0Test LeanQbeTest.T.XedDbD1Test
 fi
-timeout 120 lake env lean --run LeanQbeTest/T/C0Test.lean "$OUT"
-timeout 120 lake env lean --run LeanQbeTest/T/PrintCTest.lean "$OUT"
-timeout 120 lake env lean --run LeanQbeTest/T/KissatC0Test.lean "$OUT"
-
-# Emit PrintC C99 + .h for Kissat (25-fn verified solver) as well
 cat > "$OUT/emit_kissat_printc.lean" <<'EOF'
 import LeanQbe.T.Examples.Kissat.Solver
 import LeanQbe.T.PrintC
@@ -96,45 +52,52 @@ def main (args : List String) : IO UInt32 := do
   | .error e, _ => throw (IO.userError e)
   | _, .error e => throw (IO.userError e)
 EOF
-timeout 120 lake env lean --run "$OUT/emit_kissat_printc.lean" "$OUT"
+
+emit_cmds=(
+  "LeanQbeTest/T/C0Test.lean"
+  "LeanQbeTest/T/PrintCTest.lean"
+  "LeanQbeTest/T/KissatC0Test.lean"
+  "$OUT/emit_kissat_printc.lean"
+)
+emit_pids=()
+for i in "${!emit_cmds[@]}"; do
+  timeout 120 lake env lean --run "${emit_cmds[$i]}" "$OUT" >"$OUT/emit_${i}.log" 2>&1 &
+  emit_pids+=("$!")
+done
+emit_fail=0
+for i in "${!emit_pids[@]}"; do
+  rc=0
+  wait "${emit_pids[$i]}" || rc=$?
+  [ -s "$OUT/emit_${i}.log" ] && cat "$OUT/emit_${i}.log"
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL: emit step ${emit_cmds[$i]} exited with rc=$rc" >&2
+    emit_fail=1
+  fi
+done
+[ "$emit_fail" -eq 0 ] || exit 1
 
 # Populate deterministic seed corpora (XED 16 instruction vectors + C0/LRAT + Kissat CNFs)
+leanqbe_kissat_cases_tsv "$OUT/kissat_cases.h" > "$OUT/kissat_cases.tsv"
 python3 -B - "$OUT" <<'PY'
-import pathlib, re, sys
+import pathlib, sys
 out = pathlib.Path(sys.argv[1])
-c0_dir = out / "corpus_c0"
-ks_dir = out / "corpus_kissat"
-
+c0_dir, ks_dir = out / "corpus_c0", out / "corpus_kissat"
 xed_seeds = [
-    bytes([0x90]),
-    bytes([0xC3]),
-    bytes([0x48, 0x89, 0xD8]),
-    bytes([0x48, 0x01, 0xF8]),
-    bytes([0x48, 0x83, 0xC0, 0x01]),
-    bytes([0x48, 0xB8, 1, 2, 3, 4, 5, 6, 7, 8]),
-    bytes([0x48, 0x0F, 0xAF, 0xC3]),
-    bytes([0x0F, 0xB6, 0xC1]),
-    bytes([0x48, 0x8D, 0x44, 0x8C, 0x10]),
-    bytes([0x48, 0x8B, 0x05, 0x78, 0x56, 0x34, 0x12]),
-    bytes([0xEB, 0x04]),
-    bytes([0xE8, 0x10, 0x00, 0x00, 0x00]),
-    bytes([0x0F, 0x84, 0x20, 0x00, 0x00, 0x00]),
-    bytes([0xC4, 0xE2, 0xE9, 0xF7, 0xC3]),
-    bytes([0xC4, 0xE3, 0xFB, 0xF0, 0xC3, 0x07]),
-    bytes([0xC5, 0xF8, 0x77]),
+    bytes([0x90]), bytes([0xC3]), bytes([0x48, 0x89, 0xD8]), bytes([0x48, 0x01, 0xF8]),
+    bytes([0x48, 0x83, 0xC0, 0x01]), bytes([0x48, 0xB8, 1, 2, 3, 4, 5, 6, 7, 8]),
+    bytes([0x48, 0x0F, 0xAF, 0xC3]), bytes([0x0F, 0xB6, 0xC1]),
+    bytes([0x48, 0x8D, 0x44, 0x8C, 0x10]), bytes([0x48, 0x8B, 0x05, 0x78, 0x56, 0x34, 0x12]),
+    bytes([0xEB, 0x04]), bytes([0xE8, 0x10, 0x00, 0x00, 0x00]),
+    bytes([0x0F, 0x84, 0x20, 0x00, 0x00, 0x00]), bytes([0xC4, 0xE2, 0xE9, 0xF7, 0xC3]),
+    bytes([0xC4, 0xE3, 0xFB, 0xF0, 0xC3, 0x07]), bytes([0xC5, 0xF8, 0x77]),
     b"\x14p cnf 1 2\n1 0\n-1 0\n" + bytes([ord('a'), 6, 2, 0, 2, 0, ord('d'), 2, 0, ord('a'), 8, 0, 6, 4, 0]),
     bytes(range(48)),
 ]
 for idx, b in enumerate(xed_seeds):
     (c0_dir / f"seed_{idx:02d}.bin").write_bytes(b)
-
-hdr = (out / "kissat_cases.h").read_text()
-pat = r'\{"([^"]+)",\s*"((?:[^"\\]|\\.)*)",\s*(\d+)ULL,\s*(\d+)ULL,\s*(\d+)ULL,\s*(\d+)ULL\}'
-for idx, m in enumerate(re.finditer(pat, hdr)):
-    nm, cnf_esc = m.group(1), m.group(2)
-    cnf = bytes(cnf_esc, "utf-8").decode("unicode_escape").encode("latin1")
-    if idx < 24:
-        (ks_dir / f"seed_{idx:02d}_{nm}.cnf").write_bytes(cnf)
+for idx, ln in enumerate((out / "kissat_cases.tsv").read_text(encoding="utf-8").splitlines()[:24]):
+    nm, _, _, _, _, cnf_hex = ln.split("\t")
+    (ks_dir / f"seed_{idx:02d}_{nm}.cnf").write_bytes(bytes.fromhex(cnf_hex))
 PY
 
 echo "== 2. Differential Fuzzing: C0 PrintC vs Strict Native C99 (runs=$C0_FUZZ_RUNS, libFuzzer=$HAS_LIBFUZZER) =="
@@ -262,21 +225,15 @@ bash "$ROOT/bench/kissat/build_c0_direct.sh" --strict-ub --out-dir "$OUT/kissat_
   -o "$OUT/kissat_v2_strict"
 
 # Replay all 51 KissatC0Test cases through 454-fn Kissat V2 under strict UBSan/ASan
-python3 -B - "$OUT/kissat_v2_strict" "$OUT/kissat_cases.h" "$OUT" <<'PY'
-import pathlib, re, subprocess, sys
-kbin, hdr_path, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
-src = open(hdr_path).read()
-pat = r'\{"([^"]+)",\s*"((?:[^"\\]|\\.)*)",\s*(\d+)ULL,\s*(\d+)ULL,\s*(\d+)ULL,\s*(\d+)ULL\}'
+python3 -B - "$OUT/kissat_v2_strict" "$OUT/kissat_cases.tsv" "$OUT" <<'PY'
+import pathlib, subprocess, sys
+kbin, tsv_path, out = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 env = {"ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "print_stacktrace=1"}
-cnt = 0
-for m in re.finditer(pat, src):
-    nm, cnf_esc, work_b, fuel, exp_v2 = (
-        m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), int(m.group(5))
-    )
-    cnf = bytes(cnf_esc, "utf-8").decode("unicode_escape").encode("latin1")
+rows = [ln.split("\t") for ln in tsv_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+for nm, wb_s, fl_s, exp_s, _, cnf_hex in rows:
+    work_b, fuel, exp_v2 = int(wb_s), int(fl_s), int(exp_s)
     p = out / f"case_{nm}.cnf"
-    p.write_bytes(cnf)
-    # Give Kissat V2 sufficient workspace on positive SAT/UNSAT cases (FullHdr = 1152B + M6)
+    p.write_bytes(bytes.fromhex(cnf_hex))
     wb = max(work_b, 262144) if exp_v2 in (10, 20) else work_b
     fl = max(fuel, 50000) if exp_v2 in (10, 20) else fuel
     r = subprocess.run(
@@ -288,9 +245,8 @@ for m in re.finditer(pat, src):
     got = int(r.stdout.strip().split("\t")[1])
     if exp_v2 in (10, 20) and got != exp_v2:
         raise SystemExit(f"FAIL Kissat V2 verdict on {nm}: got {got}, exp {exp_v2}")
-    cnt += 1
-assert cnt == 51, f"expected 51 cases, ran {cnt}"
-print(f"Kissat V2 (454-fn) strict-UBSan passed all {cnt}/51 corpus cases (0 sanitizer hits).")
+assert len(rows) == 51, f"expected 51 cases, ran {len(rows)}"
+print(f"Kissat V2 (454-fn) strict-UBSan passed all {len(rows)}/51 corpus cases (0 sanitizer hits).")
 PY
 
 # 4b. Coverage-guided fuzzing on 454-fn Kissat V2 under strict UBSan/ASan
@@ -349,7 +305,17 @@ timeout 60 gcc -std=c99 -O2 -Wall -Wextra -Werror -Wpedantic $STRICT_SAN \
 ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/test_kissat_printc"
 
 echo "== 5. Intel XED v2026.08.23 D0/D1 Verification Suite =="
-timeout 120 lake env lean --run LeanQbeTest/T/XedSpecD0Test.lean
-timeout 180 lake env lean --run LeanQbeTest/T/XedDbD1Test.lean
+timeout 120 lake env lean --run LeanQbeTest/T/XedSpecD0Test.lean >"$OUT/xed_d0.log" 2>&1 &
+pid_xed_d0=$!
+timeout 180 lake env lean --run LeanQbeTest/T/XedDbD1Test.lean >"$OUT/xed_d1.log" 2>&1 &
+pid_xed_d1=$!
+rc_d0=0; wait "$pid_xed_d0" || rc_d0=$?
+rc_d1=0; wait "$pid_xed_d1" || rc_d1=$?
+[ -s "$OUT/xed_d0.log" ] && cat "$OUT/xed_d0.log"
+[ -s "$OUT/xed_d1.log" ] && cat "$OUT/xed_d1.log"
+if [ "$rc_d0" -ne 0 ] || [ "$rc_d1" -ne 0 ]; then
+  echo "FAIL: XED D0/D1 verification failed (rc_d0=$rc_d0, rc_d1=$rc_d1)" >&2
+  exit 1
+fi
 
 echo "== test/c0/run_fuzz_ubsan.sh: ALL PASSED =="

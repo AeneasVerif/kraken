@@ -4,7 +4,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbeTest.T.FrameCalc.Bedrock2.Bsearch
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -31,19 +33,7 @@ namespace FCB2BsearchTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 
-c0_decl! bsearchmod "
-u64 bsearch(u64 left, u64 right, u64 target) {
-  while (right - left) {
-    u64 mid = left + (((right - left) >> 4ULL) << 3ULL);
-    if (*(u64 *)mid < target) {
-      left = mid + 8ULL;
-    } else {
-      right = mid;
-    }
-  }
-  return left;
-}
-"
+open LeanQbeTest.T.FrameCalc.Bedrock2.Bsearch
 
 /-! ## `bsearch` -/
 
@@ -65,6 +55,6 @@ theorem bsearch_safe (Γ : Env) (X : XPost) (left right target : BitVec 64)
   all_goals fsteps
   all_goals first (framecalc) (tactic => bv_omega)
 
-#eval Lean.collectAxioms ``bsearch_safe
+#assert_std3 bsearch_safe
 
 end FCB2BsearchTest

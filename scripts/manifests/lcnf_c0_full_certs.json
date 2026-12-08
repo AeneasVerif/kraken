@@ -1,0 +1,132 @@
+{
+  "kind": "dual_arch_twins",
+  "forbid_hints_live": true,
+  "kind_defaults": {
+    "flat_slice_seg": {
+      "module": "{ns_prefix}.LcnfC0FullCert{arch_tag}{id}",
+      "namespace": "{ns_prefix}",
+      "title": "`rtC0CoreMod` {isa_title} Certificate Slice {id}",
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle"
+      ],
+      "opens": ["LeanQbe.T", "LeanQbe.T.LeanLCNF"],
+      "scoped_opens": ["LeanQbe.T"],
+      "cert_sym": "rtC0{arm_tag}Seg{id}",
+      "fns_source": "rtC0CoreFlatMod.fns",
+      "hints_source": "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle.hints",
+      "ext_zero": "[]",
+      "ext_after_expr": "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle.allExt.drop {rem}",
+      "total": 80,
+      "exits": ["lcnf_panic"],
+      "n_x": 64,
+      "chunk_size": 8,
+      "max_dirs": 450,
+      "max_bound": 2048,
+      "prune_ext": true,
+      "staged": true
+    },
+    "flat_fn_leaf": {
+      "module": "{ns_prefix}.LcnfC0FullCert{arch_tag}Fn{id}",
+      "namespace": "{ns_prefix}",
+      "title": "`rtC0CoreMod` {isa_title} Heavy-Function Certificate (`{fn_name}`)",
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle"
+      ],
+      "opens": ["LeanQbe.T", "LeanQbe.T.LeanLCNF"],
+      "scoped_opens": ["LeanQbe.T"],
+      "cert_sym": "rtC0{arm_tag}Fn{id}",
+      "flat_mod": "rtC0CoreFlat.flat",
+      "hints_sym": "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle.hint_{fn_name}",
+      "ext_sym": "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle.ext_{fn_name}",
+      "exits": ["lcnf_panic"],
+      "n_x": 64,
+      "max_bound": 2048,
+      "prune_ext": true,
+      "staged": true
+    }
+  },
+  "items": [
+    {
+      "kind": "bounds_alias",
+      "module": "{ns_prefix}.LcnfC0FullCert{arch_tag}Bounds",
+      "namespace": "{ns_prefix}",
+      "title": "Exported Stack-Bound Prefix Table for `rtC0CoreMod` ({isa_title})",
+      "doc_lines": [
+        "Aliases `rtC0Core{arm_tag}AllExt : List (SigEntry × Nat)` onto",
+        "`LcnfC0FullCert{arch_tag}Oracle.allExt` across all `80` functions in `rtC0CoreMod.fns` on",
+        "`{targ}` (`exits := [\"lcnf_panic\"]`, `nX := 64`), with zero `MainHints` or `Spill`."
+      ],
+      "public_imports": [
+        "LeanQbe.T.Main",
+        "{ns_prefix}.LcnfC0FullCert{arch_tag}Oracle"
+      ],
+      "opens": ["LeanQbe.T"],
+      "decls": [
+        {
+          "name": "rtC0Core{arm_tag}AllExt",
+          "type": "List (SigEntry × Nat)",
+          "doc": "Pre-verified callee accumulator covering all `80` fns of `rtC0CoreMod` on `{targ}`.",
+          "body_lines": ["LcnfC0FullCert{arch_tag}Oracle.allExt"]
+        },
+        {
+          "name": "rtC0{arm_tag}ExtBefore",
+          "params": "(k : Nat)",
+          "type": "List (SigEntry × Nat)",
+          "doc": "Pre-verified callee accumulator covering `rtC0CoreMod.fns.take k`.",
+          "body_lines": ["rtC0Core{arm_tag}AllExt.drop (80 - k)"]
+        }
+      ]
+    },
+    {"kind": "flat_slice_seg", "id": "S1", "title": "`rtC0CoreMod` {isa_title} Slice S1 (`[0, 15)`)", "start": 0, "count": 15},
+    {"kind": "flat_slice_seg", "id": "S2", "title": "`rtC0CoreMod` {isa_title} Slice S2 (`[15, 30)`)", "start": 15, "count": 15},
+    {
+      "kind": "flat_slice_seg",
+      "id": "S3",
+      "title": "`rtC0CoreMod` {isa_title} Slice S3 (`[30, 35)`)",
+      "start": 30,
+      "count": 5,
+      "exclude": ["bn_nat_pow", "lcnf_nat_arith", "lcnf_nat_bits"]
+    },
+    {
+      "kind": "flat_slice_seg",
+      "id": "S4",
+      "title": "`rtC0CoreMod` {isa_title} Slice S4 (`[35, 39)`)",
+      "start": 35,
+      "count": 4,
+      "exclude": ["lcnf_int_conv", "lcnf_int_addsub_cmp", "lcnf_int_muldiv"]
+    },
+    {"kind": "flat_slice_seg", "id": "S5", "title": "`rtC0CoreMod` {isa_title} Slice S5 (`[39, 61)`)", "start": 39, "count": 22},
+    {"kind": "flat_slice_seg", "id": "S6", "title": "`rtC0CoreMod` {isa_title} Slice S6 (`[61, 72)`)", "start": 61, "count": 11},
+    {
+      "kind": "flat_slice_seg",
+      "id": "S7",
+      "title": "`rtC0CoreMod` {isa_title} Slice S7 (`[72, 80)`)",
+      "start": 72,
+      "count": null,
+      "exclude": ["lcnf_nat_to_str"]
+    },
+    {"kind": "flat_fn_leaf", "id": "BnNatPow", "flat_idx": 30, "fn_name": "bn_nat_pow"},
+    {"kind": "flat_fn_leaf", "id": "NatArith", "flat_idx": 32, "fn_name": "lcnf_nat_arith"},
+    {"kind": "flat_fn_leaf", "id": "NatBits", "flat_idx": 33, "fn_name": "lcnf_nat_bits"},
+    {"kind": "flat_fn_leaf", "id": "IntConv", "flat_idx": 35, "fn_name": "lcnf_int_conv"},
+    {"kind": "flat_fn_leaf", "id": "IntAddSubCmp", "flat_idx": 36, "fn_name": "lcnf_int_addsub_cmp"},
+    {"kind": "flat_fn_leaf", "id": "IntMulDiv", "flat_idx": 37, "fn_name": "lcnf_int_muldiv"},
+    {"kind": "flat_fn_leaf", "id": "NatToStr", "flat_idx": 79, "fn_name": "lcnf_nat_to_str"}
+  ]
+}

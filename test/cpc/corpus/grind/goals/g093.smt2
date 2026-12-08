@@ -1,0 +1,7 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 4))
+(assert (= x (_ bv1 4)))
+(assert (= x (_ bv2 4)))
+(assert (not false))
+(check-sat)
+(get-proof)

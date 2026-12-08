@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.LratBytes.Ref.Format
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
@@ -131,5 +132,9 @@ private theorem ariscaFi_spec6At :
         runFastInterpRc V bs1 bs2 16384 trivial hFit &&
       runFastInterpPackedRc V pp bs1 bs2 16384 trivial hFit == 20
     else false
+
+
+#assert_std3 lratBytes_spec6At
+#assert_std3 ariscaFi_spec6At
 
 end LeanQbeTest.T.FastInterp.Pack64.LratArisca

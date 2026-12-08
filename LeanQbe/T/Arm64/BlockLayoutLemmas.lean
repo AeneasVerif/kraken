@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Arm64.BlockLayout
 public import LeanQbe.T.Arm64.IselPairLemmas5
 public import LeanQbe.T.BlockLayoutTarget
+import Kraken.LayoutSpec
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -20,7 +21,7 @@ obligations and full composition over `pairDirs (armLayoutDirs ds)`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -32,19 +33,24 @@ open LeanQbe.T.BlockLayout
 
 theorem armLayoutOps_law : LayoutOpsLaw armLayoutOps where
   labelOf_mkLabel _ := rfl
-  eq_mkLabel_of_labelOf d l h := by cases d <;> simp [armLayoutOps] at h; subst h; rfl
+  eq_mkLabel_of_labelOf d l h := by
+    cases d <;> dsimp only [armLayoutOps] at h <;> try (cases h; done)
+    cases h; rfl
   jmpOf_mkJmp _ := rfl
   eq_mkJmp_of_jmpOf d l h := by
     cases d with
     | instr i =>
       rcases i with ⟨w, op⟩
-      cases op with
-      | B tgt =>
-        cases tgt with
-        | label sym => simp [armLayoutOps] at h; subst h; rfl
-        | _ => simp [armLayoutOps] at h
-      | _ => simp [armLayoutOps] at h
-    | _ => simp [armLayoutOps] at h
+      cases w with
+      | W32 => cases h
+      | W64 =>
+        cases op with
+        | B tgt =>
+          cases tgt with
+          | label sym => cases h; rfl
+          | _ => cases h
+        | _ => cases h
+    | _ => cases h
   condOf_mkCond bc l := by
     cases bc with
     | cond ac => cases ac <;> rfl
@@ -53,29 +59,23 @@ theorem armLayoutOps_law : LayoutOpsLaw armLayoutOps where
     cases d with
     | instr i =>
       rcases i with ⟨w, op⟩
-      cases op with
-      | B_cond c tgt =>
-        cases tgt with
-        | label sym =>
-          cases c <;>
-            simp only [armLayoutOps, armCondOfKraken?, Option.map_some, Option.map_none,
-              Option.some.injEq, Prod.mk.injEq] at h <;>
-            first | contradiction | (rcases h with ⟨h1, h2⟩; subst h2; rw [← h1]; try rfl)
-        | _ => simp [armLayoutOps] at h
-      | CBZ r tgt =>
-        cases tgt <;> cases w <;> simp [armLayoutOps] at h
-        all_goals (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | CBNZ r tgt =>
-        cases tgt <;> cases w <;> simp [armLayoutOps] at h
-        all_goals (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | TBZ r bit tgt =>
-        cases tgt <;> cases w <;> simp [armLayoutOps] at h
-        all_goals (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | TBNZ r bit tgt =>
-        cases tgt <;> cases w <;> simp [armLayoutOps] at h
-        all_goals (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | _ => simp [armLayoutOps] at h
-    | _ => simp [armLayoutOps] at h
+      cases w with
+      | W32 =>
+        cases op with
+        | CBZ _ tgt | CBNZ _ tgt | TBZ _ _ tgt | TBNZ _ _ tgt =>
+          cases tgt <;> first | (cases h; done) | (cases h; rfl)
+        | _ => cases h
+      | W64 =>
+        cases op with
+        | B_cond c tgt =>
+          cases tgt with
+          | label _ =>
+            cases c <;> first | (cases h; done) | (cases h; rfl)
+          | _ => cases h
+        | CBZ _ tgt | CBNZ _ tgt | TBZ _ _ tgt | TBNZ _ _ tgt =>
+          cases tgt <;> first | (cases h; done) | (cases h; rfl)
+        | _ => cases h
+    | _ => cases h
   labelOf_mkJmp _ := rfl
   labelOf_mkCond bc _ := by cases bc <;> first | rfl | (cases ‹RegWidth› <;> rfl)
   jmpOf_mkLabel _ := rfl
@@ -91,11 +91,13 @@ theorem armLayoutOps_law : LayoutOpsLaw armLayoutOps where
     cases d with
     | instr i =>
       rcases i with ⟨w, op⟩
-      cases op with
-      | BL _ => simp [armLayoutOps] at h ⊢
-      | BLR _ => simp [armLayoutOps] at h ⊢
-      | _ => simp [armLayoutOps] at h
-    | _ => simp [armLayoutOps] at h
+      cases w with
+      | W32 => cases h
+      | W64 =>
+        cases op with
+        | BL _ | BLR _ => rfl
+        | _ => cases h
+    | _ => cases h
 
 theorem armLayoutDirs_label_mem_of_mem (ds : List Directive) (l : Sym)
     (h : Kraken.Directive.label l ∈ ds) : Kraken.Directive.label l ∈ armLayoutDirs ds :=
@@ -118,10 +120,11 @@ theorem armLayoutDirs_labelsUnique (ds : List Directive)
 
 /-- Non-executable 1-byte trap directive separating `origCode` from external labels in `origProg`
 and terminating `armBranchHost`. -/
-def armPadDir : Directive := .byteArray (ByteArray.mk #[0])
+@[expose] def armPadDir : Directive := .byteArray (ByteArray.mk #[0])
 
-private theorem armPadDir_size (L : Layout) (i : Nat) : L.size armPadDir i = 1 := by
-  simp [armPadDir, Kraken.Layout.size, ByteArray.size]
+private theorem armPadDir_size (L : Kraken.LayoutSpec _root_.Instr ConstExpr) (i : Nat) :
+    L.size armPadDir i = 1 := by
+  simp [armPadDir, Kraken.LayoutSpec.size, ByteArray.size]
 
 private theorem armPadDir_interp_all [Labels] (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -183,13 +186,13 @@ private theorem isPureOp_of_armOpStraightPure {w : RegWidth} {op : Operation w}
   | MOVZ _ imm _ | MOVK _ imm _ | MOVN _ imm _ =>
     exact armConstPure_isPureCE h
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
-    simp [armOpStraightPure] at h
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+    cases h
   | _ => rfl
 
 private theorem armConstPure_interp_eq {L1 L2 : Labels} {e : ConstExpr}
     (hp : armConstPure e = true) (p1 p2 : Std.Rco Int64) :
-    @ConstExpr.interp L1 e p1 = @ConstExpr.interp L2 e p2 :=
+    @ConstExpr.interp! L1 e p1 = @ConstExpr.interp! L2 e p2 :=
   isPureCE_interp_labels L1 L2 (armConstPure_isPureCE hp) p1 p2
 
 private theorem checkSP_zip (m : AddrExpr) (s : MachineData) {k1 k2 k3 : Unit → Effects}
@@ -425,8 +428,8 @@ private theorem armOpStraightPure_zip {w : RegWidth} {L1 L2 L3 : Labels}
     rw [isPureCE_interp_labels L2 L3 hpure p2 p3] at h2
     exact hn _ h1 h2
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
-    simp [armOpStraightPure] at hp
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+    cases hp
   | _ => exact hn _ h1 h2
 
 /-! ## 3. Synthetic `armBranchHost` and Dual-Start Simulation -/
@@ -436,12 +439,14 @@ private def branchProg (c : List Directive) (l? : Option Sym) : Program :=
     | none => [armPadDir]
     | some l => [armPadDir, .label l, armPadDir]
 
-@[instance_reducible] private def branchLayout (start : Int64) : Layout where
+@[instance_reducible] private def branchLayout (start : Int64) :
+    Kraken.LayoutSpec _root_.Instr ConstExpr where
   start := start
   instrSize _ := 1
   instrSize_pos _ := Nat.zero_lt_one
 
-private theorem dir_size_one_of_reloc_or_pad (L : Layout) (hsz : ∀ i, L.instrSize i = 1)
+private theorem dir_size_one_of_reloc_or_pad (L : Kraken.LayoutSpec _root_.Instr ConstExpr)
+    (hsz : ∀ i, L.instrSize i = 1)
     {d : Directive} (hnl : ∀ l, d ≠ .label l)
     (hrel : armDirRelocatable d = true ∨ d = armPadDir) (i : Nat) :
     L.size d i = 1 := by
@@ -449,7 +454,7 @@ private theorem dir_size_one_of_reloc_or_pad (L : Layout) (hsz : ∀ i, L.instrS
   · cases d with
     | instr _ => exact hsz i
     | label l => exact absurd rfl (hnl l)
-    | byteArray _ | word _ _ => simp [armDirRelocatable] at hr
+    | byteArray _ | word _ _ => cases hr
   · exact armPadDir_size L i
 
 private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (start : Int64)
@@ -457,15 +462,14 @@ private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (st
     let exe := (branchLayout start).apply (branchProg c l?)
     (∀ i ≤ c.length + 1, exe.sizeBefore i = i) ∧
     (∀ i, exe.sizeBefore i ≤ c.length + 2) := by
-  letI : Layout := branchLayout start
   have hall1 : ∀ i (hi : i < c.length),
       (branchLayout start).size c[i] i = 1 := fun i hi => by
     have h0 := hsz1 c[i] (List.getElem_mem hi)
     cases hc : c[i] with
     | instr _ => rfl
-    | label _ => rw [hc] at h0; simp [Kraken.Layout.size] at h0
-    | byteArray bs => rw [hc] at h0; simpa [Kraken.Layout.size] using h0
-    | word n _ => rw [hc] at h0; simpa [Kraken.Layout.size] using h0
+    | label _ => rw [hc] at h0; simp [Kraken.LayoutSpec.size] at h0
+    | byteArray bs => rw [hc] at h0; simpa [Kraken.LayoutSpec.size] using h0
+    | word n _ => rw [hc] at h0; simpa [Kraken.LayoutSpec.size] using h0
   have hsb_le : ∀ i ≤ c.length + 1,
       ((branchLayout start).apply (branchProg c l?)).sizeBefore i = i := by
     intro i hi
@@ -489,7 +493,7 @@ private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (st
         · exact armPadDir_size _ _
       have hex_get : ((branchLayout start).apply (branchProg c l?)).program[i']? =
           some { directive := (if h : i' < c.length then c[i'] else armPadDir), size := 1 } := by
-        rw [Layout.apply_getElem?, hget]; simp [hsz_i']
+        rw [Kraken.LayoutSpec.apply_getElem?, hget]; simp [hsz_i']
       rw [Kraken.Executable.sizeBefore_succ _ hex_get, ih (by omega)]
   refine ⟨hsb_le, fun i => ?_⟩
   have hle_tot :=
@@ -497,7 +501,7 @@ private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (st
   cases l? with
   | none =>
     have hlen : ((branchLayout start).apply (branchProg c none)).program.length = c.length + 1 := by
-      simp [Kraken.Layout.apply, branchProg]
+      simp [Kraken.LayoutSpec.apply_eq, branchProg]
     rw [hlen, hsb_le _ (Nat.le_refl _)] at hle_tot
     omega
   | some l =>
@@ -507,7 +511,7 @@ private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (st
         simp [branchProg]
       have hex_get : ((branchLayout start).apply (branchProg c (some l))).program[c.length + 1]? =
           some { directive := .label l, size := 0 } := by
-        rw [Layout.apply_getElem?, hget]; rfl
+        rw [Kraken.LayoutSpec.apply_getElem?, hget]; rfl
       rw [Kraken.Executable.sizeBefore_succ _ hex_get, hsb_le _ (Nat.le_refl _)]
       rfl
     have hsb3 : ((branchLayout start).apply (branchProg c (some l))).sizeBefore (c.length + 3) =
@@ -516,12 +520,12 @@ private theorem sizeBefore_branchProg (c : List Directive) (l? : Option Sym) (st
         simp [branchProg]
       have hex_get : ((branchLayout start).apply (branchProg c (some l))).program[c.length + 2]? =
           some { directive := armPadDir, size := 1 } := by
-        rw [Layout.apply_getElem?, hget]; simp [armPadDir_size]
+        rw [Kraken.LayoutSpec.apply_getElem?, hget]; simp [armPadDir_size]
       rw [Kraken.Executable.sizeBefore_succ _ hex_get, hsb2]
       rfl
     have hlen : ((branchLayout start).apply (branchProg c (some l))).program.length =
         c.length + 3 := by
-      simp [Kraken.Layout.apply, branchProg]
+      simp [Kraken.LayoutSpec.apply_eq, branchProg]
     rw [hlen, hsb3] at hle_tot
     exact hle_tot
 
@@ -548,9 +552,10 @@ private theorem int64_add_ofNat_inj {start : Int64} {a b : Nat}
     (start : Int64) (hlen : c.length < 2 ^ 30 + 2)
     (hsz1 : ∀ d ∈ c, (branchLayout start).size d 0 = 1) : Host where
   prog := branchProg c l?
-  layout := branchLayout start
+  layout := (branchLayout start).toLayout _
   addr_determines_offset j k heq := by
     have hbd := (sizeBefore_branchProg c l? start hsz1).2
+    dsimp only [Kraken.LayoutSpec.apply] at hbd
     exact int64_add_ofNat_inj (by have := hbd j; omega) (by have := hbd k; omega) heq
 
 private theorem branchHost_addrOf_le (c : List Directive) (l? : Option Sym) (start : Int64)
@@ -590,14 +595,16 @@ private theorem branchHost_labelAddr_none (c : List Directive) (start : Int64)
     (hlen : c.length < 2 ^ 30 + 2)
     (hsz1 : ∀ d ∈ c, (branchLayout start).size d 0 = 1)
     (hnl : Rega.NoLab armTarget.toIsa c) (s : Sym) :
-    armMach.labelAddr (mkBranchHost c none start hlen hsz1) s = -1 := by
+    armMach.labelAddr (mkBranchHost c none start hlen hsz1) s =
+      (none : Option Int64).get! := by
   letI : Host := mkBranchHost c none start hlen hsz1
-  change (Executable.labels Host.exe).label s = -1
-  unfold Executable.labels
-  dsimp only
+  change (Executable.labels Host.exe).label! s = (none : Option Int64).get!
+  rw [Labels.label!_eq_get!_label?]
   suffices hfind : Host.exe.withAddresses.findSome?
       (fun a => if a.directive = .label s then some a.addr else none) = none by
-    rw [hfind]; rfl
+    change (Host.exe.withAddresses.findSome?
+      (fun a => if a.directive = .label s then some a.addr else none)).get! = _
+    rw [hfind]
   rw [List.findSome?_eq_none_iff]
   intro a ha
   have hdmem : a.directive ∈ branchProg c none := withAddresses_mem_prog ha
@@ -613,7 +620,7 @@ private theorem branchHost_labelAddr_some (c : List Directive) (l : Sym) (start 
     (hsz1 : ∀ d ∈ c, (branchLayout start).size d 0 = 1)
     (hnl : Rega.NoLab armTarget.toIsa c) (s : Sym) :
     armMach.labelAddr (mkBranchHost c (some l) start hlen hsz1) s =
-      if s = l then start + Int64.ofNat (c.length + 1) else -1 := by
+      if s = l then start + Int64.ofNat (c.length + 1) else (none : Option Int64).get! := by
   letI : Host := mkBranchHost c (some l) start hlen hsz1
   by_cases hsl : s = l
   · subst hsl
@@ -638,12 +645,13 @@ private theorem branchHost_labelAddr_some (c : List Directive) (l : Sym) (start 
     · exact hnl s hc
     · cases hp
   · simp only [hsl, ↓reduceIte]
-    change (Executable.labels Host.exe).label s = -1
-    unfold Executable.labels
-    dsimp only
+    change (Executable.labels Host.exe).label! s = (none : Option Int64).get!
+    rw [Labels.label!_eq_get!_label?]
     suffices hfind : Host.exe.withAddresses.findSome?
         (fun a => if a.directive = .label s then some a.addr else none) = none by
-      rw [hfind]; rfl
+      change (Host.exe.withAddresses.findSome?
+        (fun a => if a.directive = .label s then some a.addr else none)).get! = _
+      rw [hfind]
     rw [List.findSome?_eq_none_iff]
     intro a ha
     have hdmem : a.directive ∈ branchProg c (some l) := withAddresses_mem_prog ha
@@ -665,7 +673,8 @@ private theorem branchHost_step1_pad_false (c : List Directive) (l? : Option Sym
       ⟨s, armMach.addrOf (mkBranchHost c l? start hlen hsz1) k⟩ P := by
   letI : Host := mkBranchHost c l? start hlen hsz1
   intro hst
-  have hpos : 0 < Host.layout.size armPadDir k := by rw [armPadDir_size]; decide
+  have hpos : 0 < Host.layout.size k := by
+    rw [Kraken.LayoutSpec.toLayout_size (branchLayout start) hk, armPadDir_size]; decide
   have hi := (Host.step1_iff_interp (k := k) (d := armPadDir) hk hpos).mp hst
   exact armPadDir_interp_all s _ _ _ P hi
 
@@ -683,7 +692,8 @@ private theorem branchHost_step1_label_end_false (c : List Directive) (l : Sym) 
     have hget1 : (branchProg c (some l))[c.length + 1]? = some (.label l) := by
       simp [branchProg]
     have hsucc := Host.addrOf_succ (k := c.length + 1) hget1
-    have hsz0 : Host.layout.size (.label l) (c.length + 1) = 0 := rfl
+    have hsz0 : Host.layout.size (c.length + 1) = 0 := by
+      rw [Kraken.LayoutSpec.toLayout_size (branchLayout start) hget1]; rfl
     rw [hsz0] at hsucc
     simpa using hsucc.symm
   rw [haeq]
@@ -759,22 +769,6 @@ private theorem int64_disjoint_ranges {a : Int64} {n : Nat} (hn : n < 2 ^ 30 + 4
     omega
   · left; intro m hm heq; exact h1 ⟨m, hm, heq⟩
 
-private theorem negOne_outside_start (start : Int64)
-    (hs : start = 0x10000000 ∨ start = 0x90000000) {n : Nat} (hn : n < 2 ^ 30 + 4) :
-    ∀ m ≤ n, (-1 : Int64) ≠ start + Int64.ofNat m := by
-  intro m hm heq
-  have hbv := congrArg Int64.toBitVec heq
-  simp only [Int64.toBitVec_add] at hbv
-  have hnat := congrArg BitVec.toNat hbv
-  simp only [BitVec.toNat_add] at hnat
-  have hneg : (-1 : Int64).toBitVec.toNat = 2 ^ 64 - 1 := rfl
-  rw [hneg, int64_ofNat_toNat (by omega)] at hnat
-  rcases hs with rfl | rfl
-  · have h10 : (0x10000000 : Int64).toBitVec.toNat = 0x10000000 := rfl
-    rw [h10] at hnat; omega
-  · have h90 : (0x90000000 : Int64).toBitVec.toNat = 0x90000000 := rfl
-    rw [h90] at hnat; omega
-
 private theorem dual_start_addr_ne {i : Nat} (hi : i < 2 ^ 30 + 2) :
     ((0x10000000 : Int64) + Int64.ofNat (i + 1)).toBitVec ≠
     ((0x90000000 : Int64) + Int64.ofNat (i + 1)).toBitVec := by
@@ -808,7 +802,7 @@ private theorem pair_label_addr_succ (hp : PairHost) (j : Nat) (l : Sym)
   obtain ⟨hbase, hstep, ha0, ha1⟩ := origProg_single_step hj rfl (Or.inl rfl)
   letI := hp.base
   have had : Host.addrOf (baseIdxOf hp j + 1) = Host.addrOf (baseIdxOf hp j) := by
-    rw [Host.addrOf_succ hbase]; simp [Kraken.Layout.size]
+    rw [Host.addrOf_succ hbase]; simp [Kraken.Layout.size, hbase]
   dsimp only [pairMach]
   rw [ha0, ha1, hstep, had]
 
@@ -897,7 +891,7 @@ private theorem pair_reaches_base (hl : LayoutHost pairTarget armLayoutOps) {j1 
     exact hcont
 
 /-- Uniform semantic evaluation of any `ArmBrCond` predicate on `MachineData`. -/
-def armBrCondEval (s : MachineData) : ArmBrCond → Bool
+@[expose] def armBrCondEval (s : MachineData) : ArmBrCond → Bool
   | .cond c => c.interp s.status
   | .cbz w r => s.regs.getRegOrZr r == 0#w.bits
   | .cbnz w r => s.regs.getRegOrZr r != 0#w.bits
@@ -1060,35 +1054,50 @@ private theorem arm_sim_branchHost_call_false
         ⟨wr s .X30 (@Host.addrOf h2 (i + 1)).toBitVec, armMach.labelAddr h2 calSym⟩) : False := by
   let h1 := mkBranchHost c l? 0x10000000 hlen (hsz1 0x10000000)
   let h2 := mkBranchHost c l? 0x90000000 hlen (hsz1 0x90000000)
-  have hneg1_out : ∀ d' : MachineData,
+  have hunres_out : ∀ (a : Int64) (d1 d2 : MachineData),
       Eventually (armMach.step h1)
         (fun st => (st.pc = armMach.addrOf h1 c.length ∧ Qfall st.data) ∨
           (l?.isSome = true ∧ st.pc = armMach.addrOf h1 (c.length + 1) ∧ Qjmp st.data))
-        ⟨d', (-1 : Int64)⟩ → False := fun d' hev => by
-    have hnil := branchHost_directivesAtAddress_nil c l? 0x10000000 hlen (hsz1 0x10000000)
-      (negOne_outside_start 0x10000000 (Or.inl rfl) (n := c.length + 2) (by omega))
-    rcases eventually_of_directivesAtAddress_nil h1 hnil hev with ⟨heq, _⟩ | ⟨_, heq, _⟩
-    · dsimp only at heq
-      rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at heq
-      exact negOne_outside_start 0x10000000 (Or.inl rfl) (n := c.length + 2) (by omega)
-        c.length (by omega) heq
-    · dsimp only at heq
-      rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at heq
-      exact negOne_outside_start 0x10000000 (Or.inl rfl) (n := c.length + 2) (by omega)
-        (c.length + 1) (by omega) heq
+        ⟨d1, a⟩ →
+      Eventually (armMach.step h2)
+        (fun st => (st.pc = armMach.addrOf h2 c.length ∧ Qfall st.data) ∨
+          (l?.isSome = true ∧ st.pc = armMach.addrOf h2 (c.length + 1) ∧ Qjmp st.data))
+        ⟨d2, a⟩ → False := fun a d1 d2 he1 he2 => by
+    rcases int64_disjoint_ranges (a := a) (n := c.length + 2) (by omega) with hout1 | hout2
+    · have hnil := branchHost_directivesAtAddress_nil c l? 0x10000000 hlen (hsz1 0x10000000) hout1
+      rcases eventually_of_directivesAtAddress_nil h1 hnil he1 with ⟨heq, _⟩ | ⟨_, heq, _⟩
+      · dsimp only at heq
+        rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at heq
+        exact hout1 c.length (by omega) heq
+      · dsimp only at heq
+        rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at heq
+        exact hout1 (c.length + 1) (by omega) heq
+    · have hnil := branchHost_directivesAtAddress_nil c l? 0x90000000 hlen (hsz1 0x90000000) hout2
+      rcases eventually_of_directivesAtAddress_nil h2 hnil he2 with ⟨heq, _⟩ | ⟨_, heq, _⟩
+      · dsimp only at heq
+        rw [branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000) (by omega)] at heq
+        exact hout2 c.length (by omega) heq
+      · dsimp only at heq
+        rw [branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000) (by omega)] at heq
+        exact hout2 (c.length + 1) (by omega) heq
   dsimp only at hev1 hev2
   cases hlq : l? with
   | none =>
-    have hz : armMach.labelAddr h1 calSym = -1 := by
+    have hz1 : armMach.labelAddr h1 calSym = (none : Option Int64).get! := by
       simp only [h1, hlq]; exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl calSym
+    have hz2 : armMach.labelAddr h2 calSym = (none : Option Int64).get! := by
+      simp only [h2, hlq]; exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl calSym
     change Eventually (armMach.step h1) _ ⟨_, armMach.labelAddr h1 calSym⟩ at hev1
-    rw [hz] at hev1; exact hneg1_out _ hev1
+    change Eventually (armMach.step h2) _ ⟨_, armMach.labelAddr h2 calSym⟩ at hev2
+    rw [hz1] at hev1; rw [hz2] at hev2; exact hunres_out _ _ _ hev1 hev2
   | some l =>
     have hlab1 : armMach.labelAddr h1 calSym =
-        if calSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1) else -1 := by
+        if calSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
+        else (none : Option Int64).get! := by
       simp only [h1, hlq]; exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl calSym
     have hlab2 : armMach.labelAddr h2 calSym =
-        if calSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1) else -1 := by
+        if calSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
+        else (none : Option Int64).get! := by
       simp only [h2, hlq]; exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl calSym
     change Eventually (armMach.step h1) _ ⟨_, armMach.labelAddr h1 calSym⟩ at hev1
     change Eventually (armMach.step h2) _ ⟨_, armMach.labelAddr h2 calSym⟩ at hev2
@@ -1130,7 +1139,7 @@ private theorem arm_sim_branchHost_call_false
       rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega),
           branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000) (by omega)] at hx_eq
       exact dual_start_addr_ne (by omega) hx_eq
-    · simp only [hcl, ↓reduceIte] at hev1; exact hneg1_out _ hev1
+    · simp only [hcl, ↓reduceIte] at hev1 hev2; exact hunres_out _ _ _ hev1 hev2
 
 private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
     {k : Nat} {c : List Directive} (l? : Option Sym)
@@ -1224,20 +1233,22 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
       · simp only [hki, ↓reduceIte] at hget_orig
         have hrel_ci : armDirRelocatable c[i] = true :=
           hl.hrel c[i] (List.mem_of_getElem? hget_orig)
-        have hpos1 : 0 < h1.layout.size c[i] i := by
+        have hpos1 : 0 < h1.layout.size i := by
+          rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x10000000) hget_c]
           cases hc_i : c[i] with
           | instr _ => exact Nat.zero_lt_one
           | label l =>
             exact absurd (by
               change Kraken.Directive.label l ∈ c; rw [← hc_i]; exact List.getElem_mem hlt) (hnl l)
-          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; simp [armDirRelocatable] at hrel_ci
-        have hpos2 : 0 < h2.layout.size c[i] i := by
+          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; cases hrel_ci
+        have hpos2 : 0 < h2.layout.size i := by
+          rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x90000000) hget_c]
           cases hc_i : c[i] with
           | instr _ => exact Nat.zero_lt_one
           | label l =>
             exact absurd (by
               change Kraken.Directive.label l ∈ c; rw [← hc_i]; exact List.getElem_mem hlt) (hnl l)
-          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; simp [armDirRelocatable] at hrel_ci
+          | byteArray _ | word _ _ => rw [hc_i] at hrel_ci; cases hrel_ci
         rw [show st1 = ⟨st1.data, armMach.addrOf h1 i⟩ from by cases st1; simp_all] at htr1
         have hi1 := (@Host.step1_iff_interp h1 i c[i] hget_c hpos1 mid1 st1.data).mp htr1
         have hi2 := (@Host.step1_iff_interp h2 i c[i] hget_c hpos2 mid2 st1.data).mp htr2
@@ -1267,36 +1278,45 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
           | step _ mid_t htr_t _ =>
             subst hlq
             exact False.elim (branchHost_step1_label_end_false c l 0x10000000 hlen _ s' mid_t htr_t)
-        have hreach_neg1 : ∀ (s' : MachineData), mid1 ⟨s', -1⟩ → False := by
-          intro s' hm1
-          have hev_z := hnext1 ⟨s', -1⟩ hm1
-          have hnil := branchHost_directivesAtAddress_nil c l? 0x10000000 hlen (hsz1 0x10000000)
-            (negOne_outside_start 0x10000000 (Or.inl rfl) (by omega))
-          have hpz := eventually_of_directivesAtAddress_nil h1 hnil hev_z
-          rcases hpz with ⟨heq, _⟩ | ⟨_, heq, _⟩
-          · dsimp only at heq
-            rw [branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega)] at heq
-            exact negOne_outside_start 0x10000000 (Or.inl rfl) (n := c.length + 2) (by omega)
-              c.length (by omega) heq
-          · dsimp only at heq
-            rw [branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega)] at heq
-            exact negOne_outside_start 0x10000000 (Or.inl rfl) (n := c.length + 2) (by omega)
-              (c.length + 1) (by omega) heq
+        have hreach_unres : ∀ (a : Int64) (s' : MachineData),
+            mid1 ⟨s', a⟩ → mid2 ⟨s', a⟩ → False := by
+          intro a s' hm1 hm2
+          rcases int64_disjoint_ranges (a := a) (n := c.length + 2) (by omega) with hout1 | hout2
+          · have hev_z := hnext1 ⟨s', a⟩ hm1
+            have hnil := branchHost_directivesAtAddress_nil c l? 0x10000000 hlen (hsz1 0x10000000)
+              hout1
+            rcases eventually_of_directivesAtAddress_nil h1 hnil hev_z with ⟨heq, _⟩ | ⟨_, heq, _⟩
+            · dsimp only at heq
+              rw [branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega)] at heq
+              exact hout1 c.length (by omega) heq
+            · dsimp only at heq
+              rw [branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega)] at heq
+              exact hout1 (c.length + 1) (by omega) heq
+          · have hev_z := hnext2 ⟨s', a⟩ hm2
+            have hnil := branchHost_directivesAtAddress_nil c l? 0x90000000 hlen (hsz1 0x90000000)
+              hout2
+            rcases eventually_of_directivesAtAddress_nil h2 hnil hev_z with ⟨heq, _⟩ | ⟨_, heq, _⟩
+            · dsimp only at heq
+              rw [branchHost_addrOf_le c l? 0x90000000 hlen _ (by omega)] at heq
+              exact hout2 c.length (by omega) heq
+            · dsimp only at heq
+              rw [branchHost_addrOf_le c l? 0x90000000 hlen _ (by omega)] at heq
+              exact hout2 (c.length + 1) (by omega) heq
         cases hd_eq : c[i] with
         | label l =>
           exact absurd (by
             change Kraken.Directive.label l ∈ c; rw [← hd_eq]; exact List.getElem_mem hlt) (hnl l)
-        | byteArray _ | word _ _ => rw [hd_eq] at hrel_ci; simp [armDirRelocatable] at hrel_ci
+        | byteArray _ | word _ _ => rw [hd_eq] at hrel_ci; cases hrel_ci
         | instr ins =>
           rw [hd_eq] at hrel_ci hi1 hi2
           rcases ins with ⟨w_ins, rop⟩
           by_cases hsp : armOpStraightPure rop = true
           · have hnot_jmp : armLayoutOps.jmpOf? (.instr ⟨w_ins, rop⟩) = none := by
-              cases w_ins <;> cases rop <;> simp [armOpStraightPure] at hsp <;> rfl
+              cases w_ins <;> cases rop <;> first | rfl | cases hsp
             have hnot_cond : armLayoutOps.condOf? (.instr ⟨w_ins, rop⟩) = none := by
-              cases w_ins <;> cases rop <;> simp [armOpStraightPure] at hsp <;> rfl
+              cases w_ins <;> cases rop <;> first | rfl | cases hsp
             have hnot_nf : armLayoutOps.isNoFall (.instr ⟨w_ins, rop⟩) = false := by
-              cases w_ins <;> cases rop <;> simp [armOpStraightPure] at hsp <;> rfl
+              cases w_ins <;> cases rop <;> first | rfl | cases hsp
             obtain ⟨hnew_d, hnf_or_reach, _⟩ := hl.hp2 (k + i) (.instr ⟨w_ins, rop⟩)
               (hd_eq ▸ hget_orig) rfl (fun _ hj' => by rw [hnot_jmp] at hj'; cases hj')
               (fun _ _ hc' => by rw [hnot_cond] at hc'; cases hc')
@@ -1336,31 +1356,43 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
               have htrue : armBrCondEval st1.data bc = true →
                   Eventually (pairMach.step hl.base) post
                     ⟨st1.data, pairMach.labelAddr hl.base tgtSym⟩ := fun hev => by
-                simp only [hev, ↓reduceIte] at hi1
+                simp only [hev, ↓reduceIte] at hi1 hi2
                 cases hlq : l? with
                 | none =>
-                  have hz : armMach.labelAddr h1 tgtSym = -1 := by
+                  have hz1 : armMach.labelAddr h1 tgtSym =
+                      (none : Option Int64).get! := by
                     simp only [h1, hlq]
                     exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl tgtSym
+                  have hz2 : armMach.labelAddr h2 tgtSym =
+                      (none : Option Int64).get! := by
+                    simp only [h2, hlq]
+                    exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl tgtSym
                   change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
-                  rw [hz] at hi1
-                  exact False.elim (hreach_neg1 st1.data hi1)
+                  change mid2 ⟨st1.data, armMach.labelAddr h2 tgtSym⟩ at hi2
+                  rw [hz1] at hi1; rw [hz2] at hi2
+                  exact False.elim (hreach_unres _ st1.data hi1 hi2)
                 | some l =>
                   have hlab1 : armMach.labelAddr h1 tgtSym =
                       if tgtSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
-                      else -1 := by
+                      else (none : Option Int64).get! := by
                     simp only [h1, hlq]
                     exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl tgtSym
+                  have hlab2 : armMach.labelAddr h2 tgtSym =
+                      if tgtSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
+                      else (none : Option Int64).get! := by
+                    simp only [h2, hlq]
+                    exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl tgtSym
                   change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
-                  rw [hlab1] at hi1
+                  change mid2 ⟨st1.data, armMach.labelAddr h2 tgtSym⟩ at hi2
+                  rw [hlab1] at hi1; rw [hlab2] at hi2
                   by_cases htl : tgtSym = l
                   · subst htl
                     simp only [↓reduceIte] at hi1
                     have hm1 : mid1 ⟨st1.data, armMach.addrOf h1 (c.length + 1)⟩ := by
                       rw [branchHost_machAddrOf_le c l? 0x10000000 hlen _ (by omega)]; exact hi1
                     exact hreach_lbl tgtSym st1.data hlq hm1
-                  · simp only [htl, ↓reduceIte] at hi1
-                    exact False.elim (hreach_neg1 st1.data hi1)
+                  · simp only [htl, ↓reduceIte] at hi1 hi2
+                    exact False.elim (hreach_unres _ st1.data hi1 hi2)
               have hfalse : armBrCondEval st1.data bc = false →
                   Eventually (pairMach.step hl.base) post
                     ⟨st1.data, pairMach.addrOf hl.base (hl.k0 + hl.mapIdx (k + i + 1))⟩ :=
@@ -1422,84 +1454,100 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                     from by omega]
                   exact pair_reaches_base hl hreach (hfalse hev)
             | none =>
-              cases rop with
-              | CBZ _ tgt | CBNZ _ tgt | TBZ _ _ tgt | TBNZ _ _ tgt =>
-                cases tgt <;> cases w_ins <;>
-                  simp [armDirRelocatable, armOpStraightPure, armLayoutOps] at hrel_ci hbc
-              | B_cond cc tgt =>
-                cases tgt with
-                | label _ =>
-                  have hinv : armCondInvertible cc = true := by
-                    simpa [armDirRelocatable] using hrel_ci
-                  cases cc <;> simp [armCondInvertible, armLayoutOps, armCondOfKraken?] at hinv hbc
-                | _ => simp [armDirRelocatable, armOpStraightPure] at hrel_ci
-              | B tgt =>
-                cases tgt <;> try (simp [armDirRelocatable, armOpStraightPure] at hrel_ci)
-                rename_i tgtSym
-                simp only [Directive.interp, Instr.interp, Operation.interp,
-                  ConstExpr.evalBranchTarget, Effects.All] at hi1
-                cases hlq : l? with
-                | none =>
-                  have hz : armMach.labelAddr h1 tgtSym = -1 := by
-                    simp only [h1, hlq]
-                    exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl tgtSym
-                  change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
-                  rw [hz] at hi1; exact False.elim (hreach_neg1 st1.data hi1)
-                | some l =>
-                  have hlab1 : armMach.labelAddr h1 tgtSym =
-                      if tgtSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
-                      else -1 := by
-                    simp only [h1, hlq]
-                    exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl tgtSym
-                  change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
-                  rw [hlab1] at hi1
-                  by_cases htl : tgtSym = l
-                  · subst htl
-                    simp only [↓reduceIte] at hi1
-                    have hm1 : mid1 ⟨st1.data, armMach.addrOf h1 (c.length + 1)⟩ := by
-                      rw [branchHost_machAddrOf_le c l? 0x10000000 hlen _ (by omega)]; exact hi1
-                    have hcont_l := hreach_lbl tgtSym st1.data hlq hm1
-                    rw [haddr_ki]
-                    rw [hd_eq] at hget_orig
-                    change hl.origCode[k + i]? = some (armMkJmp tgtSym) at hget_orig
-                    by_cases hmem : Kraken.Directive.label tgtSym ∈ hl.origCode
-                    · rcases hl.hp3 (k + i) tgtSym hget_orig hmem with
-                        ⟨jl, hjl, hsame⟩ | hnew_jmp
-                      · rw [pair_addrOf_sameAddr hl hsame, ← pair_labelAddr_of_newCode hl hjl]
-                        exact hcont_l
-                      · have hpair_jmp : (pairMach.prog hl.base)[hl.k0 + hl.mapIdx (k + i)]? =
+              cases w_ins with
+              | W32 =>
+                cases rop with
+                | CBZ _ tgt | CBNZ _ tgt | TBZ _ _ tgt | TBNZ _ _ tgt =>
+                  cases tgt <;> first | (cases hrel_ci; done) | (cases hbc; done)
+                | _ => exact absurd hrel_ci hsp
+              | W64 =>
+                cases rop with
+                | CBZ _ tgt | CBNZ _ tgt | TBZ _ _ tgt | TBNZ _ _ tgt =>
+                  cases tgt <;> first | (cases hrel_ci; done) | (cases hbc; done)
+                | B_cond cc tgt =>
+                  cases tgt with
+                  | label _ =>
+                    have hinv : armCondInvertible cc = true := hrel_ci
+                    cases cc <;> first | (cases hinv; done) | (cases hbc; done)
+                  | _ => cases hrel_ci
+                | B tgt =>
+                  cases tgt <;> try (cases hrel_ci; done)
+                  rename_i tgtSym
+                  simp only [Directive.interp, Instr.interp, Operation.interp,
+                    ConstExpr.evalBranchTarget, Effects.All] at hi1 hi2
+                  cases hlq : l? with
+                  | none =>
+                    have hz1 : armMach.labelAddr h1 tgtSym =
+                        (none : Option Int64).get! := by
+                      simp only [h1, hlq]
+                      exact branchHost_labelAddr_none c 0x10000000 hlen _ hnl tgtSym
+                    have hz2 : armMach.labelAddr h2 tgtSym =
+                        (none : Option Int64).get! := by
+                      simp only [h2, hlq]
+                      exact branchHost_labelAddr_none c 0x90000000 hlen _ hnl tgtSym
+                    change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
+                    change mid2 ⟨st1.data, armMach.labelAddr h2 tgtSym⟩ at hi2
+                    rw [hz1] at hi1; rw [hz2] at hi2
+                    exact False.elim (hreach_unres _ st1.data hi1 hi2)
+                  | some l =>
+                    have hlab1 : armMach.labelAddr h1 tgtSym =
+                        if tgtSym = l then (0x10000000 : Int64) + Int64.ofNat (c.length + 1)
+                        else (none : Option Int64).get! := by
+                      simp only [h1, hlq]
+                      exact branchHost_labelAddr_some c l 0x10000000 hlen _ hnl tgtSym
+                    have hlab2 : armMach.labelAddr h2 tgtSym =
+                        if tgtSym = l then (0x90000000 : Int64) + Int64.ofNat (c.length + 1)
+                        else (none : Option Int64).get! := by
+                      simp only [h2, hlq]
+                      exact branchHost_labelAddr_some c l 0x90000000 hlen _ hnl tgtSym
+                    change mid1 ⟨st1.data, armMach.labelAddr h1 tgtSym⟩ at hi1
+                    change mid2 ⟨st1.data, armMach.labelAddr h2 tgtSym⟩ at hi2
+                    rw [hlab1] at hi1; rw [hlab2] at hi2
+                    by_cases htl : tgtSym = l
+                    · subst htl
+                      simp only [↓reduceIte] at hi1
+                      have hm1 : mid1 ⟨st1.data, armMach.addrOf h1 (c.length + 1)⟩ := by
+                        rw [branchHost_machAddrOf_le c l? 0x10000000 hlen _ (by omega)]; exact hi1
+                      have hcont_l := hreach_lbl tgtSym st1.data hlq hm1
+                      rw [haddr_ki]
+                      rw [hd_eq] at hget_orig
+                      change hl.origCode[k + i]? = some (armMkJmp tgtSym) at hget_orig
+                      by_cases hmem : Kraken.Directive.label tgtSym ∈ hl.origCode
+                      · rcases hl.hp3 (k + i) tgtSym hget_orig hmem with
+                          ⟨jl, hjl, hsame⟩ | hnew_jmp
+                        · rw [pair_addrOf_sameAddr hl hsame, ← pair_labelAddr_of_newCode hl hjl]
+                          exact hcont_l
+                        · have hpair_jmp : (pairMach.prog hl.base)[hl.k0 + hl.mapIdx (k + i)]? =
+                              some (armMkJmp tgtSym) := pair_base_get_of_new hl hnew_jmp
+                          exact pair_jmp_step_eventually hl.base hpair_jmp hcont_l
+                      · obtain ⟨hnew_jmp, _, _⟩ := hl.hp2 (k + i) (armMkJmp tgtSym) hget_orig rfl
+                          (fun l' hl' => by
+                            cases hl'; exact hmem)
+                          (fun _ _ hc' => by cases hc')
+                        have hpair_jmp : (pairMach.prog hl.base)[hl.k0 + hl.mapIdx (k + i)]? =
                             some (armMkJmp tgtSym) := pair_base_get_of_new hl hnew_jmp
                         exact pair_jmp_step_eventually hl.base hpair_jmp hcont_l
-                    · obtain ⟨hnew_jmp, _, _⟩ := hl.hp2 (k + i) (armMkJmp tgtSym) hget_orig rfl
-                        (fun l' hl' => by
-                          simp only [armLayoutOps, armMkJmp, Option.some.injEq] at hl'
-                          subst hl'; exact hmem)
-                        (fun _ _ hc' => by simp [armLayoutOps, armMkJmp] at hc')
-                      have hpair_jmp : (pairMach.prog hl.base)[hl.k0 + hl.mapIdx (k + i)]? =
-                          some (armMkJmp tgtSym) := pair_base_get_of_new hl hnew_jmp
-                      exact pair_jmp_step_eventually hl.base hpair_jmp hcont_l
-                  · simp only [htl, ↓reduceIte] at hi1; exact False.elim (hreach_neg1 st1.data hi1)
-              | BL tgt =>
-                cases tgt <;> try (simp [armDirRelocatable, armOpStraightPure] at hrel_ci)
-                rename_i calSym
-                exfalso
-                simp only [t_step_simp, Reg64s.setRegOrZr_reg64] at hi1 hi2
-                rw [show BitVec.ofInt 64 (@Host.addrOf h1 (i + 1)).toInt =
-                    (@Host.addrOf h1 (i + 1)).toBitVec by
-                  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]] at hi1
-                rw [show BitVec.ofInt 64 (@Host.addrOf h2 (i + 1)).toInt =
-                    (@Host.addrOf h2 (i + 1)).toBitVec by
-                  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]] at hi2
-                exact arm_sim_branchHost_call_false l? hlen hsz1 hnl Qfall Qjmp hQjmp_x30
-                  st1.data i hlt calSym (hnext1 _ hi1) (hnext2 _ hi2)
-              | RET _ =>
-                exfalso
-                simp only [t_step_simp] at hi1 hi2
-                exact arm_sim_branchHost_ret_false l? hlen hsz1 Qfall Qjmp _ _
-                  (hnext1 _ hi1) (hnext2 _ hi2)
-              | _ =>
-                simp only [armDirRelocatable] at hrel_ci
-                exact absurd hrel_ci hsp
+                    · simp only [htl, ↓reduceIte] at hi1 hi2
+                      exact False.elim (hreach_unres _ st1.data hi1 hi2)
+                | BL tgt =>
+                  cases tgt <;> try (cases hrel_ci; done)
+                  rename_i calSym
+                  exfalso
+                  simp only [t_step_simp, Reg64s.setRegOrZr_reg64] at hi1 hi2
+                  rw [show BitVec.ofInt 64 (@Host.addrOf h1 (i + 1)).toInt =
+                      (@Host.addrOf h1 (i + 1)).toBitVec by
+                    rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]] at hi1
+                  rw [show BitVec.ofInt 64 (@Host.addrOf h2 (i + 1)).toInt =
+                      (@Host.addrOf h2 (i + 1)).toBitVec by
+                    rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]] at hi2
+                  exact arm_sim_branchHost_call_false l? hlen hsz1 hnl Qfall Qjmp hQjmp_x30
+                    st1.data i hlt calSym (hnext1 _ hi1) (hnext2 _ hi2)
+                | RET _ =>
+                  exfalso
+                  simp only [t_step_simp] at hi1 hi2
+                  exact arm_sim_branchHost_ret_false l? hlen hsz1 Qfall Qjmp _ _
+                    (hnext1 _ hi1) (hnext2 _ hi2)
+                | _ => exact absurd hrel_ci hsp
       · have heq_ki : k + i = hl.origCode.length := by omega
         simp only [heq_ki, Nat.lt_irrefl, ↓reduceIte] at hget_orig
         have hpad_i : (branchProg c l?)[i]? = some armPadDir :=
@@ -1543,7 +1591,7 @@ private theorem arm_noLab_infix_cases (hl : LayoutHost pairTarget armLayoutOps)
         split at hget1
         · simp only [Option.some.injEq] at hget1
           have := hnl_of _ (List.getElem_mem hi)
-          rw [← hget1] at this; simp [armLayoutOps] at this
+          rw [← hget1] at this; cases this
         · cases hget1
     · right; right
       have hd0_pad : d0 = armPadDir := by
@@ -1556,7 +1604,7 @@ private theorem arm_noLab_infix_cases (hl : LayoutHost pairTarget armLayoutOps)
           · split at hget0
             · have heq0 := (Option.some.inj hget0).symm
               have := hnl_of d0 (List.mem_cons_self ..)
-              rw [heq0] at this; simp [armLayoutOps] at this
+              rw [heq0] at this; cases this
             · exact (Option.some.inj hget0).symm
           · cases hget0
       cases rest with
@@ -1576,20 +1624,20 @@ private theorem arm_noLab_infix_cases (hl : LayoutHost pairTarget armLayoutOps)
           split at hget1
           · simp only [Option.some.injEq] at hget1
             have := hnl_of d1 (by simp)
-            rw [← hget1] at this; simp [armLayoutOps] at this
+            rw [← hget1] at this; cases this
           · cases hget1
         · simp only [h2, ↓reduceIte] at hget0
           split at hget0
           · by_cases hmod : (k - (hl.origCode.length + 1)) % 2 = 0
             · simp only [hmod, ↓reduceIte, Option.some.injEq] at hget0
               have := hnl_of d0 (List.mem_cons_self ..)
-              rw [← hget0] at this; simp [armLayoutOps] at this
+              rw [← hget0] at this; cases this
             · have hmod1 : (k + 1 - (hl.origCode.length + 1)) % 2 = 0 := by omega
               simp only [hmod1, ↓reduceIte] at hget1
               split at hget1
               · simp only [Option.some.injEq] at hget1
                 have := hnl_of d1 (by simp)
-                rw [← hget1] at this; simp [armLayoutOps] at this
+                rw [← hget1] at this; cases this
               · cases hget1
           · cases hget0
 

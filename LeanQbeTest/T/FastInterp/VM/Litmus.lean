@@ -10,6 +10,7 @@ import LeanQbe.T.FastInterp.VM
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.LitmusProgs
 import LeanQbeTest.T.FastInterp.BsHarness
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.VM
@@ -169,6 +170,6 @@ private theorem tracer_halts :
   let res := runSafeWith tracerP tracerFn [13, 29, 0] tracerMem tracer_halts
   res.1 == [42] && ld8Spec res.2 0 == 42
 
-#print axioms collatz_6_halts
+#assert_std3 collatz_6_halts
 
 end LeanQbeTest.T.FastInterp.VM.Litmus

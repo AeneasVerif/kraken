@@ -101,10 +101,8 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
             ∀ ρ, (ng.evalLit ρ ⟨a⟩ && ng.evalLit ρ ⟨b⟩) =
               (ng.evalLit ρ ⟨lhs⟩ && ng.evalLit ρ ⟨rhs⟩))
           · tactic =>
-              rename_i _J st m1 hm1 ha2 hb2 hab haLen hbLen hNe hOpp hEv
-              rcases st with ⟨a, b, ⟨⟩⟩
+              rename_i _J a b m1 hm1 ha2 hb2 hab haLen hbLen hNe hOpp hEv
               subst hm1
-              dsimp only at ha2 hb2 hab haLen hbLen hNe hOpp hEv
               have hStartMod : ((cecHashPairSpecVal a b) &&& (s.ht_cap - 1#32)).toNat =
                   (cecHashPairSpecVal a b).toNat % s.ht_cap.toNat := by
                 have hCapPos : 0 < s.ht_cap.toNat := by have := hInv.2.2.1; omega

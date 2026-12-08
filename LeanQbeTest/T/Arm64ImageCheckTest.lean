@@ -5,6 +5,7 @@ import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Tests for the AArch64 Image Validator (`Arm64ImageCheckTest`)
@@ -223,38 +224,25 @@ example : lratImgU.textNat = lratImg.textNat := rfl
 #assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_loaded
 #assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_loaded
 #assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_labelsUnique
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_core
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_progSmall
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_validNat
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_textSize
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hasValidEntry
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_prog
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_infixAt
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_append
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_append_of
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_of_walk
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.prog_labelsUnique
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.dirs_labelsUnique
-#assert_std3 smallImg.checked
-#assert_std3 smallImg.loaded
-#assert_std3 small_loaded
-#assert_std3 small_loaded_of_bound
-#assert_std3 small_entry_addrs
-#assert_std3 small_infix
-#assert_std3 smallImgU.core
-#assert_std3 smallU_loaded
-#assert_std3 lratImg.checked
-#assert_std3 lratImg.loaded
-#assert_std3 lrat_loaded
-#assert_std3 lrat_infix
-#assert_std3 lrat_hosts
-#assert_std3 lratImgU.hosts
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_hosts
-#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hosts
-#assert_std3 small_core_chunked
-#assert_std3 lratCode_unique
-#assert_std3 lratImgU.core
-#assert_std3 lratU_loaded
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_core,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_progSmall,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_validNat,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_textSize,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hasValidEntry,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_prog,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_infixAt,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_append,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.walk_append_of,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_of_walk,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.prog_labelsUnique,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.ImageLit.dirs_labelsUnique, ``smallImg.checked,
+  ``smallImg.loaded, ``small_loaded, ``small_loaded_of_bound, ``small_entry_addrs,
+  ``small_infix, ``smallImgU.core, ``smallU_loaded, ``lratImg.checked, ``lratImg.loaded,
+  ``lrat_loaded, ``lrat_infix, ``lrat_hosts, ``lratImgU.hosts,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_hosts,
+  ``LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hosts, ``small_core_chunked,
+  ``lratCode_unique, ``lratImgU.core, ``lratU_loaded]
 
 /-! ## 6. Flatten & PoolTail Helpers -/
 

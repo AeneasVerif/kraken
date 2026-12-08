@@ -1,0 +1,8 @@
+(set-logic QF_LIA)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(assert (= (+ (* 2 x) (* 3 y) (* (- 4) z)) 11))
+(assert (not (>= (* 2 x) (+ 11 (* (- 3) y) (* 4 z)))))
+(check-sat)
+(get-proof)

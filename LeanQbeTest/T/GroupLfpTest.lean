@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.GroupLfpLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Tests of `LeanQbe.T.GroupLfpLemmas` (least join-point solution `Js^*`)
@@ -309,33 +311,14 @@ theorem swap_commute (Γ : Env) (x : Val i64) (m : Mem 64) (Q : Post [i64]) (X :
 
 /-! ## 6. Axioms -/
 
-#print axioms Tup.get_ofMember
-#print axioms diag_zip
-#print axioms DiagV.append
-#print axioms DiagV.cons
-#print axioms mono_zip
-#print axioms mono_zip_self
-#print axioms MonoD.append
-#print axioms argRel_val
-#print axioms trel_vals
-#print axioms wp_label_mono
-#print axioms wp_labelfree_iff
-#print axioms lfp_get
-#print axioms lfp_le
-#print axioms lfp_closed
-#print axioms wp_group_iff
-#print axioms WfB.weaken_append
-#print axioms group_const
-#print axioms group_let
-#print axioms group_load
-#print axioms group_store
-#print axioms group_call
-#print axioms group_jnz_then
-#print axioms group_jnz_else
-#print axioms group_group_swap
-#print axioms letSrc_spec
-#print axioms lfp_spinB
-#print axioms call_commute
-#print axioms swap_commute
+#assert_std3 Tup.get_ofMember
+#assert_std3 diag_zip
+#assert_std3 DiagV.append
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``DiagV.cons, ``mono_zip, ``mono_zip_self, ``MonoD.append, ``argRel_val, ``trel_vals,
+  ``wp_label_mono, ``wp_labelfree_iff, ``lfp_get, ``lfp_le, ``lfp_closed, ``wp_group_iff,
+  ``WfB.weaken_append, ``group_const, ``group_let, ``group_load, ``group_store, ``group_call,
+  ``group_jnz_then, ``group_jnz_else, ``group_group_swap, ``letSrc_spec, ``lfp_spinB,
+  ``call_commute, ``swap_commute]
 
 end LeanQbe.T.GroupLfpTest

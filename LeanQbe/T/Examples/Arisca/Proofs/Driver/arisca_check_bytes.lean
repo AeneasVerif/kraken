@@ -177,7 +177,7 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
       (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
         region workPtr workLen.toNat ⋆ R) m' →
       Q (ret, ⟨⟩) m') :
-    wp Γ Q X (checkBytesLoopExpr aigPtr aigLen artPtr artLen workPtr workLen
+    wp Γ Q X (checkBytesLoopExpr aigPtr aigLen artPtr artLen
       (workPtr + BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8))
       (BitVec.ofNat 64 (workLen.toNat - (8 - workPtr.toNat % 8) % 8))) m := by
   let padNat := (8 - workPtr.toNat % 8) % 8
@@ -386,7 +386,7 @@ public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : 
                     pad_ge_of_not_lt_mod (by assumption)
                   rw [bv64_pad_bv_eq workPtr, bv64_avail_sub_eq hpad_lt8 hlen_ge]
                   apply_kernel_wp_change
-                    (checkBytesLoopExpr aigPtr aigLen artPtr artLen workPtr workLen
+                    (checkBytesLoopExpr aigPtr aigLen artPtr artLen
                       (workPtr + BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8))
                       (BitVec.ofNat 64 (workLen.toNat - (8 - workPtr.toNat % 8) % 8)))
                   exact check_bytes_loop_wp Γ hMain haigLen hartLen hw_pos hartFit hw_fit

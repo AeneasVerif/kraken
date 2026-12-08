@@ -4,10 +4,11 @@ import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Main
 import LeanQbe.T.MainHints
 import LeanQbe.T.Spill
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Hot-Loop Untrusted Spill & Branch Hint Tests (`SpillHotloopTest`)
@@ -33,15 +34,15 @@ namespace LeanQbeTest.T.SpillHotloopTest
 
 open LeanQbe.T LeanQbe.T.Amd64
 
-meta def x64Hints (f : Fn) : x64Target.toIsa.Hints :=
-  Spill.hints x64Target.toIsa f
+meta def x64Hints (f : Fn) : x64Isa.Hints :=
+  Spill.hints x64Isa f
 
 meta def x64Check (f : Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
   let mf := f.mid x64LegalTarget
-  let h := Spill.hints x64Target.toIsa mf
-  (Rega.lowerFn x64Target.toIsa h mf.ext mf).isOk &&
-  (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes exs [] 0 [f]
-    [Fn.computeHints x64Target.toIsa x64LegalTarget f]).isOk
+  let h := Spill.hints x64Isa mf
+  (Rega.lowerFn x64Isa h mf.ext mf).isOk &&
+  (compileModule x64Isa x64LegalTarget x64Frame.raBytes exs [] 0 [f]
+    [Fn.computeHints x64Isa x64LegalTarget f]).isOk
 
 meta def jnzIpsWhere (p : Live.Tree → Live.Tree → Bool) : Live.Tree → List Nat
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k
@@ -178,8 +179,8 @@ meta def coldLoopCallFn : Fn :=
 #guard
   let t0 := (Live.Tree.ofFn coldLoopCallFn).1
   let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin t0)
-  let c16 : Spill.Ctx x64Target.toIsa := {
-    allGpr := x64Target.frame.allocatable, allVec := [], gReg := .empty, vReg := .empty,
+  let c16 : Spill.Ctx x64Isa := {
+    allGpr := x64Frame.allocatable, allVec := [], gReg := .empty, vReg := .empty,
     nGpr := 16, nVec := 0, gAlloc := List.range 16, csIds := [], vAlloc := [],
     gScr := none, vScr := none, cross := .empty, loops, loopReach, blkLoops := .empty,
     banks := .empty, flagHome := .empty, bparams := .empty, lTrie := .empty,
@@ -240,14 +241,14 @@ meta def csOrderThreeVarsFn : Fn :=
 
 /-! ## 3b. C5 Dead setcc Elision Across LEA / Load / Store -/
 
-meta def x64Code (f : Fn) : List x64Target.toIsa.Directive :=
+meta def x64Code (f : Fn) : List x64Isa.Directive :=
   let mf := f.mid x64LegalTarget
-  let h := Spill.hints x64Target.toIsa mf
-  match Rega.lowerFn x64Target.toIsa h mf.ext mf with
-  | .ok c => x64Target.toIsa.postPair c
+  let h := Spill.hints x64Isa mf
+  match Rega.lowerFn x64Isa h mf.ext mf with
+  | .ok c => x64Isa.postPair c
   | .error _ => []
 
-meta def isSetccDir : x64Target.toIsa.Directive → Bool
+meta def isSetccDir : x64Isa.Directive → Bool
   | .instr (.regular _ _ (.setcc _ _)) => true
   | _ => false
 
@@ -282,7 +283,7 @@ meta def cmpJnzLeaLoadStoreX64Fn : Fn :=
 
 /-! ## 3c. H1 Single-Arm Cold Spill Sinking & Pass-Through BP Slot Coalescing -/
 
-meta def countHintSt (nip : Nat) (h : x64Target.toIsa.Hints) : Nat :=
+meta def countHintSt (nip : Nat) (h : x64Isa.Hints) : Nat :=
   (List.range nip).foldl (fun n ip =>
     n + ((h.pre.find? ip).map fun ps =>
       (ps.moves.filter fun | .st .. => true | _ => false).length).getD 0) 0
@@ -339,10 +340,10 @@ meta def coldArmSingleSideSinkFn : Fn :=
 #guard
   let mf := coldArmSingleSideSinkFn.mid x64LegalTarget
   let nip := (Live.Tree.ofFn mf).2.2.2.2.1
-  let hSink := Spill.hints x64Target.toIsa mf (cfg := {})
-  let hNoSink := Spill.hints x64Target.toIsa mf (cfg := { sink := false })
-  (Rega.lowerFn x64Target.toIsa hSink mf.ext mf).isOk &&
-  (Rega.lowerFn x64Target.toIsa hNoSink mf.ext mf).isOk &&
+  let hSink := Spill.hints x64Isa mf (cfg := {})
+  let hNoSink := Spill.hints x64Isa mf (cfg := { sink := false })
+  (Rega.lowerFn x64Isa hSink mf.ext mf).isOk &&
+  (Rega.lowerFn x64Isa hNoSink mf.ext mf).isOk &&
   countHintSt nip hSink ≤ countHintSt nip hNoSink
 
 -- `coalescePassThroughSlotBPs` coalesces a pure jump-forwarding block parameter (`isBp = true`,
@@ -364,14 +365,6 @@ meta def coldArmSingleSideSinkFn : Fn :=
 
 /-! ## 4. Target Isolation Check -/
 
-open Lean in
-private def isForbiddenMod (m : Name) : Bool :=
-  let s := m.toString
-  (s.splitOn "Arm64").length > 1 || s.startsWith "Kraken.AArch64" ||
-    (s.splitOn "Vll").length > 1
-
-#eval show Lean.MetaM Unit from do
-  let bad := (← Lean.getEnv).header.moduleNames.filter isForbiddenMod
-  if !bad.isEmpty then throwError "SpillHotloopTest imports forbidden module: {bad.toList}"
+#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArmOrVll "SpillHotloopTest"
 
 end LeanQbeTest.T.SpillHotloopTest

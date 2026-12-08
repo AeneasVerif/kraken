@@ -180,7 +180,7 @@ private theorem apply_post_vq_wp (Γ : T.Env)
         qMem s' qm' qs' ql' qh' ix' ix2' bx' vqOff'' vq'' vqSkip'' ⋆ R) m' →
       Q (true, ⟨⟩) m') :
     wp Γ Q X (applyLoop4Expr cx sym s1.cur_rm s1.cur_rl s1.cur_rh s1.cur_rp s1.cur_nr
-      s1.bx nb slB iEnd s1.cur_nr qEnd (s1.pool.getD s1.pc.toNat 0#64)
+      s1.bx nb s1.cur_nr (s1.pool.getD s1.pc.toNat 0#64)
       (s1.tm.getD s1.tc.toNat 0#64) (s1.tl.getD s1.tc.toNat 0#64)
       (s1.th.getD s1.tc.toNat 0#64) s1.ptop) mV := by
   have hpcap1 : s1.pcap = s.pcap := by rw [hs1]
@@ -353,7 +353,7 @@ private theorem apply_post_bx_wp (Γ : T.Env)
         qMem s' qm' qs' ql' qh' ix' ix2' bx' vqOff' vq' vqSkip' ⋆ R) m' →
       Q (ok, ⟨⟩) m') :
     wp Γ Q X (applyLoop2Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr s.tn
-      s.bx nb slB iEnd) mL := by
+      s.bx nb slB) mL := by
   refine apply_slR_loop_wp Γ hComp hpc htc htn htcap30 hqcap32 hptop hpcap32
     htm0 htm1 hp0 hp1 hnb_pos hnb_tn hinc hslB hNonEmpty hcurNr_rm hcurSl hcurTot
     hSlices hSorted hSig hTot hbxMem hmL' ?_ ?_
@@ -375,9 +375,9 @@ private theorem apply_post_bx_wp (Γ : T.Env)
     have hpcap1 : s1.pcap = s.pcap := by rw [hs1]
     have hnn1 : s1.n_nets = s.n_nets := by rw [hs1]
     rw [show applyLoop3Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
-          s.bx nb slB iEnd =
+          s.bx nb =
         applyLoop3Expr cx sym s1.cur_rm s1.cur_rl s1.cur_rh s1.cur_rp s1.cur_nr
-          s1.bx nb slB iEnd by rw [hs1]]
+          s1.bx nb by rw [hs1]]
     refine apply_vq_loop_wp Γ hMvan hpc1 htc1 (by rw [hcurNr1, hqcap1]; exact hcurNr_qcap)
       (by rw [hqcap1]; exact hqcap32) (by rw [hpcap1]; exact hpcap32)
       (by rw [hnn1]; exact hnn32) (by rw [hcurNr1]; exact hcurNr_rm)

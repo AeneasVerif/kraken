@@ -6,7 +6,8 @@ import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Spill
@@ -111,8 +112,8 @@ meta def subZextAluMemFn : Fn :=
 #guard flatChk sameRegZextAluMemFn
 #guard flatChk subZextAluMemFn
 
-#print axioms LeanQbe.T.Amd64.x64Target
-#print axioms LeanQbe.T.Amd64.x64LabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Amd64.x64Target
+#assert_std3 LeanQbe.T.Amd64.x64LabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.X64AluMemCascadeTest

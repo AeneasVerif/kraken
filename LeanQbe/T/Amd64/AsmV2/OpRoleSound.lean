@@ -120,7 +120,18 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                 form.iclass == "NOP")) with
         | true => simp [hvxnr] at hextr
         | false =>
-        simp only [hvxnr, Bool.false_eq_true, ↓reduceIte, pure, Option.some.injEq] at hextr
+        cases himm66c :
+            (stEnd.seenImmune66 != (form.iclass == "ADCX" || form.iclass == "ADOX")) with
+        | true => simp [hvxnr, himm66c] at hextr
+        | false =>
+        cases himm66ok :
+            (stEnd.seenImmune66 &&
+              (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
+               stEnd.opcodes != [0x0F, 0x38, 0xF6])) with
+        | true => simp [hvxnr, himm66c, himm66ok] at hextr
+        | false =>
+        simp only [hvxnr, himm66c, himm66ok, Bool.false_eq_true, ↓reduceIte,
+          pure, Option.some.injEq] at hextr
         have hchecks := hbad
         have hdk : d.key =
             { iclass := form.iclass, isVex := stEnd.seenVex, opcodes := stEnd.opcodes
@@ -155,6 +166,18 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                 form.iclass == "NOP") <;>
               first | rfl | (rw [ha, hb] at hvxnr; cases hvxnr)
           simpa [heVex, heRoles, heOpc, hic] using hbeq
+        have heImm66 : stEnd.seenImmune66 =
+            (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") := by
+          have hbeq : stEnd.seenImmune66 =
+              (form.iclass == "ADCX" || form.iclass == "ADOX") := by
+            cases ha : stEnd.seenImmune66 <;>
+              cases hb : (form.iclass == "ADCX" || form.iclass == "ADOX") <;>
+              first | rfl | (rw [ha, hb] at himm66c; cases himm66c)
+          simpa [hic] using hbeq
+        have heImm66Ok : (stEnd.seenImmune66 &&
+            (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
+             stEnd.opcodes != [0x0F, 0x38, 0xF6])) = false :=
+          himm66ok
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hchecks
         have hokMod : (stEnd.modIs3? == some false) = stEnd.seenModrmNt := by
           have h1 := hchecks.1.1
@@ -203,6 +226,7 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
         obtain ⟨env₂, hmatPat, hfin⟩ :=
           matchPatToks_of_scanPatToks (tail := tail) hval hmatch hnBoth heOpc heSrm heMod heReg
             heImm heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 hokMod
+            heImm66 heImm66Ok
             form.pattern {} env₁ (by decide) (fun h => by simp at h) hscan hmono hEnv0
         rw [hpre0] at hmatPat
         have hspMatch : form.space = sp := by
@@ -295,14 +319,22 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
       (env.get "REXB" * 8 + env.get "SRM") (env.get "REX" == 1))
   | .reg16R, o => o.reg? = some (resolveGpr 1 (env.get "REXR" * 8 + env.get "REG") true)
   | .reg16B, o => o.reg? = some (resolveGpr 1 (env.get "REXB" * 8 + env.get "RM") true)
-  | .reg32R, o | .regzR, o => o.reg? = some (resolveGpr 2 (env.get "REXR" * 8 + env.get "REG") true)
-  | .reg32B, o | .regzB, o => o.reg? = some (resolveGpr 2 (env.get "REXB" * 8 + env.get "RM") true)
+  | .reg32R, o => o.reg? = some (resolveGpr 2 (env.get "REXR" * 8 + env.get "REG") true)
+  | .regzR, o =>
+    o.reg? = some (resolveGpr (if env.get "EOSZ" == 1 then 1 else 2)
+      (env.get "REXR" * 8 + env.get "REG") true)
+  | .reg32B, o => o.reg? = some (resolveGpr 2 (env.get "REXB" * 8 + env.get "RM") true)
+  | .regzB, o =>
+    o.reg? = some (resolveGpr (if env.get "EOSZ" == 1 then 1 else 2)
+      (env.get "REXB" * 8 + env.get "RM") true)
   | .reg32N, o =>
     o.reg? = some (resolveGpr 2 (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) true)
   | .reg64R, o => o.reg? = some (resolveGpr 3 (env.get "REXR" * 8 + env.get "REG") true)
   | .reg64B, o => o.reg? = some (resolveGpr 3 (env.get "REXB" * 8 + env.get "RM") true)
   | .reg64N, o =>
     o.reg? = some (resolveGpr 3 (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) true)
+  | .xmmR, o => o.reg? = some (xmmNames.getD (env.get "REXR" * 8 + env.get "REG") "XMM0")
+  | .xmmB, o => o.reg? = some (xmmNames.getD (env.get "REXB" * 8 + env.get "RM") "XMM0")
   | .orAX, o => o.reg? = some (resolveGpr (env.get "EOSZ") 0 true)
   | .al, o => o.reg? = some "AL"
   | .cl, o => o.reg? = some "CL"
@@ -1052,9 +1084,13 @@ theorem roleOp_reg_fixedW_matches {env : FieldEnv} {o : XedDecOp} {w : Width}
           env.get "REXR" = (if regHi1 r64 then 1 else 0) ∧ env.get "REG" = (regLo3 r64).toNat
       | .reg16B => w = .W16 ∧ RoleOpMatches env .reg16B o ∧
           env.get "REXB" = (if regHi1 r64 then 1 else 0) ∧ env.get "RM" = (regLo3 r64).toNat
-      | .reg32R | .regzR => w = .W32 ∧ RoleOpMatches env role o ∧
+      | .reg32R => w = .W32 ∧ RoleOpMatches env .reg32R o ∧
           env.get "REXR" = (if regHi1 r64 then 1 else 0) ∧ env.get "REG" = (regLo3 r64).toNat
-      | .reg32B | .regzB => w = .W32 ∧ RoleOpMatches env role o ∧
+      | .regzR => w = .W32 ∧ env.get "EOSZ" ≠ 1 ∧ RoleOpMatches env .regzR o ∧
+          env.get "REXR" = (if regHi1 r64 then 1 else 0) ∧ env.get "REG" = (regLo3 r64).toNat
+      | .reg32B => w = .W32 ∧ RoleOpMatches env .reg32B o ∧
+          env.get "REXB" = (if regHi1 r64 then 1 else 0) ∧ env.get "RM" = (regLo3 r64).toNat
+      | .regzB => w = .W32 ∧ env.get "EOSZ" ≠ 1 ∧ RoleOpMatches env .regzB o ∧
           env.get "REXB" = (if regHi1 r64 then 1 else 0) ∧ env.get "RM" = (regLo3 r64).toNat
       | .reg32N => w = .W32 ∧ RoleOpMatches env .reg32N o ∧
           env.get "VEXDEST3" = ((15 - (encReg64 r64).toNat) / 8) % 2 ∧
@@ -1080,9 +1116,14 @@ theorem roleOp_reg_fixedW_matches {env : FieldEnv} {o : XedDecOp} {w : Width}
     rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
     rw [h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W16 r64 true (fun h => by cases h)⟩
-  | reg32R | regzR | reg32B | regzB =>
+  | reg32R | reg32B =>
     rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
     rw [h1, h2, regHi1_regLo3] at hm
+    exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W32 r64 true (fun h => by cases h)⟩
+  | regzR | regzB =>
+    rcases hrole with ⟨rfl, he1, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    have hne1 : (env.get "EOSZ" == 1) = false := beq_false_of_ne he1
+    rw [hne1, h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W32 r64 true (fun h => by cases h)⟩
   | reg64R | reg64B =>
     rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
@@ -1185,8 +1226,26 @@ theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv
   simp only [hns, hlhs, Bool.and_true, ↓reduceIte, beq_iff_eq] at h1
   exact h1
 
+@[simp] theorem ne_adcx_of_not_mem {ic : String}
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+      "MOVSXD", "MOVSX", "MOVZX"]) : ic ≠ "ADCX" :=
+  fun h => hic (by simp [h])
+
+@[simp] theorem ne_adox_of_not_mem {ic : String}
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+      "MOVSXD", "MOVSX", "MOVZX"]) : ic ≠ "ADOX" :=
+  fun h => hic (by simp [h])
+
 theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env) :
+    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0 ∧ env.get "LOCK" = 0 ∧
     (∀ h66 hF3 rex?, p.spine = .legacy h66 hF3 rex? →
       env.get "OSZ" = (if h66 then 1 else 0) ∧ env.get "REP" = (if hF3 then 3 else 0)) ∧
@@ -1196,11 +1255,33 @@ theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
   · intro h66 hF3 rex? hsp
     have h := hfin.1.2.2.2.2.2.2
     rw [hsp] at h
-    exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1⟩
+    exact ⟨by simpa [hnoAdx] using h.2.2.2.2.1, h.2.2.2.2.2.1⟩
   · intro r x b m w vvvv pp hsp
     have h := hfin.1.2.2.2.2.2.2
     rw [hsp] at h
     exact ⟨h.2.2.2.1, h.2.2.2.2.1⟩
+
+theorem prefix66_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
+    {hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
+    (hsp : p.spine = .legacy false hF3 rex?) :
+    env.get "PREFIX66" = 0 := by
+  have h := hfin.1.2.2.2.2.2.2
+  rw [hsp] at h
+  exact h.2.2.2.1.2
+
+theorem prefix_fields_of_final_adx {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
+    (hadx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = true) :
+    env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0 ∧ env.get "LOCK" = 0 ∧
+    (∀ h66 hF3 rex?, p.spine = .legacy h66 hF3 rex? →
+      env.get "OSZ" = 0 ∧ env.get "PREFIX66" = (if h66 then 1 else 0) ∧
+      env.get "REP" = (if hF3 then 3 else 0)) := by
+  refine ⟨hfin.1.2.2.1.2.1, hfin.1.2.2.1.2.2, hfin.1.2.2.1.1, ?_⟩
+  intro h66 hF3 rex? hsp
+  have h := hfin.1.2.2.2.2.2.2
+  rw [hsp] at h
+  exact ⟨by simpa [hadx] using h.2.2.2.2.1, h.2.2.2.1.2, h.2.2.2.2.2.1⟩
 
 theorem xedMemWidthMatches_of_eosz {w : Width} {o : XedDecOp} {env : FieldEnv}
     (hw : o.width = (if w == .W8 then "b" else "v"))

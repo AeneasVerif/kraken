@@ -1208,8 +1208,8 @@ def condThreadPassOnceFlat (as : List Ty) (splitOnly : Bool := false) {rs : List
     (tf : TFlat rs) : TFlat rs × Bool :=
   let (st, _) := collectStats 0 tf
   let plan := buildCTPlan [] tf st splitOnly
-  if plan.hasChanges then (condThreadWithPlanFlat as plan tf, true)
-  else (tf, false)
+  if plan.hasChanges then (boolShortcircuitFlat (condThreadWithPlanFlat as plan tf), true)
+  else (boolShortcircuitFlat tf, false)
 
 /-- Two-iteration native `TFlat` constant-arg branch threading and bool-param splitting matching
 `reifyFunc (Func.condThreadPass ...)`. -/

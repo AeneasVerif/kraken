@@ -540,7 +540,7 @@ emit_art_subexprs!
 
 private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" arNextWordSpec)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inC outRefArr : List (BitVec 32)}
-    {fC : List (BitVec 8)} {m : Mem 64} (okB : Bool) (idxB : BitVec 32)
+    {fC : List (BitVec 8)} {m : Mem 64} (okB : Bool)
     (lb : bC.length = C.h5.toNat) (lro : roC.length = C.h5.toNat) (lrn : rnC.length = C.h5.toNat)
     (lp : pC.length = C.h5.toNat) (lf : fC.length = C.h5.toNat)
     (linC : inC.length = C.h3.toNat) (lou0 : outRefArr.length = C.h4.toNat)
@@ -554,7 +554,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
       { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat + C.h3.toNat) }
       bC roC rnC pC fC inC outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 okB idxB) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopCExpr C.cx okB) m := by
   obtain ⟨_, _, _, hart_fit, _, _, _, _, hO_eq⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, hs2_pos_le, _, _, _, _, hs2_spec, _, hs2_nout,
       hs2_nnets, _⟩ := C.hs2_eqs
@@ -666,7 +666,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
 
 private theorem art_loopB_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" arNextWordSpec)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inNetArr outRefArr : List (BitVec 32)}
-    {fC : List (BitVec 8)} {m : Mem 64} (okA : Bool) (idxA : BitVec 32)
+    {fC : List (BitVec 8)} {m : Mem 64} (okA : Bool)
     (lb : bC.length = C.h5.toNat) (lro : roC.length = C.h5.toNat) (lrn : rnC.length = C.h5.toNat)
     (lp : pC.length = C.h5.toNat) (lf : fC.length = C.h5.toNat)
     (lin0 : inNetArr.length = C.h3.toNat) (lou0 : outRefArr.length = C.h4.toNat)
@@ -676,7 +676,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
     (hm0 : ArtLoopMem C.cx C.art C.s2 { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat) }
       bC roC rnC pC fC inNetArr outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 okA idxA) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopBExpr C.cx okA) m := by
   obtain ⟨_, _, _, hart_fit, _⟩ := C.hbounds; obtain ⟨_, _, _, _, hh3_le, _⟩ := C.hh_ok
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, hs2_pos_le, _, _, _, _, hs2_spec, hs2_nin, _,
       hs2_nnets, _⟩ := C.hs2_eqs
@@ -758,8 +758,8 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
         · ftactic =>
             have hiB_eq : stB.idx.toNat = C.h3.toNat := by
               clear hmB hinvA hinvB hJB; rw [← hs2_nin]; bv_omega
-            change wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 stB.ok stB.idx) mB
-            exact art_loopC_wp Γ hNW C stB.ok stB.idx lb lro lrn lp lf linC lou0 hinvA
+            change wp Γ C.Q X (artLoopCExpr C.cx stB.ok) mB
+            exact art_loopC_wp Γ hNW C stB.ok lb lro lrn lp lf linC lou0 hinvA
               (fun k hk => hinvB k (hiB_eq ▸ hk)) (by rw [hiB_eq] at hmB; simpa using hmB))
 
 private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" arNextWordSpec)
@@ -774,7 +774,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
       bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr C.olit C.aig
       C.g.outs.length C.h5.toNat C.h3.toNat C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV
       C.dense C.gsy C.gcl C.gch C.artBytes C.R m) :
-    wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 ok9 0#32) m := by
+    wp Γ C.Q X (artLoopAExpr C.cx ok9) m := by
   obtain ⟨_, _, _, hart_fit, hM_le, hM_eq, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, hs2_pos_le, hs2_M, _, _, _, _, _, _,
       hs2_nnets, _⟩ := C.hs2_eqs
@@ -868,8 +868,8 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
         · ftactic =>
             have hiA_eq : stA.idx.toNat = C.h5.toNat := by
               clear hmA hinvA hJA; rw [← hs2_nnets]; bv_omega
-            change wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 stA.ok stA.idx) mA
-            exact art_loopB_wp Γ hNW C stA.ok stA.idx lb lro lrn lp lf lin0 lou0
+            change wp Γ C.Q X (artLoopBExpr C.cx stA.ok) mA
+            exact art_loopB_wp Γ hNW C stA.ok lb lro lrn lp lf lin0 lou0
               (fun k hk => hinvA k (hiA_eq ▸ hk)) (by rw [hiA_eq] at hmA; simpa using hmA))
 
 /-! ## Pre-Loop Modular Phase Context & Theorems -/
@@ -974,7 +974,7 @@ private theorem art_null_chk_wp (Γ : LeanQbe.T.Env)
     (hm_s2 : (arCtxMem P.cx s2 ⋆
       (region (P.s.w + BitVec.ofNat 64 P.s.top.toNat) (top15.toNat - P.s.top.toNat) ⋆
        (region (P.s.w + top15) (P.s.wlen.toNat - top15.toNat) ⋆ P.frameMid))) m_s2) :
-    wp Γ P.Q X (artNullChkExpr P.cx 0#64 0#64 H.ok9 0#32) m_s2 := by
+    wp Γ P.Q X (artNullChkExpr P.cx H.ok9) m_s2 := by
   have hs2_len : ArCtxLengthsOk s2 := hs2_def ▸ arCtxLengthsOk_copy P.hlen_s
   have ⟨hs2_w, hs2_wl, hs2_top⟩ : s2.w = P.s.w ∧ s2.wlen = P.s.wlen ∧ s2.top = top15 := by
     rw [hs2_def]; exact ⟨rfl, rfl, rfl⟩
@@ -1031,7 +1031,7 @@ private theorem art_null_chk_wp (Γ : LeanQbe.T.Env)
                rfl, rfl, H.hmasks⟩,
           ⟨H.hh2_word, H.hspec, H.hh3_ev, H.hh3_I, H.hh3_le, H.hh4_bd, H.hh4_O, H.hh5_le⟩,
           ⟨hsn_len, hsp_len, hmn_len, hmv_len, hd_len, hgy_len, hcl_len, hch_len⟩⟩
-      change wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 H.ok9 0#32) m_s2
+      change wp Γ C.Q X (artLoopAExpr C.cx H.ok9) m_s2
       exact art_loopA_wp Γ hNW C H.ok9 hb_len hro_len hrn_len hp_len hf_len hin_len hout_len
         hm_unp0
 
@@ -1065,7 +1065,7 @@ private theorem art_alloc2_wp (Γ : LeanQbe.T.Env)
     {m7 : Mem 64} (hm7 : (arCtxMem P.cx sMid ⋆
       (region (P.s.w + BitVec.ofNat 64 P.s.top.toNat) (top7.toNat - P.s.top.toNat) ⋆
        (region (P.s.w + top7) (P.s.wlen.toNat - top7.toNat) ⋆ P.frameMid))) m7) :
-    wp Γ P.Q X (artAlloc2Expr P.cx 0#64 0#64 H.ok9 0#32) m7 := by
+    wp Γ P.Q X (artAlloc2Expr P.cx H.ok9) m7 := by
   have hlM : ArCtxLengthsOk sMid := hsMid_def ▸ arCtxLengthsOk_copy P.hlen_s
   have ⟨hsMid_w, hsMid_wl, hsMid_top⟩ : sMid.w = P.s.w ∧ sMid.wlen = P.s.wlen ∧ sMid.top = top7 :=
     by rw [hsMid_def]; exact ⟨rfl, rfl, rfl⟩
@@ -1129,7 +1129,7 @@ private theorem art_alloc2_wp (Γ : LeanQbe.T.Env)
           (by rw [hs2_def]; exact hpGy) htGy (by rw [hs2_def]; exact hpCl) htCl
           (by rw [hs2_def]; exact hpCh) htCh
           (by rw [hs2_def]; exact P.haig_ptr) (by rw [hs2_def]; exact P.hol_ptr)
-      change wp Γ P.Q X (artNullChkExpr P.cx 0#64 0#64 H.ok9 0#32) m_s2
+      change wp Γ P.Q X (artNullChkExpr P.cx H.ok9) m_s2
       exact art_null_chk_wp Γ hNW P H pBind pRoff pRn pPart pFlip pIn pOut
         pStkN pStkP pMemN pMemV pDense pGsy pGcl pGch top15 hb15 ht15 s2 hs2_def hGeomOf hm_s2
 
@@ -1148,7 +1148,7 @@ private theorem art_alloc1_wp (Γ : LeanQbe.T.Env)
       art := P.art, nw := P.art_len >>> 2, pos := 10#64, spec := h2, n_in := h3, n_out := h4,
       n_nets := h5, n_gates := h6, n_cones := h7, n_main := h8, mlo := mlo, mhi := mhi })
     {mJ : Mem 64} (hmJ : (arCtxMem P.cx s1 ⋆ (bytes P.art P.artBytes ⋆ P.framePre)) mJ) :
-    wp Γ P.Q X (artAlloc1Expr P.cx 0#64 0#64 ok9 0#32) mJ := by
+    wp Γ P.Q X (artAlloc1Expr P.cx ok9) mJ := by
   have hl1 : ArCtxLengthsOk s1 := hs1_def ▸ arCtxLengthsOk_copy P.hlen_s
   have ⟨hs1_w, hs1_wl, hs1_top⟩ : s1.w = P.s.w ∧ s1.wlen = P.s.wlen ∧ s1.top = P.s.top := by
     rw [hs1_def]; exact ⟨rfl, rfl, rfl⟩
@@ -1211,7 +1211,7 @@ private theorem art_alloc1_wp (Γ : LeanQbe.T.Env)
         rw [hs1_w, hs1_ni, bv64_mul4_setWidth32] at hIn
         rw [hs1_w, hs1_no, bv64_mul4_setWidth32] at hOu
         rw [hs1_wl] at ht7
-        change wp Γ P.Q X (artAlloc2Expr P.cx 0#64 0#64 H.ok9 0#32) m7_fin
+        change wp Γ P.Q X (artAlloc2Expr P.cx H.ok9) m7_fin
         exact art_alloc2_wp Γ hNW hAlloc P H pBind pRoff pRn pPart pFlip pIn pOut
           top1 top2 top3 top4 top5 top6 top7 hb7 ht7 hB hRo hRn hPa hFl hIn hOu sMid hsMid_def
           hm7_fin
@@ -1224,8 +1224,7 @@ private theorem art_hdr_chk_wp (Γ : LeanQbe.T.Env)
     (hh2_word : h2 = BitVec.ofNat 32 (wordAt P.artBytes 2)) {m9 : Mem 64}
     (hm10 : (arCtxMem P.cx { P.s with art := P.art, nw := P.art_len >>> 2, pos := 10#64 } ⋆
       (bytes P.art P.artBytes ⋆ P.framePre)) m9) :
-    wp Γ P.Q X (artHdrChkExpr P.cx 0#64 0#64
-      true h0 true h1 true h2 true h3 true h4 true h5 true h6 true h7 true h8 ok9 h9) m9 := by
+    wp Γ P.Q X (artHdrChkExpr P.cx h0 h1 h2 h3 h4 h5 h6 h7 h8 ok9 h9) m9 := by
   have hlen_s10 : ArCtxLengthsOk { P.s with art := P.art, nw := P.art_len >>> 2, pos := 10#64 } :=
     arCtxLengthsOk_copy P.hlen_s
   have hfail9 : P.Q (false, ⟨⟩) m9 :=
@@ -1374,8 +1373,7 @@ private theorem art_entry_wp (Γ : LeanQbe.T.Env)
         have hs0_10 : ({ s0Base with pos := BitVec.ofNat 64 (9 + 1) } : ArCtxState) =
             { P.s with art := P.art, nw := P.art_len >>> 2, pos := 10#64 } := by rw [hs0B_eq]
         rw [hs0_10] at hm10; rw [hs0_nw] at hnw_gt9
-        change wp Γ P.Q X (artHdrChkExpr P.cx 0#64 0#64
-          true h0 true h1 true h2 true h3 true h4 true h5 true h6 true h7 true h8 true h9) m9
+        change wp Γ P.Q X (artHdrChkExpr P.cx h0 h1 h2 h3 h4 h5 h6 h7 h8 true h9) m9
         exact art_hdr_chk_wp Γ hNW hAlloc P true h0 h1 h2 h3 h4 h5 h6 h7 h8 h9
           h4nw hnw_gt9 hh2_word hm10
 

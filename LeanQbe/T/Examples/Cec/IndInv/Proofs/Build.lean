@@ -14,7 +14,6 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes

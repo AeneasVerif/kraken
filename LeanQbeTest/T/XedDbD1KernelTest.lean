@@ -6,6 +6,10 @@ module
 
 import LeanQbe.T.Examples.Xed.Spec
 import LeanQbe.T.Examples.Xed.Db
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.Xed.Spec
+meta import LeanQbe.T.Examples.Xed.Db
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Intel XED `v2026.08.23` D1 Constructive & Sharded `T1` Kernel Validation
@@ -20,6 +24,9 @@ Pure `<= std3` constructive kernel validation suite (no external oracles, no IO)
    - Shard 2: `0F` escape, ModRM/SIB/disp/RIP-rel, branches (`IMUL r64,r64`, `MOVZX r32,r8`,
      `LEA [rsp+rcx*4+0x10]`, `MOV [rip+disp32]`, `JMP rel8`, `CALL_NEAR rel32`, `JZ rel32`).
    - Shard 3: VEX2/VEX3 BMI2 (`SHLX`, `RORX`, `VZEROUPPER`) + `NormSlice` reflection proof.
+   - `x64SubsetDb`: 25-form real x86-64 subset discharging full `XedDb.Wf` (`checkDbWf_sound`),
+     `S5-18` `BSWAP` (`0F C8+r` / `48 0F C8+r` / `41 0F C8+r`), `PAUSE` (`REP=3` vs `NOP`),
+     and `S5-05` 3DNow! post-ModRM (`PI2FW`/`PI2FD`) discrimination.
 -/
 
 set_option autoImplicit false
@@ -157,6 +164,7 @@ private def shardMacros : List (String × List PatTok) :=
   , ("not_refining_f3", [.guard "REP" .neq (.num 3 none)])
   , ("norexb_prefix", [.guard "REXB" .eq (.num 0 none)])
   , ("norexb4_prefix", [.guard "REXB4" .eq (.num 0 none)])
+  , ("refining_f3", [.guard "REP" .eq (.num 3 none)])
   , ("VV1", [.guard "VEXVALID" .eq (.num 1 none)])
   , ("V0F", [.guard "MAP" .eq (.num 1 none)])
   , ("V0F38", [.guard "MAP" .eq (.num 2 none)])
@@ -211,6 +219,8 @@ private def shardDsFields : List String :=
 private def shard1Db : LoweredXedDb := lowerInstShard shardMacros shardDsFields shard1Items
 
 theorem t_kernel_rfl_shard1_wf : checkDbWfStatic shard1Db = true := rfl
+
+theorem shard1Db_wf : XedDb.Wf shard1Db := checkDbWf_sound (by rfl)
 
 theorem t_kernel_rfl_nop :
     ∃ inst, XedDb.Decodes shard1Db .long64 (mkBytes [0x90]) inst ∧
@@ -300,6 +310,8 @@ private def shard2Db : LoweredXedDb := lowerInstShard shardMacros shardDsFields 
 
 theorem t_kernel_rfl_shard2_wf : checkDbWfStatic shard2Db = true := rfl
 
+theorem shard2Db_wf : XedDb.Wf shard2Db := checkDbWf_sound (by rfl)
+
 theorem t_kernel_rfl_imul_0f_af :
     ∃ inst, XedDb.Decodes shard2Db .long64 (mkBytes [0x48, 0x0F, 0xAF, 0xC3]) inst ∧
       inst.iclass = "IMUL" ∧ inst.len = 4 ∧
@@ -381,6 +393,8 @@ private def shard3Db : LoweredXedDb := lowerInstShard shardMacros shardDsFields 
 
 theorem t_kernel_rfl_shard3_wf : checkDbWfStatic shard3Db = true := rfl
 
+theorem shard3Db_wf : XedDb.Wf shard3Db := checkDbWf_sound (by rfl)
+
 /-- `SHLX RAX, RBX, RDX` (`C4 E2 E9 F7 C3`): VEX3 map2 V66 W1. -/
 theorem t_kernel_rfl_shlx_vex3 :
     ∃ inst, XedDb.Decodes shard3Db .long64 (mkBytes [0xC4, 0xE2, 0xE9, 0xF7, 0xC3]) inst ∧
@@ -433,5 +447,138 @@ theorem t_kernel_rfl_norm_slice_parse :
   subst hit
   refine ⟨⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩,
     by decide, trivial⟩, by decide⟩
+
+
+-- ============================================================================
+-- 6. Real x86-64 Subset (`S5-05` `XedDb.Wf` + `S5-18` `BSWAP` + `PI2FW`/`PI2FD`)
+-- ============================================================================
+
+private def x64ExtraItems : List InstItem :=
+  [ mkBlock "BSWAP" "DATAXFER" "BASE" "I486REAL" "BSWAP_GPRv"
+      [ byteTok 0x0F
+      , .bits [.b1, .b1, .b0, .b0, .b1]
+      , .capture "SRM" [.wild 'r', .wild 'r', .wild 'r'] ]
+      [ regOp "REG0" "GPRv_SB" .rw ]
+  , mkBlock "PAUSE" "MISC" "PAUSE" "PAUSE" "PAUSE"
+      [ .bits [.b1, .b0, .b0, .b1, .b0]
+      , .capture "SRM" [.b0, .b0, .b0]
+      , .guard "SRM" .eq (.num 0 none)
+      , .macro "refining_f3" ] []
+  , mkBlock "AND" "LOGICAL" "BASE" "I86" "AND_GPRv_IMMb"
+      [ byteTok 0x83, .capture "MOD" [.b1, .b1], .guard "MOD" .eq (.num 3 none)
+      , .capture "REG" [.b1, .b0, .b0]
+      , .capture "RM" [.wild 'n', .wild 'n', .wild 'n']
+      , .ntCall "SIMM8" none ]
+      [ regOp "REG0" "GPRv_B" .rw, immOp "IMM0" "b" ]
+  , mkBlock "SUB" "BINARY" "BASE" "I86" "SUB_GPRv_IMMb"
+      [ byteTok 0x83, .capture "MOD" [.b1, .b1], .guard "MOD" .eq (.num 3 none)
+      , .capture "REG" [.b1, .b0, .b1]
+      , .capture "RM" [.wild 'n', .wild 'n', .wild 'n']
+      , .ntCall "SIMM8" none ]
+      [ regOp "REG0" "GPRv_B" .rw, immOp "IMM0" "b" ]
+  , mkBlock "CMP" "BINARY" "BASE" "I86" "CMP_GPRv_IMMb"
+      [ byteTok 0x83, .capture "MOD" [.b1, .b1], .guard "MOD" .eq (.num 3 none)
+      , .capture "REG" [.b1, .b1, .b1]
+      , .capture "RM" [.wild 'n', .wild 'n', .wild 'n']
+      , .ntCall "SIMM8" none ]
+      [ regOp "REG0" "GPRv_B" .r, immOp "IMM0" "b" ]
+  , mkBlock "PI2FW" "3DNOW" "3DNOW" "3DNOW" "PI2FW_MMXq_MEMq"
+      (byteTok 0x0F :: byteTok 0x0F :: modMemTok ++ [byteTok 0x0C])
+      [ regOp "REG0" "MMX_R" .rw, memOp "MEM0" "q" .r ]
+  , mkBlock "PI2FW" "3DNOW" "3DNOW" "3DNOW" "PI2FW_MMXq_MMXq"
+      (byteTok 0x0F :: byteTok 0x0F :: mod3Tok ++ [byteTok 0x0C])
+      [ regOp "REG0" "MMX_R" .rw, regOp "REG1" "MMX_B" .r ]
+  , mkBlock "PI2FD" "3DNOW" "3DNOW" "3DNOW" "PI2FD_MMXq_MEMq"
+      (byteTok 0x0F :: byteTok 0x0F :: modMemTok ++ [byteTok 0x0D])
+      [ regOp "REG0" "MMX_R" .rw, memOp "MEM0" "q" .r ]
+  , mkBlock "PI2FD" "3DNOW" "3DNOW" "3DNOW" "PI2FD_MMXq_MMXq"
+      (byteTok 0x0F :: byteTok 0x0F :: mod3Tok ++ [byteTok 0x0D])
+      [ regOp "REG0" "MMX_R" .rw, regOp "REG1" "MMX_B" .r ] ]
+
+private def x64SubsetDb : LoweredXedDb :=
+  lowerInstShard shardMacros shardDsFields
+    (shard1Items ++ shard2Items ++ shard3Items ++ x64ExtraItems)
+
+theorem x64SubsetDb_wf : XedDb.Wf x64SubsetDb := checkDbWf_sound (by rfl)
+
+theorem t_kernel_rfl_x64_subset_det {mode : XedMode} {bytes : ByteArray}
+    {i₁ i₂ : XedDecodedInst}
+    (h₁ : XedDb.Decodes x64SubsetDb mode bytes i₁)
+    (h₂ : XedDb.Decodes x64SubsetDb mode bytes i₂) :
+    i₁ = i₂ :=
+  decodes_deterministic x64SubsetDb_wf h₁ h₂
+
+theorem t_kernel_rfl_bswap32 :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64 (mkBytes [0x0F, 0xC8]) inst ∧
+      inst.iclass = "BSWAP" ∧ inst.len = 2 ∧
+      inst.ops.map (·.reg?) = [some "EAX"] :=
+  ⟨_, decodeOne?_sound (rfl : decodeOne? x64SubsetDb .long64 (mkBytes [0x0F, 0xC8]) = some _),
+    rfl, rfl, rfl⟩
+
+theorem t_kernel_rfl_bswap64 :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64 (mkBytes [0x48, 0x0F, 0xC8]) inst ∧
+      inst.iclass = "BSWAP" ∧ inst.len = 3 ∧
+      inst.ops.map (·.reg?) = [some "RAX"] :=
+  ⟨_, decodeOne?_sound
+        (rfl : decodeOne? x64SubsetDb .long64 (mkBytes [0x48, 0x0F, 0xC8]) = some _),
+    rfl, rfl, rfl⟩
+
+theorem t_kernel_rfl_bswap_r8 :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64 (mkBytes [0x41, 0x0F, 0xC8]) inst ∧
+      inst.iclass = "BSWAP" ∧ inst.len = 3 ∧
+      inst.ops.map (·.reg?) = [some "R8D"] :=
+  ⟨_, decodeOne?_sound
+        (rfl : decodeOne? x64SubsetDb .long64 (mkBytes [0x41, 0x0F, 0xC8]) = some _),
+    rfl, rfl, rfl⟩
+
+theorem t_kernel_rfl_pause :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64 (mkBytes [0xF3, 0x90]) inst ∧
+      inst.iclass = "PAUSE" ∧ inst.len = 2 :=
+  ⟨_, decodeOne?_sound (rfl : decodeOne? x64SubsetDb .long64 (mkBytes [0xF3, 0x90]) = some _),
+    rfl, rfl⟩
+
+theorem t_kernel_rfl_pi2fw_mem :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64
+        (mkBytes [0x0F, 0x0F, 0x44, 0x24, 0x08, 0x0C]) inst ∧
+      inst.iclass = "PI2FW" ∧ inst.len = 6 :=
+  ⟨_, decodeOne?_sound
+        (rfl : decodeOne? x64SubsetDb .long64
+          (mkBytes [0x0F, 0x0F, 0x44, 0x24, 0x08, 0x0C]) = some _),
+    rfl, rfl⟩
+
+theorem t_kernel_rfl_pi2fd_mem :
+    ∃ inst, XedDb.Decodes x64SubsetDb .long64
+        (mkBytes [0x0F, 0x0F, 0x44, 0x24, 0x08, 0x0D]) inst ∧
+      inst.iclass = "PI2FD" ∧ inst.len = 6 :=
+  ⟨_, decodeOne?_sound
+        (rfl : decodeOne? x64SubsetDb .long64
+          (mkBytes [0x0F, 0x0F, 0x44, 0x24, 0x08, 0x0D]) = some _),
+    rfl, rfl⟩
+
+#assert_std3 xed_d1_op_spec_roundtrip
+#assert_std3 xed_d1_flags_spec_roundtrip
+#assert_std3 checkFormsDisjoint_sound
+#assert_std3 checkDbWf_sound
+#assert_std3 shard1Db_wf
+#assert_std3 shard2Db_wf
+#assert_std3 shard3Db_wf
+#assert_std3 x64SubsetDb_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``xed_d1_inst_items_roundtrip, ``xed_d1_wf_forms_ok, ``xed_d1_decodes_deterministic,
+  ``xed_d1_decodes_append_tail, ``xed_d1_decodeOne_sound, ``xed_d1_decodeOne_complete,
+  ``xed_d1_norm_lines_sound, ``xed_d1_norm_bytes_sound, ``t_kernel_rfl_shard1_wf,
+  ``shard1Db_wf,
+  ``t_kernel_rfl_nop, ``t_kernel_rfl_ret_near, ``t_kernel_rfl_mov_r64_r64,
+  ``t_kernel_rfl_add_r64_r64, ``t_kernel_rfl_add_r64_simm8, ``t_kernel_rfl_mov_r64_imm64,
+  ``t_kernel_rfl_mov_append_tail, ``t_kernel_rfl_shard2_wf, ``shard2Db_wf,
+  ``t_kernel_rfl_imul_0f_af,
+  ``t_kernel_rfl_movzx_0f_b6, ``t_kernel_rfl_lea_sib_disp8, ``t_kernel_rfl_mov_rip_rel32,
+  ``t_kernel_rfl_jmp_rel8, ``t_kernel_rfl_call_rel32, ``t_kernel_rfl_jz_rel32,
+  ``t_kernel_rfl_shard3_wf, ``shard3Db_wf,
+  ``t_kernel_rfl_shlx_vex3, ``t_kernel_rfl_rorx_vex3,
+  ``t_kernel_rfl_vzeroupper_vex2, ``t_kernel_rfl_norm_slice_cert,
+  ``t_kernel_rfl_norm_slice_parse, ``x64SubsetDb_wf, ``t_kernel_rfl_x64_subset_det,
+  ``t_kernel_rfl_bswap32, ``t_kernel_rfl_bswap64, ``t_kernel_rfl_bswap_r8,
+  ``t_kernel_rfl_pause, ``t_kernel_rfl_pi2fw_mem, ``t_kernel_rfl_pi2fd_mem]
 
 end LeanQbeTest.T.XedDbD1KernelTest

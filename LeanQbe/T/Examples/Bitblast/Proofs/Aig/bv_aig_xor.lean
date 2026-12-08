@@ -9,11 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_aig_xor` (`Proofs.Aig.bv_aig_xor`)
@@ -24,23 +20,18 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
-
-private theorem aigBin_eval_xor (a b : Bool) : (!(a && b) && !(!a && !b)) = (a ^^ b) := by
-  cases a <;> cases b <;> rfl
 
 /-- WP soundness proof for `bv_aig_xor` against `bvAigXorSpec`. -/
 public theorem bv_aig_xor_wp (Γ : Env)
     (hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec) :
     ∀ xs m Q X, bvAigXorSpec xs m Q X → Func.wp Γ bv_aig_xor_body xs m Q X := by
   rintro ⟨h, a, b, ⟨⟩⟩ m Q X ⟨hdr, g, aw, ht, R, hinv, hbd, hm, hQ⟩
-  rw [Func.wp]
   sym =>
     fsteps
     ftactic =>
@@ -53,8 +44,7 @@ public theorem bv_aig_xor_wp (Γ : Env)
             have h0 : hdr.oom = 0#32 := Classical.byContradiction fun hne => hoom1_1 hne h1
             have ⟨ha, hb⟩ := hbd h0
             have hle : hdr.aig_len.toNat ≤ hdr1.aig_len.toNat := by
-              rw [hinv.aig_len_eq, hinv1.aig_len_eq]
-              have := hext1.1; have := hext1.2.1; omega
+              rw [hinv.aig_len_eq, hinv1.aig_len_eq]; have := hext1.1; have := hext1.2.1; omega
             rw [bv32_xor1_shr1_toNat, bv32_xor1_shr1_toNat]
             exact ⟨Nat.lt_of_lt_of_le ha hle, Nat.lt_of_lt_of_le hb hle⟩) hm1
             (fun r2 hdr2 g2 aw2 ht2 m2 hfr2 hext2 hsz2 hinv2 hoom1_2 hoom0_2 heval2 hm2 => ?_)
@@ -64,8 +54,7 @@ public theorem bv_aig_xor_wp (Γ : Env)
               refine bv_mk_and_step hMkAnd (r1 ^^^ 1#32) (r2 ^^^ 1#32) hinv2 (fun h2 => by
                 have h1 : hdr1.oom = 0#32 := Classical.byContradiction fun hne => hoom1_2 hne h2
                 have hle : hdr1.aig_len.toNat ≤ hdr2.aig_len.toNat := by
-                  rw [hinv1.aig_len_eq, hinv2.aig_len_eq]
-                  have := hext2.1; have := hext2.2.1; omega
+                  rw [hinv1.aig_len_eq, hinv2.aig_len_eq]; have := hext2.1; have := hext2.2.1; omega
                 rw [bv32_xor1_shr1_toNat, bv32_xor1_shr1_toNat]
                 exact ⟨Nat.lt_of_lt_of_le (heval1 h1).1 hle, (heval2 h2).1⟩) hm2
                 (fun r3 hdr3 g3 aw3 ht3 m3 hfr3 hext3 hsz3 hinv3 hoom1_3 hoom0_3 heval3 hm3 => ?_)
@@ -89,9 +78,9 @@ public theorem bv_aig_xor_wp (Γ : Env)
                       Classical.byContradiction fun hne => hoom1_1 hne h1
                     have ⟨ha, hb⟩ := hbd h0
                     have ha' : ((UInt32.ofBitVec a) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-                      rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact ha
+                      rwa [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]
                     have hb' : ((UInt32.ofBitVec b) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-                      rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact hb
+                      rwa [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]
                     have hr1' : ((UInt32.ofBitVec r1) >>> 1).toNat < g1.A + 1 + g1.nodes.size := by
                       rw [u32_ofBv_shr1_toNat, ← hinv1.aig_len_eq]; exact (heval1 h1).1
                     refine ⟨(heval3 h3).1, fun ρ => ?_⟩
@@ -99,7 +88,7 @@ public theorem bv_aig_xor_wp (Γ : Env)
                       Aig.evalLit_extend_node hext2 hr1', (heval1 h1).2 ρ, (heval2 h2).2 ρ,
                       evalLit_ofBv_xor1, evalLit_ofBv_xor1,
                       Aig.evalLit_extend_node hext1 ha', Aig.evalLit_extend_node hext1 hb']
-                    dsimp only
-                    rw [aigBin_eval_xor]
+                    cases g.evalLit ρ (UInt32.ofBitVec a) <;>
+                      cases g.evalLit ρ (UInt32.ofBitVec b) <;> rfl
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

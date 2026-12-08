@@ -12,10 +12,12 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.PrintCpp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.OptFlatValue
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Arch-Independent Tests for Non-Faulting Prefetch (`OpCode.prefetch`)
@@ -185,5 +187,12 @@ theorem pf_load_frame_safe (Γ : Env) (X : XPost) (p v : BitVec 64)
   sym =>
   fsteps
   framecalc
+
+
+#assert_std3 pf_both_wf
+#assert_std3 pf_load_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``pfDupProg_dce_out, ``pfDupProg_gvn_preserves, ``pfDupProg_fold_preserves,
+  ``direct_head_wp_prefetch, ``pf_both_zero_precond, ``pf_load_frame_safe]
 
 end LeanQbeTest.T.PrefetchTest

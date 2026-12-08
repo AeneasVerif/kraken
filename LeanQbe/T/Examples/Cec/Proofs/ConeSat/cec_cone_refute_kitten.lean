@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.KittenBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -41,7 +40,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.ExtHashMap Std.Sat
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -76,6 +74,11 @@ c0_subexpr! refuteKittenTargetExpr from cec_cone_refute_kitten_body at
   , callSkip 1
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1
   , group, body 0, letSkip 1, jnzF ]
+
+
+private theorem bv32_ofNat_toNat_eq {n : Nat} (h : n < 2 ^ 32) :
+    (BitVec.ofNat 32 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
   apply Nat.eq_of_testBit_eq; intro k
@@ -311,7 +314,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
         (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat).Unsat) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (refuteKittenTargetExpr cxPtr lhs rhs nCone nv tickLim kh s.lits_buf s.node_to_local) ml := by
+      (refuteKittenTargetExpr lhs rhs tickLim kh s.lits_buf s.node_to_local) ml := by
   let P := coneKittenPred newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
   have hinv_copy := hinv
   rcases hinv with ⟨_, _, hlhs_ge, _, _, _, hmap_lhs, hmap_rhs, _⟩
@@ -368,11 +371,16 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
             simp [targetClauses1, hr_le, tLit]
           have hmem_u := coneTarget_cl_mem (newW := newW) (n2l := n2l) (cone := cone)
             (lhs := UInt32.ofBitVec lhs) (rhs := UInt32.ofBitVec rhs) (nCone := nCone.toNat) hcl
-          rw [show ((lits_u.take 1).map BitVec.toNat) = [tLit] by simp [lits_u, BitVec.toNat_ofNat]]
+          rw [show ((lits_u.take 1).map BitVec.toNat) = [tLit] by
+            simp (discharger := omega) [lits_u,
+              -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+            try omega]
           exact hmem_u
         have hbd_u : ∀ j < 1, (lits_u[j]?.getD 0#32).toNat < 2 * nv.toNat := by
           intro j hj; rcases Nat.lt_one_iff.mp hj with rfl
-          simp [lits_u, BitVec.toNat_ofNat, htLit_bd]
+          dsimp only [lits_u, List.getElem?_cons_zero,
+            List.getElem?_cons_succ, Option.getD_some]
+          rw [bv32_ofNat_toNat_eq (by omega)]; omega
         refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail maxV s newW n2l l2n
           cone lits_u (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
           h ext gu_l scr_l P R _ nv 1#32 hmin hhp hbound hext hs_sw hs_av hs_kok
@@ -432,12 +440,18 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                 (lhs := UInt32.ofBitVec lhs) (rhs := UInt32.ofBitVec rhs) (nCone := nCone.toNat)
                 hcl
               rw [show ((lits_r1.take 2).map BitVec.toNat) = [tlNat, rlNat] by
-                simp [lits_r1, BitVec.toNat_ofNat]]
+                simp (discharger := omega) [lits_r1,
+                  -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+                try omega]
               exact hmem_r1
             have hbd_r1 : ∀ j < 2, (lits_r1[j]?.getD 0#32).toNat < 2 * nv.toNat := by
               intro j hj; rcases show j = 0 ∨ j = 1 by omega with rfl | rfl
-              · simp [lits_r1, BitVec.toNat_ofNat, htl_bd]
-              · simp [lits_r1, BitVec.toNat_ofNat, hrl_bd]
+              · dsimp only [lits_r1, List.getElem?_cons_zero,
+                  List.getElem?_cons_succ, Option.getD_some]
+                rw [bv32_ofNat_toNat_eq (by omega)]; omega
+              · dsimp only [lits_r1, List.getElem?_cons_zero,
+                  List.getElem?_cons_succ, Option.getD_some]
+                rw [bv32_ofNat_toNat_eq (by omega)]; omega
             refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail maxV s newW n2l
               l2n cone lits_r1 (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
               h ext gu_l scr_l P R _ nv 2#32 hmin hhp hbound hext hs_sw hs_av
@@ -473,12 +487,19 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                     (lhs := UInt32.ofBitVec lhs) (rhs := UInt32.ofBitVec rhs)
                     (nCone := nCone.toNat) hcl
                   rw [show ((lits_r2.take 2).map BitVec.toNat) =
-                      [tlNat ^^^ 1, rlNat ^^^ 1] by simp [lits_r2, BitVec.toNat_ofNat]]
+                      [tlNat ^^^ 1, rlNat ^^^ 1] by
+                        simp (discharger := omega) [lits_r2,
+                          -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+                        try omega]
                   exact hmem_r2
                 have hbd_r2 : ∀ j < 2, (lits_r2[j]?.getD 0#32).toNat < 2 * nv.toNat := by
                   intro j hj; rcases show j = 0 ∨ j = 1 by omega with rfl | rfl
-                  · simp [lits_r2, BitVec.toNat_ofNat, htl_xor_bd]
-                  · simp [lits_r2, BitVec.toNat_ofNat, hrl_xor_bd]
+                  · dsimp only [lits_r2, List.getElem?_cons_zero,
+                      List.getElem?_cons_succ, Option.getD_some]
+                    rw [bv32_ofNat_toNat_eq (by omega)]; omega
+                  · dsimp only [lits_r2, List.getElem?_cons_zero,
+                      List.getElem?_cons_succ, Option.getD_some]
+                    rw [bv32_ofNat_toNat_eq (by omega)]; omega
                 refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail maxV s newW
                   n2l l2n cone lits_r2 (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
                   h ext gu_r1 scr_r1 P R _ nv 2#32 hmin hhp hbound hext
@@ -529,7 +550,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
         (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat).Unsat) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (refuteKittenLoopExpr cxPtr lhs rhs nCone nv tickLim kh
+      (refuteKittenLoopExpr lhs rhs nCone tickLim kh
         s.lits_buf s.cone_buf s.new_aig s.node_to_local) m1 := by
   let P := coneKittenPred newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
   unfold refuteKittenLoopExpr
@@ -640,13 +661,19 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                     have hcl : CNF.Clause.ofLiterals ([oLoc ^^^ 1, aLoc].map dimacsLitOf0) ∈
                         andGateClauses1 oLoc aLoc bLoc := by simp [andGateClauses1]
                     rw [show ((lits_f.take 2).map BitVec.toNat) = [oLoc ^^^ 1, aLoc] by
-                      simp [lits_f, BitVec.toNat_ofNat]]
+                      simp (discharger := omega) [lits_f,
+                        -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+                      try omega]
                     exact h_cl_mem _ hcl
                   have hbd1 : ∀ j < 2, (lits_f[j]?.getD 0#32).toNat < 2 * nv.toNat := by
                     intro j hj
                     rcases show j = 0 ∨ j = 1 by omega with rfl | rfl
-                    · simp [lits_f, BitVec.toNat_ofNat, ho_xor_bd]
-                    · simp [lits_f, BitVec.toNat_ofNat, ha_bd]
+                    · dsimp only [lits_f, List.getElem?_cons_zero,
+                        List.getElem?_cons_succ, Option.getD_some]
+                      rw [bv32_ofNat_toNat_eq (by omega)]; omega
+                    · dsimp only [lits_f, List.getElem?_cons_zero,
+                        List.getElem?_cons_succ, Option.getD_some]
+                      rw [bv32_ofNat_toNat_eq (by omega)]; omega
                   refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail
                     s.kitten_max_v.toNat s newW n2l l2n cone lits_f
                     (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
@@ -674,13 +701,19 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                             ([oLoc ^^^ 1, bLoc].map dimacsLitOf0) ∈
                             andGateClauses1 oLoc aLoc bLoc := by simp [andGateClauses1]
                         rw [show ((lits_f2.take 2).map BitVec.toNat) = [oLoc ^^^ 1, bLoc] by
-                          simp [lits_f2, BitVec.toNat_ofNat]]
+                          simp (discharger := omega) [lits_f2,
+                            -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+                          try omega]
                         exact h_cl_mem _ hcl
                       have hbd2 : ∀ j < 2, (lits_f2[j]?.getD 0#32).toNat < 2 * nv.toNat := by
                         intro j hj
                         rcases show j = 0 ∨ j = 1 by omega with rfl | rfl
-                        · simp [lits_f2, BitVec.toNat_ofNat, ho_xor_bd]
-                        · simp [lits_f2, BitVec.toNat_ofNat, hb_bd]
+                        · dsimp only [lits_f2, List.getElem?_cons_zero,
+                            List.getElem?_cons_succ, Option.getD_some]
+                          rw [bv32_ofNat_toNat_eq (by omega)]; omega
+                        · dsimp only [lits_f2, List.getElem?_cons_zero,
+                            List.getElem?_cons_succ, Option.getD_some]
+                          rw [bv32_ofNat_toNat_eq (by omega)]; omega
                       refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail
                         s.kitten_max_v.toNat s newW n2l l2n cone lits_f2
                         (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
@@ -722,14 +755,22 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
                                 andGateClauses1 oLoc aLoc bLoc := by simp [andGateClauses1]
                             rw [show ((lits_f3.take 3).map BitVec.toNat) =
                                 [oLoc, aLoc ^^^ 1, bLoc ^^^ 1] by
-                              simp [lits_f3, BitVec.toNat_ofNat]]
+                              simp (discharger := omega) [lits_f3,
+                                -BitVec.toNat_ofNat, bv32_ofNat_toNat_eq]
+                              try omega]
                             exact h_cl_mem _ hcl
                           have hbd3 : ∀ j < 3, (lits_f3[j]?.getD 0#32).toNat < 2 * nv.toNat := by
                             intro j hj
                             rcases show j = 0 ∨ j = 1 ∨ j = 2 by omega with rfl | rfl | rfl
-                            · simp [lits_f3, BitVec.toNat_ofNat, ho_bd]
-                            · simp [lits_f3, BitVec.toNat_ofNat, ha_xor_bd]
-                            · simp [lits_f3, BitVec.toNat_ofNat, hb_xor_bd]
+                            · dsimp only [lits_f3, List.getElem?_cons_zero,
+                                List.getElem?_cons_succ, Option.getD_some]
+                              rw [bv32_ofNat_toNat_eq (by omega)]; omega
+                            · dsimp only [lits_f3, List.getElem?_cons_zero,
+                                List.getElem?_cons_succ, Option.getD_some]
+                              rw [bv32_ofNat_toNat_eq (by omega)]; omega
+                            · dsimp only [lits_f3, List.getElem?_cons_zero,
+                                List.getElem?_cons_succ, Option.getD_some]
+                              rw [bv32_ofNat_toNat_eq (by omega)]; omega
                           refine wp_kittenAddClauseJnz hAddClause cxPtr kh subWork subAvail
                             s.kitten_max_v.toNat s newW n2l l2n cone lits_f3
                             (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat

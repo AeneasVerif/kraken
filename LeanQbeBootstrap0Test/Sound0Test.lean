@@ -5,6 +5,7 @@ import LeanQbeBootstrap0Test.Dummies0
 import LeanQbe.T.Amd64.ScalarTarg
 import Kraken.X64.PrintATT
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Bootstrap0.Sound0
 
@@ -93,7 +94,7 @@ private theorem singleFn_host_ok {fn : TFlatFn0} {symName : Sym0 → Sym} {Γ : 
   have hnd : ([fn].map (fun f => symName f.name) ++ ([] : List Sym0).map symName).Nodup := by simp
   obtain ⟨hu, hfns⟩ := leanqbe0Compile_sound_layout (Γ := Γ) hc hg hnd
     (fun _ hm => by simp at hm; subst hm; exact hnoloc)
-    (fun _ h => nomatch h) hsmall hbd (fun _ h => nomatch h) hwp
+    (fun _ h => nomatch h) hsmall hbd rfl hwp
   obtain ⟨hdef, hspec⟩ := hfns fn (by simp)
   exact ⟨hu, leanqbe0Compile_printAsm0 hc, hdef, hspec⟩
 
@@ -403,7 +404,7 @@ private theorem c0_host_ok :
     (by t_kernel_rfl) List.nodup_nil (fun _ h => nomatch h)
     (List.all_eq_true.mp (by t_kernel_rfl : c0Tfs.all (fun tf => symNoLocPrefix0 tf.name) = true))
     (fun _ h => nomatch h) c0_bounds_ok (fun _ h => nomatch h)
-    c0_small c0_moduleOk (fun _ h => nomatch h)
+    c0_small c0_moduleOk rfl
   obtain ⟨hdef, hspec⟩ := hfns c0AddTwoTf (by simp [c0Tfs])
   have hspec₀ : x64ScalarTarget.FnSpec (as := [i64]) (bs := [i64]) c0Host "c0_add_two"
       (Env.ofModule c0Mod c0Env "c0_add_two" [i64] [i64])
@@ -465,32 +466,45 @@ local macro "c0_mod_bundle" okId:ident execId:ident : command =>
 
 c0_mod_bundle c0_ok c0_exec40
 
-/-! ## 4. Negative Guard Rejection Witnesses & Axiom Hygiene Audit -/
+/-! ## 4. Guard Witnesses (Multi-Block / Post-`jnz` Groups) & Axiom Hygiene Audit -/
 
-theorem neg_bug_a : (TFlat0.group [([], .hlt), ([], .hlt)] .hlt).singleBlockGroups = false := by
+theorem pos_multi_block_group_guards :
+    ({ fns := [TFlatFn0.mk 0 [.b64] [.b64]
+         (.group [([.b64], .ret [.var 0]), ([.b64], .ret [.var 0])] (.jump 0 [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = true := by
   t_kernel_rfl
 theorem neg_bug_b :
     (TFlat0.let1 (.un .neg .bool) [.immBool true] (.ret [.var 0])).noNegBool = false := by
   t_kernel_rfl
-theorem neg_bug_c :
-    (TFlat0.jnz (.immBool true) (.group [] (.ret [])) (.ret [])).noGroupAfterJnz = false := by
+theorem pos_group_after_jnz_guards :
+    ({ fns := [TFlatFn0.mk 0 [.bool, .b64] [.b64]
+         (.jnz (.var 1)
+           (.group [([.b64], .ret [.var 0]), ([.b64], .ret [.var 0])] (.jump 1 [.var 0]))
+           (.ret [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = true := by
   t_kernel_rfl
 theorem pos_dummy_add_guards : dummyAddMod0.okGuardsFull = true := by t_kernel_rfl
 theorem pos_dummy_loop_guards : dummyLoopMod0.okGuardsFull = true := by t_kernel_rfl
-theorem neg_dummy_call_tail_guards : dummyCallTailMod0.okGuardsFull = false := by t_kernel_rfl
+theorem pos_dummy_call_tail_guards : dummyCallTailMod0.okGuardsFull = true := by t_kernel_rfl
+theorem neg_neg_bool_guards :
+    ({ fns := [TFlatFn0.mk 0 [] [.bool] (.let1 (.un .neg .bool) [.immBool true] (.ret [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = false := by
+  t_kernel_rfl
 
-#print axioms compileFn0_fnSpec
-#print axioms compileModuleLoop0_sound
-#print axioms leanqbe0Compile_fnSpec
-#print axioms leanqbe0Compile_sound_layout
-#print axioms leanqbe0Compile_printAsm0
-#print axioms bridge_leanqbe0Compile_fnSpec
-#print axioms bridge_leanqbe0Compile_layout
-#print axioms add_ok
-#print axioms add_exec
-#print axioms loop_ok
-#print axioms loop_exec5
-#print axioms c0_ok
-#print axioms c0_exec40
+#assert_std3 compileFn0_fnSpec
+#assert_std3 compileModuleLoop0_sound
+#assert_std3 leanqbe0Compile_fnSpec
+#assert_std3 leanqbe0Compile_sound_layout
+#assert_std3 leanqbe0Compile_sound_linked_layout
+#assert_std3 leanqbe0Compile_printAsm0
+#assert_std3 bridge_leanqbe0Compile_fnSpec
+#assert_std3 bridge_leanqbe0Compile_layout
+#assert_std3 bridge_leanqbe0Compile_linked_layout
+#assert_std3 add_ok
+#assert_std3 add_exec
+#assert_std3 loop_ok
+#assert_std3 loop_exec5
+#assert_std3 c0_ok
+#assert_std3 c0_exec40
 
 end LeanQbeBootstrap0Test.Sound0Test

@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
@@ -13,9 +13,10 @@ import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Notation
 import LeanQbe.T.MainHints
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.Arm64.DebugAsm
 meta import LeanQbe.T.Examples.LitmusProgs
@@ -146,8 +147,8 @@ private def alignPrecedesOnly (asm : String) (hdrs : List String) : Bool :=
 /-! ## Compiled-IR Checks (Ranks 4, 5a, 5b) -/
 
 private meta def compileArmFns (fns : List Fn) : List Directive :=
-  let hs := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  match compile armTarget.toIsa armLegalTarget fns hs with
+  let hs := fns.map (Fn.computeHints armIsa armLegalTarget)
+  match compile armIsa armLegalTarget fns hs with
   | .ok ds => ds
   | .error _ => []
 
@@ -185,8 +186,8 @@ private meta def isOrrMovXX (ln : String) : Bool :=
 -- Rank 4 + DebugAsm parity on Arm64 (`loopAlign := true` and `false`)
 #guard
   let fns := [Examples.Litmus.sumto, Examples.Litmus.evenodd, Examples.Litmus.nested]
-  let hs := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  match compile armTarget.toIsa armLegalTarget fns hs with
+  let hs := fns.map (Fn.computeHints armIsa armLegalTarget)
+  match compile armIsa armLegalTarget fns hs with
   | .error _ => false
   | .ok ds =>
     let fnNames := fns.map (·.name)
@@ -223,12 +224,12 @@ theorem p0_arm_code_eq : p0ArmLeg.code = p0ArmFlat.code := rfl
 
 theorem p0_arm_bounds_eq : p0ArmLeg.bounds = p0ArmFlat.bounds := rfl
 
-#print axioms armMov_gpr_is_orr
-#print axioms armMov_sp_dst_is_add
-#print axioms armMov_sp_src_is_add
-#print axioms p0_arm_code_eq
-#print axioms p0_arm_bounds_eq
-#print axioms p0ArmLeg
-#print axioms p0ArmFlat
+#assert_std3 armMov_gpr_is_orr
+#assert_std3 armMov_sp_dst_is_add
+#assert_std3 armMov_sp_src_is_add
+#assert_std3 p0_arm_code_eq
+#assert_std3 p0_arm_bounds_eq
+#assert_std3 p0ArmLeg
+#assert_std3 p0ArmFlat
 
 end LeanQbeTest.T.P0BackendPackArm64Test

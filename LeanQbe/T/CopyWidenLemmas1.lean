@@ -279,6 +279,43 @@ public theorem storeOk_of_dom {m1 m2 : Mem 64}
     storeOk m1 t a ↔ storeOk m2 t a := by
   simp only [storeOk_iff_forall_mem, hdom]
 
+/-- Little-endian 4-byte representation of a 32-bit constant. -/
+@[expose] public def u32Bytes (c : BitVec 32) : List UInt8 :=
+  Int.toBytes 4 c.toInt
+
+public theorem u32Bytes_length (c : BitVec 32) : (u32Bytes c).length = 4 := rfl
+
+public theorem storeMem_i32_eq_u32Bytes (m : Mem 64) (a : BitVec 64) (c : BitVec 32) :
+    storeMem m i32 a c = m.storeBytes a (u32Bytes c) := by
+  rw [storeMem_eq_storeBytes]
+  rfl
+
+public theorem splatU32To64_eq_or (c : BitVec 32) :
+    splatU32To64 c = c.setWidth 64 ||| (c.setWidth 64 <<< 32) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i
+  simp only [splatU32To64, BitVec.getLsbD_append, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+  by_cases h64 : i < 64
+  · by_cases h32 : i < 32
+    · simp [h64, h32]
+    · have hge : 32 ≤ i := by omega
+      have hlt : i - 32 < 32 := by omega
+      have hlt64 : i - 32 < 64 := by omega
+      simp [h64, h32, hge, hlt, hlt64]
+  · have h32 : ¬(i < 32) := by omega
+    simp [h64, h32]
+
+public theorem storeMem_i64_splatU32 (m : Mem 64) (a : BitVec 64) (c : BitVec 32) :
+    storeMem m i64 a (splatU32To64 c) = m.storeBytes a (u32Bytes c ++ u32Bytes c) := by
+  rw [storeMem_eq_storeBytes, splatU32To64_eq_or]
+  have hsp := (ZeroPeel.splatVal64_spec (t := i32) c (shift := 2)
+    (fill64 := c.setWidth 64 ||| (c.setWidth 64 <<< 32)) rfl).2.2.2
+  rw [show (8 >>> 2) = 2 from rfl, List.replicate_succ, List.replicate_succ, List.replicate_zero,
+    List.flatten_cons, List.flatten_cons, List.flatten_nil, List.append_nil] at hsp
+  change m.storeBytes a (Int.toBytes 8 (c.setWidth 64 ||| (c.setWidth 64 <<< 32)).toInt) = _
+  rw [hsp]
+  rfl
+
 /-! ## Section 2: Concrete Copy-Stream Semantics & Wide-Step Equivalence -/
 
 public structure ConcCopyStream where
@@ -522,6 +559,24 @@ public theorem copyDisjInv_step2 {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig 
     match m0.loadBytes (s.srcPtr w isTwo ivs) s.elemBytes with
     | some bs => applyCopyBytes w isTwo ivs m0 rest (m.storeBytes (s.dstPtr w isTwo ivs) bs)
     | none => applyCopyBytes w isTwo ivs m0 rest m
+
+/-- Apply one scalar iteration of copy streams followed by optional single-stream `u32` poison. -/
+@[expose] public def applyCopyPoisonBytes (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
+    (m0 : Mem 64) (streams : List ConcCopyStream) (poison? : Option (BitVec 32)) (m : Mem 64) :
+    Mem 64 :=
+  let m1 := applyCopyBytes w isTwo ivs m0 streams m
+  match streams, poison? with
+  | [s], some c => m1.storeBytes (s.srcPtr w isTwo ivs) (u32Bytes c)
+  | _, _ => m1
+
+public theorem applyCopyPoisonBytes_none (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
+    (m0 : Mem 64) (streams : List ConcCopyStream) (m : Mem 64) :
+    applyCopyPoisonBytes w isTwo ivs m0 streams none m =
+      applyCopyBytes w isTwo ivs m0 streams m := by
+  dsimp only [applyCopyPoisonBytes]
+  cases streams with
+  | nil => rfl
+  | cons _ r => cases r <;> rfl
 
 @[expose] public def applyWideCopyBytes (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
     (m0 : Mem 64) : List ConcCopyStream → Mem 64 → Mem 64
@@ -1495,44 +1550,84 @@ private theorem evalCopyStreams_append_singleton {vsOuter : List ((t : Ty) × Va
         simp [List.cons_append, evalCopyStreams, hx, ih hr]
 
 private theorem matchCopyTail_prefix {rs : List Ty} {is32 isTwo : Bool} :
-    ∀ {env : Array SymCopy} {acc : List CopyStream} {tf : TFlat rs} {sts : List CopyStream},
-      matchCopyTail is32 isTwo env acc tf = some sts → ∃ tl, sts = acc.reverse ++ tl
-  | env, acc, .let_ op k, sts, hm => by
+    ∀ {env : Array SymCopy} {acc : List CopyStream} {pIn : Option (BitVec 32)} {tf : TFlat rs}
+      {sts : List CopyStream} {pOut : Option (BitVec 32)},
+      matchCopyTail is32 isTwo env acc pIn tf = some (sts, pOut) →
+      (∃ tl, sts = acc.reverse ++ tl) ∧ (pIn.isSome = true → sts = acc.reverse ∧ pOut = pIn)
+  | env, acc, pIn, .let_ op k, sts, pOut, hm => by
     dsimp only [matchCopyTail] at hm
     split at hm
     · exact matchCopyTail_prefix hm
     · cases hm
-  | env, acc, .load t a k, sts, hm => by
+  | env, acc, pIn, .load t a k, sts, pOut, hm => by
     dsimp only [matchCopyTail] at hm
     split at hm
-    · cases h1 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
-      | none => rw [h1] at hm; cases hm
-      | some _ => rw [h1] at hm; exact matchCopyTail_prefix hm
-    · split at hm
-      · cases h1 : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+    · cases hm
+    · next hnp =>
+      have hnp' : pIn.isSome = false := Bool.eq_false_iff.mpr hnp
+      split at hm
+      · cases h1 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
         | none => rw [h1] at hm; cases hm
-        | some _ => rw [h1] at hm; exact matchCopyTail_prefix hm
-      · cases hm
-  | env, acc, .store (t := t) v a k, sts, hm => by
+        | some _ =>
+          rw [h1] at hm
+          exact ⟨(matchCopyTail_prefix hm).1, fun h => by rw [hnp'] at h; cases h⟩
+      · split at hm
+        · cases h1 : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+          | none => rw [h1] at hm; cases hm
+          | some _ =>
+            rw [h1] at hm
+            exact ⟨(matchCopyTail_prefix hm).1, fun h => by rw [hnp'] at h; cases h⟩
+        · cases hm
+  | env, acc, pIn, .store (t := t) v a k, sts, pOut, hm => by
     unfold matchCopyTail at hm; dsimp only at hm
     split at hm
     · cases hm
-    · cases h1 : argToSym is32 (numIVs isTwo) env v with
+    · next hnp =>
+      have hnp' : pIn.isSome = false := Bool.eq_false_iff.mpr hnp
+      cases h1 : argToSym is32 (numIVs isTwo) env v with
       | loaded is64 sA =>
-        rw [h1] at hm
-        by_cases ht : (t == if is64 then i64 else i32) = true
+        rw [h1] at hm; dsimp only at hm
+        by_cases hlen : acc.length ≥ 4
+        · simp only [hlen, ↓reduceIte] at hm; cases hm
+        · simp only [hlen, ↓reduceIte] at hm
+          by_cases ht : (t == if is64 then i64 else i32) = true
+          · simp only [ht, ↓reduceIte] at hm
+            cases h2 : matchAddr is32 (if is64 then 3 else
+              2) (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [h2] at hm; cases hm
+            | some dA =>
+              rw [h2] at hm
+              obtain ⟨tl, htl⟩ := (matchCopyTail_prefix hm).1
+              exact ⟨⟨{ is64, src := sA, dst := dA } :: tl, by
+                simpa [List.reverse_cons, List.append_assoc] using htl⟩,
+                fun h => by rw [hnp'] at h; cases h⟩
+          · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+      | const32 c =>
+        rw [h1] at hm; dsimp only at hm
+        by_cases ht : (t == i32) = true
         · simp only [ht, ↓reduceIte] at hm
-          cases h2 : matchAddr is32 (if is64 then 3 else
-            2) (argToSym is32 (numIVs isTwo) env a) with
-          | none => rw [h2] at hm; cases hm
-          | some dA =>
-            rw [h2] at hm
-            obtain ⟨tl, htl⟩ := matchCopyTail_prefix hm
-            exact ⟨{ is64, src := sA, dst := dA } :: tl, by
-              simpa [List.reverse_cons, List.append_assoc] using htl⟩
+          cases acc with
+          | nil => cases hm
+          | cons st rest =>
+            cases rest with
+            | cons _ _ => cases hm
+            | nil =>
+              dsimp only at hm
+              by_cases his : (!st.is64) = true
+              · simp only [his, ↓reduceIte] at hm
+                cases h2 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
+                | none => rw [h2] at hm; cases hm
+                | some pA =>
+                  rw [h2] at hm; dsimp only at hm
+                  by_cases hp : (pA == st.src) = true
+                  · simp only [hp, ↓reduceIte] at hm
+                    have ⟨hEq, _⟩ := (matchCopyTail_prefix hm).2 rfl
+                    exact ⟨⟨[], by simpa using hEq⟩, fun h => by rw [hnp'] at h; cases h⟩
+                  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+              · simp only [his, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
         · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [h1] at hm; cases hm
-  | env, acc, .jump j args, sts, hm => by
+  | env, acc, pIn, .jump j args, sts, pOut, hm => by
     cases j with
     | zero =>
       unfold matchCopyTail at hm
@@ -1540,15 +1635,16 @@ private theorem matchCopyTail_prefix {rs : List Ty} {is32 isTwo : Bool} :
       · simp only [hemp, ↓reduceIte] at hm; cases hm
       · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hm
         by_cases hinc : checkJump0Inc is32 isTwo env args = true
-        · simp only [hinc, ↓reduceIte] at hm; cases hm; exact ⟨[], by simp⟩
+        · simp only [hinc, ↓reduceIte] at hm; cases hm
+          exact ⟨⟨[], by simp⟩, fun _ => ⟨rfl, rfl⟩⟩
         · simp only [hinc, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | succ _ => unfold matchCopyTail at hm; cases hm
-  | _, _, .call .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .jnz .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .ret _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .exit .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .hlt, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .group .., _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .call .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .jnz .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .ret _, _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .exit .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .hlt, _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .group .., _, _, hm => by unfold matchCopyTail at hm; cases hm
 
 /-- Per-step scalar load/store well-definedness for all streams in `csts` at `ivs` in `m0`. -/
 @[expose] public def Step1Ok (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
@@ -1562,25 +1658,27 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {is32 isTwo : Bool}
     {JLoop : Cont (ivSig (if is32 then 32 else 64) isTwo)}
     {ivs : Tup Val (ivSig (if is32 then 32 else 64) isTwo)}
-    {m0 : Mem 64} {cAll : List ConcCopyStream}
+    {m0 : Mem 64} {cAll : List ConcCopyStream} {pOut : Option (BitVec 32)}
     (hAllDisj : ∀ s ∈ cAll, RangeDisjFrom (stepDstRanges (if is32 then 32 else 64) isTwo ivs cAll)
       (s.srcPtr (if is32 then 32 else 64) isTwo ivs) s.elemBytes) :
     ∀ {vsLocal : List ((t : Ty) × Val t)} {env : Array SymCopy} {acc : List CopyStream}
-      {cAcc : List ConcCopyStream} {tf : TFlat rs} {streams : List CopyStream} {m : Mem 64},
+      {cAcc : List ConcCopyStream} {pIn : Option (BitVec 32)} {tf : TFlat rs}
+      {streams : List CopyStream} {m : Mem 64},
       SymEnvMatch vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll) vsLocal env →
       evalCopyStreams vsOuter streams = some cAll →
       evalCopyStreams vsOuter acc.reverse = some cAcc →
       (∃ cTail, cAll = cAcc ++ cTail) →
-      m = applyCopyBytes _ isTwo ivs m0 cAcc m0 →
-      MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 m →
+      m = applyCopyPoisonBytes _ isTwo ivs m0 cAcc pIn m0 →
+      (pIn = none → MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 m) →
       (∀ q, (m.get? q).isSome = (m0.get? q).isSome) →
       Step1Ok _ isTwo ivs m0 cAcc →
-      matchCopyTail is32 isTwo env acc tf = some streams →
+      matchCopyTail is32 isTwo env acc pIn tf = some (streams, pOut) →
       wp Γ Q X (denote Val Cont tf (vsLocal ++ pushTup ivs vsOuter)
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m →
       Step1Ok _ isTwo ivs m0 cAll ∧
-      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0)
-  | vsLocal, env, acc, cAcc, .let_ (ts := ts) op k, streams, m,
+      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+        (applyCopyPoisonBytes _ isTwo ivs m0 cAll pOut m0)
+  | vsLocal, env, acc, cAcc, pIn, .let_ (ts := ts) op k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     dsimp only [matchCopyTail] at hm
     split at hm
@@ -1596,146 +1694,245 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         rw [hpush] at hres
         exact matchCopyTail_spec hAllDisj henv' hcAll hcAcc hpre hmEq hagr hdom hokAcc hm hres
     · cases hm
-  | vsLocal, env, acc, cAcc, .load t a k, streams, m,
+  | vsLocal, env, acc, cAcc, pIn, .load t a k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     dsimp only [matchCopyTail] at hm
-    rw [denote_load_eq] at hwp
-    cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
-    | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
-    | some va =>
-      rw [hda] at hwp; dsimp only [wp] at hwp
-      obtain ⟨v, hlv, hk⟩ := hwp
-      have hStep : ∀ (is64 : Bool) (addr : AddrSpec),
-          t = (if is64 then i64 else i32) →
-          matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a) = some addr →
-          matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc k = some streams →
-          Step1Ok _ isTwo ivs m0 cAll ∧
-          JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat
-            _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0) := by
-        intro is64 addr htEq hma hm'
-        subst htEq
-        obtain ⟨sb, so, hev, hptr⟩ := matchAddr_correct (argToSym_correct henv a hda) hma
-        have hnb : (if is64 then i64 else i32) ≠ .bool := by cases is64 <;> decide
-        have hsz : (if is64 then i64 else i32).size = 8 * (if is64 then i64 else i32).bytes := by
-          cases is64 <;> decide
-        obtain ⟨bs, hlb, hlen, hstEq⟩ := loadVal_nonBool_spec hnb hsz hlv
-        have heb : (if is64 then i64 else i32).bytes = (if is64 then 8 else 4) := by
-          cases is64 <;> rfl
-        have hloaded : SymValOk vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll)
-            (.loaded is64 addr) ⟨if is64 then i64 else i32, v⟩ := by
-          refine ⟨sb, so, v, hev, rfl, fun hdisj => ?_⟩
-          have hlb0 : m0.loadBytes
-              (sb + ((ivTupVal64 (if is32 then 32 else 64) isTwo ivs addr.ivIdx + so) <<<
-                (if is64 then 3 else 2))) (if is64 then 8 else 4) = some bs := by
-            rw [← loadBytes_eq_of_agreesOutside hagr hdisj, ← hptr, ← heb]; exact hlb
-          exact ⟨bs, hlb0, heb ▸ hlen, hstEq⟩
-        exact matchCopyTail_spec hAllDisj (symEnvMatch_push1 henv hloaded) hcAll hcAcc hpre
-          hmEq hagr hdom hokAcc hm' hk
-      by_cases ht32 : (t == i32) = true
-      · simp only [ht32, ↓reduceIte] at hm
-        cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
-        | none => rw [hma] at hm; cases hm
-        | some addr => rw [hma] at hm; exact hStep false addr (beq_iff_eq.mp ht32) hma hm
-      · simp only [ht32, Bool.false_eq_true, ↓reduceIte] at hm
-        by_cases ht64 : (t == i64) = true
-        · simp only [ht64, ↓reduceIte] at hm
-          cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+    split at hm
+    · cases hm
+    · next hnp =>
+      have hpNone : pIn = none := by cases pIn with | none => rfl | some _ => exact absurd rfl hnp
+      subst hpNone
+      rw [denote_load_eq] at hwp
+      cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+      | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+      | some va =>
+        rw [hda] at hwp; dsimp only [wp] at hwp
+        obtain ⟨v, hlv, hk⟩ := hwp
+        have hStep : ∀ (is64 : Bool) (addr : AddrSpec),
+            t = (if is64 then i64 else i32) →
+            matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a) =
+              some addr →
+            matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc none k =
+              some (streams, pOut) →
+            Step1Ok _ isTwo ivs m0 cAll ∧
+            JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+              (applyCopyPoisonBytes _ isTwo ivs m0 cAll pOut m0) := by
+          intro is64 addr htEq hma hm'
+          subst htEq
+          obtain ⟨sb, so, hev, hptr⟩ := matchAddr_correct (argToSym_correct henv a hda) hma
+          have hnb : (if is64 then i64 else i32) ≠ .bool := by cases is64 <;> decide
+          have hsz : (if is64 then i64 else i32).size = 8 * (if is64 then i64 else i32).bytes := by
+            cases is64 <;> decide
+          obtain ⟨bs, hlb, hlen, hstEq⟩ := loadVal_nonBool_spec hnb hsz hlv
+          have heb : (if is64 then i64 else i32).bytes = (if is64 then 8 else 4) := by
+            cases is64 <;> rfl
+          have hloaded : SymValOk vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll)
+              (.loaded is64 addr) ⟨if is64 then i64 else i32, v⟩ := by
+            refine ⟨sb, so, v, hev, rfl, fun hdisj => ?_⟩
+            have hlb0 : m0.loadBytes
+                (sb + ((ivTupVal64 (if is32 then 32 else 64) isTwo ivs addr.ivIdx + so) <<<
+                  (if is64 then 3 else 2))) (if is64 then 8 else 4) = some bs := by
+              rw [← loadBytes_eq_of_agreesOutside (hagr rfl) hdisj, ← hptr, ← heb]; exact hlb
+            exact ⟨bs, hlb0, heb ▸ hlen, hstEq⟩
+          exact matchCopyTail_spec hAllDisj (symEnvMatch_push1 henv hloaded) hcAll hcAcc hpre
+            hmEq hagr hdom hokAcc hm' hk
+        by_cases ht32 : (t == i32) = true
+        · simp only [ht32, ↓reduceIte] at hm
+          cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
           | none => rw [hma] at hm; cases hm
-          | some addr => rw [hma] at hm; exact hStep true addr (beq_iff_eq.mp ht64) hma hm
-        · simp only [ht64, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
-  | vsLocal, env, acc, cAcc, .store (t := t) v a k, streams, m,
+          | some addr => rw [hma] at hm; exact hStep false addr (beq_iff_eq.mp ht32) hma hm
+        · simp only [ht32, Bool.false_eq_true, ↓reduceIte] at hm
+          by_cases ht64 : (t == i64) = true
+          · simp only [ht64, ↓reduceIte] at hm
+            cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [hma] at hm; cases hm
+            | some addr => rw [hma] at hm; exact hStep true addr (beq_iff_eq.mp ht64) hma hm
+          · simp only [ht64, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+  | vsLocal, env, acc, cAcc, pIn, .store (t := t) v a k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     unfold matchCopyTail at hm; dsimp only at hm
     split at hm
     · cases hm
-    · cases hv : argToSym is32 (numIVs isTwo) env v with
+    · next hnp =>
+      have hpNone : pIn = none := by cases pIn with | none => rfl | some _ => exact absurd rfl hnp
+      subst hpNone
+      have hmEq0 : m = applyCopyBytes _ isTwo ivs m0 cAcc m0 := by
+        simpa [applyCopyPoisonBytes] using hmEq
+      cases hv : argToSym is32 (numIVs isTwo) env v with
       | loaded is64 srcAddr =>
-        rw [hv] at hm
-        by_cases ht : (t == if is64 then i64 else i32) = true
+        rw [hv] at hm; dsimp only at hm
+        by_cases hlen : acc.length ≥ 4
+        · simp only [hlen, ↓reduceIte] at hm; cases hm
+        · simp only [hlen, ↓reduceIte] at hm
+          by_cases ht : (t == if is64 then i64 else i32) = true
+          · simp only [ht, ↓reduceIte] at hm
+            have htEq : t = (if is64 then i64 else i32) := beq_iff_eq.mp ht
+            cases hma : matchAddr is32 (if is64 then 3 else
+              2) (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [hma] at hm; cases hm
+            | some dstAddr =>
+              rw [hma] at hm
+              rw [denote_store_eq] at hwp
+              cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
+              | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
+              | some vv =>
+                rw [hdv] at hwp
+                cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+                | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                | some va =>
+                  rw [hda] at hwp; dsimp only [wp] at hwp
+                  obtain ⟨hStOk, hk⟩ := hwp
+                  have hvOk := argToSym_correct henv v hdv
+                  rw [hv] at hvOk
+                  rcases hvOk with ⟨sb, so, val, hsrcEv, hvEq, hloadImp⟩
+                  obtain ⟨db, doff, hdstEv, hdstPtr⟩ :=
+                    matchAddr_correct (argToSym_correct henv a hda) hma
+                  let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
+                  let cst : ConcCopyStream :=
+                    { is64, srcBase := sb, srcOff := so, srcIvIdx := srcAddr.ivIdx,
+                      dstBase := db, dstOff := doff, dstIvIdx := dstAddr.ivIdx }
+                  have hcstEv : evalCopyStream vsOuter st = some cst := by
+                    simp [evalCopyStream, st, cst, hsrcEv, hdstEv]
+                  have hcAcc' : evalCopyStreams vsOuter (st :: acc).reverse =
+                      some (cAcc ++ [cst]) := by
+                    rw [List.reverse_cons]
+                    exact evalCopyStreams_append_singleton hcAcc hcstEv
+                  have hPref : ∃ cTail', cAll = (cAcc ++ [cst]) ++ cTail' := by
+                    obtain ⟨tail', htail'⟩ := (matchCopyTail_prefix hm).1
+                    rw [htail'] at hcAll
+                    obtain ⟨cA', cR', hA', _, hEq'⟩ := evalCopyStreams_append_inv hcAll
+                    rw [hcAcc'] at hA'; cases hA'
+                    exact ⟨cR', hEq'⟩
+                  have hcstIn : cst ∈ cAll := by
+                    obtain ⟨cT, hcT⟩ := hPref; rw [hcT]; simp
+                  have hdisjCst := hAllDisj cst hcstIn
+                  obtain ⟨bs, hlb0, hlenBs, hstMem⟩ := hloadImp hdisjCst
+                  have hlb0' : m0.loadBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
+                      cst.elemBytes = some bs := hlb0
+                  have hlenBs' : bs.length = cst.elemBytes := hlenBs
+                  have hvvEq : storeMem m t va.val vv.val =
+                      m.storeBytes (cst.dstPtr _ isTwo ivs) bs := by
+                    subst htEq
+                    have hvVal : vv.val = val := sigma_val_eq hvEq
+                    rw [hvVal, hstMem, hdstPtr]; rfl
+                  have hdstIn : (cst.dstPtr _ isTwo ivs,
+                      bs.length) ∈ stepDstRanges _ isTwo ivs cAll := by
+                    rw [hlenBs']
+                    exact List.mem_map.mpr ⟨cst, hcstIn, rfl⟩
+                  have hStOk0 : ∀ j < cst.elemBytes,
+                      (m0.get? (cst.dstPtr _ isTwo ivs + BitVec.ofNat 64 j)).isSome = true := by
+                    rw [storeOk_of_dom hdom, storeOk_iff_forall_mem] at hStOk
+                    intro j hj
+                    have htb : t.bytes = cst.elemBytes := by subst htEq; cases is64 <;> rfl
+                    have hdstEq : cst.dstPtr (if is32 then 32 else 64) isTwo ivs = va.val :=
+                      hdstPtr.symm
+                    rw [hdstEq]
+                    exact hStOk j (htb ▸ hj)
+                  have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
+                      (m0.get? q).isSome := by
+                    intro q; rw [hvvEq, storeBytes_preserves_dom m _ bs (fun j hj => by
+                      rw [hdom]; exact hStOk0 j (hlenBs' ▸ hj)), hdom]
+                  have hagr' : MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 (storeMem m t
+                      va.val vv.val) := by
+                    rw [hvvEq]; exact memAgreesOutside_storeBytes (hagr rfl) hdstIn
+                  have hmEq' : storeMem m t va.val vv.val =
+                      applyCopyPoisonBytes _ isTwo ivs m0 (cAcc ++ [cst]) none m0 := by
+                    rw [applyCopyPoisonBytes_none, applyCopyBytes_append, ← hmEq0, hvvEq]
+                    dsimp only [applyCopyBytes]; rw [hlb0']
+                  have hokAcc' : Step1Ok _ isTwo ivs m0 (cAcc ++ [cst]) := by
+                    intro s hs; rw [List.mem_append, List.mem_singleton] at hs
+                    rcases hs with h1 | rfl
+                    · exact hokAcc s h1
+                    · exact ⟨by rw [hlb0']; rfl, hStOk0⟩
+                  exact matchCopyTail_spec hAllDisj henv hcAll hcAcc' hPref hmEq' (fun _ => hagr')
+                    hdom' hokAcc' hm hk
+          · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+      | const32 c =>
+        rw [hv] at hm; dsimp only at hm
+        by_cases ht : (t == i32) = true
         · simp only [ht, ↓reduceIte] at hm
-          have htEq : t = (if is64 then i64 else i32) := beq_iff_eq.mp ht
-          cases hma : matchAddr is32 (if is64 then 3 else
-            2) (argToSym is32 (numIVs isTwo) env a) with
-          | none => rw [hma] at hm; cases hm
-          | some dstAddr =>
-            rw [hma] at hm
-            rw [denote_store_eq] at hwp
-            cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
-            | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
-            | some vv =>
-              rw [hdv] at hwp
-              cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
-              | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
-              | some va =>
-                rw [hda] at hwp; dsimp only [wp] at hwp
-                obtain ⟨hStOk, hk⟩ := hwp
-                have hvOk := argToSym_correct henv v hdv
-                rw [hv] at hvOk
-                rcases hvOk with ⟨sb, so, val, hsrcEv, hvEq, hloadImp⟩
-                obtain ⟨db, doff, hdstEv, hdstPtr⟩ :=
-                  matchAddr_correct (argToSym_correct henv a hda) hma
-                let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
-                let cst : ConcCopyStream :=
-                  { is64, srcBase := sb, srcOff := so, srcIvIdx := srcAddr.ivIdx,
-                    dstBase := db, dstOff := doff, dstIvIdx := dstAddr.ivIdx }
-                have hcstEv : evalCopyStream vsOuter st = some cst := by
-                  simp [evalCopyStream, st, cst, hsrcEv, hdstEv]
-                have hcAcc' : evalCopyStreams vsOuter (st :: acc).reverse = some (cAcc ++ [cst]) :=
-                  by
-                  rw [List.reverse_cons]
-                  exact evalCopyStreams_append_singleton hcAcc hcstEv
-                have hPref : ∃ cTail', cAll = (cAcc ++ [cst]) ++ cTail' := by
-                  obtain ⟨tail', htail'⟩ := matchCopyTail_prefix hm
-                  rw [htail'] at hcAll
-                  obtain ⟨cA', cR', hA', _, hEq'⟩ := evalCopyStreams_append_inv hcAll
-                  rw [hcAcc'] at hA'; cases hA'
-                  exact ⟨cR', hEq'⟩
-                have hcstIn : cst ∈ cAll := by
-                  obtain ⟨cT, hcT⟩ := hPref; rw [hcT]; simp
-                have hdisjCst := hAllDisj cst hcstIn
-                obtain ⟨bs, hlb0, hlenBs, hstMem⟩ := hloadImp hdisjCst
-                have hlb0' : m0.loadBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
-                    cst.elemBytes = some bs := hlb0
-                have hlenBs' : bs.length = cst.elemBytes := hlenBs
-                have hvvEq : storeMem m t va.val vv.val =
-                  m.storeBytes (cst.dstPtr _ isTwo ivs) bs := by
-                  subst htEq
-                  have hvVal : vv.val = val := sigma_val_eq hvEq
-                  rw [hvVal, hstMem, hdstPtr]; rfl
-                have hdstIn : (cst.dstPtr _ isTwo ivs,
-                  bs.length) ∈ stepDstRanges _ isTwo ivs cAll := by
-                  rw [hlenBs']
-                  exact List.mem_map.mpr ⟨cst, hcstIn, rfl⟩
-                have hStOk0 : ∀ j < cst.elemBytes,
-                    (m0.get? (cst.dstPtr _ isTwo ivs + BitVec.ofNat 64 j)).isSome = true := by
-                  rw [storeOk_of_dom hdom, storeOk_iff_forall_mem] at hStOk
-                  intro j hj
-                  have htb : t.bytes = cst.elemBytes := by subst htEq; cases is64 <;> rfl
-                  have hdstEq : cst.dstPtr (if is32 then 32 else 64) isTwo ivs = va.val :=
-                    hdstPtr.symm
-                  rw [hdstEq]
-                  exact hStOk j (htb ▸ hj)
-                have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
-                  (m0.get? q).isSome := by
-                  intro q; rw [hvvEq, storeBytes_preserves_dom m _ bs (fun j hj => by
-                    rw [hdom]; exact hStOk0 j (hlenBs' ▸ hj)), hdom]
-                have hagr' : MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 (storeMem m t
-                  va.val vv.val) := by
-                  rw [hvvEq]; exact memAgreesOutside_storeBytes hagr hdstIn
-                have hmEq' : storeMem m t va.val vv.val =
-                  applyCopyBytes _ isTwo ivs m0 (cAcc ++ [cst]) m0 := by
-                  rw [applyCopyBytes_append, ← hmEq, hvvEq]
-                  dsimp only [applyCopyBytes]; rw [hlb0']
-                have hokAcc' : Step1Ok _ isTwo ivs m0 (cAcc ++ [cst]) := by
-                  intro s hs; rw [List.mem_append, List.mem_singleton] at hs
-                  rcases hs with h1 | rfl
-                  · exact hokAcc s h1
-                  · exact ⟨by rw [hlb0']; rfl, hStOk0⟩
-                exact matchCopyTail_spec hAllDisj henv hcAll hcAcc' hPref hmEq' hagr' hdom' hokAcc'
-                  hm hk
+          have htEq : t = i32 := beq_iff_eq.mp ht
+          cases acc with
+          | nil => cases hm
+          | cons st rest =>
+            cases rest with
+            | cons _ _ => cases hm
+            | nil =>
+              dsimp only at hm
+              by_cases his : (!st.is64) = true
+              · simp only [his, ↓reduceIte] at hm
+                have hisF : st.is64 = false := by cases h : st.is64 <;> simp [h] at his ⊢
+                cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
+                | none => rw [hma] at hm; cases hm
+                | some pAddr =>
+                  rw [hma] at hm; dsimp only at hm
+                  by_cases hp : (pAddr == st.src) = true
+                  · simp only [hp, ↓reduceIte] at hm
+                    have hpEq : pAddr = st.src := beq_iff_eq.mp hp
+                    rw [denote_store_eq] at hwp
+                    cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
+                    | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
+                    | some vv =>
+                      rw [hdv] at hwp
+                      cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+                      | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                      | some va =>
+                        rw [hda] at hwp; dsimp only [wp] at hwp
+                        obtain ⟨hStOk, hk⟩ := hwp
+                        have hvOk := argToSym_correct henv v hdv
+                        rw [hv] at hvOk
+                        obtain ⟨pb, po, hpEv, hpPtr⟩ :=
+                          matchAddr_correct (argToSym_correct henv a hda) hma
+                        -- Unpack cAcc = [cst] from evalCopyStreams vsOuter [st] = some cAcc
+                        simp only [List.reverse_singleton, evalCopyStreams,
+                          Option.bind_eq_bind] at hcAcc
+                        cases hcs : evalCopyStream vsOuter st with
+                        | none => simp [hcs] at hcAcc
+                        | some cst =>
+                          rw [hcs] at hcAcc
+                          simp only [Option.bind_some, Option.some.injEq] at hcAcc
+                          subst hcAcc
+                          -- Show pb, po match cst.srcBase, cst.srcOff
+                          dsimp only [evalCopyStream] at hcs
+                          rw [← hpEq, hpEv] at hcs
+                          simp only [Option.bind_eq_bind, Option.bind_some] at hcs
+                          cases hds : evalAddrSpec vsOuter st.dst with
+                          | none => simp [hds] at hcs
+                          | some dpair =>
+                            rw [hds] at hcs; simp only [Option.bind_some, Option.some.injEq] at hcs
+                            have hCstSrc :
+                                cst.srcPtr (if is32 then 32 else 64) isTwo ivs = va.val := by
+                              subst hcs; dsimp only [ConcCopyStream.srcPtr, ConcCopyStream.shift]
+                              rw [hisF]; exact hpPtr.symm
+                            have hStoreEq : storeMem m t va.val vv.val =
+                                m.storeBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
+                                  (u32Bytes c) := by
+                              subst htEq
+                              have hvVal : vv.val = c := sigma_val_eq hvOk
+                              rw [hvVal, hCstSrc, storeMem_i32_eq_u32Bytes]
+                            have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
+                                (m0.get? q).isSome := by
+                              intro q
+                              rw [hStoreEq, storeBytes_preserves_dom m _ (u32Bytes c)
+                                (fun j hj => by
+                                rw [hCstSrc]
+                                rw [storeOk_iff_forall_mem] at hStOk
+                                have htb : t.bytes = 4 := by subst htEq; rfl
+                                rw [u32Bytes_length] at hj
+                                exact hStOk j (htb.symm ▸ hj)), hdom]
+                            have hmEq' : storeMem m t va.val vv.val =
+                                applyCopyPoisonBytes _ isTwo ivs m0 [cst] (some c) m0 := by
+                              dsimp only [applyCopyPoisonBytes]
+                              rw [hStoreEq, ← hmEq0]
+                            exact matchCopyTail_spec hAllDisj henv hcAll
+                              (by simp [evalCopyStreams, evalCopyStream,
+                                ← hpEq, hpEv, hds, ← hcs])
+                              hpre hmEq' (fun h => by cases h) hdom' hokAcc hm hk
+                  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+              · simp only [his, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
         · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [hv] at hm; cases hm
-  | vsLocal, env, acc, cAcc, .jump j args, streams, m,
+  | vsLocal, env, acc, cAcc, pIn, .jump j args, streams, m,
       henv, hcAll, hcAcc, _, hmEq, _, _, hokAcc, hm, hwp => by
     cases j with
     | zero =>
@@ -1765,22 +1962,22 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
             exact ⟨hokAcc, hwp⟩
         · simp only [hinc, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | succ _ => unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .call .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .call .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .jnz .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .jnz .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .ret _, _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .ret _, _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .exit .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .exit .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .hlt, _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .hlt, _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .group .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .group .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
 
 /-- Main scalar-body step extraction: given `wp` of a matched copy-loop body at `ivs` with
 `cond(iv_c, bnd) = true` and `src ⊥ dst` disjointness for `cAll`, extracts `Step1Ok` and
-`JLoop (ivs + 1) (applyCopyBytes ... cAll m0)`. -/
+`JLoop (ivs + 1) (applyCopyPoisonBytes ... cAll poison? m0 m0)`. -/
 public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
     {is32 isTwo isLt : Bool} {ivIdx : Nat}
@@ -1788,7 +1985,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {ivs : Tup Val (ivSig (if is32 then 32 else 64) isTwo)}
     {bnd : Arg K (.bits (if is32 then 32 else 64))} {bndA : Arg Val (.bits (if is32 then 32 else
       64))}
-    {m0 : Mem 64} {cAll : List ConcCopyStream}
+    {m0 : Mem 64} {cAll : List ConcCopyStream} {poison? : Option (BitVec 32)}
     (hBnd : denoteArg vsOuter bnd = some bndA)
     (hCond : (if isLt then decide (ivTupVal _ isTwo ivs ivIdx < bndA.val)
               else decide (ivTupVal _ isTwo ivs ivIdx ≤ bndA.val)) = true)
@@ -1798,11 +1995,12 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       {tf : TFlat rs} {streams : List CopyStream},
       SymEnvMatch vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll) vsLocal env →
       evalCopyStreams vsOuter streams = some cAll →
-      matchCopyBody is32 isTwo env tf = some (mkCopyBound is32 isLt ivIdx bnd, streams) →
+      matchCopyBody is32 isTwo env tf = some (mkCopyBound is32 isLt ivIdx bnd, streams, poison?) →
       wp Γ Q X (denote Val Cont tf (vsLocal ++ pushTup ivs vsOuter)
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m0 →
       Step1Ok _ isTwo ivs m0 cAll ∧
-      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0)
+      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+        (applyCopyPoisonBytes _ isTwo ivs m0 cAll poison? m0)
   | vsLocal, env, .let_ (ts := ts) op k, streams, henv, hcAll, hm, hwp => by
     dsimp only [matchCopyBody] at hm
     split at hm
@@ -1832,7 +2030,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         · simp only [hcondB, ↓reduceIte] at hm
           have hisT : is32 = true := (Bool.and_eq_true_iff.mp hcondB).1
           subst hisT
-          rcases Option.map_eq_some_iff.mp hm with ⟨sts, htail, heq⟩
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, htail, heq⟩
           cases heq
           rcases hcOk with ⟨bA', _, hbA', hvEq⟩
           rw [hBnd] at hbA'; cases hbA'
@@ -1848,7 +2046,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             rw [hv, hsw32]; exact hCond
           rw [hvc] at hwp
           exact matchCopyTail_spec hAllDisj henv hcAll rfl ⟨cAll, rfl⟩ rfl
-            (fun _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
+            (fun _ _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | cmpU64 isLt' ivIdx' b' =>
         rw [hcSym] at hm hcOk; dsimp only at hm
@@ -1857,7 +2055,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           have hisF : is32 = false := by
             have := (Bool.and_eq_true_iff.mp hcondB).1; cases is32 <;> simp_all
           subst hisF
-          rcases Option.map_eq_some_iff.mp hm with ⟨sts, htail, heq⟩
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, htail, heq⟩
           cases heq
           rcases hcOk with ⟨bA', _, hbA', hvEq⟩
           rw [hBnd] at hbA'; cases hbA'
@@ -1870,7 +2068,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             rw [hv, hsw64]; exact hCond
           rw [hvc] at hwp
           exact matchCopyTail_spec hAllDisj henv hcAll rfl ⟨cAll, rfl⟩ rfl
-            (fun _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
+            (fun _ _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [hcSym] at hm; cases hm
   | _, _, .load .., _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
@@ -1881,6 +2079,417 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   | _, _, .exit .., _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
   | _, _, .hlt, _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
   | _, _, .group .., _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
+
+/-! ## Section 5: `widenFillVec16Single` & `copyWidenTF` WF Preservation -/
+
+public theorem matchAddImm64_ts {targetIdx : Nat} {targetOff : BitVec 64} {ts : List Ty}
+    {op : Op K ts} (h : matchAddImm64 targetIdx targetOff op = true) : ts = [i64] := by
+  rcases op with ⟨code, args⟩
+  cases code with
+  | add t =>
+    dsimp only [matchAddImm64] at h; split at h
+    · next ht => rw [ht]
+    · cases h
+  | _ => simp [matchAddImm64] at h
+
+private theorem checkArg_var_iff {G : List Ty} {t : Ty} {idx : Nat} :
+    checkArg G t (.var idx) = true ↔ listGet? G idx = some t := by
+  dsimp only [checkArg]
+  cases h : listGet? G idx with
+  | none => simp
+  | some ty => cases hdec : tyDecEq ty t <;> simp_all
+
+private theorem listGet?_append_lt {α : Type} :
+    ∀ (l1 l2 : List α) (i : Nat), i < l1.length → listGet? (l1 ++ l2) i = listGet? l1 i
+  | [], _, _, hi => by simp at hi
+  | _ :: _, _, 0, _ => rfl
+  | _ :: xs, l2, i + 1, hi =>
+    listGet?_append_lt xs l2 i (by simp only [List.length_cons] at hi; omega)
+
+public theorem matchStepTail_eq_some {rs : List Ty} {w iIdx : Nat} {step : BitVec w} {tf : TFlat rs}
+    (hm : matchStepTail w tf = some (iIdx, step)) :
+    tf = .let_ (op2 (.add (.bits w)) (.var iIdx) (.imm step))
+      (.jump (ts := [.bits w]) 0 (.var 0, ())) ∨
+    tf = .let_ (op2 (.add (.bits w)) (.imm step) (.var iIdx))
+      (.jump (ts := [.bits w]) 0 (.var 0, ())) := by
+  unfold matchStepTail at hm
+  split at hm
+  · next t1 op t3 a3 =>
+    split at hm
+    · next heq =>
+      rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at heq; rcases heq with ⟨rfl, rfl⟩
+      split at hm
+      · rcases op with ⟨code, args⟩
+        dsimp only at hm
+        cases code with
+        | add t =>
+          rcases args with ⟨a, b, ⟨⟩⟩
+          have hm' : (if ht : Ty.bits w = Ty.bits w then
+              let (a', b', ()) := ht ▸ (a, b, ())
+              match a', b' with
+              | .var iIdx, .imm step => some (iIdx, step)
+              | .imm step, .var iIdx => some (iIdx, step)
+              | _, _ => none
+            else none) = some (iIdx, step) := hm
+          rw [dite_eq_left rfl] at hm'
+          cases a <;> cases b <;> dsimp only at hm' <;> try (cases hm'; done)
+          · cases hm'; exact Or.inl rfl
+          · cases hm'; exact Or.inr rfl
+        | _ => dsimp only at hm; cases hm
+      · cases hm
+    · cases hm
+  · cases hm
+
+private theorem matchStepTail_wf {rs : List Ty} {w iIdx : Nat} {step : BitVec w}
+    {G : List Ty} {D : List (List Ty)} {tf : TFlat rs}
+    (hwf : tf.wfCheck G D = true) (hm : matchStepTail w tf = some (iIdx, step)) :
+    listGet? G iIdx = some (.bits w) := by
+  rcases matchStepTail_eq_some hm with rfl | rfl <;>
+    (dsimp only [op2] at hwf; rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq,
+      Bool.and_eq_true] at hwf)
+  · exact checkArg_var_iff.mp hwf.1.1
+  · exact checkArg_var_iff.mp hwf.1.2
+
+private theorem matchContigI64Stores_wf {rs : List Ty} {w ptrIdx halfN iIdx : Nat}
+    {fill64 : BitVec 64} {step : BitVec w} {D : List (List Ty)} :
+    ∀ (k : Nat) (tf : TFlat rs) (GTemps GBase : List Ty),
+      1 ≤ k → k ≤ 64 → GTemps.length = k - 1 →
+      tf.wfCheck (GTemps ++ GBase) D = true →
+      matchContigI64Stores w fill64 ptrIdx k tf = some (halfN, iIdx, step) →
+      2 ≤ halfN ∧ halfN ≤ 32 ∧
+        (2 * halfN - 1 ≤ iIdx → listGet? GBase (iIdx - (2 * halfN - 1)) = some (.bits w))
+  | k, .let_ (ts := ts) op (.store (t := t) v a rest), GTemps, GBase, hk, hk64, hlen, hwf, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm c =>
+        cases a with
+        | imm _ => cases hm
+        | var idx =>
+          cases idx with
+          | succ _ => cases hm
+          | zero =>
+            have hm' : (if (k < 64 && matchAddImm64 (ptrIdx + (k - 1))
+                (BitVec.ofNat 64 (8 * k)) op && (c == fill64)) = true then
+                matchContigI64Stores w fill64 ptrIdx (k + 1) rest else none) =
+                some (halfN, iIdx, step) := hm
+            split at hm'
+            · next hcond =>
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+              rw [wfCheck_let_eq, Bool.and_eq_true, wfCheck_store_eq,
+                Bool.and_eq_true, Bool.and_eq_true] at hwf
+              have hts := matchAddImm64_ts hcond.1.2; subst hts
+              exact matchContigI64Stores_wf (k + 1) rest (i64 :: GTemps) GBase
+                (by omega) (by omega) (by simp [hlen]; omega) hwf.2.2 hm'
+            · cases hm'
+    · cases hm
+  | k, .let_ (ts := ts) op (.jump (ts := tsJ) j argsJ), GTemps, GBase, hk, hk64, hlen, hwf, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+      rcases Option.map_eq_some_iff.mp hm with ⟨⟨iIdx', step'⟩, hst, heq⟩; cases heq
+      have hget := matchStepTail_wf hwf hst
+      refine ⟨by omega, by omega, fun hge => ?_⟩
+      rw [listGet?_append_drop GTemps GBase iIdx' (by omega),
+        show iIdx' - GTemps.length = iIdx' - (2 * (k / 2) - 1) by omega] at hget
+      exact hget
+    · cases hm
+  | k, .let_ _ (.let_ ..), _, _, _, _, _, _, hm | k, .let_ _ (.load ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.ret ..), _, _, _, _, _, _, hm | k, .let_ _ (.exit ..), _, _, _, _, _, _, hm
+  | k, .let_ _ .hlt, _, _, _, _, _, _, hm | k, .let_ _ (.group ..), _, _, _, _, _, _, hm
+  | k, .load .., _, _, _, _, _, _, hm | k, .store .., _, _, _, _, _, _, hm
+  | k, .call .., _, _, _, _, _, _, hm | k, .jnz .., _, _, _, _, _, _, hm
+  | k, .jump .., _, _, _, _, _, _, hm | k, .ret .., _, _, _, _, _, _, hm
+  | k, .exit .., _, _, _, _, _, _, hm | k, .hlt, _, _, _, _, _, _, hm
+  | k, .group .., _, _, _, _, _, _, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _⟩, hst, _⟩; simp [matchStepTail] at hst
+    · cases hm
+
+private theorem wfCheck_mkV4i32StoreChainGo {rs : List Ty} {D : List (List Ty)}
+    (vfill0 ptr0 : Nat) :
+    ∀ (m r : Nat) (tail : TFlat rs) (G : List Ty),
+      1 ≤ m → listGet? G (ptr0 + (m - 1)) = some i64 →
+      listGet? G (vfill0 + (m - 1)) = some v4i32 →
+      (∀ GAdd : List Ty, GAdd.length = r → tail.wfCheck (GAdd ++ G) D = true) →
+      (mkV4i32StoreChainGo vfill0 ptr0 m r tail).wfCheck G D = true
+  | _, 0, _, _, _, _, _, htail => htail [] rfl
+  | m, r + 1, tail, G, hm, hp, hv, htail => by
+    dsimp only [mkV4i32StoreChainGo, op2]
+    rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+      wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨⟨checkArg_var_iff.mpr hp, rfl⟩, ⟨⟨?_, rfl⟩, ?_⟩⟩
+    · apply checkArg_var_iff.mpr
+      rw [pushTypes_cons_eq, pushTypes_nil_eq, show vfill0 + m = (vfill0 + (m - 1)) + 1 by omega]
+      exact hv
+    · refine wfCheck_mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r tail (i64 :: G) (by omega) ?_ ?_ ?_
+      · rw [show ptr0 + (m + 1 - 1) = (ptr0 + (m - 1)) + 1 by omega]; exact hp
+      · rw [show vfill0 + (m + 1 - 1) = (vfill0 + (m - 1)) + 1 by omega]; exact hv
+      · intro GAdd hlen
+        have h := htail (GAdd ++ [i64]) (by simp [hlen]); rwa [List.append_assoc] at h
+
+private theorem wfCheck_mkV4i32StoreChain {rs : List Ty} {D : List (List Ty)}
+    {vfill0 ptr0 halfN : Nat} {tail : TFlat rs} {G : List Ty}
+    (hPos : 1 ≤ halfN) (hp : listGet? G ptr0 = some i64) (hv : listGet? G vfill0 = some v4i32)
+    (htail : ∀ GAdd : List Ty, GAdd.length = halfN - 1 → tail.wfCheck (GAdd ++ G) D = true) :
+    (mkV4i32StoreChain vfill0 ptr0 halfN tail).wfCheck G D = true := by
+  obtain ⟨r, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : halfN ≠ 0)
+  dsimp only [mkV4i32StoreChain]; rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true]
+  exact ⟨⟨checkArg_var_iff.mpr hv, checkArg_var_iff.mpr hp⟩,
+    wfCheck_mkV4i32StoreChainGo vfill0 ptr0 1 r tail G (by omega)
+      (by simpa using hp) (by simpa using hv) (by simpa using htail)⟩
+
+private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
+    {sp : FillVec16Spec} {GExtra GOuter : List Ty} {D : List (List Ty)} :
+    ∀ (t : TFlat rs) (GLocal : List Ty) (preDepth : Nat),
+      GLocal.length = 1 + hdrDepth + preDepth → listGet? GExtra 0 = some v4i32 →
+      t.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Prefix w hdrDepth preDepth t = some sp →
+      sp.w = w ∧ sp.hdrDepth = hdrDepth ∧
+        (buildFillVec16Prefix sp GExtra.length GLocal.length t).wfCheck
+          (GLocal ++ (GExtra ++ GOuter)) ([.bits w] :: D) = true
+  | .let_ (ts := ts) op k, GLocal, preDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Prefix]
+      have hsub := wfCheck_buildFillVec16Prefix k (pushTypes ts GLocal) (preDepth + ts.length)
+        (by rw [pushTypes_length]; omega) hv0 (by rw [← pushTypes_append]; exact hwf.2) hm
+      refine ⟨hsub.1, hsub.2.1, ?_⟩
+      rw [wfCheck_let_eq, Bool.and_eq_true]
+      refine ⟨by rw [checkArgs_shiftTupAbove]; exact hwf.1, ?_⟩
+      rw [pushTypes_append, show GLocal.length + ts.length = (pushTypes ts GLocal).length by
+        rw [pushTypes_length, Nat.add_comm]]
+      exact hsub.2.2
+    · cases hm
+  | .store (t := t0) v a rest, GLocal, preDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm fill64 =>
+        cases a with
+        | imm _ => cases hm
+        | var ptrIdx =>
+          by_cases hptr : ptrIdx < 1 + hdrDepth + preDepth
+          · dsimp only [K] at hptr
+            cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
+            | none =>
+              have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then _ else none) = some sp := hm
+              rw [ite_eq_left hptr, hmc] at h1; cases h1
+            | some r =>
+              rcases r with ⟨halfN, iIdx, step⟩
+              have hm' : (if 2 * halfN - 1 ≤ iIdx && iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1
+                  then some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+                  else none) = some sp := by
+                have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then
+                    match matchContigI64Stores w fill64 ptrIdx 1 rest with
+                    | some (halfN, iIdx, step) =>
+                      if 2 * halfN - 1 ≤ iIdx && iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1
+                      then some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+                      else none
+                    | none => none
+                  else none) = some sp := hm
+                rw [ite_eq_left hptr, hmc] at h1; exact h1
+              split at hm'
+              · next hiBnd =>
+                cases hm'; simp only [Bool.and_eq_true, decide_eq_true_eq] at hiBnd
+                rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+                have hptrGet : listGet? GLocal ptrIdx = some i64 := by
+                  have hg := checkArg_var_iff.mp hwf.1.2
+                  rwa [listGet?_append_lt GLocal GOuter ptrIdx (by omega)] at hg
+                have hmcWf := matchContigI64Stores_wf 1 rest [] (GLocal ++ GOuter)
+                  (by omega) (by omega) rfl hwf.2 hmc
+                have h2 := hmcWf.1
+                have hiGet : listGet? GLocal (iIdx - (2 * halfN - 1)) = some (.bits w) := by
+                  have hg := hmcWf.2.2 hiBnd.1
+                  rwa [listGet?_append_lt GLocal GOuter _ (by omega)] at hg
+                refine ⟨rfl, rfl, ?_⟩
+                dsimp only [buildFillVec16Prefix]
+                refine wfCheck_mkV4i32StoreChain (by omega) ?_ ?_ ?_
+                · rw [listGet?_append_lt GLocal _ ptrIdx (by omega)]; exact hptrGet
+                · rw [listGet?_append_drop GLocal _ GLocal.length (Nat.le_refl _), Nat.sub_self,
+                    listGet?_append_lt GExtra GOuter 0
+                      (by cases GExtra with | nil => cases hv0 | cons _ _ => exact Nat.succ_pos _)]
+                  exact hv0
+                · intro GAdd hAdd
+                  dsimp only [op2]
+                  rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+                    wfCheck_jump_eq, Bool.and_eq_true]
+                  refine ⟨⟨?_, rfl⟩,
+                    ⟨by dsimp only [listGet?]; cases listTyDecEq [.bits w] [.bits w] with
+                        | isTrue _ => rfl | isFalse h => exact absurd rfl h, ?_⟩⟩
+                  · apply checkArg_var_iff.mpr
+                    rw [listGet?_append_drop GAdd _ _ (by omega),
+                      show iIdx - halfN - GAdd.length = iIdx - (2 * halfN - 1) by omega,
+                      listGet?_append_lt GLocal _ _ (by omega)]
+                    exact hiGet
+                  · dsimp only [checkArgs]; rw [Bool.and_true]
+                    exact checkArg_var_iff.mpr rfl
+              · cases hm'
+          · exfalso
+            have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then _ else none) = some sp := hm
+            rw [ite_eq_right hptr] at h1; cases h1
+    · cases hm
+  | .load .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm | .jnz .., _, _, _, _, _, hm
+  | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
+  | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16Body {rs : List Ty} {w : Nat}
+    {sp : FillVec16Spec} {GExtra GOuter : List Ty} {D : List (List Ty)} :
+    ∀ (body : TFlat rs) (GLocal : List Ty) (hdrDepth : Nat),
+      GLocal.length = 1 + hdrDepth → listGet? GExtra 0 = some v4i32 →
+      body.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Header w hdrDepth body = some sp →
+      sp.w = w ∧
+        (buildFillVec16Body sp GExtra.length GLocal.length body).wfCheck
+          (GLocal ++ (GExtra ++ GOuter)) ([.bits w] :: D) = true
+  | .let_ (ts := ts) op k, GLocal, hdrDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Body]
+      have hsub := wfCheck_buildFillVec16Body k (pushTypes ts GLocal) (hdrDepth + ts.length)
+        (by rw [pushTypes_length]; omega) hv0 (by rw [← pushTypes_append]; exact hwf.2) hm
+      refine ⟨hsub.1, ?_⟩; rw [wfCheck_let_eq, Bool.and_eq_true]
+      refine ⟨by rw [checkArgs_shiftTupAbove]; exact hwf.1, ?_⟩
+      rw [pushTypes_append, show GLocal.length + ts.length = (pushTypes ts GLocal).length by
+        rw [pushTypes_length, Nat.add_comm]]
+      exact hsub.2
+    · cases hm
+  | .jnz c t e, GLocal, hdrDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+      have hp := wfCheck_buildFillVec16Prefix t GLocal 0 hlen hv0 hwf.1.2 hm
+      dsimp only [buildFillVec16Body]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨hp.1, ⟨⟨by rw [checkArg_shiftArgAbove]; exact hwf.1.1, hp.2.2⟩,
+        by rw [wfCheck_shiftTFlat]; exact hwf.2⟩⟩
+    · cases hm
+  | .load .., _, _, _, _, _, hm | .store .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm
+  | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
+  | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16EntryPrefix {rs : List Ty} {w hdrDepth : Nat}
+    {sp : FillVec16Spec} {initArg : Arg K (.bits sp.w)} {vecBody : TFlat rs}
+    {GOuter : List Ty} {D : List (List Ty)} (hspW : sp.w = w)
+    (hInit : checkArg GOuter (.bits sp.w) initArg = true)
+    (hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      vecBody.wfCheck ([.bits sp.w] ++ (GExtra ++ GOuter)) ([.bits sp.w] :: D) = true) :
+    ∀ (t : TFlat rs) (GLocal : List Ty) (preDepth : Nat),
+      GLocal.length = 1 + hdrDepth + preDepth →
+      t.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Prefix w hdrDepth preDepth t = some sp →
+      (buildFillVec16EntryPrefix sp initArg vecBody (1 + sp.hdrDepth + sp.preDepth + 2) t).wfCheck
+        (GLocal ++ GOuter) D = true
+  | .let_ (ts := ts) op k, GLocal, preDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16EntryPrefix]
+      rw [wfCheck_let_eq, Bool.and_eq_true, pushTypes_append]
+      exact ⟨hwf.1, wfCheck_buildFillVec16EntryPrefix hspW hInit hVec k (pushTypes ts GLocal)
+        (preDepth + ts.length) (by rw [pushTypes_length]; omega)
+        (by rw [← pushTypes_append]; exact hwf.2) hm⟩
+    · cases hm
+  | .store (t := t0) v a rest, GLocal, preDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm fill64 =>
+        cases a with
+        | imm _ => cases hm
+        | var ptrIdx =>
+          dsimp only at hm; split at hm
+          · cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
+            | none => rw [hmc] at hm; cases hm
+            | some r =>
+              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm; dsimp only at hm; split at hm
+              · cases hm; rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+                have hptrOk : checkArg (GLocal ++ GOuter) i64 (.var ptrIdx) = true := hwf.1.2
+                dsimp only [buildFillVec16EntryPrefix, op2]
+                rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true,
+                  wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+                  wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true,
+                  wfCheck_load_eq, Bool.and_eq_true, wfCheck_group_eq, Bool.and_eq_true,
+                  wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                  wfCheck_jump_eq, Bool.and_eq_true]
+                let GExtra := v4i32 :: i64 :: GLocal
+                have hExtraLen : GExtra.length = 1 + hdrDepth + preDepth + 2 := by
+                  simp [GExtra, hlen]
+                refine ⟨⟨rfl, hptrOk⟩, ⟨⟨hptrOk, rfl⟩, ⟨⟨rfl, rfl⟩,
+                  ⟨hptrOk, ⟨hVec GExtra hExtraLen rfl,
+                    ⟨by dsimp only [pushTypes, listGet?]; cases listTyDecEq [.bits w] [.bits w] with
+                        | isTrue _ => rfl | isFalse h => exact absurd rfl h, ?_⟩⟩⟩⟩⟩⟩
+                dsimp only [checkArgs]; rw [Bool.and_true]
+                change checkArg (GExtra ++ GOuter) (.bits w)
+                  (tArgShift (1 + hdrDepth + preDepth + 2) initArg) = true
+                rw [← hExtraLen, wfCheck_tArgShift]; exact hInit
+              · cases hm
+          · cases hm
+    · cases hm
+  | .load .., _, _, _, _, hm | .call .., _, _, _, _, hm | .jnz .., _, _, _, _, hm
+  | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
+  | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16Entry {rs : List Ty} {w : Nat}
+    {sp : FillVec16Spec} {initArg : Arg K (.bits sp.w)} {vecBody : TFlat rs}
+    {GOuter : List Ty} {D : List (List Ty)} (hspW : sp.w = w)
+    (hInit : checkArg GOuter (.bits sp.w) initArg = true)
+    (hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      vecBody.wfCheck ([.bits sp.w] ++ (GExtra ++ GOuter)) ([.bits sp.w] :: D) = true) :
+    ∀ (body : TFlat rs) (GLocal : List Ty) (hdrDepth : Nat),
+      GLocal.length = 1 + hdrDepth →
+      body.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Header w hdrDepth body = some sp →
+      (buildFillVec16Entry sp initArg vecBody (1 + sp.hdrDepth + sp.preDepth + 2) body).wfCheck
+        (GLocal ++ GOuter) D = true
+  | .let_ (ts := ts) op k, GLocal, hdrDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Entry]
+      rw [wfCheck_let_eq, Bool.and_eq_true, pushTypes_append]
+      exact ⟨hwf.1, wfCheck_buildFillVec16Entry hspW hInit hVec k (pushTypes ts GLocal)
+        (hdrDepth + ts.length) (by rw [pushTypes_length]; omega)
+        (by rw [← pushTypes_append]; exact hwf.2) hm⟩
+    · cases hm
+  | .jnz c t e, GLocal, hdrDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · next hcond =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+      dsimp only [buildFillVec16Entry]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨⟨hwf.1.1, wfCheck_buildFillVec16EntryPrefix hspW hInit hVec t GLocal 0 hlen
+        hwf.1.2 hm⟩, ?_⟩
+      have hu := wfCheck_unshiftLabelsTFlat (GLocal ++ GOuter) [.bits w] [] D e hcond.1
+      simpa using hu.trans hwf.2
+    · cases hm
+  | .load .., _, _, _, _, hm | .store .., _, _, _, _, hm | .call .., _, _, _, _, hm
+  | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
+  | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+public theorem wfCheck_widenFillVec16Single {cfg : CopyWidenConfig} {rs : List Ty}
+    {ts0 : List Ty} {body k g : TFlat rs} {G : List Ty} {D : List (List Ty)}
+    (hwfB : body.wfCheck (pushTypes ts0 G) (ts0 :: D) = true)
+    (hwfK : k.wfCheck G (ts0 :: D) = true)
+    (h : widenFillVec16Single cfg ts0 body k = some g) :
+    g.wfCheck G D = true := by
+  obtain ⟨sp, initArg, rfl, rfl, hm, rfl⟩ := widenFillVec16Single_eq_some h
+  rw [wfCheck_jump_eq, Bool.and_eq_true] at hwfK
+  have hInit : checkArg G (.bits sp.w) initArg = true := by
+    dsimp only [checkArgs] at hwfK; exact (Bool.and_eq_true _ _ |>.mp hwfK.2).1
+  have hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      (buildFillVec16Body sp (1 + sp.hdrDepth + sp.preDepth + 2) 1 body).wfCheck
+        ([.bits sp.w] ++ (GExtra ++ G)) ([.bits sp.w] :: D) = true := by
+    intro GExtra hlen hv0
+    have hb := wfCheck_buildFillVec16Body (GExtra := GExtra) (GOuter := G) (D := D)
+      body [.bits sp.w] 0 rfl hv0 hwfB hm
+    rw [← hlen]; exact hb.2
+  have hEnt := wfCheck_buildFillVec16Entry (GOuter := G) (D := D) rfl hInit hVec
+    body [.bits sp.w] 0 rfl hwfB hm
+  exact wfCheck_letBindTup (ts := [.bits sp.w]) (initArg, ()) [] G _ hwfK.2 hEnt
 
 end CopyWiden
 

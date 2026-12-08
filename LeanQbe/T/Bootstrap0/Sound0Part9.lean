@@ -11,9 +11,10 @@ import LeanQbe.T.Amd64.IselLemmas3
 import LeanQbe.T.Amd64.IselLemmas4
 
 /-!
-# Bootstrap Stage B (`Sound0Part9`): `Rega0` Worklist Slicing & Entry-Arg Runners
+# Bootstrap Stage B (`Sound0Part9`): `Rega0` Monotonicity, Slicing, & Entry Runners
 
-Proves worklist slicing (`regaStep0_prefix_split`), `GlEntriesSem0` preservation, and
+Proves `SlotsAgree0` preservation (`regaStep0_clean_append`, `regaStep0_st_mono`),
+worklist slicing (`regaStep0_prefix_split`), `GlEntriesSem0` preservation, and
 `bindEntryArgs0_run_spec`, building on `Sound0Part9a`.
 -/
 
@@ -26,6 +27,619 @@ namespace LeanQbe.T.Bootstrap0
 open LeanQbe.T
 open LeanQbe.T.Amd64
 open Std Std.ExtHashMap
+
+private theorem spineUses0_ge_nodeArgsUses0 (vid : UInt32) (venv : List UInt32) (nv : UInt32)
+    (n : TFlat0) : nodeArgsUses0 vid venv n ≤ spineUses0 vid venv nv n := by
+  cases n <;> dsimp only [spineUses0, nodeArgsUses0] <;> omega
+
+theorem liveInTask0_of_nodeArg {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
+    {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
+    {restPre : List PreItem0} {seenJnz : Bool} {st : RegaSt0} {ctrl : CtrlSt0}
+    {cur : RegaTask0} {rest : List RegaTask0} {mCur : TaskMeta0} {restMeta : List TaskMeta0}
+    (h : RegaStepInv0 ctx fnIdx fnMaxJump preRes nextSc preSt (curPre :: restPre) seenJnz st ctrl
+      (cur :: rest) (mCur :: restMeta))
+    {idx : UInt32} (hidx : idx.toNat < cur.venv.length)
+    (huse : 0 < nodeArgsUses0 (listGetU32 cur.venv idx) cur.venv cur.node) :
+    LiveInTask0 preRes.escaped preSt st curPre cur (listGetU32 cur.venv idx).toNat := by
+  have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
+  dsimp only [List.getElem_cons_zero] at hcur_ok
+  obtain ⟨hpn, hpv, _, hvlt, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  let vid := listGetU32 cur.venv idx
+  have hvid_mem : vid ∈ cur.venv := by
+    dsimp only [vid]; rw [listGetU32_eq_listGetD, listGetD_eq_getElem7 _ _ _ hidx]
+    exact List.getElem_mem _
+  have hvid_lt : vid.toNat < st.nextVid.toNat := hvlt vid hvid_mem
+  have hvid_res : vid.toNat < preRes.nextVid.toNat :=
+    Nat.lt_of_lt_of_le hvid_lt (by have := h.preRes_uses_lt_bd; omega)
+  have hvid_eq : UInt32.ofNat vid.toNat = vid := UInt32.ofNat_toNat
+  rcases h.preRes_es_bit vid.toNat hvid_res with he0 | he1
+  · right
+    have hsub := preRunAux0_sub_active h.pre_inv h.pre_run
+    have hsc : curPre.scope.toNat = preSt.defScope.getD vid.toNat 0 := by
+      by_cases he : curPre.scope.toNat = preSt.defScope.getD vid.toNat 0
+      · exact he
+      · exfalso
+        have h0 := hsub.2 vid.toNat (h.st_nv ▸ hvid_lt) he0 curPre List.mem_cons_self
+        simp only [he, ↓reduceIte] at h0
+        rw [hpn, hpv, ← h.st_nv, hvid_eq] at h0
+        have h1 := spineUses0_le_astUses0 cur.node vid cur.venv st.nextVid
+        have h2 := spineUses0_ge_nodeArgsUses0 vid cur.venv st.nextVid cur.node
+        exact absurd (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le huse h2) h1)
+          (Nat.not_lt_of_le (Nat.le_of_eq h0))
+    have hact : ActiveDefScope0 preSt (curPre :: restPre) vid.toNat :=
+      ⟨h.st_nv ▸ hvid_lt, curPre, List.mem_cons_self, hsc⟩
+    have hru := h.st_rem_active vid.toNat hvid_lt he0 hact
+    rw [hvid_eq, ← h.st_nv] at hru
+    have hss :
+        sameScopeSpineSum0 vid (preSt.defScope.getD vid.toNat 0) st.nextVid (curPre :: restPre) =
+          (if preSt.defScope.getD vid.toNat 0 = curPre.scope.toNat then
+            spineUses0 vid curPre.venv st.nextVid curPre.node
+          else 0) +
+          sameScopeSpineSum0 vid (preSt.defScope.getD vid.toNat 0) st.nextVid restPre := rfl
+    simp only [hsc.symm, ↓reduceIte] at hss
+    rw [hpn, hpv] at hss
+    have hge := spineUses0_ge_nodeArgsUses0 vid cur.venv st.nextVid cur.node
+    refine ⟨he0, hsc, ?_⟩
+    rw [hru, ← hsc, hss]
+    exact Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le huse hge) (Nat.le_add_right _ _)
+  · left; exact ⟨he1, hvid_eq.symm ▸ hvid_mem⟩
+
+theorem nodeArgsUses0_pos_of_mem {venv : List UInt32} {args : List Arg0} {idx : UInt32}
+    (ha : .var idx ∈ args) : 0 < argsUses0 (listGetU32 venv idx) venv args := by
+  induction args with
+  | nil => nomatch ha
+  | cons a rest ih =>
+    rcases List.mem_cons.mp ha with rfl | hb
+    · dsimp only [argsUses0, argUses0]; simp only [↓reduceIte]; omega
+    · dsimp only [argsUses0]; have := ih hb; omega
+
+theorem nodeArgsUses0_pos_lin_term {venv : List UInt32} {node : TFlat0} {idx : UInt32} :
+    (match node with
+     | .let1 _ args _ | .call _ _ _ args _ | .tailCall _ _ args
+     | .jump _ args | .ret args | .exit _ _ args => .var idx ∈ args
+     | .let2Umulw64 a b _ | .store _ a b _ => a = .var idx ∨ b = .var idx
+     | .load _ a _ | .jnz a _ _ => a = .var idx
+     | _ => False) →
+    0 < nodeArgsUses0 (listGetU32 venv idx) venv node := by
+  intro hm
+  cases node with
+  | let1 _ args _ | call _ _ _ args _ | tailCall _ _ args
+  | jump _ args | ret args | exit _ _ args =>
+    exact nodeArgsUses0_pos_of_mem hm
+  | let2Umulw64 a b _ | store _ a b _ =>
+    rcases hm with rfl | rfl <;>
+    · dsimp only [nodeArgsUses0, argUses0]; simp only [↓reduceIte]; omega
+  | load _ a _ | jnz a _ _ =>
+    subst hm; simp [nodeArgsUses0, argUses0]
+  | hlt | group _ _ => exact False.elim hm
+
+theorem slotsAgree0_after_rel_drop_none (esc : Array Nat) (preSt : PreSt0)
+    {st st' : RegaSt0} {p : PreItem0} {t t' : RegaTask0} {vT : List Ty0}
+    {vs : List ((ty : Ty) × Val ty)} {σ : List (BitVec 64)}
+    (hag : SlotsAgree0 esc preSt st p t vT vs σ)
+    (htv : t'.venv = t.venv)
+    (hvsl : ∀ v < st.nextVid.toNat,
+      arrGetU0 st'.vslot (UInt32.ofNat v) = arrGetU0 st.vslot (UInt32.ofNat v))
+    (hvlt : ∀ v ∈ t.venv, v.toNat < st.nextVid.toNat)
+    (hlive : ∀ v < st.nextVid.toNat,
+      LiveInTask0 esc preSt st' p t' v → LiveInTask0 esc preSt st p t v) :
+    SlotsAgree0 esc preSt st' p t' vT vs σ := by
+  obtain ⟨hv_len, henv, hslot⟩ := hag
+  refine ⟨by rw [htv]; exact hv_len, henv, fun idx hi hlv => ?_⟩
+  have hi_old : idx < t.venv.length := htv ▸ hi
+  have hvid_eq : t'.venv[idx]'hi = t.venv[idx]'hi_old := by
+    rcases t with ⟨_, _, _, _, _, _⟩
+    rcases t' with ⟨_, _, _, _, _, _⟩
+    dsimp only at htv ⊢; subst htv; rfl
+  have hvid_lt : (t.venv[idx]'hi_old).toNat < st.nextVid.toNat := hvlt _ (List.getElem_mem _)
+  rw [hvid_eq] at hlv ⊢
+  have hlv_old := hlive _ hvid_lt hlv
+  obtain ⟨hsl, hvs, ht, hcanon⟩ := hslot idx hi_old hlv_old
+  have hv_e := hvsl _ hvid_lt
+  rw [UInt32.ofNat_toNat] at hv_e
+  rw [hv_e]
+  exact ⟨hsl, hvs, ht, hcanon⟩
+
+theorem regaPrependLbl0_clean (cur : RegaTask0) (st : RegaSt0) (ctrl : CtrlSt0) :
+    let p0 := regaPrependLbl0 cur { st with revDirs := [] } ctrl
+    regaPrependLbl0 cur st ctrl = { p0 with revDirs := p0.revDirs ++ st.revDirs } := by
+  dsimp only [regaPrependLbl0]; split <;> simp
+
+private theorem regaPrepGroup0_clean_acc :
+    ∀ (bs : List (List Ty0 × TFlat0)) (venv : List UInt32) (gp : GroupPrepOut0)
+      (d : List Dir0),
+      regaPrepGroup0 bs venv { gp with st := { gp.st with revDirs := gp.st.revDirs ++ d } } =
+      let r := regaPrepGroup0 bs venv gp
+      { r with st := { r.st with revDirs := r.st.revDirs ++ d } } := by
+  intro bs
+  induction bs with
+  | nil => intro _ _ _; rfl
+  | cons p bs ih =>
+    intro venv gp d; rcases p with ⟨pts, b⟩
+    have hbb : ∀ ts v (s0 : RegaSt0) f n d',
+        bindBlockParams0 ts v { s0 with revDirs := s0.revDirs ++ d' } f n =
+          let bb := bindBlockParams0 ts v s0 f n
+          { bb with st := { bb.st with revDirs := bb.st.revDirs ++ d' } } := by
+      intro ts
+      induction ts with
+      | nil => intro _ _ _ _ _; rfl
+      | cons _ _ ihb =>
+        intro v s0 f n d'
+        dsimp only [bindBlockParams0, bindOneBlockSlot0]
+        let s1 : RegaSt0 :=
+          { s0 with
+            nextVid := s0.nextVid + 1
+            maxSlots := (allocSlot0 f n s0.maxSlots).maxSlots
+            vslot := s0.vslot.push (allocSlot0 f n s0.maxSlots).slot.toNat }
+        exact ihb (s0.nextVid :: v) s1
+          (allocSlot0 f n s0.maxSlots).free (allocSlot0 f n s0.maxSlots).nxt d'
+    dsimp only [regaPrepGroup0, prepOneBlock0, prepOneBind0, prepFinishBlock0, prepUpdCtrl0]
+    rw [hbb]
+    let bb := bindBlockParams0 pts venv gp.st gp.free gp.nxt
+    let slots := slotsOfVids0 (tyLenU0 pts 0) bb.venv bb.st.vslot []
+    let ctrl1 : CtrlSt0 :=
+      CtrlSt0.mk gp.ctrl.fnIdx (gp.ctrl.nextLbl + 1) (gp.ctrl.lblSlots.push slots)
+    let gm1 : GroupMeta0 := GroupMeta0.mk gp.ctrl.nextLbl b bb.venv
+    let gp1 : GroupPrepOut0 :=
+      GroupPrepOut0.mk (gp.ctrl.nextLbl :: gp.lenv) bb.st ctrl1 bb.free bb.nxt
+        (gm1 :: gp.metas)
+    exact ih venv gp1 d
+
+private theorem regaEnqueueGroup0_append (lenv' free : List UInt32) (nxt : UInt32) :
+    ∀ (metas : List GroupMeta0) (w₁ w₂ : List RegaTask0),
+      regaEnqueueGroup0 metas lenv' free nxt (w₁ ++ w₂) =
+        regaEnqueueGroup0 metas lenv' free nxt w₁ ++ w₂
+  | [], _, _ => rfl
+  | _ :: rest, w₁, w₂ => by
+    dsimp only [regaEnqueueGroup0]
+    rw [← List.cons_append]
+    exact regaEnqueueGroup0_append lenv' free nxt rest _ w₂
+
+theorem stepLinear0_clean_append (esc : Array Nat) (task : RegaTask0) (p0 : RegaSt0)
+    (d : List Dir0) (ctrl : CtrlSt0) (w₁ w₂ : List RegaTask0) :
+    let ls0 := stepLinear0 esc task p0 ctrl w₁
+    let ls := stepLinear0 esc task { p0 with revDirs := p0.revDirs ++ d } ctrl (w₁ ++ w₂)
+    ls.work = ls0.work ++ w₂ ∧ ls.ctrl = ls0.ctrl ∧
+    ls.st = { ls0.st with revDirs := ls0.st.revDirs ++ d } := by
+  dsimp only [stepLinear0, stepLinBindPush0, linBindPush0]
+  obtain ⟨hl1, _⟩ := emitLinNode0_acc task { p0 with revDirs := p0.revDirs ++ d }
+  obtain ⟨hl0, _⟩ := emitLinNode0_acc task p0
+  have hl : emitLinNode0 task { p0 with revDirs := p0.revDirs ++ d } =
+      emitLinNode0 task p0 ++ d := by
+    rw [hl1, hl0]
+    change emitLinNode0 task { p0 with revDirs := [] } ++ (p0.revDirs ++ d) =
+      (emitLinNode0 task { p0 with revDirs := [] } ++ p0.revDirs) ++ d
+    simp only [List.append_assoc]
+  let rr := relNodeArgs0 esc p0.vslot task.venv task.node (RelRes0.mk p0.remUses task.freeSlots)
+  have hbr := bindRetsN0_revDirs esc (linCnt0 task.node).toNat (linCnt0 task.node) 0
+    ⟨task.venv, { p0 with remUses := rr.remUses, revDirs := emitLinNode0 task p0 },
+      rr.free, task.nextSlot⟩ rfl
+  have hbr_s := bindRetsN0_revDirs esc (linCnt0 task.node).toNat (linCnt0 task.node) 0
+    ⟨task.venv, { p0 with remUses := rr.remUses, revDirs := emitLinNode0 task p0 ++ d },
+      rr.free, task.nextSlot⟩ rfl
+  dsimp only [relAndUpdateSt0] at *
+  rw [hl]
+  let bz := { p0 with remUses := rr.remUses, revDirs := [] }
+  let stA : RegaSt0 := { p0 with remUses := rr.remUses, revDirs := emitLinNode0 task p0 ++ d }
+  let stB : RegaSt0 := { p0 with remUses := rr.remUses, revDirs := emitLinNode0 task p0 }
+  have hbz_eq : { stA with revDirs := [] } = bz := rfl
+  have hbz_eq0 : { stB with revDirs := [] } = bz := rfl
+  refine ⟨?_, rfl, ?_⟩
+  · rw [← List.cons_append, hbr_s.1, hbr_s.2.1, hbr_s.2.2.1, hbz_eq, ← hbz_eq0,
+      ← hbr.1, ← hbr.2.1, ← hbr.2.2.1]
+  · rw [hbr_s.2.2.2.1, hbr.2.2.2.1, hbz_eq]
+    dsimp only
+    simp only [List.append_assoc]
+
+theorem regaStep0_clean_append (esc : Array Nat) (cur : RegaTask0) (st : RegaSt0)
+    (ctrl : CtrlSt0) (w₁ w₂ : List RegaTask0) :
+    let st0 := regaPrependLbl0 cur st ctrl
+    let ls := regaStep0 esc cur st0 ctrl (w₁ ++ w₂)
+    let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
+    let lsClean := regaStep0 esc cur st0Clean ctrl w₁
+    ls.work = lsClean.work ++ w₂ ∧ ls.ctrl = lsClean.ctrl ∧
+    ls.st = { lsClean.st with revDirs := lsClean.st.revDirs ++ st.revDirs } := by
+  intro st0 ls st0Clean lsClean
+  have hpre : st0 = { st0Clean with revDirs := st0Clean.revDirs ++ st.revDirs } :=
+    regaPrependLbl0_clean cur st ctrl
+  rcases cur with ⟨lbl, nd, venv, lenv, free, nextSlot⟩
+  dsimp only [ls, lsClean, regaStep0] at *
+  rw [hpre]
+  cases nd with
+  | jnz c t e =>
+    dsimp only [stepJnzPush0, jnzBuildSt0, jnzWrapRes0]
+    obtain ⟨hj1, _⟩ := jnzPrep0_revDirs esc c ⟨lbl, .jnz c t e, venv, lenv, free, nextSlot⟩
+      { st0Clean with revDirs := st0Clean.revDirs ++ st.revDirs } ctrl
+    obtain ⟨hj0, _⟩ := jnzPrep0_revDirs esc c ⟨lbl, .jnz c t e, venv, lenv, free, nextSlot⟩
+      st0Clean ctrl
+    have hj : (jnzPrep0 esc c ⟨lbl, .jnz c t e, venv, lenv, free, nextSlot⟩
+          { st0Clean with revDirs := st0Clean.revDirs ++ st.revDirs } ctrl).2 =
+        (jnzPrep0 esc c ⟨lbl, .jnz c t e, venv, lenv, free, nextSlot⟩
+          st0Clean ctrl).2 ++ st.revDirs := by
+      rw [hj1, hj0]
+      change (jnzPrep0 esc c ⟨lbl, .jnz c t e, venv, lenv, free, nextSlot⟩
+          { st0Clean with revDirs := [] } ctrl).2 ++ (st0Clean.revDirs ++ st.revDirs) = _
+      simp only [List.append_assoc]
+    rw [hj]
+    exact ⟨rfl, rfl, rfl⟩
+  | group bodies k =>
+    dsimp only [stepGroupFinish0, stepGroupPrep0, groupEnqCont0]
+    have hp := regaPrepGroup0_clean_acc bodies venv
+      ⟨lenv, st0Clean, ctrl, free, nextSlot, []⟩ st.revDirs
+    dsimp only at hp
+    rw [hp, regaEnqueueGroup0_append]
+    exact ⟨rfl, rfl, rfl⟩
+  | let1 op args k =>
+    exact stepLinear0_clean_append esc ⟨lbl, .let1 op args k, venv, lenv, free, nextSlot⟩
+      st0Clean st.revDirs ctrl w₁ w₂
+  | let2Umulw64 a b k =>
+    exact stepLinear0_clean_append esc ⟨lbl, .let2Umulw64 a b k, venv, lenv, free, nextSlot⟩
+      st0Clean st.revDirs ctrl w₁ w₂
+  | load t addr k =>
+    exact stepLinear0_clean_append esc ⟨lbl, .load t addr k, venv, lenv, free, nextSlot⟩
+      st0Clean st.revDirs ctrl w₁ w₂
+  | store t val addr k =>
+    exact stepLinear0_clean_append esc ⟨lbl, .store t val addr k, venv, lenv, free, nextSlot⟩
+      st0Clean st.revDirs ctrl w₁ w₂
+  | call fn as bs args k =>
+    exact stepLinear0_clean_append esc ⟨lbl, .call fn as bs args k, venv, lenv, free, nextSlot⟩
+      st0Clean st.revDirs ctrl w₁ w₂
+  | tailCall fnSym as args =>
+    dsimp only [regaStepCtrl0, stepTail0]
+    obtain ⟨hla1, _⟩ := loadRegArgs0_acc ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+      (st0Clean.revDirs ++ st.revDirs)
+    obtain ⟨hla0, _⟩ := loadRegArgs0_acc ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+      st0Clean.revDirs
+    have hla : loadRegArgs0 ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+          (st0Clean.revDirs ++ st.revDirs) =
+        loadRegArgs0 ⟨false, true, venv, st0Clean.vslot⟩ as args 0 st0Clean.revDirs ++
+          st.revDirs := by rw [hla1, hla0, List.append_assoc]
+    rw [hla]; exact ⟨rfl, rfl, rfl⟩
+  | exit fnSym as args =>
+    dsimp only [regaStepCtrl0, stepTail0]
+    obtain ⟨hla1, _⟩ := loadRegArgs0_acc ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+      (st0Clean.revDirs ++ st.revDirs)
+    obtain ⟨hla0, _⟩ := loadRegArgs0_acc ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+      st0Clean.revDirs
+    have hla : loadRegArgs0 ⟨false, true, venv, st0Clean.vslot⟩ as args 0
+          (st0Clean.revDirs ++ st.revDirs) =
+        loadRegArgs0 ⟨false, true, venv, st0Clean.vslot⟩ as args 0 st0Clean.revDirs ++
+          st.revDirs := by rw [hla1, hla0, List.append_assoc]
+    rw [hla]; exact ⟨rfl, rfl, rfl⟩
+  | jump j args =>
+    dsimp only [regaStepCtrl0]
+    obtain ⟨hj1, _⟩ := emitJump0_revDirs j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩
+      { st0Clean with revDirs := st0Clean.revDirs ++ st.revDirs } ctrl
+    obtain ⟨hj0, _⟩ := emitJump0_revDirs j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩
+      st0Clean ctrl
+    have hj : emitJump0 j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩
+          { st0Clean with revDirs := st0Clean.revDirs ++ st.revDirs } ctrl =
+        { emitJump0 j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩ st0Clean ctrl with
+          revDirs := (emitJump0 j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩
+            st0Clean ctrl).revDirs ++ st.revDirs } := by
+      rw [hj1, hj0]
+      cases emitJump0 j args ⟨lbl, .jump j args, venv, lenv, free, nextSlot⟩
+        { st0Clean with revDirs := [] } ctrl
+      simp only [List.append_assoc]
+    rw [hj]; exact ⟨rfl, rfl, rfl⟩
+  | ret vs =>
+    dsimp only [regaStepCtrl0, stepRet0]
+    obtain ⟨hla1, _⟩ := loadRegArgs0_acc ⟨true, false, venv, st0Clean.vslot⟩ [] vs 0
+      (st0Clean.revDirs ++ st.revDirs)
+    obtain ⟨hla0, _⟩ := loadRegArgs0_acc ⟨true, false, venv, st0Clean.vslot⟩ [] vs 0
+      st0Clean.revDirs
+    have hla : loadRegArgs0 ⟨true, false, venv, st0Clean.vslot⟩ [] vs 0
+          (st0Clean.revDirs ++ st.revDirs) =
+        loadRegArgs0 ⟨true, false, venv, st0Clean.vslot⟩ [] vs 0 st0Clean.revDirs ++
+          st.revDirs := by rw [hla1, hla0, List.append_assoc]
+    rw [hla]; exact ⟨rfl, rfl, rfl⟩
+  | hlt => dsimp only [regaStepCtrl0]; exact ⟨rfl, rfl, rfl⟩
+
+theorem regaStep0_st_mono (esc : Array Nat) (cur : RegaTask0) (st : RegaSt0)
+    (ctrl : CtrlSt0) (rest : List RegaTask0)
+    (hvsz : st.vslot.size = st.nextVid.toNat)
+    (hnv_bd : st.nextVid.toNat + binderCount0 cur.node < 2 ^ 31) :
+    let ls := regaStep0 esc cur (regaPrependLbl0 cur st ctrl) ctrl rest
+    st.nextVid.toNat ≤ ls.st.nextVid.toNat ∧ st.maxSlots.toNat ≤ ls.st.maxSlots.toNat ∧
+    (∀ v < st.nextVid.toNat,
+      arrGetU0 ls.st.vslot (UInt32.ofNat v) = arrGetU0 st.vslot (UInt32.ofNat v)) := by
+  have hbr_mono : ∀ (m : Nat) (rem idx : UInt32) (bl : BindListOut0),
+      rem.toNat = m → bl.st.vslot.size = bl.st.nextVid.toNat →
+      bl.st.nextVid.toNat + m < 2 ^ 31 →
+      let bl' := bindRetsN0 esc rem idx bl
+      bl.st.nextVid.toNat ≤ bl'.st.nextVid.toNat ∧
+      bl.st.maxSlots.toNat ≤ bl'.st.maxSlots.toNat ∧
+      (∀ v < bl.st.nextVid.toNat,
+        arrGetU0 bl'.st.vslot (UInt32.ofNat v) = arrGetU0 bl.st.vslot (UInt32.ofNat v)) := by
+    intro m; induction m with
+    | zero =>
+      intro rem idx bl hrem _ _
+      have hr0 : rem = 0 := u32_ext7 hrem
+      subst hr0; rw [bindRetsN0.eq_def]; simp
+    | succ k ih =>
+      intro rem idx bl hrem hsz hbd
+      have hpos : 0 < rem.toNat := by omega
+      have hne : rem ≠ 0 := fun h => by simp [h] at hpos
+      have hsub : (rem - 1).toNat = k := by rw [u32_sub1_toNat7 hpos, hrem]; omega
+      let bo := bindOneSlot0 esc (abiRegAt0 true idx) bl.st bl.free bl.nxt
+      let bl1 : BindListOut0 := ⟨bo.vid :: bl.venv, bo.st, bo.free, bo.nxt⟩
+      have hhd : bindRetsN0 esc rem idx bl = bindRetsN0 esc (rem - 1) (idx + 1) bl1 := by
+        have hd := bindRetsN0.eq_def esc rem idx bl
+        simp only [hne, ↓reduceDIte] at hd; exact hd
+      have h1_nv : bo.st.nextVid.toNat = bl.st.nextVid.toNat + 1 := by
+        dsimp only [bo, bindOneSlot0]; split <;> exact u32_add1_toNat7 (by omega)
+      have h1_ms : bl.st.maxSlots.toNat ≤ bo.st.maxSlots.toNat := by
+        dsimp only [bo, bindOneSlot0]; split
+        · cases bl.free <;> simp [allocSlot0, u32Max0_toNat, Nat.le_max_left]
+        · exact Nat.le_refl _
+      have h1_sz : bo.st.vslot.size = bo.st.nextVid.toNat := by
+        rw [h1_nv]; dsimp only [bo, bindOneSlot0]; split <;> simp [Array.size_push, hsz]
+      have h1_pres : ∀ v < bl.st.nextVid.toNat,
+          arrGetU0 bo.st.vslot (UInt32.ofNat v) = arrGetU0 bl.st.vslot (UInt32.ofNat v) := by
+        intro v hv
+        have hv32 : (UInt32.ofNat v).toNat = v := by
+          rw [u32_toNat_ofNat7, Nat.mod_eq_of_lt (by omega)]
+        dsimp only [arrGetU0, bo, bindOneSlot0]; split
+        · simp only [hv32, arrPush_getD7, hsz, hv, ↓reduceIte]
+        · simp only [hv32, arrPush_getD7, hsz, hv, ↓reduceIte]
+      have h2 := ih (rem - 1) (idx + 1) bl1 hsub h1_sz (by dsimp only [bl1]; omega)
+      have hbo_nv : bl.st.nextVid.toNat ≤ bl1.st.nextVid.toNat := by dsimp only [bl1]; omega
+      dsimp only
+      rw [hhd]
+      exact ⟨Nat.le_trans hbo_nv h2.1, Nat.le_trans h1_ms h2.2.1, fun v hv => by
+        have hv2 := h2.2.2 v (by dsimp only [bl1]; omega)
+        dsimp only [bl1] at hv2
+        exact hv2.trans (h1_pres v hv)⟩
+  rcases cur with ⟨lbl, nd, venv, lenv, free, nextSlot⟩
+  let st0 := regaPrependLbl0 ⟨lbl, nd, venv, lenv, free, nextSlot⟩ st ctrl
+  have hs0 : st0.nextVid = st.nextVid ∧ st0.maxSlots = st.maxSlots ∧ st0.vslot = st.vslot := by
+    dsimp only [st0, regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl⟩
+  dsimp only [regaStep0]
+  cases nd with
+  | tailCall _ _ _ | exit _ _ _ | ret _ | hlt =>
+    dsimp only [regaStepCtrl0, stepTail0, stepRet0]
+    change st.nextVid.toNat ≤ st0.nextVid.toNat ∧ st.maxSlots.toNat ≤ st0.maxSlots.toNat ∧
+      ∀ v < st.nextVid.toNat,
+        arrGetU0 st0.vslot (UInt32.ofNat v) = arrGetU0 st.vslot (UInt32.ofNat v)
+    rw [hs0.1, hs0.2.1, hs0.2.2]; exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
+  | jump j args =>
+    dsimp only [regaStepCtrl0, emitJump0]
+    cases args with
+    | nil =>
+      change st.nextVid.toNat ≤ st0.nextVid.toNat ∧ st.maxSlots.toNat ≤ st0.maxSlots.toNat ∧ _
+      rw [hs0.1, hs0.2.1, hs0.2.2]; exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
+    | cons a r =>
+      cases r with
+      | nil =>
+        dsimp only [emitJumpOne0]
+        change st.nextVid.toNat ≤ st0.nextVid.toNat ∧ st.maxSlots.toNat ≤ st0.maxSlots.toNat ∧ _
+        rw [hs0.1, hs0.2.1, hs0.2.2]; exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
+      | cons b tl =>
+        dsimp only [emitJumpMulti0]
+        change st.nextVid.toNat ≤ st0.nextVid.toNat ∧
+          st.maxSlots.toNat ≤ (u32Max0 st0.maxSlots _).toNat ∧
+          ∀ v < st.nextVid.toNat,
+            arrGetU0 st0.vslot (UInt32.ofNat v) = arrGetU0 st.vslot (UInt32.ofNat v)
+        rw [hs0.1, hs0.2.1, hs0.2.2, u32Max0_toNat]
+        exact ⟨Nat.le_refl _, Nat.le_max_left _ _, fun _ _ => rfl⟩
+  | jnz _ _ _ =>
+    dsimp only [stepJnzPush0, jnzBuildSt0, jnzWrapRes0]
+    change st.nextVid.toNat ≤ st0.nextVid.toNat ∧ st.maxSlots.toNat ≤ st0.maxSlots.toNat ∧ _
+    rw [hs0.1, hs0.2.1, hs0.2.2]; exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
+  | group bodies k =>
+    dsimp only [stepGroupFinish0, stepGroupPrep0]
+    have hbd_bs : blocksBinderCount0 bodies ≤ binderCount0 (.group bodies k) := by
+      dsimp only [binderCount0]; exact Nat.le_add_right _ _
+    have hgp : ∀ (bs : List (List Ty0 × TFlat0)) venv' (gp : GroupPrepOut0),
+        gp.st.vslot.size = gp.st.nextVid.toNat →
+        gp.st.nextVid.toNat + blocksBinderCount0 bs < 2 ^ 31 →
+        gp.st.nextVid.toNat ≤ (regaPrepGroup0 bs venv' gp).st.nextVid.toNat ∧
+        gp.st.maxSlots.toNat ≤ (regaPrepGroup0 bs venv' gp).st.maxSlots.toNat ∧
+        (∀ v < gp.st.nextVid.toNat,
+          arrGetU0 (regaPrepGroup0 bs venv' gp).st.vslot (UInt32.ofNat v) =
+            arrGetU0 gp.st.vslot (UInt32.ofNat v)) := by
+      intro bs; induction bs with
+      | nil => intro _ _ _ _; exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
+      | cons p restB ihb =>
+        intro venv' gp hgsz hgbd
+        rcases p with ⟨pts, b⟩
+        have hbb : ∀ ts v (s0 : RegaSt0) f n,
+            s0.vslot.size = s0.nextVid.toNat → s0.nextVid.toNat + ts.length < 2 ^ 31 →
+            let bb := bindBlockParams0 ts v s0 f n
+            bb.st.nextVid.toNat = s0.nextVid.toNat + ts.length ∧
+            bb.st.vslot.size = s0.nextVid.toNat + ts.length ∧
+            s0.maxSlots.toNat ≤ bb.st.maxSlots.toNat ∧
+            (∀ w < s0.nextVid.toNat,
+              arrGetU0 bb.st.vslot (UInt32.ofNat w) = arrGetU0 s0.vslot (UInt32.ofNat w)) := by
+          intro ts; induction ts with
+          | nil => intro _ _ _ _ hs0z _; exact ⟨rfl, hs0z, Nat.le_refl _, fun _ _ => rfl⟩
+          | cons _ rts iht =>
+            intro v s0 f n hs0z hbd'
+            simp only [List.length_cons] at hbd'
+            dsimp only [bindBlockParams0, bindOneBlockSlot0]
+            let sp := allocSlot0 f n s0.maxSlots
+            let s1 : RegaSt0 :=
+              { s0 with
+                nextVid := s0.nextVid + 1
+                maxSlots := sp.maxSlots
+                vslot := s0.vslot.push sp.slot.toNat }
+            have hs1_nv : s1.nextVid.toNat = s0.nextVid.toNat + 1 := u32_add1_toNat7 (by omega)
+            have hs1_sz : s1.vslot.size = s1.nextVid.toNat := by
+              rw [hs1_nv]; simp [s1, Array.size_push, hs0z]
+            have hs1_ms : s0.maxSlots.toNat ≤ s1.maxSlots.toNat := by
+              cases f <;> simp [s1, sp, allocSlot0, u32Max0_toNat, Nat.le_max_left]
+            have ih1 := iht (s0.nextVid :: v) s1 sp.free sp.nxt hs1_sz (by rw [hs1_nv]; omega)
+            dsimp only [s1, sp] at ih1
+            change (bindBlockParams0 rts (s0.nextVid :: v)
+                { s0 with
+                  nextVid := s0.nextVid + 1
+                  maxSlots := (allocSlot0 f n s0.maxSlots).maxSlots
+                  vslot := s0.vslot.push (allocSlot0 f n s0.maxSlots).slot.toNat }
+                (allocSlot0 f n s0.maxSlots).free
+                (allocSlot0 f n s0.maxSlots).nxt).st.nextVid.toNat =
+              s0.nextVid.toNat + (rts.length + 1) ∧ _
+            rw [hs1_nv] at ih1
+            simp only [List.length_cons]
+            refine ⟨by omega, by omega, Nat.le_trans hs1_ms ih1.2.2.1, fun w hw => ?_⟩
+            rw [ih1.2.2.2 w (by omega)]
+            have hw32 : (UInt32.ofNat w).toNat = w := by
+              rw [u32_toNat_ofNat7, Nat.mod_eq_of_lt (by omega)]
+            dsimp only [arrGetU0]; simp only [hw32, arrPush_getD7, hs0z, hw, ↓reduceIte]
+        have hbb1 := hbb pts venv' gp.st gp.free gp.nxt hgsz (by
+          dsimp only [blocksBinderCount0] at hgbd; omega)
+        dsimp only [regaPrepGroup0, prepOneBlock0, prepOneBind0, prepFinishBlock0, prepUpdCtrl0]
+        let bb := bindBlockParams0 pts venv' gp.st gp.free gp.nxt
+        let slots := slotsOfVids0 (tyLenU0 pts 0) bb.venv bb.st.vslot []
+        let ctrl1 : CtrlSt0 :=
+          CtrlSt0.mk gp.ctrl.fnIdx (gp.ctrl.nextLbl + 1) (gp.ctrl.lblSlots.push slots)
+        let gm1 : GroupMeta0 := GroupMeta0.mk gp.ctrl.nextLbl b bb.venv
+        let gp1 : GroupPrepOut0 :=
+          GroupPrepOut0.mk (gp.ctrl.nextLbl :: gp.lenv) bb.st ctrl1 bb.free bb.nxt
+            (gm1 :: gp.metas)
+        have hg1 := ihb venv' gp1 (by dsimp only [gp1, bb]; rw [hbb1.2.1, hbb1.1]) (by
+          dsimp only [gp1, bb]; rw [hbb1.1]
+          dsimp only [blocksBinderCount0] at hgbd; omega)
+        dsimp only [gp1, bb] at hg1 hbb1
+        change gp.st.nextVid.toNat ≤ (regaPrepGroup0 restB venv' gp1).st.nextVid.toNat ∧
+          gp.st.maxSlots.toNat ≤ (regaPrepGroup0 restB venv' gp1).st.maxSlots.toNat ∧
+          ∀ v < gp.st.nextVid.toNat,
+            arrGetU0 (regaPrepGroup0 restB venv' gp1).st.vslot (UInt32.ofNat v) =
+              arrGetU0 gp.st.vslot (UInt32.ofNat v)
+        dsimp only [gp1, bb]
+        exact ⟨by omega, Nat.le_trans hbb1.2.2.1 hg1.2.1,
+          fun v hv => (hg1.2.2 v (by omega)).trans (hbb1.2.2.2 v hv)⟩
+    dsimp only [binderCount0] at hnv_bd
+    have hgp' := hgp bodies venv ⟨lenv, st0, ctrl, free, nextSlot, []⟩
+      (by rw [hs0.1, hs0.2.2]; exact hvsz) (by rw [hs0.1]; omega)
+    change st.nextVid.toNat ≤
+        (regaPrepGroup0 bodies venv ⟨lenv, st0, ctrl, free, nextSlot, []⟩).st.nextVid.toNat ∧
+      st.maxSlots.toNat ≤
+        (regaPrepGroup0 bodies venv ⟨lenv, st0, ctrl, free, nextSlot, []⟩).st.maxSlots.toNat ∧
+      ∀ v < st.nextVid.toNat,
+        arrGetU0 (regaPrepGroup0 bodies venv
+          ⟨lenv, st0, ctrl, free, nextSlot, []⟩).st.vslot (UInt32.ofNat v) =
+          arrGetU0 st.vslot (UInt32.ofNat v)
+    rw [← hs0.1, ← hs0.2.1, ← hs0.2.2]
+    exact hgp'
+  | let1 op args k =>
+    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linCnt0]
+    dsimp only [binderCount0] at hnv_bd
+    let task := RegaTask0.mk lbl (.let1 op args k) venv lenv free nextSlot
+    let bl0 := relAndUpdateSt0 esc task st0 (emitLinNode0 task st0)
+    have hres := hbr_mono 1 1 0 bl0 rfl
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1, hs0.2.2]; exact hvsz)
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1]; omega)
+    refine ⟨Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.1.symm)) hres.1,
+      Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.2.1.symm)) hres.2.1,
+      fun v hv => (hres.2.2 v (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact (congrArg UInt32.toNat hs0.1).symm ▸ hv)).trans
+        (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact congrArg (fun a => arrGetU0 a (UInt32.ofNat v)) hs0.2.2)⟩
+  | let2Umulw64 a b k =>
+    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linCnt0]
+    dsimp only [binderCount0] at hnv_bd
+    let task := RegaTask0.mk lbl (.let2Umulw64 a b k) venv lenv free nextSlot
+    let bl0 := relAndUpdateSt0 esc task st0 (emitLinNode0 task st0)
+    have hres := hbr_mono 2 2 0 bl0 rfl
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1, hs0.2.2]; exact hvsz)
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1]; omega)
+    refine ⟨Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.1.symm)) hres.1,
+      Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.2.1.symm)) hres.2.1,
+      fun v hv => (hres.2.2 v (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact (congrArg UInt32.toNat hs0.1).symm ▸ hv)).trans
+        (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact congrArg (fun a => arrGetU0 a (UInt32.ofNat v)) hs0.2.2)⟩
+  | load t addr k =>
+    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linCnt0]
+    dsimp only [binderCount0] at hnv_bd
+    let task := RegaTask0.mk lbl (.load t addr k) venv lenv free nextSlot
+    let bl0 := relAndUpdateSt0 esc task st0 (emitLinNode0 task st0)
+    have hres := hbr_mono 1 1 0 bl0 rfl
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1, hs0.2.2]; exact hvsz)
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1]; omega)
+    refine ⟨Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.1.symm)) hres.1,
+      Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.2.1.symm)) hres.2.1,
+      fun v hv => (hres.2.2 v (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact (congrArg UInt32.toNat hs0.1).symm ▸ hv)).trans
+        (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact congrArg (fun a => arrGetU0 a (UInt32.ofNat v)) hs0.2.2)⟩
+  | store t val addr k =>
+    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linCnt0]
+    dsimp only [binderCount0] at hnv_bd
+    let task := RegaTask0.mk lbl (.store t val addr k) venv lenv free nextSlot
+    let bl0 := relAndUpdateSt0 esc task st0 (emitLinNode0 task st0)
+    have hres := hbr_mono 0 0 0 bl0 rfl
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1, hs0.2.2]; exact hvsz)
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1]; omega)
+    refine ⟨Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.1.symm)) hres.1,
+      Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.2.1.symm)) hres.2.1,
+      fun v hv => (hres.2.2 v (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact (congrArg UInt32.toNat hs0.1).symm ▸ hv)).trans
+        (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact congrArg (fun a => arrGetU0 a (UInt32.ofNat v)) hs0.2.2)⟩
+  | call fn as bs args k =>
+    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linCnt0]
+    dsimp only [binderCount0] at hnv_bd
+    have hlt32 : bs.length < 2 ^ 32 := by omega
+    let task := RegaTask0.mk lbl (.call fn as bs args k) venv lenv free nextSlot
+    let bl0 := relAndUpdateSt0 esc task st0 (emitLinNode0 task st0)
+    have hres := hbr_mono (tyLenU0 bs 0).toNat (tyLenU0 bs 0) 0 bl0 rfl
+      (by dsimp only [bl0, relAndUpdateSt0]; rw [hs0.1, hs0.2.2]; exact hvsz)
+      (by
+        dsimp only [bl0, relAndUpdateSt0]
+        rw [hs0.1, tyLenU0_eq_of_lt hlt32]; omega)
+    refine ⟨Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.1.symm)) hres.1,
+      Nat.le_trans (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact Nat.le_of_eq (congrArg UInt32.toNat hs0.2.1.symm)) hres.2.1,
+      fun v hv => (hres.2.2 v (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact (congrArg UInt32.toNat hs0.1).symm ▸ hv)).trans
+        (by
+          dsimp only [bl0, relAndUpdateSt0]
+          exact congrArg (fun a => arrGetU0 a (UInt32.ofNat v)) hs0.2.2)⟩
+
+private theorem prePushGroup0_work_len :
+    ∀ (bs : List (List Ty0 × TFlat0)) (venv : List UInt32) (out : PreOut0),
+      (prePushGroup0 bs venv out).work.length = bs.length + out.work.length
+  | [], _, _ => by dsimp only [prePushGroup0]; simp only [List.length_nil, Nat.zero_add]
+  | (_, _) :: bs, venv, out => by
+    dsimp only [prePushGroup0, prePushOne0]
+    rw [prePushGroup0_work_len bs venv _]; simp only [List.length_cons]; omega
+
+private theorem regaPrepGroup0_metas_len :
+    ∀ (bs : List (List Ty0 × TFlat0)) (venv : List UInt32) (gp : GroupPrepOut0),
+      (regaPrepGroup0 bs venv gp).metas.length = bs.length + gp.metas.length
+  | [], _, _ => by dsimp only [regaPrepGroup0]; simp only [List.length_nil, Nat.zero_add]
+  | (_, _) :: bs, venv, gp => by
+    dsimp only [regaPrepGroup0, prepOneBlock0, prepOneBind0, prepFinishBlock0]
+    rw [regaPrepGroup0_metas_len bs venv _]; simp only [List.length_cons]; omega
 
 theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
     {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
@@ -50,7 +664,7 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     (by simpa only [List.cons_append] using h)
   have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, _, _, _, _, _, _, _, _, hsbg, _⟩ := hcur_ok
+  obtain ⟨hpn, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have hcl := regaStep0_clean_append preRes.escaped cur st ctrl rest₁ w₂
   dsimp only at hcl
   have hl_m2 : m₂.length = w₂.length := by
@@ -64,16 +678,6 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     simp only [List.length_append] at h1 h2 ⊢
     omega
   have hpw_split : ∃ pw₁', pw₁'.length = lsClean.work.length ∧ out.work = pw₁' ++ restPre₂ := by
-    have hpre_split : ∀ bodies k, curPre.node = .group bodies k →
-        bodies = [] ∨ ∃ pts b, bodies = [(pts, b)] := fun bodies k he => by
-      rw [← hpn, he] at hsbg
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hsbg
-      cases bodies with
-      | nil => exact Or.inl rfl
-      | cons p bs => cases bs with
-        | nil => exact Or.inr ⟨p.1, p.2, rfl⟩
-        | cons _ _ => simp at hsbg
     rcases hnd : cur.node with
       op | a | t | t | fnSym | fnSym | c | j | vs | fnSym | _ | bodies
     · exact ⟨PreItem0.mk (linK0 curPre.node)
@@ -123,28 +727,18 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     · exact ⟨restPre₁, by simp [lsClean, regaStep0, regaStepCtrl0, hnd, hlpw],
         by dsimp only [out, preStepPush0]; simp [isTerm0, hpn, hnd]⟩
     · rename_i k
-      rcases hpre_split bodies k (hpn.trans hnd) with rfl | ⟨pts, b, rfl⟩
-      · exact ⟨PreItem0.mk k curPre.venv nextSc :: restPre₁, by
-            dsimp only [lsClean, regaStep0]; rw [hnd]
-            dsimp only [stepGroupFinish0, stepGroupPrep0, regaPrepGroup0,
-              groupEnqCont0, regaEnqueueGroup0]
-            simp only [List.length_cons, hlpw],
-          by dsimp only [out, preStepPush0]; rw [hpn, hnd]
-             simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
-             dsimp only [preStepGroup0, prePushGroup0, preEnqueueGroup0]
-             rw [List.cons_append]⟩
-      · exact ⟨PreItem0.mk k curPre.venv (nextSc + 1) ::
-            PreItem0.mk b (preBindLoop0 (tyLenU0 pts 0) nextSc curPre.venv preSt1).1
-              nextSc :: restPre₁,
-          by dsimp only [lsClean, regaStep0]; rw [hnd]
-             dsimp only [stepGroupFinish0, stepGroupPrep0, regaPrepGroup0,
-               prepOneBlock0, prepOneBind0, prepFinishBlock0, prepUpdCtrl0,
-               groupEnqCont0, regaEnqueueGroup0]
-             simp only [List.length_cons, hlpw],
-          by dsimp only [out, preStepPush0]; rw [hpn, hnd]
-             simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
-             dsimp only [preStepGroup0, prePushGroup0, prePushOne0, preEnqueueGroup0]
-             rw [List.cons_append, List.cons_append]⟩
+      let pOut := prePushGroup0 bodies curPre.venv (PreOut0.mk preSt1 nextSc [])
+      let pw₁' := PreItem0.mk k curPre.venv pOut.nextScope :: (pOut.work.reverse ++ restPre₁)
+      exact ⟨pw₁',
+        by dsimp only [pw₁', pOut, lsClean, regaStep0]; rw [hnd]
+           dsimp only [stepGroupFinish0, stepGroupPrep0, groupEnqCont0]
+           rw [regaEnqueueGroup0_eq]; dsimp only [regaGroupTasks0]
+           simp only [List.length_cons, List.length_append, List.length_reverse, List.length_map,
+             regaPrepGroup0_metas_len, prePushGroup0_work_len, List.length_nil, Nat.add_zero, hlpw],
+        by dsimp only [out, preStepPush0]; rw [hpn, hnd]
+           simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
+           dsimp only [preStepGroup0, pw₁', pOut]
+           rw [preEnqueueGroup0_eq, List.cons_append, List.append_assoc]⟩
   obtain ⟨pw₁', hlpw', hout_eq⟩ := hpw_split
   exact ⟨seenJnz', pw₁', headMeta ++ restM₁, hlpw', hl_hm, hout_eq, by
     simpa only [List.append_assoc] using hinv'⟩
@@ -276,7 +870,7 @@ theorem regaRunAux0_step_prefix :
             rw [← hN, List.map_cons]; dsimp only [workNodeCount0]
             have := nodeCount0_pos cur.node; omega
           have hN_lt32 : N < 2 ^ 32 := by
-            have htot := hinv.ctrl_nl.2
+            have htot := hinv.ctrl_nl.2.2
             rw [List.cons_append] at htot
             have hN_le : N ≤ workNodeCount0 ((cur :: (rest₁ ++ w₂)).map RegaTask0.node) := by
               rw [← hN, List.map_cons, List.map_cons, List.map_append]

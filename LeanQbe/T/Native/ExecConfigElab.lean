@@ -124,8 +124,9 @@ initialize interpRealExt :
     addImportedFn := fun xss => xss.foldl (init := #[]) (· ++ ·)
   }
 
-/-- Extract the head constant name of a `QbeUnit` expression (or `NativeProc.unit p`) without
-unfolding named `QbeUnit` definitions such as `collatzUnit`. -/
+/-- Extract the exact zero-argument constant name of a `QbeUnit` expression (or
+`NativeProc.unit p`) without stripping application arguments or unfolding named `QbeUnit`
+definitions such as `collatzUnit`. -/
 partial def unitConst? (env : Environment) (e : Lean.Expr) : Option Name :=
   let env' := env.setExporting false
   let e' := e.consumeMData.headBeta
@@ -137,6 +138,7 @@ partial def unitConst? (env : Environment) (e : Lean.Expr) : Option Name :=
       | (``NativeProc.mk, args) => args[0]?.bind (unitConst? env)
       | _ => none
     | none => none
+  | .const c [] => if c == ``QbeUnit.mk then none else some c
   | _ =>
     if e'.isAppOfArity ``NativeProc.unit 1 then
       match Kernel.whnf env' {} e'.appArg! |>.toOption with
@@ -145,18 +147,13 @@ partial def unitConst? (env : Environment) (e : Lean.Expr) : Option Name :=
         | _ => none
       | none => none
     else
-      match e'.getAppFn.consumeMData.constName? with
-      | some ``QbeUnit.mk => none
-      | some c => some c
-      | none =>
-        match Kernel.whnf env' {} e' |>.toOption with
-        | some wh =>
-          if wh == e' then none
-          else match wh.getAppFn.consumeMData.constName? with
-            | some ``QbeUnit.mk => none
-            | some c => some c
-            | none => none
-        | none => none
+      match Kernel.whnf env' {} e' |>.toOption with
+      | some wh =>
+        if wh == e' then none
+        else match wh.consumeMData with
+          | .const c [] => if c == ``QbeUnit.mk then none else some c
+          | _ => none
+      | none => none
 
 private def semArch? (env : Environment) (sem : Lean.Expr) : Option NativeArch :=
   let env' := env.setExporting false
@@ -299,6 +296,9 @@ initialize registerBuiltinAttribute {
     setEnv (interpRealExt.addEntry env { unitConst, irealConst := decl })
 }
 
+/-- Dynamic scratch read-slice descriptors `(scratchIdx, byteOffset, byteLen)` for `probeExec`. -/
+abbrev ProbeSlices := Array (Nat × Nat × Nat)
+
 -- BEGIN TCB_RUNTIME_ENCODE
 -- Trusted runtime-to-term helpers connected to `LeanQbeAttest` observation axioms;
 -- guarded by `native/check.sh` (line cap and same bans as `attest/LeanQbeAttest.lean`).
@@ -306,14 +306,13 @@ initialize registerBuiltinAttribute {
 /-- Kernel-check and reduce `e` to WHNF in `env`. -/
 def kWhnf (env : Environment) (e : Lean.Expr) : MetaM Lean.Expr := do
   match Kernel.check env {} e *> Kernel.whnf env {} e with
-  | .ok v => pure v
-  | .error ex => throwError "attest: kernel reduction failed: {ex.toMessageData (← getOptions)}"
+  | .ok v => pure v | .error ex => throwError "attest: {ex.toMessageData (← getOptions)}"
 
 /-- Kernel-reduce `e` to a `Nat` literal. -/
 def kNatLit (env : Environment) (e : Lean.Expr) : MetaM Nat := do
   match ← kWhnf env e with
   | .lit (.natVal n) => pure n | .const ``Nat.zero _ => pure 0
-  | v => throwError "attest: expected a Nat literal, got{indentExpr v}"
+  | v => throwError "attest: expected Nat literal, got{indentExpr v}"
 
 /-- Encode `Array ByteArray` as a canonical `Array SizedBytes` literal expression. -/
 def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
@@ -322,34 +321,28 @@ def mkSizedBytesArray (bas : Array ByteArray) : MetaM Lean.Expr :=
 
 /-- Encode runtime `inputs` as `(bsE : Array SizedBytes, insE := sizedInputs bsE)`. -/
 def mkInputsExpr (inputs : Array ByteArray) : MetaM (Lean.Expr × Lean.Expr) := do
-  let bsE ← mkSizedBytesArray inputs
-  return (bsE, mkApp (mkConst ``sizedInputs) bsE)
+  let bsE ← mkSizedBytesArray inputs; return (bsE, mkApp (mkConst ``sizedInputs) bsE)
 
 /-- Encode `(rc, outs)` as a canonical `NativeObs` literal expression over `SizedBytes`. -/
 def mkObsExpr (rc : UInt64) (outs : Array ByteArray) : MetaM Lean.Expr := do
-  return mkApp2 (mkConst ``NativeObs.mk)
-    (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit rc.toNat))
-    (mkApp (mkConst ``sizedOutputs) (← mkSizedBytesArray outs))
+  return mkApp2 (mkConst ``NativeObs.mk) (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64)
+    (mkNatLit rc.toNat)) (mkApp (mkConst ``sizedOutputs) (← mkSizedBytesArray outs))
 
 /-- Encode a runtime `NativeAbi` as a canonical `NativeAbi` expression for kernel round-trip. -/
 def abiToExpr (abi : NativeAbi) : MetaM Lean.Expr := do
   let ap c e := mkApp (mkConst c) e
   let args ← mkArrayLit (mkConst ``NativeArg) <| abi.args.toList.map fun
-    | .imm v => ap ``NativeArg.imm (toExpr v)
-    | .ptr i => ap ``NativeArg.ptr (mkNatLit i) | .len i => ap ``NativeArg.len (mkNatLit i)
-    | .scratchPtr j => ap ``NativeArg.scratchPtr (mkNatLit j)
-    | .scratchLen j => ap ``NativeArg.scratchLen (mkNatLit j)
+    | .imm v => ap ``NativeArg.imm (toExpr v) | .ptr i => ap ``NativeArg.ptr (mkNatLit i)
+    | .len i => ap ``NativeArg.len (mkNatLit i) | .scratchPtr j => ap ``NativeArg.scratchPtr
+      (mkNatLit j) | .scratchLen j => ap ``NativeArg.scratchLen (mkNatLit j)
   return mkApp3 (mkConst ``NativeAbi.mk) args (toExpr abi.scratch) (toExpr abi.outs)
 
 /-- Validate optional probe read slices against `abi.scratch`, defaulting to `abi.outs`. -/
-def kCheckProbes (abi : NativeAbi) (rs? : Option (Array (Nat × Nat × Nat))) (isKernel : Bool) :
-    MetaM (Array (Nat × Nat × Nat)) := do
-  let defRs := abi.outs.map fun (j, l) => (j, 0, l)
-  let rs := rs?.getD defRs
+def kCheckProbes (a : NativeAbi) (r? : Option ProbeSlices) (k : Bool) : MetaM ProbeSlices := do
+  let defRs := a.outs.map fun (j, l) => (j, 0, l); let rs := r?.getD defRs
   for (j, o, l) in rs do
-    if abi.scratch.size ≤ j || abi.scratch[j]! < o + l then throwError "attest: bad probe {j}"
-  if isKernel then
-    unless rs?.isNone || rs == defRs do throwError "attest: probe .kernelOnly slice mismatch"
+    if a.scratch.size ≤ j || a.scratch[j]! < o + l then throwError "attest: bad probe {j}"
+  if k && !(r?.isNone || rs == defRs) then throwError "attest: .kernelOnly slice mismatch"
   return rs
 
 -- END TCB_RUNTIME_ENCODE
@@ -528,26 +521,6 @@ def kSelectNativeCand (env : Environment) (uc : Name) (pol : ExecPolicy)
   | some _, _, none | none, .nativeOnly, none =>
     throwError "attest: unsupported host architecture"
   | _, _, _ => pure none
-
-/-- Dynamic scratch read-slice descriptors `(scratchIdx, byteOffset, byteLen)` for `probeExec`. -/
-abbrev ProbeSlices := Array (Nat × Nat × Nat)
-
-/-- Optional non-TCB `.interp` backend `(uc, flatNat, fn, abi, inputs) ↦ (rc, outs)`. -/
-abbrev InterpHookFn :=
-  Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))
-
-/-- Try an optional non-TCB `.interp` hook on a single invocation before decoding `fnNatE`.
-Returns `.inl res` on hook hit or `.inr flatNat` when the caller should decode & interpret. -/
-def tryInterpHook (h? : Option InterpHookFn) (env : Environment) (uc : Name) (fnNatE : Lean.Expr)
-    (fn : String) (abi : NativeAbi) (inputs : Array ByteArray) :
-    MetaM (Sum ExecResult Nat) := do
-  if uc != .anonymous then
-    if let some (rc, outs) ← h?.elim (pure none) (· uc 0 fn abi inputs) then
-      return .inl { rc, outputs := outs, mechanism := .interp }
-  let n ← kNatLit env fnNatE
-  if let some (rc, outs) ← h?.elim (pure none) (· uc n fn abi inputs) then
-    return .inl { rc, outputs := outs, mechanism := .interp }
-  return .inr n
 
 end LeanQbe.T.Native
 

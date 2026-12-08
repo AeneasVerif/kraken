@@ -11,6 +11,9 @@ public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Dimacs.RoundTrip
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
+import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Soundness & Clause-Bound Bridge for `coneCnf1` (`Cec.Proofs.ConeSat.CnfBridge`)
@@ -34,6 +37,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.C0Grind
 
 /-! ## 1. Pure BitVec / Nat / Gate-Encoding Helpers -/
 
@@ -45,47 +50,26 @@ public theorem cecMaxNodes_add_4out_3mul_lt :
     3 * (cecMaxNodesNat + 4 * cecMaxOutNat) + 2 < dimacsBound := by
   decide
 
-private theorem testBit_one_succ (k : Nat) : (1 : Nat).testBit (k + 1) = false := by
-  have hpow : 1 < 2 ^ (k + 1) :=
-    Nat.lt_of_lt_of_le (by decide) (Nat.pow_le_pow_right (by decide) (by omega : 1 ≤ k + 1))
-  rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt hpow]
-  decide
-
 private theorem nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  rw [Nat.testBit_xor]
+  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_xor]
   cases k with
-  | zero =>
-    simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 by decide,
-      show (2 * v) % 2 = 0 by omega, show (2 * v + 1) % 2 = 1 by omega]
-    decide
+  | zero => simp [Nat.testBit_zero]
   | succ k =>
     simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
       Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
 
 private theorem nat_two_mul_add_one_xor_one (v : Nat) : (2 * v + 1) ^^^ 1 = 2 * v := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  rw [Nat.testBit_xor]
+  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_xor]
   cases k with
-  | zero =>
-    simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 by decide,
-      show (2 * v + 1) % 2 = 1 by omega, show (2 * v) % 2 = 0 by omega]
-    decide
+  | zero => simp [Nat.testBit_zero]
   | succ k =>
     simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
       Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
 
 private theorem nat_two_mul_or_one (v : Nat) : (2 * v) ||| 1 = 2 * v + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  rw [Nat.testBit_or]
+  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_or]
   cases k with
-  | zero =>
-    simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 by decide,
-      show (2 * v) % 2 = 0 by omega, show (2 * v + 1) % 2 = 1 by omega]
-    decide
+  | zero => simp [Nat.testBit_zero]
   | succ k =>
     simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
       Bool.or_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
@@ -95,42 +79,14 @@ public theorem decodeGate64_encodeGate64 (l0 l1 : UInt32) :
   unfold decodeGate64 encodeGate64
   have hlo : ((l0.toBitVec.zeroExtend 64 ||| (l1.toBitVec.zeroExtend 64 <<< 32)).truncate 32) =
       l0.toBitVec := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hi32 : i < 32 := hi
-    change ((l0.toBitVec.setWidth 64 ||| (l1.toBitVec.setWidth 64 <<< 32)).setWidth 32).getLsbD i =
-      l0.toBitVec.getLsbD i
-    simp [hi32]
+    change (l0.toBitVec.setWidth 64 ||| (l1.toBitVec.setWidth 64 <<< 32)).setWidth 32 = _
+    c0_bv_bit_grind
   have hhi :
       (((l0.toBitVec.zeroExtend 64 ||| (l1.toBitVec.zeroExtend 64 <<< 32)) >>> 32).truncate 32) =
         l1.toBitVec := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hi32 : i < 32 := hi
-    change (((l0.toBitVec.setWidth 64 |||
-        (l1.toBitVec.setWidth 64 <<< 32)) >>> 32).setWidth 32).getLsbD i =
-      l1.toBitVec.getLsbD i
-    simp [hi32, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega]
+    change ((l0.toBitVec.setWidth 64 ||| (l1.toBitVec.setWidth 64 <<< 32)) >>> 32).setWidth 32 = _
+    c0_bv_bit_grind
   rw [hlo, hhi, UInt32.ofBitVec_toBitVec, UInt32.ofBitVec_toBitVec]
-
-private theorem u32_lsr1_toNat (l : UInt32) : (l >>> 1).toNat = l.toNat / 2 := by
-  rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by decide : 1 < 32), Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
-private theorem u32_and1_toNat (l : UInt32) : (l &&& (1 : UInt32)).toNat = l.toNat % 2 := by
-  rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-
-private theorem u32_and1_bne0 (l : UInt32) : ((l &&& (1 : UInt32)) != 0) = (l.toNat % 2 == 1) := by
-  have h : (l &&& (1 : UInt32)).toNat = l.toNat % 2 := u32_and1_toNat l
-  rcases Nat.mod_two_eq_zero_or_one l.toNat with hm | hm
-  · have hz : l &&& (1 : UInt32) = 0 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 0; omega
-    simp [hz, hm]
-  · have h1 : l &&& (1 : UInt32) = 1 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 1; omega
-    simp [h1, hm]
 
 /-! ## 2. `ConePartialMap` Round-Trip & `mapLocalLit` Properties -/
 

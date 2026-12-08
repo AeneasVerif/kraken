@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const s Int)
+(assert (< s 0))
+(assert (not (<= (+ 63 (- s 9223372036854775808)) (- 62 9223372036854775808))))
+(check-sat)
+(get-proof)

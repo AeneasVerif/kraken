@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -62,7 +63,7 @@ theorem memset_safe (Γ : Env) (X : XPost) (a b n : BitVec 64) (bs : List UInt8)
   all_goals fsteps
   all_goals first (framecalc) (tactic => bv_omega)
 
-#eval Lean.collectAxioms ``memset_safe
+#assert_std3 memset_safe
 
 fc_budget 8100 in
 /-- Two buffers: loads from `src`, stores to `dst`, at the same symbolic offset. -/
@@ -82,7 +83,7 @@ theorem memcpy_safe (Γ : Env) (X : XPost) (dst src n : BitVec 64) (d s : List U
   all_goals fsteps
   all_goals first (framecalc) (tactic => bv_omega)
 
-#eval Lean.collectAxioms ``memcpy_safe
+#assert_std3 memcpy_safe
 
 /-! ## Stuck memory step: supply the guard with `ftactic => have …`, then `fsteps` -/
 
@@ -148,7 +149,7 @@ theorem read_at_after_fact (Γ : Env) (X : XPost) (a idx : BitVec 64) (bs : List
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``read_at_after_fact
+#assert_std3 read_at_after_fact
 
 fc_budget 3600 in
 /-- Branch on `n ≠ 0` teaches the E-graph `n.toNat ≠ 0`, so `a + (n - 1)` frames without a
@@ -160,7 +161,7 @@ theorem load_last_safe (Γ : Env) (X : XPost) (a n : BitVec 64) (bs : List UInt8
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``load_last_safe
+#assert_std3 load_last_safe
 
 fc_budget 1100 in
 /-- `fstep using ‹type›` selects an ambiguous hypothesis by type without naming it. -/
@@ -174,7 +175,7 @@ theorem load_second_using_type (Γ : Env) (X : XPost) (a b : BitVec 64) (va vb :
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``load_second_using_type
+#assert_std3 load_second_using_type
 
 fc_budget 4600 in
 /-- Containment `m =*> _` is destructured once on entry, not re-opened on each load. -/
@@ -187,7 +188,7 @@ theorem load_two_store_one_safe (Γ : Env) (X : XPost) (a b : BitVec 64) (va : L
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``load_two_store_one_safe
+#assert_std3 load_two_store_one_safe
 
 fc_budget 800 in
 /-- `applyJoinHyp?` does not apply a postcondition hypothesis that leaves unassigned non-proof
@@ -201,7 +202,7 @@ theorem ret_zero_post_underdet (Γ : Env) (X : XPost) (Q : Post [i64]) (s : BitV
   fsteps
   tactic => exact hQ 0#64 s m hs rfl
 
-#eval Lean.collectAxioms ``ret_zero_post_underdet
+#assert_std3 ret_zero_post_underdet
 
 fc_budget 3500 in
 /-- `fsteps_nogrp` stops before `Expr.group` so a user can supply `wp_join_group`, and `fframe`
@@ -225,6 +226,6 @@ theorem fsteps_nogrp_and_fframe (Γ : Env) (X : XPost) (a flag v0 : BitVec 64)
     · ftactic => refine ⟨Or.inr rfl, ?_⟩
       fframe
 
-#eval Lean.collectAxioms ``fsteps_nogrp_and_fframe
+#assert_std3 fsteps_nogrp_and_fframe
 
 end FCC0LoopTest

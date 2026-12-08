@@ -35,10 +35,12 @@ byte-fetching `stepB` / `ByteSteps` semantics `Amd64.Native.byteSem` &
   `X64ConformingCall`, `X64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
 
 ## Explicit Non-Claims / Known Gaps
-* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
-  `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by the `292` Intel XED blocks,
-  execute via Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw
-  data directives at realization.
+* **Assumption A1 (`CPU = byteSem`, `CPUID.LZCNT = 1`, `CPUID.BMI1 = 1`):** Physical CPU execution
+  from `img.text` is modeled by `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by
+  the `297` verbatim Intel XED blocks assuming `CPUID.LZCNT = 1` and `CPUID.BMI1` / `TZCNT = 1` so
+  `F3 0F BD` / `F3 0F BC` execute `LZCNT` / `TZCNT` rather than `BSR` / `BSF`, and execute via
+  Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw data
+  directives at realization.
 * **External OS / Runtime TCB**: `CodeImage` is relocation-free and non-ELF; OS memory mapping
   (`mmap`/`mprotect`), W^X enforcement, C ABI FFI shims, toolchain, and microarchitecture/hardware
   execution sit outside the formal TCB.
@@ -74,10 +76,10 @@ public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _roo
       img.arch = .x86_64 ∧
       (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text).verifyDigest = true ∧
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
-      @Kraken.Layout.start _ _ h.layout = baseAddr ∧
+      h.layout.start = baseAddr ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg DecodeRel 15 evalWordBytesX64 x64LabelsOf
-        h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text) ∧
+        h.prog h.layout.toSpec (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text) ∧
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -146,7 +148,7 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := x64V2HostOfBuild rc globals prog img hbuild baseAddr
-    h.prog = prog ∧ h.layout = mkX64V2Layout rc prog baseAddr ∧
+    h.prog = prog ∧ h.layout.toSpec = mkX64V2Layout rc prog baseAddr ∧
     X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h :=
   NativeBridge.x64V2HostOfBuild_loaded rc globals prog img hbuild baseAddr hfit
 

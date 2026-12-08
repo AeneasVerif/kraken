@@ -9,6 +9,7 @@ import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 import LeanQbe.T.Bootstrap0.Splice0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.Bootstrap0.Splice0
 
@@ -191,24 +192,24 @@ theorem tinyGroup_tflat_wp (c : Bool) (x y : BitVec 64) (m : Mem 64) :
 
 /-! ## 5. Axiom audit (`<= std3`) -/
 
-#print axioms Frontend.C0.lExprToTFlat_sound
-#print axioms Frontend.C0.lBlocksToTBlocks_sound
-#print axioms Frontend.C0.lExprToTFlat_func_sound
-#print axioms Frontend.C0.TFlatFn.wp_of_lExpr
-#print axioms mangle_nonascii_rfl
-#print axioms tinyAdd_isOk
-#print axioms tinyBranch_isOk
-#print axioms tinyAddTfs_lower
-#print axioms tinyAddTfs_perm
-#print axioms tinyBranchTfs_lower
-#print axioms tinyBranchTfs_perm
-#print axioms demoNatStrTfs_lower
-#print axioms factLoopTfs_lower
-#print axioms arrayDemoTfs_lower
-#print axioms recDemoTfs_lower
-#print axioms treeDemoTfs_lower
-#print axioms mutRecDemoTfs_lower
-#print axioms tinyAdd_tflat_wp
-#print axioms tinyGroup_tflat_wp
+#assert_std3 Frontend.C0.lExprToTFlat_sound
+#assert_std3 Frontend.C0.lBlocksToTBlocks_sound
+#assert_std3 Frontend.C0.lExprToTFlat_func_sound
+#assert_std3 Frontend.C0.TFlatFn.wp_of_lExpr
+#assert_std3 mangle_nonascii_rfl
+#assert_std3 tinyAdd_isOk
+#assert_std3 tinyBranch_isOk
+#assert_std3 tinyAddTfs_lower
+#assert_std3 tinyAddTfs_perm
+#assert_std3 tinyBranchTfs_lower
+#assert_std3 tinyBranchTfs_perm
+#assert_std3 demoNatStrTfs_lower
+#assert_std3 factLoopTfs_lower
+#assert_std3 arrayDemoTfs_lower
+#assert_std3 recDemoTfs_lower
+#assert_std3 treeDemoTfs_lower
+#assert_std3 mutRecDemoTfs_lower
+#assert_std3 tinyAdd_tflat_wp
+#assert_std3 tinyGroup_tflat_wp
 
 end LeanQbeTest.T.LcnfSemL1Test

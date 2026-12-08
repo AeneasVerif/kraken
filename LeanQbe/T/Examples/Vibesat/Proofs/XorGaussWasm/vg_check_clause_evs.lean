@@ -15,6 +15,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.ClauseEvsLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # WP Soundness Proof for `vg_check_clause_evs`
@@ -29,7 +30,8 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -42,38 +44,31 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 
 private theorem bv64_add_c (a b : BitVec 64) (n : Nat)
     (hbn : b.toNat = n := by decide) (h : a.toNat + n < 2 ^ 64 := by omega) :
-    (a + b).toNat = a.toNat + n := by subst hbn; bv_omega
-
-private theorem bv64_recAddr (bOff : BitVec 64) (idx : BitVec 32)
-    (h : bOff.toNat + 32 * idx.toNat < 2 ^ 64) :
-    (bOff + BitVec.setWidth 64 idx * 32).toNat = bOff.toNat + 32 * idx.toNat := by bv_omega
-
-private theorem bv64_sw_ofNat (x : BitVec 32) :
-    BitVec.setWidth 64 x = BitVec.ofNat 64 x.toNat := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+    (a + b).toNat = a.toNat + n := by subst hbn; wnf_omega
 
 private theorem bv64_sw32_nat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.setWidth 64 (BitVec.ofNat 32 n)).toNat = n := by bv_omega
+    (BitVec.setWidth 64 (BitVec.ofNat 32 n)).toNat = n := by wnf_omega
 
 private theorem bv32_ofNat_u8 (u : UInt8) :
-    (BitVec.ofNat 32 u.toNat).toNat = u.toNat := by
-  have := u.toNat_lt; bv_omega
+    (BitVec.ofNat 32 u.toNat).toNat = u.toNat := by wnf_omega
 
-private def vgCevPopAndMaskExpr (hp memBase recAddr gotMaskAddr nCev64
+c0_subexpr! vgCevPopMaskSub from Part1.vg_check_clause_evs_body at [
+  letSkip 1, callSkip 1, letSkip 2, callSkip 1, letSkip 2, jnzF,
+  letSkip 4, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+  body 0, entry, letSkip 1, jnzT, letSkip 2, jnzT,
+  letSkip 2, callSkip 1, body 0, letSkip 2, jnzF, letSkip 2, jnzF, letSkip 2,
+  loadSkip 1, letSkip 3, loadSkip 1, letSkip 3, jnzF, letSkip 1, jnzF, letSkip 4, jnzF,
+  letSkip 1, callSkip 1, letSkip 1, callSkip 1,
+  letSkip 2, jnzF, letSkip 3, callSkip 1, letSkip 1, jnzF, letSkip 1, callSkip 1,
+  letSkip 1, callSkip 1]
+
+private noncomputable abbrev vgCevPopAndMaskExpr (hp memBase recAddr gotMaskAddr nCev64
     cref64 i64v : Val i64) (h : FullHdr)
     (sz32 k32 rhs32 bidx32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  Expr.let_ ⟨OpCode.shl i32, (Arg.imm 1, Arg.var k32, ())⟩ fun p_48 =>
-  Expr.let_ ⟨OpCode.cmp CmpOp.uge i32 Ty.bool, (Arg.var mask32, Arg.var p_48.fst, ())⟩ fun p_49 =>
-  Expr.jnz (Arg.var p_49.fst) (Expr.ret (Arg.imm false, ()))
-    (Expr.call (as := [i32]) (bs := [i32]) "vg_popcnt32" (Arg.var mask32, ()) fun p_50 =>
-    Expr.let_ ⟨OpCode.and i32, (Arg.var p_50.fst, Arg.imm 1, ())⟩ fun p_51 =>
-    Expr.let_ ⟨OpCode.xor i32, (Arg.var rhs32, Arg.imm 1, ())⟩ fun p_52 =>
-    Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool, (Arg.var p_51.fst, Arg.var p_52.fst, ())⟩
-      fun p_53 =>
-    Expr.jnz (Arg.var p_53.fst) (Expr.ret (Arg.imm false, ()))
-      (vgCevCheckMaskAndScanExpr hp memBase recAddr gotMaskAddr nCev64
-        cref64 i64v h sz32 k32 bidx32 mask32 targetCref32 outerJ))
+  vgCevPopMaskSub hp memBase gotMaskAddr nCev64
+    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v
+    targetCref32 sz32 bidx32 mask32 recAddr k32 rhs32
 
 private theorem cev_check_pop_and_mask_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -142,11 +137,11 @@ private theorem cev_check_pop_and_mask_wp {Γ : Env}
             Nat.lt_of_not_ge fun hge =>
               hn (show (1#32 <<< k32).toNat ≤ mask32.toNat from hge)
           rw [hshlN, hkEq] at hlt; exact hlt
-        refine cev_vg_popcnt32 hPop ?_
+        refine wasm_vg_popcnt32 hPop ?_
         dsimp only
         generalize hPopDef : swarPopcnt32 mask32 = pop32
         sym =>
-          fsteps_nogrp
+          fstep; fstep; fstep; fstep
           · ftactic => exact hFail0
           · ftactic =>
               have hPopOk :
@@ -168,28 +163,21 @@ private theorem cev_check_pop_and_mask_wp {Γ : Env}
                 hMaskLt hPopOk hFrame hBaseWf hSound hCrefInRefs hNotGarb hSzEq
                 hCrefSzBound hm_c hFail hOuter
 
-private def vgCevCheckBaseRecExpr (hp memBase baseOff64 gotMaskAddr nBase64
+c0_subexpr! vgCevCheckBaseSub from Part1.vg_check_clause_evs_body at [
+  letSkip 1, callSkip 1, letSkip 2, callSkip 1, letSkip 2, jnzF,
+  letSkip 4, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+  body 0, entry, letSkip 1, jnzT, letSkip 2, jnzT,
+  letSkip 2, callSkip 1, body 0, letSkip 2, jnzF, letSkip 2, jnzF, letSkip 2,
+  loadSkip 1, letSkip 3, loadSkip 1, letSkip 3, jnzF, letSkip 1, jnzF, letSkip 4, jnzF,
+  letSkip 1, callSkip 1, letSkip 1, callSkip 1]
+
+private noncomputable abbrev vgCevCheckBaseRecExpr (hp memBase baseOff64 gotMaskAddr nBase64
     cref64 i64v nCev64 : Val i64) (h : FullHdr)
     (sz32 bidx32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var bidx32, ())⟩ fun p_41 =>
-  Expr.let_ ⟨OpCode.cmp CmpOp.uge i64 Ty.bool, (Arg.var p_41.fst, Arg.var nBase64, ())⟩ fun p =>
-  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm false, ()))
-    (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var bidx32, ())⟩ fun p =>
-    Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 32, ())⟩ fun p =>
-    Expr.let_ ⟨OpCode.add i64, (Arg.var baseOff64, Arg.var p.fst, ())⟩ fun p_rec =>
-    Expr.call (as := [i64, i64]) (bs := [i32]) "vg_rd8"
-      (Arg.var memBase, Arg.var p_rec.fst, ()) fun p_42 =>
-    Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool, (Arg.var p_42.fst, Arg.imm 3, ())⟩ fun p_43 =>
-    Expr.jnz (Arg.var p_43.fst) (Expr.ret (Arg.imm false, ()))
-      (Expr.let_ ⟨OpCode.add i64, (Arg.var p_rec.fst, Arg.imm 1, ())⟩ fun p_44 =>
-      Expr.call (as := [i64, i64]) (bs := [i32]) "vg_rd8"
-        (Arg.var memBase, Arg.var p_44.fst, ()) fun p_45 =>
-      Expr.let_ ⟨OpCode.add i64, (Arg.var p_rec.fst, Arg.imm 2, ())⟩ fun p_46 =>
-      Expr.call (as := [i64, i64]) (bs := [i32]) "vg_rd8"
-        (Arg.var memBase, Arg.var p_46.fst, ()) fun p_47 =>
-      vgCevPopAndMaskExpr hp memBase p_rec.fst gotMaskAddr nCev64
-        cref64 i64v h sz32 p_45.fst p_47.fst bidx32 mask32 targetCref32 outerJ))
+  vgCevCheckBaseSub hp memBase gotMaskAddr nBase64 nCev64 baseOff64
+    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v
+    targetCref32 sz32 bidx32 mask32
 
 private theorem cev_check_base_rec_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -239,10 +227,9 @@ private theorem cev_check_base_rec_wp {Γ : Env}
     fsteps_nogrp
     · ftactic => exact hFail0
     · ftactic =>
-        have hbLt : bidx32.toNat < nBase := by bv_omega
+        have hbLt : bidx32.toNat < nBase := by wnf_omega
         have hRecAddr : (baseOff64 + BitVec.setWidth 64 bidx32 * 32).toNat =
-            baseOff + 32 * bidx32.toNat := by
-          rw [bv64_recAddr baseOff64 bidx32 (by omega), hBaseOff]
+            baseOff + 32 * bidx32.toNat := by wnf_omega
         have hRecBnd : baseOff + 32 * bidx32.toNat + 32 ≤ gmOff := by
           have := Nat.mul_le_mul_left 32 (by omega : bidx32.toNat + 1 ≤ nBase); omega
         refine cev_vg_rd8 hRd8 (by dsimp only; rw [hRecAddr]; omega) hwf64 hm_c ?_
@@ -286,41 +273,23 @@ private theorem cev_check_base_rec_wp {Γ : Env}
                       (baseOff64 + BitVec.setWidth 64 bidx32 * 32 + 2).toNat).toNat).toNat
                       = (baseRecRhs wmem baseOff bidx32.toNat).toNat := by
                     dsimp only [baseRecRhs]
-                    have := (rdU8 wmem (baseOff + 32 * bidx32.toNat + 2)).toNat_lt
-                    rw [bv32_ofNat_u8, hRec2, rdU8_eq_of_lt hEqLt (by omega)]; bv_omega
+                    rw [bv32_ofNat_u8, hRec2, rdU8_eq_of_lt hEqLt (by omega)]; wnf_omega
                   exact cev_check_pop_and_mask_wp hRd32 hPop hNext hx hwclen hEqLt hEqGe
                     hGotAddr hGmBound hGmCap hw64 hbLt hkLe5 hRecAddr hkEq hRhsEq hknd3_w hFrame
                     hBaseWf hSound hCrefInRefs hNotGarb hSzEq hCrefSzBound hm_c hFail hOuter
 
-private def vgCevVerifyRecExpr (hp memBase baseOff64 gotMaskAddr nBase64
+c0_subexpr! vgCevVerifyRecSub from Part1.vg_check_clause_evs_body at [
+  letSkip 1, callSkip 1, letSkip 2, callSkip 1, letSkip 2, jnzF,
+  letSkip 4, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+  body 0, entry, letSkip 1, jnzT, letSkip 2, jnzT,
+  letSkip 2, callSkip 1, body 0, letSkip 2, jnzF, letSkip 2, jnzF, letSkip 2]
+
+private noncomputable abbrev vgCevVerifyRecExpr (hp memBase baseOff64 gotMaskAddr nBase64
     cevAddr64 cref64 i64v nCev64 addr0 : Val i64) (h : FullHdr)
-    (targetCref32 : Val i32) (outerJ : Cont [i64, i64, i32]) :
-    Expr Val Cont [Ty.bool] :=
-  Expr.load i32 (Arg.var addr0) fun ld_4 =>
-  Expr.let_ ⟨OpCode.add i64, (Arg.var cref64, Arg.imm 2, ())⟩ fun p_26 =>
-  Expr.let_ ⟨OpCode.mul i64, (Arg.var p_26.fst, Arg.imm 4, ())⟩ fun p_27 =>
-  Expr.let_ ⟨OpCode.add i64, (Arg.var h.arena, Arg.var p_27.fst, ())⟩ fun p_28 =>
-  Expr.load i32 (Arg.var p_28.fst) fun ld_5 =>
-  Expr.let_ ⟨OpCode.or i32, (Arg.imm 524288, Arg.imm 4194304, ())⟩ fun p_29 =>
-  Expr.let_ ⟨OpCode.and i32, (Arg.var ld_4, Arg.var p_29.fst, ())⟩ fun p_30 =>
-  Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool, (Arg.var p_30.fst, Arg.imm 0, ())⟩ fun p_31 =>
-  Expr.jnz (Arg.var p_31.fst) (Expr.ret (Arg.imm false, ()))
-    (Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool, (Arg.var ld_5, Arg.imm 2, ())⟩ fun p_32 =>
-    Expr.jnz (Arg.var p_32.fst) (Expr.ret (Arg.imm false, ()))
-      (Expr.let_ ⟨OpCode.add i64, (Arg.var cref64, Arg.imm 3, ())⟩ fun p_33 =>
-      Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_5, ())⟩ fun p_34 =>
-      Expr.let_ ⟨OpCode.add i64, (Arg.var p_33.fst, Arg.var p_34.fst, ())⟩ fun p_35 =>
-      Expr.let_ ⟨OpCode.cmp CmpOp.ugt i64 Ty.bool, (Arg.var p_35.fst, Arg.var h.arena_len, ())⟩
-        fun p_36 =>
-      Expr.jnz (Arg.var p_36.fst) (Expr.ret (Arg.imm false, ()))
-        (Expr.let_ ⟨OpCode.add i64, (Arg.var cevAddr64, Arg.imm 4, ())⟩ fun p_37 =>
-        Expr.call (as := [i64, i64]) (bs := [i32]) "vg_rd32"
-          (Arg.var memBase, Arg.var p_37.fst, ()) fun p_38 =>
-        Expr.let_ ⟨OpCode.add i64, (Arg.var cevAddr64, Arg.imm 8, ())⟩ fun p_39 =>
-        Expr.call (as := [i64, i64]) (bs := [i32]) "vg_rd16"
-          (Arg.var memBase, Arg.var p_39.fst, ()) fun p_40 =>
-        vgCevCheckBaseRecExpr hp memBase baseOff64 gotMaskAddr nBase64
-          cref64 i64v nCev64 h ld_5 p_38.fst p_40.fst targetCref32 outerJ)))
+    (targetCref32 : Val i32) (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
+  vgCevVerifyRecSub hp memBase gotMaskAddr nBase64 nCev64 baseOff64
+    h.cur_vars h.values h.arena h.arena_len (outerJ, ()) cref64 i64v
+    cevAddr64 targetCref32 addr0
 
 private theorem cev_verify_rec_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -377,13 +346,9 @@ private theorem cev_verify_rec_wp {Γ : Env}
   have hm_unfold := hm_c
   unfold CevMemInv CevCarvedMem at hm_unfold
   have hCref4Div : (cref64 * 4#64).toNat / 4 < vs.arena.length ∧
-      (cref64 * 4#64).toNat / 4 = cref64.toNat := by
-    have : (cref64 * 4#64).toNat = cref64.toNat * 4 := by bv_omega
-    rw [this]; omega
+      (cref64 * 4#64).toNat / 4 = cref64.toNat := by wnf_omega
   have hCref2Div : ((cref64 + 2#64) * 4#64).toNat / 4 < vs.arena.length ∧
-      ((cref64 + 2#64) * 4#64).toNat / 4 = cref64.toNat + 2 := by
-    have : ((cref64 + 2#64) * 4#64).toNat = (cref64.toNat + 2) * 4 := by bv_omega
-    rw [this]; omega
+      ((cref64 + 2#64) * 4#64).toNat / 4 = cref64.toNat + 2 := by wnf_omega
   have hCref4Lt : (cref64 * 4#64).toNat / 4 < vs.arena.length := hCref4Div.1
   have hCref2Lt : ((cref64 + 2#64) * 4#64).toNat / 4 < vs.arena.length := hCref2Div.1
   dsimp only [vgCevVerifyRecExpr]
@@ -418,7 +383,7 @@ private theorem cev_verify_rec_wp {Γ : Env}
           have hn :
               ¬ h.arena_len.toNat < (cref64 + 3#64 + BitVec.setWidth 64 sz32).toNat := by grind
           have hadd : (cref64 + 3#64 + BitVec.setWidth 64 sz32).toNat =
-              cref64.toNat + 3 + sz32.toNat := by bv_omega
+              cref64.toNat + 3 + sz32.toNat := by wnf_omega
           omega
         refine cev_vg_rd32 hRd32
           (by rw [bv64_add_c cevAddr64 4 4 (h := by omega)]; omega) hwf64 hm_c ?_
@@ -499,17 +464,15 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
             · ftactic =>
                 have hnBaseEq : BitVec.setWidth 64 (rdU32At wmem (outOff + 8#64).toNat) =
                     BitVec.ofNat 64 nBase := by
-                  rw [hOut8Eq]; exact bv64_sw_ofNat _
+                  rw [hOut8Eq]; dsimp only [nBase, vxgNBase]; wnf_omega
                 have hnCevEq : BitVec.setWidth 64 (rdU32At wmem (outOff + 12#64).toNat) =
                     BitVec.ofNat 64 nCev := by
-                  rw [hOut12Eq]; exact bv64_sw_ofNat _
+                  rw [hOut12Eq]; dsimp only [nCev, vxgNCev]; wnf_omega
                 have hBaseOff64 : (outOff + 32#64).toNat = baseOff := by
                   rw [bv64_add_c outOff 32#64 32 (h := by omega)]; exact hBaseDef.symm
                 have hCevOff64 : (outOff + 32#64 + BitVec.ofNat 64 nBase * 32#64).toNat =
                     cevOff := by
-                  have := hBaseDef
-                  have := hCevDef
-                  bv_omega
+                  have := hBaseDef; have := hCevDef; wnf_omega
                 let Inv : Tup Val [i64, i64, i32] → Mem 64 → Prop :=
                   fun (cref64, ev_i, _prevCref, ()) ml =>
                   ∃ wmem_c : List UInt8,
@@ -557,7 +520,7 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            have hnb64 : (BitVec.ofNat 64 nCev).toNat = nCev := by bv_omega
+                            have hnb64 : (BitVec.ofNat 64 nCev).toNat = nCev := by wnf_omega
                             by_cases hdone : (ev_i == BitVec.ofNat 64 nCev)
                             · rw [hdone]
                               exact hPost true wmem_c ml hwclen hEqLt
@@ -573,7 +536,7 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
                               have hevLt : ev_i.toNat < nCev := by
                                 have h1 : ev_i.toNat < (BitVec.ofNat 64 nCev).toNat := by
                                   assumption
-                                bv_omega
+                                wnf_omega
                               have hCrefBnd : cref64.toNat + 3 ≤ h.arena_len.toNat := by
                                 have hle : (cref64 + 3#64).toNat ≤ h.arena_len.toNat := by
                                   assumption
@@ -586,7 +549,7 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
                                 have hcend := hCevEnd
                                 unfold vxgCevOff at hcend
                                 have : cevOff = outOff.toNat + 32 + 32 * nBase := hCevDef
-                                bv_omega
+                                wnf_omega
                               have hCevRd :
                                   (outOff + 32#64 + BitVec.ofNat 64 nBase * 32#64 +
                                     ev_i * 12#64).toNat + 4 ≤ wmem_c.length := by omega
@@ -606,7 +569,7 @@ public theorem vg_check_clause_evs_wp (Γ : Env)
                                         cev_arenaRefs_next hx.inv.witness.arena hCrefInRefs
                                       have hCrefTrunc :
                                           (BitVec.setWidth 32 cref64).toNat = cref64.toNat := by
-                                        bv_omega
+                                        wnf_omega
                                       refine cev_arena_next hNext hx.bounds hx.lens hm_c ?_
                                       rw [hCrefTrunc]
                                       have hNxt64 := bv64_sw32_nat

@@ -160,6 +160,143 @@ private theorem baGet_word_eq (bs : List UInt8) {idx : Nat} (hi : idx < 2 ^ 63) 
       Option.getD_none, UInt8.toNat_zero]
     rfl
 
+private theorem argNonSc_objRep_of {rf : RcFrame} {σ : HState}
+    (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
+    {a : LcArg} {p : PVal} {w : Word}
+    (ha_ns : argNonScFlag rf.ctx a = true)
+    (hlive : a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true)
+    (hep : rf.envP.evalArg a = some p) (heh : rf.envH.evalArgOwn a = some w)
+    (hne : p ≠ PVal.erased) :
+    ∃ bv, w = Word.i64 bv ∧ ObjRep p bv σ.objs := by
+  rcases argNonSc_info_of hvar ha_ns hlive hep heh with
+    ⟨_, hp_er, _, _⟩ | ⟨_, _, _, _, hns, _, hrep⟩
+  · exact absurd hp_er hne
+  · unfold ValRep at hrep
+    simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
+    rcases hrep with ⟨bv, rfl, hobj, _, _⟩
+    exact ⟨bv, rfl, hobj⟩
+
+private theorem propagateMark_close {rf : RcFrame} {σ : HState}
+    (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
+    {name : String} {as : List LcArg} {ws : List Word} {retTy : LcTy} {pv_res : PVal}
+    {aLast : LcArg} {wLast : Word}
+    (hname_pm : (name == "Array.propagateMark" || name == "ByteArray.propagateMark" ||
+      name == "String.propagateMark") = true)
+    (hlast : as.getLast? = some aLast) (ha_mem : aLast ∈ as)
+    (has_all : as.all (argNonScFlag rf.ctx) = true)
+    (hlive : ∀ a ∈ as, a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true)
+    (hp_last : rf.envP.evalArg aLast = some pv_res)
+    (hw_last : rf.envH.evalArgOwn aLast = some wLast)
+    (hws_last : ws.getLast? = some wLast)
+    (hretwf : retTy.needsRc = true)
+    (hpm : (name == "Array.propagateMark" || name == "ByteArray.propagateMark" ||
+        name == "String.propagateMark") = true →
+      retTy = LcTy.tobject ∨
+        ∃ y vy, as.getLast? = some (LcArg.var y) ∧ rf.ctx.get? y = some vy ∧ vy.ty = LcTy.object)
+    {K : HPost}
+    (hk : ∀ {rw : Word}, ValRep retTy pv_res rw σ.objs →
+      (if name == "Array.get!InternalBorrowed" then
+         ∃ o_src bv, as[2]? = some (LcArg.var o_src) ∧ rw = Word.i64 bv ∧
+           ∃ arrObj pv_arr w_arr, rf.envH o_src = some (pv_arr, w_arr) ∧
+             w_arr = Word.i64 arrObj.addr ∧ arrObj ∈ σ.objs ∧
+             (bv &&& 1#64 = 0#64 → bv ∈ arrObj.childFields)
+       else if (name == "Array.propagateMark" || name == "ByteArray.propagateMark" ||
+           name == "String.propagateMark") = true then ws.getLast? = some rw
+       else (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64)) →
+      K rw σ) :
+    wLast.1 = i64 ∧ K wLast σ := by
+  have hrep_r := propagateMark_valRep hvar hlast ((List.all_eq_true.mp has_all) aLast ha_mem)
+    (hlive aLast ha_mem) hp_last hw_last hretwf (hpm hname_pm)
+  have hne : (name == "Array.get!InternalBorrowed") = false := by
+    simp only [Bool.or_eq_true, beq_iff_eq] at hname_pm
+    rcases hname_pm with (rfl | rfl) | rfl <;> decide
+  exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r (by simpa [hne, hname_pm] using hws_last)⟩
+
+private theorem byteArrayGet_core {rf : RcFrame} {σ : HState}
+    (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
+    {name : String} {as : List LcArg} {bs : List UInt8} {idx : Nat}
+    {a0 a1 : LcArg} {w0 w1 : Word} {retTy : LcTy} {pv_res : PVal}
+    (ha0 : a0 ∈ as) (ha1 : a1 ∈ as)
+    (has_all : as.all (argNonScFlag rf.ctx) = true)
+    (hlive : ∀ a ∈ as, a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true)
+    (h0p : rf.envP.evalArg a0 = some (.barr bs)) (h1p : rf.envP.evalArg a1 = some (.nat idx))
+    (h0h : rf.envH.evalArgOwn a0 = some w0) (h1h : rf.envH.evalArgOwn a1 = some w1)
+    (hsafe : idx < 2 ^ 63) (hretwf : (retTy == LcTy.uint8) = true)
+    (hres : pv_res = .bits 8 (BitVec.ofNat 8 (bs.getD idx 0).toNat))
+    {s_eq : List String} (hsp : splitDot name = s_eq) {K : HPost}
+    (hk_plain : ∀ {s_eq : List String}, splitDot name = s_eq →
+      s_eq ≠ ["Array", "get!InternalBorrowed"] →
+      s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+        s_eq ≠ ["String", "propagateMark"] →
+      ∀ {rw : Word}, ValRep retTy pv_res rw σ.objs →
+      (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ)
+    (hnp : s_eq ≠ ["Array", "get!InternalBorrowed"])
+    (hnpm : s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+      s_eq ≠ ["String", "propagateMark"]) :
+    ∃ ba, w0 = Word.i64 ba ∧ w1 = Word.i64 (BitVec.ofNat 64 (2 * idx + 1)) ∧
+      ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+        K (Word.i8 ((baGetVal baObj.scalarData
+          (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ := by
+  obtain ⟨ba, rfl, hobj⟩ := argNonSc_objRep_of hvar ((List.all_eq_true.mp has_all) a0 ha0)
+    (hlive a0 ha0) h0p h0h (fun h => by cases h)
+  obtain ⟨ty1, hns1, hrep1⟩ := argNonSc_rep_of hvar ((List.all_eq_true.mp has_all) a1 ha1)
+    (hlive a1 ha1) h1p h1h
+  refine ⟨ba, rfl, valRep_nat_small_word hns1 hsafe hrep1, ?_⟩
+  rw [ObjRep.eq_7] at hobj
+  rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
+  refine ⟨baObj, hba, haddr, hcan, ?_⟩
+  rw [hsc, baGet_word_eq bs hsafe]
+  have hrt : retTy = LcTy.uint8 := (lcTy_beq_iff _ _).mp hretwf
+  subst hrt; subst hres
+  have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
+    (BitVec.ofNat 8 (bs.getD idx 0).toNat) σ.objs
+  exact hk_plain hsp hnp hnpm hrv.1 hrv.2
+
+private theorem taggedNat_hk_plain {σ : HState} {name : String}
+    {retTy : LcTy} {pv_res : PVal} {n len : Nat}
+    (hret : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true)
+    (hlt : n < 2 ^ 63) (hlen : len = n) (hres : pv_res = PVal.nat n)
+    {s_eq : List String} (hsp : splitDot name = s_eq)
+    (hnp : s_eq ≠ ["Array", "get!InternalBorrowed"])
+    (hnpm : s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+      s_eq ≠ ["String", "propagateMark"])
+    {K : HPost}
+    (hk_plain : ∀ {s_eq : List String}, splitDot name = s_eq →
+      s_eq ≠ ["Array", "get!InternalBorrowed"] →
+      s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+        s_eq ≠ ["String", "propagateMark"] →
+      ∀ {rw : Word}, ValRep retTy pv_res rw σ.objs →
+      (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
+    K (Word.i64 ((BitVec.ofNat 64 len <<< 1) ||| 1#64)) σ := by
+  have htag : BitVec.ofNat 64 len <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * n + 1) := by
+    rw [bv64_tagged_ofNat64, hlen]; simp [BitVec.toNat_ofNat]
+  rw [htag]; subst hres
+  have hrv := retValRep_small_nat hret hlt (objs := σ.objs)
+  exact hk_plain hsp hnp hnpm hrv.1 hrv.2
+
+private theorem usize_hk_plain {σ : HState} {name : String}
+    {retTy : LcTy} {pv_res : PVal} {n len : Nat}
+    (hret : (retTy == LcTy.usize || retTy == LcTy.uint64) = true)
+    (hlen : len = n) (hres : pv_res = PVal.bits 64 (BitVec.ofNat 64 n))
+    {s_eq : List String} (hsp : splitDot name = s_eq)
+    (hnp : s_eq ≠ ["Array", "get!InternalBorrowed"])
+    (hnpm : s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+      s_eq ≠ ["String", "propagateMark"])
+    {K : HPost}
+    (hk_plain : ∀ {s_eq : List String}, splitDot name = s_eq →
+      s_eq ≠ ["Array", "get!InternalBorrowed"] →
+      s_eq ≠ ["Array", "propagateMark"] ∧ s_eq ≠ ["ByteArray", "propagateMark"] ∧
+        s_eq ≠ ["String", "propagateMark"] →
+      ∀ {rw : Word}, ValRep retTy pv_res rw σ.objs →
+      (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
+    K (Word.i64 (BitVec.ofNat 64 len)) σ := by
+  have hrt_sc : retTy.isScalar = true ∧ retTy.width = 64 := by
+    simp only [Bool.or_eq_true, lcTy_beq_iff] at hret
+    rcases hret with rfl | rfl <;> exact ⟨rfl, rfl⟩
+  rw [hlen]; subst hres
+  have hrv := retValRep_bits hrt_sc (BitVec.ofNat 64 n) σ.objs
+  exact hk_plain hsp hnp hnpm hrv.1 hrv.2
+
 private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
     {name op : String} {as : List LcArg} {pvs : List PVal} {ws : List Word} {retTy : LcTy}
@@ -203,29 +340,18 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     cases p0 with
     | barr bs =>
       cases hprim
-      rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-          (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-      · cases hc
-      · unfold ValRep at hrep
-        simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-        rcases hrep with ⟨ba, rfl, hobj, _, _⟩
-        rw [ObjRep.eq_7] at hobj
-        rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-        have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
-        have hlt63 : bs.length < 2 ^ 63 := by
-          have h1 := hcan.2.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2.2
-          simp only [baMaxCap] at h1 h2; omega
-        have htag : BitVec.ofNat 64 baObj.arrSize <<< 1 ||| 1#64 =
-            BitVec.ofNat 64 (2 * bs.length + 1) := by
-          rw [bv64_tagged_ofNat64, hlen_ba]; simp [BitVec.toNat_ofNat]
-        unfold HPrim.wp; rw [hsp]; left
-        change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-            K (Word.i64 ((BitVec.ofNat 64 baObj.arrSize <<< 1) ||| 1#64)) σ)
-        refine ⟨baObj, hba, haddr, hcan, ?_⟩
-        rw [htag]
-        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
-        have hrv := retValRep_small_nat hretwf hlt63 (objs := σ.objs)
-        exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+      obtain ⟨ba, rfl, hobj⟩ := argNonSc_objRep_of hvar
+        ((List.all_eq_true.mp has_all) a0 (by simp)) (hlive a0 (by simp)) h0p h0h
+        (fun h => by cases h)
+      rw [ObjRep.eq_7] at hobj
+      rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
+      have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
+      have hlt63 : bs.length < 2 ^ 63 := by
+        have h1 := hcan.2.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2.2
+        simp only [baMaxCap] at h1 h2; omega
+      unfold HPrim.wp; rw [hsp]; left
+      exact ⟨baObj, hba, haddr, hcan, taggedNat_hk_plain hretwf hlt63 hlen_ba rfl hsp
+        (by decide) ⟨by decide, by decide, by decide⟩ hk_plain⟩
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
       cases hprim
   · have hname : name = "ByteArray.usize" := splitDot_inj hsp
@@ -237,26 +363,14 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     cases p0 with
     | barr bs =>
       cases hprim
-      rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-          (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-      · cases hc
-      · unfold ValRep at hrep
-        simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-        rcases hrep with ⟨ba, rfl, hobj, _, _⟩
-        rw [ObjRep.eq_7] at hobj
-        rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-        have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
-        unfold HPrim.wp; rw [hsp]; left
-        change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-            K (Word.i64 (BitVec.ofNat 64 baObj.arrSize)) σ)
-        refine ⟨baObj, hba, haddr, hcan, ?_⟩
-        rw [hlen_ba]
-        have hrt_sc : retTy.isScalar = true ∧ retTy.width = 64 := by
-          change (retTy == LcTy.usize || retTy == LcTy.uint64) = true at hretwf
-          simp only [Bool.or_eq_true, lcTy_beq_iff] at hretwf
-          rcases hretwf with rfl | rfl <;> exact ⟨rfl, rfl⟩
-        have hrv := retValRep_bits hrt_sc (BitVec.ofNat 64 bs.length) σ.objs
-        exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+      obtain ⟨ba, rfl, hobj⟩ := argNonSc_objRep_of hvar
+        ((List.all_eq_true.mp has_all) a0 (by simp)) (hlive a0 (by simp)) h0p h0h
+        (fun h => by cases h)
+      rw [ObjRep.eq_7] at hobj
+      rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
+      unfold HPrim.wp; rw [hsp]; left
+      exact ⟨baObj, hba, haddr, hcan, usize_hk_plain hretwf
+        (hsc ▸ hcan.2.2.2.2.2.2.1) rfl hsp (by decide) ⟨by decide, by decide, by decide⟩ hk_plain⟩
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
       cases hprim
   · have hname : name = "ByteArray.get!" := splitDot_inj hsp
@@ -266,35 +380,13 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, h0p, h1p, h0h, h1h⟩ := evalArgs_len_two hpvs hws
     cases p0 with
-    | barr bs =>
-      cases p1 with
+    | barr bs => cases p1 with
       | nat idx =>
         cases hprim
-        change idx < 2 ^ 63 at hsafe
-        rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-            (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns0, _, hrep0⟩
-        · cases hc
-        · obtain ⟨ty1, hns1, hrep1⟩ := argNonSc_rep_of hvar
-            ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
-          rw [valRep_nat_small_word hns1 hsafe hrep1]
-          unfold ValRep at hrep0
-          simp only [Bool.eq_false_iff.mpr hns0, Bool.false_eq_true, ↓reduceIte] at hrep0
-          rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
-          rw [ObjRep.eq_7] at hobj
-          rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-          unfold HPrim.wp; rw [hsp]; left
-          change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-              K (Word.i8 ((baGetVal baObj.scalarData
-                (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
-          refine ⟨baObj, hba, haddr, hcan, ?_⟩
-          rw [hsc, baGet_word_eq bs hsafe]
-          have hrt : retTy = LcTy.uint8 := by
-            change (retTy == LcTy.uint8) = true at hretwf
-            exact (lcTy_beq_iff _ _).mp hretwf
-          subst hrt
-          have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
-            (BitVec.ofNat 8 (bs.getD idx 0).toNat) σ.objs
-          exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+        obtain ⟨ba, rfl, rfl, rest⟩ := byteArrayGet_core hvar (by simp) (by simp) has_all hlive
+          h0p h1p h0h h1h hsafe hretwf rfl hsp hk_plain (by decide)
+          ⟨by decide, by decide, by decide⟩
+        unfold HPrim.wp; rw [hsp]; left; exact rest
       | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
         cases hprim
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
@@ -307,35 +399,13 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     obtain ⟨p0, p1, p2, w0, w1, w2, rfl, rfl, h0p, h1p, _, h0h, h1h, _⟩ :=
       evalArgs_len_three hpvs hws
     cases p0 with
-    | barr bs =>
-      cases p1 with
+    | barr bs => cases p1 with
       | nat idx =>
         cases hprim
-        change idx < 2 ^ 63 at hsafe
-        rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-            (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns0, _, hrep0⟩
-        · cases hc
-        · obtain ⟨ty1, hns1, hrep1⟩ := argNonSc_rep_of hvar
-            ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
-          rw [valRep_nat_small_word hns1 hsafe hrep1]
-          unfold ValRep at hrep0
-          simp only [Bool.eq_false_iff.mpr hns0, Bool.false_eq_true, ↓reduceIte] at hrep0
-          rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
-          rw [ObjRep.eq_7] at hobj
-          rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-          unfold HPrim.wp; rw [hsp]; left
-          change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-              K (Word.i8 ((baGetVal baObj.scalarData
-                (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
-          refine ⟨baObj, hba, haddr, hcan, ?_⟩
-          rw [hsc, baGet_word_eq bs hsafe]
-          have hrt : retTy = LcTy.uint8 := by
-            change (retTy == LcTy.uint8) = true at hretwf
-            exact (lcTy_beq_iff _ _).mp hretwf
-          subst hrt
-          have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
-            (BitVec.ofNat 8 (bs.getD idx 0).toNat) σ.objs
-          exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+        obtain ⟨ba, rfl, rfl, rest⟩ := byteArrayGet_core hvar (by simp) (by simp) has_all hlive
+          h0p h1p h0h h1h hsafe hretwf rfl hsp hk_plain (by decide)
+          ⟨by decide, by decide, by decide⟩
+        unfold HPrim.wp; rw [hsp]; left; exact rest
       | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
         cases hprim
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
@@ -348,12 +418,8 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
     cases hprim
     unfold HPrim.wp; rw [hsp]; left
-    change w1.1 = i64 ∧ K w1 σ
-    change retTy.needsRc = true at hretwf
-    have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
-      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hretwf
-      (hpm rfl)
-    exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
+    exact propagateMark_close hvar (by decide) rfl (by simp) has_all hlive h1p h1h rfl hretwf
+      hpm hk
 
 private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -390,69 +456,43 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
       ∀ {rw : Word}, ValRep retTy pv_res rw σ.objs →
       (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
     HPrim.wp rt name ws K X σ := by
+  have hstrLen : ∀ {rest_eq : List String},
+      (rest_eq = ["length"] ∨ rest_eq = ["Internal", "length"]) →
+      splitDot name = "String" :: rest_eq → HPrim.wp rt name ws K X σ := by
+    intro rest_eq hreq hsp'
+    have hname : name = "String.length" ∨ name = "String.Internal.length" := by
+      rcases hreq with rfl | rfl
+      · exact Or.inl (splitDot_inj hsp')
+      · exact Or.inr (splitDot_inj hsp')
+    have hlen : as.length = 1 := by
+      rcases hname with rfl | rfl <;>
+        (rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf)
+    rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
+    obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
+    cases p0 with
+    | str s =>
+      have hres : pv_res = .nat s.length := by
+        rcases hname with rfl | rfl <;> cases hprim <;> rfl
+      have hsf : s.length < 2 ^ 63 := by rcases hname with rfl | rfl <;> exact hsafe
+      have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
+        rcases hname with rfl | rfl <;> exact hretwf
+      obtain ⟨sp, rfl, hobj⟩ := argNonSc_objRep_of hvar
+        ((List.all_eq_true.mp has_all) a0 (by simp)) (hlive a0 (by simp)) h0p h0h
+        (fun h => by cases h)
+      rw [ObjRep.eq_5] at hobj
+      rcases hobj with ⟨sObj, hs_m, haddr, _, hcan, _, hsl⟩
+      have hpost := taggedNat_hk_plain hrt hsf hsl hres hsp'
+        (by rcases hreq with rfl | rfl <;> decide)
+        ⟨by rcases hreq with rfl | rfl <;> decide,
+         by rcases hreq with rfl | rfl <;> decide,
+         by rcases hreq with rfl | rfl <;> decide⟩ hk_plain
+      rcases hreq with rfl | rfl <;>
+        (unfold HPrim.wp; rw [hsp']; left; exact ⟨sObj, hs_m, haddr, hcan, hpost⟩)
+    | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
+      rcases hname with rfl | rfl <;> cases hprim
   rcases hrest with rfl | rfl | rfl | rfl
-  · have hname : name = "String.length" := splitDot_inj hsp
-    subst hname
-    have hlen : as.length = 1 := by
-      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
-    rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
-    obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
-    cases p0 with
-    | str s =>
-      cases hprim
-      change s.length < 2 ^ 63 at hsafe
-      rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-          (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-      · cases hc
-      · unfold ValRep at hrep
-        simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-        rcases hrep with ⟨sp, rfl, hobj, _, _⟩
-        rw [ObjRep.eq_5] at hobj
-        rcases hobj with ⟨sObj, hs_m, haddr, _, hcan, _, hsl⟩
-        have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
-            BitVec.ofNat 64 (2 * s.length + 1) := by
-          rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
-        unfold HPrim.wp; rw [hsp]; left
-        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
-            K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
-        refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
-        rw [htag]
-        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
-        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
-        exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
-    | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      cases hprim
-  · have hname : name = "String.Internal.length" := splitDot_inj hsp
-    subst hname
-    have hlen : as.length = 1 := by
-      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
-    rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
-    obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
-    cases p0 with
-    | str s =>
-      cases hprim
-      change s.length < 2 ^ 63 at hsafe
-      rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-          (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-      · cases hc
-      · unfold ValRep at hrep
-        simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-        rcases hrep with ⟨sp, rfl, hobj, _, _⟩
-        rw [ObjRep.eq_5] at hobj
-        rcases hobj with ⟨sObj, hs_m, haddr, _, hcan, _, hsl⟩
-        have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
-            BitVec.ofNat 64 (2 * s.length + 1) := by
-          rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
-        unfold HPrim.wp; rw [hsp]; left
-        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
-            K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
-        refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
-        rw [htag]
-        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
-        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
-        exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
-    | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      cases hprim
+  · exact hstrLen (Or.inl rfl) hsp
+  · exact hstrLen (Or.inr rfl) hsp
   · have hname : name = "String.utf8ByteSize" := splitDot_inj hsp
     subst hname
     have hlen : as.length = 1 := by
@@ -462,30 +502,18 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
     cases p0 with
     | str s =>
       cases hprim
-      change s.utf8ByteSize < 2 ^ 63 at hsafe
-      rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
-          (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-      · cases hc
-      · unfold ValRep at hrep
-        simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-        rcases hrep with ⟨sp, rfl, hobj, _, _⟩
-        rw [ObjRep.eq_5] at hobj
-        rcases hobj with ⟨sObj, hs_m, haddr, _, hcan, hpay, _⟩
-        have hsz : sObj.arrSize - 1 = s.utf8ByteSize := by
-          have h1 : (strPayload sObj).length = sObj.arrSize - 1 := by
-            simp [strPayload, List.length_dropLast, hcan.2.2.2.2.2.2.2.2.2.1]
-          rw [← h1, hpay, string_toUTF8_toList_length]
-        have htag : BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1 ||| 1#64 =
-            BitVec.ofNat 64 (2 * s.utf8ByteSize + 1) := by
-          rw [bv64_tagged_ofNat64, hsz]; simp [BitVec.toNat_ofNat]
-        unfold HPrim.wp; rw [hsp]; left
-        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
-            K (Word.i64 ((BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1) ||| 1#64)) σ)
-        refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
-        rw [htag]
-        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
-        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
-        exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+      obtain ⟨sp, rfl, hobj⟩ := argNonSc_objRep_of hvar
+        ((List.all_eq_true.mp has_all) a0 (by simp)) (hlive a0 (by simp)) h0p h0h
+        (fun h => by cases h)
+      rw [ObjRep.eq_5] at hobj
+      rcases hobj with ⟨sObj, hs_m, haddr, _, hcan, hpay, _⟩
+      have hsz : sObj.arrSize - 1 = s.utf8ByteSize := by
+        have h1 : (strPayload sObj).length = sObj.arrSize - 1 := by
+          simp [strPayload, List.length_dropLast, hcan.2.2.2.2.2.2.2.2.2.1]
+        rw [← h1, hpay, string_toUTF8_toList_length]
+      unfold HPrim.wp; rw [hsp]; left
+      exact ⟨sObj, hs_m, haddr, hcan, taggedNat_hk_plain hretwf hsafe hsz rfl hsp
+        (by decide) ⟨by decide, by decide, by decide⟩ hk_plain⟩
     | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
       cases hprim
   · have hname : name = "String.propagateMark" := splitDot_inj hsp
@@ -496,12 +524,8 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
     cases hprim
     unfold HPrim.wp; rw [hsp]; left
-    change w1.1 = i64 ∧ K w1 σ
-    change retTy.needsRc = true at hretwf
-    have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
-      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hretwf
-      (hpm rfl)
-    exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
+    exact propagateMark_close hvar (by decide) rfl (by simp) has_all hlive h1p h1h rfl hretwf
+      hpm hk
 
 public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -624,29 +648,18 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       cases p1 with
       | arr xs =>
         cases hprim
-        rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a1 (by simp))
-            (hlive a1 (by simp)) h1p h1h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-        · cases hc
-        · unfold ValRep at hrep
-          simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-          rcases hrep with ⟨arr, rfl, hobj, _, _⟩
-          rw [ObjRep.eq_6] at hobj
-          rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
-          have hfl := objFieldsRep_length hfrep
-          have hlt63 : xs.length < 2 ^ 63 := by
-            have h1 := hcan.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2
-            simp only [arrMaxCap] at h1 h2; omega
-          have htag : BitVec.ofNat 64 arrObj.fields.length <<< 1 ||| 1#64 =
-              BitVec.ofNat 64 (2 * xs.length + 1) := by
-            rw [bv64_tagged_ofNat64, hfl]; simp [BitVec.toNat_ofNat]
-          unfold HPrim.wp; rw [hsp]; left
-          change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
-              K (Word.i64 ((BitVec.ofNat 64 arrObj.fields.length <<< 1) ||| 1#64)) σ)
-          refine ⟨arrObj, harr, haddr, hcan, ?_⟩
-          rw [htag]
-          change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
-          have hrv := retValRep_small_nat hretwf hlt63 (objs := σ.objs)
-          exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+        obtain ⟨arr, rfl, hobj⟩ := argNonSc_objRep_of hvar
+          ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
+          (fun h => by cases h)
+        rw [ObjRep.eq_6] at hobj
+        rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
+        have hfl := objFieldsRep_length hfrep
+        have hlt63 : xs.length < 2 ^ 63 := by
+          have h1 := hcan.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2
+          simp only [arrMaxCap] at h1 h2; omega
+        unfold HPrim.wp; rw [hsp]; left
+        exact ⟨arrObj, harr, haddr, hcan, taggedNat_hk_plain hretwf hlt63
+          hfl.symm rfl hsp (by decide) ⟨by decide, by decide, by decide⟩ hk_plain⟩
       | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ =>
         cases hprim
     · have hname : name = "Array.usize" := splitDot_inj hsp
@@ -658,26 +671,15 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       cases p1 with
       | arr xs =>
         cases hprim
-        rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a1 (by simp))
-            (hlive a1 (by simp)) h1p h1h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
-        · cases hc
-        · unfold ValRep at hrep
-          simp only [Bool.eq_false_iff.mpr hns, Bool.false_eq_true, ↓reduceIte] at hrep
-          rcases hrep with ⟨arr, rfl, hobj, _, _⟩
-          rw [ObjRep.eq_6] at hobj
-          rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
-          have hfl := objFieldsRep_length hfrep
-          unfold HPrim.wp; rw [hsp]; left
-          change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
-              K (Word.i64 (BitVec.ofNat 64 arrObj.fields.length)) σ)
-          refine ⟨arrObj, harr, haddr, hcan, ?_⟩
-          rw [← hfl]
-          have hrt_sc : retTy.isScalar = true ∧ retTy.width = 64 := by
-            change (retTy == LcTy.usize || retTy == LcTy.uint64) = true at hretwf
-            simp only [Bool.or_eq_true, lcTy_beq_iff] at hretwf
-            rcases hretwf with rfl | rfl <;> exact ⟨rfl, rfl⟩
-          have hrv := retValRep_bits hrt_sc (BitVec.ofNat 64 xs.length) σ.objs
-          exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
+        obtain ⟨arr, rfl, hobj⟩ := argNonSc_objRep_of hvar
+          ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
+          (fun h => by cases h)
+        rw [ObjRep.eq_6] at hobj
+        rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
+        unfold HPrim.wp; rw [hsp]; left
+        exact ⟨arrObj, harr, haddr, hcan, usize_hk_plain hretwf
+          (objFieldsRep_length hfrep).symm rfl hsp (by decide)
+          ⟨by decide, by decide, by decide⟩ hk_plain⟩
       | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ =>
         cases hprim
     · have hname : name = "Array.get!InternalBorrowed" := splitDot_inj hsp
@@ -758,12 +760,8 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         evalArgs_len_four hpvs hws
       cases hprim
       unfold HPrim.wp; rw [hsp]; left
-      change w3.1 = i64 ∧ K w3 σ
-      change retTy.needsRc = true at hretwf
-      have hrep_r := propagateMark_valRep hvar (aLast := a3) rfl
-        ((List.all_eq_true.mp has_all) a3 (by simp)) (hlive a3 (by simp)) h3p h3h hretwf
-        (hpm rfl)
-      exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
+      exact propagateMark_close hvar (by decide) rfl (by simp) has_all hlive h3p h3h rfl hretwf
+        hpm hk
   · exact primByteArrayReadOnly_sim hvar hsp hop hwf hretwf has_all hlive hpvs hws hsafe hprim hpm
       hk hk_plain
   · exact primStringReadOnly_sim hvar hsp hrest hwf hretwf has_all hlive hpvs hws hsafe hprim hpm
@@ -787,51 +785,49 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       change (as.length == 1 || as.length == 2) = true at hwf
       rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at hwf ⊢
     change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+    have hrun_get : ∀ {a_t : LcArg} {p_t : PVal} {w_t : Word},
+        a_t ∈ as → rf.envP.evalArg a_t = some p_t → rf.envH.evalArgOwn a_t = some w_t →
+        Option.map PVal.nat p_t.tag? = some pv_res → tagNatSafe p_t →
+        (match w_t.toBV64? with
+          | some x =>
+            if x &&& 1#64 ≠ 0#64 then K (Word.i64 x) σ
+            else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
+              K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
+          | none => False) := by
+      intro a_t p_t w_t ha_m htp hth hp_m hts
+      simp only [Option.map_eq_some_iff] at hp_m
+      rcases hp_m with ⟨nv, htag, rfl⟩
+      obtain ⟨ty_t, hns_t, hrep_t⟩ := argNonSc_rep_of hvar
+        ((List.all_eq_true.mp has_all) a_t ha_m) (hlive a_t ha_m) htp hth
+      exact getObjTagNat_step hns_t hrep_t hretwf hts htag fun hr ho =>
+        hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hr ho
     rcases hlen12 with hlen | hlen
     · rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
       obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
-      change Option.map PVal.nat p0.tag? = some pv_res at hprim
-      simp only [Option.map_eq_some_iff] at hprim
-      rcases hprim with ⟨nv, htag, rfl⟩
-      have hts : tagNatSafe p0 := by
-        cases p0 <;> exact hsafe
-      obtain ⟨ty0, hns0, hrep0⟩ := argNonSc_rep_of hvar
-        ((List.all_eq_true.mp has_all) a0 List.mem_cons_self)
-        (hlive a0 List.mem_cons_self) h0p h0h
-      change (match w0.toBV64? with
-        | some x =>
-          if x &&& 1#64 ≠ 0#64 then K (Word.i64 x) σ
-          else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
-            K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
-        | none => False)
-      exact getObjTagNat_step hns0 hrep0 hretwf hts htag fun hr ho =>
-        hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hr ho
+      exact hrun_get (by simp) h0p h0h hprim (by cases p0 <;> exact hsafe)
     · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
       obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
-      change Option.map PVal.nat p1.tag? = some pv_res at hprim
-      simp only [Option.map_eq_some_iff] at hprim
-      rcases hprim with ⟨nv, htag, rfl⟩
-      have hts : tagNatSafe p1 := by
-        cases p1 <;> exact hsafe
-      obtain ⟨ty1, hns1, hrep1⟩ := argNonSc_rep_of hvar
-        ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
-      change (match w1.toBV64? with
-        | some x =>
-          if x &&& 1#64 ≠ 0#64 then K (Word.i64 x) σ
-          else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
-            K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
-        | none => False)
-      exact getObjTagNat_step hns1 hrep1 hretwf hts htag fun hr ho =>
-        hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hr ho
+      exact hrun_get (by simp) h1p h1h hprim (by cases p1 <;> exact hsafe)
 
 public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
+    (hwf_objs : ∀ o ∈ σ.objs, o.Wf)
     {as : List LcArg} {pvs : List PVal} {ws : List Word}
     (hwf : perceusPrimWf "outOfBounds._redArg" as.length = true)
     (hargswf : perceusPrimArgsWf rf.ctx "outOfBounds._redArg" as = true)
     (hlive : ∀ a ∈ as, a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true)
     (_hpvs : rf.envP.evalArgs as = some pvs) (hws : rf.envH.evalArgsOwn as = some ws)
-    {K : HPost} {X : HXPost} (hx : X panicOobCode σ) :
+    {K : HPost} {X : HXPost}
+    (hk : match ws with
+      | [w] =>
+        match w.toBV64? with
+        | some v =>
+          let objs' :=
+            if v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 then σ.objs
+            else σ.objs.map fun o => if o.addr = v then o.withRc (incRcVal o.rc) else o
+          K w { σ with objs := objs' }
+        | none => False
+      | _ => False) :
     HPrim.wp rt "outOfBounds._redArg" ws K X σ := by
   have hlen : as.length = 1 := by
     have h := hwf; revert h; rcases as with _ | ⟨_, _ | _⟩ <;>
@@ -842,9 +838,12 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   | none => simp [h1h] at hws
   | some wa =>
     simp only [h1h, Option.some.injEq] at hws; subst hws
-    have hbv : wa.toBV64?.isSome = true := by
+    have hobj : ∃ bv, wa = Word.i64 bv ∧
+        (bv = 0#64 ∨ (bv &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = bv ∧ o.Wf) := by
       cases a with
-      | erased => simp only [HValEnv.evalArgOwn] at h1h; cases h1h; rfl
+      | erased =>
+        simp only [HValEnv.evalArgOwn] at h1h; cases h1h
+        exact ⟨1#64, rfl, Or.inr (Or.inl (by decide))⟩
       | var z =>
         cases hgz : rf.ctx.get? z with
         | none => simp [perceusPrimArgsWf, splitDot, splitDot.go, uintWidth?, hgz] at hargswf
@@ -855,14 +854,21 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             rcases hlive (.var z) List.mem_cons_self with h | ⟨z', v', hq, hg', hl'⟩
             · cases h
             · cases hq; rw [hgz] at hg'; cases hg'; exact hl'
-          obtain ⟨_, w', _, heh', hrep', _⟩ := hvar vz (RcCtx.get?_mem hgz).1 hzl
+          obtain ⟨pv, w', _, heh', hrep', _⟩ := hvar vz (RcCtx.get?_mem hgz).1 hzl
           rw [(RcCtx.get?_mem hgz).2] at heh'
           simp only [HValEnv.evalArgOwn, heh'] at h1h; cases h1h
           unfold ValRep at hrep'
           simp only [hnsf, Bool.false_eq_true, ↓reduceIte] at hrep'
-          rcases hrep' with ⟨bv, rfl, _⟩; rfl
+          rcases hrep' with ⟨bv, rfl, hobjRep, _⟩
+          refine ⟨bv, rfl, ?_⟩
+          by_cases hev : (bv &&& 1#64) = 0#64
+          · obtain ⟨o, ho, hoa⟩ := objRep_even_mem hobjRep hev
+            exact Or.inr (Or.inr ⟨o, ho, hoa, hwf_objs o ho⟩)
+          · exact Or.inr (Or.inl hev)
+    rcases hobj with ⟨bv, rfl, hbv_ok⟩
     have hsd : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := by decide
-    simp only [HPrim.wp, hsd, hbv, ↓reduceIte]; exact hx
+    simp only [HPrim.wp, hsd, Word.toBV64?] at hk ⊢
+    exact ⟨hbv_ok, hk⟩
 
 public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -925,60 +931,39 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
               rcases h with (rfl | rfl) | rfl <;> simp [splitDot, splitDot.go] at hsp)
         · cases hw : uintWidth? s0 with
           | some w =>
-            have hs0_cases :
-                (s0 = "UInt8" ∧ w = 8) ∨ (s0 = "UInt16" ∧ w = 16) ∨
-                (s0 = "UInt32" ∧ w = 32) ∨ (s0 = "UInt64" ∧ w = 64) ∨
-                (s0 = "USize" ∧ w = 64) := by
-              unfold uintWidth? at hw; split at hw <;> first | (cases hw; simp) | cases hw
+            have hs0_cases := uintWidth_prefixes hw
             have hprim_u : primUintP w r1 pvs = some pv_res := by
               have hp := hprim; unfold primP at hp; rw [hsp] at hp
-              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-                  ⟨rfl, rfl⟩ <;>
-                exact hp
+              rcases hs0_cases with rfl | rfl | rfl | rfl | rfl <;>
+                · simp [uintWidth?] at hw; subst hw; exact hp
             have hne_repr : (r1 == "repr") = false := by
-              have hwf' := hwf
-              unfold perceusPrimWf at hwf'
-              rw [hsp] at hwf'
-              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-                | ⟨rfl, rfl⟩ <;>
-                · revert hwf'
-                  by_cases hr : r1 = "repr"
-                  · subst hr; simp [uintWidth?]
-                  · intro _; exact beq_false_of_ne hr
+              have hwf' := hwf; unfold perceusPrimWf at hwf'; rw [hsp] at hwf'
+              by_cases hr : r1 = "repr"
+              · subst hr
+                rcases hs0_cases with rfl | rfl | rfl | rfl | rfl <;> simp [uintWidth?] at hwf'
+              · exact beq_false_of_ne hr
             have huwp : HUintPrimWp rt w r1 ws K σ → HPrim.wp rt name ws K X σ := by
               intro h; unfold HPrim.wp; rw [hsp]
-              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-                  ⟨rfl, rfl⟩ <;>
-                · simpa [uintWidth?, hne_repr] using h
-            have harr : s0 ≠ "Array" := by
-              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
-                decide
-            have hstr : s0 ≠ "String" := by
-              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
-                decide
-            have hba : s0 ≠ "ByteArray" := by
-              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
-                decide
+              rcases hs0_cases with rfl | rfl | rfl | rfl | rfl <;>
+                · simp [uintWidth?] at hw; subst hw; simpa [uintWidth?, hne_repr] using h
+            have hnot_c : s0 ≠ "Array" ∧ s0 ≠ "String" ∧ s0 ≠ "ByteArray" := by
+              rcases hs0_cases with rfl | rfl | rfl | rfl | rfl <;> decide
             refine huwp
               (primUintP_sim hvar hsp hw hwf hretwf hargswf hlive hpvs hws hsafe hprim_u ?_)
             exact hk_plain
               (fun h => by
-                rw [h] at hsp
-                have hh : ["Array", "get!InternalBorrowed"] = [s0, r1] := by
-                  simpa [splitDot, splitDot.go] using hsp
-                cases hh; exact harr rfl)
+                rw [h] at hsp; cases (by simpa [splitDot, splitDot.go] using hsp :
+                  ["Array", "get!InternalBorrowed"] = [s0, r1])
+                exact hnot_c.1 rfl)
               (fun h => by
                 simp only [Bool.or_eq_true, beq_iff_eq] at h
                 rcases h with (rfl | rfl) | rfl
-                · have hh : ["Array", "propagateMark"] = [s0, r1] := by
-                    simpa [splitDot, splitDot.go] using hsp
-                  cases hh; exact harr rfl
-                · have hh : ["ByteArray", "propagateMark"] = [s0, r1] := by
-                    simpa [splitDot, splitDot.go] using hsp
-                  cases hh; exact hba rfl
-                · have hh : ["String", "propagateMark"] = [s0, r1] := by
-                    simpa [splitDot, splitDot.go] using hsp
-                  cases hh; exact hstr rfl)
+                · cases (by simpa [splitDot, splitDot.go] using hsp :
+                    ["Array", "propagateMark"] = [s0, r1]); exact hnot_c.1 rfl
+                · cases (by simpa [splitDot, splitDot.go] using hsp :
+                    ["ByteArray", "propagateMark"] = [s0, r1]); exact hnot_c.2.2 rfl
+                · cases (by simpa [splitDot, splitDot.go] using hsp :
+                    ["String", "propagateMark"] = [s0, r1]); exact hnot_c.2.1 rfl)
           | none =>
             exact primReadOnly_sim hvar hwf_objs hwf hretwf hargswf hlive hpvs hws hsafe hprim hpm
               ⟨(fun op heq => by rw [hsp] at heq; cases heq; exact hnat rfl),

@@ -35,9 +35,9 @@ semantics (`BVLogicalExpr.Unsat`) across three layers:
 
 | Mode | Entrypoint / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
-| **1. In-Lean tactic plugin** | `import BvDecideQbe` ([`BvDecideQbe.lean`](BvDecideQbe.lean), [`scripts/check.sh`](scripts/check.sh)) | Linux x86-64 / AArch64 (`libkissat_qbe`, `libarisca_qbe`, `libcec_qbe`) | **Experimental:** default `bv_decide_qbe` / `arisca` mints `_leanqbe.bv_solve.ax` outside `kbCert`/`baCert`'s kernel cone; `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring steps are `≤ std3` |
+| **1. In-Lean tactic plugin** | `import BvDecideQbe` ([`BvDecideQbe.lean`](BvDecideQbe.lean), [`scripts/check.sh`](scripts/check.sh)); optional `import BvDecideQbe.AriscaRunExec` | Linux x86-64 / AArch64 (`libkissat_qbe`, `libarisca_qbe`, `libcec_qbe`) | **Experimental:** default `import BvDecideQbe` mints `_leanqbe.bv_solve.ax` outside `kbCert`/`baCert`'s kernel cone; importing `AriscaRunExec` routes ARiSCA through `runExec` (`.auto` = x86-64 `@[native_realization]` `shippedAriscaRealX64` `_native_obs` or pure verified `interpFlatCallBA` fallback, `.interpOnly` = verified `interpFlatCallBA` `_interp_obs`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`); `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring steps are `≤ std3` |
 | **2. Standalone SMT-LIB2 `QF_BV` CLI** | [`tools/vibebv/vibebv.py`](../tools/vibebv/vibebv.py), [`build_vibebv_cli.sh`](../tools/vibebv/build_vibebv_cli.sh) | Linux x86-64 / AArch64 (`ctypes` `.so` or `vibebv_bvp1_cli`) | Verified `BVP1` IR lowered via `Driver.compileFnFlatWith` + `AsmV2.emitElf64` (untrusted Python parser & C runner; SAT models independently checked against SMT-LIB2 AST) |
-| **3. Native ELF64 `.o` & 8-suite bench** | [`c/emit_obj_x64.lean`](c/emit_obj_x64.lean), [`c/emit_obj_arm64.lean`](c/emit_obj_arm64.lean), [`stage_c0_8suite_static.py`](../scripts/perf/stage_c0_8suite_static.py) | Linux x86-64 / AArch64 (`AsmV2` ELF64 `.o` / static `bv_qbe`) | `emit_obj_{x64,arm64}` / `emit_arisca_obj_{x64,arm64}` compile `KEmitData` / `AEmitData` matching `kb_*_emit_eq` / `ba_*_emit_eq` (`loopAlign = false`, `bindDefinedGlobalsLocally = true`); `stage_c0_8suite_static.py` benchmarks live `optInline` `.s` |
+| **3. Native ELF64 `.o` & 8-suite bench** | [`c/EmitX64.lean`](c/EmitX64.lean), [`c/EmitArm64.lean`](c/EmitArm64.lean) (via [`c/EmitCommon.lean`](c/EmitCommon.lean)), [`stage_c0_8suite_static.py`](../scripts/perf/stage_c0_8suite_static.py) | Linux x86-64 / AArch64 (`AsmV2` ELF64 `.o` / static `bv_qbe`) | `EmitX64.lean` / `EmitArm64.lean` (`--target kissat|arisca|arisca_guest|cec`) compile `KEmitData` / `AEmitData` matching `kb_*_emit_eq` / `ba_*_emit_eq` (`loopAlign = false`, `bindDefinedGlobalsLocally = true`; ELF64 container serialization & relocations sit outside proofs); `stage_c0_8suite_static.py` benchmarks live `optInline` `.s` |
 | **4. Verified bytecode VM (`FastInterp`)** | `fastinterp_bench bv` ([`BenchMain.lean`](../LeanQbe/T/FastInterp/BenchMain.lean)) or [`stage_fi_8suite_static.py`](../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`483`-fn `bv.p64`) | Fuel-free QBE-IR + VM UNSAT soundness (`≤ std3`), zero C/CPU-ISA assumptions on the solver binary |
 | **5. In-Lean `Claims/` audit & `NativeProc`** | [`scripts/build_bounded.sh`](../scripts/build_bounded.sh), `audit_axioms`, [`Native/BvSolve.lean`](../LeanQbe/T/Examples/Native/BvSolve.lean) | Lean 4 kernel (`Claims.{Core,X64,Arm64}.Bitblast*`) | Kernel-checked `Claims/` theorems (`≤ std3`, `0` `sorry`); arch-free `NativeProc` & closed `425`-fn QBE-IR `AriscaWasmShipped` |
 
@@ -154,30 +154,47 @@ three standard axioms (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`,
 | :--- | :---: | :---: | :--- | :--- |
 | **Core `BVP1` & Reflection** | **QBE** (arch-free) | — | [`Core/Bitblast`](../LeanQbe/Claims/Core/Bitblast.lean) (`parse_def`, `BVLogicalExpr.Unsat_def`, `parse_wordsToBytesLE`, `unsat_of_verifyBVExprWith`, `parse_sampleFalse_accept`, `parse_truncated_reject`) | Word-to-byte `BVP1` decoder refinement (`BVProg.parse`), `Std` `BVLogicalExpr.Unsat` semantics, solver-parametric reflection bridge, concrete accept & truncated-input reject witnesses |
 | **`Bitblast + Kissat` (`kbCert`)** | **Assembly** (closed, `∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/Bitblast`](../LeanQbe/Claims/X64/Bitblast.lean), [`Arm64/Bitblast`](../LeanQbe/Claims/Arm64/Bitblast.lean) (`kb_*_legalSigAll`, `kb_*_bound_le`, `kb_*_emit_eq`, `kb_*_fnSpec`, `kb_*_unsat_of_host`, `kb_*_nv_unsat_run`); [`X64/BitblastKb`](../LeanQbe/Claims/X64/BitblastKb.lean), [`Arm64/BitblastKb`](../LeanQbe/Claims/Arm64/BitblastKb.lean) (`kb_*_nv_absorp_run`, `kb_*_nv_cdcl_run`) | Total termination, callee-saved & heap framing, `ret = 20 → ∀ prog, BVProg.parse = some prog → prog.Unsat`, trivial-UNSAT completeness, kernel `compileModule` equality, and concrete `BCONST false`, `bv1Absorp`, and genuine CDCL (`bv2XorTwice`: `conflicts=4, decisions=3, learned_lits=4, search_ticks=39`) witnesses |
-| **`Bitblast + ARiSCA` (`baCert`)** | **Assembly** (guest-parametric, `∀ Host`) + **QBE** (closed) | `≤ 32,768 B` (`30,992 B` host; guest `≤ 30,720 B`) | [`X64/BitblastArisca`](../LeanQbe/Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../LeanQbe/Claims/Arm64/BitblastArisca.lean) (`ba_*_legalSigAll`, `ba_*_bound_le`, `ba_*_emit_eq`, `ba_*_linked_certScc_fnSpec`, `ba_*_unsat_eventually`, `ba_*_terminates_nv`); [`AriscaWasmShipped`](../LeanQbe/T/Examples/Native/AriscaWasmShipped.lean) (`shippedAriscaWasmUnit`, `425` fns) | Host `ModuleOk` discharged (`0` `ModuleOk` hyps), `WasmMemInv` preservation, `ret = 20 → prog.Unsat` for any validated acyclic `.wasm` guest `LinkedCertScc` (`≤ 30,720 B` stack); QBE-IR `AriscaWasmShipped` closes all guest hyps for the `310`-fn C++20 guest |
-| **Determinism (`Bitblast + Kissat`)** | **QBE** + **Assembly** (`∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`Core/Determinism`](../LeanQbe/Claims/Core/Determinism.lean) (`bv_solve_bytes_det_ir`), [`X64/Determinism`](../LeanQbe/Claims/X64/Determinism.lean), [`Arm64/Determinism`](../LeanQbe/Claims/Arm64/Determinism.lean) (`bv_solve_bytes_det_{x64,arm64}`, `bv_solve_bytes_zero_work_det_{x64,arm64}`) | Existence of a pure buffer-address-independent `F(progBytes, workInit, fuel)` predicting return code, `bvTrivialSatMagic`, and `extractSolverModel` across all `DetBuffersOk` placements |
-| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../LeanQbe/T/Examples/FastInterp/SolverInstances.lean) (`bvFi_verified6`, `bvFi_runFastInterpRc_unsat`, `bvFi_runFastInterpPackedRc_unsat`, `bvAriscaFi_runFastInterpPackedRc_unsat`), [`BvFiDet`](../LeanQbe/T/Examples/FastInterp/BvFiDet.lean) (`bvFi_eq_native_zero_work`) | Fuel-free `Pack64VM` UNSAT soundness (`rc = 20 → prog.Unsat`), `detOutcome` agreement, and native-vs-VM equivalence (`BvAriscaFi` stays guest-parametric in `pkg : AriscaWasmGuestPkg`) |
-| **`bv_decide_qbe` tactic** | **Experimental** (mixed) | Host stack | [`FastParse`](BvDecideQbe/FastParse.lean) (`unsat_of_bv_solve_packed`), [`FFIProof`](BvDecideQbe/FFIProof.lean) (`packWordsArrayU32LE_toList_packed`) | `FastParse` & `FFIProof` are `≤ std3`; `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring proofs are `≤ std3`; default `bv_decide_qbe` & `arisca` mint `_leanqbe.bv_solve.ax` (and large `cec_decide` mints `_leanqbe.cec_check.ax`) |
+| **`Bitblast + ARiSCA` (`baCert`)** | **Assembly** (guest-parametric, `∀ Host`) + **QBE** (closed) | `≤ 32,768 B` (`30,992 B` host; guest `≤ 30,720 B`) | [`X64/BitblastArisca`](../LeanQbe/Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../LeanQbe/Claims/Arm64/BitblastArisca.lean) (`ba_*_legalSigAll`, `ba_*_bound_le`, `ba_*_emit_eq`, `ba_*_linked_certScc_fnSpec`, `ba_*_unsat_eventually`, `ba_*_terminates_nv`); [`AriscaWasmShipped`](../LeanQbe/T/Examples/Native/AriscaWasmShipped.lean) (`shippedAriscaWasmUnit`, `425` fns) | Host `ModuleOk` discharged (`0` `ModuleOk` hyps), `WasmMemInv` preservation, `ret = 20 → prog.Unsat` for any validated acyclic `.wasm` guest `LinkedCertScc` (`wm.auxBytes = 0`, `≤ 30,720 B` stack); QBE-IR `AriscaWasmShipped` closes all guest hyps for the `310`-fn C++20 guest |
+| **Determinism (`Bitblast + Kissat`)** | **QBE** + **Assembly** (`∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`Core/Determinism`](../LeanQbe/Claims/Core/Determinism.lean) (`bv_solve_bytes_det_ir`), [`X64/Determinism`](../LeanQbe/Claims/X64/Determinism.lean), [`Arm64/Determinism`](../LeanQbe/Claims/Arm64/Determinism.lean) (`bv_solve_bytes_det_{x64,arm64}`, `bv_solve_bytes_zero_work_det_{x64,arm64}`) | Existence of a noncomputable pure buffer-address-independent `F(progBytes, workInit, fuel)` predicting return code, `bvTrivialSatMagic`, and `extractSolverModel` across all `DetBuffersOk` placements (`workPtr % 64 = 0`, `2^40` headroom) |
+| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../LeanQbe/T/Examples/FastInterp/SolverInstances.lean) (`bvFi_verified6`, `bvFi_runFastInterpRc_unsat`, `bvFi_runFastInterpPackedRc_unsat`, `bvAriscaFi_runFastInterpPackedRc_unsat`), [`BvFiDet`](../LeanQbe/T/Examples/FastInterp/BvFiDet.lean) (`bvFi_eq_native_zero_work`) | Fuel-free `Pack64VM` UNSAT soundness (`rc = 20 → prog.Unsat`, conditional on runtime `FastInterp.compile = .ok P` and `hFit < USize.size`), `detOutcome` agreement, and native-vs-VM equivalence (`BvAriscaFi` stays guest-parametric in `pkg : AriscaWasmGuestPkg`) |
+| **`bv_decide_qbe` tactic** | **Experimental** (mixed) | Host stack | [`FastParse`](BvDecideQbe/FastParse.lean) (`unsat_of_bv_solve_packed`), [`FFIProof`](BvDecideQbe/FFIProof.lean) (`packWordsArrayU32LE_toList_packed`), [`AriscaRunExec`](BvDecideQbe/AriscaRunExec.lean) | `FastParse` & `FFIProof` are `≤ std3`; `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring proofs are `≤ std3`; default `import BvDecideQbe` mints `_leanqbe.bv_solve.ax` (large `cec_decide` mints `_leanqbe.cec_check.ax`); importing `AriscaRunExec` uses `runExec` (see TCB below) |
 | **`VibeBV` CLI (`tools/vibebv/`)** | **Untrusted front door** + verified IR | Host stack | None beyond the compiled `BVP1` kernels | `bv_validate` rejects malformed `BVP1` fail-closed; `vibebv.py` independently checks SAT models against the SMT-LIB2 AST |
 
 ### Trusted Computing Base & Explicit Non-Claims
 
-- **Per-goal axioms in `bv_decide_qbe`:** Default `bv_decide_qbe` (Kissat) and `bv_decide_qbe (arisca := true)`
-  mint a per-goal conclusion axiom `_leanqbe.bv_solve.ax` in [`FFI.lean`](BvDecideQbe/FFI.lean) outside
-  `kbCert`/`baCert`'s kernel cone (and `cec_decide` on miters `> 256` gates mints `_leanqbe.cec_check.ax`;
-  `checkBvpAriscaCertWithStats` mints `_leanqbe.arisca_check.ax`). Routing the tactic through `runExec`
-  without per-goal axioms is work in progress.
+- **Per-goal axioms & `AriscaRunExec` trust boundaries:** Under default `import BvDecideQbe`,
+  `bv_decide_qbe` (Kissat) and `bv_decide_qbe (arisca := true)` dispatch through `FFI`/`AriscaFFI`
+  and mint a per-goal conclusion axiom `_leanqbe.bv_solve.ax` in [`FFI.lean`](BvDecideQbe/FFI.lean)
+  outside `kbCert`/`baCert`'s kernel cone (`cec_decide` on miters `> 256` gates mints
+  `_leanqbe.cec_check.ax`; `checkBvpAriscaCertWithStats` mints `_leanqbe.arisca_check.ax`; legacy
+  `LeanQbeTest.T.WasmAriscaPilotTactic` mints `_leanqbe.arisca_wasm.ax_*`). Importing
+  [`BvDecideQbe.AriscaRunExec`](BvDecideQbe/AriscaRunExec.lean) activates `runExec`-backed
+  `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over the closed `425`-fn QBE-IR
+  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem`
+  `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
+  `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
+  `@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (minting
+  `_interp_obs`), and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig`
+  (`≤ std3`, `0` extra axioms, without kernel-reducing `shippedAriscaWasmUnit`).
 - **Kraken directives (`step1`) vs. fetched machine bytes (`stepB`):** Both `kbCert` and `baCert`
   stop at symbolic Kraken assembly directives (`step1 Host.exe`), not closed `ByteSem` (`stepB`).
-  In `bv_decide_qbe`, [`c/emit_obj_x64.lean`](c/emit_obj_x64.lean) and
-  [`c/emit_obj_arm64.lean`](c/emit_obj_arm64.lean) pass `loopAlign = false` and
-  `bindDefinedGlobalsLocally = true` to `AsmV2.lowerDirectives`, ELF64 serialization and linking
-  sit outside `kb_*_emit_eq`, and `.aot` artifacts omit runtime binary digest checks.
-- **Guest-parametric Assembly for `Bitblast + ARiSCA`:** `Claims/{X64,Arm64}/BitblastArisca.lean`
-  carry `10` undischarged guest hypotheses (`docs/claims.d/bitblast_arisca_cert.json`) and
+  In `bv_decide_qbe`, [`c/EmitX64.lean`](c/EmitX64.lean) and
+  [`c/EmitArm64.lean`](c/EmitArm64.lean) (via [`c/EmitCommon.lean`](c/EmitCommon.lean)) pass
+  `loopAlign = false` and `bindDefinedGlobalsLocally = true` to `AsmV2.lowerDirectives`; `obj_sound`
+  covers `.text` only (`lm.relocs = []`), while ELF64 container serialization (`Asm/Elf64.lean`),
+  relocations, and linking sit outside proofs, and `.aot` artifacts omit runtime binary digest checks.
+- **Guest-parametric Assembly & `.wasm` binary provenance for `Bitblast + ARiSCA`:**
+  `Claims/{X64,Arm64}/BitblastArisca.lean` carry `10` undischarged guest hypotheses
+  (`docs/claims.d/bitblast_arisca_cert.json`, including `wm.auxBytes = 0` and acyclic guest) and
   `ba_*_terminates_nv` proves termination/framing without asserting `ret = 20#64` over an abstract
-  guest. The shipped `310`-fn C++20 guest is closed at QBE-IR level (`AriscaWasmShipped.lean`), while
-  correspondence to `arisca_certgen_cpp.wasm` comes from `build_wasm.py` rather than a kernel proof.
+  guest. For the canonical `225,273`-byte `.wasm` binary (`guestWmWasmBytes`),
+  [`GuestWmWasm.lean`](../LeanQbe/T/Examples/Arisca/Build/GuestWmWasm.lean) and
+  [`AriscaWasmShipped.lean`](../LeanQbe/T/Examples/Native/AriscaWasmShipped.lean) kernel-prove
+  (`≤ std3`) both core (`decodeWasmBytes`) and normalizing (`decodeNormalizeWasm coreNormCfg`)
+  decoding to the `310`-fn `guestWm`, closing `shippedAriscaWasmUnit` (`425` fns) at the QBE-IR /
+  `.interp` level (not Assembly/`byteSem`). Compiling C++20 into that `.wasm` via `build_wasm.py`
+  remains outside Lean's kernel, and Assembly `Claims/*/BitblastArisca` theorems do not chain the
+  `guestWmWasmBytes` theorem.
 - **UNSAT-only Bitblast contracts & soundness-only solvers:** Returning `0` (`UNKNOWN`) is always
   allowed, and speed/completeness are unproved. Unlike standalone `KissatFidelity` (dual SAT + UNSAT),
   `bvSolveBytesSpec`, `bvSolveBytesAriscaSpec`, and `BvFiPost` prove **UNSAT soundness (`20 → prog.Unsat`)
@@ -247,8 +264,8 @@ Measured via `python3 -B tools/vibebv/test_vibebv.py --bench-table` (`16` SAT + 
 
 | Directory | Contents |
 | :--- | :--- |
-| [`bv_decide_qbe/`](.) | Tactic package: [`BvDecideQbe.lean`](BvDecideQbe.lean), [`BvDecideQbePlugin.lean`](BvDecideQbePlugin.lean), `BvDecideQbe/` (`21` files: `Config`, `Syntax`, `Tactic`, `TacticImpl`, `Prover`, `Cegar`, `Cut`, `FFI`, `AriscaFFI`, `CecFFI`, `FastParse`, `FFIProof`, `Encode`, `Counterexample`, `Normalize*`), `c/` (`19` Lean `AsmV2` ELF/asm emitters, `0` `.c` files), `scripts/` (`8` audit/benchmark scripts), `BvDecideQbeTest/` (`18` test/bench files) |
-| [`LeanQbe/T/Examples/Bitblast/`](../LeanQbe/T/Examples/Bitblast/) | Verified C0 bitblaster: `Src/` (`12` files: `64`-fn `Full` = `Validate` `4` + `Aig` `11` + `Tseitin` `8` + `OpsCore` `13` + `OpsShiftMul` `12` + `OpsDivCpop` `9` + `Driver` `7`, plus `Split` & `ArtSolver`), `Ref/` (`4` `BVP1` spec files), `Spec/` (`94`), `Proofs/` (`106`), `Build/` (`42` x64/Arm64 linked certs & oracles), `NvCdcl/` (`21`), `DetReloc/` (`11`) |
+| [`bv_decide_qbe/`](.) | Tactic package: [`BvDecideQbe.lean`](BvDecideQbe.lean), [`BvDecideQbePlugin.lean`](BvDecideQbePlugin.lean), `BvDecideQbe/` (`23` files: `Config`, `Syntax`, `Tactic`, `TacticImpl`, `Prover`, `Cegar`, `Cut`, `CutCore`, `FFI`, `FFIUtil`, `AriscaFFI`, `AriscaRunExec*`, `CecFFI`, `CecEncode`, `CecHints`, `FastParse`, `FFIProof`, `Encode`, `Counterexample`, `Normalize*`), `c/` (`3` Lean `AsmV2` ELF/asm emitters: `EmitCommon.lean`, `EmitX64.lean`, `EmitArm64.lean`; `0` `.c` files), `scripts/` (`8` audit/benchmark scripts), `BvDecideQbeTest/` (`19` files: `18` `.lean` + `c_det_test.c`) |
+| [`LeanQbe/T/Examples/Bitblast/`](../LeanQbe/T/Examples/Bitblast/) | Verified C0 bitblaster: `Src/` (`12` files: `64`-fn `Full` = `Validate` `4` + `Aig` `11` + `Tseitin` `8` + `OpsCore` `13` + `OpsShiftMul` `12` + `OpsDivCpop` `9` + `Driver` `7`, plus `Split` & `ArtSolver`), `Ref/` (`4` `BVP1` spec files), `Spec/` (`94`), `Proofs/` (`107`), `Build/` (`42` x64/Arm64 linked certs & oracles), `NvCdcl/` (`21`), `DetReloc/` (`11`) |
 | [`tools/vibebv/`](../tools/vibebv/) | Standalone SMT-LIB2 `QF_BV` CLI (`7` files: `vibebv.py`, `smt2_to_bvp1.py`, `build_vibebv_cli.sh`, `vibebv_bvp1_cli.c`, `test_vibebv.py`, `README.md`, `__init__.py`) |
 
 **Further reading:**

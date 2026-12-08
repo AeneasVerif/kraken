@@ -96,8 +96,11 @@ open LeanQbe.T.Examples.Xed.Db
   | .legacy =>
     match bytes with
     | (0x0F : UInt8) :: (0x38 : UInt8) :: opc :: _ => (.legacy, 2, some opc)
+    | [(0x0F : UInt8), (0x38 : UInt8)] => (.legacy, 2, none)
     | (0x0F : UInt8) :: (0x3A : UInt8) :: opc :: _ => (.legacy, 3, some opc)
+    | [(0x0F : UInt8), (0x3A : UInt8)] => (.legacy, 3, none)
     | (0x0F : UInt8) :: opc :: _ => (.legacy, 1, some opc)
+    | [(0x0F : UInt8)] => (.legacy, 1, none)
     | opc :: _ => (.legacy, 0, some opc)
     | [] => (.legacy, 0, none)
 

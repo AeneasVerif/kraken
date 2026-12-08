@@ -39,8 +39,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -48,22 +50,19 @@ import LeanQbe.T.Logic.MemLemmas
 (`Proofs.Walk.Deps`)
 
 Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`,
-`framecalc.check = true`.
+`0` `FrameCalc`, `0` 41-way `cases`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Collect
@@ -163,7 +162,6 @@ public theorem walkConnectArrs_sub_walkRun : walkConnectArrs ⊆ walkRunArrs := 
 public theorem walkPickArrs_sub_walkRun : walkPickArrs ⊆ walkRunArrs := by decide
 public theorem walkFlipArrs_sub_walkRun : walkFlipArrs ⊆ walkRunArrs := by decide
 public theorem walkSaveMinArrs_sub_walkRun : walkSaveMinArrs ⊆ walkRunArrs := by decide
-public theorem walkBreakArrs_sub_pick : walkBreakArrs ⊆ walkPickArrs := by decide
 
 /-! ## 3. Small-Footprint `kissat_propagate_beyond_conflicts` (`walkPropBeyondSpec`) -/
 
@@ -223,43 +221,28 @@ public theorem walkPropBeyondSpec_xfree : Spec.XFree walkPropBeyondSpec := by xf
               (walkAssignVals h vs lit rsn) ⋆ R) m' →
           Q () m'
 
-private theorem walkAssignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
-    (R : Mem 64 → Prop) :
-    (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail vs.trail_pos ⋆ R) =
-    (Eq (h.At hp) ⋆ ArrSet h walkAssignArrs vs ⋆ R) := by
-  simp only [AssignMem, ArrSet, walkAssignArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
-  ac_rfl
-
 public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : walkAssignArrs ⊆ as)
     (h : Γ.Has "kissat_assign" Backtrack.assignSpec) :
     Γ.Has "kissat_assign" (assignArrSetSpec as) := by
   rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hok, hnz, hm, hQ⟩
-  have hm1 := walk_carve hsub hnd walkAssignArrs_nodup hm
-  rw [← walkAssignMem_eq_arrSet hp hdr vs] at hm1
-  have hcond_lvl :
-      (hdr.cur_vars.toNat ≤ lit.toNat / 2 ∨ hdr.max_vars.toNat ≤ hdr.trail_end.toNat ∨
-        vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ BitVec.ofNat 32 hdr.cur_level.toNat ≠ 0#32) :=
-    Or.inr (Or.inr (Or.inr hnz))
-  refine h (hp, lit, rsn, ()) m Q X
-    ⟨hdr, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
-      ArrSet hdr (as.filter (· ∉ walkAssignArrs)) vs ⋆ R, hok, ?_⟩
-  dsimp only
-  simp only [hcond_lvl, ↓reduceIte]
-  refine ⟨by simpa only [sep_assoc] using hm1, ?_⟩
-  split
-  · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
-  · rename_i hcond
-    simp only [hcond, ↓reduceIte] at hQ
-    intro m' hm'
-    refine hQ m' ?_
-    have hcfg : hdr.CfgEq (assignHdrSet hdr lit vs.flags
-        (BitVec.ofNat 32 hdr.cur_level.toNat)) := by cases hdr; rfl
-    refine walk_merge hsub hnd walkAssignArrs_nodup hcfg (vs := vs)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    unfold assignPostMem at hm'
-    rw [← walkAssignMem_eq_arrSet]
-    exact hm'
+  refine h (hp, lit, rsn, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Backtrack.assignC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hok, Or.inr hnz⟩ hm
+    (fun _ hnc => by
+      dsimp only [Proofs.Backtrack.assignC, Proofs.Backtrack.assignNoopCond] at hnc
+      simp only [hnc, ↓reduceIte] at hQ; exact hQ) ?_
+  rintro ⟨⟩ _ vs' m' ⟨_, hnot, hh', hvals', hph', hfl', hlvl', hrsns', htrl', htpos'⟩ hm'
+  dsimp only [Proofs.Backtrack.assignC] at hm'
+  dsimp only [Proofs.Backtrack.assignNoopCond] at hnot
+  simp only [hnot, ↓reduceIte] at hQ
+  have hvs_eq : ArrVals.patch Proofs.Backtrack.assignArrs vs vs' =
+      walkAssignVals hdr vs lit rsn := by
+    dsimp only [Proofs.Backtrack.assignArrs, walkAssignVals,
+      ArrVals.patch, ArrVals.set, ArrVals.get]
+    rw [hvals', hph', hfl', hlvl', hrsns', htrl', htpos', ite_eq_right hnz, ite_eq_right hnz]
+  rw [hh', hvs_eq] at hm'
+  exact hQ m' hm'
 
 /-- `ArrSet`-indexed wrapper for `Spec.Backtrack.backtrackSpec` over any `as ⊇ walkBacktrackArrs`.
 -/
@@ -286,43 +269,31 @@ public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
             hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps' →
           (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' → Q () m'
 
-private theorem walkBacktrackMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
-    (R : Mem 64 → Prop) :
-    (BacktrackMem hp h vs.values vs.phases_target vs.phases_best vs.flags vs.level vs.reason
-      vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score ⋆ R) =
-    (Eq (h.At hp) ⋆ ArrSet h walkBacktrackArrs vs ⋆ R) := by
-  simp only [BacktrackMem, ArrSet, walkBacktrackArrs, List.map, ArrSet.sepL, arrAtom, sep_emp,
-    array64_eq_array]
-  ac_rfl
-
 public theorem backtrackArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : walkBacktrackArrs ⊆ as)
     (h : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) :
     Γ.Has "kissat_backtrack" (backtrackArrSetSpec as) := by
   rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hok, hm, hQ⟩
-  have hm1 := walk_carve hsub hnd walkBacktrackArrs_nodup hm
-  rw [← walkBacktrackMem_eq_arrSet hp hdr vs] at hm1
-  refine h (hp, target_lvl, ()) m Q X
-    ⟨hdr, vs.values, vs.phases_target, vs.phases_best, vs.flags, vs.level, vs.reason,
-      vs.trail, vs.trail_pos, vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score,
-      ArrSet hdr (as.filter (· ∉ walkBacktrackArrs)) vs ⋆ R, hok, ?_, ?_⟩
-  · simpa only [sep_assoc] using hm1
-  · dsimp only
-    split
-    · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
-    · rename_i hcond
-      simp only [hcond, ↓reduceIte] at hQ
-      intro ta' ba' hl' unass' qsi' qss' te' prop'
-        vals' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps' m' hpost hm'
-      refine hQ ta' ba' hl' unass' qsi' qss' te' prop'
-        vals' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps' m' hpost ?_
-      have hcfg : hdr.CfgEq (backtrackHdrSet hdr ta' ba' hl' unass' qsi' qss' te' prop'
-          target_lvl) := by
-        cases hdr; rfl
-      refine walk_merge hsub hnd walkBacktrackArrs_nodup hcfg (vs := vs)
-        (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-      rw [← walkBacktrackMem_eq_arrSet]
-      exact hm'
+  refine h (hp, target_lvl, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Backtrack.backtrackC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R hok hm
+    (fun _ hle => by
+      dsimp only [Proofs.Backtrack.backtrackC] at hle
+      simp only [hle, ↓reduceIte] at hQ; exact hQ) ?_
+  rintro ⟨⟩ _ vs' m' ⟨_, hnot, ⟨ta', ba', hl', unass', qsi', qss', te', prop', rfl, hpost⟩,
+    hfl, hqs, hft, hsc⟩ hm'
+  dsimp only [Proofs.Backtrack.backtrackC] at hm'
+  simp only [hnot, ↓reduceIte] at hQ
+  have hvs_eq : ArrVals.patch Proofs.Backtrack.backtrackArrs vs vs' =
+      { vs with
+        values := vs'.values, phases_target := vs'.phases_target, phases_best := vs'.phases_best,
+        level := vs'.level, reason := vs'.reason, trail := vs'.trail, trail_pos := vs'.trail_pos,
+        heap := vs'.heap, pos := vs'.pos } := by
+    dsimp only [Proofs.Backtrack.backtrackArrs, ArrVals.patch, ArrVals.set, ArrVals.get]
+    rw [hfl, hqs, hft, hsc]
+  rw [hvs_eq] at hm'
+  exact hQ ta' ba' hl' unass' qsi' qss' te' prop' vs'.values vs'.phases_target vs'.phases_best
+    vs'.level vs'.reason vs'.trail vs'.trail_pos vs'.heap vs'.pos m' hpost hm'
 
 /-- `ArrSet`-indexed wrapper for `Spec.Forward.forwardFlushLargeSpec` over `walkEnterDenseArrs`. -/
 @[expose] public def forwardFlushLargeEnterDenseSpec : Spec [i64] [] :=
@@ -377,15 +348,14 @@ public theorem forwardFlushLargeEnterDenseSpec_of_spec {Γ : Env}
   let hdr' := (hdr.set_wlen wlen').set_wusable wu'
   let vs' : ArrVals :=
     ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq hdr' := by cases hdr; rfl
-  have hun : ∀ a, a ∉ watchPushArrs → vs' a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hlen_sub : ArrLensOk hdr' watchPushArrs vs' := fun a ha => by
-    rcases (by simpa [watchPushArrs] using ha :
-      a = .watch_vec ∨ a = .watch_stk ∨ a = .wsort) with rfl | rfl | rfl
-    · exact hflok'.wvec_len
-    · exact hflok'.wstk_len
-    · exact hflok'.wsort_len
+  have hcfg : hdr.CfgEq hdr' := rfl
+  have hun : ∀ a, a ∉ watchPushArrs → vs' a = vs a := fun _ hn =>
+    (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+      ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn
+  have hlen_sub : ArrLensOk hdr' watchPushArrs vs' :=
+    ArrLensOk.cons hflok'.wvec_len (ArrLensOk.cons hflok'.wstk_len
+      (ArrLensOk.cons hflok'.wsort_len ArrLensOk.nil))
   have hbd' : WalkHdrBounds hdr' :=
     { dense :=
         { max_vars_lt := by cases hdr; exact hflok'.max_vars_lt
@@ -421,7 +391,7 @@ public theorem forwardFlushLargeEnterDenseSpec_of_spec {Γ : Env}
       ∀ (wlen' wu' nb' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
         WalkHdrBounds h' → ArrLensOk h' walkEnterDenseArrs vs' →
-        (∀ a, a ∉ watchPushArrs → vs' a = vs a) →
+        (∀ a, a ∉ (.flags :: watchPushArrs) → vs' a = vs a) →
         BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk →
         (Eq (h'.At hp) ⋆ ArrSet h' walkEnterDenseArrs vs' ⋆ R) m' →
         Q () m'
@@ -430,38 +400,41 @@ public theorem flushBinaryWatchesEnterDenseSpec_of_spec {Γ : Env}
     (h : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec) :
     Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesEnterDenseSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vs, R, hb, hlen, hmw, hm, hQ⟩
-  have hm1 := walk_carve collectFlushArrs_sub_enterDense walkEnterDenseArrs_nodup
-    collectFlushArrs_nodup hm
   have hwb : WatchHdrBounds hdr :=
     { max_vars_lt := hb.dense.max_vars_lt, wcap_lt := hb.dense.wcap_lt
       cur_vars_le := hb.dense.cur_vars_le, wlen_le := hb.dense.wlen_le }
-  refine h (hp, ()) m Q X
-    ⟨hdr, F_cur, hdr.arena_len.toNat, vs.arena, vs,
-      ArrSet hdr (walkEnterDenseArrs.filter (· ∉ collectFlushArrs)) vs ⋆ R,
-      hwb, fun a ha => hlen a (collectFlushArrs_sub_enterDense ha), hmw,
-      by simpa only [sep_assoc] using hm1, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' nb' m'
-  dsimp only
-  intro hwb' hlen_sub hbin hm'
-  let hdr' := collectFlushHdr hdr wlen' wu' nb'
-  let vs' : ArrVals :=
-    ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq hdr' := by cases hdr; rfl
-  have hun_c : ∀ a, a ∉ collectFlushArrs → vs' a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hun_w : ∀ a, a ∉ watchPushArrs → vs' a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hbd' : WalkHdrBounds hdr' :=
+  refine h (hp, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Collect.flushBinaryWatchesC_widen collectFlushArrs_sub_enterDense
+      walkEnterDenseArrs_nodup frameCfgStable_emp)
+    (F_cur, hdr.arena_len.toNat, vs.arena) hdr vs R
+    ⟨hwb, ArrLensOk.subset collectFlushArrs_sub_enterDense hlen, hmw⟩
+    (by
+      dsimp only [Proofs.Collect.flushBinaryWatchesC, Proofs.Collect.flushBinaryWatchesImplC]
+      exact hm)
+    (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ _ vs' m' ⟨hcfg, hv_eq, hl_eq, ⟨wlen', wu', nb', rfl⟩, hwb', hlen_sub, hbin⟩ hm'
+  dsimp only [Proofs.Collect.flushBinaryWatchesC, Proofs.Collect.flushBinaryWatchesImplC] at hm'
+  let vsOut : ArrVals :=
+    (((vs.set .flags vs'.flags).set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set
+      .wsort vs'.wsort
+  have hvs_eq : ArrVals.patch collectFlushArrs vs vs' = vsOut := by
+    dsimp only [collectFlushArrs, ArrVals.patch, ArrVals.set, ArrVals.get, vsOut]
+    rw [hv_eq, hl_eq]
+  rw [hvs_eq] at hm'
+  have hun_w : ∀ a, a ∉ (.flags :: watchPushArrs) → vsOut a = vs a := fun _ hn =>
+    (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn).trans <|
+      ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn
+  have hbd' : WalkHdrBounds (collectFlushHdr hdr wlen' wu' nb') :=
     { dense :=
         { max_vars_lt := hwb'.max_vars_lt, arena_cap_lt := hb.dense.arena_cap_lt
           wcap_lt := hwb'.wcap_lt, cur_vars_le := hwb'.cur_vars_le
           arena_len_le := hb.dense.arena_len_le, wlen_le := hwb'.wlen_le
           trail_end_le := hb.dense.trail_end_le, propagated_le := hb.dense.propagated_le }
       scratch_cap_lt := hb.scratch_cap_lt }
-  refine hQ wlen' wu' nb' vs' m' hbd'
-    (walk_arrLensOk_merge hcfg hlen hlen_sub hun_c) hun_w hbin ?_
-  exact walk_merge collectFlushArrs_sub_enterDense walkEnterDenseArrs_nodup
-    collectFlushArrs_nodup hcfg hun_c (by simpa only [sep_assoc] using hm')
+  exact hQ wlen' wu' nb' vsOut m' hbd'
+    (ArrLensOk.of_patch_eq hcfg hlen hlen_sub hvs_eq.symm) hun_w hbin hm'
 
 /-- `ArrSet`-indexed wrapper for `Spec.Watch.pushWatchSpec` over `walkEnterDenseArrs`. -/
 @[expose] public def pushWatchEnterDenseSpec : Spec [i64, i32, i32, i32, i32] [.bool] :=
@@ -510,35 +483,27 @@ public theorem pushWatchEnterDenseSpec_of_spec {Γ : Env}
     (h : Γ.Has "kissat_push_watch" pushWatchSpec) :
     Γ.Has "kissat_push_watch" pushWatchEnterDenseSpec := by
   rintro ⟨hp, lit, w0, w1, cnt, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hb, hlen, hlay, hc1, hc2, hm, hQ⟩
-  have hm1 := walk_carve watchPushArrs_sub_enterDense walkEnterDenseArrs_nodup
-    watchPushArrs_nodup hm
   have hwb : WatchHdrBounds hdr :=
     { max_vars_lt := hb.dense.max_vars_lt, wcap_lt := hb.dense.wcap_lt
       cur_vars_le := hb.dense.cur_vars_le, wlen_le := hb.dense.wlen_le }
-  refine h (hp, lit, w0, w1, cnt, ()) m Q X
-    ⟨hdr, vs, ArrSet hdr (walkEnterDenseArrs.filter (· ∉ watchPushArrs)) vs ⋆ R,
-      hwb, fun a ha => hlen a (watchPushArrs_sub_enterDense ha), hlay, hc1, hc2,
-      by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok wvec' wstk' wsort' wlen' wu' m'
-  dsimp only
-  intro hwb' hlen_sub hlay' hother htrue hfalse hm'
-  let hdr' := pushWatchHdr hdr wlen' wu'
-  let vs' : ArrVals :=
-    ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq hdr' := by cases hdr; rfl
-  have hun : ∀ a, a ∉ watchPushArrs → vs' a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hbd' : WalkHdrBounds hdr' :=
+  refine h (hp, lit, w0, w1, cnt, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Watch.pushWatchC_widen watchPushArrs_sub_enterDense walkEnterDenseArrs_nodup
+      frameCfgStable_emp)
+    () hdr vs R ⟨hwb, ArrLensOk.subset watchPushArrs_sub_enterDense hlen, hlay, hc1, hc2⟩ hm
+    (fun _ hf => False.elim hf) ?_
+  rintro ⟨ok, ⟨⟩⟩ _ vs' m' ⟨hcfg, ⟨wlen', wu', rfl⟩, hwb', hlen_sub, hlay', hother, htrue, hfalse⟩
+    hm'
+  dsimp only [Proofs.Watch.pushWatchC] at hm'
+  let vsOut : ArrVals := ArrVals.patch watchPushArrs vs vs'
+  have hbd' : WalkHdrBounds (pushWatchHdr hdr wlen' wu') :=
     { dense :=
         { max_vars_lt := hwb'.max_vars_lt, arena_cap_lt := hb.dense.arena_cap_lt
           wcap_lt := hwb'.wcap_lt, cur_vars_le := hwb'.cur_vars_le
           arena_len_le := hb.dense.arena_len_le, wlen_le := hwb'.wlen_le
           trail_end_le := hb.dense.trail_end_le, propagated_le := hb.dense.propagated_le }
       scratch_cap_lt := hb.scratch_cap_lt }
-  refine hQ ok wlen' wu' vs' m' hbd' (walk_arrLensOk_merge hcfg hlen hlen_sub hun)
-    hun hlay' hother htrue hfalse ?_
-  exact walk_merge watchPushArrs_sub_enterDense walkEnterDenseArrs_nodup
-    watchPushArrs_nodup hcfg hun (by simpa only [sep_assoc] using hm')
+  exact hQ ok wlen' wu' vsOut m' hbd' (ArrLensOk.patch hcfg hlen hlen_sub)
+    (fun _ hn => ArrVals.patch_get_of_not_mem hn) hlay' hother htrue hfalse hm'
 
 /-- Framed `getWatermarkSpec` contract over `M6Geom` for `kissat_walk_effort`. -/
 @[expose] public def walkEffortWmSpec : Spec [i64, i64] [i64] :=
@@ -564,13 +529,13 @@ public theorem walkEffortSpec_getWatermark_of_spec {Γ : Env}
     hlt, hm6.len, (fun hc => by cases hc), ?_, ?_⟩
   · rw [wmMem_false_eq]
     dsimp only [m6SwitchedOff] at hm ⊢
-    framecalc using hm
+    exact sep_cast hm (by ac_rfl)
   · intro r ext' m' hinit' heq' _ _ hm'
     rw [wmMem_false_eq] at hm'
     have hm1 : (Eq (hdr.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' := by
       rw [fullHdr_eq_switched_sep hdr hp]
       dsimp only [m6SwitchedOff] at hm' ⊢
-      framecalc using hm'
+      exact sep_cast hm' (by ac_rfl)
     have hm6' : M6Geom hp ext' := ⟨hm6.cfg, hinit'.1⟩
     have hw2a' : M6ExtW2aRel ext ext' := fun hi =>
       ⟨hinit', fun _ _ _ => by rw [heq' hi]⟩
@@ -599,12 +564,12 @@ public theorem searchPropagateWalkRunSpec_of_spec {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, ext, vs, R, hm6, hb, hdel, hlen, hcw, hwat, hnd, hdm,
     hm, hQ⟩
   have hm0 : (Eq (hdr.At hp) ⋆ ArrSet hdr walkRunArrs vs ⋆
-      (array64 (hp - 2304#64) ext ⋆ R)) m := by framecalc using hm
+      (array64 (hp - 2304#64) ext ⋆ R)) m := sep_cast hm (by ac_rfl)
   have hc := walk_carve propSearchArrs_sub_walkRun walkRunArrs_nodup propSearchArrs_nodup hm0
   have hm1 : (PropSearchM6Mem hp hdr ext vs ⋆
       (ArrSet hdr (walkRunArrs.filter (· ∉ propSearchArrs)) vs ⋆ R)) m := by
     unfold PropSearchM6Mem
-    framecalc using hc
+    exact sep_cast hc (by ac_rfl)
   have hpsb : PropSearchHdrBounds hdr :=
     { dense := hb.dense, delayed_cap_lt := by unfold dimacsBound at hdel ⊢; omega }
   refine h (hp, ()) m Q X
@@ -624,10 +589,10 @@ public theorem searchPropagateWalkRunSpec_of_spec {Γ : Env}
       (ArrSet hdr (walkRunArrs.filter (· ∉ propSearchArrs)) vs ⋆
         (array64 (hp - 2304#64) ext' ⋆ R))) m' := by
     unfold PropSearchM6Mem at hm'
-    framecalc using hm'
+    exact sep_cast hm' (by ac_rfl)
   have hm3 := walk_merge propSearchArrs_sub_walkRun walkRunArrs_nodup propSearchArrs_nodup
     hcfg hun hm2
-  exact hQ r hdr' ext' vs' m' hpost hun hbd' hlen' (by framecalc using hm3)
+  exact hQ r hdr' ext' vs' m' hpost hun hbd' hlen' (sep_cast hm3 (by ac_rfl))
 
 /-- `ArrSet`-indexed wrapper for `Spec.Dense.watchLargeClausesSpec` over `walkRunArrs`. -/
 @[expose] public def watchLargeWalkRunSpec : Spec [i64] [] :=
@@ -687,20 +652,17 @@ public theorem watchLargeWalkRunSpec_of_spec {Γ : Env}
       hwok, har, hnd, hsrch, hwat, hnil, by simpa only [sep_assoc] using hm1, ?_⟩
   intro oom' wlen' wu' ar' wvec' wstk' wsort' m' hdr' hwok' har' hsrch' hwat' hwl' hperm hm'
   let vs' : ArrVals :=
-    { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-  have hcfg : hdr.CfgEq hdr' := by cases hdr; rfl
-  have hun : ∀ a, a ∉ walkWatchLargeArrs → vs' a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hlen_sub : ArrLensOk hdr' walkWatchLargeArrs vs' := fun a ha => by
-    rcases (by simpa [walkWatchLargeArrs] using ha :
-      a = .arena ∨ a = .values ∨ a = .level ∨ a = .watch_vec ∨ a = .watch_stk ∨ a = .wsort) with
-      rfl | rfl | rfl | rfl | rfl | rfl
-    · exact hwok'.ar_len
-    · exact hwok'.vals_len
-    · exact hwok'.lvl_len
-    · exact hwok'.wvec_len
-    · exact hwok'.wstk_len
-    · exact hwok'.wsort_len
+    (((vs.set .arena ar').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+  have hcfg : hdr.CfgEq hdr' := rfl
+  have hun : ∀ a, a ∉ walkWatchLargeArrs → vs' a = vs a := fun _ hn =>
+    (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn).trans <|
+      ArrVals.get_set_of_not_mem (a := .arena) (by decide) hn
+  have hlen_sub : ArrLensOk hdr' walkWatchLargeArrs vs' :=
+    ArrLensOk.cons hwok'.ar_len (ArrLensOk.cons hwok'.vals_len (ArrLensOk.cons hwok'.lvl_len
+      (ArrLensOk.cons hwok'.wvec_len (ArrLensOk.cons hwok'.wstk_len
+        (ArrLensOk.cons hwok'.wsort_len ArrLensOk.nil)))))
   have hbd' : WalkHdrBounds hdr' :=
     { dense :=
         { max_vars_lt := hwok'.max_vars_lt, arena_cap_lt := hwok'.arena_cap_lt
@@ -724,6 +686,6 @@ public theorem watchLargeWalkRunSpec_of_spec {Γ : Env}
       hdr'.wsort = hdr.wsort := by cases hdr; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   rw [hval_hdr.1, hval_hdr.2.1, hval_hdr.2.2.1, hval_hdr.2.2.2.1, hval_hdr.2.2.2.2.1,
     hval_hdr.2.2.2.2.2]
-  simpa only [vs', sep_assoc] using hm'
+  simpa only [vs', ArrVals.set, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

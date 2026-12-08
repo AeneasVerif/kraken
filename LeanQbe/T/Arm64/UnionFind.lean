@@ -2,10 +2,10 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
-public import LeanQbe.T.MainSplice
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainSplice
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.UnionFind
 
 /-!
@@ -22,24 +22,27 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.UnionFind LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
 
-splice_module_hints ufHints (armTarget.toIsa) armLegalTarget ufFns
+open scoped LeanQbe.T
+
+linked_seg_cert! ufCert armTarget armLayout armLegalTarget armLabelClean
+  ufModule (hints := live) (compile := true)
+
+@[expose] def ufHints : List armTarget.toIsa.Hints :=
+  chunksHints ufCert.chunks
 
 theorem compiled_check :
-    checkCompile armTarget armLayout armLegalTarget [] [] 0 ufFns ufHints 2048 = true := by
-  t_kernel_rfl
+    checkCompile armTarget armLayout armLegalTarget [] [] 0 ufFns ufHints 2048 = true :=
+  linkedCert_checkCompile ufCert
 
-/-- Single kernel evaluation of the compiler on `ufFns` for AArch64. -/
+/-- Staged literal-backed `Compiled` bundle on `ufFns` for AArch64. -/
 @[expose] def compiled : Compiled armTarget armLegalTarget [] [] 0 ufFns ufHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean [] [] 0 ufFns ufHints 2048
-    compiled_check
-
-private theorem ufFns_supportsSource_all :
-    ufFns.all (fun f => (f.earlyOpt).body.supportsSource armLegalTarget) = true := by
-  t_kernel_rfl
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean [] [] 0 ufFns ufHints 2048
+    (chunksCode ufCert.chunks) (chunksBounds ufCert.chunks)
+    (linkedCert_compileModule ufCert) (linkedCert_checkLit ufCert)
 
 theorem ufFns_supportsSource :
     ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource armLegalTarget = true :=
-  supportsAll_to_forall ufFns_supportsSource_all
+  ufCert.supportsAll
 
 section Generic
 variable [hh : Host]

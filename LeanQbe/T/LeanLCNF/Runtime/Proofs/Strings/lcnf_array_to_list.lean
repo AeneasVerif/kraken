@@ -13,11 +13,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -37,7 +37,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -56,7 +55,6 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
     ⟨st, arrObj, objs, R, harrMem, harrAddr, harrCan, hwf, helemv,
       hclosedSpec, hremArr, hm0, hpostSpec⟩
   unfold lcnf_array_to_list_body Func.wp
-  lc_hsteps
   let n := arrObj.fields.length
   have hnCap : n ≤ arrMaxCap := Nat.le_trans harrCan.2.2.2.2.2.2.1 harrCan.2.2.2.2.2.2.2
   have hnLt64 : n < 2 ^ 64 := by simp only [arrMaxCap] at hnCap; omega
@@ -76,8 +74,15 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
     framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   rw [harrAddr] at hmemSz
   have hldN := r2b_c0_load_cell64_raw8 hmemSz
-  apply wp_load_of (v := BitVec.ofNat 64 n) (by simpa [Arg.val_var, lift2] using hldN)
-  lc_hsteps
+  change LeanQbe.T.wp _ _ _ _ _
+  sym =>
+    fsteps
+    tactic =>
+      refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
+        (by simpa [Arg.val_var, lift2] using hldN) ?_
+      sym =>
+        fsteps
+        tactic => {
   refine wp_loop_group
     (Inv := fun k xs1 m1 =>
       ∃ res i1 resObjs st1 objs1,
@@ -95,8 +100,10 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
   · intro J k xs1 m1 hJ hInv
     rcases hInv with ⟨res, i1, resObjs, st1, objs1, rfl, hkLe, rfl, hpr1, hremLe1, hremLo1,
       hresMem, rfl, hwf1, hev1, hm1⟩
-    lc_hsteps
-    · have hpos : (0#64).toNat < (BitVec.ofNat 64 k).toNat := by assumption
+    sym =>
+      fsteps
+      · tactic => {
+      have hpos : (0#64).toNat < (BitVec.ofNat 64 k).toNat := by bv_omega
       have hkLt64 : k < 2 ^ 64 := Nat.lt_of_le_of_lt hkLe hnLt64
       have hkVal : (BitVec.ofNat 64 k).toNat = k := bv64_toNat_ofNat_lt hkLt64
       have hkPos : 0 < k := by
@@ -145,15 +152,20 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       rw [hvEq] at hldElem
       have hptrElem : arr + 24 + 8 * (BitVec.ofNat 64 k - 1) =
           arr + 24#64 + 8#64 * (BitVec.ofNat 64 k - 1#64) := by rfl
-      apply wp_load_of (v := v) (by simpa [Arg.val_var, lift2, hptrElem] using hldElem)
-      lc_hsteps
+      refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
+        (by simpa [Arg.val_var, lift2, hptrElem] using hldElem) ?_
+      sym =>
+        fsteps
+        tactic => {
       clear hmArrA hmArrFields
       have hvMem : v ∈ arrObj.fields := List.getElem_mem hk'In
       have hmIncPre : (lcnfHeap (incElemsList (arrObj.fields.drop k).reverse objs) ⋆
           (rtC0Inv rt st1 ⋆ lcnfHeap resObjs ⋆ R)) m1 := by
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-      refine l4c_wp_call_r2_inc_obj hr2_inc_obj v hwf1 (hev1 v hvMem) hmIncPre fun m2 hm2 => ?_
-      lc_hsteps
+      refine l4c_wp_call_r2_inc_obj hr2_inc_obj v hwf1 (hev1 v hvMem) hmIncPre fun m2 hm2 => by {
+      sym =>
+        fsteps
+        tactic => {
       let objs2 := incObjList v (incElemsList (arrObj.fields.drop k).reverse objs)
       apply wp_call_of_spec
       apply hlcnf_alloc
@@ -171,7 +183,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       rw [halEq24]
       refine ⟨st1, lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R, hsz24, halign24.1, halign24.2,
         Or.inr hrem24, (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
-        fun node st2 m3 hnode0 hnode8 hpr2 hremLe2 hremLo2 hm3 => ?_⟩
+        fun node st2 m3 hnode0 hnode8 hpr2 hremLe2 hremLo2 hm3 => by {
       have hmPop0 : (region node 24 ⋆
           (rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R)) m3 := by
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
@@ -188,40 +200,18 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       have hmPre0 : (cell64 node w0 ⋆ (cell64 (node + 8#64) w1 ⋆ cell64 (node + 16#64) w2 ⋆
           rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R)) m3 := by
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-      obtain ⟨hstOk0, hm4⟩ := store_cell64 (72620647070564353 : BitVec 64) hmPre0
-      rw [wp_store]
-      simp only [Arg.val_var, Arg.val_imm] at hstOk0 hm4 ⊢
-      refine ⟨hstOk0, ?_⟩
-      lc_hsteps
-      have hmPre1 : (cell64 (node + 8#64) w1 ⋆ (cell64 node (72620647070564353 : BitVec 64) ⋆
-          cell64 (node + 16#64) w2 ⋆ rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
-          (storeMem m3 i64 node 72620647070564353) := by
-        framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-      obtain ⟨hstOk1, hm5⟩ := store_cell64 v hmPre1
-      rw [wp_store]
-      simp only [Arg.val_var] at hstOk1 hm5 ⊢
-      refine ⟨hstOk1, ?_⟩
-      lc_hsteps
-      have hmPre2 : (cell64 (node + 16#64) w2 ⋆ (cell64 node (72620647070564353 : BitVec 64) ⋆
-          cell64 (node + 8#64) v ⋆ rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
-          (storeMem (storeMem m3 i64 node 72620647070564353) i64 (node + 8) v) := by
-        framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-      obtain ⟨hstOk2, hm6⟩ := store_cell64 res hmPre2
-      rw [wp_store]
-      simp only [Arg.val_var] at hstOk2 hm6 ⊢
-      refine ⟨hstOk2, ?_⟩
-      lc_hsteps
+      clear hm3 hmPop0 hmPop1 hmPop2 hmC0 hmC1 hmC2
+      sym =>
+        fsteps
+        tactic => {
+      rename_i mOut hmOut
       have hmNodeCells : (cell64 node listConsHeaderWord ⋆ cell64 (node + 8#64) v ⋆
           cell64 (node + 16#64) res ⋆
-          (rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
-          (storeMem (storeMem (storeMem m3 i64 node 72620647070564353) i64 (node + 8) v)
-            i64 (node + 16) res) := by
+          (rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R)) mOut := by
         rw [← r2b_listConsHeaderWord_eq]
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       have hmCons := mkListConsObj_mem hnode0 hnode8 hmNodeCells
-      apply hJ k' (node, BitVec.ofNat 64 k - 1#64, ())
-        (storeMem (storeMem (storeMem m3 i64 node 72620647070564353) i64 (node + 8) v)
-          i64 (node + 16) res)
+      apply hJ k' (node, BitVec.ofNat 64 k - 1#64, ()) mOut
         (by change k - 1 < k; omega)
       have hdropEq : arrObj.fields.drop k' = v :: arrObj.fields.drop k :=
         list_drop_pred_cons arrObj.fields hkPos hkLe
@@ -236,8 +226,9 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
         hdropEq ▸ ExclListMem.cons rfl hnode0 hnode8 hresMem,
         hobjsEq, incObjList_wf v hwf1, fun w hw => incObjList_has_addr v w (hev1 w hw), ?_⟩
       simp only [lcnfHeap]
-      framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-    · have hnotPos : ¬ ((0#64).toNat < (BitVec.ofNat 64 k).toNat) := by assumption
+      framecalc [-FC.cell64_eq_bytes, -FC.region_open] } }⟩ } } } }
+      · tactic => {
+      have hnotPos : ¬ ((0#64).toNat < (BitVec.ofNat 64 k).toNat) := by bv_omega
       have hkVal : (BitVec.ofNat 64 k).toNat = k := bv64_toNat_ofNat_lt (by omega)
       have hk0 : k = 0 := by
         have hnot : ¬ (0 < (BitVec.ofNat 64 k).toNat) := hnotPos
@@ -258,19 +249,23 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
             workCap_eq_of_preservesMeta hpr1
           rw [hst1wc]
           exact ⟨hwc, hlc, hrs⟩)
-        hmDecPre fun st' objs' m' hpr' hrem' hdec' hm' => ?_
-      lc_hsteps
-      exact hpostSpec res st' resObjs objs' m' (RtC0State.PreservesMeta.trans hpr1 hpr')
-        (Nat.le_trans (Nat.le_of_eq hrem') hremLe1) hresMem hdec'
-        (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
+        hmDecPre fun st' objs' m' hpr' hrem' hdec' hm' => by {
+      sym =>
+        fsteps
+        tactic =>
+          exact hpostSpec res st' resObjs objs' m' (RtC0State.PreservesMeta.trans hpr1 hpr')
+            (Nat.le_trans (Nat.le_of_eq hrem') hremLe1) hresMem hdec'
+            (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]) } }
   · intro J hJ
-    lc_hsteps
-    refine hJ n (1#64, BitVec.ofNat 64 n, ()) m ⟨1#64, BitVec.ofNat 64 n, [], st, objs, rfl,
-      Nat.le_refl _, rfl, RtC0State.PreservesMeta.refl st, Nat.le_refl _, by simp, ?_, ?_,
-      hwf, helemv, ?_⟩
-    · rw [List.drop_length]; exact ExclListMem.nil
-    · rw [List.drop_length, List.reverse_nil, incElemsList.eq_1]
-    · simp only [lcnfHeap, Std.ExtHashMap.sep_emp]
-      exact hm0
+    sym =>
+      fsteps
+      tactic =>
+        refine hJ n (1#64, BitVec.ofNat 64 n, ()) m ⟨1#64, BitVec.ofNat 64 n, [], st, objs, rfl,
+          Nat.le_refl _, rfl, RtC0State.PreservesMeta.refl st, Nat.le_refl _, by simp, ?_, ?_,
+          hwf, helemv, ?_⟩
+        · rw [List.drop_length]; exact ExclListMem.nil
+        · rw [List.drop_length, List.reverse_nil, incElemsList.eq_1]
+        · simp only [lcnfHeap, Std.ExtHashMap.sep_emp]
+          exact hm0 }
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

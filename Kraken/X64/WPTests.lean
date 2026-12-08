@@ -25,7 +25,7 @@ namespace WPTests
 
 private def prog : Program := [.jmpTo "L", .label "L", .ret]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x1000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -52,7 +52,7 @@ namespace WPTests.Indirect
 private def prog : Program :=
   [.callReg .rax, .jmpReg .rbx, .label "f", .ret, .label "done"]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x2000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -110,7 +110,7 @@ private def prog : Program :=
    .jmpMem { base := some (.reg .rcx), idx := none, disp := .int64 8 },
    .callMem { base := some (.reg .rcx), idx := none, disp := .int64 0 }]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x3000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -161,7 +161,7 @@ namespace WPTests.Counter
 /-- `L` is defined twice; the jump at index 1 sits between the two definitions. -/
 private def prog : Program := [.label "L", .jmpTo "L", .label "L"]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x1000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -180,8 +180,8 @@ private theorem jmp_needs_first_definition :
   refine ⟨rfl, rfl, fun st => st.pc = Host.addrOf 2, {}, .done _ rfl, ?_⟩
   have h01 : Host.addrOf 0 = Host.addrOf 1 := by decide
   have h12 : Host.addrOf 1 ≠ Host.addrOf 2 := by decide
-  have hlab : Labels.label "L" = Host.addrOf 0 :=
-    Host.label_eq_addrOf (k := 0) rfl (fun j hj => absurd hj (Nat.not_lt_zero j))
+  have hlab : Labels.label! "L" = Host.addrOf 0 :=
+    Host.label!_eq_addrOf (k := 0) rfl (fun j hj => absurd hj (Nat.not_lt_zero j))
   have key : ∀ st, Eventually (step1 Host.exe) (fun st => st.pc = Host.addrOf 2) st →
       st.pc = Host.addrOf 1 → False := by
     intro st h
@@ -194,7 +194,7 @@ private theorem jmp_needs_first_definition :
       subst hpc
       have hstep := (Host.step1_iff_interp (k := 1) (d := .jmpTo "L") rfl (by decide)).mp ht
       simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
-        ConstExpr.interp, Effects.All] at hstep
+        ConstExpr.interp!, Effects.All] at hstep
       rw [hlab, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel] at hstep
       exact ih _ hstep h01
   exact fun h => key _ h rfl

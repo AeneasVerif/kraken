@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.UnionFind
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratTrimProg
 import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Licm
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Flat
@@ -998,20 +999,20 @@ theorem condLoad_zero_spec (Γ : Env) (m : Mem 64) (X : XPost) :
       lwp_base
       exact hJ 0 (0#64, 0#64, ()) m ⟨rfl, rfl, rfl, rfl⟩)
 
-#print axioms LeanQbe.T.OpCode.isLicmPure_spec
-#print axioms LeanQbe.T.licmSweep_wf
-#print axioms LeanQbe.T.licmSweep_wp
-#print axioms LeanQbe.T.Func.licm_wf
-#print axioms LeanQbe.T.Func.licm_spec
-#print axioms LeanQbe.T.Func.licm_supportsSource
-#print axioms LeanQbe.T.Fn.licm_wf
-#print axioms LeanQbe.T.Fn.licm_spec
-#print axioms LeanQbe.T.LicmTest.mb2ArithLoop_licm_spec
-#print axioms LeanQbe.T.LicmTest.mb2AddrLoop_licm_spec
-#print axioms LeanQbe.T.LicmTest.guardedDivLoop_licm_zero_spec
-#print axioms LeanQbe.T.LicmTest.umulwLoop_licm_spec
-#print axioms LeanQbe.T.LicmTest.roColdExit_spec
-#print axioms LeanQbe.T.LicmTest.prehdrFwd_spec
-#print axioms LeanQbe.T.LicmTest.condLoad_zero_spec
+#assert_std3 LeanQbe.T.OpCode.isLicmPure_spec
+#assert_std3 LeanQbe.T.licmSweep_wf
+#assert_std3 LeanQbe.T.licmSweep_wp
+#assert_std3 LeanQbe.T.Func.licm_wf
+#assert_std3 LeanQbe.T.Func.licm_spec
+#assert_std3 LeanQbe.T.Func.licm_supportsSource
+#assert_std3 LeanQbe.T.Fn.licm_wf
+#assert_std3 LeanQbe.T.Fn.licm_spec
+#assert_std3 LeanQbe.T.LicmTest.mb2ArithLoop_licm_spec
+#assert_std3 LeanQbe.T.LicmTest.mb2AddrLoop_licm_spec
+#assert_std3 LeanQbe.T.LicmTest.guardedDivLoop_licm_zero_spec
+#assert_std3 LeanQbe.T.LicmTest.umulwLoop_licm_spec
+#assert_std3 LeanQbe.T.LicmTest.roColdExit_spec
+#assert_std3 LeanQbe.T.LicmTest.prehdrFwd_spec
+#assert_std3 LeanQbe.T.LicmTest.condLoad_zero_spec
 
 end LeanQbe.T.LicmTest

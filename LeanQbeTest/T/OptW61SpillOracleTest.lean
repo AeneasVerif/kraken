@@ -7,13 +7,17 @@ import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.MainInline
 import LeanQbe.T.Spill
 import LeanQbe.T.SpillCoalesce
-meta import LeanQbe.T.Amd64.Targ
+import LeanQbeTest.T.Common.CertHarness
+import LeanQbeTest.T.RegaTestKit
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.SpillCoalesce
+meta import LeanQbeTest.T.Common.CertHarness
+meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # Wave 6.1-B (`OPT-2`): `W6-D` Spill / Coalescing Oracle Activation & Regression Guards
@@ -39,7 +43,7 @@ section
 
 namespace LeanQbeTest.T.OptW61SpillOracleTest
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.Common.CertHarness
 
 /-! ## Helpers -/
 
@@ -47,16 +51,13 @@ meta def baseOracleCfg : Spill.Cfg :=
   { loopRegIn := false, coldNest := false, costPrio := false,
     dfKeep := false, joinCoal := false }
 
-meta def hintsOf (cfg : Spill.Cfg) (f : Fn) : x64Target.toIsa.Hints :=
-  Spill.hints x64Target.toIsa f (cfg := cfg)
+meta abbrev hintsOf := hintsOfCfgIsa x64Isa
 
 meta def lowerAsm? (cfg : Spill.Cfg) (f : Fn) : Option String :=
-  match Rega.lowerFn x64Target.toIsa (hintsOf cfg f) f.ext f with
-  | .ok ds => some (toATTAligned ds)
-  | .error _ => none
+  (lowerCfgIsa? x64Isa cfg f).map toATTAligned
 
 meta def lowers (cfg : Spill.Cfg) (f : Fn) : Bool :=
-  (lowerAsm? cfg f).isSome
+  (lowerCfgIsa? x64Isa cfg f).isSome
 
 meta def insnLines (asm : String) : List String :=
   (asm.splitOn "\n").filterMap fun ln =>
@@ -72,20 +73,7 @@ meta def foldRspCmps (asm : String) : Nat :=
 meta def stRspCount (asm : String) : Nat :=
   ((insnLines asm).filter isRspSt).length
 
-meta def adds {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
-    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
-  | 0, body => body []
-  | n + 1, body =>
-    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (n + 1)))) fun (x, ()) =>
-      adds a n fun xs => body (x :: xs)
-
-meta def mix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
-  | [], acc, k => k acc
-  | x :: xs, acc, k =>
-    .let_ (op2 (.xor i64) (.var acc) (.var x)) fun (y, ()) =>
-      .let_ (op2 (.add i64) (.var y) (.var x)) fun (z, ()) =>
-        .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix xs w k
+open LeanQbeTest.T.RegaTestKit (adds mix heavyMix)
 
 meta def heavyMix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (xs : List (V i64)) (acc : V i64) : Nat → (V i64 → Expr V L rs) → Expr V L rs
@@ -226,7 +214,7 @@ meta def dfKeepFn : Fn :=
 -- `swapColorsArr`: swaps two interfering variables (`0 ↔ 1`) when their net affinity strictly
 -- improves, and refuses to move `armEv`-pinned or `zextPeers`-tied variables.
 #guard
-  let ctx : Spill.Ctx x64Target.toIsa :=
+  let ctx : Spill.Ctx x64Isa :=
     { allGpr := [], allVec := [], gReg := .empty, vReg := .empty,
       nGpr := 2, nVec := 0, gAlloc := [0, 1], csIds := [], vAlloc := [],
       gScr := none, vScr := none, cross := .empty, loops := .empty,
@@ -238,13 +226,13 @@ meta def dfKeepFn : Fn :=
   let antiArr := Array.replicate 4 []
   let abiGArr := Array.replicate 4 []
   let emptyA := Array.replicate 4 ([] : List Nat)
-  let h0 : Array (Spill.Home x64Target.Cond) := #[.gpr 0, .gpr 1, .gpr 1, .gpr 0]
+  let h0 : Array (Spill.Home x64Isa.Cond) := #[.gpr 0, .gpr 1, .gpr 1, .gpr 0]
   let hSwapped := Spill.swapColorsArr ctx order interf affArr antiArr abiGArr
     emptyA emptyA emptyA .empty [] (fun _ _ => false) h0
   let armPinned := emptyA.set! 0 [99]
   let hPinned := Spill.swapColorsArr ctx order interf affArr antiArr abiGArr
     emptyA armPinned emptyA .empty [] (fun _ _ => false) h0
-  let gprOf : Spill.Home x64Target.Cond → Option Nat | .gpr r => some r | _ => none
+  let gprOf : Spill.Home x64Isa.Cond → Option Nat | .gpr r => some r | _ => none
   gprOf (hSwapped.getD 0 .none) == some 1 && gprOf (hSwapped.getD 1 .none) == some 0 &&
   gprOf (hPinned.getD 0 .none) == some 0 && gprOf (hPinned.getD 1 .none) == some 1
 
@@ -416,12 +404,12 @@ meta def keptAddScaleZextFn : Fn :=
     .ret (.var res, ())⟩
 
 meta def armLikeZextIsa : Isa :=
-  { x64Target.toIsa with
+  { x64Isa with
     addrZextGprZOnly := false
-    gpr := { x64Target.toIsa.gpr with
+    gpr := { x64Isa.gpr with
       leaArithZext := fun base? idx sh disp rd =>
         (AddrScale.ofShift? sh).bind fun sc =>
-          x64Target.toIsa.gpr.leaArith 64 base? idx sc disp rd } }
+          x64Isa.gpr.leaArith 64 base? idx sc disp rd } }
 
 meta def lowersWith (I : Isa) (cfg : Spill.Cfg) (f : Fn) : Bool :=
   let h := Spill.hints I f (cfg := cfg)
@@ -431,7 +419,7 @@ meta def lowersWith (I : Isa) (cfg : Spill.Cfg) (f : Fn) : Bool :=
   let (tree, _) := Live.toTreeExpr
     (keptAddScaleZextFn.body (fun _ => Nat) (fun _ => Nat) (Tup.levels keptAddScaleZextFn.as 0))
     keptAddScaleZextFn.as.length 0 0 .empty
-  let (_, eipX64, _) := Live.elideAddrTreeDeps x64Target.toIsa tree
+  let (_, eipX64, _) := Live.elideAddrTreeDeps x64Isa tree
   let (_, eipArm, _) := Live.elideAddrTreeDeps armLikeZextIsa tree
   -- `ip = 0` is `zext`, `ip = 1` is `shl`
   !eipX64.getD 0 false && eipX64.getD 1 false &&

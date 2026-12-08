@@ -5,3 +5,5 @@ LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_g
 LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_sound_of_host
 LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_accept_sound
 LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_cex_sound
+LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_decode
+LeanQbe.Claims.X64.CecHybridGuest LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_size

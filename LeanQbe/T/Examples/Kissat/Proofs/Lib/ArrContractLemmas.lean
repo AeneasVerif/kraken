@@ -11,9 +11,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 /-!
 # Generic Frame-Widening & Composition Lemmas (`Kissat.Proofs.Lib.ArrContractLemmas`)
 
-Proves `Spec.Le.trans`, `ArrVals.patch` algebra, `ArrLensOk.patch` / `ArrSet` preservation,
-`FrameCfgStable` helpers, `ArrContract.widen` / `M6ArrContract.widen`, `Env.Has.widen`,
-and the `arr_widen` / `m6_arr_widen` tactics (`0` `Src.*`, `0` `FullMem`, `<= std3`).
+Proves `Spec.Le.trans`, `ArrVals.patch` algebra, `ArrLensOk` / `ArrSet` O(k) preservation,
+`FrameCfgStable` helpers, `ArrContract.widen` / `M6ArrContract.widen`, `ArrContract.adapt` /
+`M6ArrContract.adapt`, `Env.Has.widen`, the `arr_widen` / `m6_arr_widen` / `arr_adapt` /
+`m6_arr_adapt` / `arr_lens_ok` tactics, and the `arr_contract_bundle!` / `m6_arr_contract_bundle!`
+command macros (`0` `Src.*`, `0` `FullMem`, `<= std3`).
 -/
 
 set_option autoImplicit false
@@ -48,7 +50,7 @@ public theorem ArrVals.patch_cons (a : ArrayFieldTag) (as : List ArrayFieldTag)
   | [], h => nomatch h
   | b :: bs, h => by
     by_cases hab : a = b
-    · subst hab; simp [ArrVals.patch, ArrVals.get_set_self]
+    · subst hab; simp [ArrVals.patch]
     · simp only [ArrVals.patch, ArrVals.get_set_ne _ hab]
       exact ArrVals.patch_get_of_mem (List.mem_of_ne_of_mem hab h)
 
@@ -93,7 +95,72 @@ public theorem ArrVals.patch_idem (arrs : List ArrayFieldTag) (old new : ArrVals
   apply ArrVals.ext; intro a
   by_cases ha : a ∈ arrs <;> simp [ha]
 
+public theorem ArrVals.set_get_self (vs : ArrVals) (a : ArrayFieldTag) :
+    vs.set a (vs a) = vs := by
+  apply ArrVals.ext; intro b
+  by_cases h : b = a
+  · subst h; exact ArrVals.get_set_self vs b (vs b)
+  · exact ArrVals.get_set_ne vs h (vs a)
+
+public theorem ArrVals.get_set_of_not_mem {vs : ArrVals} {a b : ArrayFieldTag}
+    {xs : List (Val a.elemTy)} {sub : List ArrayFieldTag}
+    (ha : a ∈ sub) (hb : b ∉ sub) :
+    (vs.set a xs) b = vs b :=
+  ArrVals.get_set_ne vs (show b ≠ a from fun heq => hb (heq ▸ ha)) xs
+
+public theorem ArrVals.patch_singleton (a : ArrayFieldTag) (old new : ArrVals) :
+    ArrVals.patch [a] old new = old.set a (new a) := rfl
+
+public theorem ArrVals.patch_eq_of_eq {sub : List ArrayFieldTag} {old new out : ArrVals}
+    (hin : ∀ a ∈ sub, out a = new a) (hout : ∀ a, a ∉ sub → out a = old a) :
+    out = ArrVals.patch sub old new := by
+  apply ArrVals.ext; intro a; rw [ArrVals.patch_get]
+  split
+  · rename_i ha; exact hin a ha
+  · rename_i ha; exact hout a ha
+
+public theorem ArrVals.patch_cons_self {a : ArrayFieldTag} {as : List ArrayFieldTag}
+    {old new : ArrVals} (h : new a = old a) (hnin : a ∉ as) :
+    ArrVals.patch (a :: as) old new = ArrVals.patch as old new := by
+  rw [ArrVals.patch_cons, h, ← ArrVals.patch_get_of_not_mem (old := old) (new := new) hnin,
+    ArrVals.set_get_self]
+
 /-! ## 2. Footprint-Preservation Composition Lemmas (`ArrLensOk` & `ArrSet`) -/
+
+public theorem forall_mem_nil {α : Type} {P : α → Prop} : ∀ a ∈ ([] : List α), P a :=
+  fun _ h => nomatch h
+
+public theorem forall_mem_cons {α : Type} {P : α → Prop} {x : α} {xs : List α}
+    (hx : P x) (hxs : ∀ a ∈ xs, P a) : ∀ a ∈ x :: xs, P a := by
+  intro a ha
+  rcases List.mem_cons.mp ha with rfl | ha'
+  · exact hx
+  · exact hxs a ha'
+
+public theorem ArrLensOk.nil {h : FullHdr} {vs : ArrVals} : ArrLensOk h [] vs :=
+  fun _ h => nomatch h
+
+public theorem ArrLensOk.cons {h : FullHdr} {a : ArrayFieldTag} {as : List ArrayFieldTag}
+    {vs : ArrVals} (ha : (vs a).length = expectedArrLen h a) (has : ArrLensOk h as vs) :
+    ArrLensOk h (a :: as) vs :=
+  forall_mem_cons ha has
+
+public theorem ArrLensOk.subset {h : FullHdr} {sub as : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : sub ⊆ as) (hl : ArrLensOk h as vs) : ArrLensOk h sub vs :=
+  fun a ha => hl a (hsub ha)
+
+public theorem ArrLensOk.congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
+  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+
+public theorem ArrLensOk.set_eq {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    {a : ArrayFieldTag} {xs : List (Val a.elemTy)}
+    (hl : ArrLensOk h as vs) (hxs : xs.length = (vs a).length) :
+    ArrLensOk h as (vs.set a xs) := by
+  intro b hb
+  by_cases hba : b = a
+  · subst hba; rw [ArrVals.get_set_self, hxs]; exact hl b hb
+  · rw [ArrVals.get_set_ne vs hba xs]; exact hl b hb
 
 public theorem ArrLensOk.patch {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}
@@ -104,6 +171,13 @@ public theorem ArrLensOk.patch {as sub : List ArrayFieldTag} {h h' : FullHdr}
   split
   · rename_i hs; exact hl' a hs
   · rw [expectedArrLen_congr_hdr hc a]; exact hl a ha
+
+public theorem ArrLensOk.of_patch_eq {as sub : List ArrayFieldTag} {h h' : FullHdr}
+    (hc : h.CfgEq h') {vs vs' out : ArrVals}
+    (hl : ArrLensOk h as vs) (hl' : ArrLensOk h' sub vs')
+    (heq : out = ArrVals.patch sub vs vs') :
+    ArrLensOk h' as out :=
+  heq ▸ ArrLensOk.patch hc hl hl'
 
 public theorem ArrLensOk.patch_self_hdr {as sub : List ArrayFieldTag} {h : FullHdr}
     {vs vs' : ArrVals} (hl : ArrLensOk h as vs) (hl' : ArrLensOk h sub vs') :
@@ -130,6 +204,47 @@ public theorem ArrSet.patch_merge_eq {h h' : FullHdr} {big sub : List ArrayField
   rw [ArrSet.carve (h := h') sub hsub hnd hndc,
     ArrSet.congr_vals_patch, ArrSet.congr_vals_patch_filter,
     ArrSet.congr_hdr (as := big.filter (· ∉ sub)) hc.symm]
+
+public theorem ArrSet.carve_mem {as sub : List ArrayFieldTag}
+    (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup)
+    (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) {Rest : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ Rest) m) :
+    (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ (ArrSet h (as.filter (· ∉ sub)) vs ⋆ Rest)) m := by
+  rw [ArrSet.carve (h := h) (as := as) (vs := vs) sub hsub hnd_as hnd_sub] at hm
+  simpa only [sep_assoc] using hm
+
+public theorem ArrSet.merge_patch_mem {as sub : List ArrayFieldTag}
+    (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup)
+    (hp : BitVec 64) {h h' : FullHdr} (hc : h.CfgEq h') {vs vs' : ArrVals}
+    {Rest : Mem 64 → Prop} {m' : Mem 64}
+    (hm' : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
+      (ArrSet h (as.filter (· ∉ sub)) vs ⋆ Rest)) m') :
+    (Eq (h'.At hp) ⋆ ArrSet h' as (ArrVals.patch sub vs vs') ⋆ Rest) m' := by
+  rw [← ArrSet.patch_merge_eq hc hsub hnd_as hnd_sub]
+  simpa only [sep_assoc] using hm'
+
+public theorem ArrSet.merge_eq_mem {as sub : List ArrayFieldTag}
+    (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup)
+    (hp : BitVec 64) {h h' : FullHdr} (hc : h.CfgEq h') {vs vs' : ArrVals}
+    (hun : ∀ a, a ∉ sub → vs' a = vs a) {Rest : Mem 64 → Prop} {m' : Mem 64}
+    (hm' : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
+      (ArrSet h (as.filter (· ∉ sub)) vs ⋆ Rest)) m') :
+    (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ Rest) m' := by
+  have hm2 := ArrSet.merge_patch_mem hsub hnd_as hnd_sub hp hc hm'
+  rwa [ArrVals.patch_eq_of_not_mem hun] at hm2
+
+public theorem ArrSet.carve_sub_congr {h h' : FullHdr} {sub as : List ArrayFieldTag}
+    {vs vs' : ArrVals} (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup)
+    (hcfg : h.CfgEq h') (hout : ∀ a, a ∉ sub → vs' a = vs a) :
+    ArrSet h as vs = (ArrSet h sub vs ⋆ ArrSet h' (as.filter (· ∉ sub)) vs') ∧
+    ArrSet h' as vs' = (ArrSet h' sub vs' ⋆ ArrSet h' (as.filter (· ∉ sub)) vs') := by
+  have hc1 := ArrSet.carve (h := h) (vs := vs) sub hsub hnd_as hnd_sub
+  have hc2 := ArrSet.carve (h := h') (vs := vs') sub hsub hnd_as hnd_sub
+  have htail : ArrSet h (as.filter (· ∉ sub)) vs = ArrSet h' (as.filter (· ∉ sub)) vs' := by
+    rw [ArrSet.congr_hdr hcfg]
+    refine ArrSet.congr_vals fun a ha => ?_
+    exact (hout a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
+  exact ⟨hc1.trans (congrArg (ArrSet h sub vs ⋆ ·) htail), hc2⟩
 
 /-! ## 3. `FrameCfgStable` & `Spec.XFree` Combinators -/
 
@@ -278,7 +393,111 @@ public theorem M6ArrContract.widen_le {as rs G} (c : M6ArrContract as rs G) {S :
     (c.onFootprint big F W).Le S :=
   (c.widen hsub hnd hndc hcfg hF).trans hS
 
-/-! ## 5. `arr_widen` & `m6_arr_widen` Tactics -/
+/-! ## 4b. `ArrContract.adapt` / `M6ArrContract.adapt` & Direct Widening Combinators -/
+
+/-- Compose a widened `ArrContract` onto a caller spec (`S_dep ≤ c.onFootprint ≤ S_canon`). -/
+public theorem ArrContract.adapt {as rs G} {c : ArrContract as rs G}
+    {S_dep S_canon : Spec as rs}
+    {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {W : FullHdr → ArrVals → Prop}
+    (hW : (c.onFootprint big F W).Le S_canon)
+    (hDep : S_dep.Le (c.onFootprint big F W)) :
+    S_dep.Le S_canon :=
+  hDep.trans hW
+
+/-- Compose a small-footprint `ArrContract` onto a caller spec (`S_dep ≤ c.toSpec ≤ S_canon`). -/
+public theorem ArrContract.adapt_small {as rs G} {c : ArrContract as rs G}
+    {S_dep S_canon : Spec as rs}
+    (hC : c.toSpec.Le S_canon) (hDep : S_dep.Le c.toSpec) :
+    S_dep.Le S_canon :=
+  hDep.trans hC
+
+/-- Direct bare-footprint widening without an explicit extra frame `F` or `emp` wrapper. -/
+public theorem ArrContract.widen_bare {as rs G} {c : ArrContract as rs G} {S : Spec as rs}
+    {big : List ArrayFieldTag}
+    (hW : (c.onFootprint big (fun _ _ => emp) (fun _ _ => True)).Le S)
+    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (g : G) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
+    (hpre : c.pre args g h vs)
+    (hm : (Eq (h.At (c.hp args)) ⋆ ArrSet h big vs ⋆ R) m)
+    (hNoop : ∀ res, c.noop args g h vs res → Q res m)
+    (hPost : ∀ res h' vs' m', c.post args g h vs res h' vs' →
+      (Eq (h'.At (c.hp args)) ⋆ ArrSet h' big (ArrVals.patch c.arrs vs vs') ⋆ R) m' →
+      Q res m') :
+    S args m Q X :=
+  hW args m Q X ⟨g, h, vs, R, hpre, trivial, by simpa only [sep_emp, emp_sep] using hm, hNoop,
+    fun res h' vs' m' hp hm' => hPost res h' vs' m' hp (by simpa only [sep_emp, emp_sep] using hm')⟩
+
+/-- Direct framed-footprint widening (for caller specs carrying `F hp h`). -/
+public theorem ArrContract.widen_framed {as rs G} {c : ArrContract as rs G} {S : Spec as rs}
+    {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    (hW : (c.onFootprint big F (fun _ _ => True)).Le S)
+    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (g : G) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
+    (hpre : c.pre args g h vs)
+    (hm : (Eq (h.At (c.hp args)) ⋆ ArrSet h big vs ⋆ F (c.hp args) h ⋆ R) m)
+    (hNoop : ∀ res, c.noop args g h vs res → Q res m)
+    (hPost : ∀ res h' vs' m', c.post args g h vs res h' vs' →
+      (Eq (h'.At (c.hp args)) ⋆ ArrSet h' big (ArrVals.patch c.arrs vs vs') ⋆
+        F (c.hp args) h' ⋆ R) m' →
+      Q res m') :
+    S args m Q X :=
+  hW args m Q X ⟨g, h, vs, R, hpre, trivial, hm, hNoop, hPost⟩
+
+/-- Compose a widened `M6ArrContract` onto a caller spec `S_dep`. -/
+public theorem M6ArrContract.adapt {as rs G} {c : M6ArrContract as rs G}
+    {S_dep S_canon : Spec as rs}
+    {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
+    (hW : (c.onFootprint big F W).Le S_canon)
+    (hDep : S_dep.Le (c.onFootprint big F W)) :
+    S_dep.Le S_canon :=
+  hDep.trans hW
+
+/-- Compose a small-footprint `M6ArrContract` onto a caller spec `S_dep`. -/
+public theorem M6ArrContract.adapt_small {as rs G} {c : M6ArrContract as rs G}
+    {S_dep S_canon : Spec as rs}
+    (hC : c.toSpec.Le S_canon) (hDep : S_dep.Le c.toSpec) :
+    S_dep.Le S_canon :=
+  hDep.trans hC
+
+/-- Direct bare-footprint widening for `M6ArrContract`. -/
+public theorem M6ArrContract.widen_bare {as rs G} {c : M6ArrContract as rs G} {S : Spec as rs}
+    {big : List ArrayFieldTag}
+    (hW : (c.onFootprint big (fun _ _ => emp) (fun _ _ _ => True)).Le S)
+    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (g : G) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop)
+    (hpre : c.pre args g h ext vs)
+    (hm : (Eq (h.At (c.hp args)) ⋆ array64 (c.hp args - 2304#64) ext ⋆
+      ArrSet h big vs ⋆ R) m)
+    (hNoop : ∀ res, c.noop args g h ext vs res → Q res m)
+    (hPost : ∀ res h' ext' vs' m', c.post args g h ext vs res h' ext' vs' →
+      (Eq (h'.At (c.hp args)) ⋆ array64 (c.hp args - 2304#64) ext' ⋆
+        ArrSet h' big (ArrVals.patch c.arrs vs vs') ⋆ R) m' →
+      Q res m') :
+    S args m Q X :=
+  hW args m Q X ⟨g, h, ext, vs, R, hpre, trivial, by simpa only [sep_emp, emp_sep] using hm, hNoop,
+    fun res h' ext' vs' m' hp hm' =>
+      hPost res h' ext' vs' m' hp (by simpa only [sep_emp, emp_sep] using hm')⟩
+
+/-- Direct framed-footprint widening for `M6ArrContract`. -/
+public theorem M6ArrContract.widen_framed {as rs G} {c : M6ArrContract as rs G} {S : Spec as rs}
+    {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    (hW : (c.onFootprint big F (fun _ _ _ => True)).Le S)
+    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (g : G) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop)
+    (hpre : c.pre args g h ext vs)
+    (hm : (Eq (h.At (c.hp args)) ⋆ array64 (c.hp args - 2304#64) ext ⋆
+      ArrSet h big vs ⋆ F (c.hp args) h ⋆ R) m)
+    (hNoop : ∀ res, c.noop args g h ext vs res → Q res m)
+    (hPost : ∀ res h' ext' vs' m', c.post args g h ext vs res h' ext' vs' →
+      (Eq (h'.At (c.hp args)) ⋆ array64 (c.hp args - 2304#64) ext' ⋆
+        ArrSet h' big (ArrVals.patch c.arrs vs vs') ⋆ F (c.hp args) h' ⋆ R) m' →
+      Q res m') :
+    S args m Q X :=
+  hW args m Q X ⟨g, h, ext, vs, R, hpre, trivial, hm, hNoop, hPost⟩
+
+/-! ## 5. `arr_widen`, `arr_adapt`, `arr_lens_ok` Tactics & `arr_contract_bundle!` Macros -/
 
 /-- `arr_widen c using hle` discharges `(c.onFootprint big F W).Le S` when `c.arrs ⊆ big`,
 `big.Nodup`, and `c.arrs.Nodup` hold by `decide`, `c.post` begins with `h.CfgEq h'` (or is
@@ -299,6 +518,199 @@ macro "m6_arr_widen " c:term " using " hle:term : tactic =>
       (by first | assumption | decide)
       (fun _ _ _ _ _ _ _ _ _ hp => by first | exact hp.1 | exact False.elim hp)
       (by first | exact (fun _ _ _ _ => rfl) | assumption))
+
+/-- O(k) discharger for `ArrLensOk h [t₁, ..., tₖ] vs` without 41-way `cases` on `ArrayFieldTag`. -/
+macro "arr_lens_ok" : tactic =>
+  `(tactic| repeat first
+    | exact ArrLensOk.nil
+    | (refine ArrLensOk.cons ?_ ?_; first | assumption | rfl | omega))
+
+/-- `arr_adapt hW` composes `S_dep.Le S_canon` through a widened `ArrContract` (`hW`).
+Supports `arr_adapt hW`, `arr_adapt hW at big`, `arr_adapt hW at big with F`, and
+`arr_adapt hW at big with F, W`, discharging `hsub`, `hnd`, and `hF` automatically. -/
+syntax "arr_adapt " term : tactic
+syntax "arr_adapt " term " at " term : tactic
+syntax "arr_adapt " term " at " term " with " term : tactic
+syntax "arr_adapt " term " at " term " with " term ", " term : tactic
+
+macro_rules
+  | `(tactic| arr_adapt $hW) =>
+    `(tactic| first
+      | refine ArrContract.adapt ($hW
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine ArrContract.adapt ($hW
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine ArrContract.adapt $hW ?_)
+  | `(tactic| arr_adapt $hW at $big) =>
+    `(tactic| first
+      | refine ArrContract.adapt ($hW (big := $big) (F := fun _ _ => emp) (W := fun _ _ => True)
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          frameCfgStable_emp) ?_
+      | refine ArrContract.adapt ($hW (big := $big) (F := fun _ _ => emp) (W := fun _ _ => True)
+          (by first | assumption | decide)
+          frameCfgStable_emp) ?_)
+  | `(tactic| arr_adapt $hW at $big with $F) =>
+    `(tactic| first
+      | refine ArrContract.adapt ($hW (big := $big) (F := $F) (W := fun _ _ => True)
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine ArrContract.adapt ($hW (big := $big) (F := $F) (W := fun _ _ => True)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_)
+  | `(tactic| arr_adapt $hW at $big with $F, $W) =>
+    `(tactic| first
+      | refine ArrContract.adapt ($hW (big := $big) (F := $F) (W := $W)
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine ArrContract.adapt ($hW (big := $big) (F := $F) (W := $W)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_)
+
+/-- `m6_arr_adapt hW` composes `S_dep.Le S_canon` through a widened `M6ArrContract` (`hW`). -/
+syntax "m6_arr_adapt " term : tactic
+syntax "m6_arr_adapt " term " at " term : tactic
+syntax "m6_arr_adapt " term " at " term " with " term : tactic
+syntax "m6_arr_adapt " term " at " term " with " term ", " term : tactic
+
+macro_rules
+  | `(tactic| m6_arr_adapt $hW) =>
+    `(tactic| first
+      | refine M6ArrContract.adapt ($hW
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine M6ArrContract.adapt ($hW
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine M6ArrContract.adapt $hW ?_)
+  | `(tactic| m6_arr_adapt $hW at $big) =>
+    `(tactic| first
+      | refine M6ArrContract.adapt
+          ($hW (big := $big) (F := fun _ _ => emp) (W := fun _ _ _ => True)
+            (by first | assumption | exact List.nil_subset _ | decide)
+            (by first | assumption | decide)
+            frameCfgStable_emp) ?_
+      | refine M6ArrContract.adapt
+          ($hW (big := $big) (F := fun _ _ => emp) (W := fun _ _ _ => True)
+            (by first | assumption | decide)
+            frameCfgStable_emp) ?_)
+  | `(tactic| m6_arr_adapt $hW at $big with $F) =>
+    `(tactic| first
+      | refine M6ArrContract.adapt ($hW (big := $big) (F := $F) (W := fun _ _ _ => True)
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine M6ArrContract.adapt ($hW (big := $big) (F := $F) (W := fun _ _ _ => True)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_)
+  | `(tactic| m6_arr_adapt $hW at $big with $F, $W) =>
+    `(tactic| first
+      | refine M6ArrContract.adapt ($hW (big := $big) (F := $F) (W := $W)
+          (by first | assumption | exact List.nil_subset _ | decide)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_
+      | refine M6ArrContract.adapt ($hW (big := $big) (F := $F) (W := $W)
+          (by first | assumption | decide)
+          (by first | assumption | exact frameCfgStable_emp | exact (fun _ _ _ _ => rfl))) ?_)
+
+/-- Command macro emitting `c_nodup`, `c_xfree`, `c_widen`, `c_env_widen` for an `ArrContract`. -/
+syntax "arr_contract_bundle! " ident " for " term (" using " term)? : command
+/-- Command macro emitting `c_xfree`, `c_widen`, `c_env_widen` for a `0`-array `ArrContract`. -/
+syntax "arr_contract_bundle0! " ident " for " term (" using " term)? : command
+/-- Command macro emitting `c_nodup`, `c_xfree`, `c_widen`, `c_env_widen` for `M6ArrContract`. -/
+syntax "m6_arr_contract_bundle! " ident " for " term (" using " term)? : command
+/-- Command macro emitting `c_xfree`, `c_widen`, `c_env_widen` for a `0`-array `M6ArrContract`. -/
+syntax "m6_arr_contract_bundle0! " ident " for " term (" using " term)? : command
+
+macro_rules
+  | `(arr_contract_bundle! $c:ident for $spec:term $[using $hle:term]?) => do
+    let n := c.getId
+    let ndId := Lean.mkIdentFrom c (n.appendAfter "_nodup")
+    let xfId := Lean.mkIdentFrom c (n.appendAfter "_xfree")
+    let wId  := Lean.mkIdentFrom c (n.appendAfter "_widen")
+    let ewId := Lean.mkIdentFrom c (n.appendAfter "_env_widen")
+    let leTerm : Lean.TSyntax `term := hle.getD (Lean.mkIdentFrom c (n.appendAfter "_le"))
+    `(public theorem $ndId : ($c).arrs.Nodup := by decide
+      public theorem $xfId : ($c).toSpec.XFree := ($c).toSpec_xfree
+      public theorem $wId {big : List ArrayFieldTag}
+          {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
+          (hsub : ($c).arrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          (($c).onFootprint big F W).Le $spec :=
+        ($c).widen_le $leTerm hsub hnd $ndId
+          (fun _ _ _ _ _ _ _ hp => by first | exact hp.1 | exact False.elim hp) hF
+      public theorem $ewId {Γ : Env} {f : Sym} (h : Γ.Has f $spec)
+          {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → ArrVals → Prop}
+          (hsub : ($c).arrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          Γ.Has f (($c).onFootprint big F W) :=
+        h.of_le ($wId hsub hnd hF))
+  | `(arr_contract_bundle0! $c:ident for $spec:term $[using $hle:term]?) => do
+    let n := c.getId
+    let xfId := Lean.mkIdentFrom c (n.appendAfter "_xfree")
+    let wId  := Lean.mkIdentFrom c (n.appendAfter "_widen")
+    let ewId := Lean.mkIdentFrom c (n.appendAfter "_env_widen")
+    let leTerm : Lean.TSyntax `term := hle.getD (Lean.mkIdentFrom c (n.appendAfter "_le"))
+    `(public theorem $xfId : ($c).toSpec.XFree := ($c).toSpec_xfree
+      public theorem $wId {big : List ArrayFieldTag}
+          {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
+          (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          (($c).onFootprint big F W).Le $spec :=
+        ($c).widen_le $leTerm (List.nil_subset _) hnd List.nodup_nil
+          (fun _ _ _ _ _ _ _ hp => by first | exact hp.1 | exact False.elim hp) hF
+      public theorem $ewId {Γ : Env} {f : Sym} (h : Γ.Has f $spec)
+          {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → ArrVals → Prop}
+          (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          Γ.Has f (($c).onFootprint big F W) :=
+        h.of_le ($wId hnd hF))
+  | `(m6_arr_contract_bundle! $c:ident for $spec:term $[using $hle:term]?) => do
+    let n := c.getId
+    let ndId := Lean.mkIdentFrom c (n.appendAfter "_nodup")
+    let xfId := Lean.mkIdentFrom c (n.appendAfter "_xfree")
+    let wId  := Lean.mkIdentFrom c (n.appendAfter "_widen")
+    let ewId := Lean.mkIdentFrom c (n.appendAfter "_env_widen")
+    let leTerm : Lean.TSyntax `term := hle.getD (Lean.mkIdentFrom c (n.appendAfter "_le"))
+    `(public theorem $ndId : ($c).arrs.Nodup := by decide
+      public theorem $xfId : ($c).toSpec.XFree := ($c).toSpec_xfree
+      public theorem $wId {big : List ArrayFieldTag}
+          {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
+          (hsub : ($c).arrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          (($c).onFootprint big F W).Le $spec :=
+        ($c).widen_le $leTerm hsub hnd $ndId
+          (fun _ _ _ _ _ _ _ _ _ hp => by first | exact hp.1 | exact False.elim hp) hF
+      public theorem $ewId {Γ : Env} {f : Sym} (h : Γ.Has f $spec)
+          {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
+          (hsub : ($c).arrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          Γ.Has f (($c).onFootprint big F W) :=
+        h.of_le ($wId hsub hnd hF))
+  | `(m6_arr_contract_bundle0! $c:ident for $spec:term $[using $hle:term]?) => do
+    let n := c.getId
+    let xfId := Lean.mkIdentFrom c (n.appendAfter "_xfree")
+    let wId  := Lean.mkIdentFrom c (n.appendAfter "_widen")
+    let ewId := Lean.mkIdentFrom c (n.appendAfter "_env_widen")
+    let leTerm : Lean.TSyntax `term := hle.getD (Lean.mkIdentFrom c (n.appendAfter "_le"))
+    `(public theorem $xfId : ($c).toSpec.XFree := ($c).toSpec_xfree
+      public theorem $wId {big : List ArrayFieldTag}
+          {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
+          (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          (($c).onFootprint big F W).Le $spec :=
+        ($c).widen_le $leTerm (List.nil_subset _) hnd List.nodup_nil
+          (fun _ _ _ _ _ _ _ _ _ hp => by first | exact hp.1 | exact False.elim hp) hF
+      public theorem $ewId {Γ : Env} {f : Sym} (h : Γ.Has f $spec)
+          {big : List ArrayFieldTag} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+          {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
+          (hnd : big.Nodup) (hF : FrameCfgStable F) :
+          Γ.Has f (($c).onFootprint big F W) :=
+        h.of_le ($wId hnd hF))
 
 end LeanQbe.T.Examples.Kissat.Spec.Lib
 

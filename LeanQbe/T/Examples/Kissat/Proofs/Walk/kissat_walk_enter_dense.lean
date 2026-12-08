@@ -67,7 +67,7 @@ private theorem walk_enter_dense_ovf_flush {Γ : Env} {Q : Post []} {X : XPost}
     (h1_eq : h1 = (h.set_wlen wlen1).set_wusable wu1)
     (h1_arr : h1.values = h.values ∧ h1.lit_mark = h.lit_mark ∧ h1.level = h.level ∧
       h1.watch_vec = h.watch_vec ∧ h1.watch_stk = h.watch_stk ∧
-      h1.wsort = h.wsort ∧ h1.scratch_buf = h.scratch_buf)
+      h1.wsort = h.wsort ∧ h1.scratch_buf = h.scratch_buf ∧ h1.flags = h.flags)
     (h1_dm : h1.dense_mode = 0#64) (h1_cv : h1.cur_vars = h.cur_vars)
     (h1_al : h1.arena_len = h.arena_len) (h1_wl : h1.wlen = wlen1)
     (hmw1_w : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen1.toNat
@@ -112,7 +112,10 @@ private theorem walk_enter_dense_ovf_flush {Γ : Env} {Q : Post []} {X : XPost}
   have hspec_eq : collectFlushHdr h1 wlen2 wu2 nb2 =
       walkEnterDenseHdr h wlen2 wu2 nb2 h.oom := by subst h1_eq; cases h; rfl
   have hun2' : ∀ a, a ∉ walkEnterDenseArrs → vs2 a = vs a := fun a ha =>
-    (hun2 a (fun hwp => ha (watchPushArrs_sub_enterDense hwp))).trans (hunE a ha)
+    (hun2 a (fun hwp => ha (by
+      rcases List.mem_cons.mp hwp with rfl | hwp'
+      · decide
+      · exact watchPushArrs_sub_enterDense hwp'))).trans (hunE a ha)
   have hva2 : vs2.values = vs.values := by
     change vs2.get .values = vs.get .values
     rw [hun2 .values (by decide)]; exact hun1 .values (by decide)
@@ -163,8 +166,8 @@ private theorem walk_enter_dense_finish_push {Γ : Env} {Q : Post []} {X : XPost
     have h2_arr : h1w.values = h.values ∧ h1w.lit_mark = h.lit_mark ∧
         h1w.level = h.level ∧ h1w.watch_vec = h.watch_vec ∧
         h1w.watch_stk = h.watch_stk ∧ h1w.wsort = h.wsort ∧
-        h1w.scratch_buf = h.scratch_buf := by
-      cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        h1w.scratch_buf = h.scratch_buf ∧ h1w.flags = h.flags := by
+      cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     rw [← h2_eq]; exact enterDenseMem_fold h2_arr hmZ2w
   have hbd2 : WalkHdrBounds h2 :=
     { dense :=
@@ -311,8 +314,8 @@ public theorem kissat_walk_enter_dense_wp (Γ : Env)
           · ftactic =>
               have h1_arr : h1.values = h.values ∧ h1.lit_mark = h.lit_mark ∧ h1.level = h.level ∧
                   h1.watch_vec = h.watch_vec ∧ h1.watch_stk = h.watch_stk ∧
-                  h1.wsort = h.wsort ∧ h1.scratch_buf = h.scratch_buf := by
-                cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                  h1.wsort = h.wsort ∧ h1.scratch_buf = h.scratch_buf ∧ h1.flags = h.flags := by
+                cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
               have hm1u := enterDenseMem_unfold h1_arr hm1
               have hvals_len : vs1.values.length = 2 * h1.max_vars.toNat :=
                 hlen1 .values (by decide)

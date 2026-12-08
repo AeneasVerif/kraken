@@ -65,14 +65,14 @@ public theorem arm64EffectsReach_exists (eff : Effects) {P : MachineState → Pr
   | require_exec_access _ _ ih => exact ih () hall
 
 /-- Operational single-step transition relation dual to `Kraken.AArch64.step1`. -/
-@[expose] public def arm64StepRel [Layout] (e : Executable) (s st' : MachineState) : Prop :=
+@[expose] public def arm64StepRel (e : Executable) (s st' : MachineState) : Prop :=
   arm64EffectsReach st' (Executable.step e s .done)
 
-public theorem arm64StepRel_sound [Layout] {e : Executable} {s st' : MachineState}
+public theorem arm64StepRel_sound {e : Executable} {s st' : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) (hr : arm64StepRel e s st') : P st' :=
   arm64EffectsReach_sound (Executable.step e s .done) hstep hr
 
-public theorem arm64StepRel_exists [Layout] {e : Executable} {s : MachineState}
+public theorem arm64StepRel_exists {e : Executable} {s : MachineState}
     {P : MachineState → Prop} (hstep : step1 e s P) :
     ∃ st', arm64StepRel e s st' ∧ P st' :=
   arm64EffectsReach_exists (Executable.step e s .done) hstep
@@ -163,10 +163,10 @@ public theorem arm64_initMemAt_split_bound (sp0 : BitVec 64) (bs : List UInt8) (
   arch := .aarch64
   abi := arm64BenchAbi
   addrEq := rfl
-  stepRel := fun h => @arm64StepRel h.layout (@Host.exe h)
+  stepRel := fun h => arm64StepRel (@Host.exe h)
   stepRel_sound := fun {h _ _ _} hstep hr =>
-    @arm64StepRel_sound h.layout (@Host.exe h) _ _ _ hstep hr
-  stepRel_exists := fun {h _ _} hstep => @arm64StepRel_exists h.layout (@Host.exe h) _ _ hstep
+    arm64StepRel_sound hstep hr
+  stepRel_exists := fun {h _ _} hstep => arm64StepRel_exists hstep
   argsIn_0 := ⟨_, rfl, .nil⟩
   argsIn_4 h0 h1 h2 h3 :=
     ⟨_, rfl, .cons ⟨by decide, by dsimp only [get_reg]; exact h0⟩

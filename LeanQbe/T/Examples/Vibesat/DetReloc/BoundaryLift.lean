@@ -12,7 +12,6 @@ import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # 5-Region <-> 3-Region `MemRel` Lifting & `WasmMemInv` Stripping (`Vibesat.DetReloc.BoundaryLift`)
@@ -33,7 +32,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -90,34 +89,26 @@ def inDom012B (ρ : Placement) (p : BitVec 64) : Bool :=
   decide ((p - ρ.base 1).toNat < ρ.size 1) ||
   decide ((p - ρ.base 2).toNat < ρ.size 2)
 
-private theorem inRegion_iff_sub_toNat_lt {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ)
-    {r : RegionId} (hr : r < 5) (p : BitVec 64) :
-    inRegion ρ r p ↔ (p - ρ.base r).toNat < ρ.size r := by
-  have hfit := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hV.fits r hr)
-  constructor
-  · rintro ⟨off, hoff, rfl⟩
-    have hsub : (ρ.base r + BitVec.ofNat 64 off) - ρ.base r = BitVec.ofNat 64 off := by
-      bv_omega
-    rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    exact hoff
-  · intro hlt
-    refine ⟨(p - ρ.base r).toNat, hlt, ?_⟩
-    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
-
 theorem inDom012B_iff {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ) (p : BitVec 64) :
     inDom012B ρ p = true ↔ inDom kissatRelocCfg ρ p := by
   simp only [inDom012B, Bool.or_eq_true, decide_eq_true_eq, inDom]
   constructor
   · rintro ((h0 | h1) | h2)
-    · exact ⟨0, by decide, (inRegion_iff_sub_toNat_lt hV (by decide) p).mpr h0⟩
-    · exact ⟨1, by decide, (inRegion_iff_sub_toNat_lt hV (by decide) p).mpr h1⟩
-    · exact ⟨2, by decide, (inRegion_iff_sub_toNat_lt hV (by decide) p).mpr h2⟩
+    · exact ⟨0, by decide,
+        (inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mpr h0⟩
+    · exact ⟨1, by decide,
+        (inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mpr h1⟩
+    · exact ⟨2, by decide,
+        (inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mpr h2⟩
   · rintro ⟨r, hr, hin⟩
     have hr3 : r = 0 ∨ r = 1 ∨ r = 2 := by change r < 3 at hr; omega
     rcases hr3 with rfl | rfl | rfl
-    · exact .inl (.inl ((inRegion_iff_sub_toNat_lt hV (by decide) p).mp hin))
-    · exact .inl (.inr ((inRegion_iff_sub_toNat_lt hV (by decide) p).mp hin))
-    · exact .inr ((inRegion_iff_sub_toNat_lt hV (by decide) p).mp hin)
+    · exact .inl (.inl
+        ((inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mp hin))
+    · exact .inl (.inr
+        ((inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mp hin))
+    · exact .inr
+        ((inRegion_iff_sub_toNat_lt hV (vibesat_lt_numRegions (by decide)) p).mp hin)
 
 private theorem inDom012B_of_inRegion012 {ρ : Placement}
     (hV : ValidPlacement vibesatRelocCfg ρ) {r : RegionId} (hr : r < 3)
@@ -137,37 +128,8 @@ private theorem inDom012B_false_of_inRegion34 {ρ : Placement}
     have hr'3 : r' < 3 := hr'
     have hr'5 : r' < 5 := Nat.lt_trans hr'3 (by decide)
     have hne : r ≠ r' := fun heq => Nat.not_lt_of_ge hr3 (heq ▸ hr'3)
-    exact hV.disjoint r hr5 r' hr'5 hne _ ⟨off, hoff, rfl⟩ hin
-
-private theorem mem_filter_iff {m : Mem 64} {pred : BitVec 64 → Bool} {a : BitVec 64} :
-    a ∈ (m.filter fun k _ => pred k) ↔ a ∈ m ∧ pred a = true := by
-  simp only [Std.ExtHashMap.mem_iff_isSome_getElem?, Std.ExtHashMap.getElem?_filter,
-    Std.ExtHashMap.getKey_eq]
-  cases m[a]? with
-  | none => simp
-  | some v => cases pred a <;> simp
-
-private theorem get?_filter_eq {m : Mem 64} {pred : BitVec 64 → Bool} {a : BitVec 64} :
-    (m.filter fun k _ => pred k).get? a = if pred a then m.get? a else none := by
-  simp only [Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.getElem?_filter,
-    Std.ExtHashMap.getKey_eq]
-  cases m[a]? with
-  | none => simp
-  | some v => cases pred a <;> simp
-
-private theorem partition012_union {m : Mem 64} {pred : BitVec 64 → Bool} :
-    (m.filter fun k _ => pred k).union (m.filter fun k _ => !pred k) = m := by
-  apply Std.ExtHashMap.ext_getElem?; intro a
-  rw [union_eq, getElem?_union, ← Std.ExtHashMap.get?_eq_getElem?,
-    ← Std.ExtHashMap.get?_eq_getElem?, ← Std.ExtHashMap.get?_eq_getElem?,
-    get?_filter_eq, get?_filter_eq]
-  cases pred a <;> cases m[a]? <;> simp
-
-private theorem partition012_disjoint {m : Mem 64} {pred : BitVec 64 → Bool} :
-    (m.filter fun k _ => pred k).inter (m.filter fun k _ => !pred k) = ∅ := by
-  rw [eq_empty_iff_forall_not_mem]; intro a ha
-  rw [inter_eq, mem_inter_iff, mem_filter_iff, mem_filter_iff] at ha
-  simp [ha.1.2] at ha
+    exact hV.disjoint r (vibesat_lt_numRegions hr5) r' (vibesat_lt_numRegions hr'5)
+      hne _ ⟨off, hoff, rfl⟩ hin
 
 private theorem loadVal_of_filter_agree {m₁ m₂ : Mem 64} {a : BitVec 64} {v : BitVec 64}
     (hagree : ∀ k < 8, m₁.get? (a + BitVec.ofNat 64 k) = m₂.get? (a + BitVec.ofNat 64 k))
@@ -578,7 +540,7 @@ theorem memRel_vibesat_lift012 {ρ₁ ρ₂ : Placement} (hvp : ValidPair vibesa
   obtain ⟨rf1_0, rf2_0, hrf1_eq, hm2_0, hrel0⟩ := hstrip hm0 h1_0
   subst hrf1_eq
   have hrf1_full : (rq1.filter fun p _ => inDom012B ρ₁ p).union m1_34 = rq1 := by
-    rw [← hrq1_34]; exact partition012_union
+    rw [← hrq1_34]; exact mem_filter_partition_union
   rcases sep_iff.mp hm2_0 with ⟨mp2, rf2', hu2', hdj2', hmp2, hr_eq⟩
   subst hr_eq
   have hmp2_012 : ∀ a ∈ mp2, inDom012B ρ₂ a = true := fun a ha =>
@@ -590,7 +552,7 @@ theorem memRel_vibesat_lift012 {ρ₁ ρ₂ : Placement} (hvp : ValidPair vibesa
     have h2f := (mem_filter_iff.mp ha.2).2
     simp [h1t] at h2f
   have hm2_u : m₂ = mp2.union (rf2_0.union m2_34) := by
-    rw [← (partition012_union (m := m₂) (pred := inDom012B ρ₂))]
+    rw [← (mem_filter_partition_union (m := m₂) (pred := inDom012B ρ₂))]
     change m2_0.union m2_34 = _
     dsimp only [m2_0]
     rw [← hu2']
@@ -711,7 +673,8 @@ private theorem dom_m6Mem {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg 
       array64 ((ρ.base 1 + 2304#64) - 2304#64) ext) ⋆ ArrSet h as vs) mp) :
     ∀ a ∈ mp, inDom kissatRelocCfg ρ a := by
   intro a ha
-  have hsub : (ρ.base 1 + 2304#64) - 2304#64 = ρ.base 1 := by bv_omega
+  have hsub : (ρ.base 1 + 2304#64) - 2304#64 = ρ.base 1 :=
+    Det.BoundaryKit.bv64_add_sub_cancel (ρ.base 1) 2304#64
   rw [hsub] at hmp
   rcases sep_iff.mp hmp with ⟨mhe, mas, hu1, _, hmhe, hmas⟩
   rcases sep_iff.mp hmhe with ⟨mh, me, hu2, _, hmh, hme⟩
@@ -1016,10 +979,12 @@ theorem memRel_vibesat_wmMem_false_strip {ρ₁ ρ₂ : Placement}
       ∀ a ∈ mp, inDom kissatRelocCfg ρ a := by
     intro ρ hV mp hmp a ha
     have hsub : (ρ.base 1 + 2304#64) - BitVec.ofNat 64 m6ExtBytes = ρ.base 1 := by
-      dsimp [m6ExtBytes]; bv_omega
+      change (ρ.base 1 + 2304#64) - 2304#64 = ρ.base 1
+      exact Det.BoundaryKit.bv64_add_sub_cancel (ρ.base 1) 2304#64
     have hadd : (ρ.base 1 + 2304#64) + m6SwitchedOff =
         ρ.base 1 + BitVec.ofNat 64 2864 := by
-      dsimp [m6SwitchedOff]; bv_omega
+      change (ρ.base 1 + 2304#64) + 560#64 = ρ.base 1 + 2864#64
+      rw [BitVec.add_assoc]; rfl
     simp only [wmMem, Bool.false_eq_true, ↓reduceIte, hsub, hadd] at hmp
     rcases sep_iff.mp hmp with ⟨ma, mc, hu, _, hma, hmc⟩
     rw [← hu, union_eq, mem_union_iff] at ha
@@ -1345,7 +1310,9 @@ private theorem memRel_cell64_vibesat4 {ρ₁ ρ₂ : Placement}
       have hsk0 : vmCtxDesc.slotKind 0 = .ptr 3 true := rfl
       rw [hsk0] at hvr
       obtain ⟨_, _, moff, _, hmoff_le, hbase1, hbase2⟩ := hvr
-      have hmoff_bv : BitVec.ofNat 64 moff = 0#64 := by bv_omega
+      have hmoff_bv : BitVec.ofNat 64 moff = 0#64 := by
+        rw [← Det.BoundaryKit.bv64_add_sub_cancel_left (ρ₁.base 3) (BitVec.ofNat 64 moff),
+          ← hbase1, BitVec.sub_self]
       have hw2_eq : w₂ = ρ₂.base 3 := by rw [hbase2, hmoff_bv, BitVec.add_zero]
       have hbs2_info := loadBytes_eq_some_iff.mp hbs2
       have hbs2_eq : Int.toBytes 8 (ρ₂.base 3).toInt = bs2 := by

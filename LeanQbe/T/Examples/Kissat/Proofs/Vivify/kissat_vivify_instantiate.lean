@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -34,7 +35,7 @@ set_option framecalc.canonAddr true set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
 open Std.Sat Std.ExtHashMap open LeanQbe.T
-open LeanQbe.T.FC open scoped LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack open LeanQbe.T.Examples.Kissat.Spec.Clause
@@ -87,7 +88,35 @@ private theorem inst_kp_true_nslt {vals : List (BitVec 8)} {lvl : List (BitVec 3
     intro heqv; exact absurd (hcf.symm.trans (hvv.mpr heqv)) (by decide)
   unfold instKeepPred; simp [hne, hv_nff]
 
-/-! ## 4. Branch A & Branch B WP Sub-Proofs -/
+/-! ## 4. Extracted Sub-Expressions (`SubExpr` v2) & Branch A/B WP Sub-Proofs -/
+
+private c0_subexpr! instPropTailSub from kissat_vivify_instantiate_body at
+  [to_jnz 3, jnzF, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz 2, jnzF,
+   to_call "kissat_propagate_ignore"]
+private c0_subexpr! instPostAssignSub from kissat_vivify_instantiate_body at
+  [to_jnz 3, jnzF, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz 2, jnzF,
+   letSkip, loadSkip, letSkip, loadSkip, letSkip 3, loadSkip, letSkip, storeSkip,
+   letSkip 2, storeSkip, letSkip, storeSkip, callSkip]
+private c0_subexpr! instPostPropSub from instPropTailSub at [to_jnz 2, jnzF, to_load 2]
+private c0_subexpr_slice! instPostPropSlice from instPostPropSub at []
+  cut [k_bin at [to_jnz, jnzT], k_shr at [to_jnz, jnzF, to_call "kissat_unwatch_large"]]
+private c0_subexpr! instBranchBinSub from instPostPropSub at [to_jnz, jnzT]
+private c0_subexpr_slice! instBinLoopSub from instBranchBinSub at []
+  cut [K at [body 0, to_jnz, jnzF]]
+private c0_subexpr! instBinTailSub from instBranchBinSub at [body 0, to_jnz, jnzF]
+private c0_subexpr! instBinDecrGarbTailSub from instBinTailSub at [to_group]
+private c0_subexpr! instBranchShrinkSub from instPostPropSub at
+  [to_jnz, jnzF, to_call "kissat_unwatch_large"]
+private c0_subexpr_slice! instBranchShrinkSlice from instBranchShrinkSub at []
+  cut [k_flt at [to_group, body 0]]
+private c0_subexpr_slice! instFilterLoopSub from instBranchShrinkSub at [to_group, body 0]
+  cut [K at [body 0, to_jnz, jnzF]]
+private c0_subexpr! instShrinkCommitSub from instBranchShrinkSub at
+  [to_group, body 0, body 0, to_jnz, jnzF]
+private c0_subexpr! instShrinkTailSub from instShrinkCommitSub at
+  [to_group, body 0, body 0, to_group, body 0]
+private c0_subexpr! instPushTwoSub from instShrinkTailSub at
+  [to_call "kissat_vivify_best_watch_slice" 2, callSkip]
 
 private theorem inst_bin_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp ar_ptr val_ptr
       lvl_ptr : BitVec 64} {cref old_sz lit : BitVec 32} {h : FullHdr} {ar : List (BitVec 32)}
@@ -105,37 +134,7 @@ private theorem inst_bin_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp ar_
       old_sz.toNat = [] → b0 = 0xFFFFFFFF#32 ∧ b1 = 0xFFFFFFFF#32) → (∀ x, instKeptBv ar vals
       lvl lit cref.toNat old_sz.toNat = [x] → b0 = x ∧ b1 = 0xFFFFFFFF#32) → (∀ x y,
       instKeptBv ar vals lvl lit cref.toNat old_sz.toNat = [x, y] → b0 = x ∧ b1 = y) → wp Γ Q
-      X (K b0 b1 ki) m) : wp Γ Q X (Expr.group (sig := [[i32, i32, i32]]) (fun J =>
-      Blocks.cons (fun p => dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var
-      p.snd.snd.fst, Arg.var old_sz, ()) fun p1 => Expr.jnz (Arg.var p1.fst) (dfv (OpCode.zext
-      32 64) (Arg.var cref, ()) fun p2 => dfv (OpCode.add i64) (Arg.var p2.fst, Arg.imm 3, ())
-      fun p3 => dfv (OpCode.zext 32 64) (Arg.var p.snd.snd.fst, ()) fun p4 => dfv (OpCode.add
-      i64) (Arg.var p3.fst, Arg.var p4.fst, ()) fun p5 => dfv (OpCode.mul i64) (Arg.var
-      p5.fst, Arg.imm 4, ()) fun p6 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p6.fst,
-      ()) fun p7 => Expr.load i32 (Arg.var p7.fst) fun ld => Expr.group (sig := [[i32, i32]])
-      (fun _Js => Blocks.cons (fun ps => dfv (OpCode.add i32) (Arg.var p.snd.snd.fst, Arg.imm
-      1, ()) fun p8 => Expr.jump J.fst (Arg.var ps.fst, Arg.var ps.snd.fst, Arg.var p8.fst,
-      ())) Blocks.nil) fun Js => dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var ld,
-      Arg.var lit, ()) fun p8 => Expr.jnz (Arg.var p8.fst) (Expr.group (sig := [[]]) (fun _Jk
-      => Blocks.cons (fun _ => Expr.group (sig := [[i32, i32]]) (fun _Ju => Blocks.cons (fun
-      pu => Expr.jump Js.fst (Arg.var pu.fst, Arg.var pu.snd.fst, ())) Blocks.nil) fun Ju =>
-      dfv (OpCode.cmp .eq i32 .bool (by decide)) (Arg.var p.fst, Arg.imm 4294967295, ()) fun
-      p9 => Expr.jnz (Arg.var p9.fst) (Expr.jump Ju.fst (Arg.var ld, Arg.var p.snd.fst, ()))
-      (Expr.jump Ju.fst (Arg.var p.fst, Arg.var ld, ()))) Blocks.nil) fun Jk => dfv
-      (OpCode.zext 32 64) (Arg.var ld, ()) fun p9 => dfv (OpCode.add i64) (Arg.var val_ptr,
-      Arg.var p9.fst, ()) fun p10 => Expr.load i8 (Arg.var p10.fst) fun ldv => dfv
-      (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p11 => dfv (OpCode.sext 8 32) (Arg.var ldv, ())
-      fun p12 => dfv (OpCode.sext 8 32) (Arg.var p11.fst, ()) fun p13 => dfv (OpCode.cmp .slt
-      i32 .bool (by decide)) (Arg.var p12.fst, Arg.var p13.fst, ()) fun p14 => Expr.jnz
-      (Arg.var p14.fst) (dfv (OpCode.lshr i32) (Arg.var ld, Arg.imm 1, ()) fun p15 => dfv
-      (OpCode.zext 32 64) (Arg.var p15.fst, ()) fun p16 => dfv (OpCode.mul i64) (Arg.var
-      p16.fst, Arg.imm 4, ()) fun p17 => dfv (OpCode.add i64) (Arg.var lvl_ptr, Arg.var
-      p17.fst, ()) fun p18 => Expr.load i32 (Arg.var p18.fst) fun ldl => dfv (OpCode.cmp .eq
-      i32 .bool (by decide)) (Arg.var ldl, Arg.imm 0, ()) fun p19 => Expr.jnz (Arg.var
-      p19.fst) (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) (Expr.jump Jk.fst
-      ())) (Expr.jump Jk.fst ())) (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-      (K p.fst p.snd.fst p.snd.snd.fst)) Blocks.nil) fun J => Expr.jump J.fst (Arg.imm
-      4294967295, Arg.imm 4294967295, Arg.imm 0, ())) m := by
+      X (K b0 b1 ki) m) : wp Γ Q X (instBinLoopSub cref val_ptr lvl_ptr lit ar_ptr old_sz K) m := by
   have hx_ne : ∀ i ≤ old_sz.toNat, ∀ z ∈ instKeptBv ar vals lvl lit cref.toNat i,
       z ≠ 0xFFFFFFFF#32 := by
     intro i hi z hz
@@ -292,53 +291,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       ⋆ array64 (hp - 2304#64) e3 ⋆ ArrSet (h3c.set_arena_garbage (h3c.arena_garbage + (3#64 +
       BitVec.setWidth 64 old_sz))) vivFullArrs
       { vs3 with arena := vs3.arena.set cref.toNat (hdr0 ||| 524288#32) } ⋆ R) m) : wp Γ Q X
-      (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun _ => Expr.call
-      "kissat_backtrack" (as := [i64, i64]) (bs := []) (Arg.var hp, Arg.imm 0, ()) fun _ =>
-      Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.imm 1, ()))
-      Blocks.nil) fun Jret1 => dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var b0, Arg.imm
-      4294967295, ()) fun p => Expr.jnz (Arg.var p.fst) (dfv (OpCode.cmp .ne i32 .bool
-      (by decide)) (Arg.var b1, Arg.imm 4294967295, ()) fun p => Expr.jnz (Arg.var p.fst)
-      (Expr.call "kissat_new_binary_clause_impl" (as := [i64, i32, i32]) (bs := [i64])
-      (Arg.var hp, Arg.var b0, Arg.var b1, ()) fun pr => dfv (OpCode.cmp .eq i64 .bool
-      (by decide)) (Arg.var pr.fst, Arg.imm 20, ()) fun p => Expr.jnz (Arg.var p.fst)
-      (Expr.ret (Arg.imm 20, ())) (dfv (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var pr.fst,
-      Arg.imm 2, ()) fun p => Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 2, ())) (Expr.jump
-      Jret1.fst ()))) (Expr.jump Jret1.fst ())) (Expr.jump Jret1.fst ())) Blocks.nil) fun Jout
-      => dfv (OpCode.and i32) (Arg.var hdr0, Arg.imm 4194304, ()) fun p => dfv (OpCode.cmp .ne
-      i32 .bool (by decide)) (Arg.var p.fst, Arg.imm 0, ()) fun p => Expr.jnz (Arg.var p.fst)
-      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jout.fst (Arg.var
-      ki, ())) Blocks.nil) fun J => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p
-      => Expr.load i64 (Arg.var p.fst) fun ld => dfv (OpCode.cmp .ugt i64 .bool (by decide))
-      (Arg.var ld, Arg.imm 0, ()) fun p => Expr.jnz (Arg.var p.fst) (dfv (OpCode.add i64)
-      (Arg.var hp, Arg.imm 496, ()) fun p => Expr.load i64 (Arg.var p.fst) fun ld => dfv
-      (OpCode.sub i64) (Arg.var ld, Arg.imm 1, ()) fun p => dfv (OpCode.add i64) (Arg.var hp,
-      Arg.imm 496, ()) fun p1 => Expr.store (Arg.var p.fst) (Arg.var p1.fst) (Expr.jump J.fst
-      ())) (Expr.jump J.fst ())) (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => dfv
-      (OpCode.add i64) (Arg.var hp, Arg.imm 800, ()) fun p => Expr.load i64 (Arg.var p.fst)
-      fun ldf => Expr.group (sig := [[i32]]) (fun J => Blocks.cons (fun pk => dfv (OpCode.cmp
-      .ult i32 .bool (by decide)) (Arg.var pk.fst, Arg.var old_sz, ()) fun p1 => Expr.jnz
-      (Arg.var p1.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p2 => dfv (OpCode.add
-      i64) (Arg.var p2.fst, Arg.imm 3, ()) fun p3 => dfv (OpCode.zext 32 64) (Arg.var pk.fst,
-      ()) fun p4 => dfv (OpCode.add i64) (Arg.var p3.fst, Arg.var p4.fst, ()) fun p5 => dfv
-      (OpCode.mul i64) (Arg.var p5.fst, Arg.imm 4, ()) fun p6 => dfv (OpCode.add i64) (Arg.var
-      h3c.arena, Arg.var p6.fst, ()) fun p7 => Expr.load i32 (Arg.var p7.fst) fun ld => dfv
-      (OpCode.lshr i32) (Arg.var ld, Arg.imm 1, ()) fun p8 => dfv (OpCode.zext 32 64) (Arg.var
-      p8.fst, ()) fun p9 => dfv (OpCode.mul i64) (Arg.var p9.fst, Arg.imm 4, ()) fun p10 =>
-      dfv (OpCode.add i64) (Arg.var ldf, Arg.var p10.fst, ()) fun p11 => dfv (OpCode.lshr i32)
-      (Arg.var ld, Arg.imm 1, ()) fun p12 => dfv (OpCode.zext 32 64) (Arg.var p12.fst, ()) fun
-      p13 => dfv (OpCode.mul i64) (Arg.var p13.fst, Arg.imm 4, ()) fun p14 => dfv (OpCode.add
-      i64) (Arg.var ldf, Arg.var p14.fst, ()) fun p15 => Expr.load i32 (Arg.var p15.fst) fun
-      ldfl => dfv (OpCode.or i32) (Arg.var ldfl, Arg.imm 16, ()) fun p16 => Expr.store
-      (Arg.var p16.fst) (Arg.var p11.fst) (dfv (OpCode.add i32) (Arg.var pk.fst, Arg.imm 1,
-      ()) fun p17 => Expr.jump J.fst (Arg.var p17.fst, ()))) (Expr.jump Jout.fst (Arg.var
-      pk.fst, ()))) Blocks.nil) fun J => Expr.jump J.fst (Arg.imm 0, ())) Blocks.nil) fun J =>
-      dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p => Expr.load i64 (Arg.var
-      p.fst) fun ld => dfv (OpCode.cmp .ugt i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())
-      fun p => Expr.jnz (Arg.var p.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ())
-      fun p => Expr.load i64 (Arg.var p.fst) fun ld => dfv (OpCode.sub i64) (Arg.var ld,
-      Arg.imm 1, ()) fun p => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p1 =>
-      Expr.store (Arg.var p.fst) (Arg.var p1.fst) (Expr.jump J.fst ())) (Expr.jump J.fst ())))
-      m := by
+      (instBinDecrGarbTailSub hp cref h3c.arena hdr0 old_sz b0 b1 ki) m := by
   let ag' := h3c.arena_garbage + (3#64 + BitVec.setWidth 64 old_sz)
   let hag := h3c.set_arena_garbage ag'
   let ar_g := vs3.arena.set cref.toNat (hdr0 ||| 524288#32)
@@ -354,7 +307,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
           { vs_g with flags := fl' } ⋆ R) mg)
     ?_ ?_
   · intro _ (_, ()) mg ⟨fl', ni', nr', hfl', hmg⟩
-    rw [Blocks.get_here]; dsimp only [dfv]
+    rw [Blocks.get_here]
     let h_g := (hag.set_num_irred ni').set_num_redundant nr'
     let vs_f := { vs_g with flags := fl' }
     have hb_g : DenseHdrBounds h_g :=
@@ -524,48 +477,7 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
       (Eq (h.At hp) ⋆ array (t := i32) ar_ptr arC ⋆ array (t := i8) val_ptr vals ⋆
         array (t := i32) lvl_ptr lvl ⋆ R) m' →
       wp Γ Q X (K new_sz ki) m') :
-    wp Γ Q X (Expr.group (sig := [[i32, i32]]) (fun J => Blocks.cons (fun p =>
-      dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var p.snd.fst, Arg.var old_sz, ())
-        fun p1 => Expr.jnz (Arg.var p1.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p2 =>
-         dfv (OpCode.add i64) (Arg.var p2.fst, Arg.imm 3, ()) fun p3 =>
-         dfv (OpCode.zext 32 64) (Arg.var p.snd.fst, ()) fun p4 =>
-         dfv (OpCode.add i64) (Arg.var p3.fst, Arg.var p4.fst, ()) fun p5 =>
-         dfv (OpCode.mul i64) (Arg.var p5.fst, Arg.imm 4, ()) fun p6 =>
-         dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p6.fst, ()) fun p7 =>
-         Expr.load i32 (Arg.var p7.fst) fun ld =>
-         Expr.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun ps =>
-           dfv (OpCode.add i32) (Arg.var p.snd.fst, Arg.imm 1, ()) fun p8 =>
-           Expr.jump J.fst (Arg.var ps.fst, Arg.var p8.fst, ())) Blocks.nil) fun Js =>
-         dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var ld, Arg.var lit, ()) fun p8 =>
-         Expr.jnz (Arg.var p8.fst) (Expr.group (sig := [[]]) (fun _Jk => Blocks.cons (fun _ =>
-              dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p9 =>
-              dfv (OpCode.add i64) (Arg.var p9.fst, Arg.imm 3, ()) fun p10 =>
-              dfv (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p11 =>
-              dfv (OpCode.add i64) (Arg.var p10.fst, Arg.var p11.fst, ()) fun p12 =>
-              dfv (OpCode.mul i64) (Arg.var p12.fst, Arg.imm 4, ()) fun p13 =>
-              dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p13.fst, ()) fun p14 =>
-              Expr.store (Arg.var ld) (Arg.var p14.fst)
-                (dfv (OpCode.add i32) (Arg.var p.fst, Arg.imm 1, ()) fun p15 =>
-                 Expr.jump Js.fst (Arg.var p15.fst, ()))) Blocks.nil) fun Jk =>
-            dfv (OpCode.zext 32 64) (Arg.var ld, ()) fun p9 =>
-            dfv (OpCode.add i64) (Arg.var val_ptr, Arg.var p9.fst, ()) fun p10 =>
-            Expr.load i8 (Arg.var p10.fst) fun ldv =>
-            dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p11 =>
-            dfv (OpCode.sext 8 32) (Arg.var ldv, ()) fun p12 =>
-            dfv (OpCode.sext 8 32) (Arg.var p11.fst, ()) fun p13 =>
-            dfv (OpCode.cmp .slt i32 .bool (by decide)) (Arg.var p12.fst, Arg.var p13.fst, ())
-              fun p14 => Expr.jnz (Arg.var p14.fst)
-              (dfv (OpCode.lshr i32) (Arg.var ld, Arg.imm 1, ()) fun p15 =>
-               dfv (OpCode.zext 32 64) (Arg.var p15.fst, ()) fun p16 =>
-               dfv (OpCode.mul i64) (Arg.var p16.fst, Arg.imm 4, ()) fun p17 =>
-               dfv (OpCode.add i64) (Arg.var lvl_ptr, Arg.var p17.fst, ()) fun p18 =>
-               Expr.load i32 (Arg.var p18.fst) fun ldl =>
-               dfv (OpCode.cmp .eq i32 .bool (by decide)) (Arg.var ldl, Arg.imm 0, ()) fun p19 =>
-               Expr.jnz (Arg.var p19.fst)
-                 (Expr.jump Js.fst (Arg.var p.fst, ())) (Expr.jump Jk.fst ()))
-              (Expr.jump Jk.fst ())) (Expr.jump Js.fst (Arg.var p.fst, ())))
-        (K p.fst p.snd.fst)) Blocks.nil)
-      fun J => Expr.jump J.fst (Arg.imm 0, Arg.imm 0, ())) m := by
+    wp Γ Q X (instFilterLoopSub cref val_ptr lvl_ptr lit ar_ptr old_sz K) m := by
   refine wp_loop_inv (ts := [i32, i32])
     (fun (nsz, ki, ()) mo => ∃ arC : List (BitVec 32), ki.toNat ≤ old_sz.toNat ∧
       nsz.toNat ≤ ki.toNat ∧ nsz.toNat = (instKeptBv ar vals lvl lit cref.toNat ki.toNat).length ∧
@@ -709,29 +621,7 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
       vs7.watch_stk (watchOff vs7.watch_vec l) (watchSize vs7.watch_vec l), pr.2 ≠ cref) (hmw7
       : ModeWatchesInv F_cur h5.cur_vars.toNat h5.arena_len.toNat h5.wlen.toNat h5.dense_mode
       vs7.arena vs7.watch_vec vs7.watch_stk) (hm7 : (Eq (h5.At hp) ⋆ array64 (hp - 2304#64) e3
-      ⋆ ArrSet h5 vivFullArrs vs7 ⋆ R) m7) : wp Γ Q X (dfv (OpCode.zext 32 64) (Arg.var cref,
-      ()) fun p => dfv (OpCode.add i64) (Arg.var p.fst, Arg.imm 3, ()) fun p => dfv
-      (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p => dfv (OpCode.add i64) (Arg.var
-      h5.arena, Arg.var p.fst, ()) fun p => Expr.load i32 (Arg.var p.fst) fun l0 => dfv
-      (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.add i64) (Arg.var p.fst,
-      Arg.imm 4, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p => dfv
-      (OpCode.add i64) (Arg.var h5.arena, Arg.var p.fst, ()) fun p => Expr.load i32 (Arg.var
-      p.fst) fun l1 => Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => dfv
-      (OpCode.add i64) (Arg.var hp, Arg.imm 760, ()) fun p => Expr.store (Arg.imm (t := i64)
-      1) (Arg.var p.fst) (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret
-      (Arg.imm 2, ())) Blocks.nil) fun J2 => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160,
-      ()) fun p => Expr.load i64 (Arg.var p.fst) fun ld => dfv (OpCode.cmp .ne i64 .bool
-      (by decide)) (Arg.var ld, Arg.imm 0, ()) fun p => Expr.jnz (Arg.var p.fst) (Expr.call
-      "kissat_backtrack" (as := [i64, i64]) (bs := []) (Arg.var hp, Arg.imm 0, ()) fun _ =>
-      Expr.jump J2.fst ()) (Expr.jump J2.fst ()))) Blocks.nil) fun Joom => dfv (OpCode.and
-      i32) (Arg.var l1, Arg.imm 2147483647, ()) fun p => Expr.call "kissat_push_watch"
-      (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) (Arg.var hp, Arg.var l0, Arg.var
-      p.fst, Arg.var cref, Arg.imm 2, ()) fun ok1 => Expr.jnz (Arg.var ok1.fst) (dfv
-      (OpCode.and i32) (Arg.var l0, Arg.imm 2147483647, ()) fun p => Expr.call
-      "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) (Arg.var hp,
-      Arg.var l1, Arg.var p.fst, Arg.var cref, Arg.imm 2, ()) fun ok2 => Expr.jnz (Arg.var
-      ok2.fst) (Expr.ret (Arg.imm 1, ())) (Expr.jump Joom.fst ())) (Expr.jump Joom.fst ())) m7
-      := by
+      ⋆ ArrSet h5 vivFullArrs vs7 ⋆ R) m7) : wp Γ Q X (instPushTwoSub hp cref h5.arena) m7 := by
   have hwf7 := ha7.refs_wf cref.toNat href7
   have hal7_len : vs7.arena.length = h5.arena_cap.toNat := hlen7 .arena (by decide)
   have hal7 : h5.arena_len.toNat ≤ vs7.arena.length := hal7_len ▸ hb5.arena_len_le
@@ -890,42 +780,9 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl⟩
                     exact ⟨h8, vs8, r8, hcl5_le, hm8'⟩)
 
-private abbrev instShrinkTailExpr (hp ar_ptr : BitVec 64) (cref sz : BitVec 32) : Expr Val Cont
-    [i64] :=
-  dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p => Expr.load i64 (Arg.var p.fst) fun ld
-  => dfv (OpCode.sub i64) (Arg.var ld, Arg.imm 2, ()) fun p => Expr.call "kissat_backtrack"
-  (as := [i64, i64]) (bs := []) (Arg.var hp, Arg.var p.fst, ()) fun _ => Expr.call
-  "kissat_vivify_unreason" (as := [i64, i32]) (bs := []) (Arg.var hp, Arg.var cref, ()) fun _ =>
-  dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm
-  4, ()) fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p => dfv
-  (OpCode.mul i64) (Arg.imm 3, Arg.imm 4, ()) fun p1 => dfv (OpCode.add i64) (Arg.var p.fst,
-  Arg.var p1.fst, ()) fun p => Expr.call "kissat_vivify_best_watch_slice"
-  (as := [i64, i64, i32, i32]) (bs := []) (Arg.var hp, Arg.var p.fst, Arg.imm 0, Arg.var sz, ())
-  fun _ => dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.mul i64) (Arg.var
-  p.fst, Arg.imm 4, ()) fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p =>
-  dfv (OpCode.mul i64) (Arg.imm 3, Arg.imm 4, ()) fun p1 => dfv (OpCode.add i64) (Arg.var p.fst,
-  Arg.var p1.fst, ()) fun p => Expr.call "kissat_vivify_best_watch_slice"
-  (as := [i64, i64, i32, i32]) (bs := []) (Arg.var hp, Arg.var p.fst, Arg.imm 1, Arg.var sz, ())
-  fun _ => dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.add i64) (Arg.var
-  p.fst, Arg.imm 3, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p => dfv
-  (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p => Expr.load i32 (Arg.var p.fst) fun
-  l0 => dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.add i64) (Arg.var p.fst,
-  Arg.imm 4, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p => dfv
-  (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p => Expr.load i32 (Arg.var p.fst) fun
-  l1 => Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => dfv (OpCode.add i64) (Arg.var hp,
-  Arg.imm 760, ()) fun p => Expr.store (Arg.imm (t := i64) 1) (Arg.var p.fst) (Expr.group
-  (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.imm 2, ())) Blocks.nil) fun J2 =>
-  dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p => Expr.load i64 (Arg.var p.fst) fun ld
-  => dfv (OpCode.cmp .ne i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ()) fun p => Expr.jnz
-  (Arg.var p.fst) (Expr.call "kissat_backtrack" (as := [i64, i64]) (bs := []) (Arg.var hp, Arg.imm
-  0, ()) fun _ => Expr.jump J2.fst ()) (Expr.jump J2.fst ()))) Blocks.nil) fun Joom => dfv
-  (OpCode.and i32) (Arg.var l1, Arg.imm 2147483647, ()) fun p => Expr.call "kissat_push_watch"
-  (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) (Arg.var hp, Arg.var l0, Arg.var p.fst,
-  Arg.var cref, Arg.imm 2, ()) fun ok1 => Expr.jnz (Arg.var ok1.fst) (dfv (OpCode.and i32)
-  (Arg.var l0, Arg.imm 2147483647, ()) fun p => Expr.call "kissat_push_watch"
-  (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) (Arg.var hp, Arg.var l1, Arg.var p.fst,
-  Arg.var cref, Arg.imm 2, ()) fun ok2 => Expr.jnz (Arg.var ok2.fst) (Expr.ret (Arg.imm 1, ()))
-  (Expr.jump Joom.fst ())) (Expr.jump Joom.fst ())
+private noncomputable abbrev instShrinkTailExpr (hp ar_ptr : BitVec 64) (cref sz : BitVec 32) :
+    Expr Val Cont [i64] :=
+  instShrinkTailSub hp cref ar_ptr sz
 
 private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat} {F_cur
     : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) (hUnreason :
@@ -1151,90 +1008,14 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
 
 /-! ## 5. Top-Level Proof `kissat_vivify_instantiate_wp` -/
 
-private abbrev instBinTailExpr (hp ar_ptr : BitVec 64) (cref old_sz hdr0 b0 b1 ki : BitVec 32) :
-    Expr Val Cont [i64] :=
-  dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p_c64 => dfv (OpCode.mul i64) (Arg.var p_c64.fst,
-  Arg.imm 4, ()) fun p_cm => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p_cm.fst, ()) fun p_ca
-  => dfv (OpCode.or i32) (Arg.var hdr0, Arg.imm 524288, ()) fun p_gh => Expr.store (Arg.var
-  p_gh.fst) (Arg.var p_ca.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 472, ()) fun p_ag =>
-  Expr.load i64 (Arg.var p_ag.fst) fun ag0 => dfv (OpCode.add i64) (Arg.var ag0, Arg.imm 3, ())
-  fun p_sz3 => dfv (OpCode.zext 32 64) (Arg.var old_sz, ()) fun p_osz => dfv (OpCode.add i64)
-  (Arg.var p_sz3.fst, Arg.var p_osz.fst, ()) fun p_ag1 => dfv (OpCode.add i64) (Arg.var hp,
-  Arg.imm 472, ()) fun p_ag2 => Expr.store (Arg.var p_ag1.fst) (Arg.var p_ag2.fst) (Expr.group
-  (sig := [[i32]]) (fun _ => Blocks.cons (fun _ => Expr.call "kissat_backtrack" (as := [i64, i64])
-  (bs := []) (Arg.var hp, Arg.imm 0, ()) fun _ => Expr.group (sig := [[]]) (fun _ => Blocks.cons
-  (fun _ => Expr.ret (Arg.imm 1, ())) Blocks.nil) fun Jret1 => dfv (OpCode.cmp .ne i32 .bool
-  (by decide)) (Arg.var b0, Arg.imm 4294967295, ()) fun p_n0 => Expr.jnz (Arg.var p_n0.fst) (dfv
-  (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var b1, Arg.imm 4294967295, ()) fun p_n1 => Expr.jnz
-  (Arg.var p_n1.fst) (Expr.call "kissat_new_binary_clause_impl" (as := [i64, i32, i32])
-  (bs := [i64]) (Arg.var hp, Arg.var b0, Arg.var b1, ()) fun pr => dfv (OpCode.cmp .eq i64 .bool
-  (by decide)) (Arg.var pr.fst, Arg.imm 20, ()) fun p20 => Expr.jnz (Arg.var p20.fst) (Expr.ret
-  (Arg.imm 20, ())) (dfv (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var pr.fst, Arg.imm 2, ())
-  fun p2 => Expr.jnz (Arg.var p2.fst) (Expr.ret (Arg.imm 2, ())) (Expr.jump Jret1.fst ())))
-  (Expr.jump Jret1.fst ())) (Expr.jump Jret1.fst ())) Blocks.nil) fun Jout => dfv (OpCode.and i32)
-  (Arg.var hdr0, Arg.imm 4194304, ()) fun prd => dfv (OpCode.cmp .ne i32 .bool (by decide))
-  (Arg.var prd.fst, Arg.imm 0, ()) fun prd0 => Expr.jnz (Arg.var prd0.fst) (Expr.group
-  (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jout.fst (Arg.var ki, ())) Blocks.nil)
-  fun J => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p1 => Expr.load i64 (Arg.var
-  p1.fst) fun ld => dfv (OpCode.cmp .ugt i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ()) fun p2
-  => Expr.jnz (Arg.var p2.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p3 =>
-  Expr.load i64 (Arg.var p3.fst) fun ld1 => dfv (OpCode.sub i64) (Arg.var ld1, Arg.imm 1, ()) fun
-  p4 => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 496, ()) fun p5 => Expr.store (Arg.var p4.fst)
-  (Arg.var p5.fst) (Expr.jump J.fst ())) (Expr.jump J.fst ())) (Expr.group (sig := [[]]) (fun _ =>
-  Blocks.cons (fun _ => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 800, ()) fun pf => Expr.load i64
-  (Arg.var pf.fst) fun ldf => Expr.group (sig := [[i32]]) (fun Jf => Blocks.cons (fun pk => dfv
-  (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var pk.fst, Arg.var old_sz, ()) fun pf1 => Expr.jnz
-  (Arg.var pf1.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun pf2 => dfv (OpCode.add i64)
-  (Arg.var pf2.fst, Arg.imm 3, ()) fun pf3 => dfv (OpCode.zext 32 64) (Arg.var pk.fst, ()) fun pf4
-  => dfv (OpCode.add i64) (Arg.var pf3.fst, Arg.var pf4.fst, ()) fun pf5 => dfv (OpCode.mul i64)
-  (Arg.var pf5.fst, Arg.imm 4, ()) fun pf6 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var
-  pf6.fst, ()) fun pf7 => Expr.load i32 (Arg.var pf7.fst) fun ldl => dfv (OpCode.lshr i32)
-  (Arg.var ldl, Arg.imm 1, ()) fun pf8 => dfv (OpCode.zext 32 64) (Arg.var pf8.fst, ()) fun pf9 =>
-  dfv (OpCode.mul i64) (Arg.var pf9.fst, Arg.imm 4, ()) fun pf10 => dfv (OpCode.add i64) (Arg.var
-  ldf, Arg.var pf10.fst, ()) fun pf11 => dfv (OpCode.lshr i32) (Arg.var ldl, Arg.imm 1, ()) fun
-  pf12 => dfv (OpCode.zext 32 64) (Arg.var pf12.fst, ()) fun pf13 => dfv (OpCode.mul i64) (Arg.var
-  pf13.fst, Arg.imm 4, ()) fun pf14 => dfv (OpCode.add i64) (Arg.var ldf, Arg.var pf14.fst, ())
-  fun pf15 => Expr.load i32 (Arg.var pf15.fst) fun ldfl => dfv (OpCode.or i32) (Arg.var ldfl,
-  Arg.imm 16, ()) fun pf16 => Expr.store (Arg.var pf16.fst) (Arg.var pf11.fst) (dfv (OpCode.add
-  i32) (Arg.var pk.fst, Arg.imm 1, ()) fun pf17 => Expr.jump Jf.fst (Arg.var pf17.fst, ())))
-  (Expr.jump Jout.fst (Arg.var pk.fst, ()))) Blocks.nil) fun Jf => Expr.jump Jf.fst (Arg.imm 0,
-  ())) Blocks.nil) fun J => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p1 => Expr.load
-  i64 (Arg.var p1.fst) fun ld => dfv (OpCode.cmp .ugt i64 .bool (by decide)) (Arg.var ld, Arg.imm
-  0, ()) fun p2 => Expr.jnz (Arg.var p2.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ())
-  fun p3 => Expr.load i64 (Arg.var p3.fst) fun ld1 => dfv (OpCode.sub i64) (Arg.var ld1, Arg.imm
-  1, ()) fun p4 => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p5 => Expr.store
-  (Arg.var p4.fst) (Arg.var p5.fst) (Expr.jump J.fst ())) (Expr.jump J.fst ()))))
+private noncomputable abbrev instBinTailExpr (hp ar_ptr : BitVec 64)
+    (cref old_sz hdr0 b0 b1 ki : BitVec 32) : Expr Val Cont [i64] :=
+  instBinTailSub hp cref ar_ptr hdr0 old_sz b0 b1 ki
 
-private abbrev instBranchBinExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64) (cref lit old_sz hdr0 :
-    BitVec 32) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32, i32]]) (fun J => Blocks.cons (fun p => dfv (OpCode.cmp .ult i32
-  .bool (by decide)) (Arg.var p.snd.snd.fst, Arg.var old_sz, ()) fun p1 => Expr.jnz (Arg.var
-  p1.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p2 => dfv (OpCode.add i64) (Arg.var
-  p2.fst, Arg.imm 3, ()) fun p3 => dfv (OpCode.zext 32 64) (Arg.var p.snd.snd.fst, ()) fun p4 =>
-  dfv (OpCode.add i64) (Arg.var p3.fst, Arg.var p4.fst, ()) fun p5 => dfv (OpCode.mul i64)
-  (Arg.var p5.fst, Arg.imm 4, ()) fun p6 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p6.fst,
-  ()) fun p7 => Expr.load i32 (Arg.var p7.fst) fun ld => Expr.group (sig := [[i32, i32]]) (fun _Js
-  => Blocks.cons (fun ps => dfv (OpCode.add i32) (Arg.var p.snd.snd.fst, Arg.imm 1, ()) fun p8 =>
-  Expr.jump J.fst (Arg.var ps.fst, Arg.var ps.snd.fst, Arg.var p8.fst, ())) Blocks.nil) fun Js =>
-  dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var ld, Arg.var lit, ()) fun p8 => Expr.jnz
-  (Arg.var p8.fst) (Expr.group (sig := [[]]) (fun _Jk => Blocks.cons (fun _ => Expr.group
-  (sig := [[i32, i32]]) (fun _Ju => Blocks.cons (fun pu => Expr.jump Js.fst (Arg.var pu.fst,
-  Arg.var pu.snd.fst, ())) Blocks.nil) fun Ju => dfv (OpCode.cmp .eq i32 .bool (by decide))
-  (Arg.var p.fst, Arg.imm 4294967295, ()) fun p9 => Expr.jnz (Arg.var p9.fst) (Expr.jump Ju.fst
-  (Arg.var ld, Arg.var p.snd.fst, ())) (Expr.jump Ju.fst (Arg.var p.fst, Arg.var ld, ())))
-  Blocks.nil) fun Jk => dfv (OpCode.zext 32 64) (Arg.var ld, ()) fun p9 => dfv (OpCode.add i64)
-  (Arg.var vals_ptr, Arg.var p9.fst, ()) fun p10 => Expr.load i8 (Arg.var p10.fst) fun ldv => dfv
-  (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p11 => dfv (OpCode.sext 8 32) (Arg.var ldv, ()) fun p12
-  => dfv (OpCode.sext 8 32) (Arg.var p11.fst, ()) fun p13 => dfv (OpCode.cmp .slt i32 .bool
-  (by decide)) (Arg.var p12.fst, Arg.var p13.fst, ()) fun p14 => Expr.jnz (Arg.var p14.fst) (dfv
-  (OpCode.lshr i32) (Arg.var ld, Arg.imm 1, ()) fun p15 => dfv (OpCode.zext 32 64) (Arg.var
-  p15.fst, ()) fun p16 => dfv (OpCode.mul i64) (Arg.var p16.fst, Arg.imm 4, ()) fun p17 => dfv
-  (OpCode.add i64) (Arg.var lvl_ptr, Arg.var p17.fst, ()) fun p18 => Expr.load i32 (Arg.var
-  p18.fst) fun ldl => dfv (OpCode.cmp .eq i32 .bool (by decide)) (Arg.var ldl, Arg.imm 0, ()) fun
-  p19 => Expr.jnz (Arg.var p19.fst) (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ()))
-  (Expr.jump Jk.fst ())) (Expr.jump Jk.fst ())) (Expr.jump Js.fst (Arg.var p.fst, Arg.var
-  p.snd.fst, ()))) (instBinTailExpr hp ar_ptr cref old_sz hdr0 p.fst p.snd.fst p.snd.snd.fst))
-  Blocks.nil) fun J => Expr.jump J.fst (Arg.imm 4294967295, Arg.imm 4294967295, Arg.imm 0, ())
+private noncomputable abbrev instBranchBinExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
+    (cref lit old_sz hdr0 : BitVec 32) : Expr Val Cont [i64] :=
+  instBinLoopSub cref vals_ptr lvl_ptr lit ar_ptr old_sz (instBinTailExpr hp ar_ptr cref old_sz
+    hdr0)
 
 private theorem inst_branch_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
       {F_cur : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) (hBin
@@ -1552,16 +1333,7 @@ private theorem inst_shrink_unwatch_elim_wp {Γ : Env} {Q : Post [i64]} {X : XPo
       fl0'.length = vs3.flags.length →
       (Eq (h_uw.At hp) ⋆ array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw vivFullArrs vs_uw' ⋆ R) m4' →
       wp Γ Q X K m4') :
-    wp Γ Q X (Expr.call "kissat_unwatch_large" (as := [i64, i32, i32]) (bs := [])
-         (Arg.var hp, Arg.var l0, Arg.var cref, ()) fun _ =>
-       dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p =>
-       dfv (OpCode.add i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
-       dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
-       dfv (OpCode.add i64) (Arg.var h3.arena, Arg.var p.fst, ()) fun p =>
-       Expr.load i32 (Arg.var p.fst) fun ld =>
-       Expr.call "kissat_unwatch_large" (as := [i64, i32, i32]) (bs := [])
-         (Arg.var hp, Arg.var ld, Arg.var cref, ()) fun _ =>
-       vivCommitElimCIfExpr hp h3.arena cref hdr0 old_sz K) m3 := by
+    wp Γ Q X (instBranchShrinkSlice hp cref h3.arena hdr0 old_sz l0 K) m3 := by
   let h3c := h3.set_viv_cnt (h3.viv_cnt + 1#64)
   have hb3c := r3c.bounds
   have hm_pre := inst_fold_ar hm_ar3
@@ -1662,89 +1434,15 @@ private theorem inst_shrink_unwatch_elim_wp {Γ : Env} {Q : Post [i64]} {X : XPo
           hcfg_full_uw (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)
           (by framecalc using hm4'))
 
-private abbrev instShrinkCommitExpr (hp ar_ptr : BitVec 64) (cref hdr0 old_sz new_sz ki : BitVec
-    32) : Expr Val Cont [i64] :=
-  dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun pa1 => dfv (OpCode.add i64) (Arg.var pa1.fst,
-  Arg.imm 2, ()) fun pa2 => dfv (OpCode.mul i64) (Arg.var pa2.fst, Arg.imm 4, ()) fun pa3 => dfv
-  (OpCode.add i64) (Arg.var ar_ptr, Arg.var pa3.fst, ()) fun pa4 => Expr.store (Arg.var (t := i32)
-  new_sz) (Arg.var pa4.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun pb1 => dfv (OpCode.add
-  i64) (Arg.var pb1.fst, Arg.imm 1, ()) fun pb2 => dfv (OpCode.mul i64) (Arg.var pb2.fst, Arg.imm
-  4, ()) fun pb3 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var pb3.fst, ()) fun pb4 =>
-  Expr.store (Arg.imm (t := i32) 2) (Arg.var pb4.fst) (Expr.group (sig := [[i32]]) (fun Jg =>
-  Blocks.cons (fun pg => Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun ps => dfv
-  (OpCode.zext 32 64) (Arg.var cref, ()) fun ph1 => dfv (OpCode.mul i64) (Arg.var ph1.fst, Arg.imm
-  4, ()) fun ph2 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var ph2.fst, ()) fun ph3 =>
-  Expr.store (Arg.var ps.fst) (Arg.var ph3.fst) (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons
-  (fun _ => instShrinkTailExpr hp ar_ptr cref new_sz) Blocks.nil) fun Jout => dfv (OpCode.and i32)
-  (Arg.var ps.fst, Arg.imm 4194304, ()) fun pm => dfv (OpCode.cmp .eq i32 .bool (by decide))
-  (Arg.var pm.fst, Arg.imm 0, ()) fun pm0 => Expr.jnz (Arg.var pm0.fst) (Expr.group
-  (sig := [[i32]]) (fun J => Blocks.cons (fun pk => dfv (OpCode.cmp .ult i32 .bool (by decide))
-  (Arg.var pk.fst, Arg.var new_sz, ()) fun p1 => Expr.jnz (Arg.var p1.fst) (dfv (OpCode.zext 32
-  64) (Arg.var cref, ()) fun p2 => dfv (OpCode.add i64) (Arg.var p2.fst, Arg.imm 3, ()) fun p3 =>
-  dfv (OpCode.zext 32 64) (Arg.var pk.fst, ()) fun p4 => dfv (OpCode.add i64) (Arg.var p3.fst,
-  Arg.var p4.fst, ()) fun p5 => dfv (OpCode.mul i64) (Arg.var p5.fst, Arg.imm 4, ()) fun p6 => dfv
-  (OpCode.add i64) (Arg.var ar_ptr, Arg.var p6.fst, ()) fun p7 => Expr.load i32 (Arg.var p7.fst)
-  fun ld => Expr.call "kissat_mark_added_literal" (as := [i64, i32]) (bs := []) (Arg.var hp,
-  Arg.var ld, ()) fun _ => dfv (OpCode.add i32) (Arg.var pk.fst, Arg.imm 1, ()) fun p8 =>
-  Expr.jump J.fst (Arg.var p8.fst, ())) (Expr.jump Jout.fst (Arg.var pk.fst, ()))) Blocks.nil) fun
-  J => Expr.jump J.fst (Arg.imm 0, ())) (Expr.jump Jout.fst (Arg.var ki, ())))) Blocks.nil) fun Js
-  => dfv (OpCode.and i32) (Arg.var pg.fst, Arg.imm 8388608, ()) fun ps1 => dfv (OpCode.cmp .eq i32
-  .bool (by decide)) (Arg.var ps1.fst, Arg.imm 0, ()) fun ps2 => Expr.jnz (Arg.var ps2.fst) (dfv
-  (OpCode.zext 32 64) (Arg.var cref, ()) fun p1 => dfv (OpCode.add i64) (Arg.var p1.fst, Arg.imm
-  3, ()) fun p2 => dfv (OpCode.zext 32 64) (Arg.var old_sz, ()) fun p3 => dfv (OpCode.add i64)
-  (Arg.var p2.fst, Arg.var p3.fst, ()) fun p4 => dfv (OpCode.sub i64) (Arg.var p4.fst, Arg.imm 1,
-  ()) fun p5 => dfv (OpCode.mul i64) (Arg.var p5.fst, Arg.imm 4, ()) fun p6 => dfv (OpCode.add
-  i64) (Arg.var ar_ptr, Arg.var p6.fst, ()) fun p7 => Expr.store (Arg.imm (t := i32) 4294967295)
-  (Arg.var p7.fst) (dfv (OpCode.or i32) (Arg.var pg.fst, Arg.imm 8388608, ()) fun p8 => Expr.jump
-  Js.fst (Arg.var p8.fst, ()))) (Expr.jump Js.fst (Arg.var pg.fst, ()))) Blocks.nil) fun Jg => dfv
-  (OpCode.and i32) (Arg.var hdr0, Arg.imm 4194304, ()) fun pq1 => dfv (OpCode.cmp .ne i32 .bool
-  (by decide)) (Arg.var pq1.fst, Arg.imm 0, ()) fun pq2 => Expr.jnz (Arg.var pq2.fst) (dfv
-  (OpCode.and i32) (Arg.var hdr0, Arg.imm 524287, ()) fun pq3 => Expr.group (sig := [[i32]]) (fun
-  Ji => Blocks.cons (fun pi => Expr.jump Jg.fst (Arg.var pi.fst, ())) Blocks.nil) fun Ji => dfv
-  (OpCode.cmp .uge i32 .bool (by decide)) (Arg.var pq3.fst, Arg.var new_sz, ()) fun pq4 =>
-  Expr.jnz (Arg.var pq4.fst) (dfv (OpCode.not i32) (Arg.imm 524287, ()) fun pq5 => dfv (OpCode.and
-  i32) (Arg.var hdr0, Arg.var pq5.fst, ()) fun pq6 => dfv (OpCode.sub i32) (Arg.var new_sz,
-  Arg.imm 1, ()) fun pq7 => dfv (OpCode.and i32) (Arg.var pq7.fst, Arg.imm 524287, ()) fun pq8 =>
-  dfv (OpCode.or i32) (Arg.var pq6.fst, Arg.var pq8.fst, ()) fun pq9 => Expr.jump Ji.fst (Arg.var
-  pq9.fst, ())) (Expr.jump Ji.fst (Arg.var hdr0, ()))) (Expr.jump Jg.fst (Arg.var hdr0, ()))))
+private noncomputable abbrev instShrinkCommitExpr (hp ar_ptr : BitVec 64)
+    (cref hdr0 old_sz new_sz ki : BitVec 32) : Expr Val Cont [i64] :=
+  instShrinkCommitSub hp cref ar_ptr hdr0 old_sz new_sz ki
 
-private abbrev instBranchShrinkExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64) (cref lit hdr0 old_sz
-    l0 : BitVec 32) : Expr Val Cont [i64] :=
-  Expr.call "kissat_unwatch_large" (as := [i64, i32, i32]) (bs := []) (Arg.var hp, Arg.var l0,
-  Arg.var cref, ()) fun _ => dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.add
-  i64) (Arg.var p.fst, Arg.imm 4, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())
-  fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p => Expr.load i32
-  (Arg.var p.fst) fun ld => Expr.call "kissat_unwatch_large" (as := [i64, i32, i32]) (bs := [])
-  (Arg.var hp, Arg.var ld, Arg.var cref, ()) fun _ => vivCommitElimCIfExpr hp ar_ptr cref hdr0
-  old_sz (Expr.group (sig := [[i32, i32]]) (fun Jl => Blocks.cons (fun p => dfv (OpCode.cmp .ult
-  i32 .bool (by decide)) (Arg.var p.snd.fst, Arg.var old_sz, ()) fun p1 => Expr.jnz (Arg.var
-  p1.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p2 => dfv (OpCode.add i64) (Arg.var
-  p2.fst, Arg.imm 3, ()) fun p3 => dfv (OpCode.zext 32 64) (Arg.var p.snd.fst, ()) fun p4 => dfv
-  (OpCode.add i64) (Arg.var p3.fst, Arg.var p4.fst, ()) fun p5 => dfv (OpCode.mul i64) (Arg.var
-  p5.fst, Arg.imm 4, ()) fun p6 => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p6.fst, ()) fun
-  p7 => Expr.load i32 (Arg.var p7.fst) fun ld => Expr.group (sig := [[i32]]) (fun Js =>
-  Blocks.cons (fun ps => dfv (OpCode.add i32) (Arg.var p.snd.fst, Arg.imm 1, ()) fun p8 =>
-  Expr.jump Jl.fst (Arg.var ps.fst, Arg.var p8.fst, ())) Blocks.nil) fun Js => dfv (OpCode.cmp .ne
-  i32 .bool (by decide)) (Arg.var ld, Arg.var lit, ()) fun p8 => Expr.jnz (Arg.var p8.fst)
-  (Expr.group (sig := [[]]) (fun Jk => Blocks.cons (fun _ => dfv (OpCode.zext 32 64) (Arg.var
-  cref, ()) fun p9 => dfv (OpCode.add i64) (Arg.var p9.fst, Arg.imm 3, ()) fun p10 => dfv
-  (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p11 => dfv (OpCode.add i64) (Arg.var p10.fst,
-  Arg.var p11.fst, ()) fun p12 => dfv (OpCode.mul i64) (Arg.var p12.fst, Arg.imm 4, ()) fun p13 =>
-  dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p13.fst, ()) fun p14 => Expr.store (Arg.var ld)
-  (Arg.var p14.fst) (dfv (OpCode.add i32) (Arg.var p.fst, Arg.imm 1, ()) fun p15 => Expr.jump
-  Js.fst (Arg.var p15.fst, ()))) Blocks.nil) fun Jk => dfv (OpCode.zext 32 64) (Arg.var ld, ())
-  fun p9 => dfv (OpCode.add i64) (Arg.var vals_ptr, Arg.var p9.fst, ()) fun p10 => Expr.load i8
-  (Arg.var p10.fst) fun ldv => dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p11 => dfv (OpCode.sext
-  8 32) (Arg.var ldv, ()) fun p12 => dfv (OpCode.sext 8 32) (Arg.var p11.fst, ()) fun p13 => dfv
-  (OpCode.cmp .slt i32 .bool (by decide)) (Arg.var p12.fst, Arg.var p13.fst, ()) fun p14 =>
-  Expr.jnz (Arg.var p14.fst) (dfv (OpCode.lshr i32) (Arg.var ld, Arg.imm 1, ()) fun p15 => dfv
-  (OpCode.zext 32 64) (Arg.var p15.fst, ()) fun p16 => dfv (OpCode.mul i64) (Arg.var p16.fst,
-  Arg.imm 4, ()) fun p17 => dfv (OpCode.add i64) (Arg.var lvl_ptr, Arg.var p17.fst, ()) fun p18 =>
-  Expr.load i32 (Arg.var p18.fst) fun ldl => dfv (OpCode.cmp .eq i32 .bool (by decide)) (Arg.var
-  ldl, Arg.imm 0, ()) fun p19 => Expr.jnz (Arg.var p19.fst) (Expr.jump Js.fst (Arg.var p.fst, ()))
-  (Expr.jump Jk.fst ())) (Expr.jump Jk.fst ())) (Expr.jump Js.fst (Arg.var p.fst, ())))
-  (instShrinkCommitExpr hp ar_ptr cref hdr0 old_sz p.fst p.snd.fst)) Blocks.nil) fun Jl =>
-  Expr.jump Jl.fst (Arg.imm 0, Arg.imm 0, ()))
+private noncomputable abbrev instBranchShrinkExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
+    (cref lit hdr0 old_sz l0 : BitVec 32) : Expr Val Cont [i64] :=
+  instBranchShrinkSlice hp cref ar_ptr hdr0 old_sz l0
+    (instFilterLoopSub cref vals_ptr lvl_ptr lit ar_ptr old_sz
+      (instShrinkCommitExpr hp ar_ptr cref hdr0 old_sz))
 
 private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
       {F_cur : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) (hUnw
@@ -1830,7 +1528,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
     exact hmC))
   rw [show h_uw.arena = h3.arena from rfl] at hm_ar
   clear hmC
-  unfold instShrinkCommitExpr; dsimp only [dfv]
+  unfold instShrinkCommitExpr
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1976,22 +1674,11 @@ private theorem inst_bd_c_of_cb {F_cur : List (List Nat)} {h3 : FullHdr} {vs3 : 
       have hlt : cref + 3 + k < vs3.arena.length := by have := Nat.le_trans hcb.1 hal; omega
       rw [List.getElem?_eq_getElem hlt, Option.getD_some] at h0 ⊢; exact h0⟩
 
-private abbrev instPostPropExpr (hp ar_ptr vals_ptr lvl_ptr hdr_ptr : BitVec 64) (cref lit :
-    BitVec 32) : Expr Val Cont [i64] :=
-  Expr.load i32 (Arg.var hdr_ptr) fun hdr0 => dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p =>
-  dfv (OpCode.add i64) (Arg.var p.fst, Arg.imm 2, ()) fun p => dfv (OpCode.mul i64) (Arg.var
-  p.fst, Arg.imm 4, ()) fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p =>
-  Expr.load i32 (Arg.var p.fst) fun old_sz => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1056, ())
-  fun p => Expr.load i64 (Arg.var p.fst) fun vcnt => dfv (OpCode.add i64) (Arg.var vcnt, Arg.imm
-  1, ()) fun p => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1056, ()) fun p1 => Expr.store
-  (Arg.var p.fst) (Arg.var p1.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p =>
-  Expr.load i64 (Arg.var p.fst) fun cur_lv => dfv (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var
-  cur_lv, Arg.imm 3, ()) fun p => Expr.jnz (Arg.var p.fst) (instBranchBinExpr hp ar_ptr vals_ptr
-  lvl_ptr cref lit old_sz hdr0) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv
-  (OpCode.add i64) (Arg.var p.fst, Arg.imm 3, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst,
-  Arg.imm 4, ()) fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p =>
-  Expr.load i32 (Arg.var p.fst) fun l0 => instBranchShrinkExpr hp ar_ptr vals_ptr lvl_ptr cref lit
-  hdr0 old_sz l0))
+private noncomputable abbrev instPostPropExpr (hp ar_ptr vals_ptr lvl_ptr hdr_ptr : BitVec 64)
+    (cref lit : BitVec 32) : Expr Val Cont [i64] :=
+  instPostPropSlice hp cref ar_ptr hdr_ptr
+    (fun hdr0 old_sz => instBranchBinExpr hp ar_ptr vals_ptr lvl_ptr cref lit old_sz hdr0)
+    (fun hdr0 old_sz l0 => instBranchShrinkExpr hp ar_ptr vals_ptr lvl_ptr cref lit hdr0 old_sz l0)
 
 private theorem inst_post_prop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat} {F_cur
       : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) (hUnw :
@@ -2066,24 +1753,9 @@ private theorem inst_post_prop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           hcl3_ge4 r3.dm hcl3_le ?_
         unfold instRestAr; simp only [sep_assoc] at hm3 ⊢; exact hm3
 
-private abbrev instPropTailExpr (hp vals_ptr lvl_ptr : BitVec 64) (cref lit : BitVec 32) (a_cref :
-    Arg Val i64) : Expr Val Cont [i64] :=
-  Expr.call "kissat_propagate_ignore" (as := [i64, i64]) (bs := [i64]) (Arg.var hp, a_cref, ())
-  fun pr => dfv (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var pr.fst, Arg.imm 2, ()) fun p_1 =>
-  Expr.jnz (Arg.var p_1.fst) (Expr.call "kissat_backtrack" (as := [i64, i64]) (bs := []) (Arg.var
-  hp, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ())) (dfv (OpCode.cmp .ne i64 .bool
-  (by decide)) (Arg.var pr.fst, Arg.imm 1, ()) fun p => Expr.jnz (Arg.var p.fst) (Expr.group
-  (sig := [[i64]]) (fun Js => Blocks.cons (fun p => Expr.call "kissat_backtrack"
-  (as := [i64, i64]) (bs := []) (Arg.var hp, Arg.var p.fst, ()) fun _ => Expr.ret (Arg.imm 0, ()))
-  Blocks.nil) fun Js => dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p => Expr.load i64
-  (Arg.var p.fst) fun ld => dfv (OpCode.cmp .ule i64 .bool (by decide)) (Arg.imm 2, Arg.var ld,
-  ()) fun p => Expr.jnz (Arg.var p.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p
-  => Expr.load i64 (Arg.var p.fst) fun ld => dfv (OpCode.sub i64) (Arg.var ld, Arg.imm 2, ()) fun
-  p => Expr.jump Js.fst (Arg.var p.fst, ())) (Expr.jump Js.fst (Arg.imm 0, ()))) (dfv (OpCode.add
-  i64) (Arg.var hp, Arg.imm 112, ()) fun p => Expr.load i64 (Arg.var p.fst) fun ar_ptr => dfv
-  (OpCode.zext 32 64) (Arg.var cref, ()) fun p => dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4,
-  ()) fun p => dfv (OpCode.add i64) (Arg.var ar_ptr, Arg.var p.fst, ()) fun p => instPostPropExpr
-  hp ar_ptr vals_ptr lvl_ptr p.fst cref lit))
+private noncomputable abbrev instPropTailExpr (hp vals_ptr lvl_ptr : BitVec 64)
+    (cref lit : BitVec 32) (cref64 : Val i64) : Expr Val Cont [i64] :=
+  instPropTailSub hp cref vals_ptr lvl_ptr lit cref64
 
 private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat} {F_cur
       : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) (hProp :
@@ -2111,7 +1783,7 @@ private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
       (hfdec_mem2 : ∀ L, 1 ≤ L → L < sz.toNat → (vs2.frame_dec[L]?.getD 0#32).toNat ^^^ 1 ∈
       arenaClauseLits vs2.arena cref.toNat) (hm2 : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) e2
       ⋆ ArrSet h2 vivFullArrs vs2 ⋆ R) m2) : wp Γ Q X (instPropTailExpr hp vals_ptr lvl_ptr
-      cref lit (Arg.var (BitVec.setWidth 64 cref))) m2 := by
+      cref lit (BitVec.setWidth 64 cref)) m2 := by
   unfold instPropTailExpr
   refine viv_rel_prop_call hProp _ r2' hdw (by framecalc using hm2) _
     fun pr e3 h3 vs3 m3 r3 hvp hign hm3 => ?_
@@ -2212,12 +1884,9 @@ private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           r3 hdw hoom3 href3 hng3 hcref_lt3 hcref2_lt3 hcref3_lt3 hval3 hlvl3
           hbd_c hkept (by rw [hcl3]; exact htm0) (by omega) hcl3_le hm_ar3
 
-private abbrev instPostAssignExpr (hp vals_ptr lvl_ptr : BitVec 64) (cref lit : BitVec 32) : Expr
-    Val Cont [i64] :=
-  dfv (OpCode.add i64) (Arg.var hp, Arg.imm 528, ()) fun p => Expr.store (Arg.imm (t := i64) 0)
-  (Arg.var p.fst) (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 176, ()) fun p => Expr.store (Arg.imm
-  (t := i64) 4294967295) (Arg.var p.fst) (dfv (OpCode.zext 32 64) (Arg.var cref, ()) fun p =>
-  instPropTailExpr hp vals_ptr lvl_ptr cref lit (Arg.var p.fst)))
+private noncomputable abbrev instPostAssignExpr (hp vals_ptr lvl_ptr : BitVec 64)
+    (cref lit : BitVec 32) : Expr Val Cont [i64] :=
+  instPostAssignSub hp cref vals_ptr lvl_ptr lit
 
 private theorem inst_post_assign_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat}
       {F_cur : List (List Nat)} (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)

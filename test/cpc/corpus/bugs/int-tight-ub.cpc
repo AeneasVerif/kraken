@@ -1,0 +1,8 @@
+; `int_tight_ub` with a literal bound.  The rule concludes
+;   (<= s ($greatest_int_lt t))
+; which the checker builds as `(.sub t (.int 1))`; for t = 0 that is `(- 0 1)`
+; where cvc5 printed `-1`.  `Tm.defEq` normalises with `litNorm`, which folds
+; `neg` but not `add`/`sub`/`mul` of two integer literals.
+(declare-const x Int)
+(assume @p1 (< x 0))
+(step @p2 (<= x -1) :rule int_tight_ub :premises (@p1))

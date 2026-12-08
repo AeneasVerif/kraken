@@ -133,6 +133,7 @@ class MacroDef:
     params: tuple[tuple[str, Sort], ...]
     ret_sort: Sort
     body_sexpr: Any
+    globals_snapshot: dict[str, AstNode | MacroDef]
 
 
 @dataclass
@@ -374,21 +375,26 @@ class _ScriptBuilder:
         self,
         sexpr: Any,
         local_env: dict[str, AstNode] | None = None,
+        globals_env: dict[str, AstNode | MacroDef] | None = None,
     ) -> AstNode:
         """Elaborate an S-expression into a typed, hash-consed `AstNode`."""
         env_stack: list[dict[str, AstNode]] = []
         if local_env:
             env_stack.append(dict(local_env))
+        cur_globals: dict[str, AstNode | MacroDef] = (
+            self.globals if globals_env is None else globals_env
+        )
 
         def lookup(sym: str) -> AstNode | None:
             for frame in reversed(env_stack):
                 if sym in frame:
                     return frame[sym]
-            g = self.globals.get(sym)
+            g = cur_globals.get(sym)
             return g if isinstance(g, AstNode) else None
 
         # Explicit iterative worklist so deeply nested `let`s never overflow Python stack.
-        # Tasks are either `("EVAL", sexpr)` or `("POP_ENV", None)` or `("APPLY", head, argc)`.
+        # Tasks are `("EVAL", sexpr)`, `("POP_ENV",)`, `("RESTORE_ENV", env, globs)`,
+        # `("BIND_LET", names, body)`, `("CALL_MACRO", mdef)`, or `("APPLY", head, argc)`.
         val_stack: list[AstNode] = []
         work: list[tuple[Any, ...]] = [("EVAL", sexpr)]
 
@@ -398,6 +404,11 @@ class _ScriptBuilder:
 
             if tag == "POP_ENV":
                 env_stack.pop()
+                continue
+
+            if tag == "RESTORE_ENV":
+                env_stack = task[1]
+                cur_globals = task[2]
                 continue
 
             if tag == "BIND_LET":
@@ -425,8 +436,9 @@ class _ScriptBuilder:
                             f"macro '{mdef.name}' param '{pnm}' expects {psort}, got {aval.sort}"
                         )
                 m_env = {pnm: aval for (pnm, _), aval in zip(mdef.params, call_args)}
-                env_stack.append(m_env)
-                work.append(("POP_ENV",))
+                work.append(("RESTORE_ENV", env_stack, cur_globals))
+                env_stack = [m_env]
+                cur_globals = mdef.globals_snapshot
                 work.append(("EVAL", mdef.body_sexpr))
                 continue
 
@@ -505,7 +517,9 @@ class _ScriptBuilder:
                     else:
                         j += 2
                 if named_sym is not None:
-                    sub = self.elaborate_term(cur[1], self._flatten_env(env_stack))
+                    sub = self.elaborate_term(
+                        cur[1], self._flatten_env(env_stack), cur_globals
+                    )
                     self.globals[named_sym] = sub
                     val_stack.append(sub)
                 else:
@@ -539,7 +553,9 @@ class _ScriptBuilder:
                 )
 
             if isinstance(head, str):
-                g_entry = self.globals.get(head)
+                if any(head in fr for fr in env_stack):
+                    raise Smt2Error(f"cannot apply non-function symbol '{head}'")
+                g_entry = cur_globals.get(head)
                 if isinstance(g_entry, MacroDef):
                     if len(cur) - 1 != len(g_entry.params):
                         raise Smt2Error(
@@ -924,12 +940,15 @@ class _ScriptBuilder:
                         )
                     self.globals[name] = body
                 else:
+                    # Snapshot lexical globals at definition time (SMT-LIB 2.6 §4.2.3:
+                    # `define-fun` is non-recursive and lexically scoped).
+                    globals_snap = dict(self.globals)
                     # Typecheck macro body once against fresh placeholder parameter nodes.
                     dummy_env = {
                         pnm: self.arena.mk("param_chk", ps, (), (idx, pnm))
                         for idx, (pnm, ps) in enumerate(params_parsed)
                     }
-                    chk = self.elaborate_term(cmd[4], dummy_env)
+                    chk = self.elaborate_term(cmd[4], dummy_env, globals_snap)
                     if chk.sort != ret_sort:
                         raise Smt2Error(
                             f"define-fun '{name}' sort mismatch: declared {ret_sort}, "
@@ -940,6 +959,7 @@ class _ScriptBuilder:
                         params=tuple(params_parsed),
                         ret_sort=ret_sort,
                         body_sexpr=cmd[4],
+                        globals_snapshot=globals_snap,
                     )
 
             elif op == "assert":

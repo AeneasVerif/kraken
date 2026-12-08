@@ -33,9 +33,6 @@ open LeanQbe.T.LeanLCNF
 /-- Panic code for container capacity overflow (`panicCapCode` in `LcnfC0ContainersSpec`). -/
 @[expose] def panicCap : Nat := 2
 
-/-- Panic code for `outOfBounds._redArg` (`panicOobCode` in `LcnfC0ContainersSpec`). -/
-@[expose] def panicOob : Nat := 7
-
 /-- Pure algebraic value tree for Tier-P semantics (no heap addresses, no RC metadata). -/
 inductive PVal where
   | erased
@@ -541,7 +538,9 @@ abbrev PValEnv : Type := Nat → Option PVal
   | "propagateMark", [_, b] => some b
   | _, _ => none
 
-/-- Pure `Float.*` primitives (`Float` represented as IEEE-754 `bits 64`). -/
+/-- Pure `Float.*` primitives (`Float` represented as IEEE-754 `bits 64`). Covers
+`Float.Model`-backed ops only (excluding platform `libm` `opaque @[extern]` ops so Tier-P
+closure checks require zero TCB expansion). -/
 @[expose] def primFloatP (op : String) (as : List PVal) : Option PVal :=
   let ofBV (a : BitVec 64) : Float := Float.ofBits (UInt64.ofBitVec a)
   let toBV (f : Float) : PVal := .bits 64 f.toBits.toBitVec
@@ -558,19 +557,9 @@ abbrev PValEnv : Type := Nat → Option PVal
     some (PVal.bool (decide (ofBV a < ofBV b)))
   | "decLe", [.bits 64 a, .bits 64 b] | "le", [.bits 64 a, .bits 64 b] =>
     some (PVal.bool (decide (ofBV a ≤ ofBV b)))
-  | "pow", [.bits 64 a, .bits 64 b] => some (toBV (Float.pow (ofBV a) (ofBV b)))
-  | "atan2", [.bits 64 a, .bits 64 b] => some (toBV (Float.atan2 (ofBV a) (ofBV b)))
   | "neg", [.bits 64 a] => some (toBV (-(ofBV a)))
   | "abs", [.bits 64 a] => some (toBV (Float.abs (ofBV a)))
   | "sqrt", [.bits 64 a] => some (toBV (Float.sqrt (ofBV a)))
-  | "sin", [.bits 64 a] => some (toBV (Float.sin (ofBV a)))
-  | "cos", [.bits 64 a] => some (toBV (Float.cos (ofBV a)))
-  | "tan", [.bits 64 a] => some (toBV (Float.tan (ofBV a)))
-  | "exp", [.bits 64 a] => some (toBV (Float.exp (ofBV a)))
-  | "log", [.bits 64 a] => some (toBV (Float.log (ofBV a)))
-  | "floor", [.bits 64 a] => some (toBV (Float.floor (ofBV a)))
-  | "ceil", [.bits 64 a] => some (toBV (Float.ceil (ofBV a)))
-  | "round", [.bits 64 a] => some (toBV (Float.round (ofBV a)))
   | "isNaN", [.bits 64 a] => some (PVal.bool (ofBV a).isNaN)
   | "isInf", [.bits 64 a] => some (PVal.bool (ofBV a).isInf)
   | "isFinite", [.bits 64 a] => some (PVal.bool (ofBV a).isFinite)
@@ -579,11 +568,10 @@ abbrev PValEnv : Type := Nat → Option PVal
   | "toUInt16", [.bits 64 a] => some (.bits 16 (ofBV a).toUInt16.toBitVec)
   | "toUInt8", [.bits 64 a] => some (.bits 8 (ofBV a).toUInt8.toBitVec)
   | "toInt64", [.bits 64 a] => some (.bits 64 (ofBV a).toInt64.toBitVec)
-  | "toString", [.bits 64 a] => some (.str (ofBV a).toString)
   | _, _ => none
 
 /-- Top-level pure primitive evaluator mirroring `Lower.externPrim`.
-(`outOfBounds._redArg` panics with `panicOob` and is routed to `X` in `PVal.wp`/`PEval`.) -/
+(`outOfBounds._redArg` returns `dv` at Tier P and calls `lcnf_oob` at Tier H.) -/
 @[expose] def primP (name : String) (as : List PVal) : Option PVal :=
   match splitDot name with
   | ["Nat", op] => primNatP op as
@@ -673,7 +661,9 @@ decreasing_by
     | none => False
     | some vs =>
       if f == "outOfBounds._redArg" then
-        if vs.length == 1 then X panicOob else False
+        match vs with
+        | [dv] => K dv
+        | _ => False
       else if pIsPrimName f then
         match primP f vs with
         | some r => K r
@@ -845,7 +835,9 @@ decreasing_by
   | .fap f as =>
     (ρ.evalArgs as).bind fun vs =>
       if f == "outOfBounds._redArg" then
-        if vs.length == 1 then some (.panic panicOob) else none
+        match vs with
+        | [dv] => some (.ret dv)
+        | _ => none
       else if pIsPrimName f then (primP f vs).map .ret
       else callFn f vs
   | .pap f as =>

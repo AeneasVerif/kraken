@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsShiftMulExterns
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_reverse
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_reverse` (`Proofs.OpsShiftMul.bv_blast_reverse`)
@@ -24,16 +21,13 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 /-- FrameCalc WP soundness proof for `bv_blast_reverse` against `bvBlastReverseSpec`. -/
 public theorem bv_blast_reverse_wp (Γ : Env)

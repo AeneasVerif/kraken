@@ -12,7 +12,6 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

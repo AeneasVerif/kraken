@@ -96,18 +96,15 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
   unfold Func.wp kissat_binary_on_the_fly_strengthen_body
   sym =>
     fsteps_nogrp
-    ftactic =>
-      refine wp_join_group (ts := [i32, i32, i32]) (fun p ml =>
-        let f0 := p.1; let f1 := p.2.1
-        ml = m ∧ ((f0 = 0xFFFFFFFF#32 ∨ f1 = 0xFFFFFFFF#32) ∨
-          (f0.toNat ∈ arenaClauseLits vs.arena cref.toNat ∧
-           f1.toNat ∈ arenaClauseLits vs.arena cref.toNat ∧
-           f0 ≠ uip ∧ f1 ≠ uip ∧ f0 ≠ f1 ∧
-           0 < (vs.level[f0.toNat / 2]?.getD 0#32).toNat ∧
-           0 < (vs.level[f1.toNat / 2]?.getD 0#32).toNat))) ?_ ?_
-      · rintro _ ⟨f0, f1, _iv, ⟨⟩⟩ ml ⟨hml, hpost⟩
-        subst ml; dsimp only at hpost
-        rw [Blocks.get_here]
+    fjoin_same (fun (f0, f1, _iv, ()) =>
+      (f0 = 0xFFFFFFFF#32 ∨ f1 = 0xFFFFFFFF#32) ∨
+        (f0.toNat ∈ arenaClauseLits vs.arena cref.toNat ∧
+         f1.toNat ∈ arenaClauseLits vs.arena cref.toNat ∧
+         f0 ≠ uip ∧ f1 ≠ uip ∧ f0 ≠ f1 ∧
+         0 < (vs.level[f0.toNat / 2]?.getD 0#32).toNat ∧
+         0 < (vs.level[f1.toNat / 2]?.getD 0#32).toNat))
+    · ftactic =>
+        rename_i hpost
         rcases hpost with hf_eq | ⟨hf0_m, hf1_m, hf0_u, hf1_u, hf_ne, hl0_pos, hl1_pos⟩
         · sym =>
             fsteps_nogrp
@@ -131,176 +128,142 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
             SparseWatchesInv.layout hw.watches
           sym =>
             fsteps_nogrp
-            ftactic =>
-                refine wp_join_group (ts := [i32]) (fun (src, ()) ml =>
-                  ml = m ∧ (src = f0 ∨ src = f1)) ?_ ?_
-                · rintro _ ⟨src, ⟨⟩⟩ ml ⟨hml_s, hsrc_or⟩; subst ml
-                  rw [Blocks.get_here]
-                  have hsrc_lt : src.toNat < 2 * h.cur_vars.toNat :=
-                    hsrc_or.elim (fun h => h ▸ hf0_lt) (fun h => h ▸ hf1_lt)
-                  have hsrc_2l : (src.setWidth 64 <<< (1#32 : BitVec 32).signExtend 64).toNat =
-                      2 * src.toNat := by
-                    rw [otfsBin_bv32_shl1_toNat _ (by rw [bv32_setWidth64_toNat src]; omega),
-                      bv32_setWidth64_toNat src]
-                  have hsrc_2l1 :
-                      ((src.setWidth 64 <<< (1#32 : BitVec 32).signExtend 64) + 1#64).toNat =
-                      2 * src.toNat + 1 := by
-                    rw [otfsBin_bv32_shl1_add1_toNat _ (by rw [bv32_setWidth64_toNat src]; omega),
-                      bv32_setWidth64_toNat src]
-                  sym =>
+            fjoin_same (fun (src, ()) => src = f0 ∨ src = f1)
+            · ftactic =>
+                rename_i _ src hsrc_or
+                have hsrc_lt : src.toNat < 2 * h.cur_vars.toNat :=
+                  hsrc_or.elim (fun h => h ▸ hf0_lt) (fun h => h ▸ hf1_lt)
+                have hsrc_2l : (src.setWidth 64 <<< (1#32 : BitVec 32).signExtend 64).toNat =
+                    2 * src.toNat := by
+                  rw [otfsBin_bv32_shl1_toNat _ (by rw [bv32_setWidth64_toNat src]; omega),
+                    bv32_setWidth64_toNat src]
+                have hsrc_2l1 :
+                    ((src.setWidth 64 <<< (1#32 : BitVec 32).signExtend 64) + 1#64).toNat =
+                    2 * src.toNat + 1 := by
+                  rw [otfsBin_bv32_shl1_add1_toNat _ (by rw [bv32_setWidth64_toNat src]; omega),
+                    bv32_setWidth64_toNat src]
+              fsteps_nogrp
+              fjoin_same (fun (tgt, ()) => tgt = f0 ∨ tgt = f1)
+              · ftactic =>
+                  rename_i _ tgt _htgt
+                  let off_s := watchOff vs.watch_vec src.toNat
+                  let sz_s := watchSize vs.watch_vec src.toNat
+                  let pend_s := off_s + sz_s
+                  have hbnd_s := hlay0.bounds src.toNat hsrc_lt
+                  have hoff_eq : (vs.watch_vec[2 * src.toNat]'(by
+                      rw [hwvec_len]; omega)).toNat = off_s := by
+                    unfold off_s watchOff
+                    rw [List.getElem?_eq_getElem (by rw [hwvec_len]; omega), Option.getD_some]
+                  have hsz_eq : (vs.watch_vec[2 * src.toNat + 1]'(by
+                      rw [hwvec_len]; omega)).toNat = sz_s := by
+                    unfold sz_s watchSize
+                    rw [List.getElem?_eq_getElem (by rw [hwvec_len]; omega), Option.getD_some]
+                fsteps_nogrp
+                fjoin (fun (_res, _p, ()) ml => ml = m)
+                · ftactic =>
+                    rename_i ml_s hml_s; subst ml_s
+                    have hent_f := hent f0 f1 hf0_m hf1_m hf0_u hf1_u hf_ne hl0_pos hl1_pos
+                  fsteps_nogrp
+                  fjoin0 (fun ml =>
+                    ∃ (wl2 wu2 nb2 : BitVec 64) (wv2 ws2 wso2 : List (BitVec 32)),
+                      let h2 := ((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2
+                      let vs2 := updVs wv2 ws2 wso2
+                      wl2.toNat ≤ h.wcap.toNat ∧ wv2.length = 4 * h.max_vars.toNat ∧
+                      ws2.length = h.wcap.toNat ∧ wso2.length = 2 * h.max_vars.toNat ∧
+                      DeduceCutCoreInvW F0 F_cur cut h2 vs2 ∧
+                      (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h2 vs2) ∧
+                      (Eq (h2.At hp) ⋆ ArrSet h2 otfsBinArrs vs2 ⋆ R) ml)
+                  · ftactic =>
+                      rename_i ml wl2 wu2 nb2 wv2 ws2 wso2 hwl2 hwv2 hws2 hwso2 hw2 hlp2 hm2
+                      exact otfsBin_tail_wp hNext hUnw hMark hDec hok hw hcref hng huip_lt hiu_cut
+                        hiu_te ht_u hr_u hlev_u hf0_m hf1_m hf0_u hf1_u hf0_lt hf1_lt hent_f hwl2
+                        hwv2 hws2 hwso2 hw2 hlp2 hm2 hQ_tail
+                  · ftactic => rename_i _ hJw
                     fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group (ts := [i32]) (fun (tgt, ()) ml =>
-                        ml = m ∧ (tgt = f0 ∨ tgt = f1)) ?_ ?_
-                      · rintro _ ⟨tgt, ⟨⟩⟩ ml ⟨hml_t, _htgt⟩; subst ml
-                        rw [Blocks.get_here]
-                        let off_s := watchOff vs.watch_vec src.toNat
-                        let sz_s := watchSize vs.watch_vec src.toNat
-                        let pend_s := off_s + sz_s
-                        have hbnd_s := hlay0.bounds src.toNat hsrc_lt
-                        have hoff_eq : (vs.watch_vec[2 * src.toNat]'(by
-                            rw [hwvec_len]; omega)).toNat = off_s := by
-                          unfold off_s watchOff
-                          rw [List.getElem?_eq_getElem (by rw [hwvec_len]; omega), Option.getD_some]
-                        have hsz_eq : (vs.watch_vec[2 * src.toNat + 1]'(by
-                            rw [hwvec_len]; omega)).toNat = sz_s := by
-                          unfold sz_s watchSize
-                          rw [List.getElem?_eq_getElem (by rw [hwvec_len]; omega), Option.getD_some]
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_group (ts := [.bool, i64])
-                              (fun (_res, _p, ()) ml => ml = m) ?_ ?_
-                            · rintro _ ⟨has_bin, _pfin, ⟨⟩⟩ ml hml_hb; subst ml
-                              rw [Blocks.get_here]
-                              have hent_f := hent f0 f1 hf0_m hf1_m hf0_u hf1_u hf_ne hl0_pos
-                                hl1_pos
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine wp_join_group (ts := []) (fun () ml =>
-                                      ∃ (wl2 wu2 nb2 : BitVec 64)
-                                        (wv2 ws2 wso2 : List (BitVec 32)),
-                                        let h2 :=
-                                          ((h.set_wlen wl2).set_wusable wu2).set_num_binary nb2
-                                        let vs2 := updVs wv2 ws2 wso2
-                                        wl2.toNat ≤ h.wcap.toNat ∧
-                                        wv2.length = 4 * h.max_vars.toNat ∧
-                                        ws2.length = h.wcap.toNat ∧
-                                        wso2.length = 2 * h.max_vars.toNat ∧
-                                        DeduceCutCoreInvW F0 F_cur cut h2 vs2 ∧
-                                        (SparseWatchLargePairs0 h vs →
-                                          SparseWatchLargePairs0 h2 vs2) ∧
-                                        (Eq (h2.At hp) ⋆ ArrSet h2 otfsBinArrs vs2 ⋆ R) ml) ?_ ?_
-                                  · rintro _ ⟨⟩ ml ⟨wl2, wu2, nb2, wv2, ws2, wso2, hwl2, hwv2, hws2,
-                                      hwso2, hw2, hlp2, hm2⟩
-                                    rw [Blocks.get_here]
-                                    exact otfsBin_tail_wp hNext hUnw hMark hDec hok hw hcref hng
-                                      huip_lt hiu_cut hiu_te ht_u hr_u hlev_u hf0_m hf1_m hf0_u
-                                      hf1_u hf0_lt hf1_lt hent_f hwl2 hwv2 hws2 hwso2 hw2 hlp2
-                                      hm2 hQ_tail
-                                  · intro Jw hJw
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          exact ⟨h.wlen, h.wusable, h.num_binary, vs.watch_vec,
-                                            vs.watch_stk, vs.wsort, hwl_le, hwvec_len, hwstk_len,
-                                            hok.wsort_len, hw, fun hlp => hlp,
-                                            by rw [otfsBin_arrSet_eq]; exact hm⟩
-                                      · ftactic =>
-                                          refine wp_join_group (ts := []) (fun () ml_d =>
-                                            ∃ (wl_d wu_d : BitVec 64)
-                                              (wv_d ws_d wso_d : List (BitVec 32)),
-                                              let h_d := (h.set_wlen wl_d).set_wusable wu_d
-                                              let vs_d := updVs wv_d ws_d wso_d
-                                              wl_d.toNat ≤ h.wcap.toNat ∧
-                                              wv_d.length = 4 * h.max_vars.toNat ∧
-                                              ws_d.length = h.wcap.toNat ∧
-                                              wso_d.length = 2 * h.max_vars.toNat ∧
-                                              DeduceCutCoreInvW F0 F_cur cut h_d vs_d ∧
-                                              (SparseWatchLargePairs0 h vs →
-                                                SparseWatchLargePairs0 h_d vs_d) ∧
-                                              (Eq (h_d.At hp) ⋆ ArrSet h_d otfsBinArrs vs_d ⋆
-                                                R) ml_d) ?_ ?_
-                                          · rintro _ ⟨⟩ ml_d ⟨wl_d, wu_d, wv_d, ws_d, wso_d,
-                                              hwl_d, hwv_d, hws_d, hwso_d, hw_d, hlp_d, hm_d⟩
-                                            rw [Blocks.get_here]
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                dsimp only
-                                                have hwp := otfsBin_push_bin_pair_wp (X := X) hPush
-                                                  hok hiu_cut hf0_lt hf1_lt hf0_31 hf1_31 hent_f
-                                                  hwl_d hwv_d hws_d hwso_d hw_d hlp_d hm_d hJw hQ_h
-                                                dsimp only [otfsBin_push_bin_pair_expr, pwLitMask,
-                                                  pwBinFlag] at hwp
-                                                exact hwp
-                                          · intro Jd hJd
-                                            exact otfsBin_wstack_ensure2_ret_false_wp hDefrag hok hw
-                                              (by rw [otfsBin_arrSet_eq]; exact hm)
-                                              (fun wl_i wu_i wv_i ws_i wso_i ml_o hwl_i hwv_i hws_i
-                                                  hwso_i hw_i hlp_i hm_o =>
-                                                otfsBin_oom_exit hiu_cut hwl_i hwv_i hws_i hwso_i
-                                                  hok hw_i hlp_i hm_o hQ_h)
-                                              hJd
-                            · intro Jb hJb
-                              dsimp only
-                              have hm_wstk : (array (t := i32) h.watch_stk vs.watch_stk ⋆
-                                  (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
-                                    array (t := i32) h.level vs.level ⋆
-                                    array (t := i32) h.flags vs.flags ⋆
-                                    array (t := i32) h.watch_vec vs.watch_vec ⋆
-                                    array (t := i32) h.wsort vs.wsort ⋆
-                                    array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by
-                                framecalc
-                              have hwp := otfsBin_scan_watch_wp (Γ := Γ) (Q := Q) (X := X) hok
-                                hw.watches hm_wstk hsrc_lt
-                                (tgt := tgt)
-                                (p0 := BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat]'(by
-                                  rw [hwvec_len]; omega)))
-                                (pend0 := BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat]'(by
-                                  rw [hwvec_len]; omega)) +
-                                  BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat + 1]'(by
-                                  rw [hwvec_len]; omega)))
-                                (by rw [bv32_setWidth64_toNat]; exact hoff_eq)
-                                (by rw [BitVec.toNat_add, bv32_setWidth64_toNat,
-                                      bv32_setWidth64_toNat, hoff_eq, hsz_eq,
-                                      Nat.mod_eq_of_lt (by omega)])
-                                hJb
-                              dsimp only [otfsBin_scan_watch_expr] at hwp
-                              exact hwp
-                      · intro Jt hJt
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => exact ⟨rfl, Or.inr rfl⟩
-                          · ftactic => exact ⟨rfl, Or.inl rfl⟩
-                · intro Js hJs
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨rfl, Or.inl rfl⟩
-                    · ftactic => exact ⟨rfl, Or.inr rfl⟩
-      · intro J hJ
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            have hscan_m :
-                (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
-                  (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
-                    array (t := i32) h.watch_vec vs.watch_vec ⋆
-                    array (t := i32) h.watch_stk vs.watch_stk ⋆
-                    array (t := i32) h.wsort vs.wsort ⋆
-                    array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by framecalc
-            dsimp only
-            rw [hsz_get]
-            have hwp := otfsBin_scan_wp (Γ := Γ) (Q := Q) (X := X)
-              (bv32_ofNat_toNat (by omega)) hok hscan_m hsz_lt_ar
-              (fun l : BitVec 32 => l.toNat ∈ arenaClauseLits vs.arena cref.toNat)
-              hlits_info hnodup_j
-              (fun f0 iv => hJ (f0, 0xFFFFFFFF#32, iv, ()) m ⟨rfl, Or.inl (Or.inr rfl)⟩)
-              (fun i j hji hilt hp0 hp1 h0u h1u h01 hl0 hl1 =>
-                hJ (_, _, BitVec.ofNat 32 i, ()) m
-                  ⟨rfl, Or.inr ⟨hp0, hp1, h0u, h1u, h01, hl0, hl1⟩⟩)
-            dsimp only [otfsBin_scan_expr] at hwp
-            exact hwp
+                    · ftactic =>
+                        exact ⟨h.wlen, h.wusable, h.num_binary, vs.watch_vec, vs.watch_stk,
+                          vs.wsort, hwl_le, hwvec_len, hwstk_len, hok.wsort_len, hw,
+                          fun hlp => hlp, by rwa [otfsBin_arrSet_eq]⟩
+                    · fjoin0 (fun ml_d =>
+                        ∃ (wl_d wu_d : BitVec 64) (wv_d ws_d wso_d : List (BitVec 32)),
+                          let h_d := (h.set_wlen wl_d).set_wusable wu_d
+                          let vs_d := updVs wv_d ws_d wso_d
+                          wl_d.toNat ≤ h.wcap.toNat ∧ wv_d.length = 4 * h.max_vars.toNat ∧
+                          ws_d.length = h.wcap.toNat ∧ wso_d.length = 2 * h.max_vars.toNat ∧
+                          DeduceCutCoreInvW F0 F_cur cut h_d vs_d ∧
+                          (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h_d vs_d) ∧
+                          (Eq (h_d.At hp) ⋆ ArrSet h_d otfsBinArrs vs_d ⋆ R) ml_d)
+                      · ftactic =>
+                          rename_i ml_d wl_d wu_d wv_d ws_d wso_d hwl_d hwv_d hws_d hwso_d hw_d
+                            hlp_d hm_d
+                        fsteps_nogrp
+                        ftactic =>
+                          dsimp only
+                          have hwp := otfsBin_push_bin_pair_wp (X := X) hPush hok hiu_cut hf0_lt
+                            hf1_lt hf0_31 hf1_31 hent_f hwl_d hwv_d hws_d hwso_d hw_d hlp_d hm_d
+                            (fun ⟨⟩ => hJw) hQ_h
+                          dsimp only [otfsBin_push_bin_pair_expr, pwLitMask, pwBinFlag] at hwp
+                          exact hwp
+                      · ftactic =>
+                          rename_i _ hJd
+                          exact otfsBin_wstack_ensure2_ret_false_wp hDefrag hok hw
+                            (by rwa [otfsBin_arrSet_eq])
+                            (fun wl_i wu_i wv_i ws_i wso_i ml_o hwl_i hwv_i hws_i hwso_i hw_i hlp_i
+                                hm_o =>
+                              otfsBin_oom_exit hiu_cut hwl_i hwv_i hws_i hwso_i hok hw_i hlp_i hm_o
+                                hQ_h)
+                            (fun ⟨⟩ => hJd)
+                · ftactic =>
+                    rename_i _ hJb
+                    dsimp only
+                    have hm_wstk : (array (t := i32) h.watch_stk vs.watch_stk ⋆
+                        (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
+                          array (t := i32) h.level vs.level ⋆
+                          array (t := i32) h.flags vs.flags ⋆
+                          array (t := i32) h.watch_vec vs.watch_vec ⋆
+                          array (t := i32) h.wsort vs.wsort ⋆
+                          array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by framecalc
+                    have hwp := otfsBin_scan_watch_wp (Γ := Γ) (Q := Q) (X := X) hok hw.watches
+                      hm_wstk hsrc_lt (tgt := tgt)
+                      (p0 := BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat]'(by
+                        rw [hwvec_len]; omega)))
+                      (pend0 := BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat]'(by
+                        rw [hwvec_len]; omega)) +
+                        BitVec.setWidth 64 (vs.watch_vec[2 * src.toNat + 1]'(by
+                        rw [hwvec_len]; omega)))
+                      (by rw [bv32_setWidth64_toNat]; exact hoff_eq)
+                      (by rw [BitVec.toNat_add, bv32_setWidth64_toNat, bv32_setWidth64_toNat,
+                            hoff_eq, hsz_eq, Nat.mod_eq_of_lt (by omega)])
+                      hJb
+                    dsimp only [otfsBin_scan_watch_expr] at hwp
+                    exact hwp
+              · fsteps_nogrp
+                · ftactic => exact Or.inr rfl
+                · ftactic => exact Or.inl rfl
+            · fsteps_nogrp
+              · ftactic => exact Or.inl rfl
+              · ftactic => exact Or.inr rfl
+    · ftactic => rename_i _ hJ
+      fsteps_nogrp
+      ftactic =>
+        have hscan_m :
+            (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+              (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
+                array (t := i32) h.watch_vec vs.watch_vec ⋆
+                array (t := i32) h.watch_stk vs.watch_stk ⋆
+                array (t := i32) h.wsort vs.wsort ⋆
+                array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by framecalc
+        dsimp only
+        rw [hsz_get]
+        have hwp := otfsBin_scan_wp (Γ := Γ) (Q := Q) (X := X)
+          (bv32_ofNat_toNat (by omega)) hok hscan_m hsz_lt_ar
+          (fun l : BitVec 32 => l.toNat ∈ arenaClauseLits vs.arena cref.toNat)
+          hlits_info hnodup_j
+          (fun f0 iv => hJ (f0, 0xFFFFFFFF#32, iv, ()) (Or.inl (Or.inr rfl)))
+          (fun i j hji hilt hp0 hp1 h0u h1u h01 hl0 hl1 =>
+            hJ (_, _, BitVec.ofNat 32 i, ())
+              (Or.inr ⟨hp0, hp1, h0u, h1u, h01, hl0, hl1⟩))
+        dsimp only [otfsBin_scan_expr] at hwp
+        exact hwp
 
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

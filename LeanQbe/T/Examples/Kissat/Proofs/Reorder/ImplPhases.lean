@@ -12,6 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -36,6 +37,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Reorder
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -45,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reorder
 open LeanQbe.T.Examples.Kissat.Src.Reorder
 open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_div4
 
-/-! ## 1. HOAS Sub-Expression Projectors over `kissat_reorder_impl_body` -/
+/-! ## 1. HOAS Sub-Expressions Extracted via `SubExpr` v2 (`c0_subexpr!`) -/
 
 @[expose] public def dummyVal : (t : Ty) → Val t
   | .bool => false
@@ -87,27 +89,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_di
   | .group (sig := [[]]) _ k => k (J, ())
   | e => e
 
-@[expose] public def eGrpHead0 {rs : List Ty} (J : Cont []) :
-    Expr Val Cont rs → Expr Val Cont rs
-  | .group (sig := [[]]) bs _ => (bs (J, ())).get .here ()
-  | e => e
-
-@[expose] public def eGrpHead2 {rs : List Ty} {t1 t2 : Ty} (J : Cont [t1, t2])
-    (x1 : Val t1) (x2 : Val t2) : Expr Val Cont rs → Expr Val Cont rs
-  | e@(.group (sig := [ts]) bs _) =>
-    if h : ts = [t1, t2] then (bs (h ▸ J, ())).get .here (h ▸ (x1, x2, ())) else e
-  | e => e
-
-@[expose] public def eCall0 {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .call (bs := []) _ _ k => k ()
-  | e => e
-
-@[expose] public def eToGroup {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .let_ _ k => eToGroup (k (dummyTup _))
-  | .load t _ k => eToGroup (k (dummyVal t))
-  | .store _ _ k => eToGroup k
-  | e => e
-
 @[expose] public def eGrpHead1 {rs : List Ty} {t : Ty} (J : Cont [t]) (x : Val t) :
     Expr Val Cont rs → Expr Val Cont rs
   | e@(.group (sig := [ts]) bs _) =>
@@ -116,80 +97,77 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_di
 
 @[expose] public def dummyCont1 (t : Ty) : Cont [t] := fun _ _ => True
 
-@[expose] public def dummyCont2 (t1 t2 : Ty) : Cont [t1, t2] := fun _ _ => True
+c0_subexpr! reorderLoop1Sub from kissat_reorder_impl_body at [to_group]
+c0_subexpr! reorderAfter1Sub from reorderLoop1Sub at [body 0, to_jnz, jnzF]
+c0_subexpr! reorderArenaSub from reorderAfter1Sub at [entry]
+c0_subexpr! computable reorderLoop34Sub from reorderAfter1Sub at [body 0]
+c0_subexpr! reorderLoop4Sub from reorderLoop34Sub at [body 0, to_jnz, jnzF]
+c0_subexpr! reorderDispatchSub from reorderLoop4Sub at [body 0, to_jnz, jnzF]
+c0_subexpr! reorderStableSub from reorderDispatchSub at [to_jnz, jnzT]
+c0_subexpr! reorderFocusSub from reorderDispatchSub at [to_jnz, jnzF]
+private c0_subexpr! reorderFocusRelinkSub from reorderFocusSub at [body 0, to_jnz, jnzF, body 0]
+private c0_subexpr! reorderStableBuildSub from reorderStableSub at
+  [to_group, body 0, to_jnz, jnzF, entry, to_jnz, jnzT, to_group]
+private c0_subexpr! reorderStableExtractSub from reorderStableBuildSub at [body 0, to_jnz, jnzF]
+private c0_subexpr! reorderStableExtractSiftSub from reorderStableExtractSub at
+  [body 0, to_jnz, jnzT, to_group]
 
 /-- Sub-expression starting at Loop 1 (`while (z < cv)`). -/
-@[expose] public def reorderLoop1Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  let e0 := kissat_reorder_impl_body Val Cont (hp, ())
-  let e1 := eLet64 (h.cur_vars <<< (1 : Nat)) (eSkipLet (eLd64 h.cur_vars (eSkipLet e0)))
-  let e2 := eLd64 h.arena_len (eSkipLet e1)
-  let e3 := eLd64 h.wlen (eSkipLet e2)
-  let e4 := eLd64 h.values (eSkipLet e3)
-  let e5 := eLd64 h.flags (eSkipLet e4)
-  let e6 := eLd64 h.arena (eSkipLet e5)
-  let e7 := eLd64 h.watch_vec (eSkipLet e6)
-  let e8 := eLd64 h.watch_stk (eSkipLet e7)
-  let e9 := eLd64 h.wsort (eSkipLet e8)
-  let e10 := eLd64 h.q_prev (eSkipLet e9)
-  let e11 := eLd64 h.q_next (eSkipLet e10)
-  let e12 := eLd64 h.q_stamp (eSkipLet e11)
-  let e13 := eLd64 h.tarjan_mark (eSkipLet e12)
-  eLet64 0x3FF0000000000000#64 (eLd64 h.tarjan_reach (eSkipLet e13))
+public noncomputable abbrev reorderLoop1Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
+  reorderLoop1Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.arena_len h.wlen
+    h.values h.flags h.arena h.watch_vec h.watch_stk h.wsort h.tarjan_mark h.tarjan_reach
 
 /-- Sub-expression starting at the `J_after2` join group (after Loop 1 exits). -/
-@[expose] public def reorderAfter1Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eJnzE (eSkipLet (eGrpHead1 (dummyCont1 i64) (0#64 : Val i64) (reorderLoop1Expr hp h)))
+public noncomputable abbrev reorderAfter1Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont
+  [i64] :=
+  reorderAfter1Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.arena_len h.wlen
+    h.values h.flags h.arena h.watch_vec h.watch_stk h.wsort h.tarjan_mark h.tarjan_reach
 
 /-- Sub-expression of Loop 2 (`while (p < alen)`), parameterized by break target `J_after2`. -/
-@[expose] public def reorderArenaExpr (hp : BitVec 64) (h : FullHdr) (J_after2 : Cont [i64]) :
+public noncomputable abbrev reorderArenaExpr (hp : BitVec 64) (h : FullHdr) (J_after2 : Cont [i64])
+  :
     Expr Val Cont [i64] :=
-  eGrpBody1 J_after2 (reorderAfter1Expr hp h)
+  reorderArenaSub hp (h.cur_vars <<< (1 : Nat)) h.arena_len
+    h.values h.arena h.tarjan_mark h.tarjan_reach (J_after2, ())
 
 /-- Sub-expression starting at Loop 3 (`while (lit < nlits)`). -/
-@[expose] public def reorderLoop34Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eGrpHead1 (dummyCont1 i64) (0#64 : Val i64) (reorderAfter1Expr hp h)
+public abbrev reorderLoop34Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
+  reorderLoop34Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.wlen
+    h.values h.flags h.watch_vec h.watch_stk h.wsort h.tarjan_mark h.tarjan_reach
 
 /-- Sub-expression starting at Loop 4 (`while (fv < cv)`). -/
-@[expose] public def reorderLoop4Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eJnzE (eSkipLet (eGrpHead1 (dummyCont1 i64) (0#64 : Val i64) (reorderLoop34Expr hp h)))
+public noncomputable abbrev reorderLoop4Expr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
+  reorderLoop4Sub hp h.cur_vars h.flags h.wsort h.tarjan_mark h.tarjan_reach
 
 /-- Sub-expression after Loop 4 exits (loads `h->stable` and dispatches). -/
-@[expose] public def reorderDispatchExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eJnzE (eSkipLet (eGrpHead1 (dummyCont1 i64) (0#64 : Val i64) (reorderLoop4Expr hp h)))
+public noncomputable abbrev reorderDispatchExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont
+  [i64] :=
+  reorderDispatchSub hp h.cur_vars h.flags h.wsort h.tarjan_mark
 
 /-- Sub-expression of the `stable != 0` branch. -/
-@[expose] public def reorderStableExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eJnzT (eSkipLet (eLd64 h.stable (eSkipLet (reorderDispatchExpr hp h))))
+public noncomputable abbrev reorderStableExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont
+  [i64] :=
+  reorderStableSub hp h.cur_vars h.flags h.wsort h.tarjan_mark
 
 /-- Sub-expression of the `stable == 0` (focused) branch. -/
-@[expose] public def reorderFocusExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
-  eJnzE (eSkipLet (eLd64 h.stable (eSkipLet (reorderDispatchExpr hp h))))
+public noncomputable abbrev reorderFocusExpr (hp : BitVec 64) (h : FullHdr) : Expr Val Cont [i64] :=
+  reorderFocusSub hp h.cur_vars h.flags h.wsort
 
-/-- Sub-expression of the focused branch after heapsort (`rv` reset and `qi` queue relink). -/
-@[expose] public def reorderFocusRelinkExpr (hp : BitVec 64) (h : FullHdr)
-    (n : BitVec 64) : Expr Val Cont [i64] :=
-  let eAfterCollect := eJnzE (eSkipLet (eGrpHead2 (dummyCont2 i64 i64) n 0#64
-    (reorderFocusExpr hp h)))
-  eGrpHead0 (fun _ _ => True) eAfterCollect
+private noncomputable abbrev reorderFocusRelinkExpr (hp : BitVec 64) (h : FullHdr) (n : BitVec 64) :
+    Expr Val Cont [i64] :=
+  reorderFocusRelinkSub hp h.wsort n
 
-/-- Sub-expression of the `build_heap` + `extract_max` loops inside `stable != 0` (`n_s > 1`). -/
-@[expose] public def reorderStableBuildExpr (hp : BitVec 64) (h : FullHdr)
+private noncomputable abbrev reorderStableBuildExpr (_hp : BitVec 64) (h : FullHdr)
     (n_s : BitVec 64) (Jsort : Cont []) : Expr Val Cont [i64] :=
-  let e0 := eLd64 h.score (eSkipLet (eCall0 (reorderStableExpr hp h)))
-  let eAfterCollect := eJnzE (eSkipLet (eGrpHead2 (dummyCont2 i64 i64) n_s 0#64 e0))
-  eLet64 (n_s >>> (1 : Nat)) (eSkipLet (eJnzT (eSkipLet (eGrpBody0 Jsort eAfterCollect))))
+  reorderStableBuildSub h.wsort h.tarjan_mark h.score n_s (Jsort, ()) (n_s >>> (1 : Nat))
 
-/-- Sub-expression of the `extract_max` loop inside `stable != 0` (after `build_heap` exits). -/
-@[expose] public def reorderStableExtractExpr (hp : BitVec 64) (h : FullHdr)
+private noncomputable abbrev reorderStableExtractExpr (_hp : BitVec 64) (h : FullHdr)
     (n_s : BitVec 64) (Jsort : Cont []) : Expr Val Cont [i64] :=
-  eJnzE (eSkipLet (eGrpHead1 (dummyCont1 i64) 0#64 (reorderStableBuildExpr hp h n_s Jsort)))
+  reorderStableExtractSub h.wsort h.tarjan_mark h.score n_s (Jsort, ())
 
-/-- Sub-expression of the inline sift inside `extract_max` (right after `ws[0]`/`ws[e1]` swap). -/
-@[expose] public def reorderStableExtractSiftExpr (hp : BitVec 64) (h : FullHdr)
+private noncomputable abbrev reorderStableExtractSiftExpr (_hp : BitVec 64) (h : FullHdr)
     (e1 : BitVec 64) (Je : Cont [i64]) : Expr Val Cont [i64] :=
-  let eBody := eJnzT (eSkipLet (eGrpHead1 Je 0#64
-    (reorderStableExtractExpr hp h 0#64 (fun _ _ => True))))
-  eToGroup (eLet64 e1 eBody)
+  reorderStableExtractSiftSub h.wsort h.tarjan_mark h.score (Je, ()) e1
 
 /-- Shared weight-array invariant carried across Loops 1–4. -/
 @[expose] public def ReorderWInv (hp : BitVec 64) (h : FullHdr) (vs0 : ArrVals)
@@ -384,11 +362,6 @@ private theorem reorder_stable_extract_sift_wp {Γ : Env} {Q : Post [i64]} {X : 
   have htmk_len := hok.tmk_len
   have hsc_len := hok.score_len
   have he1_toNat : e1.toNat = e.toNat - 1 := by subst he1_eq; bv_omega
-  dsimp only [reorderStableExtractSiftExpr, reorderStableExtractExpr, reorderStableBuildExpr,
-    reorderStableExpr, reorderDispatchExpr, reorderLoop4Expr, reorderLoop34Expr,
-    reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
-    eToGroup, eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpBody0, eGrpHead1, eGrpHead2,
-    eCall0, Blocks.get, ↓reduceDIte]
   reorder_stable_sift h hp scinc' vs0 wl4 wr4 sc1 F R e1 n_s
     (0#64) (by bv_omega) ws4 hws4 hwb4 (hm4)
 
@@ -415,11 +388,6 @@ private theorem reorder_stable_extract_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     wp Γ Q X (reorderStableExtractExpr hp h n_s Jsort) mb := by
   have hcv_lt := hok.cur_vars_lt
   have hws_len := hok.wsort_len
-  dsimp only [reorderStableExtractExpr, reorderStableBuildExpr, reorderStableExpr,
-    reorderDispatchExpr, reorderLoop4Expr, reorderLoop34Expr, reorderAfter1Expr,
-    reorderLoop1Expr, kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpBody0, eGrpHead1, eGrpHead2,
-    eCall0, Blocks.get, ↓reduceDIte]
   refine wp_while_state1 (fun e : BitVec 64 => e) (fun e => e.toNat)
     (fun e me => e.toNat ≤ n_s.toNat ∧
       ∃ ws3 : List (BitVec 32), ws3.length = vs0.wsort.length ∧
@@ -478,11 +446,6 @@ private theorem reorder_stable_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hws_len := hok.wsort_len
   have htmk_len := hok.tmk_len
   have hsc_len := hok.score_len
-  dsimp only [reorderStableBuildExpr, reorderStableExpr, reorderDispatchExpr,
-    reorderLoop4Expr, reorderLoop34Expr, reorderAfter1Expr, reorderLoop1Expr,
-    kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpBody0, eGrpHead1, eGrpHead2,
-    eCall0, Blocks.get, ↓reduceDIte]
   refine wp_while_state1 (fun s : BitVec 64 => s) (fun s => s.toNat)
     (fun s mb => s.toNat ≤ n_s.toNat ∧
       ∃ ws2 : List (BitVec 32), ws2.length = vs0.wsort.length ∧
@@ -534,10 +497,6 @@ public theorem reorder_stable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hfl4 : FlatLen vs0 vs0.wsort vs0.q_prev vs0.q_next vs0.q_stamp
       wl4 wr4 vs0.score vs0.heap vs0.pos :=
     ⟨rfl, rfl, rfl, rfl, hwl4, hwr4, rfl, rfl, rfl⟩
-  dsimp only [reorderStableExpr, reorderDispatchExpr, reorderLoop4Expr, reorderLoop34Expr,
-    reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpHead1, Blocks.get,
-    ↓reduceDIte]
   refine wp_call_of_spec _ _
     (call_rescale_scores hRescale hok hfl4 (hL_pres _ _ (hfl4.to_pres hok) hL) hm4
       fun scinc' sc1 m5 hsc1 hm5 => ?_)
@@ -719,10 +678,6 @@ private theorem reorder_focus_relink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (reorderFocusRelinkExpr hp h n) ma' := by
   have hcv_lt := hok.cur_vars_lt
   have hws_len := hok.wsort_len
-  dsimp only [reorderFocusRelinkExpr, reorderFocusExpr, reorderDispatchExpr, reorderLoop4Expr,
-    reorderLoop34Expr, reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpBody0, eGrpHead0, eGrpHead1, eGrpHead2,
-    Blocks.get, ↓reduceDIte]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -812,10 +767,6 @@ public theorem reorder_focus_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hcv_lt := hok.cur_vars_lt
   have hflags_len := hok.flags_len
   have hws_len := hok.wsort_len
-  dsimp only [reorderFocusExpr, reorderDispatchExpr, reorderLoop4Expr, reorderLoop34Expr,
-    reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpHead1, Blocks.get,
-    ↓reduceDIte]
   refine wp_while_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 × PUnit => p)
     (fun p => h.cur_vars.toNat - p.2.1.toNat)
     (fun p ma => p.1.toNat ≤ p.2.1.toNat ∧ p.2.1.toNat ≤ h.cur_vars.toNat ∧
@@ -983,9 +934,6 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
   have htrc_len := hok.trc_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
     bv64_shl1_lt63_toNat (by omega)
-  dsimp only [reorderArenaExpr, reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
-    eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpHead1, Blocks.get,
-    ↓reduceDIte]
   refine wp_while_state1 (fun p : BitVec 64 => p) (fun p => h.arena_len.toNat - p.toNat)
     (fun _ m2 => ReorderWInv hp h vs0 F R m2)
     (fun Jp hJp => by

@@ -71,7 +71,6 @@ private structure WalkRunPostCol (F_cur : List (List Nat)) (h0 hC : FullHdr)
   hscap : hC.scratch_cap = h0.scratch_cap
   hun0 : ∀ a, a ∉ walkRunArrs → vsC a = vs0 a
   hva : vsC.values = vs0.values
-  hfl : vsC.flags = vs0.flags
   hlv : vsC.level = vs0.level
   hpt : vsC.phases_target = vs0.phases_target
   hre : vsC.reason = vs0.reason
@@ -184,7 +183,6 @@ private theorem walk_run_post_col_mk {F_cur : List (List Nat)} {h0 : FullHdr}
       hscap := by dsimp only [hR1, walkEnterDenseHdr]; cases h0; rfl
       hun0 := hun02
       hva := (hkeep .values (by decide)).trans hvaR1
-      hfl := (hkeep .flags (by decide)).trans (hunR1 .flags (by decide))
       hlv := (hkeep .level (by decide)).trans hlvR1
       hpt := (hkeep .phases_target (by decide)).trans (hunR1 .phases_target (by decide))
       hre := (hkeep .reason (by decide)).trans (hunR1 .reason (by decide))
@@ -316,7 +314,6 @@ private theorem walk_run_init_inv_from_conn {F_cur : List (List Nat)}
       rcases h with rfl | rfl | rfl | rfl <;> decide))).trans (hpc.hun0 a ha)
   exact walkRunInv_of_init (vsW := vs4) hbC hun40
     ((hkeep4 .values (by decide)).trans hpc.hva)
-    ((hkeep4 .flags (by decide)).trans hpc.hfl)
     ((hkeep4 .level (by decide)).trans hpc.hlv)
     ((hkeep4 .phases_target (by decide)).trans hpc.hpt)
     ((hkeep4 .reason (by decide)).trans hpc.hre)
@@ -835,7 +832,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
          fsteps_nogrp
          · ftactic =>
            have hbv_lt : (vsK.wsort[k.toNat].setWidth 64).toNat < hX1.cur_vars.toNat := by
-             rw [hcv1, BitVec.toNat_setWidth]; exact hc
+             rw [hcv1, BitVec.toNat_setWidth]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hc
            have hk_lim : k.toNat < 2 * hX1.max_vars.toNat := by
              rw [hmx1]
              exact Nat.lt_of_lt_of_le hk_lt (Nat.le_trans hbp_tl (Nat.le_trans htl_lim hwcap))

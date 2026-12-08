@@ -9,6 +9,7 @@ import LeanQbe.T.FastInterp.Pack64Dec
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.FastInterp.AttestBridge
 
 /-!
 # FastInterp Pack64 Axiom Audit (`Pack64.Axioms`)
@@ -400,5 +401,89 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPacked_eq_expected
+
+/-- info:
+'LeanQbe.T.FastInterp.compileAutoPar'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.compileAutoPar
+
+/-- info:
+'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar
+
+/-- info:
+'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_pre'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_pre
+
+/-- info:
+'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_post'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_post
+
+/-- info:
+'LeanQbe.T.FastInterp.Pack64Handle.ofVerified6'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Pack64Handle.ofVerified6
+
+/-- info:
+'LeanQbe.T.FastInterp.Pack64Handle.ofNativeProc'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Pack64Handle.ofNativeProc
+
+/-- info:
+'LeanQbe.T.FastInterp.Pack64PolyHandle.ofVerified6'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Pack64PolyHandle.ofVerified6
+
+/-- info:
+'LeanQbe.T.FastInterp.Pack64PolyHandle.ofSpec6'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Pack64PolyHandle.ofSpec6
+
+/-- info:
+'LeanQbe.T.FastInterp.Pack64PolyHandle.ofNativeProc'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Pack64PolyHandle.ofNativeProc
+
+/-- info:
+'LeanQbe.T.FastInterp.registerPack64Proc'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.registerPack64Proc
+
+/-- info:
+'LeanQbe.T.FastInterp.registerPack64PolyVerified6'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.registerPack64PolyVerified6
+
+/-- info:
+'LeanQbe.T.FastInterp.registerPack64PolyProc'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.registerPack64PolyProc
 
 end LeanQbeTest.T.FastInterp.Pack64.Axioms

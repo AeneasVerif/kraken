@@ -16,8 +16,9 @@ import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.Claims.Arm64.Compiler
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselCorePure
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.Encode
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.LratBytesProg
@@ -269,15 +270,15 @@ def ccmpMultiChunkImmFn : Fn :=
 
 /-! ## 6. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.armLoadDir_wp
-#print axioms LeanQbe.T.Arm64.armStoreDir_wp
-#print axioms LeanQbe.T.Arm64.armLoadSextDir_wp
-#print axioms LeanQbe.T.Arm64.armMovImm3_wp
-#print axioms LeanQbe.T.Arm64.armMovImm3I_isPure
-#print axioms LeanQbe.T.Arm64.armMovImm3I_noPair
-#print axioms LeanQbe.T.Arm64.armCcmp_spec
-#print axioms LeanQbe.T.Arm64.AsmV2.encodeInstr_sound
-#print axioms LeanQbe.T.Arm64.AsmV2.assembleArm64_sound
-#print axioms LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
+#assert_std3 LeanQbe.T.Arm64.armLoadDir_wp
+#assert_std3 LeanQbe.T.Arm64.armStoreDir_wp
+#assert_std3 LeanQbe.T.Arm64.armLoadSextDir_wp
+#assert_std3 LeanQbe.T.Arm64.armMovImm3_wp
+#assert_std3 LeanQbe.T.Arm64.armMovImm3I_isPure
+#assert_std3 LeanQbe.T.Arm64.armMovImm3I_noPair
+#assert_std3 LeanQbe.T.Arm64.armCcmp_spec
+#assert_std3 LeanQbe.T.Arm64.AsmV2.encodeInstr_sound
+#assert_std3 LeanQbe.T.Arm64.AsmV2.assembleArm64_sound
+#assert_std3 LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
 
 end LeanQbeTest.T.Arm64LdurMulTest

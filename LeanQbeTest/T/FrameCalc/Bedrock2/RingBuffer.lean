@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -55,11 +55,13 @@ Memory layout (the source's packed `raw_ring_buf_t`, `12 + 4 * cap` bytes):
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.RingBuffer
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! b2ring "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `b2ring) (forceExpose := true) "
 typedef struct {
   u32 capacity;
   u32 dequeue_pos;

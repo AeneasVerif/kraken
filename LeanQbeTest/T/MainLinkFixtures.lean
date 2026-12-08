@@ -8,6 +8,9 @@ public import Kraken.Layout
 public import Kraken.Separation
 public import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.FlatLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Multi-Chunk Linking Fixtures & Specifications (`MainLinkFixtures`)
@@ -162,5 +165,13 @@ theorem initMemBytes_len : initMemBytes.length ≤ 8192 :=
 
 theorem initMemBytes_cell : (cell64 0x1000#64 10#64 ⋆ emp) (initMemBytes.At 0x1000#64) :=
   initMemBytesOf_cell 10#64
+
+
+#assert_std3 twoChunkMod_acyclic
+#assert_std3 threeChunkMod_acyclic
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``fnBump_wf, ``fnDoubleBump_wf, ``fnTop_wf, ``twoChunkMod_wf, ``threeChunkMod_wf, ``bump_wp,
+  ``doubleBump_wp, ``top_wp, ``twoChunkMod_wp, ``threeChunkMod_wp, ``initMemBytes_len,
+  ``initMemBytes_cell]
 
 end LeanQbeTest.T.MainLinkFixtures

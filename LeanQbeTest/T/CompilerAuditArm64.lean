@@ -8,6 +8,9 @@ import LeanQbe.T.Arm64.LinkRec
 import LeanQbe.T.Arm64.Litmus
 import LeanQbeTest.T.MainLinkArm64Test
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # AAPCS64 AArch64 Backend, Multi-Chunk Linker, Cyclic Recursion, & Litmus Audit
@@ -371,30 +374,14 @@ end IselStepArmAudit
 
 /-! ## 6. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_gpr
-#print axioms audit_frame
-#print axioms audit_label_clean
-#print axioms audit_arm_to_isa
-#print axioms audit_leaf_zero_frame
-#print axioms audit_parity
-#print axioms audit_link2_run
-#print axioms audit_link3_run
-#print axioms audit_link_neg
-#print axioms audit_rec_neg
-#print axioms audit_is_even
-#print axioms audit_rec_sum
-#print axioms audit_is_even_nv
-#print axioms audit_rec_sum_nv
-#print axioms audit_tracer
-#print axioms audit_twice
-#print axioms audit_spill10
-#print axioms audit_sumcall
-#print axioms audit_tracer_nv
-#print axioms audit_twice_exit
-#print axioms audit_arm_upd_regs
-#print axioms audit_arm_nzcv
-#print axioms audit_arm_st_eq
-#print axioms audit_arm_ldr_cons
-#print axioms audit_arm_ldr_last
+#assert_std3 audit_gpr
+#assert_std3 audit_frame
+#assert_std3 audit_label_clean
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``audit_arm_to_isa, ``audit_leaf_zero_frame, ``audit_parity, ``audit_link2_run,
+  ``audit_link3_run, ``audit_link_neg, ``audit_rec_neg, ``audit_is_even, ``audit_rec_sum,
+  ``audit_is_even_nv, ``audit_rec_sum_nv, ``audit_tracer, ``audit_twice, ``audit_spill10,
+  ``audit_sumcall, ``audit_tracer_nv, ``audit_twice_exit, ``audit_arm_upd_regs,
+  ``audit_arm_nzcv, ``audit_arm_st_eq, ``audit_arm_ldr_cons, ``audit_arm_ldr_last]
 
 end CompilerAuditArm64

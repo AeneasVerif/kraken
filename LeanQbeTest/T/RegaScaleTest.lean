@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Spill
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Target
 meta import LeanQbe.T.Spill
@@ -213,9 +214,9 @@ theorem spill20_lower :
     Rega.lowerFn smallIsa hints_spill20 {} fn_spill20 = .ok code_spill20 := by t_kernel_rfl
 theorem spill20_spills : hints_spill20.nslots > 0 := by decide
 
-#print axioms sl1000_lower
-#print axioms sl2000_lower
-#print axioms bl250_lower
-#print axioms spill20_lower
+#assert_std3 sl1000_lower
+#assert_std3 sl2000_lower
+#assert_std3 bl250_lower
+#assert_std3 spill20_lower
 
 end LeanQbe.T.RegaScaleTest

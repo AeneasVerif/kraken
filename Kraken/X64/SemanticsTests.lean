@@ -58,7 +58,7 @@ private def wrapping : MachineData :=
 /-! `cld`/`std` write only the direction flag. -/
 
 private def runOp (op : Operation .W64) (s : MachineData) : Option MachineData :=
-  let : Labels := ⟨fun _ => 0⟩
+  let : Labels := ⟨fun _ => none⟩
   let : AddressSize := ⟨.W64⟩
   match op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump") with
   | .done st => some st.data
@@ -81,7 +81,8 @@ asm tests can't run. -/
 private def runDiv (asm : Program) : String ⊕ (UInt64 × UInt64) :=
   let r : Except String _ := do
     let exe := Program.fakeLayout (⸨prog| start: ⸩ ++ asm ++ ⸨prog| end: ⸩)
-    let s ← Executable.eval exe ⟨{}, exe.labels.label "start"⟩ (·.pc = exe.labels.label "end")
+    let some start := exe.labels.label? "start" | .error "missing start"
+    let s ← Executable.eval exe ⟨{}, start⟩ (fun st => some st.pc == exe.labels.label? "end")
     return (s.data.regs.rax, s.data.regs.rdx)
   match r with | .ok v => .inr v | .error e => .inl e
 
@@ -112,7 +113,7 @@ private def divideError : String ⊕ (UInt64 × UInt64) := .inl "#DE: Divide err
 /-! Bit-counting (`lzcnt`, `tzcnt`, `popcnt`): flag behavior and `.W8` fallback. -/
 
 private def runOpW {w : Width} (op : Operation w) (s : MachineData) : Effects :=
-  let : Labels := ⟨fun _ => 0⟩
+  let : Labels := ⟨fun _ => none⟩
   let : AddressSize := ⟨.W64⟩
   op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump")
 
@@ -230,3 +231,14 @@ private def bitcntOk {w : Width} (op : Operation w) (s : MachineData)
   resolveAll 1 (runOpW (.sarx .bx (.reg .ax) .cx) {})
 #guard resolveAll 0 (runOpW (.rorx .bx (.reg .ax) (.int64 1)) {}) !=
   resolveAll 1 (runOpW (.rorx .bx (.reg .ax) (.int64 1)) {})
+
+/-! `interp!` and `jcc` resolve labels through the `Labels` instance. -/
+
+@[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
+
+#guard (letI := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
+
+#guard match (letI := known; letI : AddressSize := ⟨.W64⟩
+    Operation.interp (w := .W64) (.jcc .z "known") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .done st => st.pc == 16
+  | _ => false

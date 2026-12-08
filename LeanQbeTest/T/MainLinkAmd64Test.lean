@@ -7,9 +7,11 @@ import LeanQbe.T.MainSplice
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbeTest.T.MainLinkFixtures
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.MainLinkFixtures
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Compositional Multi-Chunk Linking Test on SysV x64 (`MainLink` + `MainLinkSplice`)
@@ -76,12 +78,12 @@ theorem threeChunkMod_supp :
 
 /-! ## 2. Literal-backed per-chunk compilation (`splice_chunk_literals` + `compileCheckedLit`) -/
 
-splice_module_hints chunk1Hints x64Target.toIsa x64LegalTarget chunk1Fns
-splice_module_hints chunk2Hints x64Target.toIsa x64LegalTarget chunk2Fns
-splice_module_hints chunk3Hints x64Target.toIsa x64LegalTarget chunk3Fns
+splice_module_hints chunk1Hints x64Isa x64LegalTarget chunk1Fns
+splice_module_hints chunk2Hints x64Isa x64LegalTarget chunk2Fns
+splice_module_hints chunk3Hints x64Isa x64LegalTarget chunk3Fns
 
 splice_chunk_literals chunk1Code chunk1Bounds chunk1Sigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 chunk1Fns chunk1Hints
+  x64Isa x64LegalTarget x64Frame.raBytes [] [] 0 chunk1Fns chunk1Hints
 
 theorem chunk1_cm :
     compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
@@ -99,7 +101,7 @@ def chunk1Compiled : Compiled x64Target x64LegalTarget [] [] 0 chunk1Fns chunk1H
     [] [] 0 chunk1Fns chunk1Hints 2048 chunk1Code chunk1Bounds chunk1_cm chunk1_meta
 
 splice_chunk_literals chunk2Code chunk2Bounds chunk2Sigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (chunk1Sigs ++ []) [] 0 chunk2Fns chunk2Hints
 
 theorem chunk2_cm :
@@ -124,7 +126,7 @@ theorem chunk2_meta :
 def parBumpExt : List (SigEntry × Nat) := [(("bump", [i64, i64], [i64]), 0)]
 
 splice_chunk_literals chunk2ParCode chunk2ParBounds chunk2ParSigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   parBumpExt [] 0 chunk2Fns chunk2Hints
 
 theorem chunk2Par_cm :
@@ -144,7 +146,7 @@ theorem chunk2Par_meta :
     chunk2Par_cm chunk2Par_meta
 
 splice_chunk_literals chunk3Code chunk3Bounds chunk3Sigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (chunk2ParSigs ++ chunk1Sigs) [] 0 chunk3Fns chunk3Hints
 
 theorem chunk3_cm :
@@ -266,9 +268,9 @@ theorem threeChunk_run_ret1_sep :
 /-! ## 4. Negative metadata checks (duplicate name, exit collision, bound mismatch) -/
 
 def dupChunkFns : List Fn := [{ fnDoubleBump with name := "bump" }]
-splice_module_hints dupChunkHints x64Target.toIsa x64LegalTarget dupChunkFns
+splice_module_hints dupChunkHints x64Isa x64LegalTarget dupChunkFns
 splice_chunk_literals dupChunkCode dupChunkBounds dupChunkSigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (chunk1Sigs ++ []) [] 0 dupChunkFns dupChunkHints
 
 def dupChunkCompiled :
@@ -299,24 +301,24 @@ theorem link_bad_bound_rejected :
 
 /-! ## 5. Axiom Audit -/
 
-#print axioms LeanQbe.T.compileModule_mono_lookupBound
-#print axioms LeanQbe.T.compileModule_append
-#print axioms LeanQbe.T.compileCheckedLit
-#print axioms LeanQbe.T.compileCheckedLitWithLabels
-#print axioms LeanQbe.T.linkCompiled
-#print axioms LeanQbe.T.linkCompiledList
-#print axioms LeanQbe.T.linkCompiled_fnSpec
-#print axioms LeanQbe.T.linkCompiledList_fnSpec
-#print axioms twoChunk_link_check
-#print axioms twoChunk_bound_eq
-#print axioms twoChunk_doubleBump_fnSpec
-#print axioms twoChunk_run_ret1_sep
-#print axioms threeChunk_link_check
-#print axioms threeChunk_top_bound_eq
-#print axioms threeChunk_top_fnSpec
-#print axioms threeChunk_run_ret1_sep
-#print axioms link_dup_name_rejected
-#print axioms exit_collision_rejected
-#print axioms link_bad_bound_rejected
+#assert_std3 LeanQbe.T.compileModule_mono_lookupBound
+#assert_std3 LeanQbe.T.compileModule_append
+#assert_std3 LeanQbe.T.compileCheckedLit
+#assert_std3 LeanQbe.T.compileCheckedLitWithLabels
+#assert_std3 LeanQbe.T.linkCompiled
+#assert_std3 LeanQbe.T.linkCompiledList
+#assert_std3 LeanQbe.T.linkCompiled_fnSpec
+#assert_std3 LeanQbe.T.linkCompiledList_fnSpec
+#assert_std3 twoChunk_link_check
+#assert_std3 twoChunk_bound_eq
+#assert_std3 twoChunk_doubleBump_fnSpec
+#assert_std3 threeChunk_link_check
+#assert_std3 threeChunk_top_bound_eq
+#assert_std3 threeChunk_top_fnSpec
+#assert_std3 link_dup_name_rejected
+#assert_std3 exit_collision_rejected
+#assert_std3 link_bad_bound_rejected
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``twoChunk_run_ret1_sep, ``threeChunk_run_ret1_sep]
 end LeanQbeTest.T.MainLinkAmd64Test

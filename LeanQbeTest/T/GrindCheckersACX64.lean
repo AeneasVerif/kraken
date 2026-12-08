@@ -9,17 +9,18 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Proc
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Native.Std3GuardElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.GrindCheckers.AC.Proc
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3GuardElab
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Closed x86-64 Realization & Regression Suite for `GrindCheckers.AC`
@@ -116,12 +117,8 @@ assert_std3 ac_x64_spec
 assert_std3 ac_x64_consistent
 assert_std3 ac_x64_exists_returns
 
-run_meta do
-  for thm in [``acVerified6, ``ac_fastinterp_sound,
-      ``ac_fastinterp_norm_eq_sound, ``ac_fastinterp_chain_sound] do
-    for ax in ← Lean.collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``acVerified6, ``ac_fastinterp_sound,
+      ``ac_fastinterp_norm_eq_sound, ``ac_fastinterp_chain_sound]
 
 /-! ## 3. End-to-End `FastInterp` (`SlotAlloc` + `Fuse` + `Pack64`) Functional Tests -/
 

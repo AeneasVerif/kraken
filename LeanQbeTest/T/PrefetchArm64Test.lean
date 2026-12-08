@@ -5,18 +5,19 @@ import LeanQbe.T.Arm64.AsmV2.Sound
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Driver
 import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.Sound
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
 meta import Kraken.AArch64.Print
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End AArch64 Prefetch Compilation & ELF Emission Test (`PrefetchArm64Test`)
 
-Verifies C0 `c0_prefetch0`/`c0_prefetch1` -> full `Driver.compileFnFlat armTarget.toIsa`
+Verifies C0 `c0_prefetch0`/`c0_prefetch1` -> full `Driver.compileFnFlat armIsa`
 optimizer + legalization + register allocation + Arm64 isel -> AArch64 assembly containing
 `prfm pldl1keep` and `prfm pldl2keep` -> `Arm64.AsmV2.assembleArm64` -> `Elf64` object bytes.
 -/
@@ -37,16 +38,15 @@ u64 pf_arm64_fn(const u64 *p, const u64 *q) {
 }
 "
 
-private meta def countSubstr (haystack needle : String) : Nat :=
-  if needle.isEmpty then 0 else (haystack.splitOn needle).length - 1
+open LeanQbeTest.T.Common.StrUtil (countSub)
 
 run_meta do
-  let dirs ← match Driver.compileFnFlat armTarget.toIsa armLegalTarget pf_arm64_fn with
+  let dirs ← match Driver.compileFnFlat armIsa armLegalTarget pf_arm64_fn with
     | .ok ds => pure ds
     | .error e => throwError "arm64 compileFnFlat failed: {e}"
   let asmStr := Kraken.AArch64.print dirs
-  let n0 := countSubstr asmStr "prfm pldl1keep"
-  let n1 := countSubstr asmStr "prfm pldl2keep"
+  let n0 := countSub asmStr "prfm pldl1keep"
+  let n1 := countSub asmStr "prfm pldl2keep"
   if n0 < 2 then
     throwError "expected >= 2 'prfm pldl1keep' in Arm64 asm (got {n0}):\n{asmStr}"
   if n1 < 2 then
@@ -75,12 +75,12 @@ run_meta do
   let some propFn :=
     LeanQbe.T.Examples.Kissat.Src.PropSearch.fns.find? (·.name == "kissat_search_propagate")
     | throwError "missing kissat_search_propagate in Kissat.Src.PropSearch.fns"
-  let propDirs ← match Driver.compileFnFlat armTarget.toIsa armLegalTarget propFn with
+  let propDirs ← match Driver.compileFnFlat armIsa armLegalTarget propFn with
     | .ok ds => pure ds
     | .error e => throwError "arm64 compileFnFlat kissat_search_propagate failed: {e}"
   let propAsm := Kraken.AArch64.print propDirs
-  let kp0 := countSubstr propAsm "prfm pldl1keep"
-  let kp1 := countSubstr propAsm "prfm pldl2keep"
+  let kp0 := countSub propAsm "prfm pldl1keep"
+  let kp1 := countSub propAsm "prfm pldl2keep"
   if kp0 < 1 || kp1 < 1 then
     throwError "expected >= 1 pldl1keep & pldl2keep in kissat_search_propagate (got {kp0}, {kp1})"
   IO.println <|

@@ -75,9 +75,9 @@ launch_step() {
 
 step_1_whitespace() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    git diff --check "$BASE"
+    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   else
-    git diff --check
+    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   fi
 }
 
@@ -90,7 +90,15 @@ import re, subprocess, sys
 base = sys.argv[1]
 pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
 merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
-raw = subprocess.check_output(["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"], text=True)
+log_args = ["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"]
+for upstream_ref in ("origin/main", "upstream/main"):
+    if subprocess.run(
+        ["git", "rev-parse", "--verify", f"{upstream_ref}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        log_args.append(f"^{upstream_ref}")
+raw = subprocess.check_output(log_args, text=True)
 bad = []
 for rec in raw.split("\0"):
     if not rec:
@@ -283,11 +291,294 @@ step_4_kissat_c0() {
   fi
 }
 
+step_3d_native_static() {
+  if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    timeout 30 bash "$ROOT/native/check.sh" --static-only
+    return $?
+  fi
+  timeout 30 python3 -B - "$ROOT" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+root = Path(sys.argv[1]).resolve()
+native_check = root / "native" / "check.sh"
+script_sha = hashlib.sha256(native_check.read_bytes()).hexdigest()
+
+cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+cache_path = cache_home / "lean-qbe" / "native_static_scan_v1.json"
+
+TARGETED_EXACT = frozenset(
+    {
+        "lean-toolchain",
+        "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean",
+        "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean",
+        "bv_decide_qbe/BvDecideQbe/FFI.lean",
+        "LeanQbeTest/T/WasmAriscaBVFfi.lean",
+        "LeanQbeTest/T/Std3GuardTest.lean",
+        "examples/collatz_onefile/CollatzOneFile.lean",
+        "LeanQbeTest/T/CompilerCoverageFixture.lean",
+        "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
+    }
+)
+TARGETED_PREFIXES = ("native/", "attest/", "LeanQbe/T/Native/")
+TARGETED_DIRS = frozenset({"native", "attest", "LeanQbe/T/Native"})
+
+
+def is_targeted(rel: str) -> bool:
+    clean = rel.rstrip("/")
+    return rel.startswith(TARGETED_PREFIXES) or clean in TARGETED_EXACT or clean in TARGETED_DIRS
+
+
+def run_full_static() -> int:
+    return subprocess.run(
+        ["timeout", "30", "bash", str(native_check), "--static-only"],
+        check=False,
+    ).returncode
+
+
+# 1. Inspect working-tree / index changes and untracked files in one git invocation.
+st_res = subprocess.run(
+    ["git", "-C", str(root), "status", "--porcelain=v1", "-z", "-uall"],
+    capture_output=True,
+    check=False,
+)
+if st_res.returncode != 0:
+    sys.exit(run_full_static())
+
+dirty_paths: set[str] = set()
+tokens = st_res.stdout.split(b"\0")
+idx = 0
+while idx < len(tokens):
+    tok = tokens[idx]
+    idx += 1
+    if not tok:
+        continue
+    if len(tok) < 4:
+        sys.exit(run_full_static())
+    code = tok[:2].decode("utf-8", errors="replace")
+    path_s = tok[3:].decode("utf-8")
+    dirty_paths.add(path_s)
+    if code[0] in ("R", "C") or code[1] in ("R", "C"):
+        if idx < len(tokens) and tokens[idx]:
+            dirty_paths.add(tokens[idx].decode("utf-8"))
+        idx += 1
+
+# 2. Read indexed blob hashes for all tracked files in one git invocation.
+ls_res = subprocess.run(
+    ["git", "-C", str(root), "ls-files", "-s", "-z"],
+    capture_output=True,
+    check=False,
+)
+if ls_res.returncode != 0:
+    sys.exit(run_full_static())
+
+lean_index: dict[str, str] = {}
+targeted_index: list[tuple[str, str]] = []
+for raw_entry in ls_res.stdout.split(b"\0"):
+    if not raw_entry:
+        continue
+    meta, _, rel_b = raw_entry.partition(b"\t")
+    if not rel_b:
+        continue
+    parts = meta.split()
+    if len(parts) < 2:
+        continue
+    blob_sha = parts[1].decode("ascii", errors="ignore")
+    rel = rel_b.decode("utf-8")
+    if is_targeted(rel):
+        targeted_index.append((rel, blob_sha))
+    elif rel.endswith(".lean"):
+        lean_index[rel] = blob_sha
+
+targeted_index.sort()
+targeted_payload = json.dumps(
+    {"script": script_sha, "targeted": targeted_index},
+    separators=(",", ":"),
+).encode("utf-8")
+targeted_key = hashlib.sha256(targeted_payload).hexdigest()
+
+cache_data: dict[str, object] = {}
+if cache_path.is_file():
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cache_data = loaded
+    except (OSError, json.JSONDecodeError):
+        cache_data = {}
+
+targeted_keys = [k for k in cache_data.get("targeted_keys", []) if isinstance(k, str)]
+blobs_by_script = cache_data.get("blobs_by_script", {})
+if not isinstance(blobs_by_script, dict):
+    blobs_by_script = {}
+clean_blobs = set(
+    b for b in blobs_by_script.get(script_sha, []) if isinstance(b, str)
+)
+
+def save_cache(new_keys: list[str], updated_blobs: set[str]) -> None:
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        # Keep a small bounded history across scripts/worktrees.
+        blobs_map = {
+            k: v
+            for k, v in blobs_by_script.items()
+            if isinstance(k, str) and isinstance(v, list) and k != script_sha
+        }
+        if len(blobs_map) > 3:
+            for old_k in list(blobs_map.keys())[:-3]:
+                blobs_map.pop(old_k, None)
+        blobs_list = sorted(updated_blobs)
+        if len(blobs_list) > 60000:
+            blobs_list = blobs_list[-60000:]
+        blobs_map[script_sha] = blobs_list
+        payload = {
+            "targeted_keys": new_keys[-32:],
+            "blobs_by_script": blobs_map,
+        }
+        tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}")
+        tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+
+targeted_dirty = any(is_targeted(p) for p in dirty_paths)
+if targeted_dirty or targeted_key not in targeted_keys:
+    rc = run_full_static()
+    if rc != 0:
+        sys.exit(rc)
+    new_keys = [k for k in targeted_keys if k != targeted_key]
+    if not targeted_dirty:
+        new_keys.append(targeted_key)
+    for rel, blob_sha in lean_index.items():
+        if rel not in dirty_paths:
+            clean_blobs.add(blob_sha)
+    save_cache(new_keys, clean_blobs)
+    sys.exit(0)
+
+# 3. Cache hit for native/attest/allowlist Checks 1, 3b/3c allowlists, 4..8.
+# Pre-screen only dirty, untracked, or uncached `.lean` files using exact
+# repo-wide triggers from native/check.sh; any candidate hit delegates to
+# full `native/check.sh --static-only` for exact comment/string stripping & msgs.
+import_all_native_re = re.compile(
+    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+"
+    r"(?:LeanQbeNative|LeanQbe\.Native|LeanQbeAttest)\b"
+)
+axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
+axiom_bypass_re = re.compile(
+    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking)(?![A-Za-z0-9_'])"
+)
+
+to_scan: list[tuple[str, str | None]] = []
+seen_rel: set[str] = set()
+for rel, blob_sha in lean_index.items():
+    if rel in dirty_paths or blob_sha not in clean_blobs:
+        seen_rel.add(rel)
+        to_scan.append((rel, None if rel in dirty_paths else blob_sha))
+for rel in sorted(dirty_paths):
+    if rel.endswith(".lean") and not is_targeted(rel) and rel not in seen_rel:
+        seen_rel.add(rel)
+        to_scan.append((rel, None))
+
+new_clean_blobs: set[str] = set()
+for rel, clean_blob in to_scan:
+    p = root / rel
+    if not p.is_file() or ".lake" in p.parts or ".git" in p.parts:
+        continue
+    txt = p.read_text(encoding="utf-8")
+    hit = False
+    if "import" in txt:
+        for raw_ln in txt.splitlines():
+            if import_all_native_re.match(raw_ln.split("--", 1)[0]):
+                hit = True
+                break
+    if not hit and "runAttestedWith" in txt:
+        hit = True
+    if not hit and "axiomDecl" in txt and axiom_decl_re.search(txt):
+        hit = True
+    if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
+        hit = True
+    if not hit and ("terpHook" in txt or "_interp_hook_obs" in txt):
+        hit = True
+    if hit:
+        rc = run_full_static()
+        sys.exit(rc)
+    if clean_blob is not None:
+        new_clean_blobs.add(clean_blob)
+
+if new_clean_blobs:
+    clean_blobs.update(new_clean_blobs)
+    save_cache(targeted_keys, clean_blobs)
+
+print(
+    f"native/check.sh (static cached): OK "
+    f"(clean_blobs={len(clean_blobs)}, scanned={len(to_scan)})"
+)
+PY
+}
+
+step_3e_pack64_vm() {
+  local fastinterp_changed=""
+  if [ "$HAS_BASE_COMMIT" -eq 1 ] && [ "${LEANQBE_NO_SCAN_CACHE:-0}" != "1" ]; then
+    fastinterp_changed="$({
+      git diff --name-only --diff-filter=ACMRD "$BASE" -- \
+        LeanQbe/T/FastInterp \
+        scripts/check_pack64_vm.py \
+        scripts/opt_pack64_c.py \
+        'scripts/_opt_pack64*.py' \
+        lakefile.toml \
+        lean-toolchain 2>/dev/null || true
+      git ls-files --others --exclude-standard -- \
+        LeanQbe/T/FastInterp \
+        scripts/check_pack64_vm.py \
+        scripts/opt_pack64_c.py \
+        'scripts/_opt_pack64*.py' \
+        lakefile.toml \
+        lean-toolchain 2>/dev/null || true
+    } | head -n 1 || true)"
+    if [ -z "$fastinterp_changed" ]; then
+      timeout 15 python3 -B - "$ROOT" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+import check_pack64_vm as cp
+
+if not (hasattr(cp, "find_lean_src") and hasattr(cp, "analyze_pack64_source")):
+    os.execvp("python3", ["python3", "-B", str(root / "scripts/check_pack64_vm.py"), "--root", str(root)])
+
+lean_src = cp.find_lean_src(root, None)
+if lean_src.is_file():
+    res = cp.analyze_pack64_source(lean_src.read_text(encoding="utf-8"), source_name=lean_src.name)
+    if res.errors:
+        for e in res.errors:
+            print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(
+        f"check_pack64_vm: source OK ({lean_src.name}; "
+        f"primary_arms={len(res.primary_literals)}<=42, "
+        f"wildcards={res.primary_wildcards}, "
+        f"secondary_arms={len(res.secondary_literals)}) [obj check skipped: FastInterp unchanged vs base]"
+    )
+else:
+    print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
+PY
+      return $?
+    fi
+  fi
+  timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+}
+
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
-  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
+  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
 launch_step "2b" "" \
   timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \
@@ -311,12 +602,17 @@ fi
 
 if [ -f "$ROOT/native/check.sh" ]; then
   launch_step "3d" "== preflight: 3d. native/ TCB & import-all guard (<1s) ==" \
-    timeout 30 bash "$ROOT/native/check.sh" --static-only
+    step_3d_native_static
 fi
 
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   launch_step "3e" "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) ==" \
-    timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+    step_3e_pack64_vm
+fi
+
+if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
+  launch_step "3f" "== preflight: 3f. guestWmWasmBytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
 fi
 
 launch_step "4" "" step_4_kissat_c0

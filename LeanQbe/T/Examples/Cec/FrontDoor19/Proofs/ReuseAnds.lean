@@ -723,11 +723,12 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
           have hG' : (isImpl32 == 0#32) = true := by simpa using hG
           rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
           simp only [Bool.false_eq_true, ↓reduceIte]
-          have hSt := store_fd_pos0 (cx := cxPtr) (s := s) (m := ml)
+          have hSt := store_fd_u64 2 (by decide) 16 rfl
+            (cx := cxPtr) (s := s) (m := ml)
             (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
               array (t := i32) s.pi_val piVal ⋆
-              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop) st.pCur
-            (by framecalc using hml)
+              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
+            (by framecalc using hml) st.pCur { s with pos0 := st.pCur } rfl rfl
           rw [wp_store]; dsimp only [Arg.val]
           refine ⟨hSt.1, ?_⟩
           rw [wp_jump]; apply hJexit
@@ -738,11 +739,12 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
           have hI'' : (isImpl32 == 0#32) = false := by simpa using hI'
           rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
           simp only [Bool.false_eq_true, ↓reduceIte]
-          have hSt := store_fd_pos1 (cx := cxPtr) (s := s) (m := ml)
+          have hSt := store_fd_u64 5 (by decide) 40 rfl
+            (cx := cxPtr) (s := s) (m := ml)
             (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
               array (t := i32) s.pi_val piVal ⋆
-              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop) st.pCur
-            (by framecalc using hml)
+              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
+            (by framecalc using hml) st.pCur { s with pos1 := st.pCur } rfl rfl
           rw [wp_store]; dsimp only [Arg.val]
           refine ⟨hSt.1, ?_⟩
           rw [wp_jump]; apply hJexit
@@ -802,19 +804,24 @@ public theorem fd19_emit_ands_wp (Γ : Env)
     rw [hMl]
     have hTupPtr : xs = (xs.fst, ()) := by rcases xs with ⟨v, ⟨⟩⟩; rfl
     rw [hTupPtr, hPtrEq]
-    refine wp_join_fd i64 (load_fd_aig0_len hmCtxReal) (load_fd_aig1_len hmCtxReal) ?_
+    refine wp_join_fd i64 (load_fd_u64 1 (by decide) 8 rfl hmCtxReal)
+      (load_fd_u64 4 (by decide) 32 rfl hmCtxReal) ?_
     intro bufLen hLenEq; subst hLenEq
-    refine wp_join_fd i64 (load_fd_pos0 hmCtxReal) (load_fd_pos1 hmCtxReal) ?_
+    refine wp_join_fd i64 (load_fd_u64 2 (by decide) 16 rfl hmCtxReal)
+      (load_fd_u64 5 (by decide) 40 rfl hmCtxReal) ?_
     intro initPos hPosEq; subst hPosEq
-    refine wp_join_fd i32 (load_fd_I0 hmCtxReal) (load_fd_I1 hmCtxReal) ?_
+    refine wp_join_fd i32 (load_fd_u32 1 (by decide) 140 rfl hmCtxReal)
+      (load_fd_u32 6 (by decide) 160 rfl hmCtxReal) ?_
     intro ibuf32 hIEq; subst hIEq
-    refine wp_join_fd i32 (load_fd_L0 hmCtxReal) (load_fd_L1 hmCtxReal) ?_
+    refine wp_join_fd i32 (load_fd_u32 2 (by decide) 144 rfl hmCtxReal)
+      (load_fd_u32 7 (by decide) 164 rfl hmCtxReal) ?_
     intro lbuf32 hLEq; subst hLEq
-    refine wp_join_fd i32 (load_fd_A0 hmCtxReal) (load_fd_A1 hmCtxReal) ?_
+    refine wp_join_fd i32 (load_fd_u32 4 (by decide) 152 rfl hmCtxReal)
+      (load_fd_u32 9 (by decide) 172 rfl hmCtxReal) ?_
     intro abuf32 hAEq; subst hAEq
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [wp_load]; refine ⟨s.work_ptr, load_fd_work_ptr hmCtxReal, ?_⟩
+    rw [wp_load]; refine ⟨s.work_ptr, load_fd_u64 8 (by decide) 64 rfl hmCtxReal, ?_⟩
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
     simp only [Bool.false_eq_true, ↓reduceIte]
     refine wp_join1 (fun (xs : Tup Val [i64]) ml => xs.fst = (if (isImpl32 == 0#32) = true
@@ -934,7 +941,7 @@ public theorem fd19_emit_ands_wp (Γ : Env)
         have hI'' : (isImpl32 == 0#32) = false := by simpa using hI'
         rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [wp_load]; refine ⟨s.A0, load_fd_A0 hmCtxReal, ?_⟩
+        rw [wp_load]; refine ⟨s.A0, load_fd_u32 4 (by decide) 152 rfl hmCtxReal, ?_⟩
         rw [wp_let_zext_eq]; constructor; · decide
         rw [wp_let_mul_eq, lift2_mul64]; dsimp only [Arg.val, Ty.hasFloat]
         simp only [Bool.false_eq_true, ↓reduceIte]
@@ -945,14 +952,16 @@ public theorem fd19_emit_ands_wp (Γ : Env)
     rw [liftCmp_eq_i32, wp_jnz]; constructor
     · intro hG
       have hG' : (isImpl32 == 0#32) = true := by simpa using hG
-      rw [wp_load]; refine ⟨s.aig0_ptr, load_fd_aig0_ptr hmCtxReal, ?_⟩
+      rw [wp_load]; refine ⟨s.aig0_ptr, by
+        have h := load_fd_u64 0 (by decide) 0 rfl hmCtxReal
+        rwa [show cxPtr + 0 = cxPtr from BitVec.add_zero cxPtr] at h, ?_⟩
       rw [wp_jump]; apply hJ
       exact ⟨by simp [hG'], rfl⟩
     · intro hI'
       have hI'' : (isImpl32 == 0#32) = false := by simpa using hI'
       rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [wp_load]; refine ⟨s.aig1_ptr, load_fd_aig1_ptr hmCtxReal, ?_⟩
+      rw [wp_load]; refine ⟨s.aig1_ptr, load_fd_u64 3 (by decide) 24 rfl hmCtxReal, ?_⟩
       rw [wp_jump]; apply hJ
       exact ⟨by simp [hI''], rfl⟩
 

@@ -35,24 +35,23 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.BvaHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
-import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # XFree Witnesses & Framed `ArrSet` Callee Contracts for `Proofs.Factor` (`Proofs.Factor.Deps`)
 
-Re-exports `15` `*_xfree` witnesses and provides `ArrSet`-framed callee adapters for all `11`
+Re-exports `14` `*_xfree` witnesses and provides `ArrSet`-framed callee adapters for all `11`
 external callees (`Arena.{arena_next,allocate_clause}`, `Watch.{defrag_vectors,push_watch,
 factor_unwatch_large,factor_flush_large}`, `Limits.{fill_u64,ext_get64,ext_set64,
-mark_added_literal}`, `Internal.init_fresh_variable`) plus `ArrSet` subset carve/uncarve helpers
-(`0` `public section`, `set_option framecalc.check true`, `0` `FullMem`, `0` `Src.*` / `Proof.*`
-imports).
+mark_added_literal}`, `Internal.init_fresh_variable`) via `ArrContractLemmas` + `Contracts`
+(`0` `FrameCalc`, `0` 41-way `cases`, `0` `FullMem`, `0` `Src.*` / `Proof.*` imports).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
@@ -61,16 +60,15 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Factor
-open LeanQbe.T.Examples.Kissat.Proofs.Watch
-open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-/-! ## 1. `XFree` Witnesses (`15` Functions) -/
+/-! ## 1. `XFree` Witnesses (`14` Functions) -/
 
 public theorem factorStepsCapSpec_xfree : Spec.XFree factorStepsCapSpec := by xfree
 public theorem factorClauseLinesSpec_xfree : Spec.XFree factorClauseLinesSpec := by xfree
@@ -95,7 +93,7 @@ public theorem arrSet_carve_sep {h : FullHdr} {sub parent : List ArrayFieldTag} 
     (hm : (P ⋆ ArrSet h parent vs ⋆ R) m) :
     (P ⋆ ArrSet h sub vs ⋆ (ArrSet h (parent.filter fun x => decide ¬x ∈ sub) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub hnd_p hnd_s] at hm
-  framecalc
+  exact sep_cast hm (by ac_rfl)
 
 public theorem arrSet_uncarve_sep {h h' : FullHdr} {sub parent : List ArrayFieldTag}
     {vs vs' : ArrVals} {P R : Mem 64 → Prop} {m' : Mem 64}
@@ -107,15 +105,11 @@ public theorem arrSet_uncarve_sep {h h' : FullHdr} {sub parent : List ArrayField
   have hkeep : ArrSet h (parent.filter fun x => decide ¬x ∈ sub) vs =
       ArrSet h' (parent.filter fun x => decide ¬x ∈ sub) vs' := by
     rw [ArrSet.congr_hdr hcfg]
-    refine ArrSet.congr_vals fun a ha => ?_
-    simp only [List.mem_filter, decide_eq_true_eq] at ha
-    exact (hout a ha.1 ha.2).symm
-  have hmerge := ArrSet.merge (h := h') (vs := vs') sub hsub hnd_p hnd_s
+    exact ArrSet.congr_vals fun a ha =>
+      let ⟨hp, hns⟩ := List.mem_filter.mp ha; (hout a hp (of_decide_eq_true hns)).symm
   rw [hkeep] at hm'
-  have hm'' : (P ⋆ (ArrSet h' sub vs' ⋆
-      ArrSet h' (parent.filter fun x => decide ¬x ∈ sub) vs') ⋆ R) m' := by
-    framecalc
-  rwa [hmerge] at hm''
+  rw [ArrSet.carve (h := h') (vs := vs') sub hsub hnd_p hnd_s]
+  exact sep_cast hm' (by ac_rfl)
 
 /-! ## 3. Framed `Limits.kissat_fill_u64` Wrapper for `i32` Arrays -/
 
@@ -203,11 +197,6 @@ public theorem fillU64I32_of_spec {Γ : Env}
       have hxs'_j : xs'[j] = xs'[2 * (j / 2) + 1] := by simp only [hj_eq]
       rw [hxs'_j, hleft]
 
-public theorem u64ToU32Lo_zero : u64ToU32Lo 0#64 = 0#32 := by decide
-public theorem u64ToU32Hi_zero : u64ToU32Hi 0#64 = 0#32 := by decide
-public theorem u64ToU32Lo_allOnes : u64ToU32Lo 0xffffffffffffffff#64 = 0xffffffff#32 := by decide
-public theorem u64ToU32Hi_allOnes : u64ToU32Hi 0xffffffffffffffff#64 = 0xffffffff#32 := by decide
-
 /-! ## 4. Framed `Arena.{arena_next,allocate_clause}` Wrappers -/
 
 @[expose] public def arenaNextArrSpec (arrs : List ArrayFieldTag) : Spec [i64, i32] [i32] :=
@@ -224,15 +213,16 @@ public theorem arenaNextArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     (h : Γ.Has "kissat_arena_next" arenaNextSpec) :
     Γ.Has "kissat_arena_next" (arenaNextArrSpec arrs) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmem, hnd, hcap, hle, hlen, hm, hQ⟩
-  have har_len : vs.arena.length = hdr.arena_cap.toNat := hlen .arena hmem
+  have hsub : Proofs.Arena.arenaArrs ⊆ arrs := by simp [Proofs.Arena.arenaArrs, hmem]
   have hcap62 : hdr.arena_cap.toNat < 2 ^ 62 := by
     have : dimacsBound < 2 ^ 30 := by decide
     omega
-  have hm' := arrSet_carve_sep (sub := [.arena]) (parent := arrs)
-    (by simp [hmem]) hnd (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom] at hm'
-  exact h (hp, cref, ()) m Q X ⟨hdr, vs.arena, _, ⟨hle, har_len, hcap62⟩,
-    by framecalc using hm', hQ⟩
+  refine h (hp, cref, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Arena.arenaNextC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hle, hlen .arena hmem, hcap62⟩ hm
+    (fun ⟨r, ⟨⟩⟩ hr => by
+      dsimp only [Proofs.Arena.arenaNextC] at hr; rw [hr]; exact hQ)
+    (fun _ _ _ _ ⟨_, hf⟩ _ => False.elim hf)
 
 @[expose] public def allocClauseCommitSpec : Spec [i64, i32, i32, .bool] [i64] :=
   fun (hp, sz, glue, red, ()) m Q _ =>
@@ -255,36 +245,22 @@ public theorem allocClauseCommit_of_spec {Γ : Env}
     (h : Γ.Has "kissat_allocate_clause" allocClauseSpec) :
     Γ.Has "kissat_allocate_clause" allocClauseCommitSpec := by
   rintro ⟨hp, sz, glue, red, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hb, hlen, hm, hQ⟩
-  have hsub : [.arena] ⊆ factorCommitArrs := by decide
-  have hnd1 : ([.arena] : List ArrayFieldTag).Nodup := by decide
+  have hsub : Proofs.Arena.arenaArrs ⊆ factorCommitArrs := by decide
   have hcap62 : hdr.arena_cap.toNat < 2 ^ 62 := by
     have := hb.arena_cap_lt
     have : dimacsBound < 2 ^ 30 := by decide
     omega
-  have har_len : vs.arena.length = hdr.arena_cap.toNat := hlen .arena (by decide)
-  have hm1 := arrSet_carve_sep hsub factorCommitArrs_nodup hnd1 hm
-  simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom] at hm1
-  refine h (hp, sz, glue, red, ()) m Q X
-    ⟨hdr, vs.arena, _, ⟨hb.arena_len_le, har_len, hcap62⟩, by framecalc using hm1, ?_⟩
-  dsimp only at hQ ⊢
-  split
-  · rename_i hc; simp only [hc, ↓reduceIte] at hQ; exact hQ
-  · rename_i hc; simp only [hc, ↓reduceIte] at hQ
-    intro m' hm'
-    have hcfg : hdr.CfgEq (hdr.set_arena_len (hdr.arena_len + 3#64 + sz.setWidth 64)) := by
-      cases hdr; simp [FullHdr.CfgEq, FullHdr.set_arena_len]
-    have hm1' : (Eq ((hdr.set_arena_len (hdr.arena_len + 3#64 + sz.setWidth 64)).At hp) ⋆
-        ArrSet (hdr.set_arena_len (hdr.arena_len + 3#64 + sz.setWidth 64)) [.arena]
-          (vs.set .arena
-            (((vs.arena.set hdr.arena_len.toNat (arenaHdrWord glue red)).set
-              (hdr.arena_len.toNat + 1) 2#32).set (hdr.arena_len.toNat + 2) sz)) ⋆
-        (ArrSet hdr (factorCommitArrs.filter fun x => decide ¬x ∈ [.arena]) vs ⋆ R)) m' := by
-      simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, ArrVals.set, FullHdr.set_arena_len]
-      framecalc
-    exact hQ m' (arrSet_uncarve_sep hsub factorCommitArrs_nodup hnd1 hcfg
-      (fun a _ hnotin => by
-        have : a ≠ .arena := fun heq => hnotin (by simp [heq])
-        exact ArrVals.get_set_ne vs this _) hm1')
+  refine h (hp, sz, glue, red, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Arena.allocClauseC_widen hsub factorCommitArrs_nodup frameCfgStable_emp)
+    () hdr vs R ⟨hb.arena_len_le, hlen .arena (by decide), hcap62⟩ hm
+    (fun ⟨r, ⟨⟩⟩ ⟨hoom, hr⟩ => by
+      simp only [hoom, ↓reduceIte] at hQ; rw [hr]; exact hQ) ?_
+  rintro ⟨r, ⟨⟩⟩ h' vs' m' ⟨_, hoom, hr, hh', har'⟩ hm'
+  dsimp only [Proofs.Arena.allocClauseC] at hm'
+  simp only [hoom, ↓reduceIte] at hQ
+  rw [hh', show ArrVals.patch Proofs.Arena.arenaArrs vs vs' = vs.set .arena vs'.arena from rfl,
+    har'] at hm'
+  rw [hr]; exact hQ m' hm'
 
 /-! ## 5. Framed `Internal.kissat_init_fresh_variable` -/
 
@@ -322,154 +298,96 @@ public theorem factorInitFreshArrs_nodup : factorInitFreshArrs.Nodup := by decid
         (Eq (h'.At hp) ⋆ ArrSet h' factorCommitArrs vs' ⋆ R) m' →
         Q () m'
 
+private theorem initFreshVarMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
+    initFreshVarMem hp h vs.values vs.mark vs.phases vs.phases_target vs.phases_best vs.walk_best
+      vs.flags vs.level vs.reason vs.watch_vec vs.q_prev vs.q_next vs.q_stamp vs.heap vs.pos
+      vs.glue_used vs.score =
+    (Eq (h.At hp) ⋆ ArrSet h factorInitFreshArrs vs) := by
+  simp only [initFreshVarMem, factorInitFreshArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+    sep_emp, sep_assoc]
+
 public theorem initFreshVarCommit_of_spec {Γ : Env}
     (h : Γ.Has "kissat_init_fresh_variable" kissatInitFreshVariableSpec) :
     Γ.Has "kissat_init_fresh_variable" initFreshVarCommitSpec := by
   rintro ⟨hp, fv, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hb, hfv, hlen, hm, hQ⟩
   have hcv32 : hdr.cur_vars.toNat < 2 ^ 32 := by
     have := hb.cur_vars_le; have := factorHdrBounds_max_vars_lt32 hb; omega
-  have hm1 := arrSet_carve_sep factorInitFreshArrs_sub factorCommitArrs_nodup
-    factorInitFreshArrs_nodup hm
-  have hif_set_eq : ArrSet hdr factorInitFreshArrs vs =
-      (array (t := i8) hdr.values vs.values ⋆ array (t := i8) hdr.mark vs.mark ⋆
-       array (t := i8) hdr.phases vs.phases ⋆ array (t := i8) hdr.phases_target vs.phases_target ⋆
-       array (t := i8) hdr.phases_best vs.phases_best ⋆ array (t := i8) hdr.walk_best vs.walk_best ⋆
-       array (t := i32) hdr.flags vs.flags ⋆ array (t := i32) hdr.level vs.level ⋆
-       array (t := i32) hdr.reason vs.reason ⋆ array (t := i32) hdr.watch_vec vs.watch_vec ⋆
-       array (t := i32) hdr.q_prev vs.q_prev ⋆ array (t := i32) hdr.q_next vs.q_next ⋆
-       array (t := i32) hdr.q_stamp vs.q_stamp ⋆ array (t := i32) hdr.heap vs.heap ⋆
-       array (t := i32) hdr.pos vs.pos ⋆ array (t := i32) hdr.glue_used vs.glue_used ⋆
-       array64 hdr.score vs.score) := by
-    simp only [factorInitFreshArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, sep_assoc]
-  rw [hif_set_eq] at hm1
-  have hl_vals : 2 * hdr.cur_vars.toNat ≤ vs.values.length := by
-    have h1 : vs.values.length = 2 * hdr.max_vars.toNat := hlen .values (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_wvec : 4 * hdr.cur_vars.toNat ≤ vs.watch_vec.length := by
-    have h1 : vs.watch_vec.length = 4 * hdr.max_vars.toNat := hlen .watch_vec (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_mrk : hdr.cur_vars.toNat ≤ vs.mark.length := by
-    have h1 : vs.mark.length = hdr.max_vars.toNat := hlen .mark (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_ph : hdr.cur_vars.toNat ≤ vs.phases.length := by
-    have h1 : vs.phases.length = hdr.max_vars.toNat := hlen .phases (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_ptgt : hdr.cur_vars.toNat ≤ vs.phases_target.length := by
-    have h1 : vs.phases_target.length = hdr.max_vars.toNat := hlen .phases_target (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_pbst : hdr.cur_vars.toNat ≤ vs.phases_best.length := by
-    have h1 : vs.phases_best.length = hdr.max_vars.toNat := hlen .phases_best (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_wbst : hdr.cur_vars.toNat ≤ vs.walk_best.length := by
-    have h1 : vs.walk_best.length = hdr.max_vars.toNat := hlen .walk_best (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_fl : hdr.cur_vars.toNat ≤ vs.flags.length := by
-    have h1 : vs.flags.length = hdr.max_vars.toNat := hlen .flags (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_lvl : hdr.cur_vars.toNat ≤ vs.level.length := by
-    have h1 : vs.level.length = hdr.max_vars.toNat := hlen .level (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_rsn : hdr.cur_vars.toNat ≤ vs.reason.length := by
-    have h1 : vs.reason.length = hdr.max_vars.toNat := hlen .reason (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_qp : hdr.cur_vars.toNat ≤ vs.q_prev.length := by
-    have h1 : vs.q_prev.length = hdr.max_vars.toNat := hlen .q_prev (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_qn : hdr.cur_vars.toNat ≤ vs.q_next.length := by
-    have h1 : vs.q_next.length = hdr.max_vars.toNat := hlen .q_next (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_qs : hdr.cur_vars.toNat ≤ vs.q_stamp.length := by
-    have h1 : vs.q_stamp.length = hdr.max_vars.toNat := hlen .q_stamp (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_hp : hdr.cur_vars.toNat ≤ vs.heap.length := by
-    have h1 : vs.heap.length = hdr.max_vars.toNat := hlen .heap (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_ps : hdr.cur_vars.toNat ≤ vs.pos.length := by
-    have h1 : vs.pos.length = hdr.max_vars.toNat := hlen .pos (by decide)
-    have := hb.cur_vars_le; omega
-  have hl_gu : vs.glue_used.length = 64 := hlen .glue_used (by decide)
-  have hl_sc : hdr.cur_vars.toNat ≤ vs.score.length := by
-    have h1 : vs.score.length = hdr.max_vars.toNat := hlen .score (by decide)
-    have := hb.cur_vars_le; omega
+  have hm1 := ArrSet.carve_mem factorInitFreshArrs_sub factorCommitArrs_nodup
+    factorInitFreshArrs_nodup hp hdr vs hm
+  have hcv := hb.cur_vars_le
   refine h (hp, fv, ()) m Q X ⟨hdr, vs.values, vs.mark, vs.phases, vs.phases_target,
     vs.phases_best, vs.walk_best, vs.flags, vs.level, vs.reason, vs.watch_vec,
-    vs.q_prev, vs.q_next, vs.q_stamp, vs.heap, vs.pos, vs.glue_used, vs.score, _,
-    hcv32, hfv, hl_vals, hl_wvec, hl_mrk, hl_ph, hl_ptgt, hl_pbst, hl_wbst, hl_fl,
-    hl_lvl, hl_rsn, hl_qp, hl_qn, hl_qs, hl_hp, hl_ps, hl_gu, hl_sc,
-    by unfold initFreshVarMem; framecalc using hm1, ?_⟩
+    vs.q_prev, vs.q_next, vs.q_stamp, vs.heap, vs.pos, vs.glue_used, vs.score,
+    ArrSet hdr (factorCommitArrs.filter (· ∉ factorInitFreshArrs)) vs ⋆ R,
+    hcv32, hfv,
+    (hlen .values (by decide)).symm ▸ Nat.mul_le_mul_left 2 hcv,
+    (hlen .watch_vec (by decide)).symm ▸ Nat.mul_le_mul_left 4 hcv,
+    (hlen .mark (by decide)).symm ▸ hcv, (hlen .phases (by decide)).symm ▸ hcv,
+    (hlen .phases_target (by decide)).symm ▸ hcv, (hlen .phases_best (by decide)).symm ▸ hcv,
+    (hlen .walk_best (by decide)).symm ▸ hcv, (hlen .flags (by decide)).symm ▸ hcv,
+    (hlen .level (by decide)).symm ▸ hcv, (hlen .reason (by decide)).symm ▸ hcv,
+    (hlen .q_prev (by decide)).symm ▸ hcv, (hlen .q_next (by decide)).symm ▸ hcv,
+    (hlen .q_stamp (by decide)).symm ▸ hcv, (hlen .heap (by decide)).symm ▸ hcv,
+    (hlen .pos (by decide)).symm ▸ hcv, hlen .glue_used (by decide),
+    (hlen .score (by decide)).symm ▸ hcv,
+    by rw [initFreshVarMem_eq_arrSet]; exact sep_cast hm1 (by ac_rfl), ?_⟩
   intro ua' hl' qf' ql' vals' mrk' ph' ptgt' pbst' wbst' fl' lvl' rsn' wvec'
     qp' qn' qs' hp' ps' gu' sc' m'
   dsimp only
   intro l1 l2 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14 l15 l16 hgu23 l17
     hv0 hv1 hvold hm0 hmold hl0 hlold hr0 hrold hw0 hwold hm'
   let hdr' := (((hdr.set_unassigned ua').set_heap_len hl').set_q_first qf').set_q_last ql'
-  have hcfg : hdr.CfgEq hdr' := by
-    cases hdr
-    simp [hdr', FullHdr.CfgEq, FullHdr.set_unassigned, FullHdr.set_heap_len,
-      FullHdr.set_q_first, FullHdr.set_q_last]
-  let vs' : ArrVals :=
+  have hcfg : hdr.CfgEq hdr' := rfl
+  let vs_raw : ArrVals :=
     { vs with
       values := vals', mark := mrk', phases := ph', phases_target := ptgt',
       phases_best := pbst', walk_best := wbst', flags := fl', level := lvl',
       reason := rsn', watch_vec := wvec', q_prev := qp', q_next := qn',
       q_stamp := qs', heap := hp', pos := ps', glue_used := gu', score := sc' }
-  have hlen' : ArrLensOk hdr' factorCommitArrs vs' := by
-    intro a ha
-    have hold := hlen a ha
-    have hexp : expectedArrLen hdr' a = expectedArrLen hdr a := by
-      cases a <;> cases hdr <;> rfl
-    rw [hexp]
-    cases a <;> first
-      | exact hold
-      | exact l1.trans hold | exact l2.trans hold | exact l3.trans hold | exact l4.trans hold
-      | exact l5.trans hold | exact l6.trans hold | exact l7.trans hold | exact l8.trans hold
-      | exact l9.trans hold | exact l10.trans hold | exact l11.trans hold | exact l12.trans hold
-      | exact l13.trans hold | exact l14.trans hold | exact l15.trans hold | exact l16
-      | exact l17.trans hold
+  let vs' : ArrVals := ArrVals.ofFn fun a => if a ∈ factorInitFreshArrs then vs_raw a else vs a
+  have hin : ∀ a ∈ factorInitFreshArrs, vs' a = vs_raw a := fun a ha => by
+    rw [ArrVals.get_ofFn]; simp [ha]
+  have hout : ∀ a, a ∉ factorInitFreshArrs → vs' a = vs a := fun a ha => by
+    rw [ArrVals.get_ofFn]; simp [ha]
+  have hlen_sub : ArrLensOk hdr' factorInitFreshArrs vs_raw :=
+    ArrLensOk.congr_hdr hcfg <|
+      ArrLensOk.cons (l1.trans (hlen .values (by decide))) <|
+      ArrLensOk.cons (l2.trans (hlen .mark (by decide))) <|
+      ArrLensOk.cons (l3.trans (hlen .phases (by decide))) <|
+      ArrLensOk.cons (l4.trans (hlen .phases_target (by decide))) <|
+      ArrLensOk.cons (l5.trans (hlen .phases_best (by decide))) <|
+      ArrLensOk.cons (l6.trans (hlen .walk_best (by decide))) <|
+      ArrLensOk.cons (l7.trans (hlen .flags (by decide))) <|
+      ArrLensOk.cons (l8.trans (hlen .level (by decide))) <|
+      ArrLensOk.cons (l9.trans (hlen .reason (by decide))) <|
+      ArrLensOk.cons (l10.trans (hlen .watch_vec (by decide))) <|
+      ArrLensOk.cons (l11.trans (hlen .q_prev (by decide))) <|
+      ArrLensOk.cons (l12.trans (hlen .q_next (by decide))) <|
+      ArrLensOk.cons (l13.trans (hlen .q_stamp (by decide))) <|
+      ArrLensOk.cons (l14.trans (hlen .heap (by decide))) <|
+      ArrLensOk.cons (l15.trans (hlen .pos (by decide))) <|
+      ArrLensOk.cons l16 <|
+      ArrLensOk.cons (l17.trans (hlen .score (by decide))) ArrLensOk.nil
+  have hlen' : ArrLensOk hdr' factorCommitArrs vs' := fun a ha => by
+    by_cases hm0 : a ∈ factorInitFreshArrs
+    · rw [hin a hm0]; exact hlen_sub a hm0
+    · rw [hout a hm0, expectedArrLen_congr_hdr hcfg]; exact hlen a ha
   have hm1' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' factorInitFreshArrs vs' ⋆
-      (ArrSet hdr (factorCommitArrs.filter fun x => decide ¬x ∈ factorInitFreshArrs) vs ⋆
-        R)) m' := by
-    simp only [initFreshVarMem] at hm'
-    have hif_set_eq' : ArrSet hdr' factorInitFreshArrs vs' =
-        (array (t := i8) hdr'.values vs'.values ⋆ array (t := i8) hdr'.mark vs'.mark ⋆
-         array (t := i8) hdr'.phases vs'.phases ⋆
-         array (t := i8) hdr'.phases_target vs'.phases_target ⋆
-         array (t := i8) hdr'.phases_best vs'.phases_best ⋆
-         array (t := i8) hdr'.walk_best vs'.walk_best ⋆
-         array (t := i32) hdr'.flags vs'.flags ⋆ array (t := i32) hdr'.level vs'.level ⋆
-         array (t := i32) hdr'.reason vs'.reason ⋆ array (t := i32) hdr'.watch_vec vs'.watch_vec ⋆
-         array (t := i32) hdr'.q_prev vs'.q_prev ⋆ array (t := i32) hdr'.q_next vs'.q_next ⋆
-         array (t := i32) hdr'.q_stamp vs'.q_stamp ⋆ array (t := i32) hdr'.heap vs'.heap ⋆
-         array (t := i32) hdr'.pos vs'.pos ⋆ array (t := i32) hdr'.glue_used vs'.glue_used ⋆
-         array64 hdr'.score vs'.score) := by
-      simp only [factorInitFreshArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, sep_assoc]
-    rw [hif_set_eq']
-    have hpt : hdr'.values = hdr.values ∧ hdr'.mark = hdr.mark ∧ hdr'.phases = hdr.phases ∧
-        hdr'.phases_target = hdr.phases_target ∧ hdr'.phases_best = hdr.phases_best ∧
-        hdr'.walk_best = hdr.walk_best ∧ hdr'.flags = hdr.flags ∧ hdr'.level = hdr.level ∧
-        hdr'.reason = hdr.reason ∧ hdr'.watch_vec = hdr.watch_vec ∧ hdr'.q_prev = hdr.q_prev ∧
-        hdr'.q_next = hdr.q_next ∧ hdr'.q_stamp = hdr.q_stamp ∧ hdr'.heap = hdr.heap ∧
-        hdr'.pos = hdr.pos ∧ hdr'.glue_used = hdr.glue_used ∧ hdr'.score = hdr.score := by
-      cases hdr
-      simp [hdr', FullHdr.set_unassigned, FullHdr.set_heap_len,
-        FullHdr.set_q_first, FullHdr.set_q_last]
-    rw [hpt.1, hpt.2.1, hpt.2.2.1, hpt.2.2.2.1, hpt.2.2.2.2.1, hpt.2.2.2.2.2.1,
-      hpt.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.1,
-      hpt.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.1,
-      hpt.2.2.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hpt.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hpt.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
-    dsimp only [vs']
-    framecalc using hm'
-  exact hQ ua' hl' qf' ql' vs' m' hlen'
-    (fun a _ hnotin => by
-      rcases a <;> first | rfl | exact absurd (by decide : _ ∈ factorInitFreshArrs) hnotin)
-    hv0 hv1 hvold hm0 hmold hl0 hlold hr0 hrold hw0 hwold hgu23
-    (arrSet_uncarve_sep factorInitFreshArrs_sub factorCommitArrs_nodup
-      factorInitFreshArrs_nodup hcfg
-      (fun a _ hnotin => by
-        rcases a <;> first | rfl | exact absurd (by decide : _ ∈ factorInitFreshArrs) hnotin)
-      hm1')
+      (ArrSet hdr (factorCommitArrs.filter (· ∉ factorInitFreshArrs)) vs ⋆ R)) m' := by
+    rw [ArrSet.congr_vals hin, ← sep_assoc, ← initFreshVarMem_eq_arrSet]
+    exact sep_cast hm' (by ac_rfl)
+  have e_va : vs'.values = vals' := hin .values (by decide)
+  have e_mk : vs'.mark = mrk' := hin .mark (by decide)
+  have e_lv : vs'.level = lvl' := hin .level (by decide)
+  have e_rs : vs'.reason = rsn' := hin .reason (by decide)
+  have e_wv : vs'.watch_vec = wvec' := hin .watch_vec (by decide)
+  have e_gu : vs'.glue_used = gu' := hin .glue_used (by decide)
+  exact hQ ua' hl' qf' ql' vs' m' hlen' (fun a _ hnotin => hout a hnotin)
+    (e_va ▸ hv0) (e_va ▸ hv1) (e_va ▸ hvold) (e_mk ▸ hm0) (e_mk ▸ hmold)
+    (e_lv ▸ hl0) (e_lv ▸ hlold) (e_rs ▸ hr0) (e_rs ▸ hrold)
+    (e_wv ▸ hw0) (e_wv ▸ hwold) (e_gu ▸ hgu23)
+    (ArrSet.merge_eq_mem factorInitFreshArrs_sub factorCommitArrs_nodup factorInitFreshArrs_nodup
+      hp hcfg hout hm1')
 
 /-! ## 5b. Framed `Limits.{ext_get64,ext_set64,mark_added_literal}` Wrappers -/
 
@@ -491,11 +409,13 @@ public theorem extGet64Arr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     (h : Γ.Has "kissat_ext_get64" extGet64Spec) :
     Γ.Has "kissat_ext_get64" (extGet64ArrSpec arrs) := by
   rintro ⟨hp, idx, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmem, hnd, hlen, hm, hQ⟩
-  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used hmem
-  have hm1 := arrSet_carve_sep (sub := [.glue_used]) (parent := arrs)
-    (by simp [hmem]) hnd (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom] at hm1
-  exact h (hp, idx, ()) m Q X ⟨hdr, vs.glue_used, _, hgu_len, by framecalc using hm1, hQ⟩
+  have hsub : Proofs.Limits.guArrs ⊆ arrs := by simp [Proofs.Limits.guArrs, hmem]
+  refine h (hp, idx, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.extGet64C_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R (hlen .glue_used hmem) hm
+    (fun ⟨r, ⟨⟩⟩ hr => by
+      dsimp only [Proofs.Limits.extGet64C] at hr; rw [hr]; exact hQ)
+    (fun _ _ _ _ ⟨_, hf⟩ _ => False.elim hf)
 
 @[expose] public def extSet64ArrSpec (arrs : List ArrayFieldTag) : Spec [i64, i64, i64] [] :=
   fun (hp, idx, val, ()) m Q _ =>
@@ -512,24 +432,16 @@ public theorem extSet64Arr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     (h : Γ.Has "kissat_ext_set64" extSet64Spec) :
     Γ.Has "kissat_ext_set64" (extSet64ArrSpec arrs) := by
   rintro ⟨hp, idx, val, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmem, hnd, hlen, hm, hQ⟩
-  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used hmem
-  have hsub : [.glue_used] ⊆ arrs := by simp [hmem]
-  have hnd1 : ([.glue_used] : List ArrayFieldTag).Nodup := by decide
-  have hm1 := arrSet_carve_sep hsub hnd hnd1 hm
-  simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom] at hm1
-  refine h (hp, idx, val, ()) m Q X ⟨hdr, vs.glue_used, _, hgu_len, by framecalc using hm1, ?_⟩
-  intro m'; dsimp only; intro hm'
-  let gu' := if idx.toNat < 63 then extSet64List vs.glue_used idx.toNat val else vs.glue_used
-  let vs' := vs.set .glue_used gu'
-  have hcfg : hdr.CfgEq hdr := by cases hdr; simp [FullHdr.CfgEq]
-  have hm1' : (Eq (hdr.At hp) ⋆ ArrSet hdr [.glue_used] vs' ⋆
-      (ArrSet hdr (arrs.filter fun x => decide ¬x ∈ [.glue_used]) vs ⋆ R)) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, ArrVals.set, vs', gu']
-    framecalc
-  exact hQ m' (arrSet_uncarve_sep hsub hnd hnd1 hcfg
-    (fun a _ hnotin => by
-      have : a ≠ .glue_used := fun heq => hnotin (by simp [heq])
-      exact ArrVals.get_set_ne vs this _) hm1')
+  have hsub : Proofs.Limits.guArrs ⊆ arrs := by simp [Proofs.Limits.guArrs, hmem]
+  refine h (hp, idx, val, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.extSet64C_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R (hlen .glue_used hmem) hm (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ h' vs' m' ⟨_, hh', hgu'⟩ hm'
+  dsimp only [Proofs.Limits.extSet64C] at hm'
+  rw [hh',
+    show ArrVals.patch Proofs.Limits.guArrs vs vs' = vs.set .glue_used vs'.glue_used from rfl,
+    hgu'] at hm'
+  exact hQ m' hm'
 
 @[expose] public def markAddedLiteralCommitSpec : Spec [i64, i32] [] :=
   fun (hp, lit, ()) m Q _ =>
@@ -557,42 +469,23 @@ public theorem markAddedLiteralCommit_of_spec {Γ : Env}
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hb, hlen, hm, hQ⟩
   have hcv32 : hdr.cur_vars.toNat < 2 ^ 32 := by
     have := hb.cur_vars_le; have := factorHdrBounds_max_vars_lt32 hb; omega
-  have hfl_len : hdr.cur_vars.toNat ≤ vs.flags.length := by
-    have h1 : vs.flags.length = hdr.max_vars.toNat := hlen .flags (by decide)
-    have := hb.cur_vars_le; omega
-  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (by decide)
-  have hm1 := arrSet_carve_sep factorMarkLitArrs_sub factorCommitArrs_nodup
-    factorMarkLitArrs_nodup hm
-  have hset_eq : ArrSet hdr factorMarkLitArrs vs =
-      (array (t := i32) hdr.flags vs.flags ⋆ array (t := i32) hdr.glue_used vs.glue_used) := by
-    simp only [factorMarkLitArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom]
-  rw [hset_eq] at hm1
-  refine h (hp, lit, ()) m Q X ⟨hdr, vs.flags, vs.glue_used, _, hcv32, hfl_len, hgu_len,
-    by framecalc using hm1, ?_⟩
-  dsimp only at hQ ⊢
-  split
-  · rename_i hge; simp only [hge, ↓reduceIte] at hQ; exact hQ
-  · rename_i hge; simp only [hge, ↓reduceIte] at hQ
-    intro m' hm'
-    let v := lit.toNat / 2
-    let fv := vs.flags[v]?.getD 0#32
-    let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
-    let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
-    let gu' := if (fv &&& fbit) = 0#32 then
-      extSet64List vs.glue_used 24 (extGet64Val vs.glue_used 24 + 1#64) else vs.glue_used
-    let vs' := (vs.set .flags fl').set .glue_used gu'
-    have hcfg : hdr.CfgEq hdr := by cases hdr; simp [FullHdr.CfgEq]
-    have hm1' : (Eq (hdr.At hp) ⋆ ArrSet hdr factorMarkLitArrs vs' ⋆
-        (ArrSet hdr (factorCommitArrs.filter fun x => decide ¬x ∈ factorMarkLitArrs) vs ⋆ R))
-        m' := by
-      simp only [factorMarkLitArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, ArrVals.set,
-        vs', fl', gu', fbit, fv, v]
-      framecalc
-    exact hQ m' (arrSet_uncarve_sep factorMarkLitArrs_sub factorCommitArrs_nodup
-      factorMarkLitArrs_nodup hcfg
-      (fun a _ hnotin => by
-        rcases a <;> first | rfl | exact absurd (by decide : _ ∈ factorMarkLitArrs) hnotin)
-      hm1')
+  have hfl_len : hdr.cur_vars.toNat ≤ vs.flags.length :=
+    (hlen .flags (by decide)).symm ▸ hb.cur_vars_le
+  have hsub : Proofs.Limits.markAddedArrs ⊆ factorCommitArrs := by decide
+  refine h (hp, lit, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.markAddedLiteralC_widen hsub factorCommitArrs_nodup frameCfgStable_emp)
+    () hdr vs R ⟨hcv32, hfl_len, hlen .glue_used (by decide)⟩ hm
+    (fun _ hge => by
+      dsimp only [Proofs.Limits.markAddedLiteralC] at hge
+      simp only [hge, ↓reduceIte] at hQ; exact hQ) ?_
+  rintro ⟨⟩ h' vs' m' ⟨_, hge, hh', hfl', hgu'⟩ hm'
+  dsimp only [Proofs.Limits.markAddedLiteralC] at hm'
+  simp only [hge, ↓reduceIte] at hQ
+  rw [hh',
+    show ArrVals.patch Proofs.Limits.markAddedArrs vs vs' =
+      (vs.set .flags vs'.flags).set .glue_used vs'.glue_used from rfl,
+    hfl', hgu'] at hm'
+  exact hQ m' hm'
 
 /-! ## 6. `ArrSet`-Lifted `Spec.Watch` Callee Specs -/
 
@@ -622,26 +515,15 @@ public theorem defragVectorsArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     (h : Γ.Has "kissat_defrag_vectors" defragVectorsSpec) :
     Γ.Has "kissat_defrag_vectors" (defragVectorsArrSpec arrs) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hsub, hnd, hb, hlen, hlay, hm, hQ⟩
-  have hm1 := arrSet_carve_sep hsub hnd (by decide) hm
-  refine h (hp, ()) m Q X ⟨hdr, vs, _, hb, wt_arrLensOk_mono hsub hlen, hlay,
-    by framecalc using hm1, ?_⟩
-  intro wvec' wstk' wsort' wlen' m' h'_s vs'_s hb' hlen' hlay' hge hkeep hm'
-  let h' := defragHdr hdr wlen'
-  let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq h' := wt_defragHdr_cfgEq hdr wlen'
-  have hlen_all' : ArrLensOk h' arrs vs' := by
-    intro a ha
-    by_cases hw : a ∈ watchPushArrs
-    · exact hlen' a hw
-    · have hsame : vs'.get a = vs.get a := by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hw
-      rw [hsame, hlen a ha]
-      cases a <;> cases hdr <;> rfl
-  exact hQ wvec' wstk' wsort' wlen' m' hb' hlen_all' hlay' hge hkeep
-    (arrSet_uncarve_sep hsub hnd (by decide) hcfg
-      (fun a _ hnotin => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hnotin)
-      hm')
+  refine h (hp, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Watch.defragVectorsC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hb, ArrLensOk.subset hsub hlen, hlay⟩ hm (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ _ vs' m' ⟨hcfg, ⟨wlen', rfl⟩, hb', hlen', hlay', hge, hkeep⟩ hm'
+  dsimp only [Proofs.Watch.defragVectorsC] at hm'
+  have hvs : ArrVals.patch watchPushArrs vs vs' =
+      ((vs.set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set .wsort vs'.wsort := rfl
+  exact hQ vs'.watch_vec vs'.watch_stk vs'.wsort wlen' m' hb'
+    (ArrLensOk.of_patch_eq hcfg hlen hlen' hvs.symm) hlay' hge hkeep (hvs ▸ hm')
 
 @[expose] public def pushWatchArrSpec (arrs : List ArrayFieldTag) :
     Spec [i64, i32, i32, i32, i32] [.bool] :=
@@ -693,26 +575,16 @@ public theorem pushWatchArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     Γ.Has "kissat_push_watch" (pushWatchArrSpec arrs) := by
   rintro ⟨hp, lit, w0, w1, cnt, ⟨⟩⟩ m Q X
     ⟨hdr, vs, R, hsub, hnd, hb, hlen, hlay, hc1, hc2, hm, hQ⟩
-  have hm1 := arrSet_carve_sep hsub hnd (by decide) hm
-  refine h (hp, lit, w0, w1, cnt, ()) m Q X ⟨hdr, vs, _, hb, wt_arrLensOk_mono hsub hlen,
-    hlay, hc1, hc2, by framecalc using hm1, ?_⟩
-  intro ok wvec' wstk' wsort' wlen' wu' m' h'_s vs'_s hb' hlen' hlay' hother htrue hfalse hm'
-  let h' := pushWatchHdr hdr wlen' wu'
-  let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq h' := wt_pushWatchHdr_cfgEq hdr wlen' wu'
-  have hlen_all' : ArrLensOk h' arrs vs' := by
-    intro a ha
-    by_cases hw : a ∈ watchPushArrs
-    · exact hlen' a hw
-    · have hsame : vs'.get a = vs.get a := by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hw
-      rw [hsame, hlen a ha]
-      cases a <;> cases hdr <;> rfl
-  exact hQ ok wvec' wstk' wsort' wlen' wu' m' hb' hlen_all' hlay' hother htrue hfalse
-    (arrSet_uncarve_sep hsub hnd (by decide) hcfg
-      (fun a _ hnotin => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hnotin)
-      hm')
+  refine h (hp, lit, w0, w1, cnt, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Watch.pushWatchC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hb, ArrLensOk.subset hsub hlen, hlay, hc1, hc2⟩ hm
+    (fun _ hf => False.elim hf) ?_
+  rintro ⟨ok, ⟨⟩⟩ _ vs' m' ⟨hcfg, ⟨wlen', wu', rfl⟩, hb', hlen', hlay', hother, htrue, hfalse⟩ hm'
+  dsimp only [Proofs.Watch.pushWatchC] at hm'
+  have hvs : ArrVals.patch watchPushArrs vs vs' =
+      ((vs.set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set .wsort vs'.wsort := rfl
+  exact hQ ok vs'.watch_vec vs'.watch_stk vs'.wsort wlen' wu' m' hb'
+    (ArrLensOk.of_patch_eq hcfg hlen hlen' hvs.symm) hlay' hother htrue hfalse (hvs ▸ hm')
 
 @[expose] public def factorUnwatchLargeArrSpec (arrs : List ArrayFieldTag) :
     Spec [i64, i32, i32] [] :=
@@ -749,26 +621,15 @@ public theorem factorUnwatchLargeArr_of_spec {Γ : Env} (arrs : List ArrayFieldT
     (h : Γ.Has "kissat_factor_unwatch_large" factorUnwatchLargeSpec) :
     Γ.Has "kissat_factor_unwatch_large" (factorUnwatchLargeArrSpec arrs) := by
   rintro ⟨hp, lit, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hsub, hnd, hb, hlen, hlay, hm, hQ⟩
-  have hm1 := arrSet_carve_sep hsub hnd (by decide) hm
-  refine h (hp, lit, cref, ()) m Q X ⟨hdr, vs, _, hb, wt_arrLensOk_mono hsub hlen,
-    hlay, by framecalc using hm1, ?_⟩
-  intro wvec' wstk' wu' m' h'_s vs'_s hlen' hlay' hother hself hfw hm'
-  let h' := hdr.set_wusable wu'
-  let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
-  have hcfg : hdr.CfgEq h' := by cases hdr; simp [h', FullHdr.CfgEq, FullHdr.set_wusable]
-  have hlen_all' : ArrLensOk h' arrs vs' := by
-    intro a ha
-    by_cases hw : a ∈ watchBaseArrs
-    · exact hlen' a hw
-    · have hsame : vs'.get a = vs.get a := by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchBaseArrs) hw
-      rw [hsame, hlen a ha]
-      cases a <;> cases hdr <;> rfl
-  exact hQ wvec' wstk' wu' m' hlen_all' hlay' hother hself hfw
-    (arrSet_uncarve_sep hsub hnd (by decide) hcfg
-      (fun a _ hnotin => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchBaseArrs) hnotin)
-      hm')
+  refine h (hp, lit, cref, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Watch.factorUnwatchLargeC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hb, ArrLensOk.subset hsub hlen, hlay⟩ hm (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ _ vs' m' ⟨hcfg, ⟨wu', rfl⟩, hlen', hlay', hother, hself, hfw⟩ hm'
+  dsimp only [Proofs.Watch.factorUnwatchLargeC] at hm'
+  have hvs : ArrVals.patch watchBaseArrs vs vs' =
+      (vs.set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk := rfl
+  exact hQ vs'.watch_vec vs'.watch_stk wu' m'
+    (ArrLensOk.of_patch_eq hcfg hlen hlen' hvs.symm) hlay' hother hself hfw (hvs ▸ hm')
 
 @[expose] public def factorFlushLargeArrSpec (arrs : List ArrayFieldTag) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
@@ -840,40 +701,31 @@ public theorem factorFlushLargeArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag
     (h : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec) :
     Γ.Has "kissat_factor_flush_large" (factorFlushLargeArrSpec arrs) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vs, R, hsub, hnd, hb, hlen, hbf, hm, hQ⟩
-  have hm1 := arrSet_carve_sep hsub hnd (by decide) hm
-  refine h (hp, ()) m Q X ⟨hdr, vs, _, hb, wt_arrLensOk_mono hsub hlen,
-    hbf.layout, by framecalc using hm1, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' m' h'_s vs'_s hb' hlen' hlay' hfilt' hm'
-  let h' := factorFlushHdr hdr wlen' wu'
-  let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-  have hcfg : hdr.CfgEq h' := wt_factorFlushHdr_cfgEq hdr wlen' wu'
-  have hlen_all' : ArrLensOk h' arrs vs' := by
-    intro a ha
-    by_cases hw : a ∈ watchPushArrs
-    · exact hlen' a hw
-    · have hsame : vs'.get a = vs.get a := by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hw
-      rw [hsame, hlen a ha]
-      cases a <;> cases hdr <;> rfl
+  refine h (hp, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Watch.factorFlushLargeC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R ⟨hb, ArrLensOk.subset hsub hlen, hbf.layout⟩ hm (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ _ vs' m' ⟨hcfg, ⟨wlen', wu', rfl⟩, hb', hlen', hlay', hfilt'⟩ hm'
+  dsimp only [Proofs.Watch.factorFlushLargeC] at hm'
+  have hvs : ArrVals.patch watchPushArrs vs vs' =
+      ((vs.set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set .wsort vs'.wsort := rfl
   have hinv : ∀ (alen : Nat) (ar : List (BitVec 32)),
-      DenseWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' ∧
-      FactorWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' := by
+      DenseWatchesInv F_cur (factorFlushHdr hdr wlen' wu').cur_vars.toNat alen
+        (factorFlushHdr hdr wlen' wu').wlen.toNat ar vs'.watch_vec vs'.watch_stk ∧
+      FactorWatchesInv F_cur (factorFlushHdr hdr wlen' wu').cur_vars.toNat alen
+        (factorFlushHdr hdr wlen' wu').wlen.toNat ar vs'.watch_vec vs'.watch_stk := by
     intro alen ar
-    have hpair : ∀ l < 2 * h'.cur_vars.toNat,
-        DenseWatchSliceOk F_cur h'.cur_vars.toNat alen ar wstk' l
-          (watchOff wvec' l) (watchSize wvec' l) ∧
-        FactorWatchSliceOk F_cur h'.cur_vars.toNat alen ar wstk' l
-          (watchOff wvec' l) (watchSize wvec' l) := by
+    have hpair : ∀ l < 2 * (factorFlushHdr hdr wlen' wu').cur_vars.toNat,
+        DenseWatchSliceOk F_cur (factorFlushHdr hdr wlen' wu').cur_vars.toNat alen ar
+          vs'.watch_stk l (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) ∧
+        FactorWatchSliceOk F_cur (factorFlushHdr hdr wlen' wu').cur_vars.toNat alen ar
+          vs'.watch_stk l (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) := by
       intro l hl
       refine factor_slices_of_forall fun k hk => ?_
       obtain ⟨w0, hw0, hbin, hne, k0, hk0, hw0_orig⟩ := hfilt' l hl k hk
       obtain ⟨hlt, hent⟩ := binFlushSliceOk_bin_mem (hbf.slices l hl) hk0 hw0_orig hbin
       exact ⟨w0, hw0, hbin, hne, hlt, hent⟩
     exact ⟨⟨hlay', fun l hl => (hpair l hl).1⟩, ⟨hlay', fun l hl => (hpair l hl).2⟩⟩
-  exact hQ wvec' wstk' wsort' wlen' wu' m' hb' hlen_all' hinv
-    (arrSet_uncarve_sep hsub hnd (by decide) hcfg
-      (fun a _ hnotin => by
-        cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hnotin)
-      hm')
+  exact hQ vs'.watch_vec vs'.watch_stk vs'.wsort wlen' wu' m' hb'
+    (ArrLensOk.of_patch_eq hcfg hlen hlen' hvs.symm) hinv (hvs ▸ hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

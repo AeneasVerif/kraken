@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Arm64.FrameLemmas
 import Kraken.AArch64.Parser
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # AAPCS64 Arm64 Frame & ABI Verification Tests
@@ -318,7 +320,7 @@ theorem armSpCorner_spec {h : Host} {k i : Nat} {s : MachineData} {v : Val i8}
 
 /-! ## 4. Concrete `Host.ofLayout` caller → `bl "callee"` → callee → `ret` test -/
 
-@[instance_reducible] def testLayout : Layout where
+@[instance_reducible] def testLayout : LayoutSpec where
   start := 0x20000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -329,12 +331,12 @@ def callerCalleeProg : List Directive :=
   [armFrame.label "callee"] ++ armEchoProg 1
 
 theorem callerCallee_small :
-    (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
+    (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
       by
-  have : (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length =
+  have : (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length =
     56 := by
-    simp [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, callerCalleeProg,
-      armEchoProg]
+    simp [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+      callerCalleeProg, armEchoProg]
     decide
   omega
 
@@ -469,17 +471,17 @@ theorem callerCallee_e2e {v : Val i16} {s : MachineData} {ra : Int64} {R : Mem 6
 
 /-! ## 5. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Arm64.armFrameSpec
-#print axioms LeanQbe.T.Arm64.armPrologue_noLab
-#print axioms LeanQbe.T.Arm64.armEpilogue_noLab
-#print axioms LeanQbe.T.Arm64.armSlotSt_noLab
-#print axioms LeanQbe.T.Arm64.armSlotLd_noLab
-#print axioms LeanQbe.T.Arm64.armCanonAbi_noLab
-#print axioms LeanQbe.T.Arm64.armCall_noLab
-#print axioms LeanQbe.T.Arm64.armExitJmp_noLab
-#print axioms LeanQbe.T.Arm64.armRet_noLab
-#print axioms armEchoProg_spec
-#print axioms armSpCorner_spec
-#print axioms callerCallee_e2e
+#assert_std3 LeanQbe.T.Arm64.armFrameSpec
+#assert_std3 LeanQbe.T.Arm64.armPrologue_noLab
+#assert_std3 LeanQbe.T.Arm64.armEpilogue_noLab
+#assert_std3 LeanQbe.T.Arm64.armSlotSt_noLab
+#assert_std3 LeanQbe.T.Arm64.armSlotLd_noLab
+#assert_std3 LeanQbe.T.Arm64.armCanonAbi_noLab
+#assert_std3 LeanQbe.T.Arm64.armCall_noLab
+#assert_std3 LeanQbe.T.Arm64.armExitJmp_noLab
+#assert_std3 LeanQbe.T.Arm64.armRet_noLab
+#assert_std3 armEchoProg_spec
+#assert_std3 armSpCorner_spec
+#assert_std3 callerCallee_e2e
 
 end LeanQbeTest.T.Arm64FrameTest

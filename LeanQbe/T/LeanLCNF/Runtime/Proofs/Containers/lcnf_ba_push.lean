@@ -9,8 +9,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_push
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_ensure_excl_ba
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -18,12 +19,13 @@ import Kraken.Separation
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
+open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
@@ -72,16 +74,6 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     have hDataPre : rPre.scalarData = baObj.scalarData := rfl
     rw [hAddrPre, hSizePre, hCapPre, hDataPre] at hm1S
     change LeanQbe.T.wp _ _ _ _ _
-    lc_hcstep
-    have hloadR : loadVal m1 i64 (r + 8#64) = some (BitVec.ofNat 64 baObj.arrSize) := by
-      exact r2_c0_load_cell64_add8 (a := r)
-        (R := cell64 r rPre.header ⋆ cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-          bytes (r + 24#64) baObj.scalarData ⋆
-          region (r + BitVec.ofNat 64 (24 + baObj.scalarData.length))
-            (baAllocBytes newCap - (24 + baObj.scalarData.length)) ⋆
-          rtC0Inv rt st' ⋆ oldKeep ⋆ R) (sep_cast hm1S (by ac_rfl))
-    apply wp_load_of hloadR
-    lc_hcstep
     have hremPos : 0 < baAllocBytes newCap - (24 + baObj.scalarData.length) := by
       rw [show (1 : BitVec 64) = 1#64 from rfl] at *
       have := baAllocBytes_ge newCap; unfold baAllocBytes align8 at *; rw [hlenEq]; omega
@@ -101,72 +93,93 @@ public theorem lcnf_ba_push_wp (Γ : Env)
         r + BitVec.ofNat 64 (24 + baObj.scalarData.length) := by
       rw [← hlenEq, ptr_add_nat_r2]
     rw [← hptrEq] at hstB
-    apply wp_store_sep hstB
-    intro m2 hm2
-    lc_hcstep
-    have hmCell8 : (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
-        (cell64 r rPre.header ⋆
-          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-          bytes (r + 24#64) baObj.scalarData ⋆
-          bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
-            [UInt8.ofNat (BitVec.truncate 8 b).toNat] ⋆
-          region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
-            (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
-          rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m2 := sep_cast hm2 (by ac_rfl)
-    have hstSz := r2_c0_store_cell64_add8 (BitVec.ofNat 64 baObj.arrSize + 1#64) hmCell8
-    apply wp_store_sep hstSz
-    intro m3 hm3
-    lc_hsteps
-    let newData := baObj.scalarData ++ [UInt8.ofNat b.toNat]
-    let rObj := mkBaObj r 1#32 newCap newData
-    have hlenNew : newData.length = baObj.arrSize + 1 := by simp [newData, hlenEq]
-    have hcanNew : BaCanon rObj :=
-      mkBaObj_canon hr0 hr8 (by decide) (by rw [hlenNew]; exact harsLt)
-        (by rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap; exact hmaxCap)
-    have hm3Obj : (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ R) m3 := by
-      rw [uint8_ofNat_truncate8] at hm3
-      have hlenApp : baObj.scalarData.length + [UInt8.ofNat b.toNat].length ≤ 2 ^ 64 := by
-        rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap
-        rw [hlenEq]; simp; unfold baMaxCap at hmaxCap; omega
-      have hbytes : bytes (r + 24#64) baObj.scalarData ⋆
-          bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) [UInt8.ofNat b.toNat] =
-          bytes (r + 24#64) newData := by
-        rw [← hlenEq, ← bytes_append (r + 24#64) baObj.scalarData [UInt8.ofNat b.toNat] hlenApp]
-      have hszInc : BitVec.ofNat 64 baObj.arrSize + 1#64 = BitVec.ofNat 64 newData.length := by
-        rw [hlenNew, ← BitVec.ofNat_add]
-      have hregLen : baAllocBytes newCap - (24 + baObj.scalarData.length) - 1 =
-          baAllocBytes newCap - 24 - newData.length := by rw [hlenNew, hlenEq]; omega
-      have hrHdr : rPre.header = baHeaderWord := mkBaObj_header r newCap baObj.scalarData
-      have hm3' : (cell64 r baHeaderWord ⋆
-          cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
-          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-          (bytes (r + 24#64) baObj.scalarData ⋆
-            bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) [UInt8.ofNat b.toNat]) ⋆
-          region (r + 24#64 + (BitVec.ofNat 64 baObj.arrSize + 1#64))
-            (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
-          (rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m3 := by
-        rw [← hrHdr]
-        have hm3a := sep_cast hm3 (by ac_rfl :
-          (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
+    clear hm1 hm1' hmReg hptrEq
+    sym =>
+      fsteps
+      tactic =>
+        have hm2 := hstB.2
+        have hmCell8 : (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
             (cell64 r rPre.header ⋆
               cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
               bytes (r + 24#64) baObj.scalarData ⋆
-              bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) [UInt8.ofNat b.toNat] ⋆
+              bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                [UInt8.ofNat (BitVec.truncate 8 b).toNat] ⋆
               region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
                 (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
-              rtC0Inv rt st' ⋆ oldKeep ⋆ R)) =
-          (cell64 r rPre.header ⋆
-            cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
-            cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-            (bytes (r + 24#64) baObj.scalarData ⋆
-              bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) [UInt8.ofNat b.toNat]) ⋆
-            region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
-              (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
-            (rtC0Inv rt st' ⋆ oldKeep ⋆ R)))
-        rw [BitVec.add_assoc (r + 24#64)] at hm3a
-        exact hm3a
-      rw [hszInc, hbytes, hregLen] at hm3'
-      exact sep_cast (mkBaObj_mem_of_parts hm3') (by ac_rfl)
-    refine hk r st' m3 hr0 hr8 hpr1 hrem1 (fun h1 hlt => hfp1 h1 (Or.inr hlt)) hcanNew hm3Obj
+              rtC0Inv rt st' ⋆ oldKeep ⋆ R)) _ := sep_cast hm2 (by ac_rfl)
+        have hstSz := store_cell64 (BitVec.ofNat 64 baObj.arrSize + 1#64) hmCell8
+        have hm3 := hstSz.2
+        let newData := baObj.scalarData ++ [UInt8.ofNat b.toNat]
+        let rObj := mkBaObj r 1#32 newCap newData
+        have hlenNew : newData.length = baObj.arrSize + 1 := by simp [newData, hlenEq]
+        have hcanNew : BaCanon rObj :=
+          mkBaObj_canon hr0 hr8 (by decide) (by rw [hlenNew]; exact harsLt)
+            (by rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap; exact hmaxCap)
+        have hm3Obj : (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ R)
+            (storeMem (storeMem m1 i8 (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                (BitVec.truncate 8 b))
+              i64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64)) := by
+          rw [uint8_ofNat_truncate8] at hm3
+          have hlenApp :
+              baObj.scalarData.length + [UInt8.ofNat b.toNat].length ≤ 2 ^ 64 := by
+            rw [show (1 : BitVec 64) = 1#64 from rfl] at hmaxCap
+            rw [hlenEq]; simp; unfold baMaxCap at hmaxCap; omega
+          have hbytes : bytes (r + 24#64) baObj.scalarData ⋆
+              bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) [UInt8.ofNat b.toNat] =
+              bytes (r + 24#64) newData := by
+            rw [← hlenEq, ← bytes_append (r + 24#64) baObj.scalarData
+              [UInt8.ofNat b.toNat] hlenApp]
+          have hszInc :
+              BitVec.ofNat 64 baObj.arrSize + 1#64 = BitVec.ofNat 64 newData.length := by
+            rw [hlenNew, ← BitVec.ofNat_add]
+          have hregLen : baAllocBytes newCap - (24 + baObj.scalarData.length) - 1 =
+              baAllocBytes newCap - 24 - newData.length := by rw [hlenNew, hlenEq]; omega
+          have hrHdr : rPre.header = baHeaderWord :=
+            mkBaObj_header r newCap baObj.scalarData
+          have hm3' : (cell64 r baHeaderWord ⋆
+              cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
+              cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+              (bytes (r + 24#64) baObj.scalarData ⋆
+                bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                  [UInt8.ofNat b.toNat]) ⋆
+              region (r + 24#64 + (BitVec.ofNat 64 baObj.arrSize + 1#64))
+                (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
+              (rtC0Inv rt st' ⋆ oldKeep ⋆ R))
+              (storeMem (storeMem m1 i8 (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                  (BitVec.truncate 8 b))
+                i64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64)) := by
+            rw [← hrHdr]
+            have hm3a := sep_cast hm3 (by ac_rfl :
+              (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
+                (cell64 r rPre.header ⋆
+                  cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                  bytes (r + 24#64) baObj.scalarData ⋆
+                  bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                    [UInt8.ofNat b.toNat] ⋆
+                  region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
+                    (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
+                  rtC0Inv rt st' ⋆ oldKeep ⋆ R)) =
+              (cell64 r rPre.header ⋆
+                cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
+                cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                (bytes (r + 24#64) baObj.scalarData ⋆
+                  bytes (r + 24#64 + BitVec.ofNat 64 baObj.arrSize)
+                    [UInt8.ofNat b.toNat]) ⋆
+                region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
+                  (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
+                (rtC0Inv rt st' ⋆ oldKeep ⋆ R)))
+            rw [BitVec.add_assoc (r + 24#64)] at hm3a
+            exact hm3a
+          rw [hszInc, hbytes, hregLen] at hm3'
+          have hm3ObjMem := mkBaObj_mem_of_parts hm3'
+          rw [← hszInc] at hm3ObjMem
+          exact sep_cast hm3ObjMem (by ac_rfl)
+        change Q (r, ()) (Mem.storeInt
+          (Mem.storeInt m1 (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) 1
+            (BitVec.setWidth 8 b).toInt)
+          (r + 8#64) 8 (BitVec.ofNat 64 baObj.arrSize + 1#64).toInt)
+        rw [← FC.C0Stepper.storeMem_bits_eq (n := 64) (k := 8) rfl,
+          ← FC.C0Stepper.storeMem_bits_eq (n := 8) (k := 1) rfl]
+        exact hk r st' _ hr0 hr8 hpr1 hrem1 (fun h1 hlt => hfp1 h1 (Or.inr hlt)) hcanNew hm3Obj
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

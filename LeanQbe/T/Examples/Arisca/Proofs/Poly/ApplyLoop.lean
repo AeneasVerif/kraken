@@ -81,10 +81,10 @@ private theorem wp_assert_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPo
 
 @[reducible] private noncomputable def applyLoop4InnerExpr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR : Val i32) (bx : Val i64)
-    (nb iEnd rEnd : Val i32) (slB qEnd pool0 tm0 tl0 th0 ptop : Val i64)
+    (nb _iEnd rEnd : Val i32) (_slB _qEnd pool0 tm0 tl0 th0 ptop : Val i64)
     (JB : Cont [i32, i32, i64, i32]) (qnB bB ti mOff : Val i32)
     (ptB cl ch : Val i64) : Expr Val Cont [.bool] :=
-  match applyLoop4Expr cx sym curRm curRl curRh curRp nR bx nb slB iEnd rEnd qEnd
+  match applyLoop4Expr cx sym curRm curRl curRh curRp nR bx nb rEnd
       pool0 tm0 tl0 th0 ptop with
   | @Expr.group _ _ _ [[.bits 32, .bits 32, .bits 64, .bits 32]] bs _ =>
     match bs (JB, ()) with
@@ -922,7 +922,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
         qMem s' qm' qs' ql' qh' ix' ix2' bx' vqOff'' vq'' vqSkip'' ⋆ R) m' →
       Q (true, ⟨⟩) m') :
     wp Γ Q X (applyLoop4Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
-      s.bx nb slB iEnd s.cur_nr qEnd (s.pool.getD s.pc.toNat 0#64) (s.tm.getD s.tc.toNat 0#64)
+      s.bx nb s.cur_nr (s.pool.getD s.pc.toNat 0#64) (s.tm.getD s.tc.toNat 0#64)
       (s.tl.getD s.tc.toNat 0#64) (s.th.getD s.tc.toNat 0#64) s.ptop) m0 := by
   delta applyLoop4Expr
   let dstPool := if s.pc.toNat = 0 then pool0_1 else pool1_1

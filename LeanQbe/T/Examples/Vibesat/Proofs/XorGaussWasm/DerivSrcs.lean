@@ -31,7 +31,7 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Search
@@ -43,25 +43,12 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Small Pure BitVec & Decoder Helpers -/
 
-public theorem rdU8_congr {w1 w2 : List UInt8} {off : Nat} (h : w1[off]? = w2[off]?) :
-    rdU8 w1 off = rdU8 w2 off := by
-  unfold rdU8; rw [h]
-
 public theorem bv32_ofNat_u8 {n : Nat} (hn : n < 256) :
-    BitVec.ofNat 32 n = (BitVec.ofNat 8 n).setWidth 32 := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_ofNat, BitVec.toNat_setWidth]
-  rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 8), Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
+    BitVec.ofNat 32 n = (BitVec.ofNat 8 n).setWidth 32 := by wnf_omega
 
 public theorem bv8_zext32_xor (a b : BitVec 8) :
     (a.setWidth 32 ^^^ b.setWidth 32) = (a ^^^ b).setWidth 32 := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_xor, BitVec.toNat_setWidth]
-  have ha := a.isLt; have hb := b.isLt
-  have hxor_lt8 : a.toNat ^^^ b.toNat < 256 := Nat.xor_lt_two_pow (n := 8) ha hb
-  rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32)]
-  exact (Nat.mod_eq_of_lt (by omega : a.toNat ^^^ b.toNat < 2 ^ 32)).symm
+  ext i _; simp
 
 public theorem bv64_add_nat_eq (a : Nat) (b : BitVec 64) :
     BitVec.ofNat 64 a + b = BitVec.ofNat 64 (a + b.toNat) := by
@@ -74,43 +61,11 @@ public theorem bv64_add_base_eq (memBase : BitVec 64) (a : Nat) (b : BitVec 64) 
   rw [BitVec.add_assoc, bv64_add_nat_eq]
 
 public theorem rdU16At_lt16 (wmem : List UInt8) (off : Nat) :
-    (rdU16At wmem off).toNat < 2 ^ 16 := by
-  unfold rdU16At
-  have h0 := (rdU8 wmem off).toNat_lt
-  have h1 := (rdU8 wmem (off + 1)).toNat_lt
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  omega
+    (rdU16At wmem off).toNat < 2 ^ 16 := by dsimp only [rdU16At]; wnf_omega
 
 public theorem rdU16At_ofNat16_setWidth (wmem : List UInt8) (off : Nat) :
     (BitVec.ofNat 16 (rdU16At wmem off).toNat).setWidth 32 = rdU16At wmem off := by
-  apply BitVec.eq_of_toNat_eq
-  have hlt := rdU16At_lt16 wmem off
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem derivSrc_vg_rd32 {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
-    (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
-    {memBase addr : BitVec 64} {wmem : List UInt8}
-    {P R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont bs}
-    (hoff : addr.toNat + 4 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
-    (hm : (P ⋆ wasmMemBytes memBase wmem ⋆ R) m)
-    (hk : wp Γ Q X (k (rdU32At wmem addr.toNat, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "vg_rd32"
-      (.var memBase, .var addr, ()) k) m :=
-  wp_call_of_spec _ _ (hRd32 (memBase, addr, ()) m _ X
-    ⟨wmem, P ⋆ R, hoff, hw64, by framecalc, hk⟩)
-
-private theorem derivSrc_vg_rd8 {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
-    (hRd8 : Γ.Has "vg_rd8" vgRd8Spec)
-    {memBase addr : BitVec 64} {wmem : List UInt8}
-    {P R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont bs}
-    (hoff : addr.toNat + 1 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
-    (hm : (P ⋆ wasmMemBytes memBase wmem ⋆ R) m)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (rdU8 wmem addr.toNat).toNat, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "vg_rd8"
-      (.var memBase, .var addr, ()) k) m :=
-  wp_call_of_spec _ _ (hRd8 (memBase, addr, ()) m _ X
-    ⟨wmem, P ⋆ R, hoff, hw64, by framecalc, hk⟩)
+  have := rdU16At_lt16 wmem off; wnf_omega
 
 /-! ## 2. Output-Clearing Loop (`vg_deriv_out_loop_wp`) -/
 
@@ -262,9 +217,8 @@ public theorem vg_deriv_out_loop_wp {Γ : Env}
             rw [Nat.mod_eq_of_lt hoi_lt32] at hc
             exact hc
           have haddr_ov : BitVec.ofNat 64 ovOff + (BitVec.ofNat 32 oi).setWidth 64 * 4#64 =
-              BitVec.ofNat 64 (ovOff + 4 * oi) := by
-            apply BitVec.eq_of_toNat_eq; bv_omega
-          refine derivSrc_vg_rd32 hRd32
+              BitVec.ofNat 64 (ovOff + 4 * oi) := by wnf_omega
+          refine prep_vg_rd32 hRd32
             (by rw [haddr_ov, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
             (by omega) hm'_fold ?_
           let v32 := rdU32At wmem
@@ -459,8 +413,7 @@ public theorem vg_deriv_out_loop_wp {Γ : Env}
                                             fun _ => by simp [hv32_eq], hpair', hovLt', hmrkLen',
                                             hmrkZero', hmrkTail', hxor'⟩
                                           have hoi_succ : BitVec.ofNat 32 oi + 1#32 =
-                                              BitVec.ofNat 32 (oi + 1) := by
-                                            apply BitVec.eq_of_toNat_eq; bv_omega
+                                              BitVec.ofNat 32 (oi + 1) := by wnf_omega
                                           sym =>
                                             fsteps_nogrp
                                             ftactic =>
@@ -709,14 +662,14 @@ private theorem vg_deriv_srcs_base_wp {Γ : Env}
     fsteps_nogrp
     ftactic =>
       rw [hrow_off_eq, bv64_add_nat_eq, show (1#64 : BitVec 64).toNat = 1 from rfl]
-      refine derivSrc_vg_rd8 hRd8
+      refine prep_vg_rd8 hRd8
         (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
         hwlen_lt64 hm ?_
       sym =>
         fsteps_nogrp
         ftactic =>
           rw [bv64_add_nat_eq, show (2#64 : BitVec 64).toNat = 2 from rfl]
-          refine derivSrc_vg_rd8 hRd8
+          refine prep_vg_rd8 hRd8
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
             hwlen_lt64 hm ?_
           sym =>
@@ -903,14 +856,14 @@ private theorem vg_deriv_srcs_deriv_wp {Γ : Env}
             fsteps_nogrp
             ftactic =>
               rw [bv64_add_nat_eq, show (6#64 : BitVec 64).toNat = 6 from rfl]
-              refine derivSrc_vg_rd8 hRd8
+              refine prep_vg_rd8 hRd8
                 (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
                 hwlen_lt64 hm ?_
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   rw [bv64_add_nat_eq, show (7#64 : BitVec 64).toNat = 7 from rfl]
-                  refine derivSrc_vg_rd8 hRd8
+                  refine prep_vg_rd8 hRd8
                     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
                     hwlen_lt64 hm ?_
                   sym =>
@@ -1093,13 +1046,11 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
             exact hc
           have hsrcAddr_eq : BitVec.ofNat 64 scOff + 12#64 +
               (BitVec.ofNat 32 si).setWidth 64 * 4#64 =
-              BitVec.ofNat 64 (scOff + 12 + 4 * si) := by
-            have h64 : scOff + 12 + 4 * si < 2 ^ 64 := by omega
-            apply BitVec.eq_of_toNat_eq; bv_omega
+              BitVec.ofNat 64 (scOff + 12 + 4 * si) := by wnf_omega
           have hsrcAddr_fit : scOff + 12 + 4 * si + 4 ≤ wmemCur.length := by
             rw [hwCurLen]; omega
           rw [hsrcAddr_eq]
-          refine derivSrc_vg_rd32 hRd32
+          refine prep_vg_rd32 hRd32
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hsrcAddr_fit)
             hwCur_lt64 hm'_fold ?_
           refine FC.Ext.wp_join0 (fun m_ => m_ = m') ?_ fun JsFail hJsFail => ?_
@@ -1173,13 +1124,12 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
                                     (SearchPrepMem hp h ext (vs.set .mark mrk') ⋆
                                       wasmMemBytes memBase wmem' ⋆ R) mNext
                                 fjoin InvNext
-                                · rename_i _u xs mNext hInv
-                                  rcases hInv with ⟨p8', tc', mrk', wmem', rfl, hp8', hxor',
-                                    hwLen', htcLe', hwPresC', hwPres0', htqLt', hmLen', hmDom',
-                                    hmZ', hmT', hmNext⟩
+                                · rename_i _u xs mNext p8' tc' mrk' wmem' hxs_eq hp8' hxor'
+                                    hwLen' htcLe' hwPresC' hwPres0' htqLt' hmLen' hmDom' hmZ'
+                                    hmT' hmNext
+                                  subst hxs_eq
                                   have hsi_succ : BitVec.ofNat 32 si + 1#32 =
-                                      BitVec.ofNat 32 (si + 1) := by
-                                    apply BitVec.eq_of_toNat_eq; bv_omega
+                                      BitVec.ofNat 32 (si + 1) := by wnf_omega
                                   have hsc_nat :
                                       (BitVec.ofNat 64 (scOff + 12 + 4 * si)).toNat =
                                       scOff + 12 + 4 * si :=

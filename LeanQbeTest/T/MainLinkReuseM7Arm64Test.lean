@@ -8,9 +8,10 @@ import LeanQbe.T.MainLinkReuseCover
 import LeanQbe.T.Arm64.KissatPlainCert2
 import LeanQbe.T.Arm64.KissatPlainBounds
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainLinkReuseElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.KissatPlainBounds
 meta import LeanQbe.T.Examples.Kissat.Dimacs
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -89,6 +90,6 @@ theorem arm_s2_reuses_code_bounds :
     ax_arm_s2.code = cert2.code ∧ ax_arm_s2.bounds = cert2.bounds :=
   ⟨relinkLinkedCertCover_code _ _ _ _ _ _ _, relinkLinkedCertCover_bounds _ _ _ _ _ _ _⟩
 
-#print axioms ax_arm_s2
+#assert_std3 ax_arm_s2
 
 end LeanQbeTest.T.MainLinkReuseM7Arm64Test

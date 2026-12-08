@@ -14,24 +14,26 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sift_counts
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_by_counts
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Vivify` (`Proofs.Vivify.Deps`)
 
 Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`,
-`framecalc.check = true`.
+`0` `FrameCalc`, `0` 41-way `cases`.
 Defines:
 1. `VivExtraFrame`, `vivEmpFrame`, and `VivFrameOk`.
 2. Small-footprint external callee spec `unwatchLargeSpec` (reusing `Dense.Deps.pushWatchSpec`).
 3. Framed `ArrSet`-carving wrappers (`*SpecWith`) for `Spec.Backtrack.backtrackSpec`,
    `Spec.Arena.arenaNextSpec`, `unwatchLargeSpec`, `Dense.Deps.pushWatchSpec`, and internal
    V1 callees (`unreason`, `watch_rank`, `sift_counts`, `sort_by_counts`, `tier_match`),
-   plus `*_of_spec` specialization bridges.
+   plus `*_of_spec` bridges via `ArrContractLemmas` + `Arena`/`Backtrack` `Contracts`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -40,6 +42,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -57,8 +60,6 @@ public abbrev VivExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 /-- Extra-frame invariance under `FullHdr.CfgEq`. -/
 @[expose] public def VivFrameOk (F : VivExtraFrame) : Prop :=
   ∀ hp h1 h2, h1.CfgEq h2 → F hp h1 = F hp h2
-
-public theorem vivEmpFrame_ok : VivFrameOk vivEmpFrame := fun _ _ _ _ => rfl
 
 /-! ## 2. Small-Footprint External `Watch` Callee Spec (`unwatch_large`) -/
 
@@ -153,31 +154,30 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
     (h : Γ.Has "kissat_unwatch_large" unwatchLargeSpec) :
     Γ.Has "kissat_unwatch_large" (unwatchLargeArrSetSpec as) := by
   rintro ⟨hp, lit, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hm, hQ⟩
-  have hcarve := ArrSet.carve (h := hdr) (as := as) (vs := vs)
-    [.watch_vec, .watch_stk] hsub hnd (by decide)
-  rw [hcarve] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
-  have hwv : vs.watch_vec.length = 4 * hdr.max_vars.toNat :=
-    hlen .watch_vec (hsub (by decide))
-  have hws : vs.watch_stk.length = hdr.wcap.toNat :=
-    hlen .watch_stk (hsub (by decide))
+  have hm1 := ArrSet.carve_mem hsub hnd (by decide) hp hdr vs hm
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
+    ArrVals.get, sep_emp] at hm1
   refine h (hp, lit, cref, ()) m Q X
     ⟨hdr, vs.watch_vec, vs.watch_stk,
       ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R,
-      hmv, hwc, hcv, hwl, hwv, hws, hlay,
-      by simpa only [vivEmpFrame, sep_emp, sep_assoc] using hm,
+      hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
+      hlay, by dsimp only [vivEmpFrame]; simpa only [sep_emp, sep_assoc] using hm1,
       fun wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne hm' => ?_⟩
   let hdr' := hdr.set_wusable wu'
-  let vs' := { vs with watch_vec := wvec', watch_stk := wstk' }
-  have hcfg : hdr.CfgEq hdr' := rfl
-  have hm'' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' as vs' ⋆ R) m' := by
-    rw [ArrSet.carve (h := hdr') (as := as) (vs := vs')
-      [.watch_vec, .watch_stk] hsub hnd (by decide)]
-    rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr') (vs := vs) (vs' := vs') hcfg
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-    simpa only [hdr', vs', vivEmpFrame, FullHdr.set_wusable, sep_emp, sep_assoc] using hm'
-  exact hQ wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne hm''
+  let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
+  have hm_sub : (Eq (hdr'.At hp) ⋆ ArrSet hdr' [.watch_vec, .watch_stk] vs' ⋆
+      (ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R)) m' := by
+    rw [ArrSet.congr_hdr (h := hdr') (h' := hdr) (rfl : hdr'.CfgEq hdr)]
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
+      ArrVals.get, ArrVals.set, vs', sep_emp]
+    dsimp only [vivEmpFrame] at hm'
+    exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  have hm'' := ArrSet.merge_eq_mem hsub hnd (by decide) hp (rfl : hdr.CfgEq hdr')
+    (fun _ hn =>
+      (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn) hm_sub
+  exact hQ wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne
+    (by simpa only [ArrVals.set] using hm'')
 
 /-- `ArrSet`-indexed wrapper for `Dense.Deps.pushWatchSpec` over any
 `as ⊇ [.watch_vec, .watch_stk, .wsort]`. -/
@@ -203,13 +203,12 @@ public theorem arenaNextArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (h : Γ.Has "kissat_arena_next" arenaNextSpec) :
     Γ.Has "kissat_arena_next" (arenaNextArrSetSpec as) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hok, hm, hQ⟩
-  have hsub : ([.arena] : List ArrayFieldTag) ⊆ as := by
-    intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hmem
-  rw [ArrSet.carve (h := hdr) (as := as) (vs := vs) [.arena] hsub hnd (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
-  exact h (hp, cref, ()) m Q X
-    ⟨hdr, vs.arena, ArrSet hdr (as.filter (· ∉ [.arena])) vs ⋆ R, hok,
-      by simpa only [sep_assoc] using hm, hQ⟩
+  have hsub : Proofs.Arena.arenaArrs ⊆ as := by simp [Proofs.Arena.arenaArrs, hmem]
+  refine h (hp, cref, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Arena.arenaNextC_widen hsub hnd frameCfgStable_emp)
+    () hdr vs R hok hm
+    (fun ⟨r, ⟨⟩⟩ hr => by dsimp only [Proofs.Arena.arenaNextC] at hr; rw [hr]; exact hQ)
+    (fun _ _ _ _ ⟨_, hf⟩ _ => False.elim hf)
 
 /-- `ArrSet`-indexed wrapper for `Spec.Backtrack.backtrackSpec` over any `as ⊇ vivUnreasonArrs`. -/
 @[expose] public def backtrackArrSetSpec (as : List ArrayFieldTag) : Spec [i64, i64] [] :=
@@ -236,61 +235,33 @@ public theorem arenaNextArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
           (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
           Q () m'
 
-private theorem backtrackMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
-    BacktrackMem hp h vs.values vs.phases_target vs.phases_best vs.flags vs.level vs.reason
-      vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score =
-    (Eq (h.At hp) ⋆ ArrSet h vivUnreasonArrs vs) := by
-  have hp_eq : (ArrSet h vivUnreasonArrs vs) =
-      (array (t := i8) h.values vs.values ⋆ array (t := i8) h.phases_target vs.phases_target ⋆
-       array (t := i8) h.phases_best vs.phases_best ⋆ array (t := i32) h.flags vs.flags ⋆
-       array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
-       array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
-       array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
-       array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
-       array64 h.score vs.score) := by
-    simp only [ArrSet, vivUnreasonArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
-    ac_rfl
-  unfold BacktrackMem
-  rw [hp_eq]
-  ac_rfl
-
 public theorem backtrackArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : vivUnreasonArrs ⊆ as)
     (h : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec) :
     Γ.Has "kissat_backtrack" (backtrackArrSetSpec as) := by
   rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hok, hm, hQ⟩
-  rw [ArrSet.carve (h := hdr) (as := as) (vs := vs) vivUnreasonArrs hsub hnd
-    vivUnreasonArrs_nodup] at hm
-  have hm' : (BacktrackMem hp hdr vs.values vs.phases_target vs.phases_best vs.flags vs.level
-      vs.reason vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score ⋆
-      (ArrSet hdr (as.filter (· ∉ vivUnreasonArrs)) vs ⋆ R)) m := by
-    rw [backtrackMem_eq_arrSet]
-    simpa only [sep_assoc] using hm
-  refine h (hp, target_lvl, ()) m Q X
-    ⟨hdr, vs.values, vs.phases_target, vs.phases_best, vs.flags, vs.level, vs.reason, vs.trail,
-      vs.trail_pos, vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score,
-      ArrSet hdr (as.filter (· ∉ vivUnreasonArrs)) vs ⋆ R, hok, hm', ?_⟩
-  by_cases hle : hdr.cur_level.toNat ≤ target_lvl.toNat
-  · simp only [hle, ↓reduceIte] at hQ ⊢; exact hQ
-  · simp only [hle, ↓reduceIte] at hQ ⊢
-    intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
-      hp' ps' m' hpost hm''
-    let hdr' := backtrackHdrSet hdr ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
-    let vs' : ArrVals :=
+  have hsub' : Proofs.Backtrack.backtrackArrs ⊆ as := fun a ha =>
+    hsub ((by decide : Proofs.Backtrack.backtrackArrs ⊆ vivUnreasonArrs) ha)
+  refine h (hp, target_lvl, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Backtrack.backtrackC_widen hsub' hnd frameCfgStable_emp)
+    () hdr vs R hok hm
+    (fun _ hle => by
+      dsimp only [Proofs.Backtrack.backtrackC] at hle
+      simp only [hle, ↓reduceIte] at hQ; exact hQ) ?_
+  rintro ⟨⟩ _ vs' m' ⟨_, hnot, ⟨ta', ba', hl', unass', qsi', qss', te', prop', rfl, hpost⟩,
+    hfl, hqs, hft, hsc⟩ hm'
+  dsimp only [Proofs.Backtrack.backtrackC] at hm'
+  simp only [hnot, ↓reduceIte] at hQ
+  have hvs_eq : ArrVals.patch Proofs.Backtrack.backtrackArrs vs vs' =
       { vs with
-        values := vals', phases_target := ptgt', phases_best := pbst',
-        level := lvl', reason := rsns', trail := trl', trail_pos := tpos',
-        heap := hp', pos := ps' }
-    have hcfg : hdr.CfgEq hdr' := rfl
-    have hm''' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' as vs' ⋆ R) m' := by
-      rw [ArrSet.carve (h := hdr') (as := as) (vs := vs') vivUnreasonArrs hsub hnd
-        vivUnreasonArrs_nodup]
-      rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr') (vs := vs) (vs' := vs') hcfg
-        (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-      rw [← sep_assoc, ← backtrackMem_eq_arrSet hp hdr' vs']
-      simpa only [hdr', vs', sep_assoc] using hm''
-    exact hQ ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
-      hp' ps' m' hpost hm'''
+        values := vs'.values, phases_target := vs'.phases_target, phases_best := vs'.phases_best,
+        level := vs'.level, reason := vs'.reason, trail := vs'.trail, trail_pos := vs'.trail_pos,
+        heap := vs'.heap, pos := vs'.pos } := by
+    dsimp only [Proofs.Backtrack.backtrackArrs, ArrVals.patch, ArrVals.set, ArrVals.get]
+    rw [hfl, hqs, hft, hsc]
+  rw [hvs_eq] at hm'
+  exact hQ ta' ba' hl' unass' qsi' qss' te' prop' vs'.values vs'.phases_target vs'.phases_best
+    vs'.level vs'.reason vs'.trail vs'.trail_pos vs'.heap vs'.pos m' hpost hm'
 
 /-! ## 4. `ArrSet` Carving Wrappers for Internal V1 Callees -/
 
@@ -332,18 +303,13 @@ public theorem vivUnreasonArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag
     (h : Γ.Has "kissat_vivify_unreason" vivUnreasonSpec) :
     Γ.Has "kissat_vivify_unreason" (vivUnreasonArrSetSpec as) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, h1, h2, h3, h4, h5, h6, h7, hm, hQ⟩
-  rw [ArrSet.carve (h := hdr) (as := as) (vs := vs) vivUnreasonArrs hsub hnd
-    vivUnreasonArrs_nodup] at hm
   refine h (hp, cref, ()) m Q X
     ⟨hdr, vs, ArrSet hdr (as.filter (· ∉ vivUnreasonArrs)) vs ⋆ R,
-      h1, h2, h3, h4, h5, h6, h7, by simpa only [sep_assoc] using hm,
-      fun hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm' => ?_⟩
-  have hm'' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' as vs' ⋆ R) m' := by
-    rw [ArrSet.carve (h := hdr') (as := as) (vs := vs') vivUnreasonArrs hsub hnd
-      vivUnreasonArrs_nodup]
-    rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr') (vs := vs) (vs' := vs') hmpr.cfg hun]
-    simpa only [sep_assoc] using hm'
-  exact hQ hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm''
+      h1, h2, h3, h4, h5, h6, h7,
+      ArrSet.carve_mem hsub hnd vivUnreasonArrs_nodup hp hdr vs hm,
+      fun hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm' =>
+        hQ hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt
+          (ArrSet.merge_eq_mem hsub hnd vivUnreasonArrs_nodup hp hmpr.cfg hun hm')⟩
 
 /-- `ArrSet`-indexed wrapper for `vivSortCountsSpec` over any `as ⊇ vivSiftCountsArrs`. -/
 @[expose] public def vivSortCountsArrSetSpec (as : List ArrayFieldTag) : Spec [i64, i32] [] :=
@@ -366,20 +332,16 @@ public theorem vivSortCountsArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldT
     (h : Γ.Has "kissat_vivify_sort_by_counts" vivSortCountsSpec) :
     Γ.Has "kissat_vivify_sort_by_counts" (vivSortCountsArrSetSpec as) := by
   rintro ⟨hp, sz, ⟨⟩⟩ m Q X ⟨hdr, vs, R, h1, h2, h3, h4, hm, hQ⟩
-  rw [ArrSet.carve (h := hdr) (as := as) (vs := vs) vivSiftCountsArrs hsub hnd
-    vivSiftCountsArrs_nodup] at hm
   refine h (hp, sz, ()) m Q X
     ⟨hdr, vs, ArrSet hdr (as.filter (· ∉ vivSiftCountsArrs)) vs ⋆ R,
-      h1, h2, h3, h4, by simpa only [sep_assoc] using hm,
+      h1, h2, h3, h4, ArrSet.carve_mem hsub hnd vivSiftCountsArrs_nodup hp hdr vs hm,
       fun tmp' m' hlen hperm hrest hm' => ?_⟩
-  let vs' := { vs with tmp_lits := tmp' }
-  have hm'' : (Eq (hdr.At hp) ⋆ ArrSet hdr as vs' ⋆ R) m' := by
-    rw [ArrSet.carve (h := hdr) (as := as) (vs := vs') vivSiftCountsArrs hsub hnd
-      vivSiftCountsArrs_nodup]
-    rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr) (vs := vs) (vs' := vs') rfl
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-    simpa only [vs', sep_assoc] using hm'
-  exact hQ tmp' m' hlen hperm hrest hm''
+  let vs' := vs.set .tmp_lits tmp'
+  have hm'' := ArrSet.merge_eq_mem hsub hnd vivSiftCountsArrs_nodup hp (rfl : hdr.CfgEq hdr)
+    (fun _ hn => ArrVals.get_set_of_not_mem (a := .tmp_lits) (by decide) hn)
+    (by exact hm' : (Eq (hdr.At hp) ⋆ ArrSet hdr vivSiftCountsArrs vs' ⋆
+      (ArrSet hdr (as.filter (· ∉ vivSiftCountsArrs)) vs ⋆ R)) m')
+  exact hQ tmp' m' hlen hperm hrest (by simpa only [ArrVals.set] using hm'')
 
 /-- `ArrSet`-indexed wrapper for `vivTierMatchSpec` over any `as`. -/
 @[expose] public def vivTierMatchArrSetSpec (as : List ArrayFieldTag) :

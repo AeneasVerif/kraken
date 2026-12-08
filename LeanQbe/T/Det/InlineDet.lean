@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.InlinePlanLemmas
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.OptLemmas
@@ -197,101 +198,6 @@ public theorem interpFn_inlinePlan_eq_detOutcome {Γ : Env} {M : Module} (plan :
     interpFn_terminates_of_wp hInlOk (by simp [Module.inlinePlan, hext]) hfnInl hwp
   exact ⟨fuel, hrun⟩
 
-private theorem lookupFn_append_left {M₁ : Module} {fs₂ : List Fn}
-    (hnd : ((M₁.fns ++ fs₂).map Fn.name).Nodup)
-    {f : Sym} {as bs : List Ty} {body : Func as bs}
-    (hl : lookupFn M₁ f as bs = some body) :
-    lookupFn { fns := M₁.fns ++ fs₂, externs := [], exits := [] } f as bs = some body := by
-  obtain ⟨fn, hfn, rfl, rfl, rfl, rfl⟩ := lookupFn_some hl
-  exact lookupFn_of_mem (M := { fns := M₁.fns ++ fs₂, externs := [], exits := [] })
-    (by simpa [Module.namesNodup, Module.names] using hnd)
-    (List.mem_append_left _ hfn)
-
-private theorem interpFlat_lookup_mono {M₁ M₂ : Module}
-    (hlook : ∀ f as bs body, lookupFn M₁ f as bs = some body → lookupFn M₂ f as bs = some body) :
-    ∀ {fuel : Nat} {rs : List Ty} {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
-      {tf : TFlat rs} {m m' : Mem 64} {r : Tup Val rs},
-      interpFlat M₁ fuel ls vs tf m = .ok r m' →
-      interpFlat M₂ fuel ls vs tf m = .ok r m'
-  | 0, _, _, _, _, _, _, _, h => by dsimp only [interpFlat] at h; cases h
-  | fuel + 1, rs, ls, vs, tf, m, m', r, h => by
-    cases tf with
-    | let_ op k =>
-      dsimp only [interpFlat] at h ⊢
-      cases hop : evalOp vs op with
-      | none => rw [hop] at h; cases h
-      | some v => rw [hop] at h; exact interpFlat_lookup_mono hlook h
-    | load t a k =>
-      dsimp only [interpFlat] at h ⊢
-      cases ha : evalArg vs a with
-      | none => rw [ha] at h; cases h
-      | some av =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hl : loadVal m t av with
-        | none => rw [hl] at h; cases h
-        | some v => rw [hl] at h; exact interpFlat_lookup_mono hlook h
-    | store v a k =>
-      dsimp only [interpFlat] at h ⊢
-      cases hv : evalArg vs v with
-      | none => rw [hv] at h; cases h
-      | some vv =>
-        cases ha : evalArg vs a with
-        | none => rw [hv, ha] at h; cases h
-        | some av =>
-          rw [hv, ha] at h; dsimp only at h ⊢
-          cases hl : m.loadInt av _ with
-          | none => rw [hl] at h; cases h
-          | some _ => rw [hl] at h; exact interpFlat_lookup_mono hlook h
-    | call f bs args k =>
-      dsimp only [interpFlat] at h ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hl : lookupFn M₁ f _ bs with
-        | none => rw [hl] at h; cases h
-        | some calleeBody =>
-          rw [hl] at h; rw [hlook _ _ _ _ hl]; dsimp only at h ⊢
-          cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
-          | outOfFuel => rw [hc] at h; cases h
-          | ub => rw [hc] at h; cases h
-          | exit _ _ _ => rw [hc] at h; cases h
-          | ok rets m1 =>
-            rw [hc] at h
-            rw [interpFlat_lookup_mono hlook hc]
-            exact interpFlat_lookup_mono hlook h
-    | jnz c t e =>
-      dsimp only [interpFlat] at h ⊢
-      cases hc : evalArg vs c with
-      | none => rw [hc] at h; cases h
-      | some b =>
-        rw [hc] at h
-        cases b with
-        | true => exact interpFlat_lookup_mono hlook h
-        | false => exact interpFlat_lookup_mono hlook h
-    | jump j args =>
-      dsimp only [interpFlat] at h ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hl : lookupLabel ls j with
-        | none => rw [hl] at h; cases h
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hl] at h; dsimp only at h ⊢
-          cases hd : listTyDecEq ts' _ with
-          | isFalse => rw [hd] at h; cases h
-          | isTrue => rw [hd] at h; exact interpFlat_lookup_mono hlook h
-    | ret vs' => exact h
-    | exit _ args =>
-      dsimp only [interpFlat] at h
-      cases ha : evalArgs vs args <;> rw [ha] at h <;> cases h
-    | hlt => dsimp only [interpFlat] at h; cases h
-    | group bodies k =>
-      dsimp only [interpFlat] at h ⊢
-      exact interpFlat_lookup_mono hlook h
-
 /-- Left-prefix module embedding: any `interpFn M₁` execution lifts verbatim to
 `{ fns := M₁.fns ++ fs₂, externs := [], exits := [] }` when combined names are `Nodup`. -/
 public theorem interpFn_append_left {M₁ : Module} {fs₂ : List Fn}
@@ -299,6 +205,8 @@ public theorem interpFn_append_left {M₁ : Module} {fs₂ : List Fn}
     {fn : Fn} {fuel : Nat} {args : Tup Val fn.as} {m m' : Mem 64}
     {r : Tup Val fn.rs} (hrun : interpFn M₁ fuel fn args m = .ok r m') :
     interpFn { fns := M₁.fns ++ fs₂, externs := [], exits := [] } fuel fn args m = .ok r m' :=
-  interpFlat_lookup_mono (fun _ _ _ _ hl => lookupFn_append_left hnd hl) hrun
+  interpFn_mono_mod (M₂ := { fns := M₁.fns ++ fs₂, externs := [], exits := [] })
+    (by simpa [Module.namesNodup, Module.names] using hnd)
+    (fun _ h => List.mem_append_left _ h) hrun
 
 end LeanQbe.T

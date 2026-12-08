@@ -453,8 +453,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                   · ftactic =>
                       exact hB (p, cnt, gw, false) m ⟨rfl, hp_le, fun h => absurd h (by decide)⟩
                   · ftactic =>
-                      simp only [har_0, har_2] at *
-                      rw [show p % 2 ^ 64 % 2 ^ 32 = p by omega, show p % 2 ^ 64 = p by omega] at *
+                      simp only [har_2, show p % 2 ^ 64 = p by omega] at *
                       have hnp_mod32 : arenaNextOff vs.arena h.arena_len.toNat p % 2 ^ 32 % 2 ^ 64 =
                           arenaNextOff vs.arena h.arena_len.toNat p := by
                         rw [Nat.mod_eq_of_lt hnp_lt32, Nat.mod_eq_of_lt (by omega)]
@@ -1841,7 +1840,7 @@ public theorem kissat_sparse_collect_impl_wp (Γ : Env)
             refine wp_call_of_spec _ _ (flushBinRangeSparseSpec_of_spec hFlush _ mP _ X
               ⟨h, F_cur, vsPre, R, denseHdrBounds_to_watch hb,
                 col_arrLensOk_set hlen (a := .arena) harPre, hdm_imp, hwP.watches, hdwlF, hmP,
-                fun wvec' wstk' wsort' wlen' wu' nb' mF hbF hlenF hlayF _ hltF hwokF hmF => ?_⟩)
+                fun fl' wvec' wstk' wsort' wlen' wu' nb' mF hbF hlenF hlayF _ hltF hwokF hmF => ?_⟩)
             have hst_init := flush_post_ok hb hlen hdm0 hst_le hst_mem hcmpP hrmP hwP hbF hlenF
               hlayF hltF (fun _ => hwokF (by
                 rw [show (collectFlushHdr h wlen' wu' nb').dense_mode = h.dense_mode by

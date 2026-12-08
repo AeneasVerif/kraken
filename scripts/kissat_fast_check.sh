@@ -112,13 +112,6 @@ fmt_elapsed() {
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
 
-run_bounded() {
-  local -a cgroup_cmd=()
-  build_cgroup_cmd cgroup_cmd 20G "" leanqbe-builds.slice -- \
-    env "LEAN_NUM_THREADS=$JOBS" "$@"
-  timeout "$TIMEOUT_SEC" "${cgroup_cmd[@]}"
-}
-
 TOTAL_T0="$(now_ns)"
 
 FAST_TARGETS=()
@@ -134,7 +127,8 @@ fi
 
 echo "== kissat_fast_check: 1. fast non-kernel build (${ARCH}, jobs=${JOBS}) =="
 STEP1_T0="$(now_ns)"
-run_bounded lake build --wfail "${FAST_TARGETS[@]}"
+run_bounded --mem 20G --timeout "$TIMEOUT_SEC" \
+  env "LEAN_NUM_THREADS=$JOBS" lake build --wfail "${FAST_TARGETS[@]}"
 STEP1_T1="$(now_ns)"
 echo "step 1 elapsed: $(fmt_elapsed "$STEP1_T0" "$STEP1_T1")"
 
@@ -142,7 +136,8 @@ if [ "$SMOKE" -eq 1 ]; then
   echo "== kissat_fast_check: 2. x64 asm emit + clang link + SAT/UNSAT smoke =="
   STEP2_T0="$(now_ns)"
   TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kissat-fast-check.XXXXXX")"
-  run_bounded lake env lean --run scripts/KissatEmitSmokeX64.lean \
+  run_bounded --mem 20G --timeout "$TIMEOUT_SEC" \
+    env "LEAN_NUM_THREADS=$JOBS" lake env lean --run scripts/KissatEmitSmokeX64.lean \
     --jobs "$JOBS" "$TMP_DIR/kissat.s"
   timeout 60 clang -std=c99 -O2 -Wall -Wextra -Werror -no-pie \
     -Ibench/kissat -Itest \
@@ -186,7 +181,8 @@ if [ "$NO_CANARY" -eq 0 ]; then
   fi
   echo "== kissat_fast_check: 3. kernel visibility canary (${CANARY_TARGETS[*]}) =="
   STEP3_T0="$(now_ns)"
-  run_bounded lake build --wfail "${CANARY_TARGETS[@]}"
+  run_bounded --mem 20G --timeout "$TIMEOUT_SEC" \
+    env "LEAN_NUM_THREADS=$JOBS" lake build --wfail "${CANARY_TARGETS[@]}"
   STEP3_T1="$(now_ns)"
   echo "step 3 elapsed: $(fmt_elapsed "$STEP3_T0" "$STEP3_T1")"
 fi

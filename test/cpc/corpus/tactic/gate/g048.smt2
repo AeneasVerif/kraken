@@ -1,0 +1,5 @@
+(set-logic ALL)
+(assert (<= 7 0))
+(assert (not false))
+(check-sat)
+(get-proof)

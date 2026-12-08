@@ -1,0 +1,7 @@
+(set-logic QF_NIA)
+(declare-const x Int)
+(declare-const y Int)
+(assert (= (+ x 1) (* x y)))
+(assert (not (<= (- (* 2 y x) (* 2 x)) 2)))
+(check-sat)
+(get-proof)

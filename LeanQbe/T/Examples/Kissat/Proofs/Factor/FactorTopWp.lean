@@ -560,10 +560,7 @@ public theorem fac_touch_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     fsteps_nogrp
     · ftactic =>
         rename_i pk_tm pk_tm_h _ _ m's pk_ws2 pk_ws2_h hpk_ws2 hm_ws2
-        have hcand_lt : candLit.toNat < cap.toNat := by
-          have := ‹candLit.toNat % 2 ^ 64 < cap.toNat›
-          have := candLit.isLt
-          omega
+        have hcand_lt : candLit.toNat < cap.toNat := by omega
         have hnt_lt : nt.toNat < cap.toNat := ‹nt.toNat < cap.toNat›
         have hnt1 : (nt + 1#64).toNat = nt.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,

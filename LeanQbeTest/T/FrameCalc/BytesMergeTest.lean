@@ -5,6 +5,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbeTest.T.FrameCalc.Budget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -461,9 +462,7 @@ example (a : BitVec 64) (xs big : List UInt8)
 
 /-! ## Axiom audit (`<= std3`, silent unless violated) -/
 
-run_meta do
-  let allowed : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let thms : Array Lean.Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``LeanQbe.T.FC.bytes_append_imp_len,
     ``LeanQbe.T.FC.bytes_append_split,
     ``LeanQbe.T.FC.bytes_append_replace,
@@ -509,10 +508,3 @@ run_meta do
     ``caseE_2_struct_plus_two_tails,
     ``caseE_3_struct_at_plus_tail
   ]
-  for n in thms do
-    let axs ← Lean.collectAxioms n
-    for ax in axs do
-      unless allowed.contains ax do
-        throwError "unexpected axiom {ax} in {n}"
-
-end FCBytesMergeTest

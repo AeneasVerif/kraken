@@ -429,7 +429,13 @@ public theorem natDivModStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
   have h48 : 48 ≤ s0.hi.size := by have := hfr.2.1; omega
   have hargs := initFrame_getElem_lt6 info.numSlots.toNat a na b nb q r hns6
   unfold natDivModStep at hstep
-  simp only [h48, ↓reduceDIte, hrc, beq_self_eq_true, ↓reduceIte] at hstep
+  have hd48 : ∀ {α : Type} (P : 48 ≤ s0.hi.size → α) (Q : ¬ 48 ≤ s0.hi.size → α),
+      @dite α (48 ≤ s0.hi.size) (decHiGe48 s0.hi hhi) P Q = P h48 := fun P Q => by
+    cases decHiGe48 s0.hi hhi with
+    | isTrue h => rfl
+    | isFalse h => exact absurd h48 h
+  rw [hd48] at hstep
+  simp only [hrc, beq_self_eq_true, ↓reduceIte, natDivModMemFastUSize_eq] at hstep
   have fg := fun (i : Slot) (hi6 : i.toNat < 6) =>
     frame_get_eq_of_frameRel hfr (i := i) (by omega) (natDiv_slot_lt6_ok h48 i hi6) hhi
   rw [fg 0 (by decide), fg 1 (by decide), fg 2 (by decide),
@@ -717,7 +723,13 @@ public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
               | [] => .done [] memFast
               | saved :: rest => .next ⟨saved.pc, saved.hi, memFast, rest, saved.retCount⟩) := by
           unfold natDivModStep
-          simp only [h48_s0, ↓reduceDIte, hrc, beq_self_eq_true, ↓reduceIte]
+          have hd48 : ∀ {α : Type} (P : 48 ≤ s0.hi.size → α) (Q : ¬ 48 ≤ s0.hi.size → α),
+              @dite α (48 ≤ s0.hi.size) (decHiGe48 s0.hi hs0_hi) P Q = P h48_s0 := fun P Q => by
+            cases decHiGe48 s0.hi hs0_hi with
+            | isTrue h => rfl
+            | isFalse h => exact absurd h48_s0 h
+          rw [hd48]
+          simp only [hrc, beq_self_eq_true, ↓reduceIte, natDivModMemFastUSize_eq]
           have fg := fun (i : Slot) (hi6 : i.toNat < 6) =>
             frame_get_eq_of_frameRel hfr (i := i) (by omega)
               (natDiv_slot_lt6_ok h48_s0 i hi6) hs0_hi

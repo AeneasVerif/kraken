@@ -7,6 +7,8 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Opt
 import Kraken.Mem
+import LeanQbeTest.T.Common.MemFixtures
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.CopyWiden
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Opt
@@ -15,6 +17,7 @@ meta import LeanQbe.T.Ty
 meta import LeanQbe.T.IL
 meta import LeanQbe.T.Flat
 meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # Tests of `LeanQbe.T.CopyWiden`
@@ -38,7 +41,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CopyWidenTest
 
-open LeanQbe.T
+open LeanQbe.T LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Test Loop Fixtures (exported for X64/Arm64 codegen tests) -/
 
@@ -186,6 +189,37 @@ def nonCopyArithLoop : Func [i64, i64, i64] [i64] := fun _ _ (dst, src, n, ()) =
         (.ret (.var i, ())))
     (fun loop => .jump loop (.imm 0, ()))
 
+/-- `ZeroPeel`-shaped 8-store `i64` constant-fill loop (`64B/iter`), vectorized by
+`CopyWiden.widenFillVec16Single` to `1 × movups` load + `4 × movups` stores when
+`useVec16 := true`. -/
+@[expose] public def fillWide8U64 : Func [i64, i64, i64] [i64] :=
+  fun _ _ (dst, init, lim, ()) =>
+  loop1 (ts := [i64])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ule i64) (.var i) (.var lim)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op2 (.shl i64) (.var i) (.imm 3)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var dst) (.var off)) fun (p0, ()) =>
+         .store (t := i64) (.imm 0x0102030405060708#64) (.var p0)
+           (.let_ (op2 (.add i64) (.var p0) (.imm 8)) fun (p1, ()) =>
+            .store (t := i64) (.imm 0x0102030405060708#64) (.var p1)
+              (.let_ (op2 (.add i64) (.var p0) (.imm 16)) fun (p2, ()) =>
+               .store (t := i64) (.imm 0x0102030405060708#64) (.var p2)
+                 (.let_ (op2 (.add i64) (.var p0) (.imm 24)) fun (p3, ()) =>
+                  .store (t := i64) (.imm 0x0102030405060708#64) (.var p3)
+                    (.let_ (op2 (.add i64) (.var p0) (.imm 32)) fun (p4, ()) =>
+                     .store (t := i64) (.imm 0x0102030405060708#64) (.var p4)
+                       (.let_ (op2 (.add i64) (.var p0) (.imm 40)) fun (p5, ()) =>
+                        .store (t := i64) (.imm 0x0102030405060708#64) (.var p5)
+                          (.let_ (op2 (.add i64) (.var p0) (.imm 48)) fun (p6, ()) =>
+                           .store (t := i64) (.imm 0x0102030405060708#64) (.var p6)
+                             (.let_ (op2 (.add i64) (.var p0) (.imm 56)) fun (p7, ()) =>
+                              .store (t := i64) (.imm 0x0102030405060708#64) (.var p7)
+                                (.let_ (op2 (.add i64) (.var i) (.imm 8)) fun (i', ()) =>
+                                 .jump loop (.var i', ()))))))))))
+        (.ret (.var i, ())))
+    (fun loop => .jump loop (.var init, ()))
+
 /-! ## 2. Structural Widening & AST Shape Checks -/
 
 mutual
@@ -201,8 +235,24 @@ private def countLoadTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → T
   | _, .cons b bs => countLoadTy ty b + countLoadTyB ty bs
 end
 
+mutual
+private def countStoreTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .call _ _ _ k => countStoreTy ty k
+  | .store (t := t) _ _ k => (if t == ty then 1 else 0) + countStoreTy ty k
+  | .jnz _ t e => countStoreTy ty t + countStoreTy ty e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .group bs k => countStoreTyB ty bs + countStoreTy ty k
+
+private def countStoreTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => countStoreTy ty b + countStoreTyB ty bs
+end
+
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 2
-#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 1
+#guard countLoadTy i64
+  (TFlat.copyWidenWith { useVec16 := true, useVec16U32 := false } (reifyFunc copy1U32)) == 4
+#guard countLoadTy v4i32
+  (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 2
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } copy1U32) == true
 
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy2U64)) == 2
@@ -227,27 +277,28 @@ end
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc nonUnitStepLoop)) == 1
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc nonCopyArithLoop)) == 1
 
+-- Constant-fill `v4i32` widening (`widenFillVec16Single`): 1 load + 4 stores (`useVec16 := true`)
+#guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc fillWide8U64)) == 1
+#guard countStoreTy v4i32 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc fillWide8U64)) == 4
+#guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc fillWide8U64)) == 0
+#guard countStoreTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc fillWide8U64)) == 0
+#guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } fillWide8U64) == true
+#guard Func.checkTFlat (Func.copyWidenWith { useVec16 := false } fillWide8U64) == true
+
 /-! ## 3. Concrete Execution: Disjoint Fast Path & Overlapping Fallback Path -/
 
 private def emptyMod : Module := { fns := [], externs := [] }
-
-private def initMemBytes (base : BitVec 64) (n : Nat) (seed : Nat) (m : Mem 64) : Mem 64 :=
-  (List.range n).foldl (fun acc j =>
-    acc.insert (base + BitVec.ofNat 64 j) (UInt8.ofNat ((seed + j * 37 + 13) % 256))) m
-
-private def readRange (m : Mem 64) (base : BitVec 64) (n : Nat) : List (Option UInt8) :=
-  (List.range n).map fun j => m.get? (base + BitVec.ofNat 64 j)
 
 private def sameResult {rs : List Ty} [DecidableEq (Tup Val rs)]
     (addrs : List (BitVec 64 × Nat)) (r1 r2 : InterpResult rs) : Bool :=
   match r1, r2 with
   | .ok v1 m1, .ok v2 m2 =>
-    decide (v1 = v2) && addrs.all fun (b, len) => readRange m1 b len == readRange m2 b len
+    decide (v1 = v2) && addrs.all fun (b, len) => readMemRange m1 b len == readMemRange m2 b len
   | _, _ => false
 
 -- 1-stream u32: disjoint (n=7, odd tail), overlapping (dst = src + 4), and zero count
 private def check1U32 (dst src : BitVec 64) (n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 64 1 (initMemBytes 0x2000#64 64 99 ∅)
+  let m0 := seedMemRange 0x1000#64 64 1 (seedMemRange 0x2000#64 64 99 ∅)
   let args : Tup Val [i64, i64, i64] := (dst, src, BitVec.ofNat 64 n, ())
   let rOrig := interpFunc emptyMod 500 copy1U32 args m0
   let rWide := interpFunc emptyMod 500 (Func.copyWidenWith { useVec16 := true } copy1U32) args m0
@@ -262,7 +313,7 @@ private def check1U32 (dst src : BitVec 64) (n : Nat) : Bool :=
 
 -- 2-stream u64 (2-IV i32): disjoint, overlapping, and wrapping secondary IV (o0 = 0xFFFFFFFF)
 private def check2U64 (useVec16 : Bool) (d0 d1 s0 s1 : BitVec 64) (o0 i0 n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 128 3 (initMemBytes 0x2000#64 128 77 ∅)
+  let m0 := seedMemRange 0x1000#64 128 3 (seedMemRange 0x2000#64 128 77 ∅)
   let args : Tup Val [i64, i64, i64, i64, i32, i32, i32] :=
     (d0, d1, s0, s1, BitVec.ofNat 32 o0, BitVec.ofNat 32 i0, BitVec.ofNat 32 n, ())
   let rOrig := interpFunc emptyMod 800 copy2U64 args m0
@@ -278,12 +329,12 @@ private def check2U64 (useVec16 : Bool) (d0 d1 s0 s1 : BitVec 64) (o0 i0 n : Nat
 -- Secondary i32 IV wrap-around: o0 = 0xFFFFFFFF wraps to 0 on step 1 -> fallback to scalar loop
 private def check2U64Wrap : Bool :=
   let base0 : BitVec 64 := 0x100000000#64
-  let m0 := initMemBytes 0x1000#64 64 5
-    (initMemBytes 0x1040#64 64 11
-      (initMemBytes (base0 + (0xFFFFFFFF#64 <<< 3)) 16 21
-        (initMemBytes base0 32 31
-          (initMemBytes (base0 + 0x1000#64 + (0xFFFFFFFF#64 <<< 3)) 16 41
-            (initMemBytes (base0 + 0x1000#64) 32 51 ∅)))))
+  let m0 := seedMemRange 0x1000#64 64 5
+    (seedMemRange 0x1040#64 64 11
+      (seedMemRange (base0 + (0xFFFFFFFF#64 <<< 3)) 16 21
+        (seedMemRange base0 32 31
+          (seedMemRange (base0 + 0x1000#64 + (0xFFFFFFFF#64 <<< 3)) 16 41
+            (seedMemRange (base0 + 0x1000#64) 32 51 ∅)))))
   let args : Tup Val [i64, i64, i64, i64, i32, i32, i32] :=
     (base0, base0 + 0x1000#64, 0x1000#64, 0x1040#64, 0xFFFFFFFF#32, 0#32, 3#32, ())
   let rOrig := interpFunc emptyMod 800 copy2U64 args m0
@@ -297,7 +348,7 @@ private def check2U64Wrap : Bool :=
 -- 4-stream (u32 + 3×u64) Arisca shape: disjoint fast path (vec16 & scalar) + overlap fallback
 private def check4Arisca (useVec16 : Bool) (dm ds dl dh sm ss sl sh : BitVec 64)
     (o0 i0 n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 256 7 (initMemBytes 0x2000#64 256 123 ∅)
+  let m0 := seedMemRange 0x1000#64 256 7 (seedMemRange 0x2000#64 256 123 ∅)
   let args : Tup Val [i64, i64, i64, i64, i64, i64, i64, i64, i32, i32, i32] :=
     (dm, ds, dl, dh, sm, ss, sl, sh,
      BitVec.ofNat 32 o0, BitVec.ofNat 32 i0, BitVec.ofNat 32 n, ())
@@ -314,11 +365,32 @@ private def check4Arisca (useVec16 : Bool) (dm ds dl dh sm ss sl sh : BitVec 64)
 #guard check4Arisca true  0x1004#64 0x2040#64 0x2080#64 0x20C0#64
                           0x1000#64 0x1040#64 0x1080#64 0x10C0#64 0 0 4  -- dm overlaps sm
 
+-- Constant-fill `v4i32` widening concrete parity (0, 1, 2, 3 wide iterations)
+private def checkFillWide8 (init lim : Nat) : Bool :=
+  let m0 := seedMemRange 0x2000#64 256 0xAA ∅
+  let args : Tup Val [i64, i64, i64] :=
+    (0x2000#64, BitVec.ofNat 64 init, BitVec.ofNat 64 lim, ())
+  let rOrig := interpFunc emptyMod 800 fillWide8U64 args m0
+  let rWide := interpFunc emptyMod 800
+    (Func.copyWidenWith { useVec16 := true } fillWide8U64) args m0
+  sameResult [(0x2000#64, 256)] rOrig rWide
+
+#guard checkFillWide8 16 8   -- 0 iterations (skip)
+#guard checkFillWide8 0 0    -- 1 iteration (64B)
+#guard checkFillWide8 0 8    -- 2 iterations (128B)
+#guard checkFillWide8 0 16   -- 3 iterations (192B)
+#guard checkFillWide8 8 16   -- non-zero init (2 iterations, 128B)
+
 /-! ## 4. Formal `Wf`, `Module.copyWiden_ok`, and Standard-Axiom Audit -/
 
 theorem copy1U32_wf : copy1U32.Wf := by t_wf_reify
 theorem copy2U64_wf : copy2U64.Wf := by t_wf_reify
 theorem copy4Arisca_wf : copy4Arisca.Wf := by t_wf_reify
+theorem fillWide8U64_wf : fillWide8U64.Wf := by t_wf_reify
+
+theorem fillWide8U64_widen_wf_vec :
+    (Func.copyWidenWith { useVec16 := true } fillWide8U64).Wf :=
+  Func.copyWidenWith_wf { useVec16 := true } fillWide8U64_wf
 
 theorem copy4Arisca_widen_wf_vec :
     (Func.copyWidenWith { useVec16 := true } copy4Arisca).Wf :=
@@ -357,17 +429,17 @@ theorem sampleMod_copyWiden_ok :
     · have hlen := congrArg List.length hsplit
       simp at hlen
 
-#print axioms LeanQbe.T.TFlat.wfCheck_copyWidenWith
-#print axioms LeanQbe.T.Func.copyWidenWith_wf
-#print axioms LeanQbe.T.Func.copyWidenWith_spec
-#print axioms LeanQbe.T.Func.copyWidenWith_callsOk
-#print axioms LeanQbe.T.Func.copyWiden_wf
-#print axioms LeanQbe.T.Func.copyWiden_spec
-#print axioms LeanQbe.T.Func.copyWiden_callsOk
-#print axioms LeanQbe.T.Fn.copyWiden_wf
-#print axioms LeanQbe.T.Fn.copyWiden_spec
-#print axioms LeanQbe.T.Fn.copyWiden_callsOk
-#print axioms LeanQbe.T.Module.copyWiden_ok
-#print axioms LeanQbeTest.T.CopyWidenTest.sampleMod_copyWiden_ok
+#assert_std3 LeanQbe.T.TFlat.wfCheck_copyWidenWith
+#assert_std3 LeanQbe.T.Func.copyWidenWith_wf
+#assert_std3 LeanQbe.T.Func.copyWidenWith_spec
+#assert_std3 LeanQbe.T.Func.copyWidenWith_callsOk
+#assert_std3 LeanQbe.T.Func.copyWiden_wf
+#assert_std3 LeanQbe.T.Func.copyWiden_spec
+#assert_std3 LeanQbe.T.Func.copyWiden_callsOk
+#assert_std3 LeanQbe.T.Fn.copyWiden_wf
+#assert_std3 LeanQbe.T.Fn.copyWiden_spec
+#assert_std3 LeanQbe.T.Fn.copyWiden_callsOk
+#assert_std3 LeanQbe.T.Module.copyWiden_ok
+#assert_std3 LeanQbeTest.T.CopyWidenTest.sampleMod_copyWiden_ok
 
 end LeanQbeTest.T.CopyWidenTest

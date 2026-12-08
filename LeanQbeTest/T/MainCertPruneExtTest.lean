@@ -4,13 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
 
@@ -207,9 +208,9 @@ noncomputable abbrev ax_v1 := certV1
 noncomputable abbrev ax_v2_reuse := certV2VerbatimReuse
 noncomputable abbrev ax_tree := certTree
 
-#print axioms ax_v1
-#print axioms ax_v2_reuse
-#print axioms ax_tree
+#assert_std3 ax_v1
+#assert_std3 ax_v2_reuse
+#assert_std3 ax_tree
 
 end LeanQbeTest.T.MainCertPruneExtTest
 

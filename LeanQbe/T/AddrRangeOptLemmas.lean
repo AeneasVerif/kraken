@@ -1,14 +1,19 @@
 module
 
 public import LeanQbe.T.AddrRangeOptLemmas0
+public import LeanQbe.T.AddrRangeOptLemmas1
+public import LeanQbe.T.PassFlatKit
+import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.OpsLemmas
 
 /-!
-# Correctness of `Func.addrRangeOpt`
+# Correctness of `Func.addrRangeOpt` and `AddrRangeOpt.addrRangeOptFlat` (`AddrRangeOptLemmas`)
 
-Proves weakest-precondition preservation (`addrRangeSweep_wp`), relational well-formedness
-preservation (`addrRangeSweep_wf`), and closed-function theorems `Func.addrRangeOpt_wf` and
-`Func.addrRangeOpt_spec`, building on `AddrRangeOptLemmas0`.
+Direct `TFlat`-level WP refinement (`≤ std3`, `0` sorry) via `AddrRangeOptLemmas0` (`ARGood`,
+`tryAddrReassocOne_sound`, `tryAddrSameDispOne_sound`, `tryRangeStep_sound`, `wrapKept_good`),
+along with `AddrRangeOpt.denoteFunc_addrRangeOptFlatWith`, `AddrRangeOpt.addrRangeOptFlatWith_eq`,
+`Func.addrRangeOptWith_{wf,spec}`, `Func.addrRangeOpt_{wf,spec}`, and `addrRangeOptFlat*`
+corollaries.
 -/
 
 set_option autoImplicit false
@@ -17,1700 +22,2224 @@ public section
 
 namespace LeanQbe.T
 
-/-- Positional projection of `LoopBlocks` at block index `i`. -/
-def LoopBlocks.get {sig : List (List Ty)} {ts : List Ty} :
-    LoopBlocks → Member ts sig → Bool × LoopTree
-  | .nil, _ => (false, .leaf)
-  | .cons isL ph _, .here => (isL, ph)
-  | .cons _ _ pt, .there i => pt.get i
+namespace AddrRangeOpt
 
-theorem addrRangeSweepB_get_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (curD b : Nat) (sameDepth : Bool := false) :
-    {sig : List (List Ty)} → (bsPlan : LoopBlocks) → (bs : Blocks (ARVal V) L rs sig) →
-    ∀ {ts : List Ty} (i : Member ts sig) (xs : Tup V ts),
-      (addrRangeSweepB curD b bsPlan bs sameDepth).get i xs =
-        let p := bsPlan.get i
-        let bd := if p.1 then curD + 1 else curD
-        addrRangeSweep bd (b + ts.length) p.2 (bs.get i (freshARVals bd ts xs b)) sameDepth
-  | _ :: _, .nil, .cons _ _, _, .here, _ => rfl
-  | _ :: _, .cons _ _ _, .cons _ _, _, .here, _ => rfl
-  | _ :: _, .nil, .cons _ bs, _, .there i, xs =>
-      addrRangeSweepB_get_eq curD b sameDepth .nil bs i xs
-  | _ :: _, .cons _ _ pt, .cons _ bs, _, .there i, xs =>
-      addrRangeSweepB_get_eq curD b sameDepth pt bs i xs
+open OptFlatPlanKit
 
-private theorem addrRangeSweep_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List Ty}
-    (curD next : Nat) (plan : LoopTree) (op : Op (ARVal V) ts)
-    (k : Tup (ARVal V) ts → Expr (ARVal V) L rs) (sameDepth : Bool) :
-    addrRangeSweep curD next plan (.let_ op k) sameDepth =
-      let kPlan := plan.step1
-      let foldD := plan.foldDisp
-      match op.arStep curD next sameDepth with
-      | .elim res => addrRangeSweep curD next kPlan (k res) sameDepth
-      | .emit1 op' wrap =>
-        .let_ op' fun xs => addrRangeSweep curD (next + ts.length) kPlan (k (wrap xs)) sameDepth
-      | .rangeSubCmp w o x lo width outD =>
-        .let_ (op2 (.sub (.bits w)) x (.imm lo)) fun (t, ()) =>
-        .let_ (op2 (.cmp o (.bits w)) (.var t) (.imm width)) fun (r, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh r next outD, ())) sameDepth
-      | .addrShl n isSub base inv iv ivD sh _ disp =>
-        .let_ (op2 (.shl (.bits n)) inv (.imm (BitVec.ofNat n sh))) fun (t1, ()) =>
-        .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base (.var t1))
-          fun (t2, ()) =>
-        if disp == 0#n then
-          .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
-        else if foldD then
-          .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t2d, ()) =>
-          .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t2d) (.var t3)) fun (t4, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
-        else
-          .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t4) (.imm disp)) fun (t5, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t5 next ivD, ())) sameDepth
-      | .addrPlain n isSub base inv iv invD ivD disp =>
-        .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base inv) fun (t1, ()) =>
-        if disp == 0#n then
-          .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
-          addrRangeSweep curD (next + 1) kPlan
-            (k (⟨.var t2, .var next, ivD, { addr? := some (.addVV (.var t1) invD iv ivD 0#n) }⟩,
-              ())) sameDepth
-        else if foldD then
-          .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t1d, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t1d) iv) fun (t2, ()) =>
-          addrRangeSweep curD (next + 1) kPlan
-            (k (⟨.var t2, .var next, ivD, { addr? := some (.addVV (.var t1d) invD iv ivD 0#n) }⟩,
-              ())) sameDepth
-        else
-          .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
-          .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t3, ()) =>
-          addrRangeSweep curD (next + 1) kPlan
-            (k (⟨.var t3, .var next, ivD, { addr? := some (.addVV (.var t1) invD iv ivD disp) }⟩,
-              ())) sameDepth
-      | .addrAddDisp n base scaled outD disp =>
-        .let_ (op2 (.add (.bits n)) base scaled) fun (t1, ()) =>
-        .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth
-      | .addrShlDisp n base idx outD sh _ disp =>
-        .let_ (op2 (.shl (.bits n)) idx (.imm (BitVec.ofNat n sh))) fun (t0, ()) =>
-        .let_ (op2 (.add (.bits n)) base (.var t0)) fun (t1, ()) =>
-        .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth := by
-  delta addrRangeSweep; dsimp only [Expr.brecOn, Expr.rec, addrRangeSweep._f]
-  cases op.arStep curD next sameDepth <;> rfl
+/-! ## WP Environment Bridge (`evalKArg`, `mapARVal`, `toARCtx`, `VEnvAR`) -/
 
-/-- Helper for `addrRangeSweep_wp` covering one `.let_` step. -/
-private theorem arStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {G : Ctx (ARVal Val) Val} {ρ : FEnv} {curD b : Nat} (hG : ARGood ρ b G)
-    {sig ts : List Ty} {code : OpCode sig ts}
-    {args₁ : Tup (Arg (ARVal Val)) sig} {args₂ : Tup (Arg Val) sig}
-    (hargs : TRel (ArgRel G) args₁ args₂)
-    {k₁ : Tup (ARVal Val) ts → Expr (ARVal Val) Cont rs}
-    {k₂ : Tup Val ts → Expr Val Cont rs}
-    (plan : LoopTree) (sameDepth : Bool)
-    (ih : ∀ xs₁ xs₂ b' ρ', ARGood ρ' b' (Tup.zip xs₁ xs₂ ++ G) →
-      wp Γ Q X (k₂ xs₂) m → wp Γ Q X (addrRangeSweep curD b' plan.step1 (k₁ xs₁) sameDepth) m)
-    (hw : code.wp (vals args₂) fun xs => wp Γ Q X (k₂ xs) m) :
-    wp Γ Q X (addrRangeSweep curD b plan (.let_ ⟨code, args₁⟩ k₁) sameDepth) m := by
-  rw [addrRangeSweep_let]
-  dsimp only [Op.arStep]
-  have hkeep : ∀ (outD : Nat),
-      wp Γ Q X (.let_ ⟨code, tupArOut args₁⟩ fun xs =>
-        addrRangeSweep curD (b + ts.length) plan.step1
-          (k₁ (wrapKept outD b code args₁ xs)) sameDepth) m := by
-    intro outD
-    dsimp only [wp, Op.wp]
-    rw [hargs.arOut_vals hG]
-    exact OpCode.wp_mono code (vals args₂) (fun xs ⟨hk2, hG'⟩ =>
-      ih _ xs (b + ts.length) (fupdTup ρ b xs) hG' hk2)
-      (wrapKept_good hG hargs hw)
-  have haddrShl : ∀ {n : Nat} (isSub : Bool) (base inv iv : Arg Val (.bits n))
-      (ivD sh : Nat) (hsh : sh < n) (disp : BitVec n)
-      {k₁' : Tup (ARVal Val) [.bits n] → Expr (ARVal Val) Cont rs}
-      {k₂' : Tup Val [.bits n] → Expr Val Cont rs}
-      (ih' : ∀ xs₁ xs₂ b' ρ', ARGood ρ' b' (Tup.zip xs₁ xs₂ ++ G) →
-        wp Γ Q X (k₂' xs₂) m → wp Γ Q X (addrRangeSweep curD b' plan.step1 (k₁' xs₁) sameDepth) m)
-      (hw' : wp Γ Q X (k₂' ((if isSub then ((base.val - (inv.val <<< sh)) + (iv.val <<< sh)) + disp
-          else ((base.val + (inv.val <<< sh)) + (iv.val <<< sh)) + disp), ())) m),
-      wp Γ Q X
-        (.let_ (op2 (.shl (.bits n)) inv (.imm (BitVec.ofNat n sh))) fun (t1, ()) =>
-         .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base (.var t1))
-           fun (t2, ()) =>
-         if disp == 0#n then
-           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1 (k₁' (ARVal.fresh t4 b ivD, ())) sameDepth
-         else if plan.foldDisp then
-           .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t2d, ()) =>
-           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t2d) (.var t3)) fun (t4, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1 (k₁' (ARVal.fresh t4 b ivD, ())) sameDepth
-         else
-           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t4) (.imm disp)) fun (t5, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1
-             (k₁' (ARVal.fresh t5 b ivD, ())) sameDepth) m := by
-    intro n isSub base inv iv ivD sh hsh disp k₁' k₂' ih' hw'
-    have hsh_mod : (BitVec.ofNat n sh).toNat % n = sh := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsh Nat.lt_two_pow_self),
-        Nat.mod_eq_of_lt hsh]
-    cases isSub <;> simp only [Bool.false_eq_true, ↓reduceIte] at hw' ⊢
-    all_goals
-      dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-      cases hd0 : (disp == 0#n) with
-      | true =>
-        simp only [↓reduceIte]; have hd0' : disp = 0#n := eq_of_beq hd0
-        subst hd0'; simp only [BitVec.add_zero] at hw'
-        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-        simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-        exact ih' _ _ (b + 1) (fupd ρ b _) (hG.freshOne ivD _) hw'
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases hfold : plan.foldDisp with
-        | true =>
-          simp only [↓reduceIte]
-          dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-          have hdisp (x y : BitVec n) : (x + disp) + y = (x + y) + disp := by grind
-          rw [hdisp]
-          exact ih' _ _ (b + 1) (fupd ρ b _) (hG.freshOne ivD _) hw'
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-          exact ih' _ _ (b + 1) (fupd ρ b _) (hG.freshOne ivD _) hw'
-  have haddrPlain : ∀ {n : Nat} (isSub : Bool) (base inv iv : Arg Val (.bits n))
-      (invD ivD : Nat) (disp : BitVec n)
-      {k₁' : Tup (ARVal Val) [.bits n] → Expr (ARVal Val) Cont rs}
-      {k₂' : Tup Val [.bits n] → Expr Val Cont rs}
-      (ih' : ∀ xs₁ xs₂ b' ρ', ARGood ρ' b' (Tup.zip xs₁ xs₂ ++ G) →
-        wp Γ Q X (k₂' xs₂) m → wp Γ Q X (addrRangeSweep curD b' plan.step1 (k₁' xs₁) sameDepth) m)
-      (hw' : wp Γ Q X (k₂' ((if isSub then ((base.val - inv.val) + iv.val) + disp
-          else ((base.val + inv.val) + iv.val) + disp), ())) m),
-      wp Γ Q X
-        (.let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base inv) fun (t1, ()) =>
-         if disp == 0#n then
-           .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1
-             (k₁' (⟨.var t2, .var b, ivD,
-               { addr? := some (.addVV (.var t1) invD iv ivD 0#n) }⟩, ())) sameDepth
-         else if plan.foldDisp then
-           .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t1d, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t1d) iv) fun (t2, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1
-             (k₁' (⟨.var t2, .var b, ivD,
-               { addr? := some (.addVV (.var t1d) invD iv ivD 0#n) }⟩, ())) sameDepth
-         else
-           .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
-           .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t3, ()) =>
-           addrRangeSweep curD (b + 1) plan.step1
-             (k₁' (⟨.var t3, .var b, ivD,
-               { addr? := some (.addVV (.var t1) invD iv ivD disp) }⟩, ())) sameDepth) m := by
-    intro n isSub base inv iv invD ivD disp k₁' k₂' ih' hw'
-    cases isSub <;> simp only [Bool.false_eq_true, ↓reduceIte] at hw' ⊢
-    all_goals
-      dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      cases hd0 : (disp == 0#n) with
-      | true =>
-        simp only [↓reduceIte]; have hd0' : disp = 0#n := eq_of_beq hd0
-        subst hd0'; simp only [BitVec.add_zero] at hw'
-        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        exact ih' _ _ (b + 1) _ ((hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
-          addrOptGood_of (fun _ h => by injection h with h; subst h; simp [AddrDefGood, Arg.val])⟩)
-          hw'
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases hfold : plan.foldDisp with
-        | true =>
-          simp only [↓reduceIte]
-          dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [BitVec.add_assoc, BitVec.add_comm _ disp, ← BitVec.add_assoc] at hw'
-          exact ih' _ _ (b + 1) _ ((hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
-            addrOptGood_of (fun _ h => by
-              injection h with h; subst h; simp [AddrDefGood, Arg.val])⟩) hw'
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          exact ih' _ _ (b + 1) _ ((hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
-            addrOptGood_of (fun _ h => by injection h with h; subst h; rfl)⟩) hw'
-  have haddrAddDisp : ∀ {n : Nat} (base scaled : Arg Val (.bits n)) (outD : Nat) (disp : BitVec n)
-      {k₁' : Tup (ARVal Val) [.bits n] → Expr (ARVal Val) Cont rs}
-      {k₂' : Tup Val [.bits n] → Expr Val Cont rs}
-      (ih' : ∀ xs₁ xs₂ b' ρ', ARGood ρ' b' (Tup.zip xs₁ xs₂ ++ G) →
-        wp Γ Q X (k₂' xs₂) m → wp Γ Q X (addrRangeSweep curD b' plan.step1 (k₁' xs₁) sameDepth) m)
-      (hw' : wp Γ Q X (k₂' ((base.val + scaled.val) + disp, ())) m),
-      wp Γ Q X
-        (.let_ (op2 (.add (.bits n)) base scaled) fun (t1, ()) =>
-         .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
-         addrRangeSweep curD (b + 1) plan.step1 (k₁' (ARVal.fresh t2 b outD, ())) sameDepth) m := by
-    intro n base scaled outD disp k₁' k₂' ih' hw'
-    dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact ih' _ _ (b + 1) _ (hG.freshOne outD _) hw'
-  have haddrShlDisp : ∀ {n : Nat} (base idx : Arg Val (.bits n)) (outD sh : Nat) (hsh : sh < n)
-      (disp : BitVec n)
-      {k₁' : Tup (ARVal Val) [.bits n] → Expr (ARVal Val) Cont rs}
-      {k₂' : Tup Val [.bits n] → Expr Val Cont rs}
-      (ih' : ∀ xs₁ xs₂ b' ρ', ARGood ρ' b' (Tup.zip xs₁ xs₂ ++ G) →
-        wp Γ Q X (k₂' xs₂) m → wp Γ Q X (addrRangeSweep curD b' plan.step1 (k₁' xs₁) sameDepth) m)
-      (hw' : wp Γ Q X (k₂' ((base.val + (idx.val <<< sh)) + disp, ())) m),
-      wp Γ Q X
-        (.let_ (op2 (.shl (.bits n)) idx (.imm (BitVec.ofNat n sh))) fun (t0, ()) =>
-         .let_ (op2 (.add (.bits n)) base (.var t0)) fun (t1, ()) =>
-         .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
-         addrRangeSweep curD (b + 1) plan.step1 (k₁' (ARVal.fresh t2 b outD, ())) sameDepth) m := by
-    intro n base idx outD sh hsh disp k₁' k₂' ih' hw'
-    have hsh_mod : (BitVec.ofNat n sh).toNat % n = sh := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsh Nat.lt_two_pow_self),
-        Nat.mod_eq_of_lt hsh]
-    dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
-    simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-    exact ih' _ _ (b + 1) _ (hG.freshOne outD _) hw'
-  cases code with
-  | add t =>
-    cases t with
-    | bits n =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      dsimp only
-      cases hcond1 : (n == 64 && decide (0 < curD)) with
-      | true =>
-        simp only [↓reduceIte]
-        cases h1 : tryAddrReassocOne a₁ b₁ with
-        | some st =>
-          dsimp only
-          simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-          have hs := tryAddrReassocOne_sound hG ha hb h1
-          cases st with
-          | addrShl _ isSub base inv iv ivD sh hsh disp =>
-            exact haddrShl isSub base inv iv ivD sh hsh disp ih (hs.2.symm ▸ hw)
-          | addrPlain _ isSub base inv iv invD ivD disp =>
-            exact haddrPlain isSub base inv iv invD ivD disp ih (hs.2.symm ▸ hw)
-          | elim _ | emit1 _ _ | addrAddDisp _ _ _ _ _ | addrShlDisp _ _ _ _ _ _ _ =>
-            exact False.elim hs
-        | none =>
-          cases h2 : tryAddrReassocOne b₁ a₁ with
-          | some st =>
-            dsimp only
-            simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-            have hs := tryAddrReassocOne_sound hG hb ha h2
-            rw [BitVec.add_comm b₂.val a₂.val] at hs
-            cases st with
-            | addrShl _ isSub base inv iv ivD sh hsh disp =>
-              exact haddrShl isSub base inv iv ivD sh hsh disp ih (hs.2.symm ▸ hw)
-            | addrPlain _ isSub base inv iv invD ivD disp =>
-              exact haddrPlain isSub base inv iv invD ivD disp ih (hs.2.symm ▸ hw)
-            | elim _ | emit1 _ _ | addrAddDisp _ _ _ _ _ | addrShlDisp _ _ _ _ _ _ _ =>
-              exact False.elim hs
-          | none =>
-            dsimp only
-            cases hcond2 : (n == 64 && sameDepth) with
-            | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hkeep _
-            | true =>
-              simp only [↓reduceIte]
-              cases h3 : tryAddrSameDispOne a₁ b₁ with
-              | some st =>
-                dsimp only
-                simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-                have hs := tryAddrSameDispOne_sound hG ha hb h3
-                cases st with
-                | addrAddDisp _ base scaled outD disp =>
-                  exact haddrAddDisp base scaled outD disp ih (hs.symm ▸ hw)
-                | addrShlDisp _ base idx outD sh hsh disp =>
-                  exact haddrShlDisp base idx outD sh hsh disp ih (hs.symm ▸ hw)
-                | elim _ | emit1 _ _ | addrShl _ _ _ _ _ _ _ _ _ | addrPlain _ _ _ _ _ _ _ _ =>
-                  exact False.elim hs
-              | none =>
-                cases h4 : tryAddrSameDispOne b₁ a₁ with
-                | some st =>
-                  dsimp only
-                  simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-                  have hs := tryAddrSameDispOne_sound hG hb ha h4
-                  rw [BitVec.add_comm b₂.val a₂.val] at hs
-                  cases st with
-                  | addrAddDisp _ base scaled outD disp =>
-                    exact haddrAddDisp base scaled outD disp ih (hs.symm ▸ hw)
-                  | addrShlDisp _ base idx outD sh hsh disp =>
-                    exact haddrShlDisp base idx outD sh hsh disp ih (hs.symm ▸ hw)
-                  | elim _ | emit1 _ _ | addrShl _ _ _ _ _ _ _ _ _ | addrPlain _ _ _ _ _ _ _ _ =>
-                    exact False.elim hs
-                | none => exact hkeep _
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases hcond2 : (n == 64 && sameDepth) with
-        | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hkeep _
-        | true =>
-          simp only [↓reduceIte]
-          cases h3 : tryAddrSameDispOne a₁ b₁ with
-          | some st =>
-            dsimp only
-            simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-            have hs := tryAddrSameDispOne_sound hG ha hb h3
-            cases st with
-            | addrAddDisp _ base scaled outD disp =>
-              exact haddrAddDisp base scaled outD disp ih (hs.symm ▸ hw)
-            | addrShlDisp _ base idx outD sh hsh disp =>
-              exact haddrShlDisp base idx outD sh hsh disp ih (hs.symm ▸ hw)
-            | elim _ | emit1 _ _ | addrShl _ _ _ _ _ _ _ _ _ | addrPlain _ _ _ _ _ _ _ _ =>
-              exact False.elim hs
-          | none =>
-            cases h4 : tryAddrSameDispOne b₁ a₁ with
-            | some st =>
-              dsimp only
-              simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals,
-                    lift2] at hw
-              have hs := tryAddrSameDispOne_sound hG hb ha h4
-              rw [BitVec.add_comm b₂.val a₂.val] at hs
-              cases st with
-              | addrAddDisp _ base scaled outD disp =>
-                exact haddrAddDisp base scaled outD disp ih (hs.symm ▸ hw)
-              | addrShlDisp _ base idx outD sh hsh disp =>
-                exact haddrShlDisp base idx outD sh hsh disp ih (hs.symm ▸ hw)
-              | elim _ | emit1 _ _ | addrShl _ _ _ _ _ _ _ _ _ | addrPlain _ _ _ _ _ _ _ _ =>
-                exact False.elim hs
-            | none => exact hkeep _
-    | bool | float _ | pair _ _ => exact hkeep _
-  | and t =>
-    cases t with
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp, vals, lift2] at hw
-      dsimp only
-      cases hfalse : (a₁.arOut.imm? == some false || b₁.arOut.imm? == some false) with
-      | true =>
-        simp only [↓reduceIte]
-        have hval : (a₂.val && b₂.val) = false := by
-          simp only [Bool.or_eq_true, beq_iff_eq] at hfalse
-          rcases hfalse with h1 | h2
-          · rw [arOut_imm?_eq_val hG ha h1]; rfl
-          · rw [arOut_imm?_eq_val hG hb h2]; simp
-        exact ih _ (false, ()) b ρ
-          (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-              exact hG.cons (ARValGood.ofImm (t := .bool) false))
-          (hval ▸ hw)
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases ha1 : (a₁.arOut.imm? == some true) with
-        | true =>
-          simp only [↓reduceIte]
-          have ha1' : a₂.val = true := arOut_imm?_eq_val hG ha (eq_of_beq ha1)
-          rw [ha1', Bool.true_and] at hw
-          exact ih _ (b₂.val, ()) b ρ
-            (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                exact hG.cons (hb.toARVal_good hG)) hw
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          cases hb1 : (b₁.arOut.imm? == some true) with
-          | true =>
-            simp only [↓reduceIte]
-            have hb1' : b₂.val = true := arOut_imm?_eq_val hG hb (eq_of_beq hb1)
-            rw [hb1', Bool.and_true] at hw
-            exact ih _ (a₂.val, ()) b ρ
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact hG.cons (ha.toARVal_good hG)) hw
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            cases hr : tryRangeStep false _ b a₁ b₁ with
-            | none =>
-              dsimp only [wp, Op.wp, OpCode.wp, op2, vals, lift2]
-              rw [ha.arOut_val hG, hb.arOut_val hG]
-              exact ih _ (a₂.val && b₂.val, ()) (b + 1) (fupd ρ b _) (hG.freshOne _ _) hw
-            | some st =>
-              have hs := tryRangeStep_sound hG false ha hb hr (P := fun xs => wp Γ Q X (k₂ xs) m) hw
-              cases st with
-              | elim res =>
-                obtain ⟨xs, hk2, hG'⟩ := hs
-                exact ih res xs b ρ hG' hk2
-              | emit1 op' wrap =>
-                dsimp only [wp]
-                exact Op.wp_mono (fun xs ⟨hk2, hG'⟩ =>
-                  ih (wrap xs) xs (b + 1) (fupdTup ρ b xs) hG' hk2) hs
-              | rangeSubCmp w o x lo width outD =>
-                dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, liftCmp, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                exact ih _ _ (b + 1) (fupd ρ b _) (hG.freshOne outD _) hs
-    | bits _ | float _ | pair _ _ => exact hkeep _
-  | or t =>
-    cases t with
-    | bool =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp, vals, lift2] at hw
-      dsimp only
-      cases htrue : (a₁.arOut.imm? == some true || b₁.arOut.imm? == some true) with
-      | true =>
-        simp only [↓reduceIte]
-        have hval : (a₂.val || b₂.val) = true := by
-          simp only [Bool.or_eq_true, beq_iff_eq] at htrue
-          rcases htrue with h1 | h2
-          · rw [arOut_imm?_eq_val hG ha h1]; rfl
-          · rw [arOut_imm?_eq_val hG hb h2]; simp
-        exact ih _ (true, ()) b ρ
-          (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-              exact hG.cons (ARValGood.ofImm (t := .bool) true))
-          (hval ▸ hw)
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases ha1 : (a₁.arOut.imm? == some false) with
-        | true =>
-          simp only [↓reduceIte]
-          have ha1' : a₂.val = false := arOut_imm?_eq_val hG ha (eq_of_beq ha1)
-          rw [ha1', Bool.false_or] at hw
-          exact ih _ (b₂.val, ()) b ρ
-            (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                exact hG.cons (hb.toARVal_good hG)) hw
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          cases hb1 : (b₁.arOut.imm? == some false) with
-          | true =>
-            simp only [↓reduceIte]
-            have hb1' : b₂.val = false := arOut_imm?_eq_val hG hb (eq_of_beq hb1)
-            rw [hb1', Bool.or_false] at hw
-            exact ih _ (a₂.val, ()) b ρ
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact hG.cons (ha.toARVal_good hG)) hw
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            cases hr : tryRangeStep true _ b a₁ b₁ with
-            | none =>
-              dsimp only [wp, Op.wp, OpCode.wp, op2, vals, lift2]
-              rw [ha.arOut_val hG, hb.arOut_val hG]
-              exact ih _ (a₂.val || b₂.val, ()) (b + 1) (fupd ρ b _) (hG.freshOne _ _) hw
-            | some st =>
-              have hs := tryRangeStep_sound hG true ha hb hr (P := fun xs => wp Γ Q X (k₂ xs) m) hw
-              cases st with
-              | elim res =>
-                obtain ⟨xs, hk2, hG'⟩ := hs
-                exact ih res xs b ρ hG' hk2
-              | emit1 op' wrap =>
-                dsimp only [wp]
-                exact Op.wp_mono (fun xs ⟨hk2, hG'⟩ =>
-                  ih (wrap xs) xs (b + 1) (fupdTup ρ b xs) hG' hk2) hs
-              | rangeSubCmp w o x lo width outD =>
-                dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, liftCmp, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                exact ih _ _ (b + 1) (fupd ρ b _) (hG.freshOne outD _) hs
-    | bits _ | float _ | pair _ _ => exact hkeep _
-  | _ =>
-    all_goals exact hkeep _
+private def evalKArg (vs' : List ((t : Ty) × Val t)) : {t : Ty} → Arg K t → Arg Val t
+  | _, .imm c => .imm c
+  | t, .var lvl =>
+    match listGet? vs' (vs'.length - 1 - lvl) with
+    | some ⟨t', v⟩ => if h : t' = t then .var (h ▸ v) else .var default
+    | none => .var default
 
-/-- Weakest-precondition preservation for `addrRangeSweep` under any untrusted `LoopTree`. -/
-theorem addrRangeSweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {G : Ctx (ARVal Val) Val} {D : Ctx Cont Cont}
-    {e₁ : Expr (ARVal Val) Cont rs} {e₂ : Expr Val Cont rs}
-    (hwf : Wf G D e₁ e₂) :
-    (∀ p ∈ D, p.2.1 = p.2.2) →
-    ∀ curD b ρ plan (sameDepth : Bool := false), ARGood ρ b G → ∀ m, wp Γ Q X e₂ m →
-      wp Γ Q X (addrRangeSweep curD b plan e₁ sameDepth) m := by
-  induction hwf using Wf.induct with
-  | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp] at hw
-    cases hop with
-    | @mk sig _ code args₁ args₂ hargs =>
-      exact arStep_wp hG hargs plan sameDepth
-        (fun xs₁ xs₂ b' ρ' hG' hk2 => ih xs₁ xs₂ hD curD b' ρ' _ sameDepth hG' m hk2) hw
-  | load t ha _ ih =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    rcases hw with ⟨v, hv, hk⟩
-    exact ⟨v, ha.arOut_val hG ▸ hv,
-      ih (ARVal.fresh v b curD) v hD curD (b + 1) (fupd ρ b v) _ sameDepth
-        (hG.freshOne curD v) m hk⟩
-  | store hv ha _ ih =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    rw [ha.arOut_val hG, hv.arOut_val hG]
-    exact ⟨hw.1, ih hD curD b ρ _ sameDepth hG _ hw.2⟩
-  | call f hargs _ ih =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    rcases hw with ⟨P, E, hΓ, hP, hE⟩
-    rw [hargs.arOut_vals hG]
-    exact ⟨P, E, hΓ, fun r m' hp =>
-      ih (freshARVals curD _ r b) r hD curD (b + _) (fupdTup ρ b r) _ sameDepth
-        (hG.freshARVals curD r) m' (hP r m' hp), hE⟩
-  | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp] at hw
-    have hcv := hc.arOut_val hG
-    dsimp only [addrRangeSweep]
-    cases hcf : c₁.arOut with
-    | imm bv =>
-      rw [hcf] at hcv
-      cases bv
-      · exact ihe hD curD b ρ _ sameDepth hG m (hw.2 hcv.symm)
-      · exact iht hD curD b ρ _ sameDepth hG m (hw.1 hcv.symm)
-    | var _ =>
-      rw [hcf] at hcv; dsimp only [wp]
-      exact ⟨fun h => iht hD curD b ρ _ sameDepth hG m (hw.1 (hcv ▸ h)),
-             fun h => ihe hD curD b ρ _ sameDepth hG m (hw.2 (hcv ▸ h))⟩
-  | jump hj hargs =>
-    intro hD _ _ _ _ _ hG _ hw
-    have hj' := hD _ hj; dsimp only at hj'
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    rw [hj', hargs.arOut_vals hG]; exact hw
-  | ret hvs | exit _ hvs =>
-    intro _ _ _ _ _ _ hG _ hw
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    rw [hvs.arOut_vals hG]; exact hw
-  | hlt =>
-    intro _ _ _ _ _ _ _ _ hw; exact hw
-  | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD curD b ρ plan sameDepth hG m hw
-    dsimp only [wp, addrRangeSweep] at hw ⊢
-    intro Js hclosed
-    refine ihk Js Js (tup_zip_self_eq hD Js) curD b ρ _ sameDepth hG m (hw Js ?_)
-    rw [closed_iff] at hclosed ⊢
-    intro ts i xs m' hb
-    let p := plan.stepGroup.1.get i
-    let bd := if p.1 then curD + 1 else curD
-    have hsw := ihb Js Js i (freshARVals bd ts xs b) xs (tup_zip_self_eq hD Js)
-      bd (b + ts.length) (fupdTup ρ b xs) p.2 sameDepth (hG.freshARVals bd xs) m' hb
-    rw [← addrRangeSweepB_get_eq curD b sameDepth plan.stepGroup.1 (b₁ Js) i xs] at hsw
-    exact hclosed i xs m' hsw
+private def mapAddrDef (vs' : List ((t : Ty) × Val t)) {n : Nat} : AddrDef K n → AddrDef Val n
+  | .addVC x dx d => .addVC (evalKArg vs' x) dx d
+  | .shlVC x dx sh hsh d => .shlVC (evalKArg vs' x) dx sh hsh d
+  | .addVV x dx y dy d => .addVV (evalKArg vs' x) dx (evalKArg vs' y) dy d
+  | .subVV x dx y dy d => .subVV (evalKArg vs' x) dx (evalKArg vs' y) dy d
+  | .shlAddVV x dx y dy sh hsh d => .shlAddVV (evalKArg vs' x) dx (evalKArg vs' y) dy sh hsh d
+  | .shlSubVV x dx y dy sh hsh d => .shlSubVV (evalKArg vs' x) dx (evalKArg vs' y) dy sh hsh d
 
-/-! ## Relational well-formedness (`ARRelG` and `addrRangeSweep_wf`) -/
+private def mapARProv (vs' : List ((t : Ty) × Val t)) : {t : Ty} → ARProv K t → ARProv Val t
+  | .bool, none => none
+  | .bool, some cm => some ⟨cm.w, cm.op, evalKArg vs' cm.lhs, cm.lhsKey, cm.imm⟩
+  | .bits _, bp =>
+    { addr? := bp.addr?.map (mapAddrDef vs')
+      zext? := bp.zext?.map fun zd => ⟨zd.m, zd.hm0, zd.hmn, evalKArg vs' zd.src, zd.srcKey⟩ }
+  | .float _, () => ()
+  | .pair _ _, () => ()
 
-section
-variable {V₁ V₂ : Ty → Type}
+private def mapARVal (vs' : List ((t : Ty) × Val t)) {t : Ty} (ar : ARVal K t) : ARVal Val t :=
+  ⟨evalKArg vs' ar.out, ar.key, ar.depth, mapARProv vs' ar.prov⟩
 
-inductive CmpImmRel (G' : Ctx V₁ V₂) : CmpImmDef V₁ → CmpImmDef V₂ → Prop
-  | mk {w : Nat} (o : CmpOp) {lhs₁ : Arg V₁ (.bits w)} {lhs₂ : Arg V₂ (.bits w)}
-      (hlhs : ArgRel G' (.bits w) lhs₁ lhs₂) (lhsKey : FKey (.bits w)) (imm : BitVec w) :
-      CmpImmRel G' ⟨w, o, lhs₁, lhsKey, imm⟩ ⟨w, o, lhs₂, lhsKey, imm⟩
-
-theorem CmpImmRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
-    {c₁ : CmpImmDef V₁} {c₂ : CmpImmDef V₂} :
-    CmpImmRel G₁ c₁ c₂ → CmpImmRel G₂ c₁ c₂
-  | .mk o hlhs k imm => .mk o (hlhs.weaken hsub) k imm
-
-inductive ZextDefRel (G' : Ctx V₁ V₂) {n : Nat} : ZextDef V₁ n → ZextDef V₂ n → Prop
-  | mk {m : Nat} (hm0 : 0 < m) (hmn : m < n)
-      {src₁ : Arg V₁ (.bits m)} {src₂ : Arg V₂ (.bits m)}
-      (hsrc : ArgRel G' (.bits m) src₁ src₂) (srcKey : FKey (.bits m)) :
-      ZextDefRel G' ⟨m, hm0, hmn, src₁, srcKey⟩ ⟨m, hm0, hmn, src₂, srcKey⟩
-
-theorem ZextDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂) {n : Nat}
-    {z₁ : ZextDef V₁ n} {z₂ : ZextDef V₂ n} :
-    ZextDefRel G₁ z₁ z₂ → ZextDefRel G₂ z₁ z₂
-  | .mk hm0 hmn hs k => .mk hm0 hmn (hs.weaken hsub) k
-
-inductive AddrDefRel (G' : Ctx V₁ V₂) {n : Nat} : AddrDef V₁ n → AddrDef V₂ n → Prop
-  | addVC {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx : Nat) (disp : BitVec n) :
-      AddrDefRel G' (.addVC x₁ dx disp) (.addVC x₂ dx disp)
-  | shlVC {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx sh : Nat) (hsh : sh < n) (disp : BitVec n) :
-      AddrDefRel G' (.shlVC x₁ dx sh hsh disp) (.shlVC x₂ dx sh hsh disp)
-  | addVV {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      {y₁ : Arg V₁ (.bits n)} {y₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx : Nat)
-      (hy : ArgRel G' (.bits n) y₁ y₂) (dy : Nat) (disp : BitVec n) :
-      AddrDefRel G' (.addVV x₁ dx y₁ dy disp) (.addVV x₂ dx y₂ dy disp)
-  | subVV {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      {y₁ : Arg V₁ (.bits n)} {y₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx : Nat)
-      (hy : ArgRel G' (.bits n) y₁ y₂) (dy : Nat) (disp : BitVec n) :
-      AddrDefRel G' (.subVV x₁ dx y₁ dy disp) (.subVV x₂ dx y₂ dy disp)
-  | shlAddVV {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      {y₁ : Arg V₁ (.bits n)} {y₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx : Nat)
-      (hy : ArgRel G' (.bits n) y₁ y₂) (dy : Nat)
-      (sh : Nat) (hsh : sh < n) (disp : BitVec n) :
-      AddrDefRel G' (.shlAddVV x₁ dx y₁ dy sh hsh disp) (.shlAddVV x₂ dx y₂ dy sh hsh disp)
-  | shlSubVV {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-      {y₁ : Arg V₁ (.bits n)} {y₂ : Arg V₂ (.bits n)}
-      (hx : ArgRel G' (.bits n) x₁ x₂) (dx : Nat)
-      (hy : ArgRel G' (.bits n) y₁ y₂) (dy : Nat)
-      (sh : Nat) (hsh : sh < n) (disp : BitVec n) :
-      AddrDefRel G' (.shlSubVV x₁ dx y₁ dy sh hsh disp) (.shlSubVV x₂ dx y₂ dy sh hsh disp)
-
-theorem AddrDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂) {n : Nat}
-    {a₁ : AddrDef V₁ n} {a₂ : AddrDef V₂ n} :
-    AddrDefRel G₁ a₁ a₂ → AddrDefRel G₂ a₁ a₂
-  | .addVC hx dx d => .addVC (hx.weaken hsub) dx d
-  | .shlVC hx dx sh hsh d => .shlVC (hx.weaken hsub) dx sh hsh d
-  | .addVV hx dx hy dy d => .addVV (hx.weaken hsub) dx (hy.weaken hsub) dy d
-  | .subVV hx dx hy dy d => .subVV (hx.weaken hsub) dx (hy.weaken hsub) dy d
-  | .shlAddVV hx dx hy dy sh hsh d => .shlAddVV (hx.weaken hsub) dx (hy.weaken hsub) dy sh hsh d
-  | .shlSubVV hx dx hy dy sh hsh d => .shlSubVV (hx.weaken hsub) dx (hy.weaken hsub) dy sh hsh d
-
-theorem AddrDefRel.shiftDisp {G' : Ctx V₁ V₂} {n : Nat} (c : BitVec n)
-    {a₁ : AddrDef V₁ n} {a₂ : AddrDef V₂ n} :
-    AddrDefRel G' a₁ a₂ → AddrDefRel G' (a₁.shiftDisp c) (a₂.shiftDisp c)
-  | .addVC hx dx d => .addVC hx dx (d + c)
-  | .shlVC hx dx sh hsh d => .shlVC hx dx sh hsh (d + c)
-  | .addVV hx dx hy dy d => .addVV hx dx hy dy (d + c)
-  | .subVV hx dx hy dy d => .subVV hx dx hy dy (d + c)
-  | .shlAddVV hx dx hy dy sh hsh d => .shlAddVV hx dx hy dy sh hsh (d + c)
-  | .shlSubVV hx dx hy dy sh hsh d => .shlSubVV hx dx hy dy sh hsh (d + c)
-
-def OptRel {α : Type} {β : Type} (R : α → β → Prop) : Option α → Option β → Prop
-  | none, none => True
-  | some a, some b => R a b
-  | _, _ => False
-
-theorem OptRel.weaken {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a b → S a b) :
-    ∀ {x : Option α} {y : Option β}, OptRel R x y → OptRel S x y
-  | none, none, _ => trivial
-  | some a, some b, hab => h a b hab
-  | none, some _, h0 => False.elim h0
-  | some _, none, h0 => False.elim h0
-
-def BitsProvRel (G' : Ctx V₁ V₂) {n : Nat} (p₁ : BitsProv V₁ n) (p₂ : BitsProv V₂ n) : Prop :=
-  OptRel (AddrDefRel G') p₁.addr? p₂.addr? ∧ OptRel (ZextDefRel G') p₁.zext? p₂.zext?
-
-theorem BitsProvRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂) {n : Nat}
-    {p₁ : BitsProv V₁ n} {p₂ : BitsProv V₂ n} (h : BitsProvRel G₁ p₁ p₂) :
-    BitsProvRel G₂ p₁ p₂ :=
-  ⟨h.1.weaken (fun _ _ hr => hr.weaken hsub), h.2.weaken (fun _ _ hr => hr.weaken hsub)⟩
-
-def ARProvRel (G' : Ctx V₁ V₂) : {t : Ty} → ARProv V₁ t → ARProv V₂ t → Prop
-  | .bool, none, none => True
-  | .bool, some c₁, some c₂ => CmpImmRel G' c₁ c₂
-  | .bool, _, _ => False
-  | .bits _, bp₁, bp₂ => BitsProvRel G' bp₁ bp₂
-  | .float _, (), () => True
-  | .pair _ _, (), () => True
-
-theorem ARProvRel.none {G' : Ctx V₁ V₂} {t : Ty} :
-    ARProvRel G' (ARProv.none (V := V₁) (t := t)) (ARProv.none (V := V₂) (t := t)) := by
-  cases t with
-  | bits _ => exact ⟨trivial, trivial⟩
-  | bool | float _ | pair _ _ => trivial
-
-theorem ARProvRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
-    {t : Ty} {p₁ : ARProv V₁ t} {p₂ : ARProv V₂ t} (h : ARProvRel G₁ p₁ p₂) :
-    ARProvRel G₂ p₁ p₂ := by
-  cases t with
-  | bool =>
-    cases p₁ <;> cases p₂ <;> first | trivial | exact False.elim h | exact CmpImmRel.weaken hsub h
-  | bits _ => exact BitsProvRel.weaken hsub h
-  | float _ | pair _ _ => trivial
-
-def ARValRel (G' : Ctx V₁ V₂) {t : Ty} (a₁ : ARVal V₁ t) (a₂ : ARVal V₂ t) : Prop :=
-  ArgRel G' t a₁.out a₂.out ∧ a₁.key = a₂.key ∧ a₁.depth = a₂.depth ∧ ARProvRel G' a₁.prov a₂.prov
-
-theorem ARValRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
-    {t : Ty} {a₁ : ARVal V₁ t} {a₂ : ARVal V₂ t} (h : ARValRel G₁ a₁ a₂) :
-    ARValRel G₂ a₁ a₂ :=
-  ⟨h.1.weaken hsub, h.2.1, h.2.2.1, h.2.2.2.weaken hsub⟩
-
-theorem ARValRel.fresh {G' : Ctx V₁ V₂} {t : Ty} {v₁ : V₁ t} {v₂ : V₂ t} (b d : Nat)
-    (hm : ⟨t, v₁, v₂⟩ ∈ G') :
-    ARValRel G' (ARVal.fresh v₁ b d) (ARVal.fresh v₂ b d) :=
-  ⟨.var hm, rfl, rfl, ARProvRel.none⟩
-
-theorem ARValRel.ofImm {G' : Ctx V₁ V₂} {t : Ty} (c : Val t) :
-    ARValRel G' (ARVal.ofImm (V := V₁) c) (ARVal.ofImm (V := V₂) c) :=
-  ⟨.imm c, rfl, rfl, ARProvRel.none⟩
-
-def ARRelG (G' : Ctx V₁ V₂) (G : Ctx (ARVal V₁) (ARVal V₂)) : Prop :=
-  ∀ p ∈ G, ARValRel G' p.2.1 p.2.2
-
-theorem ARRelG.cons {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : ARVal V₁ t} {a₂ : ARVal V₂ t} (ha : ARValRel G' a₁ a₂) :
-    ARRelG G' (⟨t, a₁, a₂⟩ :: G)
-  | _, .head _ => ha
-  | _, .tail _ hp => hG _ hp
-
-theorem ARRelG.append {G' : Ctx V₁ V₂} {G H : Ctx (ARVal V₁) (ARVal V₂)}
-    (h1 : ARRelG G' G) (h2 : ARRelG G' H) : ARRelG G' (H ++ G) := by
-  intro p hp; rcases List.mem_append.1 hp with hp | hp
-  · exact h2 p hp
-  · exact h1 p hp
-
-theorem ARRelG.weaken {G' G'' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) (hsub : ∀ p ∈ G', p ∈ G'') : ARRelG G'' G :=
-  fun p hp => (hG p hp).weaken hsub
-
-theorem ARRelG.append_tup {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G) :
-    {ts : List Ty} → {r₁ : Tup (ARVal V₁) ts} → {r₂ : Tup (ARVal V₂) ts} →
-    TRel (fun _ => ARValRel G') r₁ r₂ → ARRelG G' (Tup.zip r₁ r₂ ++ G)
-  | [], (), (), .nil => hG
-  | _ :: _, (_, _), (_, _), .cons hr hs => (ARRelG.append_tup hG hs).cons hr
-
-private theorem ARRelG.freshARVals_only (d : Nat) {ts : List Ty}
-    (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) (b : Nat) :
-    ARRelG (Tup.zip xs₁ xs₂) (Tup.zip (freshARVals d ts xs₁ b) (freshARVals d ts xs₂ b)) :=
-  mem_tup_zip_tupFreshWith (fun x n => ARVal.fresh x n d) (fun x n => ARVal.fresh x n d)
-    (P := fun G' _ c₁ c₂ => ARValRel G' c₁ c₂)
-    (fun hsub _ _ _ h => h.weaken hsub)
-    (fun _ _ idx => ARValRel.fresh idx d List.mem_cons_self)
-    xs₁ xs₂ b
-
-theorem ARRelG.freshARVals {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    (d : Nat) {ts : List Ty} (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) (b : Nat) :
-    ARRelG (Tup.zip xs₁ xs₂ ++ G')
-      (Tup.zip (freshARVals d ts xs₁ b) (freshARVals d ts xs₂ b) ++ G) :=
-  (hG.weaken fun _ hq => List.mem_append_right _ hq).append
-    ((ARRelG.freshARVals_only d xs₁ xs₂ b).weaken fun _ hq => List.mem_append_left G' hq)
-
-theorem ARRelG.freshOne {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    (d : Nat) {t : Ty} (v₁ : V₁ t) (v₂ : V₂ t) (b : Nat) :
-    ARRelG (⟨t, v₁, v₂⟩ :: G') (⟨t, ARVal.fresh v₁ b d, ARVal.fresh v₂ b d⟩ :: G) :=
-  (hG.weaken fun _ hq => List.mem_cons_of_mem _ hq).cons
-    (ARValRel.fresh b d List.mem_cons_self)
-
-theorem TRel.freshARVals_rel {G' : Ctx V₁ V₂} (d : Nat) {ts : List Ty}
-    (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) (b : Nat) :
-    TRel (fun _ => ARValRel (Tup.zip xs₁ xs₂ ++ G'))
-      (freshARVals d ts xs₁ b) (freshARVals d ts xs₂ b) :=
-  TRel_tupFreshWith (fun x n => ARVal.fresh x n d) (fun x n => ARVal.fresh x n d)
-    (P := fun G' _ c₁ c₂ => ARValRel G' c₁ c₂)
-    (fun hsub _ _ _ h => h.weaken hsub)
-    (fun _ _ idx => ARValRel.fresh idx d List.mem_cons_self)
-    xs₁ xs₂ b
-
-theorem ArgRel.arOut {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : Arg (ARVal V₁) t} {a₂ : Arg (ARVal V₂) t} :
-    ArgRel G t a₁ a₂ → ArgRel G' t a₁.arOut a₂.arOut
-  | .var h => (hG _ h).1
+private def mapARArg (vs' : List ((t : Ty) × Val t)) {t : Ty} :
+    Arg (ARVal K) t → Arg (ARVal Val) t
+  | .var ar => .var (mapARVal vs' ar)
   | .imm c => .imm c
 
-theorem ArgRel.arKey_eq {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : Arg (ARVal V₁) t} {a₂ : Arg (ARVal V₂) t} :
-    ArgRel G t a₁ a₂ → a₁.arKey = a₂.arKey
-  | .var h => (hG _ h).2.1
-  | .imm _ => rfl
+private def mapARArgs (vs' : List ((t : Ty) × Val t)) :
+    {ts : List Ty} → Tup (Arg (ARVal K)) ts → Tup (Arg (ARVal Val)) ts
+  | [], () => ()
+  | _ :: _, (a, as) => (mapARArg vs' a, mapARArgs vs' as)
 
-theorem ArgRel.arDepth_eq {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : Arg (ARVal V₁) t} {a₂ : Arg (ARVal V₂) t} :
-    ArgRel G t a₁ a₂ → a₁.arDepth = a₂.arDepth
-  | .var h => (hG _ h).2.2.1
-  | .imm _ => rfl
+private theorem evalKArg_imm? (vs' : List ((t : Ty) × Val t)) {t : Ty} (x : Arg K t) :
+    (evalKArg vs' x).imm? = x.imm? := by
+  cases x with
+  | imm _ => rfl
+  | var lvl =>
+    dsimp only [evalKArg]
+    cases listGet? vs' (vs'.length - 1 - lvl) with
+    | none => rfl
+    | some p => rcases p with ⟨_, _⟩; dsimp only; split <;> rfl
 
-theorem ArgRel.arProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : Arg (ARVal V₁) t} {a₂ : Arg (ARVal V₂) t} :
-    ArgRel G t a₁ a₂ → ARProvRel G' a₁.arProv a₂.arProv
-  | .var h => (hG _ h).2.2.2
-  | .imm _ => ARProvRel.none
+private theorem evalKArg_var_eq (vs' : List ((t : Ty) × Val t)) {t : Ty} (lvl : K t) :
+    ∃ v : Val t, evalKArg vs' (.var lvl) = .var v := by
+  dsimp only [evalKArg]
+  cases listGet? vs' (vs'.length - 1 - lvl) with
+  | none => exact ⟨_, rfl⟩
+  | some p => rcases p with ⟨_, _⟩; dsimp only; split <;> exact ⟨_, rfl⟩
 
-theorem ArgRel.toARVal_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {t : Ty} {a₁ : Arg (ARVal V₁) t} {a₂ : Arg (ARVal V₂) t} :
-    ArgRel G t a₁ a₂ → ARValRel G' a₁.toARVal a₂.toARVal
-  | .var h => hG _ h
-  | .imm c => ARValRel.ofImm c
+private theorem mapARArg_arOut_imm? (vs' : List ((t : Ty) × Val t)) {t : Ty}
+    (x : Arg (ARVal K) t) : (mapARArg vs' x).arOut.imm? = x.arOut.imm? := by
+  cases x with | imm _ => rfl | var ar => exact evalKArg_imm? vs' ar.out
 
-theorem TRel.arOut {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G)
-    {ts : List Ty} {as₁ : Tup (Arg (ARVal V₁)) ts} {as₂ : Tup (Arg (ARVal V₂)) ts}
-    (h : TRel (ArgRel G) as₁ as₂) : TRel (ArgRel G') (tupArOut as₁) (tupArOut as₂) :=
-  TRel.tupMapArg_rel (fun _ => Arg.arOut) (fun _ => Arg.arOut) (fun ha => ha.arOut hG) h
+private theorem evalKArg_ext {vs' vs'' : List ((t : Ty) × Val t)} {Γ' : List Ty}
+    (hvs' : CtxTypes Γ' vs') (hExt : VExtendsVal vs' vs'') {t : Ty} {a : Arg K t}
+    (hc : checkArgOut Γ' Γ'.length a = true) : evalKArg vs'' a = evalKArg vs' a := by
+  cases a with
+  | imm _ => rfl
+  | var lvl =>
+    have hlen := ctxTypes_len_eq hvs'
+    dsimp only [checkArgOut, idxArg] at hc
+    by_cases hk : lvl < Γ'.length
+    · simp only [hk, ↓reduceIte, checkArg] at hc
+      have hlt : lvl < vs'.length := hlen ▸ hk
+      dsimp only [evalKArg]
+      rw [hExt.2 lvl hlt]
+    · simp only [hk, ↓reduceIte, checkArg, listGet?_self_none] at hc; cases hc
 
-theorem TRel.tupMaxDepth_eq {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)} (hG : ARRelG G' G) :
-    {ts : List Ty} → {as₁ : Tup (Arg (ARVal V₁)) ts} → {as₂ : Tup (Arg (ARVal V₂)) ts} →
-    TRel (ArgRel G) as₁ as₂ → tupMaxDepth as₁ = tupMaxDepth as₂
-  | [], (), (), .nil => rfl
-  | _ :: _, (_, _), (_, _), .cons ha has => by
-    dsimp only [tupMaxDepth]; rw [ha.arDepth_eq hG, TRel.tupMaxDepth_eq hG has]
+private theorem mapAddrDef_ext {vs' vs'' : List ((t : Ty) × Val t)} {Γ' : List Ty}
+    (hvs' : CtxTypes Γ' vs') (hExt : VExtendsVal vs' vs'') {n : Nat}
+    {ad : AddrDef K n} (hwf : addrDefWf Γ' Γ'.length ad = true) :
+    mapAddrDef vs'' ad = mapAddrDef vs' ad := by
+  cases ad <;> simp only [addrDefWf, Bool.and_eq_true] at hwf <;> dsimp only [mapAddrDef]
+  · rw [evalKArg_ext hvs' hExt hwf]
+  · rw [evalKArg_ext hvs' hExt hwf]
+  all_goals rw [evalKArg_ext hvs' hExt hwf.1, evalKArg_ext hvs' hExt hwf.2]
 
-private theorem argRel_imm?_eq {G' : Ctx V₁ V₂} {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} :
-    ArgRel G' t a₁ a₂ → a₁.imm? = a₂.imm?
-  | .var _ | .imm _ => rfl
+private theorem mapARVal_ext {vs' vs'' : List ((t : Ty) × Val t)} {Γ' : List Ty}
+    (hvs' : CtxTypes Γ' vs') (hExt : VExtendsVal vs' vs'') {t : Ty} {ar : ARVal K t}
+    (hwf : arValWf Γ' Γ'.length ar = true) : mapARVal vs'' ar = mapARVal vs' ar := by
+  have ⟨ho, hp⟩ := (Bool.and_eq_true _ _).mp hwf
+  dsimp only [mapARVal]
+  congr 1
+  · exact evalKArg_ext hvs' hExt ho
+  · cases t with
+    | float _ | pair _ _ => rfl
+    | bool =>
+      cases hcm : ar.prov with
+      | none => rfl
+      | some _ =>
+        rw [hcm] at hp; dsimp only [arProvWf] at hp
+        dsimp only [mapARProv]; rw [evalKArg_ext hvs' hExt hp]
+    | bits _ =>
+      have ⟨hpa, hpz⟩ := (Bool.and_eq_true _ _).mp hp
+      dsimp only [mapARProv]
+      congr 1
+      · cases had : ar.prov.addr? with
+        | none => rfl
+        | some _ => rw [had] at hpa; exact congrArg some (mapAddrDef_ext hvs' hExt hpa)
+      · cases hzd : ar.prov.zext? with
+        | none => rfl
+        | some zd =>
+          rw [hzd] at hpz; dsimp only at hpz
+          dsimp only [Option.map]; rw [evalKArg_ext hvs' hExt hpz]
 
-private theorem recordAddProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} {a₁ b₁ : Arg (ARVal V₁) (.bits n)}
-    {a₂ b₂ : Arg (ARVal V₂) (.bits n)} (ha : ArgRel G (.bits n) a₁ a₂)
-    (hb : ArgRel G (.bits n) b₁ b₂) :
-    OptRel (AddrDefRel G') (recordAddProv a₁ b₁) (recordAddProv a₂ b₂) := by
+private theorem evalKArg_fresh (vs' : List ((t : Ty) × Val t)) {t : Ty} (v : Val t) :
+    evalKArg (⟨t, v⟩ :: vs') (.var vs'.length) = .var v := by
+  dsimp only [evalKArg]
+  rw [List.length_cons, show vs'.length + 1 - 1 - vs'.length = 0 by omega]
+  dsimp only [listGet?, dite_eq_ite]; simp
+
+private theorem denoteArg_idxArg_evalKArg {Γ' : List Ty} {vs' : List ((t : Ty) × Val t)}
+    (hvs' : CtxTypes Γ' vs') {t : Ty} {a : Arg K t}
+    (hc : checkArgOut Γ' Γ'.length a = true) :
+    denoteArg vs' (idxArg vs'.length a) = some (evalKArg vs' a) := by
+  cases a with
+  | imm _ => rfl
+  | var lvl =>
+    have hlen := ctxTypes_len_eq hvs'
+    dsimp only [checkArgOut, idxArg] at hc ⊢
+    rw [hlen] at hc
+    by_cases hk : lvl < vs'.length
+    · simp only [hk, ↓reduceIte] at hc ⊢
+      dsimp only [checkArg] at hc
+      have hgetΓ : ∃ t', listGet? Γ' (vs'.length - 1 - lvl) = some t' := by
+        cases h : listGet? Γ' (vs'.length - 1 - lvl) with
+        | none => rw [h] at hc; cases hc
+        | some t' => exact ⟨t', rfl⟩
+      obtain ⟨t', hget⟩ := hgetΓ
+      rw [hget] at hc; dsimp only at hc
+      have heq : t' = t := by
+        cases hdec : tyDecEq t' t with
+        | isTrue h => exact h | isFalse _ => rw [hdec] at hc; cases hc
+      subst heq
+      obtain ⟨v, hv⟩ := ctxTypes_listGet?_some hvs' hget
+      dsimp only [denoteArg, lookupV, evalKArg]
+      rw [hv]; dsimp only [dite_eq_ite]; simp [PassFlatKit.castTy_self]
+    · simp only [hk, ↓reduceIte] at hc; dsimp only [checkArg] at hc
+      rw [← hlen, listGet?_self_none] at hc; cases hc
+
+private def evalKArgs (vs' : List ((t : Ty) × Val t)) :
+    {ts : List Ty} → Tup (Arg K) ts → Tup (Arg Val) ts
+  | [], () => ()
+  | _ :: _, (a, as) => (evalKArg vs' a, evalKArgs vs' as)
+
+private theorem evalKArgs_tupArOut (vs' : List ((t : Ty) × Val t)) :
+    {ts : List Ty} → (args : Tup (Arg (ARVal K)) ts) →
+    evalKArgs vs' (tupArOut args) = tupArOut (mapARArgs vs' args)
+  | [], () => rfl
+  | _ :: _, (a, as) => by
+    dsimp only [tupArOut, tupMapArg, mapARArgs, evalKArgs]
+    have h1 : evalKArg vs' a.arOut = (mapARArg vs' a).arOut := by cases a <;> rfl
+    rw [h1, evalKArgs_tupArOut vs' as]
+
+private theorem denoteArgs_idxArgs_evalKArgs {Γ' : List Ty} {vs' : List ((t : Ty) × Val t)}
+    (hvs' : CtxTypes Γ' vs') :
+    {ts : List Ty} → (args : Tup (Arg K) ts) →
+    checkArgs Γ' (idxArgs Γ'.length args) = true →
+    denoteArgs vs' (idxArgs vs'.length args) = some (evalKArgs vs' args)
+  | [], (), _ => rfl
+  | _ :: _, (a, as), hc => by
+    dsimp only [idxArgs, checkArgs] at hc
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hc
+    dsimp only [idxArgs, denoteArgs, evalKArgs]
+    rw [denoteArg_idxArg_evalKArg hvs' h1, denoteArgs_idxArgs_evalKArgs hvs' as h2]
+
+private theorem denoteArg_eq_of_checkArg_isSome {Γ : List Ty} {vs : List ((t : Ty) × Val t)}
+    (hvs : CtxTypes Γ vs) {t : Ty} {a : Arg K t} (hc : checkArg Γ t a = true) :
+    ∃ v : Arg Val t, denoteArg vs a = some v := by
+  cases a with
+  | imm c => exact ⟨.imm c, rfl⟩
+  | var idx =>
+    dsimp only [checkArg] at hc
+    cases hget : listGet? Γ idx with
+    | none => rw [hget] at hc; cases hc
+    | some t' =>
+      rw [hget] at hc; dsimp only at hc
+      have heq : t' = t := by
+        cases hdec : tyDecEq t' t with
+        | isTrue h => exact h | isFalse _ => rw [hdec] at hc; cases hc
+      subst heq
+      obtain ⟨v, hv⟩ := ctxTypes_listGet?_some hvs hget
+      refine ⟨.var v, ?_⟩
+      dsimp only [denoteArg, lookupV]; rw [hv]; dsimp only
+      rw [PassFlatKit.castTy_self]
+
+private theorem denoteArgs_eq_of_checkArgs_isSome {Γ : List Ty} {vs : List ((t : Ty) × Val t)}
+    (hvs : CtxTypes Γ vs) : {ts : List Ty} → {args : Tup (Arg K) ts} →
+    checkArgs Γ args = true → ∃ argsV : Tup (Arg Val) ts, denoteArgs vs args = some argsV
+  | [], (), _ => ⟨(), rfl⟩
+  | _ :: _, (_, _), hc => by
+    dsimp only [checkArgs] at hc; have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨v1, hv1⟩ := denoteArg_eq_of_checkArg_isSome hvs h1
+    obtain ⟨v2, hv2⟩ := denoteArgs_eq_of_checkArgs_isSome hvs h2
+    exact ⟨(v1, v2), by dsimp only [denoteArgs]; rw [hv1, hv2]⟩
+
+private def toARCtx (vs vs' : List ((t : Ty) × Val t))
+    (inVE : Trie ((t : Ty) × ARVal K t)) : Ctx (ARVal Val) Val :=
+  match vs with
+  | [] => []
+  | ⟨t, v⟩ :: rest =>
+    let ar := match inVE.find? rest.length with
+      | some ⟨t', a⟩ => if h : t' = t then h ▸ mapARVal vs' a else ARVal.ofImm v
+      | none => ARVal.ofImm v
+    ⟨t, ar, v⟩ :: toARCtx rest vs' inVE
+
+private theorem toARCtx_insert_above :
+    (rest : List ((t : Ty) × Val t)) → (vs' : List ((t : Ty) × Val t)) →
+    (inVE : Trie ((t : Ty) × ARVal K t)) → {n : Nat} → rest.length ≤ n →
+    {t : Ty} → (ar : ARVal K t) →
+    toARCtx rest vs' (inVE.insert n ⟨t, ar⟩) = toARCtx rest vs' inVE
+  | [], _, _, _, _, _, _ => rfl
+  | ⟨_, _⟩ :: rest', vs', inVE, n, hn, _, ar => by
+    have hne : rest'.length ≠ n := by simp [List.length_cons] at hn; omega
+    have ih := toARCtx_insert_above rest' vs' inVE (n := n)
+      (by simp [List.length_cons] at hn; omega) ar
+    dsimp only [toARCtx]
+    rw [Trie.find?_insert_ne _ _ hne, ih]
+
+private theorem toARCtx_ext_aux :
+    (vs : List ((t : Ty) × Val t)) → {vs' vs'' : List ((t : Ty) × Val t)} →
+    {Γ' : List Ty} → CtxTypes Γ' vs' → VExtendsVal vs' vs'' →
+    (inVE : Trie ((t : Ty) × ARVal K t)) →
+    (∀ (l : Nat) (t : Ty) (ar : ARVal K t),
+      l < vs.length → inVE.find? l = some ⟨t, ar⟩ → arValWf Γ' Γ'.length ar = true) →
+    toARCtx vs vs'' inVE = toARCtx vs vs' inVE
+  | [], _, _, _, _, _, _, _ => rfl
+  | ⟨t, _⟩ :: rest, _, _, _, hvs', hExt, inVE, hall => by
+    have ih := toARCtx_ext_aux rest hvs' hExt inVE fun l t' ar hl hf =>
+      hall l t' ar (by simp [List.length_cons]; omega) hf
+    dsimp only [toARCtx]
+    rw [ih]
+    cases hf : inVE.find? rest.length with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨t', a⟩
+      dsimp only
+      by_cases hteq : t' = t
+      · subst hteq
+        have hwf := hall rest.length t' a (by simp [List.length_cons]) hf
+        simp only [↓reduceDIte, mapARVal_ext hvs' hExt hwf]
+      · simp only [hteq, ↓reduceDIte]
+
+private def VEnvAR (ρ : FEnv) (next : Nat) (Γ Γ' : List Ty) (inVD outVD : Nat)
+    (inVE : Trie ((t : Ty) × ARVal K t)) (vs vs' : List ((t : Ty) × Val t)) : Prop :=
+  ARVEnvWf Γ Γ' inVD outVD inVE ∧ CtxTypes Γ vs ∧ CtxTypes Γ' vs' ∧
+    ARGood ρ next (toARCtx vs vs' inVE)
+
+private theorem VEnvAR_find_wf {ρ next Γ Γ' inVD outVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs') :
+    ∀ (l : Nat) (t : Ty) (ar : ARVal K t),
+      l < vs.length → inVE.find? l = some ⟨t, ar⟩ → arValWf Γ' Γ'.length ar = true := by
+  intro l t ar hl hf
+  have hlenΓ := ctxTypes_len_eq hV.2.1
+  have hlt : vs.length - 1 - l < Γ.length := by rw [hlenΓ]; omega
+  obtain ⟨t', hget⟩ := listGet?_some_of_lt Γ hlt
+  obtain ⟨ar', hf', har'⟩ := hV.1.2.2 t' (vs.length - 1 - l) hlt hget
+  rw [← hV.1.1, hlenΓ, show vs.length - 1 - (vs.length - 1 - l) = l by omega, hf] at hf'
+  cases hf'
+  exact hV.1.2.1 ▸ har'
+
+private theorem toARCtx_ext {ρ next Γ Γ' inVD inVE vs vs' vs''}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs') (hExt : VExtendsVal vs' vs'') :
+    toARCtx vs vs'' inVE = toARCtx vs vs' inVE :=
+  toARCtx_ext_aux vs hV.2.2.1 hExt inVE (VEnvAR_find_wf hV)
+
+private theorem mapARProv_none (vs' : List ((t : Ty) × Val t)) (t : Ty) :
+    mapARProv vs' (t := t) .none = .none := by
+  cases t <;> rfl
+
+private theorem VEnvAR_cons {ρ next Γ Γ' inVD outVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs')
+    {t : Ty} (ar : ARVal K t) (har : arValWf Γ' outVD ar = true) (v : Val t)
+    (hgood : ARValGood ρ next (mapARVal vs' ar) v) :
+    VEnvAR ρ next (t :: Γ) Γ' (inVD + 1) outVD (inVE.insert inVD ⟨t, ar⟩) (⟨t, v⟩ :: vs) vs' := by
+  have hlen : vs.length = inVD := (ctxTypes_len_eq hV.2.1).symm.trans hV.1.1
+  refine ⟨ARVEnvWf_cons hV.1 har, .cons hV.2.1, hV.2.2.1, ?_⟩
+  dsimp only [toARCtx]
+  rw [hlen, Trie.find?_insert_self, toARCtx_insert_above vs vs' inVE (n := inVD) (by omega) ar]
+  simp only [↓reduceDIte]
+  exact hV.2.2.2.cons hgood
+
+private theorem VEnvAR_extend_out_pure {ρ next Γ Γ' Γ'' inVD inVE vs vs' vs''}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    (hExtΓ : VExtends Γ' Γ'') (hExtV : VExtendsVal vs' vs'') (hctx'' : CtxTypes Γ'' vs'') :
+    VEnvAR ρ next Γ Γ'' inVD Γ''.length inVE vs vs'' := by
+  refine ⟨ARVEnvWf_extend_out hV.1 hExtΓ, hV.2.1, hctx'', ?_⟩
+  rw [toARCtx_ext hV hExtV]
+  exact hV.2.2.2
+
+private theorem VEnvAR_pushTup_fresh (d : Nat) {ρ next Γ Γ' inVD outVD inVE vs vs'} :
+    {ts : List Ty} → (xs : Tup Val ts) →
+    VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs' →
+    VEnvAR (fupdTup ρ next xs) (next + ts.length) (pushTypes ts Γ) (pushTypes ts Γ')
+      (inVD + ts.length) (outVD + ts.length)
+      (insertTupEnv inVD inVE (freshARVals d ts (Tup.levels ts outVD) next))
+      (pushTup xs vs) (pushTup xs vs')
+  | [], (), hV => hV
+  | t :: ts, (x, xs), hV => by
+    obtain rfl : outVD = Γ'.length := hV.1.2.1.symm
+    dsimp only [Tup.levels, freshARVals, tupFreshWith, pushTypes, pushTup, insertTupEnv, fupdTup]
+    have hV1 := VEnvAR_extend_out_pure hV (VExtends.cons_right t Γ')
+      (VExtendsVal.cons_right x vs') (.cons hV.2.2.1)
+    have hupd : ARGood (fupd ρ next x) (next + 1) (toARCtx vs (⟨t, x⟩ :: vs') inVE) :=
+      fun p hp => (hV1.2.2.2 p hp).upd x
+    have hV1' : VEnvAR (fupd ρ next x) (next + 1) Γ (t :: Γ') inVD (Γ'.length + 1) inVE vs
+        (⟨t, x⟩ :: vs') := ⟨hV1.1, hV1.2.1, hV1.2.2.1, hupd⟩
+    have har : arValWf (t :: Γ') (Γ'.length + 1) (ARVal.fresh (t := t) Γ'.length next d) = true :=
+      arValWf_fresh Γ' t next d
+    have hgood : ARValGood (fupd ρ next x) (next + 1)
+        (mapARVal (⟨t, x⟩ :: vs') (ARVal.fresh (t := t) Γ'.length next d)) x := by
+      have hlen' : vs'.length = Γ'.length := (ctxTypes_len_eq hV.2.2.1).symm
+      dsimp only [mapARVal, ARVal.fresh]; rw [← hlen', evalKArg_fresh, mapARProv_none]
+      exact ⟨rfl, fupd_eq ρ next x, Nat.lt_succ_self next, ARProvGood.none⟩
+    have hV2 := VEnvAR_cons hV1' (ARVal.fresh Γ'.length next d) har x hgood
+    rw [List.length_cons, ← Nat.add_assoc, Nat.add_right_comm next ts.length 1,
+      ← Nat.add_assoc, Nat.add_right_comm inVD ts.length 1,
+      ← Nat.add_assoc, Nat.add_right_comm Γ'.length ts.length 1]
+    exact VEnvAR_pushTup_fresh d xs hV2
+
+private theorem VEnvAR_init {as : List Ty} (xs : Tup Val as) :
+    VEnvAR (fupdTup (fun _ _ => default) 0 xs) as.length (pushTypes as []) (pushTypes as [])
+      as.length as.length (initEnv (fun x next => ARVal.fresh x next 0) as)
+      (pushTup xs []) (pushTup xs []) := by
+  have h0 : VEnvAR (fun _ _ => default) 0 [] [] 0 0 .empty [] [] :=
+    ⟨⟨rfl, rfl, fun _ _ h _ => absurd h (Nat.not_lt_zero _)⟩, .nil, .nil, fun _ hp => nomatch hp⟩
+  simpa [initEnv] using VEnvAR_pushTup_fresh 0 xs h0
+
+private theorem VEnvAR_push_suf_custom {ρ next Γ Γ' inVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {u : Ty} {suf : List Ty} {v : Val u} {rest_vs : List ((t : Ty) × Val t)}
+    (hrest : CtxTypes suf rest_vs) (ar : ARVal K u)
+    (har : arValWf ((u :: suf) ++ Γ') ((u :: suf ++ Γ').length) ar = true)
+    (hgood : ARValGood (fupd ρ next v) (next + 1)
+      (mapARVal (⟨u, v⟩ :: rest_vs ++ vs') ar) v) :
+    VEnvAR (fupd ρ next v) (next + 1) (u :: Γ) ((u :: suf) ++ Γ') (inVD + 1)
+      ((u :: suf ++ Γ').length) (inVE.insert inVD ⟨u, ar⟩)
+      (⟨u, v⟩ :: vs) (⟨u, v⟩ :: rest_vs ++ vs') := by
+  have hExtΓ : VExtends Γ' ((u :: suf) ++ Γ') :=
+    VExtends.trans ⟨by simp, fun l hl => by
+      rw [List.length_append, show suf.length + Γ'.length - 1 - l =
+        suf.length + (Γ'.length - 1 - l) by omega]
+      exact PassFlatKit.listGet?_append_right suf _⟩ (VExtends.cons_right u (suf ++ Γ'))
+  have hExtV : VExtendsVal vs' (⟨u, v⟩ :: rest_vs ++ vs') :=
+    VExtendsVal.trans ⟨by simp, fun l hl => by
+      rw [List.length_append, show rest_vs.length + vs'.length - 1 - l =
+        rest_vs.length + (vs'.length - 1 - l) by omega]
+      exact PassFlatKit.listGet?_append_right rest_vs _⟩ (VExtendsVal.cons_right v (rest_vs ++ vs'))
+  have hctx_suf : CtxTypes (suf ++ Γ') (rest_vs ++ vs') := by
+    clear hExtΓ hExtV har hgood; induction hrest with
+    | nil => exact hV.2.2.1 | cons _ ih => exact .cons ih
+  have hV1 := VEnvAR_extend_out_pure hV hExtΓ hExtV (.cons hctx_suf)
+  have hupd : ARGood (fupd ρ next v) (next + 1) (toARCtx vs (⟨u, v⟩ :: rest_vs ++ vs') inVE) :=
+    fun p hp => (hV1.2.2.2 p hp).upd v
+  exact VEnvAR_cons ⟨hV1.1, hV1.2.1, hV1.2.2.1, hupd⟩ ar har v hgood
+
+private theorem VEnvAR_push_suf_fresh {ρ next Γ Γ' inVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {u : Ty} {suf : List Ty} {v : Val u} {rest_vs : List ((t : Ty) × Val t)}
+    (hrest : CtxTypes suf rest_vs) (d : Nat) :
+    VEnvAR (fupd ρ next v) (next + 1) (u :: Γ) ((u :: suf) ++ Γ') (inVD + 1)
+      ((u :: suf ++ Γ').length)
+      (inVE.insert inVD ⟨u, ARVal.fresh (vs'.length + rest_vs.length) next d⟩)
+      (⟨u, v⟩ :: vs) (⟨u, v⟩ :: rest_vs ++ vs') := by
+  have hlenΓ := ctxTypes_len_eq hV.2.2.1
+  have hlenSuf := ctxTypes_len_eq hrest
+  have har : arValWf ((u :: suf) ++ Γ') ((u :: suf ++ Γ').length)
+      (ARVal.fresh (t := u) (vs'.length + rest_vs.length) next d) = true := by
+    simpa [List.length_append, List.length_cons, hlenΓ, hlenSuf, Nat.add_comm rest_vs.length] using
+      arValWf_fresh (suf ++ Γ') u next d
+  have hgood : ARValGood (fupd ρ next v) (next + 1)
+      (mapARVal (⟨u, v⟩ :: rest_vs ++ vs')
+        (ARVal.fresh (t := u) (vs'.length + rest_vs.length) next d)) v := by
+    have hfr := evalKArg_fresh (rest_vs ++ vs') v
+    rw [List.length_append, Nat.add_comm rest_vs.length] at hfr
+    dsimp only [mapARVal, ARVal.fresh, List.cons_append]; rw [hfr, mapARProv_none]
+    exact ⟨rfl, fupd_eq ρ next v, Nat.lt_succ_self next, ARProvGood.none⟩
+  exact VEnvAR_push_suf_custom hV hrest _ har hgood
+
+private theorem member_toARCtx :
+    {Γ : List Ty} → {vs vs' : List ((t : Ty) × Val t)} → CtxTypes Γ vs →
+    {inVE : Trie ((t : Ty) × ARVal K t)} →
+    ∀ {t : Ty} {idx : Nat} {v : Val t} {ar : ARVal K t},
+    listGet? vs idx = some ⟨t, v⟩ →
+    inVE.find? (vs.length - 1 - idx) = some ⟨t, ar⟩ →
+    ⟨t, mapARVal vs' ar, v⟩ ∈ toARCtx vs vs' inVE
+  | [], [], _, .nil, _, _, _, _, _, hv, _ => nomatch hv
+  | _ :: _, ⟨t₀, v₀⟩ :: rest, vs', .cons hctx, inVE, t, idx, v, ar, hv, hf => by
+    cases idx with
+    | zero =>
+      dsimp only [listGet?] at hv; cases hv
+      dsimp only [toARCtx]
+      rw [List.length_cons, Nat.add_sub_cancel, Nat.sub_zero] at hf
+      rw [hf]; simp only [↓reduceDIte]
+      exact List.Mem.head _
+    | succ i =>
+      dsimp only [listGet?] at hv
+      rw [List.length_cons, show rest.length + 1 - 1 - (i + 1) = rest.length - 1 - i by omega] at hf
+      exact List.Mem.tail _ (member_toARCtx hctx hv hf)
+
+private theorem resolveEnvArg_rel {ρ next Γ Γ' inVD outVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs')
+    {t : Ty} {a : Arg K t} {aVal : Arg Val t}
+    (hc : checkArg Γ t a = true) (hda : denoteArg vs a = some aVal) :
+    ArgRel (toARCtx vs vs' inVE) t (mapARArg vs' (resolveEnvArg inVD inVE a)) aVal := by
+  cases a with
+  | imm c =>
+    dsimp only [denoteArg] at hda; injection hda with heq; subst heq; exact .imm c
+  | var idx =>
+    dsimp only [checkArg] at hc
+    cases hget : listGet? Γ idx with
+    | none => rw [hget] at hc; cases hc
+    | some t' =>
+      rw [hget] at hc
+      have heq : t' = t := by
+        cases hdec : tyDecEq t' t with
+        | isTrue h => exact h
+        | isFalse _ =>
+          exfalso
+          have h' : (match tyDecEq t' t with | isTrue _ => true | isFalse _ => false) = true := hc
+          rw [hdec] at h'; exact Bool.false_ne_true h'
+      subst heq
+      have hlt : idx < Γ.length := listGet?_lt_len Γ hget
+      obtain ⟨ar, hf, _⟩ := hV.1.2.2 t' idx hlt hget
+      obtain ⟨v, hv⟩ := ctxTypes_listGet?_some hV.2.1 hget
+      dsimp only [denoteArg, lookupV] at hda
+      rw [hv] at hda; dsimp only at hda; rw [PassFlatKit.castTy_self] at hda
+      injection hda with hveq; subst hveq
+      have hlen : vs.length = inVD := (ctxTypes_len_eq hV.2.1).symm.trans hV.1.1
+      dsimp only [resolveEnvArg, lookupEnv]
+      rw [hf]; dsimp only; rw [PassFlatKit.castTy_self]
+      exact .var (member_toARCtx hV.2.1 hv (hlen ▸ hf))
+
+private theorem resolveEnvArgs_rel {ρ next Γ Γ' inVD outVD inVE vs vs'}
+    (hV : VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs') :
+    {ts : List Ty} → {args : Tup (Arg K) ts} → {argsVal : Tup (Arg Val) ts} →
+    checkArgs Γ args = true → denoteArgs vs args = some argsVal →
+    TRel (ArgRel (toARCtx vs vs' inVE)) (mapARArgs vs' (resolveEnvArgs inVD inVE args)) argsVal
+  | [], (), (), _, _ => .nil
+  | _ :: _, (a, as), (av, avs), hc, hda => by
+    dsimp only [checkArgs] at hc; have ⟨hc1, hc2⟩ := (Bool.and_eq_true _ _).mp hc
+    dsimp only [denoteArgs] at hda
+    cases hd1 : denoteArg vs a <;> rw [hd1] at hda
+    · cases hda
+    · cases hd2 : denoteArgs vs as <;> rw [hd2] at hda
+      · cases hda
+      · dsimp only at hda; injection hda with heq
+        have h1 : av = _ := congrArg Prod.fst heq.symm
+        have h2 : avs = _ := congrArg Prod.snd heq.symm
+        subst h1; subst h2
+        exact .cons (resolveEnvArg_rel hV hc1 hd1) (resolveEnvArgs_rel hV hc2 hd2)
+
+private theorem mapARVal_recordAddProv (vs' : List ((t : Ty) × Val t)) {n : Nat}
+    (a b : Arg (ARVal K) (.bits n)) :
+    (recordAddProv a b).map (mapAddrDef vs') = recordAddProv (mapARArg vs' a) (mapARArg vs' b) := by
+  have hi := mapARArg_arOut_imm? vs' (t := .bits n)
+  have hd : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arDepth = x.arDepth := by
+    intro x; cases x <;> rfl
+  have ho : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arOut = evalKArg vs' x.arOut := by
+    intro x; cases x <;> rfl
+  have ha : ∀ x : Arg (ARVal K) (.bits n),
+      (mapARArg vs' x).arProv.addr? = x.arProv.addr?.map (mapAddrDef vs') := by
+    intro x; cases x <;> rfl
   dsimp only [recordAddProv]
-  split
-  · trivial
-  · rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-    cases a₂.arOut.imm? <;> cases b₂.arOut.imm?
-    · have hp1 := (ha.arProv_rel hG).1
-      have hp2 := (hb.arProv_rel hG).1
-      rw [ha.arDepth_eq hG, hb.arDepth_eq hG]
-      cases h1 : a₁.arProv.addr? <;> cases h2 : a₂.arProv.addr? <;> rw [h1, h2] at hp1
-      · cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-        · exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-        · exact False.elim hp2
-        · exact False.elim hp2
-        · cases hp2 with
-          | addVC hy dy d2 => exact .addVV (ha.arOut hG) _ hy dy d2
-          | _ => exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-      · exact False.elim hp1
-      · exact False.elim hp1
-      · cases hp1 with
-        | addVC hx dx d1 =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .addVV hx dx (hb.arOut hG) _ d1
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .addVV hx dx hy dy (d1 + d2)
-            | _ => exact .addVV hx dx (hb.arOut hG) _ d1
-        | shlVC hx dx sh1 hsh1 d1 =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .addVV (ha.arOut hG) _ hy dy d2
-            | shlVC hy dy sh2 hsh2 d2 =>
-              dsimp only; split
-              · exact .shlAddVV hx dx hy dy sh1 hsh1 (d1 + d2)
-              · exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-            | _ => exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-        | _ =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .addVV (ha.arOut hG) _ hy dy d2
-            | _ => exact .addVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-    · rename_i c
-      have hp := (ha.arProv_rel hG).1
-      cases h1 : a₁.arProv.addr? <;> cases h2 : a₂.arProv.addr? <;> rw [h1, h2] at hp
-      · rw [ha.arDepth_eq hG]; exact .addVC (ha.arOut hG) _ c
-      · exact False.elim hp
-      · exact False.elim hp
-      · exact hp.shiftDisp c
-    · rename_i c
-      have hp := (hb.arProv_rel hG).1
-      cases h1 : b₁.arProv.addr? <;> cases h2 : b₂.arProv.addr? <;> rw [h1, h2] at hp
-      · rw [hb.arDepth_eq hG]; exact .addVC (hb.arOut hG) _ c
-      · exact False.elim hp
-      · exact False.elim hp
-      · exact hp.shiftDisp c
-    · trivial
+  split; · rfl
+  rw [hi a, hi b, ha a, ha b]
+  cases a.arOut.imm? <;> cases b.arOut.imm?
+  · cases a.arProv.addr? <;> cases b.arProv.addr? <;> simp only [Option.map]
+    · simp [ho, hd, mapAddrDef]
+    · rename_i ad2; cases ad2 <;> simp [ho, hd, mapAddrDef]
+    · rename_i ad1; cases ad1 <;> simp [ho, hd, mapAddrDef]
+    · rename_i ad1 ad2
+      rcases ad1 with ⟨_, _, _⟩ | ⟨_, _, sh1, _, _⟩ | _ | _ | _ | _ <;>
+        rcases ad2 with ⟨_, _, _⟩ | ⟨_, _, sh2, _, _⟩ | _ | _ | _ | _ <;>
+        dsimp only [mapAddrDef]
+      all_goals try cases (sh1 == sh2)
+      all_goals
+        try dsimp only [Option.map, mapAddrDef]
+        try rw [ho a]
+        try rw [ho b]
+        try rw [hd a]
+        try rw [hd b]
+        try rfl
+  · cases a.arProv.addr? with
+    | none => simp [ho, hd, mapAddrDef]
+    | some ad1 => cases ad1 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+  · cases b.arProv.addr? with
+    | none => simp [ho, hd, mapAddrDef]
+    | some ad2 => cases ad2 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+  · rfl
 
-private theorem recordSubProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} {a₁ b₁ : Arg (ARVal V₁) (.bits n)}
-    {a₂ b₂ : Arg (ARVal V₂) (.bits n)} (ha : ArgRel G (.bits n) a₁ a₂)
-    (hb : ArgRel G (.bits n) b₁ b₂) :
-    OptRel (AddrDefRel G') (recordSubProv a₁ b₁) (recordSubProv a₂ b₂) := by
+private theorem mapARVal_recordSubProv (vs' : List ((t : Ty) × Val t)) {n : Nat}
+    (a b : Arg (ARVal K) (.bits n)) :
+    (recordSubProv a b).map (mapAddrDef vs') = recordSubProv (mapARArg vs' a) (mapARArg vs' b) := by
+  have hi := mapARArg_arOut_imm? vs' (t := .bits n)
+  have hd : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arDepth = x.arDepth := by
+    intro x; cases x <;> rfl
+  have ho : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arOut = evalKArg vs' x.arOut := by
+    intro x; cases x <;> rfl
+  have ha : ∀ x : Arg (ARVal K) (.bits n),
+      (mapARArg vs' x).arProv.addr? = x.arProv.addr?.map (mapAddrDef vs') := by
+    intro x; cases x <;> rfl
   dsimp only [recordSubProv]
-  split
-  · trivial
-  · rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-    cases a₂.arOut.imm? <;> cases b₂.arOut.imm?
-    · have hp1 := (ha.arProv_rel hG).1
-      have hp2 := (hb.arProv_rel hG).1
-      rw [ha.arDepth_eq hG, hb.arDepth_eq hG]
-      cases h1 : a₁.arProv.addr? <;> cases h2 : a₂.arProv.addr? <;> rw [h1, h2] at hp1
-      · cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-        · exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-        · exact False.elim hp2
-        · exact False.elim hp2
-        · cases hp2 with
-          | addVC hy dy d2 => exact .subVV (ha.arOut hG) _ hy dy (-d2)
-          | _ => exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-      · exact False.elim hp1
-      · exact False.elim hp1
-      · cases hp1 with
-        | addVC hx dx d1 =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .subVV hx dx (hb.arOut hG) _ d1
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .subVV hx dx hy dy (d1 - d2)
-            | _ => exact .subVV hx dx (hb.arOut hG) _ d1
-        | shlVC hx dx sh1 hsh1 d1 =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .subVV (ha.arOut hG) _ hy dy (-d2)
-            | shlVC hy dy sh2 hsh2 d2 =>
-              dsimp only; split
-              · exact .shlSubVV hx dx hy dy sh1 hsh1 (d1 - d2)
-              · exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-            | _ => exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-        | _ =>
-          cases h3 : b₁.arProv.addr? <;> cases h4 : b₂.arProv.addr? <;> rw [h3, h4] at hp2
-          · exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-          · exact False.elim hp2
-          · exact False.elim hp2
-          · cases hp2 with
-            | addVC hy dy d2 => exact .subVV (ha.arOut hG) _ hy dy (-d2)
-            | _ => exact .subVV (ha.arOut hG) _ (hb.arOut hG) _ 0#n
-    · rename_i c
-      have hp := (ha.arProv_rel hG).1
-      cases h1 : a₁.arProv.addr? <;> cases h2 : a₂.arProv.addr? <;> rw [h1, h2] at hp
-      · rw [ha.arDepth_eq hG]; exact .addVC (ha.arOut hG) _ (-c)
-      · exact False.elim hp
-      · exact False.elim hp
-      · exact hp.shiftDisp (-c)
-    · trivial
-    · trivial
+  split; · rfl
+  rw [hi a, hi b, ha a, ha b]
+  cases a.arOut.imm? <;> cases b.arOut.imm?
+  · cases a.arProv.addr? <;> cases b.arProv.addr? <;> simp only [Option.map]
+    · simp [ho, hd, mapAddrDef]
+    · rename_i ad2; cases ad2 <;> simp [ho, hd, mapAddrDef]
+    · rename_i ad1; cases ad1 <;> simp [ho, hd, mapAddrDef]
+    · rename_i ad1 ad2
+      rcases ad1 with ⟨_, _, _⟩ | ⟨_, _, sh1, _, _⟩ | _ | _ | _ | _ <;>
+        rcases ad2 with ⟨_, _, _⟩ | ⟨_, _, sh2, _, _⟩ | _ | _ | _ | _ <;>
+        dsimp only [mapAddrDef]
+      all_goals try cases (sh1 == sh2)
+      all_goals
+        try dsimp only [Option.map, mapAddrDef]
+        try rw [ho a]
+        try rw [ho b]
+        try rw [hd a]
+        try rw [hd b]
+        try rfl
+  · cases a.arProv.addr? with
+    | none => simp [ho, hd, mapAddrDef]
+    | some ad1 => cases ad1 <;> simp [AddrDef.shiftDisp, mapAddrDef]
+  · rfl
+  · rfl
 
-private theorem recordShlProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} {a₁ b₁ : Arg (ARVal V₁) (.bits n)}
-    {a₂ b₂ : Arg (ARVal V₂) (.bits n)} (ha : ArgRel G (.bits n) a₁ a₂)
-    (hb : ArgRel G (.bits n) b₁ b₂) :
-    OptRel (AddrDefRel G') (recordShlProv a₁ b₁) (recordShlProv a₂ b₂) := by
+private theorem mapARVal_recordShlProv (vs' : List ((t : Ty) × Val t)) {n : Nat}
+    (a b : Arg (ARVal K) (.bits n)) :
+    (recordShlProv a b).map (mapAddrDef vs') = recordShlProv (mapARArg vs' a) (mapARArg vs' b) := by
+  have hi := mapARArg_arOut_imm? vs' (t := .bits n)
+  have hd : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arDepth = x.arDepth := by
+    intro x; cases x <;> rfl
+  have ho : ∀ x : Arg (ARVal K) (.bits n), (mapARArg vs' x).arOut = evalKArg vs' x.arOut := by
+    intro x; cases x <;> rfl
+  have ha : ∀ x : Arg (ARVal K) (.bits n),
+      (mapARArg vs' x).arProv.addr? = x.arProv.addr?.map (mapAddrDef vs') := by
+    intro x; cases x <;> rfl
   dsimp only [recordShlProv]
-  split
-  · trivial
-  · rw [argRel_imm?_eq (hb.arOut hG)]
-    cases b₂.arOut.imm? with
-    | none => trivial
-    | some k =>
-      dsimp only; split
-      · rename_i hkn
-        have hp := (ha.arProv_rel hG).1
-        cases h1 : a₁.arProv.addr? <;> cases h2 : a₂.arProv.addr? <;> rw [h1, h2] at hp
-        · rw [ha.arDepth_eq hG]; exact .shlVC (ha.arOut hG) _ k.toNat hkn.2 0#n
-        · exact False.elim hp
-        · exact False.elim hp
-        · cases hp with
-          | addVC hx dx d => exact .shlVC hx dx k.toNat _ (d <<< k.toNat)
-          | shlVC hx dx sh _ d =>
-            dsimp only; split
-            · exact .shlVC hx dx (sh + k.toNat) _ (d <<< k.toNat)
-            · trivial
-          | addVV hx dx hy dy d => exact .shlAddVV hx dx hy dy k.toNat _ (d <<< k.toNat)
-          | subVV hx dx hy dy d => exact .shlSubVV hx dx hy dy k.toNat _ (d <<< k.toNat)
-          | shlAddVV hx dx hy dy sh _ d =>
-            dsimp only; split
-            · exact .shlAddVV hx dx hy dy (sh + k.toNat) _ (d <<< k.toNat)
-            · trivial
-          | shlSubVV hx dx hy dy sh _ d =>
-            dsimp only; split
-            · exact .shlSubVV hx dx hy dy (sh + k.toNat) _ (d <<< k.toNat)
-            · trivial
-      · trivial
+  split; · rfl
+  rw [hi b, ha a]
+  cases b.arOut.imm? with
+  | none => rfl
+  | some _ =>
+    split
+    · cases a.arProv.addr? with
+      | none => simp [ho, hd, mapAddrDef]
+      | some ad1 =>
+        cases ad1
+        all_goals try simp [mapAddrDef]
+        all_goals try (split <;> simp [mapAddrDef])
+    · rfl
 
-private theorem recordZextProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) (m n : Nat) {a₁ : Arg (ARVal V₁) (.bits m)}
-    {a₂ : Arg (ARVal V₂) (.bits m)} (ha : ArgRel G (.bits m) a₁ a₂) :
-    BitsProvRel G' (recordZextProv m n a₁) (recordZextProv m n a₂) := by
+private theorem mapARProv_recordZextProv (vs' : List ((t : Ty) × Val t)) (m n : Nat)
+    (a : Arg (ARVal K) (.bits m)) :
+    mapARProv vs' (t := .bits n) (recordZextProv m n a) =
+      recordZextProv m n (mapARArg vs' a) := by
   dsimp only [recordZextProv]
   split
-  · rename_i hmn
-    have hp := (ha.arProv_rel hG).2
-    cases h1 : a₁.arProv.zext? <;> cases h2 : a₂.arProv.zext? <;> rw [h1, h2] at hp
-    · refine ⟨trivial, ?_⟩
-      rw [ha.arKey_eq hG]; exact .mk hmn.1 hmn.2 (ha.arOut hG) _
-    · exact False.elim hp
-    · exact False.elim hp
-    · cases hp with
-      | mk hm0 hmn0 hs k => exact ⟨trivial, .mk hm0 (Nat.lt_trans hmn0 hmn.2) hs k⟩
-  · exact ⟨trivial, trivial⟩
+  · cases a with
+    | imm _ => rfl
+    | var ar =>
+      rcases ar with ⟨_, _, _, prov⟩
+      dsimp only [mapARArg, mapARVal, mapARProv, Arg.arProv, Arg.arOut, Arg.arKey]
+      cases prov.zext? <;> rfl
+  · rfl
 
-private theorem mkCmpImmFromArg_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} (o : CmpOp) {a₁ : Arg (ARVal V₁) (.bits n)}
-    {a₂ : Arg (ARVal V₂) (.bits n)} (ha : ArgRel G (.bits n) a₁ a₂) (c : BitVec n) :
-    CmpImmRel G' (mkCmpImmFromArg o a₁ c) (mkCmpImmFromArg o a₂ c) := by
-  dsimp only [mkCmpImmFromArg]
-  have hp := (ha.arProv_rel hG).2
-  cases h1 : a₁.arProv.zext? <;> cases h2 : a₂.arProv.zext? <;> rw [h1, h2] at hp
-  · rw [ha.arKey_eq hG]; exact .mk o (ha.arOut hG) _ c
-  · exact False.elim hp
-  · exact False.elim hp
-  · cases hp with
-    | mk hm0 hmn hs k =>
-      dsimp only; split
-      · exact .mk _ hs k _
-      · rw [ha.arKey_eq hG]; exact .mk o (ha.arOut hG) _ c
-
-private theorem recordCmpImmProv_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {w : Nat} (o : CmpOp) {a₁ b₁ : Arg (ARVal V₁) (.bits w)}
-    {a₂ b₂ : Arg (ARVal V₂) (.bits w)} (ha : ArgRel G (.bits w) a₁ a₂)
-    (hb : ArgRel G (.bits w) b₁ b₂) :
-    ARProvRel G' (t := .bool) (recordCmpImmProv o a₁ b₁) (recordCmpImmProv o a₂ b₂) := by
+private theorem mapARProv_recordCmpImmProv (vs' : List ((t : Ty) × Val t)) {w : Nat} (o : CmpOp)
+    (a b : Arg (ARVal K) (.bits w)) :
+    mapARProv vs' (t := .bool) (recordCmpImmProv o a b) =
+      recordCmpImmProv o (mapARArg vs' a) (mapARArg vs' b) := by
+  have hi := mapARArg_arOut_imm? vs' (t := .bits w)
+  have mkEq : ∀ o' (x : Arg (ARVal K) (.bits w)) c,
+      (⟨(mkCmpImmFromArg o' x c).w, (mkCmpImmFromArg o' x c).op,
+        evalKArg vs' (mkCmpImmFromArg o' x c).lhs, (mkCmpImmFromArg o' x c).lhsKey,
+        (mkCmpImmFromArg o' x c).imm⟩ : CmpImmDef Val) =
+        mkCmpImmFromArg o' (mapARArg vs' x) c := by
+    intro o' x c; dsimp only [mkCmpImmFromArg]
+    cases x with
+    | imm _ => rfl
+    | var ar =>
+      rcases ar with ⟨_, _, _, prov⟩
+      dsimp only [mapARArg, mapARVal, mapARProv, Arg.arProv, Arg.arOut, Arg.arKey]
+      cases prov.zext? with
+      | none => rfl
+      | some zd =>
+        dsimp only [Option.map]
+        cases (BitVec.setWidth w (BitVec.setWidth zd.m c) == c) <;> rfl
   dsimp only [recordCmpImmProv]
-  rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-  cases a₂.arOut.imm? <;> cases b₂.arOut.imm?
-  · trivial
-  · exact mkCmpImmFromArg_rel hG o ha _
-  · exact mkCmpImmFromArg_rel hG o.swap hb _
-  · exact mkCmpImmFromArg_rel hG o ha _
+  rw [hi a, hi b]
+  cases a.arOut.imm? <;> cases b.arOut.imm?
+  · rfl
+  · exact congrArg some (mkEq o a _)
+  · exact congrArg some (mkEq o.swap b _)
+  · exact congrArg some (mkEq o a _)
 
-private theorem wrapKept_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) (outD b : Nat) {sig ts : List Ty} {code : OpCode sig ts}
-    {args₁ : Tup (Arg (ARVal V₁)) sig} {args₂ : Tup (Arg (ARVal V₂)) sig}
-    (hargs : TRel (ArgRel G) args₁ args₂) (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) :
-    TRel (fun _ => ARValRel (Tup.zip xs₁ xs₂ ++ G'))
-      (wrapKept outD b code args₁ xs₁) (wrapKept outD b code args₂ xs₂) := by
-  have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
+private theorem mapARVal_fresh (vs' : List ((t : Ty) × Val t)) {u : Ty} (v : Val u)
+    (next d : Nat) :
+    mapARVal (⟨u, v⟩ :: vs') (ARVal.fresh (t := u) vs'.length next d) =
+      ARVal.fresh v next d := by
+  dsimp only [mapARVal, ARVal.fresh]; rw [evalKArg_fresh, mapARProv_none]
+
+private theorem mapARVal_wrapKept_single (d : Nat) {Γ' : List Ty} {vs' : List ((t : Ty) × Val t)}
+    (hvs' : CtxTypes Γ' vs') (next : Nat)
+    {sig : List Ty} {u : Ty} (code : OpCode sig [u]) {args : Tup (Arg (ARVal K)) sig}
+    (ha : argsARWf Γ' Γ'.length args = true) (v : Val u) :
+    mapARVal (⟨u, v⟩ :: vs')
+      (wrapKept d next code args ((vs'.length, ()) : Tup K [u])).1 =
+      (wrapKept d next code (mapARArgs vs' args) (v, ())).1 := by
+  have hExt : VExtendsVal vs' (⟨u, v⟩ :: vs') := VExtendsVal.cons_right v vs'
+  have hArExt : ∀ {w} {x : Arg (ARVal K) w}, argARWf Γ' Γ'.length x = true →
+      mapARArg (⟨u, v⟩ :: vs') x = mapARArg vs' x := by
+    intro w x hx; cases x with
+    | imm _ => rfl | var ar => exact congrArg Arg.var (mapARVal_ext hvs' hExt hx)
+  have hfr : mapARVal (⟨u, v⟩ :: vs') (ARVal.fresh (t := u) vs'.length next d) =
+      ARVal.fresh v next d := mapARVal_fresh vs' v next d
+  cases code with
+  | add _ =>
+    cases u with
+    | bits _ =>
+      rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      dsimp only [wrapKept, mapARVal, mapARProv, mapARArgs]
+      rw [evalKArg_fresh, mapARVal_recordAddProv, hArExt ha1, hArExt hb1]; rfl
+    | bool | float _ | pair _ _ => exact hfr
+  | sub _ =>
+    cases u with
+    | bits _ =>
+      rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      dsimp only [wrapKept, mapARVal, mapARProv, mapARArgs]
+      rw [evalKArg_fresh, mapARVal_recordSubProv, hArExt ha1, hArExt hb1]; rfl
+    | bool | float _ | pair _ _ => exact hfr
+  | shl _ =>
+    cases u with
+    | bits _ =>
+      rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      dsimp only [wrapKept, mapARVal, mapARProv, mapARArgs]
+      rw [evalKArg_fresh, mapARVal_recordShlProv, hArExt ha1, hArExt hb1]; rfl
+    | bool | float _ | pair _ _ => exact hfr
+  | zext m _ =>
+    rcases args with ⟨a, ⟨⟩⟩
+    have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+    dsimp only [wrapKept, mapARVal, mapARArgs]
+    rw [evalKArg_fresh, mapARProv_recordZextProv, hArExt ha1]
+  | copy _ =>
+    cases u with
+    | bits _ | bool =>
+      rcases args with ⟨a, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      dsimp only [wrapKept, mapARVal, mapARArgs]; rw [evalKArg_fresh]
+      cases a with
+      | imm _ => rfl
+      | var ar =>
+        dsimp only [argARWf] at ha1
+        exact congrArg (ARVal.mk (.var v) (.var next) d)
+          (congrArg ARVal.prov (mapARVal_ext hvs' hExt ha1))
+    | float _ | pair _ _ => exact hfr
+  | cmp o t₁ _ hm =>
+    subst hm
+    cases t₁ with
+    | bits _ =>
+      rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      dsimp only [wrapKept, mapARVal, mapARArgs]
+      rw [evalKArg_fresh, mapARProv_recordCmpImmProv, hArExt ha1, hArExt hb1]
+    | bool | float _ | pair _ _ => exact hfr
+  | not _ =>
+    cases u with
+    | bool =>
+      rcases args with ⟨a, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      dsimp only [wrapKept, mapARVal, mapARArgs]; rw [evalKArg_fresh]
+      cases a with
+      | imm _ => rfl
+      | var ar =>
+        rcases ar with ⟨out, key, depth, prov⟩
+        have hp := ((Bool.and_eq_true _ _).mp ha1).2
+        cases hcm : prov with
+        | none => rfl
+        | some cm =>
+          rw [hcm] at hp; dsimp only [arProvWf] at hp
+          dsimp only [Option.map, mapARProv, mapARArg, mapARVal, Arg.arProv]
+          rw [evalKArg_ext hvs' hExt hp]
+    | bits _ | float _ | pair _ _ => exact hfr
+  | _ => all_goals exact hfr
+
+private theorem VEnvAR_push_wrapKept {ρ next Γ Γ' inVD inVE vs vs'} (d : Nat)
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {sig ts : List Ty} (code : OpCode sig ts) {args : Tup (Arg (ARVal K)) sig}
+    (ha : argsARWf Γ' Γ'.length args = true) (xs : Tup Val ts)
+    (hgood : ARGood (fupdTup ρ next xs) (next + ts.length)
+      (Tup.zip (wrapKept d next code (mapARArgs vs' args) xs) xs ++
+        toARCtx vs vs' inVE)) :
+    VEnvAR (fupdTup ρ next xs) (next + ts.length) (pushTypes ts Γ) (pushTypes ts Γ')
+      (inVD + ts.length) (Γ'.length + ts.length)
+      (insertTupEnv inVD inVE (wrapKept d next code args (Tup.levels ts vs'.length)))
+      (pushTup xs vs) (pushTup xs vs') := by
+  have hlen := (ctxTypes_len_eq hV.2.2.1).symm
+  have h1 : ∀ (u : Ty) (ar : ARVal K u) (x : Val u)
+      (har : arValWf (u :: Γ') (Γ'.length + 1) ar = true)
+      (hg1 : ARGood (fupd ρ next x) (next + 1) (⟨u, mapARVal (⟨u, x⟩ :: vs') ar, x⟩ ::
+          toARCtx vs vs' inVE)),
+      VEnvAR (fupd ρ next x) (next + 1) (u :: Γ) (u :: Γ') (inVD + 1) (Γ'.length + 1)
+        (inVE.insert inVD ⟨u, ar⟩) (⟨u, x⟩ :: vs) (⟨u, x⟩ :: vs') := by
+    intro u ar x har hg1
+    have hV1 := VEnvAR_extend_out_pure hV (VExtends.cons_right u Γ')
+      (VExtendsVal.cons_right x vs') (.cons hV.2.2.1)
+    have hg' : ARGood (fupd ρ next x) (next + 1) (toARCtx vs (⟨u, x⟩ :: vs') inVE) := by
+      rw [toARCtx_ext hV (VExtendsVal.cons_right x vs')]
+      intro p hmem; exact hg1 p (.tail _ hmem)
+    exact VEnvAR_cons ⟨hV1.1, hV1.2.1, hV1.2.2.1, hg'⟩ ar har x (hg1 _ (.head _))
+  have hc_fr : ∀ (u : Ty),
+      checkArgOut (u :: Γ') (Γ'.length + 1) (t := u) (.var vs'.length) = true := by
+    intro u; rw [hlen]; exact checkArgOut_fresh_self Γ' u
+  have hgen : wrapKept d next code args (Tup.levels ts vs'.length) =
+      freshARVals d ts (Tup.levels ts vs'.length) next →
+      VEnvAR (fupdTup ρ next xs) (next + ts.length) (pushTypes ts Γ) (pushTypes ts Γ')
+        (inVD + ts.length) (Γ'.length + ts.length)
+        (insertTupEnv inVD inVE (wrapKept d next code args (Tup.levels ts vs'.length)))
+        (pushTup xs vs) (pushTup xs vs') := fun hf => by
+    rw [hf, hlen]; exact VEnvAR_pushTup_fresh d xs hV
+  have h1s : ∀ {sig' : List Ty} {u : Ty} (c : OpCode sig' [u]) {as' : Tup (Arg (ARVal K)) sig'}
+      (ha' : argsARWf Γ' Γ'.length as' = true) (x : Val u)
+      (har : arValWf (u :: Γ') (Γ'.length + 1)
+        (wrapKept d next c as' ((vs'.length, ()) : Tup K [u])).1 = true)
+      (hg0 : ARGood (fupd ρ next x) (next + 1)
+        (Tup.zip (wrapKept d next c (mapARArgs vs' as') (x, ())) (x, ()) ++
+          toARCtx vs vs' inVE)),
+      VEnvAR (fupd ρ next x) (next + 1) (u :: Γ) (u :: Γ') (inVD + 1) (Γ'.length + 1)
+        (inVE.insert inVD ⟨u, (wrapKept d next c as' ((vs'.length, ()) : Tup K [u])).1⟩)
+        (⟨u, x⟩ :: vs) (⟨u, x⟩ :: vs') := by
+    intro sig' u c as' ha' x har hg0
+    refine h1 u _ x har ?_
+    rw [mapARVal_wrapKept_single d hV.2.2.1 next c ha' x]
+    exact hg0
   cases code with
   | add t =>
     cases t with
     | bits n =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        ⟨(recordAddProv_rel hG ha hb).weaken (fun _ _ h => h.weaken hsub), trivial⟩⟩ .nil
-    | bool | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      refine h1s (.add _) ha x
+        ((Bool.and_eq_true _ _).mpr ⟨hc_fr _, (Bool.and_eq_true _ _).mpr ⟨?_, rfl⟩⟩) hgood
+      dsimp only [wrapKept]
+      cases had : recordAddProv a b with
+      | none => rfl
+      | some ad =>
+        exact addrDefWf_ext (VExtends.cons_right (.bits n) Γ') (recordAddProv_wf ha1 hb1 ad had)
+    | bool | float _ | pair _ _ => exact hgen rfl
   | sub t =>
     cases t with
     | bits n =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        ⟨(recordSubProv_rel hG ha hb).weaken (fun _ _ h => h.weaken hsub), trivial⟩⟩ .nil
-    | bool | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      refine h1s (.sub _) ha x
+        ((Bool.and_eq_true _ _).mpr ⟨hc_fr _, (Bool.and_eq_true _ _).mpr ⟨?_, rfl⟩⟩) hgood
+      dsimp only [wrapKept]
+      cases had : recordSubProv a b with
+      | none => rfl
+      | some ad =>
+        exact addrDefWf_ext (VExtends.cons_right (.bits n) Γ') (recordSubProv_wf ha1 hb1 ad had)
+    | bool | float _ | pair _ _ => exact hgen rfl
   | shl t =>
     cases t with
     | bits n =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        ⟨(recordShlProv_rel hG ha hb).weaken (fun _ _ h => h.weaken hsub), trivial⟩⟩ .nil
-    | bool | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      refine h1s (.shl _) ha x
+        ((Bool.and_eq_true _ _).mpr ⟨hc_fr _, (Bool.and_eq_true _ _).mpr ⟨?_, rfl⟩⟩) hgood
+      dsimp only [wrapKept]
+      cases had : recordShlProv a b with
+      | none => rfl
+      | some ad =>
+        exact addrDefWf_ext (VExtends.cons_right (.bits n) Γ') (recordShlProv_wf ha1 ad had)
+    | bool | float _ | pair _ _ => exact hgen rfl
   | zext m n =>
-    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-    rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _⟩
-    exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-      (recordZextProv_rel hG m n ha).weaken hsub⟩ .nil
+    rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, ⟨⟩⟩
+    exact h1s (.zext m n) ha x ((Bool.and_eq_true _ _).mpr ⟨hc_fr _,
+      arProvWf_ext (VExtends.cons_right (.bits n) Γ')
+        (recordZextProv_wf (m := m) (n := n) ((Bool.and_eq_true _ _).mp ha).1)⟩) hgood
   | copy t =>
     cases t with
-    | bits n =>
-      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        (ha.arProv_rel hG).weaken hsub⟩ .nil
-    | bool =>
-      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        (ha.arProv_rel hG).weaken hsub⟩ .nil
-    | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
-  | cmp o t m hm =>
-    cases t with
-    | bits w =>
-      subst hm
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl,
-        (recordCmpImmProv_rel hG o ha hb).weaken hsub⟩ .nil
-    | bool | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
+    | bits _ | bool =>
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, ⟨⟩⟩
+      exact h1s (.copy _) ha x ((Bool.and_eq_true _ _).mpr ⟨hc_fr _,
+        arProvWf_ext (VExtends.cons_right _ Γ')
+          (arProvWf_arArg ((Bool.and_eq_true _ _).mp ha).1)⟩) hgood
+    | float _ | pair _ _ => exact hgen rfl
+  | cmp o t₁ _ hm =>
+    subst hm
+    cases t₁ with
+    | bits _ =>
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, b, ⟨⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp ha).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ha).2).1
+      exact h1s (.cmp o (.bits _) .bool rfl) ha x ((Bool.and_eq_true _ _).mpr ⟨hc_fr _,
+        arProvWf_ext (VExtends.cons_right .bool Γ') (recordCmpImmProv_wf o ha1 hb1)⟩) hgood
+    | _ => all_goals exact hgen rfl
   | not t =>
     cases t with
     | bool =>
-      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-      rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _⟩
-      have hp := ha.arProv_rel hG
-      have hneg : ARProvRel G' (t := .bool)
-          (a₁.arProv.map fun cm => ⟨cm.w, cm.op.neg, cm.lhs, cm.lhsKey, cm.imm⟩)
-          (a₂.arProv.map fun cm => ⟨cm.w, cm.op.neg, cm.lhs, cm.lhsKey, cm.imm⟩) := by
-        cases h1 : a₁.arProv <;> cases h2 : a₂.arProv <;> rw [h1, h2] at hp
-        · trivial
-        · exact False.elim hp
-        · exact False.elim hp
-        · cases hp with
-          | mk o hlhs k imm => exact .mk o.neg hlhs k imm
-      exact .cons ⟨.var List.mem_cons_self, rfl, rfl, hneg.weaken hsub⟩ .nil
-    | bits _ | float _ | pair _ _ => exact TRel.freshARVals_rel outD xs₁ xs₂ b
-  | _ =>
-    all_goals exact TRel.freshARVals_rel outD xs₁ xs₂ b
+      rcases xs with ⟨x, ⟨⟩⟩; rcases args with ⟨a, ⟨⟩⟩
+      have hp := arProvWf_arArg ((Bool.and_eq_true _ _).mp ha).1
+      refine h1s (.not .bool) ha x ((Bool.and_eq_true _ _).mpr ⟨hc_fr _, ?_⟩) hgood
+      dsimp only [wrapKept]
+      cases hcm : a.arProv with
+      | none => rfl
+      | some _ =>
+        rw [hcm] at hp; dsimp only [Option.map, arProvWf] at hp ⊢
+        exact checkArg_idxArg_ext (VExtends.cons_right .bool Γ') hp
+    | _ => all_goals exact hgen rfl
+  | _ => all_goals exact hgen rfl
 
-inductive ARStepRel (G' : Ctx V₁ V₂) : {ts : List Ty} → ARStep V₁ ts → ARStep V₂ ts → Prop
-  | elim {ts : List Ty} {r₁ : Tup (ARVal V₁) ts} {r₂ : Tup (ARVal V₂) ts}
-      (hr : TRel (fun _ => ARValRel G') r₁ r₂) : ARStepRel G' (.elim r₁) (.elim r₂)
-  | emit1 {ts : List Ty} {op₁ : Op V₁ ts} {op₂ : Op V₂ ts}
-      {w₁ : Tup V₁ ts → Tup (ARVal V₁) ts} {w₂ : Tup V₂ ts → Tup (ARVal V₂) ts}
-      (hop : OpRel G' op₁ op₂)
-      (hw : ∀ xs₁ xs₂, TRel (fun _ => ARValRel (Tup.zip xs₁ xs₂ ++ G')) (w₁ xs₁) (w₂ xs₂)) :
-      ARStepRel G' (.emit1 op₁ w₁) (.emit1 op₂ w₂)
-  | rangeSubCmp {w : Nat} (o : CmpOp) {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)}
-      (hx : ArgRel G' (.bits w) x₁ x₂) (lo width : BitVec w) (outD : Nat) :
-      ARStepRel G' (.rangeSubCmp w o x₁ lo width outD) (.rangeSubCmp w o x₂ lo width outD)
-  | addrShl {n : Nat} (isSub : Bool)
-      {base₁ : Arg V₁ (.bits n)} {base₂ : Arg V₂ (.bits n)}
-      {inv₁ : Arg V₁ (.bits n)} {inv₂ : Arg V₂ (.bits n)}
-      {iv₁ : Arg V₁ (.bits n)} {iv₂ : Arg V₂ (.bits n)}
-      (hb : ArgRel G' (.bits n) base₁ base₂)
-      (hinv : ArgRel G' (.bits n) inv₁ inv₂)
-      (hiv : ArgRel G' (.bits n) iv₁ iv₂)
-      (ivD sh : Nat) (hsh : sh < n) (disp : BitVec n) :
-      ARStepRel G' (.addrShl n isSub base₁ inv₁ iv₁ ivD sh hsh disp)
-        (.addrShl n isSub base₂ inv₂ iv₂ ivD sh hsh disp)
-  | addrPlain {n : Nat} (isSub : Bool)
-      {base₁ : Arg V₁ (.bits n)} {base₂ : Arg V₂ (.bits n)}
-      {inv₁ : Arg V₁ (.bits n)} {inv₂ : Arg V₂ (.bits n)}
-      {iv₁ : Arg V₁ (.bits n)} {iv₂ : Arg V₂ (.bits n)}
-      (hb : ArgRel G' (.bits n) base₁ base₂)
-      (hinv : ArgRel G' (.bits n) inv₁ inv₂)
-      (hiv : ArgRel G' (.bits n) iv₁ iv₂)
-      (invD ivD : Nat) (disp : BitVec n) :
-      ARStepRel G' (.addrPlain n isSub base₁ inv₁ iv₁ invD ivD disp)
-        (.addrPlain n isSub base₂ inv₂ iv₂ invD ivD disp)
-  | addrAddDisp {n : Nat}
-      {base₁ : Arg V₁ (.bits n)} {base₂ : Arg V₂ (.bits n)}
-      {scaled₁ : Arg V₁ (.bits n)} {scaled₂ : Arg V₂ (.bits n)}
-      (hb : ArgRel G' (.bits n) base₁ base₂)
-      (hs : ArgRel G' (.bits n) scaled₁ scaled₂)
-      (outD : Nat) (disp : BitVec n) :
-      ARStepRel G' (.addrAddDisp n base₁ scaled₁ outD disp)
-        (.addrAddDisp n base₂ scaled₂ outD disp)
-  | addrShlDisp {n : Nat}
-      {base₁ : Arg V₁ (.bits n)} {base₂ : Arg V₂ (.bits n)}
-      {idx₁ : Arg V₁ (.bits n)} {idx₂ : Arg V₂ (.bits n)}
-      (hb : ArgRel G' (.bits n) base₁ base₂)
-      (hi : ArgRel G' (.bits n) idx₁ idx₂)
-      (outD sh : Nat) (hsh : sh < n) (disp : BitVec n) :
-      ARStepRel G' (.addrShlDisp n base₁ idx₁ outD sh hsh disp)
-        (.addrShlDisp n base₂ idx₂ outD sh hsh disp)
-
-private def OptARStepRel (G' : Ctx V₁ V₂) {ts : List Ty} :
-    Option (ARStep V₁ ts) → Option (ARStep V₂ ts) → Prop
-  | none, none => True
-  | some s₁, some s₂ => ARStepRel G' s₁ s₂
-  | _, _ => False
-
-private theorem tryAddrReassocOne_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} {base₁ off₁ : Arg (ARVal V₁) (.bits n)}
-    {base₂ off₂ : Arg (ARVal V₂) (.bits n)}
-    (hb : ArgRel G (.bits n) base₁ base₂) (ho : ArgRel G (.bits n) off₁ off₂) :
-    OptARStepRel G' (tryAddrReassocOne base₁ off₁) (tryAddrReassocOne base₂ off₂) := by
-  dsimp only [tryAddrReassocOne]
-  rw [argRel_imm?_eq (hb.arOut hG), hb.arDepth_eq hG]
-  split
-  · trivial
-  · have hp := (ho.arProv_rel hG).1
-    cases h1 : off₁.arProv.addr? <;> cases h2 : off₂.arProv.addr? <;> rw [h1, h2] at hp
-    · trivial
-    · exact False.elim hp
-    · exact False.elim hp
-    · cases hp with
-      | addVC _ _ _ | shlVC _ _ _ _ _ => trivial
-      | shlAddVV hx dx hy dy sh hsh disp =>
-        dsimp only
-        split
-        · exact .addrShl false (hb.arOut hG) hx hy dy sh hsh disp
-        · split
-          · exact .addrShl false (hb.arOut hG) hy hx dx sh hsh disp
-          · trivial
-      | shlSubVV hx dx hy dy sh hsh disp =>
-        dsimp only
-        split
-        · exact .addrShl true (hb.arOut hG) hy hx dx sh hsh disp
-        · trivial
-      | addVV hx dx hy dy disp =>
-        dsimp only
-        split
-        · exact .addrPlain false (hb.arOut hG) hx hy _ dy disp
-        · split
-          · exact .addrPlain false (hb.arOut hG) hy hx _ dx disp
-          · trivial
-      | subVV hx dx hy dy disp =>
-        dsimp only
-        split
-        · exact .addrPlain true (hb.arOut hG) hy hx _ dx disp
-        · trivial
-
-private theorem tryAddrSameDispOne_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) {n : Nat} {a₁ b₁ : Arg (ARVal V₁) (.bits n)}
-    {a₂ b₂ : Arg (ARVal V₂) (.bits n)}
-    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
-    OptARStepRel G' (tryAddrSameDispOne a₁ b₁) (tryAddrSameDispOne a₂ b₂) := by
-  dsimp only [tryAddrSameDispOne]
-  rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-  split
-  · trivial
-  · have hpb := (hb.arProv_rel hG).1
-    cases h1 : b₁.arProv.addr? <;> cases h2 : b₂.arProv.addr? <;> rw [h1, h2] at hpb
-    · trivial
-    · exact False.elim hpb
-    · exact False.elim hpb
-    · cases hpb with
-      | @shlVC idx₁ idx₂ hidx id sh hsh d2 =>
-        dsimp only
-        split
-        · have hpa := (ha.arProv_rel hG).1
-          have hfinish : ∀ {x₁ : Arg V₁ (.bits n)} {x₂ : Arg V₂ (.bits n)}
-              {dx : Nat} {d : BitVec n},
-              ArgRel G' (.bits n) x₁ x₂ →
-              OptARStepRel G'
-                (if armDispFits sh (d + d2) = true then
-                  if (d2 == 0#n) = true then
-                    some (ARStep.addrAddDisp n x₁ b₁.arOut (dx.max id) (d + d2))
-                  else
-                    some (ARStep.addrShlDisp n x₁ idx₁ (dx.max id) sh hsh (d + d2))
-                 else none)
-                (if armDispFits sh (d + d2) = true then
-                  if (d2 == 0#n) = true then
-                    some (ARStep.addrAddDisp n x₂ b₂.arOut (dx.max id) (d + d2))
-                  else
-                    some (ARStep.addrShlDisp n x₂ idx₂ (dx.max id) sh hsh (d + d2))
-                 else none) := by
-            intro x₁ x₂ dx d hx
-            cases armDispFits sh (d + d2) with
-            | false => trivial
+private theorem tryAddrReassocOne_mapARArg (vs' : List ((t : Ty) × Val t)) {n : Nat}
+    {a b : Arg (ARVal K) (.bits n)} {st : ARStep K [.bits n]} :
+    tryAddrReassocOne a b = some st →
+    match st with
+    | .addrShl _ isSub base inv iv ivD sh hsh disp =>
+      tryAddrReassocOne (mapARArg vs' a) (mapARArg vs' b) =
+        some (.addrShl n isSub (evalKArg vs' base) (evalKArg vs' inv) (evalKArg vs' iv)
+          ivD sh hsh disp)
+    | .addrPlain _ isSub base inv iv invD ivD disp =>
+      tryAddrReassocOne (mapARArg vs' a) (mapARArg vs' b) =
+        some (.addrPlain n isSub (evalKArg vs' base) (evalKArg vs' inv) (evalKArg vs' iv)
+          invD ivD disp)
+    | _ => False := by
+  intro hst
+  cases a with
+  | imm _ => dsimp only [tryAddrReassocOne, Arg.arOut, Arg.imm?, Option.isSome] at hst; cases hst
+  | var ara =>
+    cases b with
+    | imm _ =>
+      dsimp only [tryAddrReassocOne, Arg.arProv, ARProv.none] at hst
+      split at hst <;> cases hst
+    | var arb =>
+      rcases ara with ⟨aout, akey, adepth, aprov⟩
+      cases aout with
+      | imm _ =>
+        dsimp only [tryAddrReassocOne, Arg.arOut, Arg.imm?, Option.isSome] at hst; cases hst
+      | var alvl =>
+        rcases arb with ⟨bout, bkey, bdepth, ⟨baddr?, bzext?⟩⟩
+        obtain ⟨aval, haval⟩ := evalKArg_var_eq vs' alvl
+        dsimp only [tryAddrReassocOne, Arg.arOut, Arg.arDepth, Arg.arProv, Arg.imm?,
+          Option.isSome] at hst
+        simp only [Bool.false_eq_true, ↓reduceIte] at hst
+        cases baddr? with
+        | none => cases hst
+        | some ad =>
+          cases ad with
+          | addVC _ _ _ | shlVC _ _ _ _ _ => cases hst
+          | addVV x xd y yd disp | shlAddVV x xd y yd _ _ disp =>
+            dsimp only at hst
+            cases h1 : Nat.blt (Nat.max adepth xd) yd with
             | true =>
-              cases (d2 == 0#n) with
-              | true => exact .addrAddDisp hx (hb.arOut hG) _ _
-              | false => exact .addrShlDisp hx hidx _ sh hsh _
-          cases ha1 : a₁.arProv.addr? <;> cases ha2 : a₂.arProv.addr? <;> rw [ha1, ha2] at hpa
-          · dsimp only; rw [ha.arDepth_eq hG]; exact hfinish (ha.arOut hG)
-          · exact False.elim hpa
-          · exact False.elim hpa
-          · cases hpa with
-            | addVC hx dx d => dsimp only; exact hfinish hx
-            | shlVC _ _ _ _ _ | addVV _ _ _ _ _ | subVV _ _ _ _ _
-            | shlAddVV _ _ _ _ _ _ _ | shlSubVV _ _ _ _ _ _ _ =>
-              dsimp only; rw [ha.arDepth_eq hG]; exact hfinish (ha.arOut hG)
-        · trivial
-      | addVC _ _ _ | addVV _ _ _ _ _ | subVV _ _ _ _ _
-      | shlAddVV _ _ _ _ _ _ _ | shlSubVV _ _ _ _ _ _ _ => trivial
+              rw [h1] at hst; simp only [↓reduceIte] at hst
+              injection hst with heq; subst heq
+              dsimp only [mapARArg, mapARVal]; rw [haval]
+              dsimp only [tryAddrReassocOne, mapARProv, Arg.arOut, Arg.arDepth, Arg.arProv,
+                Arg.imm?, Option.isSome, Option.map, mapAddrDef]
+              simp only [h1, haval, Bool.false_eq_true, ↓reduceIte]
+            | false =>
+              rw [h1] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst
+              cases h2 : Nat.blt (Nat.max adepth yd) xd with
+              | true =>
+                rw [h2] at hst; simp only [↓reduceIte] at hst
+                injection hst with heq; subst heq
+                dsimp only [mapARArg, mapARVal]; rw [haval]
+                dsimp only [tryAddrReassocOne, mapARProv, Arg.arOut, Arg.arDepth, Arg.arProv,
+                  Arg.imm?, Option.isSome, Option.map, mapAddrDef]
+                simp only [h1, h2, haval, Bool.false_eq_true, ↓reduceIte]
+              | false =>
+                rw [h2] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst; cases hst
+          | subVV x xd y yd disp | shlSubVV x xd y yd _ _ disp =>
+            dsimp only at hst
+            cases h1 : Nat.blt (Nat.max adepth yd) xd with
+            | true =>
+              rw [h1] at hst; simp only [↓reduceIte] at hst
+              injection hst with heq; subst heq
+              dsimp only [mapARArg, mapARVal]; rw [haval]
+              dsimp only [tryAddrReassocOne, mapARProv, Arg.arOut, Arg.arDepth, Arg.arProv,
+                Arg.imm?, Option.isSome, Option.map, mapAddrDef]
+              simp only [h1, haval, Bool.false_eq_true, ↓reduceIte]
+            | false =>
+              rw [h1] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst; cases hst
 
-private theorem tryRangeStep_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) (isOr : Bool) (outD b : Nat)
-    {a₁ b₁ : Arg (ARVal V₁) .bool} {a₂ b₂ : Arg (ARVal V₂) .bool}
-    (ha : ArgRel G .bool a₁ a₂) (hb : ArgRel G .bool b₁ b₂) :
-    OptARStepRel G' (tryRangeStep isOr outD b a₁ b₁) (tryRangeStep isOr outD b a₂ b₂) := by
-  dsimp only [tryRangeStep]
-  have hp1 := ha.arProv_rel hG
-  have hp2 := hb.arProv_rel hG
-  cases h1 : a₁.arProv <;> cases h2 : a₂.arProv <;> rw [h1, h2] at hp1
-  · trivial
-  · exact False.elim hp1
-  · exact False.elim hp1
-  · cases h3 : b₁.arProv <;> cases h4 : b₂.arProv <;> rw [h3, h4] at hp2
-    · trivial
-    · exact False.elim hp2
-    · exact False.elim hp2
-    · cases hp1 with
-      | mk o1 hlhs1 key1 imm1 =>
-        cases hp2 with
-        | mk o2 hlhs2 key2 imm2 =>
-          dsimp only
-          split
-          · rename_i hw; subst hw
-            dsimp only
-            split
-            · cases toRangeBound o1 imm1 with
-              | none => trivial
-              | some rb1 =>
-                cases toRangeBound o2 imm2 with
-                | none => trivial
-                | some rb2 =>
-                  dsimp only
-                  cases hm : (if isOr then matchOrBounds rb1 rb2 else matchAndBounds rb1 rb2) with
-                  | none => trivial
-                  | some triple =>
-                    rcases triple with ⟨signed, lo, hi⟩
-                    dsimp only
-                    cases hlt : (if signed then lo.slt hi else lo.ult hi) with
-                    | false =>
-                      simp only [Bool.not_false, ↓reduceIte]
-                      exact .elim (.cons (ARValRel.ofImm (t := .bool) isOr) .nil)
+private theorem tryAddrSameDispOne_mapARArg (vs' : List ((t : Ty) × Val t)) {n : Nat}
+    {a b : Arg (ARVal K) (.bits n)} {st : ARStep K [.bits n]} :
+    tryAddrSameDispOne a b = some st →
+    match st with
+    | .addrAddDisp _ base scaled outD disp =>
+      tryAddrSameDispOne (mapARArg vs' a) (mapARArg vs' b) =
+        some (.addrAddDisp n (evalKArg vs' base) (evalKArg vs' scaled) outD disp)
+    | .addrShlDisp _ base idx outD sh hsh disp =>
+      tryAddrSameDispOne (mapARArg vs' a) (mapARArg vs' b) =
+        some (.addrShlDisp n (evalKArg vs' base) (evalKArg vs' idx) outD sh hsh disp)
+    | _ => False := by
+  intro hst
+  cases a with
+  | imm _ => dsimp only [tryAddrSameDispOne, Arg.arOut, Arg.imm?, Option.isSome] at hst; cases hst
+  | var ara =>
+    cases b with
+    | imm c =>
+      have hnone : tryAddrSameDispOne (.var ara) (.imm c) = none := by
+        dsimp only [tryAddrSameDispOne, Arg.arOut, Arg.imm?, Option.isSome]; simp
+      rw [hnone] at hst; cases hst
+    | var arb =>
+      rcases ara with ⟨aout, akey, adepth, ⟨aaddr?, azext?⟩⟩
+      rcases arb with ⟨bout, bkey, bdepth, ⟨baddr?, bzext?⟩⟩
+      cases aout with
+      | imm _ =>
+        dsimp only [tryAddrSameDispOne, Arg.arOut, Arg.imm?, Option.isSome] at hst; cases hst
+      | var alvl =>
+        cases bout with
+        | imm _ =>
+          dsimp only [tryAddrSameDispOne, Arg.arOut, Arg.imm?, Option.isSome] at hst; cases hst
+        | var blvl =>
+          obtain ⟨aval, haval⟩ := evalKArg_var_eq vs' alvl
+          obtain ⟨bval, hbval⟩ := evalKArg_var_eq vs' blvl
+          dsimp only [tryAddrSameDispOne, Arg.arOut, Arg.arDepth, Arg.arProv, Arg.imm?,
+            Option.isSome] at hst
+          simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hst
+          cases baddr? with
+          | none => cases hst
+          | some ad =>
+            cases ad with
+            | shlVC idx id sh hsh d2 =>
+              dsimp only at hst
+              cases hsh_ok : (Nat.blt 0 sh && Nat.ble sh 3) with
+              | false =>
+                rw [hsh_ok] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst; cases hst
+              | true =>
+                rw [hsh_ok] at hst; simp only [↓reduceIte] at hst
+                let lhs := tryAddrSameDispOne
+                  (mapARArg vs' (.var ⟨.var alvl, akey, adepth, ⟨aaddr?, azext?⟩⟩))
+                  (mapARArg vs' (.var ⟨.var blvl, bkey, bdepth,
+                    ⟨some (.shlVC idx id sh hsh d2), bzext?⟩⟩))
+                have hfinish : ∀ {st' : ARStep K [.bits n]}
+                    (base : Arg K (.bits n)) (bd : Nat) (d1 : BitVec n),
+                    (if armDispFits sh (d1 + d2) then
+                      if d2 == 0#n then
+                        if Nat.blt bd id then none
+                        else some (.addrAddDisp n base (.var blvl) (Nat.max bd id) (d1 + d2))
+                      else
+                        some (.addrShlDisp n base idx (Nat.max bd id) sh hsh (d1 + d2))
+                    else none) = some st' →
+                    (lhs =
+                      if armDispFits sh (d1 + d2) then
+                        if d2 == 0#n then
+                          if Nat.blt bd id then none
+                          else some (.addrAddDisp n (evalKArg vs' base) (evalKArg vs' (.var blvl))
+                            (Nat.max bd id) (d1 + d2))
+                        else
+                          some (.addrShlDisp n (evalKArg vs' base) (evalKArg vs' idx)
+                            (Nat.max bd id) sh hsh (d1 + d2))
+                      else none) →
+                    match st' with
+                    | .addrAddDisp _ base scaled outD disp =>
+                      lhs = some (.addrAddDisp n (evalKArg vs' base) (evalKArg vs' scaled)
+                        outD disp)
+                    | .addrShlDisp _ base idx outD sh hsh disp =>
+                      lhs = some (.addrShlDisp n (evalKArg vs' base) (evalKArg vs' idx)
+                        outD sh hsh disp)
+                    | _ => False := by
+                  intro st' base bd d1 hst' hgoal
+                  cases hcond : armDispFits sh (d1 + d2) with
+                  | false =>
+                    rw [hcond] at hst'; simp only [Bool.false_eq_true, ↓reduceIte] at hst'
+                    cases hst'
+                  | true =>
+                    rw [hcond] at hst'; simp only [↓reduceIte] at hst'
+                    cases hd20 : (d2 == 0#n) with
                     | true =>
-                      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                      cases hlo0 : (lo == 0#_) with
+                      rw [hd20] at hst'; simp only [↓reduceIte] at hst'
+                      cases hlt : Nat.blt bd id with
                       | true =>
-                        simp only [↓reduceIte]
-                        exact .emit1 (.mk _ (.cons hlhs1 (.cons (.imm (t := .bits _) hi) .nil)))
-                          (fun (r₁, ()) (r₂, ()) =>
-                            .cons (ARValRel.fresh b outD List.mem_cons_self) .nil)
+                        rw [hlt] at hst'; simp only [↓reduceIte] at hst'; cases hst'
                       | false =>
-                        simp only [Bool.false_eq_true, ↓reduceIte]
-                        exact .rangeSubCmp _ hlhs1 lo (hi - lo) outD
-            · trivial
-          · trivial
+                        rw [hlt] at hst'; simp only [Bool.false_eq_true, ↓reduceIte] at hst'
+                        injection hst' with heq; subst heq
+                        simp only [hgoal, hcond, hd20, hlt, Bool.false_eq_true, ↓reduceIte]
+                    | false =>
+                      rw [hd20] at hst'; simp only [Bool.false_eq_true, ↓reduceIte] at hst'
+                      injection hst' with heq; subst heq
+                      simp only [hgoal, hcond, hd20, Bool.false_eq_true, ↓reduceIte]
+                cases aaddr? with
+                | none =>
+                  dsimp only at hst
+                  refine hfinish _ _ _ hst ?_
+                  dsimp only [lhs, mapARArg, mapARVal]; rw [haval, hbval]
+                  dsimp only [tryAddrSameDispOne, mapARProv, Arg.arProv, Arg.arOut, Arg.arDepth,
+                    Arg.imm?, Option.isSome, Option.map, mapAddrDef]
+                  simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte, hsh_ok]
+                | some ad1 =>
+                  cases ad1 <;>
+                  · dsimp only at hst
+                    refine hfinish _ _ _ hst ?_
+                    dsimp only [lhs, mapARArg, mapARVal]; rw [haval, hbval]
+                    dsimp only [tryAddrSameDispOne, mapARProv, Arg.arProv, Arg.arOut, Arg.arDepth,
+                      Arg.imm?, Option.isSome, Option.map, mapAddrDef]
+                    simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte, hsh_ok]
+            | _ => cases hst
 
-private theorem OpRel.arStep_rel {G' : Ctx V₁ V₂} {G : Ctx (ARVal V₁) (ARVal V₂)}
-    (hG : ARRelG G' G) (curD b : Nat) (sameDepth : Bool) {sig ts : List Ty} {code : OpCode sig ts}
-    {args₁ : Tup (Arg (ARVal V₁)) sig} {args₂ : Tup (Arg (ARVal V₂)) sig}
-    (hargs : TRel (ArgRel G) args₁ args₂) :
-    ARStepRel G'
-      (({ code := code, args := args₁ } : Op (ARVal V₁) ts).arStep curD b sameDepth)
-      (({ code := code, args := args₂ } : Op (ARVal V₂) ts).arStep curD b sameDepth) := by
-  dsimp only [Op.arStep]
-  rw [TRel.tupMaxDepth_eq hG hargs]
-  have hkeep : ∀ outD, ARStepRel G'
-      (.emit1 ⟨code, tupArOut args₁⟩ (wrapKept outD b code args₁))
-      (.emit1 ⟨code, tupArOut args₂⟩ (wrapKept outD b code args₂)) := fun outD =>
-    .emit1 (.mk code (TRel.arOut hG hargs)) (wrapKept_rel hG outD b hargs)
+private theorem tryRangeStep_mapARArg (vs' : List ((t : Ty) × Val t)) (isOr : Bool)
+    (outD next : Nat) {a b : Arg (ARVal K) .bool} {st : ARStep K [.bool]}
+    (hst : tryRangeStep isOr outD next a b = some st) :
+    match st with
+    | .elim res =>
+      tryRangeStep isOr outD next (mapARArg vs' a) (mapARArg vs' b) =
+        some (.elim (mapARVal vs' res.1, ()))
+    | .emit1 op' _ =>
+      ∃ w cmpOp lhs hi, op' = op2 (.cmp cmpOp (.bits w)) lhs (.imm hi) ∧
+        tryRangeStep isOr outD next (mapARArg vs' a) (mapARArg vs' b) =
+          some (.emit1 (op2 (.cmp cmpOp (.bits w)) (evalKArg vs' lhs) (.imm hi))
+            fun (r, ()) => (ARVal.fresh r next outD, ()))
+    | .rangeSubCmp w cmpOp lhs lo width od =>
+      tryRangeStep isOr outD next (mapARArg vs' a) (mapARArg vs' b) =
+        some (.rangeSubCmp w cmpOp (evalKArg vs' lhs) lo width od)
+    | _ => False := by
+  cases a with
+  | imm _ => dsimp only [tryRangeStep, Arg.arProv, ARProv.none] at hst; cases hst
+  | var ara =>
+    cases b with
+    | imm c =>
+      have hnone : tryRangeStep isOr outD next (.var ara) (.imm c) = none := by
+        dsimp only [tryRangeStep, Arg.arProv, ARProv.none]; cases ara.prov <;> rfl
+      rw [hnone] at hst; cases hst
+    | var arb =>
+      dsimp only [tryRangeStep, Arg.arProv] at hst
+      cases ha' : ara.prov with
+      | none => rw [ha'] at hst; cases hst
+      | some c1 =>
+        rw [ha'] at hst
+        cases hb' : arb.prov with
+        | none => rw [hb'] at hst; cases hst
+        | some c2 =>
+          rw [hb'] at hst
+          rcases c1 with ⟨w1, o1, lhs1, key1, imm1⟩
+          rcases c2 with ⟨w2, o2, lhs2, key2, imm2⟩
+          dsimp only at hst
+          have hgoal : tryRangeStep isOr outD next (mapARArg vs' (.var ara))
+              (mapARArg vs' (.var arb)) =
+              tryRangeStep isOr outD next
+                (.var ⟨evalKArg vs' ara.out, ara.key, ara.depth,
+                  some ⟨w1, o1, evalKArg vs' lhs1, key1, imm1⟩⟩)
+                (.var ⟨evalKArg vs' arb.out, arb.key, arb.depth,
+                  some ⟨w2, o2, evalKArg vs' lhs2, key2, imm2⟩⟩) := by
+            dsimp only [mapARArg, mapARVal]; rw [ha', hb']; rfl
+          by_cases hweq : w1 = w2
+          · subst hweq; simp only [↓reduceDIte] at hst
+            cases hkey : fKeyBeq key1 key2 with
+            | false =>
+              rw [hkey] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst; cases hst
+            | true =>
+              rw [hkey] at hst; simp only [↓reduceIte] at hst
+              cases hr1 : toRangeBound o1 imm1 with
+              | none => rw [hr1] at hst; dsimp only at hst; cases hst
+              | some b1 =>
+                cases hr2 : toRangeBound o2 imm2 with
+                | none => rw [hr1, hr2] at hst; dsimp only at hst; cases hst
+                | some b2 =>
+                  rw [hr1, hr2] at hst; dsimp only at hst
+                  cases hmatch : (if isOr then matchOrBounds b1 b2 else matchAndBounds b1 b2) with
+                  | none => rw [hmatch] at hst; cases hst
+                  | some p =>
+                    rcases p with ⟨sgn, lo, hi⟩
+                    rw [hmatch] at hst; dsimp only at hst
+                    cases hemp : !(if sgn then lo.slt hi else lo.ult hi) with
+                    | true =>
+                      rw [hemp] at hst; simp only [↓reduceIte] at hst
+                      injection hst with heq; subst heq
+                      rw [hgoal]; dsimp only [tryRangeStep, Arg.arProv]
+                      simp only [↓reduceDIte, hkey, ↓reduceIte, hr1, hr2, hmatch, hemp]; rfl
+                    | false =>
+                      rw [hemp] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst
+                      cases hlo0 : (lo == 0#w1) with
+                      | true =>
+                        rw [hlo0] at hst; simp only [↓reduceIte] at hst
+                        injection hst with heq; subst heq
+                        refine ⟨w1, _, lhs1, hi, rfl, ?_⟩
+                        rw [hgoal]; dsimp only [tryRangeStep, Arg.arProv]
+                        simp only [↓reduceDIte, hkey, ↓reduceIte, hr1, hr2, hmatch, hemp, hlo0,
+                          Bool.false_eq_true]
+                      | false =>
+                        rw [hlo0] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst
+                        injection hst with heq; subst heq
+                        rw [hgoal]; dsimp only [tryRangeStep, Arg.arProv]
+                        simp only [↓reduceDIte, hkey, ↓reduceIte, hr1, hr2, hmatch, hemp, hlo0,
+                          Bool.false_eq_true]
+          · simp only [hweq, ↓reduceDIte] at hst; cases hst
+
+private theorem denoteArg_idxArg_suf {suf : List Ty} {vs_suf vs' : List ((t : Ty) × Val t)}
+    {Γ' : List Ty} (hvs' : CtxTypes Γ' vs') (hsuf : CtxTypes suf vs_suf)
+    {t : Ty} {a : Arg K t} (hc : checkArgOut Γ' Γ'.length a = true) :
+    denoteArg (vs_suf ++ vs') (idxArg (vs'.length + suf.length) a) = some (evalKArg vs' a) := by
+  have hExtΓ : VExtends Γ' (suf ++ Γ') := VExtends.append_left suf Γ'
+  have hExtV : VExtendsVal vs' (vs_suf ++ vs') := ⟨by simp, fun l _ => by
+    rw [List.length_append, show vs_suf.length + vs'.length - 1 - l =
+      vs_suf.length + (vs'.length - 1 - l) by omega]
+    exact PassFlatKit.listGet?_append_right vs_suf _⟩
+  have hvs'' : CtxTypes (suf ++ Γ') (vs_suf ++ vs') := by
+    clear hExtΓ hExtV hc; induction hsuf with
+    | nil => exact hvs' | cons _ ih => exact .cons ih
+  have hc'' : checkArgOut (suf ++ Γ') (suf ++ Γ').length a = true :=
+    checkArg_idxArg_ext hExtΓ hc
+  have heq := denoteArg_idxArg_evalKArg hvs'' hc''
+  rw [List.length_append, ← ctxTypes_len_eq hsuf, Nat.add_comm suf.length] at heq
+  rw [heq, evalKArg_ext hvs' hExtV hc]
+
+private def toLblMono (ls ls' : List ((ts : List Ty) × Cont ts)) : Prop :=
+  ∀ (ts : List Ty) (j : Nat) (J : Cont ts), lookupL ls ts j = some J →
+    ∃ J' : Cont ts, lookupL ls' ts j = some J' ∧ ∀ xs m, J xs m → J' xs m
+
+private theorem toLblMono_cons {ls ls' : List ((ts : List Ty) × Cont ts)}
+    (hL : toLblMono ls ls') {ts : List Ty} (J : Cont ts) :
+    toLblMono (⟨ts, J⟩ :: ls) (⟨ts, J⟩ :: ls') := fun ts0 j J0 hlk => by
+  cases j with
+  | zero => dsimp only [lookupL, listGet?] at hlk ⊢; rw [hlk]; exact ⟨J0, rfl, fun _ _ hx => hx⟩
+  | succ k => exact hL ts0 k J0 hlk
+
+private theorem toLblMono_pushTup {ls ls' : List ((ts : List Ty) × Cont ts)}
+    (hL : toLblMono ls ls') : {sig : List (List Ty)} → (Js : Tup Cont sig) →
+    toLblMono (pushTup Js ls) (pushTup Js ls')
+  | [], () => hL
+  | _ :: _, (J, Js) => toLblMono_pushTup (toLblMono_cons hL J) Js
+
+private theorem step_evalKArg_imm_eq {vs' : List ((t : Ty) × Val t)} {t : Ty}
+    {a : Arg (ARVal K) t} {c : Val t} (h : a.arOut.imm? = some c) :
+    (mapARArg vs' a).arOut.imm? = some c := by
+  rw [mapARArg_arOut_imm?]; exact h
+
+private theorem denoteArg_var0 (vs0 : List ((t : Ty) × Val t)) {t : Ty} (v : Val t) :
+    denoteArg (⟨t, v⟩ :: vs0) (.var 0) = some (.var v) := by
+  dsimp only [denoteArg, lookupV, listGet?]; rw [PassFlatKit.castTy_self]
+
+private theorem denoteArg_var1 (vs0 : List ((t : Ty) × Val t)) {t0 t1 : Ty}
+    (v0 : Val t0) (v1 : Val t1) :
+    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs0) (.var 1) = some (.var v1) := by
+  dsimp only [denoteArg, lookupV, listGet?]; rw [PassFlatKit.castTy_self]
+
+private theorem denoteArg_imm (vs0 : List ((t : Ty) × Val t)) {t : Ty} (c : Val t) :
+    denoteArg vs0 (Arg.imm (V := K) c) = some (.imm c) := rfl
+
+private theorem let_add_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) (m : Mem 64)
+    {n : Nat} {a b : Arg K (.bits n)} {av bv : Arg Val (.bits n)} {k : TFlat rs}
+    {vs0 : List ((t : Ty) × Val t)} {ls' : List ((ts : List Ty) × Cont ts)}
+    (ha : denoteArg vs0 a = some av) (hb : denoteArg vs0 b = some bv)
+    (hk : wp Γ₀ Q X (denote Val Cont k (⟨.bits n, av.val + bv.val⟩ :: vs0) ls') m) :
+    wp Γ₀ Q X (denote Val Cont (.let_ (op2 (.add (.bits n)) a b) k) vs0 ls') m := by
+  dsimp only [denote, denoteArgs, op2]
+  rw [ha, hb]
+  dsimp only [denote, pushTup, wp, Op.wp, OpCode.wp, vals, lift2, Ty.hasFloat]
+  simpa only [Bool.false_eq_true, ↓reduceIte] using hk
+
+private theorem add_disp_comm {n : Nat} (x disp c : BitVec n) :
+    (x + disp) + c = x + c + disp := by
+  rw [BitVec.add_assoc, BitVec.add_comm disp c, ← BitVec.add_assoc]
+
+private theorem let_addSub_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) (m : Mem 64)
+    {n : Nat} (isSub : Bool) {a b : Arg K (.bits n)} {av bv : Arg Val (.bits n)} {k : TFlat rs}
+    {vs0 : List ((t : Ty) × Val t)} {ls' : List ((ts : List Ty) × Cont ts)}
+    (ha : denoteArg vs0 a = some av) (hb : denoteArg vs0 b = some bv)
+    (hk : wp Γ₀ Q X (denote Val Cont k
+      (⟨.bits n, if isSub then av.val - bv.val else av.val + bv.val⟩ :: vs0) ls') m) :
+    wp Γ₀ Q X (denote Val Cont
+      (.let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) a b) k) vs0 ls') m := by
+  cases isSub
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hk ⊢
+    exact let_add_wp Γ₀ Q X m ha hb hk
+  · simp only [↓reduceIte] at hk ⊢
+    dsimp only [denote, denoteArgs, op2]; rw [ha, hb]
+    dsimp only [denote, pushTup, wp, Op.wp, OpCode.wp, vals, lift2, Ty.hasFloat]
+    simpa only [Bool.false_eq_true, ↓reduceIte] using hk
+
+private theorem let_shl_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) (m : Mem 64)
+    {n : Nat} {a : Arg K (.bits n)} {av : Arg Val (.bits n)} {sh : Nat} (hsh : sh < n)
+    {k : TFlat rs} {vs0 : List ((t : Ty) × Val t)} {ls' : List ((ts : List Ty) × Cont ts)}
+    (ha : denoteArg vs0 a = some av)
+    (hk : wp Γ₀ Q X (denote Val Cont k (⟨.bits n, av.val <<< sh⟩ :: vs0) ls') m) :
+    wp Γ₀ Q X (denote Val Cont
+      (.let_ (op2 (.shl (.bits n)) a (.imm (BitVec.ofNat n sh))) k) vs0 ls') m := by
+  have hsh_mod : (BitVec.ofNat n sh).toNat % n = sh := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsh Nat.lt_two_pow_self),
+      Nat.mod_eq_of_lt hsh]
+  dsimp only [denote, denoteArgs, op2]
+  rw [ha, denoteArg_imm]
+  dsimp only [denote, pushTup, wp, Op.wp, OpCode.wp, vals, lift2, Ty.hasFloat]
+  simpa only [Bool.false_eq_true, ↓reduceIte, Arg.val_imm, hsh_mod] using hk
+
+private theorem applyARStep_addrShl_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (m : Mem 64) {Γ Γ' : List Ty} {inVD next : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)} {ρ : FEnv}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {n : Nat} (isSub : Bool) {base inv iv : Arg K (.bits n)} {ivD sh : Nat} (hsh : sh < n)
+    (disp : BitVec n) (foldD : Bool)
+    (hbase : checkArgOut Γ' Γ'.length base = true)
+    (hinv : checkArgOut Γ' Γ'.length inv = true)
+    (hiv : checkArgOut Γ' Γ'.length iv = true)
+    {k : TFlat rs} {ls' : List ((ts : List Ty) × Cont ts)}
+    (ih : ∀ (Γ'' : List Ty) (vs'' : List ((t : Ty) × Val t)) (vRes : BitVec n)
+        (_ : vRes =
+          if isSub then ((evalKArg vs' base).val - ((evalKArg vs' inv).val <<< sh)) +
+            ((evalKArg vs' iv).val <<< sh) + disp
+          else ((evalKArg vs' base).val + ((evalKArg vs' inv).val <<< sh)) +
+            ((evalKArg vs' iv).val <<< sh) + disp),
+        let r := applyARStep (rs := rs) next foldD
+          (.addrShl n isSub base inv iv ivD sh hsh disp) inVD inVE vs'.length
+        r.next = next + 1 → r.inDepth = inVD + 1 → r.outDepth = Γ''.length →
+        VEnvAR (fupd (t := .bits n) ρ next vRes) (next + 1) (.bits n :: Γ) Γ'' (inVD + 1)
+          Γ''.length r.inEnv (⟨.bits n, vRes⟩ :: vs) vs'' →
+        wp Γ₀ Q X (denote Val Cont k vs'' ls') m) :
+    wp Γ₀ Q X (denote Val Cont
+      ((applyARStep next foldD (.addrShl n isSub base inv iv ivD sh hsh disp)
+        inVD inVE vs'.length).mk k) vs' ls') m := by
+  have hlen := (ctxTypes_len_eq hV.2.2.1).symm
+  have h0 := denoteArg_idxArg_evalKArg hV.2.2.1 hinv
+  have h1 : ∀ (v0 : BitVec n),
+      denoteArg (⟨.bits n, v0⟩ :: vs') (idxArg (vs'.length + 1) base) =
+        some (evalKArg vs' base) := fun v0 =>
+    denoteArg_idxArg_suf (suf := [.bits n]) (vs_suf := [⟨.bits n, v0⟩]) hV.2.2.1 (.cons .nil) hbase
+  have h2 : ∀ (v1 v0 : BitVec n),
+      denoteArg (⟨.bits n, v1⟩ :: ⟨.bits n, v0⟩ :: vs') (idxArg (vs'.length + 2) iv) =
+        some (evalKArg vs' iv) := fun v1 v0 =>
+    denoteArg_idxArg_suf (suf := [.bits n, .bits n]) (vs_suf := [⟨.bits n, v1⟩, ⟨.bits n, v0⟩])
+      hV.2.2.1 (.cons (.cons .nil)) hiv
+  have h3 : ∀ (v2 v1 v0 : BitVec n),
+      denoteArg (⟨.bits n, v2⟩ :: ⟨.bits n, v1⟩ :: ⟨.bits n, v0⟩ :: vs')
+        (idxArg (vs'.length + 3) iv) = some (evalKArg vs' iv) := fun v2 v1 v0 =>
+    denoteArg_idxArg_suf (suf := [.bits n, .bits n, .bits n])
+      (vs_suf := [⟨.bits n, v2⟩, ⟨.bits n, v1⟩, ⟨.bits n, v0⟩])
+      hV.2.2.1 (.cons (.cons (.cons .nil))) hiv
+  cases hd0 : (disp == 0#n) with
+  | true =>
+    have hd0' : disp = 0#n := eq_of_beq hd0
+    dsimp only [applyARStep]; simp only [hd0, ↓reduceIte]
+    refine let_shl_wp Γ₀ Q X m hsh h0 ?_
+    refine let_addSub_wp Γ₀ Q X m isSub (h1 _) (denoteArg_var0 _ _) ?_
+    refine let_shl_wp Γ₀ Q X m hsh (h2 _ _) ?_
+    refine let_add_wp Γ₀ Q X m (denoteArg_var1 _ _ _) (denoteArg_var0 _ _) ?_
+    refine ih (.bits n :: .bits n :: .bits n :: .bits n :: Γ') _ ?_ ?heq
+      (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+      (by simp [applyARStep, hd0, hlen]) ?hvenv
+    case hvenv =>
+      simpa [applyARStep, hd0, insertTupEnv, List.length_cons, Nat.add_assoc,
+        List.cons_append] using VEnvAR_push_suf_fresh hV (suf := [.bits n, .bits n, .bits n])
+          (.cons (.cons (.cons .nil))) ivD
+    case heq => rw [hd0']; cases isSub <;> exact (BitVec.add_zero _).symm
+  | false =>
+    cases foldD with
+    | true =>
+      dsimp only [applyARStep]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+      refine let_shl_wp Γ₀ Q X m hsh h0 ?_
+      refine let_addSub_wp Γ₀ Q X m isSub (h1 _) (denoteArg_var0 _ _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+      refine let_shl_wp Γ₀ Q X m hsh (h3 _ _ _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var1 _ _ _) (denoteArg_var0 _ _) ?_
+      refine ih (.bits n :: .bits n :: .bits n :: .bits n :: .bits n :: Γ') _ ?_ ?heq
+        (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+        (by simp [applyARStep, hd0, hlen]) ?hvenv
+      case hvenv =>
+        simpa [applyARStep, hd0, insertTupEnv, List.length_cons, Nat.add_assoc,
+          List.cons_append] using
+          VEnvAR_push_suf_fresh hV (suf := [.bits n, .bits n, .bits n, .bits n])
+            (.cons (.cons (.cons (.cons .nil)))) ivD
+      case heq => cases isSub <;> exact add_disp_comm _ disp _
+    | false =>
+      dsimp only [applyARStep]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+      refine let_shl_wp Γ₀ Q X m hsh h0 ?_
+      refine let_addSub_wp Γ₀ Q X m isSub (h1 _) (denoteArg_var0 _ _) ?_
+      refine let_shl_wp Γ₀ Q X m hsh (h2 _ _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var1 _ _ _) (denoteArg_var0 _ _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+      refine ih (.bits n :: .bits n :: .bits n :: .bits n :: .bits n :: Γ') _ ?_ ?heq
+        (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+        (by simp [applyARStep, hd0, hlen]) ?hvenv
+      case hvenv =>
+        simpa [applyARStep, hd0, insertTupEnv, List.length_cons, Nat.add_assoc,
+          List.cons_append] using
+          VEnvAR_push_suf_fresh hV (suf := [.bits n, .bits n, .bits n, .bits n])
+            (.cons (.cons (.cons (.cons .nil)))) ivD
+      case heq => cases isSub <;> rfl
+
+private theorem applyARStep_addrPlain_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (m : Mem 64) {Γ Γ' : List Ty} {inVD next : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)} {ρ : FEnv}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {n : Nat} (isSub : Bool) {base inv iv : Arg K (.bits n)} {invD ivD : Nat}
+    (disp : BitVec n) (foldD : Bool)
+    (hbase : checkArgOut Γ' Γ'.length base = true)
+    (hinv : checkArgOut Γ' Γ'.length inv = true)
+    (hiv : checkArgOut Γ' Γ'.length iv = true)
+    {k : TFlat rs} {ls' : List ((ts : List Ty) × Cont ts)}
+    (ih : ∀ (Γ'' : List Ty) (vs'' : List ((t : Ty) × Val t)) (vRes : BitVec n),
+        vRes = (if isSub then ((evalKArg vs' base).val - (evalKArg vs' inv).val) +
+            (evalKArg vs' iv).val + disp
+          else ((evalKArg vs' base).val + (evalKArg vs' inv).val) +
+            (evalKArg vs' iv).val + disp) →
+        let r := applyARStep (rs := rs) next foldD
+          (.addrPlain n isSub base inv iv invD ivD disp) inVD inVE vs'.length
+        r.next = next + 1 → r.inDepth = inVD + 1 → r.outDepth = Γ''.length →
+        VEnvAR (fupd (t := .bits n) ρ next vRes) (next + 1) (.bits n :: Γ) Γ'' (inVD + 1)
+          Γ''.length r.inEnv (⟨.bits n, vRes⟩ :: vs) vs'' →
+        wp Γ₀ Q X (denote Val Cont k vs'' ls') m) :
+    wp Γ₀ Q X (denote Val Cont
+      ((applyARStep next foldD (.addrPlain n isSub base inv iv invD ivD disp)
+        inVD inVE vs'.length).mk k) vs' ls') m := by
+  have hlen := (ctxTypes_len_eq hV.2.2.1).symm
+  have h0b := denoteArg_idxArg_evalKArg hV.2.2.1 hbase
+  have h0i := denoteArg_idxArg_evalKArg hV.2.2.1 hinv
+  have h1 : ∀ (v0 : BitVec n),
+      denoteArg (⟨.bits n, v0⟩ :: vs') (idxArg (vs'.length + 1) iv) =
+        some (evalKArg vs' iv) := fun v0 =>
+    denoteArg_idxArg_suf (suf := [.bits n]) (vs_suf := [⟨.bits n, v0⟩]) hV.2.2.1 (.cons .nil) hiv
+  have h2 : ∀ (v1 v0 : BitVec n),
+      denoteArg (⟨.bits n, v1⟩ :: ⟨.bits n, v0⟩ :: vs') (idxArg (vs'.length + 2) iv) =
+        some (evalKArg vs' iv) := fun v1 v0 =>
+    denoteArg_idxArg_suf (suf := [.bits n, .bits n]) (vs_suf := [⟨.bits n, v1⟩, ⟨.bits n, v0⟩])
+      hV.2.2.1 (.cons (.cons .nil)) hiv
+  have hfr0 : ∀ (suf : List Ty),
+      checkArgOut ((.bits n :: suf) ++ Γ') ((.bits n :: suf ++ Γ').length)
+        (t := .bits n) (.var (vs'.length + suf.length)) = true := by
+    intro suf
+    simpa [List.length_append, List.length_cons, hlen,
+      Nat.add_comm suf.length] using checkArgOut_fresh_self (suf ++ Γ') (.bits n)
+  cases hd0 : (disp == 0#n) with
+  | true =>
+    have hd0' : disp = 0#n := eq_of_beq hd0
+    dsimp only [applyARStep]; simp only [hd0, ↓reduceIte]
+    refine let_addSub_wp Γ₀ Q X m isSub h0b h0i ?_
+    refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (h1 _) ?_
+    refine ih (.bits n :: .bits n :: Γ') _ ?_ ?heq
+      (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+      (by simp [applyARStep, hd0, hlen]) ?hvenv
+    case hvenv =>
+      dsimp only [applyARStep, insertTupEnv]; simp only [hd0, ↓reduceIte]
+      refine VEnvAR_push_suf_custom hV (suf := [.bits n]) (.cons .nil) _ ?_ ?_
+      · have ht := checkArg_idxArg_ext
+          (VExtends.cons_right (Ty.bits n) (Ty.bits n :: Γ')) (hfr0 [])
+        have hi := hfr0 [.bits n]
+        have hiv' := checkArg_idxArg_ext (VExtends.pushTypes_right [.bits n, .bits n] Γ') hiv
+        dsimp only [pushTypes, checkArgOut, List.cons_append, List.nil_append] at ht hi hiv' ⊢
+        simp only [arValWf, arProvWf, addrDefWf, Bool.and_eq_true, List.length_cons,
+          List.length_nil, Nat.zero_add, Nat.add_zero] at ht hi hiv' ⊢
+        exact ⟨hi, ⟨ht, hiv'⟩, trivial⟩
+      · have he1 : ∀ (v1 v0 : Val (.bits n)),
+            evalKArg (t := .bits n) (⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+              (.var (vs'.length + 1)) = .var v1 := by
+          intro v1 v0
+          simpa [List.length_cons] using evalKArg_fresh (⟨Ty.bits n, v0⟩ :: vs') (t := .bits n) v1
+        have he0 : ∀ (v1 v0 : Val (.bits n)),
+            evalKArg (t := .bits n) (⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+              (.var vs'.length) = .var v0 := by
+          intro v1 v0; dsimp only [evalKArg]
+          rw [List.length_cons, List.length_cons,
+            show vs'.length + 1 + 1 - 1 - vs'.length = 1 by omega]
+          simp [listGet?]
+        have heiv : ∀ (v1 v0 : Val (.bits n)),
+            evalKArg (⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs') iv = evalKArg vs' iv :=
+          fun v1 v0 => evalKArg_ext hV.2.2.1
+            (VExtendsVal.pushTup_right (ts := [.bits n, .bits n]) (v0, v1, ()) vs') hiv
+        dsimp only [List.cons_append, List.nil_append, mapARVal, mapARProv, mapAddrDef, Option.map]
+        rw [he1]
+        refine ⟨rfl, fupd_eq ρ next _, Nat.lt_succ_self next,
+          addrOptGood_of (fun _ h => by
+            injection h with h; subst h; rw [he0, heiv]; simp [AddrDefGood])⟩
+    case heq => rw [hd0']; cases isSub <;> exact (BitVec.add_zero _).symm
+  | false =>
+    cases foldD with
+    | true =>
+      dsimp only [applyARStep]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+      refine let_addSub_wp Γ₀ Q X m isSub h0b h0i ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (h2 _ _) ?_
+      refine ih (.bits n :: .bits n :: .bits n :: Γ') _ ?_ ?heq
+        (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+        (by simp [applyARStep, hd0, hlen]) ?hvenv
+      case hvenv =>
+        dsimp only [applyARStep, insertTupEnv]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+        refine VEnvAR_push_suf_custom hV (suf := [.bits n, .bits n]) (.cons (.cons .nil)) _ ?_ ?_
+        · have ht := checkArg_idxArg_ext
+            (VExtends.cons_right (Ty.bits n) (Ty.bits n :: Ty.bits n :: Γ')) (hfr0 [.bits n])
+          have hi := hfr0 [.bits n, .bits n]
+          have hiv' := checkArg_idxArg_ext
+            (VExtends.pushTypes_right [.bits n, .bits n, .bits n] Γ') hiv
+          dsimp only [pushTypes, checkArgOut, List.cons_append, List.nil_append] at ht hi hiv' ⊢
+          simp only [arValWf, arProvWf, addrDefWf, Bool.and_eq_true, List.length_cons,
+            List.length_nil, Nat.zero_add] at ht hi hiv' ⊢
+          exact ⟨hi, ⟨ht, hiv'⟩, trivial⟩
+        · have he2 : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (t := .bits n)
+                (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+                (.var (vs'.length + 2)) = .var v2 := by
+            intro v2 v1 v0
+            simpa [List.length_cons] using
+              evalKArg_fresh (⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs') (t := .bits n) v2
+          have he1 : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (t := .bits n)
+                (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+                (.var (vs'.length + 1)) = .var v1 := by
+            intro v2 v1 v0; dsimp only [evalKArg]
+            rw [List.length_cons, List.length_cons, List.length_cons,
+              show vs'.length + 1 + 1 + 1 - 1 - (vs'.length + 1) = 1 by omega]
+            simp [listGet?]
+          have heiv : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs') iv =
+                evalKArg vs' iv :=
+            fun v2 v1 v0 => evalKArg_ext hV.2.2.1
+              (VExtendsVal.pushTup_right (ts := [.bits n, .bits n, .bits n])
+                (v0, v1, v2, ()) vs') hiv
+          dsimp only [List.cons_append, List.nil_append, mapARVal, mapARProv, mapAddrDef,
+            Option.map]
+          rw [he2]
+          refine ⟨rfl, fupd_eq ρ next _, Nat.lt_succ_self next,
+            addrOptGood_of (fun _ h => by
+              injection h with h; subst h; rw [he1, heiv]; simp [AddrDefGood])⟩
+      case heq => cases isSub <;> exact add_disp_comm _ disp _
+    | false =>
+      dsimp only [applyARStep]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+      refine let_addSub_wp Γ₀ Q X m isSub h0b h0i ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (h1 _) ?_
+      refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+      refine ih (.bits n :: .bits n :: .bits n :: Γ') _ ?_ ?heq
+        (by simp [applyARStep, hd0]) (by simp [applyARStep, hd0])
+        (by simp [applyARStep, hd0, hlen]) ?hvenv
+      case hvenv =>
+        dsimp only [applyARStep, insertTupEnv]; simp only [hd0, Bool.false_eq_true, ↓reduceIte]
+        refine VEnvAR_push_suf_custom hV (suf := [.bits n, .bits n]) (.cons (.cons .nil)) _ ?_ ?_
+        · have ht := checkArg_idxArg_ext
+            (VExtends.pushTypes_right [Ty.bits n, Ty.bits n] (Ty.bits n :: Γ')) (hfr0 [])
+          have hi := hfr0 [.bits n, .bits n]
+          have hiv' := checkArg_idxArg_ext
+            (VExtends.pushTypes_right [.bits n, .bits n, .bits n] Γ') hiv
+          dsimp only [pushTypes, checkArgOut, List.cons_append, List.nil_append] at ht hi hiv' ⊢
+          simp only [arValWf, arProvWf, addrDefWf, Bool.and_eq_true, List.length_cons,
+            List.length_nil, Nat.zero_add, Nat.add_zero] at ht hi hiv' ⊢
+          exact ⟨hi, ⟨ht, hiv'⟩, trivial⟩
+        · have he2 : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (t := .bits n)
+                (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+                (.var (vs'.length + 2)) = .var v2 := by
+            intro v2 v1 v0
+            simpa [List.length_cons] using
+              evalKArg_fresh (⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs') (t := .bits n) v2
+          have he0 : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (t := .bits n)
+                (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs')
+                (.var vs'.length) = .var v0 := by
+            intro v2 v1 v0; dsimp only [evalKArg]
+            rw [List.length_cons, List.length_cons, List.length_cons,
+              show vs'.length + 1 + 1 + 1 - 1 - vs'.length = 2 by omega]
+            simp [listGet?]
+          have heiv : ∀ (v2 v1 v0 : Val (.bits n)),
+              evalKArg (⟨Ty.bits n, v2⟩ :: ⟨Ty.bits n, v1⟩ :: ⟨Ty.bits n, v0⟩ :: vs') iv =
+                evalKArg vs' iv :=
+            fun v2 v1 v0 => evalKArg_ext hV.2.2.1
+              (VExtendsVal.pushTup_right (ts := [.bits n, .bits n, .bits n])
+                (v0, v1, v2, ()) vs') hiv
+          dsimp only [List.cons_append, List.nil_append, mapARVal, mapARProv, mapAddrDef,
+            Option.map]
+          rw [he2]
+          refine ⟨rfl, fupd_eq ρ next _, Nat.lt_succ_self next,
+            addrOptGood_of (fun _ h => by
+              injection h with h; subst h; rw [he0, heiv]; rfl)⟩
+      case heq => cases isSub <;> rfl
+
+private theorem applyARStep_sameDisp_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (m : Mem 64) {Γ Γ' : List Ty} {inVD next : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)} {ρ : FEnv}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {n : Nat} {st : ARStep K [.bits n]}
+    (hAdd : ∀ (base scaled : Arg K (.bits n)) (outD : Nat) (disp : BitVec n),
+      st = .addrAddDisp n base scaled outD disp →
+      checkArgOut Γ' Γ'.length base = true ∧ checkArgOut Γ' Γ'.length scaled = true)
+    (hShl : ∀ (base idx : Arg K (.bits n)) (outD sh : Nat) (hsh : sh < n) (disp : BitVec n),
+      st = .addrShlDisp n base idx outD sh hsh disp →
+      checkArgOut Γ' Γ'.length base = true ∧ checkArgOut Γ' Γ'.length idx = true)
+    (hst : match st with | .addrAddDisp _ _ _ _ _ | .addrShlDisp _ _ _ _ _ _ _ => True | _ => False)
+    (foldD : Bool) {k : TFlat rs} {ls' : List ((ts : List Ty) × Cont ts)} (aVal bVal : BitVec n)
+    (hsound : match st with
+      | .addrAddDisp _ base scaled _ disp =>
+        ((evalKArg vs' base).val + (evalKArg vs' scaled).val) + disp = aVal + bVal
+      | .addrShlDisp _ base idx _ sh _ disp =>
+        ((evalKArg vs' base).val + ((evalKArg vs' idx).val <<< sh)) + disp = aVal + bVal
+      | _ => False)
+    (ih : ∀ (Γ'' : List Ty) (vs'' : List ((t : Ty) × Val t)),
+        let r := applyARStep (rs := rs) next foldD st inVD inVE vs'.length
+        r.next = next + 1 → r.inDepth = inVD + 1 → r.outDepth = Γ''.length →
+        VEnvAR (fupd (t := .bits n) ρ next (aVal + bVal)) (next + 1) (.bits n :: Γ) Γ'' (inVD + 1)
+          Γ''.length r.inEnv (⟨.bits n, aVal + bVal⟩ :: vs) vs'' →
+        wp Γ₀ Q X (denote Val Cont k vs'' ls') m) :
+    wp Γ₀ Q X (denote Val Cont
+      ((applyARStep next foldD st inVD inVE vs'.length).mk k) vs' ls') m := by
+  have hlen := (ctxTypes_len_eq hV.2.2.1).symm
+  cases st with
+  | addrAddDisp _ base scaled outD disp =>
+    have ⟨hb, hs⟩ := hAdd base scaled outD disp rfl
+    have h0b := denoteArg_idxArg_evalKArg hV.2.2.1 hb
+    have h0s := denoteArg_idxArg_evalKArg hV.2.2.1 hs
+    dsimp only [applyARStep]
+    refine let_add_wp Γ₀ Q X m h0b h0s ?_
+    refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+    simp only [Arg.val_var, Arg.val_imm]; rw [hsound]
+    refine ih (.bits n :: .bits n :: Γ') _ rfl rfl (by simp [applyARStep, hlen]) ?_
+    simpa [applyARStep, insertTupEnv, List.length_cons, Nat.add_assoc, List.cons_append] using
+      VEnvAR_push_suf_fresh hV (suf := [.bits n]) (.cons .nil) outD
+  | addrShlDisp _ base idx outD sh hsh disp =>
+    have ⟨hb, hi⟩ := hShl base idx outD sh hsh disp rfl
+    have h0i := denoteArg_idxArg_evalKArg hV.2.2.1 hi
+    have h1b : ∀ (v0 : BitVec n),
+        denoteArg (⟨.bits n, v0⟩ :: vs') (idxArg (vs'.length + 1) base) =
+          some (evalKArg vs' base) := fun v0 =>
+      denoteArg_idxArg_suf (suf := [.bits n]) (vs_suf := [⟨.bits n, v0⟩]) hV.2.2.1 (.cons .nil) hb
+    dsimp only [applyARStep]
+    refine let_shl_wp Γ₀ Q X m hsh h0i ?_
+    refine let_add_wp Γ₀ Q X m (h1b _) (denoteArg_var0 _ _) ?_
+    refine let_add_wp Γ₀ Q X m (denoteArg_var0 _ _) (denoteArg_imm _ _) ?_
+    simp only [Arg.val_var, Arg.val_imm]; rw [hsound]
+    refine ih (.bits n :: .bits n :: .bits n :: Γ') _ rfl rfl
+      (by simp [applyARStep, hlen]) ?_
+    simpa [applyARStep, insertTupEnv, List.length_cons, Nat.add_assoc, List.cons_append] using
+      VEnvAR_push_suf_fresh hV (suf := [.bits n, .bits n]) (.cons (.cons .nil)) outD
+  | elim _ | emit1 _ _ | addrShl _ _ _ _ _ _ _ _ _
+  | addrPlain _ _ _ _ _ _ _ _ => exact False.elim hst
+
+private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (m : Mem 64) {Γ Γ' : List Ty} {inVD next curD : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)} {ρ : FEnv}
+    (hV : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs')
+    {sig ts : List Ty} (code : OpCode sig ts) {args : Tup (Arg K) sig}
+    {argsVal : Tup (Arg Val) sig}
+    (hchk : checkArgs Γ args = true) (hda : denoteArgs vs args = some argsVal)
+    (plan : LoopTree) (sameDepth : Bool)
+    {k : TFlat rs} {ls ls' : List ((ts : List Ty) × Cont ts)}
+    (ih : ∀ {ρ' next' Γ'' inVD'' inVE'' vs''} (xs : Tup Val ts),
+      VEnvAR ρ' next' (pushTypes ts Γ) Γ'' inVD'' Γ''.length inVE'' (pushTup xs vs) vs'' →
+      wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m →
+      wp Γ₀ Q X (denote Val Cont
+        (addrRangeSweepFlat curD next' plan.step1 k inVD'' inVE'' Γ''.length sameDepth) vs'' ls') m)
+    (hw : OpCode.wp code (vals argsVal) fun xs =>
+      wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) :
+    let res := applyARStep (rs := rs) next plan.foldDisp
+      ((⟨code, resolveEnvArgs inVD inVE args⟩ : Op (ARVal K) ts).arStep curD next sameDepth)
+      inVD inVE vs'.length
+    wp Γ₀ Q X (denote Val Cont
+      (res.mk (addrRangeSweepFlat curD res.next plan.step1 k res.inDepth res.inEnv res.outDepth
+        sameDepth)) vs' ls') m := by
+  dsimp only
+  have harArgs := argsARWf_resolveEnvArgs hV.1 hchk
+  have hrel := resolveEnvArgs_rel hV hchk hda
+  have hlen := (ctxTypes_len_eq hV.2.2.1).symm
+  let outD := if code.isLicmPure then tupMaxDepth (resolveEnvArgs inVD inVE args) else curD
+  have hkeep :
+      wp Γ₀ Q X (denote Val Cont
+        ((applyARStep next plan.foldDisp
+          (.emit1 ⟨code, tupArOut (resolveEnvArgs inVD inVE args)⟩
+            (wrapKept outD next code (resolveEnvArgs inVD inVE args)))
+          inVD inVE vs'.length).mk
+          (addrRangeSweepFlat curD (next + ts.length) plan.step1 k
+            (inVD + ts.length)
+            (insertTupEnv inVD inVE
+              (wrapKept outD next code (resolveEnvArgs inVD inVE args)
+                (Tup.levels ts vs'.length)))
+            (vs'.length + ts.length) sameDepth)) vs' ls') m := by
+    dsimp only [applyARStep, denote]
+    rw [denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (checkArgs_tupArOut harArgs)]
+    rw [evalKArgs_tupArOut]
+    dsimp only [wp, Op.wp]
+    rw [hrel.arOut_vals hV.2.2.2]
+    have hg := wrapKept_good (outD := outD) hV.2.2.2 hrel hw
+    refine OpCode.wp_mono code (vals argsVal) (fun xs ⟨hk2, hG'⟩ => ?_) hg
+    have hpt : Γ'.length + ts.length = (pushTypes ts Γ').length := by
+      rw [PassFlatKit.pushTypes_length, Nat.add_comm]
+    have hOutEq : vs'.length + ts.length = (pushTypes ts Γ').length := by rw [hlen, hpt]
+    have hV' := VEnvAR_push_wrapKept outD hV code harArgs xs hG'
+    rw [hOutEq]
+    exact ih xs (hpt ▸ hV') hk2
   cases code with
   | add t =>
     cases t with
     | bits n =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      dsimp only
-      let outD := if (OpCode.add (.bits n)).isLicmPure then
-          tupMaxDepth (ts := [.bits n, .bits n]) (a₂, b₂, ()) else curD
-      have hsd : ARStepRel G'
-          (match (if n == 64 && sameDepth then
-              match tryAddrSameDispOne a₁ b₁ with
-              | some st => some st
-              | none => tryAddrSameDispOne b₁ a₁
-            else none) with
-          | some st => st
-          | none => .emit1 ⟨.add (.bits n), tupArOut (ts := [.bits n, .bits n]) (a₁, b₁, ())⟩
-              (wrapKept outD b (.add (.bits n)) (a₁, b₁, ())))
-          (match (if n == 64 && sameDepth then
-              match tryAddrSameDispOne a₂ b₂ with
-              | some st => some st
-              | none => tryAddrSameDispOne b₂ a₂
-            else none) with
-          | some st => st
-          | none => .emit1 ⟨.add (.bits n), tupArOut (ts := [.bits n, .bits n]) (a₂, b₂, ())⟩
-              (wrapKept outD b (.add (.bits n)) (a₂, b₂, ()))) := by
-        cases (n == 64 && sameDepth) with
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          exact hkeep _
-        | true =>
-          simp only [↓reduceIte]
-          have hr1 := tryAddrSameDispOne_rel hG ha hb
-          cases h1 : tryAddrSameDispOne a₁ b₁ <;> cases h2 : tryAddrSameDispOne a₂ b₂ <;>
-            rw [h1, h2] at hr1
-          · have hr2 := tryAddrSameDispOne_rel hG hb ha
-            cases h3 : tryAddrSameDispOne b₁ a₁ <;> cases h4 : tryAddrSameDispOne b₂ a₂ <;>
-              rw [h3, h4] at hr2
-            · exact hkeep _
-            · exact False.elim hr2
-            · exact False.elim hr2
-            · exact hr2
-          · exact False.elim hr1
-          · exact False.elim hr1
-          · exact hr1
-      cases (n == 64 && decide (0 < curD)) with
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        exact hsd
+      rcases args with ⟨a, b, ⟨⟩⟩; rcases argsVal with ⟨av, bv, ⟨⟩⟩
+      rcases hrel with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp harArgs).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp harArgs).2).1
+      dsimp only [Op.arStep, resolveEnvArgs]
+      have handleReassoc : ∀ {a₁ b₁ a₁' b₁'} {st : ARStep K [.bits n]},
+          argARWf Γ' Γ'.length a₁ = true → argARWf Γ' Γ'.length b₁ = true →
+          ArgRel (toARCtx vs vs' inVE) (.bits n) (mapARArg vs' a₁) a₁' →
+          ArgRel (toARCtx vs vs' inVE) (.bits n) (mapARArg vs' b₁) b₁' →
+          tryAddrReassocOne a₁ b₁ = some st →
+          a₁'.val + b₁'.val = av.val + bv.val →
+          let r := applyARStep (rs := rs) next plan.foldDisp st inVD inVE vs'.length
+          wp Γ₀ Q X (denote Val Cont
+            (r.mk (addrRangeSweepFlat curD r.next plan.step1 k r.inDepth r.inEnv r.outDepth
+              sameDepth)) vs' ls') m := by
+        intro a₁ b₁ a₁' b₁' st ha₁ hb₁ hra hrb hst hcomm
+        have hst_wf := tryAddrReassocOne_wf ha₁ hb₁ hst
+        have hst_m := tryAddrReassocOne_mapARArg vs' hst
+        cases st with
+        | addrShl _ isSub base inv iv ivD sh hsh disp =>
+          have hs := tryAddrReassocOne_sound hV.2.2.2 hra hrb hst_m
+          simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+          rw [← hcomm, ← hs.2] at hw
+          exact applyARStep_addrShl_wp Γ₀ Q X m hV isSub hsh disp plan.foldDisp
+            hst_wf.1 hst_wf.2.1 hst_wf.2.2 fun _ _ vRes hv hN hI hO hV' => by
+              rw [hN, hI, hO]; exact ih (vRes, ()) hV' (hv ▸ hw)
+        | addrPlain _ isSub base inv iv invD ivD disp =>
+          have hs := tryAddrReassocOne_sound hV.2.2.2 hra hrb hst_m
+          simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+          rw [← hcomm, ← hs.2] at hw
+          exact applyARStep_addrPlain_wp Γ₀ Q X m hV isSub disp plan.foldDisp
+            hst_wf.1 hst_wf.2.1 hst_wf.2.2 fun _ _ vRes hv hN hI hO hV' => by
+              rw [hN, hI, hO]; exact ih (vRes, ()) hV' (hv ▸ hw)
+        | _ => exact False.elim hst_wf
+      have handleSame : ∀ {a₁ b₁ a₁' b₁'} {st : ARStep K [.bits n]},
+          argARWf Γ' Γ'.length a₁ = true → argARWf Γ' Γ'.length b₁ = true →
+          ArgRel (toARCtx vs vs' inVE) (.bits n) (mapARArg vs' a₁) a₁' →
+          ArgRel (toARCtx vs vs' inVE) (.bits n) (mapARArg vs' b₁) b₁' →
+          tryAddrSameDispOne a₁ b₁ = some st →
+          a₁'.val + b₁'.val = av.val + bv.val →
+          let r := applyARStep (rs := rs) next plan.foldDisp st inVD inVE vs'.length
+          wp Γ₀ Q X (denote Val Cont
+            (r.mk (addrRangeSweepFlat curD r.next plan.step1 k r.inDepth r.inEnv r.outDepth
+              sameDepth)) vs' ls') m := by
+        intro a₁ b₁ a₁' b₁' st ha₁ hb₁ hra hrb hst hcomm
+        have hst_wf := tryAddrSameDispOne_wf ha₁ hb₁ hst
+        have hst_m := tryAddrSameDispOne_mapARArg vs' hst
+        simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw
+        cases st with
+        | addrAddDisp _ base scaled outD disp =>
+          have hs := tryAddrSameDispOne_sound hV.2.2.2 hra hrb hst_m
+          exact applyARStep_sameDisp_wp Γ₀ Q X m hV
+            (fun _ _ _ _ he => by cases he; exact hst_wf)
+            (fun _ _ _ _ _ _ he => by cases he)
+            trivial plan.foldDisp a₁'.val b₁'.val hs fun _ _ hN hI hO hV' => by
+              rw [hN, hI, hO]; exact ih (a₁'.val + b₁'.val, ()) hV' (hcomm ▸ hw)
+        | addrShlDisp _ base idx outD sh hsh disp =>
+          have hs := tryAddrSameDispOne_sound hV.2.2.2 hra hrb hst_m
+          exact applyARStep_sameDisp_wp Γ₀ Q X m hV
+            (fun _ _ _ _ he => by cases he)
+            (fun _ _ _ _ _ _ he => by cases he; exact hst_wf)
+            trivial plan.foldDisp a₁'.val b₁'.val hs fun _ _ hN hI hO hV' => by
+              rw [hN, hI, hO]; exact ih (a₁'.val + b₁'.val, ()) hV' (hcomm ▸ hw)
+        | _ => exact False.elim hst_wf
+      cases hcond1 : (n == 64 && decide (0 < curD)) with
       | true =>
         simp only [↓reduceIte]
-        have hr1 := tryAddrReassocOne_rel hG ha hb
-        cases h1 : tryAddrReassocOne a₁ b₁ <;> cases h2 : tryAddrReassocOne a₂ b₂ <;>
-          rw [h1, h2] at hr1
-        · have hr2 := tryAddrReassocOne_rel hG hb ha
-          cases h3 : tryAddrReassocOne b₁ a₁ <;> cases h4 : tryAddrReassocOne b₂ a₂ <;>
-            rw [h3, h4] at hr2
-          · exact hsd
-          · exact False.elim hr2
-          · exact False.elim hr2
-          · exact hr2
-        · exact False.elim hr1
-        · exact False.elim hr1
-        · exact hr1
-    | bool | float _ | pair _ _ => exact hkeep _
+        cases h1 : tryAddrReassocOne _ _ with
+        | some _ => exact handleReassoc ha1 hb1 ha hb h1 rfl
+        | none =>
+          cases h2 : tryAddrReassocOne _ _ with
+          | some _ => exact handleReassoc hb1 ha1 hb ha h2 (BitVec.add_comm bv.val av.val)
+          | none =>
+            cases hcond2 : (n == 64 && sameDepth) with
+            | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hkeep
+            | true =>
+              simp only [↓reduceIte]
+              cases h3 : tryAddrSameDispOne _ _ with
+              | some _ => exact handleSame ha1 hb1 ha hb h3 rfl
+              | none =>
+                cases h4 : tryAddrSameDispOne _ _ with
+                | some _ => exact handleSame hb1 ha1 hb ha h4 (BitVec.add_comm bv.val av.val)
+                | none => exact hkeep
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases hcond2 : (n == 64 && sameDepth) with
+        | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hkeep
+        | true =>
+          simp only [↓reduceIte]
+          cases h3 : tryAddrSameDispOne _ _ with
+          | some _ => exact handleSame ha1 hb1 ha hb h3 rfl
+          | none =>
+            cases h4 : tryAddrSameDispOne _ _ with
+            | some _ => exact handleSame hb1 ha1 hb ha h4 (BitVec.add_comm bv.val av.val)
+            | none => exact hkeep
+    | bool | float _ | pair _ _ => exact hkeep
   | and t =>
     cases t with
     | bool =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      dsimp only
-      rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-      split
-      · exact .elim (.cons (ARValRel.ofImm (t := .bool) false) .nil)
-      · split
-        · exact .elim (.cons (hb.toARVal_rel hG) .nil)
-        · split
-          · exact .elim (.cons (ha.toARVal_rel hG) .nil)
-          · let outD := if (OpCode.and .bool).isLicmPure then
-              tupMaxDepth (ts := [.bool, .bool]) (a₂, b₂, ()) else curD
-            have hr := tryRangeStep_rel hG false outD b ha hb
-            cases h1 : tryRangeStep false outD b a₁ b₁ <;>
-              cases h2 : tryRangeStep false outD b a₂ b₂ <;> rw [h1, h2] at hr
-            · exact .emit1 (.mk _ (.cons (ha.arOut hG) (.cons (hb.arOut hG) .nil)))
-                (fun xs₁ xs₂ => TRel.freshARVals_rel outD xs₁ xs₂ b)
-            · exact False.elim hr
-            · exact False.elim hr
-            · exact hr
-    | bits _ | float _ | pair _ _ => exact hkeep _
+      rcases args with ⟨a, b, ⟨⟩⟩; rcases argsVal with ⟨av, bv, ⟨⟩⟩
+      rcases hrel with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp harArgs).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp harArgs).2).1
+      simp only [OpCode.wp, vals, lift2] at hw
+      dsimp only [Op.arStep, resolveEnvArgs]
+      cases hfalse : ((resolveEnvArg inVD inVE a).arOut.imm? == some false ||
+          (resolveEnvArg inVD inVE b).arOut.imm? == some false) with
+      | true =>
+        simp only [↓reduceIte, applyARStep]
+        have hval : (av.val && bv.val) = false := by
+          simp only [Bool.or_eq_true, beq_iff_eq] at hfalse
+          rcases hfalse with h1 | h2
+          · rw [arOut_imm?_eq_val hV.2.2.2 ha (step_evalKArg_imm_eq h1)]; rfl
+          · rw [arOut_imm?_eq_val hV.2.2.2 hb (step_evalKArg_imm_eq h2)]; exact Bool.and_false _
+        simpa [hlen, insertTupEnv] using ih (false, ())
+          (VEnvAR_cons hV (ARVal.ofImm false) (arValWf_ofImm _ _ _ _) false
+            (by dsimp only [mapARVal, ARVal.ofImm]; exact ARValGood.ofImm (t := .bool) false))
+          (hval ▸ hw)
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases ha1' : ((resolveEnvArg inVD inVE a).arOut.imm? == some true) with
+        | true =>
+          simp only [↓reduceIte, applyARStep]
+          have ha_v : av.val = true := arOut_imm?_eq_val hV.2.2.2 ha
+            (step_evalKArg_imm_eq (eq_of_beq ha1'))
+          rw [ha_v, Bool.true_and] at hw
+          have heq_tov : mapARVal vs' (resolveEnvArg inVD inVE b).toARVal =
+              (mapARArg vs' (resolveEnvArg inVD inVE b)).toARVal := by
+            cases resolveEnvArg inVD inVE b <;> rfl
+          simpa [hlen, insertTupEnv] using ih (bv.val, ())
+            (VEnvAR_cons hV _ (arValWf_toARVal hb1) bv.val
+              (by rw [heq_tov]; exact hb.toARVal_good hV.2.2.2)) hw
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          cases hb1' : ((resolveEnvArg inVD inVE b).arOut.imm? == some true) with
+          | true =>
+            simp only [↓reduceIte, applyARStep]
+            have hb_v : bv.val = true := arOut_imm?_eq_val hV.2.2.2 hb
+              (step_evalKArg_imm_eq (eq_of_beq hb1'))
+            rw [hb_v, Bool.and_true] at hw
+            have heq_tov : mapARVal vs' (resolveEnvArg inVD inVE a).toARVal =
+                (mapARArg vs' (resolveEnvArg inVD inVE a)).toARVal := by
+              cases resolveEnvArg inVD inVE a <;> rfl
+            simpa [hlen, insertTupEnv] using ih (av.val, ())
+              (VEnvAR_cons hV _ (arValWf_toARVal ha1) av.val
+                (by rw [heq_tov]; exact ha.toARVal_good hV.2.2.2)) hw
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hr : tryRangeStep false _ next _ _ with
+            | none =>
+              have hchk_ab := checkArgs_tupArOut harArgs
+              dsimp only [resolveEnvArgs, tupArOut, tupMapArg] at hchk_ab
+              dsimp only [applyARStep, denote, op2]
+              rw [denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ hchk_ab]
+              change Op.wp ⟨.and .bool, evalKArgs vs'
+                  (tupArOut (resolveEnvArgs inVD inVE (a, b, ())))⟩ _
+              rw [evalKArgs_tupArOut]
+              dsimp only [Op.wp, resolveEnvArgs, mapARArgs]
+              rw [(TRel.cons ha (.cons hb .nil)).arOut_vals hV.2.2.2]
+              simp only [OpCode.wp, vals, lift2]
+              have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (av.val && bv.val, ()) hV
+              dsimp only [pushTypes, List.length_cons, List.length_nil] at hfr ⊢
+              rw [hlen]
+              exact ih (av.val && bv.val, ()) hfr hw
+            | some st =>
+              have hwf_st := tryRangeStep_wf false ha1 hb1 hr
+              have hmap := tryRangeStep_mapARArg vs' false _ next hr
+              cases st with
+              | elim res =>
+                have hs := tryRangeStep_sound hV.2.2.2 false ha hb hmap
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                obtain ⟨⟨rv, ⟨⟩⟩, hpk, hG'⟩ := hs
+                rcases res with ⟨r1, ⟨⟩⟩
+                dsimp only [applyARStep]
+                simpa [hlen, insertTupEnv] using
+                  ih (rv, ()) (VEnvAR_cons hV r1 hwf_st rv (hG' _ (.head _))) hpk
+              | emit1 op' wrap =>
+                obtain ⟨w, cmpOp, lhs, hi, hop', hmap'⟩ := hmap
+                subst hop'
+                have hs := tryRangeStep_sound hV.2.2.2 false ha hb hmap'
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                dsimp only [applyARStep, denote]
+                rw [denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ hwf_st.1]
+                dsimp only [wp, Op.wp, vals, Tup.levels, List.length_cons, List.length_nil]
+                exact OpCode.wp_mono _ _ (fun ⟨rv, ⟨⟩⟩ ⟨hpk, _⟩ => by
+                  have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (rv, ()) hV
+                  dsimp only [pushTypes, List.length_cons, List.length_nil, Tup.levels,
+                    freshARVals, tupFreshWith] at hfr
+                  rw [hlen, hwf_st.2]
+                  exact ih (rv, ()) hfr hpk) hs
+              | rangeSubCmp w cmpOp lhs lo width outD =>
+                have hs := tryRangeStep_sound hV.2.2.2 false ha hb hmap
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                have h0x := denoteArg_idxArg_evalKArg hV.2.2.1 hwf_st
+                dsimp only [applyARStep, denote, denoteArgs, op2, insertTupEnv]
+                rw [h0x]
+                dsimp only [denote, denoteArgs, denoteArg, pushTup, lookupV, listGet?, wp, Op.wp,
+                  OpCode.wp, op2, vals, lift2, liftCmp, Ty.hasFloat]
+                simp only [PassFlatKit.castTy_self, Arg.val_imm, Bool.false_eq_true,
+                  ↓reduceIte]
+                have hV2 := VEnvAR_push_suf_fresh (u := .bool)
+                  (v := cmpOp.evalBits ((evalKArg vs' lhs).val - lo) width)
+                  (rest_vs := [⟨.bits w, (evalKArg vs' lhs).val - lo⟩])
+                  hV (suf := [.bits w]) (.cons .nil) outD
+                dsimp only [List.cons_append, List.nil_append, List.length_cons,
+                  List.length_nil] at hV2
+                rw [show vs'.length + 1 = Γ'.length + 1 by omega,
+                  show vs'.length + 2 = (.bool :: .bits w :: Γ').length by simp [hlen]] at *
+                exact ih (_, ()) hV2 hs
+              | _ => exact False.elim hwf_st
+    | bits _ | float _ | pair _ _ => exact hkeep
   | or t =>
     cases t with
     | bool =>
-      rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      dsimp only
-      rw [argRel_imm?_eq (ha.arOut hG), argRel_imm?_eq (hb.arOut hG)]
-      split
-      · exact .elim (.cons (ARValRel.ofImm (t := .bool) true) .nil)
-      · split
-        · exact .elim (.cons (hb.toARVal_rel hG) .nil)
-        · split
-          · exact .elim (.cons (ha.toARVal_rel hG) .nil)
-          · let outD := if (OpCode.or .bool).isLicmPure then
-              tupMaxDepth (ts := [.bool, .bool]) (a₂, b₂, ()) else curD
-            have hr := tryRangeStep_rel hG true outD b ha hb
-            cases h1 : tryRangeStep true outD b a₁ b₁ <;>
-              cases h2 : tryRangeStep true outD b a₂ b₂ <;> rw [h1, h2] at hr
-            · exact .emit1 (.mk _ (.cons (ha.arOut hG) (.cons (hb.arOut hG) .nil)))
-                (fun xs₁ xs₂ => TRel.freshARVals_rel outD xs₁ xs₂ b)
-            · exact False.elim hr
-            · exact False.elim hr
-            · exact hr
-    | bits _ | float _ | pair _ _ => exact hkeep _
-  | _ =>
-    all_goals exact hkeep _
+      rcases args with ⟨a, b, ⟨⟩⟩; rcases argsVal with ⟨av, bv, ⟨⟩⟩
+      rcases hrel with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      have ha1 := ((Bool.and_eq_true _ _).mp harArgs).1
+      have hb1 := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp harArgs).2).1
+      simp only [OpCode.wp, vals, lift2] at hw
+      dsimp only [Op.arStep, resolveEnvArgs]
+      cases htrue : ((resolveEnvArg inVD inVE a).arOut.imm? == some true ||
+          (resolveEnvArg inVD inVE b).arOut.imm? == some true) with
+      | true =>
+        simp only [↓reduceIte, applyARStep]
+        have hval : (av.val || bv.val) = true := by
+          simp only [Bool.or_eq_true, beq_iff_eq] at htrue
+          rcases htrue with h1 | h2
+          · rw [arOut_imm?_eq_val hV.2.2.2 ha (step_evalKArg_imm_eq h1)]; rfl
+          · rw [arOut_imm?_eq_val hV.2.2.2 hb (step_evalKArg_imm_eq h2)]; exact Bool.or_true _
+        simpa [hlen, insertTupEnv] using ih (true, ())
+          (VEnvAR_cons hV (ARVal.ofImm true) (arValWf_ofImm _ _ _ _) true
+            (by dsimp only [mapARVal, ARVal.ofImm]; exact ARValGood.ofImm (t := .bool) true))
+          (hval ▸ hw)
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases ha1' : ((resolveEnvArg inVD inVE a).arOut.imm? == some false) with
+        | true =>
+          simp only [↓reduceIte, applyARStep]
+          have ha_v : av.val = false := arOut_imm?_eq_val hV.2.2.2 ha
+            (step_evalKArg_imm_eq (eq_of_beq ha1'))
+          rw [ha_v, Bool.false_or] at hw
+          have heq_tov : mapARVal vs' (resolveEnvArg inVD inVE b).toARVal =
+              (mapARArg vs' (resolveEnvArg inVD inVE b)).toARVal := by
+            cases resolveEnvArg inVD inVE b <;> rfl
+          simpa [hlen, insertTupEnv] using ih (bv.val, ())
+            (VEnvAR_cons hV _ (arValWf_toARVal hb1) bv.val
+              (by rw [heq_tov]; exact hb.toARVal_good hV.2.2.2)) hw
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          cases hb1' : ((resolveEnvArg inVD inVE b).arOut.imm? == some false) with
+          | true =>
+            simp only [↓reduceIte, applyARStep]
+            have hb_v : bv.val = false := arOut_imm?_eq_val hV.2.2.2 hb
+              (step_evalKArg_imm_eq (eq_of_beq hb1'))
+            rw [hb_v, Bool.or_false] at hw
+            have heq_tov : mapARVal vs' (resolveEnvArg inVD inVE a).toARVal =
+                (mapARArg vs' (resolveEnvArg inVD inVE a)).toARVal := by
+              cases resolveEnvArg inVD inVE a <;> rfl
+            simpa [hlen, insertTupEnv] using ih (av.val, ())
+              (VEnvAR_cons hV _ (arValWf_toARVal ha1) av.val
+                (by rw [heq_tov]; exact ha.toARVal_good hV.2.2.2)) hw
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hr : tryRangeStep true _ next _ _ with
+            | none =>
+              have hchk_ab := checkArgs_tupArOut harArgs
+              dsimp only [resolveEnvArgs, tupArOut, tupMapArg] at hchk_ab
+              dsimp only [applyARStep, denote, op2]
+              rw [denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ hchk_ab]
+              change Op.wp ⟨.or .bool, evalKArgs vs'
+                  (tupArOut (resolveEnvArgs inVD inVE (a, b, ())))⟩ _
+              rw [evalKArgs_tupArOut]
+              dsimp only [Op.wp, resolveEnvArgs, mapARArgs]
+              rw [(TRel.cons ha (.cons hb .nil)).arOut_vals hV.2.2.2]
+              simp only [OpCode.wp, vals, lift2]
+              have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (av.val || bv.val, ()) hV
+              dsimp only [pushTypes, List.length_cons, List.length_nil] at hfr ⊢
+              rw [hlen]
+              exact ih (av.val || bv.val, ()) hfr hw
+            | some st =>
+              have hwf_st := tryRangeStep_wf true ha1 hb1 hr
+              have hmap := tryRangeStep_mapARArg vs' true _ next hr
+              cases st with
+              | elim res =>
+                have hs := tryRangeStep_sound hV.2.2.2 true ha hb hmap
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                obtain ⟨⟨rv, ⟨⟩⟩, hpk, hG'⟩ := hs
+                rcases res with ⟨r1, ⟨⟩⟩
+                dsimp only [applyARStep]
+                simpa [hlen, insertTupEnv] using
+                  ih (rv, ()) (VEnvAR_cons hV r1 hwf_st rv (hG' _ (.head _))) hpk
+              | emit1 op' wrap =>
+                obtain ⟨w, cmpOp, lhs, hi, hop', hmap'⟩ := hmap
+                subst hop'
+                have hs := tryRangeStep_sound hV.2.2.2 true ha hb hmap'
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                dsimp only [applyARStep, denote]
+                rw [denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ hwf_st.1]
+                dsimp only [wp, Op.wp, vals, Tup.levels, List.length_cons, List.length_nil]
+                exact OpCode.wp_mono _ _ (fun ⟨rv, ⟨⟩⟩ ⟨hpk, _⟩ => by
+                  have hfr := VEnvAR_pushTup_fresh outD (ts := [.bool]) (rv, ()) hV
+                  dsimp only [pushTypes, List.length_cons, List.length_nil, Tup.levels,
+                    freshARVals, tupFreshWith] at hfr
+                  rw [hlen, hwf_st.2]
+                  exact ih (rv, ()) hfr hpk) hs
+              | rangeSubCmp w cmpOp lhs lo width outD =>
+                have hs := tryRangeStep_sound hV.2.2.2 true ha hb hmap
+                  (P := fun xs => wp Γ₀ Q X (denote Val Cont k (pushTup xs vs) ls) m) hw
+                have h0x := denoteArg_idxArg_evalKArg hV.2.2.1 hwf_st
+                dsimp only [applyARStep, denote, denoteArgs, op2, insertTupEnv]
+                rw [h0x]
+                dsimp only [denote, denoteArgs, denoteArg, pushTup, lookupV, listGet?, wp, Op.wp,
+                  OpCode.wp, op2, vals, lift2, liftCmp, Ty.hasFloat]
+                simp only [PassFlatKit.castTy_self, Arg.val_imm, Bool.false_eq_true,
+                  ↓reduceIte]
+                have hV2 := VEnvAR_push_suf_fresh (u := .bool)
+                  (v := cmpOp.evalBits ((evalKArg vs' lhs).val - lo) width)
+                  (rest_vs := [⟨.bits w, (evalKArg vs' lhs).val - lo⟩])
+                  hV (suf := [.bits w]) (.cons .nil) outD
+                dsimp only [List.cons_append, List.nil_append, List.length_cons,
+                  List.length_nil] at hV2
+                rw [show vs'.length + 1 = Γ'.length + 1 by omega,
+                  show vs'.length + 2 = (.bool :: .bits w :: Γ').length by simp [hlen]] at *
+                exact ih (_, ()) hV2 hs
+              | _ => exact False.elim hwf_st
+    | bits _ | float _ | pair _ _ => all_goals exact hkeep
+  | _ => all_goals exact hkeep
 
+mutual
+private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    {ρ : FEnv} {Γ Γ' : List Ty} {Δ : List (List Ty)} {inVD outVD : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)}
+    {ls ls' : List ((ts : List Ty) × Cont ts)} {sameDepth : Bool} :
+    (tf : TFlat rs) → (curD next : Nat) → (plan : LoopTree) →
+    VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs' → toLblMono ls ls' →
+    tf.wfCheck Γ Δ = true → (m : Mem 64) →
+    wp Γ₀ Q X (denote Val Cont tf vs ls) m →
+    wp Γ₀ Q X (denote Val Cont
+      (addrRangeSweepFlat curD next plan tf inVD inVE outVD sameDepth) vs' ls') m
+  | .let_ op k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨hop, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hop
+    dsimp only [denote] at hw; rw [hda] at hw; dsimp only [wp, Op.wp] at hw
+    have hV0 : VEnvAR ρ next Γ Γ' inVD Γ'.length inVE vs vs' := hV.1.2.1 ▸ hV
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    rw [← hlen]
+    dsimp only [addrRangeSweepFlat]
+    exact arStepFlat_wp Γ₀ Q X m hV0 op.code hop hda plan sameDepth
+      (fun xs hV' hwk =>
+        addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1 hV' hL hk m hwk)
+      hw
+  | .load t a k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    have hc : checkArgs (ts := [.bits 64]) Γ (a, ()) = true :=
+      (Bool.and_eq_true _ _).mpr ⟨ha, rfl⟩
+    obtain ⟨av, hv_eq⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 ha
+    have ha1 := resolveEnvArg_rel hV ha hv_eq
+    have har := argsARWf_resolveEnvArgs hV.1 hc
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [denote] at hw; rw [hv_eq] at hw; dsimp only [wp] at hw
+    dsimp only [addrRangeSweepFlat, denote]
+    have ho : checkArgOut Γ' Γ'.length (resolveEnvArg inVD inVE a).arOut = true :=
+      hV.1.2.1 ▸ checkArgOut_arOut ((Bool.and_eq_true _ _).mp har).1
+    have hda_out := hlen ▸ denoteArg_idxArg_evalKArg hV.2.2.1 ho
+    rw [hda_out]; dsimp only [wp]
+    have hev : (evalKArg vs' (resolveEnvArg inVD inVE a).arOut).val = av.val := by
+      rw [show evalKArg vs' (resolveEnvArg inVD inVE a).arOut =
+        (mapARArg vs' (resolveEnvArg inVD inVE a)).arOut by
+        cases resolveEnvArg inVD inVE a <;> rfl]
+      exact ha1.arOut_val hV.2.2.2
+    rcases hw with ⟨v, hv, hwk⟩
+    refine ⟨v, hev ▸ hv, ?_⟩
+    simpa [Tup.levels, freshARVals, tupFreshWith, ARVal.fresh, pushTup, pushTypes,
+      insertTupEnv] using
+      addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
+        (VEnvAR_pushTup_fresh curD (ts := [t]) (v, ()) hV) hL hk m hwk
+  | .store (t := tv) v a k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hva, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hv, ha⟩ := (Bool.and_eq_true _ _).mp hva
+    have hc : checkArgs (ts := [tv, .bits 64]) Γ (v, a, ()) = true :=
+      (Bool.and_eq_true _ _).mpr ⟨hv, (Bool.and_eq_true _ _).mpr ⟨ha, rfl⟩⟩
+    obtain ⟨vv, hdv⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hv
+    obtain ⟨av, hda⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 ha
+    have hv1 := resolveEnvArg_rel hV hv hdv
+    have ha1 := resolveEnvArg_rel hV ha hda
+    have har := argsARWf_resolveEnvArgs hV.1 hc
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [denote] at hw; rw [hdv, hda] at hw; dsimp only [wp] at hw
+    dsimp only [addrRangeSweepFlat, denote]
+    have hov : checkArgOut Γ' Γ'.length (resolveEnvArg inVD inVE v).arOut = true :=
+      hV.1.2.1 ▸ checkArgOut_arOut ((Bool.and_eq_true _ _).mp har).1
+    have hoa : checkArgOut Γ' Γ'.length (resolveEnvArg inVD inVE a).arOut = true :=
+      hV.1.2.1 ▸ checkArgOut_arOut ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp har).2).1
+    have hdv_out := hlen ▸ denoteArg_idxArg_evalKArg hV.2.2.1 hov
+    have hda_out := hlen ▸ denoteArg_idxArg_evalKArg hV.2.2.1 hoa
+    rw [hdv_out, hda_out]; dsimp only [wp]
+    have hvev : (evalKArg vs' (resolveEnvArg inVD inVE v).arOut).val = vv.val := by
+      rw [show evalKArg vs' (resolveEnvArg inVD inVE v).arOut =
+        (mapARArg vs' (resolveEnvArg inVD inVE v)).arOut by
+        cases resolveEnvArg inVD inVE v <;> rfl]
+      exact hv1.arOut_val hV.2.2.2
+    have haev : (evalKArg vs' (resolveEnvArg inVD inVE a).arOut).val = av.val := by
+      rw [show evalKArg vs' (resolveEnvArg inVD inVE a).arOut =
+        (mapARArg vs' (resolveEnvArg inVD inVE a)).arOut by
+        cases resolveEnvArg inVD inVE a <;> rfl]
+      exact ha1.arOut_val hV.2.2.2
+    rw [hvev, haev]
+    exact ⟨hw.1, addrRangeSweepFlat_wp Γ₀ Q X k curD next plan.step1 hV hL hk _ hw.2⟩
+  | .call _ bs args k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 ha
+    have hrel := resolveEnvArgs_rel hV ha hda
+    have har := argsARWf_resolveEnvArgs hV.1 ha
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [denote] at hw; rw [hda] at hw; dsimp only [wp] at hw
+    dsimp only [addrRangeSweepFlat, denote]
+    have hda_out := hlen ▸
+      denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (hV.1.2.1 ▸ checkArgs_tupArOut har)
+    rw [hda_out, evalKArgs_tupArOut]
+    dsimp only [wp]; rw [hrel.arOut_vals hV.2.2.2]
+    rcases hw with ⟨P, E, hG', hP, hE⟩
+    exact ⟨P, E, hG', fun r m' hp =>
+      addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
+        (VEnvAR_pushTup_fresh curD r hV) hL hk m' (hP r m' hp), hE⟩
+  | .jnz c t e, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hct, he⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hc, ht⟩ := (Bool.and_eq_true _ _).mp hct
+    obtain ⟨cv, hdc⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hc
+    have hcrel := resolveEnvArg_rel hV hc hdc
+    have har := argsARWf_resolveEnvArgs hV.1 (ts := [.bool]) (args := (c, ()))
+      ((Bool.and_eq_true _ _).mpr ⟨hc, rfl⟩)
+    have ho : checkArgOut Γ' Γ'.length (resolveEnvArg inVD inVE c).arOut = true :=
+      hV.1.2.1 ▸ checkArgOut_arOut ((Bool.and_eq_true _ _).mp har).1
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    have hcv : (evalKArg vs' (resolveEnvArg inVD inVE c).arOut).val = cv.val := by
+      rw [show evalKArg vs' (resolveEnvArg inVD inVE c).arOut =
+        (mapARArg vs' (resolveEnvArg inVD inVE c)).arOut by
+        cases resolveEnvArg inVD inVE c <;> rfl]
+      exact hcrel.arOut_val hV.2.2.2
+    dsimp only [denote] at hw; rw [hdc] at hw; dsimp only [wp] at hw
+    dsimp only [addrRangeSweepFlat]
+    cases hcf : (resolveEnvArg inVD inVE c).arOut with
+    | imm bv =>
+      rw [hcf] at hcv
+      cases bv
+      · exact addrRangeSweepFlat_wp Γ₀ Q X e curD next plan.step2.2 hV hL he m (hw.2 hcv.symm)
+      · exact addrRangeSweepFlat_wp Γ₀ Q X t curD next plan.step2.1 hV hL ht m (hw.1 hcv.symm)
+    | var v =>
+      dsimp only [denote]
+      have ho' : checkArgOut Γ' Γ'.length (.var v) = true := hcf ▸ ho
+      have hda_out := hlen ▸ denoteArg_idxArg_evalKArg hV.2.2.1 ho'
+      rw [hda_out]; dsimp only [wp]
+      rw [hcf] at hcv; rw [hcv]
+      exact ⟨fun h => addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) t curD next
+          plan.step2.1 hV hL ht m (hw.1 h),
+        fun h => addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) e curD next
+          plan.step2.2 hV hL he m (hw.2 h)⟩
+  | .jump (ts := ts) j args, _, _, _, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨_, ha⟩ := (Bool.and_eq_true _ _).mp hwf
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 ha
+    have hrel := resolveEnvArgs_rel hV ha hda
+    have har := argsARWf_resolveEnvArgs hV.1 ha
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [addrRangeSweepFlat, denote] at hw ⊢
+    rw [hda] at hw
+    have hda_out := hlen ▸
+      denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (hV.1.2.1 ▸ checkArgs_tupArOut har)
+    rw [hda_out, evalKArgs_tupArOut]
+    cases hlk : lookupL ls ts j with
+    | none => rw [hlk] at hw; exact False.elim hw
+    | some J =>
+      rw [hlk] at hw
+      obtain ⟨J', hlk', hJ⟩ := hL ts j J hlk
+      rw [hlk']; dsimp only [wp] at hw ⊢
+      rw [hrel.arOut_vals hV.2.2.2]; exact hJ _ m hw
+  | .ret _, _, _, _, hV, _, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf
+    have hrel := resolveEnvArgs_rel hV hwf hda
+    have har := argsARWf_resolveEnvArgs hV.1 hwf
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [addrRangeSweepFlat, denote] at hw ⊢
+    rw [hda] at hw
+    have hda_out := hlen ▸
+      denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (hV.1.2.1 ▸ checkArgs_tupArOut har)
+    rw [hda_out, evalKArgs_tupArOut]
+    dsimp only [wp] at hw ⊢; rw [hrel.arOut_vals hV.2.2.2]; exact hw
+  | .exit _ _, _, _, _, hV, _, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf
+    have hrel := resolveEnvArgs_rel hV hwf hda
+    have har := argsARWf_resolveEnvArgs hV.1 hwf
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [addrRangeSweepFlat, denote] at hw ⊢
+    rw [hda] at hw
+    have hda_out := hlen ▸
+      denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (hV.1.2.1 ▸ checkArgs_tupArOut har)
+    rw [hda_out, evalKArgs_tupArOut]
+    dsimp only [wp] at hw ⊢; rw [hrel.arOut_vals hV.2.2.2]; exact hw
+  | .hlt, _, _, _, _, _, _, _, hw => hw
+  | .group bodies k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨hb, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    dsimp only [addrRangeSweepFlat, denote, wp] at hw ⊢
+    intro Js hclosed'
+    have hL' := toLblMono_pushTup hL Js
+    have hclosed := addrRangeSweepBFlat_closed Γ₀ Q X bodies curD next plan.stepGroup.1 hV hL' Js
+      hb hclosed'
+    exact addrRangeSweepFlat_wp Γ₀ Q X k curD next plan.stepGroup.2 hV hL' hk m (hw Js hclosed)
+termination_by tf => sizeOf tf
+
+private theorem addrRangeSweepBFlat_closed (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    {ρ : FEnv} {Γ Γ' : List Ty} {Δ : List (List Ty)} {inVD outVD : Nat}
+    {inVE : Trie ((t : Ty) × ARVal K t)} {vs vs' : List ((t : Ty) × Val t)}
+    {ls ls' : List ((ts : List Ty) × Cont ts)} {sameDepth : Bool} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) → (curD next : Nat) → (bsPlan : LoopBlocks) →
+    VEnvAR ρ next Γ Γ' inVD outVD inVE vs vs' → toLblMono ls ls' →
+    (Js : Tup Cont sig) → tb.wfCheck Γ Δ = true →
+    Closed Γ₀ Q X (denoteB Val Cont
+      (addrRangeSweepBFlat curD next bsPlan tb inVD inVE outVD sameDepth) vs' ls') Js →
+    Closed Γ₀ Q X (denoteB Val Cont tb vs ls) Js
+  | _, .nil, _, _, _, _, _, (), _, _ => trivial
+  | _, .cons (ts := ts) b bs, curD, next, bsPlan, hV, hL, (J, Js), hwf, hc' => by
+    have ⟨hb, hbs⟩ := wf_cons hwf
+    dsimp only [addrRangeSweepBFlat, denoteB, Closed] at hc' ⊢
+    refine ⟨fun xs m hb' => ?_,
+      addrRangeSweepBFlat_closed Γ₀ Q X bs curD next bsPlan.stepCons.2.2 hV hL Js hbs hc'.2⟩
+    let bd := if bsPlan.stepCons.1 then curD + 1 else curD
+    exact hc'.1 xs m (addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) b bd
+      (next + ts.length) bsPlan.stepCons.2.1 (VEnvAR_pushTup_fresh bd xs hV) hL hb m hb')
+termination_by _ tb => sizeOf tb
 end
 
-/-- Relational well-formedness preservation for `addrRangeSweep` under any untrusted `LoopTree`. -/
-theorem addrRangeSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx (ARVal V₁) (ARVal V₂)} {D : Ctx L₁ L₂}
-    {e₁ : Expr (ARVal V₁) L₁ rs} {e₂ : Expr (ARVal V₂) L₂ rs}
-    (hwf : Wf G D e₁ e₂) :
-    ∀ {G' : Ctx V₁ V₂}, ARRelG G' G → ∀ curD b plan (sameDepth : Bool := false),
-      Wf G' D (addrRangeSweep curD b plan e₁ sameDepth)
-        (addrRangeSweep curD b plan e₂ sameDepth) := by
-  induction hwf using Wf.induct with
-  | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro G' hG curD b plan sameDepth
-    cases hop with
-    | @mk sig _ code args₁ args₂ hargs =>
-      rw [addrRangeSweep_let, addrRangeSweep_let]
-      have hst := OpRel.arStep_rel hG curD b sameDepth hargs (code := code)
-      generalize hs1 :
-        ({ code := code, args := args₁ } : Op (ARVal V₁) ts).arStep curD b sameDepth = st₁ at hst
-      generalize hs2 :
-        ({ code := code, args := args₂ } : Op (ARVal V₂) ts).arStep curD b sameDepth = st₂ at hst
-      cases hst with
-      | elim hr => exact ih _ _ (hG.append_tup hr) curD b _ sameDepth
-      | emit1 hop' hw =>
-        refine .let_ hop' fun xs₁ xs₂ => ?_
-        have hG' : ARRelG (Tup.zip xs₁ xs₂ ++ G') G :=
-          hG.weaken fun _ hq => List.mem_append_right _ hq
-        exact ih _ _ (hG'.append_tup (hw xs₁ xs₂)) curD (b + ts.length) _ sameDepth
-      | rangeSubCmp o hx lo width outD =>
-        refine .let_ (.mk _ (.cons hx (.cons (.imm (t := .bits _) lo) .nil)))
-          fun (t₁, ()) (t₂, ()) => ?_
-        refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-          (.cons (.imm (t := .bits _) width) .nil)))
-          fun (r₁, ()) (r₂, ()) => ?_
-        have hsub : ∀ p ∈ G', p ∈ (⟨.bool, r₁, r₂⟩ :: ⟨.bits _, t₁, t₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hq)
-        exact ih (ARVal.fresh r₁ b outD, ()) (ARVal.fresh r₂ b outD, ())
-          (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-              exact (hG.weaken hsub).cons (ARValRel.fresh b outD List.mem_cons_self))
-          curD (b + 1) _ sameDepth
-      | addrShl isSub hb hinv hiv ivD sh hsh disp =>
-        refine .let_ (.mk _ (.cons hinv (.cons (.imm (t := .bits _) _) .nil)))
-          fun (t1₁, ()) (t1₂, ()) => ?_
-        have hsub1 : ∀ p ∈ G', p ∈ (⟨.bits _, t1₁, t1₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ hq
-        refine .let_ (.mk _ (.cons (hb.weaken hsub1) (.cons (.var List.mem_cons_self) .nil)))
-          fun (t2₁, ()) (t2₂, ()) => ?_
-        have hsub2 : ∀ p ∈ G', p ∈ (⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ (hsub1 _ hq)
-        cases hdisp : (disp == 0#_) with
-        | true =>
-          simp only [↓reduceIte]
-          refine .let_ (.mk _ (.cons (hiv.weaken hsub2) (.cons (.imm (t := .bits _) _) .nil)))
-            fun (t3₁, ()) (t3₂, ()) => ?_
-          refine .let_ (.mk _ (.cons (.var (List.mem_cons_of_mem _ List.mem_cons_self))
-            (.cons (.var List.mem_cons_self) .nil))) fun (t4₁, ()) (t4₂, ()) => ?_
-          have hsub4 : ∀ p ∈ G',
-              p ∈ (⟨.bits _, t4₁, t4₂⟩ :: ⟨.bits _, t3₁, t3₂⟩ ::
-                   ⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-            fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hsub2 _ hq))
-          exact ih (ARVal.fresh t4₁ b ivD, ()) (ARVal.fresh t4₂ b ivD, ())
-            (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                exact (hG.weaken hsub4).cons (ARValRel.fresh b ivD List.mem_cons_self))
-            curD (b + 1) _ sameDepth
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          cases hfold : plan.foldDisp with
-          | true =>
-            simp only [↓reduceIte]
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-              (.cons (.imm (t := .bits _) disp) .nil)))
-              fun (t2d₁, ()) (t2d₂, ()) => ?_
-            have hsub2d : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t2d₁, t2d₂⟩ :: ⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (hsub2 _ hq)
-            refine .let_ (.mk _ (.cons (hiv.weaken hsub2d) (.cons (.imm (t := .bits _) _) .nil)))
-              fun (t3₁, ()) (t3₂, ()) => ?_
-            refine .let_ (.mk _ (.cons (.var (List.mem_cons_of_mem _ List.mem_cons_self))
-              (.cons (.var List.mem_cons_self) .nil))) fun (t4₁, ()) (t4₂, ()) => ?_
-            have hsub5 : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t4₁, t4₂⟩ :: ⟨.bits _, t3₁, t3₂⟩ :: ⟨.bits _, t2d₁, t2d₂⟩ ::
-                     ⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hsub2d _ hq))
-            exact ih (ARVal.fresh t4₁ b ivD, ()) (ARVal.fresh t4₂ b ivD, ())
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact (hG.weaken hsub5).cons (ARValRel.fresh b ivD List.mem_cons_self))
-              curD (b + 1) _ sameDepth
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            refine .let_ (.mk _ (.cons (hiv.weaken hsub2) (.cons (.imm (t := .bits _) _) .nil)))
-              fun (t3₁, ()) (t3₂, ()) => ?_
-            refine .let_ (.mk _ (.cons (.var (List.mem_cons_of_mem _ List.mem_cons_self))
-              (.cons (.var List.mem_cons_self) .nil))) fun (t4₁, ()) (t4₂, ()) => ?_
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-              (.cons (.imm (t := .bits _) disp) .nil)))
-              fun (t5₁, ()) (t5₂, ()) => ?_
-            have hsub5 : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t5₁, t5₂⟩ :: ⟨.bits _, t4₁, t4₂⟩ :: ⟨.bits _, t3₁, t3₂⟩ ::
-                     ⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-                (List.mem_cons_of_mem _ (hsub2 _ hq)))
-            exact ih (ARVal.fresh t5₁ b ivD, ()) (ARVal.fresh t5₂ b ivD, ())
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact (hG.weaken hsub5).cons (ARValRel.fresh b ivD List.mem_cons_self))
-              curD (b + 1) _ sameDepth
-      | addrPlain isSub hb hinv hiv invD ivD disp =>
-        refine .let_ (.mk _ (.cons hb (.cons hinv .nil))) fun (t1₁, ()) (t1₂, ()) => ?_
-        have hsub1 : ∀ p ∈ G', p ∈ (⟨.bits _, t1₁, t1₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ hq
-        cases hdisp : (disp == 0#_) with
-        | true =>
-          simp only [↓reduceIte]
-          refine .let_ (.mk _ (.cons (.var List.mem_cons_self) (.cons (hiv.weaken hsub1) .nil)))
-            fun (t2₁, ()) (t2₂, ()) => ?_
-          have hsub2 : ∀ p ∈ G', p ∈ (⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-            fun _ hq => List.mem_cons_of_mem _ (hsub1 _ hq)
-          exact ih
-            (⟨.var t2₁, .var b, ivD, { addr? := some (.addVV (.var t1₁) invD _ ivD 0#_) }⟩, ())
-            (⟨.var t2₂, .var b, ivD, { addr? := some (.addVV (.var t1₂) invD _ ivD 0#_) }⟩, ())
-            (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                exact (hG.weaken hsub2).cons
-                  ⟨.var List.mem_cons_self, rfl, rfl,
-                    ⟨AddrDefRel.addVV (.var (List.mem_cons_of_mem _ List.mem_cons_self)) invD
-                      (hiv.weaken hsub2) ivD 0#_, trivial⟩⟩)
-            curD (b + 1) _ sameDepth
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          cases hfold : plan.foldDisp with
-          | true =>
-            simp only [↓reduceIte]
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-              (.cons (.imm (t := .bits _) disp) .nil)))
-              fun (t1d₁, ()) (t1d₂, ()) => ?_
-            have hsub1d : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t1d₁, t1d₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (hsub1 _ hq)
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self) (.cons (hiv.weaken hsub1d) .nil)))
-              fun (t2₁, ()) (t2₂, ()) => ?_
-            have hsub3 : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1d₁, t1d₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (hsub1d _ hq)
-            exact ih
-              (⟨.var t2₁, .var b, ivD,
-                { addr? := some (.addVV (.var t1d₁) invD _ ivD 0#_) }⟩, ())
-              (⟨.var t2₂, .var b, ivD,
-                { addr? := some (.addVV (.var t1d₂) invD _ ivD 0#_) }⟩, ())
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact (hG.weaken hsub3).cons
-                    ⟨.var List.mem_cons_self, rfl, rfl,
-                      ⟨AddrDefRel.addVV (.var (List.mem_cons_of_mem _ List.mem_cons_self))
-                        invD (hiv.weaken hsub3) ivD 0#_, trivial⟩⟩)
-              curD (b + 1) _ sameDepth
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self) (.cons (hiv.weaken hsub1) .nil)))
-              fun (t2₁, ()) (t2₂, ()) => ?_
-            refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-              (.cons (.imm (t := .bits _) disp) .nil)))
-              fun (t3₁, ()) (t3₂, ()) => ?_
-            have hsub3 : ∀ p ∈ G',
-                p ∈ (⟨.bits _, t3₁, t3₂⟩ :: ⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-              fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hsub1 _ hq))
-            exact ih
-              (⟨.var t3₁, .var b, ivD, { addr? := some (.addVV (.var t1₁) invD _ ivD disp) }⟩, ())
-              (⟨.var t3₂, .var b, ivD, { addr? := some (.addVV (.var t1₂) invD _ ivD disp) }⟩, ())
-              (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-                  exact (hG.weaken hsub3).cons
-                    ⟨.var List.mem_cons_self, rfl, rfl,
-                      ⟨AddrDefRel.addVV (.var (List.mem_cons_of_mem _
-                        (List.mem_cons_of_mem _ List.mem_cons_self)))
-                        invD (hiv.weaken hsub3) ivD disp, trivial⟩⟩)
-              curD (b + 1) _ sameDepth
-      | addrAddDisp hb hs outD disp =>
-        refine .let_ (.mk _ (.cons hb (.cons hs .nil))) fun (t1₁, ()) (t1₂, ()) => ?_
-        refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-          (.cons (.imm (t := .bits _) disp) .nil))) fun (t2₁, ()) (t2₂, ()) => ?_
-        have hsub2 : ∀ p ∈ G', p ∈ (⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hq)
-        exact ih (ARVal.fresh t2₁ b outD, ()) (ARVal.fresh t2₂ b outD, ())
-          (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-              exact (hG.weaken hsub2).cons (ARValRel.fresh b outD List.mem_cons_self))
-          curD (b + 1) _ sameDepth
-      | addrShlDisp hb hi outD sh _ disp =>
-        refine .let_ (.mk _ (.cons hi (.cons (.imm (t := .bits _) _) .nil)))
-          fun (t0₁, ()) (t0₂, ()) => ?_
-        have hsub0 : ∀ p ∈ G', p ∈ (⟨.bits _, t0₁, t0₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ hq
-        refine .let_ (.mk _ (.cons (hb.weaken hsub0) (.cons (.var List.mem_cons_self) .nil)))
-          fun (t1₁, ()) (t1₂, ()) => ?_
-        refine .let_ (.mk _ (.cons (.var List.mem_cons_self)
-          (.cons (.imm (t := .bits _) disp) .nil))) fun (t2₁, ()) (t2₂, ()) => ?_
-        have hsub2 : ∀ p ∈ G',
-            p ∈ (⟨.bits _, t2₁, t2₂⟩ :: ⟨.bits _, t1₁, t1₂⟩ :: ⟨.bits _, t0₁, t0₂⟩ :: G') :=
-          fun _ hq => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hsub0 _ hq))
-        exact ih (ARVal.fresh t2₁ b outD, ()) (ARVal.fresh t2₂ b outD, ())
-          (by dsimp only [Tup.zip, List.cons_append, List.nil_append]
-              exact (hG.weaken hsub2).cons (ARValRel.fresh b outD List.mem_cons_self))
-          curD (b + 1) _ sameDepth
-  | load t ha _ ih =>
-    intro _ hG curD b _ sameDepth
-    exact .load t (ha.arOut hG) fun v₁ v₂ =>
-      ih _ _ (hG.freshOne curD v₁ v₂ b) curD (b + 1) _ sameDepth
-  | store hv ha _ ih =>
-    intro _ hG curD b _ sameDepth
-    exact .store (hv.arOut hG) (ha.arOut hG) (ih hG curD b _ sameDepth)
-  | call f hargs _ ih =>
-    intro _ hG curD b _ sameDepth
-    exact .call f (TRel.arOut hG hargs) fun xs₁ xs₂ =>
-      ih _ _ (hG.freshARVals curD xs₁ xs₂ b) curD (b + _) _ sameDepth
-  | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
-    intro _ hG curD b plan sameDepth
-    dsimp only [addrRangeSweep]
-    cases hc with
-    | @var v₁ v₂ h =>
-      rcases v₁ with ⟨a₁, κ₁, d₁, p₁⟩; rcases v₂ with ⟨a₂, κ₂, d₂, p₂⟩
-      obtain ⟨h', _, _, _⟩ := hG _ h; dsimp only at h' ⊢
-      cases h' with
-      | var hm => exact .jnz (.var hm) (iht hG curD b _ sameDepth) (ihe hG curD b _ sameDepth)
-      | imm bv =>
-        cases bv <;> first | exact iht hG curD b _ sameDepth | exact ihe hG curD b _ sameDepth
-    | imm bv =>
-      cases bv <;> first | exact iht hG curD b _ sameDepth | exact ihe hG curD b _ sameDepth
-  | jump hj hargs =>
-    intro _ hG _ _ _ _; exact .jump hj (TRel.arOut hG hargs)
-  | ret hvs =>
-    intro _ hG _ _ _ _; exact .ret (TRel.arOut hG hvs)
-  | exit f hargs =>
-    intro _ hG _ _ _ _; exact .exit f (TRel.arOut hG hargs)
-  | hlt =>
-    intro _ _ _ _ _ _; exact .hlt
-  | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro _ hG curD b plan sameDepth
-    dsimp only [addrRangeSweep]
-    refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_)
-      (fun Js₁ Js₂ => ihk Js₁ Js₂ hG curD b _ sameDepth)
-    simpa [addrRangeSweepB_get_eq] using
-      ihb Js₁ Js₂ i _ _ (hG.freshARVals _ xs₁ xs₂ b)
-        (if (plan.stepGroup.1.get i).1 then curD + 1 else curD) (b + _) (plan.stepGroup.1.get i).2
-        sameDepth
+/-- `AddrRangeOpt.addrRangeOptFlatWith` refines `Func.spec` on `denoteFunc`. -/
+theorem addrRangeOptFlatWith_spec (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ (denoteFunc (as := as) tf) xs m Q X) :
+    Func.spec Γ (denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf)) xs m Q X := by
+  dsimp only [addrRangeOptFlatWith]
+  cases (buildAddrPlan foldDisp as.length tf).2
+  · simp only [Bool.false_eq_true, ↓reduceIte]; exact h
+  · simp only [↓reduceIte]
+    dsimp only [Func.spec, Func.wp, denoteFunc] at h ⊢
+    exact addrRangeSweepFlat_wp Γ Q X tf 0 as.length _ (VEnvAR_init xs)
+      (fun _ _ _ hlk => by cases hlk) hwf m h
 
-/-! ## Closed-function theorems (`Func.addrRangeOpt_wf`, `Func.addrRangeOpt_spec`) -/
+/-- `AddrRangeOpt.addrRangeOptFlatWith` preserves `Func.Wf` on `denoteFunc`. -/
+theorem addrRangeOptFlatWith_wf (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs) :
+    (denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf)).Wf :=
+  Func.wf_of_denote _ rfl
 
-/-- `Func.addrRangeOptWith` preserves relational well-formedness. -/
+/-- `denoteFunc (addrRangeOptFlatWith foldDisp as tf) =
+Func.addrRangeOptWith foldDisp (denoteFunc tf)` under `wfCheck = true`. -/
+theorem denoteFunc_addrRangeOptFlatWith (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf) =
+      Func.addrRangeOptWith foldDisp (denoteFunc (as := as) tf) := by
+  dsimp only [addrRangeOptFlatWith, Func.addrRangeOptWith]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split <;> rfl
+
+/-- `addrRangeOptFlatWith foldDisp as tf =
+reifyFunc (Func.addrRangeOptWith foldDisp (denoteFunc tf))` under `wfCheck = true`. -/
+theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    addrRangeOptFlatWith foldDisp as tf =
+      reifyFunc (Func.addrRangeOptWith foldDisp (denoteFunc (as := as) tf)) := by
+  rw [← denoteFunc_addrRangeOptFlatWith foldDisp tf hwf,
+    reifyFunc_denoteFunc_eq _ (addrRangeOptFlatWith_wfCheck foldDisp tf hwf)]
+
+/-- `AddrRangeOpt.addrRangeOptFlat` refines `Func.spec` on `denoteFunc`. -/
+theorem addrRangeOptFlat_spec {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ (denoteFunc (as := as) tf) xs m Q X) :
+    Func.spec Γ (denoteFunc (as := as) (addrRangeOptFlat as tf)) xs m Q X :=
+  addrRangeOptFlatWith_spec false tf hwf h
+
+/-- `AddrRangeOpt.addrRangeOptFlat` preserves `Func.Wf` on `denoteFunc`. -/
+theorem addrRangeOptFlat_wf {as rs : List Ty} (tf : TFlat rs) :
+    (denoteFunc (as := as) (addrRangeOptFlat as tf)).Wf :=
+  Func.wf_of_denote _ rfl
+
+/-- `denoteFunc (addrRangeOptFlat as tf) = Func.addrRangeOpt (denoteFunc tf)`
+under `wfCheck = true`. -/
+theorem denoteFunc_addrRangeOptFlat {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (addrRangeOptFlat as tf) =
+      Func.addrRangeOpt (denoteFunc (as := as) tf) :=
+  denoteFunc_addrRangeOptFlatWith false tf hwf
+
+/-- `addrRangeOptFlat as tf = reifyFunc (Func.addrRangeOpt (denoteFunc tf))`
+under `wfCheck = true`. -/
+theorem addrRangeOptFlat_eq {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    addrRangeOptFlat as tf = reifyFunc (Func.addrRangeOpt (denoteFunc (as := as) tf)) :=
+  addrRangeOptFlatWith_eq false tf hwf
+
+/-- `addrRangeOptFlatFn` preserves `wfCheck`. -/
+theorem addrRangeOptFlatFn_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true) :
+    (addrRangeOptFlatFn f).wfCheck = true :=
+  addrRangeOptFlat_wfCheck f.body hwf
+
+/-- `(addrRangeOptFlatFn f).toFn = ⟨f.name, f.as, f.rs, Func.addrRangeOpt f.toFn.body⟩`. -/
+theorem addrRangeOptFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
+    (addrRangeOptFlatFn f).toFn = ⟨f.name, f.as, f.rs, Func.addrRangeOpt f.toFn.body⟩ := by
+  dsimp only [addrRangeOptFlatFn, TFlatFn.toFn]
+  exact congrArg (Fn.mk f.name f.as f.rs) (denoteFunc_addrRangeOptFlat f.body hwf)
+
+end AddrRangeOpt
+
+/-- `Func.addrRangeOptWith` preserves well-formedness. -/
 theorem Func.addrRangeOptWith_wf (foldDisp : Bool) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) : (Func.addrRangeOptWith foldDisp f).Wf := by
   dsimp only [Func.addrRangeOptWith]
   split
-  · intro V₁ V₂ L₁ L₂ xs₁ xs₂
-    have hwf := hf (ARVal V₁) (ARVal V₂) L₁ L₂ (freshARVals 0 as xs₁ 0) (freshARVals 0 as xs₂ 0)
-    have hrel : ARRelG (Tup.zip xs₁ xs₂)
-        (Tup.zip (freshARVals 0 as xs₁ 0) (freshARVals 0 as xs₂ 0)) := by
-      simpa using ARRelG.freshARVals (G := []) (G' := []) (fun _ hp => nomatch hp) 0 xs₁ xs₂ 0
-    exact addrRangeSweep_wf hwf hrel 0 as.length _ foldDisp
+  · exact Func.wf_of_denote _ rfl
   · exact hf
 
 /-- `Func.addrRangeOptWith` refines function contracts. -/
@@ -1718,14 +2247,17 @@ theorem Func.addrRangeOptWith_spec (foldDisp : Bool) {as rs : List Ty} {f : Func
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.addrRangeOptWith foldDisp f) xs m Q X := by
   dsimp only [Func.addrRangeOptWith]
-  split
-  · have hwf := hf (ARVal Val) Val Cont Cont (freshARVals 0 as xs 0) xs
-    have hgood : ARGood (fupdTup (fun _ _ => default) 0 xs) as.length
-        (Tup.zip (freshARVals 0 as xs 0) xs) := by
-      simpa using ARGood.freshARVals (ρ := fun _ _ => default) (b := 0) (G := [])
-        (fun _ hp => nomatch hp) 0 xs
-    exact addrRangeSweep_wp hwf (fun _ hp => nomatch hp) 0 as.length _ _ foldDisp hgood m h
-  · exact h
+  cases hw : (AddrRangeOpt.buildAddrPlan foldDisp as.length (reifyFunc f)).2 with
+  | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact h
+  | true =>
+    simp only [↓reduceIte]
+    have hwf := PassFlatKit.reifyFunc_wfCheck hf
+    have hren : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
+      Func.renorm_spec hf h
+    have hsp := AddrRangeOpt.addrRangeOptFlatWith_spec foldDisp (reifyFunc f) hwf hren
+    dsimp only [AddrRangeOpt.addrRangeOptFlatWith] at hsp
+    rw [hw] at hsp
+    exact hsp
 
 /-- `Func.addrRangeOpt` preserves relational well-formedness. -/
 theorem Func.addrRangeOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :

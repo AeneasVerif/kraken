@@ -13,7 +13,9 @@ import Kraken.AArch64.OmniSemantics
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
+meta import LeanQbeTest.T.Common.AxiomAudit
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `c0_record_bytes!` Edge-Case & `KStep` Arm64 Evaluation Suite
@@ -32,6 +34,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 open Std Std.ExtHashMap Kraken.AArch64.Parser
+open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open scoped LeanQbe.T.FC
 
@@ -238,16 +241,15 @@ def arm_ldr_str_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 7500 in
-theorem arm_ldr_str_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_ldr_str_correct [layout : WellFormedLayout arm_ldr_str_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_ldr_str_prog))
+    Eventually (step1 arm_ldr_str_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X0 = UInt64.ofBitVec r.b ∧
         (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes { r with a := r.b }) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_ldr_str_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -284,15 +286,15 @@ def arm_ldr_only_prog : Program := ⸨prog|
 -- goal whose E-graph has the initial pure hypotheses (`hpq`), so `framecalc` in the same
 -- `sym =>` block can alias `p` with `SP` without re-internalising `lctx`.
 fc_budget 7000 in
-theorem arm_ldr_kframe_preserves_egraph [layout : Layout] (s₀ : MachineData)
+theorem arm_ldr_kframe_preserves_egraph [layout : WellFormedLayout arm_ldr_only_prog]
+    (s₀ : MachineData)
     (r : ArmRec) (p : BitVec 64) (R : DataMem → Prop)
     (hpq : p = s₀.regs.SP.toBitVec)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_ldr_only_prog))
+    Eventually (step1 arm_ldr_only_prog.toExecutable)
       (fun s' => (bytes p (ArmRec.toBytes r) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_ldr_only_prog with s₀
   simp only at h_mem hsp_align hpq
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -318,15 +320,15 @@ def arm_x0_ldr_str_prog : Program := ⸨prog|
 -- both target predicates and `Mem.storeInt`; `kframe` + `Addr.peelAddr` + `extractLsb'_zero_self`
 -- handle it directly without any manual `simp [ext64_self]` steps.
 fc_budget 7500 in
-theorem arm_x0_ldr_str_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_x0_ldr_str_correct [layout : WellFormedLayout arm_x0_ldr_str_prog]
+    (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (h_mem : (Eq (r.At s₀.regs.X0.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_x0_ldr_str_prog))
+    Eventually (step1 arm_x0_ldr_str_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X1 = UInt64.ofBitVec r.b ∧
         (Eq ({ r with a := r.b }.At s₀.regs.X0.toBitVec) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_x0_ldr_str_prog with s₀
   simp only at h_mem
   sym =>
@@ -349,11 +351,11 @@ def arm_stp_ldp_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 9000 in
-theorem arm_stp_ldp_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_stp_ldp_correct [layout : WellFormedLayout arm_stp_ldp_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_stp_ldp_prog))
+    Eventually (step1 arm_stp_ldp_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X3 = s₀.regs.X1 ∧
         s'.1.regs.X4 = s₀.regs.X2 ∧
@@ -361,7 +363,6 @@ theorem arm_stp_ldp_correct [layout : Layout] (s₀ : MachineData)
           (ArmRec.toBytes { r with a := s₀.regs.X1.toBitVec, b := s₀.regs.X2.toBitVec }) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_stp_ldp_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -399,17 +400,16 @@ def arm_str_w_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 7000 in
-theorem arm_str_w_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_str_w_correct [layout : WellFormedLayout arm_str_w_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_str_w_prog))
+    Eventually (step1 arm_str_w_prog.toExecutable)
       (fun s' =>
         (bytes s₀.regs.SP.toBitVec
           (ArmRec.toBytes { r with c := BitVec.extractLsb' 0 32 s₀.regs.X1.toBitVec }) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_str_w_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -745,50 +745,21 @@ theorem cross_module_pubpair_At_slice (a : BitVec 64) (p : FCRecordBytesTest.Pub
 
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``l1_roundtrip
-#eval Lean.collectAxioms ``l1_bytes_rt
-#eval Lean.collectAxioms ``l1_inj
-#eval Lean.collectAxioms ``l2_roundtrip
-#eval Lean.collectAxioms ``l2_bytes_rt
-#eval Lean.collectAxioms ``l2_inj
-#eval Lean.collectAxioms ``l3_roundtrip
-#eval Lean.collectAxioms ``l3_bytes_rt
-#eval Lean.collectAxioms ``l3_inj
-#eval Lean.collectAxioms ``odd_roundtrip
-#eval Lean.collectAxioms ``odd_bytes_rt
-#eval Lean.collectAxioms ``odd_inj
-#eval Lean.collectAxioms ``single_u16_roundtrip
-#eval Lean.collectAxioms ``single_u16_bytes_rt
-#eval Lean.collectAxioms ``single_u16_inj
-#eval Lean.collectAxioms ``l3_carve_l2
-#eval Lean.collectAxioms ``l3_carve_l1
-#eval Lean.collectAxioms ``l3_load_all_safe
-#eval Lean.collectAxioms ``l3_store_all_safe
-#eval Lean.collectAxioms ``l3_of_region_store_to_region
-#eval Lean.collectAxioms ``odd_load_all_safe
-#eval Lean.collectAxioms ``odd_store_all_safe
-#eval Lean.collectAxioms ``single_u16_load_safe
-#eval Lean.collectAxioms ``single_u16_store_safe
-#eval Lean.collectAxioms ``arm_ldr_str_correct
-#eval Lean.collectAxioms ``arm_ldr_kframe_preserves_egraph
-#eval Lean.collectAxioms ``arm_x0_ldr_str_correct
-#eval Lean.collectAxioms ``arm_stp_ldp_correct
-#eval Lean.collectAxioms ``arm_str_w_correct
-#eval Lean.collectAxioms ``subfield_byte_store_safe
-#eval Lean.collectAxioms ``merge_two_records_to_region
-#eval Lean.collectAxioms ``good_inj
-#eval Lean.collectAxioms ``kwrec_inj
-#eval Lean.collectAxioms ``user_pad0_read_safe
-#eval Lean.collectAxioms ``cross_module_pubpair_slice_and_region
-#eval Lean.collectAxioms ``cross_module_pubpair_set_fst_eq
-#eval Lean.collectAxioms ``cross_module_pubpair_unfold_toBytes
-#eval Lean.collectAxioms ``cross_module_pubpair_unfold_fromBytes
-#eval Lean.collectAxioms ``fwd_load_safe
-#eval Lean.collectAxioms ``fwd_store_safe
-#eval Lean.collectAxioms ``wrap_one_load_safe
-#eval Lean.collectAxioms ``wrap_one_store_safe
-#eval Lean.collectAxioms ``outer_one_load_safe
-#eval Lean.collectAxioms ``outer_one_store_safe
-#eval Lean.collectAxioms ``cross_module_pubpair_At_slice
+#assert_std3 l1_roundtrip
+#assert_std3 l1_bytes_rt
+#assert_std3 l1_inj
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``l2_roundtrip, ``l2_bytes_rt, ``l2_inj, ``l3_roundtrip, ``l3_bytes_rt, ``l3_inj,
+  ``odd_roundtrip, ``odd_bytes_rt, ``odd_inj, ``single_u16_roundtrip, ``single_u16_bytes_rt,
+  ``single_u16_inj, ``l3_carve_l2, ``l3_carve_l1, ``l3_load_all_safe, ``l3_store_all_safe,
+  ``l3_of_region_store_to_region, ``odd_load_all_safe, ``odd_store_all_safe,
+  ``single_u16_load_safe, ``single_u16_store_safe, ``arm_ldr_str_correct,
+  ``arm_ldr_kframe_preserves_egraph, ``arm_x0_ldr_str_correct, ``arm_stp_ldp_correct,
+  ``arm_str_w_correct, ``subfield_byte_store_safe, ``merge_two_records_to_region, ``good_inj,
+  ``kwrec_inj, ``user_pad0_read_safe, ``cross_module_pubpair_slice_and_region,
+  ``cross_module_pubpair_set_fst_eq, ``cross_module_pubpair_unfold_toBytes,
+  ``cross_module_pubpair_unfold_fromBytes, ``fwd_load_safe, ``fwd_store_safe,
+  ``wrap_one_load_safe, ``wrap_one_store_safe, ``outer_one_load_safe, ``outer_one_store_safe,
+  ``cross_module_pubpair_At_slice]
 
 end FCRecordEdgeKStepTest

@@ -1,7 +1,9 @@
 # Hardware Equivalence & Bounded Model Checking (`Cec`, `AigerWitness`, `AigerBmc`)
 
-This component provides five formally verified, zero-LRAT C0 hardware checkers compiled by LeanQbe
-to x86-64 and AArch64, plus pure-Lean sequential circuit and structural-Verilog lowering theories:
+This component provides five formally verified, zero-LRAT dual-arch Assembly C0 hardware checkers
+compiled by LeanQbe to x86-64 and AArch64, plus pure-C0 inductive-invariant and Wasm-SFI IC3/PDR
+checkers (`IndInv/` / `WasmPdr/`) and pure-Lean sequential circuit and structural-Verilog lowering
+theories:
 
 - **`Cec` (combinational FRAIG/SAT equivalence, `cec_check_bytes`):** A `39`-function acyclic C0
   core ([`Src/Module.lean`](Src/Module.lean): `Header` `6` + `AigStrash` `4` + `ConeSat` `13` +
@@ -12,8 +14,8 @@ to x86-64 and AArch64, plus pure-Lean sequential circuit and structural-Verilog 
   exhaustive `k ≤ 12` cut simulation, Kitten Tier-1 / Kissat Tier-2 cone SAT refutation,
   `OP_OUTPUT_SAT`, `OP_CEX_PI`), returning `20` (`MiterEquiv`), `10` (`MiterNonEquiv`), or `0`
   (`UNKNOWN`/reject). *(Kissat was trimmed from `454` to `418` live functions at `37596ed12`;
-  [`LeanQbe-README.md`](../../../../LeanQbe-README.md) and older `Claims/` docstrings still cite
-  pre-trim totals `556`/`576`/`584`/`580`/`620`, i.e., `+36` each.)*
+  older `Claims/` docstrings still cite pre-trim totals `556`/`576`/`584`/`580`/`620`, i.e., `+36`
+  each.)*
 - **`CecFrontDoor` & `CecFrontDoor19` (AIGER 1.0/1.9 + `RMAP1` pair front doors):**
   `CecFrontDoor` ([`FrontDoor/Src/Module.lean`](FrontDoor/Src/Module.lean), `20` C0 functions:
   `19`-fn reducer + `cec_check_aiger_pair`, `64 B` `CecPairDesc`, `200 B` `FdCtx`; linked → `540`
@@ -37,6 +39,12 @@ to x86-64 and AArch64, plus pure-Lean sequential circuit and structural-Verilog 
   `cecPlanLinkedMod` → `544` live fns) unrolling an AIGER 1.9 safety property over cycles `0..k`
   into `CEC2` for `cec_check_bytes` (`0` new SAT proofs), returning `20` (`SafeUpTo prop k`),
   `10` (`∃ t ≤ k, BadReachableAt prop t`), or `0`.
+- **`IndInv` & `WasmPdr` ([`IndInv/`](IndInv/), [`IndInv/WasmPdr/Bridge.lean`](IndInv/WasmPdr/Bridge.lean)):**
+  A `547`-function pure-C0 inductive-invariant checker (`aigIndInvLinkedMod`) proving unbounded
+  safety (`SafeAlways`) from an untrusted invariant certificate, linked with a kernel-verified
+  `35`-function Wasm-SFI C++20 IC3/PDR guest (`pdrWasmMod`) + `1` host wrapper into closed
+  `583`-function `aigPdrLinkedMod` (`0` externs, `0` exits) and `36`-function `pdrWasmFiMod` for
+  `FastInterp` (`paradigmC_wasmPdr_certify_sound`).
 - **Pure-Lean `Netlist` & `Seq` theories ([`Netlist/`](Netlist/), [`Seq/`](Seq/)):** Total
   structural gate-level Verilog parser ([`Netlist/Parser.lean`](Netlist/Parser.lean)), cell library
   separating async/sync resets (`DFF_ARST` vs. `DFF_SRST`), clock/reset tracer, Kahn-toposort
@@ -51,7 +59,7 @@ to x86-64 and AArch64, plus pure-Lean sequential circuit and structural-Verilog 
 
 | Mode | Entrypoint / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
-| **1. Standalone native CLIs (`tools/cec/`)** | [`build_cec_cli.sh`](../../../../tools/cec/build_cec_cli.sh), [`build_cec_pair_cli.sh`](../../../../tools/cec/build_cec_pair_cli.sh), [`build_cec_hyb_cli.sh`](../../../../tools/cec/build_cec_hyb_cli.sh) + [`cec_sweep_gen.cpp`](../../../../tools/cec/cec_sweep_gen.cpp), [`cec_hyb_gen.cpp`](../../../../tools/cec/cec_hyb_gen.cpp), [`cec_shard.py`](../../../../tools/cec/cec_shard.py) | Linux x86-64 / AArch64 (`cec_cli`, `cec_pair_cli`, `cec_hyb_cli`) | Closed Kraken Assembly certs + kernel `emit_eq` for checkers (`.text` `obj_sound` on `CecFrontDoor`); sweepers/sharding tools are untrusted |
+| **1. Standalone native CLIs (`tools/cec/`)** | [`build_cec_cli.sh`](../../../../tools/cec/build_cec_cli.sh), [`build_cec_pair_cli.sh`](../../../../tools/cec/build_cec_pair_cli.sh), [`build_cec_hyb_cli.sh`](../../../../tools/cec/build_cec_hyb_cli.sh) + [`cec_sweep_gen.cpp`](../../../../tools/cec/cec_sweep_gen.cpp), [`cec_hyb_gen.cpp`](../../../../tools/cec/cec_hyb_gen.cpp), [`cec_shard.py`](../../../../tools/cec/cec_shard.py) | Linux x86-64 / AArch64 (`cec_cli`, `cec_pair_cli`, `cec_hyb_cli`) | Closed Kraken Assembly certs + kernel `emit_eq` for checkers (conditional `.text`-only `obj_sound` with `lm.relocs = []` on `CecFrontDoor`/`19`/`AigerWitness`/`AigerBmc`; ELF64 container serialization, C CLI drivers, linking, and sweepers/sharding tools are outside proofs) |
 | **2. In-Lean native JIT / `runExec`** | [`examples/native_cec/`](../../../../examples/native_cec/README.md) (`cecProc`, `cecFdProc`, `LeanQbe.Attest.runExec`) | Linux x86-64 / AArch64 `byteSem` JIT or `.interp` / `.kernelOnly` fallback | Closed host-free `byteSem` realizations (`cecReal*`, `cecFdReal*`) + `≤ std3` `QbeUnit`; `runExec` mints 1 narrow observation axiom (`.kernelOnly`: `0`) |
 | **3. Experimental `cec_decide` tactic** | `cec_decide` / `bv_decide_qbe (cec := true)` ([`bv_decide_qbe/`](../../../../bv_decide_qbe/README.md)) | In-process `libcec_qbe.so` (`CecFFI.lean`) | `≤ std3` via kernel `Cec.verifyBvpFraig` when AIG `gates ≤ 256`; mints per-goal `_leanqbe.cec_check.ax` on larger miters |
 | **4. Verified bytecode VM (`FastInterp`)** | `fastinterp_bench cec` ([`BenchMain.lean`](../../FastInterp/BenchMain.lean)), [`stage_fi_8suite_static.py`](../../../../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`521`-fn `cec.p64`; also `cecFdFi`, `cecHybFi`) | Fuel-free QBE-IR + VM soundness (`≤ std3`), zero C/CPU-ISA assumptions on the checker binary |
@@ -155,7 +163,8 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
 | **`CecHybrid` & `CecHybridGuest`** (`584` host + `310` guest) | **Assembly** (`CecHybrid` parametric; `CecHybridGuest` closed, `∀ Host`) | Host `31,120 B`; guest `6,352 B` / `5,440 B` | [`Core/CecHybrid`](../../../Claims/Core/CecHybrid.lean), [`X64/CecHybrid`](../../../Claims/X64/CecHybrid.lean), [`Arm64/CecHybrid`](../../../Claims/Arm64/CecHybrid.lean) (`cecHyb_*_{bound_eq,emit_eq,fnSpec,accept_sound,cex_sound}`); [`X64/CecHybridGuest`](../../../Claims/X64/CecHybridGuest.lean), [`Arm64/CecHybridGuest`](../../../Claims/Arm64/CecHybridGuest.lean) (`cecHyb_*_guest_{bound_eq,bound_le,linked_fnSpec,sound_of_host,accept_sound,cex_sound}`) | `WasmMemInv` SFI preservation + `20 → MiterEquiv`, `10 → MiterNonEquiv` over untrusted hints & Wasm guest; `CecHybridGuest` closes all `10` guest hypotheses with materialized `310`-fn `guest{X64,Arm64}CertScc` |
 | **`AigerWitness`** (`23` fns, standalone) | **Assembly** (closed, `∀ Host`) | `192 B` / `192 B` | [`Core/AigerWitness`](../../../Claims/Core/AigerWitness.lean), [`X64/AigerWitness`](../../../Claims/X64/AigerWitness.lean), [`Arm64/AigerWitness`](../../../Claims/Arm64/AigerWitness.lean) (`witnessHits_badReachable`, `wit_*_{bound_eq,emit_eq,obj_sound,fnSpec,sound_of_host,nv_valid_run,nv_reject_run}`) | `10 → ∃ g w t, WitnessHits g w t ∧ g.BadReachableAt w.prop t`, `0` reject, conditional `.text` `obj_sound`, and 1-latch toggle accept (`10#64`) & reject (`0#64`) NV runs |
 | **`AigerBmc`** (`544` live fns; `24` BMC) | **Assembly** (closed, `∀ Host`) | `2,152 B` / `1,936 B` | [`Core/AigerBmc`](../../../Claims/Core/AigerBmc.lean), [`X64/AigerBmc`](../../../Claims/X64/AigerBmc.lean), [`Arm64/AigerBmc`](../../../Claims/Arm64/AigerBmc.lean) (`bmcProb_equiv_iff`, `safeUpTo_iff_kIndBase`, `bmc_*_{bound_eq,emit_eq,obj_sound,sound_of_host,safe_kIndBase,nv_safe_run,nv_cex_run}`) | `20 → g.SafeUpTo prop k` (`↔ KIndBase` on `g.monitor prop` at `k + 1`), `10 → ∃ t ≤ k, g.BadReachableAt prop t`, conditional `.text` `obj_sound`, and 2-bit counter `k = 2` safe / `k = 3` CEX NV runs |
-| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../FastInterp/SolverInstances.lean) (`cecFi_*`, `cecFdFi_*`, `cecHybFi_*` `{verified6,runFastInterpRc_sound,runFastInterpPackedRc_sound,runFastInterpRc_eq_detOutcome}`) | Fuel-free `Pack64VM` soundness (`rc ∈ {20, 10, 0}`) and `detOutcome` agreement for `521`-fn `cecFi`, `542`-fn `cecFdFi`, and guest-parametric `cecHybFi` |
+| **`IndInv` & `WasmPdr`** (`547` C0 / `583` Wasm-SFI fns) | **QBE** + **Wasm SFI** + `FastInterp` | — | [`IndInv/WasmPdr/Bridge`](IndInv/WasmPdr/Bridge.lean) (`aigPdrLinkedMod`, `aiger_pdr_prove_safe`, `pdrWasmFiMod`, `paradigmC_wasmPdr_certify_sound`), [`CecWasmPdrTest`](../../../../LeanQbeTest/T/CecWasmPdrTest.lean) | Unbounded AIGER safety (`SafeAlways`) from an inductive invariant checked by `547`-fn `aigIndInvLinkedMod` and self-certified with `35`-fn Wasm-SFI C++20 IC3/PDR guest `pdrWasmMod` (`0` externs/exits) |
+| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../FastInterp/SolverInstances.lean) (`cecFi_*`, `cecFdFi_*`, `cecHybFi_*` `{verified6,runFastInterpRc_sound,runFastInterpPackedRc_sound,runFastInterpRc_eq_detOutcome}`) | Fuel-free `Pack64VM` soundness (`rc ∈ {20, 10, 0}`, conditional on runtime `compile = .ok P` and `hFit < USize.size`) and `detOutcome` agreement for `521`-fn `cecFi`, `542`-fn `cecFdFi`, and guest-parametric `cecHybFi` |
 | **`Netlist` / `Seq` & `cec_decide`** | **Kernel** (`≤ std3`) / **Mixed** (`cec_decide`) | Host stack | [`Netlist/Lower`](Netlist/Lower.lean) (`lower_step_sound`), [`Netlist/Hier`](Netlist/Hier.lean) (`lowerHier_traceEquiv`), [`BvFraigVerify`](BvFraigVerify.lean) (`unsat_of_verifyBvpFraig`) | Pure-Lean gate-level Verilog & hierarchical `TraceEquiv` lowering (`≤ std3`); `cec_decide` is `≤ std3` for `≤ 256` AIG gates and mints `_leanqbe.cec_check.ax` on larger miters |
 
 ### Trusted Computing Base & Explicit Non-Claims
@@ -185,17 +194,22 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
   witnesses 1-step miter non-equivalence (not necessarily reachable from reset). **`AigerBmc`
   proves bounded safety `SafeUpTo prop k` up to depth `k` only — never unbounded safety**
   (inductive step proofs live separately in [`Seq/KInduction.lean`](Seq/KInduction.lean)).
-- **Materialized `CecHybridGuest` `.wasm` provenance:** `CecHybridGuest` closes all `10` Wasm
-  guest hypotheses of `CecHybrid` using the kernel-validated `310`-fn Lean AST
-  ([`Arisca/Build/GuestWm.lean`](../Arisca/Build/GuestWm.lean)), but correspondence to compiled
-  `arisca_certgen_cpp.wasm` comes from [`build_wasm.py`](../Arisca/WasmGuestFull/build_wasm.py)
-  rather than a kernel proof.
+- **Materialized `CecHybridGuest` `.wasm` provenance:** For the canonical `225,273`-byte `.wasm`
+  binary (`guestWmWasmBytes`), [`GuestWmWasm.lean`](../Arisca/Build/GuestWmWasm.lean) and
+  [`AriscaWasmShipped.lean`](../Native/AriscaWasmShipped.lean) kernel-prove (`≤ std3`) both core
+  (`decodeWasmBytes`) and normalizing (`decodeNormalizeWasm coreNormCfg`) decoding to the `310`-fn
+  Lean AST ([`Arisca/Build/GuestWm.lean`](../Arisca/Build/GuestWm.lean)). Compiling C++20 into that
+  `.wasm` via [`build_wasm.py`](../Arisca/WasmGuestFull/build_wasm.py) remains outside Lean's
+  kernel, and Assembly `CecHybridGuest` states soundness starting from `guestWm` (`wm.auxBytes = 0`)
+  rather than chaining the `guestWmWasmBytes` theorem in `Claims/`.
 - **In-Lean execution & `cec_decide` axioms:** `runExec` (`.auto`/`.nativeOnly`/`.interpOnly`)
   mints one narrow observation axiom per call in [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean)
   (`.kernelOnly`: `0` axioms; native JIT also trusts the `23`-line `W^X` C loader in
-  [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean); `fastinterp_bench` / staged
-  bundles trust Lean's runtime + `fi_pack64_rt.c`). `cec_decide` replays `FraigStep` in-kernel
-  (`≤ std3`) up to `256` gates and mints a per-goal `_leanqbe.cec_check.ax` axiom above that.
+  [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean); `.interpOnly` trusts Lean's
+  compiler/runtime to evaluate `interpFlatCallBA` (arbitrary `.interp` hooks are sealed out of
+  `LeanQbeAttest`); `fastinterp_bench` / staged bundles trust Lean's runtime +
+  `fi_pack64_rt.c`). `cec_decide` replays `FraigStep` in-kernel (`≤ std3`) up to `256` gates and
+  mints a per-goal `_leanqbe.cec_check.ax` axiom above that.
 - **Shared TCB:** C0-to-IR elaboration (no independent C99 semantics), `Kraken.{X64,AArch64}` ISA
   models, `XedSpec`/`ArmXmlSpec` tables, and Lean's kernel are trusted.
 
@@ -247,9 +261,9 @@ Performance is empirical only (not formally proved). Full methodology and raw ta
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Examples/Cec/`](.) (`345` files) | `Src/` (`9`: `39`-fn `cecCoreModule` + `14`-fn `ArtBridge` = `53`-fn `cecHybModule`), `Ref/` (`2`: `Miter`, `Wire`), `Model/` (`5`), `Spec/` (`67`), `Proofs/` (`76`), `NvTier2/` (`17`), `Build/` (`52`: x64/Arm64 certs & oracles), `FrontDoor/` (`25`: `20`-fn AIGER+`RMAP1`), `FrontDoor19/` (`18`: `28`-fn AIGER 1.9), `Witness/` (`17`: `23`-fn HWMCC), `Bmc/` (`16`: `24`-fn BMC), `Seq/` (`19`: `Aiger*`, `KInduction`, `SelfComp`, `TernaryX`, `FieldCompose`), `Netlist/` (`7`: structural Verilog parser/lowerer/`Hier`), plus `15` root link/bridge files |
+| [`LeanQbe/T/Examples/Cec/`](.) (`366` total / `363` `.lean` files) | `Src/` (`9`: `39`-fn `cecCoreModule` + `14`-fn `ArtBridge` = `53`-fn `cecHybModule`), `Ref/` (`3`: `Miter`, `Wire`, `IndInv`), `Model/` (`5`), `Spec/` (`67`), `Proofs/` (`76`), `NvTier2/` (`17`), `Build/` (`52`: x64/Arm64 certs & oracles), `FrontDoor/` (`25`: `20`-fn AIGER+`RMAP1`), `FrontDoor19/` (`18`: `28`-fn AIGER 1.9), `Witness/` (`17`: `23`-fn HWMCC), `Bmc/` (`16`: `24`-fn BMC), `IndInv/` (`18`: `547`-fn `aigIndInvLinkedMod` + `583`-fn Wasm-SFI `aigPdrLinkedMod` IC3/PDR), `Seq/` (`19`: `Aiger*`, `KInduction`, `SelfComp`, `TernaryX`, `FieldCompose`), `Netlist/` (`7`: structural Verilog parser/lowerer/`Hier`), plus `17` root files (`16` `.lean` + `README.md`) |
 | [`tools/cec/`](../../../../tools/cec/) (`24` files) | Verified CLI builders & C99 drivers (`build_cec{,_pair,_hyb}_cli.sh`, `cec{,_pair,_hyb}_cli.c`), untrusted C++20 sweepers (`Makefile`, `cec_sweep_gen.cpp`, `cec_hyb_gen.cpp`, `cec_*.hpp`), Python front-ends (`aig2cec2.py`, `aig_rmap_gen.py`, `cec_shard.py`), and `4` test suites |
-| [`examples/native_cec/`](../../../../examples/native_cec/) (`15` files) | In-Lean `runExec` showcases (`NativeCecDemo`, `NativeCecCircuitDemo`, `FastBvMiter`, `NativeCecFdDemo`, `NativeCecInterpDemo`), `host/{x64,arm64,none}/`, `check.sh`, [`README.md`](../../../../examples/native_cec/README.md) |
+| [`examples/native_cec/`](../../../../examples/native_cec/) (`9` files) | In-Lean `runExec` showcases (`NativeCecDemo`, `NativeCecCircuitDemo`, `FastBvMiter`, `NativeCecFdDemo`, `NativeCecInterpDemo`), `check.sh`, [`README.md`](../../../../examples/native_cec/README.md) (host selectors live in `examples/_common/`) |
 | [`test/cec/`](../../../../test/cec/) (`4` files) | C++20 ASan+UBSan hybrid smoke suite ([`run_smoke.sh`](../../../../test/cec/run_smoke.sh), `emit_cec_cpp.lean`, `produce_cec2.py`, `smoke_driver.cpp`) |
 
 **Further reading:** [LeanQbe-README.md](../../../../LeanQbe-README.md) ·

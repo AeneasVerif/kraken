@@ -7,6 +7,7 @@ module
 public meta import Lean
 public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainFlat
+public meta import LeanQbe.T.BlockLayoutStaged
 public meta import LeanQbe.T.MainCertInlineMeta
 
 /-!
@@ -184,11 +185,35 @@ inductive EvalPathCondExpr where
   | groupPlans (v1 : Bool) (midLit? : Option Lean.Expr) (v2 : Bool) (outLit? : Option Lean.Expr)
   deriving Inhabited
 
+/-- Pre-evaluated intermediate expressions for one nontrivial `BlockLayout.layoutDirs` pass. -/
+structure EvalLayoutStageData where
+  fnSym : Sym
+  definedLit : Lean.Expr
+  rawBlocksLen : Nat
+  rawBlocksLit : Lean.Expr
+  blocksListLit : Lean.Expr
+  lmapLit : Lean.Expr
+  cfgLit : Lean.Expr
+  reachLit : Lean.Expr
+  domLit : Lean.Expr
+  loopsLit : Lean.Expr
+  coldLit : Lean.Expr
+  edgesLit : Lean.Expr
+  mergeLit : Lean.Expr
+  predsLit : Lean.Expr
+  orderLit : Lean.Expr
+  flipMaskLit : Lean.Expr
+  laidOutLit : Lean.Expr
+  deriving Inhabited
+
 /-- Pre-evaluated per-pass literal expressions for staged single-function kernel verification. -/
 structure EvalStagedPassData where
   e0aLit : Lean.Expr
   e0Lit : Lean.Expr
+  e1a0Lit : Lean.Expr
+  e1a1Lit : Lean.Expr
   e1aLit : Lean.Expr
+  e1cLit : Lean.Expr
   e1bLit : Lean.Expr
   e1Lit : Lean.Expr
   tflatTyE : Lean.Expr
@@ -222,6 +247,7 @@ structure EvalStagedPassData where
     Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
   bndNat : Nat
   sig : SigEntry
+  layout? : Option EvalLayoutStageData := none
   deriving Inhabited
 
 /-- Pre-evaluated per-pass literal expressions for staged single-function `SegChunks` emission. -/
@@ -444,19 +470,154 @@ private def evalPathCondStage (plans? : Option (CondThreadOpt.CrossPlan × CondT
       let outLit? := if v2 then some (tflatToExpr rs out) else none
       (out, .groupPlans v1 midLit? v2 outLit?)
 
+private def weightedEdgeToExpr (e : BlockLayout.WeightedEdge) : Lean.Expr :=
+  mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.WeightedEdge.mk)
+    (Lean.toExpr e.prio) (mkNatLit e.u) (mkNatLit e.v)
+
+private def origTermToExpr {C : Type} [Lean.ToExpr C] (cTy : Lean.Expr) :
+    BlockLayout.OrigTerm C → Lean.Expr
+  | .fallthrough nf =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.OrigTerm.fallthrough) cTy (Lean.toExpr nf)
+  | .jmp tgt =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.OrigTerm.jmp) cTy (Lean.toExpr tgt)
+  | .condFall cc tgt =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.OrigTerm.condFall)
+      cTy (Lean.toExpr cc) (Lean.toExpr tgt)
+  | .condJmp cc tgt fall =>
+    mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.OrigTerm.condJmp)
+      cTy (Lean.toExpr cc) (Lean.toExpr tgt) (Lean.toExpr fall)
+
+private def rawBlockToExpr {D C : Type} [Lean.ToExpr (List D)] [Lean.ToExpr C]
+    (dirTy cTy : Lean.Expr) (b : BlockLayout.RawBlock D C) : Lean.Expr :=
+  mkApp6 (Lean.mkConst ``LeanQbe.T.BlockLayout.RawBlock.mk) dirTy cTy
+    (Lean.toExpr b.lbls) (Lean.toExpr b.synLbl?) (Lean.toExpr b.body) (origTermToExpr cTy b.term)
+
+/-- Evaluate staged `BlockLayout.layoutDirs` + `planOrder` intermediates when `raw` takes the
+nontrivial permutation path (`> 2` blocks). Returns `none` for trivial/fallback inputs. -/
+def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
+    [Lean.ToExpr (List D)] [Lean.ToExpr C] (raw : List D) : Option EvalLayoutStageData := do
+  if raw.length ≥ 2 ^ 30 then none
+  let d0 :: _ := raw | none
+  let fnSym ← ops.labelOf? d0
+  if !raw.all ops.isRelocatable then none
+  let defined := BlockLayout.collectLabels ops raw
+  if !BlockLayout.symsNodup defined then none
+  let rawBlocks := BlockLayout.parseBlocksAux ops defined [] [] [] raw
+  if rawBlocks.length ≤ 2 then none
+  let base := BlockLayout.freshLabelBase fnSym defined
+  let blocksList := BlockLayout.assignSynLabels fnSym base 0 rawBlocks
+  if !BlockLayout.synLabelsFresh defined blocksList then none
+  let bs := blocksList.toArray
+  if !BlockLayout.blocksTermsValid bs then none
+  if bs.size ≤ 2 then none
+  let lmap := BlockLayout.buildLabelMap bs
+  let cfg := BlockLayout.buildCfg bs lmap
+  let reach := BlockLayout.computeReachMask bs.size cfg.1
+  let dom := BlockLayout.computeDoms bs.size reach cfg.2
+  let loops := BlockLayout.computeLoops bs.size reach cfg.1 cfg.2 dom
+  let cold := planOrderCold ops bs cfg.1 loops.2.1
+  let edges := planOrderEdges ops bs lmap cfg.1 cfg.2 dom loops.1 loops.2.1 loops.2.2 cold
+  let merge := planOrderChainMerge bs cfg.2 dom loops.1 loops.2.1 loops.2.2 cold edges
+  let preds := planOrderChainPreds bs cfg.1 dom cold merge.1 merge.2.2.1 merge.2.2.2
+  let order := planOrderPick bs cfg.1 loops.1 loops.2.2 merge.1 merge.2.1 merge.2.2.1
+    preds.1 preds.2.1 preds.2.2.1 preds.2.2.2.1 preds.2.2.2.2
+  let flipMask :=
+    BlockLayout.computeFlipMask bs lmap dom loops.1 loops.2.1 loops.2.2 cold order 0
+  if !BlockLayout.checkPerm ops bs order then none
+  let laidOut := BlockLayout.emitPerm ops bs order flipMask
+  let dirTy := (Lean.toTypeExpr (List D)).appArg!
+  let cTy := Lean.toTypeExpr C
+  let rawBlkTy := mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.RawBlock) dirTy cTy
+  return {
+    fnSym, definedLit := Lean.toExpr defined, rawBlocksLen := rawBlocks.length,
+    rawBlocksLit := mkExprList .zero rawBlkTy (rawBlocks.map (rawBlockToExpr dirTy cTy)),
+    blocksListLit := mkExprList .zero rawBlkTy (blocksList.map (rawBlockToExpr dirTy cTy)),
+    lmapLit := Lean.toExpr lmap, cfgLit := Lean.toExpr cfg,
+    reachLit := Lean.toExpr reach, domLit := Lean.toExpr dom,
+    loopsLit := Lean.toExpr loops, coldLit := Lean.toExpr cold,
+    edgesLit := mkExprList .zero (Lean.mkConst ``LeanQbe.T.BlockLayout.WeightedEdge)
+      (edges.map weightedEdgeToExpr),
+    mergeLit := Lean.toExpr merge, predsLit := Lean.toExpr preds,
+    orderLit := Lean.toExpr order, flipMaskLit := Lean.toExpr flipMask,
+    laidOutLit := Lean.toExpr laidOut
+  }
+
+/-- Detected `BlockLayout.layoutDirs` pattern inside `Isa.postPair isaE`. -/
+structure DetectedLayoutPostPair where
+  cTy : Lean.Expr
+  opsE : Lean.Expr
+  wrapFn? : Option Lean.Expr
+  deriving Inhabited
+
+private partial def unfoldToLayoutDirs (ds : Lean.Expr) :
+    Nat → Lean.Expr → MetaM (Option (Lean.Expr × Lean.Expr))
+  | 0, _ => return none
+  | fuel + 1, e => do
+    if e.isAppOfArity ``LeanQbe.T.BlockLayout.layoutDirs 4 && e.appArg! == ds then
+      let args := e.getAppArgs
+      return some (args[1]!, args[2]!)
+    match ← unfoldDefinition? e with
+    | some e' => unfoldToLayoutDirs ds fuel e'
+    | none => return none
+
+/-- Detect whether `Isa.postPair isaE` reduces cleanly to `BlockLayout.layoutDirs ops` or
+`wrapFn ∘ BlockLayout.layoutDirs ops` without reducing concrete directive payloads. -/
+def detectLayoutPostPair (isaE dirTy : Lean.Expr) :
+    MetaM (Option DetectedLayoutPostPair) := do
+  let listDirTy := mkApp (Lean.mkConst ``List [.zero]) dirTy
+  withLocalDeclD `ds listDirTy fun ds => do
+    let postApp := mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) isaE ds
+    let w ← withReducible (whnf postApp)
+    if let some (cTy, opsE) ← unfoldToLayoutDirs ds 4 w then
+      if !cTy.containsFVar ds.fvarId! && !opsE.containsFVar ds.fvarId! then
+        let ldApp := mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs) dirTy cTy opsE ds
+        let lhs ← mkLambdaFVars #[ds] postApp
+        let rhs ← mkLambdaFVars #[ds] ldApp
+        if ← isDefEq lhs rhs then
+          return some { cTy, opsE, wrapFn? := none }
+    if w.isApp then
+      let wrapFn := w.appFn!
+      if !wrapFn.containsFVar ds.fvarId! then
+        if let some (cTy, opsE) ← unfoldToLayoutDirs ds 4 w.appArg! then
+          if !cTy.containsFVar ds.fvarId! && !opsE.containsFVar ds.fvarId! then
+            let ldApp :=
+              mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs) dirTy cTy opsE ds
+            let lhs ← mkLambdaFVars #[ds] postApp
+            let rhs ← mkLambdaFVars #[ds] (mkApp wrapFn ldApp)
+            if ← isDefEq lhs rhs then
+              return some { cTy, opsE, wrapFn? := some wrapFn }
+    return none
+
+/-- Build the `Option (List I.Directive → Option EvalLayoutStageData)` expression for
+staged `BlockLayout` evaluation on targets whose `postPair` routes through `layoutDirs`. -/
+def mkLayoutRunnerExpr (b : CertBaseEnv) : MetaM Lean.Expr := do
+  let optEvalTy := mkApp (Lean.mkConst ``Option [.zero])
+    (Lean.mkConst ``LeanQbe.T.EvalLayoutStageData)
+  let runnerTy := Lean.mkForall `_ .default b.listDirTy optEvalTy
+  match ← detectLayoutPostPair b.isaE b.dirTy with
+  | none => return mkApp (Lean.mkConst ``Option.none [.zero]) runnerTy
+  | some d =>
+    let some cToExprInst ← synthInstance? (mkApp (Lean.mkConst ``Lean.ToExpr [.zero]) d.cTy)
+      | return mkApp (Lean.mkConst ``Option.none [.zero]) runnerTy
+    let fnE := mkApp5 (Lean.mkConst ``LeanQbe.T.evalLayoutStage)
+      b.dirTy d.cTy d.opsE b.toExprDirInst cToExprInst
+    return mkApp2 (Lean.mkConst ``Option.some [.zero]) runnerTy fnE
+
 /-- Evaluate a single `TFlatFn` with oracle hint `h` across all `earlyOptFlat` and `midStageFlat`
 pass boundaries, returning `EvalStagedPassData` for staged kernel verification. -/
 def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (h : I.Hints) (f : TFlatFn)
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (layoutRunner? : Option (List I.Directive → Option EvalLayoutStageData) := none) :
     Except String EvalStagedPassData := do
   if !f.wfCheck then throw s!"{f.name}: flat wfCheck failed"
   let e0a := OptFlatValue.gvnFlat f.as (OptFlatValue.copyFlat f.as
     (OptFlatValue.canonFlat f.as (OptFlatValue.foldFlat f.as f.body)))
   let e0 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as e0a)
   let e1a0 := if hasAnyGroup e0 then OptFlatCfg.ifOptFlat false f.as e0 else e0
-  let e1a := peelFastWithFlat 24 40 f.as (simplifyGroupFastFlat f.as e1a0)
+  let e1a1 := simplifyGroupFastFlat f.as e1a0
+  let e1a := peelFastWithFlat 24 40 f.as e1a1
   let e1c := if hasAnyGroup e1a then TFlat.zeroPeelWith { peelBudget := 24 } e1a else e1a
   let e1b := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as e1c)
   let e1 := dcePFlatCfg OptConfig.o2 f.as e1b
@@ -517,7 +678,9 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     throw "evalStagedFnPass: expected singleton hints list literal"
   return {
     e0aLit := tflatToExpr f.rs e0a, e0Lit := tflatToExpr f.rs e0,
-    e1aLit := tflatToExpr f.rs e1a, e1bLit := tflatToExpr f.rs e1b,
+    e1a0Lit := tflatToExpr f.rs e1a0, e1a1Lit := tflatToExpr f.rs e1a1,
+    e1aLit := tflatToExpr f.rs e1a, e1cLit := tflatToExpr f.rs e1c,
+    e1bLit := tflatToExpr f.rs e1b,
     e1Lit := tflatToExpr f.rs e1,
     tflatTyE, tflatTyMidE,
     m0Lit := tflatToExpr rs' m0, m1Lit := tflatToExpr rs' m1,
@@ -532,7 +695,8 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     m5fLit := tflatToExpr rs' m5f, m5Lit := tflatToExpr rs' m5,
     extCtorLit, hintLit := hintsListE.getArg! 1,
     rawCodeLit := Lean.toExpr rawCode, codeLit := Lean.toExpr code,
-    crossPlans? := cp?, bndNat := bnd, sig := mf.sig
+    crossPlans? := cp?, bndNat := bnd, sig := mf.sig,
+    layout? := layoutRunner?.bind fun run => run rawCode
   }
 
 /-- Evaluate a single `TFlatFn` with oracle hint `h` across all `earlyOptFlat` and `midStageFlat`
@@ -540,14 +704,15 @@ pass boundaries, returning `EvalStagedFnData` for staged singleton `SegChunks` v
 def makeStagedFnEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneExt : Bool) (hs : List I.Hints)
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (layoutRunner? : Option (List I.Directive → Option EvalLayoutStageData) := none) :
     List TFlatFn → Except String EvalStagedFnData :=
   fun fs => do
     let [f] := fs
       | throw s!"staged fn cert: expected singleton TFlatFn list, got {fs.length}"
     let [h] := hs
       | throw s!"staged fn cert: expected singleton hints list, got {hs.length}"
-    let pass ← evalStagedFnPass I lt raBytes ext0 exits nX maxBound h f
+    let pass ← evalStagedFnPass I lt raBytes ext0 exits nX maxBound h f layoutRunner?
     let mfSig : SigEntry := pass.sig
     let mf := midStageFlatWith lt h.crossData (earlyOptFlat f)
     let ext := TFlat.ext mf.body
@@ -562,12 +727,13 @@ def makeStagedFnEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 accumulated callee table `extCallees`, suitable for a single `evalExpr` per `seg_cert!`. -/
 def makeStagedPassRunner (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (exits : List Sym) (nX maxBound : Nat) (hs : List I.Hints)
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (layoutRunner? : Option (List I.Directive → Option EvalLayoutStageData) := none) :
     Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData :=
   fun idx extCallees f => do
     let some h := hs[idx]?
       | throw s!"staged cert: hint index {idx} out of range ({hs.length})"
-    evalStagedFnPass I lt raBytes extCallees exits nX maxBound h f
+    evalStagedFnPass I lt raBytes extCallees exits nX maxBound h f layoutRunner?
 
 private def addPrivDef (declNm : Name) (ty val : Lean.Expr) : CoreM Name :=
   withCurrHeartbeats do
@@ -589,17 +755,25 @@ private def addPrivThm (declNm : Name) (ty val : Lean.Expr) : CoreM Name := do
   addCertThm pnm ty val
   return pnm
 
+private def addOrReusePrivDef (declNm : Name) (ty lit prevLit : Lean.Expr) (prevNm : Name) :
+    CoreM Name :=
+  if lit == prevLit then pure prevNm else addPrivDef declNm ty lit
+
 private def appF (fn : Name) (asArg rsArg x : Lean.Expr) : Lean.Expr :=
   mkApp3 (Lean.mkConst fn) asArg rsArg x
 
 private def emitEarlyThms (auxNs : Name) (f0C : Lean.Expr) (sd : EvalStagedPassData) :
-    CoreM (Lean.Expr × Name) := do
+    CoreM (Lean.Expr × Name × Name) := do
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
+  let boolTy := Lean.mkConst ``Bool
   let e0aNm ← addPrivDef (auxNs ++ `s_e0a) sd.tflatTyE sd.e0aLit
-  let e0Nm ← addPrivDef (auxNs ++ `s_e0) sd.tflatTyE sd.e0Lit
-  let e1aNm ← addPrivDef (auxNs ++ `s_e1a) sd.tflatTyE sd.e1aLit
-  let e1bNm ← addPrivDef (auxNs ++ `s_e1b) sd.tflatTyE sd.e1bLit
-  let e1Nm ← addPrivDef (auxNs ++ `s_e1) sd.tflatTyE sd.e1Lit
+  let e0Nm ← addOrReusePrivDef (auxNs ++ `s_e0) sd.tflatTyE sd.e0Lit sd.e0aLit e0aNm
+  let e1a0Nm ← addOrReusePrivDef (auxNs ++ `s_e1a0) sd.tflatTyE sd.e1a0Lit sd.e0Lit e0Nm
+  let e1a1Nm ← addOrReusePrivDef (auxNs ++ `s_e1a1) sd.tflatTyE sd.e1a1Lit sd.e1a0Lit e1a0Nm
+  let e1aNm ← addOrReusePrivDef (auxNs ++ `s_e1a) sd.tflatTyE sd.e1aLit sd.e1a1Lit e1a1Nm
+  let e1cNm ← addOrReusePrivDef (auxNs ++ `s_e1c) sd.tflatTyE sd.e1cLit sd.e1aLit e1aNm
+  let e1bNm ← addOrReusePrivDef (auxNs ++ `s_e1b) sd.tflatTyE sd.e1bLit sd.e1cLit e1cNm
+  let e1Nm ← addOrReusePrivDef (auxNs ++ `s_e1) sd.tflatTyE sd.e1Lit sd.e1bLit e1bNm
   let fAsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.as) f0C
   let fRsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) f0C
   let fBodyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.body) f0C
@@ -618,22 +792,76 @@ private def emitEarlyThms (auxNs : Name) (f0C : Lean.Expr) (sd : EvalStagedPassD
   let hE0Pf := mkAppN (Lean.mkConst `LeanQbe.T.earlyCore_eq_staged)
     #[fAsE, fRsE, fBodyE, Lean.mkConst e0aNm, Lean.mkConst e0Nm,
       Lean.mkConst hE0a, Lean.mkConst hE0Step]
-  let hE1a ← addPrivEq (auxNs ++ `h_e1a) sd.tflatTyE
-    (appF `LeanQbe.T.stagedEarlyMid fAsE fRsE (Lean.mkConst e0Nm)) (Lean.mkConst e1aNm)
-  let hE1b ← addPrivEq (auxNs ++ `h_e1b) sd.tflatTyE
-    (appF `LeanQbe.T.stagedEarlyZp fAsE fRsE (Lean.mkConst e1aNm)) (Lean.mkConst e1bNm)
+  let e0C := Lean.mkConst e0Nm
+  let e1a0C := Lean.mkConst e1a0Nm
+  let e1a1C := Lean.mkConst e1a1Nm
+  let e1aC := Lean.mkConst e1aNm
+  let e1cC := Lean.mkConst e1cNm
+  let e1bC := Lean.mkConst e1bNm
+  let hg0E := mkApp2 (Lean.mkConst ``LeanQbe.T.hasAnyGroup) fRsE e0C
+  let if0E := mkApp5 (Lean.mkConst ``ite [.one]) sd.tflatTyE
+    (mkApp3 (Lean.mkConst ``Eq [.one]) boolTy hg0E (Lean.mkConst ``Bool.true))
+    (mkApp2 (Lean.mkConst ``instDecidableEqBool) hg0E (Lean.mkConst ``Bool.true))
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
+      (Lean.mkConst ``Bool.false) fAsE fRsE e0C) e0C
+  let hE1a0 ← addPrivEq (auxNs ++ `h_e1a0) sd.tflatTyE if0E e1a0C
+  let hE1a1 ← addPrivEq (auxNs ++ `h_e1a1) sd.tflatTyE
+    (appF ``LeanQbe.T.simplifyGroupFastFlat fAsE fRsE e1a0C) e1a1C
+  let hE1a2 ← addPrivEq (auxNs ++ `h_e1a2) sd.tflatTyE
+    (mkApp5 (Lean.mkConst ``LeanQbe.T.peelFastWithFlat)
+      (mkNatLit 24) (mkNatLit 40) fAsE fRsE e1a1C) e1aC
+  let sgFn := mkApp2 (Lean.mkConst ``LeanQbe.T.simplifyGroupFastFlat) fAsE fRsE
+  let pfSg := mkApp6 (Lean.mkConst ``Eq.trans [.one]) sd.tflatTyE
+    (mkApp sgFn if0E) (mkApp sgFn e1a0C) e1a1C
+    (mkApp6 (Lean.mkConst ``congrArg [.one, .one]) sd.tflatTyE sd.tflatTyE
+      if0E e1a0C sgFn (Lean.mkConst hE1a0))
+    (Lean.mkConst hE1a1)
+  let peelFn := mkApp4 (Lean.mkConst ``LeanQbe.T.peelFastWithFlat)
+    (mkNatLit 24) (mkNatLit 40) fAsE fRsE
+  let pfE1a := mkApp6 (Lean.mkConst ``Eq.trans [.one]) sd.tflatTyE
+    (mkApp peelFn (mkApp sgFn if0E)) (mkApp peelFn e1a1C) e1aC
+    (mkApp6 (Lean.mkConst ``congrArg [.one, .one]) sd.tflatTyE sd.tflatTyE
+      (mkApp sgFn if0E) e1a1C peelFn pfSg)
+    (Lean.mkConst hE1a2)
+  let hE1a ← addPrivThm (auxNs ++ `h_e1a)
+    (mkApp3 (Lean.mkConst ``Eq [.one]) sd.tflatTyE
+      (appF `LeanQbe.T.stagedEarlyMid fAsE fRsE e0C) e1aC) pfE1a
+  let hgaE := mkApp2 (Lean.mkConst ``LeanQbe.T.hasAnyGroup) fRsE e1aC
+  let zpIfE := mkApp5 (Lean.mkConst ``ite [.one]) sd.tflatTyE
+    (mkApp3 (Lean.mkConst ``Eq [.one]) boolTy hgaE (Lean.mkConst ``Bool.true))
+    (mkApp2 (Lean.mkConst ``instDecidableEqBool) hgaE (Lean.mkConst ``Bool.true))
+    (mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.zeroPeelWith)
+      (Lean.mkConst `LeanQbe.T.stagedZpCfg24) fRsE e1aC) e1aC
+  let hE1c ← addPrivEq (auxNs ++ `h_e1c) sd.tflatTyE zpIfE e1cC
+  let hE1bs ← addPrivEq (auxNs ++ `h_e1bs) sd.tflatTyE
+    (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+      (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE e1cC)) e1bC
+  let fcFn := Lean.mkLambda `x .default sd.tflatTyE
+    (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+      (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE (Lean.mkBVar 0)))
+  let pfE1b := mkApp6 (Lean.mkConst ``Eq.trans [.one]) sd.tflatTyE
+    (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+      (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE zpIfE))
+    (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+      (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE e1cC)) e1bC
+    (mkApp6 (Lean.mkConst ``congrArg [.one, .one]) sd.tflatTyE sd.tflatTyE
+      zpIfE e1cC fcFn (Lean.mkConst hE1c))
+    (Lean.mkConst hE1bs)
+  let hE1b ← addPrivThm (auxNs ++ `h_e1b)
+    (mkApp3 (Lean.mkConst ``Eq [.one]) sd.tflatTyE
+      (appF `LeanQbe.T.stagedEarlyZp fAsE fRsE e1aC) e1bC) pfE1b
   let hE1s ← addPrivEq (auxNs ++ `h_e1s) sd.tflatTyE
     (mkApp4 (Lean.mkConst ``LeanQbe.T.dcePFlatCfg) (Lean.mkConst ``LeanQbe.T.OptConfig.o2)
-      fAsE fRsE (Lean.mkConst e1bNm)) (Lean.mkConst e1Nm)
+      fAsE fRsE e1bC) (Lean.mkConst e1Nm)
   let hE1Pf := mkAppN (Lean.mkConst `LeanQbe.T.stagedEarlyTail_eq)
-    #[fAsE, fRsE, Lean.mkConst e0Nm, Lean.mkConst e1aNm, Lean.mkConst e1bNm, Lean.mkConst e1Nm,
+    #[fAsE, fRsE, e0C, e1aC, e1bC, Lean.mkConst e1Nm,
       Lean.mkConst hE1a, Lean.mkConst hE1b, Lean.mkConst hE1s]
   let pf := mkAppN (Lean.mkConst `LeanQbe.T.earlyOptFlat_eq)
-    #[f0C, Lean.mkConst e0Nm, Lean.mkConst e1Nm, hE0Pf, hE1Pf]
+    #[f0C, e0C, Lean.mkConst e1Nm, hE0Pf, hE1Pf]
   let ty := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) flatTy
     (mkApp (Lean.mkConst ``LeanQbe.T.earlyOptFlat) f0C) efC
   let hEfNm ← addPrivThm (auxNs ++ `h_ef) ty pf
-  return (efC, hEfNm)
+  return (efC, hEfNm, e1Nm)
 
 private inductive EmittedCrossTfTree where
   | leaf (tfC pLit : Lean.Expr)
@@ -945,16 +1173,17 @@ private def emitCrossWithPlanStep (subNs : Name) (lAsE lRsE tflatTyMidE planC tf
 /-- Emit sub-staged `pathCondOptFlat` or `pathCondOptFlatWith` theorem, returning
 `(outConst, hPathCondNm)`. -/
 private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Expr)
-    (plansC? : Option (Lean.Expr × Lean.Expr)) (pc : EvalPathCondExpr) :
-    CoreM (Lean.Expr × Name) := do
+    (plansC? : Option (Lean.Expr × Lean.Expr)) (pc : EvalPathCondExpr)
+    (inLit? : Option Lean.Expr := none) :
+    CoreM (Lean.Expr × Name × Option Lean.Expr) := do
   let boolTy := Lean.mkConst ``Bool
   let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
   let pairPlanTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) crossPlanTy crossPlanTy
   let hgLhs := mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.tflatHasGroup) lRsE tfC
   match plansC?, pc with
   | none, .leaf outLit =>
-    let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
-    let outC := Lean.mkConst outNm
+    let outC ← if inLit? == some outLit then pure tfC
+      else Lean.mkConst <$> addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
     let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.false)
     let hCore ← addPrivEq (subNs ++ `h_core) tflatTyMidE
       (appF ``LeanQbe.T.OptFlatPathCond.pathCondCoreFlat lAsE lRsE tfC) outC
@@ -962,10 +1191,10 @@ private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Exp
       #[lAsE, lRsE, tfC, outC, Lean.mkConst hHg, Lean.mkConst hCore]
     let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
       (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE tfC) outC
-    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf, some outLit)
   | some (cp1C, cp2C), .leaf outLit =>
-    let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
-    let outC := Lean.mkConst outNm
+    let outC ← if inLit? == some outLit then pure tfC
+      else Lean.mkConst <$> addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
     let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.false)
     let hCore ← addPrivEq (subNs ++ `h_core) tflatTyMidE
       (appF ``LeanQbe.T.OptFlatPathCond.pathCondCoreFlat lAsE lRsE tfC) outC
@@ -976,7 +1205,7 @@ private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Exp
     let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
       (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
         somePairE lAsE lRsE tfC) outC
-    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf, some outLit)
   | none, .groupAuto s1 s2 =>
     let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.true)
     let (midC, h1Nm) ← emitCrossOnceThm (subNs ++ `sw1) lAsE lRsE tflatTyMidE tfC s1
@@ -985,7 +1214,7 @@ private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Exp
       #[lAsE, lRsE, tfC, midC, outC, Lean.mkConst hHg, Lean.mkConst h1Nm, Lean.mkConst h2Nm]
     let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
       (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE tfC) outC
-    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf, s2.outLit?.orElse fun _ => s1.outLit?)
   | some (cp1C, cp2C), .groupPlans v1 midLit? v2 outLit? =>
     let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.true)
     let (midC, h1Nm) ←
@@ -1000,15 +1229,16 @@ private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Exp
     let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
       (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
         somePairE lAsE lRsE tfC) outC
-    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf, outLit?.orElse fun _ => midLit?)
   | _, _ => throwError "emitPathCondThm: mismatched CrossPlan option and trace"
 
 private def emitCondThreadThm (subNs : Name) (lAsE lRsE tflatTyMidE m5aC : Lean.Expr)
-    (midLit? : Option Lean.Expr) (m5bLit : Lean.Expr) : CoreM (Lean.Expr × Name) := do
+    (midLit? : Option Lean.Expr) (m5bLit : Lean.Expr) (m5aLit? : Option Lean.Expr := none) :
+    CoreM (Lean.Expr × Name) := do
   let boolTy := Lean.mkConst ``Bool
   let prodTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tflatTyMidE boolTy
-  let m5bNm ← addPrivDef (subNs ++ `s_m5b) tflatTyMidE m5bLit
-  let m5bC := Lean.mkConst m5bNm
+  let m5bC ← if m5aLit? == some m5bLit then pure m5aC
+    else Lean.mkConst <$> addPrivDef (subNs ++ `s_m5b) tflatTyMidE m5bLit
   let pf ← match midLit? with
     | none =>
       let rhs := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) tflatTyMidE boolTy
@@ -1032,26 +1262,28 @@ private def emitCondThreadThm (subNs : Name) (lAsE lRsE tflatTyMidE m5aC : Lean.
     (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE m5aC) m5bC
   return (m5bC, ← addPrivThm (subNs ++ `h_m5b) ty pf)
 
-private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : EvalStagedPassData) :
+private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (e1Nm : Name)
+    (sd : EvalStagedPassData) :
     CoreM (Lean.Expr × Name) := do
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-  let m0Nm ← addPrivDef (auxNs ++ `s_m0) sd.tflatTyMidE sd.m0Lit
-  let m1Nm ← addPrivDef (auxNs ++ `s_m1) sd.tflatTyMidE sd.m1Lit
-  let m2aNm ← addPrivDef (auxNs ++ `s_m2a) sd.tflatTyMidE sd.m2aLit
-  let m2bNm ← addPrivDef (auxNs ++ `s_m2b) sd.tflatTyMidE sd.m2bLit
-  let m2Nm ← addPrivDef (auxNs ++ `s_m2) sd.tflatTyMidE sd.m2Lit
-  let m3a0Nm ← addPrivDef (auxNs ++ `s_m3a0) sd.tflatTyMidE sd.m3a0Lit
-  let m3aNm ← addPrivDef (auxNs ++ `s_m3a) sd.tflatTyMidE sd.m3aLit
-  let m3cNm ← addPrivDef (auxNs ++ `s_m3c) sd.tflatTyMidE sd.m3cLit
-  let m3bNm ← addPrivDef (auxNs ++ `s_m3b) sd.tflatTyMidE sd.m3bLit
-  let m3Nm ← addPrivDef (auxNs ++ `s_m3) sd.tflatTyMidE sd.m3Lit
-  let m4a0Nm ← addPrivDef (auxNs ++ `s_m4a0) sd.tflatTyMidE sd.m4a0Lit
-  let m4aNm ← addPrivDef (auxNs ++ `s_m4a) sd.tflatTyMidE sd.m4aLit
-  let m4Nm ← addPrivDef (auxNs ++ `s_m4) sd.tflatTyMidE sd.m4Lit
-  let m5c0Nm ← addPrivDef (auxNs ++ `s_m5c0) sd.tflatTyMidE sd.m5c0Lit
-  let m5cNm ← addPrivDef (auxNs ++ `s_m5c) sd.tflatTyMidE sd.m5cLit
-  let m5fNm ← addPrivDef (auxNs ++ `s_m5f) sd.tflatTyMidE sd.m5fLit
-  let m5Nm ← addPrivDef (auxNs ++ `s_m5) sd.tflatTyMidE sd.m5Lit
+  let m0Nm ← if sd.tflatTyE == sd.tflatTyMidE && sd.m0Lit == sd.e1Lit then pure e1Nm
+    else addPrivDef (auxNs ++ `s_m0) sd.tflatTyMidE sd.m0Lit
+  let m1Nm ← addOrReusePrivDef (auxNs ++ `s_m1) sd.tflatTyMidE sd.m1Lit sd.m0Lit m0Nm
+  let m2aNm ← addOrReusePrivDef (auxNs ++ `s_m2a) sd.tflatTyMidE sd.m2aLit sd.m1Lit m1Nm
+  let m2bNm ← addOrReusePrivDef (auxNs ++ `s_m2b) sd.tflatTyMidE sd.m2bLit sd.m2aLit m2aNm
+  let m2Nm ← addOrReusePrivDef (auxNs ++ `s_m2) sd.tflatTyMidE sd.m2Lit sd.m2bLit m2bNm
+  let m3a0Nm ← addOrReusePrivDef (auxNs ++ `s_m3a0) sd.tflatTyMidE sd.m3a0Lit sd.m2Lit m2Nm
+  let m3aNm ← addOrReusePrivDef (auxNs ++ `s_m3a) sd.tflatTyMidE sd.m3aLit sd.m3a0Lit m3a0Nm
+  let m3cNm ← addOrReusePrivDef (auxNs ++ `s_m3c) sd.tflatTyMidE sd.m3cLit sd.m3aLit m3aNm
+  let m3bNm ← addOrReusePrivDef (auxNs ++ `s_m3b) sd.tflatTyMidE sd.m3bLit sd.m3cLit m3cNm
+  let m3Nm ← addOrReusePrivDef (auxNs ++ `s_m3) sd.tflatTyMidE sd.m3Lit sd.m3bLit m3bNm
+  let m4a0Nm ← addOrReusePrivDef (auxNs ++ `s_m4a0) sd.tflatTyMidE sd.m4a0Lit sd.m3Lit m3Nm
+  let m4aNm ← addOrReusePrivDef (auxNs ++ `s_m4a) sd.tflatTyMidE sd.m4aLit sd.m4a0Lit m4a0Nm
+  let m4Nm ← addOrReusePrivDef (auxNs ++ `s_m4) sd.tflatTyMidE sd.m4Lit sd.m4aLit m4aNm
+  let m5c0Nm ← addOrReusePrivDef (auxNs ++ `s_m5c0) sd.tflatTyMidE sd.m5c0Lit sd.m4Lit m4Nm
+  let m5cNm ← addOrReusePrivDef (auxNs ++ `s_m5c) sd.tflatTyMidE sd.m5cLit sd.m5c0Lit m5c0Nm
+  let m5fNm ← addOrReusePrivDef (auxNs ++ `s_m5f) sd.tflatTyMidE sd.m5fLit sd.m5cLit m5cNm
+  let m5Nm ← addOrReusePrivDef (auxNs ++ `s_m5) sd.tflatTyMidE sd.m5Lit sd.m5fLit m5fNm
   let efAsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.as) efC
   let efRsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) efC
   let efBodyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.body) efC
@@ -1152,16 +1384,16 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
   | none =>
     let hCd ← addPrivEq (auxNs ++ `h_cd) decOptTy decLhsE
       (mkApp (Lean.mkConst ``Option.none [.zero]) decProdTy)
-    let (m5aC, hM5a) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
-      (Lean.mkConst m4Nm) none sd.pc5a
+    let (m5aC, hM5a, m5aLit?) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
+      (Lean.mkConst m4Nm) none sd.pc5a (some sd.m4Lit)
     let (m5bC, hM5b) ← emitCondThreadThm (auxNs ++ `ct5b) lAsE lRsE sd.tflatTyMidE
-      m5aC sd.ct5bMidLit? sd.m5bLit
+      m5aC sd.ct5bMidLit? sd.m5bLit m5aLit?
     let hM5cPf ← emitTailDupAndMerge m5bC
     let pfMid ← match sd.cleanTail? with
       | some (m5d0Lit, m5dLit, pc5e) =>
         let (hG, hP) ← emitCleanGuards
-        let m5d0Nm ← addPrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit
-        let m5dNm ← addPrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit
+        let m5d0Nm ← addOrReusePrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit sd.m5cLit m5cNm
+        let m5dNm ← addOrReusePrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit m5d0Lit m5d0Nm
         let hM5d0 ← mkEq "h_m5d0" (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
           (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))) m5d0Nm
         let hM5d1 ← mkEq "h_m5d1" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
@@ -1169,8 +1401,8 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
         let hM5dPf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5d_eq)
           #[lAsE, lRsE, Lean.mkConst m5cNm, Lean.mkConst m5d0Nm, Lean.mkConst m5dNm,
             Lean.mkConst hM5d0, Lean.mkConst hM5d1]
-        let (m5eC, hM5e) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
-          (Lean.mkConst m5dNm) none pc5e
+        let (m5eC, hM5e, _) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
+          (Lean.mkConst m5dNm) none pc5e (some m5dLit)
         let hM5f ← mkEq "h_m5f" (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
           (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE m5eC)) m5fNm
         let hM5m ← mkEq "h_m5m"
@@ -1223,18 +1455,18 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
       (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy decInnerTy cp1C
         (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy optPairPlanTy cp2C p34OptE))
     let hCd ← addPrivEq (auxNs ++ `h_cd) decOptTy decLhsE decRhsE
-    let (m5aC, hM5a) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
-      (Lean.mkConst m4Nm) (some (cp1C, cp2C)) sd.pc5a
+    let (m5aC, hM5a, m5aLit?) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
+      (Lean.mkConst m4Nm) (some (cp1C, cp2C)) sd.pc5a (some sd.m4Lit)
     let (m5bC, hM5b) ← emitCondThreadThm (auxNs ++ `ct5b) lAsE lRsE sd.tflatTyMidE
-      m5aC sd.ct5bMidLit? sd.m5bLit
+      m5aC sd.ct5bMidLit? sd.m5bLit m5aLit?
     let hM5cPf ← emitTailDupAndMerge m5bC
     match sd.cleanTail? with
     | some (m5d0Lit, m5dLit, pc5e) =>
       let some (cp3C, cp4C) := p34Pair?
         | throwError "emitMidThms: clean path requires decoded (p3, p4) plans"
       let (hG, hP) ← emitCleanGuards
-      let m5d0Nm ← addPrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit
-      let m5dNm ← addPrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit
+      let m5d0Nm ← addOrReusePrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit sd.m5cLit m5cNm
+      let m5dNm ← addOrReusePrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit m5d0Lit m5d0Nm
       let hM5d0 ← mkEq "h_m5d0" (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
         (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))) m5d0Nm
       let hM5d1 ← mkEq "h_m5d1" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
@@ -1242,8 +1474,8 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
       let hM5dPf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5d_eq)
         #[lAsE, lRsE, Lean.mkConst m5cNm, Lean.mkConst m5d0Nm, Lean.mkConst m5dNm,
           Lean.mkConst hM5d0, Lean.mkConst hM5d1]
-      let (m5eC, hM5e) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
-        (Lean.mkConst m5dNm) (some (cp3C, cp4C)) pc5e
+      let (m5eC, hM5e, _) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
+        (Lean.mkConst m5dNm) (some (cp3C, cp4C)) pc5e (some m5dLit)
       let hM5f ← mkEq "h_m5f" (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
         (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE m5eC)) m5fNm
       let hM5m ← mkEq "h_m5m"
@@ -1302,6 +1534,254 @@ private structure StagedFnStepOut where
   hBnd : Name
   deriving Inhabited
 
+private def emitStagedPlanOrder (ns : Name) (b : CertBaseEnv) (cTy opsE bsC : Lean.Expr)
+    (st : EvalLayoutStageData) : CoreM (Lean.Expr × Lean.Expr × Name) := do
+  let boolTy := Lean.mkConst ``Bool
+  let symTy := Lean.mkConst ``LeanQbe.T.Sym
+  let natTy := Lean.mkConst ``Nat
+  let intTy := Lean.mkConst ``Int
+  let listNatTy := mkApp (Lean.mkConst ``List [.zero]) natTy
+  let arrNatTy := mkApp (Lean.mkConst ``Array [.zero]) natTy
+  let arrIntTy := mkApp (Lean.mkConst ``Array [.zero]) intTy
+  let arrListNatTy := mkApp (Lean.mkConst ``Array [.zero]) listNatTy
+  let lmapTy := mkApp (Lean.mkConst ``List [.zero])
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) symTy natTy)
+  let cfgTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrListNatTy arrListNatTy
+  let loopsTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrIntTy)
+  let listWeTy := mkApp (Lean.mkConst ``List [.zero])
+    (Lean.mkConst ``LeanQbe.T.BlockLayout.WeightedEdge)
+  let cmTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy natTy))
+  let cpTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) listNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+        (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy)))
+  let bsSzE := mkApp2 (Lean.mkConst ``Array.size [.zero])
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.RawBlock) b.dirTy cTy) bsC
+  let le2E := mkApp4 (Lean.mkConst ``LE.le [.zero]) natTy (Lean.mkConst ``instLENat)
+    bsSzE (mkNatLit 2)
+  let hN ← addPrivEq (ns ++ `h_n) boolTy
+    (mkApp2 (Lean.mkConst ``decide) le2E (mkApp2 (Lean.mkConst ``Nat.decLe) bsSzE (mkNatLit 2)))
+    (Lean.mkConst ``Bool.false)
+  let lmapC := Lean.mkConst (← addPrivDef (ns ++ `s_lmap) lmapTy st.lmapLit)
+  let hLmap ← addPrivEq (ns ++ `h_lmap) lmapTy
+    (mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.buildLabelMap) b.dirTy cTy bsC) lmapC
+  let cfgC := Lean.mkConst (← addPrivDef (ns ++ `s_cfg) cfgTy st.cfgLit)
+  let hCfg ← addPrivEq (ns ++ `h_cfg) cfgTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.buildCfg) b.dirTy cTy bsC lmapC) cfgC
+  let succsE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrListNatTy arrListNatTy cfgC
+  let predsE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrListNatTy arrListNatTy cfgC
+  let reachC := Lean.mkConst (← addPrivDef (ns ++ `s_reach) natTy st.reachLit)
+  let hReach ← addPrivEq (ns ++ `h_reach) natTy
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.computeReachMask) bsSzE succsE) reachC
+  let domC := Lean.mkConst (← addPrivDef (ns ++ `s_dom) arrNatTy st.domLit)
+  let hDom ← addPrivEq (ns ++ `h_dom) arrNatTy
+    (mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.computeDoms) bsSzE reachC predsE) domC
+  let loopsC := Lean.mkConst (← addPrivDef (ns ++ `s_loops) loopsTy st.loopsLit)
+  let hLoops ← addPrivEq (ns ++ `h_loops) loopsTy
+    (mkApp5 (Lean.mkConst ``LeanQbe.T.BlockLayout.computeLoops)
+      bsSzE reachC succsE predsE domC) loopsC
+  let hmE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
+    arrNatTy (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrIntTy) loopsC
+  let ldIhE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
+    arrNatTy (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrIntTy) loopsC
+  let ldE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrNatTy arrIntTy ldIhE
+  let ihE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrNatTy arrIntTy ldIhE
+  let coldC := Lean.mkConst (← addPrivDef (ns ++ `s_cold) natTy st.coldLit)
+  let hCold ← addPrivEq (ns ++ `h_cold) natTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderCold)
+      #[b.dirTy, cTy, opsE, bsC, succsE, ldE]) coldC
+  let edgesC := Lean.mkConst (← addPrivDef (ns ++ `s_edges) listWeTy st.edgesLit)
+  let hEdges ← addPrivEq (ns ++ `h_edges) listWeTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderEdges)
+      #[b.dirTy, cTy, opsE, bsC, lmapC, succsE, predsE, domC, hmE, ldE, ihE, coldC]) edgesC
+  let cmC := Lean.mkConst (← addPrivDef (ns ++ `s_cm) cmTy st.mergeLit)
+  let hMerge ← addPrivEq (ns ++ `h_merge) cmTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderChainMerge)
+      #[b.dirTy, cTy, bsC, predsE, domC, hmE, ldE, ihE, coldC, edgesC]) cmC
+  let chE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy natTy)) cmC
+  let ctCnMhE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy natTy)) cmC
+  let ctE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy natTy) ctCnMhE
+  let cnMhE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy natTy) ctCnMhE
+  let cnE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrNatTy natTy cnMhE
+  let mhE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrNatTy natTy cnMhE
+  let cpC := Lean.mkConst (← addPrivDef (ns ++ `s_cp) cpTy st.predsLit)
+  let hPreds ← addPrivEq (ns ++ `h_preds) cpTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderChainPreds)
+      #[b.dirTy, cTy, bsC, succsE, domC, coldC, chE, cnE, mhE]) cpC
+  let chsE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) listNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+        (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy))) cpC
+  let restCp1 := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) listNatTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+        (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy))) cpC
+  let cicE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) natTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy)) restCp1
+  let restCp2 := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) natTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy
+      (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy)) restCp1
+  let cirE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) natTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy) restCp2
+  let cprCwfpE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) natTy
+    (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) arrNatTy arrNatTy) restCp2
+  let cprE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) arrNatTy arrNatTy cprCwfpE
+  let cwfpE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) arrNatTy arrNatTy cprCwfpE
+  let ordC := Lean.mkConst (← addPrivDef (ns ++ `s_ord) listNatTy st.orderLit)
+  let hPick ← addPrivEq (ns ++ `h_pick) listNatTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderPick)
+      #[b.dirTy, cTy, bsC, succsE, hmE, ihE, chE, ctE, cnE, chsE, cicE, cirE, cprE, cwfpE])
+    ordC
+  let flipC := Lean.mkConst (← addPrivDef (ns ++ `s_flip) natTy st.flipMaskLit)
+  let hFlip ← addPrivEq (ns ++ `h_flip) natTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.BlockLayout.computeFlipMask)
+      #[b.dirTy, cTy, bsC, lmapC, domC, hmE, ldE, ihE, coldC, ordC, mkNatLit 0])
+    flipC
+  let ordFullPf := mkAppN (Lean.mkConst `LeanQbe.T.planOrderAndFlips_staged)
+    #[b.dirTy, cTy, opsE, bsC, lmapC, cfgC, reachC, domC, loopsC, coldC, edgesC, cmC, cpC,
+      ordC, flipC, Lean.mkConst hN, Lean.mkConst hLmap, Lean.mkConst hCfg, Lean.mkConst hReach,
+      Lean.mkConst hDom, Lean.mkConst hLoops, Lean.mkConst hCold, Lean.mkConst hEdges,
+      Lean.mkConst hMerge, Lean.mkConst hPreds, Lean.mkConst hPick, Lean.mkConst hFlip]
+  let planPairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) listNatTy natTy
+  let planPairVal := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) listNatTy natTy ordC flipC
+  let ordTy := mkApp3 (Lean.mkConst ``Eq [.one]) planPairTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.planOrderAndFlips) b.dirTy cTy opsE bsC)
+    planPairVal
+  return (ordC, flipC, ← addPrivThm (ns ++ `h_plan) ordTy ordFullPf)
+
+private def emitStagedPostPair (fnNs : Name) (b : CertBaseEnv)
+    (rawCodeC codeE : Lean.Expr) (sd : EvalStagedPassData) : CoreM Name := do
+  let fallback := fun () => addPrivEq (fnNs ++ `h_lowp) b.listDirTy
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE rawCodeC) codeE
+  let some st := sd.layout? | return ← fallback ()
+  if !sd.rawCodeLit.isAppOfArity ``List.cons 3 then return ← fallback ()
+  let some detected ← Meta.MetaM.run' (detectLayoutPostPair b.isaE b.dirTy)
+    | return ← fallback ()
+  let cTy := detected.cTy
+  let opsE := detected.opsE
+  let ns := fnNs ++ `post
+  let rawArgs := sd.rawCodeLit.getAppArgs
+  let d0Lit := rawArgs[1]!
+  let restLit := rawArgs[2]!
+  let fnLit := Lean.toExpr st.fnSym
+  let boolTy := Lean.mkConst ``Bool
+  let natTy := Lean.mkConst ``Nat
+  let symTy := Lean.mkConst ``LeanQbe.T.Sym
+  let listSymTy := mkApp (Lean.mkConst ``List [.zero]) symTy
+  let rawBlkTy := mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.RawBlock) b.dirTy cTy
+  let listBlkTy := mkApp (Lean.mkConst ``List [.zero]) rawBlkTy
+  let arrBlkTy := mkApp (Lean.mkConst ``Array [.zero]) rawBlkTy
+  let nilSym := mkApp (Lean.mkConst ``List.nil [.zero]) symTy
+  let nilDir := mkApp (Lean.mkConst ``List.nil [.zero]) b.dirTy
+  let nilBlk := mkApp (Lean.mkConst ``List.nil [.zero]) rawBlkTy
+  let rawLenE := mkApp2 (Lean.mkConst ``List.length [.zero]) b.dirTy rawCodeC
+  let bigBoundE ← Meta.MetaM.run' <| mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 30]
+  let ge2_30E := mkApp4 (Lean.mkConst ``GE.ge [.zero]) natTy (Lean.mkConst ``instLENat)
+    rawLenE bigBoundE
+  let hLen ← addPrivEq (ns ++ `h_len) boolTy
+    (mkApp2 (Lean.mkConst ``decide) ge2_30E (mkApp2 (Lean.mkConst ``Nat.decLe) bigBoundE rawLenE))
+    (Lean.mkConst ``Bool.false)
+  let hHead := mkApp2 (Lean.mkConst ``Eq.refl [.one]) b.listDirTy rawCodeC
+  let optSymTy := mkApp (Lean.mkConst ``Option [.zero]) symTy
+  let lblOfE := mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.LayoutOps.labelOf?) b.dirTy cTy
+  let hLbl ← addPrivEq (ns ++ `h_lbl) optSymTy (mkApp2 lblOfE opsE d0Lit)
+    (mkApp2 (Lean.mkConst ``Option.some [.zero]) symTy fnLit)
+  let isRelE := mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.LayoutOps.isRelocatable) b.dirTy cTy
+  let hRel ← addPrivEq (ns ++ `h_rel) boolTy
+    (mkApp3 (Lean.mkConst ``List.all [.zero]) b.dirTy rawCodeC (mkApp isRelE opsE))
+    (Lean.mkConst ``Bool.true)
+  let defC := Lean.mkConst (← addPrivDef (ns ++ `s_def) listSymTy st.definedLit)
+  let hDef ← addPrivEq (ns ++ `h_def) listSymTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.collectLabels) b.dirTy cTy opsE rawCodeC) defC
+  let hNd ← addPrivEq (ns ++ `h_nd) boolTy
+    (mkApp (Lean.mkConst ``LeanQbe.T.BlockLayout.symsNodup) defC) (Lean.mkConst ``Bool.true)
+  let rbC := Lean.mkConst (← addPrivDef (ns ++ `s_rb) listBlkTy st.rawBlocksLit)
+  let hRb ← addPrivEq (ns ++ `h_rb) listBlkTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.BlockLayout.parseBlocksAux)
+      #[b.dirTy, cTy, opsE, defC, nilSym, nilDir, nilBlk, rawCodeC]) rbC
+  let rbLenE := mkApp2 (Lean.mkConst ``List.length [.zero]) rawBlkTy rbC
+  let rbLe2E := mkApp4 (Lean.mkConst ``LE.le [.zero]) natTy (Lean.mkConst ``instLENat)
+    rbLenE (mkNatLit 2)
+  let hRbLen ← addPrivEq (ns ++ `h_rblen) boolTy
+    (mkApp2 (Lean.mkConst ``decide) rbLe2E (mkApp2 (Lean.mkConst ``Nat.decLe) rbLenE (mkNatLit 2)))
+    (Lean.mkConst ``Bool.false)
+  let baseE := mkApp2 (Lean.mkConst ``LeanQbe.T.BlockLayout.freshLabelBase) fnLit defC
+  let blVal := mkAppN (Lean.mkConst ``LeanQbe.T.BlockLayout.assignSynLabels)
+    #[b.dirTy, cTy, fnLit, baseE, mkNatLit 0, rbC]
+  let blC := Lean.mkConst (← addPrivDef (ns ++ `s_bl) listBlkTy st.blocksListLit)
+  let hBl ← addPrivEq (ns ++ `h_bl) listBlkTy blVal blC
+  let hSf ← addPrivEq (ns ++ `h_sf) boolTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.synLabelsFresh) b.dirTy cTy defC blC)
+    (Lean.mkConst ``Bool.true)
+  let bsVal := mkApp2 (Lean.mkConst ``Array.mk [.zero]) rawBlkTy blC
+  let bsC := Lean.mkConst (← addPrivDef (ns ++ `s_bs) arrBlkTy bsVal)
+  let hTv ← addPrivEq (ns ++ `h_tv) boolTy
+    (mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.blocksTermsValid) b.dirTy cTy bsC)
+    (Lean.mkConst ``Bool.true)
+  let (ordC, flipC, hOrd) ← emitStagedPlanOrder ns b cTy opsE bsC st
+  let hChk ← addPrivEq (ns ++ `h_chk) boolTy
+    (mkApp5 (Lean.mkConst ``LeanQbe.T.BlockLayout.checkPerm) b.dirTy cTy opsE bsC ordC)
+    (Lean.mkConst ``Bool.true)
+  let (laidC, wrapPf?) ← match detected.wrapFn? with
+    | none => pure (codeE, none)
+    | some wrapE =>
+      let laidC := Lean.mkConst (← addPrivDef (ns ++ `s_laid) b.listDirTy st.laidOutLit)
+      let hWrap ← addPrivEq (ns ++ `h_wrap) b.listDirTy (mkApp wrapE laidC) codeE
+      pure (laidC, some (wrapE, hWrap))
+  let hEmit ← addPrivEq (ns ++ `h_emit) b.listDirTy
+    (mkApp6 (Lean.mkConst ``LeanQbe.T.BlockLayout.emitPerm) b.dirTy cTy opsE bsC ordC flipC)
+    laidC
+  let hLayoutTy := mkApp3 (Lean.mkConst ``Eq [.one]) b.listDirTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs) b.dirTy cTy opsE rawCodeC) laidC
+  let hLayoutPf := mkAppN (Lean.mkConst `LeanQbe.T.layoutDirs_staged)
+    #[b.dirTy, cTy, opsE, rawCodeC, d0Lit, restLit, fnLit, defC, rbC, blC, bsC, ordC, flipC,
+      laidC, Lean.mkConst hLen, hHead, Lean.mkConst hLbl, Lean.mkConst hRel, Lean.mkConst hDef,
+      Lean.mkConst hNd, Lean.mkConst hRb, Lean.mkConst hRbLen, Lean.mkConst hBl,
+      Lean.mkConst hSf, mkApp2 (Lean.mkConst ``Eq.refl [.one]) arrBlkTy bsC,
+      Lean.mkConst hTv, Lean.mkConst hOrd, Lean.mkConst hChk, Lean.mkConst hEmit]
+  let hLayout ← addPrivThm (ns ++ `h_layout) hLayoutTy hLayoutPf
+  let ldE := mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs) b.dirTy cTy opsE rawCodeC
+  let midE := match wrapPf? with
+    | none => ldE
+    | some (wrapE, _) => mkApp wrapE ldE
+  let listFnTy := Lean.mkForall `xs .default b.listDirTy b.listDirTy
+  let midFnE := Lean.mkLambda `xs .default b.listDirTy <|
+    let core := mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs)
+      b.dirTy cTy opsE (Lean.mkBVar 0)
+    match wrapPf? with
+    | none => core
+    | some (wrapE, _) => mkApp wrapE core
+  let postFnE := mkApp (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE
+  let hPostFn ← addPrivThm (ns ++ `h_pw)
+    (mkApp3 (Lean.mkConst ``Eq [.one]) listFnTy postFnE midFnE)
+    (mkApp2 (Lean.mkConst ``Eq.refl [.one]) listFnTy midFnE)
+  let hPostWrap := mkApp6 (Lean.mkConst ``congrFun [.one, .one]) b.listDirTy
+    (Lean.mkLambda `xs .default b.listDirTy b.listDirTy) postFnE midFnE
+    (Lean.mkConst hPostFn) rawCodeC
+  let tailPf := match wrapPf? with
+    | none => Lean.mkConst hLayout
+    | some (wrapE, hWrap) =>
+      let argPf := mkApp6 (Lean.mkConst ``congrArg [.one, .one])
+        b.listDirTy b.listDirTy ldE laidC wrapE (Lean.mkConst hLayout)
+      mkApp6 (Lean.mkConst ``Eq.trans [.one]) b.listDirTy
+        (mkApp wrapE ldE) (mkApp wrapE laidC) codeE argPf (Lean.mkConst hWrap)
+  let fullTy := mkApp3 (Lean.mkConst ``Eq [.one]) b.listDirTy
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE rawCodeC) codeE
+  let fullPf := mkApp6 (Lean.mkConst ``Eq.trans [.one]) b.listDirTy
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE rawCodeC) midE codeE
+    hPostWrap tailPf
+  addPrivThm (fnNs ++ `h_lowp) fullTy fullPf
+
 private def emitStagedFnStep (fnNs : Name) (b : CertBaseEnv)
     (extE flatFnE codeE : Lean.Expr) (sd : EvalStagedPassData) :
     CoreM StagedFnStepOut := do
@@ -1312,14 +1792,14 @@ private def emitStagedFnStep (fnNs : Name) (b : CertBaseEnv)
   let f0C := Lean.mkConst f0Nm
   let hWf ← addPrivEq (fnNs ++ `h_wf) boolTy
     (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.wfCheck) f0C) (Lean.mkConst ``Bool.true)
-  let (efC, hEf) ← emitEarlyThms fnNs f0C sd
+  let (efC, hEf, e1Nm) ← Lean.Core.withCurrHeartbeats <| emitEarlyThms fnNs f0C sd
   let hSupp ← addPrivEq (fnNs ++ `h_supp) boolTy
     (mkApp2 (Lean.mkConst ``LeanQbe.T.TFlatFn.supportsSource) b.ltE efC)
     (Lean.mkConst ``Bool.true)
   let h0Nm ← addPrivDef (fnNs ++ `s_h0)
     (mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) b.isaE) sd.hintLit
   let h0C := Lean.mkConst h0Nm
-  let (mfC, hMf) ← emitMidThms fnNs b.isaE b.ltE efC h0C sd
+  let (mfC, hMf) ← Lean.Core.withCurrHeartbeats <| emitMidThms fnNs b.isaE b.ltE efC h0C e1Nm sd
   let extTy := Lean.mkConst ``LeanQbe.T.Rega.Ext
   let extNm ← addPrivDef (fnNs ++ `s_ext) extTy sd.extCtorLit
   let extC := Lean.mkConst extNm
@@ -1334,17 +1814,16 @@ private def emitStagedFnStep (fnNs : Name) (b : CertBaseEnv)
     mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy rawCodeC
   let okCodeE :=
     mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy codeE
-  let hLow0 ← addPrivEq (fnNs ++ `h_low0) excCodeTy
+  let hLow0 ← Lean.Core.withCurrHeartbeats <| addPrivEq (fnNs ++ `h_low0) excCodeTy
     (mkApp4 (Lean.mkConst ``LeanQbe.T.Rega.lowerFlatFn) b.isaE h0C extC mfC) okRawE
-  let hLowP ← addPrivEq (fnNs ++ `h_lowp) b.listDirTy
-    (mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE rawCodeC) codeE
+  let hLowP ← Lean.Core.withCurrHeartbeats <| emitStagedPostPair fnNs b rawCodeC codeE sd
   let lowPf := mkAppN (Lean.mkConst `LeanQbe.T.lowerFlatFnPost_eq)
     #[b.isaE, h0C, extC, mfC, rawCodeC, codeE, Lean.mkConst hLow0, Lean.mkConst hLowP]
   let lowTy := mkApp3 (Lean.mkConst ``Eq [.one]) excCodeTy
     (mkApp4 (Lean.mkConst ``LeanQbe.T.lowerFlatFnPost) b.isaE h0C extC mfC) okCodeE
   let hLow ← addPrivThm (fnNs ++ `h_low) lowTy lowPf
   let optNatTy := mkApp (Lean.mkConst ``Option [.zero]) tys.natTy
-  let hBnd ← addPrivEq (fnNs ++ `h_bnd) optNatTy
+  let hBnd ← Lean.Core.withCurrHeartbeats <| addPrivEq (fnNs ++ `h_bnd) optNatTy
     (mkAppN (Lean.mkConst ``LeanQbe.T.checkAndBoundExt)
       #[b.isaE, b.raE, b.exitsE, b.nXE, extE, h0C, extC])
     (mkApp2 (Lean.mkConst ``Option.some [.zero]) tys.natTy (mkNatLit sd.bndNat))
@@ -1406,22 +1885,25 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
       (Lean.mkConst ac.codeNm) (Lean.mkConst ac.boundsNm))
   let cmFlatPubTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) excTy cmFlatLhs cmRhs
   if k == 1 then
-    let sd ← match evalFn fnIdx0 chunkExt chunkFlats[0]! with
-      | .ok v => pure v | .error e => throwError "{e}"
-    let st ← emitStagedFnStep chunkNs b (Lean.mkConst ac.extNm) chunkFlatEs[0]!
-      (Lean.mkConst ac.codeNm) sd
-    addCertThm cmFlatNm cmFlatPubTy (mkSingleFlatPf b (Lean.mkConst ac.extNm) st)
+    Lean.Core.withCurrHeartbeats do
+      let sd ← match evalFn fnIdx0 chunkExt chunkFlats[0]! with
+        | .ok v => pure v | .error e => throwError "{e}"
+      let st ← emitStagedFnStep chunkNs b (Lean.mkConst ac.extNm) chunkFlatEs[0]!
+        (Lean.mkConst ac.codeNm) sd
+      addCertThm cmFlatNm cmFlatPubTy (mkSingleFlatPf b (Lean.mkConst ac.extNm) st)
   else
     let mut curExtList := chunkExt
     let mut curExtE := Lean.mkConst ac.extNm
     let mut steps : Array StagedFnStepOut := #[]
     let mut stepExtEs : Array Lean.Expr := #[]
     for j in [:k] do
-      let sd ← match evalFn (fnIdx0 + j) curExtList chunkFlats[j]! with
-        | .ok v => pure v | .error e => throwError "{e}"
-      let fnNs := chunkNs ++ Name.mkSimple s!"f{j}"
-      let sCodeNm ← addPrivDef (fnNs ++ `s_code) b.listDirTy sd.codeLit
-      let st ← emitStagedFnStep fnNs b curExtE chunkFlatEs[j]! (Lean.mkConst sCodeNm) sd
+      let (sd, st) ← Lean.Core.withCurrHeartbeats do
+        let sd ← match evalFn (fnIdx0 + j) curExtList chunkFlats[j]! with
+          | .ok v => pure v | .error e => throwError "{e}"
+        let fnNs := chunkNs ++ Name.mkSimple s!"f{j}"
+        let sCodeNm ← addPrivDef (fnNs ++ `s_code) b.listDirTy sd.codeLit
+        let st ← emitStagedFnStep fnNs b curExtE chunkFlatEs[j]! (Lean.mkConst sCodeNm) sd
+        pure (sd, st)
       stepExtEs := stepExtEs.push curExtE
       steps := steps.push st
       curExtList := (sd.sig, sd.bndNat) :: curExtList

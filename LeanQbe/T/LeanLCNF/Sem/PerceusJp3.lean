@@ -17,12 +17,6 @@ open LeanQbe.T
 
 section StaticAgreeLemmas
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = Except.ok b) : ∃ a, x = Except.ok a ∧ f a = Except.ok b := by
-  cases x with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, h⟩
-
 /-- Static agreement on live variable types, liveness, and `sharedPreds` across paths. -/
 @[expose] public def StaticAgree (avoidIds : List Nat) (ctx0 ctx : RcCtx) : Prop :=
   (∀ id ∈ avoidIds, (ctx.get? id).map RcVar.isLive = some true →
@@ -268,9 +262,10 @@ public theorem checkVal_step_agree {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
     simp only [pure, Except.pure, Except.ok.injEq] at hrest
     exact of_put_only hrest.symm rfl
   | box _ y =>
-    obtain ⟨_, _, hrest⟩ := except_bind_ok hcv
-    simp only [pure, Except.pure, Except.ok.injEq] at hrest
-    exact of_put_only hrest.symm rfl
+    simp only [pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hcv
+    repeat (split at hcv <;> try (cases hcv; done))
+    cases hcv
+    exact of_put_only rfl rfl
   | unbox y =>
     obtain ⟨_, _, hrest⟩ := except_bind_ok hcv
     simp only [pure, Except.pure, Except.ok.injEq] at hrest

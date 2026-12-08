@@ -331,7 +331,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
         arCtxMem cx sMid ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
         array (t := i32) s.qm qm ⋆ array (t := i32) sMid.ix2 bArr ⋆ Rbase) mC →
       Q (k, ⟨⟩) mC) :
-    wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr 16#64) mW := by
+    wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr) mW := by
   have hl_s : ArCtxLengthsOk s := arCtxMem_lengths4 (sep_cast hmW (by ac_rfl) :
     (arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
       array (t := i32) s.qm qm ⋆ (array64 s.ql ql ⋆ array64 s.qh qh ⋆
@@ -508,7 +508,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
       (array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bArr ⋆
         array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
         array (t := i32) s.qm qm ⋆ R0) mW →
-      wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr 16#64) mW) :
+      wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr) mW) :
     wp Γ Q X (sortCombineMergeExpr cx s.qn s.ix s.ix2 poolPtr s.qm) m2 := by
   let Rmerge : Mem 64 → Prop :=
     array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆ R0

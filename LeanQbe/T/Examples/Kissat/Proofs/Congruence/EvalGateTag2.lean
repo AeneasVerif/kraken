@@ -22,8 +22,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Congruence Gate Re-Evaluation ITE-Gate WP (`EvalGateTag2`)
@@ -131,181 +131,160 @@ private theorem ev_tag2_case7_wp (Γ : Env)
         have hlhs'_lt : lhs'.toNat < 2 * h0.cur_vars.toNat := ev_xor1_bit01_lt hlhs_lt hbit01
         have hr0_lt : r0.toNat < 2 * h0.cur_vars.toNat := t2_bv32_and_not1_lt hlc_lt
         have hr1_lt : r1.toNat < 2 * h0.cur_vars.toNat := t2_bv32_and_not1_lt hlt_lt
-        refine wp_join_group (ts := [i32, i32, .bool, .bool])
-          (fun (htag', har', nh', _, ()) mj => ∃ hj vsj,
-            EvCoreOk maxA F0 F_cur g_len g.toNat ctrl_off o b t i q ht_off ht_sz
-              scr0 scr_in h0 hj vs0 vsj ∧
-            (nh' = true →
-              EvHashGateOk maxA F_cur h0.cur_vars.toNat gtype htag' har' lhs' vsj.tmp_lits) ∧
-            EvHeap hj hp vsj R mj) ?_ ?_
-        · rintro _ ⟨htag', har', nh', ch', ⟨⟩⟩ mj ⟨hj, vsj, hokj, hgatej, hmj⟩
+      fjoin (fun (htag', har', nh', _, ()) mj => ∃ hj vsj,
+        EvCoreOk maxA F0 F_cur g_len g.toNat ctrl_off o b t i q ht_off ht_sz
+          scr0 scr_in h0 hj vs0 vsj ∧
+        (nh' = true →
+          EvHashGateOk maxA F_cur h0.cur_vars.toNat gtype htag' har' lhs' vsj.tmp_lits) ∧
+        EvHeap hj hp vsj R mj)
+      · ftactic =>
+          rename_i _ mj hj vsj hokj hgatej hmj
           dsimp only [Blocks.get]
-          exact hJ1179 (lhs', htag', har', nh', ch', false, _, _, _, ()) mj
-            ⟨hj, vsj, hokj, hgatej, fun h => absurd h (by decide), hmj⟩
-        · intro J1199 hJ1199
-          sym =>
+          exact (wp_jump _ _).mpr (hJ1179 (lhs', htag', har', nh', _, false, _, _, _, ()) mj
+            ⟨hj, vsj, hokj, hgatej, fun h => absurd h (by decide), hmj⟩)
+      · fsteps_nogrp
+        · ftactic =>
+            have hr_eq : r0 = r1 := hc
+            have hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [(lhs' ^^^ 1#32).toNat]) :=
+              ev_entails_of_eval fun α hα => by
+                have h1 := hlhs_xor α hα
+                change evalLitVal α lhs'.toNat =
+                  (evalLitVal α r0.toNat != evalLitVal α r1.toNat) at h1
+                rw [hr_eq] at h1; simp only [bne_self_eq_false] at h1
+                rw [cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg, h1]; rfl
+            refine ev_unit_wp Γ hUnit hok0 (ev_bv32_xor1_lt_cv hlhs'_lt) hent hm0 hQ2
+              fun ch' h' vs' m' _ _ hok' hm' => ?_
+            sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+              (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+        · fjoin_same (fun (m0v, ()) =>
+              m0v = r0 ∧ r0.toNat < r1.toNat ∨ m0v = r1 ∧ r1.toNat ≤ r0.toNat)
+          · ftactic =>
+              rename_i _ hm0v
+              dsimp only [Blocks.get]
+              have h0_sext : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat <
+                  vsi0.tmp_lits.length := by
+                have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by decide
+                omega
+              have hm_ts := ev_carve_heap (sub := [.tmp_lits, .scratch_buf])
+                (by decide) (by decide) hm0
+              dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm_ts
+              rw [Std.ExtHashMap.sep_emp, htk0, hsc0] at hm_ts
             fsteps_nogrp
+            fjoin (fun (m1v, ()) mk =>
+                (m0v = r0 ∧ m1v = r1 ∨ m0v = r1 ∧ m1v = r0) ∧
+                (Eq (hi0.At hp) ⋆ array (t := i32) h0.tmp_lits (vsi0.tmp_lits.set 0 m0v) ⋆
+                  array (t := i32) h0.scratch_buf vsi0.scratch_buf ⋆
+                  (ArrSet hi0 (congEvalGateArrs.filter
+                    (· ∉ [.tmp_lits, .scratch_buf])) vsi0 ⋆ R)) mk)
             · ftactic =>
-                have hr_eq : r0 = r1 := hc
-                have hent : (cnfOfClauses F_cur).EntailsClause
-                    (cnfClause [(lhs' ^^^ 1#32).toNat]) :=
-                  ev_entails_of_eval fun α hα => by
-                    have h1 := hlhs_xor α hα
-                    change evalLitVal α lhs'.toNat =
-                      (evalLitVal α r0.toNat != evalLitVal α r1.toNat) at h1
-                    rw [hr_eq] at h1; simp only [bne_self_eq_false] at h1
-                    rw [cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg, h1]; rfl
-                refine ev_unit_wp Γ hUnit hok0 (ev_bv32_xor1_lt_cv hlhs'_lt) hent hm0 hQ2
-                  fun ch' h' vs' m' _ _ hok' hm' => ?_
-                sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                  (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+                rename_i _ mk hpair hmk
+                dsimp only [Blocks.get]
+                have hm0v_lt : m0v.toNat < 2 * h0.cur_vars.toNat := by
+                  rcases hpair with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> assumption
+                have hm1v_lt : m1v.toNat < 2 * h0.cur_vars.toNat := by
+                  rcases hpair with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> assumption
+                let tmp' := (vsi0.tmp_lits.set 0 m0v).set 1 m1v
+                have htl' : tmp'.length = hi0.max_vars.toNat := by simp [tmp', htmpl0]
+                have h0_tl : 0 < tmp'.length := by omega
+                have h1_tl : 1 < tmp'.length := by omega
+                have h0_s : tmp'[0]'h0_tl = m0v := by simp [tmp']
+                have h1_s : tmp'[1]'h1_tl = m1v := by simp [tmp']
+                have h0_g : tmp'[0]?.getD 0#32 = m0v := by
+                  rw [List.getElem?_eq_getElem h0_tl, Option.getD_some, h0_s]
+                have h1_g : tmp'[1]?.getD 0#32 = m1v := by
+                  rw [List.getElem?_eq_getElem h1_tl, Option.getD_some, h1_s]
+                have htmp'_lt : ∀ k < 2, (tmp'[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat := by
+                  intro k hk; rcases k with _ | _ | _
+                  · rw [h0_g]; exact hm0v_lt
+                  · rw [h1_g]; exact hm1v_lt
+                  · omega
+                have hev' : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
+                    evalLitVal α lhs'.toNat =
+                      xorEvalList α ((tmp'.take 2).map BitVec.toNat) := fun α hα => by
+                  rw [t2_take_two tmp' h0_tl h1_tl, h0_s, h1_s, List.map_cons,
+                    List.map_singleton, xorEvalList_pair, hlhs_xor α hα]
+                  rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+                  · rfl
+                  · cases evalLitVal α r0.toNat <;> cases evalLitVal α r1.toNat <;> rfl
+                obtain ⟨hcap5_1, hcap5_2⟩ := t2_gn5_le_cap hstr0 hok0
+                have hg0_lt : g.toNat < vsi0.scratch_buf.length := by omega
+                have hg1_lt : (g + 1#64).toNat < vsi0.scratch_buf.length := by bv_omega
+                have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_omega
+                have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_omega
+                have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_omega
+                have h0_sext' : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat < tmp'.length := by
+                  have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by decide
+                  omega
+                have h1_sext : (BitVec.signExtend 64 (1#32 : BitVec 32)).toNat < tmp'.length := by
+                  have : (BitVec.signExtend 64 (1#32 : BitVec 32)).toNat = 1 := by decide
+                  omega
+              fsteps_nogrp
+              ftactic =>
+                rename_i _m4 pk5 _ _ _ _m3 pk4 _ _ _ _m2 pk3 _ _ _ _m1 pk2 _ _ _
+                  _m0 pk1 _ _ _ m_new2 pk0 _ _ hm_new2
+                subst pk5 pk4 pk3 pk2 pk1 pk0
+                rw [← htk0, ← hsc0] at hm_new2
+                let mw1 : BitVec 32 := ((1#32 <<< 28#32) ||| 0x08000000#32) ||| 2#32
+                let scr' :=
+                  ((((vsi0.scratch_buf.set g.toNat lhs').set (g.toNat + 1) mw1).set
+                    (g.toNat + 2) m0v).set (g.toNat + 3) m1v).set (g.toNat + 4) 0xFFFFFFFF#32
+                have hm_pk : EvHeap hi0 hp ((vsi0.set .tmp_lits tmp').set
+                    .scratch_buf scr') R m_new2 :=
+                  t2_pack_tmp_scr (tmp' := tmp') (scr' := scr') (by
+                    simp only [tmp', scr', mw1,
+                      show ((1#32 <<< 28#32) ||| 0x08000000#32) ||| 2#32 =
+                        (1 <<< 28 ||| 0x08000000 ||| 2 : BitVec 32) from by decide]
+                      at hm_new2 h0_s h1_s ⊢
+                    rw [h0_s, h1_s] at hm_new2
+                    framecalc using hm_new2)
+                have hok_t := evCoreOk_tmp hok0 htl'
+                have hxor_m : XorListGateDef (cnfOfClauses F_cur) lhs'.toNat
+                    [m0v.toNat, m1v.toNat] := fun α hα => by
+                  have h := hev' α hα
+                  rwa [t2_take_two tmp' h0_tl h1_tl, h0_s, h1_s, List.map_cons,
+                    List.map_singleton] at h
+                have hgat' : CongGateAt maxA F_cur hi0.cur_vars.toNat scr' g_len g.toNat :=
+                  t2_congGateAt_bin (by rw [hscr_len0]; exact hcap5_2) hcap5_1
+                    (by omega) (hcv_eq.symm ▸ h2_cv) h2_max (hcv_eq ▸ hlhs'_lt)
+                    (hcv_eq ▸ hm0v_lt) (hcv_eq ▸ hm1v_lt) (Or.inr (by decide))
+                    (by decide) (by decide) (Or.inr ⟨by decide, hxor_m⟩)
+                have hok' := t2_evCoreOk_rewrite_5 hstr0 hok_t hcap5_2 (by decide) (by decide) hgat'
+                have htmp_fin : ((vsi0.set .tmp_lits tmp').set .scratch_buf scr').tmp_lits = tmp' :=
+                  ArrVals.get_set_ne (a := .scratch_buf) (b := .tmp_lits)
+                    (vsi0.set .tmp_lits tmp') (by decide) scr'
+                have h2_bv : (2 : BitVec 32).toNat = 2 := by decide
+                exact ⟨hi0, (vsi0.set .tmp_lits tmp').set .scratch_buf scr', hok', fun _ => by
+                    rw [htmp_fin]
+                    exact ⟨hlhs'_lt, by omega, by omega, by decide, htmp'_lt,
+                      Or.inr (Or.inr rfl), fun h => absurd h (by decide),
+                      fun _ => ⟨by decide, hev'⟩,
+                      fun h => absurd h (by decide), Or.inr (Or.inl rfl)⟩,
+                  hm_pk⟩
             · ftactic =>
-                refine wp_join_group (ts := [i32]) (fun (m0v, ()) mj => m0 = mj ∧
-                    (m0v = r0 ∧ r0.toNat < r1.toNat ∨
-                     m0v = r1 ∧ r1.toNat ≤ r0.toNat)) ?_ ?_
-                · rintro _ ⟨m0v, ⟨⟩⟩ mj ⟨rfl, hm0v⟩
-                  have h0_sext : (BitVec.signExtend 64
-                      (0#32 : BitVec 32)).toNat < vsi0.tmp_lits.length := by
-                    have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by decide
-                    omega
-                  have hm_ts := ev_carve_heap (sub := [.tmp_lits, .scratch_buf])
-                    (by decide) (by decide) hm0
-                  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm_ts
-                  rw [Std.ExtHashMap.sep_emp, htk0, hsc0] at hm_ts
-                  dsimp only [Blocks.get]
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group (ts := [i32]) (fun (m1v, ()) mk =>
-                          (m0v = r0 ∧ m1v = r1 ∨ m0v = r1 ∧ m1v = r0) ∧
-                          (Eq (hi0.At hp) ⋆
-                            array (t := i32) h0.tmp_lits (vsi0.tmp_lits.set 0 m0v) ⋆
-                            array (t := i32) h0.scratch_buf vsi0.scratch_buf ⋆
-                            (ArrSet hi0 (congEvalGateArrs.filter
-                              (· ∉ [.tmp_lits, .scratch_buf])) vsi0 ⋆ R)) mk) ?_ ?_
-                      · rintro _ ⟨m1v, ⟨⟩⟩ mk ⟨hpair, hmk⟩
-                        have hm0v_lt : m0v.toNat < 2 * h0.cur_vars.toNat := by
-                          rcases hpair with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> assumption
-                        have hm1v_lt : m1v.toNat < 2 * h0.cur_vars.toNat := by
-                          rcases hpair with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> assumption
-                        let tmp' := (vsi0.tmp_lits.set 0 m0v).set 1 m1v
-                        have htl' : tmp'.length = hi0.max_vars.toNat := by simp [tmp', htmpl0]
-                        have h0_tl : 0 < tmp'.length := by omega
-                        have h1_tl : 1 < tmp'.length := by omega
-                        have h0_s : tmp'[0]'h0_tl = m0v := by simp [tmp']
-                        have h1_s : tmp'[1]'h1_tl = m1v := by simp [tmp']
-                        have h0_g : tmp'[0]?.getD 0#32 = m0v := by
-                          rw [List.getElem?_eq_getElem h0_tl, Option.getD_some, h0_s]
-                        have h1_g : tmp'[1]?.getD 0#32 = m1v := by
-                          rw [List.getElem?_eq_getElem h1_tl, Option.getD_some, h1_s]
-                        have htmp'_lt : ∀ k < 2,
-                            (tmp'[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat := by
-                          intro k hk; rcases k with _ | _ | _
-                          · rw [h0_g]; exact hm0v_lt
-                          · rw [h1_g]; exact hm1v_lt
-                          · omega
-                        have hev' : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
-                            evalLitVal α lhs'.toNat =
-                              xorEvalList α ((tmp'.take 2).map BitVec.toNat) := fun α hα => by
-                          rw [t2_take_two tmp' h0_tl h1_tl, h0_s, h1_s, List.map_cons,
-                            List.map_singleton, xorEvalList_pair, hlhs_xor α hα]
-                          rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-                          · rfl
-                          · cases evalLitVal α r0.toNat <;> cases evalLitVal α r1.toNat <;> rfl
-                        have hcap5 := t2_gn5_le_cap hstr0 hok0
-                        have hg0_lt : g.toNat < vsi0.scratch_buf.length := by omega
-                        have hg1_lt : (g + 1#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                        have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                        have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                        have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                        have h0_sext' : (BitVec.signExtend 64
-                            (0#32 : BitVec 32)).toNat < tmp'.length := by
-                          have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by decide
-                          omega
-                        have h1_sext : (BitVec.signExtend 64
-                            (1#32 : BitVec 32)).toNat < tmp'.length := by
-                          have : (BitVec.signExtend 64 (1#32 : BitVec 32)).toNat = 1 := by decide
-                          omega
-                        dsimp only [Blocks.get]
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            rename_i _m4 pk5 _ _ _ _m3 pk4 _ _ _ _m2 pk3 _ _ _ _m1 pk2 _ _ _
-                              _m0 pk1 _ _ _ m_new2 pk0 _ _ hm_new2
-                            subst pk5 pk4 pk3 pk2 pk1 pk0
-                            rw [← htk0, ← hsc0] at hm_new2
-                            let mw1 : BitVec 32 := ((1#32 <<< 28#32) ||| 0x08000000#32) ||| 2#32
-                            let scr' :=
-                              ((((vsi0.scratch_buf.set g.toNat lhs').set (g.toNat + 1) mw1).set
-                                (g.toNat + 2) m0v).set (g.toNat + 3) m1v).set
-                                (g.toNat + 4) 0xFFFFFFFF#32
-                            have hm_pk : EvHeap hi0 hp ((vsi0.set .tmp_lits tmp').set
-                                .scratch_buf scr') R m_new2 :=
-                              t2_pack_tmp_scr (tmp' := tmp') (scr' := scr') (by
-                                simp only [tmp', scr', mw1,
-                                  show ((1#32 <<< 28#32) ||| 0x08000000#32) ||| 2#32 =
-                                    (1 <<< 28 ||| 0x08000000 ||| 2 : BitVec 32) from by decide]
-                                  at hm_new2 h0_s h1_s ⊢
-                                rw [h0_s, h1_s] at hm_new2
-                                framecalc using hm_new2)
-                            have hok_t := evCoreOk_tmp hok0 htl'
-                            have hxor_m : XorListGateDef (cnfOfClauses F_cur) lhs'.toNat
-                                [m0v.toNat, m1v.toNat] := fun α hα => by
-                              have h := hev' α hα
-                              rwa [t2_take_two tmp' h0_tl h1_tl, h0_s, h1_s, List.map_cons,
-                                List.map_singleton] at h
-                            have hgat' : CongGateAt maxA F_cur hi0.cur_vars.toNat scr'
-                                g_len g.toNat :=
-                              t2_congGateAt_bin (by rw [hscr_len0]; exact hcap5.2) hcap5.1
-                                (by omega) (hcv_eq.symm ▸ h2_cv) h2_max (hcv_eq ▸ hlhs'_lt)
-                                (hcv_eq ▸ hm0v_lt) (hcv_eq ▸ hm1v_lt) (Or.inr (by decide))
-                                (by decide) (by decide) (Or.inr ⟨by decide, hxor_m⟩)
-                            have hok' := t2_evCoreOk_rewrite_5 hstr0 hok_t hcap5.2 (by decide)
-                              (by decide) hgat'
-                            have htmp_fin : ((vsi0.set .tmp_lits tmp').set
-                                .scratch_buf scr').tmp_lits = tmp' :=
-                              ArrVals.get_set_ne (a := .scratch_buf) (b := .tmp_lits)
-                                (vsi0.set .tmp_lits tmp') (by decide) scr'
-                            have h2_bv : (2 : BitVec 32).toNat = 2 := by decide
-                            exact ⟨hi0, (vsi0.set .tmp_lits tmp').set .scratch_buf scr',
-                              hok', fun _ => by
-                                rw [htmp_fin]
-                                exact ⟨hlhs'_lt, by omega, by omega, by decide, htmp'_lt,
-                                  Or.inr (Or.inr rfl), fun h => absurd h (by decide),
-                                  fun _ => ⟨by decide, hev'⟩,
-                                  fun h => absurd h (by decide), Or.inr (Or.inl rfl)⟩,
-                              hm_pk⟩
-                      · intro J1307 hJ1307
-                        rename_i m_new _ _ _ hm_new
-                        have h429 : (~~~1#32 : BitVec 32).toNat = 4294967294 := by decide
-                        have hr0_and : r0.toNat = lc.toNat &&& 4294967294 := by
-                          dsimp only [r0]; rw [BitVec.toNat_and, h429]
-                        have hr1_and : r1.toNat = lt.toNat &&& 4294967294 := by
-                          dsimp only [r1]; rw [BitVec.toNat_and, h429]
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hult : r0.toNat < r1.toNat := by
-                                rw [hr0_and, hr1_and]; exact hc
-                              refine ⟨Or.inl ⟨(hm0v.resolve_right
-                                fun h => Nat.not_lt_of_le h.2 hult).1, rfl⟩, ?_⟩
-                              framecalc using hm_new
-                          · ftactic =>
-                              have hge : r1.toNat ≤ r0.toNat := by
-                                rw [hr0_and, hr1_and]; exact hc
-                              refine ⟨Or.inr ⟨(hm0v.resolve_left
-                                fun h => Nat.not_le_of_lt h.2 hge).1, rfl⟩, ?_⟩
-                              framecalc using hm_new
-                · intro J1204 hJ1204
-                  have h429 : (~~~1#32 : BitVec 32).toNat = 4294967294 := by decide
-                  have hr0_and : r0.toNat = lc.toNat &&& 4294967294 := by
-                    dsimp only [r0]; rw [BitVec.toNat_and, h429]
-                  have hr1_and : r1.toNat = lt.toNat &&& 4294967294 := by
-                    dsimp only [r1]; rw [BitVec.toNat_and, h429]
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨rfl, Or.inl ⟨rfl, by rw [hr0_and, hr1_and]; exact hc⟩⟩
-                    · ftactic => exact ⟨rfl, Or.inr ⟨rfl, by rw [hr0_and, hr1_and]; exact hc⟩⟩
+                rename_i m_new _ _ _ hm_new _ _
+                have h429 : (~~~1#32 : BitVec 32).toNat = 4294967294 := by decide
+                have hr0_and : r0.toNat = lc.toNat &&& 4294967294 := by
+                  dsimp only [r0]; rw [BitVec.toNat_and, h429]
+                have hr1_and : r1.toNat = lt.toNat &&& 4294967294 := by
+                  dsimp only [r1]; rw [BitVec.toNat_and, h429]
+              fsteps_nogrp
+              · ftactic =>
+                  have hult : r0.toNat < r1.toNat := by rw [hr0_and, hr1_and]; exact hc
+                  exact ⟨Or.inl ⟨(hm0v.resolve_right fun h => Nat.not_lt_of_le h.2 hult).1, rfl⟩,
+                    by framecalc using hm_new⟩
+              · ftactic =>
+                  have hge : r1.toNat ≤ r0.toNat := by rw [hr0_and, hr1_and]; exact hc
+                  exact ⟨Or.inr ⟨(hm0v.resolve_left fun h => Nat.not_le_of_lt h.2 hge).1, rfl⟩,
+                    by framecalc using hm_new⟩
+          · ftactic =>
+              have h429 : (~~~1#32 : BitVec 32).toNat = 4294967294 := by decide
+              have hr0_and : r0.toNat = lc.toNat &&& 4294967294 := by
+                dsimp only [r0]; rw [BitVec.toNat_and, h429]
+              have hr1_and : r1.toNat = lt.toNat &&& 4294967294 := by
+                dsimp only [r1]; rw [BitVec.toNat_and, h429]
+            fsteps_nogrp
+            · ftactic => exact Or.inl ⟨rfl, by rw [hr0_and, hr1_and]; exact hc⟩
+            · ftactic => exact Or.inr ⟨rfl, by rw [hr0_and, hr1_and]; exact hc⟩
 
 /-! ## 2. Eight-Case ITE-to-AND2 Cascade WP (`ev_tag2_8cases_wp`) -/
 
@@ -412,121 +391,85 @@ private theorem ev_tag2_8cases_wp (Γ : Env)
   subst hvt hve hg_n hctrl
   have h8 := t2_ite_8cases_ok hdom_all hev1_all hevff_all hlt_lt hle_lt hite
   unfold evTag2CasesExpr
-  refine wp_join_group (ts := [i32, .bool, i32, i32])
-    (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-  · rintro _ ⟨lhs', is_and2, a0, a1, ⟨⟩⟩ m82 ⟨rfl, hlhs_f, hand2⟩
-    dsimp only [Blocks.get]
-    exact ev_tag2_and2_norm_wp Γ hUnit hEquiv rfl rfl hmw htag2 hmw_ar3 hmw_str3 hstr0 hgtype
-      har3 har_cv har_max hlhs_lt hlc_lt hlt_lt hle_lt hite hlhs_f hand2 hok0 hm0 hQ2 hJ1179
-  · intro J1280 hJ1280
-    sym =>
-      fsteps_nogrp
+  sym =>
+    fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+    · ftactic =>
+        rename_i _ xs m82 hm_eq hlhs_f hand2
+        subst hm_eq
+        rcases xs with ⟨lhs', is_and2, a0, a1, ⟨⟩⟩
+        dsimp only [Blocks.get]
+        exact ev_tag2_and2_norm_wp Γ hUnit hEquiv rfl rfl hmw htag2 hmw_ar3 hmw_str3 hstr0 hgtype
+          har3 har_cv har_max hlhs_lt hlc_lt hlt_lt hle_lt hite hlhs_f hand2 hok0 hm0 hQ2 hJ1179
+    · fsteps_nogrp
       · ftactic =>
           exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
             fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt,
               ev_bv32_xor1_lt_cv hle_lt, h8.1 hc⟩⟩
-      · ftactic =>
-          refine wp_join_group (ts := [i32, .bool, i32, i32])
-            (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-          · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-            dsimp only [Blocks.get]; exact hJ1280 (p1, p2, p3, p4, ()) m' h
-          · intro J1285 hJ1285
-            sym =>
-              fsteps_nogrp
+      · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+        · ftactic =>
+            rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+            exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+        · fsteps_nogrp
+          · ftactic =>
+              exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
+                fun _ => ⟨hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt, hle_lt, h8.2.1 hc⟩⟩
+          · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+            · ftactic =>
+                rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+                exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+            · fsteps_nogrp
               · ftactic =>
                   exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
-                    fun _ => ⟨hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt, hle_lt, h8.2.1 hc⟩⟩
-              · ftactic =>
-                  refine wp_join_group (ts := [i32, .bool, i32, i32])
-                    (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-                  · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-                    dsimp only [Blocks.get]; exact hJ1285 (p1, p2, p3, p4, ()) m' h
-                  · intro J1290 hJ1290
-                    sym =>
-                      fsteps_nogrp
+                    fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, hlc_lt,
+                      ev_bv32_xor1_lt_cv hlt_lt, h8.2.2.1 hc⟩⟩
+              · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+                · ftactic =>
+                    rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+                    exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+                · fsteps_nogrp
+                  · ftactic =>
+                      exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
+                        fun _ => ⟨hlhs_lt, hlc_lt, hlt_lt, h8.2.2.2.1 hc⟩⟩
+                  · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+                    · ftactic =>
+                        rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+                        exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+                    · fsteps_nogrp
                       · ftactic =>
                           exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
-                            fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, hlc_lt,
-                              ev_bv32_xor1_lt_cv hlt_lt, h8.2.2.1 hc⟩⟩
-                      · ftactic =>
-                          refine wp_join_group (ts := [i32, .bool, i32, i32])
-                            (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-                          · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-                            dsimp only [Blocks.get]; exact hJ1290 (p1, p2, p3, p4, ()) m' h
-                          · intro J1295 hJ1295
-                            sym =>
-                              fsteps_nogrp
+                            fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt,
+                              ev_bv32_xor1_lt_cv hle_lt, h8.2.2.2.2.1 hc⟩⟩
+                      · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+                        · ftactic =>
+                            rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+                            exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+                        · fsteps_nogrp
+                          · ftactic =>
+                              exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
+                                fun _ => ⟨hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt, hle_lt,
+                                  h8.2.2.2.2.2.1 hc⟩⟩
+                          · fjoin (T2And2P h0.cur_vars.toNat F_cur lhs m0)
+                            · ftactic =>
+                                rename_i _ hJ _ xs m' h1 h2 h3; dsimp only [Blocks.get]
+                                exact (wp_jump _ _).mpr (hJ xs m' ⟨h1, h2, h3⟩)
+                            · fsteps_nogrp
                               · ftactic =>
                                   exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
-                                    fun _ => ⟨hlhs_lt, hlc_lt, hlt_lt, h8.2.2.2.1 hc⟩⟩
-                              · ftactic =>
-                                  refine wp_join_group (ts := [i32, .bool, i32, i32])
-                                    (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-                                  · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-                                    dsimp only [Blocks.get]; exact hJ1295 (p1, p2, p3, p4, ()) m' h
-                                  · intro J1300 hJ1300
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
-                                            fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt,
-                                              ev_bv32_xor1_lt_cv hlc_lt,
-                                              ev_bv32_xor1_lt_cv hle_lt, h8.2.2.2.2.1 hc⟩⟩
-                                      · ftactic =>
-                                          refine wp_join_group (ts := [i32, .bool, i32, i32])
-                                            (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-                                          · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-                                            dsimp only [Blocks.get]
-                                            exact hJ1300 (p1, p2, p3, p4, ()) m' h
-                                          · intro J1302 hJ1302
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  exact ⟨rfl,
-                                                    fun h => False.elim (Bool.noConfusion h),
-                                                    fun _ => ⟨hlhs_lt, ev_bv32_xor1_lt_cv hlc_lt,
-                                                      hle_lt, h8.2.2.2.2.2.1 hc⟩⟩
-                                              · ftactic =>
-                                                  refine wp_join_group
-                                                    (ts := [i32, .bool, i32, i32])
-                                                    (T2And2P h0.cur_vars.toNat F_cur lhs m0) ?_ ?_
-                                                  · rintro _ ⟨p1, p2, p3, p4, ⟨⟩⟩ m' h
-                                                    dsimp only [Blocks.get]
-                                                    exact hJ1302 (p1, p2, p3, p4, ()) m' h
-                                                  · intro J1305 hJ1305
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          exact ⟨rfl,
-                                                            fun h =>
-                                                              False.elim (Bool.noConfusion h),
-                                                            fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt,
-                                                              hlc_lt, ev_bv32_xor1_lt_cv hlt_lt,
-                                                              h8.2.2.2.2.2.2.1 hc⟩⟩
-                                                      · ftactic =>
-                                                          refine wp_join_group
-                                                            (ts := [.bool, i32, i32])
-                                                            (fun x m' => T2And2P h0.cur_vars.toNat
-                                                              F_cur lhs m0
-                                                              (lhs, x.1, x.2.1, x.2.2.1, ()) m')
-                                                            ?_ ?_
-                                                          · rintro _ ⟨p1, p2, p3, ⟨⟩⟩ m' h
-                                                            dsimp only [Blocks.get]
-                                                            exact hJ1305 (lhs, p1, p2, p3, ()) m' h
-                                                          · intro J1308 hJ1308
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  exact ⟨rfl,
-                                                                    fun h => False.elim
-                                                                      (Bool.noConfusion h),
-                                                                    fun _ => ⟨hlhs_lt, hlc_lt,
-                                                                      hlt_lt,
-                                                                      h8.2.2.2.2.2.2.2 hc⟩⟩
-                                                              · ftactic =>
-                                                                  exact ⟨rfl, fun _ => rfl,
-                                                                    fun h => False.elim
-                                                                      (Bool.noConfusion h)⟩
+                                    fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, hlc_lt,
+                                      ev_bv32_xor1_lt_cv hlt_lt, h8.2.2.2.2.2.2.1 hc⟩⟩
+                              · fjoin (fun x m' => T2And2P h0.cur_vars.toNat F_cur lhs m0
+                                    (lhs, x.1, x.2.1, x.2.2.1, ()) m')
+                                · ftactic =>
+                                    rename_i hJ _ p2 p3 m' h1 h2 h3; dsimp only [Blocks.get]
+                                    exact (wp_jump _ _).mpr
+                                      (hJ (lhs, x, p2, p3, ()) m' ⟨h1, h2, h3⟩)
+                                · fsteps_nogrp
+                                  · ftactic =>
+                                      exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),
+                                        fun _ => ⟨hlhs_lt, hlc_lt, hlt_lt, h8.2.2.2.2.2.2.2 hc⟩⟩
+                                  · ftactic =>
+                                      exact ⟨rfl, fun _ => rfl,
+                                        fun h => False.elim (Bool.noConfusion h)⟩
 
 /-! ## 3. Main V2 ITE-Gate WP Theorem (`ev_tag2_body_wp`, `ev_tag2_wp`) -/
 
@@ -678,239 +621,197 @@ private theorem ev_tag2_body_wp (Γ : Env)
       rw [← htk0, ← hvl0] at hm_tv
       have hm_p : EvHeap hi0 hp vsi0 R m0 := t2_pack_tl_vals (m := m0) (by framecalc using hm_tv)
       clear hm_tv
-      refine wp_join_group P_mid ?_ ?_
-      · rintro _ ⟨lhs', htag', har', nh', ch', irw, _, _, _, ⟨⟩⟩ mj h
-        exact hJ644 (lhs', htag', har', nh', ch', irw, ()) mj h
-      · intro J768 hJ768
-        sym =>
-          fsteps_nogrp
+    fjoin P_mid
+    · ftactic =>
+        rename_i _ xs mj a b c d e f
+        rcases xs with ⟨lhs', htag', har', nh', ch', irw, _, _, _, ⟨⟩⟩
+        dsimp only [Blocks.get]
+        exact (wp_jump _ _).mpr (hJ644 (lhs', htag', har', nh', ch', irw, ()) mj ⟨a, b, c, d, e, f⟩)
+    · fsteps_nogrp
+      · ftactic =>
+          have hvc_ne0 : vsi0.values[lc.toNat]?.getD 0#8 ≠ 0#8 := by
+            have hdom := hdom_all lc.toNat hlc_lt
+            rw [List.getElem?_eq_getElem hlc_v, Option.getD_some] at hdom ⊢
+            exact t2_ne0_of_sext hdom (by simpa using hc)
+        fjoin_same (fun (br, ()) => br.toNat < 2 * h0.cur_vars.toNat ∧
+            LitEquiv (cnfOfClauses F_cur) lhs.toNat br.toNat)
+        · ftactic =>
+            rename_i _ hbr_lt heqv
+            rw [Blocks.get_here]
+            refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hbr_lt heqv hm_p hQ2
+              fun ch' h' vs' m' _ _ hok' hm' => ?_
+            sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+              (fun h => False.elim (Bool.noConfusion h)),
+              (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+        · fsteps_nogrp
           · ftactic =>
-              have hvc_ne0 : vsi0.values[lc.toNat]?.getD 0#8 ≠ 0#8 := by
+              have hc1_g : vsi0.values[lc.toNat]?.getD 0#8 = 1#8 := by
                 have hdom := hdom_all lc.toNat hlc_lt
                 rw [List.getElem?_eq_getElem hlc_v, Option.getD_some] at hdom ⊢
-                exact t2_ne0_of_sext hdom (by simpa using hc)
-              refine wp_join_group (ts := [i32])
-                (fun (br, ()) mbr => mbr = m0 ∧ br.toNat < 2 * h0.cur_vars.toNat ∧
-                  LitEquiv (cnfOfClauses F_cur) lhs.toNat br.toNat) ?_ ?_
-              · rintro _ ⟨br, ⟨⟩⟩ mbr ⟨rfl, hbr_lt, heqv⟩
-                rw [Blocks.get_here]
-                refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hbr_lt heqv hm_p hQ2
-                  fun ch' h' vs' m' _ _ hok' hm' => ?_
-                sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                  (fun h => False.elim (Bool.noConfusion h)),
-                  (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-              · intro J773 hJ773
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hc1_g : vsi0.values[lc.toNat]?.getD 0#8 = 1#8 := by
-                        have hdom := hdom_all lc.toNat hlc_lt
-                        rw [List.getElem?_eq_getElem hlc_v, Option.getD_some] at hdom ⊢
-                        exact t2_eq1_of_sgt0 hdom (by simpa using hc)
-                      have hc1 := hev1_all lc.toNat hlc_lt hc1_g
-                      exact ⟨rfl, hlt_lt, ev_litEquiv_of_eval fun α hα => by
-                        rw [hite α hα, hc1 α hα]; rfl⟩
-                  · ftactic =>
-                      have hnsgt : ¬ (0#32 : BitVec 32).slt
-                          ((vsi0.values[lc.toNat]?.getD 0#8).signExtend 32) = true := by
-                        intro h; rw [List.getElem?_eq_getElem hlc_v, Option.getD_some] at h
-                        have hc' : (0#32 : BitVec 32).slt
-                            ((vsi0.values[lc.toNat]'hlc_v).signExtend 32) = false := by
-                          simpa using hc
-                        rw [h] at hc'; cases hc'
-                      have hcff := hevff_all lc.toNat hlc_lt
-                        (t2_ne0_not_sgt0_eqff (hdom_all lc.toNat hlc_lt) hvc_ne0 hnsgt)
-                      exact ⟨rfl, hle_lt, ev_litEquiv_of_eval fun α hα => by
-                        rw [hite α hα, hcff α hα]; rfl⟩
+                exact t2_eq1_of_sgt0 hdom (by simpa using hc)
+              have hc1 := hev1_all lc.toNat hlc_lt hc1_g
+              exact ⟨hlt_lt, ev_litEquiv_of_eval fun α hα => by rw [hite α hα, hc1 α hα]; rfl⟩
           · ftactic =>
-              refine wp_join_group P_mid ?_ ?_
-              · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                exact hJ768 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-              · intro J773 hJ773
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have heq_te : lt = le := hc
-                      have heqv : LitEquiv (cnfOfClauses F_cur) lhs.toNat lt.toNat :=
+              have hnsgt : ¬ (0#32 : BitVec 32).slt
+                  ((vsi0.values[lc.toNat]?.getD 0#8).signExtend 32) = true := by
+                intro h; rw [List.getElem?_eq_getElem hlc_v, Option.getD_some] at h
+                have hc' : (0#32 : BitVec 32).slt
+                    ((vsi0.values[lc.toNat]'hlc_v).signExtend 32) = false := by simpa using hc
+                rw [h] at hc'; cases hc'
+              have hcff := hevff_all lc.toNat hlc_lt
+                (t2_ne0_not_sgt0_eqff (hdom_all lc.toNat hlc_lt) hvc_ne0 hnsgt)
+              exact ⟨hle_lt, ev_litEquiv_of_eval fun α hα => by rw [hite α hα, hcff α hα]; rfl⟩
+      · fjoin P_mid
+        · ftactic =>
+            rename_i _ hJ _ xs mj a b c d e f; dsimp only [Blocks.get]
+            exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+        · fsteps_nogrp
+          · ftactic =>
+              have heq_te : lt = le := hc
+              have heqv : LitEquiv (cnfOfClauses F_cur) lhs.toNat lt.toNat :=
+                ev_litEquiv_of_eval fun α hα => by
+                  rw [hite α hα, heq_te]; cases evalLitVal α lc.toNat <;> rfl
+              refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hlt_lt heqv hm_p hQ2
+                fun ch' h' vs' m' _ _ hok' hm' => ?_
+              sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+                (fun h => False.elim (Bool.noConfusion h)),
+                (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+          · fjoin P_mid
+            · ftactic =>
+                rename_i _ hJ _ xs mj a b c d e f; dsimp only [Blocks.get]
+                exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+            · fjoin0_same
+              · ftactic => dsimp only [Blocks.get]
+                fjoin P_mid
+                · ftactic =>
+                    rename_i _ hJ _ _ xs mj a b c d e f
+                    exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+                · fjoin0_same
+                  · ftactic => dsimp only [Blocks.get]
+                    fjoin P_mid
+                    · ftactic =>
+                        rename_i _ hJ _ _ xs mj a b c d e f
+                        exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+                    · fjoin0_same
+                      · ftactic => dsimp only [Blocks.get]
+                        fjoin P_mid
+                        · ftactic =>
+                            rename_i _ hJ _ _ xs mj a b c d e f
+                            exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+                        · fjoin0_same
+                          · ftactic => dsimp only [Blocks.get]
+                            fjoin P_mid
+                            · ftactic =>
+                                rename_i _ hJ _ _ xs mj a b c d e f
+                                exact (wp_jump _ _).mpr (hJ xs mj ⟨a, b, c, d, e, f⟩)
+                            · fjoin0_same
+                              · ftactic =>
+                                  rename_i _ hJ1179 _
+                                  dsimp only [Blocks.get]
+                                  exact ev_tag2_8cases_wp Γ hUnit hEquiv rfl rfl hmw htag2
+                                    hmw_ar3 hmw_str3 hstr0 hgtype har3 har_cv har_max
+                                    hlhs_lt hlc_lt hlt_lt hle_lt
+                                    (by rw [List.getElem?_eq_getElem hlt_v, Option.getD_some])
+                                    (by rw [List.getElem?_eq_getElem hle_v, Option.getD_some])
+                                    hite hdom_all hev1_all hevff_all hok0 hm_p hQ2 hJ1179
+                              · ftactic =>
+                                  rename_i _ hJ1179 _ hJ1180
+                                  exact ev_tag2_case7_wp Γ hUnit rfl hstr0 h3_tmp (by omega)
+                                    (by omega) hlhs_lt hlc_lt hlt_lt hite hok0 hm_p hQ2 hJ1179
+                                    hJ1180
+                          · fsteps_nogrp
+                            ftactic =>
+                              have htf : vsi0.values[lt.toNat]?.getD 0#8 = 0xFF#8 := by
+                                rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
+                                exact t2_eqff_of_slt0 (by
+                                  simpa [List.getElem?_eq_getElem hlt_v] using
+                                    hdom_all lt.toNat hlt_lt)
+                                  (by assumption)
+                              have hef : vsi0.values[le.toNat]?.getD 0#8 = 0xFF#8 := by
+                                rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
+                                exact t2_eqff_of_slt0 (by
+                                  simpa [List.getElem?_eq_getElem hle_v] using
+                                    hdom_all le.toNat hle_lt)
+                                  (by simpa using hc)
+                              have hent : (cnfOfClauses F_cur).EntailsClause
+                                  (cnfClause [(lhs ^^^ 1#32).toNat]) :=
+                                ev_entails_of_eval fun α hα => by
+                                  rw [cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg, hite α hα,
+                                    hevff_all lt.toNat hlt_lt htf α hα,
+                                    hevff_all le.toNat hle_lt hef α hα]
+                                  cases evalLitVal α lc.toNat <;> rfl
+                              refine ev_unit_wp Γ hUnit hok0 (ev_bv32_xor1_lt_cv hlhs_lt) hent hm_p
+                                hQ2 fun ch' h' vs' m' _ _ hok' hm' => ?_
+                              sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+                                (fun h => False.elim (Bool.noConfusion h)),
+                                (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+                      · fsteps_nogrp
+                        ftactic =>
+                          have ht1_g : vsi0.values[lt.toNat]?.getD 0#8 = 1#8 := by
+                            rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
+                            exact t2_eq1_of_sgt0 (by
+                              simpa [List.getElem?_eq_getElem hlt_v] using hdom_all lt.toNat hlt_lt)
+                              (by assumption)
+                          have he1_g : vsi0.values[le.toNat]?.getD 0#8 = 1#8 := by
+                            rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
+                            exact t2_eq1_of_sgt0 (by
+                              simpa [List.getElem?_eq_getElem hle_v] using hdom_all le.toNat hle_lt)
+                              (by simpa using hc)
+                          have hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lhs.toNat]) :=
+                            ev_entails_of_eval fun α hα => by
+                              rw [hite α hα, hev1_all lt.toNat hlt_lt ht1_g α hα,
+                                hev1_all le.toNat hle_lt he1_g α hα]
+                              cases evalLitVal α lc.toNat <;> rfl
+                          refine ev_unit_wp Γ hUnit hok0 hlhs_lt hent hm_p hQ2
+                            fun ch' h' vs' m' _ _ hok' hm' => ?_
+                          sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+                            (fun h => False.elim (Bool.noConfusion h)),
+                            (fun h => False.elim (Bool.noConfusion h)), hm'⟩
+                  · fsteps_nogrp
+                    ftactic =>
+                      have htf : vsi0.values[lt.toNat]?.getD 0#8 = 0xFF#8 := by
+                        rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
+                        exact t2_eqff_of_slt0 (by
+                          simpa [List.getElem?_eq_getElem hlt_v] using hdom_all lt.toNat hlt_lt)
+                          (by assumption)
+                      have he1_g : vsi0.values[le.toNat]?.getD 0#8 = 1#8 := by
+                        rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
+                        exact t2_eq1_of_sgt0 (by
+                          simpa [List.getElem?_eq_getElem hle_v] using hdom_all le.toNat hle_lt)
+                          (by simpa using hc)
+                      have heqv : LitEquiv (cnfOfClauses F_cur) lhs.toNat (lc ^^^ 1#32).toNat :=
                         ev_litEquiv_of_eval fun α hα => by
-                          rw [hite α hα, heq_te]; cases evalLitVal α lc.toNat <;> rfl
-                      refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hlt_lt heqv hm_p hQ2
-                        fun ch' h' vs' m' _ _ hok' hm' => ?_
+                          rw [hite α hα, hevff_all lt.toNat hlt_lt htf α hα,
+                            hev1_all le.toNat hle_lt he1_g α hα,
+                            cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg]
+                          cases evalLitVal α lc.toNat <;> rfl
+                      refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt (ev_bv32_xor1_lt_cv hlc_lt)
+                        heqv hm_p hQ2 fun ch' h' vs' m' _ _ hok' hm' => ?_
                       sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
                         (fun h => False.elim (Bool.noConfusion h)),
                         (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-                  · ftactic =>
-                      refine wp_join_group P_mid ?_ ?_
-                      · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                        exact hJ773 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-                      · intro J775 hJ775
-                        refine wp_join_group (ts := []) (fun () m73 => m0 = m73) ?_ ?_
-                        · rintro _ ⟨⟩ m73 rfl
-                          dsimp only [Blocks.get]
-                          refine wp_join_group P_mid ?_ ?_
-                          · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                            exact hJ775 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-                          · intro J876 hJ876
-                            refine wp_join_group (ts := []) (fun () m75 => m0 = m75) ?_ ?_
-                            · rintro _ ⟨⟩ m75 rfl
-                              dsimp only [Blocks.get]
-                              refine wp_join_group P_mid ?_ ?_
-                              · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                                exact hJ876 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-                              · intro J977 hJ977
-                                refine wp_join_group (ts := []) (fun () m77 => m0 = m77) ?_ ?_
-                                · rintro _ ⟨⟩ m77 rfl
-                                  dsimp only [Blocks.get]
-                                  refine wp_join_group P_mid ?_ ?_
-                                  · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                                    exact hJ977 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-                                  · intro J1078 hJ1078
-                                    refine wp_join_group (ts := []) (fun () m79 => m0 = m79) ?_ ?_
-                                    · rintro _ ⟨⟩ m79 rfl
-                                      dsimp only [Blocks.get]
-                                      refine wp_join_group P_mid ?_ ?_
-                                      · rintro _ ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8, ⟨⟩⟩ mj h
-                                        exact hJ1078 (p0, p1, p2, p3, p4, p5, p6, p7, p8, ()) mj h
-                                      · intro J1179 hJ1179
-                                        refine wp_join_group (ts := [])
-                                          (fun () m81 => m0 = m81) ?_ ?_
-                                        · rintro _ ⟨⟩ m81 rfl
-                                          dsimp only [Blocks.get]
-                                          exact ev_tag2_8cases_wp Γ hUnit hEquiv rfl rfl hmw htag2
-                                            hmw_ar3 hmw_str3 hstr0 hgtype har3 har_cv har_max
-                                            hlhs_lt hlc_lt hlt_lt hle_lt
-                                            (by
-                                              rw [List.getElem?_eq_getElem hlt_v, Option.getD_some])
-                                            (by
-                                              rw [List.getElem?_eq_getElem hle_v, Option.getD_some])
-                                            hite hdom_all hev1_all hevff_all hok0 hm_p hQ2 hJ1179
-                                        · intro J1180 hJ1180
-                                          exact ev_tag2_case7_wp Γ hUnit rfl hstr0 h3_tmp (by omega)
-                                            (by omega) hlhs_lt hlc_lt hlt_lt hite hok0 hm_p hQ2
-                                            hJ1179 (hJ1180 () m0 rfl)
-                                    · intro J1079 hJ1079
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            have htf : vsi0.values[lt.toNat]?.getD 0#8 = 0xFF#8 :=
-                                              by
-                                                rw [List.getElem?_eq_getElem hlt_v,
-                                                  Option.getD_some]
-                                                exact t2_eqff_of_slt0 (by
-                                                  simpa [List.getElem?_eq_getElem hlt_v]
-                                                    using hdom_all lt.toNat hlt_lt)
-                                                  (by assumption)
-                                            have hef : vsi0.values[le.toNat]?.getD 0#8 = 0xFF#8 :=
-                                              by
-                                                rw [List.getElem?_eq_getElem hle_v,
-                                                  Option.getD_some]
-                                                exact t2_eqff_of_slt0 (by
-                                                  simpa [List.getElem?_eq_getElem hle_v]
-                                                    using hdom_all le.toNat hle_lt)
-                                                  (by simpa using hc)
-                                            have hent : (cnfOfClauses F_cur).EntailsClause
-                                                (cnfClause [(lhs ^^^ 1#32).toNat]) :=
-                                              ev_entails_of_eval fun α hα => by
-                                                rw [cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg,
-                                                  hite α hα, hevff_all lt.toNat hlt_lt htf α hα,
-                                                  hevff_all le.toNat hle_lt hef α hα]
-                                                cases evalLitVal α lc.toNat <;> rfl
-                                            refine ev_unit_wp Γ hUnit hok0
-                                              (ev_bv32_xor1_lt_cv hlhs_lt) hent hm_p hQ2
-                                              fun ch' h' vs' m' _ _ hok' hm' => ?_
-                                            sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                                              (fun h => False.elim (Bool.noConfusion h)),
-                                              (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-                                        · ftactic => exact rfl
-                                        · ftactic => exact rfl
-                                · intro J978 hJ978
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have ht1_g : vsi0.values[lt.toNat]?.getD 0#8 = 1#8 := by
-                                          rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
-                                          exact t2_eq1_of_sgt0 (by
-                                            simpa [List.getElem?_eq_getElem hlt_v]
-                                              using hdom_all lt.toNat hlt_lt)
-                                            (by assumption)
-                                        have he1_g : vsi0.values[le.toNat]?.getD 0#8 = 1#8 := by
-                                          rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
-                                          exact t2_eq1_of_sgt0 (by
-                                            simpa [List.getElem?_eq_getElem hle_v]
-                                              using hdom_all le.toNat hle_lt)
-                                            (by simpa using hc)
-                                        have hent : (cnfOfClauses F_cur).EntailsClause
-                                            (cnfClause [lhs.toNat]) :=
-                                          ev_entails_of_eval fun α hα => by
-                                            rw [hite α hα, hev1_all lt.toNat hlt_lt ht1_g α hα,
-                                              hev1_all le.toNat hle_lt he1_g α hα]
-                                            cases evalLitVal α lc.toNat <;> rfl
-                                        refine ev_unit_wp Γ hUnit hok0 hlhs_lt hent hm_p hQ2
-                                          fun ch' h' vs' m' _ _ hok' hm' => ?_
-                                        sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                                          (fun h => False.elim (Bool.noConfusion h)),
-                                          (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-                                    · ftactic => exact rfl
-                                    · ftactic => exact rfl
-                            · intro J877 hJ877
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have htf : vsi0.values[lt.toNat]?.getD 0#8 = 0xFF#8 := by
-                                      rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
-                                      exact t2_eqff_of_slt0 (by
-                                        simpa [List.getElem?_eq_getElem hlt_v]
-                                          using hdom_all lt.toNat hlt_lt)
-                                        (by assumption)
-                                    have he1_g : vsi0.values[le.toNat]?.getD 0#8 = 1#8 := by
-                                      rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
-                                      exact t2_eq1_of_sgt0 (by
-                                        simpa [List.getElem?_eq_getElem hle_v]
-                                          using hdom_all le.toNat hle_lt)
-                                        (by simpa using hc)
-                                    have heqv : LitEquiv (cnfOfClauses F_cur)
-                                        lhs.toNat (lc ^^^ 1#32).toNat :=
-                                      ev_litEquiv_of_eval fun α hα => by
-                                        rw [hite α hα, hevff_all lt.toNat hlt_lt htf α hα,
-                                          hev1_all le.toNat hle_lt he1_g α hα,
-                                          cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg]
-                                        cases evalLitVal α lc.toNat <;> rfl
-                                    refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt
-                                      (ev_bv32_xor1_lt_cv hlc_lt) heqv hm_p hQ2
-                                      fun ch' h' vs' m' _ _ hok' hm' => ?_
-                                    sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                                      (fun h => False.elim (Bool.noConfusion h)),
-                                      (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-                                · ftactic => exact rfl
-                                · ftactic => exact rfl
-                        · intro J776 hJ776
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have ht1_g : vsi0.values[lt.toNat]?.getD 0#8 = 1#8 := by
-                                  rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
-                                  exact t2_eq1_of_sgt0 (by
-                                    simpa [List.getElem?_eq_getElem hlt_v]
-                                      using hdom_all lt.toNat hlt_lt)
-                                    (by assumption)
-                                have hef : vsi0.values[le.toNat]?.getD 0#8 = 0xFF#8 := by
-                                  rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
-                                  exact t2_eqff_of_slt0 (by
-                                    simpa [List.getElem?_eq_getElem hle_v]
-                                      using hdom_all le.toNat hle_lt)
-                                    (by simpa using hc)
-                                have heqv : LitEquiv (cnfOfClauses F_cur) lhs.toNat lc.toNat :=
-                                  ev_litEquiv_of_eval fun α hα => by
-                                    rw [hite α hα, hev1_all lt.toNat hlt_lt ht1_g α hα,
-                                      hevff_all le.toNat hle_lt hef α hα]
-                                    cases evalLitVal α lc.toNat <;> rfl
-                                refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hlc_lt heqv hm_p hQ2
-                                  fun ch' h' vs' m' _ _ hok' hm' => ?_
-                                sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
-                                  (fun h => False.elim (Bool.noConfusion h)),
-                                  (fun h => False.elim (Bool.noConfusion h)), hm'⟩
-                            · ftactic => exact rfl
-                            · ftactic => exact rfl
+              · fsteps_nogrp
+                ftactic =>
+                  have ht1_g : vsi0.values[lt.toNat]?.getD 0#8 = 1#8 := by
+                    rw [List.getElem?_eq_getElem hlt_v, Option.getD_some]
+                    exact t2_eq1_of_sgt0 (by
+                      simpa [List.getElem?_eq_getElem hlt_v] using hdom_all lt.toNat hlt_lt)
+                      (by assumption)
+                  have hef : vsi0.values[le.toNat]?.getD 0#8 = 0xFF#8 := by
+                    rw [List.getElem?_eq_getElem hle_v, Option.getD_some]
+                    exact t2_eqff_of_slt0 (by
+                      simpa [List.getElem?_eq_getElem hle_v] using hdom_all le.toNat hle_lt)
+                      (by simpa using hc)
+                  have heqv : LitEquiv (cnfOfClauses F_cur) lhs.toNat lc.toNat :=
+                    ev_litEquiv_of_eval fun α hα => by
+                      rw [hite α hα, hev1_all lt.toNat hlt_lt ht1_g α hα,
+                        hevff_all le.toNat hle_lt hef α hα]
+                      cases evalLitVal α lc.toNat <;> rfl
+                  refine ev_equiv_wp Γ hEquiv rfl hok0 hlhs_lt hlc_lt heqv hm_p hQ2
+                    fun ch' h' vs' m' _ _ hok' hm' => ?_
+                  sym => fsteps_nogrp; ftactic => exact ⟨h', vs', hok',
+                    (fun h => False.elim (Bool.noConfusion h)),
+                    (fun h => False.elim (Bool.noConfusion h)), hm'⟩
 
 public theorem ev_tag2_wp (Γ : Env)
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
@@ -962,12 +863,14 @@ public theorem ev_tag2_wp (Γ : Env)
   let P_out := T2Out maxA F0 F_cur g_len g.toNat ctrl64.toNat o b t i q ht_off ht_sz scr0 scr_in
     h0 vs0 hp gtype R
   unfold evTag2Expr
-  refine wp_join_group P_out ?_ ?_
-  · rintro _ ⟨lhs', htag', har', nh', ch', irw, ⟨⟩⟩ mj ⟨h', vs', hok', hhash', hirw', hm'⟩
-    dsimp only [Blocks.get]
-    exact hJ543 lhs' htag' har' nh' ch' irw h' vs' mj hok' hhash' hirw' hm'
-  · intro J644 hJ644
-    sym =>
+  sym =>
+    fjoin P_out
+    · ftactic =>
+        rename_i _ xs mj h' vs' hok' hhash' hirw' hm'
+        rcases xs with ⟨lhs', htag', har', nh', ch', irw, ⟨⟩⟩
+        dsimp only [Blocks.get]
+        exact (wp_jump _ _).mpr (hJ543 lhs' htag' har' nh' ch' irw h' vs' mj hok' hhash' hirw' hm')
+    · ftactic => rename_i _ hJ644
       fsteps_nogrp
       · ftactic =>
           have hgtype : gtype = 2#32 := by assumption
@@ -999,95 +902,88 @@ public theorem ev_tag2_wp (Γ : Env)
             rw [List.getElem?_eq_getElem h1_tmp, Option.getD_some] at ht_e
             rw [List.getElem?_eq_getElem h2_tmp, Option.getD_some] at he_e
             rw [h0', hc_e, ht_e, he_e]
-          have h0_sext : (BitVec.signExtend 64 (0 : BitVec 32)).toNat <
-              vsi0.tmp_lits.length := by
+          have h0_sext : (BitVec.signExtend 64 (0 : BitVec 32)).toNat < vsi0.tmp_lits.length := by
             have : (BitVec.signExtend 64 (0 : BitVec 32)).toNat = 0 := by decide
             omega
-          have h1_sext : (BitVec.signExtend 64 (1 : BitVec 32)).toNat <
-              vsi0.tmp_lits.length := by
+          have h1_sext : (BitVec.signExtend 64 (1 : BitVec 32)).toNat < vsi0.tmp_lits.length := by
             have : (BitVec.signExtend 64 (1 : BitVec 32)).toNat = 1 := by decide
             omega
-          have h2_sext : (BitVec.signExtend 64 (2 : BitVec 32)).toNat <
-              vsi0.tmp_lits.length := by
+          have h2_sext : (BitVec.signExtend 64 (2 : BitVec 32)).toNat < vsi0.tmp_lits.length := by
             have : (BitVec.signExtend 64 (2 : BitVec 32)).toNat = 2 := by decide
             omega
           have hm_tl := ev_carve_single_heap (a := .tmp_lits) (by decide) hm0
           change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits vsi0.tmp_lits ⋆
             (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi0 ⋆ R)) m0 at hm_tl
           rw [htk0] at hm_tl
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              rw [← htk0] at hm_tl
-              have hm_p0 := ev_pack_single_heap (a := .tmp_lits) (by decide)
-                (by simpa only [arrAtom] using hm_tl)
-              clear hm_tl
-              refine wp_join_group (ts := [i32, i32, i32])
-                (fun (lc, lt, le, ()) m659 => m0 = m659 ∧
-                  lc.toNat < 2 * h0.cur_vars.toNat ∧ lt.toNat < 2 * h0.cur_vars.toNat ∧
-                  le.toNat < 2 * h0.cur_vars.toNat ∧
-                  LitEquiv (cnfOfClauses F_cur) lc0.toNat lc.toNat ∧
-                  LitEquiv (cnfOfClauses F_cur) lt0.toNat lt.toNat ∧
-                  LitEquiv (cnfOfClauses F_cur) le0.toNat le.toNat) ?_ ?_
-              · rintro _ ⟨lc, lt, le, ⟨⟩⟩ m659 ⟨rfl, hlc_lt, hlt_lt, hle_lt, hc_eq, ht_eq, he_eq⟩
-                rw [Blocks.get_here]
-                have hite : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
-                    evalLitVal α lhs.toNat =
-                      if evalLitVal α lc.toNat then evalLitVal α lt.toNat
-                      else evalLitVal α le.toNat := fun α hα => by
-                  rw [hite_raw α hα, litEquiv_eval hα hc_eq, litEquiv_eval hα ht_eq,
-                    litEquiv_eval hα he_eq]
-                exact ev_tag2_body_wp Γ hUnit hEquiv rfl rfl hgtype har3 (hmw hgtype)
-                  (htag2 hgtype) (hmw_ar3 hgtype) (hmw_str3 hgtype) (hstr0 hgtype) har_cv har_max
-                  hlhs_lt hlc_lt hlt_lt hle_lt hite hok0 hm_p0 hQ2 hJ644
-              · intro J659 hJ659
-                have hrefl : ∀ x : BitVec 32, LitEquiv (cnfOfClauses F_cur) x.toNat x.toNat :=
-                  fun _ => ev_litEquiv_of_eval fun _ _ => rfl
-                cases is_simp
-                · sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      have hsub_ok : ∀ x : BitVec 32, x.toNat < 2 * h0.cur_vars.toNat →
-                          let y := if x = mode then dst_lit
-                            else if x = mode ^^^ 1#32 then dst_lit ^^^ 1#32 else x
-                          y.toNat < 2 * h0.cur_vars.toNat ∧
-                            LitEquiv (cnfOfClauses F_cur) x.toNat y.toNat := by
-                        intro x hx; dsimp only
-                        by_cases h1 : x = mode
-                        · rw [ite_eq_left h1]; exact ⟨(hmode_eqv rfl).1, h1 ▸ (hmode_eqv rfl).2⟩
-                        · rw [ite_eq_right h1]
-                          by_cases h2 : x = mode ^^^ 1#32
-                          · rw [ite_eq_left h2]
-                            exact ⟨ev_bv32_xor1_lt_cv (hmode_eqv rfl).1,
-                              h2 ▸ ev_litEquiv_xor1 (hmode_eqv rfl).2⟩
-                          · rw [ite_eq_right h2]; exact ⟨hx, hrefl x⟩
-                      refine wp_join_group (ts := [i32])
-                        (fun (lc, ()) m1 => m0 = m1 ∧ lc.toNat < 2 * h0.cur_vars.toNat ∧
-                          LitEquiv (cnfOfClauses F_cur) lc0.toNat lc.toNat)
-                        (fun _ ⟨lc, _⟩ m1 ⟨rfl, hlc_lt, hc_eq⟩ => by
-                          dsimp only [Blocks.get]
-                          refine wp_join_group (ts := [i32])
-                            (fun (lt, ()) m2 => m0 = m2 ∧ lt.toNat < 2 * h0.cur_vars.toNat ∧
-                              LitEquiv (cnfOfClauses F_cur) lt0.toNat lt.toNat)
-                            (fun _ ⟨lt, _⟩ m2 ⟨rfl, hlt_lt, ht_eq⟩ => by
-                              dsimp only [Blocks.get]
-                              refine wp_join_group (ts := [i32])
-                                (fun (le, ()) m3 => m0 = m3 ∧ le.toNat < 2 * h0.cur_vars.toNat ∧
-                                  LitEquiv (cnfOfClauses F_cur) le0.toNat le.toNat)
-                                (fun _ ⟨le, _⟩ m3 ⟨rfl, hle_lt, he_eq⟩ => by
-                                  dsimp only [Blocks.get]
-                                  exact hJ659 (lc, lt, le, ()) m0
-                                    ⟨rfl, hlc_lt, hlt_lt, hle_lt, hc_eq, ht_eq, he_eq⟩)
-                                (fun J860 hJ860 => ev_subst_else_if_wp Γ (hJ860 _ m0
-                                  ⟨rfl, (hsub_ok le0 hle0_lt).1, (hsub_ok le0 hle0_lt).2⟩)))
-                            (fun J760 hJ760 => ev_subst_else_if_wp Γ (hJ760 _ m0
-                              ⟨rfl, (hsub_ok lt0 hlt0_lt).1, (hsub_ok lt0 hlt0_lt).2⟩)))
-                        (fun J660 hJ660 => ev_subst_else_if_wp Γ (hJ660 _ m0
-                          ⟨rfl, (hsub_ok lc0 hlc0_lt).1, (hsub_ok lc0 hlc0_lt).2⟩))
-                · sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact ⟨rfl, hlc0_lt, hlt0_lt, hle0_lt, hrefl lc0, hrefl lt0, hrefl le0⟩
+        fsteps_nogrp
+        ftactic =>
+          rw [← htk0] at hm_tl
+          have hm_p0 := ev_pack_single_heap (a := .tmp_lits) (by decide)
+            (by simpa only [arrAtom] using hm_tl)
+          clear hm_tl
+        fjoin_same (fun (lc, lt, le, ()) =>
+          lc.toNat < 2 * h0.cur_vars.toNat ∧ lt.toNat < 2 * h0.cur_vars.toNat ∧
+          le.toNat < 2 * h0.cur_vars.toNat ∧
+          LitEquiv (cnfOfClauses F_cur) lc0.toNat lc.toNat ∧
+          LitEquiv (cnfOfClauses F_cur) lt0.toNat lt.toNat ∧
+          LitEquiv (cnfOfClauses F_cur) le0.toNat le.toNat)
+        · ftactic =>
+            rename_i _ hlc_lt hlt_lt hle_lt hc_eq ht_eq he_eq
+            dsimp only [Blocks.get]
+            have hite : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
+                evalLitVal α lhs.toNat =
+                  if evalLitVal α lc.toNat then evalLitVal α lt.toNat
+                  else evalLitVal α le.toNat := fun α hα => by
+              rw [hite_raw α hα, litEquiv_eval hα hc_eq, litEquiv_eval hα ht_eq,
+                litEquiv_eval hα he_eq]
+            exact ev_tag2_body_wp Γ hUnit hEquiv rfl rfl hgtype har3 (hmw hgtype)
+              (htag2 hgtype) (hmw_ar3 hgtype) (hmw_str3 hgtype) (hstr0 hgtype) har_cv har_max
+              hlhs_lt hlc_lt hlt_lt hle_lt hite hok0 hm_p0 hQ2 hJ644
+        · ftactic =>
+            rename_i _ hJ659
+            have hrefl : ∀ x : BitVec 32, LitEquiv (cnfOfClauses F_cur) x.toNat x.toNat :=
+              fun _ => ev_litEquiv_of_eval fun _ _ => rfl
+            cases is_simp
+            · sym =>
+                fsteps_nogrp
+                ftactic =>
+                  have hsub_ok : ∀ x : BitVec 32, x.toNat < 2 * h0.cur_vars.toNat →
+                      let y := if x = mode then dst_lit
+                        else if x = mode ^^^ 1#32 then dst_lit ^^^ 1#32 else x
+                      y.toNat < 2 * h0.cur_vars.toNat ∧
+                        LitEquiv (cnfOfClauses F_cur) x.toNat y.toNat := by
+                    intro x hx; dsimp only
+                    by_cases h1 : x = mode
+                    · rw [ite_eq_left h1]; exact ⟨(hmode_eqv rfl).1, h1 ▸ (hmode_eqv rfl).2⟩
+                    · rw [ite_eq_right h1]
+                      by_cases h2 : x = mode ^^^ 1#32
+                      · rw [ite_eq_left h2]
+                        exact ⟨ev_bv32_xor1_lt_cv (hmode_eqv rfl).1,
+                          h2 ▸ ev_litEquiv_xor1 (hmode_eqv rfl).2⟩
+                      · rw [ite_eq_right h2]; exact ⟨hx, hrefl x⟩
+                fjoin_same (fun (lc, ()) => lc.toNat < 2 * h0.cur_vars.toNat ∧
+                    LitEquiv (cnfOfClauses F_cur) lc0.toNat lc.toNat)
+                · ftactic => rename_i _ hlc_lt hc_eq; dsimp only [Blocks.get]
+                  fjoin_same (fun (lt, ()) => lt.toNat < 2 * h0.cur_vars.toNat ∧
+                      LitEquiv (cnfOfClauses F_cur) lt0.toNat lt.toNat)
+                  · ftactic => rename_i _ hlt_lt ht_eq; dsimp only [Blocks.get]
+                    fjoin_same (fun (le, ()) => le.toNat < 2 * h0.cur_vars.toNat ∧
+                        LitEquiv (cnfOfClauses F_cur) le0.toNat le.toNat)
+                    · ftactic =>
+                        rename_i _ hle_lt he_eq
+                        exact ⟨hlc_lt, hlt_lt, hle_lt, hc_eq, ht_eq, he_eq⟩
+                    · ftactic =>
+                        rename_i _ hJ860
+                        exact ev_subst_else_if_wp Γ (hJ860 _ (hsub_ok le0 hle0_lt))
+                  · ftactic =>
+                      rename_i _ hJ760
+                      exact ev_subst_else_if_wp Γ (hJ760 _ (hsub_ok lt0 hlt0_lt))
+                · ftactic =>
+                    rename_i _ hJ660
+                    exact ev_subst_else_if_wp Γ (hJ660 _ (hsub_ok lc0 hlc0_lt))
+            · sym =>
+                fsteps_nogrp
+                ftactic => exact ⟨hlc0_lt, hlt0_lt, hle0_lt, hrefl lc0, hrefl lt0, hrefl le0⟩
       · ftactic => exact ⟨hi0, vsi0, hok0, fun h => False.elim (Bool.noConfusion h),
           fun h => False.elim (Bool.noConfusion h), hm0⟩
       · ftactic => exact ⟨hi0, vsi0, hok0, fun h => False.elim (Bool.noConfusion h),

@@ -37,57 +37,11 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 
-/-! ## Pure BitVec & Signed-`i8` Helpers -/
-
-private theorem bv32_and1_eq0_iff (x : BitVec 32) :
-    (x &&& 1#32) = 0#32 ↔ x.toNat % 2 = 0 := by
-  constructor
-  · intro heq
-    have ht := congrArg BitVec.toNat heq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at ht
-    have h1 : 1 % 2 ^ 32 = 1 := rfl
-    have h0 : 0 % 2 ^ 32 = 0 := rfl
-    rw [h1, h0, Nat.and_one_is_mod] at ht
-    exact ht
-  · intro heven
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    have h1 : 1 % 2 ^ 32 = 1 := rfl
-    have h0 : 0 % 2 ^ 32 = 0 := rfl
-    rw [h1, h0, Nat.and_one_is_mod]
-    exact heven
-
-private theorem bv32_ushr1_toNat (x : BitVec 32) :
-    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  rw [BitVec.toNat_ushiftRight]
-  simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
-private theorem bv8_sext32_eq_zero_iff (x : BitVec 8) :
-    BitVec.signExtend 32 x = 0#32 ↔ x = 0#8 := by
-  constructor
-  · intro h
-    have htr := congrArg (BitVec.setWidth 8) h
-    have hx : BitVec.setWidth 8 (BitVec.signExtend 32 x) = x := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
-      simp [hi, show i < 32 by omega]
-    rw [hx] at htr
-    exact htr
-  · rintro rfl; decide
-
-private theorem bv8_vals_eq_ff_of_sext32 {lv : BitVec 8}
-    (hdom : lv = 0#8 ∨ lv = 1#8 ∨ lv = 0xFF#8)
-    (hnotgt : ¬ (BitVec.slt 0#32 (BitVec.signExtend 32 lv) = true))
-    (hne0 : BitVec.signExtend 32 lv ≠ 0#32) :
-    lv = 0xFF#8 := by
-  rcases hdom with rfl | rfl | rfl
-  · exact absurd (by decide) hne0
-  · exfalso; exact hnotgt (by decide)
-  · rfl
+/-! ## Clause Check Predicate -/
 
 private theorem arenaClauseGarb_false_of_mask {ar : List (BitVec 32)} {cref : Nat}
     (hlt : cref < ar.length)
@@ -95,14 +49,7 @@ private theorem arenaClauseGarb_false_of_mask {ar : List (BitVec 32)} {cref : Na
     arenaClauseGarb ar cref = false := by
   unfold arenaClauseGarb arenaHdr
   rw [List.getElem?_eq_getElem hlt, Option.getD_some]
-  have hgarb : (ar[cref] &&& 0x00080000#32) = 0#32 := by
-    have hsub : (524288#32 ||| 4194304#32) &&& 0x00080000#32 = 0x00080000#32 := by decide
-    calc ar[cref] &&& 0x00080000#32
-        = ar[cref] &&& ((524288#32 ||| 4194304#32) &&& 0x00080000#32) := by rw [hsub]
-      _ = (ar[cref] &&& (524288#32 ||| 4194304#32)) &&& 0x00080000#32 := by rw [BitVec.and_assoc]
-      _ = 0#32 &&& 0x00080000#32 := by rw [hmask]
-      _ = 0#32 := by decide
-  simp [hgarb]
+  simp [bv32_and_garb_red_eq_zero hmask]
 
 /-- Clause check predicate established by `card_pass4_check_wp` on `0 ..< k`. -/
 @[expose] public def Pass4ClauseChecked (cv cref : Nat) (ar : List (BitVec 32))
@@ -142,7 +89,7 @@ public theorem card_pass4_check_wp {Γ : Env}
         Pass4ClauseChecked h.cur_vars.toNat cref.toNat vs.arena vs.values par csz pused sz.toNat) →
       J_chk (ok, posCnt, j, ()) m0) :
     wp Γ Q X
-      (cardPass4CheckExpr (h.cur_vars * 2#64) h.values h.work_stk1 h.work_stk2
+      (cardPass4CheckExpr (h.cur_vars <<< (1 : Nat)) h.values h.work_stk1 h.work_stk2
         (h.tarjan_reach + h.cur_vars * 4#64) h.arena cref sz J_chk) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
@@ -150,8 +97,8 @@ public theorem card_pass4_check_wp {Γ : Env}
   have hAlenLe : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.dense.arena_len_le
   have hvalsL : vs.values.length = 2 * h.max_vars.toNat := hl .values (by decide)
   have harL : vs.arena.length = h.arena_cap.toNat := hl .arena (by decide)
-  have hNlits : (h.cur_vars * 2#64).toNat = 2 * h.cur_vars.toNat := by
-    unfold dimacsBound at hMvLt; bv_omega
+  have hNlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat := by
+    unfold dimacsBound at hMvLt; wnf_omega
   dsimp only [cardPass4CheckExpr]
   refine wp_while_state (fun st : Pass4CheckSt => (st.posCnt, st.j, ()))
     (fun st => sz.toNat - st.j.toNat)
@@ -171,8 +118,8 @@ public theorem card_pass4_check_wp {Γ : Env}
         intro h; cases h
     · ftactic =>
         -- jC < sz && lit < nlits && lv <= 0 -> enter J_lit join
-        have hj_lt : jC.toNat < sz.toNat := by bv_omega
-        have hj1 : (jC + 1#32).toNat = jC.toNat + 1 := by unfold dimacsBound at hAcapLt; bv_omega
+        have hj_lt : jC.toNat < sz.toNat := by wnf_omega
+        have hj1 : (jC + 1#32).toNat = jC.toNat + 1 := by unfold dimacsBound at hAcapLt; wnf_omega
         have hidx_ar' : (cref.toNat + 3 + jC.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
             cref.toNat + 3 + jC.toNat := by
           unfold dimacsBound at hAcapLt; omega
@@ -180,7 +127,7 @@ public theorem card_pass4_check_wp {Γ : Env}
         have hlit_get : (vs.arena[cref.toNat + 3 + jC.toNat]?.getD 0#32) = litBv := by
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
         have hlit_lt : litBv.toNat < 2 * h.cur_vars.toNat := by
-          have h' : ¬ ((h.cur_vars * 2#64).toNat ≤
+          have h' : ¬ ((h.cur_vars <<< (1 : Nat)).toNat ≤
               (vs.arena[(cref.toNat + 3 + jC.toNat) % 2 ^ 64 *
                 (4 % 2 ^ 64) % 2 ^ 64 / 4]).toNat % 2 ^ 64) := by
             assumption
@@ -235,8 +182,8 @@ public theorem card_pass4_check_wp {Γ : Env}
               · exact hChkC k (by omega)
         · intro J_lit hJ_lit
           have hv_lt : litBv.toNat / 2 < h.cur_vars.toNat := by omega
-          have hv_ushr : (litBv >>> (1 : Nat)).toNat = litBv.toNat / 2 :=
-            bv32_ushr1_toNat litBv
+          have hv_ushr : (litBv >>> (1 : Nat)).toNat = litBv.toNat / 2 := by
+            wnf_omega
           let rBv : BitVec 32 := par[litBv.toNat / 2]'(by omega)
           have hpar_v : par[litBv.toNat / 2]? = some rBv :=
             List.getElem?_eq_getElem (by omega)
@@ -272,7 +219,7 @@ public theorem card_pass4_check_wp {Γ : Env}
                       0#32 := by
                     assumption
                   simpa only [hlit_ar_eq] using h'
-                have hlv0 : lvBv = 0#8 := (bv8_sext32_eq_zero_iff lvBv).mp hlv0_sext
+                have hlv0 : lvBv = 0#8 := bv8_sext32_eq0_of_eq0 hlv0_sext
                 have heven_bv : (litBv &&& 1#32) = 0#32 := by
                   have h' :
                       ((vs.arena[(cref.toNat + 3 + jC.toNat) % 2 ^ 64 *
@@ -280,7 +227,7 @@ public theorem card_pass4_check_wp {Γ : Env}
                       0#32 := by
                     assumption
                   simpa only [hlit_ar_eq] using h'
-                have heven : litBv.toNat % 2 = 0 := (bv32_and1_eq0_iff litBv).mp heven_bv
+                have heven : litBv.toNat % 2 = 0 := by wnf_omega at heven_bv ⊢
                 have hlit_ushr_eq :
                     ((vs.arena[(cref.toNat + 3 + jC.toNat) % 2 ^ 64 *
                       (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hidx_ar']; omega)) >>> (1 : Nat)).toNat =
@@ -336,12 +283,12 @@ public theorem card_pass4_check_wp {Γ : Env}
                     assumption
                   simpa only [hlit_ar_eq] using h'
                 have hlv_ff : lvBv = 0xFF#8 :=
-                  bv8_vals_eq_ff_of_sext32 hdom hnotgt hne0_sext
+                  bv8_dom_neg_of_not_pos_ne0 hdom hnotgt hne0_sext
                 exact hJ_lit (true, posC) m0 ⟨rfl, .inl (by rw [hlv_get, hlv_ff])⟩
     · ftactic =>
         -- jC >= sz: exit check loop with ok = true
         intro _
-        have hj_eq : jC.toNat = sz.toNat := by bv_omega
+        have hj_eq : jC.toNat = sz.toNat := by wnf_omega
         rw [hj_eq] at hChkC
         exact hChkC
 
@@ -421,11 +368,11 @@ public theorem card_pass4_mark_wp {Γ : Env}
     fsteps_nogrp
     · ftactic =>
         -- jC < sz
-        have hj_lt : jC.toNat < sz.toNat := by bv_omega
-        have hj1 : (jC + 1#32).toNat = jC.toNat + 1 := by unfold dimacsBound at hAcapLt; bv_omega
+        have hj_lt : jC.toNat < sz.toNat := by wnf_omega
+        have hj1 : (jC + 1#32).toNat = jC.toNat + 1 := by unfold dimacsBound at hAcapLt; wnf_omega
         have hidx_ar : ((cref + 3#64 + BitVec.setWidth 64 jC) * 4#64).toNat / 4 =
             cref.toNat + 3 + jC.toNat := by
-          unfold dimacsBound at hAcapLt; bv_omega
+          unfold dimacsBound at hAcapLt; wnf_omega
         have hidx_ar' : (cref.toNat + 3 + jC.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
             cref.toNat + 3 + jC.toNat := by
           unfold dimacsBound at hAcapLt; omega
@@ -505,7 +452,7 @@ public theorem card_pass4_mark_wp {Γ : Env}
                     assumption
                   have h'' : BitVec.signExtend 32 lvBv ≠ 0#32 := by
                     simpa only [hlit_ar_eq] using h'
-                  intro heq; exact h'' ((bv8_sext32_eq_zero_iff lvBv).mpr heq)
+                  intro heq; exact h'' ((bv8_sext32_eq0_iff_all lvBv).mpr heq)
                 refine ⟨pusedC, hpuL, hMonoC, ?_, hmC⟩
                 intro k hk h0
                 by_cases hkj : k = jC.toNat
@@ -515,7 +462,7 @@ public theorem card_pass4_mark_wp {Γ : Env}
                 · exact hMarkedC k (by omega) h0
     · ftactic =>
         -- jC >= sz && pigeons + 1 > holes -> F0.Unsat! Store h.inconsistent := 1 and return 20ULL
-        have hj_eq : jC.toNat = sz.toNat := by bv_omega
+        have hj_eq : jC.toNat = sz.toNat := by wnf_omega
         rw [hj_eq] at hMarkedC
         let P_new := clausePigeonVars vs.values (arenaClauseLits vs.arena cref.toNat)
         have hValid := pass4_clause_valid hw hl0 hCrefIn hNotGarb hSzEq (by omega) hChecked
@@ -534,7 +481,7 @@ public theorem card_pass4_mark_wp {Γ : Env}
         have hPigN : CardPigeonInv F_cur h.cur_vars.toNat par csz pusedC (pigList ++ [P_new]) :=
           cardPigeonInv_snoc hPig0 hMonoC hNewFresh hValid.2
         have hpig1 : (pigeons + 1#64).toNat = pigeons.toNat + 1 := by
-          unfold dimacsBound at hMvLt; bv_omega
+          unfold dimacsBound at hMvLt; wnf_omega
         have hGt : (ValidHoles h.cur_vars.toNat par csz).length < (pigList ++ [P_new]).length := by
           have h' : holes.toNat < (pigeons.toNat + BitVec.toNat 1#64) % 2 ^ 64 := by assumption
           have h1 : BitVec.toNat 1#64 = 1 := rfl
@@ -546,7 +493,7 @@ public theorem card_pass4_mark_wp {Γ : Env}
           (by dsimp only [CardMem, FullHdr.set_inconsistent]; framecalc)
     · ftactic =>
         -- jC >= sz && pigeons + 1 <= holes -> J_mark (pigeons + 1, sz, ())
-        have hj_eq : jC.toNat = sz.toNat := by bv_omega
+        have hj_eq : jC.toNat = sz.toNat := by wnf_omega
         have hj_bv : jC = sz := BitVec.eq_of_toNat_eq hj_eq
         rw [hj_eq] at hMarkedC
         let P_new := clausePigeonVars vs.values (arenaClauseLits vs.arena cref.toNat)
@@ -566,7 +513,7 @@ public theorem card_pass4_mark_wp {Γ : Env}
         have hPigN : CardPigeonInv F_cur h.cur_vars.toNat par csz pusedC (pigList ++ [P_new]) :=
           cardPigeonInv_snoc hPig0 hMonoC hNewFresh hValid.2
         have hpig1 : (pigeons + 1#64).toNat = pigeons.toNat + 1 := by
-          unfold dimacsBound at hMvLt; bv_omega
+          unfold dimacsBound at hMvLt; wnf_omega
         have hLenN : (pigeons + 1#64).toNat = (pigList ++ [P_new]).length := by
           rw [hpig1, List.length_append, List.length_singleton, hPigLen]
         have hLe : (pigeons + 1#64).toNat ≤ holes.toNat := by
@@ -612,8 +559,8 @@ public theorem card_pass4_wp {Γ : Env}
       (CardMem hp (h.set_inconsistent 1#64) vs par csz deg seen pused' ⋆ Frm) m' →
       Q (20#64, ()) m') :
     wp Γ Q X
-      (cardPass4Expr hp (h.cur_vars * 2#64) h.values h.work_stk1 h.work_stk2
-        (h.tarjan_reach + h.cur_vars * 4#64) holes) m0 := by
+      (cardPass4Expr hp (h.cur_vars <<< (1 : Nat)) h.values h.work_stk1 h.work_stk2
+        (h.tarjan_reach + h.cur_vars * 4#64) holes h.arena h.arena_len) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hAcapLt : h.arena_cap.toNat < 2 * dimacsBound := hb.dense.arena_cap_lt
@@ -621,7 +568,6 @@ public theorem card_pass4_wp {Γ : Env}
   have harL : vs.arena.length = h.arena_cap.toNat := hl .arena (by decide)
   dsimp only [cardPass4Expr]
   sym =>
-    fsteps_nogrp
     ftactic =>
       -- Outer exit join J_ret1 (for break -> ret 1ULL)
       refine wp_join_state (fun st : BitVec 64 × BitVec 64 × List (BitVec 32) => (st.1, st.2.1, ()))
@@ -657,10 +603,10 @@ public theorem card_pass4_wp {Γ : Env}
           · ftactic =>
               -- crefC + 3 <= alen
               have hcr3 : crefC.toNat + 3 ≤ h.arena_len.toNat := by
-                unfold dimacsBound at hAcapLt; bv_omega
+                unfold dimacsBound at hAcapLt; wnf_omega
               have hCrefIn : crefC.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat := hcr_in hcr3
               have hcr32 : (BitVec.setWidth 32 crefC).toNat = crefC.toNat := by
-                unfold dimacsBound at hAcapLt; bv_omega
+                unfold dimacsBound at hAcapLt; wnf_omega
               refine card_arena_next hNext hb hl hmC ?_
               rw [hcr32]
               let nextNat := arenaNextOff vs.arena h.arena_len.toNat crefC.toNat
@@ -707,7 +653,7 @@ public theorem card_pass4_wp {Γ : Env}
                         crefC.toNat + 2 := by
                       unfold dimacsBound at hAcapLt; omega
                     have hcr2_mul : ((crefC + 2#64) * 4#64).toNat / 4 = crefC.toNat + 2 := by
-                      unfold dimacsBound at hAcapLt; bv_omega
+                      unfold dimacsBound at hAcapLt; wnf_omega
                     sym =>
                       fsteps_nogrp
                       · ftactic =>

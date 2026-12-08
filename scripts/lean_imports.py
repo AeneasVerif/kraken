@@ -2119,7 +2119,10 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
                 and not ln.strip().startswith(("bv_decide_qbe/", "native/"))
             )
 
-    changed = {f for f in changed if not f.startswith("archive/")}
+    changed = {
+        f for f in changed
+        if not f.startswith("archive/") and not is_kraken_path(f)
+    }
 
     tracked_lean: set[str] | None = None
     tr_res = run_git(root, "ls-files", "-z", "--cached", text=False)

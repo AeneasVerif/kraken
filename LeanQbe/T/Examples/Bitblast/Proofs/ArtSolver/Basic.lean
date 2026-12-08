@@ -10,10 +10,8 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -23,8 +21,7 @@ Provides:
 1. Pure `Bitblast.Ref.Aig` ↔ `Arisca.Aig` evaluation and `AigArraysRep` bridges (`0` `Proof.*`
    imports) plus `bv_miter_unsat_of_ariscaCircuitProp`.
 2. `ParsedBVP1` miter-root inversion (`parsedBVP1_miter_inv`) and `MiterRootOk` word-bounds.
-3. FrameCalc workspace split/collapse lemmas for `bv_eval_miter_with_retry` and
-   `bv_solve_bytes_arisca`.
+3. FrameCalc workspace allocation and collapse lemmas for `bv_solve_bytes_arisca`.
 -/
 
 set_option autoImplicit false
@@ -34,9 +31,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -68,9 +65,7 @@ private theorem u32_and1_bne0 (l : UInt32) : ((l &&& 1) != 0) = (l.toNat % 2 == 
     · subst hx; decide
     · have hne : x.toNat ≠ 0 := fun h =>
         hx (congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h))
-      have h1 : (x != 0) = true := by simp [bne, hx]
-      have h2 : (x.toNat != 0) = true := by simp [bne, hne]
-      rw [h1, h2]
+      rw [show (x != 0) = true by simp [bne, hx], show (x.toNat != 0) = true by simp [bne, hne]]
   rw [hb, hnat]
   rcases Nat.mod_two_eq_zero_or_one l.toNat with h | h <;> simp [h]
 
@@ -105,40 +100,32 @@ public theorem bitblast_to_arisca_evalNode (g : Bitblast.Ref.Aig) (outs : List U
     · by_cases hnpi : n ≤ g.A
       · have hpiI : n ≤ (ariscaAigOfBitblast g outs).I := hnpi
         rw [Arisca.Aig.nodeVal_pi _ _ _ hn0 hpiI,
-          Bitblast.Ref.Aig.evalNode_atom _ _ (by omega) hnpi]
-        rw [show n - 1 + 1 = n by omega]
+          Bitblast.Ref.Aig.evalNode_atom _ _ (by omega) hnpi, show n - 1 + 1 = n by omega]
       · have hnpiI : ¬ n ≤ (ariscaAigOfBitblast g outs).I := hnpi
         by_cases hbound : n < g.A + 1 + g.nodes.size
         · let i := n - g.A - 1
           have hi : i < g.nodes.size := by omega
           have hn_eq : n = g.A + 1 + i := by omega
           have hat : (ariscaAigOfBitblast g outs).andAt n =
-              (g.nodes[i].1.toNat, g.nodes[i].2.toNat) := by
-            rw [hn_eq]; exact ariscaAigOfBitblast_andAt_lt g outs hi
-          have hwf1 : (g.nodes[i].1 >>> 1).toNat < n := by
-            rw [hn_eq]; exact (hwf i hi).1
-          have hwf2 : (g.nodes[i].2 >>> 1).toNat < n := by
-            rw [hn_eq]; exact (hwf i hi).2
+              (g.nodes[i].1.toNat, g.nodes[i].2.toNat) :=
+            hn_eq ▸ ariscaAigOfBitblast_andAt_lt g outs hi
+          have hwf1 : (g.nodes[i].1 >>> 1).toNat < n := hn_eq ▸ (hwf i hi).1
+          have hwf2 : (g.nodes[i].2 >>> 1).toNat < n := hn_eq ▸ (hwf i hi).2
           have hwf1' : ((ariscaAigOfBitblast g outs).andAt n).1 / 2 < n := by
             rw [hat, ← u32_lsr1_toNat]; exact hwf1
           have hwf2' : ((ariscaAigOfBitblast g outs).andAt n).2 / 2 < n := by
             rw [hat, ← u32_lsr1_toNat]; exact hwf2
-          rw [Arisca.Aig.nodeVal_and _ _ _ hn0 hnpiI hwf1' hwf2', hat]
-          have hevalGate : g.evalNode ρ n =
-              (g.evalLit ρ g.nodes[i].1 && g.evalLit ρ g.nodes[i].2) := by
-            rw [hn_eq]; exact Bitblast.Ref.Aig.evalNode_gate hwf ρ hi
-          rw [hevalGate]
+          rw [Arisca.Aig.nodeVal_and _ _ _ hn0 hnpiI hwf1' hwf2', hat,
+            show g.evalNode ρ n = (g.evalLit ρ g.nodes[i].1 && g.evalLit ρ g.nodes[i].2) from
+              hn_eq ▸ Bitblast.Ref.Aig.evalNode_gate hwf ρ hi]
           simp only [Arisca.Aig.litVal, Bitblast.Ref.Aig.evalLit]
           rw [← u32_lsr1_toNat g.nodes[i].1, ← u32_lsr1_toNat g.nodes[i].2,
               ← u32_and1_bne0 g.nodes[i].1, ← u32_and1_bne0 g.nodes[i].2,
               ih _ hwf1, ih _ hwf2]
         · have hge : g.A + 1 + g.nodes.size ≤ n := by omega
-          have hat : (ariscaAigOfBitblast g outs).andAt n = (0, 0) :=
-            ariscaAigOfBitblast_andAt_ge g outs hge
-          have hlt0 : ((ariscaAigOfBitblast g outs).andAt n).1 / 2 < n := by
-            rw [hat]; simp; omega
-          have hlt0' : ((ariscaAigOfBitblast g outs).andAt n).2 / 2 < n := by
-            rw [hat]; simp; omega
+          have hat := ariscaAigOfBitblast_andAt_ge g outs hge
+          have hlt0 : ((ariscaAigOfBitblast g outs).andAt n).1 / 2 < n := by rw [hat]; simp; omega
+          have hlt0' : ((ariscaAigOfBitblast g outs).andAt n).2 / 2 < n := by rw [hat]; simp; omega
           rw [Arisca.Aig.nodeVal_and _ _ _ hn0 hnpiI hlt0 hlt0', hat]
           simp only [Arisca.Aig.litVal, Nat.zero_div, Arisca.Aig.nodeVal_zero]
           have hsz : (Bitblast.Ref.Aig.evalNodes g ρ).size ≤ n := by
@@ -170,8 +157,7 @@ public theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List
       (olit.getD j 0#32).toNat = (outs[j]'hj).toNat) :
     Arisca.Spec.AigArraysRep (ariscaAigOfBitblast g outs) aig olit := by
   refine ⟨by simpa [ariscaAigOfBitblast] using hlenAig,
-          by simpa [ariscaAigOfBitblast] using hlenOlit,
-          ?_, ?_⟩
+          by simpa [ariscaAigOfBitblast] using hlenOlit, ?_, ?_⟩
   · intro j hj
     have hj' : j < g.nodes.size := by simpa [ariscaAigOfBitblast] using hj
     have hg := hgates j hj'
@@ -181,16 +167,13 @@ public theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List
           (Arisca.Spec.aigHi32 entry).toNat = (g.nodes[j]'hj').2.toNat := by
       dsimp only
       rw [hg]
-      have hof : ∀ x : UInt32, BitVec.ofNat 64 x.toNat = x.toBitVec.setWidth 64 := by
-        intro x
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]; rfl
+      have hof : ∀ x : UInt32, BitVec.ofNat 64 x.toNat = x.toBitVec.setWidth 64 := fun x =>
+        BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]; rfl)
       rw [hof (g.nodes[j]'hj').1, hof (g.nodes[j]'hj').2]
       have hlo : Arisca.Spec.aigLo32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
           ((g.nodes[j]'hj').2.toBitVec.setWidth 64 <<< 32)) =
           (g.nodes[j]'hj').1.toBitVec := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp [Arisca.Spec.aigLo32, hi]
+        apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [Arisca.Spec.aigLo32, hi]
       have hhi : Arisca.Spec.aigHi32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
           ((g.nodes[j]'hj').2.toBitVec.setWidth 64 <<< 32)) =
           (g.nodes[j]'hj').2.toBitVec := by
@@ -198,20 +181,18 @@ public theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List
         simp [Arisca.Spec.aigHi32, hi, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega,
           show i < 64 by omega]
       exact ⟨congrArg BitVec.toNat hlo, congrArg BitVec.toNat hhi⟩
+    have hlenm : j < (g.nodes.toList.map (fun p => (p.1.toNat, p.2.toNat))).length := by
+      simpa using hj'
     have hp : (ariscaAigOfBitblast g outs).ands.getD j (0, 0) =
         ((g.nodes[j]'hj').1.toNat, (g.nodes[j]'hj').2.toNat) := by
-      have hlenm : j < (g.nodes.toList.map (fun p => (p.1.toNat, p.2.toNat))).length := by
-        simpa using hj'
       simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlenm]
     rw [hp]
     exact .inl hpack
   · intro j hj
     have hj' : j < outs.length := by simpa [ariscaAigOfBitblast] using hj
-    have ho := holits j hj'
-    have hget : (ariscaAigOfBitblast g outs).outs.getD j 0 = (outs[j]'hj').toNat := by
-      have hleno : j < (outs.map UInt32.toNat).length := by simpa using hj'
-      simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hleno]
-    rw [ho, hget]
+    have hleno : j < (outs.map UInt32.toNat).length := by simpa using hj'
+    rw [holits j hj']
+    simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hleno]
 
 /-- Top-level miter UNSAT bridge: `ariscaCircuitProp 2#32` on the two bitblasted output slices
 `lsA ++ lsB` certifies `.Unsat` for `BVLogicalExpr.not (.literal (.bin lhsExpr .eq rhsExpr))`. -/
@@ -281,8 +262,7 @@ public theorem parsedBVP1_miter_inv {bs : List UInt8} {vars : BinTree VarEntry}
   dsimp only at hval_r
   split at hval_r
   · cases hval_r
-  · rename_i hge_r
-    have heq_lt_r : miterEqNode bs < u32At bs 5 := by unfold miterEqNode; omega
+  · have heq_lt_r : miterEqNode bs < u32At bs 5 := by unfold miterEqNode; omega
     have heq_lt_nn : miterEqNode bs < u32At bs 3 := by omega
     obtain ⟨_, hlhs_lt, hrhs_lt, _, _, _, ea, eb, hga, hgb, hget_eq⟩ :=
       parsed_node_eq hp heq_lt_nn he_op
@@ -315,42 +295,12 @@ public theorem array64_split_take_drop {aigPtr : BitVec 64} {aigWords : List (Bi
   conv => lhs; rw [← List.take_append_drop len aigWords]
   rw [array64_append, List.length_take_of_le hlen]
 
-/-- Rejoin `array64 aigPtr (aigWords.take len) ⋆ array64 ... (aigWords.drop len)` into
-`array64 aigPtr aigWords`. -/
-public theorem array64_join_take_drop {aigPtr : BitVec 64} {aigWords : List (BitVec 64)}
-    {len : Nat} (hlen : len ≤ aigWords.length) {m : Mem 64}
-    (hm : (array64 aigPtr (aigWords.take len) ⋆
-      array64 (aigPtr + BitVec.ofNat 64 (8 * len)) (aigWords.drop len)) m) :
-    array64 aigPtr aigWords m := by
-  rwa [array64_split_take_drop hlen]
-
-/-- Split `region base n` at offset `k ≤ n` into prefix `region base k` and tail. -/
-public theorem region_split_at {base : BitVec 64} {n k : Nat} (hk : k ≤ n) (hn : n ≤ 2 ^ 64)
-    {m : Mem 64} (hm : region base n m) :
-    (region base k ⋆ region (base + BitVec.ofNat 64 k) (n - k)) m :=
-  (congrFun (region_merge_eq (a := base) (n1 := k) (n2 := n - k) (n := n) (by omega) hn) m).mpr hm
-
-/-- Merge `region base k ⋆ region (base + k) (n - k)` back into `region base n`. -/
-public theorem region_join_at {base : BitVec 64} {n k : Nat} (hk : k ≤ n) (hn : n ≤ 2 ^ 64)
-    {m : Mem 64} (hm : (region base k ⋆ region (base + BitVec.ofNat 64 k) (n - k)) m) :
-    region base n m :=
-  (congrFun (region_merge_eq (a := base) (n1 := k) (n2 := n - k) (n := n) (by omega) hn) m).mp hm
-
-/-- Allocate an initial zeroed `olit` array of `2 * ew` `u32` words from `region p (8 * ew)`. -/
+/-- Allocate an initial `olit` array of `2 * ew` `u32` words from `region p (8 * ew)`. -/
 public theorem region_to_array32_2ew {p : BitVec 64} {ew : Nat} (hew : ew ≤ 128)
     {m : Mem 64} (hm : region p (8 * ew) m) :
     ∃ olit0 : List (BitVec 32), olit0.length = 2 * ew ∧ array (t := i32) p olit0 m := by
   have hm' : region p (4 * (2 * ew)) m := by simpa [show 4 * (2 * ew) = 8 * ew by omega] using hm
   exact region_to_array32 (2 * ew) (by omega) hm'
-
-/-- Collapse `array (t := i32) p olit` (`olit.length = 2 * ew`) back into `region p (8 * ew)`. -/
-public theorem array32_2ew_to_region {p : BitVec 64} {ew : Nat} {olit : List (BitVec 32)}
-    (hlen : olit.length = 2 * ew) (hew : ew ≤ 128) {m : Mem 64}
-    (hm : array (t := i32) p olit m) :
-    region p (8 * ew) m := by
-  have hb := FC.array_i32_to_bytes p olit (by omega) m hm
-  simpa [FC.bytesOf_i32_length, hlen, show 4 * (2 * ew) = 8 * ew by omega] using
-    bytes_to_region hb
 
 /-- Align `u` up to 8 bytes (`(u + 7) &&& ~~~7#64`): exact `Nat` value. -/
 public theorem bv64_align8_toNat (u : BitVec 64) (hu : u.toNat + 7 < 2 ^ 64) :
@@ -389,20 +339,13 @@ public theorem ba_collapse_blast_to_work {cfg : BVWorkspaceCfg} {hdr : BVHdrStat
       region (workBase + maxBb) (avail - maxBb.toNat) ⋆
       region workPtr padNat ⋆ R) m) :
     (P ⋆ region workPtr workCapNat ⋆ R) m := by
-  have h1 : (bvBlastMem cfg hdr ab so aw ht lp ⋆
-      (region (workBase + usedBb) (maxBb.toNat - usedBb.toNat) ⋆
-       region (workBase + maxBb) (avail - maxBb.toNat) ⋆
-       region workPtr padNat ⋆ P ⋆ R)) m := sep_ac hm
   have h2 : (region workBase usedBb.toNat ⋆
       (region (workBase + usedBb) (maxBb.toNat - usedBb.toNat) ⋆
        region (workBase + maxBb) (avail - maxBb.toNat) ⋆
        region workPtr padNat ⋆ P ⋆ R)) m :=
-    sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) h1
-  have hused_bv : workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat := by
-    simp [BitVec.ofNat_toNat]
-  have hmax_bv : workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat := by
-    simp [BitVec.ofNat_toNat]
-  rw [hused_bv, hmax_bv] at h2
+    sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) (sep_ac hm)
+  rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp,
+      show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp] at h2
   framecalc using h2
 
 end LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver

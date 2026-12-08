@@ -46,6 +46,11 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
             else .testBitVar (co0 == .ne) w x mask
           | _ => .testBitVar (co0 == .ne) w x mask
         else .cmpZeroVar co0 n t
+      | some (.shiftVarImm w sk x k) =>
+        if (co0 == .eq || co0 == .ne) && sk != .lsl && Nat.beq w n && isStdBitWidth w &&
+            Nat.beq (k + 1) w then
+          .testBitVar (co0 == .ne) w x (1#64 <<< (w - 1))
+        else .cmpZeroVar co0 n t
       | some (.sextVar m n' x) =>
         if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsSignedOrEq co0 then
           .cmpZeroVar co0 m x
@@ -127,7 +132,91 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
           | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-          | mulVarVar _ _ _ | mulVarImm _ _ _ => exact hbaseBit
+          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => exact hbaseBit
+      · exact hCmpT
+    | shiftVarImm w sk x k =>
+      dsimp only; split
+      · rename_i hc
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, Nat.beq_eq] at hc
+        obtain ⟨⟨⟨⟨hco, hsk⟩, rfl⟩, hstd⟩, hk⟩ := hc
+        obtain ⟨hw, hklt, hx⟩ := hdok
+        obtain ⟨vx, hmx, rfl⟩ := hx vt hmt
+        refine ⟨hw, fun cv hcv => ?_⟩
+        cases mem_cons_top hlt hcv
+        refine ⟨vx, List.mem_cons_of_mem _ hmx, ?_⟩
+        have hiff : (sk.eval vx k = 0#w) ↔ ((vx &&& (1#64 <<< (w - 1)).setWidth w) = 0#w) := by
+          have hw8 : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by
+            simp only [isStdBitWidth, Bool.or_eq_true, Nat.beq_eq] at hstd
+            omega
+          have hk' : k = w - 1 := by omega
+          subst hk'
+          have hmask : (1#64 <<< (w - 1)).setWidth w = 1#w <<< (w - 1) := by
+            rcases hw8 with rfl | rfl | rfl | rfl <;> decide
+          rw [hmask]
+          cases sk with
+          | lsl => exact absurd rfl hsk
+          | lsr =>
+            simp only [AluShift.eval]
+            have hw0 : 0 < w := by rcases hw8 with rfl | rfl | rfl | rfl <;> decide
+            have h1 : (vx >>> (w - 1) = 0#w) ↔ vx.getLsbD (w - 1) = false := by
+              constructor
+              · intro h
+                have := congrArg (fun bv => bv.getLsbD 0) h
+                simpa [BitVec.getLsbD_ushiftRight, hw0, Nat.sub_add_cancel hw0] using this
+              · intro h
+                apply BitVec.eq_of_getLsbD_eq; intro i hi
+                cases i with
+                | zero => simpa [BitVec.getLsbD_ushiftRight, hw0] using h
+                | succ i' =>
+                  rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero]
+                  change vx.toNat.testBit (w - 1 + (i' + 1)) = false
+                  exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le vx.isLt
+                    (Nat.pow_le_pow_right (by decide) (by omega)))
+            have h2 : (vx &&& 1#w <<< (w - 1) = 0#w) ↔ vx.getLsbD (w - 1) = false := by
+              constructor
+              · intro h
+                have := congrArg (fun bv => bv.getLsbD (w - 1)) h
+                simpa [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+                  show w - 1 < w by omega] using this
+              · intro h
+                apply BitVec.eq_of_getLsbD_eq; intro i hi
+                by_cases heq : i = w - 1
+                · subst heq; simp [BitVec.getLsbD_and, h]
+                · have hlt : i < w - 1 := by omega
+                  simp [hi, Nat.not_le.mpr hlt]
+            exact h1.trans h2.symm
+          | asr =>
+            simp only [AluShift.eval]
+            have hw0 : 0 < w := by rcases hw8 with rfl | rfl | rfl | rfl <;> decide
+            have h1 : (vx.sshiftRight (w - 1) = 0#w) ↔ vx.getLsbD (w - 1) = false := by
+              constructor
+              · intro h
+                have h0 := congrArg (fun bv => bv.getLsbD 0) h
+                rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_zero] at h0
+                simp only [BitVec.msb_eq_getLsbD_last] at h0
+                exact (by simpa [hw0] using h0 : ¬w = 0 → vx.getLsbD (w - 1) = false) (by omega)
+              · intro h
+                apply BitVec.eq_of_getLsbD_eq; intro i hi
+                rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_zero]
+                simp only [BitVec.msb_eq_getLsbD_last]
+                by_cases hlt : w - 1 + i < w
+                · have hi0 : i = 0 := by omega
+                  subst hi0; simpa [Nat.add_zero] using fun _ => h
+                · simp [hlt, h]
+            have h2 : (vx &&& 1#w <<< (w - 1) = 0#w) ↔ vx.getLsbD (w - 1) = false := by
+              constructor
+              · intro h
+                have := congrArg (fun bv => bv.getLsbD (w - 1)) h
+                simpa [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+                  show w - 1 < w by omega] using this
+              · intro h
+                apply BitVec.eq_of_getLsbD_eq; intro i hi
+                by_cases heq : i = w - 1
+                · subst heq; simp [BitVec.getLsbD_and, h]
+                · have hlt : i < w - 1 := by omega
+                  simp [hi, Nat.not_le.mpr hlt]
+            exact h1.trans h2.symm
+        rw [hres]; rcases hco with rfl | rfl <;> simp [CmpOp.evalBits, hiff]
       · exact hCmpT
     | sextVar m n' x =>
       dsimp only; split

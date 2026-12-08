@@ -39,36 +39,10 @@ public theorem vg_wr32_wp (Γ : Env) :
     tactic =>
       rename_i m' pk hpk_eq hpk_len hm'
       refine hQ pk m' hpk_len ?_ ?_ hm'
-      · let ys := Int.toBytes 4 v.toInt
-        have hys_len : ys.length = 4 := Int.toBytes_length 4 v.toInt
-        have h0 : pk[off.toNat]? = ys[0]? := by
-          rw [hpk_eq, ← Nat.add_zero off.toNat]
-          exact list_splice_getElem? (by rw [hys_len]; omega) (by rw [hys_len]; omega)
-        have h1 : pk[off.toNat + 1]? = ys[1]? := by
-          rw [hpk_eq]
-          exact list_splice_getElem? (by rw [hys_len]; omega) (by rw [hys_len]; omega)
-        have h2 : pk[off.toNat + 2]? = ys[2]? := by
-          rw [hpk_eq]
-          exact list_splice_getElem? (by rw [hys_len]; omega) (by rw [hys_len]; omega)
-        have h3 : pk[off.toNat + 3]? = ys[3]? := by
-          rw [hpk_eq]
-          exact list_splice_getElem? (by rw [hys_len]; omega) (by rw [hys_len]; omega)
-        obtain ⟨b0, b1, b2, b3, hy_eq⟩ : ∃ b0 b1 b2 b3, ys = [b0, b1, b2, b3] := by
-          match ys, hys_len with
-          | [b0, b1, b2, b3], _ => exact ⟨b0, b1, b2, b3, rfl⟩
-        have hbv : BitVec.ofInt 32 (Int.ofBytes [b0, b1, b2, b3]) = v := by
-          rw [← hy_eq]; exact BitVec.ofInt_ofBytes_toBytes 32 4 rfl v
-        have hof : Int.ofBytes [b0, b1, b2, b3] =
-            ((b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat : Nat) : Int) := by
-          simp [Int.ofBytes]; omega
-        unfold rdU32At rdU8
-        rw [h0, h1, h2, h3, hy_eq]
-        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-        rw [← hbv, hof, BitVec.ofInt_natCast]
-      · intro i hi hout
-        have hys_len : (Int.toBytes 4 v.toInt).length = 4 := Int.toBytes_length 4 v.toInt
-        rw [hpk_eq]
-        exact list_splice_getElem?_outside (bs := wmem) (ys := Int.toBytes 4 v.toInt)
-          (by omega) hi (by rw [hys_len]; exact hout)
+      · rw [hpk_eq, take_toBytes4_drop_eq_wrU32Bytes]
+        exact rdU32At_wrU32Bytes_self hoff
+      · intro i _ hout
+        rw [hpk_eq, take_toBytes4_drop_eq_wrU32Bytes]
+        exact wrU32Bytes_getElem?_ne hoff hout
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

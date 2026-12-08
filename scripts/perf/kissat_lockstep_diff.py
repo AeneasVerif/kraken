@@ -919,23 +919,25 @@ def inject_c0_instrumentation(c0_split_dir: pathlib.Path) -> None:
     )
     old_loop = """  kissat_set_watermark(h, M6_WM_ELIM_TICKS, 0ULL);
   while (true) {
-    if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
+    if (h->oom != 0ULL || h->fuel == 0ULL) { h->stable = 0ULL; return 0ULL; }
     u64 pr = kissat_search_propagate(h);
-    if (pr == 2ULL) { return 0ULL; }
+    if (pr == 2ULL) { h->stable = 0ULL; return 0ULL; }
     if (pr == 1ULL) {
       u64 ast = kissat_analyze(h);
-      if (ast == 20ULL) { return 20ULL; }
-      if (ast != 1ULL) { return 0ULL; }
+      if (ast == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (ast != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if (h->unassigned == 0ULL) {
+      h->stable = 0ULL;
       return 10ULL;
     } else if (h->fuel == 0ULL) {
+      h->stable = 0ULL;
       return 0ULL;
     } else if (h->num_redundant > 0ULL && h->conflicts >= h->reduce_limit) {
       last_reduce_cfl = h->conflicts;
       h->fuel = h->fuel - 1ULL;
       u64 rr = kissat_reduce(h, false);
-      if (rr == 20ULL) { return 20ULL; }
-      if (rr != 1ULL) { return 0ULL; }
+      if (rr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (rr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if ((h->stable == 0ULL) ? (h->conflicts >= h->mode_confl_lim)
                                    : (h->search_ticks >= h->mode_tick_lim)) {
       h->fuel = h->fuel - 1ULL;
@@ -954,17 +956,18 @@ def inject_c0_instrumentation(c0_split_dir: pathlib.Path) -> None:
     } else if (h->conflicts != last_reduce_cfl && h->conflicts > h->probe_limit) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = kissat_simplify(h, true, false);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
                (h->num_irred + h->num_binary) > 0ULL &&
                kissat_has_elim_candidates(h)) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = kissat_simplify(h, false, true);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else {
       if (kissat_decide(h) == 0ULL) {
+        h->stable = 0ULL;
         return (h->unassigned == 0ULL) ? 10ULL : 0ULL;
       }
     }
@@ -973,25 +976,27 @@ def inject_c0_instrumentation(c0_split_dir: pathlib.Path) -> None:
     new_loop = """  kissat_set_watermark(h, M6_WM_ELIM_TICKS, 0ULL);
   kis2_c0_emit(h, "SEARCH_START", 1, 0ULL);
   while (true) {
-    if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
+    if (h->oom != 0ULL || h->fuel == 0ULL) { h->stable = 0ULL; return 0ULL; }
     u64 pr = kissat_search_propagate(h);
-    if (pr == 2ULL) { return 0ULL; }
+    if (pr == 2ULL) { h->stable = 0ULL; return 0ULL; }
     if (pr == 1ULL) {
       u64 ast = kissat_analyze(h);
-      if (ast == 20ULL) { return 20ULL; }
-      if (ast != 1ULL) { return 0ULL; }
+      if (ast == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (ast != 1ULL) { h->stable = 0ULL; return 0ULL; }
       kis2_c0_emit(h, "ANALYZE_END", 0, 0ULL);
     } else if (h->unassigned == 0ULL) {
+      h->stable = 0ULL;
       return 10ULL;
     } else if (h->fuel == 0ULL) {
+      h->stable = 0ULL;
       return 0ULL;
     } else if (h->num_redundant > 0ULL && h->conflicts >= h->reduce_limit) {
       last_reduce_cfl = h->conflicts;
       h->fuel = h->fuel - 1ULL;
       kis2_c0_emit(h, "REDUCE_BEGIN", 1, 0ULL);
       u64 rr = kissat_reduce(h, false);
-      if (rr == 20ULL) { return 20ULL; }
-      if (rr != 1ULL) { return 0ULL; }
+      if (rr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (rr != 1ULL) { h->stable = 0ULL; return 0ULL; }
       kis2_c0_emit(h, "REDUCE_END", 1, 0ULL);
     } else if ((h->stable == 0ULL) ? (h->conflicts >= h->mode_confl_lim)
                                    : (h->search_ticks >= h->mode_tick_lim)) {
@@ -1016,8 +1021,8 @@ def inject_c0_instrumentation(c0_split_dir: pathlib.Path) -> None:
       h->fuel = h->fuel - 1ULL;
       kis2_c0_emit(h, "PROBE_BEGIN", 1, 0ULL);
       u64 sr = kissat_simplify(h, true, false);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
       kis2_c0_emit(h, "PROBE_END", 1, 0ULL);
     } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
                (h->num_irred + h->num_binary) > 0ULL &&
@@ -1025,11 +1030,12 @@ def inject_c0_instrumentation(c0_split_dir: pathlib.Path) -> None:
       h->fuel = h->fuel - 1ULL;
       kis2_c0_emit(h, "ELIM_BEGIN", 1, 0ULL);
       u64 sr = kissat_simplify(h, false, true);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
       kis2_c0_emit(h, "ELIM_END", 1, 0ULL);
     } else {
       if (kissat_decide(h) == 0ULL) {
+        h->stable = 0ULL;
         return (h->unassigned == 0ULL) ? 10ULL : 0ULL;
       }
       kis2_c0_emit(h, "DECIDE_END", 0, 0ULL);

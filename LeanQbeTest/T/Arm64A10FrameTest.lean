@@ -6,11 +6,14 @@ import LeanQbe.T.Arm64.AsmV2.Encode
 import LeanQbe.T.RegaLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.Arm64DirPreds
 import Kraken.AArch64.Parser
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.Encode
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
 # PR-A10 Arm64 Prologue/Epilogue `STP`/`LDP` Frame Fusion & Struct-Field Remat Tests
@@ -322,40 +325,51 @@ meta def inPlaceBinRematFn : Fn :=
     .let_ (op2 (.xor i64) (.var diff) (.var base)) fun (res, ()) =>
     .ret (.var res, ())⟩
 
+/-- 1-CSR view of `armIsa` (`Hints` type identical to `armIsa.Hints`) so `base`
+saturates `.X19` and deterministically exercises `SpillRemat` elision on `pLarge`/`pNeg`/`pOff`. -/
+meta def arm1CsIsa : Isa :=
+  { armIsa with
+    frame := { armFrame with calleeSaved := [.reg .X19] } }
+
 meta def chkMod (fs : List Fn) : Bool :=
-  let hs := fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  checkCompile armTarget armLayout armLegalTarget [] [] 0 fs hs 4096
+  LeanQbeTest.T.Arm64DirPreds.armChk fs [] 4096
 
 meta def asmModOk (fs : List Fn) : Bool :=
-  let hs := fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let ds := extractCode (compileModule armTarget.toIsa armLegalTarget 0 [] [] 0 fs hs)
-  (assembleArm64 ds).isOk
+  (assembleArm64 (LeanQbeTest.T.Arm64DirPreds.armCode fs)).isOk
 
 #guard chkMod [extCallee, structOffRematFn, inPlaceBinRematFn]
 #guard asmModOk [extCallee, structOffRematFn, inPlaceBinRematFn]
 
 #guard
-  let hS := Fn.computeHints armTarget.toIsa armLegalTarget structOffRematFn
-  let hB := Fn.computeHints armTarget.toIsa armLegalTarget inPlaceBinRematFn
+  let hE := Fn.computeHints armIsa armLegalTarget extCallee
+  let hS := Fn.computeHints arm1CsIsa armLegalTarget structOffRematFn
+  let hB := Fn.computeHints arm1CsIsa armLegalTarget inPlaceBinRematFn
+  let fs := [extCallee, structOffRematFn, inPlaceBinRematFn]
+  let hs : List armIsa.Hints := [hE, hS, hB]
+  let ds := LeanQbeTest.T.Arm64DirPreds.armCodeWithHints fs hs
   hS.nslots == 0 && hS.elide.getD 0 false && hS.elide.getD 1 false &&
-  hB.nslots == 0 && hB.elide.getD 0 false
+  hB.nslots == 0 && hB.elide.getD 0 false &&
+  LeanQbeTest.T.Arm64DirPreds.armChkWithHints fs hs [] 4096 &&
+  (assembleArm64 ds).isOk &&
+  countDirs isSubSp ds == 0 && countDirs isAddSp ds == 0 &&
+  countDirs isStpPre ds == 2 && countDirs isLdpPost ds == 2
 
 #guard
   let fs := [extCallee, structOffRematFn, inPlaceBinRematFn]
-  let hs := fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let ds := extractCode (compileModule armTarget.toIsa armLegalTarget 0 [] [] 0 fs hs)
+  let hs := fs.map (Fn.computeHints armIsa armLegalTarget)
+  let ds := extractCode (compileModule armIsa armLegalTarget 0 [] [] 0 fs hs)
   countDirs isSubSp ds == 0 && countDirs isAddSp ds == 0 &&
   countDirs isStpPre ds == 2 && countDirs isLdpPost ds == 2
 
 /-! ## 4. Standard axiom audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.armFrameSpec
-#print axioms LeanQbe.T.Arm64.armEnterFnFused_spec
-#print axioms LeanQbe.T.Arm64.armLeaveFnFused_spec
-#print axioms LeanQbe.T.Arm64.armSlotStAt_spec
-#print axioms LeanQbe.T.Arm64.armSlotLdAt_spec
-#print axioms LeanQbe.T.Arm64.armEnterFnFused_pureB
-#print axioms LeanQbe.T.Arm64.armLeaveFnFused_pureB
-#print axioms LeanQbeTest.T.Arm64A10FrameTest.armEnterFnFused_slot_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armFrameSpec
+#assert_std3 LeanQbe.T.Arm64.armEnterFnFused_spec
+#assert_std3 LeanQbe.T.Arm64.armLeaveFnFused_spec
+#assert_std3 LeanQbe.T.Arm64.armSlotStAt_spec
+#assert_std3 LeanQbe.T.Arm64.armSlotLdAt_spec
+#assert_std3 LeanQbe.T.Arm64.armEnterFnFused_pureB
+#assert_std3 LeanQbe.T.Arm64.armLeaveFnFused_pureB
+#assert_std3 LeanQbeTest.T.Arm64A10FrameTest.armEnterFnFused_slot_roundtrip
 
 end LeanQbeTest.T.Arm64A10FrameTest

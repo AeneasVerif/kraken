@@ -7,9 +7,16 @@ module
 public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.Det.RelocCheck
 public import LeanQbe.T.Det.FlatInterpDet
-public import LeanQbe.T.Examples.Kissat.DetReloc.Target
-public import LeanQbe.T.Examples.Bitblast.DetReloc.Target
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
+public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
+public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
+public import LeanQbe.T.Examples.Kissat.Src.Full
+public import LeanQbe.T.Examples.Bitblast.Src.Header
+public import LeanQbe.T.Examples.Bitblast.Src.Split
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Overlay
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
+import LeanQbe.T.Examples.Kissat.DetReloc.Target
+import LeanQbe.T.Examples.Bitblast.DetReloc.Target
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 
@@ -52,9 +59,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Full
-open LeanQbe.T.Examples.Bitblast.Proofs.Driver
+open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.DetReloc
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Src.Search
@@ -159,7 +164,7 @@ public theorem kissat_solve_bytes_det_ir :
           (bytes inPtr cnfBytes ⋆ bytes workPtr workOut) res.2 ∧
           kissatScalarBytesEq workOut obs.2.2 ∧
           (obs.1 = 10#64 → extractSolverModel workPtr workOut = obs.2.1) := by
-  obtain ⟨F0, hF0⟩ := kissat_solve_bytes_pure_det
+  obtain ⟨F0, hF0⟩ := LeanQbe.T.Examples.Kissat.DetReloc.kissat_solve_bytes_pure_det
   let F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8 :=
     fun cb wi fl =>
       if h : cb.length + wi.length < 2 ^ 56 then

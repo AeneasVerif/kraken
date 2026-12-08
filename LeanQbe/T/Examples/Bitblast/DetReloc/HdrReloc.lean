@@ -7,13 +7,8 @@ module
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Placement
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.FlatLemmas
 import Kraken.Separation
 import Kraken.Mem
@@ -28,7 +23,7 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -50,51 +45,33 @@ private theorem bvHdrDesc_slotKind_ge10 (mc : CellKind) (q : Nat) (hq : 10 ≤ q
 
 theorem bytes_subset_inRegion {ρ : Placement} {r : RegionId} {a : BitVec 64}
     {bs : List UInt8} (hbase : ∃ o, o + bs.length ≤ ρ.size r ∧ a = ρ.base r + BitVec.ofNat 64 o)
-    {m : Mem 64} (hm : bytes a bs m) : ∀ p ∈ m, inRegion ρ r p := by
-  change bs.At a = m at hm; subst hm
-  rcases hbase with ⟨o, ho, rfl⟩
-  intro p hp
-  obtain ⟨i, hi, rfl⟩ := (mem_At_iff bs (ρ.base r + BitVec.ofNat 64 o) p).mp hp
-  refine ⟨o + i, by omega, ?_⟩
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    {m : Mem 64} (hm : bytes a bs m) : ∀ p ∈ m, inRegion ρ r p :=
+  LeanQbe.T.Det.BoundaryKit.bytes_subset_inRegion hbase hm
 
 theorem region_subset_inRegion {ρ : Placement} {r : RegionId} {a : BitVec 64}
     {n : Nat} (hbase : ∃ o, o + n ≤ ρ.size r ∧ a = ρ.base r + BitVec.ofNat 64 o)
-    {m : Mem 64} (hm : region a n m) : ∀ p ∈ m, inRegion ρ r p := by
-  obtain ⟨bs, rfl, hbs⟩ := hm
-  exact bytes_subset_inRegion hbase hbs.symm
+    {m : Mem 64} (hm : region a n m) : ∀ p ∈ m, inRegion ρ r p :=
+  LeanQbe.T.Det.BoundaryKit.region_subset_inRegion hbase hm
 
 theorem array_subset_inRegion {t : Ty} {ρ : Placement} {r : RegionId} {a : BitVec 64}
     {xs : List (Val t)}
     (hbase : ∃ o, o + t.bytes * xs.length ≤ ρ.size r ∧ a = ρ.base r + BitVec.ofNat 64 o)
     (hfit : t.bytes * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array a xs m) :
-    ∀ p ∈ m, inRegion ρ r p := by
-  have hb := array_eq_bytesOf a xs hfit hm
-  rw [← bytesOf_length (t := t) xs] at hbase
-  exact bytes_subset_inRegion hbase hb.symm
+    ∀ p ∈ m, inRegion ρ r p :=
+  LeanQbe.T.Det.BoundaryKit.array_subset_inRegion hbase hfit hm
 
 theorem array64_subset_inRegion {ρ : Placement} {r : RegionId} {a : BitVec 64}
     {xs : List (BitVec 64)}
     (hbase : ∃ o, o + 8 * xs.length ≤ ρ.size r ∧ a = ρ.base r + BitVec.ofNat 64 o)
     (hfit : 8 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array64 a xs m) :
-    ∀ p ∈ m, inRegion ρ r p := by
-  rw [array64_eq_array] at hm
-  exact array_subset_inRegion (t := i64) hbase hfit hm
+    ∀ p ∈ m, inRegion ρ r p :=
+  LeanQbe.T.Det.BoundaryKit.array64_subset_inRegion hbase hfit hm
 
 theorem bvHdrMem_subset_inRegion {ρ : Placement} {s : BVHdrState}
     (hsz1 : 128 ≤ ρ.size 1) {m : Mem 64} (hm : bvHdrMem (ρ.base 1) s m) :
     ∀ p ∈ m, inRegion ρ 1 p := by
   rw [bvHdrMem_iff_bytes] at hm
   exact bytes_subset_inRegion ⟨0, by rw [bvHdrBytes_length]; exact hsz1, by simp⟩ hm
-
-private theorem regionPart_getElem? (ρ : Placement) (r : RegionId) (m : Mem 64) (p : BitVec 64) :
-    (regionPart ρ r m)[p]? = if (p - ρ.base r).toNat < ρ.size r then m[p]? else none := by
-  simp only [regionPart, getElem?_filter, getKey_eq]
-  by_cases h : (p - ρ.base r).toNat < ρ.size r
-  · simp only [h, ite_true, Option.pfilter]
-    cases m[p]? <;> rfl
-  · simp only [h, ite_false, Option.pfilter]
-    cases m[p]? <;> rfl
 
 theorem regionPart_3way_eq {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlacement cfg ρ)
     (hN : cfg.numRegions = 3) {A B C : Mem 64 → Prop} {m : Mem 64}
@@ -105,104 +82,8 @@ theorem regionPart_3way_eq {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlacemen
     A (regionPart ρ 0 m) ∧ B (regionPart ρ 1 m) ∧ C (regionPart ρ 2 m) ∧
     (m = regionPart ρ 0 m ∪ (regionPart ρ 1 m ∪ regionPart ρ 2 m)) ∧
     (regionPart ρ 0 m ∩ (regionPart ρ 1 m ∪ regionPart ρ 2 m) = ∅) ∧
-    (regionPart ρ 1 m ∩ regionPart ρ 2 m = ∅) := by
-  rw [sep_assoc, sep_iff] at hm
-  obtain ⟨m0, m12, rfl, hd0, hm0, hm12⟩ := hm
-  obtain ⟨m1, m2, rfl, hd12, hm1, hm2⟩ := sep_iff.mp hm12
-  have hin_lt : ∀ r, r < 3 → ∀ p, inRegion ρ r p → (p - ρ.base r).toNat < ρ.size r := by
-    rintro r hr p ⟨off, hoff, rfl⟩
-    have hfit := hV.fits r (hN ▸ hr)
-    rw [bv64_add_sub_cancel_left, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    exact hoff
-  have hpart0 : regionPart ρ 0 (m0.union (m1.union m2)) = m0 := by
-    apply ExtHashMap.ext_getElem?; intro p
-    rw [regionPart_getElem?, union_eq, union_eq, getElem?_union, getElem?_union]
-    by_cases hp0 : p ∈ m0
-    · have hlt := hin_lt 0 (by decide) p (hA m0 hm0 p hp0)
-      have hn12 : p ∉ m1 ∪ m2 := fun h =>
-        (eq_empty_iff_forall_not_mem.mp hd0 p)
-          (by rw [inter_eq, mem_inter_iff, union_eq]; exact ⟨hp0, h⟩)
-      have hn1 : p ∉ m1 := fun h => hn12 (mem_union_iff.mpr (Or.inl h))
-      have hn2 : p ∉ m2 := fun h => hn12 (mem_union_iff.mpr (Or.inr h))
-      simp only [hlt, ite_true, getElem?_eq_none hn1, getElem?_eq_none hn2,
-        Option.none_or, Option.or_none]
-    · by_cases hlt : (p - ρ.base 0).toNat < ρ.size 0
-      · have hnot12 : p ∉ m1 ∪ m2 := by
-          rw [mem_union_iff]; rintro (hp1 | hp2)
-          · have hin1 := hB m1 hm1 p hp1
-            have hin0 : inRegion ρ 0 p := by
-              refine ⟨(p - ρ.base 0).toNat, hlt, ?_⟩
-              rw [show BitVec.ofNat 64 (p - ρ.base 0).toNat = p - ρ.base 0 from
-                BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (p - ρ.base 0).isLt])]
-              rw [BitVec.add_comm, bv64_sub_add_cancel]
-            exact hV.disjoint 0 (hN ▸ by decide) 1 (hN ▸ by decide) (by decide) p hin0 hin1
-          · have hin2 := hC m2 hm2 p hp2
-            have hin0 : inRegion ρ 0 p := by
-              refine ⟨(p - ρ.base 0).toNat, hlt, ?_⟩
-              rw [show BitVec.ofNat 64 (p - ρ.base 0).toNat = p - ρ.base 0 from
-                BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (p - ρ.base 0).isLt])]
-              rw [BitVec.add_comm, bv64_sub_add_cancel]
-            exact hV.disjoint 0 (hN ▸ by decide) 2 (hN ▸ by decide) (by decide) p hin0 hin2
-        have hn1 : p ∉ m1 := fun h => hnot12 (mem_union_iff.mpr (Or.inl h))
-        have hn2 : p ∉ m2 := fun h => hnot12 (mem_union_iff.mpr (Or.inr h))
-        simp only [hlt, ite_true, getElem?_eq_none hp0, getElem?_eq_none hn1, getElem?_eq_none hn2]
-        rfl
-      · simp only [hlt, ite_false, getElem?_eq_none hp0]
-  have hpart1 : regionPart ρ 1 (m0.union (m1.union m2)) = m1 := by
-    apply ExtHashMap.ext_getElem?; intro p
-    rw [regionPart_getElem?, union_eq, union_eq, getElem?_union, getElem?_union]
-    by_cases hp1 : p ∈ m1
-    · have hlt := hin_lt 1 (by decide) p (hB m1 hm1 p hp1)
-      have hn0 : p ∉ m0 := fun h =>
-        (eq_empty_iff_forall_not_mem.mp hd0 p) (by
-          rw [inter_eq, mem_inter_iff, union_eq, mem_union_iff]; exact ⟨h, Or.inl hp1⟩)
-      have hn2 : p ∉ m2 := fun h =>
-        (eq_empty_iff_forall_not_mem.mp hd12 p) (by rw [inter_eq, mem_inter_iff]; exact ⟨hp1, h⟩)
-      simp only [hlt, ite_true, getElem?_eq_none hn0, getElem?_eq_none hn2,
-        Option.none_or, Option.or_none]
-    · by_cases hlt : (p - ρ.base 1).toNat < ρ.size 1
-      · have hin1 : inRegion ρ 1 p := by
-          refine ⟨(p - ρ.base 1).toNat, hlt, ?_⟩
-          rw [show BitVec.ofNat 64 (p - ρ.base 1).toNat = p - ρ.base 1 from
-            BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (p - ρ.base 1).isLt])]
-          rw [BitVec.add_comm, bv64_sub_add_cancel]
-        have hn0 : p ∉ m0 := fun h =>
-          hV.disjoint 0 (hN ▸ by decide) 1 (hN ▸ by decide) (by decide) p (hA m0 hm0 p h) hin1
-        have hn2 : p ∉ m2 := fun h =>
-          hV.disjoint 1 (hN ▸ by decide) 2 (hN ▸ by decide) (by decide) p hin1 (hC m2 hm2 p h)
-        simp only [hlt, ite_true, getElem?_eq_none hn0, getElem?_eq_none hp1, getElem?_eq_none hn2]
-        rfl
-      · simp only [hlt, ite_false, getElem?_eq_none hp1]
-  have hpart2 : regionPart ρ 2 (m0.union (m1.union m2)) = m2 := by
-    apply ExtHashMap.ext_getElem?; intro p
-    rw [regionPart_getElem?, union_eq, union_eq, getElem?_union, getElem?_union]
-    by_cases hp2 : p ∈ m2
-    · have hlt := hin_lt 2 (by decide) p (hC m2 hm2 p hp2)
-      have hn0 : p ∉ m0 := fun h =>
-        (eq_empty_iff_forall_not_mem.mp hd0 p) (by
-          rw [inter_eq, mem_inter_iff, union_eq, mem_union_iff]; exact ⟨h, Or.inr hp2⟩)
-      have hn1 : p ∉ m1 := fun h =>
-        (eq_empty_iff_forall_not_mem.mp hd12 p) (by rw [inter_eq, mem_inter_iff]; exact ⟨h, hp2⟩)
-      simp only [hlt, ite_true, getElem?_eq_none hn0, getElem?_eq_none hn1, Option.or_none]
-    · by_cases hlt : (p - ρ.base 2).toNat < ρ.size 2
-      · have hin2 : inRegion ρ 2 p := by
-          refine ⟨(p - ρ.base 2).toNat, hlt, ?_⟩
-          rw [show BitVec.ofNat 64 (p - ρ.base 2).toNat = p - ρ.base 2 from
-            BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (p - ρ.base 2).isLt])]
-          rw [BitVec.add_comm, bv64_sub_add_cancel]
-        have hn0 : p ∉ m0 := fun h =>
-          hV.disjoint 0 (hN ▸ by decide) 2 (hN ▸ by decide) (by decide) p (hA m0 hm0 p h) hin2
-        have hn1 : p ∉ m1 := fun h =>
-          hV.disjoint 1 (hN ▸ by decide) 2 (hN ▸ by decide) (by decide) p (hB m1 hm1 p h) hin2
-        simp only [hlt, ite_true, getElem?_eq_none hn0, getElem?_eq_none hn1, getElem?_eq_none hp2]
-        rfl
-      · simp only [hlt, ite_false, getElem?_eq_none hp2]
-  rw [hpart0, hpart1, hpart2]
-  exact ⟨hm0, hm1, hm2, by simp only [union_eq], hd0, hd12⟩
+    (regionPart ρ 1 m ∩ regionPart ρ 2 m = ∅) :=
+  LeanQbe.T.Det.BoundaryKit.regionPart_3way_eq hV hN hA hB hC hm
 
 theorem memRel_mk_3region {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair (mkBvRelocCfg mc) ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)

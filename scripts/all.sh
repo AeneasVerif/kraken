@@ -32,6 +32,7 @@
 #   tools/cec/test_cec_pair_tools.sh  CEC pair-miter CLI & tool checks
 #   tools/cec/test_cec_hybrid_tools.sh  CEC hybrid CLI & tool checks
 #   examples/native_cec/check.sh  native_cec example build & verification
+#   scripts/run_py_tests.sh       Fast zero-Lake dark Python unit test suites
 #
 # Runs scripts/check.sh first, then runs the remaining suites (sequentially when ALL_JOBS=1, or up
 # to ALL_JOBS in parallel when ALL_JOBS > 1, each with isolated OUT and shared read-only QBE).
@@ -88,6 +89,7 @@ TEST_SCRIPTS=(
   tools/cec/test_cec_pair_tools.sh
   tools/cec/test_cec_hybrid_tools.sh
   examples/native_cec/check.sh
+  scripts/run_py_tests.sh
 )
 
 run_suite_cmd() {

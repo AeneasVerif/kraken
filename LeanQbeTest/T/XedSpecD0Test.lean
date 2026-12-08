@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Xed.Spec
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Xed.Spec
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Intel XED `v2026.08.23` D0 Specification & Verified Parser Tests (`XedSpecD0Test.lean`)
@@ -346,6 +348,16 @@ public def runD0Checks : IO Unit := do
     s!"encDecNts={db.encDecNts.size} encNts={db.encNts.size} " ++
     s!"encSeqs={db.encSeqs.size} ildModrm={sum.modrmNtCount} " ++
     s!"ildDisp={sum.dispNtCount} ildImm={sum.immNtCount}")
+
+
+#assert_std3 xed_d0_fields_roundtrip
+#assert_std3 xed_d0_registers_roundtrip
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``xed_d0_widths_roundtrip, ``xed_d0_extra_widths_roundtrip, ``xed_d0_elem_types_roundtrip,
+  ``xed_d0_ptr_names_roundtrip, ``xed_d0_state_roundtrip, ``xed_d0_metaenum_roundtrip,
+  ``xed_d0_conv_tables_roundtrip, ``xed_d0_chip_models_roundtrip, ``xed_d0_cpuid_roundtrip,
+  ``xed_d0_map_descs_roundtrip, ``xed_d0_pat_items_roundtrip, ``xed_d0_pat_tok_roundtrip,
+  ``xed_d0_action_roundtrip, ``xed_d0_ild_spine_sound, ``xed_d0_ild_maps_sound]
 
 end LeanQbeTest.T.XedSpecD0Test
 

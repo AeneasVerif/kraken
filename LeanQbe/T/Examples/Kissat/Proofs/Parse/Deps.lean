@@ -18,7 +18,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -32,18 +31,15 @@ Provides:
    (`assignAtLevelSpecWith`, `newClauseSpecWith`, `searchPropagateParseSpecWith`,
    `defragVectorsSpecWith`), bridging legacy `Backtrack`, `Clause`, `PropSearch`, `Watch`.
 
-`set_option framecalc.check true`, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
+Zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -70,15 +66,6 @@ public theorem parseEmpFrame_ok : ParseExtraFrameOk parseEmpFrame := fun _ _ _ _
   fun hp h =>
     array64 (hp0 - 2304#64) ext ⋆ array (t := i32) h.delayed del ⋆
       array (t := i32) h.extend_stk extStk ⋆ F hp h
-
-public theorem parseBodyToClauseFrame_ok {hp0 : BitVec 64} {ext : List (BitVec 64)}
-    {del extStk : List (BitVec 32)} {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) :
-    ParseExtraFrameOk (parseBodyToClauseFrame hp0 ext del extStk F) := by
-  intro hp h h' hc hmcl
-  have hdl : h'.delayed = h.delayed := congrArg FullHdrCfg.delayed hc
-  have hex : h'.extend_stk = h.extend_stk := congrArg FullHdrCfg.extend_stk hc
-  unfold parseBodyToClauseFrame
-  rw [hdl, hex, hF hp h h' hc hmcl]
 
 /-- Frame- and preservation-parameterized `kissat_parse_clause` spec over `ParseClauseMem`. -/
 @[expose] public def parseClauseGenSpecWith (F : ParseExtraFrame)
@@ -150,64 +137,25 @@ public theorem parseBodyToClauseFrame_ok {hp0 : BitVec 64} {ext : List (BitVec 6
 public abbrev parseClauseSpecWith (F : ParseExtraFrame) : Spec [i64, i64] [i64] :=
   parseClauseGenSpecWith F ParseClauseHdrPres
 
-public theorem parseClauseSpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (parseClauseSpecWith F) := by
-  intro xs m Q X X' h
-  rcases xs with ⟨hp, cend, ⟨⟩⟩
-  rcases h with ⟨accCnf, F_cur, hd, vs, cnf_ptr, cnfBytes, i0, R,
-    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, hm, hpost⟩
-  refine ⟨accCnf, F_cur, hd, vs, cnf_ptr, cnfBytes, i0, R,
-    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, hm, ?_⟩
-  cases hpc : parseClause hd.d.mv.toNat (cnfBytes.drop i0) with
-  | none =>
-    simp only [hpc] at hpost ⊢
-    exact hpost
-  | some p =>
-    simp only [hpc] at hpost ⊢
-    exact hpost
-
 public theorem parseClauseSpec_to_emp :
     Spec.Le parseClauseSpec (parseClauseSpecWith parseEmpFrame) := by
   rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨accCnf, F_cur, h, vs, cnf_ptr, cnfBytes, i0, R,
     hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, hm, hpost⟩
   refine ⟨accCnf, F_cur, h, vs, cnf_ptr, cnfBytes, i0, R,
-    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, ?_, ?_⟩
-  · unfold parseEmpFrame; framecalc using hm
-  · cases hpc : parseClause h.d.mv.toNat (cnfBytes.drop i0) with
-    | none =>
-      simp only [hpc] at hpost ⊢
-      intro h' vs' m' hpr hb' hl' hgu23 hm'
-      unfold parseEmpFrame at hm'
-      exact hpost h' vs' m' hpr hb' hl' hgu23 (by framecalc using hm')
-    | some p =>
-      simp only [hpc] at hpost ⊢
-      intro r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hgu23 hm'
-      unfold parseEmpFrame at hm'
-      exact hpost r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hgu23 (by framecalc using hm')
-
-public theorem parseClauseSpecWith_from_unframed {F : ParseExtraFrame}
-    (hF : ParseExtraFrameOk F) :
-    Spec.Le (parseClauseSpecWith F) parseClauseSpec := by
-  rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨accCnf, F_cur, h, vs, cnf_ptr, cnfBytes, i0, R,
-    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, hm, hpost⟩
-  refine ⟨accCnf, F_cur, h, vs, cnf_ptr, cnfBytes, i0, F hp h ⋆ R,
-    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent, ?_, ?_⟩
-  · framecalc using hm
-  · cases hpc : parseClause h.d.mv.toNat (cnfBytes.drop i0) with
-    | none =>
-      simp only [hpc] at hpost ⊢
-      intro h' vs' m' hpr hb' hl' hgu23 hm'
-      have hFeq := hF hp h h' hpr.cfg hpr.min_clr_len
-      exact hpost h' vs' m' hpr hb' hl' hgu23 (by rw [← hFeq]; framecalc using hm')
-    | some p =>
-      simp only [hpc] at hpost ⊢
-      intro r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hgu23 hm'
-      have hFeq := hF hp h h' hpr.cfg hpr.min_clr_len
-      exact hpost r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hgu23 (by rw [← hFeq]; framecalc using hm')
+    hb, hl, hcend, hfit, hi0, hcv, hcur, hcl, hti, htc, hvl, hsp, hent,
+    by simpa only [parseEmpFrame, sep_emp, sep_assoc] using hm, ?_⟩
+  cases hpc : parseClause h.d.mv.toNat (cnfBytes.drop i0) with
+  | none =>
+    simp only [hpc] at hpost ⊢
+    intro h' vs' m' hpr hb' hl' hgu23 hm'
+    exact hpost h' vs' m' hpr hb' hl' hgu23
+      (by simpa only [parseEmpFrame, sep_emp, sep_assoc] using hm')
+  | some p =>
+    simp only [hpc] at hpost ⊢
+    intro r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
+      hr1 hr2 hu1 hu2 hgu23 hm'
+    exact hpost r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
+      hr1 hr2 hu1 hu2 hgu23 (by simpa only [parseEmpFrame, sep_emp, sep_assoc] using hm')
 
 /-- Frame-parameterized version of `parseDimacsBodySpec`. -/
 @[expose] public def parseDimacsBodySpecWith (F : ParseExtraFrame) : Spec [i64, i64] [i64] :=
@@ -221,15 +169,13 @@ public theorem parseClauseSpecWith_from_unframed {F : ParseExtraFrame}
         (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
-public theorem parseDimacsBodySpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (parseDimacsBodySpecWith F) := by xfree
-
 public theorem parseDimacsBodySpec_to_emp :
     Spec.Le parseDimacsBodySpec (parseDimacsBodySpecWith parseEmpFrame) := by
   rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨cnf_ptr, cnfBytes, i0, h, ext, vs, R, hpre, hm, hQ⟩
-  refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs, R, hpre, ?_, fun r h' ext' vs' m' hpost hm' =>
-    hQ r h' ext' vs' m' hpost (by unfold parseEmpFrame at hm'; framecalc using hm')⟩
-  unfold parseEmpFrame; framecalc using hm
+  refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs, R, hpre,
+    by simpa only [parseEmpFrame, sep_emp, sep_assoc] using hm,
+    fun r h' ext' vs' m' hpost hm' =>
+      hQ r h' ext' vs' m' hpost (by simpa only [parseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 /-! ## 2. Framed Contracts for Unported External Callees -/
 
@@ -276,9 +222,6 @@ public theorem parseDimacsBodySpec_to_emp :
 
 public abbrev assignAtLevelSpec : Spec [i64, i32, i32, i32] [] :=
   assignAtLevelSpecWith parseEmpFrame
-
-public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (assignAtLevelSpecWith F) := by xfree
 
 /-- Framed small-footprint contract for `kissat_new_clause(h, len, glue, red)` over
 `ParseClauseMem hp h vs ⋆ F hp h`. -/
@@ -337,9 +280,6 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
 public abbrev newClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
   newClauseSpecWith parseEmpFrame
 
-public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (newClauseSpecWith F) := by xfree
-
 /-- Header + unchanged-array update produced by `kissat_search_propagate` at `probing = 0`. -/
 @[expose] public noncomputable def propSearchHdr (h : FullHdr)
     (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64) :
@@ -392,9 +332,6 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
 public abbrev searchPropagateParseSpec : Spec [i64] [i64] :=
   searchPropagateParseSpecWith parseEmpFrame
 
-public theorem searchPropagateParseSpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (searchPropagateParseSpecWith F) := by xfree
-
 /-- Framed small-footprint contract for `kissat_defrag_vectors(h)` over
 `ParseM6Mem hp h ext vs ⋆ F hp h`. -/
 @[expose] public def defragVectorsSpecWith (F : ParseExtraFrame) : Spec [i64] [] :=
@@ -420,9 +357,6 @@ public theorem searchPropagateParseSpecWith_xfree (F : ParseExtraFrame) :
 
 public abbrev defragVectorsSpec : Spec [i64] [] :=
   defragVectorsSpecWith parseEmpFrame
-
-public theorem defragVectorsSpecWith_xfree (F : ParseExtraFrame) :
-    Spec.XFree (defragVectorsSpecWith F) := by xfree
 
 /-! ## 5. Strict/Soft Header Bounds & Legacy-Compatible Internal Call Wrappers -/
 
@@ -453,18 +387,6 @@ public theorem parseClauseBodyHdrPres_trans {h1 h2 h3 : FullHdr}
 
 public theorem parseClauseBodyHdrPres_of_pres {h h' : FullHdr} (hp : ParseClauseHdrPres h h') :
     ParseClauseBodyHdrPres h h' :=
-  ⟨hp.cfg, hp.cur_level, hp.propagated, hp.fuel, hp.oom, hp.probing, hp.inconsistent,
-   hp.dense_mode, hp.tmp_len, hp.min_clr_len⟩
-
-public theorem parseClauseBodyHdrPres_set_d {h0 h : FullHdr} (hp : ParseClauseBodyHdrPres h0 h)
-    (cur' val' : BitVec 64) :
-    ParseClauseBodyHdrPres h0 (h.set_d { h.d with cur := cur', val := val' }) :=
-  ⟨hp.cfg, hp.cur_level, hp.propagated, hp.fuel, hp.oom, hp.probing, hp.inconsistent,
-   hp.dense_mode, hp.tmp_len, hp.min_clr_len⟩
-
-public theorem parseClauseBodyHdrPres_set_ext_cv {h0 h : FullHdr}
-    (hp : ParseClauseBodyHdrPres h0 h) (el' cv' : BitVec 64) :
-    ParseClauseBodyHdrPres h0 ((h.set_extend_len el').set_cur_vars cv') :=
   ⟨hp.cfg, hp.cur_level, hp.propagated, hp.fuel, hp.oom, hp.probing, hp.inconsistent,
    hp.dense_mode, hp.tmp_len, hp.min_clr_len⟩
 

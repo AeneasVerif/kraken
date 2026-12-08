@@ -12,10 +12,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
 import Kraken.Separation
 import Kraken.Mem
 
@@ -32,7 +30,7 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes

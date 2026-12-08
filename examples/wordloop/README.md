@@ -4,7 +4,7 @@ WordLoop is a very small programming language, formalized in Lean 4 to show one 
 formalization end to end. A program computes on 64-bit words with loops and function calls. There
 is no memory.
 
-The whole development is four files, about 1000 lines:
+The whole development is four `.lean` files, `1,161` lines (`800 + 21 + 272 + 68`):
 
 | File | What it contains |
 |---|---|

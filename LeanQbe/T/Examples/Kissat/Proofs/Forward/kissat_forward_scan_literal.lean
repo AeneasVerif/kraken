@@ -11,7 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -294,21 +294,18 @@ private theorem sl_inner_j_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X
   have hfl_len : fl_p.length = h.max_vars.toNat := hok.fl_len
   have hwf_cr := hinv_skip.2.1.refs_wf cr.toNat hcr_mem
   unfold slInnerJExpr
-  refine wp_loop_inv (ts := [.bool, i32, i32])
-    (fun (subs_d, cand_j, j, ()) mj => mj = mp ∧
-      (subs_d = true → cand_j = 0xFFFFFFFF#32) ∧
-      OccJLoopInv vals lm ar0 ar_p cref cr dsz cand_j j)
-    (fun (_, _, j, ()) _ => dsz.toNat - j.toNat) ?_ ?_
-  · intro _ hLoopJ
-    sym =>
-      fsteps_nogrp
+  sym =>
+    floop_inv
+      (inv := fun (subs_d, cand_j, j, ()) =>
+        (subs_d = true → cand_j = 0xFFFFFFFF#32) ∧
+        OccJLoopInv vals lm ar0 ar_p cref cr dsz cand_j j)
+      (μ := fun (_, _, j, ()) => dsz.toNat - j.toNat)
+    · fsteps
       ftactic =>
-        exact ⟨rfl, fun _ => rfl, Nat.zero_le _, fun _ _ ht => by simp at ht,
-          fun h => absurd rfl h⟩
-  · rintro _ ⟨subs_d, cand_j, j, ⟨⟩⟩ mj ⟨hmj, hsc, hj_le, hc_none, hc_some⟩ hLoopJ
-    subst hmj
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+        exact ⟨fun _ => rfl, Nat.zero_le _, fun _ _ ht => by simp at ht, fun h => absurd rfl h⟩
+    · ftactic =>
+        rename_i _ hLoopJ hsc hocc
+        rcases hocc with ⟨hj_le, hc_none, hc_some⟩
       fsteps_nogrp
       · ftactic =>
           have hj_lt : j.toNat < dsz.toNat := by assumption
@@ -321,151 +318,127 @@ private theorem sl_inner_j_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X
           have hdl_lt : (ar_p[cr.toNat + 3 + j.toNat]'hcrj).toNat < 2 * h.cur_vars.toNat :=
             hinv_skip.2.1.lits_lt cr.toNat hcr_mem hng_cr _ hdl_memD
           have hj1 : (j + 1).toNat = j.toNat + 1 := by have := dsz.isLt; bv_omega
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_join_group (ts := [.bool, i32, .bool])
-                (fun (s_n, c_n, _, ()) mJ => mJ = mj ∧
-                  (s_n = true → c_n = 0xFFFFFFFF#32) ∧
-                  OccJLoopInv vals lm ar0 ar_p cref cr dsz c_n (j + 1#32)) ?_ ?_
-              · rintro _ ⟨s_n, c_n, _, ⟨⟩⟩ mJ ⟨rfl, hsn, hinv_n⟩
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => change dsz.toNat - (j + 1).toNat < dsz.toNat - j.toNat; omega
-                  · ftactic => exact ⟨rfl, hsn, hinv_n⟩
-              · intro _ hJ75
-                let dl := ar_p[cr.toNat + j.toNat + 3]'(by omega)
-                have hi : cr.toNat + j.toNat + 3 = cr.toNat + 3 + j.toNat := by omega
-                have hdl_eq' : ar_p[cr.toNat + 3 + j.toNat]?.getD 0#32 = dl := by
-                  rw [← hi, List.getElem?_eq_getElem (by omega), Option.getD_some]
-                have hdl_lt' : dl.toNat < 2 * h.cur_vars.toNat := by
-                  simpa only [dl, hi] using hdl_lt
-                have hdl_memD' : dl.toNat ∈ arenaClauseLits ar_p cr.toNat := by
-                  simpa only [dl, hi] using hdl_memD
-                have hdln_lt : (dl ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-                  change dl.toNat ^^^ 1 < 2 * h.cur_vars.toNat
-                  have hdiv : (dl.toNat ^^^ 1) / 2 = dl.toNat / 2 := litVar_litNeg dl.toNat
-                  omega
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      let h_s := slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz
-                      refine wp_call_of_spec _ _ (hMarkRem (hp, cr, ()) mj _ X ?_)
-                      refine ⟨h_s, ar_p, vals, fl_p,
-                        array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-                          array (t := i32) h.watch_stk wstk_p ⋆ R,
-                        hmx, harc, hcv, hal, har_len, hvals_len, hfl_len, (by omega),
-                        fun _ => by
-                          have har2 : (ar_p[cr.toNat + 2]'(by omega)).toNat = dsz.toNat := by
-                            rw [hdsz_eq]; unfold arenaClauseSize
-                            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                          have hwf_bd : cr.toNat + 3 + dsz.toNat ≤ h.arena_len.toNat := by
-                            simp only [slH_arena_len] at hwf_cr
-                            rw [← hdsz_eq] at hwf_cr
-                            exact Nat.le_trans hwf_cr.2.2.1 hwf_cr.2.2.2.1
-                          have har_len_s : h_s.arena_len = h.arena_len := rfl
-                          rw [har_len_s, List.getElem?_eq_getElem (by omega),
-                            Option.getD_some, har2]
-                          exact hwf_bd,
-                        by dsimp only [h_s, slHdr, slH]; framecalc, fun fl' m1 hfl'_len _ hm1 => ?_⟩
-                      have hfl' : fl'.length = h.max_vars.toNat := hfl'_len.trans hfl_len
-                      refine wp_call_of_spec _ _
-                        (hDec (hp, ar_p[cr.toNat]'hcr_ar, ()) m1 _ X ?_)
-                      refine ⟨h_s,
-                        array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-                          array (t := i32) h.watch_stk wstk_p ⋆ array (t := i8) h.values vals ⋆
-                          array (t := i32) h.flags fl' ⋆ array (t := i32) h.arena ar_p ⋆ R,
-                        by dsimp only [h_s, slHdr, slH]; framecalc, fun m2 hm2 => ?_⟩
-                      let hc := decClauseCountHdr h_s (ar_p[cr.toNat]'hcr_ar)
-                      let ar_g := ar_p.set cr.toNat ((ar_p[cr.toNat]'hcr_ar) ||| 0x00080000#32)
-                      let ag_g := ag_p + 3#64 + dsz.setWidth 64
-                      have har_g_eq : ar_g = ar_p.set cr.toNat
-                          (arenaHdr ar_p cr.toNat ||| 0x00080000#32) := by
-                        dsimp only [ar_g]; unfold arenaHdr
-                        rw [List.getElem?_eq_getElem hcr_ar, Option.getD_some]
-                      have hinv_g : ScanLoopInv (slH h hc.num_irred hc.num_redundant) F_cur vals lm
-                          ar0 wvec0 wstk0 cref scan_lit off_s end_s (p + 2) q ag_g fl' ar_g
-                          wstk_p := by
-                        have h1 := sl_mark_garb (h := slH h ni_p nr_p) (ag' := ag_g)
-                          hinv_skip href0 hcr_mem hne_cref
-                        rw [← har_g_eq] at h1
-                        have h2 := sl_with_flags h1 hfl'
-                        exact ⟨sl_ok_slH (sl_ok_of_hdr h2.1), h2.2⟩
-                      have hag_hdr := slHdr_dec_set_ag h ag_p h.wusable h.ant_sz ni_p nr_p ag_g
-                        (ar_p[cr.toNat]'hcr_ar)
-                      have hhc_eq : hc = slHdr (slH h hc.num_irred hc.num_redundant)
-                          ag_p h.wusable h.ant_sz :=
-                        slHdr_decClauseCount h ag_p h.wusable h.ant_sz ni_p nr_p
-                          (ar_p[cr.toNat]'hcr_ar)
-                      have hF2 : F hp (slHdr (slH h hc.num_irred hc.num_redundant)
-                            ag_g h.wusable h.ant_sz) =
-                          F hp (slHdr (slH h hc.num_irred hc.num_redundant)
-                            ag_p h.wusable h.ant_sz) :=
-                        (hF hp h _ (slH_frame h ag_g h.wusable h.ant_sz _ _)).symm.trans
-                          (hF hp h _ (slH_frame h ag_p h.wusable h.ant_sz _ _))
-                      change (Eq (hc.At hp) ⋆ F hp hc ⋆ _) m2 at hm2
-                      rw [hhc_eq] at hm2
-                      dsimp only [slHdr] at hm2
-                      unfold slH at hm2
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine (fun {a1} (ha1 : a1 = ar_g) => ?_) (by assumption)
-                          subst ha1
-                          refine ⟨fun _ => ⟨ag_g, hc.num_irred, hc.num_redundant, fl', ar_g,
-                              hinv_g, ?_⟩, fun hf => False.elim (Bool.noConfusion hf)⟩
-                          rw [hF2]
-                          dsimp only [slHdr]; unfold slH; framecalc
-                  · ftactic =>
-                      have hnp : ¬ ((0#32 : BitVec 32).slt
-                          ((vals[dl.toNat]'(by omega)).signExtend 32) = true) := by
-                        have hf : (0#32 : BitVec 32).slt
-                            ((vals[dl.toNat]'(by omega)).signExtend 32) = false := by assumption
-                        rw [hf]; decide
-                      refine wp_join_group (ts := [.bool, i32])
-                        (fun (s_n, c_n, ()) mJ => mJ = mj ∧
-                          (s_n = true → c_n = 0xFFFFFFFF#32) ∧
-                          OccJLoopInv vals lm ar0 ar_p cref cr dsz c_n (j + 1#32)) ?_ ?_
-                      · rintro _ ⟨s_n, c_n, ⟨⟩⟩ mJ ⟨rfl, hsn, hinv_n⟩
-                        rw [Blocks.get_here]
-                        sym =>
-                          fsteps_nogrp
-                          ftactic => exact ⟨rfl, hsn, hinv_n⟩
-                      · intro _ hJdv
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hst : subs_d = true := by assumption
-                              have hcj : cand_j = 0xFFFFFFFF#32 := hsc hst
-                              exact ⟨fun hf => False.elim (Bool.noConfusion hf),
-                                fun _ => ⟨rfl, fun hne => absurd hcj hne⟩⟩
-                          · ftactic =>
-                              have hst : subs_d = true := by assumption
-                              have hcj : cand_j = 0xFFFFFFFF#32 := hsc hst
-                              have hne_c : (dl ^^^ 1#32) ≠ 0xFFFFFFFF#32 :=
-                                fwd_bv32_ne_sent_of_lt (by omega)
-                              have hnz_dln : (lm[(dl ^^^ 1#32).toNat]'(by omega)).setWidth 32 ≠
-                                  0#32 := by assumption
-                              have hmem_dln := sl_lm_nz_mem hlm_iff hdln_lt (by omega) hnz_dln
-                              have hlm_dln := sl_lm_nz_getD (by omega) hnz_dln
-                              exact ⟨rfl, fun hf => False.elim (Bool.noConfusion hf),
-                                sl_j_cand (hc_none hcj) hdl_eq' hmem_dln hlm_dln hdl_memD'
-                                  hne_c hj_lt⟩
-                          · ftactic =>
-                              exact ⟨fun hf => False.elim (Bool.noConfusion hf),
-                                fun _ => ⟨rfl, fun hne => absurd rfl hne⟩⟩
-                          · ftactic =>
-                              have hnz_v : (vals[dl.toNat]'(by omega)).signExtend 32 ≠ 0#32 := by
-                                assumption
-                              have hff := sl_vals_ff hvs hdl_lt' (by omega) hnp hnz_v
-                              exact ⟨rfl, hsc, sl_j_keep ⟨hj_le, hc_none, hc_some⟩ hdl_eq'
-                                (Or.inr hff) hj_lt⟩
-                  · ftactic =>
-                      have hnz_lm : (lm[dl.toNat]'(by omega)).setWidth 32 ≠ 0#32 := by assumption
-                      have hmem := sl_lm_nz_mem hlm_iff hdl_lt' (by omega) hnz_lm
-                      exact ⟨rfl, hsc, sl_j_keep ⟨hj_le, hc_none, hc_some⟩ hdl_eq' (Or.inl hmem)
-                        hj_lt⟩
+        fsteps_nogrp
+        fjoin_same (fun (s_n, c_n, _, ()) =>
+          (s_n = true → c_n = 0xFFFFFFFF#32) ∧
+          OccJLoopInv vals lm ar0 ar_p cref cr dsz c_n (j + 1#32))
+        · fsteps_nogrp
+          · ftactic => change dsz.toNat - (j + 1).toNat < dsz.toNat - j.toNat; omega
+          · ftactic => rename_i _ _ hsn hinv_n; exact ⟨hsn, hinv_n⟩
+        · ftactic =>
+            let dl := ar_p[cr.toNat + j.toNat + 3]'(by omega)
+            have hi : cr.toNat + j.toNat + 3 = cr.toNat + 3 + j.toNat := by omega
+            have hdl_eq' : ar_p[cr.toNat + 3 + j.toNat]?.getD 0#32 = dl := by
+              rw [← hi, List.getElem?_eq_getElem (by omega), Option.getD_some]
+            have hdl_lt' : dl.toNat < 2 * h.cur_vars.toNat := by simpa only [dl, hi] using hdl_lt
+            have hdl_memD' : dl.toNat ∈ arenaClauseLits ar_p cr.toNat := by
+              simpa only [dl, hi] using hdl_memD
+            have hdln_lt : (dl ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
+              change dl.toNat ^^^ 1 < 2 * h.cur_vars.toNat
+              have hdiv : (dl.toNat ^^^ 1) / 2 = dl.toNat / 2 := litVar_litNeg dl.toNat
+              omega
+          fsteps_nogrp
+          · ftactic =>
+              let h_s := slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz
+              refine wp_call_of_spec _ _ (hMarkRem (hp, cr, ()) mp _ X ?_)
+              refine ⟨h_s, ar_p, vals, fl_p,
+                array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvec0 ⋆
+                  array (t := i32) h.watch_stk wstk_p ⋆ R,
+                hmx, harc, hcv, hal, har_len, hvals_len, hfl_len, (by omega),
+                fun _ => by
+                  have har2 : (ar_p[cr.toNat + 2]'(by omega)).toNat = dsz.toNat := by
+                    rw [hdsz_eq]; unfold arenaClauseSize
+                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                  have hwf_bd : cr.toNat + 3 + dsz.toNat ≤ h.arena_len.toNat := by
+                    simp only [slH_arena_len] at hwf_cr
+                    rw [← hdsz_eq] at hwf_cr
+                    exact Nat.le_trans hwf_cr.2.2.1 hwf_cr.2.2.2.1
+                  have har_len_s : h_s.arena_len = h.arena_len := rfl
+                  rw [har_len_s, List.getElem?_eq_getElem (by omega), Option.getD_some, har2]
+                  exact hwf_bd,
+                by dsimp only [h_s, slHdr, slH]; framecalc, fun fl' m1 hfl'_len _ hm1 => ?_⟩
+              have hfl' : fl'.length = h.max_vars.toNat := hfl'_len.trans hfl_len
+              refine wp_call_of_spec _ _ (hDec (hp, ar_p[cr.toNat]'hcr_ar, ()) m1 _ X ?_)
+              refine ⟨h_s,
+                array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvec0 ⋆
+                  array (t := i32) h.watch_stk wstk_p ⋆ array (t := i8) h.values vals ⋆
+                  array (t := i32) h.flags fl' ⋆ array (t := i32) h.arena ar_p ⋆ R,
+                by dsimp only [h_s, slHdr, slH]; framecalc, fun m2 hm2 => ?_⟩
+              let hc := decClauseCountHdr h_s (ar_p[cr.toNat]'hcr_ar)
+              let ar_g := ar_p.set cr.toNat ((ar_p[cr.toNat]'hcr_ar) ||| 0x00080000#32)
+              let ag_g := ag_p + 3#64 + dsz.setWidth 64
+              have har_g_eq :
+                  ar_g = ar_p.set cr.toNat (arenaHdr ar_p cr.toNat ||| 0x00080000#32) := by
+                dsimp only [ar_g]; unfold arenaHdr
+                rw [List.getElem?_eq_getElem hcr_ar, Option.getD_some]
+              have hinv_g : ScanLoopInv (slH h hc.num_irred hc.num_redundant) F_cur vals lm
+                  ar0 wvec0 wstk0 cref scan_lit off_s end_s (p + 2) q ag_g fl' ar_g wstk_p := by
+                have h1 := sl_mark_garb (h := slH h ni_p nr_p) (ag' := ag_g)
+                  hinv_skip href0 hcr_mem hne_cref
+                rw [← har_g_eq] at h1
+                have h2 := sl_with_flags h1 hfl'
+                exact ⟨sl_ok_slH (sl_ok_of_hdr h2.1), h2.2⟩
+              have hag_hdr := slHdr_dec_set_ag h ag_p h.wusable h.ant_sz ni_p nr_p ag_g
+                (ar_p[cr.toNat]'hcr_ar)
+              have hhc_eq : hc = slHdr (slH h hc.num_irred hc.num_redundant)
+                  ag_p h.wusable h.ant_sz :=
+                slHdr_decClauseCount h ag_p h.wusable h.ant_sz ni_p nr_p (ar_p[cr.toNat]'hcr_ar)
+              have hF2 : F hp (slHdr (slH h hc.num_irred hc.num_redundant)
+                    ag_g h.wusable h.ant_sz) =
+                  F hp (slHdr (slH h hc.num_irred hc.num_redundant) ag_p h.wusable h.ant_sz) :=
+                (hF hp h _ (slH_frame h ag_g h.wusable h.ant_sz _ _)).symm.trans
+                  (hF hp h _ (slH_frame h ag_p h.wusable h.ant_sz _ _))
+              change (Eq (hc.At hp) ⋆ F hp hc ⋆ _) m2 at hm2
+              rw [hhc_eq] at hm2
+              dsimp only [slHdr] at hm2
+              unfold slH at hm2
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine (fun {a1} (ha1 : a1 = ar_g) => ?_) (by assumption)
+                  subst ha1
+                  refine ⟨fun _ => ⟨ag_g, hc.num_irred, hc.num_redundant, fl', ar_g, hinv_g, ?_⟩,
+                    fun hf => False.elim (Bool.noConfusion hf)⟩
+                  rw [hF2]; dsimp only [slHdr]; unfold slH; framecalc
+          · ftactic =>
+              have hnp : ¬ ((0#32 : BitVec 32).slt
+                  ((vals[dl.toNat]'(by omega)).signExtend 32) = true) := by
+                have hf : (0#32 : BitVec 32).slt
+                    ((vals[dl.toNat]'(by omega)).signExtend 32) = false := by assumption
+                rw [hf]; decide
+            fjoin_same (fun (s_n, c_n, ()) =>
+              (s_n = true → c_n = 0xFFFFFFFF#32) ∧
+              OccJLoopInv vals lm ar0 ar_p cref cr dsz c_n (j + 1#32))
+            · ftactic =>
+                rename_i _ hsn hinv_n
+                exact ⟨hsn, hinv_n⟩
+            · fsteps_nogrp
+              · ftactic =>
+                  have hst : subs_d = true := by assumption
+                  have hcj : cand_j = 0xFFFFFFFF#32 := hsc hst
+                  exact ⟨fun hf => False.elim (Bool.noConfusion hf),
+                    fun _ => ⟨rfl, fun hne => absurd hcj hne⟩⟩
+              · ftactic =>
+                  have hst : subs_d = true := by assumption
+                  have hcj : cand_j = 0xFFFFFFFF#32 := hsc hst
+                  have hne_c : (dl ^^^ 1#32) ≠ 0xFFFFFFFF#32 := fwd_bv32_ne_sent_of_lt (by omega)
+                  have hnz_dln : (lm[(dl ^^^ 1#32).toNat]'(by omega)).setWidth 32 ≠ 0#32 := by
+                    assumption
+                  have hmem_dln := sl_lm_nz_mem hlm_iff hdln_lt (by omega) hnz_dln
+                  have hlm_dln := sl_lm_nz_getD (by omega) hnz_dln
+                  exact ⟨fun hf => False.elim (Bool.noConfusion hf),
+                    sl_j_cand (hc_none hcj) hdl_eq' hmem_dln hlm_dln hdl_memD' hne_c hj_lt⟩
+              · ftactic =>
+                  exact ⟨fun hf => False.elim (Bool.noConfusion hf),
+                    fun _ => ⟨rfl, fun hne => absurd rfl hne⟩⟩
+              · ftactic =>
+                  have hnz_v : (vals[dl.toNat]'(by omega)).signExtend 32 ≠ 0#32 := by assumption
+                  have hff := sl_vals_ff hvs hdl_lt' (by omega) hnp hnz_v
+                  exact ⟨hsc, sl_j_keep ⟨hj_le, hc_none, hc_some⟩ hdl_eq' (Or.inr hff) hj_lt⟩
+          · ftactic =>
+              have hnz_lm : (lm[dl.toNat]'(by omega)).setWidth 32 ≠ 0#32 := by assumption
+              have hmem := sl_lm_nz_mem hlm_iff hdl_lt' (by omega) hnz_lm
+              exact ⟨hsc, sl_j_keep ⟨hj_le, hc_none, hc_some⟩ hdl_eq' (Or.inl hmem) hj_lt⟩
       · ftactic =>
           have hj_ge : ¬ j.toNat < dsz.toNat := by assumption
           have hj_eq : j = dsz := BitVec.eq_of_toNat_eq (by omega)
@@ -567,47 +540,41 @@ private theorem sl_occ_scan_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {
       res w0 cr (ar_p[cr.toNat]'hcr_ar) dsz Jbrk Jlp) mp := by
   have hp2_le : p.toNat + 2 ≤ end_s.toNat := hinv_skip.2.2.2.2.2.2.2.2.2.2.2.1
   unfold slOccScanExpr
-  refine wp_join_group (ts := [.bool, i32, .bool, i32])
-    (fun (sb, cb, satb, jb, ()) ms =>
+  sym =>
+    fjoin (fun (subs_b, cand_b, sat_b, j_b, ()) ms =>
       SlJPost F hp h F_cur vals lm ar0 wvec0 wstk0 wstk_p ar_p cref scan_lit cr dsz
-        off_s.toNat end_s.toNat p.toNat q.toNat R mp sb cb satb jb ms) ?_ ?_
-  · rintro _ ⟨subs_b, cand_b, sat_b, j_b, ⟨⟩⟩ ms ⟨hsat, hnsat⟩
-    rw [Blocks.get_here]; dsimp only
-    cases sat_b
-    · obtain ⟨rfl, hcand⟩ := hnsat rfl
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
-                (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
-            subst h1 h2
-            refine ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _, by rw [hp2, hq2]; exact hinv_push,
-              Or.inr (Or.inl rfl), ?_⟩
-            framecalc
-        · ftactic =>
-            refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
-                (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
-            subst h1 h2
-            refine wp_join_group (ts := [i32])
-              (fun (r, ()) mJ => ScanResOk F_cur lm ar0 cref r ∧
+        off_s.toNat end_s.toNat p.toNat q.toNat R mp subs_b cand_b sat_b j_b ms)
+    · ftactic =>
+        rename_i _ ms hpost
+        rcases hpost with ⟨hsat, hnsat⟩
+        cases sat_b
+        · obtain ⟨rfl, hcand⟩ := hnsat rfl
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
+                    (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
+                subst h1 h2
+                exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _, by rw [hp2, hq2]; exact hinv_push,
+                  Or.inr (Or.inl rfl), by framecalc⟩
+            · ftactic =>
+                refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
+                    (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
+                subst h1 h2
+              fjoin (fun (r, ()) mJ => ScanResOk F_cur lm ar0 cref r ∧
                 (Eq ((slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz).At hp) ⋆
                   array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
                   array (t := i32) h.flags fl_p ⋆ array (t := i32) h.arena ar_p ⋆
                   array (t := i32) h.watch_vec wvec0 ⋆
                   array (t := i32) h.watch_stk ((wstk_p.set q.toNat w0).set (q.toNat + 1) cr) ⋆
-                  F hp (slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz) ⋆ R) mJ) ?_ ?_
-            · rintro _ ⟨r, ⟨⟩⟩ mJ ⟨hr, hmJ⟩
-              rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
+                  F hp (slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz) ⋆ R) mJ)
+              · fsteps_nogrp
+                · ftactic => change end_s.toNat - (p + 1 + 1).toNat < end_s.toNat - p.toNat; omega
                 · ftactic =>
-                    change end_s.toNat - (p + 1 + 1).toNat < end_s.toNat - p.toNat; omega
-                · ftactic =>
+                    rename_i _ mJ hr hmJ
                     exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _,
                       by rw [hp2, hq2]; exact hinv_push, hr, hmJ⟩
-            · intro _ hJr
-              sym =>
-                fsteps_nogrp
+              · fsteps_nogrp
                 · ftactic =>
                     have hne_c : cand_b ≠ 0xFFFFFFFF#32 := by assumption
                     obtain ⟨hjd, hmemC, hlmC, hnegD, hallD⟩ := hcand hne_c
@@ -616,14 +583,15 @@ private theorem sl_occ_scan_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {
                       hng_cr hdsz_eq hnegD hallD
                     exact ⟨Or.inr (Or.inr ⟨hmemC, hlmC, hss⟩), by framecalc⟩
                 · ftactic => exact ⟨hres_p, by framecalc⟩
-    · obtain ⟨ag', ni', nr', fl', ar', hinv_g, hmg⟩ := hsat rfl
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          exact ⟨ag', ni', nr', fl', ar', wstk_p, by rw [hp2]; exact hinv_g, hres_p, hmg⟩
-  · intro _ hBj
-    exact sl_inner_j_wp hF hMarkRem hDec hvs href0 hlm_iff hinv_skip hcr_mem hng_cr hne_cref hcr_ar
-      hdsz_eq hcr_dsz hmp hBj
+        · obtain ⟨ag', ni', nr', fl', ar', hinv_g, hmg⟩ := hsat rfl
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact ⟨ag', ni', nr', fl', ar', wstk_p, by rw [hp2]; exact hinv_g, hres_p, hmg⟩
+    · ftactic =>
+        rename_i _ hBj
+        exact sl_inner_j_wp hF hMarkRem hDec hvs href0 hlm_iff hinv_skip hcr_mem hng_cr hne_cref
+          hcr_ar hdsz_eq hcr_dsz hmp hBj
 
 /-- Binary-watch check group (`Src/Forward.lean:329-334`). -/
 private def slBinGroupExpr {V : Ty → Type} {K : List Ty → Type}
@@ -720,19 +688,14 @@ private theorem sl_bin_group_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} 
     have hdiv : (ot.toNat ^^^ 1) / 2 = ot.toNat / 2 := litVar_litNeg ot.toNat
     omega
   unfold slBinGroupExpr
-  refine wp_join_group (ts := [i32])
-    (fun (res_n, ()) mJ => ScanResOk F_cur lm ar0 cref res_n ∧ mJ = mp) ?_ ?_
-  · rintro _ ⟨res_n, ⟨⟩⟩ mJ ⟨hres_n, rfl⟩
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic => change end_s.toNat - (p + 1).toNat < end_s.toNat - p.toNat; omega
-      · ftactic =>
-          exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p.set q.toNat w0,
-            by rw [hp1, hq1]; exact hinv_bin, hres_n, hmp⟩
-  · intro _ hJb
-    sym =>
-      fsteps_nogrp
+  sym =>
+    fjoin_same (fun (res_n, ()) => ScanResOk F_cur lm ar0 cref res_n)
+    · ftactic => change end_s.toNat - (p + 1).toNat < end_s.toNat - p.toNat; omega
+    · ftactic =>
+        rename_i _ hres_n
+        exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p.set q.toNat w0,
+          by rw [hp1, hq1]; exact hinv_bin, hres_n, hmp⟩
+    · fsteps_nogrp
       · ftactic =>
           exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p.set q.toNat w0,
             by rw [hp1, hq1]; exact hinv_bin, Or.inr (Or.inl rfl), hmp⟩
@@ -747,9 +710,9 @@ private theorem sl_bin_group_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} 
           have hss := fwd_scan_bin_strengthen hent_C hent_bin (hcb_mem hcb_t) hne_sl
           exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p.set q.toNat w0,
             by rw [hp1, hq1]; exact hinv_bin, Or.inr (Or.inr ⟨hmem, hlm_otn, hss⟩), hmp⟩
-      · ftactic => exact ⟨hres_p, rfl⟩
-      · ftactic => exact ⟨hres_p, rfl⟩
-      · ftactic => exact ⟨hres_p, rfl⟩
+      · ftactic => exact hres_p
+      · ftactic => exact hres_p
+      · ftactic => exact hres_p
 
 /-- `F`-framed WP soundness proof for `kissat_forward_scan_literal`. -/
 public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFrame)
@@ -810,30 +773,26 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
               have hend_le : end_s.toNat ≤ h.wcap.toNat := by omega
               have hsz_sub : end_s.toNat - off_s.toNat = watchSize wvec0 scan_lit.toNat := by omega
               have hent_C := ha0.entails cref.toNat href0 hng0
-              refine wp_join_group (ts := [i64, i64, i64, i32])
-                (fun (steps_b, p_b, q_b, res_b, ()) mb => ∃ ag_b ni_b nr_b fl_b ar_b wstk_b,
-                  ScanLoopInv (slH h ni_b nr_b) F_cur vals lm ar0 wvec0 wstk0 cref scan_lit
-                    off_s.toNat end_s.toNat p_b.toNat q_b.toNat ag_b fl_b ar_b wstk_b ∧
-                  ScanResOk F_cur lm ar0 cref res_b ∧
-                  (Eq ((slHdr (slH h ni_b nr_b) ag_b h.wusable h.ant_sz).At hp) ⋆
-                    array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-                    array (t := i32) h.flags fl_b ⋆ array (t := i32) h.arena ar_b ⋆
-                    array (t := i32) h.watch_vec wvec0 ⋆ array (t := i32) h.watch_stk wstk_b ⋆
-                    F hp (slHdr (slH h ni_b nr_b) ag_b h.wusable h.ant_sz) ⋆ R) mb) ?_ ?_
-              · rintro _ ⟨steps_b, p_b, q_b, res_b, ⟨⟩⟩ mb
-                  ⟨ag_b, ni_b, nr_b, fl_b, ar_b, wstk_b, hinv_b, hres_b, hmb⟩
-                rw [Blocks.get_here]; dsimp only
-                refine wp_join_group (ts := [i64, i64])
-                  (fun _ mf => ∃ wu' wvec' wstk',
-                    ScanPostOk (slH h ni_b nr_b) F_cur vals lm ar0 cref ag_b wu' fl_b ar_b
-                      wvec' wstk' ∧
-                    (Eq ((slHdr (slH h ni_b nr_b) ag_b wu' h.ant_sz).At hp) ⋆
-                      array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-                      array (t := i32) h.flags fl_b ⋆ array (t := i32) h.arena ar_b ⋆
-                      array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
-                      F hp (slHdr (slH h ni_b nr_b) ag_b wu' h.ant_sz) ⋆ R) mf) ?_ ?_
-                · rintro _ ⟨_, _, ⟨⟩⟩ mf ⟨wu', wvec', wstk', hpost, hmf⟩
-                  rw [Blocks.get_here]
+            fjoin (fun (steps_b, p_b, q_b, res_b, ()) mb => ∃ ag_b ni_b nr_b fl_b ar_b wstk_b,
+              ScanLoopInv (slH h ni_b nr_b) F_cur vals lm ar0 wvec0 wstk0 cref scan_lit
+                off_s.toNat end_s.toNat p_b.toNat q_b.toNat ag_b fl_b ar_b wstk_b ∧
+              ScanResOk F_cur lm ar0 cref res_b ∧
+              (Eq ((slHdr (slH h ni_b nr_b) ag_b h.wusable h.ant_sz).At hp) ⋆
+                array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
+                array (t := i32) h.flags fl_b ⋆ array (t := i32) h.arena ar_b ⋆
+                array (t := i32) h.watch_vec wvec0 ⋆ array (t := i32) h.watch_stk wstk_b ⋆
+                F hp (slHdr (slH h ni_b nr_b) ag_b h.wusable h.ant_sz) ⋆ R) mb)
+            · ftactic => rename_i _ mb ag_b ni_b nr_b fl_b ar_b wstk_b hinv_b hres_b hmb
+              fjoin (fun (_p_f, _q_f, ()) mf => ∃ wu' wvec' wstk',
+                ScanPostOk (slH h ni_b nr_b) F_cur vals lm ar0 cref ag_b wu' fl_b ar_b
+                  wvec' wstk' ∧
+                (Eq ((slHdr (slH h ni_b nr_b) ag_b wu' h.ant_sz).At hp) ⋆
+                  array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
+                  array (t := i32) h.flags fl_b ⋆ array (t := i32) h.arena ar_b ⋆
+                  array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
+                  F hp (slHdr (slH h ni_b nr_b) ag_b wu' h.ant_sz) ⋆ R) mf)
+              · ftactic =>
+                  rename_i _ mf wu' wvec' wstk' hpost hmf
                   have hF_eq : F hp (slHdr (slH h ni_b nr_b) ag_b wu' (h.ant_sz + steps_b)) =
                       F hp (slHdr (slH h ni_b nr_b) ag_b wu' h.ant_sz) :=
                     (hF hp h _ (slH_frame h ag_b wu' _ _ _)).symm.trans
@@ -846,162 +805,131 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                   have hasz_hdr := slHdr_set_asz (slH h ni_b nr_b) ag_b wu' h.ant_sz
                     (h.ant_sz + steps_b)
                   unfold slH at hmf
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine hQ res_b ag_b wu' (h.ant_sz + steps_b) ni_b nr_b
-                        fl_b ar_b wvec' wstk' _
-                        (by rw [hfin_eq]; exact sl_ok_of_hdr hpost.1)
-                        hpost.2.1 hpost.2.2.1 hpost.2.2.2.1 hpost.2.2.2.2.2.1 hpost.2.2.2.2.1
-                        hpost.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.2.1
-                        hpost.2.2.2.2.2.2.2.2.2 hres_b ?_
-                      rw [hfin_eq, hF_eq, ← hasz_hdr]
-                      unfold slH at hF_eq hasz_hdr ⊢
-                      framecalc
-                · intro _ hJf
+                fsteps_nogrp
+                ftactic =>
+                  refine hQ res_b ag_b wu' (h.ant_sz + steps_b) ni_b nr_b
+                    fl_b ar_b wvec' wstk' _
+                    (by rw [hfin_eq]; exact sl_ok_of_hdr hpost.1)
+                    hpost.2.1 hpost.2.2.1 hpost.2.2.2.1 hpost.2.2.2.2.2.1 hpost.2.2.2.2.1
+                    hpost.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.2.1
+                    hpost.2.2.2.2.2.2.2.2.2 hres_b ?_
+                  rw [hfin_eq, hF_eq, ← hasz_hdr]
+                  unfold slH at hF_eq hasz_hdr ⊢
+                  framecalc
+              · ftactic =>
+                  rename_i _ hJf
                   exact sl_compact_wp (h := slH h ni_b nr_b) hF
                     (by simpa only [slH_cur_vars, slH_arena_len, slH_wlen] using hdw0)
                     hinv_b hscan_lt hoff_eq hsz_sub hend_le hmb
                     (fun p_f q_f wu' wvec' wstk' mf hpost hmf =>
                       hJf (p_f, q_f, ()) mf ⟨wu', wvec', wstk', hpost, hmf⟩)
-              · intro _ hBrk
-                refine wp_loop_inv (ts := [i64, i64, i64, i32])
-                  (fun (_, p, q, res, ()) mp => ∃ ag_p ni_p nr_p fl_p ar_p wstk_p,
-                    ScanLoopInv (slH h ni_p nr_p) F_cur vals lm ar0 wvec0 wstk0 cref scan_lit
-                      off_s.toNat end_s.toNat p.toNat q.toNat ag_p fl_p ar_p wstk_p ∧
-                    ScanResOk F_cur lm ar0 cref res ∧
-                    (Eq ((slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz).At hp) ⋆
-                      array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-                      array (t := i32) h.flags fl_p ⋆ array (t := i32) h.arena ar_p ⋆
-                      array (t := i32) h.watch_vec wvec0 ⋆ array (t := i32) h.watch_stk wstk_p ⋆
-                      F hp (slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz) ⋆ R) mp)
-                  (fun (_, p, _, _, ()) _ => end_s.toNat - p.toNat) ?_ ?_
-                · intro _ hLoop
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine ⟨h.arena_garbage, h.num_irred, h.num_redundant, fl0, ar0, wstk0, ?_,
-                        Or.inl rfl, hself ▸ hm0⟩
-                      refine ⟨hself ▸ hok0, ha0, hnd0, hsrch0, rfl, rfl, hng0,
-                        rfl, rfl, Nat.le_refl _, Nat.le_refl _,
-                        by dsimp only [off_s, end_s] at hend_eq ⊢; omega,
-                        fun _ _ => rfl, fun _ _ _ => rfl,
-                        by rw [Nat.sub_self]; exact .empty, ?_⟩
-                      rw [hsz_sub, hoff_eq]; exact hdw0.slices scan_lit.toNat hscan_lt
-                · rintro _ ⟨steps, p, q, res, ⟨⟩⟩ mp
-                    ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p, hinv_p, hres_p, hmp⟩ hLoop
-                  rw [Blocks.get_here]; dsimp only
+            · ftactic => rename_i _ hBrk
+              floop_inv
+                (inv := fun (steps, p, q, res, ()) mp => ∃ ag_p ni_p nr_p fl_p ar_p wstk_p,
+                  ScanLoopInv (slH h ni_p nr_p) F_cur vals lm ar0 wvec0 wstk0 cref scan_lit
+                    off_s.toNat end_s.toNat p.toNat q.toNat ag_p fl_p ar_p wstk_p ∧
+                  ScanResOk F_cur lm ar0 cref res ∧
+                  (Eq ((slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz).At hp) ⋆
+                    array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
+                    array (t := i32) h.flags fl_p ⋆ array (t := i32) h.arena ar_p ⋆
+                    array (t := i32) h.watch_vec wvec0 ⋆ array (t := i32) h.watch_stk wstk_p ⋆
+                    F hp (slHdr (slH h ni_p nr_p) ag_p h.wusable h.ant_sz) ⋆ R) mp)
+                (μ := fun (_, p, _, _, ()) => end_s.toNat - p.toNat)
+              · fsteps
+                ftactic =>
+                  refine ⟨h.arena_garbage, h.num_irred, h.num_redundant, fl0, ar0, wstk0, ?_,
+                    Or.inl rfl, hself ▸ hm0⟩
+                  refine ⟨hself ▸ hok0, ha0, hnd0, hsrch0, rfl, rfl, hng0,
+                    rfl, rfl, Nat.le_refl _, Nat.le_refl _,
+                    by dsimp only [off_s, end_s] at hend_eq ⊢; omega,
+                    fun _ _ => rfl, fun _ _ _ => rfl,
+                    by rw [Nat.sub_self]; exact .empty, ?_⟩
+                  rw [hsz_sub, hoff_eq]; exact hdw0.slices scan_lit.toNat hscan_lt
+              · ftactic =>
+                  rename_i _ mp hLoop ag_p ni_p nr_p fl_p ar_p wstk_p hinv_p hres_p hmp
                   have hok_p := sl_ok_to_base hinv_p.1
                   have hq_ge := hinv_p.2.2.2.2.2.2.2.2.2.1
                   have hq_le := hinv_p.2.2.2.2.2.2.2.2.2.2.1
                   have hp_le := hinv_p.2.2.2.2.2.2.2.2.2.2.2.1
-                  sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hws_p : wstk_p.length = h.wcap.toNat := by simpa using hok_p.wstk_len
+                    have har_p : ar_p.length = h.arena_cap.toNat := by simpa using hok_p.ar_len
+                    have hp_lt : p.toNat < end_s.toNat := by assumption
+                    have hp_ws : p.toNat < wstk_p.length := by rw [hws_p]; omega
+                    have hp1 : (p + 1).toNat = p.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+                    have hq1 : (q + 1).toNat = q.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) ≠ 0#32 := by assumption
+                      obtain ⟨hq_ws, _, hot_lt, hent_bin, hinv_bin⟩ :=
+                        sl_push_bin hinv_p hp_lt hp_ws hflag
+                    fsteps_nogrp
+                    ftactic =>
+                      refine (fun {ws1} (hws1 : ws1 = wstk_p.set q.toNat (wstk_p[p.toNat]'hp_ws)) =>
+                        ?_) (by assumption)
+                      subst hws1
+                      refine sl_bin_group_wp hcv hok0.lm_len hcb_mem hlm_iff hent_C
+                        hot_lt hent_bin hinv_bin hres_p hp_lt hp1 hq1 ?_ hBrk hLoop
+                      framecalc
+                  · ftactic =>
+                      exfalso
+                      have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by assumption
+                      obtain ⟨hp1_lt, _⟩ := sl_occ_info hinv_p hp_lt hp_ws hflag
+                      have hge : end_s.toNat ≤ (p + 1).toNat := by assumption
+                      omega
+                  · ftactic =>
+                      have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by assumption
+                      obtain ⟨hp1_lt, hocc_fn⟩ := sl_occ_info hinv_p hp_lt hp_ws hflag
+                      have hp1_ws : p.toNat + 1 < wstk_p.length := by rw [hws_p]; omega
+                      let w0 := wstk_p[p.toNat]'hp_ws
+                      let cr := wstk_p[p.toNat + 1]'hp1_ws
+                      obtain ⟨hcr_lt, hcr_mem, hinv_skip, hq1_ws, hinv_push⟩ := hocc_fn hp1_ws
+                      have hp2 : (p + 1 + 1).toNat = p.toNat + 2 := by
+                        rw [BitVec.toNat_add, BitVec.toNat_add]; simp; omega
+                      have hq2 : (q + 2).toNat = q.toNat + 2 := by
+                        rw [BitVec.toNat_add]; simp; omega
+                      have hwf_cr := hinv_p.2.1.refs_wf cr.toNat hcr_mem
+                      simp only [slH_arena_len] at hwf_cr
+                      have hcr_ar : cr.toNat < ar_p.length := by rw [har_p]; omega
                     fsteps_nogrp
                     · ftactic =>
-                        have hws_p : wstk_p.length = h.wcap.toNat := by simpa using hok_p.wstk_len
-                        have har_p : ar_p.length = h.arena_cap.toNat := by simpa using hok_p.ar_len
-                        have hp_lt : p.toNat < end_s.toNat := by assumption
-                        have hp_ws : p.toNat < wstk_p.length := by rw [hws_p]; omega
-                        have hp1 : (p + 1).toNat = p.toNat + 1 := by
-                          rw [BitVec.toNat_add]; simp; omega
-                        have hq1 : (q + 1).toNat = q.toNat + 1 := by
-                          rw [BitVec.toNat_add]; simp; omega
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) ≠ 0#32 := by
-                                assumption
-                              obtain ⟨hq_ws, _, hot_lt, hent_bin, hinv_bin⟩ :=
-                                sl_push_bin hinv_p hp_lt hp_ws hflag
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine (fun {ws1} (hws1 : ws1 =
-                                      wstk_p.set q.toNat (wstk_p[p.toNat]'hp_ws)) => ?_)
-                                    (by assumption)
-                                  subst hws1
-                                  refine sl_bin_group_wp hcv hok0.lm_len hcb_mem hlm_iff hent_C
-                                    hot_lt hent_bin hinv_bin hres_p hp_lt hp1 hq1 ?_ hBrk hLoop
-                                  framecalc
-                          · ftactic =>
-                              exfalso
-                              have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by
-                                assumption
-                              obtain ⟨hp1_lt, _⟩ := sl_occ_info hinv_p hp_lt hp_ws hflag
-                              have hge : end_s.toNat ≤ (p + 1).toNat := by assumption
-                              omega
-                          · ftactic =>
-                              have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by
-                                assumption
-                              obtain ⟨hp1_lt, hocc_fn⟩ := sl_occ_info hinv_p hp_lt hp_ws hflag
-                              have hp1_ws : p.toNat + 1 < wstk_p.length := by
-                                rw [hws_p]; omega
-                              let w0 := wstk_p[p.toNat]'hp_ws
-                              let cr := wstk_p[p.toNat + 1]'hp1_ws
-                              obtain ⟨hcr_lt, hcr_mem, hinv_skip, hq1_ws, hinv_push⟩ :=
-                                hocc_fn hp1_ws
-                              have hp2 : (p + 1 + 1).toNat = p.toNat + 2 := by
-                                rw [BitVec.toNat_add, BitVec.toNat_add]; simp; omega
-                              have hq2 : (q + 2).toNat = q.toNat + 2 := by
-                                rw [BitVec.toNat_add]; simp; omega
-                              have hwf_cr := hinv_p.2.1.refs_wf cr.toNat hcr_mem
-                              simp only [slH_arena_len] at hwf_cr
-                              have hcr_ar : cr.toNat < ar_p.length := by
-                                rw [har_p]; omega
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    change end_s.toNat - (p + 1 + 1).toNat < end_s.toNat - p.toNat
-                                    omega
-                                · ftactic =>
-                                    exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p,
-                                      by rw [hp2]; exact hinv_skip, hres_p, hmp⟩
-                                · ftactic =>
-                                    have hc_ng : (ar_p[cr.toNat]'hcr_ar &&& 0x00080000#32) =
-                                        0#32 := by assumption
-                                    have hng_cr := sl_ng_of_and hcr_ar hc_ng
-                                    refine wp_join_group (ts := []) (fun () mJ => mJ = mp) ?_ ?_
-                                    · rintro _ ⟨⟩ mJ rfl
-                                      rw [Blocks.get_here]
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            change end_s.toNat - (p + 1 + 1).toNat <
-                                              end_s.toNat - p.toNat; omega
-                                        · ftactic =>
-                                            refine (fun {ws1 ws2}
-                                                (h1 : ws1 = wstk_p.set q.toNat w0)
-                                                (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_)
-                                              (by assumption) (by assumption)
-                                            subst h1 h2
-                                            exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _,
-                                              by rw [hp2, hq2]; exact hinv_push, hres_p,
-                                              by framecalc⟩
-                                    · intro _ hJkeep
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic => rfl
-                                        · ftactic => rfl
-                                        · ftactic =>
-                                            have hne_cref : cr.toNat ≠ cref.toNat := by
-                                              have hne : cr ≠ cref := by assumption
-                                              exact fun heq => hne (BitVec.eq_of_toNat_eq heq)
-                                            have hcr2_ar : cr.toNat + 2 < ar_p.length := by
-                                              rw [har_p]; omega
-                                            let dsz := ar_p[cr.toNat + 2]'hcr2_ar
-                                            have hdsz_eq : dsz.toNat =
-                                                arenaClauseSize ar_p cr.toNat := by
-                                              dsimp only [dsz]; unfold arenaClauseSize
-                                              rw [List.getElem?_eq_getElem hcr2_ar,
-                                                Option.getD_some]
-                                            have hcr_dsz : cr.toNat + 3 + dsz.toNat ≤
-                                                ar_p.length := by
-                                              rw [har_p, hdsz_eq]; omega
-                                            exact sl_occ_scan_wp hF hMarkRem hDec (steps := steps)
-                                              hvs href0 hlm_iff hinv_p hinv_skip hinv_push hres_p
-                                              hp2 hq1 hq2 hq1_ws hcr_mem hng_cr hne_cref hcr_ar
-                                              hdsz_eq hcr_dsz hmp hBrk hLoop
-                    · ftactic => exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p, hinv_p, hres_p, hmp⟩
+                        change end_s.toNat - (p + 1 + 1).toNat < end_s.toNat - p.toNat; omega
+                    · ftactic =>
+                        exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p,
+                          by rw [hp2]; exact hinv_skip, hres_p, hmp⟩
+                    · ftactic =>
+                        have hc_ng : (ar_p[cr.toNat]'hcr_ar &&& 0x00080000#32) = 0#32 := by
+                          assumption
+                        have hng_cr := sl_ng_of_and hcr_ar hc_ng
+                      fjoin0_same
+                      · fsteps_nogrp
+                        · ftactic =>
+                            change end_s.toNat - (p + 1 + 1).toNat < end_s.toNat - p.toNat; omega
+                        · ftactic =>
+                            refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
+                                (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_)
+                              (by assumption) (by assumption)
+                            subst h1 h2
+                            exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _,
+                              by rw [hp2, hq2]; exact hinv_push, hres_p, by framecalc⟩
+                      · fsteps_nogrp
+                        ftactic =>
+                          have hne_cref : cr.toNat ≠ cref.toNat := by
+                            have hne : cr ≠ cref := by assumption
+                            exact fun heq => hne (BitVec.eq_of_toNat_eq heq)
+                          have hcr2_ar : cr.toNat + 2 < ar_p.length := by rw [har_p]; omega
+                          let dsz := ar_p[cr.toNat + 2]'hcr2_ar
+                          have hdsz_eq : dsz.toNat = arenaClauseSize ar_p cr.toNat := by
+                            dsimp only [dsz]; unfold arenaClauseSize
+                            rw [List.getElem?_eq_getElem hcr2_ar, Option.getD_some]
+                          have hcr_dsz : cr.toNat + 3 + dsz.toNat ≤ ar_p.length := by
+                            rw [har_p, hdsz_eq]; omega
+                          exact sl_occ_scan_wp hF hMarkRem hDec (steps := steps)
+                            hvs href0 hlm_iff hinv_p hinv_skip hinv_push hres_p
+                            hp2 hq1 hq2 hq1_ws hcr_mem hng_cr hne_cref hcr_ar
+                            hdsz_eq hcr_dsz hmp hBrk hLoop
+                · ftactic => exact ⟨ag_p, ni_p, nr_p, fl_p, ar_p, wstk_p, hinv_p, hres_p, hmp⟩
 
 /-- Canonical `Spec.Forward.forwardScanLiteralSpec` WP soundness proof for
 `kissat_forward_scan_literal`. -/

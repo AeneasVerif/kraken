@@ -391,7 +391,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
         array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
         array (t := i32) s.bx bxL ⋆ restBx ⋆ R) mL →
       Q (true, ⟨⟩) mL)
-    (hDone : ∀ (nb iEnd : BitVec 32) (slB : BitVec 64) (bxL : List (BitVec 32)) (mL : Mem 64),
+    (hDone : ∀ (nb _iEnd : BitVec 32) (slB : BitVec 64) (bxL : List (BitVec 32)) (mL : Mem 64),
       bxL.length = bx.length → 0 < nb.toNat → nb.toNat ≤ s.tn.toNat →
       strictIncBelow bxL nb.toNat s.tn.toNat →
       slB.toNat = bxSymLenSum (if s.pc.toNat = 0 then pool0 else pool1)
@@ -404,7 +404,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
         array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
         array (t := i32) s.bx bxL ⋆ restBx ⋆ R) mL →
       wp Γ Q X (applyLoop2Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr s.tn
-        s.bx nb slB iEnd) mL) :
+        s.bx nb slB) mL) :
     wp Γ Q X (applyLoop1Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr s.tn
       (sigBit sym) (s.tm.getD s.tc.toNat 0#64) (s.pool.getD s.pc.toNat 0#64)
       (s.ts.getD s.tc.toNat 0#64) s.bx) m0 := by
@@ -570,7 +570,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
             have : nb.toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h)
             omega
           apply_kernel_wp_change (applyLoop2Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp
-            s.cur_nr s.tn s.bx nb slB i)
+            s.cur_nr s.tn s.bx nb slB)
           refine hDone nb i slB bxL mL hbx_len hnb_pos (by omega) (hi_eq ▸ hinc) hslB hmem ?_
           dsimp only [R1, srcPool, srcTm, srcTs] at hmL; framecalc using hmL
   · intro J hJ
@@ -590,7 +590,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
     {ix ix2 bx vqOff vq : List (BitVec 32)} {vqSkip : List (BitVec 8)}
     {curRm : List (BitVec 32)} {curRl curRh : List (BitVec 64)} {curRp : List (BitVec 32)}
     {partnerArr : List (BitVec 32)} {Valid : (Nat → Bool) → Prop} {R : Mem 64 → Prop}
-    {nb iEnd : BitVec 32} {slB : BitVec 64} {m0 : Mem 64}
+    {nb : BitVec 32} {slB : BitVec 64} {m0 : Mem 64}
     {Q : Post [.bool]} {X : XPost}
     (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)
     (htn : s.tn.toNat ≤ s.tcap.toNat) (htcap30 : s.tcap.toNat < 2 ^ 30)
@@ -668,9 +668,9 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
         tMem s' tm0' tm1' ts0 tl0 th0 ts1 tl1 th1 pool0' pool1' ⋆
         qMem s' qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R) m' →
       wp Γ Q X (applyLoop3Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
-        s.bx nb slB iEnd) m') :
+        s.bx nb) m') :
     wp Γ Q X (applyLoop2Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr s.tn
-      s.bx nb slB iEnd) m0 := by
+      s.bx nb slB) m0 := by
   delta applyLoop2Expr
   obtain ⟨Rtq0, hRtq0, hm0_rtq⟩ :
       ∃ Rtq0 : Mem 64 → Prop,
@@ -862,7 +862,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
                 (mkHmC trivial)
           · ftactic =>
               apply_kernel_wp_change (applyLoop3Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp
-                s.cur_nr s.bx nb slB iEnd)
+                s.cur_nr s.bx nb)
               exact hDone sC tm0C tm1C pool0C pool1C slR mC hpcC hptC hsC htm0C htm1C hp0C hp1C
                 hnr_qcap hnprod_le htcap_le hslR_fin hroomC hslBC hSlC hSortC hSigC hTotC
                 hbxMC hSyEqC (mkHmC trivial)

@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x Int)
+(declare-const y Int)
+(assert (not (=> (<= 5 (+ x y)) (=> (<= (+ x (* 2 y)) 14) (=> (exists ((k1 Int)) (= x (* 7 k1))) (=> (exists ((k2 Int)) (= y (* 4 k2))) (=> (>= y 4) false)))))))
+(check-sat)
+(get-proof)

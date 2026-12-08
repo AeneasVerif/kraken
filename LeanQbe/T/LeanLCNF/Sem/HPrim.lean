@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.HPrimCore
+meta import Lean.Elab.Tactic
 
 /-!
 # Tier-H Built-in Primitive Monotonicity & Fast-Path Lemmas (`HPrim`)
@@ -10,8 +11,6 @@ Re-exports `LeanQbe.T.LeanLCNF.Sem.HPrimCore` and provides `HPrim.wp_mono` and
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.LeanLCNF.Sem
 
@@ -24,1736 +23,307 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
+section HPrimMonoTactic
+
+open Lean Meta Elab Tactic
+
+private theorem ite_post_mono_imp {c : Bool} {F₁ F₂ G₁ G₂ : Word → HState → Prop}
+    {r : Word} {σ : HState}
+    (hT : c = true → F₁ r σ → F₂ r σ) (hF : c = false → G₁ r σ → G₂ r σ)
+    (h : (if c then F₁ else G₁) r σ) : (if c then F₂ else G₂) r σ := by
+  cases hc : c <;> simp only [hc] at h ⊢
+  · exact hF hc h
+  · exact hT hc h
+
+private theorem forall_mono_imp {α : Sort _} {P₁ P₂ : α → Prop}
+    (h : ∀ x, P₁ x → P₂ x) : (∀ x, P₁ x) → (∀ x, P₂ x) :=
+  fun f x => h x (f x)
+
+private meta def hasPostFn (e : Lean.Expr) (k : FVarId) (x? : Option FVarId) : Bool :=
+  e.find? (fun sub =>
+    match sub with
+    | .fvar fv => fv == k || x? == some fv
+    | _ => false) |>.isSome
+
+private meta def isPostApp (e : Lean.Expr) (fvarId : FVarId) : Bool :=
+  e.getAppFn.isFVar && e.getAppFn.fvarId! == fvarId
+
+private meta def isAppliedIte (e : Lean.Expr) : Bool :=
+  e.getAppNumArgs > 5 && e.getAppFn.isConstOf ``ite
+
+private meta def whnfZetaBeta (e : Lean.Expr) : MetaM Lean.Expr :=
+  withConfig (fun c => { c with beta := true, zeta := true, iota := false, proj := .no })
+    (whnfCore e)
+
+private meta def applyPostHyp (hHyp : FVarId) (g : MVarId) : MetaM Bool := do
+  let (hv, g') ← g.intro1
+  g'.withContext do
+    try
+      let gs ← withReducible (g'.apply (mkFVar hHyp))
+      match gs with
+      | [sub] =>
+        sub.withContext do
+          if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
+            sub.assign (mkFVar hv)
+            return true
+          else
+            return false
+      | _ => return false
+    catch _ => return false
+
+private meta def resolveMonoLemma? (fn : Lean.Name) : MetaM (Option Lean.Name) := do
+  let env ← getEnv
+  let monoName := fn.appendAfter "_mono"
+  let privName := mkPrivateName env monoName
+  if env.contains privName then return some privName
+  if env.contains monoName then return some monoName
+  return none
+
+private meta partial def solveMonoGoal (k1 k2 : FVarId) (hK : FVarId)
+    (x1? x2? hX? : Option FVarId) (topWp : Lean.Name) (depth : Nat) (g : MVarId) : MetaM Unit := do
+  if depth > 48 then
+    throwTacticEx `hprim_mono g m!"depth exceeded at:\n{← g.getType}"
+  let recLoop := solveMonoGoal k1 k2 hK x1? x2? hX? topWp (depth + 1)
+  g.withContext do
+    let tgt ← instantiateMVars (← g.getType)
+    match tgt with
+    | .forallE _ dom body _ =>
+      if body.hasLooseBVars then
+        let (_, g') ← g.intro1
+        recLoop g'
+      else
+        let lhs ← whnfZetaBeta dom
+        let rhs ← whnfZetaBeta body
+        let tgtNorm := Lean.mkForall `_ .default lhs rhs
+        let g ← if tgtNorm == tgt then pure g else g.replaceTargetDefEq tgtNorm
+        if lhs.isConstOf ``False then
+          let (hv, g') ← g.intro1
+          g'.withContext do
+            g'.assign (← mkAppOptM ``False.elim #[some rhs, some (mkFVar hv)])
+          return
+        if !hasPostFn lhs k1 x1? && !hasPostFn rhs k2 x2? then
+          if lhs == rhs || (← withReducible (isDefEq lhs rhs)) then
+            let (hv, g') ← g.intro1
+            g'.assign (mkFVar hv)
+            return
+        if isPostApp lhs k1 && isPostApp rhs k2 then
+          if ← applyPostHyp hK g then return
+        if let (some x1, some x2, some hx) := (x1?, x2?, hX?) then
+          if isPostApp lhs x1 && isPostApp rhs x2 then
+            if ← applyPostHyp hx g then return
+        if lhs.isAppOfArity ``And 2 && rhs.isAppOfArity ``And 2 then
+          let gs ← withReducible (g.apply (mkConst ``And.imp))
+          gs.forM recLoop
+          return
+        if lhs.isAppOfArity ``Or 2 && rhs.isAppOfArity ``Or 2 then
+          let gs ← withReducible (g.apply (mkConst ``Or.imp))
+          gs.forM recLoop
+          return
+        if lhs.isAppOfArity ``Exists 2 && rhs.isAppOfArity ``Exists 2 then
+          let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``Exists.imp))
+          gs.forM fun g' => do
+            let (_, g'') ← g'.intro1
+            recLoop g''
+          return
+        if (lhs.isAppOfArity ``ite 5 && rhs.isAppOfArity ``ite 5) ||
+           (lhs.isAppOfArity ``dite 5 && rhs.isAppOfArity ``dite 5) then
+          if let some splitGs ← splitTarget? g then
+            splitGs.forM recLoop
+            return
+        if isAppliedIte lhs && isAppliedIte rhs then
+          let gs ← withReducible (g.apply (mkConst ``ite_post_mono_imp))
+          gs.forM fun g' => do
+            let (_, g'') ← g'.intro1
+            recLoop g''
+          return
+        if lhs.isForall && rhs.isForall then
+          if ← withReducible (isDefEq lhs.bindingDomain! rhs.bindingDomain!) then
+            let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``forall_mono_imp))
+            gs.forM fun g' => do
+              let (_, g'') ← g'.intro1
+              recLoop g''
+            return
+        if let (some maL, some maR) := (← matchMatcherApp? lhs, ← matchMatcherApp? rhs) then
+          if maL.matcherName == maR.matcherName then
+            let mut gCur := g
+            for d in maL.discrs do
+              let d' ← instantiateMVars d
+              if !d'.isFVar then
+                let (_, gNext) ← gCur.generalize #[{ expr := d' }]
+                gCur := gNext
+            if let some splitGs ← splitTarget? gCur then
+              splitGs.forM recLoop
+              return
+        if let some fn := lhs.getAppFn.constName? then
+          if rhs.getAppFn.isConstOf fn then
+            if fn != topWp then
+              if let some monoName ← resolveMonoLemma? fn then
+                let (hv, g') ← g.intro1
+                let gs ← g'.withContext (withReducible (g'.apply (mkConst monoName)))
+                for sub in gs.reverse do
+                  if !(← sub.isAssigned) then
+                    sub.withContext do
+                      if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
+                        sub.assign (mkFVar hv)
+                let rem ← gs.filterM (fun sub => return !(← sub.isAssigned))
+                rem.forM recLoop
+                return
+            else if let (some lhs', some rhs') :=
+                (← unfoldDefinition? lhs, ← unfoldDefinition? rhs) then
+              let gUnf ← g.replaceTargetDefEq (Lean.mkForall `_ .default lhs' rhs')
+              solveMonoGoal k1 k2 hK x1? x2? hX? .anonymous (depth + 1) gUnf
+              return
+        throwTacticEx `hprim_mono g m!"unhandled monotonicity goal:\n{lhs}\n⊢\n{rhs}"
+    | _ =>
+      throwTacticEx `hprim_mono g m!"expected implication target, got:\n{tgt}"
+
+syntax "hprim_mono" : tactic
+
+elab_rules : tactic
+  | `(tactic| hprim_mono) => do
+    let g ← getMainGoal
+    g.withContext do
+      let lctx ← getLCtx
+      let k1 ← lctx.findFromUserName? `K₁ |>.map (·.fvarId) |>.getDM
+        (throwError "hprim_mono: missing K₁")
+      let k2 ← lctx.findFromUserName? `K₂ |>.map (·.fvarId) |>.getDM
+        (throwError "hprim_mono: missing K₂")
+      let hK ← lctx.findFromUserName? `hK |>.map (·.fvarId) |>.getDM
+        (throwError "hprim_mono: missing hK")
+      let x1? := (lctx.findFromUserName? `X₁).map (·.fvarId)
+      let x2? := (lctx.findFromUserName? `X₂).map (·.fvarId)
+      let hX? := (lctx.findFromUserName? `hX).map (·.fvarId)
+      let h ← lctx.findFromUserName? `h |>.map (·.fvarId) |>.getDM
+        (throwError "hprim_mono: missing h")
+      let (_, gRev) ← g.revert #[h]
+      let tgt ← gRev.getType
+      let lhs := tgt.bindingDomain!
+      let topWp := lhs.getAppFn.constName?.getD .anonymous
+      solveMonoGoal k1 k2 hK x1? x2? hX? topWp 0 gRev
+
+end HPrimMonoTactic
+
+public section
+
 /-! ## 3. Primitive Monotonicity & Fast-Path Lemmas -/
 
 private theorem HNatArithSlowWp_mono {rt : BitVec 64} {op : Nat} {a b : BitVec 64} {resW : Nat}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HNatArithSlowWp rt op a b resW K₁ σ) : HNatArithSlowWp rt op a b resW K₂ σ := by
-  rcases h with ⟨aVal, bVal, ha, hb, hok, hk⟩
-  exact ⟨aVal, bVal, ha, hb, hok, fun res st' scr' objs' h1 h2 h3 h4 =>
-    hK _ _ (hk res st' scr' objs' h1 h2 h3 h4)⟩
+  hprim_mono
 
 private theorem HNatBitsSlowWp_mono {rt : BitVec 64} {op : Nat} {a b : BitVec 64} {resW : Nat}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HNatBitsSlowWp rt op a b resW K₁ σ) : HNatBitsSlowWp rt op a b resW K₂ σ := by
-  rcases h with ⟨aVal, ha, hok, hk⟩
-  exact ⟨aVal, ha, hok, fun res st' scr' objs' h1 h2 h3 h4 =>
-    hK _ _ (hk res st' scr' objs' h1 h2 h3 h4)⟩
+  hprim_mono
 
 private theorem HNatReprFastWp_mono {n : BitVec 64} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HNatReprFastWp n K₁ X₁ σ) : HNatReprFastWp n K₂ X₂ σ := by
-  rcases h with ⟨val, hnih, hwf, hrest⟩
-  refine ⟨val, hnih, hwf, ?_⟩
-  dsimp only at hrest ⊢
-  by_cases hsc : (n &&& 1#64) ≠ 0#64
-  · rw [ite_eq_left hsc] at hrest ⊢
-    exact ⟨hrest.1, fun s st' a1 a2 a3 a4 a5 => hK _ _ (hrest.2 s st' a1 a2 a3 a4 a5)⟩
-  · rw [ite_eq_right hsc] at hrest ⊢
-    rcases hrest with ⟨nObj, hm, had, hc, hrc, hif⟩
-    refine ⟨nObj, hm, had, hc, hrc, ?_⟩
-    by_cases hcn : trimZeroLimbsLen nObj.limbs nObj.arrSize = 0
-    · rw [ite_eq_left hcn] at hif ⊢
-      exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
-        hK _ _ (hif.2 s st' objs' a1 a2 a3 a4 a5 a6)⟩
-    · rw [ite_eq_right hcn] at hif ⊢
-      by_cases hcap : mpzMaxLimbsNat < trimZeroLimbsLen nObj.limbs nObj.arrSize
-      · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-      · rw [ite_eq_right hcap] at hif ⊢
-        exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
-          hK _ _ (hif.2 s st' objs' a1 a2 a3 a4 a5 a6)⟩
+  hprim_mono
 
 private theorem HNatPrimWp_mono {rt : BitVec 64} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ)
-    (op : String) (as : List Word) (σ : HState)
+    {op : String} {as : List Word} {σ : HState}
     (h : HNatPrimWp rt op as K₁ X₁ σ) : HNatPrimWp rt op as K₂ X₂ σ := by
-  unfold HNatPrimWp at h ⊢
-  cases hinfo : natBinSlowInfo? op with
-  | some p =>
-    rcases p with ⟨code, resW, isBits⟩
-    simp only [hinfo] at h ⊢
-    cases as with
-    | nil => exact False.elim h
-    | cons wa rest => cases rest with
-      | nil => exact False.elim h
-      | cons wb tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil =>
-          cases ha : wa.toBV64? with
-          | none => simp [ha] at h
-          | some a => cases hb : wb.toBV64? with
-            | none => simp [ha, hb] at h
-            | some b =>
-              simp only [ha, hb] at h ⊢
-              cases hf : natBinFast? op a b with
-              | some w => simp only [hf] at h ⊢; exact hK w σ h
-              | none =>
-                simp only [hf] at h ⊢
-                cases isBits
-                · exact HNatArithSlowWp_mono hK h
-                · exact HNatBitsSlowWp_mono hK h
-  | none =>
-    simp only [hinfo] at h ⊢
-    by_cases h1 : op = "pred"
-    · subst h1; cases as with
-      | nil => exact False.elim h
-      | cons wa tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases ha : wa.toBV64? with
-          | none => simp [ha] at h
-          | some a =>
-            simp only [ha] at h ⊢
-            by_cases hc : ((a &&& 1#64) != 0#64) = true
-            · rw [ite_eq_left hc] at h ⊢; exact hK _ _ h
-            · rw [ite_eq_right hc] at h ⊢; exact HNatArithSlowWp_mono hK h
-    · by_cases h2 : op = "pow"
-      · subst h2; cases as with
-        | nil => exact False.elim h
-        | cons wa rest => cases rest with
-          | nil => exact False.elim h
-          | cons wb tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil => cases ha : wa.toBV64? with
-              | none => simp [ha] at h
-              | some _ => cases hb : wb.toBV64? with
-                | none => simp [ha, hb] at h
-                | some _ =>
-                  simp only [ha, hb] at h ⊢
-                  rcases h with ⟨aVal, bVal, b1, b2, b3, hk⟩
-                  exact ⟨aVal, bVal, b1, b2, b3, fun r st' scr' objs' c1 c2 c3 c4 c5 =>
-                    hK _ _ (hk r st' scr' objs' c1 c2 c3 c4 c5)⟩
-      · by_cases h3 : op = "gcd"
-        · subst h3; cases as with
-          | nil => exact False.elim h
-          | cons wa rest => cases rest with
-            | nil => exact False.elim h
-            | cons wb tail => cases tail with
-              | cons _ _ => exact False.elim h
-              | nil => cases ha : wa.toBV64? with
-                | none => simp [ha] at h
-                | some _ => cases hb : wb.toBV64? with
-                  | none => simp [ha, hb] at h
-                  | some _ =>
-                    simp only [ha, hb] at h ⊢
-                    rcases h with ⟨aVal, bVal, b1, b2, b3, hk⟩
-                    exact ⟨aVal, bVal, b1, b2, b3, fun r st' scr' objs' c1 c2 c3 c4 c5 =>
-                      hK _ _ (hk r st' scr' objs' c1 c2 c3 c4 c5)⟩
-        · by_cases h4 : op = "log2"
-          · subst h4; cases as with
-            | nil => exact False.elim h
-            | cons wa tail => cases tail with
-              | cons _ _ => exact False.elim h
-              | nil => cases ha : wa.toBV64? with
-                | none => simp [ha] at h
-                | some _ => simp only [ha] at h ⊢; exact HNatBitsSlowWp_mono hK h
-          · by_cases h5 : op = "reprFast"
-            · subst h5; cases as with
-              | nil => exact False.elim h
-              | cons wn tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases hn : wn.toBV64? with
-                  | none => simp [hn] at h
-                  | some _ => simp only [hn] at h ⊢; exact HNatReprFastWp_mono hK hX h
-            · simp [h1, h2, h3, h4, h5] at h
+  hprim_mono
 
 private theorem HUintOfNatWp_mono {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HUintOfNatWp rt w wa decAfter K₁ σ) : HUintOfNatWp rt w wa decAfter K₂ σ := by
-  unfold HUintOfNatWp at h ⊢
-  cases ha : wa.toBV64? with
-  | none => simp [ha] at h
-  | some a =>
-    simp only [ha] at h ⊢
-    cases decAfter
-    · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-      by_cases hsc : ((a &&& 1#64) != 0#64) = true
-      · rw [ite_eq_left hsc] at h ⊢; exact hK _ _ h
-      · rw [ite_eq_right hsc] at h ⊢; exact HNatBitsSlowWp_mono hK h
-    · simp only [↓reduceIte] at h ⊢
-      have hcont : ∀ r σ', HDecN a .tobject true 1 (K₁ r) σ' →
-          HDecN a .tobject true 1 (K₂ r) σ' :=
-        fun r σ' hc => HDecN_mono (hK r) 1 σ' hc
-      by_cases hsc : ((a &&& 1#64) != 0#64) = true
-      · rw [ite_eq_left hsc] at h ⊢; exact hcont _ _ h
-      · rw [ite_eq_right hsc] at h ⊢; exact HNatBitsSlowWp_mono hcont h
+  hprim_mono
 
 private theorem HUintPrimWp_mono {rt : BitVec 64} {w : Nat} {op : String} {as : List Word}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HUintPrimWp rt w op as K₁ σ) : HUintPrimWp rt w op as K₂ σ := by
-  unfold HUintPrimWp at h ⊢
-  cases hp : uintPure? w op as with
-  | some r => simp only [hp] at h ⊢; exact hK r σ h
-  | none =>
-    simp only [hp] at h ⊢
-    by_cases h1 : op = "ofNat"
-    · subst h1; cases as with
-      | nil => exact False.elim h
-      | cons wa tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => exact HUintOfNatWp_mono hK h
-    · by_cases h2 : op = "ofNatLT"
-      · subst h2; cases as with
-        | nil => exact False.elim h
-        | cons wa tail => cases tail with
-          | nil => exact HUintOfNatWp_mono hK h
-          | cons _ tail2 => cases tail2 with
-            | nil => exact HUintOfNatWp_mono hK h
-            | cons _ _ => exact False.elim h
-      · by_cases h3 : op = "ofBitVec"
-        · subst h3; cases as with
-          | nil => exact False.elim h
-          | cons wa tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil => exact HUintOfNatWp_mono hK h
-        · by_cases h4 : op = "toNat" ∨ op = "toBitVec"
-          · rcases h4 with rfl | rfl <;> (
-              cases as with
-              | nil => exact False.elim h
-              | cons a tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases hto : a.toBits? w with
-                  | none => simp [hto] at h
-                  | some av =>
-                    simp only [hto] at h ⊢
-                    by_cases hc : (w < 64 || (av.setWidth 64 >>> 63) == 0#64) = true
-                    · rw [ite_eq_left hc] at h ⊢; exact hK _ _ h
-                    · rw [ite_eq_right hc] at h ⊢; exact HNatBitsSlowWp_mono hK h)
-          · rcases not_or.mp h4 with ⟨h4a, h4b⟩
-            simp [h1, h2, h3, h4a, h4b] at h
+  hprim_mono
 
 private theorem HStringAppendWp_mono {s1 s2 : BitVec 64} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HStringAppendWp s1 s2 K₁ X₁ σ) : HStringAppendWp s1 s2 K₂ X₂ σ := by
-  rcases h with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hwf, hrest⟩
-  refine ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hwf, ?_⟩
-  dsimp only at hrest ⊢
-  by_cases h0 : (strPayload o2).length = 0
-  · rw [ite_eq_left h0] at hrest ⊢; exact hK _ _ hrest
-  · rw [ite_eq_right h0] at hrest ⊢
-    by_cases hcap : strMaxCap ≤ (strPayload o1).length + (strPayload o2).length
-    · rw [ite_eq_left hcap] at hrest ⊢; exact hX _ _ hrest
-    · rw [ite_eq_right hcap] at hrest ⊢
-      exact ⟨hrest.1, fun r st' objs' a1 a2 a3 a4 a5 a6 =>
-        hK _ _ (hrest.2 r st' objs' a1 a2 a3 a4 a5 a6)⟩
+  hprim_mono
 
 private theorem HStringPrimWp_mono {parts : List String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HStringPrimWp parts as K₁ X₁ σ) : HStringPrimWp parts as K₂ X₂ σ := by
-  unfold HStringPrimWp at h ⊢
-  by_cases h1 : parts = ["length"] ∨ parts = ["Internal", "length"]
-  · rcases h1 with rfl | rfl <;> (
-      cases as with
-      | nil => exact False.elim h
-      | cons ws tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases hs : ws.toBV64? with
-          | none => simp [hs] at h
-          | some _ =>
-            simp only [hs] at h ⊢
-            rcases h with ⟨o, hm, ha, hc, hk⟩; exact ⟨o, hm, ha, hc, hK _ _ hk⟩)
-  · by_cases h2 : parts = ["utf8ByteSize"]
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons ws tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases hs : ws.toBV64? with
-          | none => simp [hs] at h
-          | some _ =>
-            simp only [hs] at h ⊢
-            rcases h with ⟨o, hm, ha, hc, hk⟩; exact ⟨o, hm, ha, hc, hK _ _ hk⟩
-    · by_cases h3 : parts = ["propagateMark"]
-      · subst h3; cases as with
-        | nil => exact False.elim h
-        | cons _ rest => cases rest with
-          | nil => exact False.elim h
-          | cons _ tail => cases tail with
-            | nil => exact ⟨h.1, hK _ _ h.2⟩
-            | cons _ _ => exact False.elim h
-      · by_cases h4 : parts = ["append"] ∨ parts = ["Internal", "append"]
-        · rcases h4 with rfl | rfl <;> (
-            cases as with
-            | nil => exact False.elim h
-            | cons w1 rest => cases rest with
-              | nil => exact False.elim h
-              | cons w2 tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases h1' : w1.toBV64? with
-                  | none => simp [h1'] at h
-                  | some _ => cases h2' : w2.toBV64? with
-                    | none => simp [h1', h2'] at h
-                    | some _ =>
-                      simp only [h1', h2'] at h ⊢; exact HStringAppendWp_mono hK hX h)
-        · by_cases h5 : parts = ["decEq"] ∨ parts = ["decidableLT"]
-          · rcases h5 with rfl | rfl <;> (
-              cases as with
-              | nil => exact False.elim h
-              | cons w1 rest => cases rest with
-                | nil => exact False.elim h
-                | cons w2 tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => cases h1' : w1.toBV64? with
-                    | none => simp [h1'] at h
-                    | some s1 => cases h2' : w2.toBV64? with
-                      | none => simp [h1', h2'] at h
-                      | some s2 =>
-                        simp only [h1', h2'] at h ⊢
-                        by_cases heq : s1 = s2
-                        · rw [ite_eq_left heq] at h ⊢; exact hK _ _ h
-                        · rw [ite_eq_right heq] at h ⊢
-                          rcases h with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hk⟩
-                          exact ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hK _ _ hk⟩)
-          · rcases not_or.mp h1 with ⟨h1a, h1b⟩
-            rcases not_or.mp h4 with ⟨h4a, h4b⟩
-            rcases not_or.mp h5 with ⟨h5a, h5b⟩
-            cases parts with
-            | nil => exact False.elim h
-            | cons p ps => cases ps with
-              | nil =>
-                have : p ≠ "length" ∧ p ≠ "utf8ByteSize" ∧ p ≠ "propagateMark" ∧
-                    p ≠ "append" ∧ p ≠ "decEq" ∧ p ≠ "decidableLT" :=
-                  ⟨fun e => h1a (by simp [e]), fun e => h2 (by simp [e]),
-                   fun e => h3 (by simp [e]), fun e => h4a (by simp [e]),
-                   fun e => h5a (by simp [e]), fun e => h5b (by simp [e])⟩
-                simp [this.1, this.2.1, this.2.2.1, this.2.2.2.1, this.2.2.2.2.1,
-                  this.2.2.2.2.2] at h
-              | cons p2 ps2 => cases ps2 with
-                | cons _ _ => simp at h
-                | nil =>
-                  by_cases hp : p = "Internal"
-                  · subst hp
-                    have : p2 ≠ "length" ∧ p2 ≠ "append" :=
-                      ⟨fun e => h1b (by simp [e]), fun e => h4b (by simp [e])⟩
-                    simp [this.1, this.2] at h
-                  · simp [hp] at h
+  hprim_mono
 
 private theorem HArraySetWp_mono {arr idx v : BitVec 64} {K₁ K₂ : HPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HArraySetWp arr idx v K₁ σ) : HArraySetWp arr idx v K₂ σ := by
-  rcases h with ⟨k, hk, a1, a2, a3, hwf, hcl, hif⟩
-  refine ⟨k, hk, a1, a2, a3, hwf, hcl, ?_⟩
-  dsimp only at hif ⊢
-  by_cases hlt :
-      (if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat else (σ.objs[k]'hk).fields.length) <
-      (σ.objs[k]'hk).fields.length
-  · rw [dite_eq_left hlt] at hif ⊢
-    rcases hif with ⟨b1, b2, b3, hcont⟩
-    exact ⟨b1, b2, b3, fun r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5 =>
-      hK _ _ (hcont r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5)⟩
-  · rw [dite_eq_right hlt] at hif ⊢
-    exact ⟨hif.1, fun st' objs' c1 c2 c3 => hK _ _ (hif.2 st' objs' c1 c2 c3)⟩
+  hprim_mono
 
 private theorem HArrayPrimWp_mono {op : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HArrayPrimWp op as K₁ X₁ σ) : HArrayPrimWp op as K₂ X₂ σ := by
-  unfold HArrayPrimWp at h ⊢
-  by_cases h1 : op = "size" ∨ op = "usize"
-  · rcases h1 with rfl | rfl <;> (
-      cases as with
-      | nil => exact False.elim h
-      | cons _ rest => cases rest with
-        | nil => exact False.elim h
-        | cons wa tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil => cases ha : wa.toBV64? with
-            | none => simp [ha] at h
-            | some _ =>
-              simp only [ha] at h ⊢
-              rcases h with ⟨o, hm, ha', hc, hk⟩; exact ⟨o, hm, ha', hc, hK _ _ hk⟩)
-  · by_cases h2 : op = "propagateMark"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons _ r1 => cases r1 with
-        | nil => exact False.elim h
-        | cons _ r2 => cases r2 with
-          | nil => exact False.elim h
-          | cons _ r3 => cases r3 with
-            | nil => exact False.elim h
-            | cons _ tail => cases tail with
-              | nil => exact ⟨h.1, hK _ _ h.2⟩
-              | cons _ _ => exact False.elim h
-    · by_cases h3 : op = "empty"
-      · subst h3; cases as with
-        | nil => exact False.elim h
-        | cons _ tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil => exact ⟨h.1, fun p st' a1 a2 a3 a4 a5 => hK _ _ (h.2 p st' a1 a2 a3 a4 a5)⟩
-      · by_cases h4 : op = "mkEmpty" ∨ op = "emptyWithCapacity"
-        · rcases h4 with rfl | rfl <;> (
-            cases as with
-            | nil => exact False.elim h
-            | cons _ rest => cases rest with
-              | nil => exact False.elim h
-              | cons wc tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases hc : wc.toBV64? with
-                  | none => simp [hc] at h
-                  | some cap =>
-                    simp only [hc] at h ⊢
-                    by_cases hle :
-                        (if (cap &&& 1#64) ≠ 0#64 then (cap >>> 1).toNat else 0) ≤ arrMaxCap
-                    · rw [ite_eq_left hle] at h ⊢
-                      exact ⟨h.1, fun p st' a1 a2 a3 a4 a5 => hK _ _ (h.2 p st' a1 a2 a3 a4 a5)⟩
-                    · rw [ite_eq_right hle] at h ⊢; exact hX _ _ h)
-        · by_cases h5 : op = "push"
-          · subst h5; cases as with
-            | nil => exact False.elim h
-            | cons _ r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wa r2 => cases r2 with
-                | nil => exact False.elim h
-                | cons wv tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => cases ha : wa.toBV64? with
-                    | none => simp [ha] at h
-                    | some _ => cases hv : wv.toBV64? with
-                      | none => simp [ha, hv] at h
-                      | some _ =>
-                        simp only [ha, hv] at h ⊢
-                        rcases h with ⟨k, hk, a1, a2, hwf, a3, hif⟩
-                        refine ⟨k, hk, a1, a2, hwf, a3, ?_⟩
-                        by_cases hcap : (σ.objs[k]'hk).cap ≤ (σ.objs[k]'hk).fields.length ∧
-                            arrMaxCap ≤ (σ.objs[k]'hk).cap
-                        · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-                        · rw [ite_eq_right hcap] at hif ⊢
-                          exact ⟨hif.1, fun r st' ch' b1 b2 b3 b4 b5 b6 b7 b8 =>
-                            hK _ _ (hif.2 r st' ch' b1 b2 b3 b4 b5 b6 b7 b8)⟩
-          · by_cases h6 : op = "get!Internal" ∨ op = "get!InternalBorrowed"
-            · rcases h6 with rfl | rfl <;> (
-                cases as with
-                | nil => exact False.elim h
-                | cons _ r1 => cases r1 with
-                  | nil => exact False.elim h
-                  | cons wdv r2 => cases r2 with
-                    | nil => exact False.elim h
-                    | cons wa r3 => cases r3 with
-                      | nil => exact False.elim h
-                      | cons wi tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => cases hdv : wdv.toBV64? with
-                          | none => simp [hdv] at h
-                          | some _ => cases ha : wa.toBV64? with
-                            | none => simp [hdv, ha] at h
-                            | some _ => cases hi : wi.toBV64? with
-                              | none => simp [hdv, ha, hi] at h
-                              | some _ =>
-                                simp only [hdv, ha, hi] at h ⊢
-                                first
-                                  | (rcases h with ⟨o, hm, ha', hc, hwf, hpre, hk⟩;
-                                     exact ⟨o, hm, ha', hc, hwf, hpre, hK _ _ hk⟩)
-                                  | (rcases h with ⟨o, hm, ha', hc, hwf, hk⟩;
-                                     exact ⟨o, hm, ha', hc, hwf, hK _ _ hk⟩))
-            · by_cases h7 : op = "set!" ∨ op = "set"
-              · rcases h7 with rfl | rfl <;> (
-                  cases as with
-                  | nil => exact False.elim h
-                  | cons _ r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wa r2 => cases r2 with
-                      | nil => exact False.elim h
-                      | cons wi r3 => cases r3 with
-                        | nil => exact False.elim h
-                        | cons wv tail =>
-                          have hstep : (match wa.toBV64?, wi.toBV64?, wv.toBV64? with
-                              | some arr, some idx, some v => HArraySetWp arr idx v K₁ σ
-                              | _, _, _ => False) →
-                            (match wa.toBV64?, wi.toBV64?, wv.toBV64? with
-                              | some arr, some idx, some v => HArraySetWp arr idx v K₂ σ
-                              | _, _, _ => False) := by
-                            intro h'
-                            cases ha : wa.toBV64? with
-                            | none => simp [ha] at h'
-                            | some _ => cases hi : wi.toBV64? with
-                              | none => simp [ha, hi] at h'
-                              | some _ => cases hv : wv.toBV64? with
-                                | none => simp [ha, hi, hv] at h'
-                                | some _ =>
-                                  simp only [ha, hi, hv] at h' ⊢; exact HArraySetWp_mono hK h'
-                          cases tail with
-                          | nil => first | exact hstep h | simp at h
-                          | cons _ tail2 => cases tail2 with
-                            | nil => first | exact hstep h | simp at h
-                            | cons _ _ => simp at h)
-              · rcases not_or.mp h1 with ⟨h1a, h1b⟩
-                rcases not_or.mp h4 with ⟨h4a, h4b⟩
-                rcases not_or.mp h6 with ⟨h6a, h6b⟩
-                rcases not_or.mp h7 with ⟨h7a, h7b⟩
-                simp [h1a, h1b, h2, h3, h4a, h4b, h5, h6a, h6b, h7a, h7b] at h
+  hprim_mono
 
 private theorem HByteArrayPrimWp_mono {op : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HByteArrayPrimWp op as K₁ X₁ σ) : HByteArrayPrimWp op as K₂ X₂ σ := by
-  unfold HByteArrayPrimWp at h ⊢
-  by_cases h1 : op = "size" ∨ op = "usize"
-  · rcases h1 with rfl | rfl <;> (
-      cases as with
-      | nil => exact False.elim h
-      | cons wba tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases hba : wba.toBV64? with
-          | none => simp [hba] at h
-          | some _ =>
-            simp only [hba] at h ⊢
-            rcases h with ⟨o, hm, ha, hc, hk⟩; exact ⟨o, hm, ha, hc, hK _ _ hk⟩)
-  · by_cases h2 : op = "propagateMark"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons _ rest => cases rest with
-        | nil => exact False.elim h
-        | cons _ tail => cases tail with
-          | nil => exact ⟨h.1, hK _ _ h.2⟩
-          | cons _ _ => exact False.elim h
-    · by_cases h3 : op = "get!" ∨ op = "get"
-      · rcases h3 with rfl | rfl <;> (
-          cases as with
-          | nil => exact False.elim h
-          | cons wba rest => cases rest with
-            | nil => exact False.elim h
-            | cons wi tail =>
-              have hget : (match wba.toBV64?, wi.toBV64? with
-                  | some ba, some idx => ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-                      K₁ (Word.i8 ((baGetVal baObj.scalarData idx 0#64).setWidth 8)) σ
-                  | _, _ => False) →
-                (match wba.toBV64?, wi.toBV64? with
-                  | some ba, some idx => ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
-                      K₂ (Word.i8 ((baGetVal baObj.scalarData idx 0#64).setWidth 8)) σ
-                  | _, _ => False) := by
-                intro h'
-                cases hba : wba.toBV64? with
-                | none => simp [hba] at h'
-                | some _ => cases hi : wi.toBV64? with
-                  | none => simp [hba, hi] at h'
-                  | some _ =>
-                    simp only [hba, hi] at h' ⊢
-                    rcases h' with ⟨o, hm, ha, hc, hk⟩; exact ⟨o, hm, ha, hc, hK _ _ hk⟩
-              cases tail with
-              | nil => first | exact hget h | simp at h
-              | cons _ tail2 => cases tail2 with
-                | nil => first | exact hget h | simp at h
-                | cons _ _ => simp at h)
-      · by_cases h4 : op = "push"
-        · subst h4; cases as with
-          | nil => exact False.elim h
-          | cons wba rest => cases rest with
-            | nil => exact False.elim h
-            | cons wb tail => cases tail with
-              | cons _ _ => exact False.elim h
-              | nil => cases hba : wba.toBV64? with
-                | none => simp [hba] at h
-                | some _ => cases hb : wb.toBits? 8 with
-                  | none => simp [hba, hb] at h
-                  | some _ =>
-                    simp only [hba, hb] at h ⊢
-                    rcases h with ⟨k, hk, a1, a2, hif⟩
-                    refine ⟨k, hk, a1, a2, ?_⟩
-                    by_cases hcap :
-                        (σ.objs[k]'hk).cap ≤ (σ.objs[k]'hk).arrSize ∧
-                        baMaxCap ≤ (σ.objs[k]'hk).cap
-                    · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-                    · rw [ite_eq_right hcap] at hif ⊢
-                      exact ⟨hif.1, fun r st' b1 b2 b3 b4 b5 b6 =>
-                        hK _ _ (hif.2 r st' b1 b2 b3 b4 b5 b6)⟩
-        · rcases not_or.mp h1 with ⟨h1a, h1b⟩
-          rcases not_or.mp h3 with ⟨h3a, h3b⟩
-          simp [h1a, h1b, h2, h3a, h3b, h4] at h
+  hprim_mono
 
 private theorem HCharPrimWp_mono {rt : BitVec 64} {op : String} {as : List Word}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HCharPrimWp rt op as K₁ σ) : HCharPrimWp rt op as K₂ σ := by
-  unfold HCharPrimWp at h ⊢
-  by_cases h1 : op = "ofNat"
-  · subst h1; cases as with
-    | nil => exact False.elim h
-    | cons wn tail => cases tail with
-      | cons _ _ => exact False.elim h
-      | nil => cases hn : wn.toBV64? with
-        | none => simp [hn] at h
-        | some _ => simp only [hn] at h ⊢; exact hK _ _ h
-  · by_cases h2 : op = "ofNatAux"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons wn rest => cases rest with
-        | nil => exact False.elim h
-        | cons _ tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil =>
-            refine HUintOfNatWp_mono (fun r σ' hr => ?_) h
-            cases htw : r.toWidth 32 with
-            | none => simp [htw] at hr
-            | some r' => simp only [htw] at hr ⊢; exact hK r' σ' hr
-    · by_cases h3 : op = "utf8Size"
-      · subst h3; cases as with
-        | nil => exact False.elim h
-        | cons wc tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil => cases hc : wc.toBits? 32 with
-            | none => simp [hc] at h
-            | some _ => simp only [hc] at h ⊢; exact hK _ _ h
-      · simp [h1, h2, h3] at h
-
-private theorem forall4_mono {α β γ δ : Type}
-    {P1 P2 P3 P4 P5 K1 K2 : α → β → γ → δ → Prop}
-    (hK : ∀ a b c d, K1 a b c d → K2 a b c d)
-    (h : ∀ a b c d, P1 a b c d → P2 a b c d → P3 a b c d →
-      P4 a b c d → P5 a b c d → K1 a b c d) :
-    ∀ a b c d, P1 a b c d → P2 a b c d → P3 a b c d →
-      P4 a b c d → P5 a b c d → K2 a b c d :=
-  fun a b c d p1 p2 p3 p4 p5 => hK a b c d (h a b c d p1 p2 p3 p4 p5)
-
-private theorem HIntConvWp_1_mono {rt : BitVec 64} {a : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HIntConvWp rt 1 a resW K₁ σ) : HIntConvWp rt 1 a resW K₂ σ := by
-  dsimp only [HIntConvWp] at h ⊢
-  rcases h with ⟨aVal, ha, hcan, hk⟩
-  refine ⟨aVal, ha, hcan, ?_⟩
-  with_reducible exact forall4_mono (fun _ _ _ _ => hK _ _) hk
-
-private theorem HIntConvWp_2_mono {rt : BitVec 64} {a : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HIntConvWp rt 2 a resW K₁ σ) : HIntConvWp rt 2 a resW K₂ σ := by
-  dsimp only [HIntConvWp] at h ⊢
-  rcases h with ⟨aVal, ha, htn, hbig, hsm, hk⟩
-  refine ⟨aVal, ha, htn, hbig, hsm, ?_⟩
-  with_reducible exact forall4_mono (fun _ _ _ _ => hK _ _) hk
-
-private theorem HIntConvWp_3_mono {rt : BitVec 64} {a : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HIntConvWp rt 3 a resW K₁ σ) : HIntConvWp rt 3 a resW K₂ σ := by
-  dsimp only [HIntConvWp] at h ⊢
-  rcases h with ⟨z, hz, hnz, hk⟩
-  refine ⟨z, hz, hnz, ?_⟩
-  with_reducible exact forall4_mono (fun _ _ _ _ => hK _ _) hk
-
-private theorem HIntConvWp_9_mono {rt : BitVec 64} {a : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HIntConvWp rt 9 a resW K₁ σ) : HIntConvWp rt 9 a resW K₂ σ := by
-  dsimp only [HIntConvWp] at h ⊢
-  rcases h with ⟨z, hz, hnz, hk⟩
-  refine ⟨z, hz, hnz, ?_⟩
-  with_reducible exact forall4_mono (fun _ _ _ _ => hK _ _) hk
-
-private theorem HIntConvWp_13_mono {rt : BitVec 64} {a : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HIntConvWp rt 13 a resW K₁ σ) : HIntConvWp rt 13 a resW K₂ σ := by
-  dsimp only [HIntConvWp] at h ⊢
-  rcases h with ⟨hc, hk⟩
-  refine ⟨hc, ?_⟩
-  with_reducible exact forall4_mono (fun _ _ _ _ => hK _ _) hk
+  hprim_mono
 
 private theorem HIntConvWp_mono {rt : BitVec 64} {code : Nat} {a : BitVec 64} {resW : Nat}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HIntConvWp rt code a resW K₁ σ) : HIntConvWp rt code a resW K₂ σ := by
-  match code with
-  | 1 => exact HIntConvWp_1_mono hK h
-  | 2 => exact HIntConvWp_2_mono hK h
-  | 3 => exact HIntConvWp_3_mono hK h
-  | 9 => exact HIntConvWp_9_mono hK h
-  | 13 => exact HIntConvWp_13_mono hK h
-  | 16 => rcases h with ⟨z, hz, hk⟩; exact ⟨z, hz, hK _ _ hk⟩
-  | 0 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | 12 | 14 | 15 | _ + 17 => exact False.elim h
+  hprim_mono
 
 private theorem HIntAddSubCmpWp_mono {rt : BitVec 64} {code : Nat} {a b : BitVec 64} {resW : Nat}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HIntAddSubCmpWp rt code a b resW K₁ σ) : HIntAddSubCmpWp rt code a b resW K₂ σ := by
-  rcases h with ⟨aVal, bVal, ha, hb, hscr, hmem, hlin, hk⟩
-  exact ⟨aVal, bVal, ha, hb, hscr, hmem, hlin, fun res st' scr' objs' m1 m2 m3 m4 =>
-    hK _ _ (hk res st' scr' objs' m1 m2 m3 m4)⟩
+  hprim_mono
 
 private theorem HIntMulDivWp_mono {rt : BitVec 64} {code : Nat} {a b : BitVec 64} {resW : Nat}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HIntMulDivWp rt code a b resW K₁ σ) : HIntMulDivWp rt code a b resW K₂ σ := by
-  rcases h with ⟨aVal, bVal, ha, hb, hmem, hscr, htn, hcan, hk⟩
-  exact ⟨aVal, bVal, ha, hb, hmem, hscr, htn, hcan, fun res st' scr' objs' m1 m2 m3 m4 m5 =>
-    hK _ _ (hk res st' scr' objs' m1 m2 m3 m4 m5)⟩
+  hprim_mono
 
 private theorem HInt64PrimWp_mono {rt : BitVec 64} {op : String} {as : List Word}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HInt64PrimWp rt op as K₁ σ) : HInt64PrimWp rt op as K₂ σ := by
-  unfold HInt64PrimWp at h ⊢
-  by_cases h1 : op = "ofNat"
-  · subst h1; cases as with
-    | nil => exact False.elim h
-    | cons wa tail => cases tail with
-      | cons _ _ => exact False.elim h
-      | nil => exact HUintOfNatWp_mono hK h
-  · by_cases h2 : op = "decEq" ∨ op = "decLt" ∨ op = "decLe"
-    · rcases h2 with rfl | rfl | rfl <;> (
-        cases as with
-        | nil => exact False.elim h
-        | cons wa rest => cases rest with
-          | nil => exact False.elim h
-          | cons wb tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil => cases ha : wa.toBits? 64 with
-              | none => simp [ha] at h
-              | some _ => cases hb : wb.toBits? 64 with
-                | none => simp [ha, hb] at h
-                | some _ => simp only [ha, hb] at h ⊢; exact hK _ _ h)
-    · by_cases h3 : op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨
-          op = "lor" ∨ op = "xor" ∨ op = "neg" ∨ op = "complement"
-      · rcases h3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          exact HUintPrimWp_mono hK h
-      · by_cases h4 : op = "toInt"
-        · subst h4; cases as with
-          | nil => exact False.elim h
-          | cons wa tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil =>
-              simp only at h ⊢
-              cases ha : wa.toBits? 64 with
-              | none => simp [ha] at h
-              | some _ =>
-                simp only [ha] at h ⊢
-                split at h
-                · next hsm => rw [ite_eq_left hsm]; exact hK _ _ h
-                · next hsm => rw [ite_eq_right hsm]; exact HIntConvWp_mono hK h
-        · have hne : op ≠ "ofNat" ∧ op ≠ "decEq" ∧ op ≠ "decLt" ∧ op ≠ "decLe" ∧ op ≠ "add" ∧
-              op ≠ "sub" ∧ op ≠ "mul" ∧ op ≠ "land" ∧ op ≠ "lor" ∧ op ≠ "xor" ∧ op ≠ "neg" ∧
-              op ≠ "complement" ∧ op ≠ "toInt" := by
-            clear h hK; simp_all
-          simp [hne] at h
+  hprim_mono
 
 private theorem HIntPrimWp_mono {rt : BitVec 64} {op : String} {as : List Word}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HIntPrimWp rt op as K₁ σ) : HIntPrimWp rt op as K₂ σ := by
-  unfold HIntPrimWp at h ⊢
-  by_cases h1 : op = "ofNat" ∨ op = "natAbs"
-  · rcases h1 with rfl | rfl <;> (
-      cases as with
-      | nil => exact False.elim h
-      | cons wa tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases ha : wa.toBV64? with
-          | none => simp [ha] at h
-          | some a =>
-            simp only [ha] at h ⊢
-            by_cases hsc : (a &&& 1#64) ≠ 0#64 ∧ (a >>> 63) = 0#64
-            · rw [ite_eq_left hsc] at h ⊢; exact hK _ _ h
-            · rw [ite_eq_right hsc] at h ⊢; exact HIntConvWp_mono hK h)
-  · by_cases h2 : op = "add"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons wa rest => cases rest with
-        | nil => exact False.elim h
-        | cons wb tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil =>
-            simp only at h ⊢
-            cases ha : wa.toBV64? with
-            | none => simp [ha] at h
-            | some a => cases hb : wb.toBV64? with
-              | none => simp [ha, hb] at h
-              | some b =>
-                simp only [ha, hb, ite_true] at h ⊢
-                by_cases hsm : ((a &&& b) &&& 1#64) ≠ 0#64 ∧
-                    (a.sshiftRight 1 + b.sshiftRight 1 + BitVec.ofNat 64 (2 ^ 62)) <
-                      BitVec.ofNat 64 (2 ^ 63)
-                · rw [ite_eq_left hsm] at h ⊢; exact hK _ _ h
-                · rw [ite_eq_right hsm] at h ⊢; exact HIntAddSubCmpWp_mono hK h
-    · by_cases h2b : op = "sub"
-      · subst h2b; cases as with
-        | nil => exact False.elim h
-        | cons wa rest => cases rest with
-          | nil => exact False.elim h
-          | cons wb tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil =>
-              simp only at h ⊢
-              cases ha : wa.toBV64? with
-              | none => simp [ha] at h
-              | some a => cases hb : wb.toBV64? with
-                | none => simp [ha, hb] at h
-                | some b =>
-                  simp only [ha, hb, show ("sub" = "add") = False from by decide, ite_false] at h ⊢
-                  by_cases hsm : ((a &&& b) &&& 1#64) ≠ 0#64 ∧
-                      (a.sshiftRight 1 - b.sshiftRight 1 + BitVec.ofNat 64 (2 ^ 62)) <
-                        BitVec.ofNat 64 (2 ^ 63)
-                  · rw [ite_eq_left hsm] at h ⊢; exact hK _ _ h
-                  · rw [ite_eq_right hsm] at h ⊢; exact HIntAddSubCmpWp_mono hK h
-      · by_cases h3 : op = "decEq" ∨ op = "decLt" ∨ op = "decLe"
-        · rcases h3 with rfl | rfl | rfl <;> (
-            cases as with
-            | nil => exact False.elim h
-            | cons wa rest => cases rest with
-              | nil => exact False.elim h
-              | cons wb tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases ha : wa.toBV64? with
-                  | none => simp [ha] at h
-                  | some a => cases hb : wb.toBV64? with
-                    | none => simp [ha, hb] at h
-                    | some b =>
-                      simp only [ha, hb] at h ⊢
-                      by_cases hboth : ((a &&& b) &&& 1#64) ≠ 0#64
-                      · rw [ite_eq_left hboth] at h ⊢; exact hK _ _ h
-                      · rw [ite_eq_right hboth] at h ⊢; exact HIntAddSubCmpWp_mono hK h)
-        · by_cases h4 : op = "negSucc" ∨ op = "neg"
-          · rcases h4 with rfl | rfl <;> (
-              cases as with
-              | nil => exact False.elim h
-              | cons wa tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases ha : wa.toBV64? with
-                  | none => simp [ha] at h
-                  | some _ => simp only [ha] at h ⊢; exact HIntConvWp_mono hK h)
-          · by_cases h5 : op = "decNonneg"
-            · subst h5; cases as with
-              | nil => exact False.elim h
-              | cons wa tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases ha : wa.toBV64? with
-                  | none => simp [ha] at h
-                  | some _ => simp only [ha] at h ⊢; exact HIntConvWp_mono hK h
-            · by_cases h6 : op = "mul" ∨ op = "ediv" ∨ op = "emod" ∨ op = "tdiv" ∨ op = "tmod"
-              · rcases h6 with rfl | rfl | rfl | rfl | rfl <;> (
-                  cases as with
-                  | nil => exact False.elim h
-                  | cons wa rest => cases rest with
-                    | nil => exact False.elim h
-                    | cons wb tail => cases tail with
-                      | cons _ _ => exact False.elim h
-                      | nil => cases ha : wa.toBV64? with
-                        | none => simp [ha] at h
-                        | some _ => cases hb : wb.toBV64? with
-                          | none => simp [ha, hb] at h
-                          | some _ => simp only [ha, hb] at h ⊢; exact HIntMulDivWp_mono hK h)
-              · by_cases h7 : op = "divExact"
-                · subst h7; cases as with
-                  | nil => exact False.elim h
-                  | cons wa r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wb r2 => cases r2 with
-                      | nil => exact False.elim h
-                      | cons _ tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => cases ha : wa.toBV64? with
-                          | none => simp [ha] at h
-                          | some _ => cases hb : wb.toBV64? with
-                            | none => simp [ha, hb] at h
-                            | some _ => simp only [ha, hb] at h ⊢; exact HIntMulDivWp_mono hK h
-                · have hne : op ≠ "ofNat" ∧ op ≠ "natAbs" ∧ op ≠ "add" ∧ op ≠ "sub" ∧
-                      op ≠ "decEq" ∧ op ≠ "decLt" ∧ op ≠ "decLe" ∧ op ≠ "negSucc" ∧
-                      op ≠ "neg" ∧ op ≠ "decNonneg" ∧ op ≠ "mul" ∧ op ≠ "ediv" ∧
-                      op ≠ "emod" ∧ op ≠ "tdiv" ∧ op ≠ "tmod" ∧ op ≠ "divExact" := by
-                    clear h hK; simp_all
-                  simp [hne] at h
+  hprim_mono
 
 private theorem HArrayUsetWp_mono {arr idx v : BitVec 64} {K₁ K₂ : HPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HArrayUsetWp arr idx v K₁ σ) : HArrayUsetWp arr idx v K₂ σ := by
-  rcases h with ⟨k, hk, a1, a2, a3, hwf, hcl, hif⟩
-  refine ⟨k, hk, a1, a2, a3, hwf, hcl, ?_⟩
-  dsimp only at hif ⊢
-  by_cases hlt : idx.toNat < (σ.objs[k]'hk).fields.length
-  · rw [dite_eq_left hlt] at hif ⊢
-    rcases hif with ⟨b1, b2, b3, hcont⟩
-    exact ⟨b1, b2, b3, fun r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5 =>
-      hK _ _ (hcont r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5)⟩
-  · rw [dite_eq_right hlt] at hif ⊢
-    exact ⟨hif.1, fun st' objs' c1 c2 c3 => hK _ _ (hif.2 st' objs' c1 c2 c3)⟩
+  hprim_mono
 
 private theorem HArrayPrimExtWp_mono {op : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HArrayPrimExtWp op as K₁ X₁ σ) : HArrayPrimExtWp op as K₂ X₂ σ := by
-  unfold HArrayPrimExtWp at h ⊢
-  have hswap : ∀ (checkBounds : Bool) (wa wi wj : Word),
-      (match wa.toBV64?, wi.toBV64?, wj.toBV64? with
-       | some arr, some i, some j =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let arrObj := σ.objs[k]'hk
-           let childObjs := σ.objs.eraseIdx k
-           arrObj.addr = arr ∧ ArrCanon arrObj ∧ (∀ y ∈ childObjs, y.Wf) ∧
-           let ui := (i >>> 1).toNat
-           let uj := (j >>> 1).toNat
-           if hi : (i &&& 1#64) ≠ 0#64 ∧ (j &&& 1#64) ≠ 0#64 ∧
-               ui < arrObj.fields.length ∧ uj < arrObj.fields.length then
-             (arrObj.rc ≠ 1#32 →
-               canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
-               (∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ childObjs, y.addr = f) ∧
-               (∀ y ∈ childObjs, 0 < y.rc.toInt →
-                 y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
-             ∀ r st' childObjs',
-               r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               (arrObj.rc = 1#32 → r = arr ∧ st' = σ.st) →
-               let vi := arrObj.fields[ui]'hi.2.2.1
-               let vj := arrObj.fields[uj]'hi.2.2.2
-               let rObj := mkArrObj r 1#32 arrObj.cap ((arrObj.fields.set ui vj).set uj vi)
-               ArrCanon rObj →
-               (arrObj.rc = 1#32 → childObjs' = childObjs) →
-               (arrObj.rc ≠ 1#32 → childObjs' = incChildrenObjs arrObj.fields childObjs) →
-               let objs' :=
-                 if arrObj.rc = 1#32 then rObj :: childObjs'
-                 else rObj :: arrObj.withRc (decNonExclRc arrObj.rc) :: childObjs'
-               K₁ (Word.i64 r) { σ with st := st', objs := objs' }
-           else if checkBounds then K₁ (Word.i64 arr) σ
-           else X₁ panicOobCode σ
-       | _, _, _ => False) →
-      (match wa.toBV64?, wi.toBV64?, wj.toBV64? with
-       | some arr, some i, some j =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let arrObj := σ.objs[k]'hk
-           let childObjs := σ.objs.eraseIdx k
-           arrObj.addr = arr ∧ ArrCanon arrObj ∧ (∀ y ∈ childObjs, y.Wf) ∧
-           let ui := (i >>> 1).toNat
-           let uj := (j >>> 1).toNat
-           if hi : (i &&& 1#64) ≠ 0#64 ∧ (j &&& 1#64) ≠ 0#64 ∧
-               ui < arrObj.fields.length ∧ uj < arrObj.fields.length then
-             (arrObj.rc ≠ 1#32 →
-               canAllocBytes σ.st (arrAllocBytes arrObj.cap) ∧
-               (∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ childObjs, y.addr = f) ∧
-               (∀ y ∈ childObjs, 0 < y.rc.toInt →
-                 y.rc.toInt + (arrObj.fields.count y.addr : Int) < 2147483648)) ∧
-             ∀ r st' childObjs',
-               r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               (arrObj.rc = 1#32 → r = arr ∧ st' = σ.st) →
-               let vi := arrObj.fields[ui]'hi.2.2.1
-               let vj := arrObj.fields[uj]'hi.2.2.2
-               let rObj := mkArrObj r 1#32 arrObj.cap ((arrObj.fields.set ui vj).set uj vi)
-               ArrCanon rObj →
-               (arrObj.rc = 1#32 → childObjs' = childObjs) →
-               (arrObj.rc ≠ 1#32 → childObjs' = incChildrenObjs arrObj.fields childObjs) →
-               let objs' :=
-                 if arrObj.rc = 1#32 then rObj :: childObjs'
-                 else rObj :: arrObj.withRc (decNonExclRc arrObj.rc) :: childObjs'
-               K₂ (Word.i64 r) { σ with st := st', objs := objs' }
-           else if checkBounds then K₂ (Word.i64 arr) σ
-           else X₂ panicOobCode σ
-       | _, _, _ => False) := by
-    intro cb wa wi wj hp
-    cases ha : wa.toBV64? with | none => simp [ha] at hp | some _ =>
-    cases hi : wi.toBV64? with | none => simp [ha, hi] at hp | some idxI =>
-    cases hj : wj.toBV64? with | none => simp [ha, hi, hj] at hp | some idxJ =>
-    simp only [ha, hi, hj] at hp ⊢
-    rcases hp with ⟨k, hk, harr, hcan, hwf, hif⟩
-    refine ⟨k, hk, harr, hcan, hwf, ?_⟩
-    by_cases hbounds : (idxI &&& 1#64) ≠ 0#64 ∧ (idxJ &&& 1#64) ≠ 0#64 ∧
-        (idxI >>> 1).toNat < (σ.objs[k]'hk).fields.length ∧
-        (idxJ >>> 1).toNat < (σ.objs[k]'hk).fields.length
-    · rw [dite_eq_left hbounds] at hif ⊢
-      exact ⟨hif.1, fun r st' ch' c1 c2 c3 c4 c5 c6 c7 c8 =>
-        hK _ _ (hif.2 r st' ch' c1 c2 c3 c4 c5 c6 c7 c8)⟩
-    · rw [dite_eq_right hbounds] at hif ⊢
-      cases cb
-      · exact hX _ _ hif
-      · exact hK _ _ hif
-  by_cases h1 : op = "mk"
-  · subst h1; cases as with
-    | nil => exact False.elim h
-    | cons _ r1 => cases r1 with
-      | nil => exact False.elim h
-      | cons wlist tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases hl : wlist.toBV64? with
-          | none => simp [hl] at h
-          | some _ =>
-            simp only [hl] at h ⊢
-            rcases h with ⟨elems, hlist, hwf, hel, hif⟩
-            refine ⟨elems, hlist, hwf, hel, ?_⟩
-            by_cases hcap : arrMaxCap < elems.length
-            · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-            · rw [ite_eq_right hcap] at hif ⊢
-              exact ⟨hif.1, hif.2.1, fun arr st' objs' c1 c2 c3 c4 c5 c6 =>
-                hK _ _ (hif.2.2 arr st' objs' c1 c2 c3 c4 c5 c6)⟩
-  · by_cases h2 : op = "toList"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons _ r1 => cases r1 with
-        | nil => exact False.elim h
-        | cons wa tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil => cases ha : wa.toBV64? with
-            | none => simp [ha] at h
-            | some _ =>
-              simp only [ha] at h ⊢
-              rcases h with ⟨arrObj, hm, ha', hc, hwf, hmem, h1', hrem, hk⟩
-              exact ⟨arrObj, hm, ha', hc, hwf, hmem, h1', hrem, fun res st' rO objs' c1 c2 c3 c4 =>
-                hK _ _ (hk res st' rO objs' c1 c2 c3 c4)⟩
-    · by_cases h3 : op = "replicate"
-      · subst h3; cases as with
-        | nil => exact False.elim h
-        | cons _ r1 => cases r1 with
-          | nil => exact False.elim h
-          | cons wn r2 => cases r2 with
-            | nil => exact False.elim h
-            | cons wv tail => cases tail with
-              | cons _ _ => exact False.elim h
-              | nil => cases hn : wn.toBV64? with
-                | none => simp [hn] at h
-                | some n => cases hv : wv.toBV64? with
-                  | none => simp [hn, hv] at h
-                  | some v =>
-                    simp only [hn, hv] at h ⊢
-                    by_cases hbad : (n &&& 1#64) = 0#64 ∨ arrMaxCap < (n >>> 1).toNat
-                    · rw [ite_eq_left hbad] at h ⊢; exact hX _ _ h
-                    · rw [ite_eq_right hbad] at h ⊢
-                      exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
-                        fun arr st' objs' c1 c2 c3 c4 c5 c6 c7 c8 =>
-                          hK _ _ (h.2.2.2.2 arr st' objs' c1 c2 c3 c4 c5 c6 c7 c8)⟩
-      · by_cases h4 : op = "getInternal"
-        · subst h4; cases as with
-          | nil => exact False.elim h
-          | cons _ r1 => cases r1 with
-            | nil => exact False.elim h
-            | cons wa r2 => cases r2 with
-              | nil => exact False.elim h
-              | cons wi r3 => cases r3 with
-                | nil => exact False.elim h
-                | cons _ tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => exact HArrayPrimWp_mono hK hX h
-        · by_cases h5 : op = "getInternalBorrowed"
-          · subst h5; cases as with
-            | nil => exact False.elim h
-            | cons _ r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wa r2 => cases r2 with
-                | nil => exact False.elim h
-                | cons wi r3 => cases r3 with
-                  | nil => exact False.elim h
-                  | cons _ tail => cases tail with
-                    | cons _ _ => exact False.elim h
-                    | nil => exact HArrayPrimWp_mono hK hX h
-          · by_cases h6 : op = "uget"
-            · subst h6; cases as with
-              | nil => exact False.elim h
-              | cons _ r1 => cases r1 with
-                | nil => exact False.elim h
-                | cons wa r2 => cases r2 with
-                  | nil => exact False.elim h
-                  | cons wi r3 => cases r3 with
-                    | nil => exact False.elim h
-                    | cons _ tail => cases tail with
-                      | cons _ _ => exact False.elim h
-                      | nil => cases ha : wa.toBV64? with
-                        | none => simp [ha] at h
-                        | some _ => cases hi : wi.toBV64? with
-                          | none => simp [ha, hi] at h
-                          | some idx =>
-                            simp only [ha, hi] at h ⊢
-                            rcases h with ⟨arrObj, hm, ha', hc, hwf, hif⟩
-                            refine ⟨arrObj, hm, ha', hc, hwf, ?_⟩
-                            by_cases hlt : idx.toNat < arrObj.fields.length
-                            · rw [dite_eq_left hlt] at hif ⊢; exact ⟨hif.1, hK _ _ hif.2⟩
-                            · rw [dite_eq_right hlt] at hif ⊢; exact hX _ _ hif
-            · by_cases h7 : op = "ugetBorrowed"
-              · subst h7; cases as with
-                | nil => exact False.elim h
-                | cons _ r1 => cases r1 with
-                  | nil => exact False.elim h
-                  | cons wa r2 => cases r2 with
-                    | nil => exact False.elim h
-                    | cons wi r3 => cases r3 with
-                      | nil => exact False.elim h
-                      | cons _ tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => cases ha : wa.toBV64? with
-                          | none => simp [ha] at h
-                          | some _ => cases hi : wi.toBV64? with
-                            | none => simp [ha, hi] at h
-                            | some idx =>
-                              simp only [ha, hi] at h ⊢
-                              rcases h with ⟨arrObj, hm, ha', hc, hwf, hif⟩
-                              refine ⟨arrObj, hm, ha', hc, hwf, ?_⟩
-                              by_cases hlt : idx.toNat < arrObj.fields.length
-                              · rw [dite_eq_left hlt] at hif ⊢; exact hK _ _ hif
-                              · rw [dite_eq_right hlt] at hif ⊢; exact hX _ _ hif
-              · by_cases h8 : op = "uset"
-                · subst h8; cases as with
-                  | nil => exact False.elim h
-                  | cons _ r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wa r2 => cases r2 with
-                      | nil => exact False.elim h
-                      | cons wi r3 => cases r3 with
-                        | nil => exact False.elim h
-                        | cons wv r4 => cases r4 with
-                          | nil => exact False.elim h
-                          | cons _ tail => cases tail with
-                            | cons _ _ => exact False.elim h
-                            | nil => cases ha : wa.toBV64? with
-                              | none => simp [ha] at h
-                              | some _ => cases hi : wi.toBV64? with
-                                | none => simp [ha, hi] at h
-                                | some _ => cases hv : wv.toBV64? with
-                                  | none => simp [ha, hi, hv] at h
-                                  | some _ =>
-                                    simp only [ha, hi, hv] at h ⊢
-                                    exact HArrayUsetWp_mono hK h
-                · by_cases h9 : op = "pop"
-                  · subst h9; cases as with
-                    | nil => exact False.elim h
-                    | cons _ r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wa tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => cases ha : wa.toBV64? with
-                          | none => simp [ha] at h
-                          | some _ =>
-                            simp only [ha] at h ⊢
-                            rcases h with ⟨k, hk, a1, a2, a3, hwf, hcl, b1, b2, hk'⟩
-                            exact ⟨k, hk, a1, a2, a3, hwf, hcl, b1, b2,
-                              fun r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5 =>
-                                hK _ _ (hk' r st' objs' c1 c2 c3 c4 c5 rObj m1 m2 d1 d2 d3 d4 d5)⟩
-                  · by_cases h10 : op = "swap"
-                    · subst h10; cases as with
-                      | nil => exact False.elim h
-                      | cons _ r1 => cases r1 with
-                        | nil => exact False.elim h
-                        | cons wa r2 => cases r2 with
-                          | nil => exact False.elim h
-                          | cons wi r3 => cases r3 with
-                            | nil => exact False.elim h
-                            | cons wj r4 => cases r4 with
-                              | nil => exact False.elim h
-                              | cons _ r5 => cases r5 with
-                                | nil => exact False.elim h
-                                | cons _ tail => cases tail with
-                                  | cons _ _ => exact False.elim h
-                                  | nil => exact hswap false wa wi wj h
-                    · by_cases h11 : op = "swapIfInBounds"
-                      · subst h11; cases as with
-                        | nil => exact False.elim h
-                        | cons _ r1 => cases r1 with
-                          | nil => exact False.elim h
-                          | cons wa r2 => cases r2 with
-                            | nil => exact False.elim h
-                            | cons wi r3 => cases r3 with
-                              | nil => exact False.elim h
-                              | cons wj tail => cases tail with
-                                | cons _ _ => exact False.elim h
-                                | nil => exact hswap true wa wi wj h
-                      · simp [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11] at h
+  hprim_mono
 
 private theorem HByteArrayPrimExtWp_mono {op : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HByteArrayPrimExtWp op as K₁ X₁ σ) : HByteArrayPrimExtWp op as K₂ X₂ σ := by
-  unfold HByteArrayPrimExtWp at h ⊢
-  have hset : ∀ (unboxed : BitVec 64) (wba wi wb : Word),
-      (match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
-       | some ba, some idx, some b =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let baObj := σ.objs[k]'hk
-           baObj.addr = ba ∧ BaCanon baObj ∧
-           let iNat :=
-             if unboxed ≠ 0#64 then idx.toNat
-             else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
-             else baObj.arrSize
-           if iNat ≥ baObj.arrSize then K₁ (Word.i64 ba) σ
-           else
-             (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
-             ∀ r st',
-               r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-               let rObj :=
-                 mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
-               BaCanon rObj →
-               let objs' :=
-                 if baObj.rc = 1#32 then σ.objs.set k rObj
-                 else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
-               K₁ (Word.i64 r) { σ with st := st', objs := objs' }
-       | _, _, _ => False) →
-      (match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
-       | some ba, some idx, some b =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let baObj := σ.objs[k]'hk
-           baObj.addr = ba ∧ BaCanon baObj ∧
-           let iNat :=
-             if unboxed ≠ 0#64 then idx.toNat
-             else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
-             else baObj.arrSize
-           if iNat ≥ baObj.arrSize then K₂ (Word.i64 ba) σ
-           else
-             (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
-             ∀ r st',
-               r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-               let rObj :=
-                 mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
-               BaCanon rObj →
-               let objs' :=
-                 if baObj.rc = 1#32 then σ.objs.set k rObj
-                 else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
-               K₂ (Word.i64 r) { σ with st := st', objs := objs' }
-       | _, _, _ => False) := by
-    intro unboxed wba wi wb hp
-    cases hba : wba.toBV64? with | none => simp [hba] at hp | some _ =>
-    cases hi : wi.toBV64? with | none => simp [hba, hi] at hp | some idx =>
-    cases hb : wb.toBits? 8 with | none => simp [hba, hi, hb] at hp | some _ =>
-    simp only [hba, hi, hb] at hp ⊢
-    rcases hp with ⟨k, hk, hba', hcan, hif⟩
-    refine ⟨k, hk, hba', hcan, ?_⟩
-    by_cases hge :
-        (if unboxed ≠ 0#64 then idx.toNat
-         else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
-         else (σ.objs[k]'hk).arrSize) ≥ (σ.objs[k]'hk).arrSize
-    · rw [ite_eq_left hge] at hif ⊢; exact hK _ _ hif
-    · rw [ite_eq_right hge] at hif ⊢
-      exact ⟨hif.1, fun r st' c1 c2 c3 c4 c5 c6 => hK _ _ (hif.2 r st' c1 c2 c3 c4 c5 c6)⟩
-  have hcmp : ∀ (code : BitVec 64) (wa wb : Word),
-      (match wa.toBV64?, wb.toBV64? with
-       | some a, some b =>
-         ∃ aObj ∈ σ.objs, ∃ bObj ∈ σ.objs,
-           aObj.addr = a ∧ bObj.addr = b ∧ BaCanon aObj ∧ BaCanon bObj ∧
-           K₁ (Word.i8 ((baCmpOpVal code a b aObj.scalarData bObj.scalarData).setWidth 8)) σ
-       | _, _ => False) →
-      (match wa.toBV64?, wb.toBV64? with
-       | some a, some b =>
-         ∃ aObj ∈ σ.objs, ∃ bObj ∈ σ.objs,
-           aObj.addr = a ∧ bObj.addr = b ∧ BaCanon aObj ∧ BaCanon bObj ∧
-           K₂ (Word.i8 ((baCmpOpVal code a b aObj.scalarData bObj.scalarData).setWidth 8)) σ
-       | _, _ => False) := by
-    intro code wa wb hp
-    cases ha : wa.toBV64? with | none => simp [ha] at hp | some _ =>
-    cases hb : wb.toBV64? with | none => simp [ha, hb] at hp | some _ =>
-    simp only [ha, hb] at hp ⊢
-    rcases hp with ⟨aObj, haM, bObj, hbM, ha', hb', hca, hcb, hk⟩
-    exact ⟨aObj, haM, bObj, hbM, ha', hb', hca, hcb, hK _ _ hk⟩
-  by_cases h1 : op = "empty"
-  · subst h1; cases as with
-    | cons _ _ => exact False.elim h
-    | nil =>
-      by_cases hne : σ.st.hdr.s_ba_empty ≠ 0#64
-      · rw [ite_eq_left hne] at h ⊢; exact hK _ _ h
-      · rw [ite_eq_right hne] at h ⊢
-        exact ⟨h.1, h.2.1, fun p st' c1 c2 c3 c4 c5 => hK _ _ (h.2.2 p st' c1 c2 c3 c4 c5)⟩
-  · by_cases h2 : op = "emptyWithCapacity"
-    · subst h2; cases as with
-      | nil => exact False.elim h
-      | cons wc tail => cases tail with
-        | cons _ _ => exact False.elim h
-        | nil => cases hc : wc.toBV64? with
-          | none => simp [hc] at h
-          | some cap =>
-            simp only [hc] at h ⊢
-            by_cases hle :
-                (if (cap &&& 1#64) ≠ 0#64 then (cap >>> 1).toNat else 0) ≤ baMaxCap
-            · rw [ite_eq_left hle] at h ⊢
-              exact ⟨h.1, fun p st' c1 c2 c3 c4 c5 => hK _ _ (h.2 p st' c1 c2 c3 c4 c5)⟩
-            · rw [ite_eq_right hle] at h ⊢; exact hX _ _ h
-    · by_cases h3 : op = "mk"
-      · subst h3; cases as with
-        | nil => exact False.elim h
-        | cons wa tail => cases tail with
-          | cons _ _ => exact False.elim h
-          | nil => cases ha : wa.toBV64? with
-            | none => simp [ha] at h
-            | some _ =>
-              simp only [ha] at h ⊢
-              rcases h with ⟨arrObj, hm, ha', hc, hsc, hwf, hrc, hcan, hk⟩
-              exact ⟨arrObj, hm, ha', hc, hsc, hwf, hrc, hcan, fun ba st' objs' c1 c2 c3 c4 c5 c6 =>
-                hK _ _ (hk ba st' objs' c1 c2 c3 c4 c5 c6)⟩
-      · by_cases h4 : op = "data"
-        · subst h4; cases as with
-          | nil => exact False.elim h
-          | cons wba tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil => cases hba : wba.toBV64? with
-              | none => simp [hba] at h
-              | some _ =>
-                simp only [hba] at h ⊢
-                rcases h with ⟨baObj, hm, ha, hc, hwf, hrc, hif⟩
-                refine ⟨baObj, hm, ha, hc, hwf, hrc, ?_⟩
-                by_cases hcap : arrMaxCap < baObj.scalarData.length
-                · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-                · rw [ite_eq_right hcap] at hif ⊢
-                  exact ⟨hif.1, fun arr st' objs' c1 c2 c3 c4 c5 c6 =>
-                    hK _ _ (hif.2 arr st' objs' c1 c2 c3 c4 c5 c6)⟩
-        · by_cases h5 : op = "uget"
-          · subst h5; cases as with
-            | nil => exact False.elim h
-            | cons wba r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wi r2 => cases r2 with
-                | nil => exact False.elim h
-                | cons _ tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => cases hba : wba.toBV64? with
-                    | none => simp [hba] at h
-                    | some _ => cases hi : wi.toBV64? with
-                      | none => simp [hba, hi] at h
-                      | some _ =>
-                        simp only [hba, hi] at h ⊢
-                        rcases h with ⟨baObj, hm, ha, hc, hk⟩; exact ⟨baObj, hm, ha, hc, hK _ _ hk⟩
-          · by_cases h6 : op = "set!"
-            · subst h6; cases as with
-              | nil => exact False.elim h
-              | cons wba r1 => cases r1 with
-                | nil => exact False.elim h
-                | cons wi r2 => cases r2 with
-                  | nil => exact False.elim h
-                  | cons wb tail => cases tail with
-                    | cons _ _ => exact False.elim h
-                    | nil => exact hset 0#64 wba wi wb h
-            · by_cases h7 : op = "set" ∨ op = "uset"
-              · rcases h7 with rfl | rfl <;> (
-                  cases as with
-                  | nil => exact False.elim h
-                  | cons wba r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wi r2 => cases r2 with
-                      | nil => exact False.elim h
-                      | cons wb r3 => cases r3 with
-                        | nil => exact False.elim h
-                        | cons _ tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil =>
-                            first | exact hset 0#64 wba wi wb h | exact hset 1#64 wba wi wb h)
-              · by_cases h8 : op = "beq" ∨ op = "decEq" ∨ op = "decidableLT" ∨ op = "compare"
-                · rcases h8 with rfl | rfl | rfl | rfl <;> (
-                    cases as with
-                    | nil => exact False.elim h
-                    | cons wa r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wb tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => first
-                          | exact hcmp 0#64 wa wb h
-                          | exact hcmp 1#64 wa wb h
-                          | exact hcmp 2#64 wa wb h)
-                · rcases not_or.mp h7 with ⟨h7a, h7b⟩
-                  rcases not_or.mp h8 with ⟨h8a, h8r1⟩
-                  rcases not_or.mp h8r1 with ⟨h8b, h8r2⟩
-                  rcases not_or.mp h8r2 with ⟨h8c, h8d⟩
-                  simp [h1, h2, h3, h4, h5, h6, h7a, h7b, h8a, h8b, h8c, h8d] at h
+  hprim_mono
 
 private theorem HStringPrimExtWp_mono {parts : List String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HStringPrimExtWp parts as K₁ X₁ σ) : HStringPrimExtWp parts as K₂ X₂ σ := by
-  unfold HStringPrimExtWp at h ⊢
-  have hpos : ∀ (op : BitVec 64) (rw : Nat) (ws wi we : Word),
-      (match ws.toBV64?, wi.toBV64?, we.toBV64? with
-       | some s, some idxV, some endV =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let sObj := σ.objs[k]'hk
-           let objs := σ.objs.eraseIdx k
-           sObj.addr = s ∧ StrCanon sObj ∧
-           (op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-             ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
-           (∀ o ∈ objs, o.Wf) ∧
-           let bs := strPayload sObj
-           if op = 3#64 then
-             let b := strPosClamp idxV bs.length
-             let e := strPosClamp endV bs.length
-             let sub := if b < e then (bs.take e).drop b else []
-             let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-             canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-             ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-               StrCanon rObj →
-               K₁ ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-           else
-             let σ' :=
-               if op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 then
-                 { σ with objs := sObj :: incObjList idxV objs }
-               else σ
-             K₁ ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ'
-       | _, _, _ => False) →
-      (match ws.toBV64?, wi.toBV64?, we.toBV64? with
-       | some s, some idxV, some endV =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let sObj := σ.objs[k]'hk
-           let objs := σ.objs.eraseIdx k
-           sObj.addr = s ∧ StrCanon sObj ∧
-           (op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-             ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
-           (∀ o ∈ objs, o.Wf) ∧
-           let bs := strPayload sObj
-           if op = 3#64 then
-             let b := strPosClamp idxV bs.length
-             let e := strPosClamp endV bs.length
-             let sub := if b < e then (bs.take e).drop b else []
-             let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-             canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-             ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-               StrCanon rObj →
-               K₂ ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-           else
-             let σ' :=
-               if op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 then
-                 { σ with objs := sObj :: incObjList idxV objs }
-               else σ
-             K₂ ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ'
-       | _, _, _ => False) := by
-    intro op rw ws wi we hp
-    cases h1 : ws.toBV64? with | none => simp [h1] at hp | some _ =>
-    cases h2 : wi.toBV64? with | none => simp [h1, h2] at hp | some _ =>
-    cases h3 : we.toBV64? with | none => simp [h1, h2, h3] at hp | some _ =>
-    simp only [h1, h2, h3] at hp ⊢
-    rcases hp with ⟨k, hk, ha, hc, hi, hwf, hif⟩
-    refine ⟨k, hk, ha, hc, hi, hwf, ?_⟩
-    by_cases h3' : op = 3#64
-    · rw [ite_eq_left h3'] at hif ⊢
-      exact ⟨hif.1, fun r st' c1 c2 c3 c4 c5 => hK _ _ (hif.2 r st' c1 c2 c3 c4 c5)⟩
-    · rw [ite_eq_right h3'] at hif ⊢; exact hK _ _ hif
-  cases parts with
-  | nil => simp at h
-  | cons p1 ps1 => cases ps1 with
-    | nil =>
-      by_cases h1 : p1 = "toListImpl" ∨ p1 = "data"
-      · rcases h1 with rfl | rfl <;> (
-          cases as with
-          | nil => exact False.elim h
-          | cons ws tail => cases tail with
-            | cons _ _ => exact False.elim h
-            | nil => cases hs : ws.toBV64? with
-              | none => simp [hs] at h
-              | some _ =>
-                simp only [hs] at h ⊢
-                rcases h with ⟨sObj, hm, ha, hc, hwf, hrc, hrem, hk⟩
-                exact ⟨sObj, hm, ha, hc, hwf, hrc, hrem, fun res st' rO objs' c1 c2 c3 c4 =>
-                  hK _ _ (hk res st' rO objs' c1 c2 c3 c4)⟩)
-      · by_cases h2 : p1 = "ofList" ∨ p1 = "mk"
-        · rcases h2 with rfl | rfl <;> (
-            cases as with
-            | nil => exact False.elim h
-            | cons wcs tail => cases tail with
-              | cons _ _ => exact False.elim h
-              | nil => cases hcs : wcs.toBV64? with
-                | none => simp [hcs] at h
-                | some _ =>
-                  simp only [hcs] at h ⊢
-                  rcases h with ⟨cps, hl, hwf, hc, hif⟩
-                  refine ⟨cps, hl, hwf, hc, ?_⟩
-                  by_cases hcap : strMaxCap ≤ (utf8EncodeList cps).length
-                  · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-                  · rw [ite_eq_right hcap] at hif ⊢
-                    exact ⟨hif.1, fun r st' objs' c1 c2 c3 c4 c5 c6 =>
-                      hK _ _ (hif.2 r st' objs' c1 c2 c3 c4 c5 c6)⟩)
-        · by_cases h3 : p1 = "push"
-          · subst h3; cases as with
-            | nil => exact False.elim h
-            | cons ws r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wc tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => cases hs : ws.toBV64? with
-                  | none => simp [hs] at h
-                  | some _ => cases hc : wc.toBits? 32 with
-                    | none => simp [hs, hc] at h
-                    | some c =>
-                      simp only [hs, hc] at h ⊢
-                      rcases h with ⟨k, hk, ha, hcan, hif⟩
-                      refine ⟨k, hk, ha, hcan, ?_⟩
-                      by_cases hcap :
-                          strMaxCap ≤ (strPayload (σ.objs[k]'hk) ++ utf8EncodeBytes c.toNat).length
-                      · rw [ite_eq_left hcap] at hif ⊢; exact hX _ _ hif
-                      · rw [ite_eq_right hcap] at hif ⊢
-                        exact ⟨hif.1, fun r st' c1 c2 c3 c4 c5 c6 =>
-                          hK _ _ (hif.2 r st' c1 c2 c3 c4 c5 c6)⟩
-          · by_cases h4 : p1 = "compare"
-            · subst h4; cases as with
-              | nil => exact False.elim h
-              | cons w1 r1 => cases r1 with
-                | nil => exact False.elim h
-                | cons w2 tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => cases h1' : w1.toBV64? with
-                    | none => simp [h1'] at h
-                    | some s1 => cases h2' : w2.toBV64? with
-                      | none => simp [h1', h2'] at h
-                      | some s2 =>
-                        simp only [h1', h2'] at h ⊢
-                        by_cases heq : s1 = s2
-                        · rw [ite_eq_left heq] at h ⊢; exact hK _ _ h
-                        · rw [ite_eq_right heq] at h ⊢
-                          rcases h with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hk⟩
-                          exact ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hK _ _ hk⟩
-            · by_cases h5 : p1 = "get" ∨ p1 = "get!"
-              · rcases h5 with rfl | rfl <;> (
-                  cases as with
-                  | nil => exact False.elim h
-                  | cons ws r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wi tail => cases tail with
-                      | cons _ _ => exact False.elim h
-                      | nil => exact hpos 0#64 32 ws wi (Word.i64 0#64) h)
-              · by_cases h6 : p1 = "get'" ∨ p1 = "decodeChar"
-                · rcases h6 with rfl | rfl <;> (
-                    cases as with
-                    | nil => exact False.elim h
-                    | cons ws r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wi r2 => cases r2 with
-                        | nil => exact False.elim h
-                        | cons _ tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil => exact hpos 0#64 32 ws wi (Word.i64 0#64) h)
-                · by_cases h7 : p1 = "next"
-                  · subst h7; cases as with
-                    | nil => exact False.elim h
-                    | cons ws r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wi tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => exact hpos 1#64 64 ws wi (Word.i64 0#64) h
-                  · by_cases h8 : p1 = "atEnd"
-                    · subst h8; cases as with
-                      | nil => exact False.elim h
-                      | cons ws r1 => cases r1 with
-                        | nil => exact False.elim h
-                        | cons wi tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil => exact hpos 2#64 8 ws wi (Word.i64 0#64) h
-                    · by_cases h9 : p1 = "extract"
-                      · subst h9; cases as with
-                        | nil => exact False.elim h
-                        | cons ws r1 => cases r1 with
-                          | nil => exact False.elim h
-                          | cons wb r2 => cases r2 with
-                            | nil => exact False.elim h
-                            | cons we tail => cases tail with
-                              | cons _ _ => exact False.elim h
-                              | nil => exact hpos 3#64 64 ws wb we h
-                      · by_cases h10 : p1 = "getUTF8Byte" ∨ p1 = "getUtf8Byte"
-                        · rcases h10 with rfl | rfl <;> (
-                            cases as with
-                            | nil => exact False.elim h
-                            | cons ws r1 => cases r1 with
-                              | nil => exact False.elim h
-                              | cons wi r2 => cases r2 with
-                                | nil => exact False.elim h
-                                | cons _ tail => cases tail with
-                                  | cons _ _ => exact False.elim h
-                                  | nil => exact hpos 4#64 8 ws wi (Word.i64 0#64) h)
-                        · have hne : p1 ≠ "toListImpl" ∧ p1 ≠ "data" ∧ p1 ≠ "ofList" ∧
-                              p1 ≠ "mk" ∧ p1 ≠ "push" ∧ p1 ≠ "compare" ∧ p1 ≠ "get" ∧
-                              p1 ≠ "get!" ∧ p1 ≠ "get'" ∧ p1 ≠ "decodeChar" ∧ p1 ≠ "next" ∧
-                              p1 ≠ "atEnd" ∧ p1 ≠ "extract" ∧ p1 ≠ "getUTF8Byte" ∧
-                              p1 ≠ "getUtf8Byte" := by
-                            clear h hK hX hpos; simp_all
-                          simp [hne] at h
-    | cons p2 ps2 => cases ps2 with
-      | nil =>
-        by_cases hi : p1 = "Internal"
-        · subst hi
-          by_cases h1 : p2 = "get"
-          · subst h1; cases as with
-            | nil => exact False.elim h
-            | cons ws r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wi tail => cases tail with
-                | cons _ _ => exact False.elim h
-                | nil => exact hpos 0#64 32 ws wi (Word.i64 0#64) h
-          · by_cases h2 : p2 = "next"
-            · subst h2; cases as with
-              | nil => exact False.elim h
-              | cons ws r1 => cases r1 with
-                | nil => exact False.elim h
-                | cons wi tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => exact hpos 1#64 64 ws wi (Word.i64 0#64) h
-            · by_cases h3 : p2 = "atEnd"
-              · subst h3; cases as with
-                | nil => exact False.elim h
-                | cons ws r1 => cases r1 with
-                  | nil => exact False.elim h
-                  | cons wi tail => cases tail with
-                    | cons _ _ => exact False.elim h
-                    | nil => exact hpos 2#64 8 ws wi (Word.i64 0#64) h
-              · by_cases h4 : p2 = "extract"
-                · subst h4; cases as with
-                  | nil => exact False.elim h
-                  | cons ws r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wb r2 => cases r2 with
-                      | nil => exact False.elim h
-                      | cons we tail => cases tail with
-                        | cons _ _ => exact False.elim h
-                        | nil => exact hpos 3#64 64 ws wb we h
-                · by_cases h5 : p2 = "getUTF8Byte"
-                  · subst h5; cases as with
-                    | nil => exact False.elim h
-                    | cons ws r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wi r2 => cases r2 with
-                        | nil => exact False.elim h
-                        | cons _ tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil => exact hpos 4#64 8 ws wi (Word.i64 0#64) h
-                  · have hne : p2 ≠ "get" ∧ p2 ≠ "next" ∧ p2 ≠ "atEnd" ∧
-                        p2 ≠ "extract" ∧ p2 ≠ "getUTF8Byte" := ⟨h1, h2, h3, h4, h5⟩
-                    simp [hne] at h
-        · by_cases hp : p1 = "Pos" ∧ p2 = "next"
-          · rcases hp with ⟨rfl, rfl⟩
-            cases as with
-            | nil => exact False.elim h
-            | cons ws r1 => cases r1 with
-              | nil => exact False.elim h
-              | cons wi r2 => cases r2 with
-                | nil => exact False.elim h
-                | cons _ tail => cases tail with
-                  | cons _ _ => exact False.elim h
-                  | nil => exact hpos 1#64 64 ws wi (Word.i64 0#64) h
-          · have hne : p1 ≠ "Internal" ∧ ¬(p1 = "Pos" ∧ p2 = "next") := ⟨hi, hp⟩
-            by_cases hp1 : p1 = "Pos"
-            · subst hp1
-              have h2 : p2 ≠ "next" := fun he => hp ⟨rfl, he⟩
-              simp [h2] at h
-            · simp [hi, hp1] at h
-      | cons p3 ps3 => cases ps3 with
-        | cons _ _ => simp at h
-        | nil =>
-          by_cases hpr : p1 = "Pos" ∧ p2 = "Raw"
-          · rcases hpr with ⟨rfl, rfl⟩
-            by_cases h1 : p3 = "get" ∨ p3 = "get!"
-            · rcases h1 with rfl | rfl <;> (
-                cases as with
-                | nil => exact False.elim h
-                | cons ws r1 => cases r1 with
-                  | nil => exact False.elim h
-                  | cons wi tail => cases tail with
-                    | cons _ _ => exact False.elim h
-                    | nil => exact hpos 0#64 32 ws wi (Word.i64 0#64) h)
-            · by_cases h2 : p3 = "get'"
-              · subst h2; cases as with
-                | nil => exact False.elim h
-                | cons ws r1 => cases r1 with
-                  | nil => exact False.elim h
-                  | cons wi r2 => cases r2 with
-                    | nil => exact False.elim h
-                    | cons _ tail => cases tail with
-                      | cons _ _ => exact False.elim h
-                      | nil => exact hpos 0#64 32 ws wi (Word.i64 0#64) h
-              · by_cases h3 : p3 = "next"
-                · subst h3; cases as with
-                  | nil => exact False.elim h
-                  | cons ws r1 => cases r1 with
-                    | nil => exact False.elim h
-                    | cons wi tail => cases tail with
-                      | cons _ _ => exact False.elim h
-                      | nil => exact hpos 1#64 64 ws wi (Word.i64 0#64) h
-                · by_cases h4 : p3 = "next'"
-                  · subst h4; cases as with
-                    | nil => exact False.elim h
-                    | cons ws r1 => cases r1 with
-                      | nil => exact False.elim h
-                      | cons wi r2 => cases r2 with
-                        | nil => exact False.elim h
-                        | cons _ tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil => exact hpos 1#64 64 ws wi (Word.i64 0#64) h
-                  · by_cases h5 : p3 = "atEnd"
-                    · subst h5; cases as with
-                      | nil => exact False.elim h
-                      | cons ws r1 => cases r1 with
-                        | nil => exact False.elim h
-                        | cons wi tail => cases tail with
-                          | cons _ _ => exact False.elim h
-                          | nil => exact hpos 2#64 8 ws wi (Word.i64 0#64) h
-                    · by_cases h6 : p3 = "isValid"
-                      · subst h6; cases as with
-                        | nil => exact False.elim h
-                        | cons ws r1 => cases r1 with
-                          | nil => exact False.elim h
-                          | cons wi tail => cases tail with
-                            | cons _ _ => exact False.elim h
-                            | nil => exact hpos 5#64 8 ws wi (Word.i64 0#64) h
-                      · by_cases h7 : p3 = "extract"
-                        · subst h7; cases as with
-                          | nil => exact False.elim h
-                          | cons ws r1 => cases r1 with
-                            | nil => exact False.elim h
-                            | cons wb r2 => cases r2 with
-                              | nil => exact False.elim h
-                              | cons we tail => cases tail with
-                                | cons _ _ => exact False.elim h
-                                | nil => exact hpos 3#64 64 ws wb we h
-                        · have hne : p3 ≠ "get" ∧ p3 ≠ "get!" ∧ p3 ≠ "get'" ∧
-                              p3 ≠ "next" ∧ p3 ≠ "next'" ∧ p3 ≠ "atEnd" ∧
-                              p3 ≠ "isValid" ∧ p3 ≠ "extract" := by
-                            clear h hK hX hpos; simp_all
-                          simp [hne] at h
-          · by_cases hp1 : p1 = "Pos"
-            · subst hp1
-              have h2 : p2 ≠ "Raw" := fun he => hpr ⟨rfl, he⟩
-              simp [h2] at h
-            · simp [hp1] at h
+  hprim_mono
 
 theorem HPrim.wp_mono {rt : BitVec 64} {name : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HPrim.wp rt name as K₁ X₁ σ) : HPrim.wp rt name as K₂ X₂ σ := by
-  unfold HPrim.wp at h ⊢
-  generalize splitDot name = parts at h ⊢
-  revert h
-  split
-  · exact HNatPrimWp_mono hK hX _ _ _
-  · exact Or.imp (HArrayPrimWp_mono hK hX) (HArrayPrimExtWp_mono hK hX)
-  · exact Or.imp (HStringPrimWp_mono hK hX) (HStringPrimExtWp_mono hK hX)
-  · exact Or.imp (HByteArrayPrimWp_mono hK hX) (HByteArrayPrimExtWp_mono hK hX)
-  · exact HCharPrimWp_mono hK
-  · exact HIntPrimWp_mono hK
-  · exact HInt64PrimWp_mono hK
-  · exact hK _ _
-  · intro h
-    have hstep : ∀ w : Word,
-        (match w.toBV64? with
-         | some x =>
-           if (x &&& 1#64) ≠ 0#64 then K₁ (Word.i64 x) σ
-           else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
-             K₁ (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
-         | none => False) →
-        (match w.toBV64? with
-         | some x =>
-           if (x &&& 1#64) ≠ 0#64 then K₂ (Word.i64 x) σ
-           else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
-             K₂ (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
-         | none => False) := by
-      intro w h'
-      cases hw : w.toBV64? with
-      | none => simp [hw] at h'
-      | some x =>
-        simp only [hw] at h' ⊢
-        by_cases hsc : (x &&& 1#64) ≠ 0#64
-        · rw [ite_eq_left hsc] at h' ⊢; exact hK _ _ h'
-        · rw [ite_eq_right hsc] at h' ⊢
-          rcases h' with ⟨o, hm, ha, hwf, hk⟩; exact ⟨o, hm, ha, hwf, hK _ _ hk⟩
-    cases as with
-    | nil => simp at h
-    | cons a tail => cases tail with
-      | nil =>
-        cases hbv : a.toBV64? with
-        | none => simp [hbv] at h
-        | some _ => exact hstep a (by simpa [hbv] using h)
-      | cons b tail2 => cases tail2 with
-        | nil =>
-          cases hbv : b.toBV64? with
-          | none => simp [hbv] at h
-          | some _ => exact hstep b (by simpa [hbv] using h)
-        | cons _ _ => simp at h
-  · intro h
-    cases as with
-    | nil => simp at h
-    | cons w tail => cases tail with
-      | cons _ _ => simp at h
-      | nil =>
-        change (if w.toBV64?.isSome then X₁ panicOobCode σ else False) at h
-        change (if w.toBV64?.isSome then X₂ panicOobCode σ else False)
-        by_cases hbv : w.toBV64?.isSome = true
-        · rw [ite_eq_left hbv] at h ⊢; exact hX _ _ h
-        · rw [ite_eq_right hbv] at h; exact False.elim h
-  · split
-    · split
-      · intro h
-        cases as with
-        | nil => simp at h
-        | cons wa tl => cases tl with
-          | cons _ _ => simp at h
-          | nil =>
-            refine HUintPrimWp_mono (fun nw σ1 hnat => ?_) h
-            cases hn : nw.toBV64? with
-            | none => simp [hn] at hnat
-            | some _ => simp only [hn] at hnat ⊢; exact HNatReprFastWp_mono hK hX hnat
-      · intro h
-        exact HUintPrimWp_mono hK h
-    · exact False.elim
-  · intro h; simp at h
+  hprim_mono
 
 /-- Fast-path helper for `Nat.add` on small tagged scalars (no overflow). -/
 theorem HNatPrimWp_add_fast {rt : BitVec 64} {a b : BitVec 64} {K : HPost} {X : HXPost}
@@ -1775,5 +345,7 @@ theorem HNatPrimWp_add_fast {rt : BitVec 64} {a b : BitVec 64} {K : HPost} {X : 
   have hfast : natBinFast? "add" a b = some (Word.i64 ((a - 1#64) + b)) := by
     simp [natBinFast?, hne, hnoovf]
   simpa [HNatPrimWp, natBinSlowInfo?, Word.i64, Word.toBV64?, hfast] using hK
+
+end
 
 end LeanQbe.T.LeanLCNF.Sem

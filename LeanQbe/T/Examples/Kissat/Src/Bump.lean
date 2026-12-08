@@ -153,7 +153,7 @@ void kissat_sort_bump_queue(FullHdr *h, u64 n) {
   u32 *ana = (u32 *)h->work_stk1;
   u64 *rk = (u64 *)h->repr;
   u64 *tmp = (u64 *)h->wsort;
-  if (n < 64ULL) {
+  if (n < 24ULL) {
     u64 i = 0ULL;
     while (i < n) {
       u32 a = ana[i];
@@ -178,12 +178,14 @@ void kissat_sort_bump_queue(FullHdr *h, u64 n) {
     return;
   }
   if (h->scratch_cap >= 512ULL) {
-    u64 hi_bits = 0ULL;
+    u32 a0 = ana[0];
+    u32 q0 = ((u64)a0 < cv) ? qs[a0] : 0u;
+    u64 diff_bits = 0ULL;
     u64 i = 0ULL;
     while (i < n) {
       u32 a = ana[i];
       u32 q = ((u64)a < cv) ? qs[a] : 0u;
-      hi_bits = hi_bits | (u64)q;
+      diff_bits = diff_bits | (u64)(q ^ q0);
       rk[i] = ((u64)q << 32) | (u64)a;
       i = i + 1ULL;
     }
@@ -191,37 +193,39 @@ void kissat_sort_bump_queue(FullHdr *h, u64 n) {
     u64 *s_arr = rk;
     u64 *d_arr = tmp;
     u64 shift = 32ULL;
-    while (shift < 64ULL && (hi_bits >> (shift - 32ULL)) != 0ULL) {
-      u64 b = 0ULL;
-      while (b < 256ULL) { cnt[b] = 0u; b = b + 1ULL; }
-      i = 0ULL;
-      while (i < n) {
-        u64 bv = (s_arr[i] >> shift) & 255ULL;
-        cnt[bv] = cnt[bv] + 1u;
-        i = i + 1ULL;
-      }
-      u64 bv0 = (s_arr[0] >> shift) & 255ULL;
-      if ((u64)cnt[bv0] != n) {
-        u32 pos = 0u;
-        b = 0ULL;
-        while (b < 256ULL) {
-          u32 c = cnt[b];
-          cnt[b] = pos;
-          pos = pos + c;
-          b = b + 1ULL;
-        }
+    while (shift < 64ULL && (diff_bits >> (shift - 32ULL)) != 0ULL) {
+      if (((diff_bits >> (shift - 32ULL)) & 255ULL) != 0ULL) {
+        u64 b = 0ULL;
+        while (b < 256ULL) { cnt[b] = 0u; b = b + 1ULL; }
         i = 0ULL;
         while (i < n) {
-          u64 x = s_arr[i];
-          u64 bv = (x >> shift) & 255ULL;
-          u32 p = cnt[bv];
-          cnt[bv] = p + 1u;
-          d_arr[(u64)p] = x;
+          u64 bv = (s_arr[i] >> shift) & 255ULL;
+          cnt[bv] = cnt[bv] + 1u;
           i = i + 1ULL;
         }
-        u64 *sw = s_arr;
-        s_arr = d_arr;
-        d_arr = sw;
+        u64 bv0 = (s_arr[0] >> shift) & 255ULL;
+        if ((u64)cnt[bv0] != n) {
+          u32 pos = 0u;
+          b = 0ULL;
+          while (b < 256ULL) {
+            u32 c = cnt[b];
+            cnt[b] = pos;
+            pos = pos + c;
+            b = b + 1ULL;
+          }
+          i = 0ULL;
+          while (i < n) {
+            u64 x = s_arr[i];
+            u64 bv = (x >> shift) & 255ULL;
+            u32 p = cnt[bv];
+            cnt[bv] = p + 1u;
+            d_arr[(u64)p] = x;
+            i = i + 1ULL;
+          }
+          u64 *sw = s_arr;
+          s_arr = d_arr;
+          d_arr = sw;
+        }
       }
       shift = shift + 8ULL;
     }

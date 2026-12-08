@@ -75,6 +75,9 @@ inductive BitsIdiomRel (G' : Ctx V₁ V₂) : {n : Nat} → BitsIdiom V₁ n →
   | ofBoolVal {n : Nat} (hpos : 0 < n) {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} {ck : FKey .bool}
       (hc : ArgRel G' .bool c₁ c₂) :
       BitsIdiomRel G' (.ofBoolVal hpos c₁ ck) (.ofBoolVal hpos c₂ ck)
+  | selectConst {n : Nat} {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} {ck : FKey .bool}
+      {k1 k2 : BitVec n} (hc : ArgRel G' .bool c₁ c₂) :
+      BitsIdiomRel G' (.selectConst c₁ ck k1 k2) (.selectConst c₂ ck k1 k2)
   | addOfBool {n : Nat} (hpos : 0 < n) {a₁ : Arg V₁ (.bits n)} {a₂ : Arg V₂ (.bits n)}
       {ak : FKey (.bits n)} {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} {ck : FKey .bool}
       (ha : ArgRel G' (.bits n) a₁ a₂) (hc : ArgRel G' .bool c₁ c₂) :
@@ -151,6 +154,7 @@ theorem BitsIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, 
   | .subbDiff ha hb hc => .subbDiff (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
   | .addcChain hc => .addcChain (hc.weaken hsub)
   | .ofBoolVal hpos hc => .ofBoolVal hpos (hc.weaken hsub)
+  | .selectConst hc => .selectConst (hc.weaken hsub)
   | .addOfBool hpos ha hc => .addOfBool hpos (ha.weaken hsub) (hc.weaken hsub)
   | .subOfBool hpos ha hc => .subOfBool hpos (ha.weaken hsub) (hc.weaken hsub)
   | .trunc64 hs => .trunc64 (hs.weaken hsub)
@@ -414,10 +418,11 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
       ({ code := code, args := args₂ } : Op (FVal V₂) rs).simpAct := by
   intro sig rs code args₁ args₂ hargs
   delta Op.simpAct; dsimp only
-  cases code.isEffectful
-  case true => rfl
-  case false =>
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hite_f : ∀ {α : Type} (x y : α), (if false = true then x else y) = y := fun _ _ => rfl
+  cases code.isEffectful with
+  | true => rfl
+  | false =>
+  rw [hite_f, hite_f]
   rw [TRel.imm?_eq (TRel.fout hG hargs)]
   cases (tupImms? (tupMapArg (fun _ => Arg.fout) args₂)).bind code.eval? with
   | some _ => rfl
@@ -428,26 +433,49 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
     | neg t => cases t <;> rfl
     | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
     | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | umulw _ | smulw _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG
       simp only [ha'.isZero_eq, hb'.isZero_eq, ha'.isOnes_eq, hb'.isOnes_eq,
         ha'.isOne_eq, hb'.isOne_eq, hb'.imm?_eq, ha.fkey_eq hG, hb.fkey_eq hG]
     | cmp o t _ h =>
       subst h; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩
       cases t with
       | bits n =>
         dsimp only; have hnc := narrowCmp_rel hG o ha hb
         generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢
         generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
         cases hnc with | mk _ hr => simp only [hr.imm?_eq]
-      | _ => simp only [ha.fkey_eq hG, hb.fkey_eq hG]
+      | float f => rfl
+      | bool =>
+        change (if (!Ty.bool.hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
+              (splatMaskVal .bool o.isRefl)), ())
+          else none) =
+          (if (!Ty.bool.hasFloat && a₂.fkey == b₂.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
+              (splatMaskVal .bool o.isRefl)), ())
+          else none)
+        simp only [ha.fkey_eq hG, hb.fkey_eq hG]
+      | pair u v =>
+        change (if (!(Ty.pair u v).hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : (Ty.pair u v).mask = (Ty.pair u v).mask))
+              (splatMaskVal (.pair u v) o.isRefl)), ())
+          else none) =
+          (if (!(Ty.pair u v).hasFloat && a₂.fkey == b₂.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : (Ty.pair u v).mask = (Ty.pair u v).mask))
+              (splatMaskVal (.pair u v) o.isRefl)), ())
+          else none)
+        simp only [ha.fkey_eq hG, hb.fkey_eq hG]
     | select t =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG; have hc' := hc.fout hG
       cases t <;> simp only [ha'.imm?_eq, hb'.imm?_eq, hc'.imm?_eq, hb.fkey_eq hG, hc.fkey_eq hG]
     | blend _ _ _ | addc _ | subb _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG; have hc' := hc.fout hG
       simp only [ha'.isZero_eq, hb'.isZero_eq, ha'.imm?_eq, hc'.imm?_eq,
         ha.fkey_eq hG, hb.fkey_eq hG, hc.fkey_eq hG]
@@ -611,6 +639,118 @@ private theorem simpProvCarryCmp_rel (hG : FRelG G' G) (o : CmpOp) (n : Nat)
       | _ => exact .none
   | _ => exact .none
 
+private inductive AsSelectConstRel (G' : Ctx V₁ V₂) {n : Nat} :
+    Option (Arg V₁ .bool × FKey .bool × BitVec n × BitVec n) →
+    Option (Arg V₂ .bool × FKey .bool × BitVec n × BitVec n) → Prop
+  | none : AsSelectConstRel G' Option.none Option.none
+  | some {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} {ck : FKey .bool} {k1 k2 : BitVec n}
+      (hc : ArgRel G' .bool c₁ c₂) :
+      AsSelectConstRel G' (Option.some (c₁, ck, k1, k2)) (Option.some (c₂, ck, k1, k2))
+
+private theorem asSelectConst_rel {n : Nat} {i₁ : BitsIdiom V₁ n} {i₂ : BitsIdiom V₂ n}
+    (hi : BitsIdiomRel G' i₁ i₂) :
+    AsSelectConstRel G' (asSelectConst? i₁) (asSelectConst? i₂) := by
+  cases hi with
+  | selectConst hc => exact .some hc
+  | ofBoolVal _ hc => exact .some hc
+  | _ => exact .none
+
+private theorem simpProvSelectCmpOne_rel (hG : FRelG G' G) (o : CmpOp) {n : Nat}
+    {a₁ : Arg (FVal V₁) (.bits n)} {a₂ : Arg (FVal V₂) (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (k3 : BitVec n) :
+    OptFValRel G' (simpProvSelectCmpOne? o a₁ k3) (simpProvSelectCmpOne? o a₂ k3) := by
+  dsimp only [simpProvSelectCmpOne?]
+  have hs := asSelectConst_rel (ha.fidiom_rel hG)
+  generalize asSelectConst? a₁.fidiom = s₁ at hs ⊢
+  generalize asSelectConst? a₂.fidiom = s₂ at hs ⊢
+  cases hs with
+  | none => exact .none
+  | some hc =>
+    dsimp only; split
+    · exact .some ⟨.imm _, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
+    · split
+      · exact .some ⟨hc, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
+      · exact .none
+
+private theorem simpProvSelectCmp_rel (hG : FRelG G' G) (o : CmpOp) (n : Nat)
+    {a₁ b₁ : Arg (FVal V₁) (.bits n)} {a₂ b₂ : Arg (FVal V₂) (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
+    OptFValRel G' (simpProvSelectCmp? o n a₁ b₁) (simpProvSelectCmp? o n a₂ b₂) := by
+  dsimp only [simpProvSelectCmp?]
+  have haim := (ha.fout hG).imm?_eq; have hbim := (hb.fout hG).imm?_eq
+  rw [hbim]
+  cases b₂.fout.imm? with
+  | some k3 => exact simpProvSelectCmpOne_rel hG o ha k3
+  | none =>
+    rw [haim]
+    cases a₂.fout.imm? with
+    | some k3 => exact simpProvSelectCmpOne_rel hG o.swap hb k3
+    | none => exact .none
+
+private inductive SelectConstNegRel (G' : Ctx V₁ V₂) :
+    Option (Arg V₁ .bool × FKey .bool) → Option (Arg V₂ .bool × FKey .bool) → Prop
+  | none : SelectConstNegRel G' Option.none Option.none
+  | some {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} {ck : FKey .bool}
+      (hc : ArgRel G' .bool c₁ c₂) :
+      SelectConstNegRel G' (Option.some (c₁, ck)) (Option.some (c₂, ck))
+
+private theorem selectConstNegOne_rel (hG : FRelG G' G) (o : CmpOp) {n : Nat}
+    {a₁ : Arg (FVal V₁) (.bits n)} {a₂ : Arg (FVal V₂) (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (k3 : BitVec n) :
+    SelectConstNegRel G' (selectConstNegOne? o a₁ k3) (selectConstNegOne? o a₂ k3) := by
+  dsimp only [selectConstNegOne?]
+  have hs := asSelectConst_rel (ha.fidiom_rel hG)
+  generalize asSelectConst? a₁.fidiom = s₁ at hs ⊢
+  generalize asSelectConst? a₂.fidiom = s₂ at hs ⊢
+  cases hs with
+  | none => exact .none
+  | some hc =>
+    dsimp only; split
+    · exact .some hc
+    · exact .none
+
+private theorem selectConstNeg_rel (hG : FRelG G' G) (o : CmpOp) (n : Nat)
+    {a₁ b₁ : Arg (FVal V₁) (.bits n)} {a₂ b₂ : Arg (FVal V₂) (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
+    SelectConstNegRel G' (selectConstNeg? o n a₁ b₁) (selectConstNeg? o n a₂ b₂) := by
+  dsimp only [selectConstNeg?]
+  have haim := (ha.fout hG).imm?_eq; have hbim := (hb.fout hG).imm?_eq
+  rw [hbim]
+  cases b₂.fout.imm? with
+  | some k3 => exact selectConstNegOne_rel hG o ha k3
+  | none =>
+    rw [haim]
+    cases a₂.fout.imm? with
+    | some k3 => exact selectConstNegOne_rel hG o.swap hb k3
+    | none => exact .none
+
+private theorem selectBitsIdiom_rel (hG : FRelG G' G) (n : Nat)
+    {c₁ : Arg (FVal V₁) .bool} {c₂ : Arg (FVal V₂) .bool}
+    {a₁ b₁ : Arg (FVal V₁) (.bits n)} {a₂ b₂ : Arg (FVal V₂) (.bits n)}
+    (hc : ArgRel G .bool c₁ c₂) (ha : ArgRel G (.bits n) a₁ a₂)
+    (hb : ArgRel G (.bits n) b₁ b₂) :
+    BitsIdiomRel G' (selectBitsIdiom n c₁ a₁ b₁) (selectBitsIdiom n c₂ a₂ b₂) := by
+  dsimp only [selectBitsIdiom]
+  rw [(ha.fout hG).imm?_eq, (hb.fout hG).imm?_eq, hc.fkey_eq hG]
+  have hsc : BitsIdiomRel G'
+      (match a₂.fout.imm?, b₂.fout.imm? with
+        | some k1, some k2 => .selectConst c₁.fout c₂.fkey k1 k2
+        | _, _ => .none)
+      (match a₂.fout.imm?, b₂.fout.imm? with
+        | some k1, some k2 => .selectConst c₂.fout c₂.fkey k1 k2
+        | _, _ => .none) := by
+    cases a₂.fout.imm? <;> cases b₂.fout.imm?
+    · exact .none
+    · exact .none
+    · exact .none
+    · exact .selectConst (hc.fout hG)
+  by_cases hpos : 0 < n
+  · simp only [hpos, ↓reduceDIte]
+    split
+    · exact .ofBoolVal hpos (hc.fout hG)
+    · exact hsc
+  · simp only [hpos, ↓reduceDIte]; exact hsc
+
 private theorem simpProvBoolOr_rel (hG : FRelG G' G)
     {a₁ b₁ : Arg (FVal V₁) .bool} {a₂ b₂ : Arg (FVal V₂) .bool}
     (ha : ArgRel G .bool a₁ a₂) (hb : ArgRel G .bool b₁ b₂) :
@@ -717,8 +857,14 @@ theorem OpRel.simpProv?_rel (hG : FRelG G' G) :
       generalize simpProvCarryCmp? o n a₁ b₁ = c₁ at hc ⊢
       generalize simpProvCarryCmp? o n a₂ b₂ = c₂ at hc ⊢
       cases hc with
-      | none => trivial
       | some h => exact hG.cons h
+      | none =>
+        have hs := simpProvSelectCmp_rel hG o n ha hb
+        generalize simpProvSelectCmp? o n a₁ b₁ = s₁ at hs ⊢
+        generalize simpProvSelectCmp? o n a₂ b₂ = s₂ at hs ⊢
+        cases hs with
+        | none => trivial
+        | some h => exact hG.cons h
     | _ => trivial
   | or t =>
     cases t with
@@ -763,12 +909,19 @@ theorem OpRel.foldRewrite_rel (hG : FRelG G' G) {sig rs : List Ty} {code : OpCod
     rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
     cases t with
     | bits n =>
-      have hnc := narrowCmp_rel hG o ha hb; dsimp only [Op.foldRewrite]
-      generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢
-      generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
-      cases hnc with | mk hl hr => cases hr with
-        | var hm => exact .mk _ (.cons hl (.cons (.var hm) .nil))
-        | imm _ => exact .mk _ (.cons hl (.cons (.imm _) .nil))
+      dsimp only [Op.foldRewrite]
+      have hneg := selectConstNeg_rel hG o n ha hb
+      generalize selectConstNeg? o n a₁ b₁ = neg₁ at hneg ⊢
+      generalize selectConstNeg? o n a₂ b₂ = neg₂ at hneg ⊢
+      cases hneg with
+      | some hc => exact .mk _ (.cons hc .nil)
+      | none =>
+        have hnc := narrowCmp_rel hG o ha hb
+        generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢
+        generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
+        cases hnc with | mk hl hr => cases hr with
+          | var hm => exact .mk _ (.cons hl (.cons (.var hm) .nil))
+          | imm _ => exact .mk _ (.cons hl (.cons (.imm _) .nil))
     | _ =>
       have ha' := ha.fout hG; have hb' := hb.fout hG
       dsimp only [Op.foldRewrite]; rw [ha'.imm?_eq, hb'.imm?_eq]; split
@@ -1310,14 +1463,8 @@ theorem FRelG.foldWrap (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig t
       rcases args₁ with ⟨c₁, a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨hc, _ | ⟨ha, _ | ⟨hb, _⟩⟩⟩
       rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-      have ha' := ha.fout hG; have hb' := hb.fout hG
       dsimp only [Op.foldWrap]
-      by_cases hpos : 0 < n
-      · simp only [hpos, ↓reduceDIte]; rw [ha'.imm?_eq, hb'.imm?_eq]; split
-        · rw [hc.fkey_eq hG]; exact hG.cons_idiom (t := .bits n) (.ofBoolVal hpos (hc.fout hG))
-        · exact hG.freshFVals (ts := [.bits n]) (r₁, ()) (r₂, ()) b
-      · simp only [hpos, ↓reduceDIte]
-        exact hG.freshFVals (ts := [.bits n]) (r₁, ()) (r₂, ()) b
+      exact hG.cons_idiom (t := .bits n) (selectBitsIdiom_rel hG n hc ha hb)
     | _ => dsimp only [Op.foldWrap]; exact hG.freshFVals xs₁ xs₂ b
   | ofBool n =>
     rcases args₁ with ⟨c₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, ⟨⟩⟩; rcases hargs with _ | ⟨hc, _⟩
@@ -1390,7 +1537,12 @@ theorem FRelG.foldWrap (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig t
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
       dsimp only [Op.foldWrap]
-      exact hG.cons_idiom (t := .bool) (cmpBitsBoolIdiom_rel hG o n ha hb)
+      have hneg := selectConstNeg_rel hG o n ha hb
+      generalize selectConstNeg? o n a₁ b₁ = neg₁ at hneg ⊢
+      generalize selectConstNeg? o n a₂ b₂ = neg₂ at hneg ⊢
+      cases hneg with
+      | some hc => exact hG.cons_inv .not_ hc
+      | none => exact hG.cons_idiom (t := .bool) (cmpBitsBoolIdiom_rel hG o n ha hb)
     | _ => dsimp only [Op.foldWrap]; exact hG.freshFVals xs₁ xs₂ b
   | _ => all_goals (dsimp only [Op.foldWrap]; exact hG.freshFVals xs₁ xs₂ b)
 

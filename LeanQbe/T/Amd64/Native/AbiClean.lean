@@ -1,6 +1,7 @@
 module
 
 public import Kraken.X64.Syntax
+public import LeanQbe.T.Native.AbiCleanCommon
 meta import LeanQbe.T.Native.Std3Guard
 
 set_option autoImplicit false
@@ -41,9 +42,8 @@ such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/
   | .byteArray _ | .word _ _ => false
 
 /-- Decidable, kernel-evaluable ABI cleanliness predicate for x86-64 Kraken programs. -/
-@[expose] public def abiClean : List X64Dir → Bool
-  | [] => true
-  | d :: ds => dirClean d && abiClean ds
+@[expose] public def abiClean : List X64Dir → Bool :=
+  LeanQbe.T.Native.abiCleanList dirClean
 
 public theorem abiClean_nil : abiClean [] = true := rfl
 #assert_std3 abiClean_nil
@@ -53,43 +53,25 @@ public theorem abiClean_cons (d : X64Dir) (ds : List X64Dir) :
 #assert_std3 abiClean_cons
 
 public theorem abiClean_append (xs ys : List X64Dir) :
-    abiClean (xs ++ ys) = (abiClean xs && abiClean ys) := by
-  induction xs with
-  | nil => simp [abiClean]
-  | cons d ds ih => simp [abiClean, ih, Bool.and_assoc]
+    abiClean (xs ++ ys) = (abiClean xs && abiClean ys) :=
+  LeanQbe.T.Native.abiCleanList_append dirClean xs ys
 #assert_std3 abiClean_append
 
 /-- `abiClean` distributes over `List.flatten` for `O(K)` chunked composition. -/
-public theorem abiClean_flatten :
-    ∀ {chunks : List (List X64Dir)},
-      (∀ ds ∈ chunks, abiClean ds = true) →
-      abiClean chunks.flatten = true
-  | [], _ => rfl
-  | ds :: rest, h => by
-    simp only [List.flatten_cons, abiClean_append, Bool.and_eq_true]
-    exact ⟨h ds List.mem_cons_self,
-      abiClean_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
+public theorem abiClean_flatten {chunks : List (List X64Dir)}
+    (h : ∀ ds ∈ chunks, abiClean ds = true) :
+    abiClean chunks.flatten = true :=
+  LeanQbe.T.Native.abiCleanList_flatten dirClean h
 #assert_std3 abiClean_flatten
 
 public theorem abiClean_iff_forall (prog : List X64Dir) :
-    abiClean prog = true ↔ ∀ d ∈ prog, dirClean d = true := by
-  induction prog with
-  | nil => simp [abiClean]
-  | cons d ds ih =>
-    constructor
-    · intro h x hx
-      simp only [abiClean, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact h.1
-      · exact ih.1 h.2 x hx
-    · intro h
-      simp only [abiClean, Bool.and_eq_true]
-      exact ⟨h d (by simp), ih.2 fun x hx => h x (by simp [hx])⟩
+    abiClean prog = true ↔ ∀ d ∈ prog, dirClean d = true :=
+  LeanQbe.T.Native.abiCleanList_iff_forall dirClean prog
 #assert_std3 abiClean_iff_forall
 
 public theorem dirClean_of_mem {prog : List X64Dir} {d : X64Dir}
     (h : abiClean prog = true) (hmem : d ∈ prog) : dirClean d = true :=
-  (abiClean_iff_forall prog).1 h d hmem
+  LeanQbe.T.Native.dirClean_of_abiCleanList h hmem
 #assert_std3 dirClean_of_mem
 
 public theorem opClean_of_mem {prog : List X64Dir} {asz w : Width} {op : Operation w}

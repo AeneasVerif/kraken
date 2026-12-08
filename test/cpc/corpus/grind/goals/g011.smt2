@@ -1,0 +1,7 @@
+(set-logic ALL)
+(declare-const x Int)
+(assert (exists ((k1 Int)) (= x (* 10 k1))))
+(assert (not (exists ((k2 Int)) (= x (* 5 k2)))))
+(assert (not false))
+(check-sat)
+(get-proof)

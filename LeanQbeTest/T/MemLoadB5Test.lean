@@ -4,6 +4,8 @@ import LeanQbe.T.MemLoadLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Tests for Indexed `(base, idx, scale, off)` `MemLoad` & Acyclic `.group` CSE
@@ -378,16 +380,16 @@ theorem cyclicGroup_spec (Γ : Env) (base idx v0 v1 o0 : BitVec 64)
 
 /-! ## 6. Axiom audit -/
 
-#print axioms LeanQbe.T.memLoad_wp
-#print axioms LeanQbe.T.memLoad_wf
-#print axioms LeanQbe.T.Func.memLoad_wf
-#print axioms LeanQbe.T.Func.memLoad_spec
-#print axioms LeanQbe.T.MemLoadB5Test.idxScale_out
-#print axioms LeanQbe.T.MemLoadB5Test.idxScale_spec
-#print axioms LeanQbe.T.MemLoadB5Test.zextSext_out
-#print axioms LeanQbe.T.MemLoadB5Test.idxAlias_out
-#print axioms LeanQbe.T.MemLoadB5Test.siftJoin_out
-#print axioms LeanQbe.T.MemLoadB5Test.siftJoin_spec
-#print axioms LeanQbe.T.MemLoadB5Test.cyclicGroup_spec
+#assert_std3 LeanQbe.T.memLoad_wp
+#assert_std3 LeanQbe.T.memLoad_wf
+#assert_std3 LeanQbe.T.Func.memLoad_wf
+#assert_std3 LeanQbe.T.Func.memLoad_spec
+#assert_std3 LeanQbe.T.MemLoadB5Test.idxScale_out
+#assert_std3 LeanQbe.T.MemLoadB5Test.idxScale_spec
+#assert_std3 LeanQbe.T.MemLoadB5Test.zextSext_out
+#assert_std3 LeanQbe.T.MemLoadB5Test.idxAlias_out
+#assert_std3 LeanQbe.T.MemLoadB5Test.siftJoin_out
+#assert_std3 LeanQbe.T.MemLoadB5Test.siftJoin_spec
+#assert_std3 LeanQbe.T.MemLoadB5Test.cyclicGroup_spec
 
 end LeanQbe.T.MemLoadB5Test

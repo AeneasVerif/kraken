@@ -49,8 +49,7 @@ public theorem lcnf_int_op_wp (Γ : Env)
     rfl
   dsimp only [Func.wp, lcnf_int_op, lcnf_int_op_body]
   fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [1, 2, 3, 9, 13, 16])
-  · next m' hm' =>
-    rcases hm' with ⟨hm', hop⟩
+  · rename_i m' hmEq hop
     subst m'
     simp only [hop, ↓reduceIte] at hOp
     refine wp_call_of_spec (Arg.var rt, Arg.var op, Arg.var a, ()) _ (hConv _ _ _ _ ?_)
@@ -88,8 +87,7 @@ public theorem lcnf_int_op_wp (Γ : Env)
             simp [hne1, hne2, hne3, hne9, hne13, hne16]
           simp only [hnotConv, ↓reduceIte] at hOp
           fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [4, 5, 10, 11, 12])
-          · next m' hm' =>
-            rcases hm' with ⟨hm', hop⟩
+          · rename_i m' hmEq hop
             subst m'
             simp only [hop, ↓reduceIte] at hOp
             refine wp_call_of_spec (as := [i64, i64, i64, i64])
@@ -109,13 +107,11 @@ public theorem lcnf_int_op_wp (Γ : Env)
                   have hne4 : op.toNat ≠ 4 := by bv_omega
                   have hne5 : op.toNat ≠ 5 := by bv_omega
                   fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∉ [4, 5, 10, 11, 12])
-                  · next m1 hm1 =>
-                    rcases hm1 with ⟨hm1, hnotAdd⟩
+                  · rename_i m1 hmEq hnotAdd
                     subst m1
                     simp only [hnotAdd, ↓reduceIte] at hOp
                     fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [6, 7, 8, 14, 15])
-                    · next m2 hm2 =>
-                      rcases hm2 with ⟨hm2, hop⟩
+                    · rename_i m2 hmEq hop
                       subst m2
                       simp only [hop, ↓reduceIte] at hOp
                       refine wp_call_of_spec (as := [i64, i64, i64, i64])

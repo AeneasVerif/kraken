@@ -195,7 +195,7 @@ public theorem divmodLt_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodLtExpr a na b nb q r) m := by
+    wp Γ Q X (divmodLtExpr a na nb q r) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   have haLtPow : aVal < 2 ^ (64 * na.toNat) := by
@@ -286,7 +286,7 @@ public theorem divmodEqS0_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodEqS0Expr a na b nb q r) m := by
+    wp Γ Q X (divmodEqS0Expr a b nb q r) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   have hnaNbNat : na.toNat = nb.toNat := congrArg BitVec.toNat hnaEqNb
@@ -770,7 +770,7 @@ public theorem divmodNb1S0_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodNb1S0Expr a na b nb q r d1 inv Js) m := by
+    wp Γ Q X (divmodNb1S0Expr a na q r d1 inv Js) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   unfold divmodNb1S0Expr
@@ -961,7 +961,7 @@ public theorem divmodNb1SPos_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodNb1SPosExpr a na b nb q r s d1 inv Js) m := by
+    wp Γ Q X (divmodNb1SPosExpr a na q r s d1 inv Js) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   have hna1ToNat : (na - 1#64).toNat = na.toNat - 1 :=

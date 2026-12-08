@@ -6,12 +6,16 @@ import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+import LeanQbeTest.T.Common.CertHarness
+import LeanQbeTest.T.RegaTestKit
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.CertHarness
+meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # Spill-Placement Heuristics on x64 (`Spill.Cfg`)
@@ -45,35 +49,27 @@ section
 
 namespace LeanQbeTest.T.SpillB5Test
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.Common.CertHarness
 
 /-! ## Helpers -/
 
-/-- `Spill.hints` of `f` as written (no mid-end) under `cfg`. -/
-meta def hintsOf (cfg : Spill.Cfg) (f : Fn) : x64Target.toIsa.Hints :=
-  Spill.hints x64Target.toIsa f (cfg := cfg)
-
-/-- Directives of `f` lowered with its `cfg` hints (`none` if `Rega.lowerFn` rejects them). -/
-meta def lower? (cfg : Spill.Cfg) (f : Fn) : Option (List x64Target.toIsa.Directive) :=
-  match Rega.lowerFn x64Target.toIsa (hintsOf cfg f) f.ext f with
-  | .ok c => some c
-  | .error _ => none
-
+meta abbrev hintsOf := hintsOfCfgIsa x64Isa
+meta abbrev lower? := lowerCfgIsa? x64Isa
 meta def lowers (cfg : Spill.Cfg) (f : Fn) : Bool := (lower? cfg f).isSome
 
 /-- Directive count of `f` under `cfg` (`0` if lowering fails). -/
 meta def dirs (cfg : Spill.Cfg) (f : Fn) : Nat := ((lower? cfg f).map List.length).getD 0
 
-meta def isSt : x64Target.toIsa.Move → Bool
+meta def isSt : x64Isa.Move → Bool
   | .st .. => true
   | _ => false
 
-meta def isSlotMove : x64Target.toIsa.Move → Bool
+meta def isSlotMove : x64Isa.Move → Bool
   | .st .. | .ld .. => true
   | _ => false
 
 /-- Number of `PreStep` moves satisfying `p` at the instruction pointers `ips`. -/
-meta def movesAt (h : x64Target.toIsa.Hints) (p : x64Target.toIsa.Move → Bool)
+meta def movesAt (h : x64Isa.Hints) (p : x64Isa.Move → Bool)
     (ips : List Nat) : Nat :=
   ips.foldl (fun n ip => match h.pre.find? ip with
     | some ps => n + (ps.moves.filter p).length
@@ -95,27 +91,12 @@ meta def pathIps : List Bool → Live.Tree → List Nat
   | bs, .group _ _ k => pathIps bs k
 
 /-- Number of slot-direct (`.slot`) block parameter locations in the entries of `h`. -/
-meta def slotPlocs (h : x64Target.toIsa.Hints) (nl : Nat) : Nat :=
+meta def slotPlocs (h : x64Isa.Hints) (nl : Nat) : Nat :=
   (List.range nl).foldl (fun n l => match h.entry.find? l with
     | some en => n + (en.ploc.filter fun | .slot .. => true | _ => false).length
     | none => n) 0
 
-/-- `a + 1, …, a + n` (innermost first), handed to `body`. -/
-meta def adds {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
-    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
-  | 0, body => body []
-  | n + 1, body =>
-    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (n + 1)))) fun (x, ()) =>
-      adds a n fun xs => body (x :: xs)
-
-/-- Fold every `x ∈ xs` into `acc` (three reads of `x` each), then continue with `k`. -/
-meta def mix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
-  | [], acc, k => k acc
-  | x :: xs, acc, k =>
-    .let_ (op2 (.xor i64) (.var acc) (.var x)) fun (y, ()) =>
-    .let_ (op2 (.add i64) (.var y) (.var x)) fun (z, ()) =>
-    .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix xs w k
+open LeanQbeTest.T.RegaTestKit (adds mix heavyMix)
 
 meta def noSink : Spill.Cfg := { sink := false }
 meta def noJoinGuard : Spill.Cfg := { joinGuard := false }
@@ -302,7 +283,7 @@ meta def callIpsBlocks : Live.TreeBlocks → List Nat
   | .cons _ _ b bs => callIpsTree b ++ callIpsBlocks bs
 end
 
-meta def isCsSt (m : x64Target.toIsa.Move) : Bool :=
+meta def isCsSt (m : x64Isa.Move) : Bool :=
   match m with
   | .st _ r => x64Frame.calleeSaved.contains r
   | _ => false
@@ -324,8 +305,8 @@ meta structure SpillCmp where
   noArmXCsCallSts : Nat
 
 /-- Loop-weighted spill move cost under `Spill.gather`'s default weights. -/
-meta def wMovesOf (f : Fn) (h : x64Target.toIsa.Hints) (nip : Nat) : Nat :=
-  let I := x64Target.toIsa
+meta def wMovesOf (f : Fn) (h : x64Isa.Hints) (nip : Nat) : Nat :=
+  let I := x64Isa
   let (t0, fnPs, _, _, _, _) := Live.Tree.ofFn f
   let initZ32 := fnPs.foldl (fun z (p, ty) => if !ty.hasFloat then z.insert p true else z) .empty
   let (t1a, _, ad0) := Live.elideAddrTreeDeps I t0 initZ32
@@ -365,9 +346,9 @@ meta def cmpFn (f : Fn) : SpillCmp :=
   let hDef := hintsOf {} f
   let hLeg := hintsOf .legacy f
   let hNoArmX := hintsOf noArmX f
-  let defLow := Rega.lowerFn x64Target.toIsa hDef f.ext f
-  let legLow := Rega.lowerFn x64Target.toIsa hLeg f.ext f
-  let noArmXLow := Rega.lowerFn x64Target.toIsa hNoArmX f.ext f
+  let defLow := Rega.lowerFn x64Isa hDef f.ext f
+  let legLow := Rega.lowerFn x64Isa hLeg f.ext f
+  let noArmXLow := Rega.lowerFn x64Isa hNoArmX f.ext f
   let restOk := [noSink, noJoinGuard, noCacheHint, noRegEntry, noArmEvict].all (lowers · f)
   let ok? {α β} : Except α β → Bool | .ok _ => true | .error _ => false
   { allOk := ok? defLow && ok? legLow && ok? noArmXLow && restOk
@@ -540,8 +521,8 @@ meta def flagJumpSlotFn : Fn :=
             (.jump j (.imm false, ()))))⟩
 
 #guard allCfgs.all (lowers · flagJumpSlotFn)
-#guard (compile x64Target.toIsa x64LegalTarget [flagJumpSlotFn]
-  [Fn.computeHints x64Target.toIsa x64LegalTarget flagJumpSlotFn]).isOk = true
+#guard (compile x64Isa x64LegalTarget [flagJumpSlotFn]
+  [Fn.computeHints x64Isa x64LegalTarget flagJumpSlotFn]).isOk = true
 
 /-! ## 9. Two-hop affinity & loop block-parameter weighting (`S11`/`S15`) -/
 
@@ -670,8 +651,8 @@ meta def loopCallSplitFn : Fn :=
       (fun L => .jump L (.imm 0, .imm 0, ()))⟩
 
 #guard allCfgs.all (lowers · loopCallSplitFn)
-#guard (compile x64Target.toIsa x64LegalTarget [loopCallSplitFn]
-  [Fn.computeHints x64Target.toIsa x64LegalTarget loopCallSplitFn]).isOk = true
+#guard (compile x64Isa x64LegalTarget [loopCallSplitFn]
+  [Fn.computeHints x64Isa x64LegalTarget loopCallSplitFn]).isOk = true
 
 /-- Block with `9` parameters (`3` spilled with swapped slots) plus heavy live-across pressure:
 `fitBlockGprs` caps active entry GPRs so `pickPlocs` never runs out of GPRs. -/
@@ -707,8 +688,8 @@ meta def highPressureBlockFn : Fn :=
             | _ => .ret (.var a, ())))⟩
 
 #guard allCfgs.all (lowers · highPressureBlockFn)
-#guard (compile x64Target.toIsa x64LegalTarget [highPressureBlockFn]
-  [Fn.computeHints x64Target.toIsa x64LegalTarget highPressureBlockFn]).isOk = true
+#guard (compile x64Isa x64LegalTarget [highPressureBlockFn]
+  [Fn.computeHints x64Isa x64LegalTarget highPressureBlockFn]).isOk = true
 
 /-! ## 12. Callee-saved `.call` eviction & `tryLoopBoundarySplit` profitability guards -/
 

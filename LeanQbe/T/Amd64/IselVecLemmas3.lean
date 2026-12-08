@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselVecLemmas2
+import LeanQbe.T.Logic.PeelTactics
 import Kraken.X64.Parser
 
 /-!
@@ -18,6 +19,7 @@ public section
 namespace LeanQbe.T.Amd64
 
 open Std
+open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 section OpSpecs
 
@@ -153,117 +155,90 @@ private theorem x64EmitTernlog_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size =
     exact ternlog_3reg_wp w ht hvd hra (ne_of_not_mem_x64VecScratch hrb).2
       (ne_of_not_mem_x64VecScratch hrc).2 (swHold hha) (swHold hhb) (swHold hhc)
   · -- .vec, .vec, .imm
-    rename_i ra rb cc
-    rcases hhc with rfl
+    rename_i ra rb cc; rcases hhc with rfl
     have hra := hpaV ra (by dsimp only [pargVecs]; exact List.mem_cons_self)
     have hrb := hpbV rb (by dsimp only [pargVecs]; exact List.mem_cons_self)
-    dsimp only [x64EmitTernlogIns] at hc
-    cases hv : x64VmoviWithIns .mm15 w .mm14 ((toBits t cc).setWidth 512) with
-    | none => rw [hv] at hc; cases hc
-    | some pimm =>
-      rw [hv] at hc; simp only [Option.map_some, Option.some.injEq] at hc; subst hc
-      simpa only [Bool.false_eq_true, ↓reduceIte] using
-        ternlog_2vec_imm14_wp w ht (imm := imm) false hv hvd hra hrb (swHold hha) (swHold hhb)
+    dsimp only [x64EmitTernlogIns] at hc; peel1 hc => pimm hv; rcases hc with ⟨rfl⟩
+    simpa only [Bool.false_eq_true, ↓reduceIte] using
+      ternlog_2vec_imm14_wp w ht (imm := imm) false hv hvd hra hrb (swHold hha) (swHold hhb)
   · -- .vec, .imm, .vec
-    rename_i ra cb rc
-    rcases hhb with rfl
+    rename_i ra cb rc; rcases hhb with rfl
     have hra := hpaV ra (by dsimp only [pargVecs]; exact List.mem_cons_self)
     have hrc := hpcV rc (by dsimp only [pargVecs]; exact List.mem_cons_self)
-    dsimp only [x64EmitTernlogIns] at hc
-    cases hv : x64VmoviWithIns .mm15 w .mm14 ((toBits t cb).setWidth 512) with
-    | none => rw [hv] at hc; cases hc
-    | some pimm =>
-      rw [hv] at hc; simp only [Option.map_some, Option.some.injEq] at hc; subst hc
-      simpa only [↓reduceIte] using
-        ternlog_2vec_imm14_wp w ht (imm := imm) true hv hvd hra hrc (swHold hha) (swHold hhc)
+    dsimp only [x64EmitTernlogIns] at hc; peel1 hc => pimm hv; rcases hc with ⟨rfl⟩
+    simpa only [↓reduceIte] using
+      ternlog_2vec_imm14_wp w ht (imm := imm) true hv hvd hra hrc (swHold hha) (swHold hhc)
   · -- .vec, .imm, .imm
-    rename_i ra cb cc
-    rcases hhb with rfl; rcases hhc with rfl
+    rename_i ra cb cc; rcases hhb with rfl; rcases hhc with rfl
     dsimp only [x64EmitTernlogIns] at hc
     refine ternlog_1vec_wp w ht hc hvd (swHold hha) fun i hi hi512 => ?_
     rw [t_ternaryLogic_eq]
     exact ternlog_1vec_bit hi hi512 rfl rfl
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
   · -- .imm, .vec, .vec
-    rename_i ca rb rc
-    rcases hha with rfl
+    rename_i ca rb rc; rcases hha with rfl
     have hrb := hpbV rb (by dsimp only [pargVecs]; exact List.mem_cons_self)
     have hrc := hpcV rc (by dsimp only [pargVecs]; exact List.mem_cons_self)
-    dsimp only [x64EmitTernlogIns] at hc
-    cases hv : x64VmoviIns w vd ((toBits t ca).setWidth 512) with
-    | none => simp [hv] at hc
-    | some p =>
-      rw [hv] at hc; simp only [Option.map_some, Option.some.injEq] at hc; subst hc
-      simp only [emitClean_ite, emitClean_append, emitClean_cons, emitClean_nil]
-      by_cases hbc : rb ≠ vd ∧ rc ≠ vd
-      · simp only [bne, regMm_beq_false hbc.1, regMm_beq_false hbc.2,
-          Bool.not_false, Bool.and_self, ↓reduceIte]
-        refine Program.wp.append (x64Vmovi_step .mm14 w vd vd (by simp)
-          (by simp [x64VecScratch]) h14d _ hv s) ?_
-        rintro s1 ⟨hf1, hz1, hvd1⟩
-        refine Program.wp.mono (x64TernlogD_step_ty w ht vd rb rc _ _ _ imm s1
-          (by rw [hvd1, BitVec.setWidth_setWidth_of_le _ w.bits_le_512])
-          (by rw [hz1 rb hbc.1 (ne_of_not_mem_x64VecScratch hrb).1, swHold hhb])
-          (by rw [hz1 rc hbc.2 (ne_of_not_mem_x64VecScratch hrc).1, swHold hhc])) ?_
-        rintro s' ⟨hf2, hres⟩; exact ⟨hf1.trans hf2, hres⟩
-      · have hnot : (rb != vd && rc != vd) = false := by
-          by_cases h1 : rb = vd
-          · simp [bne, regMm_beq_true h1]
-          · by_cases h2 : rc = vd
-            · simp [bne, regMm_beq_true h2]
-            · exact absurd ⟨h1, h2⟩ hbc
-        simp only [hnot, Bool.false_eq_true, ↓reduceIte, List.append_assoc]
-        refine Program.wp.append (x64Vmov_step w .mm15 vd vd (by simp [x64VecScratch]) s) ?_
-        rintro s1 ⟨hf1, hz1, h15⟩
-        refine Program.wp.append (x64Vmovi_step .mm14 w vd vd (by simp)
-          (by simp [x64VecScratch]) h14d _ hv s1) ?_
-        rintro s2 ⟨hf2, hz2, hvd2⟩
-        have hsrc : ∀ (r : RegMm) (v : Val t), r ∉ x64VecScratch →
-            x64Mach.PArgHolds s t (.vec r) v →
-            (s2.zmms.get512 (if r == vd then .mm15 else r)).setWidth w.bits =
-              (toBits t v).setWidth w.bits := by
-          intro r v hr hh
-          by_cases hrd : r = vd
-          · subst r
-            simp only [regMm_beq_true rfl, ↓reduceIte, hz2 .mm15 h15d h145.symm, h15, swHold hh]
-          · simp only [regMm_beq_false hrd, Bool.false_eq_true, ↓reduceIte,
-              hz2 r hrd (ne_of_not_mem_x64VecScratch hr).1,
-              hz1 r (ne_of_not_mem_x64VecScratch hr).2, swHold hh]
-        refine Program.wp.mono (x64TernlogD_step_ty w ht vd _ _ _ _ _ imm s2
-          (by rw [hvd2, BitVec.setWidth_setWidth_of_le _ w.bits_le_512])
-          (hsrc rb vb hrb hhb) (hsrc rc vc hrc hhc)) ?_
-        rintro s' ⟨hf3, hres⟩; exact ⟨(hf1.trans hf2).trans hf3, hres⟩
+    dsimp only [x64EmitTernlogIns] at hc; peel1 hc => p hv; rcases hc with ⟨rfl⟩
+    simp only [emitClean_ite, emitClean_append, emitClean_cons, emitClean_nil]
+    by_cases hbc : rb ≠ vd ∧ rc ≠ vd
+    · simp only [bne, regMm_beq_false hbc.1, regMm_beq_false hbc.2,
+        Bool.not_false, Bool.and_self, ↓reduceIte]
+      refine Program.wp.append (x64Vmovi_step .mm14 w vd vd (by simp)
+        (by simp [x64VecScratch]) h14d _ hv s) ?_
+      rintro s1 ⟨hf1, hz1, hvd1⟩
+      exact Program.wp.mono (x64TernlogD_step_ty w ht vd rb rc _ _ _ imm s1
+        (by rw [hvd1, BitVec.setWidth_setWidth_of_le _ w.bits_le_512])
+        (by rw [hz1 rb hbc.1 (ne_of_not_mem_x64VecScratch hrb).1, swHold hhb])
+        (by rw [hz1 rc hbc.2 (ne_of_not_mem_x64VecScratch hrc).1, swHold hhc]))
+        fun _ ⟨hf2, hres⟩ => ⟨hf1.trans hf2, hres⟩
+    · have hnot : (rb != vd && rc != vd) = false := by
+        by_cases h1 : rb = vd
+        · simp [bne, regMm_beq_true h1]
+        · by_cases h2 : rc = vd
+          · simp [bne, regMm_beq_true h2]
+          · exact absurd ⟨h1, h2⟩ hbc
+      simp only [hnot, Bool.false_eq_true, ↓reduceIte, List.append_assoc]
+      refine Program.wp.append (x64Vmov_step w .mm15 vd vd (by simp [x64VecScratch]) s) ?_
+      rintro s1 ⟨hf1, hz1, h15⟩
+      refine Program.wp.append (x64Vmovi_step .mm14 w vd vd (by simp)
+        (by simp [x64VecScratch]) h14d _ hv s1) ?_
+      rintro s2 ⟨hf2, hz2, hvd2⟩
+      have hsrc : ∀ (r : RegMm) (v : Val t), r ∉ x64VecScratch →
+          x64Mach.PArgHolds s t (.vec r) v →
+          (s2.zmms.get512 (if r == vd then .mm15 else r)).setWidth w.bits =
+            (toBits t v).setWidth w.bits := fun r v hr hh => by
+        by_cases hrd : r = vd
+        · subst r; simp [regMm_beq_true rfl, hz2 .mm15 h15d h145.symm, h15, swHold hh]
+        · simp [regMm_beq_false hrd, hz2 r hrd (ne_of_not_mem_x64VecScratch hr).1,
+            hz1 r (ne_of_not_mem_x64VecScratch hr).2, swHold hh]
+      exact Program.wp.mono (x64TernlogD_step_ty w ht vd _ _ _ _ _ imm s2
+        (by rw [hvd2, BitVec.setWidth_setWidth_of_le _ w.bits_le_512])
+        (hsrc rb vb hrb hhb) (hsrc rc vc hrc hhc))
+        fun _ ⟨hf3, hres⟩ => ⟨(hf1.trans hf2).trans hf3, hres⟩
   · -- .imm, .vec, .imm
-    rename_i ca rb cc
-    rcases hha with rfl; rcases hhc with rfl
+    rename_i ca rb cc; rcases hha with rfl; rcases hhc with rfl
     dsimp only [x64EmitTernlogIns] at hc
     refine ternlog_1vec_wp w ht hc hvd (swHold hhb) fun i hi hi512 => ?_
     rw [t_ternaryLogic_eq]
     exact ternlog_1vec_bit hi hi512 rfl rfl
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
   · -- .imm, .imm, .vec
-    rename_i ca cb rc
-    rcases hha with rfl; rcases hhb with rfl
+    rename_i ca cb rc; rcases hha with rfl; rcases hhb with rfl
     dsimp only [x64EmitTernlogIns] at hc
     refine ternlog_1vec_wp w ht hc hvd (swHold hhc) fun i hi hi512 => ?_
     rw [t_ternaryLogic_eq]
     exact ternlog_1vec_bit hi hi512 rfl rfl
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
-      (fun hx => by
-        simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth,
-          hi512, decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
+      (fun hx => by simp only [hx, BitVec.getLsbD_allOnes, BitVec.getLsbD_setWidth, hi512,
+        decide_true, Bool.true_and, and_self])
   · -- .imm, .imm, .imm
     rename_i ca cb cc
     rcases hha with rfl; rcases hhb with rfl; rcases hhc with rfl
@@ -381,21 +356,15 @@ private theorem x64LoadI32ToGpr_wp [Host] (rd : Reg64) {pa : PArg Reg64 RegMm Co
   cases pa with
   | vec _ => dsimp only [x64LoadI32ToGprIns] at hc; cases hc
   | gpr r =>
-    dsimp only [x64LoadI32ToGprIns] at hc
-    simp only [Option.some.injEq] at hc; subst hc
+    dsimp only [x64LoadI32ToGprIns] at hc; simp only [Option.some.injEq] at hc; subst hc
     obtain ⟨_, h32⟩ := hhold
-    refine Program.wp.mono (Directive.FallsTo.wp (x64Mov32_fallsTo rd r s)) ?_
-    rintro s' rfl
-    refine ⟨rfl, rfl, fun rr hrr => Reg64s.get64_set64_of_ne _ _ _ _ hrr.symm, ?_⟩
-    rw [Reg64s.get64_set64_same, h32]
+    simp only [emitClean_cons, emitClean_nil]; isel_steps
+    exact ⟨rfl, rfl, fun _ _ => by grind, by simp [h32]⟩
   | imm ca =>
     rcases hhold with rfl
-    dsimp only [x64LoadI32ToGprIns] at hc
-    simp only [Option.some.injEq] at hc; subst hc
-    refine Program.wp.mono (Directive.FallsTo.wp (x64MoviD_fallsTo rd (ca.setWidth 64) s)) ?_
-    rintro s' rfl
-    exact ⟨rfl, rfl, fun rr hrr => Reg64s.get64_set64_of_ne _ _ _ _ hrr.symm,
-      Reg64s.get64_set64_same _ _ _⟩
+    dsimp only [x64LoadI32ToGprIns] at hc; simp only [Option.some.injEq] at hc; subst hc
+    simp only [emitClean_cons, emitClean_nil]; isel_steps
+    exact ⟨rfl, rfl, fun _ _ => by grind, by simp⟩
 
 private theorem x64LoadSubVec64_wp [Host] {t : Ty} (ht : t.size = 64) (d vd : RegMm)
     (hd : d ∈ vd :: x64VecScratch) {pa : PArg Reg64 RegMm CondCode t} {va : Val t}
@@ -408,19 +377,17 @@ private theorem x64LoadSubVec64_wp [Host] {t : Ty} (ht : t.size = 64) (d vd : Re
   cases pa with
   | gpr _ | flag _ => dsimp only [x64LoadSubVec64Ins] at hc; cases hc
   | vec r =>
-    dsimp only [x64LoadSubVec64Ins] at hc
-    simp only [Option.some.injEq] at hc; subst hc
-    refine Program.wp.mono (Directive.FallsTo.wp (x64Vmovq_fallsTo d r s)) ?_
-    rintro s' rfl
+    dsimp only [x64LoadSubVec64Ins] at hc; simp only [Option.some.injEq] at hc; subst hc
+    simp only [emitClean_cons, emitClean_nil]; isel_steps
     refine ⟨⟨rfl, rfl, fun _ _ => rfl, fun vr hvr =>
       RegZmms.get512_set_xmm_of_ne _ (fun e => hvr (by subst e; exact hd)) _⟩,
       fun vr hvr => RegZmms.get512_set_xmm_of_ne _ hvr.symm _, ?_⟩
+    dsimp only
     rw [RegZmms.get512_set_xmm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512),
       BitVec.setWidth_eq, setWidth_vecHolds ht _ _ hhold]
   | imm ca =>
     rcases hhold with rfl
-    dsimp only [x64LoadSubVec64Ins] at hc
-    simp only [Option.some.injEq] at hc; subst hc
+    dsimp only [x64LoadSubVec64Ins] at hc; simp only [Option.some.injEq] at hc; subst hc
     refine Program.wp.mono (x64Movi64_wp d _ s) ?_
     rintro s' ⟨hd', hs', hr', hz', hval⟩
     refine ⟨⟨hd', hs', hr', fun vr hvr => hz' vr (fun e => hvr (by subst e; exact hd))⟩, hz', ?_⟩
@@ -429,26 +396,14 @@ private theorem x64LoadSubVec64_wp [Host] {t : Ty} (ht : t.size = 64) (d vd : Re
 private theorem mkpair32_bits (a b : BitVec 32) :
     (a.setWidth 64 ||| (b.setWidth 64 <<< (32 : Nat))) =
       (b ++ a).cast (by decide : 32 + 32 = 64) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_cast, BitVec.getLsbD_append, show i < 64 from hi, decide_true, Bool.true_and]
-  by_cases h : i < 32
-  · simp [h, BitVec.getLsbD_eq_getElem]
-  · have ha : a.getLsbD i = false := Nat.testBit_lt_two_pow
-      (Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) (by omega : 32 ≤ i)))
-    rw [ha]
-    simp [h, show i - 32 < 64 by omega, show i - 32 < 32 by omega]
+  bv_bit_grind
 
 private theorem toBits_pair64_eq {a b : Ty} (heq : a = b) (ha : a.size = 64)
     (va : Val a) (vb : Val b) :
     (toBits (.pair a b) (va, vb)).cast (by simp [Ty.size, ← heq, ha] : (Ty.pair a b).size = 128) =
       ((toBits b vb).cast (heq ▸ ha : b.size = 64) ++ (toBits a va).cast ha).cast
         (by decide : 64 + 64 = 128) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_cast, toBits, BitVec.getLsbD_append]
-  by_cases hlt : i < a.size
-  · simp [hlt, show i < 64 by omega]
-  · simp [hlt, show ¬(i < 64) by omega, show i - a.size = i - 64 by omega]
+  bv_bit_grind [toBits]
 
 private theorem x64EmitMkpair_dstVec {a b : Ty} {pas : Tup (PArg Reg64 RegMm CondCode) [a, b]}
     {dsts : Tup (PDst Reg64 RegMm CondCode) [.pair a b]} {c : List Instr} {clob : FlagMask}
@@ -533,108 +488,80 @@ private theorem x64EmitMkpair_spec {h : Host} {k : Nat} {a b : Ty}
           insI (.or (↑(q .r10)) (.reg (q .r11))),
           x64Avx128I (.vmovIn .W64 (.xmm vd) ↑(q .r10))], maskAll))) =
       some (c, clob) at hc
-    cases hla : x64LoadI32ToGprIns .r10 pa with
-    | none => rw [hla] at hc; cases hc
-    | some la =>
-      cases hlb : x64LoadI32ToGprIns .r11 pb with
-      | none => rw [hla, hlb] at hc; cases hc
-      | some lb =>
-        rw [hla, hlb] at hc
-        simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩
-        apply vecFallsTo_of_wp
-        simp only [emitClean_append, emitClean_cons, emitClean_nil, List.append_assoc]
-        refine Program.wp.append (x64LoadI32ToGpr_wp .r10 hla hha) ?_
-        rintro s1 ⟨hd1, hz1, hg1, h10_1⟩
-        have hhb1 : x64Mach.PArgHolds s1 i32 pb vb := by
-          cases pb with
-          | imm _ => exact hhb
-          | vec _ => dsimp only [x64LoadI32ToGprIns] at hlb; cases hlb
-          | gpr r =>
-            have hr10 : r ≠ .r10 := (ne_of_not_mem_x64Scratch
-              (hpaG r (by cases pa <;> simp [tupArgGprs]))).1
-            refine ⟨hhb.1, ?_⟩
-            change (s1.zmms.get512 |> fun _ => (s1.regs.get64 r).setWidth 32) = vb
-            rw [hg1 r hr10]; exact hhb.2
-        refine Program.wp.append (x64LoadI32ToGpr_wp .r11 hlb hhb1) ?_
-        rintro s2 ⟨hd2, hz2, hg2, h11_2⟩
-        refine Program.wp.cons (Directive.FallsTo.wp (x64Shl32Imm_fallsTo .r11 s2)) ?_
-        rintro s3 ⟨hd3, hz3, hr3⟩
-        refine Program.wp.cons (Directive.FallsTo.wp (x64Or64_fallsTo .r10 .r11 s3)) ?_
-        rintro s4 ⟨hd4, hz4, hr4⟩
-        refine Program.wp.mono (Directive.FallsTo.wp (x64VmovIn64_reg_fallsTo vd .r10 s4)) ?_
-        rintro s' hs'
-        have h10_4 : s4.regs.get64 .r10 = (vb ++ va).cast (by decide : 32 + 32 = 64) := by
-          rw [hr4, Reg64s.get64_set64_same, hr3, Reg64s.get64_set64_of_ne _ _ _ _ (by decide),
-            hg2 .r10 (by decide), h10_1, Reg64s.get64_set64_same, h11_2, mkpair32_bits]
-        have hvd_out : x64Mach.PDstHolds s' (.pair i32 i32) (.vec vd) (va, vb) := by
-          refine ⟨by decide, ?_⟩
-          change (s'.zmms.get512 vd).setWidth 64 = toBits (.pair i32 i32) (va, vb)
-          rw [hs']; dsimp only [toBits]
-          rw [RegZmms.get512_set_xmm_same,
-            BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 512),
-            BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq, h10_4]
-        refine ⟨⟨⟨((va, vb), ()), hwp, TRel.cons hvd_out .nil⟩,
-            by change s'.dmem = s.dmem; rw [hs']; dsimp only; rw [hd4, hd3, hd2, hd1]⟩,
-          vecFrame_upd (fun r hrm => by
-              have hr10 : r ≠ .r10 := fun e => hrm (by simp [e, x64Scratch])
-              have hr11 : r ≠ .r11 := fun e => hrm (by simp [e, x64Scratch])
-              rw [hs']; dsimp only
-              rw [hr4, Reg64s.get64_set64_of_ne _ _ _ _ hr10.symm,
-                hr3, Reg64s.get64_set64_of_ne _ _ _ _ hr11.symm, hg2 r hr11, hg1 r hr10])
-            (fun vr hvm => by
-              have hv : vr ≠ vd := fun e => hvm (by simp [e, tupDstVecs, tupFlatMap, PDst.vecs])
-              rw [hs']; dsimp only
-              rw [RegZmms.get512_set_xmm_of_ne _ hv.symm, hz4, hz3, hz2, hz1])
-            (Or.inl rfl)⟩
+    peel1 hc => la hla; peel1 hc => lb hlb
+    rcases hc with ⟨rfl, rfl⟩
+    apply vecFallsTo_of_wp
+    simp only [emitClean_append, emitClean_cons, emitClean_nil, List.append_assoc]
+    refine Program.wp.append (x64LoadI32ToGpr_wp .r10 hla hha) ?_
+    rintro s1 ⟨hd1, hz1, hg1, h10_1⟩
+    have hhb1 : x64Mach.PArgHolds s1 i32 pb vb := by
+      cases pb with
+      | imm _ => exact hhb
+      | vec _ => dsimp only [x64LoadI32ToGprIns] at hlb; cases hlb
+      | gpr r =>
+        have hr10 : r ≠ .r10 := (ne_of_not_mem_x64Scratch
+          (hpaG r (by cases pa <;> simp [tupArgGprs]))).1
+        refine ⟨hhb.1, ?_⟩
+        change (s1.regs.get64 r).setWidth 32 = vb
+        rw [hg1 r hr10]; exact hhb.2
+    refine Program.wp.append (x64LoadI32ToGpr_wp .r11 hlb hhb1) ?_
+    rintro s2 ⟨hd2, hz2, hg2, h11_2⟩
+    refine Program.wp.cons (Directive.FallsTo.wp (x64Shl32Imm_fallsTo .r11 s2)) ?_
+    rintro s3 ⟨hd3, hz3, hr3⟩
+    refine Program.wp.cons (Directive.FallsTo.wp (x64Or64_fallsTo .r10 .r11 s3)) ?_
+    rintro s4 ⟨hd4, hz4, hr4⟩
+    refine Program.wp.mono (Directive.FallsTo.wp (IselStep.fallsTo_vmovIn64_reg vd .r10 s4)) ?_
+    rintro _ rfl
+    have h10_4 : s4.regs.get64 .r10 = (vb ++ va).cast (by decide : 32 + 32 = 64) := by
+      rw [hr4, Reg64s.get64_set64_same, hr3, Reg64s.get64_set64_of_ne _ _ _ _ (by decide),
+        hg2 .r10 (by decide), h10_1, Reg64s.get64_set64_same, h11_2, mkpair32_bits]
+    refine ⟨⟨⟨((va, vb), ()), hwp, TRel.cons ?_ .nil⟩, by dsimp only [x64Mach]; grind⟩,
+      by isel_x64_frame⟩
+    refine ⟨by decide, ?_⟩
+    dsimp only [x64Mach, toBits, Ty.size]
+    rw [RegZmms.get512_set_xmm_same,
+      BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 512),
+      BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq, h10_4]
   · obtain ⟨hcond, hc'⟩ := x64EmitMkpair_subvec_aux h32 hc
     have hb64 : b.size = 64 := hcond.1 ▸ hcond.2.2
-    cases hla : x64LoadSubVec64Ins hcond.2.2 .mm14 pa with
-    | none => rw [hla] at hc'; cases hc'
-    | some la =>
-      cases hlb : x64LoadSubVec64Ins hb64 vd pb with
-      | none => rw [hla, hlb] at hc'; cases hc'
-      | some lb =>
-        rw [hla, hlb] at hc'
-        simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hc'
-        rcases hc' with ⟨rfl, rfl⟩
-        have hle : (Ty.pair a b).size ≤ 512 := by simp only [Ty.size]; omega
-        refine vecOpFallsTo_P hle hwp ?_
-        simp only [emitClean_append, emitClean_cons, emitClean_nil, List.append_assoc]
-        refine Program.wp.append
-          (x64LoadSubVec64_wp hcond.2.2 .mm14 vd (by simp [x64VecScratch]) hla hha) ?_
-        rintro s1 ⟨hf1, hz1, h14_1⟩
-        have hpb1 : x64Mach.PArgHolds s1 b pb vb := by
-          cases pb with
-          | gpr _ | flag _ => dsimp only [x64LoadSubVec64Ins] at hlb; cases hlb
-          | imm _ => exact hhb
-          | vec rb =>
-            have hrb14 : rb ≠ .mm14 := (ne_of_not_mem_x64VecScratch
-              (hpaV rb (by cases pa <;> simp [tupArgVecs]))).1
-            refine ⟨hhb.1, ?_⟩
-            change (s1.zmms.get512 rb).setWidth b.size = toBits b vb
-            rw [hz1 rb hrb14]; exact hhb.2
-        refine Program.wp.append (x64LoadSubVec64_wp hb64 vd vd (by simp) hlb hpb1) ?_
-        rintro s2 ⟨hf2, hz2, hvd2⟩
-        refine Program.wp.cons (Directive.FallsTo.wp (x64Pshufd_fallsTo vd vd 0x4e#8 s2)) ?_
-        rintro s3 rfl
-        refine Program.wp.mono (x64TernlogD_step .w128 vd vd .mm14 .mm14 (by simp) 0xFE#8 _) ?_
-        rintro s' ⟨hf4, hvd'⟩
-        have hf3 : VecStepFrame vd s2 { s2 with zmms := (s2.zmms.setLegacy (.xmm vd)
-            (((s2.zmms.get512 vd).setWidth 128).shuffleDwords 0x4e#8)) } :=
-          ⟨rfl, rfl, fun _ _ => rfl, fun vr hvr =>
-            RegZmms.get512_setLegacy_xmm_of_ne _ (fun e => hvr (by simp [e])) _⟩
-        refine ⟨((hf1.trans hf2).trans hf3).trans hf4, ?_⟩
-        have hsz128 : (Ty.pair a b).size = 128 := by simp only [Ty.size, ← hcond.1, hcond.2.2]
-        change (s'.zmms.get512 vd).setWidth (Ty.pair a b).size = toBits (Ty.pair a b) (va, vb)
-        change (s'.zmms.get512 vd).setWidth 128 = _ at hvd'
-        rw [← BitVec.setWidth_setWidth_of_le (s'.zmms.get512 vd)
-            (by omega : (Ty.pair a b).size ≤ 128),
-          hvd', RegZmms.get512_setLegacy_xmm_of_ne _ h14d.symm, RegZmms.get512_setLegacy_xmm,
-          setWidth_replaceLow (by decide), hz2 .mm14 h14d, hvd2, h14_1, ternaryLogic_or,
-          shufd_0x4e_combine128, ← toBits_pair64_eq hcond.1 hcond.2.2 va vb]
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp [show i < (Ty.pair a b).size from hi]
+    peel1 hc' => la hla; peel1 hc' => lb hlb
+    rcases hc' with ⟨rfl, rfl⟩
+    have hle : (Ty.pair a b).size ≤ 512 := by simp only [Ty.size]; omega
+    refine vecOpFallsTo_P hle hwp ?_
+    simp only [emitClean_append, emitClean_cons, emitClean_nil, List.append_assoc]
+    refine Program.wp.append
+      (x64LoadSubVec64_wp hcond.2.2 .mm14 vd (by simp [x64VecScratch]) hla hha) ?_
+    rintro s1 ⟨hf1, hz1, h14_1⟩
+    have hpb1 : x64Mach.PArgHolds s1 b pb vb := by
+      cases pb with
+      | gpr _ | flag _ => dsimp only [x64LoadSubVec64Ins] at hlb; cases hlb
+      | imm _ => exact hhb
+      | vec rb =>
+        have hrb14 : rb ≠ .mm14 := (ne_of_not_mem_x64VecScratch
+          (hpaV rb (by cases pa <;> simp [tupArgVecs]))).1
+        refine ⟨hhb.1, ?_⟩
+        change (s1.zmms.get512 rb).setWidth b.size = toBits b vb
+        rw [hz1 rb hrb14]; exact hhb.2
+    refine Program.wp.append (x64LoadSubVec64_wp hb64 vd vd (by simp) hlb hpb1) ?_
+    rintro s2 ⟨hf2, hz2, hvd2⟩
+    refine Program.wp.cons (Directive.FallsTo.wp (x64Pshufd_fallsTo vd vd 0x4e#8 s2)) ?_
+    rintro s3 rfl
+    refine Program.wp.mono (x64TernlogD_step .w128 vd vd .mm14 .mm14 (by simp) 0xFE#8 _) ?_
+    rintro s' ⟨hf4, hvd'⟩
+    have hf3 : VecStepFrame vd s2 { s2 with zmms := (s2.zmms.setLegacy (.xmm vd)
+        (((s2.zmms.get512 vd).setWidth 128).shuffleDwords 0x4e#8)) } :=
+      ⟨rfl, rfl, fun _ _ => rfl, fun _ hvr =>
+        RegZmms.get512_setLegacy_xmm_of_ne _ (fun e => hvr (by simp [e])) _⟩
+    refine ⟨((hf1.trans hf2).trans hf3).trans hf4, ?_⟩
+    have hsz128 : (Ty.pair a b).size = 128 := by simp only [Ty.size, ← hcond.1, hcond.2.2]
+    change (s'.zmms.get512 vd).setWidth (Ty.pair a b).size = toBits (Ty.pair a b) (va, vb)
+    change (s'.zmms.get512 vd).setWidth 128 = _ at hvd'
+    rw [← BitVec.setWidth_setWidth_of_le (s'.zmms.get512 vd)
+        (by omega : (Ty.pair a b).size ≤ 128),
+      hvd', RegZmms.get512_setLegacy_xmm_of_ne _ h14d.symm, RegZmms.get512_setLegacy_xmm,
+      setWidth_replaceLow (by decide), hz2 .mm14 h14d, hvd2, h14_1, ternaryLogic_or,
+      shufd_0x4e_combine128, ← toBits_pair64_eq hcond.1 hcond.2.2 va vb]
+    bv_bit_grind
 
 private theorem shufd_0x4e_hi64 (hi64 lo64 : BitVec 64) :
     (((hi64 ++ lo64).cast (by decide : 64 + 64 = 128)).shuffleDwords 0x4e#8).setWidth 64 =
@@ -796,11 +723,9 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
             simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hc
             rcases hc with ⟨rfl, rfl⟩
             refine ⟨[x64MoviD .r10 (toBits (i32.pair i32) cc)],
-              by simp [emitClean_cons, emitClean_nil, x64MoviD], rfl,
-              Program.wp.mono (Directive.FallsTo.wp (x64MoviD_fallsTo .r10 _ s)) ?_⟩
-            rintro s1 rfl
-            exact ⟨rfl, rfl, fun r hr => Reg64s.get64_set64_of_ne _ _ _ _ hr.symm,
-              by dsimp only; exact Reg64s.get64_set64_same _ _ _⟩
+              by simp [emitClean_cons, emitClean_nil, x64MoviD], rfl, ?_⟩
+            isel_steps
+            exact ⟨rfl, rfl, fun _ _ => by grind, by simp⟩
         obtain ⟨lp, heqc, rfl, hlp⟩ := h10
         apply vecFallsTo_of_wp
         rw [heqc]
@@ -811,39 +736,23 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
         refine Program.wp.cons (Directive.FallsTo.wp (x64Shr32Imm_fallsTo .r10 _)) ?_
         rintro s3 ⟨hd3, hz3, hr3⟩
         refine Program.wp.mono (Directive.FallsTo.wp (x64Mov32_fallsTo r1 .r10 s3)) ?_
-        rintro s' hs'
-        have hv1 : ((toBits (.pair i32 i32) v).setWidth 32) = v.1 := by
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp [toBits, BitVec.getLsbD_append, show i < 32 from hi]
+        rintro s' rfl
+        have hv1 : ((toBits (.pair i32 i32) v).setWidth 32) = v.1 := by bv_bit_grind [toBits]
         have hv2 : ((toBits (.pair i32 i32) v).ushiftRight 32).setWidth 32 = v.2 := by
-          ext i hi
-          simp [toBits, BitVec.getElem_append, show i < 32 from hi, show ¬(32 + i < 32) by omega]
-        have hg_r0 : s3.regs.get64 r0 = (v.1).setWidth 64 := by
-          rw [hr3]; dsimp only
-          rw [Reg64s.get64_set64_of_ne _ _ _ _ hr0_10.symm, Reg64s.get64_set64_same, h10, hv1]
-        have hg_r1 : ((s3.regs.get64 .r10).setWidth 32) = v.2 := by
-          rw [hr3, Reg64s.get64_set64_same]; dsimp only
-          rw [Reg64s.get64_set64_of_ne _ _ _ _ hr0_10, h10, hv2]
+          bv_bit_grind [toBits]
+        have hg_r0 : s3.regs.get64 r0 = (v.1).setWidth 64 := by rw [hr3]; dsimp only; grind
+        have hg_r1 : ((s3.regs.get64 .r10).setWidth 32) = v.2 := by rw [hr3]; dsimp only; grind
         refine ⟨⟨⟨(v.1, v.2, ()), hwp, TRel.cons
               (pDstHolds_gpr32 <| by
-                change (s'.regs.get64 r0).setWidth 32 = v.1; rw [hs']; dsimp only
+                dsimp only [x64Mach]
                 rw [Reg64s.get64_set64_of_ne _ _ _ _ hne.symm, hg_r0,
                   BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq])
               (TRel.cons (pDstHolds_gpr32 <| by
-                change (s'.regs.get64 r1).setWidth 32 = v.2; rw [hs']; dsimp only
+                dsimp only [x64Mach]
                 rw [Reg64s.get64_set64_same,
                   BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
                   BitVec.setWidth_eq, hg_r1]) .nil)⟩,
-          by rw [hs']; dsimp only; exact hd3.trans hd1⟩,
-          vecFrame_upd (fun r hrm => by
-              have hn0 : r ≠ r0 := fun e => hrm (by simp [e, tupDstGprs])
-              have hn1 : r ≠ r1 := fun e => hrm (by simp [e, tupDstGprs])
-              have hnr10 : r ≠ .r10 := fun e => hrm (by simp [e, x64Scratch])
-              rw [hs']; dsimp only
-              rw [Reg64s.get64_set64_of_ne _ _ _ _ (Ne.symm hn1), hr3,
-                Reg64s.get64_set64_of_ne _ _ _ _ hnr10.symm]; dsimp only
-              rw [Reg64s.get64_set64_of_ne _ _ _ _ (Ne.symm hn0), hg1 r hnr10])
-            (fun vr _ => by rw [hs']; dsimp only; rw [hz3, hz1]) (Or.inl rfl)⟩
+          hd3.trans hd1⟩, by isel_x64_frame⟩
       · rw [heq, ite_eq_left rfl] at hc; cases hc
     · rw [x64EmitUnpair_none_of_dst] at hc <;> first
         | cases hc
@@ -870,51 +779,31 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
           have hvs : vs ∉ x64VecScratch := hpaV vs (by simp [tupArgVecs])
           have h14_vs : (.mm14 : RegMm) ≠ vs := (ne_of_not_mem_x64VecScratch hvs).1.symm
           apply vecFallsTo_of_wp
-          refine Program.wp.cons (Directive.FallsTo.wp (x64Pshufd_fallsTo .mm14 vs 0x4e#8 s)) ?_
-          rintro s1 rfl
-          refine Program.wp.cons (Directive.FallsTo.wp (x64Vmovq_fallsTo v0 vs _)) ?_
-          rintro s2 rfl
-          refine Program.wp.mono (Directive.FallsTo.wp (x64Vmovq_fallsTo v1 .mm14 _)) ?_
-          rintro s' rfl
+          simp only [emitClean_cons, emitClean_nil]; isel_steps
           have hvs_eq : (s.zmms.get512 vs).setWidth 128 =
               (((toBits b v.2).cast hb64 ++ (toBits a v.1).cast hcond.2.2).cast
                 (by decide : 64 + 64 = 128)) := by
             rw [← BitVec.setWidth_setWidth_of_le (s.zmms.get512 vs)
                 (by omega : 128 ≤ (Ty.pair a b).size),
               hhv.2, setWidth_of_eq hle128, toBits_pair64_eq hcond.1 hcond.2.2 v.1 v.2]
-          let zm1 := s.zmms.setLegacy (.xmm .mm14)
-            (((s.zmms.get512 vs).setWidth 128).shuffleDwords 0x4e#8)
-          let zm2 := zm1.set (.xmm v0) (((zm1.get512 vs).setWidth 64).setWidth 128)
-          let zm3 := zm2.set (.xmm v1) (((zm2.get512 .mm14).setWidth 64).setWidth 128)
-          have hv0_out : x64Mach.PDstHolds { s with zmms := zm3 } a (.vec v0) v.1 := by
-            refine ⟨by omega, ?_⟩; dsimp only [zm3, zm2, zm1]
+          refine ⟨⟨⟨(v.1, v.2, ()), hwp, TRel.cons ?_ (TRel.cons ?_ .nil)⟩, rfl⟩,
+            by isel_x64_frame⟩
+          · refine ⟨by omega, ?_⟩; dsimp only [x64Mach]
             rw [RegZmms.get512_set_xmm_of_ne _ hv01.symm,
               zmms_set_xmm64_width (by omega : a.size ≤ 64),
               RegZmms.get512_setLegacy_xmm_of_ne _ h14_vs,
               ← BitVec.setWidth_setWidth_of_le (s.zmms.get512 vs) (by omega : a.size ≤ 128),
               hvs_eq]
-            apply BitVec.eq_of_getLsbD_eq; intro i hi
-            simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_cast, BitVec.getLsbD_append,
-              show i < a.size from hi, show i < 64 by omega, decide_true, Bool.true_and, ↓reduceIte]
-          have hv1_out : x64Mach.PDstHolds { s with zmms := zm3 } b (.vec v1) v.2 := by
-            refine ⟨by omega, ?_⟩; dsimp only [zm3, zm2, zm1]
+            bv_bit_grind
+          · refine ⟨by omega, ?_⟩; dsimp only [x64Mach]
             rw [zmms_set_xmm64_width (by omega : b.size ≤ 64),
               RegZmms.get512_set_xmm_of_ne _ h14_v0.symm, RegZmms.get512_setLegacy_xmm,
               ← BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 128),
-              setWidth_replaceLow (by decide), hvs_eq,
+              setWidth_replaceLow (by decide), Int64.toBitVec_ofNat, hvs_eq,
               ← BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 64),
+              show BitVec.setWidth 8 (78 : BitVec 64) = 0x4e#8 from rfl,
               shufd_0x4e_hi64]
-            apply BitVec.eq_of_getLsbD_eq; intro i hi
-            simp [show i < b.size from hi]
-          refine ⟨⟨⟨(v.1, v.2, ()), hwp, TRel.cons hv0_out (TRel.cons hv1_out .nil)⟩, rfl⟩,
-            vecFrame_upd (fun _ _ => rfl) (fun vr hvm => by
-              have hn0 : vr ≠ v0 := fun e => hvm (by simp [e, tupDstVecs, tupFlatMap, PDst.vecs])
-              have hn1 : vr ≠ v1 := fun e => hvm (by simp [e, tupDstVecs, tupFlatMap, PDst.vecs])
-              have h14 : vr ≠ .mm14 := fun e => hvm (by simp [e, x64VecScratch])
-              dsimp only [zm3, zm2, zm1]
-              rw [RegZmms.get512_set_xmm_of_ne _ (Ne.symm hn1),
-                RegZmms.get512_set_xmm_of_ne _ (Ne.symm hn0),
-                RegZmms.get512_setLegacy_xmm_of_ne _ h14.symm]) (Or.inr rfl)⟩
+            bv_bit_grind
         | imm cc =>
           rcases hhv with rfl
           simp only [Option.some.injEq, Prod.mk.injEq] at hc
@@ -925,17 +814,10 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
           rintro s1 ⟨hd1, hs1, hr1, hz1, hv0_1⟩
           refine Program.wp.mono (x64Movi64_wp v1 _ s1) ?_
           rintro s' ⟨hd2, hs2, hr2, hz2, hv1_2⟩
-          refine ⟨⟨⟨(cc.1, cc.2, ()), hwp, TRel.cons
+          exact ⟨⟨⟨(cc.1, cc.2, ()), hwp, TRel.cons
               (pDstHolds_vec64 hcond.2.2 cc.1 (by rw [hz2 v0 hv01, hv0_1]))
               (TRel.cons (pDstHolds_vec64 hb64 cc.2 hv1_2) .nil)⟩, hd2.trans hd1⟩,
-            vecFrame_upd (fun r hrm => by
-                have hr10 : r ≠ .r10 := fun e => hrm (by simp [e, x64Scratch])
-                rw [hr2 r hr10, hr1 r hr10])
-              (fun vr hvm => by
-                have hn0 : vr ≠ v0 := fun e => hvm (by simp [e, tupDstVecs, tupFlatMap, PDst.vecs])
-                have hn1 : vr ≠ v1 := fun e => hvm (by simp [e, tupDstVecs, tupFlatMap, PDst.vecs])
-                rw [hz2 vr hn1, hz1 vr hn0])
-              (Or.inr (hs2.trans hs1))⟩
+            by isel_x64_frame⟩
       · rw [dite_eq_right (fun h => absurd h hcond)] at hc; cases hc
   all_goals
     rw [x64EmitUnpair_none_of_dst] at hc <;> first
@@ -1363,8 +1245,7 @@ theorem x64Vop_noLab {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
     {vh : VariantHint} {c : List Directive} {clob : FlagMask}
     (h : x64Vop code pas dsts vh = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 end NoLab
 

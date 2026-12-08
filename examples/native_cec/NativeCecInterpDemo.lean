@@ -20,7 +20,7 @@ platforms where `CecHost` (`host/none/CecHost.lean`) registers zero `@[native_re
 1. Verifies the `attest` registry & `Std3Guard` contract (`findInterpRealization?` returns
    `cecInterpRealization`, `loadedImages == 0` under `host/none`, and `cecInterpRealization` +
    `cecProc` pass `Std3Guard.ensureStd3ClosedOfType`).
-2. Executes the `523`-function `cecInterpRealization` (`decodeFlatModule` + `interpFlatCallBA`)
+2. Executes the `520`-function `cecInterpRealization` (`decodeFlatModule` + `interpFlatCallBA`)
    directly on real combinational circuits (`2:1` mux, `2-bit` ripple vs CLA adder, `4-bit` buggy
    adder `CEX_PI` counterexample, and malformed payload rejection).
 -/
@@ -135,8 +135,8 @@ run_meta do
     throwError "expected loadedImages=0 in interp demo, got {imgs}"
   let some fm := decodeFlatModule cecInterpRealization.flatNat
     | throwError "decodeFlatModule cecInterpRealization.flatNat failed"
-  unless fm.fns.size == 523 do
-    throwError "expected 523 functions in cecUnit FlatModule, got {fm.fns.size}"
+  unless fm.fns.size == 520 do
+    throwError "expected 520 functions in cecUnit FlatModule, got {fm.fns.size}"
   runInterpPair fm "2:1 Mux (AND-OR vs XOR)" cecWorkCapKitten muxAndOr muxXor [] 20
   runInterpPair fm "2-bit Adder (Ripple vs CLA)" cecWorkCapKitten adder2Ripple adder2Cla [] 20
   runInterpPair fm "2-bit Buggy Adder (CEX_PI)" cecWorkCapDefault
@@ -149,6 +149,6 @@ run_meta do
   | .outOfFuel => throwError "expected safe reject rc=0, got outOfFuel"
   | .ub => throwError "expected safe reject rc=0, got ub"
   | .badAbi => throwError "expected safe reject rc=0, got badAbi"
-  IO.println s!"NativeCecInterpDemo OK: loadedImages={imgs}, 523-fn .interp PASS"
+  IO.println s!"NativeCecInterpDemo OK: loadedImages={imgs}, 520-fn .interp PASS"
 
 end NativeCecInterpDemo

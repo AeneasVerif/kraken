@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Amd64.FrameLemmas
 import Kraken.X64.Parser
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # SysV x64 Frame & ABI Verification Tests
@@ -254,7 +256,7 @@ theorem x64EchoProg_spec {h : Host} {k ns : Nat} {v : Val i32} {s : MachineData}
 
 /-! ## 3. Concrete `Host.ofLayout` caller → `call "callee"` → callee → `ret` test -/
 
-@[instance_reducible] def testLayout : Layout where
+@[instance_reducible] def testLayout : LayoutSpec where
   start := 0x10000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -265,11 +267,12 @@ def callerCalleeProg : List Directive :=
   [x64Frame.label "callee"] ++ x64EchoProg 1
 
 theorem callerCallee_small :
-    (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
+    (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
       by
-  have : (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length =
+  have : (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length =
     40 := by
-    simp [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, callerCalleeProg]
+    simp [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+      callerCalleeProg]
     decide
   omega
 
@@ -423,18 +426,18 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
 
 /-! ## 4. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Amd64.x64FrameSpec
-#print axioms LeanQbe.T.Amd64.x64Prologue_noLab
-#print axioms LeanQbe.T.Amd64.x64Epilogue_noLab
-#print axioms LeanQbe.T.Amd64.x64PushPrologue_noLab
-#print axioms LeanQbe.T.Amd64.x64PopEpilogue_noLab
-#print axioms LeanQbe.T.Amd64.x64SlotSt_noLab
-#print axioms LeanQbe.T.Amd64.x64SlotLd_noLab
-#print axioms LeanQbe.T.Amd64.x64CanonAbi_noLab
-#print axioms LeanQbe.T.Amd64.x64Call_noLab
-#print axioms LeanQbe.T.Amd64.x64ExitJmp_noLab
-#print axioms LeanQbe.T.Amd64.x64Ret_noLab
-#print axioms x64EchoProg_spec
-#print axioms callerCallee_e2e
+#assert_std3 LeanQbe.T.Amd64.x64FrameSpec
+#assert_std3 LeanQbe.T.Amd64.x64Prologue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Epilogue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64PushPrologue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64PopEpilogue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64SlotSt_noLab
+#assert_std3 LeanQbe.T.Amd64.x64SlotLd_noLab
+#assert_std3 LeanQbe.T.Amd64.x64CanonAbi_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Call_noLab
+#assert_std3 LeanQbe.T.Amd64.x64ExitJmp_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Ret_noLab
+#assert_std3 x64EchoProg_spec
+#assert_std3 callerCallee_e2e
 
 end LeanQbeTest.T.Amd64FrameTest

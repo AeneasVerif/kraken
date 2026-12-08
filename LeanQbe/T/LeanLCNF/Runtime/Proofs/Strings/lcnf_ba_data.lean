@@ -12,11 +12,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -36,17 +36,12 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
-local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try lc_hstraight))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_ba_data` against `lcnfBaDataSpec`. -/
 public theorem lcnf_ba_data_wp (Γ : Env)
@@ -73,27 +68,32 @@ public theorem lcnf_ba_data_wp (Γ : Env)
       framecalc [-FC.cell64_eq_bytes, -FC.region_open]
     rw [← ha]
     exact l4c_ba_load_sz hcan hmB
-  r2b_steps
-  apply wp_load_of hloadSz
-  r2b_steps
-  · have hcmp : (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by assumption
-    have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
-    rw [BitVec.lt_def, h33, hnTo] at hcmp
-    have hgt : arrMaxCap < n := by unfold arrMaxCap; exact hcmp
-    rw [ite_eq_left hgt] at hPost
-    exact hPost
-  · have hcmpF : ¬ (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by assumption
-    have hle : n ≤ arrMaxCap := by
-      have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
-      rw [BitVec.lt_def, h33, hnTo] at hcmpF; unfold arrMaxCap; exact Nat.not_lt.mp hcmpF
-    rw [ite_eq_right (Nat.not_lt.mpr hle)] at hPost
-    rcases hPost with ⟨hav, hk⟩
-    r2b_call hr2_alloc_array
-    dsimp only [r2AllocArraySpec, vals, Tup.map, Arg.val]
-    rw [hnTo, ite_eq_left ⟨Nat.le_refl _, hle⟩]
-    refine ⟨st, lcnfHeap objs ⋆ R, hav,
-      (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
-      fun arr st1 m1 harr0 harr8 hpr1 hrem1 _ hm1 => ?_⟩
+  sym =>
+    fsteps
+    tactic =>
+      refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hloadSz ?_
+      sym =>
+        fsteps
+        · tactic =>
+            have hcmp : (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by bv_omega
+            have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
+            rw [BitVec.lt_def, h33, hnTo] at hcmp
+            have hgt : arrMaxCap < n := by unfold arrMaxCap; exact hcmp
+            rw [ite_eq_left hgt] at hPost
+            exact hPost
+        · tactic =>
+            have hcmpF : ¬ (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by bv_omega
+            have hle : n ≤ arrMaxCap := by
+              have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
+              rw [BitVec.lt_def, h33, hnTo] at hcmpF; unfold arrMaxCap; exact Nat.not_lt.mp hcmpF
+            rw [ite_eq_right (Nat.not_lt.mpr hle)] at hPost
+            rcases hPost with ⟨hav, hk⟩
+            refine wp_call_of_spec _ _ (hr2_alloc_array _ _ _ _ ?_)
+            dsimp only [r2AllocArraySpec, vals, Tup.map, Arg.val]
+            rw [hnTo, ite_eq_left ⟨Nat.le_refl _, hle⟩]
+            refine ⟨st, lcnfHeap objs ⋆ R, hav,
+              (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
+              fun arr st1 m1 harr0 harr8 hpr1 hrem1 _ hm1 => by {
     try dsimp only
     refine wp_loop_group
       (fun rem (xs : Tup Val [i64]) mL =>
@@ -129,9 +129,6 @@ public theorem lcnf_ba_data_wp (Γ : Env)
         have hloadB : loadVal mL i8 (ba + 24#64 + i) =
             some (BitVec.ofNat 8 baObj.scalarData[i.toNat].toNat) :=
           r2_load_bytes_bv h0 hilt (Nat.le_of_lt hn64)
-        r2b_steps
-        apply wp_load_of hloadB
-        r2b_steps
         have hregFit : 8 * (n - i.toNat) ≤ 2 ^ 64 := by
           unfold arrMaxCap at hle; omega
         obtain ⟨w0, hmPop⟩ := region_pop_cell64 (by omega : 8 ≤ 8 * (n - i.toNat))
@@ -154,57 +151,71 @@ public theorem lcnf_ba_data_wp (Γ : Env)
               lcnfHeap objs ⋆ R)) mL := by
           rw [hmulEq]
           framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-        let bvVal := (BitVec.setWidth 64
-          (BitVec.ofNat 8 baObj.scalarData[i.toNat].toNat) <<<
-          (BitVec.signExtend 64 1#32)) ||| 1#64
-        apply wp_store64_var hmPop'
-        intro m2 hm2
-        r2b_steps
-        have hi1To : (i + 1#64).toNat = i.toNat + 1 := by
-          simp only [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-          rw [Nat.mod_eq_of_lt (by omega)]
-        have hboxEq : bvVal = boxNat baObj.scalarData[i.toNat].toNat :=
-          bv_box_u8_eq baObj.scalarData[i.toNat]
-        have htake : (baObj.scalarData.take (i + 1#64).toNat).map
-              (fun b => boxNat b.toNat) =
-            (baObj.scalarData.take i.toNat).map (fun b => boxNat b.toNat) ++
-              [boxNat baObj.scalarData[i.toNat].toNat] := by
-          rw [hi1To, List.take_succ_eq_append_getElem hilt, List.map_append,
-            List.map_cons, List.map_nil]
-        have hlenMap : ((baObj.scalarData.take i.toNat).map
-            (fun b => boxNat b.toNat)).length = i.toNat := by
-          rw [List.length_map, List.length_take, Nat.min_eq_left (by omega)]
-        have hApp := array64_append (arr + 24#64)
-          ((baObj.scalarData.take i.toNat).map (fun b => boxNat b.toNat))
-          [boxNat baObj.scalarData[i.toNat].toNat]
-        rw [hlenMap, ← hmulEq] at hApp
-        have hptrNext : arr + 24#64 + BitVec.ofNat 64 (8 * i.toNat) + 8#64 =
-            arr + 24#64 + BitVec.ofNat 64 (8 * (i + 1#64).toNat) := by
-          rw [hi1To]; apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-          omega
-        have hremNext : 8 * (n - i.toNat) - 8 = 8 * (n - (i + 1#64).toNat) := by
-          rw [hi1To]; omega
-        change (cell64 (arr + 24#64 + 8#64 * i) bvVal ⋆ _) m2 at hm2
-        rw [hboxEq, hptrNext, hremNext] at hm2
-        have hm2' : (rtC0Inv rt st1 ⋆ cell64 arr arrHeaderWord ⋆
-            cell64 (arr + 8#64) (BitVec.ofNat 64 n) ⋆
-            cell64 (arr + 16#64) (BitVec.ofNat 64 n) ⋆
-            array64 (arr + 24#64)
-              ((baObj.scalarData.take (i + 1#64).toNat).map (fun b => boxNat b.toNat)) ⋆
-            region (arr + 24#64 + BitVec.ofNat 64 (8 * (i + 1#64).toNat))
-              (8 * (n - (i + 1#64).toNat)) ⋆ lcnfHeap objs ⋆ R) m2 := by
-          rw [htake, hApp]
-          have hcell : cell64 (arr + 24#64 + 8#64 * i)
-              (boxNat baObj.scalarData[i.toNat].toNat) =
-              array64 (arr + 24#64 + 8#64 * i)
-                [boxNat baObj.scalarData[i.toNat].toNat] := by
-            simp [array64, sep_emp]
-          rw [hcell] at hm2
-          framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-        exact hL (n - (i + 1#64).toNat) (i + 1#64, ()) m2
-          (by rw [hi1To, ← hremEq]; exact Nat.sub_lt_sub_left hilt (Nat.lt_succ_self _))
-          ⟨by rw [hi1To]; exact hilt, rfl, hm2'⟩
+        clear h0 hmL hmPop
+        sym =>
+          fsteps
+          tactic =>
+            refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _
+              (BitVec.ofNat 8 baObj.scalarData[i.toNat].toNat) ?_ ?_
+            · simpa only [Arg.val_var, lift2,
+                show (24 : BitVec 64) = 24#64 from rfl] using hloadB
+            · sym =>
+                fsteps
+                tactic =>
+                  rename_i m2 hm2
+                  let bvVal := (BitVec.setWidth 64
+                    (BitVec.ofNat 8 baObj.scalarData[i.toNat].toNat) <<<
+                    (BitVec.signExtend 64 1#32)) ||| 1#64
+                  have hi1To : (i + 1#64).toNat = i.toNat + 1 := by
+                    simp only [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
+                    rw [Nat.mod_eq_of_lt (by omega)]
+                  have hboxEq : bvVal = boxNat baObj.scalarData[i.toNat].toNat :=
+                    bv_box_u8_eq baObj.scalarData[i.toNat]
+                  have hshVal : (BitVec.setWidth 64
+                      (BitVec.ofNat 8 baObj.scalarData[i.toNat].toNat) <<< 1) ||| 1#64 =
+                      boxNat baObj.scalarData[i.toNat].toNat := by
+                    simpa [bvVal, bv64_sext1_toNat] using hboxEq
+                  have htake : (baObj.scalarData.take (i + 1#64).toNat).map
+                        (fun b => boxNat b.toNat) =
+                      (baObj.scalarData.take i.toNat).map (fun b => boxNat b.toNat) ++
+                        [boxNat baObj.scalarData[i.toNat].toNat] := by
+                    rw [hi1To, List.take_succ_eq_append_getElem hilt, List.map_append,
+                      List.map_cons, List.map_nil]
+                  have hlenMap : ((baObj.scalarData.take i.toNat).map
+                      (fun b => boxNat b.toNat)).length = i.toNat := by
+                    rw [List.length_map, List.length_take, Nat.min_eq_left (by omega)]
+                  have hApp := array64_append (arr + 24#64)
+                    ((baObj.scalarData.take i.toNat).map (fun b => boxNat b.toNat))
+                    [boxNat baObj.scalarData[i.toNat].toNat]
+                  rw [hlenMap, ← hmulEq] at hApp
+                  have hptrNext : arr + 24#64 + BitVec.ofNat 64 (8 * i.toNat) + 8#64 =
+                      arr + 24#64 + BitVec.ofNat 64 (8 * (i + 1#64).toNat) := by
+                    rw [hi1To]; apply BitVec.eq_of_toNat_eq
+                    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+                    omega
+                  have hremNext : 8 * (n - i.toNat) - 8 = 8 * (n - (i + 1#64).toNat) := by
+                    rw [hi1To]; omega
+                  have hcell : cell64 (arr + 24#64 + 8#64 * i)
+                      (boxNat baObj.scalarData[i.toNat].toNat) =
+                      array64 (arr + 24#64 + 8#64 * i)
+                        [boxNat baObj.scalarData[i.toNat].toNat] := by
+                    simp [array64, sep_emp]
+                  try rw [hshVal] at hm2
+                  try rw [BitVec.or_comm 1#64] at hm2
+                  try rw [hshVal] at hm2
+                  rw [hptrNext, hremNext, hcell] at hm2
+                  have hm2' : (rtC0Inv rt st1 ⋆ cell64 arr arrHeaderWord ⋆
+                      cell64 (arr + 8#64) (BitVec.ofNat 64 n) ⋆
+                      cell64 (arr + 16#64) (BitVec.ofNat 64 n) ⋆
+                      array64 (arr + 24#64)
+                        ((baObj.scalarData.take (i + 1#64).toNat).map (fun b => boxNat b.toNat)) ⋆
+                      region (arr + 24#64 + BitVec.ofNat 64 (8 * (i + 1#64).toNat))
+                        (8 * (n - (i + 1#64).toNat)) ⋆ lcnfHeap objs ⋆ R) m2 := by
+                    rw [htake, hApp]
+                    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
+                  exact hL (n - (i + 1#64).toNat) (i + 1#64, ()) m2
+                    (by rw [hi1To, ← hremEq]; exact Nat.sub_lt_sub_left hilt (Nat.lt_succ_self _))
+                    ⟨by rw [hi1To]; exact hilt, rfl, hm2'⟩
       · dsimp only at hiLe
         have hiEq : i.toNat = n := Nat.le_antisymm hiLe (Nat.not_lt.mp hilt)
         have hcmpF' : ¬ i < BitVec.ofNat 64 n := by rw [BitVec.lt_def, hnTo]; exact hilt
@@ -227,24 +238,28 @@ public theorem lcnf_ba_data_wp (Γ : Env)
             framecalc [-FC.cell64_eq_bytes, -FC.region_open]
           have hmP := r2b_mkArrObj_mem_of_parts hparts
           framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-        r2b_steps
-        r2b_call hr2_dec_obj
-        dsimp only [r2DecObjSpec, vals, Tup.map, Arg.val]
-        have hnotNull : ¬ (ba = 0#64 ∨ (ba &&& 1#64) ≠ 0#64) := by
-          simp [ha ▸ hcan.1, ha ▸ bv64_and1_zero_of_mod8 hcan.2.1]
-        rw [ite_eq_right hnotNull]
-        refine ⟨st1, objs, lcnfObjMem arrObj ⋆ R, ⟨baObj, hmem, ha, fun hrc1 => ?_⟩,
-          hwfObjs, (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
-          fun st2 objs' m2 hpr2 hrem2 hdec hm2 => ?_⟩
-        · rw [workCap_eq_of_preservesMeta hpr1]; exact hrc1Ok hrc1
-        · r2b_steps
-          exact hk arr st2 objs' m2 harr0 harr8 (hpr1.trans hpr2) (by omega) hcanArr hdec
-            (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
+        sym =>
+          fsteps
+          tactic =>
+            refine wp_call_of_spec _ _ (hr2_dec_obj _ _ _ _ ?_)
+            dsimp only [r2DecObjSpec, vals, Tup.map, Arg.val]
+            have hnotNull : ¬ (ba = 0#64 ∨ (ba &&& 1#64) ≠ 0#64) := by
+              simp [ha ▸ hcan.1, ha ▸ bv64_and1_zero_of_mod8 hcan.2.1]
+            rw [ite_eq_right hnotNull]
+            refine ⟨st1, objs, lcnfObjMem arrObj ⋆ R, ⟨baObj, hmem, ha, fun hrc1 => ?_⟩,
+              hwfObjs, (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
+              fun st2 objs' m2 hpr2 hrem2 hdec hm2 => ?_⟩
+            · rw [workCap_eq_of_preservesMeta hpr1]; exact hrc1Ok hrc1
+            · sym =>
+                fsteps
+                tactic =>
+                  exact hk arr st2 objs' m2 harr0 harr8 (hpr1.trans hpr2) (by omega) hcanArr hdec
+                    (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
     · intro J hJ
       exact @hJ n (0#64, ()) m1
         ⟨by simp, by simp, (by
           simp only [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.sub_zero, Nat.mul_zero,
             List.take_zero, List.map_nil, array64, BitVec.add_zero]
-          framecalc [-FC.cell64_eq_bytes, -FC.region_open])⟩
+          framecalc [-FC.cell64_eq_bytes, -FC.region_open])⟩ }⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

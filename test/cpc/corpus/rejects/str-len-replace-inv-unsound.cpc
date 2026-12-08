@@ -1,0 +1,6 @@
+(step @bad (= (str.len (str.replace "a" "a" "bb")) (str.len "a"))
+  :rule str-len-replace-inv :args ("a" "a" "bb"))
+(step @isfalse
+  (= (= (str.len (str.replace "a" "a" "bb")) (str.len "a")) false)
+  :rule evaluate :args ((= (str.len (str.replace "a" "a" "bb")) (str.len "a"))))
+(step @false false :rule eq_resolve :premises (@bad @isfalse))

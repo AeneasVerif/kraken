@@ -801,6 +801,10 @@ private theorem sig_of_mem_sigs_eq' :
   | [], _ :: _, h, _, _, _, _ => by simp at h
   | _ :: _, [], h, _, _, _, _ => by simp at h
 
+private theorem mem_vibesatHostTable_of_leaf {e : SpecEntry}
+    (h : e ∈ Kissat.Proofs.Full.fullLeafSpecs) : e ∈ vibesatHostTable := by
+  simp only [vibesatHostTable, vibesatHostSpecs, List.mem_append, h, true_or]
+
 private theorem env_full_agree_vibesat_leaf_ex :
     ∀ {f as bs}, (f, as, bs) ∈ kissat40Fns.map Fn.sig →
       ∀ xs m P E, fullEnv f as bs xs m P E ↔ vibesatHostEnv f as bs xs m P E := by
@@ -817,7 +821,7 @@ private theorem env_full_agree_vibesat_leaf_ex :
   have he_full : e ∈ Kissat.Proofs.Full.fullSpecs := by
     rw [Kissat.Proofs.Full.fullSpecs]; exact List.mem_append_left _ he_leaf
   have he_host : e ∈ vibesatHostTable :=
-    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ he_leaf))
+    mem_vibesatHostTable_of_leaf he_leaf
   exact
     ⟨fun hf => env_ofTable_transfer' Kissat.Proofs.Full.fullSpecs_nodup vibesatHostTable_nodup
         he_full he_host hnm has hrs hf,
@@ -899,7 +903,7 @@ private theorem k40_not_overridden12_other :
   t_kernel_rfl
 
 private theorem tail_not_vibesatDet_other :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       !(vibesatDetNames.any (· == fn.name)) ||
         fn.name == "vibesat_preprocess_m6" ||
         fn.name == "vibesat_search_m6" ||
@@ -908,7 +912,7 @@ private theorem tail_not_vibesatDet_other :
   t_kernel_rfl
 
 private theorem tail_sig_check :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       (fn.name != "vibesat_solve_bytes" ||
         (fn.as == [i64, i64, i64, i64, i64] && fn.rs == [i64])) &&
       (fn.name != "vibesat_preprocess_m6" ||
@@ -928,7 +932,7 @@ private theorem kissat40_callsOk_none_check :
   t_kernel_rfl
 
 private theorem tail_det_calls_none :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       fn.name == "vibesat_solve_bytes_wasm" ||
       fn.name == "vibesat_solve_bytes" ||
       exprCallsNone vibesatDetNames
@@ -1014,27 +1018,24 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
           (hHas "kissat_parse_header" kissatParseHeaderSpec (.inl rfl) (fun xs' m' Q' X' hs =>
             Env.ofTable_of_mem (e := ⟨"kissat_parse_header", [i64, i64, i64], [.bool],
               kissatParseHeaderSpec, true⟩)
-              (by
-                refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
+              (mem_vibesatHostTable_of_leaf (by
                 simp [Kissat.Proofs.Full.fullLeafSpecs,
-                  Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs])
+                  Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs]))
               vibesatHostTable_nodup hs))
           (hHas "kissat_next_lit" kissatNextLitSpec (.inr (.inl rfl)) (fun xs' m' Q' X' hs =>
             Env.ofTable_of_mem (e := ⟨"kissat_next_lit", [i64, i64], [i64],
               kissatNextLitSpec, true⟩)
-              (by
-                refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
+              (mem_vibesatHostTable_of_leaf (by
                 simp [Kissat.Proofs.Full.fullLeafSpecs,
-                  Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs])
+                  Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs]))
               vibesatHostTable_nodup hs))
           (hHas "kissat_skip_ws_comments" kissatSkipWsCommentsSpec (.inr (.inr rfl))
             (fun xs' m' Q' X' hs =>
               Env.ofTable_of_mem (e := ⟨"kissat_skip_ws_comments", [i64, i64], [i64],
                 kissatSkipWsCommentsSpec, true⟩)
-                (by
-                  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
+                (mem_vibesatHostTable_of_leaf (by
                   simp [Kissat.Proofs.Full.fullLeafSpecs,
-                    Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs])
+                    Kissat.Proofs.FullLeaf.prePropLeafSpecs, Spec.Dimacs.specs]))
                 vibesatHostTable_nodup hs))
           xs m Q X hspec_cm
       · have hksplit :
@@ -1155,7 +1156,8 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
           have hf_eq := (detEnv_eq_fullEnv_of_not_mem hnot12).mp hdk
           have hhost := (env_full_agree_vibesat_leaf_ex hg_k xs' m' Q' X').mp hf_eq
           exact vibesatHostEnv_le_full topoMod g as bs xs' m' Q' X' hhost
-    · have hfn_tail : fn ∈ XorGaussWasm.fns ++ Vibesat.Src.Search.fns := htail_eq ▸ by simp
+    · have hfn_tail : fn ∈ (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns :=
+        htail_eq ▸ by simp
       by_cases hwasm : fn.name = "vibesat_solve_bytes_wasm"
       · obtain rfl : fn = fnVibesatSolveBytesWasm := by
           have hfnd_v := (List.nodup_append.mp hnd_full).1

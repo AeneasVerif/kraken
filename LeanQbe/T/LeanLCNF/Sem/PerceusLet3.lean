@@ -1017,7 +1017,7 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
               (ty.needsRc = d.retTy.needsRc ∨ ty = .tobject ∧ d.retTy = .tagged) ∧
               (ty = .object → d.retTy = .object) ∧ (ty = .tagged → d.retTy = .tagged) := by
             rw [← hrty] at hnr_eq hobj_imp htag_imp hw_eq hsc_eq
-            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, lcTy_beq_iff]
+            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
               at hnr_eq hobj_imp htag_imp
             exact ⟨hsc_eq, hw_eq, hnr_eq, hobj_imp, htag_imp⟩
           have hpost := rcInv_after_call (rty := d.retTy) hrc hcl hpo hhih happ hfr

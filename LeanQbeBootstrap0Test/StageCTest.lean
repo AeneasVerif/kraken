@@ -5,6 +5,7 @@ import LeanQbe.T.Bootstrap0.Sound0
 import LeanQbe.T.Amd64.ScalarTarg
 import Kraken.X64.PrintATT
 import Lean
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Bootstrap0.StageC
 
@@ -70,18 +71,18 @@ theorem stageC_printAsm_eq_toATT :
 
 /-! ## 4. Single-Line `#print axioms` Audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms stageC_bridge_ok
-#print axioms stageC_compile_ok
-#print axioms stageC_bounds_ok
-#print axioms stageC_small
-#print axioms stageC_acyc
-#print axioms stageC_okGuards
-#print axioms stageC_moduleOk
-#print axioms stageC_host_ok
-#print axioms stageC_sqr_exec7
-#print axioms stageC_pipe_exec100
-#print axioms stageC_sat_var_exec42
-#print axioms stageC_sat_sign_exec43
-#print axioms stageC_sat_neg_exec42
+#assert_std3 stageC_bridge_ok
+#assert_std3 stageC_compile_ok
+#assert_std3 stageC_bounds_ok
+#assert_std3 stageC_small
+#assert_std3 stageC_acyc
+#assert_std3 stageC_okGuards
+#assert_std3 stageC_moduleOk
+#assert_std3 stageC_host_ok
+#assert_std3 stageC_sqr_exec7
+#assert_std3 stageC_pipe_exec100
+#assert_std3 stageC_sat_var_exec42
+#assert_std3 stageC_sat_sign_exec43
+#assert_std3 stageC_sat_neg_exec42
 
 end LeanQbeBootstrap0Test.StageCTest

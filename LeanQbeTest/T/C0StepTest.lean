@@ -8,6 +8,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -247,10 +248,10 @@ theorem svEnv_moduleOk : ModuleOk svEnv sv_module :=
 theorem svEnv_noExit : ∀ f as bs xs m Q X X', svEnv f as bs xs m Q X → svEnv f as bs xs m Q X' :=
   Env.ofTable_noExit (by simp [svTable])
 
-#print axioms sv_find_wp
-#print axioms sv_backtrack_wp
-#print axioms svEnv_moduleOk
-#print axioms svEnv_noExit
+#assert_std3 sv_find_wp
+#assert_std3 sv_backtrack_wp
+#assert_std3 svEnv_moduleOk
+#assert_std3 svEnv_noExit
 
 /-! ## Embedded-struct flattening & single-source `c0_layout_lemmas!` -/
 
@@ -463,12 +464,12 @@ theorem arith_ext_wp (a b : BitVec 64) (cin : Bool) (Q : Post [i64])
 
 end SharedWpTests
 
-#print axioms nested_step_wp
-#print axioms deep_read_bump_wp
-#print axioms single_swap_wp
-#print axioms sdiv_srem_pos_wp
-#print axioms ptr_diff_u32_wp
-#print axioms arith_ext_wp
+#assert_std3 nested_step_wp
+#assert_std3 deep_read_bump_wp
+#assert_std3 single_swap_wp
+#assert_std3 sdiv_srem_pos_wp
+#assert_std3 ptr_diff_u32_wp
+#assert_std3 arith_ext_wp
 
 end LeanQbeTest.T.C0StepTest
 end

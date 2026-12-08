@@ -11,10 +11,12 @@ import LeanQbe.T.Examples.FastInterp.KissatFi
 import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KissatFi
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # FastInterp Base-0 Adapter Kit & Kissat Wrapper Test Suite (`FastInterpWrapTest`)
@@ -215,49 +217,49 @@ example := @DetPlacementOk.twoBuf_iff
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.interpFlat_frame
-#print axioms LeanQbe.T.interpFlat_frame_sep
-#print axioms LeanQbe.T.interpFn_frame
-#print axioms LeanQbe.T.interpFn_frame_sep
-#print axioms LeanQbe.T.detOutcome_frame
-#print axioms LeanQbe.T.detOutcome_frame_sep
-#print axioms LeanQbe.T.detOutcome_frame_of_wp
-#print axioms LeanQbe.T.detOutcome_frame_of_env
-#print axioms LeanQbe.T.interpFlat_mono_mod
-#print axioms LeanQbe.T.interpFn_mono_mod
-#print axioms LeanQbe.T.detOutcome_mono_mod
+#assert_std3 LeanQbe.T.interpFlat_frame
+#assert_std3 LeanQbe.T.interpFlat_frame_sep
+#assert_std3 LeanQbe.T.interpFn_frame
+#assert_std3 LeanQbe.T.interpFn_frame_sep
+#assert_std3 LeanQbe.T.detOutcome_frame
+#assert_std3 LeanQbe.T.detOutcome_frame_sep
+#assert_std3 LeanQbe.T.detOutcome_frame_of_wp
+#assert_std3 LeanQbe.T.detOutcome_frame_of_env
+#assert_std3 LeanQbe.T.interpFlat_mono_mod
+#assert_std3 LeanQbe.T.interpFn_mono_mod
+#assert_std3 LeanQbe.T.detOutcome_mono_mod
 
-#print axioms LeanQbe.T.Examples.FastInterp.FiHdr.decode?_encode
-#print axioms LeanQbe.T.Examples.FastInterp.loadVal_fiHdr_p0
-#print axioms LeanQbe.T.Examples.FastInterp.loadVal_fiHdr_p1
-#print axioms LeanQbe.T.Examples.FastInterp.fiAlign64Bv_no_wrap_of_sub_le
-#print axioms LeanQbe.T.Examples.FastInterp.fiAlign64Bv_sub_le_iff
-#print axioms LeanQbe.T.Examples.FastInterp.bytes_zero_hdr_split
-#print axioms LeanQbe.T.Examples.FastInterp.bytes_zero_split16
-#print axioms LeanQbe.T.Examples.FastInterp.region_align64_split
-#print axioms LeanQbe.T.Examples.FastInterp.bytes_zeros_align64_split
-#print axioms LeanQbe.T.Examples.FastInterp.fiInitMem_split
-#print axioms LeanQbe.T.Examples.FastInterp.fiInitMem_to_regions
-#print axioms LeanQbe.T.Examples.FastInterp.moduleOk_linkEntry
-#print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_twoBuf64_ok
-#print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_detBuffersOk
-#print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_disjoint
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_spec6At_of_wp
-#print axioms LeanQbe.T.Examples.FastInterp.wrap6_spec6At_of_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.FiHdr.decode?_encode
+#assert_std3 LeanQbe.T.Examples.FastInterp.loadVal_fiHdr_p0
+#assert_std3 LeanQbe.T.Examples.FastInterp.loadVal_fiHdr_p1
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiAlign64Bv_no_wrap_of_sub_le
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiAlign64Bv_sub_le_iff
+#assert_std3 LeanQbe.T.Examples.FastInterp.bytes_zero_hdr_split
+#assert_std3 LeanQbe.T.Examples.FastInterp.bytes_zero_split16
+#assert_std3 LeanQbe.T.Examples.FastInterp.region_align64_split
+#assert_std3 LeanQbe.T.Examples.FastInterp.bytes_zeros_align64_split
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiInitMem_split
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiInitMem_to_regions
+#assert_std3 LeanQbe.T.Examples.FastInterp.moduleOk_linkEntry
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiInnerPlacement_twoBuf64_ok
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiInnerPlacement_detBuffersOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.fiInnerPlacement_disjoint
+#assert_std3 LeanQbe.T.Examples.FastInterp.wrap5Fuel_spec6At_of_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.wrap6_spec6At_of_wp
 
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_dual_wp
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiModOfDual_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiEnvOf_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiDualEnvOf_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_dual_wp
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_dual_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiRecheckModel_sound
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiWrapMod_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_dual_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiModOf_moduleOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiModOfDual_moduleOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiEnvOf_noExit
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiDualEnvOf_noExit
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_dual_wp
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_detOutcome
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissat_solve_fi_base0_dual_detOutcome
+#assert_std3 LeanQbe.T.Examples.FastInterp.kissatFiRecheckModel_sound
 
 end LeanQbeTest.T.FastInterpWrapTest

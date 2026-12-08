@@ -4,6 +4,8 @@ import LeanQbe.T.GvnLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Tests of `LeanQbe.T.Gvn`
@@ -290,5 +292,15 @@ theorem scaleLive250_gvn_out : Func.gvn scaleLive250 = scaleLive250 := by
 theorem scaleLive250_wf : scaleLive250.Wf := by t_wf_reify
 
 theorem gvn_scaleLive250_wf : (Func.gvn scaleLive250).Wf := Func.gvn_wf scaleLive250_wf
+
+
+#assert_std3 prog_gvn_out
+#assert_std3 prog_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``gvn_prog_wf, ``prog_gvn_spec, ``effectsProg_gvn_out, ``effectsProg_wf, ``gvn_effectsProg_wf,
+  ``multiVecSiblingProg_gvn_out, ``multiVecSiblingProg_wf, ``gvn_multiVecSiblingProg_wf,
+  ``multiVecSiblingProg_gvn_spec, ``groupProg_gvn_out, ``groupProg_wf, ``gvn_groupProg_wf,
+  ``floatProofProg_gvn_out, ``floatProofProg_wf, ``floatProofProg_gvn_spec,
+  ``scaleLive250_gvn_out, ``scaleLive250_wf, ``gvn_scaleLive250_wf]
 
 end LeanQbe.T.GvnTest

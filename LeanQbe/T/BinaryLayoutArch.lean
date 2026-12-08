@@ -22,12 +22,12 @@ public section
 
 namespace LeanQbe.T
 
-/-- Per-ISA `Host.ofLayout` adapter tying a `Target` to a `Kraken.Layout`. -/
+/-- Per-ISA `Host.ofLayout` adapter tying a `Target` to a `Kraken.LayoutSpec`. -/
 structure BinaryHostKit (T : Target) (Instr Const : Type)
     (hProg : List T.Directive = List (Kraken.Directive Instr Const)) where
   mkHost :
     (prog : List (Kraken.Directive Instr Const)) →
-    (layout : Kraken.Layout Instr Const) →
+    (layout : Kraken.LayoutSpec Instr Const) →
     ((layout.apply prog).sizeBefore prog.length < 2 ^ 64) →
     T.mach.Host
   prog_mkHost : ∀ prog layout hsmall,
@@ -41,9 +41,9 @@ theorem dirCast_roundtrip {α β : Type} (h : α = β) (x : α) :
     (h ▸ (h ▸ x : β) : α) = x := by
   cases h; rfl
 
-/-- Construct a `Kraken.Layout` from a binary start VMA and size table. -/
+/-- Construct a `Kraken.LayoutSpec` from a binary start VMA and size table. -/
 @[instance_reducible, expose] def archBinaryLayout (Instr Const : Type) (start : Int64)
-    (sizes : Array Nat) (hpos : sizes.all (· > 0) = true) : Kraken.Layout Instr Const :=
+    (sizes : Array Nat) (hpos : sizes.all (· > 0) = true) : Kraken.LayoutSpec Instr Const :=
   tableLayout Instr Const start sizes hpos
 
 /-- Construct a concrete `T.mach.Host` from a verified program and binary size table. -/

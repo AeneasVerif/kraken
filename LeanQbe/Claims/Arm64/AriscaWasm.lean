@@ -7,6 +7,7 @@ module
 public import Kraken.Separation
 public import LeanQbe.T.Arm64.AriscaCertWasmFull
 public import LeanQbe.T.Arm64.AriscaCertWasmGuest
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 
 /-!
 # Verified Wasm-Sandboxed ARiSCA Checker & 310-Fn Guest on AAPCS64 (`Claims/Arm64/AriscaWasm.lean`)
@@ -17,7 +18,10 @@ public import LeanQbe.T.Arm64.AriscaCertWasmGuest
    `_linked_certScc_fnSpec`, `_bytes_eventually`: links any `.acyc` guest (`≤ 30720 B`).
 2. **Closed `310`-fn C++ Wasm guest (`guestArm64CertScc`, landed):**
    `ariscaArm64WasmGuest_stack_bound` (`5440 B ≤ 30720 B`), `_linked_fnSpec`, `_bytes_eventually`
-   discharge guest hypotheses on `guestWm` (`build_wasm.py`; `.wasm` correspondence unproved).
+   discharge guest hypotheses on `guestWm`. `ariscaArm64WasmGuest_wasmBytes_decode`
+   (`_wasmBytes_size`) kernel-proves (`≤ std3`) that `guestWmWasmBytes` (`225,273` B)
+   decodes, normalizes, and lowers to `guestWm`; C++20→`.wasm` compilation (`clang`/`wasm-ld`
+   via `build_wasm.py`) sits outside Lean.
 -/
 
 set_option autoImplicit false
@@ -28,6 +32,7 @@ open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmGuest
+open LeanQbe.T.Examples.Arisca.Build.GuestWm LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 
 public section
 
@@ -221,6 +226,18 @@ theorem ariscaArm64WasmGuest_bytes_eventually [hh : Host] (k_g k_h : Nat)
   AriscaCertWasmGuest.ariscaArm64WasmGuest_bytes_eventually k_g k_h hc_g hc_h hu bytesDescPtr vmCtx
     fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R haigLen hmemPre s ra
     Rext hx0 hx1 hx2 hx3 hx4 hra hsp hmemS
+
+/-- Kernel-checked `.wasm` binary provenance (`≤ std3`): `guestWmWasmBytes` (`225,273` B)
+decodes, normalizes, and lowers directly to `guestWm` (`guestArm64CertScc`). -/
+theorem ariscaArm64WasmGuest_wasmBytes_decode :
+    decodeNormalizeAndLowerWasm coreNormCfg guestWmWasmBytes =
+      .ok (guestWm, lowerModule guestWm) :=
+  guestWm_decodeNormalizeAndLowerWasm
+
+/-- Exact canonical `.wasm` binary size (`225,273` bytes) for `guestWmWasmBytes`. -/
+theorem ariscaArm64WasmGuest_wasmBytes_size :
+    guestWmWasmBytes.size = 225273 :=
+  guestWmWasmBytes_size
 end
 
 /-- info: 'LeanQbe.Claims.Arm64.AriscaWasm.ariscaCircuitProp_def' depends on axioms:
@@ -263,4 +280,12 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.AriscaWasm.ariscaArm64WasmGuest_bytes_eventually
+/-- info: 'LeanQbe.Claims.Arm64.AriscaWasm.ariscaArm64WasmGuest_wasmBytes_decode'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AriscaWasm.ariscaArm64WasmGuest_wasmBytes_decode
+/-- info: 'LeanQbe.Claims.Arm64.AriscaWasm.ariscaArm64WasmGuest_wasmBytes_size'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Arm64.AriscaWasm.ariscaArm64WasmGuest_wasmBytes_size
 end LeanQbe.Claims.Arm64.AriscaWasm

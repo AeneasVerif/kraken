@@ -145,6 +145,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | ["Int64", op] => isPhase1Int64Prim op arity retTy
   | ["System", "Platform", "getNumBits"] => retTy.width == 64
   | ["getObjTagNat"] => (arity == 1 || arity == 2) && retTy.width == 64
+  | ["outOfBounds", "_redArg"] => arity == 1 && retTy.width == 64
   | [ty, op] =>
     match uintWidth? ty with
     | some w => isPhase1UintPrim w op arity retTy
@@ -239,31 +240,6 @@ open Std.ExtHashMap
 
 /-! ## 2. `VEnv` / `JEnv` & `LM` Fresh-Counter Invariants -/
 
-private theorem castTy_self' {V : Ty → Type} : (t : Ty) → (v : V t) → castTy t t v = some v
-  | .bool, _ => rfl
-  | .bits _, _ => by dsimp only [castTy]; simp
-  | .float _, _ => by dsimp only [castTy]; simp
-  | .pair a b, _ => by
-    dsimp only [castTy]
-    cases ha : tyDecEq a a with
-    | isFalse hne => exact absurd rfl hne
-    | isTrue ea =>
-      cases hb : tyDecEq b b with
-      | isFalse hne => exact absurd rfl hne
-      | isTrue eb =>
-        have ha' : ea = rfl := rfl
-        have hb' : eb = rfl := rfl
-        rw [ha', hb']
-
-private theorem castListTy_self' {L : List Ty → Type} (ts : List Ty) (l : L ts) :
-    castListTy ts ts l = some l := by
-  dsimp only [castListTy]
-  cases h : listTyDecEq ts ts with
-  | isFalse hne => exact absurd rfl hne
-  | isTrue heq =>
-    have h' : heq = rfl := rfl
-    rw [h']
-
 /-- All variable IDs mentioned by an `LArg` are strictly below counter `n`. -/
 @[expose] def argIdsBelow (a : LArg) (n : Nat) : Prop :=
   match a with
@@ -331,21 +307,6 @@ theorem ctxIdsBelow_setLoop {c : LCtx} {lbl n : Nat}
     ctxIdsBelow { c with loop? := some lbl } n :=
   ⟨hc.1, hc.2.1, hc.2.2.1, fun _ h => by cases h; exact hlbl⟩
 
-private theorem mem_of_lookup_eq_some {α β : Type} [BEq α] [LawfulBEq α] :
-    ∀ {xs : List (α × β)} {k : α} {v : β}, xs.lookup k = some v → (k, v) ∈ xs
-  | [], _, _, h => by cases h
-  | (k', v') :: rest, k, v, h => by
-    dsimp only [List.lookup] at h
-    cases hk : (k == k') with
-    | true =>
-      simp only [hk, Option.some.injEq] at h
-      have heq : k = k' := eq_of_beq hk
-      subst heq; subst h
-      exact List.mem_cons_self ..
-    | false =>
-      simp only [hk] at h
-      exact List.mem_cons_of_mem _ (mem_of_lookup_eq_some h)
-
 theorem ctxIdsBelow_lookup_var {c : LCtx} {n x : Nat} {a : LArg} {ty : LcTy}
     (hc : ctxIdsBelow c n) (hlu : c.vars.lookup x = some (a, ty)) : argIdsBelow a n :=
   hc.2.1 (x, a, ty) (mem_of_lookup_eq_some hlu)
@@ -353,27 +314,6 @@ theorem ctxIdsBelow_lookup_var {c : LCtx} {n x : Nat} {a : LArg} {ty : LcTy}
 theorem ctxIdsBelow_lookup_jp {c : LCtx} {n j lbl : Nat} {ts : List LcTy}
     (hc : ctxIdsBelow c n) (hlu : c.jps.lookup j = some (lbl, ts)) : lbl < n :=
   hc.2.2.1 (j, lbl, ts) (mem_of_lookup_eq_some hlu)
-
-@[scoped grind =] theorem c0VEnv_get_set_self (ρ : Frontend.C0.VEnv) (id : Nat) (t : Ty)
-    (v : Val t) :
-    (ρ.set id t v).get id t = some v := by
-  simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, ↓reduceIte]
-  exact castTy_self' t v
-
-@[scoped grind =] theorem c0VEnv_get_set_ne (ρ : Frontend.C0.VEnv) {id id' : Nat} (hne : id ≠ id')
-    (t u : Ty) (v : Val t) :
-    (ρ.set id' t v).get id u = ρ.get id u := by
-  simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, hne, ↓reduceIte]
-
-@[scoped grind =] theorem LArg.eval_vArg_set_self (ρ : Frontend.C0.VEnv) (v : Frontend.C0.LVar)
-    (val : Val v.ty) :
-    LArg.eval (ρ.set v.id v.ty val) v.ty (vArg v) = some val := by
-  simp only [LArg.eval, vArg, ↓reduceIte]
-  exact c0VEnv_get_set_self ρ v.id v.ty val
-
-@[scoped grind =] theorem LArg.eval_imm_self (ρ : Frontend.C0.VEnv) (t : Ty) (v : Val t) :
-    LArg.eval ρ t (.imm t v) = some v := by
-  simp only [LArg.eval, ↓reduceDIte]
 
 theorem LArg.eval_set_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n id : Nat}
     {t u : Ty} {v : Val t}
@@ -419,16 +359,6 @@ theorem evalArgs_bind_of_ltBound {ρ : Frontend.C0.VEnv} {n : Nat} :
     dsimp only [evalArgs]
     rw [LArg.eval_bind_of_ltBound (has a (List.mem_cons_self ..)) xs hge,
       evalArgs_bind_of_ltBound xs (fun a' ha' => has a' (List.mem_cons_of_mem _ ha')) hge]
-
-@[scoped grind =] theorem JEnv.get_set_self (J : JEnv) (lid : Nat) (ts : List Ty) (k : Cont ts) :
-    (J.set lid ts k).get lid ts = some k := by
-  simp only [JEnv.get, JEnv.set, ↓reduceIte]
-  exact castListTy_self' ts k
-
-@[scoped grind =] theorem JEnv.get_set_ne (J : JEnv) {lid lid' : Nat} (hne : lid ≠ lid')
-    (ts us : List Ty) (k : Cont ts) :
-    (J.set lid' ts k).get lid us = J.get lid us := by
-  simp only [JEnv.get, JEnv.set, hne, ↓reduceIte]
 
 theorem JEnv.get_set_of_lt (J : JEnv) {lid lid' n : Nat} (hlt : lid < n) (hle : n ≤ lid')
     (ts us : List Ty) (k : Cont ts) :

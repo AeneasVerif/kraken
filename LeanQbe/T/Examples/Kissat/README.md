@@ -32,7 +32,7 @@ exhausted).
 
 | Mode | Entrypoint / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
-| **1. Certified native CLI (`.o`)** | [`bench/kissat/build_solver.sh`](../../../../bench/kissat/build_solver.sh) `--emit obj-certified` | Linux x86-64 / AArch64 (`AsmV2` ELF64 `.o` + `kissat_cli.c`) | Closed Kraken assembly cert + kernel `emit_eq` + conditional `.text` `obj_sound_aligned` (`KissatFidelity` only) |
+| **1. Certified native CLI (`.o`)** | [`bench/kissat/build_solver.sh`](../../../../bench/kissat/build_solver.sh) `--emit obj-certified` | Linux x86-64 / AArch64 (`AsmV2` ELF64 `.o` + `kissat_cli.c`) | Closed Kraken assembly cert + kernel `emit_eq` + conditional `.text`-only `obj_sound_aligned` (`lm.relocs = []`; ELF64 serialization, `kissat_cli.c`, & linking sit outside proofs; `KissatFidelity` only) |
 | **2. Native CLI (`.s` assembly)** | [`bench/kissat/build_solver.sh`](../../../../bench/kissat/build_solver.sh) `--emit asm` | Linux x86-64 / AArch64 (`KissatFidelity` or `Plain`) | Closed Kraken assembly cert at default `--inline-max 0` (uncertified if `--inline-max > 0` or `--debug`) |
 | **3. Unverified C99 (`C0-direct`)** | [`bench/kissat/build_c0_direct.sh`](../../../../bench/kissat/build_c0_direct.sh) | Host `clang -O3` / ASan+UBSan | **None** — differential benchmarking, sanitizer testing, and lockstep debugging only |
 | **4. Verified bytecode VM (`FastInterp`)** | `fastinterp_bench` ([`BenchMain.lean`](../../FastInterp/BenchMain.lean)) or [`stage_fi_8suite_static.py`](../../../../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`419`-fn `kissatFiMod`, `vibesatFiAllMod`) | Fuel-free QBE-IR + VM soundness (`<= std3`), zero C/CPU-ISA assumptions on the solver binary |
@@ -134,9 +134,9 @@ Every listed Lean theorem is kernel-checked with only Lean's three standard axio
 | :--- | :---: | :---: | :--- | :--- |
 | **`KissatFidelity`** (`.s` / `--emit obj-certified`) | **Assembly** (closed, `∀ Host`) | `1,816 B` / `1,600 B` | [`X64/KissatFidelity`](../../../Claims/X64/KissatFidelity.lean), [`Arm64/KissatFidelity`](../../../Claims/Arm64/KissatFidelity.lean) (`entry_bound`, `module_fnspec`, `solve_bytes_unsat_{x64,arm64}`, `unsat_correct`); [`X64/KissatFidelityNv`](../../../Claims/X64/KissatFidelityNv.lean), [`Arm64/KissatFidelityNv`](../../../Claims/Arm64/KissatFidelityNv.lean) (`run_unsat`, `run_unsat_php`, `run_unsat_cdcl`, `run_sat`, `fid_{x64,arm64}_emit_eq`, `fid_{x64,arm64}_obj_sound{,_aligned}`) | Total termination, callee-saved & heap framing, `ret ∈ {0, 10, 20}`, `20 → ∃ cnf, parseDimacs = some cnf ∧ cnf.Unsat`, `10 → ∃ cnf α, parseDimacs = some cnf ∧ cnf.Sat α`; concrete unit, `PHP(3,2)`, `3v8c` CDCL (`conflicts=5, decisions=3, learned=2`) & SAT witnesses; kernel `compileModule` equality and conditional `.o` `.text` refinement (`relocs = []`) |
 | **`KissatPlain`** (`59` fns) | **Assembly** (closed, `∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/KissatPlain`](../../../Claims/X64/KissatPlain.lean), [`Arm64/KissatPlain`](../../../Claims/Arm64/KissatPlain.lean) (`module_fnspec`, `solve_{x64,arm64}_{correct,sound}`, `{x64,arm64}_{unsat,sat}_nonvacuous`) | Total termination, ABI/heap framing, dual SAT + UNSAT soundness, concrete 1-var SAT and UNSAT runs |
-| **`Vibesat`** (`438` host fns + Wasm extern) | **QBE** (closed host) + **Assembly** (guest-parametric) | `1,864 B` / `1,648 B` (guest `≤ 1,048 B` / `≤ 864 B`) | [`Core/VibesatGf2`](../../../Claims/Core/VibesatGf2.lean) (`vibesatHostModule_ok`, `vibesat_solve_bytes_unsat`, `vibesat_verify_vxg1_wp`, `vibesat_verify_vxg1_accept_nv`, `vibesat_commit_vxg1_accept_nv`, `unsat_of_xorVars_nil`, `xorVarsSound_of_parityMask`, `valid_wasm_semScc`), [`../Vibesat/Proofs/Cardinality.lean`](../Vibesat/Proofs/Cardinality.lean) (`cert`), [`X64/Vibesat`](../../../Claims/X64/Vibesat.lean), [`Arm64/Vibesat`](../../../Claims/Arm64/Vibesat.lean), [`X64/VibesatClosed`](../../../Claims/X64/VibesatClosed.lean), [`Arm64/VibesatClosed`](../../../Claims/Arm64/VibesatClosed.lean) | Host `ModuleOk`, GF(2) `3..5`-XOR parity extraction, `VXG1` verifier soundness (+ accepting `3v8c` `212 B` witness), root AMO-clique pigeonhole refuter soundness, dual SAT + UNSAT soundness when linked with any validated acyclic Wasm `XorGauss` guest |
-| **Determinism** (`Kissat` & `Vibesat`) | **QBE** + **Assembly** (`∀ Host`) | Same as above | [`Core/Determinism`](../../../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `kissat_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`, `vibesat_solve_bytes_det_ir`), [`X64/Determinism`](../../../Claims/X64/Determinism.lean), [`Arm64/Determinism`](../../../Claims/Arm64/Determinism.lean), [`X64/DeterminismVibesat`](../../../Claims/X64/DeterminismVibesat.lean), [`Arm64/DeterminismVibesat`](../../../Claims/Arm64/DeterminismVibesat.lean) | Existence of a buffer-address-independent pure function `F` predicting return code, SAT model (`extractSolverModel`), and masked scalar work bytes across all `DetBuffersOk` placements (`411` phase fns + `6` entry wrappers + `kissat_init_ptrs` = `418/418`) |
-| **`FastInterp`** (`Pack64VM`) | **QBE** + VM soundness | Heap-allocated VM frames | [`../FastInterp/SolverInstances.lean`](../FastInterp/SolverInstances.lean) (`kissatFiDual_full_verified6`, `kissatFiDual_full_runFastInterpRc_sound`), [`../FastInterp/KissatFiPrepass.lean`](../FastInterp/KissatFiPrepass.lean) (`kissatFiOptDual_pkg_runFastInterpRc_sound`) | Dual SAT + UNSAT soundness and `detOutcome` agreement for runtime-compiled `Pack64VM` bytecode; Vibesat `FastInterp` theorems remain guest-parametric ([`FastInterpVibesatFiTest.lean`](../../../../LeanQbeTest/T/FastInterpVibesatFiTest.lean)) |
+| **`Vibesat`** (`438` host fns + Wasm extern) | **QBE** (closed host) + **Assembly** (guest-parametric) | `1,864 B` / `1,648 B` (guest `≤ 1,048 B` / `≤ 864 B`) | [`Core/VibesatGf2`](../../../Claims/Core/VibesatGf2.lean) (`vibesatHostModule_ok`, `vibesat_solve_bytes_unsat`, `vibesat_verify_vxg1_wp`, `vibesat_verify_vxg1_accept_nv`, `vibesat_commit_vxg1_accept_nv`, `unsat_of_xorVars_nil`, `xorVarsSound_of_parityMask`, `valid_wasm_semScc`), [`../Vibesat/Proofs/Cardinality.lean`](../Vibesat/Proofs/Cardinality.lean) (`cert`), [`X64/Vibesat`](../../../Claims/X64/Vibesat.lean), [`Arm64/Vibesat`](../../../Claims/Arm64/Vibesat.lean), [`X64/VibesatClosed`](../../../Claims/X64/VibesatClosed.lean), [`Arm64/VibesatClosed`](../../../Claims/Arm64/VibesatClosed.lean) | Host `ModuleOk`, GF(2) `3..5`-XOR parity extraction, `VXG1` verifier soundness (+ accepting `3v8c` `212 B` witness), root AMO-clique pigeonhole refuter soundness, dual SAT + UNSAT soundness when linked with any validated acyclic Wasm `XorGauss` guest (`wm.auxBytes = 0`, `LinkedCert`) |
+| **Determinism** (`Kissat` & `Vibesat`) | **QBE** + **Assembly** (`∀ Host`) | Same as above | [`Core/Determinism`](../../../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `kissat_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`, `vibesat_solve_bytes_det_ir`), [`X64/Determinism`](../../../Claims/X64/Determinism.lean), [`Arm64/Determinism`](../../../Claims/Arm64/Determinism.lean), [`X64/DeterminismVibesat`](../../../Claims/X64/DeterminismVibesat.lean), [`Arm64/DeterminismVibesat`](../../../Claims/Arm64/DeterminismVibesat.lean) | Existence of a noncomputable (`Classical.choose`) buffer-address-independent pure function `F` predicting return code, SAT model (`extractSolverModel`), and masked scalar work bytes across all `DetBuffersOk` placements (`411` phase fns + `6` entry wrappers + `kissat_init_ptrs` = `418/418` live Kissat fns; Vibesat leaves `hGuestReloc` uninstantiated on any concrete Wasm guest) |
+| **`FastInterp`** (`Pack64VM`) | **QBE** + VM soundness | Heap-allocated VM frames | [`../FastInterp/SolverInstances.lean`](../FastInterp/SolverInstances.lean) (`kissatFiDual_full_verified6`, `kissatFiDual_full_runFastInterpRc_sound`), [`../FastInterp/KissatFiPrepass.lean`](../FastInterp/KissatFiPrepass.lean) (`kissatFiOptDual_pkg_runFastInterpRc_sound`) | Dual SAT + UNSAT soundness and `detOutcome` agreement for runtime-compiled `Pack64VM` bytecode (conditional on runtime `FastInterp.compile = .ok P` and `hFit < USize.size`); Vibesat `FastInterp` theorems remain guest-parametric ([`FastInterpVibesatFiTest.lean`](../../../../LeanQbeTest/T/FastInterpVibesatFiTest.lean)) |
 | **`ExportCnf`** (experimental) | **QBE** (`ir_conditional`) | — | [`ExportCnfSummary.lean`](ExportCnfSummary.lean) (`kissat_simplify_export_bytes_sound`) | `12`-fn IR wrapper proving UNSAT preservation (`cnfOut.Unsat → F0.Unsat`) **conditional** on unlinked `hMemInit` and `hLoaded` (not compiled to assembly) |
 | **`C0-direct`** (`clang -O3`) | **Unverified** | Host stack | None | None — relies on unverified `extract_c0_direct.py` and `clang` |
 
@@ -164,9 +164,13 @@ Every listed Lean theorem is kernel-checked with only Lean's three standard axio
   (which already carries `cnfOut.Unsat → F0.Unsat`), proves UNSAT preservation only (not
   equisatisfiability), and has no native certificate or execution witnesses. `C0-direct` is
   completely unverified.
-- **Determinism assumptions:** `DetBuffersOk` requires non-null buffers, 64-byte aligned `workPtr`,
-  and non-overflow headroom, and compares scalar work bytes with the `42` `FullHdr` absolute
-  pointer slots (plus `WasmVmCtx.mem_base` in Vibesat) masked.
+- **Determinism assumptions:** `F` in `Core/Determinism.lean` is noncomputable (`Classical.choose`),
+  not an explicit pure reference solver. `DetBuffersOk` requires non-null buffers, 64-byte aligned
+  `workPtr` (`workPtr.toNat % 64 = 0`), `2^40` address headroom (`< 2^64`), and
+  `inLen + workLen < 2^56`, and compares scalar work bytes with the `42` `FullHdr` absolute pointer
+  slots (plus `WasmVmCtx.mem_base` in Vibesat) masked. All `418/418` live Kissat functions are
+  discharged, whereas `vibesat_solve_bytes_det_ir` / `Claims/*/DeterminismVibesat` leave
+  `hGuestReloc` uninstantiated for `Vibesat`'s `11`-fn Wasm guest.
 
 ---
 
@@ -199,14 +203,16 @@ disagreements, `0` model errors, and `100%` 36-key algorithmic parity between `C
   In a local x86-64 `18`-CNF smoke run (`8` PHP/3SAT + `10` canaries), `FastInterp` ran at
   `13.143×` `clang -O3` (`11.933×` LeanQbe native) with `108/108` SAT/UNSAT model parity
   ([`docs/reports/fastinterp_arm64_readiness.md`](../../../../docs/reports/fastinterp_arm64_readiness.md)).
-  On AArch64, current `switch` dispatch lowers to a single shared indirect branch; computed-goto
-  and `musttail` dispatch remain prototype-only.
-- **Lockstep fidelity vs. upstream Kissat 4.0.4:** On `106` deduplicated DevRez CNFs at
-  `6f898710a`, `83 / 99` commonly solved instances matched upstream in exact `(status, conflicts,
-  search_ticks)` lockstep (`85 / 99` ticks lockstep, `0` verdict disagreements); the remaining
-  compacting-reduce and `elim_limit` divergences are diagnosed in
-  [`docs/reports/kissat_fid_compact3_spec.md`](../../../../docs/reports/kissat_fid_compact3_spec.md)
-  and are not yet patched on `HEAD`.
+  *(Note: `scripts/opt_pack64_c.py` now defaults to `--mode 256` 256-way direct-threaded
+  computed-goto on GCC/Clang with ISO C `switch` fallback; the `37596ed12` AArch64 report measured
+  the earlier `switch`-dispatch build.)*
+- **Lockstep fidelity vs. upstream Kissat 4.0.4:** On `106` deduplicated DevRez CNFs, historical
+  baseline `6f898710a` matched upstream in `83 / 99` commonly solved exact `(status, conflicts,
+  search_ticks)` lockstep (`85 / 99` ticks lockstep, `0` verdict disagreements; diagnosed in
+  [`docs/reports/kissat_fid_compact3_spec.md`](../../../../docs/reports/kissat_fid_compact3_spec.md)).
+  Commit `a45990035` (`W3-KISSAT-LOCKSTEP-106`) subsequently patched [`Src/Eliminate.lean`](Src/Eliminate.lean)
+  (`+1/-6` LOC) and achieved **`106 / 106` exact 8-hash lockstep** with upstream Kissat 4.0.4 (`0`
+  divergences).
 
 ---
 
@@ -228,7 +234,7 @@ internal header ([`Src/Header.lean`](Src/Header.lean): `KissatDimacs` `32 B`, `F
 | **Total (`Src/Full.lean`)** | **`kissatModule`** (`0` externs, `0` exits, acyclic) | **41** | **418** |
 
 Directory overview: `Src/` (`46` files, incl. `Header.lean`, `HeaderElab.lean`, `Config.lean`,
-`InlPolicy.lean`, `Full.lean`), `Spec/` (`526` files), `Proofs/` (`840` files), `Build/` (`726`
+`InlPolicy.lean`, `Full.lean`), `Spec/` (`527` files), `Proofs/` (`842` files), `Build/` (`727`
 files — x86-64/AArch64 certificates, inlining plans, oracles), `DetReloc/` (address-independent
 determinism), `Ref/` (DIMACS & CNF specs), `Plain*.lean` (`59`-fn minimal solver), `ExportCnf*.lean`
 (`ir_conditional` simplify-export wrapper), and [`../Vibesat/`](../Vibesat/) (GF(2) + cardinality

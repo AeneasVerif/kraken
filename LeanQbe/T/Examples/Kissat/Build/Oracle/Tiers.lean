@@ -26,7 +26,7 @@ open LeanQbe.T
   ("kissat_get_watermark", ["kissat_tiers_ensure_init"]),
   ("kissat_set_watermark", ["kissat_tiers_ensure_init"]),
   ("kissat_decision_rate_init", ["kissat_tiers_ensure_init"]),
-  ("kissat_decision_rate_update", ["kissat_decision_rate_init", "f64u_add"]),
+  ("kissat_decision_rate_update", ["kissat_decision_rate_init"]),
   ("kissat_decision_rate_allow", ["kissat_tiers_ensure_init"])
 ]
 

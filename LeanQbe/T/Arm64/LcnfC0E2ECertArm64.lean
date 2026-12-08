@@ -5,15 +5,14 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.MainCertSeg
-meta import Lean
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
+meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 meta import LeanQbe.T.LeanLCNF.E2EDemos
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
-meta import Kraken.AArch64.Syntax
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -39,12 +38,13 @@ namespace LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Arm64
 open LeanQbe.T.LeanLCNF.E2EDemos Kraken
+open scoped LeanQbe.T
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreArm64Cert`) -/
 
 linked_seg_cert! e2eAddNatArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
   (lcnfProgMod e2eAddNatTfs) (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
-  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
+  (nX := 64) (chunkSize := 1) (maxBound := 2048) (maxDirs := 600)
 
 noncomputable def e2eAddNatArm64Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean
@@ -71,7 +71,7 @@ theorem e2eAddNatArm64_fnSpec [hh : Host] (k₀ : Nat)
 
 linked_seg_cert! e2eFactAccArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
   (lcnfProgMod e2eFactAccTfs) (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
-  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
+  (nX := 64) (chunkSize := 1) (maxBound := 2048) (maxDirs := 600)
 
 noncomputable def e2eFactAccArm64Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean

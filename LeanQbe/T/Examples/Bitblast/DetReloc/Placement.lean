@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.RelocBoundary
+public import LeanQbe.T.Det.BoundaryKit
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Cfg
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Check
 public import LeanQbe.T.Examples.Bitblast.DetReloc.CoreEnv
@@ -20,13 +20,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.FlatLemmas
 import Kraken.Separation
 import Kraken.Mem
@@ -51,8 +46,7 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -112,8 +106,8 @@ def bvHdrBytes (s : BVHdrState) : List UInt8 :=
 def MemShift (δ : BitVec 64) (m₁ m₂ : Mem 64) : Prop :=
   ∀ p : BitVec 64, m₂.get? (p + δ) = m₁.get? p
 
-def regionPart (ρ : Placement) (r : RegionId) (m : Mem 64) : Mem 64 :=
-  m.filter fun k _ => decide ((k - ρ.base r).toNat < ρ.size r)
+abbrev regionPart (ρ : Placement) (r : RegionId) (m : Mem 64) : Mem 64 :=
+  LeanQbe.T.Det.BoundaryKit.regionPart ρ r m
 
 /-- All `10` pointer fields of `BVHdrState` fit cleanly within `ρ`'s regions (`sl = 0`). -/
 structure BVHdrPtrsValid (mc : CellKind) (ρ : Placement) (s : BVHdrState) : Prop where
@@ -133,22 +127,29 @@ end
 
 public section
 
-theorem bv64_add_right_comm (a b c : BitVec 64) : a + b + c = a + c + b := by
-  rw [BitVec.add_assoc, BitVec.add_comm b c, ← BitVec.add_assoc]
+theorem bv64_add_right_comm (a b c : BitVec 64) : a + b + c = a + c + b :=
+  LeanQbe.T.Det.BoundaryKit.bv64_add_right_comm a b c
 
-theorem bv64_add_sub_cancel (a b : BitVec 64) : a + b - b = a := by
-  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_right_neg, BitVec.add_zero]
+theorem bv64_add_sub_cancel (a b : BitVec 64) : a + b - b = a :=
+  LeanQbe.T.Det.BoundaryKit.bv64_add_sub_cancel a b
 
-theorem bv64_sub_add_cancel (a b : BitVec 64) : a - b + b = a := by
-  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_left_neg, BitVec.add_zero]
+theorem bv64_sub_add_cancel (a b : BitVec 64) : a - b + b = a :=
+  LeanQbe.T.Det.BoundaryKit.bv64_sub_add_cancel a b
 
-theorem bv64_add_sub_cancel_left (a b : BitVec 64) : a + b - a = b := by
-  rw [BitVec.add_comm, bv64_add_sub_cancel]
+theorem bv64_add_sub_cancel_left (a b : BitVec 64) : a + b - a = b :=
+  LeanQbe.T.Det.BoundaryKit.bv64_add_sub_cancel_left a b
 
-theorem bv64_delta_sub_base (a b p : BitVec 64) : p + (b - a) - b = p - a := by
-  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
-    BitVec.add_comm b (-a), ← BitVec.add_assoc p (-a) b, BitVec.add_assoc (p + -a) b (-b),
-    BitVec.add_right_neg, BitVec.add_zero]
+theorem bv64_delta_sub_base (a b p : BitVec 64) : p + (b - a) - b = p - a :=
+  LeanQbe.T.Det.BoundaryKit.bv64_delta_sub_base a b p
+
+/-- `W2-BLD-E` kernel-fast region-size equality for two `mkBvPlacement` instances with identical
+buffer lengths. -/
+theorem mkBvPlacement_size_eq (mc : CellKind) {progPtr₁ workPtr₁ progPtr₂ workPtr₂ : BitVec 64}
+    {progLen workLen : Nat} :
+    ∀ r < (mkBvRelocCfg mc).numRegions,
+      (mkBvPlacement progPtr₁ workPtr₁ progLen workLen).size r =
+      (mkBvPlacement progPtr₂ workPtr₂ progLen workLen).size r :=
+  placement_size_eq_3 rfl rfl rfl rfl
 
 theorem bvPreMarkCfg_validPlacement_iff (ρ : Placement) :
     ValidPlacement bvPreMarkCfg ρ ↔ ValidPlacement bvPostMarkCfg ρ := by
@@ -180,19 +181,8 @@ theorem bytes_disjoint_intervals {a b : BitVec 64} {xs ys : List UInt8}
     (_hfitA : a.toNat + xs.length < 2 ^ 64) (_hfitB : b.toNat + ys.length < 2 ^ 64)
     (hm : (bytes a xs ⋆ bytes b ys ⋆ R) m) :
     ∀ p, (∃ o < xs.length, p = a + BitVec.ofNat 64 o) →
-      ¬ (∃ o < ys.length, p = b + BitVec.ofNat 64 o) := by
-  obtain ⟨m12, _, _, _, hm12, _⟩ := sep_iff.mp hm
-  obtain ⟨m1, m2, _, hd12, h1, h2⟩ := sep_iff.mp hm12
-  change xs.At a = m1 at h1; change ys.At b = m2 at h2
-  subst h1; subst h2
-  rintro p ⟨o1, ho1, rfl⟩ ⟨o2, ho2, heq⟩
-  have hm1 : a + BitVec.ofNat 64 o1 ∈ xs.At a :=
-    (mem_At_iff xs a _).mpr ⟨o1, ho1, rfl⟩
-  have hm2 : a + BitVec.ofNat 64 o1 ∈ ys.At b := by
-    rw [heq]; exact (mem_At_iff ys b _).mpr ⟨o2, ho2, rfl⟩
-  have hbot := eq_empty_iff_forall_not_mem.mp hd12 (a + BitVec.ofNat 64 o1)
-  rw [inter_eq, mem_inter_iff] at hbot
-  exact hbot ⟨hm1, hm2⟩
+      ¬ (∃ o < ys.length, p = b + BitVec.ofNat 64 o) :=
+  LeanQbe.T.Det.BoundaryKit.bytes_disjoint_intervals hm
 
 private theorem bv64_add_128_ofNat (w : BitVec 64) (o : Nat) (ho : w.toNat + 128 + o < 2 ^ 64) :
     (w + 128#64) + BitVec.ofNat 64 o = w + BitVec.ofNat 64 (128 + o) := by
@@ -327,20 +317,8 @@ theorem bvPlacement_midFit (mc : CellKind) {progPtr workPtr : BitVec 64} {progLe
 theorem mem_regionPart_iff {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlacement cfg ρ)
     {r : RegionId} (hr : r < cfg.numRegions) {m : Mem 64} {k : BitVec 64} :
     k ∈ regionPart ρ r m ↔ inRegion ρ r k ∧ k ∈ m := by
-  have hfit := hV.fits r hr
-  simp only [regionPart, Std.ExtHashMap.mem_filter, Std.ExtHashMap.getKey_eq,
-    decide_eq_true_eq]
-  constructor
-  · rintro ⟨hk, hlt⟩
-    refine ⟨⟨(k - ρ.base r).toNat, hlt, ?_⟩, hk⟩
-    rw [show BitVec.ofNat 64 (k - ρ.base r).toNat = k - ρ.base r from
-      BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (k - ρ.base r).isLt])]
-    rw [BitVec.add_comm, bv64_sub_add_cancel]
-  · rintro ⟨⟨off, hoff, rfl⟩, hk⟩
-    refine ⟨hk, ?_⟩
-    rw [bv64_add_sub_cancel_left]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    exact hoff
+  rw [regionPart, Det.BoundaryKit.regionPart, Det.BoundaryKit.mem_filter_iff,
+    decide_eq_true_eq, ← Det.BoundaryKit.inRegion_iff_sub_toNat_lt hV hr, and_comm]
 
 theorem memRel_regionPart_shift {mc : CellKind} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair (mkBvRelocCfg mc) ρ₁ ρ₂)
@@ -353,7 +331,7 @@ theorem memRel_regionPart_shift {mc : CellKind} {ρ₁ ρ₂ : Placement}
     rcases hr_scal with rfl | rfl <;> rfl
   intro p
   change (regionPart ρ₂ r m₂)[p + ρ₁.delta ρ₂ r]? = (regionPart ρ₁ r m₁)[p]?
-  simp only [regionPart, Std.ExtHashMap.getElem?_filter, Std.ExtHashMap.getKey_eq]
+  rw [regionPart, Det.BoundaryKit.regionPart_getElem?, Det.BoundaryKit.regionPart_getElem?]
   have hsz := hvp.sameSize r hr
   have heq : p + ρ₁.delta ρ₂ r - ρ₂.base r = p - ρ₁.base r :=
     bv64_delta_sub_base (ρ₁.base r) (ρ₂.base r) p
@@ -362,18 +340,14 @@ theorem memRel_regionPart_shift {mc : CellKind} {ρ₁ ρ₂ : Placement}
   · let off := (p - ρ₁.base r).toNat
     have hp1 : p = ρ₁.base r + BitVec.ofNat 64 off := by
       dsimp only [off]
-      rw [show BitVec.ofNat 64 (p - ρ₁.base r).toNat = p - ρ₁.base r from
-        BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (p - ρ₁.base r).isLt]),
-        BitVec.add_comm, bv64_sub_add_cancel]
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, bv64_sub_add_cancel]
     have hp2 : p + ρ₁.delta ρ₂ r = ρ₂.base r + BitVec.ofNat 64 off := by
       rw [hp1, bv64_add_right_comm, Placement.base_add_delta]
     have hs := hm.scalarBytes r hr off hin (hsc off)
     have hs' : m₁[ρ₁.base r + BitVec.ofNat 64 off]? = m₂[ρ₂.base r + BitVec.ofNat 64 off]? := hs
     rw [← hp1, ← hp2] at hs'
-    simp only [hin, decide_true]
-    cases hm2 : m₂[p + ρ₁.delta ρ₂ r]? <;> cases hm1 : m₁[p]? <;> simp_all
-  · simp only [hin, decide_false]
-    cases m₂[p + ρ₁.delta ρ₂ r]? <;> cases m₁[p]? <;> rfl
+    simp only [hin, ↓reduceIte, hs']
+  · simp only [hin, ↓reduceIte]
 
 theorem MemShift.sep {δ : BitVec 64} {m₁ m₂ : Mem 64} (hsh : MemShift δ m₁ m₂)
     {P₁ Q₁ P₂ Q₂ : Mem 64 → Prop}
@@ -581,17 +555,13 @@ theorem mem_inRegion_of_inDom {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlace
     (regionPart ρ 0 m ∩ (regionPart ρ 1 m ∪ regionPart ρ 2 m) = ∅) ∧
     (regionPart ρ 1 m ∩ regionPart ρ 2 m = ∅) ∧
     (∀ r < 3, ∀ p ∈ regionPart ρ r m, inRegion ρ r p) := by
-  have hin : ∀ r < 3, ∀ p ∈ regionPart ρ r m, inRegion ρ r p := fun r hr p hp => by
-    simp only [regionPart, mem_filter, getKey_eq, decide_eq_true_eq] at hp
-    refine ⟨(p - ρ.base r).toNat, hp.2, ?_⟩
-    rw [show BitVec.ofNat 64 (p - ρ.base r).toNat = p - ρ.base r from
-      BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (p - ρ.base r).isLt])]
-    rw [BitVec.add_comm, bv64_sub_add_cancel]
-  have hmem_in : ∀ r, (hr : r < 3) → ∀ p, p ∈ regionPart ρ r m ↔ inRegion ρ r p ∧ p ∈ m :=
-    fun r hr p => mem_regionPart_iff hV (hN ▸ hr)
+  have hin : ∀ r < 3, ∀ p ∈ regionPart ρ r m, inRegion ρ r p := fun r hr p hp =>
+    ((mem_regionPart_iff hV (hN ▸ hr)).mp hp).1
   refine ⟨?_, ?_, ?_, hin⟩
   · apply ExtHashMap.ext_getElem?; intro p
-    rw [getElem?_union, getElem?_union]
+    rw [getElem?_union, getElem?_union, regionPart,
+      Det.BoundaryKit.regionPart_getElem?, Det.BoundaryKit.regionPart_getElem?,
+      Det.BoundaryKit.regionPart_getElem?]
     by_cases hp : p ∈ m
     · have hp_isSome : (m.get? p).isSome := by
         rw [get?_eq_getElem?]
@@ -602,36 +572,26 @@ theorem mem_inRegion_of_inDom {cfg : RelocCfg} {ρ : Placement} (hV : ValidPlace
       have hne_lt : ∀ r r', (hr : r < 3) → (hr' : r' < 3) → r ≠ r' → inRegion ρ r p →
           ¬ (p - ρ.base r').toNat < ρ.size r' := fun r r' hr hr' hne hreg hlt =>
         hV.disjoint r' (hN ▸ hr') r (hN ▸ hr) (Ne.symm hne) p
-          ((hmem_in r' hr' p).mp (by
-            simp only [regionPart, mem_filter, getKey_eq, decide_eq_true_eq]
-            exact ⟨hp, hlt⟩)).1 hreg
+          ((Det.BoundaryKit.inRegion_iff_sub_toNat_lt hV (hN ▸ hr') p).mpr hlt) hreg
       have hd_cases : r = 0 ∨ r = 1 ∨ r = 2 := by omega
       rcases hd_cases with rfl | rfl | rfl
-      · have h0 := (mem_filter.mp ((hmem_in 0 (by decide) p).mpr ⟨hreg, hp⟩)).2
+      · have h0 := (Det.BoundaryKit.inRegion_iff_sub_toNat_lt hV (hN ▸ by decide) p).mp hreg
         have hn1 := hne_lt 0 1 (by decide) (by decide) (by decide) hreg
         have hn2 := hne_lt 0 2 (by decide) (by decide) (by decide) hreg
-        simp only [getKey_eq, decide_eq_true_eq] at h0
-        simp only [regionPart, getElem?_filter, getKey_eq, h0, hn1, hn2, decide_true,
-          decide_false, Option.pfilter]
+        simp only [h0, hn1, hn2, ↓reduceIte]
         cases m[p]? <;> rfl
       · have hn0 := hne_lt 1 0 (by decide) (by decide) (by decide) hreg
-        have h1 := (mem_filter.mp ((hmem_in 1 (by decide) p).mpr ⟨hreg, hp⟩)).2
+        have h1 := (Det.BoundaryKit.inRegion_iff_sub_toNat_lt hV (hN ▸ by decide) p).mp hreg
         have hn2 := hne_lt 1 2 (by decide) (by decide) (by decide) hreg
-        simp only [getKey_eq, decide_eq_true_eq] at h1
-        simp only [regionPart, getElem?_filter, getKey_eq, hn0, h1, hn2, decide_true,
-          decide_false, Option.pfilter]
+        simp only [hn0, h1, hn2, ↓reduceIte]
         cases m[p]? <;> rfl
       · have hn0 := hne_lt 2 0 (by decide) (by decide) (by decide) hreg
         have hn1 := hne_lt 2 1 (by decide) (by decide) (by decide) hreg
-        have h2 := (mem_filter.mp ((hmem_in 2 (by decide) p).mpr ⟨hreg, hp⟩)).2
-        simp only [getKey_eq, decide_eq_true_eq] at h2
-        simp only [regionPart, getElem?_filter, getKey_eq, hn0, hn1, h2, decide_true,
-          decide_false, Option.pfilter]
+        have h2 := (Det.BoundaryKit.inRegion_iff_sub_toNat_lt hV (hN ▸ by decide) p).mp hreg
+        simp only [hn0, hn1, h2, ↓reduceIte]
         cases m[p]? <;> rfl
-    · simp only [regionPart, getElem?_filter, getKey_eq, getElem?_eq_none hp]
-      cases decide ((p - ρ.base 0).toNat < ρ.size 0) <;>
-        cases decide ((p - ρ.base 1).toNat < ρ.size 1) <;>
-        cases decide ((p - ρ.base 2).toNat < ρ.size 2) <;> rfl
+    · simp only [getElem?_eq_none hp]
+      split <;> split <;> split <;> rfl
   · rw [eq_empty_iff_forall_not_mem]; intro p
     rw [mem_inter_iff, mem_union_iff]
     rintro ⟨hp0, hp1 | hp2⟩

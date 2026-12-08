@@ -36,65 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 
-/-! ## BitVec Shift / Mask Helpers -/
-
-private theorem bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 62) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft]
-  simp only [Nat.shiftLeft_eq, Nat.pow_one]
-  omega
-
-private theorem bv64_shl1_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 62) :
-    ((x <<< (1 : Nat)) ||| 1#64).toNat = 2 * x.toNat + 1 := by
-  have hsh := bv64_shl1_toNat hx
-  rw [BitVec.toNat_or, hsh, BitVec.toNat_ofNat]
-  have h1 : 1 % 2 ^ 64 = 1 := rfl
-  rw [h1]
-  have hlor1 : ∀ n, n % 2 = 0 → n ||| 1 = n + 1 := by
-    intro n hn
-    apply Nat.eq_of_testBit_eq
-    intro j
-    rw [Nat.testBit_or]
-    cases j with
-    | zero =>
-      simp only [Nat.testBit_zero]
-      have h2 : decide ((n + 1) % 2 = 1) = true := by simp [show (n + 1) % 2 = 1 by omega]
-      simp [h2]
-    | succ m =>
-      simp only [Nat.testBit_succ]
-      have hdiv : (n + 1) / 2 = n / 2 := by omega
-      simp [hdiv]
-  exact hlor1 (2 * x.toNat) (by omega)
-
-private theorem bv64_ushr1_toNat (x : BitVec 64) :
-    (x >>> (BitVec.signExtend 64 1#32)).toNat = x.toNat / 2 := by
-  have h1 : BitVec.signExtend 64 1#32 = 1#64 := by decide
-  rw [h1]
-  have h2 : (x >>> (1#64 : BitVec 64)) = x >>> (1 : Nat) := rfl
-  rw [h2, BitVec.toNat_ushiftRight]
-  simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
-private theorem bv64_and1_ne0_iff (x : BitVec 64) :
-    (x &&& 1#64) ≠ 0#64 ↔ x.toNat % 2 = 1 := by
-  constructor
-  · intro hne
-    rcases Nat.mod_two_eq_zero_or_one x.toNat with h0 | h1
-    · exfalso; apply hne
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-      have : x.toNat &&& 1 = 0 := by rw [Nat.and_one_is_mod]; exact h0
-      simpa using this
-    · exact h1
-  · intro hodd heq
-    have ht := congrArg BitVec.toNat heq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at ht
-    have h1 : x.toNat &&& 1 = 1 := by rw [Nat.and_one_is_mod]; exact hodd
-    simp [h1] at ht
-
-private theorem bv64_shl1_add1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 62) :
-    ((x <<< (1 : Nat)) + 1#64).toNat = 2 * x.toNat + 1 := by
-  rw [BitVec.toNat_add, bv64_shl1_toNat hx]
-  simp only [BitVec.toNat_ofNat]; omega
+/-! ## Active-Vertex Degree Invariant -/
 
 /-- Active-vertex `deg[u]` invariant during `u`'s watch scan: every element in witness list `S`
 is stamped `seen[x] = u`. -/
@@ -186,11 +128,9 @@ public theorem card_pass1_edge_wp {Γ : Env}
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hCvLt31 : h.cur_vars.toNat < 2 ^ 31 := by unfold dimacsBound at hMvLt; omega
   have hMvLt60 : 2 * h.max_vars.toNat < 2 ^ 60 := by unfold dimacsBound at hMvLt; omega
-  have hu32 : BitVec.setWidth 32 u = BitVec.ofNat 32 u.toNat := by
-    apply BitVec.eq_of_toNat_eq; bv_omega
-  have hu32_toNat : (BitVec.setWidth 32 u).toNat = u.toNat := by bv_omega
-  have hv32 : v = BitVec.ofNat 32 v.toNat := by
-    apply BitVec.eq_of_toNat_eq; bv_omega
+  have hu32 : BitVec.setWidth 32 u = BitVec.ofNat 32 u.toNat := by wnf_omega
+  have hu32_toNat : (BitVec.setWidth 32 u).toNat = u.toNat := by wnf_omega
+  have hv32 : v = BitVec.ofNat 32 v.toNat := by wnf_omega
   have hu4 : u.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = u.toNat := by omega
   dsimp only [cardPass1EdgeExpr]
   -- Join 1: seen[v] != (u32)u -> seen[v] := u; deg[u] += 1
@@ -304,8 +244,7 @@ public theorem card_pass1_edge_wp {Γ : Env}
                         ⟨hm6, hra'_lt, hrb'_lt, hne', hra'_self, hrb'_self, hcase⟩
                       dsimp only at hra'_lt hrb'_lt hne' hra'_self hrb'_self hcase
                       rw [hm6]
-                      have hra'_bv : ra' = BitVec.ofNat 32 ra'.toNat := by
-                        apply BitVec.eq_of_toNat_eq; bv_omega
+                      have hra'_bv : ra' = BitVec.ofNat 32 ra'.toNat := by wnf_omega
                       have hcsz_ra : csz2[ra'.toNat]?.getD 0#32 = csz2[ra'.toNat]'(by omega) := by
                         rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                       have hcsz_rb : csz2[rb'.toNat]?.getD 0#32 = csz2[rb'.toNat]'(by omega) := by
@@ -426,9 +365,9 @@ public theorem card_pass1_edge_wp {Γ : Env}
               rw [List.getElem?_eq_getElem (by omega), h'']
             rename_i m_u1 pk_pu hpk_pu _ _ m_u2 pk_cu hpk_cu _ hm_u2
             have hpk_pu_eq : pk_pu = par0.set u.toNat (BitVec.ofNat 32 u.toNat) := by
-              rw [hpk_pu, hu32, show (u * 4#64).toNat / 4 = u.toNat by bv_omega]
+              rw [hpk_pu, hu32, show (u * 4#64).toNat / 4 = u.toNat by wnf_omega]
             have hpk_cu_eq : pk_cu = csz0.set u.toNat 1#32 := by
-              rw [hpk_cu, show (u * 4#64).toNat / 4 = u.toNat by bv_omega]
+              rw [hpk_cu, show (u * 4#64).toNat / 4 = u.toNat by wnf_omega]
             rw [hpk_pu_eq, hpk_cu_eq] at hm_u2
             obtain ⟨hFor1, hCsz1, hMono1, hRu1⟩ :=
               card_activate_step hFor0 hCsz0 (by omega) hu_lt hsent_u
@@ -470,7 +409,7 @@ public theorem card_pass1_edge_wp {Γ : Env}
             rw [hpk_s, hu32]
           have hpk_d_eq : pk_d = deg0.set u.toNat ((deg0[u.toNat]'(by omega)) + 1#32) := by
             rw [hpk_d]
-            have hidx : (u * 4#64).toNat / 4 = u.toNat := by bv_omega
+            have hidx : (u * 4#64).toNat / 4 = u.toNat := by wnf_omega
             simp only [hidx]
           rw [hpk_s_eq, hpk_d_eq] at hm_s2
           refine ⟨deg0.set u.toNat ((deg0[u.toNat]'(by omega)) + 1#32),
@@ -560,15 +499,15 @@ public theorem card_pass1_watch_wp {Γ : Env}
       (CardMem hp h vs parN cszN degN seenN pused ⋆ Frm) mN →
       J_watch (anyEN, ()) mN) :
     wp Γ Q X
-      (cardPass1WatchExpr (h.cur_vars * 2#64) h.values h.watch_stk
+      (cardPass1WatchExpr (h.cur_vars <<< (1 : Nat)) h.values h.watch_stk
         h.work_stk1 h.work_stk2 h.wsort h.tarjan_reach u endBv anyE0 offBv J_watch) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hWcapLt : h.wcap.toNat < 2 * dimacsBound := hb.dense.wcap_lt
   have hWlenLe : h.wlen.toNat ≤ h.wcap.toNat := hb.dense.wlen_le
   have hCvLt31 : h.cur_vars.toNat < 2 ^ 31 := by unfold dimacsBound at hMvLt; omega
-  have hNlits : (h.cur_vars * 2#64).toNat = 2 * h.cur_vars.toNat := by
-    unfold dimacsBound at hMvLt; bv_omega
+  have hNlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat := by
+    unfold dimacsBound at hMvLt; wnf_omega
   dsimp only [cardPass1WatchExpr]
   refine wp_while_state (fun st : Pass1WatchSt => (st.anyE, st.p, ()))
     (fun st => endBv.toNat - st.p.toNat)
@@ -601,7 +540,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
     fsteps_nogrp
     · ftactic =>
         -- pC < endBv
-        have hp_lt : pC.toNat < endBv.toNat := by bv_omega
+        have hp_lt : pC.toNat < endBv.toNat := by wnf_omega
         have hp4 : pC.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = pC.toNat := by
           unfold dimacsBound at hWcapLt; omega
         obtain ⟨w0, hw0, hcases⟩ := watchSliceOk_cases hSliceC (by omega)
@@ -643,7 +582,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
                   simpa only [hp4, hw0_eq] using h'
                 rcases hcases with ⟨_, hl1_lt, hEnt, hRest⟩ | ⟨hlg, _, _⟩
                 · have hp1 : (pC + 1#64).toNat = pC.toNat + 1 := by
-                    unfold dimacsBound at hWcapLt; bv_omega
+                    unfold dimacsBound at hWcapLt; wnf_omega
                   have hRest' : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat
                       vs.arena vs.watch_stk (2 * u.toNat + 1) (pC + 1#64).toNat
                       (endBv.toNat - (pC + 1#64).toNat) := by
@@ -677,7 +616,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
                   · intro J_bin hJ_bin
                     let l1Bv : BitVec 64 := BitVec.setWidth 64 (w0 &&& 0x7FFFFFFF#32)
                     have hl1_toNat : l1Bv.toNat = (w0 &&& 0x7FFFFFFF#32).toNat := by
-                      dsimp only [l1Bv]; bv_omega
+                      dsimp only [l1Bv]; wnf_omega
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -691,7 +630,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
                               assumption
                             simpa only [hp4, hw0_eq] using h'
                           have hl1_odd : (w0 &&& 0x7FFFFFFF#32).toNat % 2 = 1 := by
-                            rw [← hl1_toNat]; exact (bv64_and1_ne0_iff l1Bv).mp hl1_odd_bv
+                            rw [← hl1_toNat]; wnf_omega at hl1_odd_bv ⊢
                           -- Innermost join around v != u
                           refine wp_join_state
                             (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
@@ -726,8 +665,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
                                   have hv_toNat : vBv.toNat = (w0 &&& 0x7FFFFFFF#32).toNat / 2 := by
                                     dsimp only [vBv]
                                     simp only [hp4, hw0_eq]
-                                    rw [BitVec.toNat_setWidth, bv64_ushr1_toNat, ← hl1_toNat]
-                                    rw [hl1_toNat, Nat.mod_eq_of_lt (by omega)]
+                                    wnf_omega
                                   have hv_lt : vBv.toNat < h.cur_vars.toNat := by omega
                                   have hvu_ne : vBv.toNat ≠ u.toNat := by
                                     have h' : BitVec.setWidth 64 vBv ≠ u := by assumption
@@ -775,7 +713,7 @@ public theorem card_pass1_watch_wp {Γ : Env}
                 rcases hcases with ⟨hbin, _, _, _⟩ | ⟨_, h2le, hRest⟩
                 · exact absurd hlg hbin
                 · have hp2 : (pC + 2#64).toNat = pC.toNat + 2 := by
-                    unfold dimacsBound at hWcapLt; bv_omega
+                    unfold dimacsBound at hWcapLt; wnf_omega
                   have hRest' : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat
                       vs.arena vs.watch_stk (2 * u.toNat + 1) (pC + 2#64).toNat
                       (endBv.toNat - (pC + 2#64).toNat) := by
@@ -813,7 +751,7 @@ public theorem card_pass1_outer_wp {Γ : Env}
     (hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec)
     {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par0 csz0 deg0 seen0 pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
-    {afterPass1 : Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
+    {Q : Post [i64]} {X : XPost}
     (hb : SearchHdrBounds h)
     (hl : ArrLensOk h preprocessArrs vs)
     (hWatches : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
@@ -843,10 +781,13 @@ public theorem card_pass1_outer_wp {Γ : Env}
       CardCszInv h.cur_vars.toNat par' csz' →
       (∀ w < h.cur_vars.toNat, CardDegSound F_cur h.cur_vars.toNat par' deg' w) →
       (CardMem hp h vs par' csz' deg' seen' pused ⋆ Frm) m' →
-      wp Γ Q X afterPass1 m') :
+      wp Γ Q X
+        (cardPass2Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.values
+          h.work_stk1 h.work_stk2 h.wsort (h.tarjan_reach + h.cur_vars * 4#64)) m') :
     wp Γ Q X
-      (cardPass1OuterExpr hp h.cur_vars (h.cur_vars * 2#64) h.values h.watch_vec h.watch_stk
-        h.work_stk1 h.work_stk2 h.wsort h.tarjan_reach afterPass1) m0 := by
+      (cardPass1OuterSub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.values h.watch_vec h.watch_stk
+        h.work_stk1 h.work_stk2 h.wsort h.tarjan_reach
+        (h.tarjan_reach + h.cur_vars * 4#64)) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hWcapLt : h.wcap.toNat < 2 * dimacsBound := hb.dense.wcap_lt
@@ -855,7 +796,7 @@ public theorem card_pass1_outer_wp {Γ : Env}
   have hvalsL : vs.values.length = 2 * h.max_vars.toNat := hl .values (by decide)
   have hwvecL : vs.watch_vec.length = 4 * h.max_vars.toNat := hl .watch_vec (by decide)
   have hwstkL : vs.watch_stk.length = h.wcap.toNat := hl .watch_stk (by decide)
-  dsimp only [cardPass1OuterExpr]
+  dsimp only [cardPass1OuterSub]
   refine wp_while_state (fun st : Pass1OuterSt => (st.anyE, st.u, ()))
     (fun st => h.cur_vars.toNat - st.u.toNat)
     (fun st ml =>
@@ -880,11 +821,11 @@ public theorem card_pass1_outer_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
+        clear hafter
         -- u < cv
-        have hu_lt : u.toNat < h.cur_vars.toNat := by bv_omega
-        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by bv_omega
-        have hnegu : ((u <<< (1 : Nat)) ||| 1#64).toNat = 2 * u.toNat + 1 :=
-          bv64_shl1_or1_toNat (by omega)
+        have hu_lt : u.toNat < h.cur_vars.toNat := by wnf_omega
+        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
+        have hnegu : ((u <<< (1 : Nat)) ||| 1#64).toNat = 2 * u.toNat + 1 := by wnf_omega
         -- Outer per-u join: carries (anyN, parN, cszN, degN, seenN)
         refine wp_join_state (fun st : Bool × List (BitVec 32) × List (BitVec 32) ×
             List (BitVec 32) × List (BitVec 32) => (st.1, ()))
@@ -904,7 +845,7 @@ public theorem card_pass1_outer_wp {Γ : Env}
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ih ⟨anyN, u + 1#64, parN, cszN, degN, seenN⟩ m' (by dsimp only; bv_omega)
+              exact ih ⟨anyN, u + 1#64, parN, cszN, degN, seenN⟩ m' (by dsimp only; wnf_omega)
                 ⟨by dsimp only; omega, hpNL, hcNL, hdNL, hsNL, hFN, hCN,
                   by dsimp only; rw [hu1]; exact hSN,
                   hDN, by dsimp only; rw [hu1]; exact hDZN, hmN⟩
@@ -920,10 +861,10 @@ public theorem card_pass1_outer_wp {Γ : Env}
           let negU : BitVec 64 := (u <<< (1 : Nat)) ||| 1#64
           have hnegU_lt : negU.toNat < 2 * h.cur_vars.toNat := by dsimp only [negU]; omega
           have hshl_negU : (negU <<< (1 : Nat)).toNat = 2 * (2 * u.toNat + 1) := by
-            rw [bv64_shl1_toNat (by omega), hnegu]
+            dsimp only [negU]; wnf_omega
           have hshl1_negU : ((negU <<< (1 : Nat)) + 1#64).toNat =
               2 * (2 * u.toNat + 1) + 1 := by
-            rw [bv64_shl1_add1_toNat (by omega), hnegu]
+            dsimp only [negU]; wnf_omega
           have hidx0 : ((u <<< (1 : Nat) ||| 1#64) <<< (1 : Nat) * 4#64).toNat / 4 =
               2 * (2 * u.toNat + 1) := by
             rw [BitVec.toNat_mul, hshl_negU]; unfold dimacsBound at hMvLt; simp; omega
@@ -980,14 +921,14 @@ public theorem card_pass1_outer_wp {Γ : Env}
                             List.getElem?_eq_getElem
                               (by omega : 2 * (2 * u.toNat + 1) < vs.watch_vec.length),
                             Option.getD_some]
-                          bv_omega
+                          wnf_omega
                         have hwsz_eq : wszBv.toNat = watchSize vs.watch_vec (2 * u.toNat + 1) := by
                           dsimp only [wszBv, watchSize]
                           simp only [hidx1,
                             List.getElem?_eq_getElem
                               (by omega : 2 * (2 * u.toNat + 1) + 1 < vs.watch_vec.length),
                             Option.getD_some]
-                          bv_omega
+                          wnf_omega
                         have hoff_le_wlen : offBv.toNat ≤ h.wlen.toNat := by
                           have h' :
                               vs.watch_vec[
@@ -1025,7 +966,7 @@ public theorem card_pass1_outer_wp {Γ : Env}
                           unfold dimacsBound at hWcapLt
                           omega
                         have hend_toNat : (offBv + wszBv).toNat = offBv.toNat + wszBv.toNat := by
-                          unfold dimacsBound at hWcapLt; bv_omega
+                          unfold dimacsBound at hWcapLt; wnf_omega
                         have hSlice : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat
                             vs.arena vs.watch_stk (2 * u.toNat + 1) offBv.toNat
                             ((offBv + wszBv).toNat - offBv.toNat) := by
@@ -1042,8 +983,8 @@ public theorem card_pass1_outer_wp {Γ : Env}
                             hJ_w (anyEN, parN, cszN, degN, seenN) mN
                               ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDN,
                                 fun w hw1 hw2 =>
-                                  (hDEqN w (by dsimp only; omega)).trans
-                                    (hDegZeroC w (by omega) hw2),
+                                  (hDEqN w (by dsimp only at *; omega)).trans
+                                    (hDegZeroC w (by dsimp only at *; omega) hw2),
                                 hmN⟩
                     · ftactic =>
                         exact hJ_w (anyC, parC, cszC, degC, seenC) ml

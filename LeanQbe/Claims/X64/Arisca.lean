@@ -12,7 +12,7 @@ import LeanQbe.T.Logic.Bytes
 ## Plain-English Claim
 **Standalone `45`-fn pure-C0 checker (`ariscaX64Cert`, `arisca_check_bytes`, Assembly
 directive-level, layout-polymorphic over any `[hh : Host]`):**
-`ariscaX64_entry_bound` (`704 B`), `module_fnspec` (`45` fns), `check_bytes_x64_correct` /
+`ariscaX64_entry_bound` (`816 B`), `module_fnspec` (`45` fns), `check_bytes_x64_correct` /
 `_sound` (`%rax = 20#64 → ∃ g, parseAig ... = some g ∧ ariscaCircuitProp ... g`),
 certificate-opaque multiplier corollaries `check_bytes_x64_unsigned_mul` (`spec = 0`) and
 `check_bytes_x64_signed_mul` (`spec = 1`, fixing `wordAt artBytes 2`) with `AigRep.outs_wf` and
@@ -81,8 +81,8 @@ public theorem ariscaCheckBytesSpec_def : ariscaCheckBytesSpec = fun ⟨aigPtr, 
       region workPtr workLen.toNat ⋆ R) m' → Q (ret, ⟨⟩) m') := rfl
 end KeyDefinitions
 
-/-- Exact compiled SysV x86-64 stack bound (`704` B) for `"arisca_check_bytes"`. -/
-theorem ariscaX64_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 704 :=
+/-- Exact compiled SysV x86-64 stack bound (`816` B) for `"arisca_check_bytes"`. -/
+theorem ariscaX64_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 816 :=
   LeanQbe.T.Amd64.AriscaCert.ariscaX64_entry_bound
 /-- Arbitrary-`Host` `FnSpec` for all `45` functions of `ariscaModule` (`nX = 0`). -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.code.IsInfixAt Host.prog k₀)
@@ -90,7 +90,7 @@ theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.code.IsInfixA
     x64Target.Defined hh f.name ∧
       x64Target.FnSpec hh f.name (ariscaEnv f.name f.as f.rs) (ariscaX64Cert.bound f.name) 0 :=
   LeanQbe.T.Amd64.Arisca.module_fnspec k₀ hc hu hf
-/-- Arbitrary-`Host` x86-64 soundness + framing for `"arisca_check_bytes"` (`704 B`). -/
+/-- Arbitrary-`Host` x86-64 soundness + framing for `"arisca_check_bytes"` (`816 B`). -/
 theorem check_bytes_x64_correct [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.code.IsInfixAt Host.prog
     k₀) (hu : Host.LabelsUnique) (aig_ptr aig_len art_ptr art_len work_ptr work_len : BitVec 64)
     (aigBytes artBytes : List UInt8) (haig : aig_len.toNat = aigBytes.length) (hart : art_len.toNat
@@ -176,7 +176,7 @@ theorem x64_nonvacuous :
             (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ emp))
       ⟨ariscaNvState0, Labels.label "arisca_check_bytes"⟩ :=
   arisca_check_bytes_reject_nv_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
-/-- Concrete initial x86-64 state (`nvMul2Payload` at `0x10000#64` + `704` B SysV stack). -/
+/-- Concrete initial x86-64 state (`nvMul2Payload` at `0x10000#64` + `816` B SysV stack). -/
 @[expose] noncomputable def ariscaMul2State0 : MachineData :=
   { regs := { rdi := 0x10000, rsi := 48, rdx := 0x10030, rcx := 248, r8 := 0x10128, r9 := 16000,
               rsp := 0x0ff8 },
@@ -195,21 +195,21 @@ theorem x64_accept_mul2_nonvacuous :
           region (0x0ff8#64 - BitVec.ofNat 64 (ariscaX64Cert.bound "arisca_check_bytes"))
             (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ emp))
       ⟨ariscaMul2State0, Labels.label "arisca_check_bytes"⟩ := by
-  have hb : ariscaX64Cert.bound "arisca_check_bytes" = 704 := ariscaX64_entry_bound
-  have hStack : (x64BenchAbi.entryFrame ariscaMul2State0 0x1234 704 ⋆ emp)
-      (x64InitMem 704 0x1234 []) := by
-    have hs := x64InitMem_entry 704 0x1234 [] (by decide) (by decide)
+  have hb : ariscaX64Cert.bound "arisca_check_bytes" = 816 := ariscaX64_entry_bound
+  have hStack : (x64BenchAbi.entryFrame ariscaMul2State0 0x1234 816 ⋆ emp)
+      (x64InitMem 816 0x1234 []) := by
+    have hs := x64InitMem_entry 816 0x1234 [] (by decide) (by decide)
     rw [← eq_nil_At 0x1000#64, emp_sep] at hs; exact hs
-  have hDisj : (nvMul2Payload.At nvMul2AigPtr).inter (x64InitMem 704 0x1234 []) = ∅ :=
+  have hDisj : (nvMul2Payload.At nvMul2AigPtr).inter (x64InitMem 816 0x1234 []) = ∅ :=
     disjoint_symm (mem_At_inter_empty
-      ((stackZeros 704 ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ []) nvMul2Payload
-      (0x0ff8#64 - BitVec.ofNat 64 704) nvMul2AigPtr
+      ((stackZeros 816 ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ []) nvMul2Payload
+      (0x0ff8#64 - BitVec.ofNat 64 816) nvMul2AigPtr
       (by rw [List.length_append, List.length_append, stackZeros_length, Int.toBytes_length,
             List.length_nil]; decide)
       (by rw [nvMul2Payload_length]; decide))
   have hmem : (ariscaMul2State0.dmem =⋆ Eq (nvMul2Payload.At nvMul2AigPtr) ⋆ x64BenchAbi.entryFrame
       ariscaMul2State0 0x1234 (ariscaX64Cert.bound "arisca_check_bytes") ⋆ emp) := by
-    rw [sep_assoc, hb, sep_iff]; exact ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem 704 0x1234 [],
+    rw [sep_assoc, hb, sep_iff]; exact ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem 816 0x1234 [],
       by dsimp only [ariscaMul2State0]; rw [hb], hDisj, rfl, hStack⟩
   exact arisca_check_bytes_accept_mul2_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
     ariscaX64Cert.host 0 ariscaX64Cert.code_infix_host ariscaX64Cert.labelsUnique

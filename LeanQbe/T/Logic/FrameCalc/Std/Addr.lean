@@ -23,8 +23,16 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.FC
 
-attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_eq_toNat_bmod BitVec.toInt_ofInt
+public theorem extractLsb'_zero_eq_setWidth {w : Nat} (n : Nat) (x : BitVec w) :
+    x.extractLsb' 0 n = x.setWidth n := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.extractLsb'_toNat]
+
+attribute [scoped grind hom fallback] BitVec.toInt_eq_toNat_bmod
+attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_ofInt
   BitVec.extractLsb'_eq_self Int64.toInt_ofNat Int64.toInt_zero
+  BitVec.toNat_not BitVec.zeroExtend_eq_setWidth BitVec.truncate_eq_setWidth
+  BitVec.extractLsb'_toNat extractLsb'_zero_eq_setWidth
 
 end LeanQbe.T.FC
 
@@ -208,6 +216,8 @@ private partial def addBv64Offset? (ax : Affine) (y : Expr) (useBv64 : Bool := f
     some { ax with const := ax.const + n }
   else if y.isAppOfArity ``BitVec.ofNat 2 then
     some (addNatTerms ax y.appArg!)
+  else if y.isAppOfArity ``BitVec.ofInt 2 then
+    (intLit? y.appArg!).map fun c => { ax with const := ax.const + c }
   else if let some s := scaledBv32Offset? y then
     some { ax with syms := ax.syms.push s }
   else if let some s := if useBv64 then scaledBv64Offset? y else none then
@@ -260,7 +270,7 @@ private def offsetSameBase? (db da : Affine) : MetaM (Option Expr) := do
     match rest.idxOf? s with
     | some i => rest := rest.eraseIdx! i
     | none => unmatchedB := unmatchedB.push s
-  let d : Int := da.const - db.const
+  let d : Int := (da.const - db.const).bmod (2 ^ 64)
   if unmatchedB.isEmpty then
     if d < 0 then return none
     let terms := rest ++ (if d == 0 && !rest.isEmpty then #[] else #[mkNatLit d.toNat])

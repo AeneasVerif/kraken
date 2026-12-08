@@ -193,6 +193,16 @@ def addCertDef (declNm : Name) (ty val : Lean.Expr) (compile : Bool := true) : C
     addDecl decl (forceExpose := true)
     if compile then compileDecl decl else modifyEnv (Lean.addNoncomputable · declNm)
 
+/-- Add a private noncomputable (`compile := false`, `forceExpose := false`) certificate helper
+definition, keeping its value in `.olean.private` with zero public interface bloat. -/
+def addPrivCertDef (declNm : Name) (ty val : Lean.Expr) : CoreM Unit :=
+  withCurrHeartbeats do
+    let decl := Declaration.defnDecl {
+      name := declNm, levelParams := [], type := ty, value := val,
+      hints := .abbrev, safety := .safe }
+    addDecl decl
+    modifyEnv (Lean.addNoncomputable · declNm)
+
 def addCertThm (declNm : Name) (ty val : Lean.Expr) : CoreM Unit :=
   withCurrHeartbeats do
     addDecl (Declaration.thmDecl { name := declNm, levelParams := [], type := ty, value := val })
@@ -385,15 +395,18 @@ structure AcycChunkNames where
 /-- Pass-1 emission of literal definitions for one `.acyc` chunk. -/
 def emitAcycChunkDefs (auxNs : Name) (pfx : String) (compileCert : Bool)
     (fnsBaseE listHintsTy listDirTy : Lean.Expr) (ch : EvalChunkData)
-    (flatBaseE? : Option Lean.Expr := none) :
+    (flatBaseE? : Option Lean.Expr := none) (privFlat : Bool := false) :
     CommandElabM AcycChunkNames := do
   let tys := mkCertTypes
   let nm := fun s => auxNs ++ Name.mkSimple s!"{pfx}_{s}"
   let fnsNm := nm "fns"; let hintsNm := nm "hints"; let extNm := nm "ext"
   let codeNm := nm "code"; let boundsNm := nm "bounds"
   let sliceE := mkSliceExpr tys.fnTy fnsBaseE ch.startIdx ch.fnCount ch.isLast
-  let flatNm? := flatBaseE?.map fun _ => nm "flat"
-  let cmFlatNm? := flatBaseE?.map fun _ => nm "cm_flat"
+  let env ← getEnv
+  let flatNm? := flatBaseE?.map fun _ =>
+    if privFlat then Lean.mkPrivateName env (nm "flat") else nm "flat"
+  let cmFlatNm? := flatBaseE?.map fun _ =>
+    if privFlat then Lean.mkPrivateName env (nm "cm_flat") else nm "cm_flat"
   liftCoreM do
     addCertDef fnsNm tys.listFnTy sliceE compileCert
     addCertDef hintsNm listHintsTy ch.hintsLit compileCert
@@ -404,7 +417,10 @@ def emitAcycChunkDefs (auxNs : Name) (pfx : String) (compileCert : Bool)
       let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
       let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
       let flatSliceE := mkSliceExpr flatTy flatBaseE ch.startIdx ch.fnCount ch.isLast .zero
-      addCertDef flatNm listFlatTy flatSliceE false
+      if privFlat then
+        addPrivCertDef flatNm listFlatTy flatSliceE
+      else
+        addCertDef flatNm listFlatTy flatSliceE false
   return {
     startIdx := ch.startIdx, fnCount := ch.fnCount, isLast := ch.isLast,
     fnsNm, hintsNm, extNm, codeNm, boundsNm,

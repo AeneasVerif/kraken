@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Examples.Arisca.Src.Module
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.Arisca.Src.Module
@@ -49,8 +50,8 @@ theorem audit_ariscaModule_wf : ∀ f ∈ ariscaModule.fns, f.Wf :=
 theorem audit_ariscaModule_acyclic : ariscaModule.checkAcyclic = true :=
   ariscaModule_checkAcyclic
 
-#print axioms audit_ariscaModule_wf
-#print axioms audit_ariscaModule_acyclic
+#assert_std3 audit_ariscaModule_wf
+#assert_std3 audit_ariscaModule_acyclic
 
 end
 

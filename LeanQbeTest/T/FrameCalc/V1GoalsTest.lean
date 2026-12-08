@@ -5,6 +5,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Port of `FrameCalcTest` (v1) 15 goals to v2
@@ -201,20 +202,20 @@ theorem test_residual_length_bound (a : BitVec 64) (bs : List UInt8)
 
 /-! ## Axiom Audit -/
 
-#eval Lean.collectAxioms ``test_pred_eq_ac
-#eval Lean.collectAxioms ``test_cancel_sym_mode
-#eval Lean.collectAxioms ``test_opscore0_narrow_addr
-#eval Lean.collectAxioms ``test_lcnf_shift_addr
-#eval Lean.collectAxioms ``test_kissat_neg_offset_and_alias
-#eval Lean.collectAxioms ``test_transitive_nested_bundle
-#eval Lean.collectAxioms ``test_bundle_pass3_refold
-#eval Lean.collectAxioms ``test_silly1_bytes_carve
-#eval Lean.collectAxioms ``test_bsearch_scaled_array_slice
-#eval Lean.collectAxioms ``test_region_cps_carve
-#eval Lean.collectAxioms ``test_uint128_aliased_multi_hyp
-#eval Lean.collectAxioms ``test_multi_hyp_consume
-#eval Lean.collectAxioms ``test_eager_repack_bundle
-#eval Lean.collectAxioms ``test_neg_no_cross_hyp_merge
-#eval Lean.collectAxioms ``test_residual_length_bound
+#assert_std3 test_pred_eq_ac
+#assert_std3 test_cancel_sym_mode
+#assert_std3 test_opscore0_narrow_addr
+#assert_std3 test_lcnf_shift_addr
+#assert_std3 test_kissat_neg_offset_and_alias
+#assert_std3 test_transitive_nested_bundle
+#assert_std3 test_bundle_pass3_refold
+#assert_std3 test_silly1_bytes_carve
+#assert_std3 test_bsearch_scaled_array_slice
+#assert_std3 test_region_cps_carve
+#assert_std3 test_uint128_aliased_multi_hyp
+#assert_std3 test_multi_hyp_consume
+#assert_std3 test_eager_repack_bundle
+#assert_std3 test_neg_no_cross_hyp_merge
+#assert_std3 test_residual_length_bound
 
 end FCV1GoalsTest

@@ -1,24 +1,25 @@
 module
 
-public import LeanQbe.T.OptUtil
+public import LeanQbe.T.Flat
+public import LeanQbe.T.OptFlatPlanKit
 
 /-!
-# Bounded 1-Iteration Loop Peeling (`Func.peel`)
+# Bounded 1-Iteration Loop Peeling (`Func.peel`, `Peel.peelFlat`)
 
-Pure PHOAS-to-PHOAS 1-iteration loop peeling pass for single-block join-point loops
+TFlat-canonical 1-iteration loop peeling pass for single-block join-point loops
 `.group (sig := [ts]) bodies entry` (which includes `loop1`):
 
-* Uses `V := Arg V` (avoiding redundant `.copy` bindings on immediate initial arguments) and a
-  label-substitution wrapper `Peel.PeelL V L rs` with `.outer`, `.subst`, and `.probe`.
+* Uses level-indexed `Trie` environments and output-level `PeelLFlat` payloads (`.outer`, `.subst`,
+  and `.probe`) directly on `TFlat rs → TFlat rs` (`0` AST shifts, strictly structural recursion).
 * Guards peeling with a code-growth budget (`size ≤ budget`, default `maxLoopSize := 40`) and
   single-entry / single-back-jump site checks (`entryJumps == 1`, `backJumps == 1`, no nested
   `.subst` duplication) so code growth stays strictly `≤ 1x` per loop and `≤ maxLoopSize` across
   nested loops (`remBudget := (budget - size) / 2`).
-* Unrolls the first iteration at `entry`'s jump to the loop block while placing the remaining
-  `.group` at the first iteration's back-jump, so pure expressions and loads in iteration 1
-  lexically dominate iterations `≥ 2` for downstream `Func.gvn` / `Func.memLoad` LICM synergy.
+* `Peel.hasPeelSite` short-circuits untouched functions so `Func.peel` returns `f` directly without
+  allocation when no loop is eligible.
 
-Correctness (`LeanQbe/T/PeelLemmas.lean`): `peel_wp`, `peel_wf`, `Func.peel_wf`, `Func.peel_spec`.
+Correctness (`LeanQbe/T/PeelLemmas.lean`): `Peel.peelFlat_wfCheck`, `Peel.peelFlat_callsOk`,
+`Peel.peelFlat_spec`, `Func.peel_wf`, `Func.peel_spec`, `Fn.peel_wf`, `Fn.peel_spec`.
 -/
 
 set_option autoImplicit false
@@ -29,32 +30,10 @@ namespace LeanQbe.T
 
 namespace Peel
 
-/-- Construct a tuple of default immediate operands for metrics inspection. -/
-def immDefaults (V : Ty → Type) : (ts : List Ty) → Tup (Arg V) ts
-  | [] => ()
-  | t :: ts => (.imm (@default (Val t) (Val.inhabited t)), immDefaults V ts)
+open OptFlatPlanKit
 
-/-- Label representation used during PHOAS peeling: outer target labels, substituted continuation
-labels (tagged by unique `id : Nat`), or probe labels (for structural jump/size counting). -/
-inductive PeelL (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : List Ty → Type
-  | outer {ts : List Ty} (j : L ts) : PeelL V L rs ts
-  | subst {ts : List Ty} (id : Nat) (k : Tup (Arg V) ts → Expr V L rs) : PeelL V L rs ts
-  | probe {ts : List Ty} (id : Nat) : PeelL V L rs ts
-
-/-- Wrap a tuple of target labels `Tup L sig` into `PeelL.outer`. -/
-def toOuterTup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → Tup L sig → Tup (PeelL V L rs) sig
-  | [], () => ()
-  | _ :: _, (j, js) => (.outer j, toOuterTup js)
-
-/-- Construct a tuple of fresh probe labels starting at `nextId`. -/
-def probeTup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (sig : List (List Ty)) → Nat → Tup (PeelL V L rs) sig
-  | [], _ => ()
-  | _ :: sig, id => (.probe id, probeTup sig (id + 1))
-
-/-- Structural metrics collected by `peelMetrics`: AST node count, jumps to `targetId`, and jumps
-to `.subst` continuations. -/
+/-- Structural metrics collected by `peelMetricsFlat`: AST node count, jumps to `targetId`, and
+jumps to `.subst` continuations. -/
 structure Metrics where
   size : Nat
   targetJumps : Nat
@@ -65,142 +44,225 @@ structure Metrics where
 def Metrics.add (a b : Metrics) : Metrics :=
   ⟨a.size + b.size, a.targetJumps + b.targetJumps, a.substJumps + b.substJumps⟩
 
-mutual
-/-- Compute AST node size and jump counts to `targetId` and `.subst` labels. -/
-def peelMetrics {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (targetId nextId : Nat) : Expr (Arg V) (PeelL V L rs) rs → Metrics
-  | .let_ (ts := ts) _ k =>
-    let m := peelMetrics targetId nextId (k (immDefaults V ts))
-    ⟨1 + m.size, m.targetJumps, m.substJumps⟩
-  | .load t _ k =>
-    let m := peelMetrics targetId nextId (k (.imm (@default (Val t) (Val.inhabited t))))
-    ⟨1 + m.size, m.targetJumps, m.substJumps⟩
-  | .store _ _ k =>
-    let m := peelMetrics targetId nextId k
-    ⟨1 + m.size, m.targetJumps, m.substJumps⟩
-  | .call _ (bs := bs) _ k =>
-    let m := peelMetrics targetId nextId (k (immDefaults V bs))
-    ⟨1 + m.size, m.targetJumps, m.substJumps⟩
-  | .jnz _ t e =>
-    let mt := peelMetrics targetId nextId t
-    let me := peelMetrics targetId nextId e
-    ⟨1 + mt.size + me.size, mt.targetJumps + me.targetJumps, mt.substJumps + me.substJumps⟩
-  | .jump j _ =>
-    match j with
-    | .outer _ => ⟨1, 0, 0⟩
-    | .subst _ _ => ⟨1, 0, 1⟩
-    | .probe id => ⟨1, if id == targetId then 1 else 0, 0⟩
-  | .ret _ | .exit _ _ | .hlt => ⟨1, 0, 0⟩
-  | .group (sig := sig) bodies k =>
-    let ps := probeTup sig nextId
-    let nextId' := nextId + sig.length
-    let mb := peelMetricsB targetId nextId' (bodies ps)
-    let mk := peelMetrics targetId nextId' (k ps)
-    ⟨1 + mb.size + mk.size, mb.targetJumps + mk.targetJumps, mb.substJumps + mk.substJumps⟩
-
-/-- Block-list companion of `peelMetrics`. -/
-def peelMetricsB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (targetId nextId : Nat) :
-    {sig : List (List Ty)} → Blocks (Arg V) (PeelL V L rs) rs sig → Metrics
-  | _, .nil => ⟨0, 0, 0⟩
-  | _, .cons (ts := ts) b bs =>
-    let m := peelMetrics targetId nextId (b (immDefaults V ts))
-    m.add (peelMetricsB targetId nextId bs)
-end
-
-/-- Compute `peelMetrics` for the single block of a `[ts]` `Blocks`. -/
-def loopBlockMetrics {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
-    (bs : Blocks (Arg V) (PeelL V L rs) rs [ts]) : Metrics :=
-  match bs with
-  | .cons b _ => peelMetrics 0 1 (b (immDefaults V ts))
-
 /-- Peel decision predicate for a single-block group: checks code-growth budget (`size ≤ budget`),
 single back-jump (`targetJumps == 1`), no outer `.subst` duplication (`substJumps == 0`), and
 single entry jump (`entryJumps == 1`). -/
 def canPeel (budget : Nat) (mb me : Metrics) : Bool :=
   Nat.ble mb.size budget && mb.targetJumps == 1 && mb.substJumps == 0 && me.targetJumps == 1
 
+/-- Output-level-based `TFlat` label payload for structural loop peeling. -/
+inductive PeelLFlat (rs : List Ty) : List Ty → Type
+  | outer {ts : List Ty} (outLbl : Nat) : PeelLFlat rs ts
+  | subst {ts : List Ty} (id : Nat) (k : Nat → Nat → Tup (Arg K) ts → TFlat rs) :
+      PeelLFlat rs ts
+  | probe {ts : List Ty} (id : Nat) : PeelLFlat rs ts
+
+/-- Wrap output label levels `Tup KL sig` into `PeelLFlat.outer`. -/
+def toOuterTupFlat {rs : List Ty} :
+    {sig : List (List Ty)} → Tup KL sig → Tup (PeelLFlat rs) sig
+  | [], () => ()
+  | _ :: _, (j, js) => (.outer j, toOuterTupFlat js)
+
+/-- Construct a tuple of fresh `.probe` labels starting at `nextId`. -/
+def probeTupFlat {rs : List Ty} :
+    (sig : List (List Ty)) → Nat → Tup (PeelLFlat rs) sig
+  | [], _ => ()
+  | _ :: sig, id => (.probe id, probeTupFlat sig (id + 1))
+
 mutual
-/-- Internal depth-indexed 1-iteration loop peeling worker. -/
-def peelAux (budget depth : Nat) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    Expr (Arg V) (PeelL V L rs) rs → Expr V L rs
-  | .let_ op k =>
-    .let_ (flattenOp op) fun xs => peelAux budget depth (k (toArgTup xs))
-  | .load t a k =>
-    .load t (flattenArg a) fun v => peelAux budget depth (k (.var v))
-  | .store v a k =>
-    .store (flattenArg v) (flattenArg a) (peelAux budget depth k)
-  | .call f args k =>
-    .call f (flattenArgs args) fun xs => peelAux budget depth (k (toArgTup xs))
-  | .jnz c t e =>
-    .jnz (flattenArg c) (peelAux budget depth t) (peelAux budget depth e)
-  | .jump j args =>
-    match j with
-    | .outer l => .jump l (flattenArgs args)
-    | .subst _ k => k (flattenArgs args)
-    | .probe _ => .hlt
-  | .ret vs => .ret (flattenArgs vs)
-  | .exit f args => .exit f (flattenArgs args)
-  | .hlt => .hlt
-  | .group (sig := sig) bodies entry =>
-    match sig, bodies, entry with
-    | [ts], bodies, entry =>
-      let mb := loopBlockMetrics (bodies (.probe 0, ()))
-      let me := peelMetrics 0 1 (entry (.probe 0, ()))
-      if canPeel budget mb me then
-        let remBudget := (budget - mb.size) / 2
-        let remBodies : Tup L [ts] → Blocks V L rs [ts] :=
-          fun Js => peelBAux remBudget (depth + 1) (bodies (toOuterTup Js))
-        let remIter2 : Tup (Arg V) ts → Expr V L rs := fun backArgs =>
-          .group (sig := [ts]) remBodies (fun Js => .jump Js.1 backArgs)
-        let iter1 : Tup (Arg V) ts → Expr V L rs :=
-          (peelArgBAux remBudget (depth + 1) (bodies (.subst (2 * depth) remIter2, ()))).1
-        peelAux budget (depth + 1) (entry (.subst (2 * depth + 1) iter1, ()))
-      else
-        .group (sig := [ts])
-          (fun Js => peelBAux budget depth (bodies (toOuterTup Js)))
-          (fun Js => peelAux budget depth (entry (toOuterTup Js)))
-    | _, bodies, entry =>
-      .group
-        (fun Js => peelBAux budget depth (bodies (toOuterTup Js)))
-        (fun Js => peelAux budget depth (entry (toOuterTup Js)))
+/-- Compute AST node size and jump counts to `targetId` and `.subst` labels directly on `TFlat`. -/
+def peelMetricsFlat {rs : List Ty} (targetId nextId : Nat)
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) : TFlat rs → Metrics
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+    let m := peelMetricsFlat targetId nextId inLD inLE k
+    ⟨1 + m.size, m.targetJumps, m.substJumps⟩
+  | .jnz _ t e =>
+    let mt := peelMetricsFlat targetId nextId inLD inLE t
+    let me := peelMetricsFlat targetId nextId inLD inLE e
+    ⟨1 + mt.size + me.size, mt.targetJumps + me.targetJumps, mt.substJumps + me.substJumps⟩
+  | .jump (ts := ts) j _ =>
+    match resolveLabel inLD inLE ts j with
+    | some (.outer _) => ⟨1, 0, 0⟩
+    | some (.subst _ _) => ⟨1, 0, 1⟩
+    | some (.probe id) => ⟨1, if id == targetId then 1 else 0, 0⟩
+    | none => ⟨1, 0, 0⟩
+  | .ret _ | .exit _ _ | .hlt => ⟨1, 0, 0⟩
+  | .group (sig := sig) bodies k =>
+    let ps := probeTupFlat (rs := rs) sig nextId
+    let nextId' := nextId + sig.length
+    let inLD' := inLD + sig.length
+    let inLE' := insertTupEnv inLD inLE ps
+    let mb := peelMetricsBFlat targetId nextId' inLD' inLE' bodies
+    let mk := peelMetricsFlat targetId nextId' inLD' inLE' k
+    ⟨1 + mb.size + mk.size, mb.targetJumps + mk.targetJumps, mb.substJumps + mk.substJumps⟩
 
-/-- Peel every block in `Blocks`, returning continuations taking `Tup (Arg V) ts`. -/
-def peelArgBAux (budget depth : Nat) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} →
-    Blocks (Arg V) (PeelL V L rs) rs sig →
-    Tup (fun ts => Tup (Arg V) ts → Expr V L rs) sig
-  | _, .nil => ()
+/-- Block-list companion of `peelMetricsFlat`. -/
+def peelMetricsBFlat {rs : List Ty} (targetId nextId : Nat)
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) :
+    {sig : List (List Ty)} → TBlocks rs sig → Metrics
+  | _, .nil => ⟨0, 0, 0⟩
   | _, .cons b bs =>
-    (fun args => peelAux budget depth (b args), peelArgBAux budget depth bs)
-
-/-- Block-list companion of `peelAux`. -/
-def peelBAux (budget depth : Nat) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} →
-    Blocks (Arg V) (PeelL V L rs) rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs =>
-    .cons (fun xs => peelAux budget depth (b (toArgTup xs))) (peelBAux budget depth bs)
+    let m := peelMetricsFlat targetId nextId inLD inLE b
+    m.add (peelMetricsBFlat targetId nextId inLD inLE bs)
 end
 
+/-- Compute `peelMetricsFlat` for the single block of a `[ts]` `TBlocks`. -/
+def loopBlockMetricsFlat {rs ts : List Ty} (inLD : Nat)
+    (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) (bs : TBlocks rs [ts]) : Metrics :=
+  match bs with
+  | .cons b _ => peelMetricsFlat 0 1 inLD inLE b
+
+mutual
+/-- Pre-scan returning `true` iff at least one single-block loop in `TFlat rs` satisfies
+`canPeel budget mb me`. -/
+def hasPeelSite {rs : List Ty} (budget : Nat) :
+    TFlat rs → Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
+  | .let_ _ k, inLD, inLE | .load _ _ k, inLD, inLE
+  | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE =>
+    hasPeelSite budget k inLD inLE
+  | .jnz _ t e, inLD, inLE =>
+    hasPeelSite budget t inLD inLE || hasPeelSite budget e inLD inLE
+  | .jump _ _, _, _ | .ret _, _, _ | .exit _ _, _, _ | .hlt, _, _ => false
+  | .group (sig := [ts]) (.cons b .nil) k, inLD, inLE =>
+    let inLD' := inLD + 1
+    let inLEProbe := inLE.insert inLD ⟨ts, .probe 0⟩
+    let mb := peelMetricsFlat 0 1 inLD' inLEProbe b
+    let me := peelMetricsFlat 0 1 inLD' inLEProbe k
+    canPeel budget mb me ||
+      let inLE' := insertTupEnv inLD inLE (toOuterTupFlat (Tup.levels [ts] 0))
+      hasPeelSite budget b inLD' inLE' || hasPeelSite budget k inLD' inLE'
+  | .group (sig := sig) bodies k, inLD, inLE =>
+    let inLD' := inLD + sig.length
+    let inLE' := insertTupEnv inLD inLE (toOuterTupFlat (Tup.levels sig 0))
+    hasPeelSiteB budget bodies inLD' inLE' || hasPeelSite budget k inLD' inLE'
+
+/-- Block-list companion of `hasPeelSite`. -/
+def hasPeelSiteB {rs : List Ty} (budget : Nat) :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat →
+    Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
+  | _, .nil, _, _ => false
+  | _, .cons b bs, inLD, inLE =>
+    hasPeelSite budget b inLD inLE || hasPeelSiteB budget bs inLD inLE
+end
+
+mutual
+/-- Internal depth-indexed 1-iteration loop peeling worker on `TFlat`, structurally recursive on
+`TFlat`. -/
+def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
+    TFlat rs → Nat → Trie ((t : Ty) × Arg K t) →
+    Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) →
+    Nat → Nat → TFlat rs
+  | .let_ (ts := ts) op k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let args' := flattenArgs (resolveEnvArgs inVD inVE op.args)
+    .let_ ⟨op.code, idxArgs outVD args'⟩
+      (peelAuxFlat budget depth k (inVD + ts.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+        inLD inLE (outVD + ts.length) outLD)
+  | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let a' := flattenArg (resolveEnvArg inVD inVE a)
+    .load t (idxArg outVD a')
+      (peelAuxFlat budget depth k (inVD + 1) (inVE.insert inVD ⟨t, .var outVD⟩)
+        inLD inLE (outVD + 1) outLD)
+  | .store v a k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let v' := flattenArg (resolveEnvArg inVD inVE v)
+    let a' := flattenArg (resolveEnvArg inVD inVE a)
+    .store (idxArg outVD v') (idxArg outVD a')
+      (peelAuxFlat budget depth k inVD inVE inLD inLE outVD outLD)
+  | .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+    .call f bs (idxArgs outVD args')
+      (peelAuxFlat budget depth k (inVD + bs.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+        inLD inLE (outVD + bs.length) outLD)
+  | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let c' := flattenArg (resolveEnvArg inVD inVE c)
+    .jnz (idxArg outVD c')
+      (peelAuxFlat budget depth t inVD inVE inLD inLE outVD outLD)
+      (peelAuxFlat budget depth e inVD inVE inLD inLE outVD outLD)
+  | .jump (ts := ts) j args, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+    match resolveLabel inLD inLE ts j with
+    | some (.outer outLbl) => .jump (idxLabel outLD outLbl) (idxArgs outVD args')
+    | some (.subst _ k) => k outVD outLD args'
+    | some (.probe _) => .hlt
+    | none => .hlt
+  | .ret vs, inVD, inVE, _, _, outVD, _ =>
+    .ret (idxArgs outVD (flattenArgs (resolveEnvArgs inVD inVE vs)))
+  | .exit f args, inVD, inVE, _, _, outVD, _ =>
+    .exit f (idxArgs outVD (flattenArgs (resolveEnvArgs inVD inVE args)))
+  | .hlt, _, _, _, _, _, _ => .hlt
+  | .group (sig := sig) bodies entry, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match sig with
+    | [ts] =>
+      match bodies with
+      | .cons b .nil =>
+        let inLD' := inLD + 1
+        let inLEProbe := inLE.insert inLD ⟨ts, .probe 0⟩
+        let mb := peelMetricsFlat 0 1 inLD' inLEProbe b
+        let me := peelMetricsFlat 0 1 inLD' inLEProbe entry
+        if canPeel budget mb me then
+          let remBudget := (budget - mb.size) / 2
+          let remIter2 : Nat → Nat → Tup (Arg K) ts → TFlat rs := fun ovd2 old2 backArgs =>
+            let remBodies := peelBAuxFlat remBudget (depth + 1) (TBlocks.cons (ts := ts) b .nil)
+              inVD inVE inLD' (inLE.insert inLD ⟨ts, .outer old2⟩) ovd2 (old2 + 1)
+            .group (sig := [ts]) remBodies (.jump 0 (idxArgs ovd2 backArgs))
+          let iter1 : Nat → Nat → Tup (Arg K) ts → TFlat rs := fun ovd1 old1 args1 =>
+            peelAuxFlat remBudget (depth + 1) b
+              (inVD + ts.length) (insertTupEnv inVD inVE args1)
+              inLD' (inLE.insert inLD ⟨ts, .subst (2 * depth) remIter2⟩) ovd1 old1
+          peelAuxFlat budget (depth + 1) entry
+            inVD inVE inLD' (inLE.insert inLD ⟨ts, .subst (2 * depth + 1) iter1⟩) outVD outLD
+        else
+          let inLE' := insertTupEnv inLD inLE (toOuterTupFlat (Tup.levels [ts] outLD))
+          let outLD' := outLD + 1
+          .group (sig := [ts])
+            (peelBAuxFlat budget depth (TBlocks.cons (ts := ts) b .nil)
+              inVD inVE inLD' inLE' outVD outLD')
+            (peelAuxFlat budget depth entry inVD inVE inLD' inLE' outVD outLD')
+    | _ =>
+      let inLD' := inLD + sig.length
+      let inLE' := insertTupEnv inLD inLE (toOuterTupFlat (Tup.levels sig outLD))
+      let outLD' := outLD + sig.length
+      .group
+        (peelBAuxFlat budget depth bodies inVD inVE inLD' inLE' outVD outLD')
+        (peelAuxFlat budget depth entry inVD inVE inLD' inLE' outVD outLD')
+
+/-- Block-list companion of `peelAuxFlat`. -/
+def peelBAuxFlat {rs : List Ty} (budget depth : Nat) :
+    {sig : List (List Ty)} → TBlocks rs sig →
+    Nat → Trie ((t : Ty) × Arg K t) →
+    Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) →
+    Nat → Nat → TBlocks rs sig
+  | _, .nil, _, _, _, _, _, _ => .nil
+  | _, .cons (ts := ts) b bs, inVD, inVE, inLD, inLE, outVD, outLD =>
+    .cons
+      (peelAuxFlat budget depth b (inVD + ts.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+        inLD inLE (outVD + ts.length) outLD)
+      (peelBAuxFlat budget depth bs inVD inVE inLD inLE outVD outLD)
+end
+
+/-- Direct `TFlat` 1-iteration loop peeling, returning `tf` untouched when `hasPeelSite` is
+`false`. -/
+def peelFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) (budget : Nat := 40) : TFlat rs :=
+  if hasPeelSite budget tf 0 .empty then
+    peelAuxFlat budget 0 tf as.length (initEnv (fun x _ => .var x) as) 0 .empty as.length 0
+  else tf
+
+/-- `TFlatFn` wrapper for `peelFlat`. -/
+def peelFlatFn (f : TFlatFn) (budget : Nat := 40) : TFlatFn :=
+  ⟨f.name, f.as, f.rs, peelFlat f.as f.body budget⟩
+
 end Peel
-
-/-- Structural 1-iteration loop peeling over `Expr (Arg V) (Peel.PeelL V L rs) rs` with code
-growth budget `budget`. -/
-def peel (budget : Nat) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    Expr (Arg V) (Peel.PeelL V L rs) rs → Expr V L rs :=
-  Peel.peelAux budget 0
-
-/-- Block-list companion of `peel`. -/
-def peelB (budget : Nat) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    {sig : List (List Ty)} :
-    Blocks (Arg V) (Peel.PeelL V L rs) rs sig → Blocks V L rs sig :=
-  Peel.peelBAux budget 0
 
 /-- Peel 1 iteration of eligible single-block loops in a closed function `Func`, bounded by
 `maxLoopSize` (default `40`). -/
 def Func.peel {as rs : List Ty} (f : Func as rs) (maxLoopSize : Nat := 40) : Func as rs :=
-  fun V L xs => LeanQbe.T.peel maxLoopSize (f (Arg V) (Peel.PeelL V L rs) (toArgTup xs))
+  let tf := reifyFunc f
+  if Peel.hasPeelSite maxLoopSize tf 0 .empty then
+    denoteFunc (Peel.peelAuxFlat maxLoopSize 0 tf as.length
+      (OptFlatPlanKit.initEnv (fun x _ => .var x) as) 0 .empty as.length 0)
+  else f
 
 /-- Peel 1 iteration of eligible single-block loops in a named function `Fn`, keeping `name`,
 `as`, and `rs`. -/

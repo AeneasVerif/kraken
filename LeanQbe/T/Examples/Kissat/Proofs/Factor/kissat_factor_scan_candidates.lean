@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Factor.ScanHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -33,7 +34,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
 open Std.Sat
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -82,41 +83,24 @@ private abbrev SM (hp ant' : BitVec 64) (h : FullHdr) (vs : ArrVals) (lm : List 
   ScanMem hp (h.set_ant_sz ant') vs.values lm vs.flags vs.watch_vec vs.repr ar
     vs.watch_stk ws ws1 ws2 vs.scratch_buf R m
 
-private abbrev scanCandPushBody {rs : List Ty} (h : FullHdr) (maxLits : Val i64)
-    (ncntd cand : Val i32) (onDone : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p =>
-    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => onDone p.fst) Blocks.nil) fun Js_7 =>
-    eZextMulAdd (Arg.var h.wsort) (Arg.var cand) fun p =>
-    Expr.load i32 (Arg.var p) fun ld =>
-    Expr.let_ (Op.mk (.cmp .ult i32 .bool) (Arg.var ld, Arg.imm 4294967295#32, ())) fun p =>
-    Expr.jnz (Arg.var p.fst)
-      (eZextMulAdd (Arg.var h.wsort) (Arg.var cand) fun p_3 =>
-       eZextMulAdd (Arg.var h.wsort) (Arg.var cand) fun p =>
-       Expr.load i32 (Arg.var p) fun ld =>
-       Expr.let_ (Op.mk (.add i32) (Arg.var ld, Arg.imm 1#32, ())) fun p =>
-       Expr.store (Arg.var p.fst) (Arg.var p_3) (Expr.jump Js_7.fst ()))
-      (Expr.jump Js_7.fst ())) Blocks.nil) fun Js_6 =>
-  eZextMulAdd (Arg.var h.wsort) (Arg.var cand) fun p =>
-  Expr.load i32 (Arg.var p) fun ld =>
-  Expr.let_ (Op.mk (.cmp .eq i32 .bool) (Arg.var ld, Arg.imm 0#32, ())) fun p =>
-  Expr.jnz (Arg.var p.fst)
-    (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p =>
-       Expr.jump Js_6.fst (Arg.var p.fst, ())) Blocks.nil) fun Js =>
-     Expr.let_ (Op.mk (.zext 32 64) (Arg.var ncntd, ())) fun p_1 =>
-     Expr.let_ (Op.mk (.cmp .ult i64 .bool)
-       (Arg.var p_1.fst, Arg.var maxLits, ())) fun p =>
-     Expr.jnz (Arg.var p.fst)
-       (eZextMulAdd (Arg.var h.work_stk1) (Arg.var ncntd) fun p =>
-        Expr.store (t := i32) (Arg.var cand) (Arg.var p)
-          (Expr.let_ (Op.mk (.add i32) (Arg.var ncntd, Arg.imm 1#32, ())) fun p =>
-           Expr.jump Js.fst (Arg.var p.fst, ())))
-       (Expr.jump Js.fst (Arg.var ncntd, ())))
-    (Expr.jump Js_6.fst (Arg.var ncntd, ()))
+private c0_subexpr! scanMpRoot from kissat_factor_scan_candidates_body at
+  [to_group, entry, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzF, to_group, body 0,
+   entry, to_jnz, jnzT, to_jnz, jnzT, to_group, body 0]
+private c0_subexpr! scanMpClr4Sub from scanMpRoot at [to_jnz, jnzF]
+private c0_subexpr! scanMpDjSub from scanMpRoot at [to_jnz, jnzT, to_jnz 4, jnzF, entry]
+private c0_subexpr! scanMpPushSub from scanMpRoot at [to_jnz, jnzT, to_jnz 4, jnzF, body 0]
+private c0_subexpr_slice! scanCandPushSub from scanMpPushSub at
+  [entry, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, body 0, to_group, body 0]
+  cut [onDone at [body 0, body 0]]
 
-private theorem scan_cand_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private noncomputable abbrev scanCandPushBody (h : FullHdr) (maxLits : Val i64)
+    (ncntd cand : Val i32) (onDone : Val i32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  scanCandPushSub h.wsort h.work_stk1 maxLits ncntd cand onDone
+
+private theorem scan_cand_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp ant' init_lits maxLits : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {lm' : List (BitVec 8)} {ar' ws ws1 ws2' : List (BitVec 32)} {ncntd cand : BitVec 32}
-    {mp : Mem 64} {onDone : Val i32 → Expr Val Cont rs}
+    {mp : Mem 64} {onDone : Val i32 → Expr Val Cont [i32]}
     (hhb : FactorHdrBounds h) (hml : maxLits.toNat = 2 * h.max_vars.toNat)
     (hws_l : ws.length = 2 * h.max_vars.toNat)
     (hcands : ScanCandsOk h init_lits ncntd.toNat ws1)
@@ -125,7 +109,7 @@ private theorem scan_cand_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (honDone : ∀ (nc' : BitVec 32) (ws' ws1' : List (BitVec 32)) (m' : Mem 64),
       ScanCandsOk h init_lits nc'.toNat ws1' → ws'.length = 2 * h.max_vars.toNat →
       SM hp ant' h vs lm' ar' ws' ws1' ws2' R m' → wp Γ Q X (onDone nc') m')
-    (e : Expr Val Cont rs) (he : e = scanCandPushBody h maxLits ncntd cand onDone) :
+    (e : Expr Val Cont [i32]) (he : e = scanCandPushBody h maxLits ncntd cand onDone) :
     wp Γ Q X e mp := by
   subst he
   have hmv_lt := hhb.max_vars_lt; have hcv_le := hhb.cur_vars_le
@@ -161,9 +145,8 @@ private theorem scan_cand_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
               fsteps_nogrp
               · ftactic =>
                   have hnc_lt : ncntd.toNat < 2 * h.max_vars.toNat := by
-                    have hlt64 : ncntd.toNat < 2 ^ 64 := Nat.lt_trans ncntd.isLt (by decide)
-                    rw [Nat.mod_eq_of_lt hlt64] at hc
-                    rw [← hml]; exact hc
+                    have := hc
+                    rw [← hml]; exact this
                   have hnc_sw : (BitVec.setWidth 64 ncntd).toNat = ncntd.toNat := by
                     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := ncntd.isLt; omega)]
                   have hnc_ws1 : (BitVec.setWidth 64 ncntd).toNat < ws1.length := by
@@ -292,10 +275,7 @@ private theorem scan_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hnql_le : nql.toNat ≤ h.max_vars.toNat := by
-            have h0 := hc
-            rw [Nat.mod_eq_of_lt (by have := nql.isLt; omega)] at h0
-            exact h0
+          have hnql_le : nql.toNat ≤ h.max_vars.toNat := by omega
           have har0 := har.2.2.2.1 hnql_le
           apply wp_while_state (fun ci : BitVec 32 => (ci, ())) (fun ci => nql.toNat - ci.toNat)
             (fun ci m' => ∃ ar0, ci.toNat ≤ nql.toNat ∧
@@ -669,26 +649,11 @@ private theorem scan_clr_lm2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           exact hJ_end nql' ncntd' tk' ant' ar' ws' ws1' ws2' _ har' hc' hws'
             (by dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hmj)
 
-private abbrev scanMpClr4Body {rs : List Ty} (h : FullHdr) (nql ncntd : BitVec 32) (tk : BitVec 64)
-    (nnou : BitVec 32) (J_clr2 : Cont [i32, i32, i64, i32]) : Expr Val Cont rs :=
-  Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_2 =>
-    Expr.let_ (Op.mk (.cmp .ult i32 .bool) (Arg.var p_2.fst, Arg.var nnou, ())) fun p_3 =>
-    Expr.jnz (Arg.var p_3.fst)
-      (Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_2.fst, ())) fun p =>
-       Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.var p.fst, ())) fun p =>
-       eMulAdd (Arg.var h.work_stk2) (Arg.var p.fst) fun p =>
-       Expr.load i32 (Arg.var p) fun ld =>
-       eZextAdd (Arg.var h.lit_mark) (Arg.var ld) fun p =>
-       eZextAdd (Arg.var h.lit_mark) (Arg.var ld) fun p_5 =>
-       Expr.load i8 (Arg.var p_5) fun ld =>
-       eBit8Op (.and i32) (Arg.var ld) 251#32 fun p_10 =>
-       Expr.store (t := i8) (Arg.var p_10) (Arg.var p)
-         (Expr.let_ (Op.mk (.add i32) (Arg.var p_2.fst, Arg.imm 1#32, ())) fun p =>
-          Expr.jump Js.fst (Arg.var p.fst, ())))
-      (Expr.jump J_clr2 (Arg.var nql, Arg.var ncntd, Arg.var tk, Arg.var p_2.fst, ())))
-    Blocks.nil) (fun Js => Expr.jump Js.fst (Arg.imm 0#32, ()))
+private noncomputable abbrev scanMpClr4Body (h : FullHdr) (nql ncntd : BitVec 32) (tk : BitVec 64)
+    (nnou : BitVec 32) (J_clr2 : Cont [i32, i32, i64, i32]) : Expr Val Cont [i32] :=
+  scanMpClr4Sub h.lit_mark h.work_stk2 (J_clr2, ()) h.max_vars nql ncntd tk nnou
 
-private theorem scan_clr_lm4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scan_clr_lm4_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp ant' : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {nql ncntd nnou : BitVec 32} {tk : BitVec 64}
     {ar' ws' ws1' ws2' : List (BitVec 32)} {lm0 lm' : List (BitVec 8)}
@@ -699,7 +664,7 @@ private theorem scan_clr_lm4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hmp : SM hp ant' h vs lm' ar' ws' ws1' ws2' R mp)
     (hJ_clr2 : ∀ (j_u : BitVec 32) (m' : Mem 64),
       SM hp ant' h vs lm0 ar' ws' ws1' ws2' R m' → J_clr2 (nql, ncntd, tk, j_u, ()) m')
-    (e : Expr Val Cont rs)
+    (e : Expr Val Cont [i32])
     (he : e = scanMpClr4Body h nql ncntd tk nnou J_clr2) : wp Γ Q X e mp := by
   subst he
   have hmv_lt := hhb.max_vars_lt; unfold dimacsBound at hmv_lt
@@ -900,9 +865,7 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hfc1_gt : 1 < (fc + 1#32).toNat := hc
-                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := fun h1 => by
-                            rw [h1] at hfc1_gt; revert hfc1_gt; decide
+                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by have := hc; bv_omega
                           exact hJpost (ml, md, fc + 1#32, k, lm) m'
                             ⟨Nat.le_of_lt hk_lt, hlm, fun h1 => absurd h1 hfc1_ne1, hml_lt, hm'⟩
                       · ftactic =>
@@ -916,7 +879,7 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                             rw [List.getElem?_eq_getElem (by rw [hlm_cur_len]; exact hl_lt_mv),
                               Option.getD_some]; exact hnz
                           have hfc1_le : (fc + 1#32).toNat ≤ 1 := by
-                            have : ¬ 1 < (fc + 1#32).toNat := hc; omega
+                            have : fc.toNat + 1 ≤ 1 := hc; bv_omega
                           exact hJinc (ml, md, fc + 1#32, lm) m'
                             ⟨hfc1_le, hml_lt, lmBit2Inv_skip hlm hlm0_b0, hm'⟩
                       · ftactic =>
@@ -972,36 +935,11 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             exact hJpost (ml, md, fc, k, lm) m'
               ⟨hk_le, hlm, fun _ => (by omega : k.toNat = csz.toNat), hml_lt, hm'⟩
 
-private abbrev scanMpDjBody {rs : List Ty} (h : FullHdr) (csz dr : BitVec 32)
-    (J_dj_post : Cont [i32, Ty.bool, i32]) : Expr Val Cont rs :=
-  Expr.group (sig := [[i32, i32]]) (fun Js_dj => Blocks.cons (fun p_dj =>
-    Expr.let_ (Op.mk (.cmp .ult i32 .bool) (Arg.var p_dj.snd.fst, Arg.var csz, ())) fun p_1 =>
-    Expr.jnz (Arg.var p_1.fst)
-      (Expr.let_ (Op.mk (.zext 32 64) (Arg.var dr, ())) fun p =>
-       Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 3#64, ())) fun p =>
-       Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_dj.snd.fst, ())) fun p_2 =>
-       Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var p_2.fst, ())) fun p =>
-       eMulAdd (Arg.var h.arena) (Arg.var p.fst) fun p =>
-       Expr.load i32 (Arg.var p) fun dl =>
-       eZextAdd (Arg.var h.lit_mark) (Arg.var dl) fun p =>
-       Expr.load i8 (Arg.var p) fun m_dl =>
-       Expr.group (sig := [[i32, Ty.bool]]) (fun _Js_1 => Blocks.cons (fun p =>
-         Expr.let_ (Op.mk (.add i32) (Arg.var p_dj.snd.fst, Arg.imm 1#32, ())) fun p_1 =>
-         Expr.jump Js_dj.fst (Arg.var p.fst, Arg.var p_1.fst, ())) Blocks.nil) fun J_next =>
-       eBit8Cmp .eq (Arg.var m_dl) 2#32 fun p =>
-       Expr.jnz (Arg.var p)
-         (eBit8Cmp .ne (Arg.var m_dl) 5#32 fun p =>
-          Expr.jnz (Arg.var p)
-            (Expr.jump J_dj_post (Arg.var p_dj.fst, Arg.imm false, Arg.var p_dj.snd.fst, ()))
-            (Expr.let_ (Op.mk (.cmp .ne i32 .bool) (Arg.var p_dj.fst, Arg.imm 4294967295#32, ()))
-              fun p => Expr.jnz (Arg.var p.fst)
-              (Expr.jump J_dj_post (Arg.var p_dj.fst, Arg.imm false, Arg.var p_dj.snd.fst, ()))
-              (Expr.jump J_next.fst (Arg.var dl, Arg.imm true, ()))))
-         (Expr.jump J_next.fst (Arg.var p_dj.fst, Arg.imm true, ())))
-      (Expr.jump J_dj_post (Arg.var p_dj.fst, Arg.imm true, Arg.var p_dj.snd.fst, ())))
-    Blocks.nil) (fun Js_dj => Expr.jump Js_dj.fst (Arg.imm 4294967295#32, Arg.imm 0#32, ()))
+private noncomputable abbrev scanMpDjBody (h : FullHdr) (csz dr : BitVec 32)
+    (J_dj_post : Cont [i32, Ty.bool, i32]) : Expr Val Cont [i32] :=
+  scanMpDjSub h.arena h.lit_mark csz dr (J_dj_post, ())
 
-private theorem scan_dj_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scan_dj_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp ant' : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {F_cur : List (List Nat)} {ar' ws' ws1' ws2' : List (BitVec 32)} {lm : List (BitVec 8)}
     {dr csz : BitVec 32} {mp : Mem 64} {J_dj_post : Cont [i32, Ty.bool, i32]}
@@ -1018,7 +956,7 @@ private theorem scan_dj_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hJ_post : ∀ (cand : BitVec 32) (ok : Bool) (dj : BitVec 32),
       (ok = true → cand ≠ 0xFFFFFFFF#32 → cand.toNat < 2 * h.cur_vars.toNat ∧
         (lm[cand.toNat]?.getD 0#8 &&& 5#8) = 0#8) → J_dj_post (cand, ok, dj, ()) mp)
-    (e : Expr Val Cont rs)
+    (e : Expr Val Cont [i32])
     (he : e = scanMpDjBody h csz dr J_dj_post) : wp Γ Q X e mp := by
   subst he
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
@@ -1083,66 +1021,13 @@ private theorem scan_dj_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     · ftactic => exact hJ_next (cand, true) m' ⟨rfl, hcand_ok⟩
       · ftactic => exact fun _ => hcand_ok
 
-private abbrev scanMpPushBody {rs : List Ty} (h : FullHdr) (maxLits init_lits : BitVec 64)
+private noncomputable abbrev scanMpPushBody (h : FullHdr) (maxLits init_lits : BitVec 64)
     (tk1 mp1 : BitVec 64) (nql_m ncntd_m nnou_m dr cand : BitVec 32) (ok : Bool)
-    (J_mp : Cont [i32, i32, i64, i64, i32]) : Expr Val Cont rs :=
-  Expr.group (sig := [[i32, i32, i32]]) (fun _Js_fin => Blocks.cons (fun p_fin =>
-    Expr.jump J_mp (Arg.var p_fin.fst, Arg.var p_fin.snd.fst, Arg.var tk1, Arg.var mp1,
-      Arg.var p_fin.snd.snd.fst, ())) Blocks.nil) fun Js_fin =>
-    Expr.jnz (Arg.var ok)
-      (Expr.let_ (Op.mk (.cmp .ne i32 .bool) (Arg.var cand, Arg.imm 4294967295#32, ())) fun p =>
-       Expr.jnz (Arg.var p.fst)
-         (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cand, ())) fun p =>
-          Expr.let_ (Op.mk (.cmp .ule i64 .bool) (Arg.var p.fst, Arg.var init_lits, ())) fun p =>
-            Expr.jnz (Arg.var p.fst)
-            (Expr.let_ (Op.mk (.lshr i32) (Arg.var cand, Arg.imm 1#32, ())) fun p =>
-             eZextMulAdd (Arg.var h.flags) (Arg.var p.fst) fun p =>
-             Expr.load i32 (Arg.var p) fun ld =>
-             Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.imm 1#32, ())) fun p =>
-             Expr.let_ (Op.mk (.cmp .ne i32 .bool) (Arg.var p.fst, Arg.imm 0#32, ())) fun p =>
-             Expr.jnz (Arg.var p.fst)
-               (Expr.group (sig := [[i32]]) (fun _Js_4 => Blocks.cons (fun p_nnou =>
-                  eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p_3 =>
-                  eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p =>
-                  Expr.load i32 (Arg.var p) fun ld =>
-                  Expr.let_ (Op.mk (.or i32) (Arg.var ld, Arg.imm 33554432#32, ())) fun p =>
-                  Expr.store (Arg.var p.fst) (Arg.var p_3)
-                    (Expr.group (sig := [[i32]]) (fun _Js_5 => Blocks.cons (fun p_nql =>
-                       scanCandPushBody h maxLits ncntd_m cand (fun nc => Expr.jump Js_fin.fst
-                         (Arg.var p_nql.fst, Arg.var nc, Arg.var p_nnou.fst, ())))
-                       Blocks.nil) fun Js_5 =>
-                     Expr.let_ (Op.mk (.zext 32 64) (Arg.var nql_m, ())) fun p =>
-                     Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.fst, Arg.var h.max_vars, ()))
-                       fun p => Expr.jnz (Arg.var p.fst)
-                       (eZextMulAdd (Arg.var h.work_stk2) (Arg.var nql_m) fun p =>
-                        Expr.store (t := i32) (Arg.var dr) (Arg.var p)
-                          (Expr.let_ (Op.mk (.add i32) (Arg.var nql_m, Arg.imm 1#32, ()))
-                             fun p => Expr.jump Js_5.fst (Arg.var p.fst, ())))
-                       (Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.imm 1#64, ())) fun p =>
-                        Expr.let_ (Op.mk (.trunc 64 32) (Arg.var p.fst, ())) fun p =>
-                        Expr.jump Js_5.fst (Arg.var p.fst, ())))) Blocks.nil) fun Js_4 =>
-                Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
-                Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.fst, Arg.var h.max_vars, ()))
-                  fun p => Expr.jnz (Arg.var p.fst)
-                  (eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p_6 =>
-                   eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p =>
-                   Expr.load i8 (Arg.var p) fun ld =>
-                   eBit8Op (.or i32) (Arg.var ld) 4#32 fun p =>
-                   Expr.store (t := i8) (Arg.var p) (Arg.var p_6)
-                     (Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
-                      Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.var p.fst, ()))
-                        fun p =>
-                      eMulAdd (Arg.var h.work_stk2) (Arg.var p.fst) fun p =>
-                      Expr.store (t := i32) (Arg.var cand) (Arg.var p)
-                        (Expr.let_ (Op.mk (.add i32) (Arg.var nnou_m, Arg.imm 1#32, ())) fun p =>
-                         Expr.jump Js_4.fst (Arg.var p.fst, ()))))
-                  (Expr.jump Js_4.fst (Arg.var nnou_m, ())))
-               (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
-            (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
-         (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
-      (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ()))
+    (J_mp : Cont [i32, i32, i64, i64, i32]) : Expr Val Cont [i32] :=
+  scanMpPushSub init_lits h.arena h.lit_mark h.wsort h.work_stk1 h.flags h.work_stk2
+    maxLits h.max_vars (J_mp, ()) nql_m ncntd_m nnou_m dr mp1 tk1 cand ok
 
-private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp ant' maxLits init_lits : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {F_cur : List (List Nat)} {ar_m ws_m ws1_m ws2_m : List (BitVec 32)}
     {lm0 lm_m : List (BitVec 8)} {nql_m ncntd_m nnou_m dr cand : BitVec 32} {ok : Bool}
@@ -1164,7 +1049,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
       ws'.length = 2 * h.max_vars.toNat → ScanLmBit4Inv h lm0 ws2' 0 nnou'.toNat lm' →
       SM hp ant' h vs lm' ar' ws' ws1' ws2' R m' → J_mp (nql', ncntd', tk1, mp1, nnou', ()) m')
-    (e : Expr Val Cont rs)
+    (e : Expr Val Cont [i32])
     (he : e = scanMpPushBody h maxLits init_lits tk1 mp1 nql_m ncntd_m nnou_m dr cand ok J_mp) :
     wp Γ Q X e mp := by
   subst he
@@ -1252,10 +1137,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                                   rw [← hnq_sw]
                                   framecalc
                       · ftactic =>
-                          have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by
-                            have h0 := hc
-                            rw [Nat.mod_eq_of_lt (by have := nql_m.isLt; omega)] at h0
-                            exact Nat.not_lt.mp h0
+                          have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by omega
                           have hmv1 : (BitVec.setWidth 32 (h.max_vars + 1#64)).toNat =
                               h.max_vars.toNat + 1 := by
                             rw [BitVec.toNat_setWidth, BitVec.toNat_add,
@@ -1296,7 +1178,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         exact hJs_fin (nql_m, ncntd_m, nnou_m, ar_m, ws_m, ws1_m, ws2_m, lm_m) mp
           ⟨har_m, hcands_m, hws_m, hlm4_m, hmp⟩
 
-private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp ant' maxLits init_lits tk0 moff mend : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop}
     {F_cur : List (List Nat)} {ar0 ws0 ws1_0 ws2_0 : List (BitVec 32)} {lm0 : List (BitVec 8)}
@@ -1319,7 +1201,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
       ws'.length = 2 * h.max_vars.toNat →
       SM hp ant' h vs lm0 ar' ws' ws1' ws2' R m' → J_clr2 (nql', ncntd', tk', j_u, ()) m')
-    (e : Expr Val Cont rs)
+    (e : Expr Val Cont [i32])
     (he : e = Expr.group (sig := [[i32, i32, i64, i64, i32]]) (fun Js_mp => Blocks.cons (fun p =>
       Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.snd.snd.snd.fst, Arg.var mend, ()))
         fun p_1 => Expr.jnz (Arg.var p_1.fst)

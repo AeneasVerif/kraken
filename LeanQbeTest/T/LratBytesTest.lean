@@ -6,6 +6,7 @@ import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratBytesSpec
 import LeanQbe.T.Examples.LratBytesLemmas
 import LeanQbeTest.T.Common.EmitKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Examples.LratBytes
@@ -208,19 +209,19 @@ private def cnfLits (cnf : CNF Nat) : List (List (Nat × Bool)) :=
 -- 3. 1-line `#print axioms` audit on headline theorems
 -- ============================================================================
 
-#print axioms LeanQbe.T.Examples.LratBytes.lratBytesFns_wf
-#print axioms LeanQbe.T.Examples.LratBytes.parseDimacs_encodeDimacs
-#print axioms LeanQbe.T.Examples.LratBytes.runLratCheckBytes_sound
-#print axioms LeanQbe.T.Examples.LratBytes.lratBytesEnv_sound
-#print axioms LeanQbe.T.Examples.LratBytes.lratBytesEnv_moduleOk
-#print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_correct
-#print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_encoded_correct
-#print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_accepts
-#print axioms LeanQbe.T.Examples.LratBytes.lratCheckBytes_rejects
-#print axioms LeanQbe.T.Examples.LratBytes.nvBytesCnf_unsat
-#print axioms LeanQbe.T.Examples.LratBytes.nvRatAccept_run
-#print axioms LeanQbe.T.Examples.LratBytes.nvRatRejectOmit_run
-#print axioms LeanQbe.T.Examples.LratBytes.nvRatCnf_unsat
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratBytesFns_wf
+#assert_std3 LeanQbe.T.Examples.LratBytes.parseDimacs_encodeDimacs
+#assert_std3 LeanQbe.T.Examples.LratBytes.runLratCheckBytes_sound
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratBytesEnv_sound
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratBytesEnv_moduleOk
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratCheckBytes_correct
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratCheckBytes_encoded_correct
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratCheckBytes_accepts
+#assert_std3 LeanQbe.T.Examples.LratBytes.lratCheckBytes_rejects
+#assert_std3 LeanQbe.T.Examples.LratBytes.nvBytesCnf_unsat
+#assert_std3 LeanQbe.T.Examples.LratBytes.nvRatAccept_run
+#assert_std3 LeanQbe.T.Examples.LratBytes.nvRatRejectOmit_run
+#assert_std3 LeanQbe.T.Examples.LratBytes.nvRatCnf_unsat
 
 -- ============================================================================
 -- 4. C++20 differential generator (`runGenerate` / `main`)

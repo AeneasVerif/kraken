@@ -20,9 +20,10 @@ import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 import LeanQbe.Claims.Arm64.Compiler
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselCorePure
 meta import LeanQbe.T.Arm64.BlockLayout
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.Encode
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainFlat
@@ -192,7 +193,8 @@ def hoistBitmaskLoopFn : Fn :=
 #guard countDirs isOrrImmDir (armCode [hoistBitmaskLoopFn]) == 1
 #guard countBeforeFirstLoopLabel isOrrImmDir (armCode [hoistBitmaskLoopFn]) == 1
 #guard countBeforeFirstLoopLabel isOrrImmDir
-  (armCodeWith { armTarget.toIsa with gpr := { armGpr with preferRegImm? := none } }
+  (armCodeWith
+    { armIsa with gpr := { armGpr with preferRegImm? := none, preferRegImmArg? := none } }
     [hoistBitmaskLoopFn]) == 0
 #guard asmRoundTripOk (armCode [hoistBitmaskLoopFn])
 
@@ -316,13 +318,13 @@ meta def compileKissatSearchProp (useLayout : Bool) : Except String (List Direct
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.armMovImm_wp
-#print axioms LeanQbe.T.Arm64.armMovImmI_pure
-#print axioms LeanQbe.T.Arm64.armMovImmI_noPair
-#print axioms LeanQbe.T.Arm64.armMovz4_eq
-#print axioms LeanQbe.T.Arm64.armMovImmOrrMovk1_spec
-#print axioms LeanQbe.T.Arm64.armMovImmOrrMovk2_spec
-#print axioms LeanQbe.T.Arm64.arm_lowerFn_layout_pair_correct
-#print axioms LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
+#assert_std3 LeanQbe.T.Arm64.armMovImm_wp
+#assert_std3 LeanQbe.T.Arm64.armMovImmI_pure
+#assert_std3 LeanQbe.T.Arm64.armMovImmI_noPair
+#assert_std3 LeanQbe.T.Arm64.armMovz4_eq
+#assert_std3 LeanQbe.T.Arm64.armMovImmOrrMovk1_spec
+#assert_std3 LeanQbe.T.Arm64.armMovImmOrrMovk2_spec
+#assert_std3 LeanQbe.T.Arm64.arm_lowerFn_layout_pair_correct
+#assert_std3 LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
 
 end LeanQbeTest.T.Arm64A7InlineImmTest

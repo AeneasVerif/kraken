@@ -550,7 +550,7 @@ c0_subexpr! dcanonP3 from ar_dcanon_body at
 private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
     (hCadd : Γ.Has "ar_cadd" arCaddSpec)
     (hMcmp : Γ.Has "ar_mcmp" arMcmpSliceSpec)
-    {cx dPtr : Val i64} {nV maskV : Val i32} {s : ArCtxState}
+    {cx dPtr : Val i64} {nV : Val i32} {s : ArCtxState}
     {d gcl0 gch0 gcl2 gch2 : List (BitVec 64)}
     {gsy0 gsy2 : List (BitVec 32)} {R : Mem 64 → Prop}
     {Q : Post [i32]} {X : XPost} {m2 : Mem 64}
@@ -563,7 +563,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
         denseEvalNOut s.modW σ s.g_vs d)
     (hm2 : DcanonMem cx dPtr s d gsy2 gcl2 gch2 R m2)
     (hQ : DcanonPost cx dPtr s d gsy0 gcl0 gch0 R Q) :
-    wp Γ Q X (dcanonP3 cx dPtr s.gsy nV maskV) m2 := by
+    wp Γ Q X (dcanonP3 cx s.gsy nV) m2 := by
   refine wp_loop_group (fun rem3 ⟨iV3, kV, ⟨⟩⟩ m3 =>
       rem3 = nV.toNat - iV3.toNat ∧ ∃ gsy3 gcl3 gch3,
         Phase3IInv s gsy0 gsy2 gsy3 gcl2 gcl3 gch2 gch3 nV.toNat kV.toNat iV3.toNat ∧
@@ -751,7 +751,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
 private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
     (hCadd : Γ.Has "ar_cadd" arCaddSpec)
     (hMcmp : Γ.Has "ar_mcmp" arMcmpSliceSpec)
-    {cx dPtr : Val i64} {nV maskV : Val i32} {s : ArCtxState}
+    {cx dPtr : Val i64} {nV : Val i32} {s : ArCtxState}
     {d gcl0 gch0 gcl1 gch1 : List (BitVec 64)}
     {gsy0 gsy1 : List (BitVec 32)} {R : Mem 64 → Prop}
     {Q : Post [i32]} {X : XPost} {m1 : Mem 64}
@@ -760,7 +760,7 @@ private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
     (hpinv : Phase1MaskInv s d gsy0 gsy1 gcl0 gcl1 gch0 gch1 nV.toNat 16)
     (hm1 : DcanonMem cx dPtr s d gsy1 gcl1 gch1 R m1)
     (hQ : DcanonPost cx dPtr s d gsy0 gcl0 gch0 R Q) :
-    wp Γ Q X (dcanonP23 cx dPtr s.gsy nV maskV) m1 := by
+    wp Γ Q X (dcanonP23 cx s.gsy nV) m1 := by
   have hgsy1 := hpinv.2.1; have hgcl1 := hpinv.2.2.1; have hgch1 := hpinv.2.2.2.1
   refine wp_loop_group (fun rem2 ⟨iV, ⟨⟩⟩ m2 =>
       (iV.toNat ≤ nV.toNat ∨ nV.toNat = 0 ∧ iV.toNat = 1) ∧ rem2 = nV.toNat - iV.toNat ∧

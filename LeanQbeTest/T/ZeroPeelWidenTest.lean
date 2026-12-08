@@ -4,7 +4,7 @@ import LeanQbe.T.ZeroPeel
 import LeanQbe.T.ZeroPeelLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.MainFlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
@@ -20,13 +20,16 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 import LeanQbe.T.MainHints
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # `u32` IV & Multi-Store `ZeroPeel` Widening / Unrolling Regression Tests (`ZeroPeelWidenTest`)
@@ -69,18 +72,23 @@ where
     | _, .nil => 0
     | _, .cons b bs => countStoresTFlat b + countStoresBs bs
 
-def countAsmLines (asm : String) (sub : String) : Nat :=
-  ((asm.splitOn "\n").filter fun s => (s.splitOn sub).length > 1).length
+open LeanQbeTest.T.Common.StrUtil (strContains countLinesContaining)
 
-def hasSubstring (asm sub : String) : Bool :=
-  (asm.splitOn sub).length > 1
+
+def compileX64Dirs (name : String) (as rs : List Ty) (body : Func as rs) :
+    Except String (List Directive) := do
+  let tf := reifyFunc body
+  let h := Fn.computeHints x64Isa x64LegalTarget ⟨name, as, rs, body⟩
+  compileFlatFn x64Isa x64LegalTarget h ⟨name, as, rs, tf⟩
 
 def compileX64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
-    Except String String := do
-  let tf := reifyFunc body
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget ⟨name, as, rs, body⟩
-  let ds ← compileFlatFn x64Target.toIsa x64LegalTarget h ⟨name, as, rs, tf⟩
-  pure (printAsm0 ds)
+    Except String String :=
+  (compileX64Dirs name as rs body).map printAsm0
+
+def countMovups (ds : List Directive) : Nat :=
+  (ds.filter fun
+    | .instr (.avx _ _ (.movups _ _)) => true
+    | _ => false).length
 
 /-! ## 1. `u32`-IV Single-Store Widening (`u32Zero8`, `u32Zero32`) -/
 
@@ -428,32 +436,38 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
     (reifyFunc Examples.Kissat.Plain.plain_zero_tables_body))
 
-#guard match compileX64Asm "plain_zero_tables" [i64] []
+#guard match compileX64Dirs "plain_zero_tables" [i64] []
     Examples.Kissat.Plain.plain_zero_tables_body with
-  | .ok optAsm => countAsmLines optAsm "movq $0," >= 19
+  | .ok ds =>
+    countLinesContaining (printAsm0 ds) "movq $0," >= 7 &&
+    countMovups ds >= 10
   | .error _ => false
 
-#guard match compileX64Asm "plain_rephase" [i64] []
+#guard match compileX64Dirs "plain_rephase" [i64] []
     Examples.Kissat.Plain.plain_rephase_body with
-  | .ok optAsm =>
-    countAsmLines optAsm "movq $0," >= 4 &&
-    countAsmLines optAsm "movq $-1," >= 8
+  | .ok ds =>
+    let optAsm := printAsm0 ds
+    countLinesContaining optAsm "movq $0," >= 4 &&
+    countLinesContaining optAsm "movq $-1," >= 2 &&
+    countMovups ds >= 10
   | .error _ => false
 
 #guard countStoresTFlat
     (reifyFunc (Func.zeroPeel Examples.Kissat.Plain.plain_sweep_body)) >
   countStoresTFlat (TFlat.zeroPeelWith { unrollN := 0, peelBudget := 0 }
     (reifyFunc Examples.Kissat.Plain.plain_sweep_body))
-#guard match compileX64Asm "plain_sweep" [i64] [i64]
+#guard match compileX64Dirs "plain_sweep" [i64] [i64]
     Examples.Kissat.Plain.plain_sweep_body with
-  | .ok optAsm =>
-    countAsmLines optAsm "movq $-1," >= 16 &&
-    hasSubstring optAsm "addl $4,"
+  | .ok ds =>
+    let optAsm := printAsm0 ds
+    countLinesContaining optAsm "movq $-1," >= 4 &&
+    countMovups ds >= 10 &&
+    strContains optAsm "addl $4,"
   | .error _ => false
 
 #guard match compileX64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
   | .ok optAsm =>
-    countAsmLines optAsm "movq $0," == 4 && countAsmLines optAsm "movq $-1," == 4
+    countLinesContaining optAsm "movq $0," == 4 && countLinesContaining optAsm "movq $-1," == 4
   | .error _ => false
 
 /-! ## 4. Negative Tests (Wrapping / Non-Unit / Signed `u32` IVs Stay Untouched) -/
@@ -674,17 +688,17 @@ theorem x64_fill2_flat_eq (h : x64Target.toIsa.Hints) :
       compileFn x64Target.toIsa x64LegalTarget h fnU32MultiFill2 :=
   compileFlatFn_eq_compileFn _ _ _ _ (PassFlatKit.reifyFunc_wfCheck u32MultiFill2_wf)
 
-#print axioms LeanQbe.T.TFlat.wfCheck_zeroPeelWith
-#print axioms LeanQbe.T.Func.zeroPeel_wf
-#print axioms LeanQbe.T.Func.zeroPeel_spec
-#print axioms LeanQbe.T.Func.zeroPeel_callsOk
-#print axioms u32Zero8_zp_spec
-#print axioms u32Fill2_zp_disj
-#print axioms u32Fill2_zp_ovlp
-#print axioms x64_widen_code_eq
-#print axioms x64_widen_bounds_eq
-#print axioms x64_fill2_disj_runs
-#print axioms x64_fill2_ovlp_runs
-#print axioms x64_fill2_flat_eq
+#assert_std3 LeanQbe.T.TFlat.wfCheck_zeroPeelWith
+#assert_std3 LeanQbe.T.Func.zeroPeel_wf
+#assert_std3 LeanQbe.T.Func.zeroPeel_spec
+#assert_std3 LeanQbe.T.Func.zeroPeel_callsOk
+#assert_std3 u32Zero8_zp_spec
+#assert_std3 u32Fill2_zp_disj
+#assert_std3 u32Fill2_zp_ovlp
+#assert_std3 x64_widen_code_eq
+#assert_std3 x64_widen_bounds_eq
+#assert_std3 x64_fill2_disj_runs
+#assert_std3 x64_fill2_ovlp_runs
+#assert_std3 x64_fill2_flat_eq
 
 end LeanQbeTest.T.ZeroPeelWidenTest

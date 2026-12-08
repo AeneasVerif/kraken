@@ -84,36 +84,24 @@ private theorem arrayMk_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases hpre with ⟨elems, hl, hwf, hel, hbody⟩
   dsimp only at hbody
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+  have hm' := hm_rt_heap (R := R) hm
   let P : Post [i64] := fun (arr, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 arr) σ'
   have hspec : lcnfArrayMkSpec (rt, list, ()) mem P XT := by
-    refine ⟨σ.st, elems, σ.objs, scrFrame, hl, hwf, hel, hm', ?_⟩
+    refine ⟨σ.st, elems, σ.objs, rtScrFrame rt σ R, hl, hwf, hel, hm', ?_⟩
     dsimp only
     by_cases hcap : arrMaxCap < elems.length
     · rw [ite_eq_left hcap] at hbody ⊢; exact hX panicCapCode σ hbody mem hm
     · rw [ite_eq_right hcap] at hbody ⊢
       rcases hbody with ⟨h1, h2, hpost⟩
       refine ⟨h1, h2, fun arr st' objs' m' c1 c2 c3 c4 hcan hdec hmObj => ?_⟩
-      let arrObj := mkArrObj arr 1#32 elems.length elems
-      let σ' : HState := { σ with st := st', objs := arrObj :: objs' }
-      have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-        exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
-      exact ⟨σ', hinv_of_preservesMeta hinv c3, hmPost, hpost arr st' objs' c1 c2 c3 c4 hcan hdec⟩
+      exact ⟨_, hinv_of_preservesMeta hinv c3, hmPost_push hmObj,
+        hpost arr st' objs' c1 c2 c3 c4 hcan hdec⟩
   have hsig : ("lcnf_array_mk", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [hlId])
     (evalRtArgs_cons hlEv (evalRtArgs_nil ρ))
     (hΓ.rt hsig (Runtime.Spec.Strings.has_lcnf_array_mk rtC0CoreEnv_sat_strings _ _ _ _ hspec))
-    (fun _ _ _ _ h => h) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ h => h) (rtCall1_h64_cont hk)
 
 private theorem arrayToList_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg arrArg : LArg}
@@ -144,30 +132,19 @@ private theorem arrayToList_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
       K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases hpre with ⟨arrObj, hmA, haA, hcA, hwf, hel, hinc, hrem, hpost⟩
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+  have hm' := hm_rt_heap (R := R) hm
   let P : Post [i64] := fun (res, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 res) σ'
   have hspec : lcnfArrayToListSpec (rt, arr, ()) mem P (fun _ _ _ _ => False) := by
-    refine ⟨σ.st, arrObj, σ.objs, scrFrame, hmA, haA, hcA, hwf, hel, hinc, hrem, hm',
-      fun res st' resObjs objs' m' h1 h2 h3 h4 hmObj => ?_⟩
-    let σ' : HState := { σ with st := st', objs := resObjs ++ objs' }
-    have hmPost : (σ'.mem rt ⋆ R) m' := by
-      rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap_append]
-      exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
-    exact ⟨σ', hinv_of_preservesMeta hinv h1, hmPost, hpost res st' resObjs objs' h1 h2 h3 h4⟩
+    refine ⟨σ.st, arrObj, σ.objs, rtScrFrame rt σ R, hmA, haA, hcA, hwf, hel, hinc, hrem, hm',
+      fun res st' resObjs objs' m' h1 h2 h3 h4 hmObj =>
+        ⟨_, hinv_of_preservesMeta hinv h1, hmPost_append hmObj,
+          hpost res st' resObjs objs' h1 h2 h3 h4⟩⟩
   have hsig : ("lcnf_array_to_list", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [haId])
     (evalRtArgs_cons haEv (evalRtArgs_nil ρ))
     (hΓ.rt hsig (Runtime.Spec.Strings.has_lcnf_array_to_list rtC0CoreEnv_sat_strings _ _ _ _ hspec))
-    (fun _ _ _ _ hf => False.elim hf) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ hf => False.elim hf) (rtCall1_h64_cont hk)
 
 private theorem arrayReplicate_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg nArg vArg : LArg}
@@ -212,12 +189,7 @@ private theorem arrayReplicate_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} 
       LArg.eval ρ' i64 r = some res → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+  have hm' := hm_rt_heap (R := R) hm
   let P : Post [i64] := fun (arr, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 arr) σ'
   have hspec : lcnfArrayReplicateSpec (rt, nv, vv, ()) mem P XT := by
@@ -226,25 +198,16 @@ private theorem arrayReplicate_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} 
     · rw [ite_eq_left hbad] at hpre ⊢; exact hX panicCapCode σ hpre mem hm
     · rw [ite_eq_right hbad] at hpre ⊢
       rcases hpre with ⟨h1, h2, h3, h4, hpost⟩
-      refine ⟨σ.st, σ.objs, scrFrame, h1, h2, h3, h4, hm',
-        fun arr st' objs' m' c1 c2 c3 c4 c5 c6 c7 c8 hmObj => ?_⟩
-      let cnt := (nv >>> 1).toNat
-      let arrObj := mkArrObj arr 1#32 cnt (List.replicate cnt vv)
-      let σ' : HState := { σ with st := st', objs := arrObj :: objs' }
-      have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-        exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
-      exact ⟨σ', hinv_of_preservesMeta hinv c3, hmPost,
-        hpost arr st' objs' c1 c2 c3 c4 c5 c6 c7 c8⟩
+      refine ⟨σ.st, σ.objs, rtScrFrame rt σ R, h1, h2, h3, h4, hm',
+        fun arr st' objs' m' c1 c2 c3 c4 c5 c6 c7 c8 hmObj =>
+          ⟨_, hinv_of_preservesMeta hinv c3, hmPost_push hmObj,
+            hpost arr st' objs' c1 c2 c3 c4 c5 c6 c7 c8⟩⟩
   have hsig : ("lcnf_array_replicate", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (argIdsBelow_list2_g hnId hvId)
     (evalRtArgs_cons hnEv (evalRtArgs_cons hvEv (evalRtArgs_nil ρ)))
     (hΓ.rt hsig
       (Runtime.Spec.Strings.has_lcnf_array_replicate rtC0CoreEnv_sat_strings _ _ _ _ hspec))
-    (fun _ _ _ _ h => h) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ h => h) (rtCall1_h64_cont hk)
 
 private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg arrArg idxArg : LArg} {mode : Nat}
@@ -276,12 +239,10 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
       K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases hpre with ⟨arrObj, hmArr, haArr, hcArr, hwf, hbody⟩
-  let scrFrame : Mem 64 → Prop :=
-    rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
+  let scrFrame : Mem 64 → Prop := rtC0Inv rt σ.st ⋆ rtScrFrame rt σ R
   have hm' : (lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    rw [hstate_mem_unfold] at hm
+    exact sep_cast hm (by dsimp only [scrFrame, rtScrFrame]; ac_rfl)
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hunb : (BitVec.ofNat 64 mode &&& 2#64) ≠ 0#64 := by
@@ -307,7 +268,7 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
         let σ' : HState := { σ with objs := objs' }
         have hmPost : (σ'.mem rt ⋆ R) m' := by
           rw [hstate_mem_unfold]; dsimp only [σ', objs', ret]
-          exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+          exact sep_cast hmObj (by dsimp only [scrFrame, rtScrFrame]; ac_rfl)
         exact ⟨σ', hinv, hmPost, hK⟩
       · have hb3 : (BitVec.ofNat 64 3 &&& 1#64) ≠ 0#64 := by decide
         refine ⟨fun h => absurd hb3 h.1, fun m' hbmem _ => ?_⟩
@@ -325,10 +286,7 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
       (evalRtArgs_cons hidxEv (evalRtArgs_cons (evalRtArg_imm64 ρ mode) (evalRtArgs_nil ρ)))))
     (hΓ.rt hsig
       (Runtime.Spec.Containers.has_lcnf_array_get rtC0CoreEnv_sat_containers _ _ _ _ hspec))
-    (fun _ _ _ _ h => h) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ h => h) (rtCall1_h64_cont hk)
 
 private theorem arrayUset_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg arrArg idxArg vArg : LArg}
@@ -351,35 +309,29 @@ private theorem arrayUset_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
       K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases hpre with ⟨idxObj, hidx, ha, hc, hnotIn, hwf, hcl, hbody⟩
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+  have hm' := hm_rt_heap (R := R) hm
+  have hmPost : ∀ {st' objs'} {m' : Mem 64},
+      (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ rtScrFrame rt σ R) m' →
+      ({ σ with st := st', objs := objs' }.mem rt ⋆ R) m' := by
+    intro st' objs' m' hmObj
+    rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [rtScrFrame]; ac_rfl)
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArraySetSpec (rt, arr, idx, v, 1#64, ()) mem P (fun _ _ _ _ => False) := by
-    refine ⟨σ.st, σ.objs, idxObj, hidx, scrFrame, ha, hc, hnotIn, hwf, hcl, hm', ?_⟩
+    refine ⟨σ.st, σ.objs, idxObj, hidx, rtScrFrame rt σ R, ha, hc, hnotIn, hwf, hcl, hm', ?_⟩
     simp only [ne_eq, show (1#64 = 0#64) = False by decide, not_false_eq_true, ↓reduceIte]
     dsimp only at hbody ⊢
     by_cases hlt : idx.toNat < σ.objs[idxObj].fields.length
     · rw [dite_eq_left hlt] at hbody ⊢
       rcases hbody with ⟨h1, h2, h3, hpost⟩
       refine ⟨h1, h2, h3, fun r st' objs' m' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2
-          hm2eq hdec hmObj => ?_⟩
-      let σ' : HState := { σ with st := st', objs := objs' }
-      have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
-      exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
-        hpost r st' objs' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec⟩
+          hm2eq hdec hmObj =>
+        ⟨_, hinv_of_preservesMeta hinv hpm, hmPost hmObj,
+          hpost r st' objs' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec⟩⟩
     · rw [dite_eq_right hlt] at hbody ⊢
       rcases hbody with ⟨hvOk, hpost⟩
-      refine ⟨hvOk, fun st' objs' m' hpm hrem hdec hmObj => ?_⟩
-      let σ' : HState := { σ with st := st', objs := objs' }
-      have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
-      exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpost st' objs' hpm hrem hdec⟩
+      refine ⟨hvOk, fun st' objs' m' hpm hrem hdec hmObj =>
+        ⟨_, hinv_of_preservesMeta hinv hpm, hmPost hmObj, hpost st' objs' hpm hrem hdec⟩⟩
   have hsig : ("lcnf_array_set", [i64, i64, i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt
     (argIdsBelow_list4_g harrId hidxId hvId (argIdsBelow_imm _ _ _))
@@ -387,10 +339,7 @@ private theorem arrayUset_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
       (evalRtArgs_cons hvEv (evalRtArgs_cons (evalRtArg_imm64 ρ 1) (evalRtArgs_nil ρ)))))
     (hΓ.rt hsig
       (Runtime.Spec.Containers.has_lcnf_array_set rtC0CoreEnv_sat_containers _ _ _ _ hspec))
-    (fun _ _ _ _ hf => False.elim hf) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ hf => False.elim hf) (rtCall1_h64_cont hk)
 
 private theorem arrayPop_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg arrArg : LArg}
@@ -437,31 +386,22 @@ private theorem arrayPop_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
       K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases hpre with ⟨idxObj, hidx, ha, hc, hnotIn, hwf, hcl, h1, h2, hpost⟩
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+  have hm' := hm_rt_heap (R := R) hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArrayPopSpec (rt, arr, ()) mem P (fun _ _ _ _ => False) := by
-    refine ⟨σ.st, σ.objs, idxObj, hidx, scrFrame, ha, hc, hnotIn, hwf, hcl, hm', h1, h2,
+    refine ⟨σ.st, σ.objs, idxObj, hidx, rtScrFrame rt σ R, ha, hc, hnotIn, hwf, hcl, hm', h1, h2,
       fun r st' objs' m' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec hmObj => ?_⟩
-    let σ' : HState := { σ with st := st', objs := objs' }
-    have hmPost : (σ'.mem rt ⋆ R) m' := by
-      rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [scrFrame, σ']; ac_rfl)
-    exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
+    have hmPost : ({ σ with st := st', objs := objs' }.mem rt ⋆ R) m' := by
+      rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [rtScrFrame]; ac_rfl)
+    exact ⟨_, hinv_of_preservesMeta hinv hpm, hmPost,
       hpost r st' objs' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec⟩
   have hsig : ("lcnf_array_pop", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [haId])
     (evalRtArgs_cons haEv (evalRtArgs_nil ρ))
     (hΓ.rt hsig
       (Runtime.Spec.Containers.has_lcnf_array_pop rtC0CoreEnv_sat_containers _ _ _ _ hspec))
-    (fun _ _ _ _ hf => False.elim hf) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ hf => False.elim hf) (rtCall1_h64_cont hk)
 
 private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg arrArg iArg jArg : LArg} {checkBounds : Bool}
@@ -514,17 +454,11 @@ private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
   dsimp only at hbody
   let arrObj := σ.objs[idx]'hidx
   let childObjs := σ.objs.eraseIdx idx
-  let scrFrame : Mem 64 → Prop :=
-    cell64 (rt + 33672#64) σ.scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-    array64 σ.scr σ.scrLimbs ⋆ R
-  have hm' : (rtC0Inv rt σ.st ⋆ lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ scrFrame) mem := by
-    rw [hstate_mem_unfold, lcnfHeap_eraseIdx σ.objs hidx] at hm
-    exact sep_cast hm (by dsimp only [scrFrame, arrObj, childObjs]; ac_rfl)
+  have hm' := hm_rt_erase (R := R) hidx hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArraySwapSpec (rt, arr, vi, vj, BitVec.ofNat 64 cb, ()) mem P XT := by
-    refine ⟨σ.st, arrObj, childObjs, scrFrame, ha, hc, hch, hm', ?_⟩
+    refine ⟨σ.st, arrObj, childObjs, rtScrFrame rt σ R, ha, hc, hch, hm', ?_⟩
     dsimp only
     by_cases hbounds : (vi &&& 1#64) ≠ 0#64 ∧ (vj &&& 1#64) ≠ 0#64 ∧
         (vi >>> 1).toNat < arrObj.fields.length ∧ (vj >>> 1).toNat < arrObj.fields.length
@@ -542,9 +476,9 @@ private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
         rw [hstate_mem_unfold]; dsimp only [σ', objs']
         by_cases hrc1 : arrObj.rc = 1#32
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢; rw [lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [scrFrame, rObj]; ac_rfl)
+          exact sep_cast hmObj (by dsimp only [rtScrFrame, rObj]; ac_rfl)
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢; rw [lcnfHeap.eq_2, lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [scrFrame, rObj, arrObj]; ac_rfl)
+          exact sep_cast hmObj (by dsimp only [rtScrFrame, rObj, arrObj]; ac_rfl)
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hpost r st' childObjs' hr0 hr8 hpm hrem hIn hcan hC1 hCn⟩
     · rw [dite_eq_right hbounds] at hbody ⊢
@@ -562,10 +496,7 @@ private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
       (evalRtArgs_cons hjEv (evalRtArgs_cons (evalRtArg_imm64 ρ cb) (evalRtArgs_nil ρ)))))
     (hΓ.rt hsig
       (Runtime.Spec.Containers.has_lcnf_array_swap rtC0CoreEnv_sat_containers _ _ _ _ hspec))
-    (fun _ _ _ _ h => h) ?_
-  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
-  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
-  exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm'' hK
+    (fun _ _ _ _ h => h) (rtCall1_h64_cont hk)
 
 theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
@@ -585,6 +516,13 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρ J mem := by
+  let hk64 : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (nr : Nat)
+      (res : BitVec 64) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, n') → argIdsBelow r nr → VEnvAgreeBelow n ρ' ρ →
+      LArg.eval ρ' i64 r = some res → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
+      K (Word.i64 res) σ' → LExpr.wp Γ QT XT ek ρ' J m' :=
+    fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
   unfold HArrayPrimExtWp at hwp
   by_cases h1 : op = "mk"
   · subst h1
@@ -595,9 +533,7 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     cases hw : wlist.toBV64? with | none => simp [hw] at hwp | some list =>
     simp only [hw] at hwp
     unfold arrayPrim at hrun
-    exact arrayMk_rtCall1_wp hΓ hrun hrt hnrt hlId (hlW.toRtArgBV64 hw) hinv hm hX hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+    exact arrayMk_rtCall1_wp hΓ hrun hrt hnrt hlId (hlW.toRtArgBV64 hw) hinv hm hX hwp hk64
   by_cases h2 : op = "toList"
   · subst h2
     rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
@@ -607,9 +543,7 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
     simp only [hwa] at hwp
     unfold arrayPrim at hrun
-    exact arrayToList_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa) hinv hm hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+    exact arrayToList_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa) hinv hm hwp hk64
   by_cases h3 : op = "replicate"
   · subst h3
     rcases ws with _ | ⟨w0, _ | ⟨wn, _ | ⟨wv, _ | _⟩⟩⟩ <;> try exact False.elim hwp
@@ -626,99 +560,62 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     simp only [hwn, hwv] at hwp
     unfold arrayPrim at hrun
     exact arrayReplicate_rtCall1_wp hΓ hrun hrt hnrt hnId (hnW.toRtArgBV64 hwn)
-      hvId (hvW.toRtArgBV64 hwv) hinv hm hX hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h4 : op = "getInternal"
-  · subst h4
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiId := hargsIds iArg
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiW := hargsEv.2 (iArg, wi)
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    unfold HArrayPrimWp at hwp
-    cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
-    cases hwi : wi.toBV64? with | none => simp [hwa, hwi] at hwp | some idx =>
-    simp only [hwa, hwi] at hwp
-    rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hrest⟩
-    unfold arrayPrim at hrun
-    exact arrayGet_rtCall1_wp hΓ (Or.inl rfl) hrun hrt hnrt (argIdsBelow_imm _ _ _)
-      (evalRtArg_imm64 ρ 1) haId (haW.toRtArgBV64 hwa) hiId (hiW.toRtArgBV64 hwi)
-      hinv hm ⟨arrObj, hmArr, haArr, hcArr, hwf, ⟨fun _ => hrest, fun h => by cases h⟩⟩
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h5 : op = "getInternalBorrowed"
-  · subst h5
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiId := hargsIds iArg
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiW := hargsEv.2 (iArg, wi)
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    unfold HArrayPrimWp at hwp
-    cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
-    cases hwi : wi.toBV64? with | none => simp [hwa, hwi] at hwp | some idx =>
-    simp only [hwa, hwi] at hwp
-    rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hrest⟩
-    unfold arrayPrim at hrun
-    exact arrayGet_rtCall1_wp hΓ (Or.inr rfl) hrun hrt hnrt (argIdsBelow_imm _ _ _)
-      (evalRtArg_imm64 ρ 1) haId (haW.toRtArgBV64 hwa) hiId (hiW.toRtArgBV64 hwi)
-      hinv hm ⟨arrObj, hmArr, haArr, hcArr, hwf, ⟨(fun h => by cases h), fun _ => hrest⟩⟩
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h6 : op = "uget"
-  · subst h6
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiId := hargsIds iArg
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiW := hargsEv.2 (iArg, wi)
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
-    cases hwi : wi.toBV64? with | none => simp [hwa, hwi] at hwp | some idx =>
-    simp only [hwa, hwi] at hwp
-    rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hbody⟩
-    unfold arrayPrim at hrun
-    refine arrayGetUnboxed_rtCall1_wp hΓ (Or.inl rfl) hrun hrt hnrt haId (haW.toRtArgBV64 hwa)
-      hiId (hiW.toRtArgBV64 hwi) hinv hm hX ⟨arrObj, hmArr, haArr, hcArr, hwf, ?_⟩
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-    by_cases hlt : idx.toNat < arrObj.fields.length
-    · rw [dite_eq_left hlt] at hbody ⊢; exact ⟨fun _ => hbody, fun h => by cases h⟩
-    · rw [dite_eq_right hlt] at hbody ⊢; exact hbody
-  by_cases h7 : op = "ugetBorrowed"
-  · subst h7
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiId := hargsIds iArg
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hiW := hargsEv.2 (iArg, wi)
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
-    cases hwi : wi.toBV64? with | none => simp [hwa, hwi] at hwp | some idx =>
-    simp only [hwa, hwi] at hwp
-    rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hbody⟩
-    unfold arrayPrim at hrun
-    refine arrayGetUnboxed_rtCall1_wp hΓ (Or.inr rfl) hrun hrt hnrt haId (haW.toRtArgBV64 hwa)
-      hiId (hiW.toRtArgBV64 hwi) hinv hm hX ⟨arrObj, hmArr, haArr, hcArr, hwf, ?_⟩
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-    by_cases hlt : idx.toNat < arrObj.fields.length
-    · rw [dite_eq_left hlt] at hbody ⊢; exact ⟨(fun h => by cases h), fun _ => hbody⟩
-    · rw [dite_eq_right hlt] at hbody ⊢; exact hbody
+      hvId (hvW.toRtArgBV64 hwv) hinv hm hX hwp hk64
+  by_cases h4 : op = "getInternal" ∨ op = "getInternalBorrowed"
+  · rcases h4 with rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      unfold HArrayPrimWp at hwp
+      cases hwa : wa.toBV64?; { simp [hwa] at hwp }
+      cases hwi : wi.toBV64?; { simp [hwa, hwi] at hwp }
+      simp only [hwa, hwi] at hwp
+      rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hrest⟩
+      unfold arrayPrim at hrun)
+    · exact arrayGet_rtCall1_wp hΓ (Or.inl rfl) hrun hrt hnrt (argIdsBelow_imm _ _ _)
+        (evalRtArg_imm64 ρ 1) (hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self))
+        ((hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwa)
+        (hargsIds iArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        ((hargsEv.2 (iArg, wi)
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwi)
+        hinv hm ⟨arrObj, hmArr, haArr, hcArr, hwf, ⟨fun _ => hrest, fun h => by cases h⟩⟩ hk64
+    · exact arrayGet_rtCall1_wp hΓ (Or.inr rfl) hrun hrt hnrt (argIdsBelow_imm _ _ _)
+        (evalRtArg_imm64 ρ 1) (hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self))
+        ((hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwa)
+        (hargsIds iArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        ((hargsEv.2 (iArg, wi)
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwi)
+        hinv hm ⟨arrObj, hmArr, haArr, hcArr, hwf, ⟨(fun h => by cases h), fun _ => hrest⟩⟩ hk64
+  by_cases h6 : op = "uget" ∨ op = "ugetBorrowed"
+  · rcases h6 with rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      cases hwa : wa.toBV64?; { simp [hwa] at hwp }
+      cases hwi : wi.toBV64?; { simp [hwa, hwi] at hwp }
+      simp only [hwa, hwi] at hwp
+      rcases hwp with ⟨arrObj, hmArr, haArr, hcArr, hwf, hbody⟩
+      unfold arrayPrim at hrun)
+    · refine arrayGetUnboxed_rtCall1_wp hΓ (Or.inl rfl) hrun hrt hnrt
+        (hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self))
+        ((hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwa)
+        (hargsIds iArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        ((hargsEv.2 (iArg, wi)
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwi)
+        hinv hm hX ⟨arrObj, hmArr, haArr, hcArr, hwf, ?_⟩ hk64
+      split
+      · next hlt => rw [dite_eq_left hlt] at hbody; exact ⟨fun _ => hbody, fun h => by cases h⟩
+      · next hlt => rw [dite_eq_right hlt] at hbody; exact hbody
+    · refine arrayGetUnboxed_rtCall1_wp hΓ (Or.inr rfl) hrun hrt hnrt
+        (hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self))
+        ((hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwa)
+        (hargsIds iArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        ((hargsEv.2 (iArg, wi)
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwi)
+        hinv hm hX ⟨arrObj, hmArr, haArr, hcArr, hwf, ?_⟩ hk64
+      split
+      · next hlt => rw [dite_eq_left hlt] at hbody; exact ⟨(fun h => by cases h), fun _ => hbody⟩
+      · next hlt => rw [dite_eq_right hlt] at hbody; exact hbody
   by_cases h8 : op = "uset"
   · subst h8
     rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
@@ -741,9 +638,7 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     simp only [hwa, hwi, hwv] at hwp
     unfold arrayPrim at hrun
     exact arrayUset_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa)
-      hiId (hiW.toRtArgBV64 hwi) hvId (hvW.toRtArgBV64 hwv) hinv hm hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+      hiId (hiW.toRtArgBV64 hwi) hvId (hvW.toRtArgBV64 hwv) hinv hm hwp hk64
   by_cases h9 : op = "pop"
   · subst h9
     rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
@@ -753,9 +648,7 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     cases hwa : wa.toBV64? with | none => simp [hwa] at hwp | some arr =>
     simp only [hwa] at hwp
     unfold arrayPrim at hrun
-    exact arrayPop_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa) hinv hm hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+    exact arrayPop_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa) hinv hm hwp hk64
   by_cases h10 : op = "swap"
   · subst h10
     rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wj, _ | ⟨w4, _ | ⟨w5, _ | _⟩⟩⟩⟩⟩⟩ <;>
@@ -778,10 +671,8 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     simp only [hwa, hwi, hwj] at hwp
     unfold arrayPrim at hrun
     exact arraySwap_rtCall1_wp (checkBounds := false) hΓ rfl hrun hrt hnrt haId
-      (haW.toRtArgBV64 hwa)
-      hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+      (haW.toRtArgBV64 hwa) hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX
+      hwp hk64
   by_cases h11 : op = "swapIfInBounds"
   · subst h11
     rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wj, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
@@ -802,11 +693,11 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     cases hwj : wj.toBV64? with | none => simp [hwa, hwi, hwj] at hwp | some vj =>
     simp only [hwa, hwi, hwj] at hwp
     unfold arrayPrim at hrun
-    exact arraySwap_rtCall1_wp (checkBounds := true) hΓ rfl hrun hrt hnrt haId (haW.toRtArgBV64 hwa)
-      hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  simp [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11] at hwp
+    exact arraySwap_rtCall1_wp (checkBounds := true) hΓ rfl hrun hrt hnrt haId
+      (haW.toRtArgBV64 hwa) hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX
+      hwp hk64
+  simp only [not_or] at h4 h6
+  simp [h1, h2, h3, h4.1, h4.2, h6.1, h6.2, h8, h9, h10, h11] at hwp
 
 /-! ## 2. `objTagNat_wp` and Top-Level Unified `externPrim_sound` -/
 
@@ -905,6 +796,82 @@ private theorem externPrim_uint_reduce_ext {rtArg : LArg} {name p0 p1 : String}
     (dsimp only [uintWidth?] at hu; cases hu; by_cases hrepr : p1 = "repr" <;>
       (simp [isPhase1Prim, externPrim, HPrim.wp, hsp, uintWidth?, hrepr];
         try (rcases ws with _ | ⟨wa, _ | _⟩ <;> rfl)))
+
+private theorem lcnfOob_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+    {QT : Post rs} {XT : XPost} {rtArg dvArg : LArg}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt dv : BitVec 64} {σ : HState}
+    {R : Mem 64 → Prop} {K : HPost} {X : HXPost}
+    (hΓ : HCallEnvOk m Δ Γ)
+    (hrun : (rtCall1 rtArg "lcnf_oob" [dvArg] 64 k).run n = .ok (e, n'))
+    (_hkMono : ∀ r, LMMono (k r))
+    (hrt : LArg.eval ρ i64 rtArg = some rt) (hnrt : argIdsBelow rtArg n)
+    (hdvId : argIdsBelow dvArg n) (hdvEv : EvalRtArg ρ dvArg dv)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem) (_hX : HXPostRel rt R X XT)
+    (hwp : (dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = dv ∧ o.Wf) ∧
+      K (Word.i64 dv) { σ with
+        objs := if dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64 then σ.objs
+          else σ.objs.map fun o => if o.addr = dv then o.withRc (incRcVal o.rc) else o })
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv) (nr nk rw : Nat)
+        (vr : BitVec rw) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρ → JEnvAgreeBelow n J' J →
+      LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
+      K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρ J mem := by
+  let scrFrame : Mem 64 → Prop :=
+    cell64 (rt + 33672#64) σ.scr ⋆
+    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
+    array64 σ.scr σ.scrLimbs ⋆ R
+  let P : Post [i64] := fun (res, ()) m' =>
+    ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 res) σ'
+  have hspec : lcnfOobSpec (rt, dv, ()) mem P XT := by
+    dsimp only [lcnfOobSpec]
+    by_cases hc : dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64
+    · rw [ite_eq_left hc]
+      refine ⟨σ, hinv, hm, ?_⟩
+      simpa [hc] using hwp.2
+    · rw [ite_eq_right hc]
+      have hmemObj : ∃ o ∈ σ.objs, o.addr = dv ∧ o.Wf := by
+        rcases hwp.1 with h0 | hodd | hex
+        · exact False.elim (hc (Or.inl h0))
+        · exact False.elim (hc (Or.inr hodd))
+        · exact hex
+      rcases hmemObj with ⟨o, ho, haddr, hwf⟩
+      obtain ⟨idx, hidx, hget_idx⟩ := List.getElem_of_mem ho
+      have hm_sep : (lcnfHeap σ.objs ⋆ (rtC0Inv rt σ.st ⋆ scrFrame)) mem := by
+        rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+      have hnd : (σ.objs.map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs hm_sep
+      have hm_focus :
+          (lcnfObjMem o ⋆ (rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame)) mem := by
+        rw [lcnfHeap_eraseIdx σ.objs hidx, hget_idx] at hm_sep
+        exact sep_cast hm_sep (by ac_rfl)
+      refine ⟨o, rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame,
+        haddr, hwf, hm_focus, fun m' hm' => ?_⟩
+      let objs' := σ.objs.map fun q => if q.addr = dv then q.withRc (incRcVal q.rc) else q
+      let σ' : HState := { σ with objs := objs' }
+      have hset_eq : σ.objs.set idx (o.withRc (incRcVal o.rc)) = objs' := by
+        dsimp only [objs']
+        rw [← haddr, ← hget_idx]
+        exact Runtime.Proofs.Containers.list_set_eq_map_of_nodup hnd hidx
+          (fun q => q.withRc (incRcVal q.rc))
+      have hidxSet : idx < (σ.objs.set idx (o.withRc (incRcVal o.rc))).length := by simp [hidx]
+      have hmPost : (σ'.mem rt ⋆ R) m' := by
+        rw [hstate_mem_unfold]; dsimp only [σ']
+        rw [← hset_eq, lcnfHeap_eraseIdx _ hidxSet, List.getElem_set_self,
+          Runtime.Proofs.Containers.eraseIdx_set_eq_self]
+        exact sep_cast hm' (by dsimp only [scrFrame]; ac_rfl)
+      refine ⟨σ', hinv, hmPost, ?_⟩
+      simpa [hc, objs', σ'] using hwp.2
+  have hsig : ("lcnf_oob", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
+  refine rtCall1_wp hrun hrt hnrt (by simp [hdvId])
+    (evalRtArgs_cons hdvEv (evalRtArgs_nil ρ))
+    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_oob rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (fun _ _ _ _ h => h) ?_
+  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
+  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
+  exact hk r ek ρ' J nr n' 64 ret σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl _ J)
+    hrEv' hinv' hm'' hK
 
 theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {name : String} {args : List LArg}
@@ -1009,9 +976,41 @@ theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             unfold isPhase1Prim at hprim; unfold externPrim at hrun; unfold HPrim.wp at hwp
             rw [hsp] at hprim hrun hwp; dsimp only at hprim hrun hwp
             exact int64Prim_sound hΓ hprim hrun hkMono hrt hnrt hargsIds hargsEv hinv hm hwp hk
+          by_cases hoob : p0 = "outOfBounds"
+          · subst hoob
+            unfold isPhase1Prim at hprim; unfold externPrim at hrun; unfold HPrim.wp at hwp
+            rw [hsp] at hprim hrun hwp; dsimp only at hprim hrun hwp
+            by_cases hoob2 : p1 = "_redArg"
+            · subst hoob2
+              have hlen : args.length = 1 := by
+                simp only [Bool.and_eq_true, beq_iff_eq] at hprim; exact hprim.1
+              rcases args with _ | ⟨dvArg, _ | _⟩ <;> simp at hlen
+              rcases ws with _ | ⟨w0, _ | _⟩
+              · exact absurd hargsEv.1 (by simp)
+              · have hdvId := hargsIds dvArg List.mem_cons_self
+                have hdvW := hargsEv.2 (dvArg, w0) List.mem_cons_self
+                cases hdv : w0.toBV64? with
+                | none => simp [hdv] at hwp
+                | some dv =>
+                  simp only [hdv] at hwp
+                  have hw0 : w0 = Word.i64 dv := by
+                    rcases w0 with ⟨t, val⟩
+                    cases t with
+                    | bits mw =>
+                      by_cases hm64 : mw = 64
+                      · subst hm64; have : val = dv := by simpa [Word.toBV64?] using hdv
+                        subst this; rfl
+                      · simp [Word.toBV64?, hm64] at hdv
+                    | _ =>
+                      simp only [Word.toBV64?] at hdv; cases hdv
+                  rw [hw0] at hwp
+                  exact lcnfOob_rtCall1_wp hΓ hrun hkMono hrt hnrt hdvId (hdvW.toRtArgBV64 hdv)
+                    hinv hm hX hwp hk
+              · exact absurd hargsEv.1 (by simp)
+            · simp [hoob2, uintWidth?] at hprim
           cases hu : uintWidth? p0 with
           | none =>
-            unfold isPhase1Prim at hprim; rw [hsp] at hprim; simp [hu] at hprim
+            unfold isPhase1Prim at hprim; rw [hsp] at hprim; simp [hoob, hu] at hprim
           | some w =>
             have ⟨hp', hr', hw'⟩ := externPrim_uint_reduce_ext
               (rtArg := rtArg) (args := args) (retTy := retTy) (k := k)

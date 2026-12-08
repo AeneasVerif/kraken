@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 import Init.Data.BitVec.Bitblast
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Verified AIG Bitblast Combinators (`WasmAriscaBVBlast`)
@@ -1442,4 +1445,22 @@ theorem blastReverse_spec {w : Nat} {g : Aig} {xs : List UInt32} (hxs : SliceBou
 
 
 end
+
+#assert_std3 aig_le_refl
+#assert_std3 aig_le_trans
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``aig_size_le, ``litBound_zero, ``litBound_one, ``litBound_xor_one, ``litBound_extend,
+  ``sliceBound_extend, ``getD_mem, ``sliceBound_getD, ``evalLit_extend_slice, ``getD_append,
+  ``getD_drop, ``getD_take, ``getD_replicate, ``mkAnd_bound, ``mkOr_bound, ``mkXor_bound,
+  ``mkIte_bound, ``blastMap_bound, ``blastZip_bound, ``blastIte_bound, ``blastAddAux_bound,
+  ``blastCarryAux_bound, ``blastEqAux_bound, ``blastPProd_bound, ``blastMul_bound,
+  ``blastDivStep_bound, ``blastDivMod_bound, ``pushNode_litBound, ``mkAnd_spec, ``mkOr_spec,
+  ``mkXor_spec, ``mkIte_spec, ``blastZip_le, ``blastZip_spec, ``blastIte_spec, ``getLsbD_add_cin,
+  ``blastAddAux_spec, ``sliceDenotes_map_not, ``blastAdd_spec, ``blastSub_spec,
+  ``blastCarryAux_spec, ``blastUlt_spec, ``blastEqAux_spec, ``blastEq_spec, ``blastPProd_spec,
+  ``blastMulAux_le, ``blastMul_spec, ``blastShiftConcat_spec, ``blastDivStep_spec,
+  ``blastDivRec_le, ``blastDivMod_spec, ``blastConst_spec, ``blastExtract_spec,
+  ``blastShlConst_spec, ``blastLshrConst_spec, ``blastAshrConst_spec, ``blastRotL_spec,
+  ``blastRotR_spec, ``blastReverse_spec]
+
 end LeanQbeTest.T.WasmAriscaBVBlast

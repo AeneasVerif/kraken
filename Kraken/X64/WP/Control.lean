@@ -59,9 +59,9 @@ public theorem Host.eventually_jmp {i k : Nat} {L : Label} {post : @Post Machine
     (h : Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
-  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp, ConstExpr.interp,
+  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp, ConstExpr.interp!,
     Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
+  rw [Host.label!_eq_addrOf hk hfirst, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
   exact h
 
 /-- `jmp *%r` at index `i`, where `r` holds target address `tgt`. -/
@@ -109,7 +109,7 @@ public theorem Host.eventually_jcc {i k : Nat} {cc : CondCode} {L : Label}
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 /-- `jcc cc L`, taken. -/
@@ -152,11 +152,11 @@ public theorem Host.eventually_call {i k : Nat} {L : Label} {post : @Post Machin
         ⟨{ s with regs := { s.regs with rsp := s.regs.rsp - 8 }, dmem := m' }, Host.addrOf k⟩) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
-  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp, ConstExpr.interp,
+  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp, ConstExpr.interp!,
     Effects.All]
   refine (store_All_of_sep _ _ .W64 _ _ _ old R ?_ hlen).mpr ?_
   · exact hmem
-  rw [Host.label_eq_addrOf hk hfirst, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
+  rw [Host.label!_eq_addrOf hk hfirst, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
   exact h _ (Mem.storeInt_sep _ 8 old R s.dmem ⟨hmem, hlen⟩ _)
 
 /--

@@ -7,11 +7,13 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 meta import Lean
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Chunked Native Compilation Certificate Test on AAPCS64 Arm64 (`MainCert`)
@@ -210,18 +212,18 @@ theorem arm_appended_run_sep :
 
 /-! ## 4. Axiom Audit -/
 
-#print axioms armCert3
-#print axioms armCert2
-#print axioms armExitCert
-#print axioms armEmptyCert
-#print axioms armExtCert
-#print axioms armAdaptiveCert
-#print axioms armAppendedCert
-#print axioms arm_module_fnspec
-#print axioms arm_main_fnSpec
-#print axioms arm_main_eventually
-#print axioms arm_run_main_sep
-#print axioms arm_cert2_run_sep
-#print axioms arm_appended_run_sep
+#assert_std3 armCert3
+#assert_std3 armCert2
+#assert_std3 armExitCert
+#assert_std3 armEmptyCert
+#assert_std3 armExtCert
+#assert_std3 armAdaptiveCert
+#assert_std3 armAppendedCert
+#assert_std3 arm_module_fnspec
+#assert_std3 arm_main_fnSpec
+#assert_std3 arm_run_main_sep
+#assert_std3 arm_cert2_run_sep
+#assert_std3 arm_appended_run_sep
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``arm_main_eventually]
 end LeanQbeTest.T.MainCertArm64Test

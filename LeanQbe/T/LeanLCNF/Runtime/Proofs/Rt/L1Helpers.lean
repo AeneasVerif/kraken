@@ -8,28 +8,21 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-public import LeanQbe.T.Logic.C0StepRules
-public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import Kraken.Separation
 
 /-!
 # Shared `Rt` L1 Helpers (`Runtime.Proofs.Rt.L1Helpers`)
 
-Provides shared scoped `c0_load`/`c0_store` stat accessors, `rtCore`, small-freelist pool
-split/pop/push lemmas, header/bitvec/worklist lemmas, and the shared 4-way tag dispatch lemma
-`tag_dispatch_wp` used across `Runtime.Proofs.Rt.*` (`0` `public section`, `0` legacy imports,
-`framecalc.check true`).
+Provides `rtCore`, small-freelist pool split/pop/push lemmas, header/bitvec/worklist lemmas, and
+the shared 4-way tag dispatch lemma `tag_dispatch_wp` used across `Runtime.Proofs.Rt.*`
+(`0` `public section`, `0` legacy imports, `framecalc.check true`).
 -/
 
 set_option autoImplicit false
@@ -39,71 +32,26 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+  LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FcRec
 
-/-! ## 1. Scoped Stat Accessors & Core Runtime Frame -/
+/-! ## 1. Core Runtime Frame -/
 
-@[scoped c0_load] public theorem c0_load_rt_allocs64 {p : BitVec 64} {s : LcnfC0Rt}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    loadVal m i64 (p + 33608#64) = some s.s_st_allocs :=
-  LcnfC0Rt.load_s_st_allocs h
-
-@[scoped c0_store] public theorem c0_store_rt_allocs64 {p : BitVec 64} {s : LcnfC0Rt}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    storeOk m i64 (p + 33608#64) ∧
-      (LcnfC0Rt.At p { s with s_st_allocs := v } ⋆ R) (storeMem m i64 (p + 33608#64) v) :=
-  LcnfC0Rt.store_s_st_allocs v h
-
-@[scoped c0_load] public theorem c0_load_rt_frees64 {p : BitVec 64} {s : LcnfC0Rt}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    loadVal m i64 (p + 33616#64) = some s.s_st_frees :=
-  LcnfC0Rt.load_s_st_frees h
-
-@[scoped c0_store] public theorem c0_store_rt_frees64 {p : BitVec 64} {s : LcnfC0Rt}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    storeOk m i64 (p + 33616#64) ∧
-      (LcnfC0Rt.At p { s with s_st_frees := v } ⋆ R) (storeMem m i64 (p + 33616#64) v) :=
-  LcnfC0Rt.store_s_st_frees v h
-
-@[scoped c0_load] public theorem c0_load_rt_live64 {p : BitVec 64} {s : LcnfC0Rt}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    loadVal m i64 (p + 33624#64) = some s.s_st_live :=
-  LcnfC0Rt.load_s_st_live h
-
-@[scoped c0_store] public theorem c0_store_rt_live64 {p : BitVec 64} {s : LcnfC0Rt}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    storeOk m i64 (p + 33624#64) ∧
-      (LcnfC0Rt.At p { s with s_st_live := v } ⋆ R) (storeMem m i64 (p + 33624#64) v) :=
-  LcnfC0Rt.store_s_st_live v h
-
-@[scoped c0_load] public theorem c0_load_rt_peak_live64 {p : BitVec 64} {s : LcnfC0Rt}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    loadVal m i64 (p + 33632#64) = some s.s_st_peak_live :=
-  LcnfC0Rt.load_s_st_peak_live h
-
-@[scoped c0_store] public theorem c0_store_rt_peak_live64 {p : BitVec 64} {s : LcnfC0Rt}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    storeOk m i64 (p + 33632#64) ∧
-      (LcnfC0Rt.At p { s with s_st_peak_live := v } ⋆ R) (storeMem m i64 (p + 33632#64) v) :=
-  LcnfC0Rt.store_s_st_peak_live v h
-
-@[scoped c0_load] public theorem c0_load_rt_bytes64 {p : BitVec 64} {s : LcnfC0Rt}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    loadVal m i64 (p + 33664#64) = some s.s_st_bytes :=
-  LcnfC0Rt.load_s_st_bytes h
-
-@[scoped c0_store] public theorem c0_store_rt_bytes64 {p : BitVec 64} {s : LcnfC0Rt}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (h : (LcnfC0Rt.At p s ⋆ R) m) :
-    storeOk m i64 (p + 33664#64) ∧
-      (LcnfC0Rt.At p { s with s_st_bytes := v } ⋆ R) (storeMem m i64 (p + 33664#64) v) :=
-  LcnfC0Rt.store_s_st_bytes v h
+/-- Opaque header-repack wrapper: turns `Eq ((toRtHdrRec st'.hdr).At (rt + 33536#64)) ⋆
+rtNonHdrRest rt st ⋆ R` back into `rtC0Inv rt st' ⋆ R` in O(1) without unfolding `RtHdrRec.At`
+or any non-header runtime atom. -/
+public theorem rtC0Inv_withHdr_rec {rt : BitVec 64} {st st' : RtC0State} {R : Mem 64 → Prop}
+    {m : Mem 64}
+    (hrest : rtNonHdrRest rt st = rtNonHdrRest rt st' := by rfl)
+    (hm : (Eq ((toRtHdrRec st'.hdr).At (rt + 33536#64)) ⋆ rtNonHdrRest rt st ⋆ R) m) :
+    (rtC0Inv rt st' ⋆ R) m :=
+  rtC0Inv_withHdr hrest (by rw [LcnfC0Rt_At_eq_RtHdrRec_At]; exact hm)
 
 /-- Core runtime slab frame omitting `smallPoolsAt`, `largeFreeList`, and bump `region`. -/
 @[expose] public def rtCore (rt : BitVec 64) (st : RtC0State) (fl : List (BitVec 64))
@@ -292,13 +240,13 @@ public theorem hm_heap_unleft {A B C : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆
   rw [← sep_assoc, sep_comm B A] at h
   exact h
 
-public theorem bv64_ugt_zero_iff (n : Nat) (_hn : n < 2 ^ 64) :
+public theorem bv64_ugt_zero_iff (n : Nat) (hn : n < 2 ^ 64) :
     BitVec.ult 0#64 (BitVec.ofNat 64 n) = true ↔ 0 < n := by
-  simp [BitVec.ult]
+  simp [BitVec.ult, Nat.mod_eq_of_lt hn]
 
-public theorem bv64_ult_iff (a b : Nat) (_ha : a < 2 ^ 64) (_hb : b < 2 ^ 64) :
+public theorem bv64_ult_iff (a b : Nat) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     BitVec.ult (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = true ↔ a < b := by
-  simp [BitVec.ult]
+  simp [BitVec.ult, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
 public theorem bv64_sub1_mul8 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
     (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by bv_omega
@@ -400,102 +348,73 @@ public theorem count_take_succ {α : Type _} [DecidableEq α]
   · simp [ha]
   · simp [ha, Ne.symm ha]
 
+c0_subexpr! tagDispatchExpr from lcnf_dec_ref_cold at
+  [letSkip 1, loadSkip 1, letSkip 2, storeSkip 1, letSkip 2, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 2, storeSkip 1, body 0, letSkip 1, jnzT, letSkip 3, loadSkip 1, loadSkip 1,
+   letSkip 2, entry]
+
 /-- Shared 4-way tag-to-`(childCount, childByteOffset)` C0 dispatch block used in both
 `lcnf_mark_persistent_body` and `lcnf_dec_ref_cold_body`. -/
-public theorem tag_dispatch_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem tag_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
     {m : Mem 64} {objs : List LcnfObj} {F : Mem 64 → Prop}
     {idx : Nat} (hidx : idx < objs.length) (hwf : objs[idx].Wf)
-    (hm : (lcnfHeap objs ⋆ F) m) (J : Cont [i64, i64])
-    (hJ : J (BitVec.ofNat 64 objs[idx].childFields.length, objFieldsOff objs[idx], ()) m) :
-    wp Γ Q X (Expr.let_ (Op.mk (.cmp .eq i64)
-      (Arg.var (objs[idx].header >>> BitVec.signExtend 64 56#32), Arg.imm 245, ())) fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_ (Op.mk (.add i64) (Arg.var objs[idx].addr, Arg.imm 16, ())) fun p =>
-          Expr.load i64 (Arg.var p.fst) fun ld =>
-            Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 16, ())) fun p =>
-              Expr.let_ (Op.mk (.lshr i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
-                Expr.let_ (Op.mk (.and i64) (Arg.var p.fst, Arg.imm 65535, ())) fun p =>
-                  Expr.jump J (Arg.var p.fst, Arg.imm 24, ()))
-        (Expr.group (sig := [[i64, i64]])
-          (fun _Js_1 => Blocks.cons
-            (fun p => Expr.jump J (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
-          fun Js => Expr.let_ (Op.mk (.cmp .eq i64)
-            (Arg.var (objs[idx].header >>> BitVec.signExtend 64 56#32), Arg.imm 246, ())) fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.let_ (Op.mk (.add i64) (Arg.var objs[idx].addr, Arg.imm 8, ())) fun p =>
-                Expr.load i64 (Arg.var p.fst) fun ld =>
-                  Expr.jump Js.fst (Arg.var ld, Arg.imm 24, ()))
-              (Expr.group (sig := [[i64, i64]]) (fun _Js_1 =>
-                Blocks.cons (fun p => Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ()))
-                  Blocks.nil)
-                fun Js => Expr.let_ (Op.mk (.cmp .ule i64)
-                  (Arg.var (objs[idx].header >>> BitVec.signExtend 64 56#32), Arg.imm 244, ()))
-                  fun p =>
-                  Expr.jnz (Arg.var p.fst)
-                    (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 48, ())) fun p =>
-                      Expr.let_ (Op.mk (.lshr i64) (Arg.var objs[idx].header, Arg.var p.fst, ()))
-                        fun p =>
-                        Expr.let_ (Op.mk (.and i64) (Arg.var p.fst, Arg.imm 255, ())) fun p =>
-                          Expr.jump Js.fst (Arg.var p.fst, Arg.imm 8, ()))
-                    (Expr.jump Js.fst (Arg.imm 0, Arg.imm 8, ()))))) m := by
-  have htagN : (objs[idx].header >>> 56).toNat = objs[idx].tag := hdr_tag_toNat hwf
+    (hm : (lcnfHeap objs ⋆ F) m) (Js : Tup Cont [[i64, i64]])
+    (hJs : Js.fst (BitVec.ofNat 64 objs[idx].childFields.length, objFieldsOff objs[idx], ()) m) :
+    wp Γ Q X (tagDispatchExpr objs[idx].addr objs[idx].header
+      (objs[idx].header >>> BitVec.signExtend 64 56#32) Js) m := by
   have htagLt : objs[idx].tag < 256 := hwf.2.2.2.2.2.1
-  lc_hstep
+  have hTagVal : objs[idx].header >>> BitVec.signExtend 64 56#32 =
+      BitVec.ofNat 64 objs[idx].tag := by
+    rw [sext_56]; exact hdr_tag hwf
+  rw [hTagVal]
+  rw [lcnfHeap_focus objs hidx] at hm
   by_cases hClo : objs[idx].tag = closureTag
-  · refine wp_jnz_true (bv64_tag_eq _ (by decide) (htagN.trans hClo)) ?_
-    lc_hsteps_nogrp
-    refine wp_load_of (v := objs[idx].cloMeta) (lcnfHeap_load_cloMeta hidx hClo hm) ?_
-    lc_hsteps!
-    have hwfClo := hwf.2.2.2.2.2.2.2.2.2
+  · have hwfClo := hwf.2.2.2.2.2.2.2.2.2
     simp only [hClo, ↓reduceIte] at hwfClo
-    have hnf : (objs[idx].cloMeta >>> 16#64 &&& 65535#64) =
+    have hnf : (objs[idx].cloMeta >>> (OfNat.ofNat 16 : Nat) &&& 65535#64) =
         BitVec.ofNat 64 objs[idx].childFields.length := by
       rw [show objs[idx].childFields = objs[idx].fields by simp [LcnfObj.childFields, hClo],
         LcnfObj.cloMeta]
       exact cloMetaWord_nfix _ _ hwfClo.1 hwfClo.2.1
-    rw [show objFieldsOff objs[idx] = 24#64 by simp [objFieldsOff, hClo]] at hJ
-    erw [hnf]
-    exact hJ
-  · refine wp_jnz_false (bv64_tag_ne _ (by decide) (fun h => hClo (htagN.symm.trans h))) ?_
-    refine wp_join_state (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
-      (fun p m' => p.1 = BitVec.ofNat 64 objs[idx].childFields.length ∧
-        p.2 = objFieldsOff objs[idx] ∧ m' = m)
-      (fun _ _ m' ⟨h1, h2, hm'⟩ => by lc_hsteps!; rw [h1, h2, hm']; exact hJ) (fun K hK => ?_)
-    lc_hstep
-    by_cases hArr : objs[idx].tag = arrayTag
-    · refine wp_jnz_true (bv64_tag_eq _ (by decide) (htagN.trans hArr)) ?_
-      lc_hsteps_nogrp
-      refine wp_load_of (v := BitVec.ofNat 64 objs[idx].fields.length)
-        (lcnfHeap_load_arrSize hidx hArr hm) ?_
-      lc_hsteps!
-      exact hK (BitVec.ofNat 64 objs[idx].fields.length, 24#64) m
-        ⟨by simp [LcnfObj.childFields, hArr], by simp [objFieldsOff, hArr], rfl⟩
-    · refine wp_jnz_false (bv64_tag_ne _ (by decide) (fun h => hArr (htagN.symm.trans h))) ?_
-      refine wp_join_state (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
-        (fun p m' => p.1 = BitVec.ofNat 64 objs[idx].childFields.length ∧
-          p.2 = objFieldsOff objs[idx] ∧ m' = m)
-        (fun _ _ m' hp => by lc_hsteps!; exact hK _ m' hp) (fun K2 hK2 => ?_)
-      lc_hstep
-      have hTagVal : objs[idx].header >>> BitVec.signExtend 64 56#32 =
-          BitVec.ofNat 64 objs[idx].tag := by
-        rw [sext_56]; exact hdr_tag hwf
-      by_cases hCtor : objs[idx].tag ≤ 244
-      · refine wp_jnz_true (by rw [hTagVal]; simp [BitVec.ule]; omega) ?_
-        lc_hsteps!
-        have hwfC := hwf.2.2.2.2.2.2.2.2.2
+    rw [hClo]
+    sym =>
+      fsteps
+      all_goals ftactic =>
+        first
+          | (exfalso; simp only [closureTag] at *; c0_grind)
+          | (simpa [hnf, objFieldsOff, hClo] using hJs)
+  · by_cases hArr : objs[idx].tag = arrayTag
+    · rw [hArr]
+      sym =>
+        fsteps
+        all_goals ftactic =>
+          first
+            | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+            | (simpa [LcnfObj.childFields, objFieldsOff, hArr] using hJs)
+    · by_cases hCtor : objs[idx].tag ≤ 244
+      · have hwfC := hwf.2.2.2.2.2.2.2.2.2
         have hs1 : objs[idx].tag ≠ sarrayTag := by simp [sarrayTag]; omega
         have hs2 : objs[idx].tag ≠ stringTag := by simp [stringTag]; omega
         have hs3 : objs[idx].tag ≠ mpzTag := by simp [mpzTag]; omega
         simp only [hClo, hArr, hs1, hs2, hs3, ↓reduceIte] at hwfC
-        have hoth : objs[idx].header >>> BitVec.signExtend 64 48#32 &&& 255#64 =
+        have hoth : objs[idx].header >>> (OfNat.ofNat 48 : Nat) &&& 255#64 =
             BitVec.ofNat 64 objs[idx].childFields.length := by
-          rw [sext_48]; erw [hdr_other hwf]
+          change objs[idx].header >>> 48 &&& 255#64 = _
+          erw [hdr_other hwf]
           rw [show objs[idx].childFields = objs[idx].fields by simp [LcnfObj.childFields, hCtor],
             hwfC.2.1]
-        exact hK2 (_, 8#64) m ⟨hoth, by simp [objFieldsOff, hClo, hArr], rfl⟩
-      · refine wp_jnz_false (by rw [hTagVal]; simp [BitVec.ule]; omega) ?_
-        lc_hsteps!
-        exact hK2 (0#64, 8#64) m ⟨by simp [LcnfObj.childFields, hCtor, hClo, hArr],
-          by simp [objFieldsOff, hClo, hArr], rfl⟩
+        sym =>
+          fsteps
+          all_goals ftactic =>
+            first
+              | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+              | (simpa [hoth, objFieldsOff, hClo, hArr] using hJs)
+      · sym =>
+          fsteps
+          all_goals ftactic =>
+            first
+              | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+              | (simpa [LcnfObj.childFields, objFieldsOff, hCtor, hClo, hArr] using hJs)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt

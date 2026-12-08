@@ -6,11 +6,12 @@ import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0SlabX64Common
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertCore
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
@@ -353,15 +354,15 @@ theorem demoNatStrX64_fmtSumTagged_run :
 
 /-! ## 4. Standard-Axiom Audit (`≤ std3`) -/
 
-#print axioms demoNatStrLinkedMod_moduleOk
-#print axioms demoNatStrX64Cert
-#print axioms demoNatStrX64Cert_bounds_len
-#print axioms demoNatStrX64Cert_bounds_le
-#print axioms demoNatStrX64_addNat_fnSpec
-#print axioms demoNatStrX64_addToStr_fnSpec
-#print axioms demoNatStrX64_fmtSumTagged_fnSpec
-#print axioms demoNatStrX64_addNat_bignum_run
-#print axioms demoNatStrX64_addToStr_42_run
-#print axioms demoNatStrX64_fmtSumTagged_run
+#assert_std3 demoNatStrLinkedMod_moduleOk
+#assert_std3 demoNatStrX64Cert
+#assert_std3 demoNatStrX64Cert_bounds_len
+#assert_std3 demoNatStrX64Cert_bounds_le
+#assert_std3 demoNatStrX64_addNat_fnSpec
+#assert_std3 demoNatStrX64_addToStr_fnSpec
+#assert_std3 demoNatStrX64_fmtSumTagged_fnSpec
+#assert_std3 demoNatStrX64_addNat_bignum_run
+#assert_std3 demoNatStrX64_addToStr_42_run
+#assert_std3 demoNatStrX64_fmtSumTagged_run
 
 end LeanQbeTest.T.LcnfC0LinkedX64Test

@@ -32,7 +32,7 @@ LeanQbe provides three ARiSCA implementations:
   untouched host AIG. Links into standalone Wasm-ARiSCA (`47` host + `310` guest), closed `425`-fn
   QBE-IR `shippedAriscaWasmUnit` (`310` guest + `115` Bitblast/ARiSCA host),
   [`Bitblast + ARiSCA`](../../../../bv_decide_qbe/README.md) (`114` host fns), and `CecHybridGuest`
-  (`620` host + `310` guest).
+  (`584` host + `310` guest).
 
 ---
 
@@ -42,9 +42,9 @@ LeanQbe provides three ARiSCA implementations:
 | :--- | :--- | :--- | :--- |
 | **1. Standalone C0 checker (`byteSem` / `runExec` & 8-suite bench)** | [`Native/AriscaCheck.lean`](../Native/AriscaCheck.lean), [`Amd64`](../../Amd64/Examples/NativeAriscaCheck.lean) / [`Arm64`](../../Arm64/Examples/NativeAriscaCheck.lean) `ariscaReal`, [`stage_c0_8suite_static.py`](../../../../scripts/perf/stage_c0_8suite_static.py) | Linux x86-64 / AArch64 (`byteSem` `CodeImage` or `optInline` `.s` bench) | Closed host-free `byteSem` `Realization` (`≤ std3`, `0` `hbuild`) over Intel XED / Arm XML; `stage_c0_8suite_static.py` benchmarks live `optInline` `.s` |
 | **2. Standalone C0 checker (`FastInterp` `Pack64VM`)** | `fastinterp_bench arisca` ([`BenchMain.lean`](../../FastInterp/BenchMain.lean)), [`stage_fi_8suite_static.py`](../../../../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`46`-fn `arisca.p64`) | Fuel-free QBE-IR + VM soundness (`≤ std3`, `rc ∈ {0, 20}`), zero C/CPU-ISA assumptions on the checker binary |
-| **3. Wasm-sandboxed solver + C0 checker (`.so`, `VibeBV`, `bv_decide_qbe`, `CecHybrid`)** | [`build_wasm.py`](WasmGuestFull/build_wasm.py), [`run_arisca_full.sh`](../../../../test/binary_layout/run_arisca_full.sh), [`vibebv.py`](../../../../tools/vibebv/vibebv.py) `--mode arisca`, `bv_decide_qbe (arisca := true)` | Linux x86-64 / AArch64 (`libarisca_wasm_full.so`, `libarisca_qbe.so`, `libvibebv_qbe.so`) | Closed `47 + 310`-fn Assembly (`AriscaWasm`) & `620 + 310`-fn `CecHybridGuest`; guest-parametric `114`-fn `baCert`; closed `425`-fn QBE-IR `shippedAriscaWasmUnit` |
+| **3. Wasm-sandboxed solver + C0 checker (`.so`, `VibeBV`, `bv_decide_qbe`, `CecHybrid`)** | [`build_wasm.py`](WasmGuestFull/build_wasm.py), [`run_arisca_full.sh`](../../../../test/binary_layout/run_arisca_full.sh), [`vibebv.py`](../../../../tools/vibebv/vibebv.py) `--mode arisca`, `bv_decide_qbe (arisca := true)` | Linux x86-64 / AArch64 (`libarisca_wasm_full.so`, `libarisca_qbe.so`, `libvibebv_qbe.so`) | Closed `47 + 310`-fn Assembly (`AriscaWasm`) & `584 + 310`-fn `CecHybridGuest` (`wm.auxBytes = 0`); guest-parametric `114`-fn `baCert`; closed `425`-fn QBE-IR/`.interp` `shippedAriscaWasmUnit` |
 | **4. Pure-Lean kernel ART v1 verifier** | `checkArt` / `checkArtB` via `decide +kernel` ([`Core/AriscaWitnesses.lean`](../../../Claims/Core/AriscaWitnesses.lean), [`AriscaTest.lean`](../../../../LeanQbeTest/T/AriscaTest.lean)) | Lean 4 kernel (zero C / ISA / compiler trust) | `checkArt_sound` / `checkArtB_sound` (`≤ std3`, `0` `sorry`) directly in Lean's kernel |
-| **5. Experimental `arisca_wasm_decide` tactic** | [`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean), [`run_wasm_tactic_bench.py`](../../../../bench/arisca/run_wasm_tactic_bench.py) | Lean 4 tactic → persistent `arisca_full_helper_v1` + `libarisca_wasm_full.so` | **Experimental:** core bitblaster is `≤ std3`, but tactic mints per-goal `_leanqbe.arisca_wasm.ax_*` axioms |
+| **5. Experimental `arisca_wasm_decide` tactics** | [`AriscaRunExec.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) (and legacy [`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean)), [`run_wasm_tactic_bench.py`](../../../../bench/arisca/run_wasm_tactic_bench.py) | `runExec` on `425`-fn `shippedAriscaWasmUnit` (or legacy `libarisca_wasm_full.so` helper) | **Experimental:** legacy pilot mints `_leanqbe.arisca_wasm.ax_*`; `AriscaRunExec` uses `runExec` (`.auto` = x86-64 `@[native_realization]` `shippedAriscaRealX64` `_native_obs` or pure verified `interpFlatCallBA` fallback, `.interpOnly` = verified `interpFlatCallBA` `_interp_obs`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`) |
 | **6. In-Lean `Claims/` audit & `.interp` tests** | [`scripts/build_bounded.sh`](../../../../scripts/build_bounded.sh), `audit_axioms`, [`NativeAriscaWasmShippedTest.lean`](../../../../LeanQbeTest/T/NativeAriscaWasmShippedTest.lean) | Lean 4 kernel (`Claims.{Core,X64,Arm64}.*`) | Kernel-checked `Claims/` theorems (`≤ std3`, `0` `sorry`, inline `#guard_msgs`) |
 
 ### 1 & 2. Standalone C0 Checker (Native `byteSem`, 8-Suite Bench, & `FastInterp`)
@@ -103,10 +103,15 @@ Downstream consumers also include `bv_decide_qbe (arisca := true)` ([`bv_decide_
 
 The pure-Lean kernel checker (`checkArt` / `checkArtB`) proves small multipliers directly via
 `decide +kernel` ([`AriscaTest.lean`](../../../../LeanQbeTest/T/AriscaTest.lean)). For `BitVec w`
-(`1 ≤ w ≤ 128`) and `UInt8..64`/`Int8..64` equalities, experimental `arisca_wasm_decide`
-([`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean)) reflects
-`lhs = rhs` as a `let`-DAG, bitblasts to binary AIGER, queries a cached `arisca_full_helper_v1 --serve`
-+ `libarisca_wasm_full.so` subprocess, and mints a per-goal axiom:
+(`1 ≤ w ≤ 128`) and `UInt8..64`/`Int8..64` equalities, two experimental `arisca_wasm_decide`
+entrypoints exist:
+- **Legacy pilot ([`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean)):**
+  reflects `lhs = rhs` as a `let`-DAG, bitblasts to binary AIGER, queries a cached
+  `arisca_full_helper_v1 --serve` + `libarisca_wasm_full.so` subprocess, and mints a per-goal
+  `_leanqbe.arisca_wasm.ax_*` axiom.
+- **`runExec`-backed ([`AriscaRunExec.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean)):**
+  activates `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over `425`-fn
+  `shippedAriscaWasmUnit` (see TCB below for `.interpOnly` / `.kernelOnly` / `.auto` distinctions).
 
 ```lean
 import LeanQbeTest.T.WasmAriscaPilotTacticCore
@@ -145,23 +150,27 @@ custom axioms).
 | :--- | :---: | :---: | :--- | :--- |
 | **Pure-Lean ART v1 (`checkArt` / `checkArtB`)** | **Kernel** (arch-free) | — | [`Core/Arisca`](../../../Claims/Core/Arisca.lean) (`parseAig_def`, `ariscaCircuitProp_def`, `checkArt_sound`), [`Core/AriscaWitnesses`](../../../Claims/Core/AriscaWitnesses.lean) (`u_array_4_mul`, `s_booth_8_flip_mul`, `u_array_4_drop_rejected`), [`ArtSoundB`](ArtSoundB.lean) (`checkArtB_sound`) | `checkArt = true → ∃ g, parseAig = some g` satisfying unsigned/signed multiplication in `ℤ / 2^|O|`; in-kernel `decide +kernel` `4×4` array, `8×8` signed Booth (`25` `FLIP`s), and dropped-op rejection witnesses |
 | **Standalone `45`-fn C0 checker (Assembly)** | **Assembly** (closed, `∀ Host`) | `704 B` / `672 B` | [`X64/Arisca`](../../../Claims/X64/Arisca.lean), [`Arm64/Arisca`](../../../Claims/Arm64/Arisca.lean) (`arisca{X64,Arm64}_entry_bound`, `module_fnspec`, `check_bytes_{x64,arm64}_{correct,sound,unsigned_mul,signed_mul}`, `{x64,arm64}_nonvacuous`, `{x64,arm64}_accept_mul2_nonvacuous`) | Total termination, callee-saved & heap framing, `ret = 20 → ariscaCircuitProp (wordAt artBytes 2) g`, cert-opaque unsigned/signed multiplier corollaries with `outs_wf` & dimension bounds, plus concrete accept (`2×2` mul) & reject (`[0,0,0,0]`) witnesses |
-| **Standalone `45`-fn C0 checker (`byteSem`)** | **Assembly** (closed, host-free `stepB`) | `704 B` / `672 B` (`≤ 2,048 B`) | [`X64/ByteSem`](../../../Claims/X64/ByteSem.lean), [`Arm64/ByteSem`](../../../Claims/Arm64/ByteSem.lean) (`arisca{X64,Arm64}_byteSem_{spec,returns_accept_mul2,returns_reject,consistent}`, `ariscaProc_{x64,arm64}_returns_{accept_mul2,reject}`) | Fetched machine-byte soundness grounded in `292` Intel XED blocks / `148` Arm `ISA_A64_xml` rows (`0` `hbuild`, `abiClean`), `rc ∈ {0, 20}`, operational `ByteSteps` accept (`20#64`) & reject (`0#64`) `Returns` witnesses, and non-vacuity |
-| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../FastInterp/SolverInstances.lean) (`ariscaFi_verified6`, `ariscaFi_runFastInterp{,Packed}Rc_sound`, `ariscaFi_runFastInterp{,Packed}Rc_eq_detOutcome`; guest-parametric `bvAriscaFi_*`, `cecHybFi_*`) | Fuel-free `Pack64VM` soundness (`rc ∈ {0, 20}`, `20 → ariscaCircuitProp`) and `detOutcome` agreement for `46`-fn `ariscaFiMod`; `Bitblast+ARiSCA` and `CecHybrid` `FastInterp` theorems remain parametric in `pkg : AriscaWasmGuestPkg` |
+| **Standalone `45`-fn C0 checker (`byteSem`)** | **Assembly** (closed, host-free `stepB`) | `704 B` / `672 B` (`≤ 2,048 B`) | [`X64/ByteSem`](../../../Claims/X64/ByteSem.lean), [`Arm64/ByteSem`](../../../Claims/Arm64/ByteSem.lean) (`arisca{X64,Arm64}_byteSem_{spec,returns_accept_mul2,returns_reject,consistent}`, `ariscaProc_{x64,arm64}_returns_{accept_mul2,reject}`) | Fetched machine-byte soundness grounded in `296` Intel XED blocks / `173` Arm `ISA_A64_xml` rows (`19` groups, `0` `hbuild`, `abiClean`), `rc ∈ {0, 20}`, operational `ByteSteps` accept (`20#64`) & reject (`0#64`) `Returns` witnesses, and non-vacuity |
+| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`SolverInstances`](../FastInterp/SolverInstances.lean) (`ariscaFi_verified6`, `ariscaFi_runFastInterp{,Packed}Rc_sound`, `ariscaFi_runFastInterp{,Packed}Rc_eq_detOutcome`; guest-parametric `bvAriscaFi_*`, `cecHybFi_*`) | Fuel-free `Pack64VM` soundness (`rc ∈ {0, 20}`, `20 → ariscaCircuitProp`, conditional on runtime `compile = .ok P` and `hFit < USize.size`) and `detOutcome` agreement for `46`-fn `ariscaFiMod`; `Bitblast+ARiSCA` and `CecHybrid` `FastInterp` theorems remain parametric in `pkg : AriscaWasmGuestPkg` |
 | **Universal Wasm SFI & sample/bulk certs** | **QBE** (universal) + **Assembly** (closed) | `≤ 2,048 B` / `≤ 2,048 B` | [`Core/WasmSfi`](../../../Claims/Core/WasmSfi.lean) (`wasm_preserves_host_mem{,_state}`, `lowerModule_{state_,}moduleOk`, `decode{,Normalize}AndLowerWasm{_state,}_semScc`), [`X64/WasmSfi`](../../../Claims/X64/WasmSfi.lean), [`Arm64/WasmSfi`](../../../Claims/Arm64/WasmSfi.lean), [`X64/WasmSfiBulk`](../../../Claims/X64/WasmSfiBulk.lean), [`Arm64/WasmSfiBulk`](../../../Claims/Arm64/WasmSfiBulk.lean) | Every validated freestanding `.wasm` module preserves disjoint host memory `R` and auxiliary state (`status ∈ {0, 1, 2}`, `remFuel ≤ fuel`, `memLen ≤ memLen'`); closed dual-arch `3`-chunk sample & `4`-chunk bulk-memory (`memory.size`/`grow`/`fill`/`copy` + `u32` wraparound OOB) certs |
-| **Wasm-ARiSCA (`47` host + `310` C++20 guest)** | **Assembly** (closed `WasmGuest` + parametric host, `∀ Host`) | Host `≤ 32,768 B`; guest `6,352 B` / `5,440 B` (`≤ 30,720 B`) | [`X64/AriscaWasm`](../../../Claims/X64/AriscaWasm.lean), [`Arm64/AriscaWasm`](../../../Claims/Arm64/AriscaWasm.lean) (`arisca{X64,Arm64}WasmFull_{bounds_len,bytes_bound_le,linked_certScc_fnSpec,bytes_eventually}`, `arisca{X64,Arm64}WasmGuest_{stack_bound,linked_fnSpec,bytes_eventually}`) | Host wrapper links any acyclic `.wasm` guest (`≤ 30,720 B`) preserving `WasmMemInv` and `ret = 20 → spec ≤ 2 ∧ ariscaCircuitProp`; `WasmGuest` discharges all guest hypotheses for materialized `310`-fn `guestWm` |
-| **Closed `425`-fn `shippedAriscaWasmUnit`** | **QBE** + `.interp` (closed, `0` externs) | — | [`AriscaWasmShipped`](../Native/AriscaWasmShipped.lean) (`shippedAriscaWasmGuestPkg`, `shippedAriscaWasmUnit`, `shippedAriscaWasmUnit_fns_length`, `shippedAriscaWasm_callSpec`, `shippedAriscaInterpReal`, `shippedAriscaWasm_tier0_interp{,BA}_returns`) | Closes all `13` `AriscaWasmGuestPkg` obligations for `guestWm` (`310` guest + `115` host = `425` fns, `0` externs/exits) and proves Tier-0 `.interp` → `Std.Tactic.BVDecide.BVLogicalExpr.Unsat` |
-| **Downstream `Bitblast+ARiSCA` (`baCert`) & `CecHybridGuest`** | **Assembly** (`baCert` parametric; `CecHybridGuest` closed) | `baCert`: `30,992 B` (`≤ 32,768 B`); `CecHybrid`: `31,120 B` host + `6,352 B` / `5,440 B` guest | [`X64/BitblastArisca`](../../../Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../../../Claims/Arm64/BitblastArisca.lean) (`ba_*_{emit_eq,linked_certScc_fnSpec,unsat_eventually,terminates_nv}`), [`X64/CecHybridGuest`](../../../Claims/X64/CecHybridGuest.lean), [`Arm64/CecHybridGuest`](../../../Claims/Arm64/CecHybridGuest.lean) (`cecHyb_*_guest_{bound_eq,linked_fnSpec,sound_of_host,accept_sound,cex_sound}`) | `baCert` (`114` host fns, `0` `ModuleOk` hyps): `20 → BVLogicalExpr.Unsat` for any validated acyclic guest; `CecHybridGuest` (`620` host + closed `310` guest): `20 → MiterEquiv`, `10 → MiterNonEquiv` with `0` guest hypotheses |
-| **Experimental `arisca_wasm_decide` & `bv_decide_qbe (arisca := true)`** | **Experimental** (axiom-minting) | Host stack | [`WasmAriscaPilotTacticCore`](../../../../LeanQbeTest/T/WasmAriscaPilotTacticCore.lean) (`arisca_wasm_sound_core`), [`WasmAriscaBVFfi`](../../../../LeanQbeTest/T/WasmAriscaBVFfi.lean) | Pure bitblaster and AIGER bridge are `≤ std3`, but live tactics mint per-goal conclusion axioms outside the compiled certificates' kernel cone |
+| **Wasm-ARiSCA (`47` host + `310` C++20 guest)** | **Assembly** (closed `WasmGuest` + parametric host, `∀ Host`) | Host `≤ 32,768 B`; guest `6,352 B` / `5,440 B` (`≤ 30,720 B`) | [`X64/AriscaWasm`](../../../Claims/X64/AriscaWasm.lean), [`Arm64/AriscaWasm`](../../../Claims/Arm64/AriscaWasm.lean) (`arisca{X64,Arm64}WasmFull_{bounds_len,bytes_bound_le,linked_certScc_fnSpec,bytes_eventually}`, `arisca{X64,Arm64}WasmGuest_{stack_bound,linked_fnSpec,bytes_eventually}`) | Host wrapper links any acyclic `.wasm` guest (`wm.auxBytes = 0`, `≤ 30,720 B`) preserving `WasmMemInv` and `ret = 20 → spec ≤ 2 ∧ ariscaCircuitProp`; `WasmGuest` discharges all guest hypotheses for materialized `310`-fn `guestWm` |
+| **Closed `425`-fn `shippedAriscaWasmUnit`** | **QBE** + `.interp` (closed, `0` externs; no Assembly/`byteSem` cert yet) | — | [`AriscaWasmShipped`](../Native/AriscaWasmShipped.lean) (`shippedAriscaWasmGuestPkg`, `shippedAriscaWasmUnit`, `shippedAriscaWasmUnit_fns_length`, `shippedAriscaWasm_callSpec`, `shippedAriscaInterpReal`, `shippedAriscaWasm_tier0_interp{,BA}_returns`, `shippedAriscaWasm_decodeNormalizeWasm`) | Closes all `13` `AriscaWasmGuestPkg` obligations + kernel-proved `.wasm → guestWm` (`coreNormCfg`) for `225,273 B` `guestWmWasmBytes` (`310` guest + `115` host = `425` fns, `0` externs/exits) and proves Tier-0 `.interp` → `Std.Tactic.BVDecide.BVLogicalExpr.Unsat` |
+| **Downstream `Bitblast+ARiSCA` (`baCert`) & `CecHybridGuest`** | **Assembly** (`baCert` parametric; `CecHybridGuest` closed) | `baCert`: `30,992 B` (`≤ 32,768 B`); `CecHybrid`: `31,120 B` host + `6,352 B` / `5,440 B` guest | [`X64/BitblastArisca`](../../../Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../../../Claims/Arm64/BitblastArisca.lean) (`ba_*_{emit_eq,linked_certScc_fnSpec,unsat_eventually,terminates_nv}`), [`X64/CecHybridGuest`](../../../Claims/X64/CecHybridGuest.lean), [`Arm64/CecHybridGuest`](../../../Claims/Arm64/CecHybridGuest.lean) (`cecHyb_*_guest_{bound_eq,linked_fnSpec,sound_of_host,accept_sound,cex_sound}`) | `baCert` (`114` host fns, `0` `ModuleOk` hyps): `20 → BVLogicalExpr.Unsat` for any validated acyclic guest (`wm.auxBytes = 0`); `CecHybridGuest` (`584` host + closed `310` guest): `20 → MiterEquiv`, `10 → MiterNonEquiv` with `0` guest hypotheses |
+| **Experimental `arisca_wasm_decide` & `bv_decide_qbe (arisca := true)`** | **Experimental** (mixed) | Host stack | [`AriscaRunExec`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean), [`WasmAriscaPilotTacticCore`](../../../../LeanQbeTest/T/WasmAriscaPilotTacticCore.lean) (`arisca_wasm_sound_core`), [`WasmAriscaBVFfi`](../../../../LeanQbeTest/T/WasmAriscaBVFfi.lean) | Default `import BvDecideQbe` mints `_leanqbe.bv_solve.ax` and legacy pilot mints `_leanqbe.arisca_wasm.ax_*`; importing `AriscaRunExec` routes through `runExec` (see TCB below) |
 
 ### Trusted Computing Base & Explicit Non-Claims
 
 - **Soundness only — no completeness or speed guarantee:** Returning `0` (`REJECT`/`UNKNOWN`) is
   always permitted. `ariscaCircuitProp` checks equality mod `2^|O|` (`spec ∈ {0, 1}`) or `2^(|O|/2)`
   (`spec = 2`), where odd `g.I` truncates `g.I / 2` unless width bounds are fixed (as in `check_bytes_*_{unsigned,signed}_mul`).
-- **`.wasm` binary-to-Lean AST provenance:** `GuestWm.guestWm` (`310` fns) is kernel-validated for
-  Wasm SFI (`guestWm_valid`) and closes all guest hypotheses in `AriscaWasm`, `CecHybridGuest`, and
-  `AriscaWasmShipped`, but correspondence to compiled `arisca_certgen_cpp.wasm` comes from
-  [`build_wasm.py`](WasmGuestFull/build_wasm.py) rather than a kernel `decodeNormalizeWasm` proof on `main`.
+- **`.wasm` binary-to-Lean AST provenance:** For the canonical `225,273`-byte `.wasm` binary
+  (`guestWmWasmBytes`), [`GuestWmWasm.lean`](Build/GuestWmWasm.lean) and
+  [`AriscaWasmShipped.lean`](../Native/AriscaWasmShipped.lean) kernel-prove (`≤ std3`) both core
+  (`decodeWasmBytes`) and normalizing (`decodeNormalizeWasm coreNormCfg`) decoding to `GuestWm.guestWm`
+  (`310` fns). Compiling C++20 sources into that `.wasm` via [`build_wasm.py`](WasmGuestFull/build_wasm.py)
+  remains outside Lean's kernel, and Assembly `Claims/*/AriscaWasm` / `CecHybridGuest` certs state
+  soundness starting from `guestWm` (`wm.auxBytes = 0`) rather than chaining the `guestWmWasmBytes`
+  theorem in `Claims/` (whereas `AriscaWasmShipped` closes the full `.wasm → QBE-IR` chain).
 - **Wasm SFI proves memory isolation, not Wasm spec conformance:** SFI ensures guest memory ops and
   traps cannot touch host memory outside `wasm_mem` (conformance is differentially tested against V8
   in [`run_wast_diff.py`](../../../../test/wasm_spec/run_wast_diff.py)). Because the verified C0
@@ -170,12 +179,23 @@ custom axioms).
 - **Fetched machine bytes (`stepB`) vs. Kraken directives (`step1`):** Only the standalone `45`-fn
   C0 checker is realized to fetched `byteSem` bytes (`Claims/{X64,Arm64}/ByteSem.lean`,
   relocation-free `CodeImage` with an inline readable literal pool on Arm64). `AriscaWasm`,
-  `WasmSfi*`, `BitblastArisca`, and `CecHybridGuest` stop at Kraken `step1` directives, and
-  `BitblastArisca` stays guest-parametric (`10` undischarged guest hypotheses in [`bitblast_arisca_cert.json`](../../../../docs/claims.d/bitblast_arisca_cert.json)) at the Assembly level.
-- **Per-goal axioms in experimental tactics:** `arisca_wasm_decide` mints `_leanqbe.arisca_wasm.ax_*`
-  (invoking host `python3`/`cc` on cold `.so` cache miss); `bv_decide_qbe (arisca := true)` mints
-  `_leanqbe.bv_solve.ax` (`_leanqbe.arisca_check.ax` in `checkBvpAriscaCertWithStats`). Routing both
-  through `runExec` on `shippedAriscaWasmUnit` is work in progress.
+  `WasmSfi*`, `BitblastArisca`, and `CecHybridGuest` stop at Kraken `step1` directives (requiring
+  `wm.auxBytes = 0` on host-guest certs), `shippedAriscaWasmUnit` (`425` fns) stops at QBE-IR /
+  `.interp`, and `BitblastArisca` stays guest-parametric (`10` undischarged guest hypotheses in
+  [`bitblast_arisca_cert.json`](../../../../docs/claims.d/bitblast_arisca_cert.json)) at the Assembly level.
+- **Experimental tactic axioms & `AriscaRunExec` trust boundaries:** Under default `import BvDecideQbe`,
+  `bv_decide_qbe (arisca := true)` dispatches through `AriscaFFI` (`libarisca_qbe.so`) and mints
+  `_leanqbe.bv_solve.ax` (`_leanqbe.arisca_check.ax` in `checkBvpAriscaCertWithStats`), while legacy
+  `WasmAriscaPilotTactic` (`arisca_wasm_decide`) mints `_leanqbe.arisca_wasm.ax_*` (invoking host
+  `python3`/`cc` on cold `.so` cache miss). Importing
+  [`BvDecideQbe.AriscaRunExec`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
+  `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over `425`-fn
+  `shippedAriscaWasmUnit`: `.auto` on x86-64 runs the closed `byteSem` `@[native_realization]`
+  [`shippedAriscaRealX64`](../../Amd64/Examples/NativeAriscaWasm.lean) natively (`≤ std3` +
+  `_native_obs`, zero `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA`
+  on hosts without a `@[native_realization]`; `.interpOnly` runs pure verified `interpFlatCallBA`
+  (`_interp_obs`); `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig`
+  (`≤ std3`, `0` extra axioms).
 - **Shared TCB:** `parseAig` (`aig M I 0 O A\n`, `L = 0`), `BVProg.parse` / `smt2_to_bvp1.py` /
   `SPEC_MITER` wire decoding, C0-to-IR elaboration, `Kraken.{X64,AArch64}` models, `XedSpec`/`ArmXmlSpec`,
   Lean's kernel, OS `mmap`/`mprotect`/W^X/loader, and (for `FastInterp` CLI/bundles) Lean's runtime + `fi_pack64_rt.c`.
@@ -242,8 +262,8 @@ counted as unsolved.
 | :--- | :--- |
 | [`ArtCore.lean`](ArtCore.lean), [`ArtCoreB.lean`](ArtCoreB.lean), [`ArtSound*.lean`](ArtSound.lean) | Pure-Lean kernel ART v1 checkers (`checkArt`, geobucket `checkArtB`) and soundness proofs (`6` files) |
 | [`Src/`](Src/) | `45`-fn C0 ART v1.5 checker (`6` files): [`Header.lean`](Src/Header.lean) (`10` fns, `776 B` `ArCtx`), [`Parse.lean`](Src/Parse.lean) (`5` fns), [`Poly.lean`](Src/Poly.lean) (`16` fns), [`Driver.lean`](Src/Driver.lean) (`14` fns), `HeaderElab.lean`, [`Module.lean`](Src/Module.lean) |
-| [`Spec/`](Spec/) (`60`) & [`Proofs/`](Proofs/) (`94`) | Semantic invariants ([`Spec/Sem.lean`](Spec/Sem.lean)), per-function separation-logic contracts/WP proofs, `FullNv` accept/reject witnesses, `BitblastBridge` |
-| [`Build/`](Build/) (`139`) | Flat reifications, `CertCommon`, materialized `310`-fn [`GuestWm.lean`](Build/GuestWm.lean) (`S00..S44`), `GuestFlat`/`GuestEmit`, dual-arch static `Oracle/{Amd64,Arm64}/` hints |
+| [`Spec/`](Spec/) (`60`) & [`Proofs/`](Proofs/) (`95`) | Semantic invariants ([`Spec/Sem.lean`](Spec/Sem.lean)), per-function separation-logic contracts/WP proofs, `FullNv` accept/reject witnesses, `BitblastBridge` |
+| [`Build/`](Build/) (`149`) | Flat reifications, `CertCommon`, materialized `310`-fn [`GuestWm.lean`](Build/GuestWm.lean) (`S00..S44`), kernel-proved `.wasm` decode [`GuestWmWasm.lean`](Build/GuestWmWasm.lean) (`10` files), `GuestFlat`/`GuestEmit`, dual-arch static `Oracle/{Amd64,Arm64}/` hints |
 | [`WasmFull/`](WasmFull/) (`7`) | TOCTOU-free `47`-fn C0 host wrapper ([`Module.lean`](WasmFull/Module.lean)), `Spec`/`Proof`/`ProofAig`, multi-chunk `Link.lean` + `GuestGroupKit.lean` |
 | [`WasmGuestFull/`](WasmGuestFull/) (`27`) | Freestanding 0-WASI C++20 solver (`src/`: `12` files), freestanding STL & entry shim (`wasm_shim/`: `14` files), reproducible builder [`build_wasm.py`](WasmGuestFull/build_wasm.py) |
 

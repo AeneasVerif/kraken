@@ -132,10 +132,6 @@ public theorem vibesat_card_refute_wp (Γ : Env)
   have hparIL : vs.work_stk1.length = 2 * h.max_vars.toNat := hl .work_stk1 (by decide)
   have hcszIL : vs.work_stk2.length = 2 * h.max_vars.toNat := hl .work_stk2 (by decide)
   have hdegIL : vs.wsort.length = 2 * h.max_vars.toNat := hl .wsort (by decide)
-  have hnlits_eq : h.cur_vars <<< (1 : Nat) = h.cur_vars * 2#64 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_mul]
-    simp only [Nat.shiftLeft_eq, Nat.pow_one, BitVec.toNat_ofNat]
   unfold Func.wp vibesat_card_refute_body
   sym =>
     fsteps_nogrp
@@ -172,9 +168,9 @@ public theorem vibesat_card_refute_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               -- u < cv: initialize slot u in par, csz, deg, seen, pused
-              have hu_lt : u.toNat < h.cur_vars.toNat := by bv_omega
-              have hu1 : (u + 1#64).toNat = u.toNat + 1 := by bv_omega
-              have hu_mul : (u * 4#64).toNat / 4 = u.toNat := by bv_omega
+              have hu_lt : u.toNat < h.cur_vars.toNat := by wnf_omega
+              have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
+              have hu_mul : (u * 4#64).toNat / 4 = u.toNat := by wnf_omega
               rename_i m1 pk1 hpk1 _ _ m2 pk2 hpk2 _ _ m3 pk3 hpk3 _ _
                 m4 pk4 hpk4 _ _ m5 pk5 hpk5 _ hm5
               have hpk1_eq : pk1 = parC.set u.toNat 0xFFFFFFFF#32 := by rw [hpk1, hu_mul]
@@ -205,7 +201,7 @@ public theorem vibesat_card_refute_wp (Γ : Env)
                 · rw [List.getElem?_set_ne (Ne.symm hwu)]; exact hSeenC w (by omega)
           · ftactic =>
               -- u >= cv: Stage 0 done! Chain Pass 1 -> Pass 2 -> Pass 3 -> Pass 4!
-              have hu_eq : u.toNat = h.cur_vars.toNat := by bv_omega
+              have hu_eq : u.toNat = h.cur_vars.toNat := by wnf_omega
               rw [hu_eq] at hParC hDegC hSeenC
               have hFor0 : CardUfForest h.cur_vars.toNat parC :=
                 ⟨by omega, hCvLt31, fun w hw => .inl (hParC w hw)⟩
@@ -215,8 +211,6 @@ public theorem vibesat_card_refute_wp (Γ : Env)
                 exact absurd (Option.some.inj hself).symm (bv32_ofNat_ne_sentinel (by omega))
               have hSeen0 : CardSeenBound h.cur_vars.toNat seenC 0 :=
                 fun w hw => .inl (hSeenC w hw)
-              -- Rewrite `h.cur_vars <<< 1` to `h.cur_vars * 2#64` for Passes 1 and 4
-              rw [hnlits_eq]
               refine card_pass1_outer_wp hFind hb hl hWatches
                 hparL hcszL hdegL hseenL hFor0 hCsz0 hSeen0 hDegC hmC
                 (fun par1 csz1 deg1 seen1 m1 hp1L hc1L hd1L hs1L hm1 =>
@@ -225,11 +219,7 @@ public theorem vibesat_card_refute_wp (Γ : Env)
                 (fun par1 csz1 deg1 seen1 m1 hp1L hc1L hd1L hs1L hFor1 hCsz1 hDeg1 hm1 => ?_)
               refine card_pass2_wp hFind hb hp1L hc1L hd1L hFor1 hCsz1 hDeg1 hm1
                 (fun par2 csz2 m2 hp2L hc2L hFlat2 hm2 => ?_)
-              refine card_pass3_wp
-                (afterPass3 := fun holes =>
-                  cardPass4Expr hp (h.cur_vars * 2#64) h.values h.work_stk1 h.work_stk2
-                    (h.tarjan_reach + h.cur_vars * 4#64) holes)
-                hb hp2L hc2L hm2
+              refine card_pass3_wp hb hp2L hc2L hm2
                 (mkRet1 par2 csz2 deg1 seen1 pusedC trTail m2 htrTailL
                   hp2L hc2L hd1L hs1L hpusedL hm2)
                 (fun holes hHolesEq _ => ?_)

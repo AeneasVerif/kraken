@@ -6,6 +6,7 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound5
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
@@ -83,7 +84,7 @@ private theorem alignedProg_sound (baseAddr : Int64) :
         assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
         let blob := CodeBlob.mkChecked .x86_64 lm.bytes
         let layout := mkX64V2Layout rc dirsAligned baseAddr
-        let exe := Kraken.Layout.apply layout dirsAligned
+        let exe := layout.apply dirsAligned
         (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
           @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
         CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
@@ -103,7 +104,7 @@ private theorem assembleAligned_example_sound (baseAddr : Int64) :
         progAligned.IsInfixAt effProg k₀ ∧
         blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
         (∃ hsmall :
-            (Kraken.Layout.apply (mkX64V2Layout rc0 effProg baseAddr) effProg).sizeBefore
+            ((mkX64V2Layout rc0 effProg baseAddr).apply effProg).sizeBefore
               effProg.length < 2 ^ 64,
           @_root_.Host.LabelsUnique
             (mkX64V2Host effProg (mkX64V2Layout rc0 effProg baseAddr) hsmall)) ∧
@@ -266,9 +267,9 @@ run_meta do
   IO.println ("OK (Amd64LoopAlignTest): 1..9B NOP roundtrip, " ++
     "10..15B Option-A split, loopAlign=true & Sound PASS")
 
-#print axioms lowerDirectives_closed_sound
-#print axioms lowerDirectives_closed_sound_aligned
-#print axioms assembleX64Aligned_refines
-#print axioms encodeNop_sound
+#assert_std3 lowerDirectives_closed_sound
+#assert_std3 lowerDirectives_closed_sound_aligned
+#assert_std3 assembleX64Aligned_refines
+#assert_std3 encodeNop_sound
 
 end LeanQbeTest.T.Amd64LoopAlignTest

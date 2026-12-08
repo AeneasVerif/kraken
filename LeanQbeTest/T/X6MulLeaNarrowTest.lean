@@ -7,7 +7,8 @@ import LeanQbe.T.RegaLemmas0
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 
@@ -193,8 +194,8 @@ meta def narrowAdd16KeepSrcFn : Fn :=
 
 /-! ## 3. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Rega.wp_recordDef
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Amd64.x64GprSpec
+#assert_std3 LeanQbe.T.Rega.wp_recordDef
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Amd64.x64GprSpec
 
 end LeanQbeTest.T.X6MulLeaNarrowTest

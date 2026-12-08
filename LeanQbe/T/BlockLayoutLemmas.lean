@@ -632,8 +632,8 @@ theorem isPermAux_complete {order : List Nat} {n : Nat}
 /-! ## 5. Label Hygiene Theorems (`layoutDirs_label_mem_*`, `layoutDirs_labelsUnique`) -/
 
 private theorem emitTermWithRefs_noLab {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOpsLaw ops)
-    (bs : Array (RawBlock D C)) (bid : Nat) (nextLbls : List Sym) :
-    ∀ d ∈ (emitTermWithRefs ops bs bid nextLbls).1, ops.labelOf? d = none := by
+    (bs : Array (RawBlock D C)) (bid : Nat) (nextLbls : List Sym) (flipMask : BlockMask) :
+    ∀ d ∈ (emitTermWithRefs ops bs bid nextLbls flipMask).1, ops.labelOf? d = none := by
   unfold emitTermWithRefs
   split
   · rename_i hbid
@@ -650,37 +650,42 @@ private theorem emitTermWithRefs_noLab {D C : Type} {ops : LayoutOps D C} (hlaw 
       simp only; split
       · split
         · simp [hlaw.labelOf_mkCond]
-        · split <;> simp [hlaw.labelOf_mkCond, hlaw.labelOf_mkJmp]
+        · split
+          · simp [hlaw.labelOf_mkCond]
+          · split <;> simp [hlaw.labelOf_mkCond, hlaw.labelOf_mkJmp]
       · simp [hlaw.labelOf_mkCond]
     | condJmp cc tgt fall =>
       simp only; split
       · simp [hlaw.labelOf_mkCond]
-      · split <;> simp [hlaw.labelOf_mkCond, hlaw.labelOf_mkJmp]
+      · split
+        · simp [hlaw.labelOf_mkCond]
+        · split <;> simp [hlaw.labelOf_mkCond, hlaw.labelOf_mkJmp]
   · simp
 
-private theorem collectTerms_bids {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
-    ∀ (order : List Nat), (collectTerms ops bs order).1.map Prod.fst = order
+private theorem collectTerms_bids {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (flipMask : BlockMask) :
+    ∀ (order : List Nat), (collectTerms ops bs flipMask order).1.map Prod.fst = order
   | [] => rfl
   | [_] => rfl
   | _ :: nxt :: rest => by
     simp only [collectTerms, List.map_cons, List.cons.injEq, true_and]
-    exact collectTerms_bids ops bs (nxt :: rest)
+    exact collectTerms_bids ops bs flipMask (nxt :: rest)
 
 private theorem collectTerms_noLab {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOpsLaw ops)
-    (bs : Array (RawBlock D C)) :
-    ∀ (order : List Nat), ∀ p ∈ (collectTerms ops bs order).1,
+    (bs : Array (RawBlock D C)) (flipMask : BlockMask) :
+    ∀ (order : List Nat), ∀ p ∈ (collectTerms ops bs flipMask order).1,
       ∀ d ∈ p.2, ops.labelOf? d = none
   | [] => by simp [collectTerms]
   | [bid] => by
     intro p hp d hd
     simp only [collectTerms, List.mem_singleton] at hp; subst hp
-    exact emitTermWithRefs_noLab hlaw bs bid [] d hd
+    exact emitTermWithRefs_noLab hlaw bs bid [] flipMask d hd
   | bid :: nxt :: rest => by
     intro p hp d hd
     simp only [collectTerms, List.mem_cons] at hp
     rcases hp with rfl | hp'
-    · exact emitTermWithRefs_noLab hlaw bs bid _ d hd
-    · exact collectTerms_noLab hlaw bs (nxt :: rest) p hp' d hd
+    · exact emitTermWithRefs_noLab hlaw bs bid _ flipMask d hd
+    · exact collectTerms_noLab hlaw bs flipMask (nxt :: rest) p hp' d hd
 
 private theorem collectLabels_emitOneBlock {D C : Type} {ops : LayoutOps D C}
     (hlaw : LayoutOpsLaw ops) {defined : List Sym}
@@ -762,8 +767,12 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
       split; · exact hm
       split; · exact hm
       split; · exact hm
+      rename_i hlen hrel hnd hgt hfresh htv
+      rcases hpf : planOrderAndFlips ops (assignSynLabels fn (freshLabelBase fn
+        (collectLabels ops (d0 :: rest))) 0 (parseBlocksAux ops
+        (collectLabels ops (d0 :: rest)) [] [] [] (d0 :: rest))).toArray with ⟨order, flipMask⟩
       split; · exact hm
-      rename_i hlen hrel hnd hgt hfresh htv hcp
+      rename_i hcp
       have hnd := eq_true_of_not_bang hnd
       have hcp := eq_true_of_not_bang hcp
       let defined := collectLabels ops (d0 :: rest)
@@ -771,7 +780,6 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
       let base := freshLabelBase fn defined
       let blocksList := assignSynLabels fn base 0 rawBlocks
       let bs := blocksList.toArray
-      let order := planOrder ops bs
       have ⟨hrec, hcleanRaw, _, _⟩ :=
         parseBlocksAux_props hlaw defined (d0 :: rest).length (d0 :: rest) (Nat.le_refl _)
           [] [] [] (by simp) (by simp) (by simp) (by simp)
@@ -797,15 +805,15 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
       have hbid_ord : bid ∈ order := hall bid hbid
       rw [← collectLabels_mem_iff hlaw]
       unfold emitPerm
-      let ct := collectTerms ops bs order
+      let ct := collectTerms ops bs flipMask order
       have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
         have h1 : p.1 ∈ order := by
-          rw [← collectTerms_bids ops bs order]; exact List.mem_map_of_mem hp
-        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs order p hp⟩
+          rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
+        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
       change l ∈ collectLabels ops (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td)
       rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts, List.mem_flatMap]
       have hmem_p : ∃ td, (bid, td) ∈ ct.1 := by
-        rw [← collectTerms_bids ops bs order] at hbid_ord
+        rw [← collectTerms_bids ops bs flipMask order] at hbid_ord
         rcases List.mem_map.mp hbid_ord with ⟨⟨b', td⟩, hmp, hbeq⟩
         simp only at hbeq; subst hbeq; exact ⟨td, hmp⟩
       rcases hmem_p with ⟨td, hmp⟩
@@ -832,15 +840,20 @@ theorem layoutDirs_label_mem_or_syn {D C : Type} {ops : LayoutOps D C} (hlaw : L
     split at hm; · exact Or.inl hm
     split at hm; · exact Or.inl hm
     split at hm; · exact Or.inl hm
+    rename_i hlen hrel hnd hgt hfresh htv
+    rcases hpf : planOrderAndFlips ops (assignSynLabels fn (freshLabelBase fn
+      (collectLabels ops (ops.mkLabel fn :: rest))) 0 (parseBlocksAux ops
+      (collectLabels ops (ops.mkLabel fn :: rest)) [] [] []
+      (ops.mkLabel fn :: rest))).toArray with ⟨order, flipMask⟩
+    simp only [hpf] at hm
     split at hm; · exact Or.inl hm
-    rename_i hlen hrel hnd hgt hfresh htv hcp
+    rename_i hcp
     have hcp := eq_true_of_not_bang hcp
     let defined := collectLabels ops (ops.mkLabel fn :: rest)
     let rawBlocks := parseBlocksAux ops defined [] [] [] (ops.mkLabel fn :: rest)
     let base := freshLabelBase fn defined
     let blocksList := assignSynLabels fn base 0 rawBlocks
     let bs := blocksList.toArray
-    let order := planOrder ops bs
     have ⟨hrec, hcleanRaw, _, hsynNone⟩ :=
       parseBlocksAux_props hlaw defined (ops.mkLabel fn :: rest).length (ops.mkLabel fn :: rest)
         (Nat.le_refl _) [] [] [] (by simp) (by simp) (by simp) (by simp)
@@ -858,11 +871,11 @@ theorem layoutDirs_label_mem_or_syn {D C : Type} {ops : LayoutOps D C} (hlaw : L
     have ⟨hlt, _, _⟩ := isPermAux_complete holen hperm
     rw [← collectLabels_mem_iff hlaw] at hm
     unfold emitPerm at hm
-    let ct := collectTerms ops bs order
+    let ct := collectTerms ops bs flipMask order
     have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
       have h1 : p.1 ∈ order := by
-        rw [← collectTerms_bids ops bs order]; exact List.mem_map_of_mem hp
-      exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs order p hp⟩
+        rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
+      exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
     change l ∈ collectLabels ops
       (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td) at hm
     rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts, List.mem_flatMap] at hm
@@ -975,8 +988,12 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
       split; · exact (nodup_collectLabels_iff_unique hlaw _).mpr hu
       split; · exact (nodup_collectLabels_iff_unique hlaw _).mpr hu
       split; · exact (nodup_collectLabels_iff_unique hlaw _).mpr hu
+      rename_i hlen hrel hnd_b hgt hfresh htv
+      rcases hpf : planOrderAndFlips ops (assignSynLabels fn (freshLabelBase fn
+        (collectLabels ops (d0 :: rest))) 0 (parseBlocksAux ops
+        (collectLabels ops (d0 :: rest)) [] [] [] (d0 :: rest))).toArray with ⟨order, flipMask⟩
       split; · exact (nodup_collectLabels_iff_unique hlaw _).mpr hu
-      rename_i hlen hrel hnd_b hgt hfresh htv hcp
+      rename_i hcp
       have hnd_b := eq_true_of_not_bang hnd_b
       have hfresh := eq_true_of_not_bang hfresh
       have hcp := eq_true_of_not_bang hcp
@@ -985,7 +1002,6 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
       let base := freshLabelBase fn defined
       let blocksList := assignSynLabels fn base 0 rawBlocks
       let bs := blocksList.toArray
-      let order := planOrder ops bs
       have ⟨hrec, hcleanRaw, _, hsynNone⟩ :=
         parseBlocksAux_props hlaw defined (d0 :: rest).length (d0 :: rest) (Nat.le_refl _)
           [] [] [] (by simp) (by simp) (by simp) (by simp)
@@ -1025,11 +1041,11 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
         · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hs
           rw [hsynNone rawBlocks[i] (List.getElem_mem hi')] at hs; cases hs
       unfold emitPerm
-      let ct := collectTerms ops bs order
+      let ct := collectTerms ops bs flipMask order
       have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
         have h1 : p.1 ∈ order := by
-          rw [← collectTerms_bids ops bs order]; exact List.mem_map_of_mem hp
-        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs order p hp⟩
+          rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
+        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
       change (collectLabels ops
         (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td)).Nodup
       rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts]
@@ -1048,7 +1064,7 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
               | some s => if ct.2.contains s then [s] else []
               | none => []
           else [] := by
-        rw [← collectTerms_bids ops bs order, List.flatMap_map]
+        rw [← collectTerms_bids ops bs flipMask order, List.flatMap_map]
       rw [hfm]
       refine nodup_flatMap_disj hnd_ord ?_ ?_
       · intro bid hbid_m

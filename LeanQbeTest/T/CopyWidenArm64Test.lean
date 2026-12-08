@@ -3,14 +3,14 @@ module
 import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Driver
 import LeanQbeTest.T.CopyWidenTest
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbeTest.T.CopyWidenTest
 
 /-!
 # AArch64 Codegen Tests for `LeanQbe.T.CopyWiden`
 
-Verifies end-to-end Arm64 lowering (`compileFnFlat armTarget.toIsa armLegalTarget`) on 1-stream
+Verifies end-to-end Arm64 lowering (`compileFnFlat armIsa armLegalTarget`) on 1-stream
 (`u32`), 2-stream (`u64`), and 4-stream `(u32 + 3×u64)` multi-IV copy loops, confirming that
 paired `i64` loads/stores fuse cleanly into AArch64 `LDP`/`STP` pairs inside the widened loop body.
 -/
@@ -30,12 +30,12 @@ private def isStpDir : Directive → Bool
   | _ => false
 
 private def countLdpStp (fn : Fn) (cfg : OptConfig := {}) : Nat × Nat :=
-  match Driver.compileFnFlatWith cfg armTarget.toIsa armLegalTarget fn with
+  match Driver.compileFnFlatWith cfg armIsa armLegalTarget fn with
   | .ok ds => ((ds.filter isLdpDir).length, (ds.filter isStpDir).length)
   | .error _ => (0, 0)
 
 private def compilesOk (fn : Fn) (cfg : OptConfig := {}) : Bool :=
-  match Driver.compileFnFlatWith cfg armTarget.toIsa armLegalTarget fn with
+  match Driver.compileFnFlatWith cfg armIsa armLegalTarget fn with
   | .ok _ => true
   | .error _ => false
 

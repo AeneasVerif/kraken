@@ -7,6 +7,7 @@ import Kraken.X64.Parser
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # framecalc v2 on Kraken X64 programs (step C)
@@ -22,6 +23,7 @@ set_option framecalc.check true
 namespace FCX64ProgTest
 
 open Std Std.ExtHashMap Kraken.X64.Parser LeanQbe.T LeanQbe.T.FC
+open Kraken (WellFormedLayout)
 
 def sib_prog : Program := ⸨prog|
   movq $42, %rax
@@ -30,13 +32,12 @@ def sib_prog : Program := ⸨prog|
   movq (%rdi, %r15, 8), %rax
 ⸩
 
-theorem sib_prog_correct [layout : Layout] (s₀ : MachineData)
+theorem sib_prog_correct [layout : WellFormedLayout sib_prog] (s₀ : MachineData)
     (v : UInt64) (R : DataMem → Prop)
     (h_mem : s₀.dmem =⋆ Eq (v.At (s₀.regs.rdi.toBitVec + s₀.regs.r15.toBitVec * 8#64)) ⋆ R) :
-    Eventually (straightlineStep (layout sib_prog))
+    Eventually (step1 sib_prog.toExecutable)
       (fun s' => s'.1.regs.rax = 42)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue sib_prog with s₀
   simp only at h_mem
   sym =>
@@ -56,17 +57,17 @@ def stack_sib_rmw_prog : Program := ⸨prog|
   popq  8(%rdi, %r15, 8)
 ⸩
 
-theorem stack_sib_rmw_prog_correct [layout : Layout] (s₀ : MachineData)
+theorem stack_sib_rmw_prog_correct [layout : WellFormedLayout stack_sib_rmw_prog]
+    (s₀ : MachineData)
     (buf stk : List UInt8) (R : DataMem → Prop)
     (hbuf : buf.length = 64) (hstk : stk.length = 16)
     (hr15_nn : 0 ≤ s₀.regs.r15.toBitVec.toInt)
     (hr15_lt : s₀.regs.r15.toBitVec.toInt.toNat * 8 + 16 ≤ 64)
     (h_mem : s₀.dmem =⋆ Eq (buf.At s₀.regs.rdi.toBitVec) ⋆
               Eq (stk.At (s₀.regs.rsp.toBitVec - 16#64)) ⋆ R) :
-    Eventually (straightlineStep (layout stack_sib_rmw_prog))
+    Eventually (step1 stack_sib_rmw_prog.toExecutable)
       (fun s' => s'.1.regs.rsp = s₀.regs.rsp)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue stack_sib_rmw_prog with s₀
   simp only at h_mem hr15_nn hr15_lt
   sym =>
@@ -92,13 +93,12 @@ theorem stack_sib_rmw_prog_correct [layout : Layout] (s₀ : MachineData)
   simp [BitVec.sub_add_cancel]
 
 /-- Regression: `kstep; kframe` stores directly into an unopened `region` without hitting rule 4. -/
-theorem sib_region_prog_correct [layout : Layout] (s₀ : MachineData)
+theorem sib_region_prog_correct [layout : WellFormedLayout sib_prog] (s₀ : MachineData)
     (R : DataMem → Prop)
     (h_mem : (region (s₀.regs.rdi.toBitVec + s₀.regs.r15.toBitVec * 8#64) 8 ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout sib_prog))
+    Eventually (step1 sib_prog.toExecutable)
       (fun s' => s'.1.regs.rax = 42)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue sib_prog with s₀
   simp only at h_mem
   sym =>
@@ -122,9 +122,9 @@ theorem symreg_store_region_correct (r : Reg64) (a : BitVec 64) {R : DataMem →
   sym => kstep; kframe; kstep; tactic =>
   exact hk _ (by framecalc)
 
-#eval Lean.collectAxioms ``sib_prog_correct
-#eval Lean.collectAxioms ``stack_sib_rmw_prog_correct
-#eval Lean.collectAxioms ``sib_region_prog_correct
-#eval Lean.collectAxioms ``symreg_store_region_correct
+#assert_std3 sib_prog_correct
+#assert_std3 stack_sib_rmw_prog_correct
+#assert_std3 sib_region_prog_correct
+#assert_std3 symreg_store_region_correct
 
 end FCX64ProgTest

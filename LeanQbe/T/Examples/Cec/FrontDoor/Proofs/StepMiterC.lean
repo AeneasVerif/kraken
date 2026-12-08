@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -247,13 +245,13 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                 have : j < s.O0 := ‹_›
                 rw [BitVec.lt_def, hO0] at this; exact this
               have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                have := s.O0.isLt; c0_bv_omega [hO0, hjLt]
+                have := s.O0.isLt; bv_omega
               let dst := s.work_ptr + 20#64 + 8#64 * BitVec.setWidth 64 s.n_gates_m +
                 8#64 * BitVec.setWidth 64 j
               have hDstEq : dst = s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * j.toNat) := by
                 dsimp only [dst, baseOff]
                 have := j.isLt; have := s.n_gates_m.isLt
-                c0_bv_omega [hLen, hCec64, hCecMin, hjLt]
+                bv_omega
               have hSl := cec2_slice_for_pair (dst := dst)
                 (R := Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
                   array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆

@@ -149,7 +149,7 @@ private theorem head_wp_shl_inv {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs
 private theorem wp_gateEvalExpr_to_denseFlat {Γ : LeanQbe.T.Env} {Q : Post [.bool]} {X : XPost}
     {cx pD : Val i64} {kraw nout nin nl j0 : Val i32} {m : Mem 64}
     (h : wp Γ Q X (gateEvalExpr cx pD kraw nout nin nl j0) m) :
-    wp Γ Q X (gateDenseEvalFlat cx pD kraw nout nin nl j0 (1#32 <<< (nl.toNat % 32))) m :=
+    wp Γ Q X (gateDenseEvalFlat cx pD kraw nout nin j0 (1#32 <<< (nl.toNat % 32))) m :=
   FC.Ext.wp_congr_expr
     (gateDenseEvalFlat_eq cx pD kraw nout nin nl j0 (1#32 <<< (nl.toNat % 32))).symm
     (head_wp_shl_inv h)
@@ -256,7 +256,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
               array64 (s.dense + 1024#64) dRest ⋆ F
             apply FC.Head.head_wp_shl (va := 1#32) (vb := nl) rfl rfl
             refine FC.Ext.wp_congr_expr (rfl : _ =
-              gateDenseEvalFlat cx s.dense kraw nout nin nl j0 (1#32 <<< (nl.toNat % 32))) ?_
+              gateDenseEvalFlat cx s.dense kraw nout nin j0 (1#32 <<< (nl.toNat % 32))) ?_
             apply wp_gateEvalExpr_to_denseFlat
             refine ar_do_gate_eval_wp hDcanon hCadd hInstall (F := F_eval)
               hkraw hnout hnin hnl1 hnl6 hnn30 hrcap30 hrpcap32 hmasks hnout1

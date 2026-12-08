@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -33,7 +32,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
@@ -699,7 +697,6 @@ private theorem check_output_post_fold_wp (Γ : Env)
             outs hintsBs R m2 Q X hmod0 hsok0 hcur0 hout0 hcex0 hacc_eval hmod2 hsok2 hstr2
             hs2_eq_s hs2_outok hcbv2 href_pre hQ
           unfold checkOutputPostReadConeExpr at hrc
-          dsimp only at hrc
           exact hrc
 
 /-- WP soundness proof for `cec_check_output_sat` against `cecCheckOutputSatSpec`. -/

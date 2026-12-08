@@ -120,10 +120,10 @@ inductive RefInChain (ar : List (BitVec 32)) : Nat → Nat → Nat → Prop wher
 /-- `FL_ELIM_C` bit (`0x10u`) set on variables touched by binary watch deduplication. -/
 @[expose] def flElimCBit : BitVec 32 := 0x00000010#32
 
-/-- Exact `5`-array footprint of `kissat_flush_binary_watches_range`,
+/-- Exact `6`-array footprint of `kissat_flush_binary_watches_range`,
 `kissat_flush_binary_watches_impl`, and `kissat_flush_binary_watches`. -/
 @[expose] def collectFlushArrs : List ArrayFieldTag :=
-  [.values, .level, .watch_vec, .watch_stk, .wsort]
+  [.values, .level, .flags, .watch_vec, .watch_stk, .wsort]
 
 /-- Exact `5`-array footprint of `kissat_flush_large_watches_dedup`. -/
 @[expose] def collectFlushLargeDedupArrs : List ArrayFieldTag :=

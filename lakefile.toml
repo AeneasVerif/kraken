@@ -40,6 +40,7 @@ globs = [
   "LeanQbe.T.Amd64.ChaCha",
   "LeanQbe.T.Amd64.DebugAsm",
   "LeanQbe.T.Amd64.Examples.BenchWindow",
+  "LeanQbe.T.Amd64.Examples.FiatCrypto.+",
   "LeanQbe.T.Amd64.Examples.NativeCollatz",
   "LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs",
   "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
@@ -48,13 +49,17 @@ globs = [
   "LeanQbe.T.Amd64.FrameLemmas",
   "LeanQbe.T.Amd64.Isa",
   "LeanQbe.T.Amd64.Isel",
+  "LeanQbe.T.Amd64.IselCore",
   "LeanQbe.T.Amd64.IselLemmas1",
   "LeanQbe.T.Amd64.IselLemmas2",
   "LeanQbe.T.Amd64.IselLemmas3",
+  "LeanQbe.T.Amd64.IselLemmas3a",
   "LeanQbe.T.Amd64.IselLemmas4",
   "LeanQbe.T.Amd64.IselLemmas5",
   "LeanQbe.T.Amd64.IselLemmas6",
   "LeanQbe.T.Amd64.IselLemmasBitcnt",
+  "LeanQbe.T.Amd64.IselLemmasMask",
+  "LeanQbe.T.Amd64.IselLemmasTestScr",
   "LeanQbe.T.Amd64.IselStepRules",
   "LeanQbe.T.Amd64.IselVec",
   "LeanQbe.T.Amd64.IselVecLemmas1",
@@ -65,6 +70,11 @@ globs = [
   "LeanQbe.T.Amd64.LinkRec",
   "LeanQbe.T.Amd64.Litmus",
   "LeanQbe.T.Amd64.LratBytes",
+  "LeanQbe.T.Amd64.LratBytesBounds",
+  "LeanQbe.T.Amd64.LratBytesS0",
+  "LeanQbe.T.Amd64.LratBytesS1",
+  "LeanQbe.T.Amd64.LratBytesS2",
+  "LeanQbe.T.Amd64.LratBytesS3",
   "LeanQbe.T.Amd64.Native.+",
   "LeanQbe.T.Amd64.PrintATTAlign",
   "LeanQbe.T.Amd64.PrintAsm0",
@@ -93,6 +103,7 @@ globs = [
   "LeanQbe.T.Arm64.ChaCha",
   "LeanQbe.T.Arm64.DebugAsm",
   "LeanQbe.T.Arm64.Examples.BenchWindow",
+  "LeanQbe.T.Arm64.Examples.FiatCrypto.+",
   "LeanQbe.T.Arm64.Examples.NativeCollatz",
   "LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs",
   "LeanQbe.T.Arm64.Examples.NativeLratBytes",
@@ -112,10 +123,15 @@ globs = [
   "LeanQbe.T.Arm64.IselFlagHooks",
   "LeanQbe.T.Arm64.IselFlagHooksLemmas",
   "LeanQbe.T.Arm64.IselLemmas1",
+  "LeanQbe.T.Arm64.IselLemmas1a",
   "LeanQbe.T.Arm64.IselLemmas2",
+  "LeanQbe.T.Arm64.IselLemmas2a",
   "LeanQbe.T.Arm64.IselLemmas3",
+  "LeanQbe.T.Arm64.IselLemmas3a",
   "LeanQbe.T.Arm64.IselLemmas30",
+  "LeanQbe.T.Arm64.IselLemmas30a",
   "LeanQbe.T.Arm64.IselLemmas31",
+  "LeanQbe.T.Arm64.IselLemmas31a",
   "LeanQbe.T.Arm64.IselLemmas4",
   "LeanQbe.T.Arm64.IselNarrow",
   "LeanQbe.T.Arm64.IselNarrowLemmas",
@@ -125,13 +141,22 @@ globs = [
   "LeanQbe.T.Arm64.IselPairLemmas3",
   "LeanQbe.T.Arm64.IselPairLemmas4",
   "LeanQbe.T.Arm64.IselPairLemmas5",
+  "LeanQbe.T.Arm64.IselPairLemmas6",
   "LeanQbe.T.Arm64.IselPure",
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
+  "LeanQbe.T.Arm64.IselVec",
+  "LeanQbe.T.Arm64.IselVecLemmas1",
+  "LeanQbe.T.Arm64.IselVecLemmas2",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
+  "LeanQbe.T.Arm64.LratBytesBounds",
+  "LeanQbe.T.Arm64.LratBytesS0",
+  "LeanQbe.T.Arm64.LratBytesS1",
+  "LeanQbe.T.Arm64.LratBytesS2",
+  "LeanQbe.T.Arm64.LratBytesS3",
   "LeanQbe.T.Arm64.Native.+",
   "LeanQbe.T.Arm64.PrintAlign",
   "LeanQbe.T.Arm64.SemExt",
@@ -139,6 +164,8 @@ globs = [
   "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
+  "LeanQbe.T.Arm64.VecTarg",
+  "LeanQbe.T.Arm64.VecTargLemmas",
   "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
@@ -150,6 +177,12 @@ globs = [
   "LeanQbeTest.T.KissatFidelityCompileGuardX64",
   "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
 ]
+
+# Optional fine-grained CPC proof-checker library (`LeanQbe.T.Examples.Cpc.*`).
+[[lean_lib]]
+name = "LeanQbeCpc"
+roots = []
+globs = ["LeanQbe.T.Examples.Cpc.+"]
 
 # Generic: must never import Kraken.X64 or Kraken.AArch64 (directly or transitively).
 [[lean_lib]]
@@ -249,13 +282,85 @@ allowNonModules = true
 
 [[lean_lib]]
 name = "Kraken"
-globs = ["Kraken.*"]  # TODO: move the tests out of `Kraken`
+roots = ["Kraken"]
+globs = [
+  "Kraken",
+  "Kraken.Attribute",
+  "Kraken.Eval",
+  "Kraken.ForLean",
+  "Kraken.Fuzzer",
+  "Kraken.Layout",
+  "Kraken.Mem",
+  "Kraken.OmniSemantics",
+  "Kraken.Parser",
+  "Kraken.Separation",
+  "Kraken.SeparationMem",
+  "Kraken.SeparationTactics",
+  "Kraken.SyntaxAffixed",
+  "Kraken.Tactics",
+  "Kraken.ToBytes",
+  "Kraken.Data.+",
+  "Kraken.AArch64.Examples.+",
+  "Kraken.AArch64.OmniSemantics",
+  "Kraken.AArch64.Parser",
+  "Kraken.AArch64.Parser.+",
+  "Kraken.AArch64.Print",
+  "Kraken.AArch64.Regs",
+  "Kraken.AArch64.Semantics",
+  "Kraken.AArch64.Sep",
+  "Kraken.AArch64.Syntax",
+  "Kraken.AArch64.WP",
+  "Kraken.AArch64.WP.+",
+  "Kraken.X64.Examples.+",
+  "Kraken.X64.OmniSemantics",
+  "Kraken.X64.Parser",
+  "Kraken.X64.Parser.+",
+  "Kraken.X64.PrintATT",
+  "Kraken.X64.PrintIntel",
+  "Kraken.X64.Regs",
+  "Kraken.X64.Semantics",
+  "Kraken.X64.Sep",
+  "Kraken.X64.Syntax",
+  "Kraken.X64.WP",
+  "Kraken.X64.WP.+",
+  "Kraken.Bedrock2.CPrinter",
+  "Kraken.Bedrock2.Interp",
+  "Kraken.Bedrock2.Memory",
+  "Kraken.Bedrock2.NonVacuity",
+  "Kraken.Bedrock2.Notation",
+  "Kraken.Bedrock2.Semantics",
+  "Kraken.Bedrock2.SemanticsLemmas",
+  "Kraken.Bedrock2.Syntax",
+]
 
 [[lean_lib]]
 name = "KrakenAArch64"
 
 [[lean_lib]]
 name = "KrakenBedrock2"
+
+[[lean_lib]]
+name = "KrakenTest"
+roots = []
+globs = [
+  "Kraken.SeparationTests",
+  "Kraken.AArch64.EmbeddingTests",
+  "Kraken.AArch64.ParserTests",
+  "Kraken.AArch64.PrintTests",
+  "Kraken.AArch64.TacticsTests",
+  "Kraken.AArch64.WPTests",
+  "Kraken.X64.EmbeddingTests",
+  "Kraken.X64.ParserTests",
+  "Kraken.X64.PrintATTTests",
+  "Kraken.X64.SemanticsTests",
+  "Kraken.X64.TacticsTests",
+  "Kraken.X64.WPTests",
+  "Kraken.Bedrock2.CPrinterTests",
+  "Kraken.Bedrock2.InterpTests",
+  "Kraken.Bedrock2.NotationTests",
+  "Kraken.Bedrock2.SemanticsTests",
+  "Kraken.Bedrock2.Test.+",
+]
 
 # Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.
 # Listed after `LeanQbe` and `Kraken` so Lake's reverse `Package.findModule?` lookup gives
@@ -266,8 +371,10 @@ name = "KrakenBedrock2"
 name = "KrakenFrameCalcDeps"
 roots = [
   "Kraken.Attribute",
+  "Kraken.ForLean",
   "Kraken.Layout",
   "Kraken.Mem",
+  "Kraken.OmniSemantics",
   "Kraken.Separation",
   "Kraken.SeparationMem",
   "Kraken.SeparationTactics",
@@ -304,11 +411,127 @@ name = "LeanQbeByteArrayLE"
 roots = ["LeanQbe.T.FastInterp.ByteArrayLE"]
 precompileLibrary = true
 
+# Minimal arch-free transitive dependencies for precompiled FastInterp libraries
+# (`LeanQbePack64VM`, `LeanQbeFastInterpRuntime`, `LeanQbeFastInterpAttest`), listed after
+# `LeanQbe` and `Kraken` so `:shared` links only this self-contained generic closure
+# (zero `LeanQbe:shared`, `Kraken:shared`, X64, Arm64, or Examples bloat).
+
+[[lean_lib]]
+name = "KrakenFastInterpDeps"
+roots = []
+globs = [
+  "Kraken.Bedrock2.CPrinter",
+  "Kraken.Bedrock2.Interp",
+  "Kraken.Bedrock2.Memory",
+  "Kraken.Bedrock2.Notation",
+  "Kraken.Bedrock2.Semantics",
+  "Kraken.Bedrock2.SemanticsLemmas",
+  "Kraken.Bedrock2.Syntax",
+  "Kraken.Bedrock2.Test.LratTrim",
+  "Kraken.Bedrock2.Test.LratTrimSpec",
+  "Kraken.Data.List.Infix",
+]
+
+[[lean_lib]]
+name = "LeanQbeFastInterpDeps"
+roots = []
+globs = [
+  "LeanQbe.T.AddrRangeOpt",
+  "LeanQbe.T.AssumeBits",
+  "LeanQbe.T.Canon",
+  "LeanQbe.T.CondThreadOpt",
+  "LeanQbe.T.CondThreadOptBase",
+  "LeanQbe.T.CondThreadOptCross",
+  "LeanQbe.T.Copy",
+  "LeanQbe.T.CopyWiden",
+  "LeanQbe.T.Dce",
+  "LeanQbe.T.DceParam",
+  "LeanQbe.T.Det.DetTactics",
+  "LeanQbe.T.Det.FlatInterpDet",
+  "LeanQbe.T.Det.Frame",
+  "LeanQbe.T.Det.OpDet",
+  "LeanQbe.T.DivConst",
+  "LeanQbe.T.Exec.Abi",
+  "LeanQbe.T.Exec.Core",
+  "LeanQbe.T.Flat",
+  "LeanQbe.T.FlatDirect",
+  "LeanQbe.T.FlatDirectLemmas",
+  "LeanQbe.T.FlatInterp",
+  "LeanQbe.T.FlatLemmas",
+  "LeanQbe.T.Fold",
+  "LeanQbe.T.FoldLemmas",
+  "LeanQbe.T.FoldLemmas0",
+  "LeanQbe.T.FoldLemmas1",
+  "LeanQbe.T.FoldSimpKit",
+  "LeanQbe.T.GroupLfpLemmas",
+  "LeanQbe.T.Gvn",
+  "LeanQbe.T.IfOpt",
+  "LeanQbe.T.Inline",
+  "LeanQbe.T.InlinePlan",
+  "LeanQbe.T.Legal",
+  "LeanQbe.T.LegalBase",
+  "LeanQbe.T.LegalTrees",
+  "LeanQbe.T.Licm",
+  "LeanQbe.T.Logic.Bytes",
+  "LeanQbe.T.Logic.Cells",
+  "LeanQbe.T.LoopRotate",
+  "LeanQbe.T.Main",
+  "LeanQbe.T.MemLoad",
+  "LeanQbe.T.ModuleLink",
+  "LeanQbe.T.Native.Arena",
+  "LeanQbe.T.Native.Interp",
+  "LeanQbe.T.Native.InterpArena",
+  "LeanQbe.T.Native.InterpArenaBytes",
+  "LeanQbe.T.Native.InterpCodec",
+  "LeanQbe.T.Native.InterpCodecBytes",
+  "LeanQbe.T.Native.InterpVM",
+  "LeanQbe.T.Native.NatBytes",
+  "LeanQbe.T.Native.Portable",
+  "LeanQbe.T.Native.Spec",
+  "LeanQbe.T.NvKit.InterpPin",
+  "LeanQbe.T.Opt",
+  "LeanQbe.T.OptFlatBranch",
+  "LeanQbe.T.OptFlatBranchShortcircuit",
+  "LeanQbe.T.OptFlatCfg",
+  "LeanQbe.T.OptFlatLoadGather",
+  "LeanQbe.T.OptFlatLoadGatherCore",
+  "LeanQbe.T.OptFlatLoop",
+  "LeanQbe.T.OptFlatMem",
+  "LeanQbe.T.OptFlatPathCond",
+  "LeanQbe.T.OptFlatPlanKit",
+  "LeanQbe.T.OptFlatSimplifyGroup",
+  "LeanQbe.T.OptFlatValue",
+  "LeanQbe.T.OptUtil",
+  "LeanQbe.T.OptUtilLemmas",
+  "LeanQbe.T.PassEnvKit",
+  "LeanQbe.T.PassFlatKit",
+  "LeanQbe.T.Peel",
+  "LeanQbe.T.Rega",
+  "LeanQbe.T.RegaCcmp",
+  "LeanQbe.T.RegaCmpReuse",
+  "LeanQbe.T.RegaDefs",
+  "LeanQbe.T.RegaLabelClean",
+  "LeanQbe.T.RegaRemat",
+  "LeanQbe.T.RegaShuffle",
+  "LeanQbe.T.RegaW62",
+  "LeanQbe.T.RegaZero",
+  "LeanQbe.T.RegaZext",
+  "LeanQbe.T.SimplifyGroupPlan",
+  "LeanQbe.T.TFlatShiftKit",
+  "LeanQbe.T.TailDup",
+  "LeanQbe.T.Target",
+  "LeanQbe.T.Trie",
+  "LeanQbe.T.WfLemmas",
+  "LeanQbe.T.ZeroPeel",
+  "LeanQbe.T.ZeroPeelAffine",
+]
+
 # Dedicated C-codegen tuning library for Pack64VM threaded dispatch (listed after `LeanQbe`
 # so Lake's reverse `Package.findModule?` lookup gives canonical ownership to `LeanQbePack64VM`).
 [[lean_lib]]
 name = "LeanQbePack64VM"
 roots = ["LeanQbe.T.FastInterp.Pack64VM"]
+precompileLibrary = true
 moreLeancArgs = [
   "-O3",
   "-DNDEBUG",
@@ -318,6 +541,129 @@ moreLeancArgs = [
   "-mllvm", "-tail-dup-size=100",
   "-mllvm", "-enable-tail-merge=false",
 ]
+
+# Fine-grained precompiled FastInterp compiler/VM runtime and AttestBridge libraries (`roots = []`).
+[[lean_lib]]
+name = "LeanQbeFastInterpRuntime"
+roots = []
+globs = [
+  "LeanQbe.T.FastInterp.AVMFrameLemmas",
+  "LeanQbe.T.FastInterp.CallBank",
+  "LeanQbe.T.FastInterp.CallBankLemmas",
+  "LeanQbe.T.FastInterp.CallBankLiveLemmas",
+  "LeanQbe.T.FastInterp.CodeAtLemmas",
+  "LeanQbe.T.FastInterp.Compile",
+  "LeanQbe.T.FastInterp.CompileWfLemmas",
+  "LeanQbe.T.FastInterp.Descr",
+  "LeanQbe.T.FastInterp.Frame",
+  "LeanQbe.T.FastInterp.FrameLemmas",
+  "LeanQbe.T.FastInterp.Fuse",
+  "LeanQbe.T.FastInterp.FuseLiveLemmas",
+  "LeanQbe.T.FastInterp.IndirectScanKernel",
+  "LeanQbe.T.FastInterp.Instr",
+  "LeanQbe.T.FastInterp.IrPrepass",
+  "LeanQbe.T.FastInterp.Leb128Kernel",
+  "LeanQbe.T.FastInterp.LimbAddKernel",
+  "LeanQbe.T.FastInterp.LimbKernel",
+  "LeanQbe.T.FastInterp.LimbKernelBodyLemmas",
+  "LeanQbe.T.FastInterp.LimbKernelLemmas",
+  "LeanQbe.T.FastInterp.LimbKernelLoopLemmas",
+  "LeanQbe.T.FastInterp.Mem",
+  "LeanQbe.T.FastInterp.MemBitKernel",
+  "LeanQbe.T.FastInterp.MemKernel",
+  "LeanQbe.T.FastInterp.MemLemmas",
+  "LeanQbe.T.FastInterp.NatDivKernel",
+  "LeanQbe.T.FastInterp.NatGcdKernel",
+  "LeanQbe.T.FastInterp.Pack64",
+  "LeanQbe.T.FastInterp.Pack64Dec",
+  "LeanQbe.T.FastInterp.Pack64Float64",
+  "LeanQbe.T.FastInterp.Pack64LimbLemmas",
+  "LeanQbe.T.FastInterp.Pack64NatDiv",
+  "LeanQbe.T.FastInterp.Pack64NatDivCodec",
+  "LeanQbe.T.FastInterp.Pack64NatDivLoops",
+  "LeanQbe.T.FastInterp.Pack64NatGcd",
+  "LeanQbe.T.FastInterp.Pack64StdKernel",
+  "LeanQbe.T.FastInterp.Pack64VMStep",
+  "LeanQbe.T.FastInterp.ParallelCompile",
+  "LeanQbe.T.FastInterp.ProgClosed",
+  "LeanQbe.T.FastInterp.ScanKernel",
+  "LeanQbe.T.FastInterp.SlotAlloc",
+  "LeanQbe.T.FastInterp.SlotAllocCopyProp",
+  "LeanQbe.T.FastInterp.SortShiftKernel",
+  "LeanQbe.T.FastInterp.SuperOpLemmas",
+  "LeanQbe.T.FastInterp.SuperOpSpec",
+  "LeanQbe.T.FastInterp.VM",
+  "LeanQbe.T.FastInterp.VMLemmas",
+  "LeanQbe.T.FastInterp.VMStep",
+  "LeanQbe.T.FastInterp.VMSuperLemmas",
+  "LeanQbe.T.FastInterp.VMTypes",
+  "LeanQbe.T.FastInterp.Word",
+  "LeanQbe.T.FastInterp.WordLemmas",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFastInterpVMDeps"
+roots = []
+globs = [
+  "LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas",
+  "LeanQbe.T.FastInterp.IndirectScanKernelLemmas",
+  "LeanQbe.T.FastInterp.KernelProofBase",
+  "LeanQbe.T.FastInterp.Leb128KernelLemmas",
+  "LeanQbe.T.FastInterp.LimbAddKernelLemmas",
+  "LeanQbe.T.FastInterp.MemBitKernelBase",
+  "LeanQbe.T.FastInterp.MemBitKernelLemmas",
+  "LeanQbe.T.FastInterp.MemBitKernelStepLemmas",
+  "LeanQbe.T.FastInterp.MemKernelLemmas",
+  "LeanQbe.T.FastInterp.Pack64Float64Lemmas",
+  "LeanQbe.T.FastInterp.Pack64NatDivLemmas",
+  "LeanQbe.T.FastInterp.Pack64StdKernelLemmas",
+  "LeanQbe.T.FastInterp.ScanKernelDecLemmas",
+  "LeanQbe.T.FastInterp.ScanKernelLemmas",
+  "LeanQbe.T.FastInterp.ScanKernelRefLemmas",
+  "LeanQbe.T.FastInterp.SortShiftKernelLemmas",
+]
+
+[[lean_lib]]
+name = "LeanQbeFastInterpAttestDeps"
+roots = []
+globs = [
+  "LeanQbe.T.FastInterp.CleanJmpCfgLemmas",
+  "LeanQbe.T.FastInterp.CleanJmpLemmas",
+  "LeanQbe.T.FastInterp.CleanJmpThreadLemmas",
+  "LeanQbe.T.FastInterp.CodeLemmas",
+  "LeanQbe.T.FastInterp.CompileSound",
+  "LeanQbe.T.FastInterp.CompileSoundCall",
+  "LeanQbe.T.FastInterp.EnvRelLemmas",
+  "LeanQbe.T.FastInterp.FuseChunkLemmas",
+  "LeanQbe.T.FastInterp.FuseLemmas",
+  "LeanQbe.T.FastInterp.FuseStepLemmas",
+  "LeanQbe.T.FastInterp.LayoutLemmas",
+  "LeanQbe.T.FastInterp.OpBridgeLemmas",
+  "LeanQbe.T.FastInterp.OpEmitLemmas",
+  "LeanQbe.T.FastInterp.OpSimLemmas",
+  "LeanQbe.T.FastInterp.Pack64Lemmas",
+  "LeanQbe.T.FastInterp.RelLemmas",
+  "LeanQbe.T.FastInterp.SlotAllocWfLemmas",
+  "LeanQbe.T.FastInterp.WordArithLemmas",
+  "LeanQbe.T.FastInterp.WordBitLemmas",
+  "LeanQbe.T.FastInterp.WordDescrLemmas",
+]
+
+[[lean_lib]]
+name = "LeanQbeFastInterpAttest"
+roots = []
+globs = [
+  "LeanQbe.T.FastInterp.AttestBridge",
+  "LeanQbe.T.FastInterp.DetBridgeLemmas",
+  "LeanQbe.T.FastInterp.Entry",
+  "LeanQbe.T.FastInterp.Realization",
+  "LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas",
+  "LeanQbe.T.FastInterp.SlotAllocFastCertLemmas",
+  "LeanQbe.T.FastInterp.SlotAllocLemmas",
+  "LeanQbe.T.FastInterp.SlotAllocSpecLemmas",
+]
+precompileLibrary = true
 
 # Fine-grained FrameCalc and FrameCalcExt libraries (replacing monolithic `.+`
 # wildcard globs so edits to downstream tactics/adapters/subsystems isolate

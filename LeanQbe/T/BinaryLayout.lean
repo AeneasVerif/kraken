@@ -1,6 +1,6 @@
 module
 
-public import Kraken.Layout
+public import Kraken.LayoutSpec
 
 set_option autoImplicit false
 
@@ -32,17 +32,17 @@ structure BinaryLayoutSpec where
   sizes : Array Nat
   hpos : sizes.all (· > 0) = true
 
-/-- Build a `Kraken.Layout` backed by a concrete per-directive byte-size array. -/
+/-- Build a `Kraken.LayoutSpec` backed by a concrete per-directive byte-size array. -/
 @[instance_reducible, expose] def tableLayout (Instr Const : Type) (start : Int64)
     (sizes : Array Nat) (hpos : sizes.all (· > 0) = true) :
-    Kraken.Layout Instr Const where
+    Kraken.LayoutSpec Instr Const where
   start := start
   instrSize idx := if h : idx < sizes.size then sizes[idx] else 4
   instrSize_pos := tableInstrSize_pos sizes hpos
 
-/-- Convert a `BinaryLayoutSpec` to a `Kraken.Layout` for any ISA. -/
+/-- Convert a `BinaryLayoutSpec` to a `Kraken.LayoutSpec` for any ISA. -/
 @[instance_reducible, expose] def BinaryLayoutSpec.toLayout (Instr Const : Type)
-    (spec : BinaryLayoutSpec) : Kraken.Layout Instr Const :=
+    (spec : BinaryLayoutSpec) : Kraken.LayoutSpec Instr Const :=
   tableLayout Instr Const spec.start spec.sizes spec.hpos
 
 /-- Byte size contributed by one directive when instruction positions use `sz`. -/
@@ -149,7 +149,7 @@ theorem tableLayout_sizeBefore {Instr Const : Type} (start : Int64) (sizes : Arr
     (prog : List (Kraken.Directive Instr Const)) :
     ((tableLayout Instr Const start sizes hpos).apply prog).sizeBefore prog.length =
       tableProgSize sizes prog := by
-  unfold Kraken.Executable.sizeBefore Kraken.Layout.apply
+  rw [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
   dsimp only
   have hlen :
       (prog.mapIdx fun idx directive =>

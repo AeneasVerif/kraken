@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.MainCertCore
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Link
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Linked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor19

@@ -13,11 +13,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -37,7 +37,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -53,6 +52,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
     ∀ xs m Q X, lcnfArrayMkSpec xs m Q X → Func.wp Γ lcnf_array_mk_body xs m Q X := by
   intro ⟨rt, list, ⟨⟩⟩ m Q X ⟨st, elems, objs, R, hlist, hwf, helemv, hm0, hspec⟩
   unfold lcnf_array_mk_body Func.wp
+  change LeanQbe.T.wp _ _ _ _ _
   refine wp_loop_group
     (Inv := fun remLen xs1 m1 =>
       ∃ n cur remElems, xs1 = (n, cur, ()) ∧
@@ -66,25 +66,28 @@ public theorem lcnf_array_mk_wp (Γ : Env)
   · intro J remLen xs1 m1 hJ hInv
     rcases hInv with ⟨n, cur, remElems, rfl, rfl, hleLen, hkCap, hrem, hcur, hmEq1⟩
     rw [hmEq1]
-    lc_hsteps
-    · have heven : cur &&& 1#64 = 0#64 := by assumption
-      have hcap : (33554428#64).toNat ≤
-          (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := by assumption
-      obtain ⟨hd, tl, nxt, node, hremEq, _, _, _, _, _⟩ :=
-        (isListInHeap_and1 hcur).1 heven
-      have hkVal : (BitVec.ofNat 64 (elems.length - remElems.length)).toNat =
-          elems.length - remElems.length :=
-        bv64_toNat_ofNat_lt (by simp only [arrMaxCap] at hkCap; omega)
-      have hlenGt : arrMaxCap < elems.length := by
-        have h1 : 33554428 ≤ (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := hcap
-        rw [hkVal] at h1
-        have hpos : 0 < remElems.length := by rw [hremEq]; simp
-        simp only [arrMaxCap]; omega
-      rw [ite_eq_left hlenGt] at hspec
-      exact hspec
-    · have heven : cur &&& 1#64 = 0#64 := by assumption
+    sym =>
+      fsteps
+      · tactic =>
+          have heven : cur &&& 1#64 = 0#64 := by bv_omega
+          have hcap : (33554428#64).toNat ≤
+              (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := by bv_omega
+          obtain ⟨hd, tl, nxt, node, hremEq, _, _, _, _, _⟩ :=
+            (isListInHeap_and1 hcur).1 heven
+          have hkVal : (BitVec.ofNat 64 (elems.length - remElems.length)).toNat =
+              elems.length - remElems.length :=
+            bv64_toNat_ofNat_lt (by simp only [arrMaxCap] at hkCap; omega)
+          have hlenGt : arrMaxCap < elems.length := by
+            have h1 : 33554428 ≤ (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := hcap
+            rw [hkVal] at h1
+            have hpos : 0 < remElems.length := by rw [hremEq]; simp
+            simp only [arrMaxCap]; omega
+          rw [ite_eq_left hlenGt] at hspec
+          exact hspec
+      · tactic => {
+      have heven : cur &&& 1#64 = 0#64 := by bv_omega
       have hnotCap : ¬ ((33554428#64).toNat ≤
-          (BitVec.ofNat 64 (elems.length - remElems.length)).toNat) := by assumption
+          (BitVec.ofNat 64 (elems.length - remElems.length)).toNat) := by bv_omega
       obtain ⟨hd, tl, nxt, node, hremEq, hmem, haddr, hcan, hf, hnext⟩ :=
         (isListInHeap_and1 hcur).1 heven
       have hkVal : (BitVec.ofNat 64 (elems.length - remElems.length)).toNat =
@@ -112,23 +115,29 @@ public theorem lcnf_array_mk_wp (Γ : Env)
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       rw [haddr] at hmemLoad
       have hld16 := r2b_c0_load_cell64_raw16 hmemLoad
-      apply wp_load_of (v := nxt) (by simpa [Arg.val_var, lift2] using hld16)
-      lc_hsteps
-      apply hJ tl.length (BitVec.ofNat 64 (elems.length - remElems.length) + 1#64, nxt, ()) m
-      · rw [← hrem, hremEq]; simp
-      · have htlLe : tl.length ≤ elems.length := by rw [hremEq] at hleLen; simp at hleLen; omega
-        have hsub : elems.length - tl.length = (elems.length - remElems.length) + 1 := by
-          rw [hremEq] at hleLen ⊢; simp at hleLen ⊢; omega
-        refine ⟨_, nxt, tl, rfl, ?_, htlLe, by simp only [arrMaxCap] at hkLt ⊢; omega,
-          rfl, hnext, rfl⟩
-        rw [hsub]
-        have hkLt1 : elems.length - remElems.length + 1 < 2 ^ 64 := by
-          simp only [arrMaxCap] at hkLt; omega
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hkLt1]
-    · have hodd : ¬ (cur &&& 1#64 = 0#64) := by assumption
+      refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ nxt ?_ ?_
+      · simpa only [Arg.val_var, lift2,
+          show (16 : BitVec 64) = 16#64 from rfl] using hld16
+      · sym =>
+          fsteps
+          tactic =>
+            apply hJ tl.length (BitVec.ofNat 64 (elems.length - remElems.length) + 1#64, nxt, ()) m
+            · rw [← hrem, hremEq]; simp
+            · have htlLe : tl.length ≤ elems.length := by
+                rw [hremEq] at hleLen; simp at hleLen; omega
+              have hsub : elems.length - tl.length = (elems.length - remElems.length) + 1 := by
+                rw [hremEq] at hleLen ⊢; simp at hleLen ⊢; omega
+              refine ⟨_, nxt, tl, rfl, ?_, htlLe, by simp only [arrMaxCap] at hkLt ⊢; omega,
+                rfl, hnext, rfl⟩
+              rw [hsub]
+              have hkLt1 : elems.length - remElems.length + 1 < 2 ^ 64 := by
+                simp only [arrMaxCap] at hkLt; omega
+              apply BitVec.eq_of_toNat_eq
+              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hkLt1] }
+      · tactic => {
+      have hodd : ¬ (cur &&& 1#64 = 0#64) := by bv_omega
       obtain ⟨rfl, hnil⟩ := (isListInHeap_and1 hcur).2 hodd
       rw [hnil] at hleLen hkCap ⊢
       simp only [List.length_nil, Nat.sub_zero] at hkCap
@@ -148,8 +157,10 @@ public theorem lcnf_array_mk_wp (Γ : Env)
       rw [bv64_toNat_ofNat_lt (by simp only [arrMaxCap] at hkCap; omega)]
       refine ⟨st, lcnfHeap objs ⋆ R, hfreeSpec,
         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
-        fun arr st1 m1 ha0 ha8 hpr1 hrem1 _ hm1 => ?_⟩
-      lc_hsteps
+        fun arr st1 m1 ha0 ha8 hpr1 hrem1 _ hm1 => by {
+      sym =>
+        fsteps
+        tactic => {
       refine wp_loop_group
         (Inv := fun remLen2 xs2 m2 =>
           ∃ cur2 i2 filled remElems2 st2 objs2,
@@ -173,8 +184,10 @@ public theorem lcnf_array_mk_wp (Γ : Env)
       · intro J2 remLen2 xs2 m2 hJ2 hInv2
         rcases hInv2 with ⟨cur2, i2, filled, remElems2, st2, objs2,
           rfl, hsplit, rfl, hrem2, hpr2, hremLe2, rfl, hlist2, hwf2, hev2, hm2⟩
-        lc_hsteps
-        · have heven2 : cur2 &&& 1#64 = 0#64 := by assumption
+        sym =>
+          fsteps
+          · tactic => {
+          have heven2 : cur2 &&& 1#64 = 0#64 := by bv_omega
           obtain ⟨hd, tl, nxt, node2, hremEq2, hmem2, haddr2, hcan2, hf2, hnext2⟩ :=
             (isListInHeap_and1 hlist2).1 heven2
           obtain ⟨iN2, hiN2, heqN2, hfocusN2⟩ := lcnfHeap_focus_obj hmem2
@@ -205,8 +218,12 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             framecalc [-FC.cell64_eq_bytes, -FC.region_open]
           rw [haddr2] at hmLoadHd
           have hld8 := r2b_c0_load_cell64_raw8 hmLoadHd
-          apply wp_load_of (v := hd) (by simpa [Arg.val_var, lift2] using hld8)
-          lc_hsteps
+          refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ hd ?_ ?_
+          · simpa only [Arg.val_var, lift2,
+              show (8 : BitVec 64) = 8#64 from rfl] using hld8
+          · sym =>
+              fsteps
+              tactic => {
           have hhdMem : hd ∈ elems := by rw [hsplit, hremEq2]; simp
           have hmIncPre : (lcnfHeap (incElemsList filled objs) ⋆
               (rtC0Inv rt st2 ⋆ cell64 arr arrHeaderWord ⋆
@@ -217,8 +234,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
                   (8 * (elems.length - filled.length)) ⋆ R)) m2 := by
             framecalc [-FC.cell64_eq_bytes, -FC.region_open]
           refine l4c_wp_call_r2_inc_obj hr2_inc_obj hd hwf2 (hev2 hd hhdMem) hmIncPre
-            fun m3 hm3 => ?_
-          lc_hsteps
+            fun m3 hm3 => by {
           have hltLen : filled.length < elems.length := by
             have : elems.length = filled.length + remElems2.length := by rw [hsplit]; simp
             rw [hremEq2] at this; simp at this; omega
@@ -238,10 +254,16 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             apply BitVec.eq_of_toNat_eq
             simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod]
           rw [← hptrEq] at hstOk hmStored
+          clear hm2 hmIncPre hmArr3 hm3
+          sym =>
+            fsteps
+            tactic => {
           rw [wp_store]
           simp only [Arg.val_var]
           refine ⟨hstOk, ?_⟩
-          lc_hsteps
+          sym =>
+            fsteps
+            tactic => {
           let objs3 := incObjList hd (incElemsList filled objs)
           have hlist3 : IsListInHeap objs3 cur2 (hd :: tl) :=
             hremEq2 ▸ isListInHeap_incObjList hd hlist2
@@ -277,8 +299,12 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             framecalc [-FC.cell64_eq_bytes, -FC.region_open]
           rw [haddr3] at hmLoadNxt
           have hld16' := r2b_c0_load_cell64_raw16 hmLoadNxt
-          apply wp_load_of (v := nxt') (by simpa [Arg.val_var, lift2] using hld16')
-          lc_hsteps
+          refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ nxt' ?_ ?_
+          · simpa only [Arg.val_var, lift2,
+              show (16 : BitVec 64) = 16#64 from rfl] using hld16'
+          · sym =>
+              fsteps
+              tactic => {
           apply hJ2 tl.length
             (nxt', BitVec.ofNat 64 filled.length + 1, ())
             (storeMem m3 i64 (arr + 24 + 8 * BitVec.ofNat 64 filled.length) hd)
@@ -294,8 +320,9 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             refine ⟨nxt', BitVec.ofNat 64 filled.length + 1, filled ++ [hd], tl, st2, objs3,
               rfl, hsplit', hi', rfl, hpr2, hremLe2, hobjs', hnext3,
               incObjList_wf hd hwf2, fun v hv => incObjList_has_addr hd v (hev2 v hv), ?_⟩
-            framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-        · have hodd2 : ¬ (cur2 &&& 1#64 = 0#64) := by assumption
+            framecalc [-FC.cell64_eq_bytes, -FC.region_open] } } } } } }
+          · tactic => {
+          have hodd2 : ¬ (cur2 &&& 1#64 = 0#64) := by bv_omega
           obtain ⟨rfl, rfl⟩ := (isListInHeap_and1 hlist2).2 hodd2
           simp only [List.append_nil] at hsplit
           rw [← hsplit] at hwf2 hm2
@@ -323,24 +350,30 @@ public theorem lcnf_array_mk_wp (Γ : Env)
                 workCap_eq_of_preservesMeta hpr2
               rw [hst2wc, hst1wc]
               exact ⟨hwc, hlc, hrs⟩)
-            hmArrObj fun st' objs' m' hpr' hrem' hdec' hm' => ?_
-          lc_hsteps
-          have hcanon : ArrCanon (mkArrObj arr (1#32) elems.length elems) :=
-            mkArrObj_canon ha0 ha8 (by decide) (Nat.le_refl _) hkCap
-          exact hpostSpec arr st' objs' m' ha0 ha8
-            (RtC0State.PreservesMeta.trans (RtC0State.PreservesMeta.trans hpr1 hpr2) hpr')
-            (Nat.le_trans (Nat.le_of_eq hrem') (Nat.le_trans hremLe2 hrem1))
-            hcanon hdec' (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
+            hmArrObj fun st' objs' m' hpr' hrem' hdec' hm' => by {
+          sym =>
+            fsteps
+            tactic =>
+              have hcanon : ArrCanon (mkArrObj arr (1#32) elems.length elems) :=
+                mkArrObj_canon ha0 ha8 (by decide) (Nat.le_refl _) hkCap
+              exact hpostSpec arr st' objs' m' ha0 ha8
+                (RtC0State.PreservesMeta.trans (RtC0State.PreservesMeta.trans hpr1 hpr2) hpr')
+                (Nat.le_trans (Nat.le_of_eq hrem') (Nat.le_trans hremLe2 hrem1))
+                hcanon hdec' (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]) } }
       · intro J2 hJ2
-        lc_hsteps
-        refine hJ2 elems.length (list, 0#64, ()) m1 ⟨list, 0#64, [], elems, st1, objs, rfl, rfl,
-          rfl, rfl, RtC0State.PreservesMeta.refl st1, Nat.le_refl _,
-          (incElemsList.eq_1 objs).symm, hlist, hwf, helemv, ?_⟩
-        rw [List.length_nil, Nat.sub_zero]
-        framecalc [-FC.cell64_eq_bytes, -FC.region_open]
+        sym =>
+          fsteps
+          tactic =>
+            refine hJ2 elems.length (list, 0#64, ()) m1 ⟨list, 0#64, [], elems, st1, objs, rfl, rfl,
+              rfl, rfl, RtC0State.PreservesMeta.refl st1, Nat.le_refl _,
+              (incElemsList.eq_1 objs).symm, hlist, hwf, helemv, ?_⟩
+            rw [List.length_nil, Nat.sub_zero]
+            framecalc [-FC.cell64_eq_bytes, -FC.region_open] } }⟩ }
   · intro J hJ
-    lc_hsteps
-    exact hJ elems.length (0#64, list, ()) m ⟨0#64, list, elems, rfl, by simp, Nat.le_refl _,
-      by simp, rfl, hlist, rfl⟩
+    sym =>
+      fsteps
+      tactic =>
+        exact hJ elems.length (0#64, list, ()) m ⟨0#64, list, elems, rfl, by simp, Nat.le_refl _,
+          by simp, rfl, hlist, rfl⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

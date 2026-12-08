@@ -28,9 +28,9 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section BindWrappers
 
-public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
+public theorem bind_nonPtrFlag_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
-    {x : Nat} {ty : LcTy} {pv : PVal} {w : Word}
+    {x : Nat} {ty : LcTy} (excl : Bool) {pv : PVal} {w : Word}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hno : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
     (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
@@ -38,8 +38,9 @@ public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     (hexcl : ExclCtorHeap rf) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
     (hfr : binderFreshOwned rf.ctx x = true)
     (hrep : ValRep ty pv w σ.objs)
-    (htag : ¬ty.isScalar = true → ∃ bv, w = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) :
-    let ctx' := rf.ctx.bindOwned x ty
+    (htag : ¬ty.isScalar = true → ∃ bv, w = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64)
+    (hexcl_pv : excl = true → ∀ c fs sc, pv ≠ PVal.ctor c fs sc) :
+    let ctx' := rf.ctx.bindOwned x ty excl
     let rf' : RcFrame := {
       ctx := ctx', envP := rf.envP.set x pv, envH := rf.envH.set x ty w,
       extH := rf.extH, ghostH := rf.ghostH }
@@ -51,14 +52,14 @@ public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
   intro ctx' rf'
   have hnd : (rf.ctx.vars.map RcVar.id).Nodup := hinv.2.1
   have hwf_all : ∀ o ∈ σ.objs, o.Wf := fun o ho => hinv.1.1.2.1 o ho
-  have hrc := rcInv_bind_nonPtr hinv hclean hfr ty false hrep htag
-  have hpo' := parentsOwned_bindOwned hnd hpo hfr ty false false false
-  have hno' := noRcCorrect_bindOwned hnd hno x ty false false false
+  have hrc := rcInv_bind_nonPtr hinv hclean hfr ty excl hrep htag
+  have hpo' := parentsOwned_bindOwned hnd hpo hfr ty excl false false
+  have hno' := noRcCorrect_bindOwned hnd hno x ty excl false false
   let vx : RcVar := {
     id := x, ty := ty, noRc := !ty.needsRc,
     persistent := if (!ty.needsRc) = true then false else false,
     owned := if (!ty.needsRc || false) = true then 0 else 1,
-    excl := if (!ty.needsRc || false) = true then false else false,
+    excl := if (!ty.needsRc || false) = true then false else excl,
     resetTok := if (!ty.needsRc || false) = true then false else false }
   have hpcb' : ParentChildBacked rf' σ.objs := by
     apply parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
@@ -80,9 +81,37 @@ public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
   have hsbp' : SharedBoolPreds (rf.ctx.put vx) := sharedBoolPreds_put_fresh hnd hsbp
     (fun p hp => (binderFreshOwned_mem_false hfr p hp).1)
   have hsbv' := sharedBoolPreds_vars hsbp'
-  have hexcl' : ExclCtorHeap rf' := exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl (by simp [vx])
+  have hexcl' : ExclCtorHeap rf' := by
+    cases excl with
+    | false => exact exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl (by simp [vx])
+    | true =>
+      exact exclCtorHeap_put_notCtor hnd hexcl (vx := vx) rfl
+        (fun c fs sc h => absurd h (hexcl_pv rfl c fs sc))
   have hshd' := shadowOk_put_same hnd hshd (vx := vx) rfl (pv := pv)
   exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih, hep', hsbv', hsbp', hexcl', hshd'⟩
+
+public theorem bind_nonPtr_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
+    {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
+    {x : Nat} {ty : LcTy} {pv : PVal} {w : Word}
+    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
+    (hno : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
+    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
+    (hep : EntryPres rf0 σ0 rf σ) (hsbp : SharedBoolPreds rf.ctx)
+    (hexcl : ExclCtorHeap rf) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
+    (hfr : binderFreshOwned rf.ctx x = true)
+    (hrep : ValRep ty pv w σ.objs)
+    (htag : ¬ty.isScalar = true → ∃ bv, w = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) :
+    let ctx' := rf.ctx.bindOwned x ty
+    let rf' : RcFrame := {
+      ctx := ctx', envP := rf.envP.set x pv, envH := rf.envH.set x ty w,
+      extH := rf.extH, ghostH := rf.ghostH }
+    RcInv rt rf' σ ∧ CleanVars ctx' ∧ ParentsOwned ctx' ∧ NoRcCorrect ctx' ∧
+      ParentChildBacked rf' σ.objs ∧ SharedTargetsHeap rf' ∧
+      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ.objs ∧ EntryPres rf0 σ0 rf' σ ∧
+      SharedBoolVars ctx' ∧ SharedBoolPreds ctx' ∧ ExclCtorHeap rf' ∧
+      ShadowOk (sm.filter (fun e => e.1 != x)) ctx' (ρP.set x pv) rf'.envP :=
+  bind_nonPtrFlag_step_invs false hinv hclean hpo hno hpcb hsth hhih hep hsbp hexcl hshd hfr hrep
+    htag (fun h => by cases h)
 
 public theorem bind_isShared_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}

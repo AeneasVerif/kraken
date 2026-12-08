@@ -602,7 +602,7 @@ private theorem fd19_load_cec2_len_mid {s : FdCtxState} {cxPtr descPtr : BitVec 
   have hmA : (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆
       fdArenaMem s cxPtr cec2Bs piVal r1Latch ln0 out0 ln1 out1 ⋆
       (bytesMem s.rmap_ptr rmapBs ⋆ cecPairDescMem descPtr d ⋆ R)) m := by framecalc using hm
-  exact load_fd_cec2_len (fd19Arena_unpack hmA)
+  exact load_fd_u64 10 (by decide) 80 rfl (fd19Arena_unpack hmA)
 
 private theorem fd19_arena_collapse_mid {s : FdCtxState} {ctxPtr descPtr : BitVec 64}
     {d : CecPairDescState} {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
@@ -1333,10 +1333,10 @@ public theorem cec_check_aiger19_pair_wp (Γ : Env)
       framecalc using hm
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [wp_load]; refine ⟨d.work_ptr, load_desc_work_ptr hmDesc, ?_⟩
+    rw [wp_load]; refine ⟨d.work_ptr, load_desc_u64 6 (by decide) 48 rfl hmDesc, ?_⟩
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [wp_load]; refine ⟨d.work_cap, load_desc_work_cap hmDesc, ?_⟩
+    rw [wp_load]; refine ⟨d.work_cap, load_desc_u64 7 (by decide) 56 rfl hmDesc, ?_⟩
     have hmBuild : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
         bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
         bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by

@@ -60,7 +60,7 @@ end Reg64s
     (p : Std.Rco Int64) :
     @AddrExpr.interp _ ⟨.W64⟩ { base := some (.reg r), idx := none, disp := .int64 d } regs p =
       regs.get64 r + d.toBitVec := by
-  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp, BitVec.signed,
+  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp!, BitVec.signed,
     Int.add_zero]
   rw [BitVec.ofInt_add]
   show BitVec.ofInt 64 (BitVec.extractLsb' 0 64 (regs.get64 r)).toInt +

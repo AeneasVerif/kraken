@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
+public import LeanQbe.T.Exec.Abi
+public import LeanQbe.T.FastInterp.DetBridgeLemmas
 
 /-!
 # `GrindCheckers.Linarith.Norm`: `O(1)` Hypothesis Normalization Lemmas
@@ -87,9 +89,28 @@ public theorem ord_norm_le_sub_int {a b n : Int} (h : a ≤ b - n) :
 public theorem ord_norm_le_add_int {a b k : Int} (h : a ≤ b + k) :
     a ≤ b + @Int.cast Int Ring.intCast k := h
 
-/-! ## Computable `Spec6At` Witnesses for `FastInterp` (`Verified6.ofSpec`) -/
+/-! ## Computable `Spec6At` Witnesses & `FastInterp` Bridges (`<= std3`) -/
 
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open Lean.Grind.Linarith
+
+/-- Zero-output arena domain alias for `FastInterp` callers. -/
+public abbrev lfkCanon3Dom (workLen : Nat) : NativeDom := lfkDom workLen
+
+/-- Zero-output arena domain alias for `FastInterp` callers. -/
+public abbrev orderCanon3Dom (workLen : Nat) : NativeDom := orderDom workLen
+
+/-- Decidable domain witness helper for `lfkCanon3Dom` / `lfkDom`. -/
+public theorem lfkCanon3Dom_of_le {w : Nat} {a b : List UInt8}
+    (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
+    lfkCanon3Dom w #[a, b] = true :=
+  nativeArenaDom_buf2Work_of_le h
+
+/-- Decidable domain witness helper for `orderCanon3Dom` / `orderDom`. -/
+public theorem orderCanon3Dom_of_le {w : Nat} {a b : List UInt8}
+    (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
+    orderCanon3Dom w #[a, b] = true :=
+  nativeArenaDom_buf2Work_of_le h
 
 /-- Membership of `lfk_check_bytes` in `lfkUnit.mod.fns`. -/
 public theorem lfk_check_bytes_mem : lfk_check_bytes ∈ lfkUnit.mod.fns := by
@@ -99,40 +120,79 @@ public theorem lfk_check_bytes_mem : lfk_check_bytes ∈ lfkUnit.mod.fns := by
 public theorem order_check_unsat_bytes_mem : order_check_unsat_bytes ∈ orderUnit.mod.fns := by
   simp [orderUnit, ordC0_module, ordC0_fns]
 
-/-- Computable-entry `Spec6At` for `lfk_check_bytes` (`<= std3`, zero `Exists.choose`). -/
+/-- Computable-entry zero-output `Spec6At` for `lfk_check_bytes` (`<= std3`). -/
 public theorem lfkSpec6At (workLen : Nat) :
     Spec6At lfkUnit.env lfkUnit.mod lfk_check_bytes
       (fun bs1 bs2 n' => n' = workLen ∧ lfkCanon3Dom workLen #[bs1, bs2] = true)
-      (fun bs1 bs2 n' rc m' =>
-        ∃ out, m'.loadBytes (po bs1.length bs2.length) n' = some out ∧
-          lfkPost #[bs1, bs2] ⟨rc, #[out]⟩) := by
-  obtain ⟨body, hmem, hsp⟩ := Spec6At.ofQbeCallSpec (lfk_callSpec_canon3Buf workLen)
-  have heq : (⟨"lfk_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) =
-      lfk_check_bytes := by
-    simp only [lfkUnit, lfkModule, lfkFns, lfkCore_fns, List.cons_append, List.nil_append,
-      List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
-    all_goals first
-      | exact h
-      | exact Bool.noConfusion (congrArg (fun f => f.name == "lfk_check_bytes") h)
-  rw [← heq]; exact hsp
+      (fun bs1 bs2 _ rc _ => lfkPost #[bs1, bs2] ⟨rc, #[]⟩) :=
+  Spec6At.ofNativeAbiBuf2WorkAtFn lfk_check_bytes_mem rfl (lfk_callSpec workLen)
 
-/-- Computable-entry `Spec6At` for `order_check_unsat_bytes` (`<= std3`, zero `Exists.choose`). -/
+/-- Computable-entry zero-output `Spec6At` for `order_check_unsat_bytes` (`<= std3`). -/
 public theorem orderSpec6At (workLen : Nat) :
     Spec6At orderUnit.env orderUnit.mod order_check_unsat_bytes
       (fun bs1 bs2 n' => n' = workLen ∧ orderCanon3Dom workLen #[bs1, bs2] = true)
-      (fun bs1 bs2 n' rc m' =>
-        ∃ out, m'.loadBytes (po bs1.length bs2.length) n' = some out ∧
-          orderPost #[bs1, bs2] ⟨rc, #[out]⟩) := by
-  obtain ⟨body, hmem, hsp⟩ := Spec6At.ofQbeCallSpec (order_callSpec_canon3Buf workLen)
-  have heq : (⟨"order_check_unsat_bytes", [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) =
-      order_check_unsat_bytes := by
-    simp only [orderUnit, ordC0_module, ordC0_fns, List.mem_cons, List.not_mem_nil,
-      or_false] at hmem
-    rcases hmem with h | h | h | h
-    all_goals first
-      | exact h
-      | exact Bool.noConfusion (congrArg (fun f => f.name == "order_check_unsat_bytes") h)
-  rw [← heq]; exact hsp
+      (fun bs1 bs2 _ rc _ => orderPost #[bs1, bs2] ⟨rc, #[]⟩) :=
+  Spec6At.ofNativeAbiBuf2WorkAtFn order_check_unsat_bytes_mem rfl (order_callSpec workLen)
+
+/-- **Top-level `FastInterp` (`Pack64` + `LimbKernel`) `LFK1` soundness (`<= std3`)**:
+Directly connects `runFastInterpPackedRc` on `lfkUnit` to `False` via `hypsHoldK`. -/
+public theorem lfk_unsat_sound_fastinterp {workLen : Nat} {P : FastInterp.Prog}
+    (hc : FastInterp.compile lfkUnit.mod = .ok P)
+    (prob cert : SizedBytes)
+    (hdom : lfkCanon3Dom workLen #[prob.toList, cert.toList] = true)
+    (hFit : (ByteArray.mk prob.toList.toArray).size +
+      (ByteArray.mk cert.toList.toArray).size + workLen < USize.size)
+    (hrc :
+      (let V := Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc
+       runFastInterpPackedRc V V.pack64
+         ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit) = 1)
+    {α : Type} [IntModule α] [LE α] [LT α]
+    [Std.LawfulOrderLT α] [Std.IsPreorder α] [OrderedAdd α]
+    (ctx : Context α)
+    (hhyps : hypsHoldK ctx prob.n) : False := by
+  obtain ⟨_, _, _, _, hpost⟩ := runFastInterpPackedRc_post
+    (Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc)
+    (Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc).pack64
+    ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit
+  change lfkPost #[prob.toList, cert.toList]
+    ⟨(runFastInterpPackedRc
+        (Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc)
+        (Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem (lfkSpec6At workLen) hc).pack64
+        ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).toBitVec,
+        #[]⟩ at hpost
+  exact lfk_unsat_sound (prob := prob) (cert := cert) (outs := #[])
+    (by simpa [sizedInputs] using hpost) (congrArg UInt64.toBitVec hrc) ctx hhyps
+
+/-- **Top-level `FastInterp` (`Pack64`) `ORD1` direct solver soundness (`<= std3`)**:
+Directly connects `runFastInterpPackedRc` on `orderUnit` to `False` via `orderHypsHoldK`. -/
+public theorem order_neg_cycle_sound_fastinterp {workLen : Nat} {P : FastInterp.Prog}
+    (hc : FastInterp.compile orderUnit.mod = .ok P)
+    (prob aux : SizedBytes)
+    (hdom : orderCanon3Dom workLen #[prob.toList, aux.toList] = true)
+    (hFit : (ByteArray.mk prob.toList.toArray).size +
+      (ByteArray.mk aux.toList.toArray).size + workLen < USize.size)
+    (hrc :
+      (let V := Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
+         (orderSpec6At workLen) hc
+       runFastInterpPackedRc V V.pack64
+         ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit) = 1)
+    {α : Type} [LE α] [LT α] [Std.LawfulOrderLT α] [Std.IsPreorder α]
+    [Ring α] [OrderedRing α]
+    (ctx : Context α)
+    (hhyps : orderHypsHoldK ctx prob.n) : False := by
+  obtain ⟨_, _, _, _, hpost⟩ := runFastInterpPackedRc_post
+    (Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem (orderSpec6At workLen) hc)
+    (Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
+      (orderSpec6At workLen) hc).pack64
+    ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit
+  change orderPost #[prob.toList, aux.toList]
+    ⟨(runFastInterpPackedRc
+        (Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
+          (orderSpec6At workLen) hc)
+        (Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
+          (orderSpec6At workLen) hc).pack64
+        ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).toBitVec, #[]⟩ at hpost
+  exact order_neg_cycle_sound (prob := prob) (aux := aux) (outs := #[])
+    (by simpa [sizedInputs] using hpost) (congrArg UInt64.toBitVec hrc) ctx hhyps
 
 end LeanQbe.T.Examples.GrindCheckers.Linarith

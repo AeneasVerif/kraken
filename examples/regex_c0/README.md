@@ -97,11 +97,11 @@ Per goal, `lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=tru
 | all of `RegexC0Demo.lean` (wall clock) | 30 s | 47 s |
 
 Most of this is a fixed cost per execution, not the checker: the machine code takes under 15 ms
-even on 4000 characters. On the native path the attestation hook re-checks the realization on
-every call (`verifyReal` in `attest/LeanQbeAttest.lean`, about 0.67 s); on the interpreter path
-it re-encodes the module in the kernel on every call (`InterpRealization.ofUnit`, about 1.3 s).
-Both costs are shared by every user of `LeanQbe.Attest.runExec`; caching them per realization is
-left to a separate change of `attest/`.
+even on 4000 characters. While `attest/LeanQbeAttest.lean` caches `Code.load` (`loaded`) and
+`decodeFlatModule` (`loadedFlat`), on the native path it still runs `verifyReal` (`Std3Guard`) on
+every call (about 0.67 s), and on the interpreter path it still evaluates `kInterpTarget` (`kNatLit`
+over `InterpRealization.ofUnit`, about 1.3 s). Both per-call kernel check costs are shared by every
+user of `LeanQbe.Attest.runExec`.
 
 Kernel cost of tying the buffers to the goal, from the whole-theorem check:
 

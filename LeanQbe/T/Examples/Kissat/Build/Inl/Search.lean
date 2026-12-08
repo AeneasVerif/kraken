@@ -4,10 +4,9 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
@@ -17,10 +16,9 @@ meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
@@ -46,10 +44,9 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Search.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Search.plan)
   (deps :=
     LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports.fns

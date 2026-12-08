@@ -6,6 +6,7 @@ import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Normalize
 meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.MainFlat
@@ -229,10 +230,10 @@ theorem norm_spill6Rec_preserves_host {wm : WModule} {mod : Module}
   norm_state_preserves_host_mem h Γext hf vmCtx memBase memLen memCap auxBase fuel args hmem Q X
     hpost
 
-#print axioms LeanQbe.T.Wasm.decodeNormalizeAndLowerWasm_ok
-#print axioms norm_state_preserves_host_mem
-#print axioms norm_preserves_host_mem
-#print axioms norm_mutGlobData_preserves_host
-#print axioms norm_spill6Rec_preserves_host
+#assert_std3 LeanQbe.T.Wasm.decodeNormalizeAndLowerWasm_ok
+#assert_std3 norm_state_preserves_host_mem
+#assert_std3 norm_preserves_host_mem
+#assert_std3 norm_mutGlobData_preserves_host
+#assert_std3 norm_spill6Rec_preserves_host
 
 end LeanQbeTest.T.WasmNormalizeTest

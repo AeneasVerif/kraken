@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 64))
+(assert (= x (_ bv42 64)))
+(assert (not (= (bvadd x (_ bv1 64)) (_ bv43 64))))
+(check-sat)
+(get-proof)

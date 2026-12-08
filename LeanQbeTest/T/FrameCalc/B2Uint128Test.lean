@@ -7,6 +7,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbeTest.T.FrameCalc.Bedrock2.Uint128
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 /-!
 # framecalc v2: Bedrock2 `uint128_32` (`uint128_add`), memory safety + frame
@@ -129,9 +130,9 @@ theorem uint128_add_double_safe (Γ : Env) (X : XPost) (s x : BitVec 64)
     fsteps
     framecalc
 
-#eval Lean.collectAxioms ``uint128_add_safe
-#eval Lean.collectAxioms ``uint128_add_ok
-#eval Lean.collectAxioms ``uint128_add_self_safe
-#eval Lean.collectAxioms ``uint128_add_double_safe
+#assert_std3 uint128_add_safe
+#assert_std3 uint128_add_ok
+#assert_std3 uint128_add_self_safe
+#assert_std3 uint128_add_double_safe
 
 end FCB2Uint128Test

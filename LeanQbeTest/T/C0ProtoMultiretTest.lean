@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.PrintCpp
 import LeanQbeTest.T.Common.C0TestKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.PrintCpp
@@ -321,8 +322,8 @@ theorem run_tie4_lvals_wp (Γ : Env)
             simp only [ScanHdr.At, BitVec.ofNat_eq_ofNat, BitVec.sub_self]
             framecalc
 
-#print axioms scan_step4_wp
-#print axioms run_tie4_lvals_wp
+#assert_std3 scan_step4_wp
+#assert_std3 run_tie4_lvals_wp
 
 end Shared
 
@@ -563,9 +564,9 @@ theorem ergo_mixed_calls_wp (Γ : Env)
           simp only [ErgoHdr.At, BitVec.ofNat_eq_ofNat]
           framecalc
 
-#print axioms scan3_tup_wp
-#print axioms scan4_tup_wp
-#print axioms ergo_mixed_calls_wp
+#assert_std3 scan3_tup_wp
+#assert_std3 scan4_tup_wp
+#assert_std3 ergo_mixed_calls_wp
 
 end Ergo
 

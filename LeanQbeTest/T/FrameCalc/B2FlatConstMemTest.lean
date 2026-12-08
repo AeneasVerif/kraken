@@ -2,7 +2,9 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbeTest.T.FrameCalc.Bedrock2.FlatConstMem
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -21,14 +23,7 @@ namespace FCB2FlatConstMemTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 
-c0_decl! flatconstmem "
-u64 silly1(u8 *a) {
-  u64 b = (u64)*(u32 *)(a + 16ULL);
-  *(u32 *)(a + 14ULL) = (u32)b;
-  u64 c = (u64)*(u32 *)(a + 16ULL);
-  return c;
-}
-"
+open LeanQbeTest.T.FrameCalc.Bedrock2.FlatConstMem
 
 fc_budget 1300 in
 theorem silly1_safe (Γ : Env) (X : XPost) (a : BitVec 64) (bs : List UInt8)
@@ -40,6 +35,6 @@ theorem silly1_safe (Γ : Env) (X : XPost) (a : BitVec 64) (bs : List UInt8)
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``silly1_safe
+#assert_std3 silly1_safe
 
 end FCB2FlatConstMemTest

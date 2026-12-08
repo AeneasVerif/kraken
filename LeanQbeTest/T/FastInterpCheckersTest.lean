@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.AriscaFi
 meta import LeanQbe.T.Examples.FastInterp.CecFi
@@ -22,6 +23,8 @@ meta import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # FastInterp Checkers Base-0 Wrapper Test Suite (`FastInterpCheckersTest`)
@@ -258,50 +261,51 @@ private def runLratBase0 (cnf prf : List UInt8) (n : Nat) : Option (BitVec 64) :
 
 /-! ## 5. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_sig
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaModule_rc_ok
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaRcEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFiEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.arisca_check_fi_base0_detOutcome
+#assert_std3 LeanQbe.T.Examples.FastInterp.arisca_check_fi_sig
+#assert_std3 LeanQbe.T.Examples.FastInterp.arisca_check_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.arisca_check_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.ariscaFiWrapMod_checkAcyclic
 
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_sig
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_sig
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.fiAlign64Bv_mod8
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.cecFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecPlanFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecUninlFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecFiEnvOf_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_wp_of
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFiEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_base0_detOutcome
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_check_fi_sig
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_check_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_check_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.cecFiWrapMod_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_sig
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.cecFdFiWrapMod_checkAcyclic
 
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytesModule_externs
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytesModule_exits
-#print axioms LeanQbe.T.Examples.FastInterp.lratCheckBytes_mem_module
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytesExactEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_unsat_wp
-#print axioms LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_detOutcome_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_encoded_unsat
+#assert_std3 LeanQbe.T.Examples.FastInterp.lratBytesModule_externs
+#assert_std3 LeanQbe.T.Examples.FastInterp.lratBytesModule_exits
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.FastInterp.ariscaModule_rc_ok,
+  ``LeanQbe.T.Examples.FastInterp.ariscaRcEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.arisca_check_fi_wp,
+  ``LeanQbe.T.Examples.FastInterp.ariscaFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.ariscaFiEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.arisca_check_fi_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.arisca_check_fi_base0_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.fiAlign64Bv_mod8,
+  ``LeanQbe.T.Examples.FastInterp.cec_check_fi_wp,
+  ``LeanQbe.T.Examples.FastInterp.cecFiModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.cecPlanFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.cecUninlFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.cecFiEnvOf_noExit,
+  ``LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_wp_of,
+  ``LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.cec_check_fi_base0_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_wp,
+  ``LeanQbe.T.Examples.FastInterp.cecFdFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.cecFdEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.cecFdFiEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.cec_fd_check_fi_base0_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.lratCheckBytes_mem_module,
+  ``LeanQbe.T.Examples.FastInterp.lratBytesExactEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_unsat_wp,
+  ``LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_detOutcome_unsat,
+  ``LeanQbe.T.Examples.FastInterp.lrat_check_bytes_base0_encoded_unsat]
 end LeanQbeTest.T.FastInterpCheckersTest

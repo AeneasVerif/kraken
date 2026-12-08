@@ -320,7 +320,6 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                                       hSl2 hSorted2 hSig2 hW2 ?_ (mkHm2 trivial)
                                     intro ρ; refine miter_add_B (hEvA ρ) ?_
                                     have hEv2' := hw ▸ hEv2 ρ; have hEv1' := hw ▸ hEv1 ρ
-                                    dsimp only at hEv2' hEv1'
                                     rw [hEv2', hEv1', BitVec.add_assoc]; congr 1
                                     rw [sp0_out_step_odd_gen (-BitVec.ofNat w (2 ^ jV.toNat))
                                       (cSig g ρ bindArr) rfB hodd hnlnh'
@@ -350,7 +349,6 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                               hW1 ?_ (mkHm1 trivial)
                             intro ρ; refine miter_add_B (hEvA ρ) ?_
                             have hEv1' := hw ▸ hEv1 ρ
-                            dsimp only at hEv1'
                             rw [hEv1', sp0_out_step_even_gen (-BitVec.ofNat w (2 ^ jV.toNat))
                               (cSig g ρ bindArr) rfB heven hnlnh', hrfB_eq,
                               hBind.out_sig ρ (hbj_toNat ▸ hbj_out) hrfB_ne])

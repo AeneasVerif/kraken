@@ -5,11 +5,13 @@ import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+import LeanQbeTest.T.RegaTestKit
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # Spill-Hints High-Pressure Multi-Local Regression & Determinism Tests (`Spill.hints`)
@@ -27,12 +29,7 @@ namespace LeanQbeTest.T.SpillHintsSpeedTest
 
 open LeanQbe.T LeanQbe.T.Amd64
 
-meta def adds {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
-    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
-  | 0, body => body []
-  | n + 1, body =>
-    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (n + 1)))) fun (x, ()) =>
-      adds a n fun xs => body (x :: xs)
+open LeanQbeTest.T.RegaTestKit (adds)
 
 meta def mix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
@@ -71,18 +68,18 @@ meta def manyLocals46Fn : Fn :=
       (fun (_, loopL, ()) => .jump loopL (.imm 0, .var base1, .var base2, ()))⟩
 
 meta def lowersX64 (f : Fn) : Bool :=
-  let h := Spill.hints x64Target.toIsa f
-  (Rega.lowerFn x64Target.toIsa h f.ext f).isOk
+  let h := Spill.hints x64Isa f
+  (Rega.lowerFn x64Isa h f.ext f).isOk
 
 meta def hintsStable (f : Fn) : Bool :=
-  let h1 := Spill.hints x64Target.toIsa f
-  let h2 := Spill.hints x64Target.toIsa f
+  let h1 := Spill.hints x64Isa f
+  let h2 := Spill.hints x64Isa f
   h1.nslots == h2.nslots && h1.saved.length == h2.saved.length && 0 < h1.nslots
 
 #guard lowersX64 manyLocals46Fn
 #guard hintsStable manyLocals46Fn
-#guard (compile x64Target.toIsa x64LegalTarget [manyLocals46Fn]
-  [Fn.computeHints x64Target.toIsa x64LegalTarget manyLocals46Fn]).isOk = true
+#guard (compile x64Isa x64LegalTarget [manyLocals46Fn]
+  [Fn.computeHints x64Isa x64LegalTarget manyLocals46Fn]).isOk = true
 
 #guard lowersX64 Examples.Kissat.Plain.plain_prop_lit
 #guard lowersX64 Examples.Kissat.Plain.plain_sweep

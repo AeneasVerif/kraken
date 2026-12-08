@@ -12,12 +12,10 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # FrameCalc WP Proof of `cec_art_read_aux_olits` (`Proofs.ArtBridge.cec_art_read_aux_olits`)
@@ -30,7 +28,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Model
 open LeanQbe.T.Examples.Cec.Spec
@@ -84,7 +81,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
             fsteps
             · tactic =>
                 have hjLt : j.toNat < 2 * wLo.toNat := by bv_omega
-                cec_call hHint
+                apply wp_call_of_spec; apply hHint
                 dsimp only [vals, Arg.val]
                 have hptrEq : sL.hints_ptr = s.hints_ptr := by rw [hsEq]
                 refine ⟨sL, hintsBs,
@@ -115,7 +112,8 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                           framecalc
                       · tactic =>
                           have hrBd : r.toNat / 2 < nv.toNat := by
-                            simp only [Nat.pow_one] at *; bv_omega
+                            simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                              Nat.pow_one] at *; bv_omega
                           have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
                           refine wp_join_state_pure (ts := [i32])
                             (proj := fun dst : BitVec 32 => (dst, ()))

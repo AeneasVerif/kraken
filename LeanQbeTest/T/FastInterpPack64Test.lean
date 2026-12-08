@@ -10,6 +10,7 @@ import LeanQbeTest.T.FastInterp.Pack64.BigNum
 import LeanQbeTest.T.FastInterp.Pack64.Kissat
 import LeanQbeTest.T.FastInterp.Pack64.CfgAndOps
 import LeanQbeTest.T.FastInterp.Pack64.PoolAndJumps
+import LeanQbeTest.T.FastInterp.Pack64.AttestBridge
 import LeanQbeTest.T.FastInterp.Pack64.Axioms
 
 /-!

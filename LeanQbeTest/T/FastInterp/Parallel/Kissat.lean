@@ -86,7 +86,7 @@ private def mkPhpDimacs (pigeons holes : Nat) : String :=
     let p2Par := fusePar p1Par defaultParWorkers defaultParThreshold
     let p2Ser := FastInterp.fuse p1Ser
     let eqProgs := p0Par == p0Ser && p1Par == p1Ser && p2Par == p2Ser &&
-      p0Par.code.size == 112762 && p1Par.code.size == 94985 && p2Par.code.size == 63277
+      p0Par.code.size == 108077 && p1Par.code.size == 91675 && p2Par.code.size == 62351
     have hM' : Mpar = fiPrepass kissatFiPlan kissatFiMod :=
       fiPrepassPar_eq kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
     have hCSeq : FastInterp.compile Mpar = .ok p0Par :=

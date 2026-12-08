@@ -167,6 +167,138 @@ private theorem simpProvBoolOr_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : N
     dsimp only at hp; split at hp <;> cases hp
     next hbeq => rw [Bool.or_comm]; exact dir hb ha hfa hbeq
 
+private theorem asSelectConst_good {ρ : FEnv} {b n : Nat} {idm : BitsIdiom Val n} {v : BitVec n}
+    (h : BitsIdiomGood ρ b idm v) {cond : Arg Val .bool} {condk : FKey .bool}
+    {k1 k2 : BitVec n} (hm : asSelectConst? idm = some (cond, condk, k1, k2)) :
+    v = (if cond.val then k1 else k2) ∧ ArgKeyGood ρ b cond condk := by
+  cases idm with
+  | selectConst c ck t f => cases hm; exact h
+  | ofBoolVal _ c ck =>
+    cases hm; rcases h with ⟨_, hv, hck⟩
+    exact ⟨hv.trans (by cases cond.val <;> rfl), hck⟩
+  | _ => cases hm
+
+private theorem simpProvSelectCmpOne_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b n : Nat}
+    (hG : FGood ρ b G) (o : CmpOp) {a₁ : Arg (FVal Val) (.bits n)} {a₂ : Arg Val (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (k3 : BitVec n) {fv : FVal Val .bool}
+    (hp : simpProvSelectCmpOne? o a₁ k3 = some fv) :
+    FValGood ρ b fv (o.evalBits a₂.val k3) := by
+  dsimp only [simpProvSelectCmpOne?] at hp
+  cases hm : asSelectConst? a₁.fidiom with
+  | none => rw [hm] at hp; cases hp
+  | some p =>
+    rcases p with ⟨cond, condk, k1, k2⟩
+    rw [hm] at hp; dsimp only at hp
+    obtain ⟨hva, hck⟩ := asSelectConst_good (ha.fidiom_good hG) hm
+    have heval : o.evalBits a₂.val k3 =
+        if cond.val then o.evalBits k1 k3 else o.evalBits k2 k3 := by
+      rw [hva]; cases cond.val <;> rfl
+    rw [heval]
+    cases hbt : o.evalBits k1 k3 <;> cases hbf : o.evalBits k2 k3 <;>
+      simp only [hbt, hbf, beq_self_eq_true, ↓reduceIte, Bool.false_eq_true] at hp ⊢
+    · cases hp
+      have hc : (if cond.val then false else false) = false := by cases cond.val <;> rfl
+      rw [hc]; exact ⟨rfl, rfl, trivial, ExtDefGood.none, trivial, IdiomDefGood.none⟩
+    · cases hp
+    · cases hp
+      have hc : (if cond.val then true else false) = cond.val := by cases cond.val <;> rfl
+      rw [hc]; exact ⟨rfl, hck.1, hck.2, ExtDefGood.none, trivial, IdiomDefGood.none⟩
+    · cases hp
+      have hc : (if cond.val then true else true) = true := by cases cond.val <;> rfl
+      rw [hc]; exact ⟨rfl, rfl, trivial, ExtDefGood.none, trivial, IdiomDefGood.none⟩
+
+private theorem simpProvSelectCmp_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
+    (hG : FGood ρ b G) (o : CmpOp) (n : Nat)
+    {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂)
+    {fv : FVal Val .bool} (hp : simpProvSelectCmp? o n a₁ b₁ = some fv) :
+    FValGood ρ b fv (o.evalBits a₂.val b₂.val) := by
+  dsimp only [simpProvSelectCmp?] at hp
+  cases hbi : b₁.fout.imm? with
+  | some k3 =>
+    rw [hbi] at hp; rw [hb.fout_imm?_val hG hbi]
+    exact simpProvSelectCmpOne_sound hG o ha k3 hp
+  | none =>
+    rw [hbi] at hp
+    cases hai : a₁.fout.imm? with
+    | some k3 =>
+      rw [hai] at hp; rw [ha.fout_imm?_val hG hai, ← CmpOp.swap_evalBits]
+      exact simpProvSelectCmpOne_sound hG o.swap hb k3 hp
+    | none => rw [hai] at hp; cases hp
+
+private theorem selectConstNegOne_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b n : Nat}
+    (hG : FGood ρ b G) (o : CmpOp) {a₁ : Arg (FVal Val) (.bits n)} {a₂ : Arg Val (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (k3 : BitVec n)
+    {cond : Arg Val .bool} {condk : FKey .bool}
+    (hp : selectConstNegOne? o a₁ k3 = some (cond, condk)) :
+    o.evalBits a₂.val k3 = !cond.val ∧ ArgKeyGood ρ b cond condk := by
+  dsimp only [selectConstNegOne?] at hp
+  cases hm : asSelectConst? a₁.fidiom with
+  | none => rw [hm] at hp; cases hp
+  | some p =>
+    rcases p with ⟨c, ck, k1, k2⟩
+    rw [hm] at hp; dsimp only at hp
+    obtain ⟨hva, hck⟩ := asSelectConst_good (ha.fidiom_good hG) hm
+    split at hp
+    · next hft =>
+      cases hp
+      obtain ⟨ht, hf⟩ := Bool.and_eq_true_iff.mp hft
+      have ht' : o.evalBits k1 k3 = false := by simpa using ht
+      refine ⟨?_, hck⟩
+      rw [hva]; cases cond.val <;> simp [ht', hf]
+    · cases hp
+
+private theorem selectConstNeg_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
+    (hG : FGood ρ b G) (o : CmpOp) (n : Nat)
+    {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂)
+    {cond : Arg Val .bool} {condk : FKey .bool}
+    (hp : selectConstNeg? o n a₁ b₁ = some (cond, condk)) :
+    o.evalBits a₂.val b₂.val = !cond.val ∧ ArgKeyGood ρ b cond condk := by
+  dsimp only [selectConstNeg?] at hp
+  cases hbi : b₁.fout.imm? with
+  | some k3 =>
+    rw [hbi] at hp; rw [hb.fout_imm?_val hG hbi]
+    exact selectConstNegOne_sound hG o ha k3 hp
+  | none =>
+    rw [hbi] at hp
+    cases hai : a₁.fout.imm? with
+    | some k3 =>
+      rw [hai] at hp; rw [ha.fout_imm?_val hG hai, ← CmpOp.swap_evalBits]
+      exact selectConstNegOne_sound hG o.swap hb k3 hp
+    | none => rw [hai] at hp; cases hp
+
+private theorem selectBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b n : Nat}
+    (hG : FGood ρ b G) {c₁ : Arg (FVal Val) .bool} {c₂ : Arg Val .bool}
+    {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
+    (hc : ArgRel G .bool c₁ c₂) (ha : ArgRel G (.bits n) a₁ a₂)
+    (hb : ArgRel G (.bits n) b₁ b₂) :
+    BitsIdiomGood ρ b (selectBitsIdiom n c₁ a₁ b₁) (if c₂.val then a₂.val else b₂.val) := by
+  dsimp only [selectBitsIdiom]
+  have hsc : BitsIdiomGood ρ b
+      (match a₁.fout.imm?, b₁.fout.imm? with
+        | some k1, some k2 => .selectConst c₁.fout c₁.fkey k1 k2
+        | _, _ => .none) (if c₂.val then a₂.val else b₂.val) := by
+    cases hai : a₁.fout.imm? with
+    | none => trivial
+    | some k1 =>
+      cases hbi : b₁.fout.imm? with
+      | none => trivial
+      | some k2 =>
+        exact ⟨by rw [hc.fout_val hG, ha.fout_imm?_val hG hai, hb.fout_imm?_val hG hbi],
+          hc.argKeyGood hG⟩
+  by_cases hpos : 0 < n
+  · simp only [hpos, ↓reduceDIte]
+    split
+    · next h10 =>
+      obtain ⟨ha1, hb0⟩ := Bool.and_eq_true_iff.mp h10
+      refine ⟨hpos, ?_, hc.argKeyGood hG⟩
+      rw [hc.fout_val hG, ha.fout_imm?_val hG (eq_of_beq ha1),
+        hb.fout_imm?_val hG (eq_of_beq hb0)]
+      cases c₂.val <;> rfl
+    · exact hsc
+  · simp only [hpos, ↓reduceDIte]; exact hsc
+
 theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → Val t} {b : Nat}
     (hG : FGood ρ b G) {sig ts : List Ty} {code : OpCode sig ts}
     {args₁ : Tup (Arg (FVal Val)) sig} {args₂ : Tup (Arg Val) sig}
@@ -239,12 +371,18 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.simpProv?] at hprov
-      simp only [Option.map_eq_some_iff] at hprov
-      rcases hprov with ⟨fv, hfv, rfl⟩
       simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
         vals, cast_eq] at hw
-      exact ⟨(o.evalBits a₂.val b₂.val, ()), hw,
-        hG.cons (simpProvCarryCmp_sound hG o n ha hb hfv)⟩
+      cases hc : simpProvCarryCmp? o n a₁ b₁ with
+      | some fv =>
+        rw [hc] at hprov; cases hprov
+        exact ⟨(o.evalBits a₂.val b₂.val, ()), hw,
+          hG.cons (simpProvCarryCmp_sound hG o n ha hb hc)⟩
+      | none =>
+        rw [hc] at hprov; simp only [Option.map_eq_some_iff] at hprov
+        rcases hprov with ⟨fv, hfv, rfl⟩
+        exact ⟨(o.evalBits a₂.val b₂.val, ()), hw,
+          hG.cons (simpProvSelectCmp_sound hG o n ha hb hfv)⟩
     | _ => cases hprov
   | or t =>
     cases t with
@@ -879,21 +1017,28 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
     cases t with
     | bits n =>
-      obtain ⟨hev, _, _, _⟩ := narrowCmp_sound hG o ha hb
       dsimp only [Op.foldRewrite, Op.foldWrap]
       simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
         liftCmp, vals, cast_eq] at hw
-      refine hidm1 (t := .bool) _ (o.evalBits a₂.val b₂.val)
-        (cmpBitsBoolIdiom o n a₁ b₁) ?_ hw
-        (cmpBitsBoolIdiom_good hG o n ha hb)
-      cases himm : (narrowCmp o n a₁ b₁).rhs.imm? with
-      | some c =>
-        simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-          liftCmp, vals, Arg.val_imm, cast_eq, normBitsCmpImm_eval]
-        rw [← imm?_eq_some_val himm, hev]
+      cases hneg : selectConstNeg? o n a₁ b₁ with
+      | some p =>
+        rcases p with ⟨cond, condk⟩
+        obtain ⟨heval, hck⟩ := selectConstNeg_sound hG o n ha hb hneg
+        dsimp only [Op.wp, op1, OpCode.wp_not, lift1, vals]
+        exact ⟨heval ▸ hw, hG.cons_inv .not_ trivial rfl hck.1 hck.2⟩
       | none =>
-        simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-          liftCmp, vals, cast_eq, hev]
+        obtain ⟨hev, _, _, _⟩ := narrowCmp_sound hG o ha hb
+        refine hidm1 (t := .bool) _ (o.evalBits a₂.val b₂.val)
+          (cmpBitsBoolIdiom o n a₁ b₁) ?_ hw
+          (cmpBitsBoolIdiom_good hG o n ha hb)
+        cases himm : (narrowCmp o n a₁ b₁).rhs.imm? with
+        | some c =>
+          simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+            liftCmp, vals, Arg.val_imm, cast_eq, normBitsCmpImm_eval]
+          rw [← imm?_eq_some_val himm, hev]
+        | none =>
+          simp only [Op.wp, op2, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+            liftCmp, vals, cast_eq, hev]
     | float _ => simp [OpCode.wp_cmp, Ty.hasFloat] at hw
     | bool | pair _ _ =>
       dsimp only [Op.foldWrap]; refine hdef _ ?_
@@ -931,29 +1076,17 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
       rcases args₁ with ⟨c₁, a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨hc, _ | ⟨ha, _ | ⟨hb, _⟩⟩⟩
       dsimp only [Op.foldRewrite, Op.foldWrap]
-      by_cases hpos : 0 < n
-      · simp only [hpos, decide_true, Bool.true_and, ↓reduceDIte]
-        split
-        · next h10 =>
-          obtain ⟨ha1, hb0⟩ := Bool.and_eq_true_iff.mp h10
-          have hsval : (if c₂.val then a₂.val else b₂.val) = BitVec.ofNat n c₂.val.toNat := by
-            rw [ha.fout_imm?_val hG (eq_of_beq ha1),
-                hb.fout_imm?_val hG (eq_of_beq hb0)]
-            cases c₂.val <;> rfl
-          simp only [OpCode.wp_select, vals, hsval] at hw
-          exact hidm1 (t := .bits n) _ (BitVec.ofNat n c₂.val.toNat)
-            (BitsIdiom.ofBoolVal hpos c₁.fout c₁.fkey)
-            (by simp [Op.wp, op1, OpCode.wp_ofBool, vals, hc.fout_val hG]) hw
-            ⟨hpos, by rw [hc.fout_val hG], hc.argKeyGood hG⟩
-        · refine hdef _ ?_
-          dsimp only [Op.wp, op3, vals]
-          simpa only [OpCode.wp_select, vals, hc.fout_val hG, ha.fout_val hG,
-            hb.fout_val hG] using hw
-      · simp only [hpos, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
-        refine hdef _ ?_
-        dsimp only [Op.wp, op3, vals]
-        simpa only [OpCode.wp_select, vals, hc.fout_val hG, ha.fout_val hG,
-          hb.fout_val hG] using hw
+      refine hidm1 (t := .bits n) _ (if c₂.val then a₂.val else b₂.val)
+        (selectBitsIdiom n c₁ a₁ b₁) ?_ (by simpa [OpCode.wp_select, vals] using hw)
+        (selectBitsIdiom_good hG hc ha hb)
+      split
+      · next h10 =>
+        have h10' : (0 < n ∧ a₁.fout.imm? = some 1#n) ∧ b₁.fout.imm? = some 0#n := by
+          simpa [Bool.and_eq_true] using h10
+        simp only [Op.wp, op1, OpCode.wp_ofBool, vals, hc.fout_val hG,
+          ha.fout_imm?_val hG h10'.1.2, hb.fout_imm?_val hG h10'.2]
+        cases c₂.val <;> rfl
+      · simp [Op.wp, op3, OpCode.wp_select, vals, hc.fout_val hG, ha.fout_val hG, hb.fout_val hG]
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ hargs).fout_wp hG hw))
   | ofBool n =>
     rcases args₁ with ⟨c₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, ⟨⟩⟩; rcases hargs with _ | ⟨hc, _⟩

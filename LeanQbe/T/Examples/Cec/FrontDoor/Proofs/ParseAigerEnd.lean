@@ -14,7 +14,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -86,7 +84,7 @@ private theorem fd_parse_outs_core (Γ : Env)
   have hTakeBuf : bufBytes.take bufLen.toNat = bufBytes := by rw [hBufLen, List.take_length]
   have hMaxM : hdr.M ≤ aigerMaxM := hHdrProps.1
   unfold aigerMaxM at hMaxM
-  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by c0_bv_omega [hVM, hMaxM]
+  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by bv_omega
   sym =>
     tactic =>
       refine wp_join_group (ts := [i64])
@@ -195,7 +193,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                                         omega
                                       have hJCur : j.toNat < curOut.length := by omega
                                       have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                        have := vO.isLt; c0_bv_omega [hJLt, hVO]
+                                        have := vO.isLt; bv_omega
                                       have hRem :
                                           hdr.O - j.toNat = (hdr.O - (j.toNat + 1)) + 1 := by
                                         omega
@@ -219,7 +217,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                                       refine ⟨(outNew, accOut.push (UInt32.ofBitVec lit1)),
                                         ⟨by rw [hJAdd]; omega,
                                           by rw [hOutEq]; simp [hLen],
-                                          by simp [hAcc],
+                                          by simp [hAcc]; omega,
                                           fun k hk => by
                                             rw [hJAdd] at hk
                                             rw [hOutEq]
@@ -405,7 +403,7 @@ private theorem parseAigAndsAux_step {bs : List UInt8} {I L total j pos pos1 pos
   simp only [hj, ↓reduceIte, hv0, hb0, Bool.false_eq_true, hv1, hb1]
 
 private theorem ands_iter_bv {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
-    (hMaxM : M ≤ 0x03FFFFFE) (hVI : vI.toNat = I) (hVL : vL.toNat = L) (hj : j.toNat = jNat)
+    (_hMaxM : M ≤ 0x03FFFFFE) (hVI : vI.toNat = I) (hVL : vL.toNat = L) (hj : j.toNat = jNat)
     (hIL : I + L + 1 + jNat ≤ M) (hd0Ne : d0 ≠ 0#32)
     (hd0LeNat : d0.toNat ≤ 2 * (I + L + 1 + jNat))
     (hd1LeNat : d1.toNat ≤ 2 * (I + L + 1 + jNat) - d0.toNat) :
@@ -418,10 +416,10 @@ private theorem ands_iter_bv {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
   have hd0U32Ne : UInt32.ofBitVec d0 ≠ 0 := fun h0 => hd0Ne (congrArg UInt32.toBitVec h0)
   have hr0Eq : (2 : BitVec 32) * (vI + vL + 1 + j) - d0 = BitVec.ofNat 32 r0Nat := by
     apply BitVec.eq_of_toNat_eq
-    dsimp only [r0Nat]; c0_bv_omega [hVI, hVL, hj, hMaxM, hIL, hd0LeNat]
+    dsimp only [r0Nat]; bv_omega
   have hr1Eq : (2 : BitVec 32) * (vI + vL + 1 + j) - d0 - d1 = BitVec.ofNat 32 r1Nat := by
     apply BitVec.eq_of_toNat_eq
-    dsimp only [r1Nat]; c0_bv_omega [hVI, hVL, hj, hMaxM, hIL, hd0LeNat, hd1LeNat]
+    dsimp only [r1Nat]; bv_omega
   exact ⟨hd0U32Ne, by omega, by omega, hr0Eq, hr1Eq⟩
 
 private theorem emit_next_eq {curCec2 : List UInt8} {accAnds : Array (UInt32 × UInt32)}
@@ -480,13 +478,13 @@ private theorem ands_d1_le {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
 private theorem ands_dst_eq {workPtr relOff : BitVec 64} {j : BitVec 32}
     {baseOff total cecLen : Nat}
     (hRel : relOff = BitVec.ofNat 64 (baseOff - 20))
-    (h20 : 20 ≤ baseOff) (hFit : baseOff + 8 * total ≤ cecLen) (h64 : cecLen < 2 ^ 64)
-    (hj : j.toNat < total) :
+    (h20 : 20 ≤ baseOff) (_hFit : baseOff + 8 * total ≤ cecLen) (_h64 : cecLen < 2 ^ 64)
+    (_hj : j.toNat < total) :
     workPtr + 20#64 + relOff + 8#64 * BitVec.setWidth 64 j =
       workPtr + BitVec.ofNat 64 (baseOff + 8 * j.toNat) := by
   rw [hRel]
   have := j.isLt
-  c0_bv_omega [h20, hFit, h64, hj]
+  bv_omega
 
 private theorem fd_emit_ands_gold (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
@@ -658,7 +656,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                             have : j.toNat < s.A0.toNat := BitVec.lt_def.mp hJLtLt
                                             omega
                                           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                            have := s.A0.isLt; c0_bv_omega [hJLt, hVA]
+                                            have := s.A0.isLt; bv_omega
                                           have hd0LeNat := ands_d0_le hMaxM hVI hVL rfl (by omega)
                                             hd0Le
                                           have hd1LeNat := ands_d1_le hMaxM hVI hVL rfl (by omega)
@@ -780,7 +778,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                      by rw [hL', hCecLen'],
                                                      by rw [hPre', hPrefPre],
                                                      by rw [hPost', hPrefPost],
-                                                     by simp [hAcc],
+                                                     by simp [hAcc]; omega,
                                                      by rw [hJAdd]; exact hEmitNext,
                                                      by rw [hJAdd]; exact hPNext,
                                                      ?_⟩,
@@ -948,7 +946,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                     fsteps_nogrp
                                     ftactic =>
                                       refine ⟨?_, hm6⟩
-                                      have := s.A0.isLt; dsimp only [relOff]; c0_bv_omega)
+                                      have := s.A0.isLt; dsimp only [relOff]; bv_omega)
                               rintro _ ⟨relInit, ⟨⟩⟩ m7 ⟨hdbI, hm7⟩; subst relInit
                               rw [← fdCtxMem_eq_At, hRinit] at hm7
                               sym =>
@@ -1002,7 +1000,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                             have : j.toNat < s.A1.toNat := BitVec.lt_def.mp hJLtLt
                                             omega
                                           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                            have := s.A1.isLt; c0_bv_omega [hJLt, hVA]
+                                            have := s.A1.isLt; bv_omega
                                           have hd0LeNat := ands_d0_le hMaxM hVI hVL rfl (by omega)
                                             hd0Le
                                           have hd1LeNat := ands_d1_le hMaxM hVI hVL rfl (by omega)
@@ -1124,7 +1122,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                      by rw [hL', hCecLen'],
                                                      by rw [hPre', hPrefPre],
                                                      by rw [hPost', hPrefPost],
-                                                     by simp [hAcc],
+                                                     by simp [hAcc]; omega,
                                                      by rw [hJAdd]; exact hEmitNext,
                                                      by rw [hJAdd]; exact hPNext,
                                                      ?_⟩,

@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 @[expose] def factorCountDegArrs : List ArrayFieldTag :=
   [.watch_vec]
 
-/-- Exact `2`-array footprint of `kissat_has_factor_candidates`. -/
+/-- Exact `2`-array footprint of factor candidate checks (`[.values, .flags]`). -/
 @[expose] def factorHasCandsArrs : List ArrayFieldTag :=
   [.values, .flags]
 

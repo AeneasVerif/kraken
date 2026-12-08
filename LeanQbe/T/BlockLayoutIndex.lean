@@ -204,24 +204,26 @@ theorem parseBlocksAux_origDirs_pos {D C : Type} {ops : LayoutOps D C} (defined 
             · simp only [hnf, Bool.false_eq_true, ↓reduceIte] at hb
               exact ih rest hrest curLbls (d :: curBody) acc hacc b hb
 
-theorem collectTerms_length {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
-    ∀ (order : List Nat), (collectTerms ops bs order).1.length = order.length
+theorem collectTerms_length {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (flipMask : BlockMask) :
+    ∀ (order : List Nat), (collectTerms ops bs flipMask order).1.length = order.length
   | [] => rfl
   | [_] => rfl
   | _ :: nxt :: rest => by
     simp only [collectTerms, List.length_cons]
-    exact congrArg Nat.succ (collectTerms_length ops bs (nxt :: rest))
+    exact congrArg Nat.succ (collectTerms_length ops bs flipMask (nxt :: rest))
 
-theorem collectTerms_getElem {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
+theorem collectTerms_getElem {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (flipMask : BlockMask) :
     ∀ (order : List Nat) (pos : Nat) (hpos : pos < order.length),
       let nextLbls : List Sym :=
         match order[pos + 1]? with
         | some nxt => if h : nxt < bs.size then bs[nxt].allLbls else []
         | none => []
-      let er := emitTermWithRefs ops bs order[pos] nextLbls
-      (collectTerms ops bs order).1[pos]'(by rw [collectTerms_length]; exact hpos) =
+      let er := emitTermWithRefs ops bs order[pos] nextLbls flipMask
+      (collectTerms ops bs flipMask order).1[pos]'(by rw [collectTerms_length]; exact hpos) =
         (order[pos], er.1) ∧
-      ∀ r ∈ er.2, r ∈ (collectTerms ops bs order).2
+      ∀ r ∈ er.2, r ∈ (collectTerms ops bs flipMask order).2
   | [], _, hpos => by simp at hpos
   | [bid], 0, _ => by
     simp only [collectTerms, List.getElem_cons_zero, List.getElem?_cons_succ, List.getElem?_nil]
@@ -233,7 +235,7 @@ theorem collectTerms_getElem {D C : Type} (ops : LayoutOps D C) (bs : Array (Raw
     exact ⟨trivial, fun r hr => List.mem_append_left _ hr⟩
   | bid :: nxt :: rest, pos + 1, hpos => by
     simp only [collectTerms, List.getElem_cons_succ, List.getElem?_cons_succ]
-    have ⟨h1, h2⟩ := collectTerms_getElem ops bs (nxt :: rest) pos (by simpa using hpos)
+    have ⟨h1, h2⟩ := collectTerms_getElem ops bs flipMask (nxt :: rest) pos (by simpa using hpos)
     exact ⟨h1, fun r hr => List.mem_append_right _ (h2 r hr)⟩
 
 theorem checkPermAux_at {D C : Type} {ops : LayoutOps D C} {bs : Array (RawBlock D C)} :
@@ -379,6 +381,7 @@ structure ActiveCtx {D C : Type} (ops : LayoutOps D C) where
   defined : List Sym
   bs : Array (RawBlock D C)
   order : List Nat
+  flipMask : BlockMask
   hdef_eq : defined = collectLabels ops orig
   hrec : bs.toList.flatMap (RawBlock.origDirs ops) = orig
   hposBs : ∀ i (hi : i < bs.size), 0 < (bs[i].origDirs ops).length
@@ -401,7 +404,10 @@ variable {D C : Type} {ops : LayoutOps D C} (ctx : ActiveCtx ops)
 include ctx
 
 private def ct : List (Nat × List D) × List Sym :=
-  collectTerms ops ctx.bs ctx.order
+  collectTerms ops ctx.bs ctx.flipMask ctx.order
+
+private def flipOf (bid : Nat) : Bool :=
+  ctx.flipMask != 0 && inBitMask ctx.flipMask bid
 
 private def emitFn : Nat × List D → List D :=
   fun (bid, td) => emitOneBlock ops ctx.bs ctx.ct.2 bid td
@@ -451,6 +457,7 @@ private def mapIdx (i : Nat) : Nat :=
             let nextLbls := ctx.nextLblsOf p.1
             if nextLbls.contains fall then ctx.termStartNew p.1 + 1
             else if nextLbls.contains tgt then ctx.entryNew (findBidOfLabel ctx.bs fall)
+            else if ctx.flipOf p.1 then ctx.entryNew (findBidOfLabel ctx.bs fall)
             else ctx.termStartNew p.1 + 1
         | .fallthrough _ => ctx.termStartNew p.1
     else ctx.newCode.length
@@ -459,7 +466,7 @@ private theorem newBlock_eq (bid : Nat) (hbid : bid < ctx.bs.size) :
     let pos := posInOrder ctx.order bid
     ∃ hpos : pos < ctx.order.length,
       ctx.order[pos] = bid ∧
-      let er := emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)
+      let er := emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask
       let b := ctx.bs[bid]
       let synDirs :=
         match b.synLbl? with
@@ -475,7 +482,8 @@ private theorem newBlock_eq (bid : Nat) (hbid : bid < ctx.bs.size) :
       ctx.entryNew bid + (b.lbls.map ops.mkLabel ++ synDirs ++ b.body ++ er.1).length =
         prefixLen ctx.emitFn ctx.ct.1 (pos + 1) := by
   have ⟨hpos, hord⟩ := posInOrder_spec (ctx.hall_ord bid hbid)
-  have ⟨hct_get, hrefs⟩ := collectTerms_getElem ops ctx.bs ctx.order (posInOrder ctx.order bid) hpos
+  have ⟨hct_get, hrefs⟩ :=
+    collectTerms_getElem ops ctx.bs ctx.flipMask ctx.order (posInOrder ctx.order bid) hpos
   have hpos_ct : posInOrder ctx.order bid < ctx.ct.1.length := by
     rw [ct, collectTerms_length]; exact hpos
   have heq_em : ctx.emitFn (ctx.ct.1[posInOrder ctx.order bid]'hpos_ct) =
@@ -483,9 +491,9 @@ private theorem newBlock_eq (bid : Nat) (hbid : bid < ctx.bs.size) :
         (match ctx.bs[bid].synLbl? with
          | some s => if ctx.ct.2.contains s then [ops.mkLabel s] else []
          | none => []) ++ ctx.bs[bid].body ++
-        (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)).1 := by
+        (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask).1 := by
     have hct_eq : ctx.ct.1[posInOrder ctx.order bid]'hpos_ct =
-        (bid, (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)).1) := by
+        (bid, (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask).1) := by
       simpa only [ct, hord, nextLblsOf] using hct_get
     rw [hct_eq]
     unfold emitFn emitOneBlock
@@ -540,9 +548,10 @@ private theorem get_newCode_body (bid : Nat) (hbid : bid < ctx.bs.size)
   simp only [List.length_append, List.length_map, hsynL, hsub, List.getElem?_eq_getElem hoff]
 
 private theorem get_newCode_term (bid : Nat) (hbid : bid < ctx.bs.size)
-    (off : Nat) (hoff : off < (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)).1.length) :
+    (off : Nat)
+    (hoff : off < (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask).1.length) :
     ctx.newCode[ctx.termStartNew bid + off]? =
-      (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)).1[off]? := by
+      (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask).1[off]? := by
   obtain ⟨_, _, hsynL, _, _, hgetN, _⟩ := ctx.newBlock_eq bid hbid
   have hbn : ctx.bodyStartNew bid = ctx.entryNew bid + ctx.bs[bid].lbls.length + ctx.synLen bid :=
     by
@@ -559,7 +568,8 @@ private theorem get_newCode_term (bid : Nat) (hbid : bid < ctx.bs.size)
   simp only [List.length_append, List.length_map, hsynL, hsub]
 
 private theorem end_newCode_block (bid : Nat) (hbid : bid < ctx.bs.size) :
-    ctx.termStartNew bid + (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid)).1.length =
+    ctx.termStartNew bid +
+        (emitTermWithRefs ops ctx.bs bid (ctx.nextLblsOf bid) ctx.flipMask).1.length =
       prefixLen ctx.emitFn ctx.ct.1 (posInOrder ctx.order bid + 1) := by
   obtain ⟨_, _, hsynL, _, _, _, hend⟩ := ctx.newBlock_eq bid hbid
   have hbn : ctx.bodyStartNew bid = ctx.entryNew bid + ctx.bs[bid].lbls.length + ctx.synLen bid :=
@@ -683,6 +693,7 @@ private theorem mapIdx_condJmp1 {i bid off : Nat} {cc : C} {tgt fall : Sym}
     ctx.mapIdx i =
       if (ctx.nextLblsOf bid).contains fall then ctx.termStartNew bid + 1
       else if (ctx.nextLblsOf bid).contains tgt then ctx.entryNew (findBidOfLabel ctx.bs fall)
+      else if ctx.flipOf bid then ctx.entryNew (findBidOfLabel ctx.bs fall)
       else ctx.termStartNew bid + 1 := by
   have hnge : ¬(i ≥ ctx.orig.length) := by omega
   have hnotL : ¬(off < ctx.bs[bid].lbls.length) := by omega
@@ -823,10 +834,16 @@ private theorem mapIdx_le (i : Nat) (_hi : i ≤ ctx.orig.length) :
                 exact prefixLen_le ctx.emitFn ctx.ct.1 _
               · have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
                 simp only [hctf, Bool.false_eq_true, ↓reduceIte]
-                simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm,
-                  hcff, hctf, Bool.false_eq_true, ↓reduceIte, List.length_cons,
+                by_cases hflp : ctx.flipOf p.1 = true
+                · simp only [hflp, ↓reduceIte]
+                  exact prefixLen_le ctx.emitFn ctx.ct.1 _
+                · have hflpf : ctx.flipOf p.1 = false := Bool.eq_false_iff.mpr hflp
+                  simp only [hflpf, Bool.false_eq_true, ↓reduceIte]
+                  simp only [flipOf] at hflpf
+                  simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm,
+                    hcff, hctf, hflpf, Bool.false_eq_true, ↓reduceIte, List.length_cons,
                     List.length_nil] at hend
-                omega
+                  omega
 
 private theorem orig_lt_of_off {bid off : Nat} (hbid : bid < ctx.bs.size)
     (hoff : off < (ctx.bs[bid].origDirs ops).length) :
@@ -986,9 +1003,10 @@ private theorem p1_label (i : Nat) (l : Sym) (hi : ctx.orig[i]? = some (ops.mkLa
         simp only [hnot_lt, ↓reduceIte] at hcp_pos
         have hct_end : prefixLen ctx.emitFn ctx.ct.1 (posInOrder ctx.order p.1 + 1) =
           ctx.newCode.length := by
-          rw [hcp_pos, ← collectTerms_length ops ctx.bs ctx.order]
+          rw [hcp_pos, ← collectTerms_length ops ctx.bs ctx.flipMask ctx.order]
           exact prefixLen_length ctx.emitFn ctx.ct.1
-        have hterm_nil : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 = [] := by
+        have hterm_nil :
+            (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 = [] := by
           simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm_fall, hnot_lt, ↓reduceDIte]
         have htn : ctx.termStartNew p.1 = ctx.bodyStartNew p.1 := by simp [termStartNew, hbid', hB0]
         rw [hterm_nil, hct_end, htn, List.length_nil, Nat.add_zero] at hend
@@ -1121,7 +1139,8 @@ private theorem p2_body (i : Nat) (d : D) (hi : ctx.orig[i]? = some d)
           by_cases hcont : (ctx.nextLblsOf p.1).contains fl = true
           · have ⟨_, hent_eq⟩ := ctx.next_eq_entry p.1 hbid' (p.1 + 1) hnextBid fl
               (ctx.hhas_idLbl (p.1 + 1) hnextBid) hcont
-            have hterm_nil : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 = [] := by
+            have hterm_nil :
+                (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 = [] := by
               simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte, fl,
                 hcont, ↓reduceIte]
             rw [hterm_nil, List.length_nil, Nat.add_zero] at hend
@@ -1134,8 +1153,9 @@ private theorem p2_body (i : Nat) (d : D) (hi : ctx.orig[i]? = some d)
             exact ⟨hget_new, Or.inr (Or.inl hsame), fun _ => hsame⟩
           · have hcf : (ctx.nextLblsOf p.1).contains ctx.bs[p.1 + 1].idLbl = false :=
               Bool.eq_false_iff.mpr hcont
-            have hterm_jmp : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-              [ops.mkJmp fl] := by
+            have hterm_jmp :
+                (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+                [ops.mkJmp fl] := by
               simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
                 hcf, Bool.false_eq_true, ↓reduceIte, fl]
             have href_fl : fl ∈ ctx.ct.2 := by
@@ -1175,9 +1195,10 @@ private theorem p2_body (i : Nat) (d : D) (hi : ctx.orig[i]? = some d)
           simp only [hord, htm, hnextBid, ↓reduceIte] at hcp_pos
           have hct_end : prefixLen ctx.emitFn ctx.ct.1 (posInOrder ctx.order p.1 + 1) =
             ctx.newCode.length := by
-            rw [hcp_pos, ← collectTerms_length ops ctx.bs ctx.order]
+            rw [hcp_pos, ← collectTerms_length ops ctx.bs ctx.flipMask ctx.order]
             exact prefixLen_length ctx.emitFn ctx.ct.1
-          have hterm_nil : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 = [] := by
+          have hterm_nil :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 = [] := by
             simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte]
           rw [hterm_nil, hct_end, List.length_nil, Nat.add_zero] at hend
           have hsame : SameAddrByLabels ops ctx.newCode (ctx.mapIdx i + 1) (ctx.mapIdx (i + 1)) :=
@@ -1268,7 +1289,8 @@ private theorem p3_jmp (i : Nat) (l : Sym) (hi : ctx.orig[i]? = some (ops.mkJmp 
     by_cases hcont : (ctx.nextLblsOf p.1).contains tgt = true
     · left
       have ⟨_, hent_eq⟩ := ctx.next_eq_entry p.1 hbid' tgtBid htgtBid tgt hl_all hcont
-      have hterm_nil : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 = [] := by
+      have hterm_nil :
+          (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 = [] := by
         simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcont, ↓reduceIte]
       rw [hterm_nil, List.length_nil, Nat.add_zero] at hend
       have hts_eq : ctx.termStartNew p.1 = ctx.entryNew tgtBid := hend.trans hent_eq
@@ -1278,8 +1300,9 @@ private theorem p3_jmp (i : Nat) (l : Sym) (hi : ctx.orig[i]? = some (ops.mkJmp 
           (Nat.le_of_lt hjl_hi))⟩
     · right
       have hcf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hcont
-      have hterm_jmp : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 = [ops.mkJmp tgt] :=
-        by
+      have hterm_jmp :
+          (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+          [ops.mkJmp tgt] := by
         simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcf, Bool.false_eq_true, ↓reduceIte]
       have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_jmp]; simp)
       rw [Nat.add_zero, hterm_jmp] at hgt
@@ -1310,8 +1333,9 @@ private theorem p3_jmp (i : Nat) (l : Sym) (hi : ctx.orig[i]? = some (ops.mkJmp 
       have hmap_i : ctx.mapIdx i = ctx.termStartNew p.1 + 1 := by
         rw [hmap_cj]; simp only [hcf, ↓reduceIte]
       have ⟨_, hent_eq⟩ := ctx.next_eq_entry p.1 hbid' tgtBid htgtBid fall hl_all hcf
-      have hterm_c : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-        [ops.mkCond cc tgt] := by
+      have hterm_c :
+          (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+          [ops.mkCond cc tgt] := by
         simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcf, ↓reduceIte]
       rw [hterm_c, List.length_singleton] at hend
       have hts1_eq : ctx.termStartNew p.1 + 1 = ctx.entryNew tgtBid := hend.trans hent_eq
@@ -1331,17 +1355,32 @@ private theorem p3_jmp (i : Nat) (l : Sym) (hi : ctx.orig[i]? = some (ops.mkJmp 
         exact ⟨jl, hjl_get,
           Or.inl (hmap_i ▸ ctx.allLbls_block tgtBid htgtBid _ _ (Nat.le_refl _) hjl_lo (Nat.le_of_lt
             hjl_hi))⟩
-      · right
-        have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
-        have hmap_i : ctx.mapIdx i = ctx.termStartNew p.1 + 1 := by
-          rw [hmap_cj]; simp only [hcff, hctf, Bool.false_eq_true, ↓reduceIte]
-        have hterm_cj : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-            [ops.mkCond cc tgt, ops.mkJmp fall] := by
-          simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hctf, Bool.false_eq_true,
-            ↓reduceIte]
-        have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_cj]; simp)
-        rw [hterm_cj] at hgt
-        rw [hmap_i]; exact hgt
+      · have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
+        by_cases hflp : ctx.flipOf p.1 = true
+        · left
+          have hbid_fall : findBidOfLabel ctx.bs fall = tgtBid :=
+            findBidOfLabel_eq_of_disj ctx.hdisj_allLbls htgtBid hl_all
+          have hmap_i : ctx.mapIdx i = ctx.entryNew tgtBid := by
+            rw [hmap_cj]
+            simp only [hcff, hctf, hflp, Bool.false_eq_true, ↓reduceIte, hbid_fall]
+          obtain ⟨jl, hjl_lo, hjl_hi, hjl_get⟩ :=
+            ctx.label_at_block tgtBid htgtBid fall (Or.inl hl_tgt)
+          exact ⟨jl, hjl_get,
+            Or.inl (hmap_i ▸ ctx.allLbls_block tgtBid htgtBid _ _ (Nat.le_refl _) hjl_lo
+              (Nat.le_of_lt hjl_hi))⟩
+        · right
+          have hflpf : ctx.flipOf p.1 = false := Bool.eq_false_iff.mpr hflp
+          have hmap_i : ctx.mapIdx i = ctx.termStartNew p.1 + 1 := by
+            rw [hmap_cj]; simp only [hcff, hctf, hflpf, Bool.false_eq_true, ↓reduceIte]
+          have hterm_cj :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+              [ops.mkCond cc tgt, ops.mkJmp fall] := by
+            simp only [flipOf] at hflpf
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hctf, hflpf,
+              Bool.false_eq_true, ↓reduceIte]
+          have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_cj]; simp)
+          rw [hterm_cj] at hgt
+          rw [hmap_i]; exact hgt
 
 private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (ops.mkCond c l1))
     (hmem_orig : ops.mkLabel l1 ∈ ctx.orig) :
@@ -1433,8 +1472,9 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
     let fl := ctx.bs[p.1 + 1].idLbl
     by_cases hcf : (ctx.nextLblsOf p.1).contains fl = true
     · left
-      have hterm_c : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-        [ops.mkCond cc tgt] := by
+      have hterm_c :
+          (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+          [ops.mkCond cc tgt] := by
         simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte, fl, hcf,
           ↓reduceIte]
       have ⟨_, hent_eq⟩ := ctx.next_eq_entry p.1 hbid' (p.1 + 1) hnextBid fl
@@ -1450,7 +1490,8 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
         Bool.eq_false_iff.mpr hcf
       by_cases hct : (ctx.nextLblsOf p.1).contains tgt = true
       · right
-        have hterm_nc : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
+        have hterm_nc :
+            (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
             [ops.mkCond (ops.negCond cc) fl] := by
           simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
             hcff, hct, Bool.false_eq_true, ↓reduceIte, fl]
@@ -1473,28 +1514,57 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
         · rw [hmap_i, hts1_eq]
           exact Or.inl
             (ctx.allLbls_block tgtBid htgtBid _ _ (Nat.le_refl _) hjl1_lo (Nat.le_of_lt hjl1_hi))
-      · left
-        have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
-        have hterm_cj : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-            [ops.mkCond cc tgt, ops.mkJmp fl] := by
-          simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
-            hcff, hctf, Bool.false_eq_true, ↓reduceIte, fl]
-        have href_fl : fl ∈ ctx.ct.2 := by
-          apply hrefs
-          simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
-            hcff, hctf, Bool.false_eq_true, ↓reduceIte, fl]
-          exact List.mem_cons_of_mem _ List.mem_cons_self
-        obtain ⟨jl2, hjl2_lo, hjl2_hi, hjl2_get⟩ :=
-          ctx.label_at_block (p.1 + 1) hnextBid fl (ctx.idLbl_pres (p.1 + 1) hnextBid href_fl)
-        refine ⟨?_, Or.inr ⟨ctx.termStartNew p.1 + 1, fl,
-          hmap_i ▸ SameAddrByLabels.refl ops ctx.newCode _,
-          ?_, jl2, hjl2_get, ?_⟩⟩
-        · have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_cj]; simp)
-          rw [Nat.add_zero, hterm_cj] at hgt; rw [hmap_i]; exact hgt
-        · have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_cj]; simp)
-          rw [hterm_cj] at hgt; exact hgt
-        · rw [hi1_eq]
-          exact ctx.sameAddr_block (p.1 + 1) hnextBid jl2 _ hjl2_lo (Nat.le_of_lt hjl2_hi) hlo1 hhi1
+      · have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
+        by_cases hflp : ctx.flipOf p.1 = true
+        · right
+          have hterm_inv :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+              [ops.mkCond (ops.negCond cc) fl, ops.mkJmp tgt] := by
+            simp only [flipOf] at hflp
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
+              hcff, hctf, hflp, Bool.false_eq_true, ↓reduceIte, fl]
+          have href_fl : fl ∈ ctx.ct.2 := by
+            apply hrefs
+            simp only [flipOf] at hflp
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
+              hcff, hctf, hflp, Bool.false_eq_true, ↓reduceIte, fl]
+            exact List.mem_cons_self
+          obtain ⟨jl2, hjl2_lo, hjl2_hi, hjl2_get⟩ :=
+            ctx.label_at_block (p.1 + 1) hnextBid fl (ctx.idLbl_pres (p.1 + 1) hnextBid href_fl)
+          refine ⟨fl, jl2, ?_, hjl2_get, ?_, Or.inr ?_⟩
+          · have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_inv]; simp)
+            rw [Nat.add_zero, hterm_inv] at hgt; rw [hmap_i]; exact hgt
+          · rw [hi1_eq]
+            exact ctx.sameAddr_block (p.1 + 1) hnextBid jl2 _ hjl2_lo (Nat.le_of_lt hjl2_hi)
+              hlo1 hhi1
+          · have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_inv]; simp)
+            rw [hterm_inv] at hgt; rw [hmap_i]; exact hgt
+        · left
+          have hflpf : ctx.flipOf p.1 = false := Bool.eq_false_iff.mpr hflp
+          have hterm_cj :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+              [ops.mkCond cc tgt, ops.mkJmp fl] := by
+            simp only [flipOf] at hflpf
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
+              hcff, hctf, hflpf, Bool.false_eq_true, ↓reduceIte, fl]
+          have href_fl : fl ∈ ctx.ct.2 := by
+            apply hrefs
+            simp only [flipOf] at hflpf
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hnextBid, ↓reduceDIte,
+              hcff, hctf, hflpf, Bool.false_eq_true, ↓reduceIte, fl]
+            exact List.mem_cons_of_mem _ List.mem_cons_self
+          obtain ⟨jl2, hjl2_lo, hjl2_hi, hjl2_get⟩ :=
+            ctx.label_at_block (p.1 + 1) hnextBid fl (ctx.idLbl_pres (p.1 + 1) hnextBid href_fl)
+          refine ⟨?_, Or.inr ⟨ctx.termStartNew p.1 + 1, fl,
+            hmap_i ▸ SameAddrByLabels.refl ops ctx.newCode _,
+            ?_, jl2, hjl2_get, ?_⟩⟩
+          · have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_cj]; simp)
+            rw [Nat.add_zero, hterm_cj] at hgt; rw [hmap_i]; exact hgt
+          · have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_cj]; simp)
+            rw [hterm_cj] at hgt; exact hgt
+          · rw [hi1_eq]
+            exact ctx.sameAddr_block (p.1 + 1) hnextBid jl2 _ hjl2_lo (Nat.le_of_lt hjl2_hi)
+              hlo1 hhi1
   | condJmp cc tgt fall =>
     rw [htm] at hget_orig
     have htoff0 : p.2 = ctx.bs[p.1].lbls.length + ctx.bs[p.1].body.length := by
@@ -1536,8 +1606,9 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
       unfold RawBlock.allLbls; cases ctx.bs[fallBid].synLbl? <;> simp [hfall_lbl]
     by_cases hcf : (ctx.nextLblsOf p.1).contains fall = true
     · left
-      have hterm_c : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-        [ops.mkCond cc tgt] := by
+      have hterm_c :
+          (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+          [ops.mkCond cc tgt] := by
         simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcf, ↓reduceIte]
       have hmap1 : ctx.mapIdx (i + 1) = ctx.termStartNew p.1 + 1 := by
         have hnge1 : ¬(i + 1 ≥ ctx.orig.length) := by omega
@@ -1551,7 +1622,8 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
     · have hcff : (ctx.nextLblsOf p.1).contains fall = false := Bool.eq_false_iff.mpr hcf
       by_cases hct : (ctx.nextLblsOf p.1).contains tgt = true
       · right
-        have hterm_nc : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
+        have hterm_nc :
+            (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
             [ops.mkCond (ops.negCond cc) fall] := by
           simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hct, Bool.false_eq_true,
             ↓reduceIte]
@@ -1579,21 +1651,53 @@ private theorem p4_cond (i : Nat) (c : C) (l1 : Sym) (hi : ctx.orig[i]? = some (
         · rw [hmap_i, hts1_eq]
           exact Or.inl
             (ctx.allLbls_block tgtBid htgtBid _ _ (Nat.le_refl _) hjl1_lo (Nat.le_of_lt hjl1_hi))
-      · left
-        have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
-        have hterm_cj : (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1)).1 =
-            [ops.mkCond cc tgt, ops.mkJmp fall] := by
-          simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hctf, Bool.false_eq_true,
-            ↓reduceIte]
-        have hmap1 : ctx.mapIdx (i + 1) = ctx.termStartNew p.1 + 1 := by
-          have hnge1 : ¬(i + 1 ≥ ctx.orig.length) := by omega
-          have hnotL1 : ¬(p.2 + 1 < ctx.bs[p.1].lbls.length) := by omega
-          have hnotLB1 : ¬(p.2 + 1 < ctx.bs[p.1].lbls.length + ctx.bs[p.1].body.length) := by omega
-          simp only [mapIdx, hnge1, ↓reduceIte, hfb1, hbid', ↓reduceDIte, hnotL1, hnotLB1,
-            htm, htoff1, hcff, hctf, Bool.false_eq_true, ↓reduceIte]; rfl
-        refine ⟨?_, Or.inl (by rw [hmap_i, hmap1]; exact SameAddrByLabels.refl ops ctx.newCode _)⟩
-        have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_cj]; simp)
-        rw [Nat.add_zero, hterm_cj] at hgt; rw [hmap_i]; exact hgt
+      · have hctf : (ctx.nextLblsOf p.1).contains tgt = false := Bool.eq_false_iff.mpr hct
+        by_cases hflp : ctx.flipOf p.1 = true
+        · right
+          have hterm_inv :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+              [ops.mkCond (ops.negCond cc) fall, ops.mkJmp tgt] := by
+            simp only [flipOf] at hflp
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hctf, hflp,
+              Bool.false_eq_true, ↓reduceIte]
+          have hbid_fall : findBidOfLabel ctx.bs fall = fallBid :=
+            findBidOfLabel_eq_of_disj ctx.hdisj_allLbls hfallBid hfall_all
+          have hmap1 : ctx.mapIdx (i + 1) = ctx.entryNew fallBid := by
+            have hnge1 : ¬(i + 1 ≥ ctx.orig.length) := by omega
+            have hnotL1 : ¬(p.2 + 1 < ctx.bs[p.1].lbls.length) := by omega
+            have hnotLB1 :
+                ¬(p.2 + 1 < ctx.bs[p.1].lbls.length + ctx.bs[p.1].body.length) := by omega
+            simp only [mapIdx, hnge1, ↓reduceIte, hfb1, hbid', ↓reduceDIte, hnotL1, hnotLB1,
+              htm, htoff1, hcff, hctf, hflp, Bool.false_eq_true, ↓reduceIte, hbid_fall]; rfl
+          obtain ⟨jl2, hjl2_lo, hjl2_hi, hjl2_get⟩ :=
+            ctx.label_at_block fallBid hfallBid fall (Or.inl hfall_lbl)
+          refine ⟨fall, jl2, ?_, hjl2_get, ?_, Or.inr ?_⟩
+          · have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_inv]; simp)
+            rw [Nat.add_zero, hterm_inv] at hgt; rw [hmap_i]; exact hgt
+          · rw [hmap1]
+            exact Or.inr
+              (ctx.allLbls_block fallBid hfallBid _ _ (Nat.le_refl _) hjl2_lo
+                (Nat.le_of_lt hjl2_hi))
+          · have hgt := ctx.get_newCode_term p.1 hbid' 1 (by rw [hterm_inv]; simp)
+            rw [hterm_inv] at hgt; rw [hmap_i]; exact hgt
+        · left
+          have hflpf : ctx.flipOf p.1 = false := Bool.eq_false_iff.mpr hflp
+          have hterm_cj :
+              (emitTermWithRefs ops ctx.bs p.1 (ctx.nextLblsOf p.1) ctx.flipMask).1 =
+              [ops.mkCond cc tgt, ops.mkJmp fall] := by
+            simp only [flipOf] at hflpf
+            simp only [emitTermWithRefs, hbid', ↓reduceDIte, htm, hcff, hctf, hflpf,
+              Bool.false_eq_true, ↓reduceIte]
+          have hmap1 : ctx.mapIdx (i + 1) = ctx.termStartNew p.1 + 1 := by
+            have hnge1 : ¬(i + 1 ≥ ctx.orig.length) := by omega
+            have hnotL1 : ¬(p.2 + 1 < ctx.bs[p.1].lbls.length) := by omega
+            have hnotLB1 :
+                ¬(p.2 + 1 < ctx.bs[p.1].lbls.length + ctx.bs[p.1].body.length) := by omega
+            simp only [mapIdx, hnge1, ↓reduceIte, hfb1, hbid', ↓reduceDIte, hnotL1, hnotLB1,
+              htm, htoff1, hcff, hctf, hflpf, Bool.false_eq_true, ↓reduceIte]; rfl
+          refine ⟨?_, Or.inl (by rw [hmap_i, hmap1]; exact SameAddrByLabels.refl ops ctx.newCode _)⟩
+          have hgt := ctx.get_newCode_term p.1 hbid' 0 (by rw [hterm_cj]; simp)
+          rw [Nat.add_zero, hterm_cj] at hgt; rw [hmap_i]; exact hgt
 
 end
 end ActiveCtx
@@ -1647,14 +1751,14 @@ theorem layoutDirs_indexMap {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOps
       let base := freshLabelBase fn defined
       let blocksList := assignSynLabels fn base 0 rawBlocks
       let bs := blocksList.toArray
-      let order := planOrder ops bs
+      rcases hpf : planOrderAndFlips ops bs with ⟨order, flipMask⟩
       change ((if (!orig.all ops.isRelocatable) = true then orig
                else if (!symsNodup defined) = true then orig
                else if rawBlocks.length ≤ 2 then orig
                else if (!synLabelsFresh defined blocksList) = true then orig
                else if (!blocksTermsValid bs) = true then orig
                else if (!checkPerm ops bs order) = true then orig
-               else emitPerm ops bs order) = orig) ∨ _
+               else emitPerm ops bs order flipMask) = orig) ∨ _
       by_cases hrel_neg : (!orig.all ops.isRelocatable) = true
       · exact Or.inl (by simp only [hrel_neg, ↓reduceIte])
       by_cases hnd_neg : (!symsNodup defined) = true
@@ -1680,7 +1784,7 @@ theorem layoutDirs_indexMap {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOps
            else if (!synLabelsFresh defined blocksList) = true then orig
            else if (!blocksTermsValid bs) = true then orig
            else if (!checkPerm ops bs order) = true then orig
-           else emitPerm ops bs order) = emitPerm ops bs order := by
+           else emitPerm ops bs order flipMask) = emitPerm ops bs order flipMask := by
         simp only [Bool.eq_false_iff.mpr hrel_neg, Bool.eq_false_iff.mpr hnd_neg, hgt_neg,
           Bool.eq_false_iff.mpr hfresh_neg, Bool.eq_false_iff.mpr htv_neg,
           Bool.eq_false_iff.mpr hcp_neg, Bool.false_eq_true, ↓reduceIte]
@@ -1724,7 +1828,7 @@ theorem layoutDirs_indexMap {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOps
       rcases hcp with ⟨⟨⟨holen, _⟩, hperm⟩, hcpAux⟩
       have ⟨hlt_ord, hnd_ord, hall_ord⟩ := isPermAux_complete holen hperm
       let ctx : ActiveCtx ops := {
-        hlaw, orig, defined, bs, order, hdef_eq := rfl, hrec, hlbls_eq, holen, hlt_ord,
+        hlaw, orig, defined, bs, order, flipMask, hdef_eq := rfl, hrec, hlbls_eq, holen, hlt_ord,
         hnd_ord, hall_ord, hcpAux
         hposBs := fun i hi => by
           have hi' : i < rawBlocks.length :=
@@ -1807,7 +1911,7 @@ theorem layoutDirs_indexMap {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOps
                   rw [← hss] at h2
                   exact hne (by have := Rega.lname_inj (h1.symm.trans h2); omega)
       }
-      have hnc : emitPerm ops bs order = ctx.newCode := rfl
+      have hnc : emitPerm ops bs order flipMask = ctx.newCode := rfl
       rw [hnc]
       exact ⟨ctx.mapIdx, ctx.mapIdx_le, ctx.mapIdx_end,
         ctx.p1_label, ctx.p2_body, ctx.p3_jmp, ctx.p4_cond,

@@ -13,11 +13,11 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Signatures, Membership & O(1) Kissat Leaf Lift for `cecRawMod` (`Cec.NvTier2.Sigs`)
 
-Defines `cecRawMod := (kissatModule.link bbCoreModule).link cecCoreModule` (`556` fns,
+Defines `cecRawMod := (kissatModule.link bbCoreModule).link cecCoreModule` (`520` fns,
 defeq to `Cec.KissatLink.cecLinkedMod`), `cecSigs := (kissatSigs ++ bbCoreSigs) ++
-cecCoreSigs`, and proves `utblOkAt_lift_kissat` so all 63 reused Kissat leaves from
-`Kissat.NvCdcl.UTblLeaf1..6` lift in O(1) without re-certifying (`0` `Proof*` imports,
-`<= std3`).
+cecCoreSigs`, and proves `utblOkAt_lift_kissat` / `utbl_leaf_of_kissat_src` so all Kissat,
+Bitblast Core, and CEC Core leaves certify directly in `Cec.NvTier2.UTblLeaf{KB,C1,C2}`
+(`0` `Proof*` imports, `<= std3`).
 -/
 
 set_option autoImplicit false
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Cec.Src.Module
 
 public section
 
-/-- Un-inlined closed linked `Kissat + Bitblast Core + CEC Core` module (`556` fns,
+/-- Un-inlined closed linked `Kissat + Bitblast Core + CEC Core` module (`520` fns,
 defeq to `Cec.KissatLink.cecLinkedMod`). -/
 @[expose] def cecRawMod : Module :=
   (kissatModule.link bbCoreModule).link cecCoreModule
@@ -100,7 +100,7 @@ defeq to `Cec.KissatLink.cecLinkedMod`). -/
   [i64]), ("cec_run_ctx", [i64], [i64]), ("cec_check_bytes", [i64, i64, i64, i64, i64, i64],
   [i64])]
 
-/-- Combined `556`-entry signature table matching `cecRawMod.fns` 1-to-1. -/
+/-- Combined `520`-entry signature table matching `cecRawMod.fns` 1-to-1. -/
 @[expose] def cecSigs : List SigEntry := (kissatSigs ++ bbCoreSigs) ++ cecCoreSigs
 
 private theorem bb_prefix3_in_bbCore :

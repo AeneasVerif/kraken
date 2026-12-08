@@ -251,7 +251,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
     {ix ix2 bx vqOff vq : List (BitVec 32)} {vqSkip : List (BitVec 8)}
     {curRm : List (BitVec 32)} {curRl curRh : List (BitVec 64)} {curRp : List (BitVec 32)}
     {partnerArr : List (BitVec 32)} {Valid : (Nat → Bool) → Prop} {R : Mem 64 → Prop}
-    {nb iEnd : BitVec 32} {slB : BitVec 64} {m0 : Mem 64}
+    {nb : BitVec 32} {m0 : Mem 64}
     {Q : Post [.bool]} {X : XPost}
     (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)
     (hcurNr_qcap : s.cur_nr.toNat ≤ s.qcap.toNat) (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
@@ -290,10 +290,10 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
         tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s qm qs ql qh ix ix2 bx vqOff' vq' vqSkip' ⋆ R) m' →
       wp Γ Q X (applyLoop4Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
-        s.bx nb slB iEnd s.cur_nr qEnd (s.pool.getD s.pc.toNat 0#64) (s.tm.getD s.tc.toNat 0#64)
+        s.bx nb s.cur_nr (s.pool.getD s.pc.toNat 0#64) (s.tm.getD s.tc.toNat 0#64)
         (s.tl.getD s.tc.toNat 0#64) (s.th.getD s.tc.toNat 0#64) s.ptop) m') :
     wp Γ Q X (applyLoop3Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
-      s.bx nb slB iEnd) m0 := by
+      s.bx nb) m0 := by
   delta applyLoop3Expr
   have hl_ok : ArCtxLengthsOk s := arCtxMem_lengths (by framecalc using hm0 :
     (arCtxMem cx s ⋆ (array (t := i32) s.partner partnerArr ⋆
@@ -612,7 +612,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                 ← getD_eq_getElem s.tl 0#64 htl_lt,
                 ← getD_eq_getElem s.th 0#64 hth_lt]
               apply_kernel_wp_change (applyLoop4Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp
-                s.cur_nr s.bx nb slB iEnd s.cur_nr q (s.pool.getD s.pc.toNat 0#64)
+                s.cur_nr s.bx nb s.cur_nr (s.pool.getD s.pc.toNat 0#64)
                 (s.tm.getD s.tc.toNat 0#64) (s.tl.getD s.tc.toNat 0#64)
                 (s.th.getD s.tc.toNat 0#64) s.ptop)
               refine hDone vqOffFin vqL vqSkipL q _ hl1_fin hl2 hl3 hq_cap ?_

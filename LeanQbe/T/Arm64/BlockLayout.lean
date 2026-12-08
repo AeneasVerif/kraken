@@ -95,7 +95,7 @@ def armOpStraightPure {w : RegWidth} : Operation w → Bool
   | .CCMP_reg .. | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm ..
   | .NOP => true
   | .ADR .. | .ADRP .. | .B .. | .B_cond .. | .BL .. | .BLR .. | .BR .. | .RET ..
-  | .CBZ .. | .CBNZ .. | .TBZ .. | .TBNZ .. => false
+  | .CBZ .. | .CBNZ .. | .TBZ .. | .TBNZ .. | .NEON .. => false
 
 /-- True iff `cc : CondCode` is one of the 14 invertible architectural conditions
 (excluding `.AL`/`.NV`). -/

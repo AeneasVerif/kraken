@@ -5,6 +5,7 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0SlabX64Common
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -187,18 +188,18 @@ theorem rtC0Core_nat_to_str_42_x64_run :
 
 /-! ## 3. Standard-Axiom Audit -/
 
-#print axioms rtC0CoreCert
-#print axioms rtC0CoreMod_legalSig
-#print axioms rtC0CoreCert_bounds_len
-#print axioms rtC0CoreCert_bounds_le
-#print axioms rtC0Core_all_fnSpec
-#print axioms rtC0Core_all_fnSpec_src
-#print axioms rtC0Core_fnSpec_src_at_idx
-#print axioms rtC0Core_alloc_fnSpec
-#print axioms rtC0Core_extra_fnSpecs
-#print axioms rtC0Core_nat_slow_fnSpec
-#print axioms rtC0Core_nat_to_str_fnSpec
-#print axioms rtC0Core_nat_slow_add_x64_run
-#print axioms rtC0Core_nat_to_str_42_x64_run
+#assert_std3 rtC0CoreCert
+#assert_std3 rtC0CoreMod_legalSig
+#assert_std3 rtC0CoreCert_bounds_len
+#assert_std3 rtC0CoreCert_bounds_le
+#assert_std3 rtC0Core_all_fnSpec
+#assert_std3 rtC0Core_all_fnSpec_src
+#assert_std3 rtC0Core_fnSpec_src_at_idx
+#assert_std3 rtC0Core_alloc_fnSpec
+#assert_std3 rtC0Core_extra_fnSpecs
+#assert_std3 rtC0Core_nat_slow_fnSpec
+#assert_std3 rtC0Core_nat_to_str_fnSpec
+#assert_std3 rtC0Core_nat_slow_add_x64_run
+#assert_std3 rtC0Core_nat_to_str_42_x64_run
 
 end LeanQbeTest.T.LcnfC0FullCertTest

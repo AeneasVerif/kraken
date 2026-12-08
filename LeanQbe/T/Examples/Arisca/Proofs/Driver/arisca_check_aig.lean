@@ -353,8 +353,8 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
 
 private theorem aigLo32_mask_d2 (e : BitVec 64) :
     (e &&& 0xFFFFFFFF#64).setWidth 32 = aigLo32 e := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [aigLo32, hi]
+  rw [aigLo32, BitVec.setWidth_and,
+    show (0xFFFFFFFF#64).setWidth 32 = BitVec.allOnes 32 from rfl, BitVec.and_allOnes]
 
 private theorem aigHi32_shr_d2 (e : BitVec 64) :
     (e >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32 = aigHi32 e := by

@@ -337,23 +337,6 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
 
 /-! ## 5. Small-Footprint Per-Function Bounds & Pre/Post Packages -/
 
-/-- Bounds and array lengths for `kissat_compact_mark_live` (`6` arrays). -/
-structure CompactMarkLiveOk (h : FullHdr) (vals : List (BitVec 8))
-    (fl wvec wstk ar ws1 : List (BitVec 32)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
-  wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
-  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
-  vals_len : vals.length = 2 * h.max_vars.toNat
-  fl_len : fl.length = h.max_vars.toNat
-  wvec_len : wvec.length = 4 * h.max_vars.toNat
-  wstk_len : wstk.length = h.wcap.toNat
-  ar_len : ar.length = h.arena_cap.toNat
-  ws1_len : ws1.length = 2 * h.max_vars.toNat
-  watch_bounds : ∀ l < 2 * h.cur_vars.toNat, watchOff wvec l + watchSize wvec l ≤ h.wlen.toNat
-
 /-- Bounds and array lengths for `kissat_compact_assign_map` (`5` arrays). -/
 structure CompactAssignMapOk (h : FullHdr) (vals : List (BitVec 8))
     (fl lvl ws1 ws2 : List (BitVec 32)) : Prop where

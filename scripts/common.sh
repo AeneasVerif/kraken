@@ -7,14 +7,10 @@ _LEANQBE_LOCK_FD=""
 _LEANQBE_CLEANUP_PATHS=()
 _LEANQBE_SLICE_CONFIGURED=""
 
-leanqbe_resolve_lake_cache_dir() {
+leanqbe_resolve_toolchain_dir() {
   local root="${1:-}"
   if [ -z "$root" ]; then
     root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  fi
-  if [ -n "${LAKE_CACHE_DIR:-}" ]; then
-    printf '%s\n' "$LAKE_CACHE_DIR"
-    return 0
   fi
   local elan_home="${ELAN_HOME:-${HOME}/.elan}"
   local tc_file="${root}/lean-toolchain"
@@ -38,13 +34,13 @@ leanqbe_resolve_lake_cache_dir() {
       local cand
       for cand in "${cands[@]}"; do
         if [ -d "${elan_home}/toolchains/${cand}/lake/cache" ]; then
-          printf '%s\n' "${elan_home}/toolchains/${cand}/lake/cache"
+          printf '%s\n' "${elan_home}/toolchains/${cand}"
           return 0
         fi
       done
       for cand in "${cands[@]}"; do
         if [ -d "${elan_home}/toolchains/${cand}" ]; then
-          printf '%s\n' "${elan_home}/toolchains/${cand}/lake/cache"
+          printf '%s\n' "${elan_home}/toolchains/${cand}"
           return 0
         fi
       done
@@ -53,8 +49,24 @@ leanqbe_resolve_lake_cache_dir() {
   if [ "${LEANQBE_NO_LEAN_PROBE:-0}" != "1" ] && command -v lean >/dev/null 2>&1; then
     local prefix=""
     prefix="$(lean --print-prefix 2>/dev/null || true)"
-    if [ -n "$prefix" ] && [ -d "${prefix}/lake/cache" ]; then
-      printf '%s\n' "${prefix}/lake/cache"
+    if [ -n "$prefix" ] && [ -d "$prefix" ]; then
+      printf '%s\n' "$prefix"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+leanqbe_resolve_lake_cache_dir() {
+  local root="${1:-}"
+  if [ -n "${LAKE_CACHE_DIR:-}" ]; then
+    printf '%s\n' "$LAKE_CACHE_DIR"
+    return 0
+  fi
+  local tc_root=""
+  if tc_root="$(leanqbe_resolve_toolchain_dir "$root")" && [ -n "$tc_root" ]; then
+    if [ -d "${tc_root}/lake/cache" ] || [[ "$tc_root" == *"/toolchains/"* ]]; then
+      printf '%s\n' "${tc_root}/lake/cache"
       return 0
     fi
   fi
@@ -360,6 +372,36 @@ run_cgroup() {
   [ "$use_lock" -eq 1 ] && [ "${_LEANQBE_LOCK_FD:-}" = "9" ] && { exec 9>&- 2>/dev/null || true; _LEANQBE_LOCK_FD=""; }
   [ -n "${_LEANQBE_SCOPE_UNIT:-}" ] && { systemctl --user stop "$_LEANQBE_SCOPE_UNIT" >/dev/null 2>&1 || true; _LEANQBE_SCOPE_UNIT=""; }
   return "$rc"
+}
+
+run_bounded() {
+  local mem="12G" timeout_sec="" slice="leanqbe-builds.slice"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mem)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --mem requires a value" >&2; return 2; }
+        mem="$2"; shift 2 ;;
+      --timeout)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --timeout requires a value" >&2; return 2; }
+        timeout_sec="$2"; shift 2 ;;
+      --slice)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --slice requires a value" >&2; return 2; }
+        slice="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  [ "$#" -gt 0 ] || { echo "run_bounded: missing command" >&2; return 2; }
+  local -a cgroup_cmd=()
+  build_cgroup_cmd cgroup_cmd "$mem" "" "$slice" -- "$@"
+  if [ "${cgroup_cmd[0]}" = "systemd-run" ]; then
+    leanqbe_configure_build_slice "$slice"
+  fi
+  if [ -n "$timeout_sec" ] && [ "$timeout_sec" != "0" ]; then
+    timeout "$timeout_sec" "${cgroup_cmd[@]}"
+  else
+    "${cgroup_cmd[@]}"
+  fi
 }
 
 leanqbe_print_build_summary() {

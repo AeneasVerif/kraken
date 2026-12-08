@@ -46,13 +46,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Bump
   [.values, .mark, .flags, .level, .reason, .tmp_lits, .repr, .arena,
    .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort, .work_stk1, .score, .scratch_buf]
 
-public theorem scoreArrs_nodup : scoreArrs.Nodup := by decide
-public theorem bumpVarArrs_nodup : bumpVarArrs.Nodup := by decide
-public theorem moveToFrontArrs_nodup : moveToFrontArrs.Nodup := by decide
-public theorem queueReassignArrs_nodup : queueReassignArrs.Nodup := by decide
-public theorem sortBumpQueueArrs_nodup : sortBumpQueueArrs.Nodup := by decide
-public theorem bumpAnalyzedArrs_nodup : bumpAnalyzedArrs.Nodup := by decide
-
 /-- Project the `17` arrays of `kissat_bump_analyzed` from `ArrVals`. -/
 @[expose] public def toBumpArrs (vs : ArrVals) : BumpArrs :=
   ⟨vs.values, vs.mark, vs.flags, vs.level, vs.reason, vs.tmp_lits, vs.repr, vs.arena,
@@ -128,12 +121,7 @@ public theorem rescaleScoresC_le : rescaleScoresC.toSpec.Le rescaleScoresSpec :=
   refine hPost () (h.set_scinc scinc') (vs.set .score sc') m' ⟨rfl, ⟨scinc', rfl⟩, hlen⟩ ?_
   rw [scoreArrSet_eq]; exact hm'
 
-public theorem rescaleScoresC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : scoreArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (rescaleScoresC.onFootprint big F W).Le rescaleScoresSpec :=
-  rescaleScoresC.widen_le rescaleScoresC_le hsub hnd scoreArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! rescaleScoresC for rescaleScoresSpec
 
 /-- Canonical `ArrContract` for `kissat_rescale_scores_impl(h)`. -/
 @[expose] public def rescaleScoresImplC : ArrContract [i64] [] Unit := rescaleScoresC
@@ -141,11 +129,7 @@ public theorem rescaleScoresC_widen {big : List ArrayFieldTag}
 public theorem rescaleScoresImplC_le : rescaleScoresImplC.toSpec.Le rescaleScoresImplSpec :=
   rescaleScoresC_le
 
-public theorem rescaleScoresImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : scoreArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (rescaleScoresImplC.onFootprint big F W).Le rescaleScoresImplSpec :=
-  rescaleScoresC_widen hsub hnd hF
+arr_contract_bundle! rescaleScoresImplC for rescaleScoresImplSpec
 
 /-- Canonical `ArrContract` for `kissat_bump_score_increment(h)`. -/
 @[expose] public def bumpScoreIncrementC : ArrContract [i64] [] Unit := rescaleScoresC
@@ -154,11 +138,7 @@ public theorem bumpScoreIncrementC_le :
     bumpScoreIncrementC.toSpec.Le bumpScoreIncrementSpec :=
   rescaleScoresC_le
 
-public theorem bumpScoreIncrementC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : scoreArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bumpScoreIncrementC.onFootprint big F W).Le bumpScoreIncrementSpec :=
-  rescaleScoresC_widen hsub hnd hF
+arr_contract_bundle! bumpScoreIncrementC for bumpScoreIncrementSpec
 
 /-- Canonical `ArrContract` for `kissat_bump_variable(h, v)`. -/
 @[expose] public def bumpVariableC : ArrContract [i64, i32] [] Unit where
@@ -184,12 +164,7 @@ public theorem bumpVariableC_le : bumpVariableC.toSpec.Le bumpVariableSpec := by
   rw [bumpVarArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem bumpVariableC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : bumpVarArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bumpVariableC.onFootprint big F W).Le bumpVariableSpec :=
-  bumpVariableC.widen_le bumpVariableC_le hsub hnd bumpVarArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! bumpVariableC for bumpVariableSpec
 
 /-! ## 3. VMTF Queue & Analyzed Contracts -/
 
@@ -218,12 +193,7 @@ public theorem moveToFrontC_le : moveToFrontC.toSpec.Le moveToFrontSpec := by
   rw [mtfArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem moveToFrontC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : moveToFrontArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (moveToFrontC.onFootprint big F W).Le moveToFrontSpec :=
-  moveToFrontC.widen_le moveToFrontC_le hsub hnd moveToFrontArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! moveToFrontC for moveToFrontSpec
 
 /-- Canonical `ArrContract` for `kissat_reassign_queue_stamps(h)`. -/
 @[expose] public def reassignQueueStampsC : ArrContract [i64] [] Unit where
@@ -249,12 +219,7 @@ public theorem reassignQueueStampsC_le :
   rw [queueReassignArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem reassignQueueStampsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : queueReassignArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (reassignQueueStampsC.onFootprint big F W).Le reassignQueueStampsSpec :=
-  reassignQueueStampsC.widen_le reassignQueueStampsC_le hsub hnd queueReassignArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! reassignQueueStampsC for reassignQueueStampsSpec
 
 /-- Canonical `ArrContract` for `kissat_sort_bump_queue(h, n)`. -/
 @[expose] public def sortBumpQueueC : ArrContract [i64, i64] [] Unit where
@@ -281,12 +246,7 @@ public theorem sortBumpQueueC_le : sortBumpQueueC.toSpec.Le sortBumpQueueSpec :=
   rw [sortBumpArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem sortBumpQueueC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : sortBumpQueueArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sortBumpQueueC.onFootprint big F W).Le sortBumpQueueSpec :=
-  sortBumpQueueC.widen_le sortBumpQueueC_le hsub hnd sortBumpQueueArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! sortBumpQueueC for sortBumpQueueSpec
 
 /-- Canonical `M6ArrContract` for `kissat_bump_analyzed(h, allow_reasons)` (`17` arrays + `M6`). -/
 @[expose] public def bumpAnalyzedC : M6ArrContract [i64, .bool] [] Unit where
@@ -311,12 +271,6 @@ public theorem bumpAnalyzedC_le : bumpAnalyzedC.toSpec.Le bumpAnalyzedSpec := by
   rw [← bumpMem_eq_arrSet, heq]
   exact hm'
 
-public theorem bumpAnalyzedC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hsub : bumpAnalyzedArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bumpAnalyzedC.onFootprint big F W).Le bumpAnalyzedSpec :=
-  bumpAnalyzedC.widen_le bumpAnalyzedC_le hsub hnd bumpAnalyzedArrs_nodup
-    (fun _ _ _ _ _ _ _ _ _ hp => hp.1) hF
+m6_arr_contract_bundle! bumpAnalyzedC for bumpAnalyzedSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Bump

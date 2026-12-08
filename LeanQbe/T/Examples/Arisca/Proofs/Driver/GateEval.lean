@@ -56,7 +56,7 @@ c0_subexpr! gateEvalFlat from gateEvalTup at [letSkip 1]
 
 private theorem wp_gateEvalExpr_to_flat {Γ : LeanQbe.T.Env} {Q : Post [.bool]} {X : XPost}
     {cx pD : Val i64} {kraw nout nin nl j0 : Val i32} {m : Mem 64}
-    (h : wp Γ Q X (gateEvalFlat cx pD kraw nout nin nl j0 (1#32 <<< (nl.toNat % 32))) m) :
+    (h : wp Γ Q X (gateEvalFlat cx pD kraw nout nin j0 (1#32 <<< (nl.toNat % 32))) m) :
     wp Γ Q X (gateEvalExpr cx pD kraw nout nin nl j0) m := by
   apply FC.Head.head_wp_shl (va := 1#32) (vb := nl) rfl rfl
   exact FC.Ext.wp_congr_expr
@@ -64,7 +64,7 @@ private theorem wp_gateEvalExpr_to_flat {Γ : LeanQbe.T.Env} {Q : Post [.bool]} 
 
 private noncomputable def gateRowFlat (cx pD : Val i64)
     (kraw nout nin nl j0 o t n : Val i32) (Jt : Cont [i32, i32]) : Expr Val Cont [.bool] :=
-  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin nl 0#32 (1#32 <<< (nl.toNat % 32))) with
+  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin 0#32 (1#32 <<< (nl.toNat % 32))) with
   | .group (sig := [[.bits 32, .bits 32]]) bO _ =>
     match fastToJnz 10 (Blocks.get (bO ((fun _ _ => False), ())) .here (j0, o, ())) with
     | .jnz _ (.group (sig := [[.bits 64]]) bSel _) _ =>
@@ -468,7 +468,7 @@ private abbrev GateEvalOutInv (cx : BitVec 64) (s : ArCtxState) (g : Aig)
 
 private noncomputable def gatePartnerFlat (cx pD : Val i64)
     (kraw nout nin nl jO o : Val i32) : Expr Val Cont [.bool] :=
-  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin nl 0#32 (1#32 <<< (nl.toNat % 32))) with
+  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin 0#32 (1#32 <<< (nl.toNat % 32))) with
   | .group (sig := [[.bits 32, .bits 32]]) bO _ =>
     match fastToJnz 10 (Blocks.get (bO ((fun _ _ => False), ())) .here (jO, o, ())) with
     | .jnz _ _ ePartner => ePartner
@@ -805,7 +805,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
 
 private noncomputable def gateAfterDcanonFlat (cx pD : Val i64)
     (kraw nout nin nl jO o n : Val i32) (J : Cont [i32, i32]) : Expr Val Cont [.bool] :=
-  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin nl 0#32 (1#32 <<< (nl.toNat % 32))) with
+  match fastToGrp 10 (gateEvalFlat cx pD kraw nout nin 0#32 (1#32 <<< (nl.toNat % 32))) with
   | .group (sig := [[.bits 32, .bits 32]]) bO _ =>
     match fastToJnz 10 (Blocks.get (bO (J, ())) .here (jO, o, ())) with
     | .jnz _ (.group (sig := [[.bits 64]]) bSel _) _ =>

@@ -6,6 +6,7 @@ import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.Main
 import LeanQbe.T.MainLinkScc
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Main
@@ -231,6 +232,6 @@ theorem decode_realC_semScc {m : WModule} {qm : Module}
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
   decodeAndLowerWasm_semScc h Γext
 
-#print axioms decode_realC_semScc
+#assert_std3 decode_realC_semScc
 
 end LeanQbeTest.T.WasmDecodeTest

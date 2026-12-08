@@ -8,6 +8,9 @@ public import LeanQbeTest.T.SegCertToy.Build.Oracle.S2
 public import LeanQbeTest.T.SegCertToy.Build.Inl.S2
 public import LeanQbeTest.T.SegCertToy.Build.Oracle.S3
 public import LeanQbeTest.T.SegCertToy.Build.Inl.S3
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Whole-Module Plan-Inlined Assembly (`3` Subsystems)
@@ -71,5 +74,11 @@ theorem inlFns_eq :
   InlSeg.module_inlinePlan_fns_of_segs
     LeanQbeTest.T.SegCertToy.SrcFull.toyModule fullPlan allSegs
     allSrc_eq allNames_nodup deps_ok
+
+
+#assert_std3 allSrc_eq
+#assert_std3 allNames_nodup
+#assert_std3 deps_ok
+#assert_std3 inlFns_eq
 
 end LeanQbeTest.T.SegCertToy.Build.Inl.Full

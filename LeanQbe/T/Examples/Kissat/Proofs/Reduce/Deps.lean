@@ -71,10 +71,6 @@ verbatim and updates only `M6HdrExt`, touching zero solver arrays. -/
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' →
         Q () m'
 
-public theorem tierLimitsSpec_xfree : Spec.XFree tierLimitsSpec := by xfree
-
-public theorem classifySpec_xfree : Spec.XFree classifySpec := by xfree
-
 /-- Small-footprint `FullHdr` specification of `kissat_dec_clause_count(h, hdr)`:
 decrements `num_redundant` or `num_irred` when `(hdr &&& PH_GARB) = 0`. -/
 @[expose] public def decClauseCountSpec : Spec [i64, i32] [] :=

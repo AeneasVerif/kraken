@@ -908,237 +908,86 @@ private theorem unitsInv_shrink_bb_n {F0 F_cur h₀ hp nv vs₀ h vs bb_n bb_n' 
 
 /-! ## 4. Modular C0 AST Shorthands -/
 
-private def swUnitsInitLoopAst (nv : Val i32) (ce k_imp cone_v fl vals bb part kvals : Val i64)
+private c0_subexpr_slice! swUnitsTopSlice from kissat_sweep_backbone_units_body at []
+  cut [k_init at [to_jnz 2, jnzF, to_group]]
+private c0_subexpr_slice! swUnitsInitLoopSub from kissat_sweep_backbone_units_body at [to_jnz 2,
+  jnzF, to_group]
+  cut [cont at [body 0, to_jnz, jnzF, to_group]]
+private c0_subexpr! swUnitsOuterSub from kissat_sweep_backbone_units_body at [to_jnz 2, jnzF,
+  to_group, body 0, to_jnz, jnzF, to_group]
+private c0_subexpr_slice! swUnitsOuterSlice from swUnitsOuterSub at []
+  cut [k_af at [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, body 0],
+       k_fl at [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, entry]]
+private c0_subexpr! swUnitsFlipSub from swUnitsOuterSub at [entry, body 0, to_jnz, jnzT, to_jnz,
+  jnzT, to_jnz, jnzT, to_jnz, jnzT, entry]
+private c0_subexpr! swUnitsAfterFlipSub from swUnitsOuterSub at [entry, body 0, to_jnz, jnzT,
+  to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, body 0]
+private c0_subexpr_slice! swUnitsAfterFlipSlice from swUnitsAfterFlipSub at []
+  cut [k_fr at [to_jnz 3, jnzF, body 0]]
+private c0_subexpr! swUnitsFlipRemSub from swUnitsAfterFlipSub at [to_jnz 3, jnzF, body 0]
+private c0_subexpr_slice! swUnitsFlipRemSlice from swUnitsFlipRemSub at []
+  cut [k_sd at [body 0, body 0]]
+private c0_subexpr! swUnitsSolveDispatchSub from swUnitsFlipRemSub at [body 0, body 0]
+private c0_subexpr_slice! swUnitsSolveDispatchSlice from swUnitsSolveDispatchSub at []
+  cut [k_flt at [to_group, entry, to_jnz, jnzT], k_d20 at [to_group, entry, to_jnz, jnzF]]
+private c0_subexpr! swUnitsFilterSub from swUnitsSolveDispatchSub at [to_group, entry, to_jnz, jnzT]
+private c0_subexpr! swUnitsD20Sub from swUnitsSolveDispatchSub at [to_group, entry, to_jnz, jnzF]
+
+private noncomputable def swUnitsInitLoopAst (nv : Val i32) (ce k_imp cone_v fl vals bb part kvals :
+  Val i64)
     (cont : Val i32 → Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32, i32]]) (fun Js => Blocks.cons (fun p =>
-    swC32 .ult (Arg.var p.2.2.1) (Arg.var nv) fun c => Expr.jnz (Arg.var c.1)
-      (swOff4 (Arg.var ce) (Arg.var p.2.2.1) fun pa =>
-        Expr.store (t := i32) (Arg.imm 0) (Arg.var pa.1)
-          (swLoad32 (Arg.var k_imp) (Arg.var p.2.2.1) fun ki =>
-            swLoad32 (Arg.var cone_v) (Arg.var p.2.2.1) fun gv =>
-            Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun p1 =>
-              swA32 (Arg.var p.2.2.1) (Arg.imm 1) fun i1 =>
-              Expr.jump Js.1 (Arg.var p1.1, Arg.var p1.2.1, Arg.var i1.1, ())) Blocks.nil)
-              fun Jif =>
-            swC32 .ne (Arg.var ki) (Arg.imm 0xFFFFFFFF#32) fun c1 => Expr.jnz (Arg.var c1.1)
-              (swLoad32 (Arg.var fl) (Arg.var gv) fun flv =>
-                swN32 (Arg.var flv) (Arg.imm 1) fun fa =>
-                swC32 .ne (Arg.var fa.1) (Arg.imm 0) fun c2 => Expr.jnz (Arg.var c2.1)
-                  (swShl32 (Arg.var gv) (Arg.imm 1) fun g2 =>
-                    swZ32 (Arg.var g2.1) fun g2z => swA64 (Arg.var vals) (Arg.var g2z.1) fun vp =>
-                    Expr.load i8 (Arg.var vp.1) fun v8 => swTr8 (Arg.imm 0) fun z8 =>
-                    swSx8 (Arg.var v8) fun s1 => swSx8 (Arg.var z8.1) fun s2 =>
-                    swC32 .eq (Arg.var s1.1) (Arg.var s2.1) fun c3 => Expr.jnz (Arg.var c3.1)
-                      (swShl32 (Arg.var ki) (Arg.imm 1) fun l0 =>
-                        Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pc =>
-                          swOff4 (Arg.var bb) (Arg.var p.1) fun bp =>
-                          Expr.store (t := i32) (Arg.var pc.1) (Arg.var bp.1)
-                            (swA32 (Arg.var p.1) (Arg.imm 1) fun bn1 =>
-                              swOff4 (Arg.var part) (Arg.var p.2.1) fun pp =>
-                              Expr.store (t := i32) (Arg.var pc.1) (Arg.var pp.1)
-                                (swA32 (Arg.var p.2.1) (Arg.imm 1) fun pn1 =>
-                                  Expr.jump Jif.1 (Arg.var bn1.1, Arg.var pn1.1, ())))) Blocks.nil)
-                          fun Jc =>
-                        swZ32 (Arg.var l0.1) fun l0z =>
-                        swA64 (Arg.var kvals) (Arg.var l0z.1) fun kvp =>
-                        Expr.load i8 (Arg.var kvp.1) fun kv => swTr8 (Arg.imm 2) fun t2 =>
-                        swZx8 (Arg.var kv) fun z1 => swZx8 (Arg.var t2.1) fun z2 =>
-                        swC32 .eq (Arg.var z1.1) (Arg.var z2.1) fun ck => Expr.jnz (Arg.var ck.1)
-                          (swO32 (Arg.var l0.1) (Arg.imm 1) fun l1 =>
-                            Expr.jump Jc.1 (Arg.var l1.1, ()))
-                          (Expr.jump Jc.1 (Arg.var l0.1, ())))
-                      (Expr.jump Jif.1 (Arg.var p.1, Arg.var p.2.1, ())))
-                  (Expr.jump Jif.1 (Arg.var p.1, Arg.var p.2.1, ())))
-              (Expr.jump Jif.1 (Arg.var p.1, Arg.var p.2.1, ()))))
-      (swOff4 (Arg.var part) (Arg.var p.2.1) fun pp =>
-        Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp.1)
-          (swA32 (Arg.var p.2.1) (Arg.imm 1) fun pn1 => cont p.1 pn1.1))) Blocks.nil)
-    (fun Js => Expr.jump Js.1 (Arg.imm 0, Arg.imm 0, Arg.imm 0, ()))
+  swUnitsInitLoopSub nv kvals k_imp cone_v vals fl bb part ce cont
 
-private def swUnitsFlipAst (hp k bb tlim : Val i64) (bb_n part_n : Val i32)
+private noncomputable def swUnitsFlipAst (hp k bb tlim : Val i64) (bb_n part_n : Val i32)
     (J_out : Cont [i32, i32]) (J_after : Cont [i32]) : Expr Val Cont [i64] :=
-  swLoad32 (Arg.var k) (Arg.imm 18) fun st =>
-  swC32 .eq (Arg.var st) (Arg.imm 10) fun c => Expr.jnz (Arg.var c.1)
-    (Expr.group (sig := [[i32, i32]]) (fun Js3 => Blocks.cons (fun q =>
-      swC32 .ult (Arg.var q.2.1) (Arg.var bb_n) fun cl => Expr.jnz (Arg.var cl.1)
-        (swLoad32 (Arg.var bb) (Arg.var q.2.1) fun bl =>
-          swA32 (Arg.var q.2.1) (Arg.imm 1) fun bp1 =>
-          Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pbq =>
-            Expr.jump Js3.1 (Arg.var pbq.1, Arg.var bp1.1, ())) Blocks.nil) fun Jf =>
-          Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-            (Arg.var hp, Arg.var bl, ()) fun ok => Expr.jnz (Arg.var ok.1)
-            (Expr.jump Jf.1 (Arg.var q.1, ()))
-            (swOff4 (Arg.var bb) (Arg.var q.1) fun pa =>
-              Expr.store (t := i32) (Arg.var bl) (Arg.var pa.1)
-                (swA32 (Arg.var q.1) (Arg.imm 1) fun bq1 =>
-                  Expr.jump Jf.1 (Arg.var bq1.1, ()))))
-        (swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-          swC64 .uge (Arg.var tkz.1) (Arg.var tlim) fun ct => Expr.jnz (Arg.var ct.1)
-            (Expr.jump J_out (Arg.var q.1, Arg.var part_n, ()))
-            (swA64 (Arg.var hp) (Arg.imm 168) fun fp => Expr.load i64 (Arg.var fp.1) fun fl =>
-              swC64 .eq (Arg.var fl) (Arg.imm 0) fun cf => Expr.jnz (Arg.var cf.1)
-                (Expr.jump J_out (Arg.var q.1, Arg.var part_n, ()))
-                (Expr.jump J_after (Arg.var q.1, ()))))) Blocks.nil)
-      (fun Js3 => Expr.jump Js3.1 (Arg.imm 0, Arg.imm 0, ())))
-    (Expr.jump J_after (Arg.var bb_n, ()))
+  swUnitsFlipSub hp tlim k bb (J_out, ()) bb_n part_n (J_after, ())
 
-private def swUnitsFilterAst (hp bb k_ext vals kvals : Val i64) (nv bb_n part_n : Val i32)
+private noncomputable def swUnitsFilterAst (hp bb k_ext vals kvals : Val i64) (nv bb_n part_n : Val
+  i32)
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32]]) (fun Js3 => Blocks.cons (fun q =>
-    swC32 .ult (Arg.var q.2.1) (Arg.var bb_n) fun cl => Expr.jnz (Arg.var cl.1)
-      (swLoad32 (Arg.var bb) (Arg.var q.2.1) fun b2 =>
-        swA32 (Arg.var q.2.1) (Arg.imm 1) fun bp1 =>
-        swLshr32 (Arg.var b2) (Arg.imm 1) fun b2v =>
-        swLoad32 (Arg.var k_ext) (Arg.var b2v.1) fun g2v =>
-        swShl32 (Arg.var g2v) (Arg.imm 1) fun g2s =>
-        swN32 (Arg.var b2) (Arg.imm 1) fun b2b =>
-        swO32 (Arg.var g2s.1) (Arg.var b2b.1) fun g2 =>
-        swZ32 (Arg.var g2.1) fun g2z => swA64 (Arg.var vals) (Arg.var g2z.1) fun vp =>
-        Expr.load i8 (Arg.var vp.1) fun v8 => swTr8 (Arg.imm 0) fun z8 =>
-        swSx8 (Arg.var v8) fun s1 => swSx8 (Arg.var z8.1) fun s2 =>
-        swC32 .ne (Arg.var s1.1) (Arg.var s2.1) fun cv => Expr.jnz (Arg.var cv.1)
-          (Expr.jump Js3.1 (Arg.var q.1, Arg.var bp1.1, ()))
-          (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pbq =>
-            Expr.jump Js3.1 (Arg.var pbq.1, Arg.var bp1.1, ())) Blocks.nil) fun Jk =>
-            swZ32 (Arg.var b2) fun b2z => swA64 (Arg.var kvals) (Arg.var b2z.1) fun kvp =>
-            Expr.load i8 (Arg.var kvp.1) fun kv => swTr8 (Arg.imm 1) fun t1 =>
-            swZx8 (Arg.var kv) fun z1 => swZx8 (Arg.var t1.1) fun z2 =>
-            swC32 .eq (Arg.var z1.1) (Arg.var z2.1) fun ck => Expr.jnz (Arg.var ck.1)
-              (swOff4 (Arg.var bb) (Arg.var q.1) fun pa =>
-                Expr.store (t := i32) (Arg.var b2) (Arg.var pa.1)
-                  (swA32 (Arg.var q.1) (Arg.imm 1) fun bq1 =>
-                    Expr.jump Jk.1 (Arg.var bq1.1, ())))
-              (Expr.jump Jk.1 (Arg.var q.1, ()))))
-      (Expr.call (as := [i64, i32, i32]) (bs := [i32]) "kissat_sweep_refine_partition_stack"
-        (Arg.var hp, Arg.var nv, Arg.var part_n, ()) fun pn' =>
-        Expr.jump J_after (Arg.var q.1, Arg.var pn'.1, ()))) Blocks.nil)
-    (fun Js3 => Expr.jump Js3.1 (Arg.imm 0, Arg.imm 0, ()))
+  swUnitsFilterSub hp nv kvals k_ext vals bb part_n bb_n (J_after, ())
 
-private def swUnitsD20Ast (hp k vals d : Val i64) (bb_n part_n gl : Val i32)
+private noncomputable def swUnitsD20Ast (hp k vals d : Val i64) (bb_n part_n gl : Val i32)
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    Expr.jump J_after (Arg.var bb_n, Arg.var part_n, ())) Blocks.nil) fun J20 =>
-  swC64 .eq (Arg.var d) (Arg.imm 20) fun c20 => Expr.jnz (Arg.var c20.1)
-    (swLoad32 (Arg.var k) (Arg.imm 14) fun acap =>
-      Expr.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
-        (Arg.var hp, Arg.var acap, ()) fun ccnt =>
-      swS32 (Arg.var acap) (Arg.var ccnt.1) fun coff =>
-      Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_apply_core"
-        (Arg.var hp, Arg.var coff.1, Arg.var ccnt.1, ()) fun ok1 => Expr.jnz (Arg.var ok1.1)
-        (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-          Expr.jump J20.1 ()) Blocks.nil) fun Ju =>
-          swZ32 (Arg.var gl) fun glz => swA64 (Arg.var vals) (Arg.var glz.1) fun vp =>
-          Expr.load i8 (Arg.var vp.1) fun v8 => swTr8 (Arg.imm 0) fun z8 =>
-          swSx8 (Arg.var v8) fun s1 => swSx8 (Arg.var z8.1) fun s2 =>
-          swC32 .eq (Arg.var s1.1) (Arg.var s2.1) fun cv => Expr.jnz (Arg.var cv.1)
-            (Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
-              (Arg.var hp, Arg.var gl, ()) fun ok2 => Expr.jnz (Arg.var ok2.1)
-              (swA64 (Arg.var hp) (Arg.imm 1080) fun sp1 =>
-                Expr.load i64 (Arg.var sp1.1) fun sc =>
-                swA64 (Arg.var sc) (Arg.imm 1) fun sc1 =>
-                swA64 (Arg.var hp) (Arg.imm 1080) fun sp2 =>
-                Expr.store (t := i64) (Arg.var sc1.1) (Arg.var sp2.1) (Expr.jump Ju.1 ()))
-              (Expr.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())))
-            (Expr.jump Ju.1 ()))
-        (Expr.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())))
-    (Expr.jump J20.1 ())
+  swUnitsD20Sub hp k vals part_n bb_n gl d (J_after, ())
 
-private def swUnitsSolveDispatchAst (hp k assump kvals k_ext vals bb rem : Val i64)
+private noncomputable def swUnitsSolveDispatchAst (hp k assump kvals k_ext vals bb rem : Val i64)
     (nv b1 part_n blit gl : Val i32) (J_lp : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  swOff4 (Arg.var k) (Arg.imm 15) fun p15 =>
-  Expr.store (t := i32) (Arg.imm 1) (Arg.var p15.1)
-    (swSext32 (Arg.imm 0) fun z0 => swM64 (Arg.var z0.1) (Arg.imm 4) fun o0 =>
-      swA64 (Arg.var assump) (Arg.var o0.1) fun pa0 =>
-      swX32 (Arg.var blit) (Arg.imm 1) fun bx =>
-      Expr.store (t := i32) (Arg.var bx.1) (Arg.var pa0.1)
-        (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_solve"
-          (Arg.var hp, Arg.var nv, Arg.var rem, ()) fun pd =>
-          Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun p =>
-            Expr.jump J_lp (Arg.var p.1, Arg.var p.2.1, ())) Blocks.nil) fun Ja =>
-          swC64 .eq (Arg.var pd.1) (Arg.imm 10) fun c10 => Expr.jnz (Arg.var c10.1)
-            (swUnitsFilterAst hp bb k_ext vals kvals nv b1 part_n Ja.1)
-            (swUnitsD20Ast hp k vals pd.1 b1 part_n gl Ja.1)))
+  swUnitsSolveDispatchSlice hp nv k assump (J_lp, ()) blit rem
+    (fun Ja => swUnitsFilterAst hp bb k_ext vals kvals nv b1 part_n Ja.1)
+    (fun d Ja => swUnitsD20Ast hp k vals d b1 part_n gl Ja.1)
 
-private def swUnitsFlipRemAst (hp tlim k assump kvals k_ext vals bb : Val i64)
+private noncomputable def swUnitsFlipRemAst (hp tlim k assump kvals k_ext vals bb : Val i64)
     (nv b1 part_n blit gl : Val i32) (J_lp : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun prem =>
-      swUnitsSolveDispatchAst hp k assump kvals k_ext vals bb prem.1
-        nv b1 part_n blit gl J_lp) Blocks.nil)
-      fun Jrem =>
-    swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-    swC64 .ult (Arg.var tkz.1) (Arg.var tlim) fun ct => Expr.jnz (Arg.var ct.1)
-      (swLoad32 (Arg.var k) (Arg.imm 11) fun tk2 => swZ32 (Arg.var tk2) fun tkz2 =>
-        swS64 (Arg.var tlim) (Arg.var tkz2.1) fun diff =>
-        Expr.jump Jrem.1 (Arg.var diff.1, ()))
-      (Expr.jump Jrem.1 (Arg.imm 0, ()))) Blocks.nil) fun Jf2 =>
-  swLoad32 (Arg.var k) (Arg.imm 18) fun st =>
-  swC32 .eq (Arg.var st) (Arg.imm 10) fun cs => Expr.jnz (Arg.var cs.1)
-    (Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-      (Arg.var hp, Arg.var blit, ()) fun ok => Expr.jnz (Arg.var ok.1)
-      (Expr.jump J_lp (Arg.var b1, Arg.var part_n, ())) (Expr.jump Jf2.1 ()))
-    (Expr.jump Jf2.1 ())
+  swUnitsFlipRemSlice hp tlim k (J_lp, ()) part_n b1 blit
+    (fun rem =>
+      swUnitsSolveDispatchAst hp k assump kvals k_ext vals bb rem nv b1 part_n blit gl J_lp)
 
-private def swUnitsAfterFlipAst (hp tlim k lvl assump kvals k_ext vals fl bb : Val i64)
+private noncomputable def swUnitsAfterFlipAst (hp tlim k lvl assump kvals k_ext vals fl bb : Val
+  i64)
     (nv bb_n part_n : Val i32) (J_out J_lp : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  swC32 .eq (Arg.var bb_n) (Arg.imm 0) fun c0 => Expr.jnz (Arg.var c0.1)
-    (Expr.jump J_out (Arg.var bb_n, Arg.var part_n, ()))
-    (swS32 (Arg.var bb_n) (Arg.imm 1) fun b1 =>
-      swLoad32 (Arg.var bb) (Arg.var b1.1) fun blit =>
-      swLshr32 (Arg.var blit) (Arg.imm 1) fun bvar =>
-      swLoad32 (Arg.var k_ext) (Arg.var bvar.1) fun gv =>
-      swShl32 (Arg.var gv) (Arg.imm 1) fun gvs =>
-      swN32 (Arg.var blit) (Arg.imm 1) fun bbit =>
-      swO32 (Arg.var gvs.1) (Arg.var bbit.1) fun gl =>
-      swLoad32 (Arg.var fl) (Arg.var gv) fun flv =>
-      swN32 (Arg.var flv) (Arg.imm 1) fun fa =>
-      swC32 .eq (Arg.var fa.1) (Arg.imm 0) fun cfa => Expr.jnz (Arg.var cfa.1)
-        (Expr.jump J_lp (Arg.var b1.1, Arg.var part_n, ()))
-        (swZ32 (Arg.var gl.1) fun glz => swA64 (Arg.var vals) (Arg.var glz.1) fun vp =>
-          Expr.load i8 (Arg.var vp.1) fun v8 => swTr8 (Arg.imm 0) fun z8 =>
-          swSx8 (Arg.var v8) fun s1 => swSx8 (Arg.var z8.1) fun s2 =>
-          swC32 .ne (Arg.var s1.1) (Arg.var s2.1) fun cv => Expr.jnz (Arg.var cv.1)
-            (Expr.jump J_lp (Arg.var b1.1, Arg.var part_n, ()))
-            (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-              swUnitsFlipRemAst hp tlim k assump kvals k_ext vals bb
-                nv b1.1 part_n blit gl.1 J_lp) Blocks.nil) fun Jl0 =>
-            swLshr32 (Arg.var blit) (Arg.imm 1) fun bv2 =>
-            swLoad32 (Arg.var lvl) (Arg.var bv2.1) fun lv =>
-            swC32 .eq (Arg.var lv) (Arg.imm 0) fun cl0 => Expr.jnz (Arg.var cl0.1)
-              (swZ32 (Arg.var blit) fun bz => swA64 (Arg.var kvals) (Arg.var bz.1) fun kvp =>
-                Expr.load i8 (Arg.var kvp.1) fun kv => swTr8 (Arg.imm 0) fun z8 =>
-                swZx8 (Arg.var kv) fun z1 => swZx8 (Arg.var z8.1) fun z2 =>
-                swC32 .ne (Arg.var z1.1) (Arg.var z2.1) fun ckv => Expr.jnz (Arg.var ckv.1)
-                  (Expr.jump J_lp (Arg.var b1.1, Arg.var part_n, ())) (Expr.jump Jl0.1 ()))
-              (Expr.jump Jl0.1 ()))))
+  swUnitsAfterFlipSlice lvl kvals k_ext vals fl bb (J_out, ()) (J_lp, ()) part_n bb_n
+    (fun b1 blit gl =>
+      swUnitsFlipRemAst hp tlim k assump kvals k_ext vals bb nv b1 part_n blit gl J_lp)
 
-private def swUnitsOuterAst (hp tlim k lvl assump kvals k_ext vals fl bb : Val i64)
+private noncomputable def swUnitsOuterAst (hp tlim k lvl assump kvals k_ext vals fl bb : Val i64)
     (nv bb_n part_n : Val i32) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun po =>
-    Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pr =>
-      Expr.ret (Arg.var pr.1, ())) Blocks.nil) fun Jr =>
-    swA64 (Arg.var hp) (Arg.imm 1024) fun pi => Expr.load i64 (Arg.var pi.1) fun inc =>
-    swC64 .ne (Arg.var inc) (Arg.imm 0) fun ci => Expr.jnz (Arg.var ci.1)
-      (Expr.jump Jr.1 (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
-      (swZ32 (Arg.var po.2.1) fun pz => Expr.jump Jr.1 (Arg.var pz.1, ()))) Blocks.nil)
-    fun J_out =>
-  Expr.group (sig := [[i32, i32]]) (fun J_lp => Blocks.cons (fun pl =>
-    swC32 .ugt (Arg.var pl.1) (Arg.imm 0) fun c1 => Expr.jnz (Arg.var c1.1)
-      (swA64 (Arg.var hp) (Arg.imm 1024) fun pi => Expr.load i64 (Arg.var pi.1) fun inc =>
-        swC64 .eq (Arg.var inc) (Arg.imm 0) fun c2 => Expr.jnz (Arg.var c2.1)
-          (swA64 (Arg.var hp) (Arg.imm 168) fun pf => Expr.load i64 (Arg.var pf.1) fun fuel =>
-            swC64 .ugt (Arg.var fuel) (Arg.imm 0) fun c3 => Expr.jnz (Arg.var c3.1)
-              (swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-                swC64 .ult (Arg.var tkz.1) (Arg.var tlim) fun c4 => Expr.jnz (Arg.var c4.1)
-                  (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pb =>
-                    swUnitsAfterFlipAst hp tlim k lvl assump kvals k_ext vals fl bb nv pb.1
-                      pl.2.1 J_out.1 J_lp.1) Blocks.nil) fun J_after =>
-                    swUnitsFlipAst hp k bb tlim pl.1 pl.2.1 J_out.1 J_after.1)
-                  (Expr.jump J_out.1 (Arg.var pl.1, Arg.var pl.2.1, ())))
-              (Expr.jump J_out.1 (Arg.var pl.1, Arg.var pl.2.1, ())))
-          (Expr.jump J_out.1 (Arg.var pl.1, Arg.var pl.2.1, ())))
-      (Expr.jump J_out.1 (Arg.var pl.1, Arg.var pl.2.1, ()))) Blocks.nil)
-    (fun J_lp => Expr.jump J_lp.1 (Arg.var bb_n, Arg.var part_n, ()))
+  swUnitsOuterSlice hp tlim k bb_n part_n
+    (fun J_out J_lp part_n' bb_n' =>
+      swUnitsAfterFlipAst hp tlim k lvl assump kvals k_ext vals fl bb nv bb_n' part_n' J_out.1
+        J_lp.1)
+    (fun J_out bb_n' part_n' J_after =>
+      swUnitsFlipAst hp k bb tlim bb_n' part_n' J_out.1 J_after.1)
+
+set_option maxRecDepth 2000 in
+private theorem swUnitsTop_eq (hp tlim : Val i64) (nv rbit_in : Val i32) :
+    kissat_sweep_backbone_units_body Val Cont (hp, nv, rbit_in, tlim, ()) =
+      swUnitsTopSlice hp nv (fun k lvl assump kvals k_imp k_ext cone_v vals fl bb part ce =>
+        swUnitsInitLoopAst nv ce k_imp cone_v fl vals bb part kvals (fun bb_n part_n =>
+          swUnitsOuterAst hp tlim k lvl assump kvals k_ext vals fl bb nv bb_n part_n)) := by
+  unfold swUnitsInitLoopAst swUnitsOuterAst swUnitsFlipAst swUnitsAfterFlipAst
+    swUnitsFlipRemAst swUnitsSolveDispatchAst swUnitsFilterAst swUnitsD20Ast
+  exact swUnitsTopSlice_eq hp nv rbit_in tlim
 
 attribute [irreducible] swUnitsInitLoopAst swUnitsFlipAst swUnitsFilterAst swUnitsD20Ast
   swUnitsSolveDispatchAst swUnitsFlipRemAst swUnitsAfterFlipAst swUnitsOuterAst
@@ -2345,44 +2194,6 @@ private theorem bu_ptr_off2 (p : BitVec 64) (a : BitVec 32) (n : Nat) (ha : a.to
 
 /-! ## 6. Main WP Theorem (`kissat_sweep_backbone_units_wp`) -/
 
-private theorem bu_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
-    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
-  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
-private theorem bu_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
-  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
-private theorem bu_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
-    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
-    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
-private theorem bu_e_call {V L rs} (f : Sym) {as bs : List Ty}
-    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
-  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
-private theorem bu_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
-    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
-  subst hc; subst ht; subst he; rfl
-private theorem bu_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
-    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
-    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
-private theorem bu_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
-    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
-    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
-
-local syntax "bu_p1" : tactic
-local macro_rules
-  | `(tactic| bu_p1) => `(tactic| first
-      | refine bu_e_let rfl (fun _ => ?_) | refine bu_e_load rfl (fun _ => ?_)
-      | refine bu_e_store rfl rfl ?_ | refine bu_e_call _ rfl (fun _ => ?_)
-      | refine bu_e_jnz rfl ?_ ?_ | refine bu_e_grp (fun _ => ?_) (fun _ => ?_)
-      | refine bu_e_cons (fun _ => ?_) ?_ | exact rfl)
-local syntax "bu_p4" : tactic
-local macro_rules | `(tactic| bu_p4) => `(tactic|
-  (all_goals try bu_p1); (all_goals try bu_p1); (all_goals try bu_p1); (all_goals try bu_p1))
-local syntax "bu_p16" : tactic
-local macro_rules | `(tactic| bu_p16) => `(tactic| bu_p4; bu_p4; bu_p4; bu_p4)
-local syntax "bu_p64" : tactic
-local macro_rules | `(tactic| bu_p64) => `(tactic| bu_p16; bu_p16; bu_p16; bu_p16)
-
 /-- FrameCalc WP proof for `kissat_sweep_backbone_units`: tests cone variable backbones,
 installs level-0 units while preserving `SweepCoreInvW`, and builds the initial
 `SweepPartStackOk` equivalence partition in `sim_sig`. -/
@@ -2399,7 +2210,7 @@ public theorem kissat_sweep_backbone_units_wp (Γ : Env)
   rintro ⟨hp, nv, rbit_in, tlim, ⟨⟩⟩ m Q X
     ⟨h₀, F0, F_cur, vs₀, R, hkhdr₀, hcore₀, hlens₀, hcone₀, hhwm₀, hm₀, hQ⟩
   unfold Func.wp
-  rw [kissat_sweep_backbone_units_body.eq_def]
+  rw [swUnitsTop_eq]
   let L := kittenLayoutOfCap h₀.scratch_cap.toNat
   let ks₀ := kittenStateOfScratch L vs₀.scratch_buf
   let E₀ := kittenSubOf L ks₀.max_v.toNat
@@ -2482,13 +2293,9 @@ public theorem kissat_sweep_backbone_units_wp (Γ : Env)
                   h₀.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) :=
                 bu_ptr_off2 h₀.scratch_buf L.mv32 L.maxV hmv_toNat (by omega)
               rw [hkmv_rd, ← hkptr_def, hlvl_ptr, hass_ptr, hkvals_ptr, hkimp_ptr, hkext_ptr]
-              refine (congrArg (fun e => wp Γ Q X e m) ?_).mpr
-                (units_init_loop_wp (X := X) hkhdr₀ hcore₀ hlens₀ hcone₀ hhwm₀ hm₀ _
-                  fun bb_n part_n vs₁ m₁ hu₁ hm₁ =>
-                    units_outer_wp (X := X) (tlim := tlim) hFlip hSolve hRefine hSaveCore hApplyCore
-                      hUnit hQ hu₁ hm₁)
-              unfold swUnitsInitLoopAst swUnitsOuterAst swUnitsFlipAst swUnitsAfterFlipAst
-                swUnitsFlipRemAst swUnitsSolveDispatchAst swUnitsFilterAst swUnitsD20Ast
-              bu_p64; bu_p64; bu_p64; bu_p64; bu_p64; bu_p64; bu_p64; bu_p64
+              exact units_init_loop_wp (X := X) hkhdr₀ hcore₀ hlens₀ hcone₀ hhwm₀ hm₀ _
+                fun bb_n part_n vs₁ m₁ hu₁ hm₁ =>
+                  units_outer_wp (X := X) (tlim := tlim) hFlip hSolve hRefine hSaveCore hApplyCore
+                    hUnit hQ hu₁ hm₁
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

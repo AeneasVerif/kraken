@@ -2,7 +2,7 @@
  * Zero-dependency static C99 runtime shim & 8-suite benchmark driver for
  * pre-validated pure-bytecode `Pack64VM` programs (`.p64`).
  *
- * Links directly with Lean-generated `Pack64VM.opt.o`, `Pack64VMStep.o`,
+ * Links directly with unmodified Lean-generated `Pack64VM.o`, `Pack64VMStep.o`,
  * `CallBank.o`, `VMStep.o`, `VM.o`, `VMTypes.o`, `LimbKernel.o`, `Frame.o`,
  * `Mem.o`, `ByteArrayLE.o`, `Descr.o`, `Word.o`, `Instr.o`, and `FiPack64Loader.o`
  * on BOTH `x86_64` and `aarch64` with `-static` (zero `libLean` / `libuv` / `libc++`
@@ -25,6 +25,10 @@
 /* ========================================================================= *
  * 1. Minimal Single-Threaded Lean 4 C Runtime Shim (`<lean/lean.h>`)
  * ========================================================================= */
+
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#  error "fi_pack64_rt.c requires a little-endian host"
+#endif
 
 typedef struct {
   lean_object m_header;
@@ -55,19 +59,65 @@ static void fi_oom(void) {
   abort();
 }
 
+#define FI_SMALL_MAX_SZ 64u
+#define FI_SMALL_BINS   (FI_SMALL_MAX_SZ / 8u)
+
+static void *g_fi_small_free[FI_SMALL_BINS];
+
+static __attribute__((noinline)) lean_object *fi_alloc_small_refill(unsigned bin, size_t asz) {
+  size_t stride = (asz + 15u) & ~(size_t)15u;
+  const size_t batch = 64u;
+  uint8_t *blk = (uint8_t *)malloc(batch * stride);
+  if (!blk) fi_oom();
+  void *head = NULL;
+  for (size_t i = batch - 1u; i >= 1u; i--) {
+    void *cell = blk + i * stride;
+    *(void **)cell = head;
+    head = cell;
+  }
+  g_fi_small_free[bin] = head;
+  lean_object *o = (lean_object *)blk;
+  o->m_cs_sz = (uint16_t)asz;
+  return o;
+}
+
+static inline void fi_free_obj(lean_object *o) {
+  unsigned csz = o->m_cs_sz;
+  if (LEAN_LIKELY(csz != 0u && csz <= FI_SMALL_MAX_SZ && (csz & 7u) == 0u)) {
+    unsigned bin = (csz >> 3) - 1u;
+    *(void **)o = g_fi_small_free[bin];
+    g_fi_small_free[bin] = o;
+    return;
+  }
+  free(o);
+}
+
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void *mi_malloc(size_t size) mi_attr_noexcept {
-  void *p = malloc(size == 0u ? 8u : size);
+  size_t n = size < sizeof(lean_object) ? sizeof(lean_object) : size;
+  void *p = malloc(n);
   if (!p) fi_oom();
+  ((lean_object *)p)->m_cs_sz = 0u;
   return p;
 }
 
 mi_decl_export void mi_free(void *p) mi_attr_noexcept {
-  free(p);
+  if (p) fi_free_obj((lean_object *)p);
 }
 
 LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned sz) {
   size_t asz = ((size_t)sz + 7u) & ~(size_t)7u;
   if (asz == 0u) asz = 8u;
+  if (LEAN_LIKELY(asz <= FI_SMALL_MAX_SZ)) {
+    unsigned bin = (unsigned)(asz >> 3) - 1u;
+    void *head = g_fi_small_free[bin];
+    if (LEAN_LIKELY(head != NULL)) {
+      g_fi_small_free[bin] = *(void **)head;
+      lean_object *o = (lean_object *)head;
+      o->m_cs_sz = (uint16_t)asz;
+      return o;
+    }
+    return fi_alloc_small_refill(bin, asz);
+  }
   lean_object *o = (lean_object *)malloc(asz);
   if (!o) fi_oom();
   o->m_cs_sz = (uint16_t)(asz <= 0xffffu ? asz : 0xffffu);
@@ -75,19 +125,22 @@ LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned 
 }
 
 LEAN_EXPORT lean_object *lean_alloc_object(size_t sz) {
-  void *p = malloc(sz == 0u ? 8u : sz);
-  if (!p) fi_oom();
-  return (lean_object *)p;
+  size_t n = sz < sizeof(lean_object) ? sizeof(lean_object) : sz;
+  lean_object *o = (lean_object *)malloc(n);
+  if (!o) fi_oom();
+  o->m_cs_sz = 0u;
+  return o;
 }
 
 LEAN_EXPORT void lean_free_object(lean_object *o) {
-  free(o);
+  fi_free_obj(o);
 }
 
 LEAN_EXPORT void lean_inc_ref_huge_n(lean_object *o, size_t n) {
   if (!lean_is_scalar(o) && o->m_rc > 0) {
-    int64_t next = (int64_t)o->m_rc + (int64_t)n;
-    o->m_rc = (next > 0x7fffffffLL) ? 0 : (int)next;
+    uint64_t cur = (uint64_t)(unsigned int)o->m_rc;
+    uint64_t lim = 0x7fffffffULL;
+    o->m_rc = (n > (size_t)(lim - cur)) ? 0 : (int)(cur + (uint64_t)n);
   }
 }
 
@@ -102,6 +155,10 @@ LEAN_EXPORT void lean_mark_persistent(lean_object *o) {
   } else if (tag == LeanArray) {
     lean_array_object *a = lean_to_array(o);
     for (size_t i = 0; i < a->m_size; i++) lean_mark_persistent(a->m_data[i]);
+  } else if (tag == LeanClosure) {
+    unsigned n = lean_closure_num_fixed(o);
+    lean_object **objs = lean_closure_arg_cptr(o);
+    for (unsigned i = 0; i < n; i++) lean_mark_persistent(objs[i]);
   }
 }
 
@@ -118,24 +175,37 @@ LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
       unsigned n = o->m_other;
       lean_object **objs = lean_ctor_obj_cptr(o);
       if (n == 0u) {
-        free(o);
+        fi_free_obj(o);
         return;
       }
       for (unsigned i = 0; i + 1u < n; i++) {
         lean_dec(objs[i]);
       }
       lean_object *tail = objs[n - 1u];
-      free(o);
+      fi_free_obj(o);
+      o = tail;
+    } else if (tag == LeanClosure) {
+      unsigned n = lean_closure_num_fixed(o);
+      lean_object **objs = lean_closure_arg_cptr(o);
+      if (n == 0u) {
+        fi_free_obj(o);
+        return;
+      }
+      for (unsigned i = 0; i + 1u < n; i++) {
+        lean_dec(objs[i]);
+      }
+      lean_object *tail = objs[n - 1u];
+      fi_free_obj(o);
       o = tail;
     } else if (tag == LeanArray) {
       lean_array_object *a = lean_to_array(o);
       for (size_t i = 0; i < a->m_size; i++) {
         lean_dec(a->m_data[i]);
       }
-      free(o);
+      fi_free_obj(o);
       return;
     } else {
-      free(o);
+      fi_free_obj(o);
       return;
     }
   }
@@ -222,7 +292,7 @@ LEAN_EXPORT lean_object *lean_panic_fn(lean_object *def_val, lean_object *msg) {
 
 /* --- Array & ByteArray Primitives --- */
 
-LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
   unsigned esz = lean_sarray_elem_size(a);
   size_t sz = lean_sarray_size(a);
   if (cap < sz) cap = sz;
@@ -234,7 +304,7 @@ LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
   return r;
 }
 
-LEAN_EXPORT lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
   return lean_copy_sarray(a, cap);
 }
 
@@ -242,6 +312,7 @@ LEAN_EXPORT lean_obj_res lean_copy_expand_array(lean_obj_arg a, bool expand) {
   size_t sz = lean_array_size(a);
   size_t cap = lean_array_capacity(a);
   if (expand) {
+    if (cap > SIZE_MAX / 2u) fi_oom();
     cap = (cap == 0u) ? 4u : (cap * 2u);
   }
   if (cap < sz) cap = sz;
@@ -308,7 +379,7 @@ LEAN_EXPORT lean_obj_res lean_byte_array_push(lean_obj_arg a, uint8_t b) {
   if (lean_is_exclusive(a) && sz < cap) {
     r = a;
   } else {
-    size_t ncap = (sz < cap) ? cap : (cap == 0u ? 8u : cap * 2u);
+    size_t ncap = (sz < cap) ? cap : (cap == 0u ? 8u : ((cap > SIZE_MAX / 2u) ? SIZE_MAX : (cap * 2u)));
     r = lean_copy_sarray(a, ncap);
   }
   lean_sarray_cptr(r)[sz] = b;
@@ -334,33 +405,28 @@ LEAN_EXPORT lean_object *lean_byte_array_copy_slice(
   size_t rem_s = s_sz - s_off;
   size_t cnt = fi_nat_to_size_clamped(len_o, rem_s);
   if (cnt == 0u) return dest;
-  if (!lean_is_scalar(dest_off_o)) fi_oom();
-  size_t d_off = lean_unbox(dest_off_o);
+  size_t d_off = fi_nat_to_size_clamped(dest_off_o, d_sz);
+  if (cnt > SIZE_MAX - d_off) fi_oom();
   size_t end_off = d_off + cnt;
-  if (end_off < d_off) fi_oom();
   size_t new_sz = (end_off > d_sz) ? end_off : d_sz;
 
   if (lean_is_exclusive(dest) && new_sz <= lean_sarray_capacity(dest)) {
     uint8_t *dp = lean_sarray_cptr(dest);
     const uint8_t *sp = lean_sarray_cptr(src);
-    if (d_off > d_sz) memset(dp + d_sz, 0, d_off - d_sz);
     memmove(dp + d_off, sp + s_off, cnt);
     lean_to_sarray(dest)->m_size = new_sz;
     return dest;
   }
 
   size_t new_cap = new_sz;
-  if (!exact) {
-    size_t dbl = lean_sarray_capacity(dest) * 2u;
-    if (dbl > new_cap) new_cap = dbl;
+  if (!exact && new_sz > d_sz) {
+    new_cap = (new_sz > SIZE_MAX / 2u) ? SIZE_MAX : (new_sz * 2u);
   }
   lean_obj_res r = lean_alloc_sarray(1u, new_sz, new_cap);
   uint8_t *rp = lean_sarray_cptr(r);
   const uint8_t *dp = lean_sarray_cptr(dest);
   const uint8_t *sp = lean_sarray_cptr(src);
-  size_t pre = (d_off < d_sz) ? d_off : d_sz;
-  if (pre > 0u) memcpy(rp, dp, pre);
-  if (d_off > d_sz) memset(rp + d_sz, 0, d_off - d_sz);
+  if (d_off > 0u) memcpy(rp, dp, d_off);
   memcpy(rp + d_off, sp + s_off, cnt);
   if (end_off < d_sz) memcpy(rp + end_off, dp + end_off, d_sz - end_off);
   lean_dec_ref(dest);
@@ -417,16 +483,37 @@ LEAN_EXPORT lean_obj_res lean_big_uint64_to_nat(uint64_t n) {
   return fi_box_u128((unsigned __int128)n);
 }
 
+static unsigned __int128 fi_add_u128_checked(unsigned __int128 a, unsigned __int128 b) {
+  unsigned __int128 r = a + b;
+  if (r < a) lean_internal_panic("fi_pack64_rt: 128-bit LeanMPZ add overflow");
+  return r;
+}
+
+static unsigned __int128 fi_mul_u128_checked(unsigned __int128 a, unsigned __int128 b) {
+  uint64_t ah = (uint64_t)(a >> 64), al = (uint64_t)a;
+  uint64_t bh = (uint64_t)(b >> 64), bl = (uint64_t)b;
+  if (ah && bh) lean_internal_panic("fi_pack64_rt: 128-bit LeanMPZ mul overflow");
+  unsigned __int128 p0 = (unsigned __int128)al * (unsigned __int128)bl;
+  unsigned __int128 p1 = (unsigned __int128)ah * (unsigned __int128)bl + (unsigned __int128)al * (unsigned __int128)bh;
+  if (p1 > (unsigned __int128)0xffffffffffffffffULL) {
+    lean_internal_panic("fi_pack64_rt: 128-bit LeanMPZ mul overflow");
+  }
+  unsigned __int128 hi = (p1 << 64);
+  unsigned __int128 r = p0 + hi;
+  if (r < p0) lean_internal_panic("fi_pack64_rt: 128-bit LeanMPZ mul overflow");
+  return r;
+}
+
 LEAN_EXPORT lean_object *lean_nat_overflow_mul(size_t a1, size_t a2) {
-  return fi_box_u128((unsigned __int128)a1 * (unsigned __int128)a2);
+  return fi_box_u128(fi_mul_u128_checked((unsigned __int128)a1, (unsigned __int128)a2));
 }
 
 LEAN_EXPORT lean_object *lean_nat_big_succ(lean_object *a) {
-  return fi_box_u128(fi_unbox_u128(a) + 1u);
+  return fi_box_u128(fi_add_u128_checked(fi_unbox_u128(a), 1u));
 }
 
 LEAN_EXPORT lean_object *lean_nat_big_add(lean_object *a1, lean_object *a2) {
-  return fi_box_u128(fi_unbox_u128(a1) + fi_unbox_u128(a2));
+  return fi_box_u128(fi_add_u128_checked(fi_unbox_u128(a1), fi_unbox_u128(a2)));
 }
 
 LEAN_EXPORT lean_object *lean_nat_big_sub(lean_object *a1, lean_object *a2) {
@@ -436,7 +523,7 @@ LEAN_EXPORT lean_object *lean_nat_big_sub(lean_object *a1, lean_object *a2) {
 }
 
 LEAN_EXPORT lean_object *lean_nat_big_mul(lean_object *a1, lean_object *a2) {
-  return fi_box_u128(fi_unbox_u128(a1) * fi_unbox_u128(a2));
+  return fi_box_u128(fi_mul_u128_checked(fi_unbox_u128(a1), fi_unbox_u128(a2)));
 }
 
 LEAN_EXPORT lean_obj_res lean_nat_pow(b_lean_obj_arg a1, b_lean_obj_arg a2) {
@@ -444,9 +531,9 @@ LEAN_EXPORT lean_obj_res lean_nat_pow(b_lean_obj_arg a1, b_lean_obj_arg a2) {
   unsigned __int128 exp = fi_unbox_u128(a2);
   unsigned __int128 acc = 1u;
   while (exp > 0u) {
-    if (exp & 1u) acc *= base;
+    if (exp & 1u) acc = fi_mul_u128_checked(acc, base);
     exp >>= 1u;
-    if (exp > 0u) base *= base;
+    if (exp > 0u) base = fi_mul_u128_checked(base, base);
   }
   return fi_box_u128(acc);
 }
@@ -474,12 +561,29 @@ LEAN_EXPORT lean_obj_res lean_nat_big_shiftr(b_lean_obj_arg a1, b_lean_obj_arg a
   return fi_box_u128(v1 >> (unsigned)sh);
 }
 
-/* Initialize `Frame.regsZeros` (persistent 524,288-byte zero ByteArray) */
+LEAN_EXPORT lean_obj_res l_BitVec_ofNat(b_lean_obj_arg w, b_lean_obj_arg n) {
+  unsigned __int128 bw = fi_unbox_u128(w);
+  unsigned __int128 vn = fi_unbox_u128(n);
+  if (bw == 0u) return lean_box(0u);
+  if (bw < 128u) {
+    unsigned __int128 mask = (((unsigned __int128)1u) << (unsigned)bw) - 1u;
+    vn &= mask;
+  }
+  return fi_box_u128(vn);
+}
+
+extern void fi_init_pack64_vm_modules(void) __attribute__((weak));
+
+/* Initialize all linked Lean `Pack64VM` runtime modules (or `Frame.regsZeros` when standalone) */
 static void fi_runtime_init_once(void) {
   static int initialized = 0;
   if (initialized) return;
   initialized = 1;
-  size_t zsz = 65536u * 8u;
+  if (fi_init_pack64_vm_modules) {
+    fi_init_pack64_vm_modules();
+    return;
+  }
+  size_t zsz = 2048u;
   lean_object *z = lean_alloc_sarray(1u, zsz, zsz);
   memset(lean_sarray_cptr(z), 0, zsz);
   lean_mark_persistent(z);
@@ -494,6 +598,7 @@ extern lean_object *fi_p64_decode_prog(lean_object *blob);
 extern lean_object *lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
     lean_object *pp, size_t pc, lean_object *hi, lean_object *mem,
     lean_object *stk, uint16_t ret_count);
+extern void p64_v6_prewarm(lean_object *pp) __attribute__((weak));
 
 typedef struct {
   lean_object *pp;       /* Persistent PackedProg */
@@ -559,8 +664,13 @@ static void load_p64_file(const char *path, LoadedP64 *out) {
     free(raw);
     exit(2);
   }
+  if ((size_t)words_len > len - 40u || (size_t)consts_len > (len - 40u) - (size_t)words_len) {
+    fprintf(stderr, "ERROR: '%s': truncated header tables\n", path);
+    free(raw);
+    exit(2);
+  }
   size_t fns_off = 40u + (size_t)words_len + (size_t)consts_len;
-  if (fns_off + (size_t)fns_cnt * 16u > len) {
+  if ((size_t)fns_cnt > (len - fns_off) / 16u) {
     fprintf(stderr, "ERROR: '%s': truncated fns table\n", path);
     free(raw);
     exit(2);
@@ -571,6 +681,11 @@ static void load_p64_file(const char *path, LoadedP64 *out) {
   memcpy(&arity, fn_rec + 8u, 2u);
   memcpy(&ret_count, fn_rec + 10u, 2u);
   memcpy(&num_slots, fn_rec + 12u, 2u);
+  if (arity != 6u) {
+    fprintf(stderr, "ERROR: '%s': expected entry arity=6, got %u\n", path, arity);
+    free(raw);
+    exit(2);
+  }
 
   lean_object *ba = lean_alloc_sarray(1u, len, len);
   memcpy(lean_sarray_cptr(ba), raw, len);
@@ -591,6 +706,11 @@ static void load_p64_file(const char *path, LoadedP64 *out) {
   out->arity = arity;
   out->ret_count = ret_count;
   out->num_slots = num_slots;
+
+  const char *no_prewarm = getenv("FI_V6_NO_PREWARM");
+  if (p64_v6_prewarm && (!no_prewarm || no_prewarm[0] == '\0' || no_prewarm[0] == '0')) {
+    p64_v6_prewarm(pp);
+  }
 }
 
 static double elapsed_ms(struct timespec t0, struct timespec t1) {
@@ -607,6 +727,11 @@ static uint64_t run_pack64_best_of(
     double *best_run_ms, double *best_init_ms) {
   if (iters == 0ULL) iters = 1ULL;
   if (reps == 0ULL) reps = 1ULL;
+  if (prog->arity != 6u) {
+    fprintf(stderr, "ERROR: run_pack64_best_of requires arity=6, got %u\n", prog->arity);
+    exit(2);
+  }
+  if (len1 > SIZE_MAX - len2 || work_bytes > SIZE_MAX - (len1 + len2)) fi_oom();
   size_t total_mem = len1 + len2 + work_bytes;
   size_t frame_bytes = (size_t)prog->num_slots * 8u;
   if (frame_bytes < 48u) frame_bytes = 48u;
@@ -707,16 +832,19 @@ static int verify_kissat_sat_model(
     size_t len1, size_t len2, lean_object *mem_obj) {
   size_t mem_sz = lean_sarray_size(mem_obj);
   const uint8_t *mp = lean_sarray_cptr(mem_obj);
+  if (len1 > SIZE_MAX - len2 || (len1 + len2) > SIZE_MAX - 63u) return 0;
   size_t work_off = ((len1 + len2) + 63u) & ~(size_t)63u;
-  if (work_off + 2376u > mem_sz) return 0;
+  if (work_off > mem_sz || 2376u > mem_sz - work_off) return 0;
 
   uint64_t mv = read_u64_le(mp + work_off + 2304u);
   uint64_t vals_ptr = read_u64_le(mp + work_off + 2368u);
   uint64_t work_ptr = (uint64_t)work_off;
-  if (mv == 0ULL || vals_ptr < work_ptr) return 0;
-  size_t vals_off = work_off + (size_t)(vals_ptr - work_ptr);
+  if (mv == 0ULL || mv > (uint64_t)(SIZE_MAX / 2u) || vals_ptr < work_ptr) return 0;
+  uint64_t rel_vals = vals_ptr - work_ptr;
+  if (rel_vals > (uint64_t)(mem_sz - work_off)) return 0;
+  size_t vals_off = work_off + (size_t)rel_vals;
   size_t model_len = (size_t)(2ULL * mv);
-  if (vals_off + model_len > mem_sz) return 0;
+  if (model_len > mem_sz - vals_off) return 0;
   const uint8_t *model = mp + vals_off;
 
   /* Verify every clause in DIMACS `cnf` has >= 1 satisfied literal */
@@ -743,7 +871,9 @@ static int verify_kissat_sat_model(
     if (i >= cnf_len || cnf[i] < '0' || cnf[i] > '9') return 0;
     uint64_t v = 0ULL;
     while (i < cnf_len && cnf[i] >= '0' && cnf[i] <= '9') {
-      v = v * 10ULL + (uint64_t)(cnf[i] - '0');
+      uint64_t d = (uint64_t)(cnf[i] - '0');
+      if (v > (UINT64_MAX - d) / 10ULL) return 0;
+      v = v * 10ULL + d;
       i++;
     }
     if (v == 0ULL) {
@@ -754,8 +884,8 @@ static int verify_kissat_sat_model(
     } else {
       in_clause = 1;
       if (!clause_sat) {
-        size_t idx = (size_t)(2ULL * (v - 1ULL));
-        int var_true = (idx < model_len && model[idx] >= 1u && model[idx] <= 127u) ? 1 : 0;
+        int var_true = (v <= mv && (size_t)(2ULL * (v - 1ULL)) < model_len &&
+                        model[2ULL * (v - 1ULL)] >= 1u && model[2ULL * (v - 1ULL)] <= 127u) ? 1 : 0;
         if (neg ? (!var_true) : var_true) clause_sat = 1;
       }
     }

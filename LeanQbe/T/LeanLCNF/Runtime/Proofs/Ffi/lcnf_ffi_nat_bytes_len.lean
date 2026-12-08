@@ -9,15 +9,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_bytes_len
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_sentinel_byte_idx
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
@@ -30,14 +25,10 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FcRec
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-
-local macro "ffi2_steps" : tactic => `(tactic| ffi_hsteps)
-local macro "ffi2_call" h:ident : tactic =>
-  `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
 private theorem mpzMeta_shr32_of_obj (o : LcnfObj) (hcap : o.cap < 2 ^ 32)
     (harr : o.arrSize < 2 ^ 32) :
@@ -101,6 +92,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
       Func.wp Γ lcnf_ffi_nat_bytes_len_body xs m Q X := by
   intro ⟨a, ⟨⟩⟩ m Q X ⟨val, objs, R, hrep, hm, hPost⟩
   dsimp only [Func.wp, lcnf_ffi_nat_bytes_len_body]
+  change LeanQbe.T.wp _ _ _ _ _
   by_cases hsmall : val < 2 ^ 63
   · rw [RtNatRep, ite_eq_left hsmall] at hrep
     subst hrep
@@ -113,31 +105,41 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
         Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : val < 2 ^ 64)]
       omega
-    ffi2_steps
-    ffi2_call hSent
-    dsimp only [ffiSentinelByteIdxSpec, vals, Tup.map, Arg.val]
-    rw [hshr1]
-    have hspec := sentinelByteIdx_tagged_iff hsmall
-    have hle8 := sentinelByteIdx_le_8 (BitVec.ofNat 64 val)
-    cases hbs : bytesOfNatS val with
-    | none =>
-      rw [hbs] at hspec hPost
-      dsimp only at hspec hPost
-      ffi2_steps <;> first
-        | exact hPost
-        | (exfalso
-           simp only [show (8 : BitVec 64).toNat = 8 from rfl] at *
-           rw [Nat.mod_eq_of_lt (by omega : sentinelByteIdx (BitVec.ofNat 64 val) < 2 ^ 64)] at *
-           omega)
-    | some bs =>
-      rw [hbs] at hspec hPost
-      dsimp only at hspec hPost
-      ffi2_steps <;> first
-        | (rw [hspec.2]; exact hPost)
-        | (exfalso
-           simp only [show (8 : BitVec 64).toNat = 8 from rfl] at *
-           rw [Nat.mod_eq_of_lt (by omega : sentinelByteIdx (BitVec.ofNat 64 val) < 2 ^ 64)] at *
-           omega)
+    sym =>
+      fsteps
+      ftactic =>
+        refine wp_call_of_spec _ _ (hSent _ _ _ _ ?_)
+        dsimp only [ffiSentinelByteIdxSpec, vals, Tup.map, Arg.val]
+        rw [hshr1]
+        have hspec := sentinelByteIdx_tagged_iff hsmall
+        have hle8 := sentinelByteIdx_le_8 (BitVec.ofNat 64 val)
+        cases hbs : bytesOfNatS val with
+        | none =>
+          rw [hbs] at hspec hPost
+          dsimp only at hspec hPost
+          sym =>
+            fsteps
+            all_goals ftactic =>
+              first
+                | exact hPost
+                | (exfalso
+                   simp only [show (8 : BitVec 64).toNat = 8 from rfl] at *
+                   rw [Nat.mod_eq_of_lt
+                     (by omega : sentinelByteIdx (BitVec.ofNat 64 val) < 2 ^ 64)] at *
+                   omega)
+        | some bs =>
+          rw [hbs] at hspec hPost
+          dsimp only at hspec hPost
+          sym =>
+            fsteps
+            all_goals ftactic =>
+              first
+                | (rw [hspec.2]; exact hPost)
+                | (exfalso
+                   simp only [show (8 : BitVec 64).toNat = 8 from rfl] at *
+                   rw [Nat.mod_eq_of_lt
+                     (by omega : sentinelByteIdx (BitVec.ofNat 64 val) < 2 ^ 64)] at *
+                   omega)
   · rw [RtNatRep, ite_eq_right hsmall] at hrep
     rcases hrep with ⟨heven, obj, hmem, haddr, hcanon⟩
     subst haddr
@@ -193,7 +195,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
     sym =>
       fsteps
       ftactic =>
-        ffi2_call hSent
+        refine wp_call_of_spec _ _ (hSent _ _ _ _ ?_)
         dsimp only [ffiSentinelByteIdxSpec, vals, Tup.map, Arg.val]
         simp only [hidxEq, htopEq]
         have hle8 := sentinelByteIdx_le_8 objs[idx].limbs.getLast!

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselLemmas4
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 6 (`opBinLeaMul?` & `x64Gpr.testJcc`)
@@ -17,6 +18,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
+open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 public section
 
@@ -24,14 +26,7 @@ public section
 
 private theorem setWidth_shl_32 (v : BitVec 64) (sc : AddrScale) :
     (v <<< sc.shift).setWidth 32 = (v.setWidth 32) <<< sc.shift := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hi64 : i < 64 := by omega
-  cases sc <;> simp [AddrScale.shift, hi, hi64] <;>
-    first
-    | (by_cases h : i < 1 <;> simp [h] <;> omega)
-    | (by_cases h : i < 2 <;> simp [h] <;> omega)
-    | (by_cases h : i < 3 <;> simp [h] <;> omega)
+  cases sc <;> bv_bit_grind [AddrScale.shift]
 
 private theorem fallsTo_leaSIB_scale_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd ra : Reg64) (sc : AddrScale) :
@@ -147,11 +142,8 @@ private theorem opBinPostZ_of_set64 {w : Width} {rd : Reg64} {rv : BitVec w.bits
     (hup : x64Mach.UpdFlags x64CondReads s { s with regs := s.regs.set64 rd rv64, status := st }
       clob) :
     OpBinPostZ [rd] z32 w rd rv clob s { s with regs := s.regs.set64 rd rv64, status := st } :=
-  ⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same, h1]), rfl,
-    x64_frame_of_eq (fun r hr => by
-      simp only [List.mem_singleton] at hr
-      exact Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr)) rfl hup,
-    fun hz' hw => by rw [Reg64s.get64_set64_same]; exact hz hz' hw⟩
+  ⟨(GprHolds.bits_iff w _ _).2 (by simp [h1]), rfl, by isel_x64_frame,
+    fun hz' hw => by simp [hz hz' hw]⟩
 
 private theorem opBin_leaMul_one_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
     (w : Width) (hw : w = .W32 ∨ w = .W64) (ra rd : Reg64) (sc : AddrScale)
@@ -180,15 +172,8 @@ private theorem opBin_leaMul_add_z [Host] {E : Int64 → MachineData → Prop} (
   rintro s1 ⟨rv1, hrv1, _, rfl⟩
   refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_addSelf_z w hw _ rd)) ?_
   rintro s2 ⟨rv2, st2, hrv2, hrvz2, rfl⟩
-  have hrd1 : (Reg64s.set64 s.regs rd rv1 |>.get64 rd).setWidth w.bits =
-      va + (va <<< sc.shift) := by
-    rw [Reg64s.get64_set64_same, hrv1, hra]
-  refine ⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same, hrv2, hrd1, hmul]),
-    rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _), fun _ hw' => by
-    rw [Reg64s.get64_set64_same, hrvz2 hw', hrd1, hmul]⟩
-  intro r hr; simp only [List.mem_singleton] at hr
-  rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr),
-    Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr)]
+  exact ⟨(GprHolds.bits_iff w _ _).2 (by simp [hrv2, hrv1, hra, hmul]), rfl, by isel_x64_frame,
+    fun _ hw' => by simp [hrvz2 hw', hrv1, hra, hmul]⟩
 
 private theorem opBin_leaMul_shl2_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
     (w : Width) (hw : w = .W32 ∨ w = .W64) (ra rd : Reg64) (va : BitVec w.bits) (s : MachineData)
@@ -203,15 +188,8 @@ private theorem opBin_leaMul_shl2_z [Host] {E : Int64 → MachineData → Prop} 
   refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_shl2_z w hw _ rd)) ?_
   rintro s2 ⟨rv2, st2, hrv2, hrvz2, rfl⟩
   have hmul : (va + (va <<< AddrScale.s2.shift)) <<< 2 = va * 12#w.bits := bv_mul12 va
-  have hrd1 : (Reg64s.set64 s.regs rd rv1 |>.get64 rd).setWidth w.bits =
-      va + (va <<< AddrScale.s2.shift) := by
-    rw [Reg64s.get64_set64_same, hrv1, hra]
-  refine ⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same, hrv2, hrd1, hmul]),
-    rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _), fun _ hw' => by
-    rw [Reg64s.get64_set64_same, hrvz2 hw', hrd1, hmul]⟩
-  intro r hr; simp only [List.mem_singleton] at hr
-  rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr),
-    Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr)]
+  exact ⟨(GprHolds.bits_iff w _ _).2 (by simp [hrv2, hrv1, hra, hmul]), rfl, by isel_x64_frame,
+    fun _ hw' => by simp [hrvz2 hw', hrv1, hra, hmul]⟩
 
 theorem opBin_leaMul_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     (k : AluBinKind) (ra rd : Reg64) (cb va : BitVec w.bits) (s : MachineData)
@@ -1433,7 +1411,7 @@ theorem wp_x64MovImmScr [Host] {E : Int64 → MachineData → Prop}
         (fun r _ hne => Reg64s.get64_set64_of_ne _ _ r _ hne.symm),
       X64RegFrame.of_set64 _ _ _ _, rfl, rfl, rfl⟩
 
-private theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
+theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
     {scr0 : List (Reg64 × BitVec 64)} {c : BitVec 64} {s : MachineData}
     (hscr : ScrOk x64Mach x64Scratch scr0 s) :
     let mv := if scr0.any (fun p => p.1 == .r11 && p.2 == c) then [] else [moviI .r11 c]
@@ -1460,7 +1438,7 @@ private theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
         (fun r _ hne => Reg64s.get64_set64_of_ne s.regs .r11 r c hne.symm),
       X64RegFrame.of_set64 _ .r11 _ _, rfl, rfl, rfl⟩
 
-private theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
+theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
     (a : AddrArg Reg64) (ha : ∀ r ∈ a.regs, r ∉ x64Scratch) :
     _root_.Program.wp (addrToExpr a).1 (fun s' =>
       ((addrToExprIns a).1.isEmpty = true → s'.regs.get64 .r10 = s.regs.get64 .r10) ∧
@@ -1841,7 +1819,8 @@ theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine _root_.Program.wp_singleton fun _ _ => ?_
       have htrunc : (Int64.ofNat b0.toNat).toBitVec.truncate 8 = BitVec.ofNat 8 b0.toNat := by
         cases b0 <;> rfl
-      simp only [t_step_simp, ConstExpr.interp, MachineData.store, Effects.All_require_write_access,
+      simp only [t_step_simp, ConstExpr.interp!, MachineData.store,
+        Effects.All_require_write_access,
         Width.bytes, haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, htrunc]
       refine Or.inl ⟨trivial, ⟨trivial, ?_⟩,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩

@@ -1,0 +1,5 @@
+(set-logic ALL)
+(declare-const a Int)
+(assert (not (=> (not (= a 2)) (=> (<= 1 a) (=> (<= a 2) (=> (not (= a 1)) false))))))
+(check-sat)
+(get-proof)

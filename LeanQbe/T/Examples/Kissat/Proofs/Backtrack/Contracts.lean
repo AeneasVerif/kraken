@@ -64,13 +64,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
   [.values, .phases_target, .phases_best, .flags, .level, .reason, .trail, .trail_pos,
     .q_stamp, .frame_trail, .heap, .pos, .score]
 
-public theorem deactivateArrs_nodup : deactivateArrs.Nodup := by decide
-public theorem assignArrs_nodup : assignArrs.Nodup := by decide
-public theorem assignDeactArrs_nodup : assignDeactArrs.Nodup := by decide
-public theorem savePhasesArrs_nodup : savePhasesArrs.Nodup := by decide
-public theorem backtrackRawArrs_nodup : backtrackRawArrs.Nodup := by decide
-public theorem backtrackArrs_nodup : backtrackArrs.Nodup := by decide
-
 private theorem deactivateArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h deactivateArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
@@ -236,11 +229,7 @@ public theorem deactivateC_le : deactivateC.toSpec.Le kissatDeactivateVariableSp
     rw [deactivateArrSet_eq]
     exact sep_cast hm' (by simp only [deactivateMem]; ac_rfl)
 
-public theorem deactivateC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : deactivateArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (deactivateC.onFootprint big F W).Le kissatDeactivateVariableSpec := by
-  arr_widen deactivateC using deactivateC_le
+arr_contract_bundle! deactivateC for kissatDeactivateVariableSpec
 
 /-- `7`-array `ArrContract` for `kissat_assign_at_level(h, lit, rsn, alvl)` when `alvl ≠ 0`
 or the no-op guard holds. -/
@@ -306,11 +295,7 @@ public theorem assignAtLevelC_le : assignAtLevelC.toSpec.Le assignAtLevelSpec :=
   simp only [hcnd', ↓reduceIte]
   exact assignAtLevelCore_le hm hNoop hPost
 
-public theorem assignAtLevelC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : assignArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (assignAtLevelC.onFootprint big F W).Le assignAtLevelSpec := by
-  arr_widen assignAtLevelC using assignAtLevelC_le
+arr_contract_bundle! assignAtLevelC for assignAtLevelSpec
 
 /-- General `13`-array `ArrContract` for `kissat_assign_at_level(h, lit, rsn, alvl)`. -/
 @[expose] public def assignAtLevelDeactC : ArrContract [i64, i32, i32, i32] [] Unit where
@@ -453,11 +438,7 @@ public theorem assignAtLevelDeactC_le : assignAtLevelDeactC.toSpec.Le assignAtLe
     simp only [hbr, ↓reduceIte] at hcore ⊢
     exact hcore
 
-public theorem assignAtLevelDeactC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : assignDeactArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (assignAtLevelDeactC.onFootprint big F W).Le assignAtLevelSpec := by
-  arr_widen assignAtLevelDeactC using assignAtLevelDeactC_le
+arr_contract_bundle! assignAtLevelDeactC for assignAtLevelSpec
 
 /-- `7`-array `ArrContract` for `kissat_assign(h, lit, rsn)` when `cur_level ≠ 0` (or no-op). -/
 @[expose] public def assignC : ArrContract [i64, i32, i32] [] Unit where
@@ -487,11 +468,7 @@ public theorem assignC_le : assignC.toSpec.Le assignSpec := by
   simp only [hcnd', ↓reduceIte]
   exact assignAtLevelCore_le hm hNoop hPost
 
-public theorem assignC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : assignArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (assignC.onFootprint big F W).Le assignSpec := by
-  arr_widen assignC using assignC_le
+arr_contract_bundle! assignC for assignSpec
 
 /-- General `13`-array `ArrContract` for `kissat_assign(h, lit, rsn)`. -/
 @[expose] public def assignDeactC : ArrContract [i64, i32, i32] [] Unit where
@@ -522,11 +499,7 @@ public theorem assignDeactC_le : assignDeactC.toSpec.Le assignSpec := by
     simp only [hbr, ↓reduceIte] at hcore ⊢
     exact hcore
 
-public theorem assignDeactC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : assignDeactArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (assignDeactC.onFootprint big F W).Le assignSpec := by
-  arr_widen assignDeactC using assignDeactC_le
+arr_contract_bundle! assignDeactC for assignSpec
 
 /-! ## 4. Phase Saving & Backtrack Contracts -/
 
@@ -568,11 +541,7 @@ public theorem updateTargetAndBestPhasesC_le :
   rw [savePhasesArrSet_eq]
   exact sep_cast hm' (by simp only [SavePhasesMem]; ac_rfl)
 
-public theorem updateTargetAndBestPhasesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : savePhasesArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (updateTargetAndBestPhasesC.onFootprint big F W).Le updateTargetAndBestPhasesSpec := by
-  arr_widen updateTargetAndBestPhasesC using updateTargetAndBestPhasesC_le
+arr_contract_bundle! updateTargetAndBestPhasesC for updateTargetAndBestPhasesSpec
 
 /-- Canonical `ArrContract` for `kissat_backtrack_without_updating_phases` (`11` arrays). -/
 @[expose] public def backtrackWithoutUpdatingPhasesC : ArrContract [i64, i64] [] Unit where
@@ -614,12 +583,7 @@ public theorem backtrackWithoutUpdatingPhasesC_le :
     rw [backtrackRawArrSet_eq]
     exact sep_cast hm' (by simp only [BacktrackRawMem]; ac_rfl)
 
-public theorem backtrackWithoutUpdatingPhasesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : backtrackRawArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (backtrackWithoutUpdatingPhasesC.onFootprint big F W).Le
-      backtrackWithoutUpdatingPhasesSpec := by
-  arr_widen backtrackWithoutUpdatingPhasesC using backtrackWithoutUpdatingPhasesC_le
+arr_contract_bundle! backtrackWithoutUpdatingPhasesC for backtrackWithoutUpdatingPhasesSpec
 
 /-- Canonical `ArrContract` for `kissat_backtrack(h, target_lvl)` (`13` arrays). -/
 @[expose] public def backtrackC : ArrContract [i64, i64] [] Unit where
@@ -665,11 +629,7 @@ public theorem backtrackC_le : backtrackC.toSpec.Le backtrackSpec := by
     rw [backtrackArrSet_eq]
     exact sep_cast hm' (by simp only [BacktrackMem]; ac_rfl)
 
-public theorem backtrackC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : backtrackArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (backtrackC.onFootprint big F W).Le backtrackSpec := by
-  arr_widen backtrackC using backtrackC_le
+arr_contract_bundle! backtrackC for backtrackSpec
 
 /-- Canonical `ArrContract` for `kissat_backtrack_after_conflict(h, target_lvl)`. -/
 @[expose] public def backtrackAfterConflictC : ArrContract [i64, i64] [] Unit := backtrackC
@@ -678,10 +638,6 @@ public theorem backtrackAfterConflictC_le :
     backtrackAfterConflictC.toSpec.Le backtrackAfterConflictSpec :=
   backtrackC_le
 
-public theorem backtrackAfterConflictC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : backtrackArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (backtrackAfterConflictC.onFootprint big F W).Le backtrackAfterConflictSpec :=
-  backtrackC_widen hsub hnd hF
+arr_contract_bundle! backtrackAfterConflictC for backtrackAfterConflictSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack

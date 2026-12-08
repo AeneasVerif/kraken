@@ -13,9 +13,9 @@ meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 meta import CecFdHost
 
 /-!
-# End-to-End 544-Fn Native `CecFrontDoor` Demo (`NativeCecFdDemo`)
+# End-to-End 541-Fn Native `CecFrontDoor` Demo (`NativeCecFdDemo`)
 
-Live `nativeOnly` showcase over `cecFdProc` (`544` fns via `CecFdHost` & `LeanQbe.Attest.runExec`):
+Live `nativeOnly` showcase over `cecFdProc` (`541` fns via `CecFdHost` & `LeanQbe.Attest.runExec`):
 1. `L = 0` combinational `evalComb` equivalence (`2:1` mux + `FullNv` `combGoldBs`/`combImplBs`).
 2. `L = 1` & `L = 2/3` sequential `TraceEquiv` (`FullNv` `seq*` + `RMAP1` `INV`/`CONST1`/`FREE`).
 3. Counterexample `MiterNonEquiv` & `FdStepSat` (`FullNv` `neImplBs`/`neCexHintsBs`) + rejection.

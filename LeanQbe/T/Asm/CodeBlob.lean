@@ -1,6 +1,6 @@
 module
 
-public import Kraken.Layout
+public import Kraken.LayoutSpec
 
 /-!
 # Target-Neutral `CodeBlob`, `RelaxChoices` & `AsmArch` Abstraction
@@ -146,14 +146,14 @@ structure AsmArch (Instr Const : Type) where
   assemble : RelaxChoices → Kraken.Program Instr Const → Except String CodeBlob
 
 /-- Target-generic code-image refinement invariant connecting `CodeBlob` bytes to a
-`Kraken.Layout` and `DecodeRel` at every directive index. -/
+`Kraken.LayoutSpec` and `DecodeRel` at every directive index. -/
 @[expose] def CodeBlobRefinesProg {Instr Const : Type}
     (DecodeRel : DecodeRelType Instr)
     (maxInsnSize : Nat)
     (evalWord : Nat → Const → Option (List UInt8))
     (labelsOf : Kraken.Executable Instr Const → Kraken.Label → Int64)
     (prog : Kraken.Program Instr Const)
-    (layout : Kraken.Layout Instr Const)
+    (layout : Kraken.LayoutSpec Instr Const)
     (blob : CodeBlob) : Prop :=
   let exe := layout.apply prog
   blob.bytes.size = exe.sizeBefore prog.length ∧
@@ -199,7 +199,7 @@ theorem CodeBlobRefinesProg.mono {Instr Const : Type}
     (himpl : ∀ bs sz inst pc labels, D₁ bs sz inst pc labels → D₂ bs sz inst pc labels)
     {maxSz : Nat} {evalW : Nat → Const → Option (List UInt8)}
     {labelsOf : Kraken.Executable Instr Const → Kraken.Label → Int64}
-    {prog : Kraken.Program Instr Const} {layout : Kraken.Layout Instr Const} {blob : CodeBlob}
+    {prog : Kraken.Program Instr Const} {layout : Kraken.LayoutSpec Instr Const} {blob : CodeBlob}
     (h : CodeBlobRefinesProg D₁ maxSz evalW labelsOf prog layout blob) :
     CodeBlobRefinesProg D₂ maxSz evalW labelsOf prog layout blob := by
   refine ⟨h.1, h.2.1, fun i hi => ?_⟩

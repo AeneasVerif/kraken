@@ -202,6 +202,27 @@ def o2 : OptConfig := {}
 join-to-join dead-parameter chains. -/
 def o3 : OptConfig := { dcePRounds := 2 }
 
+/-- DOIT Constant-Time safe `OptConfig` preset: disables loop hoisting (`licm := false`),
+loop peeling/rotation, load/assumption erasure (`memLoad`, `loadGather`, `assumeBits`,
+`assumeElim`, `deadLoadElim`, `copyWiden`, `addrRange`), and branch/epilogue rewriting
+(`pathCond`, `condThread`, `tailDup`, `mergeRets`). -/
+def ctSafe : OptConfig :=
+  { peel := false
+  , zeroPeel := false
+  , memLoad := false
+  , loadGather := false
+  , assumeBits := false
+  , assumeElim := false
+  , deadLoadElim := false
+  , copyWiden := false
+  , addrRange := false
+  , licm := false
+  , loopRotate := false
+  , pathCond := false
+  , condThread := false
+  , tailDup := false
+  , mergeRets := false }
+
 end OptConfig
 
 /-- True iff `tf` contains any `.group` node (`false` on loop-free flat leaf functions). -/
@@ -234,12 +255,12 @@ def hasSimpGroupB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig →
   | _, .cons b bs => hasSimpGroup b || hasSimpGroupB bs
 end
 
-/-- Renormalize and run `Func.simplifyGroupPlan` (with trailing `Func.renorm`) only when a join
-candidate is present. -/
+/-- Run `SgpImpl.simplifyGroupPlanFlat` when a join candidate is present, otherwise renormalize
+via `denoteFunc`. -/
 def Func.simplifyGroupFast {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if hasSimpGroup tf then
-    Func.renorm (Func.simplifyGroupPlan (denoteFunc tf))
+    denoteFunc (SgpImpl.simplifyGroupPlanFlat as tf)
   else denoteFunc tf
 
 /-- Renormalize and apply bounded loop peeling (`Func.peel`) only to compact single-loop
@@ -248,7 +269,7 @@ multi-loop functions. -/
 def Func.peelFastWith (budget maxSize : Nat) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
-    Func.renorm (Func.peel (denoteFunc tf) budget)
+    denoteFunc (Peel.peelFlat as tf budget)
   else denoteFunc tf
 
 /-- Renormalize and apply bounded loop peeling (`Func.peel`) to compact single-loop functions
@@ -327,82 +348,74 @@ def sharedRetConsts {rs : List Ty} (tf : TFlat rs) : List (Tup Val rs) :=
 def constRetSig {rs : List Ty} (consts : List (Tup Val rs)) : List (List Ty) :=
   consts.map fun _ => []
 
-/-- Build zero-parameter constant-return trampoline blocks `{ jump exit_lbl K }`. -/
-def mkConstRetBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) : (consts : List (Tup Val rs)) → Blocks V L rs (constRetSig consts)
-  | [] => .nil
-  | c :: cs => .cons (fun () => .jump exit_lbl (tupOfImm c)) (mkConstRetBlocks exit_lbl cs)
+/-- Fresh block-parameter de Bruijn variable indices for `ret (toArgTup r_params)`. -/
+def retIdxs : (ts : List Ty) → Tup (Arg K) ts
+  | [] => ()
+  | _ :: ts => (.var ts.length, retIdxs ts)
 
-/-- Lookup the trampoline label for all-immediate return tuple `v`. -/
-def lookupConstLbl {L : List Ty → Type} {rs : List Ty} :
-    (consts : List (Tup Val rs)) → Tup L (constRetSig consts) → Tup Val rs → Option (L [])
-  | [], _, _ => none
-  | c :: cs, (l, ls), v =>
-    if tupValBeq c v then some l else lookupConstLbl cs ls v
+/-- Relative de Bruijn offset of constant return tuple `v` inside `consts` (newest-first, matching
+`pushTup`: `c :: cs` places `c` at offset `cs.length`). -/
+def findConstOffset {rs : List Ty} : List (Tup Val rs) → Tup Val rs → Option Nat
+  | [], _ => none
+  | c :: cs, v =>
+    if tupValBeq c v then some cs.length
+    else findConstOffset cs v
+
+/-- Build `TBlocks` for zero-parameter constant-return trampolines `{ jump exitIdx K }`. -/
+def mkConstRetTBlocks (exitIdx : Nat) {rs : List Ty} :
+    (consts : List (Tup Val rs)) → TBlocks rs (constRetSig consts)
+  | [] => .nil
+  | c :: cs => .cons (.jump exitIdx (tupOfImm c)) (mkConstRetTBlocks exitIdx cs)
 
 mutual
-/-- Replace all `.ret vs` with a jump to a matching shared constant-return trampoline in `cLbls`
-(when `vs` is all-immediate and listed in `consts`) or to `exit_lbl` otherwise. -/
-def Expr.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) (consts : List (Tup Val rs))
-    (cLbls : Tup L (constRetSig consts)) : Expr V L rs → Expr V L rs
-  | .let_ op k => .let_ op fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
-  | .load t a k => .load t a fun v => (k v).mergeRetsWith exit_lbl consts cLbls
-  | .store v a k => .store v a (k.mergeRetsWith exit_lbl consts cLbls)
-  | .call f args k => .call f args fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
-  | .jnz c t e =>
-    .jnz c (t.mergeRetsWith exit_lbl consts cLbls) (e.mergeRetsWith exit_lbl consts cLbls)
+/-- Rewrite every `.ret vs` inside `tf` into a jump to a matching shared constant-return trampoline
+at `baseIdx + off` (when `vs` is all-immediate and in `consts`) or to `baseIdx + consts.length`
+(the shared exit block) otherwise, shifting `baseIdx` across inner `group` binders. -/
+def TFlat.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
+    TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (k.mergeRetsAux baseIdx consts)
+  | .load t a k => .load t a (k.mergeRetsAux baseIdx consts)
+  | .store v a k => .store v a (k.mergeRetsAux baseIdx consts)
+  | .call f bs args k => .call f bs args (k.mergeRetsAux baseIdx consts)
+  | .jnz c t e => .jnz c (t.mergeRetsAux baseIdx consts) (e.mergeRetsAux baseIdx consts)
   | .jump j args => .jump j args
   | .ret vs =>
     match tupImm? vs with
     | some v =>
-      match lookupConstLbl consts cLbls v with
-      | some cl => .jump cl ()
-      | none => .jump exit_lbl vs
-    | none => .jump exit_lbl vs
+      match findConstOffset consts v with
+      | some off => .jump (ts := []) (baseIdx + off) ()
+      | none => .jump (baseIdx + consts.length) vs
+    | none => .jump (baseIdx + consts.length) vs
   | .exit f args => .exit f args
   | .hlt => .hlt
-  | .group bodies k =>
-    .group (fun Js => (bodies Js).mergeRetsWith exit_lbl consts cLbls)
-      (fun Js => (k Js).mergeRetsWith exit_lbl consts cLbls)
+  | .group (sig := sig) bodies k =>
+    .group (bodies.mergeRetsAux (baseIdx + sig.length) consts)
+      (k.mergeRetsAux (baseIdx + sig.length) consts)
 
-/-- Block-list companion of `Expr.mergeRetsWith`. -/
-def Blocks.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) (consts : List (Tup Val rs))
-    (cLbls : Tup L (constRetSig consts)) :
-    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+/-- Block-list companion of `TFlat.mergeRetsAux`. -/
+def TBlocks.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
+    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
-  | _, .cons b bs =>
-    .cons (fun xs => (b xs).mergeRetsWith exit_lbl consts cLbls)
-      (bs.mergeRetsWith exit_lbl consts cLbls)
+  | _, .cons b bs => .cons (b.mergeRetsAux baseIdx consts) (bs.mergeRetsAux baseIdx consts)
 end
 
-/-- Replace all `.ret vs` with `.jump exit_lbl vs` throughout an `Expr`. -/
-def Expr.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) (e : Expr V L rs) : Expr V L rs :=
-  e.mergeRetsWith exit_lbl [] ()
-
-/-- Block-list companion of `Expr.mergeRets`. -/
-def Blocks.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) {sig : List (List Ty)} (bs : Blocks V L rs sig) : Blocks V L rs sig :=
-  bs.mergeRetsWith exit_lbl [] ()
+/-- Direct `TFlat` unified epilogue + constant-return trampoline merge. -/
+def TFlat.mergeRets {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  if tflatRets tf ≥ 2 then
+    let consts := sharedRetConsts tf
+    .group (sig := rs :: constRetSig consts)
+      (.cons (.ret (retIdxs rs)) (mkConstRetTBlocks consts.length consts))
+      (tf.mergeRetsAux 0 consts)
+  else
+    tf
 
 /-- Unified Epilogue & Constant-Return Trampoline Merging (`Func.mergeRets`): when a function has
-`≥ 2` `.ret` sites, rewrite the body into a single outer `Expr.group` with one shared exit join
-block `exit_blk(ret_vals) -> .ret ret_vals` plus one zero-parameter trampoline block
-`const_blk() -> .jump exit_blk K` for each all-immediate return tuple `K` used at `≥ 2` sites,
-redirecting matching constant returns to their shared trampoline and all other returns to
-`exit_blk`. Single-return (`retCount ≤ 1`) functions bypass rewriting without modifying the body. -/
+`≥ 2` `.ret` sites, delegate to `TFlat.mergeRets` via `reifyFunc` / `denoteFunc`; single-return
+(`retCount ≤ 1`) functions bypass rewriting without modifying the body. -/
 def Func.mergeRets {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if tflatRets tf ≥ 2 then
-    let consts := sharedRetConsts tf
-    fun V L params =>
-      .group (sig := rs :: constRetSig consts)
-        (fun (exit_lbl, _) =>
-          .cons (fun r_params => .ret (toArgTup r_params))
-            (mkConstRetBlocks exit_lbl consts))
-        (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
+    denoteFunc tf.mergeRets
   else f
 
 /-- Pre-`Legal` value-optimization core (`fold → canon → copy → gvn → copy → fold`). -/
@@ -653,22 +666,14 @@ def Func.lateOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
 theorem Func.mergeRets_eq {as rs : List Ty} (f : Func as rs) :
     Func.mergeRets f =
       let tf := reifyFunc f
-      if tflatRets tf ≥ 2 then
-        let consts := sharedRetConsts tf
-        fun V L params =>
-          .group (sig := rs :: constRetSig consts)
-            (fun (exit_lbl, _) =>
-              .cons (fun r_params => .ret (toArgTup r_params))
-                (mkConstRetBlocks exit_lbl consts))
-            (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
-      else f :=
+      if tflatRets tf ≥ 2 then denoteFunc tf.mergeRets else f :=
   rfl
 
 theorem Func.simplifyGroupFast_eq {as rs : List Ty} (f : Func as rs) :
     Func.simplifyGroupFast f =
       let tf := reifyFunc f
       if hasSimpGroup tf then
-        Func.renorm (Func.simplifyGroupPlan (denoteFunc tf))
+        denoteFunc (SgpImpl.simplifyGroupPlanFlat as tf)
       else denoteFunc tf :=
   rfl
 
@@ -676,7 +681,7 @@ theorem Func.peelFastWith_eq (budget maxSize : Nat) {as rs : List Ty} (f : Func 
     Func.peelFastWith budget maxSize f =
       let tf := reifyFunc f
       if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
-        Func.renorm (Func.peel (denoteFunc tf) budget)
+        denoteFunc (Peel.peelFlat as tf budget)
       else denoteFunc tf :=
   rfl
 
@@ -688,7 +693,7 @@ theorem Func.peelFast_eq {as rs : List Ty} (f : Func as rs) (budget : Nat := 24)
     Func.peelFast f budget =
       let tf := reifyFunc f
       if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ 40 then
-        Func.renorm (Func.peel (denoteFunc tf) budget)
+        denoteFunc (Peel.peelFlat as tf budget)
       else denoteFunc tf :=
   rfl
 

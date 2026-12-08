@@ -18,12 +18,14 @@ import LeanQbe.T.OptFlatLoadGatherLemmas
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
+import LeanQbe.T.FastInterp.LoadGatherPass
 import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
@@ -430,22 +432,22 @@ private theorem gatherFi_spec6At :
 
 /-! ## 5. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_callsOk
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_spec
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlat_callsOk
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlat_spec
-#print axioms LeanQbe.T.OptFlatLoadGather.denoteFunc_loadGatherFlat
-#print axioms LeanQbe.T.Func.loadGather_wf
-#print axioms LeanQbe.T.Func.loadGather_spec
-#print axioms LeanQbe.T.Func.loadGather_callsOk
-#print axioms LeanQbe.T.Func.lateCorePostWith_wf
-#print axioms LeanQbe.T.Func.lateCorePostWith_spec
-#print axioms LeanQbe.T.Func.lateCorePost_callsOk
-#print axioms LeanQbe.T.midStageFlat_toFn
-#print axioms LeanQbe.T.FastInterp.FiPassKind.apply_tflatPass
-#print axioms LeanQbe.T.FastInterp.fiPrepassFlat_tflatPass
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlat_tflatPass
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_wfCheck
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_callsOk
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_spec
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlat_wfCheck
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlat_callsOk
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlat_spec
+#assert_std3 LeanQbe.T.OptFlatLoadGather.denoteFunc_loadGatherFlat
+#assert_std3 LeanQbe.T.Func.loadGather_wf
+#assert_std3 LeanQbe.T.Func.loadGather_spec
+#assert_std3 LeanQbe.T.Func.loadGather_callsOk
+#assert_std3 LeanQbe.T.Func.lateCorePostWith_wf
+#assert_std3 LeanQbe.T.Func.lateCorePostWith_spec
+#assert_std3 LeanQbe.T.Func.lateCorePost_callsOk
+#assert_std3 LeanQbe.T.midStageFlat_toFn
+#assert_std3 LeanQbe.T.FastInterp.FiPassKind.apply_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFlat_tflatPass
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlat_tflatPass
 
 end LeanQbeTest.T.LoadGatherWireTest

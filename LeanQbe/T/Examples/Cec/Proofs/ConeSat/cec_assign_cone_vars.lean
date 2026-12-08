@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -33,7 +32,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
@@ -208,16 +206,21 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                     omega
                 · tactic =>
                     exfalso
-                    simp only [hwg_get, encodeGate64_hi_toNat, bv32_two_toNat] at *
-                    omega
+                    simp only [hwg_get, encodeGate64_hi_toNat, bv32_two_toNat,
+                      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at *
+                    bv_omega
                 · tactic =>
                     exfalso
-                    simp only [hci_get, hwg_nd, encodeGate64_lo_ushr1] at *
-                    omega
+                    rw [hl0_eq, hci_get] at hc
+                    have h1 : (gate.1.toBitVec >>> (1 : Nat)).toNat = gate.1.toNat / 2 := by
+                      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]; rfl
+                    rw [h1] at hc; omega
                 · tactic =>
                     exfalso
-                    simp only [hci_get, hwg_nd, encodeGate64_hi_ushr1] at *
-                    omega
+                    rw [hl1_eq, hci_get] at hc
+                    have h1 : (gate.2.toBitVec >>> (1 : Nat)).toNat = gate.2.toNat / 2 := by
+                      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]; rfl
+                    rw [h1] at hc; omega
                 · tactic =>
                     refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
                     dsimp only [vals, Arg.val]

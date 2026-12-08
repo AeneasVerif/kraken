@@ -8,21 +8,16 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Clause-Writing WP Helpers for `bv_dimacs_write` (`Proofs.Tseitin.bv_dimacs_write_clauses`)
 
 Factoring `wp_writeLitGrow`, `wp_writeEndGrow`, `wp_writeClause{1,2,3}`,
 `wp_writeAndClause3`, `wp_writeIteClauses`, and `wp_writeAndClauses` out of
-`Proofs.Tseitin.bv_dimacs_write` to keep each proof module comfortably under `1,500` lines.
+`Proofs.Tseitin.bv_dimacs_write`.
 -/
 
 set_option autoImplicit false
@@ -30,18 +25,13 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Sat LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
+open Std Std.Sat Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
-open scoped LeanQbe.T.FC
-
-@[local framecalc ←] private theorem bytes_append_fc' (a : BitVec 64) (xs ys : List UInt8)
-    (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
-    (h : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) m) :
-    bytes a (xs ++ ys) m :=
-  FC.bytes_append_imp a xs ys hfit m h
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
@@ -63,13 +53,13 @@ public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X
       (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
         (Arg.var cur, Arg.var lit, ()) k) m := by
-  have hfit_split :
-      (encodeDimacsLit (litToDimacs { toBitVec := lit })).length + restLen ≤ 2 ^ 64 := by
-    omega
-  rw [region_split hfit_split] at hm; c0_hcall hWriteLit
-  refine ⟨_, (by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; omega),
-    (by framecalc using hm), fun m' hm' => ?_⟩
-  dsimp only; apply hk m'; rw [hcur] at hm' ⊢; rw [ptr_add_ofNat]
+  rw [region_split (by omega)] at hm
+  apply wp_call_of_spec; apply hWriteLit
+  try dsimp only [bvWriteLitSpec, vals, Arg.val, Prod.fst, Prod.snd]
+  refine ⟨_, by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; omega,
+    by framecalc using hm, fun m' hm' => ?_⟩
+  try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
+  apply hk m'; rw [hcur] at hm' ⊢; rw [ptr_add_ofNat]
   change (bytes base (pref ++ encodeDimacsLit (litToDimacs { toBitVec := lit })) ⋆
     region (base + BitVec.ofNat 64 (pref.length +
       (encodeDimacsLit (litToDimacs { toBitVec := lit })).length)) restLen ⋆ R) m'
@@ -87,9 +77,12 @@ public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       wp Γ Q X (k (cur + 2#64, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var cur, ()) k) m := by
-  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm; c0_hcall hWriteEnd
-  refine ⟨_, (by omega), (by framecalc using hm), fun m' hm' => ?_⟩
-  dsimp only; apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
+  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm
+  apply wp_call_of_spec; apply hWriteEnd
+  try dsimp only [bvWriteClauseEndSpec, vals, Arg.val, Prod.fst, Prod.snd]
+  refine ⟨_, by omega, by framecalc using hm, fun m' hm' => ?_⟩
+  try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
+  apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
 
 public theorem wp_writeClause1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
@@ -259,29 +252,32 @@ public theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length).toNat =
       cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length :=
     bv64_add_ofNat_toNat (by omega)
-  c0_hstraight; rw [Nat.add_assoc] at hm1
-  refine wp_writeLitGrow hWriteLit base _ _ (l0 ^^^ 1#32) _ R m1 hcur1 ?_ ?_ hm1 _ fun m2 hm2 => ?_
-  · simp only [List.length_append]; omega
-  · rw [hcur1n]; omega
-  · have hcur2 :
-        (cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
-        BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length =
-        base + BitVec.ofNat 64 ((pref ++ encodeDimacsLit (litToDimacs { toBitVec := v63 })) ++
-          encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
-      rw [hcur1, BitVec.add_assoc, ← BitVec.ofNat_add]; simp only [List.length_append]
-    have hcur2n : ((cur + BitVec.ofNat 64
-        (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
-        BitVec.ofNat 64
-          (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length).toNat =
-        cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
-          (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
-      rw [bv64_add_ofNat_toNat (by rw [hcur1n]; omega), hcur1n]
-    c0_hstraight
-    refine wp_writeClause1 hWriteLit hWriteEnd base _ _ (l1 ^^^ 1#32) restLen R m2 hcur2 ?_ ?_ hm2
-      cont fun m3 hm3 => ?_
-    · simp only [List.length_append]; omega
-    · rw [hcur2n]; omega
-    · simp only [List.append_assoc] at hk hm3 ⊢; exact hk m3 hm3
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rw [Nat.add_assoc] at hm1
+      refine wp_writeLitGrow hWriteLit base _ _ (l0 ^^^ 1#32) _ R m1 hcur1
+        (by simp only [List.length_append]; omega) (by rw [hcur1n]; omega) hm1 _ fun m2 hm2 => ?_
+      have hcur2 :
+          (cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
+          BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length =
+          base + BitVec.ofNat 64 ((pref ++ encodeDimacsLit (litToDimacs { toBitVec := v63 })) ++
+            encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
+        rw [hcur1, BitVec.add_assoc, ← BitVec.ofNat_add]; simp only [List.length_append]
+      have hcur2n : ((cur + BitVec.ofNat 64
+          (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length) +
+          BitVec.ofNat 64
+            (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length).toNat =
+          cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
+            (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
+        rw [bv64_add_ofNat_toNat (by rw [hcur1n]; omega), hcur1n]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_writeClause1 hWriteLit hWriteEnd base _ _ (l1 ^^^ 1#32) restLen R m2 hcur2
+            (by simp only [List.length_append]; omega) (by rw [hcur2n]; omega) hm2 cont
+            fun m3 hm3 => ?_
+          simp only [List.append_assoc] at hk hm3 ⊢; exact hk m3 hm3
 
 public theorem wp_writeIteClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)

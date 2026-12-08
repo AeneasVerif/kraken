@@ -6,6 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Regression tests for `FC.atomizeHyp` with local `let` definitions and dependent proof terms
@@ -553,10 +554,7 @@ end FoldPkOptionTests
 
 /-! ## 9. Axiom audit (`≤ {propext, Classical.choice, Quot.sound}`) -/
 
-open Lean in
-run_meta do
-  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let targets : Array Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``dupWords_length,
     ``let_list_set_chained_load_store,
     ``let_transformed_list_set_chained,
@@ -572,10 +570,3 @@ run_meta do
     ``foldPk_true_with_normIdx_closes_without_rename,
     ``foldPk_true_branch_pure_hyp_and_target
   ]
-  for nm in targets do
-    let axs ← Lean.collectAxioms nm
-    for ax in axs do
-      if !allowed.contains ax then
-        throwError "unexpected axiom `{ax}` in `{nm}`"
-
-end FCAtomizeLetCheckTest

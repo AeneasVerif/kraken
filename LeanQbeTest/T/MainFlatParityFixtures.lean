@@ -5,6 +5,7 @@ public import LeanQbe.T.MainHints
 public import LeanQbe.T.Examples.LitmusProgsProg
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.LitmusProgsProg
@@ -177,5 +178,10 @@ theorem litmusTFlatMod_wf : litmusTFlatMod.all TFlatFn.wfCheck = true := by deci
   let totFns := litmusAllTFlatMod.length + lratBytesTFlatMod.length + plain1TFlatMod.length
   IO.println (s!"OK ({tag} total): {totFns} fns across 3 suites, 0 diff | " ++
     s!"flat={totFlatMs}ms vs pho={totPhoMs}ms ({spd})")
+
+
+#assert_std3 divModFlat_wf
+#assert_std3 assumeLoopFlat_wf
+#assert_std3 litmusTFlatMod_wf
 
 end LeanQbeTest.T.MainFlatParityFixtures

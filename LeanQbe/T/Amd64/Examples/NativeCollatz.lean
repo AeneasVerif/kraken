@@ -2,18 +2,13 @@ module
 
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.MainCertSeg
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSegElab
+public import LeanQbe.T.MainCertSegApi
+import LeanQbe.T.Amd64.Native.RealizeElab
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
-meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Examples.Native.Collatz
-meta import LeanQbe.T.Native.ExecConfig
-meta import LeanQbe.T.MainHints
 
 /-!
 # Closed x86-64 Realization of `Collatz` (`LeanQbe.T.Amd64.Examples.NativeCollatz`)
@@ -33,31 +28,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Collatz
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-open scoped LeanQbe.T in
-linked_seg_cert! collatzCert
-  x64Target x64Layout x64LegalTarget x64LabelClean collatzUnit.mod (hints := live) (chunkSize := 1)
-
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_native_image collatzImg := collatzCert.code exports ["collatz_check"]
-
-public theorem collatz_abiClean : abiClean collatzCert.code = true := by
-  t_kernel_rfl
-
-public theorem collatz_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + collatzImg.text.size < 2 ^ 64 →
-      noBareRelLabelProg (collatzImg.hostOf base).prog = true := by
-  intro base hfit
-  change noBareRelLabelProg (x64V2HostOfCheck collatzImg.check base).prog = true
-  rw [(checkImage_loaded collatzImg.check base hfit).1]
-  t_kernel_rfl
-
-/-- Closed host-free x86-64 realization of `collatzUnit` (`0` build hypotheses, `abiClean`,
-`@[expose]` for `runAttested`'s kernel reduction). -/
-@[expose, native_realization] public noncomputable def collatzReal :
-    Realization byteSem collatzUnit :=
-  realizeLinked collatzUnit collatzCert (by decide)
-    collatzImg ["collatz_check"] (ImageOk.of_checkValidNat collatzImg.valid)
-    collatzImg.hostOf collatzImg.loaded collatz_abiClean collatz_noBareRelLabel
+qbe_realize collatzUnit exports ["collatz_check"] (name := collatz)
 
 /-- Closed host-free x86-64 `CodeImage.Spec` for `collatz_check(n, fuel)`. -/
 public theorem collatz_x64_spec (n fuel : UInt64) :

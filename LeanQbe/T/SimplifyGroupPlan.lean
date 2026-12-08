@@ -300,159 +300,308 @@ def expandKeepLabels {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | true :: ks, _ :: sig, (j, js) => (.keep j, expandKeepLabels ks sig js)
   | false :: ks, _ :: sig, js => (.dead, expandKeepLabels ks sig js)
 
+/-! ## Canonical first-order `TFlat` validator & rewriter (`validatePlanFlat`, `rewriteExprFlat`) -/
+
+/-- Insert a type-tagged tuple into a de Bruijn level `Trie` environment. -/
+def sgpInsertTup {α : Type} {W : α → Type} (depth : Nat) (env : Trie ((a : α) × W a)) :
+    {ts : List α} → Tup W ts → Trie ((a : α) × W a)
+  | [], () => env
+  | a :: _, (w, ws) => sgpInsertTup (depth + 1) (env.insert depth ⟨a, w⟩) ws
+
+/-- Initialize a `Trie` environment for parameter types `as`. -/
+def sgpInitEnv {W : Ty → Type} (fresh : ∀ {t : Ty}, K t → Nat → W t) (as : List Ty) :
+    Trie ((t : Ty) × W t) :=
+  sgpInsertTup 0 .empty (tupFreshWith fresh as (Tup.levels as 0) 0)
+
+/-- Resolve an input operand `Arg K t` in a level-indexed variable `Trie`. -/
+def sgpResolveArg (depth : Nat) (env : Trie ((t : Ty) × Arg K t))
+    {t : Ty} : Arg K t → Arg (Arg K) t
+  | .imm c => .imm c
+  | .var idx =>
+    match env.find? (depth - 1 - idx) with
+    | some ⟨t', w⟩ =>
+      match castTy t' t w with
+      | some w' => .var w'
+      | none => .imm default
+    | none => .imm default
+
+/-- Tuple companion of `sgpResolveArg`. -/
+def sgpResolveArgs (depth : Nat) (env : Trie ((t : Ty) × Arg K t)) :
+    {ts : List Ty} → Tup (Arg K) ts → Tup (Arg (Arg K)) ts
+  | [], () => ()
+  | _ :: _, (a, as) => (sgpResolveArg depth env a, sgpResolveArgs depth env as)
+
+/-- Resolve a `BoolL` flag in a level-indexed label `Trie`. -/
+def sgpResolveBoolL (depth : Nat) (env : Trie ((ts : List Ty) × BoolL ts))
+    (ts : List Ty) (j : Nat) : Bool :=
+  match env.find? (depth - 1 - j) with
+  | some ⟨ts', b⟩ =>
+    match listTyDecEq ts' ts with
+    | isTrue _ => b
+    | isFalse _ => false
+  | none => false
+
+/-- First-order `PlanL` payload matching PHOAS `PlanL`. -/
+inductive PlanLFlat (rs : List Ty) : List Ty → Type
+  | keep {ts : List Ty} (outLbl : Nat) : PlanLFlat rs ts
+  | dead {ts : List Ty} : PlanLFlat rs ts
+  | splice {ts : List Ty} (body : Nat → Nat → Tup (Arg K) ts → TFlat rs) : PlanLFlat rs ts
+
+/-- Resolve a `PlanLFlat` entry in a level-indexed label `Trie`. -/
+def sgpResolvePlanL {rs : List Ty} (depth : Nat) (env : Trie ((ts : List Ty) × PlanLFlat rs ts))
+    (ts : List Ty) (j : Nat) : PlanLFlat rs ts :=
+  match env.find? (depth - 1 - j) with
+  | some ⟨ts', l⟩ =>
+    match listTyDecEq ts' ts with
+    | isTrue eq => eq ▸ l
+    | isFalse _ => .dead
+  | none => .dead
+
+/-- Tuple of `.dead` `PlanLFlat` labels matching `sig`. -/
+def deadTupFlat {rs : List Ty} : (sig : List (List Ty)) → Tup (PlanLFlat rs) sig
+  | [] => ()
+  | _ :: sig => (.dead, deadTupFlat sig)
+
+/-- Expand kept output label levels `Tup KL (filterSig ks sig)` to `Tup (PlanLFlat rs)`. -/
+def expandKeepFlat {rs : List Ty} :
+    (ks : List Bool) → (sig : List (List Ty)) → Tup KL (filterSig ks sig) → Tup (PlanLFlat rs) sig
+  | _, [], () => ()
+  | [], _ :: sig, () => (.dead, deadTupFlat sig)
+  | true :: ks, _ :: sig, (j, js) => (.keep j, expandKeepFlat ks sig js)
+  | false :: ks, _ :: sig, js => (.dead, expandKeepFlat ks sig js)
+
+/-- Fallback `.hlt` `TBlocks` for structural plan-mismatch cases. -/
+def mkHltTBlocks {rs : List Ty} : (sig : List (List Ty)) → TBlocks rs sig
+  | [] => .nil
+  | _ :: sig => .cons .hlt (mkHltTBlocks sig)
+
 mutual
 /-- Single-pass `O(N)` validator checking plan structure and verifying no reachable `.jump`
-targets a dropped (`.dead`) label. -/
-def validatePlan {rs : List Ty} (plan : SimpPlan) : Expr UnitV BoolL rs → Bool
-  | .let_ (ts := ts) _ k =>
-    match plan with | .node1 pk => validatePlan pk (k (Tup.units ts)) | _ => false
-  | .load _ _ k =>
-    match plan with | .node1 pk => validatePlan pk (k ()) | _ => false
-  | .store _ _ k =>
-    match plan with | .node1 pk => validatePlan pk k | _ => false
-  | .call _ (bs := bs) _ k =>
-    match plan with | .node1 pk => validatePlan pk (k (Tup.units bs)) | _ => false
+targets a dropped (`.dead`) label directly on `TFlat`. -/
+def validatePlanFlat {rs : List Ty} (plan : SimpPlan)
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × BoolL ts)) : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+    match plan with | .node1 pk => validatePlanFlat pk inLD inLE k | _ => false
   | .jnz _ t e =>
-    match plan with | .node2 pt pe => validatePlan pt t && validatePlan pe e | _ => false
-  | .jump ok _ =>
-    match plan with | .leaf => ok | _ => false
+    match plan with
+    | .node2 pt pe => validatePlanFlat pt inLD inLE t && validatePlanFlat pe inLD inLE e
+    | _ => false
+  | .jump (ts := ts) j _ =>
+    match plan with | .leaf => sgpResolveBoolL inLD inLE ts j | _ => false
   | .ret _ | .exit _ _ | .hlt =>
     match plan with | .leaf => true | _ => false
   | .group (sig := sig) bodies k =>
     match plan with
-    | .group .unwrap _ pk => validatePlan pk (k (allFalse sig))
+    | .group .unwrap _ pk =>
+      validatePlanFlat pk (inLD + sig.length) (sgpInsertTup inLD inLE (allFalse sig)) k
     | .group (.splice idx) pbs pk =>
-      validateSpliceBlock idx pbs (bodies (allFalse sig)) &&
-      validatePlan pk (k (oneTrue idx sig))
+      let inLD' := inLD + sig.length
+      validateSpliceBlockFlat idx pbs inLD' (sgpInsertTup inLD inLE (allFalse sig)) bodies &&
+      validatePlanFlat pk inLD' (sgpInsertTup inLD inLE (oneTrue idx sig)) k
     | .group (.filter keep) pbs pk =>
+      let inLD' := inLD + sig.length
       let ls := boolTup keep sig
-      validateFilteredBlocks keep pbs (bodies ls) &&
-      validatePlan pk (k ls)
+      let inLE' := sgpInsertTup inLD inLE ls
+      validateFilteredBlocksFlat keep pbs inLD' inLE' bodies &&
+      validatePlanFlat pk inLD' inLE' k
     | _ => false
+termination_by structural plan
 
-/-- Validate the single spliced block at index `idx` (under all-dead local labels). -/
-def validateSpliceBlock {rs : List Ty} (idx : Nat) (pbs : SimpPlanB) :
-    {sig : List (List Ty)} → Blocks UnitV BoolL rs sig → Bool
+/-- Validate the single spliced block at index `idx` directly on `TBlocks`. -/
+def validateSpliceBlockFlat {rs : List Ty} (idx : Nat) (pbs : SimpPlanB)
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × BoolL ts)) :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
   | [], .nil => false
-  | ts :: _, .cons b bs =>
+  | _ :: _, .cons b bs =>
     match idx, pbs with
-    | 0, .cons pb _ => validatePlan pb (b (Tup.units ts))
-    | idx' + 1, .cons _ pbs' => validateSpliceBlock idx' pbs' bs
+    | 0, .cons pb _ => validatePlanFlat pb inLD inLE b
+    | idx' + 1, .cons _ pbs' => validateSpliceBlockFlat idx' pbs' inLD inLE bs
     | _, .nil => false
+termination_by structural pbs
 
-/-- Validate every kept block in a `.filter keep` group and check mask/plan/signature lengths. -/
-def validateFilteredBlocks {rs : List Ty} (ks : List Bool) (pbs : SimpPlanB) :
-    {sig : List (List Ty)} → Blocks UnitV BoolL rs sig → Bool
+/-- Validate every kept block in a `.filter keep` group directly on `TBlocks`. -/
+def validateFilteredBlocksFlat {rs : List Ty} (ks : List Bool) (pbs : SimpPlanB)
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × BoolL ts)) :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
   | [], .nil =>
     match ks, pbs with | [], .nil => true | _, _ => false
-  | ts :: _, .cons b bs =>
+  | _ :: _, .cons b bs =>
     match ks, pbs with
     | true :: ks', .cons pb pbs' =>
-      validatePlan pb (b (Tup.units ts)) && validateFilteredBlocks ks' pbs' bs
+      validatePlanFlat pb inLD inLE b && validateFilteredBlocksFlat ks' pbs' inLD inLE bs
     | false :: ks', .cons _ pbs' =>
-      validateFilteredBlocks ks' pbs' bs
+      validateFilteredBlocksFlat ks' pbs' inLD inLE bs
     | _, _ => false
+termination_by structural pbs
 end
 
 mutual
-/-- Single-pass verified PHOAS rewriter guided by `SimpPlan`. -/
-def rewriteExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (plan : SimpPlan) :
-    Expr (Arg V) (PlanL V L rs) rs → Expr V L rs
-  | .let_ op k =>
+/-- Single-pass structural `TFlat` rewriter guided by `SimpPlan` using `PlanLFlat` output-depth
+closures (`0` shifts, `termination_by structural`). -/
+def rewriteExprFlat {rs : List Ty} (plan : SimpPlan)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × Arg K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × PlanLFlat rs ts))
+    (outVD outLD : Nat) : TFlat rs → TFlat rs
+  | .let_ (ts := ts) op k =>
     match plan with
-    | .node1 pk => .let_ (flattenOp op) fun xs => rewriteExpr pk (k (toArgTup xs))
+    | .node1 pk =>
+      let args' := flattenArgs (sgpResolveArgs inVD inVE op.args)
+      .let_ ⟨op.code, idxArgs outVD args'⟩
+        (rewriteExprFlat pk (inVD + ts.length)
+          (sgpInsertTup inVD inVE (toArgTup (Tup.levels ts outVD)))
+          inLD inLE (outVD + ts.length) outLD k)
     | _ => .hlt
   | .load t a k =>
     match plan with
-    | .node1 pk => .load t (flattenArg a) fun v => rewriteExpr pk (k (.var v))
+    | .node1 pk =>
+      let a' := flattenArg (sgpResolveArg inVD inVE a)
+      .load t (idxArg outVD a')
+        (rewriteExprFlat pk (inVD + 1)
+          (sgpInsertTup (ts := [t]) inVD inVE (.var outVD, ()))
+          inLD inLE (outVD + 1) outLD k)
     | _ => .hlt
   | .store v a k =>
     match plan with
-    | .node1 pk => .store (flattenArg v) (flattenArg a) (rewriteExpr pk k)
+    | .node1 pk =>
+      let v' := flattenArg (sgpResolveArg inVD inVE v)
+      let a' := flattenArg (sgpResolveArg inVD inVE a)
+      .store (idxArg outVD v') (idxArg outVD a')
+        (rewriteExprFlat pk inVD inVE inLD inLE outVD outLD k)
     | _ => .hlt
-  | .call f args k =>
+  | .call f bs args k =>
     match plan with
-    | .node1 pk => .call f (flattenArgs args) fun xs => rewriteExpr pk (k (toArgTup xs))
+    | .node1 pk =>
+      let args' := flattenArgs (sgpResolveArgs inVD inVE args)
+      .call f bs (idxArgs outVD args')
+        (rewriteExprFlat pk (inVD + bs.length)
+          (sgpInsertTup inVD inVE (toArgTup (Tup.levels bs outVD)))
+          inLD inLE (outVD + bs.length) outLD k)
     | _ => .hlt
   | .jnz c t e =>
     match plan with
-    | .node2 pt pe => .jnz (flattenArg c) (rewriteExpr pt t) (rewriteExpr pe e)
+    | .node2 pt pe =>
+      let c' := flattenArg (sgpResolveArg inVD inVE c)
+      .jnz (idxArg outVD c')
+        (rewriteExprFlat pt inVD inVE inLD inLE outVD outLD t)
+        (rewriteExprFlat pe inVD inVE inLD inLE outVD outLD e)
     | _ => .hlt
-  | .jump j args =>
+  | .jump (ts := ts) j args =>
     match plan with
     | .leaf =>
-      match j with
-      | .keep l => .jump l (flattenArgs args)
+      let args' := flattenArgs (sgpResolveArgs inVD inVE args)
+      match sgpResolvePlanL inLD inLE ts j with
+      | .keep outLbl => .jump (outLD - 1 - outLbl) (idxArgs outVD args')
       | .dead => .hlt
-      | .splice body => body (flattenArgs args)
+      | .splice body => body outVD outLD args'
     | _ => .hlt
   | .ret vs =>
-    match plan with | .leaf => .ret (flattenArgs vs) | _ => .hlt
+    match plan with
+    | .leaf => .ret (idxArgs outVD (flattenArgs (sgpResolveArgs inVD inVE vs)))
+    | _ => .hlt
   | .exit f args =>
-    match plan with | .leaf => .exit f (flattenArgs args) | _ => .hlt
+    match plan with
+    | .leaf => .exit f (idxArgs outVD (flattenArgs (sgpResolveArgs inVD inVE args)))
+    | _ => .hlt
   | .hlt =>
     match plan with | .leaf => .hlt | _ => .hlt
   | .group (sig := sig) bodies k =>
     match plan with
-    | .group .unwrap _ pk => rewriteExpr pk (k (deadTup sig))
+    | .group .unwrap _ pk =>
+      rewriteExprFlat pk inVD inVE (inLD + sig.length)
+        (sgpInsertTup inLD inLE (deadTupFlat sig)) outVD outLD k
     | .group (.splice idx) pbs pk =>
-      let ls := rewriteSpliceLabels idx pbs (bodies (deadTup sig))
-      rewriteExpr pk (k ls)
+      let inLEDead := sgpInsertTup inLD inLE (deadTupFlat sig)
+      let ls := rewriteSpliceLabelsFlat idx pbs inVD inVE (inLD + sig.length) inLEDead bodies
+      rewriteExprFlat pk inVD inVE (inLD + sig.length) (sgpInsertTup inLD inLE ls) outVD outLD k
     | .group (.filter keep) pbs pk =>
-      .group (sig := filterSig keep sig)
-        (fun Js => rewriteFilteredBlocks keep pbs (bodies (expandKeepLabels keep sig Js)))
-        (fun Js => rewriteExpr pk (k (expandKeepLabels keep sig Js)))
+      let keptSig := filterSig keep sig
+      let ls := expandKeepFlat keep sig (Tup.levels keptSig outLD)
+      let inLD' := inLD + sig.length
+      let inLE' := sgpInsertTup inLD inLE ls
+      let outLD' := outLD + keptSig.length
+      .group (sig := keptSig)
+        (rewriteFilteredBlocksFlat keep pbs inVD inVE inLD' inLE' outVD outLD' bodies)
+        (rewriteExprFlat pk inVD inVE inLD' inLE' outVD outLD' k)
     | _ => .hlt
+termination_by structural plan
 
-/-- Build the `Tup (PlanL V L rs) sig` assigning `.splice` to block `idx` and `.dead` elsewhere. -/
-def rewriteSpliceLabels {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (idx : Nat) (pbs : SimpPlanB) :
-    {sig : List (List Ty)} → Blocks (Arg V) (PlanL V L rs) rs sig → Tup (PlanL V L rs) sig
+/-- Build `Tup (PlanLFlat rs) sig` assigning `.splice` to block `idx` and `.dead` elsewhere. -/
+def rewriteSpliceLabelsFlat {rs : List Ty} (idx : Nat) (pbs : SimpPlanB)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × Arg K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × PlanLFlat rs ts)) :
+    {sig : List (List Ty)} → TBlocks rs sig → Tup (PlanLFlat rs) sig
   | [], .nil => ()
-  | _ :: sig, .cons b bs =>
+  | ts :: sig', .cons b bs =>
     match idx, pbs with
-    | 0, .cons pb _ => (.splice fun args => rewriteExpr pb (b args), deadTup sig)
-    | idx' + 1, .cons _ pbs' => (.dead, rewriteSpliceLabels idx' pbs' bs)
-    | _, .nil => (.dead, deadTup sig)
+    | 0, .cons pb _ =>
+      (.splice fun ovd old args =>
+        rewriteExprFlat pb (inVD + ts.length) (sgpInsertTup inVD inVE args) inLD inLE ovd old b,
+       deadTupFlat sig')
+    | idx' + 1, .cons _ pbs' => (.dead, rewriteSpliceLabelsFlat idx' pbs' inVD inVE inLD inLE bs)
+    | _, .nil => (.dead, deadTupFlat sig')
+termination_by structural pbs
 
-/-- Rewrite only blocks marked `true` in `ks`, building `Blocks V L rs (filterSig ks sig)`. -/
-def rewriteFilteredBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (ks : List Bool) (pbs : SimpPlanB) :
-    {sig : List (List Ty)} → Blocks (Arg V) (PlanL V L rs) rs sig →
-    Blocks V L rs (filterSig ks sig)
-  | [], .nil => .nil
-  | _ :: _, .cons b bs =>
+/-- Rewrite only kept blocks matching `true` in `ks` directly on `TBlocks`. -/
+def rewriteFilteredBlocksFlat {rs : List Ty} :
+    (ks : List Bool) → (pbs : SimpPlanB) →
+    (inVD : Nat) → (inVE : Trie ((t : Ty) × Arg K t)) →
+    (inLD : Nat) → (inLE : Trie ((ts : List Ty) × PlanLFlat rs ts)) →
+    (outVD outLD : Nat) → {sig : List (List Ty)} → TBlocks rs sig →
+    TBlocks rs (filterSig ks sig)
+  | _, _, _, _, _, _, _, _, [], .nil => .nil
+  | ks, pbs, inVD, inVE, inLD, inLE, outVD, outLD, ts :: sig', .cons b bs =>
     match ks, pbs with
     | true :: ks', .cons pb pbs' =>
-      .cons (fun xs => rewriteExpr pb (b (toArgTup xs))) (rewriteFilteredBlocks ks' pbs' bs)
+      .cons
+        (rewriteExprFlat pb (inVD + ts.length)
+          (sgpInsertTup inVD inVE (toArgTup (Tup.levels ts outVD)))
+          inLD inLE (outVD + ts.length) outLD b)
+        (rewriteFilteredBlocksFlat ks' pbs' inVD inVE inLD inLE outVD outLD bs)
     | false :: ks', .cons _ pbs' =>
-      rewriteFilteredBlocks ks' pbs' bs
-    | true :: ks', .nil =>
-      .cons (fun _ => .hlt) (rewriteFilteredBlocks ks' .nil bs)
-    | false :: ks', .nil =>
-      rewriteFilteredBlocks ks' .nil bs
+      rewriteFilteredBlocksFlat ks' pbs' inVD inVE inLD inLE outVD outLD bs
+    | true :: ks', .nil => .cons .hlt (mkHltTBlocks (filterSig ks' sig'))
+    | false :: ks', .nil => mkHltTBlocks (filterSig ks' sig')
     | [], _ => .nil
+termination_by structural _ pbs => pbs
 end
+
+/-- Direct `TFlat` plan-guided simplifier matching `Func.simplifyGroupWithPlan`. -/
+def simplifyGroupWithPlanFlat (as : List Ty) {rs : List Ty} (plan : SimpPlan)
+    (tf : TFlat rs) : TFlat rs :=
+  if validatePlanFlat plan 0 .empty tf then
+    rewriteExprFlat plan as.length (sgpInitEnv (fun x _ => .var x) as) 0 .empty
+      as.length 0 tf
+  else
+    tf
+
+/-- Direct `TFlat` linear join-group simplifier. -/
+def simplifyGroupPlanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  let (plan, info) := buildPlan 0 tf
+  if info.changed then
+    simplifyGroupWithPlanFlat as plan tf
+  else
+    tf
+
+/-- `TFlatFn` wrapper for `simplifyGroupPlanFlat`. -/
+def simplifyGroupPlanFlatFn (f : TFlatFn) : TFlatFn :=
+  ⟨f.name, f.as, f.rs, simplifyGroupPlanFlat f.as f.body⟩
 
 end SgpImpl
 
 open SgpImpl
 
-/-- Apply a precomputed `SimpPlan` to a closed `Func` if it passes linear `validatePlan`. -/
+/-- Apply a precomputed `SimpPlan` to a closed `Func` if it passes linear `validatePlanFlat`. -/
 def Func.simplifyGroupWithPlan {as rs : List Ty} (plan : SimpPlan) (f : Func as rs) : Func as rs :=
-  if validatePlan plan (f UnitV BoolL (Tup.units as)) then
-    fun V L xs => rewriteExpr plan (f (Arg V) (PlanL V L rs) (toArgTup xs))
+  let tf := reifyFunc f
+  if validatePlanFlat plan 0 .empty tf then
+    denoteFunc (rewriteExprFlat plan as.length (sgpInitEnv (fun x _ => .var x) as) 0 .empty
+      as.length 0 tf)
   else
     f
 
 /-- Linear `O(N)` plan-guided join-group simplification on a closed `Func`. -/
 def Func.simplifyGroupPlan {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  let tf := reifyFunc f
-  let (plan, info) := buildPlan 0 tf
-  if info.changed then
-    Func.simplifyGroupWithPlan plan (denoteFunc tf)
-  else
-    denoteFunc tf
+  denoteFunc (simplifyGroupPlanFlat as (reifyFunc f))
 
 /-- Named-function wrapper for `Func.simplifyGroupPlan`, preserving metadata. -/
 def Fn.simplifyGroupPlan (fn : Fn) : Fn :=

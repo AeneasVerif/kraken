@@ -11,7 +11,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_slow
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
@@ -33,7 +32,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref

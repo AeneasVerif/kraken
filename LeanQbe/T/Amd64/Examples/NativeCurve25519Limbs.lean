@@ -2,18 +2,13 @@ module
 
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.MainCertSeg
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSegElab
+public import LeanQbe.T.MainCertSegApi
+import LeanQbe.T.Amd64.Native.RealizeElab
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
-meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Examples.Native.Curve25519Limbs
-meta import LeanQbe.T.Native.ExecConfig
-meta import LeanQbe.T.MainHints
 
 /-!
 # Closed x86-64 Realization of Curve25519 Limb Kernels (`NativeCurve25519Limbs`)
@@ -35,34 +30,8 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-open scoped LeanQbe.T in
-linked_seg_cert! curve25519Cert
-  x64Target x64Layout x64LegalTarget x64LabelClean curve25519Unit.mod
-  (hints := live) (chunkSize := 1)
-
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_native_image curve25519Img := curve25519Cert.code
-  exports ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
-
-public theorem curve25519_abiClean : abiClean curve25519Cert.code = true := by
-  t_kernel_rfl
-
-public theorem curve25519_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + curve25519Img.text.size < 2 ^ 64 →
-      noBareRelLabelProg (curve25519Img.hostOf base).prog = true := by
-  intro base hfit
-  change noBareRelLabelProg (x64V2HostOfCheck curve25519Img.check base).prog = true
-  rw [(checkImage_loaded curve25519Img.check base hfit).1]
-  t_kernel_rfl
-
-/-- Closed host-free x86-64 realization of `curve25519Unit` (`0` build hypotheses, `abiClean`,
-`@[expose]` for `runAttested`'s kernel reduction), shared across all three Curve25519 entries. -/
-@[expose, native_realization] public noncomputable def curve25519Real :
-    Realization byteSem curve25519Unit :=
-  realizeLinked curve25519Unit curve25519Cert (by decide)
-    curve25519Img ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
-    (ImageOk.of_checkValidNat curve25519Img.valid)
-    curve25519Img.hostOf curve25519Img.loaded curve25519_abiClean curve25519_noBareRelLabel
+qbe_realize curve25519Unit exports ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
+  (name := curve25519)
 
 /-- Closed host-free x86-64 `CodeImage.Spec` for `mul4x4_limbs` on the shared image. -/
 public theorem mul4x4_x64_spec :

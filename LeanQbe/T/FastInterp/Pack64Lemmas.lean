@@ -90,7 +90,8 @@ public theorem AVMStateLiveRel.of_liveStateRel {P : Prog} {a : AVM.State} {s : V
 
 private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words) :
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words) :
     ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
       pcByte = pc * 8 →
       (hn : VM.SafeHaltsIn P n s) →
@@ -119,7 +120,8 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
 dirty-frame reuse, STLF-free superops, `LimbKernel`, and `NatDivKernel`) and `VM.runSafeSlow`. -/
 public theorem runPackedLoop_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words)
     {s : VM.State} {pcByte pc : USize} {hi mem : ByteArray} {bank : CallBank}
     (hpcB : pcByte = pc * 8)
     (hsr : PackStateRel P s ⟨pc, hi, mem, bank⟩)
@@ -167,17 +169,18 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
             (by simpa [hfns_eq] using hfi.2.2.2.2)
             h.safeStep.hhi⟩
         exact runPackedLoop_refines_runSafeSlow P pp hchk
-          ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc) hrel h _
+          ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
+          (pack_pc_shl3_u pc) hrel h _
       · exact runPackedLoop_refines_runSafeSlow P pp hchk
-          ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+          ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
           (packStateRel_of_prefix_init h) h _
     | cons s0 rest =>
       dsimp only
       exact runPackedLoop_refines_runSafeSlow P pp hchk
-        ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+        ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
         (packStateRel_of_prefix_init h) h _
   · exact runPackedLoop_refines_runSafeSlow P pp hchk
-      ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
       (packStateRel_of_prefix_init h) h _
 
 /-- Multi-step refinement between `runPackedSafe` and `VM.runSafeSlow` (compatibility signature). -/
@@ -213,7 +216,8 @@ public theorem runPackedSafe_eq_runSafe_u64 (P : Prog) (pp : PackedProg)
 
 private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words) :
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words) :
     ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
       pcByte = pc * 8 →
       (hn : VM.SafeHaltsIn P n s) →
@@ -244,10 +248,11 @@ public theorem runPackedSafe_mem_size (P : Prog) (pp : PackedProg)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
     (runPackedSafe P pp hchk pc _lo hi mem stk retCount h).2.size = mem.size := by
   have hr : ∀ (bank : CallBank) (hc : PackHaltsByte P (pc <<< 3) hi mem bank),
-      (runPackedLoop P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl
-        (pc <<< 3) hi mem bank hc).2.size = mem.size := fun bank hc => by
+      (runPackedLoop P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl
+        pp.words rfl (pc <<< 3) hi mem bank hc).2.size = mem.size := fun bank hc => by
     obtain ⟨pc0, n, hpc0, s0, hn0, hsr0⟩ := hc
-    exact runPackedLoop_mem_size_in P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl
+    exact runPackedLoop_mem_size_in P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl
       pp.words rfl n s0 (pc <<< 3) pc0 hi mem bank hpc0 hn0 hsr0 ⟨pc0, n, hpc0, s0, hn0, hsr0⟩
   unfold runPackedSafe
   dsimp only

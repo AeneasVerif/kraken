@@ -293,7 +293,7 @@ theorem bv_range_or_s {w : Nat} (x lo hi : BitVec w) :
   rw [h]
   cases lo.slt hi <;> simp [hnot2]
 
-/-! ## Semantic invariant `ARGood` and WP soundness (`addrRangeSweep_wp`) -/
+/-! ## Semantic invariant `ARGood` and WP soundness (`addrRangeOptFlatWith_spec`) -/
 
 /-- Semantic validity of `CmpImmDef Val` for boolean value `v`. -/
 @[expose] def CmpImmGood (ρ : FEnv) (b : Nat) (cm : CmpImmDef Val) (v : Bool) : Prop :=
@@ -477,7 +477,7 @@ theorem TRel.arOut_vals {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat} (hG : AR
     (h : TRel (ArgRel G) as₁ as₂) : vals (tupArOut as₁) = vals as₂ :=
   TRel.tupMapArg_vals (fun _ => Arg.arOut) (fun ha => ha.arOut_val hG) h
 
-private theorem imm?_eq_some_val {V : Ty → Type} : ∀ {t : Ty} {a : Arg V t} {c : Val t},
+private theorem ar_imm?_eq_some_val {V : Ty → Type} : ∀ {t : Ty} {a : Arg V t} {c : Val t},
     a.imm? = some c → a = .imm c
   | _, .var _, _, h => by cases h
   | _, .imm _, _, h => by injection h with h; subst h; rfl
@@ -486,7 +486,7 @@ theorem arOut_imm?_eq_val {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat} (hG : 
     {t : Ty} {a₁ : Arg (ARVal Val) t} {a₂ : Arg Val t} {c : Val t}
     (ha : ArgRel G t a₁ a₂) (himm : a₁.arOut.imm? = some c) : a₂.val = c := by
   have h1 := ha.arOut_val hG
-  rw [imm?_eq_some_val himm] at h1
+  rw [ar_imm?_eq_some_val himm] at h1
   exact h1.symm
 
 theorem addrOptGood_of {ρ : FEnv} {b n : Nat}
@@ -971,7 +971,8 @@ private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
     (had : b₂.val = (idx.val <<< sh) + d2)
     (hEq : (if armDispFits sh (d1 + d2) = true then
         if (d2 == 0#n) = true then
-          some (ARStep.addrAddDisp n base scaled (Nat.max bd id) (d1 + d2))
+          if Nat.blt bd id = true then none
+          else some (ARStep.addrAddDisp n base scaled (Nat.max bd id) (d1 + d2))
         else
           some (ARStep.addrShlDisp n base idx (Nat.max bd id) sh hsh (d1 + d2))
        else none) = some st) :
@@ -982,11 +983,15 @@ private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
     rw [hfit] at hEq; simp only [↓reduceIte] at hEq
     cases hd2 : (d2 == 0#n) with
     | true =>
-      rw [hd2] at hEq; simp only [↓reduceIte] at hEq; cases hEq
-      have hd2' : d2 = 0#n := eq_of_beq hd2
-      subst hd2'
-      simp only [SameDispPost, BitVec.add_zero]
-      rw [hbv, ← hbase]; grind
+      rw [hd2] at hEq; simp only [↓reduceIte] at hEq
+      cases hlt : Nat.blt bd id with
+      | true => rw [hlt] at hEq; simp at hEq
+      | false =>
+        rw [hlt] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
+        have hd2' : d2 = 0#n := eq_of_beq hd2
+        subst hd2'
+        simp only [SameDispPost, BitVec.add_zero]
+        rw [hbv, ← hbase]; grind
     | false =>
       rw [hd2] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
       simp only [SameDispPost]

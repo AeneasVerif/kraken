@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Ty
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Legal
@@ -235,16 +236,16 @@ theorem postTailDupLoadFn_mid_eq :
     (TFlatFn.mk "ptd" [i64, .bool, i64, i64] [i64] (reifyFunc postTailDupLoadFn))
     (PassFlatKit.reifyFunc_wfCheck postTailDupLoadFn_wf)
 
-#print axioms LeanQbe.T.Func.lateTailClean_wf
-#print axioms LeanQbe.T.Func.lateTailClean_spec
-#print axioms LeanQbe.T.Func.lateCondThread_wf
-#print axioms LeanQbe.T.Func.lateCondThread_spec
-#print axioms LeanQbe.T.Func.lateOpt_wf
-#print axioms LeanQbe.T.Func.lateOpt_spec
-#print axioms LeanQbe.T.denoteFunc_lateTailCleanFlat
-#print axioms LeanQbe.T.midStageFlat_toFn
-#print axioms postTailDupLoadFn_lateOpt_spec
-#print axioms postTailDupLoadFn_lateTailClean_callsOk
-#print axioms postTailDupLoadFn_mid_eq
+#assert_std3 LeanQbe.T.Func.lateTailClean_wf
+#assert_std3 LeanQbe.T.Func.lateTailClean_spec
+#assert_std3 LeanQbe.T.Func.lateCondThread_wf
+#assert_std3 LeanQbe.T.Func.lateCondThread_spec
+#assert_std3 LeanQbe.T.Func.lateOpt_wf
+#assert_std3 LeanQbe.T.Func.lateOpt_spec
+#assert_std3 LeanQbe.T.denoteFunc_lateTailCleanFlat
+#assert_std3 LeanQbe.T.midStageFlat_toFn
+#assert_std3 postTailDupLoadFn_lateOpt_spec
+#assert_std3 postTailDupLoadFn_lateTailClean_callsOk
+#assert_std3 postTailDupLoadFn_mid_eq
 
 end LeanQbeTest.T.MidCleanTest

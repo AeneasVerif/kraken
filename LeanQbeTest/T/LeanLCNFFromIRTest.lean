@@ -6,6 +6,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.FromIRElab
 meta import LeanQbe.T.LeanLCNF.Lower1
@@ -64,7 +65,7 @@ theorem ir_demo_wf : ∀ f ∈ irSmallFns, f.Wf :=
 #guard (PrintCpp.ppTModule (lcnfTModule irSmallTfs)).isOk
 #guard (PrintQbe.module (lcnfTModule irSmallTfs)).isOk
 
-#print axioms ir_demo_wf
+#assert_std3 ir_demo_wf
 
 /-! ## 2. Cross-Module `LeanQbe.T` Compiler Closure & Error Tests -/
 

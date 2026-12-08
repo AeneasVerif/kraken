@@ -4,7 +4,8 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.Main
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Isel
 meta import LeanQbe.T.Main
 meta import LeanQbeTest.T.X64DirPreds
@@ -470,9 +471,9 @@ meta def crossRegZext8Fn : Fn :=
   let ds := x64Code [crossRegZext8Fn]
   (ds.filter isMovzxRegReg).length == 0
 
-#print axioms rmw_encodings_rfl
-#print axioms slot_sub64_spec
-#print axioms slot_add32_zero32
-#print axioms heap_inc64_spec
+#assert_std3 rmw_encodings_rfl
+#assert_std3 slot_sub64_spec
+#assert_std3 slot_add32_zero32
+#assert_std3 heap_inc64_spec
 
 end LeanQbeTest.T.SlotCmpRmwX64Test

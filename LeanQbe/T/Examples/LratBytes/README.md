@@ -132,9 +132,9 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
 | :--- | :---: | :---: | :--- | :--- |
 | **Pure spec & DIMACS TCB** | **QBE** (arch-free) | — | [`Core/Dimacs`](../../../Claims/Core/Dimacs.lean) (`parseDimacs_def`, `encodeDimacs_def`, `ValidDimacsCnf_def`, `parseDimacs_encodeDimacs`), [`CheckSound`](Proofs/Lib/CheckSound.lean) (`runLratCheckBytes_sound`), [`RatSound`](Proofs/Lib/RatSound.lean) (`ratExhaustivePure_sound`, `clauseCheckPure_sound`), [`LegacyEnv`](Proofs/LegacyEnv.lean) (`lratBytesEnv_moduleOk`, `lratCheckBytes_correct`, `lratCheckBytes_encoded_correct`, `nvRatAccept_run`, `nvRatCnf_unsat`) | `ValidDimacsCnf` round-trip (`< 2^28`), full RUP+RAT+deletion pure soundness (`runLratCheckBytes = true → ∃ cnf, parseDimacs = some cnf ∧ cnf.Unsat`), exact QBE-IR `ModuleOk` & `Func.spec` (`exits = []`), plus RUP+del & non-RUP RAT non-vacuity |
 | **Compiled Kraken Assembly (`lratCert`)** | **Assembly** (closed, `∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/Lrat`](../../../Claims/X64/Lrat.lean), [`Arm64/Lrat`](../../../Claims/Arm64/Lrat.lean) (`compiled_check`, `lrat_bytes_module_fnspec`, `lrat_check_bytes_{x64,arm64}_correct`, `lrat_check_bytes_{x64,arm64}_unsat`, `lrat_check_bytes_{x64,arm64}_{accepts,rejects}`) | Total termination, callee-saved & 3-buffer/frame separation (`nX = 0`), `ret ∈ {0, 1}`, `ret = 1 → ∃ cnf, parseDimacs = some cnf ∧ cnf.Unsat`, parser-free `ValidDimacsCnf` + `encodeDimacs` corollary, and concrete `compiled.host` accept/reject runs |
-| **Fetched machine bytes (`byteSem`)** | **Assembly** (closed, host-free `stepB`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/AsmV2`](../../../Claims/X64/AsmV2.lean), [`Arm64/AsmV2`](../../../Claims/Arm64/AsmV2.lean) (`lrat{X64,Arm64}_spec`, `lrat{X64,Arm64}_returns_accept`, `lrat{X64,Arm64}_returns_rat_accept`, `lrat{X64,Arm64}_returns_reject`, `lrat{X64,Arm64}_consistent`, `lratProc_{x64,arm64}_returns_rat_accept`); [`Amd64`](../../Amd64/Examples/NativeLratBytes.lean) / [`Arm64`](../../Arm64/Examples/NativeLratBytes.lean) `NativeLratBytes` (`lratReal`, `lrat_abiClean`) | Fetched-byte soundness grounded in `292` Intel XED blocks / `148` Arm `ISA_A64_xml` rows (`0` `hbuild`, `abiClean` checked), operational `ByteSteps` `Returns` witnesses for RUP+del accept (`1#64`), non-RUP RAT accept (`1#64`), & reject (`0#64`), plus non-vacuity *(note: `Claims/*/ByteSem.lean` exports standalone `Arisca`; LRAT's `byteSem` claims are exported in `Claims/*/AsmV2.lean`)* |
+| **Fetched machine bytes (`byteSem`)** | **Assembly** (closed, host-free `stepB`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/AsmV2`](../../../Claims/X64/AsmV2.lean), [`Arm64/AsmV2`](../../../Claims/Arm64/AsmV2.lean) (`lrat{X64,Arm64}_spec`, `lrat{X64,Arm64}_returns_accept`, `lrat{X64,Arm64}_returns_rat_accept`, `lrat{X64,Arm64}_returns_reject`, `lrat{X64,Arm64}_consistent`, `lratProc_{x64,arm64}_returns_rat_accept`); [`Amd64`](../../Amd64/Examples/NativeLratBytes.lean) / [`Arm64`](../../Arm64/Examples/NativeLratBytes.lean) `NativeLratBytes` (`lratReal`, `lrat_abiClean`) | Fetched-byte soundness grounded in `296` Intel XED blocks / `173` Arm `ISA_A64_xml` rows (`19` groups, `0` `hbuild`, `abiClean` checked), operational `ByteSteps` `Returns` witnesses for RUP+del accept (`1#64`), non-RUP RAT accept (`1#64`), & reject (`0#64`), plus non-vacuity *(note: `Claims/*/ByteSem.lean` exports standalone `Arisca`; LRAT's `byteSem` claims are exported in `Claims/*/AsmV2.lean`)* |
 | **In-Lean `runExec` (`examples/native_lrat/`)** | **Assembly** (`byteSem`) / **QBE** / **Kernel** | `≤ 2,048 B` (native) | [`Native/LratBytes`](../Native/LratBytes.lean) (`lratUnit`, `lrat_callSpec`, `lratProc`), [`LratDemo`](../../../../examples/native_lrat/LratDemo.lean) (`rup_del_unsat`, `non_rup_rat_bytes_unsat`, `nvRatCnf_unsat_attested`) | Combines `≤ std3` `lratProc` + `lratReal` through `LeanQbe.Attest.runExec`: mints 1 narrow `_native_obs` or `_interp_obs` axiom on accepting runs (`0` axioms on rejections or `.kernelOnly`) |
-| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`LratFiLemmas`](../FastInterp/LratFiLemmas.lean) (`lrat_check_bytes_base0_{wp,unsat_wp,detOutcome,detOutcome_unsat,encoded_unsat}`), [`SolverInstances`](../FastInterp/SolverInstances.lean) (`lratBytes_spec6At`, `lratBytes_verified6`, `lratBytes_runFastInterpRc_{exact,unsat,encoded_unsat,eq_detOutcome}`, `lratBytes_runFastInterpPackedRc_{exact,eq_detOutcome}`) | Fuel-free `Pack64VM` exact functional agreement with `runLratCheckBytes` and `detOutcome` (`1` iff `runLratCheckBytes = true`) plus DIMACS UNSAT soundness, with `0` base-0 wrapper functions |
+| **`FastInterp` (`Pack64VM`)** | **QBE** + VM soundness | Heap-allocated VM frames | [`LratFiLemmas`](../FastInterp/LratFiLemmas.lean) (`lrat_check_bytes_base0_{wp,unsat_wp,detOutcome,detOutcome_unsat,encoded_unsat}`), [`SolverInstances`](../FastInterp/SolverInstances.lean) (`lratBytes_spec6At`, `lratBytes_verified6`, `lratBytes_runFastInterpRc_{exact,unsat,encoded_unsat,eq_detOutcome}`, `lratBytes_runFastInterpPackedRc_{exact,eq_detOutcome}`) | Fuel-free `Pack64VM` exact functional agreement with `runLratCheckBytes` and `detOutcome` (`1` iff `runLratCheckBytes = true`, conditional on runtime `FastInterp.compile = .ok P` and `hFit < USize.size`) plus DIMACS UNSAT soundness, with `0` base-0 wrapper functions |
 | **Standalone CLI & benchmark binaries** | **Mixed** (verified IR + unverified wrapper) | Host stack | Same verified `lratBytesFns` IR | `tools/lrat/lrat_check.rs`, `test/lrat_bytes_main.c`, and live driver `.s`/`.o` linking are outside `lratCert`/`lratImg` proofs |
 
 ### Trusted Computing Base & Explicit Non-Claims
@@ -161,9 +161,13 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
 - **In-Lean execution & `FastInterp` runtime TCB:** `runExec` mints one observation axiom per
   accepting call (`attest/LeanQbeAttest.lean`); native JIT trusts the `23`-line `W^X` C loader
   ([`native/LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean)) and OS `mmap`/`mprotect`/icache,
-  while `.interp` / `fastinterp_bench` / staged static bundles trust Lean's compiler/runtime (plus
-  `fi_pack64_rt.c` in staged bundles) to evaluate `Pack64VM` faithfully. `.kernelOnly` adds `0`
-  extra axioms. Lean's kernel is trusted in all modes; C0 elaboration is **not** in `LratBytes`'s TCB.
+  while `.interpOnly` trusts Lean's compiler/runtime (`interpFlatCallBA`, with arbitrary `.interp`
+  hooks permanently sealed out of `LeanQbeAttest`; direct `pack64InterpHook` calls outside
+  `runExec` mint `0` axioms and depend on `Pack64VM` + `ByteArrayLE`). Compiled `Pack64VM`
+  runs (`fastinterp_bench` / staged static bundles) also trust Lean's compiler/runtime,
+  `ByteArrayLE`, out-of-kernel `opt_pack64_c.py` C rewrites, and `fi_pack64_rt.c`. `.kernelOnly`
+  adds `0` extra axioms. Lean's kernel is trusted in all modes; C0 elaboration is **not** in
+  `LratBytes`'s TCB.
 
 ---
 
@@ -201,9 +205,11 @@ a deterministic `M = 2,000`-step RUP+deletion chain run `× 50` iterations (`2 M
   `19.626×` vs. LeanQbe** at `37596ed12`). **`FI-3` `MemKernel`** (`db464d9ee`,
   [`FastInterpMemKernelTest.lean`](../../../../LeanQbeTest/T/FastInterpMemKernelTest.lean)) matches
   **`2`** bulk-zero kernels in `lrat_check_bytes` (`memzero1` on `values`, `memzero8`/`memset8` on
-  `clause_ptr`), and **`W3-FI-SLOTALLOC-HOT04`** (`0d95d33c9`) packs **`77.4%`** of LRAT virtual
-  slots into low slots `0..7`. On AArch64, current `Pack64VM` `switch` dispatch lowers to `1` shared
-  indirect branch (`br x9`); computed-goto / `musttail` dispatch remains prototype-only.
+  `clause_ptr`; note `MemKernel` opcode `130` is proved sound as a standalone recognizer and is not
+  yet wired into `Pack64VMStep` dispatch), and **`W3-FI-SLOTALLOC-HOT04`** (`0d95d33c9`) packs
+  **`77.4%`** of LRAT virtual slots into low slots `0..7`. *(Note: `scripts/opt_pack64_c.py` now
+  defaults to `--mode 256` 256-way direct-threaded computed-goto on GCC/Clang with ISO C `switch`
+  fallback; the `37596ed12` AArch64 report measured the earlier `switch`-dispatch build.)*
 
 ---
 
@@ -212,9 +218,9 @@ a deterministic `M = 2,000`-step RUP+deletion chain run `× 50` iterations (`2 M
 | Path | Contents |
 | :--- | :--- |
 | [`../LratBytesProg.lean`](../LratBytesProg.lean) (`969` LOC) & [`../LratBytes.lean`](../LratBytes.lean) | `8`-fn typed QBE SSA IR checker (`lratBytesFns`) and compatibility re-export shell (plus `5` legacy shell files `LratBytes{Spec,DimacsLemmas,RupLemmas,CheckLemmas,Lemmas}.lean`) |
-| [`LeanQbe/T/Examples/LratBytes/`](.) (`34` files, `8,107` LOC) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)), `Spec/` (`12`: `Lib/{Module,TopContracts}` + `Prog/{Base,8 fn specs}`), `Proofs/` (`21`: `LegacyEnv.lean` + `Lib/` `11` DIMACS/LEB128/RUP/RAT/workspace soundness modules + `Prog/` `8` per-function WP proofs) |
+| [`LeanQbe/T/Examples/LratBytes/`](.) (`34` `.lean` files, `8,189` `.lean` LOC; `35` files total w/ README) | `Ref/` (`1`: [`Format.lean`](Ref/Format.lean)), `Spec/` (`12`: `Lib/{Module,TopContracts}` + `Prog/{Base,8 fn specs}`), `Proofs/` (`21`: `LegacyEnv.lean` + `Lib/` `11` DIMACS/LEB128/RUP/RAT/workspace soundness modules + `Prog/` `8` per-function WP proofs) |
 | [`../Native/LratBytes.lean`](../Native/LratBytes.lean), [`../../Amd64/LratBytes.lean`](../../Amd64/LratBytes.lean), [`../../Arm64/LratBytes.lean`](../../Arm64/LratBytes.lean), [`../../Amd64/Examples/NativeLratBytes.lean`](../../Amd64/Examples/NativeLratBytes.lean), [`../../Arm64/Examples/NativeLratBytes.lean`](../../Arm64/Examples/NativeLratBytes.lean) | Arch-free `lratUnit`/`lratProc`, dual-arch Kraken `lratCert` certificates, and closed host-free `byteSem` `lratReal` realizations |
-| [`examples/native_lrat/`](../../../../examples/native_lrat/) (`6` files) & [`tools/lrat/`](../../../../tools/lrat/) (`3` files) | In-Lean `runExec` showcase (`LratDemo.lean`, `host/{x64,arm64,none}/`) and standalone Rust CLI (`build_lrat_check.sh`, `lrat_check.rs`, `test_lrat_check.sh`) |
+| [`examples/native_lrat/`](../../../../examples/native_lrat/) (`4` files) & [`tools/lrat/`](../../../../tools/lrat/) (`3` files) | In-Lean `runExec` showcase (`LratDemo.lean`, `lakefile.lean`, `lean-toolchain`, `README.md`; host selectors live in `examples/_common/`) and standalone Rust CLI (`build_lrat_check.sh`, `lrat_check.rs`, `test_lrat_check.sh`) |
 | [`test/lrat_bytes_main.c`](../../../../test/lrat_bytes_main.c), [`test/t_lrat/run.sh`](../../../../test/t_lrat/run.sh), [`LeanQbeTest/T/LratBytesTest.lean`](../../../../LeanQbeTest/T/LratBytesTest.lean), [`bench/fastinterp/lrat_bytes_c.c`](../../../../bench/fastinterp/lrat_bytes_c.c) | Guarded-page C harness, `26`-case × `5`-target C++20 ASan/UBSan differential suite, and 1-for-1 C99 benchmark baseline |
 
 **Further reading:** [LeanQbe-README.md](../../../../LeanQbe-README.md) ·

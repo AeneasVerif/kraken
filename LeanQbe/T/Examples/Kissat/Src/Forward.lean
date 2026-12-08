@@ -113,6 +113,7 @@ void kissat_forward_reconnect_irredundant(FullHdr *h) {
         k = k + 1u;
       }
       if (sat) {
+        kissat_forward_mark_removed_clause(h, (u32)p);
         kissat_dec_clause_count(h, hdr);
         ar[p] = hdr | PH_GARB;
         h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;

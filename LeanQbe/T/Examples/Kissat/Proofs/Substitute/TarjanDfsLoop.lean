@@ -8,10 +8,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanInv
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanSteps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Src.Substitute
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -32,8 +34,9 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Substitute
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Src.Substitute
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -290,183 +293,20 @@ private theorem tarjan_pop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · exact ⟨(fun h => by cases h), fun _ => hPopJ failb m4 hpost⟩
     · exact ⟨(fun _ => hPopJ true m4 hpost), fun h => by cases h⟩
 
+c0_subexpr! tarjanDfsLoopSub from kissat_determine_representatives_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, entry, to_jnz, jnzT, to_jnz, jnzT,
+   entry, to_jnz, jnzT, to_jnz, jnzT, to_group]
+c0_subexpr! tarjanDfsNbSub from tarjanDfsLoopSub at
+  [body 0, to_jnz, jnzT, to_jnz, jnzT, to_group, body 0, to_jnz, jnzT, to_jnz, jnzF, to_group]
+c0_subexpr! tarjanDfsPopSub from tarjanDfsLoopSub at
+  [body 0, to_jnz, jnzT, to_jnz, jnzT, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_group]
+
 /-- AST for the binary-neighbor step inside `kissat_determine_representatives`. -/
-public abbrev tarjanDfsNbAst (hp : BitVec 64) (h0 : FullHdr)
+public noncomputable abbrev tarjanDfsNbAst (hp : BitVec 64) (h0 : FullHdr)
     (Jloop : Cont [i32, i64, Ty.bool, i64]) (rch : BitVec 32) (s_ticks : BitVec 64)
-    (failb : Bool) (dsp : BitVec 64) (lit ot : BitVec 32) :
-    Expr Val Cont [i64] :=
-  Expr.group
-    (fun (_ : Tup Cont [[i32, i64]]) =>
-      Blocks.cons
-        (fun (p_35 : Tup Val [i32, i64]) =>
-          Expr.jump Jloop
-            (Arg.var p_35.fst, Arg.var s_ticks, Arg.var failb, Arg.var p_35.snd.fst, ()))
-        Blocks.nil)
-    fun Js =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ot, ()) } fun p_35 =>
-    Expr.let_
-      {
-        sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
-        args := (Arg.var p_35.fst, Arg.var (h0.cur_vars <<< (1 : BitVec 64)), ()) } fun p_36 =>
-    Expr.jnz (Arg.var p_36.fst)
-      (Expr.let_ {
-          sig := [i32, i32], code := OpCode.lshr i32,
-          args := (Arg.var ot, Arg.imm 1, ()) } fun p_37 =>
-        Expr.let_ {
-          sig := [i32], code := OpCode.zext 32 64,
-          args := (Arg.var p_37.fst, ()) } fun p_38 =>
-        Expr.let_ {
-          sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p_38.fst, Arg.imm 4, ()) } fun p_39 =>
-        Expr.let_ {
-          sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var h0.flags, Arg.var p_39.fst, ()) } fun p_40 =>
-        Expr.load i32 (Arg.var p_40.fst) fun ld_5 =>
-        Expr.let_ {
-          sig := [i32, i32], code := OpCode.and i32,
-          args := (Arg.var ld_5, Arg.imm 1, ()) } fun p_41 =>
-        Expr.let_ {
-          sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-          args := (Arg.var p_41.fst, Arg.imm 0, ()) } fun p_42 =>
-        Expr.jnz (Arg.var p_42.fst)
-          (Expr.group
-            (fun (_ : Tup Cont [[i32, i64]]) =>
-              Blocks.cons
-                (fun (q : Tup Val [i32, i64]) =>
-                  Expr.jump Js.fst (Arg.var q.fst, Arg.var q.snd.fst, ()))
-                Blocks.nil)
-            fun Js2 =>
-            Expr.let_ {
-              sig := [i32], code := OpCode.zext 32 64,
-              args := (Arg.var ot, ()) } fun p_43 =>
-            Expr.let_ {
-              sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_43.fst, Arg.imm 4, ()) } fun p_44 =>
-            Expr.let_ {
-              sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var h0.tarjan_mark, Arg.var p_44.fst, ()) } fun p_45 =>
-            Expr.load i32 (Arg.var p_45.fst) fun ld_6 =>
-            Expr.let_ {
-              sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
-              args := (Arg.var ld_6, Arg.imm 0, ()) } fun p_46 =>
-            Expr.jnz (Arg.var p_46.fst)
-              (Expr.let_ {
-                  sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var rch, Arg.imm 1, ()) } fun p_47 =>
-                Expr.let_ {
-                  sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var ot, ()) } fun p_48 =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_48.fst, Arg.imm 4, ()) } fun p_49 =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var h0.tarjan_mark, Arg.var p_49.fst, ()) } fun p_50 =>
-                Expr.store (t := i32) (Arg.var p_47.fst) (Arg.var p_50.fst)
-                  (Expr.let_ {
-                    sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var ot, ()) } fun p_51 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_51.fst, Arg.imm 4, ()) } fun p_52 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.tarjan_reach, Arg.var p_52.fst, ()) } fun p_53 =>
-                  Expr.store (t := i32) (Arg.var p_47.fst) (Arg.var p_53.fst)
-                    (Expr.let_ {
-                      sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var hp, Arg.imm 184, ()) } fun p_54 =>
-                    Expr.load i64 (Arg.var p_54.fst) fun ld =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var ld, Arg.imm 4, ()) } fun p_55 =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var h0.work_stk1, Arg.var p_55.fst, ()) } fun p_56 =>
-                    Expr.store (t := i32) (Arg.var ot) (Arg.var p_56.fst)
-                      (Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var hp, Arg.imm 184, ()) } fun p_57 =>
-                      Expr.load i64 (Arg.var p_57.fst) fun ld =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var ld, Arg.imm 1, ()) } fun p_58 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var hp, Arg.imm 184, ()) } fun p_59 =>
-                      Expr.store (t := i64) (Arg.var p_58.fst) (Arg.var p_59.fst)
-                        (Expr.let_ {
-                          sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var dsp, Arg.imm 4, ()) } fun p_60 =>
-                        Expr.let_ {
-                          sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var h0.work_stk2, Arg.var p_60.fst, ()) } fun p_61 =>
-                        Expr.store (t := i32) (Arg.var ot) (Arg.var p_61.fst)
-                          (Expr.let_ {
-                            sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var dsp, Arg.imm 4, ()) } fun p_62 =>
-                          Expr.let_ {
-                            sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var h0.wsort, Arg.var p_62.fst, ()) } fun p_63 =>
-                          Expr.store (t := i32) (Arg.imm 0) (Arg.var p_63.fst)
-                            (Expr.let_ {
-                              sig := [i64, i64], code := OpCode.add i64,
-                              args := (Arg.var dsp, Arg.imm 1, ()) } fun q =>
-                            Expr.jump Js2.fst (Arg.var p_47.fst, Arg.var q.fst, ()))))))))
-              (Expr.group
-                (fun (_ : Tup Cont [[]]) =>
-                  Blocks.cons
-                    (fun (_ : Tup Val []) =>
-                      Expr.jump Js2.fst (Arg.var rch, Arg.var dsp, ()))
-                    Blocks.nil)
-                fun Js3 =>
-                Expr.let_ {
-                  sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var ot, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var h0.tarjan_reach, Arg.var q.fst, ()) } fun q =>
-                Expr.load i32 (Arg.var q.fst) fun ld_7 =>
-                Expr.let_ {
-                  sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var lit, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var h0.tarjan_reach, Arg.var q.fst, ()) } fun q =>
-                Expr.load i32 (Arg.var q.fst) fun ld_8 =>
-                Expr.let_ {
-                  sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                  args := (Arg.var ld_7, Arg.var ld_8, ()) } fun q =>
-                Expr.jnz (Arg.var q.fst)
-                  (Expr.let_ {
-                      sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var lit, ()) } fun q =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var h0.tarjan_reach, Arg.var q.fst, ()) } fun q =>
-                    Expr.let_ {
-                      sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var ot, ()) } fun p_47 =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_47.fst, Arg.imm 4, ()) } fun p_48 =>
-                    Expr.let_ {
-                      sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var h0.tarjan_reach, Arg.var p_48.fst, ()) } fun p_49 =>
-                    Expr.load i32 (Arg.var p_49.fst) fun ld =>
-                    Expr.store (t := i32) (Arg.var ld) (Arg.var q.fst) (Expr.jump Js3.fst ()))
-                  (Expr.jump Js3.fst ())))
-          (Expr.jump Js.fst (Arg.var rch, Arg.var dsp, ())))
-      (Expr.jump Js.fst (Arg.var rch, Arg.var dsp, ()))
+    (failb : Bool) (dsp : BitVec 64) (lit ot : BitVec 32) : Expr Val Cont [i64] :=
+  tarjanDfsNbSub hp (h0.cur_vars <<< 1) h0.tarjan_mark h0.tarjan_reach h0.work_stk1
+    h0.work_stk2 h0.wsort h0.flags (Jloop, ()) rch failb dsp lit s_ticks ot
 
 private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : SubstExtraFrame} {F_cur : List (List Nat)} {ar : List (BitVec 32)}
@@ -649,110 +489,12 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
 
 /-- AST for the node-finish/SCC-pop step inside `kissat_determine_representatives`. -/
-public abbrev tarjanDfsPopAst (hp : BitVec 64) (h0 : FullHdr)
+public noncomputable abbrev tarjanDfsPopAst (hp : BitVec 64) (h0 : FullHdr)
     (Jloop : Cont [i32, i64, Ty.bool, i64])
     (root : BitVec 64) (reached rch : BitVec 32) (s_ticks : BitVec 64) (failb : Bool)
     (dsp1 : BitVec 64) (lit rlit : BitVec 32) : Expr Val Cont [i64] :=
-  Expr.group
-    (fun (_ : Tup Cont [[Ty.bool]]) =>
-      Blocks.cons
-        (fun (p_28 : Tup Val [Ty.bool]) =>
-          Expr.jump Jloop
-            (Arg.var rch, Arg.var s_ticks, Arg.var p_28.fst, Arg.var dsp1, ()))
-        Blocks.nil)
-    fun Js =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p_28 =>
-    Expr.let_ {
-      sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_28.fst, Arg.imm 4, ()) } fun p_29 =>
-    Expr.let_ {
-      sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var h0.tarjan_mark, Arg.var p_29.fst, ()) } fun p_30 =>
-    Expr.load i32 (Arg.var p_30.fst) fun ld_5 =>
-    Expr.let_ {
-      sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-      args := (Arg.var rlit, Arg.var ld_5, ()) } fun p_31 =>
-    Expr.jnz (Arg.var p_31.fst)
-      (Expr.let_ {
-          sig := [i32], code := OpCode.zext 32 64,
-          args := (Arg.var lit, ()) } fun p_32 =>
-        Expr.let_ {
-          sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p_32.fst, Arg.imm 4, ()) } fun p_33 =>
-        Expr.let_ {
-          sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var h0.tarjan_reach, Arg.var p_33.fst, ()) } fun p_34 =>
-        Expr.store (t := i32) (Arg.var rlit) (Arg.var p_34.fst)
-          (Expr.group
-            (fun (_ : Tup Cont [[]]) =>
-              Blocks.cons (fun (_ : Tup Val []) => Expr.jump Js.fst (Arg.var failb, ())) Blocks.nil)
-            fun Js2 =>
-            Expr.let_ {
-              sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-              args := (Arg.var dsp1, Arg.imm 0, ()) } fun q =>
-            Expr.jnz (Arg.var q.fst)
-              (Expr.let_ {
-                  sig := [i64, i64], code := OpCode.sub i64,
-                  args := (Arg.var dsp1, Arg.imm 1, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var h0.work_stk2, Arg.var q.fst, ()) } fun q =>
-                Expr.load i32 (Arg.var q.fst) fun par =>
-                Expr.group
-                  (fun (_ : Tup Cont [[]]) =>
-                    Blocks.cons (fun (_ : Tup Val []) => Expr.jump Js2.fst ()) Blocks.nil)
-                  fun Js3 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var par, ()) } fun q =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.tarjan_reach, Arg.var q.fst, ()) } fun q =>
-                  Expr.load i32 (Arg.var q.fst) fun ld_6 =>
-                  Expr.let_ {
-                    sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                    args := (Arg.var rlit, Arg.var ld_6, ()) } fun q =>
-                  Expr.jnz (Arg.var q.fst)
-                    (Expr.let_ {
-                        sig := [i32], code := OpCode.zext 32 64,
-                        args := (Arg.var par, ()) } fun q =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var q.fst, Arg.imm 4, ()) } fun q =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var h0.tarjan_reach, Arg.var q.fst, ()) } fun q =>
-                      Expr.store (t := i32) (Arg.var rlit) (Arg.var q.fst) (Expr.jump Js3.fst ()))
-                    (Expr.jump Js3.fst ()))
-              (Expr.jump Js2.fst ())))
-      (Expr.group
-        (fun (_ : Tup Cont [[i32]]) =>
-          Blocks.cons
-            (fun (p_32 : Tup Val [i32]) =>
-              Expr.group
-                (fun (_ : Tup Cont [[Ty.bool]]) =>
-                  Blocks.cons
-                    (fun (q : Tup Val [Ty.bool]) => Expr.jump Js.fst (Arg.var q.fst, ()))
-                    Blocks.nil)
-                fun Js3 =>
-                Expr.let_ {
-                  sig := [i64], code := OpCode.trunc 64 32,
-                  args := (Arg.var root, ()) } fun p_33 =>
-                Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "kissat_tarjan_pop_scc"
-                  (Arg.var hp, Arg.var p_33.fst, Arg.var lit, Arg.var p_32.fst, ()) fun p_34 =>
-                Expr.jnz (Arg.var p_34.fst)
-                  (Expr.jump Js3.fst (Arg.imm true, ())) (Expr.jump Js3.fst (Arg.var failb, ())))
-            Blocks.nil)
-        fun Js2 =>
-        Expr.jnz (Arg.var failb)
-          (Expr.jump Js2.fst (Arg.imm 4294967295, ()))
-          (Expr.jump Js2.fst (Arg.var (reached + 1#32), ())))
+  tarjanDfsPopSub hp h0.tarjan_mark h0.tarjan_reach h0.work_stk2 root (reached + 1#32)
+    (Jloop, ()) rch failb lit rlit s_ticks dsp1
 
 private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : SubstExtraFrame} {P_w : List (List Nat) → List (BitVec 32) → List (BitVec 32) → Prop}
@@ -932,238 +674,12 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             · ftactic => exact ⟨hmr_reach, hm3⟩
 
 /-- Full AST of the inner DFS loop in `kissat_determine_representatives`. -/
-public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i32, i64])
-    (root : BitVec 64) (reached : BitVec 32) (s_ticks : BitVec 64) : Expr Val Cont [i64] :=
-  Expr.group
-    (fun (Js : Tup Cont [[i32, i64, Ty.bool, i64]]) =>
-      Blocks.cons
-        (fun (p : Tup Val [i32, i64, Ty.bool, i64]) =>
-          Expr.let_ {
-            sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-            args := (Arg.var p.snd.snd.snd.fst, Arg.imm 0, ()) } fun p_1 =>
-          Expr.jnz (Arg.var p_1.fst)
-            (Expr.let_ {
-                sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var hp, Arg.imm 1024, ()) } fun p_2 =>
-              Expr.load i64 (Arg.var p_2.fst) fun ld =>
-              Expr.let_ {
-                sig := [i64, i64], code := OpCode.cmp .eq i64 Ty.bool rfl,
-                args := (Arg.var ld, Arg.imm 0, ()) } fun p_3 =>
-              Expr.jnz (Arg.var p_3.fst)
-                (Expr.let_ {
-                    sig := [i64, i64], code := OpCode.sub i64,
-                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_4 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_4.fst, Arg.imm 4, ()) } fun p_5 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.work_stk2, Arg.var p_5.fst, ()) } fun p_6 =>
-                  Expr.load i32 (Arg.var p_6.fst) fun ld =>
-                  Expr.let_ {
-                    sig := [i32, i32], code := OpCode.xor i32,
-                    args := (Arg.var ld, Arg.imm 1, ()) } fun p_7 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.sub i64,
-                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_8 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_8.fst, Arg.imm 4, ()) } fun p_9 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.wsort, Arg.var p_9.fst, ()) } fun p_10 =>
-                  Expr.load i32 (Arg.var p_10.fst) fun ld_1 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var p_7.fst, ()) } fun p_11 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.sext 32 64,
-                    args := (Arg.imm 1, ()) } fun p_12 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.shl i64,
-                    args := (Arg.var p_11.fst, Arg.var p_12.fst, ()) } fun p_13 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_13.fst, Arg.imm 4, ()) } fun p_14 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.watch_vec, Arg.var p_14.fst, ()) } fun p_15 =>
-                  Expr.load i32 (Arg.var p_15.fst) fun ld_2 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var ld_2, ()) } fun p_16 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var p_7.fst, ()) } fun p_17 =>
-                  Expr.let_ {
-                    sig := [i32], code := OpCode.sext 32 64,
-                    args := (Arg.imm 1, ()) } fun p_18 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.shl i64,
-                    args := (Arg.var p_17.fst, Arg.var p_18.fst, ()) } fun p_19 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p_19.fst, Arg.imm 1, ()) } fun p_20 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_20.fst, Arg.imm 4, ()) } fun p_21 =>
-                  Expr.let_ {
-                    sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h0.watch_vec, Arg.var p_21.fst, ()) } fun p_22 =>
-                  Expr.load i32 (Arg.var p_22.fst) fun ld_3 =>
-                  Expr.group
-                    (fun (_ : Tup Cont [[i64]]) =>
-                      Blocks.cons
-                        (fun (p_23 : Tup Val [i64]) =>
-                          Expr.let_ {
-                            sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                            args := (Arg.var ld_1, Arg.var ld_3, ()) } fun p_24 =>
-                          Expr.jnz (Arg.var p_24.fst)
-                            (Expr.let_ {
-                                sig := [i32], code := OpCode.zext 32 64,
-                                args := (Arg.var ld_1, ()) } fun p_24 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var p_16.fst, Arg.var p_24.fst, ()) } fun p_25 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.mul i64,
-                                args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var h0.watch_stk, Arg.var p_26.fst, ()) } fun p_27 =>
-                              Expr.load i32 (Arg.var p_27.fst) fun ld_4 =>
-                              Expr.let_ {
-                                sig := [i32, i32], code := OpCode.and i32,
-                                args := (Arg.var ld_4, Arg.imm 2147483648, ()) } fun p_28 =>
-                              Expr.let_ {
-                                sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
-                                args := (Arg.var p_28.fst, Arg.imm 0, ()) } fun p_29 =>
-                              Expr.jnz (Arg.var p_29.fst)
-                                (Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.sub i64,
-                                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.mul i64,
-                                    args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
-                                  Expr.let_ {
-                                    sig := [i32, i32], code := OpCode.add i32,
-                                    args := (Arg.var ld_1, Arg.imm 2, ()) } fun p_33 =>
-                                  Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
-                                    (Expr.jump Js.fst
-                                      (Arg.var p.fst, Arg.var p_23.fst,
-                                        Arg.var p.snd.snd.fst, Arg.var p.snd.snd.snd.fst, ())))
-                                (Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.sub i64,
-                                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.mul i64,
-                                    args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
-                                  Expr.let_ {
-                                    sig := [i32, i32], code := OpCode.add i32,
-                                    args := (Arg.var ld_1, Arg.imm 1, ()) } fun p_33 =>
-                                  Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
-                                    (Expr.let_ {
-                                      sig := [i32, i32], code := OpCode.and i32,
-                                      args := (Arg.var ld_4, Arg.imm 2147483647, ()) } fun p_34 =>
-                                    tarjanDfsNbAst hp h0 Js.fst p.fst p_23.fst p.snd.snd.fst
-                                      p.snd.snd.snd.fst ld p_34.fst)))
-                            (Expr.let_ {
-                                sig := [i32], code := OpCode.zext 32 64,
-                                args := (Arg.var ld, ()) } fun p_25 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.mul i64,
-                                args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.add i64,
-                                args :=
-                                  (Arg.var h0.tarjan_reach, Arg.var p_26.fst, ()) } fun p_27 =>
-                              Expr.load i32 (Arg.var p_27.fst) fun ld_4 =>
-                              Expr.let_ {
-                                sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var p_23.fst, Arg.imm 1, ()) } fun p_28 =>
-                              Expr.group
-                                (fun (_ : Tup Cont [[i64]]) =>
-                                  Blocks.cons
-                                    (fun (p_29 : Tup Val [i64]) =>
-                                      Expr.let_ {
-                                        sig := [i64, i64], code := OpCode.add i64,
-                                        args := (Arg.var p_28.fst, Arg.var p_29.fst, ()) }
-                                        fun p_30 =>
-                                      Expr.let_ {
-                                        sig := [i64, i64], code := OpCode.sub i64,
-                                        args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) }
-                                        fun p_31 =>
-                                      tarjanDfsPopAst hp h0 Js.fst root reached p.fst p_30.fst
-                                        p.snd.snd.fst p_31.fst ld ld_4)
-                                    Blocks.nil)
-                                (fun Js =>
-                                  Expr.let_ {
-                                    sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-                                    args := (Arg.var ld_3, Arg.imm 0, ()) } fun p =>
-                                  Expr.jnz (Arg.var p.fst)
-                                    (Expr.let_ {
-                                        sig := [i32], code := OpCode.zext 32 64,
-                                        args := (Arg.var ld_3, ()) } fun p =>
-                                      Expr.let_ {
-                                        sig := [i64, i64], code := OpCode.add i64,
-                                        args := (Arg.var p.fst, Arg.imm 31, ()) } fun p =>
-                                      Expr.let_ {
-                                        sig := [i32], code := OpCode.sext 32 64,
-                                        args := (Arg.imm 5, ()) } fun p_29 =>
-                                      Expr.let_ {
-                                        sig := [i64, i64], code := OpCode.lshr i64,
-                                        args := (Arg.var p.fst, Arg.var p_29.fst, ()) } fun p =>
-                                      Expr.jump Js.fst (Arg.var p.fst, ()))
-                                    (Expr.jump Js.fst (Arg.imm 0, ())))))
-                        Blocks.nil)
-                    (fun Js =>
-                      Expr.let_ {
-                        sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
-                        args := (Arg.var ld_1, Arg.imm 0, ()) } fun p_23 =>
-                      Expr.jnz (Arg.var p_23.fst)
-                        (Expr.let_ {
-                            sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p =>
-                          Expr.group
-                            (fun (_ : Tup Cont [[i64]]) =>
-                              Blocks.cons
-                                (fun (p_24 : Tup Val [i64]) =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var p.fst, Arg.var p_24.fst, ()) } fun p =>
-                                  Expr.jump Js.fst (Arg.var p.fst, ()))
-                                Blocks.nil)
-                            (fun Js =>
-                              Expr.let_ {
-                                sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-                                args := (Arg.var ld_3, Arg.imm 0, ()) } fun p =>
-                              Expr.jnz (Arg.var p.fst)
-                                (Expr.let_ {
-                                    sig := [i32], code := OpCode.zext 32 64,
-                                    args := (Arg.var ld_3, ()) } fun p =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var p.fst, Arg.imm 31, ()) } fun p =>
-                                  Expr.let_ {
-                                    sig := [i32], code := OpCode.sext 32 64,
-                                    args := (Arg.imm 5, ()) } fun p_24 =>
-                                  Expr.let_ {
-                                    sig := [i64, i64], code := OpCode.lshr i64,
-                                    args := (Arg.var p.fst, Arg.var p_24.fst, ()) } fun p =>
-                                  Expr.jump Js.fst (Arg.var p.fst, ()))
-                                (Expr.jump Js.fst (Arg.imm 0, ()))))
-                        (Expr.jump Js.fst (Arg.var p.snd.fst, ()))))
-                (Expr.jump Jskip (Arg.var p.fst, Arg.var p.snd.fst, ())))
-            (Expr.jump Jskip (Arg.var p.fst, Arg.var p.snd.fst, ())))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst
-      (Arg.var (reached + 1#32), Arg.var s_ticks, Arg.imm false, Arg.imm 1, ())
+public noncomputable abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr)
+    (Jskip : Cont [i32, i64]) (root : BitVec 64) (reached : BitVec 32) (s_ticks : BitVec 64) :
+    Expr Val Cont [i64] :=
+  tarjanDfsLoopSub hp (h0.cur_vars <<< 1) h0.tarjan_mark h0.tarjan_reach h0.work_stk1
+    h0.work_stk2 h0.wsort h0.watch_vec h0.watch_stk h0.flags s_ticks root (Jskip, ())
+    (reached + 1#32) (reached + 1#32)
 
 /-- Soundness of the inner Tarjan DFS loop (`while (dsp > 0 && h->inconsistent == 0)`). -/
 public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}

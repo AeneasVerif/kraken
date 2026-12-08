@@ -16,7 +16,7 @@ open LeanQbe.T
   ("kissat_substitute_binaries", ["kissat_defrag_vectors"]),
   ("kissat_substitute_clauses", ["kissat_arena_next"]),
   ("kissat_substitute", ["kissat_get_watermark4", "kissat_set_watermark4",
-      "kissat_get_watermark", "f64u_to_u64", "kissat_flush_trail"])
+      "kissat_get_watermark", "f64u_to_u64"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute

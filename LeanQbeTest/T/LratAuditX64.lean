@@ -2,6 +2,9 @@ module
 
 import LeanQbe.T.Amd64.LratBytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Untrusted-Bytes LRAT Proof Checker (`LratBytes`) — SysV x86-64 Machine Audit
@@ -142,10 +145,10 @@ theorem audit_rejects :
 
 /-! ## Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_compile
-#print axioms audit_correct
-#print axioms audit_unsat
-#print axioms audit_accepts
-#print axioms audit_rejects
+#assert_std3 audit_compile
+#assert_std3 audit_correct
+#assert_std3 audit_unsat
+#assert_std3 audit_accepts
+#assert_std3 audit_rejects
 
 end LratAuditX64

@@ -1,6 +1,6 @@
 module
 
-public import Kraken.Layout
+public import Kraken.LayoutSpec
 public import Kraken.ToBytes
 public import Kraken.X64.WP.Host
 public import LeanQbe.T.Asm.CodeBlob
@@ -14,7 +14,7 @@ import Std.Data.HashMap.Lemmas
 
 Zero `sorry`, zero `bv_decide`, zero `native_decide`, zero `maxHeartbeats`. Connects
 `assembleX64With rc prog entry?` directly to:
-1. `mkX64V2Layout rc prog baseAddr` (`Kraken.Layout` + `Host.ofLayout` + `Host.LabelsUnique`).
+1. `mkX64V2Layout rc prog baseAddr` (`Kraken.LayoutSpec` + `Host.ofLayout` + `Host.LabelsUnique`).
 2. `CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf`.
 3. `x64AsmArch : AsmArch _root_.Instr ConstExpr`.
 4. `assembleX64Aligned` / `assembleX64Aligned_refines`.
@@ -125,34 +125,37 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
       dsimp only
       split <;> omega
 
-/-- Variable-length `1..15`B `Kraken.Layout` matching `assembleX64With rc prog`. -/
+/-- Variable-length `1..15`B `Kraken.LayoutSpec` matching `assembleX64With rc prog`. -/
 @[expose, instance_reducible] def mkX64V2Layout (rc : RelaxChoices) (prog : _root_.Program)
-    (baseAddr : Int64) : _root_.Layout where
+    (baseAddr : Int64) : Kraken.LayoutSpec _root_.Instr ConstExpr where
   start := baseAddr
   instrSize := v2InstrSize rc prog
   instrSize_pos := v2InstrSize_pos rc prog
 
 /-- Concrete `_root_.Host` from `prog`, `layout`, and `< 2^64` byte-size bound. -/
-@[reducible, expose] def mkX64V2Host (prog : _root_.Program) (layout : _root_.Layout)
-    (hsmall : (Kraken.Layout.apply layout prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host :=
+@[reducible, expose] def mkX64V2Host (prog : _root_.Program)
+    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host :=
   _root_.Host.ofLayout prog layout hsmall
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
 @[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
   (_root_.Executable.labels exe).label
 
-theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program) (layout : _root_.Layout)
-    (hsmall : (Kraken.Layout.apply layout prog).sizeBefore prog.length < 2 ^ 64)
+theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program)
+    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64)
     (hnd : (_root_.Program.definedLabels prog).Nodup) :
     @_root_.Host.LabelsUnique (mkX64V2Host prog layout hsmall) :=
   @_root_.Host.labelsUnique_of_nodup (mkX64V2Host prog layout hsmall) hnd
 
-theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program) (layout : _root_.Layout)
-    (hsmall : (Kraken.Layout.apply layout prog).sizeBefore prog.length < 2 ^ 64)
+theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program)
+    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64)
     (hu : @_root_.Host.LabelsUnique (mkX64V2Host prog layout hsmall))
     {l : Kraken.Label} {k : Nat} (hk : prog[k]? = some (.label l)) :
-    x64LabelsOf (Kraken.Layout.apply layout prog) l =
-      (Kraken.Layout.apply layout prog).addrOf k := by
+    x64LabelsOf (layout.apply prog) l =
+      (layout.apply prog).addrOf k := by
   letI : _root_.Host := mkX64V2Host prog layout hsmall
   exact _root_.Host.label_eq_addrOf_of_unique hu hk
 
@@ -279,16 +282,16 @@ private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : _root_.Pro
     (hgi : prog[i]? = some d)
     (hdir : dirByteLen rc (brIdxAt prog i 0) d = .ok (sz, brIdx'))
     (hpos : ∀ ins, d = .instr ins → 1 ≤ sz) :
-    @Kraken.Layout.size _root_.Instr ConstExpr (mkX64V2Layout rc prog baseAddr) d i = sz := by
+    (mkX64V2Layout rc prog baseAddr).size d i = sz := by
   cases d with
   | label l =>
     unfold dirByteLen at hdir; dsimp only at hdir
     by_cases hem : l.isEmpty = true <;> simp [hem] at hdir
-    dsimp only [Kraken.Layout.size]
+    dsimp only [Kraken.LayoutSpec.size]
     exact hdir.1
   | byteArray bs =>
     simp only [dirByteLen, Except.ok.injEq, Prod.mk.injEq] at hdir
-    dsimp only [Kraken.Layout.size]
+    dsimp only [Kraken.LayoutSpec.size]
     exact hdir.1
   | word n e =>
     unfold dirByteLen at hdir; dsimp only at hdir
@@ -304,7 +307,7 @@ private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : _root_.Pro
         | ok v =>
           rw [hev] at hew; simp only [Option.some.injEq] at hew
           have hwlen : wbs.length = n := by rw [← hew, Int.toBytes_length]
-          dsimp only [Kraken.Layout.size]
+          dsimp only [Kraken.LayoutSpec.size]
           omega
   | instr ins =>
     have h1 := hpos ins rfl
@@ -398,7 +401,7 @@ private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAd
     ∀ (rest : List _root_.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
       (acc : ByteArray),
       let layout := mkX64V2Layout rc prog baseAddr
-      let exe := Kraken.Layout.apply layout prog
+      let exe := layout.apply prog
       i ≤ prog.length →
       rest = prog.drop i →
       brIdx = brIdxAt prog i 0 →
@@ -416,10 +419,10 @@ private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAd
         ∃ bs brJ,
           encodeDirectiveAt rc (fun s => lbls[s]?) (exe.sizeBefore j)
             (brIdxAt prog j 0) prog[j] = .ok (bs, brJ) ∧
-          bs.length = @Kraken.Layout.size _root_.Instr ConstExpr layout prog[j] j ∧
+          bs.length = layout.size prog[j] j ∧
           (out.extract (exe.sizeBefore j)
             (exe.sizeBefore j +
-              @Kraken.Layout.size _root_.Instr ConstExpr layout prog[j] j)).data.toList = bs) := by
+              layout.size prog[j] j)).data.toList = bs) := by
   intro rest
   induction rest with
   | nil =>
@@ -457,15 +460,15 @@ private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAd
       obtain ⟨hdir, hpos, map', hp1', hmap'_raw⟩ :=
         dualPass_step_dir (rest' := rest') hmap hgi hp1 hemit
       have hdir_pos : ∀ ins, d = .instr ins → 1 ≤ bs.length := fun ins hi => (hpos ins hi).1
-      have hlayout_sz : @Kraken.Layout.size _root_.Instr ConstExpr layout d i = bs.length :=
+      have hlayout_sz : layout.size d i = bs.length :=
         layout_size_of_dirByteLen hgi (hbr ▸ hdir) hdir_pos
       have hbr' : brEm = brIdxAt prog (i + 1) 0 := by
         rw [brIdxAt_succ prog i 0 hi_lt, ← hdi, ← hbr]
         exact dirByteLen_brIdx hdir
       have hsb_succ : exe.sizeBefore (i + 1) = exe.sizeBefore i + bs.length := by
         have hs := Kraken.Executable.sizeBefore_succ exe
-          (c := ⟨prog[i], @Kraken.Layout.size _root_.Instr ConstExpr layout prog[i] i⟩)
-          (by rw [_root_.Layout.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
+          (c := ⟨prog[i], layout.size prog[i] i⟩)
+          (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
         rw [hs]; dsimp only; rw [← hdi, hlayout_sz]
       have hacc' : (pushBytes acc bs).size = exe.sizeBefore (i + 1) := by
         rw [pushBytes_size, hacc, hsb_succ]
@@ -542,7 +545,7 @@ theorem assembleX64With_refines {rc : RelaxChoices} {prog : _root_.Program}
       prog.IsInfixAt effProg k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       let layout := mkX64V2Layout rc effProg baseAddr
-      let exe := Kraken.Layout.apply layout effProg
+      let exe := layout.apply effProg
       (∃ hsmall : exe.sizeBefore effProg.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host effProg layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
@@ -573,7 +576,7 @@ theorem assembleX64With_refines {rc : RelaxChoices} {prog : _root_.Program}
             simp only [pure, Except.pure, Except.ok.injEq] at h
             subst h
             let layout := mkX64V2Layout rc effProg baseAddr
-            let exe := Kraken.Layout.apply layout effProg
+            let exe := layout.apply effProg
             have hinf := (placeEntryZero_sound hpl).1
             have hacc0 : (ByteArray.emptyWithCapacity totalSz).size = exe.sizeBefore 0 := by
               change (Array.emptyWithCapacity totalSz).size = 0
@@ -648,7 +651,7 @@ theorem x64AsmArch_assemble_refines {rc : RelaxChoices} {prog : _root_.Program} 
     (h : x64AsmArch.assemble rc prog = .ok blob) (baseAddr : Int64) :
     blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
     let layout := mkX64V2Layout rc prog baseAddr
-    let exe := Kraken.Layout.apply layout prog
+    let exe := layout.apply prog
     (∃ hsmall : exe.sizeBefore prog.length < 2 ^ 64,
       @_root_.Host.LabelsUnique (mkX64V2Host prog layout hsmall)) ∧
     CodeBlobRefinesProg x64AsmArch.DecodeRel x64AsmArch.maxInsnSize x64AsmArch.evalWord
@@ -685,7 +688,7 @@ theorem assembleX64Aligned_refines {rc : RelaxChoices}
       progAligned.IsInfixAt effProg k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       (∃ hsmall :
-          (Kraken.Layout.apply (mkX64V2Layout rc0 effProg baseAddr) effProg).sizeBefore
+          ((mkX64V2Layout rc0 effProg baseAddr).apply effProg).sizeBefore
             effProg.length < 2 ^ 64,
         @_root_.Host.LabelsUnique
           (mkX64V2Host effProg (mkX64V2Layout rc0 effProg baseAddr) hsmall)) ∧

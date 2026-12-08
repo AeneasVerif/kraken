@@ -9,11 +9,11 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
 meta import LeanQbe.T.Native.ExecConfig

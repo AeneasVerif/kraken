@@ -205,35 +205,33 @@ public theorem spec_of_linkedCert (U : QbeUnit) {nX maxBound : Nat}
     U cert hmax img exports himg hostOf hhost
 
 /-- **Host-free x86-64 `Realization` builder** from an all-acyclic `LinkedCertScc`: targets
-`Amd64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
-(`DF`/`MXCSR`/raw-data cleanliness) on `cert.code`. -/
+`Amd64.Native.byteSem` directly (where `stepB` enforces `dirClean` at every fetched instruction
+and `realize` additionally requires static `abiClean cert.code = true`). -/
 @[expose] public def realize (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean U.mod [] [] nX
       maxBound [])
     (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
-    (habi : abiClean cert.code = true)
+    (_habi : abiClean cert.code = true)
     (hnoRel : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noBareRelLabelProg (hostOf base).prog = true) :
     Realization byteSem U :=
-  let _ := habi
   realize_byteSem (realize_pinned U cert hacyc hmax img exports himg hostOf hhost)
     himg.size_lt hnoRel
 
 /-- **Host-free x86-64 `Realization` builder** from an acyclic `LinkedCert`: targets
-`Amd64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
-(`DF`/`MXCSR`/raw-data cleanliness) on `cert.code`. -/
+`Amd64.Native.byteSem` directly (where `stepB` enforces `dirClean` at every fetched instruction
+and `realizeLinked` additionally requires static `abiClean cert.code = true`). -/
 @[expose] public def realizeLinked (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean U.mod [] [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
-    (habi : abiClean cert.code = true)
+    (_habi : abiClean cert.code = true)
     (hnoRel : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noBareRelLabelProg (hostOf base).prog = true) :
     Realization byteSem U :=
-  let _ := habi
   realize_byteSem (realizeLinked_pinned U cert hmax img exports himg hostOf hhost)
     himg.size_lt hnoRel
 

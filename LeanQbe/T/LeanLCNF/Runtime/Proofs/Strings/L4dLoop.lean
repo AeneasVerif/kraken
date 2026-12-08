@@ -10,11 +10,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -36,7 +36,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
@@ -44,6 +43,15 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+
+local macro "l4d_lets" : tactic => `(tactic| (
+  try dsimp only [Blocks.get_here, Blocks.get_there, vals]
+  repeat (
+    rw [wp_let]
+    dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals,
+      Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
+    try rw [ite_eq_right (by decide)])
+  try dsimp only [lift2, Arg.val_var, Arg.val_imm]))
 
 /-! ## 1. Boxed (`n &&& 1 ≠ 0`) Path & Digit Fill Loops -/
 
@@ -156,7 +164,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J meas xs mk hIH hInv
     rcases xs with ⟨v, rem, ⟨⟩⟩
     rcases hInv with ⟨sBs, hmeas, hremLen, hremLe, hsLen, htake, hget, hmk⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]
     dsimp only [Arg.val_var]
     refine ⟨fun hgt => ?_, fun hle0 => ?_⟩
@@ -198,7 +206,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       rw [wp_store]
       simp only [Arg.val_var]
       refine ⟨hst.1, ?_⟩
-      lc_hcstep
+      rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
       have hbyteEq : UInt8.ofNat byteV.toNat = UInt8.ofNat (48 + v.toNat % 10) := by
         have hlt10 : v.toNat % 10 < 10 := Nat.mod_lt _ (by decide)
         have hadd : (48#64 + v % 10#64).toNat = 48 + v.toNat % 10 := by
@@ -238,7 +246,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         exact hget i hi1 hi2 (by omega)
       rwa [hEq] at hmk
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     apply hJ cntBv.toNat
     have hdecLen : dec.length = cntBv.toNat := by
       dsimp [dec]; rw [List.length_reverse, hcnt]
@@ -273,7 +281,7 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
   · intro J meas xs mk hIH hInv
     rcases xs with ⟨v, dlen, ⟨⟩⟩
     rcases hInv with ⟨rfl, hmeas, hsum⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]
     dsimp only [Arg.val_var]
     refine ⟨fun hgt => ?_, fun hle0 => ?_⟩
@@ -301,7 +309,7 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
       rw [h0eq] at hle0
       have hv0 : v.toNat = 0 := by omega
       rw [hv0, natDigitsRev_zero, List.length_nil, Nat.add_zero] at hsum
-      lc_hstraight
+      l4d_lets
       apply wp_call_of_spec
       apply hstr
       dsimp only [r2bStrAllocCapSpec, vals, Arg.val_var]
@@ -367,7 +375,7 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
           (by omega)
       exact hpost s st1 m2 hs0 hs8 hpr1 hrem1 hcanon hmemStr
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     exact hJ valBv.toNat (valBv, 0#64, ()) m ⟨rfl, rfl, by simp⟩
 
 public theorem nat_to_str_zero_store_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
@@ -388,7 +396,10 @@ public theorem nat_to_str_zero_store_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           cell64 (s + 16#64) 2#64 ⋆ cell64 (s + 24#64) 1#64 ⋆ bytes (s + 32#64 + 1#64) [0] ⋆
           region (s + 32#64 + 1#64 + 1#64) (strAllocBytes 2 - (32 + 1 + 1)) ⋆ R)) m1 := by
     framecalc [-FC.cell64_eq_bytes]
-  lc_hstraight; rw [show (32 : BitVec 64) = 32#64 from rfl]
+  l4d_lets
+  refine ⟨by decide, ?_⟩
+  rw [show BitVec.setWidth 8 48 = (48#8 : BitVec 8) from by decide,
+    show (32 : BitVec 64) = 32#64 from rfl]
   let b48 : BitVec 8 := 48#8
   have hst := bytes_set_store8_32 (a := s) (i := 0#64) b48 hsMem
     (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl, hsLen]; omega) (by rw [hsLen]; omega)
@@ -504,14 +515,14 @@ public theorem nat_to_str_trim_limbs_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J meas xsP mk hIH hInv
     rcases xsP with ⟨curLen, cont, ⟨⟩⟩
     rcases hInv with ⟨rfl, hcurLe, h0, hnz⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]
     dsimp only [Arg.val_var]
     refine ⟨fun hcontNe => ?_, fun hcontEq0 => ?_⟩
     · have hcNe : cont ≠ 0#64 := by simpa [bne_iff_ne] using hcontNe
       obtain ⟨htrim, hmeas⟩ := hnz hcNe
       refine LeanQbe.T.wp_unroll_group fun Jc hJc => ?_
-      lc_hcstep
+      l4d_lets
       rw [wp_jnz]
       dsimp only [Arg.val_var]
       refine ⟨fun hgt => ?_, fun hle0 => ?_⟩
@@ -524,14 +535,14 @@ public theorem nat_to_str_trim_limbs_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
             (by rw [show (1#64).toNat = 1 from rfl]; omega))]
           rfl
         have hlt : (curLen - 1#64).toNat < xs.length := by omega
-        lc_hstraight
+        l4d_lets
         have hld := r2b_c0_load_array64_add16_mul8 (i := curLen - 1#64) hm hlt
         rw [show (16 : BitVec 64) = 16#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl,
           show (8 : BitVec 64) = 8#64 from rfl]
-        apply wp_load_of (v := xs[(curLen - 1#64).toNat])
-          (by simpa [Arg.val_var] using hld)
+        refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (xs[(curLen - 1#64).toNat])
+          (by simpa [Arg.val_var, lift2] using hld) ?_
         refine LeanQbe.T.wp_unroll_group fun Jc2 hJc2 => ?_
-        lc_hcstep
+        l4d_lets
         rw [wp_jnz]
         dsimp only [Arg.val_var]
         have hstepEq : trimZeroLimbsLen xs curLen.toNat =
@@ -552,14 +563,22 @@ public theorem nat_to_str_trim_limbs_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           rw [wp_let]
           dsimp only [Op.wp, vals, Arg.val_var, Arg.val_imm, lift2]
           apply hJc2
-          lc_hstraight
+          l4d_lets
+          rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
+          apply hJc
+          l4d_lets
+          rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
           exact hIH (curLen.toNat - 1 + 1) (curLen - 1#64, cont, ()) mk (by omega)
             ⟨rfl, by omega, fun hbad => absurd hbad hcNe, fun _ =>
               ⟨by rw [hsub1, ← hstepEq, htrim], by rw [hsub1]⟩⟩
         · have hxNe : xs[(curLen - 1#64).toNat] ≠ 0#64 := by simpa using hne0
           rw [hgetD, ite_eq_right hxNe] at hstepEq
           apply hJc2
-          lc_hstraight
+          l4d_lets
+          rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
+          apply hJc
+          l4d_lets
+          rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
           exact hIH 0 (curLen, 0#64, ()) mk (by omega)
             ⟨rfl, hcurLe, fun _ => ⟨by rw [← hstepEq, htrim], rfl⟩, fun hbad => absurd rfl hbad⟩
       · rw [BitVec.ult, decide_eq_false_iff_not] at hle0
@@ -569,13 +588,14 @@ public theorem nat_to_str_trim_limbs_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         have htrim0 : trimZeroLimbsLen xs sz.toNat = 0 := by
           rw [← htrim, hcur0, trimZeroLimbsLen.eq_1]
         apply hJc
-        lc_hstraight
+        l4d_lets
+        rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
         exact hIH 0 (curLen, 0#64, ()) mk (by omega)
           ⟨rfl, hcurLe, fun _ => ⟨by rw [hcur0, htrim0], rfl⟩, fun hbad => absurd rfl hbad⟩
     · have hc0 : cont = 0#64 := by simpa [bne_iff_ne] using hcontEq0
       exact hk curLen (h0 hc0).1 hcurLe
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     exact hJ (sz.toNat + 1) (sz, 1#64, ()) m
       ⟨rfl, Nat.le_refl _, fun h => by simp at h, fun _ => ⟨rfl, rfl⟩⟩
 
@@ -602,24 +622,26 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J meas xsP mk hIH hInv
     rcases xsP with ⟨i, ⟨⟩⟩
     rcases hInv with ⟨tmpXs, hmeas, hiLe, hlen, htake, hmk⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]
     dsimp only [Arg.val_var]
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · have hiLt : i.toNat < cnBv.toNat := by simpa [BitVec.ult] using hlt
-      lc_hstraight
+      l4d_lets
       have hmkN : (array64 (n + 16#64) nXs ⋆ (array64 (tmp + 16#64) tmpXs ⋆ R)) mk :=
         sep_cast hmk (by ac_rfl)
       have hld := r2b_c0_load_array64_add16_mul8 (i := i) hmkN (by omega)
       rw [show (16 : BitVec 64) = 16#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl]
-      apply wp_load_of (v := nXs[i.toNat]) (by simpa [Arg.val_var] using hld)
+      refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (nXs[i.toNat])
+        (by simpa [Arg.val_var, lift2] using hld) ?_
       have hmkTmp : (array64 (tmp + 16#64) tmpXs ⋆ (array64 (n + 16#64) nXs ⋆ R)) mk :=
         sep_cast hmk (by ac_rfl)
       have hst := r2b_c0_store_array64_add16_mul8 (i := i) nXs[i.toNat] hmkTmp (by omega)
       rw [wp_store]
       simp only [Arg.val_var]
       refine ⟨hst.1, ?_⟩
-      lc_hcstep
+      l4d_lets
+      rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
       have hadd1 : (i + 1#64).toNat = i.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
       have hst2 : (array64 (tmp + 16#64) (tmpXs.set i.toNat nXs[i.toNat]) ⋆
@@ -643,7 +665,7 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       rw [hiEq, List.take_of_length_le (Nat.le_of_eq hlen)] at htake
       exact hk tmpXs mk hlen htake hmk
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     exact hJ cnBv.toNat (0#64, ()) m ⟨tmpXs0, rfl, Nat.zero_le _, htmpLen, rfl, hm⟩
 
 private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
@@ -674,7 +696,7 @@ private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost
   · intro J meas xsP mk hIH hInv
     rcases xsP with ⟨carry, j, ⟨⟩⟩
     rcases hInv with ⟨tmpXs, hmeas, hcarry, hjLe, hlen, hdropEq, hinv, hmk⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hgt => ?_, fun hle0 => ?_⟩
     · rw [BitVec.ult, decide_eq_true_eq] at hgt
@@ -686,16 +708,17 @@ private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost
           (by rw [show (1#64).toNat = 1 from rfl]; omega))]
         rfl
       have hlt : (j - 1#64).toNat < tmpXs.length := by omega
-      lc_hstraight
+      l4d_lets
       have hld := r2b_c0_load_array64_add16_mul8 (i := j - 1#64) hmk hlt
       try rw [show (16 : BitVec 64) = 16#64 from rfl]
       try rw [show (8 : BitVec 64) = 8#64 from rfl]
       try rw [show (1 : BitVec 64) = 1#64 from rfl]
-      apply wp_load_of (v := tmpXs[(j - 1#64).toNat]) (by simpa [Arg.val_var] using hld)
+      refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (tmpXs[(j - 1#64).toNat])
+        (by simpa [Arg.val_var, lift2] using hld) ?_
       repeat rw [wp_let]; dsimp only [Op.wp, vals, Arg.val_var, Arg.val_imm, lift2]
       refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
         by decide, ?_⟩
-      lc_hstraight
+      l4d_lets
       have h32s : (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 := by decide
       try rw [h32s]
       try rw [show (16 : BitVec 64) = 16#64 from rfl]
@@ -771,7 +794,7 @@ private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost
         List.drop_zero] at hinv
       exact hk carry tmpXs mk hcarry hlen hdropEq hinv hmk
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     have hdropEmpty : List.drop curLenBv.toNat (tmpXs0.take curLenBv.toNat) = [] :=
       List.drop_eq_nil_of_le (by rw [List.length_take_of_le hcurLe]; exact Nat.le_refl _)
     refine hJ curLenBv.toNat (0#64, curLenBv, ()) m ⟨tmpXs0, rfl, by decide, Nat.le_refl _, rfl,
@@ -828,7 +851,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J meas xsP mk hIH hInv
     rcases xsP with ⟨dlen, curLen, ⟨⟩⟩
     rcases hInv with ⟨tmpXs, bufBs, hmeas, hcurLe, htmpL, hbufL, hdlenLe, hnz, hpref, hcat, hmk⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hgt => ?_, fun hle0 => ?_⟩
     · rw [BitVec.ult, decide_eq_true_eq] at hgt
@@ -843,7 +866,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       refine nat_to_str_inner_div10_wp Γ (by omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
         hmkT fun remBv tmpXs1 m1 hremLt htmp1L _ hdivEq hm1 => ?_
       refine LeanQbe.T.wp_unroll_group fun Jafter hJafter => ?_
-      lc_hcstep
+      l4d_lets
       rw [wp_jnz]; dsimp only [Arg.val_var]
       have hdlenLt : dlen.toNat < (natDigitsRev val).length := by
         have hvp : 1 ≤ (natDigitsRev (mpzLimbsVal (tmpXs.take curLen.toNat))).length :=
@@ -855,7 +878,8 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         rw [BitVec.ult, decide_eq_true_eq, hmaxProd]
         omega
       refine ⟨fun _ => ?_, fun hbad => by simp [hultTrue] at hbad⟩
-      lc_hstraight
+      l4d_lets
+      refine ⟨by decide, ?_⟩
       rw [show (24 : BitVec 64) = 24#64 from rfl, show (48 : BitVec 64) = 48#64 from rfl,
         show (1 : BitVec 64) = 1#64 from rfl]
       have hmB : (bytes (buf + 24#64) bufBs ⋆ (array64 (tmp + 16#64) tmpXs1 ⋆ R)) m1 :=
@@ -864,8 +888,8 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         (by rw [hbufL]; omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
       rw [wp_store]; dsimp only [Arg.val_var]
       refine ⟨hst.1, ?_⟩
-      lc_hcstep
-      lc_hstraight
+      l4d_lets
+      rw [wp_jump]; apply hJafter; l4d_lets
       rw [← BitVec.truncate_eq_setWidth]
       have hm2 : (array64 (tmp + 16#64) tmpXs1 ⋆
           (bytes (buf + 24#64)
@@ -931,7 +955,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       rw [hcat] at hpref
       exact hk dlen tmpXs bufBs mk hdlenEq (by omega) (by omega) htmpL hbufL hpref hmk
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     refine hJ val (0#64, cnBv, ()) m ⟨tmpXs0, bufBs0, rfl, Nat.le_refl _, htmpLen, hbufLen,
       Nat.zero_le _, fun _ => ⟨by omega, hlastNe⟩, by simp, by simp [val], hm⟩
 
@@ -961,12 +985,12 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J meas xsP mk hIH hInv
     rcases xsP with ⟨idx, ⟨⟩⟩
     rcases hInv with ⟨sBs, hmeas, hidxLe, hsL, htake, hmk⟩
-    lc_hcstep
+    l4d_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · rw [BitVec.ult, decide_eq_true_eq] at hlt
       have hiLt : idx.toNat < dlenBv.toNat := hlt
-      lc_hstraight
+      l4d_lets
       rw [show (24 : BitVec 64) = 24#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl,
         show (32 : BitVec 64) = 32#64 from rfl]
       have hsrcSub : (dlenBv - 1#64 - idx).toNat = dlenBv.toNat - 1 - idx.toNat := by
@@ -979,9 +1003,10 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         framecalc using hmk
       have hld := r2_load_bytes_bv (a := buf + 24#64) (i := dlenBv - 1#64 - idx) hmkB
         (by rw [hsrcSub]; omega) hbufFit
-      apply wp_load_of (v := BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat)
-        (by simpa [Arg.val_var] using hld)
-      lc_hstraight
+      refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _
+        (BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat)
+        (by simpa [Arg.val_var, lift2] using hld) ?_
+      l4d_lets
       let bV := BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat
       have hmS : (bytes (s + 32#64) sBs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := by
         framecalc using hmk
@@ -989,7 +1014,8 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         (by rw [hsL]; exact hiLt) (by omega)
       rw [wp_store]; dsimp only [Arg.val_var]
       refine ⟨hst.1, ?_⟩
-      lc_hcstep
+      l4d_lets
+      rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
       have hadd1 : (idx + 1#64).toNat = idx.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
       have hm2 : (bytes (buf + 24#64) bufBs ⋆
@@ -1038,7 +1064,7 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       rw [hsEq] at hmk
       exact hk mk hmk
   · intro J hJ
-    lc_hcstep
+    rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     exact hJ dlenBv.toNat (0#64, ()) m ⟨sBs0, rfl, Nat.zero_le _, hsLen, by simp, hm⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

@@ -54,11 +54,11 @@ section KeyDefinitions
 /-! ### 1. Kraken AArch64 `Host`, `step1`, and `Effects.All` -/
 
 /-- `Host.exe` applies `Host.layout` to `Host.prog`. -/
-theorem Host.exe_def [Host] : Host.exe = Kraken.Layout.apply Host.layout Host.prog := rfl
+theorem Host.exe_def [Host] : Host.exe = Kraken.Layout.apply Host.prog Host.layout := rfl
 
 /-- Single AArch64 omnisemantic step `step1 e s post` evaluates `Executable.step` under
 `Effects.All`. -/
-theorem step1_def [Layout] (e : Executable) (s : MachineState) (post : MachineState → Prop) :
+theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → Prop) :
     step1 e s post ↔ (Executable.step e s .done).All post := Iff.rfl
 
 /-- `Effects.All`: `.done a` checks `post a`. -/
@@ -102,7 +102,7 @@ theorem Effects.All_require_exec_def (post : MachineState → Prop) (p : Std.Rco
 
 /-- `armMach.step h` is Kraken AArch64 `step1 Host.exe` at host `h`. -/
 theorem armMach_step_def (h : Host) (st : MachineState) (post : MachineState → Prop) :
-    armMach.step h st post ↔ @step1 h.layout (@Host.exe h) st post := Iff.rfl
+    armMach.step h st post ↔ step1 (@Host.exe h) st post := Iff.rfl
 
 /-- AAPCS64 register banks (`X0..X7` args/rets, `X19..X29` callee-saved, `X30` link reg,
 `SP` stack pointer, `raBytes = 0`). -/

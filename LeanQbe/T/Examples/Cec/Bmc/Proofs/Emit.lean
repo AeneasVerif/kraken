@@ -15,7 +15,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -31,7 +30,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -259,13 +257,17 @@ public theorem bmc_remap_wp (Γ : Env) :
     · ftactic =>
         rename_i h0
         have h0' : ¬ l.toNat / 2 = 0 := fun h => h0 (by simpa using (bv_shr1_zero_iff l).mpr h)
-        rw [remap_eq_pi h0' (by simpa using hc)] at hQ; exact hQ
+        have h1' : l.toNat / 2 ≤ s.I.toNat := by
+          simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one] using hc
+        rw [remap_eq_pi h0' h1'] at hQ; exact hQ
     · tactic =>
         rename_i h0 h1
         have h2 : l.toNat / 2 ≤ s.I.toNat + s.L.toNat := by
-          simpa [Nat.mod_eq_of_lt hIL] using hc
+          simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+            Nat.mod_eq_of_lt hIL] using hc
         have h0' : ¬ l.toNat / 2 = 0 := fun h => h0 (by simpa using (bv_shr1_zero_iff l).mpr h)
-        have h1' : ¬ l.toNat / 2 ≤ s.I.toNat := by simpa using h1
+        have h1' : ¬ l.toNat / 2 ≤ s.I.toNat := by
+          simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one] using h1
         have hIdx : (l >>> 1 - s.I - 1#32).toNat = l.toNat / 2 - s.I.toNat - 1 := by
           simp only [BitVec.toNat_sub, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
             Nat.pow_one, BitVec.toNat_ofNat]
@@ -279,8 +281,12 @@ public theorem bmc_remap_wp (Γ : Env) :
     · ftactic =>
         rename_i h0 h1
         have h0' : ¬ l.toNat / 2 = 0 := fun h => h0 (by simpa using (bv_shr1_zero_iff l).mpr h)
-        rw [remap_eq_base rfl h0' (by simpa using h1)
-          (by simpa [Nat.mod_eq_of_lt hIL] using hc)] at hQ; exact hQ
+        have h1' : ¬ l.toNat / 2 ≤ s.I.toNat := by
+          simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one] using h1
+        have h2' : ¬ l.toNat / 2 ≤ s.I.toNat + s.L.toNat := by
+          simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+            Nat.mod_eq_of_lt hIL] using hc
+        rw [remap_eq_base rfl h0' h1' h2'] at hQ; exact hQ
 
 /-! ## 3. `bmc_advance_wp` -/
 
@@ -313,7 +319,7 @@ public theorem bmc_advance_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRemapSp
           have hjLt : j.toNat < (wcU32List lnxt).length := by rw [wcU32List_length]; omega
           have hjLn : j.toNat < curLn.length := by omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.L.isLt; c0_bv_omega [hc]
+            have := s.L.isLt; bv_omega
           sym =>
             fsteps
             fcall hRemap
@@ -363,7 +369,7 @@ public theorem bmc_lmap0_wp (Γ : Env) :
             rw [wcRstBytes_length]; omega
           have hjLm : j.toNat < curLm.length := by omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.L.isLt; c0_bv_omega [hc]
+            have := s.L.isLt; bv_omega
           have hjLr : j.toNat < lrst.size := by omega
           have hByte : BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop j.toNat
               (wcRstBytes lrst)))) = (wcRstByte (lrst[j.toNat]'hjLr)).toBitVec := by
@@ -440,15 +446,15 @@ public theorem bmc_emit_ands_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRemap
     · fsteps_nogrp
       · tactic =>
           have hjA : j.toNat < ands.size := by omega
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hc, hA]
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by bv_omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hc, hA, h2j]
+            bv_omega
           have hLt0 : (2#32 * j).toNat < (wcAndsFlat ands).length := by
             rw [wcAndsFlat_length, h2j]; omega
           have hLt1 : (2#32 * j + 1#32).toNat < (wcAndsFlat ands).length := by
             rw [wcAndsFlat_length, h2j1]; omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.A.isLt; c0_bv_omega [hc]
+            have := s.A.isLt; bv_omega
           sym =>
             fsteps
             fcall hRemap
@@ -517,11 +523,11 @@ public theorem bmc_emit_guard_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRema
       · tactic =>
           have hjC : j.toNat < cons.size := by omega
           have hjLt : j.toNat < (wcU32List cons).length := by rw [wcU32List_length]; omega
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hc, hC]
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by bv_omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hc, hC, h2j]
+            bv_omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.C.isLt; c0_bv_omega [hc]
+            have := s.C.isLt; bv_omega
           sym =>
             fsteps
             fcall hRemap
@@ -549,9 +555,9 @@ public theorem bmc_emit_guard_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRema
       · tactic =>
           have hJC : j.toNat = s.C.toNat := by omega
           have hPb : b.prop.toNat < (wcU32List bad).length := by rw [wcU32List_length]; omega
-          have h2C : (2#32 * s.C).toNat = 2 * s.C.toNat := by c0_bv_omega [hC]
+          have h2C : (2#32 * s.C).toNat = 2 * s.C.toNat := by bv_omega
           have h2C1 : (2#32 * s.C + 1#32).toNat = 2 * s.C.toNat + 1 := by
-            c0_bv_omega [hC, h2C]
+            bv_omega
           sym =>
             fsteps
             fcall hRemap

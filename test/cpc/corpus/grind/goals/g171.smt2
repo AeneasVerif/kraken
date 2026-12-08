@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 8))
+(declare-const y (_ BitVec 8))
+(assert (not (= (= ((_ extract 7 7) (bvxor x y)) (_ bv1 1)) (xor (= ((_ extract 7 7) x) (_ bv1 1)) (= ((_ extract 7 7) y) (_ bv1 1))))))
+(check-sat)
+(get-proof)

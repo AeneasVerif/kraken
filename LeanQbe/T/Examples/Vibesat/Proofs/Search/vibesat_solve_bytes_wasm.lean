@@ -18,6 +18,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Soundness Proof for `vibesat_solve_bytes_wasm`
@@ -39,7 +41,8 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -53,6 +56,31 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Src.Search
+
+c0_subexpr! wasmAfterInitSub from vibesat_solve_bytes_wasm_body at [
+  letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 3, jnzF, letSkip 3, jnzF,
+  letSkip 5, jnzF, letSkip 3, callSkip 1]
+
+c0_subexpr! wasmPostParseSub from vibesat_solve_bytes_wasm_body at [
+  letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 3, jnzF, letSkip 3, jnzF,
+  letSkip 5, jnzF, letSkip 3, callSkip 1,
+  letSkip 1, jnzF, callSkip 1, letSkip 1, jnzF]
+
+c0_subexpr! wasmPostPrepSub from vibesat_solve_bytes_wasm_body at [
+  letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 3, jnzF, letSkip 3, jnzF,
+  letSkip 5, jnzF, letSkip 3, callSkip 1,
+  letSkip 1, jnzF, callSkip 1, letSkip 1, jnzF,
+  loadSkip 1, callSkip 1, letSkip 1, jnzF, entry]
+
+c0_subexpr! wasmL30Sub from vibesat_solve_bytes_wasm_body at [
+  letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 3, jnzF, letSkip 3, jnzF,
+  letSkip 5, jnzF, letSkip 3, callSkip 1,
+  letSkip 1, jnzF, callSkip 1, letSkip 1, jnzF,
+  loadSkip 1, callSkip 1, letSkip 1, jnzF, body 0]
 
 private theorem fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ R) m) : loadVal m i64 hp = some h.d.mv := by
@@ -105,46 +133,13 @@ private theorem vibesatWasmL30_wp {Γ : Env}
       (r' = 10#64 → ∃ cnf' α, Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen' memCap
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m' →
-      Q (r', ()) m')
-    {eL30 : Expr Val Cont [i64]}
-    (he : eL30 = .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var r, Arg.imm 10, ())) fun p25 =>
-      .jnz (Arg.var p25.fst)
-        (.call (as := [i64]) (bs := []) "kissat_extend"
-          (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-            BitVec.ofNat 64 fullM6ExtBytes), ()) fun _ =>
-          .store (t := i64) (Arg.var h0.d.mv)
-            (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-              BitVec.ofNat 64 fullM6ExtBytes))
-            (.let_ (op2 (.add i64)
-              (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 768)) fun p27 =>
-              .load i64 (Arg.var p27.fst) fun ld1 =>
-                .let_ (op2 (.sub i64) (Arg.var ld1) (Arg.var h0.d.mv)) fun p28 =>
-                  .let_ (op2 (.add i64)
-                    (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                      BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 784)) fun p29 =>
-                    .store (t := i64) (Arg.var p28.fst) (Arg.var p29.fst)
-                      (.let_ (op2 (.add i64)
-                        (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                          BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 64)) fun p33 =>
-                        .load i64 (Arg.var p33.fst) fun ld2 =>
-                          .call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
-                            "kissat_check_model"
-                            (Arg.var cnf_ptr,
-                              Arg.var (cnf_ptr + BitVec.ofNat 64 cnfBytes.length),
-                              Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                BitVec.ofNat 64 fullM6ExtBytes),
-                              Arg.var ld2, Arg.var h0.d.mv, ()) fun p =>
-                            .group (sig := [[i64]])
-                              (fun _ => Blocks.cons (fun p => .ret (Arg.var p.fst, ())) .nil)
-                              (fun Js =>
-                                .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                  (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                  .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
-                                    (.jump Js.fst (Arg.imm 0, ()))))))
-        (.ret (Arg.var r, ()))) :
-    wp Γ Q X eL30 m := by
-  subst he
+      Q (r', ()) m') :
+    wp Γ Q X
+      (wasmL30Sub cnf_ptr
+        (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
+        (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+        h0.d.mv r) m := by
+  dsimp only [wasmL30Sub]
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
   have hk_done : (∀ r' memLen' m',
       memLen.toNat ≤ memLen'.toNat →
@@ -385,26 +380,12 @@ private theorem wasmPostPrep_wp {Γ : Env}
       region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen2 memCap R) m2)
     (hJ : ∀ rv m',
       WasmL30Inv cnf_ptr work_ptr vmCtx memBase memLen memCap cnfBytes h0 cnf Pad R rv m' →
-      J (rv, ()) m')
-    {ePP : Expr Val Cont [i64]}
-    (hePP : ePP = .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var pp, Arg.imm 10, ())) fun p24 =>
-      .jnz (Arg.var p24.fst) (.jump J (Arg.imm 10, ()))
-        (.group (sig := [[i64]])
-          (fun _ => .cons (fun p => .jump J (Arg.var p.fst, ())) .nil)
-          fun Js1 =>
-            .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var pp, Arg.imm 0, ())) fun p25 =>
-              .jnz (Arg.var p25.fst)
-                (.let_ (op2 (.add i64)
-                  (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                    BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 944)) fun p27 =>
-                  .store (t := i64) (Arg.imm 0) (Arg.var p27.fst)
-                    (.call (as := [i64]) (bs := [i64]) "vibesat_search_m6"
-                      (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                        BitVec.ofNat 64 fullM6ExtBytes), ()) fun p =>
-                      .jump Js1.fst (Arg.var p.fst, ())))
-                (.jump Js1.fst (Arg.imm 0, ())))) :
-    wp Γ Q X ePP m2 := by
-  subst hePP
+      J (rv, ()) m') :
+    wp Γ Q X
+      (wasmPostPrepSub
+        (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
+        pp (J, ())) m2 := by
+  dsimp only [wasmPostPrepSub]
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
   sym =>
     fsteps_nogrp
@@ -517,77 +498,13 @@ private theorem wasmPostParse_wp {Γ : Env}
       (r' = 10#64 → ∃ cnf' α, Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Sat α) →
       WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen' memCap
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m' →
-      Q (r', ()) m')
-    {ePP0 : Expr Val Cont [i64]}
-    (hePP0 : ePP0 = .load i64
-      (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-        BitVec.ofNat 64 fullM6ExtBytes)) fun ld =>
-      .call (as := [i64, i64]) (bs := [i64]) "vibesat_preprocess_m6"
-        (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes), Arg.var vmCtx, ()) fun p22 =>
-        .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p22.fst, Arg.imm 20, ())) fun p23 =>
-          .jnz (Arg.var p23.fst) (.ret (Arg.imm 20, ()))
-            (.group (sig := [[i64]])
-              (fun _ => .cons (fun p24 =>
-                .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p24.fst, Arg.imm 10, ()))
-                  fun p25 =>
-                  .jnz (Arg.var p25.fst)
-                    (.call (as := [i64]) (bs := []) "kissat_extend"
-                      (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                        BitVec.ofNat 64 fullM6ExtBytes), ()) fun _ =>
-                      .store (t := i64) (Arg.var ld)
-                        (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                          BitVec.ofNat 64 fullM6ExtBytes))
-                        (.let_ (op2 (.add i64)
-                          (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                            BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 768)) fun p27 =>
-                          .load i64 (Arg.var p27.fst) fun ld1 =>
-                            .let_ (op2 (.sub i64) (Arg.var ld1) (Arg.var ld)) fun p28 =>
-                              .let_ (op2 (.add i64)
-                                (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                  BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 784)) fun p29 =>
-                                .store (t := i64) (Arg.var p28.fst) (Arg.var p29.fst)
-                                  (.let_ (op2 (.add i64)
-                                    (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                      BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 64)) fun p33 =>
-                                    .load i64 (Arg.var p33.fst) fun ld2 =>
-                                      .call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
-                                        "kissat_check_model"
-                                        (Arg.var cnf_ptr,
-                                          Arg.var (cnf_ptr + BitVec.ofNat 64 cnfBytes.length),
-                                          Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                            BitVec.ofNat 64 fullM6ExtBytes),
-                                          Arg.var ld2, Arg.var ld, ()) fun p =>
-                                        .group (sig := [[i64]])
-                                          (fun _ => Blocks.cons (fun p =>
-                                            .ret (Arg.var p.fst, ())) .nil)
-                                          (fun Js =>
-                                            .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                              (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                              .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
-                                                (.jump Js.fst (Arg.imm 0, ()))))))
-                    (.ret (Arg.var p24.fst, ()))) .nil)
-              fun Js =>
-                .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p22.fst, Arg.imm 10, ()))
-                  fun p24 =>
-                  .jnz (Arg.var p24.fst) (.jump Js.fst (Arg.imm 10, ()))
-                    (.group (sig := [[i64]])
-                      (fun _ => .cons (fun p => .jump Js.fst (Arg.var p.fst, ())) .nil)
-                      fun Js1 =>
-                        .let_ (Op.mk (.cmp .ne i64 .bool rfl)
-                          (Arg.var p22.fst, Arg.imm 0, ())) fun p25 =>
-                          .jnz (Arg.var p25.fst)
-                            (.let_ (op2 (.add i64)
-                              (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 944)) fun p27 =>
-                              .store (t := i64) (Arg.imm 0) (Arg.var p27.fst)
-                                (.call (as := [i64]) (bs := [i64]) "vibesat_search_m6"
-                                  (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                    BitVec.ofNat 64 fullM6ExtBytes), ()) fun p =>
-                                  .jump Js1.fst (Arg.var p.fst, ())))
-                            (.jump Js1.fst (Arg.imm 0, ()))))) :
-    wp Γ Q X ePP0 m1 := by
-  subst hePP0
+      Q (r', ()) m') :
+    wp Γ Q X
+      (wasmPostParseSub cnf_ptr vmCtx
+        (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
+        (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes))
+      m1 := by
+  dsimp only [wasmPostParseSub]
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
   have hk_done : (∀ r' memLen' m',
       memLen.toNat ≤ memLen'.toNat →
@@ -655,11 +572,11 @@ private theorem wasmPostParse_wp {Γ : Env}
           rw [hmv_eq]
           exact vibesatWasmL30_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse
             hml3 hcap3 hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3 hreg (by framecalc using hm_j)
-            hk_done.1 rfl
+            hk_done.1
         · intro J hJ
           exact wasmPostPrep_wp hSearch hm62 (hcomp1.trans hcomp2) hb2 hl2' hml2 hcap2 hpp
             (by assumption) (fun eq1 => ⟨searchSparseInv_congr_prep heq_in2 (h1_2 eq1).1,
-              (h1_2 eq1).2⟩) h10_2 (by framecalc using hm2') hJ rfl
+              (h1_2 eq1).2⟩) h10_2 (by framecalc using hm2') hJ
 
 private theorem wasmAfterInit_wp {Γ : Env}
     (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
@@ -710,94 +627,13 @@ private theorem wasmAfterInit_wp {Γ : Env}
       (r' = 10#64 → ∃ cnf α, Ref.parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) →
       WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen' memCap
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m'' →
-      Q (r', ()) m'')
-    {eAI : Expr Val Cont [i64]}
-    (heAI : eAI = .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-        (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes), Arg.imm 0, ())) fun p19 =>
-      .jnz (Arg.var p19.fst) (.ret (Arg.imm 0, ()))
-        (.call (as := [i64, i64]) (bs := [i64]) "kissat_parse_dimacs_body"
-          (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-            BitVec.ofNat 64 fullM6ExtBytes),
-            Arg.var (cnf_ptr + BitVec.ofNat 64 cnfBytes.length), ()) fun p20 =>
-          .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var p20.fst, Arg.imm 1, ())) fun p21 =>
-            .jnz (Arg.var p21.fst) (.ret (Arg.var p20.fst, ()))
-              (.load i64 (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                BitVec.ofNat 64 fullM6ExtBytes)) fun ld =>
-                .call (as := [i64, i64]) (bs := [i64]) "vibesat_preprocess_m6"
-                  (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                    BitVec.ofNat 64 fullM6ExtBytes), Arg.var vmCtx, ()) fun p22 =>
-                  .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                    (Arg.var p22.fst, Arg.imm 20, ())) fun p23 =>
-                    .jnz (Arg.var p23.fst) (.ret (Arg.imm 20, ()))
-                      (.group (sig := [[i64]])
-                        (fun _ => .cons (fun p24 =>
-                          .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                            (Arg.var p24.fst, Arg.imm 10, ())) fun p25 =>
-                            .jnz (Arg.var p25.fst)
-                              (.call (as := [i64]) (bs := []) "kissat_extend"
-                                (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                  BitVec.ofNat 64 fullM6ExtBytes), ()) fun _ =>
-                                .store (t := i64) (Arg.var ld)
-                                  (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                    BitVec.ofNat 64 fullM6ExtBytes))
-                                  (.let_ (op2 (.add i64)
-                                    (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                      BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 768)) fun p27 =>
-                                    .load i64 (Arg.var p27.fst) fun ld1 =>
-                                      .let_ (op2 (.sub i64) (Arg.var ld1) (Arg.var ld)) fun p28 =>
-                                        .let_ (op2 (.add i64)
-                                          (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                            BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 784))
-                                          fun p29 =>
-                                          .store (t := i64) (Arg.var p28.fst) (Arg.var p29.fst)
-                                            (.let_ (op2 (.add i64)
-                                              (Arg.var (work_ptr +
-                                                BitVec.ofNat 64 (alignPad work_ptr) +
-                                                BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 64))
-                                              fun p33 =>
-                                              .load i64 (Arg.var p33.fst) fun ld2 =>
-                                                .call (as := [i64, i64, i64, i64, i64])
-                                                  (bs := [i64]) "kissat_check_model"
-                                                  (Arg.var cnf_ptr,
-                                                    Arg.var (cnf_ptr +
-                                                      BitVec.ofNat 64 cnfBytes.length),
-                                                    Arg.var (work_ptr +
-                                                      BitVec.ofNat 64 (alignPad work_ptr) +
-                                                      BitVec.ofNat 64 fullM6ExtBytes),
-                                                    Arg.var ld2, Arg.var ld, ()) fun p =>
-                                                  .group (sig := [[i64]])
-                                                    (fun _ => Blocks.cons (fun p =>
-                                                      .ret (Arg.var p.fst, ())) .nil)
-                                                    (fun Js =>
-                                                      .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                                        (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                                        .jnz (Arg.var p.fst)
-                                                          (.jump Js.fst (Arg.imm 10, ()))
-                                                          (.jump Js.fst (Arg.imm 0, ()))))))
-                              (.ret (Arg.var p24.fst, ()))) .nil)
-                        fun Js =>
-                          .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                            (Arg.var p22.fst, Arg.imm 10, ())) fun p24 =>
-                            .jnz (Arg.var p24.fst) (.jump Js.fst (Arg.imm 10, ()))
-                              (.group (sig := [[i64]])
-                                (fun _ => .cons (fun p => .jump Js.fst (Arg.var p.fst, ())) .nil)
-                                fun Js1 =>
-                                  .let_ (Op.mk (.cmp .ne i64 .bool rfl)
-                                    (Arg.var p22.fst, Arg.imm 0, ())) fun p25 =>
-                                    .jnz (Arg.var p25.fst)
-                                      (.let_ (op2 (.add i64)
-                                        (Arg.var (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-                                          BitVec.ofNat 64 fullM6ExtBytes)) (Arg.imm 944)) fun p27 =>
-                                        .store (t := i64) (Arg.imm 0) (Arg.var p27.fst)
-                                          (.call (as := [i64]) (bs := [i64]) "vibesat_search_m6"
-                                            (Arg.var (work_ptr +
-                                              BitVec.ofNat 64 (alignPad work_ptr) +
-                                              BitVec.ofNat 64 fullM6ExtBytes), ()) fun p =>
-                                            .jump Js1.fst (Arg.var p.fst, ())))
-                                      (.jump Js1.fst (Arg.imm 0, ()))))))) :
-    wp Γ Q X eAI m' := by
-  subst heAI
+      Q (r', ()) m'') :
+    wp Γ Q X
+      (wasmAfterInitSub cnf_ptr vmCtx
+        (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
+        (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes))
+      m' := by
+  dsimp only [wasmAfterInitSub]
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
   have hk_done : (∀ r' memLen' m'',
       memLen.toNat ≤ memLen'.toNat →
@@ -902,7 +738,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
     exact wasmPostParse_wp hPrep hSearch hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0
       hparse hmv_eq hcap0 hm61 hcomp1 hb1 hl1' hsp1' hlvl1 hreg
       (by framecalc using hm1_all)
-      hk_nu.1 rfl
+      hk_nu.1
 
 /-- FrameCalc WP soundness proof for `vibesat_solve_bytes_wasm` against
 `Vibesat.Spec.Search.vibesatSolveBytesWasmSpec`. -/
@@ -950,12 +786,12 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
   refine ⟨fun hc => ?_, fun _ => ?_⟩
   · exfalso
     change ((~~~0#64 - cnf_ptr).ult (BitVec.ofNat 64 cnfBytes.length)) = true at hc
-    rw [BitVec.ult_iff_lt] at hc; revert hc; bv_omega
+    rw [BitVec.ult_iff_lt] at hc; wnf_omega
   rw [wp_let_not_eq, wp_let_sub_eq, wp_let_cmp_eq, wp_jnz]
   refine ⟨fun hc => ?_, fun _ => ?_⟩
   · exfalso
     change ((~~~0#64 - work_ptr).ult (BitVec.ofNat 64 wlen)) = true at hc
-    rw [BitVec.ult_iff_lt] at hc; revert hc; bv_omega
+    rw [BitVec.ult_iff_lt] at hc; wnf_omega
   rw [wp_let_and_eq, wp_let_sub_eq, wp_let_and_eq, wp_let_add_eq, wp_let_cmp_eq, wp_jnz]
   dsimp only [vals, Arg.val, lift2, liftCmp, OpCode.ult, evalBits_ult_eq, Ty.hasFloat, ite_false]
   rw [align_pad_bv_eq work_ptr]
@@ -964,7 +800,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
     change ((BitVec.ofNat 64 wlen).ult
       (BitVec.ofNat 64 (alignPad work_ptr) + 3456#64)) = true at hc
     rw [BitVec.ult_iff_lt] at hc
-    have hlt : wlen < alignPad work_ptr + 3456 := by bv_omega
+    have hlt : wlen < alignPad work_ptr + 3456 := by wnf_omega
     exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv
       have hext : fullM6ExtBytes = 2304 := rfl
@@ -972,7 +808,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
   change ((BitVec.ofNat 64 wlen).ult
     (BitVec.ofNat 64 (alignPad work_ptr) + 3456#64)) = false at hc
   rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_lt] at hc
-  have hge : alignPad work_ptr + 3456 ≤ wlen := by bv_omega
+  have hge : alignPad work_ptr + 3456 ≤ wlen := by wnf_omega
   have hm6 : m6HdrTotalBytes = 3456 := rfl
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
   rw [wp_let_add_eq]
@@ -984,9 +820,9 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
   let work_base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   let avail := BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)
   have hav_eq : avail.toNat = wlen - alignPad work_ptr := by
-    dsimp only [avail]; bv_omega
+    dsimp only [avail]; wnf_omega
   have hwb_fit : work_base.toNat + avail.toNat < 2 ^ 64 := by
-    dsimp only [work_base]; bv_omega
+    dsimp only [work_base]; wnf_omega
   have hm_split : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆
       (region work_ptr (alignPad work_ptr) ⋆
         wasmOptFrame vmCtx memBase memLen memCap R)) m := by
@@ -1050,6 +886,6 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
     hne0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop hcv0 hdcur0 halen0 hte0 hpr0 hlvl0 hoom0 hinc0
     hprob0 hvals0 hwvec0 hreg (by framecalc using hm')
     (fun r' memLen' m'' hml' hr' h20' hunit' h10' hm'' =>
-      hk r' memLen' m'' hml' ⟨hr', h20', h10', hunit'⟩ hm'') rfl
+      hk r' memLen' m'' hml' ⟨hr', h20', h10', hunit'⟩ hm'')
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search

@@ -7,6 +7,7 @@ import LeanQbe.T.FastInterp.OpSimLemmas
 import LeanQbe.T.Fold
 import LeanQbe.T.Ops
 import LeanQbe.T.Ty
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Word
 meta import LeanQbe.T.Fold
 meta import LeanQbe.T.Ops
@@ -176,21 +177,21 @@ private def checkBswap : Bool :=
 #guard OpCode.wordSupported (.unpair i32 i32) == false
 
 -- Axiom footprint verification (must be <= std3: propext, Classical.choice, Quot.sound)
-#print axioms LeanQbe.T.FastInterp.enc_inj
-#print axioms LeanQbe.T.FastInterp.encWordTup_inj
-#print axioms LeanQbe.T.FastInterp.sextWord_eq_enc
-#print axioms LeanQbe.T.FastInterp.mulHi64_toNat
-#print axioms LeanQbe.T.FastInterp.umulHiWord_eq
-#print axioms LeanQbe.T.FastInterp.smulHiWord_eq
-#print axioms LeanQbe.T.FastInterp.bswapWord_bits
-#print axioms LeanQbe.T.FastInterp.clzAux_eq
-#print axioms LeanQbe.T.FastInterp.ctzAux_eq
-#print axioms LeanQbe.T.FastInterp.popcntAux_eq
-#print axioms LeanQbe.T.FastInterp.cmpWord_bits
-#print axioms LeanQbe.T.FastInterp.addcWord_eq
-#print axioms LeanQbe.T.FastInterp.subbWord_eq
-#print axioms LeanQbe.T.FastInterp.sdivWord_eq
-#print axioms LeanQbe.T.FastInterp.sremWord_eq
-#print axioms LeanQbe.T.FastInterp.opSim
+#assert_std3 LeanQbe.T.FastInterp.enc_inj
+#assert_std3 LeanQbe.T.FastInterp.encWordTup_inj
+#assert_std3 LeanQbe.T.FastInterp.sextWord_eq_enc
+#assert_std3 LeanQbe.T.FastInterp.mulHi64_toNat
+#assert_std3 LeanQbe.T.FastInterp.umulHiWord_eq
+#assert_std3 LeanQbe.T.FastInterp.smulHiWord_eq
+#assert_std3 LeanQbe.T.FastInterp.bswapWord_bits
+#assert_std3 LeanQbe.T.FastInterp.clzAux_eq
+#assert_std3 LeanQbe.T.FastInterp.ctzAux_eq
+#assert_std3 LeanQbe.T.FastInterp.popcntAux_eq
+#assert_std3 LeanQbe.T.FastInterp.cmpWord_bits
+#assert_std3 LeanQbe.T.FastInterp.addcWord_eq
+#assert_std3 LeanQbe.T.FastInterp.subbWord_eq
+#assert_std3 LeanQbe.T.FastInterp.sdivWord_eq
+#assert_std3 LeanQbe.T.FastInterp.sremWord_eq
+#assert_std3 LeanQbe.T.FastInterp.opSim
 
 end LeanQbeTest.T.FastInterpWordTest

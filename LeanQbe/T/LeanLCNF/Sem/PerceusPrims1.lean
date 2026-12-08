@@ -38,44 +38,31 @@ public theorem boxNat_and1_eq_one (n : Nat) :
 
 public theorem boxNat_pair_and1_ne_zero (a b : Nat) :
     (BitVec.ofNat 64 (2 * a + 1) &&& BitVec.ofNat 64 (2 * b + 1) &&& 1#64 == 0#64) = false := by
-  rw [beq_false_of_ne]
+  rw [beq_eq_false_iff_ne]
   intro h
-  have h0 : (BitVec.ofNat 64 (2 * a + 1) &&& BitVec.ofNat 64 (2 * b + 1) &&& 1#64).toNat =
-      (0#64).toNat := by rw [h]
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat] at h0
-  rw [show (1 : Nat) % 2 ^ 64 = 1 from by decide, Nat.and_one_is_mod] at h0
-  have ha : (2 * a + 1) % 2 ^ 64 % 2 = 1 := by omega
-  have hb : (2 * b + 1) % 2 ^ 64 % 2 = 1 := by omega
-  have hbit : (((2 * a + 1) % 2 ^ 64 &&& (2 * b + 1) % 2 ^ 64).testBit 0) = true := by
-    rw [Nat.testBit_and]; simp [Nat.testBit_zero, ha, hb]
-  simp only [Nat.testBit_zero] at hbit
-  revert hbit; simp [h0]
+  have h0 := congrArg (fun x : BitVec 64 => x.toNat.testBit 0) h
+  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.testBit_and,
+    Nat.testBit_mod_two_pow, show (0 : Nat) < 64 by decide, decide_true, Bool.true_and,
+    Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)] at h0
+  revert h0; simp [Nat.testBit_zero]
 
-public theorem boxNat_testBit_zero (n : Nat) : (2 * n + 1).testBit 0 = true := by
+@[simp] public theorem boxNat_testBit_zero (n : Nat) : (2 * n + 1).testBit 0 = true := by
   simp [Nat.testBit]
 
-public theorem boxNat_testBit_succ (n m : Nat) : (2 * n + 1).testBit (m + 1) = n.testBit m := by
+@[simp] public theorem boxNat_testBit_succ (n m : Nat) :
+    (2 * n + 1).testBit (m + 1) = n.testBit m := by
   rw [Nat.testBit_succ, show (2 * n + 1) / 2 = n from by omega]
 
 public theorem bv64_tagged_ofNat64 (x : BitVec 64) :
     x <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * x.toNat + 1) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  rw [Nat.shiftLeft_eq, Nat.pow_one]
-  have h1 : (1 : Nat) % 2 ^ 64 = 1 := by decide
-  rw [h1]
-  have hor : ∀ k : Nat, k * 2 ||| 1 = k * 2 + 1 := fun k => by
-    apply Nat.eq_of_testBit_eq; intro j
-    cases j with
-    | zero => simp [Nat.testBit, Nat.or_comm]
-    | succ m =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
-        show (k * 2) / 2 = k from by omega, show (k * 2 + 1) / 2 = k from by omega,
-        show (1 : Nat) / 2 = 0 from by decide, Nat.zero_testBit]
-      simp
-  have hmod : (x.toNat * 2 % 2 ^ 64) = (x.toNat % 2 ^ 63) * 2 := by omega
-  have hmod2 : ((2 * x.toNat + 1) % 2 ^ 64) = (x.toNat % 2 ^ 63) * 2 + 1 := by omega
-  rw [hmod, hmod2, hor]
+  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
+  simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
+    Nat.testBit_or, Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft]
+  by_cases hi : i < 64
+  · cases i with
+    | zero => simp [Nat.testBit_zero]
+    | succ m => simp [hi, Nat.testBit_succ, BitVec.testBit_toNat]
+  · simp [hi]
 
 public theorem boxNat_add_eq {a b : Nat} (hs : a + b < 2 ^ 63) :
     let av := BitVec.ofNat 64 (2 * a + 1)
@@ -88,16 +75,12 @@ public theorem boxNat_sub_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     let bv := BitVec.ofNat 64 (2 * b + 1)
     (if av < bv then 1#64 else av - bv + 1#64) = BitVec.ofNat 64 (2 * (a - b) + 1) := by
   intro av bv
-  have hav : av.toNat = 2 * a + 1 := by simp [av, BitVec.toNat_ofNat]
-  have hbv : bv.toNat = 2 * b + 1 := by simp [bv, BitVec.toNat_ofNat]
-  by_cases hlt : av < bv
-  · have hab : a < b := by simp only [BitVec.lt_def, hav, hbv] at hlt; omega
-    simp only [hlt, ↓reduceIte, show a - b = 0 from by omega]
-  · have hba : b ≤ a := by simp only [BitVec.lt_def, hav, hbv] at hlt; omega
-    simp only [hlt, ↓reduceIte]
-    apply BitVec.eq_of_toNat_eq
-    have hsub : (av - bv).toNat = 2 * (a - b) := by rw [BitVec.toNat_sub, hav, hbv]; omega
-    rw [BitVec.toNat_add, hsub, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  dsimp only [av, bv]
+  by_cases h : a < b <;> split
+  · simp [show a - b = 0 by omega]
+  · exfalso; bv_omega
+  · exfalso; bv_omega
+  · bv_omega
 
 public theorem boxNat_pred_sub_eq {av : Nat} (hav1 : 1 ≤ av) (hav63 : av < 2 ^ 63) :
     BitVec.ofNat 64 (2 * av + 1) - 2#64 = BitVec.ofNat 64 (2 * (av - 1) + 1) := by
@@ -107,62 +90,46 @@ public theorem boxNat_shiftRight_eq (a b : Nat) (ha : a < 2 ^ 63) :
     (if b < 63 then BitVec.ofNat 64 (2 * a + 1) >>> (b + 1) <<< 1 ||| 1#64 else 1#64) =
       BitVec.ofNat 64 (2 * (a >>> b) + 1) := by
   by_cases hb : b < 63
-  · simp only [hb, ↓reduceIte]
+  · simp only [hb, ↓reduceIte, bv64_tagged_ofNat64]
     have h1 : (BitVec.ofNat 64 (2 * a + 1) >>> (b + 1)).toNat = a >>> b := by
       simp only [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
       rw [Nat.mod_eq_of_lt (by omega), show (2 * a + 1) / 2 ^ (b + 1) = a / 2 ^ b from by
         rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul]; congr 1; omega]
-    rw [bv64_tagged_ofNat64, h1]
-  · have hge : 63 ≤ b := by omega
-    have hzero : a >>> b = 0 := by
+    rw [h1]
+  · have hzero : a >>> b = 0 := by
       rw [Nat.shiftRight_eq_div_pow]
-      exact Nat.div_eq_of_lt (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) hge))
-    simp only [hb, ↓reduceIte, hzero]
+      exact Nat.div_eq_of_lt
+        (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega : 63 ≤ b)))
+    simp [hb, hzero]
 
 public theorem boxNat_land_eq (a b : Nat) :
     BitVec.ofNat 64 (2 * a + 1) &&& BitVec.ofNat 64 (2 * b + 1) =
       BitVec.ofNat 64 (2 * (a &&& b) + 1) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  cases i with
-  | zero =>
-    rw [BitVec.getLsbD_and]
-    simp only [BitVec.getLsbD_ofNat, show (0 : Nat) < 64 by decide, decide_true,
-      boxNat_testBit_zero, Bool.and_self]
-  | succ m =>
-    rw [BitVec.getLsbD_and]
-    simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, boxNat_testBit_succ,
-      Nat.testBit_and]
+  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
+  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.testBit_and, Nat.testBit_mod_two_pow]
+  by_cases hi : i < 64
+  · cases i <;> simp [hi, Nat.testBit_and]
+  · simp [hi]
 
 public theorem boxNat_lor_eq (a b : Nat) :
     BitVec.ofNat 64 (2 * a + 1) ||| BitVec.ofNat 64 (2 * b + 1) =
       BitVec.ofNat 64 (2 * (a ||| b) + 1) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  cases i with
-  | zero =>
-    rw [BitVec.getLsbD_or]
-    simp only [BitVec.getLsbD_ofNat, show (0 : Nat) < 64 by decide, decide_true, Bool.true_and,
-      boxNat_testBit_zero, Bool.or_self]
-  | succ m =>
-    rw [BitVec.getLsbD_or]
-    simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, boxNat_testBit_succ,
-      Nat.testBit_or]
+  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
+  simp only [BitVec.toNat_or, BitVec.toNat_ofNat, Nat.testBit_or, Nat.testBit_mod_two_pow]
+  by_cases hi : i < 64
+  · cases i <;> simp [hi, Nat.testBit_or]
+  · simp [hi]
 
 public theorem boxNat_xor_eq (a b : Nat) :
     BitVec.ofNat 64 (2 * a + 1) ^^^ BitVec.ofNat 64 (2 * b + 1) ||| 1#64 =
       BitVec.ofNat 64 (2 * (a ^^^ b) + 1) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  cases i with
-  | zero =>
-    rw [BitVec.getLsbD_or, BitVec.getLsbD_xor]
-    simp only [BitVec.getLsbD_ofNat, show (0 : Nat) < 64 by decide, decide_true, Bool.true_and,
-      boxNat_testBit_zero]
-    rfl
-  | succ m =>
-    rw [BitVec.getLsbD_or, BitVec.getLsbD_xor]
-    simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, boxNat_testBit_succ,
-      Nat.testBit_xor]
-    have h1 : Nat.testBit 1 (m + 1) = false := by simp [Nat.testBit_succ]
-    rw [h1, Bool.or_false]
+  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
+  simp only [BitVec.toNat_or, BitVec.toNat_xor, BitVec.toNat_ofNat, Nat.testBit_or,
+    Nat.testBit_xor, Nat.testBit_mod_two_pow, Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
+  by_cases hi : i < 64
+  · cases i <;> simp [hi, Nat.testBit_xor, Nat.testBit_succ]
+  · simp [hi, Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 64)
+      (Nat.pow_le_pow_right (by omega) (by omega : 64 ≤ i)))]
 
 public theorem byteArray_toList_length (bs : ByteArray) : bs.toList.length = bs.size := by
   have hloop : ∀ (n : Nat) (i : Nat) (acc : List UInt8),
@@ -186,47 +153,6 @@ public theorem string_toUTF8_toList_length (s : String) :
     s.toUTF8.toList.length = s.utf8ByteSize := by
   rw [String.toUTF8_eq_toByteArray, byteArray_toList_length, String.size_toByteArray]
 
-private def joinDotChars : List String → List Char
-  | [] => []
-  | [s] => s.toList
-  | s :: t :: rs => s.toList ++ ['.'] ++ joinDotChars (t :: rs)
-
-private theorem splitDot_go_nonempty (cs acc : List Char) : splitDot.go cs acc ≠ [] := by
-  induction cs generalizing acc with
-  | nil => simp [splitDot.go]
-  | cons c cs ih =>
-    by_cases hc : c = '.'
-    · subst hc; simp [splitDot.go]
-    · simp only [splitDot.go, beq_false_of_ne hc, Bool.false_eq_true, ↓reduceIte]
-      exact ih (c :: acc)
-
-private theorem splitDot_go_join (cs acc : List Char) :
-    joinDotChars (splitDot.go cs acc) = acc.reverse ++ cs := by
-  induction cs generalizing acc with
-  | nil => simp [splitDot.go, joinDotChars]
-  | cons c cs ih =>
-    by_cases hc : c = '.'
-    · subst hc
-      simp only [splitDot.go, beq_self_eq_true, ↓reduceIte]
-      have hne := splitDot_go_nonempty cs []
-      cases h : splitDot.go cs [] with
-      | nil => exact absurd h hne
-      | cons t rs =>
-        have ih' := ih []; rw [h] at ih'
-        simp only [joinDotChars, String.toList_ofList, List.append_assoc, List.cons_append,
-          List.nil_append] at ih' ⊢
-        simp [ih']
-    · simp only [splitDot.go, beq_false_of_ne hc, Bool.false_eq_true, ↓reduceIte]
-      rw [ih (c :: acc)]; simp
-
-public theorem splitDot_inj {s1 s2 : String} (h : splitDot s1 = splitDot s2) : s1 = s2 := by
-  have h1 := splitDot_go_join s1.toList []
-  have h2 := splitDot_go_join s2.toList []
-  simp only [splitDot] at h
-  rw [h] at h1
-  rw [List.reverse_nil, List.nil_append] at h1 h2
-  exact String.ext (h1.symm.trans h2)
-
 public theorem HDecN_one_odd {x : BitVec 64} {K : HState → Prop} {σ : HState}
     (hodd : x &&& 1#64 ≠ 0#64) (hk : K σ) :
     HDecN x LcTy.tobject true 1 K σ := by
@@ -239,19 +165,26 @@ public theorem HDecN_one_odd {x : BitVec 64} {K : HState → Prop} {σ : HState}
 
 /-! ## 2. Evaluation & `ValRep` Helpers -/
 
+private theorem evalArg_cons_p {envP : PValEnv} {a : LcArg} {as : List LcArg} {pvs : List PVal}
+    (hp : envP.evalArgs (a :: as) = some pvs) :
+    ∃ pa rest, pvs = pa :: rest ∧ envP.evalArg a = some pa ∧ envP.evalArgs as = some rest := by
+  cases h1 : envP.evalArg a <;> cases h2 : envP.evalArgs as <;>
+    simp_all [PValEnv.evalArgs]
+
+private theorem evalArg_cons_h {envH : HValEnv} {a : LcArg} {as : List LcArg} {ws : List Word}
+    (hw : envH.evalArgsOwn (a :: as) = some ws) :
+    ∃ wa rest, ws = wa :: rest ∧
+      envH.evalArgOwn a = some wa ∧ envH.evalArgsOwn as = some rest := by
+  cases h1 : envH.evalArgOwn a <;> cases h2 : envH.evalArgsOwn as <;>
+    simp_all [HValEnv.evalArgsOwn]
+
 public theorem evalArgs_len_one {envP : PValEnv} {envH : HValEnv} {a : LcArg}
     {pvs : List PVal} {ws : List Word}
     (hp : envP.evalArgs [a] = some pvs) (hw : envH.evalArgsOwn [a] = some ws) :
     ∃ pa wa, pvs = [pa] ∧ ws = [wa] ∧ envP.evalArg a = some pa ∧ envH.evalArgOwn a = some wa := by
-  cases h1p : envP.evalArg a with
-  | none => simp [PValEnv.evalArgs, h1p] at hp
-  | some pa =>
-    cases h1h : envH.evalArgOwn a with
-    | none => simp [HValEnv.evalArgsOwn, h1h] at hw
-    | some wa =>
-      simp only [PValEnv.evalArgs, h1p, Option.some.injEq] at hp
-      simp only [HValEnv.evalArgsOwn, h1h, Option.some.injEq] at hw
-      exact ⟨pa, wa, hp.symm, hw.symm, rfl, rfl⟩
+  obtain ⟨pa, rp, rfl, h1p, hp1⟩ := evalArg_cons_p hp
+  obtain ⟨wa, rw1, rfl, h1h, hw1⟩ := evalArg_cons_h hw
+  cases rp <;> cases rw1 <;> simp_all [PValEnv.evalArgs, HValEnv.evalArgsOwn]
 
 public theorem evalArgs_len_two {envP : PValEnv} {envH : HValEnv} {a b : LcArg}
     {pvs : List PVal} {ws : List Word}
@@ -259,17 +192,10 @@ public theorem evalArgs_len_two {envP : PValEnv} {envH : HValEnv} {a b : LcArg}
     ∃ pa pb wa wb, pvs = [pa, pb] ∧ ws = [wa, wb] ∧
       envP.evalArg a = some pa ∧ envP.evalArg b = some pb ∧
       envH.evalArgOwn a = some wa ∧ envH.evalArgOwn b = some wb := by
-  cases h1p : envP.evalArg a with | none => simp [PValEnv.evalArgs, h1p] at hp | some pa =>
-  cases h2p : envP.evalArg b with | none => simp [PValEnv.evalArgs, h1p, h2p] at hp | some pb =>
-  cases h1h : envH.evalArgOwn a with
-  | none => simp [HValEnv.evalArgsOwn, h1h] at hw
-  | some wa =>
-  cases h2h : envH.evalArgOwn b with
-  | none => simp [HValEnv.evalArgsOwn, h1h, h2h] at hw
-  | some wb =>
-  simp only [PValEnv.evalArgs, h1p, h2p, Option.some.injEq] at hp
-  simp only [HValEnv.evalArgsOwn, h1h, h2h, Option.some.injEq] at hw
-  exact ⟨pa, pb, wa, wb, hp.symm, hw.symm, rfl, rfl, rfl, rfl⟩
+  obtain ⟨pa, rp1, rfl, h1p, hp1⟩ := evalArg_cons_p hp
+  obtain ⟨wa, rw1, rfl, h1h, hw1⟩ := evalArg_cons_h hw
+  obtain ⟨pb, wb, rfl, rfl, h2p, h2h⟩ := evalArgs_len_one hp1 hw1
+  exact ⟨pa, pb, wa, wb, rfl, rfl, h1p, h2p, h1h, h2h⟩
 
 public theorem evalArgs_len_three {envP : PValEnv} {envH : HValEnv} {a b c : LcArg}
     {pvs : List PVal} {ws : List Word}
@@ -277,21 +203,10 @@ public theorem evalArgs_len_three {envP : PValEnv} {envH : HValEnv} {a b c : LcA
     ∃ pa pb pc wa wb wc, pvs = [pa, pb, pc] ∧ ws = [wa, wb, wc] ∧
       envP.evalArg a = some pa ∧ envP.evalArg b = some pb ∧ envP.evalArg c = some pc ∧
       envH.evalArgOwn a = some wa ∧ envH.evalArgOwn b = some wb ∧ envH.evalArgOwn c = some wc := by
-  cases h1p : envP.evalArg a with | none => simp [PValEnv.evalArgs, h1p] at hp | some pa =>
-  cases h2p : envP.evalArg b with | none => simp [PValEnv.evalArgs, h1p, h2p] at hp | some pb =>
-  cases h3p : envP.evalArg c with
-  | none => simp [PValEnv.evalArgs, h1p, h2p, h3p] at hp
-  | some pc =>
-    cases h1h : envH.evalArgOwn a with | none => simp [HValEnv.evalArgsOwn, h1h] at hw | some wa =>
-    cases h2h : envH.evalArgOwn b with
-    | none => simp [HValEnv.evalArgsOwn, h1h, h2h] at hw
-    | some wb =>
-      cases h3h : envH.evalArgOwn c with
-      | none => simp [HValEnv.evalArgsOwn, h1h, h2h, h3h] at hw
-      | some wc =>
-        simp only [PValEnv.evalArgs, h1p, h2p, h3p, Option.some.injEq] at hp
-        simp only [HValEnv.evalArgsOwn, h1h, h2h, h3h, Option.some.injEq] at hw
-        exact ⟨pa, pb, pc, wa, wb, wc, hp.symm, hw.symm, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨pa, rp1, rfl, h1p, hp1⟩ := evalArg_cons_p hp
+  obtain ⟨wa, rw1, rfl, h1h, hw1⟩ := evalArg_cons_h hw
+  obtain ⟨pb, pc, wb, wc, rfl, rfl, h2p, h3p, h2h, h3h⟩ := evalArgs_len_two hp1 hw1
+  exact ⟨pa, pb, pc, wa, wb, wc, rfl, rfl, h1p, h2p, h3p, h1h, h2h, h3h⟩
 
 public theorem evalArgs_len_four {envP : PValEnv} {envH : HValEnv} {a b c d : LcArg}
     {pvs : List PVal} {ws : List Word}
@@ -302,30 +217,11 @@ public theorem evalArgs_len_four {envP : PValEnv} {envH : HValEnv} {a b c d : Lc
       envP.evalArg c = some pc ∧ envP.evalArg d = some pd ∧
       envH.evalArgOwn a = some wa ∧ envH.evalArgOwn b = some wb ∧
       envH.evalArgOwn c = some wc ∧ envH.evalArgOwn d = some wd := by
-  cases h1p : envP.evalArg a with | none => simp [PValEnv.evalArgs, h1p] at hp | some pa =>
-  cases h2p : envP.evalArg b with | none => simp [PValEnv.evalArgs, h1p, h2p] at hp | some pb =>
-  cases h3p : envP.evalArg c with
-  | none => simp [PValEnv.evalArgs, h1p, h2p, h3p] at hp
-  | some pc =>
-    cases h4p : envP.evalArg d with
-    | none => simp [PValEnv.evalArgs, h1p, h2p, h3p, h4p] at hp
-    | some pd =>
-      cases h1h : envH.evalArgOwn a with
-      | none => simp [HValEnv.evalArgsOwn, h1h] at hw
-      | some wa =>
-        cases h2h : envH.evalArgOwn b with
-        | none => simp [HValEnv.evalArgsOwn, h1h, h2h] at hw
-        | some wb =>
-          cases h3h : envH.evalArgOwn c with
-          | none => simp [HValEnv.evalArgsOwn, h1h, h2h, h3h] at hw
-          | some wc =>
-            cases h4h : envH.evalArgOwn d with
-            | none => simp [HValEnv.evalArgsOwn, h1h, h2h, h3h, h4h] at hw
-            | some wd =>
-              simp only [PValEnv.evalArgs, h1p, h2p, h3p, h4p, Option.some.injEq] at hp
-              simp only [HValEnv.evalArgsOwn, h1h, h2h, h3h, h4h, Option.some.injEq] at hw
-              exact ⟨pa, pb, pc, pd, wa, wb, wc, wd, hp.symm, hw.symm,
-                rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨pa, rp1, rfl, h1p, hp1⟩ := evalArg_cons_p hp
+  obtain ⟨wa, rw1, rfl, h1h, hw1⟩ := evalArg_cons_h hw
+  obtain ⟨pb, pc, pd, wb, wc, wd, rfl, rfl, h2p, h3p, h4p, h2h, h3h, h4h⟩ :=
+    evalArgs_len_three hp1 hw1
+  exact ⟨pa, pb, pc, pd, wa, wb, wc, wd, rfl, rfl, h1p, h2p, h3p, h4p, h1h, h2h, h3h, h4h⟩
 
 public theorem argNonSc_info_of {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -454,29 +350,18 @@ private theorem primResSafe_nat_bin_lt {name op : String} {av bv : Nat}
       op = "shiftLeft")
     (hsafe : primResSafe name [.nat av, .nat bv]) :
     av < 2 ^ 63 ∧ bv < 2 ^ 63 := by
-  rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl
-  · have hn : name = "Nat.add" := splitDot_inj hsplit; subst hn
-    change av + bv < 2 ^ 63 at hsafe; exact ⟨by omega, by omega⟩
-  · have hn : name = "Nat.sub" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.mul" := splitDot_inj hsplit; subst hn
-    change av < 2 ^ 63 ∧ bv < 2 ^ 63 ∧ av * bv < 2 ^ 63 at hsafe
-    exact ⟨hsafe.1, hsafe.2.1⟩
-  · have hn : name = "Nat.div" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.mod" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.decEq" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.beq" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.decLt" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.blt" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.decLe" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.ble" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.shiftRight" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.land" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.lor" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.xor" := splitDot_inj hsplit; subst hn; exact hsafe
-  · have hn : name = "Nat.shiftLeft" := splitDot_inj hsplit; subst hn
-    change av < 2 ^ 63 ∧ bv < 63 ∧ av <<< bv < 2 ^ 63 at hsafe
-    exact ⟨hsafe.1, by have := hsafe.2.1; omega⟩
+  rcases hop with h | h | h | h | h | h | h | h | h | h |
+    h | h | h | h | h | h
+  all_goals
+    have hn : name = "Nat." ++ op :=
+      splitDot_inj (hsplit.trans (by subst h; rfl))
+    subst h
+    rw [hn] at hsafe
+    first
+    | exact hsafe
+    | exact ⟨by change av + bv < 2 ^ 63 at hsafe; omega,
+        by change av + bv < 2 ^ 63 at hsafe; omega⟩
+    | exact ⟨hsafe.1, by have := hsafe.2.1; omega⟩
 
 public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -923,23 +808,8 @@ private theorem primRetWf_uint_eq {name ty op : String} {w : Nat} {retTy : LcTy}
       else if (op == "toUInt64") = true then retTy == LcTy.uint64
       else if (op == "toUSize") = true then retTy == LcTy.usize
       else retTy.isScalar && retTy.width == _) = true at h
-    split at h
-    · simp only [*, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-    · split at h
-      · simp only [*, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      · split at h
-        · simp only [*, Bool.false_eq_true, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-        · split at h
-          · simp only [*, Bool.false_eq_true, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-          · split at h
-            · simp only [*, Bool.false_eq_true, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-            · split at h
-              · simp only [*, Bool.false_eq_true, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-              · split at h
-                · simp only [*, Bool.false_eq_true, ↓reduceIte, lcTy_beq_iff] at h ⊢; exact h
-                · simp only [*, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
-                    beq_iff_eq] at h ⊢
-                  exact h
+    repeat' split at h
+    all_goals simp_all
 
 private theorem primUintP_bin_extract {w : Nat} {op : String} {pa pb pv_res : PVal}
     (hop : op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨ op = "lor" ∨
@@ -984,23 +854,12 @@ private theorem primUintP_bin_step {rt : BitVec 64} {w : Nat} {op : String} {ret
   all_goals (
     simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.some.injEq] at hp
     subst hp
-    simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte])
-  · exact hk (retValRep_bits hret (bva + bvb) σ.objs).1 (retValRep_bits hret (bva + bvb) σ.objs).2
-  · exact hk (retValRep_bits hret (bva - bvb) σ.objs).1 (retValRep_bits hret (bva - bvb) σ.objs).2
-  · exact hk (retValRep_bits hret (bva * bvb) σ.objs).1 (retValRep_bits hret (bva * bvb) σ.objs).2
-  · have h := retValRep_bits hret (bva &&& bvb) σ.objs; exact hk h.1 h.2
-  · have h := retValRep_bits hret (bva ||| bvb) σ.objs; exact hk h.1 h.2
-  · have h := retValRep_bits hret (bva ^^^ bvb) σ.objs; exact hk h.1 h.2
-  · exact hk (retValRep_bits hret _ σ.objs).1 (retValRep_bits hret _ σ.objs).2
-  · exact hk (retValRep_bits hret _ σ.objs).1 (retValRep_bits hret _ σ.objs).2
-  · exact hk (retValRep_bits hret _ σ.objs).1 (retValRep_bits hret _ σ.objs).2
-  · exact hk (retValRep_bits hret _ σ.objs).1 (retValRep_bits hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
-  · exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2
+    simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte]
+    first
+    | (rw [ite_eq_right (by decide)] at hret
+       exact hk (retValRep_bits hret _ σ.objs).1 (retValRep_bits hret _ σ.objs).2)
+    | (rw [ite_eq_left (by decide)] at hret
+       exact hk (retValRep_bool hret _ σ.objs).1 (retValRep_bool hret _ σ.objs).2))
 
 public theorem primUintP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -1143,53 +1002,46 @@ public theorem primUintP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       rcases h_un with rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt_sc : retTy.isScalar = true ∧ retTy.width = m := by simpa using hret_u
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits hrt_sc (~~~bv) σ.objs; exact hk hrv.1 hrv.2
+        have hrv := retValRep_bits (by simpa using hret_u) (~~~bv) σ.objs; exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt_sc : retTy.isScalar = true ∧ retTy.width = m := by simpa using hret_u
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits hrt_sc (-bv) σ.objs; exact hk hrv.1 hrv.2
+        have hrv := retValRep_bits (by simpa using hret_u) (-bv) σ.objs; exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt : retTy = LcTy.uint8 := by simpa using hret_u
+        have hrt : retTy = .uint8 := by simpa using hret_u
         subst hrt
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
-          (BitVec.setWidth 8 bv) σ.objs
+        have hrv := retValRep_bits (retTy := .uint8) ⟨rfl, rfl⟩ (BitVec.setWidth 8 bv) σ.objs
         exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt : retTy = LcTy.uint16 := by simpa using hret_u
+        have hrt : retTy = .uint16 := by simpa using hret_u
         subst hrt
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits (retTy := .uint16) (w := 16) ⟨rfl, rfl⟩
-          (BitVec.setWidth 16 bv) σ.objs
+        have hrv := retValRep_bits (retTy := .uint16) ⟨rfl, rfl⟩ (BitVec.setWidth 16 bv) σ.objs
         exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt : retTy = LcTy.uint32 := by simpa using hret_u
+        have hrt : retTy = .uint32 := by simpa using hret_u
         subst hrt
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits (retTy := .uint32) (w := 32) ⟨rfl, rfl⟩
-          (BitVec.setWidth 32 bv) σ.objs
+        have hrv := retValRep_bits (retTy := .uint32) ⟨rfl, rfl⟩ (BitVec.setWidth 32 bv) σ.objs
         exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt : retTy = LcTy.uint64 := by simpa using hret_u
+        have hrt : retTy = .uint64 := by simpa using hret_u
         subst hrt
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits (retTy := .uint64) (w := 64) ⟨rfl, rfl⟩
-          (BitVec.setWidth 64 bv) σ.objs
+        have hrv := retValRep_bits (retTy := .uint64) ⟨rfl, rfl⟩ (BitVec.setWidth 64 bv) σ.objs
         exact hk hrv.1 hrv.2
       · simp only [primUintP, PVal.toBits?, ↓reduceDIte, Option.map_some,
           Option.some.injEq] at hprim; subst hprim
-        have hrt : retTy = LcTy.usize := by simpa using hret_u
+        have hrt : retTy = .usize := by simpa using hret_u
         subst hrt
         simp only [HUintPrimWp, uintPure?, Word.toBits?, ↓reduceDIte, Option.map_some]
-        have hrv := retValRep_bits (retTy := .usize) (w := 64) ⟨rfl, rfl⟩
-          (BitVec.setWidth 64 bv) σ.objs
+        have hrv := retValRep_bits (retTy := .usize) ⟨rfl, rfl⟩ (BitVec.setWidth 64 bv) σ.objs
         exact hk hrv.1 hrv.2
     | erased | nat _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
       revert hprim; rcases h_un with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>

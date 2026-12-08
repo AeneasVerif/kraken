@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -331,7 +329,8 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
       have h1 : freeK.toNat ≤ rm.nFree := by
         rw [hFreeK]; exact countFreeBefore_le_nFree rm.entries j.toNat (by omega)
       omega
-    c0_bv_omega [hI0, hL0, hFreeK, hBdFree]
+    simp only [UInt32.toNat_toBitVec, UInt32.toNat_ofNat']
+    wnf; omega
   · have hbF : (w == rmapFree) = false := beq_false_of_ne hwF
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
     by_cases hw0 : w = rmapConst0
@@ -360,7 +359,7 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
         have hSr : (w.toBitVec >>> 1#32).toNat = (w >>> 1).toNat := rfl
         have hMul : (2#32 * (s.I0 + 1#32 + (w.toBitVec >>> 1#32))).toNat =
             2 * (hdr0.I + 1 + (w >>> 1).toNat) := by
-          c0_bv_omega [hI0, hIdxLt, hBdGold, hSr]
+          bv_omega
         rw [BitVec.toNat_xor, hMul]
         by_cases hb : (w &&& 1) != 0
         · simp only [hb, ↓reduceIte]
@@ -378,7 +377,8 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
             rcases h01' with h0 | h1
             · exact BitVec.eq_of_toNat_eq h0
             · exact absurd (hInv.mpr (BitVec.eq_of_toNat_eq h1)) hb
-          rw [hBit0, UInt32.toNat_toBitVec, UInt32.toNat_xor, UInt32.toNat_ofNat']
+          rw [hBit0, UInt32.toNat_toBitVec, UInt32.toNat_xor, UInt32.toNat_ofNat',
+            Nat.mod_eq_of_lt (by omega : 2 * (hdr0.I + 1 + (w >>> 1).toNat) < 2 ^ 32)]
           simp
 
 private theorem countFreeBefore_le_self (entries : Array RMapEntry) (j : Nat) :
@@ -576,13 +576,13 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                 8#64 * BitVec.setWidth 64 k =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat) := by
             have := k.isLt; dsimp only [pcBase]
-            c0_bv_omega [_hRmLen, hRmLenEq, hL1, hkLt]
+            bv_omega
           have hPtr2 :
               s.rmap_ptr + (16#64 + 4#64 * BitVec.setWidth 64 s.L1) +
                 8#64 * BitVec.setWidth 64 k + 4#64 =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat + 4) := by
             have := k.isLt; dsimp only [pcBase]
-            c0_bv_omega [_hRmLen, hRmLenEq, hL1, hkLt]
+            bv_omega
           rw [bytesMem_slice s.rmap_ptr rmapBs (off := pcBase + 8 * k.toNat)
             (len := 4) hOff1, ← hPtr1, ← hPtr2] at hm
           have hL1d : 4 ≤ ((rmapBs.drop (pcBase + 8 * k.toNat)).take 4).length := by
@@ -610,7 +610,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
               rename_i curPv' hPvEq _ hmPost
               have hkLt32 : k.toNat + 1 < 2 ^ 32 := by
                 have := s.n_pi_const.isLt; omega
-              have hkAdd : (k + 1).toNat = k.toNat + 1 := by c0_bv_omega [hkLt32]
+              have hkAdd : (k + 1).toNat = k.toNat + 1 := by bv_omega
               have hFresh : ∀ c ∈ accPc, c.1 < pi32.toNat := by
                 intro c hc
                 cases hPrev : prevOpt with
@@ -621,7 +621,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                   exact Nat.lt_of_le_of_lt (hMaxPrev c hc p hPrev) (hMono p hPrev)
               refine ⟨(curPv', (pi32.toNat, val32 == 1) :: accPc, some pi32.toNat),
                 ⟨by rw [hkAdd]; omega, by rw [hPvEq]; simp [hPvL],
-                 by simp [hAccPc], (fun h => by cases h), ?_,
+                 by simp [hAccPc]; omega, (fun h => by cases h), ?_,
                  by rw [hkAdd]; exact hPcNext, ?_, ?_⟩,
                 by rw [hkAdd]; omega⟩
               · intro c hc p hp
@@ -720,7 +720,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
           have hiLt : i.toNat < hdr0.I := by
             have : i < s.I0 := ‹_›
             rw [BitVec.lt_def, hI0] at this; exact this
-          have hIAdd : (i + 1).toNat = i.toNat + 1 := by c0_bv_omega [hI0, hI0Max, hiLt]
+          have hIAdd : (i + 1).toNat = i.toNat + 1 := by bv_omega
           refine ⟨curPv', ⟨by rw [hIAdd]; omega, by rw [hCurEq]; simp [hLen], ?_,
             by framecalc using hmPost⟩, by rw [hIAdd]; omega⟩
           intro t ht
@@ -761,10 +761,10 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                   have hjLt : j.toNat < hdr1.L := by
                     have : j < s.L1 := ‹_›; rw [BitVec.lt_def, hL1] at this; exact this
                   have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                    c0_bv_omega [hL1, hL1Max', hjLt]
+                    bv_omega
                   have hVal : 2#32 * (s.I0 + 1#32 + j) =
                       BitVec.ofNat 32 (2 * (hdr0.I + 1 + j.toNat)) := by
-                    apply BitVec.eq_of_toNat_eq; c0_bv_omega [hI0, hI0Max, hL1Max', hjLt]
+                    apply BitVec.eq_of_toNat_eq; bv_omega
                   refine ⟨curR1', ⟨by rw [hJAdd]; omega, by rw [hR1Eq]; simp [hR1L], ?_,
                     by framecalc using hmPost⟩, by rw [hJAdd]; omega⟩
                   intro t ht; rw [hJAdd] at ht; rw [hR1Eq]
@@ -834,7 +834,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                     cases hRdW; rfl
                   have hPtr : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
                       s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
-                    have := j.isLt; c0_bv_omega [hRmLen, hRmLenEq, hjLt]
+                    have := j.isLt; bv_omega
                   rw [bytesMem_split s.rmap_ptr rmapBs (off := 16 + 4 * j.toNat)
                     (by omega), ← hPtr] at hm
                   have hLenDrop : 4 ≤ (rmapBs.drop (16 + 4 * j.toNat)).length := by
@@ -848,9 +848,9 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                       have hFreeLe : freeK.toNat ≤ j.toNat :=
                         hFreeK ▸ countFreeBefore_le_self rm.entries j.toNat
                       have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                        c0_bv_omega [hL1, hL1Max', hjLt]
+                        bv_omega
                       have hFreeAdd : (freeK + 1#32).toNat = freeK.toNat + 1 := by
-                        c0_bv_omega [hL1Max', hFreeLe, hjLt]
+                        bv_omega
                       have hCountStep : countFreeBefore rm.entries (j.toNat + 1) =
                           countFreeBefore rm.entries j.toNat +
                             (if w == rmapFree then 1 else 0) :=
@@ -886,7 +886,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                   else if w == rmapConst1 then .constVal true
                                   else .goldBit (w >>> 1).toNat ((w &&& 1) != 0))),
                                   ⟨by rw [hJAdd]; omega, by rw [hJAdd]; exact hfk', hl',
-                                   by rw [hJAdd]; exact hp', by simp [hAccSz],
+                                   by rw [hJAdd]; exact hp', by simp [hAccSz]; omega,
                                    by rw [hJAdd]; exact hNextAux, hm'⟩,
                                   by rw [hJAdd]; omega⟩
                           · intro Js hJs

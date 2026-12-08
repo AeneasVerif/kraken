@@ -32,7 +32,7 @@ open Std Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -73,21 +73,20 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     sym =>
       fsteps_nogrp
       ftactic => exact hJ (0#64, xs0) m ⟨Nat.zero_le _, hlen0⟩ hm0
-  · rename_i J st m' hInv hmx ih
+  · rename_i J st m' hmx ih hi hxlen
     rcases st with ⟨i, xs⟩
-    rcases hInv with ⟨hi, hxlen⟩
     dsimp only at *
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hlt_n : i.toNat < 2048 := by bv_omega
+          have hlt_n : i.toNat < 2048 := by wnf_omega
           have hi_lt : i.toNat < xs.length := by omega
-          have hidx8 : (i * 8#64).toNat / 8 = i.toNat := by bv_omega
+          have hidx8 : (i * 8#64).toNat / 8 = i.toNat := by wnf_omega
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hi1_le : (i + 1#64).toNat ≤ 2048 := by bv_omega
-              have hlt_m : 2048 - (i + 1#64).toNat < 2048 - i.toNat := by bv_omega
+              have hi1_le : (i + 1#64).toNat ≤ 2048 := by wnf_omega
+              have hlt_m : 2048 - (i + 1#64).toNat < 2048 - i.toNat := by wnf_omega
               rw [hidx8] at *
               exact ih (i + 1#64, xs.set i.toNat 0#64) _ hlt_m
                 ⟨hi1_le, by simp [hxlen]⟩ (by framecalc)
@@ -446,8 +445,7 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
   unfold vibesatCarveParseHdrExpr
   fjoin (fun xs m' => CarveInv cnf_ptr work_ptr cnfBytes wlen R xs.1 xs.2.1 m')
   · rename_i _u3 xs3 m'3 hp3
-    rcases xs3 with ⟨_, _, ⟨⟩⟩
-    exact hJs2 _ m'3 hp3
+    exact hJs2 (xs, xs3, ()) m'3 hp3
   · rename_i Js3 hJs3
     sym =>
       fsteps_nogrp
@@ -602,10 +600,7 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
   have hsum_fit : base.toNat + 68992 + memBytes.toNat < vmCtx.toNat := by
     have hlt := of_decide_eq_true hc0
     change ((base + 68992#64) + memBytes).toNat < vmCtx.toNat at hlt
-    have := vmCtx.isLt
-    rw [BitVec.toNat_add, BitVec.toNat_add] at hlt
-    have : (68992#64 : BitVec 64).toNat = 68992 := rfl
-    omega
+    wnf_omega
   rw [op2_eq_mk, wp_let_sub_eq, wp_let_not_eq, op2_eq_mk, wp_let_and_eq]
   dsimp only [vals, Arg.val, lift1, lift2]
   refine wp_join_group (fun xs m' => CarveInv cnf_ptr work_ptr cnfBytes wlen R xs.1 xs.2.1 m')
@@ -624,29 +619,21 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
   have hmemBase_ge : base.toNat + 68992 ≤ memBase.toNat := by
     have hle := BitVec.ule_iff_le.mp hc1
     change base + 68992#64 ≤ memBase at hle
-    rw [BitVec.le_def, BitVec.toNat_add, show (68992#64 : BitVec 64).toNat = 68992 from rfl,
-      Nat.mod_eq_of_lt (by omega)] at hle
-    exact hle
+    dsimp only [memBase] at *
+    wnf_omega
   have hmemBase_le : memBase.toNat + memBytes.toNat ≤ vmCtx.toNat := by
-    have hm1 := (bv_and_not_mask_le (vmCtx - memBytes) (~~~15#64) (k := 4)
-      (by decide) (by decide)).1
-    have hvm_sub_le : memBytes ≤ vmCtx := by rw [BitVec.le_def]; omega
-    have hsub : (vmCtx - memBytes).toNat = vmCtx.toNat - memBytes.toNat :=
-      BitVec.toNat_sub_of_le hvm_sub_le
-    change memBase.toNat ≤ (vmCtx - memBytes).toNat at hm1
-    omega
+    dsimp only [memBase]
+    wnf_omega
   let avail' : BitVec 64 := memBase - base
-  have hav'_toNat : avail'.toNat = memBase.toNat - base.toNat :=
-    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; omega)
+  have hav'_toNat : avail'.toNat = memBase.toNat - base.toNat := by
+    dsimp only [avail']; wnf_omega
   let gap1 : Nat := vmCtx.toNat - (memBase.toNat + memBytes.toNat)
   let tailRem : Nat := (base.toNat + (wlen - alignPad work_ptr)) - (vmCtx.toNat + 24)
   have htotal_sum :
       alignPad work_ptr + avail'.toNat + memBytes.toNat + gap1 + 24 + tailRem = wlen := by omega
-  have hmemBase_eq : base + BitVec.ofNat 64 avail'.toNat = memBase := by
-    apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have hmemBase_eq : base + BitVec.ofNat 64 avail'.toNat = memBase := by wnf_omega
   have hvm24_eq : memBase + memBytes + BitVec.ofNat 64 gap1 = vmCtx := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    dsimp only [gap1]; wnf_omega
   have hsplit_all : (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
       region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
       region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
@@ -800,40 +787,18 @@ public theorem vibesat_solve_bytes_carve_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hav_ge : 1048576 ≤ wlen - alignPad work_ptr := by bv_omega
+        have hav_ge : 1048576 ≤ wlen - alignPad work_ptr := by wnf_omega
         let vmCtx : BitVec 64 := ((base + avail) - 32#64) &&& ~~~31#64
         let mem0 : BitVec 64 := (avail >>> BitVec.signExtend 64 2#32) &&& ~~~65535#64
-        have hvm_bounds := bv_and_not_mask_le ((base + avail) - 32#64) (~~~31#64) (k := 5)
-          (by decide) (by decide)
-        have hba_lt : base.toNat + avail.toNat < 2 ^ 64 := by
-          dsimp only [base]; rw [hav_toNat, hbase_toNat]; omega
-        have hba_toNat : (base + avail).toNat = base.toNat + (wlen - alignPad work_ptr) := by
-          rw [BitVec.toNat_add, hav_toNat, Nat.mod_eq_of_lt (by rw [← hav_toNat]; exact hba_lt)]
-        have hle32 : (32 : BitVec 64) ≤ base + avail := by
-          rw [BitVec.le_def, hba_toNat, show (32 : BitVec 64).toNat = 32 from by decide]; omega
-        have hsub32 : ((base + avail) - 32#64).toNat =
-            base.toNat + (wlen - alignPad work_ptr) - 32 := by
-          rw [show (32#64 : BitVec 64) = 32 from rfl, BitVec.toNat_sub_of_le hle32,
-            hba_toNat, show (32 : BitVec 64).toNat = 32 from by decide]
-        have hmem0_le : mem0.toNat ≤ (wlen - alignPad work_ptr) / 4 := by
-          have hm_b := (bv_and_not_mask_le (avail >>> BitVec.signExtend 64 2#32) (~~~65535#64)
-            (k := 16) (by decide) (by decide)).1
-          have hs2 : (avail >>> BitVec.signExtend 64 2#32).toNat =
-              (wlen - alignPad work_ptr) / 4 := by
-            dsimp [avail]
-            rw [bv_shr_ofNat (by omega) (by decide), BitVec.toNat_ofNat,
-              Nat.shiftRight_eq_div_pow]
-            omega
-          change mem0.toNat ≤ (avail >>> BitVec.signExtend 64 2#32).toNat at hm_b
-          omega
         have hvm_bounds' : (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat +
             (wlen - alignPad work_ptr) - 63 ≤ vmCtx.toNat ∧
             vmCtx.toNat ≤ (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat +
             (wlen - alignPad work_ptr) - 32 := by
-          have hb1 := hvm_bounds
-          rw [hsub32] at hb1
-          dsimp only [vmCtx, base] at *
-          omega
+          have := bv_and_not_mask_le ((base + avail) - 32#64) (~~~31#64)
+            (k := 5) (by decide) (by decide)
+          dsimp only [vmCtx, base, avail] at *; wnf_omega
+        have hmem0_le : mem0.toNat ≤ (wlen - alignPad work_ptr) / 4 := by
+          dsimp only [mem0, avail]; wnf_omega
         have hmem0_ok : 68992 + mem0.toNat ≤ wlen - alignPad work_ptr := by
           have hmul4 : 4 * ((wlen - alignPad work_ptr) / 4) ≤ wlen - alignPad work_ptr :=
             Nat.mul_div_le _ 4
@@ -845,17 +810,15 @@ public theorem vibesat_solve_bytes_carve_wp {Γ : Env}
             hfit_hdr hclen hvm_bounds'.1 hvm_bounds'.2 h1 h3 hm_base hJpar
         fjoin (fun xs m' => m' = m ∧ 524288 ≤ xs.1.toNat ∧
             68992 + xs.1.toNat ≤ wlen - alignPad work_ptr)
-        · rename_i _u xs m' hInv
-          rcases hInv with ⟨hm', h1, h2⟩
+        · rename_i _u m' hm' h1 h2
           rw [hm']
           sym =>
             fsteps_nogrp
             ftactic =>
               fjoin (fun ys m'' => m'' = m ∧ 524288 ≤ ys.1.toNat ∧
                   ys.1.toNat ≤ 16777216 ∧ 68992 + ys.1.toNat ≤ wlen - alignPad work_ptr)
-              · rename_i _u2 ys m'' hInv2
-                rcases hInv2 with ⟨hm'', hy1, hy2, hy3⟩
-                rw [hm'']; exact hClamp ys.1 hy1 hy2 hy3
+              · rename_i _u2 m'' hm'' hy1 hy2 hy3
+                rw [hm'']; exact hClamp ys hy1 hy2 hy3
               · sym =>
                   fsteps_nogrp
                   · ftactic =>

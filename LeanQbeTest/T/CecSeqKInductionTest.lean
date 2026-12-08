@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Cec.Seq.Model
 import LeanQbe.T.Examples.Cec.Seq.StepMiter
 import LeanQbe.T.Examples.Cec.Seq.SubAig
 import LeanQbe.T.Examples.Cec.Seq.KInduction
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Tests & Axiom Audits for `k`-Induction, Invariants & Retiming (`Cec.Seq.KInduction`)
@@ -955,22 +956,22 @@ theorem brokenPipe_not_traceEquiv :
 
 /-! ## 5. Kernel `#print axioms` Checks (`<= std3`) -/
 
-#print axioms kInduction_implies_traceEquiv
-#print axioms kInduction_with_inv
-#print axioms genSim_implies_traceEquiv
-#print axioms retimeForward_traceEquiv
-#print axioms retimeBackward_traceEquiv
-#print axioms aig_kInduction_implies_traceEquiv
-#print axioms aig_kInduction_with_inv
-#print axioms kIndBase_cex_implies_notTraceEquiv
-#print axioms pipe_not_1Inductive
-#print axioms pipe_traceEquiv_via_kInd2
-#print axioms pipe_traceEquiv_via_retiming
-#print axioms pipe_traceEquiv_via_aig2
-#print axioms sticky_not_1Inductive
-#print axioms sticky_traceEquiv_via_aig
-#print axioms counter_reencoding_traceEquiv
-#print axioms brokenPipe_not_traceEquiv
+#assert_std3 kInduction_implies_traceEquiv
+#assert_std3 kInduction_with_inv
+#assert_std3 genSim_implies_traceEquiv
+#assert_std3 retimeForward_traceEquiv
+#assert_std3 retimeBackward_traceEquiv
+#assert_std3 aig_kInduction_implies_traceEquiv
+#assert_std3 aig_kInduction_with_inv
+#assert_std3 kIndBase_cex_implies_notTraceEquiv
+#assert_std3 pipe_not_1Inductive
+#assert_std3 pipe_traceEquiv_via_kInd2
+#assert_std3 pipe_traceEquiv_via_retiming
+#assert_std3 pipe_traceEquiv_via_aig2
+#assert_std3 sticky_not_1Inductive
+#assert_std3 sticky_traceEquiv_via_aig
+#assert_std3 counter_reencoding_traceEquiv
+#assert_std3 brokenPipe_not_traceEquiv
 
 end
 

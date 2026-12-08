@@ -172,7 +172,7 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
     (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ h.scratch_cap.toNat)
     (hoff_lt : off_b.toNat < 2 ^ 32)
-    (hlen_lt : len_b.toNat < 2 ^ 32)
+    (_hlen_lt : len_b.toNat < 2 ^ 32)
     (hcu1 : cur_u1.toNat ≤ ncl.toNat)
     (hm2 : FlipMem h hp vs R wv1 scr1 m2)
     (hJ : ∀ (cu k : Val i64) (m : Mem 64),
@@ -552,7 +552,7 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
     (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ h.scratch_cap.toNat)
     (hoff_lt : off_m.toNat < 2 ^ 32)
-    (hlen_lt : len_m.toNat < 2 ^ 32)
+    (_hlen_lt : len_m.toNat < 2 ^ 32)
     (hcu0 : cur_u0.toNat ≤ ncl.toNat)
     (hm1 : FlipMem h hp vs R wv1 vs.scratch_buf m1)
     (hJ : ∀ (cu sw k : Val i64) (m : Mem 64),

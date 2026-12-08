@@ -112,18 +112,6 @@ private theorem scalarChainOk_preserves_dom (i64Val : BitVec 64) :
       exact (storeOk_storeMem_iff m s.tAtom (s.ptr i64Val) s.fillAtom hOk x.tAtom
         (x.ptr i64Val)).1 (hOkR x ht)
 
-private theorem denoteArgs_singleton_some {V : Ty → Type} {vs : List ((t : Ty) × V t)}
-    {t : Ty} {a : Arg K t} {va : Arg V t}
-    (h : denoteArgs vs (ts := [t]) (a, ()) = some (va, ())) : denoteArg vs a = some va := by
-  rw [denoteArgs_singleton_eq] at h; cases hd : denoteArg vs a <;> simp_all
-
-private theorem denoteArgs_pair_some {V : Ty → Type} {vs : List ((t : Ty) × V t)}
-    {t1 t2 : Ty} {a : Arg K t1} {b : Arg K t2} {va : Arg V t1} {vb : Arg V t2}
-    (h : denoteArgs vs (ts := [t1, t2]) (a, b, ()) = some (va, vb, ())) :
-    denoteArg vs a = some va ∧ denoteArg vs b = some vb := by
-  rw [denoteArgs_pair_eq] at h
-  cases hda : denoteArg vs a <;> cases hdb : denoteArg vs b <;> simp_all
-
 private theorem offVal_exists_of_wf {GOuter : List Ty} {vsOuter : List ((t : Ty) × Val t)}
     (hCtx : CtxTypes GOuter vsOuter) {off? : Option (Arg K i64)}
     (hwf : off?.all (checkArg GOuter i64) = true) :
@@ -647,32 +635,6 @@ private theorem liftOp_zext32_wp {a : Arg Val i32} {K : Tup Val [i64] → Prop}
 private theorem liftOp_copy64_wp {a : Arg Val i64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val, ())) : OpCode.wp (OpCode.copy i64) (vals (a, ())) K := by
   rw [OpCode.wp_copy]; dsimp only [vals, Arg.val]; exact hK
-private theorem denoteArg_var0 {V : Ty → Type} {t : Ty} (v : V t)
-    (vs : List ((t' : Ty) × V t')) :
-    denoteArg (⟨t, v⟩ :: vs) (.var 0 : Arg K t) = some (.var v) := by
-  dsimp only [denoteArg, lookupV]; rw [listGet?_cons_zero_eq]; dsimp only
-  rw [PassFlatKit.castTy_self]
-private theorem denoteArg_var1 {V : Ty → Type} {t0 t1 : Ty} (v0 : V t0) (v1 : V t1)
-    (vs : List ((t' : Ty) × V t')) :
-    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs) (.var 1 : Arg K t1) = some (.var v1) := by
-  dsimp only [denoteArg, lookupV, listGet?]; rw [PassFlatKit.castTy_self]
-private theorem lookupV_cons_succ {V : Ty → Type} (vs : List ((t' : Ty) × V t'))
-    {t t0 : Ty} (v0 : V t0) (idx : Nat) :
-    lookupV (⟨t0, v0⟩ :: vs) t (idx + 1) = lookupV vs t idx := rfl
-private theorem lookupV_append_extra {V : Ty → Type} :
-    (extra : List ((t' : Ty) × V t')) → (vs : List ((t' : Ty) × V t')) →
-    {t : Ty} → {idx : Nat} → lookupV (extra ++ vs) t (idx + extra.length) = lookupV vs t idx
-  | [], _, _, _ => rfl
-  | ⟨_, _⟩ :: extra, vs, t, idx => by
-    rw [List.cons_append, List.length_cons, ← Nat.add_assoc]; exact lookupV_append_extra extra vs
-private theorem lookupL_0 {L : List Ty → Type} {ts : List Ty} (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l := by
-  dsimp only [lookupL]; rw [listGet?_cons_zero_eq]; dsimp only; exact castListTy_self ts l
-private theorem lookupL_1 {L : List Ty → Type} {ts ts0 : List Ty} (l0 : L ts0) (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts, l⟩ :: ls) ts 1 = some l := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self ts l
-
 private theorem mkSeqStoresGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 ptr0 : BitVec 64} {cont : Nat → TFlat rs} {ls : List ((ts : List Ty) × Cont ts)} :
     ∀ (r m : Nat) (vs : List ((t : Ty) × Val t)) (mem : Mem 64),

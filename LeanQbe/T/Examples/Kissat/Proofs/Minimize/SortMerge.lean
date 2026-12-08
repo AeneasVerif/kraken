@@ -777,6 +777,6 @@ public theorem sort_sort_merge_wp (Γ : Env) (h : FullHdr) (tmp lvl wsort : List
               have hge_n : h.tmp_len.toNat - 1 ≤ xw.toNat := by bv_omega
               have hsorted := mergeOuterInv_final hW rfl hge_n
               exact hQ tmpW shW mW (sortDeducedPost_of_slice hpre (by omega) hW.tmp_len hW.sh_len
-                (fun hle => absurd hle hgt32) hW.head hW.tail hW.perm hsorted) hmW
+                hW.head hW.tail hW.perm hsorted) hmW
 
 end LeanQbe.T.Examples.Kissat.Proofs.Minimize

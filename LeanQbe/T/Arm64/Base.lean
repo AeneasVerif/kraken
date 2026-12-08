@@ -2,6 +2,7 @@ module
 
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
+public import Kraken.LayoutSpec
 public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.WP
 public import Kraken.AArch64.Sep
@@ -25,6 +26,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
+
+/-- Program-independent AArch64 layout specification. -/
+abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
 
 /-- Architectural GP or stack-pointer register. -/
 abbrev Reg := XRegOrSp
@@ -287,7 +291,7 @@ theorem armFallsTo_of_wp {h : Host} {k : Nat} {c : List Directive}
   · dsimp only at ha; subst ha; exact hk s' hq hfr
   · exact False.elim hf
 
-attribute [t_step_simp] Directive.interp Instr.interp Operation.interp ConstExpr.interp
+attribute [t_step_simp] Directive.interp Instr.interp Operation.interp ConstExpr.interp!
   ConstExpr.evalBranchTarget ExtOrImmReg.interp ShiftRegExpr.interp AddrOrLit.interpLoad
   AddrExpr.interpLoad AddrExpr.interpStore AddrExpr.checkSPAlignment AddrExpr.eval Effects.All
   MachineData.setRegOrZr MachineData.setRegOrSp

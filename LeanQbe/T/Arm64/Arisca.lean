@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 # End-to-End AAPCS64 Arm64 Machine-Code Soundness for ARiSCA (`Arm64.Arisca`)
 
 Composes the 45-function WP proof (`ariscaModule_ok`) with the kernel-checked AAPCS64 Arm64
-compilation certificate (`ariscaArm64Cert`, entry stack bound `672` bytes) into:
+compilation certificate (`ariscaArm64Cert`, entry stack bound `720` bytes) into:
 * `module_fnspec` — whole-module `Defined` + `FnSpec` on any AArch64 host embedding
   `ariscaArm64Cert`;
 * `check_bytes_arm64_correct` — full AAPCS64 Arm64 machine-code soundness (`XPost := False`) +
@@ -46,7 +46,7 @@ theorem module_fnspec (k₀ : Nat)
   arisca_module_fnspec_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll hh k₀ hc hu hf
 
 /-- Closed end-to-end AAPCS64 Arm64 machine-code soundness and framing of `arisca_check_bytes`
-(`X0..X5 → X0`, `AR_ACCEPT = 20#64`, entry stack bound `672` bytes). -/
+(`X0..X5 → X0`, `AR_ACCEPT = 20#64`, entry stack bound `720` bytes). -/
 theorem check_bytes_arm64_correct (k₀ : Nat)
     (hc : ariscaArm64Cert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (aig_ptr aig_len art_ptr art_len work_ptr work_len : BitVec 64)

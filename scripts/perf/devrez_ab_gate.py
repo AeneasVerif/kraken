@@ -18,29 +18,44 @@ import math
 import os
 import pathlib
 import random
-import re
 import shlex
-import shutil
 import statistics
-import struct
 import subprocess
 import sys
 import tempfile
-from typing import Any, Callable
+from typing import Any
 
 sys.dont_write_bytecode = True
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-RES_BIN = "/google/bin/releases/corp-volcano-devrez-cli/reservation.par"
-NE_BIN = "/google/bin/releases/msv-eng/clis/ne/node_entities_cli"
-DEFAULT_POOL = "kernel-development"
-DEFAULT_DURATION = "1h"
-MAX_DURATION_SECONDS = 3600
+PERF_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = PERF_DIR.parents[1]
+if str(PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(PERF_DIR))
 
-ARCH_FAMILIES: dict[str, list[tuple[str, str]]] = {
-    "x86_64": [("astoria", "turin"), ("astoria", "genoa"), ("arcadia", "milan")],
-    "aarch64": [("athena", "maple"), ("conan", "altra")],
-}
+from bench_util import (  # noqa: E402
+    ARCH_FAMILIES,
+    DEFAULT_DURATION,
+    DEFAULT_POOL,
+    MAX_DURATION_SECONDS,
+    NE_BIN,
+    RES_BIN,
+    SSH_OPTS,
+    CommandRunner,
+    DevRezLeaseGuard,
+    GateError,
+    LeaseLeakError,
+    SmartNICError,
+    check_remote_lscpu,
+    default_command_runner,
+    geomean,
+    normalize_arch as _bu_normalize_arch,
+    parse_active_leases,
+    parse_arch_list,
+    parse_duration_seconds,
+    parse_reservation_output,
+    resolve_compute_host,
+    validate_static_bundle,
+)
 
 SUITE_ORDER: list[tuple[str, str]] = [
     ("collatz", "Collatz"),
@@ -53,113 +68,9 @@ SUITE_ORDER: list[tuple[str, str]] = [
     ("kissat", "Kissat"),
 ]
 
-SSH_OPTS = [
-    "-o", "BatchMode=yes",
-    "-o", "StrictHostKeyChecking=no",
-    "-o", "UserKnownHostsFile=/dev/null",
-    "-o", "ConnectTimeout=15",
-]
-
-
-class GateError(RuntimeError):
-    """Base error for DevRez A/B gate."""
-
-
-class LeaseLeakError(GateError):
-    """Raised when pre-audit or post-audit detects active/leaked DevRez leases."""
-
-
-class SmartNICError(GateError):
-    """Raised when node resolution or lscpu lands on a SmartNIC or wrong ISA."""
-
 
 def normalize_arch(raw: str) -> str:
-    low = raw.strip().lower()
-    if low in ("x86_64", "x64", "amd64"):
-        return "x86_64"
-    if low in ("aarch64", "arm64"):
-        return "aarch64"
-    raise ValueError(f"Unsupported architecture '{raw}' (expected x86_64|aarch64|both)")
-
-
-def parse_arch_list(raw: str) -> list[str]:
-    low = raw.strip().lower()
-    if low in ("both", "all"):
-        return ["x86_64", "aarch64"]
-    arches: list[str] = []
-    for tok in raw.split(","):
-        if not tok.strip():
-            continue
-        norm = normalize_arch(tok)
-        if norm not in arches:
-            arches.append(norm)
-    if not arches:
-        raise ValueError("No architectures specified")
-    return arches
-
-
-def parse_duration_seconds(dur: str) -> int:
-    m = re.fullmatch(r"(\d+)\s*([smh])", dur.strip().lower())
-    if not m:
-        raise ValueError(f"Invalid --duration '{dur}' (expected e.g. 30m, 1h)")
-    val = int(m.group(1))
-    unit = m.group(2)
-    mult = {"s": 1, "m": 60, "h": 3600}[unit]
-    return val * mult
-
-
-def geomean(xs: list[float]) -> float:
-    valid = [x for x in xs if x > 0.0 and not math.isnan(x) and not math.isinf(x)]
-    if not valid:
-        return float("nan")
-    return math.exp(sum(math.log(x) for x in valid) / len(valid))
-
-
-def inspect_static_elf(path: pathlib.Path) -> tuple[str, bool]:
-    """Return `(elf_arch, has_pt_interp)` from ELF64 header + program headers."""
-    with path.open("rb") as f:
-        ehdr = f.read(64)
-        if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
-            raise GateError(f"{path}: not an ELF binary")
-        if ehdr[4] != 2 or ehdr[5] != 1:
-            raise GateError(f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})")
-        e_machine = struct.unpack("<H", ehdr[18:20])[0]
-        e_phoff = struct.unpack("<Q", ehdr[32:40])[0]
-        e_phentsize = struct.unpack("<H", ehdr[54:56])[0]
-        e_phnum = struct.unpack("<H", ehdr[56:58])[0]
-        has_interp = False
-        if e_phoff and e_phnum and e_phentsize >= 4:
-            f.seek(e_phoff)
-            for _ in range(e_phnum):
-                phdr = f.read(e_phentsize)
-                if len(phdr) < 4:
-                    break
-                if struct.unpack("<I", phdr[:4])[0] == 3:
-                    has_interp = True
-                    break
-    arch_name = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
-    return arch_name, has_interp
-
-
-def validate_static_bundle(bundle_dir: pathlib.Path, target_arch: str) -> list[str]:
-    """Validate executable static ELF binaries in `<bundle_dir>/bin` match `target_arch`."""
-    bin_dir = bundle_dir / "bin"
-    if not bin_dir.is_dir():
-        return [f"missing bundle bin directory: {bin_dir}"]
-    bins = sorted(p for p in bin_dir.iterdir() if p.is_file() and os.access(p, os.X_OK))
-    if not bins:
-        return [f"no executable binaries in {bin_dir}"]
-    errs: list[str] = []
-    for bp in bins:
-        try:
-            elf_arch, has_interp = inspect_static_elf(bp)
-            if elf_arch != target_arch:
-                errs.append(f"{bp}: ELF arch '{elf_arch}' != target '{target_arch}'")
-            if has_interp:
-                errs.append(f"{bp}: has PT_INTERP (must be statically linked)")
-        except Exception as exc:
-            errs.append(str(exc))
-    return errs
+    return _bu_normalize_arch(raw, strict=True)
 
 
 def resolve_arch_bundle_dir(base_or_root: pathlib.Path, arch: str) -> pathlib.Path:
@@ -187,7 +98,7 @@ def build_bundle_commands(
     cmds: list[list[str]] = [
         ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree_dir), sha],
         [
-            "bash", str(worktree_dir / "bench/emit_c0_ratios_static.sh"),
+            sys.executable, "-B", str(worktree_dir / "scripts/perf/stage_c0_8suite_static.py"),
             "--arch", arch,
             "--out-dir", str(out_dir),
         ],
@@ -205,233 +116,84 @@ def build_bundle_commands(
     return cmds
 
 
-def parse_active_leases(raw_json: str) -> list[dict[str, Any]]:
-    """Parse `reservation.par --agent list --json` output into a list of lease dicts."""
-    stripped = raw_json.strip()
-    if not stripped:
-        return []
-    data = json.loads(stripped)
-    if isinstance(data, list):
-        return [d for d in data if isinstance(d, dict)]
-    if isinstance(data, dict):
-        for key in ("reservations", "leases", "items"):
-            val = data.get(key)
-            if isinstance(val, list):
-                return [d for d in val if isinstance(d, dict)]
-        if data.get("reservation_id") or data.get("id"):
-            return [data]
-        return []
-    raise GateError(f"Unexpected reservation list JSON type: {type(data).__name__}")
+def jsonl_rows_to_suite_doc(rows: list[dict[str, Any]], arch: str = "x86_64") -> dict[str, Any]:
+    """Convert `fi_suite_runner --lanes clang,leanqbe` JSONL rows into an A/B gate suite doc."""
+    ordered: list[tuple[str, str]] = []
+    grouped: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = {}
+    failures: list[str] = []
+    for r in rows:
+        suite = str(r["suite"])
+        wl = str(r["workload"])
+        lane = str(r["lane"]).lower()
+        key = (suite, wl)
+        if key not in grouped:
+            ordered.append(key)
+            grouped[key] = {"clang": [], "leanqbe": []}
+        grouped[key].setdefault(lane, []).append(r)
+        if not bool(r.get("parity_ok", True)) or int(r.get("exit_code", -1)) != 0 or bool(r.get("timed_out", False)):
+            failures.append(f"{suite}/{wl} [{lane}]: parity_ok={r.get('parity_ok')} exit={r.get('exit_code')}")
+
+    workloads: list[dict[str, Any]] = []
+    for suite, wl in ordered:
+        c_rows = grouped[(suite, wl)].get("clang", [])
+        q_rows = grouped[(suite, wl)].get("leanqbe", [])
+        sample_ms = lambda row: float(row["internal_ms"]) if row.get("has_internal_ms") and float(row["internal_ms"]) >= 0.0 else float(row["wall_ms"])
+        cs = [sample_ms(x) for x in c_rows]
+        qs = [sample_ms(x) for x in q_rows]
+        ref = (q_rows or c_rows)[0]
+        c_med = statistics.median(cs) if cs else 0.0
+        q_med = statistics.median(qs) if qs else None
+        workloads.append({
+            "program": suite,
+            "key": wl,
+            "label": wl,
+            "rc": ref.get("bench_rc", 0),
+            "chk": str(ref.get("checksum") or ref.get("verdict") or ""),
+            "c_ms": min(cs) if cs else 0.0,
+            "qbe_ms": min(qs) if qs else None,
+            "c_median_ms": c_med,
+            "qbe_median_ms": q_med,
+            "ratio": (q_med / c_med) if (q_med is not None and c_med > 0.0) else None,
+            "c_samples_ms": cs,
+            "qbe_samples_ms": qs,
+        })
+    reps = max((len(w["qbe_samples_ms"]) or len(w["c_samples_ms"]) for w in workloads), default=0)
+    return {
+        "meta": {"reps": reps, "arch": arch, "parity_status": "PASS" if not failures else "FAIL"},
+        "per_workload": workloads,
+        "overall": {"parity_ok": not failures, "failures": failures},
+    }
 
 
-def parse_reservation_output(raw_json: str) -> tuple[str, str]:
-    """Parse `(lease_id, base_host)` from `reservation.par --agent request --json`."""
-    d = json.loads(raw_json)
-    lease_id = str(d.get("reservation_id") or d.get("id") or "").strip()
-    hosts = d.get("hostnames") or d.get("hosts") or []
-    base_host = str(hosts[0]).strip() if hosts else ""
-    if not lease_id or not base_host:
-        raise GateError(f"Failed to parse lease_id/base_host from reservation JSON: {raw_json!r}")
-    return lease_id, base_host
-
-
-def resolve_compute_host(base_host: str, arch: str, ne_output: str) -> str:
-    """Layer-3 pre-SSH SmartNIC guard: parse `node_entities_cli lookup` avoiding DIORITE_ACC."""
-    target_arch = "X86_64" if arch == "x86_64" else "ARM64"
-    blocks = re.split(r"(?m)^(?=Entity\s+)", ne_output)
-    cands: list[tuple[int, str]] = []
-    saw_diorite_only = False
-    for b in blocks:
-        if "DIORITE_ACC" in b:
-            saw_diorite_only = True
-            continue
-        if target_arch in b:
-            m = re.search(r"(?i)(?:hostname|fqdn|machine_name|name)\s*[:=]\s*([a-z0-9_-]+)", b)
-            if m:
-                h = m.group(1).split(".")[0]
-                if h.startswith(base_host):
-                    cands.append((0 if "-n1" in h else 1, h))
-    if cands:
-        cands.sort(key=(lambda x: x[0]) if arch == "aarch64" else (lambda x: -x[0]))
-        return cands[0][1]
-    if saw_diorite_only and "Entity" in ne_output:
-        raise SmartNICError(
-            f"node_entities_cli returned only DIORITE_ACC entities for {base_host} ({arch})"
-        )
-    return base_host
-
-
-def check_remote_lscpu(lscpu_out: str, arch: str) -> None:
-    """Layer-3 post-SSH SmartNIC & ISA guard."""
-    if arch == "x86_64":
-        if "x86_64" not in lscpu_out:
-            raise SmartNICError(f"Remote host is not x86_64:\n{lscpu_out[:400]}")
-    else:
-        if "aarch64" not in lscpu_out:
-            raise SmartNICError(f"Remote host is not aarch64:\n{lscpu_out[:400]}")
-        if "0xd0c" in lscpu_out and re.search(r"^CPU\(s\):\s*16\b", lscpu_out, re.MULTILINE):
-            raise SmartNICError("Landed on 16-core Diorite SmartNIC (0xd0c, CPU(s): 16)! Aborting.")
-
-
-CommandRunner = Callable[[list[str], float], subprocess.CompletedProcess[str]]
-
-
-def default_command_runner(cmd: list[str], timeout_s: float) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
-
-
-class DevRezLeaseGuard:
-    """4-layer zero-leak DevRez lease lifecycle manager."""
-
-    def __init__(
-        self,
-        arch: str,
-        pool: str = DEFAULT_POOL,
-        duration: str = DEFAULT_DURATION,
-        purpose: str = "LeanQbe BLD-3 bare-metal A/B gate",
-        res_bin: str = RES_BIN,
-        ne_bin: str = NE_BIN,
-        runner: CommandRunner = default_command_runner,
-    ) -> None:
-        self.arch = normalize_arch(arch)
-        self.pool = pool
-        if parse_duration_seconds(duration) > MAX_DURATION_SECONDS:
-            raise ValueError(f"Refusing DevRez duration '{duration}' > 1h zero-leak cap")
-        self.duration = duration
-        self.purpose = purpose
-        self.res_bin = res_bin
-        self.ne_bin = ne_bin
-        self.runner = runner
-        self.lease_id: str | None = None
-        self.compute_fqdn: str | None = None
-        self.remote_dir: str | None = None
-        self.audit_log: list[dict[str, Any]] = []
-
-    def _run_checked(self, cmd: list[str], timeout_s: float, desc: str) -> str:
-        res = self.runner(cmd, timeout_s)
-        if res.returncode != 0:
-            raise GateError(f"{desc} failed (rc={res.returncode}): {res.stderr or res.stdout}")
-        return res.stdout
-
-    def layer1_preflight(self, bundle_dirs: list[pathlib.Path]) -> None:
-        """Layer 1: ProdSSH/gcert + static ELF check + pre-audit reservation list == 0."""
-        self._run_checked(["gcertstatus"], 15.0, "gcertstatus")
-        ssh_list = self._run_checked(["ssh-add", "-L"], 15.0, "ssh-add -L")
-        if "id_ecdsa_google" not in ssh_list:
-            raise GateError("No ProdSSH cert (id_ecdsa_google) in SSH_AUTH_SOCK")
-        for bdir in bundle_dirs:
-            errs = validate_static_bundle(bdir, self.arch)
-            if errs:
-                raise GateError("Static bundle validation failed:\n  " + "\n  ".join(errs))
-        pre_raw = self._run_checked([self.res_bin, "--agent", "list", "--json"], 20.0, "DevRez pre-audit")
-        active = parse_active_leases(pre_raw)
-        self.audit_log.append({"stage": "pre_audit", "active_count": len(active), "leases": active})
-        if len(active) != 0:
-            raise LeaseLeakError(
-                f"Pre-audit failed: {len(active)} active DevRez lease(s) already present: {active}"
-            )
-
-    def layer2_acquire_lease(self) -> tuple[str, str]:
-        """Layer 2: Acquire bounded 1h lease via DPQ with arch family fallback."""
-        families = ARCH_FAMILIES[self.arch]
-        last_err = ""
-        for fam, gen in families:
-            cmd = [
-                self.res_bin, "--agent", "request",
-                "-o", self.pool,
-                "-f", fam,
-                "-g", gen,
-                "--setup_name=*",
-                f"--duration={self.duration}",
-                "--cli_poll_timeout=8m",
-                "--purpose", f"{self.purpose} ({self.arch})",
-                "--json",
-            ]
-            res = self.runner(cmd, 600.0)
-            if res.returncode == 0:
-                lease_id, base_host = parse_reservation_output(res.stdout)
-                self.lease_id = lease_id
-                self.audit_log.append({
-                    "stage": "acquired",
-                    "lease_id": lease_id,
-                    "base_host": base_host,
-                    "family": fam,
-                    "genus": gen,
-                })
-                return lease_id, base_host
-            last_err = res.stderr or res.stdout
-        raise GateError(f"Failed to acquire DevRez lease for {self.arch}: {last_err}")
-
-    def layer3_smartnic_guard(self, base_host: str, remote_dir: str) -> str:
-        """Layer 3: node_entities_cli DIORITE_ACC filter + post-SSH lscpu check."""
-        ne_res = self.runner([self.ne_bin, "lookup", base_host], 30.0)
-        ne_out = ne_res.stdout if ne_res.returncode == 0 else (ne_res.stdout + ne_res.stderr)
-        compute_host = resolve_compute_host(base_host, self.arch, ne_out)
-        compute_fqdn = f"{compute_host}.prod.google.com"
-        self.compute_fqdn = compute_fqdn
-        self.remote_dir = remote_dir
-        lscpu_out = self._run_checked(
-            ["ssh", *SSH_OPTS, f"root@{compute_fqdn}", "uname -a; lscpu"],
-            30.0,
-            f"post-SSH lscpu on {compute_fqdn}",
-        )
-        check_remote_lscpu(lscpu_out, self.arch)
-        self.audit_log.append({"stage": "smartnic_ok", "compute_fqdn": compute_fqdn})
-        return compute_fqdn
-
-    def layer4_cleanup(self) -> None:
-        """Layer 4: Clean remote dir, retry release x3, Stubby fallback, post-audit == 0."""
-        errors: list[str] = []
-        if self.compute_fqdn and self.remote_dir:
-            try:
-                self.runner(
-                    ["ssh", *SSH_OPTS, f"root@{self.compute_fqdn}", f"rm -rf {shlex.quote(self.remote_dir)}"],
-                    25.0,
-                )
-            except Exception as exc:
-                errors.append(f"remote cleanup error: {exc}")
-
-        if self.lease_id:
-            released = False
-            for _ in range(3):
-                try:
-                    res = self.runner([self.res_bin, "release", self.lease_id], 25.0)
-                    if res.returncode == 0:
-                        released = True
-                        break
-                except Exception:
-                    pass
-            try:
-                chk = self.runner([self.res_bin, "--agent", "list", "--json"], 20.0)
-                still_listed = any(
-                    (d.get("reservation_id") or d.get("id")) == self.lease_id
-                    for d in parse_active_leases(chk.stdout)
-                )
-            except Exception:
-                still_listed = not released
-            if still_listed:
-                self.runner(
-                    [
-                        "stubby", "call", "blade:ti-devrez-devrez",
-                        "DevRezService.DeleteReservation",
-                        f"reservation_id: '{self.lease_id}'",
-                    ],
-                    25.0,
-                )
-
-        post_res = self.runner([self.res_bin, "--agent", "list", "--json"], 20.0)
-        if post_res.returncode != 0:
-            errors.append(f"post-audit list failed: {post_res.stderr or post_res.stdout}")
-            active = []
-        else:
-            active = parse_active_leases(post_res.stdout)
-        self.audit_log.append({"stage": "post_audit", "active_count": len(active), "leases": active})
-        if len(active) != 0:
-            raise LeaseLeakError(
-                f"Post-audit failed: {len(active)} active DevRez lease(s) remain: {active}"
-            )
-        if errors:
-            raise GateError("; ".join(errors))
+def load_suite_doc(path: pathlib.Path, arch: str = "x86_64") -> dict[str, Any]:
+    """Load an offline suite doc from either JSON (`per_workload`) or `fi_suite_runner` JSONL."""
+    txt = path.read_text(encoding="utf-8").strip()
+    if path.suffix == ".jsonl" or ("\n" in txt and txt.startswith("{") and not txt.endswith("}")):
+        rows = [json.loads(ln) for ln in txt.splitlines() if ln.strip()]
+        return jsonl_rows_to_suite_doc(rows, arch=arch)
+    doc = json.loads(txt)
+    if "per_workload" in doc:
+        return doc
+    if "arches" in doc and arch in doc["arches"]:
+        ar = doc["arches"][arch]
+        wls = []
+        for w in ar.get("per_workload", []):
+            cm = (w.get("clang") or {}).get("median_ms", 0.0)
+            qm = (w.get("leanqbe") or {}).get("median_ms")
+            wls.append({
+                "program": w["suite"], "key": w["workload"], "label": w["workload"],
+                "rc": w.get("bench_rc", 0), "chk": str(w.get("checksum") or w.get("verdict") or ""),
+                "c_ms": (w.get("clang") or {}).get("min_ms", cm), "qbe_ms": (w.get("leanqbe") or {}).get("min_ms", qm),
+                "c_median_ms": cm, "qbe_median_ms": qm, "ratio": w.get("ratio_median"),
+                "c_samples_ms": [cm], "qbe_samples_ms": [qm] if qm is not None else [],
+            })
+        ov = ar.get("overall", {})
+        return {
+            "meta": {"reps": ar.get("rounds", 1), "arch": arch},
+            "per_workload": wls,
+            "overall": {"parity_ok": ov.get("parity_ok", True), "failures": ov.get("parity_errors", [])},
+        }
+    return doc
 
 
 def render_devrez_shell_script(
@@ -450,158 +212,80 @@ def render_devrez_shell_script(
     arch = normalize_arch(arch)
     if parse_duration_seconds(duration) > MAX_DURATION_SECONDS:
         raise ValueError(f"Duration '{duration}' exceeds 1h cap")
-    fam_lines = (
-        '  REQ_OUT="$(acquire_lease astoria turin || acquire_lease astoria genoa || acquire_lease arcadia milan)"'
-        if arch == "x86_64"
-        else '  REQ_OUT="$(acquire_lease athena maple || acquire_lease conan altra)"'
-    )
+    util_sh = shlex.quote(str(PERF_DIR / "bench_util.sh"))
     return f"""#!/usr/bin/env bash
 set -euo pipefail
+source {util_sh}
 ARCH="{arch}"
 BASE_DIR={shlex.quote(str(base_dir))}
 CAND_DIR={shlex.quote(str(cand_dir))}
 OUT_DIR={shlex.quote(str(out_dir))}
 RES="{RES_BIN}"
-NE="{NE_BIN}"
 mkdir -p "$OUT_DIR"
 
 # Layer 1: Pre-flight + Pre-audit == 0
-gcertstatus >/dev/null
-ssh-add -L | grep -q 'id_ecdsa_google'
+devrez_ensure_prodssh
 PRE_JSON="$(timeout 20 "$RES" --agent list --json)"
-python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "[]"); n=len(d if isinstance(d,list) else d.get("reservations",[])); assert n==0, f"Pre-audit leaked leases: {{n}}"' <<< "$PRE_JSON"
+python3 -B "$BENCH_UTIL_PY" assert-zero-leases --stage Pre-audit <<<"$PRE_JSON"
 
 LEASE_ID=""
 COMPUTE_FQDN=""
 REMOTE_DIR="/export/hda3/tmp/leanqbe_ab_${{ARCH}}_$(date -u +%Y%m%d_%H%M%S)_$$"
-SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15)
 
-# Layer 4: Guaranteed cleanup + Post-audit == 0
 cleanup() {{
   local rc=$?
   trap - EXIT INT TERM HUP QUIT
-  if [[ -n "$COMPUTE_FQDN" ]]; then
-    timeout 25 ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "rm -rf '${{REMOTE_DIR}}'" 2>/dev/null || true
-  fi
-  if [[ -n "$LEASE_ID" ]]; then
-    for attempt in 1 2 3; do
-      if timeout 25 "$RES" release "$LEASE_ID" 2>&1; then break; fi
-      sleep 2
-    done
-    if timeout 20 "$RES" --agent list --json | grep -q "$LEASE_ID"; then
-      timeout 25 stubby call blade:ti-devrez-devrez DevRezService.DeleteReservation "reservation_id: '${{LEASE_ID}}'" || true
-    fi
-  fi
-  POST_JSON="$(timeout 20 "$RES" --agent list --json || true)"
-  python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "[]"); n=len(d if isinstance(d,list) else d.get("reservations",[])); assert n==0, f"Post-audit leaked leases: {{n}}"' <<< "$POST_JSON"
+  devrez_release_and_post_audit "$LEASE_ID" "$COMPUTE_FQDN" "$REMOTE_DIR"
   exit "$rc"
 }}
 trap cleanup EXIT INT TERM HUP QUIT
 
-# Layer 2: Bounded {duration} lease
-acquire_lease() {{
-  timeout 600 "$RES" --agent request -o "{pool}" -f "$1" -g "$2" --setup_name='*' \\
-    --duration={duration} --cli_poll_timeout=8m --purpose="LeanQbe BLD-3 A/B ${{ARCH}}" --json
-}}
-{fam_lines}
-LEASE_ID="$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("reservation_id") or d.get("id") or "")' <<< "$REQ_OUT")"
-BASE_HOST="$(python3 -c 'import json,sys; d=json.load(sys.stdin); h=d.get("hostnames") or d.get("hosts") or []; print(h[0] if h else "")' <<< "$REQ_OUT")"
+# Layer 2 & 3: Bounded --duration={duration} lease + SmartNIC guard
+IFS=$'\\t' read -r LEASE_ID BASE_HOST < <(devrez_acquire_lease "$ARCH" "LeanQbe BLD-3 A/B ${{ARCH}}" "{pool}" "{duration}")
+COMPUTE_FQDN="$(devrez_resolve_and_verify_host "$BASE_HOST" "$ARCH" "$OUT_DIR")"
 
-# Layer 3: SmartNIC guard (node_entities_cli DIORITE_ACC filter + post-SSH lscpu)
-NE_OUT="$("$NE" lookup "$BASE_HOST" 2>&1 || true)"
-COMPUTE_HOST="$(python3 - "$BASE_HOST" "$ARCH" "$NE_OUT" <<'PY'
-import re, sys
-base, arch, txt = sys.argv[1], sys.argv[2], sys.argv[3]
-tgt = "X86_64" if arch == "x86_64" else "ARM64"
-cands = []
-for b in re.split(r"(?m)^(?=Entity\\s+)", txt):
-    if "DIORITE_ACC" in b or tgt not in b:
-        continue
-    m = re.search(r"(?i)(?:hostname|fqdn|machine_name|name)\\s*[:=]\\s*([a-z0-9_-]+)", b)
-    if m and m.group(1).split(".")[0].startswith(base):
-        h = m.group(1).split(".")[0]
-        cands.append((0 if "-n1" in h else 1, h))
-cands.sort(key=(lambda x: x[0]) if arch == "aarch64" else (lambda x: -x[0]))
-print(cands[0][1] if cands else base)
-PY
-)"
-COMPUTE_FQDN="${{COMPUTE_HOST}}.prod.google.com"
-LSCPU_OUT="$(ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "uname -a; lscpu")"
-if [[ "$ARCH" == "x86_64" ]]; then
-  echo "$LSCPU_OUT" | grep -q "x86_64" || {{ echo "ERROR: not x86_64!" >&2; exit 6; }}
-else
-  echo "$LSCPU_OUT" | grep -q "aarch64" || {{ echo "ERROR: not aarch64!" >&2; exit 6; }}
-  if echo "$LSCPU_OUT" | grep -q "0xd0c" && echo "$LSCPU_OUT" | grep -Eq "^CPU\\(s\\):\\s*16\\b"; then
-    echo "ERROR: landed on 16-core Diorite SmartNIC! Aborting." >&2; exit 6
-  fi
-fi
-
-# Stage both bundles & run paired interleaved A/B on pinned core
-ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "mkdir -p '${{REMOTE_DIR}}/base' '${{REMOTE_DIR}}/cand'"
-tar -C "$BASE_DIR" -cf - . | gzip -1 | ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "tar -xzf - -C '${{REMOTE_DIR}}/base'"
-tar -C "$CAND_DIR" -cf - . | gzip -1 | ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "tar -xzf - -C '${{REMOTE_DIR}}/cand'"
-ssh "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" <<REMOTE_PY
+# Stage both bundles & run paired interleaved A/B via fi_suite_runner --lanes clang,leanqbe
+ssh "${{DEVREZ_SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "mkdir -p '${{REMOTE_DIR}}/base' '${{REMOTE_DIR}}/cand'"
+tar -C "$BASE_DIR" -cf - . | gzip -1 | ssh "${{DEVREZ_SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "tar -xzf - -C '${{REMOTE_DIR}}/base'"
+tar -C "$CAND_DIR" -cf - . | gzip -1 | ssh "${{DEVREZ_SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" "tar -xzf - -C '${{REMOTE_DIR}}/cand'"
+ssh "${{DEVREZ_SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}" <<REMOTE_PY
 {render_paired_interleaved_remote_script(
     base_dir="${REMOTE_DIR}/base",
     cand_dir="${REMOTE_DIR}/cand",
-    out_json="${REMOTE_DIR}/paired_ab.json",
+    out_dir="${REMOTE_DIR}",
     reps=reps,
     suites=suites,
     timeout_s=timeout_s,
-    floor_ms=floor_ms,
 )}
 REMOTE_PY
-scp "${{SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}:${{REMOTE_DIR}}/paired_ab.json" "$OUT_DIR/paired_ab.json"
+scp "${{DEVREZ_SSH_OPTS[@]}}" "root@${{COMPUTE_FQDN}}:${{REMOTE_DIR}}/paired_base.jsonl" "root@${{COMPUTE_FQDN}}:${{REMOTE_DIR}}/paired_cand.jsonl" "$OUT_DIR/"
 """
 
 
 def render_paired_interleaved_remote_script(
     base_dir: str,
     cand_dir: str,
-    out_json: str,
+    out_dir: str,
     reps: int,
     suites: str,
     timeout_s: float,
-    floor_ms: float,
 ) -> str:
-    """Self-contained Python command run on the leased DevRez node to interleave base & cand per-rep."""
+    """Self-contained remote wrapper driving `bin/fi_suite_runner --lanes clang,leanqbe` per rep."""
     return (
         "python3 - <<'PY'\n"
-        "import importlib.util, json, pathlib, statistics, sys\n"
-        f"base_dir = pathlib.Path({base_dir!r})\n"
-        f"cand_dir = pathlib.Path({cand_dir!r})\n"
-        "spec = importlib.util.spec_from_file_location('rcr', str(base_dir / 'run_c0_ratios_remote.py'))\n"
-        "rcr = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(rcr)\n"
-        f"reps = {reps}\n"
-        "base_reps, cand_reps = [], []\n"
-        "for rep in range(reps):\n"
-        "    order = [('base', base_dir, base_reps), ('cand', cand_dir, cand_reps)] if rep % 2 == 0 else [('cand', cand_dir, cand_reps), ('base', base_dir, base_reps)]\n"
-        "    for tag, bdir, acc in order:\n"
-        "        out_p = pathlib.Path('/tmp') / f'ab_{tag}_rep{rep}.json'\n"
-        f"        rc = rcr.main(['--bundle-dir', str(bdir), '--reps', '1', '--suites', {suites!r}, '--timeout', {str(timeout_s)!r}, '--floor-ms', {str(floor_ms)!r}, '--format', 'json', '--out-json', str(out_p)])\n"
-        "        if rc != 0: raise SystemExit(rc)\n"
-        "        acc.append(json.loads(out_p.read_text(encoding='utf-8')))\n"
-        "def merge(rep_docs):\n"
-        "    doc = dict(rep_docs[0])\n"
-        "    merged = []\n"
-        "    for idx, w in enumerate(doc['per_workload']):\n"
-        "        nw = dict(w)\n"
-        "        cs = [d['per_workload'][idx]['c_samples_ms'][0] for d in rep_docs]\n"
-        "        qs = [d['per_workload'][idx]['qbe_samples_ms'][0] for d in rep_docs if d['per_workload'][idx]['qbe_samples_ms']]\n"
-        "        nw['c_samples_ms'] = cs\n"
-        "        nw['c_ms'] = min(cs)\n"
-        "        nw['c_median_ms'] = statistics.median(cs)\n"
-        "        if qs:\n"
-        "            nw['qbe_samples_ms'] = qs\n"
-        "            nw['qbe_ms'] = min(qs)\n"
-        "            nw['qbe_median_ms'] = statistics.median(qs)\n"
-        "            nw['ratio'] = nw['qbe_median_ms'] / nw['c_median_ms'] if nw['c_median_ms'] > 0 else None\n"
-        "        merged.append(nw)\n"
-        "    doc['per_workload'] = merged\n"
-        "    doc['meta']['reps'] = len(rep_docs)\n"
-        "    return doc\n"
-        f"pathlib.Path({out_json!r}).write_text(json.dumps({{'base': merge(base_reps), 'cand': merge(cand_reps)}}, indent=2))\n"
+        "import pathlib, subprocess\n"
+        f"base_dir, cand_dir, out_dir = pathlib.Path({base_dir!r}), pathlib.Path({cand_dir!r}), pathlib.Path({out_dir!r})\n"
+        "for tag in ('base', 'cand'):\n"
+        "    (out_dir / f'paired_{tag}.jsonl').write_text('', encoding='utf-8')\n"
+        f"for rep in range({reps}):\n"
+        "    order = (('base', base_dir), ('cand', cand_dir)) if rep % 2 == 0 else (('cand', cand_dir), ('base', base_dir))\n"
+        "    for tag, bdir in order:\n"
+        "        rep_p = out_dir / f'{tag}_rep{rep}.jsonl'\n"
+        "        subprocess.run([str(bdir / 'bin/fi_suite_runner'), '--manifest', str(bdir / 'workloads.tsv'),\n"
+        "                        '--lanes', 'clang,leanqbe', '--rounds', '1', '--reps', '1',\n"
+        f"                        '--suites', {suites!r}, '--timeout', {str(timeout_s)!r}, '--out', str(rep_p)], check=True)\n"
+        "        with (out_dir / f'paired_{tag}.jsonl').open('a', encoding='utf-8') as fh:\n"
+        "            fh.write(rep_p.read_text(encoding='utf-8'))\n"
         "PY"
     )
 
@@ -1018,8 +702,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cand-dir", default=None, help="Candidate static bundle directory (or parent of per-arch dirs)")
     ap.add_argument("--base-sha", default=None, help="Base git SHA to build static bundle from")
     ap.add_argument("--cand-sha", default=None, help="Candidate git SHA to build static bundle from")
-    ap.add_argument("--base-json", default=None, help="Offline Base run_c0_ratios_remote.py JSON report")
-    ap.add_argument("--cand-json", default=None, help="Offline Cand run_c0_ratios_remote.py JSON report")
+    ap.add_argument("--base-json", default=None, help="Offline Base JSON or fi_suite_runner JSONL report")
+    ap.add_argument("--cand-json", default=None, help="Offline Cand JSON or fi_suite_runner JSONL report")
     ap.add_argument("--arch", default="x86_64", help="Target arch: x86_64, aarch64, both, or csv")
     ap.add_argument("--suites", default="all", help="Comma-separated suite filter or 'all'")
     ap.add_argument("--reps", type=int, default=5, help="Paired interleaved reps (default: 5)")
@@ -1152,25 +836,23 @@ def run_live_arch(
         remote_py = render_paired_interleaved_remote_script(
             base_dir=f"{remote_dir}/base",
             cand_dir=f"{remote_dir}/cand",
-            out_json=f"{remote_dir}/paired_ab.json",
+            out_dir=remote_dir,
             reps=args.reps,
             suites=args.suites,
             timeout_s=args.timeout,
-            floor_ms=args.floor_ms,
         )
         run_res = runner(["ssh", *SSH_OPTS, f"root@{fqdn}", remote_py], max(600.0, args.timeout * args.reps * 2))
         if run_res.returncode != 0:
             raise GateError(f"Remote interleaved A/B failed on {fqdn}: {run_res.stderr or run_res.stdout}")
 
-        local_paired = out_dir / "paired_ab.json"
-        scp_res = runner(
-            ["scp", *SSH_OPTS, f"root@{fqdn}:{remote_dir}/paired_ab.json", str(local_paired)],
-            60.0,
-        )
-        if scp_res.returncode != 0:
-            raise GateError(f"Failed to retrieve paired_ab.json: {scp_res.stderr}")
-        paired_doc = json.loads(local_paired.read_text(encoding="utf-8"))
-        return paired_doc["base"], paired_doc["cand"]
+        for tag in ("base", "cand"):
+            scp_res = runner(
+                ["scp", *SSH_OPTS, f"root@{fqdn}:{remote_dir}/paired_{tag}.jsonl", str(out_dir / f"paired_{tag}.jsonl")],
+                60.0,
+            )
+            if scp_res.returncode != 0:
+                raise GateError(f"Failed to retrieve paired_{tag}.jsonl: {scp_res.stderr}")
+        return load_suite_doc(out_dir / "paired_base.jsonl", arch=arch), load_suite_doc(out_dir / "paired_cand.jsonl", arch=arch)
     finally:
         guard.layer4_cleanup()
 
@@ -1213,19 +895,21 @@ def main(argv: list[str] | None = None) -> int:
             p.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         return 0
 
+    def _eval_gate(b_doc: dict[str, Any], c_doc: dict[str, Any], a: str) -> dict[str, Any]:
+        return compute_ab_gate(
+            b_doc, c_doc, arch=a, alpha=args.alpha,
+            keep_threshold=args.keep_threshold, drop_threshold=args.drop_threshold,
+            bootstrap_iters=args.bootstrap_iters, bootstrap_seed=args.bootstrap_seed,
+            floor_ms=args.floor_ms,
+        )
+
     arch_reports: dict[str, dict[str, Any]] = {}
     if args.base_json and args.cand_json:
         if len(arches) != 1:
             raise SystemExit("ERROR: --base-json / --cand-json offline mode expects a single --arch")
         arch = arches[0]
-        base_doc = json.loads(pathlib.Path(args.base_json).read_text(encoding="utf-8"))
-        cand_doc = json.loads(pathlib.Path(args.cand_json).read_text(encoding="utf-8"))
-        arch_reports[arch] = compute_ab_gate(
-            base_doc, cand_doc, arch=arch, alpha=args.alpha,
-            keep_threshold=args.keep_threshold, drop_threshold=args.drop_threshold,
-            bootstrap_iters=args.bootstrap_iters, bootstrap_seed=args.bootstrap_seed,
-            floor_ms=args.floor_ms,
-        )
+        arch_reports[arch] = _eval_gate(load_suite_doc(pathlib.Path(args.base_json), arch=arch),
+                                        load_suite_doc(pathlib.Path(args.cand_json), arch=arch), arch)
     else:
         if not ((args.base_dir and args.cand_dir) or (args.base_sha and args.cand_sha)):
             ap.error("provide (--base-dir & --cand-dir), (--base-sha & --cand-sha), or (--base-json & --cand-json)")
@@ -1237,33 +921,16 @@ def main(argv: list[str] | None = None) -> int:
                     bdir = resolve_arch_bundle_dir(pathlib.Path(args.base_dir), arch)
                     cdir = resolve_arch_bundle_dir(pathlib.Path(args.cand_dir), arch)
                 else:
-                    bdir = out_root / "bundles" / "base" / arch
-                    cdir = out_root / "bundles" / "cand" / arch
-                    for sha, dest, tag in (
-                        (args.base_sha, bdir, "base"),
-                        (args.cand_sha, cdir, "cand"),
-                    ):
+                    bdir, cdir = out_root / "bundles/base" / arch, out_root / "bundles/cand" / arch
+                    for sha, dest, tag in ((args.base_sha, bdir, "base"), (args.cand_sha, cdir, "cand")):
                         wt = wt_root / f"{tag}_{arch}"
-                        cmds = build_bundle_commands(
-                            sha, arch, dest, wt,
-                            speculative=args.speculative,
-                            include_kissat_cli=args.include_kissat_cli,
-                        )
                         try:
-                            for cmd in cmds:
+                            for cmd in build_bundle_commands(sha, arch, dest, wt, speculative=args.speculative,
+                                                             include_kissat_cli=args.include_kissat_cli):
                                 subprocess.run(cmd, check=True)
                         finally:
-                            subprocess.run(
-                                ["git", "-C", str(ROOT), "worktree", "remove", "--force", str(wt)],
-                                check=False,
-                            )
-                base_doc, cand_doc = run_live_arch(arch, bdir, cdir, out_root / arch, args)
-                arch_reports[arch] = compute_ab_gate(
-                    base_doc, cand_doc, arch=arch, alpha=args.alpha,
-                    keep_threshold=args.keep_threshold, drop_threshold=args.drop_threshold,
-                    bootstrap_iters=args.bootstrap_iters, bootstrap_seed=args.bootstrap_seed,
-                    floor_ms=args.floor_ms,
-                )
+                            subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(wt)], check=False)
+                arch_reports[arch] = _eval_gate(*run_live_arch(arch, bdir, cdir, out_root / arch, args), arch)
 
     overall_verdict, overall_reason = combine_arch_verdicts(arch_reports)
     gate_report = {

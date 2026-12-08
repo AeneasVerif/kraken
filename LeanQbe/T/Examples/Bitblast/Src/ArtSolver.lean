@@ -291,7 +291,7 @@ u64 bv_solve_bytes_arisca_native(u64 prog_ptr, u64 prog_len,
   u64 work_base = work_ptr + pad;
   u64 avail = work_cap - pad;
   u64 mem_len = (wmem_cap >> 1) & 0xFFFFFFFFFFFF0000ULL;
-  if (mem_len < 0x110000ULL) { mem_len = 0x110000ULL; }
+  if (mem_len < 0x120000ULL) { mem_len = 0x120000ULL; }
   u64 fuel = 2000000000ULL;
   if (wmem_cap >= 536870912ULL) {
     fuel = 16000000000ULL;

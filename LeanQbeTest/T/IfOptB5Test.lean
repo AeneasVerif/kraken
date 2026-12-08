@@ -6,6 +6,9 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Arbitrary-Position `IfOptBits` & `SimplifyGroupPlan` Tests
@@ -103,14 +106,14 @@ theorem nestedMixedNotHoisted_unchanged :
     Func.ifOptBits nestedMixedNotHoisted = nestedMixedNotHoisted := by
   t_kernel_rfl
 
-#print axioms LeanQbe.T.Func.ifOptBits_wf
-#print axioms LeanQbe.T.Func.ifOptBits_spec
-#print axioms LeanQbe.T.Func.ifOptBits_callsOk
+#assert_std3 LeanQbe.T.Func.ifOptBits_wf
+#assert_std3 LeanQbe.T.Func.ifOptBits_spec
+#assert_std3 LeanQbe.T.Func.ifOptBits_callsOk
 
 end LeanQbeTest.T.IfOptB5Test
 
 private abbrev retDiamondSpec := @LeanQbeTest.T.IfOptB5Test.retDiamondProg_ifOptBits_spec
 private abbrev nestedTagCallsOk := @LeanQbeTest.T.IfOptB5Test.nestedTag_callsOk
 
-#print axioms retDiamondSpec
-#print axioms nestedTagCallsOk
+#assert_std3 retDiamondSpec
+#assert_std3 nestedTagCallsOk

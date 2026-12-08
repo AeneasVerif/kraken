@@ -115,11 +115,11 @@ public theorem fb_tmkReg_step {nv cur_vars v : Nat} {exp tmk : List (BitVec 32)}
       (tmk.set v (BitVec.ofNat 32 (nv + 1))) := by
   rcases hreg with ⟨_, hf, hb⟩
   refine ⟨by omega, fun i hi => ?_, fun x hx hnz => ?_⟩
-  · grind [List.getElem?_set_ne, List.getElem?_set_self]
+  · grind [List.getElem?_set_self]
   · by_cases hxv : x = v
     · exact ⟨nv, by omega, by grind [List.getElem?_set_self]⟩
-    · obtain ⟨i, hi, _, _⟩ := hb x hx (by grind [List.getElem?_set_ne])
-      exact ⟨i, by omega, by grind [List.getElem?_set_ne]⟩
+    · obtain ⟨i, hi, _, _⟩ := hb x hx (by grind)
+      exact ⟨i, by omega, by grind⟩
 
 public theorem fb_tmkReg_congr {nv1 nv2 cv : Nat} {e1 e2 t1 t2 : List (BitVec 32)}
     (h : FbTmkReg nv1 cv e1 t1) (hn : nv1 = nv2) (he : e1 = e2) (ht : t1 = t2) :
@@ -150,11 +150,11 @@ public theorem fb_tmkClear_step {k nv cur_vars : Nat} {exp tmk : List (BitVec 32
   have hkinfo := hf k (Nat.le_refl k) hk
   refine ⟨by omega, fun i hki hi => ?_, fun v hv hnz => ?_⟩
   · have := hf i (by omega) hi
-    grind [List.getElem?_set_ne, List.getElem?_eq_getElem]
+    grind
   · have hnev : (exp[k]'hexp).toNat ≠ v := by
-      grind [List.getElem?_set_self, List.getElem?_eq_getElem]
-    obtain ⟨i, hki, hi, _, _⟩ := hb v hv (by grind [List.getElem?_set_ne])
-    exact ⟨i, by grind [List.getElem?_eq_getElem], hi, by grind [List.getElem?_set_ne]⟩
+      grind [List.getElem?_set_self]
+    obtain ⟨i, hki, hi, _, _⟩ := hb v hv (by grind)
+    exact ⟨i, by grind, hi, by grind⟩
 
 public theorem fb_tmkClear_done {nv cur_vars : Nat} {exp tmk : List (BitVec 32)}
     (hinv : FbTmkClearInv nv nv cur_vars exp tmk) : TmkZeroArr tmk cur_vars := by

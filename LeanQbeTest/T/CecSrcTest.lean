@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Cec.Ref.Miter
 import LeanQbe.T.Examples.Cec.Ref.Wire
 import LeanQbe.T.Examples.Cec.Src.Header
 import LeanQbe.T.Examples.Cec.Src.Module
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
@@ -203,9 +204,9 @@ private def s1NonEquivBadCexHints : List UInt8 :=
 
 /-! ## 5. Kernel Axiom Audit (`<= std3`) -/
 
-#print axioms cecCoreModule_checkAcyclic
-#print axioms cecCoreModule_namesNodup
-#print axioms cecCoreFns_wf
-#print axioms cecCoreModule_wf
+#assert_std3 cecCoreModule_checkAcyclic
+#assert_std3 cecCoreModule_namesNodup
+#assert_std3 cecCoreFns_wf
+#assert_std3 cecCoreModule_wf
 
 end LeanQbeTest.T.CecSrcTest

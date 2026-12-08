@@ -12,16 +12,17 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.Examples.VecPairDemo
-import LeanQbe.T.Logic.Bytes
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End Verification & Parity Suite for `.pair` SIMD Demo (`VecPairDemoTest`)
@@ -58,8 +59,7 @@ open LeanQbe.T.Examples.VecPairDemo
 
 section MetaHelpers
 
-meta def hasSub (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 meta def mkPatternBytes (n : Nat) (mul add : Nat) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity n
@@ -69,8 +69,7 @@ meta def mkPatternBytes (n : Nat) (mul add : Nat) : ByteArray := Id.run do
 
 end MetaHelpers
 
-def hasSubKernel (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 /-! ## 2. `FastInterp` `.pair` Gap, Scalarization Bridge, & Verified Parity -/
 
@@ -239,7 +238,7 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
 
 /-! ## 3. Native Kraken x86-64 Compilation, Instruction Verification, & Machine Soundness -/
 
-splice_module_hints vecPairDemoHints (x64Target.toIsa) x64LegalTarget vecPairDemoMod.fns
+splice_module_hints vecPairDemoHints (x64Isa) x64LegalTarget vecPairDemoMod.fns
 
 theorem compiled_check :
     checkCompile x64Target x64Layout x64LegalTarget [] [] 0
@@ -263,35 +262,35 @@ theorem vecPairDemo_supports_x64 :
 -- Verify `Driver.compileFns` emits genuine vector instructions (`xmm` SIMD, zero scalarized
 -- `movq` / offset-4/8/12 GPR load/store loops in `vecMixStream`):
 #guard
-  match Driver.compileFns (x64Target.toIsa) x64LegalTarget [vecMixStreamFn] with
+  match Driver.compileFns (x64Isa) x64LegalTarget [vecMixStreamFn] with
   | .error _ => false
   | .ok code =>
       let s := Driver.emitAsm toATTAligned [vecMixStreamFn] code
-      hasSub s "movups" &&
-      hasSub s "vpaddd" &&
-      hasSub s "vpsrld" &&
-      hasSub s "pshufd" &&
-      hasSub s "pblendw" &&
-      hasSub s "%xmm" &&
-      !(hasSub s "movq") &&
-      !(hasSub s "4(%") &&
-      !(hasSub s "8(%") &&
-      !(hasSub s "12(%")
+      strContains s "movups" &&
+      strContains s "vpaddd" &&
+      strContains s "vpsrld" &&
+      strContains s "pshufd" &&
+      strContains s "pblendw" &&
+      strContains s "%xmm" &&
+      !(strContains s "movq") &&
+      !(strContains s "4(%") &&
+      !(strContains s "8(%") &&
+      !(strContains s "12(%")
 
 #guard
-  match Driver.compileFns (x64Target.toIsa) x64LegalTarget vecPairDemoMod.fns with
+  match Driver.compileFns (x64Isa) x64LegalTarget vecPairDemoMod.fns with
   | .error _ => false
   | .ok code =>
       let s := Driver.emitAsm toATTAligned vecPairDemoMod.fns code
-      hasSub s "movups" &&
-      hasSub s "vpaddd" &&
-      hasSub s "vpsrld" &&
-      hasSub s "pshufd" &&
-      hasSub s "pblendw" &&
-      hasSub s "vpternlogd" &&
-      hasSub s "vprord" &&
-      hasSub s "vmovq" &&
-      hasSub s "%xmm"
+      strContains s "movups" &&
+      strContains s "vpaddd" &&
+      strContains s "vpsrld" &&
+      strContains s "pshufd" &&
+      strContains s "pblendw" &&
+      strContains s "vpternlogd" &&
+      strContains s "vprord" &&
+      strContains s "vmovq" &&
+      strContains s "%xmm"
 
 private def dirHasMovups : Directive → Bool
   | .instr (.avx _ _ (.movups _ _)) | .instr (.avx _ _ (.vmovups _ _)) => true
@@ -328,7 +327,7 @@ private def dirHasVmovq : Directive → Bool
   | _ => false
 
 private def vecPairDemoCompiledCode : List Directive :=
-  match compileWith x64Target.toIsa x64LegalTarget vecPairDemoMod.fns vecPairDemoHints with
+  match compileWith x64Isa x64LegalTarget vecPairDemoMod.fns vecPairDemoHints with
   | .ok c => c
   | .error _ => []
 
@@ -550,8 +549,8 @@ theorem vecMixStream_x64_concrete_witness
 
 -- `FastInterp` runtime parity theorems (`runFastInterp` / `V.fuse` / `V.pack64`) use runtime
 -- `ByteArray` `@[extern]` primitives cleanly and depend only on `std3` axioms (0 `sorryAx`):
-#print axioms vecMix_fastInterp_eq_spec
-#print axioms vecArx_fastInterp_eq_spec
+#assert_std3 vecMix_fastInterp_eq_spec
+#assert_std3 vecArx_fastInterp_eq_spec
 
 /-! ## 4. Live Host x86-64 Execution, Scalar C0 Differential Parity, & 64 KiB Benchmark -/
 
@@ -652,7 +651,7 @@ private meta def benchDriverC : String :=
   "}\n"
 
 #eval show IO Unit from do
-  let x64Asm ← match Driver.compileFns (x64Target.toIsa) x64LegalTarget vecPairDemoMod.fns with
+  let x64Asm ← match Driver.compileFns (x64Isa) x64LegalTarget vecPairDemoMod.fns with
     | .ok code => pure (Driver.emitAsm toATTAligned vecPairDemoMod.fns code)
     | .error e => throw <| IO.userError s!"x64 compile failed: {e}"
   let c0Src ← match PrintC.ppModulePrefixed "c0_" vecPairDemoScalarMod.fns with

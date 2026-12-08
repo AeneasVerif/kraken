@@ -18,11 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Det.BoundaryKit
 
 /-!
 # Relocation-Aware Post-Init WP Adapter (`Kissat.DetReloc.DetSeededWP`)
@@ -38,7 +34,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step
+open LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat

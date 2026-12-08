@@ -7,12 +7,13 @@ import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.MainFlatParityArm64Test
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
-meta import LeanQbe.T.Arm64.Isel
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.IselFlagHooks
-meta import LeanQbe.T.Arm64.IselFlagHooksLemmas
-meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.MainFlatParityArm64Test
@@ -37,17 +38,11 @@ section
 namespace LeanQbeTest.T.ArmFlagReuseTest
 
 open LeanQbe.T LeanQbe.T.Arm64
-open LeanQbeTest.T.RegaTestKit
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Arm64DirPreds
 
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-meta def chk (fs : List Fn) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs
-
-meta def codeOf (fs : List Fn) : List armTarget.toIsa.Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs
+meta abbrev chk := armChk
+meta abbrev codeOf := armCode
 
 /-! ## 1. Multi-Branch Flag Reuse (`condOfCmp?` + `cmpFlagsOut?`) -/
 
@@ -175,42 +170,18 @@ theorem armFlagReuse_gprSpec_check : GprTarget armMach armGpr armScratch :=
 theorem armFlagReuse_labelClean_check : Rega.LabelClean armTarget.toIsa :=
   armLabelClean
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armJnzGprInv_spec
-#print axioms LeanQbe.T.Arm64.armBoolFlagOut_spec
-#print axioms LeanQbe.T.Arm64.armCmpFlagsOut_spec
-#print axioms LeanQbe.T.Arm64.armTestOp_boolFlag_spec
-#print axioms LeanQbe.T.Arm64.armJnzGprInv_noLab
-#print axioms LeanQbe.T.Arm64.arm_gprSpec
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.Arm64.arm64_of_call
-#print axioms armFlagReuse_mainFlatParity_check
-#print axioms armFlagReuse_gprSpec_check
-#print axioms armFlagReuse_labelClean_check
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 armFlagReuse_mainFlatParity_check
+#assert_std3 armFlagReuse_gprSpec_check
+#assert_std3 armFlagReuse_labelClean_check
 
-open Lean
-
-private def allowedStdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-private def isForbiddenX64Mod (m : Name) : Bool :=
-  (m.toString.splitOn "Amd64").length > 1 || m.toString.startsWith "Kraken.X64"
-private def isForbiddenVllMod (m : Name) : Bool :=
-  (m.toString.splitOn "Vll").length > 1
-
-#eval show MetaM Unit from do
-  let testBad := (← getEnv).header.moduleNames.filter fun m =>
-    isForbiddenX64Mod m || isForbiddenVllMod m
-  if !testBad.isEmpty then throwError "ArmFlagReuseTest imports Amd64/X64/Vll: {testBad.toList}"
-  let env ← getEnv
-  for nm in [``LeanQbe.T.Arm64.armGprSpec, ``LeanQbe.T.Arm64.armJnzGprInv_spec,
-      ``LeanQbe.T.Arm64.armBoolFlagOut_spec, ``LeanQbe.T.Arm64.armCmpFlagsOut_spec,
-      ``LeanQbe.T.Arm64.armTestOp_boolFlag_spec, ``LeanQbe.T.Arm64.armJnzGprInv_noLab,
-      ``LeanQbe.T.Arm64.arm_gprSpec, ``LeanQbe.T.Arm64.armLabelClean,
-      ``LeanQbe.T.Arm64.arm64_of_call,
-      ``LeanQbeTest.T.MainFlatParityArm64Test.compileModuleFlat_ok_implies_compileModule_arm] do
-    let axs ← Lean.collectAxioms nm
-    let badAx := axs.filter fun a => !allowedStdAxioms.contains a
-    if !badAx.isEmpty then throwError "Disallowed axioms for {nm}: {badAx.toList}"
-    let some ci := env.find? nm | throwError "Missing {nm}"
-    if ci.isUnsafe then throwError "{nm} is unsafe"
+#eval show Lean.MetaM Unit from do
+  checkEnvNoX64OrVll "ArmFlagReuseTest"
+  checkAllowedAxioms [``LeanQbe.T.Arm64.armGprSpec, ``LeanQbe.T.Arm64.armJnzGprInv_spec,
+    ``LeanQbe.T.Arm64.armBoolFlagOut_spec, ``LeanQbe.T.Arm64.armCmpFlagsOut_spec,
+    ``LeanQbe.T.Arm64.armTestOp_boolFlag_spec, ``LeanQbe.T.Arm64.armJnzGprInv_noLab,
+    ``LeanQbe.T.Arm64.arm_gprSpec, ``LeanQbe.T.Arm64.armLabelClean,
+    ``LeanQbe.T.Arm64.arm64_of_call,
+    ``LeanQbeTest.T.MainFlatParityArm64Test.compileModuleFlat_ok_implies_compileModule_arm]
 
 end LeanQbeTest.T.ArmFlagReuseTest

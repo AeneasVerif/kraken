@@ -93,24 +93,31 @@ theorem Eventually_least {State : Type} (trans : State → (State → Prop) → 
 
 /-- Directive byte-size rule for `Kraken.Layout`: instructions take `l.instrSize idx` (`> 0`),
 labels take `0`, byte arrays take `arr.size`, and symbolic words take `bytes`. -/
-theorem Layout.size_instr_def {I C : Type} [l : Kraken.Layout I C] (ins : I) (idx : Nat) :
-    l.size (.instr ins) idx = l.instrSize idx := rfl
+theorem Layout.size_instr_def {I C : Type} {p : Kraken.Program I C} [l : Kraken.Layout p]
+    {ins : I} {idx : Nat} (h : p[idx]? = some (.instr ins)) :
+    l.size idx = l.instrSize idx := by
+  unfold Kraken.Layout.size; rw [h]
 
-theorem Layout.size_label_def {I C : Type} [l : Kraken.Layout I C] (lbl : Label) (idx : Nat) :
-    l.size (.label lbl) idx = 0 := rfl
+theorem Layout.size_label_def {I C : Type} {p : Kraken.Program I C} [l : Kraken.Layout p]
+    {lbl : Label} {idx : Nat} (h : p[idx]? = some (.label lbl)) :
+    l.size idx = 0 := by
+  unfold Kraken.Layout.size; rw [h]
 
-theorem Layout.size_byteArray_def {I C : Type} [l : Kraken.Layout I C] (arr : ByteArray)
-    (idx : Nat) :
-    l.size (.byteArray arr) idx = arr.size := rfl
+theorem Layout.size_byteArray_def {I C : Type} {p : Kraken.Program I C} [l : Kraken.Layout p]
+    {arr : ByteArray} {idx : Nat} (h : p[idx]? = some (.byteArray arr)) :
+    l.size idx = arr.size := by
+  unfold Kraken.Layout.size; rw [h]
 
-theorem Layout.size_word_def {I C : Type} [l : Kraken.Layout I C] (n : Nat) (c : C) (idx : Nat) :
-    l.size (.word n c) idx = n := rfl
+theorem Layout.size_word_def {I C : Type} {p : Kraken.Program I C} [l : Kraken.Layout p]
+    {n : Nat} {c : C} {idx : Nat} (h : p[idx]? = some (.word n c)) :
+    l.size idx = n := by
+  unfold Kraken.Layout.size; rw [h]
 
 /-- `Layout.apply` pairs each directive with its layout size starting at `l.start`. -/
-theorem Layout.apply_def {I C : Type} (l : Kraken.Layout I C) (prog : Kraken.Program I C) :
+theorem Layout.apply_def {I C : Type} (prog : Kraken.Program I C) (l : Kraken.Layout prog) :
     l.apply prog =
       { startAddr := l.start
-        program := prog.mapIdx fun idx d => { directive := d, size := l.size d idx } } := rfl
+        program := prog.mapIdx fun idx d => { directive := d, size := l.size idx } } := rfl
 
 /-! ### 3. Separation-Logic Byte Memory (`Mem 64`) -/
 

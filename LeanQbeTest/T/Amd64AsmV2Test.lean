@@ -6,11 +6,12 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
@@ -68,12 +69,12 @@ theorem x64V2Cert_codeBlob_sound
     (Γ : Env) (hwf : ∀ f ∈ certMod.fns, f.Wf)
     (hwp : ∀ f ∈ certMod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Cert.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name
@@ -87,12 +88,12 @@ theorem x64V2Scc_codeBlob_sound
     (hasm : assembleX64With rc x64V2Scc.code entry? = .ok blob) (baseAddr : Int64)
     (hwf : ∀ f ∈ certMod.fns, f.Wf) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Scc.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name
@@ -379,7 +380,7 @@ private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
 
 private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_.Program := do
   match Driver.compileFns x64Isa x64LegalTarget m.fns with
-  | .ok dirs => pure (dirs ++ m.exits.map x64Target.frame.label)
+  | .ok dirs => pure (dirs ++ m.exits.map x64Frame.label)
   | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"
 
 /-! ## 4. Negative Kernel Regression Tests (`¬ XedKrakenDecodeRel`) -/
@@ -575,12 +576,19 @@ theorem neg_movsx_word_as_w8 : ∀ pc sz labels,
   rw [hmw'] at hbad
   cases hbad
 
-theorem neg_call_osz_prefix : ∀ pc sz labels,
-    ¬ XedKrakenDecodeRel [0x66, 0xFF, 0x10] sz
-      (.regular .W64 .W64 (.call (.mem negRaxMem))) pc labels := by
+-- Per vendored Intel XED `IMMUNE66_LOOP64()`, `0x66 + CALL [RAX]` (`66 FF 10`) clears `OSZ = 0`
+-- and forces `EOSZ = 3` in 64-bit mode, whereas `0x66 + PUSH RAX` (`66 50`, `DF64()` without
+-- `FORCE64()`/`IMMUNE66_LOOP64()`) decodes with `OSZ = 1, EOSZ = 1` (`PUSH AX`) and is rejected
+-- as `.W64` `PUSH RAX`:
+#guard xedDecodesCheckIc (ByteArray.mk #[0x66, 0xFF, 0x10]) "CALL_NEAR"
+  (fun x => x.env.get "OSZ" == 0 && x.env.get "PREFIX66" == 1 && x.env.get "EOSZ" == 3) == true
+
+theorem neg_push_osz_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x66, 0x50] sz
+      (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .rax .W64))))) pc labels := by
   intro pc sz labels ⟨x, hxd, hxm⟩
-  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x66, 0xFF, 0x10])
-    (ic := "CALL_NEAR") (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.2.1
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x66, 0x50])
+    (ic := "PUSH") (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.2.1
   rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
   have h4 := hxm.2.2.2.2.1
   simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
@@ -652,7 +660,7 @@ run_meta do
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_add_dword_as_w64
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_dword_as_w64
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_movsx_word_as_w8
-    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_call_osz_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_push_osz_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_asz_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_seg_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_lock_prefix
@@ -665,12 +673,12 @@ run_meta do
     s!"kissat={kDirs}/{kInsns} ({kBytes}B), bitblast={bDirs}/{bInsns} ({bBytes}B), " ++
     s!"arrayDemo={aDirs}/{aInsns} ({aBytes}B), lrat={lDirs}/{lInsns} ({lBytes}B)"
 
-#print axioms encodeDirectiveAt_instr_sound
-#print axioms assembleX64With_refines
-#print axioms x64AsmArch_assemble_refines
-#print axioms linkedCert_codeBlob_sound
-#print axioms linkedCertScc_codeBlob_sound
-#print axioms x64V2Cert_codeBlob_sound
-#print axioms x64V2Scc_codeBlob_sound
+#assert_std3 encodeDirectiveAt_instr_sound
+#assert_std3 assembleX64With_refines
+#assert_std3 x64AsmArch_assemble_refines
+#assert_std3 linkedCert_codeBlob_sound
+#assert_std3 linkedCertScc_codeBlob_sound
+#assert_std3 x64V2Cert_codeBlob_sound
+#assert_std3 x64V2Scc_codeBlob_sound
 
 end LeanQbeTest.T.Amd64AsmV2Test

@@ -1,8 +1,9 @@
 module
 
 import LeanQbe.T.Arm64.Native.Realize
+import LeanQbe.T.Arm64.Native.RealizeElab
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -11,7 +12,8 @@ import LeanQbe.T.WPLemmas
 import LeanQbeTest.T.Common.Fixtures
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Arm64.Native.RealizeElab
 meta import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
@@ -284,6 +286,20 @@ theorem pool_load_reads_image {base : Int64} {labelsNat : String → Option Nat}
 #guard arm64EvalWord 3 (.int64 1) == none          -- unsupported width
 #guard arm64EvalWord 8 (.label "f") == none        -- no relocations
 
+/-! ## 5b. `qbe_realize` Macro Regression: `(staged := true)` and `(cert := armCert)` -/
+
+qbe_realize certUnit exports ["scale", "inc"] (name := certStaged) (staged := true)
+
+qbe_realize certUnit exports ["scale", "inc"] (name := certReuse) (cert := armCert)
+
+theorem certStaged_consistent :
+    ¬ QbeCallSpec certUnit "scale" scaleAbi (nativeArenaDom scaleAbi) (fun _ _ => False) :=
+  certStagedReal.consistent (P := scaleProc) List.mem_cons_self scale_dom
+
+theorem certReuse_consistent :
+    ¬ QbeCallSpec certUnit "inc" incAbi (nativeArenaDom incAbi) (fun _ _ => False) :=
+  certReuseReal.consistent (P := incProc) (List.mem_cons_of_mem _ List.mem_cons_self) inc_dom
+
 /-! ## 6. `std3` Audit -/
 
 -- `Arm64/Native/Realize.lean`
@@ -331,5 +347,13 @@ theorem pool_load_reads_image {base : Int64} {labelsNat : String → Option Nat}
 #assert_std3 returns_states_loaded_image
 #assert_std3 retImage_ok
 #assert_std3 pool_load_reads_image
+#assert_std3 certStagedReal
+#assert_std3 certStaged_abiClean
+#assert_std3 certStaged_noLitAddr
+#assert_std3 certStaged_consistent
+#assert_std3 certReuseReal
+#assert_std3 certReuse_abiClean
+#assert_std3 certReuse_noLitAddr
+#assert_std3 certReuse_consistent
 
 end LeanQbeTest.T.Arm64NativeRealizeTest

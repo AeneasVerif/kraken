@@ -43,8 +43,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
   [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
    .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
-/-- Exact `19`-array transitive footprint of `kissat_dense_propagate_unit` and
-`kissat_dense_flush_units` (`densePropArrs` + `Clause.assign_unit` / `Backtrack.backtrack`). -/
+/-- Exact `19`-array transitive footprint of `kissat_dense_flush_units`
+(`densePropArrs` + `Clause.assign_unit` / `Backtrack.backtrack`). -/
 @[expose] def denseUnitArrs : List ArrayFieldTag :=
   densePropArrs ++ [.frame_trail, .phases_target, .phases_best]
 
@@ -115,10 +115,6 @@ theorem expectedArrLen_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFi
 /-- True iff `PH_GARB` (`0x00080000`) is set in the clause header at `cref`. -/
 @[expose] def arenaClauseGarb (ar : List (BitVec 32)) (cref : Nat) : Bool :=
   (arenaHdr ar cref &&& 0x00080000#32) != 0#32
-
-/-- True iff `PH_SHRK` (`0x00800000`) is set in the clause header at `cref`. -/
-@[expose] def arenaClauseShrk (ar : List (BitVec 32)) (cref : Nat) : Bool :=
-  (arenaHdr ar cref &&& 0x00800000#32) != 0#32
 
 /-- Decoded literal list of the arena clause at `cref`. -/
 @[expose] def arenaClauseLits (ar : List (BitVec 32)) (cref : Nat) : List Nat :=

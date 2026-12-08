@@ -7,14 +7,9 @@ module
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
-import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Shared Propagation-State & Trail Lemmas (`LratBytes.Proofs.Lib.PropState`)
@@ -35,14 +30,8 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
-open scoped LeanQbe.T.FC
-
-@[local grind hom]
-private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
-
-attribute [local grind hom] length_assignBytes
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.LratBytes
 
 @[local framecalc →]
 private theorem fc_word8Array_to_region (a : BitVec 64) (xs : List (BitVec 64))
@@ -333,7 +322,7 @@ public theorem rupPhase1_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
           ⟨Nat.zero_le _, by simpa using hm, by simp [assignBytes_empty]⟩)
     (fun J ⟨i, te, assign, trail, tf⟩ m' ⟨hi, hm', hpure⟩ ih => by
       dsimp only [Blocks.get_here] at *; wp_unfold
-      refine zeroTerm_jnz_step hi h32 hne0 (by ecancel) (fun hlt => ?_) (fun heq => ?_)
+      refine zeroTerm_jnz_step hi h32 hne0 (by framecalc using hm') (fun hlt => ?_) (fun heq => ?_)
       · have hlit := hvalid clits[i] (List.getElem_mem hlt)
         rw [sext32 _ hlit.1, List.drop_eq_getElem_cons hlt] at *; rw [rupPhase1Pure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure
@@ -406,7 +395,7 @@ public theorem rupInner_ext_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
           ⟨Nat.zero_le _, hclean0, by simpa using hm, rfl⟩)
     (fun J ⟨i, unit, te, assign, extTrail, tf⟩ m' ⟨hi, hclean, hm', hpure⟩ ih => by
       dsimp only [Blocks.get_here] at *; wp_unfold
-      refine zeroTerm_jnz_step hi h32 hne0 (by ecancel) (fun hlt => ?_) (fun heq => ?_)
+      refine zeroTerm_jnz_step hi h32 hne0 (by framecalc using hm') (fun hlt => ?_) (fun heq => ?_)
       · have hlit := hvalid alits[i] (List.getElem_mem hlt)
         rw [sext32 _ hlit.1, List.drop_eq_getElem_cons hlt] at *; rw [rupInnerPure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure

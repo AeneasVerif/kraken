@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSim
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -33,7 +32,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -96,8 +94,7 @@ private theorem wp_sim_mask64 {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fjoin (fun (mv, ()) (m' : Mem 64) =>
       mv = (if (lit &&& 1#32) ≠ 0#32 then 0xFFFFFFFFFFFFFFFF#64 else 0#64) ∧ m' = m)
     · tactic =>
-        rename_i st m' hmv hmeq
-        rcases st with ⟨mv, ⟨⟩⟩
+        rename_i mv m' hmv hmeq
         subst hmeq; subst hmv
         exact hk
     · fsteps
@@ -150,7 +147,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
           evalSimLit ng n2l l2n nCut.toNat (chunk.toNat * 64 + b) (UInt32.ofBitVec rhs)) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (simChunkGatesExpr cxPtr lhs rhs nCut nCone chunk
+      (simChunkGatesExpr lhs rhs nCut nCone
         s.dimacs_buf s.new_aig s.node_to_local s.cone_buf) m0 := by
   dsimp only [simChunkGatesExpr]
   have hpm := hconeInv.2.1

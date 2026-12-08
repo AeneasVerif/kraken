@@ -1,0 +1,9 @@
+; `arith_sum_ub` is declared `:premise-list F and`, so cvc5 prints one premise
+; per summed relation.  The checker's arm is `| .arithSumUb, [i], [], _` — one
+; premise only — so a two-premise instance is rejected while the one-premise
+; simplification below is accepted.
+(declare-const x Int)
+(declare-const y Int)
+(assume @p1 (<= x y))
+(assume @p2 (<= y x))
+(step @p3 (<= (+ x y) (+ y x)) :rule arith_sum_ub :premises (@p1 @p2))

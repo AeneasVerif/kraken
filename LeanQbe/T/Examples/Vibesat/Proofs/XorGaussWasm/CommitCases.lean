@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.Base
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_popcnt32
+public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.CommitDeps
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
@@ -16,6 +17,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
@@ -42,7 +45,8 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -53,8 +57,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 
 /-! ## 1. Post-Loop `kissat_search_propagate` Tail -/
+
+c0_subexpr! vgCommitTailSub from Part2.vibesat_commit_vxg1_body at
+  [letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0, letSkip 1, jnzF]
 
 public theorem vg_commit_tail_wp {Γ : Env}
     (hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec)
@@ -74,38 +82,7 @@ public theorem vg_commit_tail_wp {Γ : Env}
       (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
       (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X
-      (Expr.group (sig := [[]])
-        (fun _ => Blocks.cons
-          (fun (_ : Tup Val []) =>
-            Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 792, ())⟩ fun p =>
-            Expr.load i64 (Arg.var p.fst) fun ld =>
-            Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                (Arg.var ld, Arg.imm 0, ())⟩ fun p =>
-            Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 10, ()))
-              (Expr.ret (Arg.imm 1, ())))
-          Blocks.nil)
-        (fun Js =>
-          Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 152, ())⟩ fun p_6 =>
-          Expr.load i64 (Arg.var p_6.fst) fun ld =>
-          Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 144, ())⟩ fun p_7 =>
-          Expr.load i64 (Arg.var p_7.fst) fun ld_1 =>
-          Expr.let_ ⟨OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
-              (Arg.var ld, Arg.var ld_1, ())⟩ fun p_8 =>
-          Expr.jnz (Arg.var p_8.fst)
-            (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
-                (Arg.var hp, ()) fun p_9 =>
-              Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                  (Arg.var p_9.fst, Arg.imm 1, ())⟩ fun p_10 =>
-              Expr.jnz (Arg.var p_10.fst)
-                (Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 1024, ())⟩ fun p =>
-                  Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
-                    (Expr.ret (Arg.imm 20, ())))
-                (Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                    (Arg.var p_9.fst, Arg.imm 2, ())⟩ fun p =>
-                  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ()))
-                    (Expr.jump Js.fst ())))
-            (Expr.jump Js.fst ()))) m := by
+    wp Γ Q X (vgCommitTailSub hp) m := by
   refine FC.Ext.wp_join0 (fun mJ =>
       ∃ hJ extJ vsJ, M6Geom hp extJ ∧ h.CfgEq hJ ∧ SearchHdrBounds hJ ∧
         ArrLensOk hJ preprocessArrs vsJ ∧ SearchSparseInvW F0 F_cur hJ vsJ ∧
@@ -168,6 +145,12 @@ public theorem vg_commit_tail_wp {Γ : Env}
 
 /-! ## 2. `out_k = 1` Unit Case -/
 
+c0_subexpr! vgCommitUnitSub from Part2.vibesat_commit_vxg1_body at
+  [letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0,
+   letSkip 1, jnzT, letSkip 3, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 2, loadSkip 1, letSkip 2, loadSkip 1, letSkip 2, loadSkip 1,
+   letSkip 1, entry, letSkip 1, jnzT, letSkip 1, jnzT, letSkip 4, entry, letSkip 1, jnzT]
+
 public theorem vg_commit_case_unit_wp {Γ : Env}
     (hAddU : Γ.Has "kissat_assign_unit" assignUnitSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp memBase ovAddr : BitVec 64}
@@ -188,17 +171,7 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
       M6Geom hp ext' → F0.Unsat →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (20#64, ()) m') :
     wp Γ Q X
-      (Expr.load i32 (Arg.var ovAddr) fun ld =>
-        Expr.let_ (Op.mk (.shl i32) (Arg.var ld, Arg.imm 1, ())) fun p =>
-          Expr.let_ (Op.mk (.xor i32)
-              (Arg.var (BitVec.setWidth 32 rhs), Arg.imm 1, ())) fun p_1 =>
-            Expr.let_ (Op.mk (.or i32) (Arg.var p.fst, Arg.var p_1.fst, ())) fun p =>
-              Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
-                  (Arg.var hp, Arg.var p.fst, ()) fun p =>
-                Expr.jnz (Arg.var p.fst) (Expr.jump J ())
-                  (Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 1024, ())) fun p =>
-                    Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
-                      (Expr.ret (Arg.imm 20, ())))) m := by
+      (vgCommitUnitSub hp (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
   have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
     framecalc
   rw [wp_load]
@@ -309,6 +282,13 @@ private theorem vg_commit_add_bin_step_wp {Γ : Env}
                     (fun hc => absurd hc (by decide)) hm''
               · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
 
+c0_subexpr! vgCommitBinSub from Part2.vibesat_commit_vxg1_body at
+  [letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0,
+   letSkip 1, jnzT, letSkip 3, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 2, loadSkip 1, letSkip 2, loadSkip 1, letSkip 2, loadSkip 1,
+   letSkip 1, entry, letSkip 1, jnzT, letSkip 1, jnzT, letSkip 4, entry,
+   letSkip 1, jnzF, entry, letSkip 1, jnzT]
+
 public theorem vg_commit_case_bin_wp {Γ : Env}
     (hHasB : Γ.Has "kissat_has_binary" hasBinarySpec)
     (hAddB : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
@@ -333,55 +313,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
       (r = 20#64 → F0.Unsat) →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (Expr.load i32 (Arg.var ovAddr) fun ld =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var ovAddr, Arg.imm 4, ())) fun p =>
-          Expr.load i32 (Arg.var p.fst) fun ld_1 =>
-            Expr.let_ (Op.mk (.shl i32) (Arg.var ld, Arg.imm 1, ())) fun p =>
-              Expr.let_ (Op.mk (.shl i32) (Arg.var ld_1, Arg.imm 1, ())) fun p_1 =>
-                Expr.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun (p_2 : Tup Val [i32]) =>
-                  Expr.let_ (Op.mk (.or i32) (Arg.var p_1.fst, Arg.var p_2.fst, ())) fun p_3 =>
-                  Expr.let_ (Op.mk (.shl i32) (Arg.var ld, Arg.imm 1, ())) fun p_4 =>
-                  Expr.let_ (Op.mk (.or i32) (Arg.var p_4.fst, Arg.imm 1, ())) fun p_5 =>
-                  Expr.let_ (Op.mk (.shl i32) (Arg.var ld_1, Arg.imm 1, ())) fun p_6 =>
-                  Expr.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun (p_7 : Tup Val [i32]) =>
-                    Expr.let_ (Op.mk (.or i32) (Arg.var p_6.fst, Arg.var p_7.fst, ())) fun p_8 =>
-                    Expr.group (sig := [[]]) (fun _Js => Blocks.cons (fun _ =>
-                      Expr.group (sig := [[]])
-                        (fun _Js => Blocks.cons (fun _ => Expr.jump J ()) Blocks.nil) fun Js =>
-                        Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_has_binary"
-                          (Arg.var hp, Arg.var p_5.fst, Arg.var p_8.fst, ()) fun p =>
-                          Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst ())
-                            (Expr.call (as := [i64, i32, i32]) (bs := [i64])
-                              "kissat_new_binary_clause"
-                              (Arg.var hp, Arg.var p_5.fst, Arg.var p_8.fst, ()) fun p =>
-                              Expr.let_ (Op.mk (.cmp CmpOp.eq i64 Ty.bool rfl)
-                                (Arg.var p.fst, Arg.imm 20, ())) fun p_9 =>
-                                Expr.jnz (Arg.var p_9.fst) (Expr.ret (Arg.imm 20, ()))
-                                  (Expr.let_ (Op.mk (.cmp CmpOp.eq i64 Ty.bool rfl)
-                                    (Arg.var p.fst, Arg.imm 2, ())) fun p =>
-                                    Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ()))
-                                      (Expr.jump Js.fst ())))) Blocks.nil) fun Js =>
-                      Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_has_binary"
-                        (Arg.var hp, Arg.var p.fst, Arg.var p_3.fst, ()) fun p_9 =>
-                        Expr.jnz (Arg.var p_9.fst) (Expr.jump Js.fst ())
-                          (Expr.call (as := [i64, i32, i32]) (bs := [i64])
-                            "kissat_new_binary_clause"
-                            (Arg.var hp, Arg.var p.fst, Arg.var p_3.fst, ()) fun p =>
-                            Expr.let_ (Op.mk (.cmp CmpOp.eq i64 Ty.bool rfl)
-                              (Arg.var p.fst, Arg.imm 20, ())) fun p_10 =>
-                              Expr.jnz (Arg.var p_10.fst) (Expr.ret (Arg.imm 20, ()))
-                                (Expr.let_ (Op.mk (.cmp CmpOp.eq i64 Ty.bool rfl)
-                                  (Arg.var p.fst, Arg.imm 2, ())) fun p =>
-                                  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ()))
-                                    (Expr.jump Js.fst ())))) Blocks.nil) fun Js =>
-                    Expr.let_ (Op.mk (.cmp CmpOp.ne i32 Ty.bool rfl)
-                      (Arg.var (BitVec.setWidth 32 rhs), Arg.imm 0, ())) fun p =>
-                      Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 1, ()))
-                        (Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil) fun Js =>
-                  Expr.let_ (Op.mk (.cmp CmpOp.ne i32 Ty.bool rfl)
-                    (Arg.var (BitVec.setWidth 32 rhs), Arg.imm 0, ())) fun p =>
-                    Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 0, ()))
-                      (Expr.jump Js.fst (Arg.imm 1, ()))) m := by
+      (vgCommitBinSub hp (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
   have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
     framecalc
   rw [wp_load]
@@ -389,10 +321,8 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     ftactic =>
-      have hOv4 : ovAddr + 4 = memBase + BitVec.ofNat 64 (ovOff + 4) := by
-        rw [hOv, BitVec.add_assoc]; congr 1
-        apply BitVec.eq_of_toNat_eq
-        simp [Nat.mod_eq_of_lt (by omega : ovOff + 4 < 2 ^ 64)]
+      have hOv4 : (ovAddr, ()).fst + 4 = memBase + BitVec.ofNat 64 (ovOff + 4) := by
+        dsimp only; rw [hOv]; wnf_omega
       rw [wp_load]
       refine ⟨rdU32At wmem (ovOff + 4), load_wmem_u32_at (by omega) hw64 hOv4 hmW, ?_⟩
       have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
@@ -413,16 +343,14 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
         fsteps_nogrp
         ftactic =>
           fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv1)
-          · rename_i _u xs m_ hInv1
-            rcases xs with ⟨p2, ⟨⟩⟩
-            rcases hInv1 with ⟨rfl, rfl⟩
+          · rename_i _u m_ hm_eq hp2_eq
+            subst hm_eq; subst hp2_eq
             sym =>
               fsteps_nogrp
               ftactic =>
-                fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv2)
-                · rename_i _u2 xs2 m_2 hInv2
-                  rcases xs2 with ⟨p7, ⟨⟩⟩
-                  rcases hInv2 with ⟨rfl, rfl⟩
+                fjoin (fun xs2 m_ => m = m_ ∧ xs2.fst = rBv2)
+                · rename_i _u2 m_2 hm_eq2 hp7_eq
+                  subst hm_eq2; subst hp7_eq
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -431,8 +359,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                           XgHdrInv F0 F_cur hp h1 ext vs1 ∧
                           (SearchPrepMem hp h1 ext vs1 ⋆
                             wasmMemBytes memBase wmem ⋆ R) m1)
-                      · rename_i _u3 _xs3 m1 hInv3
-                        rcases hInv3 with ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩
+                      · rename_i _u3 m1 h1 vs1 hcfg1 hcv1 hfl1 hx1 hm1
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -441,8 +368,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                                 XgHdrInv F0 F_cur hp h2 ext vs2 ∧
                                 (SearchPrepMem hp h2 ext vs2 ⋆
                                   wasmMemBytes memBase wmem ⋆ R) m2)
-                            · rename_i _u4 _xs4 m2 hInv4
-                              rcases hInv4 with ⟨h2, vs2, hcfg2, hcv2, hfl2, hx2, hm2⟩
+                            · rename_i _u4 m2 h2 vs2 hcfg2 hcv2 hfl2 hx2 hm2
                               sym =>
                                 fsteps_nogrp
                                 ftactic => exact hJ h2 vs2 m2 hcfg2 hcv2 hfl2 hx2 hm2
@@ -479,12 +405,8 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                         exact ⟨rfl, by simp [rBv2, hne8]⟩
                     · ftactic =>
                         have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
-                        have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
-                        have hto := congrArg BitVec.toNat hbw
-                        simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
-                        have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
-                          rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto
-                          simp; omega)
+                        have h0 : rhs = 0#8 := by
+                          have := congrArg BitVec.toNat hbw; wnf_omega
                         exact ⟨rfl, by simp [rBv2, h0]⟩
           · sym =>
               fsteps_nogrp
@@ -494,12 +416,8 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                   exact ⟨rfl, by simp [rBv1, hne8]⟩
               · ftactic =>
                   have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
-                  have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
-                  have hto := congrArg BitVec.toNat hbw
-                  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
-                  have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
-                    rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto
-                    simp; omega)
+                  have h0 : rhs = 0#8 := by
+                    have := congrArg BitVec.toNat hbw; wnf_omega
                   exact ⟨rfl, by simp [rBv1, h0]⟩
 
 /-! ## 4. `out_k ∈ {3, 4}` Clause Materialization Loop -/
@@ -569,9 +487,8 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
       fsteps_nogrp
       ftactic =>
         exact hJk (vs.tmp_lits, 0) m ⟨Nat.zero_le _, rfl, fun _ h => by omega⟩ hRestInv
-  · rename_i Jk st mCur hInv hmCur hRec
+  · rename_i Jk st mCur hmCur hRec hKLe hTmpLenCur hValsCur
     rcases st with ⟨tmpCur, k⟩
-    rcases hInv with ⟨hKLe, hTmpLenCur, hValsCur⟩
     dsimp only at *
     rw [hOutK32]
     sym =>
@@ -665,6 +582,13 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
             (by unfold FullHdr.At; framecalc using hmCur)
           exact hDone tmpCur mCur (hTmpLenCur.trans hTmpLenS) hEq (by framecalc using hmRestored)
 
+c0_subexpr! vgCommitClauseLoopSub from Part2.vibesat_commit_vxg1_body at
+  [letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0,
+   letSkip 1, jnzT, letSkip 3, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 2, loadSkip 1, letSkip 2, loadSkip 1, letSkip 2, loadSkip 1,
+   letSkip 1, entry, letSkip 1, jnzT, letSkip 1, jnzT, letSkip 4, entry,
+   letSkip 1, jnzF, entry, letSkip 1, jnzF, entry, body 0, letSkip 1]
+
 public theorem vg_commit_case_clause_loop_wp {Γ : Env}
     (hHasTern : Γ.Has "kissat_has_ternary" hasTernarySpec)
     (hAddC : Γ.Has "kissat_new_clause" newClauseSpec)
@@ -695,128 +619,8 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
       M6Geom hp ext' → SearchSparseInv F0 h' vs' →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (1#64, ()) m') :
     wp Γ Q X
-      (Expr.group (sig := [[i32]])
-        (fun Js =>
-          Blocks.cons
-            (fun (p : Tup Val [i32]) =>
-              Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                  (Arg.var p.fst, Arg.var limit32, ())⟩ fun p_1 =>
-                Expr.jnz (Arg.var p_1.fst)
-                  (Expr.group (sig := [[]])
-                    (fun _Js_1 =>
-                      Blocks.cons
-                        (fun (_ : Tup Val []) =>
-                          Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p.fst, ())⟩ fun p =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.imm 1, ())⟩ fun p =>
-                          Expr.let_ ⟨OpCode.trunc 64 32, (Arg.var p.fst, ())⟩ fun p =>
-                          Expr.jump Js.fst (Arg.var p.fst, ()))
-                        Blocks.nil)
-                    fun Js =>
-                    Expr.call (as := [i32]) (bs := [i32]) "vg_popcnt32" (Arg.var p.fst, ())
-                      fun p_2 =>
-                      Expr.let_ ⟨OpCode.and i32, (Arg.var p_2.fst, Arg.imm 1, ())⟩ fun p_3 =>
-                      Expr.let_ ⟨OpCode.xor i32, (Arg.var rhs32, Arg.imm 1, ())⟩ fun p_4 =>
-                      Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                          (Arg.var p_3.fst, Arg.var p_4.fst, ())⟩ fun p_5 =>
-                        Expr.jnz (Arg.var p_5.fst)
-                          (Expr.group (sig := [[i32]])
-                            (fun Js_1 =>
-                              Blocks.cons
-                                (fun (p_6 : Tup Val [i32]) =>
-                                  Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                                      (Arg.var p_6.fst, Arg.var outK32, ())⟩ fun p_7 =>
-                                    Expr.jnz (Arg.var p_7.fst)
-                                      (Expr.let_ ⟨OpCode.zext 32 64,
-                                        (Arg.var p_6.fst, ())⟩ fun p_8 =>
-                                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_8.fst, Arg.imm 4, ())⟩
-                                        fun p_9 =>
-                                      Expr.let_ ⟨OpCode.add i64,
-                                        (Arg.var ovAddr, Arg.var p_9.fst, ())⟩
-                                        fun p_10 =>
-                                      Expr.load i32 (Arg.var p_10.fst) fun ld =>
-                                      Expr.let_ ⟨OpCode.zext 32 64,
-                                        (Arg.var p_6.fst, ())⟩ fun p_11 =>
-                                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_11.fst, Arg.imm 4, ())⟩
-                                        fun p_12 =>
-                                      Expr.let_ ⟨OpCode.add i64,
-                                        (Arg.var h.tmp_lits, Arg.var p_12.fst, ())⟩
-                                        fun p_13 =>
-                                      Expr.let_ ⟨OpCode.shl i32,
-                                        (Arg.var ld, Arg.imm 1, ())⟩ fun p_14 =>
-                                      Expr.let_ ⟨OpCode.lshr i32,
-                                        (Arg.var p.fst, Arg.var p_6.fst, ())⟩
-                                        fun p =>
-                                      Expr.let_ ⟨OpCode.and i32,
-                                        (Arg.var p.fst, Arg.imm 1, ())⟩ fun p =>
-                                      Expr.let_ ⟨OpCode.or i32,
-                                        (Arg.var p_14.fst, Arg.var p.fst, ())⟩
-                                        fun p =>
-                                      Expr.store (t := i32) (Arg.var p.fst) (Arg.var p_13.fst)
-                                        (Expr.let_ ⟨OpCode.add i32,
-                                          (Arg.var p_6.fst, Arg.imm 1, ())⟩
-                                          fun p => Expr.jump Js_1.fst (Arg.var p.fst, ())))
-                                      (Expr.group (sig := [[.bool]])
-                                        (fun _Js_2 =>
-                                          Blocks.cons
-                                            (fun (p : Tup Val [.bool]) =>
-                                              Expr.group (sig := [[]])
-                                                (fun _Js_3 =>
-                                                  Blocks.cons
-                                                    (fun (_ : Tup Val []) => Expr.jump Js.fst ())
-                                                    Blocks.nil)
-                                                fun Js =>
-                                                Expr.jnz (Arg.var p.fst)
-                                                  (Expr.jump Js.fst ())
-                                                  (Expr.call (as := [i64, i32, i32, .bool])
-                                                    (bs := [i64])
-                                                    "kissat_new_clause"
-                                                    (Arg.var hp, Arg.var outK32, Arg.var outK32,
-                                                      Arg.imm false, ())
-                                                    fun p =>
-                                                    Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                                                        (Arg.var p.fst, Arg.imm 4294967295, ())⟩
-                                                      fun p =>
-                                                      Expr.jnz (Arg.var p.fst)
-                                                        (Expr.ret (Arg.imm (t := i64) 1, ()))
-                                                        (Expr.jump Js.fst ())))
-                                            Blocks.nil)
-                                        fun Js =>
-                                        Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                                            (Arg.var outK32, Arg.imm 3, ())⟩ fun p =>
-                                          Expr.jnz (Arg.var p.fst)
-                                            (Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.mul i64,
-                                              (Arg.var p.fst, Arg.imm 4, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.add i64,
-                                              (Arg.var h.tmp_lits, Arg.var p.fst, ())⟩
-                                              fun p =>
-                                            Expr.load i32 (Arg.var p.fst) fun ld =>
-                                            Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.mul i64,
-                                              (Arg.var p.fst, Arg.imm 4, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.add i64,
-                                              (Arg.var h.tmp_lits, Arg.var p.fst, ())⟩
-                                              fun p =>
-                                            Expr.load i32 (Arg.var p.fst) fun ld_1 =>
-                                            Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 2, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.mul i64,
-                                              (Arg.var p.fst, Arg.imm 4, ())⟩ fun p =>
-                                            Expr.let_ ⟨OpCode.add i64,
-                                              (Arg.var h.tmp_lits, Arg.var p.fst, ())⟩
-                                              fun p =>
-                                            Expr.load i32 (Arg.var p.fst) fun ld_2 =>
-                                            Expr.call (as := [i64, i32, i32, i32]) (bs := [.bool])
-                                              "kissat_has_ternary"
-                                              (Arg.var hp, Arg.var ld, Arg.var ld_1,
-                                                Arg.var ld_2, ())
-                                              fun p => Expr.jump Js.fst (Arg.var p.fst, ()))
-                                            (Expr.jump Js.fst (Arg.imm false, ()))))
-                                Blocks.nil)
-                            fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
-                          (Expr.jump Js.fst ()))
-                  (Expr.jump J ()))
-            Blocks.nil)
-        fun Js => Expr.jump Js.fst (Arg.imm 0, ())) m := by
+      (vgCommitClauseLoopSub hp h.tmp_lits outK32 rhs32 ovAddr (J, ())
+        limit32) m := by
   have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
   have hMaxV' : h.max_vars.toNat < 2 * 2 ^ 28 := by simpa [dimacsBound] using hMaxV
   have hVarsLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hx.bounds.dense.cur_vars_le
@@ -839,9 +643,8 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
       fsteps_nogrp
       ftactic =>
         exact hJm (h, vs, 0) m ⟨rfl, rfl, rfl, Nat.zero_le _, hx⟩ (by framecalc using hm)
-  · rename_i Jm st mCur hInv hmCur hRec
+  · rename_i Jm st mCur hmCur hRec hcfgCur hcvCur hflCur hMLe hxCur
     rcases st with ⟨hCur, vsCur, mIdx⟩
-    rcases hInv with ⟨hcfgCur, hcvCur, hflCur, hMLe, hxCur⟩
     dsimp only at *
     rw [hLimVal]
     sym =>

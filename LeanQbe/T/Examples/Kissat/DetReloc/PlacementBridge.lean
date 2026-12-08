@@ -14,12 +14,6 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Kissat Placement Normalization & `[0, 2304)` Invariance (`Kissat.DetReloc.PlacementBridge`)
@@ -36,7 +30,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
@@ -183,8 +177,7 @@ public theorem kissat_solve_bytes_fuel0_eq
       rcases hlt with ⟨rfl, hQ⟩
       rw [show fnSolveBytesSeeded.body = Src.Search.kissat_solve_bytes_seeded_body from rfl]
       unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body
-      c0_hstraight
-      refine wp_jnz_true rfl (by c0_hstraight; exact hQ)
+      det_early_ret_wp using hQ
     · exact nomatch hfalse.2
   have hsig_mem : ("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]) ∈
       kissatModule.sigs :=
@@ -197,12 +190,9 @@ public theorem kissat_solve_bytes_fuel0_eq
       (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
     rw [show fnSolveBytes.body = Src.Search.kissat_solve_bytes_body from rfl]
     unfold Func.wp Src.Search.kissat_solve_bytes_body
-    c0_hcall hCall
-    refine ⟨rfl, ?_⟩
-    c0_hfast_nogrp; exact ⟨rfl, rfl⟩
-  obtain ⟨fuel', res, m', hrun, hok⟩ :=
-    interpFn_terminates_of_wp hmod rfl fnSolveBytes_mem hwp
-  rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
+    refine wp_call_of_spec _ _ (hCall _ _ _ _ ⟨rfl, ?_⟩)
+    det_early_ret_wp
+  exact detOutcome_eq_of_wp hmod rfl fnSolveBytes_mem hwp
 
 public theorem solveBytes_iw0_eq
     {cnfPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
@@ -434,17 +424,21 @@ public theorem solveBytes_eq_of_iw_eq
       | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
       | rw [hf_ty, h_if] at h2_sbs
       | rw [cast_eq] at h2_sbs)
-    simp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.vals_cons,
-      LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Ty.hasFloat,
-      Bool.false_eq_true, ite_false, LeanQbe.T.lift2, bv64_mod8_0 hmod8,
+    obtain ⟨P_iw, E_iw, hcall_iw, hcont_iw, _⟩ := h2_sbs
+    dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val] at hcall_iw
+    change Env.ofModule kissatModule (runEnv kissatModule) "kissat_init_workspace"
+      [i64, i64, i64, i64, i64] [i64]
+      (cnfPtr, cnfPtr + BitVec.ofNat 64 cnfBytes.length,
+        workPtr + ((8 - (workPtr &&& 7)) &&& 7),
+        BitVec.ofNat 64 wlen - ((8 - (workPtr &&& 7)) &&& 7), fuel, ()) m₂ P_iw E_iw at hcall_iw
+    rw [bv64_mod8_0 hmod8,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 wlen - (0 : BitVec 64) = BitVec.ofNat 64 wlen from BitVec.sub_zero _]
-      at h2_sbs
+      at hcall_iw
     c0_hstraight
     rw [bv64_mod8_0 hmod8,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 wlen - (0 : BitVec 64) = BitVec.ofNat 64 wlen from BitVec.sub_zero _]
-    obtain ⟨P_iw, E_iw, hcall_iw, hcont_iw, _⟩ := h2_sbs
     exact ⟨_, _, runEnv_call_intro fnInitWorkspace_mem hiw₁
       (runEnv_call_extract fnInitWorkspace_mem hiw₂ hcall_iw), hcont_iw, fun _ _ _ _ h => h⟩
   have hwp_sb1 : Func.wp (Env.ofModule kissatModule (runEnv kissatModule))
@@ -903,31 +897,46 @@ private theorem fullEnv_has_skip_ws_comments :
     fullEnv.Has "kissat_skip_ws_comments" Spec.Dimacs.kissatSkipWsCommentsSpec :=
   Spec.Dimacs.has_kissat_skip_ws_comments fullEnv_sat_dimacs
 
-public theorem fnMem_skipWsComments : Src.Dimacs.fns[2] ∈ kissatModule.fns := by
+public theorem dimacs_fns_lt2 : 2 < Src.Dimacs.fns.length := by decide
+public theorem dimacs_fns_lt5 : 5 < Src.Dimacs.fns.length := by decide
+public theorem internal_fns_lt2 : 2 < Src.Internal.fns.length := by decide
+public theorem internal_fns_lt5 : 5 < Src.Internal.fns.length := by decide
+public theorem internal_fns_lt6 : 6 < Src.Internal.fns.length := by decide
+public theorem internal_fns_lt7 : 7 < Src.Internal.fns.length := by decide
+public theorem internal_fns_lt8 : 8 < Src.Internal.fns.length := by decide
+
+public theorem fnMem_skipWsComments :
+    Src.Dimacs.fns[2]'dimacs_fns_lt2 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_parseHeader : Src.Dimacs.fns[5] ∈ kissatModule.fns := by
+public theorem fnMem_parseHeader :
+    Src.Dimacs.fns[5]'dimacs_fns_lt5 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_fixedBytes : Src.Internal.fns[2] ∈ kissatModule.fns := by
+public theorem fnMem_fixedBytes :
+    Src.Internal.fns[2]'internal_fns_lt2 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_calcMaxVars : Src.Internal.fns[5] ∈ kissatModule.fns := by
+public theorem fnMem_calcMaxVars :
+    Src.Internal.fns[5]'internal_fns_lt5 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_calcExtendCap : Src.Internal.fns[6] ∈ kissatModule.fns := by
+public theorem fnMem_calcExtendCap :
+    Src.Internal.fns[6]'internal_fns_lt6 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_calcScratchCap : Src.Internal.fns[7] ∈ kissatModule.fns := by
+public theorem fnMem_calcScratchCap :
+    Src.Internal.fns[7]'internal_fns_lt7 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
-public theorem fnMem_initArenas : Src.Internal.fns[8] ∈ kissatModule.fns := by
+public theorem fnMem_initArenas :
+    Src.Internal.fns[8]'internal_fns_lt8 ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
 
@@ -1017,10 +1026,10 @@ public theorem parseHeader_cur_lockstep
     let m₁ := (cnfBytes.At inPtr).union (d₁.At hdr_addr)
     let m₂ := (cnfBytes.At inPtr).union (d₂.At hdr_addr)
     ∃ (ok : Bool) (m₁' m₂' : Mem 64),
-      (∃ f₁, interpFn kissatModule f₁ Src.Dimacs.fns[5] (inPtr, cnf_end, hdr_addr, ()) m₁ =
-        .ok (ok, ()) m₁') ∧
-      (∃ f₂, interpFn kissatModule f₂ Src.Dimacs.fns[5] (inPtr, cnf_end, hdr_addr, ()) m₂ =
-        .ok (ok, ()) m₂') ∧
+      (∃ f₁, interpFn kissatModule f₁ (Src.Dimacs.fns[5]'dimacs_fns_lt5)
+        (inPtr, cnf_end, hdr_addr, ()) m₁ = .ok (ok, ()) m₁') ∧
+      (∃ f₂, interpFn kissatModule f₂ (Src.Dimacs.fns[5]'dimacs_fns_lt5)
+        (inPtr, cnf_end, hdr_addr, ()) m₂ = .ok (ok, ()) m₂') ∧
       ((ok = false ∧ m₁' = m₁ ∧ m₂' = m₂) ∨
         (m₁' = m₂' ∧ ∃ d' : KissatDimacs, (bytes inPtr cnfBytes ⋆ Eq (d'.At hdr_addr)) m₁' ∧
           (ok = true → ∃ mv nc : Nat, mv < dimacsBound ∧ nc < dimacsBound ∧
@@ -1171,9 +1180,17 @@ public theorem parseHeader_cur_lockstep
       dsimp only [LeanQbe.T.wp, LeanQbe.T.Arg.val] at hwp1''
       rcases hwp1'' with ⟨v1, hlv1, hwp1_v⟩
       rw [hld1, Option.some.injEq] at hlv1; subst hlv1
-      dsimp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.vals,
-        LeanQbe.T.Arg.val, LeanQbe.T.lift1, LeanQbe.T.lift2, LeanQbe.T.liftCmp,
-        LeanQbe.T.CmpOp.evalBits, LeanQbe.T.Ty.hasFloat, LeanQbe.T.op1, LeanQbe.T.op2] at hwp1_v
+      repeat (first
+        | rw [LeanQbe.T.op1_eq_mk] at hwp1_v
+        | rw [LeanQbe.T.op2_eq_mk] at hwp1_v
+        | rw [LeanQbe.T.wp_let_zext_eq] at hwp1_v
+        | rw [LeanQbe.T.wp_let_sext_eq] at hwp1_v
+        | rw [LeanQbe.T.wp_let_cmp_eq] at hwp1_v
+        | rw [LeanQbe.T.wp_let_add_eq] at hwp1_v
+        | rw [cast_eq] at hwp1_v)
+      dsimp only [LeanQbe.T.wp, LeanQbe.T.vals, LeanQbe.T.Arg.val, LeanQbe.T.lift1,
+        LeanQbe.T.lift2, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits, LeanQbe.T.Ty.hasFloat]
+        at hwp1_v
       have hwp1_st := hwp1_v.2.2.2.2 (by
         rw [hc112]; decide)
       repeat (first

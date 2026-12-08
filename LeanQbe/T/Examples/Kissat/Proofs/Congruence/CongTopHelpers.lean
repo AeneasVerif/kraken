@@ -1223,14 +1223,14 @@ private theorem cg_binOnlySlice_to_dense {F_cur : List (List Nat)} {cv alen : Na
 public theorem cg_coreState_of_flushBins {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hst : CongCoreState F0 F_cur congAllArrs h0 h vs0 vs)
-    {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' nb' : BitVec 64}
+    {fl' wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' nb' : BitVec 64}
     (hwb' : WatchHdrBounds (collectFlushHdr h wlen' wu' nb'))
     (hlen_fb : ArrLensOk (collectFlushHdr h wlen' wu' nb') collectFlushArrs
-      (((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'))
+      ((((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'))
     (hbo' : BinOnlyWatchesInv F_cur (collectFlushHdr h wlen' wu' nb').cur_vars.toNat
       (collectFlushHdr h wlen' wu' nb').wlen.toNat wvec' wstk') :
     let h' := collectFlushHdr h wlen' wu' nb'
-    let vs_fb := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+    let vs_fb := (((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
     let vs' := cgOverlay collectFlushArrs vs_fb vs
     CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' := by
   intro h' vs_fb vs'

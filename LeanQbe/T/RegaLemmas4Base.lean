@@ -976,7 +976,9 @@ theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSta
     simp only [jnzSetup] at hs
     exact (fuseJnzChoice_spec hs).2.2 j rfl
   | cmpZeroMem co w x aa cc | cmpZeroMemZext co w x _ _ _ _ cc =>
-    simp only [jnzSetup] at hs
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    · exact (fuseJnzChoice_spec hs).2.2 j rfl
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨h1, h2, -, rfl⟩ := he
@@ -1012,7 +1014,14 @@ theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSt
       rw [← hc.2.2.2]
     · simp at hc
   | cmpZero _ _ _ | testImm _ _ _ _ => simp only [jnzSetup] at hs; exact (fuseJnzChoice_spec hs).1
-  | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ | cmpZeroFlag _ _ _ _ _ =>
+  | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ =>
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    · exact (fuseJnzChoice_spec hs).1
+    obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
+    simp only [finishCmpJnz, Prod.mk.injEq] at he
+    rw [← he.2.2.2]
+  | cmpZeroFlag _ _ _ _ _ =>
     simp only [jnzSetup] at hs
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
@@ -1112,7 +1121,15 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
     · rw [CmpOp.neg_evalBits, ← hcv]; exact this
   | cmpZeroMem co w x aa cc =>
     obtain ⟨hw64, hxlt, hreg, va, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
-    simp only [jnzSetup] at hs
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    · obtain ⟨-, ⟨cl, hem, rfl⟩, -⟩ := fuseJnzChoice_spec hs
+      obtain ⟨f, hf, hem⟩ := Option.bind_eq_some_iff.mp hem
+      refine T.gprSpec.cmpZeroMemJcc_spec hf hem hbr hla hreg hlm fun s' hfr hm => ?_
+      have := kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
+      cases inv <;> simp only [Bool.false_eq_true, ↓reduceIte] at this ⊢
+      · rw [← hcv]; exact this
+      · rw [CmpOp.neg_evalBits, ← hcv]; exact this
     obtain ⟨⟨cmpCode, cl⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨hinv, htgt, rfl, rfl⟩ := he
@@ -1184,7 +1201,16 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
       cases inv <;> simp_all [T.gprSpec.negCond_eval]
   | cmpZeroMemZext co w x rb ri sc disp cc =>
     obtain ⟨hw64, hxlt, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
-    simp only [jnzSetup] at hs
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    · obtain ⟨-, ⟨cl, hem, rfl⟩, -⟩ := fuseJnzChoice_spec hs
+      obtain ⟨f, hf, hem⟩ := Option.bind_eq_some_iff.mp hem
+      refine T.gprSpec.cmpZeroMemZextIdxJcc_spec hf hem hbr hla hrb hri hvb hvi hlm
+        fun s' hfr hm => ?_
+      have := kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
+      cases inv <;> simp only [Bool.false_eq_true, ↓reduceIte] at this ⊢
+      · rw [← hcv]; exact this
+      · rw [CmpOp.neg_evalBits, ← hcv]; exact this
     obtain ⟨⟨cmpCode, cl⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨hinv, htgt, rfl, rfl⟩ := he

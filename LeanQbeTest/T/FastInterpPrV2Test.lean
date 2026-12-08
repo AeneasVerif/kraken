@@ -15,6 +15,7 @@ import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.SuperOpSpec
 import LeanQbe.T.FastInterp.SuperOpLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.SlotAlloc
 meta import LeanQbe.T.FastInterp.SlotAllocLemmas
@@ -22,6 +23,7 @@ meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64Lemmas
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # FastInterp PR-V2 Pure-Bytecode Tests & Axiom Audit (`FastInterpPrV2Test`)
@@ -50,6 +52,7 @@ namespace LeanQbeTest.T.FastInterpPrV2Test
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
+open LeanQbeTest.T.Common.MemFixtures (readU64LEBA writeU64LEBA)
 
 /-! ## 1. Helpers -/
 
@@ -67,18 +70,6 @@ private meta def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
   let b2 := (ba.get! (off + 2)).toUInt32
   let b3 := (ba.get! (off + 3)).toUInt32
   b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
-
-private meta def readU64LEBA (ba : ByteArray) (off : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    acc := acc ||| ((ba.get! (off + j)).toUInt64 <<< UInt64.ofNat (8 * j))
-  return acc
-
-private meta def writeU64LEBA (ba : ByteArray) (off : Nat) (v : UInt64) : ByteArray := Id.run do
-  let mut out := ba
-  for j in [:8] do
-    out := out.set! (off + j) (UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256))
-  return out
 
 private meta def encodeU64LimbsBA (xs : List UInt64) : ByteArray := Id.run do
   let mut out := ByteArray.mk (Array.replicate (xs.length * 8) 0)

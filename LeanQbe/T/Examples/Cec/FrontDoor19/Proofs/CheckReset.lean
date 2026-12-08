@@ -18,7 +18,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -35,7 +34,6 @@ namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem rd32At)
@@ -97,7 +95,7 @@ public theorem fd19_latch_rst_wp (Γ : Env)
           · ftactic =>
               intro _
               have hP1Add : p1.toNat + 1 = (p1 + 1#64).toNat := by
-                have := n.isLt; c0_bv_omega [hP1LtN]
+                have := n.isLt; bv_omega
               have hByte : bs[p1.toNat] = 10 :=
                 fd19_u8_eq_of_zext_nat (by decide : 10 < 256) (by simpa using hc)
               have hBs10 : (bs.take n.toNat)[p1.toNat]'(by
@@ -124,7 +122,7 @@ public theorem fd19_latch_rst_wp (Γ : Env)
                   fd19_u8_eq_of_zext_nat (by decide : 32 < 256) (by simpa using hc)
                 rw [List.getElem_take]; exact hByte
               have hP1Add : (p1 + 1#64).toNat = p1.toNat + 1 := by
-                have := n.isLt; c0_bv_omega [hP1LtN]
+                have := n.isLt; bv_omega
               sym =>
                 fcall hPnum using hm'
                 rename_i ok2 p2 rst2 hN2T hN2F
@@ -182,7 +180,7 @@ public theorem fd19_latch_rst_wp (Γ : Env)
                         ‹rst2 ≠ 1#32› (by simpa using congrArg UInt32.toBitVec h)
                       have hTarget : (2#32 * (vI + 1#32 + idx)).toNat =
                           2 * (vI.toNat + 1 + idx.toNat) := by
-                        c0_bv_omega [hIBd]
+                        bv_omega
                       have hRstEq : (UInt32.ofBitVec rst2).toNat =
                           2 * (vI.toNat + 1 + idx.toNat) := by
                         rw [UInt32.toNat_ofBitVec, ‹rst2 = 2#32 * (vI + 1#32 + idx)›, hTarget]
@@ -266,7 +264,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
   have hTake0 : aig0Bs.take s.aig0_len.toNat = aig0Bs := by rw [hA0L, List.take_length]
   have hA0L' : s.aig0_len.toNat ≤ aig0Bs.length := Nat.le_of_eq hA0L
   have hM02 : (2#32 * s.M0 + 1#32).toNat = 2 * hdr0.M + 1 := by
-    have hM := hMaxM0'; unfold fdAigerMaxMNat at hM; c0_bv_omega [hM0]
+    have hM := hMaxM0'; unfold fdAigerMaxMNat at hM; bv_omega
   obtain ⟨R_ar, hAr⟩ := fdArenaMem_split_lnxt0 s cx cec2Bs piVal r1Latch out0 lnxt1 out1
   have hm0 : (Eq ((toFdCtx s).toBytes.At cx) ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆
       bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m := by
@@ -339,7 +337,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                 obtain ⟨nxt, r, hOne, hCls⟩ := hLT ‹ok1 = true›
                 rw [hTake0] at hOne
                 have hIAdd : (i + 1).toNat = i.toNat + 1 := by
-                  have := s.L0.isLt; c0_bv_omega [hILt, hL0]
+                  have := s.L0.isLt; bv_omega
                 have hPNext :
                     parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L 0 s.pos0.toNat #[] #[] =
                       parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L (i.toNat + 1) pNext.toNat
@@ -349,8 +347,8 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                 refine ⟨(pk, accLn.push nxt, accLr.push r),
                   ⟨by rw [hIAdd]; omega,
                    by rw [hpkLen, hLen'],
-                   by simp [hAccLn],
-                   by simp [hAccLr],
+                   by simp [hAccLn]; omega,
+                   by simp [hAccLr]; omega,
                    ?_,
                    by rw [hIAdd]; exact hPNext,
                    by framecalc using hmPost⟩,
@@ -608,7 +606,7 @@ private theorem parseRMap_word_spec {rmapBs : List UInt8} {I L0 L1 : Nat} {rm : 
       have hEnt : rm.entries[j.toNat]? = some (.goldBit j.toNat false) := by
         rw [← hRmap]; dsimp; simp [hj]
       have hJMax := hL1Bd; unfold fdAigerMaxMNat at hJMax
-      have h2J : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hj]
+      have h2J : (2#32 * j).toNat = 2 * j.toNat := by bv_omega
       have hSh : ((2#32 * j) >>> 1#32).toNat = j.toNat := by
         simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, h2J]
       have hBit : (((2#32 * j) &&& 1#32) != 0#32) = false := by
@@ -826,7 +824,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
   have hTake1 : aig1Bs.take s.aig1_len.toNat = aig1Bs := by rw [hA1L, List.take_length]
   have hA1L' : s.aig1_len.toNat ≤ aig1Bs.length := Nat.le_of_eq hA1L
   have hM12 : (2#32 * s.M1 + 1#32).toNat = 2 * hdr1.M + 1 := by
-    have hM := hMaxM1'; unfold fdAigerMaxMNat at hM; c0_bv_omega [hM1]
+    have hM := hMaxM1'; unfold fdAigerMaxMNat at hM; bv_omega
   clear hHdr1Props hHdr0 hHdr1 hA0L hA0Nw hM0
   sym =>
     fsteps_nogrp
@@ -928,7 +926,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
                                       framecalc using hm
                                     have hPtrEq : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
                                         s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
-                                      have := j.isLt; c0_bv_omega
+                                      have := j.isLt; bv_omega
                                     rw [← hPtrEq] at hmSl
                                     clear hm
                                     sym =>
@@ -1080,7 +1078,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
                             fsteps_nogrp
                             ftactic =>
                               have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                have := s.L1.isLt; c0_bv_omega [hJLt, hL1]
+                                have := s.L1.isLt; bv_omega
                               have hP1Next :
                                   parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat
                                     #[] #[] =
@@ -1090,8 +1088,8 @@ public theorem fd19_check_resets_wp (Γ : Env)
                                 rw [hParse1, parseLatchesAux_one_step hJLt, ← hI1, hOne]
                               refine ⟨(accLn1.push nxt, accLr1.push r),
                                 ⟨by rw [hJAdd]; omega,
-                                 by simp [hAccLn1],
-                                 by simp [hAccLr1],
+                                 by simp [hAccLn1]; omega,
+                                 by simp [hAccLr1]; omega,
                                  by rw [hJAdd]; exact hCompat',
                                  by rw [hJAdd]; exact hP1Next,
                                  hm3⟩,

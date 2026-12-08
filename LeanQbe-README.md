@@ -22,7 +22,9 @@ axioms, no `native_decide` or `bv_decide`). Machine-level proofs establish **tot
 memory isolation** against Kraken's assembly model: a compiled function terminates, returns an
 answer matching its specification, and preserves callee-saved registers and all memory it does not
 own, regardless of where code, data, and stack are placed. For several programs, the proof extends
-all the way to raw encoded machine bytes checked against vendor ISA tables. All solver theorems are
+all the way to raw encoded machine bytes checked against vendor ISA tables (`byteSem` `CodeImage`
+realizations for `8` units, plus conditional `.text`-only `obj_sound` with `lm.relocs = []` for
+larger checkers; ELF64 container serialization and linking sit outside proofs). All solver theorems are
 **soundness-only**: an "unsatisfiable" or "equivalent" verdict is justified by proof, while
 returning "unknown" / running out of fuel is always permitted, and runtime speed is only measured
 empirically. See [What Is Verified vs. What Is Not](#what-is-verified-vs-what-is-not) for the full
@@ -43,7 +45,7 @@ trusted base and caveats.
 
 If you are new to the repository, start with the small standalone packages under `examples/`:
 
-- [examples/wordloop](examples/wordloop/README.md) — a ~1,000-line toy language with a program
+- [examples/wordloop](examples/wordloop/README.md) — a ~1,160-line toy language with a program
   logic and verified interpreter; the clearest small introduction to the proof style used here.
 - [examples/wordloop_qbe](examples/wordloop_qbe/README.md) — compiles WordLoop soundly into
   LeanQbe's IR and executes the result natively.
@@ -62,15 +64,15 @@ If you are new to the repository, start with the small standalone packages under
 
 | Area | What It Does | Status & Entrypoints |
 | :--- | :--- | :--- |
-| **[Optimizing Compiler & Vendor-Table Assemblers](LeanQbe/T/README.md)** | 4-stage verified compiler (SSA optimizations, legalization, loop/memory optimizations & block layout, verified spill checking & graph-coloring register allocation) targeting Linux x86-64 (SysV) and AArch64 (AAPCS64), with compositional multi-module linking. Pure-Lean assemblers (`AsmV2`) encode instructions directly against verbatim Intel XED (`292` blocks) and official Arm `ISA_A64_xml` (`148` rows) tables and emit ELF64 `.o` objects. | Closed dual-arch assembly proofs + vendor-ISA byte encoders ([Core](LeanQbe/Claims/Core/Compiler.lean), [X64](LeanQbe/Claims/X64/Compiler.lean), [Arm64](LeanQbe/Claims/Arm64/Compiler.lean), [X64 AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64 AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean)) |
-| **[C0 Frontend & Separation-Logic Automation](LeanQbe/T/Frontend/C0/README.md)** | Most large verified programs are written in **Extended C0** ([C0.lean](LeanQbe/T/Frontend/C0.lean)), a small C-like subset with structs and bitfields, and verified using a separation-logic tactic suite (`FrameCalc`, [guide](docs/framecalc_guide.md)). | C0 takes its formal meaning from the elaborated SSA IR (no independent C99 semantics) |
-| **[Verified SAT Solvers (`Kissat` & `Vibesat`)](LeanQbe/T/Examples/Kissat/README.md)** | A `418`-function C0 port of Kissat 4.0.4 proved sound for both SAT and UNSAT results on parsed DIMACS CNF bytes without external proof logging, plus a minimal `59`-function CDCL solver (`KissatPlain`). *Vibesat* extends Kissat with verified GF(2) Gaussian-elimination checking and a verified pigeonhole/cardinality refuter. | Closed dual-arch assembly for Kissat ([X64](LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64](LeanQbe/Claims/Arm64/KissatFidelity.lean)) & `KissatPlain`; IR + guest-parametric assembly for Vibesat ([Core](LeanQbe/Claims/Core/VibesatGf2.lean), [X64](LeanQbe/Claims/X64/Vibesat.lean)) |
-| **[Bitvector Bitblasting](bv_decide_qbe/README.md), [Proof (`LRAT`)](LeanQbe/T/Examples/LratBytes/README.md) & [Algebraic (`ARiSCA`)](LeanQbe/T/Examples/Arisca/README.md) Checkers** | A `64`-function C0 bitblaster linked with Kissat (closed) or with a sandboxed algebraic solver (guest-parametric) proving unsatisfiability against Lean's standard bitvector semantics (`BVLogicalExpr.Unsat`); a full Binary LRAT unsatisfiability proof checker (RUP, RAT, and clause deletion); and the *ARiSCA* algebraic multiplier checker (pure-Lean verifier, standalone `45`-function C0 checker, and Wasm-sandboxed C++20 solver + C0 checker). | Closed assembly + machine-byte realizations for LRAT & standalone ARiSCA ([X64 LRAT](LeanQbe/Claims/X64/Lrat.lean), [X64 ARiSCA](LeanQbe/Claims/X64/Arisca.lean), [X64 ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [X64 Bitblast](LeanQbe/Claims/X64/Bitblast.lean)) |
-| **[Hardware Equivalence & Bounded Model Checking](LeanQbe/T/Examples/Cec/README.md)** | Combinational equivalence checking (`Cec`, `556` functions), AIGER 1.9 hardware circuit equivalence front doors (`CecFrontDoor`, `CecFrontDoor19`), hybrid SAT + algebraic equivalence checking (`CecHybrid` + materialized `310`-function Wasm guest), a hardware safety-witness checker (`AigerWitness`, `23` functions, HWMCC format), and a `k`-step bounded model checker (`AigerBmc`, `580` functions). | Closed dual-arch assembly across all five checkers ([Cec](LeanQbe/Claims/X64/Cec.lean), [CecFrontDoor19](LeanQbe/Claims/X64/CecFrontDoor19.lean), [CecHybridGuest](LeanQbe/Claims/X64/CecHybridGuest.lean), [AigerWitness](LeanQbe/Claims/X64/AigerWitness.lean), [AigerBmc](LeanQbe/Claims/X64/AigerBmc.lean)) |
-| **[WebAssembly SFI Sandboxing](LeanQbe/T/Wasm/README.md)** | Software Fault Isolation (SFI) proving universal host-memory & auxiliary-state isolation at the IR level for every validated freestanding (no-WASI) `.wasm` module (including topological-order acyclicity), plus closed dual-arch assembly safety certificates for sample & bulk-memory (`memory.size`/`grow`/`fill`/`copy`) guests and a closed `425`-function ARiSCA Wasm package. Lets untrusted C++/Rust heuristics run inside a sandbox while a verified host checks their output. | Universal IR isolation + closed dual-arch assembly certs ([Core](LeanQbe/Claims/Core/WasmSfi.lean), [X64](LeanQbe/Claims/X64/WasmSfi.lean), [X64 Bulk](LeanQbe/Claims/X64/WasmSfiBulk.lean), [Arm64](LeanQbe/Claims/Arm64/WasmSfi.lean), [Arm64 Bulk](LeanQbe/Claims/Arm64/WasmSfiBulk.lean)); differential conformance tested against V8 |
-| **In-Lean Execution & Verified Bytecode VM (`FastInterp`)** | A unified `runExec` interface ([ExecConfig.lean](LeanQbe/T/Native/ExecConfig.lean), [LeanQbeAttest.lean](attest/LeanQbeAttest.lean)) runs verified IR procedures in three modes: (1) **native JIT** on Linux x86-64/AArch64 via a `23`-line strict write-or-execute (`W^X`) C loader ([LeanQbeNative.lean](native/LeanQbeNative.lean)), (2) **verified interpreter** (automatic fallback on unsupported or `W^X`-restricted hosts, with zero C or CPU-ISA assumptions, accelerated by a fuel-free verified packed-bytecode VM, `FastInterp`), or (3) **pure Lean kernel reduction** (zero extra axioms). | Closed machine-byte realizations for Collatz, Binary LRAT, Curve25519 limbs, standalone ARiSCA, native CEC demos, and x86-64 `Linarith`; verified `FastInterp` VM ([Entry.lean](LeanQbe/T/FastInterp/Entry.lean), [AttestBridge.lean](LeanQbe/T/FastInterp/AttestBridge.lean)) |
-| **Verified `grind` C0 Checkers** | Compact verified C0 checkers targeting Lean's `grind` tactic theories: a linear-arithmetic Farkas checker, a direct Bellman-Ford difference-logic solver, and an associative-commutative (`AC`) normalizer and rewrite-chain checker — runnable via `FastInterp` or native JIT. | IR + `FastInterp` + native-interface proofs ([Linarith/Proc.lean](LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [AC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean)) |
-| **First-Order Lean (`LCNF`) Runtime & Kernels** | An `80`-function pure-C0 runtime, reference-counting checker, and lowering pipeline for Lean's first-order compiler IR (`LCNF`); plus functional-correctness proofs for ChaCha20 (single block), Curve25519 limb arithmetic, and Union-Find. | Closed dual-arch assembly for runtime, composed first-order E2E, and kernels ([Core LCNF](LeanQbe/Claims/Core/Lcnf.lean), [X64 LCNF](LeanQbe/Claims/X64/LcnfRuntime.lean), [X64 Kernels](LeanQbe/Claims/X64/Kernels.lean)) |
+| **[Optimizing Compiler & Vendor-Table Assemblers](LeanQbe/T/README.md)** | 4-stage verified compiler (SSA optimizations, legalization, loop/memory optimizations & block layout, verified spill checking & graph-coloring register allocation) targeting Linux x86-64 (SysV) and AArch64 (AAPCS64), with compositional multi-module linking. Pure-Lean assemblers (`AsmV2`) encode instructions directly against verbatim Intel XED (`296` blocks) and official Arm `ISA_A64_xml` (`173` rows, `19` groups) tables and emit ELF64 `.o` objects. | Closed dual-arch assembly proofs + vendor-ISA `.text` byte encoders ([Core](LeanQbe/Claims/Core/Compiler.lean), [X64](LeanQbe/Claims/X64/Compiler.lean), [Arm64](LeanQbe/Claims/Arm64/Compiler.lean), [X64 AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [Arm64 AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean)) |
+| **[C0 Frontend & Separation-Logic Automation](LeanQbe/T/Frontend/C0/README.md)** | Most large verified programs are written in **Extended C0** ([C0.lean](LeanQbe/T/Frontend/C0.lean)) (plus a small **C++0** subset under `Frontend/C0/Cpp/`), a small C-like subset with structs and bitfields, and verified using a separation-logic tactic suite (`FrameCalc`, [guide](docs/framecalc_guide.md)). | C0 takes its formal meaning from the elaborated SSA IR (no independent C99 semantics) |
+| **[Verified SAT Solvers (`Kissat` & `Vibesat`)](LeanQbe/T/Examples/Kissat/README.md)** | A `418`-function C0 port of Kissat 4.0.4 proved sound for both SAT and UNSAT results on parsed DIMACS CNF bytes without external proof logging, plus a minimal `59`-function CDCL solver (`KissatPlain`). *Vibesat* (`438` host functions) extends Kissat with verified GF(2) Gaussian-elimination checking and a verified pigeonhole/cardinality refuter. | Closed dual-arch assembly for Kissat ([X64](LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64](LeanQbe/Claims/Arm64/KissatFidelity.lean)) & `KissatPlain`; IR + guest-parametric assembly for Vibesat ([Core](LeanQbe/Claims/Core/VibesatGf2.lean), [X64](LeanQbe/Claims/X64/Vibesat.lean)) |
+| **[Bitvector Bitblasting](bv_decide_qbe/README.md), [Proof (`LRAT`)](LeanQbe/T/Examples/LratBytes/README.md) & [Algebraic (`ARiSCA`)](LeanQbe/T/Examples/Arisca/README.md) Checkers** | A `64`-function C0 bitblaster linked with Kissat (`482` fns, closed) or with a sandboxed algebraic solver (`114` host fns, guest-parametric) proving unsatisfiability against Lean's standard bitvector semantics (`BVLogicalExpr.Unsat`); a full Binary LRAT unsatisfiability proof checker (RUP, RAT, and clause deletion); and the *ARiSCA* algebraic multiplier checker (pure-Lean verifier, standalone `45`-function C0 checker, and Wasm-sandboxed C++20 solver + C0 checker). | Closed assembly + machine-byte realizations for LRAT & standalone ARiSCA ([X64 LRAT](LeanQbe/Claims/X64/Lrat.lean), [X64 ARiSCA](LeanQbe/Claims/X64/Arisca.lean), [X64 ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [X64 Bitblast](LeanQbe/Claims/X64/Bitblast.lean)) |
+| **[Hardware Equivalence & Bounded Model Checking](LeanQbe/T/Examples/Cec/README.md)** | Combinational equivalence checking (`Cec`, `520` functions), AIGER 1.9 hardware circuit equivalence front doors (`CecFrontDoor` `540`/`541` fns, `CecFrontDoor19` `548` fns), hybrid SAT + algebraic equivalence checking (`CecHybrid`, `584` host + materialized `310`-fn Wasm guest), a hardware safety-witness checker (`AigerWitness`, `23` functions, HWMCC format), a `k`-step bounded model checker (`AigerBmc`, `544` functions), and inductive-invariant / Wasm-SFI IC3/PDR checkers (`IndInv` `547` fns, `WasmPdr` `583` fns). | Closed dual-arch assembly across the five core checkers ([Cec](LeanQbe/Claims/X64/Cec.lean), [CecFrontDoor19](LeanQbe/Claims/X64/CecFrontDoor19.lean), [CecHybridGuest](LeanQbe/Claims/X64/CecHybridGuest.lean), [AigerWitness](LeanQbe/Claims/X64/AigerWitness.lean), [AigerBmc](LeanQbe/Claims/X64/AigerBmc.lean)) + IR/FastInterp proofs for `IndInv`/`WasmPdr` |
+| **[WebAssembly SFI Sandboxing](LeanQbe/T/Wasm/README.md)** | Software Fault Isolation (SFI) proving universal host-memory & auxiliary-state isolation at the IR level for every validated freestanding (no-WASI) `.wasm` module (including topological-order acyclicity), plus closed dual-arch assembly safety certificates for sample, bulk-memory (`memory.size`/`grow`/`fill`/`copy`), `47 + 310` ARiSCA Wasm, and `584 + 310` `CecHybridGuest` (`wm.auxBytes = 0`), and a closed `425`-function QBE-IR/`.interp` ARiSCA Wasm package (`shippedAriscaWasmUnit`). Lets untrusted C++/Rust heuristics run inside a sandbox while a verified host checks their output. | Universal IR isolation + closed dual-arch assembly certs ([Core](LeanQbe/Claims/Core/WasmSfi.lean), [X64](LeanQbe/Claims/X64/WasmSfi.lean), [X64 Bulk](LeanQbe/Claims/X64/WasmSfiBulk.lean), [Arm64](LeanQbe/Claims/Arm64/WasmSfi.lean), [Arm64 Bulk](LeanQbe/Claims/Arm64/WasmSfiBulk.lean)); differential conformance tested against V8 |
+| **[In-Lean Execution & Verified Bytecode VM (`FastInterp`)](LeanQbe/T/FastInterp/README.md)** | A unified `runExec` interface ([ExecConfig.lean](LeanQbe/T/Native/ExecConfig.lean), [LeanQbeAttest.lean](attest/LeanQbeAttest.lean)) runs verified IR procedures in three modes: (1) **native JIT** on Linux x86-64/AArch64 via a `23`-line strict write-or-execute (`W^X`) C loader ([LeanQbeNative.lean](native/LeanQbeNative.lean)), (2) **verified interpreter** (automatic fallback on unsupported or `W^X`-restricted hosts, running purely via verified `interpFlatCallBA` with zero C or CPU-ISA assumptions and arbitrary `.interp` hooks sealed out), or (3) **pure Lean kernel reduction** (zero extra axioms); standalone fuel-free packed-bytecode VM (`FastInterp`) compiles directly inside Lean. | Closed machine-byte realizations for Collatz, Binary LRAT, Curve25519 limbs, standalone ARiSCA, x86-64 `shippedAriscaWasmUnit`, native CEC demos, x86-64 `Linarith`, and `FiatCrypto` P-256; verified `FastInterp` VM ([Entry.lean](LeanQbe/T/FastInterp/Entry.lean), [AttestBridge.lean](LeanQbe/T/FastInterp/AttestBridge.lean)) |
+| **[Verified `grind` C0 Checkers](LeanQbe/T/Examples/GrindCheckers/README.md)** | Compact verified C0 checkers targeting Lean's `grind` tactic theories: a linear-arithmetic Farkas checker (`17` fns), a direct Bellman-Ford difference-logic solver (`4` fns), an associative-commutative (`AC`, `15` fns) normalizer/checker, a congruence-closure (`CC`, `14` fns) solver, and a `114`-fn Wasm-SFI self-certifying Dual-Simplex solver (`LinarithDirect`) — runnable via `FastInterp` or native JIT. | IR + `FastInterp` + native-interface proofs ([Linarith/Proc.lean](LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [AC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [LinarithDirect/DirectProc.lean](LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean)) |
+| **[First-Order Lean (LCNF) Runtime & Verified Kernels](LeanQbe/T/LeanLCNF/README.md)** | An `80`-function pure-C0 runtime, reference-counting checker, and lowering pipeline for Lean's first-order compiler IR (`LCNF`); plus functional-correctness proofs for ChaCha20 (single block), Curve25519 limb arithmetic, Union-Find, and `FiatCrypto` NIST P-256 Montgomery mul/sqr (`Func.IsCT` + DOIT). | Closed dual-arch assembly for runtime, composed first-order E2E, and kernels ([Core LCNF](LeanQbe/Claims/Core/Lcnf.lean), [X64 LCNF Core](LeanQbe/Claims/X64/LcnfRuntimeCore.lean), [X64 LCNF Demos](LeanQbe/Claims/X64/LcnfRuntime.lean), [X64 Kernels](LeanQbe/Claims/X64/Kernels.lean)) |
 
 Benchmarks (Kissat 4.0.4 against `clang -O3` on both x86-64 and AArch64, `64×64` multipliers,
 CEC scaling, and Yosys/ABC fuzzing) are summarized in
@@ -120,51 +122,76 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   decoders), the C0-to-IR elaborator (C0 has no independent C99 semantics), out-of-kernel Lean
   `LCNF` extraction, C `lcnf_rt_init`, the host linker, OS loader, virtual memory, and flat 64-bit
   memory model are trusted.
-- **Lean & execution runtime:** Lean 4's kernel is trusted. Running `runExec` in interpreter mode
-  (`.interpOnly`) additionally trusts the Lean compiler and runtime to evaluate the verified
-  interpreter faithfully (the same compiler-trust class as `native_decide`); pure kernel mode
-  (`.kernelOnly`) adds zero extra axioms.
+- **Lean & execution runtime:** Lean 4's kernel is trusted. Running `runExec` in native mode
+  (`.nativeOnly`) trusts `LeanQbeNative`, Kraken, and the host CPU (`_native_obs`). Running
+  `.interpOnly` trusts only the Lean compiler and runtime to evaluate `interpFlatCallBA` faithfully
+  (`_interp_obs`, same compiler-trust class as `native_decide`, with zero C loader or CPU-ISA
+  assumptions — arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`). Pure kernel
+  mode (`.kernelOnly`) adds zero extra axioms.
 
 **Scope Limits & Explicit Non-Claims:**
 - **Assembly directives vs. raw machine bytes:** Most large certificates (Kissat, bitblaster,
   hybrid CEC, Vibesat, `LCNF` runtime) currently stop at Kraken assembly directives rather than
   fetched machine bytes. Closed byte-fetching realizations currently cover Collatz, Binary LRAT,
-  Curve25519 limbs, standalone ARiSCA, the native CEC demos, and x86-64 `Linarith`. Closed-module
-  (`relocs = []`) ELF lowering is proved in `AsmV2`, while relocatable objects, ELF serialization,
-  and linking remain outside those proofs.
+  Curve25519 limbs, standalone ARiSCA, the native CEC demos, x86-64 `Linarith`, and `FiatCrypto`
+  P-256. Closed-module (`lm.relocs = []`) `.text` ELF lowering is proved in `AsmV2` (`obj_sound*`),
+  while relocatable objects (`relocs ≠ []`), ELF64 container serialization (`Asm/Elf64.lean`), C CLI
+  drivers, and linking remain outside those proofs.
 - **Soundness only:** No solver completeness, termination-with-answer, or performance guarantees are
   proved. Returning "unknown" is always allowed by the specification.
-- **Guest-parametric certificates:** `Bitblast + ARiSCA`, `Vibesat`, and the generic Wasm host
-  wrappers remain parametric over a validated Wasm guest certificate at the assembly level. The
-  `310`-function C++20 ARiSCA Wasm guest is materialized in Lean for standalone ARiSCA and
-  `CecHybrid`, though its correspondence to the compiled `.wasm` binary comes from `build_wasm.py`
-  rather than a kernel proof.
-- **Experimental tactics:** `bv_decide_qbe` ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean))
-  and `arisca_wasm_decide` mint per-goal conclusion axioms outside the compiled certificates' kernel
-  cone.
-- **No side-channel or full-protocol security claims:** ChaCha20 (1-block permutation) and Curve25519
-  limb primitives prove functional input/output correctness only — not constant-time execution or
-  full X25519 key exchange.
+- **Guest-parametric certificates & `.wasm` binary provenance:** `Bitblast + ARiSCA`, `Vibesat`,
+  and the generic Wasm host wrappers remain parametric over a validated Wasm guest certificate at
+  the assembly level (and all Assembly host-guest certs require `wm.auxBytes = 0`). For the
+  canonical `225,273`-byte `.wasm` binary (`guestWmWasmBytes`),
+  [GuestWmWasm](LeanQbe/T/Examples/Arisca/Build/GuestWmWasm.lean) and
+  [AriscaWasmShipped](LeanQbe/T/Examples/Native/AriscaWasmShipped.lean) kernel-prove (`≤ std3`) both
+  core (`decodeWasmBytes`) and normalizing (`decodeNormalizeWasm coreNormCfg`) decoding to the
+  `310`-fn `guestWm`, closing `425`-fn `shippedAriscaWasmUnit` at the QBE-IR/`.interp` level.
+  Compiling C++20 sources into that `.wasm` via `build_wasm.py` remains outside Lean's kernel, and
+  Assembly `Claims/*/AriscaWasm` / `CecHybridGuest` certs state soundness from `guestWm` rather than
+  chaining the `guestWmWasmBytes` theorem in `Claims/`.
+- **Experimental tactics:** Under default `import BvDecideQbe`, `bv_decide_qbe`
+  ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)) and `bv_decide_qbe (arisca := true)`
+  dispatch through `FFI`/`AriscaFFI` and mint per-goal `_leanqbe.bv_solve.ax` axioms outside the
+  compiled certificates' kernel cone (legacy `LeanQbeTest.T.WasmAriscaPilotTactic` mints
+  `_leanqbe.arisca_wasm.ax_*`). Importing
+  [BvDecideQbe.AriscaRunExec](bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) routes
+  `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` through `runExec` over `425`-fn
+  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem` `@[native_realization]`
+  `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero `AriscaFFI`/hook TCB) and falls
+  back to pure verified `interpFlatCallBA` on hosts without a `@[native_realization]`,
+  `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`), and `.kernelOnly` certifies
+  miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0` extra axioms).
+- **Side-channel & full-protocol limits:** ChaCha20 (1-block permutation) and Curve25519 limb
+  primitives prove functional input/output correctness only — not constant-time execution or full
+  X25519 key exchange. Separately, [FiatCrypto/P256/P256ADXSpec.lean](LeanQbe/T/Examples/FiatCrypto/P256/P256ADXSpec.lean)
+  proves `Func.IsCT` (`ObsSem.ct` noninterference) and `fnIsDoitSafe` for NIST P-256 Montgomery
+  `p256_mul`/`p256_sqr` (without full TLS/ECDH protocol proofs).
 - **Platform support:** Native JIT execution supports Linux x86-64 and AArch64; other platforms or
   `W^X`-restricted hosts fall back to the verified interpreter or kernel reduction via `runExec`.
 - **Metatheory-only / conditional modules:** `Xed`
   ([T/Examples/Xed/Summary.lean](LeanQbe/T/Examples/Xed/Summary.lean)) is metatheory-only
-  (conditional on an unproved table well-formedness predicate), and `ExportCnf`
+  (conditional on unproved `XedDb.Wf`, with `47/76` nonterminals mapped to `.noop`), and `ExportCnf`
   ([T/Examples/Kissat/ExportCnfSummary.lean](LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean)) is
-  IR-conditional on an external assumption.
+  IR-conditional on `hLoaded : kissatSimplifyExportLoadedSpec` (which already embeds
+  `cnfOut.Unsat → F0.Unsat`).
 
 ---
 
 ## Work in Progress
 
 - **Machine-byte realizations for flagship certificates:** Promoting the `Cec`/`CecFrontDoor`
-  machine-byte realizations into `Claims/{X64,Arm64}/ByteSem.lean` and realizing `KissatFidelity`
-  down to fetched bytes.
-- **Tactics without per-goal conclusion axioms:** Routing `bv_decide_qbe` and `arisca_wasm_decide`
-  through `runExec` and materializing the remaining shipped Wasm guests as Lean certificates.
-- **Determinism & `LCNF` coverage:** Extending address-independent determinism
-  ([Core/Determinism](LeanQbe/Claims/Core/Determinism.lean)) to all `454/454` Kissat functions and
-  adding heap-allocating non-vacuity runs for `LeanLCNF`.
+  and `shippedAriscaWasmUnit` (`shippedAriscaRealX64`) machine-byte realizations into
+  `Claims/{X64,Arm64}/ByteSem.lean`, and realizing `KissatFidelity` and AArch64
+  `shippedAriscaWasmUnit` down to fetched bytes (`@[native_realization]`).
+- **Tactics without per-goal conclusion axioms:** Wiring `BvDecideQbe.AriscaRunExec` into default
+  `import BvDecideQbe`, retiring legacy `WasmAriscaPilotTactic`, and routing Kissat `bv_decide_qbe`
+  through `runExec`.
+- **Determinism & `LCNF` coverage:** All `418/418` live Kissat functions are already proved
+  address-independent deterministic ([Core/Determinism](LeanQbe/Claims/Core/Determinism.lean),
+  noncomputable existential `F`, requiring `64`-byte `workPtr` alignment and `2^40` headroom in
+  `DetBuffersOk`); instantiating `hGuestReloc` for `Vibesat`'s `11`-fn Wasm guest and adding
+  heap-allocating non-vacuity runs for `LeanLCNF` remain in progress.
 
 ---
 

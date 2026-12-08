@@ -39,51 +39,28 @@ public section
 /-! ## 1. BitVec, Tagged Integer, and Little-Endian Byte Helpers -/
 
 theorem boxNat_and1_ne_zero (n : Nat) :
-    (BitVec.ofNat 64 (2 * n + 1) &&& 1#64) ≠ 0#64 := by
-  intro h
-  have hm := congrArg BitVec.toNat h
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_zero] at hm
-  change ((2 * n + 1) % 2 ^ 64 &&& 1) = 0 at hm
-  rw [Nat.and_one_is_mod] at hm
-  omega
+    (BitVec.ofNat 64 (2 * n + 1) &&& 1#64) ≠ 0#64 :=
+  bv64_tagged_and1_ne_zero n
 
 theorem boxNat_rshift1_toNat {n : Nat} (hn : n < 2 ^ 63) :
-    (BitVec.ofNat 64 (2 * n + 1) >>> 1).toNat = n := by
-  have hlt : 2 * n + 1 < 2 ^ 64 := by omega
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  omega
+    (BitVec.ofNat 64 (2 * n + 1) >>> 1).toNat = n :=
+  bv64_tagged_shr1_toNat hn
 
 theorem bv64_tagged_bits_eq_ofNat {w : Nat} (hw : w < 64) (v : BitVec w) :
     (BitVec.setWidth 64 v <<< 1 ||| 1#64) = BitVec.ofNat 64 (2 * v.toNat + 1) := by
   have hv : v.toNat < 2 ^ w := v.isLt
   have hp : 2 ^ w ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
-  have hlt : 2 * v.toNat + 1 < 2 ^ 64 := by omega
-  have hvlt : v.toNat < 2 ^ 64 := by omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hvlt]
-  simp only [Nat.shiftLeft_eq, Nat.pow_one]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hlt, Nat.mul_comm v.toNat 2]
-  apply Nat.eq_of_testBit_eq
-  intro i
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
   cases i with
-  | zero => simp [Nat.testBit_zero]
+  | zero =>
+    simp [BitVec.getLsbD_ofNat, Nat.testBit_zero]
   | succ k =>
-    have hpow : 1 < 2 ^ (k + 1) := Nat.one_lt_two_pow (by omega)
-    have hdiv : 1 / 2 ^ (k + 1) = 0 := Nat.div_eq_of_lt hpow
-    have h1 : (1 : Nat).testBit (k + 1) = false := by
-      rw [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
-      rfl
-    simp only [Nat.testBit_or, h1, Bool.or_false]
-    have h2k : 2 * v.toNat = v.toNat * 2 := Nat.mul_comm _ _
-    have h2k1 : 2 * v.toNat + 1 = v.toNat * 2 + 1 := by omega
-    have lhs_eq : (2 * v.toNat).testBit (k + 1) = (v.toNat * 2).testBit (k + 1) := by
-      rw [h2k]
-    have rhs_eq : (2 * v.toNat + 1).testBit (k + 1) = (v.toNat * 2 + 1).testBit (k + 1) := by
-      rw [h2k1]
-    have hdiv2 : (v.toNat * 2 + 1) / 2 = v.toNat := by omega
-    rw [lhs_eq, rhs_eq, Nat.testBit_succ, Nat.testBit_succ]
-    simp [hdiv2]
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_one, hi, decide_true, Bool.true_and, show k < 64 by omega,
+      Nat.add_one_sub_one]
+    rw [BitVec.getLsbD_ofNat, BitVec.getLsbD]
+    simp [hi, Nat.testBit_succ, show (2 * v.toNat + 1) / 2 = v.toNat from by omega]
 
 theorem bv64_tagged_bits_and1 {w : Nat} (hw : w < 64) (v : BitVec w) :
     ((BitVec.setWidth 64 v <<< 1 ||| 1#64) &&& 1#64) ≠ 0#64 := by
@@ -1044,148 +1021,6 @@ theorem handlesRcSound_excl_unique {rf : RcFrame} {objs : List LcnfObj}
     rw [hvh] at hp
     simpa [List.append_assoc] using hp.append_right (rf.extH ++ rf.ghostH)
   exact handlesRcSound_exclusive_no_aliases (handlesRcSound_of_perm hperm hs) ho hoa hrc1
-
-private theorem put_go_nodup {v : RcVar} :
-    ∀ {xs : List RcVar}, (xs.map RcVar.id).Nodup →
-      ((RcCtx.put.go v xs).map RcVar.id).Nodup
-  | [], _ => by simp [RcCtx.put.go]
-  | u :: us, hnd => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    unfold RcCtx.put.go
-    split
-    · next heq =>
-      have hid : u.id = v.id := beq_iff_eq.mp heq
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, ← hid]
-      exact hnd
-    · next hne =>
-      have hnev : u.id ≠ v.id := fun h => hne (beq_iff_eq.mpr h)
-      have ih := put_go_nodup (v := v) hnd.2
-      simp only [List.map_cons, List.nodup_cons, List.mem_map] at ih ⊢
-      refine ⟨?_, ih⟩
-      rintro ⟨w, hw, heqw⟩
-      have hmem : ∀ {xs : List RcVar} {w : RcVar}, w ∈ RcCtx.put.go v xs → w = v ∨ w ∈ xs := by
-        intro xs
-        induction xs with
-        | nil => intro w hw'; simp [RcCtx.put.go] at hw'; exact Or.inl hw'
-        | cons x xs ihx =>
-          intro w hw'
-          unfold RcCtx.put.go at hw'
-          split at hw'
-          · rcases List.mem_cons.mp hw' with rfl | h'
-            · exact Or.inl rfl
-            · exact Or.inr (List.mem_cons_of_mem _ h')
-          · rcases List.mem_cons.mp hw' with rfl | h'
-            · exact Or.inr List.mem_cons_self
-            · rcases ihx h' with rfl | hm
-              · exact Or.inl rfl
-              · exact Or.inr (List.mem_cons_of_mem _ hm)
-      rcases hmem hw with rfl | hmus
-      · exact hnev heqw.symm
-      · exact hnd.1 ⟨w, hmus, heqw⟩
-
-theorem RcCtx.put_nodup {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup) (v : RcVar) :
-    ((ctx.put v).vars.map RcVar.id).Nodup :=
-  put_go_nodup hnd
-
-private theorem put_go_mem_iff {v w : RcVar} :
-    ∀ {xs : List RcVar}, (xs.map RcVar.id).Nodup →
-      (w ∈ RcCtx.put.go v xs ↔ w = v ∨ (w ∈ xs ∧ w.id ≠ v.id))
-  | [], _ => by simp [RcCtx.put.go]
-  | x :: xs, hnd => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    unfold RcCtx.put.go
-    split
-    · next heq =>
-      have hxid : x.id = v.id := beq_iff_eq.mp heq
-      constructor
-      · intro h
-        rcases List.mem_cons.mp h with rfl | hxs
-        · exact Or.inl rfl
-        · refine Or.inr ⟨List.mem_cons_of_mem _ hxs, fun hid => ?_⟩
-          exact hnd.1 ⟨w, hxs, hid.trans hxid.symm⟩
-      · rintro (rfl | ⟨hm, hne⟩)
-        · exact List.mem_cons_self
-        · rcases List.mem_cons.mp hm with rfl | hxs
-          · exact absurd hxid hne
-          · exact List.mem_cons_of_mem _ hxs
-    · next hne =>
-      have hxne : x.id ≠ v.id := fun h => hne (beq_iff_eq.mpr h)
-      have ih := put_go_mem_iff (v := v) (w := w) hnd.2
-      constructor
-      · intro h
-        rcases List.mem_cons.mp h with rfl | hxs
-        · exact Or.inr ⟨List.mem_cons_self, hxne⟩
-        · rcases ih.mp hxs with rfl | ⟨hm, hwne⟩
-          · exact Or.inl rfl
-          · exact Or.inr ⟨List.mem_cons_of_mem _ hm, hwne⟩
-      · rintro (rfl | ⟨hm, hwne⟩)
-        · exact List.mem_cons_of_mem _ (ih.mpr (Or.inl rfl))
-        · rcases List.mem_cons.mp hm with rfl | hxs
-          · exact List.mem_cons_self
-          · exact List.mem_cons_of_mem _ (ih.mpr (Or.inr ⟨hxs, hwne⟩))
-
-theorem RcCtx.put_mem_iff {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    {v w : RcVar} : w ∈ (ctx.put v).vars ↔ w = v ∨ (w ∈ ctx.vars ∧ w.id ≠ v.id) :=
-  put_go_mem_iff hnd
-
-private theorem find?_id_mem_iff (v : RcVar) :
-    ∀ (vars : List RcVar), (vars.map RcVar.id).Nodup →
-      (List.find? (fun x => x.id == v.id) vars = some v ↔ v ∈ vars)
-  | [], _ => by simp
-  | u :: us, hnd => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    simp only [List.find?_cons]
-    by_cases huv : u.id = v.id
-    · have hbeq : (u.id == v.id) = true := beq_iff_eq.mpr huv
-      rw [hbeq]
-      constructor
-      · intro h; simp only [Option.some.injEq] at h; subst h; exact List.mem_cons_self
-      · intro hm
-        rcases List.mem_cons.mp hm with rfl | hus
-        · rfl
-        · exact absurd huv (fun heq => hnd.1 ⟨v, hus, heq.symm⟩)
-    · have hbeq : (u.id == v.id) = false := by simp [huv]
-      rw [hbeq, find?_id_mem_iff v us hnd.2]
-      constructor
-      · intro hm; exact List.mem_cons_of_mem _ hm
-      · intro hm
-        rcases List.mem_cons.mp hm with rfl | hus
-        · exact absurd rfl huv
-        · exact hus
-
-theorem RcCtx.mem_get?_iff {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup) {v : RcVar} :
-    ctx.get? v.id = some v ↔ v ∈ ctx.vars :=
-  find?_id_mem_iff v ctx.vars hnd
-
-theorem RcCtx.get?_mem {ctx : RcCtx} {x : Nat} {v : RcVar} (h : ctx.get? x = some v) :
-    v ∈ ctx.vars ∧ v.id = x := by
-  unfold RcCtx.get? at h
-  exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.mp (by simpa using List.find?_some h)⟩
-
-theorem RcCtx.put_get? {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (v : RcVar) (x : Nat) :
-    (ctx.put v).get? x = if x == v.id then some v else ctx.get? x := by
-  have hnd' := ctx.put_nodup hnd v
-  split
-  · next heq =>
-    have hid : x = v.id := beq_iff_eq.mp heq
-    subst hid
-    exact (RcCtx.mem_get?_iff hnd').mpr ((ctx.put_mem_iff hnd).mpr (Or.inl rfl))
-  · next hne =>
-    have hxne : x ≠ v.id := fun h => hne (beq_iff_eq.mpr h)
-    cases hcx : ctx.get? x with
-    | none =>
-      cases hpx : (ctx.put v).get? x with
-      | none => rfl
-      | some w =>
-        obtain ⟨hwm, rfl⟩ := RcCtx.get?_mem hpx
-        rcases (ctx.put_mem_iff hnd).mp hwm with rfl | ⟨hwc, _⟩
-        · exact absurd rfl hxne
-        · have := (RcCtx.mem_get?_iff hnd).mpr hwc
-          rw [this] at hcx; cases hcx
-    | some w =>
-      obtain ⟨hwc, rfl⟩ := RcCtx.get?_mem hcx
-      exact (RcCtx.mem_get?_iff hnd').mpr ((ctx.put_mem_iff hnd).mpr (Or.inr ⟨hwc, hxne⟩))
 
 private theorem filter_put_go_eq (v : RcVar) :
     ∀ (vars : List RcVar),

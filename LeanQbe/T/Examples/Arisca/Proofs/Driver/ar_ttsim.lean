@@ -146,8 +146,8 @@ private theorem ttsim_neg_branch_f {v all : BitVec 64} {x : BitVec 32} (hc : x &
 
 private theorem aigLo32_mask (e : BitVec 64) :
     (e &&& 0xFFFFFFFF#64).setWidth 32 = aigLo32 e := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [aigLo32, hi]
+  rw [aigLo32, BitVec.setWidth_and,
+    show (0xFFFFFFFF#64).setWidth 32 = BitVec.allOnes 32 from rfl, BitVec.and_allOnes]
 
 private theorem aigHi32_shr (e : BitVec 64) :
     (e >>> 32).setWidth 32 = aigHi32 e := rfl
@@ -168,7 +168,7 @@ c0_subexpr! ttsimAfterEntry from ar_ttsim_body at
    letSkip 1, loadSkip 1, letSkip 3, loadSkip 1, letSkip 5]
 
 private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
-    {cx : Val i64} {lit nleaf sp nm nexp : Val i32} {all : Val i64} {s : ArCtxState} {g : Aig}
+    {cx : Val i64} {lit nleaf nm : Val i32} {all : Val i64} {s : ArCtxState} {g : Aig}
     {aig : List (BitVec 64)} {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
     {memoV0 memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R : Mem 64 → Prop} {Q : Post [.bool, i64]} {X : XPost} {m : Mem 64}
@@ -180,7 +180,7 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
     (hm : TtsimFullMem cx s aig olit stkN stkP memoN memoV dense gsy gcl gch R m)
     (hQ : TtsimQ cx lit nleaf all s g aig olit
       stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch R Q) :
-    wp Γ Q X (ttsimExit cx lit nleaf all s.memo_n s.memo_v sp nm nexp) m := by
+    wp Γ Q X (ttsimExit cx lit nleaf all s.memo_n s.memo_v nm) m := by
   have hm_a : (arCtxMem cx s ⋆ (aigArraysMem s aig olit ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) m := by
     framecalc using hm
@@ -312,7 +312,7 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
 
 private theorem ar_ttsim_after_entry {Γ : LeanQbe.T.Env}
     {cx : Val i64} {lit nleaf spV nmV nexpV nd _j2 a0 b0 : Val i32}
-    {all entry : Val i64} {_kn2 : Val .bool}
+    {all entry : Val i64}
     {Jw : Cont [i32, i32, i32]}
     {s : ArCtxState} {g : Aig}
     {aig : List (BitVec 64)} {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
@@ -345,8 +345,8 @@ private theorem ar_ttsim_after_entry {Γ : LeanQbe.T.Env}
            TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nm2.toNat memoN2 memoV2 ∧
            TtsimFullMem cx s aig olit stkN2 stkP2 memoN2 memoV2 dense gsy gcl gch R m2) →
       Jw ys m2) :
-    wp Γ Q X (ttsimAfterEntry cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
-      (Jw, ()) spV nmV nexpV nd _kn2 _j2 a0 b0) ms := by
+    wp Γ Q X (ttsimAfterEntry cx nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
+      (Jw, ()) spV nmV nexpV nd _j2 a0 b0) ms := by
   have hspm1 := bv32_sub1_toNat hsp_pos
   have hsp_p : (spV - 1).toNat < stkP.length := by rw [hspm1]; omega
   refine wp_join_group (fun (xs28 : Tup Val [i32, i32, i32, i32]) m2 =>
@@ -692,8 +692,8 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                                     sym => fsteps_nogrp; ftactic =>
                                       let ent := aig[nd.toNat]'hidx_lt
                                       change wp (rs := [.bool, i64]) Γ Q X
-                                        (ttsimAfterEntry cx lit nleaf all s.stk_n s.stk_p
-                                          s.memo_n s.memo_v (Jw, ()) spV nmV nexpV nd known''
+                                        (ttsimAfterEntry cx nleaf all s.stk_n s.stk_p
+                                          s.memo_n s.memo_v (Jw, ()) spV nmV nexpV nd
                                           _j2 ((ent &&& 0xFFFFFFFF#64).setWidth 32)
                                           ((ent >>> 32).setWidth 32)) ms
                                       exact ar_ttsim_after_entry ha hnl
@@ -745,7 +745,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                   exact hJk nleaf.toNat (false, 0#32, ⟨⟩) ms ⟨Nat.zero_le _, rfl, rfl⟩
         · ftactic =>
             have hms := hms_s (); clear hms_s
-            change wp Γ Q X (ttsimExit cx lit nleaf all s.memo_n s.memo_v spV nmV nexpV) ms
+            change wp Γ Q X (ttsimExit cx lit nleaf all s.memo_n s.memo_v nmV) ms
             exact ar_ttsim_exit hnl hmn_len hmv_len hsn hsp hmn hmv hnm_le hmemo hms hQ
     · intro Jw hJw; sym => fsteps; ftactic =>
         refine hJw (3 * 64 + 1) (1#32, 0#32, 0#32, ⟨⟩) _

@@ -92,6 +92,16 @@ bool kissat_enter_dense_mode_opts(FullHdr *h, bool connect_large, bool flush_bin
           k = k + 1u;
         }
         if (sat) {
+          u32 *fl_s = (u32 *)h->flags;
+          u64 cv_s = h->cur_vars;
+          u32 mk = 0u;
+          while (mk < sz) {
+            u32 mv = ar[p + 3ULL + (u64)mk] >> 1;
+            if ((u64)mv < cv_s && vals[(u64)mv << 1] == (i8)0) {
+              fl_s[mv] = fl_s[mv] | FL_ELIM_C;
+            }
+            mk = mk + 1u;
+          }
           ar[p] = hdr | PH_GARB;
           h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
           if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }

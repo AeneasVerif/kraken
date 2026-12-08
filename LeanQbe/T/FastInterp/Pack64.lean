@@ -10,6 +10,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.LimbKernel
 public import LeanQbe.T.FastInterp.Pack64NatDiv
+public import LeanQbe.T.FastInterp.Pack64StdKernel
 import Std.Data.HashMap
 
 /-!
@@ -37,12 +38,13 @@ public abbrev limbOpcode : UInt8 := 128
 /-- Reserved opcode for `NatDivKernel` (`bn_divmod`) macro-op dispatch (`129`). -/
 public abbrev natDivOpcode : UInt8 := 129
 
-/-- Reserved opcode hook for `FI-3` `MemKernel` (`memzero`/`memcpy`) macro-op dispatch (`130`). -/
-public abbrev memKernelOpcode : UInt8 := 130
+/-- Reserved opcode for unified stdlib kernel macro-op dispatch (`130`, alias of
+`stdKernelOpcode`). -/
+public abbrev memKernelOpcode : UInt8 := stdKernelOpcode
 
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
-cold `Instr` fallback table, validated `LimbKernelDesc` side-table, and uninit-entry dirty-frame
-eligibility flag (`0` proof dependencies, `M1`-clean). -/
+cold `Instr` fallback table, validated `LimbKernelDesc` & `StdKernelEntry` side-tables, and
+uninit-entry dirty-frame eligibility flag (`0` proof dependencies, `M1`-clean). -/
 public structure PackedProg where
   words : ByteArray
   consts : ByteArray
@@ -50,6 +52,7 @@ public structure PackedProg where
   fns : Array FnInfo
   fnNames : Array String
   limbs : Array LimbKernelDesc := #[]
+  stdKernels : Array StdKernelEntry := #[]
   dirtyOk : Bool := false
   deriving Inhabited
 
@@ -343,6 +346,11 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `128` = `LimbKe
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
     else
       none
+  | 130 =>
+    if h : imm32.toNat < cold.size then
+      some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
+    else
+      none
   | 255 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
@@ -426,7 +434,8 @@ and the `dirtyOk` uninit-entry liveness gate (`P.wf && progClosed P && checkProg
   (pp.fns == P.fns) &&
   (pp.fnNames == P.fnNames) &&
   checkLimbSideTable P pp.limbs &&
-  (!pp.dirtyOk || (P.wf && progClosed P && checkProgLiveEntry P))
+  (!pp.dirtyOk || (P.wf && progClosed P && checkProgLiveEntry P)) &&
+  decide (pp.stdKernels.size < 65536)
 
 /-- Validate every `limbOpcode` (`128`) and `natDivOpcode` (`129`) word at `pc ∈ [i .. code.size)`
 in `pp.words`, ensuring side-table indices, function ownership, liveness, and canonical bytecode
@@ -463,6 +472,16 @@ slices all hold. -/
         | some fn =>
           decide (i = fn.entry.toNat) &&
           checkBnDivModCanon P fnIdx
+        | none => false
+      else if op == stdKernelOpcode then
+        let subop := pb1 pp.words off hoff hlt
+        let kIdx := (pfn23 pp.words off hoff hlt).toNat
+        match pp.stdKernels[kIdx]? with
+        | some ent =>
+          (subop == ent.desc.subop) &&
+          match P.fns[ent.fnIdx.toNat]? with
+          | some fn => checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat fn i ent.desc
+          | none => false
         | none => false
       else
         true
@@ -553,13 +572,13 @@ public theorem checkMeta_code_lt {P : Prog} {pp : PackedProg} (h : checkMeta P p
     P.code.size < packCodeLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1.1.1
 
 public theorem checkMeta_words_size {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size = P.code.size * 8 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_words_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size < packWordsLimit := by
@@ -573,52 +592,58 @@ public theorem checkMeta_consts_mod {P : Prog} {pp : PackedProg} (h : checkMeta 
     pp.consts.size % 8 = 0 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_consts_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.consts.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_cold_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.cold.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.2
 
 public theorem checkMeta_limbs_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.limbs.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.2
+  exact h.1.1.1.1.1.2
 
 public theorem checkMeta_fns_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fns = P.fns := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1.2
+  exact h.1.1.1.1.2
 
 public theorem checkMeta_fnNames_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fnNames = P.fnNames := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.2
+  exact h.1.1.1.2
 
 public theorem checkMeta_limbs_valid {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     checkLimbSideTable P pp.limbs = true := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.1.2
 
 public theorem checkMeta_dirtyOk_sound {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true)
     (hdir : pp.dirtyOk = true) :
     P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, Bool.or_eq_true, hdir, Bool.not_true] at h
-  rcases h.2 with hf | hok
+  rcases h.1.2 with hf | hok
   · cases hf
   · exact ⟨hok.1.1, hok.1.2, hok.2⟩
+
+public theorem checkMeta_stdKernels_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
+    pp.stdKernels.size < 65536 := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.2
 
 private theorem checkLoop_sound (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true) :
     ∀ i : Nat, checkLoop P pp hm i = true →
@@ -839,12 +864,29 @@ public theorem decodeWord_natDiv_eq {words consts : ByteArray} {cold : Array Ins
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, or `255`. -/
+/-- Projection helper for `stdKernelOpcode` (`130`) in `decodeWord`. -/
+public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr}
+    (hop : pb0 words hoff = 130)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ∃ (hc : (words.ugetUInt32LE (off + 4) (pack_usize_add4_le hoff hsz)).toNat < cold.size),
+      cold[(words.ugetUInt32LE (off + 4) (pack_usize_add4_le hoff hsz)).toNat]'hc = ins := by
+  unfold decodeWord at hdec
+  rw [hop] at hdec
+  change (if h : (pimm words off hoff hsz).toNat < cold.size then
+    some (cold.uget (pimm words off hoff hsz).toUSize
+      (pack_u32_toUSize_lt h)) else none) = some ins at hdec
+  split at hdec
+  · next hc => cases hdec; exact ⟨hc, rfl⟩
+  · cases hdec
+
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, `130`, or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
     ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
-    pb0 words hoff = 128 ∨ pb0 words hoff = 129 ∨ pb0 words hoff = 255 := by
+    pb0 words hoff = 128 ∨ pb0 words hoff = 129 ∨ pb0 words hoff = 130 ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
   split at hdec <;>
@@ -1004,7 +1046,16 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
           P.wf = true ∧ progClosed P = true ∧
           ∃ (hfn : fnIdx < P.fns.size),
             pc = (P.fns[fnIdx]'hfn).entry.toNat ∧
-            checkBnDivModCanon P fnIdx = true)
+            checkBnDivModCanon P fnIdx = true) ∧
+        (op = stdKernelOpcode →
+          let subop := pb1 pp.words off hoff hlt
+          let kIdx := (pfn23 pp.words off hoff hlt).toNat
+          ∃ (hk : kIdx < pp.stdKernels.size),
+            let ent := pp.stdKernels[kIdx]'hk
+            subop = ent.desc.subop ∧
+            ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
+              checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc
+                ent.desc = true)
   | i, hloop, pc, hipc, hpc => by
     unfold verifyMacroWordsLoop at hloop
     have hi : i < P.code.size := Nat.lt_of_le_of_lt hipc hpc
@@ -1012,7 +1063,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
     by_cases heq : pc = i
     · subst heq
       have hok := hloop.1
-      constructor
+      refine ⟨?_, ?_, ?_⟩
       · intro h128
         simp only [h128, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true] at hok
         rcases hok with ⟨⟨⟨hdir, hwf⟩, hcl⟩, hmatch⟩
@@ -1047,6 +1098,28 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
           have hfEq := (Array.getElem?_eq_some_iff.mp hfn).2
           refine ⟨hwf, hcl, hfLt, ?_⟩
           rw [hfEq]; exact hmatch
+      · intro h130
+        have hne1 : (stdKernelOpcode == limbOpcode) = false := by decide
+        have hne2 : (stdKernelOpcode == natDivOpcode) = false := by decide
+        simp only [h130, hne1, hne2, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte] at hok
+        cases hk : pp.stdKernels[(pfn23 pp.words (USize.ofNat (pc * 8)) _ hlt).toNat]? with
+        | none => rw [hk] at hok; cases hok
+        | some ent =>
+          rw [hk] at hok
+          simp only [Bool.and_eq_true, beq_iff_eq] at hok
+          obtain ⟨hsub, hfnM⟩ := hok
+          cases hfn : P.fns[ent.fnIdx.toNat]? with
+          | none => rw [hfn] at hfnM; cases hfnM
+          | some fn =>
+            rw [hfn] at hfnM
+            have hkLt := (Array.getElem?_eq_some_iff.mp hk).1
+            have hkEq := (Array.getElem?_eq_some_iff.mp hk).2
+            have hfLt := (Array.getElem?_eq_some_iff.mp hfn).1
+            have hfEq := (Array.getElem?_eq_some_iff.mp hfn).2
+            refine ⟨hkLt, ?_⟩
+            dsimp only
+            rw [hkEq]
+            exact ⟨hsub, hfLt, hfEq.symm ▸ hfnM⟩
     · exact verifyMacroWordsLoop_spec P pp hw hlt (i + 1) hloop.2 pc (by omega) hpc
 termination_by i => P.code.size - i
 
@@ -1131,12 +1204,40 @@ public theorem checkPacked_natDiv_sound {P : Prog} {pp : PackedProg}
   have hvm := checkPacked_verifyMacroWords hchk
   unfold verifyMacroWords at hvm
   rw [dite_eq_left hw, dite_eq_left hlt] at hvm
-  have hspec := (verifyMacroWordsLoop_spec P pp hw hlt 0 hvm pc.toNat (Nat.zero_le _) hpc).2
+  have hspec := (verifyMacroWordsLoop_spec P pp hw hlt 0 hvm pc.toNat (Nat.zero_le _) hpc).2.1
   have hof := ofNat_mul8_eq_pc_mul8 hm hpc
   have hop' : @pb0 pp.words (USize.ofNat (pc.toNat * 8)) (pack_ofNat_mul8_le (by omega) hlt) =
       natDivOpcode := (pb0_congr_off hof _ hf).trans hop
   have hres := hspec hop'
   rw [pfn12_congr_off hof _ hf hlt] at hres
+  exact hres
+
+/-- Soundness of `verifyMacroWords` at a `stdKernelOpcode` (`130`) PC. -/
+public theorem checkPacked_stdKernel_sound {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
+    {hf : (pc * 8).toNat + 8 ≤ pp.words.size}
+    (hop : @pb0 pp.words (pc * 8) hf = stdKernelOpcode) :
+    let hlt := checkMeta_words_lt (checkPacked_sound hchk).1
+    let subop := pb1 pp.words (pc * 8) hf hlt
+    let kIdx := (pfn23 pp.words (pc * 8) hf hlt).toNat
+    ∃ (hk : kIdx < pp.stdKernels.size),
+      let ent := pp.stdKernels[kIdx]'hk
+      subop = ent.desc.subop ∧
+      ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
+        checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc.toNat
+          ent.desc = true := by
+  have hm := (checkPacked_sound hchk).1
+  have hw := checkMeta_words_size hm
+  have hlt := checkMeta_words_lt hm
+  have hvm := checkPacked_verifyMacroWords hchk
+  unfold verifyMacroWords at hvm
+  rw [dite_eq_left hw, dite_eq_left hlt] at hvm
+  have hspec := (verifyMacroWordsLoop_spec P pp hw hlt 0 hvm pc.toNat (Nat.zero_le _) hpc).2.2
+  have hof := ofNat_mul8_eq_pc_mul8 hm hpc
+  have hop' : @pb0 pp.words (USize.ofNat (pc.toNat * 8)) (pack_ofNat_mul8_le (by omega) hlt) =
+      stdKernelOpcode := (pb0_congr_off hof _ hf).trans hop
+  have hres := hspec hop'
+  rw [pb1_congr_off hof _ hf hlt, pfn23_congr_off hof _ hf hlt] at hres
   exact hres
 
 /-! ## Untrusted Packed Bytecode Encoder (`packProg`) -/
@@ -1507,10 +1608,15 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     |>.set! (off + 6) (imm32 >>> 16).toUInt8
     |>.set! (off + 7) (imm32 >>> 24).toUInt8
 
+@[inline] private def clearPlanAround (plan : Array UInt8) (pc : Nat) : Array UInt8 :=
+  let p1 := if pc < plan.size then plan.set! pc 0 else plan
+  let p2 := if pc ≥ 1 && pc - 1 < p1.size then p1.set! (pc - 1) 0 else p1
+  if pc ≥ 2 && pc - 2 < p2.size then p2.set! (pc - 2) 0 else p2
+
 /-- Untrusted bytecode packer encoding `P : Prog` into 8-byte little-endian `PackedProg`,
-fusing CFG-safe superops and automatically attaching `LimbKernel` (`128`) and `NatDivKernel`
-(`129`) macro-op dispatches whenever validated. Soundness is established purely at runtime
-by `checkPacked P pp = true`. -/
+fusing CFG-safe superops and automatically attaching `LimbKernel` (`128`), `NatDivKernel` (`129`),
+and unified `StdKernel` (`130`) macro-op dispatches whenever validated. Soundness is established
+purely at runtime by `checkPacked P pp = true`. -/
 public def packProg (P : Prog) : PackedProg := Id.run do
   let mut st : PackSt :=
     { words := ByteArray.emptyWithCapacity (P.code.size * 8)
@@ -1528,7 +1634,8 @@ public def packProg (P : Prog) : PackedProg := Id.run do
   let mut plan := scanSuperOps P
   let mut w := st.words
   let mut cold := st.cold
-  -- Clear `plan[pc]` at every macro-op PC so no superop starts on a macro PC.
+  let mut skipPcs := Array.replicate P.code.size false
+  -- Clear `plan[pc-2..pc]` and record `skipPcs` for `LimbKernel` (`128`) and `NatDiv` (`129`).
   if dirtyOk && !limbsOk.isEmpty && limbsOk.size < 256 && w.size == P.code.size * 8 then
     for k in [:limbPairs.size] do
       let (fnIdx, desc) := limbPairs[k]!
@@ -1544,15 +1651,21 @@ public def packProg (P : Prog) : PackedProg := Id.run do
             limbExitLiveSubHdr fn.numSlots.toNat (liveIn.getD desc.headerOff #[])
               (liveIn.getD desc.exitOff #[]) desc &&
             checkLimbDescInFn P fn desc then
-          if pc < plan.size then plan := plan.set! pc 0
+          plan := clearPlanAround plan pc
+          skipPcs := skipPcs.set! pc true
   if wfClosed && !natDivFns.isEmpty && w.size == P.code.size * 8 then
     for fnIdx in natDivFns do
       if fnIdx < P.fns.size && fnIdx < 65536 then
         let fn := P.fns[fnIdx]!
         let pc := fn.entry.toNat
         if pc < P.code.size then
-          if pc < plan.size then plan := plan.set! pc 0
-  -- Patch superops (skipping any macro-op PCs).
+          plan := clearPlanAround plan pc
+          skipPcs := skipPcs.set! pc true
+  let stdPairs :=
+    if wfClosed && w.size == P.code.size * 8 then recognizeProgStdKernels P dirtyOk skipPcs else #[]
+  for (pc, _) in stdPairs do
+    plan := clearPlanAround plan pc
+  -- Patch superops (skipping any macro-op PCs and any superops overlapping them).
   if verifySuperScan P plan && decide (w.size = P.code.size * 8) then
     for pc in [:P.code.size] do
       let tag := plan[pc]!.toNat
@@ -1591,6 +1704,27 @@ public def packProg (P : Prog) : PackedProg := Id.run do
           cold := cold.push P.code[pc]!
           let fn16 := UInt16.ofNat fnIdx
           w := writeWordAt w pc natDivOpcode fn16.toUInt8 (fn16 >>> 8).toUInt8 0 coldIdx
-  return ⟨w, st.consts, cold, P.fns, P.fnNames, limbsOk, dirtyOk⟩
+  -- Patch unified `StdKernel` (`130`) macro-op words (preserving original instruction in `cold`).
+  let mut stdKernels : Array StdKernelEntry := #[]
+  if !stdPairs.isEmpty && stdPairs.size < 65536 && w.size == P.code.size * 8 then
+    for k in [:stdPairs.size] do
+      let (pc, ent) := stdPairs[k]!
+      if pc < P.code.size then
+        let k16 := UInt16.ofNat stdKernels.size
+        stdKernels := stdKernels.push ent
+        let coldIdx := UInt32.ofNat cold.size
+        cold := cold.push P.code[pc]!
+        w := writeWordAt w pc stdKernelOpcode ent.desc.subop k16.toUInt8 (k16 >>> 8).toUInt8
+          coldIdx
+  return {
+    words := w
+    consts := st.consts
+    cold := cold
+    fns := P.fns
+    fnNames := P.fnNames
+    limbs := limbsOk
+    stdKernels := stdKernels
+    dirtyOk := dirtyOk
+  }
 
 end LeanQbe.T.FastInterp

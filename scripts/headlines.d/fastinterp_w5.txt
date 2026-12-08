@@ -1,0 +1,7 @@
+# One per line: <module to import> <fully qualified constant>.
+# FastInterp Wave-5 Float64 & ScanKernel AVM-level soundness (0 @[extern], <= std3).
+# ByteArrayLE.lean (@[extern c inline] polyfill) theorems are guarded in FastInterpWave5KernelsTest.
+LeanQbe.T.FastInterp.Pack64Float64Lemmas LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact
+LeanQbe.T.FastInterp.ScanKernelRefLemmas LeanQbe.T.FastInterp.checkScanU64AndNzAt_sound
+LeanQbe.T.FastInterp.ScanKernelLemmas LeanQbe.T.FastInterp.checkScanU8WsAt_sound
+LeanQbe.T.FastInterp.ScanKernelDecLemmas LeanQbe.T.FastInterp.checkScanU8DecAt_sound

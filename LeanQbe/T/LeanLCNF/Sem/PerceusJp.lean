@@ -17,12 +17,6 @@ open LeanQbe.T
 
 section JpSteps
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = Except.ok b) : ∃ a, x = Except.ok a ∧ f a = Except.ok b := by
-  cases x with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, h⟩
-
 private theorem noMut_of_jpLiveNoMut_jmp {e : JpEntry} {j : Nat} {as : List LcArg}
     (hjlnm : jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars (LcCode.jmp j as) = true)
     (heid : e.info.id = j) :

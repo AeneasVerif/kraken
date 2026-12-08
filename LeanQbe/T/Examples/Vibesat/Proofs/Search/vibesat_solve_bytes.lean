@@ -36,7 +36,7 @@ open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -97,12 +97,12 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
   refine ⟨fun hc => ?_, fun _ => ?_⟩
   · exfalso
     change ((~~~0#64 - cnf_ptr).ult (BitVec.ofNat 64 cnfBytes.length)) = true at hc
-    rw [BitVec.ult_iff_lt] at hc; revert hc; bv_omega
+    rw [BitVec.ult_iff_lt] at hc; wnf_omega
   rw [wp_let_not_eq, wp_let_sub_eq, wp_let_cmp_eq, wp_jnz]
   refine ⟨fun hc => ?_, fun _ => ?_⟩
   · exfalso
     change ((~~~0#64 - work_ptr).ult (BitVec.ofNat 64 wlen)) = true at hc
-    rw [BitVec.ult_iff_lt] at hc; revert hc; bv_omega
+    rw [BitVec.ult_iff_lt] at hc; wnf_omega
   rw [wp_let_and_eq, wp_let_sub_eq, wp_let_and_eq, wp_let_add_eq, wp_let_cmp_eq, wp_jnz]
   dsimp only [vals, Arg.val, lift2, liftCmp, OpCode.ult, evalBits_ult_eq, Ty.hasFloat, ite_false]
   rw [align_pad_bv_eq work_ptr]
@@ -111,7 +111,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
     change ((BitVec.ofNat 64 wlen).ult
       (BitVec.ofNat 64 (alignPad work_ptr) + 3456#64)) = true at hc
     rw [BitVec.ult_iff_lt] at hc
-    have hlt : wlen < alignPad work_ptr + 3456 := by bv_omega
+    have hlt : wlen < alignPad work_ptr + 3456 := by wnf_omega
     exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv
       have hext : fullM6ExtBytes = 2304 := rfl
@@ -119,12 +119,9 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
   change ((BitVec.ofNat 64 wlen).ult
     (BitVec.ofNat 64 (alignPad work_ptr) + 3456#64)) = false at hc
   rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_lt] at hc
-  have hge : alignPad work_ptr + 3456 ≤ wlen := by bv_omega
+  have hge : alignPad work_ptr + 3456 ≤ wlen := by wnf_omega
   have hsub_eq : BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr) =
-      BitVec.ofNat 64 (wlen - alignPad work_ptr) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    omega
+      BitVec.ofNat 64 (wlen - alignPad work_ptr) := by wnf_omega
   have hm6 : m6HdrTotalBytes = 3456 := rfl
   have hfit_hdr : alignPad work_ptr + m6HdrTotalBytes ≤ wlen := by omega
   have hm_split : (bytes cnf_ptr cnfBytes ⋆

@@ -6,6 +6,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FoldLemmas
+import LeanQbe.T.OptFlatBranchShortcircuitLemmas
 
 /-!
 # Soundness Proofs for `CondThreadOpt` — Part 2 (`condThreadPass` WP, `callsOk`, & Entrypoints)
@@ -1711,8 +1712,8 @@ theorem Func.condThreadPassOnce_wf {as rs : List Ty} (splitOnly : Bool) {f : Fun
     (_hf : f.Wf) : (Func.condThreadPassOnce splitOnly f).1.Wf := by
   dsimp only [Func.condThreadPassOnce]
   split
-  · exact Func.condThreadWithPlan_wf _ (Func.wf_of_denote (reifyFunc f) rfl)
-  · exact Func.wf_of_denote (reifyFunc f) rfl
+  · exact Func.boolShortcircuit_wf _
+  · exact Func.wf_of_denote _ rfl
 
 /-- `Func.condThreadPassOnce` refines `Func.wp` / `Func.spec` for any well-formed `f`. -/
 theorem Func.condThreadPassOnce_spec {as rs : List Ty} (splitOnly : Bool) {f : Func as rs}
@@ -1721,9 +1722,11 @@ theorem Func.condThreadPassOnce_spec {as rs : List Ty} (splitOnly : Bool) {f : F
     Func.spec Γ (Func.condThreadPassOnce splitOnly f).1 xs m Q X := by
   dsimp only [Func.condThreadPassOnce]
   split
-  · exact Func.condThreadWithPlan_spec _ (Func.wf_of_denote (reifyFunc f) rfl)
-      (Func.renorm_spec hf h)
-  · exact Func.renorm_spec hf h
+  · exact Func.boolShortcircuit_spec
+      (Func.condThreadWithPlan_wf _ (Func.wf_of_denote (reifyFunc f) rfl))
+      (Func.condThreadWithPlan_spec _ (Func.wf_of_denote (reifyFunc f) rfl)
+        (Func.renorm_spec hf h))
+  · exact OptFlatBranch.boolShortcircuitFlat_spec (reifyFunc f) xs m Q X (Func.renorm_spec hf h)
 
 /-- `Func.condThreadPassOnce` preserves `Expr.callsOk` for any well-formed `f`. -/
 theorem Func.condThreadPassOnce_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -1739,8 +1742,10 @@ theorem Func.condThreadPassOnce_callsOk {allowed : List SigEntry} {exits : List 
         (hf K UnitV KL (fun _ => Unit) (Tup.levels as 0) (Tup.units as))
         as.length 0 (pushTup (Tup.units as) []) [] hc
   split
-  · exact Func.condThreadWithPlan_callsOk _ (Func.wf_of_denote (reifyFunc f) rfl) hc'
-  · exact hc'
+  · exact Func.boolShortcircuit_callsOk
+      (Func.condThreadWithPlan_wf _ (Func.wf_of_denote (reifyFunc f) rfl))
+      (Func.condThreadWithPlan_callsOk _ (Func.wf_of_denote (reifyFunc f) rfl) hc')
+  · exact Func.boolShortcircuit_callsOk hf hc
 
 /-- `Func.condThreadPass` preserves relational well-formedness `Func.Wf`. -/
 theorem Func.condThreadPass_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :

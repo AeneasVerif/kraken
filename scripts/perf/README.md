@@ -66,13 +66,14 @@ PATH="$SCRATCH/bin:$PATH" python3 -B scripts/perf/c0_8suite_profile.py \
   --out-json /tmp/8suite_census.json --out-md /tmp/8suite_census.md
 ```
 
-### 4. `devrez_ab_gate.py`
+### 4. `devrez_ab_gate.py` & `bench_util.{py,sh}`
 Automated dual-arch bare-metal DevRez A/B regression gate (`BLD-3`). Wraps
-`bench/emit_c0_ratios_static.sh` and `bench/run_c0_ratios_remote.py` with a
-4-layer zero-leak DevRez lease guard and SmartNIC (`DIORITE_ACC` / `0xd0c`) guard,
-runs paired interleaved `base` vs `cand` trials, and emits `KEEP` / `DROP` /
-`INCONCLUSIVE` verdicts from bootstrap 95% CIs, paired Wilcoxon signed-rank,
-and binomial sign tests.
+`scripts/perf/stage_c0_8suite_static.py` and `fi_suite_runner --lanes clang,leanqbe`
+with the shared `bench_util.{py,sh}` 4-layer zero-leak DevRez lease & SmartNIC
+(`DIORITE_ACC` / `0xd0c`) guard, runs paired interleaved `base` vs `cand` trials,
+and emits `KEEP` / `DROP` / `INCONCLUSIVE` verdicts from bootstrap 95% CIs,
+paired Wilcoxon signed-rank, and binomial sign tests. One-off R&D sweep/mining
+scripts live under `scripts/perf/archive/`.
 
 **Example (dry-run or offline stats):**
 ```bash
@@ -81,23 +82,23 @@ python3 -B scripts/perf/devrez_ab_gate.py --arch x86_64 --base-json base.json --
 ```
 
 ### 5. Dual-Arch Zero-Dependency 8-Suite Runner Kit (`W2-DEVREZ-8SUITE`)
-- `stage_c0_8suite_static.py`: Emits, links, and verifies standalone static ELF binaries (`clang -O3 -static` vs `LeanQbe`) across all 8 C0 suites (`Collatz`, `LRAT`, `UnionFind`, `BigNum`, `Arisca`, `Bitblast`, `Cec`, `Kissat`) for `x86_64` and `aarch64`, builds the static `c0_suite_runner`, stages fixtures, and writes `workloads.tsv` + `manifest.json`.
-- `c0_suite_runner.c`: Zero-dependency static C runner (runs inside minimal prod `gcontain` containers with no Python) that executes all staged `(suite, workload, clang_bin, leanqbe_bin)` pairs on a pinned Socket-0 physical core in interleaved ABBA order (`clang -> leanqbe -> leanqbe -> clang`), checks 100% exit-code & checksum/verdict parity, and emits JSONL rows.
-- `analyze_c0_8suite.py`: Summarizes `c0_suite_runner` JSONL rows (x86_64 and/or aarch64) into Markdown + JSON tables (median, min, trimmed mean, LeanQbe/clang ratio, 8-suite geomean, parity counts).
+- `stage_c0_8suite_static.py`: Emits, links, and verifies standalone static ELF binaries (`clang -O3 -static` vs `LeanQbe`) across all 8 C0 suites (`Collatz`, `LRAT`, `UnionFind`, `BigNum`, `Arisca`, `Bitblast`, `Cec`, `Kissat`) for `x86_64` and `aarch64`, builds the static `fi_suite_runner`, stages fixtures, and writes `workloads.tsv` + `manifest.json`.
+- `fi_suite_runner.c`: Unified zero-dependency static C99 2-lane/3-lane runner (runs inside minimal prod `gcontain` containers with no Python) that executes staged 6-column (`--lanes clang,leanqbe` / auto-detected ABBA) or 7-column (`clang`, `leanqbe`, `fastinterp` ABCCBA) manifests on a pinned Socket-0 physical core, checks 100% exit-code & checksum/verdict parity, and emits JSONL rows.
+- `analyze_c0_8suite.py`: Summarizes 2-lane `fi_suite_runner` JSONL rows (x86_64 and/or aarch64) into Markdown + JSON tables (median, min, trimmed mean, LeanQbe/clang ratio, 8-suite geomean, parity counts).
 
 **Example:**
 ```bash
 PATH="$SCRATCH/bin:$PATH" python3 -B scripts/perf/stage_c0_8suite_static.py \
   --arch x86_64 --out-dir /tmp/w2_8suite_x64 -j 16
-/tmp/w2_8suite_x64/bin/c0_suite_runner \
+/tmp/w2_8suite_x64/bin/fi_suite_runner --lanes clang,leanqbe \
   --manifest /tmp/w2_8suite_x64/workloads.tsv --out /tmp/w2_8suite_x64/results.jsonl --rounds 5
 python3 -B scripts/perf/analyze_c0_8suite.py /tmp/w2_8suite_x64/results.jsonl --format both
 ```
 
 ### 6. Unit Tests
 - `test_asm_census.py`: unit tests for `asm_census.py`, `dup_edge_blocks.py`, and `c0_8suite_profile.py` helpers.
-- `test_devrez_ab_gate.py`: unit tests for `devrez_ab_gate.py` and `bench/kissat/check_lockstep_table.py` (with mocked DevRez/SSH).
-- `test_c0_8suite_kit.py`: unit and integration tests for `stage_c0_8suite_static.py`, `c0_suite_runner.c`, and `analyze_c0_8suite.py`.
+- `test_devrez_ab_gate.py`: unit tests for `devrez_ab_gate.py`, `bench_util.py`, and `bench/kissat/check_lockstep_table.py` (with mocked DevRez/SSH).
+- `test_c0_8suite_kit.py`: unit and integration tests for `stage_c0_8suite_static.py`, `fi_suite_runner.c` (2-lane mode), `bench_util.py`, and `analyze_c0_8suite.py`.
 
 ```bash
 python3 -m unittest scripts/perf/test_asm_census.py scripts/perf/test_devrez_ab_gate.py scripts/perf/test_c0_8suite_kit.py

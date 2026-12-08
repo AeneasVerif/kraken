@@ -80,8 +80,8 @@ public theorem Host.eventually_b {i k : Nat} {L : Label} {post : @Post MachineSt
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   exact h
 
 /--
@@ -98,8 +98,8 @@ public theorem Host.eventually_bCond {i k : Nat} {cc : CondCode} {L : Label}
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 /-- `b.cc L`, taken. -/
@@ -138,8 +138,8 @@ public theorem Host.eventually_bl {i k : Nat} {L : Label} {post : @Post MachineS
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   have hra : BitVec.ofInt 64 (Host.addrOf (i + 1)).toInt = (Host.addrOf (i + 1)).toBitVec := by
     rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
   rw [hra]
@@ -208,8 +208,8 @@ public theorem Host.eventually_cbz {i k : Nat} {w : RegWidth} {r : XRegOrXzr} {L
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 /--
@@ -226,8 +226,8 @@ public theorem Host.eventually_cbnz {i k : Nat} {w : RegWidth} {r : XRegOrXzr} {
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 /-- `tbz r, #bit, L` at index `i`, where `L` is first defined at index `k`. -/
@@ -242,8 +242,8 @@ public theorem Host.eventually_tbz {i k : Nat} {w : RegWidth} {r : XRegOrXzr} {b
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 /-- `tbnz r, #bit, L` at index `i`, where `L` is first defined at index `k`. -/
@@ -258,8 +258,8 @@ public theorem Host.eventually_tbnz {i k : Nat} {w : RegWidth} {r : XRegOrXzr} {
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp, Effects.All]
-  rw [Host.label_eq_addrOf hk hfirst]
+    ConstExpr.interp!, Effects.All]
+  rw [Host.label!_eq_addrOf hk hfirst]
   split <;> simp_all [Effects.All]
 
 omit [Host] in
@@ -305,7 +305,7 @@ public theorem Host.eventually_adrp {i : Nat} {d : XReg} {L : Label}
         Host.addrOf (i + 1)⟩) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
-  simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp,
+  simp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
     MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
   rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
   exact h
@@ -322,7 +322,7 @@ public theorem Host.eventually_addLo12 {i : Nat} {d sr : XReg} {L : Label}
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ := by
   refine Host.eventually_of_interp_cps hi ?_
   simp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
-    ConstExpr.interp, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+    ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
     Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take,
     BitVec.extractLsb'_eq_self, Effects.All]
   have hval : BitVec.ofInt 64 (Int64.toInt (Labels.label L)) = (Labels.label L).toBitVec := by

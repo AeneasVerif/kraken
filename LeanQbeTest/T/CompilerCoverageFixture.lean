@@ -8,7 +8,6 @@ meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.OptFlatMem
 meta import LeanQbe.T.OptFlatValue
-meta import LeanQbe.T.OptFlatAddrRange
 meta import LeanQbe.T.OptFlatPathCond
 meta import LeanQbe.T.CondThreadOpt
 meta import LeanQbe.T.Licm

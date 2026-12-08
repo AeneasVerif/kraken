@@ -50,12 +50,26 @@ inductive OverloadOp : Type
   | add | sub | mul | div | mod
   | bitand | bitor | bitxor | shl | shr
   | index
+  | call
   | unaryNeg | unaryBitnot | unaryLognot | unaryDeref
   | convBool
   deriving BEq, Inhabited, Repr
 
+/-- C++17 fold expression binary operator (binary `C0.BinOp` or comma `,`). -/
+inductive FoldOp : Type
+  | bin (op : BinOp)
+  | comma
+  deriving BEq, Inhabited, Repr
+
+/-- C++17 fold expression shape (binary left vs right determined by which side holds the pack). -/
+inductive FoldKind : Type
+  | unaryLeft
+  | unaryRight
+  | binary
+  deriving BEq, Inhabited, Repr
+
 mutual
-  /-- Surface C++0 types covering all Tier 1 constructs. -/
+  /-- Surface C++0 types covering all Tier 1 constructs and pre-Pass-0.6 templates. -/
   inductive CppType : Type
     | void
     | bool
@@ -63,16 +77,24 @@ mutual
     | f64
     | ptr (elem : QualType)
     | ref (elem : QualType)
+    | rvalRef (elem : QualType)
     | array (elem : QualType) (len : Option Nat)
+    | arrayExpr (elem : QualType) (lenExpr : CppExpr)
     | named (path : List String) (isGlobal : Bool := false)
     | structTag (path : List String) (isGlobal : Bool := false)
     | unionTag (path : List String) (isGlobal : Bool := false)
     | enumTag (path : List String) (isGlobal : Bool := false)
+    | templateApp (path : List String) (isGlobal : Bool := false)
+        (args : List TemplateArg) (tail : List String := [])
     | anonAggregate (isUnion : Bool) (fields : List CppFieldDecl)
     | tuple (elems : List QualType)
     | optional (elem : QualType)
     | expected (ok : QualType) (err : QualType)
     | span (elem : QualType)
+    | uniquePtr (elem : QualType)
+    | boringArray (elem : QualType)
+    | inplaceVector (elem : QualType) (cap : Nat)
+    | inplaceVectorExpr (elem : QualType) (capExpr : CppExpr)
     | auto
     | nullptrTy
     deriving BEq, Inhabited
@@ -88,9 +110,72 @@ mutual
     name : Option String
     ty : QualType
     bitWidth : Option Nat := none
+    bitWidthExpr : Option CppExpr := none
     access : Access := .public_
     deriving BEq, Inhabited
+
+  /-- Pre-Pass-0.6 template argument (`T`, `N + 1`, `Ts...`, or `Ns...`). -/
+  inductive TemplateArg : Type
+    | typeArg (ty : QualType)
+    | exprArg (e : CppExpr)
+    | packExpandType (ty : QualType)
+    | packExpandExpr (e : CppExpr)
+    deriving BEq, Inhabited
+
+  /-- Surface C++0 expressions covering all Tier 1 features and pre-Pass-0.6 templates. -/
+  inductive CppExpr : Type
+    | intLit (val : Int) (suffix : IntSuffix := .none) (isDecimal : Bool := true)
+    | floatLit (bits : UInt64)
+    | boolLit (b : Bool)
+    | nullptr
+    | var (name : String)
+    | qualVar (path : List String) (isGlobal : Bool := false)
+    | thisExpr
+    | cast (ty : QualType) (e : CppExpr)
+    | staticCast (ty : QualType) (e : CppExpr)
+    | reinterpretCast (ty : QualType) (e : CppExpr)
+    | sizeofTy (ty : QualType)
+    | sizeofExpr (e : CppExpr)
+    | alignofTy (ty : QualType)
+    | offsetof (ty : QualType) (fld : String)
+    | unary (op : UnaryOp) (e : CppExpr)
+    | binary (op : BinOp) (lhs rhs : CppExpr)
+    | ternary (cond thn els : CppExpr)
+    | field (e : CppExpr) (fld : String)
+    | arrow (e : CppExpr) (fld : String)
+    | index (arr idx : CppExpr)
+    | call (fn : List String) (isGlobal : Bool := false) (args : List CppExpr)
+    | callExpr (callee : CppExpr) (args : List CppExpr)
+    | methodCall (obj : CppExpr) (method : String) (args : List CppExpr)
+    | arrowMethodCall (ptr : CppExpr) (method : String) (args : List CppExpr)
+    | ctorCall (ty : QualType) (args : List CppExpr)
+    | stdMove (e : CppExpr)
+    | stdCall (fn : String) (tyArgs : List QualType) (args : List CppExpr)
+    | optSome (elemTy? : Option QualType) (val : CppExpr)
+    | optNone (elemTy? : Option QualType)
+    | expOk (okTy? : Option QualType) (errTy? : Option QualType) (val? : Option CppExpr)
+    | expErr (okTy? : Option QualType) (errTy? : Option QualType) (err : CppExpr)
+    | spanMake (elemTy? : Option QualType) (ptr : CppExpr) (len : CppExpr)
+    | tupleLit (elems : List CppExpr)
+    | templateCall (path : List String) (isGlobal : Bool := false)
+        (targs : List TemplateArg) (tail : List String := []) (args : List CppExpr)
+    | templateQualVar (path : List String) (isGlobal : Bool := false)
+        (targs : List TemplateArg) (tail : List String)
+    | methodTemplateCall (obj : CppExpr) (isArrow : Bool) (method : String)
+        (targs : List TemplateArg) (args : List CppExpr)
+    | sizeofPack (name : String)
+    | packExpand (e : CppExpr)
+    | foldExpr (kind : FoldKind) (op : FoldOp) (lhs : CppExpr) (rhs? : Option CppExpr)
+    deriving BEq, Inhabited
 end
+
+/-- Pre-Pass-0.6 template parameter (`typename T = Def`, `size_t N = 16`, or packs `...`). -/
+inductive TemplateParam : Type
+  | typeParam (name : String) (defaultTy : Option QualType := none)
+  | nonTypeParam (ty : QualType) (name : String) (defaultVal : Option CppExpr := none)
+  | typePackParam (name : String)
+  | nonTypePackParam (ty : QualType) (name : String)
+  deriving BEq, Inhabited
 
 @[expose, reducible] def CppType.u8 : CppType := .int false 8
 @[expose, reducible] def CppType.u16 : CppType := .int false 16
@@ -112,6 +197,14 @@ def QualType.isRef (qt : QualType) : Bool :=
   | .ref _ => true
   | _ => false
 
+def QualType.isRValRef (qt : QualType) : Bool :=
+  match qt.ty with
+  | .rvalRef _ => true
+  | _ => false
+
+def QualType.isAnyRef (qt : QualType) : Bool :=
+  qt.isRef || qt.isRValRef
+
 def QualType.isPtr (qt : QualType) : Bool :=
   match qt.ty with
   | .ptr _ => true
@@ -119,48 +212,14 @@ def QualType.isPtr (qt : QualType) : Bool :=
 
 def QualType.stripRef (qt : QualType) : QualType :=
   match qt.ty with
-  | .ref inner => inner
+  | .ref inner | .rvalRef inner => inner
   | _ => qt
 
 partial def QualType.hasAuto (qt : QualType) : Bool :=
   match qt.ty with
   | .auto => true
-  | .ptr inner | .ref inner => inner.hasAuto
+  | .ptr inner | .ref inner | .rvalRef inner => inner.hasAuto
   | _ => false
-
-/-- Surface C++0 expressions covering all Tier 1 features. -/
-inductive CppExpr : Type
-  | intLit (val : Int) (suffix : IntSuffix := .none) (isDecimal : Bool := true)
-  | floatLit (bits : UInt64)
-  | boolLit (b : Bool)
-  | nullptr
-  | var (name : String)
-  | qualVar (path : List String) (isGlobal : Bool := false)
-  | thisExpr
-  | cast (ty : QualType) (e : CppExpr)
-  | staticCast (ty : QualType) (e : CppExpr)
-  | reinterpretCast (ty : QualType) (e : CppExpr)
-  | sizeofTy (ty : QualType)
-  | sizeofExpr (e : CppExpr)
-  | offsetof (ty : QualType) (fld : String)
-  | unary (op : UnaryOp) (e : CppExpr)
-  | binary (op : BinOp) (lhs rhs : CppExpr)
-  | ternary (cond thn els : CppExpr)
-  | field (e : CppExpr) (fld : String)
-  | arrow (e : CppExpr) (fld : String)
-  | index (arr idx : CppExpr)
-  | call (fn : List String) (isGlobal : Bool := false) (args : List CppExpr)
-  | methodCall (obj : CppExpr) (method : String) (args : List CppExpr)
-  | arrowMethodCall (ptr : CppExpr) (method : String) (args : List CppExpr)
-  | ctorCall (ty : QualType) (args : List CppExpr)
-  | stdCall (fn : String) (tyArgs : List QualType) (args : List CppExpr)
-  | optSome (elemTy? : Option QualType) (val : CppExpr)
-  | optNone (elemTy? : Option QualType)
-  | expOk (okTy? : Option QualType) (errTy? : Option QualType) (val? : Option CppExpr)
-  | expErr (okTy? : Option QualType) (errTy? : Option QualType) (err : CppExpr)
-  | spanMake (elemTy? : Option QualType) (ptr : CppExpr) (len : CppExpr)
-  | tupleLit (elems : List CppExpr)
-  deriving BEq, Inhabited
 
 /-- Assignable lvalues in C++0 (including fields of reference-returning calls `exprDot`). -/
 inductive CppLVal : Type
@@ -222,6 +281,7 @@ mutual
     | callStmt (lhs : List CppCallTarget) (fn : List String) (isGlobal : Bool := false)
         (args : List CppExpr)
     | ifStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
+    | ifConstexprStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
     | whileStmt (cond : CppExpr) (body : CppStmt)
     | doWhileStmt (body : CppStmt) (cond : CppExpr)
     | forStmt (init : Option CppStmt) (cond : Option CppExpr)
@@ -248,6 +308,7 @@ structure ParamDecl : Type where
   ty : QualType
   name : Option String := none
   defaultVal : Option CppExpr := none
+  isPack : Bool := false
   deriving BEq, Inhabited
 
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
@@ -288,7 +349,21 @@ structure MethodDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  isConstexpr : Bool := false
+  isDeleted : Bool := false
   pragmas : List C0Pragma := []
+  deriving BEq, Inhabited
+
+/-- Copy or move assignment operator `Cls & operator=(...)` inside or outside a class. -/
+structure AssignOpDecl : Type where
+  className : String
+  retTy : QualType
+  param : ParamDecl
+  body : Option (List CppStmt) := none
+  access : Access := .public_
+  isInline : Bool := true
+  isDeleted : Bool := false
+  isDefaulted : Bool := false
   deriving BEq, Inhabited
 
 /-- Free or member operator overload declaration/definition. -/
@@ -314,22 +389,6 @@ structure ConstexprDecl : Type where
   isStatic : Bool := false
   deriving BEq, Inhabited
 
-/-- `class`, `struct`, or `union` declaration/definition. -/
-structure ClassDecl : Type where
-  name : String
-  isClass : Bool
-  isUnion : Bool := false
-  fields : List CppFieldDecl := []
-  fieldDefaults : List (String × CppExpr) := []
-  ctors : List CtorDecl := []
-  dtor : Option DtorDecl := none
-  methods : List MethodDecl := []
-  operators : List OperatorDecl := []
-  consts : List ConstexprDecl := []
-  typeAliases : List (String × QualType) := []
-  isForwardDecl : Bool := false
-  deriving BEq, Inhabited
-
 /-- Single enumerator item inside an `enum` or `enum class`. -/
 structure EnumItem : Type where
   name : String
@@ -352,6 +411,8 @@ structure FnDecl : Type where
   isInline : Bool := false
   isExternC : Bool := false
   isConstMethod : Bool := false
+  isConstexpr : Bool := false
+  isDeleted : Bool := false
   retTy : QualType
   params : List ParamDecl
   body : Option (List CppStmt) := none
@@ -367,23 +428,64 @@ structure CppConstTableDecl : Type where
   strInit : Option String := none
   deriving BEq, Inhabited
 
-/-- Top-level or namespace-scoped C++0 declaration. -/
-inductive CppDecl : Type
-  | namespaceDecl (path : List String) (decls : List CppDecl)
-  | externCDecl (decls : List CppDecl)
-  | usingDecl (u : UsingDecl)
-  | typedefDecl (name : String) (ty : QualType)
-  | classDecl (cd : ClassDecl)
-  | enumDecl (ed : EnumClassDecl)
-  | constexprDecl (cd : ConstexprDecl)
-  | fnDecl (fd : FnDecl)
-  | operatorDecl (od : OperatorDecl)
-  | outOfLineCtor (qualClass : List String) (ctor : CtorDecl)
-  | outOfLineDtor (qualClass : List String) (dtor : DtorDecl)
-  | constTable (td : CppConstTableDecl)
-  | staticAssert (cond : CppExpr) (msg : String)
-  | pragma (p : C0Pragma)
-  deriving BEq, Inhabited
+mutual
+  /-- `class`, `struct`, or `union` declaration/definition. -/
+  structure ClassDecl : Type where
+    name : String
+    isClass : Bool
+    isUnion : Bool := false
+    baseClass : Option (Bool × List String) := none
+    baseTemplateArgs : Option (List TemplateArg) := none
+    inheritBaseCtors : List (Bool × List String) := []
+    fields : List CppFieldDecl := []
+    fieldDefaults : List (String × CppExpr) := []
+    ctors : List CtorDecl := []
+    dtor : Option DtorDecl := none
+    methods : List MethodDecl := []
+    templateMethods : List (List TemplateParam × MethodDecl) := []
+    assignOps : List AssignOpDecl := []
+    operators : List OperatorDecl := []
+    consts : List ConstexprDecl := []
+    typeAliases : List (String × QualType) := []
+    nestedDecls : List CppDecl := []
+    staticAsserts : List (CppExpr × String) := []
+    isForwardDecl : Bool := false
+    deriving BEq, Inhabited
+
+  /-- Top-level or namespace-scoped C++0 declaration. -/
+  inductive CppDecl : Type
+    | namespaceDecl (path : List String) (decls : List CppDecl)
+    | externCDecl (decls : List CppDecl)
+    | usingDecl (u : UsingDecl)
+    | typedefDecl (name : String) (ty : QualType)
+    | classDecl (cd : ClassDecl)
+    | enumDecl (ed : EnumClassDecl)
+    | constexprDecl (cd : ConstexprDecl)
+    | fnDecl (fd : FnDecl)
+    | operatorDecl (od : OperatorDecl)
+    | outOfLineCtor (qualClass : List String) (ctor : CtorDecl)
+    | outOfLineDtor (qualClass : List String) (dtor : DtorDecl)
+    | outOfLineAssignOp (qualClass : List String) (aop : AssignOpDecl)
+    | constTable (td : CppConstTableDecl)
+    | staticAssert (cond : CppExpr) (msg : String)
+    | pragma (p : C0Pragma)
+    | templateClassDecl (params : List TemplateParam)
+        (specArgs? : Option (List TemplateArg)) (cd : ClassDecl)
+    | templateFnDecl (params : List TemplateParam)
+        (specArgs? : Option (List TemplateArg)) (fd : FnDecl)
+    | templateAliasDecl (params : List TemplateParam) (alias : String) (target : QualType)
+    | templateOperatorDecl (params : List TemplateParam)
+        (classArgs? : Option (List TemplateArg)) (od : OperatorDecl)
+    | templateOutOfLineCtor (params : List TemplateParam)
+        (qualClass : List String) (classArgs : List TemplateArg) (ctor : CtorDecl)
+    | templateOutOfLineDtor (params : List TemplateParam)
+        (qualClass : List String) (classArgs : List TemplateArg) (dtor : DtorDecl)
+    | templateOutOfLineAssignOp (params : List TemplateParam)
+        (qualClass : List String) (classArgs : List TemplateArg) (aop : AssignOpDecl)
+    | templateExplicitInst (path : List String) (isGlobal : Bool)
+        (args : List TemplateArg) (isFn : Bool := false)
+    deriving BEq, Inhabited
+end
 
 /-- Parsed C++0 translation unit. -/
 structure CppUnit : Type where
@@ -392,10 +494,10 @@ structure CppUnit : Type where
 
 section ReprInstances
 open LeanQbe.T.Frontend.C0.Cpp
-deriving instance Repr for QualType, CppType, CppFieldDecl, CppExpr, CppLVal, CppInitVal,
-  CppCallTarget, StructBindVar, UsingDecl, CppSwitchArm, CppStmt, ParamDecl, MemberInit,
-  CtorDecl, DtorDecl, MethodDecl, OperatorDecl, ConstexprDecl, ClassDecl, EnumItem,
-  EnumClassDecl, FnDecl, CppConstTableDecl, CppDecl, CppUnit
+deriving instance Repr for QualType, CppType, CppFieldDecl, TemplateArg, CppExpr, TemplateParam,
+  CppLVal, CppInitVal, CppCallTarget, StructBindVar, UsingDecl, CppSwitchArm, CppStmt,
+  ParamDecl, MemberInit, CtorDecl, DtorDecl, MethodDecl, AssignOpDecl, OperatorDecl,
+  ConstexprDecl, EnumItem, EnumClassDecl, FnDecl, CppConstTableDecl, ClassDecl, CppDecl, CppUnit
 end ReprInstances
 
 end LeanQbe.T.Frontend.C0.Cpp

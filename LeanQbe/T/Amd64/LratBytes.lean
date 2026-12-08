@@ -1,13 +1,14 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
-import LeanQbe.T.MainCertSegElab
-meta import Lean
-meta import LeanQbe.T.Amd64.Targ
-meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.MainHints
+public import LeanQbe.T.Examples.LratBytes.Build.Flat
+public import LeanQbe.T.Amd64.LratBytesS0
+public import LeanQbe.T.Amd64.LratBytesS1
+public import LeanQbe.T.Amd64.LratBytesS2
+public import LeanQbe.T.Amd64.LratBytesS3
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Untrusted-bytes LRAT proof checker (`lratBytesFns`) on SysV x64
@@ -22,10 +23,23 @@ namespace LeanQbe.T.Amd64.LratBytes
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.Examples.LratBytes.Build
 
-open scoped LeanQbe.T in
-linked_seg_cert! lratCert
-  x64Target x64Layout x64LegalTarget x64LabelClean lratBytesModule (hints := live) (chunkSize := 1)
+@[expose] noncomputable def lratSegs :
+    List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [LratBytesS0.cert, LratBytesS1.cert, LratBytesS2.cert, LratBytesS3.cert]
+
+theorem lrat_fns_eq : lratBytesModule.fns = SegChunks.allFns lratSegs := by
+  rw [← lratBytesFlatMod_fns_eq]; t_kernel_rfl
+
+theorem lrat_link :
+    checkLinkList x64Layout [] (SegChunks.allChunks lratSegs) = true := by
+  t_kernel_rfl
+
+@[expose] noncomputable def lratCert :
+    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
+      lratBytesModule [] [] 0 2048 :=
+  LinkedCert.ofSegs lratSegs lrat_fns_eq lrat_link
 
 /-- Concatenated register-allocation hints across all chunks of `lratCert`. -/
 @[expose] noncomputable def lratBytesHints : List x64Target.toIsa.Hints :=

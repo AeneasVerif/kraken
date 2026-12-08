@@ -7,14 +7,15 @@ module
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # DIMACS Byte-Scanner Specifications & Pure Clause-Fuel Helpers (`LratBytes.Proofs.Lib.DimacsScan`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LratBytes
 
@@ -23,6 +24,7 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure byte-scanner and `parseNat` helper lemmas -/
 
@@ -96,7 +98,7 @@ public theorem parseClauseAux_succ_eq (fuel mv : Nat) (acc : List (Literal Nat))
 public theorem isWsByte_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {b : UInt8}
     {k : Bool → Expr Val Cont rs} {m : Mem 64} (hk : wp Γ Q X (k (isDimacsWs b)) m) :
     wp Γ Q X (isWsByte (BitVec.ofNat 64 b.toNat) k) m := by
-  unfold isWsByte; c0_hsteps; rwa [isWsByte_val]
+  unfold isWsByte; sym => fsteps; ftactic => rwa [isWsByte_val]
 
 public theorem skipWsCommentsQbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {bs : List UInt8} {i0 : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -194,7 +196,7 @@ public theorem skipWs1Qbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   rw [setWidth64_ofNat8]; refine isWsByte_spec ?_
   refine wp_jnz_decide (isDimacsWs bs[i] = true) rfl
     (fun hws => by
-      c0_hstraight; rw [ptr_step_1]
+      wp_unfold; rw [ptr_step_1]
       exact ih (i + 1) (by omega) ⟨by omega, hlt, by
         dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Dimacs.skipWs.eq_2] at hinv
         have hws' : Dimacs.isDimacsWs bs[i] = true := hws

@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSim
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -35,7 +34,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -134,7 +132,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
         bytesMem s.hints_ptr hintsBs ⋆ R) m' →
       Q (ok, nv', ()) m') :
     wp Γ Q X
-      (simConeLoopExpr cxPtr nCut nCone s.node_to_local s.local_to_node nv _k _ok initNd) m1 := by
+      (simConeLoopExpr cxPtr nCone s.node_to_local s.local_to_node nv initNd) m1 := by
   dsimp only [simConeLoopExpr]
   have hrcPre : (cecCtxMem cxPtr s1 ⋆ array (t := i32) s1.cone_buf cone1 ⋆
       bytesMem s1.hints_ptr hintsBs ⋆
@@ -346,18 +344,24 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                                   have := s.new_len.isLt; bv_omega
                                 exact ⟨by rw [hi1]; omega, by rw [hnv1, hi1]; omega⟩
                             · tactic =>
-                                have hne0' : ¬n2lL[(newW[(cone2[i.toNat]'hconeLt).toNat]'hndConeLt
-                                    &&& 4294967295#64).toNat % 2 ^ 32 / 2 ^ 1]'(by
-                                      rw [hl0Nat]; exact hl0N2l) = 4294967295#32 := ‹_›
-                                have hne1' : ¬n2lL[(newW[(cone2[i.toNat]'hconeLt).toNat]'hndConeLt
-                                    ).toNat / 2 ^ 32 % 2 ^ 32 / 2 ^ 1]'(by
-                                      rw [hl1Nat]; exact hl1N2l) = 4294967295#32 := ‹_›
                                 have hne0 : n2lL[(gate.1 >>> 1).toNat]'hl0N2l ≠
                                     4294967295#32 := by
-                                  simpa only [hl0Nat] using hne0'
+                                  have h0 : ¬n2lL[(newW[(cone2[i.toNat]'hconeLt).toNat]'hndConeLt
+                                      &&& 4294967295#64).toNat % 2 ^ 32 / 2 ^ 1]'(by
+                                        rw [hl0Nat]; exact hl0N2l) = 4294967295#32 := by
+                                    simpa only [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth,
+                                      Nat.shiftRight_eq_div_pow] using ‹¬n2lL[_] = 4294967295#32›
+                                  simpa only [hl0Nat] using h0
                                 have hne1 : n2lL[(gate.2 >>> 1).toNat]'hl1N2l ≠
                                     4294967295#32 := by
-                                  simpa only [hl1Nat] using hne1'
+                                  have h1 : ¬n2lL[(newW[(cone2[i.toNat]'hconeLt).toNat]'hndConeLt
+                                      ).toNat / 2 ^ 32 % 2 ^ 32 / 2 ^ 1]'(by
+                                        rw [hl1Nat]; exact hl1N2l) = 4294967295#32 := by
+                                    have h1' := hc
+                                    simp only [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth,
+                                      Nat.shiftRight_eq_div_pow] at h1'
+                                    exact h1'
+                                  simpa only [hl1Nat] using h1
                                 have hv0Ne : n2lL[(gate.1 >>> 1).toNat]? ≠ some cecNone32 := by
                                   intro heq
                                   rw [List.getElem?_eq_getElem hl0N2l] at heq

@@ -48,6 +48,7 @@ structure ElfReloc where
 
 /-- Symbol definition (or extern declaration when `isDefined = false`).
 `isFunc` emits `STT_FUNC` (`st_info` type `2`) with `st_size := size`;
+`inRodata` emits `STT_OBJECT` (`st_info` type `1`, `st_shndx := 2`, `.rodata` offset `textOff`);
 `isHidden` emits `STV_HIDDEN` (`st_other := 2`). -/
 structure ElfSymDef where
   name : String
@@ -57,6 +58,7 @@ structure ElfSymDef where
   size : Nat := 0
   isFunc : Bool := false
   isHidden : Bool := false
+  inRodata : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Mapping symbol (`$x` or `$d`) at a byte offset in `.text`. -/
@@ -71,6 +73,7 @@ structure Elf64Input where
   text : ByteArray
   textAlign : Nat := 8
   rodata : ByteArray := ByteArray.empty
+  rodataAlign : Nat := 8
   syms : List ElfSymDef
   mapSyms : List ElfMapSym := []
   relocs : List ElfReloc := []
@@ -99,16 +102,25 @@ def pushU64LE (buf : ByteArray) (v : UInt64) : ByteArray :=
 def pushI64LE (buf : ByteArray) (v : Int64) : ByteArray :=
   pushU64LE buf v.toUInt64
 
-def padTo8 (buf : ByteArray) : ByteArray :=
-  let rem := buf.size % 8
+/-- True iff `n` is a positive power of two. -/
+def isPow2Nat (n : Nat) : Bool :=
+  0 < n && (n &&& (n - 1)) == 0
+
+/-- Pad `buf` with trailing `0` bytes up to the next multiple of `max 1 align`. -/
+def padToAlign (align : Nat) (buf : ByteArray) : ByteArray :=
+  let a := max 1 align
+  let rem := buf.size % a
   if rem == 0 then buf
   else
-    let pad := 8 - rem
+    let pad := a - rem
     Id.run do
       let mut out := buf
       for _ in [0:pad] do
         out := out.push 0
       return out
+
+def padTo8 (buf : ByteArray) : ByteArray :=
+  padToAlign 8 buf
 
 structure StrTab where
   bytes : ByteArray
@@ -125,6 +137,17 @@ def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
     let utf8 := s.toUTF8
     let bytes := (st.bytes ++ utf8).push 0
     (off, { bytes, offsets := st.offsets.insert s off })
+
+/-- True iff `s` contains an embedded NUL (`0x00`) UTF-8 byte. -/
+def hasNulByte (s : String) : Bool :=
+  s.toUTF8.data.toList.contains 0
+
+/-- Intern `s` into `st` after rejecting embedded NUL (`0x00`) bytes. -/
+def StrTab.internChecked (st : StrTab) (s : String) : Except String (Nat × StrTab) :=
+  if hasNulByte s then
+    .error "Elf64: NUL byte in string table entry"
+  else
+    .ok (st.intern s)
 
 def elfMachineCode : ElfMach → Nat
   | .aarch64 => 183
@@ -212,22 +235,56 @@ def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
   | .x86_64, .x86_64Pc32 => .ok ()
   | _, _ => .error "Elf64: relocation kind does not match target machine"
 
+/-- ELF64 symbol type nibble (`STT_FUNC = 2`, `STT_OBJECT = 1`, `STT_NOTYPE = 0`). -/
+def symDefType (s : ElfSymDef) : UInt8 :=
+  if !s.isDefined then 0 else if s.isFunc then 2 else if s.inRodata then 1 else 0
+
+/-- ELF64 section index for `ElfSymDef` (`SHN_UNDEF = 0`, `.text = 1`, `.rodata = 2`). -/
+def symDefShndx (s : ElfSymDef) : Nat :=
+  if !s.isDefined then 0 else if s.inRodata then 2 else 1
+
+/-- Validate a single `ElfSymDef` against `.text` and `.rodata` presence and bounds. -/
+def validateSymDef (hasRodata : Bool) (textSize rodataSize : Nat) (s : ElfSymDef) :
+    Except String Unit :=
+  if s.name.isEmpty then
+    .error "Elf64: empty symbol name"
+  else if s.inRodata && !hasRodata then
+    .error s!"Elf64: .rodata symbol '{s.name}' requires non-empty .rodata"
+  else if s.inRodata && !s.isDefined then
+    .error s!"Elf64: undefined symbol '{s.name}' cannot be in .rodata"
+  else if s.inRodata && s.isFunc then
+    .error s!"Elf64: symbol '{s.name}' cannot be both isFunc and inRodata"
+  else if s.inRodata && s.textOff + s.size > rodataSize then
+    .error s!"Elf64: .rodata symbol '{s.name}' exceeds .rodata size {rodataSize}"
+  else if s.isDefined && !s.inRodata && s.textOff + s.size > textSize then
+    .error s!"Elf64: .text symbol '{s.name}' exceeds .text size {textSize}"
+  else
+    .ok ()
+
 /-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
 def buildSymTab (inp : Elf64Input) :
     Except String (Array SymEntry × Nat × StrTab × Std.HashMap String Nat) := do
+  if inp.syms.any (fun s => hasNulByte s.name) then
+    throw "Elf64: NUL byte in symbol name"
+  if inp.relocs.any (fun r => hasNulByte r.sym) then
+    throw "Elf64: NUL byte in relocation symbol"
+  if inp.mapSyms.any (fun ms =>
+      ms.name.isEmpty || hasNulByte ms.name || ms.textOff > inp.text.size) then
+    throw "Elf64: invalid mapping symbol"
+  let hasRodata := !inp.rodata.isEmpty
   let mut seenNames : Std.HashMap String Bool := {}
   let mut localSyms : List ElfSymDef := []
   let mut globalSyms : List ElfSymDef := []
   for s in inp.syms do
-    if s.name.isEmpty then
-      throw "Elf64: empty symbol name"
+    validateSymDef hasRodata inp.text.size inp.rodata.size s
     if seenNames.contains s.name then
       throw s!"Elf64: duplicate symbol '{s.name}'"
-    seenNames := seenNames.insert s.name true
-    if s.isDefined && !s.isGlobal then
-      localSyms := localSyms ++ [s]
     else
-      globalSyms := globalSyms ++ [s]
+      seenNames := seenNames.insert s.name true
+      if s.isDefined && !s.isGlobal then
+        localSyms := localSyms ++ [s]
+      else
+        globalSyms := globalSyms ++ [s]
   -- Append any relocation targets not yet declared in `inp.syms` as undefined globals.
   for r in inp.relocs do
     validateRelocMach inp.mach r.kind
@@ -261,10 +318,10 @@ def buildSymTab (inp : Elf64Input) :
     let (off, st') := strtab.intern s.name
     strtab := st'
     let idx := entries.size
-    let stype : UInt8 := if s.isFunc then 2 else 0
+    let stype : UInt8 := symDefType s
     let stOther : UInt8 := if s.isHidden then 2 else 0
     entries := entries.push {
-      stName := off, stInfo := stype, stOther, stShndx := 1,
+      stName := off, stInfo := stype, stOther, stShndx := symDefShndx s,
       stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
     }
     idxMap := idxMap.insert s.name idx
@@ -275,10 +332,10 @@ def buildSymTab (inp : Elf64Input) :
     let (off, st') := strtab.intern s.name
     strtab := st'
     let idx := entries.size
-    let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
+    let stype : UInt8 := symDefType s
     let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
     let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
-    let shndx := if s.isDefined then 1 else 0
+    let shndx := symDefShndx s
     let val := if s.isDefined then UInt64.ofNat s.textOff else 0
     let sz := if s.isDefined then UInt64.ofNat s.size else 0
     entries := entries.push {
@@ -286,15 +343,27 @@ def buildSymTab (inp : Elf64Input) :
     }
     idxMap := idxMap.insert s.name idx
 
+  if entries.size ≥ 4294967296 || strtab.bytes.size ≥ 4294967296 then
+    throw "Elf64: .symtab or .strtab exceeds 32-bit ELF index space"
   pure (entries, shInfo, strtab, idxMap)
+
+/-- Validate `.rodata` section alignment when `.rodata` is non-empty. -/
+def validateRodataAlign (hasRodata : Bool) (rodataAlign : Nat) : Except String Unit :=
+  if hasRodata && !isPow2Nat rodataAlign then
+    .error s!"Elf64: invalid .rodata alignment {rodataAlign}"
+  else
+    .ok ()
 
 /-- Serialize an `Elf64Input` into a valid little-endian ELF64 `ET_REL` byte array. -/
 def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
+  let hasRodata := !inp.rodata.isEmpty
+  validateRodataAlign hasRodata inp.rodataAlign
+  let effRodataAlign := max 8 inp.rodataAlign
   let (symEntries, symShInfo, strtab, idxMap) ← buildSymTab inp
   let mut relaBytes := ByteArray.empty
   for r in inp.relocs do
-    if r.offset > inp.text.size then
-      throw s!"Elf64: relocation offset {r.offset} exceeds .text size {inp.text.size}"
+    if r.offset + 4 > inp.text.size then
+      throw s!"Elf64: reloc slot [{r.offset}, {r.offset + 4}) exceeds .text size {inp.text.size}"
     let some symIdx := idxMap.get? r.sym
       | throw s!"Elf64: missing symbol index for '{r.sym}'"
     let rInfo : UInt64 := (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
@@ -307,7 +376,6 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   for e in symEntries do
     symBytes := pushSymEntry symBytes e
 
-  let hasRodata := !inp.rodata.isEmpty
   let rodataIdx := if hasRodata then 2 else 0
   let noteIdx := if hasRodata then 3 else 2
   let _relaIdx := noteIdx + 1
@@ -316,6 +384,10 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let shstrtabIdx := noteIdx + 4
   let shnum := noteIdx + 5
 
+  let secNames : List String :=
+    [".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab", ".shstrtab"]
+  if secNames.any hasNulByte then
+    throw "Elf64: NUL byte in section name"
   let mut shstr := StrTab.empty
   let (nmText, shstr1) := shstr.intern ".text"
   let (nmRodata, shstr2) := if hasRodata then shstr1.intern ".rodata" else (0, shstr1)
@@ -334,7 +406,7 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
 
   let mut rodataOff := 0
   if hasRodata then
-    body := padTo8 body
+    body := padToAlign effRodataAlign body
     rodataOff := body.size
     body := body ++ inp.rodata
 
@@ -369,7 +441,7 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
     shdrs := shdrs.push {
       shName := nmRodata, shType := 1, shFlags := 2, shAddr := 0,
       shOffset := UInt64.ofNat rodataOff, shSize := UInt64.ofNat inp.rodata.size,
-      shLink := 0, shInfo := 0, shAddrAlign := 8, shEntSize := 0
+      shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat effRodataAlign, shEntSize := 0
     }
   let _ := rodataIdx
   shdrs := shdrs.push {
@@ -416,7 +488,7 @@ def serializeCodeBlobElf64 (blob : CodeBlob) (symName : String)
     (textAlign : Nat := 16) : Except String ByteArray := do
   if symName.isEmpty then
     throw "Elf64: empty symbol name"
-  if symName.toUTF8.toList.contains 0 then
+  if hasNulByte symName then
     throw "Elf64: NUL byte in symbol name"
   let mapSyms := if blob.arch == .aarch64 then [{ name := "$x", textOff := 0 }] else []
   serializeElf64

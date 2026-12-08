@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Cec.Ref.Miter
 import LeanQbe.T.Examples.Cec.Seq.Model
 import LeanQbe.T.Examples.Cec.Seq.StepMiter
 import LeanQbe.T.Examples.Cec.Seq.Compose
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Unit Tests & Axiom Audits for Pure-Lean Sequential & Compositional CEC (`Cec.Seq.*`)
@@ -802,14 +803,14 @@ theorem sys_impl_trace_values :
 
 /-! ## 4. `#print axioms` Audit (`<= std3`, `0` sorry / unsafe) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Seq.stepMiter_implies_traceEquiv
-#print axioms LeanQbe.T.Examples.Cec.Seq.shard_equiv_of_all_outputs
-#print axioms LeanQbe.T.Examples.Cec.Seq.aig_stepMiter_implies_traceEquiv
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_equiv
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_reuse_identical
-#print axioms counter_traceEquiv
-#print axioms toggle_aig_traceEquiv
-#print axioms composed_sys_traceEquiv
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.stepMiter_implies_traceEquiv
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.shard_equiv_of_all_outputs
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.aig_stepMiter_implies_traceEquiv
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_equiv
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_reuse_identical
+#assert_std3 counter_traceEquiv
+#assert_std3 toggle_aig_traceEquiv
+#assert_std3 composed_sys_traceEquiv
 
 end
 

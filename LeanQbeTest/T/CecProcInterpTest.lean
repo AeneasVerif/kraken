@@ -13,6 +13,7 @@ meta import LeanQbe.T.Examples.Native.CecProc
 meta import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.ExecConfig
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Arch-Free `CecProc` & Verified `.interp` Combinational Circuit Tests (`CecProcInterpTest`)
@@ -259,56 +260,50 @@ theorem adder2_cecProc_exists_returns :
 #assert_std3 LeanQbe.T.Examples.Native.CecProc.cecUnit
 #assert_std3 LeanQbe.T.Examples.Native.CecProc.cecUnit_externs
 #assert_std3 LeanQbe.T.Examples.Native.CecProc.cecUnit_exits
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecInterpRealization
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecInterpRealizationOfChunks
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecAbi
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecPost
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cec_callSpec
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProc_sound
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProc
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProcKitten
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom_of_len_le
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.encodeCecProbOf_length
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom_encode_of_le
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom_nvAccept
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom_nvCex
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProc_consistent
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProc_exists_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cec_interp_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cec_interpBA_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cec_interpKernel_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cec_interpReal_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cecPost
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cecPost
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cec_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cec_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cecPost_sized
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cecPost_sized
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.aig_equiv_of_cec_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.aig_litEquiv_of_cec_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.aig_litEquiv_of_cecPost_sized
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.aig_litNonEquiv_of_cec_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.probWf_of_checkProbWf
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.probWf_of_checkCombPairWf
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecDom_combMiter_of_le
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.combMiterAig_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.combMiterProb_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.combMiter_equiv
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.combMiter_nonequiv
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveNonEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecProc.cecProveNonEquivOfInterpBA
-#assert_std3 adder2_probWf
-#assert_std3 nvKProb_wf
-#assert_std3 adder2_equiv_of_sizedPost
-#assert_std3 adder2_equiv_of_interpBA
-#assert_std3 mux_equiv_of_returns
-#assert_std3 adder2Buggy_nonequiv_of_returns
-#assert_std3 adder2_cecProc_exists_returns
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Native.CecProc.cecInterpRealization,
+  ``LeanQbe.T.Examples.Native.CecProc.cecInterpRealizationOfChunks,
+  ``LeanQbe.T.Examples.Native.CecProc.cecAbi, ``LeanQbe.T.Examples.Native.CecProc.cecDom,
+  ``LeanQbe.T.Examples.Native.CecProc.cecPost, ``LeanQbe.T.Examples.Native.CecProc.cec_callSpec,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProc_sound,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProc,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProcKitten,
+  ``LeanQbe.T.Examples.Native.CecProc.cecDom_of_len_le,
+  ``LeanQbe.T.Examples.Native.CecProc.encodeCecProbOf_length,
+  ``LeanQbe.T.Examples.Native.CecProc.cecDom_encode_of_le,
+  ``LeanQbe.T.Examples.Native.CecProc.cecDom_nvAccept,
+  ``LeanQbe.T.Examples.Native.CecProc.cecDom_nvCex,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProc_consistent,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProc_exists_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.cec_interp_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.cec_interpBA_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.cec_interpKernel_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.cec_interpReal_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cecPost,
+  ``LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cecPost,
+  ``LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cec_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cec_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.miterEquiv_of_cecPost_sized,
+  ``LeanQbe.T.Examples.Native.CecProc.miterNonEquiv_of_cecPost_sized,
+  ``LeanQbe.T.Examples.Native.CecProc.aig_equiv_of_cec_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.aig_litEquiv_of_cec_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.aig_litEquiv_of_cecPost_sized,
+  ``LeanQbe.T.Examples.Native.CecProc.aig_litNonEquiv_of_cec_returns,
+  ``LeanQbe.T.Examples.Native.CecProc.probWf_of_checkProbWf,
+  ``LeanQbe.T.Examples.Native.CecProc.probWf_of_checkCombPairWf,
+  ``LeanQbe.T.Examples.Native.CecProc.cecDom_combMiter_of_le,
+  ``LeanQbe.T.Examples.Native.CecProc.combMiterAig_wf,
+  ``LeanQbe.T.Examples.Native.CecProc.combMiterProb_wf,
+  ``LeanQbe.T.Examples.Native.CecProc.combMiter_equiv,
+  ``LeanQbe.T.Examples.Native.CecProc.combMiter_nonequiv,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveEquiv,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveNonEquiv,
+  ``LeanQbe.T.Examples.Native.CecProc.cecProveNonEquivOfInterpBA, ``adder2_probWf, ``nvKProb_wf,
+  ``adder2_equiv_of_sizedPost, ``adder2_equiv_of_interpBA, ``mux_equiv_of_returns,
+  ``adder2Buggy_nonequiv_of_returns, ``adder2_cecProc_exists_returns]
 
 /-! ## 4. `attest`-Contract Meta Verification (`Std3Guard` + `@[interp_realization]` Registry) -/
 

@@ -94,7 +94,7 @@ def Effects.allExt (io : Arm64IoModel) (post : MachineState → Arm64Ghost io �
       (cont ())
 
 /-- Extended single-step relation over `(MachineState × Arm64Ghost io)`. -/
-def step1Ext [Layout] (io : Arm64IoModel) (e : Executable)
+def step1Ext (io : Arm64IoModel) (e : Executable)
     (sg : MachineState × Arm64Ghost io) (post : MachineState × Arm64Ghost io → Prop) : Prop :=
   Effects.allExt io (fun st' g' => post (st', g')) sg.2 (Executable.step e sg.1 .done)
 
@@ -143,7 +143,7 @@ theorem Effects.allExt_of_all (io : Arm64IoModel) {P : MachineState → Prop} :
       (fun _ _ ⟨hp, hd, ht, hs⟩ => ⟨hp, hd, ht, Nat.le_of_succ_le hs⟩)
       (cont ()) _ (Effects.allExt_of_all io (cont ()) _ h)
 
-theorem step1Ext_of_step1 [Layout] (io : Arm64IoModel) (e : Executable)
+theorem step1Ext_of_step1 (io : Arm64IoModel) (e : Executable)
     {st : MachineState} {post : MachineState → Prop} (g : Arm64Ghost io)
     (h : step1 e st post) :
     step1Ext io e (st, g)
@@ -152,7 +152,7 @@ theorem step1Ext_of_step1 [Layout] (io : Arm64IoModel) (e : Executable)
 
 /-- Lift any multi-step `Eventually (step1 e)` computation (including any `armTarget.FnSpec`!)
 into `Eventually (step1Ext io e)` with unchanged device state and MMIO trace. -/
-theorem eventually_step1Ext_of_step1 [Layout] (io : Arm64IoModel) (e : Executable)
+theorem eventually_step1Ext_of_step1 (io : Arm64IoModel) (e : Executable)
     {post : MachineState → Prop} {st : MachineState}
     (hev : Eventually (step1 e) post st) (g : Arm64Ghost io) :
     Eventually (step1Ext io e)
@@ -197,7 +197,7 @@ theorem armMmioRead32_interp_ext [Labels] (io : Arm64IoModel) (s : MachineData) 
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [armMmioRead32Instr, Instr.interp, Effects.allExt, Operation.interp,
     AddrOrLit.interpLoad, AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval,
-    ConstExpr.interp, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getXReg,
+    ConstExpr.interp!, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getXReg,
     RegWidth.bits, MachineData.load]
   have haddr : BitVec.ofInt 64 ((s.regs.X0.toBitVec.take 64).signed + Int64.toInt 0) =
       s.regs.X0.toBitVec := by
@@ -224,7 +224,7 @@ theorem armMmioWrite32_interp_ext [Labels] (io : Arm64IoModel) (s : MachineData)
       (armMmioWrite32Instr.interp s p (fun s' => .done ⟨s', nextAddr⟩)
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [armMmioWrite32Instr, Instr.interp, Effects.allExt, Operation.interp,
-    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp,
+    AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
     Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getRegOrZr,
     Reg64s.getRegOrZr64, Reg64s.getXReg, RegOrZr.base, RegWidth.bits, MachineData.store]
   have haddr : BitVec.ofInt 64 ((s.regs.X0.toBitVec.take 64).signed + Int64.toInt 0) =
@@ -240,24 +240,31 @@ theorem armMmioWrite32_interp_ext [Labels] (io : Arm64IoModel) (s : MachineData)
 /-- Construct a same-address AArch64 `Host` trapping at `@Host.addrOf h j` while keeping all byte
 offsets and label addresses identical to `h`. -/
 @[reducible] def armTrapAt (h : Host) (j : Nat) : Host where
-  prog := trapProgAtAddr (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j)
-  layout := h.layout
+  prog := trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j)
+  layout := h.layout.toSpec.toLayout _
   addr_determines_offset m n heq := by
+    change (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).addrOf m =
+      (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).addrOf n at heq
     rw [trapProgAtAddr_addrOf, trapProgAtAddr_addrOf] at heq
+    change (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).sizeBefore m =
+      (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).sizeBefore n
     rw [trapProgAtAddr_sizeBefore, trapProgAtAddr_sizeBefore]
     exact h.addr_determines_offset m n heq
 
 theorem armTrapAt_addrOf (h : Host) (j k : Nat) :
     @Host.addrOf (armTrapAt h j) k = @Host.addrOf h k :=
-  trapProgAtAddr_addrOf (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j) k
+  trapProgAtAddr_addrOf (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) k
 
 theorem armTrapAt_labels (h : Host) (j : Nat) :
     Executable.labels (@Host.exe (armTrapAt h j)) = Executable.labels (@Host.exe h) := by
   dsimp only [Executable.labels]
   congr 1
   funext lab
-  exact congrArg (Option.getD · (-1))
-    (trapProgAtAddr_findLabel (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j) lab)
+  exact trapProgAtAddr_findLabel (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) lab
 
 /-- At any PC other than `@Host.addrOf h j`, `Executable.step` on `armTrapAt h j` is identical to
 `@Host.exe h` (lifting straight-line specs without PC/label shifts!). -/
@@ -266,7 +273,7 @@ theorem armTrapAt_step_eq (h : Host) (j : Nat) {st : MachineState}
     Executable.step (@Host.exe (armTrapAt h j)) st ret = Executable.step (@Host.exe h) st ret := by
   unfold Executable.step
   rw [armTrapAt_labels h j]
-  have hd := trapProgAtAddr_directivesAtAddress_ne (l := h.layout) (.int64 0) h.prog
+  have hd := trapProgAtAddr_directivesAtAddress_ne (l := h.layout.toSpec) (.int64 0) h.prog
     (@Host.addrOf h j) st.pc hne
   change (@Host.exe (armTrapAt h j)).directivesAtAddress st.pc =
     (@Host.exe h).directivesAtAddress st.pc at hd
@@ -275,15 +282,19 @@ theorem armTrapAt_step_eq (h : Host) (j : Nat) {st : MachineState}
 /-- At `@Host.addrOf h j`, any positive-size directive traps (`step1 ↔ False`) in
 `armTrapAt h j`. -/
 theorem armTrapAt_traps (h : Host) {j : Nat} {d : Directive}
-    (hd : h.prog[j]? = some d) (hsz : 0 < h.layout.size d j)
+    (hd : h.prog[j]? = some d) (hsz : 0 < h.layout.size j)
     (s : MachineData) (post : MachineState → Prop) :
-    @step1 h.layout (@Host.exe (armTrapAt h j)) ⟨s, @Host.addrOf h j⟩ post ↔ False := by
+    step1 (@Host.exe (armTrapAt h j)) ⟨s, @Host.addrOf h j⟩ post ↔ False := by
   rw [← armTrapAt_addrOf h j j]
-  have hd_trap : (trapProgAtAddr (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j))[j]? =
-      some (.word (h.layout.size d j) (.int64 0)) := by
+  have hsz_eq : h.layout.toSpec.size d j = h.layout.size j :=
+    (Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd).symm
+  have hd_trap : (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j))[j]? =
+      some (.word (h.layout.size j) (.int64 0)) := by
     rw [trapProgAtAddr_getElem?, hd]
-    simp [Host.addrOf, Host.exe, hsz]
-  have hsz_trap : 0 < (armTrapAt h j).layout.size (.word (h.layout.size d j) (.int64 0)) j := hsz
+    have haddr_eq : (h.layout.toSpec.apply h.prog).addrOf j = @Host.addrOf h j := rfl
+    simp [haddr_eq, hsz_eq, hsz]
+  have hsz_trap : 0 < (armTrapAt h j).layout.size j := by
+    rw [Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd_trap]; exact hsz
   rw [@Host.step1_iff_interp (armTrapAt h j) j _ hd_trap hsz_trap]
   obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hsz)
   rw [hn]

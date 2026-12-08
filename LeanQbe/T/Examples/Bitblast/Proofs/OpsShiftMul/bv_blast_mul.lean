@@ -15,16 +15,10 @@ public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ClzHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.MulHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_mul` (`Proofs.OpsShiftMul.bv_blast_mul`)
-
-Proves canonical `Func.wp` contract for `bv_blast_mul` against `bvBlastMulSpec`
-using FrameCalc (`set_option framecalc.check true`).
 -/
 
 set_option autoImplicit false
@@ -32,11 +26,9 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.Tactic.BVDecide
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -44,7 +36,35 @@ open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
-attribute [local framecalc] bvHdrMem_eq_bytes
+c0_subexpr! mulLoopSub from bv_blast_mul_body at
+  [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 3, loadSkip 1,
+   body 0, letSkip 1, jnzF, letSkip 1, jnzF,
+   callSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF]
+
+c0_subexpr! mulIterSub from bv_blast_mul_body at
+  [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 3, loadSkip 1,
+   body 0, letSkip 1, jnzF, letSkip 1, jnzF,
+   callSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   body 0, letSkip 1, jnzT, letSkip 4, loadSkip 1,
+   entry, letSkip 1, jnzT]
+
+c0_subexpr! mulIteSub from bv_blast_mul_body at
+  [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 3, loadSkip 1,
+   body 0, letSkip 1, jnzF, letSkip 1, jnzF,
+   callSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   body 0, letSkip 1, jnzT, letSkip 4, loadSkip 1,
+   entry, letSkip 1, jnzT,
+   body 0, letSkip 1, jnzF, body 0, letSkip 1, jnzF,
+   callSkip 1, callSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF]
 
 private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
     (hRel : Γ.Has "bv_lits_release" bvLitsReleaseSpec)
@@ -69,32 +89,10 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
       (∃ hdrR gR awR htR lpR,
         MulOuterInv aOff bOff w hdr0 g0 lp0 R (s + 1, hdrR, gR, awR, htR, lpR) mR h) →
       J_rel (jNext, ()) mR)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig) (aigWords' : List (BitVec 64))
-      (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-      hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
-      litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr'.oom ≠ 0#32) →
-      (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr'.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    wp Γ Q X (mulIteExpr h w hdr0.lits_len (hdr0.lits_len + w) ys added
-      (hdr0.lits_len + w + w) hdr0.lits_ptr J_rel) mA := by
-  dsimp only [mulIteExpr, m2Cmp, m2Bin, m2AddrLit, m2LoadLit, m2LoadOom, m2Zext, m2Add64]
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
+    wp Γ Q X (mulIteSub h w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w) ys
+      (J_rel, ()) (hdr0.lits_len + w + w) added) mA := by
+  dsimp only [mulIteSub]
   have hadded_n : added.toNat = hdr0.lits_len.toNat + w.toNat + w.toNat := by
     rw [hadded_eq, hl2_eq]
   refine wp_while_state (ts := [i32])
@@ -137,7 +135,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
           sym =>
             fsteps
             ftactic =>
-              c0_hcall hIte
+              refine wp_call_of_spec _ _ (hIte _ _ _ _ ?_); try simp only [vals, Arg.val]
               refine ⟨hdrJ, gJ, awJ, htJ, array (t := i32) hdr0.lits_ptr lpJ ⋆ R, haigJ,
                 fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_ysJ,
                   by rw [hadd_ag, haigJ.aig_len_eq]; exact hwf_addJ j hj_lt,
@@ -243,35 +241,13 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
       (∃ hdrR gR awR htR lpR,
         MulOuterInv aOff bOff w hdr0 g0 lp0 R (s + 1, hdrR, gR, awR, htR, lpR) mR h) →
       J_next (jNext, ()) mR)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig) (aigWords' : List (BitVec 64))
-      (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-      hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
-      litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr'.oom ≠ 0#32) →
-      (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr'.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    wp Γ Q X (mulIterExpr h aOff w hdr0.lits_len (hdr0.lits_len + w) (hdr0.lits_len + w)
-      (BitVec.ofNat 32 s) ys hdr0.lits_ptr J_next) mS := by
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
+    wp Γ Q X (mulIterSub h aOff w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w)
+      (hdr0.lits_len + w) (BitVec.ofNat 32 s) ys (J_next, ())) mS := by
   have _ := hslb
   have hlen0_cap : hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat := by
     unfold sliceOkBool at hsla; simp only [decide_eq_true_eq] at hsla; exact hsla.1
-  dsimp only [mulIterExpr, m2Cmp, m2Bin, m2AddrLit, m2LoadLit, m2LoadOom, m2Zext, m2Add64]
+  dsimp only [mulIterSub]
   rcases hinvS with ⟨_, _, hfrS, hextS, haigS, hoomS, hlenS, hlpS_len, hpreS, hwfS, hevS, hmS⟩
   refine wp_while_state (ts := [i32]) (α := Nat × List (BitVec 32))
     (fun (j, _) => (BitVec.ofNat 32 j, ())) (fun (j, _) => s - j)
@@ -381,7 +357,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                     refine ⟨by rw [hlenS, hl2_eq, hfrS.lits_cap]; omega,
                       fun hw => by rw [hfrS.lits_ptr]; exact hsla.2.1 hw,
                       by rw [hlenS, hl2_eq, hl1_eq]; omega, by rw [hlenS, hl2_eq, hl1_eq]; omega⟩
-                  c0_hcall hAdd
+                  refine wp_call_of_spec _ _ (hAdd _ _ _ _ ?_); try simp only [vals, Arg.val]
                   refine ⟨hdrS, gS, awS, htS, lpC, R, haigS,
                     (by rw [hlpC_len, hcap0, hfrS.lits_cap]),
                     fun _ => ⟨hoomS, rfl, hsl_out, hsl_sh⟩,
@@ -497,32 +473,10 @@ private theorem mul_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m0 : Mem 64
     (hwfa0 : SliceLitsWf g0 lp0 aOff.toNat w.toNat)
     (hwfb0 : SliceLitsWf g0 lp0 bOff.toNat w.toNat)
     (hinv0 : MulOuterInv aOff bOff w hdr0 g0 lp0 R (1, hdrS0, gS0, awS0, htS0, lpS0) m0 h)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig) (aigWords' : List (BitVec 64))
-      (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-      hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
-      litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr'.oom ≠ 0#32) →
-      (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr'.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    wp Γ Q X (mulLoopExpr h aOff bOff w hdr0.lits_len (hdr0.lits_len + w)
-      (hdr0.lits_len + w) hdr0.lits_ptr jInit) m0 := by
-  dsimp only [mulLoopExpr, m2Cmp, m2Bin, m2AddrLit, m2LoadLit, m2LoadOom, m2Zext, m2Add64]
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
+    wp Γ Q X (mulLoopSub h aOff bOff w hdr0.lits_len hdr0.lits_ptr jInit (hdr0.lits_len + w)
+      (hdr0.lits_len + w)) m0 := by
+  dsimp only [mulLoopSub]
   refine wp_while_state (ts := [i32, i32])
     (α := BitVec 32 × Nat × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32) ×
       List (BitVec 32))
@@ -632,9 +586,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
     Func.wp Γ bv_blast_mul_body xs m Q X := by
   rcases xs with ⟨h, aOff, bOff, w, ⟨⟩⟩
   rcases hpre with ⟨hdr0, g0, aw0, ht0, lp0, R, haig0, hcap0, _, hwf_imp, hm0, hQ⟩
-  dsimp only [Func.wp]
-  rw [bv_blast_mul_split_eq]
-  dsimp only [m2Cmp, m2Bin, m2Add64, m2Zext, m2LoadLit, m2AddrLit, m2LoadOom]
+  dsimp only [Func.wp, bv_blast_mul_body]
   refine wp_join_state (ts := []) (α := Unit) (fun _ => ())
     (fun _ mB =>
       (hdr0.oom ≠ 0#32 ∨ sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false) ∧
@@ -764,7 +716,8 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                           sym =>
                                             fsteps
                                             ftactic =>
-                                              c0_hcall hAnd
+                                              refine wp_call_of_spec _ _ (hAnd _ _ _ _ ?_)
+                                              try simp only [vals, Arg.val]
                                               refine ⟨hdrJ, gJ, awJ, htJ,
                                                 array (t := i32) hdr0.lits_ptr lpJ ⋆ R, haigJ,
                                                 fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_y0J,

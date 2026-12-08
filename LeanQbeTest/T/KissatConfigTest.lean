@@ -12,6 +12,7 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 meta import LeanQbe.T.Examples.Kissat.Src.Config
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
@@ -277,15 +278,15 @@ abbrev kcfg_sat_wf := @LeanQbe.T.Examples.Kissat.Src.Config.kissat_config_sat_wf
 abbrev kcfg_uns_wf := @LeanQbe.T.Examples.Kissat.Src.Config.kissat_config_unsat_wf
 abbrev kcfg_set_wf := @LeanQbe.T.Examples.Kissat.Src.Config.kissat_set_configuration_wf
 
-#print axioms kcfg_fns_wf
-#print axioms kcfg_mod_acyc
-#print axioms kcfg_cls_acyc
-#print axioms kcfg_cls_wf
-#print axioms kcfg_get_wf
-#print axioms kcfg_flag_wf
-#print axioms kcfg_def_wf
-#print axioms kcfg_pln_wf
-#print axioms kcfg_bsc_wf
-#print axioms kcfg_sat_wf
-#print axioms kcfg_uns_wf
-#print axioms kcfg_set_wf
+#assert_std3 kcfg_fns_wf
+#assert_std3 kcfg_mod_acyc
+#assert_std3 kcfg_cls_acyc
+#assert_std3 kcfg_cls_wf
+#assert_std3 kcfg_get_wf
+#assert_std3 kcfg_flag_wf
+#assert_std3 kcfg_def_wf
+#assert_std3 kcfg_pln_wf
+#assert_std3 kcfg_bsc_wf
+#assert_std3 kcfg_sat_wf
+#assert_std3 kcfg_uns_wf
+#assert_std3 kcfg_set_wf

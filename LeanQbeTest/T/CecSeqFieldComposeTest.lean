@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Cec.Seq.Model
 import LeanQbe.T.Examples.Cec.Seq.StepMiter
 import LeanQbe.T.Examples.Cec.Seq.Compose
 import LeanQbe.T.Examples.Cec.Seq.FieldCompose
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Tests & Axiom Audits for Field-Level Hierarchical CEC (`Cec.Seq.FieldCompose`)
@@ -1132,20 +1133,20 @@ theorem bigFieldAcyclic_rfl : checkFieldAcyclic bigEdges bigRanks = true := rfl
 
 /-! ## 4. Kernel `#print axioms` Checks (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Seq.fieldRank_lifts_portAcyclic
-#print axioms LeanQbe.T.Examples.Cec.Seq.fieldCheck_lifts_portAcyclic
-#print axioms LeanQbe.T.Examples.Cec.Seq.fieldDep_lifts_subDep
-#print axioms LeanQbe.T.Examples.Cec.Seq.listedFieldDep_lifts_subDep
-#print axioms LeanQbe.T.Examples.Cec.Seq.fieldDep_lifts_glueDep
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_equiv_of_fieldAcyclic
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_reuse_identical_of_fieldAcyclic
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_equiv_of_manifest
-#print axioms hs_composed_traceEquiv
-#print axioms hs_nonvacuous_agree
-#print axioms batch_manifest_traceEquiv
-#print axioms batch_reuse_identical_traceEquiv
-#print axioms laneGold_listedSubDep
-#print axioms bigFieldAcyclic_rfl
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.fieldRank_lifts_portAcyclic
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.fieldCheck_lifts_portAcyclic
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.fieldDep_lifts_subDep
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.listedFieldDep_lifts_subDep
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.fieldDep_lifts_glueDep
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_equiv_of_fieldAcyclic
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_reuse_identical_of_fieldAcyclic
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_equiv_of_manifest
+#assert_std3 hs_composed_traceEquiv
+#assert_std3 hs_nonvacuous_agree
+#assert_std3 batch_manifest_traceEquiv
+#assert_std3 batch_reuse_identical_traceEquiv
+#assert_std3 laneGold_listedSubDep
+#assert_std3 bigFieldAcyclic_rfl
 
 end
 

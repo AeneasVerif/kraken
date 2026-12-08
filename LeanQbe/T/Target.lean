@@ -589,6 +589,36 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
   opZ? : Option ((Reg → Bool) → {sig rs : List Ty} → OpCode sig rs →
     Tup (PArg Reg VReg Cond) sig → Tup (PDst Reg VReg Cond) rs → VariantHint →
     Option (List Directive × FlagMask)) := none
+  /-- Scratch-constant-tracking fused `(va &&& vb) ==/!= 0` bit-test lowering. -/
+  testOpScr? : Option (List (Reg × BitVec 64) → (w : Nat) → (neg : Bool) →
+    PArg Reg VReg Cond (.bits w) → PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64))) := none
+  /-- Scratch-constant-tracking fused `(load (.bits w) addr &&& vb) ==/!= 0` bit-test lowering. -/
+  testMemScr? : Option (List (Reg × BitVec 64) → (w : Nat) → (neg : Bool) → AddrArg Reg →
+    PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64))) := none
+  /-- Optional fused load + compare-against-zero branch: jump to `l` iff
+  `co.evalBits (load (.bits w) a) 0#w` (e.g. `ldrb` + `tbz`, no compare into flags). -/
+  cmpZeroMemJcc? : Option (CmpOp → (w : Nat) → AddrArg Reg → Sym →
+    Option (List Directive × FlagMask)) := none
+  /-- `zext 32 64` scaled-index form of `cmpZeroMemJcc?` at address
+  `base + ((zext 32 64 idx) <<< sc) + disp`. -/
+  cmpZeroMemZextIdxJcc? : Option (CmpOp → (w : Nat) → Reg → Reg → AddrScale → Int64 → Sym →
+    Option (List Directive × FlagMask)) := none
+  /-- Operand-position-aware `preferRegImm?` (`code`, argument index, width `n`, `c64`), consulted
+  instead of `preferRegImm?` when present. -/
+  preferRegImmArg? :
+    Option ({sig rs : List Ty} → OpCode sig rs → Nat → Nat → BitVec 64 → Bool) := none
+
+/-- Live-GPR preference for the `n`-bit immediate `c64` at argument `idx` of `code`
+(`preferRegImmArg?`, falling back to the position-independent `preferRegImm?`). -/
+def GprIsa.prefersRegImm {Reg VReg Cond Directive : Type}
+    (g : GprIsa Reg VReg Cond Directive) {sig rs : List Ty} (code : OpCode sig rs)
+    (idx n : Nat) (c64 : BitVec 64) : Bool :=
+  match g.preferRegImmArg?, g.preferRegImm? with
+  | some fn, _ => fn code idx n c64
+  | none, some fn => fn code n c64
+  | none, none => false
 
 structure VecIsa (Reg VReg Cond Directive : Type) where
   vecScratch : List VReg
@@ -1441,6 +1471,25 @@ structure GprTargetHooksExt {R V C D : Type} (M : Machine R V C D) (g : GprIsa R
         (n = 32 → g.zeroUpper32SelectNeg = true → M.getGpr s' rd = res.setWidth 64) ∧
         M.mem s' = M.mem s) post :=
     by intros; contradiction
+  cmpZeroMemJcc_spec : ∀ {fn h k j co w a l c clob va s post},
+    g.cmpZeroMemJcc? = some fn → fn co w a l = some (c, clob) →
+    c.IsInfixAt (M.prog h) k → M.labelAddr h l = M.addrOf h j →
+    (∀ r ∈ a.regs, r ∉ scratch) →
+    loadVal (M.mem s) (.bits w) (a.eval (M.getGpr s)) = some va →
+    (∀ s', M.Frame g.condReads s s' scratch [] clob → M.mem s' = M.mem s →
+      (co.evalBits va 0#w = true → M.Run h j s' post) ∧
+      (co.evalBits va 0#w = false → M.Run h (k + c.length) s' post)) →
+    M.Run h k s post := by intros; contradiction
+  cmpZeroMemZextIdxJcc_spec : ∀ {fn h k j co w rb ri sc disp l c clob va vb vi s post},
+    g.cmpZeroMemZextIdxJcc? = some fn → fn co w rb ri sc disp l = some (c, clob) →
+    c.IsInfixAt (M.prog h) k → M.labelAddr h l = M.addrOf h j →
+    rb ∉ scratch → ri ∉ scratch →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    (∀ s', M.Frame g.condReads s s' scratch [] clob → M.mem s' = M.mem s →
+      (co.evalBits va 0#w = true → M.Run h j s' post) ∧
+      (co.evalBits va 0#w = false → M.Run h (k + c.length) s' post)) →
+    M.Run h k s post := by intros; contradiction
 
 /-- Complete scalar GPR target contract combining `GprTargetCore`, `GprTargetHooks`, and
 `GprTargetHooksExt`. -/
@@ -1955,6 +2004,39 @@ structure GprTargetExt {R V C D : Type} [DecidableEq R] (M : Machine R V C D)
       (fun s' => AbiGprHolds (M.getGpr s' rd) .bool
           ((if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#w) ∧
         M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  testOpScr_spec :
+    ∀ {fn h k scr w neg pa pb pd c clob scrOut va vb s post},
+    g.testOpScr? = some fn →
+    fn scr w neg pa pb pd = some (c, clob, scrOut) →
+    (∀ r ∈ pa.gprs ++ pb.gprs, r ∉ scratch) → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    ScrOk M scratch scr s →
+    M.PArgHolds s (.bits w) pa va → M.PArgHolds s (.bits w) pb vb →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w
+        M.PDstHolds s' .bool pd res ∧
+        (g.hasTestFlags = true → clob ≠ FlagMask.none →
+          ∀ cc, g.condOfCmp? (if neg then .ne else .eq) = some cc → M.evalCond s' cc = res) ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s') post :=
+    by intros; contradiction
+  testMemScr_spec :
+    ∀ {fn h k scr w neg a pb pd c clob scrOut va vb s post},
+    g.testMemScr? = some fn →
+    fn scr w neg a pb pd = some (c, clob, scrOut) →
+    (∀ r ∈ a.regs ++ pb.gprs, r ∉ scratch) → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    ScrOk M scratch scr s →
+    loadVal (M.mem s) (.bits w) (a.eval (M.getGpr s)) = some va →
+    M.PArgHolds s (.bits w) pb vb →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w
+        M.PDstHolds s' .bool pd res ∧
+        (g.hasTestFlags = true → clob ≠ FlagMask.none →
+          ∀ cc, g.condOfCmp? (if neg then .ne else .eq) = some cc → M.evalCond s' cc = res) ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s') post :=
     by intros; contradiction
 
 structure Target extends Isa where

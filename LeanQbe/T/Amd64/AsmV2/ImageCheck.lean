@@ -436,15 +436,15 @@ private theorem lblIdx_surj (prog : List _root_.Directive) :
 
 /-- Byte offset of directive `j` in the layout of `prog` at `base`. -/
 private abbrev offAt (rc : RelaxChoices) (prog : _root_.Program) (base : Int64) (j : Nat) : Nat :=
-  (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog).sizeBefore j
+  ((mkX64V2Layout rc prog base).apply prog).sizeBefore j
 
 private theorem sizeBefore_succ' (rc : RelaxChoices) (prog : _root_.Program) (base : Int64)
     {i : Nat} {d : _root_.Directive} (hgi : prog[i]? = some d) :
     offAt rc prog base (i + 1) = offAt rc prog base i +
-      @Kraken.Layout.size _root_.Instr ConstExpr (mkX64V2Layout rc prog base) d i :=
+      (mkX64V2Layout rc prog base).size d i :=
   Kraken.Executable.sizeBefore_succ _
-    (c := ⟨d, @Kraken.Layout.size _root_.Instr ConstExpr (mkX64V2Layout rc prog base) d i⟩)
-    (by rw [@_root_.Layout.apply_getElem? (mkX64V2Layout rc prog base), hgi]; rfl)
+    (c := ⟨d, (mkX64V2Layout rc prog base).size d i⟩)
+    (by rw [Kraken.LayoutSpec.apply_getElem?, hgi]; rfl)
 
 private theorem brIdxAt_succ' {prog : _root_.Program} {i : Nat} {d : _root_.Directive}
     (hgi : prog[i]? = some d) : brIdxAt prog (i + 1) 0 = brIdxStep d (brIdxAt prog i 0) := by
@@ -455,7 +455,7 @@ private theorem instr_size {rc : RelaxChoices} {prog : _root_.Program} (base : I
     {i : Nat} {ins : _root_.Instr} {bs : List UInt8} {br' pc : Nat} {L : String → Option Nat}
     (hgi : prog[i]? = some (.instr ins))
     (hemit : encodeDirectiveAt rc L pc (brIdxAt prog i 0) (.instr ins) = .ok (bs, br')) :
-    @Kraken.Layout.size _root_.Instr ConstExpr (mkX64V2Layout rc prog base) (.instr ins) i =
+    (mkX64V2Layout rc prog base).size (.instr ins) i =
       bs.length ∧ br' = brIdxAt prog (i + 1) 0 := by
   have hst := (encodeDirectiveAt_instr_sound (lookup := L) (0 : Int64)
     (labels := fun sym => match L sym with
@@ -605,7 +605,7 @@ private theorem checkDirs_sound (rc : RelaxChoices) (prog : _root_.Program) (bas
       · next hsl =>
         refine fin acc
           (ih hints (i + 1) _ br li acc (Nat.succ_le_of_lt hi_lt) hdrop'
-            (by rw [hsb, hpc]; simp [Kraken.Layout.size]) (by rw [hbrS, hbr]; rfl)
+            (by rw [hsb, hpc]; simp [Kraken.LayoutSpec.size]) (by rw [hbrS, hbr]; rfl)
             (by rw [hliS, hli]; rfl) h)
           (fun p hp => hp) (fun _ => ?_)
         show sliceOk n (offAt rc prog base i) a.data.toList = true
@@ -1071,7 +1071,7 @@ private theorem checkImageOk_facts {rc : RelaxChoices} {prog : _root_.Program} {
 public theorem checkImageOk_small {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
-    (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog).sizeBefore prog.length < 2 ^ 64 := by
+    ((mkX64V2Layout rc prog base).apply prog).sizeBefore prog.length < 2 ^ 64 := by
   obtain ⟨_, hlen, hsz, _⟩ := checkImageOk_facts hc base
   show offAt rc prog base prog.length < 2 ^ 64
   rw [hsz]; exact hlen
@@ -1093,7 +1093,7 @@ private theorem checkImageOk_refines {rc : RelaxChoices} {prog : _root_.Program}
   have hu : @_root_.Host.LabelsUnique (x64V2HostOfOk hc base) :=
     fun i j l hi hj => hu0 i j l hi hj
   have hlbl : ∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
-      x64LabelsOf (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog) sym =
+      x64LabelsOf ((mkX64V2Layout rc prog base).apply prog) sym =
         base + Int64.ofNat tpc := by
     intro hh sym tpc hl
     obtain ⟨k, hk, hoff⟩ := hres hh sym tpc hl
@@ -1142,7 +1142,7 @@ private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : _root_.Program} 
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64)
     (hfit : base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64) :
     (x64V2HostOfOk hc base).prog = prog ∧
-    (x64V2HostOfOk hc base).layout = mkX64V2Layout rc prog base ∧
+    (x64V2HostOfOk hc base).layout.toSpec = mkX64V2Layout rc prog base ∧
     X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
       (x64V2HostOfOk hc base) := by
   obtain ⟨hu, href⟩ := checkImageOk_refines hc base
@@ -1189,7 +1189,7 @@ public theorem checkImage_text_size {rc : RelaxChoices} {prog : _root_.Program}
 public theorem checkImage_small {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
-    (Kraken.Layout.apply (mkX64V2Layout rc prog base) prog).sizeBefore prog.length < 2 ^ 64 :=
+    ((mkX64V2Layout rc prog base).apply prog).sizeBefore prog.length < 2 ^ 64 :=
   checkImageOk_small (CheckImageOk.of_checkImage h) base
 
 /-- The Kraken x86-64 `Host` family of a validated image: `prog` laid out by `mkX64V2Layout` at
@@ -1218,7 +1218,7 @@ public theorem checkImage_loaded {rc : RelaxChoices} {prog : _root_.Program} {w 
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64)
     (hfit : base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64) :
     (x64V2HostOfCheck h base).prog = prog ∧
-    (x64V2HostOfCheck h base).layout = mkX64V2Layout rc prog base ∧
+    (x64V2HostOfCheck h base).layout.toSpec = mkX64V2Layout rc prog base ∧
     X64V2CodeLoaded XedKrakenDecodeRel (CodeImage.ofNat .x86_64 n entries) base
       (x64V2HostOfCheck h base) :=
   checkImageOk_loaded (CheckImageOk.of_checkImage h) base hfit

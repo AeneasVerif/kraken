@@ -10,22 +10,28 @@ public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-!
 # Kissat FrameCalc V2 Proof Prelude (`Proofs.Lib.ProofPrelude`)
 
-Single import for new/ported Kissat V2 proof files, activating `FrameCalc`, `Std.C0`, `C0Stepper`,
-`FrameCalcExt.{SubExpr, LoopTactic, ListSimp}`, `ArrSetAuto`, `wnf_omega`, `fc_fields`, and
+Single import for new/ported Kissat V2 and Vibesat proof files, activating `FrameCalc`, `Std.C0`,
+`C0Stepper`, `FrameCalcExt.{SubExpr, LoopTactic, ListSimp}`, `C0Grind` (`c0_grind`,
+`c0_bv_bit_grind`, `c0_bv_pack`), `Common.BitVec`, `ArrSetAuto`, `wnf_omega`, `fc_fields`, and
 1-line `ArrSet` dischargers `arr_congr` and `arr_lens_sub`.
 
 Recommended file header for new Kissat proof files:
 ```lean
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+  LeanQbe.T.Examples.Kissat.Proofs.Common
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -325,3 +331,35 @@ macro "arr_congr" : grind => `(grind| tactic => arr_congr)
 macro "arr_lens_sub" : grind => `(grind| tactic => arr_lens_sub)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Lib
+
+/- Re-export `C0Grind` + `Common.BitVec` `[scoped grind]` pack under `LeanQbe.T.FC` so any module
+importing `ProofPrelude` with `open scoped LeanQbe.T.FC` activates them automatically. -/
+namespace LeanQbe.T.FC
+
+attribute [scoped grind =]
+  Nat.and_two_pow_sub_one_eq_mod
+  LeanQbe.T.bv_toNat_and_two_pow_sub_one
+  BitVec.toNat_ofNat BitVec.toNat_setWidth BitVec.truncate_eq_setWidth BitVec.setWidth_setWidth
+  LeanQbe.T.Examples.Kissat.Proofs.Common.nat_xor1_div2
+  LeanQbe.T.Examples.Kissat.Proofs.Common.nat_xor1_xor1
+  LeanQbe.T.Examples.Kissat.Proofs.Common.nat_two_mul_xor_one
+  LeanQbe.T.Examples.Kissat.Proofs.Common.nat_two_mul_add_one_xor_one
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_setWidth64_toNat
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_xor1_toNat
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_xor1_div2
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_lshr1_toNat
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_shr1_toNat
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv64_shr1_toNat
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv8_sext32_eq0_iff_all
+
+attribute [scoped grind hom]
+  UInt8.toBitVec_add UInt8.toBitVec_sub UInt8.toBitVec_mul
+  UInt8.toBitVec_and UInt8.toBitVec_or UInt8.toBitVec_xor
+  UInt16.toBitVec_add UInt16.toBitVec_sub UInt16.toBitVec_mul
+  UInt16.toBitVec_and UInt16.toBitVec_or UInt16.toBitVec_xor
+  UInt32.toBitVec_add UInt32.toBitVec_sub UInt32.toBitVec_mul
+  UInt32.toBitVec_and UInt32.toBitVec_or UInt32.toBitVec_xor
+  UInt64.toBitVec_add UInt64.toBitVec_sub UInt64.toBitVec_mul
+  UInt64.toBitVec_and UInt64.toBitVec_or UInt64.toBitVec_xor
+
+end LeanQbe.T.FC

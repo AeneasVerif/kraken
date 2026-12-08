@@ -8,6 +8,7 @@ import LeanQbe.T.Main
 import LeanQbe.T.Examples.Bignum
 import Kraken.AArch64.Parser
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Frame
 meta import LeanQbe.T.Main
@@ -117,7 +118,7 @@ theorem armGpr_variantHint_rfl :
 
 /-! ## 2. Concrete `Host.ofLayout` setup & small combinators -/
 
-@[instance_reducible] def iselLayout : Layout where
+@[instance_reducible] def iselLayout : LayoutSpec where
   start := 0x40000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -153,10 +154,10 @@ def div0Op2 : List Directive :=
 
 def div0Prog : List Directive := div0Op0 ++ div0Op1 ++ div0Op2
 
-theorem div0Prog_small : (Kraken.Layout.apply iselLayout div0Prog).sizeBefore div0Prog.length < 2 ^
+theorem div0Prog_small : (iselLayout.apply div0Prog).sizeBefore div0Prog.length < 2 ^
   64 := by
-  have : (Kraken.Layout.apply iselLayout div0Prog).sizeBefore div0Prog.length = 12 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  have : (iselLayout.apply div0Prog).sizeBefore div0Prog.length = 12 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
 
@@ -227,9 +228,9 @@ def bitOp3 : List Directive :=
 
 def bitProg : List Directive := bitOp0 ++ bitOp1 ++ bitOp2 ++ bitOp3
 
-theorem bitProg_small : (Kraken.Layout.apply iselLayout bitProg).sizeBefore bitProg.length < 2 ^ 64
+theorem bitProg_small : (iselLayout.apply bitProg).sizeBefore bitProg.length < 2 ^ 64
   := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
   decide
 
 @[instance_reducible] def bitHost : Host := Host.ofLayout bitProg iselLayout bitProg_small
@@ -301,10 +302,10 @@ def subbHi : List Directive :=
 
 def carryProg : List Directive := carryCf ++ addcLo ++ addcHi ++ subbLo ++ subbHi
 
-theorem carryProg_small : (Kraken.Layout.apply iselLayout carryProg).sizeBefore carryProg.length < 2
+theorem carryProg_small : (iselLayout.apply carryProg).sizeBefore carryProg.length < 2
   ^ 64 := by
-  have : (Kraken.Layout.apply iselLayout carryProg).sizeBefore carryProg.length = 28 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  have : (iselLayout.apply carryProg).sizeBefore carryProg.length = 28 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
 
@@ -425,9 +426,9 @@ def wfOp5 : List Directive :=
 def mulFunnelSelProg : List Directive := wfOp0 ++ wfOp1 ++ wfOp2 ++ wfOp3 ++ wfOp4 ++ wfOp5
 
 theorem mulFunnelSel_small :
-    (Kraken.Layout.apply iselLayout mulFunnelSelProg).sizeBefore mulFunnelSelProg.length < 2 ^ 64 :=
+    (iselLayout.apply mulFunnelSelProg).sizeBefore mulFunnelSelProg.length < 2 ^ 64 :=
       by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
   decide
 
 @[instance_reducible] def mulFunnelSelHost : Host :=
@@ -588,9 +589,9 @@ def sub3 : List Directive :=
 
 def subwordProg : List Directive := sub0 ++ sub1 ++ sub2 ++ sub3
 
-theorem subwordProg_small : (Kraken.Layout.apply iselLayout subwordProg).sizeBefore
+theorem subwordProg_small : (iselLayout.apply subwordProg).sizeBefore
   subwordProg.length < 2 ^ 64 := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
   decide
 
 @[instance_reducible] def subwordHost : Host :=
@@ -683,10 +684,10 @@ def spJnz : List Directive := (armGpr.jnzGpr .SP "L_taken").1
 def spProg : List Directive :=
   spMovi ++ spMov ++ spStFlag ++ spLdFlag ++ spSetcc ++ spJnz ++ [.label "L_taken"]
 
-theorem spProg_small : (Kraken.Layout.apply iselLayout spProg).sizeBefore spProg.length < 2 ^ 64 :=
+theorem spProg_small : (iselLayout.apply spProg).sizeBefore spProg.length < 2 ^ 64 :=
   by
-  have : (Kraken.Layout.apply iselLayout spProg).sizeBefore spProg.length = 60 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+  have : (iselLayout.apply spProg).sizeBefore spProg.length = 60 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
 
@@ -770,9 +771,9 @@ def jnzFalseProg : List Directive :=
   (armGpr.jnzGpr (.reg .X2) "L_taken").1 ++ armGpr.mov (.reg .X3) (.reg .X2) ++ [.label "L_taken"]
 
 theorem jnzFalseProg_small :
-    (Kraken.Layout.apply iselLayout jnzFalseProg).sizeBefore jnzFalseProg.length < 2 ^ 64 := by
-  have : (Kraken.Layout.apply iselLayout jnzFalseProg).sizeBefore jnzFalseProg.length = 8 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size,
+    (iselLayout.apply jnzFalseProg).sizeBefore jnzFalseProg.length < 2 ^ 64 := by
+  have : (iselLayout.apply jnzFalseProg).sizeBefore jnzFalseProg.length = 8 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
       jnzFalseProg, armJnzGpr, armMov]
     decide
   omega
@@ -947,9 +948,9 @@ def c6C1cProg : List Directive :=
     (.baseIdxDisp (.reg .X1) (.reg .X2) .s8 0)).elim [] Prod.fst
 
 theorem c6C1cProg_small :
-    (Kraken.Layout.apply iselLayout c6C1cProg).sizeBefore c6C1cProg.length < 2 ^ 64 := by
-  have : (Kraken.Layout.apply iselLayout c6C1cProg).sizeBefore c6C1cProg.length = 20 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+    (iselLayout.apply c6C1cProg).sizeBefore c6C1cProg.length < 2 ^ 64 := by
+  have : (iselLayout.apply c6C1cProg).sizeBefore c6C1cProg.length = 20 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
 
@@ -1028,24 +1029,24 @@ theorem c6_c1c_opt_witness {s : MachineData} {v : BitVec 32}
 
 /-! ## 9. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armClearFlags_noLab
-#print axioms LeanQbe.T.Arm64.armMov_noLab
-#print axioms LeanQbe.T.Arm64.armMovi_noLab
-#print axioms LeanQbe.T.Arm64.armSetcc_noLab
-#print axioms LeanQbe.T.Arm64.armJmp_noLab
-#print axioms LeanQbe.T.Arm64.armJcc_noLab
-#print axioms LeanQbe.T.Arm64.armJnzGpr_noLab
-#print axioms LeanQbe.T.Arm64.armLoad_noLab
-#print axioms LeanQbe.T.Arm64.armStore_noLab
-#print axioms LeanQbe.T.Arm64.armOp_noLab
-#print axioms div0_witness
-#print axioms bitCount_witness
-#print axioms carry_borrow_chain_witness
-#print axioms mul_funnel_select_witness
-#print axioms subword_garbage_witness
-#print axioms sp_corner_witness
-#print axioms jnzGpr_false_witness
-#print axioms c6_c1c_opt_witness
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armClearFlags_noLab
+#assert_std3 LeanQbe.T.Arm64.armMov_noLab
+#assert_std3 LeanQbe.T.Arm64.armMovi_noLab
+#assert_std3 LeanQbe.T.Arm64.armSetcc_noLab
+#assert_std3 LeanQbe.T.Arm64.armJmp_noLab
+#assert_std3 LeanQbe.T.Arm64.armJcc_noLab
+#assert_std3 LeanQbe.T.Arm64.armJnzGpr_noLab
+#assert_std3 LeanQbe.T.Arm64.armLoad_noLab
+#assert_std3 LeanQbe.T.Arm64.armStore_noLab
+#assert_std3 LeanQbe.T.Arm64.armOp_noLab
+#assert_std3 div0_witness
+#assert_std3 bitCount_witness
+#assert_std3 carry_borrow_chain_witness
+#assert_std3 mul_funnel_select_witness
+#assert_std3 subword_garbage_witness
+#assert_std3 sp_corner_witness
+#assert_std3 jnzGpr_false_witness
+#assert_std3 c6_c1c_opt_witness
 
 end LeanQbeTest.T.Arm64IselTest

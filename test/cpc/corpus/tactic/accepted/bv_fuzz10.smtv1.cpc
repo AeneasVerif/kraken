@@ -1,0 +1,8 @@
+(declare-const v0 (_ BitVec 1))
+(define @t1 () (bvsgt v0 v0))
+(define @t2 () (bvslt v0 v0))
+(assume @p1 @t1)
+(step @p2 (= @t2 false) :rule bv-lt-self :args (v0))
+(step @p3 (= @t1 @t2) :rule bv-sgt-eliminate :args (v0 v0))
+(step @p4 (= @t1 false) :rule trans :premises (@p3 @p2))
+(step @p5 false :rule eq_resolve :premises (@p1 @p4))

@@ -4,8 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Arm64.Determinism
 public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64
+public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
+import LeanQbe.T.Arm64.Determinism
 
 /-!
 # AAPCS64 Arm64 Vibesat Determinism (`Claims/Arm64/DeterminismVibesat.lean`)
@@ -26,7 +29,7 @@ namespace LeanQbe.Claims.Arm64.DeterminismVibesat
 
 public section
 
-open Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Determinism LeanQbe.T.Wasm
+open Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.DetReloc
@@ -90,9 +93,20 @@ public theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Arm64.Determinism.vibesat_solve_bytes_det_arm64 hdec haux hsub hwf hnm hmem hty
-    hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+  have hmax : vibesatArm64GuestBound + armTarget.frame.raBytes ≤ 2 ^ 64 := by decide
+  obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry hdisj
+    hGuestEntrySig hGuestReloc guestCert hacyc hble hmax vibesatArm64HostCert rfl rfl
+  refine ⟨F, fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes workInit s ra R
+      hbuf hx0 hx1 hx2 hx3 hx4 hsp hmemPre => ?_⟩
+  have ⟨ha, hra, hsp', hmem'⟩ := Determinism.abi_det_pre arm64KissatAbi (ra := ra)
+    ⟨hx0, hx1, hx2, hx3, hx4⟩ hsp hmemPre
+  have hev := hdet hh k_g k_h hc_g hc_h hu cnfBytes workInit fuel cnfPtr workPtr hbuf s ra R ha
+    hra hsp' hmem'
+  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
+  rcases hpost with ⟨hpc, hrets, hrest, workOut, hwl, h10, hsc, hmemOut⟩
+  have ⟨hx0', hcal, hmemOut'⟩ := Determinism.abi_det_post arm64KissatAbi hrets hrest hmemOut
+  exact ⟨hpc, hx0', hcal.1, hcal.2, workOut, hwl, fun hr => h10 (hx0'.symm.trans hr), hsc, hmemOut'⟩
 
 /-- Zero-initialized work buffer specialization for AAPCS64 Arm64 Vibesat. -/
 public theorem vibesat_solve_bytes_zero_work_det_arm64 {maxBG : Nat} {cfg : WNormConfig}
@@ -141,9 +155,19 @@ public theorem vibesat_solve_bytes_zero_work_det_arm64 {maxBG : Nat} {cfg : WNor
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Arm64.Determinism.vibesat_solve_bytes_zero_work_det_arm64 hdec haux hsub hwf hnm hmem
-    hty hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+  obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_arm64 hdec haux hsub hwf hnm hmem hty hfEntry hdisj
+    hGuestEntrySig hGuestReloc guestCert hacyc hble
+  refine ⟨fun cb wl fl =>
+      ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
+    fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes wlen s ra R hbuf hx0 hx1
+      hx2 hx3 hx4 hsp hmemPre => ?_⟩
+  have hw_len : (List.replicate wlen (0 : UInt8)).length = wlen := List.length_replicate
+  have hev := hdet k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes (List.replicate wlen 0) s ra R
+    (by rw [hw_len]; exact hbuf) hx0 hx1 hx2 (by rw [hw_len]; exact hx3) hx4 hsp hmemPre
+  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
+  rcases hpost with ⟨hpc, hx0', hcal, hsp', wOut, hwl, h10, _, hmemOut⟩
+  exact ⟨hpc, hx0', hcal, hsp', wOut, hwl.trans hw_len, h10, hmemOut⟩
 
 end
 

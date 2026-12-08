@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
 import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Closed Linked Front-Door + CEC + Bitblast + Kissat Composition (`Cec/FrontDoor/Link.lean`)

@@ -28,12 +28,13 @@ set_option autoImplicit false
 namespace LeanQbe.T.FastInterp
 
 /-- Immutable packed VM runtime environment (`fns`, 64-bit `consts` pool, `cold` escape table,
-and validated `limbs` side-table for `LimbKernel` macro-op dispatch). -/
+validated `limbs` side-table, and unified `stdKernels` side-table for opcode `130`). -/
 public structure PackEnv where
   fns : Array FnInfo
   consts : ByteArray
   cold : Array Instr
   limbs : Array LimbKernelDesc
+  stdKernels : Array StdKernelEntry := #[]
   deriving Inhabited
 
 @[expose, always_inline] public def packSext8 (x : UInt64) : Int64 :=
@@ -705,7 +706,7 @@ private theorem runSafeSlow_done_eq {P : Prog} {s : VM.State} (hs : VM.SafeHalts
       have h : VM.StepOut.next ⟨pc1, hi1, mem1, stk1, rc1⟩ = .done rs mem := heq.symm.trans hstep
       cases h
 
-private theorem packedStepRel_to_packStepSpec {P : Prog} {c : BankCfg} {out : BankOut}
+public theorem packedStepRel_to_packStepSpec {P : Prog} {c : BankCfg} {out : BankOut}
     (hrel : PackedStepRel P c out) :
     ∀ (n : Nat) (s : VM.State) (hn : VM.SafeHaltsIn P n s),
       PackStateRel P s c →
@@ -845,7 +846,7 @@ and jumps straight to `fn.entry + desc.exitOff`; falls back to `stepPackCold` on
 or `!bank.dirtyOk`. -/
 @[expose, noinline] public def stepPackLimb (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
     (w : @& ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
@@ -902,7 +903,7 @@ or `!bank.dirtyOk`. -/
 entries and returns directly to the caller; falls back to `stepPackCold` on guard failure. -/
 @[expose, noinline] public def stepPackNatDiv (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
     (w : @& ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
@@ -931,6 +932,166 @@ entries and returns directly to the caller; falls back to `stepPackCold` on guar
       subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
     have hidx := decodeWord_natDiv_bound hOp hdec
     have hsafe := cast_hins (decodeWord_natDiv_ins hOp hdec).symm hs.hins
+    stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
+      (pimm w pcByte hf hz) hidx hsafe
+
+/-- Out-of-line unified stdlib kernel macro-op dispatcher (`opcode 130`, `6` runtime C args:
+`env, w, pcByte, hi, mem, bank`). Dispatches `MemKernel`, `LimbAddKernel`, `ScanKernel`,
+`Leb128Kernel`, and `MemBitKernel` directly via `env.stdKernels[kIdx]`, preserving bit-exact
+`VM.runSafeSlow` equality (falling back to `stepPackCold` on guard failure, `!bank.dirtyOk`, or
+separation-logical `.natGcd`). -/
+@[expose, noinline] public def stepPackLimbStd (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : @& ByteArray) (hw : w = pp.words)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size)
+    (hOp : pb0 w hf = stdKernelOpcode) : BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hz : w.size < packWordsLimit := hw ▸ checkMeta_words_lt hm
+  have hpcB := packHaltsByte_pcByte hm hp
+  have hs := packHaltsByte_bankSafe hm hp
+  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  let coldFallback : Unit → BankOut := fun _ =>
+    have hdec : decodeWord w env.consts env.cold pcByte hf hz =
+        some (P.code.uget (pcByte >>> 3) hs.hpc) := by
+      subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
+    have hidx := decodeWord_stdKernel_bound hOp hdec
+    have hsafe := cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
+    stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
+      (pimm w pcByte hf hz) hidx hsafe
+  if hdir : bank.dirtyOk = true then
+    have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
+    have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
+      subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
+    have hstd := checkPacked_stdKernel_sound hchk hs.hpc hOp'
+    let kIdxU := (pfn23 w pcByte hf hz).toUSize
+    have hk : kIdxU.toNat < env.stdKernels.size := by
+      have h1 : (pfn23 w pcByte hf hz).toNat < env.stdKernels.size := by
+        subst henv; subst hw
+        rw [pfn23_off_eq hpcB hf hf' hz]
+        exact hstd.1
+      simpa [kIdxU, UInt16.toNat_toUSize] using h1
+    let ent := env.stdKernels.uget kIdxU hk
+    have hentEq : ent =
+        pp.stdKernels[(pfn23 pp.words ((pcByte >>> 3) * 8) hf'
+          (checkMeta_words_lt hm)).toNat]'hstd.1 := by
+      subst henv; subst hw
+      have hki : kIdxU.toNat =
+          (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat := by
+        simp only [kIdxU, UInt16.toNat_toUSize, pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]
+      simp only [ent, Array.uget, hki]
+    have hfn : ent.fnIdx.toUSize.toNat < env.fns.size := by
+      rw [hfns, UInt32.toNat_toUSize, hentEq]
+      exact hstd.2.2.1
+    let fn := env.fns.uget ent.fnIdx.toUSize hfn
+    match ent.desc with
+    | .mem d =>
+      match execMemKernelHi d hi mem hs.hhi with
+      | some (hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .limbAdd d =>
+      if System.Platform.numBits == 64 then
+        match execLimbAddHi d hi mem hs.hhi with
+        | some (hi', mem') =>
+          .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
+        | none => coldFallback ()
+      else coldFallback ()
+    | .scan d =>
+      if System.Platform.numBits == 64 then
+        match execScanKernelHi d hi mem hs.hhi with
+        | some (exitOff, hi') =>
+          .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem bank
+        | none => coldFallback ()
+      else coldFallback ()
+    | .leb128 d =>
+      match execLeb128KernelHi d hi mem hs.hhi with
+      | some (ex, hi') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff ex)).toUSize <<< 3) hi' mem bank
+      | none => coldFallback ()
+    | .memBit d =>
+      match execMemBitKernelHi d hi mem hs.hhi with
+      | some (ex, hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + d.targetOff ex)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .natGcd => coldFallback ()
+    | .indirectScan d =>
+      match execIndirectScanHi d hi mem hs.hhi with
+      | some (exitOff, hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .sortShift d =>
+      match execSortShiftHi d hi mem hs.hhi with
+      | some (hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .float64 _ => coldFallback ()
+  else
+    coldFallback ()
+
+/-- Whole-function guarded `NatGcdKernel` macro-op step (`opcode 130`, `subop = 5`).
+Executes `natGcdBankStep` on validated canonical `bn_nat_gcd` entries (proved separation-logically
+sound in `Pack64NatGcdLemmas.stepPackNatGcd_refines`); falls back to `stepPackCold` on guard
+failure. -/
+@[expose, noinline] public def stepPackNatGcd (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : @& ByteArray) (hw : w = pp.words)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size)
+    (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
+    BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hz : w.size < packWordsLimit := hw ▸ checkMeta_words_lt hm
+  have hpcB := packHaltsByte_pcByte hm hp
+  have hs := packHaltsByte_bankSafe hm hp
+  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  match natGcdBankStep hi mem bank hs.hhi hs.hmem hs.hbank hstk with
+  | some out => bankOutToByte out
+  | none =>
+    have hdec : decodeWord w env.consts env.cold pcByte hf hz =
+        some (P.code.uget (pcByte >>> 3) hs.hpc) := by
+      subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
+    have hidx := decodeWord_stdKernel_bound hOp hdec
+    have hsafe := cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
+    stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
+      (pimm w pcByte hf hz) hidx hsafe
+
+/-- Whole-function guarded `Pack64Float64` macro-op step (`opcode 130`, `subop = 8`).
+Executes pure-integer bit-exact `float64BankStep` (`f64u_add` / `f64u_mul`) on validated canonical
+entries (proved bit-exact in `Pack64Float64Lemmas.stepPackFloat64_refines`); falls back to
+`stepPackCold` on guard failure. -/
+@[expose, noinline] public def stepPackFloat64 (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : @& ByteArray) (hw : w = pp.words)
+    (op : Float64Op) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size)
+    (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
+    BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hz : w.size < packWordsLimit := hw ▸ checkMeta_words_lt hm
+  have hpcB := packHaltsByte_pcByte hm hp
+  have hs := packHaltsByte_bankSafe hm hp
+  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  match float64BankStep op hi mem bank hs.hhi hs.hbank hstk with
+  | some out => bankOutToByte out
+  | none =>
+    have hdec : decodeWord w env.consts env.cold pcByte hf hz =
+        some (P.code.uget (pcByte >>> 3) hs.hpc) := by
+      subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
+    have hidx := decodeWord_stdKernel_bound hOp hdec
+    have hsafe := cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
     stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
       (pimm w pcByte hf hz) hidx hsafe
 
@@ -1220,7 +1381,8 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
 `129 = NatDivKernel`; `130` reserved for `FI-3` `MemKernel`). -/
 @[expose, always_inline] public def stepPackSecondary (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩) (w : ByteArray)
+    (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
     (hf : pcByte.toNat + 8 ≤ w.size) : BankOut :=
@@ -1609,14 +1771,16 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
     stepPackLimb P pp hchk env henv w hw pcByte hi mem bank hp hf hOp
   | 129 =>
     stepPackNatDiv P pp hchk env henv w hw pcByte hi mem bank hp hf hOp
-  -- Opcode 130 (`memKernelOpcode`) reserved for FI-3 `MemKernel` macro-op dispatch.
+  | 130 =>
+    stepPackLimbStd P pp hchk env henv w hw pcByte hi mem bank hp hf hOp
   | _ => .next pcByte hi mem bank
 
 /-- Fast packed dispatch (`disp41` primary `0..40` + `255` cold + secondary `41..126`, `128`,
-`129`) over pre-scaled `pcByte = pc * 8`. -/
+`129`, `130`) over pre-scaled `pcByte = pc * 8`. -/
 @[expose, always_inline] public def stepPacked (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩) (w : ByteArray)
+    (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank) : BankOut :=
   have hm : checkMeta P pp = true := (checkPacked_sound hchk).1

@@ -53,20 +53,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 @[expose] public def collectMarkReasonsArrs : List ArrayFieldTag :=
   [.trail, .level, .reason, .frame_trail, .arena]
 
-public theorem collectFlushArrs_nodup : collectFlushArrs.Nodup := by decide
-public theorem watchPushArrs_nodup : watchPushArrs.Nodup := by decide
-public theorem collectFlushLargeDedupArrs_nodup :
-    collectFlushLargeDedupArrs.Nodup := by decide
-public theorem collectFlushElimArrs_nodup : collectFlushElimArrs.Nodup := by decide
-public theorem collectRewatchArrs_nodup : collectRewatchArrs.Nodup := by decide
-public theorem collectDenseArrs_nodup : collectDenseArrs.Nodup := by decide
-public theorem collectMoveEndArrs_nodup : collectMoveEndArrs.Nodup := by decide
-public theorem collectMarkReasonsArrs_nodup :
-    collectMarkReasonsArrs.Nodup := by decide
-public theorem collectSweepClauseArrs_nodup :
-    collectSweepClauseArrs.Nodup := by decide
-public theorem sparseCollectArrs_nodup : sparseCollectArrs.Nodup := by decide
-
 private theorem collectRewatchArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h collectRewatchArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
@@ -131,16 +117,12 @@ public theorem flushBinaryWatchesRangeC_le :
     ⟨⟨F_cur, alen, ar⟩, h, vs, R, ⟨hwb, hlen, hdm, hmw, hlg⟩, hm, _, hPost⟩
   dsimp [flushBinaryWatchesRangeC] at hm hPost
   refine ⟨h, F_cur, alen, ar, vs, R, hwb, hlen, hdm, hmw, hlg, hm, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hsl' hmw' hlt' hlg' hm'
+  intro fl' wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hsl' hmw' hlt' hlg' hm'
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m'
     ⟨hcfg, rfl, rfl, ⟨wlen', wu', nb', rfl⟩, hwb', hlen', hsl', hmw', hlt', hlg'⟩ hm'
 
-public theorem flushBinaryWatchesRangeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectFlushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushBinaryWatchesRangeC.onFootprint big F W).Le flushBinaryWatchesRangeSpec := by
-  arr_widen flushBinaryWatchesRangeC using flushBinaryWatchesRangeC_le
+arr_contract_bundle! flushBinaryWatchesRangeC for flushBinaryWatchesRangeSpec
 
 /-- Canonical `ArrContract` for `kissat_flush_binary_watches_impl(h)` (`5` arrays). -/
 @[expose] public def flushBinaryWatchesImplC :
@@ -166,15 +148,11 @@ public theorem flushBinaryWatchesImplC_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨F_cur, alen, ar⟩, h, vs, R, ⟨hwb, hlen, hmw⟩, hm, _, hPost⟩
   dsimp [flushBinaryWatchesImplC] at hm hPost
   refine ⟨h, F_cur, alen, ar, vs, R, hwb, hlen, hmw, hm, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hbin hm'
+  intro fl' wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hbin hm'
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m' ⟨hcfg, rfl, rfl, ⟨wlen', wu', nb', rfl⟩, hwb', hlen', hbin⟩ hm'
 
-public theorem flushBinaryWatchesImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectFlushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushBinaryWatchesImplC.onFootprint big F W).Le flushBinaryWatchesImplSpec := by
-  arr_widen flushBinaryWatchesImplC using flushBinaryWatchesImplC_le
+arr_contract_bundle! flushBinaryWatchesImplC for flushBinaryWatchesImplSpec
 
 /-- Canonical `ArrContract` for `kissat_flush_binary_watches(h)` (`5` arrays). -/
 public abbrev flushBinaryWatchesC :
@@ -185,11 +163,7 @@ public theorem flushBinaryWatchesC_le :
     flushBinaryWatchesC.toSpec.Le flushBinaryWatchesSpec :=
   flushBinaryWatchesImplC_le
 
-public theorem flushBinaryWatchesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectFlushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushBinaryWatchesC.onFootprint big F W).Le flushBinaryWatchesSpec :=
-  flushBinaryWatchesImplC_widen hsub hnd hF
+arr_contract_bundle! flushBinaryWatchesC for flushBinaryWatchesSpec
 
 /-- Canonical `ArrContract` for `kissat_flush_large_connected(h)` (`3` arrays). -/
 @[expose] public def flushLargeConnectedC :
@@ -217,11 +191,7 @@ public theorem flushLargeConnectedC_le :
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m' ⟨hcfg, ⟨wlen', wu', rfl⟩, hwb', hlen', hbin⟩ hm'
 
-public theorem flushLargeConnectedC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushLargeConnectedC.onFootprint big F W).Le flushLargeConnectedSpec := by
-  arr_widen flushLargeConnectedC using flushLargeConnectedC_le
+arr_contract_bundle! flushLargeConnectedC for flushLargeConnectedSpec
 
 /-- Canonical `ArrContract` for `kissat_flush_large_watches_dedup(h)` (`5` arrays). -/
 @[expose] public def flushLargeWatchesDedupC :
@@ -255,11 +225,7 @@ public theorem flushLargeWatchesDedupC_le :
   exact hPost () h' vs' m'
     ⟨hcfg, ⟨wlen', wu', nb', rfl⟩, hwb', hlen', hbin, hfl, hlm1, hlm2⟩ hm'
 
-public theorem flushLargeWatchesDedupC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectFlushLargeDedupArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushLargeWatchesDedupC.onFootprint big F W).Le flushLargeWatchesDedupSpec := by
-  arr_widen flushLargeWatchesDedupC using flushLargeWatchesDedupC_le
+arr_contract_bundle! flushLargeWatchesDedupC for flushLargeWatchesDedupSpec
 
 /-- Canonical `ArrContract` for `kissat_rewatch_clauses_range(h, start, dst)` (`6` arrays). -/
 @[expose] public def rewatchClausesRangeC :
@@ -319,11 +285,7 @@ public theorem rewatchClausesRangeC_le :
   exact hPost (ok, ()) h' vs' m' ⟨hcfg, rfl, rfl, ⟨wlen', wu', oom', rfl, hoom0, hoom1⟩,
     hwa', hlen', haci', hwi', hperm, hstay, hsrch', hdwl'⟩ hm'
 
-public theorem rewatchClausesRangeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectRewatchArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (rewatchClausesRangeC.onFootprint big F W).Le rewatchClausesRangeSpec := by
-  arr_widen rewatchClausesRangeC using rewatchClausesRangeC_le
+arr_contract_bundle! rewatchClausesRangeC for rewatchClausesRangeSpec
 
 /-- Canonical `ArrContract` for `kissat_rewatch_arena_impl(h, dst)` (`6` arrays). -/
 @[expose] public def rewatchArenaImplC :
@@ -379,11 +341,7 @@ public theorem rewatchArenaImplC_le :
   exact hPost (ok, ()) h' vs' m' ⟨hcfg, rfl, rfl, ⟨wlen', wu', oom', rfl, hoom0, hoom1⟩,
     hwa', hlen', haci', hwi', hperm, hstay, hsrch', hdwl'⟩ hm'
 
-public theorem rewatchArenaImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectRewatchArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (rewatchArenaImplC.onFootprint big F W).Le rewatchArenaImplSpec := by
-  arr_widen rewatchArenaImplC using rewatchArenaImplC_le
+arr_contract_bundle! rewatchArenaImplC for rewatchArenaImplSpec
 
 /-- Canonical `ArrContract` for `kissat_rewatch_arena(h, dst)` (`6` arrays). -/
 public abbrev rewatchArenaC : ArrContract [i64, i64] [.bool] (List (List Nat)) :=
@@ -393,11 +351,7 @@ public theorem rewatchArenaC_le :
     rewatchArenaC.toSpec.Le rewatchArenaSpec :=
   rewatchArenaImplC_le
 
-public theorem rewatchArenaC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectRewatchArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (rewatchArenaC.onFootprint big F W).Le rewatchArenaSpec :=
-  rewatchArenaImplC_widen hsub hnd hF
+arr_contract_bundle! rewatchArenaC for rewatchArenaSpec
 
 /-- Canonical `ArrContract` for `kissat_watch_large_clauses(h)` (`6` arrays). -/
 @[expose] public def watchLargeClausesC : ArrContract [i64] [] (List (List Nat)) where
@@ -447,11 +401,7 @@ public theorem watchLargeClausesC_le :
   rw [collectRewatchArrSet_eq]
   exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; ac_rfl)
 
-public theorem watchLargeClausesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectRewatchArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (watchLargeClausesC.onFootprint big F W).Le watchLargeClausesSpec := by
-  arr_widen watchLargeClausesC using watchLargeClausesC_le
+arr_contract_bundle! watchLargeClausesC for watchLargeClausesSpec
 
 /-! ## 3. Garbage Clause Elimination, Reason Marking & Dense/Move Compaction -/
 
@@ -498,11 +448,7 @@ public theorem flushElimLargeClausesC_le :
   exact hPost () h' vs' m'
     ⟨hcfg, rfl, rfl, ⟨ag', nr', ni', rfl⟩, hlen', haci', hnd', hrefs, hsrch', hkeep⟩ hm'
 
-public theorem flushElimLargeClausesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectFlushElimArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (flushElimLargeClausesC.onFootprint big F W).Le flushElimLargeClausesSpec := by
-  arr_widen flushElimLargeClausesC using flushElimLargeClausesC_le
+arr_contract_bundle! flushElimLargeClausesC for flushElimLargeClausesSpec
 
 /-- Canonical `ArrContract` for `kissat_mark_reason_clauses_impl(h, set_flag)` (`5` arrays). -/
 @[expose] public def markReasonsC : ArrContract [i64, .bool] [] Unit where
@@ -529,11 +475,7 @@ public theorem markReasonsC_le : markReasonsC.toSpec.Le markReasonsSpec := by
   rw [collectMarkReasonsArrSet_eq]
   exact sep_cast hm' (by dsimp [vs', ArrVals.get, ArrVals.set]; ac_rfl)
 
-public theorem markReasonsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectMarkReasonsArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (markReasonsC.onFootprint big F W).Le markReasonsSpec := by
-  arr_widen markReasonsC using markReasonsC_le
+arr_contract_bundle! markReasonsC for markReasonsSpec
 
 /-- Canonical `ArrContract` for `kissat_dense_collect(h)` (`2` arrays). -/
 @[expose] public def denseCollectC : ArrContract [i64] [] (List (List Nat)) where
@@ -572,11 +514,7 @@ public theorem denseCollectC_le : denseCollectC.toSpec.Le denseCollectSpec := by
   exact hPost () h' vs' m'
     ⟨hcfg, ⟨alen', fred', ni', nr', rfl⟩, hal', hlen', haci', hnd', hll, hsrch, hlive⟩ hm'
 
-public theorem denseCollectC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectDenseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (denseCollectC.onFootprint big F W).Le denseCollectSpec := by
-  arr_widen denseCollectC using denseCollectC_le
+arr_contract_bundle! denseCollectC for denseCollectSpec
 
 /-- Canonical `ArrContract` for `kissat_move_redundant_clauses_to_end(h, first_red, dst)`
 (`4` arrays). -/
@@ -607,11 +545,7 @@ public theorem moveEndC_le : moveEndC.toSpec.Le moveEndSpec := by
   rw [collectMoveEndArrSet_eq]
   exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; ac_rfl)
 
-public theorem moveEndC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectMoveEndArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (moveEndC.onFootprint big F W).Le moveEndSpec := by
-  arr_widen moveEndC using moveEndC_le
+arr_contract_bundle! moveEndC for moveEndSpec
 
 /-! ## 4. Sparse Sweep & Full Sparse Garbage Collection Contracts -/
 
@@ -722,11 +656,7 @@ public theorem sparseSweepClauseC_le :
     ⟨hfr.cfg, hfr, hdb', hlen', hun, har, hcore', hcl, hpos, hcl0, hr, hunsat, hfd, hnf,
       h1, hval, h1l, hkeep, hwlp⟩ hm'
 
-public theorem sparseSweepClauseC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : collectSweepClauseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sparseSweepClauseC.onFootprint big F W).Le sparseSweepClauseSpec := by
-  arr_widen sparseSweepClauseC using sparseSweepClauseC_le
+arr_contract_bundle! sparseSweepClauseC for sparseSweepClauseSpec
 
 /-- Pure postcondition summary of `kissat_sparse_collect_impl(h, use_first_red)`. -/
 @[expose] public def sparseCollectPost (use_first_red : Bool)
@@ -791,11 +721,7 @@ public theorem sparseCollectImplC_le :
     ⟨hfr.cfg, hfr, hdb', hlen', hun, hr, hll, hcw', hdwl', hnd', hgarb, hzg, hcl, hoom, hpos,
       hcl0, h1, hval, h1l, hunsat, hoom3⟩ hm'
 
-public theorem sparseCollectImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : sparseCollectArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sparseCollectImplC.onFootprint big F W).Le sparseCollectImplSpec := by
-  arr_widen sparseCollectImplC using sparseCollectImplC_le
+arr_contract_bundle! sparseCollectImplC for sparseCollectImplSpec
 
 /-- Canonical `ArrContract` for `kissat_sparse_collect_reduce(h, from_first_red)` (`22` arrays).
 -/
@@ -807,11 +733,7 @@ public theorem sparseCollectReduceC_le :
     sparseCollectReduceC.toSpec.Le sparseCollectReduceSpec :=
   sparseCollectImplC_le
 
-public theorem sparseCollectReduceC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : sparseCollectArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sparseCollectReduceC.onFootprint big F W).Le sparseCollectReduceSpec :=
-  sparseCollectImplC_widen hsub hnd hF
+arr_contract_bundle! sparseCollectReduceC for sparseCollectReduceSpec
 
 /-- Canonical `ArrContract` for `kissat_sparse_collect(h)` (`22` arrays). -/
 @[expose] public def sparseCollectC :
@@ -827,10 +749,6 @@ public theorem sparseCollectC_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X hpre
   exact sparseCollectImplC_le (hp, false, ()) m Q X hpre
 
-public theorem sparseCollectC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : sparseCollectArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sparseCollectC.onFootprint big F W).Le sparseCollectSpec := by
-  arr_widen sparseCollectC using sparseCollectC_le
+arr_contract_bundle! sparseCollectC for sparseCollectSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

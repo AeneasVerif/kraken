@@ -336,7 +336,7 @@ private theorem scb_clear_marks_loop_wp {Γ : Env} {F_cur : List (List Nat)}
   sym =>
     fstep; fstep
     · ftactic => {
-    have hwp2_lt : wp2.toNat < (woff + wsz).toNat := by assumption
+    have hwp2_lt : wp2.toNat < (woff + wsz).toNat := by bv_omega
     have hrem2_pos : 0 < rem2 := by omega
     obtain ⟨w0', hw0'_get, hpop'⟩ := cg_slice_pop_step hslice2 hrem2_pos
     have hwp2_arr : wp2.toNat < vs.watch_stk.length := by omega
@@ -654,9 +654,7 @@ private theorem scb_mark_bins_emit_wp {Γ : Env} {F_cur : List (List Nat)}
           fstep; fstep; fstep
           · ftactic => {
           have hnb_2 : (nb' + 2 : BitVec 64).toNat = nb'.toNat + 2 := by bv_omega
-          have hfits : nb'.toNat + 2 ≤ cap.toNat := by
-            have hc : (nb' + 2#64).toNat ≤ cap.toNat := by assumption
-            rw [← hnb_2]; exact hc
+          have hfits : nb'.toNat + 2 ≤ cap.toNat := hc
           have hbuf_0bd : nb'.toNat < buf2.length := by omega
           have hbuf_1bd : nb'.toNat + 1 < buf2.length := by omega
           sym =>

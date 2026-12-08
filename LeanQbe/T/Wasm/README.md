@@ -9,8 +9,8 @@ WP proof LOC**, and execute inside a formally isolated linear-memory arena while
 (TOCTOU-free). Even a buggy or hostile guest can only cause rejection (`UNKNOWN` or trap), never an
 unsound verdict or host-memory corruption.
 
-The subsystem (`16` modules in [`LeanQbe/T/Wasm/`](.), re-exported by [`Hub.lean`](Hub.lean)) has
-four layers:
+The subsystem (`27` `.lean` modules [`14,544` `.lean` LOC; `28` files total w/ README] in
+[`LeanQbe/T/Wasm/`](.), re-exported by [`Hub.lean`](Hub.lean)) has four layers:
 
 1. **Binary decoding & untrusted normalization ([`Ast.lean`](Ast.lean), [`Decode.lean`](Decode.lean), [`Normalize.lean`](Normalize.lean), [`Pipeline.lean`](Pipeline.lean)):**
    Core `decodeWasmBytes` decodes `\0asm` v1 with strict bounded LEB128 (`u32`/`u64`/`s32`/`s64`/`s33`),
@@ -103,12 +103,18 @@ bash test/binary_layout/run_arisca_full.sh
 bash examples/wasm_sfi_lz4/run_bench.sh --rounds 8 --iters 500
 ```
 
-In Lean proofs, [`AriscaRunExec.lean`](../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) routes
-both `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` through `LeanQbe.Attest.runExec` over
-the closed `425`-fn `shippedAriscaWasmUnit` (`310` guest + `115` host, `0` per-goal conclusion
-axioms; `.interpOnly` uses `interpFlatCallBA`, `.kernelOnly` uses `0` extra axioms). Fuel-free
-`FastInterp` `Pack64VM` (`Verified6`) covers closed `12`-fn `lz4FiMod`
-([`WasmShowcase/Proofs.lean`](../Examples/WasmShowcase/Proofs.lean)) and guest-parametric
+In Lean proofs, under default `import BvDecideQbe`, `bv_decide_qbe (arisca := true)` dispatches
+through `AriscaFFI` (`libarisca_qbe.so`) and mints `_leanqbe.bv_solve.ax` (and legacy
+`LeanQbeTest.T.WasmAriscaPilotTactic` mints `_leanqbe.arisca_wasm.ax_*`). Importing
+[`BvDecideQbe.AriscaRunExec`](../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
+`runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over the closed `425`-fn
+QBE-IR `shippedAriscaWasmUnit` (`310` guest + `115` host): `.auto` on x86-64 runs the closed
+`byteSem` `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
+`AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
+`@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
+and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0`
+extra axioms, without kernel-reducing `shippedAriscaWasmUnit`). Fuel-free `FastInterp` `Pack64VM` (`Verified6`) covers closed `12`-fn
+`lz4FiMod` ([`WasmShowcase/Proofs.lean`](../Examples/WasmShowcase/Proofs.lean)) and guest-parametric
 `bvAriscaFi`, `cecHybFi`, and `vibesatFi` ([`SolverInstances.lean`](../Examples/FastInterp/SolverInstances.lean),
 [`VibesatFiLemmas.lean`](../Examples/FastInterp/VibesatFiLemmas.lean)).
 
@@ -139,8 +145,8 @@ Every Lean theorem listed below is kernel-checked using only Lean's three standa
 | **Sample `3`-fn SFI certs (`wasmAuditMod`)** | **Assembly** (closed, `∀ Host`) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/WasmSfi`](../../Claims/X64/WasmSfi.lean), [`Arm64/WasmSfi`](../../Claims/Arm64/WasmSfi.lean) (`{x64,arm}_wasm_{fnspec,host,sum_safe,write_safe,oob_safe}`) | Closed `3`-chunk SysV / AAPCS64 execution for `mix32`, `write_hash`, `sum_mix` (looping loads, conditional call + store, and `memLen = 4, len = 16` OOB trap) preserving callee-saved regs, stack, and disjoint host heap `R` |
 | **Bulk-memory `4`-fn SFI certs (`wasmBulkMod`)** | **Assembly** (closed, `∀ Host`, H1-clean) | `≤ 2,048 B` / `≤ 2,048 B` | [`X64/WasmSfiBulk`](../../Claims/X64/WasmSfiBulk.lean), [`Arm64/WasmSfiBulk`](../../Claims/Arm64/WasmSfiBulk.lean) (`{x64,arm}_bm_{fnspec,host,size,grow,fill,copy,oob}`) | Closed `4`-chunk static-oracle certs (`WasmBulkOracle.hints`, `0` `MainHints`/`Spill`/`Live` imports) for `memory.size`, `memory.grow`, `memory.fill`, `memory.copy`, and adversarial `u32` wraparound OOB (`dst = 0xFFFFFFF0, n = 32`) |
 | **Kernel `.wasm` binary decode provenance (`225,273` B)** | **QBE** (`≤ std3`, kernel) | — | [`BinaryProv`](BinaryProv.lean) (`WasmCoreBinaryProv`, `WasmBinaryGuestProv`, `binaryProv_of_sections5`), [`GuestWmWasm`](../Examples/Arisca/Build/GuestWmWasm.lean) (`guestWmWasmBytes_size`, `guestWm_decode{,AndLower,Normalize,NormalizeAndLower}Wasm`), [`AriscaWasmShipped`](../Examples/Native/AriscaWasmShipped.lean) (`shippedAriscaWasm_{coreBinaryProv,binaryProv,decodeNormalizeAndLowerWasm_semScc}`, `shippedAriscaWasmUnit`, `shippedAriscaWasm_tier0_interp{,BA}_returns`) | Proves in Lean's kernel that the canonical `225,273`-byte `.wasm` binary decodes to `310`-fn `GuestWm.guestWm` under both `decodeWasmBytes` and `decodeNormalizeWasm coreNormCfg`, closing the `425`-fn `shippedAriscaWasmUnit` (`310` guest + `115` host) and removing out-of-kernel `build_wasm.py` AST extraction from the binary-to-`WModule` provenance TCB |
-| **Closed `310`-fn ARiSCA & `CecHybridGuest`** | **Assembly** (closed, `∀ Host`) | Guest `6,352 B` / `5,440 B`; host `≤ 32,768 B` / `31,120 B` | [`X64/AriscaWasm`](../../Claims/X64/AriscaWasm.lean), [`Arm64/AriscaWasm`](../../Claims/Arm64/AriscaWasm.lean) (`arisca*WasmGuest_{stack_bound,linked_fnSpec,bytes_eventually}`), [`X64/CecHybridGuest`](../../Claims/X64/CecHybridGuest.lean), [`Arm64/CecHybridGuest`](../../Claims/Arm64/CecHybridGuest.lean) (`cecHyb_*_guest_{bound_eq,linked_fnSpec,sound_of_host,accept_sound,cex_sound}`) | Composes `47`-fn ARiSCA host or `584`-fn live (`620` pre-trim) `CecHybrid` host with closed `310`-fn `guest{X64,Arm64}CertScc` (`0` guest hypotheses): `20 → ariscaCircuitProp` / `MiterEquiv`, `10 → MiterNonEquiv`, full `WasmMemInv` framing |
-| **Guest-parametric `Bitblast+ARiSCA` & `Vibesat`** | **QBE** + **Assembly** (parametric) | `baCert`: `30,992 B`; `Vibesat`: `1,864 B` / `1,648 B` (guest `≤ 1,048` / `864 B`) | [`X64/BitblastArisca`](../../Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../../Claims/Arm64/BitblastArisca.lean), [`Core/VibesatGf2`](../../Claims/Core/VibesatGf2.lean) (`valid_wasm_semScc`), [`X64/Vibesat`](../../Claims/X64/Vibesat.lean), [`Arm64/Vibesat`](../../Claims/Arm64/Vibesat.lean), [`X64/VibesatClosed`](../../Claims/X64/VibesatClosed.lean), [`Arm64/VibesatClosed`](../../Claims/Arm64/VibesatClosed.lean) | Soundness (`20 → BVLogicalExpr.Unsat` / `CNF.Unsat`, `10 → CNF.Sat`) parametric over any validated acyclic Wasm guest `LinkedCert{,Scc}` (`10` undischarged guest hyps on `BitblastArisca`; `12–16` on `Vibesat`) |
+| **Closed `310`-fn ARiSCA & `CecHybridGuest`** | **Assembly** (closed, `∀ Host`) | Guest `6,352 B` / `5,440 B`; host `≤ 32,768 B` / `31,120 B` | [`X64/AriscaWasm`](../../Claims/X64/AriscaWasm.lean), [`Arm64/AriscaWasm`](../../Claims/Arm64/AriscaWasm.lean) (`arisca*WasmGuest_{stack_bound,linked_fnSpec,bytes_eventually}`), [`X64/CecHybridGuest`](../../Claims/X64/CecHybridGuest.lean), [`Arm64/CecHybridGuest`](../../Claims/Arm64/CecHybridGuest.lean) (`cecHyb_*_guest_{bound_eq,linked_fnSpec,sound_of_host,accept_sound,cex_sound}`) | Composes `47`-fn ARiSCA host or `584`-fn live (`620` pre-trim) `CecHybrid` host with closed `310`-fn `guest{X64,Arm64}CertScc` (`wm.auxBytes = 0`, `0` guest hypotheses): `20 → ariscaCircuitProp` / `MiterEquiv`, `10 → MiterNonEquiv`, full `WasmMemInv` framing |
+| **Guest-parametric `Bitblast+ARiSCA` & `Vibesat`** | **QBE** + **Assembly** (parametric) | `baCert`: `30,992 B`; `Vibesat`: `1,864 B` / `1,648 B` (guest `≤ 1,048` / `864 B`) | [`X64/BitblastArisca`](../../Claims/X64/BitblastArisca.lean), [`Arm64/BitblastArisca`](../../Claims/Arm64/BitblastArisca.lean), [`Core/VibesatGf2`](../../Claims/Core/VibesatGf2.lean) (`valid_wasm_semScc`), [`X64/Vibesat`](../../Claims/X64/Vibesat.lean), [`Arm64/Vibesat`](../../Claims/Arm64/Vibesat.lean), [`X64/VibesatClosed`](../../Claims/X64/VibesatClosed.lean), [`Arm64/VibesatClosed`](../../Claims/Arm64/VibesatClosed.lean) | Soundness (`20 → BVLogicalExpr.Unsat` / `CNF.Unsat`, `10 → CNF.Sat`) parametric over any validated acyclic Wasm guest `LinkedCert{,Scc}` (`wm.auxBytes = 0`; `10` undischarged guest hyps on `BitblastArisca`; `12–16` on `Vibesat`) |
 | **Freestanding LZ4+CRC32 showcase** | **QBE** + `Pack64VM` (closed) | x64 `.s`: `≤ 296 B` (`WasmShowcaseX64Test`) | [`WasmShowcase/Proofs.lean`](../Examples/WasmShowcase/Proofs.lean) (`lz4_{bytes_semScc,iso_bytes_state_semScc}`, `lz4CoreMod_moduleOk`, `lz4IsoCoreMod_state_moduleOk`, `lz4ClosedMod_moduleOk`, `lz4Fi_verified6`, `lz4Fi_packed_sound`) | Dual-mode (`auxBytes = 0` & `auxBytes = 8`) isolation + closed `12`-fn `Pack64VM` `status ∈ {0, 1, 2, 3}` and host-frame preservation for a real freestanding C11 codec |
 
 ### Trusted Computing Base & Explicit Non-Claims
@@ -157,27 +163,33 @@ Every Lean theorem listed below is kernel-checked using only Lean's three standa
   handling. `validateModule` enforces `≤ 4` params and `≤ 2` results (`Normalize` spills `> 4`
   params onto a shadow stack). While `Env.semScc` covers arbitrary recursive/cyclic Wasm modules at
   the IR level, `ModuleOk`, `OrderAcyclic`, and all closed native certificates require an **acyclic
-  topological call graph**.
+  topological call graph**, and all Assembly host-guest certificates (`AriscaWasm`, `BitblastArisca`,
+  `CecHybridGuest`, `VibesatClosed`) currently require **`wm.auxBytes = 0`** (`auxBytes > 0`
+  isolation via `WasmStateMemInv` is currently proved at QBE-IR/`FastInterp` level only).
 - **Fuel-bounded termination vs. partial correctness:** Fuel decrements on every `loop`, `call`,
   `memory.grow`, `memory.fill`, and `memory.copy` guarantee total termination (`status = 2` on OOF,
   with upfront atomic OOF checks on bulk ops and `memory.grow`). Returning `status = 1` (trap) or
   `status = 2` (OOF) is always permitted by `WasmPost`; no non-trapping or liveness guarantee is
   proved for untrusted guests.
 - **Assembly directives (`step1`) vs. fetched machine bytes (`stepB`), live hints, & oracle drift:**
-  All Wasm Assembly certificates stop at Kraken directives (`step1`), not `byteSem` (`stepB`).
-  `Claims/{X64,Arm64}/WasmSfi.lean` still use `(hints := live)` (unlike H1-clean `WasmSfiBulk`),
-  and `BitblastArisca`/`Vibesat` remain guest-parametric at the Assembly level. Older docstrings in
-  `LeanQbe-README.md`, `Claims/*/AriscaWasm.lean`, `Arisca/README.md`, and `Cec/README.md` predate
-  `74f835397` (`GuestWmWasm`) and still cite `build_wasm.py` for binary-to-`guestWm` provenance;
-  note also that pre-wave static oracles for legacy `AriscaCertWasmGuest`/`BitblastArisca` certs
-  were flagged for post-wave regen in [`wasm_sfi_arisca_status.md`](../../../docs/reports/wasm_sfi_arisca_status.md).
+  All Wasm Assembly certificates stop at Kraken directives (`step1`), not `byteSem` (`stepB`), and
+  `425`-fn `shippedAriscaWasmUnit` is closed at QBE-IR / `.interp` level only (no Assembly/`byteSem`
+  realization yet). `Claims/{X64,Arm64}/WasmSfi.lean` still use `(hints := live)` (unlike H1-clean
+  `WasmSfiBulk`), and `BitblastArisca`/`Vibesat` remain guest-parametric at the Assembly level.
+  Older docstrings in `Claims/*/AriscaWasm.lean` predate `74f835397` (`GuestWmWasm`) and still cite
+  `build_wasm.py` for binary-to-`guestWm` provenance (and Assembly `Claims/*/AriscaWasm` /
+  `CecHybridGuest` certs state soundness starting from `guestWm` rather than chaining the
+  `guestWmWasmBytes` theorem in `Claims/`); note also that pre-wave static oracles for legacy
+  `AriscaCertWasmGuest`/`BitblastArisca` certs were flagged for post-wave regen in
+  [`wasm_sfi_arisca_status.md`](../../../docs/reports/wasm_sfi_arisca_status.md).
 - **Binary provenance vs. C/C++ compilation & shared TCB:** `GuestWmWasm` kernel-verifies decoding
-  the `225,273`-byte canonical `.wasm` binary to `guestWm` (removing `build_wasm.py` AST extraction
-  from the binary-to-`WModule` TCB); upstream `clang`/`wasm-ld` source compilation is untrusted and
-  never affects checker soundness. Trusted definitions include `WModule`, `validateModule`,
-  `lowerModule`, `decode*`, `WasmMemInv`/`WasmStateMemInv`, Lean's kernel, `Kraken.{X64,AArch64}`,
-  `LeanQbeAttest` (1 obs axiom in `runExec` unless `.kernelOnly`), and host linkers/runtimes for
-  `.so` and `FastInterp` CLI runs.
+  the `225,273`-byte canonical `.wasm` binary to `guestWm` under `coreNormCfg` (removing
+  `build_wasm.py` AST extraction from the binary-to-`WModule` TCB); upstream `clang`/`wasm-ld`
+  source compilation is untrusted and never affects checker soundness. Trusted definitions include
+  `WModule`, `validateModule`, `lowerModule`, `decode*`, `WasmMemInv`/`WasmStateMemInv`, Lean's
+  kernel, `Kraken.{X64,AArch64}`, `LeanQbeAttest` (1 obs axiom in `runExec` unless `.kernelOnly`;
+  arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`), and host linkers/runtimes for `.so` and `FastInterp`
+  CLI runs.
 
 ---
 
@@ -192,7 +204,8 @@ Every Lean theorem listed below is kernel-checked using only Lean's three standa
 | **`LZ4 + CRC32`** ([`examples/wasm_sfi_lz4/`](../../../examples/wasm_sfi_lz4/README.md)) | `4,185 B` | `5` (`6` / `5`) | `5` (`11` closed; `12` FI) | Closed IR (`auxBytes = 0` & `8`), `Pack64VM` `Verified6`, pinned x64 bench (`1.240×` vs `clang -O3`) |
 | **`Vibesat` `XorGauss`** ([`GuestBytes.lean`](../Examples/Vibesat/Wasm/GuestBytes.lean)) | `11,721 B` (`+993 B` hostile) | `10 / 11` (`1 / 2`) | `438` (`472` pre-trim) | Closed IR `semScc` + host `ModuleOk`; guest-parametric dual-arch Assembly & `FastInterp` |
 | **`ARiSCA` C++20 solver** ([`GuestWmWasm.lean`](../Examples/Arisca/Build/GuestWmWasm.lean)) | `225,273 B` (canonical) | `310 / 310` | `47` (`115` BA; `584` CecHyb) | Kernel `.wasm → guestWm` provenance (`≤ std3`); closed `425`-fn `shippedAriscaWasmUnit` + `runExec`; closed dual-arch `AriscaWasm` & `CecHybridGuest` (`6,352 B` / `5,440 B` guest stack) |
-| **`Cec/IndInv` (PDR checker)** ([`IndInv/Link.lean`](../Examples/Cec/IndInv/Link.lean)) | — | `0` (not linked yet) | `27` (`547` linked) | Pure-C0 AIGER 1.9 unbounded inductive-invariant checker (`FastInterp` `Pack64VM`); no Wasm PDR producer merged on `HEAD` yet |
+| **`Cec/IndInv/WasmPdr` (IC3/PDR)** ([`WasmPdr/Bridge.lean`](../Examples/Cec/IndInv/WasmPdr/Bridge.lean), [`WasmBytes.lean`](../Examples/Cec/IndInv/WasmPdr/WasmBytes.lean)) | `14,108 B` | `35 / 35` | `547` + `1` (`583` linked) | Merged on `HEAD` (`7c342d77b`): kernel `WasmCoreBinaryProv` & `WasmBinaryGuestProv coreNormCfg`, closed `583`-fn `aigPdrLinkedMod` (`0` externs/exits) + `36`-fn `pdrWasmFiMod` (`FastInterp`, `CecWasmPdrTest`) |
+| **`GrindCheckers/LinarithDirect`** ([`DirectProc.lean`](../Examples/GrindCheckers/LinarithDirect/DirectProc.lean), [`GuestBytes.lean`](../Examples/GrindCheckers/LinarithDirect/GuestBytes.lean)) | `10,921 B` | `95 / 96` | `17` + `1` (`114` linked) | C++20 Dual-Simplex guest + `lfkModule` + `WasmHost` (`114`-fn `lfkDirectMod`, `FastInterp` `Verified6` + test-scoped x86-64 `byteSem` `lfkDirectReal`) |
 
 ### 2. V8 Differential Conformance & Empirical SFI Overhead
 
@@ -236,10 +249,10 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Wasm/`](.) (`16` `.lean` files, `14,330` LOC) | [`Ast`](Ast.lean), [`Contract`](Contract.lean), [`Validate`](Validate.lean), [`Decode`](Decode.lean), [`Normalize`](Normalize.lean), [`Pipeline`](Pipeline.lean), [`BulkLower`](BulkLower.lean), [`Lower`](Lower.lean), [`BulkSafety`](BulkSafety.lean), [`Safety`](Safety.lean), [`OrderAcyclic`](OrderAcyclic.lean), [`BinaryProv`](BinaryProv.lean), [`HostGuestLink`](HostGuestLink.lean), [`BulkAudit`](BulkAudit.lean), [`WasmTactics`](WasmTactics.lean), [`Hub`](Hub.lean) |
+| [`LeanQbe/T/Wasm/`](.) (`27` `.lean` files, `14,544` LOC) | [`Ast`](Ast.lean), [`Contract`](Contract.lean), [`Validate`](Validate.lean), [`Decode`](Decode.lean), [`Normalize`](Normalize.lean), [`Pipeline`](Pipeline.lean), [`BulkLower*`](BulkLower.lean) (`4`), [`Lower*`](Lower.lean) (`4`), [`BulkSafety`](BulkSafety.lean), [`Safety*`](Safety.lean) (`6`), [`OrderAcyclic`](OrderAcyclic.lean), [`BinaryProv`](BinaryProv.lean), [`HostGuestLink`](HostGuestLink.lean), [`BulkAudit`](BulkAudit.lean), [`WasmTactics`](WasmTactics.lean), [`Hub`](Hub.lean) |
 | [`LeanQbe/Claims/{Core,X64,Arm64}/WasmSfi*`](../../Claims/Core/WasmSfi.lean) (`5` hubs) + [`WasmBulkOracle.lean`](../Amd64/WasmBulkOracle.lean) | Universal IR SFI hub, closed dual-arch `3`-chunk sample & H1-clean `4`-chunk bulk-memory certs, and dual-arch static oracles ([Arm64](../Arm64/WasmBulkOracle.lean)) |
 | [`GuestWmWasm*.lean`](../Examples/Arisca/Build/GuestWmWasm.lean) (`10` files) & [`AriscaWasmShipped.lean`](../Examples/Native/AriscaWasmShipped.lean) | Sharded `225,273 B` canonical `.wasm` binary provenance (`S00..S08`) for `310`-fn `GuestWm` and closed `425`-fn `shippedAriscaWasmUnit` |
-| [`test/wasm_spec/`](../../../test/wasm_spec/) (`12` files) & `LeanQbeTest/T/*Wasm*` (`39` files) | `5` `.wast` conformance suites, V8 oracle (`wasm_oracle.mjs`), x64 runner (`wasm_host_runner.c`, `wasm_trampoline.s`), `xfail_baseline.json`, and Lean SFI/provenance/audit tests |
+| [`test/wasm_spec/`](../../../test/wasm_spec/) (`12` files) & `LeanQbeTest/T/*Wasm*` (`40` files: `39` `.lean` + `WasmAriscaFullFfi.c`) | `5` `.wast` conformance suites, V8 oracle (`wasm_oracle.mjs`), x64 runner (`wasm_host_runner.c`, `wasm_trampoline.s`), `xfail_baseline.json`, and Lean SFI/provenance/audit tests |
 | [`examples/wasm_sfi_lz4/`](../../../examples/wasm_sfi_lz4/) (`10` files) & [`WasmShowcase/`](../Examples/WasmShowcase/) (`5` files, `3,160` LOC) | Reproducible freestanding C11 LZ4+CRC32 Wasm-SFI guest, dual `auxBytes = 0/8` proofs, `Pack64VM` `Verified6`, and pinned `64 KiB` benchmark harness |
 
 **Further reading:** [LeanQbe-README.md](../../../LeanQbe-README.md) ·

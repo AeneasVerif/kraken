@@ -1,12 +1,14 @@
 module
 
 public import LeanQbe.T.PrintCpp
+public import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Shared C++20 Differential Codegen & String Test Helpers (`Common.EmitKit`)
 
 Helpers shared across `PrintCppTest`, `LratBytesTest`, `C0Test`, and C0 prototype suites to
-inspect diagnostic substrings and emit namespaced C++20 differential headers.
+inspect diagnostic substrings (re-exported from `Common.StrUtil`) and emit namespaced C++20
+differential headers.
 -/
 
 set_option autoImplicit false
@@ -17,13 +19,8 @@ namespace LeanQbeTest.T.Common.EmitKit
 
 open LeanQbe.T LeanQbe.T.PrintCpp
 
-/-- True iff `needle` occurs as a substring of `hay`. -/
-def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-/-- Count non-overlapping occurrences of `needle` in `hay`. -/
-def countSub (hay needle : String) : Nat :=
-  (hay.splitOn needle).length - 1
+export LeanQbeTest.T.Common.StrUtil
+  (strContains countSub errContains countLinesContaining countLinesEq runCmdIO)
 
 /-- Emit a namespaced group of C++20 declarations and definitions for `fns`. -/
 def emitNamespace (ns : String) (fns : List Fn) : Except String String := do

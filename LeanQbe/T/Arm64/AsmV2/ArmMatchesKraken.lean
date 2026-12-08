@@ -135,11 +135,9 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
   | .int64 i => signedAdrDelta immhi immlo = i.toInt
   | _ => False
 
-/-- PC-relative `ADRP` 4KB-page target matcher. -/
-def adrpTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
-  | .label l =>
-    ∃ tgtPc : Nat, labels l = some tgtPc ∧
-      ((pc / 4096 : Nat) : Int) + signedAdrDelta immhi immlo = ((tgtPc / 4096 : Nat) : Int)
+/-- PC-relative `ADRP` 4KB-page target matcher. Only accepts explicit page-aligned `.int64`
+offsets (`.label` targets depend on `baseAddr % 4096` and require ELF relocation). -/
+def adrpTargetMatches (immhi immlo _pc : Nat) (_labels : String → Option Nat) : ConstExpr → Prop
   | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
   | _ => False
 
@@ -224,13 +222,18 @@ def pairMemOpForIndex (offOp preOp postOp : ArmXmlOp) : Option Index → ArmXmlO
   | some .Pre => preOp
   | some .Post => postOp
 
-/-- Pair load/store (`LDP`/`STP` signed-offset, pre-index, and post-index) matcher. -/
-def pairMemMatches (offOp preOp postOp : ArmXmlOp) (w : RegWidth) (rt1 rt2 : RegOrZr w)
-    (a : AddrExpr) (dec : ArmXmlDecoded) : Prop :=
+/-- Pair load/store (`LDP`/`STP` signed-offset, pre-index, and post-index) matcher, rejecting
+Arm ARM CONSTRAINED UNPREDICTABLE `LDP` `Rt == Rt2` (`Unpredictable_LDPOVERLAP`) and writeback
+base/transfer register aliasing (`Unpredictable_WBOVERLAPLD`/`Unpredictable_WBOVERLAPST`). -/
+def pairMemMatches (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth)
+    (rt1 rt2 : RegOrZr w) (a : AddrExpr) (dec : ArmXmlDecoded) : Prop :=
   dec.width = w ∧
   dec.vals.fget .rt = regZrCode rt1 ∧ dec.vals.fget .rt2 = regZrCode rt2 ∧
   dec.vals.fget .rn = regSpCode a.base ∧
+  (isLoad = true → regZrCode rt1 ≠ regZrCode rt2) ∧
   ∃ imm idx off, a.off = .imm { imm, index := idx } ∧
+    (idx.isSome = true → regSpCode a.base ≠ 31 →
+      regZrCode rt1 ≠ regSpCode a.base ∧ regZrCode rt2 ≠ regSpCode a.base) ∧
     dec.op = pairMemOpForIndex offOp preOp postOp idx ∧
     evalConstInt imm = .ok off ∧
     off = signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)
@@ -349,8 +352,8 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     dec.op = .ldrLit ∧ dec.width = w ∧ dec.vals.fget .rt = regZrCode rt ∧
     litTargetMatches (dec.vals.fget .imm19) pc labels poolAddr l
   | ⟨w, .STR rt a⟩ => memScalarMatches .strPos .strReg w w.bytes (regZrCode rt) a dec
-  | ⟨w, .LDP rt1 rt2 a⟩ => pairMemMatches .ldp .ldpPre .ldpPost w rt1 rt2 a dec
-  | ⟨w, .STP rt1 rt2 a⟩ => pairMemMatches .stp .stpPre .stpPost w rt1 rt2 a dec
+  | ⟨w, .LDP rt1 rt2 a⟩ => pairMemMatches true .ldp .ldpPre .ldpPost w rt1 rt2 a dec
+  | ⟨w, .STP rt1 rt2 a⟩ => pairMemMatches false .stp .stpPre .stpPost w rt1 rt2 a dec
   | ⟨_, .LDRB rt a⟩ => memScalarMatches .ldrbPos .ldrbReg .W32 1 (regZrCode rt) a dec
   | ⟨_, .STRB rt a⟩ => memScalarMatches .strbPos .strbReg .W32 1 (regZrCode rt) a dec
   | ⟨w, .LDRSB rt a⟩ => memScalarMatches .ldrsbPos .ldrsbReg w 1 (regZrCode rt) a dec

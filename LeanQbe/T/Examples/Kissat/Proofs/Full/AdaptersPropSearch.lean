@@ -20,7 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
-import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
@@ -34,19 +34,18 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 Closes all `12` remaining `PropSearch`-producer edges (`11` rows of
 `Proofs.FullLeaf.propSearchBridgeDeps` plus `("kissat_search_propagate",
 Proofs.Search.searchPropagateSpec)` in `Proofs.Search.deps`) against the canonical
-`Spec.PropSearch.*` contracts (`set_option framecalc.check true`, `0` hub imports (R9),
+`Spec.PropSearch.*` contracts (`0` `FrameCalc`, `0` 41-way `cases`, `0` hub imports (R9),
 `0` `Proof.*` imports, `0` `public section`, `<= std3`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Full
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 
 /-! ## 1. Shared `PropSearch` Bridge Helpers -/
 
@@ -461,8 +460,20 @@ public theorem parse_searchPropagate_le :
         q_prev := vs'.q_prev, q_next := vs'.q_next, q_stamp := vs'.q_stamp
         heap := vs'.heap, pos := vs'.pos, score := vs'.score, glue_used := vs'.glue_used } =
       vs' := by
-    apply ArrVals.ext; intro a
-    cases a <;> first | rfl | (apply Eq.symm; apply sp.unowned; decide)
+    have hun := sp.unowned
+    cases vs'
+    simp only [ArrVals.mk.injEq, true_and]
+    exact ⟨(hun .lit_mark (by decide)).symm, (hun .mark (by decide)).symm,
+      (hun .tmp_lits (by decide)).symm, (hun .min_clr (by decide)).symm,
+      (hun .frame_trail (by decide)).symm, (hun .frame_dec (by decide)).symm,
+      (hun .repr (by decide)).symm, (hun .min_stk (by decide)).symm,
+      (hun .walk_vals (by decide)).symm, (hun .phases_target (by decide)).symm,
+      (hun .phases_best (by decide)).symm, (hun .walk_best (by decide)).symm,
+      (hun .shrink_stk (by decide)).symm, (hun .work_stk1 (by decide)).symm,
+      (hun .work_stk2 (by decide)).symm, (hun .tarjan_mark (by decide)).symm,
+      (hun .tarjan_reach (by decide)).symm, (hun .sim_sig (by decide)).symm,
+      (hun .last_learned (by decide)).symm, (hun .red_refs (by decide)).symm,
+      (hun .extend_stk (by decide)).symm, (hun .scratch_buf (by decide)).symm⟩
   have h1_unsat : r = 1#64 → h'.oom = 0#64 ∧ F0.Unsat := fun hr1 => by
     obtain ⟨_, hoom, hcf, _⟩ := sp.on_1 rfl hr1
     exact ⟨hoom, level0_unsat_of_propConflict sp.core (sp.hdr.cur_level.trans hcl0) hcf⟩
@@ -505,16 +516,17 @@ public theorem reduce_searchPropagate_le :
     ⟨⟨hl_ps.max_vars_lt, hl_ps.arena_cap_lt, hl_ps.wcap_lt, hl_ps.cur_vars_le,
       hl_ps.arena_len_le, hl_ps.wlen_le, hl_ps.trail_end_le, hl_ps.propagated_le⟩,
      hl_ps.delayed_cap_lt⟩
-  have hl_arr : ArrLensOk h Spec.PropSearch.propSearchArrs vs := fun a ha => by
-    cases a <;> first
-      | exact absurd ha (by decide)
-      | exact hl_ps.values_len | exact hl_ps.flags_len | exact hl_ps.level_len
-      | exact hl_ps.reason_len | exact hl_ps.trail_len | exact hl_ps.trail_pos_len
-      | exact hl_ps.watch_vec_len | exact hl_ps.arena_len_arr | exact hl_ps.watch_stk_len
-      | exact hl_ps.phases_len | exact hl_ps.q_prev_len | exact hl_ps.q_next_len
-      | exact hl_ps.q_stamp_len | exact hl_ps.heap_len_arr | exact hl_ps.pos_len
-      | exact hl_ps.score_len | exact hl_ps.glue_used_len
-      | exact hl_ps.wsort_len | exact hl_ps.delayed_len_arr
+  have hl_arr : ArrLensOk h Spec.PropSearch.propSearchArrs vs :=
+    ArrLensOk.cons hl_ps.values_len <| ArrLensOk.cons hl_ps.flags_len <|
+    ArrLensOk.cons hl_ps.level_len <| ArrLensOk.cons hl_ps.reason_len <|
+    ArrLensOk.cons hl_ps.trail_len <| ArrLensOk.cons hl_ps.trail_pos_len <|
+    ArrLensOk.cons hl_ps.watch_vec_len <| ArrLensOk.cons hl_ps.arena_len_arr <|
+    ArrLensOk.cons hl_ps.watch_stk_len <| ArrLensOk.cons hl_ps.phases_len <|
+    ArrLensOk.cons hl_ps.q_prev_len <| ArrLensOk.cons hl_ps.q_next_len <|
+    ArrLensOk.cons hl_ps.q_stamp_len <| ArrLensOk.cons hl_ps.heap_len_arr <|
+    ArrLensOk.cons hl_ps.pos_len <| ArrLensOk.cons hl_ps.score_len <|
+    ArrLensOk.cons hl_ps.glue_used_len <| ArrLensOk.cons hl_ps.wsort_len <|
+    ArrLensOk.cons hl_ps.delayed_len_arr ArrLensOk.nil
   have hcw := Proofs.Search.reduceCore_to_coreWitness rc
   have hwat := Proofs.Search.reduceCore_to_denseWatchLargeOk rc
   have har_nd := Proofs.Search.reduceArenaNodup_to_dense rc.arena_nodup
@@ -590,56 +602,10 @@ public theorem lucky_luckyPropagate_le :
   intro r h' ext' vs' m' sp hl' hm'
   have hcfg := sp.hdr.cfg
   have hmx : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
-  have har : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
-  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
-  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
-  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hcfg
-  have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hcfg
-  have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hcfg
-  have hbc : h'.bva_cap = h.bva_cap := congrArg FullHdrCfg.bva_cap hcfg
-  have htmp : h'.tmp_len = h.tmp_len := by rw [sp.hdr.exact_eq]; rfl
-  have hmcl : h'.min_clr_len = h.min_clr_len := by rw [sp.hdr.exact_eq]; rfl
-  have hext_l : h'.extend_len = h.extend_len := by rw [sp.hdr.exact_eq]; rfl
   have hlucky_len : Spec.Lucky.LuckyLengthsOk h' vs' :=
-    Proofs.Lucky.LuckyBaseLengthsOk.toLucky
-      { max_vars_lt := hmx ▸ hb_base.max_vars_lt, arena_cap_lt := har ▸ hb_base.arena_cap_lt
-        wcap_lt := hwc ▸ hb_base.wcap_lt, delayed_cap_lt := hdc ▸ hb_base.delayed_cap_lt
-        scratch_cap_lt := hsc ▸ hb_base.scratch_cap_lt, red_cap_lt := hrc ▸ hb_base.red_cap_lt
-        extend_cap_lt := hec ▸ hb_base.extend_cap_lt
-        cur_vars_le := by rw [sp.hdr.cur_vars, hmx]; exact hb_base.cur_vars_le
-        arena_len_le := by rw [sp.hdr.arena_len, har]; exact hb_base.arena_len_le
-        wlen_le := sp.bounds.dense.wlen_le
-        trail_end_le := sp.bounds.dense.trail_end_le
-        propagated_le := sp.bounds.dense.propagated_le
-        tmp_len_le := by rw [htmp, hmx]; exact hb_base.tmp_len_le
-        min_clr_len_le := by rw [hmcl, hmx]; exact hb_base.min_clr_len_le
-        mv_le_max := by rw [hmv, hmx]; exact hb_base.mv_le_max
-        bva_cap_eq := by rw [hbc, hmx, hmv]; exact hb_base.bva_cap_eq
-        values_len := hl' .values (by decide), lit_mark_len := hl' .lit_mark (by decide)
-        mark_len := hl' .mark (by decide), flags_len := hl' .flags (by decide)
-        level_len := hl' .level (by decide), reason_len := hl' .reason (by decide)
-        trail_len := hl' .trail (by decide), trail_pos_len := hl' .trail_pos (by decide)
-        tmp_lits_len := hl' .tmp_lits (by decide), min_clr_len_arr := hl' .min_clr (by decide)
-        frame_trail_len := hl' .frame_trail (by decide)
-        frame_dec_len := hl' .frame_dec (by decide)
-        watch_vec_len := hl' .watch_vec (by decide), repr_len := hl' .repr (by decide)
-        arena_len_arr := hl' .arena (by decide), watch_stk_len := hl' .watch_stk (by decide)
-        glue_used_len := hl' .glue_used (by decide)
-        phases_len := hl' .phases (by decide)
-        phases_target_len := hl' .phases_target (by decide)
-        phases_best_len := hl' .phases_best (by decide), walk_best_len := hl' .walk_best (by decide)
-        heap_len_arr := hl' .heap (by decide), pos_len := hl' .pos (by decide)
-        shrink_stk_len := hl' .shrink_stk (by decide), q_prev_len := hl' .q_prev (by decide)
-        q_next_len := hl' .q_next (by decide), q_stamp_len := hl' .q_stamp (by decide)
-        wsort_len := hl' .wsort (by decide), work_stk1_len := hl' .work_stk1 (by decide)
-        work_stk2_len := hl' .work_stk2 (by decide), tarjan_mark_len := hl' .tarjan_mark (by decide)
-        tarjan_reach_len := hl' .tarjan_reach (by decide), score_len := hl' .score (by decide)
-        last_learned_len := hl' .last_learned (by decide)
-        delayed_len_arr := hl' .delayed (by decide)
-        red_refs_len := hl' .red_refs (by decide), extend_stk_len := hl' .extend_stk (by decide)
-        scratch_buf_len := hl' .scratch_buf (by decide) }
-      (by rw [hext_l, hec]; exact hinv.lengths.extend_len_le)
+    luckyLengthsOk_of_arrLensOk hcfg hinv.lengths hl' sp.hdr.cur_vars sp.hdr.arena_len
+      sp.bounds.dense.wlen_le sp.bounds.dense.trail_end_le sp.bounds.dense.propagated_le
+      (by rw [sp.hdr.exact_eq]; rfl) (by rw [sp.hdr.exact_eq]; rfl) (by rw [sp.hdr.exact_eq]; rfl)
   have e_ll : vs'.last_learned = vs.last_learned := sp.unowned .last_learned (by decide)
   have e_fd : vs'.frame_dec = vs.frame_dec := sp.unowned .frame_dec (by decide)
   have e_mk : vs'.mark = vs.mark := sp.unowned .mark (by decide)
@@ -860,32 +826,17 @@ public theorem transitive_searchPropagate_le :
     sp.watch_ok sp.arena_perm (sp.unowned .work_stk1 (by decide)) sp.ret_cases huns
     sp.glue_used_23_eq rfl hm''
 
-/-- `9`: `Dense` call to `kissat_flush_trail`. -/
-public theorem dense_flushTrail_le :
-    Proofs.Dense.flushTrailSpec.Le Spec.PropSearch.flushTrailSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6, hb, hcap, hl, ⟨F_cur, hw⟩, hdw, har_nd, hll, hcl0, hdm, hm, hQ⟩
-  dsimp only [Proofs.Dense.denseEmpFrame] at hm
-  have hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h enterDenseArrs vs ⋆ R) m := sep_cast hm (by ac_rfl)
-  refine enterDense_flushTrail_core (R := R) hm6 hb hcap hl hw hdw har_nd hll hcl0 hdm hm_c
-    fun r h' ext' vs' m' hm6' hext' hfp hb' hl' hcw_ex hdw' hnd' hll' hcl0' hdm' hfl _ _
-      hlm_eq hgu23 hm' => ?_
-  have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
-      Proofs.Dense.denseEmpFrame hp h' ⋆ R) m' := by
-    dsimp only [Proofs.Dense.denseEmpFrame]; exact sep_cast hm' (by ac_rfl)
-  exact hQ r h' ext' vs' m' hm6' hext' hfp.toDenseHdrFrame hb' hl' hcw_ex hdw' hnd' hll'
-    hcl0' hdm' hfl hgu23 hlm_eq hm''
-
-/-- `10`: `Dense` call to `kissat_search_propagate`. -/
+/-- `9`: `Dense` call to `kissat_search_propagate`. -/
 public theorem dense_searchPropagate_le :
     Proofs.Dense.searchPropagateSpec.Le Spec.PropSearch.searchPropagateSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw_l0, hdw, har_nd, hdm,
     hm, hQ⟩
   have hps_eq : Spec.PropSearch.propSearchArrs = Proofs.Dense.propSearchArrs := rfl
-  let vs0 : ArrVals := { vs with frame_trail := [] }
-  have hagr : ∀ a ∈ Spec.PropSearch.propSearchArrs, vs0 a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd ha (by decide)
+  let vs0 : ArrVals := vs.set .frame_trail []
+  have hagr : ∀ a ∈ Spec.PropSearch.propSearchArrs, vs0 a = vs a := fun a ha =>
+    ArrVals.get_set_ne vs
+      (show a ≠ .frame_trail from fun heq =>
+        (by decide : .frame_trail ∉ Spec.PropSearch.propSearchArrs) (heq ▸ ha)) []
   have hl0 : ArrLensOk h Spec.PropSearch.propSearchArrs vs0 := fun a ha => by
     rw [hagr a ha]; rw [hps_eq] at ha; exact hl a ha
   have hw_l0' : Level0WitnessInv F0 F_cur h vs0 :=

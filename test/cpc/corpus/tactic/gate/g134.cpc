@@ -1,0 +1,5 @@
+(declare-const x (_ BitVec 4))
+(define @t1 () (= x #b0001))
+(assume @p1 @t1)
+(assume @p2 (not @t1))
+(step @p3 false :rule contra :premises (@p1 @p2))

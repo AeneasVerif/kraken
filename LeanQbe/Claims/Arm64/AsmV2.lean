@@ -89,12 +89,12 @@ public theorem Arm64V2CodeLoaded_def (DecodeRel : Arm64V2DecodeRel)
       img.arch = .aarch64 ∧
       (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text).verifyDigest = true ∧
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
-      @Kraken.Layout.start _ _ h.layout = baseAddr ∧
+      h.layout.start = baseAddr ∧
       @_root_.Host.LabelsUnique h ∧
       (∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
         (∀ v a, poolAddr v = some a → a + 8 ≤ img.text.size ∧ readU64LE img.text a = v) ∧
         CodeBlobRefinesProg (DecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord arm64LabelsOf
-          h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)) ∧
+          h.prog h.layout.toSpec (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)) ∧
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -165,7 +165,7 @@ public theorem arm64V2HostOfBuild_loaded (choices : Arm64.AsmV2.RelaxChoices)
     let h := arm64V2HostOfBuild choices globals dirs img hbuild baseAddr
     let ablob := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose
     h.prog = arm64AssembledProg choices dirs ablob ∧
-    h.layout = mkArm64V2Layout baseAddr ∧
+    h.layout.toSpec = mkArm64V2Layout baseAddr ∧
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h :=
   NativeBridge.arm64V2HostOfBuild_loaded choices globals dirs img hbuild baseAddr hfit
 

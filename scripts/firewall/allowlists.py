@@ -233,7 +233,7 @@ M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
 )
 M2_SCOPE_RE = re.compile(
     r"^(?:LeanQbe/(?:.*/)?Build/(?:Inl|Amd64|Arm64)/[^/]+\.lean"
-    r"|LeanQbe/T/(?:Amd64|Arm64)/[^/]*Cert[^/]*\.lean)$"
+    r"|LeanQbe/T/(?:Amd64|Arm64)/(?:[^/]*Cert[^/]*|LratBytes(?:S[0-3])?)\.lean)$"
 )
 M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     {

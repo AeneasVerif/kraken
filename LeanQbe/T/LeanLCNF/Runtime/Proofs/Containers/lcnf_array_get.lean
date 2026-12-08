@@ -11,12 +11,9 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -30,7 +27,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -182,13 +178,11 @@ public theorem lcnf_array_get_wp (Γ : Env)
     rw [hkEq, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
     exact sep_cast hm (by ac_rfl)
+  have hmElim := lcnfObjMem_array_elim hcanon hmArr
   dsimp only [Func.wp, lcnf_array_get_body]
-  lc_hsteps
-  apply wp_load_of (arr_load_sz_mid hcanon hmArr)
-  lc_hcstep
-  lc_hcstep
-  · have hunb : (flags &&& 2#64) ≠ 0#64 := ‹_›
-    rw [ite_eq_left_of_eq_true _ _ (eq_true hunb)] at hPost
+  change LeanQbe.T.wp _ _ _ _ _
+  by_cases hunb : (flags &&& 2#64) ≠ 0#64
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true hunb)] at hPost
     by_cases hoob : arrObj.fields.length ≤ idx.toNat
     · rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hunb, hoob⟩)] at hPost
       sym =>
@@ -204,32 +198,39 @@ public theorem lcnf_array_get_wp (Γ : Env)
       have hlt : idx.toNat < arrObj.fields.length := Nat.lt_of_not_le hoob
       rw [dite_eq_left hlt] at hPost
       rcases hPost with ⟨hcl, hk⟩
+      have hmulIdx : (8#64 * idx).toNat / 8 = idx.toNat := by
+        have hcap := hcanon.2.2.2.2.2.2.2
+        have hlen := hcanon.2.2.2.2.2.2.1
+        have hlt64 : 8 * idx.toNat < 2 ^ 64 := by unfold arrMaxCap at hcap; omega
+        rw [bv64_8mul_eq_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]; omega
+      have helemEq : ∀ h, arrObj.fields[(8#64 * idx).toNat / 8]'h = arrObj.fields[idx.toNat] :=
+        fun h => by congr 1
       sym =>
-        fsteps
+        fsteps_nogrp
         all_goals tactic =>
           first
-          | (have hge : arrObj.fields.length % 2 ^ 64 ≤ idx.toNat := by assumption
-             rw [hlenMod] at hge; omega)
-          | (apply wp_load_of (arr_load_elem_mid hcanon hlt hmArr)
-             apply wp_join_group (P := fun xs m' => xs = () ∧
-               ((flags &&& 1#64) ≠ 0#64 → m' = m) ∧
-               (lcnfHeap (if (flags &&& 1#64) ≠ 0#64 ∨ arrObj.fields[idx.toNat] = 0#64 ∨
-                   (arrObj.fields[idx.toNat] &&& 1#64) ≠ 0#64 then objs
-                 else objs.map fun o => if o.addr = arrObj.fields[idx.toNat]
-                   then o.withRc (incRcVal o.rc) else o) ⋆ R) m')
-             · intro _ ⟨⟩ m' ⟨_, hb, hm'⟩
-               sym =>
-                 fsteps
-                 · tactic => exact hb
-                 · tactic => exact hm'
-             · intro J hJ
-               exact get_handleRet_wp hinc flags arrObj.fields[idx.toNat] hwfObjs hm hcl J
-                 (fun m' hb hm' => hJ () m' ⟨rfl, hb, hm'⟩))
-  · have hunb0 : (flags &&& 2#64) = 0#64 := ‹_›
-    have hunb : ¬ (flags &&& 2#64) ≠ 0#64 := fun h => h hunb0
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hunb)] at hPost
+          | (rw [hlenMod] at *; omega)
+          | (try refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
+                  (arr_load_elem_mid hcanon hlt hmArr) ?_
+             try rw [helemEq]
+             refine wp_join_group (P := fun xs m' => xs = () ∧
+                ((flags &&& 1#64) ≠ 0#64 → m' = m) ∧
+                (lcnfHeap (if (flags &&& 1#64) ≠ 0#64 ∨ arrObj.fields[idx.toNat] = 0#64 ∨
+                    (arrObj.fields[idx.toNat] &&& 1#64) ≠ 0#64 then objs
+                  else objs.map fun o => if o.addr = arrObj.fields[idx.toNat]
+                    then o.withRc (incRcVal o.rc) else o) ⋆ R) m')
+                (fun _ ⟨⟩ m' ⟨_, hb, hm'⟩ => by
+                  sym =>
+                    fsteps
+                    · tactic => exact hb
+                    · tactic => exact hm')
+                (fun J hJ =>
+                  get_handleRet_wp hinc flags arrObj.fields[idx.toNat] hwfObjs hm hcl J
+                    (fun m' hb hm' => hJ () m' ⟨rfl, hb, hm'⟩)))
+  · have hunb' : ¬ (flags &&& 2#64) ≠ 0#64 := hunb
+    rw [ite_eq_right_of_eq_false _ _ (eq_false hunb')] at hPost
     have hnotUnb : ¬ ((flags &&& 2#64) ≠ 0#64 ∧ arrObj.fields.length ≤ idx.toNat) :=
-      fun ⟨h, _⟩ => hunb h
+      fun ⟨h, _⟩ => hunb' h
     rw [ite_eq_right_of_eq_false _ _ (eq_false hnotUnb)] at hPost
     by_cases htag : (idx &&& 1#64) ≠ 0#64
     · rw [ite_eq_left_of_eq_true _ _ (eq_true htag)] at hPost
@@ -237,27 +238,49 @@ public theorem lcnf_array_get_wp (Γ : Env)
       · rw [dite_eq_left hlt] at hPost
         rcases hPost with ⟨hcl, hk⟩
         have hlt2 : (idx >>> 1#64).toNat < arrObj.fields.length := hlt
+        have hmulIdx : (8#64 * (idx >>> 1)).toNat / 8 = (idx >>> 1).toNat := by
+          have hcap := hcanon.2.2.2.2.2.2.2
+          have hlen := hcanon.2.2.2.2.2.2.1
+          have hlt64 : 8 * (idx >>> 1).toNat < 2 ^ 64 := by
+            unfold arrMaxCap at hcap; omega
+          rw [bv64_8mul_eq_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]; omega
+        have helemEq : ∀ h,
+            arrObj.fields[(8#64 * (idx >>> 1)).toNat / 8]'h = arrObj.fields[(idx >>> 1).toNat] :=
+          fun h => by congr 1
         sym =>
-          fsteps
-          all_goals tactic =>
-            first
-            | (have hnlt : ¬ (idx >>> 1).toNat < arrObj.fields.length % 2 ^ 64 := by assumption
-               rw [hlenMod] at hnlt; exact absurd hlt hnlt)
-            | (apply wp_load_of (arr_load_elem_mid hcanon hlt2 hmArr)
-               apply wp_join_group (P := fun (xs : Tup Val []) m' => xs = () ∧
-                 ((flags &&& 1#64) ≠ 0#64 → m' = m) ∧
-                 (lcnfHeap (if (flags &&& 1#64) ≠ 0#64 ∨ arrObj.fields[(idx >>> 1).toNat] = 0#64 ∨
-                     (arrObj.fields[(idx >>> 1).toNat] &&& 1#64) ≠ 0#64 then objs
-                   else objs.map fun o => if o.addr = arrObj.fields[(idx >>> 1).toNat]
-                     then o.withRc (incRcVal o.rc) else o) ⋆ R) m')
-               · intro _ ⟨⟩ m' ⟨_, hb, hm'⟩
-                 sym =>
-                   fsteps
-                   · tactic => exact hb
-                   · tactic => exact hm'
-               · intro J hJ
-                 exact get_handleRet_wp hinc flags arrObj.fields[(idx >>> 1).toNat] hwfObjs hm hcl
-                   J (fun m' hb hm' => hJ () m' ⟨rfl, hb, hm'⟩))
+          fsteps_nogrp
+          tactic =>
+            refine wp_join_group (P := fun (_ : Tup Val []) _ => False)
+              (fun _ _ _ hF => hF.elim) ?_
+            intro Jdv _hJdv
+            sym =>
+              fsteps_nogrp
+              all_goals tactic =>
+                first
+                | (try rw [show (BitVec.signExtend 64 1#32 : BitVec 64) = 1#64 from rfl] at *
+                   have hshEq : (idx >>> 1#64).toNat = (idx >>> 1).toNat := by
+                     simp [BitVec.toNat_ushiftRight]
+                   try rw [hshEq] at *
+                   try rw [hlenMod] at *
+                   omega)
+                | (try refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
+                          (arr_load_elem_mid hcanon hlt2 hmArr) ?_
+                   try rw [helemEq]
+                   refine wp_join_group (P := fun (xs : Tup Val []) m' => xs = () ∧
+                      ((flags &&& 1#64) ≠ 0#64 → m' = m) ∧
+                      (lcnfHeap (if (flags &&& 1#64) ≠ 0#64 ∨
+                          arrObj.fields[(idx >>> 1).toNat] = 0#64 ∨
+                          (arrObj.fields[(idx >>> 1).toNat] &&& 1#64) ≠ 0#64 then objs
+                        else objs.map fun o => if o.addr = arrObj.fields[(idx >>> 1).toNat]
+                          then o.withRc (incRcVal o.rc) else o) ⋆ R) m')
+                      (fun _ ⟨⟩ m' ⟨_, hb, hm'⟩ => by
+                        sym =>
+                          fsteps
+                          · tactic => exact hb
+                          · tactic => exact hm')
+                      (fun J hJ =>
+                        get_handleRet_wp hinc flags arrObj.fields[(idx >>> 1).toNat] hwfObjs hm hcl
+                          J (fun m' hb hm' => hJ () m' ⟨rfl, hb, hm'⟩)))
       · rw [dite_eq_right hlt] at hPost
         rcases hPost with ⟨hcl, hk⟩
         sym =>

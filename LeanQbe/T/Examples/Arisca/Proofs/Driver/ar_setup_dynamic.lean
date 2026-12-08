@@ -36,6 +36,9 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
+section
+set_option maxRecDepth 2048
+
 c0_subexpr! dynAllocsExpr from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
@@ -224,6 +227,8 @@ c0_subexpr! dynChecksExpr from ar_setup_dynamic_body at
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
+
+end
 
 section
 set_option allowUnsafeReducibility true

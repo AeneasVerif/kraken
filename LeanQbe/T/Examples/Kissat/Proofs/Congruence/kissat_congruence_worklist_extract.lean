@@ -462,15 +462,11 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hia_lt : ia.toNat < occ_bkt := by
-              have h1 : ia.toNat < occ_bkt % 2 ^ 32 % 2 ^ 64 := hc
-              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
+            have hia_lt : ia.toNat < occ_bkt := hc
             have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_omega
             omega
         · ftactic =>
-            have hia_lt : ia.toNat < occ_bkt := by
-              have h1 : ia.toNat < occ_bkt % 2 ^ 32 % 2 ^ 64 := hc
-              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
+            have hia_lt : ia.toNat < occ_bkt := hc
             have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_omega
             have hbi_arr : bkt_off + ia.toNat < vsa.scratch_buf.length := by rw [hscrl_a]; omega
             have hti_arr : tail_off + ia.toNat <
@@ -515,9 +511,7 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
                   rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
                   exact hagree_a idx hb_o ht_o
         · ftactic =>
-            have hia_eq : ia.toNat = occ_bkt := by
-              have h1 : ¬ ia.toNat < occ_bkt % 2 ^ 32 % 2 ^ 64 := hc
-              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; omega
+            have hia_eq : ia.toNat = occ_bkt := by omega
             have hma_p := ev_pack_single_heap (a := .scratch_buf) (by decide)
               (by simpa only [arrAtom] using hm_scra)
             clear hm_scra

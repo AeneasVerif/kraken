@@ -50,8 +50,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 @[expose] def bveCollectArrs : List ArrayFieldTag :=
   bveElimClauseArrs
 
-/-- Exact `12`-array footprint of `kissat_generate_resolvent_pair_lit` and
-`kissat_generate_resolvent_pair` (`Gates.bveGateM8Arrs` + `tmp_lits`). -/
+/-- Exact `12`-array footprint of `kissat_generate_resolvent_pair_lit`
+(`Gates.bveGateM8Arrs` + `tmp_lits`). -/
 @[expose] def bveResolvePairArrs : List ArrayFieldTag :=
   bveGateM8Arrs ++ [.tmp_lits]
 
@@ -203,34 +203,6 @@ structure ElimM6CapBounds (h : FullHdr) : Prop where
   vars : ElimVarsCapBounds h
   delayed_cap_lt : h.delayed_cap.toNat < dimacsBound
 
-/-- Small-footprint `5`-array bounds for `kissat_bve_collect_occurrences`. -/
-structure BveCollectOk (h : FullHdr) (vals : List (BitVec 8))
-    (ar wvec wstk scr : List (BitVec 32)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
-  wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
-  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
-  vals_len : vals.length = 2 * h.max_vars.toNat
-  ar_len : ar.length = h.arena_cap.toNat
-  wvec_len : wvec.length = 4 * h.max_vars.toNat
-  wstk_len : wstk.length = h.wcap.toNat
-  scr_len : scr.length = h.scratch_cap.toNat
-
-/-- Small-footprint `4`-array bounds for `kissat_generate_resolvent_pair`. -/
-structure BveResolvePairOk (h : FullHdr) (vals lm : List (BitVec 8))
-    (tmp ar : List (BitVec 32)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
-  vals_len : vals.length = 2 * h.max_vars.toNat
-  lm_len : lm.length = 2 * h.max_vars.toNat
-  tmp_len : tmp.length = h.max_vars.toNat
-  ar_len : ar.length = h.arena_cap.toNat
-
 /-- Small-footprint `2`-array bounds for `kissat_bve_extend_need`. -/
 structure BveExtNeedOk (h : FullHdr) (ar scr : List (BitVec 32)) : Prop where
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
@@ -259,23 +231,6 @@ abbrev ElimHeapOk := BveHeapOk
 
 /-- Alias for `Gates.BveHeapPushOk`. -/
 abbrev ElimHeapPushOk := BveHeapPushOk
-
-/-- Small-footprint `7`-array bounds for `kissat_elim_collect_neighbors`. -/
-structure ElimCollectNbrsOk (h : FullHdr) (vals : List (BitVec 8))
-    (fl ar wvec wstk mclr ws2 : List (BitVec 32)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
-  wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
-  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
-  vals_len : vals.length = 2 * h.max_vars.toNat
-  fl_len : fl.length = h.max_vars.toNat
-  ar_len : ar.length = h.arena_cap.toNat
-  wvec_len : wvec.length = 4 * h.max_vars.toNat
-  wstk_len : wstk.length = h.wcap.toNat
-  mclr_len : mclr.length = h.max_vars.toNat
-  ws2_len : ws2.length = 2 * h.max_vars.toNat
 
 /-- Small-footprint `2`-array read-only bounds for `kissat_has_elim_candidates`. -/
 structure HasElimCandsOk (h : FullHdr) (fl : List (BitVec 32)) (vals : List (BitVec 8)) : Prop where

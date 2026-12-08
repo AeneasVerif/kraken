@@ -10,6 +10,8 @@ import LeanQbeTest.T.NotationTest
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.LegalCheck3
 import LeanQbe.T.LegalLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Target-parameterized legalisation tests (`LeanQbe.T.Legal`)
@@ -482,5 +484,58 @@ theorem scalarFloatFn_legal_x64_isLegal_rfl : (scalarFloatFn.legal x64).isLegal 
   t_kernel_rfl
 theorem scalarFloatFn_legal_sc64_isLegal_rfl : (scalarFloatFn.legal sc64).isLegal sc64 = true := by
   t_kernel_rfl
+
+
+#assert_std3 add128_legalSig_args_x64
+#assert_std3 add128_legalSig_ret_x64
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``add128_src_not_legal_x64, ``add128_wf, ``add128_supp_x64, ``add128_supp_arm,
+  ``add128_legal_x64_wf, ``add128_legal_x64_isLegal_rfl, ``add128_legal_x64_isLegal,
+  ``add128_legal_x64_check, ``add128_legal_arm_wf, ``add128_legal_arm_isLegal_rfl,
+  ``add128_legal_x64_spec, ``add128_legal_arm_wp, ``add256_wf, ``add256_supp_x64,
+  ``add256_legal_x64_wf, ``add256_legal_x64_isLegal_rfl, ``add256_legal_arm_isLegal_rfl,
+  ``add256_legal_x64_spec, ``mac_wf, ``mac_supp_x64, ``mac_legal_x64_wf,
+  ``mac_legal_x64_isLegal_rfl, ``mac_legal_arm_isLegal_rfl, ``mac_legal_x64_spec, ``ult128_wf,
+  ``ult128_supp_arm, ``ult128_legal_x64_isLegal_rfl, ``ult128_legal_arm_wf,
+  ``ult128_legal_arm_isLegal_rfl, ``ult128_legal_arm_spec, ``umin_wf, ``umin_supp_x64,
+  ``umin_legal_x64_isLegal_rfl, ``umin_legal_arm_isLegal_rfl, ``umin_legal_x64_spec,
+  ``mulByAdd_wf, ``mulByAdd_supp_x64, ``mulByAdd_legal_x64_wf, ``mulByAdd_legal_x64_isLegal_rfl,
+  ``mulByAdd_legal_arm_isLegal_rfl, ``mulByAdd_legal_x64_spec, ``qrStep_legalSig_x64,
+  ``qrStep_legalSig_arm, ``qrStep_src_not_legal_x64, ``qrStep_wf, ``qrStep_supp_x64,
+  ``qrStep_supp_arm, ``qrStep_legal_x64_wf, ``qrStep_legal_x64_isLegal_rfl,
+  ``qrStep_legal_x64_check, ``qrStep_legal_arm_wf, ``qrStep_legal_arm_isLegal_rfl,
+  ``qrStep_legal_x64_spec, ``qrStep_legal_arm_spec, ``vumin2_wf, ``vumin2_supp_x64,
+  ``vumin2_legal_x64_wf, ``vumin2_legal_x64_isLegal_rfl, ``vumin2_legal_arm_isLegal_rfl,
+  ``vumin2_legal_x64_spec, ``vumin3_legalSig_sse, ``vumin3_wf, ``vumin3_legal_x64_isLegal_rfl,
+  ``vumin3_legal_sse_isLegal_rfl, ``vumin3_legal_arm_isLegal_rfl, ``evenOdd_wf,
+  ``evenOdd_supp_x64, ``evenOdd_legal_x64_wf, ``evenOdd_legal_x64_isLegal_rfl,
+  ``evenOdd_legal_arm_isLegal_rfl, ``evenOdd_legal_x64_spec, ``sumLanes_wf, ``sumLanes_supp_x64,
+  ``sumLanes_legal_x64_isLegal_rfl, ``sumLanes_legal_arm_isLegal_rfl, ``sumLanes_legal_x64_spec,
+  ``tracer_wf, ``tracer_legal_x64_isLegal_rfl, ``tracer_legal_arm_isLegal_rfl, ``caller_wf,
+  ``caller_supp_x64, ``caller_legal_x64_isLegal_rfl, ``caller_legal_arm_isLegal_rfl,
+  ``caller_legal_x64_spec, ``notation_add128_legal_x64_isLegal_rfl,
+  ``notation_mulByAdd_legal_x64_isLegal_rfl, ``notation_qrStepSplat_legal_x64_isLegal_rfl,
+  ``notation_qrStepSplat_legal_arm_isLegal_rfl, ``notation_evenOdd_legal_x64_isLegal_rfl,
+  ``notation_lbCheckPrf_legal_x64_wf, ``lbCheckPrf_legal_x64_isLegal,
+  ``notation_lbCheckPrf_legal_arm_isLegal_rfl, ``notation_loopBreak_legal_x64_isLegal_rfl,
+  ``notation_namedBreak_legal_x64_isLegal_rfl, ``notation_pairAndMulti_legal_x64_isLegal_rfl,
+  ``notation_pairAndMulti_legal_arm_isLegal_rfl, ``notation_vecImmOps_legal_x64_isLegal_rfl,
+  ``notation_vecImmOps_legal_sse_isLegal_rfl, ``notation_floatCastAndTerms_legal_x64_isLegal_rfl,
+  ``notation_floatCastAndTerms_legal_sc64_isLegal_rfl, ``notation_floatCastAndTerms_not_supp_arm,
+  ``notation_storePairImm_legal_x64_isLegal_rfl, ``notation_storePairImm_legal_arm_isLegal_rfl,
+  ``notation_namedFn_legal_x64_wf, ``notation_namedFn_legal_x64_isLegal_rfl,
+  ``uf_find_legal_x64_wf, ``uf_find_legal_x64_isLegal_rfl, ``uf_find_legal_arm_isLegal_rfl,
+  ``uf_union_legal_x64_isLegal_rfl, ``uf_unionInline_legal_x64_isLegal_rfl,
+  ``uf_unionInline_legal_arm_isLegal_rfl, ``pairMemCallFn_wf, ``pairMemCallFn_src_illegal,
+  ``pairMemCallFn_legal_x64_wf, ``pairMemCallFn_legal_x64_isLegal_rfl,
+  ``pairMemCallFn_legal_arm_isLegal_rfl, ``oddBitsFn_wf, ``oddBitsFn_src_illegal,
+  ``oddBitsFn_legalSig_args, ``oddBitsFn_legal_x64_wf, ``oddBitsFn_legal_x64_isLegal_rfl,
+  ``oddBitsFn_legal_arm_isLegal_rfl, ``simdShuffleFn_wf, ``simdShuffleFn_src_illegal,
+  ``simdShuffleFn_legal_x64_isLegal_rfl, ``simdShuffleFn_legal_sse_isLegal_rfl,
+  ``simdShuffleFn_legal_arm_isLegal_rfl, ``derivedOpsFn_wf, ``derivedOpsFn_src_illegal,
+  ``derivedOpsFn_legal_x64_wf, ``derivedOpsFn_legal_x64_isLegal_rfl,
+  ``derivedOpsFn_legal_arm_isLegal_rfl, ``scalarFloatFn_wf, ``scalarFloatFn_supp_x64,
+  ``scalarFloatFn_supp_sc64, ``scalarFloatFn_not_supp_arm, ``scalarFloatFn_legal_x64_wf,
+  ``scalarFloatFn_legal_x64_isLegal_rfl, ``scalarFloatFn_legal_sc64_isLegal_rfl]
 
 end LeanQbeTest.T.LegalTest

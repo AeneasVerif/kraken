@@ -61,33 +61,22 @@ public theorem Host.eventually_of_interp {k : Nat} {d : Directive} {p : Program}
     (h : (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
       (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ := by
-  have hd : Host.exe.program[k]? = some {directive := d, size := Host.layout.size d k : Kraken.Sized Directive} := by
+  have hd : Host.exe.program[k]? = some {directive := d, size := Host.layout.size k : Kraken.Sized Directive} := by
     rw [Host.exe_getElem?, hdp.cons.1]
     rfl
   rw [Host.addrOf_succ hdp.cons.1] at h
-  match hsize: Host.layout.size d k with
+  match hsize : Host.layout.size k with
   | 0 =>
     apply Eventually.done
-    simpa [hsize, inert_of_size_zero hsize, Effects.All] using h
-  | _+1 =>
+    simpa [hsize, inert_of_size_zero hdp.cons.1 hsize, Effects.All] using h
+  | _ + 1 =>
     refine Eventually.step _ post ?_ fun _ hb => Eventually.done _ hb
     obtain ⟨pre, hat, hpre⟩ := Host.directivesAtAddress_addrOf hd <| by grind only
-    have hmem : ∀ c ∈ pre, c ∈ Host.exe.program := fun c hc =>
-      Kraken.Executable.mem_of_mem_directivesAtAddress (hat ▸ List.mem_append_left _ hc)
     unfold step1 Executable.step
-    change (Directives.interp (Host.exe.directivesAtAddress (Host.addrOf k)) s (Host.addrOf k) _).All post
-    rw [hat]
-    clear hat
-    induction pre with
-    | nil => simpa [Directives.interp] using h
-    | cons c pre ih =>
-      obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp (hmem c List.mem_cons_self)
-      obtain ⟨d', _, rfl⟩ := Option.map_eq_some_iff.mp (Host.exe_getElem? m ▸ hm)
-      have hz0 : Host.layout.size d' m = 0 := hpre _ List.mem_cons_self
-      simp only [hz0, List.cons_append, Directives.interp, Int64.reduceOfNat, Int64.add_zero,
-        inert_of_size_zero hz0]
-      exact ih (fun c' hc' => hpre c' (List.mem_cons_of_mem _ hc'))
-        (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
+    change (Directives.interp (Host.prog.toExecutable.directivesAtAddress (Host.addrOf k)) s
+      (Host.addrOf k) _).All post
+    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix ⟨pre, hat, hpre⟩]
+    simpa [Directives.interp] using h
 
 end
 
@@ -145,33 +134,21 @@ One step at a directive of positive size is exactly the interpretation of that d
 the converse of `Host.eventually_of_interp`, needed to show that some state is *not* reached.
 -/
 public theorem Host.step1_iff_interp {k : Nat} {d : Directive} (hd : Host.prog[k]? = some d)
-    (hz : 0 < Host.layout.size d k) {post : @Post MachineState} {s : MachineData} :
+    (hz : 0 < Host.layout.size k) {post : @Post MachineState} {s : MachineData} :
     step1 Host.exe ⟨s, Host.addrOf k⟩ post ↔
       (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
         (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post := by
   have hd' : Host.exe.program[k]? =
-      some { directive := d, size := Host.layout.size d k : Kraken.Sized Directive } := by
+      some { directive := d, size := Host.layout.size k : Kraken.Sized Directive } := by
     rw [Host.exe_getElem?, hd]
     rfl
   obtain ⟨pre, hat, hpre⟩ := Host.directivesAtAddress_addrOf hd' hz
-  have hmem : ∀ c ∈ pre, c ∈ Host.exe.program := fun c hc =>
-    Kraken.Executable.mem_of_mem_directivesAtAddress (hat ▸ List.mem_append_left _ hc)
   rw [Host.addrOf_succ hd]
   unfold step1 Executable.step
-  change (Directives.interp (Host.exe.directivesAtAddress (Host.addrOf k)) s (Host.addrOf k)
-    _).All post ↔ _
-  rw [hat]
-  clear hat
-  induction pre with
-  | nil => rfl
-  | cons c pre ih =>
-    obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp (hmem c List.mem_cons_self)
-    obtain ⟨d', _, rfl⟩ := Option.map_eq_some_iff.mp (Host.exe_getElem? m ▸ hm)
-    have hz0 : Host.layout.size d' m = 0 := hpre _ List.mem_cons_self
-    simp only [hz0, List.cons_append, Directives.interp, Int64.reduceOfNat, Int64.add_zero,
-      inert_of_size_zero hz0]
-    exact ih (fun c' hc' => hpre c' (List.mem_cons_of_mem _ hc'))
-      (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
+  change (Directives.interp (Host.prog.toExecutable.directivesAtAddress (Host.addrOf k)) s
+    (Host.addrOf k) _).All post ↔ _
+  rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix ⟨pre, hat, hpre⟩]
+  rfl
 
 /-- Labels are skipped, whatever size the layout gives them. -/
 public theorem Host.eventually_label {i : Nat} {l : Label} {post : @Post MachineState}

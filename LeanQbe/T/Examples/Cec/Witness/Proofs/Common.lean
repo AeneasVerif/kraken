@@ -12,20 +12,17 @@ public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Common
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Cells
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
-# Witness Checker Memory Bridges, Accessors & Arena Lemmas (`Cec/Witness/Proofs/Common.lean`)
+# Witness Checker Memory Bridges & Arena Lemmas (`Cec/Witness/Proofs/Common.lean`)
 
 Provides:
 - `WitDescState` ↔ `Spec.WitDesc` and `WcCtxState` ↔ `Spec.WcCtx` bijections (`witDescMem_eq_At`,
-  `wcCtxMem_eq_At`) and `@[c0_load]` / `@[c0_store]` accessors for all fields
+  `wcCtxMem_eq_At`)
 - `wcArenaMem` construction from `region` and collapse back to `bytesMem`
 - Pure `parseAiger19` assembly helper allowing `C ≥ 0` (`<= std3`).
 -/
@@ -44,7 +41,7 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec (align8Nat)
 open LeanQbe.T.Examples.Cec.Witness.Spec
 
-/-! ## 1. `WitDescState` ↔ `Spec.WitDesc` & Accessors -/
+/-! ## 1. `WitDescState` ↔ `Spec.WitDesc` -/
 
 @[expose] public def toWitDesc (d : WitDescState) : Spec.WitDesc :=
   { aig_ptr := d.aig_ptr, aig_len := d.aig_len
@@ -52,35 +49,6 @@ open LeanQbe.T.Examples.Cec.Witness.Spec
   , work_ptr := d.work_ptr, work_cap := d.work_cap }
 
 @[simp] public theorem witDescState_u64s_len (d : WitDescState) : d.u64s.length = 6 := rfl
-
-section WitDescAccessors
-variable {dp : BitVec 64} {d : WitDescState} {R : Mem 64 → Prop} {m : Mem 64}
-
-private theorem load_wit_desc_u64 (i : Nat) (hi : i < 6) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + off) =
-      some (d.u64s[i]'(by rw [witDescState_u64s_len]; exact hi)) := by
-  unfold witDescMem at hm
-  exact hoff ▸ loadVal_array64 (by rw [witDescState_u64s_len]; exact hi) hm
-
-@[c0_load] public theorem load_wit_aig_ptr (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 dp = some d.aig_ptr := by
-  have h := load_wit_desc_u64 0 (by decide) 0 rfl hm
-  rwa [show dp + 0 = dp from BitVec.add_zero dp] at h
-@[c0_load] public theorem load_wit_aig_ptr_off0 (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 0) = some d.aig_ptr := load_wit_desc_u64 0 (by decide) 0 rfl hm
-@[c0_load] public theorem load_wit_aig_len (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 8) = some d.aig_len := load_wit_desc_u64 1 (by decide) 8 rfl hm
-@[c0_load] public theorem load_wit_wit_ptr (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 16) = some d.wit_ptr := load_wit_desc_u64 2 (by decide) 16 rfl hm
-@[c0_load] public theorem load_wit_wit_len (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 24) = some d.wit_len := load_wit_desc_u64 3 (by decide) 24 rfl hm
-@[c0_load] public theorem load_wit_work_ptr (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 32) = some d.work_ptr := load_wit_desc_u64 4 (by decide) 32 rfl hm
-@[c0_load] public theorem load_wit_work_cap (hm : (witDescMem dp d ⋆ R) m) :
-    loadVal m i64 (dp + 40) = some d.work_cap := load_wit_desc_u64 5 (by decide) 40 rfl hm
-
-end WitDescAccessors
 
 /-! ## 2. `WcCtxState` ↔ `Spec.WcCtx` Bijection & Footprints -/
 
@@ -114,39 +82,13 @@ end WitDescAccessors
     (toWcCtx s).toBytes.length = wcCtxBytesNat :=
   Spec.WcCtx.toBytes_length (toWcCtx s)
 
-private theorem array64_eq_bytes_wc (a : BitVec 64) (xs : List (BitVec 64))
-    (hfit : 8 * xs.length ≤ 2 ^ 64) :
-    array64 a xs = bytes a (bytesOf (t := i64) xs) := by
-  have hb8 : i64.bytes = 8 := by decide
-  funext m; apply propext; constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact (array_eq_bytesOf (t := i64) a xs (hb8 ▸ hfit) hm).symm
-  · intro hm
-    rw [← hm, array64_eq_array]
-    exact array_bytes (t := i64) a xs (hb8 ▸ hfit)
-
-private theorem array32_eq_bytes_wc (a : BitVec 64) (xs : List (BitVec 32))
-    (hfit : 4 * xs.length ≤ 2 ^ 64) :
-    array (t := i32) a xs = bytes a (bytesOf (t := i32) xs) := by
-  have hb4 : i32.bytes = 4 := by decide
-  funext m; apply propext; constructor
-  · intro hm; exact (array_eq_bytesOf (t := i32) a xs (hb4 ▸ hfit) hm).symm
-  · intro hm; rw [← hm]; exact array_bytes (t := i32) a xs (hb4 ▸ hfit)
-
-private theorem toInt_i64_wc (x : BitVec 64) :
-    ((toBits i64 x).setWidth (8 * i64.bytes)).toInt = x.toInt := rfl
-
-private theorem toInt_i32_wc (x : BitVec 32) :
-    ((toBits i32 x).setWidth (8 * i32.bytes)).toInt = x.toInt := rfl
-
 private theorem wcCtx_bytesOf_eq_toBytes (s : WcCtxState) :
     bytesOf (t := i64) s.u64s ++ bytesOf (t := i32) s.u32s = (toWcCtx s).toBytes := by
   have hb8 : i64.bytes = 8 := by decide
   have hb4 : i32.bytes = 4 := by decide
   simp only [WcCtxState.u64s, WcCtxState.u32s, bytesOf, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, toInt_i64_wc, toInt_i32_wc, hb8, hb4, Spec.WcCtx.toBytes, toWcCtx,
-    List.append_assoc]
+    List.append_nil, FC.RegionBytes.toInt_i64_setWidth, FC.RegionBytes.toInt_i32_setWidth,
+    hb8, hb4, Spec.WcCtx.toBytes, toWcCtx, List.append_assoc]
 
 public theorem wcCtxMem_eq_At (cx : BitVec 64) (s : WcCtxState) :
     wcCtxMem cx s = Eq ((toWcCtx s).At cx) := by
@@ -161,7 +103,8 @@ public theorem wcCtxMem_eq_At (cx : BitVec 64) (s : WcCtxState) :
   have h120 : (120#64 : BitVec 64) = BitVec.ofNat 64 (bytesOf (t := i64) s.u64s).length := by
     rw [hl1]
   unfold wcCtxMem
-  rw [array64_eq_bytes_wc cx s.u64s hu64, array32_eq_bytes_wc (cx + 120#64) s.u32s hu32]
+  rw [FC.RegionBytes.array64_eq_bytes cx s.u64s hu64,
+    FC.RegionBytes.array_i32_eq_bytes (cx + 120#64) s.u32s hu32]
   rw [← bytesMem_eq_bytes cx _ (by omega), ← bytesMem_eq_bytes (cx + 120#64) _ (by omega)]
   rw [h120, ← bytesMem_append]
   rw [bytesMem_eq_bytes cx _ (by simp [hl1, hl2])]
@@ -173,10 +116,11 @@ public theorem witDescMem_eq_At (dp : BitVec 64) (d : WitDescState) :
   have hb8 : i64.bytes = 8 := by decide
   have hu64 : 8 * d.u64s.length ≤ 2 ^ 64 := by simp
   unfold witDescMem
-  rw [array64_eq_bytes_wc dp d.u64s hu64]
+  rw [FC.RegionBytes.array64_eq_bytes dp d.u64s hu64]
   have hby : bytesOf (t := i64) d.u64s = (toWitDesc d).toBytes := by
     simp only [WitDescState.u64s, bytesOf, List.flatMap_cons, List.flatMap_nil,
-      List.append_nil, toInt_i64_wc, hb8, Spec.WitDesc.toBytes, toWitDesc, List.append_assoc]
+      List.append_nil, FC.RegionBytes.toInt_i64_setWidth, hb8, Spec.WitDesc.toBytes,
+      toWitDesc, List.append_assoc]
   rw [hby]
   rfl
 
@@ -193,225 +137,7 @@ public theorem wcCtxMem_to_bytesMem_frame {cx : BitVec 64} {s : WcCtxState} {R :
   rw [wcCtxMem_eq_At] at hm
   exact sep_mono (fun _ h => bytes_to_bytesMem (by simp [wcCtxBytesNat]) h) hm
 
-/-! ## 3. `@[c0_load]` / `@[c0_store]` Accessors for `WcCtxState` -/
-
-section WcCtxAccessors
-variable {cx : BitVec 64} {s : WcCtxState} {R : Mem 64 → Prop} {m : Mem 64}
-
-private theorem load_wc_u64 (i : Nat) (hi : i < 15) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off) = some (s.u64s[i]'(by rw [wcCtxState_u64s_len]; exact hi)) := by
-  unfold wcCtxMem at hm; rw [sep_assoc] at hm
-  exact hoff ▸ loadVal_array64 (by rw [wcCtxState_u64s_len]; exact hi) hm
-
-private theorem load_wc_u32 (i : Nat) (hi : i < 12) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (120 + 4 * i)) (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + off) = some (s.u32s[i]'(by rw [wcCtxState_u32s_len]; exact hi)) := by
-  have hb4 : i32.bytes = 4 := by decide
-  unfold wcCtxMem at hm
-  rw [sep_comm (array64 cx s.u64s), sep_assoc] at hm
-  have hL := loadVal_array (t := i32) (by decide) (by rw [wcCtxState_u32s_len]; exact hi) hm
-  rw [hb4, ptr_add_ofNat_assoc, ← hoff] at hL
-  exact hL
-
-private theorem store_wc_u64 (i : Nat) (hi : i < 15) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (wcCtxMem cx s ⋆ R) m)
-    (v : BitVec 64) (s' : WcCtxState)
-    (hs' : s'.u64s = s.u64s.set i v) (hs32 : s'.u32s = s.u32s) :
-    storeOk m i64 (cx + off) ∧ (wcCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off) v) := by
-  unfold wcCtxMem at hm ⊢; rw [sep_assoc] at hm
-  obtain ⟨hok, hm'⟩ := store_array64 v (by rw [wcCtxState_u64s_len]; exact hi) hm
-  refine ⟨hoff ▸ hok, ?_⟩
-  rw [hs', hs32, sep_assoc]
-  exact hoff ▸ hm'
-
-private theorem store_wc_u32 (i : Nat) (hi : i < 12) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (120 + 4 * i)) (hm : (wcCtxMem cx s ⋆ R) m)
-    (v : BitVec 32) (s' : WcCtxState)
-    (hs64 : s'.u64s = s.u64s) (hs' : s'.u32s = s.u32s.set i v) :
-    storeOk m i32 (cx + off) ∧ (wcCtxMem cx s' ⋆ R) (storeMem m i32 (cx + off) v) := by
-  have hb4 : i32.bytes = 4 := by decide
-  unfold wcCtxMem at hm ⊢
-  rw [sep_comm (array64 cx s.u64s), sep_assoc] at hm
-  obtain ⟨hok, hm'⟩ :=
-    store_array (t := i32) v (by decide) (by rw [wcCtxState_u32s_len]; exact hi) hm
-  have hp : cx + 120#64 + BitVec.ofNat 64 (i32.bytes * i) = cx + off := by
-    rw [hb4, ptr_add_ofNat_assoc, ← hoff]
-  rw [hp] at hok hm'
-  refine ⟨hok, ?_⟩
-  rw [hs64, hs', sep_comm (array64 cx s.u64s), sep_assoc]
-  exact hm'
-
-@[c0_load] public theorem load_wc_aig_ptr (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 cx = some s.aig_ptr := by
-  have h := load_wc_u64 0 (by decide) 0 rfl hm
-  rwa [show cx + 0 = cx from BitVec.add_zero cx] at h
-@[c0_load] public theorem load_wc_aig_ptr_off0 (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 0) = some s.aig_ptr := load_wc_u64 0 (by decide) 0 rfl hm
-@[c0_load] public theorem load_wc_aig_len (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 8) = some s.aig_len := load_wc_u64 1 (by decide) 8 rfl hm
-@[c0_load] public theorem load_wc_aig_pos (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 16) = some s.aig_pos := load_wc_u64 2 (by decide) 16 rfl hm
-@[c0_load] public theorem load_wc_wit_ptr (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 24) = some s.wit_ptr := load_wc_u64 3 (by decide) 24 rfl hm
-@[c0_load] public theorem load_wc_wit_len (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 32) = some s.wit_len := load_wc_u64 4 (by decide) 32 rfl hm
-@[c0_load] public theorem load_wc_wit_pos (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 40) = some s.wit_pos := load_wc_u64 5 (by decide) 40 rfl hm
-@[c0_load] public theorem load_wc_work_ptr (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 48) = some s.work_ptr := load_wc_u64 6 (by decide) 48 rfl hm
-@[c0_load] public theorem load_wc_work_cap (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 56) = some s.work_cap := load_wc_u64 7 (by decide) 56 rfl hm
-@[c0_load] public theorem load_wc_lnxt (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 64) = some s.lnxt := load_wc_u64 8 (by decide) 64 rfl hm
-@[c0_load] public theorem load_wc_lrst (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 72) = some s.lrst := load_wc_u64 9 (by decide) 72 rfl hm
-@[c0_load] public theorem load_wc_bad (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 80) = some s.bad := load_wc_u64 10 (by decide) 80 rfl hm
-@[c0_load] public theorem load_wc_cons (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 88) = some s.cons := load_wc_u64 11 (by decide) 88 rfl hm
-@[c0_load] public theorem load_wc_ands (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 96) = some s.ands := load_wc_u64 12 (by decide) 96 rfl hm
-@[c0_load] public theorem load_wc_val (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 104) = some s.val := load_wc_u64 13 (by decide) 104 rfl hm
-@[c0_load] public theorem load_wc_state (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 112) = some s.state := load_wc_u64 14 (by decide) 112 rfl hm
-@[c0_load] public theorem load_wc_M (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 120) = some s.M := load_wc_u32 0 (by decide) 120 rfl hm
-@[c0_load] public theorem load_wc_I (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 124) = some s.I := load_wc_u32 1 (by decide) 124 rfl hm
-@[c0_load] public theorem load_wc_L (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 128) = some s.L := load_wc_u32 2 (by decide) 128 rfl hm
-@[c0_load] public theorem load_wc_O (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 132) = some s.O := load_wc_u32 3 (by decide) 132 rfl hm
-@[c0_load] public theorem load_wc_A (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 136) = some s.A := load_wc_u32 4 (by decide) 136 rfl hm
-@[c0_load] public theorem load_wc_B (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 140) = some s.B := load_wc_u32 5 (by decide) 140 rfl hm
-@[c0_load] public theorem load_wc_C (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 144) = some s.C := load_wc_u32 6 (by decide) 144 rfl hm
-@[c0_load] public theorem load_wc_J (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 148) = some s.J := load_wc_u32 7 (by decide) 148 rfl hm
-@[c0_load] public theorem load_wc_F (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 152) = some s.F := load_wc_u32 8 (by decide) 152 rfl hm
-@[c0_load] public theorem load_wc_n_bad (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 156) = some s.n_bad := load_wc_u32 9 (by decide) 156 rfl hm
-@[c0_load] public theorem load_wc_prop (hm : (wcCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 160) = some s.prop := load_wc_u32 10 (by decide) 160 rfl hm
-
-@[c0_store] public theorem store_wc_aig_ptr (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 cx ∧
-      (wcCtxMem cx { s with aig_ptr := v } ⋆ R) (storeMem m i64 cx v) := by
-  have h := store_wc_u64 0 (by decide) 0 rfl hm v { s with aig_ptr := v } rfl rfl
-  rwa [show cx + 0 = cx from BitVec.add_zero cx] at h
-@[c0_store] public theorem store_wc_aig_ptr_off0 (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 0) ∧
-      (wcCtxMem cx { s with aig_ptr := v } ⋆ R) (storeMem m i64 (cx + 0) v) :=
-  store_wc_u64 0 (by decide) 0 rfl hm v { s with aig_ptr := v } rfl rfl
-@[c0_store] public theorem store_wc_aig_len (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 8) ∧
-      (wcCtxMem cx { s with aig_len := v } ⋆ R) (storeMem m i64 (cx + 8) v) :=
-  store_wc_u64 1 (by decide) 8 rfl hm v { s with aig_len := v } rfl rfl
-@[c0_store] public theorem store_wc_aig_pos (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 16) ∧
-      (wcCtxMem cx { s with aig_pos := v } ⋆ R) (storeMem m i64 (cx + 16) v) :=
-  store_wc_u64 2 (by decide) 16 rfl hm v { s with aig_pos := v } rfl rfl
-@[c0_store] public theorem store_wc_wit_ptr (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 24) ∧
-      (wcCtxMem cx { s with wit_ptr := v } ⋆ R) (storeMem m i64 (cx + 24) v) :=
-  store_wc_u64 3 (by decide) 24 rfl hm v { s with wit_ptr := v } rfl rfl
-@[c0_store] public theorem store_wc_wit_len (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 32) ∧
-      (wcCtxMem cx { s with wit_len := v } ⋆ R) (storeMem m i64 (cx + 32) v) :=
-  store_wc_u64 4 (by decide) 32 rfl hm v { s with wit_len := v } rfl rfl
-@[c0_store] public theorem store_wc_wit_pos (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 40) ∧
-      (wcCtxMem cx { s with wit_pos := v } ⋆ R) (storeMem m i64 (cx + 40) v) :=
-  store_wc_u64 5 (by decide) 40 rfl hm v { s with wit_pos := v } rfl rfl
-@[c0_store] public theorem store_wc_work_ptr (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 48) ∧
-      (wcCtxMem cx { s with work_ptr := v } ⋆ R) (storeMem m i64 (cx + 48) v) :=
-  store_wc_u64 6 (by decide) 48 rfl hm v { s with work_ptr := v } rfl rfl
-@[c0_store] public theorem store_wc_work_cap (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 56) ∧
-      (wcCtxMem cx { s with work_cap := v } ⋆ R) (storeMem m i64 (cx + 56) v) :=
-  store_wc_u64 7 (by decide) 56 rfl hm v { s with work_cap := v } rfl rfl
-@[c0_store] public theorem store_wc_lnxt (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 64) ∧
-      (wcCtxMem cx { s with lnxt := v } ⋆ R) (storeMem m i64 (cx + 64) v) :=
-  store_wc_u64 8 (by decide) 64 rfl hm v { s with lnxt := v } rfl rfl
-@[c0_store] public theorem store_wc_lrst (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 72) ∧
-      (wcCtxMem cx { s with lrst := v } ⋆ R) (storeMem m i64 (cx + 72) v) :=
-  store_wc_u64 9 (by decide) 72 rfl hm v { s with lrst := v } rfl rfl
-@[c0_store] public theorem store_wc_bad (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 80) ∧
-      (wcCtxMem cx { s with bad := v } ⋆ R) (storeMem m i64 (cx + 80) v) :=
-  store_wc_u64 10 (by decide) 80 rfl hm v { s with bad := v } rfl rfl
-@[c0_store] public theorem store_wc_cons (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 88) ∧
-      (wcCtxMem cx { s with cons := v } ⋆ R) (storeMem m i64 (cx + 88) v) :=
-  store_wc_u64 11 (by decide) 88 rfl hm v { s with cons := v } rfl rfl
-@[c0_store] public theorem store_wc_ands (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 96) ∧
-      (wcCtxMem cx { s with ands := v } ⋆ R) (storeMem m i64 (cx + 96) v) :=
-  store_wc_u64 12 (by decide) 96 rfl hm v { s with ands := v } rfl rfl
-@[c0_store] public theorem store_wc_val (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 104) ∧
-      (wcCtxMem cx { s with val := v } ⋆ R) (storeMem m i64 (cx + 104) v) :=
-  store_wc_u64 13 (by decide) 104 rfl hm v { s with val := v } rfl rfl
-@[c0_store] public theorem store_wc_state (v : BitVec 64) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 112) ∧
-      (wcCtxMem cx { s with state := v } ⋆ R) (storeMem m i64 (cx + 112) v) :=
-  store_wc_u64 14 (by decide) 112 rfl hm v { s with state := v } rfl rfl
-@[c0_store] public theorem store_wc_M (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 120) ∧
-      (wcCtxMem cx { s with M := v } ⋆ R) (storeMem m i32 (cx + 120) v) :=
-  store_wc_u32 0 (by decide) 120 rfl hm v { s with M := v } rfl rfl
-@[c0_store] public theorem store_wc_I (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 124) ∧
-      (wcCtxMem cx { s with I := v } ⋆ R) (storeMem m i32 (cx + 124) v) :=
-  store_wc_u32 1 (by decide) 124 rfl hm v { s with I := v } rfl rfl
-@[c0_store] public theorem store_wc_L (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 128) ∧
-      (wcCtxMem cx { s with L := v } ⋆ R) (storeMem m i32 (cx + 128) v) :=
-  store_wc_u32 2 (by decide) 128 rfl hm v { s with L := v } rfl rfl
-@[c0_store] public theorem store_wc_O (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 132) ∧
-      (wcCtxMem cx { s with O := v } ⋆ R) (storeMem m i32 (cx + 132) v) :=
-  store_wc_u32 3 (by decide) 132 rfl hm v { s with O := v } rfl rfl
-@[c0_store] public theorem store_wc_A (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 136) ∧
-      (wcCtxMem cx { s with A := v } ⋆ R) (storeMem m i32 (cx + 136) v) :=
-  store_wc_u32 4 (by decide) 136 rfl hm v { s with A := v } rfl rfl
-@[c0_store] public theorem store_wc_B (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 140) ∧
-      (wcCtxMem cx { s with B := v } ⋆ R) (storeMem m i32 (cx + 140) v) :=
-  store_wc_u32 5 (by decide) 140 rfl hm v { s with B := v } rfl rfl
-@[c0_store] public theorem store_wc_C (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 144) ∧
-      (wcCtxMem cx { s with C := v } ⋆ R) (storeMem m i32 (cx + 144) v) :=
-  store_wc_u32 6 (by decide) 144 rfl hm v { s with C := v } rfl rfl
-@[c0_store] public theorem store_wc_J (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 148) ∧
-      (wcCtxMem cx { s with J := v } ⋆ R) (storeMem m i32 (cx + 148) v) :=
-  store_wc_u32 7 (by decide) 148 rfl hm v { s with J := v } rfl rfl
-@[c0_store] public theorem store_wc_F (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 152) ∧
-      (wcCtxMem cx { s with F := v } ⋆ R) (storeMem m i32 (cx + 152) v) :=
-  store_wc_u32 8 (by decide) 152 rfl hm v { s with F := v } rfl rfl
-@[c0_store] public theorem store_wc_n_bad (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 156) ∧
-      (wcCtxMem cx { s with n_bad := v } ⋆ R) (storeMem m i32 (cx + 156) v) :=
-  store_wc_u32 9 (by decide) 156 rfl hm v { s with n_bad := v } rfl rfl
-@[c0_store] public theorem store_wc_prop (v : BitVec 32) (hm : (wcCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 160) ∧
-      (wcCtxMem cx { s with prop := v } ⋆ R) (storeMem m i32 (cx + 160) v) :=
-  store_wc_u32 10 (by decide) 160 rfl hm v { s with prop := v } rfl rfl
-
-end WcCtxAccessors
-
-/-! ## 4. `wcArenaMem` Split & Collapse Helpers -/
+/-! ## 3. `wcArenaMem` Split & Collapse Helpers -/
 
 private theorem join_region_bytes_wc {a : BitVec 64} {xs : List UInt8} {n : Nat}
     (hn : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -440,7 +166,7 @@ private theorem join_array32_bytes_wc {a : BitVec 64} {xs : List UInt8} {ws : Li
   rcases sep_iff.mp hm with ⟨mL, mR, hunLR, hdLR, hmL, hR⟩
   rcases sep_iff.mp hmL with ⟨m1, m2, hun12, hd12, hxs, harr⟩
   have hby : bytes (a + BitVec.ofNat 64 xs.length) (bytesOf (t := i32) ws) m2 := by
-    rwa [← array32_eq_bytes_wc _ ws hfit]
+    rwa [← FC.RegionBytes.array_i32_eq_bytes _ ws hfit]
   have hmL' : bytesMem a (xs ++ bytesOf (t := i32) ws) mL := by
     rw [bytesMem_append]
     exact sep_iff.mpr ⟨m1, m2, hun12, hd12, hxs,

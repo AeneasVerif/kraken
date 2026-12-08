@@ -68,12 +68,7 @@ public theorem addTicksC_le : addTicksC.toSpec.Le addTicksSpec := by
     vs m' ⟨addTicksHdr_cfg h ticks, rfl, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem addTicksC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (addTicksC.onFootprint big F W).Le addTicksSpec := by
-  m6_arr_widen addTicksC using addTicksC_le
+m6_arr_contract_bundle0! addTicksC for addTicksSpec
 
 /-- Canonical `M6ArrContract` for `kissat_sync_tier_limits(h)` (`0` arrays + `M6`). -/
 @[expose] public def syncTierLimitsC : M6ArrContract [i64] [] Unit where
@@ -95,12 +90,7 @@ public theorem syncTierLimitsC_le : syncTierLimitsC.toSpec.Le syncTierLimitsSpec
     ⟨hcfg, rfl, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem syncTierLimitsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (syncTierLimitsC.onFootprint big F W).Le syncTierLimitsSpec := by
-  m6_arr_widen syncTierLimitsC using syncTierLimitsC_le
+m6_arr_contract_bundle0! syncTierLimitsC for syncTierLimitsSpec
 
 /-- Canonical `M6ArrContract` for `kissat_compute_tier_limits_mode(h, st)` (`0` arrays + `M6`). -/
 @[expose] public def computeTierLimitsModeC : M6ArrContract [i64, i64] [] Unit where
@@ -125,12 +115,7 @@ public theorem computeTierLimitsModeC_le :
   refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
   exact sep_cast hm' (by simp only [h', sep_emp])
 
-public theorem computeTierLimitsModeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (computeTierLimitsModeC.onFootprint big F W).Le computeTierLimitsModeSpec := by
-  m6_arr_widen computeTierLimitsModeC using computeTierLimitsModeC_le
+m6_arr_contract_bundle0! computeTierLimitsModeC for computeTierLimitsModeSpec
 
 /-- Canonical `M6ArrContract` for `kissat_compute_and_set_tier_limits(h)` (`0` arrays + `M6`). -/
 @[expose] public def computeAndSetTierLimitsC : M6ArrContract [i64] [] Unit where
@@ -155,12 +140,7 @@ public theorem computeAndSetTierLimitsC_le :
   refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
   exact sep_cast hm' (by simp only [h', sep_emp])
 
-public theorem computeAndSetTierLimitsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (computeAndSetTierLimitsC.onFootprint big F W).Le computeAndSetTierLimitsSpec := by
-  m6_arr_widen computeAndSetTierLimitsC using computeAndSetTierLimitsC_le
+m6_arr_contract_bundle0! computeAndSetTierLimitsC for computeAndSetTierLimitsSpec
 
 /-- Canonical `M6ArrContract` for `kissat_update_tier_limits(h)` (`0` arrays + `M6`). -/
 @[expose] public def updateTierLimitsC : M6ArrContract [i64] [] Unit where
@@ -185,12 +165,7 @@ public theorem updateTierLimitsC_le :
   refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
   exact sep_cast hm' (by simp only [h', sep_emp])
 
-public theorem updateTierLimitsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (updateTierLimitsC.onFootprint big F W).Le updateTierLimitsSpec := by
-  m6_arr_widen updateTierLimitsC using updateTierLimitsC_le
+m6_arr_contract_bundle0! updateTierLimitsC for updateTierLimitsSpec
 
 /-- Canonical `M6ArrContract` for `kissat_record_glue_used(h, glue)` (`0` arrays + `M6`). -/
 @[expose] public def recordGlueUsedC : M6ArrContract [i64, i64] [] Unit where
@@ -212,12 +187,7 @@ public theorem recordGlueUsedC_le : recordGlueUsedC.toSpec.Le recordGlueUsedSpec
   refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem recordGlueUsedC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (recordGlueUsedC.onFootprint big F W).Le recordGlueUsedSpec := by
-  m6_arr_widen recordGlueUsedC using recordGlueUsedC_le
+m6_arr_contract_bundle0! recordGlueUsedC for recordGlueUsedSpec
 
 /-- Canonical `M6ArrContract` for `kissat_get_tier1_limit(h, vivify_mode)` (`0` arrays + `M6`).
 -/
@@ -240,12 +210,7 @@ public theorem getTier1LimitC_le : getTier1LimitC.toSpec.Le getTier1LimitSpec :=
     vs m' ⟨rfl, rfl, rfl, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem getTier1LimitC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (getTier1LimitC.onFootprint big F W).Le getTier1LimitSpec := by
-  m6_arr_widen getTier1LimitC using getTier1LimitC_le
+m6_arr_contract_bundle0! getTier1LimitC for getTier1LimitSpec
 
 /-- Canonical `M6ArrContract` for `kissat_get_tier2_limit(h, vivify_mode)` (`0` arrays + `M6`).
 -/
@@ -268,12 +233,7 @@ public theorem getTier2LimitC_le : getTier2LimitC.toSpec.Le getTier2LimitSpec :=
     vs m' ⟨rfl, rfl, rfl, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem getTier2LimitC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (getTier2LimitC.onFootprint big F W).Le getTier2LimitSpec := by
-  m6_arr_widen getTier2LimitC using getTier2LimitC_le
+m6_arr_contract_bundle0! getTier2LimitC for getTier2LimitSpec
 
 /-! ## 2. Delay & Decision-Rate `M6` Contracts -/
 
@@ -296,12 +256,7 @@ public theorem delayingC_le : delayingC.toSpec.Le delayingSpec := by
   refine hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem delayingC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (delayingC.onFootprint big F W).Le delayingSpec := by
-  m6_arr_widen delayingC using delayingC_le
+m6_arr_contract_bundle0! delayingC for delayingSpec
 
 /-- Canonical `M6ArrContract` for `kissat_bump_delay(h, id)` (`0` arrays + `M6`). -/
 @[expose] public def bumpDelayC : M6ArrContract [i64, i64] [] Unit where
@@ -322,12 +277,7 @@ public theorem bumpDelayC_le : bumpDelayC.toSpec.Le bumpDelaySpec := by
   refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem bumpDelayC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bumpDelayC.onFootprint big F W).Le bumpDelaySpec := by
-  m6_arr_widen bumpDelayC using bumpDelayC_le
+m6_arr_contract_bundle0! bumpDelayC for bumpDelaySpec
 
 /-- Canonical `M6ArrContract` for `kissat_reduce_delay(h, id)` (`0` arrays + `M6`). -/
 @[expose] public def reduceDelayC : M6ArrContract [i64, i64] [] Unit where
@@ -348,12 +298,7 @@ public theorem reduceDelayC_le : reduceDelayC.toSpec.Le reduceDelaySpec := by
   refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem reduceDelayC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (reduceDelayC.onFootprint big F W).Le reduceDelaySpec := by
-  m6_arr_widen reduceDelayC using reduceDelayC_le
+m6_arr_contract_bundle0! reduceDelayC for reduceDelaySpec
 
 /-- Canonical `M6ArrContract` for `kissat_decision_rate_init(h)` (`0` arrays + `M6`). -/
 @[expose] public def decisionRateInitC : M6ArrContract [i64] [] Unit where
@@ -376,12 +321,7 @@ public theorem decisionRateInitC_le :
   refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem decisionRateInitC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (decisionRateInitC.onFootprint big F W).Le decisionRateInitSpec := by
-  m6_arr_widen decisionRateInitC using decisionRateInitC_le
+m6_arr_contract_bundle0! decisionRateInitC for decisionRateInitSpec
 
 /-- Canonical `M6ArrContract` for `kissat_decision_rate_update(h)` (`0` arrays + `M6`). -/
 @[expose] public def decisionRateUpdateC : M6ArrContract [i64] [] Unit where
@@ -404,12 +344,7 @@ public theorem decisionRateUpdateC_le :
   refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem decisionRateUpdateC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (decisionRateUpdateC.onFootprint big F W).Le decisionRateUpdateSpec := by
-  m6_arr_widen decisionRateUpdateC using decisionRateUpdateC_le
+m6_arr_contract_bundle0! decisionRateUpdateC for decisionRateUpdateSpec
 
 /-- Canonical `M6ArrContract` for `kissat_decision_rate_allow(h)` (`0` arrays + `M6`). -/
 @[expose] public def decisionRateAllowC : M6ArrContract [i64] [.bool] Unit where
@@ -432,11 +367,6 @@ public theorem decisionRateAllowC_le :
   refine hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem decisionRateAllowC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (decisionRateAllowC.onFootprint big F W).Le decisionRateAllowSpec := by
-  m6_arr_widen decisionRateAllowC using decisionRateAllowC_le
+m6_arr_contract_bundle0! decisionRateAllowC for decisionRateAllowSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Tiers

@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Substitute
@@ -18,7 +17,6 @@ meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 
 /-!
 # Plan-Inlined Subsystem `Substitute`
@@ -43,7 +41,6 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Substitute.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns)
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns)
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Substitute

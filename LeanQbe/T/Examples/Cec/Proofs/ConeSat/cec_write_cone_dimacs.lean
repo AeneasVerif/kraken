@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
 import LeanQbe.T.Examples.Dimacs.RoundTrip
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -40,7 +39,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.Sat
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
@@ -593,7 +591,7 @@ private theorem wp_write_dimacs_finish
 private theorem wp_write_target_ret (Γ : Env)
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    {cxPtr p : BitVec 64} {lhs rhs nCone nv i : BitVec 32}
+    {cxPtr p : BitVec 64} {lhs rhs nCone : BitVec 32}
     {s : CecCtxState} {newW : List (BitVec 64)} {n2l l2n cone : List (BitVec 32)}
     {dimBs fullBs prefBs : List UInt8} {need : Nat} {R : Mem 64 → Prop}
     {Q : BitVec 64 × PUnit → Mem 64 → Prop}
@@ -626,7 +624,7 @@ private theorem wp_write_target_ret (Γ : Env)
         some (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat) →
       (coneMapMem cxPtr s newW n2l l2n cone ⋆ bytesMem s.dimacs_buf dimBs' ⋆ R) m' →
       Q (written, PUnit.unit) m') :
-    wp Γ Q X (targetExitSubExpr cxPtr lhs rhs nCone nv s.node_to_local p i) ml := by
+    wp Γ Q X (targetExitSubExpr cxPtr lhs rhs s.node_to_local p) ml := by
   have htl_n : lhs.toNat / 2 < n2l.length := by
     obtain ⟨vt, hn2l_t⟩ := hmap_lhs hlhs_ge2
     exact (List.getElem?_eq_some_iff.mp hn2l_t).1
@@ -716,7 +714,7 @@ private theorem wp_write_target_ret (Γ : Env)
 private theorem wp_write_gate_loop (Γ : Env)
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
-    {cxPtr : BitVec 64} {lhs rhs nCone nv : BitVec 32}
+    {cxPtr : BitVec 64} {lhs rhs nCone : BitVec 32}
     {s : CecCtxState} {newW : List (BitVec 64)} {n2l l2n cone : List (BitVec 32)}
     {dimBs hdrBs fullBs : List UInt8} {need : Nat} {R : Mem 64 → Prop}
     {Q : BitVec 64 × PUnit → Mem 64 → Prop}
@@ -755,7 +753,7 @@ private theorem wp_write_gate_loop (Γ : Env)
         some (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat) →
       (coneMapMem cxPtr s newW n2l l2n cone ⋆ bytesMem s.dimacs_buf dimBs' ⋆ R) m' →
       Q (written, PUnit.unit) m') :
-    wp Γ Q X (gateLoopSubExpr cxPtr lhs rhs nCone nv
+    wp Γ Q X (gateLoopSubExpr cxPtr lhs rhs nCone
       (s.dimacs_buf + BitVec.ofNat 64 hdrBs.length) s.cone_buf s.new_aig s.node_to_local) m0 := by
   unfold gateLoopSubExpr
   fwhile (proj := fun st : Tup Val [i64, i32] => st)
@@ -783,9 +781,8 @@ private theorem wp_write_gate_loop (Γ : Env)
           rw [show conePrefGateBs hdrBs newW n2l cone (BitVec.toNat 0) = hdrBs by
             simp [conePrefGateBs]]
           framecalc using hm0
-  · rename_i J2 st ml hinv hml _hih
+  · rename_i J2 st ml hml _hih hi_le hpref_le hp_eq
     rcases st with ⟨p, i, ⟨⟩⟩
-    rcases hinv with ⟨hi_le, hpref_le, hp_eq⟩
     sym =>
       fstep
       fstep
@@ -901,7 +898,7 @@ private theorem wp_write_gate_loop (Γ : Env)
       · tactic =>
           have hi_eq : i.toNat = nCone.toNat := by bv_omega
           rw [hi_eq] at hpref_le hp_eq hml
-          exact wp_write_target_ret Γ hWriteLit hWriteEnd (nv := nv) (i := i) hneed_len hcap_dim
+          exact wp_write_target_ret Γ hWriteLit hWriteEnd hneed_len hcap_dim
             hdim_fit hdim_len hfull_eq_gate hparse_full hmap_lhs hmap_rhs
             hlhs_ge2 hp_eq hpref_le (by framecalc using hml) hQ
 
@@ -1008,7 +1005,7 @@ public theorem cec_write_cone_dimacs_wp (Γ : Env)
                   (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat) := by
               rw [hfullBs_def, hhdrBs_def, hncNat_def]
               exact coneFullBs_parse hcap_bd hncone_le hlhs_ge2 hpm hinv_copy
-            exact wp_write_gate_loop Γ hWriteLit hWriteEnd (nv := nv) hneed_len hcap_dim hdim_fit
+            exact wp_write_gate_loop Γ hWriteLit hWriteEnd hneed_len hcap_dim hdim_fit
               hdim_len hfull_eq_gate hparse_full
               (fun h => by obtain ⟨vt, hv, _⟩ := hmap_lhs h; exact ⟨vt, hv⟩)
               (fun h => by obtain ⟨vr, hr, _⟩ := hmap_rhs h; exact ⟨vr, hr⟩)

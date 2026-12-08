@@ -1,0 +1,18 @@
+; `symm` on a disequality.  Eunoia's $mk_symm has two clauses
+; (rules/Uf.eo in cvc5's proofs/eo/cpc):
+;   (($mk_symm (= t1 t2))       (= t2 t1))
+;   (($mk_symm (not (= t1 t2))) (not (= t2 t1)))
+; The checker implements only the first, so the flip cvc5 emits for a negated
+; equality is rejected.
+; NOTE (stream B, ROADMAP 1a): the original last two lines were
+;   (step @p3 false :rule contra :premises (@p1 @p2))
+; which no checker can accept — @p1 is `(not (= a b))` and @p2 is
+; `(not (= b a))`, and `contra` needs a formula and *its* negation.  The
+; assumption `@p4` makes the refutation valid and keeps @p2 load-bearing, so the
+; file still fails without the `symm` fix.
+(declare-const a Int)
+(declare-const b Int)
+(assume @p1 (not (= a b)))
+(assume @p4 (= b a))
+(step @p2 (not (= b a)) :rule symm :premises (@p1))
+(step @p3 false :rule contra :premises (@p2 @p4))

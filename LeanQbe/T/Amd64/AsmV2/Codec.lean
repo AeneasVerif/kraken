@@ -48,6 +48,15 @@ emission lanes; rejects EVEX-only `mm16..mm31`). -/
   let i := regMmIndex r
   if i < 16 then some (i >= 8, BitVec.ofNat 3 (i % 8), BitVec.ofNat 4 i) else none
 
+/-- Map `XMM0..XMM15` to the `Reg64` sharing the same 4-bit architectural register index
+(`0..15`, for legacy ModRM/REX encoding; rejects EVEX-only `mm16..mm31`). -/
+@[expose] def xmmToReg64? : RegMm → Option Reg64
+  | .mm0  => some .rax | .mm1  => some .rcx | .mm2  => some .rdx | .mm3  => some .rbx
+  | .mm4  => some .rsp | .mm5  => some .rbp | .mm6  => some .rsi | .mm7  => some .rdi
+  | .mm8  => some .r8  | .mm9  => some .r9  | .mm10 => some .r10 | .mm11 => some .r11
+  | .mm12 => some .r12 | .mm13 => some .r13 | .mm14 => some .r14 | .mm15 => some .r15
+  | _ => none
+
 @[expose] def encCond : CondCode → BitVec 4
   | .o => 0#4 | .no => 1#4 | .c => 2#4 | .nc => 3#4
   | .z => 4#4 | .nz => 5#4 | .be => 6#4 | .a => 7#4
@@ -547,6 +556,33 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
   | _ => throw s!"nop requires length in 1..9, got {len}"
 
 /-- Resolve and encode any non-branch `Kraken.X64.Instr` into an `EncPacket`. -/
+@[expose] def encodeMovups (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s : AvxRegOrMem .W128) : Except String EncPacket :=
+  match d, s with
+  | .avx (.xmm rd), .avx (.xmm rs) => do
+    let some r64d := xmmToReg64? rd | throw "movups requires XMM0..XMM15"
+    let some r64s := xmmToReg64? rs | throw "movups requires XMM0..XMM15"
+    .ok { iclass := "MOVUPS",
+          spine := .legacy false false (mkRex? false (regHi1 r64d) false (regHi1 r64s) false),
+          opcodes := [0x0F, 0x10], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .avx (.xmm rd), .mem a => do
+    let some r64d := xmmToReg64? rd | throw "movups requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "MOVUPS",
+            spine := .legacy false false (mkRex? false (regHi1 r64d) x b false),
+            opcodes := [0x0F, 0x10], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+  | .mem a, .avx (.xmm rs) => do
+    let some r64s := xmmToReg64? rs | throw "movups requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "MOVUPS",
+            spine := .legacy false false (mkRex? false (regHi1 r64s) x b false),
+            opcodes := [0x0F, 0x11], modrm? := some (regLo3 r64s, .mem ma) }) resRip
+  | .mem _, .mem _ => throw "movups does not support mem-to-mem"
+
 @[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
     Instr → Except String EncPacket
   | .regular .W64 w op =>
@@ -709,6 +745,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
       if w != .W64 then throw "nop requires W64"
       encodeNopPacket len
     | _ => throw "unsupported Kraken.X64 operation"
+  | .avx .W64 .W128 (.movups d s) => encodeMovups resRip d s
   | _ => throw "unsupported Kraken.X64 instruction"
 
 /-! ## 4. 2-Pass Parameterized `CodeBlob` Assembler (`assembleX64With`) -/

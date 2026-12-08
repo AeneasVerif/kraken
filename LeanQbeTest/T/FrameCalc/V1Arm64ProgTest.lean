@@ -10,6 +10,7 @@ import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `framecalc` v2: port of v1 Kraken AArch64 program proof (`FrameCalcArm64ProgTest`)
@@ -21,6 +22,7 @@ set_option framecalc.check true
 namespace FCV1Arm64ProgTest
 
 open Std Std.ExtHashMap Kraken.AArch64.Parser LeanQbe.T LeanQbe.T.FC
+open Kraken (WellFormedLayout)
 
 def stp_stur_ldp_prog : Program := ⸨prog|
   stp  x0, x1, [sp, #-16]!
@@ -29,24 +31,23 @@ def stp_stur_ldp_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 150000 in
-theorem stp_stur_ldp_prog_correct [layout : Layout] (s₀ : MachineData)
+theorem stp_stur_ldp_prog_correct [layout : WellFormedLayout stp_stur_ldp_prog]
+    (s₀ : MachineData)
     (stk : List UInt8) (R : DataMem → Prop)
     (hstk : stk.length = 16)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : s₀.dmem =⋆ Eq (stk.At (s₀.regs.SP.toBitVec - 16#64)) ⋆ R) :
-    Eventually (straightlineStep (layout stp_stur_ldp_prog))
+    Eventually (step1 stp_stur_ldp_prog.toExecutable)
       (fun s' => s'.1.regs.SP = s₀.regs.SP)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue stp_stur_ldp_prog with s₀
   simp only at h_mem hsp_align
+  obtain ⟨sp16, hsp16⟩ : ∃ p, p = SP.toBitVec - 16#64 := ⟨_, rfl⟩
+  rw [← hsp16] at h_mem
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
     ext i hi
     simp
-  have hsp'_align : BitVec.ofInt 64 (SP.toBitVec.toInt + -16) % 16#64 = 0#64 := by
-    have hsp'_eq : BitVec.ofInt 64 (SP.toBitVec.toInt + (-16)) = SP.toBitVec - 16#64 := by
-      rw [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.sub_eq_add_neg]; rfl
-    rw [hsp'_eq]
+  have hsp'_align : (SP.toBitVec - 16#64) % 16#64 = 0#64 := by
     have hsp0 : SP.toBitVec.toNat % 16 = 0 := by
       have h := congrArg BitVec.toNat hsp_align
       rw [BitVec.toNat_umod] at h; exact h
@@ -55,7 +56,8 @@ theorem stp_stur_ldp_prog_correct [layout : Layout] (s₀ : MachineData)
     have := SP.toBitVec.isLt
     change (2 ^ 64 - 16 + SP.toBitVec.toNat) % 2 ^ 64 % 16 = 0
     omega
-  have h_neg16 : (-16 : Int64).toInt = -16 := rfl
+  have h_neg16 : SP.toBitVec + BitVec.ofInt 64 (-16 : Int64).toInt = SP.toBitVec - 16#64 := by
+    rw [BitVec.sub_eq_add_neg]; rfl
   have h_pos6 : (6 : Int64).toInt = 6 := rfl
   have h_pos16 : (16 : Int64).toInt = 16 := rfl
   sym =>
@@ -93,12 +95,7 @@ theorem stp_stur_ldp_prog_correct [layout : Layout] (s₀ : MachineData)
   kstep
   tactic =>
   apply Eventually.done
-  show UInt64.ofBitVec
-    (BitVec.ofInt 64 ((BitVec.ofInt 64 (SP.toBitVec.toInt + -16)).toInt + 16)) = SP
-  rw [BitVec.ofInt_add, BitVec.ofInt_toInt]
-  have hsp_eq : BitVec.ofInt 64 (SP.toBitVec.toInt + -16) = SP.toBitVec - 16#64 := by
-    rw [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.sub_eq_add_neg]; rfl
-  rw [hsp_eq]
+  show UInt64.ofBitVec (SP.toBitVec - 16#64 + 16#64) = SP
   simp [BitVec.sub_add_cancel]
 
 def stp_region_prog : Program := ⸨prog|
@@ -109,23 +106,19 @@ def stp_region_prog : Program := ⸨prog|
 -- Regression: `kstep; kframe` stores directly into an unopened `region` without hitting rule 4,
 -- and steps through two consecutive `stp` stores + `ldp` loads cleanly.
 fc_budget 50000 in
-theorem stp_region_prog_correct [layout : Layout] (s₀ : MachineData)
+theorem stp_region_prog_correct [layout : WellFormedLayout stp_region_prog] (s₀ : MachineData)
     (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (region (s₀.regs.SP.toBitVec - 16#64) 8 ⋆
       region (s₀.regs.SP.toBitVec - 16#64 + 8#64) 8 ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout stp_region_prog))
+    Eventually (step1 stp_region_prog.toExecutable)
       (fun s' => s'.1.regs.X5 = s₀.regs.X0 ∧ s'.1.regs.X6 = s₀.regs.X1)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue stp_region_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
     ext i hi; simp
-  have hsp'_align : BitVec.ofInt 64 (SP.toBitVec.toInt + -16) % 16#64 = 0#64 := by
-    have hsp'_eq : BitVec.ofInt 64 (SP.toBitVec.toInt + (-16)) = SP.toBitVec - 16#64 := by
-      rw [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.sub_eq_add_neg]; rfl
-    rw [hsp'_eq]
+  have hsp'_align : (SP.toBitVec - 16#64) % 16#64 = 0#64 := by
     have hsp0 : SP.toBitVec.toNat % 16 = 0 := by
       have h := congrArg BitVec.toNat hsp_align
       rw [BitVec.toNat_umod] at h; exact h
@@ -134,7 +127,8 @@ theorem stp_region_prog_correct [layout : Layout] (s₀ : MachineData)
     have := SP.toBitVec.isLt
     change (2 ^ 64 - 16 + SP.toBitVec.toNat) % 2 ^ 64 % 16 = 0
     omega
-  have h_neg16 : (-16 : Int64).toInt = -16 := rfl
+  have h_neg16 : SP.toBitVec + BitVec.ofInt 64 (-16 : Int64).toInt = SP.toBitVec - 16#64 := by
+    rw [BitVec.sub_eq_add_neg]; rfl
   have h_pos16 : (16 : Int64).toInt = 16 := rfl
   sym =>
   kstep
@@ -174,8 +168,8 @@ theorem symreg_ldr_correct (rd : XReg) (a v : BitVec 64) {R : DataMem → Prop}
   sym => kstep; kframe; kstep; tactic =>
   simpa only [BitVec.ofInt_ofBytes_toBytes 64 8 rfl v] using hk
 
-#eval Lean.collectAxioms ``stp_stur_ldp_prog_correct
-#eval Lean.collectAxioms ``stp_region_prog_correct
-#eval Lean.collectAxioms ``symreg_ldr_correct
+#assert_std3 stp_stur_ldp_prog_correct
+#assert_std3 stp_region_prog_correct
+#assert_std3 symreg_ldr_correct
 
 end FCV1Arm64ProgTest

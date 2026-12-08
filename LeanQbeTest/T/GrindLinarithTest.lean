@@ -8,10 +8,14 @@ import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.LimbKernel
 import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Native.Interp
+import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.LimbKernel
 meta import LeanQbe.T.FastInterp.SlotAllocLemmas
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Tests for Verified `LFK1` Farkas Checker & `ORD1` Bellman-Ford Solver
@@ -32,6 +36,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.GrindLinarithTest
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.GrindCheckers.Linarith
 open Lean.Grind Lean.Grind.Linarith
 
@@ -205,7 +210,8 @@ private abbrev sampleOrdProbSB : SizedBytes :=
 
 private abbrev emptySB : SizedBytes := ⟨0, 1⟩
 
-/-- Open-term `LFK1` kernel-checked refutation over arbitrary `[IntModule α]` via `hypsHoldK`. -/
+/-- Conditional open-term `LFK1` kernel-checked refutation over arbitrary `[IntModule α]`
+given `(hObs : lfkPost ...)` (see `test_lfk_open_term_closed` for the zero-`hObs` closed form). -/
 theorem test_lfk_open_term {α : Type} [IntModule α] [LE α] [LT α]
     [Std.LawfulOrderLT α] [Std.IsPreorder α] [OrderedAdd α]
     (x0 x1 x2 : α)
@@ -221,7 +227,8 @@ theorem test_lfk_open_term {α : Type} [IntModule α] [LE α] [LT α]
        (3 : Int) • x2 + ((-2 : Int) • x0 + ((-1 : Int) • x1 + 0)) < 0 ∧ True
   exact ⟨lfk_norm_le_3_2_1 h0, lfk_norm_le_3_2_1 h1, lfk_norm_lt_3_2_1 h2, trivial⟩
 
-/-- Open-term `ORD1` kernel-checked refutation on `Int` via `orderHypsHoldK` (no certificate!). -/
+/-- Conditional open-term `ORD1` kernel-checked refutation on `Int` given `(hObs : orderPost ...)`
+(see `test_order_open_term_closed` for the zero-`hObs` closed form; no certificate!). -/
 theorem test_order_open_term (x0 x1 x2 : Int)
     (h0 : x0 ≤ x1 + 1) (h1 : x1 ≤ x2 + 1) (h2 : x2 ≤ x0 - 3)
     (hObs : orderPost (sizedInputs #[sampleOrdProbSB, emptySB]) ⟨1#64, #[]⟩) :
@@ -232,5 +239,49 @@ theorem test_order_open_term (x0 x1 x2 : Int)
        x1 ≤ x2 + @Int.cast Int Ring.intCast 1 ∧
        x2 ≤ x0 + @Int.cast Int Ring.intCast (-3) ∧ True
   exact ⟨ord_norm_le_add_int h0, ord_norm_le_add_int h1, ord_norm_le_sub_int h2, trivial⟩
+
+private theorem kernel_post_of_ok {P : NativeProc} {ins : NativeInputs} {fuel : Nat}
+    {obs : NativeObs} (hext : P.unit.mod.externs = []) (hdom : P.dom ins = true)
+    (hrun : interpFlatCallKernel (FlatModule.ofModule P.unit.mod) P.fn P.abi ins fuel =
+      .ok obs) :
+    P.post ins obs :=
+  P.post_of_returns (interpModule_returns hext hdom hrun)
+
+/-- Unconditional closed `ORD1` kernel-checked refutation on `Int` (zero `hObs`, zero
+certificate, `≤ std3`), discharging `orderPost` purely in-kernel via `interpFlatCallKernel`. -/
+public theorem test_order_open_term_closed (x0 x1 x2 : Int)
+    (h0 : x0 ≤ x1 + 1) (h1 : x1 ≤ x2 + 1) (h2 : x2 ≤ x0 - 3) : False := by
+  have hdom : (orderProc (orderWorkBytes 3)).dom
+      (sizedInputs #[sampleOrdProbSB, emptySB]) = true := by
+    t_kernel_rfl
+  have hrun : interpFlatCallKernel (FlatModule.ofModule orderUnit.mod)
+      "order_check_unsat_bytes" (orderAbi (orderWorkBytes 3))
+      (sizedInputs #[sampleOrdProbSB, emptySB]) 100000 = .ok ⟨1#64, #[]⟩ := by
+    t_kernel_rfl
+  exact test_order_open_term x0 x1 x2 h0 h1 h2
+    (kernel_post_of_ok (P := orderProc (orderWorkBytes 3)) rfl hdom hrun)
+
+/-- Unconditional closed `LFK1` kernel-checked refutation over arbitrary `[IntModule α]`
+(zero `hObs`, `≤ std3`), discharging `lfkPost` purely in-kernel via `interpFlatCallKernel`. -/
+public theorem test_lfk_open_term_closed {α : Type} [IntModule α] [LE α] [LT α]
+    [Std.LawfulOrderLT α] [Std.IsPreorder α] [OrderedAdd α]
+    (x0 x1 x2 : α)
+    (h0 : (3 : Int) • x0 ≤ (2 : Int) • x1 + x2)
+    (h1 : (3 : Int) • x1 ≤ (2 : Int) • x2 + x0)
+    (h2 : (3 : Int) • x2 < (2 : Int) • x0 + x1) : False := by
+  have hdom : (lfkProc (lfkWorkBytes 3 1)).dom
+      (sizedInputs #[sampleLfkProbSB, sampleLfkCertSB]) = true := by
+    t_kernel_rfl
+  have hrun : interpFlatCallKernel (FlatModule.ofModule lfkUnit.mod)
+      "lfk_check_bytes" (lfkAbi (lfkWorkBytes 3 1))
+      (sizedInputs #[sampleLfkProbSB, sampleLfkCertSB]) 100000 = .ok ⟨1#64, #[]⟩ := by
+    t_kernel_rfl
+  exact test_lfk_open_term x0 x1 x2 h0 h1 h2
+    (kernel_post_of_ok (P := lfkProc (lfkWorkBytes 3 1)) rfl hdom hrun)
+
+assert_std3 test_lfk_open_term
+assert_std3 test_order_open_term
+assert_std3 test_order_open_term_closed
+assert_std3 test_lfk_open_term_closed
 
 end LeanQbeTest.T.GrindLinarithTest

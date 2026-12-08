@@ -4,8 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Amd64.BitblastKbNv
-public import LeanQbe.T.Amd64.BitblastKbNvCdcl
+public import LeanQbe.T.Amd64.BenchAbi
+public import LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.NvCdcl.FullNvCdcl
+import LeanQbe.T.Amd64.BitblastKbNv
+import LeanQbe.T.Amd64.BitblastKbNvCdcl
 
 /-!
 # Kissat-Invoking `kbCert` Non-Vacuity Witnesses on x86-64 (`LeanQbe/Claims/X64/BitblastKb.lean`)
@@ -44,7 +48,6 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.BitblastKb
 
 open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64
-open LeanQbe.T.Amd64.BitblastKbNv LeanQbe.T.Amd64.BitblastKbNvCdcl
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb

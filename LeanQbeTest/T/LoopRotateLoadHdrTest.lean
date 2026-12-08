@@ -7,10 +7,11 @@ import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.OptFlatLoop
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 
 /-!
@@ -620,14 +621,14 @@ end
 
 /-! ## 5. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms arrayScanLoadLoop_rot_wf
-#print axioms arrayScanLoadLoop_rot_spec
-#print axioms arrayScanLoadLoop_flat_denote_eq
-#print axioms watchHdrLoadLoop_rot_wf
-#print axioms watchHdrLoadLoop_callsOk
-#print axioms widePartialLoop_rot_spec
-#print axioms LeanQbe.T.OptFlatLoop.loopRotateFlat_eq
-#print axioms LeanQbe.T.OptFlatLoop.denoteFunc_loopRotateFlat
-#print axioms LeanQbe.T.OptFlatLoop.loopRotateFlatFn_toFn
+#assert_std3 arrayScanLoadLoop_rot_wf
+#assert_std3 arrayScanLoadLoop_rot_spec
+#assert_std3 arrayScanLoadLoop_flat_denote_eq
+#assert_std3 watchHdrLoadLoop_rot_wf
+#assert_std3 watchHdrLoadLoop_callsOk
+#assert_std3 widePartialLoop_rot_spec
+#assert_std3 LeanQbe.T.OptFlatLoop.loopRotateFlat_eq
+#assert_std3 LeanQbe.T.OptFlatLoop.denoteFunc_loopRotateFlat
+#assert_std3 LeanQbe.T.OptFlatLoop.loopRotateFlatFn_toFn
 
 end LeanQbeTest.T.LoopRotateLoadHdrTest

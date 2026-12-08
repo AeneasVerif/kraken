@@ -62,18 +62,18 @@ theorem deduce_proofs_cert :
 #assert_std3 Proofs.Deduce.cert
 #assert_std3 deduce_proofs_cert
 
-#print axioms deduce_specs_length_7
-#print axioms deduce_specs_sigs
-#print axioms deduce_specs_nodup
-#print axioms deduce_specs_noExit
-#print axioms Proofs.Deduce.kissat_analyze_literal_wp
-#print axioms Proofs.Deduce.kissat_analyze_reason_wp
-#print axioms Proofs.Deduce.kissat_reset_analyzed_wp
-#print axioms Proofs.Deduce.kissat_large_on_the_fly_strengthen_wp
-#print axioms Proofs.Deduce.kissat_binary_on_the_fly_strengthen_wp
-#print axioms Proofs.Deduce.kissat_on_the_fly_subsume_wp
-#print axioms Proofs.Deduce.kissat_deduce_first_uip_clause_wp
-#print axioms Proofs.Deduce.cert
-#print axioms deduce_proofs_cert
+#assert_std3 deduce_specs_length_7
+#assert_std3 deduce_specs_sigs
+#assert_std3 deduce_specs_nodup
+#assert_std3 deduce_specs_noExit
+#assert_std3 Proofs.Deduce.kissat_analyze_literal_wp
+#assert_std3 Proofs.Deduce.kissat_analyze_reason_wp
+#assert_std3 Proofs.Deduce.kissat_reset_analyzed_wp
+#assert_std3 Proofs.Deduce.kissat_large_on_the_fly_strengthen_wp
+#assert_std3 Proofs.Deduce.kissat_binary_on_the_fly_strengthen_wp
+#assert_std3 Proofs.Deduce.kissat_on_the_fly_subsume_wp
+#assert_std3 Proofs.Deduce.kissat_deduce_first_uip_clause_wp
+#assert_std3 Proofs.Deduce.cert
+#assert_std3 deduce_proofs_cert
 
 end LeanQbeTest.T.KissatDeduceSpecTest

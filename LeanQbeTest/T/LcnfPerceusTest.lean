@@ -9,6 +9,7 @@ meta import LeanQbe.T.LeanLCNF.Sem.PAdequacy
 public import LeanQbe.T.LeanLCNF.LcnfC0Demo
 meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 
 /-!
@@ -757,14 +758,14 @@ open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbeTest.T.LcnfPerceusTest
 
 end PerceusGuards
 
-#print axioms LeanQbe.T.LeanLCNF.Sem.perceus_sound
-#print axioms LeanQbe.T.LeanLCNF.Sem.perceus_sound_idx
-#print axioms LeanQbe.T.LeanLCNF.Sem.perceus_sound_res
-#print axioms LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_idx
-#print axioms LeanQbeTest.T.LcnfPerceusTest.addNatMod_perceus_sound
-#print axioms LeanQbeTest.T.LcnfPerceusTest.addNatMod_nonvac_hwp
-#print axioms LeanQbeTest.T.LcnfPerceusTest.goodOsetMod_perceus_sound
-#print axioms LeanQbeTest.T.LcnfPerceusTest.factAccMod_perceus_sound_idx
-#print axioms LeanQbeTest.T.LcnfPerceusTest.factAccMod_nonvac_hwp
-#print axioms LeanQbeTest.T.LcnfPerceusTest.listSumMod_perceus_sound_idx
-#print axioms LeanQbeTest.T.LcnfPerceusTest.treeSumMod_perceus_sound_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.perceus_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.perceus_sound_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.perceus_sound_res
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_idx
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.addNatMod_perceus_sound
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.addNatMod_nonvac_hwp
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.goodOsetMod_perceus_sound
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.factAccMod_perceus_sound_idx
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.factAccMod_nonvac_hwp
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.listSumMod_perceus_sound_idx
+#assert_std3 LeanQbeTest.T.LcnfPerceusTest.treeSumMod_perceus_sound_idx

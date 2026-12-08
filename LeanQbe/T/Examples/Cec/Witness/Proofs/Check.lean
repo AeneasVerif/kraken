@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -30,7 +29,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -282,9 +280,9 @@ public theorem wc_parse_bits_wp (Γ : Env)
           have hJLt : j.toNat < cnt.toNat := ‹j.toNat < cnt.toNat›
           have hpLt : pCur.toNat < witBs.length := by rw [← hLen]; omega
           have hpAdd : (pCur + 1).toNat = pCur.toNat + 1 := by
-            have := s.wit_len.isLt; c0_bv_omega [hpLt, hLen]
+            have := s.wit_len.isLt; bv_omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := cnt.isLt; c0_bv_omega [hJLt]
+            have := cnt.isLt; bv_omega
           have hByteC :
               BitVec.ofInt 8 (Int.ofBytes ((witBs.drop pCur.toNat).take 1)) =
                 (witBs[pCur.toNat]'hpLt).toBitVec :=
@@ -316,7 +314,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                     refine ⟨(curDst.set j.toNat (wcBitByte bit), acc.push bit),
                       ⟨by rw [hJAdd]; omega,
                        by simp [hDstLen],
-                       by simp [hAcc],
+                       by simp [hAcc]; omega,
                        fun k hk => by
                          rw [hJAdd] at hk
                          rw [list_getElem?_set_chk (by omega)]
@@ -473,9 +471,9 @@ public theorem wc_init_state_wp (Γ : Env)
           have hJLt : j.toNat < s.L.toNat := ‹j.toNat < s.L.toNat›
           have hpLt : pCur.toNat < witBs.length := by rw [← hLen]; omega
           have hpAdd : (pCur + 1).toNat = pCur.toNat + 1 := by
-            have := s.wit_len.isLt; c0_bv_omega [hpLt, hLen]
+            have := s.wit_len.isLt; bv_omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.L.isLt; c0_bv_omega [hJLt]
+            have := s.L.isLt; bv_omega
           have hRstLt : j.toNat < (wcRstBytes g.base.latchReset).length := by omega
           have hRstIdx : j.toNat < g.base.latchReset.size := by omega
           let rj : LatchReset := g.base.latchReset[j.toNat]'hRstIdx
@@ -525,7 +523,7 @@ public theorem wc_init_state_wp (Γ : Env)
                     refine ⟨(curSt.set j.toNat (wcGroundInitByte rj bit), acc.push bit),
                       ⟨by rw [hJAdd]; omega,
                        by simp [hStLen],
-                       by simp [hAcc],
+                       by simp [hAcc]; omega,
                        fun k hk => by
                          rw [hJAdd] at hk
                          by_cases hkEq : k = j.toNat
@@ -722,9 +720,9 @@ public theorem wc_eval_frame_wp (Γ : Env) :
       · tactic =>
           have hJLt : j.toNat < g.L := by rw [hGL]; exact ‹j.toNat < s.L.toNat›
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.L.isLt; c0_bv_omega [hJLt, hGL]
+            have := s.L.isLt; bv_omega
           have hIdxNat : (s.I + 1 + j).toNat = g.I + 1 + j.toNat := by
-            c0_bv_omega [hGI, hJLt, hMBd, hMDef]
+            bv_omega
           have hIdxLt : g.I + 1 + j.toNat < curVal.length := by omega
           have hByteSt :
               BitVec.ofInt 8 (Int.ofBytes (((wcBitsVecBytes st).drop j.toNat).take 1)) =
@@ -772,18 +770,18 @@ public theorem wc_eval_frame_wp (Γ : Env) :
           · tactic =>
               have hJ2Lt : j2.toNat < g.A := by rw [hGA]; exact ‹j2.toNat < s.A.toNat›
               have hJ2Add : (j2 + 1).toNat = j2.toNat + 1 := by
-                have := s.A.isLt; c0_bv_omega [hJ2Lt, hGA]
-              have h2j : (2 * j2).toNat = 2 * j2.toNat := by c0_bv_omega [hJ2Lt, hMBd, hMDef]
+                have := s.A.isLt; bv_omega
+              have h2j : (2 * j2).toNat = 2 * j2.toNat := by bv_omega
               have h2j1 : (2 * j2 + 1).toNat = 2 * j2.toNat + 1 := by
-                c0_bv_omega [h2j, hJ2Lt, hMBd, hMDef]
+                bv_omega
               have hjAnd : j2.toNat < g.ands.size := by rw [hwf.ands_sz]; exact hJ2Lt
               have hl1Eq : (wcAndsFlat g.ands)[(2 * j2).toNat]'(by rw [h2j, hAndsLen]; omega) =
                   g.ands[j2.toNat].1.toBitVec := by
-                simpa [h2j] using wcAndsFlat_get_even hjAnd
+                simp only [h2j]; exact wcAndsFlat_get_even hjAnd
               have hl0Eq :
                   (wcAndsFlat g.ands)[(2 * j2 + 1).toNat]'(by rw [h2j1, hAndsLen]; omega) =
                     g.ands[j2.toNat].2.toBitVec := by
-                simpa [h2j1] using wcAndsFlat_get_odd hjAnd
+                simp only [h2j1]; exact wcAndsFlat_get_odd hjAnd
               let r1 := (g.ands[j2.toNat]'hjAnd).1
               let r0 := (g.ands[j2.toNat]'hjAnd).2
               have hr1Lt : (r1 >>> 1).toNat < g.I + g.L + 1 + j2.toNat := (hwf.ands_wf _ hjAnd).1
@@ -793,7 +791,7 @@ public theorem wc_eval_frame_wp (Γ : Env) :
               have hr0Cur : (r0.toBitVec >>> 1#32).toNat < curVal2.length := by
                 rw [u32_shr1_toNat]; omega
               have hDstNat : (s.I + s.L + 1 + j2).toNat = g.I + g.L + 1 + j2.toNat := by
-                c0_bv_omega [hGI, hGL, hJ2Lt, hMBd, hMDef]
+                bv_omega
               have hDstLt : g.I + g.L + 1 + j2.toNat < curVal2.length := by omega
               have hV1Eq : curVal2[(r1 >>> 1).toNat]'(by omega) =
                   (wcEvalVals g inp st)[(r1 >>> 1).toNat]'(by rw [wcEvalVals_length]; omega) := by
@@ -901,7 +899,7 @@ public theorem wc_check_cons_wp (Γ : Env) :
       · tactic =>
           have hJLt : j.toNat < g.cons.size := by rw [hC]; exact ‹j.toNat < s.C.toNat›
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.C.isLt; c0_bv_omega [hJLt, hC]
+            have := s.C.isLt; bv_omega
           let cl := g.cons[j.toNat]'hJLt
           have hClAt : (wcU32List g.cons)[j.toNat]'(by rw [wcU32List_length]; exact hJLt) =
               cl.toBitVec := by simp [wcU32List, cl, Array.getElem_toList]
@@ -989,7 +987,7 @@ public theorem wc_step_state_wp (Γ : Env) :
       · tactic =>
           have hJLt : j.toNat < g.L := by rw [hGL]; exact ‹j.toNat < s.L.toNat›
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.L.isLt; c0_bv_omega [hJLt, hGL]
+            have := s.L.isLt; bv_omega
           have hjLn : j.toNat < g.latchNext.size := by rw [hwf.latchNext_sz]; exact hJLt
           let nl := g.latchNext[j.toNat]'hjLn
           have hNlAt : (wcU32List g.latchNext)[j.toNat]'(by rw [wcU32List_length]; exact hjLn) =

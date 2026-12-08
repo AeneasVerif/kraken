@@ -141,7 +141,6 @@ public structure WalkRunInv (F_cur : List (List Nat)) (h0 hW h : FullHdr)
   exps : WalkTblExpsOk vs.scratch_buf
   unowned : ∀ a, a ∉ walkRunArrs → vs a = vs0 a
   vals_eq : vs.values = vs0.values
-  flags_eq : vs.flags = vs0.flags
   lvl_eq : vs.level = vs0.level
   ptgt_eq : vs.phases_target = vs0.phases_target
   reason_eq : vs.reason = vs0.reason
@@ -163,7 +162,7 @@ public theorem walkRunInv_of_init {F_cur : List (List Nat)} {h0 hW h : FullHdr}
     {vs0 vsW vs : ArrVals}
     (hbW : WalkHdrBounds hW)
     (hunW : ∀ a, a ∉ walkRunArrs → vsW a = vs0 a)
-    (hvaW : vsW.values = vs0.values) (hflW : vsW.flags = vs0.flags)
+    (hvaW : vsW.values = vs0.values)
     (hlvW : vsW.level = vs0.level) (hptW : vsW.phases_target = vs0.phases_target)
     (hreW : vsW.reason = vs0.reason) (htrW : vsW.trail = vs0.trail)
     (htpW : vsW.trail_pos = vs0.trail_pos) (hglW : vsW.glue_used = vs0.glue_used)
@@ -202,7 +201,6 @@ public theorem walkRunInv_of_init {F_cur : List (List Nat)} {h0 hW h : FullHdr}
       exps := hexps
       unowned := hun
       vals_eq := (hsub .values (by decide)).trans hvaW
-      flags_eq := (hsub .flags (by decide)).trans hflW
       lvl_eq := (hsub .level (by decide)).trans hlvW
       ptgt_eq := (hsub .phases_target (by decide)).trans hptW
       reason_eq := (hsub .reason (by decide)).trans hreW
@@ -250,7 +248,6 @@ public theorem walkRunInv_step_scratch {F_cur : List (List Nat)} {h0 hW h : Full
       unowned := fun a ha =>
         (hsub a (fun hl => ha (walkRunLoopArrs_sub hl))).trans (inv.unowned a ha)
       vals_eq := (hsub .values (by decide)).trans inv.vals_eq
-      flags_eq := (hsub .flags (by decide)).trans inv.flags_eq
       lvl_eq := (hsub .level (by decide)).trans inv.lvl_eq
       ptgt_eq := (hsub .phases_target (by decide)).trans inv.ptgt_eq
       reason_eq := (hsub .reason (by decide)).trans inv.reason_eq
@@ -290,7 +287,6 @@ public theorem walkRunInv_step_sub {F_cur : List (List Nat)} {h0 hW h : FullHdr}
       exps := hexps
       unowned := fun a ha => (hsub a (fun hs => ha (hsub_arr hs))).trans (inv.unowned a ha)
       vals_eq := (keep .values (by decide)).trans inv.vals_eq
-      flags_eq := (keep .flags (by decide)).trans inv.flags_eq
       lvl_eq := (keep .level (by decide)).trans inv.lvl_eq
       ptgt_eq := (keep .phases_target (by decide)).trans inv.ptgt_eq
       reason_eq := (keep .reason (by decide)).trans inv.reason_eq

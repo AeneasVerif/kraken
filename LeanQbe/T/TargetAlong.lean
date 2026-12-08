@@ -504,6 +504,24 @@ theorem gprHooksExt_along : GprTargetHooksExt M' T.gpr T.frame.scratch where
       fun s' h _ => ⟨by simpa [L.getGpr_eq] using h.1,
         fun hn hz => by simpa [L.getGpr_eq] using h.2.1 hn hz,
         by rw [L.mem_eq, L.mem_eq]; exact h.2.2⟩
+  cmpZeroMemJcc_spec {fn h k j co w a l c clob va s post} hfn hcz hc ha hreg hva hk :=
+    L.branch2 (cond := co.evalBits va 0#w) (aT := M'.addrOf h j)
+      (aF := M'.addrOf h (k + c.length))
+      (fun {_} hrun => T.gprSpec.cmpZeroMemJcc_spec hfn hcz (L.prog_eq h ▸ hc)
+        (by rw [← L.labelAddr_eq, ha, L.addrOf_eq]) hreg
+        (by simpa [L.mem_eq, L.getGpr_fun] using hva)
+        (fun s₁ hfr₁ hm₁ => by simpa [Machine.Run, L.addrOf_eq] using hrun s₁ hfr₁ hm₁))
+      hk
+  cmpZeroMemZextIdxJcc_spec {fn h k j co w rb ri sc disp l c clob va vb vi s post}
+      hfn hcz hc ha hrb hri hvb hvi hva hk :=
+    L.branch2 (cond := co.evalBits va 0#w) (aT := M'.addrOf h j)
+      (aF := M'.addrOf h (k + c.length))
+      (fun {_} hrun => T.gprSpec.cmpZeroMemZextIdxJcc_spec hfn hcz (L.prog_eq h ▸ hc)
+        (by rw [← L.labelAddr_eq, ha, L.addrOf_eq]) hrb hri
+        (by simpa [L.getGpr_eq] using hvb) (by simpa [L.getGpr_eq] using hvi)
+        (by simpa [L.mem_eq] using hva)
+        (fun s₁ hfr₁ hm₁ => by simpa [Machine.Run, L.addrOf_eq] using hrun s₁ hfr₁ hm₁))
+      hk
 
 theorem gpr_along : GprTarget M' T.gpr T.frame.scratch :=
   { toGprTargetCore := L.gprCore_along
@@ -651,6 +669,20 @@ theorem gprExt_along : GprTargetExt M' T.gpr T.frame.scratch where
       (by simpa [L.getGpr_eq] using hvb) (by simpa [L.getGpr_eq] using hvi)
       (by simpa [L.mem_eq] using hva) (L.pargHolds1_to hpbv))
       fun s' h _ => ⟨by simpa [L.getGpr_eq] using h.1, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  testOpScr_spec hfn hto harg hpd hscr hva hvb :=
+    L.fallsTo (T.gprSpecExt.testOpScr_spec hfn hto harg hpd (L.scrOk_to hscr)
+      (L.pargHolds1_to hva) (L.pargHolds1_to hvb))
+      fun s' h _ => ⟨L.pdstHolds1_of h.1,
+        fun ht hcl cc hcc => by rw [L.evalCond_eq]; exact h.2.1 ht hcl cc hcc,
+        fun hz rd hpd' => by simpa [L.getGpr_eq] using h.2.2.1 hz rd hpd',
+        by rw [L.mem_eq, L.mem_eq]; exact h.2.2.2.1, L.scrOk_of h.2.2.2.2⟩
+  testMemScr_spec hfn htm harg hpd hscr hva hvb :=
+    L.fallsTo (T.gprSpecExt.testMemScr_spec hfn htm harg hpd (L.scrOk_to hscr)
+      (by simpa [L.mem_eq, L.getGpr_fun] using hva) (L.pargHolds1_to hvb))
+      fun s' h _ => ⟨L.pdstHolds1_of h.1,
+        fun ht hcl cc hcc => by rw [L.evalCond_eq]; exact h.2.1 ht hcl cc hcc,
+        fun hz rd hpd' => by simpa [L.getGpr_eq] using h.2.2.1 hz rd hpd',
+        by rw [L.mem_eq, L.mem_eq]; exact h.2.2.2.1, L.scrOk_of h.2.2.2.2⟩
 
 theorem vec_along : VecTarget M' T.vec T.gpr.condReads T.frame.sp T.frame.scratch
     T.frameSpec.spOk where

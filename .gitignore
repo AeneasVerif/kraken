@@ -21,3 +21,6 @@ __pycache__/
 .beam/
 # Generated manifests inside standalone example packages
 examples/*/lake-manifest.json
+# Fiat-Crypto vendor sources & benchmark build artifacts (fetched by bench/fiat/fetch_refs.sh)
+/bench/fiat/vendor/
+/bench/fiat/build/

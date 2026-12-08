@@ -14,7 +14,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -30,7 +29,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -269,7 +267,7 @@ public theorem wc_load_latches_wp (Γ : Env)
   have hMaxM : s.M.toNat ≤ aigerMaxM := hMBd
   unfold aigerMaxM at hMaxM
   have hMaxLit : (2#32 * s.M + 1#32).toNat = 2 * s.M.toNat + 1 := by
-    c0_bv_omega [hMaxM]
+    bv_omega
   simp only [wcCtxMem_eq_At] at hm hQ
   sym =>
     fsteps_nogrp
@@ -308,7 +306,7 @@ public theorem wc_load_latches_wp (Γ : Env)
             have hIdxLt : idx.toNat < s.L.toNat := ‹idx.toNat < s.L.toNat›
             have hp1Lt : p1.toNat < aigBs.length := by rw [← hLen]; omega
             have hp1Add : (p1 + 1).toNat = p1.toNat + 1 := by
-              have := s.aig_len.isLt; c0_bv_omega [hp1Lt, hLen]
+              have := s.aig_len.isLt; bv_omega
             have hNum1 : parseDec aigBs pCur.toNat = some (UInt32.ofBitVec nxt1, p1.toNat) := by
               simpa [hTake] using hN1T ‹ok1 = true›
             have hNxtLe : (UInt32.ofBitVec nxt1).toNat ≤ 2 * s.M.toNat + 1 := by
@@ -343,7 +341,7 @@ public theorem wc_load_latches_wp (Γ : Env)
                   ?_ ?_
                 · rintro _ ⟨pNext, rst', ok', cls, ⟨⟩⟩ mJ ⟨hmJ, r, hCls, hPNext⟩
                   have hIdxAdd : (idx + 1).toNat = idx.toNat + 1 := by
-                    have := s.L.isLt; c0_bv_omega [hIdxLt]
+                    have := s.L.isLt; bv_omega
                   have hLrFit : curLrst.length ≤ 2 ^ 64 := by have := s.L.isLt; omega
                   rw [bytesMem_eq_bytes s.lrst curLrst hLrFit] at hmJ
                   sym =>
@@ -355,8 +353,8 @@ public theorem wc_load_latches_wp (Γ : Env)
                         ⟨by rw [hIdxAdd]; omega,
                          by simp [hLnLen],
                          by simp [hLrLen],
-                         by simp [hAccN],
-                         by simp [hAccR],
+                         by simp [hAccN]; omega,
+                         by simp [hAccR]; omega,
                          fun k hk => by
                            rw [hIdxAdd] at hk
                            rw [list_getElem?_set_of_lt (by omega)]
@@ -422,7 +420,8 @@ public theorem wc_load_latches_wp (Γ : Env)
                                   UInt32.eq_of_toBitVec_eq ‹rst2 = 0›
                                 have hDecR : parseDec aigBs (p1.toNat + 1) =
                                     some (UInt32.ofBitVec rst2, p2.toNat) := by
-                                  simpa [hTake, hp1Add] using hN2T ‹ok2 = true›
+                                  have h := hN2T ‹ok2 = true›
+                                  rwa [hTake, hp1Add] at h
                                 have hChNl : parseCh aigBs p2.toNat 10 = some p3.toNat := by
                                   simpa [hTake] using hC3T ‹ok3 = true›
                                 refine ⟨by framecalc, .zero, rfl, ?_⟩
@@ -434,7 +433,8 @@ public theorem wc_load_latches_wp (Γ : Env)
                                   UInt32.eq_of_toBitVec_eq ‹rst2 = 1›
                                 have hDecR : parseDec aigBs (p1.toNat + 1) =
                                     some (UInt32.ofBitVec rst2, p2.toNat) := by
-                                  simpa [hTake, hp1Add] using hN2T ‹ok2 = true›
+                                  have h := hN2T ‹ok2 = true›
+                                  rwa [hTake, hp1Add] at h
                                 have hChNl : parseCh aigBs p2.toNat 10 = some p3.toNat := by
                                   simpa [hTake] using hC3T ‹ok3 = true›
                                 refine ⟨by framecalc, .one, rfl, ?_⟩
@@ -452,10 +452,11 @@ public theorem wc_load_latches_wp (Γ : Env)
                                     2 * (s.I.toNat + 1 + idx.toNat) := by
                                   have hSum : s.I.toNat + 1 + idx.toNat < 2 ^ 31 := by omega
                                   rw [fd19_u32_ofBV_toNat, ‹rst2 = 2 * (s.I + 1 + idx)›]
-                                  c0_bv_omega [hSum]
+                                  bv_omega
                                 have hDecR : parseDec aigBs (p1.toNat + 1) =
                                     some (UInt32.ofBitVec rst2, p2.toNat) := by
-                                  simpa [hTake, hp1Add] using hN2T ‹ok2 = true›
+                                  have h := hN2T ‹ok2 = true›
+                                  rwa [hTake, hp1Add] at h
                                 have hChNl : parseCh aigBs p2.toNat 10 = some p3.toNat := by
                                   simpa [hTake] using hC3T ‹ok3 = true›
                                 refine ⟨by framecalc, .undef, rfl, ?_⟩
@@ -511,7 +512,7 @@ public theorem wc_load_lits_wp (Γ : Env)
   have hMaxM : s.M.toNat ≤ aigerMaxM := hMBd
   unfold aigerMaxM at hMaxM
   have hMaxLit : (2#32 * s.M + 1#32).toNat = 2 * s.M.toNat + 1 := by
-    c0_bv_omega [hMaxM]
+    bv_omega
   simp only [wcCtxMem_eq_At] at hm hQ
   sym =>
     fsteps_nogrp
@@ -543,7 +544,7 @@ public theorem wc_load_lits_wp (Γ : Env)
           · ftactic =>
               have hJLt : j.toNat < cnt.toNat := ‹j.toNat < cnt.toNat›
               have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                have := cnt.isLt; c0_bv_omega [hJLt]
+                have := cnt.isLt; bv_omega
               have hRem : cnt.toNat - j.toNat = (cnt.toNat - (j.toNat + 1)) + 1 := by omega
               have hDec : parseDec aigBs pCur.toNat = some (UInt32.ofBitVec lit1, p1.toNat) := by
                 simpa [hTake] using hN1T ‹ok1 = true›
@@ -566,7 +567,7 @@ public theorem wc_load_lits_wp (Γ : Env)
               refine ⟨(curDst.set j.toNat lit1, acc.push (UInt32.ofBitVec lit1)),
                 ⟨by rw [hJAdd]; omega,
                  by simp [hDstLen],
-                 by simp [hAcc],
+                 by simp [hAcc]; omega,
                  fun k hk => by
                    rw [hJAdd] at hk
                    rw [list_getElem?_set_of_lt (by omega)]
@@ -607,7 +608,7 @@ public theorem wc_skip_jf_wp (Γ : Env)
   have hMaxM : s.M.toNat ≤ aigerMaxM := hMBd
   unfold aigerMaxM at hMaxM
   have hMaxLit : (2#32 * s.M + 1#32).toNat = 2 * s.M.toNat + 1 := by
-    c0_bv_omega [hMaxM]
+    bv_omega
   simp only [wcCtxMem_eq_At] at hm hQ
   sym =>
     fsteps_nogrp
@@ -622,7 +623,7 @@ public theorem wc_skip_jf_wp (Γ : Env)
             rw [hJTotEq] at hJLitsSum
             obtain ⟨justice, hJustice⟩ := parseJusticeLitsAux_of_sum hJLitsSum
             have hF64 : (BitVec.setWidth 64 s.F).toNat = s.F.toNat := by
-              have := s.F.isLt; c0_bv_omega
+              have := s.F.isLt; bv_omega
             rw [hF64] at hFair
             apply hQ true { s with aig_pos := p8 } _
               (fun _ => ⟨jSizes, justice, fair, p6.toNat, p7.toNat, p8.toNat,
@@ -684,11 +685,11 @@ public theorem wc_load_ands_wp (Γ : Env)
           · ftactic =>
               have hJLt : j.toNat < s.A.toNat := ‹j.toNat < s.A.toNat›
               have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                have := s.A.isLt; c0_bv_omega [hJLt]
+                have := s.A.isLt; bv_omega
               have hLhsNat : (2#32 * (s.I + s.L + 1#32 + j)).toNat =
                   2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) := by
                 have hBound : s.I.toNat + s.L.toNat + 1 + j.toNat ≤ s.M.toNat := by omega
-                c0_bv_omega [hBound, hMaxM]
+                bv_omega
               have hd0Ne : UInt32.ofBitVec d0 ≠ 0 :=
                 fun h => ‹¬ d0 = 0› (congrArg UInt32.toBitVec h)
               have hd0Le :
@@ -707,7 +708,7 @@ public theorem wc_load_ands_wp (Γ : Env)
                 omega
               have hr0Nat : (2#32 * (s.I + s.L + 1#32 + j) - d0).toNat =
                   2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat := by
-                c0_bv_omega [hLhsNat, hd0Le]
+                bv_omega
               have hd1Le : (UInt32.ofBitVec d1).toNat ≤
                   2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat := by
                 change d1.toNat ≤ 2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat
@@ -730,7 +731,7 @@ public theorem wc_load_ands_wp (Γ : Env)
                 omega
               have hr1Nat : (2#32 * (s.I + s.L + 1#32 + j) - d0 - d1).toNat =
                   2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat - d1.toNat := by
-                c0_bv_omega [hr0Nat, hd1Le]
+                bv_omega
               have hV0 : parseVarint aigBs pCur.toNat = some (UInt32.ofBitVec d0, p1.toNat) := by
                 simpa [hTake] using hV0T ‹ok0 = true›
               have hV1 : parseVarint aigBs p1.toNat = some (UInt32.ofBitVec d1, p2.toNat) := by
@@ -745,10 +746,10 @@ public theorem wc_load_ands_wp (Γ : Env)
                 exact parseAigAndsAux_step_wc hJLt hV0 hd0Ne hd0Le hV1 hd1Le
               have h2j : (2#32 * j).toNat = 2 * j.toNat := by
                 have : 2 * j.toNat < 2 ^ 32 := by omega
-                c0_bv_omega [this]
+                bv_omega
               have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
                 have : 2 * j.toNat + 1 < 2 ^ 32 := by omega
-                c0_bv_omega [h2j, this]
+                bv_omega
               let r0bv := 2#32 * (s.I + s.L + 1#32 + j) - d0
               let r1bv := r0bv - d1
               have hr0Eq : r0bv =
@@ -764,7 +765,7 @@ public theorem wc_load_ands_wp (Γ : Env)
                   UInt32.ofNat (2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat))),
                 ⟨by rw [hJAdd]; omega,
                  by simp [hALen],
-                 by simp [hAcc],
+                 by simp [hAcc]; omega,
                  fun k hk => by
                    rw [hJAdd] at hk
                    by_cases hkEq : k = j.toNat
@@ -1009,7 +1010,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
             rw [hs1Eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
           have hMaxLit1 : (2#32 * s1.M + 1#32).toNat = 2 * s.M.toNat + 1 := by
             have hMm : s.M.toNat ≤ 67108862 := hMaxM'
-            rw [hs1Props.2.2.2.1]; c0_bv_omega [hMm]
+            rw [hs1Props.2.2.2.1]; bv_omega
           rw [wcCtxMem_eq_At] at hm
           sym =>
             fsteps_nogrp
@@ -1061,7 +1062,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                         obtain ⟨badArr, p4, hBadP, hsBEq, hsBPos, hBad1Eq⟩ := hBadT ‹okB = true›
                         rw [hs1Props.2.2.1, hTake] at hOutP
                         have hO64 : (BitVec.setWidth 64 s1.O).toNat = hdr.O := by
-                          have := s1.O.isLt; rw [← hO, ← hs1Props.2.2.2.2.1]; c0_bv_omega
+                          have := s1.O.isLt; rw [← hO, ← hs1Props.2.2.2.2.1]; bv_omega
                         rw [hO64, hs1Pos] at hOutP
                         have hBNe0 : hdr.B ≠ 0 := by
                           intro hz; apply ‹¬ s1.B = 0›

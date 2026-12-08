@@ -9,6 +9,10 @@ public import LeanQbe.T.Amd64.AsmV2.XedSpec
 Concise, human-auditable specification relating `XedSpec.XedDecodes` directly to
 `Kraken.X64.Instr` at runtime address `pc`, byte length `sz`, and label environment `labels`
 (without any intermediate `ResolvedInstr` AST hop).
+
+Target CPUID assumption (inherited from `XedSpec.evalSpinePrefix`): 64-bit long mode with
+`CPUID.80000001H:ECX.LZCNT[bit 5] = 1` (`ABM`/`LZCNT`) and
+`CPUID.(EAX=07H,ECX=0):EBX.BMI1[bit 3] = 1` (`TZCNT`).
 -/
 
 set_option autoImplicit false
@@ -69,8 +73,7 @@ open Kraken
 /-- Intel XED register name for VEX-addressable 128-bit registers `XMM0..XMM15`
 (prep for `.avx`/`f64` scalar `vmovq`/`vaddsd`..`vdivsd` emission lanes). -/
 @[expose] def xmmRegName (r : RegMm) : Option String :=
-  let i := regMmIndex r
-  if i < 16 then some s!"XMM{i}" else none
+  xmmNames[regMmIndex r]?
 
 @[expose] def xedXmmRegMatches (r : RegMm) (nm : String) : Prop :=
   xmmRegName r = some nm
@@ -106,6 +109,12 @@ open Kraken
       (BitVec.ofNat 32 m.disp).signExtend 64 = BitVec.ofInt 64 v)
   | none, none => False
   | some .rip, some _ => False
+
+@[expose] def xedAvx128RmMatches (rm : AvxRegOrMem .W128) (op : XedDecOp)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .avx (.xmm r) => ∃ nm, op.reg? = some nm ∧ xedXmmRegMatches r nm
+  | .mem a => ∃ m, op.mem? = some m ∧ op.width = "ps" ∧ xedMemMatches a m pc sz labels
 
 @[expose] def xedMemWidthMatches (w : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
   match w with
@@ -247,12 +256,14 @@ open Kraken
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
         xedRmMatches s o1 x.env pc sz labels
     | .adcx d s =>
-      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADCX" ∧ x.env.get "OSZ" = 1 ∧
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADCX" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 1 ∧
       ∃ o0 o1, ops = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
         xedFixedRmMatches s o1 x.env pc sz labels
     | .adox d s =>
-      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADOX" ∧ x.env.get "OSZ" = 0 ∧
+      (w = .W32 ∨ w = .W64) ∧ x.iclass = "ADOX" ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 o1, ops = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
         xedFixedRmMatches s o1 x.env pc sz labels
@@ -322,32 +333,32 @@ open Kraken
         xedFixedRmMatches s o2 x.env pc sz labels
     | .jcc cc l =>
       w = .W64 ∧ x.iclass = "J" ++ condIclass cc ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches (.label l) o0 dw pc sz labels
     | .jmp (.rel c) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
     | .jmp (.reg r) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .jmp (.mem a) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
         xedMemWidthMatches .W64 o0 x.env
     | .call (.rel c) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧ dw = 32 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
     | .call (.reg r) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .call (.mem a) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
         xedMemWidthMatches .W64 o0 x.env
     | .push (.regOrMem (.reg r)) =>
@@ -360,7 +371,7 @@ open Kraken
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .ret =>
       w = .W64 ∧ x.iclass = "RET_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
     | .prefetch hint a =>
       w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
       x.env.get "OSZ" = 0 ∧
@@ -376,10 +387,16 @@ open Kraken
         x.env.get "OSZ" = (if len == 6 || len == 9 then 1 else 0) ∧
         x.env.get "EOSZ" = (if len == 6 || len == 9 then 1 else 2))
     | _ => False
+  | .avx .W64 .W128 (.movups d s) =>
+    x.iclass = "MOVUPS" ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvx128RmMatches d o0 pc sz labels ∧ xedAvx128RmMatches s o1 pc sz labels
   | _ => False
 
-/-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`)
-to an instruction `x` matching `Kraken.X64.Instr` (`XedMatchesKraken`). -/
+/-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`,
+assuming `CPUID.LZCNT = 1` and `CPUID.BMI1` / `TZCNT = 1`) to an instruction `x` matching
+`Kraken.X64.Instr` (`XedMatchesKraken`). -/
 @[expose] def XedKrakenDecodeRel (bs : List UInt8) (sz : Nat) (inst : Instr)
     (pc : Int64) (labels : Kraken.Label → Int64) : Prop :=
   ∃ x : XedDecodedInst,

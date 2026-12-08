@@ -17,7 +17,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 import LeanQbe.T.Examples.Cec.Model.Strash
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,7 +35,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -373,7 +371,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                               rw [hdec, hDecHi]
                                               fcall hSubst
                                               · rw [← hsub12] at hm2At
-                                                cec_call hMkAnd
+                                                apply wp_call_of_spec; apply hMkAnd
                                                 dsimp only [vals, Arg.val]
                                                 refine ⟨s2, bL.newW, bL.ht, ngL,
                                                   array64 s2.orig_aig bL.origW ⋆
