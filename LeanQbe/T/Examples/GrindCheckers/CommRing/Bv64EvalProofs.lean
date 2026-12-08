@@ -5,8 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64MulProofs
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CommRing.Bv64EvalProofs`: Profile A RPN Evaluator & Hypothesis Loader WP Proofs
@@ -24,7 +26,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. `bv64StkList` & Pure Postcondition Helpers -/
 
@@ -112,31 +114,14 @@ private theorem bv64_eval_push_post {unit : Nat}
           bv64StkList ctx hdr pool tmon tcoef (hdr.getD 2 0#64).toNat) := by
   let sp := (hdr.getD 2 0#64).toNat
   have hsp1 : (hdr.getD 2 0#64 + 1#64).toNat = sp + 1 := bv64_add1_toNat _ (by omega)
-  have hg2 : hdr'.getD 2 0#64 = hdr.getD 2 0#64 + 1#64 := by
-    rw [hhdr', bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
-  have hg0 : hdr'.getD 0 0#64 = mtop' := by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_self _ _ _ (by omega)]
-  have hg1 : hdr'.getD 1 0#64 = ttop' := by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by rw [List.length_set, hhL]; omega)]
-  have hgB : hdr'.getD (64 + sp) 0#64 = base' := by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
-  have hgL : hdr'.getD (128 + sp) 0#64 = len' := by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
-  have hgI : hdr'.getD (192 + sp) 0#64 = id' := by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
+  have hg2 : hdr'.getD 2 0#64 = hdr.getD 2 0#64 + 1#64 := by c0_grind
+  have hg0 : hdr'.getD 0 0#64 = mtop' := by c0_grind
+  have hg1 : hdr'.getD 1 0#64 = ttop' := by c0_grind
+  have hgB : hdr'.getD (64 + sp) 0#64 = base' := by c0_grind
+  have hgL : hdr'.getD (128 + sp) 0#64 = len' := by c0_grind
+  have hgI : hdr'.getD (192 + sp) 0#64 = id' := by c0_grind
   have hgOth : ∀ u, u ≠ 0 → u ≠ 1 → u ≠ 2 → u ≠ 64 + sp → u ≠ 128 + sp → u ≠ 192 + sp →
-      hdr'.getD u 0#64 = hdr.getD u 0#64 := fun u h0 h1 h2 hB hL hI => by
-    rw [hhdr', bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
+      hdr'.getD u 0#64 = hdr.getD u 0#64 := fun u h0 h1 h2 hB hL hI => by c0_grind
   have hp0' : pool'.getD 0 0#64 = 0#64 := by
     rw [list_getD_prefix 0#64 hpPref (by exact hwf.1) (by have := hwf.2.1; omega) (by omega)]
     exact hwf.2.2.1

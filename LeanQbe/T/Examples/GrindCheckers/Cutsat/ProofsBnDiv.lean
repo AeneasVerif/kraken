@@ -9,9 +9,10 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 WP Proofs: `lia_ceildiv_bn` & `lia_dvdtight_bn` (`GrindCheckers.Cutsat.ProofsBnDiv`)

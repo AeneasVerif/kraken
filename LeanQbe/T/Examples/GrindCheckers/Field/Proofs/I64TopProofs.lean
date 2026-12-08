@@ -5,12 +5,10 @@ public import LeanQbe.T.Examples.GrindCheckers.Field.Spec
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.Helpers
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64Proofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64EvalProofs
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Ops
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 /-!
 # Top-level verification of `frat_i64_eval_expr` and `frat_eval_i64`

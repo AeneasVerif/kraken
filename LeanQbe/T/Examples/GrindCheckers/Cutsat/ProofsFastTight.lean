@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 0 WP Proof: `lia_dvdtight_fast` (`GrindCheckers.Cutsat.ProofsFastTight`)
@@ -32,20 +33,8 @@ open scoped LeanQbe.T.FC
 
 private theorem acc0_zero_val (as : List (BitVec 64)) (hlen : 4 ≤ as.length) :
     acc128Val (((((as.set 0 0#64).set 1 0#64).set 2 0#64).set 3 0#64).take 4) 0 = 0 := by
-  unfold acc128Val acc128Pos acc128Neg
-  have htake : ((((as.set 0 0#64).set 1 0#64).set 2 0#64).set 3 0#64).take 4 =
-      [0#64, 0#64, 0#64, 0#64] := by
-    apply List.ext_getElem
-    · simp; omega
-    · intro k hk1 hk2
-      have hk4 : k < 4 := by simpa using hk2
-      rw [List.getElem_take]
-      match k with
-      | 0 => simp [List.getElem_set_ne, List.getElem_set_self]
-      | 1 => simp [List.getElem_set_ne, List.getElem_set_self]
-      | 2 => simp [List.getElem_set_ne, List.getElem_set_self]
-      | 3 => simp [List.getElem_set_self]
-  rw [htake]; rfl
+  rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
+  all_goals first | rfl | (simp at hlen)
 
 private theorem array64_split_4_1 (acc : BitVec 64) (as : List (BitVec 64))
     (hlen : 5 ≤ as.length) :

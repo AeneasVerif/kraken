@@ -14,10 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
-import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # Shared Combinators and Tag Steps (`8, 10, 9, 11, 5, 4`) for `frat_bn_eval_expr`
@@ -36,8 +33,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum

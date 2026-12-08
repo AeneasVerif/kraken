@@ -9,9 +9,10 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 WP Proofs: `lia_branch_bn` & `lia_unsat_bn` (`GrindCheckers.Cutsat.ProofsBnBranch`)
@@ -35,7 +36,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Helpers, `Expr` Shorthands & Shared Signed-Slot Copy Combinator -/
 
@@ -264,9 +265,8 @@ private theorem sbnSlotWf_neg_copy (src dst : List (BitVec 64)) (maxLimbs : Nat)
 
 private theorem list_set01_eq_bn {α : Type _} (xs : List α) (a b : α) (h : 2 ≤ xs.length) :
     (xs.set 0 a).set 1 b = a :: b :: xs.drop 2 := by
-  cases xs with
-  | nil => simp at h
-  | cons _ r => cases r with | nil => simp at h | cons _ _ => rfl
+  rcases xs with _ | ⟨_, _ | ⟨_, _⟩⟩
+  all_goals first | rfl | (simp at h)
 
 private theorem sbnSlotWf_of_zero_hdr (ws : List (BitVec 64)) (off maxLimbs : Nat)
     (hlen : off + 2 + maxLimbs ≤ ws.length)

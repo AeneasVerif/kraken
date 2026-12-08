@@ -15,8 +15,10 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_cmp_fixed
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_cmp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.LfkProofs`: Top-Level WP Proofs & `lfkModule_ok` for `LFK1`
@@ -37,7 +39,8 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.GrindCheckers
 
 /-! ## 1. Bit-Packing, Arithmetic & Workspace Helpers -/
 
@@ -65,31 +68,12 @@ private theorem bv_mul2_toNat_lt {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     ((2 : BitVec 64) * x).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
 
-private theorem bv_getLsbD_false_of_lt {x : BitVec 64} {k i : Nat}
-    (hx : x.toNat < 2 ^ k) (hki : k ≤ i) : x.getLsbD i = false := by
-  have hlt : x.toNat < 2 ^ i := Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) hki)
-  simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hlt]
-  rfl
-
 private theorem meta_pack_lo (nVarsBv accCapBv : BitVec 64)
     (hnv : nVarsBv.toNat < 2 ^ 32) :
     (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).toNat % 2 ^ 32 = nVarsBv.toNat := by
   have heq : (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) &&& (4294967295 : BitVec 64) =
       nVarsBv := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_or,
-      show (accCapBv <<< (32 : BitVec 64)).getLsbD i =
-        (decide (i < 64) && !decide (i < 32) && accCapBv.getLsbD (i - 32)) by
-        simp [BitVec.getLsbD_shiftLeft]]
-    by_cases h32 : i < 32
-    · have hmask : (4294967295 : BitVec 64).getLsbD i = true := by
-        simp only [BitVec.getLsbD, show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide,
-          Nat.testBit_two_pow_sub_one]; exact decide_eq_true h32
-      rw [hmask]; simp [hi, h32]
-    · have hmask : (4294967295 : BitVec 64).getLsbD i = false := by
-        simp only [BitVec.getLsbD, show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide,
-          Nat.testBit_two_pow_sub_one]; exact decide_eq_false h32
-      rw [hmask, bv_getLsbD_false_of_lt (k := 32) hnv (by omega)]; simp
+    c0_bv_pack
   have h1 := congrArg BitVec.toNat heq
   rw [BitVec.toNat_and, show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide,
     Nat.and_two_pow_sub_one_eq_mod] at h1
@@ -99,88 +83,24 @@ private theorem meta_pack_hi (nVarsBv accCapBv : BitVec 64)
     (hnv : nVarsBv.toNat < 2 ^ 32) (hcap : accCapBv.toNat < 2 ^ 32) :
     (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).toNat / 2 ^ 32 = accCapBv.toNat := by
   have heq : (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) >>> (32 : BitVec 64) = accCapBv := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [show ((nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) >>> (32 : BitVec 64)).getLsbD i =
-        (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).getLsbD (32 + i) by
-        simp [BitVec.getLsbD_ushiftRight],
-      BitVec.getLsbD_or,
-      show (accCapBv <<< (32 : BitVec 64)).getLsbD (32 + i) =
-        (decide (32 + i < 64) && !decide (32 + i < 32) && accCapBv.getLsbD (32 + i - 32)) by
-        simp [BitVec.getLsbD_shiftLeft]]
-    rw [bv_getLsbD_false_of_lt (k := 32) (i := 32 + i) hnv (by omega)]
-    by_cases h32 : i < 32
-    · have hsub : 32 + i - 32 = i := by omega
-      simp [hsub, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega]
-    · rw [bv_getLsbD_false_of_lt (k := 32) (i := i) hcap (by omega)]
-      simp [show ¬ (32 + i < 64) by omega]
+    c0_bv_pack
   have h1 := congrArg BitVec.toNat heq
-  have hsh : ((nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) >>> (32 : BitVec 64)).toNat =
-      (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).toNat / 2 ^ 32 := by
-    change ((nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) >>> (32 : Nat)).toNat = _
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rw [hsh] at h1; exact h1
+  change ((nVarsBv ||| (accCapBv <<< (32 : BitVec 64))) >>> 32).toNat = accCapBv.toNat at h1
+  rwa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h1
 
 private theorem wdesc_pack_neg (wneg wlimbs : BitVec 64)
     (hwn : wneg = 0#64 ∨ wneg = 1#64) :
     (wneg ||| (wlimbs <<< (1 : BitVec 64))) &&& 1#64 = wneg := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [BitVec.getLsbD_and, BitVec.getLsbD_or,
-    show (wlimbs <<< (1 : BitVec 64)).getLsbD i =
-      (decide (i < 64) && !decide (i < 1) && wlimbs.getLsbD (i - 1)) by
-      simp [BitVec.getLsbD_shiftLeft]]
-  by_cases h0 : i = 0
-  · subst h0; simp
-  · have hmask : (1#64 : BitVec 64).getLsbD i = false :=
-      bv_getLsbD_false_of_lt (k := 1) (by decide) (by omega)
-    have hwn0 : wneg.getLsbD i = false := by
-      rcases hwn with rfl | rfl
-      · exact bv_getLsbD_false_of_lt (k := 1) (by decide) (by omega)
-      · exact bv_getLsbD_false_of_lt (k := 1) (by decide) (by omega)
-    rw [hmask, hwn0]; simp
+  c0_bv_pack
 
 private theorem wdesc_pack_limbs (wneg wlimbs : BitVec 64)
     (hwn : wneg = 0#64 ∨ wneg = 1#64) (hwl : wlimbs.toNat < 2 ^ 63) :
     (wneg ||| (wlimbs <<< (1 : BitVec 64))).toNat / 2 = wlimbs.toNat := by
   have heq : (wneg ||| (wlimbs <<< (1 : BitVec 64))) >>> (1 : BitVec 64) = wlimbs := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [show ((wneg ||| (wlimbs <<< (1 : BitVec 64))) >>> (1 : BitVec 64)).getLsbD i =
-        (wneg ||| (wlimbs <<< (1 : BitVec 64))).getLsbD (1 + i) by
-        simp [BitVec.getLsbD_ushiftRight],
-      BitVec.getLsbD_or,
-      show (wlimbs <<< (1 : BitVec 64)).getLsbD (1 + i) =
-        (decide (1 + i < 64) && !decide (1 + i < 1) && wlimbs.getLsbD (1 + i - 1)) by
-        simp [BitVec.getLsbD_shiftLeft]]
-    have hwn0 : wneg.getLsbD (1 + i) = false := by
-      rcases hwn with rfl | rfl
-      · exact bv_getLsbD_false_of_lt (k := 1) (by decide) (by omega)
-      · exact bv_getLsbD_false_of_lt (k := 1) (by decide) (by omega)
-    rw [hwn0]
-    by_cases h63 : i < 63
-    · have hsub : 1 + i - 1 = i := by omega
-      simp [hsub, show 1 + i < 64 by omega, show ¬ (1 + i < 1) by omega]
-    · rw [bv_getLsbD_false_of_lt (k := 63) (i := i) hwl (by omega)]
-      simp [show ¬ (1 + i < 64) by omega]
+    c0_bv_pack
   have h1 := congrArg BitVec.toNat heq
-  have hsh : ((wneg ||| (wlimbs <<< (1 : BitVec 64))) >>> (1 : BitVec 64)).toNat =
-      (wneg ||| (wlimbs <<< (1 : BitVec 64))).toNat / 2 := by
-    change ((wneg ||| (wlimbs <<< (1 : BitVec 64))) >>> (1 : Nat)).toNat = _
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rw [hsh] at h1; exact h1
-
-private theorem toNat_mod8_of_and7_lfk (x : BitVec 64) (h : x &&& 7#64 = 0#64) :
-    x.toNat % 8 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at h1
-  have h2 : x.toNat &&& 7 = x.toNat % 8 := Nat.and_two_pow_sub_one_eq_mod x.toNat 3
-  omega
-
-private theorem bytes_split_at_lfk (a : BitVec 64) (bs : List UInt8) (i : Nat)
-    (hi : i ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes a bs = (bytes a (bs.take i) ⋆ bytes (a + BitVec.ofNat 64 i) (bs.drop i)) := by
-  conv => lhs; rw [← List.take_append_drop i bs]
-  rw [show bytes a (bs.take i ++ bs.drop i) = _ from
-    eq_append_At a (bs.take i) (bs.drop i) (by simp; omega), List.length_take_of_le hi]
-  rfl
+  change ((wneg ||| (wlimbs <<< (1 : BitVec 64))) >>> 1).toNat = wlimbs.toNat at h1
+  rwa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h1
 
 /-- Algebraic step updating the loop invariants for `lfk_accum_bn`. -/
 private theorem lfk_bn_inv_step
@@ -1319,14 +1239,14 @@ public theorem lfk_check_bytes_wp (Γ : Env)
   unfold Func.wp lfk_check_bytes_body
   wp_unfold
   refine ⟨fun _ => hret0, fun hp8_ok => ⟨fun _ => hret0, fun hc8_ok => ?_⟩⟩
-  have hp8 := toNat_mod8_of_and7_lfk probLen hp8_ok
-  have hc8 := toNat_mod8_of_and7_lfk certLen hc8_ok
+  have hp8 := Common.toNat_mod8_of_and7 probLen hp8_ok
+  have hc8 := Common.toNat_mod8_of_and7 certLen hc8_ok
   obtain ⟨pws, hpws, hpbEq⟩ := exists_words (pb.length / 8) pb (by omega)
   obtain ⟨cws, hcws, hcbEq⟩ := exists_words (cb.length / 8) cb (by omega)
   obtain ⟨wws, hwws, hwbEq⟩ := exists_words wn (wb.take (8 * wn))
     (by rw [List.length_take]; omega)
   have hm_sp := hm
-  rw [bytes_split_at_lfk workPtr wb (8 * wn) (by omega) (by omega)] at hm_sp
+  rw [Common.bytes_split_at workPtr wb (8 * wn) (by omega) (by omega)] at hm_sp
   have hm' : (array64 probPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws ⋆
       (bytes (workPtr + BitVec.ofNat 64 (8 * wn)) (wb.drop (8 * wn)) ⋆ R)) mem := by
     rw [array64_eq_bytes probPtr pws (by omega), array64_eq_bytes certPtr cws (by omega),
@@ -1352,7 +1272,7 @@ public theorem lfk_check_bytes_wp (Γ : Env)
     have hlen_w : (bytes64 wws').length = 8 * wn := by rw [bytes64_length_eq, hwl']
     have hwb'len : wb'.length = wb.length := by simp [wb', hlen_w]; omega
     have hm_fin : (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) m' := by
-      have hsp := bytes_split_at_lfk workPtr wb' (8 * wn) (by omega) (by omega)
+      have hsp := Common.bytes_split_at workPtr wb' (8 * wn) (by omega) (by omega)
       have htk : wb'.take (8 * wn) = bytes64 wws' := by
         dsimp only [wb']; rw [← hlen_w, List.take_left]
       have hdr : wb'.drop (8 * wn) = wb.drop (8 * wn) := by

@@ -5,10 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64EvalProofs
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CommRing.Bv64CheckProofs`: Profile A Top-Level Checker WP & `ModuleOk`
@@ -26,7 +27,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Workspace Slice / Rejoin / Init Helpers -/
 
@@ -47,20 +48,14 @@ private theorem bv64_pk4_full {hdr1 hdr0 : List (BitVec 64)} (hh1L : hdr1.length
       2 2#64 := by
   let base := ((hdr1.set 65 (hdr0.getD 64 0#64)).set 129 (hdr0.getD 128 0#64)).set 193 0#64
   have h1 : base.set 64 (hdr1.getD 64 0#64) = base := by
-    have hg : base.getD 64 0#64 = hdr1.getD 64 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 64 (by simp [base, hh1L])]
+    rw [← show base.getD 64 0#64 = hdr1.getD 64 0#64 by c0_grind,
+      bv64_hdr_set_noop base 64 (by simp [base, hh1L])]
   have h2 : base.set 128 (hdr1.getD 128 0#64) = base := by
-    have hg : base.getD 128 0#64 = hdr1.getD 128 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 128 (by simp [base, hh1L])]
+    rw [← show base.getD 128 0#64 = hdr1.getD 128 0#64 by c0_grind,
+      bv64_hdr_set_noop base 128 (by simp [base, hh1L])]
   have h3 : base.set 192 (hdr1.getD 192 0#64) = base := by
-    have hg : base.getD 192 0#64 = hdr1.getD 192 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 192 (by simp [base, hh1L])]
+    rw [← show base.getD 192 0#64 = hdr1.getD 192 0#64 by c0_grind,
+      bv64_hdr_set_noop base 192 (by simp [base, hh1L])]
   change base.set 2 2#64 = (((base.set 64 _).set 128 _).set 192 _).set 2 2#64
   rw [h1, h2, h3]
 

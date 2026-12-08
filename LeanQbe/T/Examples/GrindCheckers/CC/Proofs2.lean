@@ -6,8 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proofs1
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CC.Proofs2`: WP Proofs for Congruence Propagation
@@ -21,7 +23,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Helpers for `CcEq`, `CongrRel`, `SoundUFRel`, & Bitwise Mask -/
 
@@ -48,14 +51,10 @@ public theorem soundUF_of_eq_lt {R : Nat → Nat → Prop} {n : Nat} {ws ws' : L
   rw [heq i hi]
   exact huf.2 i hi
 
-public theorem bv64_and_le (x m : BitVec 64) : (x &&& m).toNat ≤ m.toNat := by
-  rw [BitVec.toNat_and]
-  exact Nat.and_le_right
-
 public theorem idx_bucket_lt (n mask x : BitVec 64) (len : Nat)
     (hfit : 10 * n.toNat + mask.toNat + 1 ≤ len) :
     10 * n.toNat + (x &&& mask).toNat < len := by
-  have hle : (x &&& mask).toNat ≤ mask.toNat := bv64_and_le x mask
+  have hle : (x &&& mask).toNat ≤ mask.toNat := Common.bv64_and_le x mask
   omega
 
 public theorem addr_bucket_eq (work n mask x : BitVec 64) :
@@ -116,11 +115,6 @@ private theorem sigProbe_congr2 {ps : List (BitVec 32)} {n : Nat} {R : Nat → N
   exact hCg.2 u.toNat hu cur.toNat hcur hTag2 (hCtag.trans hTag2) hCsym.symm
     (hR.2.2 _ _ _ hRa0 (hR.2.1 _ _ (heq0 ▸ hRca0)))
     (hR.2.2 _ _ _ (hR1 hTag2).2 (hR.2.1 _ _ (heq1 ▸ hRca1)))
-
-public theorem toNat_mod4_of_and3 (x : BitVec 64) (h : x &&& 3#64 = 0#64) : x.toNat % 4 = 0 := by
-  have h1 : (x &&& 3#64).toNat = 0 := congrArg BitVec.toNat h
-  rw [bv_toNat_and_two_pow_sub_one (k := 2)] at h1
-  exact h1
 
 public theorem toNat_shr2 (x : BitVec 64) : (x >>> 2#64).toNat = x.toNat / 4 := by
   change (x >>> (2 : Nat)).toNat = x.toNat / 4

@@ -143,9 +143,8 @@ python3 -B bench/grind_checkers/run_4way_grind_bench.py --suite lrat        # At
 ## Proven Guarantees, TCB & Explicit Non-Claims
 
 Every theorem listed below is kernel-checked using only Lean's three standard axioms (`propext`,
-`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`;
-[`WasmHost/HostProofs.lean:289`](WasmHost/HostProofs.lean#L289) uses `set_option maxHeartbeats 800000 in`,
-with `0` overrides elsewhere in `GrindCheckers/`). Note that `FastInterp` `Verified6` bundles are
+`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`,
+and `0` `maxHeartbeats` / `maxRecDepth` overrides across `GrindCheckers/`). Note that `FastInterp` `Verified6` bundles are
 conditional on runtime compilation succeeding (`FastInterp.compile = .ok P`) and `hFit < USize.size`.
 
 ### 1. Proven Soundness Guarantees by Checker (`≤ std3`)

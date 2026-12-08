@@ -5,12 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.BvPoly.Proofs`: Full FrameCalc WP Soundness Proofs (`<= std3`)
@@ -28,7 +27,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure 64-Bit Array, SoA Term Slice, & Parser Helpers -/
 
@@ -58,22 +58,12 @@ private theorem list_set_congr {α : Type} {xs ys : List α} {i j : Nat} {v w : 
 private theorem termAt_write_self (ws : List (BitVec 64)) (cap i : Nat) (c m0 m1 : BitVec 64)
     (hi : i < cap) (hlen : 3 * cap ≤ ws.length) :
     termAt (((ws.set i c).set (cap + i) m0).set (2 * cap + i) m1) cap i = ⟨c, m0, m1⟩ := by
-  unfold termAt
-  rw [getD0_set_ne _ _ _ _ (by omega), getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_self _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega), getD0_set_self _ _ _ (by simp; omega),
-      getD0_set_self _ _ _ (by simp; omega)]
+  unfold termAt; c0_grind
 
 private theorem termAt_write_ne (ws : List (BitVec 64)) (cap i j : Nat) (c m0 m1 : BitVec 64)
     (hi : i < cap) (hj : j < cap) (hne : j ≠ i) :
     termAt (((ws.set i c).set (cap + i) m0).set (2 * cap + i) m1) cap j = termAt ws cap j := by
-  unfold termAt
-  rw [getD0_set_ne _ _ _ _ (by omega), getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega), getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega), getD0_set_ne _ _ _ _ (by omega),
-      getD0_set_ne _ _ _ _ (by omega)]
+  unfold termAt; c0_grind
 
 private theorem termsSlice_snoc (ws : List (BitVec 64)) (cap lo n : Nat) :
     termsSlice ws cap lo (n + 1) = termsSlice ws cap lo n ++ [termAt ws cap (lo + n)] := by
@@ -199,12 +189,12 @@ private theorem parsePolysAt_add (ws : List (BitVec 64)) :
         rw [parsePolysAt_add ws k1 k2 p1 hr h2]
         simp
 
-private theorem decodeTermsAt_length (ws : List (BitVec 64)) (pos : Nat) :
+@[scoped grind =] private theorem decodeTermsAt_length (ws : List (BitVec 64)) (pos : Nat) :
     ∀ k : Nat, (decodeTermsAt ws pos k).length = k
   | 0 => rfl
   | k + 1 => by simp [decodeTermsAt, decodeTermsAt_length ws (pos + 3) k]
 
-private theorem decodeTermsAt_getElem (ws : List (BitVec 64)) :
+@[scoped grind =] private theorem decodeTermsAt_getElem (ws : List (BitVec 64)) :
     ∀ (k pos j : Nat) (hj : j < k),
       (decodeTermsAt ws pos k)[j]'(by rw [decodeTermsAt_length]; exact hj) =
         ⟨ws.getD (pos + 3 * j) 0#64, ws.getD (pos + 3 * j + 1) 0#64,
@@ -353,15 +343,6 @@ private theorem array64_split_pair (p : BitVec 64) (ws : List (BitVec 64)) (a b 
   rw [h1, h2]
   funext m
   exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
-
-private theorem bytes_split_prefix (p : BitVec 64) (bs : List UInt8) (k : Nat)
-    (hk : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) :
-    bytes p bs = (bytes p (bs.take k) ⋆ bytes (p + BitVec.ofNat 64 k) (bs.drop k)) := by
-  have hlen : (bs.take k).length = k := List.length_take_of_le hk
-  have happ := eq_append_At p (bs.take k) (bs.drop k)
-    (by rw [List.length_take, List.length_drop]; omega)
-  rw [List.take_append_drop k bs, hlen] at happ
-  exact happ
 
 /-! ## 3. WP Proofs for Copy-Range, Sorting, Zero-Check, & Parsing Primitives -/
 
@@ -1759,11 +1740,6 @@ public theorem bvpoly_check_words_wp (Γ : Env)
                   BitVec.sub_eq_add_neg]
     tactic => bv_omega
 
-private theorem toNat_mod8_of_and7 (x : BitVec 64) (h : x &&& 7 = 0) : x.toNat % 8 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  change x.toNat &&& (2 ^ 3 - 1) = 0 at h1
-  rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
-
 private theorem toNat_shr3 (x : BitVec 64) : (x >>> (3 : BitVec 64)).toNat = x.toNat / 8 := by
   change x.toNat >>> 3 = x.toNat / 8
   rw [Nat.shiftRight_eq_div_pow]
@@ -1791,8 +1767,8 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
     · tactic => exact hzero
     · ftactic =>
         rename_i hpMod hcMod hpSmall hcSmall hwSmall
-        have hpMod8 : pb.length % 8 = 0 := hpl ▸ toNat_mod8_of_and7 plen hpMod
-        have hcMod8 : cb.length % 8 = 0 := hcl ▸ toNat_mod8_of_and7 clen hcMod
+        have hpMod8 : pb.length % 8 = 0 := hpl ▸ Common.toNat_mod8_of_and7 plen hpMod
+        have hcMod8 : cb.length % 8 = 0 := hcl ▸ Common.toNat_mod8_of_and7 clen hcMod
         have hpLt32 : pb.length < 2 ^ 32 := by bv_omega
         have hcLt32 : cb.length < 2 ^ 32 := by bv_omega
         have hwLt32 : wb.length < 2 ^ 32 := by bv_omega
@@ -1809,7 +1785,7 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
         obtain ⟨ws, hwsLen, hwsBytes⟩ :=
           exists_words64 (6 * capNat + 2) (wb.take (48 * capNat + 16))
             (by rw [List.length_take_of_le h48Le]; omega)
-        have hwbSplit := bytes_split_prefix work wb (48 * capNat + 16) h48Le (by omega)
+        have hwbSplit := Common.bytes_split_at work wb (48 * capNat + 16) h48Le (by omega)
         have hmArr : (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆
             array (t := i64) work ws ⋆
             (bytes (work + BitVec.ofNat 64 (48 * capNat + 16))
