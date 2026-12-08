@@ -114,28 +114,10 @@ public theorem bytes_to_region {a : BitVec 64} {bs : List UInt8} {m : Mem 64}
 
 /-! ## 2. Shared BitVec, UTF-8, String-Layout, and List Helpers -/
 
-public theorem bv8_zext_mask_eq (b : UInt8) (mask : Nat) :
-    (BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) &&& BitVec.ofNat 64 mask).toNat =
-      b.toNat &&& mask := by
-  have hblt : b.toNat < 256 := b.toBitVec.isLt
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.testBit_and]
-  by_cases hi : i < 8
-  · have h64 : i < 64 := by omega
-    rw [Nat.mod_eq_of_lt hblt, Nat.mod_eq_of_lt (by omega), Nat.testBit_mod_two_pow]
-    simp [h64]
-  · have hpow : 256 ≤ 2 ^ i :=
-      Nat.le_trans (by decide : 256 ≤ 2 ^ 8)
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega))
-    have hbf : b.toNat.testBit i = false := Nat.testBit_lt_two_pow (i := i) (by omega)
-    rw [Nat.mod_eq_of_lt hblt]
-    simp [hbf]
-
-public theorem bv64_ushiftRight_sext1 (v : BitVec 64) :
-    (v >>> BitVec.signExtend 64 1#32) = v >>> 1 := by
-  have h1 : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
-  rw [BitVec.ushiftRight_eq', h1]
+/-- UTF-8 byte length of any natural code point lies in `[1, 4]`. -/
+public theorem utf8LenNat_bounds (cp : Nat) : 1 ≤ utf8LenNat cp ∧ utf8LenNat cp ≤ 4 := by
+  unfold utf8LenNat
+  repeat (first | omega | split)
 
 public theorem str_payload_lt_max (o : LcnfObj) (hc : StrCanon o) :
     (strPayload o).length < strMaxCap := by

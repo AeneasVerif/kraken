@@ -60,26 +60,6 @@ public theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8
   simpa only [sep_emp] using
     mkStrObj_mem_of_parts (R := emp) hcap hfit (by simpa only [sep_emp] using hm)
 
-/-- Evaluates modular wraparound form of `(payload.length + 1) - 1`. -/
-public theorem str_sz_sub1_toNat_eq (o : LcnfObj) (hc : StrCanon o) :
-    (2 ^ 64 - BitVec.toNat (1 : BitVec 64) + ((strPayload o).length + 1)) % 2 ^ 64 =
-      (strPayload o).length := by
-  have hplen := strPayload_length hc
-  rcases hc with ⟨_, _, _, _, _, _, _, _, hcap, _, _, _⟩
-  have hmax : (strPayload o).length + 1 < 2 ^ 64 := by unfold strMaxCap at hcap; omega
-  rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl]
-  omega
-
-/-- `.toNat` version of `str_sz_sub1_eq`. -/
-public theorem str_sz_sub1_toNat_eq' (o : LcnfObj) (hc : StrCanon o) :
-    (BitVec.ofNat 64 ((strPayload o).length + 1) - (1 : BitVec 64)).toNat =
-      (strPayload o).length := by
-  have hsub := str_sz_sub1_eq o hc
-  have hplen := strPayload_length hc
-  rcases hc with ⟨_, _, _, _, _, _, _, _, hcap, _, _, _⟩
-  have hmax : (strPayload o).length < 2 ^ 64 := by unfold strMaxCap at hcap; omega
-  rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmax]
-
 /-- Upper bound `o.cap < 2 ^ 64` for canonical strings. -/
 public theorem str_cap_lt_64 (o : LcnfObj) (hc : StrCanon o) : o.cap < 2 ^ 64 := by
   have := hc.2.2.2.2.2.2.2.2.1; unfold strMaxCap at this; omega
@@ -87,19 +67,6 @@ public theorem str_cap_lt_64 (o : LcnfObj) (hc : StrCanon o) : o.cap < 2 ^ 64 :=
 /-- Upper bound `o.strLen < 2 ^ 64` for canonical strings. -/
 public theorem str_len_lt_64 (o : LcnfObj) (hc : StrCanon o) : o.strLen < 2 ^ 64 :=
   hc.2.2.2.2.2.2.2.2.2.2.2
-
-/-- Subtractive wraparound identity when `a ≤ b.toNat`. -/
-public theorem bv_sub_mod64_of_le' (b : BitVec 64) (a : Nat) (ha : a ≤ b.toNat) :
-    (2 ^ 64 - a % 2 ^ 64 + b.toNat) % 2 ^ 64 = b.toNat - a := by
-  have hb := b.isLt
-  rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt ha hb)]
-  omega
-
-/-- Subtractive wraparound identity on naturals below `2 ^ 64`. -/
-public theorem bv_sub_mod64_nat (b a : Nat) (hb : b < 2 ^ 64) (ha : a ≤ b) :
-    (2 ^ 64 - a % 2 ^ 64 + b) % 2 ^ 64 = b - a := by
-  rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt ha hb)]
-  omega
 
 /-- Loads the header word at offset 0 of a canonical string object. -/
 public theorem str_load_hdr {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
@@ -158,11 +125,6 @@ public theorem bytes1_merge_region {a : BitVec 64} {b : UInt8} {rem : Nat}
   have hr1' : ((region a 1 ⋆ region (a + 1#64) rem) ⋆ R) m := sep_cast hr1 (by ac_rfl)
   rw [hmg] at hr1'
   exact hr1'
-
-/-- UTF-8 byte length of any natural code point lies in `[1, 4]`. -/
-public theorem utf8LenNat_bounds (cp : Nat) : 1 ≤ utf8LenNat cp ∧ utf8LenNat cp ≤ 4 := by
-  unfold utf8LenNat
-  repeat (first | omega | split)
 
 /-- Decrementing a cold rc=1 singleton string heap yields the empty heap. -/
 public theorem decColdRel_singleton_nil {s : BitVec 64} {sObj : LcnfObj}
@@ -252,28 +214,6 @@ public theorem l4b_mem_eraseIdx_of_addr_ne {objs : List LcnfObj} {k1 : Nat} (hk1
       rw [← hobj2, List.getElem_drop]; congr 1; omega
     rw [← heq]
     exact List.getElem_mem hltDrop
-
-/-- Splits out two distinct heap objects `o1` and `o2` from `lcnfHeap objs`. -/
-public theorem lcnfHeap_focus_two {objs : List LcnfObj} {o1 o2 : LcnfObj}
-    (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (hne : o1.addr ≠ o2.addr)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ R) m) :
-    ∃ (objsRem : List LcnfObj),
-      lcnfHeap objs = lcnfObjMem o1 ⋆ lcnfObjMem o2 ⋆ lcnfHeap objsRem ∧
-      (lcnfObjMem o1 ⋆ lcnfObjMem o2 ⋆ lcnfHeap objsRem ⋆ R) m := by
-  obtain ⟨k1, hk1, hobj1⟩ := List.getElem_of_mem h1
-  have h2Er : o2 ∈ objs.eraseIdx k1 := by
-    apply l4b_mem_eraseIdx_of_addr_ne hk1 h2
-    rw [hobj1]; exact hne.symm
-  obtain ⟨k2, hk2, hobj2⟩ := List.getElem_of_mem h2Er
-  let rest := (objs.eraseIdx k1).eraseIdx k2
-  have heq : lcnfHeap objs = lcnfObjMem o1 ⋆ lcnfObjMem o2 ⋆ lcnfHeap rest := by
-    rw [lcnfHeap_focus objs hk1, hobj1, ← lcnfHeap_eraseIdx objs]
-    rw [lcnfHeap_focus (objs.eraseIdx k1) hk2, hobj2, ← lcnfHeap_eraseIdx (objs.eraseIdx k1)]
-    ext m'
-    rw [sep_assoc]
-  have hm' : (lcnfObjMem o1 ⋆ lcnfObjMem o2 ⋆ lcnfHeap rest ⋆ R) m := by
-    rw [heq] at hm; exact sep_cast hm (by ac_rfl)
-  exact ⟨rest, heq, hm'⟩
 
 /-- Replaces a single string object at index `k` under address uniqueness. -/
 public theorem lcnfObjMem_mkStr_replace {objs : List LcnfObj} {k : Nat} (hk : k < objs.length)
@@ -386,18 +326,6 @@ public theorem bv64_sub_ule_false {M a b : Nat} (hM : M < 2 ^ 64) (ha : a ≤ M)
       exact ha
   rw [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb, heq, decide_eq_false_iff_not]
   exact h
-
-/-- Branches `wp` directly on `Expr.jnz (Arg.var true)`. -/
-public theorem l4b_wp_jnz_true {env : Env} {outs : List Ty} {Q : Post outs} {X : XPost}
-    {t f : Expr Val Cont outs} {m : Mem 64} (h : wp env Q X t m) :
-    wp env Q X (Expr.jnz (Arg.var true) t f) m := by
-  dsimp only [LeanQbe.T.wp, Arg.val]; exact ⟨fun _ => h, fun hc => absurd hc (by decide)⟩
-
-/-- Branches `wp` directly on `Expr.jnz (Arg.var false)`. -/
-public theorem l4b_wp_jnz_false {env : Env} {outs : List Ty} {Q : Post outs} {X : XPost}
-    {t f : Expr Val Cont outs} {m : Mem 64} (h : wp env Q X f m) :
-    wp env Q X (Expr.jnz (Arg.var false) t f) m := by
-  dsimp only [LeanQbe.T.wp, Arg.val]; exact ⟨fun hc => absurd hc (by decide), fun _ => h⟩
 
 /-- String allocation byte count fits in 64 bits for any capacity `≤ strMaxCap`. -/
 public theorem strAllocBytes_le_2pow64 (cap : Nat) (h : cap ≤ strMaxCap) :

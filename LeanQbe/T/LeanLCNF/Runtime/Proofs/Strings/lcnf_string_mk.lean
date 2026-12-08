@@ -92,7 +92,7 @@ public theorem lcnf_string_mk_wp (Γ : Env)
         dsimp only at haN; rw [← haN]; exact r2b_listCons_load16 hcN hfN hmN
       let cpNat := ((hd >>> 1) &&& (4294967295 : BitVec 64)).toNat
       let stepLen := utf8LenNat cpNat
-      have hstepLe4 : stepLen ≤ 4 := utf8LenNat_le4 cpNat
+      have hstepLe4 : stepLen ≤ 4 := (utf8LenNat_bounds cpNat).2
       have hstep64 : stepLen < 2 ^ 64 := by
         dsimp only [stepLen]; exact Nat.lt_of_le_of_lt hstepLe4 (by decide)
       have hstepTo : (BitVec.ofNat 64 stepLen).toNat = stepLen := by

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
@@ -54,21 +55,6 @@ local macro "l4d_lets" : tactic => `(tactic| (
   try dsimp only [lift2, Arg.val_var, Arg.val_imm]))
 
 /-! ## 1. Boxed (`n &&& 1 ≠ 0`) Path & Digit Fill Loops -/
-
-public theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8)
-    (hcap : FC.Later (cap ≤ strMaxCap)) (hfit : FC.Later (payload.length + 1 ≤ cap))
-    (m : Mem 64)
-    (hm : (cell64 r strHeaderWord ⋆
-      cell64 (r + 8#64) (BitVec.ofNat 64 (payload.length + 1)) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 cap) ⋆
-      cell64 (r + 24#64) (BitVec.ofNat 64 len) ⋆
-      bytes (r + 32#64) payload ⋆
-      bytes (r + 32#64 + BitVec.ofNat 64 payload.length) [(0 : UInt8)] ⋆
-      region (r + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
-        (strAllocBytes cap - (32 + payload.length + 1))) m) :
-    lcnfObjMem (mkStrObj r 1#32 cap payload len) m := by
-  simpa only [sep_emp] using
-    mkStrObj_mem_of_parts (R := emp) hcap hfit (by simpa only [sep_emp] using hm)
 
 private theorem natDigitsRev_rev_take_step {val v : Nat} (hv : 0 < v)
     (hrem : (natDigitsRev v).length ≤ (natDigitsRev val).length)

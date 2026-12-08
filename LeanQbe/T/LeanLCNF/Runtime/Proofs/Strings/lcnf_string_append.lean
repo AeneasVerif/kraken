@@ -564,12 +564,6 @@ public theorem lcnf_string_append_wp (Γ : Env)
             · l4b_lets
               have hp2LeMax : p2.length ≤ 268435415 := by
                 dsimp only [p2] at hp2Lt ⊢; exact Nat.le_of_lt hp2Lt
-              have hsubSz2 : ((268435415 : BitVec 64) - BitVec.ofNat 64 p2.length).toNat =
-                  268435415 - p2.length :=
-                str_sub_mod_lt 268435415 p2.length (by decide) hp2LeMax
-              have hsubP2Mod :
-                  (2 ^ 64 - p2.length % 2 ^ 64 + 268435415) % 2 ^ 64 = 268435415 - p2.length :=
-                bv_sub_mod64_nat 268435415 p2.length (by decide) hp2LeMax
               rw [wp_jnz]; dsimp only [Arg.val_var]
               refine ⟨fun hge2 => False.elim (by
                 dsimp only [p2] at hp2Lt hp2_64
