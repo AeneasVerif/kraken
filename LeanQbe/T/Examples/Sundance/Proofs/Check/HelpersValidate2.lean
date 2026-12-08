@@ -1594,6 +1594,168 @@ private theorem dt_validate_ctor_done {prob : SundanceProb} {dsid : BitVec 64}
   rw [Array.getElem?_eq_getElem hk, Option.some.injEq] at hselSome
   rwa [hselSome]
 
+private theorem dt_sym_rec_reads {prob : SundanceProb} {probBytes : List UInt8}
+    {symOffBv symIdBv : BitVec 64} {symId : Nat} {rec : SymRec}
+    (hv : ProbWireView probBytes prob)
+    (hsymOff : symOffBv.toNat = prob.hdr.layout.symOff) (hsymId : symIdBv.toNat = symId)
+    (hsymLt : symId < prob.syms.size) (hrec : prob.syms[symId]? = some rec) :
+    (rd32Bv64 probBytes (symOffBv + symIdBv * 16 + 4).toNat &&& 255#64).toNat =
+      rec.kind.toUInt8.toNat ∧
+    (rd32Bv64 probBytes (symOffBv + symIdBv * 16 + 4).toNat >>> (8 : Nat)).toNat =
+      rec.arity.toNat ∧
+    (rd32Bv64 probBytes (symOffBv + symIdBv * 16 + 8).toNat).toNat = rec.retSort.toNat ∧
+    (rd32Bv64 probBytes (symOffBv + symIdBv * 16 + 12).toNat).toNat = rec.argPoolOff.toNat := by
+  obtain ⟨rec', hrec', hK, hAr, hRet, hOff⟩ := hv.sym_get symId hsymLt
+  rw [hrec, Option.some.injEq] at hrec'; subst hrec'
+  have hlen60 := hv.len_lt; have hymb := hv.sym_bound
+  have ho4 : (symOffBv + symIdBv * 16 + 4).toNat = prob.hdr.layout.symOff + 16 * symId + 4 := by
+    bv_omega
+  have ho8 : (symOffBv + symIdBv * 16 + 8).toNat = prob.hdr.layout.symOff + 16 * symId + 8 := by
+    bv_omega
+  have ho12 : (symOffBv + symIdBv * 16 + 12).toNat = prob.hdr.layout.symOff + 16 * symId + 12 := by
+    bv_omega
+  refine ⟨by rw [rd32Bv64_and_255_toNat, ho4, ← hK], ?_,
+    by rw [rd32Bv64_toNat, ho8, ← hRet], by rw [rd32Bv64_toNat, ho12, ← hOff]⟩
+  have hsh : (rd32Bv64 probBytes (symOffBv + symIdBv * 16 + 4).toNat >>> (8 : Nat)).toNat =
+      ((rd32Bs probBytes (symOffBv + symIdBv * 16 + 4).toNat) >>> 8).toNat := by
+    rw [BitVec.toNat_ushiftRight, rd32Bv64_toNat, Nat.shiftRight_eq_div_pow,
+      UInt32.toNat_shiftRight, show (8 : UInt32).toNat % 32 = 8 by decide,
+      Nat.shiftRight_eq_div_pow]
+  rw [hsh, ho4, ← hAr]
+
+private theorem dt_validate_sel_dom_wp {Γ : Env}
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
+    {prob : SundanceProb} {probBytes : List UInt8} {sr : SortRec} {cw : DtCtorWire}
+    {csr selSr : SymRec} {asid selId : UInt32}
+    {probPtr sortOffBv poolOffBv nSortsBv dtidBv spoffBv sretBv argSidBv j : BitVec 64}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mem : Mem 64} {J : Cont [i64]}
+    (hv : ProbWireView probBytes prob) (hm : (bytes probPtr probBytes ⋆ R) mem)
+    (hret0 : Q (0#64, ()) mem)
+    (hnSorts : nSortsBv.toNat = prob.sorts.size)
+    (hsortOff : sortOffBv.toNat = prob.hdr.layout.sortOff)
+    (hpoolOff : poolOffBv.toNat = prob.hdr.layout.poolOff)
+    (hdtidEq : dtidBv.toNat = sr.a.toNat)
+    (hspoffEq : spoffBv.toNat = selSr.argPoolOff.toNat)
+    (hsretEq : sretBv.toNat = selSr.retSort.toNat)
+    (hasidEq : argSidBv.toNat = asid.toNat)
+    (hspoffLt : selSr.argPoolOff.toNat < prob.pool.size)
+    (hjLt : j.toNat < cw.selSyms.size) (hcwLenLt : cw.selSyms.size < 2 ^ 32)
+    (hasidGet : prob.pool[csr.argPoolOff.toNat + j.toNat]? = some asid)
+    (hasidLt : asid.toNat < prob.sorts.size)
+    (hselSome : cw.selSyms[j.toNat]? = some selId)
+    (hselUniq : (allDtSyms prob).count selId.toNat = 1)
+    (hselSr : prob.syms[selId.toNat]? = some selSr)
+    (hselKind : selSr.kind = .selSym) (hselAr1 : selSr.arity = 1)
+    (hprev : ∀ k < j.toNat, ∃ asid',
+      prob.pool[csr.argPoolOff.toNat + k]? = some asid' ∧ asid'.toNat < prob.sorts.size ∧
+      ∃ selId', cw.selSyms[k]? = some selId' ∧ (allDtSyms prob).count selId'.toNat = 1 ∧
+      ∃ selSr' : SymRec, prob.syms[selId'.toNat]? = some selSr' ∧
+        selSr'.kind = .selSym ∧ selSr'.arity = 1 ∧
+        selSr'.argPoolOff.toNat + 1 ≤ prob.pool.size ∧
+        resolveSortList prob.sorts prob.pool selSr'.argPoolOff.toNat 1 = some [.dt sr.a.toNat] ∧
+        selSr'.retSort = asid')
+    (ih : ∀ (x : Tup Val [i64]) (m : Mem 64),
+      cw.selSyms.size - x.fst.toNat < cw.selSyms.size - j.toNat →
+      m = mem ∧ x.fst.toNat ≤ cw.selSyms.size ∧
+      (∀ k < x.fst.toNat, ∃ asid',
+        prob.pool[csr.argPoolOff.toNat + k]? = some asid' ∧ asid'.toNat < prob.sorts.size ∧
+        ∃ selId', cw.selSyms[k]? = some selId' ∧ (allDtSyms prob).count selId'.toNat = 1 ∧
+        ∃ selSr' : SymRec, prob.syms[selId'.toNat]? = some selSr' ∧
+          selSr'.kind = .selSym ∧ selSr'.arity = 1 ∧
+          selSr'.argPoolOff.toNat + 1 ≤ prob.pool.size ∧
+          resolveSortList prob.sorts prob.pool selSr'.argPoolOff.toNat 1 = some [.dt sr.a.toNat] ∧
+          selSr'.retSort = asid') →
+      J x m) :
+    wp Γ Q X
+      (.call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+        (Arg.var probPtr, Arg.var (poolOffBv + spoffBv * 4), ()) fun p =>
+        .let_ ⟨OpCode.cmp CmpOp.uge i64 .bool (by decide), (Arg.var p.fst, Arg.var nSortsBv, ())⟩
+          fun p_1 =>
+        .jnz (Arg.var p_1.fst) (.ret (Arg.imm 0, ()))
+          (.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 16, ())⟩ fun p_2 =>
+          .let_ ⟨OpCode.add i64, (Arg.var sortOffBv, Arg.var p_2.fst, ())⟩ fun p_3 =>
+          .let_ ⟨OpCode.add i64, (Arg.var p_3.fst, Arg.imm 4, ())⟩ fun p_4 =>
+          .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+            (Arg.var probPtr, Arg.var p_4.fst, ()) fun p_5 =>
+          .let_ ⟨OpCode.cmp CmpOp.ne i64 .bool (by decide), (Arg.var p_5.fst, Arg.imm 9, ())⟩
+            fun p_6 =>
+          .jnz (Arg.var p_6.fst) (.ret (Arg.imm 0, ()))
+            (.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 16, ())⟩ fun p =>
+            .let_ ⟨OpCode.add i64, (Arg.var sortOffBv, Arg.var p.fst, ())⟩ fun p =>
+            .let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.imm 8, ())⟩ fun p =>
+            .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+              (Arg.var probPtr, Arg.var p.fst, ()) fun p =>
+            .let_ ⟨OpCode.cmp CmpOp.ne i64 .bool (by decide), (Arg.var p.fst, Arg.var dtidBv, ())⟩
+              fun p =>
+            .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
+              (.let_ ⟨OpCode.cmp CmpOp.ne i64 .bool (by decide),
+                (Arg.var sretBv, Arg.var argSidBv, ())⟩ fun p =>
+              .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
+                (.let_ ⟨OpCode.add i64, (Arg.var j, Arg.imm 1, ())⟩ fun p =>
+                .jump J (Arg.var p.fst, ())))))) mem := by
+  have hlen60 := hv.len_lt; have hlen64 := hv.len_64
+  have hsb := hv.sort_bound; have hpb := hv.pool_bound
+  sym =>
+    fcall hRd32
+    ftactic =>
+      let domSid := rd32Bs probBytes (prob.hdr.layout.poolOff + 4 * selSr.argPoolOff.toNat)
+      have hdomGet : prob.pool[selSr.argPoolOff.toNat]? = some domSid :=
+        hv.pool_get selSr.argPoolOff.toNat hspoffLt
+      have hdomEq : (rd32Bv64 probBytes (poolOffBv + spoffBv * 4).toNat).toNat = domSid.toNat := by
+        have ho : (poolOffBv + spoffBv * 4).toNat =
+            prob.hdr.layout.poolOff + 4 * selSr.argPoolOff.toNat := by bv_omega
+        rw [rd32Bv64_toNat, ho]
+      generalize gdom : rd32Bv64 probBytes (poolOffBv + spoffBv * 4).toNat = domSidBv
+      rw [gdom] at hdomEq; clear gdom
+    fsteps_nogrp
+    ftactic =>
+      have hdomLt : domSid.toNat < prob.sorts.size := by bv_omega
+      obtain ⟨dsr, hdsr, hdsrK, hdsrA⟩ := hv.sort_get domSid.toNat hdomLt
+    fcall hRd32
+    ftactic =>
+      have hdskEq : (rd32Bv64 probBytes (sortOffBv + domSidBv * 16 + 4).toNat).toNat =
+          dsr.kind.toUInt32.toNat := by
+        have ho : (sortOffBv + domSidBv * 16 + 4).toNat =
+            prob.hdr.layout.sortOff + 16 * domSid.toNat + 4 := by bv_omega
+        rw [rd32Bv64_toNat, ho, ← hdsrK]
+      generalize gdsk : rd32Bv64 probBytes (sortOffBv + domSidBv * 16 + 4).toNat = dskBv
+      rw [gdsk] at hdskEq; clear gdsk
+    fsteps_nogrp
+    fcall hRd32
+    ftactic =>
+      have hdsaEq : (rd32Bv64 probBytes (sortOffBv + domSidBv * 16 + 8).toNat).toNat =
+          dsr.a.toNat := by
+        have ho : (sortOffBv + domSidBv * 16 + 8).toNat =
+            prob.hdr.layout.sortOff + 16 * domSid.toNat + 8 := by bv_omega
+        rw [rd32Bv64_toNat, ho, ← hdsrA]
+      generalize gdsa : rd32Bv64 probBytes (sortOffBv + domSidBv * 16 + 8).toNat = dsaBv
+      rw [gdsa] at hdsaEq; clear gdsa
+    fsteps
+    · tactic => bv_omega
+    · tactic =>
+        have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+        refine ⟨rfl, by omega, fun k hk => ?_⟩
+        rw [hj1] at hk
+        by_cases hkj : k < j.toNat
+        · exact hprev k hkj
+        · have hkeq : k = j.toNat := by omega
+          subst hkeq
+          have hdsrKind : dsr.kind = .dt := sortKind_eq_dt (by bv_omega)
+          have hdsrAEq : dsr.a.toNat = sr.a.toNat := by bv_omega
+          have hdomRes : resolveSortList prob.sorts prob.pool selSr.argPoolOff.toNat 1 =
+              some [.dt sr.a.toNat] := by
+            unfold resolveSortList
+            simp only [Option.bind_eq_bind, hdomGet, resolveSort_kind_dt hdsr hdsrKind,
+              hdsrAEq, Option.bind_some]
+            rfl
+          have hselRetEq : selSr.retSort = asid := by
+            apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+            have h1 : sretBv = argSidBv := by assumption
+            have h2 := congrArg BitVec.toNat h1
+            rw [hsretEq, hasidEq] at h2; exact h2
+          exact ⟨asid, hasidGet, hasidLt, selId, hselSome, hselUniq, selSr, hselSr,
+            hselKind, hselAr1, by omega, hdomRes, hselRetEq⟩
+
 /-- `sc_dt_validate_ctor` satisfies `scDtValidateCtorSpec`. -/
 theorem sc_dt_validate_ctor_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -1721,33 +1883,8 @@ theorem sc_dt_validate_ctor_wp (Γ : Env)
                     fsteps_nogrp
                     fcall hRd32
                     ftactic =>
-                      have hckEq : (rd32Bv64 probBytes (symOffBv + csymBv * 16 + 4).toNat &&&
-                          255#64).toNat = csr.kind.toUInt8.toNat := by
-                        have ho : (symOffBv + csymBv * 16 + 4).toNat =
-                            prob.hdr.layout.symOff + 16 * cw.ctorSym.toNat + 4 := by bv_omega
-                        rw [rd32Bv64_and_255_toNat, ho, ← hcsrK]
-                      have hcarEq : (rd32Bv64 probBytes (symOffBv + csymBv * 16 + 4).toNat >>>
-                          (8 : Nat)).toNat = csr.arity.toNat := by
-                        have ho : (symOffBv + csymBv * 16 + 4).toNat =
-                            prob.hdr.layout.symOff + 16 * cw.ctorSym.toNat + 4 := by bv_omega
-                        have hsh : (rd32Bv64 probBytes (symOffBv + csymBv * 16 + 4).toNat >>>
-                            (8 : Nat)).toNat =
-                            ((rd32Bs probBytes
-                              (symOffBv + csymBv * 16 + 4).toNat) >>> 8).toNat := by
-                          rw [BitVec.toNat_ushiftRight, rd32Bv64_toNat, Nat.shiftRight_eq_div_pow,
-                              UInt32.toNat_shiftRight, show (8 : UInt32).toNat % 32 = 8 by decide,
-                              Nat.shiftRight_eq_div_pow]
-                        rw [hsh, ho, ← hcsrAr]
-                      have hcretEq : (rd32Bv64 probBytes (symOffBv + csymBv * 16 + 8).toNat).toNat =
-                          csr.retSort.toNat := by
-                        have ho : (symOffBv + csymBv * 16 + 8).toNat =
-                            prob.hdr.layout.symOff + 16 * cw.ctorSym.toNat + 8 := by bv_omega
-                        rw [rd32Bv64_toNat, ho, ← hcsrRet]
-                      have hcpoffEq : (rd32Bv64 probBytes
-                          (symOffBv + csymBv * 16 + 12).toNat).toNat = csr.argPoolOff.toNat := by
-                        have ho : (symOffBv + csymBv * 16 + 12).toNat =
-                            prob.hdr.layout.symOff + 16 * cw.ctorSym.toNat + 12 := by bv_omega
-                        rw [rd32Bv64_toNat, ho, ← hcsrOff]
+                      obtain ⟨hckEq, hcarEq, hcretEq, hcpoffEq⟩ :=
+                        dt_sym_rec_reads hv hsymOff hcsymEq hcsymLt hcsr
                       generalize gcw1 :
                         rd32Bv64 probBytes (symOffBv + csymBv * 16 + 4).toNat = cw1Bv
                       generalize gcret :
@@ -1871,45 +2008,8 @@ theorem sc_dt_validate_ctor_wp (Γ : Env)
                                             fsteps_nogrp
                                             fcall hRd32
                                             ftactic =>
-                                              have hskEq : (rd32Bv64 probBytes
-                                                  (symOffBv + selIdBv * 16 + 4).toNat &&&
-                                                  255#64).toNat = selSr.kind.toUInt8.toNat := by
-                                                have ho : (symOffBv + selIdBv * 16 + 4).toNat =
-                                                    prob.hdr.layout.symOff +
-                                                      16 * selId.toNat + 4 := by bv_omega
-                                                rw [rd32Bv64_and_255_toNat, ho, ← hselK]
-                                              have hsarEq : (rd32Bv64 probBytes
-                                                  (symOffBv + selIdBv * 16 + 4).toNat >>>
-                                                  (8 : Nat)).toNat = selSr.arity.toNat := by
-                                                have ho : (symOffBv + selIdBv * 16 + 4).toNat =
-                                                    prob.hdr.layout.symOff +
-                                                      16 * selId.toNat + 4 := by bv_omega
-                                                have hsh : (rd32Bv64 probBytes
-                                                    (symOffBv + selIdBv * 16 + 4).toNat >>>
-                                                    (8 : Nat)).toNat =
-                                                    ((rd32Bs probBytes
-                                                      (symOffBv + selIdBv * 16 + 4).toNat) >>>
-                                                      8).toNat := by
-                                                  rw [BitVec.toNat_ushiftRight, rd32Bv64_toNat,
-                                                      Nat.shiftRight_eq_div_pow,
-                                                      UInt32.toNat_shiftRight,
-                                                      show (8 : UInt32).toNat % 32 = 8 by decide,
-                                                      Nat.shiftRight_eq_div_pow]
-                                                rw [hsh, ho, ← hselAr]
-                                              have hsretEq : (rd32Bv64 probBytes
-                                                  (symOffBv + selIdBv * 16 + 8).toNat).toNat =
-                                                  selSr.retSort.toNat := by
-                                                have ho : (symOffBv + selIdBv * 16 + 8).toNat =
-                                                    prob.hdr.layout.symOff +
-                                                      16 * selId.toNat + 8 := by bv_omega
-                                                rw [rd32Bv64_toNat, ho, ← hselRet]
-                                              have hspoffEq : (rd32Bv64 probBytes
-                                                  (symOffBv + selIdBv * 16 + 12).toNat).toNat =
-                                                  selSr.argPoolOff.toNat := by
-                                                have ho : (symOffBv + selIdBv * 16 + 12).toNat =
-                                                    prob.hdr.layout.symOff +
-                                                      16 * selId.toNat + 12 := by bv_omega
-                                                rw [rd32Bv64_toNat, ho, ← hselOff]
+                                              obtain ⟨hskEq, hsarEq, hsretEq, hspoffEq⟩ :=
+                                                dt_sym_rec_reads hv hsymOff hselEq hselLt hselSr
                                               generalize gsw1 : rd32Bv64 probBytes
                                                 (symOffBv + selIdBv * 16 + 4).toNat = sw1Bv
                                               generalize gsret : rd32Bv64 probBytes
@@ -1923,107 +2023,23 @@ theorem sc_dt_validate_ctor_wp (Γ : Env)
                                             · tactic => exact hret0
                                             · tactic => exact hret0
                                             · tactic => exact hret0
-                                            · ftactic =>
+                                            · tactic =>
                                                 have hspoffLt : selSr.argPoolOff.toNat <
                                                     prob.pool.size := by bv_omega
-                                              fcall hRd32
-                                              ftactic =>
-                                                let domSid := rd32Bs probBytes
-                                                  (prob.hdr.layout.poolOff +
-                                                    4 * selSr.argPoolOff.toNat)
-                                                have hdomGet : prob.pool[selSr.argPoolOff.toNat]? =
-                                                    some domSid :=
-                                                  hv.pool_get selSr.argPoolOff.toNat hspoffLt
-                                                have hdomEq : (rd32Bv64 probBytes
-                                                    (poolOffBv + spoffBv * 4).toNat).toNat =
-                                                    domSid.toNat := by
-                                                  have ho : (poolOffBv + spoffBv * 4).toNat =
-                                                      prob.hdr.layout.poolOff +
-                                                        4 * selSr.argPoolOff.toNat := by bv_omega
-                                                  rw [rd32Bv64_toNat, ho]
-                                                generalize gdom : rd32Bv64 probBytes
-                                                  (poolOffBv + spoffBv * 4).toNat = domSidBv
-                                                rw [gdom] at hdomEq; clear gdom
-                                              fsteps_nogrp
-                                              · tactic => exact hret0
-                                              · ftactic =>
-                                                  have hdomLt : domSid.toNat < prob.sorts.size := by
-                                                    bv_omega
-                                                  obtain ⟨dsr, hdsr, hdsrK, hdsrA⟩ :=
-                                                    hv.sort_get domSid.toNat hdomLt
-                                                fcall hRd32
-                                                ftactic =>
-                                                  have hdskEq : (rd32Bv64 probBytes
-                                                      (sortOffBv + domSidBv * 16 + 4).toNat).toNat =
-                                                      dsr.kind.toUInt32.toNat := by
-                                                    have ho :
-                                                        (sortOffBv + domSidBv * 16 + 4).toNat =
-                                                        prob.hdr.layout.sortOff +
-                                                          16 * domSid.toNat + 4 := by bv_omega
-                                                    rw [rd32Bv64_toNat, ho, ← hdsrK]
-                                                  generalize gdsk : rd32Bv64 probBytes
-                                                    (sortOffBv + domSidBv * 16 + 4).toNat = dskBv
-                                                  rw [gdsk] at hdskEq; clear gdsk
-                                                fsteps_nogrp
-                                                · tactic => exact hret0
-                                                · fcall hRd32
-                                                  ftactic =>
-                                                    have hdsaEq : (rd32Bv64 probBytes
-                                                        (sortOffBv + domSidBv * 16 + 8).toNat).toNat
-                                                        = dsr.a.toNat := by
-                                                      have ho :
-                                                          (sortOffBv + domSidBv * 16 + 8).toNat =
-                                                          prob.hdr.layout.sortOff +
-                                                            16 * domSid.toNat + 8 := by bv_omega
-                                                      rw [rd32Bv64_toNat, ho, ← hdsrA]
-                                                    generalize gdsa : rd32Bv64 probBytes
-                                                      (sortOffBv + domSidBv * 16 + 8).toNat = dsaBv
-                                                    rw [gdsa] at hdsaEq; clear gdsa
-                                                  fsteps
-                                                  · tactic => exact hret0
-                                                  · tactic => exact hret0
-                                                  · tactic => bv_omega
-                                                  · tactic =>
-                                                      have hj1 : (j + 1).toNat = j.toNat + 1 := by
-                                                        bv_omega
-                                                      refine ⟨rfl, by omega, fun k hk => ?_⟩
-                                                      rw [hj1] at hk
-                                                      by_cases hkj : k < j.toNat
-                                                      · exact hprev k hkj
-                                                      · have hkeq : k = j.toNat := by omega
-                                                        subst hkeq
-                                                        have hdsrKind : dsr.kind = .dt :=
-                                                          sortKind_eq_dt (by bv_omega)
-                                                        have hdsrAEq : dsr.a.toNat = sr.a.toNat :=
-                                                          by bv_omega
-                                                        have hdomRes : resolveSortList prob.sorts
-                                                            prob.pool selSr.argPoolOff.toNat 1 =
-                                                            some [.dt sr.a.toNat] := by
-                                                          unfold resolveSortList
-                                                          simp only [Option.bind_eq_bind, hdomGet,
-                                                            resolveSort_kind_dt hdsr hdsrKind,
-                                                            hdsrAEq, Option.bind_some]
-                                                          rfl
-                                                        have hselKind : selSr.kind = .selSym :=
-                                                          symKind_sel_of_toNat (by bv_omega)
-                                                        have hselAr1 : selSr.arity = 1 := by
-                                                          apply UInt32.eq_of_toBitVec_eq
-                                                          apply BitVec.eq_of_toNat_eq
-                                                          have h1 : sw1Bv >>> (8 : Nat) = 1#64 :=
-                                                            by assumption
-                                                          have h2 := congrArg BitVec.toNat h1
-                                                          rw [hsarEq] at h2; exact h2
-                                                        have hselRetEq : selSr.retSort = asid := by
-                                                          apply UInt32.eq_of_toBitVec_eq
-                                                          apply BitVec.eq_of_toNat_eq
-                                                          have h1 : sretBv = argSidBv :=
-                                                            by assumption
-                                                          have h2 := congrArg BitVec.toNat h1
-                                                          rw [hsretEq, hasidEq] at h2; exact h2
-                                                        exact ⟨asid, hasidGet, hasidLt, selId,
-                                                          hselSome, hselUniq, selSr, hselSr,
-                                                          hselKind, hselAr1, by omega, hdomRes,
-                                                          hselRetEq⟩
+                                                have hselKind : selSr.kind = .selSym :=
+                                                  symKind_sel_of_toNat (by bv_omega)
+                                                have hselAr1 : selSr.arity = 1 := by
+                                                  apply UInt32.eq_of_toBitVec_eq
+                                                  apply BitVec.eq_of_toNat_eq
+                                                  have h1 : sw1Bv >>> (8 : Nat) = 1#64 :=
+                                                    by assumption
+                                                  have h2 := congrArg BitVec.toNat h1
+                                                  rw [hsarEq] at h2; exact h2
+                                                exact dt_validate_sel_dom_wp hRd32 hv hm hret0
+                                                  hnSorts hsortOff hpoolOff hdtidEq hspoffEq
+                                                  hsretEq hasidEq hspoffLt hjLt hcwLenLt hasidGet
+                                                  hasidLt hselSome hselUniq hselSr hselKind
+                                                  hselAr1 hprev ih
                                 · tactic =>
                                     apply hQ 1#64 (Or.inr rfl); intro _
                                     have hjEq : j.toNat = cw.selSyms.size := by bv_omega

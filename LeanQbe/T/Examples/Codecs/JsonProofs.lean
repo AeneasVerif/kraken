@@ -822,6 +822,395 @@ private theorem jsonCore_mode2_colon_fin
     (jsonU8_eq_of_bv (k := 0x3a) (u8_load_eq_of rfl hctx.hlen hp3.1) heqBv)
     hctx.hltMax hctx.hbsLen hmCur
 
+private theorem jsonCore_openContainer_wp {Γ : Env}
+    (hSkipWs : Γ.Has "json_skip_ws" jsonSkipWsSpec)
+    (hNextRk : Γ.Has "json_next_rk" jsonNextRkSpec)
+    (hMax : Γ.Has "json_max_u64" jsonMaxU64Spec)
+    {workCap srcLen srcPtr workPtr outPtr writeStats : BitVec 64}
+    {src wb outBs wbCur : List UInt8} {R R' : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {st : JsonScanSt} {m : Mem 64}
+    {J : Cont [i64, i64, i64, i64, i64, i64]}
+    (isObj : Bool)
+    (hctx : JsonCoreCtx workCap srcLen srcPtr workPtr outPtr writeStats src wb outBs R R' Q)
+    (hinv : JsonCoreInv workCap.toNat (src.take srcLen.toNat) st)
+    (hstkMem : JsonStackMem st.stk wbCur) (hwbLen : wbCur.length = wb.length)
+    (hrunEq : jsonRun workCap.toNat (src.take srcLen.toNat)
+        ((src.take srcLen.toNat).length - st.pos + 2) st =
+      jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))
+    (hcap : workCap.toNat ≤ wb.length) (hwbFit : wb.length ≤ 2 ^ 64)
+    (hm0 : st.mode = jsonModeVal)
+    (hpLt : jsonSkipWsAt (src.take srcLen.toNat) st.pos < srcLen.toNat)
+    (hpB : jsonSkipWsAt (src.take srcLen.toNat) st.pos < (src.take srcLen.toNat).length)
+    (hbOpen : (src.take srcLen.toNat)[jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB =
+      if isObj then 0x7b else 0x5b)
+    (hp1Bv : BitVec.ofNat 64 (jsonSkipWsAt (src.take srcLen.toNat) st.pos) + 1#64 =
+      BitVec.ofNat 64 (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1))
+    (hp2lt64 : jsonSkipWsAt (src.take srcLen.toNat)
+        (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1) < 2 ^ 64 - 1)
+    (hspLt64 : st.stk.length < 2 ^ 64 - 1) (hvcLt64 : st.valCount < 2 ^ 64 - 1)
+    (hmdLt64 : st.maxDepth < 2 ^ 64 - 1) (hmCur : (bytes srcPtr src ⋆ bytes workPtr wbCur ⋆ R') m)
+    (hJ : ∀ xs m', JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
+        (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat)) xs m' → J xs m') :
+    wp Γ Q X
+      (.call (as := [i64, i64, i64]) (bs := [i64]) "json_skip_ws"
+        (Arg.var srcPtr, Arg.var srcLen,
+         Arg.var (BitVec.ofNat 64 (jsonSkipWsAt (src.take srcLen.toNat) st.pos) + 1#64), ())
+        fun p =>
+        .let_ ⟨OpCode.cmp CmpOp.uge i64 .bool (by decide), (Arg.var p.fst, Arg.var srcLen, ())⟩
+          fun p_1 =>
+          .jnz (Arg.var p_1.fst)
+            (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+            (.group (sig := [[i64, i64, i64, i64, i64, i64]]) (fun _Js => Blocks.cons
+                (fun p => .jump J (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
+                  Arg.var p.snd.snd.snd.fst, Arg.var p.snd.snd.snd.snd.fst,
+                  Arg.var p.snd.snd.snd.snd.snd.fst, ()))
+                Blocks.nil)
+              fun Js =>
+              .let_ ⟨OpCode.add i64, (Arg.var srcPtr, Arg.var p.fst, ())⟩ fun p_2 =>
+              .load (Ty.bits 8) (Arg.var p_2.fst) fun ld =>
+              .let_ ⟨OpCode.zext 8 64, (Arg.var ld, ())⟩ fun p_3 =>
+              .let_ ⟨OpCode.sext 32 64, (Arg.imm (if isObj then 125 else 93), ())⟩ fun p_4 =>
+              .let_ ⟨OpCode.cmp CmpOp.eq i64 .bool (by decide),
+                (Arg.var p_3.fst, Arg.var p_4.fst, ())⟩ fun p_5 =>
+              .jnz (Arg.var p_5.fst)
+                (.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_6 =>
+                .let_ ⟨OpCode.add i64, (Arg.var (BitVec.ofNat 64 st.valCount), Arg.var p_6.fst, ())⟩
+                  fun p_7 =>
+                .let_ ⟨OpCode.sext 32 64, (Arg.imm (if isObj then 6 else 5), ())⟩ fun p_8 =>
+                .call (as := [i64, i64]) (bs := [i64]) "json_next_rk"
+                  (Arg.var (BitVec.ofNat 64 st.rootKind), Arg.var p_8.fst, ()) fun p_9 =>
+                .let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_10 =>
+                .let_ ⟨OpCode.add i64,
+                  (Arg.var (BitVec.ofNat 64 st.stk.length), Arg.var p_10.fst, ())⟩ fun p_11 =>
+                .call (as := [i64, i64]) (bs := [i64]) "json_max_u64"
+                  (Arg.var (BitVec.ofNat 64 st.maxDepth), Arg.var p_11.fst, ()) fun p_12 =>
+                .let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_13 =>
+                .let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.var p_13.fst, ())⟩ fun p =>
+                .let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_14 =>
+                .jump Js.fst (Arg.var p.fst, Arg.var p_14.fst,
+                  Arg.var (BitVec.ofNat 64 st.stk.length), Arg.var p_7.fst,
+                  Arg.var p_12.fst, Arg.var p_9.fst, ()))
+                (.let_ ⟨OpCode.cmp CmpOp.uge i64 .bool (by decide),
+                  (Arg.var (BitVec.ofNat 64 st.stk.length), Arg.var workCap, ())⟩ fun p_6 =>
+                .jnz (Arg.var p_6.fst)
+                  (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+                  (.let_ ⟨OpCode.add i64,
+                    (Arg.var workPtr, Arg.var (BitVec.ofNat 64 st.stk.length), ())⟩ fun p_7 =>
+                  .let_ ⟨OpCode.trunc 32 8, (Arg.imm (if isObj then 1 else 0), ())⟩ fun p_8 =>
+                  .store (Arg.var p_8.fst) (Arg.var p_7.fst)
+                    (.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_9 =>
+                    .let_ ⟨OpCode.add i64,
+                      (Arg.var (BitVec.ofNat 64 st.stk.length), Arg.var p_9.fst, ())⟩ fun p_10 =>
+                    .let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_11 =>
+                    .let_ ⟨OpCode.add i64,
+                      (Arg.var (BitVec.ofNat 64 st.valCount), Arg.var p_11.fst, ())⟩ fun p_12 =>
+                    .let_ ⟨OpCode.sext 32 64, (Arg.imm (if isObj then 6 else 5), ())⟩ fun p_13 =>
+                    .call (as := [i64, i64]) (bs := [i64]) "json_next_rk"
+                      (Arg.var (BitVec.ofNat 64 st.rootKind), Arg.var p_13.fst, ()) fun p_14 =>
+                    .call (as := [i64, i64]) (bs := [i64]) "json_max_u64"
+                      (Arg.var (BitVec.ofNat 64 st.maxDepth), Arg.var p_10.fst, ()) fun p_15 =>
+                    .let_ ⟨OpCode.sext 32 64, (Arg.imm (if isObj then 2 else 0), ())⟩ fun p_16 =>
+                    .jump Js.fst (Arg.var p.fst, Arg.var p_16.fst, Arg.var p_10.fst,
+                      Arg.var p_12.fst, Arg.var p_15.fst, Arg.var p_14.fst, ())))))) m := by
+  have hlen := hctx.hlen; have hltMax := hctx.hltMax; have hsFit := hctx.hsFit
+  have hrk6 := hinv.2.2.2.2.2.2.2.1
+  cases isObj
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hbOpen ⊢
+    sym =>
+      fcall hSkipWs
+      · tactic =>
+        rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        sym =>
+          fsteps_nogrp
+          · tactic =>
+            have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
+            exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hbOpen
+              (Or.inr ⟨by decide, rfl⟩) hn2) hrunEq hwbLen hmCur hctx.hFail
+          · tactic =>
+            obtain ⟨hp2Lt, hp2B, hp2S, _⟩ := jsonLtLen_of_not_le hlen hltMax hpLt hc
+            have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
+            have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
+            sym =>
+              fsteps_nogrp; tactic =>
+                refine wp_join_group (JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
+                  (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))) ?_ ?_
+                · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
+                  sym => fsteps; tactic => exact h
+                · intro _ hJ
+                  sym =>
+                    fsteps_nogrp
+                    · tactic =>
+                      have hb93 := jsonU8_eq_of_bv (k := 0x5d) hb2Eq hc
+                      have hnext := jsonCore_openEmpty_next hinv hstkMem hwbLen hrunEq hm0 hpB
+                        hbOpen hp2B hb93 (Or.inr ⟨by decide, rfl, rfl, rfl⟩) hmCur
+                      sym =>
+                        fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp; tactic =>
+                          rw [bv64_nextRk_eq hrk6 (by decide),
+                            bv64_add1 (n := st.stk.length) (by omega),
+                            bv64_add1 (n := st.valCount) (by omega),
+                            bv64_add1 (n := jsonSkipWsAt (src.take srcLen.toNat)
+                              (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1)) (by omega),
+                            bv64_max_eq (by omega) (by omega)]
+                          simpa [jsonMode_vals] using hnext
+                    · tactic =>
+                      have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq (by assumption)
+                      exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hbOpen hp2B hne93
+                        (Or.inr ⟨by decide, rfl, rfl⟩) (jsonCap_ge_of_le (by omega) hc)
+                        hmCur hctx.hFail
+                    · tactic =>
+                      have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq (by assumption)
+                      obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
+                        jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
+                      sym =>
+                        fsteps_nogrp; fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp
+                        tactic =>
+                          rename_i m' wb' hwb' _ hm'
+                          rw [show Int.toBytes 1 (0#8).toInt = [0] from by decide] at hwb'
+                          have hnext := jsonCore_openPush_next (m := m') hinv hstkMem hwbLen
+                            hrunEq hm0 hpB hbOpen hp2B hne93
+                            (Or.inr ⟨by decide, rfl, rfl, rfl, rfl, rfl⟩) hltCap hltWb hwb'
+                            (by framecalc using hm')
+                          rw [bv64_nextRk_eq hrk6 (by decide),
+                            bv64_add1 (n := st.stk.length) (by omega),
+                            bv64_add1 (n := st.valCount) (by omega),
+                            bv64_max_eq (by omega) (by omega)]
+                          simpa [jsonMode_vals] using hnext
+      all_goals tactic => first | exact hlen | exact hsFit |
+        (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hpLt)
+  · simp only [↓reduceIte] at hbOpen ⊢
+    sym =>
+      fcall hSkipWs
+      · tactic =>
+        rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        sym =>
+          fsteps_nogrp
+          · tactic =>
+            have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
+            exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hbOpen
+              (Or.inl rfl) hn2) hrunEq hwbLen hmCur hctx.hFail
+          · tactic =>
+            obtain ⟨hp2Lt, hp2B, hp2S, _⟩ := jsonLtLen_of_not_le hlen hltMax hpLt hc
+            have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
+            have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
+            sym =>
+              fsteps_nogrp; tactic =>
+                refine wp_join_group (JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
+                  (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))) ?_ ?_
+                · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
+                  sym => fsteps; tactic => exact h
+                · intro _ hJ
+                  sym =>
+                    fsteps_nogrp
+                    · tactic =>
+                      have hb125 := jsonU8_eq_of_bv (k := 0x7d) hb2Eq hc
+                      have hnext := jsonCore_openEmpty_next hinv hstkMem hwbLen hrunEq hm0 hpB
+                        hbOpen hp2B hb125 (Or.inl ⟨rfl, rfl, rfl⟩) hmCur
+                      sym =>
+                        fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp; tactic =>
+                          rw [bv64_nextRk_eq hrk6 (by decide),
+                            bv64_add1 (n := st.stk.length) (by omega),
+                            bv64_add1 (n := st.valCount) (by omega),
+                            bv64_add1 (n := jsonSkipWsAt (src.take srcLen.toNat)
+                              (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1)) (by omega),
+                            bv64_max_eq (by omega) (by omega)]
+                          simpa [jsonMode_vals] using hnext
+                    · tactic =>
+                      have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq (by assumption)
+                      exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hbOpen hp2B hne125
+                        (Or.inl ⟨rfl, rfl⟩) (jsonCap_ge_of_le (by omega) hc) hmCur hctx.hFail
+                    · tactic =>
+                      have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq (by assumption)
+                      obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
+                        jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
+                      sym =>
+                        fsteps_nogrp; fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp
+                        tactic =>
+                          rename_i m' wb' hwb' _ hm'
+                          rw [show Int.toBytes 1 (1#8).toInt = [1] from by decide] at hwb'
+                          have hnext := jsonCore_openPush_next (m := m') hinv hstkMem hwbLen
+                            hrunEq hm0 hpB hbOpen hp2B hne125 (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)
+                            hltCap hltWb hwb' (by framecalc using hm')
+                          rw [bv64_nextRk_eq hrk6 (by decide),
+                            bv64_add1 (n := st.stk.length) (by omega),
+                            bv64_add1 (n := st.valCount) (by omega),
+                            bv64_max_eq (by omega) (by omega)]
+                          simpa [jsonMode_vals] using hnext
+      all_goals tactic => first | exact hlen | exact hsFit |
+        (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hpLt)
+
+private theorem jsonCore_mode0_atom_wp {Γ : Env}
+    (hAtom : Γ.Has "json_scan_atom" jsonScanAtomSpec)
+    (hKind : Γ.Has "json_atom_kind" jsonAtomKindSpec)
+    (hNextRk : Γ.Has "json_next_rk" jsonNextRkSpec)
+    {workCap srcLen srcPtr workPtr outPtr writeStats : BitVec 64}
+    {src wb outBs wbCur : List UInt8} {R R' : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {st : JsonScanSt} {m : Mem 64}
+    {J : Cont [i64, i64, i64, i64, i64, i64]}
+    (hctx : JsonCoreCtx workCap srcLen srcPtr workPtr outPtr writeStats src wb outBs R R' Q)
+    (hinv : JsonCoreInv workCap.toNat (src.take srcLen.toNat) st)
+    (hstkMem : JsonStackMem st.stk wbCur) (hwbLen : wbCur.length = wb.length)
+    (hrunEq : jsonRun workCap.toNat (src.take srcLen.toNat)
+        ((src.take srcLen.toNat).length - st.pos + 2) st =
+      jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))
+    (hm0 : st.mode = jsonModeVal)
+    (hpLt : jsonSkipWsAt (src.take srcLen.toNat) st.pos < srcLen.toNat)
+    (hpB : jsonSkipWsAt (src.take srcLen.toNat) st.pos < (src.take srcLen.toNat).length)
+    (hpS : jsonSkipWsAt (src.take srcLen.toNat) st.pos < src.length)
+    (hbEq : (src.take srcLen.toNat)[jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB =
+      src[jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpS)
+    (hne123 : (src.take srcLen.toNat)[jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB ≠ 0x7b)
+    (hne91 : (src.take srcLen.toNat)[jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB ≠ 0x5b)
+    (hpLt64 : jsonSkipWsAt (src.take srcLen.toNat) st.pos < 2 ^ 64 - 1)
+    (hvcLt64 : st.valCount < 2 ^ 64 - 1)
+    (hmCur : (bytes srcPtr src ⋆ bytes workPtr wbCur ⋆ R') m)
+    (hJ : ∀ xs m', JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
+        (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat)) xs m' → J xs m') :
+    wp Γ Q X
+      (.call (as := [i64, i64, i64]) (bs := [i64]) "json_scan_atom"
+        (Arg.var srcPtr, Arg.var srcLen,
+         Arg.var (BitVec.ofNat 64 (jsonSkipWsAt (src.take srcLen.toNat) st.pos)), ())
+        fun p =>
+        .let_ ⟨OpCode.cmp CmpOp.eq i64 .bool (by decide),
+          (Arg.var p.fst, Arg.imm 18446744073709551615, ())⟩ fun p_1 =>
+        .jnz (Arg.var p_1.fst)
+          (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+          (.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_2 =>
+          .let_ ⟨OpCode.add i64, (Arg.var (BitVec.ofNat 64 st.valCount), Arg.var p_2.fst, ())⟩
+            fun p_3 =>
+          .call (as := [i64]) (bs := [i64]) "json_atom_kind"
+            (Arg.var (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+              ((src.drop (jsonSkipWsAt (src.take srcLen.toNat) st.pos)).take 1)))), ()) fun p_4 =>
+          .call (as := [i64, i64]) (bs := [i64]) "json_next_rk"
+            (Arg.var (BitVec.ofNat 64 st.rootKind), Arg.var p_4.fst, ()) fun p_5 =>
+          .let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_6 =>
+          .jump J (Arg.var p.fst, Arg.var p_6.fst, Arg.var (BitVec.ofNat 64 st.stk.length),
+            Arg.var p_3.fst, Arg.var (BitVec.ofNat 64 st.maxDepth), Arg.var p_5.fst, ()))) m := by
+  have hlen := hctx.hlen; have hltMax := hctx.hltMax; have hsFit := hctx.hsFit
+  have hrk6 := hinv.2.2.2.2.2.2.2.1
+  have hstepEq := jsonStep_atom_eq (maxCap := workCap.toNat) hm0 hpB hne123 hne91
+  have hmMod : jsonSkipWsAt (src.take srcLen.toNat) st.pos % 2 ^ 64 =
+      jsonSkipWsAt (src.take srcLen.toNat) st.pos := Nat.mod_eq_of_lt (by omega)
+  sym =>
+    fcall hAtom
+    · fsteps_nogrp
+      · tactic =>
+        rw [hmMod] at hc
+        cases hx : jsonScanAtomPos (src.take srcLen.toNat)
+            (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
+        | none =>
+          rw [hx] at hstepEq
+          exact jsonCore_fail hstepEq hrunEq hwbLen hmCur hctx.hFail
+        | some p2 =>
+          have ⟨_, hp2le⟩ := jsonScanAtomPos_gt hx
+          rw [hctx.hbsLen] at hp2le; rw [hx] at hc
+          exact absurd hc (optPos_ne_err (by omega))
+      · tactic =>
+        rw [hmMod] at hc
+        cases hx : jsonScanAtomPos (src.take srcLen.toNat)
+            (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
+        | none => rw [hx] at hc; exact absurd rfl hc
+        | some p2 =>
+          obtain ⟨_, _, hp2le, _, hp2lt64⟩ := jsonCore_atom_bounds hctx.hbsLen hltMax hx
+          have hstep : jsonStep workCap.toNat (src.take srcLen.toNat) st =
+              some (jsonFinishVal st p2
+                (jsonAtomKindNat ((src.take srcLen.toNat)[
+                  jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB)) false) := by
+            rw [hstepEq, hx]
+          have hnext := jsonCore_finish_step hinv hstkMem hwbLen hrunEq hstep
+            (jsonAtomKindNat_le6 _) (by omega) hp2le (Or.inl rfl) hmCur
+          have hldBv := jsonCore_u8_ld_bv hbEq
+          sym =>
+            fcall hKind; fcall hNextRk; fsteps_nogrp; tactic =>
+              rw [BitVec.toNat_ofNat, hmMod, hx, hldBv, jsonAtomKind_toNat,
+                bv64_nextRk_eq hrk6 (jsonAtomKindNat_le6 _),
+                bv64_add1 (n := st.valCount) (by omega)]
+              simpa [jsonOptPosVal, optPos_toNat hp2lt64] using hnext
+    all_goals tactic => first | exact hlen | exact hltMax | exact hsFit | exact hpLt
+
+private theorem jsonCore_mode2_wp {Γ : Env}
+    (hSkipWs : Γ.Has "json_skip_ws" jsonSkipWsSpec)
+    (hStr : Γ.Has "json_scan_string" jsonScanStringSpec)
+    {workCap srcLen srcPtr workPtr outPtr writeStats : BitVec 64}
+    {src wb outBs wbCur : List UInt8} {R R' : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {st : JsonScanSt} {m : Mem 64} {J : Cont [i64, i64, i64]}
+    (hctx : JsonCoreCtx workCap srcLen srcPtr workPtr outPtr writeStats src wb outBs R R' Q)
+    (hinv : JsonCoreInv workCap.toNat (src.take srcLen.toNat) st)
+    (hstkMem : JsonStackMem st.stk wbCur) (hwbLen : wbCur.length = wb.length)
+    (hrunEq : jsonRun workCap.toNat (src.take srcLen.toNat)
+        ((src.take srcLen.toNat).length - st.pos + 2) st =
+      jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))
+    (hm2 : st.mode = jsonModeObjKey)
+    (hpLt64 : jsonSkipWsAt (src.take srcLen.toNat) st.pos < 2 ^ 64 - 1)
+    (hmCur : (bytes srcPtr src ⋆ bytes workPtr wbCur ⋆ R') m)
+    (hJ : ∀ xs m', JsonCoreNext3 workCap srcLen srcPtr workPtr src wb R' st xs m' → J xs m') :
+    wp Γ Q X
+      (.call (as := [i64, i64, i64]) (bs := [i64]) "json_scan_string"
+        (Arg.var srcPtr, Arg.var srcLen,
+         Arg.var (BitVec.ofNat 64 (jsonSkipWsAt (src.take srcLen.toNat) st.pos)), ())
+        fun p =>
+        .let_ ⟨OpCode.cmp CmpOp.eq i64 .bool (by decide),
+          (Arg.var p.fst, Arg.imm 18446744073709551615, ())⟩ fun p_1 =>
+        .jnz (Arg.var p_1.fst)
+          (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+          (.call (as := [i64, i64, i64]) (bs := [i64]) "json_skip_ws"
+            (Arg.var srcPtr, Arg.var srcLen, Arg.var p.fst, ()) fun p =>
+          .let_ ⟨OpCode.cmp CmpOp.uge i64 .bool (by decide), (Arg.var p.fst, Arg.var srcLen, ())⟩
+            fun p_2 =>
+          .jnz (Arg.var p_2.fst)
+            (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+            (.let_ ⟨OpCode.add i64, (Arg.var srcPtr, Arg.var p.fst, ())⟩ fun p_3 =>
+            .load (Ty.bits 8) (Arg.var p_3.fst) fun ld =>
+            .let_ ⟨OpCode.zext 8 64, (Arg.var ld, ())⟩ fun p_4 =>
+            .let_ ⟨OpCode.sext 32 64, (Arg.imm 58, ())⟩ fun p_5 =>
+            .let_ ⟨OpCode.cmp CmpOp.ne i64 .bool (by decide),
+              (Arg.var p_4.fst, Arg.var p_5.fst, ())⟩ fun p_6 =>
+            .jnz (Arg.var p_6.fst)
+              (.let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p => .ret (Arg.var p.fst, ()))
+              (.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, ())⟩ fun p_7 =>
+              .let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.var p_7.fst, ())⟩ fun p =>
+              .let_ ⟨OpCode.sext 32 64, (Arg.imm 0, ())⟩ fun p_8 =>
+              .jump J (Arg.var p.fst, Arg.var p_8.fst,
+                Arg.var (BitVec.ofNat 64 st.stk.length), ()))))) m := by
+  have hlen := hctx.hlen; have hltMax := hctx.hltMax; have hsFit := hctx.hsFit
+  sym =>
+    fcall hStr
+    · tactic =>
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+          cases hx : jsonScanStringAt (src.take srcLen.toNat)
+              (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
+          | none =>
+            exact jsonCore_fail (jsonCore_mode2_fail_str hm2 hx) hrunEq hwbLen hmCur hctx.hFail
+          | some p2 =>
+            have ⟨_, hp2le⟩ := jsonScanStringAt_gt hx
+            rw [hctx.hbsLen] at hp2le; rw [hx] at hc
+            exact absurd hc (optPos_ne_err (by omega))
+        · tactic =>
+          cases hx : jsonScanStringAt (src.take srcLen.toNat)
+              (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
+          | none => rw [hx] at hc; exact absurd rfl hc
+          | some p2 =>
+            obtain ⟨hp2leLen, hp2lt64, hp3lt64, hoptTo⟩ :=
+              jsonCore_mode2_some_ctx hctx.hbsLen hltMax hx
+            sym =>
+              fcall hSkipWs
+              · tactic =>
+                rw [hoptTo]
+                sym =>
+                  fsteps_nogrp
+                  · tactic =>
+                    exact jsonCore_mode2_eof_fin hctx hm2 hx hp2leLen hc hwbLen hrunEq hmCur
+                  · tactic =>
+                    exact jsonCore_mode2_colon_fail hctx hm2 hx hp2leLen (by assumption) hc
+                      hwbLen hrunEq hmCur
+                  · tactic =>
+                    exact jsonCore_mode2_colon_fin hctx hinv hstkMem hwbLen hrunEq hm2 hx hp2leLen
+                      (by assumption) hc hmCur
+              all_goals tactic => first | exact hlen | exact hsFit | (rw [hoptTo]; exact hp2leLen)
+    all_goals tactic => first | exact hlen | exact hltMax | exact hsFit
+
 theorem jsonScanCore_wp (Γ : Env)
     (hSkipWs : Γ.Has "json_skip_ws" jsonSkipWsSpec)
     (hAtom : Γ.Has "json_scan_atom" jsonScanAtomSpec)
@@ -902,77 +1291,9 @@ theorem jsonScanCore_wp (Γ : Env)
                           fsteps_nogrp
                           · tactic =>
                             have hb123 := jsonU8_eq_of_bv (k := 0x7b) hbEq hc
-                            clear hAtom hKind
-                            sym =>
-                              fcall hSkipWs
-                              · tactic =>
-                                rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                sym =>
-                                  fsteps_nogrp
-                                  · tactic =>
-                                    have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
-                                    exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hb123
-                                      (Or.inl rfl) hn2) hrunEq hwbLen hmCur hctx.hFail
-                                  · tactic =>
-                                    obtain ⟨hp2Lt, hp2B, hp2S, _⟩ :=
-                                      jsonLtLen_of_not_le hlen hltMax hpLt hc
-                                    have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
-                                    have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
-                                    sym =>
-                                      fsteps_nogrp; tactic =>
-                                        refine wp_join_group (JsonCoreNext workCap srcLen srcPtr
-                                          workPtr src wb R' st.pos (jsonScanStatsSpec workCap.toNat
-                                            (src.take srcLen.toNat))) ?_ ?_
-                                        · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
-                                          sym => fsteps; tactic => exact h
-                                        · intro _ hJ
-                                          sym =>
-                                            fsteps_nogrp
-                                            · tactic =>
-                                              have hb125 := jsonU8_eq_of_bv (k := 0x7d) hb2Eq hc
-                                              have hnext := jsonCore_openEmpty_next hinv hstkMem
-                                                hwbLen hrunEq hm0 hpB hb123 hp2B hb125
-                                                (Or.inl ⟨rfl, rfl, rfl⟩) hmCur
-                                              sym =>
-                                                fcall hNextRk; fsteps_nogrp; fcall hMax
-                                                fsteps_nogrp; tactic =>
-                                                  rw [bv64_nextRk_eq hrk6 (by decide),
-                                                    bv64_add1 (n := st.stk.length) (by omega),
-                                                    bv64_add1 (n := st.valCount) (by omega),
-                                                    bv64_add1 (n := jsonSkipWsAt
-                                                      (src.take srcLen.toNat) (jsonSkipWsAt
-                                                        (src.take srcLen.toNat) st.pos + 1))
-                                                      (by omega), bv64_max_eq (by omega) (by omega)]
-                                                  simpa [jsonMode_vals] using hnext
-                                            · tactic =>
-                                              have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq
-                                                (by assumption)
-                                              exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hb123
-                                                hp2B hne125 (Or.inl ⟨rfl, rfl⟩)
-                                                (jsonCap_ge_of_le (by omega) hc) hmCur hctx.hFail
-                                            · tactic =>
-                                              have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq
-                                                (by assumption)
-                                              obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
-                                                jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
-                                              sym =>
-                                                fsteps_nogrp; fcall hNextRk; fsteps_nogrp
-                                                fcall hMax; fsteps_nogrp; tactic =>
-                                                  rename_i m' wb' hwb' _ hm'
-                                                  rw [show Int.toBytes 1 (1#8).toInt = [1] from
-                                                    by decide] at hwb'
-                                                  have hnext := jsonCore_openPush_next (m := m')
-                                                    hinv hstkMem hwbLen hrunEq hm0 hpB hb123 hp2B
-                                                    hne125 (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)
-                                                    hltCap hltWb hwb' (by framecalc using hm')
-                                                  rw [bv64_nextRk_eq hrk6 (by decide),
-                                                    bv64_add1 (n := st.stk.length) (by omega),
-                                                    bv64_add1 (n := st.valCount) (by omega),
-                                                    bv64_max_eq (by omega) (by omega)]
-                                                  simpa [jsonMode_vals] using hnext
-                              all_goals tactic => first | exact hlen | exact hsFit |
-                                (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)];
-                                 exact hpLt)
+                            exact jsonCore_openContainer_wp hSkipWs hNextRk hMax true hctx hinv
+                              hstkMem hwbLen hrunEq hcap hwbFit hm0 hpLt hpB hb123 hp1Bv hp2lt64
+                              hspLt64 hvcLt64 hmdLt64 hmCur hJ
                           · tactic =>
                             have hne123 := jsonU8_ne_of_bv (k := 0x7b) hbEq hc
                             refine wp_join_group
@@ -984,134 +1305,15 @@ theorem jsonScanCore_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · tactic =>
-                                  clear hAtom hKind
                                   have hb91 := jsonU8_eq_of_bv (k := 0x5b) hbEq hc
-                                  sym =>
-                                    fcall hSkipWs
-                                    · tactic =>
-                                      rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                      sym =>
-                                        fsteps_nogrp
-                                        · tactic =>
-                                          have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
-                                          exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hb91
-                                            (Or.inr ⟨by decide, rfl⟩) hn2) hrunEq hwbLen hmCur
-                                            hctx.hFail
-                                        · tactic =>
-                                          obtain ⟨hp2Lt, hp2B, hp2S, _⟩ :=
-                                            jsonLtLen_of_not_le hlen hltMax hpLt hc
-                                          have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
-                                          have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
-                                          sym =>
-                                            fsteps_nogrp; tactic =>
-                                              refine wp_join_group
-                                                (JsonCoreNext workCap srcLen srcPtr workPtr src wb
-                                                  R' st.pos (jsonScanStatsSpec workCap.toNat
-                                                    (src.take srcLen.toNat))) ?_ ?_
-                                              · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
-                                                sym => fsteps; tactic => exact h
-                                              · intro _ hJ
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  · tactic =>
-                                                    have hb93 := jsonU8_eq_of_bv (k := 0x5d) hb2Eq
-                                                      hc
-                                                    have hnext := jsonCore_openEmpty_next hinv
-                                                      hstkMem hwbLen hrunEq hm0 hpB hb91 hp2B hb93
-                                                      (Or.inr ⟨by decide, rfl, rfl, rfl⟩) hmCur
-                                                    sym =>
-                                                      fcall hNextRk; fsteps_nogrp
-                                                      fcall hMax; fsteps_nogrp; tactic =>
-                                                        rw [bv64_nextRk_eq hrk6 (by decide),
-                                                          bv64_add1 (n := st.stk.length) (by omega),
-                                                          bv64_add1 (n := st.valCount) (by omega),
-                                                          bv64_add1 (n := jsonSkipWsAt
-                                                            (src.take srcLen.toNat) (jsonSkipWsAt
-                                                              (src.take srcLen.toNat) st.pos + 1))
-                                                            (by omega),
-                                                          bv64_max_eq (by omega) (by omega)]
-                                                        simpa [jsonMode_vals] using hnext
-                                                  · tactic =>
-                                                    have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq
-                                                      (by assumption)
-                                                    exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB
-                                                      hb91 hp2B hne93 (Or.inr ⟨by decide, rfl, rfl⟩)
-                                                      (jsonCap_ge_of_le (by omega) hc) hmCur
-                                                      hctx.hFail
-                                                  · tactic =>
-                                                    have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq
-                                                      (by assumption)
-                                                    obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
-                                                      jsonCore_openPush_prep hcap hwbFit hwbLen
-                                                        hspLt64 hc
-                                                    sym =>
-                                                      fsteps_nogrp; fcall hNextRk; fsteps_nogrp
-                                                      fcall hMax; fsteps_nogrp; tactic =>
-                                                        rename_i m' wb' hwb' _ hm'
-                                                        rw [show Int.toBytes 1 (0#8).toInt = [0]
-                                                          from by decide] at hwb'
-                                                        have hnext := jsonCore_openPush_next
-                                                          (m := m') hinv hstkMem hwbLen hrunEq hm0
-                                                          hpB hb91 hp2B hne93 (Or.inr ⟨by decide,
-                                                            rfl, rfl, rfl, rfl, rfl⟩) hltCap hltWb
-                                                          hwb' (by framecalc using hm')
-                                                        rw [bv64_nextRk_eq hrk6 (by decide),
-                                                          bv64_add1 (n := st.stk.length) (by omega),
-                                                          bv64_add1 (n := st.valCount) (by omega),
-                                                          bv64_max_eq (by omega) (by omega)]
-                                                        simpa [jsonMode_vals] using hnext
-                                    all_goals tactic => first | exact hlen | exact hsFit |
-                                      (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)];
-                                       exact hpLt)
+                                  exact jsonCore_openContainer_wp hSkipWs hNextRk hMax false hctx
+                                    hinv hstkMem hwbLen hrunEq hcap hwbFit hm0 hpLt hpB hb91 hp1Bv
+                                    hp2lt64 hspLt64 hvcLt64 hmdLt64 hmCur hJ
                                 · tactic =>
-                                  clear hMax hSkipWs
                                   have hne91 := jsonU8_ne_of_bv (k := 0x5b) hbEq hc
-                                  have hstepEq := jsonStep_atom_eq (maxCap := workCap.toNat) hm0 hpB
-                                    hne123 hne91
-                                  have hmMod : jsonSkipWsAt (src.take srcLen.toNat) st.pos % 2 ^ 64
-                                      = jsonSkipWsAt (src.take srcLen.toNat) st.pos :=
-                                    Nat.mod_eq_of_lt (by omega)
-                                  sym =>
-                                    fcall hAtom
-                                    · fsteps_nogrp
-                                      · tactic =>
-                                        rw [hmMod] at hc
-                                        cases hx : jsonScanAtomPos (src.take srcLen.toNat)
-                                            (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
-                                        | none =>
-                                          rw [hx] at hstepEq
-                                          exact jsonCore_fail hstepEq hrunEq hwbLen hmCur hctx.hFail
-                                        | some p2 =>
-                                          have ⟨_, hp2le⟩ := jsonScanAtomPos_gt hx
-                                          rw [hctx.hbsLen] at hp2le; rw [hx] at hc
-                                          exact absurd hc (optPos_ne_err (by omega))
-                                      · tactic =>
-                                        rw [hmMod] at hc
-                                        cases hx : jsonScanAtomPos (src.take srcLen.toNat)
-                                            (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
-                                        | none => rw [hx] at hc; exact absurd rfl hc
-                                        | some p2 =>
-                                          obtain ⟨_, _, hp2le, _, hp2lt64⟩ :=
-                                            jsonCore_atom_bounds hctx.hbsLen hltMax hx
-                                          have hstep : jsonStep workCap.toNat (src.take
-                                              srcLen.toNat) st = some (jsonFinishVal st p2
-                                                (jsonAtomKindNat ((src.take srcLen.toNat)[
-                                                  jsonSkipWsAt (src.take srcLen.toNat) st.pos]'hpB))
-                                                false) := by rw [hstepEq, hx]
-                                          have hnext := jsonCore_finish_step hinv hstkMem hwbLen
-                                            hrunEq hstep (jsonAtomKindNat_le6 _) (by omega) hp2le
-                                            (Or.inl rfl) hmCur
-                                          have hldBv := jsonCore_u8_ld_bv hbEq
-                                          sym =>
-                                            fcall hKind; fcall hNextRk; fsteps_nogrp; tactic =>
-                                              rw [BitVec.toNat_ofNat, hmMod, hx, hldBv,
-                                                jsonAtomKind_toNat,
-                                                bv64_nextRk_eq hrk6 (jsonAtomKindNat_le6 _),
-                                                bv64_add1 (n := st.valCount) (by omega)]
-                                              simpa [jsonOptPosVal, optPos_toNat hp2lt64]
-                                                using hnext
-                                    all_goals tactic =>
-                                      first | exact hlen | exact hltMax | exact hsFit | exact hpLt
+                                  exact jsonCore_mode0_atom_wp hAtom hKind hNextRk hctx hinv hstkMem
+                                    hwbLen hrunEq hm0 hpLt hpB hpS hbEq hne123 hne91 hpLt64 hvcLt64
+                                    hmCur hJ
                     · tactic =>
                       clear hAtom hKind hNextRk hMax
                       refine wp_join_group
@@ -1215,48 +1417,8 @@ theorem jsonScanCore_wp (Γ : Env)
                                           (jsonU8_ne_of_bv (k := 0x2c) hbEq hc)
                           · tactic =>
                             have hm2 := stMode_eq_2 hmodes (by assumption) (by assumption)
-                            sym =>
-                              fcall hStr
-                              · tactic =>
-                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                sym =>
-                                  fsteps_nogrp
-                                  · tactic =>
-                                    cases hx : jsonScanStringAt (src.take srcLen.toNat)
-                                        (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
-                                    | none =>
-                                      exact jsonCore_fail (jsonCore_mode2_fail_str hm2 hx)
-                                        hrunEq hwbLen hmCur hctx.hFail
-                                    | some p2 =>
-                                      have ⟨_, hp2le⟩ := jsonScanStringAt_gt hx
-                                      rw [hctx.hbsLen] at hp2le; rw [hx] at hc
-                                      exact absurd hc (optPos_ne_err (by omega))
-                                  · tactic =>
-                                    cases hx : jsonScanStringAt (src.take srcLen.toNat)
-                                        (jsonSkipWsAt (src.take srcLen.toNat) st.pos) with
-                                    | none => rw [hx] at hc; exact absurd rfl hc
-                                    | some p2 =>
-                                      obtain ⟨hp2leLen, hp2lt64, hp3lt64, hoptTo⟩ :=
-                                        jsonCore_mode2_some_ctx hctx.hbsLen hltMax hx
-                                      sym =>
-                                        fcall hSkipWs
-                                        · tactic =>
-                                          rw [hoptTo]
-                                          sym =>
-                                            fsteps_nogrp
-                                            · tactic =>
-                                              exact jsonCore_mode2_eof_fin hctx hm2 hx
-                                                hp2leLen hc hwbLen hrunEq hmCur
-                                            · tactic =>
-                                              exact jsonCore_mode2_colon_fail hctx hm2 hx hp2leLen
-                                                (by assumption) hc hwbLen hrunEq hmCur
-                                            · tactic =>
-                                              exact jsonCore_mode2_colon_fin hctx hinv hstkMem
-                                                hwbLen hrunEq hm2 hx hp2leLen (by assumption) hc
-                                                hmCur
-                                        all_goals tactic => first | exact hlen | exact hsFit |
-                                          (rw [hoptTo]; exact hp2leLen)
-                              all_goals tactic => first | exact hlen | exact hltMax | exact hsFit
+                            exact jsonCore_mode2_wp hSkipWs hStr hctx hinv hstkMem hwbLen hrunEq
+                              hm2 hpLt64 hmCur hJ
               all_goals tactic => first | exact hlen | exact hsFit |
                 (rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : st.pos < 2 ^ 64)];
                  exact hposLeLen))
