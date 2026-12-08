@@ -771,6 +771,249 @@ private theorem wp_drv_dispatch_rest {Γ : Env} {Q : Post [i64]} {X : XPost} {mS
 
 /-! ## 3. Main Theorem: `sundance_check_bytes_wp` -/
 
+private theorem drv_hdr_layout_offs {prob : SundanceProb} {cert : SundanceCert}
+    {probBytes certBytes : List UInt8}
+    (hprob : decodeProbBytes? probBytes = some prob)
+    (hcert : decodeCertBytes? certBytes = some cert) :
+    (rd32Bv64 probBytes (16 : BitVec 64).toNat).toNat = prob.nodes.size ∧
+    (rd32Bv64 probBytes (28 : BitVec 64).toNat).toNat = prob.asserts.size ∧
+    (rd32Bv64 certBytes (16 : BitVec 64).toNat).toNat = cert.nodesX.size ∧
+    (rd32Bv64 certBytes (28 : BitVec 64).toNat).toNat = cert.steps.size ∧
+    (rd32Bv64 certBytes (36 : BitVec 64).toNat).toNat = cert.hdr.maxDepth.toNat ∧
+    (∀ (nStepsBv maxDepthBv : BitVec 64),
+      nStepsBv.toNat = cert.steps.size →
+      maxDepthBv.toNat = cert.hdr.maxDepth.toNat →
+      let scopeOffBv := scAlign8Bv (128#64 + nStepsBv * 4#64)
+      scopeOffBv.toNat = align8 (128 + cert.steps.size * 4) ∧
+      (scAlign8Bv (scopeOffBv + maxDepthBv * 8#64)).toNat =
+        align8 (scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8)) := by
+  have hpv := ProbWireView.of_decode hprob; have hcv := CertWireView.of_decode hcert
+  have hch := hcv.hdr_eq; have hsteps30 := hcv.steps_size_lt
+  have hnxW : (rd32Bs certBytes 16).toNat = cert.nodesX.size := by
+    have h1 : rd32Bs certBytes 16 = (certHdrFromBs certBytes).nNodesX := rfl
+    have h2 : cert.nodesX.size = cert.hdr.nNodesX.toNat :=
+      (decodeCertBytes?_elim hcert).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    rw [h1, hch, h2]
+  have hmdW : (rd32Bs certBytes 36).toNat = cert.hdr.maxDepth.toNat := by
+    have h1 : rd32Bs certBytes 36 = (certHdrFromBs certBytes).maxDepth := rfl
+    rw [h1, hch]
+  refine ⟨rd32Bv64_eq_of_off (16 : BitVec 64) rfl hpv.nNodes_eq,
+    rd32Bv64_eq_of_off (28 : BitVec 64) rfl hpv.nAsserts_eq,
+    rd32Bv64_eq_of_off (16 : BitVec 64) rfl hnxW,
+    rd32Bv64_eq_of_off (28 : BitVec 64) rfl hcv.nSteps_eq,
+    rd32Bv64_eq_of_off (36 : BitVec 64) rfl hmdW, ?_⟩
+  intro nStepsBv maxDepthBv hnsE hmdE scopeOffBv
+  have hnsLt32 : cert.steps.size < 2 ^ 32 := by omega
+  have hmdLt32 : cert.hdr.maxDepth.toNat < 2 ^ 32 := UInt32.toNat_lt_size _
+  have hscOffEq : scopeOffBv.toNat = align8 (128 + cert.steps.size * 4) := by
+    dsimp only [scopeOffBv]
+    have hm4 : (nStepsBv * 4#64).toNat = cert.steps.size * 4 := by
+      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+    have ha : (128#64 + nStepsBv * 4#64).toNat = 128 + cert.steps.size * 4 := by
+      rw [bv64_add_toNat_eq (by rw [hm4]; change 128 + _ < _; omega), hm4]; rfl
+    rw [scAlign8Bv_toNat (by rw [ha]; omega), ha]
+  refine ⟨hscOffEq, ?_⟩
+  have hm8 : (maxDepthBv * 8#64).toNat = cert.hdr.maxDepth.toNat * 8 := by
+    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+  have ha : (scopeOffBv + maxDepthBv * 8#64).toNat =
+      scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8 := by
+    rw [bv64_add_toNat_eq (by rw [hm8]; unfold align8 at hscOffEq; omega), hm8]
+  rw [scAlign8Bv_toNat (by rw [ha]; unfold align8 at hscOffEq; omega), ha]
+
+private theorem drv_carve_check_mem {cert : SundanceCert}
+    {probBytes certBytes : List UInt8}
+    {probPtr probLen certPtr certLen workPtr workLen : BitVec 64}
+    {nPnodesBv nNxBv nStepsBv maxDepthBv scopeOffBv litMapOffBv subWorkLenBv : BitVec 64}
+    {st2 : SundanceStateView} {R : Mem 64 → Prop} {m2 : Mem 64}
+    (hwl128 : 128 ≤ workLen.toNat) (_hworkFit : workPtr.toNat + workLen.toNat < 2 ^ 64)
+    (_hsteps30 : cert.steps.size < 2 ^ 30)
+    (hscOffEq : scopeOffBv.toNat = align8 (128 + cert.steps.size * 4))
+    (hlmOffEq : litMapOffBv.toNat = align8 (scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8))
+    (hsubOffLe : litMapOffBv.toNat ≤ workLen.toNat)
+    (hswlEq : subWorkLenBv.toNat = 8 * ((workLen.toNat - litMapOffBv.toNat) / 8))
+    (hcoll : ∀ (stX : SundanceStateView) m',
+      (SundanceStateAt workPtr stX ⋆ region (workPtr + 128#64) (workLen.toNat - 128) ⋆
+        bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R) m' →
+      (bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆
+        region workPtr workLen.toNat ⋆ R) m')
+    (hm2' : (SundanceStateAt workPtr st2 ⋆ region (workPtr + 128#64) (workLen.toNat - 128) ⋆
+      bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R) m2) :
+    let lay :=
+      computeSundanceWorkLayout cert.steps.size cert.hdr.maxDepth.toNat 0 subWorkLenBv.toNat
+    let stInit : SundanceStateView :=
+      ⟨probPtr, probLen, certPtr, certLen, workPtr, workLen, nPnodesBv, nNxBv,
+       nStepsBv, maxDepthBv, 128#64, scopeOffBv, litMapOffBv, litMapOffBv, subWorkLenBv, 0#64⟩
+    scopeOffBv.toNat = lay.scopeOff ∧
+    litMapOffBv.toNat = lay.litMapOff ∧
+    litMapOffBv.toNat = lay.subWorkOff ∧
+    lay.totalBytes ≤ workLen.toNat ∧
+    ∃ (ft0 sc0 : List (BitVec 32)) (Pad : Mem 64 → Prop),
+      ft0.length = cert.steps.size ∧
+      sc0.length = 2 * cert.hdr.maxDepth.toNat ∧
+      (SundanceStateAt workPtr st2 ⋆
+        (array (t := i32) (workPtr + BitVec.ofNat 64 lay.factOff) ft0 ⋆
+         array (t := i32) (workPtr + BitVec.ofNat 64 lay.scopeOff) sc0 ⋆
+         array (t := i32) (workPtr + BitVec.ofNat 64 lay.litMapOff) ([] : List (BitVec 32)) ⋆
+         region (workPtr + BitVec.ofNat 64 lay.subWorkOff) subWorkLenBv.toNat ⋆ Pad ⋆
+         bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R)) m2 ∧
+      (∀ m3, (SundanceStateAt workPtr stInit ⋆
+        (array (t := i32) (workPtr + BitVec.ofNat 64 lay.factOff) ft0 ⋆
+         array (t := i32) (workPtr + BitVec.ofNat 64 lay.scopeOff) sc0 ⋆
+         array (t := i32) (workPtr + BitVec.ofNat 64 lay.litMapOff) ([] : List (BitVec 32)) ⋆
+         region (workPtr + BitVec.ofNat 64 lay.subWorkOff) subWorkLenBv.toNat ⋆ Pad ⋆
+         bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R)) m3 →
+        (CheckMem stInit probBytes certBytes ft0 sc0 [] ⋆ Pad ⋆ R) m3) ∧
+      (∀ (stX : SundanceStateView) (ftX scX lmX : List (BitVec 32)) m',
+        ftX.length = cert.steps.size → scX.length = 2 * cert.hdr.maxDepth.toNat →
+        lmX.length = 0 → stX.workPtr = workPtr → stX.probPtr = probPtr → stX.certPtr = certPtr →
+        stX.factOff = 128#64 → stX.scopeOff = scopeOffBv → stX.litMapOff = litMapOffBv →
+        stX.subWorkOff = litMapOffBv → stX.subWorkLen = subWorkLenBv →
+        (CheckMem stX probBytes certBytes ftX scX lmX ⋆ Pad ⋆ R) m' →
+        (bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆
+          region workPtr workLen.toNat ⋆ R) m') := by
+  intro lay stInit
+  have hmdLt32 : cert.hdr.maxDepth.toNat < 2 ^ 32 := UInt32.toNat_lt_size _
+  have hlaySc : scopeOffBv.toNat = lay.scopeOff := by rw [hscOffEq]; rfl
+  have hlayLm : litMapOffBv.toNat = lay.litMapOff := by rw [hlmOffEq, hlaySc]; rfl
+  have hlaySub : litMapOffBv.toNat = lay.subWorkOff := by
+    have h1 : lay.subWorkOff = align8 (lay.litMapOff + 0 * litMapEntryBytes) := rfl
+    rw [h1, Nat.zero_mul, Nat.add_zero, ← hlayLm, hlmOffEq]; unfold align8; omega
+  have hlayTot : lay.totalBytes ≤ workLen.toNat := by
+    have h1 : lay.totalBytes = align8 (lay.subWorkOff + subWorkLenBv.toNat) := rfl
+    rw [h1, ← hlaySub, hswlEq]; unfold align8 at hlmOffEq ⊢; omega
+  rcases sep_iff.mp (by framecalc using hm2' :
+      (region (workPtr + 128#64) (workLen.toNat - 128) ⋆
+        (SundanceStateAt workPtr st2 ⋆ bytes probPtr probBytes ⋆
+         bytes certPtr certBytes ⋆ R)) m2) with ⟨mW, mRest, hunW, hdW, hmW, hmRest⟩
+  obtain ⟨ft0, sc0, Pad, hft0L, hsc0L, hUnWork, hmCarvW⟩ := region_carve_work_slices
+    (workPtr := workPtr) (workLen := workLen.toNat)
+    (nSteps := cert.steps.size) (maxDepth := cert.hdr.maxDepth.toNat)
+    (subWorkLen := subWorkLenBv.toNat) hlayTot (by rw [hswlEq]; omega) (by omega)
+    (R := emp) (m := mW) (by rw [sep_emp]; exact hmW)
+  have hfo' : BitVec.ofNat 64 lay.factOff = 128#64 := rfl
+  have hso' : BitVec.ofNat 64 lay.scopeOff = scopeOffBv := by
+    rw [← hlaySc, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hlo' : BitVec.ofNat 64 lay.litMapOff = litMapOffBv := by
+    rw [← hlayLm, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hswo' : BitVec.ofNat 64 lay.subWorkOff = litMapOffBv := by
+    rw [← hlaySub, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  refine ⟨hlaySc, hlayLm, hlaySub, hlayTot, ft0, sc0, Pad, hft0L, hsc0L, ?_, ?_, ?_⟩
+  · have hmCarvW' : (array (t := i32) (workPtr + BitVec.ofNat 64 lay.factOff) ft0 ⋆
+        array (t := i32) (workPtr + BitVec.ofNat 64 lay.scopeOff) sc0 ⋆
+        array (t := i32) (workPtr + BitVec.ofNat 64 lay.litMapOff) ([] : List (BitVec 32)) ⋆
+        region (workPtr + BitVec.ofNat 64 lay.subWorkOff) subWorkLenBv.toNat ⋆ Pad) mW := by
+      framecalc using hmCarvW
+    have hJ := sep_iff.mpr ⟨mW, mRest, hunW, hdW, hmCarvW', hmRest⟩
+    framecalc using hJ
+  · intro m3 hm3
+    unfold CheckMem
+    rw [hfo', hso', hlo', hswo'] at hm3
+    dsimp only [stInit]; framecalc using hm3
+  · intro stX ftX scX lmX m' hftL hscL hlmL hwp hp hc hfo hso hlo hswo hswl hm'
+    have hlmNil : lmX = [] := List.eq_nil_of_length_eq_zero hlmL
+    subst hlmNil; unfold CheckMem at hm'
+    rw [hwp, hp, hc, hfo, hso, hlo, hswo, hswl] at hm'
+    have hm1 : (region (workPtr + 128#64) (workLen.toNat - 128) ⋆
+        (SundanceStateAt workPtr stX ⋆ bytes probPtr probBytes ⋆
+         bytes certPtr certBytes ⋆ R)) m' :=
+      sep_mono
+        (P := array (t := i32) (workPtr + 128#64) ftX ⋆
+          array (t := i32) (workPtr + scopeOffBv) scX ⋆
+          array (t := i32) (workPtr + litMapOffBv) ([] : List (BitVec 32)) ⋆
+          region (workPtr + litMapOffBv) subWorkLenBv.toNat ⋆ Pad)
+        (fun m1 h1 => by
+          have h2 := hUnWork ftX scX m1 hftL hscL (by
+            rw [hfo', hso', hlo', hswo']; framecalc using h1)
+          rw [sep_emp] at h2; exact h2)
+        (by framecalc using hm')
+    exact hcoll stX m' (by framecalc using hm1)
+
+private theorem drv_step_hdr_wire {cert : SundanceCert} {certBytes : List UInt8}
+    {stepOff spBv sBv : BitVec 64}
+    (hcert : decodeCertBytes? certBytes = some cert) (hsLt : sBv.toNat < cert.steps.size)
+    (hstoEq : stepOff.toNat = cert.hdr.layout.stepOff)
+    (hspEq : spBv.toNat = stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat) :
+    let soff := stepOff + spBv * 4#64
+    let w0Bv := rd32Bv64 certBytes soff.toNat
+    let conclBv := rd32Bv64 certBytes (soff + 4#64).toNat
+    let npBv := rd32Bv64 certBytes (soff + 8#64).toNat
+    let naBv := rd32Bv64 certBytes (soff + 12#64).toNat
+    ∃ step : DecodedStep,
+      cert.steps[sBv.toNat]? = some step ∧
+      stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat + 4 +
+        step.hdr.nPrem.toNat + step.hdr.nArg.toNat ≤ cert.hdr.stepWords.toNat ∧
+      soff.toNat = cert.hdr.layout.stepOff +
+        4 * stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat ∧
+      soff.toNat + 4 ≤ certBytes.length ∧
+      (soff + 4#64).toNat + 4 ≤ certBytes.length ∧
+      (soff + 8#64).toNat + 4 ≤ certBytes.length ∧
+      (soff + 12#64).toNat + 4 ≤ certBytes.length ∧
+      (w0Bv &&& 65535#64).toNat = step.hdr.opc.toNat ∧
+      conclBv.toNat = step.hdr.concl.toNat ∧
+      npBv.toNat = step.hdr.nPrem.toNat ∧
+      naBv.toNat = step.hdr.nArg.toNat ∧
+      (spBv + 4#64 + npBv + naBv).toNat =
+        stepWordOff certBytes cert.hdr.layout.stepOff (sBv.toNat + 1) := by
+  intro soff w0Bv conclBv npBv naBv
+  have hcv := CertWireView.of_decode hcert
+  have hclen60 := hcv.len_lt; have hstepB := hcv.step_bound
+  have hswLt32 : cert.hdr.stepWords.toNat < 2 ^ 32 := UInt32.toNat_lt_size _
+  obtain ⟨step, hstepAt, hswEnd, hopcW, _, hconclW, hnpW, hnaW, _, _, _, _, hnextW⟩ :=
+    decodeCertBytes?_stepWordOff hcert hsLt
+  have hsoffEq : soff.toNat =
+      cert.hdr.layout.stepOff + 4 * stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat := by
+    dsimp only [soff]
+    have hm4 : (spBv * 4#64).toNat =
+        4 * stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat := by
+      rw [bv64_mul_toNat_eq (by change spBv.toNat * 4 < _; omega)]
+      change spBv.toNat * 4 = _; omega
+    rw [bv64_add_toNat_eq (by rw [hm4, hstoEq]; omega), hm4, hstoEq]
+  have hs4 : (soff + 4#64).toNat = soff.toNat + 4 := bv64_add_toNat_eq (by change _ + 4 < _; omega)
+  have hs8 : (soff + 8#64).toNat = soff.toNat + 8 := bv64_add_toNat_eq (by change _ + 8 < _; omega)
+  have hs12 : (soff + 12#64).toNat = soff.toNat + 12 :=
+    bv64_add_toNat_eq (by change _ + 12 < _; omega)
+  have hopcE := rd32Bv64_u16_of_off soff (by rw [hsoffEq]; omega) hopcW
+  have hconclE := rd32Bv64_u32_of_off (soff + 4#64) (by rw [hs4, hsoffEq]; omega) hconclW
+  have hnpE : npBv.toNat = step.hdr.nPrem.toNat :=
+    rd32Bv64_u32_of_off (soff + 8#64) (by rw [hs8, hsoffEq]; omega) hnpW
+  have hnaE : naBv.toNat = step.hdr.nArg.toNat :=
+    rd32Bv64_u32_of_off (soff + 12#64) (by rw [hs12, hsoffEq]; omega) hnaW
+  have hnextPosE : (spBv + 4#64 + npBv + naBv).toNat =
+      stepWordOff certBytes cert.hdr.layout.stepOff (sBv.toNat + 1) := by
+    have h1 : (spBv + 4#64 + npBv + naBv).toNat = spBv.toNat + 4 + npBv.toNat + naBv.toNat := by
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [h1, hspEq, hnpE, hnaE, ← hnextW]
+  exact ⟨step, hstepAt, hswEnd, hsoffEq, by omega, by rw [hs4]; omega, by rw [hs8]; omega,
+    by rw [hs12]; omega, hopcE, hconclE, hnpE, hnaE, hnextPosE⟩
+
+private theorem drv_after_step_ok {prob : SundanceProb} {cert : SundanceCert}
+    {ftS : List (BitVec 32)} {step : DecodedStep} {sBv w0Bv conclBv okBv : BitVec 64}
+    (hsLt : sBv.toNat < cert.steps.size) (hftSL : ftS.length = cert.steps.size)
+    (hrep : replayScopesTo? cert sBv.toNat = some ([], []))
+    (hstepAt : cert.steps[sBv.toNat]? = some step)
+    (hopcE : (w0Bv &&& 65535#64).toNat = step.hdr.opc.toNat)
+    (hconclE : conclBv.toNat = step.hdr.concl.toNat)
+    (hfactsS : FactsSound prob cert ftS sBv.toNat)
+    (hok01 : okBv = 0#64 ∨ okBv = 1#64) (hokNe0 : okBv ≠ 0#64)
+    (hokSound : okBv = 1#64 → StepConclSound prob cert ftS sBv.toNat ∧
+      (w0Bv &&& 65535#64).toNat ≠ 3 ∧ (w0Bv &&& 65535#64).toNat ≠ 4) :
+    StepConclSound prob cert ftS sBv.toNat ∧
+    replayScopesTo? cert (sBv.toNat + 1) = some ([], []) ∧
+    conclBv.truncate 32 = step.hdr.concl.toBitVec ∧
+    (ftS.set sBv.toNat step.hdr.concl.toBitVec).length = cert.steps.size ∧
+    FactsSound prob cert (ftS.set sBv.toNat step.hdr.concl.toBitVec) (sBv.toNat + 1) := by
+  obtain ⟨hsound, hne3, hne4⟩ := hokSound (hok01.resolve_left hokNe0)
+  have hrepNext : replayScopesTo? cert (sBv.toNat + 1) = some ([], []) := by
+    refine replayScopesTo?_step_nonScope hrep hstepAt ?_ ?_
+    · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
+    · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
+  have htruncEq : conclBv.truncate 32 = step.hdr.concl.toBitVec := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.truncate, BitVec.toNat_setWidth, hconclE]
+    exact Nat.mod_eq_of_lt (UInt32.toNat_lt_size _)
+  exact ⟨hsound, hrepNext, htruncEq, by simp [hftSL],
+    factsSound_step (by omega) hrep hfactsS hstepAt hsound⟩
+
 theorem sundance_check_bytes_wp (Γ : Env)
     (hAlign8 : Γ.Has "sc_align8" scAlign8Spec)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -811,7 +1054,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
     (R := region (workPtr + 128#64) (workLen.toNat - 128) ⋆ bytes certPtr certBytes ⋆ R)
     (by framecalc using hmHdr0) fun rcP st1 m1 h01P hm1 hvpOk => ?_
   refine wp_let_cmp_eq_imm_ret0 (hret0 m1 (hcoll st1 m1 (by framecalc using hm1))) fun hrcPNe => ?_
-  obtain ⟨prob, hprob, hwf, hst1P, hst1PL, _⟩ := hvpOk (h01P.resolve_left hrcPNe)
+  obtain ⟨prob, hprob, hwf, hst1P, _, _⟩ := hvpOk (h01P.resolve_left hrcPNe)
   have hmVC : (SundanceStateAt workPtr st1 ⋆ bytes st1.probPtr probBytes ⋆
       bytes certPtr certBytes ⋆ (region (workPtr + 128#64) (workLen.toNat - 128) ⋆ R)) m1 := by
     rw [hst1P]; framecalc using hm1
@@ -837,19 +1080,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
   refine wp_rd32_imm hRd32 hcbM2 hclen60 (by change 16 + 4 ≤ _; omega) ?_
   refine wp_rd32_imm hRd32 hcbM2 hclen60 (by change 28 + 4 ≤ _; omega) ?_
   refine wp_rd32_imm hRd32 hcbM2 hclen60 (by change 36 + 4 ≤ _; omega) ?_; dsimp only
-  have hnpnE := rd32Bv64_eq_of_off (16 : BitVec 64) rfl hpv.nNodes_eq
-  have hnAssertsE := rd32Bv64_eq_of_off (28 : BitVec 64) rfl hpv.nAsserts_eq
-  have hnxW : (rd32Bs certBytes 16).toNat = cert.nodesX.size := by
-    have h1 : rd32Bs certBytes 16 = (certHdrFromBs certBytes).nNodesX := rfl
-    have h2 : cert.nodesX.size = cert.hdr.nNodesX.toNat :=
-      (decodeCertBytes?_elim hcert).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    rw [h1, hch, h2]
-  have hmdW : (rd32Bs certBytes 36).toNat = cert.hdr.maxDepth.toNat := by
-    have h1 : rd32Bs certBytes 36 = (certHdrFromBs certBytes).maxDepth := rfl
-    rw [h1, hch]
-  have hnxE := rd32Bv64_eq_of_off (16 : BitVec 64) rfl hnxW
-  have hnsE := rd32Bv64_eq_of_off (28 : BitVec 64) rfl hcv.nSteps_eq
-  have hmdE := rd32Bv64_eq_of_off (36 : BitVec 64) rfl hmdW
+  obtain ⟨hnpnE, hnAssertsE, hnxE, hnsE, hmdE, hAlignFn⟩ := drv_hdr_layout_offs hprob hcert
   generalize hgnpn : rd32Bv64 probBytes (16 : BitVec 64).toNat = nPnodesBv
   generalize hgna : rd32Bv64 probBytes (28 : BitVec 64).toNat = nAssertsBv
   generalize hgnx : rd32Bv64 certBytes (16 : BitVec 64).toNat = nNxBv
@@ -858,28 +1089,11 @@ theorem sundance_check_bytes_wp (Γ : Env)
   rw [hgnpn] at hnpnE; rw [hgna] at hnAssertsE; rw [hgnx] at hnxE; rw [hgns] at hnsE
   rw [hgmd] at hmdE
   clear hgnpn hgna hgnx hgns hgmd
-  have hnsLt32 : cert.steps.size < 2 ^ 32 := by omega
-  have hmdLt32 : cert.hdr.maxDepth.toNat < 2 ^ 32 := UInt32.toNat_lt_size _
-  -- Layout arithmetic: `scope_off`, `lit_map_off`, `sub_work_off`, `sub_work_len`
+  obtain ⟨hscOffEq, hlmOffEq⟩ := hAlignFn nStepsBv maxDepthBv hnsE hmdE
   refine wp_drv_align_off hAlign8 ?_; dsimp only
-  have hscOffEq : (scAlign8Bv (128#64 + nStepsBv * 4#64)).toNat =
-      align8 (128 + cert.steps.size * 4) := by
-    have hm4 : (nStepsBv * 4#64).toNat = cert.steps.size * 4 := by
-      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-    have ha : (128#64 + nStepsBv * 4#64).toNat = 128 + cert.steps.size * 4 := by
-      rw [bv64_add_toNat_eq (by rw [hm4]; change 128 + _ < _; omega), hm4]; rfl
-    rw [scAlign8Bv_toNat (by rw [ha]; omega), ha]
   generalize hgsc : scAlign8Bv (128#64 + nStepsBv * 4#64) = scopeOffBv
-  rw [hgsc] at hscOffEq; clear hgsc
+  rw [hgsc] at hscOffEq hlmOffEq; clear hgsc
   refine wp_drv_align_off hAlign8 ?_; dsimp only
-  have hlmOffEq : (scAlign8Bv (scopeOffBv + maxDepthBv * 8#64)).toNat =
-      align8 (scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8) := by
-    have hm8 : (maxDepthBv * 8#64).toNat = cert.hdr.maxDepth.toNat * 8 := by
-      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-    have ha : (scopeOffBv + maxDepthBv * 8#64).toNat =
-        scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8 := by
-      rw [bv64_add_toNat_eq (by rw [hm8]; unfold align8 at hscOffEq; omega), hm8]
-    rw [scAlign8Bv_toNat (by rw [ha]; unfold align8 at hscOffEq; omega), ha]
   generalize hglm : scAlign8Bv (scopeOffBv + maxDepthBv * 8#64) = litMapOffBv
   rw [hglm] at hlmOffEq; clear hglm
   refine wp_let_cmp_ugt_ret0 (hret0 m2 (hcoll st2 m2 hm2')) fun hsubOffLe => ?_
@@ -887,93 +1101,16 @@ theorem sundance_check_bytes_wp (Γ : Env)
   have hswlEq := drv_subwork_len_toNat hsubOffLe
   generalize hgswl : ((workLen - litMapOffBv) >>> (3 : Nat)) <<< (3 : Nat) = subWorkLenBv
   rw [hgswl] at hswlEq; clear hgswl
-  -- Carve `region (workPtr + 128) (workLen - 128)` via `StateLens.region_carve_work_slices`
-  let lay := computeSundanceWorkLayout cert.steps.size cert.hdr.maxDepth.toNat 0 subWorkLenBv.toNat
-  have hlaySc : scopeOffBv.toNat = lay.scopeOff := by
-    rw [hscOffEq]; rfl
-  have hlayLm : litMapOffBv.toNat = lay.litMapOff := by
-    rw [hlmOffEq, hlaySc]; rfl
-  have hlaySub : litMapOffBv.toNat = lay.subWorkOff := by
-    have h1 : lay.subWorkOff = align8 (lay.litMapOff + 0 * litMapEntryBytes) := rfl
-    rw [h1, Nat.zero_mul, Nat.add_zero, ← hlayLm, hlmOffEq]
-    unfold align8; omega
-  have hlayTot : lay.totalBytes ≤ workLen.toNat := by
-    have h1 : lay.totalBytes = align8 (lay.subWorkOff + subWorkLenBv.toNat) := rfl
-    rw [h1, ← hlaySub, hswlEq]
-    unfold align8 at hlmOffEq ⊢; omega
-  rcases sep_iff.mp (by framecalc using hm2' :
-      (region (workPtr + 128#64) (workLen.toNat - 128) ⋆
-        (SundanceStateAt workPtr st2 ⋆ bytes probPtr probBytes ⋆
-         bytes certPtr certBytes ⋆ R)) m2) with ⟨mW, mRest, hunW, hdW, hmW, hmRest⟩
-  obtain ⟨ft0, sc0, Pad, hft0L, hsc0L, hUnWork, hmCarvW⟩ := region_carve_work_slices
-    (workPtr := workPtr) (workLen := workLen.toNat)
-    (nSteps := cert.steps.size) (maxDepth := cert.hdr.maxDepth.toNat)
-    (subWorkLen := subWorkLenBv.toNat) hlayTot (by rw [hswlEq]; omega) (by omega)
-    (R := emp) (m := mW) (by rw [sep_emp]; exact hmW)
-  have hmCarv : (SundanceStateAt workPtr st2 ⋆
-      array (t := i32) (workPtr + BitVec.ofNat 64 lay.factOff) ft0 ⋆
-      array (t := i32) (workPtr + BitVec.ofNat 64 lay.scopeOff) sc0 ⋆
-      array (t := i32) (workPtr + BitVec.ofNat 64 lay.litMapOff) ([] : List (BitVec 32)) ⋆
-      region (workPtr + BitVec.ofNat 64 lay.subWorkOff) subWorkLenBv.toNat ⋆ Pad ⋆
-      bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆ R) m2 := by
-    have hmCarvW' : (array (t := i32) (workPtr + BitVec.ofNat 64 lay.factOff) ft0 ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 lay.scopeOff) sc0 ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 lay.litMapOff) ([] : List (BitVec 32)) ⋆
-        region (workPtr + BitVec.ofNat 64 lay.subWorkOff) subWorkLenBv.toNat ⋆ Pad) mW := by
-      framecalc using hmCarvW
-    have hJ := sep_iff.mpr ⟨mW, mRest, hunW, hdW, hmCarvW', hmRest⟩
-    framecalc using hJ
-  have hUnAll : ∀ (stX : SundanceStateView) (ftX scX lmX : List (BitVec 32)) m',
-      ftX.length = cert.steps.size → scX.length = 2 * cert.hdr.maxDepth.toNat →
-      lmX.length = 0 → stX.workPtr = workPtr → stX.probPtr = probPtr → stX.certPtr = certPtr →
-      stX.factOff = 128#64 → stX.scopeOff = scopeOffBv → stX.litMapOff = litMapOffBv →
-      stX.subWorkOff = litMapOffBv → stX.subWorkLen = subWorkLenBv →
-      (CheckMem stX probBytes certBytes ftX scX lmX ⋆ Pad ⋆ R) m' →
-      (bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆
-        region workPtr workLen.toNat ⋆ R) m' := by
-    intro stX ftX scX lmX m' hftL hscL hlmL hwp hp hc hfo hso hlo hswo hswl hm'
-    have hlmNil : lmX = [] := List.eq_nil_of_length_eq_zero hlmL
-    subst hlmNil
-    unfold CheckMem at hm'
-    rw [hwp, hp, hc, hfo, hso, hlo, hswo, hswl] at hm'
-    have hfo' : BitVec.ofNat 64 lay.factOff = 128#64 := rfl
-    have hso' : BitVec.ofNat 64 lay.scopeOff = scopeOffBv := by
-      rw [← hlaySc, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hlo' : BitVec.ofNat 64 lay.litMapOff = litMapOffBv := by
-      rw [← hlayLm, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hswo' : BitVec.ofNat 64 lay.subWorkOff = litMapOffBv := by
-      rw [← hlaySub, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hm1 : (region (workPtr + 128#64) (workLen.toNat - 128) ⋆
-        (SundanceStateAt workPtr stX ⋆ bytes probPtr probBytes ⋆
-         bytes certPtr certBytes ⋆ R)) m' :=
-      sep_mono
-        (P := array (t := i32) (workPtr + 128#64) ftX ⋆
-          array (t := i32) (workPtr + scopeOffBv) scX ⋆
-          array (t := i32) (workPtr + litMapOffBv) ([] : List (BitVec 32)) ⋆
-          region (workPtr + litMapOffBv) subWorkLenBv.toNat ⋆ Pad)
-        (fun m1 h1 => by
-          have h2 := hUnWork ftX scX m1 hftL hscL (by
-            rw [hfo', hso', hlo', hswo']; framecalc using h1)
-          rw [sep_emp] at h2; exact h2)
-        (by framecalc using hm')
-    exact hcoll stX m' (by framecalc using hm1)
-  -- Store 16 fields of `SundanceCheckState`
   let stInit : SundanceStateView :=
     ⟨probPtr, probLen, certPtr, certLen, workPtr, workLen, nPnodesBv, nNxBv,
      nStepsBv, maxDepthBv, 128#64, scopeOffBv, litMapOffBv, litMapOffBv, subWorkLenBv, 0#64⟩
-  refine wp_store_state16 (st1 := stInit) rfl (m := m2) (by framecalc using hmCarv) fun m3 hm3 => ?_
-  have hm3Mem : (CheckMem stInit probBytes certBytes ft0 sc0 [] ⋆ Pad ⋆ R) m3 := by
-    unfold CheckMem
-    have hfo' : BitVec.ofNat 64 lay.factOff = 128#64 := rfl
-    have hso' : BitVec.ofNat 64 lay.scopeOff = scopeOffBv := by
-      rw [← hlaySc, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hlo' : BitVec.ofNat 64 lay.litMapOff = litMapOffBv := by
-      rw [← hlayLm, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hswo' : BitVec.ofNat 64 lay.subWorkOff = litMapOffBv := by
-      rw [← hlaySub, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    rw [hfo', hso', hlo', hswo'] at hm3
-    dsimp only [stInit]; framecalc using hm3
-  -- Fact-init loop `while (i < n_steps) { facts[i] = 0xFFFFFFFF; i++; }`
+  obtain ⟨hlaySc, hlayLm, hlaySub, hlayTot, ft0, sc0, Pad, hft0L, hsc0L,
+      hmCarv, hm3ToCheck, hUnAll⟩ :=
+    drv_carve_check_mem (nPnodesBv := nPnodesBv) (nNxBv := nNxBv) (nStepsBv := nStepsBv)
+      (maxDepthBv := maxDepthBv) (probLen := probLen) (certLen := certLen)
+      hwl128 hworkFit hsteps30 hscOffEq hlmOffEq hsubOffLe hswlEq hcoll hm2'
+  refine wp_store_state16 (st1 := stInit) rfl (m := m2) hmCarv fun m3 hm3 => ?_
+  have hm3Mem := hm3ToCheck m3 hm3
   refine wp_let_add_imm_bv ?_; dsimp only
   refine wp_loop_inv (ts := [i64])
     (fun (iBv, ()) ml => iBv.toNat ≤ cert.steps.size ∧
@@ -1002,8 +1139,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
           rw [hi1]; omega)
       ⟨by rw [hi1]; omega, ftI.set iBv.toNat 0xFFFFFFFF#32, by simp [hftIL],
        by unfold CheckMem; dsimp only [stInit]; framecalc using hmI'⟩
-  · -- Section offsets & main step replay loop `while (s < n_steps)`
-    have hpbL : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stInit ⋆
+  · have hpbL : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stInit ⋆
         bytes certPtr certBytes ⋆ array (t := i32) (workPtr + 128#64) ftI ⋆
         array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
         array (t := i32) (workPtr + litMapOffBv) ([] : List (BitVec 32)) ⋆
@@ -1037,7 +1173,6 @@ theorem sundance_check_bytes_wp (Γ : Env)
     change nodeOff.toNat = prob.hdr.layout.nodeOff at hnoEq
     change assertOff.toNat = prob.hdr.layout.assertOff at haoEq
     change stepOff.toNat = cert.hdr.layout.stepOff at hstoEq
-    -- Main step loop `while (s < n_steps)`
     refine wp_loop_inv (ts := [i64, i64])
       (fun (spBv, sBv, ()) mS =>
         sBv.toNat ≤ cert.steps.size ∧
@@ -1058,7 +1193,6 @@ theorem sundance_check_bytes_wp (Γ : Env)
     refine wp_let_cmp_ult_split (fun hsLt => ?_) (fun _ => by simp only [wp]; exact hret0S)
     change sBv.toNat < nStepsBv.toNat at hsLt
     rw [hnsE] at hsLt
-    have hswLt32 : cert.hdr.stepWords.toNat < 2 ^ 32 := UInt32.toNat_lt_size _
     let stS : SundanceStateView := { stInit with curStep := sBv }
     have hmStS : (SundanceStateAt ({ stInit with curStep := curPrev }).workPtr
         { stInit with curStep := curPrev } ⋆
@@ -1077,55 +1211,30 @@ theorem sundance_check_bytes_wp (Γ : Env)
        scopeStateInv_of_empty hrep, hfactsS⟩
     have hret0S1 : Q (0#64, ()) mS1 := hret0 mS1 (hUnAll stS ftS sc0 [] mS1 hftSL hsc0L rfl
       rfl rfl rfl rfl rfl rfl rfl rfl hmS1C)
-    obtain ⟨step, hstepAt, hswEnd, hopcW, _, hconclW, hnpW, hnaW, _, hargSz, _, hargW, hnextW⟩ :=
-      decodeCertBytes?_stepWordOff hcert hsLt
-    have hsoffEq : (stepOff + spBv * 4#64).toNat =
-        cert.hdr.layout.stepOff + 4 * stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat := by
-      have hm4 : (spBv * 4#64).toNat =
-          4 * stepWordOff certBytes cert.hdr.layout.stepOff sBv.toNat := by
-        rw [bv64_mul_toNat_eq (by change spBv.toNat * 4 < _; omega)]
-        change spBv.toNat * 4 = _; omega
-      rw [bv64_add_toNat_eq (by rw [hm4, hstoEq]; omega), hm4, hstoEq]
+    obtain ⟨step, hstepAt, hswEnd, hsoffEq, hb0, hb4, hb8, hb12,
+        hopcE, hconclE, hnpE, hnaE, hnextPosE⟩ :=
+      drv_step_hdr_wire hcert hsLt hstoEq hspEq
     refine wp_drv_soff ?_; dsimp only
     generalize hgsoff : stepOff + spBv * 4#64 = soff
-    rw [hgsoff] at hsoffEq; clear hgsoff
+    rw [hgsoff] at hsoffEq hb0 hb4 hb8 hb12 hopcE hconclE hnpE hnaE hnextPosE; clear hgsoff
     have hcbS1 : (bytes certPtr certBytes ⋆ (SundanceStateAt workPtr stS ⋆
         bytes probPtr probBytes ⋆ array (t := i32) (workPtr + 128#64) ftS ⋆
         array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
         array (t := i32) (workPtr + litMapOffBv) ([] : List (BitVec 32)) ⋆
         region (workPtr + litMapOffBv) subWorkLenBv.toNat ⋆ Pad ⋆ R)) mS1 := by
       unfold CheckMem at hmS1C; dsimp only [stS, stInit] at hmS1C; framecalc using hmS1C
-    have hs4 : (soff + 4#64).toNat = soff.toNat + 4 :=
-      bv64_add_toNat_eq (by change _ + 4 < _; omega)
-    have hs8 : (soff + 8#64).toNat = soff.toNat + 8 :=
-      bv64_add_toNat_eq (by change _ + 8 < _; omega)
-    have hs12 : (soff + 12#64).toNat = soff.toNat + 12 :=
-      bv64_add_toNat_eq (by change _ + 12 < _; omega)
-    refine wp_rd32_at hRd32 hcbS1 hclen60 (by change soff.toNat + 4 ≤ _; omega) ?_; dsimp only
+    refine wp_rd32_at hRd32 hcbS1 hclen60 hb0 ?_; dsimp only
     refine wp_let_and_imm ?_; dsimp only
-    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60
-      (by change (soff + 4#64).toNat + 4 ≤ _; rw [hs4]; omega) ?_; dsimp only
-    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60
-      (by change (soff + 8#64).toNat + 4 ≤ _; rw [hs8]; omega) ?_; dsimp only
-    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60
-      (by change (soff + 12#64).toNat + 4 ≤ _; rw [hs12]; omega) ?_; dsimp only
-    have hopcE := rd32Bv64_u16_of_off soff (by rw [hsoffEq]; omega) hopcW
-    have hconclE := rd32Bv64_u32_of_off (soff + 4#64) (by rw [hs4, hsoffEq]; omega) hconclW
-    have hnpE := rd32Bv64_u32_of_off (soff + 8#64) (by rw [hs8, hsoffEq]; omega) hnpW
-    have hnaE := rd32Bv64_u32_of_off (soff + 12#64) (by rw [hs12, hsoffEq]; omega) hnaW
+    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60 hb4 ?_; dsimp only
+    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60 hb8 ?_; dsimp only
+    refine wp_let_add_imm_rd32 hRd32 hcbS1 hclen60 hb12 ?_; dsimp only
     generalize hgw0 : rd32Bv64 certBytes soff.toNat = w0Bv
     generalize hgc : rd32Bv64 certBytes (soff + 4#64).toNat = conclBv
     generalize hgnp : rd32Bv64 certBytes (soff + 8#64).toNat = npBv
     generalize hgna : rd32Bv64 certBytes (soff + 12#64).toNat = naBv
-    rw [hgw0] at hopcE; rw [hgc] at hconclE; rw [hgnp] at hnpE; rw [hgna] at hnaE
-    clear hgw0 hgc hgnp hgna
+    rw [hgw0] at hopcE; rw [hgc] at hconclE; rw [hgnp] at hnpE hnextPosE
+    rw [hgna] at hnaE hnextPosE; clear hgw0 hgc hgnp hgna
     refine wp_drv_next_pos ?_; dsimp only
-    have hnextPosE : (spBv + 4#64 + npBv + naBv).toNat =
-        stepWordOff certBytes cert.hdr.layout.stepOff (sBv.toNat + 1) := by
-      have h1 : (spBv + 4#64 + npBv + naBv).toNat = spBv.toNat + 4 + npBv.toNat + naBv.toNat := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      rw [h1, hspEq, hnpE, hnaE, ← hnextW]
-    -- `if (opc == SC_STEP_SUB_LRAT) return sc_check_sub_lrat(work_ptr, s);`
     refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
     · refine wp_sub_step_concl_at hLrat
         ⟨stS, prob, cert, probBytes, certBytes, ftS, sc0, [], Pad ⋆ R,
@@ -1135,9 +1244,7 @@ theorem sundance_check_bytes_wp (Γ : Env)
            refine hQ rc mF h01 (hUnAll stS ftS sc0 lm' mF hftSL hsc0L (by simpa using hlm')
              rfl rfl rfl rfl rfl rfl rfl rfl (by framecalc using hmF)) fun hrc1 => ?_
            exact ⟨prob, hprob, sundanceUnsat_of_stepRefutes hfactsS (hok hrc1).2⟩⟩
-    · -- `if (opc == SC_STEP_SUB_ART) return 0ULL;`
-      refine wp_let_cmp_eq_imm_ret0 hret0S1 fun _ => ?_
-      -- Dispatch join point `(ok, mOk)`: `ok ∈ {0, 1} ∧ (ok = 1 → StepConclSound ...)`
+    · refine wp_let_cmp_eq_imm_ret0 hret0S1 fun _ => ?_
       refine wp_join_grp1_bv
         (P := fun okBv mOk => (okBv = 0#64 ∨ okBv = 1#64) ∧
           (CheckMem stS probBytes certBytes ftS sc0 [] ⋆ Pad ⋆ R) mOk ∧
@@ -1147,11 +1254,8 @@ theorem sundance_check_bytes_wp (Γ : Env)
           have hret0Ok : Q (0#64, ()) mOk := hret0 mOk (hUnAll stS ftS sc0 [] mOk hftSL hsc0L
             rfl rfl rfl rfl rfl rfl rfl rfl rfl hmOk)
           refine wp_let_cmp_eq_imm_ret0 hret0Ok fun hokNe0 => ?_
-          obtain ⟨hsound, hne3, hne4⟩ := hokSound (hok01.resolve_left hokNe0)
-          have hrepNext : replayScopesTo? cert (sBv.toNat + 1) = some ([], []) := by
-            refine replayScopesTo?_step_nonScope hrep hstepAt ?_ ?_
-            · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
-            · intro h; have := congrArg UInt16.toNat h; simp [StepOp.toUInt16] at this; omega
+          obtain ⟨hsound, hrepNext, htruncEq, hftNL, hfactsN⟩ :=
+            drv_after_step_ok hsLt hftSL hrep hstepAt hopcE hconclE hfactsS hok01 hokNe0 hokSound
           have hftMOk : (array (t := i32) (workPtr + 128#64) ftS ⋆
               (SundanceStateAt workPtr stS ⋆ bytes probPtr probBytes ⋆ bytes certPtr certBytes ⋆
                array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
@@ -1160,16 +1264,9 @@ theorem sundance_check_bytes_wp (Γ : Env)
             unfold CheckMem at hmOk; dsimp only [stS, stInit] at hmOk; framecalc using hmOk
           refine wp_store_fact_trunc (by rw [hftSL]; exact hsLt) (by rw [hftSL]; exact hsteps30)
             hftMOk fun mF hmF => ?_
-          have htruncEq : conclBv.truncate 32 = step.hdr.concl.toBitVec := by
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.truncate, BitVec.toNat_setWidth, hconclE]
-            exact Nat.mod_eq_of_lt (UInt32.toNat_lt_size _)
           let ftN := ftS.set sBv.toNat step.hdr.concl.toBitVec
           have hmFC : (CheckMem stS probBytes certBytes ftN sc0 [] ⋆ Pad ⋆ R) mF := by
             rw [htruncEq] at hmF; unfold CheckMem; dsimp only [stS, stInit]; framecalc using hmF
-          have hftNL : ftN.length = cert.steps.size := by simp [ftN, hftSL]
-          have hfactsN : FactsSound prob cert ftN (sBv.toNat + 1) :=
-            factsSound_step (by omega) hrep hfactsS hstepAt hsound
           have hpbF : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stS ⋆
               bytes certPtr certBytes ⋆ array (t := i32) (workPtr + 128#64) ftN ⋆
               array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
@@ -1186,10 +1283,8 @@ theorem sundance_check_bytes_wp (Γ : Env)
             (by dsimp only; rw [hs1]; omega)
             ⟨by omega, by rw [hs1]; exact hnextPosE, by rw [hs1]; exact hrepNext, ftN, sBv, hftNL,
              by rw [hs1]; exact hfactsN, hmFC⟩) ?_
-      -- Dispatch branches computing `(ok, mOk)`
       rintro Jok hJok
-      -- 1. `SC_STEP_ASSUME`
-      refine wp_let_cmp_eq_imm_split (fun hop1 => ?_) (fun _ => ?_)
+      refine wp_let_cmp_eq_imm_split (fun _ => ?_) (fun _ => ?_)
       · have hpbS1 : (bytes probPtr probBytes ⋆ (SundanceStateAt workPtr stS ⋆
             bytes certPtr certBytes ⋆ array (t := i32) (workPtr + 128#64) ftS ⋆
             array (t := i32) (workPtr + scopeOffBv) sc0 ⋆
