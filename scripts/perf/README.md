@@ -72,8 +72,7 @@ Automated dual-arch bare-metal DevRez A/B regression gate (`BLD-3`). Wraps
 with the shared `bench_util.{py,sh}` 4-layer zero-leak DevRez lease & SmartNIC
 (`DIORITE_ACC` / `0xd0c`) guard, runs paired interleaved `base` vs `cand` trials,
 and emits `KEEP` / `DROP` / `INCONCLUSIVE` verdicts from bootstrap 95% CIs,
-paired Wilcoxon signed-rank, and binomial sign tests. One-off R&D sweep/mining
-scripts live under `scripts/perf/archive/`.
+paired Wilcoxon signed-rank, and binomial sign tests.
 
 **Example (dry-run or offline stats):**
 ```bash

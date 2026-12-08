@@ -1,6 +1,6 @@
 name = "grind_checkers_bench"
 version = "0.1.0"
-defaultTargets = ["bench_exec", "fi_bench", "run_native_jit", "field_bench"]
+defaultTargets = ["bench_exec", "fi_bench", "field_bench"]
 requiresModuleSystem = true
 enableArtifactCache = true
 restoreAllArtifacts = true
@@ -36,10 +36,6 @@ root = "BenchExec"
 [[lean_exe]]
 name = "fi_bench"
 root = "FiBench"
-
-[[lean_exe]]
-name = "run_native_jit"
-root = "RunNativeJit"
 
 [[lean_exe]]
 name = "field_bench"

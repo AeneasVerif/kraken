@@ -314,7 +314,6 @@ H1_CORE_FORBIDDEN_MODS: frozenset[str] = frozenset(
         "LeanQbe.T.Live",
         "LeanQbe.T.LiveW62",
         "LeanQbe.T.Spill",
-        "LeanQbe.T.SpillP4",
     }
 )
 H1_BRIDGE_FORBIDDEN_MODS: frozenset[str] = frozenset(
