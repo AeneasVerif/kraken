@@ -537,6 +537,291 @@ private theorem bv_pos_step_eq {pos n : BitVec 64} (h : pos.toNat + 1 + 3 * n.to
     (pos + 1#64 + 3#64 * n).toNat = pos.toNat + 1 + 3 * n.toNat := by
   simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
 
+private theorem wp_bv_check_sop_soa_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m1 : Mem 64}
+    {st : SundanceStateView} {prob : SundanceProb}
+    {probBytes vmapBytes bpBytes : List UInt8}
+    {bpWs soa1 soa1_0 soa2 : List (BitVec 64)}
+    {pairs : List (List BvTerm × List BvTerm)} {endW : Nat}
+    {tidBv vmapPtr nvAndW bpPtr posAndCnt maskBv scr capBv r0 t0' t1' t2' al' : BitVec 64}
+    {Rem R : Mem 64 → Prop}
+    (hRd64 : Γ.Has "sc_rd64" scRd64Spec)
+    (hMulAcc : Γ.Has "bvpoly_mul_acc" mulAccSpec)
+    (hSort : Γ.Has "bvpoly_sort" sortSpec)
+    (hZero : Γ.Has "bvpoly_check_zero" checkZeroSpec)
+    (hw : ValidWidth ((nvAndW.toNat / 256) % 256))
+    (hbo : bytesOf (t := i64) bpWs = bpBytes) (hws30 : bpWs.length < 2 ^ 30)
+    (hbpLen : bpBytes.length = 8 * bpWs.length) (hbp60 : bpBytes.length < 2 ^ 60)
+    (hpairs : parsePairsAt bpWs (posAndCnt.toNat / 2 ^ 32) (posAndCnt.toNat % 2 ^ 32) =
+      some (pairs, endW))
+    (hmaskEq : maskBv = widthMask ((nvAndW.toNat / 256) % 256))
+    (hcap30 : capBv.toNat < 2 ^ 30)
+    (hs1_0 : soa1_0.length = 3 * capBv.toNat) (hs2L : soa2.length = 3 * capBv.toNat)
+    (hr0Le : r0.toNat ≤ capBv.toNat)
+    (hm1 : (bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ region scr 768 ⋆
+      array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆ region (scr + 800#64) 224 ⋆
+      array (t := i64) (scr + 1024#64) soa1_0 ⋆
+      (array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆ Rem ⋆
+        SundanceStateAt st.workPtr st ⋆ bytes bpPtr bpBytes ⋆ R)) m1)
+    (hev0 : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+      evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+          (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
+        (termsSlice soa1_0 capBv.toNat 0 r0.toNat) =
+      evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+          (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
+        (termsSlice soa1 capBv.toNat 0 0) +
+      (1#64).truncate ((nvAndW.toNat / 256) % 256) *
+        evalBvNode prob M ρ ((nvAndW.toNat / 256) % 256) tidBv.toNat)
+    (hUnPair : ∀ a0 a1 a2 a3 s1 s2 m', s1.length = 3 * capBv.toNat → s2.length = 3 * capBv.toNat →
+      (region scr 768 ⋆ array (t := i64) (scr + 768#64) [a0, a1, a2, a3] ⋆
+        region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) s1 ⋆
+        array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) s2 ⋆ Rem ⋆
+        (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+          bytes bpPtr bpBytes ⋆ R)) m' →
+      (region scr st.subWorkLen.toNat ⋆
+        (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+          bytes bpPtr bpBytes ⋆ R)) m')
+    (hUnAll : ∀ a0 a1 a2 a3 sA m', sA.length = 6 * capBv.toNat →
+      (region scr 768 ⋆ array (t := i64) (scr + 768#64) [a0, a1, a2, a3] ⋆
+        region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) sA ⋆ Rem ⋆
+        (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+          bytes bpPtr bpBytes ⋆ R)) m' →
+      (region scr st.subWorkLen.toNat ⋆
+        (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+          bytes bpPtr bpBytes ⋆ R)) m')
+    (hQ : ∀ rc m', rc = 0#64 ∨ rc = 1#64 →
+      (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+        bytes bpPtr bpBytes ⋆ region scr st.subWorkLen.toNat ⋆ R) m' →
+      (rc = 1#64 → ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+        evalBvNode prob M ρ ((nvAndW.toNat / 256) % 256) tidBv.toNat =
+          evalSop (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+            (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) pairs) →
+      Q (rc, ()) m') :
+    wp Γ Q X (.group (sig := [[i64, i64, i64]]) (fun Js => .cons (fun p =>
+      .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+        (Arg.var p.snd.snd.fst, Arg.var (posAndCnt >>> (32 : Nat)), ())) fun p1 =>
+      .jnz (Arg.var p1.fst)
+        (.let_ (Op.mk (.mul i64) (Arg.var p.snd.fst, Arg.imm 8, ())) fun p2 =>
+        .call (as := [i64, i64]) (bs := [i64]) "sc_rd64"
+          (Arg.var bpPtr, Arg.var p2.fst, ()) fun p3 =>
+        .let_ (Op.mk (.add i64) (Arg.var p.snd.fst, Arg.imm 1, ())) fun p4 =>
+        .let_ (Op.mk (.mul i64) (Arg.imm 3, Arg.var p3.fst, ())) fun p5 =>
+        .let_ (Op.mk (.add i64) (Arg.var p4.fst, Arg.var p5.fst, ())) fun p6 =>
+        .let_ (Op.mk (.mul i64) (Arg.var p6.fst, Arg.imm 8, ())) fun p7 =>
+        .call (as := [i64, i64]) (bs := [i64]) "sc_rd64"
+          (Arg.var bpPtr, Arg.var p7.fst, ()) fun p8 =>
+        .let_ (Op.mk (.mul i64) (Arg.var p.snd.fst, Arg.imm 8, ())) fun p9 =>
+        .let_ (Op.mk (.add i64) (Arg.var bpPtr, Arg.var p9.fst, ())) fun p10 =>
+        .let_ (Op.mk (.mul i64) (Arg.var p6.fst, Arg.imm 8, ())) fun p11 =>
+        .let_ (Op.mk (.add i64) (Arg.var bpPtr, Arg.var p11.fst, ())) fun p12 =>
+        .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "bvpoly_mul_acc"
+          (Arg.var p10.fst, Arg.var p12.fst, Arg.var (scr + 1024#64), Arg.var capBv,
+            Arg.var p.fst, Arg.imm 18446744073709551615, ()) fun p13 =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+          (Arg.var p13.fst, Arg.imm 18446744073709551615, ())) fun p14 =>
+        .jnz (Arg.var p14.fst) (.ret (Arg.imm 0, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var p6.fst, Arg.imm 1, ())) fun p15 =>
+          .let_ (Op.mk (.mul i64) (Arg.imm 3, Arg.var p8.fst, ())) fun p16 =>
+          .let_ (Op.mk (.add i64) (Arg.var p15.fst, Arg.var p16.fst, ())) fun p17 =>
+          .let_ (Op.mk (.add i64) (Arg.var p.snd.snd.fst, Arg.imm 1, ())) fun p18 =>
+          .jump Js.fst (Arg.var p13.fst, Arg.var p17.fst, Arg.var p18.fst, ())))
+        (.call (as := [i64, i64, i64]) (bs := [i64]) "bvpoly_sort"
+          (Arg.var (scr + 1024#64), Arg.var capBv, Arg.var p.fst, ()) fun _ =>
+        .call (as := [i64, i64, i64, i64]) (bs := [i64]) "bvpoly_check_zero"
+          (Arg.var (scr + 1024#64), Arg.var capBv, Arg.var p.fst, Arg.var maskBv, ()) fun pr =>
+        .ret (Arg.var pr.fst, ()))) .nil)
+      (fun Js => .jump Js.fst
+        (Arg.var r0, Arg.var (posAndCnt &&& 4294967295), Arg.imm 0, ()))) m1 := by
+  let startWBv := posAndCnt &&& 4294967295
+  let countBv := posAndCnt >>> (32 : Nat)
+  have hstW : startWBv.toNat = posAndCnt.toNat % 2 ^ 32 := bv_and_u32_toNat posAndCnt
+  have hcntE : countBv.toNat = posAndCnt.toNat / 2 ^ 32 := by
+    dsimp only [countBv]; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hret0 : ∀ m', (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+      bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      region scr st.subWorkLen.toNat ⋆ R) m' → Q (0#64, ()) m' :=
+    fun m' hm' => hQ 0#64 m' (Or.inl rfl) hm' (fun h => absurd h (by decide))
+  refine wp_loop_inv (ts := [i64, i64, i64])
+    (fun (accBv, posBv, jBv, ()) ml =>
+      jBv.toNat ≤ countBv.toNat ∧ accBv.toNat ≤ capBv.toNat ∧
+      ∃ (done rest : List (List BvTerm × List BvTerm)) (soaCur : List (BitVec 64)),
+        pairs = done ++ rest ∧
+        parsePairsAt bpWs (countBv.toNat - jBv.toNat) posBv.toNat = some (rest, endW) ∧
+        soaCur.length = 3 * capBv.toNat ∧
+        (bytes bpPtr bpBytes ⋆ array (t := i64) (scr + 1024#64) soaCur ⋆
+          array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+          region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+          region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+          bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) ml ∧
+        ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+          let env := mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+            (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))
+          evalPoly env (termsSlice soaCur capBv.toNat 0 accBv.toNat) =
+            evalBvNode prob M ρ ((nvAndW.toNat / 256) % 256) tidBv.toNat -
+            evalSop env done)
+    (fun (_, _, jBv, ()) _ => countBv.toNat - jBv.toNat)
+    (by rintro Jl hJl; simp only [wp]
+        refine hJl (r0, startWBv, 0#64, ()) m1 ⟨Nat.zero_le _, hr0Le, [], pairs, soa1_0, rfl,
+          by change parsePairsAt bpWs (countBv.toNat - 0) startWBv.toNat = _
+             rw [Nat.sub_zero, hstW, hcntE]; exact hpairs, hs1_0,
+          by framecalc using hm1, fun M ρ => ?_⟩
+        have h1 := hev0 M ρ
+        rw [show termsSlice soa1 capBv.toNat 0 0 = [] from rfl, evalPoly_nil,
+          BitVec.zero_add, truncate_one (validWidth_pos hw), BitVec.one_mul] at h1
+        simpa [evalSop] using h1) ?_
+  rintro Jl ⟨accBv, posBv, jBv, ⟨⟩⟩ ml ⟨hjLe, haccLe, done, rest, soaCur, hpEq, hremP,
+    hsoaL, hmL, hevL⟩ ihL
+  try dsimp only [Blocks.get]
+  refine wp_let_cmp_ult_split (fun hjLt => ?_) (fun hjGe => ?_)
+  · dsimp only at hjLt; change jBv.toNat < countBv.toNat at hjLt
+    rw [show countBv.toNat - jBv.toNat =
+      (countBv.toNat - jBv.toNat - 1) + 1 by omega] at hremP
+    obtain ⟨a, b, p2Nat, p3Nat, rest', haP, hbP, hrP, hrestEq⟩ :=
+      bv_parsePairsAt_succ_elim hremP
+    obtain ⟨hp1Lt, _, _, hp2Def⟩ := bv_parsePolyAt_pos_elim haP
+    obtain ⟨hp2Lt, _, _, hp3Def⟩ := bv_parsePolyAt_pos_elim hbP
+    have hpos30 : posBv.toNat < 2 ^ 30 := by omega
+    have hp230 : p2Nat < 2 ^ 30 := by omega
+    have hp3Le : p3Nat ≤ bpWs.length := (parsePolyAt_of_slice hbP).2.2.1
+    have hbpL : (bytes bpPtr bpBytes ⋆ (array (t := i64) (scr + 1024#64) soaCur ⋆
+        array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+        region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+        region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+        bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml := by framecalc using hmL
+    refine wp_bv_mul8 ?_; dsimp only
+    have hm8_1 : (posBv * 8#64).toNat = 8 * posBv.toNat := by
+      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+    refine wp_rd64_at hRd64 hbpL hbp60 (by rw [hm8_1]; omega) ?_; dsimp only
+    let n1Bv := rd64Bv64 bpBytes (posBv * 8#64).toNat
+    have hn1Eq : n1Bv = bpWs.getD posBv.toNat 0#64 := by
+      dsimp only [n1Bv]; rw [hm8_1]; exact bv_rd64Bv64_of_bytesOf hbo hp1Lt
+    refine wp_bv_next_poly_pos ?_; dsimp only
+    let p2Bv := posBv + 1#64 + 3#64 * n1Bv
+    have hp2Eq : p2Bv.toNat = p2Nat := by
+      dsimp only [p2Bv]
+      rw [bv_pos_step_eq (by rw [congrArg BitVec.toNat hn1Eq]; omega),
+        congrArg BitVec.toNat hn1Eq]; omega
+    refine wp_bv_mul8 ?_; dsimp only
+    have hm8_2 : (p2Bv * 8#64).toNat = 8 * p2Nat := by
+      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hp2Eq]; omega
+    refine wp_rd64_at hRd64 hbpL hbp60 (by rw [hm8_2]; omega) ?_; dsimp only
+    let n2Bv := rd64Bv64 bpBytes (p2Bv * 8#64).toNat
+    have hn2Eq : n2Bv = bpWs.getD p2Nat 0#64 := by
+      dsimp only [n2Bv]; rw [hm8_2]; exact bv_rd64Bv64_of_bytesOf hbo hp2Lt
+    have hslice2 := bv_bytes64_slice_2 hbo (by omega)
+      (p1 := posBv.toNat) (p2 := p2Nat) (p3 := p3Nat) (by omega) (by omega) hp3Le hbpL
+    have haS := parsePolyAt_of_slice haP
+    have hbS := parsePolyAt_of_slice hbP
+    have hp2M8 : p2Bv * 8#64 = BitVec.ofNat 64 (8 * p2Nat) := by
+      rw [bv_mul8_eq_ofNat (by omega), hp2Eq]
+    have hmMul : (array (t := i64) (bpPtr + posBv * 8#64)
+        ((bpWs.drop posBv.toNat).take (p2Nat - posBv.toNat)) ⋆
+        array (t := i64) (bpPtr + p2Bv * 8#64)
+          ((bpWs.drop p2Nat).take (p3Nat - p2Nat)) ⋆
+        array (t := i64) (scr + 1024#64) soaCur ⋆
+        (array (t := i64) bpPtr (bpWs.take posBv.toNat) ⋆
+          array (t := i64) (bpPtr + BitVec.ofNat 64 (8 * p3Nat)) (bpWs.drop p3Nat) ⋆
+          array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+          region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+          region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+          bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml := by
+      rw [bv_mul8_eq_ofNat hpos30, hp2M8]
+      have h1 := hslice2.1; framecalc using h1
+    refine wp_bv_mul_acc_ptrs hMulAcc hmMul haS.1 hbS.1 (by omega) (by omega)
+      (by change 3 * capBv.toNat ≤ soaCur.length; omega) haccLe hcap30
+      fun rN soaN mN hsoaNL hmN hmulOk => ?_
+    have hmNJoin : (bytes bpPtr bpBytes ⋆ array (t := i64) (scr + 1024#64) soaN ⋆
+        array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+        region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+        region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+        bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) mN := by
+      have hmN' : (array (t := i64) (bpPtr + posBv * 8#64)
+          ((bpWs.drop posBv.toNat).take (p2Nat - posBv.toNat)) ⋆
+          array (t := i64) (bpPtr + p2Bv * 8#64)
+            ((bpWs.drop p2Nat).take (p3Nat - p2Nat)) ⋆
+          array (t := i64) (scr + 1024#64) soaN ⋆
+          (array (t := i64) bpPtr (bpWs.take posBv.toNat) ⋆
+            array (t := i64) (bpPtr + BitVec.ofNat 64 (8 * p3Nat)) (bpWs.drop p3Nat) ⋆
+            array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+            region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+            region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+            bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) mN := hmN
+      rw [bv_mul8_eq_ofNat hpos30, hp2M8] at hmN'
+      have h1 := hslice2.2 (array (t := i64) (scr + 1024#64) soaN ⋆
+        array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
+        region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+        region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+        bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) mN (by framecalc using hmN')
+      framecalc using h1
+    have hret0N : Q (0#64, ()) mN :=
+      hret0 mN (by have h := hUnPair t0' t1' t2' al' soaN soa2 mN (by omega) hs2L
+                     (by framecalc using hmNJoin)
+                   framecalc using h)
+    refine wp_let_cmp_eq_var_ret0 hret0N fun hrNNe => ?_
+    have hrNNe' : rN ≠ 0xFFFFFFFFFFFFFFFF#64 := fun h => hrNNe (h.trans BitVec.ofNat_eq_ofNat)
+    obtain ⟨_, hrNLe, hevN⟩ := hmulOk hrNNe'
+    refine wp_bv_next_poly_pos ?_; dsimp only
+    refine wp_let_add_imm_bv ?_; dsimp only; simp only [wp]
+    let p3Bv := p2Bv + 1#64 + 3#64 * n2Bv
+    have hp3Eq : p3Bv.toNat = p3Nat := by
+      dsimp only [p3Bv]
+      rw [bv_pos_step_eq (by rw [hp2Eq, congrArg BitVec.toNat hn2Eq]; omega),
+        hp2Eq, congrArg BitVec.toNat hn2Eq]; omega
+    have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := bv64_toNat_add_one (by omega)
+    refine ihL (rN, p3Bv, jBv + 1#64, ()) mN (by dsimp only; rw [hj1]; omega)
+      ⟨by omega, hrNLe, done ++ [(a, b)], rest', soaN,
+        by rw [hpEq, hrestEq, List.append_assoc]; rfl,
+        by rw [hj1, hp3Eq, show countBv.toNat - (jBv.toNat + 1) =
+          countBv.toNat - jBv.toNat - 1 by omega]; exact hrP,
+        by omega, hmNJoin, fun M ρ => ?_⟩
+    have hne := hevN ((nvAndW.toNat / 256) % 256) (validWidth_le64 hw)
+      (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+        (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
+    have hneg1 : (0xFFFFFFFFFFFFFFFF : BitVec 64) = 0xFFFFFFFFFFFFFFFF#64 :=
+      BitVec.ofNat_eq_ofNat.symm
+    change evalPoly _ (termsSlice soaN capBv.toNat 0 rN.toNat) =
+      evalPoly _ (termsSlice soaCur capBv.toNat 0 accBv.toNat) +
+      (0xFFFFFFFFFFFFFFFF : BitVec 64).truncate _ * _ at hne
+    rw [hevL M ρ, hneg1, truncate_neg_one (validWidth_le64 hw), BitVec.neg_mul,
+      BitVec.one_mul, ← BitVec.sub_eq_add_neg] at hne
+    have hs1 : evalSop (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+        (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) [(a, b)] =
+        evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+          (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) a *
+        evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+          (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) b := by
+      simp [evalSop]
+    dsimp only
+    rw [hne, bv_evalSop_append, hs1, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
+      BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.neg_add, BitVec.sub_eq_add_neg]
+  · dsimp only at hjGe; change countBv.toNat ≤ jBv.toNat at hjGe
+    have hjEq : countBv.toNat - jBv.toNat = 0 := by omega
+    rw [hjEq] at hremP
+    obtain ⟨rfl, _⟩ := bv_parsePairsAt_zero_elim hremP
+    rw [List.append_nil] at hpEq; subst hpEq
+    have hmSort : (array (t := i64) (scr + 1024#64) (soaCur ++ soa2) ⋆
+        (bytes bpPtr bpBytes ⋆ region scr 768 ⋆
+          array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
+          region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
+          bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml :=
+      bv_soa_merge_pair hsoaL (by framecalc using hmL)
+    refine wp_bv_sort_at hSort hmSort (by simp [hsoaL, hs2L]; omega) haccLe hcap30
+      fun soaS m3 hsoaSL hperm hm3 => ?_
+    have hsoaSL' : soaS.length = 6 * capBv.toNat := by simp [hsoaL, hs2L] at hsoaSL; omega
+    refine wp_bv_check_zero_at hZero hm3 (by change 3 * capBv.toNat ≤ soaS.length; omega)
+      haccLe hcap30 hw hmaskEq fun rc h01 hzeroOk => ?_; dsimp only; simp only [wp]
+    have hmFinal : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+        bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+        region scr st.subWorkLen.toNat ⋆ R) m3 := by
+      have h := hUnAll t0' t1' t2' al' soaS m3 hsoaSL' (by framecalc using hm3)
+      framecalc using h
+    refine hQ rc m3 h01 hmFinal fun hrc1 M ρ => ?_
+    have h0 := hzeroOk hrc1 (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
+      (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
+    rw [evalPoly_perm _ hperm,
+      bv_termsSlice_append_left soaCur soa2 capBv.toNat accBv.toNat hsoaL haccLe,
+      hevL M ρ] at h0
+    exact bv_eq_of_sub_zero h0
+
 theorem sc_bv_check_sop_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
     (hRd64 : Γ.Has "sc_rd64" scRd64Spec)
@@ -646,193 +931,13 @@ theorem sc_bv_check_sop_wp (Γ : Env)
       obtain ⟨_, _, hr0Le, hev0⟩ := haccOk hr0Ne'
       rw [hpk.2] at hs1_0 hr0Le
       refine wp_let_add_imm_bv ?_; dsimp only
-      -- Loop `while (j < count)`
-      refine wp_loop_inv (ts := [i64, i64, i64])
-        (fun (accBv, posBv, jBv, ()) ml =>
-          jBv.toNat ≤ countBv.toNat ∧ accBv.toNat ≤ capBv.toNat ∧
-          ∃ (done rest : List (List BvTerm × List BvTerm)) (soaCur : List (BitVec 64)),
-            pairs = done ++ rest ∧
-            parsePairsAt bpWs (countBv.toNat - jBv.toNat) posBv.toNat = some (rest, endW) ∧
-            soaCur.length = 3 * capBv.toNat ∧
-            (bytes bpPtr bpBytes ⋆ array (t := i64) (scr + 1024#64) soaCur ⋆
-              array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-              region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-              region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-              bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) ml ∧
-            ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-              let env := mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-                (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))
-              evalPoly env (termsSlice soaCur capBv.toNat 0 accBv.toNat) =
-                evalBvNode prob M ρ ((nvAndW.toNat / 256) % 256) tidBv.toNat -
-                evalSop env done)
-        (fun (_, _, jBv, ()) _ => countBv.toNat - jBv.toNat)
-        (by rintro Jl hJl; simp only [wp]
-            refine hJl (r0, startWBv, 0#64, ()) m1 ⟨Nat.zero_le _, hr0Le, [], pairs, soa1_0, rfl,
-              by change parsePairsAt bpWs (countBv.toNat - 0) startWBv.toNat = _
-                 rw [Nat.sub_zero, hstW, hcntE]; exact hpairs, hs1_0,
-              by framecalc using hm1, fun M ρ => ?_⟩
-            have h1 := hev0 M ρ; rw [hpk.1, hpk.2, hnvE] at h1
-            change evalPoly _ (termsSlice soa1_0 capBv.toNat 0 r0.toNat) =
-              evalPoly _ (termsSlice soa1 capBv.toNat 0 0) +
-                (1#64).truncate _ * evalBvNode _ _ _ _ _ at h1
-            rw [show termsSlice soa1 capBv.toNat 0 0 = [] from rfl, evalPoly_nil,
-              BitVec.zero_add, truncate_one (validWidth_pos hw), BitVec.one_mul] at h1
-            simpa [evalSop] using h1) ?_
-      rintro Jl ⟨accBv, posBv, jBv, ⟨⟩⟩ ml ⟨hjLe, haccLe, done, rest, soaCur, hpEq, hremP,
-        hsoaL, hmL, hevL⟩ ihL
-      try dsimp only [Blocks.get]
-      refine wp_let_cmp_ult_split (fun hjLt => ?_) (fun hjGe => ?_)
-      · dsimp only at hjLt; change jBv.toNat < countBv.toNat at hjLt
-        rw [show countBv.toNat - jBv.toNat =
-          (countBv.toNat - jBv.toNat - 1) + 1 by omega] at hremP
-        obtain ⟨a, b, p2Nat, p3Nat, rest', haP, hbP, hrP, hrestEq⟩ :=
-          bv_parsePairsAt_succ_elim hremP
-        obtain ⟨hp1Lt, _, _, hp2Def⟩ := bv_parsePolyAt_pos_elim haP
-        obtain ⟨hp2Lt, _, _, hp3Def⟩ := bv_parsePolyAt_pos_elim hbP
-        have hpos30 : posBv.toNat < 2 ^ 30 := by omega
-        have hp230 : p2Nat < 2 ^ 30 := by omega
-        have hp3Le : p3Nat ≤ bpWs.length := (parsePolyAt_of_slice hbP).2.2.1
-        have hbpL : (bytes bpPtr bpBytes ⋆ (array (t := i64) (scr + 1024#64) soaCur ⋆
-            array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-            region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-            region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-            bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml := by framecalc using hmL
-        refine wp_bv_mul8 ?_; dsimp only
-        have hm8_1 : (posBv * 8#64).toNat = 8 * posBv.toNat := by
-          simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-        refine wp_rd64_at hRd64 hbpL hbp60 (by rw [hm8_1]; omega) ?_; dsimp only
-        let n1Bv := rd64Bv64 bpBytes (posBv * 8#64).toNat
-        have hn1Eq : n1Bv = bpWs.getD posBv.toNat 0#64 := by
-          dsimp only [n1Bv]; rw [hm8_1]; exact bv_rd64Bv64_of_bytesOf hbo hp1Lt
-        refine wp_bv_next_poly_pos ?_; dsimp only
-        let p2Bv := posBv + 1#64 + 3#64 * n1Bv
-        have hp2Eq : p2Bv.toNat = p2Nat := by
-          dsimp only [p2Bv]
-          rw [bv_pos_step_eq (by rw [congrArg BitVec.toNat hn1Eq]; omega),
-            congrArg BitVec.toNat hn1Eq]; omega
-        refine wp_bv_mul8 ?_; dsimp only
-        have hm8_2 : (p2Bv * 8#64).toNat = 8 * p2Nat := by
-          simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hp2Eq]; omega
-        refine wp_rd64_at hRd64 hbpL hbp60 (by rw [hm8_2]; omega) ?_; dsimp only
-        let n2Bv := rd64Bv64 bpBytes (p2Bv * 8#64).toNat
-        have hn2Eq : n2Bv = bpWs.getD p2Nat 0#64 := by
-          dsimp only [n2Bv]; rw [hm8_2]; exact bv_rd64Bv64_of_bytesOf hbo hp2Lt
-        have hslice2 := bv_bytes64_slice_2 hbo (by omega)
-          (p1 := posBv.toNat) (p2 := p2Nat) (p3 := p3Nat)
-          (by omega) (by omega) hp3Le hbpL
-        have haS := parsePolyAt_of_slice haP
-        have hbS := parsePolyAt_of_slice hbP
-        have hp2M8 : p2Bv * 8#64 = BitVec.ofNat 64 (8 * p2Nat) := by
-          rw [bv_mul8_eq_ofNat (by omega), hp2Eq]
-        have hmMul : (array (t := i64) (bpPtr + posBv * 8#64)
-            ((bpWs.drop posBv.toNat).take (p2Nat - posBv.toNat)) ⋆
-            array (t := i64) (bpPtr + p2Bv * 8#64)
-              ((bpWs.drop p2Nat).take (p3Nat - p2Nat)) ⋆
-            array (t := i64) (scr + 1024#64) soaCur ⋆
-            (array (t := i64) bpPtr (bpWs.take posBv.toNat) ⋆
-              array (t := i64) (bpPtr + BitVec.ofNat 64 (8 * p3Nat)) (bpWs.drop p3Nat) ⋆
-              array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-              region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-              region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-              bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml := by
-          rw [bv_mul8_eq_ofNat hpos30, hp2M8]
-          have h1 := hslice2.1; framecalc using h1
-        refine wp_bv_mul_acc_ptrs hMulAcc hmMul haS.1 hbS.1 (by omega) (by omega)
-          (by change 3 * capBv.toNat ≤ soaCur.length; omega) haccLe hcap30
-          fun rN soaN mN hsoaNL hmN hmulOk => ?_
-        have hmNJoin : (bytes bpPtr bpBytes ⋆ array (t := i64) (scr + 1024#64) soaN ⋆
-            array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-            region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-            region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-            bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) mN := by
-          have hmN' : (array (t := i64) (bpPtr + posBv * 8#64)
-              ((bpWs.drop posBv.toNat).take (p2Nat - posBv.toNat)) ⋆
-              array (t := i64) (bpPtr + p2Bv * 8#64)
-                ((bpWs.drop p2Nat).take (p3Nat - p2Nat)) ⋆
-              array (t := i64) (scr + 1024#64) soaN ⋆
-              (array (t := i64) bpPtr (bpWs.take posBv.toNat) ⋆
-                array (t := i64) (bpPtr + BitVec.ofNat 64 (8 * p3Nat)) (bpWs.drop p3Nat) ⋆
-                array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-                region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-                region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-                bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) mN := hmN
-          rw [bv_mul8_eq_ofNat hpos30, hp2M8] at hmN'
-          have h1 := hslice2.2 (array (t := i64) (scr + 1024#64) soaN ⋆
-            array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * capBv.toNat)) soa2 ⋆
-            region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-            region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-            bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R) mN (by framecalc using hmN')
-          framecalc using h1
-        have hret0N : Q (0#64, ()) mN :=
-          hret0 mN (by have h := hUnPair t0' t1' t2' al' soaN soa2 mN (by omega) hs2L
-                         (by framecalc using hmNJoin)
-                       framecalc using h)
-        refine wp_let_cmp_eq_var_ret0 hret0N fun hrNNe => ?_
-        have hrNNe' : rN ≠ 0xFFFFFFFFFFFFFFFF#64 := fun h => hrNNe (h.trans BitVec.ofNat_eq_ofNat)
-        obtain ⟨_, hrNLe, hevN⟩ := hmulOk hrNNe'
-        refine wp_bv_next_poly_pos ?_; dsimp only
-        refine wp_let_add_imm_bv ?_; dsimp only; simp only [wp]
-        let p3Bv := p2Bv + 1#64 + 3#64 * n2Bv
-        have hp3Eq : p3Bv.toNat = p3Nat := by
-          dsimp only [p3Bv]
-          rw [bv_pos_step_eq (by rw [hp2Eq, congrArg BitVec.toNat hn2Eq]; omega),
-            hp2Eq, congrArg BitVec.toNat hn2Eq]; omega
-        have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := bv64_toNat_add_one (by omega)
-        refine ihL (rN, p3Bv, jBv + 1#64, ()) mN (by dsimp only; rw [hj1]; omega)
-          ⟨by omega, hrNLe, done ++ [(a, b)], rest', soaN,
-            by rw [hpEq, hrestEq, List.append_assoc]; rfl,
-            by rw [hj1, hp3Eq, show countBv.toNat - (jBv.toNat + 1) =
-              countBv.toNat - jBv.toNat - 1 by omega]; exact hrP,
-            by omega, hmNJoin, fun M ρ => ?_⟩
-        have hne := hevN ((nvAndW.toNat / 256) % 256) (validWidth_le64 hw)
-          (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-            (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
-        have hneg1 : (0xFFFFFFFFFFFFFFFF : BitVec 64) = 0xFFFFFFFFFFFFFFFF#64 :=
-          BitVec.ofNat_eq_ofNat.symm
-        change evalPoly _ (termsSlice soaN capBv.toNat 0 rN.toNat) =
-          evalPoly _ (termsSlice soaCur capBv.toNat 0 accBv.toNat) +
-          (0xFFFFFFFFFFFFFFFF : BitVec 64).truncate _ * _ at hne
-        rw [hevL M ρ, hneg1, truncate_neg_one (validWidth_le64 hw), BitVec.neg_mul,
-          BitVec.one_mul, ← BitVec.sub_eq_add_neg] at hne
-        have hs1 : evalSop (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-            (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) [(a, b)] =
-            evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-              (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) a *
-            evalPoly (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-              (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256))) b := by
-          simp [evalSop]
-        dsimp only
-        rw [hne, bv_evalSop_append, hs1, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
-          BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.neg_add, BitVec.sub_eq_add_neg]
-      · -- Loop exit (`j == count`)
-        dsimp only at hjGe; change countBv.toNat ≤ jBv.toNat at hjGe
-        have hjEq : countBv.toNat - jBv.toNat = 0 := by omega
-        rw [hjEq] at hremP
-        obtain ⟨rfl, _⟩ := bv_parsePairsAt_zero_elim hremP
-        rw [List.append_nil] at hpEq; subst hpEq
-        have hmSort : (array (t := i64) (scr + 1024#64) (soaCur ++ soa2) ⋆
-            (bytes bpPtr bpBytes ⋆ region scr 768 ⋆
-              array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
-              region (scr + 800#64) 224 ⋆ Rem ⋆ SundanceStateAt st.workPtr st ⋆
-              bytes st.probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ R)) ml :=
-          bv_soa_merge_pair hsoaL (by framecalc using hmL)
-        refine wp_bv_sort_at hSort hmSort (by simp [hsoaL, hs2L]; omega) haccLe hcap30
-          fun soaS m3 hsoaSL hperm hm3 => ?_
-        have hsoaSL' : soaS.length = 6 * capBv.toNat := by simp [hsoaL, hs2L] at hsoaSL; omega
-        refine wp_bv_check_zero_at hZero hm3 (by change 3 * capBv.toNat ≤ soaS.length; omega)
-          haccLe hcap30 hw hmaskEq fun rc h01 hzeroOk => ?_; dsimp only; simp only [wp]
-        have hmFinal : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
-            bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
-            region scr st.subWorkLen.toNat ⋆ R) m3 := by
-          have h := hUnAll t0' t1' t2' al' soaS m3 hsoaSL' (by framecalc using hm3)
-          framecalc using h
-        refine hQ rc m3 h01 hmFinal fun hrc1 M ρ => ?_
-        have h0 := hzeroOk hrc1 (mkBvPolyEnv prob M ρ ((nvAndW.toNat / 256) % 256)
-          (bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)))
-        rw [evalPoly_perm _ hperm,
-          bv_termsSlice_append_left soaCur soa2 capBv.toNat accBv.toNat hsoaL haccLe,
-          hevL M ρ] at h0
-        exact bv_eq_of_sub_zero h0) ?_
+      exact wp_bv_check_sop_soa_loop hRd64 hMulAcc hSort hZero hw hbo hws30 hbpLen hbp60 hpairs
+        hmaskEq hcap30 hs1_0 hs2L hr0Le hm1
+        (fun M ρ => by have h1 := hev0 M ρ; rwa [hpk.1, hpk.2, hnvE] at h1)
+        (fun a0 a1 a2 a3 s1 s2 m' h1 h2 hm => by
+          have h := hUnPair a0 a1 a2 a3 s1 s2 m' h1 h2 (by framecalc using hm); framecalc using h)
+        (fun a0 a1 a2 a3 sA m' h1 hm => by
+          have h := hUnAll a0 a1 a2 a3 sA m' h1 (by framecalc using hm); framecalc using h) hQ) ?_
   -- `if (count == 1)` fast path
   rintro Jfall hJfall
   refine wp_let_cmp_eq_imm_split (fun hcnt1 => ?_) (fun _ => by
@@ -1392,6 +1497,145 @@ private theorem wp_bv_pool_off_g {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var o.fst, ())) k) m := by
   sym => fsteps_nogrp; tactic => exact hk
 
+private theorem wp_bv_justify_goal_pooled_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m1 : Mem 64}
+    {st : SundanceStateView} {prob : SundanceProb}
+    {probBytes certPref vmapBytes bpBytes : List UInt8}
+    {factTerms : List (BitVec 32)} {bpWs : List (BitVec 64)}
+    {stepIdx : Nat} {step : DecodedStep} {bp : BvPolyProb} {nd : NodeRec}
+    {vmapPtr nvAndW bpPtr poolOff curBv poBv lenBv : BitVec 64} {R : Mem 64 → Prop}
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
+    (hGoal : Γ.Has "sc_bv_match_goal_lit" scBvMatchGoalLitSpec)
+    (hprob : decodeProbBytes? probBytes = some prob)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hw : ValidWidth ((nvAndW.toNat / 256) % 256))
+    (hbpW : bp.width = (nvAndW.toNat / 256) % 256)
+    (hvmap : BvVmapValid prob vmapBytes (nvAndW.toNat % 256) ((nvAndW.toNat / 256) % 256))
+    (hbo : bytesOf (t := i64) bpWs = bpBytes) (hws30 : bpWs.length < 2 ^ 30)
+    (hparse : parseProbWords bpWs = some bp) (hsw32 : st.subWorkLen.toNat < 2 ^ 32)
+    (hpoEq : poolOff.toNat = prob.hdr.layout.poolOff)
+    (hcurLt : curBv.toNat < prob.nodes.size)
+    (hndAt : prob.nodes[curBv.toNat]? = some nd)
+    (hopEq : nd.op = NodeOp.or.toUInt16) (harEq : nd.ar = .pooled)
+    (hpoE : poBv.toNat = nd.a0.toNat) (hlenE : lenBv.toNat = nd.a1.toNat)
+    (hpFit : nd.a0.toNat + nd.a1.toNat ≤ prob.pool.size)
+    (hm1' : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+      bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+      region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) m1)
+    (hcurNeg : ∀ (M : Model (probToSig prob)),
+      ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
+      ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofNat curBv.toNat))
+    (hQ : ∀ rc m', rc = 0#64 ∨ rc = 1#64 →
+      (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+        bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+        array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+        region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) m' →
+      (rc = 1#64 →
+        let vmap := bvVmapFromBytes vmapBytes (nvAndW.toNat % 256)
+        ∀ (M : Model (probToSig prob)), evalProb prob M →
+          (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
+            evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
+          ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
+          evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width vmap) bp.lhsProds ≠
+            evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width vmap) bp.rhsProds) →
+      Q (rc, ()) m') :
+    wp Γ Q X (.group (sig := [[i64]]) (fun Js => .cons (fun p =>
+      .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var p.fst, Arg.var lenBv, ())) fun p1 =>
+      .jnz (Arg.var p1.fst)
+        (.let_ (Op.mk (.add i64) (Arg.var poBv, Arg.var p.fst, ())) fun p2 =>
+        .let_ (Op.mk (.mul i64) (Arg.var p2.fst, Arg.imm 4, ())) fun p3 =>
+        .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p3.fst, ())) fun p4 =>
+        .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+          (Arg.var st.probPtr, Arg.var p4.fst, ()) fun p5 =>
+        .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "sc_bv_match_goal_lit"
+          (Arg.var st.workPtr, Arg.var p5.fst, Arg.imm 0, Arg.var vmapPtr,
+            Arg.var nvAndW, Arg.var bpPtr, ()) fun p6 =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p6.fst, Arg.imm 1, ())) fun p7 =>
+        .jnz (Arg.var p7.fst) (.ret (Arg.imm 1, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p8 =>
+          .jump Js.fst (Arg.var p8.fst, ())))
+        (.ret (Arg.imm 0, ()))) .nil)
+      (fun Js => .jump Js.fst (Arg.imm 0, ()))) m1 := by
+  have hpv := ProbWireView.of_decode hprob
+  have hplen60 := hpv.len_lt; have hpoB := hpv.pool_bound; have hnNodes32 := hpv.nNodes_lt
+  have hret0 : ∀ m', (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+      bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+      region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) m' → Q (0#64, ()) m' :=
+    fun m' hm' => hQ 0#64 m' (Or.inl rfl) hm' (fun h => absurd h (by decide))
+  refine wp_loop_inv (ts := [i64])
+    (fun (kBv, ()) mlK => kBv.toNat ≤ lenBv.toNat ∧
+      (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+        bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+        array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+        region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) mlK)
+    (fun (kBv, ()) _ => lenBv.toNat - kBv.toNat)
+    (by rintro Jk hJk; simp only [wp]; exact hJk (0#64, ()) m1 ⟨Nat.zero_le _, hm1'⟩) ?_
+  rintro Jk ⟨kBv, ⟨⟩⟩ mlK ⟨hkLe, hmK⟩ ihK
+  try dsimp only [Blocks.get]
+  refine wp_let_cmp_ult_split (fun hkLt => ?_) (fun _ => by
+    simp only [wp]; exact hret0 mlK hmK)
+  dsimp only at hkLt; change kBv.toNat < lenBv.toNat at hkLt
+  have hpOff : (poolOff + (poBv + kBv) * 4#64).toNat =
+      prob.hdr.layout.poolOff + 4 * (poBv.toNat + kBv.toNat) := by
+    rw [bv64_add_add_mul4_toNat_fast (by rw [hpoEq]; omega), hpoEq]
+  have hpbK : (bytes st.probPtr probBytes ⋆ (SundanceStateAt st.workPtr st ⋆
+      bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+      region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R)) mlK := by
+    framecalc using hmK
+  refine wp_bv_pool_off_g ?_; dsimp only
+  refine wp_rd32_at hRd32 hpbK hplen60
+    (by change (poolOff + (poBv + kBv) * 4#64).toNat + 4 ≤ _; rw [hpOff]; omega) ?_
+  dsimp only
+  let lkBv := rd32Bv64 probBytes (poolOff + (poBv + kBv) * 4#64).toNat
+  let dk := rd32Bs probBytes (prob.hdr.layout.poolOff + 4 * (poBv.toNat + kBv.toNat))
+  have hdkAt : prob.pool[poBv.toNat + kBv.toNat]? = some dk :=
+    hpv.pool_get (poBv.toNat + kBv.toNat) (by omega)
+  have hlkE : lkBv.toNat = dk.toNat := by
+    dsimp only [lkBv, dk]; rw [rd32Bv64_toNat, hpOff]
+  have hlkLt : lkBv.toNat < prob.nodes.size := by
+    have hch := (hwf.1.2 curBv.toNat hcurLt nd hndAt).2.2 dk.toNat (by
+      unfold dagNodeChildIds; rw [harEq]
+      refine List.mem_map.mpr ⟨dk, ?_, rfl⟩
+      rw [Array.mem_toList_iff, Array.mem_iff_getElem]
+      refine ⟨kBv.toNat, by simp [probToDag]; omega, ?_⟩
+      rw [Array.getElem_extract]
+      have hget := hdkAt
+      rw [Array.getElem?_eq_getElem (by omega), Option.some.injEq] at hget
+      simpa [probToDag, hpoE] using hget)
+    omega
+  have hmLitK : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+      bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆
+      (bytes st.certPtr certPref ⋆
+        array (t := i32) (st.workPtr + st.factOff) factTerms ⋆ R)) mlK := by
+    framecalc using hmK
+  refine wp_bv_match_goal_lit_at hGoal hprob hwf htyp hw hbpW hvmap hlkLt (by decide)
+    hbo hws30 hparse hsw32 hmLitK fun rcK mK _ hmK' hokK => ?_
+  have hmK'' : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
+      bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
+      array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
+      region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) mK := by
+    framecalc using hmK'
+  refine wp_let_cmp_eq_imm_split (fun hrcK => ?_) (fun _ => ?_)
+  · refine hQ 1#64 mK (Or.inr rfl) hmK'' fun _ M _ _ hnc => hokK hrcK M (defaultVarEnv M) ?_
+    simp only [show (0 = 0#64) ↔ True by decide, ↓reduceIte]
+    change ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofNat lkBv.toNat)
+    rw [hlkE, UInt32.ofNat_toNat]
+    intro hdkH
+    have hncC := hcurNeg M hnc
+    have hcurU32 : (UInt32.ofNat curBv.toNat).toNat = curBv.toNat := by
+      change curBv.toNat % 2 ^ 32 = curBv.toNat; exact Nat.mod_eq_of_lt (by omega)
+    have hpool := (evalBoolNode_or_pooled_iff hwf htyp M (defaultVarEnv M)
+      (tid := UInt32.ofNat curBv.toNat) (by rw [hcurU32]; exact hndAt) hopEq harEq).mpr
+      ⟨kBv.toNat, by omega, dk, by rw [← hpoE]; exact hdkAt, hdkH⟩
+    exact hncC hpool
+  · refine wp_let_add_imm_bv ?_; dsimp only; simp only [wp]
+    have hk1 : (kBv + 1#64).toNat = kBv.toNat + 1 := bv64_toNat_add_one (by omega)
+    exact ihK (kBv + 1#64, ()) mK (by dsimp only; rw [hk1]; omega) ⟨by omega, hmK''⟩
+
 theorem sc_bv_justify_goal_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
     (hProbSec : Γ.Has "sc_prob_section_off" scProbSectionOffSpec)
@@ -1728,77 +1972,8 @@ theorem sc_bv_justify_goal_wp (Γ : Env)
         have hpFit : nd.a0.toNat + nd.a1.toNat ≤ prob.pool.size := by
           obtain ⟨n', hn', _, _, hbody⟩ := htyp.2 curBv.toNat hcurLt
           rw [hndAt, Option.some.injEq] at hn'; subst hn'; rw [harEq] at hbody; exact hbody.1
-        refine wp_loop_inv (ts := [i64])
-          (fun (kBv, ()) mlK => kBv.toNat ≤ lenBv.toNat ∧
-            (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
-              bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
-              array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
-              region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) mlK)
-          (fun (kBv, ()) _ => lenBv.toNat - kBv.toNat)
-          (by rintro Jk hJk; simp only [wp]; exact hJk (0#64, ()) m1 ⟨Nat.zero_le _, hm1'⟩) ?_
-        rintro Jk ⟨kBv, ⟨⟩⟩ mlK ⟨hkLe, hmK⟩ ihK
-        try dsimp only [Blocks.get]
-        refine wp_let_cmp_ult_split (fun hkLt => ?_) (fun _ => by
-          simp only [wp]; exact hret0 mlK hmK)
-        dsimp only at hkLt; change kBv.toNat < lenBv.toNat at hkLt
-        have hpOff : (poolOff + (poBv + kBv) * 4#64).toNat =
-            prob.hdr.layout.poolOff + 4 * (poBv.toNat + kBv.toNat) := by
-          rw [bv64_add_add_mul4_toNat_fast (by rw [hpoEq]; omega), hpoEq]
-        have hpbK : (bytes st.probPtr probBytes ⋆ (SundanceStateAt st.workPtr st ⋆
-            bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
-            array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
-            region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R)) mlK := by
-          framecalc using hmK
-        refine wp_bv_pool_off_g ?_; dsimp only
-        refine wp_rd32_at hRd32 hpbK hplen60
-          (by change (poolOff + (poBv + kBv) * 4#64).toNat + 4 ≤ _; rw [hpOff]; omega) ?_
-        dsimp only
-        let lkBv := rd32Bv64 probBytes (poolOff + (poBv + kBv) * 4#64).toNat
-        let dk := rd32Bs probBytes (prob.hdr.layout.poolOff + 4 * (poBv.toNat + kBv.toNat))
-        have hdkAt : prob.pool[poBv.toNat + kBv.toNat]? = some dk :=
-          hpv.pool_get (poBv.toNat + kBv.toNat) (by omega)
-        have hlkE : lkBv.toNat = dk.toNat := by
-          dsimp only [lkBv, dk]; rw [rd32Bv64_toNat, hpOff]
-        have hlkLt : lkBv.toNat < prob.nodes.size := by
-          have hch := (hwf.1.2 curBv.toNat hcurLt nd hndAt).2.2 dk.toNat (by
-            unfold dagNodeChildIds; rw [harEq]
-            refine List.mem_map.mpr ⟨dk, ?_, rfl⟩
-            rw [Array.mem_toList_iff, Array.mem_iff_getElem]
-            refine ⟨kBv.toNat, by simp [probToDag]; omega, ?_⟩
-            rw [Array.getElem_extract]
-            have hget := hdkAt
-            rw [Array.getElem?_eq_getElem (by omega), Option.some.injEq] at hget
-            simpa [probToDag, hpoE] using hget)
-          omega
-        have hmLitK : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
-            bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
-            region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆
-            (bytes st.certPtr certPref ⋆
-              array (t := i32) (st.workPtr + st.factOff) factTerms ⋆ R)) mlK := by
-          framecalc using hmK
-        refine wp_bv_match_goal_lit_at hGoal hprob hwf htyp hw hbpW hvmap hlkLt (by decide)
-          hbo hws30 hparse hsw32 hmLitK fun rcK mK _ hmK' hokK => ?_
-        have hmK'' : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
-            bytes st.certPtr certPref ⋆ bytes vmapPtr vmapBytes ⋆ bytes bpPtr bpBytes ⋆
-            array (t := i32) (st.workPtr + st.factOff) factTerms ⋆
-            region (st.workPtr + st.subWorkOff) st.subWorkLen.toNat ⋆ R) mK := by
-          framecalc using hmK'
-        refine wp_let_cmp_eq_imm_split (fun hrcK => ?_) (fun _ => ?_)
-        · refine hQ 1#64 mK (Or.inr rfl) hmK'' fun _ M _ _ hnc => hokK hrcK M (defaultVarEnv M) ?_
-          simp only [show (0 = 0#64) ↔ True by decide, ↓reduceIte]
-          change ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofNat lkBv.toNat)
-          rw [hlkE, UInt32.ofNat_toNat]
-          intro hdkH
-          have hncC := hcurNeg M hnc
-          have hcurU32 : (UInt32.ofNat curBv.toNat).toNat = curBv.toNat := by
-            change curBv.toNat % 2 ^ 32 = curBv.toNat; exact Nat.mod_eq_of_lt (by omega)
-          have hpool := (evalBoolNode_or_pooled_iff hwf htyp M (defaultVarEnv M)
-            (tid := UInt32.ofNat curBv.toNat) (by rw [hcurU32]; exact hndAt) hopEq harEq).mpr
-            ⟨kBv.toNat, by omega, dk, by rw [← hpoE]; exact hdkAt, hdkH⟩
-          exact hncC hpool
-        · refine wp_let_add_imm_bv ?_; dsimp only; simp only [wp]
-          have hk1 : (kBv + 1#64).toNat = kBv.toNat + 1 := bv64_toNat_add_one (by omega)
-          exact ihK (kBv + 1#64, ()) mK (by dsimp only; rw [hk1]; omega) ⟨by omega, hmK''⟩
+        exact wp_bv_justify_goal_pooled_loop hRd32 hGoal hprob hwf htyp hw hbpW hvmap hbo hws30
+          hparse hsw32 hpoEq hcurLt hndAt hopEq harEq hpoE hlenE hpFit hm1' hcurNeg hQ
 
 end
 

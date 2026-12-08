@@ -1381,11 +1381,13 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubCc
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLfk1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLfk1b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLfk2a
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLfk2aAux
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLfk2b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLiaBb1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLiaBb2
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLrat1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLrat2
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubLrat2Aux
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate2
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate3
