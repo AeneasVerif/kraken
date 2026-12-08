@@ -446,8 +446,9 @@ end HostParityAndBench
 #assert_std3 x25519_x64_exists_returns
 #assert_std3 x25519_x64_rfc7748_dh_shared_secret
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``x25519Verified6Raw, ``x25519Verified6,
-      ``x25519_fastinterp_eq_spec, ``x25519_fastinterp_reject_invalid_len]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``x25519Verified6Raw, ``x25519Verified6,
+        ``x25519_fastinterp_eq_spec, ``x25519_fastinterp_reject_invalid_len]
 
 end LeanQbeTest.T.X25519Test

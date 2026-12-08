@@ -149,9 +149,10 @@ assert_std3 cc_x64_diseq_sound
 assert_std3 cc_x64_consistent
 assert_std3 cc_x64_exists_returns
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``ccVerified6, ``cc_fastinterp_eq_sound,
-      ``cc_fastinterp_eq_typed_sound, ``cc_fastinterp_diseq_unsat_sound]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``ccVerified6, ``cc_fastinterp_eq_sound,
+        ``cc_fastinterp_eq_typed_sound, ``cc_fastinterp_diseq_unsat_sound]
 
 /-! ## 3. End-to-End `FastInterp` (`SlotAlloc` + `Fuse` + `Pack64`) Functional Tests -/
 

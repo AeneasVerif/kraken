@@ -70,9 +70,10 @@ assert_std3 lfkDirectReal
 assert_std3 lfk_direct_x64_spec
 assert_std3 lfk_direct_x64_sound
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``grindWasmVerified6, ``grindWasm_fastinterp_rc_sound,
-      ``lfkDirectVerified6, ``lfk_direct_fastinterp_sound]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``grindWasmVerified6, ``grindWasm_fastinterp_rc_sound,
+        ``lfkDirectVerified6, ``lfk_direct_fastinterp_sound]
 
 /-! ## 2. Kernel-Checked Conditional Open-Term Refutation (Zero Certificate!) -/
 

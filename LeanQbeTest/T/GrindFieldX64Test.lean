@@ -156,9 +156,10 @@ theorem fieldX64_polyq_eq_end_to_end (hints : List x64Target.toIsa.Hints)
 
 /-! ## 3. `<= std3` Axiom Audits -/
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``fieldX64Hints, ``fieldX64Code, ``buildFieldX64Image, ``fieldSegChunks,
-      ``fieldUnitCert, ``fieldUnitCert_code_eq, ``fieldUnitReal,
-      ``fieldX64_rat_eq_end_to_end, ``fieldX64_polyq_eq_end_to_end]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``fieldX64Hints, ``fieldX64Code, ``buildFieldX64Image, ``fieldSegChunks,
+        ``fieldUnitCert, ``fieldUnitCert_code_eq, ``fieldUnitReal,
+        ``fieldX64_rat_eq_end_to_end, ``fieldX64_polyq_eq_end_to_end]
 
 end LeanQbeTest.T.GrindFieldX64Test
