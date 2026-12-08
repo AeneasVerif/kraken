@@ -47,7 +47,8 @@ public section
 
 theorem castDynVal?_self {R : Type} {U D : Nat → Type} (σ : SmtSort) (v : Value R U D σ) :
     castDynVal? σ (⟨σ, v⟩ : DynVal R U D) = some v := by
-  simp [castDynVal?]
+  dsimp only [castDynVal?]
+  simp only [↓reduceDIte]
 
 theorem castDynVal?_of_fst {R : Type} {U D : Nat → Type}
     {dv : DynVal R U D} {σ : SmtSort} (h : dv.1 = σ) :
@@ -68,13 +69,15 @@ theorem castDynList?_of_allEqSort {R : Type} {U D : Nat → Type} (σ : SmtSort)
     rcases castDynVal?_of_fst h.1 with ⟨x, hcx, _⟩
     rcases castDynList?_of_allEqSort σ h.2 with ⟨xs, hcxs, hlen⟩
     refine ⟨x :: xs, ?_, by simp [hlen]⟩
-    simp [castDynList?, hcx, hcxs]
+    dsimp only [castDynList?]
+    rw [hcx, hcxs]
+    rfl
 
 theorem castDynList?_singleton_of_fst {R : Type} {U D : Nat → Type}
     {σ : SmtSort} {dv : DynVal R U D} (h : dv.1 = σ) :
     ∃ x : Value R U D σ, castDynList? σ [dv] = some [x] ∧ dv = ⟨σ, x⟩ := by
   rcases castDynVal?_of_fst h with ⟨x, hcx, hdv⟩
-  exact ⟨x, by simp [castDynList?, hcx], hdv⟩
+  exact ⟨x, by dsimp only [castDynList?]; rw [hcx]; rfl, hdv⟩
 
 theorem castDynList?_pair_of_fst {R : Type} {U D : Nat → Type}
     {σ : SmtSort} {dv1 dv2 : DynVal R U D} (h1 : dv1.1 = σ) (h2 : dv2.1 = σ) :
@@ -82,7 +85,7 @@ theorem castDynList?_pair_of_fst {R : Type} {U D : Nat → Type}
       castDynList? σ [dv1, dv2] = some [x, y] ∧ dv1 = ⟨σ, x⟩ ∧ dv2 = ⟨σ, y⟩ := by
   rcases castDynVal?_of_fst h1 with ⟨x, hcx, hdv1⟩
   rcases castDynVal?_of_fst h2 with ⟨y, hcy, hdv2⟩
-  exact ⟨x, y, by simp [castDynList?, hcx, hcy], hdv1, hdv2⟩
+  exact ⟨x, y, by dsimp only [castDynList?]; rw [hcx, hcy]; rfl, hdv1, hdv2⟩
 
 theorem castDynArgs?_of_sorts {R : Type} {U D : Nat → Type} :
     ∀ {dom : List SmtSort} {dvs : List (DynVal R U D)},
@@ -95,7 +98,7 @@ theorem castDynArgs?_of_sorts {R : Type} {U D : Nat → Type} :
     simp only [List.map_cons, List.cons.injEq] at h
     rcases castDynVal?_of_fst h.1 with ⟨x, hcx, _⟩
     rcases castDynArgs?_of_sorts h.2 with ⟨xs, hcxs⟩
-    exact ⟨.cons x xs, by simp [castDynArgs?, hcx, hcxs]⟩
+    exact ⟨.cons x xs, by dsimp only [castDynArgs?]; rw [hcx, hcxs]; rfl⟩
 
 private theorem evalBvConcatLoop_of_sumBvWidths? {R : Type} {U D : Nat → Type} :
     ∀ (wAcc : Nat) (acc : BitVec wAcc) (rest : List (DynVal R U D)) (tw : Nat),
@@ -121,7 +124,7 @@ theorem evalBvConcat?_of_sumBvWidths? {R : Type} {U D : Nat → Type}
     (h : sumBvWidths? (dvs.map Sigma.fst) = some tw) :
     ∃ x : BitVec tw, evalBvConcat? dvs = some ⟨tw, x⟩ := by
   cases dvs with
-  | nil => simp [sumBvWidths?] at h
+  | nil => dsimp only [List.map, sumBvWidths?] at h; cases h
   | cons dv rest =>
     cases dv with
     | mk σ x0 =>
@@ -197,8 +200,8 @@ theorem symAppArgsMatchB_spec {acc : Array ValidNodeInfo} :
       (∀ c ∈ cs, c < acc.size) ∧
       (cs.map fun c => if h : c < acc.size then acc[c].sort else .bool) = dom
   | [], [], _ => ⟨(fun _ h => nomatch h), rfl⟩
-  | [], _ :: _, h => by simp [symAppArgsMatchB] at h
-  | _ :: _, [], h => by simp [symAppArgsMatchB] at h
+  | [], _ :: _, h => by dsimp only [List.map, symAppArgsMatchB] at h; cases h
+  | _ :: _, [], h => by dsimp only [List.map, symAppArgsMatchB] at h; cases h
   | c :: cs, s :: ss, h => by
     unfold symAppArgsMatchB at h
     by_cases hc : c < acc.size
@@ -438,40 +441,42 @@ private theorem evalDagPureOp?_coreArith_sound {d : DagView} (M : Model d.sig)
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨_, rfl⟩; exact ⟨True, rfl⟩
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨_, rfl⟩; exact ⟨False, rfl⟩
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨hcs, rfl⟩; rw [hcs] at hsort
     rcases vals_of_map_1 hsort with ⟨P, rfl⟩
     refine ⟨Ops.Core.smtNot P, ?_⟩
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, bind, Option.bind]
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, castDynVal?,
+      bind, Option.bind]
+    simp only [↓reduceDIte]
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨⟨_, hall⟩, rfl⟩; rw [← hsort] at hall
     rcases castDynList?_of_allEqSort .bool hall with ⟨ps, hps, _⟩
     refine ⟨foldLeft1 Ops.Core.smtAnd True ps, ?_⟩
     dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [hps, bind, Option.bind]
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    rw [hps]; rfl
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨⟨_, hall⟩, rfl⟩; rw [← hsort] at hall
     rcases castDynList?_of_allEqSort .bool hall with ⟨ps, hps, _⟩
     refine ⟨foldLeft1 Ops.Core.smtOr False ps, ?_⟩
     dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [hps, bind, Option.bind]
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    rw [hps]; rfl
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨⟨_, hall⟩, rfl⟩; rw [← hsort] at hall
     rcases castDynList?_of_allEqSort .bool hall with ⟨ps, hps, _⟩
     refine ⟨foldLeft1 Ops.Core.smtXor False ps, ?_⟩
     dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [hps, bind, Option.bind]
-  · simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    rw [hps]; rfl
+  · unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
     rcases htype with ⟨hcs, rfl⟩; rw [hcs] at hsort
     rcases vals_of_map_2 hsort with ⟨P, Q, rfl⟩
     refine ⟨Ops.Core.smtImp P Q, ?_⟩
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, bind, Option.bind]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, castDynVal?,
+      bind, Option.bind]
+    simp only [↓reduceDIte]
   · unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
     cases vals with
     | nil => simp at htype
@@ -518,7 +523,7 @@ private theorem evalDagPureOp?_coreArith_sound {d : DagView} (M : Model d.sig)
             rw [List.map_cons, allEqSort, List.map_cons, hall]; simp
           rcases castDynList?_of_allEqSort σ hallAll with ⟨xs, hcxs, _⟩
           refine ⟨Ops.Core.smtDistinct xs, ?_⟩
-          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]; simp [hcxs, bind, Option.bind]
+          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]; rw [hcxs]; rfl
   · unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
     cases hms : vals.map Sigma.fst with
     | nil => rw [hms] at htype; simp at htype
@@ -538,13 +543,14 @@ private theorem evalDagPureOp?_coreArith_sound {d : DagView} (M : Model d.sig)
               rcases htype with ⟨rfl, rfl⟩
               rcases vals_of_map_3 hms with ⟨c, t, e, rfl⟩
               refine ⟨Ops.Core.smtIte c t e, ?_⟩
-              dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-              simp [castDynVal?, bind, Option.bind]
+              dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynVal?, bind,
+                Option.bind]
+              simp only [↓reduceDIte]
       | _ => rw [hms] at htype; simp at htype
   all_goals
     letI : RealField M.R := M.realField
     first
-    | (simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    | (unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
        rcases htype with ⟨⟨_, hall⟩, rfl⟩; rw [← hsort] at hall
        first
        | (rcases castDynList?_of_allEqSort .int hall with ⟨ns, hns, _⟩
@@ -553,17 +559,17 @@ private theorem evalDagPureOp?_coreArith_sound {d : DagView} (M : Model d.sig)
        | (rcases castDynList?_of_allEqSort .real hall with ⟨xs, hxs, _⟩
           dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
           rw [hxs]; exact ⟨_, rfl⟩))
-    | (simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at htype
+    | (unfold checkOpTypingB at htype; simp only [Bool.and_eq_true, beq_iff_eq] at htype
        rcases htype with ⟨hcs, rfl⟩; rw [hcs] at hsort
        first
        | (rcases vals_of_map_1 hsort with ⟨a, rfl⟩
-          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-          simp only [castDynList?, castDynVal?, ↓reduceDIte, bind, Option.bind]
-          exact ⟨_, rfl⟩)
+          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, castDynVal?,
+            bind, Option.bind]
+          simp only [↓reduceDIte]; exact ⟨_, rfl⟩)
        | (rcases vals_of_map_2 hsort with ⟨a, b, rfl⟩
-          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-          simp only [castDynList?, castDynVal?, ↓reduceDIte, bind, Option.bind]
-          exact ⟨_, rfl⟩))
+          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, castDynVal?,
+            bind, Option.bind]
+          simp only [↓reduceDIte]; exact ⟨_, rfl⟩))
 
 private theorem evalDagPureOp?_bvIdx_sound {d : DagView} (M : Model d.sig)
     {acc : Array ValidNodeInfo} {op : NodeOp} {declSort : SmtSort}
@@ -783,8 +789,9 @@ private theorem evalDagPureOp?_arrSeq_sound {d : DagView} (M : Model d.sig)
             rcases htype with ⟨rfl, rfl⟩
             rcases vals_of_map_2 hms with ⟨arr, i, rfl⟩
             refine ⟨Ops.Arrays.select arr i, ?_⟩
-            dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-            simp [castDynVal?, bind, Option.bind]
+            dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynVal?, bind,
+              Option.bind]
+            simp only [↓reduceDIte]
       | _ => rw [← hsort, hms] at htype; simp at htype
   · unfold checkOpTypingB at htype; dsimp only at htype
     cases hms : vals.map Sigma.fst with
@@ -805,8 +812,9 @@ private theorem evalDagPureOp?_arrSeq_sound {d : DagView} (M : Model d.sig)
               rcases htype with ⟨⟨rfl, rfl⟩, rfl⟩
               rcases vals_of_map_3 hms with ⟨arr, i, e, rfl⟩
               refine ⟨Ops.Arrays.store arr i e, ?_⟩
-              dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-              simp [castDynVal?, bind, Option.bind]
+              dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynVal?, bind,
+                Option.bind]
+              simp only [↓reduceDIte]
       | _ => rw [← hsort, hms] at htype; simp at htype
   · unfold checkOpTypingB at htype; dsimp only at htype
     cases declSort with
@@ -820,8 +828,8 @@ private theorem evalDagPureOp?_arrSeq_sound {d : DagView} (M : Model d.sig)
           rw [← hsort, hms] at htype; simp only [beq_iff_eq] at htype; subst htype
           rcases vals_of_map_1 hms with ⟨e, rfl⟩
           refine ⟨Ops.Arrays.constArray (α := Value M.R M.U M.D idx) e, ?_⟩
-          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-          simp [castDynVal?, bind, Option.bind]
+          dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynVal?, bind, Option.bind]
+          simp only [↓reduceDIte]
     | _ => rw [← hsort] at htype; simp at htype
   · unfold checkOpTypingB at htype; dsimp only at htype
     cases hms : vals.map Sigma.fst with
@@ -854,10 +862,13 @@ private theorem evalDagPureOp?_arrSeq_sound {d : DagView} (M : Model d.sig)
               rw [castDynVal?_self]; exact ⟨_, rfl⟩
           | _ => rw [← hsort, hms] at htype; simp at htype
       | _ => rw [← hsort, hms] at htype; simp at htype
-  · simp only [checkOpTypingB, Bool.and_eq_true] at htype
+  · unfold checkOpTypingB at htype; dsimp only at htype
     cases declSort with
     | seq elem => exact ⟨([] : List (Value M.R M.U M.D elem)), rfl⟩
-    | _ => simp [SmtSort.isSeq] at htype
+    | _ =>
+      dsimp only [SmtSort.isSeq] at htype
+      rw [Bool.and_false] at htype
+      cases htype
   · unfold checkOpTypingB at htype; dsimp only at htype
     cases hms : vals.map Sigma.fst with
     | nil => rw [← hsort, hms] at htype; simp at htype
@@ -887,7 +898,7 @@ private theorem evalDagPureOp?_arrSeq_sound {d : DagView} (M : Model d.sig)
             rcases castDynList?_of_allEqSort (.seq elem) hallAll with ⟨xss, hcxss, _⟩
             refine ⟨xss.flatten, ?_⟩
             dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-            simp [hcxss, bind, Option.bind]
+            rw [hcxss]; rfl
           | _ => simp at htype
   · unfold checkOpTypingB at htype; dsimp only at htype
     cases hms : vals.map Sigma.fst with
@@ -936,8 +947,8 @@ theorem evalDagPureOp?_sound {d : DagView} (M : Model d.sig)
   | arraySelect | arrayStore | arrayConst | purify | arrayDeqDiff
   | seqEmpty | seqUnit | seqConcat | seqLen =>
     exact evalDagPureOp?_arrSeq_sound M htype hsort (by simp)
-  | forallOp | existsOp => simp [isBinderNodeOp] at hnb
-  | _ => simp [checkOpTypingB] at htype
+  | forallOp | existsOp => dsimp only [isBinderNodeOp] at hnb; cases hnb
+  | _ => dsimp only [checkOpTypingB] at htype; cases htype
 
 /-! ## 4. Main Combined `PROB ‖ CERT` Typing Soundness Theorems (`<= std3`) -/
 
@@ -1328,7 +1339,7 @@ private theorem evalDagStep?_sound_pooled {d : DagView} {allSorts : Array SmtSor
             cases op with
             | forallOp => exact (hfa rfl).elim
             | existsOp => exact (hex rfl).elim
-            | lambdaOp => simp [checkOpTypingB] at hty
+            | lambdaOp => dsimp only [checkOpTypingB] at hty; cases hty
             | _ => rfl
           have hms : (bChildren.map fun ⟨c, hc⟩ => ih c hc env).map Sigma.fst =
               (bChildren.map Subtype.val).map
@@ -1457,7 +1468,8 @@ private theorem evalDagStep?_sound_step {d : DagView} {allSorts : Array SmtSort}
               simp [hc0P, hprefNat r.a0.toNat hc0P]
             rcases evalDagPureOp?_sound M hbad.1.1.2 hty hms hnat with ⟨v, hv⟩
             have hstep : evalDagStep? d M i ih env = some ⟨d.nodeSort i, v⟩ := by
-              unfold evalDagStep?; simp [hr, hop, har, hc0, hv]
+              unfold evalDagStep?
+              simp only [hr, hop, har, hc0, ↓reduceDIte, bind, Option.bind, hv]
             exact mkAll hstep
           · simp [hty] at hrec
     · simp [hs] at hrec
@@ -1494,7 +1506,8 @@ private theorem evalDagStep?_sound_step {d : DagView} {allSorts : Array SmtSort}
               · simp [hc1P, hprefNat r.a1.toNat hc1P]
             rcases evalDagPureOp?_sound M hbad.1.1.2 hty hms hnat with ⟨v, hv⟩
             have hstep : evalDagStep? d M i ih env = some ⟨d.nodeSort i, v⟩ := by
-              unfold evalDagStep?; simp [hr, hop, har, hc0, hc1, hv]
+              unfold evalDagStep?
+              simp only [hr, hop, har, hc0, hc1, ↓reduceDIte, bind, Option.bind, hv]
             exact mkAll hstep
           · simp [hty] at hrec
     · simp [hs] at hrec
@@ -1571,7 +1584,8 @@ private theorem binder_body_sort_bool {d : DagView} {allSorts : Array SmtSort}
   rcases hbind with rfl | rfl <;>
   · unfold validateNodeRec? at hrec
     split at hrec
-    · simp only [hop, har, isNonOpNodeTag, isBinderNodeOp, ↓reduceIte, bind, Option.bind] at hrec
+    · dsimp only [isNonOpNodeTag, isBinderNodeOp] at hrec
+      simp only [hop, har, ↓reduceIte, bind, Option.bind] at hrec
       split at hrec
       · simp at hrec
       · cases hpc : extractPoolChildren? (d.poolForNode i) pref.size r.a0.toNat r.a1.toNat with
@@ -1876,8 +1890,9 @@ theorem DagView.evalDagNode_not {d : DagView} (hwf : d.Wf) (M : Model d.sig)
     rw [d.evalDagNode_eq M i env]
     unfold evalDagStep evalDagStep?
     simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hc0, ↓reduceDIte, hv0, bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, Ops.Core.smtNot]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, bind, Option.bind]
+    rw [castDynVal?_self]
+    rfl
   exact ⟨hev, by simp [holdsNode, hev, dynHolds]⟩
 
 /-- Semantic equation for binary `implies` (`inline2`). -/
@@ -1898,8 +1913,9 @@ theorem DagView.evalDagNode_implies {d : DagView} (hwf : d.Wf) (M : Model d.sig)
     unfold evalDagStep evalDagStep?
     simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hc0, hc1, ↓reduceDIte, hv0, hv1,
       bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, Ops.Core.smtImp]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, bind, Option.bind]
+    rw [castDynVal?_self, castDynVal?_self]
+    rfl
   exact ⟨hev, by simp [holdsNode, hev, dynHolds]⟩
 
 /-- Direct soundness helper for `Wire.isImpliesNodeB` (used by `POP` scope discharge in PR 0.7):
@@ -1939,15 +1955,16 @@ theorem DagView.evalDagNode_isImpliesNodeB {d : DagView} (hwf : d.Wf) (M : Model
     split at hrec
     · simp at hrec
     · rename_i hnotbad
-      simp only [isNonOpNodeTag, isBinderNodeOp, Bool.false_or, Bool.or_eq_true,
-        decide_eq_true_eq, not_or] at hnotbad
+      dsimp only [isNonOpNodeTag, isBinderNodeOp] at hnotbad
+      simp only [Bool.false_or, Bool.or_eq_true, decide_eq_true_eq, not_or] at hnotbad
       have hc0P : r'.a0.toNat < pref.size := Nat.lt_of_not_ge hnotbad.1
       have hc1P : r'.a1.toNat < pref.size := Nat.lt_of_not_ge hnotbad.2
       have hc0 : r'.a0.toNat < concl.toNat := by omega
       have hc1 : r'.a1.toNat < concl.toNat := by omega
       split at hrec
       · rename_i hty
-        simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+        unfold checkOpTypingB at hty
+        simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
           Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
         have hsortOf : ∀ c (hc : c < pref.size), pref[c].sort = d.nodeSort c := by
           intro c hc
@@ -1979,8 +1996,10 @@ theorem DagView.evalDagNode_and_inline2 {d : DagView} (hwf : d.Wf) (M : Model d.
     unfold evalDagStep evalDagStep?
     simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hc0, hc1, ↓reduceDIte, hv0, hv1,
       bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, foldLeft1, Ops.Core.smtAnd]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, bind, Option.bind]
+    rw [castDynVal?_self, castDynVal?_self]
+    dsimp only [Option.getD, Option.bind]
+    unfold foldLeft1; unfold foldLeft1; dsimp only [Ops.Core.smtAnd]
   simp [holdsNode, hev, dynHolds]
 
 /-- Semantic equation for binary `or` (`inline2`). -/
@@ -1999,8 +2018,10 @@ theorem DagView.evalDagNode_or_inline2 {d : DagView} (hwf : d.Wf) (M : Model d.s
     unfold evalDagStep evalDagStep?
     simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hc0, hc1, ↓reduceDIte, hv0, hv1,
       bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?, foldLeft1, Ops.Core.smtOr]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, bind, Option.bind]
+    rw [castDynVal?_self, castDynVal?_self]
+    dsimp only [Option.getD, Option.bind]
+    unfold foldLeft1; unfold foldLeft1; dsimp only [Ops.Core.smtOr]
   simp [holdsNode, hev, dynHolds]
 
 /-- Semantic equation for binary `eq` (`inline2`) at any common sort `σ`. -/
@@ -2021,8 +2042,9 @@ theorem DagView.evalDagNode_eq_inline2 {d : DagView} (hwf : d.Wf) (M : Model d.s
     unfold evalDagStep evalDagStep?
     simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hc0, hc1, ↓reduceDIte, h0, h1,
       bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel]
-    simp [castDynList?, castDynVal?]
+    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, castDynList?, bind, Option.bind]
+    rw [castDynVal?_self, castDynVal?_self]
+    rfl
   simp [holdsNode, hev, dynHolds, h0, h1]
 
 /-- Semantic equation for `.intPos` literal nodes. -/
@@ -2033,7 +2055,9 @@ theorem DagView.evalDagNode_intPos {d : DagView} (M : Model d.sig) {i : Nat} {r 
     (env : VarEnv M.R M.U M.D) :
     d.evalDagNode M i env = ⟨.int, (limbsToNat limbs : Int)⟩ := by
   rw [d.evalDagNode_eq M i env]
-  simp [evalDagStep, evalDagStep?, hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl]
+  unfold evalDagStep evalDagStep?
+  simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, bind, Option.bind]
+  rfl
 
 /-- Semantic equation for `.intNeg` literal nodes. -/
 theorem DagView.evalDagNode_intNeg {d : DagView} (M : Model d.sig) {i : Nat} {r : NodeRec}
@@ -2043,7 +2067,9 @@ theorem DagView.evalDagNode_intNeg {d : DagView} (M : Model d.sig) {i : Nat} {r 
     (env : VarEnv M.R M.U M.D) :
     d.evalDagNode M i env = ⟨.int, -(limbsToNat limbs : Int)⟩ := by
   rw [d.evalDagNode_eq M i env]
-  simp [evalDagStep, evalDagStep?, hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl]
+  unfold evalDagStep evalDagStep?
+  simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, bind, Option.bind]
+  rfl
 
 /-- Semantic equation for `.bvLit` literal nodes at width `w`. -/
 theorem DagView.evalDagNode_bvLit {d : DagView} (M : Model d.sig) {i w : Nat} {r : NodeRec}
@@ -2053,7 +2079,10 @@ theorem DagView.evalDagNode_bvLit {d : DagView} (M : Model d.sig) {i w : Nat} {r
     (env : VarEnv M.R M.U M.D) :
     d.evalDagNode M i env = ⟨.bv w, BitVec.ofNat w (limbsToNat limbs)⟩ := by
   rw [d.evalDagNode_eq M i env]
-  simp [evalDagStep, evalDagStep?, hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, hsort]
+  unfold evalDagStep evalDagStep?
+  simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har, hl, bind, Option.bind]
+  rw [hsort]
+  rfl
 
 /-- Semantic equation for `.varSym` `symRef` nodes. -/
 theorem DagView.evalDagNode_symRef_var {d : DagView} (M : Model d.sig) {i : Nat} {r : NodeRec}

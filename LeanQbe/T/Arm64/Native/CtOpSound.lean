@@ -240,17 +240,21 @@ private theorem extOrImm_eq_of_isPub {w : RegWidth} {src2 : ExtOrImmReg}
   cases src2 with
   | imm _ => rfl
   | ext e =>
-    have hr64 := readRegOrZr_isPub_base (by simpa [extOrImmTaint] using hp)
-    simp [ExtOrImmReg.interp, ExtRegExpr.interp,
-      (ctLowEq_readZr64 hlow e.reg.reg.base).eq_of_isPub hr64]
+    have hp' : (env.readRegOrZr e.reg.reg).isPub = true := by
+      dsimp only [extOrImmTaint] at hp; simpa using hp
+    have hr64 := readRegOrZr_isPub_base hp'
+    dsimp only [ExtOrImmReg.interp, ExtRegExpr.interp]
+    simp [(ctLowEq_readZr64 hlow e.reg.reg.base).eq_of_isPub hr64]
 
 omit [Labels] in
 private theorem shiftReg_eq_of_isPub {w : RegWidth} {src2 : ShiftRegExpr w}
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
     (hp : (shiftRegTaint env src2).isPub = true) (p : Std.Rco Int64) :
     src2.interp d₁.regs p = src2.interp d₂.regs p := by
-  simp [ShiftRegExpr.interp,
-    (ctLowEq_readRegOrZr hlow src2.reg).eq_of_isPub (by simpa [shiftRegTaint] using hp)]
+  have hp' : (env.readRegOrZr src2.reg).isPub = true := by
+    dsimp only [shiftRegTaint] at hp; simpa using hp
+  dsimp only [ShiftRegExpr.interp]
+  simp [(ctLowEq_readRegOrZr hlow src2.reg).eq_of_isPub hp']
 
 omit [Labels] in
 private theorem zeroShiftSelf_eval {w : RegWidth} {s1 : RegOrZr w} {s2 : ShiftRegExpr w}
@@ -260,7 +264,9 @@ private theorem zeroShiftSelf_eval {w : RegWidth} {s1 : RegOrZr w} {s2 : ShiftRe
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hz
   obtain ⟨⟨rfl, haeq⟩, hs⟩ := hz
   have hseq : s2.shift = .LSL := by cases h : s2.shift <;> rw [h] at hs <;> first | rfl | cases hs
-  simp [ShiftRegExpr.interp, haeq, hseq]
+  dsimp only [ShiftRegExpr.interp]
+  rw [haeq, hseq]
+  simp
 
 private theorem ctCheckAddSubE_sound {w : RegWidth} {dst src1 : RegOrSp w} {src2 : ExtOrImmReg}
     (isSub : Bool)
@@ -507,10 +513,12 @@ private theorem arm64_branch_bool_sound {condOk : Bool} {target : ConstExpr}
     rw [← hbeq hc] at htr₂
     rw [branchTargetLabel_eval hlbl] at htr₁ htr₂
     cases b₁
-    · simp only [Bool.false_eq_true, ↓reduceIte, arm64EffectsTrace] at htr₁ htr₂
+    · simp only [Bool.false_eq_true, ↓reduceIte] at htr₁ htr₂
+      dsimp only [arm64EffectsTrace] at htr₁ htr₂
       rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
       exact ⟨rfl, Or.inr ⟨rfl, rfl, hlow, hslotsIn⟩, CallerStackPres.refl _ _ _ _⟩
-    · simp only [↓reduceIte, arm64EffectsTrace] at htr₁ htr₂
+    · simp only [↓reduceIte] at htr₁ htr₂
+      dsimp only [arm64EffectsTrace] at htr₁ htr₂
       rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
       exact ⟨rfl, Or.inl ⟨rfl, rfl, hlow, hslotsIn⟩, CallerStackPres.refl _ _ _ _⟩
 
@@ -529,7 +537,8 @@ private theorem ctCheckLdp_sound {w : RegWidth} {dst1 dst2 : RegOrZr w} {a : Add
         (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   dsimp only [Operation.interp] at htr₁ htr₂
-  simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+  dsimp only [ctCheckOp] at hchk
+  simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
   obtain ⟨⟨addrT, envWb⟩, ha, rfl⟩ := hchk
   obtain ⟨haddrTv, haddrEq, hlowWb, hsinWb, hdm1, hdm2⟩ := checkAddr_sound hlow hslotsIn ha p
   have hk1 := addrExpr_checkSPAlignment_trace htr₁
@@ -560,7 +569,9 @@ private theorem ctCheckLdp_sound {w : RegWidth} {dst1 dst2 : RegOrZr w} {a : Add
         have haddr2 : TaintVal sp₀ (scrBufs.map Prod.fst) curRa (.spRel (off + 8))
             ((a.eval d₁ p).1 + RegWidth.W64.bytesv) ((a.eval d₁ p).1 + RegWidth.W64.bytesv) := by
           simp only [TaintVal, haddrTv.1, BitVec.add_assoc, and_self]; rfl
-        simpa [loadSlotTaint] using slotVal_of_loadInt hlow .W64 (.spRel (off + 8)) haddr2 hl1' hl2'
+        have hvres := slotVal_of_loadInt hlow .W64 (.spRel (off + 8)) haddr2 hl1' hl2'
+        dsimp only [loadSlotTaint] at hvres
+        exact hvres
       | _ => trivial
   obtain ⟨heq, hpost⟩ :=
     step_done_fall (spTop := spTop) (depthOff := depthOff) (env := env) (d₁ := d₁) (d₂ := d₂)
@@ -587,7 +598,8 @@ private theorem ctCheckStp_sound {w : RegWidth} {src1 src2 : RegOrZr w} {dst : A
         (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   dsimp only [Operation.interp] at htr₁ htr₂
-  simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+  dsimp only [ctCheckOp] at hchk
+  simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
   obtain ⟨⟨addrT, envWb⟩, ha, env1, hst1, env2, hst2, rfl⟩ := hchk
   obtain ⟨haddrTv, haddrEq, hlowWb, hsinWb, hdm1, hdm2⟩ := checkAddr_sound hlow hslotsIn ha p
   have hatPub : addrT.isPub = true := by
@@ -668,7 +680,9 @@ private theorem ctCheckOrrS_sound {w : RegWidth} {dst src1 : RegOrZr w} {src2 : 
       have hor : ∀ regs : Reg64s,
           regs.getRegOrZr (.low .XZR .W64) ||| src2.interp regs p =
             regs.getRegOrZr src2.reg := fun regs => by
-        simp [hxzr0, ShiftRegExpr.interp, ha, hsh]
+        dsimp only [ShiftRegExpr.interp]
+        rw [ha, hsh]
+        simp [hxzr0]
       rw [hor d₁.regs] at htr₁; rw [hor d₂.regs] at htr₂
       exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
         (ctLowEq_readRegOrZr hlow src2.reg) ⟨rfl, rfl⟩ p htr₁ htr₂
@@ -682,7 +696,9 @@ private theorem ctCheckOrrS_sound {w : RegWidth} {dst src1 : RegOrZr w} {src2 : 
           cases h : src2.shift <;> rw [h] at hs <;> first | rfl | cases hs
         have hor : ∀ regs : Reg64s,
             regs.getRegOrZr src1 ||| src2.interp regs p = regs.getRegOrZr src1 := fun regs => by
-          simp [ShiftRegExpr.interp, hr2, hxzr0, ha, hsh]
+          dsimp only [ShiftRegExpr.interp]
+          rw [hr2, ha, hsh]
+          simp [hxzr0]
         rw [hor d₁.regs] at htr₁; rw [hor d₂.regs] at htr₂
         exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
           (ctLowEq_readRegOrZr hlow src1) ⟨rfl, rfl⟩ p htr₁ htr₂
@@ -701,7 +717,7 @@ private theorem ctCheckBl_sound {target : ConstExpr} {res : InstrStepResult}
         (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   dsimp only [Operation.interp, MachineData.setRegOrZr] at htr₁ htr₂
-  simp only [ctCheckOp, bind, Option.bind] at hchk
+  dsimp only [ctCheckOp, bind, Option.bind] at hchk
   cases hl : branchTargetLabel target with
   | none => rw [hl] at hchk; cases hchk
   | some callee =>
@@ -739,7 +755,8 @@ private theorem ctCheckRet_sound {target : RegOrZr .W64} {res : InstrStepResult}
       ((Operation.RET target).interp p d₂ (fun d => .done ⟨d, p.upper⟩)
         (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
-  dsimp only [Operation.interp] at htr₁ htr₂; simp only [ctCheckOp] at hchk
+  dsimp only [Operation.interp] at htr₁ htr₂
+  dsimp only [ctCheckOp] at hchk
   by_cases hr : (env.sp == .spRel 0 && env.readRegOrZr target == .retAddr) = true
   · simp only [hr, ↓reduceIte, Option.some.injEq] at hchk; subst hchk
     simp only [Bool.and_eq_true, beq_iff_eq] at hr; obtain ⟨hsp, hret⟩ := hr
@@ -755,8 +772,8 @@ private theorem ctCheckRet_sound {target : RegOrZr .W64} {res : InstrStepResult}
     rw [htoRa _ htv.1] at htr₁; rw [htoRa _ htv.2] at htr₂
     rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
     exact ⟨rfl, rfl, rfl, rfl, hspv.1, hspv.2, ⟨hlow.2.2.2.1, hlow.1, hlow.2.2.1⟩, rfl, rfl⟩
-  · simp [show (env.sp == .spRel 0 && env.readRegOrZr target == .retAddr) = false by
-      cases h : (env.sp == .spRel 0 && env.readRegOrZr target == .retAddr) <;> simp_all] at hchk
+  · rw [ite_eq_right_of_eq_false (h := eq_false hr)] at hchk
+    cases hchk
 
 /-! ## 3. Main `ctCheckOp_sound` & `ctCheckInstr_sound` Theorems -/
 
@@ -774,20 +791,22 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (op.interp p d₂ (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   cases op with
-  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ | NEON _ => simp [ctCheckOp] at hchk
+  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ | NEON _ =>
+    dsimp only [ctCheckOp] at hchk; cases hchk
   | LDR dst src =>
     dsimp only [Operation.interp, AddrOrLit.interpLoad] at htr₁ htr₂
     cases src with
     | lit l =>
       cases l with
-      | addr _ => simp [ctCheckOp] at hchk
+      | addr _ => dsimp only [ctCheckOp] at hchk; cases hchk
       | pool _ =>
-        simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+        dsimp only [ctCheckOp] at hchk; cases hchk
         dsimp only [Literal.interpLoad] at htr₁ htr₂
         exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
           (TaintValW.of_eq (Or.inl rfl) fun _ => rfl) ⟨rfl, rfl⟩ p htr₁ htr₂
     | addr a =>
-      simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+      dsimp only [ctCheckOp] at hchk
+      simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
       obtain ⟨⟨addrT, envWb⟩, ha, rfl⟩ := hchk
       obtain ⟨haddrTv, haddrEq, hlowWb, hsinWb, hdm1, hdm2⟩ := checkAddr_sound hlow hslotsIn ha p
       have hk1 := addrExpr_checkSPAlignment_trace htr₁
@@ -806,9 +825,9 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
     cases src with
     | lit l =>
       cases l with
-      | addr _ => simp [ctCheckOp] at hchk
+      | addr _ => dsimp only [ctCheckOp] at hchk; cases hchk
       | pool _ =>
-        simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+        dsimp only [ctCheckOp] at hchk; cases hchk
         dsimp only [Literal.interpLoad] at htr₁ htr₂
         exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
           (TaintValW.of_eq (Or.inl rfl) fun _ => rfl) ⟨rfl, rfl⟩ p htr₁ htr₂
@@ -822,7 +841,8 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
     exact arm64_addr_load_sec_sound hslotsIn hlow hchk (·.signExtend w.bits) p htr₁ htr₂
   | LDUR dst a =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+    dsimp only [ctCheckOp] at hchk
+    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨addrT, ha, rfl⟩ := hchk
     obtain ⟨haddrTv, haddrEq⟩ := checkUnscaledAddr_sound hlow ha p
     have hk1 := unscaledAddrExpr_checkSPAlignment_trace htr₁
@@ -848,7 +868,8 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
   | LDP _ _ _ => exact ctCheckLdp_sound hslotsIn hlow hchk p htr₁ htr₂
   | LDPSW dst1 dst2 a =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+    dsimp only [ctCheckOp] at hchk
+    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨⟨_, envWb⟩, ha, rfl⟩ := hchk
     obtain ⟨_, haddrEq, hlowWb, hsinWb, hdm1, hdm2⟩ := checkAddr_sound hlow hslotsIn ha p
     have hk1 := addrExpr_checkSPAlignment_trace htr₁
@@ -894,14 +915,14 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (fun h => by cases h) hchk p htr₁ htr₂
   | STP _ _ _ => exact ctCheckStp_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | ADD_e _ _ _ =>
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact ctCheckAddSubE_sound false hslotsIn hlow p htr₁ htr₂
   | SUB_e _ _ _ =>
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact ctCheckAddSubE_sound true hslotsIn hlow p htr₁ htr₂
   | ADDS_e _ src1 src2 | SUBS_e _ src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact arm64_alu_zr_sound (fT := some _) hslotsIn hlow
       (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
         rw [(ctLowEq_readRegOrSp hlow src1).eq_of_isPub (by grind),
@@ -913,7 +934,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
   | ADD_s _ src1 src2 | AND_s _ src1 src2 | ORN_s _ src1 src2
   | EON_s _ src1 src2 | BIC_s _ src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
       (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
         rw [(ctLowEq_readRegOrZr hlow src1).eq_of_isPub (by grind),
@@ -921,7 +942,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       ⟨rfl, rfl⟩ p htr₁ htr₂
   | SUB_s _ src1 src2 | EOR_s _ src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     by_cases hz : isZeroShiftSelf src1 src2 = true
     · simp only [hz, ↓reduceIte]
       exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
@@ -937,7 +958,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
         ⟨rfl, rfl⟩ p htr₁ htr₂
   | ADDS_s _ src1 src2 | ANDS_s _ src1 src2 | BICS_s _ src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact arm64_alu_zr_sound (fT := some _) hslotsIn hlow
       (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
         rw [(ctLowEq_readRegOrZr hlow src1).eq_of_isPub (by grind),
@@ -948,7 +969,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       p htr₁ htr₂
   | SUBS_s _ src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     by_cases hz : isZeroShiftSelf src1 src2 = true
     · simp only [hz, ↓reduceIte]
       exact arm64_alu_zr_sound (fT := some .pub) hslotsIn hlow
@@ -968,17 +989,17 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
             shiftReg_eq_of_isPub hlow (by grind) p])
         p htr₁ htr₂
   | ORR_s _ _ _ =>
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact ctCheckOrrS_sound hslotsIn hlow p htr₁ htr₂
   | AND_i dst src1 _ | ORR_i dst src1 _ | EOR_i dst src1 _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact step_done_fall (ctLowEq_writeRegOrSp hlow dst
       (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec _) fun hp => by grind))
       (by simpa using hslotsIn) (CallerStackPres.refl _ _ _ _) htr₁ htr₂
   | ANDS_i _ src1 _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact arm64_alu_zr_sound (fT := some _) hslotsIn hlow
       (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec _) fun hp => by grind)
       (fun hp => by grind) p htr₁ htr₂
@@ -987,28 +1008,28 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
   | SMULH _ _ _ | UMULH _ _ _ | EXTR _ _ _ _
   | LSLV _ _ _ | LSRV _ _ _ | ASRV _ _ _ | RORV _ _ _ | BFM _ _ _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     refine arm64_alu_zr_sound (fT := none) hslotsIn hlow ?_ ⟨rfl, rfl⟩ p htr₁ htr₂
     exact TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind
   | ADCS _ _ _ | SBCS _ _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     refine arm64_alu_zr_sound (fT := some _) hslotsIn hlow ?_ (fun hp => by grind) p htr₁ htr₂
     exact TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind
   | SBFM _ _ _ _ | UBFM _ _ _ _ | CLZ _ _ | CLS _ _
   | RBIT _ _ | REV _ _ | REV16 _ _ | REV32 _ _ | MOVK _ _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     refine arm64_alu_zr_sound (fT := none) hslotsIn hlow ?_ ⟨rfl, rfl⟩ p htr₁ htr₂
     exact TaintValW.of_eq (toPubOrSec_eq_pub_or_sec _) fun hp => by grind
   | MOVZ _ _ _ | MOVN _ _ _ | ADR _ _ | ADRP _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact arm64_alu_zr_sound (fT := none) hslotsIn hlow
       (TaintValW.of_eq (Or.inl rfl) fun _ => rfl) ⟨rfl, rfl⟩ p htr₁ htr₂
   | CSEL _ s1 s2 _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     refine arm64_alu_zr_sound (fT := none) hslotsIn hlow ?_ ⟨rfl, rfl⟩ p htr₁ htr₂
     by_cases hf : env.flags.isPub = true
     · simp only [hf, ↓reduceIte, hlow.2.2.1 hf]
@@ -1023,7 +1044,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
     · simp only [hf, Bool.false_eq_true, ↓reduceIte]; exact TaintValW.sec_trivial _ _
   | CSINC _ s1 s2 _ | CSINV _ s1 s2 _ | CSNEG _ s1 s2 _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     refine arm64_alu_zr_sound (fT := none) hslotsIn hlow
       (TaintValW.of_eq
         (by by_cases h : env.flags.isPub = true <;> simp [h, joinVal_eq_pub_or_sec])
@@ -1033,13 +1054,14 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
     · simp [hf] at hp
   | CCMP_reg _ _ _ _ | CCMN_reg _ _ _ _ | CCMP_imm _ _ _ _ | CCMN_imm _ _ _ _ =>
     dsimp only [Operation.interp, arm64EffectsTrace] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
     exact ⟨rfl, rfl, rfl, ctLowEq_setFlags hlow _ fun hp => by grind,
       hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | B target =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+    dsimp only [ctCheckOp] at hchk
+    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨lbl, hlbl, rfl⟩ := hchk
     rw [branchTargetLabel_eval hlbl] at htr₁ htr₂
     rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
@@ -1056,11 +1078,12 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
   | RET _ => exact ctCheckRet_sound hlow hchk p htr₁ htr₂
   | NOP =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, Option.some.injEq] at hchk; subst hchk
+    dsimp only [ctCheckOp] at hchk; cases hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
   | PRFM _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
-    simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
+    dsimp only [ctCheckOp] at hchk
+    simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨_, _, rfl⟩ := hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
 
@@ -1077,7 +1100,7 @@ public theorem ctCheckInstr_sound {ins : _root_.Instr} {res : InstrStepResult}
     (htr₂ : arm64EffectsTrace tr₂ st₂'
       (ins.interp d₂ p (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
-  simp only [Instr.interp, arm64EffectsTrace] at htr₁ htr₂
+  dsimp only [Instr.interp, arm64EffectsTrace] at htr₁ htr₂
   rcases htr₁ with ⟨t1, rfl, hk1⟩; rcases htr₂ with ⟨t2, rfl, hk2⟩
   obtain ⟨heq, hpost⟩ := ctCheckOp_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p hk1 hk2
   exact ⟨by rw [heq], hpost⟩
