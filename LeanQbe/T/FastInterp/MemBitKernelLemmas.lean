@@ -808,11 +808,11 @@ private theorem bitRemRel_zero_done {desc hiS memS hmemS i0 nU64 iEnd ex iOut me
   cases hOp : desc.op <;> unfold BitRemRel at hrem <;> rw [hOp] at hrem
   · obtain ⟨_, _, _, _, hex, hio, _, _, _, _, _, _, hmo⟩ := hrem; exact ⟨hex, hio, hmo⟩
   · obtain ⟨_, _, _, _, _, hex, hio, _, _, _, _, _, _, _, _, _, _, _, _, hmo⟩ := hrem
-    exact ⟨hex, hio, hmo⟩
+    rw [membitUnaryLoopCore_zero] at hmo; exact ⟨hex, hio, hmo⟩
   · obtain ⟨_, _, _, _, _, hex, hio, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmo⟩ := hrem
-    exact ⟨hex, hio, hmo⟩
+    rw [membitBinaryLoopCore_zero] at hmo; exact ⟨hex, hio, hmo⟩
   · obtain ⟨_, _, _, hmS, hmo, _, _, _, _, _, hsc⟩ := hrem
-    unfold membitScanLoopCore at hsc; exact ⟨hsc.1, hsc.2, hmo.trans hmS.symm⟩
+    simp only [membitScanLoopCore_zero] at hsc; exact ⟨hsc.1, hsc.2, hmo.trans hmS.symm⟩
 
 private theorem bitIter_loads_and_step {P fn slice liveIn desc hiS memS i0 nU64 iEnd ex iOut memOut}
     {hdr bodyOff exitOff : Nat} {sIdx : Slot} {lim : MemLim} {incl isRot : Bool}
@@ -1019,7 +1019,7 @@ private theorem bitIter_loads_and_step {P fn slice liveIn desc hiS memS i0 nU64 
         by rw [haddD, hdOff, storeWidthBA_size]; omega,
         by rw [haddS, hsOff, storeWidthBA_size]; omega,
         by omega, by omega, ?_⟩
-      unfold membitUnaryLoopCore at hmo; dsimp only at hmo; rw [hmo]
+      rw [membitUnaryLoopCore_succ] at hmo; dsimp only at hmo; rw [hmo]
       have hStEq : storeWidthBA desc.width mem dOff
           (evalBitOp bop (loadWidthBA desc.width mem sOff (by omega) hmem) mV) (by omega) hmem =
           storeWidthBA desc.width mem (dS + UInt64.ofNat (k * desc.width.bytes)).toUSize
@@ -1104,7 +1104,7 @@ private theorem bitIter_loads_and_step {P fn slice liveIn desc hiS memS i0 nU64 
         by rw [haddA, haOff, storeWidthBA_size]; omega,
         by rw [haddB, hbOff, storeWidthBA_size]; omega,
         by omega, by omega, by omega, ?_⟩
-      unfold membitBinaryLoopCore at hmo; dsimp only at hmo; rw [hmo]
+      rw [membitBinaryLoopCore_succ] at hmo; dsimp only at hmo; rw [hmo]
       have hStEq : storeWidthBA desc.width mem dOff
           (evalBitOp bop (loadWidthBA desc.width mem aOff (by omega) hmem)
             (loadWidthBA desc.width mem bOff (by omega) hmem)) (by omega) hmem =
@@ -1159,7 +1159,7 @@ private theorem bitIter_loads_and_step {P fn slice liveIn desc hiS memS i0 nU64 
       refine ⟨hmem'Eq ▸ rfl, ?_⟩; unfold BitRemRel; rw [hOp]
       refine ⟨argV, aS, hd, hmem'Eq, hmo, hmem'Eq ▸ hra, hmem'Eq ▸ heg,
         aOff + desc.width.bytes.toUSize, by rw [hmem'Eq, haddA, haOff]; omega, by omega, ?_⟩
-      unfold membitScanLoopCore at hsc; dsimp only at hsc
+      rw [membitScanLoopCore_succ] at hsc; dsimp only at hsc
       rw [hvEq, hprF] at hsc; simp only [Bool.false_eq_true, ↓reduceIte] at hsc
       subst hmem'Eq; exact hsc
     · rw [hBodyEq.2.2.1, hv.widthSome] at hw'; cases Option.some.inj hw'
@@ -1168,7 +1168,7 @@ private theorem bitIter_loads_and_step {P fn slice liveIn desc hiS memS i0 nU64 
       rw [heg'] at hargE'; cases Option.some.inj hargE'
       obtain ⟨_, hv'⟩ := hvLd'
       have hvEq : loadWidthBA desc.width mem aOff (by omega) hmem = v' := by rw [hv']; congr 1
-      unfold membitScanLoopCore at hsc; dsimp only at hsc
+      rw [membitScanLoopCore_succ] at hsc; dsimp only at hsc
       rw [hvEq, hprT] at hsc; simp only [↓reduceIte] at hsc
       obtain ⟨hexF, hiOutF⟩ := hsc
       obtain ⟨_, _, hlivePre⟩ := hv.scanLive pred arr arg fOff hOp
@@ -1525,32 +1525,28 @@ private theorem execMemBitKernelHi_unpack {fn : FnInfo} {liveIn : Array (Array B
        (0 < nU64.toNat ∧
         BitRemRel desc hi mem hmem (bGetSlotD hi desc.sIdx) nU64 iEnd ex iOut mem'
           0 nU64.toNat mem rfl)) := by
-  unfold execMemBitKernelHi at hrun
+  rw [execMemBitKernelHi_eq] at hrun
   split at hrun; rotate_left; cases hrun
-  rename_i hsIdx; dsimp only at hrun
+  rename_i hsIdx
   have hread : ∀ s : Slot, s.toNat < fn.numSlots.toNat →
-      (if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) =
-        getSlotOptD hi s := fun s hs => by
+      getSlotHiD hi hhi s = getSlotOptD hi s := fun s hs => by
     have hok : s.toNat * 8 + 7 < hi.size := bSlotOk_of_lt hns hs
-    dsimp only [getSlotOptD]; simp only [hok, ↓reduceDIte, bGetSlotD_eq hok hhi]
+    unfold getSlotHiD; dsimp only [getSlotOptD]; simp only [hok, ↓reduceDIte, bGetSlotD_eq hok hhi]
   have hreadFn : ∀ s : Slot, s.toNat < fn.numSlots.toNat →
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) s =
-        getSlotOptD hi s := hread
+      getSlotHiD hi hhi s = getSlotOptD hi s := hread
   have hreadInv : ∀ {e}, invExprInvariant stEnd.written fn.numSlots.toNat e = true →
       InvSlotsP (fun s => s.toNat < fn.numSlots.toNat) e :=
     fun h => invSlotsP_mono (fun _ hx => hx.1) (invExprInvariant_to_slots h)
   have hreadAddr : ∀ {a}, bitAddrInvariant stEnd.written fn.numSlots.toNat a = true →
       AddrSlotsP (fun s => s.toNat < fn.numSlots.toNat) a :=
     fun h => addrSlotsP_mono (fun _ hx => hx.1) (bitAddrInvariant_to_slots h)
-  cases hcore : runMemBitCore desc
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none)
-      mem with
+  cases hcore : runMemBitCore desc (getSlotHiD hi hhi) mem with
   | none => rw [hcore] at hrun; cases hrun
   | some r =>
     rcases r with ⟨ex0, iOut, mOut⟩
     rw [hcore] at hrun; simp only [Option.some.injEq, Prod.mk.injEq] at hrun
     obtain ⟨rfl, rfl, rfl⟩ := hrun
-    unfold runMemBitCore at hcore; split at hcore; rotate_left; cases hcore
+    rw [runMemBitCore_eq_spec] at hcore; split at hcore; rotate_left; cases hcore
     rename_i hmem; dsimp only at hcore
     split at hcore; rotate_left; cases hcore
     rename_i i0' limVal' hi0' hlimV'
@@ -1867,7 +1863,7 @@ private theorem runMemBitCore_slots_agree {desc : MemBitKernelDesc} {ns : Nat} {
   rcases hb with ⟨hIdxB, hLimB, hDstB, hOpB⟩
   unfold memBitDescSlotsLive at hl; simp only [Bool.and_eq_true] at hl
   rcases hl with ⟨⟨⟨hIdxL, hLimL⟩, hDstL⟩, hOpL⟩
-  unfold runMemBitCore; split; rotate_left; rfl
+  rw [runMemBitCore_eq_spec, runMemBitCore_eq_spec]; split; rotate_left; rfl
   dsimp only; rw [hag desc.sIdx hIdxB hIdxL]
   cases hl0 : desc.lim
   all_goals
@@ -2008,14 +2004,13 @@ theorem execMemBitKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Array B
     (hrun : execMemBitKernelHi desc hi mem hhi = some (ex, hi', mem')) :
     ∃ f', execMemBitKernelFrame desc af mem = some (ex, f', mem') ∧
       hi'.size = hi.size ∧ FrameLiveRel ns exitRow f' hi' := by
-  unfold execMemBitKernelHi at hrun
+  rw [execMemBitKernelHi_eq] at hrun
   split at hrun; rotate_left; cases hrun
-  rename_i hsIdx; dsimp only at hrun
+  rename_i hsIdx
   have hag : ∀ s : Slot, s.toNat < ns.toNat → hdrRow.getD s.toNat false = true →
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) s =
-        some (AVM.frameGet af s) := fun s hs hlv => by
+      getSlotHiD hi hhi s = some (AVM.frameGet af s) := fun s hs hlv => by
     have hok : s.toNat * 8 + 7 < hi.size := hrel.slotOk hs
-    dsimp only; simp only [hok, ↓reduceDIte]
+    unfold getSlotHiD; simp only [hok, ↓reduceDIte]
     exact congrArg some (hrel.get hs hlv hok hhi)
   rw [runMemBitCore_slots_agree hbounds hlive hag] at hrun
   cases hcore : runMemBitCore desc (fun s => some (AVM.frameGet af s)) mem with

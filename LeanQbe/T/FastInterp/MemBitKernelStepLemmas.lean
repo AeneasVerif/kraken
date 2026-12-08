@@ -1196,4 +1196,977 @@ public theorem stepBitSym_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨a, b, t, rfl⟩)))))
   | _ => simp [stepBitSym] at hstep
 
+/-! ## 2. Zero-Alloc `runMemBitCore` & `execMemBitKernelHi` Refinement Lemmas -/
+
+public theorem withCheck1_eq {α : Type} {sz1 sz2 : UInt64} (hsz : sz1 = sz2) (w : MemWidth)
+    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
+    (f1 : (s : UInt64) → checkAddrRangeU64 sz1 w idx0 nU64 base off disp hasOff off32 = some s →
+      Option α)
+    (f2 : (s : UInt64) → checkAddrRangeU64 sz2 w idx0 nU64 base off disp hasOff off32 = some s →
+      Option α)
+    (hf : ∀ s h1 h2, f1 s h1 = f2 s h2) :
+    withCheckAddrRangeU64 sz1 w idx0 nU64 base off disp hasOff off32 none f1 =
+      match h : checkAddrRangeU64 sz2 w idx0 nU64 base off disp hasOff off32 with
+      | none => none
+      | some s => f2 s h := by
+  subst hsz
+  rw [withCheckAddrRangeU64_dite_eq]
+  split
+  · rename_i hL
+    split
+    · rfl
+    · rename_i s hR; rw [hL] at hR; cases hR
+  · rename_i s hL
+    split
+    · rename_i hR; rw [hL] at hR; cases hR
+    · rename_i s' hR; rw [hL] at hR; cases Option.some.inj hR
+      exact hf s hL hL
+
+public theorem withCheck2_eq {α : Type} {sz1 sz2 : UInt64} (hsz : sz1 = sz2) (w : MemWidth)
+    (idx0 nU64 b1 o1 d1 : UInt64) (ho1 o32_1 : Bool)
+    (b2 o2 d2 : UInt64) (ho2 o32_2 : Bool)
+    (f1 : (s1 s2 : UInt64) →
+      checkAddrRangeU64 sz1 w idx0 nU64 b1 o1 d1 ho1 o32_1 = some s1 →
+      checkAddrRangeU64 sz1 w idx0 nU64 b2 o2 d2 ho2 o32_2 = some s2 → Option α)
+    (f2 : (s1 s2 : UInt64) →
+      checkAddrRangeU64 sz2 w idx0 nU64 b1 o1 d1 ho1 o32_1 = some s1 →
+      checkAddrRangeU64 sz2 w idx0 nU64 b2 o2 d2 ho2 o32_2 = some s2 → Option α)
+    (hf : ∀ s1 s2 h1a h2a h1b h2b, f1 s1 s2 h1a h2a = f2 s1 s2 h1b h2b) :
+    withCheckAddrRangeU64 sz1 w idx0 nU64 b1 o1 d1 ho1 o32_1 none
+        (fun s1 h1 => withCheckAddrRangeU64 sz1 w idx0 nU64 b2 o2 d2 ho2 o32_2 none
+          (fun s2 h2 => f1 s1 s2 h1 h2)) =
+      match h1 : checkAddrRangeU64 sz2 w idx0 nU64 b1 o1 d1 ho1 o32_1,
+            h2 : checkAddrRangeU64 sz2 w idx0 nU64 b2 o2 d2 ho2 o32_2 with
+      | some s1, some s2 => f2 s1 s2 h1 h2
+      | _, _ => none := by
+  subst hsz
+  rw [withCheckAddrRangeU64_dite_eq]
+  split
+  · rename_i hL
+    split
+    · rename_i s1 s2 hR _
+      rw [hL] at hR; cases hR
+    · rfl
+  · rename_i s1 hL1
+    rw [withCheckAddrRangeU64_dite_eq]
+    split
+    · rename_i hL2
+      split
+      · rename_i s1' s2 hR1 hR2
+        rw [hL2] at hR2; cases hR2
+      · rfl
+    · rename_i s2 hL2
+      split
+      · rename_i s1' s2' hR1 hR2
+        rw [hL1] at hR1; rw [hL2] at hR2
+        cases Option.some.inj hR1; cases Option.some.inj hR2
+        exact hf s1 s2 hL1 hL2 hL1 hL2
+      · exfalso; simp_all
+
+public theorem withCheck3_eq {α : Type} {sz1 sz2 : UInt64} (hsz : sz1 = sz2) (w : MemWidth)
+    (idx0 nU64 b1 o1 d1 : UInt64) (ho1 o32_1 : Bool)
+    (b2 o2 d2 : UInt64) (ho2 o32_2 : Bool)
+    (b3 o3 d3 : UInt64) (ho3 o32_3 : Bool)
+    (f1 : (s1 s2 s3 : UInt64) →
+      checkAddrRangeU64 sz1 w idx0 nU64 b1 o1 d1 ho1 o32_1 = some s1 →
+      checkAddrRangeU64 sz1 w idx0 nU64 b2 o2 d2 ho2 o32_2 = some s2 →
+      checkAddrRangeU64 sz1 w idx0 nU64 b3 o3 d3 ho3 o32_3 = some s3 → Option α)
+    (f2 : (s1 s2 s3 : UInt64) →
+      checkAddrRangeU64 sz2 w idx0 nU64 b1 o1 d1 ho1 o32_1 = some s1 →
+      checkAddrRangeU64 sz2 w idx0 nU64 b2 o2 d2 ho2 o32_2 = some s2 →
+      checkAddrRangeU64 sz2 w idx0 nU64 b3 o3 d3 ho3 o32_3 = some s3 → Option α)
+    (hf : ∀ s1 s2 s3 h1a h2a h3a h1b h2b h3b, f1 s1 s2 s3 h1a h2a h3a = f2 s1 s2 s3 h1b h2b h3b) :
+    withCheckAddrRangeU64 sz1 w idx0 nU64 b1 o1 d1 ho1 o32_1 none
+        (fun s1 h1 => withCheckAddrRangeU64 sz1 w idx0 nU64 b2 o2 d2 ho2 o32_2 none
+          (fun s2 h2 => withCheckAddrRangeU64 sz1 w idx0 nU64 b3 o3 d3 ho3 o32_3 none
+            (fun s3 h3 => f1 s1 s2 s3 h1 h2 h3))) =
+      match h1 : checkAddrRangeU64 sz2 w idx0 nU64 b1 o1 d1 ho1 o32_1,
+            h2 : checkAddrRangeU64 sz2 w idx0 nU64 b2 o2 d2 ho2 o32_2,
+            h3 : checkAddrRangeU64 sz2 w idx0 nU64 b3 o3 d3 ho3 o32_3 with
+      | some s1, some s2, some s3 => f2 s1 s2 s3 h1 h2 h3
+      | _, _, _ => none := by
+  subst hsz
+  rw [withCheckAddrRangeU64_dite_eq]
+  split
+  · rename_i hL1
+    split
+    · rename_i s1 s2 s3 hR1 _ _
+      rw [hL1] at hR1; cases hR1
+    · rfl
+  · rename_i s1 hL1
+    rw [withCheckAddrRangeU64_dite_eq]
+    split
+    · rename_i hL2
+      split
+      · rename_i s1' s2 s3 _ hR2 _
+        rw [hL2] at hR2; cases hR2
+      · rfl
+    · rename_i s2 hL2
+      rw [withCheckAddrRangeU64_dite_eq]
+      split
+      · rename_i hL3
+        split
+        · rename_i s1' s2' s3 _ _ hR3
+          rw [hL3] at hR3; cases hR3
+        · rfl
+      · rename_i s3 hL3
+        split
+        · rename_i s1' s2' s3' hR1 hR2 hR3
+          rw [hL1] at hR1; rw [hL2] at hR2; rw [hL3] at hR3
+          cases Option.some.inj hR1; cases Option.some.inj hR2; cases Option.some.inj hR3
+          exact hf s1 s2 s3 hL1 hL2 hL3 hL1 hL2 hL3
+        · exfalso; simp_all
+
+private theorem runMemBitCoreLim_eq (desc : MemBitKernelDesc) (getSlot : Slot → Option UInt64)
+    (mem : ByteArray) (hmem : mem.size < USize.size) (i0 limVal : UInt64) :
+    withComputeTripCount i0 limVal desc.inclusive desc.idx32 desc.isRotated none
+      (fun nU64 iEnd =>
+        if nU64 == 0 then some (MemBitExit.done, i0, mem)
+        else
+          let byteLen := nU64 <<< desc.width.shift.toUInt64
+          let stepU := desc.width.bytes.toUSize
+          match desc.op with
+          | .bitScan pred arr arg _ =>
+            match evalBitAddrSpec? getSlot mem hmem arr, evalInvExpr getSlot mem hmem arg with
+            | some (arrBase, arrOff), some argVal =>
+              withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 arrBase arrOff
+                  arr.disp arr.off?.isSome arr.off32 none fun arrStart harr =>
+                have hfitA : arrStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                  checkAddrRangeU64_fitU hmem harr
+                have hremU := bit_rem_lt_usize hmem hfitA
+                have hUszA := bit_start_toUSize hmem hfitA
+                let left := membitScanLoopUSize desc.width pred argVal arrStart.toUSize stepU
+                  nU64.toUSize mem hmem (memWidth_bytes_toUSize _) (hUszA ▸ hremU.2 ▸ hfitA)
+                if left == 0 then some (MemBitExit.done, iEnd, mem)
+                else some (MemBitExit.found, i0 + (nU64 - left.toUInt64), mem)
+            | _, _ => none
+          | .memcpy src =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem src with
+              | some (dstBase, dstOff), some (srcBase, srcOff) =>
+                withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                  withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 srcBase srcOff
+                      src.disp src.off?.isSome src.off32 none fun srcStart hsrc =>
+                    if checkNoOverlapU64 dstStart srcStart byteLen &&
+                        bitAddrDisjRange getSlot dstStart byteLen dst &&
+                        bitAddrDisjRange getSlot dstStart byteLen src then
+                      if dstStart == srcStart then some (MemBitExit.done, iEnd, mem)
+                      else
+                        have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem hdst
+                        have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem hsrc
+                        have hremU := bit_rem_lt_usize hmem hfitD
+                        have hUszD := bit_start_toUSize hmem hfitD
+                        have hUszS := bit_start_toUSize hmem hfitS
+                        some (MemBitExit.done, iEnd, membitCpyLoopUSize desc.width dstStart.toUSize
+                          srcStart.toUSize stepU nU64.toUSize mem hmem (memWidth_bytes_toUSize _)
+                          (hUszD ▸ hremU.2 ▸ hfitD) (hUszS ▸ hremU.2 ▸ hfitS))
+                    else none
+              | _, _ => none
+          | .bitUnary op src mask =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem src,
+                    evalInvExpr getSlot mem hmem mask with
+              | some (dstBase, dstOff), some (srcBase, srcOff), some maskVal =>
+                withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                  withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 srcBase srcOff
+                      src.disp src.off?.isSome src.off32 none fun srcStart hsrc =>
+                    if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                        bitAddrDisjRange getSlot dstStart byteLen src &&
+                        invExprDisjRange getSlot dstStart byteLen mask then
+                      have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                        checkAddrRangeU64_fitU hmem hdst
+                      have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                        checkAddrRangeU64_fitU hmem hsrc
+                      have hremU := bit_rem_lt_usize hmem hfitD
+                      have hUszD := bit_start_toUSize hmem hfitD
+                      have hUszS := bit_start_toUSize hmem hfitS
+                      some (MemBitExit.done, iEnd, membitUnaryLoopUSize desc.width op maskVal
+                        dstStart.toUSize srcStart.toUSize stepU nU64.toUSize mem hmem
+                        (memWidth_bytes_toUSize _) (hUszD ▸ hremU.2 ▸ hfitD)
+                        (hUszS ▸ hremU.2 ▸ hfitS))
+                    else none
+              | _, _, _ => none
+          | .bitBinary op srcA srcB =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem srcA,
+                    evalBitAddrSpec? getSlot mem hmem srcB with
+              | some (dstBase, dstOff), some (aBase, aOff), some (bBase, bOff) =>
+                withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                  withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 aBase aOff
+                      srcA.disp srcA.off?.isSome srcA.off32 none fun aStart hA =>
+                    withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 bBase bOff
+                        srcB.disp srcB.off?.isSome srcB.off32 none fun bStart hB =>
+                      if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                          bitAddrDisjRange getSlot dstStart byteLen srcA &&
+                          bitAddrDisjRange getSlot dstStart byteLen srcB then
+                        have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem hdst
+                        have hfitA : aStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem hA
+                        have hfitB : bStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem hB
+                        have hremU := bit_rem_lt_usize hmem hfitD
+                        have hUszD := bit_start_toUSize hmem hfitD
+                        have hUszA := bit_start_toUSize hmem hfitA
+                        have hUszB := bit_start_toUSize hmem hfitB
+                        some (MemBitExit.done, iEnd, membitBinaryLoopUSize desc.width op
+                          dstStart.toUSize aStart.toUSize bStart.toUSize stepU nU64.toUSize mem hmem
+                          (memWidth_bytes_toUSize _) (hUszD ▸ hremU.2 ▸ hfitD)
+                          (hUszA ▸ hremU.2 ▸ hfitA) (hUszB ▸ hremU.2 ▸ hfitB))
+                      else none
+              | _, _, _ => none) =
+      match computeTripCount? i0 limVal desc.inclusive desc.idx32 desc.isRotated with
+      | none => none
+      | some (nU64, iEnd) =>
+        if nU64 == 0 then some (MemBitExit.done, i0, mem)
+        else
+          let sz := mem.size.toUInt64
+          let byteLen := nU64 <<< desc.width.shift.toUInt64
+          match desc.op with
+          | .bitScan pred arr arg _ =>
+            match evalBitAddrSpec? getSlot mem hmem arr, evalInvExpr getSlot mem hmem arg with
+            | some (arrBase, arrOff), some argVal =>
+              match harr : checkAddrRangeU64 sz desc.width i0 nU64 arrBase arrOff
+                  arr.disp arr.off?.isSome arr.off32 with
+              | none => none
+              | some arrStart =>
+                have hfitA : arrStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                  checkAddrRangeU64_fit hmem harr
+                have hUszA : arrStart.toUSize.toNat = arrStart.toNat :=
+                  bit_start_toUSize hmem hfitA
+                match membitScanLoopCore desc.width pred argVal arrStart.toUSize 0 nU64.toNat
+                    mem hmem (by rw [hUszA]; exact hfitA) with
+                | some k => some (MemBitExit.found, i0 + UInt64.ofNat k, mem)
+                | none => some (MemBitExit.done, iEnd, mem)
+            | _, _ => none
+          | .memcpy src =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem src with
+              | some (dstBase, dstOff), some (srcBase, srcOff) =>
+                match _hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32,
+                      _hsrc : checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                    src.disp src.off?.isSome src.off32 with
+                | some dstStart, some srcStart =>
+                  if checkNoOverlapU64 dstStart srcStart byteLen &&
+                      bitAddrDisjRange getSlot dstStart byteLen dst &&
+                      bitAddrDisjRange getSlot dstStart byteLen src then
+                    some (MemBitExit.done, iEnd,
+                      runMemCpy desc.width dstStart srcStart nU64.toNat mem)
+                  else none
+                | _, _ => none
+              | _, _ => none
+          | .bitUnary op src mask =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem src,
+                    evalInvExpr getSlot mem hmem mask with
+              | some (dstBase, dstOff), some (srcBase, srcOff), some maskVal =>
+                match hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32,
+                      hsrc : checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                    src.disp src.off?.isSome src.off32 with
+                | some dstStart, some srcStart =>
+                  if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                      bitAddrDisjRange getSlot dstStart byteLen src &&
+                      invExprDisjRange getSlot dstStart byteLen mask then
+                    have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hdst
+                    have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hsrc
+                    have hUszD : dstStart.toUSize.toNat = dstStart.toNat :=
+                      bit_start_toUSize hmem hfitD
+                    have hUszS : srcStart.toUSize.toNat = srcStart.toNat :=
+                      bit_start_toUSize hmem hfitS
+                    some (MemBitExit.done, iEnd, membitUnaryLoopCore desc.width op maskVal
+                      dstStart.toUSize srcStart.toUSize nU64.toNat mem hmem
+                      (by rw [hUszD]; exact hfitD) (by rw [hUszS]; exact hfitS))
+                  else none
+                | _, _ => none
+              | _, _, _ => none
+          | .bitBinary op srcA srcB =>
+            match desc.dst? with
+            | none => none
+            | some dst =>
+              match evalBitAddrSpec? getSlot mem hmem dst,
+                    evalBitAddrSpec? getSlot mem hmem srcA,
+                    evalBitAddrSpec? getSlot mem hmem srcB with
+              | some (dstBase, dstOff), some (aBase, aOff), some (bBase, bOff) =>
+                match hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                    dst.disp dst.off?.isSome dst.off32,
+                      hA : checkAddrRangeU64 sz desc.width i0 nU64 aBase aOff
+                    srcA.disp srcA.off?.isSome srcA.off32,
+                      hB : checkAddrRangeU64 sz desc.width i0 nU64 bBase bOff
+                    srcB.disp srcB.off?.isSome srcB.off32 with
+                | some dstStart, some aStart, some bStart =>
+                  if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                      bitAddrDisjRange getSlot dstStart byteLen srcA &&
+                      bitAddrDisjRange getSlot dstStart byteLen srcB then
+                    have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hdst
+                    have hfitA : aStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hA
+                    have hfitB : bStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hB
+                    have hUszD : dstStart.toUSize.toNat = dstStart.toNat :=
+                      bit_start_toUSize hmem hfitD
+                    have hUszA : aStart.toUSize.toNat = aStart.toNat :=
+                      bit_start_toUSize hmem hfitA
+                    have hUszB : bStart.toUSize.toNat = bStart.toNat :=
+                      bit_start_toUSize hmem hfitB
+                    some (MemBitExit.done, iEnd, membitBinaryLoopCore desc.width op
+                      dstStart.toUSize aStart.toUSize bStart.toUSize nU64.toNat mem hmem
+                      (by rw [hUszD]; exact hfitD) (by rw [hUszA]; exact hfitA)
+                      (by rw [hUszB]; exact hfitB))
+                  else none
+                | _, _, _ => none
+              | _, _, _ => none := by
+  have hszEq : membitU64Size mem = mem.size.toUInt64 := membitU64Size_eq hmem
+  rw [withComputeTripCount_eq]
+  cases computeTripCount? i0 limVal desc.inclusive desc.idx32 desc.isRotated with
+  | none => rfl
+  | some p =>
+    dsimp only; obtain ⟨nU64, iEnd⟩ := p
+    by_cases hn0 : (nU64 == 0) = true
+    · simp only [hn0, ↓reduceIte]
+    · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
+      cases desc.op with
+      | bitScan pred arr arg _ =>
+        dsimp only
+        cases evalBitAddrSpec? getSlot mem hmem arr with
+        | none => rfl
+        | some pArr =>
+          cases evalInvExpr getSlot mem hmem arg with
+          | none => rfl
+          | some argVal =>
+            dsimp only
+            apply withCheck1_eq hszEq
+            intro arrStart _ harr'
+            have hfitA := checkAddrRangeU64_fit hmem harr'
+            exact bit_scan_left_eq hmem hfitA (bit_start_toUSize hmem hfitA)
+              (bit_rem_lt_usize hmem hfitA)
+      | memcpy src =>
+        dsimp only
+        cases desc.dst? with
+        | none => rfl
+        | some dst =>
+          dsimp only
+          cases evalBitAddrSpec? getSlot mem hmem dst with
+          | none => rfl
+          | some pD =>
+            cases evalBitAddrSpec? getSlot mem hmem src with
+            | none => rfl
+            | some pS =>
+              dsimp only
+              apply withCheck2_eq hszEq
+              intro dstStart srcStart hdst hsrc _ _
+              by_cases hcond :
+                  (checkNoOverlapU64 dstStart srcStart (nU64 <<< desc.width.shift.toUInt64) &&
+                    bitAddrDisjRange getSlot dstStart
+                      (nU64 <<< desc.width.shift.toUInt64) dst &&
+                    bitAddrDisjRange getSlot dstStart
+                      (nU64 <<< desc.width.shift.toUInt64) src) = true
+              · simp only [hcond, ↓reduceIte]
+                have hno : checkNoOverlapU64 dstStart srcStart
+                    (nU64 <<< desc.width.shift.toUInt64) = true := by
+                  simp only [Bool.and_eq_true] at hcond; exact hcond.1.1
+                have hcpy := bit_cpy_eq desc i0 nU64 dstStart srcStart mem hmem hdst hsrc hno
+                dsimp only at hcpy
+                by_cases heq : (dstStart == srcStart) = true
+                · simp only [heq, ↓reduceIte] at hcpy ⊢
+                  exact congrArg (fun m => some (MemBitExit.done, iEnd, m)) hcpy
+                · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hcpy ⊢
+                  exact congrArg (fun m => some (MemBitExit.done, iEnd, m)) hcpy
+              · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+      | bitUnary op src mask =>
+        dsimp only
+        cases desc.dst? with
+        | none => rfl
+        | some dst =>
+          dsimp only
+          cases evalBitAddrSpec? getSlot mem hmem dst with
+          | none => rfl
+          | some pD =>
+            cases evalBitAddrSpec? getSlot mem hmem src with
+            | none => rfl
+            | some pS =>
+              cases evalInvExpr getSlot mem hmem mask with
+              | none => rfl
+              | some maskVal =>
+                dsimp only
+                apply withCheck2_eq hszEq
+                intro _ _ _ _ _ _
+                split <;> rfl
+      | bitBinary op srcA srcB =>
+        dsimp only
+        cases desc.dst? with
+        | none => rfl
+        | some dst =>
+          dsimp only
+          cases evalBitAddrSpec? getSlot mem hmem dst with
+          | none => rfl
+          | some pD =>
+            cases evalBitAddrSpec? getSlot mem hmem srcA with
+            | none => rfl
+            | some pA =>
+              cases evalBitAddrSpec? getSlot mem hmem srcB with
+              | none => rfl
+              | some pB =>
+                dsimp only
+                apply withCheck3_eq hszEq
+                intro _ _ _ _ _ _ _ _ _
+                split <;> rfl
+
+/-- Canonical `Option`-based unfolding of `runMemBitCore` for soundness proofs. -/
+public theorem runMemBitCore_eq_spec (desc : MemBitKernelDesc) (getSlot : Slot → Option UInt64)
+    (mem : ByteArray) :
+    runMemBitCore desc getSlot mem =
+      if hmem : mem.size < USize.size then
+        let limOpt : Option UInt64 :=
+          match desc.lim with
+          | .imm v => some v
+          | .slot s => getSlot s
+        match getSlot desc.sIdx, limOpt with
+        | some i0, some limVal =>
+          match computeTripCount? i0 limVal desc.inclusive desc.idx32 desc.isRotated with
+          | none => none
+          | some (nU64, iEnd) =>
+            if nU64 == 0 then
+              some (.done, i0, mem)
+            else
+              let sz : UInt64 := mem.size.toUInt64
+              let byteLen : UInt64 := nU64 <<< desc.width.shift.toUInt64
+              match desc.op with
+              | .bitScan pred arr arg _ =>
+                match evalBitAddrSpec? getSlot mem hmem arr, evalInvExpr getSlot mem hmem arg with
+                | some (arrBase, arrOff), some argVal =>
+                  match harr : checkAddrRangeU64 sz desc.width i0 nU64 arrBase arrOff
+                      arr.disp arr.off?.isSome arr.off32 with
+                  | none => none
+                  | some arrStart =>
+                    have hfitA : arrStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem harr
+                    have hUszA : arrStart.toUSize.toNat = arrStart.toNat :=
+                      bit_start_toUSize hmem hfitA
+                    match membitScanLoopCore desc.width pred argVal arrStart.toUSize 0 nU64.toNat
+                        mem hmem (by rw [hUszA]; exact hfitA) with
+                    | some k => some (.found, i0 + UInt64.ofNat k, mem)
+                    | none => some (.done, iEnd, mem)
+                | _, _ => none
+              | .memcpy src =>
+                match desc.dst? with
+                | none => none
+                | some dst =>
+                  match evalBitAddrSpec? getSlot mem hmem dst,
+                        evalBitAddrSpec? getSlot mem hmem src with
+                  | some (dstBase, dstOff), some (srcBase, srcOff) =>
+                    match _hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                        dst.disp dst.off?.isSome dst.off32,
+                          _hsrc : checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                        src.disp src.off?.isSome src.off32 with
+                    | some dstStart, some srcStart =>
+                      if checkNoOverlapU64 dstStart srcStart byteLen &&
+                          bitAddrDisjRange getSlot dstStart byteLen dst &&
+                          bitAddrDisjRange getSlot dstStart byteLen src then
+                        some (.done, iEnd, runMemCpy desc.width dstStart srcStart nU64.toNat mem)
+                      else none
+                    | _, _ => none
+                  | _, _ => none
+              | .bitUnary op src mask =>
+                match desc.dst? with
+                | none => none
+                | some dst =>
+                  match evalBitAddrSpec? getSlot mem hmem dst,
+                        evalBitAddrSpec? getSlot mem hmem src,
+                        evalInvExpr getSlot mem hmem mask with
+                  | some (dstBase, dstOff), some (srcBase, srcOff), some maskVal =>
+                    match hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                        dst.disp dst.off?.isSome dst.off32,
+                          hsrc : checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                        src.disp src.off?.isSome src.off32 with
+                    | some dstStart, some srcStart =>
+                      if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                          bitAddrDisjRange getSlot dstStart byteLen src &&
+                          invExprDisjRange getSlot dstStart byteLen mask then
+                        have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fit hmem hdst
+                        have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fit hmem hsrc
+                        have hUszD : dstStart.toUSize.toNat = dstStart.toNat :=
+                          bit_start_toUSize hmem hfitD
+                        have hUszS : srcStart.toUSize.toNat = srcStart.toNat :=
+                          bit_start_toUSize hmem hfitS
+                        some (.done, iEnd, membitUnaryLoopCore desc.width op maskVal
+                          dstStart.toUSize srcStart.toUSize nU64.toNat mem hmem
+                          (by rw [hUszD]; exact hfitD) (by rw [hUszS]; exact hfitS))
+                      else none
+                    | _, _ => none
+                  | _, _, _ => none
+              | .bitBinary op srcA srcB =>
+                match desc.dst? with
+                | none => none
+                | some dst =>
+                  match evalBitAddrSpec? getSlot mem hmem dst,
+                        evalBitAddrSpec? getSlot mem hmem srcA,
+                        evalBitAddrSpec? getSlot mem hmem srcB with
+                  | some (dstBase, dstOff), some (aBase, aOff), some (bBase, bOff) =>
+                    match hdst : checkAddrRangeU64 sz desc.width i0 nU64 dstBase dstOff
+                        dst.disp dst.off?.isSome dst.off32,
+                          hA : checkAddrRangeU64 sz desc.width i0 nU64 aBase aOff
+                        srcA.disp srcA.off?.isSome srcA.off32,
+                          hB : checkAddrRangeU64 sz desc.width i0 nU64 bBase bOff
+                        srcB.disp srcB.off?.isSome srcB.off32 with
+                    | some dstStart, some aStart, some bStart =>
+                      if bitAddrDisjRange getSlot dstStart byteLen dst &&
+                          bitAddrDisjRange getSlot dstStart byteLen srcA &&
+                          bitAddrDisjRange getSlot dstStart byteLen srcB then
+                        have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fit hmem hdst
+                        have hfitA : aStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fit hmem hA
+                        have hfitB : bStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fit hmem hB
+                        have hUszD : dstStart.toUSize.toNat = dstStart.toNat :=
+                          bit_start_toUSize hmem hfitD
+                        have hUszA : aStart.toUSize.toNat = aStart.toNat :=
+                          bit_start_toUSize hmem hfitA
+                        have hUszB : bStart.toUSize.toNat = bStart.toNat :=
+                          bit_start_toUSize hmem hfitB
+                        some (.done, iEnd, membitBinaryLoopCore desc.width op
+                          dstStart.toUSize aStart.toUSize bStart.toUSize nU64.toNat mem hmem
+                          (by rw [hUszD]; exact hfitD) (by rw [hUszA]; exact hfitA)
+                          (by rw [hUszB]; exact hfitB))
+                      else none
+                    | _, _, _ => none
+                  | _, _, _ => none
+        | _, _ => none
+      else none := by
+  unfold runMemBitCore
+  split
+  · rename_i hmem
+    dsimp only
+    cases getSlot desc.sIdx with
+    | none => rfl
+    | some i0 =>
+      dsimp only
+      cases desc.lim with
+      | imm v => dsimp only; exact runMemBitCoreLim_eq desc getSlot mem hmem i0 v
+      | slot s =>
+        dsimp only
+        cases getSlot s with
+        | none => rfl
+        | some v => dsimp only; exact runMemBitCoreLim_eq desc getSlot mem hmem i0 v
+  · rfl
+
+public theorem execMemBitKernelHi_eq (desc : MemBitKernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) :
+    execMemBitKernelHi desc hi mem hhi =
+      if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
+        match runMemBitCore desc (getSlotHiD hi hhi) mem with
+        | none => none
+        | some (ex, iEnd, mem') =>
+          some (ex, Frame.set hi desc.sIdx iEnd hsIdx hhi, mem')
+      else none := by
+  unfold execMemBitKernelHi
+  by_cases hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size
+  · have hdPos : ∀ {α : Type} (P : desc.sIdx.toNat * 8 + 7 < hi.size → α)
+        (Q : ¬ desc.sIdx.toNat * 8 + 7 < hi.size → α),
+        @dite α (desc.sIdx.toNat * 8 + 7 < hi.size) (decMemBitSlotOk hi hhi desc.sIdx) P Q =
+          P hsIdx := fun P Q => by
+      cases decMemBitSlotOk hi hhi desc.sIdx with
+      | isTrue h => rfl
+      | isFalse h => exact absurd hsIdx h
+    rw [hdPos]; simp only [hsIdx, ↓reduceDIte]
+    unfold withMemBitHiCPS runMemBitCore
+    by_cases hmem : mem.size < USize.size
+    · simp only [hmem, ↓reduceDIte]
+      have hgetSIdx : getSlotHiD hi hhi desc.sIdx = some (Frame.get hi desc.sIdx hsIdx hhi) := by
+        unfold getSlotHiD; split <;> first | rfl | exact absurd hsIdx ‹_›
+      rw [hgetSIdx]; dsimp only
+      let i0 := Frame.get hi desc.sIdx hsIdx hhi
+      let mapRes : Option (MemBitExit × UInt64 × ByteArray) →
+          Option (MemBitExit × ByteArray × ByteArray) := fun r =>
+        match r with
+        | none => none
+        | some (ex, iEnd, mem') => some (ex, Frame.set hi desc.sIdx iEnd hsIdx hhi, mem')
+      have hLim : ∀ limVal : UInt64,
+          withComputeTripCount i0 limVal desc.inclusive desc.idx32 desc.isRotated none
+            (fun nU64 iEnd =>
+              if nU64 == 0 then mapRes (some (.done, i0, mem))
+              else
+                let byteLen := nU64 <<< desc.width.shift.toUInt64
+                let stepU := desc.width.bytes.toUSize
+                match desc.op with
+                | .bitScan pred arr arg _ =>
+                  withBitAddrSpecHi hi mem hhi hmem arr none fun arrBase arrOff =>
+                    withEvalInvExprHi hi mem hhi hmem arg none fun argVal =>
+                      withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 arrBase arrOff
+                          arr.disp arr.off?.isSome arr.off32 none fun arrStart harr =>
+                        have hfitA : arrStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                          checkAddrRangeU64_fitU hmem harr
+                        have hremU := bit_rem_lt_usize hmem hfitA
+                        have hUszA := bit_start_toUSize hmem hfitA
+                        let left := membitScanLoopUSize desc.width pred argVal arrStart.toUSize
+                          stepU nU64.toUSize mem hmem (memWidth_bytes_toUSize _)
+                          (hUszA ▸ hremU.2 ▸ hfitA)
+                        if left == 0 then mapRes (some (.done, iEnd, mem))
+                        else mapRes (some (.found, i0 + (nU64 - left.toUInt64), mem))
+                | .memcpy src =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    withBitAddrSpecHi hi mem hhi hmem dst none fun dstBase dstOff =>
+                      withBitAddrSpecHi hi mem hhi hmem src none fun srcBase srcOff =>
+                        withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                            dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                          withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                              srcBase srcOff src.disp src.off?.isSome src.off32 none
+                              fun srcStart hsrc =>
+                            if checkNoOverlapU64 dstStart srcStart byteLen &&
+                                bitAddrDisjHi hi hhi dstStart byteLen dst &&
+                                bitAddrDisjHi hi hhi dstStart byteLen src then
+                              if dstStart == srcStart then mapRes (some (.done, iEnd, mem))
+                              else
+                                have hfitD :
+                                    dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                  checkAddrRangeU64_fitU hmem hdst
+                                have hfitS :
+                                    srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                  checkAddrRangeU64_fitU hmem hsrc
+                                have hremU := bit_rem_lt_usize hmem hfitD
+                                have hUszD := bit_start_toUSize hmem hfitD
+                                have hUszS := bit_start_toUSize hmem hfitS
+                                mapRes (some (.done, iEnd, membitCpyLoopUSize desc.width
+                                  dstStart.toUSize srcStart.toUSize stepU nU64.toUSize mem hmem
+                                  (memWidth_bytes_toUSize _)
+                                  (hUszD ▸ hremU.2 ▸ hfitD) (hUszS ▸ hremU.2 ▸ hfitS)))
+                            else none
+                | .bitUnary op src mask =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    withBitAddrSpecHi hi mem hhi hmem dst none fun dstBase dstOff =>
+                      withBitAddrSpecHi hi mem hhi hmem src none fun srcBase srcOff =>
+                        withEvalInvExprHi hi mem hhi hmem mask none fun maskVal =>
+                          withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                              dstBase dstOff dst.disp dst.off?.isSome dst.off32 none
+                              fun dstStart hdst =>
+                            withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                                srcBase srcOff src.disp src.off?.isSome src.off32 none
+                                fun srcStart hsrc =>
+                              if bitAddrDisjHi hi hhi dstStart byteLen dst &&
+                                  bitAddrDisjHi hi hhi dstStart byteLen src &&
+                                  invExprDisjHi hi hhi dstStart byteLen mask then
+                                have hfitD :
+                                    dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                  checkAddrRangeU64_fitU hmem hdst
+                                have hfitS :
+                                    srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                  checkAddrRangeU64_fitU hmem hsrc
+                                have hremU := bit_rem_lt_usize hmem hfitD
+                                have hUszD := bit_start_toUSize hmem hfitD
+                                have hUszS := bit_start_toUSize hmem hfitS
+                                mapRes (some (.done, iEnd, membitUnaryLoopUSize desc.width op
+                                  maskVal dstStart.toUSize srcStart.toUSize stepU nU64.toUSize mem
+                                  hmem (memWidth_bytes_toUSize _)
+                                  (hUszD ▸ hremU.2 ▸ hfitD) (hUszS ▸ hremU.2 ▸ hfitS)))
+                              else none
+                | .bitBinary op srcA srcB =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    withBitAddrSpecHi hi mem hhi hmem dst none fun dstBase dstOff =>
+                      withBitAddrSpecHi hi mem hhi hmem srcA none fun aBase aOff =>
+                        withBitAddrSpecHi hi mem hhi hmem srcB none fun bBase bOff =>
+                          withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                              dstBase dstOff dst.disp dst.off?.isSome dst.off32 none
+                              fun dstStart hdst =>
+                            withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                                aBase aOff srcA.disp srcA.off?.isSome srcA.off32 none
+                                fun aStart hA =>
+                              withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64
+                                  bBase bOff srcB.disp srcB.off?.isSome srcB.off32 none
+                                  fun bStart hB =>
+                                if bitAddrDisjHi hi hhi dstStart byteLen dst &&
+                                    bitAddrDisjHi hi hhi dstStart byteLen srcA &&
+                                    bitAddrDisjHi hi hhi dstStart byteLen srcB then
+                                  have hfitD :
+                                      dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                    checkAddrRangeU64_fitU hmem hdst
+                                  have hfitA :
+                                      aStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                    checkAddrRangeU64_fitU hmem hA
+                                  have hfitB :
+                                      bStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                    checkAddrRangeU64_fitU hmem hB
+                                  have hremU := bit_rem_lt_usize hmem hfitD
+                                  have hUszD := bit_start_toUSize hmem hfitD
+                                  have hUszA := bit_start_toUSize hmem hfitA
+                                  have hUszB := bit_start_toUSize hmem hfitB
+                                  mapRes (some (.done, iEnd, membitBinaryLoopUSize desc.width op
+                                    dstStart.toUSize aStart.toUSize bStart.toUSize stepU
+                                    nU64.toUSize mem hmem (memWidth_bytes_toUSize _)
+                                    (hUszD ▸ hremU.2 ▸ hfitD)
+                                    (hUszA ▸ hremU.2 ▸ hfitA) (hUszB ▸ hremU.2 ▸ hfitB)))
+                                else none) =
+          mapRes (withComputeTripCount i0 limVal desc.inclusive desc.idx32 desc.isRotated none
+            fun nU64 iEnd =>
+              if nU64 == 0 then some (.done, i0, mem)
+              else
+                let byteLen := nU64 <<< desc.width.shift.toUInt64
+                let stepU := desc.width.bytes.toUSize
+                match desc.op with
+                | .bitScan pred arr arg _ =>
+                  match evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem arr,
+                        evalInvExpr (getSlotHiD hi hhi) mem hmem arg with
+                  | some (arrBase, arrOff), some argVal =>
+                    withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 arrBase arrOff
+                        arr.disp arr.off?.isSome arr.off32 none fun arrStart harr =>
+                      have hfitA : arrStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                        checkAddrRangeU64_fitU hmem harr
+                      have hremU := bit_rem_lt_usize hmem hfitA
+                      have hUszA := bit_start_toUSize hmem hfitA
+                      let left := membitScanLoopUSize desc.width pred argVal arrStart.toUSize stepU
+                        nU64.toUSize mem hmem (memWidth_bytes_toUSize _) (hUszA ▸ hremU.2 ▸ hfitA)
+                      if left == 0 then some (.done, iEnd, mem)
+                      else some (.found, i0 + (nU64 - left.toUInt64), mem)
+                  | _, _ => none
+                | .memcpy src =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    match evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst,
+                          evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem src with
+                    | some (dstBase, dstOff), some (srcBase, srcOff) =>
+                      withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                          dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                        withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 srcBase srcOff
+                            src.disp src.off?.isSome src.off32 none fun srcStart hsrc =>
+                          if checkNoOverlapU64 dstStart srcStart byteLen &&
+                              bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen dst &&
+                              bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen src then
+                            if dstStart == srcStart then some (.done, iEnd, mem)
+                            else
+                              have hfitD :
+                                  dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                checkAddrRangeU64_fitU hmem hdst
+                              have hfitS :
+                                  srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                checkAddrRangeU64_fitU hmem hsrc
+                              have hremU := bit_rem_lt_usize hmem hfitD
+                              have hUszD := bit_start_toUSize hmem hfitD
+                              have hUszS := bit_start_toUSize hmem hfitS
+                              some (.done, iEnd, membitCpyLoopUSize desc.width dstStart.toUSize
+                                srcStart.toUSize stepU nU64.toUSize mem hmem
+                                (memWidth_bytes_toUSize _)
+                                (hUszD ▸ hremU.2 ▸ hfitD) (hUszS ▸ hremU.2 ▸ hfitS))
+                          else none
+                    | _, _ => none
+                | .bitUnary op src mask =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    match evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst,
+                          evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem src,
+                          evalInvExpr (getSlotHiD hi hhi) mem hmem mask with
+                    | some (dstBase, dstOff), some (srcBase, srcOff), some maskVal =>
+                      withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                          dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                        withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 srcBase srcOff
+                            src.disp src.off?.isSome src.off32 none fun srcStart hsrc =>
+                          if bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen dst &&
+                              bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen src &&
+                              invExprDisjRange (getSlotHiD hi hhi) dstStart byteLen mask then
+                            have hfitD :
+                                dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                              checkAddrRangeU64_fitU hmem hdst
+                            have hfitS :
+                                srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                              checkAddrRangeU64_fitU hmem hsrc
+                            have hremU := bit_rem_lt_usize hmem hfitD
+                            have hUszD := bit_start_toUSize hmem hfitD
+                            have hUszS := bit_start_toUSize hmem hfitS
+                            some (.done, iEnd, membitUnaryLoopUSize desc.width op maskVal
+                              dstStart.toUSize srcStart.toUSize stepU nU64.toUSize mem hmem
+                              (memWidth_bytes_toUSize _) (hUszD ▸ hremU.2 ▸ hfitD)
+                              (hUszS ▸ hremU.2 ▸ hfitS))
+                          else none
+                    | _, _, _ => none
+                | .bitBinary op srcA srcB =>
+                  match desc.dst? with
+                  | none => none
+                  | some dst =>
+                    match evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst,
+                          evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem srcA,
+                          evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem srcB with
+                    | some (dstBase, dstOff), some (aBase, aOff), some (bBase, bOff) =>
+                      withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+                          dst.disp dst.off?.isSome dst.off32 none fun dstStart hdst =>
+                        withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 aBase aOff
+                            srcA.disp srcA.off?.isSome srcA.off32 none fun aStart hA =>
+                          withCheckAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 bBase bOff
+                              srcB.disp srcB.off?.isSome srcB.off32 none fun bStart hB =>
+                            if bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen dst &&
+                                bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen srcA &&
+                                bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen srcB then
+                              have hfitD :
+                                  dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                checkAddrRangeU64_fitU hmem hdst
+                              have hfitA :
+                                  aStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                checkAddrRangeU64_fitU hmem hA
+                              have hfitB :
+                                  bStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                                checkAddrRangeU64_fitU hmem hB
+                              have hremU := bit_rem_lt_usize hmem hfitD
+                              have hUszD := bit_start_toUSize hmem hfitD
+                              have hUszA := bit_start_toUSize hmem hfitA
+                              have hUszB := bit_start_toUSize hmem hfitB
+                              some (.done, iEnd, membitBinaryLoopUSize desc.width op
+                                dstStart.toUSize aStart.toUSize bStart.toUSize stepU
+                                nU64.toUSize mem hmem (memWidth_bytes_toUSize _)
+                                (hUszD ▸ hremU.2 ▸ hfitD)
+                                (hUszA ▸ hremU.2 ▸ hfitA) (hUszB ▸ hremU.2 ▸ hfitB))
+                            else none
+                    | _, _, _ => none) := fun limVal => by
+        rw [← withComputeTripCount_bind i0 limVal desc.inclusive desc.idx32 desc.isRotated
+          none none mapRes rfl]
+        refine congrArg (withComputeTripCount i0 limVal desc.inclusive desc.idx32
+          desc.isRotated none) (funext fun nU64 => funext fun iEnd => ?_)
+        by_cases hn0 : (nU64 == 0) = true
+        · simp only [hn0, ↓reduceIte]
+        · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
+          cases desc.op with
+          | bitScan pred arr arg _ =>
+            dsimp only; rw [withBitAddrSpecHi_eq]
+            cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem arr with
+            | none => rfl
+            | some pArr =>
+              dsimp only; rw [withEvalInvExprHi_eq]
+              cases evalInvExpr (getSlotHiD hi hhi) mem hmem arg with
+              | none => rfl
+              | some argVal =>
+                dsimp only
+                rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                  pArr.1 pArr.2 arr.disp arr.off?.isSome arr.off32 none none mapRes rfl]
+                refine congrArg _ (funext fun arrStart => funext fun harr => ?_)
+                split <;> rfl
+          | memcpy src =>
+            dsimp only
+            cases desc.dst? with
+            | none => rfl
+            | some dst =>
+              dsimp only; rw [withBitAddrSpecHi_eq]
+              cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst with
+              | none => rfl
+              | some pD =>
+                dsimp only; rw [withBitAddrSpecHi_eq]
+                cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem src with
+                | none => rfl
+                | some pS =>
+                  dsimp only
+                  rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                    pD.1 pD.2 dst.disp dst.off?.isSome dst.off32 none none mapRes rfl]
+                  refine congrArg _ (funext fun dstStart => funext fun hdst => ?_)
+                  rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                    pS.1 pS.2 src.disp src.off?.isSome src.off32 none none mapRes rfl]
+                  refine congrArg _ (funext fun srcStart => funext fun hsrc => ?_)
+                  simp only [bitAddrDisjHi_eq]; split
+                  · split <;> rfl
+                  · rfl
+          | bitUnary op src mask =>
+            dsimp only
+            cases desc.dst? with
+            | none => rfl
+            | some dst =>
+              dsimp only; rw [withBitAddrSpecHi_eq]
+              cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst with
+              | none => rfl
+              | some pD =>
+                dsimp only; rw [withBitAddrSpecHi_eq]
+                cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem src with
+                | none => rfl
+                | some pS =>
+                  dsimp only; rw [withEvalInvExprHi_eq]
+                  cases evalInvExpr (getSlotHiD hi hhi) mem hmem mask with
+                  | none => rfl
+                  | some maskVal =>
+                    dsimp only
+                    rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                      pD.1 pD.2 dst.disp dst.off?.isSome dst.off32 none none mapRes rfl]
+                    refine congrArg _ (funext fun dstStart => funext fun hdst => ?_)
+                    rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                      pS.1 pS.2 src.disp src.off?.isSome src.off32 none none mapRes rfl]
+                    refine congrArg _ (funext fun srcStart => funext fun hsrc => ?_)
+                    simp only [bitAddrDisjHi_eq, invExprDisjHi_eq]; split <;> rfl
+          | bitBinary op srcA srcB =>
+            dsimp only
+            cases desc.dst? with
+            | none => rfl
+            | some dst =>
+              dsimp only; rw [withBitAddrSpecHi_eq]
+              cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem dst with
+              | none => rfl
+              | some pD =>
+                dsimp only; rw [withBitAddrSpecHi_eq]
+                cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem srcA with
+                | none => rfl
+                | some pA =>
+                  dsimp only; rw [withBitAddrSpecHi_eq]
+                  cases evalBitAddrSpec? (getSlotHiD hi hhi) mem hmem srcB with
+                  | none => rfl
+                  | some pB =>
+                    dsimp only
+                    rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                      pD.1 pD.2 dst.disp dst.off?.isSome dst.off32 none none mapRes rfl]
+                    refine congrArg _ (funext fun dstStart => funext fun hdst => ?_)
+                    rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                      pA.1 pA.2 srcA.disp srcA.off?.isSome srcA.off32 none none mapRes rfl]
+                    refine congrArg _ (funext fun aStart => funext fun hA => ?_)
+                    rw [← withCheckAddrRangeU64_bind (membitU64Size mem) desc.width i0 nU64
+                      pB.1 pB.2 srcB.disp srcB.off?.isSome srcB.off32 none none mapRes rfl]
+                    refine congrArg _ (funext fun bStart => funext fun hB => ?_)
+                    simp only [bitAddrDisjHi_eq]; split <;> rfl
+      cases desc.lim with
+      | imm v => exact hLim v
+      | slot s =>
+        by_cases hs : membitSlotByteOkU hi.usize s
+        · have hs' : s.toNat * 8 + 7 < hi.size := (membitSlotByteOkU_iff hhi s).mp hs
+          have hg : getSlotHiD hi hhi s = some (Frame.get hi s hs' hhi) := by
+            unfold getSlotHiD; split <;> first | rfl | exact absurd hs' ‹_›
+          simp only [hs, ↓reduceDIte, hg]; exact hLim _
+        · have hs' : ¬ s.toNat * 8 + 7 < hi.size :=
+            fun h => hs ((membitSlotByteOkU_iff hhi s).mpr h)
+          have hg : getSlotHiD hi hhi s = none := by
+            unfold getSlotHiD; split <;> first | rfl | exact absurd ‹_› hs'
+          simp only [eq_false hs, ↓reduceDIte, hg]
+    · simp only [eq_false hmem, ↓reduceDIte]
+  · have hdNeg : ∀ {α : Type} (P : desc.sIdx.toNat * 8 + 7 < hi.size → α)
+        (Q : ¬ desc.sIdx.toNat * 8 + 7 < hi.size → α),
+        @dite α (desc.sIdx.toNat * 8 + 7 < hi.size) (decMemBitSlotOk hi hhi desc.sIdx) P Q =
+          Q hsIdx := fun P Q => by
+      cases decMemBitSlotOk hi hhi desc.sIdx with
+      | isTrue h => exact absurd h hsIdx
+      | isFalse h => rfl
+    rw [hdNeg, dite_eq_right_of_eq_false (eq_false hsIdx)]
+
 end LeanQbe.T.FastInterp
