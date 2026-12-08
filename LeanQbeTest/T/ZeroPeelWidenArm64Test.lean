@@ -196,6 +196,100 @@ theorem arm64_fill2_eq (h : armTarget.toIsa.Hints) :
       compileFn armTarget.toIsa armLegalTarget h fnU32MultiFill2 :=
   compileFlatFn_eq_compileFn _ _ _ _ (PassFlatKit.reifyFunc_wfCheck (by t_wf_reify))
 
+/-! ## PR #2 Regressions: Small-Fill `8× stp xzr, xzr`, `u32` Limit Hoist & Scatter Guard -/
+
+private def padSwitch {V : Ty → Type} {L : List Ty → Type}
+    (sel : V i64) : Nat → Expr V L [i64] → Expr V L [i64]
+  | 0, mainE => mainE
+  | n + 1, mainE =>
+    .let_ (op2 (.eq i64) (.var sel) (.imm (BitVec.ofNat 64 (n + 100)))) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm (BitVec.ofNat 64 (n + 1)), ())) (padSwitch sel n mainE)
+
+/-- `ar_dzero` shape (`u32 i = 0 ..< 16`, `d[i] = 0#64`) inside a `> 36`-branch function
+(`effConfig` suppresses `constUnrollSingle`, while `widenFillExt.trySmallConstFill` straight-line
+unrolls it into `16 × i64` stores -> `8 × stp xzr, xzr,` on Arm64). -/
+def paddedArDzero16 : Func [i64, i64] [i64] := fun _ _ (d, sel, ()) =>
+  padSwitch sel 38
+    (loop1 (ts := [i32])
+      (fun loop (i, ()) =>
+        .let_ (op2 (.ult i32) (.var i) (.imm 16#32)) fun (c, ()) =>
+        .jnz (.var c)
+          (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+           .let_ (op2 (.shl i64) (.var i64v) (.imm 3#64)) fun (off, ()) =>
+           .let_ (op2 (.add i64) (.var d) (.var off)) fun (addr, ()) =>
+           .store (t := i64) (.imm 0#64) (.var addr)
+             (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+              .jump loop (.var i', ())))
+          (.ret (.var d, ())))
+      (fun loop => .jump loop (.imm 0#32, ())))
+
+#guard (ZeroPeel.effConfig {} (reifyFunc paddedArDzero16)).constUnrollMaxTrip == 0
+#guard ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel paddedArDzero16)) == 0
+#guard match compileArm64Asm "padded_ar_dzero16" [i64, i64] [i64] paddedArDzero16 with
+  | .ok optAsm =>
+    countLinesContaining optAsm "stp xzr, xzr," == 8 &&
+    !strContains optAsm "uxtw #3"
+  | .error _ => false
+
+-- `u32` `limit = bound - stepK` hoist on Arm64: `u32_zero8` hoists `sub w..., w1, #64`
+-- outside the wide loop (`countLinesContaining optAsm "sub " == 2` for `rem` and `limit`,
+-- zero `sub` inside the inner wide loop `.Lu32_zero8.6`), with bottom-tested scalar tail.
+#guard match compileArm64Asm "u32_zero8" [i64, i32] [i64] u32Zero8 with
+  | .ok optAsm =>
+    countLinesContaining optAsm "stp xzr, xzr," == 4 &&
+    countLinesContaining optAsm "sub " == 2 &&
+    strContains optAsm "#64\n" &&
+    countLinesContaining optAsm "b.hi .Lu32_zero8.3" == 2
+  | .error _ => false
+
+/-- Indirect scatter-store loop (`n2l[l2n[i]] = 0xffffffff#32`, `cec_clear_local` shape): guarded
+by `hasIndirectStore` on Arm64 (stays `<= 2` scalar stores instead of `5` from `4×` unroll). -/
+def scatterClearRange : Func [i64, i64, i32, i32] [i64] := fun _ _ (n2l, l2n, lo, nv, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.var nv)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 2#64)) fun (offI, ()) =>
+         .let_ (op2 (.add i64) (.var l2n) (.var offI)) fun (pL2n, ()) =>
+         .load i32 (.var pL2n) fun nd =>
+         .let_ (op1 (.zext 32 64) (.var nd)) fun (nd64, ()) =>
+         .let_ (op2 (.shl i64) (.var nd64) (.imm 2#64)) fun (offNd, ()) =>
+         .let_ (op2 (.add i64) (.var n2l) (.var offNd)) fun (pN2l, ()) =>
+         .store (t := i32) (.imm 0xffffffff#32) (.var pN2l)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var n2l, ())))
+    (fun loop => .jump loop (.var lo, ()))
+
+/-- Direct-store load+xor loop (`dst[i] = src[i] ^ 0x5a5a5a5a#32`): still `4×` unrolled (`≥ 5`
+`str w` stores) on Arm64. -/
+def directXorRange : Func [i64, i64, i32, i32] [i64] := fun _ _ (dst, src, lo, n, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.var n)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 2#64)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var src) (.var off)) fun (ps, ()) =>
+         .load i32 (.var ps) fun sv =>
+         .let_ (op2 (.xor i32) (.var sv) (.imm 0x5a5a5a5a#32)) fun (xv, ()) =>
+         .let_ (op2 (.add i64) (.var dst) (.var off)) fun (pd, ()) =>
+         .store (t := i32) (.var xv) (.var pd)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var dst, ())))
+    (fun loop => .jump loop (.var lo, ()))
+
+#guard match compileArm64Asm "scatter_clear_range" [i64, i64, i32, i32] [i64]
+    scatterClearRange with
+  | .ok optAsm => countLinesContaining optAsm "str w" + countLinesContaining optAsm "stur w" <= 2
+  | .error _ => false
+
+#guard match compileArm64Asm "direct_xor_range" [i64, i64, i32, i32] [i64] directXorRange with
+  | .ok optAsm => countLinesContaining optAsm "str w" + countLinesContaining optAsm "stur w" >= 5
+  | .error _ => false
+
 #assert_std3 arm64_widen_code_eq
 #assert_std3 arm64_widen_bounds_eq
 #assert_std3 arm64_fill2_eq

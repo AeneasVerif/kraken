@@ -419,12 +419,15 @@ index `0` and `i` at `iDepth`, then jump back to label `0` with `i + stepK`. -/
   | r + 2, iDepth =>
     .store (t := i64) (.imm fill64) (.var 0) (mkStoreChainGoRest fill64 stepK 1 (r + 1) iDepth)
 
-/-- Build the wide-loop body (`label 0` of inner `.group`, while `label 1` is the enclosing scalar
-tail loop), assuming `limit = bound - stepK` is at `.var 0` of the enclosing scope (`GOuter'`) and
-`spec.base` / `spec.off?` are already shifted into `GOuter'`. -/
+/-- Build the wide-loop body (`label 0` of inner `.group`, while `label 1` is the bottom-tested
+scalar tail loop and `label 2` is the shared exit join block), assuming `limit = bound - stepK`
+is at `.var 0` of the enclosing scope (`GOuter'`) and `spec.base` / `spec.off?` / `spec.bound`
+are already shifted into `GOuter'`. -/
 @[expose] def mkWideBody {rs : List Ty} (spec : FillSpec) (unrollN : Nat) : TFlat rs :=
   let k64 := 8 >>> spec.shift
   let stepK := unrollN * k64
+  let cmpOp : CmpOp := if spec.isLt then .ult else .ule
+  let h : (Ty.bits 64).mask = Ty.bool := rfl
   let withBase (d : Nat) (idxVar : Arg K i64) : TFlat rs :=
     .let_ (op2 (.add i64) (tArgShift d spec.base) idxVar)
       (mkStoreChain spec.fill64 stepK unrollN d)
@@ -440,30 +443,11 @@ tail loop), assuming `limit = bound - stepK` is at `.var 0` of the enclosing sco
       .let_ (op2 (.add i64) (.var 1) (tArgShift 2 off))
         (withShift 3 (.var 0))
   .let_ (op2 (.ule i64) (.var 0) (.var 1))
-    (.jnz (.var 0) bodyTrue (.jump (ts := [i64]) 1 (.var 1, ())))
-
-/-- Build the wide-loop wrapper (`label 0` in enclosing scope is the outer scalar tail loop):
-checks `cmpOp initArg bound` and `(bound - initArg) ≥u stepK`, precomputes `limit = bound - stepK`,
-and enters the wide loop (`label 0` of inner `.group`). -/
-@[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
-    (initArg : Arg K i64) : TFlat rs :=
-  let k64 := 8 >>> spec.shift
-  let stepK := unrollN * k64
-  let cmpOp : CmpOp := if spec.isLt then .ult else .ule
-  let h : (Ty.bits 64).mask = Ty.bool := rfl
-  let spec4 : FillSpec :=
-    { spec with base := tArgShift 4 spec.base, off? := spec.off?.map (tArgShift 4) }
-  let wb := mkWideBody spec4 unrollN
-  .let_ (op2 (.cmp cmpOp (.bits 64) .bool h) initArg spec.bound)
-    (.jnz (.var 0)
-      (.let_ (op2 (.sub i64) (tArgShift 1 spec.bound) (tArgShift 1 initArg))
-        (.let_ (op2 (.uge i64) (.var 0) (.imm (BitVec.ofNat 64 stepK)))
-          (.jnz (.var 0)
-            (.let_ (op2 (.sub i64) (tArgShift 3 spec.bound) (.imm (BitVec.ofNat 64 stepK)))
-              (.group (sig := [[i64]]) (.cons wb .nil)
-                (.jump (ts := [i64]) 0 (tArgShift 4 initArg, ()))))
-            (.jump (ts := [i64]) 0 (tArgShift 3 initArg, ())))))
-      (.jump (ts := [i64]) 0 (tArgShift 1 initArg, ())))
+    (.jnz (.var 0) bodyTrue
+      (.let_ (op2 (.cmp cmpOp (.bits 64) .bool h) (.var 1) (tArgShift 2 spec.bound))
+        (.jnz (.var 0)
+          (.jump (ts := [i64]) 1 (.var 2, ()))
+          (.jump (ts := [i64]) 2 (.var 2, ())))))
 
 /-! ## Extended `u32`/multi-store constant-fill widening & order-preserving unrolling -/
 
@@ -738,19 +722,24 @@ with `i + stepK`. -/
         (afterOff (d + 1) (iDepth + 1) (i64Depth + 1) (.var 0))
 
 /-- Wide-loop body for `w ∈ {32, 64}` and `1..8` constant-fill streams (`label 0` = wide,
-`label 1` = scalar tail). -/
-@[expose] def mkMultiWideBody {rs : List Ty} (w : Nat) (bound : Arg K (.bits w))
+`label 1` = bottom-tested scalar tail, `label 2` = shared exit), assuming `limit = bound - stepK`
+is at `.var 0` of `GOuter'` and `bound` / `stores` are shifted into `GOuter'`. -/
+@[expose] def mkMultiWideBody {rs : List Ty} (w : Nat) (isLt : Bool) (bound : Arg K (.bits w))
     (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
   let hMask : (Ty.bits w).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if isLt then .ult else .ule
   let bodyTrue : TFlat rs :=
     if w == 32 then
-      .let_ (op1 (.zext 32 64) (.var 2))
-        (emitWideStreams w stepK stores 4 3 0)
+      .let_ (op1 (.zext 32 64) (.var 1))
+        (emitWideStreams w stepK stores 3 2 0)
     else
-      emitWideStreams w stepK stores 3 2 2
-  .let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (.var 0))
-    (.let_ (op2 (.cmp .uge (.bits w) .bool hMask) (.var 0) (.imm (BitVec.ofNat w stepK)))
-      (.jnz (.var 0) bodyTrue (.jump (ts := [.bits w]) 1 (.var 2, ()))))
+      emitWideStreams w stepK stores 2 1 1
+  .let_ (op2 (.cmp .ule (.bits w) .bool hMask) (.var 0) (.var 1))
+    (.jnz (.var 0) bodyTrue
+      (.let_ (op2 (.cmp cmpOp (.bits w) .bool hMask) (.var 1) (tArgShift 2 bound))
+        (.jnz (.var 0)
+          (.jump (ts := [.bits w]) 1 (.var 2, ()))
+          (.jump (ts := [.bits w]) 2 (.var 2, ())))))
 
 /-- All unordered pairs `(x, y)` with `x` preceding `y` in `xs`. -/
 @[expose] def allIdxPairs {α : Type} : List α → List (α × α)
@@ -807,48 +796,24 @@ pairwise disjointness checks. -/
       .let_ (op2 (.add i64) (.var (d - 1 - init64Lvl)) (tArgShift d off))
         (withIdx (d + 1) (.var 0))
 
-/-- Entry guard for multi-store wide wrapper: verifies `cmpOp initArg bound`, `rem ≥u stepK`,
-safe `rem64 < 2^60`, no-wrap `[lo_a, hi_a)`, and pairwise disjointness. -/
-@[expose] def mkDisjointCheck {rs : List Ty} (w : Nat) (isLt : Bool)
-    (initArg bound : Arg K (.bits w)) (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
-  let cmpOp : CmpOp := if isLt then .ult else .ule
-  let hMw : (Ty.bits w).mask = Ty.bool := rfl
+/-- Compute runtime disjointness checks inside `.group wb` after `cmpOp`, `rem ≥u stepK`, and
+`limit = bound - stepK` have pushed 4 outer locals (`rem` at `.var 2`); `stores` and `initArg` are
+already shifted by 4. Passes to `label 0` (`wb`) or falls back to `label 1` (`doWhileBody`). -/
+@[expose] def mkDisjointCheckAfterStep {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w))
+    (stores : List StoreSpec) : TFlat rs :=
   let hM64 : i64.mask = Ty.bool := rfl
-  let afterStep : TFlat rs :=
-    if hw : w = 32 then
-      .let_ (op1 (.zext 32 64) (.var 1))
-        (.let_ (op1 (.zext 32 64) (tArgShift 4 (hw ▸ initArg)))
-          (mkStreamBounds w initArg 3 4 stores 5 []))
-    else if hw : w = 64 then
-      .let_ (op2 (.cmp .ule i64 .bool hM64) (.var 1) (.imm (BitVec.ofNat 64 (2 ^ 60 - 1))))
-        (.jnz (.var 0)
-          (.let_ (op1 (.copy i64) (tArgShift 4 (show Arg K (.bits 64) from hw ▸ initArg)))
-            (mkStreamBounds w initArg 1 4 stores 5 []))
-          (.jump (ts := [.bits w]) 1 (tArgShift 4 initArg, ())))
-    else
-      .jump (ts := [.bits w]) 1 (tArgShift 3 initArg, ())
-  .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
-    (.jnz (.var 0)
-      (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initArg))
-        (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w stepK)))
-          (.jnz (.var 0) afterStep (.jump (ts := [.bits w]) 1 (tArgShift 3 initArg, ())))))
-      (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
-
-/-- Build single- or multi-store wide-fill wrapper group (`label 0` = wide, `label 1` = scalar). -/
-@[expose] def mkMultiWideWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
-    (initArg bound : Arg K (.bits w)) (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
-  let wb := mkMultiWideBody w bound stores stepK
-  let hMw : (Ty.bits w).mask = Ty.bool := rfl
-  let cmpOp : CmpOp := if isLt then .ult else .ule
-  let kCheck : TFlat rs :=
-    if stores.length ≤ 1 then
-      .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
-        (.jnz (.var 0)
-          (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ()))
-          (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
-    else
-      mkDisjointCheck w isLt initArg bound stores stepK
-  .group (sig := [[.bits w]]) (.cons wb .nil) kCheck
+  if hw : w = 32 then
+    .let_ (op1 (.zext 32 64) (.var 2))
+      (.let_ (op1 (.zext 32 64) (tArgShift 1 (hw ▸ initArg)))
+        (mkStreamBounds w initArg 0 1 stores 2 []))
+  else if hw : w = 64 then
+    .let_ (op2 (.cmp .ule i64 .bool hM64) (.var 2) (.imm (BitVec.ofNat 64 (2 ^ 60 - 1))))
+      (.jnz (.var 0)
+        (.let_ (op1 (.copy i64) (.var 3))
+          (.let_ (op1 (.copy i64) (tArgShift 2 (show Arg K (.bits 64) from hw ▸ initArg)))
+            (mkStreamBounds w initArg 1 2 stores 3 [])))
+        (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
+  else .jump (ts := [.bits w]) 1 (initArg, ())
 
 /-- Compute `(stepK, ok)` for `stores` given `unrollN`: ensures `1 ≤ n64 ≤ 64` and
 `n64 * (8 >>> s.shift) = stepK` for every stream `s ∈ stores`. -/
@@ -861,32 +826,6 @@ safe `rem64 < 2^60`, no-wrap `[lo_a, hi_a)`, and pairwise disjointness. -/
     else if maxSh == minSh then min unrollN 4
     else 1
   mult * maxK64
-
-/-- Attempt `u32` single-store or `u32`/`u64` multi-store constant-fill widening on `(body, k)`. -/
-@[expose] def widenFillExt (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
-    Option (TFlat rs) :=
-  if unrollN == 0 || unrollN > 64 then none
-  else
-    match ts0, k with
-    | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
-      match matchMultiFillBody true #[] body with
-      | some (.b32 isLt bnd, stores) =>
-        if 1 ≤ stores.length && stores.length ≤ 8 then
-          let stepK := computeMultiStepK unrollN stores
-          some (.group (sig := [[i32]]) (.cons body .nil)
-            (mkMultiWideWrapper 32 isLt initArg bnd stores stepK))
-        else none
-      | _ => none
-    | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
-      match matchMultiFillBody false #[] body with
-      | some (.b64 isLt bnd, stores) =>
-        if 2 ≤ stores.length && stores.length ≤ 8 then
-          let stepK := computeMultiStepK unrollN stores
-          some (.group (sig := [[i64]]) (.cons body .nil)
-            (mkMultiWideWrapper 64 isLt initArg bnd stores stepK))
-        else none
-      | _ => none
-    | _, _ => none
 
 /-! ## Order-preserving `U×` counted loop unrolling (`unrollCountedSingle`) -/
 
@@ -974,6 +913,12 @@ end
   | .jnz _ t _ => t
   | tf => tf
 
+/-- Extract `header + falseArm` from a matched counted loop body, keeping header pure lets. -/
+@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (stripJnzFalse k)
+  | .jnz _ _ e => e
+  | tf => tf
+
 mutual
 /-- Replace `jump targetL (nextArg, ())` across `tf` (including nested acyclic `.group`s) with
 `nextBody` bound to `nextArg`. -/
@@ -1014,8 +959,32 @@ end
   | 0 => .jump (ts := [ivTy]) 0 (.var 0, ())
   | u + 1 => inlineJumpTarget (mkUnrollChain stepBody ivTy u) ivTy 0 0 stepBody
 
-/-- Build `u×`-unrolled loop body + entry guard (`label 0` = unrolled, `label 1` = scalar tail),
-precomputing `limit = bound - u` once outside the loop so the inner latch is `i ≤u limit`. -/
+/-- Convert a matched counted loop body (`i <u/≤u bound`) into a bottom-tested `do-while`
+scalar tail body (`label 0` = loop self, `label 1` = shared exit join block). -/
+@[expose] def mkDoWhileBody {rs : List Ty} (w : Nat) (isLt : Bool)
+    (bound : Arg K (.bits w)) (body : TFlat rs) : TFlat rs :=
+  let hMw : (Ty.bits w).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if isLt then .ult else .ule
+  let stepBody := shiftLabelsTFlat 1 1 (stripJnzTrue body)
+  let jumpOrExit : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) (.var 0) (tArgShift 1 bound))
+      (.jnz (.var 0)
+        (.jump (ts := [.bits w]) 0 (.var 1, ()))
+        (.jump (ts := [.bits w]) 1 (.var 1, ())))
+  inlineJumpTarget jumpOrExit (.bits w) 0 0 stepBody
+
+/-- Wrap `innerK` in `[exitBlk := stripJnzFalse body]` (`label 1`) and
+`[doWhileBody := mkDoWhileBody ...]` (`label 0`). -/
+@[expose] def mkDoWhileTail {rs : List Ty} (w : Nat) (isLt : Bool)
+    (bound : Arg K (.bits w)) (body innerK : TFlat rs) : TFlat rs :=
+  let exitBlk := stripJnzFalse body
+  let doWhileBody := mkDoWhileBody w isLt bound body
+  .group (sig := [[.bits w]]) (.cons exitBlk .nil)
+    (.group (sig := [[.bits w]]) (.cons doWhileBody .nil) innerK)
+
+/-- Build `u×`-unrolled loop body + bottom-tested scalar tail (`label 0` = do-while tail,
+`label 1` = shared exit), precomputing `limit = bound - u` once outside the loop so the
+`rem < u` edge enters the scalar tail directly without re-testing `c0 := (init < bound)`. -/
 @[expose] def mkUnrollWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
     (initArg bound : Arg K (.bits w)) (body : TFlat rs) (u : Nat) : TFlat rs :=
   let hMw : (Ty.bits w).mask = Ty.bool := rfl
@@ -1025,17 +994,23 @@ precomputing `limit = bound - u` once outside the loop so the inner latch is `i 
     (shiftTFlat 1 6 (mkUnrollChain stepBody (.bits w) u))
   let wb : TFlat rs :=
     .let_ (op2 (.cmp .ule (.bits w) .bool hMw) (.var 0) (.var 1))
-      (.jnz (.var 0) chain (.jump (ts := [.bits w]) 1 (.var 1, ())))
-  .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
-    (.jnz (.var 0)
-      (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initArg))
-        (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w u)))
+      (.jnz (.var 0) chain
+        (.let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) (.var 1) (tArgShift 6 bound))
           (.jnz (.var 0)
-            (.let_ (op2 (.sub (.bits w)) (tArgShift 3 bound) (.imm (BitVec.ofNat w u)))
-              (.group (sig := [[.bits w]]) (.cons wb .nil)
-                (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))))
-            (.jump (ts := [.bits w]) 0 (tArgShift 3 initArg, ())))))
-      (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ())))
+            (.jump (ts := [.bits w]) 1 (.var 2, ()))
+            (.jump (ts := [.bits w]) 2 (.var 2, ())))))
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initArg))
+          (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w u)))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub (.bits w)) (tArgShift 3 bound) (.imm (BitVec.ofNat w u)))
+                (.group (sig := [[.bits w]]) (.cons wb .nil)
+                  (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))))
+              (.jump (ts := [.bits w]) 0 (tArgShift 3 initArg, ())))))
+        (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
+  mkDoWhileTail w isLt bound body innerK
 
 /-- Check if `tf` is the true arm of a `CopyWiden`-eligible 1-IV `u32`/`u64` copy loop (`1..4`
 copy streams, plus optional constant `u32` poison store to `srcAddr` when single `u32` stream)
@@ -1126,23 +1101,62 @@ copy+poison) loop that `ZeroPeel.unrollCountedSingle` / `peelSingle` must leave 
   | [.bits 64], .jump (ts := [.bits 64]) 0 _ => isCopyLikeBody false #[] body
   | _, _ => false
 
+/-- True iff operand `a` references a variable marked `true` in `tainted`. -/
+@[expose] def argUsesTaint (tainted : Array Bool) {t : Ty} : Arg K t → Bool
+  | .imm _ => false
+  | .var idx => if idx < tainted.size then tainted[tainted.size - 1 - idx]! else false
+
+/-- Tuple companion of `argUsesTaint`. -/
+@[expose] def tupUsesTaint (tainted : Array Bool) : {ts : List Ty} → Tup (Arg K) ts → Bool
+  | [], () => false
+  | _ :: _, (a, r) => argUsesTaint tainted a || tupUsesTaint tainted r
+
+mutual
+/-- Conservative intra-body taint check: returns `true` if any `.store` address depends
+on an earlier `.load` result (directly or through `.let_`s). -/
+@[expose] def hasIndirectStoreAux (tainted : Array Bool) {rs : List Ty} : TFlat rs → Bool
+  | .let_ (ts := ts) op k =>
+    let hasT := tupUsesTaint tainted op.args
+    hasIndirectStoreAux (tainted ++ (ts.map fun _ => hasT).toArray) k
+  | .load _ _ k => hasIndirectStoreAux (tainted.push true) k
+  | .store _ a k => argUsesTaint tainted a || hasIndirectStoreAux tainted k
+  | .call _ bs _ k => hasIndirectStoreAux (tainted ++ (bs.map fun _ => false).toArray) k
+  | .jnz _ t e => hasIndirectStoreAux tainted t || hasIndirectStoreAux tainted e
+  | .group bs k => hasIndirectStoreBAux tainted bs || hasIndirectStoreAux tainted k
+  | _ => false
+
+/-- Block-list companion of `hasIndirectStoreAux`. -/
+@[expose] def hasIndirectStoreBAux (tainted : Array Bool) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => false
+  | _, .cons (ts := ts) b bs =>
+    hasIndirectStoreAux (tainted ++ (ts.map fun _ => false).toArray) b ||
+    hasIndirectStoreBAux tainted bs
+end
+
+/-- True iff `tf` contains any `.store` whose address depends on a `.load` within `tf`. -/
+@[expose] def hasIndirectStore {rs : List Ty} (tf : TFlat rs) : Bool :=
+  hasIndirectStoreAux #[] tf
+
 /-- Maximum `zpSize (stripJnzTrue body)` eligible for `2×` unrolling of pure read-only
 single-block counted loops (`!hasStore step`). -/
 @[expose]
 def unrollPureMaxSize : Nat := 16
 
 /-- Attempt order-preserving `2×`/`4×` unrolling on a single-block counted loop `(body, k)`
-(store loops up to `zpSize ≤ 64`, pure read-only inner loops up to `zpSize ≤ unrollPureMaxSize` at
-`2×`). -/
+(straight-line non-indirect store loops up to `zpSize ≤ 64`, pure read-only inner loops up to
+`zpSize ≤ unrollPureMaxSize` at `2×`). -/
 @[expose]
 def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
   if unrollN < 2 || unrollN > 64 then none
   else
     let step := stripJnzTrue body
+    let fls := stripJnzFalse body
     let sz := zpSize step
     let hasSt := hasStore step
-    if zpLoops step > 0 || zpJnz step > 0 ||
+    if zpLoops step > 0 || zpJnz step > 0 || zpJumps 0 fls > 0 ||
+        (hasSt && hasIndirectStore step) ||
         sz > (if hasSt then 64 else unrollPureMaxSize) then none
     else
       let u := if hasSt && sz ≤ 36 then min unrollN 4 else min unrollN 2
@@ -1150,23 +1164,13 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
       else match ts0, k with
         | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
           match matchCountedBody true #[] body with
-          | some (.b32 isLt bnd) =>
-            some (.group (sig := [[i32]]) (.cons body .nil)
-              (mkUnrollWrapper 32 isLt initArg bnd body u))
+          | some (.b32 isLt bnd) => some (mkUnrollWrapper 32 isLt initArg bnd body u)
           | _ => none
         | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
           match matchCountedBody false #[] body with
-          | some (.b64 isLt bnd) =>
-            some (.group (sig := [[i64]]) (.cons body .nil)
-              (mkUnrollWrapper 64 isLt initArg bnd body u))
+          | some (.b64 isLt bnd) => some (mkUnrollWrapper 64 isLt initArg bnd body u)
           | _ => none
         | _, _ => none
-
-/-- Extract `header + falseArm` from a matched counted loop body, keeping header pure lets. -/
-@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (stripJnzFalse k)
-  | .jnz _ _ e => e
-  | tf => tf
 
 mutual
 /-- Remove dead label `dl` (`zpJumps dl tf == 0`) by decrementing every label index `j > dl`. -/
@@ -1798,17 +1802,175 @@ join block and applying `inlineJump0N` `trip` times. -/
 
 /-! ## Single-node rules and bottom-up `TFlat` pass -/
 
-/-- Attempt constant-fill loop widening on a single-block group `(body, k)`. -/
-@[expose] def widenFillSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
-    Option (TFlat rs) :=
+/-- Emit `count` constant stores of type `t` and value `v` starting at `(ptr0 + byteOff)` with
+byte `stride`, then pass `(ptrDepth', nextByteOff)` to `cont`. -/
+@[expose] def mkConstStoreRun {rs : List Ty} (t : Ty) (v : Val t) (stride : Nat) :
+    Nat → Nat → Nat → (Nat → Nat → TFlat rs) → TFlat rs
+  | 0 => fun ptrDepth byteOff cont => cont ptrDepth byteOff
+  | r + 1 => fun ptrDepth byteOff cont =>
+    if byteOff == 0 then
+      .store (t := t) (.imm v) (.var ptrDepth)
+        (mkConstStoreRun t v stride r ptrDepth (byteOff + stride) cont)
+    else
+      .let_ (op2 (.add i64) (.var ptrDepth) (.imm (BitVec.ofNat 64 byteOff)))
+        (.store (t := t) (.imm v) (.var 0)
+          (mkConstStoreRun t v stride r (ptrDepth + 1) (byteOff + stride) cont))
+
+/-- Emit straight-line `64`-bit stores (plus scalar tail stores) for a small constant-trip
+single-store fill of `trip` elements from `initVal`. -/
+@[expose] def mkSmallFill {rs : List Ty} (w : Nat) (initVal : BitVec w) (trip : Nat)
+    (st : StoreSpec) (fls : TFlat rs) : TFlat rs :=
+  let k64 := 8 >>> st.shift
+  let n64 := trip / k64
+  let rem := trip % k64
+  let init64 : BitVec 64 := initVal.setWidth 64
+  let emitEnd (pushed : Nat) : TFlat rs :=
+    .let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
+      (shiftTFlat 1 pushed (unshiftLabelsTFlat 0 fls))
+  let emitRem (p1 off1 baseDepth : Nat) : TFlat rs :=
+    match st.shift with
+    | 0 => mkConstStoreRun (.bits 8) (st.fill64.setWidth 8) 1 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | 1 => mkConstStoreRun (.bits 16) (st.fill64.setWidth 16) 2 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | 2 => mkConstStoreRun (.bits 32) (st.fill64.setWidth 32) 4 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | _ => mkConstStoreRun i64 st.fill64 8 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+  let emitStores (baseDepth : Nat) : TFlat rs :=
+    mkConstStoreRun i64 st.fill64 8 n64 0 0 fun p1 off1 => emitRem p1 off1 baseDepth
+  match st.off? with
+  | none =>
+    .let_ (op2 (.add i64) st.base (.imm (init64 <<< st.shift))) (emitStores 1)
+  | some off =>
+    .let_ (op2 (.add i64) off (.imm init64))
+      (if st.shift == 0 then
+         .let_ (op2 (.add i64) (tArgShift 1 st.base) (.var 0)) (emitStores 2)
+       else
+         .let_ (op2 (.shl i64) (.var 0) (.imm (BitVec.ofNat 64 st.shift)))
+           (.let_ (op2 (.add i64) (tArgShift 2 st.base) (.var 0)) (emitStores 3)))
+
+/-- Attempt straight-line small-fill unrolling (`1 ≤ trip`, `bytes ≤ 16 * unrollN`) for a
+single-store constant-fill loop `(body, initArg, isLt, bnd, st)` against `constEnv`. -/
+@[expose] def trySmallConstFill {rs : List Ty} (unrollN : Nat) (constEnv : ConstEnv)
+    (w : Nat) (isLt : Bool) (initArg bnd : Arg K (.bits w))
+    (st : StoreSpec) (body : TFlat rs) : Option (TFlat rs) :=
+  let fls := stripJnzFalse body
+  if zpJumps 0 fls > 0 then none
+  else
+    match resolveConstVal constEnv initArg, resolveConstVal constEnv bnd with
+    | some iv, some bv =>
+      match constTripCount? w isLt iv bv with
+      | some trip =>
+        if 1 ≤ trip && trip * (1 <<< st.shift) ≤ 16 * unrollN then
+          some (mkSmallFill w iv trip st fls)
+        else none
+      | none => none
+    | _, _ => none
+
+/-- Build the 64-bit wide-fill wrapper with bottom-tested scalar tail and hoisted `limit`. -/
+@[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
+    (initArg : Arg K i64) (body : TFlat rs) : TFlat rs :=
+  let k64 := 8 >>> spec.shift
+  let stepK := unrollN * k64
+  let cmpOp : CmpOp := if spec.isLt then .ult else .ule
+  let h : (Ty.bits 64).mask = Ty.bool := rfl
+  let spec4 : FillSpec :=
+    { spec with bound := tArgShift 4 spec.bound
+                base := tArgShift 4 spec.base
+                off? := spec.off?.map (tArgShift 4) }
+  let wb := mkWideBody spec4 unrollN
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits 64) .bool h) initArg spec.bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub i64) (tArgShift 1 spec.bound) (tArgShift 1 initArg))
+          (.let_ (op2 (.uge i64) (.var 0) (.imm (BitVec.ofNat 64 stepK)))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub i64) (tArgShift 3 spec.bound) (.imm (BitVec.ofNat 64 stepK)))
+                (.group (sig := [[i64]]) (.cons wb .nil)
+                  (.jump (ts := [i64]) 0 (tArgShift 4 initArg, ()))))
+              (.jump (ts := [i64]) 0 (tArgShift 3 initArg, ())))))
+        (.jump (ts := [i64]) 1 (tArgShift 1 initArg, ())))
+  mkDoWhileTail 64 spec.isLt spec.bound body innerK
+
+/-- Build single- or multi-store wide-fill wrapper with hoisted `limit = bound - stepK`,
+runtime pairwise disjointness guard (for `≥ 2` streams), and bottom-tested scalar tail. -/
+@[expose] def mkMultiWideWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
+    (initArg bound : Arg K (.bits w)) (stores : List StoreSpec)
+    (stepK : Nat) (body : TFlat rs) : TFlat rs :=
+  let hMw : (Ty.bits w).mask = Ty.bool := rfl
+  let cmpOp : CmpOp := if isLt then .ult else .ule
+  let stores4 : List StoreSpec := stores.map fun st =>
+    { st with base := tArgShift 4 st.base, off? := st.off?.map (tArgShift 4) }
+  let wb := mkMultiWideBody w isLt (tArgShift 4 bound) stores4 stepK
+  let innerK : TFlat rs :=
+    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
+      (.jnz (.var 0)
+        (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initArg))
+          (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w stepK)))
+            (.jnz (.var 0)
+              (.let_ (op2 (.sub (.bits w)) (tArgShift 3 bound) (.imm (BitVec.ofNat w stepK)))
+                (.group (sig := [[.bits w]]) (.cons wb .nil)
+                  (if stores.length ≤ 1 then
+                     .jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ())
+                   else
+                     mkDisjointCheckAfterStep w (tArgShift 4 initArg) stores4)))
+              (.jump (ts := [.bits w]) 0 (tArgShift 3 initArg, ())))))
+        (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
+  mkDoWhileTail w isLt bound body innerK
+
+/-- Attempt `u32` single-store or `u32`/`u64` multi-store constant-fill widening (or small-fill
+straight-line unroll when `constEnv` fixes a small trip count) on `(body, k)`. -/
+@[expose] def widenFillExt (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs)
+    (constEnv : ConstEnv := #[]) : Option (TFlat rs) :=
+  if unrollN == 0 || unrollN > 64 then none
+  else
+    match ts0, k with
+    | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
+      match matchMultiFillBody true #[] body with
+      | some (.b32 isLt bnd, stores) =>
+        if 1 ≤ stores.length && stores.length ≤ 8 then
+          let small? := match stores with
+            | [st] => trySmallConstFill unrollN constEnv 32 isLt initArg bnd st body
+            | _ => none
+          match small? with
+          | some g => some g
+          | none =>
+            if zpJumps 0 (stripJnzFalse body) == 0 then
+              let stepK := computeMultiStepK unrollN stores
+              some (mkMultiWideWrapper 32 isLt initArg bnd stores stepK body)
+            else none
+        else none
+      | _ => none
+    | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
+      match matchMultiFillBody false #[] body with
+      | some (.b64 isLt bnd, stores) =>
+        if 2 ≤ stores.length && stores.length ≤ 8 &&
+            zpJumps 0 (stripJnzFalse body) == 0 then
+          let stepK := computeMultiStepK unrollN stores
+          some (mkMultiWideWrapper 64 isLt initArg bnd stores stepK body)
+        else none
+      | _ => none
+    | _, _ => none
+
+/-- Attempt constant-fill loop widening (or small-fill straight-line unroll when `constEnv` fixes
+a small trip count) on a single-block group `(body, k)`. -/
+@[expose] def widenFillSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs)
+    (constEnv : ConstEnv := #[]) : Option (TFlat rs) :=
   if unrollN == 0 || unrollN > 64 then none
   else
     match ts0, k with
     | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
       match matchFillBody #[] body with
       | some spec =>
-        some (.group (sig := [[.bits 64]]) (.cons body .nil)
-          (mkWideWrapper spec unrollN initArg))
+        let st : StoreSpec :=
+          { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+        match trySmallConstFill unrollN constEnv 64 spec.isLt initArg spec.bound st body with
+        | some g => some g
+        | none =>
+          if zpJumps 0 (stripJnzFalse body) == 0 then
+            some (mkWideWrapper spec unrollN initArg body)
+          else none
       | none => none
     | _, _ => none
 
@@ -1843,10 +2005,10 @@ mutual
       match constUnrollSingle cfg constEnv ts0 body k' with
       | some g => g
       | none =>
-        match widenFillSingle cfg.unrollN ts0 body k' with
+        match widenFillSingle cfg.unrollN ts0 body k' constEnv with
         | some g => g
         | none =>
-          match widenFillExt cfg.unrollN ts0 body k' with
+          match widenFillExt cfg.unrollN ts0 body k' constEnv with
           | some g => g
           | none =>
             match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with

@@ -406,7 +406,7 @@ public theorem matchMultiFillBody_wf {rs : List Ty} {GOuter : List Ty} {D : List
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchMultiFillBody] at hm; cases hm
 
-/-! ## Section 2: `mkSeqStores`, `emitWideStreams`, `mkMultiWideBody`, `mkDisjointCheck` WF -/
+/-! ## Section 2: `mkSeqStores`, `emitWideStreams`, & `mkDisjointCheckAfterStep` WF -/
 
 private theorem replicate_append_cons {α : Type} (r : Nat) (x : α) (xs : List α) :
     List.replicate (r + 1) x ++ xs = List.replicate r x ++ (x :: xs) := by
@@ -573,36 +573,54 @@ private theorem wfCheck_emitWideStreams {rs : List Ty} (w stepK : Nat)
         (by simp) (by simp) rfl hiD hi64D
 
 private theorem wfCheck_mkMultiWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
-    {w stepK : Nat} (hw : w = 32 ∨ w = 64) {bound : Arg K (.bits w)} {stores : List StoreSpec}
+    {w stepK : Nat} (hw : w = 32 ∨ w = 64) {isLt : Bool}
+    {bound : Arg K (.bits w)} {stores : List StoreSpec}
+    (hLim : listGet? GOuter 0 = some (.bits w))
     (hBnd : checkArg GOuter (.bits w) bound = true)
     (hSts : ∀ s ∈ stores, StoreSpecWf GOuter s ∧ 0 < stepK / (8 >>> s.shift)) :
-    (mkMultiWideBody (rs := rs) w bound stores stepK).wfCheck
-      (pushTypes [.bits w] GOuter) ([.bits w] :: [.bits w] :: DOuter) = true := by
+    (mkMultiWideBody (rs := rs) w isLt bound stores stepK).wfCheck
+      (pushTypes [.bits w] GOuter) ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) = true := by
   dsimp only [mkMultiWideBody]
   rw [wfCheck_let_eq]; dsimp only [op2]
   rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hbnd : checkArg ([.bits w] ++ GOuter) (.bits w)
-      (tArgShift ([Ty.bits w] : List Ty).length bound) = true := by
-    rw [wfCheck_tArgShift ([Ty.bits w] : List Ty) GOuter bound]; exact hBnd
-  refine ⟨⟨hbnd, checkArg_var_eq (pushTypes [.bits w] GOuter) 0 rfl⟩, ?_⟩
-  rw [wfCheck_let_eq]; dsimp only [op2]
-  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨checkArg_var_eq (pushTypes [.bits w] (pushTypes [.bits w] GOuter)) 0 rfl, rfl⟩, ?_⟩
+  have hlim1 : checkArg (pushTypes [.bits w] GOuter) (.bits w) (.var 1) = true :=
+    checkArg_var_eq (pushTypes [.bits w] GOuter) 1 hLim
+  refine ⟨⟨checkArg_var_eq (pushTypes [.bits w] GOuter) 0 rfl, hlim1⟩, ?_⟩
   rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hjFalse : (TFlat.jump (rs := rs) (ts := [.bits w]) 1 (.var 2, ())).wfCheck
-      ([.bool, .bits w, .bits w] ++ GOuter) ([.bits w] :: [.bits w] :: DOuter) = true :=
-    wfCheck_jump_self _ _ 1 (.var 2) rfl (checkArg_var_eq _ 2 rfl)
+  have hBnd2 : checkArg ([Ty.bool, .bits w] ++ GOuter) (.bits w) (tArgShift 2 bound) = true := by
+    have h2 : ([Ty.bool, .bits w] : List Ty).length = 2 := rfl
+    rw [← h2, wfCheck_tArgShift]; exact hBnd
+  have hjFalse :
+      (TFlat.let_ (rs := rs)
+        (op2 (.cmp (if isLt then .ult else .ule) (.bits w) .bool rfl) (.var 1) (tArgShift 2 bound))
+        (.jnz (.var 0)
+          (.jump (ts := [.bits w]) 1 (.var 2, ()))
+          (.jump (ts := [.bits w]) 2 (.var 2, ())))).wfCheck
+        ([Ty.bool, .bits w] ++ GOuter) ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) = true := by
+    rw [wfCheck_let_eq]; dsimp only [op2]
+    rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨⟨checkArg_var_eq ([Ty.bool, .bits w] ++ GOuter) 1 rfl, hBnd2⟩, ?_⟩
+    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+    have hJump12 : ∀ j, j = 1 ∨ j = 2 →
+        (TFlat.jump (rs := rs) (ts := [.bits w]) j (.var 2, ())).wfCheck
+          ([Ty.bool, Ty.bool, .bits w] ++ GOuter)
+          ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) = true := by
+      intro j hj
+      rcases hj with rfl | rfl <;>
+        exact wfCheck_jump_self _ _ _ (.var 2) rfl (checkArg_var_eq _ 2 rfl)
+    exact ⟨⟨by dsimp only [checkArg, listGet?]; rfl, hJump12 1 (Or.inl rfl)⟩,
+      hJump12 2 (Or.inr rfl)⟩
   refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hjFalse⟩
-  have hLab0 : listGet? ([.bits w] :: [.bits w] :: DOuter) 0 = some [.bits w] := rfl
+  have hLab0 : listGet? ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) 0 = some [.bits w] := rfl
   rcases hw with rfl | rfl
   · simp only [beq_self_eq_true, ↓reduceIte]
     rw [wfCheck_let_eq, Bool.and_eq_true]
     dsimp only [op1, checkArgs, pushTypes]
-    refine ⟨by rw [Bool.and_true]; exact checkArg_var_eq _ 2 rfl, ?_⟩
-    exact wfCheck_emitWideStreams 32 stepK hLab0 stores [i64, .bool, .bits 32, .bits 32] 3 0
+    refine ⟨by rw [Bool.and_true]; exact checkArg_var_eq _ 1 rfl, ?_⟩
+    exact wfCheck_emitWideStreams 32 stepK hLab0 stores [i64, .bool, .bits 32] 2 0
       (by simp) hSts rfl rfl
   · rw [ite_eq_right (by decide)]
-    exact wfCheck_emitWideStreams 64 stepK hLab0 stores [.bool, .bits 64, .bits 64] 2 2
+    exact wfCheck_emitWideStreams 64 stepK hLab0 stores [.bool, .bits 64] 1 1
       (by simp) hSts rfl rfl
 
 private theorem allIdxPairs_mem {α : Type} {xs : List α} {a b : α}
@@ -907,80 +925,52 @@ private theorem wfCheck_mkStreamBounds {rs : List Ty} {GOuter : List Ty} {D : Li
         (by dsimp only [checkArg, listGet?]; rfl)
         (fun p hp => ivLvlWf_push GPre i64 (hivs p hp))
 
-private theorem wfCheck_mkDisjointCheck {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
-    {w stepK : Nat} {isLt : Bool} {initArg bound : Arg K (.bits w)} {stores : List StoreSpec}
+private theorem wfCheck_mkDisjointCheckAfterStep {rs : List Ty} {GOuter : List Ty}
+    {D : List (List Ty)} {w : Nat} {initArg : Arg K (.bits w)} {stores : List StoreSpec}
+    (hRem : listGet? GOuter 2 = some (.bits w))
     (hInit : checkArg GOuter (.bits w) initArg = true)
-    (hBnd : checkArg GOuter (.bits w) bound = true)
     (hSts : ∀ s ∈ stores, StoreSpecWf GOuter s)
     (hLab0 : listGet? D 0 = some [.bits w]) (hLab1 : listGet? D 1 = some [.bits w]) :
-    (mkDisjointCheck (rs := rs) w isLt initArg bound stores stepK).wfCheck GOuter D = true := by
+    (mkDisjointCheckAfterStep (rs := rs) w initArg stores).wfCheck GOuter D = true := by
   have hJump1 : ∀ (GPre : List Ty),
       (TFlat.jump (rs := rs) (ts := [.bits w]) 1 (tArgShift GPre.length initArg, ())).wfCheck
         (GPre ++ GOuter) D = true := fun GPre =>
     wfCheck_jump_self _ D 1 (tArgShift GPre.length initArg) hLab1
       (by rw [wfCheck_tArgShift]; exact hInit)
-  dsimp only [mkDisjointCheck]
-  rw [wfCheck_let_eq]; dsimp only [op2]
-  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨hInit, hBnd⟩, ?_⟩
-  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hj1 := hJump1 [Ty.bool]
-  refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hj1⟩
-  rw [wfCheck_let_eq]; dsimp only [op2]
-  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hB1 : checkArg (pushTypes [Ty.bool] GOuter) (.bits w) (tArgShift 1 bound) = true := by
-    rw [pushTypes_cons_eq, pushTypes_nil_eq]
-    change checkArg ([Ty.bool] ++ GOuter) (.bits w)
-      (tArgShift ([Ty.bool] : List Ty).length bound) = true
-    rw [wfCheck_tArgShift]; exact hBnd
-  have hI1 : checkArg (pushTypes [Ty.bool] GOuter) (.bits w) (tArgShift 1 initArg) = true := by
-    rw [pushTypes_cons_eq, pushTypes_nil_eq]
-    change checkArg ([Ty.bool] ++ GOuter) (.bits w)
-      (tArgShift ([Ty.bool] : List Ty).length initArg) = true
-    rw [wfCheck_tArgShift]; exact hInit
-  refine ⟨⟨hB1, hI1⟩, ?_⟩
-  rw [wfCheck_let_eq]; dsimp only [op2]
-  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨checkArg_var_eq (pushTypes [.bits w] (pushTypes [Ty.bool] GOuter)) 0 rfl, rfl⟩, ?_⟩
-  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hj3 := hJump1 [Ty.bool, .bits w, Ty.bool]
-  refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hj3⟩
+  dsimp only [mkDisjointCheckAfterStep]
   by_cases hw32 : w = 32
   · subst hw32; rw [dite_eq_left rfl]
-    rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs, pushTypes]
-    refine ⟨by rw [Bool.and_true]; exact checkArg_var_eq _ 1 rfl, ?_⟩
+    rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs]
+    refine ⟨by rw [Bool.and_true]; exact checkArg_var_eq GOuter 2 hRem, ?_⟩
     rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs]; rw [Bool.and_true]
-    have hI4 : checkArg (pushTypes [i64] (pushTypes [Ty.bool]
-        (pushTypes [.bits 32] (pushTypes [Ty.bool] GOuter)))) (.bits 32)
-        (tArgShift 4 initArg) = true := by
-      have hlen : ([i64, Ty.bool, .bits 32, Ty.bool] : List Ty).length = 4 := rfl
-      change checkArg ([i64, Ty.bool, .bits 32, Ty.bool] ++ GOuter) (.bits 32) _ = true
+    have hI1 : checkArg (pushTypes [i64] GOuter) (.bits 32) (tArgShift 1 initArg) = true := by
+      have hlen : ([i64] : List Ty).length = 1 := rfl
+      change checkArg ([i64] ++ GOuter) (.bits 32) _ = true
       rw [← hlen, wfCheck_tArgShift]; exact hInit
-    refine ⟨hI4, ?_⟩
-    exact wfCheck_mkStreamBounds 32 initArg 3 4 hInit hLab0 hLab1 stores
-      [i64, i64, Ty.bool, .bits 32, Ty.bool] [] ⟨by decide, by decide, rfl, rfl⟩ hSts
-      (fun _ h => nomatch h)
+    refine ⟨hI1, ?_⟩
+    exact wfCheck_mkStreamBounds 32 initArg 0 1 hInit hLab0 hLab1 stores [i64, i64] []
+      ⟨by decide, by decide, rfl, rfl⟩ hSts (fun _ h => nomatch h)
   · rw [dite_eq_right hw32]
     by_cases hw64 : w = 64
     · subst hw64; rw [dite_eq_left rfl]
       rw [wfCheck_let_eq]; dsimp only [op2]
       rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-      refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, rfl⟩, ?_⟩
+      refine ⟨⟨checkArg_var_eq GOuter 2 hRem, rfl⟩, ?_⟩
       rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-      have hj4 := hJump1 [Ty.bool, Ty.bool, i64, Ty.bool]
-      refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hj4⟩
+      refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hJump1 [Ty.bool]⟩
       rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs]; rw [Bool.and_true]
-      have hI4 : checkArg (pushTypes [Ty.bool] (pushTypes [Ty.bool]
-          (pushTypes [.bits 64] (pushTypes [Ty.bool] GOuter)))) i64
-          (tArgShift 4 initArg) = true := by
-        have hlen : ([Ty.bool, Ty.bool, i64, Ty.bool] : List Ty).length = 4 := rfl
-        change checkArg ([Ty.bool, Ty.bool, i64, Ty.bool] ++ GOuter) i64 _ = true
+      refine ⟨checkArg_var_eq (pushTypes [Ty.bool] GOuter) 3 hRem, ?_⟩
+      rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs]; rw [Bool.and_true]
+      have hI2 : checkArg (pushTypes [i64] (pushTypes [Ty.bool] GOuter)) i64
+          (tArgShift 2 initArg) = true := by
+        have hlen : ([i64, Ty.bool] : List Ty).length = 2 := rfl
+        change checkArg ([i64, Ty.bool] ++ GOuter) i64 _ = true
         rw [← hlen, wfCheck_tArgShift]; exact hInit
-      refine ⟨hI4, ?_⟩
-      exact wfCheck_mkStreamBounds 64 initArg 1 4 hInit hLab0 hLab1 stores
-        [i64, Ty.bool, Ty.bool, i64, Ty.bool] [] ⟨by decide, by decide, rfl, rfl⟩ hSts
-        (fun _ h => nomatch h)
-    · rw [dite_eq_right hw64]; exact hJump1 [Ty.bool, .bits w, Ty.bool]
+      refine ⟨hI2, ?_⟩
+      exact wfCheck_mkStreamBounds 64 initArg 1 2 hInit hLab0 hLab1 stores [i64, i64, Ty.bool] []
+        ⟨by decide, by decide, rfl, rfl⟩ hSts (fun _ h => nomatch h)
+    · rw [dite_eq_right hw64]
+      exact wfCheck_jump_self _ D 1 initArg hLab1 hInit
 
 private theorem foldl_min_le (xs : List StoreSpec) (acc : Nat) :
     xs.foldl (fun m s => min m s.shift) acc ≤ acc ∧
@@ -1085,51 +1075,139 @@ public theorem computeMultiStepK_spec (unrollN : Nat) (stores : List StoreSpec)
 
 private theorem wfCheck_mkMultiWideWrapper {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {w stepK : Nat} (hw : w = 32 ∨ w = 64) {isLt : Bool}
-    {initArg bound : Arg K (.bits w)} {stores : List StoreSpec}
+    {initArg bound : Arg K (.bits w)} {stores : List StoreSpec} {body : TFlat rs}
     (hInit : checkArg GOuter (.bits w) initArg = true)
     (hBnd : checkArg GOuter (.bits w) bound = true)
-    (hSts : ∀ s ∈ stores, StoreSpecWf GOuter s ∧ 0 < stepK / (8 >>> s.shift)) :
-    (mkMultiWideWrapper (rs := rs) w isLt initArg bound stores stepK).wfCheck
-      GOuter ([.bits w] :: DOuter) = true := by
+    (hSts : ∀ s ∈ stores, StoreSpecWf GOuter s ∧ 0 < stepK / (8 >>> s.shift))
+    (hBody : body.wfCheck (pushTypes [.bits w] GOuter) ([.bits w] :: DOuter) = true) :
+    (mkMultiWideWrapper (rs := rs) w isLt initArg bound stores stepK body).wfCheck
+      GOuter DOuter = true := by
   dsimp only [mkMultiWideWrapper]
+  have hSh : ∀ {t : Ty} (GPre : List Ty) (a : Arg K t), checkArg GOuter t a = true →
+      checkArg (GPre ++ GOuter) t (tArgShift GPre.length a) = true := fun GPre a ha => by
+    rw [wfCheck_tArgShift GPre GOuter a]; exact ha
+  have hJmp : ∀ (j : Nat) (GPre : List Ty), j = 0 ∨ j = 1 →
+      (TFlat.jump (rs := rs) (ts := [.bits w]) j (tArgShift GPre.length initArg, ())).wfCheck
+        (GPre ++ GOuter) ([.bits w] :: [.bits w] :: DOuter) = true := fun j GPre hj => by
+    rcases hj with rfl | rfl <;>
+      exact wfCheck_jump_self _ _ _ _ rfl (hSh GPre initArg hInit)
+  refine wfCheck_mkDoWhileTail hBody hBnd ?_
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hInit, hBnd⟩, ?_⟩
+  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, ?_⟩, hJmp 1 [.bool] (Or.inr rfl)⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hSh [.bool] bound hBnd, hSh [.bool] initArg hInit⟩, ?_⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨checkArg_var_eq _ 0 rfl, rfl⟩, ?_⟩
+  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, ?_⟩,
+    hJmp 0 [.bool, .bits w, .bool] (Or.inl rfl)⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hSh [.bool, .bits w, .bool] bound hBnd, rfl⟩, ?_⟩
   rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨wfCheck_mkMultiWideBody hw hBnd hSts, rfl⟩, ?_⟩
-  have hLab0 : listGet? (pushTypes [[.bits w]] ([.bits w] :: DOuter)) 0 = some [.bits w] := rfl
-  have hLab1 : listGet? (pushTypes [[.bits w]] ([.bits w] :: DOuter)) 1 = some [.bits w] := rfl
+  let G4 := [.bits w, .bool, .bits w, .bool] ++ GOuter
+  have hBound4 : checkArg G4 (.bits w) (tArgShift 4 bound) = true :=
+    hSh [.bits w, .bool, .bits w, .bool] bound hBnd
+  have hInit4 : checkArg G4 (.bits w) (tArgShift 4 initArg) = true :=
+    hSh [.bits w, .bool, .bits w, .bool] initArg hInit
+  have hSts4 : ∀ s ∈ stores.map (fun st : StoreSpec =>
+      { st with base := tArgShift 4 st.base, off? := st.off?.map (tArgShift 4) }),
+      StoreSpecWf G4 s ∧ 0 < stepK / (8 >>> s.shift) := by
+    intro s hs
+    obtain ⟨st, hst, rfl⟩ := List.mem_map.mp hs
+    have hOld := hSts st hst
+    refine ⟨⟨hSh [.bits w, .bool, .bits w, .bool] st.base hOld.1.1, ?_, hOld.1.2.2⟩, hOld.2⟩
+    cases hoff : st.off? with
+    | none => rfl
+    | some off =>
+      dsimp only [Option.map, Option.all]
+      exact hSh [.bits w, .bool, .bits w, .bool] off (by simpa [hoff] using hOld.1.2.1)
+  have hLim4 : listGet? G4 0 = some (.bits w) := rfl
+  have hWb := wfCheck_mkMultiWideBody (rs := rs) (DOuter := DOuter) (isLt := isLt)
+    hw hLim4 hBound4 hSts4
+  refine ⟨⟨hWb, rfl⟩, ?_⟩
+  have hLab0 : listGet? ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) 0 = some [.bits w] := rfl
+  have hLab1 : listGet? ([.bits w] :: [.bits w] :: [.bits w] :: DOuter) 1 = some [.bits w] := rfl
   split
-  · rw [wfCheck_let_eq]; dsimp only [op2]
-    rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-    refine ⟨⟨hInit, hBnd⟩, ?_⟩
-    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-    have hInit1 : checkArg (pushTypes [Ty.bool] GOuter) (.bits w) (tArgShift 1 initArg) = true := by
-      rw [pushTypes_cons_eq, pushTypes_nil_eq]
-      change checkArg ([Ty.bool] ++ GOuter) (.bits w)
-        (tArgShift ([Ty.bool] : List Ty).length initArg) = true
-      rw [wfCheck_tArgShift]; exact hInit
-    have hj0 := wfCheck_jump_self (rs := rs) (pushTypes [Ty.bool] GOuter)
-      (pushTypes [[.bits w]] ([.bits w] :: DOuter)) 0 (tArgShift 1 initArg) hLab0 hInit1
-    have hj1 := wfCheck_jump_self (rs := rs) (pushTypes [Ty.bool] GOuter)
-      (pushTypes [[.bits w]] ([.bits w] :: DOuter)) 1 (tArgShift 1 initArg) hLab1 hInit1
-    exact ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, hj0⟩, hj1⟩
-  · exact wfCheck_mkDisjointCheck hInit hBnd (fun s hs => (hSts s hs).1) hLab0 hLab1
+  · exact wfCheck_jump_self _ _ 0 (tArgShift 4 initArg) hLab0 hInit4
+  · exact wfCheck_mkDisjointCheckAfterStep (D := [.bits w] :: [.bits w] :: [.bits w] :: DOuter)
+      rfl hInit4 (fun s hs => (hSts4 s hs).1) hLab0 hLab1
+
+public theorem trySmallConstFill_eq_some {rs : List Ty} {unrollN : Nat} {constEnv : ConstEnv}
+    {w : Nat} {isLt : Bool} {initArg bnd : Arg K (.bits w)}
+    {st : StoreSpec} {body res : TFlat rs}
+    (ht : trySmallConstFill unrollN constEnv w isLt initArg bnd st body = some res) :
+    zpJumps 0 (stripJnzFalse body) = 0 ∧
+    ∃ iv bv trip,
+      resolveConstVal constEnv initArg = some iv ∧
+      resolveConstVal constEnv bnd = some bv ∧
+      constTripCount? w isLt iv bv = some trip ∧
+      1 ≤ trip ∧ trip * (1 <<< st.shift) ≤ 16 * unrollN ∧
+      res = mkSmallFill w iv trip st (stripJnzFalse body) := by
+  dsimp only [trySmallConstFill] at ht
+  split at ht
+  · cases ht
+  · next hnz =>
+    have hz : zpJumps 0 (stripJnzFalse body) = 0 := by simp at hnz; omega
+    split at ht
+    · next hiv hbv =>
+      split at ht
+      · next trip htr =>
+        split at ht
+        · next hok =>
+          cases ht; simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+          exact ⟨hz, _, _, trip, hiv, hbv, htr, hok.1, hok.2, rfl⟩
+        · cases ht
+      · cases ht
+    · cases ht
+
+public theorem wfCheck_trySmallConstFill {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
+    {unrollN : Nat} {constEnv : ConstEnv} {w : Nat} {isLt : Bool}
+    {initArg bnd : Arg K (.bits w)} {st : StoreSpec} {body res : TFlat rs}
+    (hBody : body.wfCheck (pushTypes [.bits w] GOuter) ([.bits w] :: DOuter) = true)
+    (hBase : checkArg GOuter i64 st.base = true)
+    (hOff : st.off?.all (checkArg GOuter i64) = true)
+    (ht : trySmallConstFill unrollN constEnv w isLt initArg bnd st body = some res) :
+    res.wfCheck GOuter DOuter = true := by
+  obtain ⟨hz, iv, _, trip, _, _, _, _, _, rfl⟩ := trySmallConstFill_eq_some ht
+  exact wfCheck_mkSmallFill iv trip hBase hOff (wfCheck_stripJnzFalse body _ _ hBody) hz
+
+public theorem callsOk_trySmallConstFill {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} {unrollN : Nat} {constEnv : ConstEnv} {w : Nat} {isLt : Bool}
+    {initArg bnd : Arg K (.bits w)} {st : StoreSpec} {body res : TFlat rs}
+    (hBody : PassFlatKit.callsOkTF allowed exits body)
+    (ht : trySmallConstFill unrollN constEnv w isLt initArg bnd st body = some res) :
+    PassFlatKit.callsOkTF allowed exits res := by
+  obtain ⟨_, iv, _, trip, _, _, _, _, _, rfl⟩ := trySmallConstFill_eq_some ht
+  exact callsOk_mkSmallFill w iv trip st (callsOk_stripJnzFalse body hBody)
 
 public theorem widenFillExt_eq_some {unrollN : Nat} {rs : List Ty} {ts0 : List Ty}
-    {body k res : TFlat rs} (hw : widenFillExt unrollN ts0 body k = some res) :
+    {body k res : TFlat rs} {constEnv : ConstEnv}
+    (hw : widenFillExt unrollN ts0 body k constEnv = some res) :
     1 ≤ unrollN ∧ unrollN ≤ 64 ∧
     ((ts0 = [i32] ∧ ∃ (initArg : Arg K i32) (isLt : Bool) (bnd : Arg K i32)
         (stores : List StoreSpec),
         k = .jump (ts := [i32]) 0 (initArg, ()) ∧
         matchMultiFillBody true #[] body = some (.b32 isLt bnd, stores) ∧
         1 ≤ stores.length ∧ stores.length ≤ 8 ∧
-        res = .group (sig := [[i32]]) (.cons body .nil)
-          (mkMultiWideWrapper 32 isLt initArg bnd stores (computeMultiStepK unrollN stores))) ∨
+        ((∃ st, stores = [st] ∧
+            trySmallConstFill unrollN constEnv 32 isLt initArg bnd st body = some res) ∨
+         (zpJumps 0 (stripJnzFalse body) = 0 ∧
+            res = mkMultiWideWrapper 32 isLt initArg bnd stores
+              (computeMultiStepK unrollN stores) body))) ∨
      (ts0 = [i64] ∧ ∃ (initArg : Arg K i64) (isLt : Bool) (bnd : Arg K i64)
         (stores : List StoreSpec),
         k = .jump (ts := [i64]) 0 (initArg, ()) ∧
         matchMultiFillBody false #[] body = some (.b64 isLt bnd, stores) ∧
         2 ≤ stores.length ∧ stores.length ≤ 8 ∧
-        res = .group (sig := [[i64]]) (.cons body .nil)
-          (mkMultiWideWrapper 64 isLt initArg bnd stores (computeMultiStepK unrollN stores)))) := by
+        zpJumps 0 (stripJnzFalse body) = 0 ∧
+        res = mkMultiWideWrapper 64 isLt initArg bnd stores
+          (computeMultiStepK unrollN stores) body)) := by
   dsimp only [widenFillExt] at hw
   by_cases hu : (unrollN == 0 || unrollN > 64) = true
   · rw [ite_eq_left hu] at hw; cases hw
@@ -1142,43 +1220,67 @@ public theorem widenFillExt_eq_some {unrollN : Nat} {rs : List Ty} {ts0 : List T
       split at hw
       · rename_i isLt bnd stores hm
         by_cases hlen : (1 ≤ stores.length && stores.length ≤ 8) = true
-        · rw [ite_eq_left hlen] at hw; cases hw
+        · rw [ite_eq_left hlen] at hw
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-          refine Or.inl ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, hlen.1, hlen.2, rfl⟩
+          refine Or.inl ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, hlen.1, hlen.2, ?_⟩
+          cases stores with
+          | nil => simp at hlen
+          | cons st tl =>
+            cases tl with
+            | nil =>
+              dsimp only at hw
+              cases hts : trySmallConstFill unrollN constEnv 32 isLt initArg bnd st body with
+              | some g =>
+                rw [hts] at hw; cases hw; exact Or.inl ⟨st, rfl, hts⟩
+              | none =>
+                rw [hts] at hw; dsimp only at hw
+                split at hw
+                · next hzp =>
+                  cases hw; exact Or.inr ⟨by simpa using hzp, rfl⟩
+                · cases hw
+            | cons st2 tl2 =>
+              dsimp only at hw
+              split at hw
+              · next hzp => cases hw; exact Or.inr ⟨by simpa using hzp, rfl⟩
+              · cases hw
         · rw [ite_eq_right hlen] at hw; cases hw
       · cases hw
     · rename_i initArg
       split at hw
       · rename_i isLt bnd stores hm
-        by_cases hlen : (2 ≤ stores.length && stores.length ≤ 8) = true
+        by_cases hlen : (2 ≤ stores.length && stores.length ≤ 8 &&
+            zpJumps 0 (stripJnzFalse body) == 0) = true
         · rw [ite_eq_left hlen] at hw; cases hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-          refine Or.inr ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, hlen.1, hlen.2, rfl⟩
+          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hlen
+          refine Or.inr ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, hlen.1.1, hlen.1.2, hlen.2, rfl⟩
         · rw [ite_eq_right hlen] at hw; cases hw
       · cases hw
     · cases hw
 
 public theorem wfCheck_widenFillExt {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
-    {unrollN : Nat} {ts0 : List Ty} {body k res : TFlat rs}
+    {unrollN : Nat} {constEnv : ConstEnv} {ts0 : List Ty} {body k res : TFlat rs}
     (hwf : TFlat.wfCheck GOuter DOuter (.group (.cons (ts := ts0) body .nil) k) = true)
-    (hw : widenFillExt unrollN ts0 body k = some res) :
+    (hw : widenFillExt unrollN ts0 body k constEnv = some res) :
     res.wfCheck GOuter DOuter = true := by
   obtain ⟨hu1, hu64, hCase⟩ := widenFillExt_eq_some hw
   rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true] at hwf
-  rcases hCase with ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, h1, _, rfl⟩ |
-      ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, h2, _, rfl⟩
+  rcases hCase with ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, h1, _, hSub⟩ |
+      ⟨rfl, initArg, isLt, bnd, stores, rfl, hm, h2, _, _, rfl⟩
   · obtain ⟨hfbWf, hStsWf⟩ :=
       matchMultiFillBody_wf (GOuter := GOuter) (D := pushTypes [[i32]] DOuter) body
         (GLocal := []) ⟨rfl, fun _ h => by cases h⟩
         (show body.wfCheck ([] ++ (if true then i32 else i64) :: GOuter)
           (pushTypes [[i32]] DOuter) = true from hwf.1) hm
-    have hStep := computeMultiStepK_spec unrollN stores hu1 hu64 h1 (fun s hs => (hStsWf s hs).2.2)
-    rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf
-    have hInitWf : checkArg GOuter i32 initArg = true := by
-      simpa [pushTypes, checkArgs] using hwf.2.2
-    rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true]
-    exact ⟨hwf.1, wfCheck_mkMultiWideWrapper (Or.inl rfl) hInitWf hfbWf.2
-      (fun s hs => ⟨hStsWf s hs, (hStep.2.2 s hs).1⟩)⟩
+    rcases hSub with ⟨st, rfl, ht⟩ | ⟨_, rfl⟩
+    · have hSt := hStsWf st (List.Mem.head _)
+      exact wfCheck_trySmallConstFill hwf.1 hSt.1 hSt.2.1 ht
+    · have hStep := computeMultiStepK_spec unrollN stores hu1 hu64 h1
+        (fun s hs => (hStsWf s hs).2.2)
+      rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf
+      have hInitWf : checkArg GOuter i32 initArg = true := by
+        simpa [pushTypes, checkArgs] using hwf.2.2
+      exact wfCheck_mkMultiWideWrapper (Or.inl rfl) hInitWf hfbWf.2
+        (fun s hs => ⟨hStsWf s hs, (hStep.2.2 s hs).1⟩) hwf.1
   · obtain ⟨hfbWf, hStsWf⟩ :=
       matchMultiFillBody_wf (GOuter := GOuter) (D := pushTypes [[i64]] DOuter) body
         (GLocal := []) ⟨rfl, fun _ h => by cases h⟩
@@ -1189,9 +1291,8 @@ public theorem wfCheck_widenFillExt {rs : List Ty} {GOuter : List Ty} {DOuter : 
     rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf
     have hInitWf : checkArg GOuter i64 initArg = true := by
       simpa [pushTypes, checkArgs] using hwf.2.2
-    rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true]
-    exact ⟨hwf.1, wfCheck_mkMultiWideWrapper (Or.inr rfl) hInitWf hfbWf.2
-      (fun s hs => ⟨hStsWf s hs, (hStep.2.2 s hs).1⟩)⟩
+    exact wfCheck_mkMultiWideWrapper (Or.inr rfl) hInitWf hfbWf.2
+      (fun s hs => ⟨hStsWf s hs, (hStep.2.2 s hs).1⟩) hwf.1
 
 /-! ## Section 3: `SymExt` Relational Semantics & `matchMultiFillBody_spec` -/
 
