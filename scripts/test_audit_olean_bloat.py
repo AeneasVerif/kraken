@@ -19,7 +19,7 @@ import audit_olean_bloat as aob  # noqa: E402
 
 
 class TestAuditOleanBloat(unittest.TestCase):
-    """Covers `OpCode.wp` & `Operation.interp` scans, `--base` filtering, and `.olean` merging."""
+    """Covers `OpCode.wp`, `Operation.interp`, `ArrVals`/`ArrayFieldTag` scans & `.olean` merge."""
 
     def test_opwp_simp_detection_and_dsimp_exclusion(self) -> None:
         src = """
@@ -673,9 +673,247 @@ theorem t1 : True := by
             data_combo = json.loads(proc_combo_fail.stdout)
             self.assertTrue(data_combo["opwp_checked"])
             self.assertTrue(data_combo["interp_simp_checked"])
+            self.assertTrue(data_combo["arrset_simp_checked"])
             self.assertEqual(data_combo["opwp_hit_count"], 1)
             self.assertEqual(data_combo["interp_simp_hit_count"], 1)
+            self.assertEqual(data_combo["arrset_simp_hit_count"], 0)
             self.assertEqual(data_combo["simp_bombs_hit_count"], 2)
+
+    def test_arrset_simp_detection_and_exclusions(self) -> None:
+        src = '''
+-- simp [ArrVals.set]
+/- nested /-
+simp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr]
+-/
+simpa [ArrVals.get] using h
+-/
+def doc : String := "simp [ArrVals.set] \\"escaped\\""
+theorem t1 : True := by
+  simp [ArrVals.set]
+  simp only [AssignMem, ArrayFieldTag.elemTy, ArrayFieldTag.ptr, sep_emp] at hm ⊢
+  simpa only [h', vs', Spec.ArrVals.get] using hm'
+  simp_all [
+    _root_.ArrayFieldTag.ptr,
+    sep_assoc
+  ]
+  simp (config := { zeta := false }) only [ArrVals.set]
+  dsimp only [ArrVals.set, ArrVals.get, ArrayFieldTag.elemTy, ArrayFieldTag.ptr]
+  dsimp [ArrVals.set]
+  unfold ArrVals.set
+  rw [ArrayFieldTag.ptr_relocateFullHdr, ArrVals.get_ofFn]
+  simp only [ArrVals.get_set_of_not_mem, ArrVals.get_ofFn]
+  simp only [ArrayFieldTag.ptr_relocateFullHdr, ArrayFieldTag.ptr_congr_hdr]
+  simp only [ArrVals.set.eq_1, ArrayFieldTag.elemTy.eq_1]
+  simp only [MyArrVals.set, FooArrayFieldTag.ptr]
+  simp
+  dsimp only [ArrVals.set]
+  exact trivial
+'''
+        hits = aob.find_arrset_simp_hits(src, "Kissat/Proofs/Collect/Deps.lean")
+        self.assertEqual(len(hits), 5)
+        self.assertEqual(
+            [(h.tactic, h.line, h.arrset_line, h.symbol) for h in hits],
+            [
+                ("simp", 10, 10, "ArrVals.set"),
+                ("simp", 11, 11, "ArrayFieldTag.elemTy"),
+                ("simpa", 12, 12, "ArrVals.get"),
+                ("simp_all", 13, 14, "ArrayFieldTag.ptr"),
+                ("simp", 17, 17, "ArrVals.set"),
+            ],
+        )
+
+    def test_arrset_simp_cli_and_three_way_combined_simp_bombs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            legacy = repo / "LegacyKissat.lean"
+            legacy.write_text(
+                "theorem old : True := by\n  simp [ArrVals.set]\n",
+                encoding="utf-8",
+            )
+            clean = repo / "CleanKissat.lean"
+            clean.write_text("theorem ok : True := trivial\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "LegacyKissat.lean", "CleanKissat.lean"], cwd=repo, check=True
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=env, check=True)
+
+            # Safe `dsimp only` and rewrite lemmas pass `--fail-on-arrset-simp`.
+            clean.write_text(
+                "theorem ok : True := by\n"
+                "  dsimp only [ArrVals.set, ArrVals.get, ArrayFieldTag.elemTy, ArrayFieldTag.ptr]\n"
+                "  simp only [ArrVals.get_set_of_not_mem, ArrayFieldTag.ptr_congr_hdr]\n"
+                "  trivial\n",
+                encoding="utf-8",
+            )
+            proc_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-arrset-simp",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            data_ok = json.loads(proc_ok.stdout)
+            self.assertFalse(data_ok["opwp_checked"])
+            self.assertFalse(data_ok["interp_simp_checked"])
+            self.assertTrue(data_ok["arrset_simp_checked"])
+            self.assertEqual(data_ok["arrset_simp_scanned_files"], 1)
+            self.assertEqual(data_ok["arrset_simp_hit_count"], 0)
+            self.assertEqual(data_ok["arrset_simp_hits"], [])
+
+            # Introduce `ArrVals.set` and `ArrayFieldTag.{elemTy,ptr}` simp hits:
+            # `--fail-on-opwp` and `--fail-on-interp-simp` still exit 0, while
+            # `--fail-on-arrset-simp` exits 1.
+            bad_arrset = repo / "BadArrSet.lean"
+            bad_arrset.write_text(
+                "theorem bad_a : True := by\n"
+                "  simp [ArrVals.set]\n"
+                "  simp only [arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr]\n",
+                encoding="utf-8",
+            )
+            for flag in ("--fail-on-opwp", "--fail-on-interp-simp"):
+                proc_other = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                        "--root",
+                        str(repo),
+                        "--base",
+                        "HEAD",
+                        "--top",
+                        "0",
+                        flag,
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_other.returncode, 0, proc_other.stderr)
+                self.assertFalse(json.loads(proc_other.stdout)["arrset_simp_checked"])
+
+            proc_arr_fail = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-arrset-simp",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_arr_fail.returncode, 1)
+            data_arr_fail = json.loads(proc_arr_fail.stdout)
+            self.assertEqual(data_arr_fail["arrset_simp_hit_count"], 2)
+            self.assertEqual(
+                [h["symbol"] for h in data_arr_fail["arrset_simp_hits"]],
+                ["ArrVals.set", "ArrayFieldTag.elemTy"],
+            )
+
+            # Add `OpCode.wp` and `Operation.interp` hits to verify 3-way `--check-simp-bombs`
+            # and `--fail-on-simp-bombs` combined counts & JSON schema.
+            bad_opwp = repo / "BadOpWp.lean"
+            bad_opwp.write_text(
+                "theorem bad_w : True := by\n  simp only [OpCode.wp]\n",
+                encoding="utf-8",
+            )
+            bad_interp = repo / "BadInterp.lean"
+            bad_interp.write_text(
+                "theorem bad_i : True := by\n  simpa [Operation.interp] using h\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [
+                    h.file
+                    for h in aob.scan_arrset_simp_in_files(
+                        repo, [bad_arrset, bad_opwp, bad_interp]
+                    )
+                ],
+                ["BadArrSet.lean", "BadArrSet.lean"],
+            )
+
+            proc_combo_check = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--check-simp-bombs",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_combo_check.returncode, 0, proc_combo_check.stderr)
+            self.assertIn("opwp simp check (base=HEAD): 1 hit(s)", proc_combo_check.stdout)
+            self.assertIn(
+                "Operation.interp simp check (base=HEAD): 1 hit(s)", proc_combo_check.stdout
+            )
+            self.assertIn(
+                "ArrVals/ArrayFieldTag simp check (base=HEAD): 2 hit(s)",
+                proc_combo_check.stdout,
+            )
+
+            proc_combo_fail = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-simp-bombs",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_combo_fail.returncode, 1)
+            data_combo = json.loads(proc_combo_fail.stdout)
+            self.assertTrue(data_combo["opwp_checked"])
+            self.assertTrue(data_combo["interp_simp_checked"])
+            self.assertTrue(data_combo["arrset_simp_checked"])
+            self.assertEqual(data_combo["arrset_simp_scanned_files"], 4)
+            self.assertEqual(data_combo["opwp_hit_count"], 1)
+            self.assertEqual(data_combo["interp_simp_hit_count"], 1)
+            self.assertEqual(data_combo["arrset_simp_hit_count"], 2)
+            self.assertEqual(data_combo["simp_bombs_hit_count"], 4)
 
 
 if __name__ == "__main__":
