@@ -24,8 +24,7 @@ open LeanQbe.T
   ("kissat_elim_heap_pop", ["kissat_elim_heap_down"]),
   ("kissat_eliminate_variables", ["kissat_flush_large_connected"]),
   ("kissat_eliminate", ["kissat_enter_dense_mode_extended", "f64u_to_u64",
-      "kissat_has_elim_candidates", "kissat_elim_delta_ticks", "kissat_classify",
-      "kissat_scale_delta"])
+      "kissat_has_elim_candidates", "kissat_elim_delta_ticks", "kissat_classify"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate

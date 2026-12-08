@@ -17,17 +17,16 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceE
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceTryXorIte
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCountBinaries
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchBinary
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortLexPairs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractBinaries
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceFindUnitsEquivs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractAndClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractGates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchAnd
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchXor
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceHtRemove
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceEvalGate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistExtract
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistMerge
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortPairs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceForwardSubsume
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceU64Sort
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCopyCondbin
@@ -166,126 +165,118 @@ private theorem h_Congruence_13 :
   t_kernel_rfl
 
 private theorem h_Congruence_14 :
-    [Oracle.Arm64.Congruence.hint_kissat_congruence_sift_lex_pairs] =
+    [Oracle.Arm64.Congruence.hint_kissat_congruence_sift_lex_pairs,
+      Oracle.Arm64.Congruence.hint_kissat_congruence_sort_lex_pairs] =
       chunksHints Arm64.Congruence.cert.part5.chunks := by
   t_kernel_rfl
 
 private theorem h_Congruence_15 :
-    [Oracle.Arm64.Congruence.hint_kissat_congruence_sort_lex_pairs] =
-      chunksHints Arm64.Congruence.KissatCongruenceSortLexPairs.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Congruence_16 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_extract_binaries] =
       chunksHints Arm64.Congruence.KissatCongruenceExtractBinaries.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_17 :
+private theorem h_Congruence_16 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_find_units_equivs] =
       chunksHints Arm64.Congruence.KissatCongruenceFindUnitsEquivs.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_18 :
+private theorem h_Congruence_17 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_extract_and_clause] =
       chunksHints Arm64.Congruence.KissatCongruenceExtractAndClause.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_19 :
+private theorem h_Congruence_18 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_extract_gates] =
       chunksHints Arm64.Congruence.KissatCongruenceExtractGates.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_20 :
+private theorem h_Congruence_19 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_match_and] =
       chunksHints Arm64.Congruence.KissatCongruenceMatchAnd.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_21 :
+private theorem h_Congruence_20 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_match_xor] =
       chunksHints Arm64.Congruence.KissatCongruenceMatchXor.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_22 :
+private theorem h_Congruence_21 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_ht_remove] =
-      chunksHints Arm64.Congruence.cert.part6.chunks := by
+      chunksHints Arm64.Congruence.KissatCongruenceHtRemove.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_23 :
+private theorem h_Congruence_22 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_eval_gate] =
       chunksHints Arm64.Congruence.KissatCongruenceEvalGate.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_24 :
+private theorem h_Congruence_23 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_worklist_extract] =
       chunksHints Arm64.Congruence.KissatCongruenceWorklistExtract.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_25 :
+private theorem h_Congruence_24 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_worklist_merge] =
       chunksHints Arm64.Congruence.KissatCongruenceWorklistMerge.cert.chunks := by
   t_kernel_rfl
 
+private theorem h_Congruence_25 :
+    [Oracle.Arm64.Congruence.hint_kissat_congruence_sift_pairs,
+      Oracle.Arm64.Congruence.hint_kissat_congruence_sort_pairs] =
+      chunksHints Arm64.Congruence.cert.part6.chunks := by
+  t_kernel_rfl
+
 private theorem h_Congruence_26 :
-    [Oracle.Arm64.Congruence.hint_kissat_congruence_sift_pairs] =
-      chunksHints Arm64.Congruence.cert.part7.chunks := by
-  t_kernel_rfl
-
-private theorem h_Congruence_27 :
-    [Oracle.Arm64.Congruence.hint_kissat_congruence_sort_pairs] =
-      chunksHints Arm64.Congruence.KissatCongruenceSortPairs.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Congruence_28 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_forward_subsume] =
       chunksHints Arm64.Congruence.KissatCongruenceForwardSubsume.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_29 :
+private theorem h_Congruence_27 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_u64_sift] =
-      chunksHints Arm64.Congruence.cert.part8.chunks := by
+      chunksHints Arm64.Congruence.cert.part7.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_30 :
+private theorem h_Congruence_28 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_u64_sort] =
       chunksHints Arm64.Congruence.KissatCongruenceU64Sort.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_31 :
+private theorem h_Congruence_29 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_bsearch_u64] =
-      chunksHints Arm64.Congruence.cert.part9.chunks := by
+      chunksHints Arm64.Congruence.cert.part8.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_32 :
+private theorem h_Congruence_30 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_copy_condbin] =
       chunksHints Arm64.Congruence.KissatCongruenceCopyCondbin.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_33 :
+private theorem h_Congruence_31 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_extract_condeq] =
       chunksHints Arm64.Congruence.KissatCongruenceExtractCondeq.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_34 :
+private theorem h_Congruence_32 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_merge_condeq] =
       chunksHints Arm64.Congruence.KissatCongruenceMergeCondeq.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_35 :
+private theorem h_Congruence_33 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence_extract_ites] =
       chunksHints Arm64.Congruence.KissatCongruenceExtractItes.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_36 :
+private theorem h_Congruence_34 :
     [Oracle.Arm64.Congruence.hint_kissat_cong_save_clear_bins] =
       chunksHints Arm64.Congruence.KissatCongSaveClearBins.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_37 :
+private theorem h_Congruence_35 :
     [Oracle.Arm64.Congruence.hint_kissat_cong_restore_bins] =
       chunksHints Arm64.Congruence.KissatCongRestoreBins.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Congruence_38 :
+private theorem h_Congruence_36 :
     [Oracle.Arm64.Congruence.hint_kissat_congruence] =
       chunksHints Arm64.Congruence.KissatCongruence.cert.chunks := by
   t_kernel_rfl
@@ -302,19 +293,18 @@ theorem h_sub_Congruence :
         Arm64.Congruence.KissatCongruenceTryXorIte.cert,
         Arm64.Congruence.KissatCongruenceCountBinaries.cert,
         Arm64.Congruence.KissatCongruenceMatchBinary.cert, Arm64.Congruence.cert.part5,
-        Arm64.Congruence.KissatCongruenceSortLexPairs.cert,
         Arm64.Congruence.KissatCongruenceExtractBinaries.cert,
         Arm64.Congruence.KissatCongruenceFindUnitsEquivs.cert,
         Arm64.Congruence.KissatCongruenceExtractAndClause.cert,
         Arm64.Congruence.KissatCongruenceExtractGates.cert,
         Arm64.Congruence.KissatCongruenceMatchAnd.cert,
-        Arm64.Congruence.KissatCongruenceMatchXor.cert, Arm64.Congruence.cert.part6,
+        Arm64.Congruence.KissatCongruenceMatchXor.cert,
+        Arm64.Congruence.KissatCongruenceHtRemove.cert,
         Arm64.Congruence.KissatCongruenceEvalGate.cert,
         Arm64.Congruence.KissatCongruenceWorklistExtract.cert,
-        Arm64.Congruence.KissatCongruenceWorklistMerge.cert, Arm64.Congruence.cert.part7,
-        Arm64.Congruence.KissatCongruenceSortPairs.cert,
-        Arm64.Congruence.KissatCongruenceForwardSubsume.cert, Arm64.Congruence.cert.part8,
-        Arm64.Congruence.KissatCongruenceU64Sort.cert, Arm64.Congruence.cert.part9,
+        Arm64.Congruence.KissatCongruenceWorklistMerge.cert, Arm64.Congruence.cert.part6,
+        Arm64.Congruence.KissatCongruenceForwardSubsume.cert, Arm64.Congruence.cert.part7,
+        Arm64.Congruence.KissatCongruenceU64Sort.cert, Arm64.Congruence.cert.part8,
         Arm64.Congruence.KissatCongruenceCopyCondbin.cert,
         Arm64.Congruence.KissatCongruenceExtractCondeq.cert,
         Arm64.Congruence.KissatCongruenceMergeCondeq.cert,
@@ -336,8 +326,8 @@ theorem h_sub_Congruence :
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_try_xor_ite] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_count_binaries] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_match_binary] ++
-    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sift_lex_pairs] ++
-    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sort_lex_pairs] ++
+    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sift_lex_pairs,
+      Oracle.Arm64.Congruence.hint_kissat_congruence_sort_lex_pairs] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_extract_binaries] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_find_units_equivs] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_extract_and_clause] ++
@@ -348,8 +338,8 @@ theorem h_sub_Congruence :
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_eval_gate] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_worklist_extract] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_worklist_merge] ++
-    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sift_pairs] ++
-    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sort_pairs] ++
+    ([Oracle.Arm64.Congruence.hint_kissat_congruence_sift_pairs,
+      Oracle.Arm64.Congruence.hint_kissat_congruence_sort_pairs] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_forward_subsume] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_u64_sift] ++
     ([Oracle.Arm64.Congruence.hint_kissat_congruence_u64_sort] ++
@@ -361,7 +351,7 @@ theorem h_sub_Congruence :
     ([Oracle.Arm64.Congruence.hint_kissat_cong_save_clear_bins] ++
     ([Oracle.Arm64.Congruence.hint_kissat_cong_restore_bins] ++
     [Oracle.Arm64.Congruence.hint_kissat_congruence]
-    ))))))))))))))))))))))))))))))))))))) = _
+    ))))))))))))))))))))))))))))))))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Congruence_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
@@ -434,10 +424,6 @@ theorem h_sub_Congruence :
   · exact h_Congruence_34
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Congruence_35
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Congruence_36
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Congruence_37
-  exact hints_singleton_eq (T := armTarget) h_Congruence_38
+  exact hints_singleton_eq (T := armTarget) h_Congruence_36
 
 end LeanQbe.T.Arm64.KissatFidelityObjS3

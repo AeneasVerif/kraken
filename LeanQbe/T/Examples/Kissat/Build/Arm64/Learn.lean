@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Learn
 import LeanQbe.T.MainCertFlat
@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_one_literal_on_conflict_level", "kissat_learn_clause"])
+  (exclude := ["kissat_eagerly_subsume_last_learned"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Learn

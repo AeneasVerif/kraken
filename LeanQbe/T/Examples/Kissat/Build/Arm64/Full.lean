@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Float64
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uMul
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uDiv
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uInvU64
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uLog10U64
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs.KissatParseHeader
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Limits
@@ -31,10 +30,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Watch.KissatHasTernary
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatDeactivateVariable
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrack
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrackAfterConflict
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Clause
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Clause.KissatNewClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump
@@ -44,13 +41,12 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatZeroTablesPart1
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatZeroTablesPart2
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatInitHeader
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatInitStateImpl
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.KissatPropagateIgnoreHot
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.KissatSearchPropagate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.KissatPropagateBeyondConflicts
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Parse
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.KissatParseClause
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.KissatParseDimacsBodyImpl
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Collect
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Collect.KissatFlushBinaryWatchesRange
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Collect.KissatRewatchClausesRange
@@ -76,20 +72,17 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce.KissatLargeOnTheFlySt
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatSortDeducedClause
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatShrinkBlock
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatMinimizeLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatShrinkAndMinimizeImpl
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatOneLiteralOnConflictLevel
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatLearnClause
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatEagerlySubsumeLastLearned
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.KissatAnalyzeFailedLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.KissatAnalyzeReasonSideLiterals
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Decide
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Decide.KissatDecide
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Restart
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Restart.KissatSwitchSearchMode
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Extend
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Extend.KissatUnpermuteModel
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky.KissatLuckyOrder
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky.KissatLuckyPolar
@@ -108,7 +101,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSift
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivify
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatKeepBackboneCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBackboneRound
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBinaryClausesBackbone
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive
@@ -119,7 +111,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatDetermineRe
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatSubstituteBinaries
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatSubstituteClauses
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatEnterDenseModeOpts
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDensePropagateLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDenseFlushUnits
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence
@@ -132,17 +123,16 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceE
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceTryXorIte
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCountBinaries
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchBinary
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortLexPairs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractBinaries
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceFindUnitsEquivs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractAndClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractGates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchAnd
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchXor
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceHtRemove
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceEvalGate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistExtract
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistMerge
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortPairs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceForwardSubsume
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceU64Sort
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCopyCondbin
@@ -164,9 +154,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenFlipLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepApplyCore
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepAddCone
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRandomizePhases
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSimulate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRefinePartitionStack
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepBackboneUnits
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteArena
@@ -254,8 +244,6 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uDiv.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uInvU64.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.F64uLog10U64.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Float64.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs.KissatParseHeader.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs.cert.part1,
@@ -284,10 +272,8 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Heap.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatDeactivateVariable.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrack.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrackAfterConflict.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Clause.KissatNewClause.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Clause.cert.part0,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Clause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.cert.part1,
@@ -299,8 +285,6 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatInitHeader.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatInitStateImpl.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.KissatPropagateIgnoreHot.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.cert.part1,
@@ -308,7 +292,7 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.PropSearch.KissatPropagateBeyondConflicts.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.KissatParseClause.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.KissatParseDimacsBodyImpl.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Parse.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Collect.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Collect.KissatFlushBinaryWatchesRange.cert,
@@ -348,24 +332,20 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatSortDeducedClause.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatMinimizeLiteral.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatShrinkBlock.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatShrinkAndMinimizeImpl.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatOneLiteralOnConflictLevel.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatEagerlySubsumeLastLearned.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatLearnClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.KissatAnalyzeFailedLiteral.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.KissatAnalyzeReasonSideLiterals.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Decide.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Decide.KissatDecide.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Decide.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Restart.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Restart.KissatSwitchSearchMode.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Extend.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Extend.KissatUnpermuteModel.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Extend.cert.part1,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Extend.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky.KissatLuckyOrder.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky.KissatLuckyPolar.cert,
@@ -390,11 +370,9 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.cert.part5,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivify.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatKeepBackboneCandidates.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBackboneRound.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBinaryClausesBackbone.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.cert.part2,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive.KissatTransitiveReduceLiteral.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive.KissatTransitiveSortCandidates.cert,
@@ -406,12 +384,10 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatSubstituteClauses.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatEnterDenseModeOpts.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDensePropagateLiteral.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part2,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDenseFlushUnits.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part3,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMerge.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part1,
@@ -427,23 +403,21 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCountBinaries.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchBinary.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part5,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortLexPairs.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractBinaries.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceFindUnitsEquivs.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractAndClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractGates.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchAnd.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMatchXor.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part6,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceHtRemove.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceEvalGate.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistExtract.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklistMerge.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part7,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceSortPairs.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part6,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceForwardSubsume.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part8,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part7,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceU64Sort.cert,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part9,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.cert.part8,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceCopyCondbin.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceExtractCondeq.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceMergeCondeq.cert,
@@ -465,12 +439,12 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSaveCoreToTop.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSolve.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenFlipLiteral.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepApplyCore.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepAddCone.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRandomizePhases.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.cert.part2,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSimulate.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRefinePartitionStack.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepBackboneUnits.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteArena.cert,

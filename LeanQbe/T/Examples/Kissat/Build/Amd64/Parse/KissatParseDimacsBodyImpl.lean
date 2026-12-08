@@ -1,0 +1,30 @@
+module
+
+public import LeanQbe.T.MainCertSegApi
+public import LeanQbe.T.Amd64.TargLemmas
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Parse
+
+/-!
+# Isolated Heavy Function Cert `Parse.kissat_parse_dimacs_body_impl` on SysV x64
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Parse.KissatParseDimacsBodyImpl
+
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
+open scoped LeanQbe.T
+
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Parse.inl.flat.f3
+  (hints := Oracle.Amd64.Parse.hint_kissat_parse_dimacs_body_impl)
+  (ext := Oracle.Amd64.Parse.ext_kissat_parse_dimacs_body_impl) (maxBound := 2048)
+  (pruneExt := true)
+
+end LeanQbe.T.Examples.Kissat.Build.Amd64.Parse.KissatParseDimacsBodyImpl

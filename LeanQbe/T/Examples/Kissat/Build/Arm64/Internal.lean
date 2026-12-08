@@ -29,10 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Internal.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Internal.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
-  (exclude := [
-    "kissat_zero_tables_part1",
-    "kissat_zero_tables_part2",
-    "kissat_init_header",
-    "kissat_init_state_impl"])
+  (exclude := ["kissat_zero_tables_part1", "kissat_zero_tables_part2", "kissat_init_header"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Internal

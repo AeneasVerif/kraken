@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Arena
 
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
-@[expose] def _regs : Array x64Isa.Reg := #[Reg64.r9, Reg64.rsi]
+@[expose] def _regs : Array x64Isa.Reg := #[]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
@@ -28,7 +28,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : x64Isa.Hints := _decH #[
-  "C4702101300040218090125011001300101020010ZtZYWK000a00XpXWY10X///lmN0000000"]
+  "C42001713070400180901250110013001000ZtZYWK000a00XpXWY10X///lmN0000000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

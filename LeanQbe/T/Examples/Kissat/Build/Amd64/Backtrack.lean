@@ -29,6 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backtrack.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backtrack.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_deactivate_variable", "kissat_backtrack", "kissat_backtrack_after_conflict"])
+  (exclude := ["kissat_deactivate_variable", "kissat_backtrack_after_conflict"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Backtrack

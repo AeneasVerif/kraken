@@ -29,6 +29,5 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Extend.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Extend.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_unpermute_model"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Extend

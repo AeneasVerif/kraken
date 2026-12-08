@@ -12,6 +12,123 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
+  name := "f64u_add",
+  as := [i64, i64],
+  rs := [i64],
+  body :=
+    TFlat.group (sig := [[i64]])
+      (TBlocks.cons (ts := [i64])
+        (TFlat.group (sig := [[i64]])
+          (TBlocks.cons (ts := [i64])
+            (TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 52), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 2, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 52), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 3, .var 0, ())⟩ <|
+            TFlat.group (sig := [[]])
+            (TBlocks.cons (ts := [])
+            (TFlat.call "f64u_add_slow" (as := [i64, i64]) [i64] (.var 5, .var 4, ()) <|
+            TFlat.ret (.var 0, ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
+            (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := []) 0 ()) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl,
+            (.var 3, .imm (BitVec.ofNat 64 2047), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := []) 0 ()) <|
+            TFlat.let_ (ts := [i64]) ⟨.sub i64, (.var 4, .var 2, ())⟩ <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .ugt i64 .bool rfl,
+            (.var 0, .imm (BitVec.ofNat 64 56), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.ret (.var 9, ())) <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 52), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.imm (BitVec.ofNat 64 1), .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sub i64, (.var 0, .imm (BitVec.ofNat 64 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 56), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.imm (BitVec.ofNat 64 1), .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 14, .var 2, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 4, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 3), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 17, .var 6, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 8, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 3), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.imm (BitVec.ofNat 64 1), .var 14, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sub i64, (.var 0, .imm (BitVec.ofNat 64 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 2, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 3, .var 17, ())⟩ <|
+            TFlat.group (sig := [[i64]])
+            (TBlocks.cons (ts := [i64])
+            (TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 10, .var 0, ())⟩ <|
+            TFlat.group (sig := [[i64, i64]])
+            (TBlocks.cons (ts := [i64, i64])
+            (TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 3), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 2, .var 0, ())⟩ <|
+            TFlat.group (sig := [[i64]])
+            (TBlocks.cons (ts := [i64])
+            (TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.group (sig := [[i64]])
+            (TBlocks.cons (ts := [i64])
+            (TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 6, .var 1, ())⟩ <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl,
+            (.var 0, .imm (BitVec.ofNat 64 2047), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 52), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.imm (BitVec.ofNat 64 2047), .var 0, ())⟩ <|
+            TFlat.ret (.var 0, ())) <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 52), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.var 2, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 4, .var 29, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.ret (.var 0, ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.var 25, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl, (.var 2, .var 0, ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 1), ())) <|
+            TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 3, .imm (BitVec.ofNat 64 7), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 1, .imm (BitVec.ofNat 64 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .ugt i64 .bool rfl,
+            (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 1), ())) <|
+            TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl, (.var 0, .var 15, ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 2, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64, (.var 3, .imm (BitVec.ofNat 64 1), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 31, .imm (BitVec.ofNat 64 1), ())⟩ <|
+            TFlat.jump (ts := [i64, i64]) 0 (.var 1, .var 0, ())) <|
+            TFlat.jump (ts := [i64, i64]) 0 (.var 1, .var 27, ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
+            (.var 1, .imm (BitVec.ofNat 64 0), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 1), ())) <|
+            TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ())) <|
+          TBlocks.nil) <|
+        TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl, (.var 2, .var 1, ())⟩ <|
+        TFlat.jnz (.var 0)
+          (TFlat.jump (ts := [i64]) 0 (.var 2, ())) <|
+        TFlat.jump (ts := [i64]) 0 (.var 3, ())) <|
+      TBlocks.nil) <|
+    TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl, (.var 1, .var 0, ())⟩ <|
+    TFlat.jnz (.var 0)
+      (TFlat.jump (ts := [i64]) 0 (.var 2, ())) <|
+    TFlat.jump (ts := [i64]) 0 (.var 1, ()) }
+
+@[expose] def flat1 : TFlatFn := {
   name := "f64u_to_u64",
   as := [i64],
   rs := [i64],
@@ -44,7 +161,7 @@ open LeanQbe.T
     TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 2, .var 0, ())⟩ <|
     TFlat.ret (.var 0, ()) }
 
-@[expose] def flat1 : TFlatFn := {
+@[expose] def flat2 : TFlatFn := {
   name := "kissat_get_watermark4",
   as := [i64],
   rs := [i64],
@@ -66,7 +183,7 @@ open LeanQbe.T
     TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 1, .var 0, ())⟩ <|
     TFlat.ret (.var 0, ()) }
 
-@[expose] def flat2 : TFlatFn := {
+@[expose] def flat3 : TFlatFn := {
   name := "kissat_set_watermark4",
   as := [i64, i64],
   rs := [],
@@ -95,6 +212,6 @@ open LeanQbe.T
     TFlat.store (t := i64) (.var 0) (.var 8) <|
     TFlat.ret () }
 
-@[expose] def fns : List Fn := [flat0.toFn, flat1.toFn, flat2.toFn]
+@[expose] def fns : List Fn := [flat0.toFn, flat1.toFn, flat2.toFn, flat3.toFn]
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports

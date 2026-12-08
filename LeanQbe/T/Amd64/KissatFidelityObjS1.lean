@@ -36,25 +36,22 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipC
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatSortDeducedClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatShrinkBlock
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatMinimizeLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatShrinkAndMinimizeImpl
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatOneLiteralOnConflictLevel
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatLearnClause
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatEagerlySubsumeLastLearned
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeFailedLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeReasonSideLiterals
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Decide
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Decide
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Decide.KissatDecide
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Restart
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Restart
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Restart.KissatSwitchSearchMode
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Extend
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Extend.KissatUnpermuteModel
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Lucky.KissatLuckyOrder
@@ -470,14 +467,14 @@ private theorem h_Minimize_1 :
   t_kernel_rfl
 
 private theorem h_Minimize_2 :
-    [Oracle.Amd64.Minimize.hint_kissat_minimize_literal,
-      Oracle.Amd64.Minimize.hint_kissat_shrink_lower_literal] =
-      chunksHints Amd64.Minimize.cert.part1.chunks := by
+    [Oracle.Amd64.Minimize.hint_kissat_minimize_literal] =
+      chunksHints Amd64.Minimize.KissatMinimizeLiteral.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Minimize_3 :
-    [Oracle.Amd64.Minimize.hint_kissat_shrink_block] =
-      chunksHints Amd64.Minimize.KissatShrinkBlock.cert.chunks := by
+    [Oracle.Amd64.Minimize.hint_kissat_shrink_lower_literal,
+      Oracle.Amd64.Minimize.hint_kissat_shrink_block] =
+      chunksHints Amd64.Minimize.cert.part1.chunks := by
   t_kernel_rfl
 
 private theorem h_Minimize_4 :
@@ -489,14 +486,14 @@ theorem h_sub_Minimize :
     Oracle.Amd64.Minimize.hints =
       chunksHints (SegChunks.allChunks
       [Amd64.Minimize.cert.part0, Amd64.Minimize.KissatSortDeducedClause.cert,
-        Amd64.Minimize.cert.part1, Amd64.Minimize.KissatShrinkBlock.cert,
+        Amd64.Minimize.KissatMinimizeLiteral.cert, Amd64.Minimize.cert.part1,
         Amd64.Minimize.KissatShrinkAndMinimizeImpl.cert]) := by
   change
     [Oracle.Amd64.Minimize.hint_kissat_minimize_mark] ++
     ([Oracle.Amd64.Minimize.hint_kissat_sort_deduced_clause] ++
-    ([Oracle.Amd64.Minimize.hint_kissat_minimize_literal,
-      Oracle.Amd64.Minimize.hint_kissat_shrink_lower_literal] ++
-    ([Oracle.Amd64.Minimize.hint_kissat_shrink_block] ++
+    ([Oracle.Amd64.Minimize.hint_kissat_minimize_literal] ++
+    ([Oracle.Amd64.Minimize.hint_kissat_shrink_lower_literal,
+      Oracle.Amd64.Minimize.hint_kissat_shrink_block] ++
     [Oracle.Amd64.Minimize.hint_kissat_shrink_and_minimize_impl]
     ))) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
@@ -510,43 +507,37 @@ theorem h_sub_Minimize :
   exact hints_singleton_eq (T := x64Target) h_Minimize_4
 
 private theorem h_Learn_0 :
-    [Oracle.Amd64.Learn.hint_kissat_determine_new_level] =
+    [Oracle.Amd64.Learn.hint_kissat_determine_new_level,
+      Oracle.Amd64.Learn.hint_kissat_one_literal_on_conflict_level] =
       chunksHints Amd64.Learn.cert.part0.chunks := by
   t_kernel_rfl
 
 private theorem h_Learn_1 :
-    [Oracle.Amd64.Learn.hint_kissat_one_literal_on_conflict_level] =
-      chunksHints Amd64.Learn.KissatOneLiteralOnConflictLevel.cert.chunks := by
+    [Oracle.Amd64.Learn.hint_kissat_eagerly_subsume_last_learned] =
+      chunksHints Amd64.Learn.KissatEagerlySubsumeLastLearned.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Learn_2 :
-    [Oracle.Amd64.Learn.hint_kissat_eagerly_subsume_last_learned] =
-      chunksHints Amd64.Learn.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_Learn_3 :
     [Oracle.Amd64.Learn.hint_kissat_learn_clause] =
-      chunksHints Amd64.Learn.KissatLearnClause.cert.chunks := by
+      chunksHints Amd64.Learn.cert.part1.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Learn :
     Oracle.Amd64.Learn.hints =
       chunksHints (SegChunks.allChunks
-      [Amd64.Learn.cert.part0, Amd64.Learn.KissatOneLiteralOnConflictLevel.cert,
-        Amd64.Learn.cert.part1, Amd64.Learn.KissatLearnClause.cert]) := by
+      [Amd64.Learn.cert.part0, Amd64.Learn.KissatEagerlySubsumeLastLearned.cert,
+        Amd64.Learn.cert.part1]) := by
   change
-    [Oracle.Amd64.Learn.hint_kissat_determine_new_level] ++
-    ([Oracle.Amd64.Learn.hint_kissat_one_literal_on_conflict_level] ++
+    [Oracle.Amd64.Learn.hint_kissat_determine_new_level,
+      Oracle.Amd64.Learn.hint_kissat_one_literal_on_conflict_level] ++
     ([Oracle.Amd64.Learn.hint_kissat_eagerly_subsume_last_learned] ++
     [Oracle.Amd64.Learn.hint_kissat_learn_clause]
-    )) = _
+    ) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_Learn_0
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_Learn_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Learn_2
-  exact hints_singleton_eq (T := x64Target) h_Learn_3
+  exact hints_singleton_eq (T := x64Target) h_Learn_2
 
 private theorem h_Analyze_0 :
     [Oracle.Amd64.Analyze.hint_kissat_analyze_failed_literal] =
@@ -588,32 +579,10 @@ theorem h_sub_Analyze :
   · exact h_Analyze_2
   exact hints_singleton_eq (T := x64Target) h_Analyze_3
 
-private theorem h_Decide_0 :
-    [Oracle.Amd64.Decide.hint_kissat_next_decision_variable,
-      Oracle.Amd64.Decide.hint_kissat_next_random_decision_level,
-      Oracle.Amd64.Decide.hint_kissat_next_random_decision,
-      Oracle.Amd64.Decide.hint_kissat_decide_core] =
-      chunksHints Amd64.Decide.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Decide_1 :
-    [Oracle.Amd64.Decide.hint_kissat_decide] =
-      chunksHints Amd64.Decide.KissatDecide.cert.chunks := by
-  t_kernel_rfl
-
 theorem h_sub_Decide :
     Oracle.Amd64.Decide.hints =
-      chunksHints (SegChunks.allChunks
-      [Amd64.Decide.cert.part0, Amd64.Decide.KissatDecide.cert]) := by
-  change
-    [Oracle.Amd64.Decide.hint_kissat_next_decision_variable,
-      Oracle.Amd64.Decide.hint_kissat_next_random_decision_level,
-      Oracle.Amd64.Decide.hint_kissat_next_random_decision,
-      Oracle.Amd64.Decide.hint_kissat_decide_core] ++
-    [Oracle.Amd64.Decide.hint_kissat_decide] = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Decide_0
-  exact hints_singleton_eq (T := x64Target) h_Decide_1
+      chunksHints Amd64.Decide.cert.chunks := by
+  t_kernel_rfl
 
 private theorem h_Restart_0 :
     [Oracle.Amd64.Restart.hint_kissat_restarting, Oracle.Amd64.Restart.hint_kissat_restart] =
@@ -636,40 +605,10 @@ theorem h_sub_Restart :
   · exact h_Restart_0
   exact hints_singleton_eq (T := x64Target) h_Restart_1
 
-private theorem h_Extend_0 :
-    [Oracle.Amd64.Extend.hint_kissat_weaken_binary,
-      Oracle.Amd64.Extend.hint_kissat_weaken_clause,
-      Oracle.Amd64.Extend.hint_kissat_extend_stack] =
-      chunksHints Amd64.Extend.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Extend_1 :
-    [Oracle.Amd64.Extend.hint_kissat_unpermute_model] =
-      chunksHints Amd64.Extend.KissatUnpermuteModel.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Extend_2 :
-    [Oracle.Amd64.Extend.hint_kissat_extend] =
-      chunksHints Amd64.Extend.cert.part1.chunks := by
-  t_kernel_rfl
-
 theorem h_sub_Extend :
     Oracle.Amd64.Extend.hints =
-      chunksHints (SegChunks.allChunks
-      [Amd64.Extend.cert.part0, Amd64.Extend.KissatUnpermuteModel.cert,
-        Amd64.Extend.cert.part1]) := by
-  change
-    [Oracle.Amd64.Extend.hint_kissat_weaken_binary,
-      Oracle.Amd64.Extend.hint_kissat_weaken_clause,
-      Oracle.Amd64.Extend.hint_kissat_extend_stack] ++
-    ([Oracle.Amd64.Extend.hint_kissat_unpermute_model] ++
-    [Oracle.Amd64.Extend.hint_kissat_extend]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Extend_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Extend_1
-  exact hints_singleton_eq (T := x64Target) h_Extend_2
+      chunksHints Amd64.Extend.cert.chunks := by
+  t_kernel_rfl
 
 private theorem h_Lucky_0 :
     [Oracle.Amd64.Lucky.hint_kissat_lucky_order] =

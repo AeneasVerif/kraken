@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS02
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
 
 set_option autoImplicit false
 
@@ -14,95 +14,84 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Clause
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  (XRegOrSp.reg (XReg.X20)), (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X22)),
-  (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X6)),
-  (XRegOrSp.reg (XReg.X21)), (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X4)),
-  (XRegOrSp.reg (XReg.X2)), (XRegOrSp.reg (XReg.X9)), (XRegOrSp.reg (XReg.X10)),
-  (XRegOrSp.reg (XReg.X8)), (XRegOrSp.reg (XReg.X11))]
+  (XRegOrSp.reg (XReg.X5)), (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X21)),
+  (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X20)), (XRegOrSp.reg (XReg.X0)),
+  (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X22)), (XRegOrSp.reg (XReg.X23)),
+  (XRegOrSp.reg (XReg.X4)), (XRegOrSp.reg (XReg.X2))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
   (.gpr (XRegOrSp.reg (XReg.X19))), (.flag LeanQbe.T.Arm64.ArmCond.eq),
-  (.flag LeanQbe.T.Arm64.ArmCond.cc), (.gpr (XRegOrSp.reg (XReg.X20))),
+  (.flag LeanQbe.T.Arm64.ArmCond.cc), (.gpr (XRegOrSp.reg (XReg.X21))),
   (.gpr (XRegOrSp.reg (XReg.X0))), (.gpr (XRegOrSp.reg (XReg.X1))),
-  (.gpr (XRegOrSp.reg (XReg.X21))), (.flag LeanQbe.T.Arm64.ArmCond.hi),
+  (.gpr (XRegOrSp.reg (XReg.X22))), (.flag LeanQbe.T.Arm64.ArmCond.hi),
   (.flag LeanQbe.T.Arm64.ArmCond.cs), (.gpr (XRegOrSp.reg (XReg.X2))),
-  (.gpr (XRegOrSp.reg (XReg.X4))), (.gpr (XRegOrSp.reg (XReg.X5))),
-  (.gpr (XRegOrSp.reg (XReg.X6))), (.gpr (XRegOrSp.reg (XReg.X3))),
-  (.gpr (XRegOrSp.reg (XReg.X7))), (.gpr (XRegOrSp.reg (XReg.X22))), (.slot 0 .w64),
-  (.flag LeanQbe.T.Arm64.ArmCond.ls), (.gpr (XRegOrSp.reg (XReg.X9))),
-  (.flag LeanQbe.T.Arm64.ArmCond.gt), (.gpr (XRegOrSp.reg (XReg.X8))),
-  (.flag LeanQbe.T.Arm64.ArmCond.lt), (.flag LeanQbe.T.Arm64.ArmCond.ne),
-  (.gpr (XRegOrSp.reg (XReg.X10))), (.gpr (XRegOrSp.reg (XReg.X11))), (.slot 3 .w64),
-  (.slot 4 .w64)]
+  (.gpr (XRegOrSp.reg (XReg.X4))), (.gpr (XRegOrSp.reg (XReg.X3))),
+  (.gpr (XRegOrSp.reg (XReg.X23))), (.gpr (XRegOrSp.reg (XReg.X6))),
+  (.gpr (XRegOrSp.reg (XReg.X5))), (.gpr (XRegOrSp.reg (XReg.X20))),
+  (.gpr (XRegOrSp.reg (XReg.X15))), (.flag LeanQbe.T.Arm64.ArmCond.ls),
+  (.flag LeanQbe.T.Arm64.ArmCond.gt), (.flag LeanQbe.T.Arm64.ArmCond.lt),
+  (.flag LeanQbe.T.Arm64.ArmCond.ne)]
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_new_clause : armIsa.Hints :=
   let h := _decH #[
-  "a35001020304151605070414080905040509311A040A0A08550B450B450B45090508075509070519090C25",
-  "09091404150508151C290D0D141B0B020519070E1C0705081505790A080739070E14045404054506071404",
-  "1401190909050303151404150508151B290D0D141A0A010519070C1B0705081505790D080739070C140405",
-  "051404F001400100000000244F907D5316481025V64F53907D0540006V64F907D53X5A196G1106V64F907D",
-  "53X5A196G1194V64FZ64ZFE0400006V64FZ64ZFEZ9BZHC19601006V64FZ64ZFEZ9BZHC19601051V6010001",
-  "4VG534F901642114000000334FbR4c4C03000054FbR4c4CbUAc6B195010054FbR4c4CbUAc6B19501050400",
-  "1023YU4324315Z4224202306E2260XC76462666E606A666666606D67686F6365646163656F606A64636G69",
-  "666D626K6365646163656F606A64636C6mWYWcWXgreWXXWqjeeWWeWemZmafanWZWWrgqWWmmgcqaWaYWdmWd",
-  "nylZuWmgWaXe10YWaWWWWWeWWWWWWYWWWWYWWWWWWXWYWWWWWWWWWWWWWYWaWXWWWWWWWWWWWWWW00XWYmWWWY",
-  "aaaWWYWWWWXWXWWWWWWWmXeWWWXYYYWWXWWWWYWWqWWWWWWmaWWWeWK0YWeWWXXXWWaiXWWWWWWWXmWWWWWXWa",
-  "WWWmmmWYcWmWWWWWmYWucXmecWWYWaY00X////y/ul///vtnt//x////z/y//////+lyd///yxux//z////v/+",
-  "Z/////+/t/+/Xk700034706200"]
-  { h with crossData := CrossOracleS02.cd_arm_kissat_new_clause }
+  "a15001020304151605070414080914050931191909080A54044B044B044B0508075405070519090C250909",
+  "14041505081D1B2909091D1A0A020415070E1B07040804082579080739070E1404540405450C0714041401",
+  "1909090503031515051404081D142B0B0B1D1A0A010519070E140705080B082579080739070E1404050514",
+  "04F001400100000000244F907E5316481025V64F53907E0540006V64F907E53X59156G1117V64F907E53X5",
+  "9X7A157YG1184V64FZ6DZFE0400006V64FZ6DZFEZ9AZHB19601028V64FZ6DZFEZ9AZHBZL42Y0l/////////",
+  "//VG19801041V60100014V6534F901C42114000000334FbSDc5E03000054FbSDc5EbVAc74195010274FbSD",
+  "c5EbVAc74cBB2Y0l///////////VG197010306001023045YU2300Z72200XC76462666E6063676666666D67",
+  "686F636564616363656F6A64636G69666D626K636564616363656F6A64636C6XWWaWiWbgraWWeebZgYWWYW",
+  "YaWyXYfaeWuWgrgeWWmmgcqaWaYWdmWlZu+dmYmgYaXe10aWgWWWWWYWWWWWWWmWWWWmWWWWWWeWqWWWWWWWWW",
+  "WWWWYWaWXeWWWWWXWWWWWWW00YWbWWWWenXXWWWmWWWWeWeWWWWWWaWgWWWWnYYYWWXWWWWYWWqWWWWWWmaWWW",
+  "eWK0aWWWWaWeeWXZWeWWWWWWWiWWWWWWeWWWWeWmmWYcWmWWWWWmWXmiZWmcWWYWaY00Z////v/m////kjyj//",
+  "+/////l/d//////p/X///+yxux//z////v/+Z/////+/t/+/Xk7000156427800"]
+  { h with crossData := CrossOracleS01.cd_arm_kissat_new_clause }
 @[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 144),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause_impl : armIsa.Hints :=
   let h := _decH #[
-  "YK4B0D0E0H0A0H0I011D1C0J1K0J0L0L1L010L0D0D0A0A55050A09081B1K080M1B1C1K1I1N1I0E4D1M1D0M",
-  "0D1D012M0D0D4D0D2D0925050C05081B1E080B0M1N1B1E1K1O1K4D1M1D0M0D1D012M0D0D4D0D2D052505C0",
-  "01400100000000000000000000005A44HDEICA8B6955AEJCMK0Ax4002644HDEICA8B6906X4005000000394",
-  "455XPPXRNXA9X9AXNKXLCXJB09X200284455XPPXRQXA9X9AXNKXLC08X2001000000394469ZHPZJQZ15Z0CZ",
-  "FEZDBZBN09X200284469ZHPZJQZ15Z0CZFEZDB08X200IX983383033193210204312230220431223042230Q",
-  "233AN234BD6303321319122305429121434212243X2233C9234DQ6303319321122305421229434291243BX",
-  "5616F6XB6B6A6A6XH6B6A6A6uuoucYWesvgrWgWWXnnbmiaWnjngrWqWeeeWWeWeqW10mYYWWWWWWWWWWWWWWW",
-  "WWWWWWWWWWWWWWYeWWW00eXXWWWWfWmWWWWWWWmYYWWWWgXWWWWXgXbYXaG0eWWWWWWWYeWWWWWWWmWWWWWWWa",
-  "mWWWWWWWWWWWWWWW00d///////llzz////j+//////++/xx////hz////zhzrxyWV0005000"]
-  { h with crossData := CrossOracleS02.cd_arm_kissat_new_binary_clause_impl }
+  "O4B0B0A0H0E0H0B011D1B0I1A0I0J0J1J010J0B0B0A0A55055001400100000000000000000000005544695",
+  "5MAJB05U006X9833930531A32302015122502201512250422503X5616F6eeeWWeWeqW10YeWWW00XgXbYXaG",
+  "000d//////zhzrxyWV0004000"]
+  { h with crossData := CrossOracleS01.cd_arm_kissat_new_binary_clause_impl }
 @[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 144),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16)]
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
 
 @[expose] def hint_kissat_new_binary_clause_raw : armIsa.Hints := _decH #[
-  "C44040D0H0D0H04040D0D540430014001000000000000000204319073C432430139616F6XXXWW1000aG0Y8",
-  "0/////mV00031700"]
+  "C44040F0H030H0909040454043001400100000000000000020602A043065C230539616F6XXXWW1000aG0Y8",
+  "0/////mV0001364200"]
 @[expose] def ext_kissat_new_binary_clause_raw : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 144),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_new_binary_clause : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 192)]
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 272)]
 
 @[expose] def hint_kissat_assign_unit : armIsa.Hints := _decH #[
-  "X5350M0A0519081B290J0L1C1E081M1C1E1K191I190I491M190M0919012M09094909290525057001400100",
-  "000000000000002445D02200400000029445DX3PX5QA59AX1KVETC09X20028445DX3PX5QA59AX1KVE08X20",
-  "09020414430332404230242X323391234AX363033243111223054211244342422934XS6B6A6A6XWZZYhWue",
-  "XYxYrgeqZem10YWWW80XWaaWWWWoXeYW40XWWWWWWWWfWWWWWWWW00d//////zz/tt///+xylx/N0005000"]
+  "9340K04041508143I0J4001400100000000000000002405F022001040430650mdem10YWWW80XeYW40XWa00",
+  "Z/ylx/N000026400"]
 @[expose] def ext_kissat_assign_unit : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16)]
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_new_clause,
     hint_kissat_new_binary_clause_impl, hint_kissat_new_binary_clause_raw,
     hint_kissat_new_binary_clause, hint_kissat_assign_unit]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 144),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16),
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
    (("kissat_backtrack", [i64, i64], []), 192)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Clause

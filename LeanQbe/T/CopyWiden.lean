@@ -87,6 +87,11 @@ signature `ivSig w isTwo` (`pushTypes [t0, t1] G = t1 :: t0 :: G`). -/
 @[expose, reducible] def ivVarIdx (d : Nat) (isTwo : Bool) (idx : Nat) : Nat :=
   if isTwo then (if idx == 0 then d + 1 else d) else d
 
+-- `@[expose]`: derived `DecidableEq` instances are evaluated by the kernel (`Eq.refl`)
+-- in importing modules (e.g., `matchCopyTail` poison-store check `pAddr == st.src` and
+-- `lookupGuardInterval` cache lookups).
+@[expose] section
+
 /-- Loop-indexed byte address `base + ((iv64(ivIdx) + off?) <<< shift)` in outer scope. -/
 structure AddrSpec where
   base : Arg K i64
@@ -100,6 +105,8 @@ structure CopyStream where
   src : AddrSpec
   dst : AddrSpec
   deriving DecidableEq
+
+end
 
 /-- Element log2 byte width (`2` for `i32`, `3` for `i64`). -/
 @[expose, reducible] def CopyStream.shift (s : CopyStream) : Nat :=

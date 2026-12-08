@@ -29,9 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Dense.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Dense.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := [
-    "kissat_enter_dense_mode_opts",
-    "kissat_dense_propagate_literal",
-    "kissat_dense_flush_units"])
+  (exclude := ["kissat_dense_propagate_literal", "kissat_dense_flush_units"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Dense

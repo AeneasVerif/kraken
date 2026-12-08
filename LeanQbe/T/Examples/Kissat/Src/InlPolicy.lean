@@ -15,7 +15,11 @@ import LeanQbe.T.MainLemmas
 Clean, `Full*`-free, `PatchModule`-free, `Solver`-free PGO inline policy for
 `Src.Full.kissatModule` (`418` live functions), matching Step-13 `OPT-9` Arm B + Tier A/B PGO
 budgets filtered strictly to the `418` live functions in `Src.Full.kissatFns`:
-* **Tier A (`kissat_analyze_reason => 480`)** and **Tier B (`f64u_round_pack => 240`)**.
+* **Wave-6 P3 C4 rebalance**: `kissat_analyze_reason => 0`, `kissat_bump_variable => 0`,
+  `kissat_move_to_front => 0` (all in `keepOutOfLine`), `f64u_add => 165`, and
+  `kissat_minimize_mark => 45` (removing `f64u_add` and `kissat_minimize_mark` from
+  `keepOutOfLine`), overriding Tier A (`kissat_analyze_reason => 480`) and keeping `Tier B`
+  (`f64u_round_pack => 0` out-of-line).
 * **Gate-G4-winning `OPT-9` Arm B**: `kissat_forward_scan_literal => 260`,
   `kissat_update_target_and_best_phases => 95`, and `kissat_assign_unit => 0` (+
   `"kissat_assign_unit"` in
@@ -35,17 +39,19 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 
 /-- Exact `146`-entry per-callee PGO override table for `Src.Full.kissatFns` (`418` live fns),
-combining Step-13 Tier A/B (`kissat_analyze_reason => 480`), `OPT-9` Arm B
-(`kissat_forward_scan_literal => 260`, `kissat_update_target_and_best_phases => 95`,
-`kissat_assign_unit => 0`), `W3-X64-INLINE-GPR` spill-bloat exclusions (`f64u_add => 0`,
-`f64u_msb64 => 0`, `kissat_assign_at_level => 0`, `kissat_set_watermark => 0`,
-`kissat_reset_analyzed => 0`, `kissat_forward_mark_removed_clause => 0`,
-`kissat_walk_break_value => 0`), and live M6/M7/Fidelity PGO budgets in topological order. -/
+combining `OPT-9` Arm B (`kissat_forward_scan_literal => 260`,
+`kissat_update_target_and_best_phases => 95`, `kissat_assign_unit => 0`),
+`W3-X64-INLINE-GPR` spill-bloat exclusions (`f64u_msb64 => 0`, `kissat_assign_at_level => 0`,
+`kissat_set_watermark => 0`, `kissat_reset_analyzed => 0`,
+`kissat_forward_mark_removed_clause => 0`, `kissat_walk_break_value => 0`), Wave-6 P3 C4 rebalance
+(`kissat_analyze_reason => 0`, `kissat_bump_variable => 0`, `kissat_move_to_front => 0`,
+`f64u_add => 165`, `kissat_minimize_mark => 45`), and live M6/M7/Fidelity PGO budgets in
+topological order. -/
 @[expose] def kissatPgoOverrides : List (Sym × Nat) :=
   [ ("f64u_msb64", 0)
   , ("f64u_round_pack", 0)
   , ("f64u_add_slow", 0)
-  , ("f64u_add", 0)
+  , ("f64u_add", 165)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
   , ("kissat_next_lit", 0)
@@ -94,9 +100,9 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`), `OPT-9` Arm B
   , ("kissat_decision_rate_allow", 50)
   , ("kissat_rescale_scores_impl", 36)
   , ("kissat_rescale_scores", 38)
-  , ("kissat_bump_variable", 220)
+  , ("kissat_bump_variable", 0)
   , ("kissat_reassign_queue_stamps", 46)
-  , ("kissat_move_to_front", 240)
+  , ("kissat_move_to_front", 0)
   , ("kissat_bump_queue_sift", 77)
   , ("kissat_deactivate_variable", 53)
   , ("kissat_flush_delayed_slow", 0)
@@ -113,10 +119,10 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`), `OPT-9` Arm B
   , ("kissat_reducible_less", 26)
   , ("kissat_reducible_sift", 103)
   , ("kissat_analyze_literal", 103)
-  , ("kissat_analyze_reason", 480)
+  , ("kissat_analyze_reason", 0)
   , ("kissat_reset_analyzed", 0)
   , ("kissat_on_the_fly_subsume", 130)
-  , ("kissat_minimize_mark", 0)
+  , ("kissat_minimize_mark", 45)
   , ("kissat_shrink_lower_literal", 0)
   , ("kissat_determine_new_level", 18)
   , ("kissat_decide_core", 265)
@@ -230,9 +236,10 @@ multi-site/soft-float callees kept out of line). -/
       , "kissat_next_lit"
       , "f64u_msb64"
       , "f64u_add_slow"
-      , "f64u_add"
       , "f64u_round_pack"
-      , "kissat_minimize_mark"
+      , "kissat_bump_variable"
+      , "kissat_move_to_front"
+      , "kissat_analyze_reason"
       , "kissat_shrink_lower_literal" ] }
 
 /-- Zero-scan chunkable `InlinePolicy` matching `kissatInlPolicy`: sets `singleSiteMax := 0`,

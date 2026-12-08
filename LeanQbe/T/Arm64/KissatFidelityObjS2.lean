@@ -23,7 +23,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSched
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatKeepBackboneCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBackboneRound
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBinaryClausesBackbone
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive
@@ -37,7 +36,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatSubstituteB
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute.KissatSubstituteClauses
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatEnterDenseModeOpts
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDensePropagateLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense.KissatDenseFlushUnits
 import LeanQbe.T.FlatLemmas
@@ -272,64 +270,51 @@ theorem h_sub_Vivify :
   exact hints_singleton_eq (T := armTarget) h_Vivify_18
 
 private theorem h_Backbone_0 :
-    [Oracle.Arm64.Backbone.hint_kissat_schedule_backbone_candidates] =
+    [Oracle.Arm64.Backbone.hint_kissat_schedule_backbone_candidates,
+      Oracle.Arm64.Backbone.hint_kissat_keep_backbone_candidates,
+      Oracle.Arm64.Backbone.hint_kissat_backbone_backtrack,
+      Oracle.Arm64.Backbone.hint_kissat_backbone_propagate,
+      Oracle.Arm64.Backbone.hint_kissat_backbone_analyze] =
       chunksHints Arm64.Backbone.cert.part0.chunks := by
   t_kernel_rfl
 
 private theorem h_Backbone_1 :
-    [Oracle.Arm64.Backbone.hint_kissat_keep_backbone_candidates] =
-      chunksHints Arm64.Backbone.KissatKeepBackboneCandidates.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Backbone_2 :
-    [Oracle.Arm64.Backbone.hint_kissat_backbone_backtrack,
-      Oracle.Arm64.Backbone.hint_kissat_backbone_propagate,
-      Oracle.Arm64.Backbone.hint_kissat_backbone_analyze] =
-      chunksHints Arm64.Backbone.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_Backbone_3 :
     [Oracle.Arm64.Backbone.hint_kissat_backbone_round] =
       chunksHints Arm64.Backbone.KissatBackboneRound.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Backbone_4 :
+private theorem h_Backbone_2 :
     [Oracle.Arm64.Backbone.hint_kissat_binary_clauses_backbone] =
       chunksHints Arm64.Backbone.KissatBinaryClausesBackbone.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Backbone_5 :
+private theorem h_Backbone_3 :
     [Oracle.Arm64.Backbone.hint_kissat_count_watches] =
-      chunksHints Arm64.Backbone.cert.part2.chunks := by
+      chunksHints Arm64.Backbone.cert.part1.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Backbone :
     Oracle.Arm64.Backbone.hints =
       chunksHints (SegChunks.allChunks
-      [Arm64.Backbone.cert.part0, Arm64.Backbone.KissatKeepBackboneCandidates.cert,
-        Arm64.Backbone.cert.part1, Arm64.Backbone.KissatBackboneRound.cert,
-        Arm64.Backbone.KissatBinaryClausesBackbone.cert, Arm64.Backbone.cert.part2]) := by
+      [Arm64.Backbone.cert.part0, Arm64.Backbone.KissatBackboneRound.cert,
+        Arm64.Backbone.KissatBinaryClausesBackbone.cert, Arm64.Backbone.cert.part1]) := by
   change
-    [Oracle.Arm64.Backbone.hint_kissat_schedule_backbone_candidates] ++
-    ([Oracle.Arm64.Backbone.hint_kissat_keep_backbone_candidates] ++
-    ([Oracle.Arm64.Backbone.hint_kissat_backbone_backtrack,
+    [Oracle.Arm64.Backbone.hint_kissat_schedule_backbone_candidates,
+      Oracle.Arm64.Backbone.hint_kissat_keep_backbone_candidates,
+      Oracle.Arm64.Backbone.hint_kissat_backbone_backtrack,
       Oracle.Arm64.Backbone.hint_kissat_backbone_propagate,
       Oracle.Arm64.Backbone.hint_kissat_backbone_analyze] ++
     ([Oracle.Arm64.Backbone.hint_kissat_backbone_round] ++
     ([Oracle.Arm64.Backbone.hint_kissat_binary_clauses_backbone] ++
     [Oracle.Arm64.Backbone.hint_kissat_count_watches]
-    )))) = _
+    )) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Backbone_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Backbone_1
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Backbone_2
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Backbone_3
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Backbone_4
-  exact hints_singleton_eq (T := armTarget) h_Backbone_5
+  exact hints_singleton_eq (T := armTarget) h_Backbone_3
 
 private theorem h_Transitive_0 :
     [Oracle.Arm64.Transitive.hint_kissat_transitive_reduce_literal] =
@@ -427,55 +412,46 @@ theorem h_sub_Substitute :
   exact hints_singleton_eq (T := armTarget) h_Substitute_5
 
 private theorem h_Dense_0 :
-    [Oracle.Arm64.Dense.hint_kissat_count_occurrences] =
-      chunksHints Arm64.Dense.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Dense_1 :
-    [Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_opts] =
-      chunksHints Arm64.Dense.KissatEnterDenseModeOpts.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Dense_2 :
-    [Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_extended,
+    [Oracle.Arm64.Dense.hint_kissat_count_occurrences,
+      Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_opts,
+      Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_extended,
       Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_cong,
       Oracle.Arm64.Dense.hint_kissat_enter_dense_mode,
       Oracle.Arm64.Dense.hint_kissat_resume_sparse_nosort,
       Oracle.Arm64.Dense.hint_kissat_resume_sparse_mode] =
-      chunksHints Arm64.Dense.cert.part1.chunks := by
+      chunksHints Arm64.Dense.cert.part0.chunks := by
   t_kernel_rfl
 
-private theorem h_Dense_3 :
+private theorem h_Dense_1 :
     [Oracle.Arm64.Dense.hint_kissat_dense_propagate_literal] =
       chunksHints Arm64.Dense.KissatDensePropagateLiteral.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Dense_4 :
+private theorem h_Dense_2 :
     [Oracle.Arm64.Dense.hint_kissat_dense_propagate] =
-      chunksHints Arm64.Dense.cert.part2.chunks := by
+      chunksHints Arm64.Dense.cert.part1.chunks := by
   t_kernel_rfl
 
-private theorem h_Dense_5 :
+private theorem h_Dense_3 :
     [Oracle.Arm64.Dense.hint_kissat_dense_flush_units] =
       chunksHints Arm64.Dense.KissatDenseFlushUnits.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Dense_6 :
+private theorem h_Dense_4 :
     [Oracle.Arm64.Dense.hint_kissat_forward_mark_removed_clause] =
-      chunksHints Arm64.Dense.cert.part3.chunks := by
+      chunksHints Arm64.Dense.cert.part2.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Dense :
     Oracle.Arm64.Dense.hints =
       chunksHints (SegChunks.allChunks
-      [Arm64.Dense.cert.part0, Arm64.Dense.KissatEnterDenseModeOpts.cert,
-        Arm64.Dense.cert.part1, Arm64.Dense.KissatDensePropagateLiteral.cert,
-        Arm64.Dense.cert.part2, Arm64.Dense.KissatDenseFlushUnits.cert,
-        Arm64.Dense.cert.part3]) := by
+      [Arm64.Dense.cert.part0, Arm64.Dense.KissatDensePropagateLiteral.cert,
+        Arm64.Dense.cert.part1, Arm64.Dense.KissatDenseFlushUnits.cert,
+        Arm64.Dense.cert.part2]) := by
   change
-    [Oracle.Arm64.Dense.hint_kissat_count_occurrences] ++
-    ([Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_opts] ++
-    ([Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_extended,
+    [Oracle.Arm64.Dense.hint_kissat_count_occurrences,
+      Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_opts,
+      Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_extended,
       Oracle.Arm64.Dense.hint_kissat_enter_dense_mode_cong,
       Oracle.Arm64.Dense.hint_kissat_enter_dense_mode,
       Oracle.Arm64.Dense.hint_kissat_resume_sparse_nosort,
@@ -484,7 +460,7 @@ theorem h_sub_Dense :
     ([Oracle.Arm64.Dense.hint_kissat_dense_propagate] ++
     ([Oracle.Arm64.Dense.hint_kissat_dense_flush_units] ++
     [Oracle.Arm64.Dense.hint_kissat_forward_mark_removed_clause]
-    ))))) = _
+    ))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Dense_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
@@ -493,10 +469,6 @@ theorem h_sub_Dense :
   · exact h_Dense_2
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Dense_3
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Dense_4
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Dense_5
-  exact hints_singleton_eq (T := armTarget) h_Dense_6
+  exact hints_singleton_eq (T := armTarget) h_Dense_4
 
 end LeanQbe.T.Arm64.KissatFidelityObjS2
