@@ -383,10 +383,10 @@ public theorem ctCheckSub_sound {w : Width} {dst : Dst w} {src : Operand w} {res
         dsimp only [sSub]; simp only [BitVec.sub_self]
         exact flagsLowEq_from_result rfl (by simp [BitVec.unsigned]) (by simp [BitVec.signed])
       rcases hw3264 with rfl | rfl
-      · simpa only [CtEnv.writeReg, Taint.toPubOrSec, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg .pub fun _ => hfl
-      · simpa only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg .pub fun _ => hfl
+      · dsimp only [CtEnv.writeReg, Taint.toPubOrSec, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg .pub fun _ => hfl
+      · dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg .pub fun _ => hfl
     · simp only [reg64_beq_false hrr, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hc
       subst hc; rcases h1 with ⟨rfl, rfl⟩; rcases h2 with ⟨rfl, rfl⟩
       refine ⟨rfl, rfl, rfl, ?_, hslotsIn, CallerStackPres.refl _ _ _ _⟩
@@ -409,10 +409,12 @@ public theorem ctCheckSub_sound {w : Width} {dst : Dst w} {src : Operand w} {res
           simp only [Reg64s.get, Reg.base]; grind
         dsimp only [sSub]; rw [e1, e2]; exact flagsLowEq_from_result rfl rfl rfl
       rcases hw3264 with rfl | rfl
-      · simpa only [CtEnv.writeReg, Taint.toPubOrSec_joinVal, j, MachineData.setReg, Reg64s.set]
-          using ctLowEq_setFlags hreg j hfl
-      · simpa only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg j hfl
+      · have hg := ctLowEq_setFlags hreg j hfl
+        dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] at hg ⊢
+        rw [Taint.toPubOrSec_joinVal] at hg
+        exact hg
+      · dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg j hfl
   cases w with
   | W16 | W8 => exact hgen dst src hchk htr₁ htr₂
   | W32 =>
@@ -540,10 +542,10 @@ public theorem ctCheckXor_sound {w : Width} {dst : Dst w} {src : Operand w} {res
             { cf := false, af := af2, of := false }) :=
         flagsLowEq_from_result (by simp [BitVec.xor_self]) rfl rfl
       rcases hw3264 with rfl | rfl
-      · simpa only [CtEnv.writeReg, Taint.toPubOrSec, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg .pub fun _ => hfl
-      · simpa only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg .pub fun _ => hfl
+      · dsimp only [CtEnv.writeReg, Taint.toPubOrSec, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg .pub fun _ => hfl
+      · dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg .pub fun _ => hfl
     · simp only [reg64_beq_false hrr, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hc
       subst hc; rcases h1 with ⟨rfl, rfl⟩; rcases h2 with ⟨rfl, rfl⟩
       refine ⟨rfl, rfl, rfl, ?_, hslotsIn, CallerStackPres.refl _ _ _ _⟩
@@ -561,10 +563,12 @@ public theorem ctCheckXor_sound {w : Width} {dst : Dst w} {src : Operand w} {res
               { cf := false, af := af2, of := false }) := fun hp =>
         flagsLowEq_from_result (by simp only [Reg64s.get, Reg.base]; grind) rfl rfl
       rcases hw3264 with rfl | rfl
-      · simpa only [CtEnv.writeReg, Taint.toPubOrSec_joinVal, j, MachineData.setReg, Reg64s.set]
-          using ctLowEq_setFlags hreg j hfl
-      · simpa only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] using
-          ctLowEq_setFlags hreg j hfl
+      · have hg := ctLowEq_setFlags hreg j hfl
+        dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set] at hg ⊢
+        rw [Taint.toPubOrSec_joinVal] at hg
+        exact hg
+      · dsimp only [CtEnv.writeReg, MachineData.setReg, Reg64s.set]
+        exact ctLowEq_setFlags hreg j hfl
   cases w with
   | W16 | W8 => exact hgen dst src hchk htr₁ htr₂
   | W32 =>
@@ -604,10 +608,14 @@ public theorem ctCheckPush_sound {w : Width} {src : Operand w} {res : InstrStepR
   | W8 | W16 | W32 =>
     have hne : (Width.W8 != .W64) = true ∧ (Width.W16 != .W64) = true ∧
       (Width.W32 != .W64) = true := ⟨rfl, rfl, rfl⟩
-    simp [ctCheckOp, hne] at hchk
+    dsimp only [ctCheckOp] at hchk
+    first | rw [hne.1] at hchk | rw [hne.2.1] at hchk | rw [hne.2.2] at hchk
+    cases hchk
   | W64 =>
     have heqW : (Width.W64 != Width.W64) = false := rfl
-    simp only [ctCheckOp, heqW, Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at hchk
+    dsimp only [ctCheckOp] at hchk
+    rw [heqW, ite_eq_right_of_eq_false (h := Bool.false_eq_true)] at hchk
+    dsimp only [bind, Option.bind] at hchk
     cases hs : checkReadOpd env .W64 src with
     | none => rw [hs] at hchk; cases hchk
     | some t =>
@@ -663,10 +671,14 @@ public theorem ctCheckPop_sound {w : Width} {dst : Dst w} {res : InstrStepResult
   | W8 | W16 | W32 =>
     have hne : (Width.W8 != .W64) = true ∧ (Width.W16 != .W64) = true ∧
       (Width.W32 != .W64) = true := ⟨rfl, rfl, rfl⟩
-    simp [ctCheckOp, hne] at hchk
+    dsimp only [ctCheckOp] at hchk
+    first | rw [hne.1] at hchk | rw [hne.2.1] at hchk | rw [hne.2.2] at hchk
+    cases hchk
   | W64 =>
     have heqW : (Width.W64 != Width.W64) = false := rfl
-    simp only [ctCheckOp, heqW, Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at hchk
+    dsimp only [ctCheckOp] at hchk
+    rw [heqW, ite_eq_right_of_eq_false (h := Bool.false_eq_true)] at hchk
+    dsimp only [bind, Option.bind] at hchk
     cases hsp : env.gpr .rsp with
     | spRel off =>
       rw [hsp] at hchk; dsimp only at hchk
@@ -720,9 +732,9 @@ public theorem ctCheckCall_sound {w : Width} {tgt : RelRegOrMem} {res : InstrSte
   letI : AddressSize := .mk .W64
   dsimp only [Operation.interp] at htr₁ htr₂
   cases tgt with
-  | reg _ | mem _ => simp [ctCheckOp] at hchk
+  | reg _ | mem _ => dsimp only [ctCheckOp] at hchk; cases hchk
   | rel c =>
-    simp only [ctCheckOp, bind, Option.bind] at hchk
+    dsimp only [ctCheckOp, bind, Option.bind] at hchk
     cases hl : relTargetLabel c with
     | none => rw [hl] at hchk; cases hchk
     | some callee =>
@@ -813,8 +825,9 @@ public theorem ctCheckShift5_sound {w : Width} {dst : Dst w} {cnt : ShiftCountEx
     exact sound_shift_op hspEq hdepth hdisjScr hslotsIn hlow hsc hd
       (toPubOrSec_eq_pub_or_sec ta) hw body p (fun a1 a2 t1 t2 hcnt ha =>
         hbody ta a1 a2 t1 t2 hcnt ha) htr₁ htr₂
-  · simp [show checkShiftCount env cnt = false by
-      cases h : checkShiftCount env cnt <;> simp_all] at hchk
+  · rw [Bool.eq_false_iff.mpr hsc] at hchk
+    change none = some res at hchk
+    cases hchk
 
 public theorem ctCheckRcl_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr}
     {res : InstrStepResult}
@@ -863,8 +876,9 @@ public theorem ctCheckRcl_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr}
         simp only [h1c, ↓reduceIte, Bool.false_eq_true] at hk1 hk2
       all_goals try (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩)
       all_goals exact ⟨_, _, _, _, fun hp => by grind, hk1, hk2⟩
-  · simp [show checkShiftCount env cnt = false by
-      cases h : checkShiftCount env cnt <;> simp_all] at hchk
+  · rw [Bool.eq_false_iff.mpr hsc] at hchk
+    change none = some res at hchk
+    cases hchk
 
 public theorem ctCheckShld_sound {w : Width} {dst : Dst w} {src : Reg w} {cnt : ShiftCountExpr}
     {res : InstrStepResult}
@@ -934,8 +948,9 @@ public theorem ctCheckShld_sound {w : Width} {dst : Dst w} {src : Reg w} {cnt : 
           simp only [h1c, ↓reduceIte, Bool.false_eq_true] at hk1 hk2
         all_goals try (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩)
         all_goals exact ⟨_, _, _, _, fun hp => by dsimp only [j] at hp; grind, hk1, hk2⟩
-  · simp [show checkShiftCount env cnt = false by
-      cases h : checkShiftCount env cnt <;> simp_all] at hchk
+  · rw [Bool.eq_false_iff.mpr hsc] at hchk
+    change none = some res at hchk
+    cases hchk
 
 public theorem ctCheckRet_sound {w : Width} {res : InstrStepResult}
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
@@ -948,7 +963,8 @@ public theorem ctCheckRet_sound {w : Width} {res : InstrStepResult}
       (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   letI : AddressSize := .mk .W64
-  dsimp only [Operation.interp] at htr₁ htr₂; simp only [ctCheckOp] at hchk
+  dsimp only [Operation.interp] at htr₁ htr₂
+  dsimp only [ctCheckOp] at hchk
   by_cases hr : (env.gpr .rsp == .spRel 0 && env.lookupSlot 0 == .retAddr) = true
   · simp only [hr, ↓reduceIte, Option.some.injEq] at hchk; subst hchk
     simp only [Bool.and_eq_true, beq_iff_eq] at hr; obtain ⟨hsp, hslot⟩ := hr
@@ -966,8 +982,8 @@ public theorem ctCheckRet_sound {w : Width} {res : InstrStepResult}
       ⟨hlow.2.2.2.1, fun r hne => by
         simpa [reg64s_get64_set64, reg64_beq_false hne] using hlow.1 r,
         hlow.2.1, hlow.2.2.1⟩, rfl, rfl⟩
-  · simp [show (env.gpr .rsp == .spRel 0 && env.lookupSlot 0 == .retAddr) = false by
-      cases h : (env.gpr .rsp == .spRel 0 && env.lookupSlot 0 == .retAddr) <;> simp_all] at hchk
+  · rw [ite_eq_right_of_eq_false (h := eq_false hr)] at hchk
+    cases hchk
 
 end OpSound
 
