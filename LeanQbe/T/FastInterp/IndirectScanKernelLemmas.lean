@@ -33,7 +33,7 @@ private theorem checkIndU32U32CountAt_local {P : Prog} {fn : FnInfo} {slice : Ar
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + d.headerOff)
-    (hexec : execIndU32U32CountHi d hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndU32U32CountHi d hi mem hhi = .ok nextOff hi' mem') :
     mem' = mem ∧ ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
@@ -101,7 +101,7 @@ private theorem checkIndU32U32CountAt_local {P : Prog} {fn : FnInfo} {slice : Ar
     | none => rw [hcore] at hexec; cases hexec
     | some res =>
       obtain ⟨lastHit, iF, accF⟩ := res
-      rw [hcore] at hexec; simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+      rw [hcore] at hexec; simp only [KernelLinOut.ok.injEq] at hexec
       obtain ⟨rfl, rfl, rfl⟩ := hexec
       -- Induction on `n ≥ lim.toNat - i.toNat`
       have hloop : ∀ (n : Nat) (pcC : USize) (hiC : ByteArray),
@@ -641,7 +641,7 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + d.headerOff)
-    (hexec : execIndLink32U8Hi d hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndLink32U8Hi d hi mem hhi = .ok nextOff hi' mem') :
     mem' = mem ∧ ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
@@ -696,8 +696,11 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
   | none => rw [hcore] at hexec; cases hexec
   | some res =>
     rw [hcore] at hexec
-    simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, indSetOptSz,
-      okBv, okPv, okBvv, Option.some.injEq, Prod.mk.injEq] at hexec
+    have hOptOk : (indSlotOptOk hi.size (some sBv) && indSlotOptOk hi.size (some sPv) &&
+        indSlotOptOk hi.size (some sBvv)) = true := by
+      simp [indSlotOptOk, okBv, okPv, okBvv]
+    simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, hOptOk, ↓reduceDIte,
+      KernelLinOut.ok.injEq] at hexec
     obtain ⟨rfl, hhi'Eq, rfl⟩ := hexec
     have hloop : ∀ (fuel : Nat) (pcC : USize) (hiC : ByteArray),
         hiC.size = hi.size → pcC.toNat = fn.entry.toNat + st →
@@ -962,7 +965,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + d.headerOff)
-    (hexec : execIndLink32U8Hi d hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndLink32U8Hi d hi mem hhi = .ok nextOff hi' mem') :
     mem' = mem ∧ ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
@@ -1309,7 +1312,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
     let r3 := indSetSz hi.size hhi r2.1 r2.2 sVis res.vis okVis
     cases hrE : res.isEnd with
     | true =>
-      simp only [hrE, Bool.true_and, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hexec
+      simp only [hrE, Bool.true_and, ↓reduceIte, KernelLinOut.ok.injEq] at hexec
       obtain ⟨rfl, hhi'Eq, rfl⟩ := hexec; rw [← hhi'Eq]
       simp only [hrE, ↓reduceIte] at hpcE hPE
       refine ⟨rfl, pcE, hiE, hpcE, hstE,
@@ -1321,8 +1324,11 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
       by_cases h1 : s = sW; · subst h1; simp [h3, h2, hWE]
       simp only [h3, h2, h1, ↓reduceIte]; exact hPE s h1 h2 h3 (fun h => by cases h) hlv
     | false =>
-      simp only [hrE, Bool.false_and, Bool.false_eq_true, ↓reduceIte, indSetOptSz,
-        Option.some.injEq, Prod.mk.injEq] at hexec
+      have hOptOk : (indSlotOptOk hi.size (none : Option Slot) &&
+          indSlotOptOk hi.size (none : Option Slot) &&
+          indSlotOptOk hi.size (none : Option Slot)) = true := rfl
+      simp only [hrE, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hOptOk, ↓reduceDIte,
+        KernelLinOut.ok.injEq] at hexec
       obtain ⟨rfl, hhi'Eq, rfl⟩ := hexec; rw [← hhi'Eq]
       simp only [hrE, Bool.false_eq_true, ↓reduceIte] at hpcE hPE
       obtain ⟨hNE, hWbE, hP0E, hP1E⟩ := hBrkE hrE
@@ -1353,7 +1359,7 @@ private theorem checkIndLink32U8At_local {P : Prog} {fn : FnInfo} {slice : Array
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + d.headerOff)
-    (hexec : execIndLink32U8Hi d hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndLink32U8Hi d hi mem hhi = .ok nextOff hi' mem') :
     mem' = mem ∧ ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
@@ -1385,7 +1391,7 @@ private theorem checkIndirectScanAt_local {P : Prog} {fn : FnInfo} {slice : Arra
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hexec : execIndirectScanHi desc hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndirectScanHi desc hi mem hhi = .ok nextOff hi' mem') :
     ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem' ∧
@@ -1433,7 +1439,7 @@ public theorem checkIndirectScanAt_sound {P : Prog} {fn : FnInfo} {slice : Array
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size) (hbank : CallBankOk bank)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hexec : execIndirectScanHi desc hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndirectScanHi desc hi mem hhi = .ok nextOff hi' mem') :
     ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       PackedStepRel P ⟨pc, hi, mem, bank⟩ (.next pcEnd hiEnd mem' bank) ∧
@@ -1453,7 +1459,7 @@ public theorem indirectScan_concrete_equiv {P : Prog} {fn : FnInfo} {slice : Arr
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hexec : execIndirectScanHi desc hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndirectScanHi desc hi mem hhi = .ok nextOff hi' mem') :
     ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       VMSafeSteps P ⟨pc, hi, mem, stk, rc⟩ ⟨pcEnd, hiEnd, mem', stk, rc⟩ ∧
@@ -1462,50 +1468,48 @@ public theorem indirectScan_concrete_equiv {P : Prog} {fn : FnInfo} {slice : Arr
     checkIndirectScanAt_local hwf hfn hslice hchk hsz hhi hns hpc hexec
   exact ⟨pcE, hiE, hpcE, hloc.toVMSafeSteps stk rc, hag⟩
 
-private theorem dite_some_elim {P : Prop} [Decidable P] {α : Type _}
-    {f : P → Option α} {x : α} (h : (if hp : P then f hp else none) = some x) :
-    ∃ hp : P, f hp = some x := by
+private theorem dite_ok_elim {P : Prop} [Decidable P] {exTy : Type} {nextOff : exTy}
+    {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut exTy}
+    (h : (if hp : P then t hp else KernelLinOut.fallback hi mem) = .ok nextOff hi' mem') :
+    ∃ hp : P, t hp = .ok nextOff hi' mem' := by
   by_cases hp : P
   · exact ⟨hp, by rwa [dite_eq_left_of_eq_true (eq_true hp)] at h⟩
   · rw [dite_eq_right_of_eq_false (eq_false hp)] at h; cases h
 
 private theorem execIndLink32U8Hi_exit_mem {d : IndLink32U8Desc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} {nextOff : Nat}
-    (hexec : execIndLink32U8Hi d hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndLink32U8Hi d hi mem hhi = .ok nextOff hi' mem') :
     nextOff ∈ (IndirectScanDesc.link32U8 d).exitOffs := by
   unfold execIndLink32U8Hi at hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
-  obtain ⟨_, hexec⟩ := dite_some_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
   dsimp only at hexec
   split at hexec; · cases hexec
   split at hexec; · cases hexec
   rename_i _ r _
   by_cases ht : (r.isEnd && d.isTopTested) = true
-  · simp only [ht, ↓reduceIte] at hexec
-    injection hexec with h; have heq := (Prod.mk.inj h).1
-    simp [IndirectScanDesc.exitOffs, ← heq]
+  · simp only [ht, ↓reduceIte, KernelLinOut.ok.injEq] at hexec
+    simp [IndirectScanDesc.exitOffs, ← hexec.1]
   · have htF : (r.isEnd && d.isTopTested) = false := Bool.eq_false_iff.mpr ht
     simp only [htF, Bool.false_eq_true, ↓reduceIte] at hexec
-    split at hexec; · cases hexec
-    split at hexec; · cases hexec
-    split at hexec; · cases hexec
-    injection hexec with h; have heq := (Prod.mk.inj h).1
+    obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+    simp only [KernelLinOut.ok.injEq] at hexec
     cases hr : r.isEnd with
-    | true => rw [hr] at heq; simp [IndirectScanDesc.exitOffs, ← heq]
-    | false => rw [hr] at heq; simp [IndirectScanDesc.exitOffs, ← heq]
+    | true => rw [hr] at hexec; simp [IndirectScanDesc.exitOffs, ← hexec.1]
+    | false => rw [hr] at hexec; simp [IndirectScanDesc.exitOffs, ← hexec.1]
 
 /-- Every exit offset returned by `execIndirectScanHi` belongs to `desc.exitOffs`. -/
 public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} {nextOff : Nat}
-    (hexec : execIndirectScanHi desc hi mem hhi = some (nextOff, hi', mem')) :
+    (hexec : execIndirectScanHi desc hi mem hhi = .ok nextOff hi' mem') :
     nextOff ∈ desc.exitOffs := by
   cases desc with
   | u32U8 d =>
@@ -1519,9 +1523,14 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
     split at hexec; · cases hexec
     split at hexec; · cases hexec
     rename_i _ found _ _ _ _
-    split at hexec; · cases hexec
-    simp only [Option.some.injEq, Prod.mk.injEq] at hexec
-    cases found <;> simp [IndirectScanDesc.exitOffs, ← hexec.1]
+    cases hsV : d.sVal? with
+    | none =>
+      simp only [hsV, KernelLinOut.ok.injEq] at hexec
+      cases found <;> simp [IndirectScanDesc.exitOffs, ← hexec.1]
+    | some sV =>
+      simp only [hsV] at hexec; split at hexec; rotate_left; cases hexec
+      simp only [KernelLinOut.ok.injEq] at hexec
+      cases found <;> simp [IndirectScanDesc.exitOffs, ← hexec.1]
   | i32AbsScan d =>
     unfold execIndirectScanHi execIndI32AbsScanHi at hexec; dsimp only at hexec
     split at hexec; rotate_left; cases hexec
@@ -1539,10 +1548,10 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
       rename_i _ ex _ _ _ _ _ _ hc
       cases ex with
       | nonNeg =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+        simp only [KernelLinOut.ok.injEq] at hexec
         simp [IndirectScanDesc.exitOffs, hsU, ← hexec.1]
       | zero =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+        simp only [KernelLinOut.ok.injEq] at hexec
         simp [IndirectScanDesc.exitOffs, hsU, ← hexec.1]
       | fail => exact (indI32AbsScanCore_none_ne_fail _ _ _ hc).elim
     | some sU =>
@@ -1552,14 +1561,14 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
       rename_i _ ex _ _ _ _ _ _ _
       cases ex with
       | nonNeg =>
-        injection hexec with h; have h1 := (Prod.mk.inj h).1
-        simp [IndirectScanDesc.exitOffs, hsU, ← h1]
+        simp only [KernelLinOut.ok.injEq] at hexec
+        simp [IndirectScanDesc.exitOffs, hsU, ← hexec.1]
       | zero =>
-        injection hexec with h; have h1 := (Prod.mk.inj h).1
-        simp [IndirectScanDesc.exitOffs, hsU, ← h1]
+        simp only [KernelLinOut.ok.injEq] at hexec
+        simp [IndirectScanDesc.exitOffs, hsU, ← hexec.1]
       | fail =>
-        injection hexec with h; have h1 := (Prod.mk.inj h).1
-        simp [IndirectScanDesc.exitOffs, hsU, ← h1]
+        simp only [KernelLinOut.ok.injEq] at hexec
+        simp [IndirectScanDesc.exitOffs, hsU, ← hexec.1]
   | i32AbsClear d =>
     unfold execIndirectScanHi execIndI32AbsClearHi at hexec; dsimp only at hexec
     split at hexec; rotate_left; cases hexec
@@ -1568,23 +1577,25 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
     split at hexec; rotate_left; cases hexec
     split at hexec; rotate_left; cases hexec
     split at hexec; rotate_left; cases hexec
-    split at hexec; · cases hexec
-    simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+    simp only [KernelLinOut.ok.injEq] at hexec
     simp [IndirectScanDesc.exitOffs, ← hexec.1]
   | u32U32Count d =>
-    unfold execIndirectScanHi execIndU32U32CountHi at hexec; dsimp only at hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
+    have indDiteOk : ∀ {P : Prop} [Decidable P] {t : P → KernelLinOut Nat},
+        (if hp : P then t hp else KernelLinOut.fallback hi mem) = .ok nextOff hi' mem' →
+        ∃ hp : P, t hp = .ok nextOff hi' mem' := by
+      intro P _ t h; by_cases hp : P
+      · simp only [hp, ↓reduceDIte] at h; exact ⟨hp, h⟩
+      · simp only [hp, ↓reduceDIte] at h; cases h
+    unfold execIndirectScanHi execIndU32U32CountHi at hexec
+    obtain ⟨_, hexec⟩ := indDiteOk hexec
+    dsimp only at hexec
+    obtain ⟨_, hexec⟩ := indDiteOk hexec; obtain ⟨_, hexec⟩ := indDiteOk hexec
+    obtain ⟨_, hexec⟩ := indDiteOk hexec; obtain ⟨_, hexec⟩ := indDiteOk hexec
+    obtain ⟨_, hexec⟩ := indDiteOk hexec; obtain ⟨_, hexec⟩ := indDiteOk hexec
+    obtain ⟨_, hexec⟩ := indDiteOk hexec; obtain ⟨_, hexec⟩ := indDiteOk hexec
     split at hexec; · cases hexec
     rename_i _ hit _ _ _
-    simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+    simp only [KernelLinOut.ok.injEq] at hexec
     cases hit <;> simp [IndirectScanDesc.exitOffs, ← hexec.1]
   | link32U8 d => exact execIndLink32U8Hi_exit_mem hexec
 

@@ -337,7 +337,7 @@ private theorem limbAddHi_refines_frame_live {ns : UInt16} {hdrRow exitRow : Arr
     (hlive : limbAddSlotsLive hdrRow desc = true)
     (hexitSz : exitRow.size = ns.toNat)
     (hsub : limbAddExitLiveSubHdr ns.toNat hdrRow exitRow desc = true)
-    (hrun : execLimbAddHi desc hi mem hhi = some (hi', mem')) :
+    (hrun : execLimbAddHi desc hi mem hhi = .ok () hi' mem') :
     ∃ f', execLimbAddFrame desc af mem = some (f', mem') ∧
       checkLimbAddBounds desc.sAlen?.isSome desc.sBlen?.isSome
         (AVM.frameGet af desc.sIdx) (AVM.frameGet af desc.sLim)
@@ -366,12 +366,10 @@ private theorem limbAddHi_refines_frame_live {ns : UInt16} {hdrRow exitRow : Arr
   have readOptEq : ∀ (s? : Option Slot),
       (match s? with | none => true | some s => decide (s.toNat < ns.toNat)) = true →
       (match s? with | none => true | some s => hdrRow.getD s.toNat false) = true →
-      (match s? with
-       | none => some (false, (0 : UInt64))
-       | some s => if hs : s.toNat * 8 + 7 < hi.size then some (true, Frame.get hi s hs hhi)
-         else none) =
-      some (s?.isSome, (s?.map (AVM.frameGet af)).getD 0) := by
+      limbReadCondSlot hi hhi s? =
+        some (s?.isSome, (s?.map (AVM.frameGet af)).getD 0) := by
     intro s? h1 h2
+    unfold limbReadCondSlot
     cases s? with
     | none => rfl
     | some s =>
@@ -387,56 +385,41 @@ private theorem limbAddHi_refines_frame_live {ns : UInt16} {hdrRow exitRow : Arr
     cases h : desc.sBlen? <;> simp [h] at hbBl ⊢; exact hbBl
   have hROA := readOptEq desc.sAlen? hAlB hlAl
   have hROB := readOptEq desc.sBlen? hBlB hlBl
-  change (match (match desc.sAlen? with
-    | none => some (false, (0 : UInt64))
-    | some s => if hs : s.toNat * 8 + 7 < hi.size then some (true, Frame.get hi s hs hhi)
-      else none),
-    (match desc.sBlen? with
-    | none => some (false, (0 : UInt64))
-    | some s => if hs : s.toNat * 8 + 7 < hi.size then some (true, Frame.get hi s hs hhi)
-      else none) with
-    | some (condA, na), some (condB, nb) => _
-    | _, _ => none) = some (hi', mem') at hrun
   rw [hROA, hROB] at hrun
   dsimp only at hrun
   rw [hrel.get hbI hlI hsIdx hhi, hrel.get hbL hlL hsLim hhi, hrel.get hbC hlC hsCarry hhi,
       hrel.get hbA hlA hsA hhi, hrel.get hbB hlB hsB hhi, hrel.get hbO hlO hsO hhi] at hrun
-  cases hraw : runLimbAddRaw desc.sAlen?.isSome desc.sBlen?.isSome
+  split at hrun; rotate_left; cases hrun
+  next hchk =>
+  rcases hrawOk : runLimbAddRawOk desc.sAlen?.isSome desc.sBlen?.isSome
       (AVM.frameGet af desc.sIdx) (AVM.frameGet af desc.sLim) (AVM.frameGet af desc.sCarry)
       (AVM.frameGet af desc.sAbase) ((desc.sAlen?.map (AVM.frameGet af)).getD 0)
       (AVM.frameGet af desc.sBbase) ((desc.sBlen?.map (AVM.frameGet af)).getD 0)
-      (AVM.frameGet af desc.sObase) mem with
-  | none => rw [hraw] at hrun; cases hrun
-  | some p =>
-    rcases p with ⟨i', c', m'⟩
-    rw [hraw] at hrun
-    simp only [Option.some.injEq, Prod.mk.injEq] at hrun
-    obtain ⟨rfl, rfl⟩ := hrun
-    have hbds : checkLimbAddBounds desc.sAlen?.isSome desc.sBlen?.isSome
-        (AVM.frameGet af desc.sIdx) (AVM.frameGet af desc.sLim)
-        (AVM.frameGet af desc.sAbase) ((desc.sAlen?.map (AVM.frameGet af)).getD 0)
-        (AVM.frameGet af desc.sBbase) ((desc.sBlen?.map (AVM.frameGet af)).getD 0)
-        (AVM.frameGet af desc.sObase) mem = true := by
-      unfold runLimbAddRaw at hraw
-      split at hraw
-      · assumption
-      · cases hraw
-    have hprop : ∀ u, u < ns.toNat → exitRow.getD u false = true →
-        u ≠ desc.sIdx.toNat → u ≠ desc.sCarry.toNat → hdrRow.getD u false = true := by
-      intro u hu hex hni hnc
-      have hall := (allBelow_iff ns.toNat _).mp hsub u hu
-      simp only [hex, Bool.not_true, Bool.false_or, Bool.or_eq_true, beq_iff_eq] at hall
-      rcases hall with (rfl | rfl) | hh
-      · exact absurd rfl hni
-      · exact absurd rfl hnc
-      · exact hh
-    refine ⟨AVM.frameSet (AVM.frameSet af desc.sIdx i') desc.sCarry c', ?_, hbds,
-      frameLiveRel_set2 hrel hexitSz hbI hbC i' c' hsIdx hsCarry hhi hprop⟩
-    unfold execLimbAddFrame; dsimp only
-    cases hA : desc.sAlen? <;> cases hB : desc.sBlen? <;>
-      simp only [hA, hB, Option.isSome_none, Option.isSome_some, Option.map_none,
-        Option.map_some, Option.getD_none, Option.getD_some] at hraw ⊢ <;>
-      rw [hraw]
+      (AVM.frameGet af desc.sObase) mem hchk with ⟨i', c', m'⟩
+  simp only [hrawOk, KernelLinOut.ok.injEq, true_and] at hrun
+  obtain ⟨rfl, rfl⟩ := hrun
+  have hraw : runLimbAddRaw desc.sAlen?.isSome desc.sBlen?.isSome
+      (AVM.frameGet af desc.sIdx) (AVM.frameGet af desc.sLim) (AVM.frameGet af desc.sCarry)
+      (AVM.frameGet af desc.sAbase) ((desc.sAlen?.map (AVM.frameGet af)).getD 0)
+      (AVM.frameGet af desc.sBbase) ((desc.sBlen?.map (AVM.frameGet af)).getD 0)
+      (AVM.frameGet af desc.sObase) mem = some (i', c', m') := by
+    unfold runLimbAddRaw; simp only [hchk, ↓reduceDIte, hrawOk]
+  have hprop : ∀ u, u < ns.toNat → exitRow.getD u false = true →
+      u ≠ desc.sIdx.toNat → u ≠ desc.sCarry.toNat → hdrRow.getD u false = true := by
+    intro u hu hex hni hnc
+    have hall := (allBelow_iff ns.toNat _).mp hsub u hu
+    simp only [hex, Bool.not_true, Bool.false_or, Bool.or_eq_true, beq_iff_eq] at hall
+    rcases hall with (rfl | rfl) | hh
+    · exact absurd rfl hni
+    · exact absurd rfl hnc
+    · exact hh
+  refine ⟨AVM.frameSet (AVM.frameSet af desc.sIdx i') desc.sCarry c', ?_, hchk,
+    frameLiveRel_set2 hrel hexitSz hbI hbC i' c' hsIdx hsCarry hhi hprop⟩
+  unfold execLimbAddFrame; dsimp only
+  cases hA : desc.sAlen? <;> cases hB : desc.sBlen? <;>
+    simp only [hA, hB, Option.isSome_none, Option.isSome_some, Option.map_none,
+      Option.map_some, Option.getD_none, Option.getD_some] at hraw ⊢ <;>
+    rw [hraw]
 
 /-! ## 3. `ScanKernel` (`subop = 2`) Bridge & Soundness -/
 
@@ -1133,28 +1116,25 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
-private theorem runLimbAddTail_mem_size {condA condB : Bool}
-    {i lim c pA na pB nb pOut : UInt64} {mem mem' : ByteArray} {i' c' : UInt64}
-    (h : runLimbAddTail condA condB i lim c pA na pB nb pOut mem = some (i', c', mem')) :
-    mem'.size = mem.size := by
-  unfold runLimbAddTail at h
-  split at h; rotate_left; cases h
-  split at h
-  · dsimp only at h
-    cases condA <;> cases condB <;> simp only [Option.some.injEq, Prod.mk.injEq] at h <;>
-      exact h.2.2 ▸ limbAddNCore_mem_size ..
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.2 ▸ rfl
+private theorem runLimbAddTailOk_mem_size {condA condB : Bool}
+    {i lim c pA na pB nb pOut : UInt64} {mem : ByteArray}
+    (hchk : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut mem = true) :
+    (runLimbAddTailOk condA condB i lim c pA na pB nb pOut mem hchk).2.2.size = mem.size := by
+  unfold runLimbAddTailOk
+  split
+  · dsimp only
+    cases condA <;> cases condB <;> exact limbAddNCore_mem_size ..
+  · rfl
 
-private theorem runLimbAddRaw_mem_size {condA condB : Bool}
-    {i lim c pA na pB nb pOut : UInt64} {mem mem' : ByteArray} {i' c' : UInt64}
-    (h : runLimbAddRaw condA condB i lim c pA na pB nb pOut mem = some (i', c', mem')) :
-    mem'.size = mem.size := by
-  unfold runLimbAddRaw at h
-  split at h; rotate_left; cases h
-  exact (runLimbAddTail_mem_size h).trans (st8_size ..)
+private theorem runLimbAddRawOk_mem_size {condA condB : Bool}
+    {i lim c pA na pB nb pOut : UInt64} {mem : ByteArray}
+    (hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem = true) :
+    (runLimbAddRawOk condA condB i lim c pA na pB nb pOut mem hchk).2.2.size = mem.size := by
+  unfold runLimbAddRawOk
+  exact (runLimbAddTailOk_mem_size _).trans (st8_size ..)
 
 private theorem execLimbAddHi_mem_size {d : LimbAddDesc} {hi mem hi' mem' : ByteArray}
-    {hhi : hi.size < USize.size} (hrun : execLimbAddHi d hi mem hhi = some (hi', mem')) :
+    {hhi : hi.size < USize.size} (hrun : execLimbAddHi d hi mem hhi = .ok () hi' mem') :
     mem'.size = mem.size := by
   unfold execLimbAddHi at hrun
   split at hrun; rotate_left; cases hrun
@@ -1165,11 +1145,9 @@ private theorem execLimbAddHi_mem_size {d : LimbAddDesc} {hi mem hi' mem' : Byte
   split at hrun; rotate_left; cases hrun
   dsimp only at hrun
   split at hrun; rotate_left; cases hrun
-  cases hraw : runLimbAddRaw _ _ _ _ _ _ _ _ _ _ mem with
-  | none => rw [hraw] at hrun; cases hrun
-  | some p =>
-    rw [hraw] at hrun; simp only [Option.some.injEq, Prod.mk.injEq] at hrun
-    exact hrun.2 ▸ runLimbAddRaw_mem_size hraw
+  split at hrun; rotate_left; cases hrun
+  simp only [KernelLinOut.ok.injEq, true_and] at hrun
+  exact hrun.2 ▸ runLimbAddRawOk_mem_size _
 
 private theorem execScanU64Hi_exit_mem {d : ScanU64AndNzDesc} {hi mem hi' : ByteArray}
     {hhi : hi.size < USize.size} {exitOff : Nat}
@@ -1618,119 +1596,115 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
         (computeLiveHintsBits P.fns (P.fns[fnIdx]'hfn')
           (extractSlice P.code (P.fns[fnIdx]'hfn'))).map
           (bitsToRow (P.fns[fnIdx]'hfn').numSlots.toNat) := fnLiveTable_eq_bits hfn'
-    cases hdesc : ent.desc with
-    | natGcd => dsimp only; exact hcoldSpec _ _ _ _ _ _
-    | mem d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=
-        checkStdKernelWord_mem hword'
-      cases hrun : execMemKernelHi d hi mem hs.hhi with
-      | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-      | some p =>
-        rcases p with ⟨hi', mem'⟩
-        dsimp only
+    split
+    rotate_left
+    · next hi' mem' hrun =>
+      obtain ⟨rfl, rfl⟩ := execStdKernelHi_fallback_eq hrun
+      exact hcoldSpec _ _ _ _ _ _
+    · next exitOff hi' mem' hrun =>
+      cases hdesc : ent.desc with
+      | natGcd =>
+        rw [hdesc] at hrun; unfold execStdKernelHi at hrun; dsimp only at hrun; cases hrun
+      | mem d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=
+          checkStdKernelWord_mem hword'
+        cases hsub : execMemKernelHi d hi mem hs.hhi with
+        | fallback _ _ => rw [hsub] at hrun; cases hrun
+        | ok _ hi0 mem0 =>
+          rw [hsub] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+          obtain ⟨rfl, rfl, rfl⟩ := hrun
+          rw [hfnEq]
+          have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
+          obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _, _⟩ :=
+            checkMemKernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
+              hwf (prog_fn_bound hwf hfn') rfl hchkM hpcHdr hns hs.hbank hsub
+          exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
+            hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
+      | leb128 d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkL⟩ := checkStdKernelWord_leb128 hword'
+        cases hlin : execLeb128KernelHiLin d hi mem hs.hhi with
+        | fallback _ _ => rw [hlin] at hrun; cases hrun
+        | ok ex hi0 mem0 =>
+          rw [hlin] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+          obtain ⟨rfl, rfl, rfl⟩ := hrun
+          obtain ⟨rfl, hsub⟩ := execLeb128KernelHiLin_ok hlin
+          rw [hfnEq]
+          have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
+          obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _⟩ :=
+            checkLeb128KernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem0, bank⟩)
+              hwf (prog_fn_bound hwf hfn') rfl hchkL hpcHdr hns hs.hbank hsub
+          have hexMem : d.exitOff ex ∈ [d.doneOff, d.failOff] := by
+            cases ex <;> simp [Leb128KernelDesc.exitOff]
+          obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
+          exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
+            hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
+      | memBit d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkB⟩ := checkStdKernelWord_memBit hword'
+        cases hsub : execMemBitKernelHi d hi mem hs.hhi with
+        | fallback _ _ => rw [hsub] at hrun; cases hrun
+        | ok ex hi0 mem0 =>
+          rw [hsub] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+          obtain ⟨rfl, rfl, rfl⟩ := hrun
+          rw [hfnEq]
+          have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
+          obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _, _⟩ :=
+            checkMemBitKernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
+              hwf (prog_fn_bound hwf hfn') rfl hchkB hpcHdr hns hs.hbank hsub
+          have hexMem : d.targetOff ex ∈ (StdKernelDesc.memBit d).exitOffs := by
+            cases ex <;> cases hop : d.op <;>
+              simp [MemBitKernelDesc.targetOff, StdKernelDesc.exitOffs, hop]
+          obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
+          exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
+            hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
+      | limbAdd d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨hdirP, hwf, hcl, hpcHdr, huniqHdr, hexFn, hexCode, _, hchkA, hbA, hlA, hsubA⟩ :=
+          checkStdKernelWord_limbAdd hword'
+        by_cases h64 : (System.Platform.numBits == 64) = true
+        · simp only [h64, ↓reduceIte] at hrun
+          have h64Eq : System.Platform.numBits = 64 := beq_iff_eq.mp h64
+          cases hsub : execLimbAddHi d hi mem hs.hhi with
+          | fallback _ _ => rw [hsub] at hrun; cases hrun
+          | ok _ hi0 mem0 =>
+            rw [hsub] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+            obtain ⟨rfl, rfl, rfl⟩ := hrun
+            rw [hfnEq]
+            have hg : ProgLiveGate P :=
+              ⟨hwf, hcl, (checkMeta_dirtyOk_sound hm hdirP).2.2⟩
+            have hexRowSz : (fnLiveRow P fnIdx d.exitOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
+              hg.row_sz hfn' hexFn
+            have hmemSz' : mem0.size = mem.size := execLimbAddHi_mem_size hsub
+            refine packStepSpec_of_avm_liveRel hchk hp hdir h64Eq hwf hfn' hpcHdr hexFn hexCode
+              huniqHdr hmemSz' fun a0 ha0Pc hflr0 href0 htot0 => ?_
+            obtain ⟨f', hfr, hbds, hflr'⟩ := limbAddHi_refines_frame_live hs.hhi hflr0 hbA
+              (by simpa [fnLiveRow, hliveTab] using hlA) hexRowSz
+              (by simpa [fnLiveRow, hliveTab] using hsubA) hsub
+            obtain ⟨sExec, hexec⟩ :=
+              execLimbAddAVM_isSome (fnEntry := (P.fns[fnIdx]'hfn').entry.toNat)
+                hs.hmem htot0 hbds
+            obtain ⟨k, s', mem2, hkPos, hrunK, hfr2, hpcS', hstkS', hrcS', _, href2, hag2⟩ :=
+              limbAdd_concrete_equiv hwf (Array.getElem_mem_toList hfn') rfl hchkA ha0Pc hflr0.1
+                href0 hexec hbds
+            have hpairEq : (f', mem0) = (sExec.frame, mem2) := Option.some.inj (hfr.symm.trans hfr2)
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpairEq
+            exact ⟨k, s', hkPos, hrunK, hpcS', hstkS', hrcS', href2,
+              hflr'.of_af_agree hag2.2.1 (by simpa [fnLiveRow, hliveTab] using hag2.2.2.2)⟩
+        · simp only [h64, Bool.false_eq_true, ↓reduceIte] at hrun; cases hrun
+      | scan d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        by_cases h64 : (System.Platform.numBits == 64) = true
+        · simp only [h64, ↓reduceIte] at hrun
+          obtain ⟨rfl, hsub⟩ := execScanKernelHiLin_ok hrun
+          rw [hfnEq]
+          exact stepPackScan_sound hchk hp hdir hfn' hword' (beq_iff_eq.mp h64) hsub
+        · simp only [h64, Bool.false_eq_true, ↓reduceIte] at hrun; cases hrun
+      | indirectScan d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ := checkStdKernelWord_indirectScan hword'
         rw [hfnEq]
-        have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
-        obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _, _⟩ :=
-          checkMemKernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
-            hwf (prog_fn_bound hwf hfn') rfl hchkM hpcHdr hns hs.hbank hrun
-        exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
-          hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
-    | leb128 d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkL⟩ := checkStdKernelWord_leb128 hword'
-      cases hrun : execLeb128KernelHi d hi mem hs.hhi with
-      | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-      | some p =>
-        rcases p with ⟨ex, hi'⟩
-        dsimp only
-        rw [hfnEq]
-        have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
-        obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _⟩ :=
-          checkLeb128KernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
-            hwf (prog_fn_bound hwf hfn') rfl hchkL hpcHdr hns hs.hbank hrun
-        have hexMem : d.exitOff ex ∈ [d.doneOff, d.failOff] := by
-          cases ex <;> simp [Leb128KernelDesc.exitOff]
-        obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
-        exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
-          hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
-    | memBit d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkB⟩ := checkStdKernelWord_memBit hword'
-      cases hrun : execMemBitKernelHi d hi mem hs.hhi with
-      | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-      | some p =>
-        rcases p with ⟨ex, hi', mem'⟩
-        dsimp only
-        rw [hfnEq]
-        have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
-        obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _, _⟩ :=
-          checkMemBitKernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
-            hwf (prog_fn_bound hwf hfn') rfl hchkB hpcHdr hns hs.hbank hrun
-        have hexMem : d.targetOff ex ∈ (StdKernelDesc.memBit d).exitOffs := by
-          cases ex <;> cases hop : d.op <;>
-            simp [MemBitKernelDesc.targetOff, StdKernelDesc.exitOffs, hop]
-        obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
-        exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
-          hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
-    | limbAdd d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨hdirP, hwf, hcl, hpcHdr, huniqHdr, hexFn, hexCode, _, hchkA, hbA, hlA, hsubA⟩ :=
-        checkStdKernelWord_limbAdd hword'
-      by_cases h64 : (System.Platform.numBits == 64) = true
-      · simp only [h64, ↓reduceIte]
-        have h64Eq : System.Platform.numBits = 64 := beq_iff_eq.mp h64
-        cases hrun : execLimbAddHi d hi mem hs.hhi with
-        | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-        | some p =>
-          rcases p with ⟨hi', mem'⟩
-          dsimp only; rw [hfnEq]
-          have hg : ProgLiveGate P :=
-            ⟨hwf, hcl, (checkMeta_dirtyOk_sound hm hdirP).2.2⟩
-          have hexRowSz : (fnLiveRow P fnIdx d.exitOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
-            hg.row_sz hfn' hexFn
-          have hmemSz' : mem'.size = mem.size := execLimbAddHi_mem_size hrun
-          refine packStepSpec_of_avm_liveRel hchk hp hdir h64Eq hwf hfn' hpcHdr hexFn hexCode
-            huniqHdr hmemSz' fun a0 ha0Pc hflr0 href0 htot0 => ?_
-          obtain ⟨f', hfr, hbds, hflr'⟩ := limbAddHi_refines_frame_live hs.hhi hflr0 hbA
-            (by simpa [fnLiveRow, hliveTab] using hlA) hexRowSz
-            (by simpa [fnLiveRow, hliveTab] using hsubA) hrun
-          obtain ⟨sExec, hexec⟩ :=
-            execLimbAddAVM_isSome (fnEntry := (P.fns[fnIdx]'hfn').entry.toNat)
-              hs.hmem htot0 hbds
-          obtain ⟨k, s', mem2, hkPos, hrunK, hfr2, hpcS', hstkS', hrcS', _, href2, hag2⟩ :=
-            limbAdd_concrete_equiv hwf (Array.getElem_mem_toList hfn') rfl hchkA ha0Pc hflr0.1
-              href0 hexec hbds
-          have hpairEq : (f', mem') = (sExec.frame, mem2) := Option.some.inj (hfr.symm.trans hfr2)
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpairEq
-          exact ⟨k, s', hkPos, hrunK, hpcS', hstkS', hrcS', href2,
-            hflr'.of_af_agree hag2.2.1 (by simpa [fnLiveRow, hliveTab] using hag2.2.2.2)⟩
-      · simp only [h64, Bool.false_eq_true, ↓reduceIte]; exact hcoldSpec _ _ _ _ _ _
-    | scan d =>
-      dsimp only
-      rw [hdesc] at hword'
-      by_cases h64 : (System.Platform.numBits == 64) = true
-      · simp only [h64, ↓reduceIte]
-        cases hrun : execScanKernelHi d hi mem hs.hhi with
-        | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-        | some p =>
-          rcases p with ⟨exitOff, hi'⟩
-          dsimp only; rw [hfnEq]
-          exact stepPackScan_sound hchk hp hdir hfn' hword' (beq_iff_eq.mp h64) hrun
-      · simp only [h64, Bool.false_eq_true, ↓reduceIte]; exact hcoldSpec _ _ _ _ _ _
-    | indirectScan d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ := checkStdKernelWord_indirectScan hword'
-      cases hrun : execIndirectScanHi d hi mem hs.hhi with
-      | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-      | some p =>
-        rcases p with ⟨exitOff, hi', mem'⟩
-        dsimp only; rw [hfnEq]
         have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
         obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag⟩ :=
           checkIndirectScanAt_sound hwf (Array.getElem_mem_toList hfn') rfl hchkI
@@ -1739,23 +1713,24 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           checkStdExits_mem hexits (execIndirectScanHi_exit_mem hrun)
         exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
-    | sortShift d =>
-      dsimp only
-      rw [hdesc] at hword'
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkSS⟩ :=
-        checkStdKernelWord_sortShift hword'
-      cases hrun : execSortShiftHi d hi mem hs.hhi with
-      | none => dsimp only; exact hcoldSpec _ _ _ _ _ _
-      | some p =>
-        rcases p with ⟨hi', mem'⟩
-        dsimp only; rw [hfnEq]
-        have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
-        obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, _, hag⟩ :=
-          sortShift_concrete_equiv hwf (Array.getElem_mem_toList hfn') rfl hchkSS
-            hs.hmem hs.hhi hs.hbank hns hpcHdr hrun
-        exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
-          hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
-    | float64 _ => dsimp only; exact hcoldSpec _ _ _ _ _ _
+      | sortShift d =>
+        rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkSS⟩ :=
+          checkStdKernelWord_sortShift hword'
+        cases hsub : execSortShiftHi d hi mem hs.hhi with
+        | fallback _ _ => rw [hsub] at hrun; cases hrun
+        | ok _ hi0 mem0 =>
+          rw [hsub] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+          obtain ⟨rfl, rfl, rfl⟩ := hrun
+          rw [hfnEq]
+          have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
+          obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, _, hag⟩ :=
+            sortShift_concrete_equiv hwf (Array.getElem_mem_toList hfn') rfl hchkSS
+              hs.hmem hs.hhi hs.hbank hns hpcHdr hsub
+          exact packStepSpec_of_packedStepRel_liveAgree hchk hdir hfn' hexFn hexCode huniqExit
+            hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
+      | float64 _ =>
+        rw [hdesc] at hrun; unfold execStdKernelHi at hrun; dsimp only at hrun; cases hrun
   · next _ => exact hcoldSpec _ _ _ _ _ _
 
 end LeanQbe.T.FastInterp

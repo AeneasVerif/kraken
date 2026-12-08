@@ -1515,7 +1515,7 @@ private theorem execMemBitKernelHi_unpack {fn : FnInfo} {liveIn : Array (Array B
     {hi mem hi' mem' : ByteArray} {ex : MemBitExit} {hhi : hi.size < USize.size}
     (hv : BitValProps fn liveIn hdr bodyOff exitOff sIdx lim incl isRot hCmp? stEnd desc)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
-    (hrun : execMemBitKernelHi desc hi mem hhi = some (ex, hi', mem')) :
+    (hrun : execMemBitKernelHi desc hi mem hhi = .ok ex hi' mem') :
     ∃ (hmem : mem.size < USize.size) (nU64 iEnd iOut : UInt64),
       hi'.size = hi.size ∧ mem'.size = mem.size ∧
       (∀ s : Slot, bGetSlotD hi' s = if s = desc.sIdx then iOut else bGetSlotD hi s) ∧
@@ -1527,29 +1527,26 @@ private theorem execMemBitKernelHi_unpack {fn : FnInfo} {liveIn : Array (Array B
           0 nU64.toNat mem rfl)) := by
   unfold execMemBitKernelHi at hrun
   split at hrun; rotate_left; cases hrun
-  rename_i hsIdx; dsimp only at hrun
+  rename_i hsIdx
   have hread : ∀ s : Slot, s.toNat < fn.numSlots.toNat →
-      (if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) =
-        getSlotOptD hi s := fun s hs => by
+      memReadSlot hi hhi s = getSlotOptD hi s := fun s hs => by
     have hok : s.toNat * 8 + 7 < hi.size := bSlotOk_of_lt hns hs
-    dsimp only [getSlotOptD]; simp only [hok, ↓reduceDIte, bGetSlotD_eq hok hhi]
+    dsimp only [memReadSlot, getSlotOptD]; simp only [hok, ↓reduceDIte, bGetSlotD_eq hok hhi]
   have hreadFn : ∀ s : Slot, s.toNat < fn.numSlots.toNat →
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) s =
-        getSlotOptD hi s := hread
+      (memReadSlot hi hhi) s = getSlotOptD hi s := hread
   have hreadInv : ∀ {e}, invExprInvariant stEnd.written fn.numSlots.toNat e = true →
       InvSlotsP (fun s => s.toNat < fn.numSlots.toNat) e :=
     fun h => invSlotsP_mono (fun _ hx => hx.1) (invExprInvariant_to_slots h)
   have hreadAddr : ∀ {a}, bitAddrInvariant stEnd.written fn.numSlots.toNat a = true →
       AddrSlotsP (fun s => s.toNat < fn.numSlots.toNat) a :=
     fun h => addrSlotsP_mono (fun _ hx => hx.1) (bitAddrInvariant_to_slots h)
-  cases hcore : runMemBitCore desc
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none)
-      mem with
-  | none => rw [hcore] at hrun; cases hrun
-  | some r =>
-    rcases r with ⟨ex0, iOut, mOut⟩
-    rw [hcore] at hrun; simp only [Option.some.injEq, Prod.mk.injEq] at hrun
+  cases hrunH : runMemBitHi desc hi hhi mem with
+  | fallback _ => rw [hrunH] at hrun; cases hrun
+  | ok ex0 iOut mOut =>
+    rw [hrunH] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
     obtain ⟨rfl, rfl, rfl⟩ := hrun
+    have hcore : runMemBitCore desc (memReadSlot hi hhi) mem = some (ex0, iOut, mOut) := by
+      rw [← runMemBitHi_toOpt_eq, hrunH]; rfl
     unfold runMemBitCore at hcore; split at hcore; rotate_left; cases hcore
     rename_i hmem; dsimp only at hcore
     split at hcore; rotate_left; cases hcore
@@ -1738,7 +1735,7 @@ private theorem checkMemBitKernelAt_localSteps_sound {P : Prog} {fn : FnInfo} {s
     (hslice : slice = extractSlice P.code fn)
     (hchk : checkMemBitKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff) (hns : fn.numSlots.toNat * 8 ≤ hi.size)
-    (hrun : execMemBitKernelHi desc hi mem hhi = some (ex, hi', mem')) :
+    (hrun : execMemBitKernelHi desc hi mem hhi = .ok ex hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.targetOff ex ∧
       BitSteps P pc hi mem pcEnd hiEnd mem' ∧
       FrameLiveAgree fn.numSlots (liveIn.getD (desc.targetOff ex) #[]) hiEnd hi' ∧
@@ -1941,7 +1938,7 @@ theorem checkMemBitKernelAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
     (hchk : checkMemBitKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : c.pc.toNat = fn.entry.toNat + desc.headerOff)
     (hns : fn.numSlots.toNat * 8 ≤ c.hi.size) (hbank : CallBankOk c.bank)
-    (hrun : execMemBitKernelHi desc c.hi c.mem hhi = some (ex, hi', mem')) :
+    (hrun : execMemBitKernelHi desc c.hi c.mem hhi = .ok ex hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.targetOff ex ∧
       PackedStepRel P c (.next pcEnd hiEnd mem' c.bank) ∧
       FrameLiveAgree fn.numSlots (liveIn.getD (desc.targetOff ex) #[]) hiEnd hi' ∧
@@ -1959,7 +1956,7 @@ theorem checkMemBitKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
     (hchk : checkMemBitKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : s.pc.toNat = fn.entry.toNat + desc.headerOff)
     (hns : fn.numSlots.toNat * 8 ≤ s.hi.size)
-    (hrun : execMemBitKernelHi desc s.hi s.mem hhi = some (ex, hi', mem')) :
+    (hrun : execMemBitKernelHi desc s.hi s.mem hhi = .ok ex hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.targetOff ex ∧
       VMSafeSteps P s ⟨pcEnd, hiEnd, mem', s.stk, s.retCount⟩ ∧
       FrameLiveAgree fn.numSlots (liveIn.getD (desc.targetOff ex) #[]) hiEnd hi' ∧
@@ -2005,25 +2002,27 @@ theorem execMemBitKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Array B
     (hexitSz : exitRow.size = ns.toNat)
     (hprop : ∀ u, u < ns.toNat → exitRow.getD u false = true →
       u ≠ desc.sIdx.toNat → hdrRow.getD u false = true)
-    (hrun : execMemBitKernelHi desc hi mem hhi = some (ex, hi', mem')) :
+    (hrun : execMemBitKernelHi desc hi mem hhi = .ok ex hi' mem') :
     ∃ f', execMemBitKernelFrame desc af mem = some (ex, f', mem') ∧
       hi'.size = hi.size ∧ FrameLiveRel ns exitRow f' hi' := by
   unfold execMemBitKernelHi at hrun
   split at hrun; rotate_left; cases hrun
-  rename_i hsIdx; dsimp only at hrun
+  rename_i hsIdx
   have hag : ∀ s : Slot, s.toNat < ns.toNat → hdrRow.getD s.toNat false = true →
-      (fun s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none) s =
-        some (AVM.frameGet af s) := fun s hs hlv => by
+      (memReadSlot hi hhi) s = some (AVM.frameGet af s) := fun s hs hlv => by
     have hok : s.toNat * 8 + 7 < hi.size := hrel.slotOk hs
-    dsimp only; simp only [hok, ↓reduceDIte]
+    dsimp only [memReadSlot]; simp only [hok, ↓reduceDIte]
     exact congrArg some (hrel.get hs hlv hok hhi)
-  rw [runMemBitCore_slots_agree hbounds hlive hag] at hrun
-  cases hcore : runMemBitCore desc (fun s => some (AVM.frameGet af s)) mem with
-  | none => rw [hcore] at hrun; cases hrun
-  | some r =>
-    rcases r with ⟨ex0, iOut, mOut⟩
-    rw [hcore] at hrun; simp only [Option.some.injEq, Prod.mk.injEq] at hrun
+  cases hrunH : runMemBitHi desc hi hhi mem with
+  | fallback _ => rw [hrunH] at hrun; cases hrun
+  | ok ex0 iOut mOut =>
+    rw [hrunH] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
     obtain ⟨rfl, rfl, rfl⟩ := hrun
+    have hcore0 : runMemBitCore desc (memReadSlot hi hhi) mem = some (ex0, iOut, mOut) := by
+      rw [← runMemBitHi_toOpt_eq, hrunH]; rfl
+    have hcore : runMemBitCore desc (fun s => some (AVM.frameGet af s)) mem =
+        some (ex0, iOut, mOut) := by
+      rw [← runMemBitCore_slots_agree hbounds hlive hag]; exact hcore0
     have hsz' : (Frame.set hi desc.sIdx iOut hsIdx hhi).size = hi.size := Frame.set_size ..
     refine ⟨AVM.frameSet af desc.sIdx iOut, by unfold execMemBitKernelFrame; rw [hcore],
       hsz', by simp [AVM.frameSet, hrel.1], hexitSz, hsz'.symm ▸ hrel.2.2.1, hsz'.symm ▸ hhi,

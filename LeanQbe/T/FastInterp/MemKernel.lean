@@ -191,6 +191,42 @@ def memZeroSlice (mem : ByteArray) (off len : Nat) : ByteArray :=
     (off + memZeros.size) (len - memZeros.size)
 termination_by len
 decreasing_by have hsz : memZeros.size = 16384 := memZeros_size; omega
+/-- Uniform width-parameterized single-element store matching `st1`/`st4`/`st8`. -/
+def storeWidthBA (w : MemWidth) (mem : ByteArray) (off : USize) (val : UInt64)
+    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) : ByteArray :=
+  match w with
+  | .w1 => st1 mem off val (by simp only [MemWidth.bytes] at h; omega)
+  | .w4 => st4 mem off val (by simp only [MemWidth.bytes] at h; omega) hsz
+  | .w8 => st8 mem off val (by simp only [MemWidth.bytes] at h; omega) hsz
+/-- Uniform width-parameterized single-element load matching `ld1`/`ld4`/`ld8`. -/
+def loadWidthBA (w : MemWidth) (mem : ByteArray) (off : USize)
+    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) : UInt64 :=
+  match w with
+  | .w1 => ld1 mem off (by simp only [MemWidth.bytes] at h; omega)
+  | .w4 => ld4 mem off (by simp only [MemWidth.bytes] at h; omega) hsz
+  | .w8 => ld8 mem off (by simp only [MemWidth.bytes] at h; omega) hsz
+public theorem storeWidthBA_size (w : MemWidth) (mem : ByteArray) (off : USize) (val : UInt64)
+    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) :
+    (storeWidthBA w mem off val h hsz).size = mem.size := by
+  cases w with
+  | w1 => exact Array.size_uset _
+  | w4 => unfold storeWidthBA st4; exact ByteArray.size_usetUInt32LE ..
+  | w8 => unfold storeWidthBA st8; exact ByteArray.size_usetUInt64LE ..
+public theorem mem_width_add_step (w : MemWidth) (off : USize) (bound : Nat)
+    (hsz : bound < USize.size) (hfit : off.toNat + w.bytes ≤ bound) :
+    (off + w.bytes.toUSize).toNat = off.toNat + w.bytes := by
+  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hw : w.bytes ≤ 8 := by cases w <;> decide
+  have hsz2 : bound < 2 ^ System.Platform.numBits := hsz
+  have hstep : w.bytes.toUSize.toNat = w.bytes := by
+    change w.bytes % USize.size = w.bytes; exact Nat.mod_eq_of_lt (by omega)
+  rw [USize.toNat_add, hstep, Nat.mod_eq_of_lt (by omega)]
+
+public theorem u64_toUSize_toNat_of_lt {x : UInt64} {bound : Nat}
+    (hsz : bound < USize.size) (hle : x.toNat ≤ bound) : x.toUSize.toNat = x.toNat := by
+  have hsz2 : bound < 2 ^ System.Platform.numBits := hsz
+  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (by omega)]
+
 /-- Zero-bounds-check tail-recursive `memset` loop over `ByteArray` for widths `1`, `4`, `8`. -/
 @[specialize 1]
 def memsetLoopCore (w : MemWidth) (val : UInt64) (off : USize) (rem : Nat)
@@ -200,26 +236,12 @@ def memsetLoopCore (w : MemWidth) (val : UInt64) (off : USize) (rem : Nat)
   | 0 => mem
   | rem' + 1 =>
     have hmul : (rem' + 1) * w.bytes = rem' * w.bytes + w.bytes := Nat.succ_mul rem' w.bytes
-    let mem' : ByteArray := match w with
-      | .w1 => st1 mem off val (by simp only [MemWidth.bytes] at hfit hmul; omega)
-      | .w4 => st4 mem off val (by simp only [MemWidth.bytes] at hfit hmul; omega) hsz
-      | .w8 => st8 mem off val (by simp only [MemWidth.bytes] at hfit hmul; omega) hsz
-    have hmem' : mem'.size = mem.size := by
-      cases w with
-      | w1 => exact Array.size_uset _
-      | w4 => unfold mem' st4; exact ByteArray.size_usetUInt32LE ..
-      | w8 => unfold mem' st8; exact ByteArray.size_usetUInt64LE ..
-    let step : USize := w.bytes.toUSize
-    have hstepNat : step.toNat = w.bytes := by
-      have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-      have hw : w.bytes ≤ 8 := by cases w <;> decide
-      change w.bytes % USize.size = w.bytes; exact Nat.mod_eq_of_lt (by omega)
-    have hadd : (off + step).toNat = off.toNat + w.bytes := by
-      rw [USize.toNat_add, hstepNat]
-      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
-      have hw : 1 ≤ w.bytes := by cases w <;> decide
-      exact Nat.mod_eq_of_lt (by omega)
-    memsetLoopCore w val (off + step) rem' mem' (hmem' ▸ hsz) (by rw [hadd, hmem']; omega)
+    let mem' := storeWidthBA w mem off val (by omega) hsz
+    have hmem' : mem'.size = mem.size := storeWidthBA_size w mem off val (by omega) hsz
+    have hadd : (off + w.bytes.toUSize).toNat = off.toNat + w.bytes :=
+      mem_width_add_step w off mem.size hsz (by omega)
+    memsetLoopCore w val (off + w.bytes.toUSize) rem' mem' (hmem' ▸ hsz)
+      (by rw [hadd, hmem']; omega)
 /-- Execute a verified contiguous `memset` of `n` elements of width `w` at `startAddr`:
 dispatches zero fills (`val &&& w.loadMask == 0`) to `memZeroSlice` (`ByteArray.copySlice`),
 and non-zero fills to zero-check `memsetLoopCore`. -/
@@ -229,17 +251,43 @@ and non-zero fills to zero-check `memsetLoopCore`. -/
   if n == 0 then mem
   else if (val &&& w.loadMask) == 0 then memZeroSlice mem startAddr.toNat (n * w.bytes)
   else
-    have hUsz : startAddr.toUSize.toNat = startAddr.toNat := by
-      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
-      rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (by omega)]
+    have hUsz : startAddr.toUSize.toNat = startAddr.toNat :=
+      u64_toUSize_toNat_of_lt hsz (by omega)
     memsetLoopCore w val startAddr.toUSize n mem hsz (by rw [hUsz]; exact hfit)
+
+/-- Pure-Lean zero-bounds-check `memcpy` loop (`n` elements of width `w`), linearly threading
+`mem` (`m_rc == 1`, zero self-`copySlice` `lean_inc_ref` COW). -/
+@[specialize 1]
+def memcpyLoopCore (w : MemWidth) (dstOff srcOff : USize) (rem : Nat) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfitD : dstOff.toNat + rem * w.bytes ≤ mem.size)
+    (hfitS : srcOff.toNat + rem * w.bytes ≤ mem.size) : ByteArray :=
+  match rem with
+  | 0 => mem
+  | rem' + 1 =>
+    have hmul : (rem' + 1) * w.bytes = rem' * w.bytes + w.bytes := Nat.succ_mul rem' w.bytes
+    let v := loadWidthBA w mem srcOff (by omega) hsz
+    let mem' := storeWidthBA w mem dstOff v (by omega) hsz
+    have hmem' : mem'.size = mem.size := storeWidthBA_size w mem dstOff v (by omega) hsz
+    have haddD : (dstOff + w.bytes.toUSize).toNat = dstOff.toNat + w.bytes :=
+      mem_width_add_step w dstOff mem.size hsz (by omega)
+    have haddS : (srcOff + w.bytes.toUSize).toNat = srcOff.toNat + w.bytes :=
+      mem_width_add_step w srcOff mem.size hsz (by omega)
+    memcpyLoopCore w (dstOff + w.bytes.toUSize) (srcOff + w.bytes.toUSize) rem' mem' (hmem' ▸ hsz)
+      (by rw [haddD, hmem']; omega) (by rw [haddS, hmem']; omega)
+
 /-- Execute a verified non-overlapping contiguous `memcpy` of `n` elements of width `w` from
-`srcStart` to `dstStart` using a single in-place `ByteArray.copySlice`. -/
+`srcStart` to `dstStart` via pure-Lean `memcpyLoopCore` (`m_rc == 1`). -/
 @[inline] def runMemCpy (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
     (mem : ByteArray) : ByteArray :=
   let byteLen := n * w.bytes
   if byteLen == 0 || dstStart == srcStart then mem
-  else mem.copySlice srcStart.toNat mem dstStart.toNat byteLen false
+  else if h : mem.size < USize.size ∧ dstStart.toNat + byteLen ≤ mem.size ∧
+      srcStart.toNat + byteLen ≤ mem.size then
+    have hdU : dstStart.toUSize.toNat = dstStart.toNat := u64_toUSize_toNat_of_lt h.1 (by omega)
+    have hsU : srcStart.toUSize.toNat = srcStart.toNat := u64_toUSize_toNat_of_lt h.1 (by omega)
+    memcpyLoopCore w dstStart.toUSize srcStart.toUSize n mem h.1
+      (by rw [hdU]; exact h.2.1) (by rw [hsU]; exact h.2.2)
+  else mem
 
 /-! ## 3. `O(1)` Runtime Bounds / Wrap / Non-Overlap Guards & Execution -/
 /-- Compute `(nU64, iEnd)` for a counted loop from `i0` up to `limVal`, returning `none` if
@@ -449,96 +497,133 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
 linear memory `mem` (zero `List` allocation, matching `execLimbKernelHi`'s exact interface).
 Returns `none` iff any required slot is out of bounds or any `O(1)` runtime guard fails
 (causing safe fallthrough to bytecode); otherwise returns `some (hi', mem')`. -/
-@[inline] def execMemKernelHi (desc : MemKernelDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : Option (ByteArray × ByteArray) :=
+@[inline] def memReadSlot (hi : @& ByteArray) (hhi : hi.size < USize.size) (s : Slot) :
+    Option UInt64 :=
+  if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
+
+@[inline] def memReadOptSlot (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s? : Option Slot) : Option UInt64 :=
+  match s? with | none => some 0 | some s => memReadSlot hi hhi s
+
+@[inline] def memSlotOptOk (fix? : Option (Slot × UInt64)) (sz : Nat) : Bool :=
+  match fix? with | none => true | some (sC, _) => decide (sC.toNat * 8 + 7 < sz)
+
+@[inline] def memDstOptOk (s? : Option Slot) (sz : Nat) : Bool :=
+  match s? with | none => true | some sO => decide (sO.toNat * 8 + 7 < sz)
+
+@[inline] def memWriteSlotsHi (desc : MemKernelDesc) (hi : ByteArray)
+    (hhi : hi.size < USize.size) (hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size) (iEnd : UInt64)
+    (dstIdx0 nU64 : UInt64) (hsDst : memDstOptOk desc.sDstIdx? hi.size = true)
+    (hfix : memSlotOptOk desc.constFixup? hi.size = true) : ByteArray :=
+  let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
+  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
+  let p2 : { b : ByteArray // b.size = hi.size } := match hd : desc.sDstIdx? with
+    | none => ⟨hi1, hsz1⟩
+    | some sO =>
+      have hsO : sO.toNat * 8 + 7 < hi1.size := by
+        simpa [memDstOptOk, hd, hsz1, decide_eq_true_eq] using hsDst
+      ⟨Frame.set hi1 sO (dstIdx0 + nU64) hsO (hsz1 ▸ hhi),
+        (Frame.set_size hi1 sO (dstIdx0 + nU64) hsO (hsz1 ▸ hhi)).trans hsz1⟩
+  match hcf : desc.constFixup? with
+  | none => p2.val
+  | some (sC, cVal) =>
+    have hsC : sC.toNat * 8 + 7 < p2.val.size := by
+      simpa [memSlotOptOk, hcf, p2.property, decide_eq_true_eq] using hfix
+    Frame.set p2.val sC cVal hsC (by rw [p2.property]; exact hhi)
+
+/-- Execute a `MemKernelDesc` directly on flat `ByteArray` frame `hi` and memory `mem`,
+threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero COW fallback clone). -/
+@[noinline] def execMemKernelHi (desc : @& MemKernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Unit :=
   if hmem : mem.size < USize.size then
-    let readSlot (s : Slot) : Option UInt64 :=
-      if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
-    let readOptSlot (s? : Option Slot) : Option UInt64 :=
-      match s? with
-      | none => some 0
-      | some s => readSlot s
-    let limOpt : Option UInt64 :=
-      match desc.lim with
+    let limOpt : Option UInt64 := match desc.lim with
       | .imm v => some v
-      | .slot s => readSlot s
+      | .slot s => memReadSlot hi hhi s
     if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
-      match limOpt, readSlot desc.dst.sBase, readOptSlot desc.dst.sOff? with
-      | some limVal, some dstBase, some dstOff =>
-        let i0 := Frame.get hi desc.sIdx hsIdx hhi
-        match computeTripCount? i0 limVal desc.inclusive desc.idx32 desc.isRotated with
-        | none => none
-        | some (nU64, iEnd) =>
-          if nU64 == 0 then
-            some (hi, mem)
-          else
-            let sz : UInt64 := mem.size.toUInt64
-            let dstIdxInfo? : Option (UInt64 × Option (Slot × UInt64)) :=
-              match desc.sDstIdx? with
-              | none => some (i0, none)
-              | some sO =>
-                match readSlot sO with
-                | none => none
-                | some o0 =>
-                  if checkDstIdxWrap o0 nU64 desc.idx32 then
-                    some (o0, some (sO, o0 + nU64))
-                  else none
-            match dstIdxInfo? with
-            | none => none
-            | some (dstIdx0, dstUpd?) =>
-              match hdst : checkAddrRangeU64 sz desc.width dstIdx0 nU64 dstBase dstOff
-                  desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 with
-              | none => none
-              | some dstStart =>
-                have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
-                  checkAddrRangeU64_fit hmem hdst
-                let memOpt? : Option ByteArray :=
-                  match desc.op with
-                  | .memset valSrc =>
-                    let valOpt := match valSrc with
-                      | .const c => some c
-                      | .slot sV => readSlot sV
-                    match valOpt with
+      if hsDst : memDstOptOk desc.sDstIdx? hi.size then
+        if hfix : memSlotOptOk desc.constFixup? hi.size then
+          match limOpt, memReadSlot hi hhi desc.dst.sBase,
+              memReadOptSlot hi hhi desc.dst.sOff? with
+          | some limVal, some dstBase, some dstOff =>
+            let i0 := Frame.get hi desc.sIdx hsIdx hhi
+            match computeTripCount? i0 limVal desc.inclusive desc.idx32 desc.isRotated with
+            | none => .fallback hi mem
+            | some (nU64, iEnd) =>
+              if nU64 == 0 then .ok () hi mem
+              else
+                let sz : UInt64 := mem.size.toUInt64
+                let dstIdx0? : Option UInt64 := match desc.sDstIdx? with
+                  | none => some i0
+                  | some sO =>
+                    match memReadSlot hi hhi sO with
                     | none => none
-                    | some v => some (runMemSet desc.width v dstStart nU64.toNat mem hmem hfitD)
-                  | .memcpy src =>
-                    match readSlot src.sBase, readOptSlot src.sOff? with
-                    | some srcBase, some srcOff =>
-                      match checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
-                          src.disp src.sOff?.isSome src.off32 with
-                      | none => none
-                      | some srcStart =>
-                        let byteLen := nU64 <<< desc.width.shift.toUInt64
-                        if checkNoOverlapU64 dstStart srcStart byteLen then
-                          some (runMemCpy desc.width dstStart srcStart nU64.toNat mem)
-                        else none
-                    | _, _ => none
-                match memOpt? with
-                | none => none
-                | some mem' =>
-                  let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
-                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
-                  let hi2? : Option ByteArray :=
-                    match dstUpd? with
-                    | none => some hi1
-                    | some (sO, oEnd) =>
-                      if hsO : sO.toNat * 8 + 7 < hi1.size then
-                        some (Frame.set hi1 sO oEnd hsO (hsz1 ▸ hhi))
-                      else none
-                  match hi2? with
-                  | none => none
-                  | some hi2 =>
-                    match desc.constFixup? with
-                    | none => some (hi2, mem')
-                    | some (sC, cVal) =>
-                      if hsC : sC.toNat * 8 + 7 < hi2.size then
-                        if hhi2 : hi2.size < USize.size then
-                          some (Frame.set hi2 sC cVal hsC hhi2, mem')
-                        else none
-                      else none
-      | _, _, _ => none
-    else none
-  else none
+                    | some o0 => if checkDstIdxWrap o0 nU64 desc.idx32 then some o0 else none
+                match dstIdx0? with
+                | none => .fallback hi mem
+                | some dstIdx0 =>
+                  match hdst : checkAddrRangeU64 sz desc.width dstIdx0 nU64 dstBase dstOff
+                      desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 with
+                  | none => .fallback hi mem
+                  | some dstStart =>
+                    have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                      checkAddrRangeU64_fit hmem hdst
+                    match desc.op with
+                    | .memset valSrc =>
+                      let valOpt := match valSrc with
+                        | .const c => some c | .slot sV => memReadSlot hi hhi sV
+                      match valOpt with
+                      | none => .fallback hi mem
+                      | some v =>
+                        let mem' := runMemSet desc.width v dstStart nU64.toNat mem hmem hfitD
+                        .ok () (memWriteSlotsHi desc hi hhi hsIdx iEnd dstIdx0 nU64 hsDst hfix)
+                          mem'
+                    | .memcpy src =>
+                      match memReadSlot hi hhi src.sBase, memReadOptSlot hi hhi src.sOff? with
+                      | some srcBase, some srcOff =>
+                        match checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                            src.disp src.sOff?.isSome src.off32 with
+                        | none => .fallback hi mem
+                        | some srcStart =>
+                          let byteLen := nU64 <<< desc.width.shift.toUInt64
+                          if checkNoOverlapU64 dstStart srcStart byteLen then
+                            let mem' := runMemCpy desc.width dstStart srcStart nU64.toNat mem
+                            .ok ()
+                              (memWriteSlotsHi desc hi hhi hsIdx iEnd dstIdx0 nU64 hsDst hfix) mem'
+                          else .fallback hi mem
+                      | _, _ => .fallback hi mem
+          | _, _, _ => .fallback hi mem
+        else .fallback hi mem
+      else .fallback hi mem
+    else .fallback hi mem
+  else .fallback hi mem
+
+private theorem mem_fallback_ite {α : Type} {P : Prop} [Decidable P]
+    {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut α}
+    (h : (if hp : P then t hp else KernelLinOut.fallback hi mem) = .fallback hi' mem')
+    (ht : ∀ hp, t hp = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
+    hi' = hi ∧ mem' = mem := by
+  by_cases hp : P <;> simp only [hp, ↓reduceDIte] at h
+  · exact ht hp h
+  · cases h; exact ⟨rfl, rfl⟩
+
+public theorem execMemKernelHi_fallback_eq {desc : MemKernelDesc} {hi mem hi' mem' : ByteArray}
+    {hhi : hi.size < USize.size}
+    (h : execMemKernelHi desc hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  unfold execMemKernelHi at h; dsimp only at h
+  refine mem_fallback_ite h fun _ h => mem_fallback_ite h fun _ h =>
+    mem_fallback_ite h fun _ h => mem_fallback_ite h fun _ h => ?_
+  split at h <;> try (cases h; exact ⟨rfl, rfl⟩)
+  split at h; · cases h; exact ⟨rfl, rfl⟩
+  split at h; · cases h
+  split at h; · cases h; exact ⟨rfl, rfl⟩
+  split at h; · cases h; exact ⟨rfl, rfl⟩
+  split at h
+  · split at h; · cases h; exact ⟨rfl, rfl⟩
+    cases h
+  · split at h <;> try (cases h; exact ⟨rfl, rfl⟩)
+    split at h; · cases h; exact ⟨rfl, rfl⟩
+    split at h <;> cases h; exact ⟨rfl, rfl⟩
 /-- Execute a `MemKernelDesc` directly on an abstract frame `List UInt64` and `ByteArray`
 (matching `execLimbKernelFrame`'s interface for testing and `AVM` wrappers). -/
 @[inline] def execMemKernelFrame (desc : MemKernelDesc) (f : List UInt64) (mem : ByteArray) :
@@ -1596,27 +1681,7 @@ public theorem checkDstIdxWrap_elem {o0 nU64 : UInt64} {idx32 : Bool}
     have hle : nU64.toNat ≤ 2 ^ 32 - 1 - o0.toNat := by rw [← hsub]; exact hok.2
     exact ⟨by omega, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)],
       fun k hk => ⟨u64_add_ofNat_toNat (by omega), stepMemIdx_of_lt (by simp; omega)⟩⟩
-/-- Uniform width-parameterized single-element store matching `st1`/`st4`/`st8`. -/
-@[expose] public def storeWidthBA (w : MemWidth) (mem : ByteArray) (off : USize) (val : UInt64)
-    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) : ByteArray :=
-  match w with
-  | .w1 => st1 mem off val (by simp only [MemWidth.bytes] at h; omega)
-  | .w4 => st4 mem off val (by simp only [MemWidth.bytes] at h; omega) hsz
-  | .w8 => st8 mem off val (by simp only [MemWidth.bytes] at h; omega) hsz
-/-- Uniform width-parameterized single-element load matching `ld1`/`ld4`/`ld8`. -/
-@[expose] public def loadWidthBA (w : MemWidth) (mem : ByteArray) (off : USize)
-    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) : UInt64 :=
-  match w with
-  | .w1 => ld1 mem off (by simp only [MemWidth.bytes] at h; omega)
-  | .w4 => ld4 mem off (by simp only [MemWidth.bytes] at h; omega) hsz
-  | .w8 => ld8 mem off (by simp only [MemWidth.bytes] at h; omega) hsz
-public theorem storeWidthBA_size (w : MemWidth) (mem : ByteArray) (off : USize) (val : UInt64)
-    (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) :
-    (storeWidthBA w mem off val h hsz).size = mem.size := by
-  cases w with
-  | w1 => exact Array.size_uset _
-  | w4 => unfold storeWidthBA st4; exact ByteArray.size_usetUInt32LE ..
-  | w8 => unfold storeWidthBA st8; exact ByteArray.size_usetUInt64LE ..
+/-- Uniform width-parameterized single-element store/load live above `memsetLoopCore`. -/
 private theorem u32_shr_toUInt8_eq_u64 (val : UInt64) (s : Nat) (hs : s ≤ 24) :
     (val.toUInt32 >>> UInt32.ofNat s).toUInt8 = (val >>> UInt64.ofNat s).toUInt8 := by
   apply UInt8.toNat.inj
@@ -1742,6 +1807,13 @@ private theorem seqMemSetBA_zero_getElem (w : MemWidth) (val : UInt64)
           and_self, ↓reduceIte]
         exact byte_of_masked_zero w val hz (j - start) (by omega)
       · simp [hhead, show ¬ (start ≤ j ∧ j < start + (k + 1) * w.bytes) by omega]
+public theorem seqMemSetBA_congr {w : MemWidth} {val : UInt64} {s1 s2 n1 n2 : Nat}
+    {m1 m2 : ByteArray} {hsz1 : m1.size < USize.size} {hsz2 : m2.size < USize.size}
+    {hf1 : s1 + n1 * w.bytes ≤ m1.size} {hf2 : s2 + n2 * w.bytes ≤ m2.size}
+    (hs : s1 = s2) (hn : n1 = n2) (hm : m1 = m2) :
+    seqMemSetBA w val s1 n1 m1 hsz1 hf1 = seqMemSetBA w val s2 n2 m2 hsz2 hf2 := by
+  subst hs; subst hn; subst hm; rfl
+
 private theorem memsetLoopCore_eq_seq (w : MemWidth) (val : UInt64) (off : USize) (n : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfit : off.toNat + n * w.bytes ≤ mem.size) :
@@ -1751,25 +1823,13 @@ private theorem memsetLoopCore_eq_seq (w : MemWidth) (val : UInt64) (off : USize
   | zero => rfl
   | succ k ih =>
     have hof : USize.ofNat off.toNat = off := @USize.ofNat_toNat off
-    have hstepNat : w.bytes.toUSize.toNat = w.bytes := by
-      have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-      have hw : w.bytes ≤ 8 := by cases w <;> decide
-      change w.bytes % USize.size = w.bytes; exact Nat.mod_eq_of_lt (by omega)
-    have hadd : (off + w.bytes.toUSize).toNat = off.toNat + w.bytes := by
-      rw [USize.toNat_add, hstepNat]
-      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
-      have hmul : (k + 1) * w.bytes = k * w.bytes + w.bytes := Nat.succ_mul k w.bytes
-      have hw : 1 ≤ w.bytes := by cases w <;> decide
-      exact Nat.mod_eq_of_lt (by omega)
-    have hcongr : ∀ (a b : Nat) (m1 m2 : ByteArray) (hs1 : m1.size < USize.size)
-        (hs2 : m2.size < USize.size) (hf1 : a + k * w.bytes ≤ m1.size)
-        (hf2 : b + k * w.bytes ≤ m2.size), a = b → m1 = m2 →
-        seqMemSetBA w val a k m1 hs1 hf1 = seqMemSetBA w val b k m2 hs2 hf2 := by
-      rintro a _ m1 _ _ _ _ _ rfl rfl; rfl
+    have hmul : (k + 1) * w.bytes = k * w.bytes + w.bytes := Nat.succ_mul k w.bytes
+    have hadd : (off + w.bytes.toUSize).toNat = off.toNat + w.bytes :=
+      mem_width_add_step w off mem.size hsz (by omega)
     cases w
     all_goals
       unfold memsetLoopCore seqMemSetBA; dsimp only; rw [ih]
-      exact hcongr _ _ _ _ _ _ _ _ hadd (by simp only [storeWidthBA, hof])
+      exact seqMemSetBA_congr hadd rfl (by simp only [storeWidthBA, hof])
 /-- Fast `runMemSet` (16 KiB `ByteArray.copySlice` for zeros, zero-check `memsetLoopCore` for
 non-zeros) is byte-for-byte identical to `n` sequential `storeWidthBA` stores. -/
 public theorem runMemSet_eq_seq (w : MemWidth) (val startAddr : UInt64) (n : Nat)
@@ -1787,15 +1847,9 @@ public theorem runMemSet_eq_seq (w : MemWidth) (val startAddr : UInt64) (n : Nat
       (fun j hj1 hj2 => ?_)
     rw [hmz.2 j hj1, seqMemSetBA_zero_getElem w val hz startAddr.toNat n mem hsz hfit j hj2]
   · simp only [Bool.eq_false_iff.mpr hz, Bool.false_eq_true, ↓reduceIte]
-    have hUsz : startAddr.toUSize.toNat = startAddr.toNat := by
-      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
-      rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (by omega)]
-    rw [memsetLoopCore_eq_seq]
-    have hcongr : ∀ (a b : Nat) (ha : a + n * w.bytes ≤ mem.size)
-        (hb : b + n * w.bytes ≤ mem.size), a = b →
-        seqMemSetBA w val a n mem hsz ha = seqMemSetBA w val b n mem hsz hb := by
-      rintro a _ ha hb rfl; rfl
-    exact hcongr _ _ _ _ hUsz
+    have hUsz : startAddr.toUSize.toNat = startAddr.toNat :=
+      u64_toUSize_toNat_of_lt hsz (by omega)
+    rw [memsetLoopCore_eq_seq]; exact seqMemSetBA_congr hUsz rfl rfl
 public theorem seqMemCpyBA_size (w : MemWidth) (dstStart srcStart n : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstStart + n * w.bytes ≤ mem.size)
@@ -1804,36 +1858,30 @@ public theorem seqMemCpyBA_size (w : MemWidth) (dstStart srcStart n : Nat)
   induction n generalizing dstStart srcStart mem with
   | zero => rfl
   | succ k ih => unfold seqMemCpyBA; exact (ih _ _ _ _ _ _).trans (storeWidthBA_size ..)
+private theorem nat_byte_lane_testBit (b : UInt8) (wBits shVal j k idx : Nat)
+    (hsh : shVal = j * 8) (hj : (j + 1) * 8 ≤ wBits) (hk : (k + 1) * 8 ≤ wBits) (hidx : idx < 8) :
+    ((b.toNat <<< shVal) % 2 ^ wBits).testBit (k * 8 + idx) =
+      (decide (j = k) && b.toNat.testBit idx) := by
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, hsh]
+  by_cases heq : j = k
+  · subst heq; simp [show j * 8 + idx < wBits by omega, show j * 8 ≤ j * 8 + idx by omega]
+  · simp only [heq, decide_false, Bool.false_and]
+    by_cases h1 : j * 8 ≤ k * 8 + idx
+    · have : b.toNat.testBit (k * 8 + idx - j * 8) = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.toNat_lt
+          (Nat.pow_le_pow_right (by omega) (by omega : 8 ≤ k * 8 + idx - j * 8)))
+      simp [h1, this]
+    · simp [h1]
 private theorem u64_byte_lane_testBit (b : UInt8) (sh : UInt64) (j k idx : Nat)
     (hsh : sh.toNat = j * 8) (hj : j < 8) (hk : k < 8) (hidx : idx < 8) :
-    (b.toUInt64 <<< sh).toNat.testBit (k * 8 + idx) =
-      (decide (j = k) && b.toNat.testBit idx) := by
-  rw [UInt64.toNat_shiftLeft, Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft,
-    UInt8.toNat_toUInt64, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 64)]
-  by_cases heq : j = k
-  · subst heq; simp [show j * 8 + idx < 64 by omega, show j * 8 ≤ j * 8 + idx by omega]
-  · simp only [heq, decide_false, Bool.false_and]
-    by_cases h1 : j * 8 ≤ k * 8 + idx
-    · have : b.toNat.testBit (k * 8 + idx - j * 8) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.toNat_lt
-          (Nat.pow_le_pow_right (by omega) (by omega : 8 ≤ k * 8 + idx - j * 8)))
-      simp [h1, this]
-    · simp [h1]
+    (b.toUInt64 <<< sh).toNat.testBit (k * 8 + idx) = (decide (j = k) && b.toNat.testBit idx) := by
+  rw [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 64)]
+  exact nat_byte_lane_testBit b 64 (j * 8) j k idx rfl (by omega) (by omega) hidx
 private theorem u32_byte_lane_testBit (b : UInt8) (sh : UInt32) (j k idx : Nat)
     (hsh : sh.toNat = j * 8) (hj : j < 4) (hk : k < 4) (hidx : idx < 8) :
-    (b.toUInt32 <<< sh).toNat.testBit (k * 8 + idx) =
-      (decide (j = k) && b.toNat.testBit idx) := by
-  rw [UInt32.toNat_shiftLeft, Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft,
-    UInt8.toNat_toUInt32, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 32)]
-  by_cases heq : j = k
-  · subst heq; simp [show j * 8 + idx < 32 by omega, show j * 8 ≤ j * 8 + idx by omega]
-  · simp only [heq, decide_false, Bool.false_and]
-    by_cases h1 : j * 8 ≤ k * 8 + idx
-    · have : b.toNat.testBit (k * 8 + idx - j * 8) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.toNat_lt
-          (Nat.pow_le_pow_right (by omega) (by omega : 8 ≤ k * 8 + idx - j * 8)))
-      simp [h1, this]
-    · simp [h1]
+    (b.toUInt32 <<< sh).toNat.testBit (k * 8 + idx) = (decide (j = k) && b.toNat.testBit idx) := by
+  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 32)]
+  exact nat_byte_lane_testBit b 32 (j * 8) j k idx rfl (by omega) (by omega) hidx
 private theorem bitvec_byte_load_extract (w : MemWidth) (mem : ByteArray) (off : USize)
     (h : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size)
     (k : Nat) (hk : k < w.bytes) :
@@ -1909,48 +1957,45 @@ private theorem seqMemCpyBA_self_eq (w : MemWidth) (start n : Nat)
           (j - start) (by omega)]; congr 1; rw [hoff]; omega
       · simp [hin]
     simpa [hid] using ih (start + w.bytes) mem hsz (by omega)
-private theorem seqMemCpyBA_disj_getElem (w : MemWidth) (dstStart srcStart n : Nat)
+public theorem seqMemCpyBA_congr {w : MemWidth} {d1 d2 s1 s2 n1 n2 : Nat}
+    {m1 m2 : ByteArray} {hsz1 : m1.size < USize.size} {hsz2 : m2.size < USize.size}
+    {hfd1 : d1 + n1 * w.bytes ≤ m1.size} {hfd2 : d2 + n2 * w.bytes ≤ m2.size}
+    {hfs1 : s1 + n1 * w.bytes ≤ m1.size} {hfs2 : s2 + n2 * w.bytes ≤ m2.size}
+    (hd : d1 = d2) (hs : s1 = s2) (hn : n1 = n2) (hm : m1 = m2) :
+    seqMemCpyBA w d1 s1 n1 m1 hsz1 hfd1 hfs1 = seqMemCpyBA w d2 s2 n2 m2 hsz2 hfd2 hfs2 := by
+  subst hd; subst hs; subst hn; subst hm; rfl
+
+private theorem stepMemCpy_congr (w : MemWidth) (mem : ByteArray) (hsz : mem.size < USize.size)
+    {d1 d2 s1 s2 : USize} (hd : d1 = d2) (hs : s1 = s2) (h1d h1s h2d h2s) :
+    storeWidthBA w mem d1 (loadWidthBA w mem s1 h1s hsz) h1d hsz =
+      storeWidthBA w mem d2 (loadWidthBA w mem s2 h2s hsz) h2d hsz := by
+  subst hd; subst hs; rfl
+
+private theorem memcpyLoopCore_eq_seq (w : MemWidth) (dstOff srcOff : USize) (rem : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
-    (hfitD : dstStart + n * w.bytes ≤ mem.size) (hfitS : srcStart + n * w.bytes ≤ mem.size)
-    (hdisj : dstStart + n * w.bytes ≤ srcStart ∨ srcStart + n * w.bytes ≤ dstStart)
-    (j : Nat) (hj : j < (seqMemCpyBA w dstStart srcStart n mem hsz hfitD hfitS).size) :
-    (seqMemCpyBA w dstStart srcStart n mem hsz hfitD hfitS)[j]'hj =
-      if h : dstStart ≤ j ∧ j < dstStart + n * w.bytes then
-        mem[srcStart + (j - dstStart)]'(by omega)
-      else mem[j]'(by
-        rw [← seqMemCpyBA_size w dstStart srcStart n mem hsz hfitD hfitS]; exact hj) := by
-  induction n generalizing dstStart srcStart mem with
-  | zero =>
-    unfold seqMemCpyBA
-    simp only [show ¬ (dstStart ≤ j ∧ j < dstStart + 0 * w.bytes) by omega, ↓reduceDIte]
+    (hd : dstOff.toNat + rem * w.bytes ≤ mem.size)
+    (hs : srcOff.toNat + rem * w.bytes ≤ mem.size) :
+    memcpyLoopCore w dstOff srcOff rem mem hsz hd hs =
+      seqMemCpyBA w dstOff.toNat srcOff.toNat rem mem hsz hd hs := by
+  induction rem generalizing dstOff srcOff mem with
+  | zero => unfold memcpyLoopCore seqMemCpyBA; rfl
   | succ k ih =>
-    unfold seqMemCpyBA at hj ⊢; dsimp only at hj ⊢
     have hmul : (k + 1) * w.bytes = k * w.bytes + w.bytes := Nat.succ_mul k w.bytes
-    have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
-    have hdOff : (USize.ofNat dstStart).toNat = dstStart := Nat.mod_eq_of_lt (by omega)
-    have hsOff : (USize.ofNat srcStart).toNat = srcStart := Nat.mod_eq_of_lt (by omega)
-    rw [ih (dstStart + w.bytes) (srcStart + w.bytes) _ _ _ _ (by omega) hj]
-    by_cases htail : dstStart + w.bytes ≤ j ∧ j < dstStart + w.bytes + k * w.bytes
-    · have hin : dstStart ≤ j ∧ j < dstStart + (k + 1) * w.bytes := by omega
-      simp only [htail, hin, and_self, ↓reduceDIte]; rw [storeWidthBA_getElem]; simp only [hdOff]
-      simp only [show ¬ (dstStart ≤ srcStart + w.bytes + (j - (dstStart + w.bytes)) ∧
-        srcStart + w.bytes + (j - (dstStart + w.bytes)) < dstStart + w.bytes) by omega, ↓reduceIte]
-      congr 1; omega
-    · simp only [htail, ↓reduceDIte]; rw [storeWidthBA_getElem]; simp only [hdOff]
-      by_cases hhead : dstStart ≤ j ∧ j < dstStart + w.bytes
-      · have hin : dstStart ≤ j ∧ j < dstStart + (k + 1) * w.bytes := by omega
-        simp only [hhead, hin, and_self, ↓reduceIte, ↓reduceDIte]
-        rw [bitvec_byte_load_extract w mem (USize.ofNat srcStart) (by rw [hsOff]; omega) hsz
-          (j - dstStart) (by omega)]; congr 1; rw [hsOff]
-      · simp only [hhead, show ¬ (dstStart ≤ j ∧ j < dstStart + (k + 1) * w.bytes) by omega,
-          ↓reduceIte, ↓reduceDIte]
-/-- Fast `runMemCpy` (`ByteArray.copySlice`) equals `n` sequential `loadWidthBA` + `storeWidthBA`
+    have haddD : (dstOff + w.bytes.toUSize).toNat = dstOff.toNat + w.bytes :=
+      mem_width_add_step w dstOff mem.size hsz (by omega)
+    have haddS : (srcOff + w.bytes.toUSize).toNat = srcOff.toNat + w.bytes :=
+      mem_width_add_step w srcOff mem.size hsz (by omega)
+    unfold memcpyLoopCore seqMemCpyBA; dsimp only
+    rw [ih]; exact seqMemCpyBA_congr haddD haddS rfl (stepMemCpy_congr w mem hsz
+      USize.ofNat_toNat.symm USize.ofNat_toNat.symm _ _ _ _)
+
+/-- Fast `runMemCpy` (`memcpyLoopCore`) equals `n` sequential `loadWidthBA` + `storeWidthBA`
 iterations whenever `checkNoOverlapU64` succeeds. -/
 public theorem runMemCpy_eq_seq (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstStart.toNat + n * w.bytes ≤ mem.size)
     (hfitS : srcStart.toNat + n * w.bytes ≤ mem.size)
-    (hno : checkNoOverlapU64 dstStart srcStart (UInt64.ofNat (n * w.bytes)) = true) :
+    (_hno : checkNoOverlapU64 dstStart srcStart (UInt64.ofNat (n * w.bytes)) = true) :
     runMemCpy w dstStart srcStart n mem =
       seqMemCpyBA w dstStart.toNat srcStart.toNat n mem hsz hfitD hfitS := by
   unfold runMemCpy; dsimp only
@@ -1962,25 +2007,11 @@ public theorem runMemCpy_eq_seq (w : MemWidth) (dstStart srcStart : UInt64) (n :
     · simp only [hsame, Bool.or_true, ↓reduceIte]
       cases beq_iff_eq.mp hsame; exact (seqMemCpyBA_self_eq w dstStart.toNat n mem hsz hfitD).symm
     · simp only [hblF, hsame, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-      have hblNat : (UInt64.ofNat (n * w.bytes)).toNat = n * w.bytes := by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-      have hdisj : dstStart.toNat + n * w.bytes ≤ srcStart.toNat ∨
-          srcStart.toNat + n * w.bytes ≤ dstStart.toNat := by
-        unfold checkNoOverlapU64 at hno
-        simp only [hsame, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq] at hno
-        rcases hno with h1 | h2
-        · left; have : (dstStart + UInt64.ofNat (n * w.bytes)).toNat ≤ srcStart.toNat := h1
-          rw [UInt64.toNat_add, hblNat, Nat.mod_eq_of_lt (by omega)] at this; exact this
-        · right; have : (srcStart + UInt64.ofNat (n * w.bytes)).toNat ≤ dstStart.toNat := h2
-          rw [UInt64.toNat_add, hblNat, Nat.mod_eq_of_lt (by omega)] at this; exact this
-      have hcs := copySlice_inBounds_spec mem mem srcStart.toNat dstStart.toNat (n * w.bytes)
-        hfitS hfitD
-      apply ByteArray.ext_getElem
-        (hcs.1.trans (seqMemCpyBA_size w dstStart.toNat srcStart.toNat n mem hsz hfitD hfitS).symm)
-      intro j hj1 hj2
-      rw [hcs.2 j hj1, seqMemCpyBA_disj_getElem w dstStart.toNat srcStart.toNat n mem hsz
-        hfitD hfitS hdisj j hj2]
+      have hcond : mem.size < USize.size ∧ dstStart.toNat + n * w.bytes ≤ mem.size ∧
+          srcStart.toNat + n * w.bytes ≤ mem.size := ⟨hsz, hfitD, hfitS⟩
+      rw [dite_eq_left_of_eq_true (eq_true hcond), memcpyLoopCore_eq_seq]
+      exact seqMemCpyBA_congr (u64_toUSize_toNat_of_lt hsz (by omega))
+        (u64_toUSize_toNat_of_lt hsz (by omega)) rfl rfl
 
 /-! ## 8. Symbolic Evaluator Trace Lemmas -/
 @[expose] public def NoLoaded (st : MemSymState) : Prop :=
@@ -2267,19 +2298,6 @@ public theorem getD_ne_unk_lt {a : Array MemSymVal} {s : Slot}
 public theorem ite_some_eq_some {α : Type} {c : Bool} {a b : α}
     (h : (if c = true then some a else none) = some b) : c = true ∧ a = b := by
   cases c <;> simp at h; exact ⟨rfl, h⟩
-public theorem seqMemSetBA_congr {w : MemWidth} {val : UInt64} {s1 s2 n1 n2 : Nat}
-    {m1 m2 : ByteArray} {hsz1 : m1.size < USize.size} {hsz2 : m2.size < USize.size}
-    {hf1 : s1 + n1 * w.bytes ≤ m1.size} {hf2 : s2 + n2 * w.bytes ≤ m2.size}
-    (hs : s1 = s2) (hn : n1 = n2) (hm : m1 = m2) :
-    seqMemSetBA w val s1 n1 m1 hsz1 hf1 = seqMemSetBA w val s2 n2 m2 hsz2 hf2 := by
-  subst hs; subst hn; subst hm; rfl
-public theorem seqMemCpyBA_congr {w : MemWidth} {d1 d2 s1 s2 n1 n2 : Nat}
-    {m1 m2 : ByteArray} {hsz1 : m1.size < USize.size} {hsz2 : m2.size < USize.size}
-    {hfd1 : d1 + n1 * w.bytes ≤ m1.size} {hfd2 : d2 + n2 * w.bytes ≤ m2.size}
-    {hfs1 : s1 + n1 * w.bytes ≤ m1.size} {hfs2 : s2 + n2 * w.bytes ≤ m2.size}
-    (hd : d1 = d2) (hs : s1 = s2) (hn : n1 = n2) (hm : m1 = m2) :
-    seqMemCpyBA w d1 s1 n1 m1 hsz1 hfd1 hfs1 = seqMemCpyBA w d2 s2 n2 m2 hsz2 hfd2 hfs2 := by
-  subst hd; subst hs; subst hn; subst hm; rfl
 public theorem findMemRotLatchAux_sound {fnEntry hdr fuel cur : Nat} {slice : Array Instr}
     {linfo : MemRotLatchInfo} (hf : findMemRotLatchAux fnEntry slice hdr fuel cur = some linfo) :
     ∃ latch, matchMemRotLatch? fnEntry slice hdr latch = some linfo := by

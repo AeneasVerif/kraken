@@ -946,4 +946,11 @@ public theorem allocFromPool_spec {pool : List ByteArray}
 
 end Frame
 
+/-- Linear execution outcome handing flat frame `hi` and memory `mem` back on BOTH
+success (`.ok ex hi' mem'`) and fallback (`.fallback hi' mem'`) so `stepPackLimbStd`
+owns `hi` and `mem` linearly without `lean_inc_ref` COW cloning. -/
+public inductive KernelLinOut (exTy : Type) where
+  | ok (ex : exTy) (hi mem : ByteArray)
+  | fallback (hi mem : ByteArray)
+
 end LeanQbe.T.FastInterp

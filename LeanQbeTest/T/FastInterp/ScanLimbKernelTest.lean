@@ -172,7 +172,7 @@ private def checkLimbAddCase (P : Prog) (fn : FnInfo) (d : LimbAddDesc)
           execLimbAddFrame d f0 mem3,
           execLimbAddHi d hi0 mem3 hhi,
           runLimbAddRaw d.sAlen?.isSome d.sBlen?.isSome iU limU c0 pA na pB nb pOut mem3 with
-    | some sA, some sK, some (fFr, memFr), some (hiOut, memHi), some (iRaw, cRaw, memRaw) =>
+    | some sA, some sK, some (fFr, memFr), .ok _ hiOut memHi, some (iRaw, cRaw, memRaw) =>
       let outA := readLimbsMem64 sA.mem pOut initOut.length
       let outK := readLimbsMem64 sK.mem pOut initOut.length
       let outFr := readLimbsBA memFr pOut initOut.length

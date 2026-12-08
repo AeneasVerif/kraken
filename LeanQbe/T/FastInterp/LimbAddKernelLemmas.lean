@@ -257,7 +257,7 @@ private theorem runLimbAddTail_eq_core (condA condB : Bool)
     runLimbAddTail condA condB i lim c pA na pB nb pOut mem =
       let res := limbAddNCore condA condB i lim c pA na pB nb pOut mem hsafe
       some (lim, res.1, res.2) := by
-  unfold runLimbAddTail
+  unfold runLimbAddTail runLimbAddTailOk
   simp only [hchk, ↓reduceDIte, hlt]
   cases condA <;> cases condB <;> rfl
 
@@ -369,8 +369,8 @@ public theorem runLimbAddRaw_refines_execAVM {desc : LimbAddDesc} {fnEntry : Nat
               (AVM.frameGet s.frame desc.sAbase) ((desc.sAlen?.map (AVM.frameGet s.frame)).getD 0)
               (AVM.frameGet s.frame desc.sBbase) ((desc.sBlen?.map (AVM.frameGet s.frame)).getD 0)
               (AVM.frameGet s.frame desc.sObase) mem1 := by
-            unfold runLimbAddRaw
-            simp only [hchk, ↓reduceDIte, hAvEq, hBvEq, mem1]
+            unfold runLimbAddRaw runLimbAddRawOk runLimbAddTail
+            simp only [hchk, ↓reduceDIte, hAvEq, hBvEq, mem1, htailChk]
           rw [hrawEq]
           by_cases hlt : AVM.frameGet s.frame desc.sIdx + 1 < AVM.frameGet s.frame desc.sLim
           · simp only [hlt, ↓reduceIte] at hexec
@@ -445,8 +445,8 @@ public theorem runLimbAddRaw_refines_execAVM {desc : LimbAddDesc} {fnEntry : Nat
                 ?_, rfl, hsz2.trans hsz1, href2⟩
               dsimp only; rw [hcEq]
           · simp only [hlt, ↓reduceIte, Option.some.injEq] at hexec; subst hexec
-            unfold runLimbAddTail
-            simp only [htailChk, ↓reduceDIte, hlt]
+            unfold runLimbAddTail runLimbAddTailOk
+            simp only [htailChk, ↓reduceDIte, hlt, ↓reduceDIte]
             exact ⟨AVM.frameGet s.frame desc.sIdx + 1,
               (limbAddStep av bv (AVM.frameGet s.frame desc.sCarry)).2, mem1,
               rfl, rfl, hsz1, href1⟩
@@ -484,7 +484,7 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
     (hBlen : ∀ s, desc.sBlen? = some s → s.toNat < ns)
     {f' : List UInt64} {mem' : ByteArray}
     (hfr : execLimbAddFrame desc f mem = some (f', mem')) :
-    ∃ hi', execLimbAddHi desc hi mem hhi = some (hi', mem') ∧
+    ∃ hi', execLimbAddHi desc hi mem hhi = .ok () hi' mem' ∧
       hi'.size = hi.size ∧
       ∀ s : Slot, s.toNat < ns → ∀ (h' : Frame.SlotOk hi' s) (hhi' : hi'.size < USize.size),
         Frame.get hi' s h' hhi' = AVM.frameGet f' s := by
@@ -528,8 +528,23 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
       · rw [Frame.get_set_other hi desc.sIdx s i' (fun heq => hI heq.symm) hsIdx hs0 hhi,
           frameGet_set_ne _ hI]
         exact hget s hsLt hs0
+  have hrawHi : ∀ (condA condB : Bool) (na nb : UInt64) {i' c' memOut},
+      runLimbAddRaw condA condB (AVM.frameGet f desc.sIdx) (AVM.frameGet f desc.sLim)
+          (AVM.frameGet f desc.sCarry) (AVM.frameGet f desc.sAbase) na
+          (AVM.frameGet f desc.sBbase) nb (AVM.frameGet f desc.sObase) mem =
+          some (i', c', memOut) →
+      ∃ hchk : checkLimbAddBounds condA condB (AVM.frameGet f desc.sIdx)
+          (AVM.frameGet f desc.sLim) (AVM.frameGet f desc.sAbase) na
+          (AVM.frameGet f desc.sBbase) nb (AVM.frameGet f desc.sObase) mem = true,
+        runLimbAddRawOk condA condB (AVM.frameGet f desc.sIdx) (AVM.frameGet f desc.sLim)
+          (AVM.frameGet f desc.sCarry) (AVM.frameGet f desc.sAbase) na
+          (AVM.frameGet f desc.sBbase) nb (AVM.frameGet f desc.sObase) mem hchk =
+          (i', c', memOut) := by
+    intro condA condB na nb i' c' memOut hraw
+    unfold runLimbAddRaw at hraw; split at hraw; rotate_left; cases hraw
+    exact ⟨‹_›, Option.some.inj hraw⟩
   unfold execLimbAddFrame at hfr
-  unfold execLimbAddHi
+  unfold execLimbAddHi limbReadCondSlot
   simp only [hsIdx, hsLim, hsCarry, hsA, hsB, hsO, ↓reduceDIte,
     hget _ hIdx hsIdx, hget _ hLim hsLim, hget _ hCarry hsCarry,
     hget _ hA hsA, hget _ hB hsB, hget _ hO hsO]
@@ -542,7 +557,8 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
     | some p =>
       obtain ⟨i', c', memOut⟩ := p
       rw [hraw] at hfr; simp only [Option.some.injEq, Prod.mk.injEq] at hfr
-      obtain ⟨rfl, rfl⟩ := hfr
+      obtain ⟨rfl, rfl⟩ := hfr; obtain ⟨hchk, hok⟩ := hrawHi _ _ _ _ hraw
+      simp only [hchk, ↓reduceDIte, hok]
       exact ⟨_, rfl, hfinish i' c'⟩
   · rename_i sb
     have hsbLt : sb.toNat < ns := hBlen sb hB
@@ -555,7 +571,8 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
     | some p =>
       obtain ⟨i', c', memOut⟩ := p
       rw [hraw] at hfr; simp only [Option.some.injEq, Prod.mk.injEq] at hfr
-      obtain ⟨rfl, rfl⟩ := hfr
+      obtain ⟨rfl, rfl⟩ := hfr; obtain ⟨hchk, hok⟩ := hrawHi _ _ _ _ hraw
+      simp only [hchk, ↓reduceDIte, hok]
       exact ⟨_, rfl, hfinish i' c'⟩
   · rename_i sa
     have hsaLt : sa.toNat < ns := hAlen sa hA
@@ -568,7 +585,8 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
     | some p =>
       obtain ⟨i', c', memOut⟩ := p
       rw [hraw] at hfr; simp only [Option.some.injEq, Prod.mk.injEq] at hfr
-      obtain ⟨rfl, rfl⟩ := hfr
+      obtain ⟨rfl, rfl⟩ := hfr; obtain ⟨hchk, hok⟩ := hrawHi _ _ _ _ hraw
+      simp only [hchk, ↓reduceDIte, hok]
       exact ⟨_, rfl, hfinish i' c'⟩
   · rename_i sa sb
     have hsaLt : sa.toNat < ns := hAlen sa hA
@@ -583,7 +601,8 @@ public theorem execLimbAddHi_refines_frame {desc : LimbAddDesc} {ns : Nat}
     | some p =>
       obtain ⟨i', c', memOut⟩ := p
       rw [hraw] at hfr; simp only [Option.some.injEq, Prod.mk.injEq] at hfr
-      obtain ⟨rfl, rfl⟩ := hfr
+      obtain ⟨rfl, rfl⟩ := hfr; obtain ⟨hchk, hok⟩ := hrawHi _ _ _ _ hraw
+      simp only [hchk, ↓reduceDIte, hok]
       exact ⟨_, rfl, hfinish i' c'⟩
 
 /-! ## 2. Bytecode Execution Soundness (`checkLimbAddAt_sound`) -/

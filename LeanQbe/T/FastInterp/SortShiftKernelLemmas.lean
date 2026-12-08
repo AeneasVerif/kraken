@@ -687,7 +687,7 @@ public theorem checkSortShiftAt_sound {P : Prog} {fn : FnInfo} {slice : Array In
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hexec : execSortShiftHi desc hi mem hhi = some (hi', mem')) :
+    (hexec : execSortShiftHi desc hi mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem' ∧
@@ -701,51 +701,50 @@ public theorem checkSortShiftAt_sound {P : Prog} {fn : FnInfo} {slice : Array In
   have okV : desc.sVal.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sValLt
   have okK : desc.sKey.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sKeyLt
   simp only [okJ, okB, okV, okK, ↓reduceDIte] at hexec
-  unfold sortShiftU64 at hexec
   split at hexec
-  · cases hexec
-  · rename_i jFinal mem1' hres
-    simp only [Option.some.injEq, Prod.mk.injEq] at hexec
+  · rename_i hok
+    have hp := sortShiftBounds_props hok
+    have hlimN : (Frame.get hi desc.sJ okJ hhi + 1).toNat =
+        (Frame.get hi desc.sJ okJ hhi).toNat + 1 := by
+      rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt hp.2.2.1]
+    have hEqJ : getSlotD hi desc.sJ = Frame.get hi desc.sJ okJ hhi := getSlotD_eq okJ hhi
+    have hEqB : getSlotD hi desc.sBase = Frame.get hi desc.sBase okB hhi := getSlotD_eq okB hhi
+    have hEqV : getSlotD hi desc.sVal = Frame.get hi desc.sVal okV hhi := getSlotD_eq okV hhi
+    have hEqK : getSlotD hi desc.sKey = Frame.get hi desc.sKey okK hhi := getSlotD_eq okK hhi
+    rcases hr : sortShiftCore (Frame.get hi desc.sBase okB hhi) (Frame.get hi desc.sKey okK hhi)
+        desc.sh (Frame.get hi desc.sJ okJ hhi + 1) mem hp.1 (hlimN ▸ hp.2.2.2)
+        (Frame.get hi desc.sJ okJ hhi) (Frame.get hi desc.sVal okV hhi) hp.2.1 (by omega) with
+      ⟨jFinal, mem1'⟩
+    simp only [hr, KernelLinOut.ok.injEq, true_and] at hexec
     obtain ⟨rfl, rfl⟩ := hexec
-    split at hres
-    · rename_i hok
-      simp only [Option.some.injEq] at hres
-      have hp := sortShiftBounds_props hok
-      have hlimN : (Frame.get hi desc.sJ okJ hhi + 1).toNat =
-          (Frame.get hi desc.sJ okJ hhi).toNat + 1 := by
-        rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt hp.2.2.1]
-      have hEqJ : getSlotD hi desc.sJ = Frame.get hi desc.sJ okJ hhi := getSlotD_eq okJ hhi
-      have hEqB : getSlotD hi desc.sBase = Frame.get hi desc.sBase okB hhi := getSlotD_eq okB hhi
-      have hEqV : getSlotD hi desc.sVal = Frame.get hi desc.sVal okV hhi := getSlotD_eq okV hhi
-      have hEqK : getSlotD hi desc.sKey = Frame.get hi desc.sKey okK hhi := getSlotD_eq okK hhi
-      have hfit : (getSlotD hi desc.sBase).toNat +
-          (Frame.get hi desc.sJ okJ hhi + 1).toNat * 8 ≤ mem.size := by
-        rw [hEqB, hlimN]; exact hp.2.2.2
-      obtain ⟨pcE, hiE, hpcE, hsteps, hszE, hJE, hPres⟩ := sortShiftCore_steps hc
-        (Frame.get hi desc.sJ okJ hhi + 1) (getSlotD hi desc.sJ).toNat pc hi mem
-        hmem hhi hns hpc hfit (hEqJ ▸ hp.2.1) (by rw [hEqJ, hlimN]; omega) (Nat.le_refl _)
-      have hcoreEq :
-          sortShiftCore (getSlotD hi desc.sBase) (getSlotD hi desc.sKey) desc.sh
-            (Frame.get hi desc.sJ okJ hhi + 1) mem hmem hfit
-            (getSlotD hi desc.sJ) (getSlotD hi desc.sVal) (hEqJ ▸ hp.2.1)
-            (by rw [hEqJ, hlimN]; omega) =
-          (jFinal, mem1') := by
-        rw [← hres]; simp only [hEqB, hEqK, hEqJ, hEqV]
-      rw [hcoreEq] at hsteps hJE
-      refine ⟨pcE, hiE, hpcE, hsteps, ?_⟩
-      have hszSet : (Frame.set hi desc.sJ jFinal okJ hhi).size = hi.size := Frame.set_size _ _ _ _ _
-      have hnsSet : fn.numSlots.toNat * 8 ≤ (Frame.set hi desc.sJ jFinal okJ hhi).size := by
-        rw [hszSet]; exact hns
-      have hhiSet : (Frame.set hi desc.sJ jFinal okJ hhi).size < USize.size := by
-        rw [hszSet]; exact hhi
-      refine ⟨hc.exitLiveSz, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
-      intro s hs hlv hA hB hszA hszB
-      rw [← getSlotD_eq hA hszA, ← getSlotD_eq hB hszB]
-      by_cases heq : s = desc.sJ
-      · subst heq
-        rw [getSlotD_set_same okJ hhi, hJE]
-      · rw [getSlotD_set_ne okJ hhi heq, hPres s hs heq hlv]
-    · cases hres
+    have hfit : (getSlotD hi desc.sBase).toNat +
+        (Frame.get hi desc.sJ okJ hhi + 1).toNat * 8 ≤ mem.size := by
+      rw [hEqB, hlimN]; exact hp.2.2.2
+    obtain ⟨pcE, hiE, hpcE, hsteps, hszE, hJE, hPres⟩ := sortShiftCore_steps hc
+      (Frame.get hi desc.sJ okJ hhi + 1) (getSlotD hi desc.sJ).toNat pc hi mem
+      hmem hhi hns hpc hfit (hEqJ ▸ hp.2.1) (by rw [hEqJ, hlimN]; omega) (Nat.le_refl _)
+    have hcoreEq :
+        sortShiftCore (getSlotD hi desc.sBase) (getSlotD hi desc.sKey) desc.sh
+          (Frame.get hi desc.sJ okJ hhi + 1) mem hmem hfit
+          (getSlotD hi desc.sJ) (getSlotD hi desc.sVal) (hEqJ ▸ hp.2.1)
+          (by rw [hEqJ, hlimN]; omega) =
+        (jFinal, mem1') := by
+      simp only [hEqB, hEqK, hEqJ, hEqV]; exact hr
+    rw [hcoreEq] at hsteps hJE
+    refine ⟨pcE, hiE, hpcE, hsteps, ?_⟩
+    have hszSet : (Frame.set hi desc.sJ jFinal okJ hhi).size = hi.size := Frame.set_size _ _ _ _ _
+    have hnsSet : fn.numSlots.toNat * 8 ≤ (Frame.set hi desc.sJ jFinal okJ hhi).size := by
+      rw [hszSet]; exact hns
+    have hhiSet : (Frame.set hi desc.sJ jFinal okJ hhi).size < USize.size := by
+      rw [hszSet]; exact hhi
+    refine ⟨hc.exitLiveSz, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
+    intro s hs hlv hA hB hszA hszB
+    rw [← getSlotD_eq hA hszA, ← getSlotD_eq hB hszB]
+    by_cases heq : s = desc.sJ
+    · subst heq
+      rw [getSlotD_set_same okJ hhi, hJE]
+    · rw [getSlotD_set_ne okJ hhi heq, hPres s hs heq hlv]
+  · cases hexec
 
 /-- **Concrete `PackedStepRel` + `VMSafeSteps` Wire Theorem (`sortShift_concrete_equiv`):**
 Directly feeds `Pack64StdKernelLemmas.packStepSpec_of_packedStepRel_liveAgree` (`<= std3`). -/
@@ -758,7 +757,7 @@ public theorem sortShift_concrete_equiv {P : Prog} {fn : FnInfo} {slice : Array 
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hexec : execSortShiftHi desc hi mem hhi = some (hi', mem')) :
+    (hexec : execSortShiftHi desc hi mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd,
       pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       PackedStepRel P ⟨pc, hi, mem, bank⟩ (.next pcEnd hiEnd mem' bank) ∧

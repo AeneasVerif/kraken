@@ -588,6 +588,446 @@ bounds check fails; otherwise returns `some (hi', mem')` with updated `sIdx` and
     else none
   else none
 
+private theorem checkLimbBounds_mem_size (kA kB : LimbSrcKind) (i lim pA na pB nb pOut : UInt64)
+    {m1 m2 : ByteArray} (hsz : m1.size = m2.size) :
+    checkLimbBounds kA kB i lim pA na pB nb pOut m1 =
+      checkLimbBounds kA kB i lim pA na pB nb pOut m2 := by
+  unfold checkLimbBounds; simp only [hsz]
+
+/-- Linear unboxed `runLimbKernelRaw` kernel given pre-checked `checkLimbBounds`. -/
+@[inline] def runLimbKernelRawOk (op : CarryOp) (kA kB : LimbSrcKind)
+    (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray)
+    (hchk : checkLimbBounds kA kB i lim pA na pB nb pOut mem = true) :
+    UInt64 × UInt64 × ByteArray :=
+  if hlt : i < lim then
+    have hsafe : LimbLoopSafe kA kB i lim pA na pB nb pOut mem.size := by
+      by_cases hsz : mem.size < USize.size
+      · refine ⟨hsz, fun _ => ?_⟩
+        have hltD : decide (i < lim) = true := decide_eq_true hlt
+        simp only [checkLimbBounds, hsz, ↓reduceDIte, hltD, Bool.not_true, Bool.false_or,
+          Bool.and_eq_true] at hchk
+        rcases hchk with ⟨⟨hA, hB⟩, hO⟩
+        have rangeOf : ∀ {lo hi base : UInt64},
+            rangeOkU64 mem.size.toUInt64 lo hi base = true →
+            ptrRangeSafe lo hi base mem.size := by
+          intro lo hi base hok hlt2
+          have hlt2D : decide (lo < hi) = true := decide_eq_true hlt2
+          unfold rangeOkU64 at hok
+          simp only [hlt2D, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+            decide_eq_true_eq] at hok
+          rcases hok with ⟨hb, hhi⟩
+          have hszNat : mem.size.toUInt64.toNat = mem.size := by
+            have := USize.size_le
+            rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+          have hbNat : base.toNat ≤ mem.size.toUInt64.toNat := hb
+          have hb' : base.toNat ≤ mem.size := by omega
+          have hsub : (mem.size.toUInt64 - base).toNat = mem.size - base.toNat := by
+            rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
+          have hshr : ((mem.size.toUInt64 - base) >>> 3).toNat =
+              (mem.size - base.toNat) / 8 := by
+            have hm : UInt64.toNat 3 % 64 = 3 := by decide
+            rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
+          have hhiNat : hi.toNat ≤ ((mem.size.toUInt64 - base) >>> 3).toNat := hhi
+          have hhi' : hi.toNat ≤ (mem.size - base.toNat) / 8 := by omega
+          omega
+        have srcOf : ∀ {k : LimbSrcKind} {base len : UInt64},
+            srcOkU64 k mem.size.toUInt64 i lim base len = true →
+            srcRangeSafe k i lim base len mem.size := by
+          intro k base len hs
+          cases k with
+          | zero => trivial
+          | uncond => exact rangeOf hs
+          | cond => exact rangeOf hs
+        exact ⟨srcOf hA, srcOf hB, rangeOf hO⟩
+      · simp [checkLimbBounds, hsz] at hchk
+    let (c', mem') :=
+      match op, kA, kB with
+      | .add, .cond, .cond =>
+        carryLoopCore .add .cond .cond i lim c pA na pB nb pOut mem hsafe
+      | .sub, .uncond, .cond =>
+        carryLoopCore .sub .uncond .cond i lim c pA na pB nb pOut mem hsafe
+      | .sub, .uncond, .uncond =>
+        carryLoopCore .sub .uncond .uncond i lim c pA na pB nb pOut mem hsafe
+      | .add, .uncond, .zero =>
+        carryLoopCore .add .uncond .zero i lim c pA na pB nb pOut mem hsafe
+      | .sub, .uncond, .zero =>
+        carryLoopCore .sub .uncond .zero i lim c pA na pB nb pOut mem hsafe
+      | op, kA, kB =>
+        carryLoopCore op kA kB i lim c pA na pB nb pOut mem hsafe
+    (lim, c', mem')
+  else
+    (i, c, mem)
+
+private theorem runLimbKernelRawOk_eq {op : CarryOp} {kA kB : LimbSrcKind}
+    {i lim c pA na pB nb pOut : UInt64} {mem : ByteArray}
+    (hchk : checkLimbBounds kA kB i lim pA na pB nb pOut mem = true) :
+    some (runLimbKernelRawOk op kA kB i lim c pA na pB nb pOut mem hchk) =
+      runLimbKernelRaw op kA kB i lim c pA na pB nb pOut mem := by
+  unfold runLimbKernelRawOk runLimbKernelRaw
+  simp only [hchk, ↓reduceDIte]
+  split <;> rfl
+
+/-- Linear `runLimbKernelRot` kernel given pre-checked `checkLimbBoundsRot`. -/
+@[inline] def runLimbKernelRotOk (op : CarryOp) (kA kB : LimbSrcKind)
+    (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray)
+    (hchk : checkLimbBoundsRot kA kB i lim pA na pB nb pOut mem = true) :
+    UInt64 × UInt64 × ByteArray :=
+  have hsz : mem.size < USize.size := by
+    by_cases h : mem.size < USize.size
+    · exact h
+    · simp [checkLimbBoundsRot, h] at hchk
+  have hparts : srcAddr1OkU64 kA mem.size.toUInt64 i pA na = true ∧
+      srcAddr1OkU64 kB mem.size.toUInt64 i pB nb = true ∧
+      addr8OkU64 mem.size.toUInt64 (limbAddr pOut i) = true ∧
+      checkLimbBounds kA kB (i + 1) lim pA na pB nb pOut mem = true := by
+    simpa [checkLimbBoundsRot, hsz, Bool.and_eq_true, and_assoc] using hchk
+  let av := readLimbFast1 kA i pA na mem hsz hparts.1
+  let bv := readLimbFast1 kB i pB nb mem hsz hparts.2.1
+  let (sum, c1) := stepCarry op av bv c
+  let outAddr := limbAddr pOut i
+  let hOut : outAddr.toUSize.toNat + 7 < mem.size := addr8OkU64_lt hsz hparts.2.2.1
+  let mem1 := st8 mem outAddr.toUSize sum hOut hsz
+  have hsz1 : mem1.size = mem.size := by
+    unfold mem1 st8; exact ByteArray.size_usetUInt64LE mem outAddr.toUSize sum (by omega)
+  have hchk1 : checkLimbBounds kA kB (i + 1) lim pA na pB nb pOut mem1 = true := by
+    rw [checkLimbBounds_mem_size kA kB (i + 1) lim pA na pB nb pOut hsz1]; exact hparts.2.2.2
+  runLimbKernelRawOk op kA kB (i + 1) lim c1 pA na pB nb pOut mem1 hchk1
+
+private theorem runLimbKernelRotOk_eq {op : CarryOp} {kA kB : LimbSrcKind}
+    {i lim c pA na pB nb pOut : UInt64} {mem : ByteArray}
+    (hchk : checkLimbBoundsRot kA kB i lim pA na pB nb pOut mem = true) :
+    some (runLimbKernelRotOk op kA kB i lim c pA na pB nb pOut mem hchk) =
+      runLimbKernelRot op kA kB i lim c pA na pB nb pOut mem := by
+  unfold runLimbKernelRotOk runLimbKernelRot
+  simp only [hchk, ↓reduceDIte]
+  exact runLimbKernelRawOk_eq _
+
+/-- Borrowed closure-free `LimbSrc` reader for `execLimbKernelHiLin`. -/
+@[inline] def limbReadSrcPtrHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (src : @& LimbSrc) : Option (UInt64 × UInt64) :=
+  match src with
+  | .zero => some (0, 0)
+  | .uncond ptr =>
+    if h : ptr.toNat * 8 + 7 < hi.size then some (Frame.get hi ptr h hhi, 0) else none
+  | .cond ptr len =>
+    if hp : ptr.toNat * 8 + 7 < hi.size then
+      if hl : len.toNat * 8 + 7 < hi.size then
+        some (Frame.get hi ptr hp hhi, Frame.get hi len hl hhi)
+      else none
+    else none
+
+/-- Execute a `LimbKernelDesc` directly on flat `ByteArray` `hi` and linear memory `mem`,
+threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero COW clone and zero closure alloc). -/
+@[noinline] def execLimbKernelHiLin (desc : @& LimbKernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Unit :=
+  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
+    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
+      if hsCarry : desc.sCarry.toNat * 8 + 7 < hi.size then
+        if hsOut : desc.sOut.toNat * 8 + 7 < hi.size then
+          match limbReadSrcPtrHi hi hhi desc.srcA, limbReadSrcPtrHi hi hhi desc.srcB with
+          | some (pA, na), some (pB, nb) =>
+            let i0 := Frame.get hi desc.sIdx hsIdx hhi
+            let lim := Frame.get hi desc.sLim hsLim hhi
+            let c0 := Frame.get hi desc.sCarry hsCarry hhi
+            let pOut := Frame.get hi desc.sOut hsOut hhi
+            if desc.isRotated then
+              if hchk : checkLimbBoundsRot desc.srcA.kind desc.srcB.kind
+                  i0 lim pA na pB nb pOut mem then
+                let (i', c', mem') := runLimbKernelRotOk desc.op desc.srcA.kind desc.srcB.kind
+                  i0 lim c0 pA na pB nb pOut mem hchk
+                let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                  unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                .ok () hi2 mem'
+              else .fallback hi mem
+            else
+              if hchk : checkLimbBounds desc.srcA.kind desc.srcB.kind
+                  i0 lim pA na pB nb pOut mem then
+                let (i', c', mem') := runLimbKernelRawOk desc.op desc.srcA.kind desc.srcB.kind
+                  i0 lim c0 pA na pB nb pOut mem hchk
+                if i0 < lim then
+                  let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                  have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                    unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                  let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                  .ok () hi2 mem'
+                else
+                  .ok () hi mem'
+              else .fallback hi mem
+          | _, _ => .fallback hi mem
+        else .fallback hi mem
+      else .fallback hi mem
+    else .fallback hi mem
+  else .fallback hi mem
+
+public theorem execLimbKernelHiLin_fallback_eq {desc : LimbKernelDesc}
+    {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    (h : execLimbKernelHiLin desc hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  unfold execLimbKernelHiLin at h
+  by_cases hsI : desc.sIdx.toNat * 8 + 7 < hi.size
+  · simp only [dite_eq_left hsI] at h
+    by_cases hsL : desc.sLim.toNat * 8 + 7 < hi.size
+    · simp only [dite_eq_left hsL] at h
+      by_cases hsC : desc.sCarry.toNat * 8 + 7 < hi.size
+      · simp only [dite_eq_left hsC] at h
+        by_cases hsO : desc.sOut.toNat * 8 + 7 < hi.size
+        · simp only [dite_eq_left hsO] at h
+          cases hA : limbReadSrcPtrHi hi hhi desc.srcA <;>
+            cases hB : limbReadSrcPtrHi hi hhi desc.srcB <;>
+            simp only [hA, hB] at h
+          case some.some =>
+            rename_i a b; rcases a with ⟨pA, na⟩; rcases b with ⟨pB, nb⟩
+            simp only at h
+            cases hrot : desc.isRotated <;> simp only [hrot, ↓reduceIte, Bool.false_eq_true] at h
+            · split at h
+              · by_cases hlt : Frame.get hi desc.sIdx hsI hhi < Frame.get hi desc.sLim hsL hhi <;>
+                  simp only [hlt, ↓reduceIte] at h <;> cases h
+              · cases h; exact ⟨rfl, rfl⟩
+            · split at h
+              · cases h
+              · cases h; exact ⟨rfl, rfl⟩
+          all_goals (cases h; exact ⟨rfl, rfl⟩)
+        · simp only [dite_eq_right hsO] at h; cases h; exact ⟨rfl, rfl⟩
+      · simp only [dite_eq_right hsC] at h; cases h; exact ⟨rfl, rfl⟩
+    · simp only [dite_eq_right hsL] at h; cases h; exact ⟨rfl, rfl⟩
+  · simp only [dite_eq_right hsI] at h; cases h; exact ⟨rfl, rfl⟩
+
+private theorem execLimbKernelHiLin_body_ok {op : CarryOp} {kA kB : LimbSrcKind}
+    {sIdx sLim sCarry sOut : Slot} {isRot : Bool}
+    {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    (hsI : sIdx.toNat * 8 + 7 < hi.size) (hsL : sLim.toNat * 8 + 7 < hi.size)
+    (hsC : sCarry.toNat * 8 + 7 < hi.size) (hsO : sOut.toNat * 8 + 7 < hi.size)
+    (pA na pB nb : UInt64)
+    (h : (let i0 := Frame.get hi sIdx hsI hhi
+          let lim := Frame.get hi sLim hsL hhi
+          let c0 := Frame.get hi sCarry hsC hhi
+          let pOut := Frame.get hi sOut hsO hhi
+          if isRot then
+            if hchk : checkLimbBoundsRot kA kB i0 lim pA na pB nb pOut mem then
+              let (i', c', mem1) :=
+                runLimbKernelRotOk op kA kB i0 lim c0 pA na pB nb pOut mem hchk
+              let hi1 := Frame.set hi sIdx i' hsI hhi
+              have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+              have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+                unfold Frame.SlotOk; rw [hsz1]; exact hsC
+              let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+              KernelLinOut.ok () hi2 mem1
+            else KernelLinOut.fallback hi mem
+          else
+            if hchk : checkLimbBounds kA kB i0 lim pA na pB nb pOut mem then
+              let (i', c', mem1) :=
+                runLimbKernelRawOk op kA kB i0 lim c0 pA na pB nb pOut mem hchk
+              if i0 < lim then
+                let hi1 := Frame.set hi sIdx i' hsI hhi
+                have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+                have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+                  unfold Frame.SlotOk; rw [hsz1]; exact hsC
+                let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                KernelLinOut.ok () hi2 mem1
+              else KernelLinOut.ok () hi mem1
+            else KernelLinOut.fallback hi mem) = KernelLinOut.ok () hi' mem') :
+    (let i0 := Frame.get hi sIdx hsI hhi
+     let lim := Frame.get hi sLim hsL hhi
+     let c0 := Frame.get hi sCarry hsC hhi
+     let pOut := Frame.get hi sOut hsO hhi
+     if isRot then
+       match runLimbKernelRot op kA kB i0 lim c0 pA na pB nb pOut mem with
+       | none => none
+       | some (i', c', mem1) =>
+         let hi1 := Frame.set hi sIdx i' hsI hhi
+         have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+         have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+           unfold Frame.SlotOk; rw [hsz1]; exact hsC
+         let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+         some (hi2, mem1)
+     else
+       match runLimbKernelRaw op kA kB i0 lim c0 pA na pB nb pOut mem with
+       | none => none
+       | some (i', c', mem1) =>
+         if i0 < lim then
+           let hi1 := Frame.set hi sIdx i' hsI hhi
+           have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+           have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+             unfold Frame.SlotOk; rw [hsz1]; exact hsC
+           let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+           some (hi2, mem1)
+         else some (hi, mem1)) = some (hi', mem') := by
+  dsimp only at h ⊢
+  cases isRot
+  · rw [ite_eq_right Bool.false_ne_true] at h
+    rw [ite_eq_right Bool.false_ne_true]
+    split at h
+    · rename_i hchk
+      rw [← runLimbKernelRawOk_eq hchk]
+      generalize runLimbKernelRawOk op kA kB _ _ _ pA na pB nb _ mem hchk = res at h ⊢
+      rcases res with ⟨i', c', mem1⟩
+      dsimp only at h ⊢
+      split at h
+      · split
+        · cases h; rfl
+        · contradiction
+      · split
+        · contradiction
+        · cases h; rfl
+    · cases h
+  · rw [ite_eq_left rfl] at h
+    rw [ite_eq_left rfl]
+    split at h
+    · rename_i hchk
+      rw [← runLimbKernelRotOk_eq hchk]
+      generalize runLimbKernelRotOk op kA kB _ _ _ pA na pB nb _ mem hchk = res at h ⊢
+      rcases res with ⟨i', c', mem1⟩
+      cases h; rfl
+    · cases h
+
+private theorem execLimbKernelHiLin_stepB_ok {op : CarryOp} {kA : LimbSrcKind} {srcB : LimbSrc}
+    {sIdx sLim sCarry sOut : Slot} {isRot : Bool}
+    {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    (hsI : sIdx.toNat * 8 + 7 < hi.size) (hsL : sLim.toNat * 8 + 7 < hi.size)
+    (hsC : sCarry.toNat * 8 + 7 < hi.size) (hsO : sOut.toNat * 8 + 7 < hi.size)
+    (pA na : UInt64)
+    (h : (match (some (pA, na) : Option (UInt64 × UInt64)), limbReadSrcPtrHi hi hhi srcB with
+          | some (pA1, na1), some (pB, nb) =>
+            let i0 := Frame.get hi sIdx hsI hhi
+            let lim := Frame.get hi sLim hsL hhi
+            let c0 := Frame.get hi sCarry hsC hhi
+            let pOut := Frame.get hi sOut hsO hhi
+            if isRot then
+              if hchk : checkLimbBoundsRot kA srcB.kind i0 lim pA1 na1 pB nb pOut mem then
+                let (i', c', mem1) :=
+                  runLimbKernelRotOk op kA srcB.kind i0 lim c0 pA1 na1 pB nb pOut mem hchk
+                let hi1 := Frame.set hi sIdx i' hsI hhi
+                have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+                have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+                  unfold Frame.SlotOk; rw [hsz1]; exact hsC
+                let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                KernelLinOut.ok () hi2 mem1
+              else KernelLinOut.fallback hi mem
+            else
+              if hchk : checkLimbBounds kA srcB.kind i0 lim pA1 na1 pB nb pOut mem then
+                let (i', c', mem1) :=
+                  runLimbKernelRawOk op kA srcB.kind i0 lim c0 pA1 na1 pB nb pOut mem hchk
+                if i0 < lim then
+                  let hi1 := Frame.set hi sIdx i' hsI hhi
+                  have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+                  have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+                    unfold Frame.SlotOk; rw [hsz1]; exact hsC
+                  let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                  KernelLinOut.ok () hi2 mem1
+                else KernelLinOut.ok () hi mem1
+              else KernelLinOut.fallback hi mem
+          | _, _ => KernelLinOut.fallback hi mem) = KernelLinOut.ok () hi' mem') :
+    (let readSlot (s : Slot) : Option UInt64 :=
+       if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
+     match (some (pA, na) : Option (UInt64 × UInt64)),
+       match srcB with
+       | .zero => some (0, 0)
+       | .uncond ptr => match readSlot ptr with | some p => some (p, 0) | none => none
+       | .cond ptr len =>
+         match readSlot ptr, readSlot len with
+         | some p, some l => some (p, l)
+         | _, _ => none
+     with
+     | some (pA1, na1), some (pB, nb) =>
+       let i0 := Frame.get hi sIdx hsI hhi
+       let lim := Frame.get hi sLim hsL hhi
+       let c0 := Frame.get hi sCarry hsC hhi
+       let pOut := Frame.get hi sOut hsO hhi
+       if isRot then
+         match runLimbKernelRot op kA srcB.kind i0 lim c0 pA1 na1 pB nb pOut mem with
+         | none => none
+         | some (i', c', mem1) =>
+           let hi1 := Frame.set hi sIdx i' hsI hhi
+           have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+           have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+             unfold Frame.SlotOk; rw [hsz1]; exact hsC
+           let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+           some (hi2, mem1)
+       else
+         match runLimbKernelRaw op kA srcB.kind i0 lim c0 pA1 na1 pB nb pOut mem with
+         | none => none
+         | some (i', c', mem1) =>
+           if i0 < lim then
+             let hi1 := Frame.set hi sIdx i' hsI hhi
+             have hsz1 : hi1.size = hi.size := Frame.set_size hi sIdx i' hsI hhi
+             have hsCarry1 : Frame.SlotOk hi1 sCarry := by
+               unfold Frame.SlotOk; rw [hsz1]; exact hsC
+             let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
+             some (hi2, mem1)
+           else some (hi, mem1)
+     | _, _ => none) = some (hi', mem') := by
+  unfold limbReadSrcPtrHi at h
+  dsimp only at h ⊢
+  cases srcB with
+  | zero =>
+    dsimp only at h ⊢
+    exact execLimbKernelHiLin_body_ok hsI hsL hsC hsO pA na 0 0 h
+  | uncond pB =>
+    dsimp only at h ⊢
+    by_cases hpB : pB.toNat * 8 + 7 < hi.size
+    · rw [dite_eq_left hpB] at h; rw [dite_eq_left hpB]
+      dsimp only at h ⊢
+      exact execLimbKernelHiLin_body_ok hsI hsL hsC hsO pA na (Frame.get hi pB hpB hhi) 0 h
+    · rw [dite_eq_right hpB] at h; dsimp only at h; cases h
+  | cond pB lB =>
+    dsimp only at h ⊢
+    by_cases hpB : pB.toNat * 8 + 7 < hi.size
+    · rw [dite_eq_left hpB] at h; rw [dite_eq_left hpB]
+      by_cases hlB : lB.toNat * 8 + 7 < hi.size
+      · rw [dite_eq_left hlB] at h; rw [dite_eq_left hlB]
+        dsimp only at h ⊢
+        exact execLimbKernelHiLin_body_ok hsI hsL hsC hsO pA na
+          (Frame.get hi pB hpB hhi) (Frame.get hi lB hlB hhi) h
+      · rw [dite_eq_right hlB] at h; dsimp only at h; cases h
+    · rw [dite_eq_right hpB] at h; dsimp only at h; cases h
+
+public theorem execLimbKernelHiLin_ok_eq {desc : LimbKernelDesc}
+    {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    (h : execLimbKernelHiLin desc hi mem hhi = .ok () hi' mem') :
+    execLimbKernelHi desc hi mem hhi = some (hi', mem') := by
+  rcases desc with ⟨op, srcA, srcB, sOut, sIdx, sLim, sCarry, hdrOff, bodyOff, exitOff, isRot⟩
+  unfold execLimbKernelHiLin at h
+  unfold execLimbKernelHi
+  by_cases hsI : sIdx.toNat * 8 + 7 < hi.size
+  · rw [dite_eq_left hsI] at h; rw [dite_eq_left hsI]
+    by_cases hsL : sLim.toNat * 8 + 7 < hi.size
+    · rw [dite_eq_left hsL] at h; rw [dite_eq_left hsL]
+      by_cases hsC : sCarry.toNat * 8 + 7 < hi.size
+      · rw [dite_eq_left hsC] at h; rw [dite_eq_left hsC]
+        by_cases hsO : sOut.toNat * 8 + 7 < hi.size
+        · rw [dite_eq_left hsO] at h; rw [dite_eq_left hsO]
+          unfold limbReadSrcPtrHi at h
+          cases srcA with
+          | zero =>
+            dsimp only at h ⊢
+            exact execLimbKernelHiLin_stepB_ok hsI hsL hsC hsO 0 0 h
+          | uncond pA =>
+            dsimp only at h ⊢
+            by_cases hpA : pA.toNat * 8 + 7 < hi.size
+            · rw [dite_eq_left hpA] at h; rw [dite_eq_left hpA]
+              dsimp only at h ⊢
+              exact execLimbKernelHiLin_stepB_ok hsI hsL hsC hsO (Frame.get hi pA hpA hhi) 0 h
+            · rw [dite_eq_right hpA] at h; dsimp only at h; cases h
+          | cond pA lA =>
+            dsimp only at h ⊢
+            by_cases hpA : pA.toNat * 8 + 7 < hi.size
+            · rw [dite_eq_left hpA] at h; rw [dite_eq_left hpA]
+              by_cases hlA : lA.toNat * 8 + 7 < hi.size
+              · rw [dite_eq_left hlA] at h; rw [dite_eq_left hlA]
+                dsimp only at h ⊢
+                exact execLimbKernelHiLin_stepB_ok hsI hsL hsC hsO
+                  (Frame.get hi pA hpA hhi) (Frame.get hi lA hlA hhi) h
+              · rw [dite_eq_right hlA] at h; dsimp only at h; cases h
+            · rw [dite_eq_right hpA] at h; dsimp only at h; cases h
+        · rw [dite_eq_right hsO] at h; cases h
+      · rw [dite_eq_right hsC] at h; cases h
+    · rw [dite_eq_right hsL] at h; cases h
+  · rw [dite_eq_right hsI] at h; cases h
+
 /-! ## 3. Symbolic Loop Recognizer & Decidable Validator -/
 
 /-- Symbolic value tracked within a single loop body iteration. -/

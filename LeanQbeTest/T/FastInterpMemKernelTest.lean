@@ -119,7 +119,11 @@ private def liveFrameEq (ns : Nat) (exitLive : Array Bool) (fA fB : List UInt64)
     !(exitLive.getD s false) || fA.getD s 0 == fB.getD s 0
 
 private def execHi (d : MemKernelDesc) (hi mem : ByteArray) : Option (ByteArray × ByteArray) :=
-  if h : hi.size < USize.size then execMemKernelHi d hi mem h else none
+  if h : hi.size < USize.size then
+    match execMemKernelHi d hi mem h with
+    | .ok _ hi' mem' => some (hi', mem')
+    | .fallback _ _ => none
+  else none
 
 private def checkDifferential (P : Prog) (fn : FnInfo) (d : MemKernelDesc)
     (initFrame : List UInt64) (initMem : ByteArray) (fuel : Nat := 20000) : Bool :=

@@ -158,8 +158,8 @@ Returns `none` iff the `O(1)` up-front bounds check fails; otherwise returns
     none
 
 /-- Flat-frame executor for `SortShiftDesc` (ready for `Pack64VM`). -/
-@[inline] def execSortShiftHi (desc : SortShiftDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : Option (ByteArray × ByteArray) :=
+@[noinline] def execSortShiftHi (desc : @& SortShiftDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Unit :=
   if hsJ : desc.sJ.toNat * 8 + 7 < hi.size then
     if hsB : desc.sBase.toNat * 8 + 7 < hi.size then
       if hsV : desc.sVal.toNat * 8 + 7 < hi.size then
@@ -168,15 +168,38 @@ Returns `none` iff the `O(1)` up-front bounds check fails; otherwise returns
           let base := Frame.get hi desc.sBase hsB hhi
           let val0 := Frame.get hi desc.sVal hsV hhi
           let key := Frame.get hi desc.sKey hsK hhi
-          match sortShiftU64 j0 base val0 key desc.sh mem with
-          | none => none
-          | some (jFinal, mem') =>
-            let hi' := Frame.set hi desc.sJ jFinal hsJ hhi
-            some (hi', mem')
-        else none
-      else none
-    else none
-  else none
+          if hok : checkSortShiftBounds j0 base mem then
+            have hp := sortShiftBounds_props hok
+            have hlimN : (j0 + 1).toNat = j0.toNat + 1 := by
+              rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl,
+                Nat.mod_eq_of_lt hp.2.2.1]
+            let r :=
+              sortShiftCore base key desc.sh (j0 + 1) mem hp.1 (hlimN ▸ hp.2.2.2)
+                j0 val0 hp.2.1 (by omega)
+            let hi' := Frame.set hi desc.sJ r.1 hsJ hhi
+            .ok () hi' r.2
+          else .fallback hi mem
+        else .fallback hi mem
+      else .fallback hi mem
+    else .fallback hi mem
+  else .fallback hi mem
+
+public theorem execSortShiftHi_fallback_eq {desc : SortShiftDesc} {hi mem hi' mem' : ByteArray}
+    {hhi : hi.size < USize.size}
+    (h : execSortShiftHi desc hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  unfold execSortShiftHi at h
+  by_cases hJ : desc.sJ.toNat * 8 + 7 < hi.size <;> simp only [hJ, ↓reduceDIte] at h
+  · by_cases hB : desc.sBase.toNat * 8 + 7 < hi.size <;> simp only [hB, ↓reduceDIte] at h
+    · by_cases hV : desc.sVal.toNat * 8 + 7 < hi.size <;> simp only [hV, ↓reduceDIte] at h
+      · by_cases hK : desc.sKey.toNat * 8 + 7 < hi.size <;> simp only [hK, ↓reduceDIte] at h
+        · by_cases hok : checkSortShiftBounds (Frame.get hi desc.sJ hJ hhi)
+              (Frame.get hi desc.sBase hB hhi) mem = true <;>
+            simp only [hok, ↓reduceDIte] at h <;> cases h <;> exact ⟨rfl, rfl⟩
+        · cases h; exact ⟨rfl, rfl⟩
+      · cases h; exact ⟨rfl, rfl⟩
+    · cases h; exact ⟨rfl, rfl⟩
+  · cases h; exact ⟨rfl, rfl⟩
 
 /-! ## 3. Decidable Structural Pattern Recognizer (`checkSortShiftAt`) -/
 

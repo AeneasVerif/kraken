@@ -29,15 +29,6 @@ def parse_workspace_imports(path: Path) -> list[str]:
 def resolve_module_closure(root: Path, kir: Path, mod_name: str, memo: dict[str, list[str]]) -> list[str]:
     if mod_name in memo:
         return memo[mod_name]
-    setup_p = kir / (mod_name.replace(".", "/") + ".setup.json")
-    if setup_p.is_file():
-        setup = json.loads(setup_p.read_text(encoding="utf-8"))
-        mods = [
-            m for m in (*setup.get("importArts", {}).keys(), setup.get("name", mod_name))
-            if m.startswith(("LeanQbe", "Kraken"))
-        ]
-        memo[mod_name] = list(dict.fromkeys(mods))
-        return memo[mod_name]
 
     visited: set[str] = set()
     ordered: list[str] = []
@@ -46,17 +37,18 @@ def resolve_module_closure(root: Path, kir: Path, mod_name: str, memo: dict[str,
         if m in visited or not m.startswith(("LeanQbe", "Kraken")):
             return
         visited.add(m)
-        sp = kir / (m.replace(".", "/") + ".setup.json")
-        if sp.is_file():
-            for dep in json.loads(sp.read_text(encoding="utf-8")).get("importArts", {}).keys():
-                if dep.startswith(("LeanQbe", "Kraken")) and dep not in visited:
-                    visited.add(dep)
-                    ordered.append(dep)
-            ordered.append(m)
-            return
+        # Walk `.lean` imports before checking `.setup.json` because under Lean 4 `module` files,
+        # `.setup.json["importArts"]` omits transitive private `import`s even though `.c` files
+        # still call their initializers at native link time.
         src_p = root / (m.replace(".", "/") + ".lean")
         if src_p.is_file():
             for dep in parse_workspace_imports(src_p):
+                dfs(dep)
+            ordered.append(m)
+            return
+        sp = kir / (m.replace(".", "/") + ".setup.json")
+        if sp.is_file():
+            for dep in json.loads(sp.read_text(encoding="utf-8")).get("importArts", {}).keys():
                 dfs(dep)
         ordered.append(m)
 
