@@ -28,7 +28,7 @@ import sync_hubs as sh  # noqa: E402
 
 class TestHubIsolationAndNoLegacy(unittest.TestCase):
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 12)
+        self.assertEqual(len(sh.ALL_HUBS), 11)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -478,18 +478,14 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             cl = local_closure(test_mod)
             # CoreHub includes pure decoupling helpers (`CompileGuard`, `MainCertInlineProof`),
             # N5 `OptFlat*`/`MainFlat*`, and split lemma modules (still decoupled from Kissat,
-            # Wasm, and non-core Logic helpers).
+            # Wasm, and FastInterp).
             self.assertLess(len(cl), 320, f"{test_mod} closure too large: {len(cl)}")
             kissat = [m for m in cl if "Examples.Kissat" in m]
             self.assertEqual(kissat, [], f"{test_mod} leaked Kissat modules: {kissat[:5]}")
             trimmed = [
                 m
                 for m in cl
-                if m.startswith("LeanQbe.T.Wasm.")
-                or m
-                in {
-                    "LeanQbe.T.Logic.CanonicalEnv",
-                }
+                if m.startswith(("LeanQbe.T.Wasm.", "LeanQbe.T.FastInterp."))
             ]
             self.assertEqual(trimmed, [], f"{test_mod} leaked trimmed modules: {trimmed[:5]}")
 
@@ -503,11 +499,12 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             sh.classify_module("LeanQbe.T.FastInterp.BenchMain"),
             "LeanQbe.T.Examples.Hub",
         )
-        for mod in ("LeanQbe.T.Logic.CanonicalEnv",):
-            self.assertEqual(sh.classify_module(mod), "LeanQbe.T.Logic.ExtraHub")
+        self.assertEqual(
+            sh.classify_module("LeanQbe.T.Logic.CanonicalEnv"),
+            "LeanQbe.T.CoreHub",
+        )
         for hub in (
             "LeanQbe.T.Wasm.Hub",
-            "LeanQbe.T.Logic.ExtraHub",
             "LeanQbe.T.FastInterp.Hub",
         ):
             self.assertIn(hub, sh.ALL_HUBS)
@@ -516,12 +513,6 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         for mod in core_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
             self.assertFalse(mod.startswith("LeanQbe.T.FastInterp."), mod)
-            self.assertNotIn(
-                mod,
-                {
-                    "LeanQbe.T.Logic.CanonicalEnv",
-                },
-            )
 
     def test_optional_lakefile_targets_preserve_defaults(self) -> None:
         data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
