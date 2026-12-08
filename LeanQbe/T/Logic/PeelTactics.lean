@@ -101,23 +101,25 @@ partial def findStuckScrut? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Bool))
           return r
         if let some s ← findDeepDiscr? d then
           return some (s, false)
+        let d' ← whnfCore d
+        if !(← isHeadCtor d') then
+          let dTy ← whnf (← inferType d')
+          if dTy.isAppOfArity ``Prod 2 || dTy.isAppOfArity ``PProd 2 then
+            return some (d, false)
     let x' ← whnfCore x
     if x' != x then
       return (← findStuckScrut? x')
-  if x.isAppOfArity ``ite 5 then
+  if x.isAppOfArity ``ite 5 || x.isAppOfArity ``dite 5 then
     let c := x.getArg! 1
     if !c.hasLooseBVars then
       if let some b ← staticBoolEq? c then
-        let br := x.getArg! (if b then 3 else 4)
-        if let some r ← findStuckScrut? br then return r
-        if let some s ← findDeepDiscr? br then return some (s, false)
+        if x.isAppOfArity ``ite 5 then
+          let br := x.getArg! (if b then 3 else 4)
+          if let some r ← findStuckScrut? br then return r
+          if let some s ← findDeepDiscr? br then return some (s, false)
         return none
       if !(← isHeadCtor c) then
         return some (c, true)
-  if x.isAppOfArity ``dite 5 then
-    let c := x.getArg! 1
-    if !c.hasLooseBVars && !(← isHeadCtor c) then
-      return some (c, true)
   if x.isAppOfArity ``cond 4 then
     let c := x.getArg! 1
     if !c.hasLooseBVars && !(← isHeadCtor c) then
@@ -160,24 +162,49 @@ partial def findStuckScrut? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Bool))
     let pa := mkApp p a
     if !pa.hasLooseBVars && !(← isHeadCtor pa) then
       return some (pa, false)
-  if x.isAppOfArity ``Option.casesOn 5 ||
+  if x.isAppOfArity ``Option.casesOn 5 || x.isAppOfArity ``Option.rec 5 ||
       x.isAppOfArity `LeanQbe.T.InterpResult.casesOn 5 then
     let s := x.getArg! 4
-    if !s.hasLooseBVars && !(← isHeadCtor s) then
-      return some (s, false)
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
   if x.isAppOfArity ``Except.casesOn 6 || x.isAppOfArity ``Sum.casesOn 6 then
     let s := x.getArg! 3
-    if !s.hasLooseBVars && !(← isHeadCtor s) then
-      return some (s, false)
-  if x.isAppOfArity ``Bool.casesOn 3 || x.isAppOfArity ``Decidable.casesOn 4 then
-    let s := x.getArg! (if x.isAppOfArity ``Bool.casesOn 3 then 2 else 3)
-    if !s.hasLooseBVars && !(← isHeadCtor s) then
-      return some (s, false)
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
+  if x.isAppOfArity ``Except.rec 6 then
+    let s := x.getArg! 5
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
+  if x.isAppOfArity ``Bool.casesOn 3 then
+    let s := x.getArg! 2
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
+  if x.isAppOfArity ``Decidable.casesOn 4 || x.isAppOfArity ``Bool.rec 4 then
+    let s := x.getArg! 3
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
+  if x.isAppOfArity ``Prod.casesOn 5 then
+    let s := x.getArg! 3
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
+  if x.isAppOfArity ``Prod.rec 5 then
+    let s := x.getArg! 4
+    if !s.hasLooseBVars then
+      if let some r ← findStuckScrut? s then return r
+      if !(← isHeadCtor s) then return some (s, false)
   match x with
   | .app f a =>
     if let some r ← findStuckScrut? f then return r
     findStuckScrut? a
-  | .letE _ _ v _ _ => findStuckScrut? v
+  | .letE _ _ v b _ =>
+    if let some r ← findStuckScrut? v then return r
+    findStuckScrut? (b.instantiate1 v)
   | .proj _ _ s => findStuckScrut? s
   | _ => return none
 
@@ -192,7 +219,10 @@ def tryCloseBranchAtHyps (hyps : Array (TSyntax `ident)) : TacticM Bool := do
           first
           | contradiction
           | ((try dsimp only [$wpIdent:ident] at $hIdent:ident); cases $hIdent:ident; done)
-          | (simp only [Option.some.injEq, Except.ok.injEq, reduceCtorEq] at $hIdent:ident;
+          | (simp only [Option.some.injEq, Except.ok.injEq, Bool.and_false, Bool.false_and,
+              Bool.and_true, Bool.true_and, Bool.or_false, Bool.false_or, Bool.or_true,
+              Bool.true_or, Bool.not_true, Bool.not_false, Bool.true_eq_false,
+              Bool.false_eq_true, reduceCtorEq] at $hIdent:ident
              contradiction)
           | exact False.elim ($hIdent:ident rfl)
           | exact ($hIdent:ident).elim
@@ -202,7 +232,10 @@ def tryCloseBranchAtHyps (hyps : Array (TSyntax `ident)) : TacticM Bool := do
           first
           | contradiction
           | (cases $hIdent:ident; done)
-          | (simp only [Option.some.injEq, Except.ok.injEq, reduceCtorEq] at $hIdent:ident;
+          | (simp only [Option.some.injEq, Except.ok.injEq, Bool.and_false, Bool.false_and,
+              Bool.and_true, Bool.true_and, Bool.or_false, Bool.false_or, Bool.or_true,
+              Bool.true_or, Bool.not_true, Bool.not_false, Bool.true_eq_false,
+              Bool.false_eq_true, reduceCtorEq] at $hIdent:ident
              contradiction)
           | exact False.elim ($hIdent:ident rfl)
           | exact ($hIdent:ident).elim
@@ -216,24 +249,26 @@ def tryCloseBranchAtHyps (hyps : Array (TSyntax `ident)) : TacticM Bool := do
 private def normMonadAtHyp (hIdent : TSyntax `ident) : TacticM Unit := do
   try
     evalTactic (← `(tactic|
-      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Functor.map, MonadExcept.throw,
-        MonadExceptOf.throw, throwThe, Option.bind, Option.map, Option.guard,
+      (try dsimp only [bind, Bind.bind, Monad.toBind, pure, Pure.pure, Functor.map,
+        MonadExcept.throw, MonadExceptOf.throw, throwThe, Option.bind, Option.map, Option.guard,
         Except.bind, Except.map, Except.pure] at $hIdent:ident) <;>
       (try simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind,
         Option.map_some, Option.map_none, Bool.true_eq_true, Bool.false_eq_true,
-        Bool.not_true, Bool.not_false, ↓reduceIte, ite_true, ite_false] at $hIdent:ident) <;>
+        Bool.not_true, Bool.not_false, Bool.cond_true, Bool.cond_false,
+        ↓reduceIte, ↓reduceDIte, ite_true, ite_false, dite_true, dite_false] at $hIdent:ident) <;>
       (try dsimp only at $hIdent:ident)))
   catch _ => pure ()
 
 private def normMonadAtGoal : TacticM Unit := do
   try
     evalTactic (← `(tactic|
-      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Functor.map, MonadExcept.throw,
-        MonadExceptOf.throw, throwThe, Option.bind, Option.map, Option.guard,
+      (try dsimp only [bind, Bind.bind, Monad.toBind, pure, Pure.pure, Functor.map,
+        MonadExcept.throw, MonadExceptOf.throw, throwThe, Option.bind, Option.map, Option.guard,
         Except.bind, Except.map, Except.pure]) <;>
       (try simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind,
         Option.map_some, Option.map_none, Bool.true_eq_true, Bool.false_eq_true,
-        Bool.not_true, Bool.not_false, ↓reduceIte, ite_true, ite_false]) <;>
+        Bool.not_true, Bool.not_false, Bool.cond_true, Bool.cond_false,
+        ↓reduceIte, ↓reduceDIte, ite_true, ite_false, dite_true, dite_false]) <;>
       (try dsimp only)))
   catch _ => pure ()
 
@@ -252,13 +287,27 @@ private def applyIteSplitAtHyps (condIdent : TSyntax `ident)
   let mut madeProgress := false
   for hId in hyps do
     normMonadAtHyp hId
+    let tyBefore ← withMainContext do
+      let some d := (← getLCtx).findFromUserName? hId.getId | return none
+      return some (← instantiateMVars d.type)
     let rwOk ← try
       evalTactic (← `(tactic|
         first
         | rw [ite_eq_left $condIdent:ident] at $hId:ident
-        | rw [ite_eq_right $condIdent:ident] at $hId:ident))
+        | rw [ite_eq_right $condIdent:ident] at $hId:ident
+        | rw [dite_eq_left $condIdent:ident] at $hId:ident
+        | rw [dite_eq_right $condIdent:ident] at $hId:ident))
       pure true
-    catch _ => pure false
+    catch _ =>
+      try
+        evalTactic (← `(tactic|
+          (try dsimp only at $hId:ident) <;>
+          simp only [$condIdent:ident, ↓reduceIte, ↓reduceDIte] at $hId:ident))
+        let tyAfter ← withMainContext do
+          let some d := (← getLCtx).findFromUserName? hId.getId | return none
+          return some (← instantiateMVars d.type)
+        pure (tyAfter != tyBefore)
+      catch _ => pure false
     if rwOk then madeProgress := true
     normMonadAtHyp hId
   return madeProgress
@@ -308,10 +357,29 @@ def peelStepAtHyps (hyps : Array (TSyntax `ident)) : TacticM Bool := do
     setGoals (survivors ++ gs1.drop newCount)
     return true
   else
+    let isProdFVar ← goal.withContext do
+      if !scrut.isFVar then return false
+      let sTy ← whnf (← inferType scrut)
+      return sTy.isAppOfArity ``Prod 2 || sTy.isAppOfArity ``PProd 2
     let scrutStx ← goal.withContext do delabFull scrut
+    let gs0 ← getGoals
+    if isProdFVar then
+      evalTactic (← `(tactic| cases $scrutStx:term))
+      let gs1 ← getGoals
+      let newCount := gs1.length - (gs0.length - 1)
+      let mut survivors : List MVarId := []
+      for i in [:newCount] do
+        setGoals [gs1[i]!]
+        for hId in hyps do
+          normMonadAtHyp hId
+        normMonadAtGoal
+        let dead ← tryCloseBranchAtHyps hyps
+        if !dead then
+          survivors := survivors ++ (← getGoals)
+      setGoals (survivors ++ gs1.drop newCount)
+      return true
     let eqName ← withMainContext do mkFreshUserName `hpeel
     let eqIdent := mkIdent eqName
-    let gs0 ← getGoals
     evalTactic (← `(tactic| cases $eqIdent:ident : $scrutStx:term))
     let gs1 ← getGoals
     let newCount := gs1.length - (gs0.length - 1)
@@ -406,14 +474,15 @@ def peelOneNamed (hIdent : TSyntax `ident) (pat? : Option (TSyntax `rcasesPat))
               setGoals [subg']
               let tmpIdent := mkIdent tmpName
               evalTactic (← `(tactic| rcases $tmpIdent:ident with $pat:rcasesPat))
+              normMonadAtHyp hIdent
       survivors := survivors ++ (← getGoals)
   setGoals (survivors ++ gs1.drop newCount)
 
 elab_rules : tactic
   | `(tactic| peel_det $h:ident) => do
-    peelLoop #[h] 24
+    peelLoop #[h] 48
   | `(tactic| peel_det [$hs:ident,*]) => do
-    peelLoop hs.getElems 24
+    peelLoop hs.getElems 48
   | `(tactic| peel1 $h:ident => $pat:rcasesPat $hx:ident) => do
     peelOneNamed h (some pat) hx
   | `(tactic| peel1 $h:ident) => do

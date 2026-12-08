@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Dag.Sound
 import Init.Omega
+import LeanQbe.T.Logic.PeelTactics
+meta import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # Semantic Soundness of RARE Patterns & Rules (`Cpc.Rare.Sem`)
@@ -695,116 +697,58 @@ theorem dag_intLitAt?_evalDagNode {d : Dag.DagView} (M : Model d.sig) {nid : Nat
     d.nodeSort nid = .int ∧ d.nodeBitWidth nid = 0 ∧
       d.evalDagNode M nid env = ⟨.int, z⟩ := by
   unfold Dag.DagView.intLitAt? at hz
-  cases hr : d.nodeRec? nid with
-  | none => rw [hr] at hz; simp [bind, Option.bind] at hz
-  | some r =>
-    rw [hr] at hz
-    simp only [bind, Option.bind] at hz
-    cases har : (r.ar != .literal) with
-    | true => simp [har] at hz
-    | false =>
-      simp only [har, Bool.false_eq_true, ↓reduceIte] at hz
-      have harEq : r.ar = .literal := arityCode_eq_of_bne_false har
-      cases hbad : (d.sortOf r.sortId.toNat != .int ||
-          decide (r.a0.toNat + r.a1.toNat > (d.litsForNode nid).size)) with
-      | true => simp [hbad] at hz
-      | false =>
-        simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hz
-        have hsortEq : d.sortOf r.sortId.toNat = .int :=
-          eq_of_bne_false (bool_or_false_left hbad)
-        have hsortInt : d.nodeSort nid = .int := by simp [Dag.DagView.nodeSort, hr, hsortEq]
-        have hbw0 : d.nodeBitWidth nid = 0 := by simp [Dag.DagView.nodeBitWidth, hsortInt]
-        cases hlim : extractLitLimbs? (d.litsForNode nid) r.a0.toNat r.a1.toNat with
-        | none => simp [hlim] at hz
-        | some limbs =>
-          simp only [hlim] at hz
-          by_cases hpos : r.op == NodeOp.intPos.toUInt16
-          · simp only [hpos, ↓reduceIte] at hz
-            split at hz
-            · simp only [Option.some.injEq] at hz; subst hz
-              refine ⟨hsortInt, hbw0, ?_⟩
-              exact d.evalDagNode_intPos M hr (beq_iff_eq.mp hpos) harEq hlim env
-            · simp at hz
-          · simp only [hpos, Bool.false_eq_true, ↓reduceIte] at hz
-            by_cases hneg : r.op == NodeOp.intNeg.toUInt16
-            · simp only [hneg, ↓reduceIte] at hz
-              split at hz
-              · simp only [Option.some.injEq] at hz; subst hz
-                refine ⟨hsortInt, hbw0, ?_⟩
-                exact d.evalDagNode_intNeg M hr (beq_iff_eq.mp hneg) harEq hlim env
-              · simp at hz
-            · simp [hneg] at hz
+  peel1 hz => r hr; peel1 hz => _ har; peel1 hz => _ hbad; peel1 hz => limbs hlim
+  have harEq : r.ar = .literal := arityCode_eq_of_bne_false (Bool.eq_false_iff.mpr har)
+  have hsortEq : d.sortOf r.sortId.toNat = .int :=
+    eq_of_bne_false (bool_or_false_left (Bool.eq_false_iff.mpr hbad))
+  have hsortInt : d.nodeSort nid = .int := by simp [Dag.DagView.nodeSort, hr, hsortEq]
+  have hbw0 : d.nodeBitWidth nid = 0 := by simp [Dag.DagView.nodeBitWidth, hsortInt]
+  by_cases hpos : r.op == NodeOp.intPos.toUInt16
+  · simp only [hpos, ↓reduceIte] at hz; split at hz
+    · simp only [Option.some.injEq] at hz; subst hz
+      exact ⟨hsortInt, hbw0, d.evalDagNode_intPos M hr (beq_iff_eq.mp hpos) harEq hlim env⟩
+    · simp at hz
+  · simp only [hpos, Bool.false_eq_true, ↓reduceIte] at hz
+    by_cases hneg : r.op == NodeOp.intNeg.toUInt16
+    · simp only [hneg, ↓reduceIte] at hz; split at hz
+      · simp only [Option.some.injEq] at hz; subst hz
+        exact ⟨hsortInt, hbw0, d.evalDagNode_intNeg M hr (beq_iff_eq.mp hneg) harEq hlim env⟩
+      · simp at hz
+    · simp [hneg] at hz
 
 theorem dag_natLitAt?_evalDagNode {d : Dag.DagView} (M : Model d.sig) {nid n : Nat}
     (hn : d.natLitAt? nid = some n) (env : VarEnv M.R M.U M.D) :
     d.nodeSort nid = .int ∧ d.evalDagNode M nid env = ⟨.int, Int.ofNat n⟩ := by
   unfold Dag.DagView.natLitAt? at hn
-  cases hr : d.nodeRec? nid with
-  | none => rw [hr] at hn; simp [bind, Option.bind] at hn
-  | some r =>
-    rw [hr] at hn
-    simp only [bind, Option.bind] at hn
-    cases h1 : (r.ar != .literal || r.op != NodeOp.intPos.toUInt16) with
-    | true => simp [h1] at hn
-    | false =>
-      simp only [h1, Bool.false_eq_true, ↓reduceIte] at hn
-      have harEq : r.ar = .literal := arityCode_eq_of_bne_false (bool_or_false_left h1)
-      have hopEq : r.op = NodeOp.intPos.toUInt16 := eq_of_bne_false (bool_or_false_right h1)
-      cases h2 : (d.sortOf r.sortId.toNat != .int ||
-          decide (r.a0.toNat + r.a1.toNat > (d.litsForNode nid).size)) with
-      | true => simp [h2] at hn
-      | false =>
-        simp only [h2, Bool.false_eq_true, ↓reduceIte] at hn
-        have hsortInt : d.nodeSort nid = .int := by
-          simp [Dag.DagView.nodeSort, hr, eq_of_bne_false (bool_or_false_left h2)]
-        cases hlim : extractLitLimbs? (d.litsForNode nid) r.a0.toNat r.a1.toNat with
-        | none => simp [hlim] at hn
-        | some limbs =>
-          simp only [hlim] at hn
-          split at hn
-          · simp only [Option.some.injEq] at hn; subst hn
-            exact ⟨hsortInt, d.evalDagNode_intPos M hr hopEq harEq hlim env⟩
-          · simp at hn
+  peel1 hn => r hr; peel1 hn => _ h1; peel1 hn => _ h2; peel1 hn => limbs hlim
+  have h1' := Bool.eq_false_iff.mpr h1
+  have harEq : r.ar = .literal := arityCode_eq_of_bne_false (bool_or_false_left h1')
+  have hopEq : r.op = NodeOp.intPos.toUInt16 := eq_of_bne_false (bool_or_false_right h1')
+  have hsortInt : d.nodeSort nid = .int := by
+    simp [Dag.DagView.nodeSort, hr, eq_of_bne_false (bool_or_false_left (Bool.eq_false_iff.mpr h2))]
+  peel1 hn => _ hnz; simp only [Option.some.injEq] at hn; subst hn
+  exact ⟨hsortInt, d.evalDagNode_intPos M hr hopEq harEq hlim env⟩
 
 theorem rareBvLitConst?_evalDagNode {d : Dag.DagView} (M : Model d.sig)
     {nid w n : Nat} (hbv : rareBvLitConst? d nid = some (w, n))
     (env : VarEnv M.R M.U M.D) :
     0 < w ∧ d.nodeSort nid = .bv w ∧ d.nodeBitWidth nid = w ∧ n < 2 ^ w ∧
       d.evalDagNode M nid env = ⟨.bv w, BitVec.ofNat w n⟩ := by
-  unfold rareBvLitConst? at hbv
-  cases hr : d.nodeRec? nid with
-  | none => rw [hr] at hbv; simp [bind, Option.bind] at hbv
-  | some r =>
-    rw [hr] at hbv
-    simp only [bind, Option.bind] at hbv
-    cases hbad : (r.ar != .literal || r.op != NodeOp.bvLit.toUInt16 ||
-        decide (r.a0.toNat + r.a1.toNat > (d.litsForNode nid).size)) with
-    | true => simp [hbad] at hbv
-    | false =>
-      simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hbv
-      have hbadL := bool_or_false_left hbad
-      have harEq : r.ar = .literal := arityCode_eq_of_bne_false (bool_or_false_left hbadL)
-      have hopEq : r.op = NodeOp.bvLit.toUInt16 := eq_of_bne_false (bool_or_false_right hbadL)
-      cases hns : d.nodeSort nid with
-      | bv w' =>
-        simp only [hns] at hbv
-        by_cases hw0 : w' == 0
-        · simp [hw0] at hbv
-        · simp only [hw0, Bool.false_eq_true, ↓reduceIte] at hbv
-          have hwPos : 0 < w' := Nat.pos_of_ne_zero (fun h => hw0 (beq_iff_eq.mpr h))
-          cases hlim : extractLitLimbs? (d.litsForNode nid) r.a0.toNat r.a1.toNat with
-          | none => simp [hlim] at hbv
-          | some limbs =>
-            simp only [hlim] at hbv
-            by_cases hcan : bvLitCanonicalB w' limbs
-            · simp only [hcan, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hbv
-              rcases hbv with ⟨rfl, rfl⟩
-              refine ⟨hwPos, rfl, by simp [Dag.DagView.nodeBitWidth, hns],
-                limbsToNat_lt_of_bvLitCanonicalB limbs w' hcan, ?_⟩
-              exact d.evalDagNode_bvLit M hr hopEq harEq hns hlim env
-            · simp [hcan] at hbv
-      | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ =>
-        simp [hns] at hbv
+  unfold rareBvLitConst? at hbv; peel1 hbv => r hr; peel1 hbv => _ hbad
+  have hbadL := bool_or_false_left (Bool.eq_false_iff.mpr hbad)
+  have harEq : r.ar = .literal := arityCode_eq_of_bne_false (bool_or_false_left hbadL)
+  have hopEq : r.op = NodeOp.bvLit.toUInt16 := eq_of_bne_false (bool_or_false_right hbadL)
+  cases hns : d.nodeSort nid with
+  | bv w' =>
+    rw [hns] at hbv; dsimp only at hbv
+    peel1 hbv => _ hw0; peel1 hbv => limbs hlim; peel1 hbv => _ hcan
+    simp only [Option.some.injEq, Prod.mk.injEq] at hbv; rcases hbv with ⟨rfl, rfl⟩
+    exact ⟨Nat.pos_of_ne_zero fun h => hw0 (beq_iff_eq.mpr h), rfl,
+      by simp [Dag.DagView.nodeBitWidth, hns],
+      limbsToNat_lt_of_bvLitCanonicalB limbs w' hcan,
+      d.evalDagNode_bvLit M hr hopEq harEq hns hlim env⟩
+  | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ =>
+    rw [hns] at hbv; cases hbv
 
 theorem rareNodeConst_evalDagNode {d : Dag.DagView} (M : Model d.sig)
     {nid : Nat} {z : Int} (hz : rareNodeConst d nid = some z)
@@ -818,20 +762,13 @@ theorem rareNodeConst_evalDagNode {d : Dag.DagView} (M : Model d.sig)
   cases hi : d.intLitAt? nid with
   | some zi =>
     rw [hi] at hz; simp only [Option.some.injEq] at hz; subst hz
-    left; exact dag_intLitAt?_evalDagNode M hi env
+    exact Or.inl (dag_intLitAt?_evalDagNode M hi env)
   | none =>
-    rw [hi] at hz
-    cases hbv : rareBvLitConst? d nid with
-    | none => rw [hbv] at hz; cases hz
-    | some pair =>
-      rcases pair with ⟨w, n⟩
-      rw [hbv] at hz; simp only [Option.some.injEq] at hz; subst hz
-      rcases rareBvLitConst?_evalDagNode M hbv env with ⟨hwPos, hsort, hbw, hnLt, hev⟩
-      right
-      refine ⟨w, hwPos, Int.zero_le_ofNat n, ?_, hsort, hbw, ?_⟩
-      · have : (↑n : Int) < ↑(2 ^ w) := Int.ofNat_lt.mpr hnLt
-        simpa using this
-      · simpa using hev
+    rw [hi] at hz; dsimp only at hz; peel1 hz => ⟨w, n⟩ hbv
+    simp only [Option.some.injEq] at hz; subst hz
+    rcases rareBvLitConst?_evalDagNode M hbv env with ⟨hwPos, hsort, hbw, hnLt, hev⟩
+    exact Or.inr ⟨w, hwPos, Int.zero_le_ofNat n,
+      by simpa using (Int.ofNat_lt.mpr hnLt), hsort, hbw, by simpa using hev⟩
 
 theorem rareNodeConst_int_of_bw_zero {d : Dag.DagView} (M : Model d.sig)
     {nid : Nat} {z : Int} (hbw : d.nodeBitWidth nid = 0)
@@ -861,15 +798,12 @@ theorem rareNodeIsNil_evalDagNode {d : Dag.DagView} (M : Model d.sig)
     (hnil : rareNodeIsNil d sop.toUInt16 nid = true) (env : VarEnv M.R M.U M.D) :
     IsVariadicNil (toTheoryModel M) sop (d.evalDagNode M nid env) := by
   cases hr : d.nodeRec? nid with
-  | none =>
-    simp only [rareNodeIsNil, NodeOp.ofUInt16?_toUInt16, hr] at hnil
-    cases hnil
+  | none => simp only [rareNodeIsNil, NodeOp.ofUInt16?_toUInt16, hr] at hnil; cases hnil
   | some r =>
     simp only [rareNodeIsNil, NodeOp.ofUInt16?_toUInt16, hr] at hnil
     cases sop <;> try (simp [isVariadicOp] at hv; done)
     · simp only [Bool.and_eq_true] at hnil
-      exact (d.evalDagNode_boolTrue M hr (beq_iff_eq.mp hnil.2)
-        (arityCode_eq_of_beq hnil.1) env).1
+      exact (d.evalDagNode_boolTrue M hr (beq_iff_eq.mp hnil.2) (arityCode_eq_of_beq hnil.1) env).1
     · simp only [Bool.and_eq_true] at hnil
       exact (d.evalDagNode_boolFalse M hr (beq_iff_eq.mp hnil.2)
         (arityCode_eq_of_beq hnil.1) env).1
@@ -878,44 +812,27 @@ theorem rareNodeIsNil_evalDagNode {d : Dag.DagView} (M : Model d.sig)
         (arityCode_eq_of_beq hnil.1) env).1
     · exact (dag_intLitAt?_evalDagNode M (beq_iff_eq.mp hnil) env).2.2
     · exact (dag_intLitAt?_evalDagNode M (beq_iff_eq.mp hnil) env).2.2
-    · cases hbv : rareBvLitConst? d nid with
-      | none => rw [hbv] at hnil; cases hnil
-      | some pair =>
-        rcases pair with ⟨w, n⟩
-        simp only [hbv, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
-        rcases hnil with ⟨hwPos, rfl⟩
-        rcases rareBvLitConst?_evalDagNode M hbv env with ⟨_, _, _, _, hev⟩
-        refine ⟨w, hwPos, ?_⟩
-        dsimp only [toTheoryModel]
-        rw [hev, bitVec_ofNat_allOnes w]
-    · cases hbv : rareBvLitConst? d nid with
-      | none => rw [hbv] at hnil; cases hnil
-      | some pair =>
-        rcases pair with ⟨w, n⟩
-        simp only [hbv, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
-        rcases hnil with ⟨hwPos, rfl⟩
-        exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
-    · cases hbv : rareBvLitConst? d nid with
-      | none => rw [hbv] at hnil; cases hnil
-      | some pair =>
-        rcases pair with ⟨w, n⟩
-        simp only [hbv, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
-        rcases hnil with ⟨hwPos, rfl⟩
-        exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
-    · cases hbv : rareBvLitConst? d nid with
-      | none => rw [hbv] at hnil; cases hnil
-      | some pair =>
-        rcases pair with ⟨w, n⟩
-        simp only [hbv, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
-        rcases hnil with ⟨hwPos, rfl⟩
-        exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
-    · cases hbv : rareBvLitConst? d nid with
-      | none => rw [hbv] at hnil; cases hnil
-      | some pair =>
-        rcases pair with ⟨w, n⟩
-        simp only [hbv, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
-        rcases hnil with ⟨hwPos, rfl⟩
-        exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
+    · peel1 hnil => ⟨w, n⟩ hbv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
+      rcases hnil with ⟨hwPos, rfl⟩
+      rcases rareBvLitConst?_evalDagNode M hbv env with ⟨_, _, _, _, hev⟩
+      refine ⟨w, hwPos, ?_⟩; dsimp only [toTheoryModel]; rw [hev, bitVec_ofNat_allOnes w]
+    · peel1 hnil => ⟨w, n⟩ hbv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
+      rcases hnil with ⟨hwPos, rfl⟩
+      exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
+    · peel1 hnil => ⟨w, n⟩ hbv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
+      rcases hnil with ⟨hwPos, rfl⟩
+      exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
+    · peel1 hnil => ⟨w, n⟩ hbv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
+      rcases hnil with ⟨hwPos, rfl⟩
+      exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
+    · peel1 hnil => ⟨w, n⟩ hbv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnil
+      rcases hnil with ⟨hwPos, rfl⟩
+      exact ⟨w, hwPos, (rareBvLitConst?_evalDagNode M hbv env).2.2.2.2⟩
 
 private theorem extractBoundedPoolChildren?_zero (pool : Array UInt32) (bound off : Nat) :
     extractBoundedPoolChildren? pool bound off 0 = some [] := rfl
@@ -950,31 +867,13 @@ private theorem extractPoolChildren?_of_bounded (pool : Array UInt32) (bound off
       extractPoolChildren? pool bound off cnt = some (bcs.map Subtype.val) := by
   induction cnt generalizing off with
   | zero =>
-    intro bcs h
-    rw [extractBoundedPoolChildren?_zero] at h
-    rw [extractPoolChildren?_zero]
-    simp only [Option.some.injEq] at h
-    subst h; rfl
+    intro bcs h; rw [extractBoundedPoolChildren?_zero] at h; rw [extractPoolChildren?_zero]
+    simp only [Option.some.injEq] at h; subst h; rfl
   | succ k ih =>
-    intro bcs h
-    rw [extractBoundedPoolChildren?_succ] at h
-    rw [extractPoolChildren?_succ]
-    by_cases hoff : off < pool.size
-    · simp only [hoff, ↓reduceDIte] at h ⊢
-      by_cases hc : pool[off].toNat < bound
-      · simp only [hc, ↓reduceDIte] at h
-        cases hrec : extractBoundedPoolChildren? pool bound (off + 1) k with
-        | none => rw [hrec] at h; cases h
-        | some rest =>
-          rw [hrec] at h
-          simp only [Option.some.injEq] at h
-          subst h
-          rw [ih (off + 1) rest hrec]
-          simp only [hc, ↓reduceIte]; rfl
-      · simp only [hc, ↓reduceDIte] at h
-        cases h
-    · simp only [hoff, ↓reduceDIte] at h
-      cases h
+    intro bcs h; rw [extractBoundedPoolChildren?_succ] at h; rw [extractPoolChildren?_succ]
+    peel1 h => _ hoff; peel1 h => _ hc; peel1 h => rest hrec
+    simp only [Option.some.injEq] at h; subst h
+    simp only [hoff, ↓reduceDIte, hc, ↓reduceIte, ih (off + 1) rest hrec]; rfl
 
 private theorem validateNodeRec?_reject_nonPureAr {localPool : Array UInt32}
     {localLits : Array UInt64} {sorts : Array SmtSort} {syms : Array (SymKind × FunSig)}
@@ -985,68 +884,30 @@ private theorem validateNodeRec?_reject_nonPureAr {localPool : Array UInt32}
     (r.ar = .inline1 → r.a0.toNat < acc.size ∧ r.a1 = 0) ∧
     (r.ar = .inline2 → r.a0.toNat < acc.size ∧ r.a1.toNat < acc.size) ∧
     (r.ar ≠ .symRef ∧ r.ar ≠ .symApp ∧ r.ar ≠ .literal) := by
-  have harCases : ∀ h : r.ar = .symRef ∨ r.ar = .symApp ∨ r.ar = .literal, False := by
-    intro h
-    unfold validateNodeRec? at hrec
-    split at hrec
-    · simp only [hop, bind, Option.bind] at hrec
-      rcases h with har | har | har
-      · simp only [har] at hrec
-        split at hrec
-        · simp at hrec
-        · rename_i hok
-          simp only [Bool.or_eq_true, not_or] at hok
-          have hopS : op = .symRef := nodeOp_eq_of_bne_false (Bool.eq_false_iff.mpr hok.1)
-          subst hopS; simp [isRarePureOp] at hpure
-      · simp only [har] at hrec
-        split at hrec
-        · simp at hrec
-        · rename_i hok
-          simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
-          have hopS : op = .symApp := nodeOp_eq_of_bne_false (Bool.eq_false_iff.mpr hok.1.1)
-          subst hopS; simp [isRarePureOp] at hpure
-      · simp only [har] at hrec
-        split at hrec
-        · simp at hrec
-        · cases hex : extractLitLimbs? localLits r.a0.toNat r.a1.toNat with
-          | none => simp [hex] at hrec
-          | some limbs =>
-            simp only [hex] at hrec
-            cases op <;> simp [isRarePureOp] at hpure hrec
-    · simp at hrec
+  unfold validateNodeRec? at hrec; peel1 hrec => _ hs
+  simp only [hop] at hrec
+  have harCases : ∀ h : r.ar = .symRef ∨ r.ar = .symApp ∨ r.ar = .literal, False := fun h => by
+    rcases h with har | har | har <;> simp only [har] at hrec
+    · peel1 hrec => _ hok; simp only [Bool.or_eq_true, not_or] at hok
+      have hopS : op = .symRef := nodeOp_eq_of_bne_false (Bool.eq_false_iff.mpr hok.1)
+      subst hopS; simp [isRarePureOp] at hpure
+    · peel1 hrec => _ hok; simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
+      have hopS : op = .symApp := nodeOp_eq_of_bne_false (Bool.eq_false_iff.mpr hok.1.1)
+      subst hopS; simp [isRarePureOp] at hpure
+    · peel1 hrec => _ hlim; peel1 hrec => limbs hl
+      cases op <;> simp [isRarePureOp] at hpure hrec
   refine ⟨?_, ?_, ?_, fun h => harCases (.inl h), fun h => harCases (.inr (.inl h)),
     fun h => harCases (.inr (.inr h))⟩
-  · intro har
-    unfold validateNodeRec? at hrec
-    split at hrec
-    · simp only [hop, har, bind, Option.bind] at hrec
-      split at hrec
-      · simp at hrec
-      · rename_i hok
-        simp only [Bool.or_eq_true, not_or] at hok
-        exact ⟨eq_of_bne_false (Bool.eq_false_iff.mpr hok.1.2),
-          eq_of_bne_false (Bool.eq_false_iff.mpr hok.2)⟩
-    · simp at hrec
-  · intro har
-    unfold validateNodeRec? at hrec
-    split at hrec
-    · simp only [hop, har, bind, Option.bind] at hrec
-      split at hrec
-      · simp at hrec
-      · rename_i hok
-        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
-        exact ⟨Nat.lt_of_not_le hok.1.2, eq_of_bne_false (Bool.eq_false_iff.mpr hok.2)⟩
-    · simp at hrec
-  · intro har
-    unfold validateNodeRec? at hrec
-    split at hrec
-    · simp only [hop, har, bind, Option.bind] at hrec
-      split at hrec
-      · simp at hrec
-      · rename_i hok
-        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
-        exact ⟨Nat.lt_of_not_le hok.1.2, Nat.lt_of_not_le hok.2⟩
-    · simp at hrec
+  · intro har; simp only [har] at hrec; peel1 hrec => _ hok
+    simp only [Bool.or_eq_true, not_or] at hok
+    exact ⟨eq_of_bne_false (Bool.eq_false_iff.mpr hok.1.2),
+      eq_of_bne_false (Bool.eq_false_iff.mpr hok.2)⟩
+  · intro har; simp only [har] at hrec; peel1 hrec => _ hok
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
+    exact ⟨Nat.lt_of_not_le hok.1.2, eq_of_bne_false (Bool.eq_false_iff.mpr hok.2)⟩
+  · intro har; simp only [har] at hrec; peel1 hrec => _ hok
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hok
+    exact ⟨Nat.lt_of_not_le hok.1.2, Nat.lt_of_not_le hok.2⟩
 
 /-- Under `d.Wf`, every node with `isRarePureOp op = true` evaluates via `evalDagPureOp?` over
 its `nodeChildren?` list with every child strictly below `cur`. -/
@@ -1098,19 +959,14 @@ theorem dag_evalDagNode_pureOp_of_wf {d : Dag.DagView} (hwf : d.Wf) (M : Model d
     · unfold Dag.evalDagStep? at hstep
       simpa [hr, hrop, har, hc0, hc1, bind, Option.bind] using hstep
   | pooled =>
-    unfold Dag.evalDagStep? at hstep
-    simp only [hr, hrop, har, bind, Option.bind] at hstep
-    cases hb : extractBoundedPoolChildren? (d.poolForNode cur) cur r.a0.toNat r.a1.toNat with
-    | none => simp [hb] at hstep
-    | some bChildren =>
-      simp only [hb, hnfa, hnex, Bool.false_eq_true, ↓reduceIte] at hstep
-      refine ⟨bChildren.map Subtype.val, ?_, ?_, ?_⟩
-      · simp [Dag.DagView.nodeChildren?, hr, har,
-          extractPoolChildren?_of_bounded _ cur r.a0.toNat r.a1.toNat bChildren hb]
-      · intro c hc
-        rcases List.mem_map.mp hc with ⟨⟨c', hc'⟩, _, rfl⟩
-        exact hc'
-      · simpa [List.map_map, Function.comp] using hstep
+    unfold Dag.evalDagStep? at hstep; simp only [hr, hrop, har, bind, Option.bind] at hstep
+    peel1 hstep => bChildren hb
+    simp only [hnfa, hnex, Bool.false_eq_true, ↓reduceIte] at hstep
+    refine ⟨bChildren.map Subtype.val, ?_, ?_, ?_⟩
+    · simp [Dag.DagView.nodeChildren?, hr, har,
+        extractPoolChildren?_of_bounded _ cur r.a0.toNat r.a1.toNat bChildren hb]
+    · intro c hc; rcases List.mem_map.mp hc with ⟨⟨c', hc'⟩, _, rfl⟩; exact hc'
+    · simpa [List.map_map, Function.comp] using hstep
 
 private theorem evalPatPureOp?_indexed1_aux {d : Dag.DagView} (M : Model d.sig)
     {op : NodeOp} {cK cX : Nat} {env : VarEnv M.R M.U M.D} {dv : DynVal M.R M.U M.D}
@@ -1123,25 +979,13 @@ private theorem evalPatPureOp?_indexed1_aux {d : Dag.DagView} (M : Model d.sig)
       [d.evalDagNode M cK env, d.evalDagNode M cX env] = some dv := by
   rcases hop with rfl | rfl | rfl | rfl | rfl <;>
     · unfold Dag.evalDagPureOp? at hev
-      revert hev
       cases hx : d.evalDagNode M cX env with
       | mk sx x =>
-        cases sx with
+        rw [hx] at hev; cases sx with
         | bv wx =>
-          cases hk : d.natLitAt? cK with
-          | none =>
-            intro hev
-            simp only [hk, bind, Option.bind, reduceCtorEq] at hev
-          | some k =>
-            have hkEval := (dag_natLitAt?_evalDagNode M hk env).2
-            intro hev
-            simp only [hk, bind, Option.bind, Option.some.injEq] at hev
-            subst hev
-            dsimp only [evalPatPureOp?, toTheoryModel]
-            rw [hkEval]
-        | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ =>
-          intro hev
-          cases hev
+          peel1 hev => k hk; simp only [Option.some.injEq] at hev; subst hev
+          dsimp only [evalPatPureOp?, toTheoryModel]; rw [(dag_natLitAt?_evalDagNode M hk env).2]
+        | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases hev
 
 theorem evalPatPureOp?_eq_of_evalDagPureOp? {d : Dag.DagView} (M : Model d.sig)
     {op : NodeOp} (hpure : isRarePureOp op = true) {declSort : SmtSort}
@@ -1152,83 +996,50 @@ theorem evalPatPureOp?_eq_of_evalDagPureOp? {d : Dag.DagView} (M : Model d.sig)
       (cs.map fun c => d.evalDagNode M c env) = some dv := by
   by_cases hidx : isIndexedBvOp op = false
   · rw [evalPatPureOp?_eq_evalTheoryOp? hidx declSort hpure]
-    unfold Dag.evalDagPureOp? at hev
-    cases op <;> try exact hev
-    all_goals (simp [isIndexedBvOp] at hidx)
+    unfold Dag.evalDagPureOp? at hev; cases op <;> try exact hev
+    all_goals simp [isIndexedBvOp] at hidx
   · cases hidxT : isIndexedBvOp op with
     | false => exact (hidx hidxT).elim
     | true =>
       cases op <;> try (simp [isIndexedBvOp] at hidxT; done)
       · rcases cs with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨cX, _ | _⟩⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        unfold Dag.evalDagPureOp? at hev
-        revert hev
+        dsimp only [List.map] at hev ⊢; unfold Dag.evalDagPureOp? at hev
         cases hx : d.evalDagNode M cX env with
         | mk sx x =>
-          cases sx with
+          rw [hx] at hev; cases sx with
           | bv wx =>
-            cases hhi : d.natLitAt? cHi with
-            | none =>
-              intro hev
-              simp only [hhi, bind, Option.bind, reduceCtorEq] at hev
-            | some hi =>
-              cases hlo : d.natLitAt? cLo with
-              | none =>
-                intro hev
-                simp only [hhi, hlo, bind, Option.bind, reduceCtorEq] at hev
-              | some lo =>
-                intro hev
-                simp only [hhi, hlo, bind, Option.bind, Option.some.injEq] at hev
-                subst hev
-                dsimp only [evalPatPureOp?, toTheoryModel]
-                rw [(dag_natLitAt?_evalDagNode M hhi env).2,
-                  (dag_natLitAt?_evalDagNode M hlo env).2]
-          | _ =>
-            intro hev
-            cases hev
+            peel1 hev => hi hhi; peel1 hev => lo hlo
+            simp only [Option.some.injEq] at hev; subst hev
+            dsimp only [evalPatPureOp?, toTheoryModel]
+            rw [(dag_natLitAt?_evalDagNode M hhi env).2, (dag_natLitAt?_evalDagNode M hlo env).2]
+          | _ => cases hev
       · rcases cs with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        exact evalPatPureOp?_indexed1_aux M (.inl rfl) hev
+        exact evalPatPureOp?_indexed1_aux M (by simp) hev
       · rcases cs with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        exact evalPatPureOp?_indexed1_aux M (.inr (.inl rfl)) hev
+        exact evalPatPureOp?_indexed1_aux M (by simp) hev
       · rcases cs with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        exact evalPatPureOp?_indexed1_aux M (.inr (.inr (.inl rfl))) hev
+        exact evalPatPureOp?_indexed1_aux M (by simp) hev
       · rcases cs with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        exact evalPatPureOp?_indexed1_aux M (.inr (.inr (.inr (.inl rfl)))) hev
+        exact evalPatPureOp?_indexed1_aux M (by simp) hev
       · rcases cs with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        exact evalPatPureOp?_indexed1_aux M (.inr (.inr (.inr (.inr rfl)))) hev
+        exact evalPatPureOp?_indexed1_aux M (by simp) hev
       · rcases cs with _ | ⟨cW, _ | ⟨cN, _ | _⟩⟩ <;>
           try (dsimp only [Dag.evalDagPureOp?] at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢
-        unfold Dag.evalDagPureOp? at hev
-        revert hev
+        dsimp only [List.map] at hev ⊢; unfold Dag.evalDagPureOp? at hev
         cases hn : d.evalDagNode M cN env with
         | mk sn n =>
-          cases sn with
+          rw [hn] at hev; cases sn with
           | int =>
-            cases hw : d.natLitAt? cW with
-            | none =>
-              intro hev
-              simp only [hw, bind, Option.bind, reduceCtorEq] at hev
-            | some w =>
-              intro hev
-              simp only [hw, bind, Option.bind, Option.some.injEq] at hev
-              subst hev
-              dsimp only [evalPatPureOp?, toTheoryModel]
-              rw [(dag_natLitAt?_evalDagNode M hw env).2]
-          | _ =>
-            intro hev
-            cases hev
+            peel1 hev => w hw; simp only [Option.some.injEq] at hev; subst hev
+            dsimp only [evalPatPureOp?, toTheoryModel]
+            rw [(dag_natLitAt?_evalDagNode M hw env).2]
+          | _ => cases hev
 
 private theorem evalDagNode_sort_bv_of_width {d : Dag.DagView} (hwf : d.Wf)
     (M : Model d.sig) {nid w : Nat} (hw : 0 < w)
@@ -1263,167 +1074,97 @@ theorem guardEval_imp_semGuardHolds {d : Dag.DagView} (hwf : d.Wf) (M : Model d.
     {σ : Subst} {env : VarEnv M.R M.U M.D} {g : Guard}
     (hg : guardEval (toRareDagView d) σ g = true) :
     SemGuardHolds (toTheoryModel M) (σ.toSemInst d M env) g := by
+  have heffEq (x : Nat) : (toRareDagView d).effectiveSort x = sortTagOfSmtSort (d.nodeSort x) := by
+    unfold DagView.effectiveSort toRareDagView; split
+    · rename_i hbw; cases hs : d.nodeSort x <;> simp [Dag.DagView.nodeBitWidth, hs] at hbw
+      simp [sortTagOfSmtSort]
+    · rfl
+  have hbwEq (x : Nat) : smtBvWidth (d.nodeSort x) = d.nodeBitWidth x := by
+    unfold Dag.DagView.nodeBitWidth; cases d.nodeSort x <;> rfl
   cases g with
   | sort r kind =>
-    unfold guardEval at hg
-    cases ht : σ.terms r with
-    | none => simp [ht] at hg
-    | some t =>
-      simp only [ht] at hg
-      refine ⟨d.evalDagNode M t env, by dsimp only [Subst.toSemInst]; rw [ht]; rfl, ?_⟩
-      have hsort := dag_evalDagNode_sort_all hwf M t env
-      cases kind with
-      | bool =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hg
-        exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).1 (beq_iff_eq.mpr hg.1))
-      | int =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hg
-        exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).2.1 (beq_iff_eq.mpr hg.1))
-      | real =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hg
-        exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).2.2.1 (beq_iff_eq.mpr hg.1))
-      | seq =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hg
-        rcases (nodeSort_of_effectiveSort_nonBv hg.2).2.2.2 (beq_iff_eq.mpr hg.1) with ⟨elem, hs⟩
-        exact ⟨elem, hsort.trans hs⟩
-      | bv rw =>
-        cases hw : σ.nums rw with
-        | none => simp [hw] at hg
-        | some w =>
-          simp only [hw, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
-          rcases hg with ⟨⟨⟨_, hwPos⟩, hwLt⟩, hbw⟩
-          rcases evalDagNode_sort_bv_of_width hwf M hwPos hbw env with ⟨x, hx⟩
-          exact ⟨w, hw, hwPos, hwLt, by simp [hx]⟩
-      | same r2 =>
-        cases ht2 : σ.terms r2 with
-        | none => simp [ht2] at hg
-        | some t2 =>
-          simp only [ht2, Bool.and_eq_true, beq_iff_eq] at hg
-          refine ⟨d.evalDagNode M t2 env,
-            by dsimp only [Subst.toSemInst]; rw [ht2]; rfl, ?_⟩
-          have hsort2 := dag_evalDagNode_sort_all hwf M t2 env
-          have heff1 : (toRareDagView d).effectiveSort t = sortTagOfSmtSort (d.nodeSort t) := by
-            unfold DagView.effectiveSort toRareDagView
-            split
-            · rename_i hbw; cases hs : d.nodeSort t <;> simp [Dag.DagView.nodeBitWidth, hs] at hbw
-              simp [sortTagOfSmtSort]
-            · rfl
-          have heff2 : (toRareDagView d).effectiveSort t2 = sortTagOfSmtSort (d.nodeSort t2) := by
-            unfold DagView.effectiveSort toRareDagView
-            split
-            · rename_i hbw; cases hs : d.nodeSort t2 <;> simp [Dag.DagView.nodeBitWidth, hs] at hbw
-              simp [sortTagOfSmtSort]
-            · rfl
-          have hbw1 : smtBvWidth (d.nodeSort t) = d.nodeBitWidth t := by
-            unfold Dag.DagView.nodeBitWidth; cases d.nodeSort t <;> rfl
-          have hbw2 : smtBvWidth (d.nodeSort t2) = d.nodeBitWidth t2 := by
-            unfold Dag.DagView.nodeBitWidth; cases d.nodeSort t2 <;> rfl
-          rw [hsort, hsort2, hbw1, hbw2]
-          exact ⟨by simpa [heff1, heff2] using hg.1, by simpa [toRareDagView] using hg.2⟩
+    unfold guardEval at hg; peel1 hg => t ht
+    refine ⟨d.evalDagNode M t env, by dsimp only [Subst.toSemInst]; rw [ht]; rfl, ?_⟩
+    have hsort := dag_evalDagNode_sort_all hwf M t env
+    cases kind with
+    | bool =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hg
+      exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).1 (beq_iff_eq.mpr hg.1))
+    | int =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hg
+      exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).2.1 (beq_iff_eq.mpr hg.1))
+    | real =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hg
+      exact hsort.trans ((nodeSort_of_effectiveSort_nonBv hg.2).2.2.1 (beq_iff_eq.mpr hg.1))
+    | seq =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hg
+      rcases (nodeSort_of_effectiveSort_nonBv hg.2).2.2.2 (beq_iff_eq.mpr hg.1) with ⟨elem, hs⟩
+      exact ⟨elem, hsort.trans hs⟩
+    | bv rw =>
+      peel1 hg => w hw; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
+      rcases evalDagNode_sort_bv_of_width hwf M hg.1.1.2 hg.2 env with ⟨x, hx⟩
+      exact ⟨w, hw, hg.1.1.2, hg.1.2, by simp [hx]⟩
+    | same r2 =>
+      peel1 hg => t2 ht2; simp only [Bool.and_eq_true, beq_iff_eq] at hg
+      refine ⟨d.evalDagNode M t2 env, by dsimp only [Subst.toSemInst]; rw [ht2]; rfl, ?_⟩
+      rw [hsort, dag_evalDagNode_sort_all hwf M t2 env, hbwEq t, hbwEq t2]
+      exact ⟨by simpa [heffEq t, heffEq t2] using hg.1, by simpa [toRareDagView] using hg.2⟩
   | numv rn r =>
-    unfold guardEval at hg
-    cases ht : σ.terms r with
-    | none => simp [ht] at hg
-    | some t =>
-      cases hn : σ.nums rn with
-      | none => simp [ht, hn] at hg
-      | some n =>
-        simp only [ht, hn, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
-        rcases hg with ⟨⟨_, hnLt⟩, hc⟩
-        refine ⟨d.evalDagNode M t env, n,
-          by dsimp only [Subst.toSemInst]; rw [ht]; rfl, hn, hnLt, ?_⟩
-        dsimp only [toTheoryModel]
-        rcases rareNodeConst_evalDagNode M hc env with ⟨_, _, hev⟩ | ⟨w, hwPos, _, hlt, _, _, hev⟩
-        · exact Or.inl hev
-        · refine Or.inr ⟨w, hwPos, ?_, hev⟩
-          exact Int.ofNat_lt.mp (by simpa using hlt)
+    unfold guardEval at hg; peel1 hg => t ht; peel1 hg => n hn
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
+    refine ⟨d.evalDagNode M t env, n, by dsimp only [Subst.toSemInst]; rw [ht]; rfl,
+      hn, hg.1.2, ?_⟩
+    dsimp only [toTheoryModel]
+    rcases rareNodeConst_evalDagNode M hg.2 env with ⟨_, _, hev⟩ | ⟨w, hwPos, _, hlt, _, _, hev⟩
+    · exact Or.inl hev
+    · exact Or.inr ⟨w, hwPos, Int.ofNat_lt.mp (by simpa using hlt), hev⟩
   | width rn r =>
-    unfold guardEval at hg
-    cases ht : σ.terms r with
-    | none => simp [ht] at hg
-    | some t =>
-      cases hn : σ.nums rn with
-      | none => simp [ht, hn] at hg
-      | some w =>
-        simp only [ht, hn, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
-        rcases hg with ⟨⟨hwPos, hwLt⟩, hbw⟩
-        rcases evalDagNode_sort_bv_of_width hwf M hwPos hbw env with ⟨x, hx⟩
-        refine ⟨w, x, ?_, hn, hwPos, hwLt⟩
-        dsimp only [Subst.toSemInst, toTheoryModel]
-        simp only [ht, Option.map_some, hx]
+    unfold guardEval at hg; peel1 hg => t ht; peel1 hg => w hn
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
+    rcases evalDagNode_sort_bv_of_width hwf M hg.1.1 hg.2 env with ⟨x, hx⟩
+    exact ⟨w, x,
+      by dsimp only [Subst.toSemInst]; rw [ht]; exact congrArg some hx,
+      hn, hg.1.1, hg.1.2⟩
   | gnum rel e1 e2 =>
-    unfold guardEval at hg
-    cases h1 : evalExpr σ.nums e1 with
-    | none => simp [h1] at hg
-    | some v1 =>
-      cases h2 : evalExpr σ.nums e2 with
-      | none => simp [h1, h2] at hg
-      | some v2 =>
-        simp only [h1, h2] at hg
-        exact ⟨v1, v2, h1, h2, hg⟩
+    unfold guardEval at hg; peel1 hg => v1 h1; peel1 hg => v2 h2; exact ⟨v1, v2, h1, h2, hg⟩
   | glit pred r e =>
-    unfold guardEval at hg
-    cases ht : σ.terms r with
-    | none => simp [ht] at hg
-    | some t =>
-      simp only [ht, Bool.and_eq_true] at hg
-      cases hc : rareNodeConst d t with
-      | none => simp [toRareDagView, hc] at hg
-      | some z =>
-        simp only [toRareDagView, hc, Bool.and_eq_true] at hg
-        rcases hg with ⟨_, ⟨hbnd, hpred⟩⟩
-        refine ⟨d.evalDagNode M t env, d.nodeBitWidth t, z,
-          by dsimp only [Subst.toSemInst]; rw [ht]; rfl, ?_, hpred⟩
-        dsimp only [toTheoryModel]
-        simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq] at hbnd
-        rcases hbnd with hw0 | _
-        · exact Or.inl ⟨hw0, rareNodeConst_int_of_bw_zero M hw0 hc env⟩
-        · by_cases hw0 : d.nodeBitWidth t = 0
-          · exact Or.inl ⟨hw0, rareNodeConst_int_of_bw_zero M hw0 hc env⟩
-          · have hwPos : 0 < d.nodeBitWidth t := Nat.pos_of_ne_zero hw0
-            rcases rareNodeConst_bv_of_bw_pos M hwPos rfl hc env with ⟨h0', hlt', hev⟩
-            exact Or.inr ⟨hwPos, h0', hlt', hev⟩
+    unfold guardEval at hg; peel1 hg => t ht
+    simp only [Bool.and_eq_true] at hg
+    rcases hg with ⟨_, hg⟩
+    dsimp only [toRareDagView] at hg; peel1 hg => z hc
+    simp only [Bool.and_eq_true] at hg
+    refine ⟨d.evalDagNode M t env, d.nodeBitWidth t, z,
+      by dsimp only [Subst.toSemInst]; rw [ht]; rfl, ?_, hg.2⟩
+    dsimp only [toTheoryModel]
+    simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq] at hg
+    by_cases hw0 : d.nodeBitWidth t = 0
+    · exact Or.inl ⟨hw0, rareNodeConst_int_of_bw_zero M hw0 hc env⟩
+    · have hwPos : 0 < d.nodeBitWidth t := Nat.pos_of_ne_zero hw0
+      rcases rareNodeConst_bv_of_bw_pos M hwPos rfl hc env with ⟨h0', hlt', hev⟩
+      exact Or.inr ⟨hwPos, h0', hlt', hev⟩
 
 /-! ## 5. End-to-End Instantiation & VM Soundness (`patMatch_patDenotes`, `rareVmExec`) -/
 
 private theorem evalBvx_width_pos {nums : Nat → Option Nat} {k : BvxKind}
     {e1 e2 : List ExprOp} {w : Nat} {z : Int}
     (h : evalBvx nums k e1 e2 = some (w, z)) : 0 < w := by
-  unfold evalBvx at h
-  cases he2 : evalExpr nums e2 with
-  | none => rw [he2] at h; cases h
-  | some w' =>
-    rw [he2] at h
-    by_cases hw : 0 < w'
-    · simp only [hw, ↓reduceIte] at h
-      cases k <;> simp only at h
-      · cases he1 : evalExpr nums e1 <;> simp [he1] at h
-        rcases h with ⟨_, rfl, _⟩; exact hw
-      · simp at h; rcases h with ⟨rfl, _⟩; exact hw
-      · simp at h; rcases h with ⟨rfl, _⟩; exact hw
-      · cases he1 : evalExpr nums e1 <;> simp [he1] at h
-        rcases h with ⟨_, rfl, _⟩; exact hw
-      · cases he1 : evalExpr nums e1 <;> simp [he1] at h
-        rcases h with ⟨_, rfl, _⟩; exact hw
-    · simp [hw] at h
+  unfold evalBvx at h; peel1 h => w' he2; peel1 h => _ hw
+  cases k <;> (try (peel1 h => _ h1; peel1 h => _ h2)) <;> cases h <;> exact hw
 
 private theorem patListMatch_nil_iff (dag : DagView) (σ : Subst) (cs : List Nat) :
     PatListMatch dag σ [] cs ↔ cs = [] := by
   cases cs with
   | nil => exact ⟨fun _ => rfl, fun _ => trivial⟩
-  | cons _ _ => exact ⟨fun h => False.elim h, fun h => by cases h⟩
+  | cons _ _ => exact ⟨False.elim, fun h => by cases h⟩
 
 private theorem patListMatch_cons_iff (dag : DagView) (σ : Subst) (p : Pat) (ps : List Pat)
     (cs : List Nat) :
     PatListMatch dag σ (p :: ps) cs ↔
       ∃ c rest, cs = c :: rest ∧ PatMatch dag σ p c ∧ PatListMatch dag σ ps rest := by
   cases cs with
-  | nil => exact ⟨fun h => False.elim h, fun ⟨_, _, h, _⟩ => by cases h⟩
-  | cons c rest =>
-    refine ⟨fun h => ⟨c, rest, rfl, h.1, h.2⟩, ?_⟩
-    rintro ⟨c', rest', heq, hp, hps⟩
-    cases heq
-    exact ⟨hp, hps⟩
+  | nil => exact ⟨False.elim, fun ⟨_, _, h, _⟩ => by cases h⟩
+  | cons c rest => exact ⟨fun h => ⟨c, rest, rfl, h.1, h.2⟩,
+      fun ⟨_, _, heq, hp, hps⟩ => by cases heq; exact ⟨hp, hps⟩⟩
 
 private theorem appvItemsMatch_nil_iff (dag : DagView) (σ : Subst) (cs : List Nat) :
     AppvItemsMatch dag σ [] cs ↔ cs = [] := Iff.rfl
@@ -1475,129 +1216,85 @@ theorem patMatch_patDenotes {d : Dag.DagView} (hwf : d.Wf) (M : Model d.sig)
     simp only [hm]
     rfl
   | .const c, cur, hcur, hwfP, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨_, hcode, hsz⟩
-    simp only [Pat.theoryWf] at hwfP
-    cases hdec : NodeOp.ofUInt16? c with
-    | none => rw [hdec] at hwfP; cases hwfP
-    | some sop =>
-      rw [hdec] at hwfP
-      have hop : d.nodeOp? cur = some sop :=
-        dag_nodeOp?_of_nodeOpCode hwf hcur hdec (by simpa [toRareDagView] using hcode)
-      have hpure : isRarePureOp sop = true := isRarePureOp_of_isRareConstOp hwfP
-      rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hpure env with
-        ⟨cs, hcs, _, hev⟩
-      have hcsNil : cs = [] := by
-        rw [← List.length_eq_zero_iff]
-        simpa [toRareDagView, hcs] using hsz
-      subst hcsNil
-      have hevPat := evalPatPureOp?_eq_of_evalDagPureOp? M hpure hev
-      dsimp only [List.map] at hevPat
-      exact ⟨sop, hdec, hwfP, hevPat⟩
+    dsimp only [PatMatch] at hm; rcases hm with ⟨_, hcode, hsz⟩
+    simp only [Pat.theoryWf] at hwfP; peel1 hwfP => sop hdec
+    have hop : d.nodeOp? cur = some sop :=
+      dag_nodeOp?_of_nodeOpCode hwf hcur hdec (by simpa [toRareDagView] using hcode)
+    have hpure : isRarePureOp sop = true := isRarePureOp_of_isRareConstOp hwfP
+    rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hpure env with ⟨cs, hcs, _, hev⟩
+    have hcsNil : cs = [] := by rw [← List.length_eq_zero_iff]; simpa [toRareDagView, hcs] using hsz
+    subst hcsNil
+    have hevPat := evalPatPureOp?_eq_of_evalDagPureOp? M hpure hev
+    dsimp only [List.map] at hevPat; exact ⟨sop, hdec, hwfP, hevPat⟩
   | .num r, cur, _, _, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨hbw, _, ⟨z, hc⟩, hterm⟩
-    have hev : d.evalDagNode M cur env = ⟨.int, z⟩ :=
-      rareNodeConst_int_of_bw_zero M (by simpa [toRareDagView] using hbw)
-        (by simpa [toRareDagView] using hc) env
-    refine ⟨z, ?_, ?_⟩
-    · dsimp only [toTheoryModel]; exact hev
-    · dsimp only [Subst.toSemInst]; simp only [hterm]; rfl
+    dsimp only [PatMatch] at hm; rcases hm with ⟨hbw, _, ⟨z, hc⟩, hterm⟩
+    have hev := rareNodeConst_int_of_bw_zero M
+      (by simpa [toRareDagView] using hbw) (by simpa [toRareDagView] using hc) env
+    exact ⟨z, hev, by dsimp only [Subst.toSemInst]; simp only [hterm]; rfl⟩
   | .numx e, cur, _, _, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨v, he, hbw, _, hc⟩
-    have hev : d.evalDagNode M cur env = ⟨.int, Int.ofNat v⟩ :=
-      rareNodeConst_int_of_bw_zero M (by simpa [toRareDagView] using hbw)
-        (by simpa [toRareDagView] using hc) env
-    refine ⟨v, he, ?_⟩
-    dsimp only [toTheoryModel]; exact hev
+    dsimp only [PatMatch] at hm; rcases hm with ⟨v, he, hbw, _, hc⟩
+    exact ⟨v, he, rareNodeConst_int_of_bw_zero M
+      (by simpa [toRareDagView] using hbw) (by simpa [toRareDagView] using hc) env⟩
   | .bvlit rv rw, cur, _, _, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨w, z, hwPos, hwLt, _, _, hbw, _, hc, htrv, hnrw⟩
+    dsimp only [PatMatch] at hm; rcases hm with ⟨w, z, hwPos, hwLt, _, _, hbw, _, hc, htrv, hnrw⟩
     rcases rareNodeConst_bv_of_bw_pos M hwPos (by simpa [toRareDagView] using hbw)
-        (by simpa [toRareDagView] using hc) env with ⟨h0', hlt', hev⟩
-    refine ⟨w, z, hwPos, hwLt, h0', hlt', ?_, ?_, hnrw⟩
-    · dsimp only [toTheoryModel]; exact hev
-    · dsimp only [Subst.toSemInst]; simp only [htrv]; rfl
+      (by simpa [toRareDagView] using hc) env with ⟨h0', hlt', hev⟩
+    exact ⟨w, z, hwPos, hwLt, h0', hlt', hev,
+      by dsimp only [Subst.toSemInst]; simp only [htrv]; rfl, hnrw⟩
   | .bvx k e1 e2, cur, _, _, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨w, z, hbvx, hbw, _, hc⟩
-    have hwPos := evalBvx_width_pos hbvx
-    rcases rareNodeConst_bv_of_bw_pos M hwPos (by simpa [toRareDagView] using hbw)
-        (by simpa [toRareDagView] using hc) env with ⟨_, _, hev⟩
-    refine ⟨w, z, hbvx, ?_⟩
-    dsimp only [toTheoryModel]; exact hev
+    dsimp only [PatMatch] at hm; rcases hm with ⟨w, z, hbvx, hbw, _, hc⟩
+    rcases rareNodeConst_bv_of_bw_pos M (evalBvx_width_pos hbvx)
+      (by simpa [toRareDagView] using hbw) (by simpa [toRareDagView] using hc) env with ⟨_, _, hev⟩
+    exact ⟨w, z, hbvx, hev⟩
   | .withGuard g body, cur, hcur, hwfP, hm => by
-    dsimp only [PatMatch] at hm
-    simp only [Pat.theoryWf] at hwfP
+    dsimp only [PatMatch] at hm; simp only [Pat.theoryWf] at hwfP
     exact ⟨guardEval_imp_semGuardHolds hwf M hm.1,
       patMatch_patDenotes hwf M env body cur hcur hwfP hm.2⟩
-  | .list l, _, _, _, hm => by
-    exact hm
+  | .list l, _, _, _, hm => by exact hm
   | .app opCode args, cur, hcur, hwfP, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨_, hcode, hmList⟩
-    simp only [Pat.theoryWf, Bool.and_eq_true] at hwfP
-    rcases hwfP with ⟨hwfOp, hwfArgs⟩
-    cases hdec : NodeOp.ofUInt16? opCode with
-    | none => rw [hdec] at hwfOp; cases hwfOp
-    | some sop =>
-      rw [hdec] at hwfOp
+    dsimp only [PatMatch] at hm; rcases hm with ⟨_, hcode, hmList⟩
+    simp only [Pat.theoryWf, Bool.and_eq_true] at hwfP; rcases hwfP with ⟨hwfOp, hwfArgs⟩
+    peel1 hwfOp => sop hdec
+    have hop : d.nodeOp? cur = some sop :=
+      dag_nodeOp?_of_nodeOpCode hwf hcur hdec (by simpa [toRareDagView] using hcode)
+    rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hwfOp env with ⟨cs, hcs, hcsLt, hev⟩
+    rw [show ((toRareDagView d).nodeArgs cur).toList = cs by simp [toRareDagView, hcs]] at hmList
+    exact ⟨sop, cs.map (fun c => d.evalDagNode M c env), hdec, hwfOp,
+      patListMatch_patListDenotes hwf M env args cs
+        (fun c hc => Nat.lt_trans (hcsLt c hc) hcur) hwfArgs hmList,
+      evalPatPureOp?_eq_of_evalDagPureOp? M hwfOp hev⟩
+  | .appv opCode se items, cur, hcur, hwfP, hm => by
+    dsimp only [PatMatch] at hm; rcases hm with ⟨children, hdecmp, hitems⟩
+    simp only [Pat.theoryWf, Bool.and_eq_true] at hwfP; rcases hwfP with ⟨hwfOp, hwfItems⟩
+    peel1 hwfOp => sop hdec
+    have htoCode : sop.toUInt16 = opCode := Dag.toUInt16_of_nodeOpOfUInt16? hdec
+    unfold AppvDecomp at hdecmp
+    rcases hdecmp with ⟨rfl, hnil⟩ | ⟨rfl, rfl⟩ | ⟨hlen, _, hcode, hargs⟩
+    · have hnil' : rareNodeIsNil d sop.toUInt16 cur = true := by
+        simpa [toRareDagView, htoCode] using hnil
+      have hdenItems := appvItemsMatch_appvItemsDenotes hwf M env items []
+        (fun _ hc => False.elim (List.not_mem_nil hc)) hwfItems hitems
+      dsimp only [List.map] at hdenItems
+      exact ⟨sop, [], hdec, hwfOp, hdenItems,
+        Or.inl ⟨rfl, rareNodeIsNil_evalDagNode M hwfOp hnil' env⟩⟩
+    · have hdenItems := appvItemsMatch_appvItemsDenotes hwf M env items [cur]
+        (fun c hc => by simp only [List.mem_singleton] at hc; subst hc; exact hcur) hwfItems hitems
+      dsimp only [List.map] at hdenItems
+      exact ⟨sop, [d.evalDagNode M cur env], hdec, hwfOp, hdenItems, Or.inr (Or.inl ⟨rfl, rfl⟩)⟩
+    · have hpure := isRarePureOp_of_isVariadicOp hwfOp
       have hop : d.nodeOp? cur = some sop :=
         dag_nodeOp?_of_nodeOpCode hwf hcur hdec (by simpa [toRareDagView] using hcode)
-      rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hwfOp env with
-        ⟨cs, hcs, hcsLt, hev⟩
-      have hargsEq : ((toRareDagView d).nodeArgs cur).toList = cs := by
-        simp [toRareDagView, hcs]
-      rw [hargsEq] at hmList
-      have hdenList := patListMatch_patListDenotes hwf M env args cs
-        (fun c hc => Nat.lt_trans (hcsLt c hc) hcur) hwfArgs hmList
-      have hevPat := evalPatPureOp?_eq_of_evalDagPureOp? M hwfOp hev
-      exact ⟨sop, cs.map (fun c => d.evalDagNode M c env), hdec, hwfOp, hdenList, hevPat⟩
-  | .appv opCode se items, cur, hcur, hwfP, hm => by
-    dsimp only [PatMatch] at hm
-    rcases hm with ⟨children, hdecmp, hitems⟩
-    simp only [Pat.theoryWf, Bool.and_eq_true] at hwfP
-    rcases hwfP with ⟨hwfOp, hwfItems⟩
-    cases hdec : NodeOp.ofUInt16? opCode with
-    | none => rw [hdec] at hwfOp; cases hwfOp
-    | some sop =>
-      rw [hdec] at hwfOp
-      have htoCode : sop.toUInt16 = opCode := Dag.toUInt16_of_nodeOpOfUInt16? hdec
-      unfold AppvDecomp at hdecmp
-      rcases hdecmp with ⟨rfl, hnil⟩ | ⟨rfl, rfl⟩ | ⟨hlen, _, hcode, hargs⟩
-      · have hnil' : rareNodeIsNil d sop.toUInt16 cur = true := by
-          simpa [toRareDagView, htoCode] using hnil
-        have hdenItems := appvItemsMatch_appvItemsDenotes hwf M env items []
-          (fun _ hc => False.elim (List.not_mem_nil hc)) hwfItems hitems
-        dsimp only [List.map] at hdenItems
-        exact ⟨sop, [], hdec, hwfOp, hdenItems,
-          Or.inl ⟨rfl, rareNodeIsNil_evalDagNode M hwfOp hnil' env⟩⟩
-      · have hdenItems := appvItemsMatch_appvItemsDenotes hwf M env items [cur]
-          (by intro c hc; simp only [List.mem_singleton] at hc; subst hc; exact hcur)
-          hwfItems hitems
-        dsimp only [List.map] at hdenItems
-        exact ⟨sop, [d.evalDagNode M cur env], hdec, hwfOp, hdenItems,
-          Or.inr (Or.inl ⟨rfl, rfl⟩)⟩
-      · have hpure := isRarePureOp_of_isVariadicOp hwfOp
-        have hop : d.nodeOp? cur = some sop :=
-          dag_nodeOp?_of_nodeOpCode hwf hcur hdec (by simpa [toRareDagView] using hcode)
-        rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hpure env with
-          ⟨cs, hcs, hcsLt, hev⟩
-        have hchEq : children = cs := by
-          rw [← hargs]
-          simp [toRareDagView, hcs]
-        subst hchEq
-        have hdenItems := appvItemsMatch_appvItemsDenotes hwf M env items children
-          (fun c hc => Nat.lt_trans (hcsLt c hc) hcur) hwfItems hitems
-        have hevPat := evalPatPureOp?_eq_of_evalDagPureOp? M hpure hev
-        rw [evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hwfOp)
-          .bool hpure] at hevPat
-        have hlenPos : 1 ≤ (children.map (fun c => d.evalDagNode M c env)).length := by
-          rw [List.length_map]
-          rcases hlen with h2 | ⟨h1, _⟩ <;> omega
-        exact ⟨sop, children.map (fun c => d.evalDagNode M c env), hdec, hwfOp, hdenItems,
-          Or.inr (Or.inr ⟨hlenPos, hevPat⟩)⟩
+      rcases dag_evalDagNode_pureOp_of_wf hwf M hcur hop hpure env with ⟨cs, hcs, hcsLt, hev⟩
+      obtain rfl : children = cs := by rw [← hargs]; simp [toRareDagView, hcs]
+      have hevPat := evalPatPureOp?_eq_of_evalDagPureOp? M hpure hev
+      rw [evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hwfOp)
+        .bool hpure] at hevPat
+      have hlenPos : 1 ≤ (children.map (fun c => d.evalDagNode M c env)).length := by
+        rw [List.length_map]; rcases hlen with h2 | ⟨h1, _⟩ <;> omega
+      exact ⟨sop, children.map (fun c => d.evalDagNode M c env), hdec, hwfOp,
+        appvItemsMatch_appvItemsDenotes hwf M env items children
+          (fun c hc => Nat.lt_trans (hcsLt c hc) hcur) hwfItems hitems,
+        Or.inr (Or.inr ⟨hlenPos, hevPat⟩)⟩
 
 /-- Fixed-arity pattern list soundness (`PatListMatch → PatListDenotes`). -/
 theorem patListMatch_patListDenotes {d : Dag.DagView} (hwf : d.Wf) (M : Model d.sig)
@@ -2003,6 +1700,34 @@ private theorem castDynList?_bin_elim {tm : TheoryModel} {σIn σOut : SmtSort}
     ∃ x y, dvs = [⟨σIn, x⟩, ⟨σIn, y⟩] ∧ v = ⟨σOut, f x y⟩ :=
   ⟨a, b, by simpa using (castDynList?_eq_some_iff_map σIn).mp hc, hv.symm⟩
 
+private theorem castDynList?_int_un_iff {tm : TheoryModel}
+    (f : Int → Value tm.R tm.U tm.D .int)
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    (match castDynList? .int dvs with
+      | some [a] => some ⟨.int, f a⟩ | _ => none) = some v ↔
+      ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, f a⟩ := by
+  constructor
+  · intro h; cases hc : castDynList? .int dvs with
+    | none => rw [hc] at h; cases h
+    | some xs =>
+      rw [hc] at h; rcases xs with _ | ⟨a, _ | _⟩ <;> try (cases h; done)
+      exact castDynList?_un_elim f hc (Option.some.inj h)
+  · rintro ⟨a, rfl, rfl⟩; simp [castDynList?, castDynVal?]
+
+private theorem castDynList?_int_bin_iff {tm : TheoryModel} {σOut : SmtSort}
+    (f : Int → Int → Value tm.R tm.U tm.D σOut)
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    (match castDynList? .int dvs with
+      | some [a, b] => some ⟨σOut, f a b⟩ | _ => none) = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨σOut, f a b⟩ := by
+  constructor
+  · intro h; cases hc : castDynList? .int dvs with
+    | none => rw [hc] at h; cases h
+    | some xs =>
+      rw [hc] at h; rcases xs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (cases h; done)
+      exact castDynList?_bin_elim f hc (Option.some.inj h)
+  · rintro ⟨a, b, rfl, rfl⟩; simp [castDynList?, castDynVal?]
+
 private theorem narySortMatch_iff {tm : TheoryModel} (σ : SmtSort)
     (u : Value tm.R tm.U tm.D σ)
     (f : Value tm.R tm.U tm.D σ → Value tm.R tm.U tm.D σ → Value tm.R tm.U tm.D σ)
@@ -2011,17 +1736,11 @@ private theorem narySortMatch_iff {tm : TheoryModel} (σ : SmtSort)
       ∃ xs : List (Value tm.R tm.U tm.D σ), dvs = xs.map (fun x => ⟨σ, x⟩) ∧
         v = ⟨σ, foldLeft1 f u xs⟩ := by
   constructor
-  · intro h
-    dsimp only [bind, Option.bind] at h
-    cases hc : castDynList? σ dvs with
-    | none => rw [hc] at h; cases h
-    | some xs =>
-      rw [hc] at h; dsimp only at h; simp only [Option.some.injEq] at h
-      exact ⟨xs, (castDynList?_eq_some_iff_map σ).mp hc, h.symm⟩
+  · intro h; dsimp only [bind, Option.bind] at h; peel1 h => xs hc
+    exact ⟨xs, (castDynList?_eq_some_iff_map σ).mp hc, (Option.some.inj h).symm⟩
   · rintro ⟨xs, rfl, rfl⟩
-    rw [show castDynList? (R := tm.R) (U := tm.U) (D := tm.D) σ
-      (xs.map fun x => ⟨σ, x⟩) = some xs from castDynList?_eq_some_map σ xs]
-    rfl
+    rw [show castDynList? (R := tm.R) (U := tm.U) (D := tm.D) σ (xs.map fun x => ⟨σ, x⟩) =
+      some xs from castDynList?_eq_some_map σ xs]; rfl
 
 private theorem unBvMatch_iff {tm : TheoryModel} (outSort : Nat → SmtSort)
     (f : ∀ {w : Nat}, BitVec w → Value tm.R tm.U tm.D (outSort w))
@@ -2029,12 +1748,11 @@ private theorem unBvMatch_iff {tm : TheoryModel} (outSort : Nat → SmtSort)
     (match dvs with | [⟨.bv w, x⟩] => some ⟨outSort w, f x⟩ | _ => none) = some v ↔
       ∃ (w : Nat) (x : BitVec w), dvs = [⟨.bv w, x⟩] ∧ v = ⟨outSort w, f x⟩ := by
   constructor
-  · intro h
-    rcases dvs with _ | ⟨⟨σ1, x⟩, _ | _⟩
-    · cases h
+  · intro h; rcases dvs with _ | ⟨⟨σ1, x⟩, _ | _⟩
+    · simp at h
     · cases σ1 <;> try (cases h; done)
-      simp only [Option.some.injEq] at h; exact ⟨_, x, rfl, h.symm⟩
-    · cases σ1 <;> cases h
+      exact ⟨_, x, rfl, (Option.some.inj h).symm⟩
+    · simp at h
   · rintro ⟨w, x, rfl, rfl⟩; rfl
 
 private theorem binBvMatch_iff {tm : TheoryModel} (outSort : Nat → SmtSort)
@@ -2046,21 +1764,16 @@ private theorem binBvMatch_iff {tm : TheoryModel} (outSort : Nat → SmtSort)
       ∃ (w : Nat) (x y : BitVec w), dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧
         v = ⟨outSort w, f x y⟩ := by
   constructor
-  · intro h
-    rcases dvs with _ | ⟨⟨σ1, x⟩, _ | ⟨dv2, _ | _⟩⟩
-    · cases h
-    · cases σ1 <;> cases h
+  · intro h; rcases dvs with _ | ⟨⟨σ1, x⟩, _ | ⟨⟨σ2, y⟩, _ | _⟩⟩
+    · simp at h
+    · simp at h
     · cases σ1 with
       | bv w =>
-        rcases dv2 with ⟨σ2, y⟩
-        dsimp only [bind, Option.bind] at h
-        cases hc : castDynVal? (.bv w) ⟨σ2, y⟩ with
-        | none => rw [hc] at h; cases h
-        | some y' =>
-          rw [hc] at h; rcases castDynVal?_some_iff.mp hc with ⟨rfl, rfl⟩
-          dsimp only at h; exact ⟨w, x, _, rfl, (Option.some.inj h).symm⟩
-      | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases h
-    · cases σ1 <;> cases h
+        dsimp only [bind, Bind.bind, Option.bind] at h; peel1 h => y' hc
+        rcases castDynVal?_some_iff.mp hc with ⟨rfl, rfl⟩
+        exact ⟨w, x, _, rfl, (Option.some.inj h).symm⟩
+      | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => simp at h
+    · simp at h
   · rintro ⟨w, x, y, rfl, rfl⟩; simp [castDynVal?, bind, Option.bind]
 
 private theorem naryBvMatch_iff {tm : TheoryModel}
@@ -2074,27 +1787,19 @@ private theorem naryBvMatch_iff {tm : TheoryModel}
         dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧
         v = ⟨.bv w, foldLeft1 f (u w) (x0 :: xs)⟩ := by
   constructor
-  · intro h
-    rcases dvs with _ | ⟨⟨σ1, x0⟩, rest⟩
-    · cases h
-    · cases σ1 with
-      | bv w =>
-        cases hc : castDynList? (.bv w) (⟨.bv w, x0⟩ :: rest) with
-        | none => dsimp only [bind, Option.bind] at h; rw [hc] at h; cases h
-        | some xs =>
-          dsimp only [bind, Option.bind] at h; rw [hc] at h
-          dsimp only at h; simp only [Option.some.injEq] at h
-          have hmap := (castDynList?_eq_some_iff_map (.bv w)).mp hc
-          cases xs with
-          | nil => cases hmap
-          | cons y ys => exact ⟨w, y, ys, hmap, h.symm⟩
-      | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases h
-  · rintro ⟨w, x0, xs, rfl, rfl⟩
-    dsimp only [List.map]
+  · intro h; rcases dvs with _ | ⟨⟨σ1, x0⟩, rest⟩; · cases h
+    cases σ1 with
+    | bv w =>
+      dsimp only [bind, Bind.bind, Option.bind] at h; peel1 h => xs hc
+      have hmap := (castDynList?_eq_some_iff_map (.bv w)).mp hc
+      cases xs with
+      | nil => cases hmap
+      | cons y ys => exact ⟨w, y, ys, hmap, (Option.some.inj h).symm⟩
+    | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases h
+  · rintro ⟨w, x0, xs, rfl, rfl⟩; dsimp only [List.map]
     rw [show castDynList? (R := tm.R) (U := tm.U) (D := tm.D) (.bv w)
       (⟨.bv w, x0⟩ :: xs.map fun x => ⟨.bv w, x⟩) = some (x0 :: xs) from
-        castDynList?_eq_some_map (.bv w) (x0 :: xs)]
-    rfl
+        castDynList?_eq_some_map (.bv w) (x0 :: xs)]; rfl
 
 theorem patDenotes_app_iff (tm : TheoryModel) (si : SemInst tm) (op : UInt16) (args : List Pat)
     (v : DynVal tm.R tm.U tm.D) :
@@ -2122,28 +1827,18 @@ theorem evalPatPureOp?_not_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U 
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm .not dvs = some v ↔
       ∃ P : Prop, dvs = [⟨.bool, P⟩] ∧ v = ⟨.bool, ¬ P⟩ := by
-  unfold evalPatPureOp? evalTheoryOp?; dsimp only
-  constructor
-  · intro h; cases hc : castDynList? .bool dvs with
-    | none => rw [hc] at h; cases h
-    | some xs =>
-      rw [hc] at h; rcases xs with _ | ⟨P, _ | _⟩ <;> try (cases h; done)
-      dsimp only at h
-      exact castDynList?_un_elim (σOut := .bool) Ops.Core.smtNot hc (Option.some.inj h)
+  unfold evalPatPureOp? evalTheoryOp?; dsimp only; constructor
+  · intro h; peel1 h => xs hc; rcases xs with _ | ⟨P, _ | _⟩ <;> try (cases h; done)
+    exact castDynList?_un_elim (σOut := .bool) Ops.Core.smtNot hc (Option.some.inj h)
   · rintro ⟨P, rfl, rfl⟩; simp [castDynList?, castDynVal?, Ops.Core.smtNot, bind, Option.bind]
 
 theorem evalPatPureOp?_implies_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm .implies dvs = some v ↔
       ∃ P Q : Prop, dvs = [⟨.bool, P⟩, ⟨.bool, Q⟩] ∧ v = ⟨.bool, P → Q⟩ := by
-  unfold evalPatPureOp? evalTheoryOp?; dsimp only
-  constructor
-  · intro h; cases hc : castDynList? .bool dvs with
-    | none => rw [hc] at h; cases h
-    | some xs =>
-      rw [hc] at h; rcases xs with _ | ⟨P, _ | ⟨Q, _ | _⟩⟩ <;> try (cases h; done)
-      dsimp only at h
-      exact castDynList?_bin_elim (σOut := .bool) Ops.Core.smtImp hc (Option.some.inj h)
+  unfold evalPatPureOp? evalTheoryOp?; dsimp only; constructor
+  · intro h; peel1 h => xs hc; rcases xs with _ | ⟨P, _ | ⟨Q, _ | _⟩⟩ <;> try (cases h; done)
+    exact castDynList?_bin_elim (σOut := .bool) Ops.Core.smtImp hc (Option.some.inj h)
   · rintro ⟨P, Q, rfl, rfl⟩
     simp [castDynList?, castDynVal?, Ops.Core.smtImp, bind, Option.bind]
 
@@ -2189,20 +1884,12 @@ theorem evalPatPureOp?_ite_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U 
   unfold evalPatPureOp? evalTheoryOp?
   constructor
   · intro h
-    rcases dvs with _ | ⟨⟨σC, c⟩, _ | ⟨⟨σT, t⟩, _ | ⟨⟨σE, e⟩, _ | _⟩⟩⟩ <;>
-      try (cases h; done)
+    rcases dvs with _ | ⟨⟨σC, c⟩, _ | ⟨⟨σT, t⟩, _ | ⟨⟨σE, e⟩, _ | _⟩⟩⟩ <;> try (cases h; done)
     simp only [bind, Option.bind] at h
-    cases hc1 : castDynVal? .bool ⟨σC, c⟩ with
-    | none => rw [hc1] at h; cases h
-    | some cVal =>
-      rw [hc1] at h
-      cases hc2 : castDynVal? σT ⟨σE, e⟩ with
-      | none => rw [hc2] at h; cases h
-      | some eVal =>
-        rw [hc2] at h; dsimp only at h; simp only [Option.some.injEq] at h
-        rcases castDynVal?_some_iff.mp hc1 with ⟨rfl, rfl⟩
-        rcases castDynVal?_some_iff.mp hc2 with ⟨rfl, rfl⟩
-        exact ⟨_, _, _, _, rfl, h.symm⟩
+    peel1 h => cVal hc1; peel1 h => eVal hc2
+    rcases castDynVal?_some_iff.mp hc1 with ⟨rfl, rfl⟩
+    rcases castDynVal?_some_iff.mp hc2 with ⟨rfl, rfl⟩
+    exact ⟨_, _, _, _, rfl, (Option.some.inj h).symm⟩
   · rintro ⟨c, σ, t, e, rfl, rfl⟩; simp [castDynVal?, bind, Option.bind]
 
 theorem evalPatPureOp?_bool_nary_iff {tm : TheoryModel} {op : NodeOp}
@@ -2398,14 +2085,7 @@ theorem evalPatPureOp?_int_un_iff {tm : TheoryModel} {op : NodeOp}
       ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, intUnSem op a⟩ := by
   cases op <;> try (simp [isIntUnOp] at hop; done)
   all_goals
-    (unfold evalPatPureOp? evalTheoryOp? intUnSem; dsimp only
-     constructor
-     · intro h; cases hc : castDynList? .int dvs with
-       | none => rw [hc] at h; cases h
-       | some xs =>
-         rw [hc] at h; rcases xs with _ | ⟨a, _ | _⟩ <;> try (cases h; done)
-         exact castDynList?_un_elim _ hc (Option.some.inj h)
-     · rintro ⟨a, rfl, rfl⟩; simp [castDynList?, castDynVal?, bind, Option.bind])
+    unfold evalPatPureOp? evalTheoryOp? intUnSem; dsimp only; exact castDynList?_int_un_iff _
 
 theorem evalPatPureOp?_int_bin_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntBinTotalOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
@@ -2414,14 +2094,8 @@ theorem evalPatPureOp?_int_bin_iff {tm : TheoryModel} {op : NodeOp}
       ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.int, intBinTotalSem op a b⟩ := by
   cases op <;> try (simp [isIntBinTotalOp] at hop; done)
   all_goals
-    (unfold evalPatPureOp? evalTheoryOp? intBinTotalSem; dsimp only
-     constructor
-     · intro h; cases hc : castDynList? .int dvs with
-       | none => rw [hc] at h; cases h
-       | some xs =>
-         rw [hc] at h; rcases xs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (cases h; done)
-         exact castDynList?_bin_elim _ hc (Option.some.inj h)
-     · rintro ⟨a, b, rfl, rfl⟩; simp [castDynList?, castDynVal?, bind, Option.bind])
+    unfold evalPatPureOp? evalTheoryOp? intBinTotalSem; dsimp only
+    exact castDynList?_int_bin_iff _
 
 theorem evalPatPureOp?_int_cmp_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntCmpOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
@@ -2430,14 +2104,8 @@ theorem evalPatPureOp?_int_cmp_iff {tm : TheoryModel} {op : NodeOp}
       ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, intCmpSem op a b⟩ := by
   cases op <;> try (simp [isIntCmpOp] at hop; done)
   all_goals
-    (unfold evalPatPureOp? evalTheoryOp? intCmpSem; dsimp only
-     constructor
-     · intro h; cases hc : castDynList? .int dvs with
-       | none => rw [hc] at h; cases h
-       | some xs =>
-         rw [hc] at h; rcases xs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (cases h; done)
-         exact castDynList?_bin_elim _ hc (Option.some.inj h)
-     · rintro ⟨a, b, rfl, rfl⟩; simp [castDynList?, castDynVal?, bind, Option.bind])
+    unfold evalPatPureOp? evalTheoryOp? intCmpSem; dsimp only
+    exact castDynList?_int_bin_iff _
 
 theorem evalPatPureOp?_int_nary_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntVariadicOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}

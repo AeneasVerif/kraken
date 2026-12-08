@@ -192,9 +192,53 @@ end
 
 public section
 
+syntax (name := barePeelOptTac) "peel_opt" ppSpace ident : tactic
+syntax (name := barePeelExceptTac) "peel_except" ppSpace ident : tactic
+
+macro_rules
+  | `(tactic| peel_opt $h:ident) =>
+    `(tactic|
+      (repeat (
+        (try dsimp only [bind, Bind.bind, pure, Pure.pure,
+          Option.bind, Option.pure] at $h:ident)
+        (try simp only [Option.bind_some, Option.none_bind,
+          Bool.true_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ↓reduceDIte] at $h:ident)
+        split at $h:ident
+        <;> (try (first | contradiction | (cases $h:ident; done))))) <;>
+      all_goals (repeat (
+        (try dsimp only [bind, Bind.bind, pure, Pure.pure,
+          Option.bind, Option.pure] at $h:ident)
+        (try simp only [Option.bind_some, Option.none_bind,
+          Bool.true_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ↓reduceDIte] at $h:ident)
+        split at $h:ident
+        <;> (try (first | contradiction | (cases $h:ident; done))))))
+  | `(tactic| peel_except $h:ident) =>
+    `(tactic|
+      (repeat (
+        (try dsimp only [bind, Bind.bind, pure, Pure.pure,
+          Except.bind, Except.pure] at $h:ident)
+        (try simp only [Bool.true_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ↓reduceDIte] at $h:ident)
+        split at $h:ident
+        <;> (try (first | contradiction | (cases $h:ident; done))))) <;>
+      all_goals (repeat (
+        (try dsimp only [bind, Bind.bind, pure, Pure.pure,
+          Except.bind, Except.pure] at $h:ident)
+        (try simp only [Bool.true_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ↓reduceDIte] at $h:ident)
+        split at $h:ident
+        <;> (try (first | contradiction | (cases $h:ident; done))))))
+
+end
+
+public section
+
 namespace LeanQbe.T.Frontend.Bare
 
 /-- Extract exact middle segment `(bs0 ++ mid ++ bs1).extract bs0.size (bs0.size + mid.size)`. -/
+@[scoped grind =]
 theorem byteArray_extract_slice (bs0 mid bs1 : ByteArray) :
     (bs0 ++ mid ++ bs1).extract bs0.size (bs0.size + mid.size) = mid := by
   rw [ByteArray.append_assoc]
@@ -204,6 +248,7 @@ theorem byteArray_extract_slice (bs0 mid bs1 : ByteArray) :
   rw [h0, ByteArray.extract_append_eq_left rfl]
 
 /-- Indexing into the middle segment of `bs0 ++ mid ++ bs1` at `bs0.size + i`. -/
+@[scoped grind =]
 theorem byteArray_getElem_append_mid (bs0 mid bs1 : ByteArray) (i : Nat) (hi : i < mid.size) :
     (bs0 ++ mid ++ bs1)[bs0.size + i]'(by simp only [ByteArray.size_append]; omega) =
       mid[i]'hi := by
@@ -709,6 +754,34 @@ theorem encodeFixedLE_of_decodeFixedLEAt {k : Nat} {bs : ByteArray} {pos v endPo
           rw [hmod, hdiv, hbyte, toByteArray_cons]
         rw [henc]
 
+private theorem encodeUFixed_of_decodeUFixedAt {α : Type} {k : Nat}
+    {ofN : Nat → α} {toN : α → Nat}
+    (hto : ∀ {n}, n < 256 ^ k → toN (ofN n) = n)
+    {bs : ByteArray} {pos endPos : Nat} {u : α}
+    (h : (match decodeFixedLEAt k bs pos with
+      | some (n, ep) => some (ofN n, ep) | none => none) = some (u, endPos)) :
+    endPos = pos + k ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeFixedLE k (toN u) := by
+  cases hdec : decodeFixedLEAt k bs pos with
+  | none => simp [hdec] at h
+  | some p =>
+    rcases p with ⟨n, pEnd⟩
+    simp only [hdec, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    rcases encodeFixedLE_of_decodeFixedLEAt hdec with ⟨rfl, hle, hlt, hex⟩
+    exact ⟨rfl, hle, by rw [hex, hto hlt]⟩
+
+private theorem encodeIFixed_of_decodeIFixedAt {α β : Type} {k : Nat}
+    {decU : ByteArray → Nat → Option (α × Nat)}
+    {encU : α → ByteArray} (ofU : α → β) (toU : β → α)
+    (hid : ∀ u, toU (ofU u) = u)
+    (hcanon : ∀ {bs pos u ep}, decU bs pos = some (u, ep) →
+      ep = pos + k ∧ ep ≤ bs.size ∧ bs.extract pos ep = encU u)
+    {bs : ByteArray} {pos endPos : Nat} {u : α} {x : β}
+    (hu : decU bs pos = some (u, endPos)) (hx : ofU u = x) :
+    endPos = pos + k ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encU (toU x) := by
+  rcases hcanon hu with ⟨rfl, hle, hex⟩
+  exact ⟨rfl, hle, by rw [← hx, hid, hex]⟩
+
 /-- Round-trip of fixed-width `u8` decoding (`<= std3`). -/
 theorem decodeU8At_encodeU8_append (u : UInt8) (bs0 bs1 : ByteArray) :
     decodeU8At (bs0 ++ encodeU8 u ++ bs1) bs0.size = some (u, bs0.size + 1) := by
@@ -718,20 +791,9 @@ theorem decodeU8At_encodeU8_append (u : UInt8) (bs0 bs1 : ByteArray) :
 /-- Canonicality of `decodeU8At` (`<= std3`). -/
 theorem encodeU8_of_decodeU8At {bs : ByteArray} {pos endPos : Nat} {u : UInt8}
     (h : decodeU8At bs pos = some (u, endPos)) :
-    endPos = pos + 1 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU8 u := by
-  unfold decodeU8At at h
-  cases hdec : decodeFixedLEAt 1 bs pos with
-  | none => simp [hdec] at h
-  | some p =>
-    rcases p with ⟨n, pEnd⟩
-    simp only [hdec, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hs := encodeFixedLE_of_decodeFixedLEAt hdec
-    rcases hs with ⟨hend, hle, hlt, hextr⟩
-    have hn : (UInt8.ofNat n).toNat = n := by
-      simp [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n < 256)]
-    refine ⟨hend, hle, ?_⟩
-    simpa [encodeU8, hn] using hextr
+    endPos = pos + 1 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU8 u :=
+  encodeUFixed_of_decodeUFixedAt (fun hlt => by
+    simp [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega : _ < 256)]) h
 
 /-- Round-trip of fixed-width `u16` decoding (`<= std3`). -/
 theorem decodeU16At_encodeU16_append (u : UInt16) (bs0 bs1 : ByteArray) :
@@ -742,20 +804,9 @@ theorem decodeU16At_encodeU16_append (u : UInt16) (bs0 bs1 : ByteArray) :
 /-- Canonicality of `decodeU16At` (`<= std3`). -/
 theorem encodeU16_of_decodeU16At {bs : ByteArray} {pos endPos : Nat} {u : UInt16}
     (h : decodeU16At bs pos = some (u, endPos)) :
-    endPos = pos + 2 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU16 u := by
-  unfold decodeU16At at h
-  cases hdec : decodeFixedLEAt 2 bs pos with
-  | none => simp [hdec] at h
-  | some p =>
-    rcases p with ⟨n, pEnd⟩
-    simp only [hdec, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hs := encodeFixedLE_of_decodeFixedLEAt hdec
-    rcases hs with ⟨hend, hle, hlt, hextr⟩
-    have hn : (UInt16.ofNat n).toNat = n := by
-      simp [UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n < 65536)]
-    refine ⟨hend, hle, ?_⟩
-    simpa [encodeU16, hn] using hextr
+    endPos = pos + 2 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU16 u :=
+  encodeUFixed_of_decodeUFixedAt (fun hlt => by
+    simp [UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega : _ < 65536)]) h
 
 /-- Round-trip of fixed-width `u32` / `f32` bits decoding (`<= std3`). -/
 theorem decodeU32At_encodeU32_append (u : UInt32) (bs0 bs1 : ByteArray) :
@@ -766,20 +817,9 @@ theorem decodeU32At_encodeU32_append (u : UInt32) (bs0 bs1 : ByteArray) :
 /-- Canonicality of `decodeU32At` (`<= std3`). -/
 theorem encodeU32_of_decodeU32At {bs : ByteArray} {pos endPos : Nat} {u : UInt32}
     (h : decodeU32At bs pos = some (u, endPos)) :
-    endPos = pos + 4 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU32 u := by
-  unfold decodeU32At at h
-  cases hdec : decodeFixedLEAt 4 bs pos with
-  | none => simp [hdec] at h
-  | some p =>
-    rcases p with ⟨n, pEnd⟩
-    simp only [hdec, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hs := encodeFixedLE_of_decodeFixedLEAt hdec
-    rcases hs with ⟨hend, hle, hlt, hextr⟩
-    have hn : (UInt32.ofNat n).toNat = n := by
-      simp [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
-    refine ⟨hend, hle, ?_⟩
-    simpa [encodeU32, hn] using hextr
+    endPos = pos + 4 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU32 u :=
+  encodeUFixed_of_decodeUFixedAt (fun hlt => by
+    simp [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega : _ < 2 ^ 32)]) h
 
 /-- Round-trip of fixed-width `u64` / `f64` bits decoding (`<= std3`). -/
 theorem decodeU64At_encodeU64_append (u : UInt64) (bs0 bs1 : ByteArray) :
@@ -790,20 +830,9 @@ theorem decodeU64At_encodeU64_append (u : UInt64) (bs0 bs1 : ByteArray) :
 /-- Canonicality of `decodeU64At` (`<= std3`). -/
 theorem encodeU64_of_decodeU64At {bs : ByteArray} {pos endPos : Nat} {u : UInt64}
     (h : decodeU64At bs pos = some (u, endPos)) :
-    endPos = pos + 8 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU64 u := by
-  unfold decodeU64At at h
-  cases hdec : decodeFixedLEAt 8 bs pos with
-  | none => simp [hdec] at h
-  | some p =>
-    rcases p with ⟨n, pEnd⟩
-    simp only [hdec, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hs := encodeFixedLE_of_decodeFixedLEAt hdec
-    rcases hs with ⟨hend, hle, hlt, hextr⟩
-    have hn : (UInt64.ofNat n).toNat = n := by
-      simp [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
-    refine ⟨hend, hle, ?_⟩
-    simpa [encodeU64, hn] using hextr
+    endPos = pos + 8 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeU64 u :=
+  encodeUFixed_of_decodeUFixedAt (fun hlt => by
+    simp [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64)]) h
 
 /-- Round-trip of fixed-width `i8` decoding (`<= std3`). -/
 theorem decodeI8At_encodeI8_append (x : Int8) (bs0 bs1 : ByteArray) :
@@ -814,14 +843,9 @@ theorem decodeI8At_encodeI8_append (x : Int8) (bs0 bs1 : ByteArray) :
 theorem encodeI8_of_decodeI8At {bs : ByteArray} {pos endPos : Nat} {x : Int8}
     (h : decodeI8At bs pos = some (x, endPos)) :
     endPos = pos + 1 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeI8 x := by
-  unfold decodeI8At at h
-  cases hu : decodeU8At bs pos with
-  | none => simp [hu] at h
-  | some p =>
-    rcases p with ⟨u, pEnd⟩
-    simp only [hu, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    simpa [encodeI8] using encodeU8_of_decodeU8At hu
+  unfold decodeI8At at h; peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  exact encodeIFixed_of_decodeIFixedAt Int8.ofUInt8 Int8.toUInt8 (fun _ => rfl)
+    encodeU8_of_decodeU8At (by rcases h with ⟨_, rfl⟩; assumption) h.1
 
 /-- Round-trip of fixed-width `i16` decoding (`<= std3`). -/
 theorem decodeI16At_encodeI16_append (x : Int16) (bs0 bs1 : ByteArray) :
@@ -832,14 +856,9 @@ theorem decodeI16At_encodeI16_append (x : Int16) (bs0 bs1 : ByteArray) :
 theorem encodeI16_of_decodeI16At {bs : ByteArray} {pos endPos : Nat} {x : Int16}
     (h : decodeI16At bs pos = some (x, endPos)) :
     endPos = pos + 2 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeI16 x := by
-  unfold decodeI16At at h
-  cases hu : decodeU16At bs pos with
-  | none => simp [hu] at h
-  | some p =>
-    rcases p with ⟨u, pEnd⟩
-    simp only [hu, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    simpa [encodeI16] using encodeU16_of_decodeU16At hu
+  unfold decodeI16At at h; peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  exact encodeIFixed_of_decodeIFixedAt Int16.ofUInt16 Int16.toUInt16 (fun _ => rfl)
+    encodeU16_of_decodeU16At (by rcases h with ⟨_, rfl⟩; assumption) h.1
 
 /-- Round-trip of fixed-width `i32` decoding (`<= std3`). -/
 theorem decodeI32At_encodeI32_append (x : Int32) (bs0 bs1 : ByteArray) :
@@ -850,14 +869,9 @@ theorem decodeI32At_encodeI32_append (x : Int32) (bs0 bs1 : ByteArray) :
 theorem encodeI32_of_decodeI32At {bs : ByteArray} {pos endPos : Nat} {x : Int32}
     (h : decodeI32At bs pos = some (x, endPos)) :
     endPos = pos + 4 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeI32 x := by
-  unfold decodeI32At at h
-  cases hu : decodeU32At bs pos with
-  | none => simp [hu] at h
-  | some p =>
-    rcases p with ⟨u, pEnd⟩
-    simp only [hu, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    simpa [encodeI32] using encodeU32_of_decodeU32At hu
+  unfold decodeI32At at h; peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  exact encodeIFixed_of_decodeIFixedAt Int32.ofUInt32 Int32.toUInt32 (fun _ => rfl)
+    encodeU32_of_decodeU32At (by rcases h with ⟨_, rfl⟩; assumption) h.1
 
 /-- Round-trip of fixed-width `i64` decoding (`<= std3`). -/
 theorem decodeI64At_encodeI64_append (x : Int64) (bs0 bs1 : ByteArray) :
@@ -868,14 +882,9 @@ theorem decodeI64At_encodeI64_append (x : Int64) (bs0 bs1 : ByteArray) :
 theorem encodeI64_of_decodeI64At {bs : ByteArray} {pos endPos : Nat} {x : Int64}
     (h : decodeI64At bs pos = some (x, endPos)) :
     endPos = pos + 8 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeI64 x := by
-  unfold decodeI64At at h
-  cases hu : decodeU64At bs pos with
-  | none => simp [hu] at h
-  | some p =>
-    rcases p with ⟨u, pEnd⟩
-    simp only [hu, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    simpa [encodeI64] using encodeU64_of_decodeU64At hu
+  unfold decodeI64At at h; peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  exact encodeIFixed_of_decodeIFixedAt Int64.ofUInt64 Int64.toUInt64 (fun _ => rfl)
+    encodeU64_of_decodeU64At (by rcases h with ⟨_, rfl⟩; assumption) h.1
 
 end LeanQbe.T.Frontend.Bare
 

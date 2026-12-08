@@ -556,6 +556,11 @@ theorem encodeKey_size_pos {k : KeyTy} {v : BareVal} (h : valKeyB k v = true) :
   all_goals simp [encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
     encodeI8, encodeI16, encodeI32, encodeI64, encodeFixedLE_size]
 
+local macro "rt_fixed" thm:ident : tactic =>
+  `(tactic|
+    (simpa [decodeKeyAt, encodeKey, encodeU8, encodeU16, encodeU32, encodeU64,
+       encodeI8, encodeI16, encodeI32, encodeI64, encodeFixedLE_size] using $thm:ident _ _ _))
+
 /-- Round-trip of key decoding right after arbitrary prefix `bs0` and suffix `bs1`. -/
 theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v = true)
     (bs0 bs1 : ByteArray) :
@@ -564,30 +569,14 @@ theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v
   cases k <;> cases v <;> simp only [valKeyB] at hv <;> try cases hv
   case uint.uint v => simp [decodeKeyAt, encodeKey, decodeUintAt_encodeUint_append]
   case int.int v => simp [decodeKeyAt, encodeKey, decodeIntAt_encodeInt_append]
-  case u8.u8 v =>
-    simpa [decodeKeyAt, encodeKey, encodeU8, encodeFixedLE_size] using
-      decodeU8At_encodeU8_append v bs0 bs1
-  case u16.u16 v =>
-    simpa [decodeKeyAt, encodeKey, encodeU16, encodeFixedLE_size] using
-      decodeU16At_encodeU16_append v bs0 bs1
-  case u32.u32 v =>
-    simpa [decodeKeyAt, encodeKey, encodeU32, encodeFixedLE_size] using
-      decodeU32At_encodeU32_append v bs0 bs1
-  case u64.u64 v =>
-    simpa [decodeKeyAt, encodeKey, encodeU64, encodeFixedLE_size] using
-      decodeU64At_encodeU64_append v bs0 bs1
-  case i8.i8 v =>
-    simpa [decodeKeyAt, encodeKey, encodeI8, encodeU8, encodeFixedLE_size] using
-      decodeI8At_encodeI8_append v bs0 bs1
-  case i16.i16 v =>
-    simpa [decodeKeyAt, encodeKey, encodeI16, encodeU16, encodeFixedLE_size] using
-      decodeI16At_encodeI16_append v bs0 bs1
-  case i32.i32 v =>
-    simpa [decodeKeyAt, encodeKey, encodeI32, encodeU32, encodeFixedLE_size] using
-      decodeI32At_encodeI32_append v bs0 bs1
-  case i64.i64 v =>
-    simpa [decodeKeyAt, encodeKey, encodeI64, encodeU64, encodeFixedLE_size] using
-      decodeI64At_encodeI64_append v bs0 bs1
+  case u8.u8 v => rt_fixed decodeU8At_encodeU8_append
+  case u16.u16 v => rt_fixed decodeU16At_encodeU16_append
+  case u32.u32 v => rt_fixed decodeU32At_encodeU32_append
+  case u64.u64 v => rt_fixed decodeU64At_encodeU64_append
+  case i8.i8 v => rt_fixed decodeI8At_encodeI8_append
+  case i16.i16 v => rt_fixed decodeI16At_encodeI16_append
+  case i32.i32 v => rt_fixed decodeI32At_encodeI32_append
+  case i64.i64 v => rt_fixed decodeI64At_encodeI64_append
   case bool.bool b =>
     cases b
     · have hlt : bs0.size < (bs0 ++ [0].toByteArray ++ bs1).size := by
@@ -620,54 +609,41 @@ theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v
     unfold decodeKeyAt encodeKey; dsimp only
     rw [decodeUintAt_encodeUint_append tag bs0 bs1]; simp [hv]
 
+local macro "canon_fixed" thm:ident h:ident : tactic =>
+  `(tactic|
+    (rcases wrap_canon_fixed (by decide) $thm:ident $h:ident with ⟨_, hvEq, h1, h2, hex⟩
+     subst hvEq; exact ⟨rfl, h1, h2, hex⟩))
+
 /-- Canonicality of `decodeKeyAt`: guarantees well-typedness, bounds, and exact slice. -/
 theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat} {v : BareVal}
     (h : decodeKeyAt k bs pos = some (v, endPos)) :
     valKeyB k v = true ∧ pos < endPos ∧ endPos ≤ bs.size ∧
       bs.extract pos endPos = encodeKey k v := by
-  cases k <;> unfold decodeKeyAt at h
+  cases k <;> simp only [decodeKeyAt] at h
   case uint =>
     rcases wrap_canon encodeUint_of_decodeUintAt h with ⟨x, rfl, h1, h2, hex⟩
     exact ⟨rfl, h1, h2, hex⟩
   case int =>
     rcases wrap_canon encodeInt_of_decodeIntAt h with ⟨x, rfl, h1, h2, hex⟩
     exact ⟨rfl, h1, h2, hex⟩
-  case u8 =>
-    rcases wrap_canon_fixed (by decide) encodeU8_of_decodeU8At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case u16 =>
-    rcases wrap_canon_fixed (by decide) encodeU16_of_decodeU16At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case u32 =>
-    rcases wrap_canon_fixed (by decide) encodeU32_of_decodeU32At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case u64 =>
-    rcases wrap_canon_fixed (by decide) encodeU64_of_decodeU64At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case i8 =>
-    rcases wrap_canon_fixed (by decide) encodeI8_of_decodeI8At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case i16 =>
-    rcases wrap_canon_fixed (by decide) encodeI16_of_decodeI16At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case i32 =>
-    rcases wrap_canon_fixed (by decide) encodeI32_of_decodeI32At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
-  case i64 =>
-    rcases wrap_canon_fixed (by decide) encodeI64_of_decodeI64At h with ⟨_, rfl, h1, h2, hex⟩
-    exact ⟨rfl, h1, h2, hex⟩
+  case u8 => canon_fixed encodeU8_of_decodeU8At h
+  case u16 => canon_fixed encodeU16_of_decodeU16At h
+  case u32 => canon_fixed encodeU32_of_decodeU32At h
+  case u64 => canon_fixed encodeU64_of_decodeU64At h
+  case i8 => canon_fixed encodeI8_of_decodeI8At h
+  case i16 => canon_fixed encodeI16_of_decodeI16At h
+  case i32 => canon_fixed encodeI32_of_decodeI32At h
+  case i64 => canon_fixed encodeI64_of_decodeI64At h
   case bool =>
     by_cases hpos : pos < bs.size
     · simp only [hpos, ↓reduceDIte] at h; by_cases h0 : bs[pos] = 0
-      · have hb0 : (bs[pos] == 0) = true := beq_iff_eq.mpr h0
-        simp only [hb0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+      · simp only [beq_iff_eq.mpr h0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl⟩
         refine ⟨rfl, Nat.lt_succ_self pos, hpos, ?_⟩
         rw [ByteArray.extract_add_one hpos, h0]; rfl
-      · have hb0 : (bs[pos] == 0) = false := beq_false_of_ne h0
-        simp only [hb0, Bool.false_eq_true, ↓reduceIte] at h; by_cases h1 : bs[pos] = 1
-        · have hb1 : (bs[pos] == 1) = true := beq_iff_eq.mpr h1
-          simp only [hb1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+      · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases h1 : bs[pos] = 1
+        · simp only [beq_iff_eq.mpr h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, rfl⟩
           refine ⟨rfl, Nat.lt_succ_self pos, hpos, ?_⟩
           rw [ByteArray.extract_add_one hpos, h1]; rfl
@@ -677,34 +653,27 @@ theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
     cases hd : decodeUintAt bs pos with
     | none => simp [hd] at h
     | some p =>
-      rcases p with ⟨len, dataPos⟩
-      simp only [hd] at h; by_cases hbd : dataPos + len.toNat ≤ bs.size
-      · simp only [hbd, ↓reduceIte] at h
-        cases hutf : String.fromUTF8? (bs.extract dataPos (dataPos + len.toNat)) with
-        | none => simp [hutf] at h
-        | some s =>
-          simp only [hutf, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          rcases encodeUint_of_decodeUintAt hd with ⟨hlt, hle, hexLen⟩
-          have hutfEq := toUTF8_of_fromUTF8? hutf
-          have hsz : s.toUTF8.size = len.toNat := by rw [hutfEq, ByteArray.size_extract]; omega
-          have hs_lt : s.toUTF8.size < u64Limit := hsz ▸ len.toNat_lt
-          have hlen_eq : UInt64.ofNat s.toUTF8.size = len := hsz ▸ UInt64.ofNat_toNat
-          refine ⟨by simpa [valKeyB] using hs_lt, by omega, hbd, ?_⟩
-          rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
-            hexLen, ← hutfEq, ← hlen_eq]; rfl
-      · simp [hbd] at h
+      rcases p with ⟨len, dataPos⟩; simp only [hd] at h
+      peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
+      have hutfEq := toUTF8_of_fromUTF8? (by assumption)
+      have hbd : dataPos + len.toNat ≤ bs.size := by assumption
+      have hsz : ∀ {s' : String}, s'.toUTF8 = bs.extract dataPos (dataPos + len.toNat) →
+          s'.toUTF8.size = len.toNat := fun he => by rw [he, ByteArray.size_extract]; omega
+      have hsz' := hsz hutfEq
+      have hs_lt : ∀ {n}, n = len.toNat → n < u64Limit := fun he => he ▸ len.toNat_lt
+      have hlen_eq : UInt64.ofNat len.toNat = len := UInt64.ofNat_toNat
+      refine ⟨by simpa [valKeyB] using hs_lt hsz', by omega, hbd, ?_⟩
+      rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
+        hexLen, encodeKey, ← hutfEq, hsz', hlen_eq]
   case enum vs =>
-    cases hd : decodeUintAt bs pos with
-    | none => simp [hd] at h
-    | some p =>
-      rcases p with ⟨tag, e⟩
-      simp only [hd] at h; by_cases hany : vs.any (fun q => q.2 == tag) = true
-      · simp only [hany, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩; rcases encodeUint_of_decodeUintAt hd with ⟨hlt, hle, hex⟩
-        exact ⟨hany, hlt, hle, hex⟩
-      · have hany' : vs.any (fun q => q.2 == tag) = false := by
-          cases hb : vs.any (fun q => q.2 == tag) <;> simp_all
-        simp [hany'] at h
+    peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    rcases encodeUint_of_decodeUintAt (by assumption) with ⟨hlt, hle, hex⟩
+    exact ⟨(by assumption), hlt, hle, hex⟩
+
+private theorem asKeyTy?_roundtrip {t : ResolvedTy} {k : KeyTy}
+    (hk : t.asKeyTy? = some k) : k.toResolvedTy = t := by
+  cases t <;> cases hk <;> rfl
 
 private theorem encode_asKeyTy {k : KeyTy} {v : BareVal} :
     encode k.toResolvedTy v = encodeKey k v := by
@@ -726,6 +695,12 @@ private theorem decodeKey_resolved_rt {k : KeyTy} {v : BareVal}
   rw [decodeAt_key_eq, encode_asKeyTy]
   exact decodeKeyAt_encodeKey_append (by rw [← valWfB_asKeyTy]; exact hwt) bs0 bs1
 
+private theorem decodeKey_rt_of {t : ResolvedTy} {k : KeyTy} {v : BareVal}
+    (hk : t.asKeyTy? = some k) (hwt : WellTyped t v) (bs0 bs1 : ByteArray) :
+    decodeAt t (bs0 ++ encode t v ++ bs1) bs0.size =
+      some (v, bs0.size + (encode t v).size) := by
+  obtain rfl := asKeyTy?_roundtrip hk; exact decodeKey_resolved_rt hwt bs0 bs1
+
 private theorem decodeKey_resolved_canon {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
     {v : BareVal} (h : decodeAt k.toResolvedTy bs pos = some (v, endPos)) :
     WellTyped k.toResolvedTy v ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧
@@ -734,6 +709,12 @@ private theorem decodeKey_resolved_canon {k : KeyTy} {bs : ByteArray} {pos endPo
   rcases encodeKey_of_decodeKeyAt h with ⟨hk, hlt, hle, hex⟩
   exact ⟨by rw [WellTyped, valWfB_asKeyTy]; exact hk, Nat.le_of_lt hlt, hle,
     hex.trans encode_asKeyTy.symm⟩
+
+private theorem decodeKey_canon_of {t : ResolvedTy} {k : KeyTy} {bs : ByteArray}
+    {pos endPos : Nat} {v : BareVal} (hk : t.asKeyTy? = some k)
+    (h : decodeAt t bs pos = some (v, endPos)) :
+    WellTyped t v ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encode t v := by
+  obtain rfl := asKeyTy?_roundtrip hk; exact decodeKey_resolved_canon h
 
 private theorem minWireBytes_key {k : KeyTy} {v : BareVal} (hwt : WellTyped k.toResolvedTy v) :
     k.toResolvedTy.minWireBytes ≤ (encode k.toResolvedTy v).size := by
@@ -751,6 +732,10 @@ private theorem minWireBytes_key {k : KeyTy} {v : BareVal} (hwt : WellTyped k.to
     encodeU8, encodeU16, encodeU32, encodeU64, encodeI8, encodeI16, encodeI32, encodeI64,
     encodeFixedLE_size]
 
+private theorem minWireBytes_key_of {t : ResolvedTy} {k : KeyTy} {v : BareVal}
+    (hk : t.asKeyTy? = some k) (hwt : WellTyped t v) : t.minWireBytes ≤ (encode t v).size := by
+  obtain rfl := asKeyTy?_roundtrip hk; exact minWireBytes_key hwt
+
 /-! ### Full `ResolvedTy` Lower Bounds, Round-Trip & Canonicality -/
 
 mutual
@@ -758,24 +743,15 @@ mutual
   theorem minWireBytes_le_encode (t : ResolvedTy) (v : BareVal)
       (hwf : t.Wf) (hwt : WellTyped t v) : t.minWireBytes ≤ (encode t v).size := by
     match t with
-    | .uint => exact minWireBytes_key (k := .uint) hwt
-    | .int => exact minWireBytes_key (k := .int) hwt
-    | .u8 => exact minWireBytes_key (k := .u8) hwt
-    | .u16 => exact minWireBytes_key (k := .u16) hwt
-    | .u32 => exact minWireBytes_key (k := .u32) hwt
-    | .u64 => exact minWireBytes_key (k := .u64) hwt
-    | .i8 => exact minWireBytes_key (k := .i8) hwt
-    | .i16 => exact minWireBytes_key (k := .i16) hwt
-    | .i32 => exact minWireBytes_key (k := .i32) hwt
-    | .i64 => exact minWireBytes_key (k := .i64) hwt
+    | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
+    | .bool | .str | .enum _ =>
+      exact minWireBytes_key_of rfl hwt
     | .f32 =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       simp [ResolvedTy.minWireBytes, encode, encodeU32, encodeFixedLE_size]
     | .f64 =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       simp [ResolvedTy.minWireBytes, encode, encodeU64, encodeFixedLE_size]
-    | .bool => exact minWireBytes_key (k := .bool) hwt
-    | .str => exact minWireBytes_key (k := .str) hwt
     | .data none =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       rename_i bs
@@ -788,7 +764,6 @@ mutual
     | .void =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       decide
-    | .enum vs => exact minWireBytes_key (k := .enum vs) hwt
     | .optional _ =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       rename_i o
@@ -881,16 +856,9 @@ mutual
       (hwf : t.Wf) (hwt : WellTyped t v) (bs0 bs1 : ByteArray) :
       decodeAt t (bs0 ++ encode t v ++ bs1) bs0.size =
         some (v, bs0.size + (encode t v).size) := by match t with
-    | .uint => exact decodeKey_resolved_rt (k := .uint) hwt bs0 bs1
-    | .int => exact decodeKey_resolved_rt (k := .int) hwt bs0 bs1
-    | .u8 => exact decodeKey_resolved_rt (k := .u8) hwt bs0 bs1
-    | .u16 => exact decodeKey_resolved_rt (k := .u16) hwt bs0 bs1
-    | .u32 => exact decodeKey_resolved_rt (k := .u32) hwt bs0 bs1
-    | .u64 => exact decodeKey_resolved_rt (k := .u64) hwt bs0 bs1
-    | .i8 => exact decodeKey_resolved_rt (k := .i8) hwt bs0 bs1
-    | .i16 => exact decodeKey_resolved_rt (k := .i16) hwt bs0 bs1
-    | .i32 => exact decodeKey_resolved_rt (k := .i32) hwt bs0 bs1
-    | .i64 => exact decodeKey_resolved_rt (k := .i64) hwt bs0 bs1
+    | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
+    | .bool | .str | .enum _ =>
+      exact decodeKey_rt_of rfl hwt bs0 bs1
     | .f32 =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       rename_i b
@@ -901,8 +869,6 @@ mutual
       rename_i b
       simpa [decodeAt, encode, encodeU64, encodeFixedLE_size] using
         decodeU64At_encodeU64_append b bs0 bs1
-    | .bool => exact decodeKey_resolved_rt (k := .bool) hwt bs0 bs1
-    | .str => exact decodeKey_resolved_rt (k := .str) hwt bs0 bs1
     | .data none =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       rename_i bs
@@ -930,7 +896,6 @@ mutual
       have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
         simp only [ByteArray.size_append]; omega
       rw [decodeAt, encode]; simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
-    | .enum vs => exact decodeKey_resolved_rt (k := .enum vs) hwt bs0 bs1
     | .optional inner =>
       cases v <;> simp only [WellTyped, valWfB] at hwt <;> try exact absurd hwt Bool.false_ne_true
       rename_i o
@@ -1156,16 +1121,9 @@ mutual
       (v : BareVal) (hwf : t.Wf) (h : decodeAt t bs pos = some (v, endPos)) :
       WellTyped t v ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encode t v := by
     match t with
-    | .uint => exact decodeKey_resolved_canon (k := .uint) h
-    | .int => exact decodeKey_resolved_canon (k := .int) h
-    | .u8 => exact decodeKey_resolved_canon (k := .u8) h
-    | .u16 => exact decodeKey_resolved_canon (k := .u16) h
-    | .u32 => exact decodeKey_resolved_canon (k := .u32) h
-    | .u64 => exact decodeKey_resolved_canon (k := .u64) h
-    | .i8 => exact decodeKey_resolved_canon (k := .i8) h
-    | .i16 => exact decodeKey_resolved_canon (k := .i16) h
-    | .i32 => exact decodeKey_resolved_canon (k := .i32) h
-    | .i64 => exact decodeKey_resolved_canon (k := .i64) h
+    | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
+    | .bool | .str | .enum _ =>
+      exact decodeKey_canon_of rfl h
     | .f32 =>
       rw [decodeAt] at h; dsimp only at h
       rcases wrap_canon (fun hd => by
@@ -1178,43 +1136,35 @@ mutual
         rcases encodeU64_of_decodeU64At hd with ⟨rfl, h2, hex⟩; exact ⟨by omega, h2, hex⟩) h with
         ⟨x, rfl, h1, h2, hex⟩
       exact ⟨by simp [WellTyped, valWfB], Nat.le_of_lt h1, h2, by simpa [encode] using hex⟩
-    | .bool => exact decodeKey_resolved_canon (k := .bool) h
-    | .str => exact decodeKey_resolved_canon (k := .str) h
     | .data none =>
       rw [decodeAt] at h
       cases hd : decodeUintAt bs pos with
       | none => simp [hd] at h
       | some p =>
-        rcases p with ⟨len, dataPos⟩
-        simp only [hd] at h; by_cases hbd : dataPos + len.toNat ≤ bs.size
-        · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩; rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
-          have hsz : (bs.extract dataPos (dataPos + len.toNat)).size = len.toNat := by
-            simp [ByteArray.size_extract]; omega
-          have hlt64 : (bs.extract dataPos (dataPos + len.toNat)).size < u64Limit := by
-            rw [hsz]; exact len.toNat_lt
-          have hlen_eq : UInt64.ofNat (bs.extract dataPos (dataPos + len.toNat)).size = len := by
-            rw [hsz]; exact UInt64.ofNat_toNat
-          refine ⟨by simpa [WellTyped, valWfB] using hlt64, by omega, hbd, ?_⟩
-          rw [encode]
-          rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
-            hexLen, hlen_eq]
-        · simp [hbd] at h
-    | .data (some n) =>
-      rw [decodeAt] at h; by_cases hbd : pos + n.toNat ≤ bs.size
-      · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        have hsz : (bs.extract pos (pos + n.toNat)).size = n.toNat := by
+        rcases p with ⟨len, dataPos⟩; simp only [hd] at h
+        peel_opt h; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
+        have hbd : dataPos + len.toNat ≤ bs.size := by assumption
+        have hsz : (bs.extract dataPos (dataPos + len.toNat)).size = len.toNat := by
           simp [ByteArray.size_extract]; omega
-        exact ⟨by simp [WellTyped, valWfB, hsz], by omega, hbd, by simp [encode]⟩
-      · simp [hbd] at h
+        have hlt64 : (bs.extract dataPos (dataPos + len.toNat)).size < u64Limit := by
+          rw [hsz]; exact len.toNat_lt
+        have hlen_eq : UInt64.ofNat (bs.extract dataPos (dataPos + len.toNat)).size = len := by
+          rw [hsz]; exact UInt64.ofNat_toNat
+        refine ⟨by simpa [WellTyped, valWfB] using hlt64, by omega, hbd, ?_⟩
+        rw [encode, ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
+          hexLen, hlen_eq]
+    | .data (some n) =>
+      rw [decodeAt] at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      have hbd : pos + n.toNat ≤ bs.size := by assumption
+      have hsz : (bs.extract pos (pos + n.toNat)).size = n.toNat := by
+        simp [ByteArray.size_extract]; omega
+      exact ⟨by simp [WellTyped, valWfB, hsz], by omega, hbd, by simp [encode]⟩
     | .void =>
-      rw [decodeAt] at h; by_cases hle : pos ≤ bs.size
-      · simp only [hle, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact ⟨by simp [WellTyped, valWfB], Nat.le_refl pos, hle, by simp [encode]⟩
-      · simp [hle] at h
-    | .enum vs => exact decodeKey_resolved_canon (k := .enum vs) h
+      rw [decodeAt] at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact ⟨by simp [WellTyped, valWfB], Nat.le_refl pos, (by assumption), by simp [encode]⟩
     | .optional inner =>
       have hinner_wf : inner.Wf := by
         simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf; exact hwf.2
@@ -1225,17 +1175,13 @@ mutual
           rw [ByteArray.extract_add_one hpos, h0]; simp [encode]
         · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at h
           by_cases h1 : bs[pos] = 1
-          · simp only [beq_iff_eq.mpr h1, ↓reduceIte] at h
-            cases hd : decodeAt inner bs (pos + 1) with
-            | none => simp [hd] at h
-            | some p =>
-              rcases p with ⟨x, e⟩
-              simp only [hd, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-              rcases encode_of_decodeAt inner bs (pos + 1) e x hinner_wf hd with
-                ⟨hxwt, hle1, hle2, hex⟩
-              refine ⟨by simpa [WellTyped, valWfB] using hxwt, by omega, hle2, ?_⟩
-              rw [ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) hle1,
-                ByteArray.extract_add_one hpos, h1, hex]; simp [encode]
+          · simp only [beq_iff_eq.mpr h1, ↓reduceIte] at h; peel_opt h
+            simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            rcases encode_of_decodeAt inner bs (pos + 1) _ _ hinner_wf (by assumption) with
+              ⟨hxwt, hle1, hle2, hex⟩
+            refine ⟨by simpa [WellTyped, valWfB] using hxwt, by omega, hle2, ?_⟩
+            rw [ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) hle1,
+              ByteArray.extract_add_one hpos, h1, hex]; simp [encode]
           · simp [beq_false_of_ne h1] at h
       · simp [hpos] at h
     | .list elem none =>
@@ -1244,63 +1190,45 @@ mutual
       cases hd : decodeUintAt bs pos with
       | none => simp [hd] at h
       | some p =>
-        rcases p with ⟨count, itemsPos⟩
-        simp only [hd] at h; by_cases hbd : count.toNat ≤ bs.size - itemsPos
-        · simp only [hbd, ↓reduceIte] at h
-          cases hl : decodeListAt elem count.toNat bs itemsPos with
-          | none => simp [hl] at h
-          | some q =>
-            rcases q with ⟨xs, e⟩
-            simp only [hl, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-            rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
-            rcases encode_of_decodeListAt elem bs count.toNat itemsPos e xs hwf.1.2 hl with
-              ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
-            have hlt64 : xs.length < u64Limit := hxs_len ▸ count.toNat_lt
-            have hcnt_eq : UInt64.ofNat xs.length = count := hxs_len ▸ UInt64.ofNat_toNat
-            refine ⟨by simp [WellTyped, valWfB, hlt64, hxs_wt], by omega, hle1, ?_⟩
-            rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
-              hexCnt, hexList, ← hcnt_eq]; simp [encode]
-        · simp [hbd] at h
+        rcases p with ⟨cnt, itemsPos⟩; simp only [hd] at h; peel_opt h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
+        rcases encode_of_decodeListAt elem bs cnt.toNat itemsPos _ _ hwf.1.2 (by assumption) with
+          ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
+        have hlt64 : ∀ xs : List BareVal, xs.length = cnt.toNat → xs.length < u64Limit :=
+          fun _ h => h ▸ cnt.toNat_lt
+        have hcnt_eq : ∀ xs : List BareVal, xs.length = cnt.toNat →
+            UInt64.ofNat xs.length = cnt := fun _ h => h ▸ UInt64.ofNat_toNat
+        refine ⟨by simp [WellTyped, valWfB, hlt64 _ hxs_len, hxs_wt], by omega, hle1, ?_⟩
+        rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
+          hexCnt, hexList, ← hcnt_eq _ hxs_len]; simp [encode]
     | .list elem (some n) =>
       simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      rw [decodeAt] at h; by_cases hbd : n.toNat ≤ bs.size - pos
-      · simp only [hbd, ↓reduceIte] at h
-        cases hl : decodeListAt elem n.toNat bs pos with
-        | none => simp [hl] at h
-        | some q =>
-          rcases q with ⟨xs, e⟩
-          simp only [hl, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          rcases encode_of_decodeListAt elem bs n.toNat pos e xs hwf.1.2 hl with
-            ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
-          exact ⟨by simp [WellTyped, valWfB, hxs_len, hxs_wt], hpos1, hle1,
-            by simpa [encode] using hexList⟩
-      · simp [hbd] at h
+      rw [decodeAt] at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encode_of_decodeListAt elem bs n.toNat pos _ _ hwf.1.2 (by assumption) with
+        ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
+      exact ⟨by simp [WellTyped, valWfB, hxs_len, hxs_wt], hpos1, hle1,
+        by simpa [encode] using hexList⟩
     | .map key val =>
-      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf; rw [decodeAt] at h
+      simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true] at hwf
+      rw [decodeAt] at h
       cases hd : decodeUintAt bs pos with
       | none => simp [hd] at h
       | some p =>
-        rcases p with ⟨count, itemsPos⟩
-        simp only [hd] at h; by_cases hbd : count.toNat ≤ bs.size - itemsPos
-        · simp only [hbd, ↓reduceIte] at h
-          cases hm : decodeMapAt key val count.toNat bs itemsPos with
-          | none => simp [hm] at h
-          | some q =>
-            rcases q with ⟨kvs, e⟩; simp only [hm] at h
-            by_cases hnd : hasNoDupsB (kvs.map Prod.fst) = true
-            · simp only [hnd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
-              rcases encode_of_decodeMapAt key val bs count.toNat itemsPos e kvs hwf.2 hm with
-                ⟨hkvs_len, hkvs_wt, hpos1, hle1, hexMap⟩
-              have hlt64 : kvs.length < u64Limit := hkvs_len ▸ count.toNat_lt
-              have hcnt_eq : UInt64.ofNat kvs.length = count := hkvs_len ▸ UInt64.ofNat_toNat
-              refine ⟨by simp [WellTyped, valWfB, hlt64, hnd, hkvs_wt], by omega, hle1, ?_⟩
-              rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
-                hexCnt, hexMap, ← hcnt_eq]; simp [encode]
-            · have hnd' : hasNoDupsB (kvs.map Prod.fst) = false := by
-                cases hb : hasNoDupsB (kvs.map Prod.fst) <;> simp_all
-              simp [hnd'] at h
-        · simp [hbd] at h
+        rcases p with ⟨cnt, itemsPos⟩; simp only [hd] at h; peel_opt h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
+        rcases encode_of_decodeMapAt key val bs cnt.toNat itemsPos _ _ hwf.2 (by assumption) with
+          ⟨hkvs_len, hkvs_wt, hpos1, hle1, hexMap⟩
+        have hlt64 : ∀ kvs : List (BareVal × BareVal), kvs.length = cnt.toNat →
+            kvs.length < u64Limit := fun _ h => h ▸ cnt.toNat_lt
+        have hcnt_eq : ∀ kvs : List (BareVal × BareVal), kvs.length = cnt.toNat →
+            UInt64.ofNat kvs.length = cnt := fun _ h => h ▸ UInt64.ofNat_toNat
+        refine ⟨by simp [WellTyped, valWfB, hlt64 _ hkvs_len, (by assumption : hasNoDupsB _ = true),
+          hkvs_wt], by omega, hle1, ?_⟩
+        rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
+          hexCnt, hexMap, ← hcnt_eq _ hkvs_len]; simp [encode]
     | .union arms =>
       simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfUnionArmsB,
         Bool.and_eq_true] at hwf
@@ -1318,15 +1246,11 @@ mutual
     | .struct fields =>
       simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
         Bool.and_eq_true] at hwf
-      rw [decodeAt] at h
-      cases hs : decodeStructFields fields bs pos with
-      | none => simp [hs] at h
-      | some p =>
-        rcases p with ⟨vs, e⟩
-        simp only [hs, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-        rcases encode_of_decodeStructFields fields bs pos e vs hwf.2 hs with
-          ⟨hwtS, h1, h2, hexS⟩
-        exact ⟨by simpa [WellTyped, valWfB] using hwtS, h1, h2, by simpa [encode] using hexS⟩
+      rw [decodeAt] at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encode_of_decodeStructFields fields bs pos _ _ hwf.2 (by assumption) with
+        ⟨hwtS, h1, h2, hexS⟩
+      exact ⟨by simpa [WellTyped, valWfB] using hwtS, h1, h2, by simpa [encode] using hexS⟩
   termination_by (sizeOf t, 0)
 
   private theorem encode_of_decodeListAt (elem : ResolvedTy) (bs : ByteArray)
@@ -1336,29 +1260,20 @@ mutual
         pos ≤ endPos ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encode.encodeList elem xs := by
     match n with
     | 0 =>
-      unfold decodeListAt at h; by_cases hle : pos ≤ bs.size
-      · simp only [hle, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact ⟨rfl, by simp [valWfB.valListB], Nat.le_refl pos, hle, by simp [encode.encodeList]⟩
-      · simp [hle] at h
+      unfold decodeListAt at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact ⟨rfl, by simp [valWfB.valListB], Nat.le_refl pos, (by assumption),
+        by simp [encode.encodeList]⟩
     | k + 1 =>
-      unfold decodeListAt at h
-      cases hx : decodeAt elem bs pos with
-      | none => simp [hx] at h
-      | some p =>
-        rcases p with ⟨x, mid⟩; simp only [hx] at h
-        cases hxs : decodeListAt elem k bs mid with
-        | none => simp [hxs] at h
-        | some q =>
-          rcases q with ⟨tail, e⟩
-          simp only [hxs, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          rcases encode_of_decodeAt elem bs pos mid x hwf hx with ⟨hxwt, h1, _, hexX⟩
-          rcases encode_of_decodeListAt elem bs k mid e tail hwf hxs with
-            ⟨hlen, htwt, h2, hle, hexT⟩
-          simp only [WellTyped] at hxwt
-          refine ⟨by simp [hlen], by simp [valWfB.valListB, hxwt, htwt], by omega, hle, ?_⟩
-          rw [ByteArray.extract_eq_extract_append_extract mid h1 h2, hexX, hexT]
-          simp [encode.encodeList]
+      unfold decodeListAt at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encode_of_decodeAt elem bs pos _ _ hwf (by assumption) with ⟨hxwt, h1, _, hexX⟩
+      rcases encode_of_decodeListAt elem bs k _ _ _ hwf (by assumption) with
+        ⟨hlen, htwt, h2, hle, hexT⟩
+      simp only [WellTyped] at hxwt
+      refine ⟨by simp [hlen], by simp [valWfB.valListB, hxwt, htwt], by omega, hle, ?_⟩
+      rw [ByteArray.extract_eq_extract_append_extract _ h1 h2, hexX, hexT]
+      simp [encode.encodeList]
   termination_by (sizeOf elem, n + 1)
 
   private theorem encode_of_decodeMapAt (key : KeyTy) (val : ResolvedTy) (bs : ByteArray)
@@ -1367,35 +1282,22 @@ mutual
       kvs.length = n ∧ valWfB.valMapB key val kvs = true ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧
         bs.extract pos endPos = encode.encodeMap key val kvs := by match n with
     | 0 =>
-      unfold decodeMapAt at h; by_cases hle : pos ≤ bs.size
-      · simp only [hle, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact ⟨rfl, by simp [valWfB.valMapB], Nat.le_refl pos, hle, by simp [encode.encodeMap]⟩
-      · simp [hle] at h
+      unfold decodeMapAt at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact ⟨rfl, by simp [valWfB.valMapB], Nat.le_refl pos, (by assumption),
+        by simp [encode.encodeMap]⟩
     | k + 1 =>
-      unfold decodeMapAt at h
-      cases hk : decodeKeyAt key bs pos with
-      | none => simp [hk] at h
-      | some p1 =>
-        rcases p1 with ⟨kv, mid1⟩; simp only [hk] at h
-        cases hv : decodeAt val bs mid1 with
-        | none => simp [hv] at h
-        | some p2 =>
-          rcases p2 with ⟨vv, mid2⟩; simp only [hv] at h
-          cases hrest : decodeMapAt key val k bs mid2 with
-          | none => simp [hrest] at h
-          | some p3 =>
-            rcases p3 with ⟨rest, e⟩
-            simp only [hrest, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-            rcases encodeKey_of_decodeKeyAt hk with ⟨hkwt, hlt1, _, hexK⟩
-            rcases encode_of_decodeAt val bs mid1 mid2 vv hwf hv with ⟨hvwt, h2, _, hexV⟩
-            rcases encode_of_decodeMapAt key val bs k mid2 e rest hwf hrest with
-              ⟨hlen, hrwt, h3, hle, hexR⟩
-            simp only [WellTyped] at hvwt
-            refine ⟨by simp [hlen], by simp [valWfB.valMapB, hkwt, hvwt, hrwt], by omega, hle, ?_⟩
-            rw [ByteArray.extract_eq_extract_append_extract mid2 (by omega) h3,
-              ByteArray.extract_eq_extract_append_extract mid1 (by omega) h2, hexK, hexV, hexR]
-            simp [encode.encodeMap]
+      unfold decodeMapAt at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encodeKey_of_decodeKeyAt (by assumption) with ⟨hkwt, hlt1, _, hexK⟩
+      rcases encode_of_decodeAt val bs _ _ _ hwf (by assumption) with ⟨hvwt, h2, _, hexV⟩
+      rcases encode_of_decodeMapAt key val bs k _ _ _ hwf (by assumption) with
+        ⟨hlen, hrwt, h3, hle, hexR⟩
+      simp only [WellTyped] at hvwt
+      refine ⟨by simp [hlen], by simp [valWfB.valMapB, hkwt, hvwt, hrwt], by omega, hle, ?_⟩
+      rw [ByteArray.extract_eq_extract_append_extract _ (by omega) h3,
+        ByteArray.extract_eq_extract_append_extract _ (by omega) h2, hexK, hexV, hexR]
+      simp [encode.encodeMap]
   termination_by (sizeOf val, n + 1)
 
   private theorem encode_of_decodeUnionArms (tag : UInt64) (arms : List (UInt64 × ResolvedTy))
@@ -1411,16 +1313,12 @@ mutual
       simp only [ResolvedTy.wfB.wfArmList, Bool.and_eq_true] at hwf
       unfold decodeUnionArms at h; by_cases hteq : t = tag
       · have hbeq : (t == tag) = true := beq_iff_eq.mpr hteq
-        simp only [hbeq, ↓reduceIte] at h
-        cases hd : decodeAt ty bs pos with
-        | none => simp [hd] at h
-        | some p =>
-          rcases p with ⟨payload, e⟩; simp only [hd, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          rcases encode_of_decodeAt ty bs pos e payload hwf.1 hd with ⟨hwt, hpos1, hle, hex⟩
-          simp only [WellTyped] at hwt
-          exact ⟨payload, rfl, by simp [valWfB.valUnionB, hbeq, hwt],
-            hpos1, hle, by simpa [encode.encodeUnion, hbeq] using hex⟩
+        simp only [hbeq, ↓reduceIte] at h; peel_opt h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        rcases encode_of_decodeAt ty bs pos _ _ hwf.1 (by assumption) with ⟨hwt, hpos1, hle, hex⟩
+        simp only [WellTyped] at hwt
+        exact ⟨_, rfl, by simp [valWfB.valUnionB, hbeq, hwt],
+          hpos1, hle, by simpa [encode.encodeUnion, hbeq] using hex⟩
       · have hbeq : (t == tag) = false := beq_false_of_ne hteq
         simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at h
         rcases encode_of_decodeUnionArms tag rest bs pos endPos v hwf.2 h with
@@ -1436,30 +1334,21 @@ mutual
       valWfB.valStructB fs vs = true ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧
         bs.extract pos endPos = encode.encodeStruct fs vs := by match fs with
     | [] =>
-      unfold decodeStructFields at h; by_cases hle : pos ≤ bs.size
-      · simp only [hle, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact ⟨by simp [valWfB.valStructB], Nat.le_refl pos, hle, by simp [encode.encodeStruct]⟩
-      · simp [hle] at h
+      unfold decodeStructFields at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      exact ⟨by simp [valWfB.valStructB], Nat.le_refl pos, (by assumption),
+        by simp [encode.encodeStruct]⟩
     | (_, ft) :: rest =>
       simp only [ResolvedTy.wfB.wfFieldList, Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      unfold decodeStructFields at h
-      cases hd : decodeAt ft bs pos with
-      | none => simp [hd] at h
-      | some p =>
-        rcases p with ⟨v, mid⟩; simp only [hd] at h
-        cases hrest : decodeStructFields rest bs mid with
-        | none => simp [hrest] at h
-        | some q =>
-          rcases q with ⟨tail, e⟩
-          simp only [hrest, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          rcases encode_of_decodeAt ft bs pos mid v hwf.1.2 hd with ⟨hwt1, h1, _, hex1⟩
-          rcases encode_of_decodeStructFields rest bs mid e tail hwf.2 hrest with
-            ⟨hwtR, h2, hle, hexR⟩
-          simp only [WellTyped] at hwt1
-          refine ⟨by simp [valWfB.valStructB, hwt1, hwtR], by omega, hle, ?_⟩
-          rw [ByteArray.extract_eq_extract_append_extract mid h1 h2, hex1, hexR]
-          simp [encode.encodeStruct]
+      unfold decodeStructFields at h; peel_opt h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+      rcases encode_of_decodeAt ft bs pos _ _ hwf.1.2 (by assumption) with ⟨hwt1, h1, _, hex1⟩
+      rcases encode_of_decodeStructFields rest bs _ _ _ hwf.2 (by assumption) with
+        ⟨hwtR, h2, hle, hexR⟩
+      simp only [WellTyped] at hwt1
+      refine ⟨by simp [valWfB.valStructB, hwt1, hwtR], by omega, hle, ?_⟩
+      rw [ByteArray.extract_eq_extract_append_extract _ h1 h2, hex1, hexR]
+      simp [encode.encodeStruct]
   termination_by (sizeOf fs, 0)
 end
 
@@ -1474,14 +1363,11 @@ theorem decode_encode_inj {t : ResolvedTy} {v1 v2 : BareVal}
 `encode t v = bs` (`<= std3`). -/
 theorem encode_of_decodeExact {t : ResolvedTy} {bs : ByteArray} {v : BareVal}
     (hwf : t.Wf) (h : decodeExact t bs = some v) : WellTyped t v ∧ encode t v = bs := by
-  unfold decodeExact at h; cases hd : decodeAt t bs 0 with
-  | none => simp [hd] at h
-  | some p =>
-    rcases p with ⟨v', e⟩; simp only [hd] at h; by_cases heq : e = bs.size
-    · simp only [beq_iff_eq.mpr heq, ↓reduceIte, Option.some.injEq] at h; subst h; subst heq
-      rcases encode_of_decodeAt t bs 0 bs.size v' hwf hd with ⟨hwt, _, _, hex⟩
-      exact ⟨hwt, by simpa using hex.symm⟩
-    · simp [beq_false_of_ne heq] at h
+  unfold decodeExact at h; peel_opt h
+  have heq : _ = bs.size := beq_iff_eq.mp (by assumption)
+  rcases encode_of_decodeAt t bs 0 _ _ hwf (by assumption) with ⟨hwt, _, _, hex⟩
+  simp only [Option.some.injEq] at h; subst h
+  rw [heq] at hex; exact ⟨hwt, by simpa using hex.symm⟩
 
 /-- Exact bidirectional soundness + completeness + canonicality of `decodeExact` (`<= std3`). -/
 theorem decodeExact_encode_iff {t : ResolvedTy} {bs : ByteArray} {v : BareVal} (hwf : t.Wf) :

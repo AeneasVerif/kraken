@@ -74,7 +74,38 @@ inductive NormTy : Type where
   | union (arms : List (UInt64 × NormTy))
   | struct (fields : List (String × NormTy))
   | userRef (name : String) (idx : Nat)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, Inhabited
+
+mutual
+  def NormTy.beq : NormTy → NormTy → Bool
+    | .uint, .uint | .int, .int | .u8, .u8 | .u16, .u16 | .u32, .u32 | .u64, .u64
+    | .i8, .i8 | .i16, .i16 | .i32, .i32 | .i64, .i64 | .f32, .f32 | .f64, .f64
+    | .bool, .bool | .str, .str | .void, .void => true
+    | .data a, .data b => a == b
+    | .enum a, .enum b => a == b
+    | .optional a, .optional b => NormTy.beq a b
+    | .list e1 l1, .list e2 l2 => NormTy.beq e1 e2 && l1 == l2
+    | .map k1 v1, .map k2 v2 => NormTy.beq k1 k2 && NormTy.beq v1 v2
+    | .union a, .union b => beqArms a b
+    | .struct a, .struct b => beqFields a b
+    | .userRef n1 i1, .userRef n2 i2 => n1 == n2 && i1 == i2
+    | _, _ => false
+  termination_by a => sizeOf a
+
+  def NormTy.beqArms : List (UInt64 × NormTy) → List (UInt64 × NormTy) → Bool
+    | [], [] => true
+    | (t1, a1) :: xs, (t2, a2) :: ys => t1 == t2 && NormTy.beq a1 a2 && beqArms xs ys
+    | _, _ => false
+  termination_by xs => sizeOf xs
+
+  def NormTy.beqFields : List (String × NormTy) → List (String × NormTy) → Bool
+    | [], [] => true
+    | (n1, a1) :: xs, (n2, a2) :: ys => n1 == n2 && NormTy.beq a1 a2 && beqFields xs ys
+    | _, _ => false
+  termination_by xs => sizeOf xs
+end
+
+instance : BEq NormTy := ⟨NormTy.beq⟩
 
 /-- Self-contained resolved BARE wire type (user type aliases unfolded, map keys validated). -/
 inductive ResolvedTy : Type where
@@ -91,7 +122,37 @@ inductive ResolvedTy : Type where
   | map (key : KeyTy) (val : ResolvedTy)
   | union (arms : List (UInt64 × ResolvedTy))
   | struct (fields : List (String × ResolvedTy))
-  deriving Repr, BEq, Inhabited
+  deriving Repr, Inhabited
+
+mutual
+  def ResolvedTy.beq : ResolvedTy → ResolvedTy → Bool
+    | .uint, .uint | .int, .int | .u8, .u8 | .u16, .u16 | .u32, .u32 | .u64, .u64
+    | .i8, .i8 | .i16, .i16 | .i32, .i32 | .i64, .i64 | .f32, .f32 | .f64, .f64
+    | .bool, .bool | .str, .str | .void, .void => true
+    | .data a, .data b => a == b
+    | .enum a, .enum b => a == b
+    | .optional a, .optional b => ResolvedTy.beq a b
+    | .list e1 l1, .list e2 l2 => ResolvedTy.beq e1 e2 && l1 == l2
+    | .map k1 v1, .map k2 v2 => k1 == k2 && ResolvedTy.beq v1 v2
+    | .union a, .union b => beqArms a b
+    | .struct a, .struct b => beqFields a b
+    | _, _ => false
+  termination_by a => sizeOf a
+
+  def ResolvedTy.beqArms : List (UInt64 × ResolvedTy) → List (UInt64 × ResolvedTy) → Bool
+    | [], [] => true
+    | (t1, a1) :: xs, (t2, a2) :: ys => t1 == t2 && ResolvedTy.beq a1 a2 && beqArms xs ys
+    | _, _ => false
+  termination_by xs => sizeOf xs
+
+  def ResolvedTy.beqFields : List (String × ResolvedTy) → List (String × ResolvedTy) → Bool
+    | [], [] => true
+    | (n1, a1) :: xs, (n2, a2) :: ys => n1 == n2 && ResolvedTy.beq a1 a2 && beqFields xs ys
+    | _, _ => false
+  termination_by xs => sizeOf xs
+end
+
+instance : BEq ResolvedTy := ⟨ResolvedTy.beq⟩
 
 /-- Embed a `KeyTy` into `ResolvedTy`. -/
 def KeyTy.toResolvedTy : KeyTy → ResolvedTy
@@ -454,6 +515,27 @@ public section
 
 namespace LeanQbe.T.Frontend.Bare
 
+local macro "wf_peel" h:ident : tactic =>
+  `(tactic|
+    (repeat (
+      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Except.bind, Except.pure,
+        Option.bind, Option.pure] at $h:ident)
+      (try simp only [Bool.true_eq_true, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at $h:ident)
+      split at $h:ident
+      <;> (try (first
+        | contradiction
+        | (cases $h:ident; done)
+        | (simp [wfErr] at $h:ident; done))))) <;>
+    all_goals (repeat (
+      (try dsimp only [bind, Bind.bind, pure, Pure.pure, Except.bind, Except.pure,
+        Option.bind, Option.pure] at $h:ident)
+      (try simp only [Bool.true_eq_true, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at $h:ident)
+      split at $h:ident
+      <;> (try (first
+        | contradiction
+        | (cases $h:ident; done)
+        | (simp [wfErr] at $h:ident; done))))))
+
 private theorem contains_eq_false_not_mem {α : Type} [BEq α] [LawfulBEq α]
     {xs : List α} {x : α} (h : xs.contains x = false) : x ∉ xs := by
   intro hmem
@@ -610,50 +692,17 @@ mutual
   private theorem checkRawTy_wf (tn : String) (env : List ResolvedDecl)
       (henv : ∀ d ∈ env, d.ty.Wf) :
       ∀ (rty : RawTy) {nTy : NormTy} {res : ResolvedTy},
-        checkRawTy tn env rty = .ok (nTy, res) → res.Wf
-    | .uint, _, _, h => by
+        checkRawTy tn env rty = .ok (nTy, res) → res.Wf := by
+    intro rty nTy res h
+    match rty with
+    | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
+    | .f32 | .f64 | .bool | .str | .void | .data none =>
       simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .int, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .u8, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .u16, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .u32, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .u64, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .i8, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .i16, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .i32, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .i64, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .f32, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .f64, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .bool, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .str, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .void, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .data none, _, _, h => by
-      simp [checkRawTy] at h; rcases h with ⟨_, rfl⟩; simp [ResolvedTy.Wf, ResolvedTy.wfB]
-    | .data (some n), _, _, h => by
+    | .data (some n) =>
       simp only [checkRawTy] at h
-      cases hc : checkFixedLen tn n with
-      | error e => rw [hc] at h; cases h
-      | ok u =>
-        rw [hc] at h
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨_, rfl⟩
-        have hne := checkFixedLen_ne_zero hc
-        simp [ResolvedTy.Wf, ResolvedTy.wfB, hne]
-    | .enum vs, _, _, h => by
+      wf_peel h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+      simp [ResolvedTy.Wf, ResolvedTy.wfB, checkFixedLen_ne_zero (by assumption)]
+    | .enum vs =>
       simp only [checkRawTy] at h
       by_cases he : vs.isEmpty
       · simp [he, wfErr] at h
@@ -661,85 +710,54 @@ mutual
         cases hc : checkEnumValues tn vs 0 [] [] with
         | error e => rw [hc] at h; cases h
         | ok out =>
-          rw [hc] at h
-          simp only [Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨_, rfl⟩
-          have hne_list : vs ≠ [] := by intro h0; subst h0; simp at he
+          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
           obtain ⟨_, hne, hn1, hn2, _⟩ := checkEnumValues_props tn vs 0 [] [] out hc
-          have hout_ne := hne hne_list
           have hne_b : out.isEmpty = false := by
-            cases out with | nil => exact absurd rfl hout_ne | cons _ _ => rfl
+            cases out with
+            | nil => exact absurd rfl (hne (fun h0 => he (by subst h0; rfl)))
+            | cons _ _ => rfl
           simp [ResolvedTy.Wf, ResolvedTy.wfB, hne_b, hn1, hn2]
-    | .optional inner, _, _, h => by
+    | .optional inner =>
       simp only [checkRawTy] at h
       cases hc : checkRawTy tn env inner with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rcases pr with ⟨nInner, rInner⟩
-        rw [hc] at h
-        dsimp only at h
-        by_cases hv : rInner.isVoidB
-        · simp [hv, wfErr] at h
-        · simp only [hv, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨_, rfl⟩
-          have ih := checkRawTy_wf tn env henv inner hc
-          simpa [ResolvedTy.Wf, ResolvedTy.wfB, hv] using ih
-    | .list elem len?, _, _, h => by
+        rw [hc] at h; dsimp only at h; wf_peel h
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+        have ih := checkRawTy_wf tn env henv inner hc
+        simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+    | .list elem len? =>
       simp only [checkRawTy] at h
       cases hc : checkRawTy tn env elem with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rcases pr with ⟨nElem, rElem⟩
-        rw [hc] at h
-        dsimp only at h
-        by_cases hv : rElem.isVoidB
-        · simp [hv, wfErr] at h
-        · simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
-          have ih := checkRawTy_wf tn env henv elem hc
-          cases len? with
-          | none =>
-            dsimp only at h
-            simp only [Except.ok.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨_, rfl⟩
-            simpa [ResolvedTy.Wf, ResolvedTy.wfB, hv] using ih
-          | some n =>
-            dsimp only at h
-            cases hl : checkFixedLen tn n with
-            | error e => rw [hl] at h; cases h
-            | ok u =>
-              rw [hl] at h
-              simp only [Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨_, rfl⟩
-              have hne := checkFixedLen_ne_zero hl
-              simpa [ResolvedTy.Wf, ResolvedTy.wfB, hv, hne] using ih
-    | .map key val, _, _, h => by
+        rw [hc] at h; dsimp only at h
+        have ih := checkRawTy_wf tn env henv elem hc
+        wf_peel h
+        · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+          simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+        · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+          have hne := checkFixedLen_ne_zero (by assumption)
+          simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+    | .map key val =>
       simp only [checkRawTy] at h
       cases hck : checkRawTy tn env key with
       | error e => rw [hck] at h; cases h
       | ok prK =>
-        rcases prK with ⟨nKey, rKey⟩
-        rw [hck] at h
-        dsimp only at h
-        cases hkey : rKey.asKeyTy? with
+        rw [hck] at h; dsimp only at h
+        cases hkey : prK.2.asKeyTy? with
         | none => rw [hkey] at h; simp [wfErr] at h
         | some kty =>
-          rw [hkey] at h
-          dsimp only at h
+          rw [hkey] at h; dsimp only at h
           cases hcv : checkRawTy tn env val with
           | error e => rw [hcv] at h; cases h
           | ok prV =>
-            rcases prV with ⟨nVal, rVal⟩
-            rw [hcv] at h
-            dsimp only at h
-            by_cases hv : rVal.isVoidB
-            · simp [hv, wfErr] at h
-            · simp only [hv, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨_, rfl⟩
-              have ihK := checkRawTy_wf tn env henv key hck
-              have ihV := checkRawTy_wf tn env henv val hcv
-              have hkWf := wf_asKeyTy ihK hkey
-              simpa [ResolvedTy.Wf, ResolvedTy.wfB, hkWf, hv] using ihV
-    | .union members, _, _, h => by
+            rw [hcv] at h; dsimp only at h; wf_peel h
+            simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+            have hkWf := wf_asKeyTy (checkRawTy_wf tn env henv key hck) hkey
+            have ihV := checkRawTy_wf tn env henv val hcv
+            simp_all [ResolvedTy.Wf, ResolvedTy.wfB]
+    | .union members =>
       simp only [checkRawTy] at h
       by_cases he : members.isEmpty
       · simp [he, wfErr] at h
@@ -747,21 +765,18 @@ mutual
         cases hc : checkUnionMembers tn env members 0 [] [] with
         | error e => rw [hc] at h; cases h
         | ok arms =>
-          rw [hc] at h
-          simp only [Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨_, rfl⟩
-          have hne_list : members ≠ [] := by intro h0; subst h0; simp at he
+          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
           obtain ⟨_, hne, hnodup, hwfArms, _⟩ :=
             checkUnionMembers_props tn env henv members 0 [] [] arms hc
-          have harms_ne := hne hne_list
           have hne_b : (arms.map fun p => (p.1, p.2.2)).isEmpty = false := by
-            cases arms with | nil => exact absurd rfl harms_ne | cons _ _ => rfl
+            cases arms with
+            | nil => exact absurd rfl (hne (fun h0 => he (by subst h0; rfl)))
+            | cons _ _ => rfl
           have hmap_fst : (arms.map fun p => (p.1, p.2.2)).map Prod.fst = arms.map Prod.fst := by
             simp [List.map_map]
-          have hwfList := wfArmList_of_forall arms hwfArms
           simp [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfUnionArmsB,
-            hne_b, hmap_fst, hnodup, hwfList]
-    | .struct fields, _, _, h => by
+            hne_b, hmap_fst, hnodup, wfArmList_of_forall arms hwfArms]
+    | .struct fields =>
       simp only [checkRawTy] at h
       by_cases he : fields.isEmpty
       · simp [he, wfErr] at h
@@ -769,29 +784,21 @@ mutual
         cases hc : checkStructFields tn env fields [] with
         | error e => rw [hc] at h; cases h
         | ok fs =>
-          rw [hc] at h
-          simp only [Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨_, rfl⟩
-          have hne_list : fields ≠ [] := by intro h0; subst h0; simp at he
+          rw [hc] at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
           obtain ⟨_, hne, hnodup, hwfFs, _⟩ :=
             checkStructFields_props tn env henv fields [] fs hc
-          have hfs_ne := hne hne_list
           have hne_b : (fs.map fun p => (p.1, p.2.2)).isEmpty = false := by
-            cases fs with | nil => exact absurd rfl hfs_ne | cons _ _ => rfl
+            cases fs with
+            | nil => exact absurd rfl (hne (fun h0 => he (by subst h0; rfl)))
+            | cons _ _ => rfl
           have hmap_fst : (fs.map fun p => (p.1, p.2.2)).map Prod.fst = fs.map Prod.fst := by
             simp [List.map_map]
-          have hwfList := wfFieldList_of_forall fs hwfFs
           simp [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
-            hne_b, hmap_fst, hnodup, hwfList]
-    | .userRef refName, _, _, h => by
+            hne_b, hmap_fst, hnodup, wfFieldList_of_forall fs hwfFs]
+    | .userRef refName =>
       simp only [checkRawTy] at h
-      cases hl : lookupDeclIdx? env refName with
-      | none => rw [hl] at h; simp [wfErr] at h
-      | some pr =>
-        rw [hl] at h
-        simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨_, rfl⟩
-        exact wf_of_lookup henv hl
+      wf_peel h; simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩
+      exact wf_of_lookup henv (by assumption)
     termination_by rty => sizeOf rty
 
   private theorem checkUnionMembers_props (tn : String) (env : List ResolvedDecl)
@@ -805,26 +812,19 @@ mutual
         (∀ p ∈ out, p.2.2.Wf) ∧
         (∀ p ∈ out, p.1 ∉ seenT)
     | [], _, _, _, out, h => by
-      simp only [checkUnionMembers, Except.ok.injEq] at h
-      subst h
-      refine ⟨?_, ?_, rfl, ?_, ?_⟩
-      · intro _; rfl
-      · intro hne; exact absurd rfl hne
-      · intro _ hp; cases hp
-      · intro _ hp; cases hp
+      simp only [checkUnionMembers, Except.ok.injEq] at h; subst h
+      exact ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl,
+        (fun _ hp => by cases hp), (fun _ hp => by cases hp)⟩
     | { ty := armTy, tag? := armTag? } :: rest, nextTag, seenT, seenN, out, h => by
       unfold checkUnionMembers at h
       cases hc : checkRawTy tn env armTy with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rcases pr with ⟨nTy, rTy⟩
-        rw [hc] at h
-        dsimp only at h
+        rcases pr with ⟨nTy, rTy⟩; rw [hc] at h; dsimp only at h
         cases htag : resolveTag tn "union" armTag? nextTag with
         | error e => rw [htag] at h; cases h
         | ok rawTag =>
-          rw [htag] at h
-          dsimp only at h
+          rw [htag] at h; dsimp only at h
           let tag := UInt64.ofNat rawTag
           split at h
           · simp [wfErr] at h
@@ -835,26 +835,20 @@ mutual
                   (tag :: seenT) (nTy :: seenN) with
               | error e => rw [htail] at h; cases h
               | ok tail =>
-                rw [htail] at h
-                simp only [Except.ok.injEq] at h
-                subst h
-                have ih := checkUnionMembers_props tn env henv rest (rawTag + 1) (tag :: seenT)
-                  (nTy :: seenN) tail htail
-                rcases ih with ⟨_, _, ihDup, ihWf, ihSeen⟩
+                rw [htail] at h; simp only [Except.ok.injEq] at h; subst h
+                have ⟨_, _, ihDup, ihWf, ihSeen⟩ :=
+                  checkUnionMembers_props tn env henv rest (rawTag + 1)
+                    (tag :: seenT) (nTy :: seenN) tail htail
                 have htyWf := checkRawTy_wf tn env henv armTy hc
-                have hnotT : ∀ p ∈ tail, p.1 ≠ tag := fun p hp heq =>
-                  ihSeen p hp (by rw [heq]; exact List.mem_cons_self)
                 have hcT : (tail.map Prod.fst).contains tag = false := by
                   cases hct : (tail.map Prod.fst).contains tag with
                   | false => rfl
                   | true =>
                     obtain ⟨p, hp, hpe⟩ := List.mem_map.mp (List.contains_iff_mem.mp hct)
-                    exact absurd hpe (hnotT p hp)
-                have hneOut : (tag, nTy, rTy) :: tail ≠ [] := List.cons_ne_nil _ _
+                    exact absurd hpe fun heq =>
+                    ihSeen p hp (by rw [heq]; exact List.mem_cons_self)
                 have hnotMemT : tag ∉ seenT := contains_eq_false_not_mem (Bool.eq_false_iff.mpr ht)
-                refine ⟨?_, ?_, ?_, ?_, ?_⟩
-                · intro h0; cases h0
-                · intro _; exact hneOut
+                refine ⟨(fun h0 => nomatch h0), (fun _ => List.cons_ne_nil _ _), ?_, ?_, ?_⟩
                 · rw [List.map_cons, hasNoDupsB, Bool.and_eq_true, Bool.not_eq_true', hcT, ihDup]
                   trivial
                 · intro p hp
@@ -878,21 +872,15 @@ mutual
         (∀ p ∈ out, p.2.2.isVoidB = false ∧ p.2.2.Wf) ∧
         (∀ p ∈ out, p.1 ∉ seenN)
     | [], _, out, h => by
-      simp only [checkStructFields, Except.ok.injEq] at h
-      subst h
-      refine ⟨?_, ?_, rfl, ?_, ?_⟩
-      · intro _; rfl
-      · intro hne; exact absurd rfl hne
-      · intro _ hp; cases hp
-      · intro _ hp; cases hp
+      simp only [checkStructFields, Except.ok.injEq] at h; subst h
+      exact ⟨fun _ => rfl, fun hne => absurd rfl hne, rfl,
+        (fun _ hp => by cases hp), (fun _ hp => by cases hp)⟩
     | { name := fname, ty := fty } :: rest, seenN, out, h => by
       unfold checkStructFields at h
       cases hc : checkRawTy tn env fty with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rcases pr with ⟨nTy, rTy⟩
-        rw [hc] at h
-        dsimp only at h
+        rcases pr with ⟨nTy, rTy⟩; rw [hc] at h; dsimp only at h
         split at h
         · simp [wfErr] at h
         · rename_i hn
@@ -902,26 +890,20 @@ mutual
             cases htail : checkStructFields tn env rest (fname :: seenN) with
             | error e => rw [htail] at h; cases h
             | ok tail =>
-              rw [htail] at h
-              simp only [Except.ok.injEq] at h
-              subst h
-              have ih := checkStructFields_props tn env henv rest (fname :: seenN) tail htail
-              rcases ih with ⟨_, _, ihDup, ihWf, ihSeen⟩
+              rw [htail] at h; simp only [Except.ok.injEq] at h; subst h
+              have ⟨_, _, ihDup, ihWf, ihSeen⟩ :=
+                checkStructFields_props tn env henv rest (fname :: seenN) tail htail
               have htyWf := checkRawTy_wf tn env henv fty hc
               have hvFalse : rTy.isVoidB = false := Bool.eq_false_iff.mpr hv
-              have hnotN : ∀ p ∈ tail, p.1 ≠ fname := fun p hp heq =>
-                ihSeen p hp (by rw [heq]; exact List.mem_cons_self)
               have hcN : (tail.map Prod.fst).contains fname = false := by
                 cases hcn : (tail.map Prod.fst).contains fname with
                 | false => rfl
                 | true =>
                   obtain ⟨p, hp, hpe⟩ := List.mem_map.mp (List.contains_iff_mem.mp hcn)
-                  exact absurd hpe (hnotN p hp)
-              have hneOut : (fname, nTy, rTy) :: tail ≠ [] := List.cons_ne_nil _ _
+                  exact absurd hpe fun heq =>
+                    ihSeen p hp (by rw [heq]; exact List.mem_cons_self)
               have hnotMemN : fname ∉ seenN := contains_eq_false_not_mem (Bool.eq_false_iff.mpr hn)
-              refine ⟨?_, ?_, ?_, ?_, ?_⟩
-              · intro h0; cases h0
-              · intro _; exact hneOut
+              refine ⟨(fun h0 => nomatch h0), (fun _ => List.cons_ne_nil _ _), ?_, ?_, ?_⟩
               · rw [List.map_cons, hasNoDupsB, Bool.and_eq_true, Bool.not_eq_true', hcN, ihDup]
                 trivial
               · intro p hp
@@ -941,9 +923,7 @@ private theorem checkDecls_wf :
       checkDecls raws acc = .ok out →
       ∀ d ∈ out, d.ty.Wf
   | [], acc, out, hacc, h => by
-    simp only [checkDecls, Except.ok.injEq] at h
-    subst h
-    exact hacc
+    simp only [checkDecls, Except.ok.injEq] at h; subst h; exact hacc
   | decl :: rest, acc, out, hacc, h => by
     unfold checkDecls at h
     by_cases hdup : (lookupDeclIdx? acc decl.name).isSome
@@ -952,90 +932,52 @@ private theorem checkDecls_wf :
       cases hc : checkRawTy decl.name acc decl.ty with
       | error e => rw [hc] at h; cases h
       | ok pr =>
-        rw [hc] at h
-        dsimp only at h
+        rw [hc] at h; dsimp only at h
         have htyWf := checkRawTy_wf decl.name acc hacc decl.ty hc
-        have hacc' : ∀ d ∈ acc ++ [{
-            name := decl.name, normTy := pr.1, ty := pr.2,
-            isVoid := pr.2.isVoidB, minBytes := pr.2.minWireBytes,
-            maxDepth := pr.2.maxDepth }], d.ty.Wf := by
-          intro d hd
-          rcases List.mem_append.mp hd with h1 | h2
-          · exact hacc d h1
-          · simp only [List.mem_singleton] at h2
-            subst h2
-            exact htyWf
-        exact checkDecls_wf rest _ out hacc' h
+        refine checkDecls_wf rest _ out (fun d hd => ?_) h
+        rcases List.mem_append.mp hd with h1 | h2
+        · exact hacc d h1
+        · simp only [List.mem_singleton] at h2; subst h2; exact htyWf
 
 /-- Every type in a statically validated `ResolvedSchema` satisfies `ResolvedTy.Wf` (`<= std3`). -/
 theorem checkSchema_wf {s : RawSchema} {rs : ResolvedSchema}
     (h : checkSchema s = .ok rs) :
     ∀ d ∈ rs.decls, d.ty.Wf := by
-  unfold checkSchema at h
-  by_cases he : s.decls.isEmpty
-  · simp [he, wfErr] at h
-  · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
-    cases hc : checkDecls s.decls [] with
-    | error e => rw [hc] at h; cases h
-    | ok decls =>
-      rw [hc] at h
-      simp only [Except.ok.injEq] at h
-      subst h
-      exact checkDecls_wf s.decls [] decls (fun _ hp => by cases hp) hc
+  unfold checkSchema at h; wf_peel h
+  simp only [Except.ok.injEq] at h; subst h
+  exact checkDecls_wf s.decls [] _ (fun _ hp => by cases hp) (by assumption)
 
 mutual
   /-- Every well-formed non-`void` BARE type has wire size at least `1` byte (`<= std3`). -/
   theorem minWireBytes_pos_of_ne_void :
-      ∀ {t : ResolvedTy}, t.Wf → t ≠ .void → 1 ≤ t.minWireBytes
-    | .void, _, hne => absurd rfl hne
-    | .uint, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .int, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .u8, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .u16, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .u32, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .u64, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .i8, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .i16, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .i32, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .i64, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .f32, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .f64, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .bool, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .str, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .data none, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .data (some n), hwf, _ => by
+      ∀ {t : ResolvedTy}, t.Wf → t ≠ .void → 1 ≤ t.minWireBytes := by
+    intro t hwf hne
+    match t with
+    | .void => exact absurd rfl hne
+    | .uint | .int | .u8 | .u16 | .u32 | .u64 | .i8 | .i16 | .i32 | .i64
+    | .f32 | .f64 | .bool | .str | .data none | .enum _
+    | .optional _ | .list _ none | .map _ _ | .union _ =>
+      simp [ResolvedTy.minWireBytes]
+    | .data (some n) =>
       have hne : n ≠ 0 := by simpa [ResolvedTy.Wf, ResolvedTy.wfB] using hwf
-      have hpos : 0 < n.toNat := by
-        rw [Nat.pos_iff_ne_zero]
-        intro hz
-        apply hne
-        exact UInt64.toNat_inj.mp (by simpa using hz)
-      simp only [ResolvedTy.minWireBytes]
-      omega
-    | .enum _, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .optional _, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .list _ none, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .list elem (some n), hwf, _ => by
+      have hpos : 0 < n.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt64.toNat_inj.mp hz)
+      simp only [ResolvedTy.minWireBytes]; omega
+    | .list elem (some n) =>
       simp only [ResolvedTy.Wf, ResolvedTy.wfB, Bool.and_eq_true, Bool.not_eq_true',
         bne_iff_ne, ne_eq] at hwf
       rcases hwf with ⟨⟨hnotVoid, helemWf⟩, hn⟩
-      have hneVoid : elem ≠ .void := by
-        intro hz; subst hz; simp [ResolvedTy.isVoidB] at hnotVoid
-      have helemPos : 1 ≤ elem.minWireBytes := minWireBytes_pos_of_ne_void helemWf hneVoid
-      have hnpos : 1 ≤ n.toNat := by
-        have : n.toNat ≠ 0 := fun hz => hn (UInt64.toNat_inj.mp (by simpa using hz))
-        omega
+      have helemPos := minWireBytes_pos_of_ne_void helemWf fun hz => by
+        subst hz; simp [ResolvedTy.isVoidB] at hnotVoid
+      have hnpos : 1 ≤ n.toNat :=
+        Nat.pos_of_ne_zero fun hz => hn (UInt64.toNat_inj.mp hz)
       simp only [ResolvedTy.minWireBytes]
       exact Nat.le_trans helemPos (Nat.le_mul_of_pos_left _ hnpos)
-    | .map _ _, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .union _, _, _ => by simp [ResolvedTy.minWireBytes]
-    | .struct fields, hwf, _ => by
+    | .struct fields =>
       simp only [ResolvedTy.Wf, ResolvedTy.wfB, ResolvedTy.wfB.wfStructFieldsB,
         Bool.and_eq_true, Bool.not_eq_true'] at hwf
-      rcases hwf with ⟨⟨hneB, _⟩, hfl⟩
       have hne : fields ≠ [] := by
-        cases fields with | nil => simp at hneB | cons _ _ => exact List.cons_ne_nil _ _
-      exact sumFieldMinBytes_pos fields hne hfl
+        cases fields with | nil => simp at hwf | cons _ _ => exact List.cons_ne_nil _ _
+      exact sumFieldMinBytes_pos fields hne hwf.2
   termination_by t => sizeOf t
 
   private theorem sumFieldMinBytes_pos :
