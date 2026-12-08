@@ -12,6 +12,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_step
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_cp
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_mem_copy_bytes
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
@@ -81,18 +82,6 @@ private theorem bv64_sext32_toNat : (BitVec.signExtend 64 (32 : BitVec 32)).toNa
 
 private theorem bv64_0_sub_1 : (0#64 : BitVec 64) - 1#64 = 0xffffffffffffffff#64 := rfl
 
-private theorem mpzCanon_meta_shift {o : LcnfObj} (h : MpzCanon o) :
-    o.mpzMeta >>> 32 = BitVec.ofNat 64 o.arrSize := by
-  unfold LcnfObj.mpzMeta
-  have hcap : (BitVec.ofNat 64 o.cap).toNat < 2 ^ 32 := by
-    have := h.2.2.2.2.2.2.2.2; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-  have harr : (BitVec.ofNat 64 o.arrSize).toNat < 2 ^ 32 := by
-    have := h.2.2.2.2.2.2.2.1; have := h.2.2.2.2.2.2.2.2
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-  generalize BitVec.ofNat 64 o.cap = bc at hcap ⊢
-  generalize BitVec.ofNat 64 o.arrSize = ba at harr ⊢
-  c0_bv_bit_grind
-
 private theorem list_take_succ_getElem {α : Type} (xs : List α) {k : Nat} (hk : k < xs.length) :
     xs.take (k + 1) = xs.take k ++ [xs[k]] :=
   List.take_succ_eq_append_getElem hk
@@ -123,12 +112,6 @@ private def mpzLimbsSuccAux (carry : BitVec 64) :
     let c' := if sum ≠ 0#64 then 0#64 else carry
     let res := mpzLimbsSuccAux c' ls
     (sum :: res.1, res.2)
-
-private theorem mpzLimbsSuccAux_len (c : BitVec 64) (xs : List (BitVec 64)) :
-    (mpzLimbsSuccAux c xs).1.length = xs.length := by
-  induction xs generalizing c with
-  | nil => rfl
-  | cons x xs ih => simp [mpzLimbsSuccAux, ih]
 
 private theorem mpzLimbsSuccAux_snoc (c : BitVec 64) (xs : List (BitVec 64)) (x : BitVec 64) :
     mpzLimbsSuccAux c (xs ++ [x]) =
@@ -181,10 +164,6 @@ private theorem mkMpzObj_canon {r : BitVec 64} {newLimbs : List (BitVec 64)}
     MpzCanon (mkMpzObj r 1#32 newLimbs) :=
   ⟨hr0, hr8, rc1_nonneg, by simp [mkMpzObj], rfl, rfl, rfl, Nat.le_refl _, hle⟩
 
-private theorem mkMpzObj_header_eq (r : BitVec 64) (limbs : List (BitVec 64)) :
-    (mkMpzObj r 1#32 limbs).header = mpzHeaderWord :=
-  mkMpzObj_header r _ _ _
-
 private theorem mkMpzObj_mpzMeta (r : BitVec 64) (rc : BitVec 32) (limbs : List (BitVec 64)) :
     (mkMpzObj r rc limbs).mpzMeta =
       BitVec.ofNat 64 limbs.length ||| (BitVec.ofNat 64 limbs.length <<< 32) := rfl
@@ -207,19 +186,6 @@ private theorem bv64_shr1_succ_lt_of_ne_max {x : BitVec 64}
   have : x.toNat ≠ 2 ^ 64 - 1 := fun heq => hne (BitVec.eq_of_toNat_eq heq)
   have := x.isLt; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
 
-private theorem bv64_sext1_toNat : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
-
-private theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by c0_grind
-private theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 := by c0_grind
-private theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 := by c0_grind
-private theorem bv64_4_ne_0 : (4#64 : BitVec 64) ≠ 0#64 := by c0_grind
-private theorem bv64_4_ne_1 : (4#64 : BitVec 64) ≠ 1#64 := by c0_grind
-private theorem bv64_4_ne_2 : (4#64 : BitVec 64) ≠ 2#64 := by c0_grind
-private theorem bv64_5_ne_0 : (5#64 : BitVec 64) ≠ 0#64 := by c0_grind
-private theorem bv64_5_ne_1 : (5#64 : BitVec 64) ≠ 1#64 := by c0_grind
-private theorem bv64_5_ne_2 : (5#64 : BitVec 64) ≠ 2#64 := by c0_grind
-private theorem bv64_5_ne_4 : (5#64 : BitVec 64) ≠ 4#64 := by c0_grind
-
 private theorem strPosOpVal_op0 (bs : List UInt8) (idxV endV : BitVec 64) :
     strPosOpVal 0#64 bs idxV endV =
       if (idxV &&& 1#64) = 0#64 then 65#64
@@ -240,7 +206,7 @@ private theorem strPosOpVal_op2 (bs : List UInt8) (idxV endV : BitVec 64) :
     strPosOpVal 2#64 bs idxV endV =
       if (idxV &&& 1#64) = 0#64 then 1#64
       else if (idxV >>> 1).toNat < bs.length then 0#64 else 1#64 := by
-  simp [strPosOpVal, bv64_2_ne_0, bv64_2_ne_1]
+  rw [strPosOpVal, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left rfl]
 
 private theorem strPosOpVal_op4 (bs : List UInt8) (idxV endV : BitVec 64) :
     strPosOpVal 4#64 bs idxV endV =
@@ -248,7 +214,8 @@ private theorem strPosOpVal_op4 (bs : List UInt8) (idxV endV : BitVec 64) :
       else if h : (idxV >>> 1).toNat < bs.length then
         BitVec.setWidth 64 bs[(idxV >>> 1).toNat].toBitVec
       else 0#64 := by
-  simp [strPosOpVal, bv64_4_ne_0, bv64_4_ne_1, bv64_4_ne_2]
+  rw [strPosOpVal, ite_eq_right (by decide), ite_eq_right (by decide),
+    ite_eq_right (by decide), ite_eq_left rfl]
 
 private theorem strPosOpVal_op5 (bs : List UInt8) (idxV endV : BitVec 64) :
     strPosOpVal 5#64 bs idxV endV =
@@ -257,7 +224,8 @@ private theorem strPosOpVal_op5 (bs : List UInt8) (idxV endV : BitVec 64) :
       else if h : (idxV >>> 1).toNat < bs.length then
         if (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 then 1#64 else 0#64
       else 1#64 := by
-  simp [strPosOpVal, bv64_5_ne_0, bv64_5_ne_1, bv64_5_ne_2, bv64_5_ne_4]
+  rw [strPosOpVal, ite_eq_right (by decide), ite_eq_right (by decide),
+    ite_eq_right (by decide), ite_eq_right (by decide)]
 
 /-! ## 2. Named Sub-AST Projections for `lcnf_string_pos_op_body` -/
 
@@ -747,7 +715,7 @@ private theorem posOp1_mpz_wp {Γ : Env}
   r2b_lets
   rw [bv64_sext32_toNat]
   have hsh : iObj.mpzMeta >>> 32 = BitVec.ofNat 64 iObj.arrSize :=
-    mpzCanon_meta_shift hiCanon
+    lcnfObjMem_mpz_meta_shift hiCanon
   rw [show (0 : BitVec 64) - 1 = 0xffffffffffffffff#64 from bv64_0_sub_1, hsh]
   refine posOp1_mpz_loop1_wp hiCanon rfl hmArr ?_
   dsimp only
@@ -800,7 +768,8 @@ private theorem posOp1_mpz_wp {Γ : Env}
     have hmemOut : (rtC0Inv rt st1 ⋆ lcnfObjMem (mkMpzObj out 1#32 newLimbs) ⋆
         lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R) m2 := by
       rw [r2b_lcnfObjMem_mpz_eq (o := mkMpzObj out 1#32 newLimbs) rfl,
-        mkMpzObj_header_eq, hfocus, r2b_lcnfObjMem_mpz_eq hiTag]
+        show (mkMpzObj out 1#32 newLimbs).header = mpzHeaderWord from mkMpzObj_header _ _ _ _,
+        hfocus, r2b_lcnfObjMem_mpz_eq hiTag]
       rw [houtEq, ← mkMpzObj_mpzMeta out 1#32 newLimbs] at hm2
       change (rtC0Inv rt st1 ⋆
         (cell64 out mpzHeaderWord ⋆ cell64 (out + 8#64) (mkMpzObj out 1#32 newLimbs).mpzMeta ⋆
@@ -901,7 +870,10 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
           have hmeta : (mkMpzObj out 1#32 [0x8000000000000000#64]).mpzMeta =
               (1#64 ||| (1#64 <<< 32)) := rfl
           rw [hzero, haddr] at hmStore
-          rw [r2b_lcnfObjMem_mpz_eq rfl, mkMpzObj_header_eq, hmeta, ← hxsEq]
+          rw [r2b_lcnfObjMem_mpz_eq rfl,
+            show (mkMpzObj out 1#32 [0x8000000000000000#64]).header = mpzHeaderWord from
+              mkMpzObj_header _ _ _ _,
+            hmeta, ← hxsEq]
           exact sep_cast hmStore (by ac_rfl)
         exact hkpost out st1 _ hout0 hout8 hpr1 hrem1 hcanonOut hmOut
       · have hnotMax : idxV ≠ 0xffffffffffffffff#64 := by
@@ -915,7 +887,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
         have hbox :
             ((((idxV >>> 1) + 1#64) <<< BitVec.signExtend 64 1#32) ||| 1#64) =
               ((BitVec.ofNat 64 ((idxV >>> 1).toNat + 1)) <<< 1) ||| 1#64 := by
-          rw [BitVec.shiftLeft_eq', bv64_sext1_toNat]
+          rw [BitVec.shiftLeft_eq', show (BitVec.signExtend 64 1#32).toNat = 1 from rfl]
           apply BitVec.eq_of_toNat_eq
           simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_add,
             BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 1 < 2 ^ 64),
@@ -954,7 +926,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
               BitVec.signExtend 64 1#32) ||| 1#64) =
             ((BitVec.ofNat 64 ((idxV >>> 1).toNat +
               utf8DecodeStepAt bs (idxV >>> 1).toNat)) <<< 1) ||| 1#64 := by
-        rw [BitVec.shiftLeft_eq', bv64_sext1_toNat]
+        rw [BitVec.shiftLeft_eq', show (BitVec.signExtend 64 1#32).toNat = 1 from rfl]
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_add,
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt hstLt, Nat.mod_eq_of_lt hsumLt]
@@ -1800,7 +1772,7 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
             show (128 : BitVec 64) = 128#64 from rfl] at hc
           have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 := by
             intro h0; apply hc; apply BitVec.eq_of_toNat_eq
-            rw [bv8_zext_mask_eq]; exact h0
+            rw [bv8_zext_mask_nat _ 0xc0 (by decide)]; exact h0
           r2b_ret
           have hsp := hPost m (sep_cast hm (by ac_rfl))
           rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,
@@ -1848,7 +1820,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
   try rw [hszSub1] at *
   by_cases hop0 : op = 0#64
   · subst hop0
-    rw [ite_eq_right (fun h => bv64_1_ne_0.symm h.1), ite_eq_left (Or.inl rfl)] at hPost
+    rw [ite_eq_right (fun h => absurd h.1 (by decide)), ite_eq_left (Or.inl rfl)] at hPost
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun _ => ?_, fun hF => False.elim (by simp at hF)⟩
     exact lcnf_string_pos_op0_wp hr2b_utf8_decode_cp hcanon hm hPost
@@ -1883,7 +1855,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
       r2b_lets
       by_cases hop2 : op = 2#64
       · subst hop2
-        rw [ite_eq_right (fun h => bv64_2_ne_1 h.1),
+        rw [ite_eq_right (fun h => absurd h.1 (by decide)),
           ite_eq_left (Or.inr (Or.inr (Or.inl rfl)))] at hPost
         rw [wp_jnz]; dsimp only [Arg.val_var]
         refine ⟨fun _ => ?_, fun hF => False.elim (by simp at hF)⟩
@@ -1908,7 +1880,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
           r2b_lets
           by_cases hop4 : op = 4#64
           · subst hop4
-            rw [ite_eq_right (fun h => bv64_4_ne_1 h.1),
+            rw [ite_eq_right (fun h => absurd h.1 (by decide)),
               ite_eq_left (Or.inr (Or.inr (Or.inr (Or.inl rfl))))] at hPost
             rw [wp_jnz]; dsimp only [Arg.val_var]
             refine ⟨fun _ => ?_, fun hF => False.elim (by simp at hF)⟩
@@ -1920,7 +1892,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
             r2b_lets
             by_cases hop5 : op = 5#64
             · subst hop5
-              rw [ite_eq_right (fun h => bv64_5_ne_1 h.1),
+              rw [ite_eq_right (fun h => absurd h.1 (by decide)),
                 ite_eq_left (Or.inr (Or.inr (Or.inr (Or.inr rfl))))] at hPost
               rw [wp_jnz]; dsimp only [Arg.val_var]
               refine ⟨fun _ => ?_, fun hF => False.elim (by simp at hF)⟩

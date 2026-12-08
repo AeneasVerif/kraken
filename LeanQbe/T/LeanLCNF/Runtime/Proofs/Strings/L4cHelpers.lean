@@ -62,9 +62,6 @@ public theorem bv64_toNat_ofNat_lt {n : Nat} (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
-public theorem bv64_mul8_ofNat (k : Nat) :
-    (8 : BitVec 64) * BitVec.ofNat 64 k = BitVec.ofNat 64 (8 * k) := by bv_omega
-
 public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 := by bv_omega
 
 public theorem bv_box_u8_eq (b : UInt8) :
@@ -128,12 +125,6 @@ public theorem utf8DecodeFrom_end {bs : List UInt8} {idx : Nat} (h : ¬ idx < bs
   conv => lhs; unfold utf8DecodeFrom
   rw [dite_eq_right h]
 
-public theorem utf8LenNat_ge1 (cp : Nat) : 1 ≤ utf8LenNat cp := by
-  unfold utf8LenNat; split <;> first | omega | (split <;> first | omega | (split <;> omega))
-
-public theorem utf8LenNat_le4 (cp : Nat) : utf8LenNat cp ≤ 4 := by
-  unfold utf8LenNat; split <;> first | omega | (split <;> first | omega | (split <;> omega))
-
 public theorem utf8EncodeList_append (xs ys : List (BitVec 64)) :
     utf8EncodeList (xs ++ ys) = utf8EncodeList xs ++ utf8EncodeList ys := by
   induction xs with
@@ -150,7 +141,7 @@ public theorem utf8EncodeList_len_ge (xs : List (BitVec 64)) :
   | nil => simp [utf8EncodeList]
   | cons x xs ih =>
     simp only [utf8EncodeList, List.length_cons, List.length_append, utf8EncodeBytes_length]
-    have := utf8LenNat_ge1 ((x >>> 1) &&& 0xffffffff#64).toNat
+    have := (utf8LenNat_bounds ((x >>> 1) &&& 0xffffffff#64).toNat).1
     omega
 
 /-! ## 2. List-in-Heap, Load/Store, and Separation Helpers -/
@@ -196,26 +187,6 @@ public theorem r2b_c0_load_cell64_raw16 {a v0 v1 v2 : BitVec 64} {R : Mem 64 →
   have hm' : (cell64 (a + 16#64) v2 ⋆ (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ R)) m := by
     framecalc [-FC.cell64_eq_bytes]
   exact loadVal_cell64 hm'
-
-public theorem wp_store64_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a v0 : BitVec 64} (v : Val i64) {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hm : (cell64 a v0 ⋆ R) m)
-    (hk : ∀ m', (cell64 a v ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store (Arg.imm (t := i64) v) (Arg.var (t := i64) a) k) m := by
-  have ⟨hok, hm'⟩ := store_cell64 v hm
-  rw [wp_store]
-  simp only [Arg.val_var, Arg.val_imm]
-  exact ⟨hok, hk _ hm'⟩
-
-public theorem wp_store64_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a v0 v : BitVec 64} {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hm : (cell64 a v0 ⋆ R) m)
-    (hk : ∀ m', (cell64 a v ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store (Arg.var (t := i64) v) (Arg.var (t := i64) a) k) m := by
-  have ⟨hok, hm'⟩ := store_cell64 v hm
-  rw [wp_store]
-  simp only [Arg.val_var]
-  exact ⟨hok, hk _ hm'⟩
 
 public theorem r2b_mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat}
     {elems : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -393,10 +364,6 @@ public theorem incRcVal_nonneg (rc : BitVec 32) (h : 0 ≤ rc.toInt) :
   · rw [ite_eq_right hlt]
     exact h
 
-public theorem lcnfObj_withRc_wf {o : LcnfObj} (hwf : o.Wf) {rc' : BitVec 32}
-    (hrc : 0 ≤ rc'.toInt) : (o.withRc rc').Wf :=
-  RtCommon.lcnfObjWf_withRc hwf hrc
-
 public theorem incObjList_wf (v : BitVec 64) {objs : List LcnfObj}
     (hwf : ∀ o ∈ objs, o.Wf) : ∀ o ∈ incObjList v objs, o.Wf := by
   unfold incObjList
@@ -408,17 +375,9 @@ public theorem incObjList_wf (v : BitVec 64) {objs : List LcnfObj}
     rcases ho with ⟨x, hx, rfl⟩
     by_cases ha : x.addr = v
     · rw [ite_eq_left ha]
-      exact lcnfObj_withRc_wf (hwf x hx) (incRcVal_nonneg x.rc (hwf x hx).2.2.1)
+      exact RtCommon.lcnfObjWf_withRc (hwf x hx) (incRcVal_nonneg x.rc (hwf x hx).2.2.1)
     · rw [ite_eq_right ha]
       exact hwf x hx
-
-public theorem incElemsList_wf (xs : List (BitVec 64)) {objs : List LcnfObj}
-    (hwf : ∀ o ∈ objs, o.Wf) : ∀ o ∈ incElemsList xs objs, o.Wf := by
-  induction xs generalizing objs with
-  | nil => rw [incElemsList.eq_1]; exact hwf
-  | cons x xs ih =>
-    rw [incElemsList.eq_2]
-    exact ih (incObjList_wf x hwf)
 
 public theorem incElemsList_append (xs ys : List (BitVec 64)) (objs : List LcnfObj) :
     incElemsList (xs ++ ys) objs = incElemsList ys (incElemsList xs objs) := by
@@ -591,7 +550,7 @@ public theorem lcnfObjHeader_add_nat (o : LcnfObj) (hwf : o.Wf) (d : Nat)
   | succ d ih =>
     obtain ⟨hd, hnonneg⟩ := ih o hwf (by omega)
     let o1 := o.withRc (o.rc + BitVec.ofNat 32 d)
-    have ho1Wf : o1.Wf := lcnfObj_withRc_wf hwf hnonneg
+    have ho1Wf : o1.Wf := RtCommon.lcnfObjWf_withRc hwf hnonneg
     have ho1RcLt : o1.rc.toNat < 2147483647 := by
       have ⟨hrcLt, _⟩ := bv32_toNat_of_nonneg o.rc hwf.2.2.1
       simp only [o1, LcnfObj.withRc, BitVec.toNat_add, BitVec.toNat_ofNat]

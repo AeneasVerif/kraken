@@ -2180,37 +2180,6 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
         · exact hsame_heap (fun h => absurd h hev)
       · exact absurd (hnorc v (RcCtx.get?_mem hget).1 hno) hnr
 
-/-- Stepwise simulation for `LcCode.dec`: advances `HWp`, `RcInv`, and all auxiliary
-    invariants without hitting `DecColdRel`. -/
-public theorem dec_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
-    {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv}
-    {Q : PResPost} {Xp : PResXPost} {Qh : HPost} {Xh : HXPost}
-    {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr : Nat}
-    {x n : Nat} {chk : Bool} {k : LcCode}
-    (hwf : perceusCodeWf env retTy jps rf.ctx sm (LcCode.dec x n chk k) = true)
-    (hpr : PRWp m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp (LcCode.dec x n chk k))
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx)
-    (hsbp : SharedBoolPreds rf.ctx) (hexcl : ExclCtorHeap rf)
-    (hsm : ShadowSmWf sm) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr)
-    (hk : ∀ {rf' : RcFrame} {σ' : HState},
-      perceusCodeWf env retTy jps rf'.ctx sm k = true →
-      PRWp m env retTy Δr jps rf'.ctx Jp ρP rem wr rcr Q Xp k →
-      RcInv rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx → NoRcCorrect rf'.ctx →
-      ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → SharedBoolPreds rf'.ctx → ExclCtorHeap rf' →
-      ShadowSmWf sm → ShadowOk sm rf'.ctx ρP rf'.envP → ResStateInv σ' rem wr rcr →
-      rf'.envH = rf.envH ∧ rf'.envP = rf.envP →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
-    HWp Δh rt retTy J rf.envH Qh Xh (LcCode.dec x n chk k) σ :=
-  dec_step_ctx hwf hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hsbp hexcl hsm hshd hres
-    fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 he =>
-      hk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 ⟨he.1, he.2.1⟩
 
 end DecStep
 

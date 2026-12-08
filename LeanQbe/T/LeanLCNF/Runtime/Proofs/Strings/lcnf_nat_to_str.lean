@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_alloc_mpz
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -301,22 +302,6 @@ public theorem lcnfObjMem_mpz_meta_shift {o : LcnfObj} (hcanon : MpzCanon o) :
   have h1 := hcanon.2.2.2.2.2.2.2.1; have h2 := hcanon.2.2.2.2.2.2.2.2
   exact bv64_pack32_high (by rw [bv64_toNat_ofNat_lt4 (by omega)]; omega)
     (by rw [bv64_toNat_ofNat_lt4 (by omega)]; omega)
-
-public theorem r2b_c0_load_array64_add16_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 (a + 16#64) xs ⋆ R) m)
-    (hi : i.toNat < xs.length) :
-    loadVal m i64 (a + 16#64 + 8#64 * i) = some xs[i.toNat] := by
-  rw [bv64_8mul_eq_ofNat]
-  exact loadVal_array64 hi h
-
-public theorem r2b_c0_store_array64_add16_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (array64 (a + 16#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    storeOk m i64 (a + 16#64 + 8#64 * i) ∧
-      (array64 (a + 16#64) (xs.set i.toNat v) ⋆ R)
-        (storeMem m i64 (a + 16#64 + 8#64 * i) v) := by
-  rw [bv64_8mul_eq_ofNat]
-  exact store_array64 v hi h
 
 public theorem bytes_set_store8 {a i : BitVec 64} {bs : List UInt8} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64}

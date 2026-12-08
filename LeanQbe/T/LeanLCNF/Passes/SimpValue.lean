@@ -2029,12 +2029,5 @@ theorem simpValue_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
   · intro _ _ hp; cases hp
   · intro _ _ _ hp; cases hp
 
-/-- Apply `simpValue` to a single declaration. -/
-@[expose] def simpValueDecl (d : LcDecl) : LcDecl :=
-  { d with body := simpValue d.body }
-
-/-- Apply `simpValue` to every declaration in a module. -/
-@[expose] def simpValueModule (m : LcModule) : LcModule :=
-  { m with decls := m.decls.map simpValueDecl }
 
 end LeanQbe.T.LeanLCNF.Passes
