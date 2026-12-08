@@ -1,0 +1,641 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Module
+import LeanQbe.T.Examples.Sundance.Check.Header
+import LeanQbe.T.Examples.Sundance.Check.HeaderElab
+meta import LeanQbe.T.Examples.Sundance.Check.Header
+
+/-!
+# Sundance `PROB`/`CERT` Structural & Type Validators (`Sundance/Check/Validate.lean`)
+
+Extended C0 wire-reading helpers (`sc_align8`, `sc_rd32`, `sc_rd64`, `sc_is_valid_node_op`,
+`sc_is_valid_step_op`, `sc_prob_section_off`, `sc_cert_section_off`, `sc_find_step_off`,
+`sc_check_prob_typed`) and the two canonical validation entry points (`sc_validate_prob`,
+`sc_validate_cert`).
+
+Zero recursion, `<= 6` arguments per function, alignment-safe byte loads (UBSan clean),
+strictly data-pure public interface (private `HeaderElab` import per M3).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Sundance.Check.Validate
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Sundance.Check
+
+@[expose] public section
+
+sundance_c0! validate "
+#include \"sundance_check_internal.h\"
+
+u64 sc_align8(u64 n) {
+  return ((n + 7ULL) >> 3ULL) << 3ULL;
+}
+
+u64 sc_rd32(u64 buf_ptr, u64 off) {
+  u8 *p = (u8 *)(buf_ptr + off);
+  u64 b0 = (u64)p[0];
+  u64 b1 = (u64)p[1];
+  u64 b2 = (u64)p[2];
+  u64 b3 = (u64)p[3];
+  return b0 | (b1 << 8ULL) | (b2 << 16ULL) | (b3 << 24ULL);
+}
+
+u64 sc_rd64(u64 buf_ptr, u64 off) {
+  u64 lo = sc_rd32(buf_ptr, off);
+  u64 hi = sc_rd32(buf_ptr, off + 4ULL);
+  return lo | (hi << 32ULL);
+}
+
+u64 sc_is_valid_node_op(u64 op) {
+  if (op <= 0x000FULL) { return 1ULL; }
+  if (op >= 0x0020ULL && op <= 0x003EULL) { return 1ULL; }
+  if (op >= 0x0040ULL && op <= 0x006EULL) { return 1ULL; }
+  if (op >= 0x0080ULL && op <= 0x0082ULL) { return 1ULL; }
+  if (op >= 0x0090ULL && op <= 0x0095ULL) { return 1ULL; }
+  if (op >= 0x00A0ULL && op <= 0x00A4ULL) { return 1ULL; }
+  if (op >= 0x00B0ULL && op <= 0x00D5ULL) { return 1ULL; }
+  return 0ULL;
+}
+
+u64 sc_is_valid_step_op(u64 opc) {
+  if (opc >= 0x0001ULL && opc <= 0x0004ULL) { return 1ULL; }
+  if (opc >= 0x0010ULL && opc <= 0x001AULL) { return 1ULL; }
+  if (opc >= 0x0020ULL && opc <= 0x003CULL) { return 1ULL; }
+  if (opc >= 0x0040ULL && opc <= 0x0054ULL) { return 1ULL; }
+  if (opc >= 0x0060ULL && opc <= 0x0064ULL) { return 1ULL; }
+  if (opc >= 0x0070ULL && opc <= 0x0073ULL) { return 1ULL; }
+  if (opc >= 0x0080ULL && opc <= 0x0088ULL) { return 1ULL; }
+  if (opc >= 0x0090ULL && opc <= 0x0099ULL) { return 1ULL; }
+  if (opc >= 0x00A0ULL && opc <= 0x00ACULL) { return 1ULL; }
+  if (opc >= 0x00B0ULL && opc <= 0x00B3ULL) { return 1ULL; }
+  if (opc >= 0x00C0ULL && opc <= 0x00CEULL) { return 1ULL; }
+  if (opc >= 0x00D0ULL && opc <= 0x00D9ULL) { return 1ULL; }
+  if (opc >= 0x00E0ULL && opc <= 0x00E9ULL) { return 1ULL; }
+  return 0ULL;
+}
+
+u64 sc_prob_section_off(u64 prob_ptr, u64 sec_id) {
+  u64 off = SC_HDR_BYTES;
+  if (sec_id == 0ULL) { return off; }
+  u64 n_sorts = sc_rd32(prob_ptr, 8ULL);
+  off = sc_align8(off + n_sorts * 16ULL);
+  if (sec_id == 1ULL) { return off; }
+  u64 n_syms = sc_rd32(prob_ptr, 12ULL);
+  off = sc_align8(off + n_syms * 16ULL);
+  if (sec_id == 2ULL) { return off; }
+  u64 n_nodes = sc_rd32(prob_ptr, 16ULL);
+  off = sc_align8(off + n_nodes * 16ULL);
+  if (sec_id == 3ULL) { return off; }
+  u64 n_pool = sc_rd32(prob_ptr, 20ULL);
+  off = sc_align8(off + n_pool * 4ULL);
+  if (sec_id == 4ULL) { return off; }
+  u64 n_lit = sc_rd32(prob_ptr, 24ULL);
+  off = sc_align8(off + n_lit * 8ULL);
+  if (sec_id == 5ULL) { return off; }
+  u64 n_asserts = sc_rd32(prob_ptr, 28ULL);
+  off = sc_align8(off + n_asserts * 4ULL);
+  if (sec_id == 6ULL) { return off; }
+  u64 n_lemmas = sc_rd32(prob_ptr, 32ULL);
+  off = sc_align8(off + n_lemmas * 4ULL);
+  if (sec_id == 7ULL) { return off; }
+  u64 n_dt = sc_rd32(prob_ptr, 36ULL);
+  return sc_align8(off + n_dt * 4ULL);
+}
+
+u64 sc_cert_section_off(u64 cert_ptr, u64 sec_id) {
+  u64 off = SC_HDR_BYTES;
+  if (sec_id == 0ULL) { return off; }
+  u64 n_sx = sc_rd32(cert_ptr, 8ULL);
+  off = sc_align8(off + n_sx * 16ULL);
+  if (sec_id == 1ULL) { return off; }
+  u64 n_ymx = sc_rd32(cert_ptr, 12ULL);
+  off = sc_align8(off + n_ymx * 16ULL);
+  if (sec_id == 2ULL) { return off; }
+  u64 n_nx = sc_rd32(cert_ptr, 16ULL);
+  off = sc_align8(off + n_nx * 16ULL);
+  if (sec_id == 3ULL) { return off; }
+  u64 n_px = sc_rd32(cert_ptr, 20ULL);
+  off = sc_align8(off + n_px * 4ULL);
+  if (sec_id == 4ULL) { return off; }
+  u64 n_lx = sc_rd32(cert_ptr, 24ULL);
+  off = sc_align8(off + n_lx * 8ULL);
+  if (sec_id == 5ULL) { return off; }
+  u64 sw = sc_rd32(cert_ptr, 32ULL);
+  off = sc_align8(off + sw * 4ULL);
+  if (sec_id == 6ULL) { return off; }
+  u64 ab = sc_rd32(cert_ptr, 44ULL);
+  return sc_align8(off + ab);
+}
+
+u64 sc_find_step_off(u64 cert_ptr, u64 step_off, u64 step_words, u64 target_idx) {
+  u64 pos = 0ULL;
+  u64 s = 0ULL;
+  while (s < target_idx) {
+    if (pos + 4ULL > step_words) { return 0ULL; }
+    u64 np = sc_rd32(cert_ptr, step_off + (pos + 2ULL) * 4ULL);
+    u64 na = sc_rd32(cert_ptr, step_off + (pos + 3ULL) * 4ULL);
+    if (np > step_words || na > step_words) { return 0ULL; }
+    if (pos + 4ULL + np + na > step_words) { return 0ULL; }
+    pos = pos + 4ULL + np + na;
+    s = s + 1ULL;
+  }
+  if (pos + 4ULL > step_words) { return 0ULL; }
+  return step_off + pos * 4ULL;
+}
+
+u64 sc_validate_sorts(u64 buf_ptr, u64 sort_off, u64 base_idx, u64 n_sorts) {
+  u64 i = 0ULL;
+  while (i < n_sorts) {
+    u64 rec = sort_off + i * 16ULL;
+    u64 sid = sc_rd32(buf_ptr, rec);
+    u64 kind = sc_rd32(buf_ptr, rec + 4ULL);
+    u64 a = sc_rd32(buf_ptr, rec + 8ULL);
+    u64 b = sc_rd32(buf_ptr, rec + 12ULL);
+    u64 gid = base_idx + i;
+    if (sid != gid) { return 0ULL; }
+    if (kind > SC_SORT_DT) { return 0ULL; }
+    if (kind == SC_SORT_BV && a == 0ULL) { return 0ULL; }
+    if (kind == SC_SORT_ARRAY && (a >= gid || b >= gid)) { return 0ULL; }
+    if (kind == SC_SORT_SEQ && a >= gid) { return 0ULL; }
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_syms(u64 buf_ptr, u64 sym_off, u64 n_syms) {
+  u64 i = 0ULL;
+  while (i < n_syms) {
+    u64 w1 = sc_rd32(buf_ptr, sym_off + i * 16ULL + 4ULL);
+    u64 kind = w1 & 0xFFULL;
+    if (kind > SC_SYM_SEL) { return 0ULL; }
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_ids_lt(u64 buf_ptr, u64 off, u64 count, u64 bound) {
+  u64 i = 0ULL;
+  while (i < count) {
+    u64 v = sc_rd32(buf_ptr, off + i * 4ULL);
+    if (v >= bound) { return 0ULL; }
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_prob_nodes(u64 prob_ptr, u64 node_off, u64 pool_off,
+                           u64 n_sorts, u64 n_nodes, u64 n_pool) {
+  u64 i = 0ULL;
+  while (i < n_nodes) {
+    u64 rec = node_off + i * 16ULL;
+    u64 a0 = sc_rd32(prob_ptr, rec);
+    u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+    u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
+    u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+    u64 op = w2 & 0xFFFFULL;
+    u64 ar = w2 >> 16ULL;
+    if (ar > SC_AR_SYMAPP) { return 0ULL; }
+    if (sc_is_valid_node_op(op) == 0ULL) { return 0ULL; }
+    if (sid >= n_sorts) { return 0ULL; }
+    if (ar == SC_AR_INLINE1) {
+      if (a0 >= i) { return 0ULL; }
+    } else if (ar == SC_AR_INLINE2) {
+      if (a0 >= i || a1 >= i) { return 0ULL; }
+    } else if (ar == SC_AR_POOLED) {
+      if (a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
+      if (op == SC_OP_FORALL || op == SC_OP_EXISTS) {
+        if (a1 > 0ULL) {
+          u64 body = sc_rd32(prob_ptr, pool_off + (a0 + a1 - 1ULL) * 4ULL);
+          if (body >= i) { return 0ULL; }
+        }
+      } else {
+        if (sc_validate_ids_lt(prob_ptr, pool_off + a0 * 4ULL, a1, i) == 0ULL) {
+          return 0ULL;
+        }
+      }
+    } else if (ar == SC_AR_SYMAPP) {
+      if (a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
+      if (a1 >= 1ULL) {
+        if (sc_validate_ids_lt(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL,
+                               a1 - 1ULL, i) == 0ULL) {
+          return 0ULL;
+        }
+      }
+    }
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_dt(u64 prob_ptr, u64 dt_off, u64 n_dt) {
+  u64 pos = 0ULL;
+  while (pos < n_dt) {
+    if (pos + 2ULL > n_dt) { return 0ULL; }
+    u64 n_ctors = sc_rd32(prob_ptr, dt_off + (pos + 1ULL) * 4ULL);
+    pos = pos + 2ULL;
+    u64 c = 0ULL;
+    while (c < n_ctors) {
+      if (pos + 2ULL > n_dt) { return 0ULL; }
+      u64 n_sels = sc_rd32(prob_ptr, dt_off + (pos + 1ULL) * 4ULL);
+      pos = pos + 2ULL;
+      if (n_sels > n_dt - pos) { return 0ULL; }
+      pos = pos + n_sels;
+      c = c + 1ULL;
+    }
+  }
+  if (pos != n_dt) { return 0ULL; }
+  return 1ULL;
+}
+
+u64 sc_validate_cert_nodes(u64 prob_ptr, u64 cert_ptr, u64 n_pnodes,
+                           u64 n_ppool, u64 total_sorts) {
+  u64 n_nx = sc_rd32(cert_ptr, 16ULL);
+  if (n_nx == 0ULL) { return 1ULL; }
+  u64 n_px = sc_rd32(cert_ptr, 20ULL);
+  u64 nx_off = sc_cert_section_off(cert_ptr, 2ULL);
+  u64 px_off = sc_cert_section_off(cert_ptr, 3ULL);
+  u64 pp_off = sc_prob_section_off(prob_ptr, 3ULL);
+  u64 tot_pool = n_ppool + n_px;
+  u64 j = 0ULL;
+  while (j < n_nx) {
+    u64 rec = nx_off + j * 16ULL;
+    u64 a0 = sc_rd32(cert_ptr, rec);
+    u64 a1 = sc_rd32(cert_ptr, rec + 4ULL);
+    u64 w2 = sc_rd32(cert_ptr, rec + 8ULL);
+    u64 sid = sc_rd32(cert_ptr, rec + 12ULL);
+    u64 op = w2 & 0xFFFFULL;
+    u64 ar = w2 >> 16ULL;
+    u64 gid = n_pnodes + j;
+    if (ar > SC_AR_SYMAPP) { return 0ULL; }
+    if (sc_is_valid_node_op(op) == 0ULL) { return 0ULL; }
+    if (sid >= total_sorts) { return 0ULL; }
+    if (ar == SC_AR_INLINE1) {
+      if (a0 >= gid) { return 0ULL; }
+    } else if (ar == SC_AR_INLINE2) {
+      if (a0 >= gid || a1 >= gid) { return 0ULL; }
+    } else if (ar == SC_AR_POOLED) {
+      if (a0 > tot_pool || a1 > tot_pool - a0) { return 0ULL; }
+      if (op == SC_OP_FORALL || op == SC_OP_EXISTS) {
+        if (a1 > 0ULL) {
+          u64 pidx = a0 + a1 - 1ULL;
+          u64 body = (pidx < n_ppool)
+            ? sc_rd32(prob_ptr, pp_off + pidx * 4ULL)
+            : sc_rd32(cert_ptr, px_off + (pidx - n_ppool) * 4ULL);
+          if (body >= gid) { return 0ULL; }
+        }
+      } else {
+        u64 k = 0ULL;
+        while (k < a1) {
+          u64 pidx = a0 + k;
+          u64 cid = (pidx < n_ppool)
+            ? sc_rd32(prob_ptr, pp_off + pidx * 4ULL)
+            : sc_rd32(cert_ptr, px_off + (pidx - n_ppool) * 4ULL);
+          if (cid >= gid) { return 0ULL; }
+          k = k + 1ULL;
+        }
+      }
+    } else if (ar == SC_AR_SYMAPP) {
+      if (a0 > tot_pool || a1 > tot_pool - a0) { return 0ULL; }
+      u64 k = 1ULL;
+      while (k < a1) {
+        u64 pidx = a0 + k;
+        u64 cid = (pidx < n_ppool)
+          ? sc_rd32(prob_ptr, pp_off + pidx * 4ULL)
+          : sc_rd32(cert_ptr, px_off + (pidx - n_ppool) * 4ULL);
+        if (cid >= gid) { return 0ULL; }
+        k = k + 1ULL;
+      }
+    }
+    j = j + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_steps(u64 cert_ptr, u64 step_off, u64 step_words,
+                      u64 n_steps, u64 total_nodes) {
+  u64 pos = 0ULL;
+  u64 s = 0ULL;
+  while (s < n_steps) {
+    if (pos + 4ULL > step_words) { return 0ULL; }
+    u64 w0 = sc_rd32(cert_ptr, step_off + pos * 4ULL);
+    u64 concl = sc_rd32(cert_ptr, step_off + (pos + 1ULL) * 4ULL);
+    u64 np = sc_rd32(cert_ptr, step_off + (pos + 2ULL) * 4ULL);
+    u64 na = sc_rd32(cert_ptr, step_off + (pos + 3ULL) * 4ULL);
+    u64 opc = w0 & 0xFFFFULL;
+    if (sc_is_valid_step_op(opc) == 0ULL) { return 0ULL; }
+    if (concl != SC_NONE_ID && concl >= total_nodes) { return 0ULL; }
+    if (np > step_words || na > step_words) { return 0ULL; }
+    if (pos + 4ULL + np + na > step_words) { return 0ULL; }
+    if (sc_validate_ids_lt(cert_ptr, step_off + (pos + 4ULL) * 4ULL, np, s) == 0ULL) {
+      return 0ULL;
+    }
+    pos = pos + 4ULL + np + na;
+    s = s + 1ULL;
+  }
+  if (pos != step_words) { return 0ULL; }
+  return 1ULL;
+}
+
+u64 sc_check_node_typed_one(u64 prob_ptr, u64 i, u64 sort_off, u64 sym_off,
+                            u64 node_off, u64 pool_off) {
+  u64 n_sorts = sc_rd32(prob_ptr, 8ULL);
+  u64 n_syms = sc_rd32(prob_ptr, 12ULL);
+  u64 n_pool = sc_rd32(prob_ptr, 20ULL);
+  u64 rec = node_off + i * 16ULL;
+  u64 a0 = sc_rd32(prob_ptr, rec);
+  u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+  u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
+  u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+  u64 op = w2 & 0xFFFFULL;
+  u64 ar = w2 >> 16ULL;
+  u64 rkind = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+  if (ar == SC_AR_INLINE0) {
+    if (op == SC_OP_BOOL_TRUE || op == SC_OP_BOOL_FALSE) {
+      return (rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_SYMREF) {
+      if (a0 >= n_syms) { return 0ULL; }
+      u64 sw1 = sc_rd32(prob_ptr, sym_off + a0 * 16ULL + 4ULL);
+      u64 skind = sw1 & 0xFFULL;
+      u64 sret = sc_rd32(prob_ptr, sym_off + a0 * 16ULL + 8ULL);
+      if (skind == SC_SYM_VAR) { return (sret == sid) ? 1ULL : 0ULL; }
+      u64 sar = sw1 >> 8ULL;
+      return (sar == 0ULL && sret == sid) ? 1ULL : 0ULL;
+    }
+    return 0ULL;
+  }
+  if (ar == SC_AR_SYMREF) {
+    if (a0 >= n_syms) { return 0ULL; }
+    u64 sw1 = sc_rd32(prob_ptr, sym_off + a0 * 16ULL + 4ULL);
+    u64 skind = sw1 & 0xFFULL;
+    u64 sret = sc_rd32(prob_ptr, sym_off + a0 * 16ULL + 8ULL);
+    if (skind == SC_SYM_VAR) { return (sret == sid) ? 1ULL : 0ULL; }
+    u64 sar = sw1 >> 8ULL;
+    return (sar == 0ULL && sret == sid) ? 1ULL : 0ULL;
+  }
+  if (ar == SC_AR_LITERAL) {
+    if (op == SC_OP_INT_POS || op == SC_OP_INT_NEG) {
+      return (rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_BV_LIT) {
+      return (rkind == SC_SORT_BV) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_REAL_LIT) {
+      return (rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+    }
+    return 0ULL;
+  }
+  if (ar == SC_AR_INLINE1) {
+    u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
+    u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+    if (op == SC_OP_NOT) { return (ck0 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL; }
+    if (op == SC_OP_INT_NEGOP) {
+      return (ck0 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_REAL_NEGOP) {
+      return (ck0 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_BV_NEG) { return (ck0 == SC_SORT_BV && cs0 == sid) ? 1ULL : 0ULL; }
+    if (op == SC_OP_DT_TESTER) {
+      return (ck0 == SC_SORT_DT && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    return 0ULL;
+  }
+  if (ar == SC_AR_INLINE2) {
+    u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
+    u64 cs1 = sc_rd32(prob_ptr, node_off + a1 * 16ULL + 12ULL);
+    u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+    u64 ck1 = sc_rd32(prob_ptr, sort_off + cs1 * 16ULL + 4ULL);
+    if (op >= SC_OP_AND && op <= SC_OP_IMPLIES) {
+      return (ck0 == SC_SORT_BOOL && ck1 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_EQ || op == SC_OP_DISTINCT) {
+      return (cs0 == cs1 && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_INT_ADD || op == SC_OP_INT_SUB || op == SC_OP_INT_MUL) {
+      return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+    }
+    if (op >= SC_OP_INT_LE && op <= SC_OP_INT_GT) {
+      return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_REAL_ADD || op == SC_OP_REAL_SUB || op == SC_OP_REAL_MUL) {
+      return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+    }
+    if (op >= SC_OP_REAL_LE && op <= SC_OP_REAL_GT) {
+      return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_BV_ADD || op == SC_OP_BV_SUB || op == SC_OP_BV_MUL) {
+      return (ck0 == SC_SORT_BV && cs0 == cs1 && cs0 == sid) ? 1ULL : 0ULL;
+    }
+    return 0ULL;
+  }
+  if (ar == SC_AR_POOLED) {
+    if (a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
+    if (op == SC_OP_FORALL || op == SC_OP_EXISTS) {
+      if (a1 == 0ULL || rkind != SC_SORT_BOOL) { return 0ULL; }
+      u64 nv = a1 - 1ULL;
+      u64 k = 0ULL;
+      while (k < nv) {
+        u64 vsym = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+        if (vsym >= n_syms) { return 0ULL; }
+        u64 vret = sc_rd32(prob_ptr, sym_off + vsym * 16ULL + 8ULL);
+        if (vret >= n_sorts) { return 0ULL; }
+        k = k + 1ULL;
+      }
+      return 1ULL;
+    }
+    if (op == SC_OP_ITE) {
+      if (a1 != 3ULL) { return 0ULL; }
+      u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+      u64 c1 = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL);
+      u64 c2 = sc_rd32(prob_ptr, pool_off + (a0 + 2ULL) * 4ULL);
+      u64 cs0 = sc_rd32(prob_ptr, node_off + c0 * 16ULL + 12ULL);
+      u64 cs1 = sc_rd32(prob_ptr, node_off + c1 * 16ULL + 12ULL);
+      u64 cs2 = sc_rd32(prob_ptr, node_off + c2 * 16ULL + 12ULL);
+      u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+      return (ck0 == SC_SORT_BOOL && cs1 == sid && cs2 == sid) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_AND || op == SC_OP_OR || op == SC_OP_XOR) {
+      if (rkind != SC_SORT_BOOL) { return 0ULL; }
+      u64 k = 0ULL;
+      while (k < a1) {
+        u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+        u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+        u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
+        if (ckind != SC_SORT_BOOL) { return 0ULL; }
+        k = k + 1ULL;
+      }
+      return 1ULL;
+    }
+    if (op == SC_OP_INT_ADD || op == SC_OP_REAL_ADD) {
+      u64 want = (op == SC_OP_INT_ADD) ? SC_SORT_INT : SC_SORT_REAL;
+      if (rkind != want) { return 0ULL; }
+      u64 k = 0ULL;
+      while (k < a1) {
+        u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+        u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+        u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
+        if (ckind != want) { return 0ULL; }
+        k = k + 1ULL;
+      }
+      return 1ULL;
+    }
+    return 0ULL;
+  }
+  if (ar == SC_AR_SYMAPP) {
+    if (a1 < 1ULL || a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
+    u64 sym_id = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+    if (sym_id >= n_syms) { return 0ULL; }
+    u64 sw1 = sc_rd32(prob_ptr, sym_off + sym_id * 16ULL + 4ULL);
+    u64 sar = sw1 >> 8ULL;
+    u64 sret = sc_rd32(prob_ptr, sym_off + sym_id * 16ULL + 8ULL);
+    u64 soff = sc_rd32(prob_ptr, sym_off + sym_id * 16ULL + 12ULL);
+    if (sar != a1 - 1ULL || sret != sid) { return 0ULL; }
+    if (soff > n_pool || sar > n_pool - soff) { return 0ULL; }
+    u64 k = 0ULL;
+    while (k < sar) {
+      u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL + k) * 4ULL);
+      u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+      u64 exp_sid = sc_rd32(prob_ptr, pool_off + (soff + k) * 4ULL);
+      if (csid != exp_sid) { return 0ULL; }
+      k = k + 1ULL;
+    }
+    return 1ULL;
+  }
+  return 0ULL;
+}
+
+u64 sc_check_prob_typed(u64 prob_ptr, u64 upto) {
+  u64 n_nodes = sc_rd32(prob_ptr, 16ULL);
+  if (upto > n_nodes) { return 0ULL; }
+  u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
+  u64 sym_off = sc_prob_section_off(prob_ptr, 1ULL);
+  u64 node_off = sc_prob_section_off(prob_ptr, 2ULL);
+  u64 pool_off = sc_prob_section_off(prob_ptr, 3ULL);
+  u64 i = 0ULL;
+  while (i < upto) {
+    if (sc_check_node_typed_one(prob_ptr, i, sort_off, sym_off, node_off, pool_off) == 0ULL) {
+      return 0ULL;
+    }
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_validate_prob(u64 state_ptr, u64 prob_ptr, u64 prob_len) {
+  if (prob_len < SC_HDR_BYTES || prob_len >= 0x100000000ULL) { return 0ULL; }
+  if (sc_rd32(prob_ptr, 0ULL) != SC_PROB_MAGIC) { return 0ULL; }
+  if (sc_rd32(prob_ptr, 4ULL) != SC_WIRE_VERSION) { return 0ULL; }
+  if (sc_rd32(prob_ptr, 48ULL) != 0ULL || sc_rd32(prob_ptr, 52ULL) != 0ULL ||
+      sc_rd32(prob_ptr, 56ULL) != 0ULL || sc_rd32(prob_ptr, 60ULL) != 0ULL) {
+    return 0ULL;
+  }
+  u64 n_sorts = sc_rd32(prob_ptr, 8ULL);
+  u64 n_syms = sc_rd32(prob_ptr, 12ULL);
+  u64 n_nodes = sc_rd32(prob_ptr, 16ULL);
+  u64 n_pool = sc_rd32(prob_ptr, 20ULL);
+  u64 n_lit = sc_rd32(prob_ptr, 24ULL);
+  u64 n_asserts = sc_rd32(prob_ptr, 28ULL);
+  u64 n_lemmas = sc_rd32(prob_ptr, 32ULL);
+  u64 n_dt = sc_rd32(prob_ptr, 36ULL);
+  u64 prob_bytes = sc_rd32(prob_ptr, 40ULL);
+  if (n_sorts > SC_MAX_COUNT || n_syms > SC_MAX_COUNT || n_nodes > SC_MAX_COUNT ||
+      n_pool > SC_MAX_COUNT || n_lit > SC_MAX_COUNT || n_asserts > SC_MAX_COUNT ||
+      n_lemmas > SC_MAX_COUNT || n_dt > SC_MAX_COUNT) {
+    return 0ULL;
+  }
+  u64 total = sc_prob_section_off(prob_ptr, 8ULL);
+  if (prob_bytes != total || prob_len != total) { return 0ULL; }
+  u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
+  u64 sym_off = sc_prob_section_off(prob_ptr, 1ULL);
+  u64 node_off = sc_prob_section_off(prob_ptr, 2ULL);
+  u64 pool_off = sc_prob_section_off(prob_ptr, 3ULL);
+  u64 assert_off = sc_prob_section_off(prob_ptr, 5ULL);
+  u64 lemma_off = sc_prob_section_off(prob_ptr, 6ULL);
+  u64 dt_off = sc_prob_section_off(prob_ptr, 7ULL);
+  if (sc_validate_sorts(prob_ptr, sort_off, 0ULL, n_sorts) == 0ULL) { return 0ULL; }
+  if (sc_validate_syms(prob_ptr, sym_off, n_syms) == 0ULL) { return 0ULL; }
+  if (sc_validate_prob_nodes(prob_ptr, node_off, pool_off,
+                             n_sorts, n_nodes, n_pool) == 0ULL) {
+    return 0ULL;
+  }
+  if (sc_validate_ids_lt(prob_ptr, assert_off, n_asserts, n_nodes) == 0ULL) { return 0ULL; }
+  if (sc_validate_ids_lt(prob_ptr, lemma_off, n_lemmas, n_nodes) == 0ULL) { return 0ULL; }
+  if (sc_validate_dt(prob_ptr, dt_off, n_dt) == 0ULL) { return 0ULL; }
+  SundanceCheckState *st = (SundanceCheckState *)state_ptr;
+  st->prob_ptr = prob_ptr;
+  st->prob_len = prob_len;
+  st->n_prob_nodes = n_nodes;
+  return 1ULL;
+}
+
+u64 sc_validate_cert(u64 state_ptr, u64 cert_ptr, u64 cert_len) {
+  if (cert_len < SC_HDR_BYTES || cert_len >= 0x100000000ULL) { return 0ULL; }
+  if (sc_rd32(cert_ptr, 0ULL) != SC_CERT_MAGIC) { return 0ULL; }
+  if (sc_rd32(cert_ptr, 4ULL) != SC_WIRE_VERSION) { return 0ULL; }
+  if (sc_rd32(cert_ptr, 48ULL) != 0ULL || sc_rd32(cert_ptr, 52ULL) != 0ULL ||
+      sc_rd32(cert_ptr, 56ULL) != 0ULL || sc_rd32(cert_ptr, 60ULL) != 0ULL) {
+    return 0ULL;
+  }
+  u64 n_sx = sc_rd32(cert_ptr, 8ULL);
+  u64 n_ymx = sc_rd32(cert_ptr, 12ULL);
+  u64 n_nx = sc_rd32(cert_ptr, 16ULL);
+  u64 n_px = sc_rd32(cert_ptr, 20ULL);
+  u64 n_lx = sc_rd32(cert_ptr, 24ULL);
+  u64 n_steps = sc_rd32(cert_ptr, 28ULL);
+  u64 sw = sc_rd32(cert_ptr, 32ULL);
+  u64 max_depth = sc_rd32(cert_ptr, 36ULL);
+  u64 ab = sc_rd32(cert_ptr, 44ULL);
+  if (n_sx > SC_MAX_COUNT || n_ymx > SC_MAX_COUNT || n_nx > SC_MAX_COUNT ||
+      n_px > SC_MAX_COUNT || n_lx > SC_MAX_COUNT || n_steps > SC_MAX_COUNT ||
+      sw > SC_MAX_COUNT || max_depth > SC_MAX_COUNT || ab > 0x20000000ULL) {
+    return 0ULL;
+  }
+  u64 total = sc_cert_section_off(cert_ptr, 7ULL);
+  if (cert_len != total) { return 0ULL; }
+  SundanceCheckState *st = (SundanceCheckState *)state_ptr;
+  u64 prob_ptr = st->prob_ptr;
+  u64 n_psorts = sc_rd32(prob_ptr, 8ULL);
+  u64 n_pnodes = sc_rd32(prob_ptr, 16ULL);
+  u64 n_ppool = sc_rd32(prob_ptr, 20ULL);
+  if (n_psorts > SC_MAX_COUNT || n_pnodes > SC_MAX_COUNT || n_ppool > SC_MAX_COUNT) {
+    return 0ULL;
+  }
+  u64 sx_off = sc_cert_section_off(cert_ptr, 0ULL);
+  u64 ymx_off = sc_cert_section_off(cert_ptr, 1ULL);
+  u64 step_off = sc_cert_section_off(cert_ptr, 5ULL);
+  if (sc_validate_sorts(cert_ptr, sx_off, n_psorts, n_sx) == 0ULL) { return 0ULL; }
+  if (sc_validate_syms(cert_ptr, ymx_off, n_ymx) == 0ULL) { return 0ULL; }
+  if (n_px > 0ULL) {
+    u64 pn_off = sc_prob_section_off(prob_ptr, 2ULL);
+    u64 pp_off = sc_prob_section_off(prob_ptr, 3ULL);
+    if (sc_validate_prob_nodes(prob_ptr, pn_off, pp_off,
+                               n_psorts, n_pnodes, n_ppool) == 0ULL) {
+      return 0ULL;
+    }
+  }
+  if (sc_validate_cert_nodes(prob_ptr, cert_ptr, n_pnodes, n_ppool,
+                             n_psorts + n_sx) == 0ULL) {
+    return 0ULL;
+  }
+  if (sc_validate_steps(cert_ptr, step_off, sw, n_steps, n_pnodes + n_nx) == 0ULL) {
+    return 0ULL;
+  }
+  st->cert_ptr = cert_ptr;
+  st->cert_len = cert_len;
+  st->n_cert_nodes = n_nx;
+  st->n_steps = n_steps;
+  st->max_depth = max_depth;
+  return 1ULL;
+}
+"
+
+end
+
+end LeanQbe.T.Examples.Sundance.Check.Validate
