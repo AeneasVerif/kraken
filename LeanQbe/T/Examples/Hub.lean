@@ -896,6 +896,7 @@ public import LeanQbe.T.Examples.Cpc.Rare.Tactics
 public import LeanQbe.T.Examples.Cpc.Ref.Check
 public import LeanQbe.T.Examples.Cpc.Ref.Replay
 public import LeanQbe.T.Examples.Cpc.Ref.Validate
+public import LeanQbe.T.Examples.Cpc.Ref.Vm
 public import LeanQbe.T.Examples.Cpc.Rules.Proof
 public import LeanQbe.T.Examples.Cpc.Rules.RefSound
 public import LeanQbe.T.Examples.Cpc.Script.Ast
