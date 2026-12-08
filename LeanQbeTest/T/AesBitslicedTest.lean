@@ -217,8 +217,9 @@ theorem ghash_x64_exists_returns {h16 dataBs : List UInt8}
 #assert_std3 aes256Bs4_x64_exists_returns
 #assert_std3 ghash_x64_exists_returns
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``aesVerifiedMod, ``aes128Verified, ``aes256Verified, ``ghashVerified]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``aesVerifiedMod, ``aes128Verified, ``aes256Verified, ``ghashVerified]
 
 /-! ## 3. Official NIST FIPS-197, SP 800-38A, & SP 800-38D Pure `Spec` KAT Vectors -/
 

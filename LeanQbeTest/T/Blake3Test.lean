@@ -235,8 +235,9 @@ theorem blake3_x64_rorx_224 : countX64Rorx blake3X64Cert.code = 224 := by
 #assert_std3 blake3_x64_ctStraight
 #assert_std3 blake3_x64_rorx_224
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``blake3Verified6, ``blake3_fastinterp_eq_spec]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``blake3Verified6, ``blake3_fastinterp_eq_spec]
 
 /-! ## 4. Official BLAKE3 Vectors via `FastInterp`, `PrintC` UBSan, & Native x86-64 Benchmark -/
 

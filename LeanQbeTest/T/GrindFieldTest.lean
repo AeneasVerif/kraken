@@ -290,9 +290,10 @@ theorem fastinterp_polyqSimple_eq {P : FastInterp.Prog}
 #assert_std3 denote_i64Simple_eq
 #assert_std3 denote_polyqSimple_eq
 
-run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [``fieldVerified6, ``field_fastinterp_sound, ``field_fastinterp_rpn_sound,
-      ``field_fastinterp_polyq_sound, ``fastinterp_i64Simple_eq,
-      ``fastinterp_polyqSimple_eq]
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [``fieldVerified6, ``field_fastinterp_sound, ``field_fastinterp_rpn_sound,
+        ``field_fastinterp_polyq_sound, ``fastinterp_i64Simple_eq,
+        ``fastinterp_polyqSimple_eq]
 
 end LeanQbeTest.T.GrindFieldTest
