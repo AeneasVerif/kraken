@@ -4,6 +4,8 @@ public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 
 /-!
 # RV32I ALU, Branch Comparator, and Decoder in Quartz
@@ -99,12 +101,12 @@ def specToRv32iDec (d : DecodedInstr) : rv32iDecOutTy.interp :=
 /-- Equality check against a bitvector literal. -/
 @[reducible] def qEqConst {var fn} {n : Nat}
     (e : QExpr var fn (.bits n)) (k : BitVec n) : QExpr var fn .bool :=
-  .binop .eqBits e (.const k)
+  (quartz| $e == const(k))
 
 /-- Bit slice `[start + len - 1 : start]`. -/
 @[reducible] def qSlice {var fn} (start len : Nat) {n : Nat}
     (e : QExpr var fn (.bits n)) : QExpr var fn (.bits len) :=
-  .unop (.slice start len) e
+  (quartz| slice($e, start, len))
 
 /-- Single-bit extract `e[i]`. -/
 @[reducible] def qBit {var fn} (i : Nat) {n : Nat}
@@ -114,28 +116,28 @@ def specToRv32iDec (d : DecodedInstr) : rv32iDecOutTy.interp :=
 /-- Boolean AND on 1-bit signals. -/
 @[reducible] def qAnd {var fn}
     (a b : QExpr var fn .bool) : QExpr var fn .bool :=
-  .binop .and a b
+  (quartz| $a && $b)
 
 /-- Boolean OR on 1-bit signals. -/
 @[reducible] def qOr {var fn}
     (a b : QExpr var fn .bool) : QExpr var fn .bool :=
-  .binop .or a b
+  (quartz| $a || $b)
 
 /-- Boolean NOT on 1-bit signals. -/
 @[reducible] def qNot {var fn}
     (a : QExpr var fn .bool) : QExpr var fn .bool :=
-  .unop .not a
+  (quartz| ~~~$a)
 
 /-- Concatenation placing `hi` in MSB positions and `lo` in LSB positions. -/
 @[reducible] def qCat {var fn} {n m : Nat}
     (hi : QExpr var fn (.bits m)) (lo : QExpr var fn (.bits n)) :
     QExpr var fn (.bits (n + m)) :=
-  .binop .app lo hi
+  (quartz| $hi ++ $lo)
 
 /-- Zero-extend 1-bit boolean to 32-bit `0#32` or `1#32`. -/
 @[reducible] def qBoolToWord {var fn}
     (b : QExpr var fn .bool) : QExpr var fn (.bits 32) :=
-  .unop (.resize false) b
+  (quartz| zext(32, $b))
 
 /-- Project a struct field by prefix/field/suffix names. -/
 @[reducible] def qStructField {var fn} (sn : String) (pre : QStruct) (name : String)
@@ -158,233 +160,139 @@ def specToRv32iDec (d : DecodedInstr) : rv32iDecOutTy.interp :=
 def sllStageExpr {var fn} (k rest : Nat)
     (bit : QExpr var fn .bool) (cur : QExpr var fn (.bits (k + rest))) :
     QExpr var fn (.bits (k + rest)) :=
-  let shifted := qCat (qSlice 0 rest cur) (.const 0#k)
-  .ite bit shifted cur
+  (quartz| if $bit then slice($cur, 0, rest) ++ 0#k else $cur)
 
 /-- One mux stage of the 5-stage RV32I right barrel shifter (shifts by `k`, filling `fillBit`). -/
 def shrStageExpr {var fn} (k rest : Nat)
     (fillBit shBit : QExpr var fn .bool) (cur : QExpr var fn (.bits (rest + k))) :
     QExpr var fn (.bits (rest + k)) :=
-  let fillWord := QExpr.ite fillBit (.const (BitVec.allOnes k)) (.const 0#k)
-  let shifted := qCat fillWord (qSlice k rest cur)
-  .ite shBit shifted cur
+  let fillWord : QExpr var fn (.bits k) :=
+    (quartz| if $fillBit then const(BitVec.allOnes k) else 0#k)
+  (quartz| if $shBit then $fillWord ++ slice($cur, k, rest) else $cur)
 
 /-- Helper executing a 5-stage left barrel shift (`a <<< sh[4:0]`) inside a `QEExpr` telescope. -/
 def mkSll5 {var fn} {t : QType} (a sh : QExpr var fn (.bits 32))
     (k : QExpr var fn (.bits 32) → QEExpr var fn t) : QEExpr var fn t :=
-  .letE "sll0" (sllStageExpr 1 31 (qBit 0 sh) a) fun s0 =>
-  .letE "sll1" (sllStageExpr 2 30 (qBit 1 sh) (.var s0)) fun s1 =>
-  .letE "sll2" (sllStageExpr 4 28 (qBit 2 sh) (.var s1)) fun s2 =>
-  .letE "sll3" (sllStageExpr 8 24 (qBit 3 sh) (.var s2)) fun s3 =>
-  .letE "sll4" (sllStageExpr 16 16 (qBit 4 sh) (.var s3)) fun s4 =>
-    k (.var s4)
+  (quartz|
+    let sll0 := $(sllStageExpr 1 31 (quartz| $sh[0]) a)
+    let sll1 := $(sllStageExpr 2 30 (quartz| $sh[1]) (quartz| sll0))
+    let sll2 := $(sllStageExpr 4 28 (quartz| $sh[2]) (quartz| sll1))
+    let sll3 := $(sllStageExpr 8 24 (quartz| $sh[3]) (quartz| sll2))
+    let sll4 := $(sllStageExpr 16 16 (quartz| $sh[4]) (quartz| sll3))
+    $(k (quartz| sll4)))
 
 /-- Helper executing a shared 5-stage logical/arithmetic right barrel shift. -/
 def mkShr5 {var fn} {t : QType} (isArith : QExpr var fn .bool) (a sh : QExpr var fn (.bits 32))
     (k : QExpr var fn (.bits 32) → QEExpr var fn t) : QEExpr var fn t :=
-  .letE "fill" (qAnd isArith (qBit 31 a)) fun fill =>
-  .letE "shr0" (shrStageExpr 1 31 (.var fill) (qBit 0 sh) a) fun s0 =>
-  .letE "shr1" (shrStageExpr 2 30 (.var fill) (qBit 1 sh) (.var s0)) fun s1 =>
-  .letE "shr2" (shrStageExpr 4 28 (.var fill) (qBit 2 sh) (.var s1)) fun s2 =>
-  .letE "shr3" (shrStageExpr 8 24 (.var fill) (qBit 3 sh) (.var s2)) fun s3 =>
-  .letE "shr4" (shrStageExpr 16 16 (.var fill) (qBit 4 sh) (.var s3)) fun s4 =>
-    k (.var s4)
+  (quartz|
+    let fill := $isArith && $a[31]
+    let shr0 := $(shrStageExpr 1 31 (quartz| fill) (quartz| $sh[0]) a)
+    let shr1 := $(shrStageExpr 2 30 (quartz| fill) (quartz| $sh[1]) (quartz| shr0))
+    let shr2 := $(shrStageExpr 4 28 (quartz| fill) (quartz| $sh[2]) (quartz| shr1))
+    let shr3 := $(shrStageExpr 8 24 (quartz| fill) (quartz| $sh[3]) (quartz| shr2))
+    let shr4 := $(shrStageExpr 16 16 (quartz| fill) (quartz| $sh[4]) (quartz| shr3))
+    $(k (quartz| shr4)))
 
 /-- Pure combinational Quartz body implementing all 10 RV32I ALU operations. -/
 def rv32iAluBody {var fn} (op : QExpr var fn (.bits 4)) (a b : QExpr var fn (.bits 32)) :
     QEExpr var fn (.bits 32) :=
-  let isSub := qEqConst op 0x8#4
-  let isSll := qEqConst op 0x1#4
-  let isSlt := qEqConst op 0x2#4
-  let isSltu := qEqConst op 0x3#4
-  let isXor := qEqConst op 0x4#4
-  let isSrl := qEqConst op 0x5#4
-  let isSra := qEqConst op 0xD#4
-  let isOr := qEqConst op 0x6#4
-  let isAnd := qEqConst op 0x7#4
-  .letE "addRes" (.binop .add a b) fun addR =>
-  .letE "subRes" (.binop .sub a b) fun subR =>
-  .letE "sltRes" (qBoolToWord (.binop (.compare true .lt) a b)) fun sltR =>
-  .letE "sltuRes" (qBoolToWord (.binop (.compare false .lt) a b)) fun sltuR =>
-  .letE "xorRes" (.binop .xor a b) fun xorR =>
-  .letE "orRes" (.binop .or a b) fun orR =>
-  .letE "andRes" (.binop .and a b) fun andR =>
-  mkSll5 a b fun sllR =>
-  mkShr5 isSra a b fun shrR =>
-    .ret
-      (.ite isSub (.var subR)
-        (.ite isSll sllR
-          (.ite isSlt (.var sltR)
-            (.ite isSltu (.var sltuR)
-              (.ite isXor (.var xorR)
-                (.ite (qOr isSrl isSra) shrR
-                  (.ite isOr (.var orR)
-                    (.ite isAnd (.var andR) (.var addR)))))))))
+  let isSub := (quartz| $op == 0x8#4)
+  let isSll := (quartz| $op == 0x1#4)
+  let isSlt := (quartz| $op == 0x2#4)
+  let isSltu := (quartz| $op == 0x3#4)
+  let isXor := (quartz| $op == 0x4#4)
+  let isSrl := (quartz| $op == 0x5#4)
+  let isSra := (quartz| $op == 0xD#4)
+  let isOr := (quartz| $op == 0x6#4)
+  let isAnd := (quartz| $op == 0x7#4)
+  (quartz|
+    let addRes := $a + $b
+    let subRes := $a - $b
+    let sltRes := zext(32, $a .< $b)
+    let sltuRes := zext(32, $a < $b)
+    let xorRes := $a ^^^ $b
+    let orRes := $a ||| $b
+    let andRes := $a &&& $b
+    $(mkSll5 a b fun sllR =>
+      mkShr5 isSra a b fun shrR =>
+        (quartz|
+          if $isSub then subRes
+          else if $isSll then $sllR
+          else if $isSlt then sltRes
+          else if $isSltu then sltuRes
+          else if $isXor then xorRes
+          else if ($isSrl || $isSra) then $shrR
+          else if $isOr then orRes
+          else if $isAnd then andRes
+          else addRes)))
 
 /-- Packable `QFns` package for the Quartz RV32I ALU. -/
 def rv32iAluFns {var fn} : QFns var fn rv32iAluInTy (.bits 32) :=
   .retFn "rv32iAlu" "aluIn" fun inp =>
-    let op := qStructField "Rv32iAluIn" [] "op" [("a", .bits 32), ("b", .bits 32)] (.var inp)
-    let a := qStructField "Rv32iAluIn" [("op", .bits 4)] "a" [("b", .bits 32)] (.var inp)
-    let b := qStructField "Rv32iAluIn" [("op", .bits 4), ("a", .bits 32)] "b" [] (.var inp)
-    rv32iAluBody op a b
+    rv32iAluBody (quartz| inp.op) (quartz| inp.a) (quartz| inp.b)
 
 /-! ## 4. Quartz RV32I Branch Unit Circuit -/
 
 /-- Shared-comparator RV32I branch unit body matching `BranchOp.eval (BranchOp.ofBv op) a b`. -/
 def rv32iBranchBody {var fn} (op : QExpr var fn (.bits 3)) (a b : QExpr var fn (.bits 32)) :
     QEExpr var fn .bool :=
-  .letE "brEq" (.binop .eqBits a b) fun eqW =>
-  .letE "brSlt" (.binop (.compare true .lt) a b) fun sltW =>
-  .letE "brUlt" (.binop (.compare false .lt) a b) fun ultW =>
-    .letE "brLtRaw" (.ite (qBit 1 op) (.var ultW) (.var sltW)) fun ltRaw =>
-    .letE "brLtPol" (.ite (qBit 0 op) (qNot (.var ltRaw)) (.var ltRaw)) fun ltPol =>
-    .letE "brEqPol" (.ite (qEqConst op 1#3) (qNot (.var eqW)) (.var eqW)) fun eqPol =>
-      .ret (.ite (qBit 2 op) (.var ltPol) (.var eqPol))
+  (quartz|
+    let brEq := ($a == $b)
+    let brSlt := ($a .< $b)
+    let brUlt := ($a < $b)
+    let brLtRaw := if $op[1] then brUlt else brSlt
+    let brLtPol := if $op[0] then ~~~brLtRaw else brLtRaw
+    let brEqPol := if ($op == 1#3) then ~~~brEq else brEq
+    if $op[2] then brLtPol else brEqPol)
 
 /-- Packable `QFns` package for the Quartz RV32I branch comparator. -/
 def rv32iBranchFns {var fn} : QFns var fn rv32iBranchInTy .bool :=
   .retFn "rv32iBranch" "brIn" fun inp =>
-    let op := qStructField "Rv32iBrIn" [] "op" [("a", .bits 32), ("b", .bits 32)] (.var inp)
-    let a := qStructField "Rv32iBrIn" [("op", .bits 3)] "a" [("b", .bits 32)] (.var inp)
-    let b := qStructField "Rv32iBrIn" [("op", .bits 3), ("a", .bits 32)] "b" [] (.var inp)
-    rv32iBranchBody op a b
+    rv32iBranchBody (quartz| inp.op) (quartz| inp.a) (quartz| inp.b)
 
 /-! ## 5. Quartz RV32I Instruction Decoder Circuit -/
 
 /-- Quartz combinational decoder producing RV32I control & immediate fields. -/
 def rv32iDecodeBody {var fn} (instr : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32iDecOutTy :=
-  .letE "opc" (qSlice 0 7 instr) fun opc =>
-  .letE "rdF" (qSlice 7 5 instr) fun rdF =>
-  .letE "f3F" (qSlice 12 3 instr) fun f3F =>
-  .letE "rs1F" (qSlice 15 5 instr) fun rs1F =>
-  .letE "rs2F" (qSlice 20 5 instr) fun rs2F =>
-  .letE "f7Bit5" (qBit 30 instr) fun f7Bit5 =>
-  .letE "isOp" (qEqConst (.var opc) opcOp) fun isOp =>
-  .letE "isOpImm" (qEqConst (.var opc) opcOpImm) fun isOpImm =>
-  .letE "isBr" (qEqConst (.var opc) opcBranch) fun isBr =>
-  .letE "isLui" (qEqConst (.var opc) opcLui) fun isLui =>
-  .letE "isAuipc" (qEqConst (.var opc) opcAuipc) fun isAuipc =>
-  .letE "isJal" (qEqConst (.var opc) opcJal) fun isJal =>
-  .letE "isJalr" (qEqConst (.var opc) opcJalr) fun isJalr =>
-  let f3Eq0 := qEqConst (.var f3F) 0#3
-  let f3Eq5 := qEqConst (.var f3F) 5#3
-  let isOpOrImm := qOr (.var isOp) (.var isOpImm)
-  let useAlt := qAnd (qOr (qAnd (.var isOp) f3Eq0) (qAnd isOpOrImm f3Eq5)) (.var f7Bit5)
-  let rawAluCode := qCat useAlt (.var f3F)
-  let aluOpVal := .ite isOpOrImm rawAluCode (.const 0x0#4)
-  let brOpVal := .ite (.var isBr) (.var f3F) (.const 0#3)
-  let regWeVal := qAnd
-    (qOr isOpOrImm (qOr (.var isLui) (qOr (.var isAuipc) (qOr (.var isJal) (.var isJalr)))))
-    (qNot (qEqConst (.var rdF) 0#5))
-  let immIExpr := .unop (.resize true) (qSlice 20 12 instr)
-  let immBPacked :=
-    qCat
-      (qCat
-        (qCat
-          (qCat (qBit 31 instr) (qBit 7 instr))
-          (qSlice 25 6 instr))
-        (qSlice 8 4 instr))
-      (.const 0#1)
-  let immBExpr := .unop (.resize true) immBPacked
-  let immUExpr := qCat (qSlice 12 20 instr) (.const 0#12)
-  let immJPacked :=
-    qCat
-      (qCat
-        (qCat
-          (qCat (qBit 31 instr) (qSlice 12 8 instr))
-          (qBit 20 instr))
-        (qSlice 21 10 instr))
-      (.const 0#1)
-  let immJExpr := .unop (.resize true) immJPacked
-  let immExpr :=
-    .ite (qOr (.var isLui) (.var isAuipc)) immUExpr
-      (.ite (.var isJal) immJExpr
-        (.ite (.var isBr) immBExpr immIExpr))
-  .letE "immDec" immExpr fun immDec =>
-  qBindSetField "Rv32iDec" [] "aluOp"
-    [ ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5),
-      ("imm", .bits 32) ]
-    (.const rv32iDecOutTy.default) aluOpVal fun s0 =>
-  qBindSetField "Rv32iDec" [("aluOp", .bits 4)] "branchOp"
-    [ ("useImm", .bool), ("isBranch", .bool), ("isLui", .bool), ("isAuipc", .bool),
-      ("isJal", .bool), ("isJalr", .bool), ("regWe", .bool), ("rd", .bits 5),
-      ("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32) ]
-    (.var s0) brOpVal fun s1 =>
-  qBindSetField "Rv32iDec" [("aluOp", .bits 4), ("branchOp", .bits 3)] "useImm"
-    [ ("isBranch", .bool), ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool),
-      ("isJalr", .bool), ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5),
-      ("rs2", .bits 5), ("imm", .bits 32) ]
-    (.var s1) (.var isOpImm) fun s2 =>
-  qBindSetField "Rv32iDec"
-    [("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool)] "isBranch"
-    [ ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5),
-      ("imm", .bits 32) ]
-    (.var s2) (.var isBr) fun s3 =>
-  qBindSetField "Rv32iDec"
-    [("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool)]
-    "isLui"
-    [ ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool), ("regWe", .bool),
-      ("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32) ]
-    (.var s3) (.var isLui) fun s4 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool) ]
-    "isAuipc"
-    [ ("isJal", .bool), ("isJalr", .bool), ("regWe", .bool), ("rd", .bits 5),
-      ("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32) ]
-    (.var s4) (.var isAuipc) fun s5 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool) ]
-    "isJal"
-    [ ("isJalr", .bool), ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5),
-      ("rs2", .bits 5), ("imm", .bits 32) ]
-    (.var s5) (.var isJal) fun s6 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool) ]
-    "isJalr"
-    [("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32)]
-    (.var s6) (.var isJalr) fun s7 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool) ]
-    "regWe"
-    [("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32)]
-    (.var s7) regWeVal fun s8 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool) ]
-    "rd"
-    [("rs1", .bits 5), ("rs2", .bits 5), ("imm", .bits 32)]
-    (.var s8) (.var rdF) fun s9 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool), ("rd", .bits 5) ]
-    "rs1"
-    [("rs2", .bits 5), ("imm", .bits 32)]
-    (.var s9) (.var rs1F) fun s10 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5) ]
-    "rs2"
-    [("imm", .bits 32)]
-    (.var s10) (.var rs2F) fun s11 =>
-  qBindSetField "Rv32iDec"
-    [ ("aluOp", .bits 4), ("branchOp", .bits 3), ("useImm", .bool), ("isBranch", .bool),
-      ("isLui", .bool), ("isAuipc", .bool), ("isJal", .bool), ("isJalr", .bool),
-      ("regWe", .bool), ("rd", .bits 5), ("rs1", .bits 5), ("rs2", .bits 5) ]
-    "imm"
-    []
-    (.var s11) (.var immDec) fun s12 => .ret (.var s12)
+  (quartz|
+    let opc := $instr[6:0]
+    let rdF := $instr[11:7]
+    let f3F := $instr[14:12]
+    let rs1F := $instr[19:15]
+    let rs2F := $instr[24:20]
+    let f7Bit5 := $instr[30]
+    let isOp := (opc == const(opcOp))
+    let isOpImm := (opc == const(opcOpImm))
+    let isBr := (opc == const(opcBranch))
+    let isLui := (opc == const(opcLui))
+    let isAuipc := (opc == const(opcAuipc))
+    let isJal := (opc == const(opcJal))
+    let isJalr := (opc == const(opcJalr))
+    $(let f3Eq0 := (quartz| f3F == 0#3)
+      let f3Eq5 := (quartz| f3F == 5#3)
+      let isOpOrImm := (quartz| isOp || isOpImm)
+      let useAlt := (quartz| ((isOp && $f3Eq0) || ($isOpOrImm && $f3Eq5)) && f7Bit5)
+      let aluOpVal := (quartz| if $isOpOrImm then ($useAlt ++ f3F) else 0x0#4)
+      let brOpVal := (quartz| if isBr then f3F else 0#3)
+      let regWeVal := (quartz|
+        ($isOpOrImm || isLui || isAuipc || isJal || isJalr) && ~~~(rdF == 0#5))
+      let immIExpr := (quartz| sext(32, $instr[31:20]))
+      let immBExpr := (quartz|
+        sext(32, (((($instr[31] ++ $instr[7]) ++ $instr[30:25]) ++ $instr[11:8]) ++ 0#1)))
+      let immUExpr := (quartz| $instr[31:12] ++ 0#12)
+      let immJExpr := (quartz|
+        sext(32, (((($instr[31] ++ $instr[19:12]) ++ $instr[20]) ++ $instr[30:21]) ++ 0#1)))
+      let immExpr := (quartz|
+        if (isLui || isAuipc) then $immUExpr
+        else if isJal then $immJExpr
+        else if isBr then $immBExpr
+        else $immIExpr)
+      (quartz|
+        let immDec := $immExpr
+        { aluOp := $aluOpVal, branchOp := $brOpVal, useImm := isOpImm, isBranch := isBr,
+          isLui := isLui, isAuipc := isAuipc, isJal := isJal, isJalr := isJalr,
+          regWe := $regWeVal, rd := rdF, rs1 := rs1F, rs2 := rs2F, imm := immDec })))
 
 /-- Packable `QFns` package for the Quartz RV32I instruction decoder. -/
 def rv32iDecodeFns {var fn} : QFns var fn (.bits 32) rv32iDecOutTy :=
@@ -474,7 +382,7 @@ private theorem sllStageExpr_interp (k rest : Nat)
     (cur : QExpr QType.interp QType.interpFn (.bits (k + rest))) :
     (sllStageExpr k rest bit cur).interp =
       cur.interp <<< bitToShift k bit.interp := by
-  simp only [sllStageExpr, bitToShift, qCat, qSlice, QExpr.interp, QUnop.interp, QBinop.interp]
+  simp only [sllStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
   by_cases h : (bit.interp != 0#1) = true <;> simp [h]
   ext i hi
   simp only [BitVec.getElem_cast, BitVec.getElem_append, BitVec.getElem_extractLsb',
@@ -494,8 +402,7 @@ private theorem shrStageExpr_interp_srl_gen (k rest : Nat)
     (hzero : fillBit.interp = 0#1) :
     (shrStageExpr k rest fillBit shBit cur).interp =
       cur.interp >>> bitToShift k shBit.interp := by
-  simp only [shrStageExpr, bitToShift, qCat, qSlice, QExpr.interp, QUnop.interp, QBinop.interp,
-    hzero]
+  simp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp, hzero]
   by_cases h : (shBit.interp != 0#1) = true <;> simp [h]
   ext i hi
   simp only [BitVec.getElem_cast, BitVec.getElem_append, BitVec.getElem_extractLsb',
@@ -511,7 +418,7 @@ private theorem shrStageExpr_interp_sra (k rest : Nat) (hpos : 0 < rest + k)
     (shrStageExpr k rest msbBit shBit cur).interp =
       cur.interp.sshiftRight (bitToShift k shBit.interp) := by
   have _ := hpos
-  simp only [shrStageExpr, bitToShift, qCat, qSlice, QExpr.interp, QUnop.interp, QBinop.interp]
+  simp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
   by_cases h : (shBit.interp != 0#1) = true <;> simp [h]
   have hbitEq : cur.interp.extractLsb' (rest + k - 1) 1 =
       if cur.interp.msb then 1#1 else 0#1 := by
@@ -887,8 +794,8 @@ theorem rv32iBranchFns_equiv_ofBv (f3 : BitVec 3) (a b : BitVec 32) :
       (mkBranchIn k a b) != 0#1) = BranchOp.eval (BranchOp.ofBv k) a b)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ f3
   all_goals
-    simp only [rv32iBranchFns, QFns.interp, qStructField, QPath.get, QType.structGetAt,
-      QExpr.interp, rv32iBranchBody, QEExpr.interp, qBit, qSlice, qEqConst, qNot,
+    simp only [rv32iBranchFns, QFns.interp, QPath.get, QType.structGetAt,
+      QExpr.interp, rv32iBranchBody, QEExpr.interp,
       QUnop.interp, QBinop.interp, BranchOp.ofBv, BranchOp.eval]
   · simp [ofBool_bne_zero]
   · simp; simp only [bne]; cases (a == b) <;> rfl
@@ -945,9 +852,9 @@ theorem rv32iDecodeFns_equiv_spec (instr : BitVec 32) :
     rv32iDecToSpec
       ((rv32iDecodeFns (var := QType.interp) (fn := QType.interpFn)).interp instr) =
       decodeInstr instr := by
-  simp only [rv32iDecodeFns, QFns.interp, rv32iDecodeBody, qBindSetField, QEExpr.interp,
-    QPath.upd, QType.structUpdAt, QExpr.interp, qSlice, qBit, qEqConst, qAnd, qOr, qNot,
-    qCat, QUnop.interp, QBinop.interp, rv32iDecToSpec, decodeInstr, instrOpcode, instrRd,
+  simp only [rv32iDecodeFns, QFns.interp, rv32iDecodeBody, QEExpr.interp,
+    QPath.upd, QType.structUpdAt, QExpr.interp,
+    QUnop.interp, QBinop.interp, rv32iDecToSpec, decodeInstr, instrOpcode, instrRd,
     instrFunct3, instrRs1, instrRs2, instrFunct7, immI, immB, immU, immJ,
     rv32iDecOutTy, QType.default, QType.defaultStruct, bv_cast_rfl,
     ofBool_or, ofBool_and, ofBool_not, ofBool_bne_zero,
