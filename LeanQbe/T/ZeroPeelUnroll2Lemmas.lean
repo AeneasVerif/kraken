@@ -632,7 +632,7 @@ private theorem mkPrefixSum4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (vs7 ++ (vsCore ++ vsW)) _) m'
   rw [wp_let_op2, hdAcc7, hdV0]
   change (OpCode.add i32).wp (acc, v0, ()) _
-  simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
   rw [pushTup_singleton (t := i32)]
   rw [wp_let_op2, denoteArg_var0]
   have hdV1 : denoteArg (⟨i32, acc1⟩ :: (vs7 ++ (vsCore ++ vsW))) (.var 5) =
@@ -640,7 +640,7 @@ private theorem mkPrefixSum4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     simp only [vs7, List.cons_append, List.nil_append, denoteArg, lookupV, listGet?];
       rw [castTy_self]
   rw [hdV1]; change (OpCode.add i32).wp (acc1, v1, ()) _
-  simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
   rw [pushTup_singleton (t := i32)]
   rw [wp_let_op2, denoteArg_var0]
   have hdV2 : denoteArg (⟨i32, acc2⟩ :: ⟨i32, acc1⟩ :: (vs7 ++ (vsCore ++ vsW))) (.var 4) =
@@ -648,7 +648,7 @@ private theorem mkPrefixSum4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     simp only [vs7, List.cons_append, List.nil_append, denoteArg, lookupV, listGet?];
       rw [castTy_self]
   rw [hdV2]; change (OpCode.add i32).wp (acc2, v2, ()) _
-  simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
   rw [pushTup_singleton (t := i32)]
   rw [wp_let_op2, denoteArg_var0]
   have hdV3 : denoteArg (⟨i32, acc3⟩ :: ⟨i32, acc2⟩ :: ⟨i32, acc1⟩ :: (vs7 ++ (vsCore ++ vsW)))
@@ -656,7 +656,7 @@ private theorem mkPrefixSum4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     simp only [vs7, List.cons_append, List.nil_append, denoteArg, lookupV, listGet?];
       rw [castTy_self]
   rw [hdV3]; change (OpCode.add i32).wp (acc3, v3, ()) _
-  simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
   rw [pushTup_singleton (t := i32)]
   let vs11 : List ((t : Ty) × Val t) :=
     [⟨i32, acc4⟩, ⟨i32, acc3⟩, ⟨i32, acc2⟩, ⟨i32, acc1⟩] ++ vs7
@@ -993,7 +993,7 @@ public theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
               dsimp only [withIdx]
               rw [wp_let_op2, hdIdx]
               change (OpCode.shl i64).wp (iv + oVal, 2#64, ()) _
-              simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
               rw [pushTup_singleton (t := i64)]
               have hShMod : (2#64).toNat % 64 = 2 := rfl
               rw [hShMod, wp_let_op2]
@@ -1006,7 +1006,7 @@ public theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
                 rw [hLen] at this; simpa [Nat.add_assoc, List.append_assoc] using this
               rw [hdBP, denoteArg_var0]
               change (OpCode.add i64).wp (basePtr, (iv + oVal) <<< 2, ()) _
-              simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
               rw [pushTup_singleton (t := i64)]
               have hPtrEq : basePtr + ((iv + oVal) <<< 2) = ptr0 := rfl
               rw [hPtrEq]
@@ -1051,7 +1051,8 @@ public theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
                   rw [hP, ← hL]; exact hShiftPre _ off hdOff
                 rw [hIv1, hdOff8]
                 change (OpCode.add i64).wp (iv, offA.val, ()) _
-                simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+                dsimp only [OpCode.wp, Ty.hasFloat, lift2]
+                simp only [Bool.false_eq_true, ↓reduceIte]
                 rw [pushTup_singleton (t := i64)]
                 exact hWithIdx 2 (.var 0) [⟨i64, iv + offA.val⟩, ⟨.bool,
                   cCan4⟩] rfl (denoteArg_var0 _ _)

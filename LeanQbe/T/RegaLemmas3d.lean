@@ -8,8 +8,6 @@ public import LeanQbe.T.RegaLemmas3a
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 namespace Rega
 
@@ -348,7 +346,7 @@ private theorem tryExtFuseCmp_ok {G : VCtx} {nv k w : Nat}
       · exact tryShiftTestCmp_ok hA hmt hdg1 h1
       · exact tryCmnZeroCmp_ok hA hmt hdg1 h2
 
-theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
+public theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
     {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
@@ -536,17 +534,17 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   fun s' ⟨h1, h2, h3⟩ hfr =>
                     ⟨h1, h2, hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h),
                       h3, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩)
-      | _ => simp [tryFuseCmp] at h
-    | _ => simp [tryFuseCmp] at h
-  | _ => simp [tryFuseCmp] at h
+      | _ => dsimp only [tryFuseCmp] at h; cases h
+    | _ => dsimp only [tryFuseCmp] at h; cases h
+  | _ => dsimp only [tryFuseCmp] at h; cases h
 
-theorem signExtend_setWidth_le {w n : Nat} (x : BitVec w) (hn : n ≤ 64) :
+public theorem signExtend_setWidth_le {w n : Nat} (x : BitVec w) (hn : n ≤ 64) :
     (x.signExtend 64).setWidth n = x.signExtend n := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
   simp [hi, show i < 64 by omega]
 
-theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
+public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
     {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
@@ -561,16 +559,16 @@ theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
         T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
         ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
           (killScrAddr (tupDstGprs dsts) saOut) s') post := by
-  cases code <;> try (simp [tryLoadSext] at h; done)
+  cases code <;> try (dsimp only [tryLoadSext] at h; cases h)
   rename_i m0 n0
   rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
   cases a with
-  | imm _ => simp [tryLoadSext] at h
+  | imm _ => dsimp only [tryLoadSext] at h; cases h
   | var x =>
     cases d0 with
-    | vec _ => simp [tryLoadSext] at h
+    | vec _ => dsimp only [tryLoadSext] at h; cases h
     | gpr rd =>
-      simp only [tryLoadSext] at h
+      dsimp only [tryLoadSext] at h
       cases hmd : st.memDefs.find? x with
       | none => simp [hmd] at h
       | some p =>
@@ -591,7 +589,7 @@ theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                 obtain ⟨-, hlv0⟩ := hM x (.bits m') addr hmd
                 obtain ⟨b₁, hb₁, hlv⟩ := hlv0 vx hmx
                 have hrd : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs])
-                simp only [OpCode.wp, vals, Arg.val] at hwp
+                dsimp only [OpCode.wp, vals, Arg.val] at hwp
                 rcases orElse_eq_some h with hta | h
                 · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp hta
                   obtain ⟨aa, hk1, hreg, hev⟩ := tryAddr_ok hA hb₁ hta
@@ -651,7 +649,7 @@ private theorem normCmpOp_cmp (I : Isa) (co : CmpOp) (n : Nat) (hpf : Ty.bool = 
     if ok then { code := .cmp co' (.bits n) .bool hpf, args := (a', b', ()) }
     else { code := .cmp co (.bits n) .bool hpf, args := (a, b, ()) } := rfl
 
-theorem normCmpOp_ok {G : VCtx} {ts sig : List Ty} {code : OpCode sig ts}
+public theorem normCmpOp_ok {G : VCtx} {ts sig : List Ty} {code : OpCode sig ts}
     {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
     (hargs : TRel (ArgRel G) args₁ args) (dsts : Tup (PDst T.Reg T.VReg T.Cond) ts) :
     ∃ op₁N : Op Val ts,
