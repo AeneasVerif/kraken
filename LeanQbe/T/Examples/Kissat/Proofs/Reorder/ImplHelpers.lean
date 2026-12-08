@@ -298,7 +298,7 @@ public theorem call_bubble_up {Γ : Env}
 
 private theorem toBytes_ui8 (x : UInt8) :
     Int.toBytes i8.bytes ((toBits i8 x.toBitVec).setWidth (8 * i8.bytes)).toInt = [x] := by
-  revert x; decide
+  cases x with | ofBitVec x => revert x; decide
 
 private theorem at_singleton_eq_cell8 (a : BitVec 64) (x : UInt8) :
     Eq ([x].At (w := 64) a) = cell (t := i8) a x.toBitVec := by

@@ -1580,7 +1580,7 @@ theorem u8_lt_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
 
 theorem u8_shl1_bv (u : UInt8) (hu : u.toBitVec.toNat < 8) :
     (1#8 <<< u.toBitVec.toNat) = ((1 : UInt8) <<< u).toBitVec := by
-  revert hu u; decide
+  cases u with | ofBitVec u => revert hu u; decide
 
 theorem bv64_eq_nat (a b : Nat) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     (BitVec.ofNat 64 a == BitVec.ofNat 64 b) = (a == b) :=

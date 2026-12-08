@@ -437,7 +437,7 @@ theorem feInvChain_eq_feInv (z : Nat) : feInvChain z = feInv z := by
   exact feMul_powMod_eq z _ 11 _ pow2_255_sub_32_add_11
 
 private theorem u8_and_127 (b : UInt8) : (b &&& 127).toNat = b.toNat % 128 := by
-  revert b; decide
+  cases b with | ofBitVec b => revert b; decide
 
 /-- RFC 7748 §5 byte-level `u`-coordinate decoding equals `Nat`-level `decodeUNat`. -/
 theorem decodeUCoordinate_eq_decodeUNat (bs : List UInt8) (hlen : bs.length = 32) :
@@ -505,11 +505,11 @@ theorem decodeUCoordinate_eq_decodeUNat (bs : List UInt8) (hlen : bs.length = 32
   rw [hrhs, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
 
 private theorem u8_and_248 (b : UInt8) : (b &&& 248).toNat = (b.toNat / 8) * 8 := by
-  revert b; decide
+  cases b with | ofBitVec b => revert b; decide
 
 private theorem u8_and_127_or_64 (b : UInt8) :
     ((b &&& 127) ||| 64).toNat = b.toNat % 64 + 64 := by
-  revert b; decide
+  cases b with | ofBitVec b => revert b; decide
 
 /-- RFC 7748 §5 byte-level scalar clamping equals `Nat`-level `clampScalarNat`. -/
 theorem littleEndian_clampScalarBytes (bs : List UInt8) (hlen : bs.length = 32) :

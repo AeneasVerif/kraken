@@ -207,7 +207,7 @@ theorem fn_names_disj_of_all {fs1 fs2 : List Fn}
 
 private theorem toBytes_i8_eq (b : UInt8) :
     Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt = [b] := by
-  revert b; decide
+  cases b with | ofBitVec b => revert b; decide
 
 private theorem bytesOf_map_toBitVec (bs : List UInt8) :
     bytesOf (t := i8) (bs.map UInt8.toBitVec) = bs := by

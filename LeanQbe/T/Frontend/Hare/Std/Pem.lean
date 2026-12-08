@@ -515,41 +515,43 @@ end
 public section
 
 private theorem b64Val_encChar (s : UInt8) (hs : s < 64) : b64ValSpec (b64EncChar s) = s := by
-  revert hs s; decide
+  cases s with | ofBitVec s => revert hs s; decide
 
 private theorem b64EncChar_not_ws (s : UInt8) (hs : s < 64) : isAsciiWs (b64EncChar s) = false := by
-  revert hs s; decide
+  cases s with | ofBitVec s => revert hs s; decide
 
 private theorem b64Val_lt64_encChar (c : UInt8) (hc : b64ValSpec c < 64) :
     b64EncChar (b64ValSpec c) = c := by
-  revert hc c; decide
+  cases c with | ofBitVec c => revert hc c; decide
 
 private theorem b64Val_eq64_iff (c : UInt8) : b64ValSpec c = 64 ↔ c = 0x3D := by
-  revert c; decide
+  cases c with | ofBitVec c => revert c; decide
 
 private theorem b64_lt64_of_shift (a : UInt8) :
     a >>> 2 < 64 ∧ ((a &&& 0x03) <<< 4) < 64 ∧ ((a &&& 0x0F) <<< 2) < 64 ∧ (a &&& 0x3F) < 64 := by
-  revert a; decide
+  cases a with | ofBitVec a => revert a; decide
 
 private theorem b64_lt64_or1 (a b : UInt8) :
     (((a &&& 0x03) <<< 4) ||| (b >>> 4)) < 64 := by
   have ha : ((a &&& 0x03) <<< 4).toNat < 64 := (b64_lt64_of_shift a).2.1
-  have hb : (b >>> 4).toNat < 64 := Nat.lt_trans (by revert b; decide : (b >>> 4).toNat < 16)
-    (by decide)
+  have hb : (b >>> 4).toNat < 64 :=
+    Nat.lt_trans (by cases b with | ofBitVec b => revert b; decide : (b >>> 4).toNat < 16)
+      (by decide)
   change ((a &&& 0x03) <<< 4).toNat ||| (b >>> 4).toNat < 64
   exact Nat.or_lt_two_pow (n := 6) ha hb
 
 private theorem b64_lt64_or2 (b c : UInt8) :
     (((b &&& 0x0F) <<< 2) ||| (c >>> 6)) < 64 := by
   have hb : ((b &&& 0x0F) <<< 2).toNat < 64 := (b64_lt64_of_shift b).2.2.1
-  have hc : (c >>> 6).toNat < 64 := Nat.lt_trans (by revert c; decide : (c >>> 6).toNat < 4)
-    (by decide)
+  have hc : (c >>> 6).toNat < 64 :=
+    Nat.lt_trans (by cases c with | ofBitVec c => revert c; decide : (c >>> 6).toNat < 4)
+      (by decide)
   change ((b &&& 0x0F) <<< 2).toNat ||| (c >>> 6).toNat < 64
   exact Nat.or_lt_two_pow (n := 6) hb hc
 
 private theorem u8_lt64_hi_bits {x : UInt8} (hx : x < 64) :
     x.toBitVec[6] = false ∧ x.toBitVec[7] = false := by
-  revert hx x; decide
+  cases x with | ofBitVec x => revert hx x; decide
 
 private theorem u8_eq_of_bits {x y : UInt8}
     (h : ∀ i (hi : i < 8), x.toBitVec[i] = y.toBitVec[i]) : x = y :=
@@ -558,12 +560,13 @@ private theorem u8_eq_of_bits {x y : UInt8}
 private theorem b64_pack1 (a : UInt8) :
     (((a >>> 2) <<< 2) ||| (((a &&& 0x03) <<< 4) >>> 4)) = a ∧
     (((a &&& 0x03) <<< 4) &&& 0x0F) = 0 := by
-  revert a; decide
+  cases a with | ofBitVec a => revert a; decide
 
 private theorem b64_pack2 (a b : UInt8) :
     let s0 := a >>> 2; let s1 := ((a &&& 0x03) <<< 4) ||| (b >>> 4); let s2 := (b &&& 0x0F) <<< 2
     ((s0 <<< 2) ||| (s1 >>> 4)) = a ∧ ((s1 <<< 4) ||| (s2 >>> 2)) = b ∧ (s2 &&& 0x03) = 0 := by
-  refine ⟨u8_eq_of_bits fun i hi => ?_, u8_eq_of_bits fun i hi => ?_, by revert b; decide⟩ <;>
+  refine ⟨u8_eq_of_bits fun i hi => ?_, u8_eq_of_bits fun i hi => ?_,
+      by cases b with | ofBitVec b => revert b; decide⟩ <;>
     match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => simp
 
 private theorem b64_pack3 (a b c : UInt8) :
@@ -580,7 +583,8 @@ private theorem b64_unpack1 (c0 c1 : UInt8) (h0 : c0 < 64) (h1 : c1 < 64) (hp : 
     o0 >>> 2 = c0 ∧ ((o0 &&& 0x03) <<< 4) = c1 := by
   have ⟨h06, h07⟩ := u8_lt64_hi_bits h0; have ⟨h16, h17⟩ := u8_lt64_hi_bits h1
   have hp0 : c1.toBitVec[0] = false ∧ c1.toBitVec[1] = false ∧
-      c1.toBitVec[2] = false ∧ c1.toBitVec[3] = false := by revert hp c1; decide
+      c1.toBitVec[2] = false ∧ c1.toBitVec[3] = false := by
+    cases c1 with | ofBitVec c1 => revert hp c1; decide
   refine ⟨u8_eq_of_bits fun i hi => ?_, u8_eq_of_bits fun i hi => ?_⟩
   · match i, hi with
     | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => simp [h06, h07, h16, h17]
@@ -595,7 +599,8 @@ private theorem b64_unpack2 (c0 c1 c2 : UInt8) (h0 : c0 < 64) (h1 : c1 < 64) (h2
     ((o1 &&& 0x0F) <<< 2) = c2 := by
   have ⟨h06, h07⟩ := u8_lt64_hi_bits h0; have ⟨h16, h17⟩ := u8_lt64_hi_bits h1
   have ⟨h26, h27⟩ := u8_lt64_hi_bits h2
-  have hp0 : c2.toBitVec[0] = false ∧ c2.toBitVec[1] = false := by revert hp c2; decide
+  have hp0 : c2.toBitVec[0] = false ∧ c2.toBitVec[1] = false := by
+    cases c2 with | ofBitVec c2 => revert hp c2; decide
   refine ⟨u8_eq_of_bits fun i hi => ?_, u8_eq_of_bits fun i hi => ?_,
     u8_eq_of_bits fun i hi => ?_⟩
   · match i, hi with
@@ -1723,9 +1728,12 @@ private theorem pemB64DecodeBody_wp :
   have hlenB := hbody0.1; have hlenD := hdst0.1
   have hboundB : bs.length < 2 ^ 64 := sliceBytes_len_lt hbody0
   have hboundD : ds.length < 2 ^ 64 := sliceBytes_len_lt hdst0
-  have hge64 : ∀ u : UInt8, (64#8).ule u.toBitVec = decide (u ≥ 64) := fun u => by revert u; decide
-  have hlt64 : ∀ u : UInt8, u.toBitVec.ult 64#8 = decide (u < 64) := fun u => by revert u; decide
-  have heq64 : ∀ u : UInt8, (u.toBitVec == 64#8) = (u == 64) := fun u => by revert u; decide
+  have hge64 : ∀ u : UInt8, (64#8).ule u.toBitVec = decide (u ≥ 64) := by
+    intro ⟨u⟩; revert u; decide
+  have hlt64 : ∀ u : UInt8, u.toBitVec.ult 64#8 = decide (u < 64) := by
+    intro ⟨u⟩; revert u; decide
+  have heq64 : ∀ u : UInt8, (u.toBitVec == 64#8) = (u == 64) := by
+    intro ⟨u⟩; revert u; decide
   have hBvAdd : ∀ (x : BitVec 64) (a c : Nat), x.toNat = a → a + c < 2 ^ 64 →
       (x + BitVec.ofNat 64 c).toNat = a + c := fun x a c hx hb => by
     rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat]; omega
