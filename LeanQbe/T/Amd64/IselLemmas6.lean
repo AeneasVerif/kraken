@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Amd64.IselLemmas4
-import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 6 (`opBinLeaMul?` & `x64Gpr.testJcc`)

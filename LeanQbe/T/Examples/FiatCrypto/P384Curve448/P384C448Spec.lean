@@ -136,11 +136,6 @@ def p384C448Env : Env
   | "c448_sub", [.bits 64, .bits 64, .bits 64], [] => c448SubSpec
   | _, _, _ => fun _ _ _ _ => False
 
-/-- Public `n`-load leakage trace for `loadNKFrom p off n`. -/
-def loadNLeak (p : BitVec 64) : Nat → Nat → LeakTrace
-  | _, 0 => []
-  | off, n + 1 => .load i64 (p + BitVec.ofNat 64 (8 * off)) :: loadNLeak p (off + 1) n
-
 /-- Public leakage trace for `p384_{mul,add,sub}` (`12` loads + `6` stores, `0` branches). -/
 def p384BinLeak (pub : BitVec 64 × BitVec 64 × BitVec 64) : LeakTrace :=
   loadNLeak pub.2.1 0 6 ++ loadNLeak pub.2.2 0 6 ++ storeArgsLeak pub.1 0 6
@@ -965,47 +960,6 @@ theorem p384Sub_doitSafe : fnIsDoitSafe p384SubFn = true := by t_kernel_rfl
 theorem c448Mul_doitSafe : fnIsDoitSafe c448MulFn = true := by t_kernel_rfl
 theorem c448Add_doitSafe : fnIsDoitSafe c448AddFn = true := by t_kernel_rfl
 theorem c448Sub_doitSafe : fnIsDoitSafe c448SubFn = true := by t_kernel_rfl
-
-private theorem bv64_add_8mul_succ'' (p : BitVec 64) (off : Nat) :
-    p + BitVec.ofNat 64 (8 * off) + 8 = p + BitVec.ofNat 64 (8 * (off + 1)) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  grind
-
-private theorem loadNKFrom_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {p : BitVec 64} :
-    ∀ (off n : Nat) (xs : List (BitVec 64)) {R : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace}
-      {k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs},
-      xs.length = n →
-      (array64 (p + BitVec.ofNat 64 (8 * off)) xs ⋆ R) m →
-      wpGen ObsSem.ct Γ Q X (k xs) m (tr ++ loadNLeak p off n) →
-      wpGen ObsSem.ct Γ Q X (loadNKFrom p off n k) m tr
-  | _, 0, [], _, _, _, _, _, _, hk => by simpa [loadNKFrom, loadNLeak] using hk
-  | _, 0, _ :: _, _, _, _, _, hl, _, _ => by simp at hl
-  | _, _ + 1, [], _, _, _, _, hl, _, _ => by simp at hl
-  | off, n + 1, x :: rest, R, m, tr, k, hl, hm, hk => by
-    have hl' : rest.length = n := by simp at hl; omega
-    rw [array64_cons, sep_assoc] at hm
-    have hload : loadVal m i64 (p + BitVec.ofNat 64 (8 * off)) = some x := loadVal_cell64 hm
-    have hmRest : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) rest ⋆
-        (cell64 (p + BitVec.ofNat 64 (8 * off)) x ⋆ R)) m := by
-      rw [← bv64_add_8mul_succ'']; exact sep_ac hm
-    unfold loadNKFrom
-    by_cases hoff : off = 0
-    · subst hoff
-      simp only [beq_self_eq_true, ↓reduceIte]
-      have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
-      rw [h0] at hload
-      refine ⟨x, hload, ?_⟩
-      change wpGen ObsSem.ct Γ Q X (loadNKFrom p 1 n fun xs => k (x :: xs)) m (tr ++ [.load i64 p])
-      refine loadNKFrom_ct 1 n rest hl' hmRest ?_
-      simpa [loadNLeak, h0, List.append_assoc] using hk
-    · simp only [beq_iff_eq, hoff, ↓reduceIte]
-      refine ⟨rfl, x, hload, ?_⟩
-      change wpGen ObsSem.ct Γ Q X (loadNKFrom p (off + 1) n fun xs => k (x :: xs)) m
-        (tr ++ [.load i64 (p + BitVec.ofNat 64 (8 * off))])
-      refine loadNKFrom_ct (off + 1) n rest hl' hmRest ?_
-      simpa [loadNLeak, List.append_assoc] using hk
 
 private theorem p384WbwLoopK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}

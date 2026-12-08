@@ -45,21 +45,7 @@ inductive CppDialect where
   | cpp17Portable
   deriving DecidableEq, Repr, BEq
 
-/-- C++23 reserved keywords (matching `cpp.v` L31-38). -/
-def cppReservedWords : List String := [
-  "alignas", "alignof", "auto", "bool", "break", "case", "char", "const", "constexpr",
-  "continue", "default", "do", "double", "else", "enum", "extern", "false", "float", "for",
-  "goto", "if", "inline", "int", "long", "nullptr", "register", "restrict", "return", "short",
-  "signed", "sizeof", "static", "static_assert", "struct", "switch", "thread_local", "true",
-  "typedef", "typeof", "typeof_unqual", "union", "unsigned", "void", "volatile", "while",
-  "asm", "fortran", "catch", "char8_t", "char16_t", "char32_t", "class", "concept",
-  "consteval", "constinit", "const_cast", "decltype", "delete", "dynamic_cast", "explicit",
-  "export", "friend", "mutable", "namespace", "new", "noexcept", "operator", "private",
-  "protected", "public", "reinterpret_cast", "requires", "static_cast", "template", "this",
-  "throw", "try", "typeid", "typename", "using", "virtual", "wchar_t"
-]
-
-/-- Fast C++ reserved-word lookup partitioned by first character. -/
+/-- Fast C++23 reserved-word lookup partitioned by first character. -/
 def isCppReserved (s : String) : Bool :=
   match s.toList with
   | 'a' :: _ => ["alignas", "alignof", "auto", "asm"].any (· == s)
@@ -100,39 +86,17 @@ def isCppReserved (s : String) : Bool :=
 /-- Emit a compile-time error marker for the selected C++ dialect. -/
 def errDirective (d : CppDialect) (msg : String) : String :=
   match d with
-  | .upstreamBitInt => "`error \"" ++ msg ++ "\" "
+  | .upstreamBitInt => Pp.errBacktick msg
   | .cpp17Portable => "static_assert(false, \"" ++ msg ++ "\"); "
-
-/-- C++ identifier tail character check (`[A-Za-z0-9_]*`, forbidding `$`). -/
-def validIdentTail : List Char → Bool
-  | [] => true
-  | c :: cs => (isAsciiAlpha c || isAsciiDigit c || c == '_') && validIdentTail cs
 
 /-- Validate a C++ identifier (`cpp.v` L26-42). -/
 def validIdent (d : CppDialect) (s : String) : String :=
-  match s.toList with
-  | [] => errDirective d "empty name"
-  | c :: cs =>
-      if isCppReserved s then
-        errDirective d ("reserved name: " ++ s)
-      else if (isAsciiAlpha c || c == '_') && validIdentTail cs then
-        ""
-      else
-        errDirective d ("invalid name: " ++ s)
+  Pp.validIdentWith (errDirective d) false isCppReserved s
 
 /-- Shallow C++ type well-formedness check (`cpp.v` L46-56). -/
-def validTypeShallow (d : CppDialect) : QType → String
-  | .bits _ => ""
-  | .pair a b =>
-      if a.size == 0 || b.size == 0 then
-        errDirective d "pair component must have positive size"
-      else ""
-  | .either a b =>
-      if a.size == 0 && b.size == 0 then
-        errDirective d "one Either side must have positive size"
-      else ""
-  | .struct name nts => validIdent d (mangleStructName name nts)
-  | .array _ _ => ""
+def validTypeShallow (d : CppDialect) : QType → String :=
+  Pp.validTypeShallowWith (errDirective d) "one Either side must have positive size"
+    (fun name nts => validIdent d (mangleStructName name nts)) (fun _ => "")
 
 /-- Render a C++ type for `d`. -/
 def ppType (d : CppDialect) (t : QType) : String :=
@@ -149,34 +113,19 @@ def ppType (d : CppDialect) (t : QType) : String :=
 
 /-- Render a C++ `struct { ... }` body. -/
 def ppStruct (d : CppDialect) (nts : QStruct) : String :=
-  let dupErr :=
-    if QStruct.fieldNamesDistinct nts then ""
-    else errDirective d "duplicate struct field"
   let attr := match d with
     | .upstreamBitInt => "[[no_unique_address]] "
     | .cpp17Portable => ""
-  let body := nts.foldr
-    (fun (n, t') acc =>
-      validIdent d n ++ attr ++ ppType d t' ++ " " ++ n ++ "; " ++ acc)
-    ""
-  dupErr ++ "struct { " ++ body ++ "}"
+  Pp.ppStructWith (errDirective d) "struct" nts fun n t' =>
+    validIdent d n ++ attr ++ ppType d t' ++ " " ++ n ++ "; "
 
 /-- Render a C++ `typedef` for a struct type. -/
 def ppTypedef (d : CppDialect) (name : String) (nts : QStruct) : String :=
   "typedef " ++ ppStruct d nts ++ " " ++ name ++ ";\n"
 
 /-- Render `typedef`s for all topologically sorted struct types in `ts`. -/
-def ppTypedefs (d : CppDialect) : List QType → String
-  | [] => ""
-  | .struct n nts :: ts => ppTypedef d (mangleStructName n nts) nts ++ ppTypedefs d ts
-  | _ :: ts => ppTypedefs d ts
-
-/-- Render a `QVec` literal in C++ element-`0`-first order. -/
-def ppArrayConstWith {t' : QType} (ppElem : t'.interp → String) :
-    {n : Nat} → QVec t'.interp n → String
-  | 0, .nil => ""
-  | 1, .cons hd .nil => ppElem hd
-  | _ + 2, .cons hd tl => ppElem hd ++ ", " ++ ppArrayConstWith ppElem tl
+def ppTypedefs (d : CppDialect) : List QType → String :=
+  Pp.ppTypedefsWith (ppTypedef d)
 
 mutual
   /-- Render a Quartz constant in C++ syntax for `d`. -/
@@ -207,9 +156,9 @@ mutual
         match d, n with
         | .cpp17Portable, 0 => ppType d (.array t' 0) ++ "{}"
         | .cpp17Portable, _ => ppType d (.array t' n) ++ "{{ " ++
-            ppArrayConstWith (ppConst d t') v ++ " }}"
+            Pp.ppArrayConstWith false (ppConst d t') v ++ " }}"
         | .upstreamBitInt, _ => ppType d (.array t' n) ++ "{ " ++
-            ppArrayConstWith (ppConst d t') v ++ " }"
+            Pp.ppArrayConstWith false (ppConst d t') v ++ " }"
 
   /-- Render C++ struct literal fields (designated for C++23, positional for C++17). -/
   def ppStructVal (d : CppDialect) : (fs : QStruct) → QType.interpStruct fs → String
@@ -439,16 +388,29 @@ def ppFn (d : CppDialect) {a b : QType} (fname argname : String)
   unusedArg ++ outInit ++ "\n" ++ body ++ s!"\n  return {fname}_out;\n}\n"
 
 /-- Render an entire `QFns` telescope in C++. -/
-def ppFns (d : CppDialect) {a b : QType} : QFns QVar QFnName a b → String
-  | .letFn fname argname fnBody cont =>
-      "static " ++ ppFn d fname argname fnBody ++ "\n" ++ ppFns d (cont fname)
-  | .retFn fname argname fnBody =>
-      ppFn d fname argname fnBody
+def ppFns (d : CppDialect) {a b : QType} : QFns QVar QFnName a b → String :=
+  Pp.ppFnsWith "static " (ppFn d)
+
+/-- Shared `at0` bounds-checked array indexing C++ helper block. -/
+def cppAt0Helpers : List String := [
+  "template <typename T, std::size_t N>",
+  "T& at0(std::array<T, N>& arr, std::size_t idx) {",
+  "  if constexpr (N > 0) { if (idx < N) return arr[idx]; }",
+  "  static thread_local T zero{}; zero = T{}; return zero;",
+  "}",
+  "",
+  "template <typename T, std::size_t N>",
+  "const T& at0(const std::array<T, N>& arr, std::size_t idx) {",
+  "  if constexpr (N > 0) { if (idx < N) return arr[idx]; }",
+  "  static const T zero{}; return zero;",
+  "}",
+  ""
+]
 
 /-- Upstream C++23 `_BitInt` prelude matching `cpp.v` L234-275 with UB-free `slice`/1-bit/`>64`-bit
 helpers. -/
 def cppUpstreamPrelude : String :=
-  String.intercalate "\n" [
+  String.intercalate "\n" ([
     "// Generated from LeanQbe Quartz (upstream cpp.v parity mode)",
     "#include <variant>",
     "#include <utility>",
@@ -495,22 +457,8 @@ def cppUpstreamPrelude : String :=
     "unsigned _BitInt(M) bitint_sext1(unsigned _BitInt(1) a) {",
     "    return a ? (unsigned _BitInt(M))(~(unsigned _BitInt(M))0ULL) : (unsigned _BitInt(M))0ULL;",
     "}",
-    "",
-    "template <typename T, std::size_t N>",
-    "T& at0(std::array<T, N>& arr, std::size_t idx) {",
-    "    if constexpr (N > 0) { if (idx < N) { return arr[idx]; } }",
-    "    static thread_local T zero;",
-    "    zero = T{};",
-    "    return zero;",
-    "}",
-    "",
-    "template <typename T, std::size_t N>",
-    "const T& at0(const std::array<T, N>& arr, std::size_t idx) {",
-    "    if constexpr (N > 0) { if (idx < N) { return arr[idx]; } }",
-    "    static const T zero{};",
-    "    return zero;",
-    "}",
-    "",
+    ""
+  ] ++ cppAt0Helpers ++ [
     "template <std::size_t N>",
     "unsigned _BitInt(N) slu(unsigned _BitInt(N) a, unsigned _BitInt(N) b) {",
     "    return b < N ? (unsigned _BitInt(N))(a << b) : (unsigned _BitInt(N))0ULL;",
@@ -532,11 +480,11 @@ def cppUpstreamPrelude : String :=
     "    return (unsigned _BitInt(N))(b < N ? sa >> b : sa >> (N - 1));",
     "}",
     ""
-  ]
+  ])
 
 /-- Portable ISO C++17 arbitrary-width `QBits<N>` & `QUnit` runtime prelude. -/
 def cpp17Prelude : String :=
-  String.intercalate "\n" [
+  String.intercalate "\n" ([
     "// Generated from LeanQbe Quartz (ISO C++17 portable mode)",
     "#include <array>",
     "#include <cstddef>",
@@ -733,20 +681,8 @@ def cpp17Prelude : String :=
     "inline std::size_t qToSizeT(QUnit) { return 0; }",
     "template <std::size_t N>",
     "inline std::size_t qToSizeT(const QBits<N>& x) { return x.toSizeT(); }",
-    "",
-    "template <typename T, std::size_t N>",
-    "T& at0(std::array<T, N>& arr, std::size_t idx) {",
-    "  if constexpr (N > 0) { if (idx < N) return arr[idx]; }",
-    "  static thread_local T zero{}; zero = T{}; return zero;",
-    "}",
-    "",
-    "template <typename T, std::size_t N>",
-    "const T& at0(const std::array<T, N>& arr, std::size_t idx) {",
-    "  if constexpr (N > 0) { if (idx < N) return arr[idx]; }",
-    "  static const T zero{}; return zero;",
-    "}",
     ""
-  ]
+  ] ++ cppAt0Helpers)
 
 /-- Emit prelude + sorted struct typedefs + `QFns` definitions for `d`. -/
 def ppRaw (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :=
@@ -821,19 +757,21 @@ def cpp17HexPrinter : String :=
     "}"
   ]
 
+/-- Shared combinational C++ test driver wrapper. -/
+def ppTestDriverWith (d : CppDialect) (hexPrinter argExpr : String) {a b : QType}
+    (fs : QFns QVar QFnName a b) : String :=
+  let fname := getRetFname fs
+  ppDialect d (wrapPack fs) ++ "\n" ++ hexPrinter ++ "\n" ++
+  "int main() {\n  auto res = " ++ fname ++ "(" ++ argExpr ++
+  ");\n  print_hex(res);\n  return 0;\n}\n"
+
 /-- Upstream `cpp.pp_test_driver`: packs output and prints `<width>'h<hex>`. -/
 def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
-  let fname := getRetFname fs
-  ppUpstream (wrapPack fs) ++ "\n" ++ upstreamHexPrinter ++ "\n" ++
-  "int main() {\n  auto res = " ++ fname ++ "({});\n  print_hex(res);\n  return 0;\n}\n"
+  ppTestDriverWith .upstreamBitInt upstreamHexPrinter "{}" fs
 
 /-- Portable ISO C++17 combinational test driver printing `<width>'h<hex>`. -/
 def ppCpp17TestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
-  let fname := getRetFname fs
-  let argExpr := ppConst .cpp17Portable a a.default
-  ppCpp17 (wrapPack fs) ++ "\n" ++ cpp17HexPrinter ++ "\n" ++
-  "int main() {\n  auto res = " ++ fname ++ "(" ++ argExpr ++
-  ");\n  print_hex(res);\n  return 0;\n}\n"
+  ppTestDriverWith .cpp17Portable cpp17HexPrinter (ppConst .cpp17Portable a a.default) fs
 
 /-- Portable ISO C++17 cycle-by-cycle simulator driver for a `QSeqModule`.
 Emits `m.step` alongside `wrapPack`-style `pack_state`/`pack_out` helpers and

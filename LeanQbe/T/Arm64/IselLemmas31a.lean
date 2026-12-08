@@ -671,27 +671,6 @@ theorem armCsnegDir_wp [Host] (w : RegWidth) (d : XReg) (ra rb : XRegOrXzr) (cnd
       simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq]
       exact hk _ rfl
 
-private theorem setWidth_add_le {m n : Nat} (hle : n ≤ m) (x y : BitVec m) :
-    (x + y).setWidth n = x.setWidth n + y.setWidth n := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  rw [Nat.mod_mod_of_dvd (x.toNat + y.toNat) (Nat.pow_dvd_pow 2 hle), Nat.add_mod]
-
-private theorem setWidth_not_le {m n : Nat} (hle : n ≤ m) (x : BitVec m) :
-    (~~~x).setWidth n = ~~~(x.setWidth n) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [hi, Nat.lt_of_lt_of_le hi hle]
-
-theorem setWidth_neg_le {m n : Nat} (hle : n ≤ m) (x : BitVec m) :
-    (-x).setWidth n = -(x.setWidth n) := by
-  have h : (-x).setWidth n + x.setWidth n = 0#n := by
-    rw [← setWidth_add_le hle (-x) x, BitVec.add_comm (-x) x, ← BitVec.sub_eq_add_neg,
-      BitVec.sub_self, BitVec.setWidth_zero]
-  calc (-x).setWidth n = (-x).setWidth n + x.setWidth n - x.setWidth n := by
-        rw [BitVec.add_sub_cancel]
-    _ = 0#n - x.setWidth n := by rw [h]
-    _ = -(x.setWidth n) := by rw [← BitVec.zero_sub]
-
 theorem armSelectDir_wp [Host] (op : Nat) (w : RegWidth) (d : XReg)
     (ra rb : XRegOrXzr) (cnd : ArmCond) (s : MachineData) :
     _root_.Program.wp [match op with
@@ -880,7 +859,7 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
         simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] at hrel hrxw ⊢
       all_goals first
         | (rw [hrxw]; done)
-        | (rw [setWidth_neg_le hnw, hrxw, ← hrel]; done)
+        | (rw [BitVec.setWidth_neg_of_le hnw, hrxw, ← hrel]; done)
     · intro hn32; subst hn32
       rw [show armWidthOf 32 = .W32 from rfl, hcnd, hrx32]
       cases isSwap <;> cases vc <;>
@@ -889,7 +868,8 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
       all_goals first
         | (rw [hra₁]; done)
         | (rw [hra₁, ← hrel]; done)
-        | (rw [setWidth_neg_le (by decide : 32 ≤ 32), BitVec.setWidth_eq, hra₁, ← hrel]; done)
+        | (rw [BitVec.setWidth_neg_of_le (by decide : 32 ≤ 32),
+            BitVec.setWidth_eq, hra₁, ← hrel]; done)
   · refine armWp_mono (armWrDstScr_wp_core hn64 (armSelectDir_wp 1 (armWidthOf n) d (.reg ra)
         (.reg ra) (if isSwap then armNegCond cond else cond) s₁) hdmem₁ hfrScr hscr₁ ?_ ?_)
       fun s' ⟨hg, hm, hf, hsc16⟩ => ⟨hg, hm, hf, fun hd => ⟨(hsc16 hd).1, fun ⟨_, h⟩ => by cases h⟩⟩
@@ -898,7 +878,7 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
         simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] at hrel hrxw ⊢
       all_goals first
         | (rw [hrxw]; done)
-        | (rw [setWidth_add_le hnw, hrxw, h1w, ← hrel]; done)
+        | (rw [BitVec.setWidth_add _ _ hnw, hrxw, h1w, ← hrel]; done)
     · intro hn32; subst hn32
       rw [show armWidthOf 32 = .W32 from rfl, hcnd, hrx32]
       cases isSwap <;> cases vc <;>
@@ -913,7 +893,7 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
         simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] at hrel hrxw ⊢
       all_goals first
         | (rw [hrxw]; done)
-        | (rw [setWidth_not_le hnw, hrxw, ← hrel]; done)
+        | (rw [BitVec.setWidth_not hnw, hrxw, ← hrel]; done)
     · intro hn32; subst hn32
       rw [show armWidthOf 32 = .W32 from rfl, hcnd, hrx32]
       cases isSwap <;> cases vc <;>
@@ -928,7 +908,7 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
         simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] at hrel hrxw ⊢
       all_goals first
         | (rw [hrxw]; done)
-        | (rw [setWidth_neg_le hnw, hrxw, ← hrel]; done)
+        | (rw [BitVec.setWidth_neg_of_le hnw, hrxw, ← hrel]; done)
     · intro hn32; subst hn32
       rw [show armWidthOf 32 = .W32 from rfl, hcnd, hrx32]
       cases isSwap <;> cases vc <;>
@@ -937,7 +917,8 @@ private theorem armSelectCondScr_fastImmPair_wp_core [Host] {scr : List (Reg × 
       all_goals first
         | (rw [hra₁]; done)
         | (rw [hra₁, ← hrel]; done)
-        | (rw [setWidth_neg_le (by decide : 32 ≤ 32), BitVec.setWidth_eq, hra₁, ← hrel]; done)
+        | (rw [BitVec.setWidth_neg_of_le (by decide : 32 ≤ 32),
+            BitVec.setWidth_eq, hra₁, ← hrel]; done)
 
 private theorem armSelectCondScr_wp_core [Host] {scr : List (Reg × BitVec 64)} {n : Nat}
     (hn : n ∈ [8, 16, 32, 64]) (cond : ArmCond)
@@ -1630,7 +1611,7 @@ private theorem armSelectBoolGprFast_wp [Host] {scr : List (Reg × BitVec 64)} {
             refine fin1 (armDirFallsTo_wp fun {_} p next jmp Q hk' => by
               simp only [t_step_simp]; rw [evalSBFM_bool_neg_shl _ hrc0 hkw]; exact hk' _ rfl) ?_ ?_
             · rw [BitVec.setWidth_setWidth_of_le _ hn64]
-              cases vc <;> simp [hvb0, ← hca, hcaEq, setWidth_neg_le hnw, shl_trunc hk]
+              cases vc <;> simp [hvb0, ← hca, hcaEq, BitVec.setWidth_neg_of_le hnw, shl_trunc hk]
             · intro hn32; subst hn32
               cases vc <;> simp [hvb0, ← hca, hcaEq, armWidthOf]
       · simp only [hcb0, Bool.false_eq_true, ↓reduceIte] at hfast
@@ -1724,7 +1705,8 @@ private theorem armSelectBoolGprFast_wp [Host] {scr : List (Reg × BitVec 64)} {
                   simp only [t_step_simp, Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]
                   rw [evalSBFM_bool_neg_shl _ hx17bit hkw]; exact hk' _ rfl) ?_ ?_
                 · rw [BitVec.setWidth_setWidth_of_le _ hn64]
-                  cases vc <;> simp [hva0, ← hcb, hcbEq, setWidth_neg_le hnw, shl_trunc hk]
+                  cases vc <;>
+                    simp [hva0, ← hcb, hcbEq, BitVec.setWidth_neg_of_le hnw, shl_trunc hk]
                 · intro hn32; subst hn32
                   cases vc <;> simp [hva0, ← hcb, hcbEq, armWidthOf]
         · simp only [hca0, Bool.false_eq_true, ↓reduceIte] at hfast; cases hfast

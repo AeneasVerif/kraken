@@ -24,16 +24,10 @@ theorem negif (b : BitVec 64) (c : Bool) :
   cases c <;> simp [BitVec.neg_eq_not_add, BitVec.sub_eq_add_neg]
   exact BitVec.xor_allOnes
 
-theorem ofInt_take_toNat (v : BitVec 64) {w : Nat} :
-    BitVec.ofInt 64 ((v.toNat : Int).take w) = (v.setWidth w).setWidth 64 := by grind
-
 /-! ## Address arithmetic -/
 
 theorem ptr4 (p : BitVec 64) (i : Nat) :
     p + BitVec.ofNat 64 (4 * i) + 4 = p + BitVec.ofNat 64 (4 * (i + 1)) := by grind
-
-theorem ptr4_sub (p : BitVec 64) (i : Nat) :
-    p + BitVec.ofNat 64 (4 * (i + 1)) - 4 = p + BitVec.ofNat 64 (4 * i) := by grind
 
 theorem shl_two (x : BitVec 64) : x <<< 2 = BitVec.ofNat 64 (4 * x.toNat) := by grind
 
@@ -215,16 +209,6 @@ theorem bv_odd_branch {u : Nat} {P Q : Prop} (hu : u < 2 ^ 64)
     (BitVec.ofNat 64 u &&& (1 : BitVec 64) ≠ 0 → P) ∧
     (BitVec.ofNat 64 u &&& (1 : BitVec 64) = 0 → Q) := by grind
 
-theorem u8_eq_branch {b : UInt8} {n : Nat} [OfNat (BitVec 64) n] [OfNat UInt8 n]
-    {P Q : Prop}
-    (ht : (b == OfNat.ofNat n) = true → P)
-    (hf : (b == OfNat.ofNat n) = false → Q)
-    (hk : (OfNat.ofNat n : BitVec 64) = BitVec.ofNat 64 (OfNat.ofNat n : UInt8).toNat := by rfl) :
-    (BitVec.ofNat 64 b.toNat = OfNat.ofNat n → P) ∧
-    (BitVec.ofNat 64 b.toNat ≠ OfNat.ofNat n → Q) := by
-  rw [hk, bv64_u8_eq]
-  grind
-
 theorem cursor_eof_branch {base : BitVec 64} {i n : Nat} {P Q : Prop}
     (hi : i ≤ n) (hn : n < 2 ^ 64)
     (heof : i = n → P) (hneof : i < n → Q) :
@@ -243,12 +227,6 @@ namespace LeanQbe.T
 
 theorem bv32_add1_toNat {v : BitVec 32} (h : v.toNat + 1 < 2 ^ 32) :
     (v + 1).toNat = v.toNat + 1 := by grind
-
-theorem bv32_add1_toNat_of_lt {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1#32).toNat = j.toNat + 1 := by grind
-
-theorem bv64_shl1_toNat_mod (x : BitVec 64) :
-    (x <<< (1 : Nat)).toNat = (2 * x.toNat) % 2 ^ 64 := by grind
 
 theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by grind

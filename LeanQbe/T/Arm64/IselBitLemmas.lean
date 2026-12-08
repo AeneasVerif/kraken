@@ -445,38 +445,12 @@ theorem urem_subword_32 {n : Nat} (hn : n = 8 ∨ n = 16) (a b : BitVec n) :
 
 theorem setWidth_sub_of_le {n w : Nat} (hle : n ≤ w) (x y : BitVec w) :
     (x - y).setWidth n = x.setWidth n - y.setWidth n := by
-  apply BitVec.eq_of_toNat_eq
-  rcases Nat.eq_or_lt_of_le hle with rfl | _
-  · simp
-  · obtain ⟨k, hk⟩ := Nat.pow_dvd_pow 2 hle
-    have hx := x.isLt; have hy := y.isLt
-    have hpow : 0 < 2 ^ n := Nat.two_pow_pos n
-    have hyk : y.toNat < 2 ^ n * k := hk ▸ hy
-    have hqlt : y.toNat / 2 ^ n < k :=
-      (Nat.mul_lt_mul_left hpow).mp (by have := Nat.mul_div_le y.toNat (2 ^ n); omega)
-    have hdiv : y.toNat = 2 ^ n * (y.toNat / 2 ^ n) + y.toNat % 2 ^ n := by
-      have := Nat.div_add_mod y.toNat (2 ^ n); omega
-    have hsum_w : y.toNat + (2 ^ n * (k - y.toNat / 2 ^ n - 1) + (2 ^ n - y.toNat % 2 ^ n)) =
-        2 ^ w := by
-      have hmod := Nat.mod_lt y.toNat hpow
-      have hk_rhs :
-          2 ^ n * k = 2 ^ n * (k - y.toNat / 2 ^ n - 1) + 2 ^ n + 2 ^ n * (y.toNat / 2 ^ n) := by
-        calc 2 ^ n * k = 2 ^ n * ((k - y.toNat / 2 ^ n - 1) + 1 + y.toNat / 2 ^ n) := by
-                congr 1; omega
-          _ = _ := by rw [Nat.mul_add, Nat.mul_add, Nat.mul_one]
-      omega
-    have hsub_w : 2 ^ w - y.toNat =
-        2 ^ n * (k - y.toNat / 2 ^ n - 1) + (2 ^ n - y.toNat % 2 ^ n) :=
-      Nat.sub_eq_of_eq_add (by omega)
-    simp only [BitVec.toNat_setWidth, BitVec.toNat_sub]
-    rw [Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hle), hsub_w, Nat.add_assoc, Nat.mul_add_mod,
-      Nat.add_mod (2 ^ n - y.toNat % 2 ^ n) x.toNat,
-      Nat.add_mod (2 ^ n - y.toNat % 2 ^ n) (x.toNat % 2 ^ n),
-      Nat.mod_mod]
+  rw [BitVec.sub_eq_add_neg, BitVec.setWidth_add _ _ hle, BitVec.setWidth_neg_of_le hle,
+    ← BitVec.sub_eq_add_neg]
 
 theorem setWidth_neg_of_le {n w : Nat} (hle : n ≤ w) (x : BitVec w) :
-    (-x).setWidth n = -(x.setWidth n) := by
-  simpa [BitVec.zero_sub] using setWidth_sub_of_le hle 0#w x
+    (-x).setWidth n = -(x.setWidth n) :=
+  BitVec.setWidth_neg_of_le hle
 
 theorem setWidth_mul_of_le {n w : Nat} (hle : n ≤ w) (x y : BitVec w) :
     (x * y).setWidth n = x.setWidth n * y.setWidth n := by

@@ -850,11 +850,6 @@ public theorem fiatUnaryLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (c
       ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
       (fun h => absurd h (by decide)) (sep_ac hm)
 
-private theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
-    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, rfl⟩
-
 public theorem fiatBinLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
     (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
     (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)

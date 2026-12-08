@@ -6,8 +6,8 @@ public import LeanQbe.T.OpsLemmas
 # Big-integer, signed multiplication, and scalar bitvector arithmetic
 
 * Limb representations (`limbsVal`, `limbsArg`) and algebraic carry/multiply step lemmas
-  (`add128_combine`, `mac_combine`, `add_limb_step`, `mul_addc_step`, `carry_zero_of_lt`,
-  `mac_bound`) that avoid `omega` recursion blowup on coefficients `≥ 2^128`.
+  (`add128_combine`, `mac_combine`, `add_limb_step`, `mul_addc_step`, `mac_bound`) that avoid
+  `omega` recursion blowup on coefficients `≥ 2^128`.
 * Signed widening multiplication identity `smulw_toInt` and its
   `ediv`/`emod` corollaries (`smulw_hi_toInt`, `smulw_lo_toNat`).
 * Bitvector extension, truncation, subtraction, and `CmpOp` evaluation lemmas.
@@ -69,30 +69,14 @@ theorem limbsVal_lt_pow {n : Nat} : ∀ (xs : List (BitVec n)), limbsVal xs < 2 
       Nat.pow_add]
     exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right hx _) (Nat.add_comm (2 ^ n) _ ▸ h2)
 
-/-- If `k * B + s = rhs` and `rhs < B`, then `k = 0`. -/
-theorem drop_high_carry_eq_zero {k B s rhs : Nat} (h : k * B + s = rhs) (hlt : rhs < B) :
-    k = 0 := by
-  cases k with
-  | zero => rfl
-  | succ k' =>
-    have hge : B ≤ (k' + 1) * B := Nat.le_mul_of_pos_left B (Nat.succ_pos k')
-    omega
-
 /-- If `k * B + s = rhs` and `rhs < B`, then `s = rhs`. -/
 theorem drop_high_carry {k B s rhs : Nat} (h : k * B + s = rhs) (hlt : rhs < B) :
     s = rhs := by
-  have hk := drop_high_carry_eq_zero h hlt
-  subst hk; simpa using h
-
-/-- If `c.toNat * B + rem = rhs` and `rhs < B`, then the carry `c` must be `false`. -/
-theorem carry_zero_of_lt {c : Bool} {B rem rhs : Nat} (_hB : 0 < B)
-    (heq : c.toNat * B + rem = rhs) (hlt : rhs < B) : c = false :=
-  Bool.toNat_eq_zero.mp (drop_high_carry_eq_zero heq hlt)
-
-/-- `Nat` form of `carry_zero_of_lt`. -/
-theorem carry_toNat_zero_of_lt {c : Bool} {B rem rhs : Nat} (hB : 0 < B)
-    (heq : c.toNat * B + rem = rhs) (hlt : rhs < B) : c.toNat = 0 := by
-  rw [carry_zero_of_lt hB heq hlt]; rfl
+  cases k with
+  | zero => simpa using h
+  | succ k' =>
+    have hge : B ≤ (k' + 1) * B := Nat.le_mul_of_pos_left B (Nat.succ_pos k')
+    omega
 
 theorem mul_lt_pow2_two {n : Nat} (a b : BitVec n) :
     a.toNat * b.toNat < 2 ^ n * 2 ^ n :=
@@ -142,13 +126,14 @@ theorem mac_bound {n : Nat} (a b c d : BitVec n) :
   rw [Nat.succ_mul, Nat.mul_succ]
   omega
 
-/-- Generic 2-limb addition with carry in/out in factored `2 ^ n * 2 ^ n` form
-(no kernel `2^128` reduction). -/
-theorem add2_combine_mul {n : Nat} {a0 a1 b0 b1 s0 s1 : Nat} {ci c0 c1 : Bool}
+/-- Generic 2-limb addition with carry in/out (prefer `add128_combine` or
+`add256_combine` at concrete widths `≥ 128` to avoid kernel `2^128` reduction). -/
+theorem add2_combine {n : Nat} {a0 a1 b0 b1 s0 s1 : Nat} {ci c0 c1 : Bool}
     (h0 : c0.toNat * 2 ^ n + s0 = a0 + b0 + ci.toNat)
     (h1 : c1.toNat * 2 ^ n + s1 = a1 + b1 + c0.toNat) :
-    c1.toNat * (2 ^ n * 2 ^ n) + (s1 * 2 ^ n + s0) =
+    c1.toNat * 2 ^ (2 * n) + (s1 * 2 ^ n + s0) =
       (a1 * 2 ^ n + a0) + (b1 * 2 ^ n + b0) + ci.toNat := by
+  rw [show 2 * n = n + n by omega, Nat.pow_add]
   calc c1.toNat * (2 ^ n * 2 ^ n) + (s1 * 2 ^ n + s0)
       = (c1.toNat * 2 ^ n + s1) * 2 ^ n + s0 := by
           rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
@@ -157,16 +142,6 @@ theorem add2_combine_mul {n : Nat} {a0 a1 b0 b1 s0 s1 : Nat} {ci c0 c1 : Bool}
           simp only [Nat.add_mul, Nat.add_assoc]
     _ = (a1 * 2 ^ n + b1 * 2 ^ n) + (a0 + b0 + ci.toNat) := by rw [h0]
     _ = (a1 * 2 ^ n + a0) + (b1 * 2 ^ n + b0) + ci.toNat := by ac_rfl
-
-/-- Generic 2-limb addition with carry in/out (prefer `add2_combine_mul`, `add128_combine`, or
-`add256_combine` at concrete widths `≥ 128` to avoid kernel `2^128` reduction). -/
-theorem add2_combine {n : Nat} {a0 a1 b0 b1 s0 s1 : Nat} {ci c0 c1 : Bool}
-    (h0 : c0.toNat * 2 ^ n + s0 = a0 + b0 + ci.toNat)
-    (h1 : c1.toNat * 2 ^ n + s1 = a1 + b1 + c0.toNat) :
-    c1.toNat * 2 ^ (2 * n) + (s1 * 2 ^ n + s0) =
-      (a1 * 2 ^ n + a0) + (b1 * 2 ^ n + b0) + ci.toNat := by
-  rw [show 2 * n = n + n by omega, Nat.pow_add]
-  exact add2_combine_mul h0 h1
 
 /-- `add2_combine` specialized for 128-bit addition (`n = 64`, arbitrary carry-in)
 without kernel `2^128` reduction. -/
@@ -186,13 +161,6 @@ theorem add128_combine {a0 a1 b0 b1 s0 s1 : Nat} {c0 c1 : Bool}
     c1.toNat * 2 ^ 128 + (s1 * 2 ^ 64 + s0) = (a1 * 2 ^ 64 + a0) + (b1 * 2 ^ 64 + b0) := by
   have h := add128_combine_ci h0 h1
   rwa [Bool.toNat_false, Nat.add_zero] at h
-
-/-- `add128_combine` when `+ false.toNat` has already been simplified away from `h0`. -/
-theorem add128_combine0 {a0 a1 b0 b1 s0 s1 : Nat} {c0 c1 : Bool}
-    (h0 : c0.toNat * 2 ^ 64 + s0 = a0 + b0)
-    (h1 : c1.toNat * 2 ^ 64 + s1 = a1 + b1 + c0.toNat) :
-    c1.toNat * 2 ^ 128 + (s1 * 2 ^ 64 + s0) = (a1 * 2 ^ 64 + a0) + (b1 * 2 ^ 64 + b0) :=
-  add128_combine (by rw [Bool.toNat_false, Nat.add_zero]; exact h0) h1
 
 /-- 4-limb 256-bit addition (`n = 64`, arbitrary carry-in)
 without `omega` or kernel `2^256` reduction. -/
@@ -271,13 +239,6 @@ theorem subb128_borrow_eq_decide {a0 a1 b0 b1 d0 d1 : BitVec 64} {w0 w1 : Bool}
   have h := subb2_borrow_eq_decide (n := 64) d0.isLt d1.isLt h0 h1
   rw [Bool.toNat_false, Nat.add_zero] at h
   exact h
-
-/-- `subb128_borrow_eq_decide` when `+ false.toNat` has already been simplified away from `h0`. -/
-theorem subb128_borrow_eq_decide0 {a0 a1 b0 b1 d0 d1 : BitVec 64} {w0 w1 : Bool}
-    (h0 : d0.toNat + b0.toNat = a0.toNat + w0.toNat * 2 ^ 64)
-    (h1 : d1.toNat + b1.toNat + w0.toNat = a1.toNat + w1.toNat * 2 ^ 64) :
-    w1 = decide (a1.toNat * 2 ^ 64 + a0.toNat < b1.toNat * 2 ^ 64 + b0.toNat) :=
-  subb128_borrow_eq_decide (by simpa using h0) h1
 
 /-- Generic inductive limb-addition step for `n`-bit limbs at index `k`. -/
 theorem add_limb_step {n k : Nat} {a b s ss as bs co : Nat} {ci c' : Bool}
@@ -367,7 +328,7 @@ theorem schoolbook_2carry_step {n : Nat} {a b accLo accHi lo hi lo' hi' : Nat}
 
 /-! ## Signed widening multiplication `smulw` -/
 
-theorem bitvec_split_toNat {n : Nat} (x : BitVec (n + n)) :
+private theorem bitvec_split_toNat {n : Nat} (x : BitVec (n + n)) :
     (x.extractLsb' n n).toNat * 2 ^ n + (x.setWidth n).toNat = x.toNat := by
   have hex : (x.extractLsb' n n).toNat = x.toNat / 2 ^ n := by
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
@@ -376,7 +337,7 @@ theorem bitvec_split_toNat {n : Nat} (x : BitVec (n + n)) :
   rw [hex, BitVec.toNat_setWidth, Nat.mul_comm]
   exact Nat.div_add_mod x.toNat (2 ^ n)
 
-theorem bitvec_split_toInt {n : Nat} (hn : 1 ≤ n) (x : BitVec (n + n)) :
+private theorem bitvec_split_toInt {n : Nat} (hn : 1 ≤ n) (x : BitVec (n + n)) :
     (x.extractLsb' n n).toInt * (2 ^ n : Int) + ((x.setWidth n).toNat : Int) = x.toInt := by
   have hhi_msb : (x.extractLsb' n n).msb = x.msb := by
     simp only [BitVec.msb, BitVec.getMsbD, BitVec.getLsbD_extractLsb']
@@ -551,50 +512,6 @@ theorem toNat_sub_one {n : Nat} {a : BitVec n} (ha : a ≠ 0) :
 theorem toNat_add_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ n) :
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-theorem toNat_sub_of_le' {n : Nat} {a b : BitVec n} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-
-@[scoped simp] theorem evalBits_eq_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .eq a b = true ↔ a = b := by
-  simp [CmpOp.evalBits]
-
-@[scoped simp] theorem evalBits_ne_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .ne a b = true ↔ a ≠ b := by
-  simp [CmpOp.evalBits]
-
-@[scoped simp] theorem evalBits_ult_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .ult a b = true ↔ a.toNat < b.toNat := by
-  simp [CmpOp.evalBits, BitVec.ult]
-
-@[scoped simp] theorem evalBits_ule_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .ule a b = true ↔ a.toNat ≤ b.toNat := by
-  simp [CmpOp.evalBits, BitVec.ule]
-
-@[scoped simp] theorem evalBits_ugt_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .ugt a b = true ↔ b.toNat < a.toNat := by
-  simp [CmpOp.evalBits, BitVec.ult]
-
-@[scoped simp] theorem evalBits_uge_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .uge a b = true ↔ b.toNat ≤ a.toNat := by
-  simp [CmpOp.evalBits, BitVec.ule]
-
-@[scoped simp] theorem evalBits_slt_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .slt a b = true ↔ a.toInt < b.toInt := by
-  simp [CmpOp.evalBits, BitVec.slt]
-
-@[scoped simp] theorem evalBits_sle_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .sle a b = true ↔ a.toInt ≤ b.toInt := by
-  simp [CmpOp.evalBits, BitVec.sle]
-
-@[scoped simp] theorem evalBits_sgt_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .sgt a b = true ↔ b.toInt < a.toInt := by
-  simp [CmpOp.evalBits, BitVec.slt]
-
-@[scoped simp] theorem evalBits_sge_iff {n : Nat} (a b : BitVec n) :
-    CmpOp.evalBits .sge a b = true ↔ b.toInt ≤ a.toInt := by
-  simp [CmpOp.evalBits, BitVec.sle]
 
 theorem evalBits_ult_eq_decide {n : Nat} (a b : BitVec n) :
     CmpOp.evalBits .ult a b = decide (a.toNat < b.toNat) := by

@@ -11,7 +11,6 @@ public import LeanQbe.T.Exec.Abi
 import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FastInterp.Pack64Lemmas
-import LeanQbe.T.WPLemmas
 
 /-!
 # Universal Pure-Bytecode `FastInterpRealization` (`LeanQbe.T.FastInterp.Realization`)

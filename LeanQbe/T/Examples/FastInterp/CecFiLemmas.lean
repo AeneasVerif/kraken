@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # CEC v2 & Front-Door FastInterp Base-0 Wrapper Proofs (`FastInterp.CecFiLemmas`)

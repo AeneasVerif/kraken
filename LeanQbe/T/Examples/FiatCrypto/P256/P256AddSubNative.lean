@@ -237,11 +237,6 @@ end
 
 public section
 
-private theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
-    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, rfl⟩
-
 private theorem limbsVal_p256_bv :
     limbsVal [P256ADX.p256_0, P256ADX.p256_1, P256ADX.p256_2, P256ADX.p256_3] =
       P256AddSubMath.p256 := by decide

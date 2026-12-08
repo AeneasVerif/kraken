@@ -176,13 +176,6 @@ end
 
 public section
 
-theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
-    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, rfl⟩
-
-private theorem p256_eq_adx : p256 = P256ADX.p256 := rfl
-private theorem p256_eq_as : p256 = P256AddSubMath.p256 := rfl
 private theorem montMul_eq_adx (a b : Nat) : montMul a b = P256ADX.p256MontMul a b := rfl
 private theorem montSqr_eq_adx (a : Nat) : montSqr a = P256ADX.p256MontSqr a := rfl
 

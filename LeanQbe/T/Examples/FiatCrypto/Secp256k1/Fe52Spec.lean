@@ -749,11 +749,6 @@ def lowerListKLeak (ins : List (BitVec 64 × Nat)) (swapPred : E → Bool) (relo
     let (t2, k2) := lowerListKLeak ins swapPred reload rest k1
     (t1 ++ t2, k2)
 
-/-- Public store leakage trace appended by `storeArgsFromK p off` for `n` 64-bit limbs. -/
-def storeArgsLeak (p : BitVec 64) : Nat → Nat → LeakTrace
-  | _, 0 => []
-  | off, n + 1 => .store i64 (p + BitVec.ofNat 64 (8 * off)) :: storeArgsLeak p (off + 1) n
-
 /-- Public leakage trace for a binary `5×52` `LowerK` kernel (`(out, pa, pb)`). -/
 def fe52BinLeak (es : List E) (pub : BitVec 64 × BitVec 64 × BitVec 64) : LeakTrace :=
   let (out, pa, pb) := pub
@@ -1124,52 +1119,6 @@ theorem lowerListK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     refine lowerListK_ct hins rest c1 _ _ fun ss c2 hlen hc2 => ?_
     rw [hc1, List.append_assoc]
     exact hk (s :: ss) c2 (by simp [hlen]) (by simpa [hc1] using hc2)
-
-private theorem bv64_add_8mul_succ' (p : BitVec 64) (off : Nat) :
-    p + BitVec.ofNat 64 (8 * off) + 8 = p + BitVec.ofNat 64 (8 * (off + 1)) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  grind
-
-/-- Structural `ObsSem.ct` induction for `storeArgsFromK`. -/
-theorem storeArgsFromK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {p : BitVec 64} :
-    ∀ (off : Nat) (old : List (BitVec 64)) (args : List (Arg Val i64))
-      {R : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace} {k : Expr Val (ContG LeakTrace) rs},
-      old.length = args.length →
-      (array64 (p + BitVec.ofNat 64 (8 * off)) old ⋆ R) m →
-      (∀ m', wpGen ObsSem.ct Γ Q X k m' (tr ++ storeArgsLeak p off args.length)) →
-      wpGen ObsSem.ct Γ Q X (storeArgsFromK p off args k) m tr
-  | _, [], [], _, _, _, _, _, _, hk => by simpa [storeArgsFromK, storeArgsLeak] using hk _
-  | _, [], _ :: _, _, _, _, _, hlen, _, _ => by simp at hlen
-  | _, _ :: _, [], _, _, _, _, hlen, _, _ => by simp at hlen
-  | off, x :: oldRest, a :: argRest, R, m, tr, k, hlen, hm, hk => by
-    have hlen' : oldRest.length = argRest.length := by simp at hlen; omega
-    rw [array64_cons, sep_assoc] at hm
-    have hst := store_cell64 (v := a.val) hm
-    have hok : storeOk m i64 (p + BitVec.ofNat 64 (8 * off)) := hst.1
-    have hm1 : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) oldRest ⋆
-        (cell64 (p + BitVec.ofNat 64 (8 * off)) a.val ⋆ R))
-        (storeMem m i64 (p + BitVec.ofNat 64 (8 * off)) a.val) := by
-      rw [← bv64_add_8mul_succ']; exact sep_ac hst.2
-    unfold storeArgsFromK
-    by_cases hoff : off = 0
-    · subst hoff
-      simp only [beq_self_eq_true, ↓reduceIte]
-      have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
-      rw [h0] at hok hm1
-      refine ⟨hok, ?_⟩
-      change wpGen ObsSem.ct Γ Q X (storeArgsFromK p 1 argRest k) _ (tr ++ [.store i64 p])
-      refine storeArgsFromK_ct 1 oldRest argRest hlen' hm1 fun m' => ?_
-      have := hk m'
-      simpa [storeArgsLeak, h0, List.append_assoc] using this
-    · simp only [beq_iff_eq, hoff, ↓reduceIte]
-      refine ⟨rfl, hok, ?_⟩
-      change wpGen ObsSem.ct Γ Q X (storeArgsFromK p (off + 1) argRest k) _
-        (tr ++ [.store i64 (p + BitVec.ofNat 64 (8 * off))])
-      refine storeArgsFromK_ct (off + 1) oldRest argRest hlen' hm1 fun m' => ?_
-      have := hk m'
-      simpa [storeArgsLeak, List.append_assoc] using this
 
 private theorem fe52BinLowerFn_isCT (Γ : WpEnvG LeakTrace) (B : Nat → Nat × Nat) (es : List E)
     (hes : es.length = 5) :

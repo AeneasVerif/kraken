@@ -43,9 +43,7 @@ theorem bv64_add_ofNat_assoc (b : BitVec 64) (m n : Nat) :
   bv_add_ofNat_assoc b m n
 
 @[scoped grind =] theorem bv64_mul8_eq_ofNat {i : BitVec 64} :
-    i * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [Nat.mul_comm]
+    i * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := LeanQbe.T.bv64_mul8_eq_ofNat i
 
 @[scoped grind =] theorem bv64_shift_add (b1 b2 off : BitVec 64) :
     (b1 + off) + (b2 - b1) = b2 + off := by

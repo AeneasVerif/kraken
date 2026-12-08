@@ -12,8 +12,6 @@ public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 
-import LeanQbe.T.OpsLemmas
-
 /-!
 # Soundness & Refinement Proofs for `ScanKernel` (`LeanQbe.T.FastInterp.ScanKernelLemmas`)
 

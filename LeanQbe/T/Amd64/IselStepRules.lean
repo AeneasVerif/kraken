@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.IselStepAttr
 public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselVec
-public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Logic.BvBitTactics
 
 /-!

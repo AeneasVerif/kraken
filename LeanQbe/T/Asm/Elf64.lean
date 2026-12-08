@@ -376,9 +376,7 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   for e in symEntries do
     symBytes := pushSymEntry symBytes e
 
-  let rodataIdx := if hasRodata then 2 else 0
   let noteIdx := if hasRodata then 3 else 2
-  let _relaIdx := noteIdx + 1
   let symtabIdx := noteIdx + 2
   let strtabIdx := noteIdx + 3
   let shstrtabIdx := noteIdx + 4
@@ -443,7 +441,6 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
       shOffset := UInt64.ofNat rodataOff, shSize := UInt64.ofNat inp.rodata.size,
       shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat effRodataAlign, shEntSize := 0
     }
-  let _ := rodataIdx
   shdrs := shdrs.push {
     shName := nmNote, shType := 1, shFlags := 0, shAddr := 0,
     shOffset := UInt64.ofNat noteOff, shSize := 0,

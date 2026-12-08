@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LinkScc
 public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.SccLemmas
-import LeanQbe.T.OptLemmas
 import LeanQbe.T.LegalLemmas
 import LeanQbe.T.RegaLemmas
 

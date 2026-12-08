@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.IselLemmas31
 import LeanQbe.T.Arm64.IselLemmas30
-import LeanQbe.T.IselStepAttr
 import Kraken.AArch64.Parser
 
 /-!
@@ -315,7 +314,7 @@ private theorem armSelectNeg_wp [Host] {n : Nat}
               cases b <;> cases negFirst <;> simp_all
             rw [hres]
             exact armWrDst_of_eq hn64 d (armSubNegDir_wp (armWidthOf n) d x s)
-              (by rw [BitVec.setWidth_setWidth_of_le _ hn64, setWidth_neg_le hnw,
+              (by rw [BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_neg_of_le hnw,
                 BitVec.setWidth_setWidth_of_le _ hnw, hx])
               (fun hn32 => by
                 subst hn32; rw [show armWidthOf 32 = .W32 from rfl, RegWidth.bits, hx])
@@ -347,12 +346,15 @@ private theorem armSelectNeg_wp [Host] {n : Nat}
           · rw [BitVec.setWidth_setWidth_of_le _ hn64, hcnd]
             cases negFirst <;> cases vc <;>
               simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] <;>
-              first | rw [hxw] | rw [setWidth_neg_le hnw, hxw]
+              first | rw [hxw] | rw [BitVec.setWidth_neg_of_le hnw, hxw]
           · intro hn32; subst hn32
             rw [show armWidthOf 32 = .W32 from rfl, hcnd, hx32]
             cases negFirst <;> cases vc <;>
               simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] <;>
-              first | rw [hx] | rw [setWidth_neg_le (by decide : 32 ≤ 32), BitVec.setWidth_eq, hx]
+              first
+                | rw [hx]
+                | rw [BitVec.setWidth_neg_of_le (by decide : 32 ≤ 32),
+                    BitVec.setWidth_eq, hx]
         | gpr rc => cases rc with
           | SP => simp at hc
           | reg rc =>
@@ -382,7 +384,7 @@ private theorem armSelectNeg_wp [Host] {n : Nat}
             · simp only [get_wr_same, BitVec.setWidth_setWidth_of_le _ hn64, hcnd]
               cases negFirst <;> cases vc <;>
                 simp only [↓reduceIte, Bool.false_eq_true, Bool.not_true, Bool.not_false] <;>
-                first | exact hxw | (rw [setWidth_neg_le hnw, hxw])
+                first | exact hxw | (rw [BitVec.setWidth_neg_of_le hnw, hxw])
             · intro hn32; subst hn32
               rw [show armWidthOf 32 = .W32 from rfl, get_wr_same, hcnd, hx32]
               cases negFirst <;> cases vc <;>

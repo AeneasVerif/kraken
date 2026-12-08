@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.LinkLfp
-import LeanQbe.T.WPLemmas
 
 /-!
 # Parameterized Fixed-Point Core (`LinkParamEnv`)
