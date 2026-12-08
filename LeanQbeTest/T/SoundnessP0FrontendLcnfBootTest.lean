@@ -24,6 +24,8 @@ import LeanQbe.T.LeanLCNF.Sem.P
 meta import LeanQbe.T.LeanLCNF.Sem.P
 import LeanQbe.T.Bootstrap0.Sound0
 meta import LeanQbe.T.Bootstrap0.Sound0
+import LeanQbe.T.Bootstrap0.Bridge0Sound
+meta import LeanQbe.T.Bootstrap0.Bridge0Sound
 import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Bridge0
 import LeanQbe.T.Amd64.ScalarTarg

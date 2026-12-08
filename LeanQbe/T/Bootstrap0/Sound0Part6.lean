@@ -27,91 +27,10 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 
-private theorem u32_ext6 {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
-  UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
-private theorem u32_toNat_ofNat6 (n : Nat) : (UInt32.ofNat n).toNat = n % 2 ^ 32 := by
-  rw [← UInt32.toNat_toBitVec]; exact BitVec.toNat_ofNat n 32
-
-private theorem u32_sub1_toNat6 {x : UInt32} (hx : 0 < x.toNat) :
-    (x - 1).toNat = x.toNat - 1 := by
-  refine UInt32.toNat_sub_of_le x 1 ?_
-  exact UInt32.le_iff_toNat_le.mpr (by rw [UInt32.toNat_one]; exact hx)
-
-private theorem u32_add1_toNat6 {x : UInt32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt hx]
-
-private theorem u32_add_assoc6 (a b c : UInt32) : (a + b) + c = a + (b + c) := by
-  apply u32_ext6
-  rw [UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add,
-    Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc]
-
-private theorem u32_add_zero6 (a : UInt32) : a + UInt32.ofNat 0 = a := by
-  apply u32_ext6
-  rw [UInt32.toNat_add, u32_toNat_ofNat6]
-  simp [Nat.mod_eq_of_lt (UInt32.toNat_lt a)]
-
-private theorem u32_eq_add_of_toNat6 {a b : UInt32} {m : Nat} (h : b.toNat = a.toNat + m)
-    (hlt : a.toNat + m < 2 ^ 32) : b = a + UInt32.ofNat m := by
-  apply u32_ext6
-  rw [h, UInt32.toNat_add, u32_toNat_ofNat6,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt), Nat.mod_eq_of_lt hlt]
-
 private theorem u32_add_ofNat_lt6 {a : UInt32} {m : Nat} (hlt : a.toNat + m < 2 ^ 32) :
     (a + UInt32.ofNat m).toNat = a.toNat + m := by
-  rw [UInt32.toNat_add, u32_toNat_ofNat6,
+  rw [UInt32.toNat_add, u32_toNat_ofNat,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt), Nat.mod_eq_of_lt hlt]
-
-private theorem arrGetU0_of_lt6 (arr : Array Nat) (i : UInt32)
-    (hlt : arr.getD i.toNat 0 < 2 ^ 32) :
-    (arrGetU0 arr i).toNat = arr.getD i.toNat 0 := by
-  dsimp only [arrGetU0]; rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt hlt]
-
-private theorem arrSetU0_size6 (arr : Array Nat) (i v : UInt32) :
-    (arrSetU0 arr i v).size = arr.size := by
-  dsimp only [arrSetU0, Array.set!]; exact Array.size_setIfInBounds
-
-private theorem arrSetU0_getD6 (arr : Array Nat) (i v : UInt32) (hi : i.toNat < arr.size)
-    (j : Nat) :
-    (arrSetU0 arr i v).getD j 0 = if j = i.toNat then v.toNat else arr.getD j 0 := by
-  dsimp only [arrSetU0, Array.set!, Array.getD]
-  by_cases hj : j < arr.size
-  · have hlt : j < (arr.setIfInBounds i.toNat v.toNat).size := by
-      rw [Array.size_setIfInBounds]; exact hj
-    simp only [hj, hlt, ↓reduceDIte]
-    change (arr.setIfInBounds i.toNat v.toNat)[j] = if j = i.toNat then v.toNat else arr[j]
-    rw [Array.getElem_setIfInBounds]
-    · split <;> rename_i heq
-      · subst heq; simp
-      · simp [Ne.symm heq]
-    · exact hj
-  · have hge : ¬ j < (arr.setIfInBounds i.toNat v.toNat).size := by
-      rw [Array.size_setIfInBounds]; exact hj
-    simp only [hj, hge, ↓reduceDIte]
-    have hne : j ≠ i.toNat := fun h => hj (h ▸ hi)
-    simp [hne]
-
-private theorem arrPush_getD6 {α : Type} (arr : Array α) (x d : α) (j : Nat) :
-    (arr.push x).getD j d =
-      if j < arr.size then arr.getD j d else if j = arr.size then x else d := by
-  dsimp only [Array.getD]
-  by_cases hj : j < arr.size
-  · have hlt : j < (arr.push x).size := by rw [Array.size_push]; omega
-    simp only [hj, hlt, ↓reduceDIte]; exact Array.getElem_push_lt hj
-  · by_cases heq : j = arr.size
-    · subst heq
-      have hlt : arr.size < (arr.push x).size := by rw [Array.size_push]; omega
-      simp only [Nat.lt_irrefl, hlt, ↓reduceDIte]; exact Array.getElem_push_eq
-    · have hge : ¬ j < (arr.push x).size := by rw [Array.size_push]; omega
-      simp only [hj, heq, hge, ↓reduceDIte, ite_false]
-
-private theorem listGetD_mem6 {α : Type} :
-    ∀ {xs : List α} {i : Nat} {d : α}, i < xs.length → xs.getD i d ∈ xs
-  | [], _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | _ :: _, 0, _, _ => List.mem_cons_self
-  | _ :: xs, _ + 1, _, hi =>
-    List.mem_cons_of_mem _ (listGetD_mem6 (xs := xs) (Nat.lt_of_succ_lt_succ hi))
 
 theorem u32Max0_toNat (a b : UInt32) :
     (u32Max0 a b).toNat = max a.toNat b.toNat := by
@@ -182,8 +101,8 @@ theorem astUses0_congr :
     dsimp only [binderCount0, astUses0] at hb1 hb2 ⊢
     have hu := nodeArgsUses0_congr6 hag (.let1 op args k); dsimp only [nodeArgsUses0] at hu
     have hag' := agreeBelow0_pushFreshVids0 1 vid nv₁ nv₂ v₁ v₂ h1 h2 (by omega) (by omega) hag
-    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat6 (by omega)
-    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat6 (by omega)
+    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat (by omega)
+    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat (by omega)
     rw [hu, astUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _
       (by omega) (by omega) (by omega) (by omega) hag']
   | .let2Umulw64 a b k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
@@ -198,8 +117,8 @@ theorem astUses0_congr :
     dsimp only [binderCount0, astUses0] at hb1 hb2 ⊢
     have hu := nodeArgsUses0_congr6 hag (.load t addr k); dsimp only [nodeArgsUses0] at hu
     have hag' := agreeBelow0_pushFreshVids0 1 vid nv₁ nv₂ v₁ v₂ h1 h2 (by omega) (by omega) hag
-    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat6 (by omega)
-    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat6 (by omega)
+    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat (by omega)
+    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat (by omega)
     rw [hu, astUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _
       (by omega) (by omega) (by omega) (by omega) hag']
   | .store t val addr k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
@@ -273,7 +192,7 @@ theorem astUses0_lin (vid : UInt32) (venv : List UInt32) (nv : UInt32)
   | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ => rfl
   | store _ _ _ _ =>
     dsimp only [astUses0, linCnt0, linK0, nodeArgsUses0, pushFreshVids0]
-    rw [UInt32.toNat_zero, u32_add_zero6]; rfl
+    rw [UInt32.toNat_zero, u32_add_zero]; rfl
   | call _ _ bs _ _ =>
     dsimp only [TFlat0.sigLensFitU32, listLenFitsU32] at hfit
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hfit
@@ -317,10 +236,6 @@ private theorem binderCount0_le_work_of_mem {p : PreItem0} :
     have := binderCount0_le_work_of_mem h
     rw [List.map_cons]; dsimp only [workBinderCount0]; omega
 
-theorem argUses0_eq_one_of_eq {vid : UInt32} {venv : List UInt32} {idx : UInt32}
-    (h : listGetU32 venv idx = vid) : argUses0 vid venv (.var idx) = 1 := by
-  simp [argUses0, h]
-
 theorem nodeArgsUses0_zero_of_astZero {vid : UInt32} {venv : List UInt32} {nv : UInt32}
     {n : TFlat0} (h : astUses0 vid venv nv n = 0) :
     nodeArgsUses0 vid venv n = 0 := by
@@ -343,7 +258,7 @@ private theorem blocksAstUses0_eq_zero {vid maxVid_u : UInt32} {venv : List UInt
     dsimp only [blocksParamLen0, blocksBinderCount0, List.length_cons] at hmax_le hbd hsc
     have hnv1 : (nv + UInt32.ofNat pts.length).toNat = nv.toNat + pts.length :=
       u32_add_ofNat_lt6 (by omega)
-    have hsc1 : (sc + 1).toNat = sc.toNat + 1 := u32_add1_toNat6 (by omega)
+    have hsc1 : (sc + 1).toNat = sc.toNat + 1 := u32_add1_toNat (by omega)
     have h0 := hmem (PreItem0.mk b (pushFreshVids0 pts.length nv venv) sc)
       (by dsimp only [preBlockItems0]; exact List.mem_cons_self)
     dsimp only at h0
@@ -434,7 +349,7 @@ private theorem preRunAux0_no_esc_congr_nv {st : PreSt0}
     spineUses0 (UInt32.ofNat v) p.venv nv' p.node =
       spineUses0 (UInt32.ofNat v) p.venv st.nextVid p.node := by
   have hlt32 : (UInt32.ofNat v).toNat < st.nextVid.toNat := by
-    rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
+    rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
     exact hv
   have hb_st : st.nextVid.toNat + binderCount0 p.node < 2 ^ 32 := by omega
   exact ⟨astUses0_congr p.node (UInt32.ofNat v) nv' st.nextVid p.venv p.venv
@@ -579,7 +494,7 @@ private theorem preRunAux0_no_esc_jnz {ctx : LegalCtx0} {N : Nat} {fuel nextSc :
     have hrl := workPreNodeCount0_ge_len rest
     rw [List.map_cons, List.length_cons, hnd_eq] at this
     dsimp only [workNodeCount0, nodeCount0] at this; omega
-  have hsc1 : (nextSc + 1).toNat = nextSc.toNat + 1 := u32_add1_toNat6 (by omega)
+  have hsc1 : (nextSc + 1).toNat = nextSc.toNat + 1 := u32_add1_toNat (by omega)
   have hsc2 : (nextSc + 2).toNat = nextSc.toNat + 2 := u32_add_ofNat_lt6 (m := 2) (by omega)
   rw [hnd_eq] at hwf hfit hnb
   cases hwf with | jnz _ hwft hwfe =>
@@ -730,7 +645,7 @@ private theorem preRunAux0_no_esc_group {ctx : LegalCtx0} {N : Nat} {fuel nextSc
     rw [hpg.1, List.append_nil, List.reverse_reverse]
   have hsc_res : res.nextScope.toNat = nextSc.toNat + bodies.length := hpg.2.1
   have hsc_out : (res.nextScope + 1).toNat = nextSc.toNat + bodies.length + 1 := by
-    rw [u32_add1_toNat6 (by omega)]; omega
+    rw [u32_add1_toNat (by omega)]; omega
   have hcnt_bs := preBlockItems0_counts cur.venv st.nextVid nextSc bodies
   have hbi := preBlockItems0_ok (lT' := legalAddSigs0 bodies lT)
     (nv := st.nextVid) (sc := nextSc) (maxVid := res.st.nextVid.toNat) hvlen hvlt
@@ -847,9 +762,9 @@ private theorem preRunAux0_no_esc_group {ctx : LegalCtx0} {N : Nat} {fuel nextSc
       simp only [hw, ↓reduceIte]; exact h) v hv hre
   have hnv_eq : out.st.nextVid = st.nextVid + UInt32.ofNat (blocksParamLen0 bodies) := by
     rw [hout]; dsimp only
-    exact u32_eq_add_of_toNat6 hpg.2.2.1 (by omega)
+    exact u32_eq_add_of_toNat hpg.2.2.1 (by omega)
   have hlt32 : (UInt32.ofNat v).toNat < st.nextVid.toNat := by
-    rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
+    rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
     exact hv
   have hnv_out_tot : out.st.nextVid.toNat = st.nextVid.toNat + blocksParamLen0 bodies := by
     rw [hout]; exact hpg.2.2.1
@@ -1036,7 +951,7 @@ private theorem preRunAux0_no_esc_lin {ctx : LegalCtx0} {N : Nat} {fuel nextSc :
       rw [hout, hbind.2.2.2.2.2.2.2 v]; simp only [hv1, ↓reduceIte]; exact h) v hv hre
   have hnv_eq : out.st.nextVid = st.nextVid + UInt32.ofNat (linCnt0 cur.node).toNat := by
     rw [hout]
-    exact u32_eq_add_of_toNat6 (by rw [hbind.2.1, hst1_nv]) (by rw [← hst1_nv]; exact hnv_b)
+    exact u32_eq_add_of_toNat (by rw [hbind.2.1, hst1_nv]) (by rw [← hst1_nv]; exact hnv_b)
   rcases List.mem_cons.mp hp with rfl | hp'
   · have hk_u := hrest_u ⟨linK0 p.node,
         (preBindLoop0 (linCnt0 p.node) p.scope p.venv st1).1, p.scope⟩
@@ -1089,7 +1004,7 @@ theorem preRunAux0_no_esc_uses (ctx : LegalCtx0) :
         have := nodeCount0_pos cur.node; omega
       have hfne : fuel ≠ 0 := fun h => by
         have := congrArg UInt32.toNat h; simp at this; omega
-      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat6 (by omega)
+      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat (by omega)
       have hcur_ok := hinv.items_ok cur List.mem_cons_self
       obtain ⟨vT, lT, hvlen, hvlt, hwf, hfit, hnb⟩ := hcur_ok
       have hnd_vars : nodeArgsInVenv0 cur.venv.length cur.node := by
@@ -1157,7 +1072,7 @@ private theorem allocSlot0_spec (free : List UInt32) (nxt maxSl : UInt32) (maxBd
   | nil =>
     dsimp only [allocSlot0]
     obtain ⟨_, _, h1, h2, hmax_bd⟩ := hinv
-    have hadd1 : (nxt + 1).toNat = nxt.toNat + 1 := u32_add1_toNat6 (by omega)
+    have hadd1 : (nxt + 1).toNat = nxt.toNat + 1 := u32_add1_toNat (by omega)
     have hlt_s : nxt.toNat < (nxt + 1).toNat := by omega
     refine ⟨⟨List.nodup_nil, fun _ hm => by simp at hm, ?_, ?_, hmax_bd⟩,
       hlt_s, by omega, by omega, Or.inr rfl, fun x => by simp⟩
@@ -1168,7 +1083,7 @@ private theorem allocSlot0_spec (free : List UInt32) (nxt maxSl : UInt32) (maxBd
     obtain ⟨hnd0, hflt0, h1, h2, hmax_bd⟩ := hinv
     obtain ⟨hnin, hnd⟩ := List.nodup_cons.mp hnd0
     have hs_lt : s.toNat < nxt.toNat := hflt0 s List.mem_cons_self
-    have hadd1 : (s + 1).toNat = s.toNat + 1 := u32_add1_toNat6 (by omega)
+    have hadd1 : (s + 1).toNat = s.toNat + 1 := u32_add1_toNat (by omega)
     refine ⟨⟨hnd, fun x hx => hflt0 x (List.mem_cons_of_mem _ hx), ?_, ?_, hmax_bd⟩,
       hs_lt, Nat.le_refl _, Nat.le_add_right _ _, Or.inl List.mem_cons_self, fun x => ?_⟩
     · rw [u32Max0_toNat]; exact Nat.le_trans h1 (Nat.le_max_left _ _)
@@ -1237,12 +1152,12 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
     have hvid_def : listGetU32 venv idx = vid := rfl
     have hidx : idx.toNat < venv.length := ha idx rfl
     have hvid_mem : vid ∈ venv := by
-      rw [← hvid_def, listGetU32_eq_listGetD]; exact listGetD_mem6 hidx
+      rw [← hvid_def, listGetU32_eq_listGetD]; exact listGetD_mem hidx
     have hvid_lt : vid.toNat < nextVid := hvlt vid hvid_mem
     have hvid_eq32 : vid = UInt32.ofNat vid.toNat := UInt32.ofNat_toNat.symm
     have hesc_lt : esc.getD vid.toNat 0 < 2 ^ 32 := by
       rcases hesc vid.toNat hvid_lt with h0 | h1 <;> omega
-    have hesc_v := arrGetU0_of_lt6 esc vid hesc_lt
+    have hesc_v := arrGetU0_of_lt esc vid hesc_lt
     by_cases hz : arrGetU0 esc (listGetU32 venv idx) = 0
     · have hesc0 : esc.getD vid.toNat 0 = 0 := by rw [← hesc_v, ← hvid_def, hz]; rfl
       have hD_vid : D vid.toNat := hD idx rfl (hvid_def ▸ hesc0)
@@ -1253,7 +1168,7 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
         omega
       have hrem_lt : res.remUses.getD vid.toNat 0 < 2 ^ 32 := by
         have := hrem_bd vid.toNat hvid_lt; omega
-      have hrem_v := arrGetU0_of_lt6 res.remUses vid hrem_lt
+      have hrem_v := arrGetU0_of_lt res.remUses vid hrem_lt
       have hv_ok := hvsl_ok vid.toNat hvid_lt hD_vid hesc0 (by omega)
       have harg_eq : ∀ v < nextVid, argUses0 (UInt32.ofNat v) venv (.var idx) =
           if v = vid.toNat then 1 else 0 := fun v hv => by
@@ -1261,7 +1176,7 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
         · subst hvv; simp [argUses0, ← hvid_eq32, hvid_def]
         · have hne : vid ≠ UInt32.ofNat v := fun h => hvv (by
             have := congrArg UInt32.toNat h
-            rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hv hnv32)] at this
+            rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hv hnv32)] at this
             exact this.symm)
           simp [argUses0, show listGetU32 venv idx ≠ UInt32.ofNat v from hvid_def ▸ hne, hvv]
       simp only [hz, ↓reduceIte]
@@ -1277,11 +1192,11 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
             if esc.getD v 0 = 0 then
               res.remUses.getD v 0 - argUses0 (UInt32.ofNat v) venv (.var idx)
             else res.remUses.getD v 0 := fun v hv => by
-          rw [arrSetU0_getD6 res.remUses (listGetU32 venv idx) 0 (hsz ▸ hvid_lt) v, harg_eq v hv]
+          rw [arrSetU0_getD res.remUses (listGetU32 venv idx) 0 (hsz ▸ hvid_lt) v, harg_eq v hv]
           split <;> rename_i hvv
           · rw [hvid_def] at hvv; subst hvv; simp [hesc0, hrem1]
           · split <;> simp
-        refine ⟨by rw [arrSetU0_size6, hsz],
+        refine ⟨by rw [arrSetU0_size, hsz],
           List.nodup_cons.mpr ⟨by rw [hvid_def, hvid_eq32]; exact hv_ok.2.1, hfree_nd⟩,
           fun s hs => by
             rcases List.mem_cons.mp hs with rfl | hs'
@@ -1320,7 +1235,7 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
         have hsub : (arrGetU0 res.remUses (listGetU32 venv idx) - 1).toNat =
             res.remUses.getD vid.toNat 0 - 1 := by
           have h0 : 0 < (arrGetU0 res.remUses vid).toNat := by omega
-          rw [hvid_def, u32_sub1_toNat6 h0, hrem_v]
+          rw [hvid_def, u32_sub1_toNat h0, hrem_v]
         have hdec : decide (arrGetU0 res.remUses (listGetU32 venv idx) ≤ 1) = false :=
           decide_eq_false hle1
         simp only [hdec, Bool.false_eq_true, ↓reduceIte]
@@ -1330,11 +1245,11 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
             if esc.getD v 0 = 0 then
               res.remUses.getD v 0 - argUses0 (UInt32.ofNat v) venv (.var idx)
             else res.remUses.getD v 0 := fun v hv => by
-          rw [arrSetU0_getD6 res.remUses (listGetU32 venv idx) _ (hsz ▸ hvid_lt) v, harg_eq v hv]
+          rw [arrSetU0_getD res.remUses (listGetU32 venv idx) _ (hsz ▸ hvid_lt) v, harg_eq v hv]
           split <;> rename_i hvv
           · rw [hvid_def] at hvv; subst hvv; simp [hesc0, hsub]
           · split <;> simp
-        refine ⟨by rw [arrSetU0_size6, hsz], hfree_nd, hfree_lt, hrem_spec, fun s => ?_,
+        refine ⟨by rw [arrSetU0_size, hsz], hfree_nd, hfree_lt, hrem_spec, fun s => ?_,
           fun v hv hDv he hr => ?_⟩
         · constructor
           · intro hm; exact Or.inl hm
@@ -1356,14 +1271,14 @@ theorem releaseArg0_spec (esc vslot : Array Nat) (venv : List UInt32) (res : Rel
           exact hok_v.2.2 w hw hnw hDw hew (by omega)
     · have hesc1 : esc.getD vid.toNat 0 = 1 := by
         rcases hesc vid.toNat hvid_lt with h0 | h1
-        · exfalso; apply hz; apply u32_ext6; rw [hvid_def, hesc_v, h0]; rfl
+        · exfalso; apply hz; apply u32_ext_toNat; rw [hvid_def, hesc_v, h0]; rfl
         · exact h1
       have harg_zero : ∀ v < nextVid, esc.getD v 0 = 0 →
           argUses0 (UInt32.ofNat v) venv (.var idx) = 0 := fun v hv he => by
         have hne : vid ≠ UInt32.ofNat v := fun h => by
           have hv_eq : vid.toNat = v := by
             have := congrArg UInt32.toNat h
-            rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hv hnv32)] at this
+            rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hv hnv32)] at this
             exact this
           rw [hv_eq, he] at hesc1; cases hesc1
         simp [argUses0, show listGetU32 venv idx ≠ UInt32.ofNat v from hvid_def ▸ hne]
@@ -1489,7 +1404,7 @@ theorem relNodeArgs0_spec (esc vslot : Array Nat) (venv : List UInt32) (node : T
         arrGetU0 vslot (UInt32.ofNat w) ≠ arrGetU0 vslot (UInt32.ofNat v)) := by
   have hvid_lt_of_idx : ∀ {idx : UInt32}, idx.toNat < venv.length →
       (listGetU32 venv idx).toNat < nextVid := fun {idx} hi =>
-    hvlt _ (by rw [listGetU32_eq_listGetD]; exact listGetD_mem6 hi)
+    hvlt _ (by rw [listGetU32_eq_listGetD]; exact listGetD_mem hi)
   have twoArgs : ∀ (a b : Arg0),
       (∀ idx, a = .var idx → idx.toNat < venv.length) →
       (∀ idx, b = .var idx → idx.toNat < venv.length) →
@@ -1585,9 +1500,9 @@ private theorem bindOneSlot0_spec (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
     (∀ x, x ∈ bo.free → x ∈ free) ∧
     (∀ v < st.nextVid.toNat, arrGetU0 bo.st.vslot (UInt32.ofNat v) =
       arrGetU0 st.vslot (UInt32.ofNat v)) := by
-  have hnv1 : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat6 hnv_lt
-  have hrem_u := arrGetU0_of_lt6 st.remUses st.nextVid hrem_lt
-  have hesc_u := arrGetU0_of_lt6 esc st.nextVid hesc_lt
+  have hnv1 : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat hnv_lt
+  have hrem_u := arrGetU0_of_lt st.remUses st.nextVid hrem_lt
+  have hesc_u := arrGetU0_of_lt esc st.nextVid hesc_lt
   have hneed_iff : ((decide (0 < arrGetU0 st.remUses st.nextVid) ||
       decide (0 < arrGetU0 esc st.nextVid)) = true) ↔
       (0 < st.remUses.getD st.nextVid.toNat 0 ∨ 0 < esc.getD st.nextVid.toNat 0) := by
@@ -1601,9 +1516,9 @@ private theorem bindOneSlot0_spec (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
     dsimp only at hsp
     let sp := allocSlot0 free nxt st.maxSlots
     have hslot_eq : arrGetU0 (st.vslot.push sp.slot.toNat) st.nextVid = sp.slot := by
-      apply u32_ext6
+      apply u32_ext_toNat
       dsimp only [arrGetU0]
-      rw [u32_toNat_ofNat6, arrPush_getD6, hvsz]
+      rw [u32_toNat_ofNat, arrPush_getD, hvsz]
       simp [Nat.mod_eq_of_lt (UInt32.toNat_lt sp.slot)]
     refine ⟨by first | exact rfl | exact trivial, hnv1, by rw [Array.size_push, hvsz],
       by first | exact rfl | exact trivial, hsp.1, hsp.2.2.1, hsp.2.2.2.1,
@@ -1611,9 +1526,9 @@ private theorem bindOneSlot0_spec (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
         hsp.2.2.2.2.1⟩,
       fun x hx => ((hsp.2.2.2.2.2 x).mp hx).1, fun v hv => ?_⟩
     have hv_eq : (UInt32.ofNat v).toNat = v := by
-      rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (by omega)]
+      rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [arrGetU0]
-    rw [arrPush_getD6, hvsz, hv_eq]
+    rw [arrPush_getD, hvsz, hv_eq]
     simp [hv]
   · have hneed : ¬ (0 < st.remUses.getD st.nextVid.toNat 0 ∨ 0 < esc.getD st.nextVid.toNat 0) :=
       fun h => hn (hneed_iff.mpr h)
@@ -1622,9 +1537,9 @@ private theorem bindOneSlot0_spec (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
       by first | exact rfl | exact trivial, hpool, Nat.le_refl _,
       Nat.le_add_right _ _, fun h => absurd h hneed, fun _ hx => hx, fun v hv => ?_⟩
     have hv_eq : (UInt32.ofNat v).toNat = v := by
-      rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (by omega)]
+      rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [arrGetU0]
-    rw [arrPush_getD6, hvsz, hv_eq]
+    rw [arrPush_getD, hvsz, hv_eq]
     simp [hv]
 
 private theorem bindRetsN0_zero6 (esc : Array Nat) (idx : UInt32) (bl : BindListOut0) :
@@ -1672,14 +1587,14 @@ theorem bindRetsN0_spec (esc : Array Nat) :
   induction m with
   | zero =>
     intro rem idx bl maxBd hrem hvsz hnv hpool hnxt hlt
-    have hr0 : rem = 0 := u32_ext6 hrem
+    have hr0 : rem = 0 := u32_ext_toNat hrem
     subst hr0; dsimp only; rw [bindRetsN0_zero6]
     exact ⟨rfl, rfl, hvsz, rfl, hpool, Nat.le_refl _, Nat.le_refl _, fun _ h => h,
       fun _ _ => rfl, fun k hk => absurd hk (Nat.not_lt_zero _)⟩
   | succ m ih =>
     intro rem idx bl maxBd hrem hvsz hnv hpool hnxt hlt
     have hne : rem ≠ 0 := fun h => by subst h; simp at hrem
-    have hsub : (rem - 1).toNat = m := by rw [u32_sub1_toNat6 (by omega), hrem]; omega
+    have hsub : (rem - 1).toNat = m := by rw [u32_sub1_toNat (by omega), hrem]; omega
     dsimp only; rw [bindRetsN0_succ6 esc hne]; dsimp only
     let bo := bindOneSlot0 esc (abiRegAt0 true idx) bl.st bl.free bl.nxt
     have h1 := bindOneSlot0_spec esc (abiRegAt0 true idx) bl.st bl.free bl.nxt maxBd hvsz
@@ -1701,7 +1616,7 @@ theorem bindRetsN0_spec (esc : Array Nat) :
       Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_left 1 m) _) hnv)
         (by decide)
     have hbo_nv : bo.st.nextVid = bl.st.nextVid + 1 :=
-      u32_eq_add_of_toNat6 (by dsimp only [bo]; exact h1_nv) hnv_1lt
+      u32_eq_add_of_toNat (by dsimp only [bo]; exact h1_nv) hnv_1lt
     have hvenv_eq : pushFreshVids0 m bo.st.nextVid (bo.vid :: bl.venv) =
         pushFreshVids0 (m + 1) bl.st.nextVid bl.venv := by
       dsimp only [bo] at hbo_nv ⊢; rw [h1_vid, hbo_nv]; dsimp only [pushFreshVids0]
@@ -1769,14 +1684,14 @@ private theorem bindOneBlockSlot0_spec (st : RegaSt0) (free : List UInt32) (nxt 
     (∀ x, x ∈ bo.free → x ∈ free) ∧
     (∀ v < st.nextVid.toNat, arrGetU0 bo.st.vslot (UInt32.ofNat v) =
       arrGetU0 st.vslot (UInt32.ofNat v)) := by
-  have hnv1 : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat6 hnv_lt
+  have hnv1 : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat hnv_lt
   dsimp only [bindOneBlockSlot0]
   have hsp := allocSlot0_spec free nxt st.maxSlots maxBd hpool hnxt_lt
   dsimp only at hsp
   let sp := allocSlot0 free nxt st.maxSlots
   have hslot_eq : arrGetU0 (st.vslot.push sp.slot.toNat) st.nextVid = sp.slot := by
-    apply u32_ext6; dsimp only [arrGetU0]
-    rw [u32_toNat_ofNat6, arrPush_getD6, hvsz]
+    apply u32_ext_toNat; dsimp only [arrGetU0]
+    rw [u32_toNat_ofNat, arrPush_getD, hvsz]
     simp [Nat.mod_eq_of_lt (UInt32.toNat_lt sp.slot)]
   refine ⟨rfl, hnv1, by rw [Array.size_push, hvsz], rfl, rfl,
     hsp.1, hsp.2.2.1, hsp.2.2.2.1, ?_, ?_, ?_, fun x hx => ((hsp.2.2.2.2.2 x).mp hx).1, ?_⟩
@@ -1785,21 +1700,21 @@ private theorem bindOneBlockSlot0_spec (st : RegaSt0) (free : List UInt32) (nxt 
   · rw [hslot_eq]; exact hsp.2.2.2.2.1
   · intro v hv
     have hv_eq : (UInt32.ofNat v).toNat = v := by
-      rw [u32_toNat_ofNat6, Nat.mod_eq_of_lt (by omega)]
-    dsimp only [arrGetU0]; rw [arrPush_getD6, hvsz, hv_eq]; simp [hv]
+      rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    dsimp only [arrGetU0]; rw [arrPush_getD, hvsz, hv_eq]; simp [hv]
 
 theorem pushFreshVids0_succ_head (m : Nat) (nv : UInt32) (venv : List UInt32) :
     pushFreshVids0 (m + 1) nv venv = (nv + UInt32.ofNat m) :: pushFreshVids0 m nv venv := by
   induction m generalizing nv venv with
-  | zero => dsimp only [pushFreshVids0]; rw [u32_add_zero6]
+  | zero => dsimp only [pushFreshVids0]; rw [u32_add_zero]
   | succ m' ih =>
     change pushFreshVids0 (m' + 1) (nv + 1) (nv :: venv) =
       (nv + UInt32.ofNat (m' + 1)) :: pushFreshVids0 (m' + 1) nv venv
     rw [ih (nv + 1) (nv :: venv)]
     congr 1
-    apply u32_ext6
+    apply u32_ext_toNat
     rw [UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_one,
-      u32_toNat_ofNat6, u32_toNat_ofNat6,
+      u32_toNat_ofNat, u32_toNat_ofNat,
       Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_mod_mod, Nat.add_assoc, Nat.add_comm 1 m']
 
 private theorem slotsOfVids0_zero6 (venv : List UInt32) (vslot : Array Nat) (acc : List UInt32) :
@@ -1820,10 +1735,10 @@ theorem slotsOfVids0_pushFreshVids0 :
       slotsOfVids0 n (pushFreshVids0 m nv venv) vslot acc =
         (List.range m).map (fun k => arrGetU0 vslot (nv + UInt32.ofNat k)) ++ acc
   | 0, n, nv, venv, vslot, acc, hn, _ => by
-    have hn0 : n = 0 := u32_ext6 hn; subst hn0; simp [slotsOfVids0_zero6]
+    have hn0 : n = 0 := u32_ext_toNat hn; subst hn0; simp [slotsOfVids0_zero6]
   | m + 1, n, nv, venv, vslot, acc, hn, hlt => by
     have hne : n ≠ 0 := fun h => by subst h; simp at hn
-    have hsub : (n - 1).toNat = m := by rw [u32_sub1_toNat6 (by omega), hn]; omega
+    have hsub : (n - 1).toNat = m := by rw [u32_sub1_toNat (by omega), hn]; omega
     rw [pushFreshVids0_succ_head, slotsOfVids0_succ6 hne]
     rw [slotsOfVids0_pushFreshVids0 m (n - 1) nv venv vslot _ hsub (by omega)]
     rw [List.range_succ, List.map_append, List.map_singleton, List.append_assoc,
@@ -1872,8 +1787,8 @@ theorem bindBlockParams0_spec :
       Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_left 1 rest.length) _) hnv)
         (by decide)
     have hnv1 : (bindOneBlockSlot0 st free nxt).st.nextVid = st.nextVid + 1 :=
-      u32_eq_add_of_toNat6 h1_nv hnv_1lt
-    have hnv1_nat : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat6 hnv_1lt
+      u32_eq_add_of_toNat h1_nv hnv_1lt
+    have hnv1_nat : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat hnv_1lt
     have hvenv_eq : pushFreshVids0 rest.length (bindOneBlockSlot0 st free nxt).st.nextVid
         ((bindOneBlockSlot0 st free nxt).vid :: venv) =
         pushFreshVids0 (rest.length + 1) st.nextVid venv := by
@@ -1889,7 +1804,7 @@ theorem bindBlockParams0_spec :
       fun k hk => ?_⟩
     cases k with
     | zero =>
-      rw [u32_add_zero6]
+      rw [u32_add_zero]
       have hpres := h2_pres st.nextVid.toNat (by rw [h1_nv]; omega)
       simp only [UInt32.ofNat_toNat] at hpres
       rw [hpres]
@@ -1903,7 +1818,7 @@ theorem bindBlockParams0_spec :
       have hk2 := h2_sl k' (Nat.lt_of_succ_lt_succ hk)
       have heq_idx : (bindOneBlockSlot0 st free nxt).st.nextVid + UInt32.ofNat k' =
           st.nextVid + UInt32.ofNat (k' + 1) := by
-        rw [hnv1]; apply u32_ext6
+        rw [hnv1]; apply u32_ext_toNat
         rw [u32_add_ofNat_lt6 (by omega), u32_add_ofNat_lt6 (by omega), hnv1_nat]; omega
       rw [heq_idx] at hk2
       refine ⟨hk2.1, hk2.2.1, ?_, fun j hj => ?_⟩
@@ -1912,7 +1827,7 @@ theorem bindBlockParams0_spec :
         · right; omega
       · cases j with
         | zero =>
-          rw [u32_add_zero6]
+          rw [u32_add_zero]
           have hpres := h2_pres st.nextVid.toNat (by rw [h1_nv]; omega)
           simp only [UInt32.ofNat_toNat] at hpres; rw [hpres]
           intro hcol
@@ -1927,7 +1842,7 @@ theorem bindBlockParams0_spec :
           have hj2 := hk2.2.2.2 j' (Nat.lt_of_succ_lt_succ hj)
           have heq_j : (bindOneBlockSlot0 st free nxt).st.nextVid + UInt32.ofNat j' =
               st.nextVid + UInt32.ofNat (j' + 1) := by
-            rw [hnv1]; apply u32_ext6
+            rw [hnv1]; apply u32_ext_toNat
             rw [u32_add_ofNat_lt6 (by omega), u32_add_ofNat_lt6 (by omega), hnv1_nat]; omega
           rwa [heq_j] at hj2
 
@@ -1984,7 +1899,7 @@ theorem bindEntryArgs0_spec :
   | cons t rest ih =>
     intro i venv st maxBd hvsz hnv hbd hmax hms
     simp only [List.length_cons] at hbd ⊢
-    have hi1 : (i + 1).toNat = i.toNat + 1 := u32_add1_toNat6 (by omega)
+    have hi1 : (i + 1).toNat = i.toNat + 1 := u32_add1_toNat (by omega)
     let st1 := bindOneEntryArg0 i t st
     have hms1 : st1.maxSlots.toNat = (i + 1).toNat := by
       dsimp only [st1, bindOneEntryArg0]; rw [u32Max0_toNat, hi1, hms]
@@ -2003,7 +1918,7 @@ theorem bindEntryArgs0_spec :
     · have hp := hih.2.2.2.2.2.2.2.1 v (by rw [hi1]; omega)
       rw [hp]
       dsimp only [st1, bindOneEntryArg0, arrGetU0]
-      rw [arrPush_getD6, hvsz, hnv, u32_toNat_ofNat6, Nat.mod_eq_of_lt (by omega)]
+      rw [arrPush_getD, hvsz, hnv, u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       simp [hv]
     · cases k with
       | zero =>
@@ -2011,7 +1926,7 @@ theorem bindEntryArgs0_spec :
         have hp := hih.2.2.2.2.2.2.2.1 i.toNat (by rw [hi1]; omega)
         rw [hp]
         dsimp only [st1, bindOneEntryArg0, arrGetU0]
-        rw [arrPush_getD6, hvsz, hnv, u32_toNat_ofNat6, Nat.mod_eq_of_lt (by omega)]
+        rw [arrPush_getD, hvsz, hnv, u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         simp
       | succ k' =>
         have hk2 := hih.2.2.2.2.2.2.2.2 k' (Nat.lt_of_succ_lt_succ hk)
@@ -2033,11 +1948,11 @@ theorem bindRetsN0_maxSlots_le (esc : Array Nat) :
     ∀ (m : Nat) (rem idx : UInt32) (bl : BindListOut0),
       rem.toNat = m → bl.st.maxSlots.toNat ≤ (bindRetsN0 esc rem idx bl).st.maxSlots.toNat
   | 0, rem, idx, bl, hrem => by
-    have hr0 : rem = 0 := u32_ext6 hrem
+    have hr0 : rem = 0 := u32_ext_toNat hrem
     subst hr0; rw [bindRetsN0_zero6]; exact Nat.le_refl _
   | m + 1, rem, idx, bl, hrem => by
     have hne : rem ≠ 0 := fun h => by subst h; simp at hrem
-    have hsub : (rem - 1).toNat = m := by rw [u32_sub1_toNat6 (by omega), hrem]; omega
+    have hsub : (rem - 1).toNat = m := by rw [u32_sub1_toNat (by omega), hrem]; omega
     let bo := bindOneSlot0 esc (abiRegAt0 true idx) bl.st bl.free bl.nxt
     rw [bindRetsN0_succ6 esc hne]
     exact Nat.le_trans (bindOneSlot0_maxSlots_le esc (abiRegAt0 true idx) bl.st bl.free bl.nxt)

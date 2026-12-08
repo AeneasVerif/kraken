@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Bootstrap0.Bridge0
 public import LeanQbe.T.Bootstrap0.Compiler0
 public import LeanQbe.T.Bootstrap0.Sound0
+public import LeanQbe.T.Bootstrap0.Bridge0Sound
 public import LeanQbe.T.Bootstrap0.PrintDir0
 public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Amd64.PrintAsm0

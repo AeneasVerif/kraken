@@ -1213,24 +1213,12 @@ theorem u32_ofNat_toNat_lt9 {n : Nat} (h : n < 2 ^ 32) :
     (UInt32.ofNat n).toNat = n := by
   rw [u32_toNat_ofNat7, Nat.mod_eq_of_lt h]
 
-private theorem u32_ofNat_succ9 {n : Nat} (h : n + 1 < 2 ^ 32) :
-    UInt32.ofNat (n + 1) = UInt32.ofNat n + 1 := by
-  apply u32_ext7
-  rw [UInt32.toNat_add, UInt32.toNat_one, u32_ofNat_toNat_lt9 h,
-    u32_ofNat_toNat_lt9 (by omega), Nat.mod_eq_of_lt h]
-
 theorem u32_add_ofNat_succ9 (a : UInt32) (k : Nat) :
     a + UInt32.ofNat (k + 1) = (a + 1) + UInt32.ofNat k := by
   apply u32_ext7
   rw [UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_one,
     u32_toNat_ofNat7, u32_toNat_ofNat7, Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_mod_mod,
     Nat.add_assoc, Nat.add_comm k 1]
-
-private theorem listGetD_eq_getElem9 {α : Type} :
-    ∀ (xs : List α) (d : α) (i : Nat) (hi : i < xs.length), xs.getD i d = xs[i]'hi
-  | [], _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | _ :: _, _, 0, _ => rfl
-  | _ :: xs, d, k + 1, hi => listGetD_eq_getElem9 xs d k (Nat.lt_of_succ_lt_succ hi)
 
 private theorem listGet?_eq_some_iff9 {α : Type} :
     ∀ (xs : List α) (i : Nat) (x : α),
@@ -1297,10 +1285,6 @@ theorem pushFreshVids0_drop (m : Nat) (nv : UInt32) (venv : List UInt32) :
     rw [pushFreshVids0_succ_head, List.drop_succ_cons]
     exact ih nv venv
 
-theorem pushTys0_length9 (ts acc : List Ty0) :
-    (pushTys0 ts acc).length = acc.length + ts.length := by
-  rw [pushTys0_eq_pushTypes, pushTypes_length]
-
 theorem pushTys0_drop (ts acc : List Ty0) :
     (pushTys0 ts acc).drop ts.length = acc := by
   induction ts generalizing acc with
@@ -1313,23 +1297,6 @@ theorem pushTys0_drop (ts acc : List Ty0) :
       intro α xs n y ys hd
       rw [← List.drop_drop, hd, List.drop_one, List.tail_cons]
     exact hr _ rest.length t acc h
-
-private theorem pushTup_length_aux :
-    ∀ {tys : List Ty} (xs : Tup Val tys) (vs : List ((t : Ty) × Val t)),
-      (pushTup xs vs).length = vs.length + tys.length
-  | [], xs, vs => by cases xs; rfl
-  | t :: tys, xs, vs => by
-    rcases xs with ⟨x, rest⟩
-    dsimp only [pushTup, List.length_cons]
-    rw [pushTup_length_aux rest (⟨t, x⟩ :: vs)]
-    simp only [List.length_cons]
-    omega
-
-private theorem pushTup_length9 {ts : List Ty0} (xs : Tup Val (ty0ListToTy ts))
-    (vs : List ((t : Ty) × Val t)) :
-    (pushTup xs vs).length = vs.length + ts.length := by
-  have h : (ty0ListToTy ts).length = ts.length := List.length_map ..
-  exact (pushTup_length_aux xs vs).trans (congrArg (vs.length + ·) h)
 
 theorem pushTup_drop_aux :
     ∀ {tys : List Ty} (xs : Tup Val tys) (vs : List ((t : Ty) × Val t)),
@@ -1350,11 +1317,6 @@ theorem pushTup_drop {ts : List Ty0} (xs : Tup Val (ty0ListToTy ts))
 theorem list_drop_drop9 {α : Type} (xs : List α) (a b : Nat) :
     (xs.drop a).drop b = xs.drop (a + b) := by
   rw [List.drop_drop, Nat.add_comm]
-
-private theorem list_getElem_drop9 {α : Type} (xs : List α) {p i : Nat}
-    (hp : p + i < xs.length) :
-    (xs.drop p)[i]'(by rw [List.length_drop]; omega) = xs[p + i]'hp :=
-  List.getElem_drop
 
 private theorem lookupV_ty0_some {vs : List ((t : Ty) × Val t)} {k : Nat}
     (hk : k < vs.length) {t0 : Ty0} (hty : (vs[k]'hk).1 = ty0ToTy t0) {v : Val (ty0ToTy t0)}
@@ -1874,7 +1836,7 @@ theorem argSlotVal64_of_evalArg0Ty {esc : Array Nat} {preSt : PreSt0} {st : Rega
     dsimp only [evalArg0Ty] at hev
     have hvs_eq := lookupV_ty0_some hidx_vs (hty_vs.trans (by rw [hvt_eq])) hev
     have hvid_eq : listGetU32 t.venv idx = t.venv[idx.toNat]'hidx_v := by
-      rw [listGetU32_eq_listGetD, listGetD_eq_getElem9 t.venv 0 idx.toNat hidx_v]
+      rw [listGetU32_eq_listGetD, listGetD_eq_getElem7 t.venv 0 idx.toNat hidx_v]
     have hlv := hlive idx rfl
     rw [hvid_eq] at hlv
     obtain ⟨hsl, hvs', ht', hcanon⟩ := hslot idx.toNat hidx_v hlv

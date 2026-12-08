@@ -691,9 +691,6 @@ public theorem u32_sub1_toNat {rem : UInt32} {n : Nat} (h : rem.toNat = n + 1) :
     rem ≠ 0 ∧ (rem - 1).toNat = n :=
   Codec0Kit.u32_sub1_toNat h
 
-public theorem u32_ofNat_eq {n : Nat} {c : UInt32} (h : n = c.toNat) : UInt32.ofNat n = c :=
-  Codec0Kit.u32_ofNat_eq h
-
 private theorem ok_drop_triv {P1 P2 P3 P5 : Prop} {α : Type} {xs : List α}
     (h : P1 ∧ P2 ∧ P3 ∧ (∀ x ∈ xs, True) ∧ P5) : P1 ∧ P2 ∧ P3 ∧ P5 :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩
