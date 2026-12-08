@@ -283,54 +283,20 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         exact ⟨Nat.zero_le _, by cases a₁ <;> simp, Nat.one_dvd _⟩
       · trivial
     · cases hchk
-  | shl t =>
+  | shl t | lshr t | mul t | and t | add t | sub t =>
     cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkShlBits_sound henv hchk he₁ he₂
+    | bits n =>
+      rcases args with ⟨a, b, ⟨⟩⟩
+      first
+      | exact checkShlBits_sound henv hchk he₁ he₂
+      | exact checkLshrBits_sound henv hchk he₁ he₂
+      | exact checkMulBits_sound henv hchk he₁ he₂
+      | exact checkAndBits_sound hvp henv hchk he₁ he₂
+      | exact checkAddBits_sound hvp henv hchk he₁ he₂
+      | exact checkSubBits_sound hvp henv hchk he₁ he₂
     | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
-  | lshr t =>
-    cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkLshrBits_sound henv hchk he₁ he₂
-    | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
-  | mul t =>
-    cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkMulBits_sound henv hchk he₁ he₂
-    | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
-  | and t =>
-    cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkAndBits_sound hvp henv hchk he₁ he₂
-    | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
-  | add t =>
-    cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkAddBits_sound hvp henv hchk he₁ he₂
-    | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
-  | sub t =>
-    cases t with
-    | bits n => rcases args with ⟨a, b, ⟨⟩⟩; exact checkSubBits_sound hvp henv hchk he₁ he₂
-    | bool | float _ | pair _ _ =>
-      dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
-      · cases hchk
+      dsimp only [checkOpCode] at hchk; peel1 hchk => _ hsc; rcases hchk with ⟨rfl⟩
+      exact hfallback hsc rfl
   | cmp o t m hm =>
     subst hm
     cases t with

@@ -59,16 +59,22 @@ private meta partial def extractInstrKey (e : Lean.Expr) : Name :=
            nm == `LeanQbe.T.Amd64.ins16 || nm == `LeanQbe.T.Amd64.ins8 ||
            nm == `LeanQbe.T.Amd64.insI || nm == `LeanQbe.T.Amd64.ins32I ||
            nm == `LeanQbe.T.Amd64.ins16I || nm == `LeanQbe.T.Amd64.ins8I ||
+           nm == `LeanQbe.T.Amd64.x64Avx128 || nm == `LeanQbe.T.Amd64.x64Avx128I ||
            nm == `LeanQbe.T.Arm64.ins || nm == `LeanQbe.T.Arm64.insI ||
            nm == `LeanQbe.T.Arm64.armIselInsI ||
            nm == `Kraken.X64.Instr.regular || nm == `Kraken.X64.Instr.avx ||
            nm == `Kraken.AArch64.Instr.mk) && e.getAppNumArgs ≥ 1 then
     extractInstrKey e.appArg!
-  else if (nm == `LeanQbe.T.Amd64.insW || nm == `LeanQbe.T.Amd64.insWI) &&
+  else if (nm == `LeanQbe.T.Amd64.insW || nm == `LeanQbe.T.Amd64.insWI ||
+           nm == `LeanQbe.T.Amd64.x64InsI ||
+           nm == `LeanQbe.T.Amd64.x64Avx || nm == `LeanQbe.T.Amd64.x64AvxI) &&
           e.getAppNumArgs ≥ 2 then
     extractInstrKey e.appArg!
   else
     nm
+
+private meta def isWpName (nm : Name) : Bool :=
+  nm == `Program.wp || nm == `Kraken.X64.Program.wp || nm == `Kraken.AArch64.Program.wp
 
 /-- Inspect `... → Program.wp (hd :: rest) ...` or `... → FallsTo hd s P` using
 non-reducing `forallTelescope`. -/
@@ -78,7 +84,7 @@ private meta def analyzeIselRule (declName : Name) : MetaM IselStepEntry := do
     let body := body.consumeMData.headBeta
     let some fnNm := body.getAppFn.constName?
       | throwError "isel_step: conclusion must be Program.wp or FallsTo"
-    if fnNm == `Program.wp then
+    if isWpName fnNm then
       let args := body.getAppArgs
       unless args.size ≥ 2 do
         throwError "isel_step: expected Program.wp with ≥ 2 arguments, got {args.size}"
@@ -120,7 +126,8 @@ private meta def isWpGoal (g : MVarId) : MetaM Bool := do
   let ty ← instantiateMVars (← g.getType)
   forallTelescope ty fun _ body =>
     let body := body.consumeMData.headBeta
-    pure (body.getAppFn.isConstOf `Program.wp && body.getAppNumArgs ≥ 2)
+    let nm := body.getAppFn.constName?.getD Name.anonymous
+    pure (isWpName nm && body.getAppNumArgs ≥ 2)
 
 private meta partial def unpackPostHyp (g : MVarId) (fvarId : FVarId) : MetaM MVarId :=
   g.withContext do
@@ -223,7 +230,7 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
             pure hq
           else
             pure hk3
-        setGoals (hkFinal :: sideGoals ++ tailGoals)
+        setGoals (sideGoals ++ hkFinal :: tailGoals)
         return true
     catch _ => s.restore
   return false
@@ -235,25 +242,30 @@ meta def iselStepOnce (entries : Array IselStepEntry) : TacticM Bool := do
   let g ← getMainGoal
   let tailGoals := (← getGoals).tail!
   let ty := (← instantiateMVars (← g.getType)).consumeMData.headBeta
-  unless ty.getAppFn.isConstOf `Program.wp && ty.getAppNumArgs ≥ 2 do return false
+  let fnNm := ty.getAppFn.constName?.getD Name.anonymous
+  unless isWpName fnNm && ty.getAppNumArgs ≥ 2 do return false
   let prog0 := ty.getAppArgs[1]!.consumeMData
   let prog ←
     if prog0.isAppOfArity ``List.cons 3 then pure prog0
-    else if prog0.isAppOf ``emitClean || prog0.isAppOf ``List.map then whnf prog0
+    else if prog0.isAppOf ``emitClean || prog0.isAppOf ``List.map ||
+            prog0.isAppOf ``List.append || prog0.isAppOf ``HAppend.hAppend then whnf prog0
     else pure prog0
   unless prog.isAppOfArity ``List.cons 3 do return false
   let hd := prog.getArg! 1 |>.consumeMData
   let tl0 := prog.getArg! 2 |>.consumeMData
   let tl ←
     if tl0.isAppOf ``List.nil || tl0.isAppOfArity ``List.cons 3 then pure tl0
-    else if tl0.isAppOf ``emitClean || tl0.isAppOf ``List.map then whnf tl0
+    else if tl0.isAppOf ``emitClean || tl0.isAppOf ``List.map ||
+            tl0.isAppOf ``List.append || tl0.isAppOf ``HAppend.hAppend then whnf tl0
     else pure tl0
   let isLast := tl.getAppFn.isConstOf ``List.nil
   let key := extractInstrKey hd
   let cands := filterCandidates entries key isLast
   if ← tryEntries g tailGoals isLast cands then return true
-  if let some hd' ← unfoldDefinition? hd then
-    let key' := extractInstrKey hd'
+  let inner :=
+    if hd.isAppOfArity ``Kraken.Directive.instr 3 then hd.appArg!.consumeMData else hd
+  if let some inner' ← unfoldDefinition? inner then
+    let key' := extractInstrKey inner'
     if key' != key then
       let cands' := filterCandidates entries key' isLast
       if ← tryEntries g tailGoals isLast cands' then return true
@@ -294,12 +306,27 @@ theorem emitCleanMap4_noLab {I D α β γ : Type} {x : Option (List I × α × �
   simp only [Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, _⟩
   exact emitClean_noLab ci l
 
+theorem emitCleanAppend_noLab {I D : Type} {a b : List (Kraken.Directive I D)} {l : String}
+    (ha : Kraken.Directive.label l ∉ a) (hb : Kraken.Directive.label l ∉ b) :
+    Kraken.Directive.label l ∉ a ++ b :=
+  fun h => (List.mem_append.mp h).elim ha hb
+
 /-- Structural discharger for `Kraken.Directive.label l ∉ c` goals over `emitClean*` emitters. -/
 theorem empty_elim_nolab {P : Prop} (e : Empty) : P := e.elim
 
 theorem map_pair_nolab {α β : Type} {x : Option α} {f : α → β} {y : β} {Q : Prop}
     (h : x.map f = some y) (hk : ∀ a, x = some a → f a = y → Q) : Q := by
   rcases Option.map_eq_some_iff.mp h with ⟨a, hx, hf⟩
+  exact hk a hx hf
+
+theorem bind_nolab {α β : Type} {x : Option α} {f : α → Option β} {y : β} {Q : Prop}
+    (h : (x >>= f) = some y) (hk : ∀ a, x = some a → f a = some y → Q) : Q := by
+  rcases Option.bind_eq_some_iff.mp h with ⟨a, hx, hf⟩
+  exact hk a hx hf
+
+theorem opt_bind_nolab {α β : Type} {x : Option α} {f : α → Option β} {y : β} {Q : Prop}
+    (h : x.bind f = some y) (hk : ∀ a, x = some a → f a = some y → Q) : Q := by
+  rcases Option.bind_eq_some_iff.mp h with ⟨a, hx, hf⟩
   exact hk a hx hf
 
 syntax "nolab_step" (colGt ident)? : tactic
@@ -309,19 +336,33 @@ macro_rules
       first
       | (apply empty_elim_nolab; assumption)
       | contradiction
+      | (simp only [List.not_mem_nil, not_false_eq_true]; done)
       | exact emitClean_noLab _ _
       | (apply emitCleanPair_noLab; assumption)
       | (apply emitCleanOpt_noLab; assumption)
       | (apply emitCleanMap3_noLab; assumption)
-      | (apply emitCleanMap4_noLab; assumption)))
+      | (apply emitCleanMap4_noLab; assumption)
+      | (apply emitCleanAppend_noLab <;> nolab_step)
+      | (split <;> nolab_step)))
   | `(tactic| nolab_step $h:ident) => `(tactic| (
       try intros
       repeat' (first
         | nolab_step
+        | (apply bind_nolab $h; intro _ _ $h)
+        | (apply opt_bind_nolab $h; intro _ _ $h)
         | (apply map_pair_nolab $h; intro _ $h hmk;
-           simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨heq, _⟩; subst heq)
+           simp only [Prod.mk.injEq] at hmk;
+           first
+           | (rcases hmk with ⟨heq, _⟩; subst heq)
+           | subst hmk)
         | (simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h:ident;
-           rcases $h:ident with ⟨heq, _⟩; subst heq)
+           first
+           | contradiction
+           | (rcases $h:ident with ⟨heq, _⟩; subst heq)
+           | subst $h:ident)
+        | (dsimp only [Bind.bind, Option.bind, Option.map, Pure.pure] at $h:ident;
+           simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind,
+             Option.map_some, Option.map_none] at $h:ident)
         | (dsimp only at $h:ident; split at $h:ident)
         | (split at $h:ident))))
 

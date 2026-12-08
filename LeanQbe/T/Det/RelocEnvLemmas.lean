@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.RelocMemLemmas
 import LeanQbe.T.Det.DetTactics
+import LeanQbe.T.Logic.BvBitTactics
 
 /-!
 # Environment Relation and Operation Soundness (`RelocOpLemmas`)
@@ -94,40 +95,17 @@ public section
 
 theorem castTy_eq_some_iff {f : Ty → Type} {a b : Ty} {x : f a} {y : f b} :
     castTy a b x = some y ↔ ∃ h : a = b, h ▸ x = y := by
-  cases a <;> cases b <;> dsimp only [castTy]
-  · exact ⟨fun h => ⟨rfl, Option.some.inj h⟩, fun ⟨_, h⟩ => congrArg some h⟩
-  · simp
-  · simp
-  · simp
-  · simp
-  · split
-    · next h => subst h; exact ⟨fun e => ⟨rfl, Option.some.inj e⟩, fun ⟨_, e⟩ => congrArg some e⟩
-    · next h => exact ⟨(fun e => by cases e), (fun ⟨e, _⟩ => by cases e; exact absurd rfl h)⟩
-  · simp
-  · simp
-  · simp
-  · simp
-  · split
-    · next h => subst h; exact ⟨fun e => ⟨rfl, Option.some.inj e⟩, fun ⟨_, e⟩ => congrArg some e⟩
-    · next h => exact ⟨(fun e => by cases e), (fun ⟨e, _⟩ => by cases e; exact absurd rfl h)⟩
-  · simp
-  · simp
-  · simp
-  · simp
-  · cases h1 : tyDecEq _ _ with
-    | isFalse hn =>
-      dsimp only
-      exact ⟨(fun e => by cases e), (fun ⟨e, _⟩ => by cases e; exact absurd rfl hn)⟩
-    | isTrue he1 =>
-      subst he1
-      cases h2 : tyDecEq _ _ with
-      | isFalse hn =>
-        dsimp only
-        exact ⟨(fun e => by cases e), (fun ⟨e, _⟩ => by cases e; exact absurd rfl hn)⟩
-      | isTrue he2 =>
-        subst he2
-        dsimp only
-        exact ⟨fun e => ⟨rfl, Option.some.inj e⟩, fun ⟨_, e⟩ => congrArg some e⟩
+  by_cases hab : a = b
+  · subst hab
+    have hself : castTy a a x = some x := by
+      cases a with
+      | pair a1 b1 =>
+        dsimp only [castTy]
+        cases tyDecEq a1 a1 <;> cases tyDecEq b1 b1 <;> first | contradiction | rfl
+      | _ => simp [castTy]
+    rw [hself]; exact ⟨fun h => ⟨rfl, Option.some.inj h⟩, fun ⟨_, h⟩ => congrArg some h⟩
+  · refine ⟨fun h => False.elim ?_, fun ⟨e, _⟩ => absurd e hab⟩
+    cases a <;> cases b <;> dsimp only [castTy] at h <;> (try split at h) <;> simp_all
 
 private theorem castTy_self {f : Ty → Type} (t : Ty) (x : f t) : castTy t t x = some x :=
   castTy_eq_some_iff.mpr ⟨rfl, rfl⟩
@@ -153,37 +131,11 @@ theorem BranchRefHolds.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {x₁ x₂ : (t : Ty) × Val t} {ref : BranchRef}
     (h : BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) :
     BranchRefHolds cfg ρ₁ ρ₂ (nv + 1) (x₁ :: vs₁) (x₂ :: vs₂) ref := by
-  cases ref with
-  | scalLe lvl hi =>
-    have hlt := h.1
-    refine ⟨by omega, fun n v₁ v₂ h1 h2 => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 n v₁ v₂ h1 h2
-  | scalGe lvl lo =>
-    have hlt := h.1
-    refine ⟨by omega, fun n v₁ v₂ h1 h2 => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 n v₁ v₂ h1 h2
-  | ptrNonNull lvl r bnd =>
-    have hlt := h.1
-    refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 v₁ v₂ h1 h2 hr
-  | hdrNonNull lvl r off =>
-    have hlt := h.1
-    refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 v₁ v₂ h1 h2 hr
-  | ptrStrictInReg lvl r =>
-    have hlt := h.1
-    refine ⟨by omega, fun v₁ v₂ h1 h2 hr => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 v₁ v₂ h1 h2 hr
-  | ptrGeLo lvl r lo =>
-    have hlt := h.1
-    refine ⟨by omega, fun v₁ v₂ h1 h2 lo' sl hr => ?_⟩
-    rw [lookupLvl_cons_lt hlt] at h1 h2
-    exact h.2 v₁ v₂ h1 h2 lo' sl hr
+  cases ref <;> (have hlt := h.1; refine ⟨by omega, ?_⟩)
+  · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
+  · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
+  all_goals
+    intro v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 v₁ v₂ h1 h2
 
 theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
@@ -431,151 +383,64 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     (hl1 : lookupLvl vs₁ nv t ref.lvl = some v₁) (hl2 : lookupLvl vs₂ nv t ref.lvl = some v₂)
     {k : RKind} (hv : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     ValRel cfg ρ₁ ρ₂ (refineKind k ref) t v₁ v₂ := by
-  cases ref with
-  | scalLe lvl hi =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | scal s =>
-      cases s with
-      | any =>
-        refine ⟨hv.1, ?_⟩
-        cases t with
-        | bits n => exact ⟨Nat.zero_le _, href.2 n v₁ v₂ hl1 hl2, Nat.one_dvd _⟩
-        | bool | float _ | pair _ _ => trivial
-      | range lo hi' st =>
-        dsimp only [refineKind]
-        split
-        · next hle =>
-          refine ⟨hv.1, ?_⟩
-          cases t with
-          | bits n =>
-            have hhi := href.2 n v₁ v₂ hl1 hl2
-            rcases hv.2 with ⟨hlo, hhi', hdvd⟩
-            refine ⟨hlo, Nat.le_min.mpr ⟨hhi', hhi⟩, ?_⟩
-            split
-            · next heq =>
-              simp only [beq_iff_eq] at heq
-              have : v₁.toNat = lo := by omega
-              rw [this, Nat.sub_self]; exact Nat.dvd_refl 0
-            · exact hdvd
-          | bool | float _ | pair _ _ => trivial
-        · exact hv
-      | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => exact hv
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
-  | scalGe lvl lo =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | scal s =>
-      cases s with
-      | regCap r lo' =>
-        refine ⟨hv.1, ?_⟩
-        cases t with
-        | bits n =>
-          by_cases hn : n = 64
-          · subst hn
-            have hlo := href.2 64 v₁ v₂ hl1 hl2
-            rcases hv.2 with ⟨hr, hlo', hhi'⟩
-            exact ⟨hr, Nat.max_le.mpr ⟨hlo', hlo⟩, hhi'⟩
-          · unfold ScalRel; split <;> simp_all
-        | bool | float _ | pair _ _ => trivial
-      | totalCap lo' =>
-        refine ⟨hv.1, ?_⟩
-        cases t with
-        | bits n =>
-          by_cases hn : n = 64
-          · subst hn
-            have hlo := href.2 64 v₁ v₂ hl1 hl2
-            rcases hv.2 with ⟨hlo', hhi', hf1, hf2⟩
-            exact ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi', hf1, hf2⟩
-          · unfold ScalRel; split <;> simp_all
-        | bool | float _ | pair _ _ => trivial
-      | baseCap r lo' =>
-        refine ⟨hv.1, ?_⟩
-        cases t with
-        | bits n =>
-          by_cases hn : n = 64
-          · subst hn
-            have hlo := href.2 64 v₁ v₂ hl1 hl2
-            rcases hv.2 with ⟨hr, hlo', hhi', hf1, hf2⟩
-            exact ⟨hr, Nat.max_le.mpr ⟨hlo', hlo⟩, hhi', hf1, hf2⟩
-          · unfold ScalRel; split <;> simp_all
-        | bool | float _ | pair _ _ => trivial
-      | range lo' hi st =>
-        dsimp only [refineKind]
-        split
-        · next hle =>
-          refine ⟨hv.1, ?_⟩
-          cases t with
-          | bits n =>
-            have hlo := href.2 n v₁ v₂ hl1 hl2
-            rcases hv.2 with ⟨hlo', hhi, hdvd⟩
-            refine ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi, ?_⟩
-            split
-            · next heq =>
-              simp only [beq_iff_eq] at heq
-              have : v₁.toNat = max lo' lo := by omega
-              rw [this, Nat.sub_self]; exact Nat.dvd_refl 0
-            · split
-              · next hle' =>
-                rw [Nat.max_eq_left hle']; exact hdvd
-              · exact Nat.one_dvd _
-          | bool | float _ | pair _ _ => trivial
-        · exact hv
-      | any | invTotalCap | invBaseCap _ => exact hv
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
-  | ptrNonNull lvl r bnd =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | optPtr r' bnd' =>
-      dsimp only [refineKind]
-      split
-      · next hcond =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-        rcases hcond with ⟨rfl, rfl⟩
-        have ht := valRel_bits64_of_nonScal rfl hv; subst ht
-        exact href.2 v₁ v₂ hl1 hl2 hv
-      · exact hv
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
-  | hdrNonNull lvl r off =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | optHdr r' off' =>
-      dsimp only [refineKind]
-      split
-      · next hcond =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-        rcases hcond with ⟨rfl, rfl⟩
-        have ht := valRel_bits64_of_nonScal rfl hv; subst ht
-        exact href.2 v₁ v₂ hl1 hl2 hv
-      · exact hv
-    | scal _ | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optPtrOff _ | wrapLimit _ => exact hv
-  | ptrStrictInReg lvl r =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | ptr r' b =>
-      dsimp only [refineKind]
+  unfold refineKind; split <;> try exact hv
+  · cases k <;> try exact hv
+    rename_i hi s; cases s <;> try exact hv
+    · refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+      exact ⟨Nat.zero_le _, href.2 _ v₁ v₂ hl1 hl2, Nat.one_dvd _⟩
+    · rename_i lo' hi' st
+      dsimp only; split <;> try exact hv
+      refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+      have hhi := href.2 _ v₁ v₂ hl1 hl2
+      rcases hv.2 with ⟨hlo, hhi', hdvd⟩
+      refine ⟨hlo, Nat.le_min.mpr ⟨hhi', hhi⟩, ?_⟩
       split
       · next heq =>
-        simp only [beq_iff_eq] at heq; subst heq
-        have ht := valRel_bits64_of_nonScal rfl hv; subst ht
-        exact href.2 v₁ v₂ hl1 hl2 ⟨b, hv⟩
-      · exact hv
-    | scal _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
-  | ptrGeLo lvl r lo =>
-    dsimp only [BranchRef.lvl] at hl1 hl2
-    cases k with
-    | ptr r' b =>
-      cases b with
-      | bnd lo' sl =>
-        dsimp only [refineKind]
-        split
-        · next heq =>
-          simp only [beq_iff_eq] at heq; subst heq
-          have ht := valRel_bits64_of_nonScal rfl hv; subst ht
-          exact href.2 v₁ v₂ hl1 hl2 lo' sl hv
-        · exact hv
-      | unbnd | strictInReg => exact hv
-    | scal _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
+        simp only [beq_iff_eq] at heq
+        rw [show v₁.toNat = lo' by omega, Nat.sub_self]; exact Nat.dvd_refl 0
+      · exact hdvd
+  · cases k <;> try exact hv
+    rename_i lo s; cases s <;> try exact hv
+    · rename_i lo' hi' st
+      dsimp only; split <;> try exact hv
+      refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+      have hlo := href.2 _ v₁ v₂ hl1 hl2
+      rcases hv.2 with ⟨hlo', hhi, hdvd⟩
+      refine ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi, ?_⟩
+      split
+      · next heq =>
+        simp only [beq_iff_eq] at heq
+        rw [show v₁.toNat = max lo' lo by omega, Nat.sub_self]; exact Nat.dvd_refl 0
+      · split
+        · next hle' => rw [Nat.max_eq_left hle']; exact hdvd
+        · exact Nat.one_dvd _
+    all_goals
+      rcases hv with ⟨rfl, hsv⟩
+      refine ⟨rfl, ?_⟩
+      cases t with
+      | bits n =>
+        by_cases hn : n = 64
+        · subst hn
+          have hlo := href.2 64 v₁ v₁ hl1 hl2
+          dsimp only [ScalRel] at hsv ⊢
+          first
+          | exact ⟨hsv.1, Nat.max_le.mpr ⟨hsv.2.1, hlo⟩, hsv.2.2⟩
+          | exact ⟨Nat.max_le.mpr ⟨hsv.1, hlo⟩, hsv.2⟩
+        · unfold ScalRel; split <;> first | trivial | simp_all
+      | _ => trivial
+  all_goals
+    cases k <;> try exact hv
+    (try cases ‹PtrBnd›) <;> dsimp only <;> (try split) <;> try exact hv
+  all_goals
+    next hcond =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      (try rcases hcond with ⟨rfl, rfl⟩) <;> (try subst hcond)
+      obtain rfl := valRel_bits64_of_nonScal rfl hv
+      first
+      | exact hv
+      | exact href.2 v₁ v₂ hl1 hl2 hv
+      | exact href.2 v₁ v₂ hl1 hl2 ⟨_, hv⟩
+      | exact href.2 v₁ v₂ hl1 hl2 _ _ hv
 
 theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -729,15 +594,9 @@ theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64)
     rw [hm, Nat.mod_eq_of_lt (by omega)]
   rw [hhi_eq]
   have hdisj : (x &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))) &&&
-      (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = 0#64 := by
-    apply BitVec.eq_of_getElem_eq; intro i hi
-    simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero]
-    cases x[i] <;> cases (BitVec.ofNat 64 (2 ^ k - 1))[i] <;> rfl
+      (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = 0#64 := by bv_bit_grind
   have hor : (x &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))) |||
-      (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = x := by
-    apply BitVec.eq_of_getElem_eq; intro i hi
-    simp only [BitVec.getElem_or, BitVec.getElem_and, BitVec.getElem_not]
-    cases x[i] <;> cases (BitVec.ofNat 64 (2 ^ k - 1))[i] <;> rfl
+      (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = x := by bv_bit_grind
   exact (BitVec.add_eq_or_of_and_eq_zero _ _ hdisj).trans hor
 
 theorem bv64_and_highAlign_eq_sub_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :

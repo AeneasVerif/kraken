@@ -1798,9 +1798,8 @@ theorem x64Gpr_opAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Option (S
     (h : x64OpAddrScr scr sa code pas dsts vh = some (c, clob, scrOut, saOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
   unfold x64OpAddrScr at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h0, hmk⟩
-  simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _, _⟩
-  exact x64Gpr_opScr_noLab h0
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h1, h2⟩
+  rcases Prod.mk.inj h2 with ⟨rfl, _⟩; exact x64Gpr_opScr_noLab h1
 
 theorem x64Gpr_cmpMemAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Option (ScrAddr Reg64)}
     {co : CmpOp} {n : Nat} {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
