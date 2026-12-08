@@ -83,8 +83,7 @@ private def collectImportClosure (env : Environment) (root : Name) : Std.HashSet
   let some rootIdx := modNames.idxOf? root | return {}
   let mut idxMap : Std.HashMap Name Nat := {}
   for i in [:modNames.size] do idxMap := idxMap.insert modNames[i]! i
-  let mut mods : Std.HashSet Name := {}
-  let mut stk : Array Name := #[modNames[rootIdx]!]
+  let mut mods : Std.HashSet Name := {}; let mut stk : Array Name := #[modNames[rootIdx]!]
   while !stk.isEmpty do
     let some m := stk.back? | break
     stk := stk.pop
@@ -112,8 +111,9 @@ private def isImpureInitDecl (c : Name) : Bool :=
     c.getRoot == `EIO || c.getRoot == `BaseIO || c.getRoot == `Task
 
 private abbrev PrivCSimp := Std.HashMap Name (Array Lean.Compiler.CSimp.Entry)
-private abbrev PrivData := Environment × Std.HashSet Name × PrivCSimp
-private abbrev NodeRes := Environment × Kernel.Environment × Std.HashSet Name × ConstantInfo
+private abbrev PrivData := Environment × PrivCSimp
+private abbrev NodeRes := Nat × Environment × Kernel.Environment × PrivCSimp × ConstantInfo
+private abbrev VisSet := Std.HashSet (Nat × Name)
 
 private def collectModCSimp (env : Environment) (scopedOnly := false) : PrivCSimp := Id.run do
   let mut out : PrivCSimp := {}
@@ -136,24 +136,34 @@ private def getBaseData (env : Environment) : IO (Std.HashSet Name × PrivCSimp)
     let bd := (collectImportClosure env `Init, collectModCSimp env true)
     set (some (key.1, key.2, bd)); return bd
 
-private initialize privCache : Std.Mutex (List System.FilePath × Array Name × Option PrivData) ←
-  Std.Mutex.new ([], #[], none)
+private initialize privCache : Std.Mutex (List System.FilePath × Array PrivData) ←
+  Std.Mutex.new ([], #[])
 
-private def loadPrivEnvFor (modName : Name) : IO (Option PrivData) :=
+private def getPrivPool : IO (List System.FilePath × Array PrivData) :=
   privCache.atomically do
     if (← Lean.searchPathRef.get).isEmpty then Lean.initSearchPath (← Lean.findSysroot)
-    let sp ← Lean.searchPathRef.get; let (cSp, cRoots, cData?) ← get
-    if cSp == sp then if let some d := cData? then
-      if d.1.header.moduleNames.contains modName then return some d
-    let roots := if cSp == sp && !cRoots.contains modName then cRoots.push modName else #[modName]
-    let load (rs : Array Name) : IO (Option PrivData) := try
-      let env ← importModules (rs.map ({ module := · })) {} (loadExts := false) (level := .private)
-      return some (env, collectImportClosure env `Init, collectModCSimp env)
-    catch _ => return none
-    if let some d ← load roots then set (sp, roots, some d); return some d
-    if roots.size > 1 then if let some d ← load #[modName] then
-      set (sp, #[modName], some d); return some d
-    return none
+    let sp ← Lean.searchPathRef.get; let (cSp, pool) ← get
+    if cSp == sp then return (sp, pool)
+    set (sp, (#[] : Array PrivData)); return (sp, #[])
+
+private def loadPrivEnvFor (modName : Name) : IO (Option (Nat × PrivData × Array PrivData)) :=
+  privCache.atomically do
+    if (← Lean.searchPathRef.get).isEmpty then Lean.initSearchPath (← Lean.findSysroot)
+    let sp ← Lean.searchPathRef.get; let (cSp, p0) ← get
+    let pool : Array PrivData := if cSp == sp then p0 else #[]
+    for h : i in [:pool.size] do
+      if pool[i].1.header.moduleNames.contains modName then return some (i + 1, pool[i], pool)
+    let some env ← (try
+        some <$> importModules #[{ module := modName }] {} (loadExts := false) (level := .private)
+      catch _ => pure none) | return none
+    let pd : PrivData := (env, collectModCSimp env)
+    let pool' := pool.push pd; set (sp, pool'); return some (pool'.size, pd, pool')
+
+private def privModOf? (c : Name) : Option Name :=
+  match Lean.privatePrefix? c with | some (.num p 0) => go p | _ => none
+where go : Name → Option Name
+  | .str p s => if p == Lean.privateHeader then some (.str .anonymous s) else (go p).map (.str · s)
+  | _ => none
 
 private def isDefStubIn (env : Environment) (c : Name) (ci : ConstantInfo) : Bool :=
   ci.isAxiom && Lean.getOriginalConstKind? env c == some .defn
@@ -163,18 +173,23 @@ private def isPureInitStub (inits : Std.HashSet Name) (env : Environment) (cfg :
   cfg.allowInitRuntime && !isImpureInitDecl c &&
     (getModuleName? env c).any fun m => inits.contains m && isPureInitStubModule m
 
-private def resolveStub (cfg : Std3Config) (env : Environment) (inits : Std.HashSet Name)
-    (pd? : Option PrivData) (c : Name) : IO (Option PrivData × Option NodeRes) := do
-  let fromEnv (e : Environment) (ins : Std.HashSet Name) (ci : ConstantInfo) := do
-    if isDefStubIn e c ci && !isPureInitStub ins e cfg c && !isInitModule ins e c then
-      if let some m := getModuleName? e c then if let some pd ← loadPrivEnvFor m then
-        return (some pd, some ((pd.1.checked.get.find? c).elim (e, e.checked.get, ins, ci)
-          (pd.1, pd.1.checked.get, pd.2.1, ·)))
-    return (pd?, some (e, e.checked.get, ins, ci))
-  if let some ci := env.checked.get.find? c then return ← fromEnv env inits ci
-  let some pd := pd? | return (none, none)
-  let some pCi := pd.1.checked.get.find? c | return (pd?, none)
-  fromEnv pd.1 pd.2.1 pCi
+private def resolveNode (cfg : Std3Config) (env : Environment) (inits : Std.HashSet Name)
+    (privs : Array PrivData) (envIdx : Nat) (c : Name) : IO (Array PrivData × Option NodeRes) := do
+  let mkP idx (pd : PrivData) ci : NodeRes := (idx, pd.1, pd.1.checked.get, pd.2, ci)
+  if envIdx > 0 then
+    let some pd := privs[envIdx - 1]? | return (privs, none)
+    return (privs, (pd.1.checked.get.find? c).map (mkP envIdx pd))
+  if let some ci := env.checked.get.find? c then
+    if isDefStubIn env c ci && !isPureInitStub inits env cfg c && !isInitModule inits env c then
+      if let some m := getModuleName? env c then
+        if let some (pIdx, pd, privs') ← loadPrivEnvFor m then
+          return (privs', some ((pd.1.checked.get.find? c).elim
+            (0, env, env.checked.get, {}, ci) (mkP pIdx pd)))
+    return (privs, some (0, env, env.checked.get, {}, ci))
+  if let some m := privModOf? c then if env.header.moduleNames.contains m then
+    if let some (pIdx, pd, privs') ← loadPrivEnvFor m then
+      return (privs', (pd.1.checked.get.find? c).map (mkP pIdx pd))
+  return (privs, none)
 
 private def isTrustedMeta (env : Environment) (isRoot : Bool) (c : Name)
     (ci : ConstantInfo) : Bool :=
@@ -199,7 +214,8 @@ private def isPartialPanicSite (inits : Std.HashSet Name) (env : Environment)
       ((m == `Init.GetElem || ms.startsWith "Init.Data.") && isBang))) ||
     ((ms.startsWith "Std.Data." || ms.startsWith "Std.Internal.List.") && isBang) ||
     (m == `Kraken.X64.Semantics && c == `unresolvedLabel) ||
-    (m == `Kraken.AArch64.Semantics && c == `Labels.label!)
+    (m == `Kraken.AArch64.Semantics &&
+      (c == `Labels.label! || c == `Labels.label!_of_label? || c == `Labels.label!_eq_get!_label?))
 
 private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bool :=
   (ci matches .opaqueInfo _) || Lean.getOriginalConstKind? env c == some .opaque
@@ -210,8 +226,8 @@ private def wfOpaqueFix1 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaq
 private def wfOpaqueFix2 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix₂
 private def listAttachWithImpl : Name := mkPriv `Init.Data.List.Attach `List.attachWithImpl
 
-private def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment)
-    (c : Name) (ci : ConstantInfo) : Bool :=
+private def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment) (c : Name)
+    (ci : ConstantInfo) : Bool :=
   if ci.isUnsafe || env.contains (c ++ `_unsafe_rec) ||
       (Lean.Compiler.getImplementedBy? env c).isSome then false
   else if !Lean.isExtern env c then
@@ -219,37 +235,34 @@ private def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment)
     (c == ``Lean.opaqueId && isInitModule initMods env c) ||
     (c == stdIterIdOpaque && getModuleName? env c == some `Init.Data.Iterators.Basic &&
       initMods.contains `Init.Data.Iterators.Basic)
-  else match getModuleName? env c with
-    | some m => initMods.contains m && match m with
-      | `Init.Prelude => c == ``mixHash || c == ``mixHash32 || c == ``String.hash ||
-          c == ``System.Platform.getNumBits
-      | `Init.Data.ByteArray.Basic => c == ``ByteArray.hash
-      | `Init.Data.String.Bootstrap =>
-        c.getPrefix == `String.Internal || c.getPrefix == `Substring.Raw.Internal ||
-          c.getPrefix == `String.Pos.Raw.Internal
-      | _ => false
-    | none => false
+  else (getModuleName? env c).any fun m => initMods.contains m && match m with
+    | `Init.Prelude => c == ``mixHash || c == ``mixHash32 || c == ``String.hash ||
+        c == ``System.Platform.getNumBits
+    | `Init.Data.ByteArray.Basic => c == ``ByteArray.hash
+    | `Init.Data.String.Bootstrap =>
+      c.getPrefix == `String.Internal || c.getPrefix == `Substring.Raw.Internal ||
+        c.getPrefix == `String.Pos.Raw.Internal
+    | _ => false
 
-private def isWFExtrinsicFixOpaque (initMods : Std.HashSet Name) (env : Environment)
-    (c : Name) (ci : ConstantInfo) : Bool :=
+private def isWFExtrinsicFixOpaque (initMods : Std.HashSet Name) (env : Environment) (c : Name)
+    (ci : ConstantInfo) : Bool :=
   !ci.isUnsafe && !Lean.isExtern env c && (Lean.Compiler.getImplementedBy? env c).isNone &&
     getModuleName? env c == some `Init.WFExtrinsicFix && initMods.contains `Init.WFExtrinsicFix &&
     (c == wfOpaqueFix1 || c == wfOpaqueFix2 || c == ``WellFounded.opaqueFix₃)
 
 private def isWFExtrinsicFixImpl (initMods : Std.HashSet Name) (env : Environment)
-    (checkedEnv : Kernel.Environment) (cfg : Std3Config) (c imp : Name) (ci : ConstantInfo) :
-    Bool :=
+    (checked : Kernel.Environment) (cfg : Std3Config) (c imp : Name) (ci : ConstantInfo) : Bool :=
   cfg.allowInitRuntime && !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c &&
     ((c == ``List.attachWith && imp == listAttachWithImpl &&
       getModuleName? env c == some `Init.Data.List.Attach &&
       getModuleName? env imp == some `Init.Data.List.Attach &&
-      initMods.contains `Init.Data.List.Attach &&
-      !Lean.isExtern env imp && (Lean.Compiler.getImplementedBy? env imp).isNone) ||
+      initMods.contains `Init.Data.List.Attach && !Lean.isExtern env imp &&
+      (Lean.Compiler.getImplementedBy? env imp).isNone) ||
      (getModuleName? env c == some `Init.WFExtrinsicFix &&
       ((c == ``WellFounded.extrinsicFix && imp == wfOpaqueFix1) ||
        (c == ``WellFounded.extrinsicFix₂ && imp == wfOpaqueFix2) ||
        (c == ``WellFounded.extrinsicFix₃ && imp == ``WellFounded.opaqueFix₃)) &&
-      (checkedEnv.find? imp).any (isWFExtrinsicFixOpaque initMods env imp)))
+      (checked.find? imp).any (isWFExtrinsicFixOpaque initMods env imp)))
 
 private def isTrustedInitDef (initMods : Std.HashSet Name) (env : Environment) (cfg : Std3Config)
     (c : Name) (ci : ConstantInfo) : Bool :=
@@ -261,8 +274,7 @@ private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Envi
     (ci : ConstantInfo) : Bool := Id.run do
   if !cfg.allowInitRuntime || ci.isUnsafe || isOpaqueDecl env c ci ||
       isImpureInitDecl c || !isInitModule initMods env c then return false
-  let mut cur := impName
-  let mut seen : Std.HashSet Name := ({} : Std.HashSet Name).insert c
+  let mut cur := impName; let mut seen : Std.HashSet Name := ({} : Std.HashSet Name).insert c
   for _ in [:32] do
     if seen.contains cur || !isInitModule initMods env cur || isImpureInitDecl cur then return false
     seen := seen.insert cur
@@ -272,20 +284,15 @@ private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Envi
     cur := nxt
   return false
 
-private def pushU (arr : Array Name) (n : Name) : Array Name :=
-  if arr.contains n then arr else arr.push n
+private def pushU (a : Array Name) (n : Name) : Array Name := if a.contains n then a else a.push n
 
-private def collectFVarLabels (lctx : LocalContext) (e : Expr) : Array String := Id.run do
-  let mut out : Array String := #[]
-  for fid in (Lean.collectFVars {} e).fvarIds do
+private def collectFVarLabels (lctx : LocalContext) (e : Expr) : Array String :=
+  (Lean.collectFVars {} e).fvarIds.foldl (init := #[]) fun out fid =>
     let lbl := (lctx.find? fid).elim s!"<fvar {fid.name}>" fun d => s!"{d.userName} ({fid.name})"
-    if !out.contains lbl then out := out.push lbl
-  return out
+    if out.contains lbl then out else out.push lbl
 
 private def peelNLams : Nat → Expr → Option Expr
-  | 0, e => some e
-  | k + 1, .lam _ _ body _ => peelNLams k body
-  | _, _ => none
+  | 0, e => some e | k + 1, .lam _ _ b _ => peelNLams k b | _, _ => none
 
 /-- Verify that `(c, impName)` is genuinely Lean 4's compiler-synthesized `T.ctorIdx` and
 `T.ctorIdx._impl` for a safe multi/zero-constructor `inductive` `T` in the same module, matching
@@ -293,40 +300,37 @@ both the `T.casesOn` kernel body (`0 .. numCtors - 1`) and `getObjTagNat` `_impl
 private def isGenuineCtorIdxImpl (privateEnv : Environment)
     (checkedEnv : Kernel.Environment) (c impName : Name) (ci : ConstantInfo) : Bool := Id.run do
   let .str indName "ctorIdx" := c | return false
-  unless impName == Name.str c "_impl" do return false
-  let some (.inductInfo indVal) := checkedEnv.find? indName | return false
-  if indVal.isUnsafe || indVal.numCtors == 1 then return false
-  let some (.defnInfo cVal) := some ci | return false
-  if cVal.safety != .safe || Lean.isExtern privateEnv c then return false
-  unless Lean.isProtected privateEnv c && Lean.isProtected privateEnv impName do return false
+  if impName != Name.str c "_impl" then return false
+  let some (.inductInfo iv) := checkedEnv.find? indName | return false
+  let some (.defnInfo cv) := some ci | return false
   let mIdx := privateEnv.getModuleIdxFor? indName
-  unless privateEnv.getModuleIdxFor? c == mIdx && privateEnv.getModuleIdxFor? impName == mIdx do
-    return false
-  unless cVal.levelParams == indVal.levelParams do return false
-  let arity := indVal.numParams + indVal.numIndices + 1
-  let some cBody := peelNLams arity cVal.value | return false
+  if iv.isUnsafe || iv.numCtors == 1 || cv.safety != .safe || Lean.isExtern privateEnv c ||
+      !Lean.isProtected privateEnv c || !Lean.isProtected privateEnv impName ||
+      privateEnv.getModuleIdxFor? c != mIdx || privateEnv.getModuleIdxFor? impName != mIdx ||
+      cv.levelParams != iv.levelParams then return false
+  let arity := iv.numParams + iv.numIndices + 1
+  let some cBody := peelNLams arity cv.value | return false
   let (fn, args) := (cBody.getAppFn, cBody.getAppArgs)
-  let expArgs := indVal.numParams + 1 + indVal.numIndices + 1 + indVal.numCtors
-  let expLvls := Level.one :: indVal.levelParams.map Level.param
-  unless fn == Expr.const (mkCasesOnName indName) expLvls && args.size == expArgs do return false
-  for j in [:indVal.numParams] do
-    unless args[j]! == Expr.bvar (indVal.numIndices + indVal.numParams - j) do return false
-  for k in [:indVal.numIndices] do
-    unless args[indVal.numParams + 1 + k]! == Expr.bvar (indVal.numIndices - k) do return false
-  unless args[indVal.numParams + 1 + indVal.numIndices]! == Expr.bvar 0 do return false
-  let altsStart := indVal.numParams + 1 + indVal.numIndices + 1
-  for i in [:indVal.numCtors] do
-    let some ctorName := indVal.ctors[i]? | return false
+  let expLvls := Level.one :: iv.levelParams.map Level.param
+  let altsStart := iv.numParams + 1 + iv.numIndices + 1
+  unless fn == Expr.const (mkCasesOnName indName) expLvls &&
+      args.size == altsStart + iv.numCtors do return false
+  for j in [:iv.numParams] do
+    unless args[j]! == Expr.bvar (iv.numIndices + iv.numParams - j) do return false
+  for k in [:iv.numIndices] do
+    unless args[iv.numParams + 1 + k]! == Expr.bvar (iv.numIndices - k) do return false
+  unless args[iv.numParams + 1 + iv.numIndices]! == Expr.bvar 0 do return false
+  for i in [:iv.numCtors] do
+    let some ctorName := iv.ctors[i]? | return false
     let some (.ctorInfo ctorVal) := checkedEnv.find? ctorName | return false
     let some altBody := peelNLams ctorVal.numFields args[altsStart + i]! | return false
     unless altBody == Expr.lit (.natVal i) do return false
   let some (.defnInfo impVal) := checkedEnv.find? impName | return false
-  if Lean.isExtern privateEnv impName ||
-      (Lean.Compiler.getImplementedBy? privateEnv impName).isSome then return false
-  unless impVal.levelParams == indVal.levelParams && impVal.type == cVal.type &&
-      impVal.safety == .unsafe && impVal.hints == .opaque do return false
-  let some impBody := peelNLams arity impVal.value | return false
-  let .app (.app (.const tagFn [_]) indTy) (.bvar 0) := impBody | return false
+  if Lean.isExtern privateEnv impName || (Lean.Compiler.getImplementedBy? privateEnv impName).isSome
+      || impVal.levelParams != iv.levelParams || impVal.type != cv.type ||
+      impVal.safety != .unsafe || impVal.hints != .opaque then return false
+  let some (.app (.app (.const tagFn [_]) indTy) (.bvar 0)) := peelNLams arity impVal.value
+    | return false
   return tagFn == ``getObjTagNat && indTy.getAppFn.constName? == some indName
 
 private def bvDecideBasicMod : Name := `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
@@ -349,8 +353,7 @@ private def isGenuineBVDecideHashConsOverride (privateEnv : Environment)
   impName == Name.str c "_override" && getModuleName? privateEnv c == some bvDecideBasicMod &&
   getModuleName? privateEnv impName == some bvDecideBasicMod &&
   match checkedEnv.find? impName with
-  | some (.defnInfo impVal) =>
-    impVal.levelParams == ci.levelParams && impVal.type == ci.type &&
+  | some (.defnInfo v) => v.levelParams == ci.levelParams && v.type == ci.type &&
       !Lean.isExtern privateEnv impName &&
       (Lean.Compiler.getImplementedBy? privateEnv impName).isNone
   | _ => false
@@ -359,108 +362,107 @@ private abbrev AuditEnvM := ReaderT Environment Id
 private instance : MonadEnv AuditEnvM where getEnv := read; modifyEnv _ := pure ()
 
 private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
-    (visitedInit : Std.HashSet Name := {}) : CoreM (Std3Report × Std.HashSet Name) :=
-    withoutExporting do
-  let privateEnv := (← getEnv).setExporting false; let mut privData? : Option PrivData := none
+    (visitedInit : VisSet := {}) : CoreM (Std3Report × VisSet) := withoutExporting do
+  let privateEnv := (← getEnv).setExporting false; let mut privs := (← getPrivPool).2
   let (initMods, modCSimp) ← getBaseData privateEnv
   let csimpMap := (Lean.Compiler.CSimp.ext.getState privateEnv).map
   let mut allAxioms : Std.HashSet Name := {}
-  let mut visited : Std.HashSet Name := visitedInit; let mut stack : Array Name := roots
-  let mut scan : Std3Report := {}
+  let mut visited : VisSet := roots.foldl (init := visitedInit) fun s r => s.erase (0, r)
+  let mut stack : Array (Nat × Name) := roots.map (0, ·); let mut scan : Std3Report := {}
   while !stack.isEmpty do
-    let some c := stack.back? | break
+    let some (envIdx, c) := stack.back? | break
     stack := stack.pop
-    if visited.contains c then continue
-    visited := visited.insert c
-    let (pdNext?, resolved?) ← resolveStub cfg privateEnv initMods privData? c; privData? := pdNext?
+    if visited.contains (envIdx, c) then continue
+    visited := visited.insert (envIdx, c)
+    let (privs', resolved?) ← resolveNode cfg privateEnv initMods privs envIdx c; privs := privs'
     match resolved? with
     | none =>
-      if Lean.isMarkedMeta privateEnv c || privData?.any (Lean.isMarkedMeta ·.1 c) then
+      if Lean.isMarkedMeta privateEnv c ||
+          (envIdx > 0 && (privs[envIdx - 1]?).any (Lean.isMarkedMeta ·.1 c)) then
         scan := { scan with metaDecls := pushU scan.metaDecls c }
       scan := { scan with missingDecls := pushU scan.missingDecls c }
-    | some (curEnv, curChecked, curInitMods, ci) =>
+    | some (curIdx, curEnv, curChecked, curCSimp, ci) =>
+      if curIdx != envIdx then
+        if visited.contains (curIdx, c) then continue
+        visited := visited.insert (curIdx, c)
       let isThmStub := ci.isAxiom && Lean.getOriginalConstKind? curEnv c == some .thm
-      if (privateEnv.find? c).isSome then
+      if curIdx == 0 && (privateEnv.find? c).isSome then
         for ax in ← Lean.collectAxioms c do allAxioms := allAxioms.insert ax
       else if isThmStub then
-        let pAxs : Array Name := (Lean.collectAxioms c : AuditEnvM (Array Name)).run curEnv
-        for ax in pAxs do allAxioms := allAxioms.insert ax
+        for ax in Id.run ((Lean.collectAxioms c : AuditEnvM (Array Name)).run curEnv) do
+          allAxioms := allAxioms.insert ax
       if Lean.isMarkedMeta curEnv c && !isTrustedMeta curEnv (roots.contains c) c ci then
         scan := { scan with metaDecls := pushU scan.metaDecls c }
       if ci.isUnsafe then scan := { scan with unsafeDecls := pushU scan.unsafeDecls c }
-      let isPartialDef : Bool := match ci with | .defnInfo v => v.safety == .partial | _ => false
+      let isPartialDef := match ci with | .defnInfo v => v.safety == .partial | _ => false
       let (isOp, isDefStub) := (isOpaqueDecl curEnv c ci, isDefStubIn curEnv c ci)
       if ci.isAxiom && !isOp && !isDefStub && !isThmStub then allAxioms := allAxioms.insert c
       let badOp := isPartialDef ||
-        (isOp && !(cfg.allowInitRuntime && (isTrustedOpaque curInitMods curEnv c ci ||
-          isWFExtrinsicFixOpaque curInitMods curEnv c ci))) ||
-        (isDefStub && !isPureInitStub curInitMods curEnv cfg c) ||
+        (isOp && !(cfg.allowInitRuntime && (isTrustedOpaque initMods curEnv c ci ||
+          isWFExtrinsicFixOpaque initMods curEnv c ci))) ||
+        (isDefStub && !isPureInitStub initMods curEnv cfg c) ||
         (!isOp && !isDefStub && isImpureInitDecl c && !Lean.isExtern curEnv c &&
           (Lean.Compiler.getImplementedBy? curEnv c).isNone)
       if badOp then scan := { scan with opaqueOrStubDecls := pushU scan.opaqueOrStubDecls c }
       if let some impName := Lean.Compiler.getImplementedBy? curEnv c then
-        let impOk :=
-          isTrustedInitImplementedBy curInitMods curEnv curChecked cfg c impName ci ||
-          isWFExtrinsicFixImpl curInitMods curEnv curChecked cfg c impName ci ||
+        let impOk := isTrustedInitImplementedBy initMods curEnv curChecked cfg c impName ci ||
+          isWFExtrinsicFixImpl initMods curEnv curChecked cfg c impName ci ||
           isGenuineCtorIdxImpl curEnv curChecked c impName ci ||
           isGenuineBVDecideHashConsOverride curEnv curChecked cfg c impName ci
         if !impOk && !scan.implementedByDecls.contains (c, impName) then
           scan := { scan with implementedByDecls := scan.implementedByDecls.push (c, impName) }
-      if Lean.isExtern curEnv c && !isTrustedInitDef curInitMods curEnv cfg c ci then
+      if Lean.isExtern curEnv c && !isTrustedInitDef initMods curEnv cfg c ci then
         scan := { scan with externDecls := pushU scan.externDecls c }
       let addCs (h : Array Lean.Compiler.CSimp.Entry) (m : PrivCSimp) :=
         if m.isEmpty then h else (m[c]?.getD #[]).foldl
           (fun a p => if a.any (·.thmName == p.thmName) then a else a.push p) h
-      let csimpHits := addCs (addCs ((csimpMap.find? c).elim #[] (#[·])) modCSimp)
-        (if let some pd := privData? then pd.2.2 else {})
-      for entry in csimpHits do
-        let csimpOk := cfg.allowInitRuntime && isInitModule curInitMods curEnv c &&
-          isInitModule curInitMods curEnv entry.thmName &&
-          isInitModule curInitMods curEnv entry.toDeclName && !isImpureInitDecl entry.toDeclName
-        if !csimpOk then
-          let triple := (c, entry.toDeclName, entry.thmName)
-          if !scan.csimpDecls.contains triple then
-            scan := { scan with csimpDecls := scan.csimpDecls.push triple }
-        if !visited.contains entry.thmName then stack := stack.push entry.thmName
-        if !visited.contains entry.toDeclName then stack := stack.push entry.toDeclName
-      stack := ci.type.foldConsts stack (fun d s => if visited.contains d then s else s.push d)
-      let skipPanic := isPartialPanicSite curInitMods curEnv cfg c
+      let csimpHits := addCs (addCs ((csimpMap.find? c).elim #[] (#[·])) modCSimp) curCSimp
+      let pushK (s : Array (Nat × Name)) i d := if visited.contains (i, d) then s else s.push (i, d)
+      for e in csimpHits do
+        let tI := if curIdx > 0 && (curChecked.find? e.thmName).isNone then 0 else curIdx
+        let dI := if curIdx > 0 && (curChecked.find? e.toDeclName).isNone then 0 else curIdx
+        let envOf i := if i == 0 then privateEnv else curEnv
+        let csimpOk := cfg.allowInitRuntime && isInitModule initMods curEnv c &&
+          isInitModule initMods (envOf tI) e.thmName &&
+          isInitModule initMods (envOf dI) e.toDeclName && !isImpureInitDecl e.toDeclName
+        if !csimpOk && !scan.csimpDecls.contains (c, e.toDeclName, e.thmName) then
+          scan := { scan with csimpDecls := scan.csimpDecls.push (c, e.toDeclName, e.thmName) }
+        stack := pushK (pushK stack tI e.thmName) dI e.toDeclName
+      stack := ci.type.foldConsts stack (fun d s => pushK s curIdx d)
+      let skipPanic := isPartialPanicSite initMods curEnv cfg c
       match ci.value? (allowOpaque := true) with
-      | some val =>
-        stack := val.foldConsts stack fun d s =>
-          if (skipPanic && isPanicLeaf d) || visited.contains d then s else s.push d
+      | some val => stack := val.foldConsts stack fun d s =>
+          if skipPanic && isPanicLeaf d then s else pushK s curIdx d
       | none => match ci with
-        | .inductInfo v =>
-          for d in v.all ++ v.ctors do if !visited.contains d then stack := stack.push d
-        | .ctorInfo v => if !visited.contains v.induct then stack := stack.push v.induct
-        | .recInfo v => for d in v.all do if !visited.contains d then stack := stack.push d
+        | .inductInfo v => for d in v.all ++ v.ctors do stack := pushK stack curIdx d
+        | .ctorInfo v => stack := pushK stack curIdx v.induct
+        | .recInfo v => for d in v.all do stack := pushK stack curIdx d
         | _ => pure ()
-  let sortedAxioms := allAxioms.toArray.qsort Name.lt
-  let disallowed := sortedAxioms.filter fun ax => !allowedStd3Axioms.contains ax
-  return ({ scan with axioms := sortedAxioms, disallowedAxioms := disallowed }, visited)
+  let axs := allAxioms.toArray.qsort Name.lt
+  let bad := axs.filter (!allowedStd3Axioms.contains ·)
+  return ({ scan with axioms := axs, disallowedAxioms := bad }, visited)
 
-private def buildViolations (scan : Std3Report) (fvarNames : Array String)
-    (hasMVar hasLevelMVar hasLevelParam : Bool) (kernelErr? : Option String) :
-    Array String := Id.run do
+private def buildViolations (s : Std3Report) (fvars : Array String)
+    (hasMVar hasLevelMVar hasLevelParam : Bool) (kErr? : Option String) : Array String := Id.run do
   let mut vs : Array String := #[]
-  if !fvarNames.isEmpty then
-    vs := vs.push s!"local hypothesis / section variable (FVar): \
-      {", ".intercalate fvarNames.toList}"
+  if !fvars.isEmpty then
+    vs := vs.push s!"local hypothesis / section variable (FVar): {", ".intercalate fvars.toList}"
   if hasMVar then vs := vs.push "unresolved expression metavariable (MVar)"
   if hasLevelMVar then vs := vs.push "unresolved universe level metavariable (LevelMVar)"
   if hasLevelParam then vs := vs.push "unbound universe level parameter (Level.param)"
-  for c in scan.missingDecls do vs := vs.push s!"unknown / unchecked constant: {c}"
-  for ax in scan.disallowedAxioms do vs := vs.push s!"disallowed axiom outside std3: {ax}"
-  for u in scan.unsafeDecls do vs := vs.push s!"unsafe declaration in transitive closure: {u}"
-  for m in scan.metaDecls do vs := vs.push s!"meta declaration in transitive closure: {m}"
-  for o in scan.opaqueOrStubDecls do
-    vs := vs.push s!"partial / opaque / unexposed declaration in transitive closure: {o}"
-  for (c, imp) in scan.implementedByDecls do
+  let add xs p a := xs.foldl (fun v x => v.push s!"{p}{x}") a
+  for (xs, p) in #[(s.missingDecls, "unknown / unchecked constant: "),
+      (s.disallowedAxioms, "disallowed axiom outside std3: "),
+      (s.unsafeDecls, "unsafe declaration in transitive closure: "),
+      (s.metaDecls, "meta declaration in transitive closure: "),
+      (s.opaqueOrStubDecls, "partial / opaque / unexposed declaration in transitive closure: ")] do
+    vs := add xs p vs
+  for (c, imp) in s.implementedByDecls do
     vs := vs.push s!"@[implemented_by {imp}] override in transitive closure: {c}"
-  for (c, toD, thm) in scan.csimpDecls do
+  for (c, toD, thm) in s.csimpDecls do
     vs := vs.push s!"@[csimp] override {c} -> {toD} (via {thm}) in transitive closure"
-  for e in scan.externDecls do vs := vs.push s!"@[extern] declaration in transitive closure: {e}"
-  if let some kerr := kernelErr? then vs := vs.push s!"kernel type-check failed: {kerr}"
+  vs := add s.externDecls "@[extern] declaration in transitive closure: " vs
+  if let some kerr := kErr? then vs := vs.push s!"kernel type-check failed: {kerr}"
   return vs
 
 private def fmtKernelEx (ex : Kernel.Exception) : CoreM String := do
@@ -472,36 +474,37 @@ private def hasUnboundLevelParam (allowed : List Name) (e : Expr) : Bool :=
 private def mkReport (s : Std3Report) (fvarNames : Array String)
     (hasMVar hasLevelMVar hasLevelParam : Bool) (kernelError? : Option String) : Std3Report :=
   let vs := buildViolations s fvarNames hasMVar hasLevelMVar hasLevelParam kernelError?
-  { s with
-    fvarNames := fvarNames, hasMVar := hasMVar, hasLevelMVar := hasLevelMVar,
-    hasLevelParam := hasLevelParam, kernelError? := kernelError?, violations := vs }
+  { s with fvarNames, hasMVar, hasLevelMVar, hasLevelParam, kernelError?, violations := vs }
+
+private def checkKernelVal (env : Environment) (e : Expr) (exp? : Option Expr := none)
+    (vTag := "") (mismatch := "kernel-inferred type is not defeq to expected type") :
+    CoreM (Option Expr × Option String) := do
+  match Kernel.check env {} e with
+  | .error ex => return (none, some s!"{vTag}{← fmtKernelEx ex}")
+  | .ok kty =>
+    let some exp := exp? | return (some kty, none)
+    match Kernel.check env {} exp with
+    | .error ex => return (some kty, some s!"expected type invalid: {← fmtKernelEx ex}")
+    | .ok _ => match Kernel.isDefEq env {} kty exp with
+      | .error ex => return (some kty, some (← fmtKernelEx ex))
+      | .ok false => return (some kty, some mismatch) | .ok true => return (some kty, none)
 
 private def auditExprStd3Core (h : Expr) (expectedType? : Option Expr := none)
-    (cfg : Std3Config := {}) (visitedInit : Std.HashSet Name := {}) :
-    MetaM (Std3Report × Std.HashSet Name) := do
+    (cfg : Std3Config := {}) (visitedInit : VisSet := {}) : MetaM (Std3Report × VisSet) := do
   let h ← instantiateMVars h; let expectedType? ← expectedType?.mapM instantiateMVars
   let elabTy? ← try some <$> (inferType h >>= instantiateMVars) catch _ => pure none
   let lctx ← getLCtx; let mut fvars := collectFVarLabels lctx h
-  let mut hasMVar := h.hasMVar; let mut hasLevelMVar := h.hasLevelMVar
-  let mut hasLevelParam := h.hasLevelParam
-  for e? in [elabTy?, expectedType?] do
-    if let some e := e? then
-      for lbl in collectFVarLabels lctx e do if !fvars.contains lbl then fvars := fvars.push lbl
-      hasMVar := hasMVar || e.hasMVar; hasLevelMVar := hasLevelMVar || e.hasLevelMVar
-      hasLevelParam := hasLevelParam || e.hasLevelParam
+  let mut (hasMVar, hasLevelMVar, hasLevelParam) := (h.hasMVar, h.hasLevelMVar, h.hasLevelParam)
+  for e? in [elabTy?, expectedType?] do if let some e := e? then
+    for lbl in collectFVarLabels lctx e do if !fvars.contains lbl then fvars := fvars.push lbl
+    hasMVar := hasMVar || e.hasMVar; hasLevelMVar := hasLevelMVar || e.hasLevelMVar
+    hasLevelParam := hasLevelParam || e.hasLevelParam
   let privateEnv := (← getEnv).setExporting false
-  let mut kernelErr? : Option String := none; let mut kernelTy? : Option Expr := none
+  let mut (kernelErr?, kernelTy?) : Option String × Option Expr := (none, none)
   if fvars.isEmpty && !hasMVar && !hasLevelMVar && !hasLevelParam then
-    match Kernel.check privateEnv {} h with
-    | .error ex => kernelErr? := some (← fmtKernelEx ex)
-    | .ok kty =>
-      kernelTy? := some kty; hasLevelParam := hasLevelParam || kty.hasLevelParam
-      if let some exp := expectedType? then match Kernel.check privateEnv {} exp with
-        | .error ex => kernelErr? := some s!"expected type invalid: {← fmtKernelEx ex}"
-        | .ok _ => match Kernel.isDefEq privateEnv {} kty exp with
-          | .error ex => kernelErr? := some (← fmtKernelEx ex)
-          | .ok false => kernelErr? := some "kernel-inferred type is not defeq to expected type"
-          | .ok true => pure ()
+    let (kt?, ke?) ← checkKernelVal privateEnv h expectedType?
+    kernelTy? := kt?; kernelErr? := ke?
+    if let some kty := kt? then hasLevelParam := hasLevelParam || kty.hasLevelParam
   let roots := #[elabTy?, kernelTy?, expectedType?].foldl (init := h.getUsedConstants) fun r t? =>
     t?.elim r (r ++ ·.getUsedConstants)
   let (scan, seen) ← scanConstantClosure roots cfg visitedInit
@@ -522,70 +525,75 @@ def ensureStd3Closed (h : Expr) (cfg : Std3Config := {}) : MetaM Unit := do
 /-- Like `ensureStd3Closed`, also checking in the Lean kernel (`Kernel.isDefEq`) that `h` has
 type `expectedType`. -/
 def ensureStd3ClosedOfType (h expectedType : Expr) (cfg : Std3Config := {}) : MetaM Unit := do
-  let rep ← auditExprStd3 h (some expectedType) cfg
-  unless rep.isOk do throwError "{rep.formatErrors "typed expression"}"
+  let r ← auditExprStd3 h (some expectedType) cfg
+  unless r.isOk do throwError "{r.formatErrors "typed expression"}"
 
 private abbrev EnvStamp := Name × Nat × Nat × Nat × Nat × Nat
 
 private def envStamp (env : Environment) : EnvStamp :=
   let pe := env.setExporting false; let ce := pe.checked.get
-  let nConsts := ce.constants.map₂.foldl (init := 0) fun n _ _ => n + 1
+  let (nC, nCs) := (ce.constants.map₂.foldl (init := 0) fun n _ _ => n + 1,
+    (Lean.Compiler.CSimp.ext.getState pe).map.map₂.foldl (init := 0) fun n _ _ => n + 1)
   let nImp := (Lean.Compiler.implementedByAttr.ext.getState pe).1.length
   let nExt := (Lean.externAttr.ext.getState pe).1.length
-  let nCsimp := (Lean.Compiler.CSimp.ext.getState pe).map.map₂.foldl (init := 0) fun n _ _ => n + 1
-  (pe.header.mainModule, pe.header.moduleNames.size, nConsts, nImp, nExt, nCsimp)
+  (pe.header.mainModule, pe.header.moduleNames.size, nC, nImp, nExt, nCs)
 
 /-- Opaque witness of constants already verified `std3`-clean in a single read-only `env`. -/
 structure Std3Session where
   private mk ::
   private cfg : Std3Config := {}
   private stamp : EnvStamp := default
-  private seen : Std.HashSet Name := {}
+  private sp : List System.FilePath := []
+  private seen : VisSet := {}
   deriving Inhabited
 
 /-- Like `ensureStd3ClosedOfType`, reusing and extending `sess` within a read-only `env` pass. -/
 def ensureStd3ClosedOfTypeIn (sess : Std3Session) (h expectedType : Expr)
     (cfg : Std3Config := {}) : MetaM Std3Session := do
-  let st := envStamp (← getEnv)
-  let init := if sess.cfg == cfg && sess.stamp == st then sess.seen else {}
+  let st := envStamp (← getEnv); let sp := (← getPrivPool).1
+  let init := if sess.cfg == cfg && sess.stamp == st && sess.sp == sp then sess.seen else {}
   let (rep, seen) ← auditExprStd3Core h (some expectedType) cfg init
   unless rep.isOk do throwError "{rep.formatErrors "typed expression"}"
-  return { cfg, stamp := st, seen }
+  return { cfg, stamp := st, sp, seen }
+
+private def auditDeclStd3Core (d : Name) (cfg : Std3Config := {})
+    (visitedInit : VisSet := {}) : CoreM (Std3Report × VisSet) := do
+  let privateEnv := (← getEnv).setExporting false
+  let some ci := privateEnv.checked.get.find? d | return ({
+    missingDecls := #[d], violations := #[s!"unknown declaration: {d}"] }, visitedInit)
+  let mut (hasFVar, hasMVar, hasLvlMVar) := (ci.type.hasFVar, ci.type.hasMVar, ci.type.hasLevelMVar)
+  let mut (hasLevelParam, kernelErr?) := (hasUnboundLevelParam ci.levelParams ci.type, none)
+  if let some val := ci.value? (allowOpaque := true) then
+    hasFVar := hasFVar || val.hasFVar; hasMVar := hasMVar || val.hasMVar
+    hasLvlMVar := hasLvlMVar || val.hasLevelMVar
+    hasLevelParam := hasLevelParam || hasUnboundLevelParam ci.levelParams val
+  let fvars := if hasFVar then #["<fvar in declaration>"] else #[]
+  if !hasFVar && !hasMVar && !hasLvlMVar && !hasLevelParam then
+    match Kernel.check privateEnv {} ci.type with
+    | .error ex => kernelErr? := some s!"type invalid: {← fmtKernelEx ex}"
+    | .ok _ => if let some val := ci.value? (allowOpaque := true) then
+      kernelErr? := (← checkKernelVal privateEnv val (some ci.type) "value invalid: "
+        "declaration value type not defeq to declared type").2
+  let (scan, seen) ← scanConstantClosure #[d] cfg visitedInit
+  return (mkReport scan fvars hasMVar hasLvlMVar hasLevelParam kernelErr?, seen)
 
 /-- Audit a declared constant `declName` in the current environment against `std3`, closure
 purity (`unsafe` / `@[implemented_by]` / `@[extern]`), and `Lean.Kernel.check`. -/
-def auditDeclStd3 (declName : Name) (cfg : Std3Config := {}) : CoreM Std3Report := do
-  let privateEnv := (← getEnv).setExporting false
-  let checkedEnv := privateEnv.checked.get
-  let some ci := checkedEnv.find? declName | return {
-    missingDecls := #[declName], violations := #[s!"unknown declaration: {declName}"] }
-  let mut hasFVar := ci.type.hasFVar; let mut hasMVar := ci.type.hasMVar
-  let mut hasLevelMVar := ci.type.hasLevelMVar; let mut kernelErr? : Option String := none
-  let mut hasLevelParam := hasUnboundLevelParam ci.levelParams ci.type
-  if let some val := ci.value? (allowOpaque := true) then
-    hasFVar := hasFVar || val.hasFVar; hasMVar := hasMVar || val.hasMVar
-    hasLevelMVar := hasLevelMVar || val.hasLevelMVar
-    hasLevelParam := hasLevelParam || hasUnboundLevelParam ci.levelParams val
-  let fvars : Array String := if hasFVar then #["<fvar in declaration>"] else #[]
-  if !hasFVar && !hasMVar && !hasLevelMVar && !hasLevelParam then
-    match Kernel.check privateEnv {} ci.type with
-    | .error ex => kernelErr? := some s!"type invalid: {← fmtKernelEx ex}"
-    | .ok _ =>
-      if let some val := ci.value? (allowOpaque := true) then
-        match Kernel.check privateEnv {} val with
-        | .error ex => kernelErr? := some s!"value invalid: {← fmtKernelEx ex}"
-        | .ok kty => match Kernel.isDefEq privateEnv {} kty ci.type with
-          | .error ex => kernelErr? := some (← fmtKernelEx ex)
-          | .ok false => kernelErr? := some "declaration value type not defeq to declared type"
-          | .ok true => pure ()
-  let (scan, _) ← scanConstantClosure #[declName] cfg
-  return mkReport scan fvars hasMVar hasLevelMVar hasLevelParam kernelErr?
+def auditDeclStd3 (declName : Name) (cfg : Std3Config := {}) : CoreM Std3Report :=
+  (·.1) <$> auditDeclStd3Core declName cfg
+
+private initialize declCleanCache :
+    Std.Mutex (Option (EnvStamp × List System.FilePath × Std3Config × VisSet)) ← Std.Mutex.new none
 
 /-- Core `CoreM` guard: verify declared constant `declName` is valid in a `std3`-only
 environment, throwing a crisp diagnostic listing every exact violation on failure. -/
 def checkDeclStd3 (declName : Name) (cfg : Std3Config := {}) : CoreM Unit := do
-  let rep ← auditDeclStd3 declName cfg
+  let st := envStamp (← getEnv); let sp := (← getPrivPool).1
+  let init ← declCleanCache.atomically do return match ← get with
+    | some (s0, sp0, c0, v) => if s0 == st && sp0 == sp && c0 == cfg then v else {} | none => {}
+  let (rep, seen) ← auditDeclStd3Core declName cfg init
   unless rep.isOk do throwError "{rep.formatErrors s!"declaration `{declName}`"}"
+  declCleanCache.atomically do set (some (st, sp, cfg, seen))
 
 end LeanQbe.T.Native.Std3Guard
 

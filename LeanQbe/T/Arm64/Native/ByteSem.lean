@@ -53,7 +53,7 @@ out-of-range PCs stutter. -/
       let off := pcNat - baseNat
       let word := readU32LE img.text off
       match decodeWord word with
-      | none => .unimplemented s!"stepB: undecodable word {word} at offset {off}"
+      | none => .unimplemented s!"stepB: undecodable word {word.toNat} at offset {off}"
       | some dec =>
         match decodeToKraken img.text off dec with
         | none => .unimplemented s!"stepB: unsupported op at offset {off}"
