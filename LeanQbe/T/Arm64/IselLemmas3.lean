@@ -11,8 +11,6 @@ Scratch-preserving fallback `armOpScr_keep_fallsTo`, scratch-aware ALU/compare/s
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
@@ -146,7 +144,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                  (by simp only [RegWidth.bits, MemWidth.bits]
                      rw [BitVec.setWidth_setWidth_of_le _ hn64, hra32, hz, BitVec.shiftLeft_zero])
                  (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-                 (by simpa [OpCode.wp, lift2] using hwp)
+                 (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp)
              · simp only [hamt0, Bool.false_eq_true, ↓reduceIte]
                have hamt : cb.toNat % 8 < 8 := Nat.mod_lt _ (by decide)
                have hpos : 0 < cb.toNat % 8 :=
@@ -173,7 +173,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                          decide_true, Bool.true_and] at hbi
                        simp [hlt, hbi])
                  (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-                 (by simpa [OpCode.wp, lift2] using hwp))
+                 (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp))
           | (refine armKeepFin1 rfl d _ rfl (rv := va >>> (vb.toNat % 8))
                (armWp_mono (by
                  rw [emitClean_cons, emitClean_nil]
@@ -183,7 +185,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                      simp only [t_step_simp]
                      rw [ubfm_lshr_subword (Or.inl rfl) _ hra32 (Nat.mod_lt _ (by decide)),
                        ← setWidth64_of_zext (by decide : 8 ≤ 32)]
-                     exact hk _ rfl) ?_) (by simpa [OpCode.wp, lift2] using hwp)
+                     exact hk _ rfl) ?_) (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp)
              rintro s' rfl
              exact ⟨⟨hn64, by dsimp only [armMach]; rw [get_wr_same,
                BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq, hcb]⟩,
@@ -199,7 +203,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                 (by rw [BitVec.setWidth_setWidth_of_le _ hn64,
                   sbfm_ashr_subword (Or.inl rfl) _ hra32 (Nat.mod_lt _ (by decide)), hcb])
                 (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-              (by simpa [OpCode.wp, lift2] using hwp))
+              (by
+                dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                simpa using hwp))
         · -- n = 16
           simp only [show (16 == 32 || 16 == 64) = false from rfl, Bool.false_eq_true, ↓reduceIte,
             Option.some.injEq, Prod.mk.injEq] at hc
@@ -216,7 +222,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                  (by simp only [RegWidth.bits, MemWidth.bits]
                      rw [BitVec.setWidth_setWidth_of_le _ hn64, hra32, hz, BitVec.shiftLeft_zero])
                  (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-                 (by simpa [OpCode.wp, lift2] using hwp)
+                 (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp)
              · simp only [hamt0, Bool.false_eq_true, ↓reduceIte]
                have hamt : cb.toNat % 16 < 16 := Nat.mod_lt _ (by decide)
                have hpos : 0 < cb.toNat % 16 :=
@@ -243,7 +251,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                          decide_true, Bool.true_and] at hbi
                        simp [hlt, hbi])
                  (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-                 (by simpa [OpCode.wp, lift2] using hwp))
+                 (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp))
           | (refine armKeepFin1 rfl d _ rfl (rv := va >>> (vb.toNat % 16))
                (armWp_mono (by
                  rw [emitClean_cons, emitClean_nil]
@@ -253,7 +263,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                      simp only [t_step_simp]
                      rw [ubfm_lshr_subword (Or.inr rfl) _ hra32 (Nat.mod_lt _ (by decide)),
                        ← setWidth64_of_zext (by decide : 16 ≤ 32)]
-                     exact hk _ rfl) ?_) (by simpa [OpCode.wp, lift2] using hwp)
+                     exact hk _ rfl) ?_) (by
+                   dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                   simpa using hwp)
              rintro s' rfl
              exact ⟨⟨hn64, by dsimp only [armMach]; rw [get_wr_same,
                BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq, hcb]⟩,
@@ -269,7 +281,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                 (by rw [BitVec.setWidth_setWidth_of_le _ hn64,
                   sbfm_ashr_subword (Or.inr rfl) _ hra32 (Nat.mod_lt _ (by decide)), hcb])
                 (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-              (by simpa [OpCode.wp, lift2] using hwp))
+              (by
+                dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                simpa using hwp))
         · -- n = 32
           simp only [show (32 == 32 || 32 == 64) = true from rfl, ↓reduceIte,
             Option.some.injEq, Prod.mk.injEq] at hc
@@ -282,7 +296,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
               (by simp only [RegWidth.bits, MemWidth.bits, BitVec.setWidth_setWidth_of_le _ hn64,
                 BitVec.setWidth_eq, hra])
               (fun _ => by simp only [RegWidth.bits, MemWidth.bits, hra]))
-              (fun _ => rfl) (by simpa [OpCode.wp, lift2, hz] using hwp)
+              (fun _ => rfl) (by
+                dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                simpa [hz] using hwp)
           · simp only [hamt0, Bool.false_eq_true, ↓reduceIte]
             first
             | exact armKeepFinBits rfl d _ rfl (armWrDst_scr_of_eq hn64 d hdS hscr
@@ -321,7 +337,9 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
               (by rw [BitVec.setWidth_eq] at hra; simp only [RegWidth.bits, MemWidth.bits,
                 BitVec.setWidth_eq, hra])
               (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz)
-              (by simpa [OpCode.wp, lift2, hz] using hwp)
+              (by
+                dsimp only [OpCode.wp, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+                simpa [hz] using hwp)
           · simp only [hamt0, Bool.false_eq_true, ↓reduceIte]
             first
             | exact armKeepFinBits rfl d _ rfl (armWrDst_scr_of_eq hn64 d hdS hscr
@@ -346,7 +364,7 @@ private theorem armOpScr_keep_shift_fallsTo {h : Host} {k n : Nat} {scr : List (
                   BitVec.setWidth_eq, BitVec.setWidth_eq]; rfl)
                 (fun h => by cases h)) (fun hz => by dsimp only [armZeroExtOp] at hz; cases hz) hwp
 
-theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64)}
+public theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64)}
     {sig rs : List Ty} {code : OpCode sig rs} {pas : Tup (PArg Reg Empty ArmCond) sig}
     {dsts : Tup (PDst Reg Empty ArmCond) rs} {vh : VariantHint}
     {c : List Directive} {clob : FlagMask} {vs : Tup Val sig} {P : Tup Val rs → Prop}
@@ -453,7 +471,7 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
     · cases hc
     rename_i hok; simp only [Bool.and_self, List.contains_eq_mem, decide_eq_true_eq] at hok
     have hn64 := mem_armWidths_le_64 hok; have hnw := mem_armWidths_le_armWidth hok
-    have hwp' : P (va, ()) := by simpa [OpCode.wp, toBits, ofBits] using hwp
+    have hwp' : P (va, ()) := by dsimp only [OpCode.wp, toBits, ofBits] at hwp; simpa using hwp
     have h32 : armZeroExtOp (.bitcast (.bits m) (.bits m) htu) (pa, ())
         (.gpr (.reg d), ()) = true → m = 32 := fun hz => by
       rcases mem_armWidths hok with rfl | rfl | rfl | rfl <;> first | rfl | cases hz
@@ -551,7 +569,9 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
       exact armKeepFinBits rfl d _ rfl (armWrDst_scr_of_eq hn64 d hdS hscr
         (armMovImm_wp d ((-cv).setWidth 64) s)
         (by rw [BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq])
-        (fun hn32 => by subst hn32; rfl)) h32 (by simpa [OpCode.wp, lift1] using hwp)
+        (fun hn32 => by subst hn32; rfl)) h32 (by
+          dsimp only [OpCode.wp, lift1, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+          simpa using hwp)
     | gpr r => cases r with | SP => simp at hc | reg rx =>
       simp only [Option.some.injEq, Prod.mk.injEq] at hc
       rcases hc with ⟨rfl, rfl⟩
@@ -562,7 +582,9 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
         (by rw [BitVec.setWidth_setWidth_of_le _ hn64, setWidth_neg_of_le hnw,
           BitVec.setWidth_setWidth_of_le _ hnw, hrx])
         (fun hn32 => by subst hn32; rw [show (armWidthOf 32).bits = 32 from rfl, hrx]))
-        h32 (by simpa [OpCode.wp, lift1] using hwp)
+        h32 (by
+          dsimp only [OpCode.wp, lift1, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+          simpa using hwp)
   case «not».refl t =>
     rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
@@ -577,7 +599,7 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
         have hcb : cb = a := trel1_inv hrel; subst hcb
         refine armKeepFin1 rfl d _ rfl (rv := !cb)
           (armWp_mono (armMovImm_wp d (BitVec.ofNat 64 (!cb).toNat) s) ?_)
-          (by simpa [OpCode.wp, lift1] using hwp)
+          (by dsimp only [OpCode.wp, lift1] at hwp; simpa using hwp)
         rintro s' rfl
         exact ⟨by simp [GprHolds, get_wr_same],
           fun _ => abiGprHolds_bool_01' (get_wr_same s d _), rfl,
@@ -587,7 +609,7 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
         have hpc : cond.interp s.status = a := trel1_inv hrel
         refine armKeepFin1 rfl d _ rfl (rv := !a) (armWp_mono (by
           rw [emitClean_cons, emitClean_nil]; exact armCset64_wp d (armNegCond cond) s) ?_)
-          (by simpa [OpCode.wp, lift1] using hwp)
+          (by dsimp only [OpCode.wp, lift1] at hwp; simpa using hwp)
         rintro s' rfl
         refine ⟨by simp [GprHolds, get_wr_same, armNegCond_interp, hpc],
           fun _ => abiGprHolds_bool_01' (by simp [get_wr_same, armNegCond_interp, hpc]), rfl,
@@ -601,7 +623,7 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
           exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
             simp only [t_step_simp, ConstExpr.interp!, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
               RegWidth.bits]
-            exact hk _ rfl) ?_) (by simpa [OpCode.wp, lift1] using hwp)
+            exact hk _ rfl) ?_) (by dsimp only [OpCode.wp, lift1] at hwp; simpa using hwp)
         rintro s' rfl
         refine ⟨?_, (fun hz => by cases hz), rfl,
           frame_wr d _ List.mem_cons_self maskNone, scrOk_wr_nonScr hscr hdS⟩
@@ -627,7 +649,9 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
         exact armKeepFinBits rfl d _ rfl (rv := ~~~cv) (armWrDst_scr_of_eq hn64 d hdS hscr
           (armMovImm_wp d ((~~~cv).setWidth 64) s)
           (by rw [BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq])
-          (fun hn32 => by subst hn32; rfl)) h32 (by simpa [OpCode.wp, lift1] using hwp)
+          (fun hn32 => by subst hn32; rfl)) h32 (by
+            dsimp only [OpCode.wp, lift1, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+            simpa using hwp)
       | gpr r => cases r with | SP => simp at hc | reg rx =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hc
         rcases hc with ⟨rfl, rfl⟩
@@ -638,7 +662,9 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
           (by apply BitVec.eq_of_getLsbD_eq; intro i hi
               rcases mem_armWidths hn with rfl | rfl | rfl | rfl <;> simp [hi, armWidthOf, ← hrx])
           (fun hn32 => by subst hn32; rw [show (armWidthOf 32).bits = 32 from rfl, hrx]))
-          h32 (by simpa [OpCode.wp, lift1] using hwp)
+          h32 (by
+            dsimp only [OpCode.wp, lift1, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hwp
+            simpa using hwp)
   all_goals
     rename_i t
     rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩ <;> try exact False.elim vr.elim
@@ -647,11 +673,11 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
     all_goals try simp at hkeep
     exact armOpScr_keep_shift_fallsTo rfl d rfl
       (by first | exact Or.inl rfl | exact Or.inr (Or.inl rfl) | exact Or.inr (Or.inr rfl))
-      (by simpa [armKeepScr] using hkeep) hc hdsts hscr hrel hwp
+      (by dsimp only [armKeepScr] at hkeep ⊢; simpa using hkeep) hc hdsts hscr hrel hwp
 
 /-! ## 4. Scratch-Aware ALU / Compare / Select Helper `armOpScr_alu_spec` (`OPT-7b`) -/
 
-theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
+public theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     (bk : ArmBinK) {code : OpCode [.bits n, .bits n] [.bits n]}
     {pa pb : PArg Reg Empty ArmCond (.bits n)} (d : XReg)
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
@@ -720,7 +746,7 @@ theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     · simpa [tupDstGprs] using hfr
 
 
-theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
+public theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     (o : CmpOp) {pa pb : PArg Reg Empty ArmCond (.bits n)} (dst : PDst Reg Empty ArmCond .bool)
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
     {va vb : BitVec n} {P : Tup Val [.bool] → Prop} {s : MachineData} {post : MachineState → Prop}
@@ -756,7 +782,7 @@ theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
         ⟨⟨hres, .cons hpd .nil, habi, hfc, hm, hs,
           fun hr => congrArg UInt64.toBitVec (hx16 hr)⟩, hfr⟩)
 
-theorem armOpScr_sel_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
+public theorem armOpScr_sel_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     {pc : PArg Reg Empty ArmCond .bool} {pa pb : PArg Reg Empty ArmCond (.bits n)} (d : XReg)
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
     {vc : Bool} {va vb : BitVec n} {P : Tup Val [.bits n] → Prop}
@@ -1097,7 +1123,7 @@ private theorem armLeaArithScr_wp [Host] {sa : Option (ScrAddr Reg)} {w : Nat}
                   (disp.toBitVec.setWidth w) hadd hrd
                   (by rw [BitVec.setWidth_setWidth_of_le _ hw64, BitVec.setWidth_eq]) hsa
 
-theorem armLeaArithScr_spec {fn h k sa w base? idx sc disp rd c clob saOut vb vi s post}
+public theorem armLeaArithScr_spec {fn h k sa w base? idx sc disp rd c clob saOut vb vi s post}
     (hf : armGpr.leaArithScr? = some fn)
     (hc : fn sa w base? idx sc disp rd = some (c, clob, saOut))
     (hbase : ∀ r, base? = some r → r ∉ armScratch) (hidx : idx ∉ armScratch) (hrd : rd ∉ armScratch)
@@ -1117,7 +1143,7 @@ theorem armLeaArithScr_spec {fn h k sa w base? idx sc disp rd c clob saOut vb vi
       fun _ ⟨hg, hm, hfr, hsa'⟩ =>
         ⟨⟨hg.holds, fun hw _ => by subst hw; exact hg.zero32, hm, hsa'⟩, hfr⟩)
 
-theorem armLeaArithScr_noLab {sa w base? idx sc disp rd c clob saOut}
+public theorem armLeaArithScr_noLab {sa w base? idx sc disp rd c clob saOut}
     (hc : armLeaArithScr sa w base? idx sc disp rd = some (c, clob, saOut)) (l : Sym) :
     Kraken.Directive.label l ∉ c := by
   dsimp only [armLeaArithScr] at hc
@@ -1313,7 +1339,7 @@ private theorem armLeaArithZextScr_wp [Host] {sa : Option (ScrAddr Reg)}
                 rintro s' ⟨hg, hm, hfr, hsa'⟩
                 simpa [BitVec.setWidth_eq, Option.isSome_some] using ⟨hg.holds, hm, hfr, hsa'⟩
 
-theorem armLeaArithZextScr_spec {fn h k sa base? idx shift disp rd c clob saOut vb vi s post}
+public theorem armLeaArithZextScr_spec {fn h k sa base? idx shift disp rd c clob saOut vb vi s post}
     (hf : armGpr.leaArithZextScr? = some fn)
     (hc : fn sa base? idx shift disp rd = some (c, clob, saOut))
     (hbase : ∀ r, base? = some r → r ∉ armScratch) (hidx : idx ∉ armScratch) (hrd : rd ∉ armScratch)
@@ -1330,7 +1356,7 @@ theorem armLeaArithZextScr_spec {fn h k sa base? idx shift disp rd c clob saOut 
     (armWp_mono (armLeaArithZextScr_wp hc hbase hidx hrd hsa hvb hvi)
       fun _ ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, h2, h4⟩, h3⟩)
 
-theorem armLeaArithZextScr_noLab {sa base? idx shift disp rd c clob saOut}
+public theorem armLeaArithZextScr_noLab {sa base? idx shift disp rd c clob saOut}
     (hc : armLeaArithZextScr sa base? idx shift disp rd = some (c, clob, saOut)) (l : Sym) :
     Kraken.Directive.label l ∉ c := by
   dsimp only [armLeaArithZextScr] at hc
@@ -1340,7 +1366,7 @@ theorem armLeaArithZextScr_noLab {sa base? idx shift disp rd c clob saOut}
   exact emitClean_noLab ci l
 
 
-theorem armLeaArith_spec {h : Host} {k w : Nat} {base? : Option Reg} {idx : Reg}
+public theorem armLeaArith_spec {h : Host} {k w : Nat} {base? : Option Reg} {idx : Reg}
     {sc : AddrScale} {disp : Int64} {rd : Reg} {c : List Directive} {clob : FlagMask}
     {vb vi : BitVec w} {s : MachineData} {post : MachineState → Prop}
     (hc_in : armGpr.leaArith w base? idx sc disp rd = some (c, clob))
@@ -1362,7 +1388,7 @@ theorem armLeaArith_spec {h : Host} {k w : Nat} {base? : Option Reg} {idx : Reg}
       saOut vb vi s post rfl hscr hbase hidx hrd trivial hvb hvi).conseq
     fun _ ⟨hg, _, hm, _⟩ _ => ⟨hg, hm⟩
 
-theorem armLeaArith_zero32 (_ : armGpr.zeroUpper32LeaArith = true) {h : Host} {k : Nat}
+public theorem armLeaArith_zero32 (_ : armGpr.zeroUpper32LeaArith = true) {h : Host} {k : Nat}
     {base? : Option Reg} {idx : Reg} {sc : AddrScale} {disp : Int64} {rd : Reg}
     {c : List Directive} {clob : FlagMask} {vb vi : BitVec 32} {s : MachineData}
     {post : MachineState → Prop}
@@ -1384,13 +1410,13 @@ theorem armLeaArith_zero32 (_ : armGpr.zeroUpper32LeaArith = true) {h : Host} {k
       saOut vb vi s post rfl hscr hbase hidx hrd trivial hvb hvi).conseq
     fun _ ⟨_, hz, hm, _⟩ _ => ⟨hz rfl rfl, hm⟩
 
-theorem armLeaArith_noLab {w : Nat} {base? : Option Reg} {idx : Reg} {sc : AddrScale}
+public theorem armLeaArith_noLab {w : Nat} {base? : Option Reg} {idx : Reg} {sc : AddrScale}
     {disp : Int64} {rd : Reg} {c : List Directive} {clob : FlagMask}
     (hc : armGpr.leaArith w base? idx sc disp rd = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab hc l
 
-theorem armLeaArithZext_wp [Host] (base? : Option Reg) (idx : Reg) (shift : Nat)
+public theorem armLeaArithZext_wp [Host] (base? : Option Reg) (idx : Reg) (shift : Nat)
     (disp : Int64) (rd : Reg) {vb : BitVec 64} {vi : BitVec 32} {c : List Instr}
     {clob : FlagMask} {s : MachineData}
     (hc : armLeaArithZextIns base? idx shift disp rd = some (c, clob))
@@ -1412,7 +1438,7 @@ theorem armLeaArithZext_wp [Host] (base? : Option Reg) (idx : Reg) (shift : Nat)
   exact armWp_mono (armLeaArithZextScr_wp hscr hbase hidx hrd trivial hvb hvi)
     fun _ ⟨h1, h2, h3, _⟩ => ⟨h1, h2, h3⟩
 
-theorem armLeaArithZext_spec {h : Host} {k : Nat} {base? : Option Reg} {idx : Reg}
+public theorem armLeaArithZext_spec {h : Host} {k : Nat} {base? : Option Reg} {idx : Reg}
     {shift : Nat} {disp : Int64} {rd : Reg} {c : List Directive} {clob : FlagMask}
     {vb : BitVec 64} {vi : BitVec 32} {s : MachineData} {post : MachineState → Prop}
     (hc_in : armLeaArithZext base? idx shift disp rd = some (c, clob))
@@ -1435,7 +1461,7 @@ theorem armLeaArithZext_spec {h : Host} {k : Nat} {base? : Option Reg} {idx : Re
       (emitClean ci) cl' saOut vb vi s post rfl hscr hbase hidx hrd trivial hvb hvi).conseq
     fun _ ⟨hg, hm, _⟩ _ => ⟨hg, hm⟩
 
-theorem armLeaArithZext_noLab {base? : Option Reg} {idx : Reg} {shift : Nat}
+public theorem armLeaArithZext_noLab {base? : Option Reg} {idx : Reg} {shift : Nat}
     {disp : Int64} {rd : Reg} {c : List Directive} {clob : FlagMask}
     (hc : armLeaArithZext base? idx shift disp rd = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c :=
@@ -1443,7 +1469,7 @@ theorem armLeaArithZext_noLab {base? : Option Reg} {idx : Reg} {shift : Nat}
 
 /-! ## `PureB` Bounds for `armMulHi` and `armLeaArith*` -/
 
-theorem armMulHi_pureB {isSigned n pa pb rd c cl}
+public theorem armMulHi_pureB {isSigned n pa pb rd c cl}
     (h : armMulHi isSigned n pa pb rd = some (c, cl)) : PureB c :=
   PureB.of_emitCleanPair h (n := 10) fun _ _ h1 => by
     dsimp only [armMulHiIns] at h1; split at h1; · cases h1
@@ -1486,12 +1512,12 @@ private theorem armLeaArithScrIns_pure {sa w base? idx sc disp rd ci cl sa'}
   cases rd <;> cases idx <;> cases base? <;> try cases ‹Reg›
   all_goals pure_ins h
 
-theorem armLeaArithScr_pureB {sa w base? idx sc disp rd ci cl sa'}
+public theorem armLeaArithScr_pureB {sa w base? idx sc disp rd ci cl sa'}
     (h : armLeaArithScr sa w base? idx sc disp rd = some (ci, cl, sa')) :
     PureB ci :=
   PureB.of_map3 h fun _ _ _ => armLeaArithScrIns_pure
 
-theorem armLeaArith_pureB {w base? idx sc disp rd ci cl}
+public theorem armLeaArith_pureB {w base? idx sc disp rd ci cl}
     (h : armLeaArith w base? idx sc disp rd = some (ci, cl)) :
     PureB ci :=
   PureB.of_emitCleanPair h fun _ _ hc => by
@@ -1505,12 +1531,12 @@ private theorem armLeaArithZextScrIns_pure {sa base? idx shift disp rd ci cl sa'
   cases rd <;> cases idx <;> cases base? <;> try cases ‹Reg›
   all_goals pure_ins h
 
-theorem armLeaArithZextScr_pureB {sa base? idx shift disp rd ci cl sa'}
+public theorem armLeaArithZextScr_pureB {sa base? idx shift disp rd ci cl sa'}
     (h : armLeaArithZextScr sa base? idx shift disp rd = some (ci, cl, sa')) :
     PureB ci :=
   PureB.of_map3 h fun _ _ _ => armLeaArithZextScrIns_pure
 
-theorem armLeaArithZext_pureB {base? idx shift disp rd ci cl}
+public theorem armLeaArithZext_pureB {base? idx shift disp rd ci cl}
     (h : armLeaArithZext base? idx shift disp rd = some (ci, cl)) :
     PureB ci :=
   PureB.of_emitCleanPair h fun _ _ hc => by

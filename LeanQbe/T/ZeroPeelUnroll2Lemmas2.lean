@@ -420,7 +420,7 @@ public theorem evalSym2Op_ivSub {is32 ivIsSecond : Bool} {tAcc : Ty} {e1 e2 : Ar
                     simp only [Option.map_eq_some_iff] at hy
                     obtain ⟨_, _, rfl⟩ := hy; trivial
               · rw [dite_eq_right hc2] at h1; cases h1
-          | _ => simp [evalSym2Op1] at h1
+          | _ => dsimp only [evalSym2Op1] at h1; simp at h1
         · intro s1 h1 h2
           cases code with
           | zext m n =>
@@ -473,7 +473,7 @@ public theorem evalSym2Op_ivSub {is32 ivIsSecond : Bool} {tAcc : Ty} {e1 e2 : Ar
               by_cases hc2 : ta = i32
               · subst hc2; simp at h2
               · rw [dite_eq_right hc2] at h1; cases h1
-          | _ => simp [evalSym2Op1] at h1
+          | _ => dsimp only [evalSym2Op1] at h1; simp at h1
         · intro s2 h2
           cases code with
           | copy =>
@@ -535,7 +535,7 @@ public theorem evalSym2Op_ivSub {is32 ivIsSecond : Bool} {tAcc : Ty} {e1 e2 : Ar
                 all_goals
                   simp only [Option.map_eq_some_iff] at hy
                   obtain ⟨_, _, rfl⟩ := hy; trivial
-          | _ => simp [evalSym2Op1] at h2
+          | _ => dsimp only [evalSym2Op1] at h2; simp at h2
   refine ⟨by simp [hSz, hL1, hL2], fun i hi1 hi2 => ?_⟩
   by_cases hlt : i < e1.size
   · have hlt2 : i < e2.size := by omega
@@ -1545,7 +1545,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                 simpa using denoteArg_var_append (vsPre := []) (vsMid := vsIdx) (vsRest :=
                   vsW) hHeadI
               rw [hdI0]; change (OpCode.shl i64).wp (iv.setWidth 64 + oVal, 2#64, ()) _
-              simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
               rw [pushTup_singleton (t := i64)]
               have hShMod : (2#64).toNat % 64 = 2 := rfl
               rw [hShMod, wp_let_op2]
@@ -1560,7 +1560,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                 rw [hLen] at this; simpa [Nat.add_assoc, List.append_assoc] using this
               rw [hdBP, denoteArg_var0]
               change (OpCode.add i64).wp (basePtr, (iv.setWidth 64 + oVal) <<< 2, ()) _
-              simp only [OpCode.wp, Ty.hasFloat, lift2, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
               rw [pushTup_singleton (t := i64)]
               have hPtrEq : basePtr + ((iv.setWidth 64 + oVal) <<< 2) = ptr0 := rfl
               rw [hPtrEq]

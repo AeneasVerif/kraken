@@ -27,8 +27,6 @@ Proves:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Arm64
 
 open Std
@@ -128,7 +126,7 @@ private theorem setRegOrZr_comm {w : RegWidth} (regs : Reg64s) (r1 r2 : RegOrZr 
        have hab : a ≠ b := fun e => hdiff (e ▸ rfl)
        exact Reg64s.setXReg_setXReg_comm regs a b _ _ hab)
 
-theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
+public theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
     (dst : RegOrZr w) (base : RegOrSp .W64) (v : w.type)
     (hnc : regOrZrConflictsBase dst base = false) :
     (regs.setRegOrZr dst v).getRegOrSp base = regs.getRegOrSp base := by
@@ -144,7 +142,7 @@ theorem getRegOrSp_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
       have hne' : a ≠ b := by simpa [regOrZrConflictsBase] using hnc
       cases w <;> simp [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-theorem sp_setRegOrZr {w : RegWidth} (regs : Reg64s) (dst : RegOrZr w) (v : w.type) :
+public theorem sp_setRegOrZr {w : RegWidth} (regs : Reg64s) (dst : RegOrZr w) (v : w.type) :
     (regs.setRegOrZr dst v).SP = regs.SP := by
   rcases dst with ⟨x, wx⟩
   cases w <;> cases x <;> simp
@@ -248,8 +246,8 @@ private theorem pairStoreAux_effects_iff {w : RegWidth} {s1 s2 : RegOrZr w}
       simp only [ho, Option.some.injEq] at h
       subst h
       have hspec := pairOffsets_spec ho
-      simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
-        addrEval_mkUnindexedImm, Effects.All]
+      dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore]
+      simp only [addrEval_mkUnindexedImm, Effects.All]
       rw [checkSP_all_eq b1 o1, checkSP_all_eq b1 lo]
       cases inOrd
       · rcases hspec.2 rfl with ⟨hlo, hhi⟩
@@ -317,8 +315,9 @@ private theorem pairLoadAux_effects_iff {w : RegWidth} {r1 r2 : RegOrZr w}
           (s.regs.setRegOrZr r1 v1).setRegOrZr r2 v2 =
           (s.regs.setRegOrZr r2 v2).setRegOrZr r1 v1 :=
         fun v1 v2 => setRegOrZr_comm s.regs r1 r2 v1 v2 hne
-      simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-        AddrExpr.interpLoad, addrEval_mkUnindexedImm, MachineData.setRegOrZr, Effects.All]
+      dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
+        AddrExpr.interpLoad, MachineData.setRegOrZr]
+      simp only [addrEval_mkUnindexedImm, Effects.All]
       rw [checkSP_all_eq b1 o1, checkSP_all_eq b1 lo]
       cases inOrd
       · rcases hspec.2 rfl with ⟨hlo, hhi⟩
@@ -343,7 +342,7 @@ private theorem pairLoadAux_effects_iff {w : RegWidth} {r1 r2 : RegOrZr w}
           exact ⟨hsp, i1, hi1, hsp, i2, hi2, hpost⟩
   · simp [hcond] at h
 
-theorem pairStep_effects_iff {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp)
+public theorem pairStep_effects_iff {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp)
     [Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -387,7 +386,7 @@ theorem pairStep_effects_iff {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some 
 
 /-! ## 1b. Three-Instruction `3 -> 2` Peephole Bisimulation (`pairStep3_effects_iff`) -/
 
-theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
+public theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
     (r1 : RegOrZr w1) (r2 : RegOrZr w2) (v1 : w1.type) (v2 : w2.type)
     (hnc : regOrZrConflictsReg r1 r2 = false) :
     (regs.setRegOrZr r1 v1).setRegOrZr r2 v2 =
@@ -401,7 +400,7 @@ theorem setRegOrZr_comm_any {w1 w2 : RegWidth} (regs : Reg64s)
        have hab : a ≠ b := by simpa [regOrZrConflictsReg] using hnc
        exact Reg64s.setXReg_setXReg_comm regs a b _ _ hab)
 
-theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
+public theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (d : XReg) (v1 : w.type) (v2 : BitVec 64)
     (hnc : regOrZrConflictsBase r (.low (.reg d) .W64) = false) :
     (regs.setRegOrZr r v1).setXReg d v2 = (regs.setXReg d v2).setRegOrZr r v1 := by
@@ -412,7 +411,7 @@ theorem setXReg_setRegOrZr_comm {w : RegWidth} (regs : Reg64s)
     have hne : a ≠ d := by simpa [regOrZrConflictsBase] using hnc
     cases w <;> exact Reg64s.setXReg_setXReg_comm regs a d _ _ hne
 
-theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
+public theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (d : XReg) (v : BitVec 64)
     (hnc : regOrZrConflictsBase r (.low (.reg d) .W64) = false) :
     (regs.setXReg d v).getRegOrZr r = regs.getRegOrZr r := by
@@ -424,7 +423,7 @@ theorem getRegOrZr_setXReg_of_noConflict {w : RegWidth} (regs : Reg64s)
     cases w <;> simp [Reg64s.getRegOrZr_reg32, Reg64s.getRegOrZr_reg64,
       Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne]
 
-theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
+public theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
     (d : XReg) (v : BitVec 64) (hne : b ≠ .low (.reg d) .W64) :
     (regs.setXReg d v).getRegOrSp b = regs.getRegOrSp b := by
   rcases b with ⟨y, _⟩
@@ -434,7 +433,7 @@ theorem getRegOrSp_setXReg_of_ne (regs : Reg64s) (b : RegOrSp .W64)
     have hne' : d ≠ a := fun e => hne (e ▸ rfl)
     simp [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
+public theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
     (r : RegOrZr w) (a : XReg) (v : w.type)
     (hnc : regOrZrConflictsBase r (.low (.reg a) .W64) = false) :
     (regs.setRegOrZr r v).getXReg a = regs.getXReg a := by
@@ -442,7 +441,7 @@ theorem getXReg_setRegOrZr_of_noConflict {w : RegWidth} (regs : Reg64s)
   simp only [Reg64s.getRegOrSp_reg64] at h
   exact UInt64.eq_of_toBitVec_eq h
 
-theorem offDisjointBytes_addr_ne {o1 o2 : Int64} {s1 s2 : Nat}
+public theorem offDisjointBytes_addr_ne {o1 o2 : Int64} {s1 s2 : Nat}
     (h : offDisjointBytes o1 s1 o2 s2 = true) (hs1 : s1 < 2 ^ 64) (hs2 : s2 < 2 ^ 64)
     (bval : BitVec 64) {i j : Nat} (hi : i < s1) (hj : j < s2) :
     BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
@@ -461,7 +460,7 @@ theorem offDisjointBytes_addr_ne {o1 o2 : Int64} {s1 s2 : Nat}
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
   omega
 
-theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
+public theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
     (h : offDisjoint o1 w1 o2 w2 = true) (bval : BitVec 64)
     {i j : Nat} (hi : i < (w1 : MemWidth).bytes) (hj : j < (w2 : MemWidth).bytes) :
     BitVec.ofInt 64 (bval.signed + o1.toInt) + BitVec.ofNat 64 i ≠
@@ -474,7 +473,7 @@ theorem offDisjoint_addr_ne {o1 o2 : Int64} {w1 w2 : RegWidth}
   rw [hs1, hs2] at h
   exact offDisjointBytes_addr_ne h hb1 hb2 bval hi hj
 
-theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
+public theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
     (hdisj : ∀ i < sc1, ∀ j < sc2, a1 + BitVec.ofNat 64 i ≠ a2 + BitVec.ofNat 64 j) (v1 : Int) :
     Mem.loadInt (Mem.storeInt m a1 sc1 v1) a2 sc2 = Mem.loadInt m a2 sc2 := by
   simp only [mem_loadInt_def, mem_loadBytes_def, mem_storeInt_def, mem_storeBytes_def]
@@ -489,7 +488,7 @@ theorem mem_loadInt_storeInt_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 
   simp only [ExtHashMap.get?_eq_getElem?, ExtHashMap.union_eq, ExtHashMap.getElem?_union, hnone,
     Option.none_or]
 
-theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
+public theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : Nat}
     (hdisj : ∀ i < sc1, ∀ j < sc2, a1 + BitVec.ofNat 64 i ≠ a2 + BitVec.ofNat 64 j)
     (v1 v2 : Int) :
     Mem.storeInt (Mem.storeInt m a1 sc1 v1) a2 sc2 v2 =
@@ -512,7 +511,8 @@ theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : N
     simp only [hnone1, Option.none_or]
 
 /-- 64-bit effective address value computed by both `mkIndexedAddr` and `mkAddIdxX16`. -/
-@[expose] def idxAddrVal (regs : Reg64s) (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) :
+@[expose] public def idxAddrVal (regs : Reg64s) (rb ri : XReg) (zext : Bool)
+    (amt : MemExtendAmount) :
     BitVec 64 :=
   let rbv := (regs.getXReg rb).toBitVec
   let riv := (regs.getXReg ri).toBitVec
@@ -521,7 +521,7 @@ theorem mem_storeInt_comm_disjoint (m : Mem 64) (a1 a2 : BitVec 64) {sc1 sc2 : N
     | .E0 => ext | .E1 => ext <<< 1 | .E2 => ext <<< 2 | .E3 => ext <<< 3
   BitVec.ofInt 64 (rbv.signed + sh)
 
-theorem idxAddrVal_congr {r1 r2 : Reg64s} {rb ri : XReg} {zext : Bool}
+public theorem idxAddrVal_congr {r1 r2 : Reg64s} {rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount}
     (hb : r1.getXReg rb = r2.getXReg rb) (hi : r1.getXReg ri = r2.getXReg ri) :
     idxAddrVal r1 rb ri zext amt = idxAddrVal r2 rb ri zext amt := by
@@ -530,10 +530,10 @@ theorem idxAddrVal_congr {r1 r2 : Reg64s} {rb ri : XReg} {zext : Bool}
 private theorem mkIndexedAddr_eval [Labels] (rb ri : XReg) (zext : Bool)
     (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64) :
     (mkIndexedAddr rb ri zext amt).eval s p = (idxAddrVal s.regs rb ri zext amt, s) := by
-  cases zext <;> cases amt <;>
-    simp [mkIndexedAddr, idxAddrVal, AddrExpr.eval, MemExtRegExpr.interp,
-      BitVec.apply_mem_extend, Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, RegOrZr.base,
-      MemWidth.bits]
+  cases zext <;> cases amt <;> (
+    dsimp only [mkIndexedAddr, idxAddrVal, AddrExpr.eval, MemExtRegExpr.interp]
+    simp [BitVec.apply_mem_extend, Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, RegOrZr.base,
+      MemWidth.bits])
 
 private theorem mkAddIdxX16_all_iff [Labels] (rb ri : XReg) (zext : Bool)
     (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64)
@@ -559,8 +559,9 @@ private theorem mkAddIdxX16_all_iff [Labels] (rb ri : XReg) (zext : Bool)
   | false =>
     cases amt <;> (
       simp only [mkAddIdxX16, Bool.false_eq_true, ↓reduceIte, memExtToInt64, idxAddrVal]
-      simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-        MachineData.setRegOrZr, Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Effects.All]
+      dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
+        MachineData.setRegOrZr]
+      simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Effects.All]
       first
       | rw [show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hsh0]
       | rw [show (Int64.toInt 1).toNat = 1 from rfl, hsh]
@@ -569,10 +570,10 @@ private theorem mkAddIdxX16_all_iff [Labels] (rb ri : XReg) (zext : Bool)
   | true =>
     cases amt <;> (
       simp only [mkAddIdxX16, ↓reduceIte, memExtToExt, idxAddrVal]
-      simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
-        ExtRegExpr.interp, BitVec.apply_extend, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
-        Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits, MemWidth.bits,
-        Effects.All, hext])
+      dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+        ExtRegExpr.interp, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
+      simp only [BitVec.apply_extend, Reg64s.setRegOrSp_reg64,
+        Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, RegOrZr.base, Effects.All, hext])
 
 private theorem movImmDst_all_iff {d2 : Directive} {d : XReg} (hm : movImmDst? d2 = some d) :
     ∃ v : BitVec 64, ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
@@ -596,9 +597,9 @@ private theorem movImmDst_all_iff {d2 : Directive} {d : XReg} (hm : movImmDst? d
     simp only [Option.some.injEq] at hm; subst hm
     refine ⟨BitVec.ofInt 64 (Int64.toInt imm), ?_⟩
     intro _ s p next jmp post
-    simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-      MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, Reg64s.getRegOrZr_xzr,
-      RegWidth.bits, MemWidth.bits, Effects.All]
+    dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
+      MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
+    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrZr_xzr, Effects.All]
     have hz : (0 : BitVec 64) ||| BitVec.ofInt 64 (Int64.toInt imm) =
         BitVec.ofInt 64 (Int64.toInt imm) := BitVec.zero_or
     rw [hz]
@@ -608,7 +609,7 @@ private theorem checkSP_mkIndexedAddr (rb ri : XReg) (zext : Bool) (amt : MemExt
     (s : MachineData) (k : Unit → Effects) :
     (mkIndexedAddr rb ri zext amt).checkSPAlignment s k = k () := rfl
 
-theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
+public theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -620,10 +621,10 @@ theorem str_unindexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
     (next { s with dmem := (Mem.storeInt s.dmem
       (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
       (w : MemWidth).bytes (s.regs.getRegOrZr src).toInt) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
-    addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore]
+  simp only [addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff, Effects.All]
 
-theorem ldr_unindexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
+public theorem ldr_unindexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -634,9 +635,9 @@ theorem ldr_unindexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
     ∃ i, Mem.loadInt s.dmem (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
       (w : MemWidth).bytes = some i ∧
       (next { s with regs := s.regs.setRegOrZr dst (.ofInt (w : MemWidth).bits i) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-    AddrExpr.interpLoad, addrEval_mkUnindexedImm, MachineData.setRegOrZr, checkSP_all_eq,
-    loadAll_iff, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
+    AddrExpr.interpLoad, MachineData.setRegOrZr]
+  simp only [addrEval_mkUnindexedImm, checkSP_all_eq, loadAll_iff, Effects.All]
 
 private theorem str_indexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
     (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64)
@@ -648,8 +649,8 @@ private theorem str_indexed_all_iff [Labels] {w : RegWidth} (src : RegOrZr w)
     (∃ i, Mem.loadInt s.dmem (idxAddrVal s.regs rb ri zext amt) (w : MemWidth).bytes = some i) ∧
     (next { s with dmem := (Mem.storeInt s.dmem (idxAddrVal s.regs rb ri zext amt)
       (w : MemWidth).bytes (s.regs.getRegOrZr src).toInt) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
-    checkSP_mkIndexedAddr, mkIndexedAddr_eval, storeAll_iff, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore]
+  simp only [checkSP_mkIndexedAddr, mkIndexedAddr_eval, storeAll_iff, Effects.All]
 
 private theorem ldr_indexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
     (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64)
@@ -660,9 +661,9 @@ private theorem ldr_indexed_all_iff [Labels] {w : RegWidth} (dst : RegOrZr w)
       s p next jmp).All post ↔
     ∃ i, Mem.loadInt s.dmem (idxAddrVal s.regs rb ri zext amt) (w : MemWidth).bytes = some i ∧
       (next { s with regs := s.regs.setRegOrZr dst (.ofInt (w : MemWidth).bits i) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-    AddrExpr.interpLoad, checkSP_mkIndexedAddr, mkIndexedAddr_eval, MachineData.setRegOrZr,
-    loadAll_iff, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
+    AddrExpr.interpLoad, MachineData.setRegOrZr]
+  simp only [checkSP_mkIndexedAddr, mkIndexedAddr_eval, loadAll_iff, Effects.All]
 
 private theorem pairStep3Idx_store_effects_iff {w : RegWidth} {t1 t2 : RegOrZr w}
     {rb ri : XReg} {zext : Bool} {amt : MemExtendAmount} {o3 : Int64} {dp2 : Directive}
@@ -1001,23 +1002,23 @@ private theorem pairStep3Mem_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
                     jmp1 jmp2 jmp3 j1 j2 post
                 · cases h
 
-theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+public theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
     (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkAddImm64 rd rn imm).interp s p next jmp).All post ↔
       (next (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt))).All post := by
-  simp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
-    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+  dsimp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, wr]
+  simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All]
 
-theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+public theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
     (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkSubImm64 rd rn imm).interp s p next jmp).All post ↔
       (next (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt))).All post := by
-  simp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
-    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+  dsimp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, wr]
+  simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All]
 
 private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2))
@@ -1055,7 +1056,7 @@ private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
           Int.add_zero, BitVec.signed, BitVec.ofInt_toInt, BitVec.ofInt_add,
           RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
 
-theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
+public theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2))
     [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
@@ -1088,7 +1089,7 @@ theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
 
 /-! ## 2. Purity of Paired Directives (`pairStep_isPureDir`, `pairStep3_isPureDir`) -/
 
-theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+public theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     isPureDir d1 = true ∧ isPureDir d2 = true := by
   dsimp only [pairStep?] at h
   cases hc1 : pairCand? d1 with
@@ -1100,7 +1101,7 @@ theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp
       rw [pairCand_toDir hc1, pairCand_toDir hc2]
       cases c1 <;> cases c2 <;> exact ⟨rfl, rfl⟩
 
-theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
+public theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairStoreAux? w s1 b1 o1 s2 b2 o2 = some dp) : isPureDir dp = true := by
   dsimp only [pairStoreAux?] at h
@@ -1110,7 +1111,7 @@ theorem pairStoreAux_isPureDir {w : RegWidth} {s1 s2 : RegOrZr w}
     · subst h; rfl
   · cases h
 
-theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
+public theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairLoadAux? w r1 b1 o1 r2 b2 o2 = some dp) : isPureDir dp = true := by
   dsimp only [pairLoadAux?] at h
@@ -1120,11 +1121,11 @@ theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
     · subst h; rfl
   · cases h
 
-theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+public theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     isPureDir d = true := by
   rw [pairCand_toDir h]; cases c <;> rfl
 
-theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+public theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     isPureDir dp = true := by
   dsimp only [pairStep?] at h
   cases hc1 : pairCand? d1 with
@@ -1196,7 +1197,7 @@ private theorem pairStep3Add_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
         exact ⟨hp1, pairCand_isPureDir hc2, (pairStep_isPureDir hq).2, hp1,
           pairStep_dp_isPureDir hq⟩
 
-theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
+public theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
     isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
     isPureDir dp1 = true ∧ isPureDir dp2 = true := by
@@ -1293,13 +1294,14 @@ theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
 /-! ## 3. Multi-Directive Block Primitives (`interpList`, `aluRW_step`, `otherLoadRW_step`) -/
 
 /-- Sequential interpretation of a list of directives at fixed range `p`. -/
-@[expose] def interpList [Labels] : List Directive → MachineData → Std.Rco Int64 →
+@[expose] public def interpList [Labels] : List Directive → MachineData → Std.Rco Int64 →
     (MachineData → Effects) → (Int64 → MachineData → Effects) → Effects
   | [], s, _, next, _ => next s
   | d :: rest, s, p, next, jmp =>
     d.interp s p (fun s' => interpList rest s' p next jmp) jmp
 
-theorem interpList_all_congr [Labels] {ds : List Directive} (hp : ∀ d ∈ ds, isPureDir d = true)
+public theorem interpList_all_congr [Labels] {ds : List Directive}
+    (hp : ∀ d ∈ ds, isPureDir d = true)
     (s : MachineData) (p1 p2 : Std.Rco Int64) (next1 next2 : MachineData → Effects)
     (jmp1 jmp2 : Int64 → MachineData → Effects) (P1 P2 : MachineState → Prop)
     (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
@@ -1310,7 +1312,7 @@ theorem interpList_all_congr [Labels] {ds : List Directive} (hp : ∀ d ∈ ds, 
     exact isPureDir_all_iff (hp d List.mem_cons_self) s p1 p2 _ _ jmp1 jmp2 P1 P2
       fun s' => ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) s'
 
-theorem interpList_append_all_iff [Labels] {xs ys : List Directive}
+public theorem interpList_append_all_iff [Labels] {xs ys : List Directive}
     (hp : ∀ d ∈ xs, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (P : MachineState → Prop) :
@@ -1322,7 +1324,7 @@ theorem interpList_append_all_iff [Labels] {xs ys : List Directive}
     exact isPureDir_all_iff (hp d List.mem_cons_self) s p p _ _ jmp jmp P P
       fun s' => ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) s'
 
-theorem unindexedImm_eq {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
+public theorem unindexedImm_eq {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
     (h : unindexedImm? a = some (b, o)) : a = mkUnindexedImm b o := by
   cases a with | mk base off =>
     cases off with
@@ -1333,7 +1335,7 @@ theorem unindexedImm_eq {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
       simp only [unindexedImm?, Option.some.injEq, Prod.mk.injEq] at h
       rcases h with ⟨rfl, rfl⟩; rfl
 
-theorem pairMemPair_toDir {d : Directive} {pm : PairMemPair} (h : pairMemPair? d = some pm) :
+public theorem pairMemPair_toDir {d : Directive} {pm : PairMemPair} (h : pairMemPair? d = some pm) :
     d = match pm with
       | .stp w s1 s2 b o => .instr ⟨w, .STP s1 s2 (mkUnindexedImm b o)⟩
       | .ldp w r1 r2 b o => .instr ⟨w, .LDP r1 r2 (mkUnindexedImm b o)⟩ := by
@@ -1346,7 +1348,7 @@ theorem pairMemPair_toDir {d : Directive} {pm : PairMemPair} (h : pairMemPair? d
       rcases Option.map_eq_some_iff.mp h with ⟨⟨b, o⟩, hu, heq⟩
       have ha := unindexedImm_eq hu; subst ha; subst heq; rfl
 
-theorem aluRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
+public theorem aluRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : aluRW? d = some p) : isPureDir d = true := by
   cases d with
   | label _ | byteArray _ | word _ _ => cases h
@@ -1378,18 +1380,18 @@ theorem aluRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
         | pool lp => rcases lp with ⟨ce⟩; cases ce <;> first | rfl | cases h
     | _ => first | rfl | cases h
 
-theorem pairMemPair_isPureDir {d : Directive} {p : PairMemPair}
+public theorem pairMemPair_isPureDir {d : Directive} {p : PairMemPair}
     (h : pairMemPair? d = some p) : isPureDir d = true := by
   rw [pairMemPair_toDir h]; cases p <;> rfl
 
-theorem pureAddrReads_isPure {a : AddrExpr} {rds : List XRegOrSp}
+public theorem pureAddrReads_isPure {a : AddrExpr} {rds : List XRegOrSp}
     (h : pureAddrReads? a = some rds) : isPureAddrExpr a = true := by
   rcases a with ⟨b, off⟩
   cases off with
   | reg _ => rfl
   | imm im => rcases im with ⟨ce, idx⟩; cases ce <;> cases idx <;> first | rfl | cases h
 
-theorem otherLoadRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
+public theorem otherLoadRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : otherLoadRW? d = some p) : isPureDir d = true := by
   cases d with
   | label _ | byteArray _ | word _ _ => cases h
@@ -1408,7 +1410,7 @@ theorem otherLoadRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
       | addr a => rcases a with ⟨_, off⟩; cases off with | imm _ => cases h | reg _ => rfl
     | _ => cases h
 
-theorem isPureMidElem_isPureDir {d : Directive} (h : isPureMidElem d = true) :
+public theorem isPureMidElem_isPureDir {d : Directive} (h : isPureMidElem d = true) :
     isPureDir d = true := by
   dsimp only [isPureMidElem] at h
   simp only [Bool.or_eq_true, Option.isSome_iff_exists] at h
@@ -1418,7 +1420,7 @@ theorem isPureMidElem_isPureDir {d : Directive} (h : isPureMidElem d = true) :
   · exact pairMemPair_isPureDir hp
   · exact otherLoadRW_isPureDir ho
 
-theorem dirCommutesWithCand_isPureDir {c : PairCand} {d : Directive}
+public theorem dirCommutesWithCand_isPureDir {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) : isPureDir d = true := by
   dsimp only [dirCommutesWithCand] at h
   cases ha : aluRW? d with
@@ -1437,7 +1439,7 @@ theorem dirCommutesWithCand_isPureDir {c : PairCand} {d : Directive}
         | some _ => exact otherLoadRW_isPureDir ho
         | none => cases c <;> simp [ho] at h
 
-theorem dirNoReadReg_isPureDir {d : Directive} {x : XReg}
+public theorem dirNoReadReg_isPureDir {d : Directive} {x : XReg}
     (h : dirNoReadReg d x = true) : isPureDir d = true := by
   dsimp only [dirNoReadReg] at h
   cases ha : aluRW? d with
@@ -1456,7 +1458,7 @@ theorem dirNoReadReg_isPureDir {d : Directive} {x : XReg}
         | some _ => exact otherLoadRW_isPureDir ho
         | none => simp [ho] at h
 
-theorem dirNoWriteReg_isPureDir {d : Directive} {x : XReg}
+public theorem dirNoWriteReg_isPureDir {d : Directive} {x : XReg}
     (h : dirNoWriteReg d x = true) : isPureDir d = true := by
   dsimp only [dirNoWriteReg] at h
   cases ha : aluRW? d with
@@ -1475,7 +1477,7 @@ theorem dirNoWriteReg_isPureDir {d : Directive} {x : XReg}
         | some _ => exact otherLoadRW_isPureDir ho
         | none => simp [ho] at h
 
-theorem dirKillsReg_isPureDir {d : Directive} {x : XReg}
+public theorem dirKillsReg_isPureDir {d : Directive} {x : XReg}
     (h : dirKillsReg d x = true) : isPureDir d = true := by
   dsimp only [dirKillsReg] at h
   cases ha : aluRW? d with
@@ -1490,7 +1492,7 @@ theorem dirKillsReg_isPureDir {d : Directive} {x : XReg}
       | some _ => exact otherLoadRW_isPureDir ho
       | none => simp [ho] at h
 
-theorem addIdxExpr_isPureDir {d : Directive}
+public theorem addIdxExpr_isPureDir {d : Directive}
     {p : XReg × XReg × XReg × Bool × MemExtendAmount} (h : addIdxExpr? d = some p) :
     isPureDir d = true := by
   cases d with
@@ -1507,7 +1509,7 @@ theorem addIdxExpr_isPureDir {d : Directive}
       | ADD_s _ _ _ => rfl
       | _ => cases h
 
-theorem validAnchorElem_isPureDir {xb : XReg} {anchor : Int64} {d : Directive}
+public theorem validAnchorElem_isPureDir {xb : XReg} {anchor : Int64} {d : Directive}
     (h : validAnchorElem xb anchor d = true) : isPureDir d = true := by
   dsimp only [validAnchorElem] at h
   cases hc : pairCand? d with
@@ -1518,7 +1520,7 @@ theorem validAnchorElem_isPureDir {xb : XReg} {anchor : Int64} {d : Directive}
     | some _ => exact aluRW_isPureDir ha
     | none => simp [ha] at h
 
-theorem shiftAnchorDir_isPureDir (ra xb : XReg) (anchor : Int64) {d : Directive}
+public theorem shiftAnchorDir_isPureDir (ra xb : XReg) (anchor : Int64) {d : Directive}
     (hp : isPureDir d = true) : isPureDir (shiftAnchorDir ra xb anchor d) = true := by
   dsimp only [shiftAnchorDir]
   cases pairCand? d with
@@ -1528,7 +1530,7 @@ theorem shiftAnchorDir_isPureDir (ra xb : XReg) (anchor : Int64) {d : Directive}
     | store w src b o => dsimp only; split; rfl; exact hp
     | load w dst b o => dsimp only; split; rfl; exact hp
 
-theorem pairGapSplit_isPureDir {orig : List Directive} {sink : Bool} {dp : Directive}
+public theorem pairGapSplit_isPureDir {orig : List Directive} {sink : Bool} {dp : Directive}
     {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid)) :
     isPureDir dp = true ∧ ∀ d ∈ mid, isPureDir d = true := by
   dsimp only [pairGapSplit?] at h
@@ -1555,7 +1557,7 @@ theorem pairGapSplit_isPureDir {orig : List Directive} {sink : Bool} {dp : Direc
           · cases h
   · cases h
 
-theorem pairLocalAux_isPureDir (fuel : Nat) (ds : List Directive)
+public theorem pairLocalAux_isPureDir (fuel : Nat) (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) :
     ∀ d ∈ pairLocalAux fuel ds, isPureDir d = true := by
   induction fuel generalizing ds with
@@ -1611,17 +1613,17 @@ theorem pairLocalAux_isPureDir (fuel : Nat) (ds : List Directive)
             · exact hp _ List.mem_cons_self
             · exact ih (d2 :: rest) (fun x hx => hp x (List.mem_cons_of_mem _ hx)) d hr
 
-theorem pairLocal_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
+public theorem pairLocal_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
     ∀ d ∈ pairLocal ds, isPureDir d = true :=
   pairLocalAux_isPureDir ds.length ds hp
 
-theorem pairLocal2_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
+public theorem pairLocal2_isPureDir (ds : List Directive) (hp : ∀ d ∈ ds, isPureDir d = true) :
     ∀ d ∈ pairLocal2 ds, isPureDir d = true :=
   pairLocal_isPureDir (pairLocal ds) (pairLocal_isPureDir ds hp)
 
 /-! ### Pure ALU & Register-Effect Helpers (`AluStepSpec`, `aluRW_step`) -/
 
-theorem reg64s_ext {r1 r2 : Reg64s} (hsp : r1.SP = r2.SP)
+public theorem reg64s_ext {r1 r2 : Reg64s} (hsp : r1.SP = r2.SP)
     (hx : ∀ r : XReg, r1.getXReg r = r2.getXReg r) : r1 = r2 := by
   cases r1; cases r2
   simp only [Reg64s.mk.injEq]
@@ -1630,7 +1632,7 @@ theorem reg64s_ext {r1 r2 : Reg64s} (hsp : r1.SP = r2.SP)
     hx .X16, hx .X17, hx .X18, hx .X19, hx .X20, hx .X21, hx .X22, hx .X23,
     hx .X24, hx .X25, hx .X26, hx .X27, hx .X28, hx .X29, hx .X30, hsp⟩
 
-theorem not_mem_of_contains_xregOrSp_false {rds : List XRegOrSp} {x : XRegOrSp}
+public theorem not_mem_of_contains_xregOrSp_false {rds : List XRegOrSp} {x : XRegOrSp}
     (h : rds.contains x = false) : x ∉ rds := by
   induction rds with
   | nil => simp
@@ -1643,7 +1645,7 @@ theorem not_mem_of_contains_xregOrSp_false {rds : List XRegOrSp} {x : XRegOrSp}
       simp [this] at h
     · exact ih h.2 hmem
 
-theorem getRegOrSp64_setXReg_of_ne (regs : Reg64s) (r : XRegOrSp) (d : XReg)
+public theorem getRegOrSp64_setXReg_of_ne (regs : Reg64s) (r : XRegOrSp) (d : XReg)
     (v : BitVec 64) (hne : r ≠ .reg d) :
     (regs.setXReg d v).getRegOrSp64 r = regs.getRegOrSp64 r := by
   cases r with
@@ -1652,7 +1654,7 @@ theorem getRegOrSp64_setXReg_of_ne (regs : Reg64s) (r : XRegOrSp) (d : XReg)
     have hne' : d ≠ x := fun e => hne (e ▸ rfl)
     simp [Reg64s.getRegOrSp64, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne']
 
-theorem getRegOrZr_setRegOrZr_of_noConflict {w1 w2 : RegWidth} (regs : Reg64s)
+public theorem getRegOrZr_setRegOrZr_of_noConflict {w1 w2 : RegWidth} (regs : Reg64s)
     (r1 : RegOrZr w1) (r2 : RegOrZr w2) (v : w1.type)
     (hnc : regOrZrConflictsReg r1 r2 = false) :
     (regs.setRegOrZr r1 v).getRegOrZr r2 = regs.getRegOrZr r2 := by
@@ -1731,7 +1733,7 @@ private theorem setRegOrZr_to_opt {w : RegWidth} (dst : RegOrZr w) (v : w.type) 
     cases w with | W64 => exact ⟨v, fun _ => rfl⟩ | W32 => exact ⟨v.zeroExtend 64, fun _ => rfl⟩
 
 /-- Semantic specification of any pure ALU/pool instruction matched by `aluRW?`. -/
-structure AluStepSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
+public structure AluStepSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
   step : MachineData → MachineData
   interp_iff : ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -1811,7 +1813,7 @@ private theorem mkAlu {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     Nonempty (AluStepSpec d rds wr?) :=
   ⟨⟨aluStep d, h1, h2, h3, h7, h4, h5, h6⟩⟩
 
-theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h : aluRW? d = some (rds, wr?)) : Nonempty (AluStepSpec d rds wr?) := by
   have hr_l : ∀ {a b : List XRegOrSp} {r1 r2 : Reg64s},
       (∀ r ∈ a ++ b, r1.getRegOrSp64 r = r2.getRegOrSp64 r) →
@@ -1841,8 +1843,9 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
             | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases he
           exact mkAlu
             (fun s p next jmp post => by
-              simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
-                Operation.interp, MachineData.setRegOrSp, Effects.All]
+              dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+                Operation.interp, MachineData.setRegOrSp]
+              simp only [Effects.All]
               rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
             (fun _ => rfl) (fun _ _ => rfl)
             (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
@@ -1866,8 +1869,9 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
           | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | cases he
         exact mkAlu
           (fun s p next jmp post => by
-            simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
-              Operation.interp, MachineData.setRegOrZr, Effects.All]
+            dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
+              Operation.interp, MachineData.setRegOrZr]
+            simp only [Effects.All]
             rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
           (fun _ => rfl) (fun _ _ => rfl)
           (fun s => sp_setRegOrZr s.regs dst _)
@@ -2066,7 +2070,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
               getXReg_setRegOrZr_eq dst hr m1.regs m2.regs rfl⟩)
     | _ => cases h
 
-theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+public theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
     (hnr : rds.contains (.reg x) = false) (hnw : wr? ≠ some x) :
     sp.step (wr s x v) = wr (sp.step s) x v := by
@@ -2098,7 +2102,7 @@ theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
   rw [h1, h2] at hst' hvregs hsp_eq hdmem hx; dsimp only at hst' hvregs hsp_eq hdmem hx
   subst hvregs; subst hst'; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
 
-theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+public theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
     (hnr : rds.contains (.reg x) = false) (hw : wr? = some x) :
     sp.step (wr s x v) = sp.step s := by
@@ -2125,7 +2129,7 @@ theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
   rw [h1, h2] at hst hvregs hsp_eq hdmem hx; dsimp only at hst hvregs hsp_eq hdmem hx
   subst hvregs; subst hst; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
 
-theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+public theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (b : RegOrSp .W64)
     (hnc : optXRegConflictsBase wr? b = false) :
     (sp.step s).regs.getRegOrSp b = s.regs.getRegOrSp b := by
@@ -2139,7 +2143,7 @@ theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option X
       | some rx => intro he; cases he; simp [optXRegConflictsBase] at hnc
     simp [Reg64s.getRegOrSp_reg64, sp.other_reg s ry hne]
 
-theorem aluSpec_getRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
+public theorem aluSpec_getRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
     {wr? : Option XReg} (sp : AluStepSpec d rds wr?) (s : MachineData) (r : RegOrZr w)
     (hnc : optXRegConflictsZr wr? r = false) :
     (sp.step s).regs.getRegOrZr r = s.regs.getRegOrZr r := by
@@ -2153,7 +2157,7 @@ theorem aluSpec_getRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
       | some rx => intro he; cases he; simp [optXRegConflictsZr] at hnc
     cases w <;> simp [Reg64s.getRegOrZr_reg64, Reg64s.getRegOrZr_reg32, sp.other_reg s ry hne]
 
-theorem aluSpec_comm_setRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
+public theorem aluSpec_comm_setRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegOrSp}
     {wr? : Option XReg} (sp : AluStepSpec d rds wr?) (s : MachineData) (dst : RegOrZr w)
     (v : w.type) (hnr : zrInReads dst rds = false) (hnw : optXRegConflictsZr wr? dst = false) :
     sp.step { s with regs := s.regs.setRegOrZr dst v } =
@@ -2173,7 +2177,7 @@ theorem aluSpec_comm_setRegOrZr {w : RegWidth} {d : Directive} {rds : List XRegO
 
 /-! ### `LDP`/`STP` & `otherLoadRW?` Helpers -/
 
-theorem stp_unindexed_all_iff [Labels] {w : RegWidth} (s1 s2 : RegOrZr w)
+public theorem stp_unindexed_all_iff [Labels] {w : RegWidth} (s1 s2 : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -2193,10 +2197,10 @@ theorem stp_unindexed_all_iff [Labels] {w : RegWidth} (s1 s2 : RegOrZr w)
         (w : MemWidth).bytes (s.regs.getRegOrZr s1).toInt)
         (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt) + w.bytesv)
         (w : MemWidth).bytes (s.regs.getRegOrZr s2).toInt) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, addrEval_mkUnindexedImm,
-    checkSP_all_eq, storeAll_iff, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp]
+  simp only [addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff, Effects.All]
 
-theorem ldp_unindexed_all_iff [Labels] {w : RegWidth} (r1 r2 : RegOrZr w)
+public theorem ldp_unindexed_all_iff [Labels] {w : RegWidth} (r1 r2 : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -2212,11 +2216,11 @@ theorem ldp_unindexed_all_iff [Labels] {w : RegWidth} (r1 r2 : RegOrZr w)
     (next { s with regs :=
         ((s.regs.setRegOrZr r1 (.ofInt (w : MemWidth).bits i1)).setRegOrZr r2
           (.ofInt (w : MemWidth).bits i2)) }).All post := by
-  simp only [_root_.Directive.interp, Instr.interp, Operation.interp, addrEval_mkUnindexedImm,
-    checkSP_all_eq, loadAll_iff, MachineData.setRegOrZr, Effects.All]
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr]
+  simp only [addrEval_mkUnindexedImm, checkSP_all_eq, loadAll_iff, Effects.All]
 
 /-- Semantic specification of any pure non-pair load matched by `otherLoadRW?`. -/
-structure OtherLoadSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
+public structure OtherLoadSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) where
   checkSp : Reg64s → Prop
   addrFn : Reg64s → BitVec 64
   mw : MemWidth
@@ -2279,7 +2283,7 @@ private theorem checkSP_any_eq (a : AddrExpr) (s : MachineData) (k : Effects)
     · simp [Bool.eq_false_iff.mpr hal]
   | reg _ => simp
 
-theorem otherLoadRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
+public theorem otherLoadRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h : otherLoadRW? d = some (rds, wr?)) : Nonempty (OtherLoadSpec d rds wr?) := by
   have mkSpec : ∀ {w : RegWidth} (a : AddrExpr) (mw : MemWidth) (dst : RegOrZr w)
       (conv : mw.type → w.type) (hpa : pureAddrReads? a = some rds) (hwr : regOrZrXReg? dst = wr?)
@@ -2344,7 +2348,7 @@ theorem otherLoadRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XRe
             (w : MemWidth) dst id rfl rfl (fun _ _ _ _ _ => Iff.rfl)
     | _ => cases h
 
-theorem offDisjointBytes_pair_disj {o1 o2 : Int64} {w1 w2 : RegWidth}
+public theorem offDisjointBytes_pair_disj {o1 o2 : Int64} {w1 w2 : RegWidth}
     (h : offDisjointBytes o1 (regWidthScale w1).toNat o2 (2 * (regWidthScale w2).toNat) = true)
     (bval : BitVec 64) :
     (∀ i < (w1 : MemWidth).bytes, ∀ j < (w2 : MemWidth).bytes,

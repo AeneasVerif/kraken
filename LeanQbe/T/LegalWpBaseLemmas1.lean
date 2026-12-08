@@ -8,100 +8,98 @@ public import LeanQbe.T.LegalWfBaseLemmas
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 /-! ## Section 4: Semantic preservation (`Func.legal_wp` / `Func.legal_spec`) -/
 
 section LegalWp
 
-theorem envRefines_legalEnv (target : LegalTarget) (Γ : Env) :
+public theorem envRefines_legalEnv (target : LegalTarget) (Γ : Env) :
   EnvRefines target Γ (legalEnv target Γ) :=
   fun _ as bs xs _ P E h =>
     ⟨as, bs, rfl, rfl, xs, P, E, rfl, fun _ _ hp => hp, fun _ _ _ _ hx => hx, h⟩
 
-theorem valsTup_eq_vals : ∀ {ts : List Ty} (xs : Tup (Arg Val) ts), valsTup xs = vals xs
+public theorem valsTup_eq_vals : ∀ {ts : List Ty} (xs : Tup (Arg Val) ts), valsTup xs = vals xs
   | [], () => rfl
   | _ :: _, (a, as) => congrArg (a.val, ·) (valsTup_eq_vals as)
 
-@[simp] theorem valsTup_single {t : Ty} (a : Arg Val t) :
+@[simp] public theorem valsTup_single {t : Ty} (a : Arg Val t) :
     valsTup (ts := [t]) (a, ()) = (a.val, ()) := rfl
 
-@[simp] theorem val_castArgBits {m n : Nat} (h : m = n) (x : Arg Val (.bits m)) :
+@[simp] public theorem val_castArgBits {m n : Nat} (h : m = n) (x : Arg Val (.bits m)) :
     (castArgBits h x).val = h ▸ x.val := by
   subst h; rfl
 
-@[simp] theorem setWidth_cast_bits {m n k : Nat} (h : m = n) (x : BitVec m) :
+@[simp] public theorem setWidth_cast_bits {m n k : Nat} (h : m = n) (x : BitVec m) :
     (h ▸ x : BitVec n).setWidth k = x.setWidth k := by
   subst h; rfl
 
-theorem cast_eq_setWidth {m n : Nat} (h : m = n) (x : BitVec m) :
+public theorem cast_eq_setWidth {m n : Nat} (h : m = n) (x : BitVec m) :
     (h ▸ x : BitVec n) = x.setWidth n := by
   subst h; simp [BitVec.setWidth_eq]
 
-theorem setWidth_eq_cast {m n : Nat} (h : m = n) (x : BitVec m) :
+public theorem setWidth_eq_cast {m n : Nat} (h : m = n) (x : BitVec m) :
     (x.setWidth n, ()) = cast (by rw [h]) (x, ()) := by
   subst h; simp [BitVec.setWidth_eq]
 
-theorem cast_cast_eq {α β : Type} (h₁ : α = β) (h₂ : β = α) (x : α) :
+public theorem cast_cast_eq {α β : Type} (h₁ : α = β) (h₂ : β = α) (x : α) :
     cast h₂ (cast h₁ x) = x := by
   subst h₁; rfl
 
-theorem cast_inj {α β : Type} (h : α = β) {x y : α} (heq : cast h x = cast h y) : x = y := by
+public theorem cast_inj {α β : Type} (h : α = β) {x y : α} (heq : cast h x = cast h y) : x = y := by
   subst h; exact heq
 
-@[simp] theorem leafVals_pair (target : LegalTarget) (a b : Ty) (p : Val (.pair a b)) :
+@[simp] public theorem leafVals_pair (target : LegalTarget) (a b : Ty) (p : Val (.pair a b)) :
     leafVals target (.pair a b) p = tupAppend (leafVals target a p.1) (leafVals target b p.2) := rfl
 
-theorem tupSplit_valsTup {as bs : List Ty} (fx : Tup (Arg Val) (as ++ bs)) :
+public theorem tupSplit_valsTup {as bs : List Ty} (fx : Tup (Arg Val) (as ++ bs)) :
     tupSplit (valsTup fx) = (valsTup (tupSplit (as := as) (bs := bs) fx).1,
       valsTup (tupSplit (as := as) (bs := bs) fx).2) := by
   have h := congrArg valsTup (tupAppend_tupSplit fx)
   rw [valsTup_tupAppend] at h
   rw [← h, tupSplit_tupAppend]
 
-theorem encodeVal_pair_packed (target : LegalTarget) {a b : Ty}
+public theorem encodeVal_pair_packed (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true) (p : Val (.pair a b)) :
     encodeVal target (.pair a b) p =
       cast (by simp [LegalTarget.legalTys, h]) (show Tup Val [.pair a b] from (p, ())) := by
   simp only [encodeVal, h, ↓reduceDIte]
 
-theorem encodeVal_pair_split (target : LegalTarget) {a b : Ty}
+public theorem encodeVal_pair_split (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false) (p : Val (.pair a b)) :
     encodeVal target (.pair a b) p =
       cast (by simp [LegalTarget.legalTys, h])
         (tupAppend (encodeVal target a p.1) (encodeVal target b p.2)) := by
   simp only [encodeVal, h, Bool.false_eq_true, ↓reduceDIte]
 
-theorem valsTup_packedToTup_encode (target : LegalTarget) {a b : Ty}
+public theorem valsTup_packedToTup_encode (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     {xs : Tup (Arg Val) (target.legalTys (.pair a b))} {p : Val (.pair a b)}
     (hxs : valsTup xs = encodeVal target (.pair a b) p) :
     valsTup (packedToTup h xs) = (p, ()) := by
   rw [valsTup_packedToTup h, hxs, encodeVal_pair_packed target h, cast_cast_eq]
 
-theorem valsTup_splitToTup_encode (target : LegalTarget) {a b : Ty}
+public theorem valsTup_splitToTup_encode (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     {xs : Tup (Arg Val) (target.legalTys (.pair a b))} {p : Val (.pair a b)}
     (hxs : valsTup xs = encodeVal target (.pair a b) p) :
     valsTup (splitToTup h xs) = tupAppend (encodeVal target a p.1) (encodeVal target b p.2) := by
   rw [valsTup_splitToTup h, hxs, encodeVal_pair_split target h, cast_cast_eq]
 
-theorem valsTup_tupToPacked_encode (target : LegalTarget) {a b : Ty}
+public theorem valsTup_tupToPacked_encode (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     {xs : Tup (Arg Val) [.pair a b]} {p : Val (.pair a b)} (hxs : valsTup xs = (p, ())) :
     valsTup (tupToPacked h xs) = encodeVal target (.pair a b) p := by
   rw [valsTup_tupToPacked h, hxs, encodeVal_pair_packed target h]
 
-theorem valsTup_tupToSplit_encode (target : LegalTarget) {a b : Ty}
+public theorem valsTup_tupToSplit_encode (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     {xs : Tup (Arg Val) (target.legalTys a ++ target.legalTys b)} {p : Val (.pair a b)}
     (hxs : valsTup xs = tupAppend (encodeVal target a p.1) (encodeVal target b p.2)) :
     valsTup (tupToSplit h xs) = encodeVal target (.pair a b) p := by
   rw [valsTup_tupToSplit h, hxs, encodeVal_pair_split target h]
 
-theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
+public theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
     ∀ {t : Ty}, target.isLegalTy t = true → target.legalTys t = [t]
   | .bool, _ => rfl
   | .bits n, ht => by
@@ -112,7 +110,7 @@ theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
     have hp : target.keepsPacked (.pair a b) = true := by simpa [LegalTarget.isLegalTy] using ht
     simp [LegalTarget.legalTys, hp]
 
-theorem encodeVal_self (target : LegalTarget) :
+public theorem encodeVal_self (target : LegalTarget) :
     ∀ {t : Ty} (ht : target.isLegalTy t = true) (v : Val t),
       encodeVal target t v =
         cast (congrArg (Tup Val) (legalTys_eq_singleton_of_isLegalTy target ht).symm)
@@ -128,7 +126,7 @@ theorem encodeVal_self (target : LegalTarget) :
     have hp : target.keepsPacked (.pair a b) = true := by simpa [LegalTarget.isLegalTy] using ht
     exact encodeVal_pair_packed target hp v
 
-theorem encodeVal_inj (target : LegalTarget) :
+public theorem encodeVal_inj (target : LegalTarget) :
     ∀ {t : Ty}, target.supportsTy t = true → Function.Injective (encodeVal target t)
   | .bool, _, a, b, h => congrArg Prod.fst h
   | .bits n, ht, a, b, h => by
@@ -150,7 +148,7 @@ theorem encodeVal_inj (target : LegalTarget) :
       simp only [tupSplit_tupAppend, Prod.mk.injEq] at hsp
       exact Prod.ext (encodeVal_inj target ht.1 hsp.1) (encodeVal_inj target ht.2 hsp.2)
 
-theorem tupAppend_inj {α : Type} {f : α → Type} :
+public theorem tupAppend_inj {α : Type} {f : α → Type} :
     {as bs : List α} → {x₁ x₂ : Tup f as} → {y₁ y₂ : Tup f bs} →
     tupAppend x₁ y₁ = tupAppend x₂ y₂ → x₁ = x₂ ∧ y₁ = y₂
   | [], _, (), (), _, _, h => ⟨rfl, h⟩
@@ -159,7 +157,7 @@ theorem tupAppend_inj {α : Type} {f : α → Type} :
     have ih := tupAppend_inj (congrArg Prod.snd h)
     exact ⟨Prod.ext h1 ih.1, ih.2⟩
 
-theorem encodeTup_inj (target : LegalTarget) :
+public theorem encodeTup_inj (target : LegalTarget) :
     ∀ {ts : List Ty}, ts.all target.supportsTy = true → Function.Injective (encodeTup target ts)
   | [], _, (), (), _ => rfl
   | _ :: _, ht, (_, _), (_, _), h => by
@@ -174,14 +172,15 @@ private theorem encodeTup_one_of_eq {t : Ty} {l : List Ty} (hl : l = [t])
     tupAppend z () = cast (congrArg (Tup Val) heq.symm) (show Tup Val [t] from (v, ())) := by
   subst hl; rw [hz]; rfl
 
-theorem encodeTup_singleton_eq_cast (target : LegalTarget) {t : Ty} (ht : target.isLegalTy t = true)
+public theorem encodeTup_singleton_eq_cast (target : LegalTarget) {t : Ty}
+    (ht : target.isLegalTy t = true)
     (heq : target.legalSig [t] = [t]) (v : Val t) :
     encodeTup target [t] (v, ()) = cast (congrArg (Tup Val) heq.symm)
       (show Tup Val [t] from (v, ())) :=
   encodeTup_one_of_eq (legalTys_eq_singleton_of_isLegalTy target ht) heq v (encodeVal target t v)
     (encodeVal_self target ht v)
 
-theorem legalPost_of_isLegal (target : LegalTarget) {t : Ty} (ht : target.isLegalTy t = true)
+public theorem legalPost_of_isLegal (target : LegalTarget) {t : Ty} (ht : target.isLegalTy t = true)
     (Q : Post [t]) (y : Val t) (m : Mem 64)
     (heq : target.legalSig [t] = [t] := by
       simp [LegalTarget.legalSig, legalTys_eq_singleton_of_isLegalTy target ht]) :
@@ -201,19 +200,19 @@ theorem legalPost_of_isLegal (target : LegalTarget) {t : Ty} (ht : target.isLega
 
 /-- Value context invariant during `legalExpr_wp`. -/
 @[expose]
-def CGoodWp (target : LegalTarget) (G : Ctx Val (LVar target Val)) : Prop :=
+public def CGoodWp (target : LegalTarget) (G : Ctx Val (LVar target Val)) : Prop :=
   ∀ t v lv, ⟨t, v, lv⟩ ∈ G → valsTup lv = encodeVal target t v
 
 /-- Label context invariant during `legalExpr_wp`. -/
 @[expose]
-def DGoodWp (target : LegalTarget) (D : Ctx Cont (LLab target Cont)) : Prop :=
+public def DGoodWp (target : LegalTarget) (D : Ctx Cont (LLab target Cont)) : Prop :=
   ∀ ts j₁ j₂, ⟨ts, j₁, j₂⟩ ∈ D → ∀ xs m, j₁ xs m → j₂ (encodeTup target ts xs) m
 
-theorem CGoodWp.weaken {target : LegalTarget} {G G' : Ctx Val (LVar target Val)}
+public theorem CGoodWp.weaken {target : LegalTarget} {G G' : Ctx Val (LVar target Val)}
     (hG : ∀ p ∈ G', p ∈ G) (hc : CGoodWp target G) : CGoodWp target G' :=
   fun t v lv hm => hc t v lv (hG _ hm)
 
-theorem valsTup_legalArg (target : LegalTarget) {G : Ctx Val (LVar target Val)}
+public theorem valsTup_legalArg (target : LegalTarget) {G : Ctx Val (LVar target Val)}
   (hc : CGoodWp target G)
     {t : Ty} {a : Arg Val t} {la : Arg (LVar target Val) t} (ha : ArgRel G t a la) :
     valsTup (legalArg target la) = encodeVal target t a.val := by
@@ -221,7 +220,7 @@ theorem valsTup_legalArg (target : LegalTarget) {G : Ctx Val (LVar target Val)}
   | var hm => exact hc _ _ _ hm
   | imm c => simp [legalArg, Arg.val]
 
-theorem valsTup_joinArgs (target : LegalTarget) {G : Ctx Val (LVar target Val)}
+public theorem valsTup_joinArgs (target : LegalTarget) {G : Ctx Val (LVar target Val)}
   (hc : CGoodWp target G) :
     {ts : List Ty} → {as : Tup (Arg Val) ts} → {las : Tup (Arg (LVar target Val)) ts} →
     TRel (ArgRel G) as las → valsTup (joinArgs target las) = encodeTup target ts (valsTup as)
@@ -231,7 +230,7 @@ theorem valsTup_joinArgs (target : LegalTarget) {G : Ctx Val (LVar target Val)}
     rw [valsTup_tupAppend, valsTup_legalArg target hc ha, valsTup_joinArgs target hc has,
       valsTup_cons]
 
-theorem CGoodWp.pushTRel (target : LegalTarget) {G : Ctx Val (LVar target Val)}
+public theorem CGoodWp.pushTRel (target : LegalTarget) {G : Ctx Val (LVar target Val)}
   (hc : CGoodWp target G) :
     {ts : List Ty} → {xs : Tup Val ts} → {lxs : Tup (LVar target Val) ts} →
     TRel (fun t x lv => valsTup lv = encodeVal target t x) xs lxs →
@@ -243,7 +242,7 @@ theorem CGoodWp.pushTRel (target : LegalTarget) {G : Ctx Val (LVar target Val)}
     · cases hhead; exact hx
     · exact CGoodWp.pushTRel target hc hxs t v lv htail
 
-theorem CGoodWp.pushSplit (target : LegalTarget) {G : Ctx Val (LVar target Val)}
+public theorem CGoodWp.pushSplit (target : LegalTarget) {G : Ctx Val (LVar target Val)}
   (hc : CGoodWp target G) :
     (ts : List Ty) → (xs : Tup Val ts) →
     CGoodWp target (Tup.zip xs (splitParams target ts (encodeTup target ts xs)) ++ G)
@@ -256,12 +255,12 @@ theorem CGoodWp.pushSplit (target : LegalTarget) {G : Ctx Val (LVar target Val)}
 
 /-- Lift target continuations into source continuations via `encodeTup`. -/
 @[expose]
-def unlegalTupCont (target : LegalTarget) :
+public def unlegalTupCont (target : LegalTarget) :
     {sig : List (List Ty)} → Tup Cont (sig.map target.legalSig) → Tup Cont sig
   | [], () => ()
   | ts :: _, (j, js) => (fun xs m => j (encodeTup target ts xs) m, unlegalTupCont target js)
 
-theorem unlegalTupCont_get (target : LegalTarget) :
+public theorem unlegalTupCont_get (target : LegalTarget) :
     {sig : List (List Ty)} → (Js : Tup Cont (sig.map target.legalSig)) →
     {ts : List Ty} → (i : Member ts sig) → (xs : Tup Val ts) → (m : Mem 64) →
     (unlegalTupCont target Js).get i xs m = (Js.get (Member.map target.legalSig i))
@@ -269,7 +268,7 @@ theorem unlegalTupCont_get (target : LegalTarget) :
   | _ :: _, (_, _), _, .here, _, _ => rfl
   | _ :: _, (_, Js), _, .there i, xs, m => unlegalTupCont_get target Js i xs m
 
-theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab target Cont)}
+public theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab target Cont)}
   (hd : DGoodWp target D) :
     {sig : List (List Ty)} → (Js : Tup Cont (sig.map target.legalSig)) →
     DGoodWp target (Tup.zip (unlegalTupCont target Js) (tupLiftMap target.legalSig Cont Js) ++ D)
@@ -280,7 +279,7 @@ theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab target Co
     · cases hhead; exact hj
     · exact DGoodWp.pushUnlegal target hd js _ _ _ htail xs m hj
 
-theorem toTBlocks_get (target : LegalTarget) {rs : List Ty} :
+public theorem toTBlocks_get (target : LegalTarget) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : Blocks K KL rs sig) →
     {ts : List Ty} → (i : Member ts sig) → (nv nl : Nat) →
     (toTBlocks bs nv nl).supportsSource target = true →
@@ -328,7 +327,8 @@ private theorem unpackToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List T
             rw [valsTup_tupAppend, h1, h2]
             rfl)))
 
-theorem unpackToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+public theorem unpackToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true → (a : Arg Val t) →
       {k : Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs} → {m : Mem 64} →
       (∀ fx, valsTup fx = encodeVal target t a.val → wp Γ Q X (k fx) m) →
@@ -362,7 +362,8 @@ theorem unpackToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : P
             hk (tupToSplit hf (tupAppend fx1 fx2))
               (valsTup_tupToSplit_encode target hf (by rw [valsTup_tupAppend, h1, h2]; rfl))))
 
-theorem packFromLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+public theorem packFromLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true → (la : Tup (Arg Val) (target.legalTys t)) →
       (x : Val t) → valsTup la = encodeVal target t x →
       {k : Arg Val t → Expr Val Cont rs} → {m : Mem 64} →
@@ -402,7 +403,7 @@ theorem packFromLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : P
               dsimp only [wp, Op.wp, OpCode.wp]
               exact hk _ (Prod.ext hva hvb)))
 
-theorem splitLegalToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
+public theorem splitLegalToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
   {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true → (xs : Tup (Arg Val) (target.legalTys t)) →
       (x : Val t) → valsTup xs = encodeVal target t x →
@@ -433,7 +434,7 @@ theorem splitLegalToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {
             rw [valsTup_tupAppend, hfa, hfb]
             rfl)))
 
-theorem packLeavesToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
+public theorem packLeavesToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
   {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true → (fx : Tup (Arg Val) (target.leafTys t)) →
       (x : Val t) → valsTup fx = leafVals target t x →
@@ -474,7 +475,7 @@ theorem packLeavesToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q
 
 /-! ### Scalar BitVec widening, masking, sign-extension, ternary logic, and bool-op `_wp` helpers -/
 
-theorem emitMaskToN_wp {target_Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitMaskToN_wp {target_Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {n w : Nat} (hnw : n ≤ w) {x : Arg Val (.bits w)} {v : BitVec w} (hx : x.val = v)
     {k : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = (v.setWidth n).setWidth w → wp target_Γ Q X (k r) m) :
@@ -482,7 +483,7 @@ theorem emitMaskToN_wp {target_Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   (maskToNEmit_bundle (.withWidth w) List.mem_cons_self hnw).wp_eq (x, ())
     (fun r hr => hk r (hx ▸ hr)) (maskToNEmit_eq_emitMaskToN n w x k)
 
-theorem emitSextToW_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitSextToW_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {n w : Nat} (hn0 : 0 < n) (hnw : n ≤ w) {x : Arg Val (.bits w)} {a : BitVec n}
     (hx : x.val = a.setWidth w) {k : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = a.signExtend w → wp Γ Q X (k r) m) :
@@ -620,7 +621,8 @@ private theorem emitCountModMul_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   let qn : BitVec W := q * BitVec.ofNat W n
   let rem : BitVec W := x.val - qn
   change wp Γ Q X (.let_ (op2 (.sub (.bits W)) _ _) _) m
-  simp only [wp, Op.wp, OpCode.wp, Arg.val]
+  dsimp only [wp, Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+    op2, vals, lift2, Arg.val]
   refine hk (.var _) ?_
   have hmlt : M - 2 ^ W < 2 ^ W := by rw [Nat.pow_succ] at hMlt; omega
   have hm_eq : M - 2 ^ W + 2 ^ W = M := Nat.sub_add_cancel hMge
@@ -678,7 +680,7 @@ private theorem emitCountModMul_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   rw [Nat.mul_comm] at hdiv
   omega
 
-theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {n w : Nat} (hn0 : 0 < n) (hnw : n < w) {c : Arg Val (.bits w)} {b : BitVec n}
     (hc : c.val = b.setWidth w) {k : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = BitVec.ofNat w (b.toNat % n) → wp Γ Q X (k r) m) :
@@ -753,19 +755,19 @@ theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) (Nat.lt_trans hnw hpow64)),
               Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) (Nat.lt_trans hnw hpoww))]
 
-theorem emitBoolCmp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitBoolCmp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (o : CmpOp) (a b : Arg Val .bool) {k : Arg Val .bool → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = o.evalBool a.val b.val → wp Γ Q X (k r) m) :
     wp Γ Q X (emitBoolCmp o a b k) m :=
   (boolCmpEmit_bundle .aarch64 o).wp_eq (a, b, ()) hk (boolCmpEmit_eq_emitBoolCmp o a b k)
 
-theorem emitBoolSelect_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitBoolSelect_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (c a b : Arg Val .bool) {k : Arg Val .bool → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = (if c.val then a.val else b.val) → wp Γ Q X (k r) m) :
     wp Γ Q X (emitBoolSelect c a b k) m :=
   (boolSelectEmit_bundle .aarch64).wp_eq (c, a, b, ()) hk rfl
 
-theorem emitTernlogBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {w : Nat}
+public theorem emitTernlogBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {w : Nat}
     (a b c : Arg Val (.bits w)) (imm : BitVec 8)
     {k : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = ternaryLogic a.val b.val c.val imm → wp Γ Q X (k r) m) :
@@ -773,7 +775,7 @@ theorem emitTernlogBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
   (ternlogBitsEmit_bundle (.withWidth w) List.mem_cons_self imm).wp_eq (a, b, c, ()) hk
     (ternlogBitsEmit_eq_emitTernlogBits w imm a b c k)
 
-theorem emitTernlogBool_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitTernlogBool_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (a b c : Arg Val .bool) (imm : BitVec 8)
     {k : Arg Val .bool → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = ternaryLogicBool a.val b.val c.val imm → wp Γ Q X (k r) m) :

@@ -261,8 +261,8 @@ public theorem searchPrepMem_load_vals {hp : BitVec 64} {h : FullHdr} {ext : Lis
     loadVal m i8 (h.values + i) = some vs.values[i.toNat] := by
   unfold SearchPrepMem at hm
   rw [ArrSet.extract (a := .values) preprocessArrs_has_values] at hm
-  have hval : (vs.set .mark mrkCur).values = vs.values := rfl
-  simp only [arrAtom, hval] at hm
+  have hatom : arrAtom h .values (vs.set .mark mrkCur) = array (t := i8) h.values vs.values := rfl
+  rw [hatom] at hm
   exact c0_load_array8 (xs := vs.values) (by framecalc) hi
 
 public theorem vg_clear_marks_deriv_step {Γ : Env}
@@ -1010,9 +1010,9 @@ public theorem vg_deriv_base_toggle_loop_wp {Γ : Env}
   intro Js hClosed
   refine hbase Js ?_
   refine ⟨fun xs m' hwp => hClosed.1 xs m' ?_, trivial⟩
-  dsimp only [Blocks.get] at hwp ⊢
-  simp only [wp, Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat,
-    Bool.false_eq_true, ite_false, ite_true, h12] at hwp ⊢
+  dsimp only [Blocks.get, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat,
+    i64, i32] at hwp ⊢
+  simp only [h12] at hwp ⊢
   exact hwp
 
 @[expose] public def vgDerivCheckZeroLoopExpr (tqAddr mrkPtr tcnt : Val i64)
