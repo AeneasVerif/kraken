@@ -19,7 +19,6 @@ supporting `ar_apply_wp` (`Arisca.Proofs.Poly.ar_apply`).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true

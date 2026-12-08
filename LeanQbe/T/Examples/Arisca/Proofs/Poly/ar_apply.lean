@@ -25,7 +25,6 @@ meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -532,9 +531,27 @@ public theorem ar_apply_wp (Γ : T.Env)
       obtain ⟨hl_s, hm1_tbl⟩ := hm1_only
       dsimp only [ArCtxState.blk2, ArCtxState.u32Blk,
         arCtxTablesMem, arCtxNonTablesEval] at hm1_tbl
-      have htm_len2 : s.tm.length = 2 := hl_s.tm
+      have hhtm_len2 : s.tm.length = 2 := hl_s.tm
       have hpool_len2 : s.pool.length = 2 := hl_s.pool
       have hts_len2 : s.ts.length = 2 := hl_s.ts
+      let R_u : Mem 64 → Prop := array64 (cx + 376#64) s.tl ⋆ array64 (cx + 392#64) s.th ⋆
+        array64 cx s.blk0 ⋆ array64 (cx + 208#64) s.g_lmask ⋆ array64 (cx + 256#64) s.g_tin ⋆
+        array64 (cx + 280#64) s.g_tto ⋆ array64 (cx + 296#64) s.blk1 ⋆
+        array (t := i32) (cx + 700#64) s.g_outs ⋆
+        array (t := i32) (cx + 708#64) s.g_innet ⋆
+        array (t := i32) (cx + 720#64) s.g_inneg ⋆
+        array (t := i32) (cx + 732#64) s.g_lnode ⋆
+        array (t := i32) (cx + 756#64) s.g_vs ⋆ cell (t := i32) (cx + 772#64) s.pad_end ⋆ R0_opq
+      have hm1_fast : (array (t := i32) (cx + 616#64) [s.n_out, s.M, s.I, s.A, s.O, s.spec,
+          s.n_in, s.n_nets, s.n_gates, s.n_cones, s.n_main, s.rs_n, s.rs_cap, s.tc, s.tn,
+          s.tcap, s.pc, s.qn, s.qcap, s.rcap, s.cur_nr] ⋆
+        array64 (cx + 344#64) s.tm ⋆ array64 (cx + 360#64) s.ts ⋆
+        array64 (cx + 408#64) s.pool ⋆ array64 (cx + 424#64) [s.ptop, s.pcap, s.qm, s.qs,
+          s.ql, s.qh, s.ix, s.ix2, s.bx, s.vq_off, s.vq, s.vq_skip, s.rm, s.rm2, s.rl, s.rh,
+          s.rl2, s.rh2, s.rpool, s.rpcap, s.cur_rm, s.cur_rl, s.cur_rh, s.cur_rp] ⋆ R_u) m1 := by
+        dsimp only [R_u]; exact sep_cast hm1_tbl (by ac_rfl)
+      clear hm1_tbl
+      have htm_len2 := hhtm_len2
       sym =>
         fsteps_nogrp
         ftactic =>

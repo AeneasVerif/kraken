@@ -46,6 +46,9 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. Pass 1 Helpers & Full-Path Handoff -/
 
+private c0_subexpr! buildRPass1FLoopExpr from ar_build_R_body at
+  [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT, to_group 1]
+
 private theorem pass1_any_eq (any : Bool) (flippedArr : List (BitVec 8))
     (rsPool rsM : List (BitVec 32)) (off i : Nat) (f : BitVec 32)
     (hany : any = decide (∃ t < i,
@@ -239,7 +242,209 @@ private theorem buildR_pass1_full_handoff (Γ : T.Env)
 
 /-! ## 2. Pass 1 Main WP & `ar_build_R_wp` -/
 
-set_option maxHeartbeats 1200000 in
+private theorem buildR_pass1_f_loop_wp (Γ : T.Env)
+    {Ji : Cont [.bool, i64, i64, i32]}
+    {cx : BitVec 64} {off cnt i mOffBv mlenBv : BitVec 32} {fv_b any : Bool}
+    {bt bw : BitVec 64} {s : ArCtxState} {rsM rsPool : List (BitVec 32)}
+    {flippedArr : List (BitVec 8)} {Rf : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [.bool]} {X : XPost}
+    (hfl_len : s.n_nets.toNat ≤ flippedArr.length) (hrsp_32 : s.rs_pcap.toNat < 2 ^ 32)
+    (hrs_ptop : s.rs_ptop.toNat ≤ s.rs_pcap.toNat)
+    (hRsWords : monoTotalWords rsPool rsM s.rs_n.toNat ≤ s.rs_ptop.toNat)
+    (hoff_cnt : off.toNat + cnt.toNat ≤ s.rs_n.toNat) (hi_lt : i.toNat < cnt.toNat)
+    (hmOff_eq : mOffBv = rsM.getD (off.toNat + i.toNat) 0#32)
+    (hmlen_eq : mlenBv = rsPool.getD mOffBv.toNat 0#32)
+    (hmOff_sl12 : mOffBv.toNat + 1 + mlenBv.toNat ≤ s.rs_ptop.toNat)
+    (hmOff_32 : mlenBv.toNat + 1 < 2 ^ 32)
+    (hmlen_end : mOffBv.toNat + mlenBv.toNat + 1 ≤ rsPool.length)
+    (hxs_bd : ∀ x ∈ symListAt rsPool mOffBv.toNat, x / 2 < s.n_nets.toNat)
+    (hany_eq : any = decide (∃ t < i.toNat,
+      flipCount flippedArr (symListAt rsPool (rsM.getD (off.toNat + t) 0#32).toNat) ≠ 0))
+    (hmax_lt : ∀ t < i.toNat,
+      flipCount flippedArr (symListAt rsPool (rsM.getD (off.toNat + t) 0#32).toNat) ≤ arRMaxF)
+    (hbt_eq : bt.toNat =
+      (if fv_b then 1 else 0) + ruleBt8 flippedArr rsPool rsM off.toNat i.toNat)
+    (hbw_eq : bw.toNat =
+      (if fv_b then 1 else 0) + ruleBw8 flippedArr rsPool rsM off.toNat i.toNat)
+    (hm_f : (arCtxMem cx s ⋆ array (t := i8) s.flipped flippedArr ⋆
+      array (t := i32) s.rs_pool rsPool ⋆ Rf) m)
+    (hQ_false : Q (false, ⟨⟩) m)
+    (hrec : ∀ n' ys m', n' < cnt.toNat - i.toNat →
+      (let (any', bt', bw', i', _) := ys
+       m' = m ∧ i'.toNat ≤ cnt.toNat ∧ n' = cnt.toNat - i'.toNat ∧
+       any' = decide (∃ t < i'.toNat,
+         flipCount flippedArr (symListAt rsPool (rsM.getD (off.toNat + t) 0#32).toNat) ≠ 0) ∧
+       (∀ t < i'.toNat,
+         flipCount flippedArr
+           (symListAt rsPool (rsM.getD (off.toNat + t) 0#32).toNat) ≤ arRMaxF) ∧
+       bt'.toNat = (if fv_b then 1 else 0) + ruleBt8 flippedArr rsPool rsM off.toNat i'.toNat ∧
+       bw'.toNat = (if fv_b then 1 else 0) + ruleBw8 flippedArr rsPool rsM off.toNat i'.toNat) →
+      Ji ys m') :
+    wp Γ Q X (buildRPass1FLoopExpr cx (Ji, ()) any bt bw i
+      (s.rs_pool + BitVec.setWidth 64 mOffBv * 4) mlenBv) m := by
+  delta buildRPass1FLoopExpr
+  refine wp_loop_group (fun remF ⟨fF, jF, ⟨⟩⟩ mF =>
+      mF = m ∧ 1 ≤ jF.toNat ∧ jF.toNat ≤ mlenBv.toNat + 1 ∧
+      remF = mlenBv.toNat + 1 - jF.toNat ∧
+      fF.toNat = flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take (jF.toNat - 1)))
+    ?_ ?_
+  · rintro Jf remF ⟨fF, jF, ⟨⟩⟩ mF hrecF ⟨hmF, hjF1, hjFle, hremF, hfF⟩
+    subst mF
+    have hfF_le : fF.toNat ≤ jF.toNat - 1 := by
+      rw [hfF]; exact Nat.le_trans (flipCount_le_length _ _) (by simp [Nat.min_le_left])
+    sym =>
+      peel_blocks; fstep; fstep
+      · ftactic =>
+          have hjF_le_m : jF.toNat ≤ mlenBv.toNat := BitVec.le_def.mp ‹jF ≤ _›
+          have hmF_lt : mOffBv.toNat + jF.toNat < rsPool.length := by omega
+          have hxj_eq : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat =
+              (rsPool.getD (mOffBv.toNat + jF.toNat) 0#32).toNat :=
+            congrArg BitVec.toNat (getD_eq_getElem rsPool 0#32 hmF_lt).symm
+          have htake_j : (symListAt rsPool mOffBv.toNat).take jF.toNat =
+              (symListAt rsPool mOffBv.toNat).take (jF.toNat - 1) ++
+                [(rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat] := by
+            rw [hxj_eq]; exact symListAt_take_succ hjF1 (by rw [← hmlen_eq]; exact hjF_le_m)
+          have hxj_mem : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat ∈
+              symListAt rsPool mOffBv.toNat := by
+            simp only [symListAt, ← hmlen_eq, List.mem_map, List.mem_range]
+            refine ⟨jF.toNat - 1, by omega, ?_⟩
+            rw [show mOffBv.toNat + 1 + (jF.toNat - 1) = mOffBv.toNat + jF.toNat by omega,
+              ← hxj_eq]
+          have hxj_half : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat / 2 < flippedArr.length :=
+            Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hfl_len
+          let xF := rsPool[mOffBv.toNat + jF.toNat]'hmF_lt
+          have hxF_half : (xF >>> 1#32).toNat < flippedArr.length := by
+            rw [bv32_shr1_toNat]; exact hxj_half
+          have hjF1_nat : (jF + 1#32).toNat = jF.toNat + 1 := bv32_succ_toNat (by omega)
+          sym =>
+            fstep; fstep; fstep
+            ftactic =>
+              refine wp_load_arr32_add (base := s.rs_pool)
+                (off64 := BitVec.setWidth 64 mOffBv) (idx := jF) (xs := rsPool)
+                (R := arCtxMem cx s ⋆ array (t := i8) s.flipped flippedArr ⋆ Rf)
+                rfl (by rw [bv64_zext32]; exact hmF_lt) (by framecalc using hm_f) ?_
+              simp only [bv64_zext32]
+              refine wp_join_group (fun (vfF : Tup Val [i32]) mF' =>
+                  mF' = m ∧ vfF.1.toNat = flipCount flippedArr
+                    ((symListAt rsPool mOffBv.toNat).take jF.toNat)) ?_ ?_
+              · rintro Jfc ⟨fF', ⟨⟩⟩ mF' ⟨hmF', hfF'⟩; subst mF'
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact hrecF (mlenBv.toNat + 1 - (jF + 1#32).toNat)
+                      (fF', jF + 1#32, ⟨⟩) m (by omega)
+                      ⟨rfl, by omega, by omega, rfl, by
+                        rw [hjF1_nat, Nat.add_sub_cancel]; exact hfF'⟩
+              · intro Jfc hJfc
+                have hxF_half' : xF.toNat / 2 < flippedArr.length := hxj_half
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hfl_cond := flipCond_true_bv flippedArr xF hxF_half
+                        (by simpa [xF]) (by simpa [xF])
+                      have hfF_add1 : (fF + 1#32).toNat = fF.toNat + 1 :=
+                        bv32_succ_toNat (by omega)
+                      refine ⟨rfl, ?_⟩
+                      rw [show (fF + 1 : BitVec 32).toNat = fF.toNat + 1 from hfF_add1,
+                        htake_j, flipCount_append, flipCount_cons, flipCount_nil]
+                      change fF.toNat + 1 =
+                        flipCount flippedArr
+                          ((symListAt rsPool mOffBv.toNat).take (jF.toNat - 1)) +
+                          ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
+                      rw [hfl_cond, hfF]; rfl
+                  · ftactic =>
+                      have hfl_cond := flipCond_false_nz_bv flippedArr xF hxF_half (by simpa [xF])
+                      refine ⟨rfl, ?_⟩
+                      rw [htake_j, flipCount_append, flipCount_cons, flipCount_nil]
+                      change fF.toNat =
+                        flipCount flippedArr
+                          ((symListAt rsPool mOffBv.toNat).take (jF.toNat - 1)) +
+                          ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
+                      rw [hfl_cond, hfF]; simp
+                  · ftactic =>
+                      have hfl_cond := flipCond_false_odd_bv flippedArr xF (by simpa [xF])
+                      refine ⟨rfl, ?_⟩
+                      rw [htake_j, flipCount_append, flipCount_cons, flipCount_nil]
+                      change fF.toNat =
+                        flipCount flippedArr
+                          ((symListAt rsPool mOffBv.toNat).take (jF.toNat - 1)) +
+                          ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
+                      rw [hfl_cond, hfF]; simp
+      · ftactic =>
+          have hjF_eq : jF.toNat = mlenBv.toNat + 1 := by omega
+          have htake_all :
+              (symListAt rsPool mOffBv.toNat).take (jF.toNat - 1) =
+                symListAt rsPool mOffBv.toNat := by
+            rw [hjF_eq, Nat.add_sub_cancel]; apply List.take_of_length_le
+            simp only [symListAt, ← hmlen_eq, List.length_map, List.length_range, le_refl]
+          have hfF_eq : fF.toNat = flipCount flippedArr (symListAt rsPool mOffBv.toNat) := by
+            rw [hfF, htake_all]
+          sym =>
+            fstep; fstep
+            · fstep; ftactic => exact hQ_false
+            · ftactic =>
+                have hfF_le24 : fF.toNat ≤ arRMaxF := by
+                  have : arRMaxF = 24 := rfl
+                  have : (24 : BitVec 32).toNat = 24 := rfl
+                  omega
+                have hf_tgt :
+                    flipCount flippedArr (symListAt rsPool mOffBv.toNat) ≤ arRMaxF := by
+                  rw [← hfF_eq]; exact hfF_le24
+                have hmax' : ∀ t < i.toNat + 1,
+                    flipCount flippedArr
+                      (symListAt rsPool (rsM.getD (off.toNat + t) 0#32).toNat) ≤ arRMaxF := by
+                  intro t ht; by_cases hti : t = i.toNat
+                  · subst hti; rw [← hmOff_eq]; exact hf_tgt
+                  · exact hmax_lt t (by omega)
+                have hip1 : (i + 1#32).toNat = i.toNat + 1 := bv32_succ_toNat (by omega)
+                obtain ⟨hbt_lt64, hbw_lt64, hshl_eq⟩ :=
+                  buildR_pass1_bounds (mlenBv := mlenBv) hoff_cnt hi_lt
+                    (by rw [← hmOff_eq]; exact hmOff_sl12)
+                    (Nat.le_trans hRsWords hrs_ptop) hfF_le24 hmax_lt
+                    hbt_eq hbw_eq hrs_ptop hrsp_32
+                refine wp_join_group (fun (vany : Tup Val [.bool]) mA =>
+                    mA = m ∧ vany.1 = (any || (fF != 0#32))) ?_ ?_
+                · rintro Ja ⟨any1, ⟨⟩⟩ mA ⟨hmA, hany1⟩; subst mA
+                  dsimp only at hany1
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      change (Ji, ()).fst
+                        (any1,
+                         bt + (1#64 : BitVec 64) <<< ((BitVec.setWidth 64 fF).toNat % 64),
+                         bw + ((1#64 : BitVec 64) <<< ((BitVec.setWidth 64 fF).toNat % 64)) *
+                           (BitVec.setWidth 64 mlenBv + 1#64),
+                         i + 1#32, ()) m
+                      rw [hshl_eq]
+                      refine hrec (cnt.toNat - (i + 1#32).toNat)
+                        (any1, bt + (1#64 <<< BitVec.setWidth 64 fF),
+                         bw + (1#64 <<< BitVec.setWidth 64 fF) *
+                           (BitVec.setWidth 64 mlenBv + 1#64),
+                         i + 1#32, ⟨⟩) m (by omega)
+                        ⟨rfl, by omega, rfl, ?_, by rw [hip1]; exact hmax', ?_, ?_⟩
+                      · rw [hany1, hip1]
+                        exact pass1_any_eq any flippedArr rsPool rsM off.toNat i.toNat fF
+                          hany_eq (by rw [← hmOff_eq]; exact hfF_eq)
+                      · rw [pass1_bv64_bt_step hfF_le24 hbt_lt64, hip1,
+                          ruleBt8_succ, hbt_eq, hfF_eq, hmOff_eq]; omega
+                      · rw [pass1_bv64_bw_step hfF_le24 hbw_lt64, hip1,
+                          ruleBw8_succ, hbw_eq, hfF_eq, hmlen_eq, hmOff_eq]; omega
+                · intro Ja hJa
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hne0 : fF ≠ 0#32 := ‹¬ fF = 0›
+                        exact ⟨rfl, by simp [hne0]⟩
+                    · ftactic =>
+                        have h0 : fF = 0#32 := ‹fF = 0›
+                        exact ⟨rfl, by simp [h0]⟩
+  · intro Jf hJf
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hJf mlenBv.toNat (0#32, 1#32, ⟨⟩) m
+          ⟨rfl, by decide, Nat.le_add_left 1 _, rfl, by simp [flipCount]⟩
+
 /-- Complete `XPost`-polymorphic `Mem 64` WP theorem for `ar_build_R(cx, v)`. -/
 public theorem buildR_pass1_wp (Γ : T.Env)
     (hMcmp : ∀ xs m Q X,
@@ -399,197 +604,22 @@ public theorem buildR_pass1_wp (Γ : T.Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      refine wp_loop_group (fun remF ⟨fF, jF, ⟨⟩⟩ mF =>
-                          mF = m ∧ 1 ≤ jF.toNat ∧ jF.toNat ≤ mlenBv.toNat + 1 ∧
-                          remF = mlenBv.toNat + 1 - jF.toNat ∧
-                          fF.toNat = flipCount flippedArr
-                            ((symListAt rsPool mOffBv.toNat).take (jF.toNat - 1)))
-                        ?_ ?_
-                      · rintro Jf remF ⟨fF, jF, ⟨⟩⟩ mF hrecF ⟨hmF, hjF1, hjFle, hremF, hfF⟩
-                        subst mF
-                        have hfF_le : fF.toNat ≤ jF.toNat - 1 := by
-                          rw [hfF]
-                          exact Nat.le_trans (flipCount_le_length _ _) (by simp [Nat.min_le_left])
-                        sym =>
-                          peel_blocks; fstep; fstep
-                          · ftactic =>
-                              have hjF_le_m : jF.toNat ≤ mlenBv.toNat := BitVec.le_def.mp ‹jF ≤ _›
-                              have hmF_lt : mOffBv.toNat + jF.toNat < rsPool.length := by omega
-                              have hxj_eq : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat =
-                                  (rsPool.getD (mOffBv.toNat + jF.toNat) 0#32).toNat :=
-                                congrArg BitVec.toNat (getD_eq_getElem rsPool 0#32 hmF_lt).symm
-                              have htake_j : (symListAt rsPool mOffBv.toNat).take jF.toNat =
-                                  (symListAt rsPool mOffBv.toNat).take (jF.toNat - 1) ++
-                                    [(rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat] := by
-                                rw [hxj_eq]
-                                exact symListAt_take_succ hjF1 (by rw [← hmlen_eq]; exact hjF_le_m)
-                              have hxj_mem : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat ∈
-                                  symListAt rsPool mOffBv.toNat := by
-                                simp only [symListAt, ← hmlen_eq, List.mem_map, List.mem_range]
-                                refine ⟨jF.toNat - 1, by omega, ?_⟩
-                                rw [show mOffBv.toNat + 1 + (jF.toNat - 1) =
-                                  mOffBv.toNat + jF.toNat by omega, ← hxj_eq]
-                              have hxj_half :
-                                  (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat / 2 <
-                                    flippedArr.length :=
-                                Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hfl_len
-                              let xF := rsPool[mOffBv.toNat + jF.toNat]'hmF_lt
-                              have hxF_half : (xF >>> 1#32).toNat < flippedArr.length := by
-                                rw [bv32_shr1_toNat]; exact hxj_half
-                              have hjF1_nat : (jF + 1#32).toNat = jF.toNat + 1 :=
-                                bv32_succ_toNat (by omega)
-                              sym =>
-                                fstep; fstep; fstep
-                                ftactic =>
-                                  refine wp_load_arr32_add (base := s.rs_pool)
-                                    (off64 := BitVec.setWidth 64 mOffBv) (idx := jF) (xs := rsPool)
-                                    (R := arCtxMem cx s ⋆ array (t := i32) s.rule_off ruleOff ⋆
-                                      array (t := i32) s.rule_n ruleN ⋆
-                                      array (t := i8) s.flipped flippedArr ⋆
-                                      array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆
-                                      array64 s.rs_h rsH ⋆ u32PadTail s.rs_m rsM.length ⋆
-                                      u32PadTail s.rs_pool rsPool.length ⋆
-                                      rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
-                                      array (t := i32) s.ix ix ⋆ array (t := i32) s.ix2 ix2 ⋆ R)
-                                    rfl (by rw [bv64_zext32]; exact hmF_lt)
-                                    (by dsimp only [u32PadTail] at *; framecalc) ?_
-                                  simp only [bv64_zext32]
-                                  refine wp_join_group (fun (vfF : Tup Val [i32]) mF' =>
-                                      mF' = m ∧ vfF.1.toNat = flipCount flippedArr
-                                        ((symListAt rsPool mOffBv.toNat).take jF.toNat)) ?_ ?_
-                                  · rintro Jfc ⟨fF', ⟨⟩⟩ mF' ⟨hmF', hfF'⟩; subst mF'
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        exact hrecF (mlenBv.toNat + 1 - (jF + 1#32).toNat)
-                                          (fF', jF + 1#32, ⟨⟩) m (by omega)
-                                          ⟨rfl, by omega, by omega, rfl, by
-                                            rw [hjF1_nat, Nat.add_sub_cancel]; exact hfF'⟩
-                                  · intro Jfc hJfc
-                                    have hxF_half' : xF.toNat / 2 < flippedArr.length := hxj_half
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          have hfl_cond := flipCond_true_bv flippedArr xF hxF_half
-                                            (by simpa [xF]) (by simpa [xF])
-                                          have hfF_add1 : (fF + 1#32).toNat = fF.toNat + 1 :=
-                                            bv32_succ_toNat (by omega)
-                                          refine ⟨rfl, ?_⟩
-                                          rw [show (fF + 1 : BitVec 32).toNat = fF.toNat + 1 from
-                                              hfF_add1,
-                                            htake_j, flipCount_append, flipCount_cons,
-                                            flipCount_nil]
-                                          change fF.toNat + 1 =
-                                            flipCount flippedArr ((symListAt rsPool
-                                              mOffBv.toNat).take (jF.toNat - 1)) +
-                                              ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
-                                          rw [hfl_cond, hfF]; rfl
-                                      · ftactic =>
-                                          have hfl_cond := flipCond_false_nz_bv flippedArr xF
-                                            hxF_half (by simpa [xF])
-                                          refine ⟨rfl, ?_⟩
-                                          rw [htake_j, flipCount_append, flipCount_cons,
-                                            flipCount_nil]
-                                          change fF.toNat =
-                                            flipCount flippedArr ((symListAt rsPool
-                                              mOffBv.toNat).take (jF.toNat - 1)) +
-                                              ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
-                                          rw [hfl_cond, hfF]; simp
-                                      · ftactic =>
-                                          have hfl_cond :=
-                                            flipCond_false_odd_bv flippedArr xF (by simpa [xF])
-                                          refine ⟨rfl, ?_⟩
-                                          rw [htake_j, flipCount_append, flipCount_cons,
-                                            flipCount_nil]
-                                          change fF.toNat =
-                                            flipCount flippedArr ((symListAt rsPool
-                                              mOffBv.toNat).take (jF.toNat - 1)) +
-                                              ((if flipCond flippedArr xF.toNat then 1 else 0) + 0)
-                                          rw [hfl_cond, hfF]; simp
-                          · ftactic =>
-                              have hjF_eq : jF.toNat = mlenBv.toNat + 1 := by
-                                dsimp only [mlenBv, mOffBv, off] at hjFle ⊢; omega
-                              have htake_all :
-                                  (symListAt rsPool mOffBv.toNat).take (jF.toNat - 1) =
-                                    symListAt rsPool mOffBv.toNat := by
-                                rw [hjF_eq, Nat.add_sub_cancel]; apply List.take_of_length_le
-                                simp only [symListAt, ← hmlen_eq, List.length_map,
-                                  List.length_range, le_refl]
-                              have hfF_eq : fF.toNat =
-                                  flipCount flippedArr (symListAt rsPool mOffBv.toNat) := by
-                                rw [hfF, htake_all]
-                              sym =>
-                                fstep; fstep
-                                · fstep; ftactic => exact hQ_false
-                                · ftactic =>
-                                    have hfF_le24 : fF.toNat ≤ arRMaxF := by
-                                      have : arRMaxF = 24 := rfl
-                                      have : (24 : BitVec 32).toNat = 24 := rfl
-                                      omega
-                                    have hf_tgt :
-                                        flipCount flippedArr (symListAt rsPool mOffBv.toNat) ≤
-                                          arRMaxF := by rw [← hfF_eq]; exact hfF_le24
-                                    have hmax' : ∀ t < i.toNat + 1,
-                                        flipCount flippedArr
-                                          (symListAt rsPool
-                                            (rsM.getD (off.toNat + t) 0#32).toNat) ≤ arRMaxF := by
-                                      intro t ht; by_cases hti : t = i.toNat
-                                      · subst hti; rw [← hmOff_eq]; exact hf_tgt
-                                      · exact hmax_lt t (by omega)
-                                    have hip1 : (i + 1#32).toNat = i.toNat + 1 :=
-                                      bv32_succ_toNat (by omega)
-                                    obtain ⟨hbt_lt64, hbw_lt64, hshl_eq⟩ :=
-                                      buildR_pass1_bounds (mlenBv := mlenBv) hoff_cnt hi_lt
-                                        (by rw [hmlen_eq, hmOff_eq]; exact hmOff_sl.1.2)
-                                        (Nat.le_trans hRsWords hrs_ptop) hfF_le24 hmax_lt
-                                        hbt_eq hbw_eq hrs_ptop hrsp_32
-                                    refine wp_join_group (fun (vany : Tup Val [.bool]) mA =>
-                                        mA = m ∧ vany.1 = (any || (fF != 0#32))) ?_ ?_
-                                    · rintro Ja ⟨any1, ⟨⟩⟩ mA ⟨hmA, hany1⟩; subst mA
-                                      dsimp only at hany1
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          change (Ji, ()).fst
-                                            (any1,
-                                             bt + (1#64 : BitVec 64) <<<
-                                               ((BitVec.setWidth 64 fF).toNat % 64),
-                                             bw + ((1#64 : BitVec 64) <<<
-                                               ((BitVec.setWidth 64 fF).toNat % 64)) *
-                                               (BitVec.setWidth 64 mlenBv + 1#64),
-                                             i + 1#32, ()) m
-                                          rw [hshl_eq]
-                                          refine hrec (cnt.toNat - (i + 1#32).toNat)
-                                            (any1, bt + (1#64 <<< BitVec.setWidth 64 fF),
-                                             bw + (1#64 <<< BitVec.setWidth 64 fF) *
-                                               (BitVec.setWidth 64 mlenBv + 1#64),
-                                             i + 1#32, ⟨⟩) m (by omega)
-                                            ⟨rfl, by omega, rfl, ?_,
-                                              by rw [hip1]; exact hmax', ?_, ?_⟩
-                                          · rw [hany1, hip1]
-                                            exact pass1_any_eq any flippedArr rsPool rsM
-                                              off.toNat i.toNat fF hany_eq
-                                              (by rw [← hmOff_eq]; exact hfF_eq)
-                                          · rw [pass1_bv64_bt_step hfF_le24 hbt_lt64, hip1,
-                                              ruleBt8_succ, hbt_eq, hfF_eq, hmOff_eq]; omega
-                                          · rw [pass1_bv64_bw_step hfF_le24 hbw_lt64, hip1,
-                                              ruleBw8_succ, hbw_eq, hfF_eq, hmlen_eq, hmOff_eq]
-                                            omega
-                                    · intro Ja hJa
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            have hne0 : fF ≠ 0#32 := ‹¬ fF = 0›
-                                            exact ⟨rfl, by simp [hne0]⟩
-                                        · ftactic =>
-                                            have h0 : fF = 0#32 := ‹fF = 0›
-                                            exact ⟨rfl, by simp [h0]⟩
-                      · intro Jf hJf
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            exact hJf mlenBv.toNat (0#32, 1#32, ⟨⟩) m
-                              ⟨rfl, by decide, Nat.le_add_left 1 _, rfl, by simp [flipCount]⟩
+                      let Rf : Mem 64 → Prop :=
+                        array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
+                        array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
+                        u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length ⋆
+                        rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
+                        array (t := i32) s.ix ix ⋆ array (t := i32) s.ix2 ix2 ⋆ R
+                      have hm_f : (arCtxMem cx s ⋆ array (t := i8) s.flipped flippedArr ⋆
+                          array (t := i32) s.rs_pool rsPool ⋆ Rf) m := by
+                        dsimp only [Rf, u32PadTail] at *
+                        framecalc
+                      change wp Γ Q X (buildRPass1FLoopExpr cx (Ji, ()) any bt bw i
+                        (s.rs_pool + BitVec.setWidth 64 mOffBv * 4) mlenBv) m
+                      exact buildR_pass1_f_loop_wp Γ hfl_len hrsp_32 hrs_ptop hRsWords hoff_cnt
+                        hi_lt hmOff_eq hmlen_eq (by rw [hmlen_eq, hmOff_eq]; exact hmOff_sl.1.2)
+                        hmOff_32 hmlen_end hxs_bd hany_eq hmax_lt hbt_eq hbw_eq hm_f hQ_false
+                        fun n' ys m' hn hinv => hrec n' ys m' (hrem ▸ hn) hinv
               · ftactic =>
                   have hi_eq : i.toNat = cnt.toNat := by omega
                   have hi_bv : i = cnt := BitVec.eq_of_toNat_eq hi_eq

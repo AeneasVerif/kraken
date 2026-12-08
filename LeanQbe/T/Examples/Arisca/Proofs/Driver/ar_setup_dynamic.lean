@@ -19,7 +19,6 @@ meta import Lean.Elab.Tactic
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -35,36 +34,6 @@ open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
-
-section
-set_option maxRecDepth 2048
-
-c0_subexpr! dynAllocsExpr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1]
-
-c0_subexpr! dynAllocsQ1bExpr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1]
-
-c0_subexpr! dynAllocsQ2Expr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1]
 
 c0_subexpr! dynAllocsHalf2Expr from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -83,7 +52,29 @@ c0_subexpr! dynAllocsHalf2Expr from ar_setup_dynamic_body at
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1]
 
-c0_subexpr! dynAllocsQ3bExpr from ar_setup_dynamic_body at
+c0_subexpr_slice! dynQ1aSlice from ar_setup_dynamic_body at
+  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
+   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1]
+  cut [k at [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1]]
+
+c0_subexpr_slice! dynQ1bSlice from ar_setup_dynamic_body at
+  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
+   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1]
+  cut [k at [letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1]]
+
+c0_subexpr_slice! dynQ2Slice from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
    letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
@@ -93,142 +84,49 @@ c0_subexpr! dynAllocsQ3bExpr from ar_setup_dynamic_body at
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1,
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1]
+  cut [k at [letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 1, storeSkip 1,
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1]]
+
+c0_subexpr! dynAllocsQ3bExpr from dynAllocsHalf2Expr at
+  [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ4Expr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+c0_subexpr! dynAllocsQ4Expr from dynAllocsQ3bExpr at
+  [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ4bExpr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+c0_subexpr! dynAllocsQ4bExpr from dynAllocsQ4Expr at
+  [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynAllocsQ5Expr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+c0_subexpr! dynAllocsQ5Expr from dynAllocsQ4bExpr at
+  [letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-c0_subexpr! dynChecksExpr from ar_setup_dynamic_body at
-  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
-   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
-   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 1, storeSkip 1,
-   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 2, storeSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
-   letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
+c0_subexpr! dynChecksExpr from dynAllocsQ5Expr at
+  [letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
-end
+private noncomputable def dynAllocsQ2Expr (cx cap pcap : Val i64) : Expr Val Cont [.bool] :=
+  dynQ2Slice cx cap pcap (dynAllocsHalf2Expr cx cap pcap)
+
+private noncomputable def dynAllocsQ1bExpr (cx cap pcap : Val i64) : Expr Val Cont [.bool] :=
+  dynQ1bSlice cx cap (dynAllocsQ2Expr cx cap pcap)
+
+private noncomputable def dynAllocsExpr (cx cap pcap : Val i64) : Expr Val Cont [.bool] :=
+  dynQ1aSlice cx cap pcap (dynAllocsQ1bExpr cx cap pcap)
 
 section
 set_option allowUnsafeReducibility true
@@ -1183,14 +1081,13 @@ private theorem dyn_allocs_q2 (Γ : T.Env)
     (hCont : Q2Cont Γ cx cap s9 baseTop R Q X) :
     wp Γ Q X (dynAllocsQ2Expr cx cap (cap * 12)) m8 := by
   have hDyn := dyn_alloc_has Γ hAlloc s9.w baseTop s9.wlen.toNat
-  cut_wp_stores 5
+  delta dynAllocsQ2Expr
   sym =>
     fsteps; alloc_call hDyn p9 tp9 hb9 ht9 hp9; fsteps
     alloc_call hDyn p10 tp10 hb10 ht10 hp10; fsteps
     alloc_call hDyn p11 tp11 hb11 ht11 hp11; fsteps
     alloc_call hDyn p12 tp12 hb12 ht12 hp12; fsteps
-    ftactic => cut_wp_stores 3
-    fsteps; alloc_call hDyn p13 tp13 hb13 ht13 hp13; fsteps
+    alloc_call hDyn p13 tp13 hb13 ht13 hp13; fsteps
     alloc_call hDyn p14 tp14 hb14 ht14 hp14; fsteps
     ftactic =>
       rename_i m14 hm14
@@ -1217,7 +1114,6 @@ private theorem dyn_allocs_q2 (Γ : T.Env)
             try rfl)
           (lengths_upd hlens9)
       clear hm14 hm9
-      kernel_wp_change (dynAllocsHalf2Expr cx cap (cap * 12))
       unfold Q2Cont at hCont
       exact hCont p9 tp9 p10 tp10 p11 tp11 p12 tp12 p13 tp13 p14 tp14
         m14 hb14 ht14 hp9 hp10 hp11 hp12 hp13 hp14 hm15
@@ -1256,7 +1152,7 @@ private theorem dyn_allocs_q1b (Γ : T.Env)
     (hCont : Q1bCont Γ cx cap s5 baseTop R Q X) :
     wp Γ Q X (dynAllocsQ1bExpr cx cap (cap * 12)) m4 := by
   have hDyn := dyn_alloc_has Γ hAlloc s5.w baseTop s5.wlen.toNat
-  cut_wp_stores 4
+  delta dynAllocsQ1bExpr
   sym =>
     fsteps; alloc_call hDyn p5 tp5 hb5 ht5 hp5; fsteps
     alloc_call hDyn p6 tp6 hb6 ht6 hp6; fsteps
@@ -1281,7 +1177,6 @@ private theorem dyn_allocs_q1b (Γ : T.Env)
                 ← mkC0Arr_set 2 0#64 s5.th 0 p8 hlens5.th])
           (lengths_upd hlens5)
       clear hm8 hm5
-      kernel_wp_change (dynAllocsQ2Expr cx cap (cap * 12))
       unfold Q1bCont at hCont
       exact hCont p5 tp5 p6 tp6 p7 tp7 p8 tp8 m8 hb8 ht8 hp5 hp6 hp7 hp8 hm9
 
@@ -1318,7 +1213,7 @@ private theorem dyn_allocs_q1a (Γ : T.Env)
     (hCont : Q1aCont Γ cx cap s1 baseTop R Q X) :
     wp Γ Q X (dynAllocsExpr cx cap (cap * 12)) m := by
   have hDyn := dyn_alloc_has Γ hAlloc s1.w baseTop s1.wlen.toNat
-  cut_wp_stores 5
+  delta dynAllocsExpr
   sym =>
     fsteps; alloc_call hDyn p1 tp1 hb1 ht1 hp1; fsteps
     alloc_call hDyn p2 tp2 hb2 ht2 hp2; fsteps
@@ -1340,7 +1235,6 @@ private theorem dyn_allocs_q1a (Γ : T.Env)
             try rfl)
           (lengths_upd hlens1)
       clear hm4 hm
-      kernel_wp_change (dynAllocsQ1bExpr cx cap (cap * 12))
       unfold Q1aCont at hCont
       exact hCont p1 tp1 p2 tp2 p3 tp3 p4 tp4 m4 hb4 ht4 hp1 hp2 hp3 hp4 hm5
 
