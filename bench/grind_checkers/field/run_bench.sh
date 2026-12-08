@@ -25,13 +25,7 @@ if ! command -v "$CLANG_BIN" >/dev/null 2>&1; then
   fi
 fi
 
-run_bounded() {
-  local mem="$1"
-  shift
-  local -a cgroup_cmd=()
-  build_cgroup_cmd cgroup_cmd "$mem" "" leanqbe-builds.slice -- env -u LAKE_CACHE_DIR "$@"
-  timeout "${BENCH_TIMEOUT:-1200}" "${cgroup_cmd[@]}"
-}
+BENCH_TIMEOUT="${BENCH_TIMEOUT:-1200}"
 
 bash "$ROOT/scripts/beam_bounded.sh" stop >/dev/null 2>&1 || true
 
@@ -43,7 +37,7 @@ fi
 
 if [ ! -f "$ROOT/native/.lake/build/lib/lean/LeanQbeNative.olean" ]; then
   echo "== Building zero-dep native/ (LeanQbeNative) ==" >&2
-  (cd "$ROOT/native" && run_bounded 6G lake build)
+  (cd "$ROOT/native" && run_bounded --mem 6G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR lake build)
 fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grind_field_bench.XXXXXX")"
@@ -57,7 +51,7 @@ python3 -B "$BENCH_DIR/extract_field_c0.py" --root "$ROOT" --out "$TMP_DIR/field
   "$TMP_DIR/field_c0.c" "$BENCH_DIR/c_field_bench.c" -o "$TMP_DIR/c_field_bench"
 
 echo "== 2. Building compiled Lean 4 benchmark binary (field_bench + Common) ==" >&2
-(cd "$PKG_DIR" && run_bounded 12G lake build --wfail Common field_bench)
+(cd "$PKG_DIR" && run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR lake build --wfail Common field_bench)
 
 pick_idle_cpu() {
   python3 -B - <<'PY'
@@ -96,12 +90,12 @@ KER_OUT="$TMP_DIR/ker_rows.tsv"
 C_OUT="$TMP_DIR/c_rows.tsv"
 
 echo "  -> [3a] FastInterp (Pack64) + LeanQbeNative W^X x86-64 JIT" >&2
-run_bounded 12G "${PIN_CMD[@]}" "$PKG_DIR/.lake/build/bin/field_bench" \
+run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" "$PKG_DIR/.lake/build/bin/field_bench" \
   "$TMP_DIR/payloads" "$REPS" | tee "$EXEC_OUT" >&2
 
 echo "  -> [3b] Lean 4 grind (FieldNormNum / FieldSolver) + C++ Kernel (addDeclCore)" >&2
 (cd "$PKG_DIR" && FIELD_BENCH_REPS="$REPS" \
-  run_bounded 12G "${PIN_CMD[@]}" lake lean "$BENCH_DIR/GrindKernelBench.lean") \
+  run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" lake lean "$BENCH_DIR/GrindKernelBench.lean") \
   | tee "$KER_OUT" >&2
 
 C_SPECS=()
@@ -112,7 +106,7 @@ while IFS=$'\t' read -r tag lbl _rest; do
 done <"$EXEC_OUT"
 
 echo "  -> [3c] Extracted C99 field_rat_eq_bytes (clang -O3)" >&2
-run_bounded 4G "${PIN_CMD[@]}" "$TMP_DIR/c_field_bench" \
+run_bounded --mem 4G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" "$TMP_DIR/c_field_bench" \
   --reps "$REPS" --iters 500 "${C_SPECS[@]}" | tee "$C_OUT" >&2
 
 python3 -B - "$EXEC_OUT" "$KER_OUT" "$C_OUT" <<'PY'

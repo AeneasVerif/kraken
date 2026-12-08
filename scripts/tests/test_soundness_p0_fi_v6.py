@@ -1012,7 +1012,7 @@ int main(void) {
   lean_object *big_rc = lean_alloc_ctor(0, 0, 8);
   lean_inc_ref_n(big_rc, (size_t)-5ULL);
   assert(big_rc->m_rc == 0);
-  free(big_rc);
+  lean_free_object(big_rc);
 
   /* S3-37: lean_byte_array_copy_slice clamps dest_off > dest_sz to append without zero-gap */
   lean_object *src = lean_alloc_sarray(1, 3, 3);
@@ -1160,12 +1160,7 @@ class SoundnessP0FastInterpV6Tests(unittest.TestCase):
             self.skipTest("clang23 or gcc not available")
 
         rt_c = SCRIPTS_DIR / "perf" / "fi_pack64_rt.c"
-        driver_c = (
-            f'#include "{rt_c}"\n'
-            + "\n".join(ln for ln in SHIM_HARNESS_C.splitlines() if ln.strip() != "#include <lean/lean.h>")
-            + "\n"
-        )
-        # Note: driver_c #includes fi_pack64_rt.c which already provides main(); replace main via -Dmain=fi_rt_cli_main!
+        # Note: fi_pack64_rt.c defines main(), so rename it via #define main fi_rt_cli_main.
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             src_c = tdir / "shim_test.c"

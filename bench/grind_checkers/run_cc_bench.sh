@@ -15,14 +15,9 @@ ROOT="$(cd "$BENCH_DIR/../.." && pwd)"
 source "$ROOT/scripts/common.sh"
 
 PIN_CORE="${CC_BENCH_CORE:-0}"
-
-run_bounded() {
-  local -a cgroup_cmd=()
-  build_cgroup_cmd cgroup_cmd "${CC_BENCH_MEM:-14G}" "" leanqbe-builds.slice -- \
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2 \
-    "$@"
-  timeout "${BENCH_TIMEOUT:-900}" "${cgroup_cmd[@]}"
-}
+BENCH_MEM="${CC_BENCH_MEM:-14G}"
+BENCH_TIMEOUT="${BENCH_TIMEOUT:-900}"
+LAKE_ENV=(env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2)
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-cc-bench.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -30,9 +25,9 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "== 1. Ensuring CC.Proc, LeanQbeNative, LeanQbeAttest, Common & fi_bench are built ==" >&2
 (cd "$ROOT" && ./scripts/build_bounded.sh -j 2 -m 8G -t 900 --wfail \
   LeanQbe.T.Examples.GrindCheckers.CC.Proc >&2)
-(cd "$ROOT/native" && run_bounded lake build LeanQbeNative >&2)
-(cd "$ROOT/attest" && run_bounded lake build --wfail LeanQbeAttest >&2)
-(cd "$BENCH_DIR" && run_bounded lake build --wfail Common fi_bench >&2)
+(cd "$ROOT/native" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build LeanQbeNative >&2)
+(cd "$ROOT/attest" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build --wfail LeanQbeAttest >&2)
+(cd "$BENCH_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build --wfail Common fi_bench >&2)
 
 echo "== 2. Extracting verified C0 & building clang -O3 C99 baseline (cc_bench_c) ==" >&2
 python3 -B "$BENCH_DIR/extract_cutsat_c0.py" --suite cc --root "$ROOT" --out "$TMP_DIR/cc_c0.c"
@@ -46,5 +41,6 @@ echo "== 3. Running 4-way benchmark pinned to CPU core $PIN_CORE ==" >&2
   CC_FI_BENCH_BIN="$BENCH_DIR/.lake/build/bin/fi_bench" \
   CC_BENCH_C_BIN="$TMP_DIR/cc_bench_c" \
   CC_BENCH_TMP="$TMP_DIR" \
-  run_bounded taskset -c "$PIN_CORE" lake lean "$BENCH_DIR/CcBench.lean"
+  run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" \
+    taskset -c "$PIN_CORE" lake lean "$BENCH_DIR/CcBench.lean"
 )

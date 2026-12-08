@@ -17,6 +17,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _common import git_ok  # noqa: E402
 import c0_layout  # noqa: E402
 import check_readme_claims as crc  # noqa: E402
 import lean_imports as li  # noqa: E402
@@ -25,26 +26,17 @@ import rdeps_scope  # noqa: E402
 import sync_hubs  # noqa: E402
 
 
-def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        capture_output=True,
-        text=True,
-        check=check,
-    )
-
-
 def _init_git_repo(root: Path) -> None:
-    _git(root, "init", "-b", "leanqbe/main")
-    _git(root, "config", "user.name", "Test")
-    _git(root, "config", "user.email", "test@example.com")
-    _git(root, "config", "commit.gpgsign", "false")
+    git_ok(root, "init", "-b", "leanqbe/main")
+    git_ok(root, "config", "user.name", "Test")
+    git_ok(root, "config", "user.email", "test@example.com")
+    git_ok(root, "config", "commit.gpgsign", "false")
 
 
 def _commit_all(root: Path, msg: str) -> str:
-    _git(root, "add", "-A")
-    _git(root, "commit", "-m", msg)
-    return _git(root, "rev-parse", "HEAD").stdout.strip()
+    git_ok(root, "add", "-A")
+    git_ok(root, "commit", "-m", msg)
+    return git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
 
 class TestZeroConflictMetadata(unittest.TestCase):
@@ -319,22 +311,22 @@ class TestZeroConflictMetadata(unittest.TestCase):
             base_sha = _commit_all(repo, "base")
 
             # Branch 1 adds LeanQbe/T/Alpha.lean and updates CoreHub (disjoint file, conflicting hub!).
-            _git(repo, "checkout", "-b", "br-alpha", base_sha)
+            git_ok(repo, "checkout", "-b", "br-alpha", base_sha)
             (repo / "LeanQbe/T/Alpha.lean").write_text("module\ndef alpha : Nat := 1\n", encoding="utf-8")
             sync_hubs.run_write(repo)
             _commit_all(repo, "add Alpha")
 
             # Branch 2 adds LeanQbe/T/Beta.lean and updates CoreHub (same adjacent lines -> raw git conflicts!).
-            _git(repo, "checkout", "-b", "br-beta", base_sha)
+            git_ok(repo, "checkout", "-b", "br-beta", base_sha)
             (repo / "LeanQbe/T/Beta.lean").write_text("module\ndef beta : Nat := 2\n", encoding="utf-8")
             sync_hubs.run_write(repo)
             _commit_all(repo, "add Beta")
 
             # Branch 3 has a real conflict on SharedBase.lean (must still be ejected!).
-            _git(repo, "checkout", "-b", "br-real-conflict", base_sha)
+            git_ok(repo, "checkout", "-b", "br-real-conflict", base_sha)
             (repo / "LeanQbe/T/SharedBase.lean").write_text("module\ndef x : Nat := 999\n", encoding="utf-8")
             _commit_all(repo, "edit SharedBase 1")
-            _git(repo, "checkout", "leanqbe/main")
+            git_ok(repo, "checkout", "leanqbe/main")
             (repo / "LeanQbe/T/SharedBase.lean").write_text("module\ndef x : Nat := 2\n", encoding="utf-8")
             _commit_all(repo, "edit SharedBase 2")
 
@@ -360,12 +352,12 @@ class TestZeroConflictMetadata(unittest.TestCase):
             self.assertEqual(rep["ejected"][0]["reason"], "merge_conflict_with_base")
 
             # Landed HEAD on leanqbe/main must have BOTH Alpha and Beta in CoreHub.lean!
-            _git(repo, "checkout", "--force", "leanqbe/main")
+            git_ok(repo, "checkout", "--force", "leanqbe/main")
             core_hub_txt = (repo / "LeanQbe/T/CoreHub.lean").read_text(encoding="utf-8")
             self.assertIn("public import LeanQbe.T.Alpha", core_hub_txt)
             self.assertIn("public import LeanQbe.T.Beta", core_hub_txt)
             self.assertEqual(sync_hubs.run_check(repo, strict=True), 0)
-            _git(repo, "worktree", "remove", "--force", str(wt))
+            git_ok(repo, "worktree", "remove", "--force", str(wt))
 
     def test_simulated_parallel_branches_merge_with_zero_conflicts(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -411,7 +403,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             self.assertEqual(chk.returncode, 0, chk.stderr)
 
             # Worker A branch.
-            _git(repo, "checkout", "-b", "feat-alpha", base_sha)
+            git_ok(repo, "checkout", "-b", "feat-alpha", base_sha)
             (repo / "docs/claims.d/alpha.json").write_text('{"claims": [{"id": "alpha"}]}\n', encoding="utf-8")
             (repo / "scripts/headlines.d/claims/core/Alpha.txt").write_text(
                 "LeanQbe.Claims.Core.Alpha thm_alpha\n", encoding="utf-8"
@@ -430,7 +422,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             _commit_all(repo, "worker alpha")
 
             # Worker B branch.
-            _git(repo, "checkout", "-b", "feat-beta", base_sha)
+            git_ok(repo, "checkout", "-b", "feat-beta", base_sha)
             (repo / "docs/claims.d/beta.json").write_text('{"claims": [{"id": "beta"}]}\n', encoding="utf-8")
             (repo / "scripts/headlines.d/claims/core/Beta.txt").write_text(
                 "LeanQbe.Claims.Core.Beta thm_beta\n", encoding="utf-8"
@@ -449,12 +441,12 @@ class TestZeroConflictMetadata(unittest.TestCase):
             _commit_all(repo, "worker beta")
 
             # Merge both onto leanqbe/main with 0 conflicts.
-            _git(repo, "checkout", "leanqbe/main")
-            m1 = _git(repo, "merge", "--no-edit", "feat-alpha", check=False)
+            git_ok(repo, "checkout", "leanqbe/main")
+            m1 = git_ok(repo, "merge", "--no-edit", "feat-alpha", check=False)
             self.assertEqual(m1.returncode, 0, m1.stdout + m1.stderr)
-            m2 = _git(repo, "merge", "--no-edit", "feat-beta", check=False)
+            m2 = git_ok(repo, "merge", "--no-edit", "feat-beta", check=False)
             self.assertEqual(m2.returncode, 0, m2.stdout + m2.stderr)
-            self.assertEqual(_git(repo, "diff", "--name-only", "--diff-filter=U").stdout.strip(), "")
+            self.assertEqual(git_ok(repo, "diff", "--name-only", "--diff-filter=U").stdout.strip(), "")
 
             for expected in (
                 "docs/claims.d/alpha.json",

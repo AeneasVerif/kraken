@@ -9,11 +9,11 @@ Stages zero-dependency static benchmark bundles comparing ALL THREE lanes:
 across all 8 verified C0 suites (29 workloads, including 18 Kissat CNFs):
   Collatz, LRAT, UnionFind, BigNum, Arisca, Bitblast, Cec, Kissat
 
-Also compiles the zero-dependency static 3-lane C99 runner `bin/fi_suite_runner`
-(plus 2-lane `bin/c0_suite_runner`), stages deterministic input fixtures (`wk/`,
-`cnfs/`, `canaries/`), verifies every staged ELF (`PT_INTERP=False`,
-`PT_DYNAMIC=False`, `readelf -h`, `readelf -d` 0 dynamic deps), and writes
-`workloads.tsv`, `workloads_fi_vs_c.tsv`, `workloads_fi_vs_qbe.tsv`, and `manifest.json`.
+Also compiles the zero-dependency static 3-lane C99 runner `bin/fi_suite_runner`,
+stages deterministic input fixtures (`wk/`, `cnfs/`, `canaries/`), verifies every
+staged ELF (`PT_INTERP=False`, `PT_DYNAMIC=False`, `readelf -h`, `readelf -d` 0
+dynamic deps), and writes `workloads.tsv`, `workloads_fi_vs_c.tsv`,
+`workloads_fi_vs_qbe.tsv`, and `manifest.json`.
 
 Pure Python 3 stdlib only.
 """
@@ -50,6 +50,7 @@ import analyze_c0_8suite as ana  # noqa: E402
 import asm_census as ac  # noqa: E402
 import c0_8suite_profile as prof  # noqa: E402
 import stage_c0_8suite_static as stg_c0  # noqa: E402
+from _common import find_lean_toolchain_dir  # noqa: E402
 
 DEFAULT_GRTE_ARM_SYSROOT = pathlib.Path(
     "/google/src/head/depot/google3/third_party/grte/v5_arm/release/usr/grte/v5"
@@ -1040,25 +1041,6 @@ def main : IO UInt32 := do
   IO.FS.writeFile "{meta_esc}" js
   return 0
 """
-
-
-def find_lean_toolchain_dir(root: pathlib.Path) -> pathlib.Path:
-    """Locate the active Lean 4 toolchain directory without importing `opt_pack64_c`."""
-    elan = shutil.which("elan")
-    if elan:
-        res = subprocess.run(
-            [elan, "which", "lean"], cwd=str(root), capture_output=True, text=True, check=False
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            tc = pathlib.Path(res.stdout.strip()).resolve().parent.parent
-            if (tc / "include/lean/lean.h").is_file():
-                return tc
-    lean_bin = shutil.which("lean")
-    if lean_bin:
-        tc = pathlib.Path(lean_bin).resolve().parent.parent
-        if (tc / "include/lean/lean.h").is_file():
-            return tc
-    raise RuntimeError("Could not locate Lean toolchain directory")
 
 
 def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str],

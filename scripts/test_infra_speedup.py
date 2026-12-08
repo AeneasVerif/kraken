@@ -12,12 +12,14 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import _common  # noqa: E402
+from _common import git_ok  # noqa: E402
 import lean_imports as li  # noqa: E402
 import rdeps_scope as rs  # noqa: E402
 import select_tests as st  # noqa: E402
@@ -243,18 +245,8 @@ class TestSelectTests(unittest.TestCase):
         )
 
 
-def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=check,
-    )
-
-
 def _current_branch(repo: Path) -> str | None:
-    res = _git(repo, "symbolic-ref", "--short", "HEAD", check=False)
+    res = git_ok(repo, "symbolic-ref", "--short", "HEAD", check=False)
     if res.returncode != 0:
         return None
     return res.stdout.strip() or None
@@ -309,9 +301,9 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
     def test_fast_land_dry_run_branch_override(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cur = _current_branch(REPO_ROOT)
-            dirty = bool(_git(REPO_ROOT, "status", "--porcelain").stdout.strip())
-            head_sha = _git(REPO_ROOT, "rev-parse", "HEAD").stdout.strip()
-            main_res = _git(
+            dirty = bool(git_ok(REPO_ROOT, "status", "--porcelain").stdout.strip())
+            head_sha = git_ok(REPO_ROOT, "rev-parse", "HEAD").stdout.strip()
+            main_res = git_ok(
                 REPO_ROOT, "rev-parse", "--verify", "refs/heads/leanqbe/main^{commit}", check=False
             )
             main_sha = main_res.stdout.strip() if main_res.returncode == 0 else None
@@ -323,7 +315,7 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
             else:
                 land_branch = f"__test_detached_cas_{os.getpid()}__"
                 while (
-                    _git(
+                    git_ok(
                         REPO_ROOT,
                         "show-ref",
                         "--verify",
@@ -376,23 +368,23 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
             ):
                 shutil.copy2(SCRIPTS_DIR / name, root / "scripts" / name)
 
-            _git(root, "init")
-            _git(root, "symbolic-ref", "HEAD", "refs/heads/leanqbe/main")
-            _git(root, "config", "user.name", "Test")
-            _git(root, "config", "user.email", "test@example.com")
-            _git(root, "config", "commit.gpgsign", "false")
-            _git(root, "add", "scripts")
-            _git(root, "commit", "-m", "base")
+            git_ok(root, "init")
+            git_ok(root, "symbolic-ref", "HEAD", "refs/heads/leanqbe/main")
+            git_ok(root, "config", "user.name", "Test")
+            git_ok(root, "config", "user.email", "test@example.com")
+            git_ok(root, "config", "commit.gpgsign", "false")
+            git_ok(root, "add", "scripts")
+            git_ok(root, "commit", "-m", "base")
 
-            _git(root, "checkout", "-b", "feature")
+            git_ok(root, "checkout", "-b", "feature")
             (root / "NOTES.md").write_text("doc note\n", encoding="utf-8")
-            _git(root, "add", "NOTES.md")
-            _git(root, "commit", "-m", "doc")
+            git_ok(root, "add", "NOTES.md")
+            git_ok(root, "commit", "-m", "doc")
 
             fast_land = root / "scripts" / "fast_land.sh"
 
             # Symbolic branch mode
-            _git(root, "checkout", "leanqbe/main")
+            git_ok(root, "checkout", "leanqbe/main")
             sym_ok = _run_fast_land_dry_run(fast_land, staging, "feature", cwd=root)
             self.assertEqual(sym_ok.returncode, 0, sym_ok.stdout + sym_ok.stderr)
             self.assertIn("fast-forwards main", sym_ok.stdout)
@@ -405,7 +397,7 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
             self.assertIn("must run on 'other'", sym_bad.stderr)
 
             # Detached HEAD matching leanqbe/main CAS
-            _git(root, "checkout", "--detach", "leanqbe/main")
+            git_ok(root, "checkout", "--detach", "leanqbe/main")
             det_ok = _run_fast_land_dry_run(fast_land, staging, "feature", cwd=root)
             self.assertEqual(det_ok.returncode, 0, det_ok.stdout + det_ok.stderr)
             self.assertIn("running on detached HEAD", det_ok.stdout)
@@ -413,7 +405,7 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
             self.assertIn("CHECK_SCOPE=auto", det_ok.stdout)
 
             # Detached HEAD CAS mismatch rejected, matching LAND_BRANCH accepted
-            _git(root, "checkout", "--detach", "feature")
+            git_ok(root, "checkout", "--detach", "feature")
             det_bad = _run_fast_land_dry_run(fast_land, staging, "HEAD", cwd=root)
             self.assertEqual(det_bad.returncode, 1, det_bad.stdout + det_bad.stderr)
             self.assertIn("!= refs/heads/leanqbe/main", det_bad.stderr)
@@ -778,27 +770,27 @@ class TestPreflightAndGateParity(unittest.TestCase):
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(txt, encoding="utf-8")
-            _git(root, "init")
-            _git(root, "config", "user.name", "Test")
-            _git(root, "config", "user.email", "test@example.com")
-            _git(root, "config", "commit.gpgsign", "false")
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", "base")
-            base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+            git_ok(root, "init")
+            git_ok(root, "config", "user.name", "Test")
+            git_ok(root, "config", "user.email", "test@example.com")
+            git_ok(root, "config", "commit.gpgsign", "false")
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", "base")
+            base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
             for rel, txt in head_files.items():
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(txt, encoding="utf-8")
             if head_files:
-                _git(root, "add", "-A")
-                _git(root, "commit", "-m", "change")
+                git_ok(root, "add", "-A")
+                git_ok(root, "commit", "-m", "change")
 
             for rel, txt in (staged_files or {}).items():
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(txt, encoding="utf-8")
-                _git(root, "add", rel)
+                git_ok(root, "add", rel)
 
             for rel, txt in (untracked_files or {}).items():
                 p = root / rel
@@ -1228,17 +1220,17 @@ class TestPreflightAndGateParity(unittest.TestCase):
             (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (root / "README.md").write_text("ok\n", encoding="utf-8")
-            _git(root, "init")
-            _git(root, "config", "user.name", "Test")
-            _git(root, "config", "user.email", "test@example.com")
-            _git(root, "config", "commit.gpgsign", "false")
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", "base")
-            base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+            git_ok(root, "init")
+            git_ok(root, "config", "user.name", "Test")
+            git_ok(root, "config", "user.email", "test@example.com")
+            git_ok(root, "config", "commit.gpgsign", "false")
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", "base")
+            base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
             (root / "README.md").write_text("ok2\n", encoding="utf-8")
-            _git(root, "add", "README.md")
-            _git(root, "commit", "-m", "Merge PR #163: clean merge (20#64 bv literal)")
+            git_ok(root, "add", "README.md")
+            git_ok(root, "commit", "-m", "Merge PR #163: clean merge (20#64 bv literal)")
             ok_merge = subprocess.run(
                 ["bash", str(scripts / "preflight.sh"), base_sha],
                 cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
@@ -1246,8 +1238,8 @@ class TestPreflightAndGateParity(unittest.TestCase):
             self.assertEqual(ok_merge.returncode, 0, ok_merge.stdout + ok_merge.stderr)
 
             (root / "README.md").write_text("bad\n", encoding="utf-8")
-            _git(root, "add", "README.md")
-            _git(root, "commit", "-m", "fix: address Gap #4 (#12)")
+            git_ok(root, "add", "README.md")
+            git_ok(root, "commit", "-m", "fix: address Gap #4 (#12)")
             bad_msg = subprocess.run(
                 ["bash", str(scripts / "preflight.sh"), base_sha],
                 cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
@@ -1297,6 +1289,41 @@ class TestPreflightAndGateParity(unittest.TestCase):
         )
         self.assertIn("OFF:lake build", res.stdout)
         self.assertIn("cgroup-ok", res.stdout)
+
+    def test_common_sh_run_bounded_and_common_py_helpers(self) -> None:
+        common_sh = SCRIPTS_DIR / "common.sh"
+        script = (
+            f'source "{common_sh}"\n'
+            'CHECK_NO_SCOPE=1 run_bounded --mem 6G --timeout 10 -- echo bounded-timed\n'
+            'CHECK_NO_SCOPE=1 run_bounded echo bounded-untimed\n'
+        )
+        res = subprocess.run(
+            ["timeout", "15", "bash", "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("bounded-timed", res.stdout)
+        self.assertIn("bounded-untimed", res.stdout)
+
+        head = _common.git_ok(REPO_ROOT, "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(len(head), 40)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            elan = Path(td) / "elan"
+            tc_dir = elan / "toolchains" / "leanprover--lean4-nightly---nightly-2026-11-08"
+            (tc_dir / "include" / "lean").mkdir(parents=True)
+            (tc_dir / "include" / "lean" / "lean.h").write_text("// stub\n", encoding="utf-8")
+            root.mkdir()
+            (root / "lean-toolchain").write_text(
+                "leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8"
+            )
+            with mock.patch.dict(
+                os.environ, {"PATH": "", "ELAN_HOME": str(elan)}, clear=False
+            ):
+                self.assertEqual(_common.find_lean_toolchain_dir(root), tc_dir)
 
     def test_consolidated_rdeps_closure_and_scope_classification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1503,13 +1530,13 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
                 encoding="utf-8",
             )
             (repo / "B.lean").write_text("module\npublic import A\n", encoding="utf-8")
-            _git(repo, "init")
-            _git(repo, "config", "user.name", "Test")
-            _git(repo, "config", "user.email", "test@example.com")
-            _git(repo, "config", "commit.gpgsign", "false")
-            _git(repo, "add", "-A")
-            _git(repo, "commit", "-m", "base")
-            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            git_ok(repo, "init")
+            git_ok(repo, "config", "user.name", "Test")
+            git_ok(repo, "config", "user.email", "test@example.com")
+            git_ok(repo, "config", "commit.gpgsign", "false")
+            git_ok(repo, "add", "-A")
+            git_ok(repo, "commit", "-m", "base")
+            base_sha = git_ok(repo, "rev-parse", "HEAD").stdout.strip()
 
             # Proof-body-only edit -> auto mode rebuilds ONLY A
             (repo / "A.lean").write_text(
