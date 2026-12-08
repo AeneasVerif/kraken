@@ -127,6 +127,51 @@ def wrap_build_cmd(
     )
 
 
+def git_ok(
+    repo: Path, *args: str, check: bool = True, text: bool = True
+) -> subprocess.CompletedProcess:
+    """Execute `git -C <repo> <args...>` defaulting to `check=True`."""
+    return run_git(repo, *args, check=check, text=text)
+
+
+def find_lean_toolchain_dir(root: Path) -> Path:
+    """Locate the active Lean 4 toolchain directory for `root` (containing `lean.h`)."""
+    elan = shutil.which("elan")
+    if elan:
+        res = subprocess.run(
+            [elan, "which", "lean"], cwd=str(root), capture_output=True, text=True, check=False
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            tc = Path(res.stdout.strip()).resolve().parent.parent
+            if (tc / "include" / "lean" / "lean.h").is_file():
+                return tc
+    lean_bin = shutil.which("lean")
+    if lean_bin:
+        tc = Path(lean_bin).resolve().parent.parent
+        if (tc / "include" / "lean" / "lean.h").is_file():
+            return tc
+    tc_file = root / "lean-toolchain"
+    if tc_file.is_file():
+        tc_raw = tc_file.read_text(encoding="utf-8").strip()
+        tail = tc_raw.split(":", 1)[-1]
+        elan_home = Path(os.environ.get("ELAN_HOME") or (Path.home() / ".elan"))
+        tc_base = elan_home / "toolchains"
+        if tc_base.is_dir():
+            exact = tc_base / tc_raw.replace("/", "--").replace(":", "---")
+            cands = [exact]
+            if ":nightly-" in tc_raw:
+                lhs, rhs = tc_raw.split(":", 1)
+                if not lhs.endswith("-nightly"):
+                    cands.append(
+                        tc_base / f"{lhs}-nightly:{rhs}".replace("/", "--").replace(":", "---")
+                    )
+            cands.extend(sorted(tc_base.glob(f"*{tail}*")))
+            for cand in cands:
+                if (cand / "include" / "lean" / "lean.h").is_file():
+                    return cand
+    raise RuntimeError("could not locate Lean toolchain directory")
+
+
 def resolve_commit(repo: Path, ref: str) -> str:
     """Resolve `ref` to a 40-char commit SHA or raise `RuntimeError`."""
     res = run_git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")

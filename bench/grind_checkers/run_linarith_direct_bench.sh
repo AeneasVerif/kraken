@@ -16,14 +16,7 @@ PIN_CORE="${LINARITH_BENCH_CORE:-0}"
 BENCH_MEM="${LINARITH_BENCH_MEM:-14G}"
 BENCH_TIMEOUT="${LINARITH_BENCH_TIMEOUT:-900}"
 GRIND_CASE_TIMEOUT="${GRIND_CASE_TIMEOUT:-45}"
-
-run_bounded() {
-  local -a cgroup_cmd=()
-  build_cgroup_cmd cgroup_cmd "$BENCH_MEM" "" leanqbe-builds.slice -- \
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2 \
-    "$@"
-  timeout "$BENCH_TIMEOUT" "${cgroup_cmd[@]}"
-}
+LAKE_ENV=(env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2)
 
 PIN=()
 if command -v taskset >/dev/null 2>&1; then
@@ -34,14 +27,14 @@ TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-lfk-direct-bench.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "== 1. Building bench_exec & BenchKernel in bench/grind_checkers ==" >&2
-(cd "$BENCH_DIR" && run_bounded lake build --wfail bench_exec BenchKernel >&2)
+(cd "$BENCH_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build --wfail bench_exec BenchKernel >&2)
 
 EXEC_OUT="$TMP_DIR/exec.tsv"
 KERN_OUT="$TMP_DIR/kern.tsv"
 : >"$KERN_OUT"
 
 echo "== 2. Running compiled native bench_exec --direct (pinned core $PIN_CORE) ==" >&2
-(cd "$BENCH_DIR" && run_bounded "${PIN[@]}" ./.lake/build/bin/bench_exec --direct) \
+(cd "$BENCH_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" "${PIN[@]}" ./.lake/build/bin/bench_exec --direct) \
   | tee "$EXEC_OUT" >&2
 
 echo "== 3. Running pure C++ kernel BenchKernel (grind + denoteK, ${GRIND_CASE_TIMEOUT}s cap/case) ==" >&2

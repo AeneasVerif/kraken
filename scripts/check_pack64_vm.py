@@ -523,41 +523,16 @@ def find_built_obj(root: Path, explicit_obj: str | None) -> Path | None:
     return objs[0] if objs else None
 
 
-def _find_lean_toolchain_dir(root: Path) -> Path | None:
-    elan = shutil.which("elan")
-    if elan:
-        res = subprocess.run(
-            [elan, "which", "lean"], cwd=str(root), capture_output=True, text=True, check=False
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            tc = Path(res.stdout.strip()).resolve().parent.parent
-            if (tc / "include" / "lean" / "lean.h").is_file():
-                return tc
-    lean_bin = shutil.which("lean")
-    if lean_bin:
-        tc = Path(lean_bin).resolve().parent.parent
-        if (tc / "include" / "lean" / "lean.h").is_file():
-            return tc
-    tc_file = root / "lean-toolchain"
-    if tc_file.is_file():
-        tc_raw = tc_file.read_text(encoding="utf-8").strip()
-        tail = tc_raw.split(":", 1)[-1]
-        tc_base = Path.home() / ".elan" / "toolchains"
-        if tc_base.is_dir():
-            exact = tc_base / tc_raw.replace("/", "--").replace(":", "---")
-            cands = [exact] + sorted(tc_base.glob(f"*{tail}*"))
-            for cand in cands:
-                if (cand / "include" / "lean" / "lean.h").is_file():
-                    return cand
-    return None
-
-
 def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
     """Compile `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (applying `opt_pack64_c`)."""
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import _common  # noqa: E402
+
     src_path = c_path
     extra_flags: list[str] = ["-O3", "-DNDEBUG"]
     if c_path.name == "Pack64VM.c" or c_path.stem.endswith("Pack64VM"):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import opt_pack64_c as opc  # noqa: E402
 
         raw = c_path.read_text(encoding="utf-8")
@@ -567,7 +542,10 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
         src_path = opt_c
         extra_flags = opc.load_pack64_leanc_args(root)
 
-    tc = _find_lean_toolchain_dir(root)
+    try:
+        tc: Path | None = _common.find_lean_toolchain_dir(root)
+    except RuntimeError:
+        tc = None
     inc_dir = tc / "include" if tc else None
     clang = (tc / "bin" / "clang") if tc and (tc / "bin" / "clang").is_file() else None
     if clang and inc_dir and inc_dir.is_dir():

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Fast zero-Lake Python unittest runner for LeanQbe dark and tooling test suites.
 #
-# Suites (82 tests without optional matplotlib):
+# Suites (99 tests without optional matplotlib):
 #   perf       scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
 #   cec        tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
 #   bv_decide  bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
 #   firewall   scripts/firewall (test_*.py)               -- module-system firewall tests
 #   kissat     bench/kissat (test_extract_c0_direct.py;   -- C0/plot checks
 #              plus test_plot_dual_arch_survival.py when matplotlib is installed)
+#   fi_v6      scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
 #
 # Note: scripts/test_*.py is intentionally omitted here; scripts/check.sh runs it directly.
 set -euo pipefail
@@ -21,7 +22,7 @@ WERROR=0
 LIST_ONLY=0
 SELECTED_SUITES=()
 
-ALL_SUITES=(perf cec bv_decide firewall kissat)
+ALL_SUITES=(perf cec bv_decide firewall kissat fi_v6)
 DARK_SUITES=(perf cec)
 
 usage() {
@@ -31,7 +32,7 @@ Usage: scripts/run_py_tests.sh [options]
 Options:
   --dark-only            Run only the PR-CLEAN-5 dark suites (perf, cec)
   --suite <name>         Run a specific suite (repeatable: perf, cec, bv_decide,
-                         firewall, kissat)
+                         firewall, kissat, fi_v6)
   -j, --jobs <N>         Max parallel suites (default: PY_TEST_JOBS or 4)
   --sequential           Run suites sequentially (same as -j 1)
   --werror               Run python3 with -W error
@@ -113,7 +114,7 @@ fi
 
 for s in "${SUITES[@]}"; do
   case "$s" in
-    perf|cec|bv_decide|firewall|kissat) ;;
+    perf|cec|bv_decide|firewall|kissat|fi_v6) ;;
     *)
       echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]})" >&2
       exit 2
@@ -169,6 +170,9 @@ run_one_suite() {
         ;;
       firewall)
         run_unittest_dir 60 "$ROOT/scripts/firewall" 'test_*.py'
+        ;;
+      fi_v6)
+        run_unittest_dir 180 "$ROOT/scripts/tests" 'test_*.py'
         ;;
       kissat)
         if [ "$HAS_MPL" -eq 1 ]; then

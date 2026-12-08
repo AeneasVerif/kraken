@@ -8,6 +8,7 @@
 #   5. Native Arm64 assembly (armTarget) via qemu-aarch64 + mmap guard pages + model verifier
 #   6. Stock QBE (amd64_sysv + arm64 via qemu-aarch64) when stock QBE source/binary exists
 #   7. Reference kissat CLI (--basic --lucky=0) when kissat exists in PATH or scratch/
+#   8. Adaptive work-sizing unit tests (bench/kissat/test_work_sizing.c)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,6 +26,40 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$OUT/logs"
 echo "outputs in $OUT"
+
+job_work_sizing() {
+  local cc_bin="${CC:-}"
+  local -a san_flags=()
+  local cand
+  if [ -n "$cc_bin" ]; then
+    if echo 'int main(void){return 0;}' | "$cc_bin" -x c - -fsanitize=address,undefined \
+        -fno-sanitize-recover=all -o "$OUT/probe_ws_san" >/dev/null 2>&1; then
+      rm -f "$OUT/probe_ws_san"
+      san_flags=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+    fi
+  else
+    for cand in gcc cc clang; do
+      command -v "$cand" >/dev/null 2>&1 || continue
+      if echo 'int main(void){return 0;}' | "$cand" -x c - -fsanitize=address,undefined \
+          -fno-sanitize-recover=all -o "$OUT/probe_ws_san" >/dev/null 2>&1; then
+        rm -f "$OUT/probe_ws_san"
+        cc_bin="$cand"
+        san_flags=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+        break
+      fi
+      [ -z "$cc_bin" ] && cc_bin="$cand"
+    done
+  fi
+  [ -n "$cc_bin" ] || { echo "ERROR: no C compiler found for test_work_sizing.c" >&2; return 1; }
+  timeout 60 "$cc_bin" -O2 -Wall -Wextra -Werror "${san_flags[@]}" \
+    "$ROOT/bench/kissat/test_work_sizing.c" -o "$OUT/test_work_sizing"
+  timeout 60 "$OUT/test_work_sizing"
+}
+
+if [ "${1:-}" = "--work-sizing-only" ]; then
+  job_work_sizing
+  exit 0
+fi
 
 run_lean() {
   local secs="$1"; shift
@@ -68,7 +103,7 @@ fi
 ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || command -v g++ || true)}"
 leanqbe_probe_arm64
 
-echo "== 2-7. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, and kissat checks =="
+echo "== 2-8. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, kissat, and work_sizing checks =="
 leanqbe_jobs_init
 
 job_gpp() {
@@ -157,6 +192,7 @@ PY
 leanqbe_launch_job gpp job_gpp
 leanqbe_launch_job asan job_asan
 leanqbe_launch_job native job_native_both
+leanqbe_launch_job work_sizing job_work_sizing
 if [ -n "${QBE:-}" ]; then
   leanqbe_launch_job qbe job_qbe_both
 fi

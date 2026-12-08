@@ -374,6 +374,36 @@ run_cgroup() {
   return "$rc"
 }
 
+run_bounded() {
+  local mem="12G" timeout_sec="" slice="leanqbe-builds.slice"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mem)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --mem requires a value" >&2; return 2; }
+        mem="$2"; shift 2 ;;
+      --timeout)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --timeout requires a value" >&2; return 2; }
+        timeout_sec="$2"; shift 2 ;;
+      --slice)
+        [ "$#" -ge 2 ] || { echo "run_bounded: --slice requires a value" >&2; return 2; }
+        slice="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  [ "$#" -gt 0 ] || { echo "run_bounded: missing command" >&2; return 2; }
+  local -a cgroup_cmd=()
+  build_cgroup_cmd cgroup_cmd "$mem" "" "$slice" -- "$@"
+  if [ "${cgroup_cmd[0]}" = "systemd-run" ]; then
+    leanqbe_configure_build_slice "$slice"
+  fi
+  if [ -n "$timeout_sec" ] && [ "$timeout_sec" != "0" ]; then
+    timeout "$timeout_sec" "${cgroup_cmd[@]}"
+  else
+    "${cgroup_cmd[@]}"
+  fi
+}
+
 leanqbe_print_build_summary() {
   grep -E '^(✖|error|warning)|warning:|error:' "$1" | head -n 100 || true
   tail -n 1 "$1" || true
