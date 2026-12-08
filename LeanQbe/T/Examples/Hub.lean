@@ -890,6 +890,14 @@ public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
 public import LeanQbe.T.Examples.Cpc.Rare.Dsl
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Bool
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvAll
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvArith
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvBasic
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvBitwise
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvExtract
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvLemmas
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvShift
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvUnpack
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Eq
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Ite
 public import LeanQbe.T.Examples.Cpc.Rare.Match
