@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Bitblast.Rewrite.Proofs2a
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Bitblast.Rewrite.Proofs2b`: WP Proofs for `rw_opt_add`, `rw_opt_mul`, `rw_opt_divmod`

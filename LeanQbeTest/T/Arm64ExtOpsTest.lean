@@ -3,7 +3,8 @@ module
 import LeanQbe.T.Arm64.IselExtOpsLemmas
 meta import LeanQbe.T.Arm64.IselExtOps
 meta import LeanQbe.T.Arm64.AsmV2.Sound
-meta import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 import Kraken.AArch64.Parser
 
 /-!
@@ -17,7 +18,7 @@ Tests `LeanQbe.T.Arm64.IselExtOps` and `IselExtOpsLemmas`:
 3. Shifted `TST` (`ANDS_s`) & shifted/negated/immediate `CMN` (`ADDS_s`/`ADDS_e`), including
    `0` and `intMin` edge cases on `.eq`/`.ne`, `S0`/`S12` immediates, and `FallsTo` witnesses.
 4. `AsmV2` `encodeInstr` / `decodeWord` round-trips (kernel theorems + MetaM sweep).
-5. `ProofKit.check_std_axioms!` verification (`<= std3`) on all theorems.
+5. `Std3Guard` `#assert_std3` verification (`<= std3`) on all theorems.
 -/
 
 section
@@ -377,56 +378,54 @@ run_meta do
 
 /-! ## 5. Standard-Axiom Audit (`<= std3`) -/
 
-open LeanQbe.T.ProofKit in
-check_std_axioms!
-  LeanQbe.T.Arm64.armSelectExt_noLab
-  LeanQbe.T.Arm64.armSelectExt_spec
-  LeanQbe.T.Arm64.armSelectInc_spec
-  LeanQbe.T.Arm64.armSelectInv_spec
-  LeanQbe.T.Arm64.armCinc_spec
-  LeanQbe.T.Arm64.armCinv_spec
-  LeanQbe.T.Arm64.armShiftedInvBitwise_noLab
-  LeanQbe.T.Arm64.armShiftedInvBitwise_wp
-  LeanQbe.T.Arm64.armShiftedInvBitwise_spec
-  LeanQbe.T.Arm64.armShiftedInvBitwise_zero32
-  LeanQbe.T.Arm64.armInvBitwise_spec
-  LeanQbe.T.Arm64.armShiftedTest_noLab
-  LeanQbe.T.Arm64.armShiftedTest_wp
-  LeanQbe.T.Arm64.armShiftedTest_spec
-  LeanQbe.T.Arm64.armCmnZeroCond_adds
-  LeanQbe.T.Arm64.adds_eq_subs_neg_exact
-  LeanQbe.T.Arm64.armShiftedCmnZero_spec
-  LeanQbe.T.Arm64.armShiftedCmnNeg_eqNe_spec
-  LeanQbe.T.Arm64.armShiftedCmnNeg_spec
-  LeanQbe.T.Arm64.armCmnNeg_eqNe_spec
-  LeanQbe.T.Arm64.armCmnNeg_spec
-  LeanQbe.T.Arm64.armCmnImmZero_spec
-  LeanQbe.T.Arm64.armCmnImmNeg_spec
-  LeanQbe.T.Arm64.armSelectExt_pure
-  LeanQbe.T.Arm64.armShiftedInvBitwise_pure
-  LeanQbe.T.Arm64.armInvBitwise_pure
-  LeanQbe.T.Arm64.armShiftedTest_pure
-  LeanQbe.T.Arm64.armShiftedCmnZero_pure
-  LeanQbe.T.Arm64.armShiftedCmnNeg_pure
-  LeanQbe.T.Arm64.armCmnImmZero_pure
-  LeanQbe.T.Arm64.armCmnImmNeg_pure
-  LeanQbe.T.Arm64.armSelectExtInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armSelectExtConstTrueInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armOrnInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armShiftedTestInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armShiftedCmnInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armCmnImmInstr_asmV2_roundtrip
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_cinc_w32_wrap_zero_upper
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_csinv_w64_gpr_cond
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_bic_w32_zero_upper
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_eon_w64_asr
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_shifted_tst_w32
-  LeanQbeTest.T.Arm64ExtOpsTest.witness_cmn_neg_intmin_eq
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_cinc64
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_csinv32
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_orn64_asr
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_shifted_tst32
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_shifted_cmn64
-  LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_cmn_imm_s12
+#assert_std3 LeanQbe.T.Arm64.armSelectExt_noLab
+#assert_std3 LeanQbe.T.Arm64.armSelectExt_spec
+#assert_std3 LeanQbe.T.Arm64.armSelectInc_spec
+#assert_std3 LeanQbe.T.Arm64.armSelectInv_spec
+#assert_std3 LeanQbe.T.Arm64.armCinc_spec
+#assert_std3 LeanQbe.T.Arm64.armCinv_spec
+#assert_std3 LeanQbe.T.Arm64.armShiftedInvBitwise_noLab
+#assert_std3 LeanQbe.T.Arm64.armShiftedInvBitwise_wp
+#assert_std3 LeanQbe.T.Arm64.armShiftedInvBitwise_spec
+#assert_std3 LeanQbe.T.Arm64.armShiftedInvBitwise_zero32
+#assert_std3 LeanQbe.T.Arm64.armInvBitwise_spec
+#assert_std3 LeanQbe.T.Arm64.armShiftedTest_noLab
+#assert_std3 LeanQbe.T.Arm64.armShiftedTest_wp
+#assert_std3 LeanQbe.T.Arm64.armShiftedTest_spec
+#assert_std3 LeanQbe.T.Arm64.armCmnZeroCond_adds
+#assert_std3 LeanQbe.T.Arm64.adds_eq_subs_neg_exact
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnZero_spec
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnNeg_eqNe_spec
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnNeg_spec
+#assert_std3 LeanQbe.T.Arm64.armCmnNeg_eqNe_spec
+#assert_std3 LeanQbe.T.Arm64.armCmnNeg_spec
+#assert_std3 LeanQbe.T.Arm64.armCmnImmZero_spec
+#assert_std3 LeanQbe.T.Arm64.armCmnImmNeg_spec
+#assert_std3 LeanQbe.T.Arm64.armSelectExt_pure
+#assert_std3 LeanQbe.T.Arm64.armShiftedInvBitwise_pure
+#assert_std3 LeanQbe.T.Arm64.armInvBitwise_pure
+#assert_std3 LeanQbe.T.Arm64.armShiftedTest_pure
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnZero_pure
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnNeg_pure
+#assert_std3 LeanQbe.T.Arm64.armCmnImmZero_pure
+#assert_std3 LeanQbe.T.Arm64.armCmnImmNeg_pure
+#assert_std3 LeanQbe.T.Arm64.armSelectExtInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armSelectExtConstTrueInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armOrnInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armShiftedTestInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armShiftedCmnInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armCmnImmInstr_asmV2_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_cinc_w32_wrap_zero_upper
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_csinv_w64_gpr_cond
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_bic_w32_zero_upper
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_eon_w64_asr
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_shifted_tst_w32
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.witness_cmn_neg_intmin_eq
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_cinc64
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_csinv32
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_orn64_asr
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_shifted_tst32
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_shifted_cmn64
+#assert_std3 LeanQbeTest.T.Arm64ExtOpsTest.roundtrip_cmn_imm_s12
 
 end LeanQbeTest.T.Arm64ExtOpsTest

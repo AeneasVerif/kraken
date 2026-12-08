@@ -13,7 +13,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -34,8 +33,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref

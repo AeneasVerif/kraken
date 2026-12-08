@@ -1,7 +1,43 @@
 # One per line: <module to import> <fully qualified constant>.
-# FastInterp Wave-5 Float64 & ScanKernel AVM-level soundness (0 @[extern], <= std3).
-# ByteArrayLE.lean (@[extern c inline] polyfill) theorems are guarded in FastInterpWave5KernelsTest.
+# FastInterp Wave-5 & FI-RAW-1a AVM/kernel soundness & validator invariants (0 @[extern], <= std3).
+# ByteArrayLE.lean (@[extern c inline] polyfill) & Pack64/FastInterp executor theorems are
+# guarded in FastInterpWave5KernelsTest / FastInterpWireAll6KernelsTest.
 LeanQbe.T.FastInterp.Pack64Float64Lemmas LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact
 LeanQbe.T.FastInterp.ScanKernelRefLemmas LeanQbe.T.FastInterp.checkScanU64AndNzAt_sound
+LeanQbe.T.FastInterp.ScanKernelRefLemmas LeanQbe.T.FastInterp.execScanU8WsFrame_refines_AVM
+LeanQbe.T.FastInterp.ScanKernelRefLemmas LeanQbe.T.FastInterp.execScanU8DecFrame_refines_AVM
 LeanQbe.T.FastInterp.ScanKernelLemmas LeanQbe.T.FastInterp.checkScanU8WsAt_sound
+LeanQbe.T.FastInterp.ScanKernelLemmas LeanQbe.T.FastInterp.scanU8Ws_concrete_equiv
 LeanQbe.T.FastInterp.ScanKernelDecLemmas LeanQbe.T.FastInterp.checkScanU8DecAt_sound
+LeanQbe.T.FastInterp.ScanKernelDecLemmas LeanQbe.T.FastInterp.scanU8Dec_concrete_equiv
+LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.allocFromPool_spec
+LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.BytePrefix.refl
+LeanQbe.T.FastInterp.MemKernel LeanQbe.T.FastInterp.memZeros_spec
+LeanQbe.T.FastInterp.MemKernelLin LeanQbe.T.FastInterp.checkAddrRangeU64_of_hasOff
+LeanQbe.T.FastInterp.MemKernelLin LeanQbe.T.FastInterp.checkAddrRangeU64_of_noOff
+LeanQbe.T.FastInterp.MemKernelLin LeanQbe.T.FastInterp.withTripCount_eq
+LeanQbe.T.FastInterp.MemKernelLin LeanQbe.T.FastInterp.withAddrRangeU64_ok
+LeanQbe.T.FastInterp.MemKernelLemmas LeanQbe.T.FastInterp.checkMemSideTable_sound
+LeanQbe.T.FastInterp.MemBitKernelLemmas LeanQbe.T.FastInterp.checkMemBitSideTable_sound
+LeanQbe.T.FastInterp.Leb128KernelLemmas LeanQbe.T.FastInterp.checkLeb128SideTable_sound
+LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.addr8OkU64_lt
+LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.ptrRangeSafe_addr_ok
+LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.limbLoopSafe_step
+LeanQbe.T.FastInterp.LimbKernelLemmas LeanQbe.T.FastInterp.checkLimbKernelAt_sound
+LeanQbe.T.FastInterp.LimbKernelLemmas LeanQbe.T.FastInterp.limbKernel_n_iter_equiv
+LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddAddr8OkU64_lt
+LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddRangeSafe_addr_ok
+LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddLoopSafe_step
+LeanQbe.T.FastInterp.LimbAddKernelLemmas LeanQbe.T.FastInterp.checkLimbAddAt_sound
+LeanQbe.T.FastInterp.SortShiftKernel LeanQbe.T.FastInterp.sortShift_addr_ok
+LeanQbe.T.FastInterp.SortShiftKernel LeanQbe.T.FastInterp.sortShiftBounds_props
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdExits_mem
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_mem
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_limbAdd
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_scan
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_leb128
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_memBit
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_natGcd
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_indirectScan
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_sortShift
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_float64

@@ -10,7 +10,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Bitblast.PropSls.Proofs2`: WP Proofs for `ev_copy_bytes`, `ev_validate_bvp1`, & `ev_load_bvm1`

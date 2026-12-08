@@ -1,0 +1,18 @@
+# One per line: <module to import> <fully qualified constant>.
+# CEC2/CEH2 ByteArray decoder & slice equivalences (<= std3, no @[csimp]).
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.rd32LEBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.rd32ListBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.rdNatListBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseGatesBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseOutPairsBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCecProbBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCeh2PayloadBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCeh2OpsAuxBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCecHintsBA_eq
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCecProb_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCecHints_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.rd32List_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.rdNatList_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseGates_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseOutPairs_csimp
+LeanQbe.T.Examples.Cec.Model.WireFast LeanQbe.T.Examples.Cec.Model.parseCeh2OpsAux_csimp

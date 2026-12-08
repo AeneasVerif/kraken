@@ -9,7 +9,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_op
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_conv
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_addsub_cmp
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_muldiv
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -31,7 +30,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 

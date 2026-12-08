@@ -1,0 +1,90 @@
+# One per line: <module to import> <fully qualified constant>.
+# GrindCheckers verified C0 checkers across all 7 solver suites + WasmHost (0 @[extern], <= std3).
+# Runtime FastInterp PackedRc theorems (which reference ByteArrayLE @[extern c inline]) are guarded
+# directly in BvPoly/Cert.lean and the Grind*Test suites.
+#
+# 1. Linarith (LFK1 Farkas + ORD1 Bellman-Ford)
+LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofs LeanQbe.T.Examples.GrindCheckers.Linarith.lfkModule_ok
+LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs LeanQbe.T.Examples.GrindCheckers.Linarith.orderModule_ok
+LeanQbe.T.Examples.GrindCheckers.Linarith.Proc LeanQbe.T.Examples.GrindCheckers.Linarith.lfk_callSpec
+LeanQbe.T.Examples.GrindCheckers.Linarith.Proc LeanQbe.T.Examples.GrindCheckers.Linarith.order_callSpec
+LeanQbe.T.Examples.GrindCheckers.Linarith.Proc LeanQbe.T.Examples.GrindCheckers.Linarith.lfk_unsat_sound
+LeanQbe.T.Examples.GrindCheckers.Linarith.Proc LeanQbe.T.Examples.GrindCheckers.Linarith.order_neg_cycle_sound
+# 2. LinarithDirect (LFK1-Direct Wasm-SFI)
+LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc LeanQbe.T.Examples.GrindCheckers.LinarithDirect.lfkDirectHyps
+LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc LeanQbe.T.Examples.GrindCheckers.LinarithDirect.lfk_direct_unsat_sound
+# 3. AC (AC01 direct solver & rewrite-chain checker)
+LeanQbe.T.Examples.GrindCheckers.AC.Proofs3 LeanQbe.T.Examples.GrindCheckers.AC.acModule_ok
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_callSpec
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_spec6At
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_check_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_eq_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_a_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_ac_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_acd_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_aci_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_norm_acdi_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_chain_sound
+LeanQbe.T.Examples.GrindCheckers.AC.Proc LeanQbe.T.Examples.GrindCheckers.AC.ac_chain_unsat_sound
+# 4. CC (CC01 multi-sorted congruence closure)
+LeanQbe.T.Examples.GrindCheckers.CC.Proofs3 LeanQbe.T.Examples.GrindCheckers.CC.ccModule_ok
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_callSpec
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_spec6At
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_eq_sound
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_eq_typed_sound
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_eq_typed_shared_sound
+LeanQbe.T.Examples.GrindCheckers.CC.Proc LeanQbe.T.Examples.GrindCheckers.CC.cc_diseq_sound
+# 5. CommRing (Profile A BitVec 64 + Profile B polymorphic CommRing)
+LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64CheckProofs LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_moduleOk
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_moduleOk
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_callSpec
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_callSpec
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_spec6At
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_spec6At
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_eq_sound
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_ideal_sound
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_unsat_sound
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_eq_sound
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_eq_sound
+LeanQbe.T.Examples.GrindCheckers.CommRing.Proc LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_unsat_sound
+# 6. Cutsat (LIA1 integer linear arithmetic)
+LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule LeanQbe.T.Examples.GrindCheckers.Cutsat.liaModule_ok
+LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule LeanQbe.T.Examples.GrindCheckers.Cutsat.lia_callSpec
+LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_spec6At
+LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_unsat_impK
+LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule LeanQbe.T.Examples.GrindCheckers.Cutsat.lia_unsat_sound
+# 7. Field (FRAT1 rational field RPN + PolyQ)
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.fieldModule_ok
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.field_callSpec
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.fieldSpec6At
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.field_rat_eq_sound
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.field_polyq_eq_sound
+LeanQbe.T.Examples.GrindCheckers.Field.Proc LeanQbe.T.Examples.GrindCheckers.Field.field_polyq_ofNat_sound
+# 8. BvPoly (BVP1 modular BitVec w sparse polynomials)
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_eq_sound
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_unsat_sound
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Proofs LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyModule_ok
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_callSpec
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyProc_consistent
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyProc_exists_returns
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_spec6At
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_post_eq_sound
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_post_unsat_sound
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_returns_eq_sound
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_returns_unsat_sound
+# 9. WasmHost (reusable 3-way Wasm-SFI TOCTOU wrapper & renorm combinators)
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs LeanQbe.T.Examples.GrindCheckers.WasmHost.grind_wasm_host_wp
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs LeanQbe.T.Examples.GrindCheckers.WasmHost.mkGrindWasmHostMod_ok
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.wasmI32x3GuestSpec_to_sandboxAny
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasmLinkedMod_ok
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasmEntry_wp
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasmEntry_ofModule_wp
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasm_callSpec
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasm_callSpec_canon3Buf
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.grindWasm_spec6At
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.moduleOk_renorm
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.moduleOk_of_renorm_eq
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.qbeCallSpec_renorm
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.moduleOk_renormNil
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.moduleOk_of_renormNil_eq
+LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose LeanQbe.T.Examples.GrindCheckers.WasmHost.qbeCallSpec_renormNil

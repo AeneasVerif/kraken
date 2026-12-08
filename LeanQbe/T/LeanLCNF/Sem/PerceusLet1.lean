@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusMut1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # LCNF Perceus-Sound Simulation: `let_` Helper Lemmas (`PerceusLet1`)

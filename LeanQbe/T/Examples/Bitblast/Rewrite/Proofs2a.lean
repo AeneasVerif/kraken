@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Bitblast.Rewrite.Proofs1b
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Bitblast.Rewrite.Proofs2a`: WP Proofs for `rw_opt_not`, `rw_opt_and`, `rw_opt_or`, `rw_opt_xor`

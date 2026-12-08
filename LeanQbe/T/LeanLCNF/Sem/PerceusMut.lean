@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusMut1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusInc
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # LCNF Perceus-Sound Simulation: `oset` Step

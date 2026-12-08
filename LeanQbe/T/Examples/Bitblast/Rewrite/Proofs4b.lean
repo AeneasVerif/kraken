@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4a
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Bitblast.Rewrite.Proofs4b`: Pure DCE Soundness & WP Proof for `rw_dce_pack`

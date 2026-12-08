@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.Perceus3
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.ProofKit
 
 namespace LeanQbe.T.LeanLCNF.Sem
 
