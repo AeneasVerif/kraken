@@ -29,7 +29,8 @@ Unit and compiled-IR `#guard` checks for `LeanQbe.T.Arm64.PrintAlign` and
 * `toAsmAligned` emits `\t.p2align 4` before non-local function-entry labels and `.p2align 4`
   before backward-branch loop-header local labels (skipping forward branches and tail calls);
 * `ElfLower.lowerDirectives` (`loopAlign = true`) aligns both non-local function-entry labels
-  and backward-branch loop-header labels to 16-byte boundaries (`offset % 16 == 0`), and
+  and zero-fallthrough backward-branch loop-header labels to 16-byte boundaries
+  (`offset % 16 == 0`), suppresses fallthrough loop-header NOPs, and
   `lowerDirectives_closed_sound` stays `<= std3`.
 -/
 
@@ -102,8 +103,9 @@ private def alignTargets (asm : String) : List String :=
     match lowerDirectives ["fn0", "fn1", "fn2"] multiFn true true with
     | .ok lm =>
       lm.relocs.isEmpty &&
+      (lm.labels.filter fun l => l.name == ".Lfn0.0").all (fun l => l.offset == 4) &&
       (lm.labels.filter fun l =>
-          l.name == "fn0" || l.name == ".Lfn0.0" || l.name == "fn1" ||
+          l.name == "fn0" || l.name == "fn1" ||
           l.name == "fn2" || l.name == ".Lfn2.0").all
         (fun l => l.offset % 16 == 0)
     | .error _ => false
@@ -125,7 +127,8 @@ private def compileArmFns (fns : List Fn) : List Directive :=
     match lowerDirectives globals lratDs true true with
     | .ok lm =>
       lm.relocs.isEmpty &&
-      (lm.labels.filter fun l => globals.contains l.name || hdrs.contains l.name).all
+      hdrs.length > noFallHdrs.length &&
+      (lm.labels.filter fun l => globals.contains l.name || noFallHdrs.contains l.name).all
         (fun l => l.offset % 16 == 0)
     | .error _ => false
 

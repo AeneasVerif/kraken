@@ -15,8 +15,8 @@ import Std.Data.HashSet.Lemmas
 Routes AArch64 ELF64 `ET_REL` `.o` emission directly through `Arm64/AsmV2`
 (`assembleArm64` + `assembleArm64_sound` over `148` official Arm `ISA_A64_xml` rows)
 and shared `LeanQbe.T.Asm.EmitElf`, adding only:
-1. `.p2align 4` function-entry and backward-branch loop-header `RelaxChoices` padding
-   (`!isLocalLabel` + `PrintAlign.detectLoopHeaders`).
+1. `.p2align 4` function-entry and zero-fallthrough backward-branch loop-header `RelaxChoices`
+   padding (`!isLocalLabel` + `PrintAlign.detectNoFallLoopHeaders`).
 2. External/global `B` / `BL` relocation recording (`R_AARCH64_JUMP26` / `R_AARCH64_CALL26`).
 3. `$x` / `$d` mapping symbols and `STV_HIDDEN` / `STT_FUNC` symbol metadata.
 -/
@@ -137,15 +137,15 @@ public structure LayoutPlan where
 
 /-- Lower `dirs` with exported `.globl` names `globals` into an `ElfLoweredModule` via
 `Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, non-local function entries and
-backward-branch loop headers are padded with `.p2align 4` `NOP` words via `RelaxChoices`.
-When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL` calls/jumps to defined globals
-resolve directly with zero relocations. -/
+zero-fallthrough backward-branch loop headers are padded with `.p2align 4` `NOP` words via
+`RelaxChoices`. When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL` calls/jumps to
+defined globals resolve directly with zero relocations. -/
 @[expose] public def lowerDirectives (globals : List String) (dirs : List Directive)
     (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
     Except String ElfLoweredModule := do
   let loopHdrs : Std.HashSet String :=
     if loopAlign then
-      (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
     else {}
   let plan ← planLayout loopAlign loopHdrs dirs
   let globalSet ← buildGlobalSet globals plan.labelsMap
@@ -506,7 +506,8 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
   unfold lowerDirectives at h
   simp only [bind, Except.bind] at h
   cases hp : planLayout loopAlign
-    (if loopAlign then (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+    (if loopAlign then
+      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
      else {}) dirs with
   | error _ => simp [hp] at h
   | ok plan =>
@@ -714,7 +715,8 @@ public theorem toElf64Input_defined_reloc_not_undef (globals : List String)
   unfold lowerDirectives at h
   simp only [bind, Except.bind] at h
   cases hp : planLayout loopAlign
-    (if loopAlign then (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+    (if loopAlign then
+      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
      else {}) dirs with
   | error _ => simp [hp] at h
   | ok plan =>
