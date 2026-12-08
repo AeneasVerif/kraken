@@ -178,7 +178,7 @@ theorem PRValWp_nat {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv} {ty : LcTy}
     {n rem wr rcr : Nat} {K : PResPost} {X : PResXPost}
     (hlt : n < 2 ^ 63) (hk : K (.nat n) rem wr rcr) :
     PRValWp env Δr ρ ty (.lit (.nat n)) rem wr rcr K X := by
-  simp only [PRValWp, hlt, ↓reduceIte]; exact hk
+  dsimp only [PRValWp]; rw [ite_eq_left hlt]; exact hk
 
 theorem PRValWp_scalar {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv} {ty : LcTy}
     {n rem wr rcr : Nat} {K : PResPost} {X : PResXPost}

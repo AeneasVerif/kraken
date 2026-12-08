@@ -47,6 +47,83 @@ private theorem ne_of_not_mem_sparse {a : ArrayFieldTag} (b : ArrayFieldTag)
     (ha : a ∉ sparseCollectArrs) (hb : b ∈ sparseCollectArrs := by decide) : a ≠ b :=
   fun h => ha (h ▸ hb)
 
+private theorem coreWitnessInv_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h' : FullHdr} {vs0 vs' : ArrVals}
+    (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hcv : h'.cur_vars = h0.cur_vars) (hte : h'.trail_end = h0.trail_end)
+    (hcl : h'.cur_level = h0.cur_level) (hinc : h'.inconsistent = h0.inconsistent)
+    (hv : vs'.values = vs0.values) (hlv : vs'.level = vs0.level)
+    (htr : vs'.trail = vs0.trail) (htp : vs'.trail_pos = vs0.trail_pos)
+    (hft : vs'.frame_trail = vs0.frame_trail)
+    (ha' : ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena)
+    (hsrch' : arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena)
+    (hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
+      vs'.arena vs'.watch_vec vs'.watch_stk)
+    (hdec : ∀ i j, i < h0.trail_end.toNat → j < h0.trail_end.toNat →
+      (vs0.level[(vs0.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
+        (vs0.level[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
+      0 < (vs0.level[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ∧
+        vs'.reason[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 →
+      j ≤ i)
+    (hlv0 : ∀ l < 2 * h0.cur_vars.toNat, vs0.values[l]?.getD 0#8 = 1#8 →
+      (vs0.level[l / 2]?.getD 0#32).toNat = 0 →
+      vs'.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
+    (hrinv : ∀ idx < h0.trail_end.toNat,
+      let p := (vs0.trail[idx]?.getD 0#32).toNat
+      let rsn := vs'.reason[p / 2]?.getD 0xFFFFFFFF#32
+      rsn ≠ 0xFFFFFFFF#32 →
+      if (rsn &&& 0x80000000#32) ≠ 0#32 then
+        let ot := (rsn &&& 0x7FFFFFFF#32).toNat
+        ot < 2 * h0.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
+        (((vs0.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs0.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs0.trail[k]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs0.level[ot / 2]?.getD 0#32).toNat ≤ (vs0.level[p / 2]?.getD 0#32).toNat)
+      else
+        rsn.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧
+        arenaClauseGarb vs'.arena rsn.toNat = false ∧
+        ∀ q ∈ arenaClauseLits vs'.arena rsn.toNat,
+          q = p ∨
+          ((vs0.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs0.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs0.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
+            (vs0.level[q / 2]?.getD 0#32).toNat ≤ (vs0.level[p / 2]?.getD 0#32).toNat)
+    (hrmem : ∀ idx < h0.trail_end.toNat,
+      let p := (vs0.trail[idx]?.getD 0#32).toNat
+      let rsn := vs'.reason[p / 2]?.getD 0xFFFFFFFF#32
+      rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
+      p ∈ arenaClauseLits vs'.arena rsn.toNat) : CoreWitnessInv F0 F_cur h' vs' :=
+  { ext_sound := by rw [hcv]; exact hw0.ext_sound
+    inconsistent_sound := fun hi => hw0.inconsistent_sound (hinc ▸ hi)
+    arena := ha', srch_ok := hsrch', watches := hwat'
+    cur_level_le := by rw [hcl, hte]; exact hw0.cur_level_le
+    trail_lits_lt := fun i hi => by rw [htr, hcv]; exact hw0.trail_lits_lt i (hte ▸ hi)
+    trail_vars_nodup := fun i j hi hj => by
+      rw [htr]; exact hw0.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
+    vals_domain := fun l hl => by rw [hv]; exact hw0.vals_domain l (hcv ▸ hl)
+    vals_neg_iff := fun l hl => by rw [hv]; exact hw0.vals_neg_iff l (hcv ▸ hl)
+    trail_vals_true := fun i hi => by rw [hv, htr]; exact hw0.trail_vals_true i (hte ▸ hi)
+    vals_pos_on_trail := fun l hl hv1 hp0 => by
+      obtain ⟨i, hi, hti⟩ := hw0.vals_pos_on_trail l (hcv ▸ hl) (hv ▸ hv1) (hlv ▸ hp0)
+      exact ⟨i, hte.symm ▸ hi, htr.symm ▸ hti⟩
+    vals_lvl_le := fun l hl hv1 => by
+      rw [hlv, hcl]; exact hw0.vals_lvl_le l (hcv ▸ hl) (hv ▸ hv1)
+    dec_earliest := fun i j hi hj hlv_eq hd => by
+      rw [hlv, htr] at hlv_eq hd; exact hdec i j (hte ▸ hi) (hte ▸ hj) hlv_eq hd
+    levels_inhabited := fun L h1 h2 => by
+      rw [hte, hlv, htr]; exact hw0.levels_inhabited L h1 (hcl ▸ h2)
+    vals_level0_sound := fun l hl hv1 hz =>
+      hw0.vals_level0_sound l (hcv ▸ hl) (hv ▸ hv1) (hlv ▸ hz)
+    trail_pos_inv := fun i hi => by rw [htp, htr]; exact hw0.trail_pos_inv i (hte ▸ hi)
+    vals_level0_rsn_none := fun l hl hv1 hz => hlv0 l (hcv ▸ hl) (hv ▸ hv1) (hlv ▸ hz)
+    frame_trail_lt := fun L hL => by rw [hft, hte]; exact hw0.frame_trail_lt L (hcl ▸ hL)
+    frame_trail_mono := fun L1 L2 h1 h2 => by
+      rw [hft]; exact hw0.frame_trail_mono L1 L2 h1 (hcl ▸ h2)
+    frame_trail_before_lt := fun L h1 h2 i hi => by
+      rw [hlv, htr]; exact hw0.frame_trail_before_lt L h1 (hcl ▸ h2) i (hft ▸ hi)
+    reason_inv := fun idx hidx hne => by
+      rw [htr] at hne; rw [htr, hv, hcv, hlv]; exact hrinv idx (hte ▸ hidx) hne
+    reason_lit_mem := fun idx hidx hne hlg => by
+      rw [htr] at hne hlg ⊢; exact hrmem idx (hte ▸ hidx) hne hlg }
+
 public theorem coreWitnessInv_zero_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {dst : Nat}
     (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
@@ -73,72 +150,17 @@ public theorem coreWitnessInv_zero_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
       have hz : (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
         rw [hcl0] at hlv_le; simpa using hlv_le
       hrsn_ff _ (by omega) (hw0.level0_rsn_none idx hidx hz)
-  refine
-    { ext_sound := by simpa [FullHdr.set_arena_len, hcvL] using hw0.ext_sound
-      inconsistent_sound := by simpa [FullHdr.set_arena_len, hincL] using hw0.inconsistent_sound
-      arena := by simpa [FullHdr.set_arena_len, hdst_tn] using ha'
-      srch_ok := by simpa [FullHdr.set_arena_len, hdst_tn] using hsrch'
-      watches := by simpa [FullHdr.set_arena_len, hdst_tn] using hwat'
-      cur_level_le := by simpa [FullHdr.set_arena_len, hclL, hteL] using hw0.cur_level_le
-      trail_lits_lt := fun i hi => by
-        simpa [FullHdr.set_arena_len, htrL, hcvL] using
-          hw0.trail_lits_lt i (by simpa [FullHdr.set_arena_len, hteL] using hi)
-      trail_vars_nodup := fun i j hi hj h => by
-        rw [htrL] at h
-        exact hw0.trail_vars_nodup i j (by simpa [FullHdr.set_arena_len, hteL] using hi)
-          (by simpa [FullHdr.set_arena_len, hteL] using hj) h
-      vals_domain := fun l hl => by
-        simpa [hvL] using hw0.vals_domain l (by simpa [FullHdr.set_arena_len, hcvL] using hl)
-      vals_neg_iff := fun l hl => by
-        simpa [FullHdr.set_arena_len, hvL] using
-          hw0.vals_neg_iff l (by simpa [FullHdr.set_arena_len, hcvL] using hl)
-      trail_vals_true := fun i hi => by
-        simpa [FullHdr.set_arena_len, hvL, htrL] using
-          hw0.trail_vals_true i (by simpa [FullHdr.set_arena_len, hteL] using hi)
-      vals_pos_on_trail := fun l hl hv hlv => by
-        rw [hvL] at hv; rw [hlvL] at hlv
-        obtain ⟨i, hi, hti⟩ := hw0.vals_pos_on_trail l
-          (by simpa [FullHdr.set_arena_len, hcvL] using hl) hv hlv
-        exact ⟨i, by simpa [FullHdr.set_arena_len, hteL] using hi, by rwa [htrL]⟩
-      vals_lvl_le := fun l hl hv => by
-        simpa [FullHdr.set_arena_len, hlvL, hclL] using
-          hw0.vals_lvl_le l (by simpa [FullHdr.set_arena_len, hcvL] using hl) (hvL ▸ hv)
-      dec_earliest := fun i j hi hj hlt hdec => by
-        rw [hlvL, htrL] at hlt hdec
-        have hj0 : j < h0.trail_end.toNat := by simpa [FullHdr.set_arena_len, hteL] using hj
-        have hlv_le := hw0.lvl_le j hj0; rw [hcl0] at hlv_le
-        have h0j : (vs0.level[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-          simpa using hlv_le
-        exact hw0.dec_earliest i j (by simpa [FullHdr.set_arena_len, hteL] using hi) hj0 hlt
-          ⟨hdec.1, hw0.level0_rsn_none j hj0 h0j⟩
-      levels_inhabited := fun L h1 h2 => by
-        simpa [FullHdr.set_arena_len, hteL, hlvL, htrL] using
-          hw0.levels_inhabited L h1 (by simpa [FullHdr.set_arena_len, hclL] using h2)
-      vals_level0_sound := fun l hl hv hz => by
-        rw [hvL] at hv; rw [hlvL] at hz
-        exact hw0.vals_level0_sound l (by simpa [FullHdr.set_arena_len, hcvL] using hl) hv hz
-      trail_pos_inv := fun i hi => by
-        simpa [FullHdr.set_arena_len, htpL, htrL] using
-          hw0.trail_pos_inv i (by simpa [FullHdr.set_arena_len, hteL] using hi)
-      vals_level0_rsn_none := fun l hl hv hz => by
-        have hl0 : l < 2 * h0.cur_vars.toNat := by simpa [FullHdr.set_arena_len, hcvL] using hl
-        rw [hvL] at hv; rw [hlvL] at hz
-        exact hrsn_ff (l / 2) (by omega) (hw0.vals_level0_rsn_none l hl0 hv hz)
-      frame_trail_lt := fun L hL' => by
-        simpa [FullHdr.set_arena_len, hftL, hteL] using
-          hw0.frame_trail_lt L (by simpa [FullHdr.set_arena_len, hclL] using hL')
-      frame_trail_mono := fun L1 L2 h1 h2 => by
-        simpa [hftL] using
-          hw0.frame_trail_mono L1 L2 h1 (by simpa [FullHdr.set_arena_len, hclL] using h2)
-      frame_trail_before_lt := fun L h1 h2 i hi => by
-        rw [hftL] at hi; rw [hlvL, htrL]; exact hw0.frame_trail_before_lt L h1
-          (by simpa [FullHdr.set_arena_len, hclL] using h2) i hi
-      reason_inv := fun idx hidx hne => by
-        rw [htrL] at hne
-        exact absurd (hno_rsn idx (by simpa [FullHdr.set_arena_len, hteL] using hidx)) hne
-      reason_lit_mem := fun idx hidx hne => by
-        rw [htrL] at hne
-        exact absurd (hno_rsn idx (by simpa [FullHdr.set_arena_len, hteL] using hidx)) hne }
+  exact coreWitnessInv_upd hw0 hcvL hteL hclL hincL hvL hlvL htrL htpL hftL
+    (by simpa [FullHdr.set_arena_len, hdst_tn] using ha')
+    (by simpa [FullHdr.set_arena_len, hdst_tn] using hsrch')
+    (by simpa [FullHdr.set_arena_len, hdst_tn] using hwat')
+    (fun i j hi hj hlt hdec => by
+      have hlv_le := hw0.lvl_le j hj; rw [hcl0] at hlv_le
+      exact hw0.dec_earliest i j hi hj hlt
+        ⟨hdec.1, hw0.level0_rsn_none j hj (by simpa using hlv_le)⟩)
+    (fun l hl hv hz => hrsn_ff (l / 2) (by omega) (hw0.vals_level0_rsn_none l hl hv hz))
+    (fun idx hidx hne => absurd (hno_rsn idx hidx) hne)
+    (fun idx hidx hne _ => absurd (hno_rsn idx hidx) hne)
 
 public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {st : Nat} {arPre : List (BitVec 32)}
@@ -687,38 +709,24 @@ public theorem move_red_end_compact_and_rsn {F0 : CNF Nat} {F_cur : List (List N
             have hbdM := hcmpM_dst.arena.refs_wf (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat href_m
             have hlits_eq : arenaClauseLits arM (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat =
                 arenaClauseLits vsE.arena (vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat := by
-              unfold arenaClauseLits arenaClauseSize
-              have hsz_e2 : (arM[(rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat =
-                  (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat :=
-                hsz_e
-              rw [hsz_e2]
-              congr 1; apply List.ext_getElem
-              · simp only [List.length_take, List.length_drop, harM_len, harE_len]
-                unfold arenaClauseSize at hbdE hbdM
-                have hrbE : (vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
-                    (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤
-                    dst := by have := hbdE.2.2.1; have := hbdE.2.2.2.1; omega
-                have hrbM : (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
-                    (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤
-                    dst := by
-                  rw [← hsz_e2]; have := hbdM.2.2.1; have := hbdM.2.2.2.1; omega
-                rw [Nat.min_eq_left (by omega), Nat.min_eq_left (by omega)]
-              · intro k hk1 _
+              unfold arenaClauseLits arenaClauseSize at hbdE hbdM ⊢
+              have hrbE : (vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
+                  (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤
+                  dst := by have := hbdE.2.2.1; have := hbdE.2.2.2.1; omega
+              have hrbM : (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
+                  (arM[(rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤ dst := by
+                have := hbdM.2.2.1; have := hbdM.2.2.2.1; omega
+              rw [hsz_e]; congr 1
+              refine List.ext_getElem (by
+                simp only [List.length_take, List.length_drop, harM_len, harE_len]
+                rw [Nat.min_eq_left (by omega), Nat.min_eq_left (by omega)]) fun k hk1 _ => by
                 have hk : k < (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD
                     0#32).toNat := by
                   simp only [List.length_take, List.length_drop, harM_len] at hk1
                   exact Nat.lt_of_lt_of_le hk1 (Nat.min_le_left _ _)
                 simp only [List.getElem_take, List.getElem_drop]
                 have h1' := hlits_e k hk
-                unfold arenaClauseSize at hbdE hbdM
-                have hrbE : (vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
-                    (vsE.arena[(vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤
-                    dst := by have := hbdE.2.2.1; have := hbdE.2.2.2.1; omega
-                have hrbM : (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 3 +
-                    (arM[(rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 2]?.getD 0#32).toNat ≤ dst := by
-                  have := hbdM.2.2.1; have := hbdM.2.2.2.1; omega
-                have hl_m : (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 3 + k < arM.length := by
-                  rw [← hsz_e2] at hk; omega
+                have hl_m : (rsnsM[v]?.getD 0xFFFFFFFF#32).toNat + 3 + k < arM.length := by omega
                 have hl_e : (vsE.reason[v]?.getD 0xFFFFFFFF#32).toNat + 3 + k < vsE.arena.length :=
                   by omega
                 rw [List.getElem?_eq_getElem hl_m, List.getElem?_eq_getElem hl_e] at h1'
@@ -1035,13 +1043,45 @@ public theorem sweep_keep_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (Li
       rw [hv_rc, (hposL hp0).2.2.1, ← hL_vals hp0]; exact hval_1
     · exfalso; cases hr2 with | head => omega | tail _ _ _ _ hr' =>
         have := refInChain_bounds hr'; rw [hszR] at *; omega
+  have hpre_rl : ∀ i < dst.toNat, arR[i]? = vsL.arena[i]? := fun i hi =>
+    (hpreR i hi).trans (hpreC i hi)
+  have hfr_extend : ∀ {rw' : Nat}
+      (hfr : start ≤ first_red.toNat ∧ first_red.toNat < dst.toNat ∧
+        CompactRangeOk F_cur h0.cur_vars.toNat start first_red.toNat vsL.arena ∧
+        0 < rwL ∧ MoveRangeChain vsL.arena first_red.toNat dst.toNat rwL ∧
+        first_red.toNat ∈ arenaClauseRefs vsL.arena dst.toNat ∧
+        (0 < hC.cur_level.toNat → ReasonMarkRange hPre.trail_end.toNat vsPre.trail vsL.arena
+          vsL.reason vsL.values first_red.toNat dst.toNat))
+      (hrw'_pos : 0 < rw') (hm0 : MoveRangeChain arR first_red.toNat (dst.toNat + 3 + st) rw')
+      (hcond : first_red ≠ 0xFFFFFFFF#64 ∨ (hdr0 &&& 0x00400000#32) ≠ 0#32),
+      SweepFirstRedOk F_cur h0.cur_vars.toNat start (dst.toNat + 3 + st) rw'
+        hPre.trail_end.toNat vsPre.trail vsR.reason vsR.arena vsR.values hC.cur_level.toNat
+        first_red := by
+    intro rw' hfr hrw'_pos hm0 hcond
+    have ⟨hcmp_fr, _⟩ := compactRange_of_prefix_agree hfr.2.2.1
+      (by rw [harL_len]; omega) (by rw [harR_len]; omega) (fun i hi => hpre_rl i (by omega))
+    have hfr_in' : first_red.toNat ∈ arenaClauseRefs arR (dst.toNat + 3 + st) := by
+      rw [hrefs_app.1, List.mem_append]; exact Or.inl hfr.2.2.2.2.2.1
+    refine .some first_red ⟨hfr.1, by omega, hcmp_fr, hrw'_pos, hm0, hfr_in',
+      fun hp0 r hr idx hidx heq => ?_⟩
+    by_cases hr_lt : r < dst.toNat
+    · exact hrm_old_case first_red.toNat rwL hfr.2.2.2.2.1 hfr.2.2.2.2.2.2 hp0 r hr idx hidx
+        heq hr_lt
+    · have hr_eq : r = dst.toNat := by
+        rcases refInChain_split (moveRangeChain_congr hfr.2.2.2.2.1 fun i _ hi2 => hpre_rl i hi2)
+            hr with hr1 | hr2
+        · exfalso; have := refInChain_bounds hr1; omega
+        · cases hr2 with | head => rfl | tail _ _ _ _ hr' =>
+            exfalso; have hbd := refInChain_bounds hr'; rw [hszR] at hbd; omega
+      rw [hr_eq] at heq
+      obtain ⟨h1, j, hj, hl, hv⟩ := hmkR hp0 hcond idx hidx heq
+      rw [hvsR_ar, hr_eq]; exact ⟨h1, j, hj, hl, by rwa [hv_rc]⟩
   have hfrR : SweepFirstRedOk F_cur h0.cur_vars.toNat start (dst.toNat + 3 + st) rwR
       hPre.trail_end.toNat vsPre.trail vsR.reason vsR.arena vsR.values hC.cur_level.toNat
       first_red' := by
     by_cases hred : (hdr0 &&& 0x00400000#32) ≠ 0#32
-    · have hrwR_eq : rwR = if first_red = 0xFFFFFFFF#64 then 3 + st else rwL + (3 + st) :=
-        ite_eq_left hred
-      rw [hrwR_eq, hfr_upd, ite_eq_left hred]
+    · rw [show rwR = if first_red = 0xFFFFFFFF#64 then 3 + st else rwL + (3 + st) from
+          ite_eq_left hred, hfr_upd, ite_eq_left hred]
       by_cases hnil : first_red = 0xFFFFFFFF#64
       · rw [ite_eq_left hnil, ite_eq_left hnil]
         refine .some dst ⟨hst_dst, by omega, hcmpD_R, by omega, ?_, ?_,
@@ -1051,70 +1091,22 @@ public theorem sweep_keep_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (Li
         · change dst.toNat ∈ arenaClauseRefs arR (dst.toNat + 3 + st)
           rw [hrefs_app.1, List.mem_append, List.mem_singleton]; exact Or.inr rfl
         · have hr_eq : r = dst.toNat := by
-            cases hr with
-            | head => rfl
-            | tail _ _ _ _ hr' =>
+            cases hr with | head => rfl | tail _ _ _ _ hr' =>
               exfalso; have hbd := refInChain_bounds hr'; rw [hvsR_ar, hszR] at hbd; omega
           rw [hr_eq] at heq
           obtain ⟨h1, j, hj, hl, hv⟩ := hmkR hp0 (Or.inr hred) idx hidx heq
-          rw [hvsR_ar, hr_eq]
-          exact ⟨h1, j, hj, hl, by rwa [hv_rc]⟩
+          rw [hvsR_ar, hr_eq]; exact ⟨h1, j, hj, hl, by rwa [hv_rc]⟩
       · rw [ite_eq_right hnil, ite_eq_right hnil]
-        cases hfrL with
-        | none heq => exact absurd heq hnil
-        | some hfr =>
-          have ⟨hcmp_fr, _⟩ := compactRange_of_prefix_agree hfr.2.2.1
-            (by rw [harL_len]; omega) (by rw [harR_len]; omega)
-            (fun i hi => (hpreR i (by omega)).trans (hpreC i (by omega)))
-          have hm0 := hmv_dst hfr.2.2.2.2.1
-          rw [ite_eq_left hred] at hm0
-          have hfr_in' : first_red.toNat ∈ arenaClauseRefs arR (dst.toNat + 3 + st) := by
-            rw [hrefs_app.1, List.mem_append]; exact Or.inl hfr.2.2.2.2.2.1
-          refine .some first_red ⟨hfr.1, by omega, hcmp_fr, by omega, hm0, hfr_in',
-            fun hp0 r hr idx hidx heq => ?_⟩
-          by_cases hr_lt : r < dst.toNat
-          · exact hrm_old_case first_red.toNat rwL hfr.2.2.2.2.1 hfr.2.2.2.2.2.2 hp0 r hr idx hidx
-              heq hr_lt
-          · have hr_eq : r = dst.toNat := by
-              rcases refInChain_split (moveRangeChain_congr hfr.2.2.2.2.1 fun i hi1 hi2 =>
-                  (hpreR i hi2).trans (hpreC i hi2)) hr with hr1 | hr2
-              · exfalso; have := refInChain_bounds hr1; omega
-              · cases hr2 with | head => rfl | tail _ _ _ _ hr' =>
-                  exfalso; have hbd := refInChain_bounds hr'; rw [hszR] at hbd; omega
-            rw [hr_eq] at heq
-            obtain ⟨h1, j, hj, hl, hv⟩ := hmkR hp0 (Or.inr hred) idx hidx heq
-            rw [hvsR_ar, hr_eq]
-            exact ⟨h1, j, hj, hl, by rwa [hv_rc]⟩
-    · have hrwR_eq : rwR = rwL := ite_eq_right hred
-      rw [hrwR_eq, hfr_upd, ite_eq_right hred]
-      cases hfrL with
-      | none heq => exact .none _ heq
-      | some hfr =>
+        cases hfrL with | none heq => exact absurd heq hnil | some hfr =>
+          have hm0 := hmv_dst hfr.2.2.2.2.1; rw [ite_eq_left hred] at hm0
+          exact hfr_extend hfr (by omega) hm0 (Or.inr hred)
+    · rw [show rwR = rwL from ite_eq_right hred, hfr_upd, ite_eq_right hred]
+      cases hfrL with | none heq => exact .none _ heq | some hfr =>
         have hnil : first_red ≠ 0xFFFFFFFF#64 := fun he => by
           have he1 := congrArg BitVec.toNat he; have hfr2 := hfr.2.1
           have hff : (0xFFFFFFFF#64).toNat = 4294967295 := rfl; rw [hff] at he1; omega
-        have ⟨hcmp_fr, _⟩ := compactRange_of_prefix_agree hfr.2.2.1
-          (by rw [harL_len]; omega) (by rw [harR_len]; omega)
-          (fun i hi => (hpreR i (by omega)).trans (hpreC i (by omega)))
-        have hm0 := hmv_dst hfr.2.2.2.2.1
-        rw [ite_eq_right hred, Nat.add_zero] at hm0
-        have hfr_in' : first_red.toNat ∈ arenaClauseRefs arR (dst.toNat + 3 + st) := by
-          rw [hrefs_app.1, List.mem_append]; exact Or.inl hfr.2.2.2.2.2.1
-        refine .some first_red ⟨hfr.1, by omega, hcmp_fr, hfr.2.2.2.1, hm0, hfr_in',
-          fun hp0 r hr idx hidx heq => ?_⟩
-        by_cases hr_lt : r < dst.toNat
-        · exact hrm_old_case first_red.toNat rwL hfr.2.2.2.2.1 hfr.2.2.2.2.2.2 hp0 r hr idx hidx
-            heq hr_lt
-        · have hr_eq : r = dst.toNat := by
-            rcases refInChain_split (moveRangeChain_congr hfr.2.2.2.2.1 fun i hi1 hi2 =>
-                (hpreR i hi2).trans (hpreC i hi2)) hr with hr1 | hr2
-            · exfalso; have := refInChain_bounds hr1; omega
-            · cases hr2 with | head => rfl | tail _ _ _ _ hr' =>
-                exfalso; have hbd := refInChain_bounds hr'; rw [hszR] at hbd; omega
-          rw [hr_eq] at heq
-          obtain ⟨h1, j, hj, hl, hv⟩ := hmkR hp0 (Or.inl hnil) idx hidx heq
-          rw [hvsR_ar, hr_eq]
-          exact ⟨h1, j, hj, hl, by rwa [hv_rc]⟩
+        have hm0 := hmv_dst hfr.2.2.2.2.1; rw [ite_eq_right hred, Nat.add_zero] at hm0
+        exact hfr_extend hfr hfr.2.2.2.1 hm0 (Or.inl hnil)
   refine ⟨by rw [hdst'_tn]; omega, by rw [hdst'_tn]; exact hdst_nxt_src,
     by rw [hnsrc_eq]; exact hnb.2, fun h => ?_, fun h => absurd h (by decide), fun _ => ?_,
     hC, vsR, rwR, hbC, hlenR, hrelR, by rw [hdst'_tn]; exact hcmpR, hcmpS_R, hlayC, hltR,
@@ -1225,89 +1217,11 @@ private theorem coreWitnessInv_sparse_upd {F0 : CNF Nat} {F_cur : List (List Nat
       let rsn := vsBase.reason[p / 2]?.getD 0xFFFFFFFF#32
       rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs'.arena rsn.toNat) : CoreWitnessInv F0 F_cur h' vs' :=
-  { ext_sound := by
-      change ExtUnsatSound F0 h'.cur_vars.toNat F_cur; rw [hcv]; exact hwEnd.ext_sound
-    inconsistent_sound := fun hi => hwEnd.inconsistent_sound (by
-      change h'.inconsistent ≠ 0#64 at hi; rw [hinc] at hi; exact hi)
-    arena := ha'
-    srch_ok := by
-      change arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena
-      rw [hal]; exact hsrch'
-    watches := hwat'
-    cur_level_le := by
-      change h'.cur_level.toNat ≤ h'.trail_end.toNat; rw [hcl, hte]; exact hwEnd.cur_level_le
-    trail_lits_lt := fun i hi => by
-      change (vs'.trail[i]?.getD 0#32).toNat < 2 * h'.cur_vars.toNat; rw [htr, hcv]
-      exact hwEnd.trail_lits_lt i (by change i < h'.trail_end.toNat at hi; rwa [hte] at hi)
-    trail_vars_nodup := fun i j hi hj => by
-      change (vs'.trail[i]?.getD 0#32).toNat / 2 = (vs'.trail[j]?.getD 0#32).toNat / 2 → i = j
-      rw [htr]; exact hwEnd.trail_vars_nodup i j
-        (by change i < h'.trail_end.toNat at hi; rwa [hte] at hi)
-        (by change j < h'.trail_end.toNat at hj; rwa [hte] at hj)
-    vals_domain := fun l hl => by
-      change vs'.values[l]?.getD 0#8 = _ ∨ _ ∨ _; rw [hv]
-      exact hwEnd.vals_domain l (by change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl)
-    vals_neg_iff := fun l hl => by
-      change vs'.values[l]?.getD 0#8 = 0xFF#8 ↔ vs'.values[l ^^^ 1]?.getD 0#8 = 1#8
-      rw [hv]; exact hwEnd.vals_neg_iff l (by
-          change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl)
-    trail_vals_true := fun i hi => by
-      change vs'.values[(vs'.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
-      rw [hv, htr]
-      exact hwEnd.trail_vals_true i (by change i < h'.trail_end.toNat at hi; rwa [hte] at hi)
-    vals_pos_on_trail := fun l hl hv1 hp0 => by
-      rw [hv] at hv1; rw [hlv] at hp0
-      obtain ⟨i, hi, hti⟩ := hwEnd.vals_pos_on_trail l
-        (by change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl) hv1 hp0
-      exact ⟨i, by change i < h'.trail_end.toNat; rwa [hte], by rwa [htr]⟩
-    vals_lvl_le := fun l hl hv1 => by
-      change _ ≤ h'.cur_level.toNat; rw [hlv, hcl]
-      exact hwEnd.vals_lvl_le l (by change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl)
-        (hv ▸ hv1)
-    dec_earliest := fun i j hi hj hlv_eq hdec => by
-      have hi' : i < hM.trail_end.toNat := by change i < h'.trail_end.toNat at hi; rwa [hte] at hi
-      have hj' : j < hM.trail_end.toNat := by change j < h'.trail_end.toNat at hj; rwa [hte] at hj
-      rw [hlv, htr] at hlv_eq; rw [hlv, htr, hrs'] at hdec
-      exact hwEnd.dec_earliest i j hi' hj' hlv_eq hdec
-    levels_inhabited := fun L h1 h2 => by
-      change ∃ i < h'.trail_end.toNat, _; rw [hte, hlv, htr]
-      exact hwEnd.levels_inhabited L h1 (by change L ≤ h'.cur_level.toNat at h2; rwa [hcl] at h2)
-    vals_level0_sound := fun l hl hv1 hz => by
-      rw [hv] at hv1; rw [hlv] at hz
-      exact hwEnd.vals_level0_sound l (by change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl)
-        hv1 hz
-    trail_pos_inv := fun i hi => by
-      change _ = i; rw [htp, htr]
-      exact hwEnd.trail_pos_inv i (by change i < h'.trail_end.toNat at hi; rwa [hte] at hi)
-    vals_level0_rsn_none := fun l hl hv1 hz => by
-      rw [hv] at hv1; rw [hlv] at hz; rw [hrs']
-      exact hwEnd.vals_level0_rsn_none l (by
-          change l < 2 * h'.cur_vars.toNat at hl; rwa [hcv] at hl)
-        hv1 hz
-    frame_trail_lt := fun L hL => by
-      change _ ≤ h'.trail_end.toNat; rw [hft, hte]
-      exact hwEnd.frame_trail_lt L (by change L ≤ h'.cur_level.toNat at hL; rwa [hcl] at hL)
-    frame_trail_mono := fun L1 L2 h1 h2 => by
-      change _ ≤ _; rw [hft]; exact hwEnd.frame_trail_mono L1 L2 h1
-        (by change L2 ≤ h'.cur_level.toNat at h2; rwa [hcl] at h2)
-    frame_trail_before_lt := fun L h1 h2 i hi => by
-      change _ < L; rw [hft] at hi; rw [hlv, htr]
-      exact hwEnd.frame_trail_before_lt L h1
-        (by change L ≤ h'.cur_level.toNat at h2; rwa [hcl] at h2) i hi
-    reason_inv := fun idx hidx hne => by
-      have hidx' : idx < hM.trail_end.toNat := by
-        change idx < h'.trail_end.toNat at hidx; rwa [hte] at hidx
-      have hne' : vsBase.reason[(vsBase.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
-          0xFFFFFFFF#32 := by change _ ≠ _ at hne; rwa [htr, hrs'] at hne
-      have hri := hrinv idx hidx' hne'
-      change if (vs'.reason[(vs'.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
-          0x80000000#32) ≠ 0#32 then _ else _
-      rw [htr, hrs', hv, hcv, hlv, hal]; exact hri
-    reason_lit_mem := fun idx hidx hne hlg => by
-      have hidx' : idx < hM.trail_end.toNat := by
-        change idx < h'.trail_end.toNat at hidx; rwa [hte] at hidx
-      rw [htr, hrs'] at hne hlg; have hm := hrmem idx hidx' hne hlg
-      change _ ∈ arenaClauseLits vs'.arena _; rw [htr, hrs']; exact hm }
+  coreWitnessInv_upd hwEnd hcv hte hcl hinc hv hlv htr htp hft ha' (hal ▸ hsrch') hwat'
+    (fun i j hi hj hlv_eq hdec => hwEnd.dec_earliest i j hi hj hlv_eq (hrs' ▸ hdec))
+    (fun l hl hv1 hz => by rw [hrs']; exact hwEnd.vals_level0_rsn_none l hl hv1 hz)
+    (fun idx hidx hne => by rw [hrs', hal]; exact hrinv idx hidx (hrs' ▸ hne))
+    (fun idx hidx hne hlg => by rw [hrs']; exact hrmem idx hidx (hrs' ▸ hne) (hrs' ▸ hlg))
 
 public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hM : FullHdr} {vs0 vsM : ArrVals} {llL : List (BitVec 32)}
@@ -1588,37 +1502,31 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
       · cases ok <;> cases new_unit <;> decide,
     fun hr1 => by
       cases hok : ok <;> cases hnu : new_unit <;>
-        simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr1
-      · exact absurd hr1 (by decide)
-      · exact absurd hr1 (by decide)
-      · exact absurd hr1 (by decide)
-      · exact ⟨(hunitM hnu).1, (hunitM hnu).2.1⟩,
+        simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr1 <;>
+        first | exact absurd hr1 (by decide) | exact ⟨(hunitM hnu).1, (hunitM hnu).2.1⟩,
     hrelM.te_le,
     fun h0c l hl hne => by
       have hvs'_v : vs'.values = vsM.values :=
         hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
-      rw [hvs'_v]
-      exact hrelM.vals_mono0 h0c l hl hne,
+      rw [hvs'_v]; exact hrelM.vals_mono0 h0c l hl hne,
     fun hr1 => by
       cases hok : ok <;> cases hnu : new_unit <;>
-        simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr1
-      · exact absurd hr1 (by decide)
-      · exact absurd hr1 (by decide)
-      · exact absurd hr1 (by decide)
-      · obtain ⟨_, _, l, hl_lt, hv1, hv0⟩ := hunitM hnu
-        have hvs'_v : vs'.values = vsM.values :=
-          hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
-        exact ⟨l, hl_lt, by rw [hvs'_v]; exact hv1, hv0⟩,
+        simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr1 <;>
+        first | exact absurd hr1 (by decide) | (
+          obtain ⟨_, _, l, hl_lt, hv1, hv0⟩ := hunitM hnu
+          have hvs'_v : vs'.values = vsM.values :=
+            hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
+          exact ⟨l, hl_lt, by rw [hvs'_v]; exact hv1, hv0⟩),
     fun hr2 => by
       cases hok : ok <;> cases hnu : new_unit <;>
         simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr2 <;>
-          exact absurd hr2 (by decide),
+        exact absurd hr2 (by decide),
     fun hr3 => by
       cases hok : ok
       · rw [hok_f hok]; decide
       · cases hnu : new_unit <;>
           simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr3 <;>
-            exact absurd hr3 (by decide)⟩
+          exact absurd hr3 (by decide)⟩
   · change vs' a = vs0 a; dsimp only [vs']
     rw [ArrVals.get_set_ne _ (ne_of_not_mem_sparse .wsort ha) wsortW,
       ArrVals.get_set_ne _ (ne_of_not_mem_sparse .watch_stk ha) wstkW,
@@ -2204,30 +2112,25 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
         rcases hsat (hst_cases.resolve_left hne1) with ⟨hrs, _⟩ | ⟨_, _, _, _, _, _, _, hrs⟩
         · rwa [hrs] at heq
         · rw [hrs] at heq
+          have hset_ne : ∀ {idx : Nat} {b : BitVec 32}, idx < hL.cur_vars.toNat →
+              ((vsL.reason.set idx ((b &&& 0x7FFFFFFF#32) ||| 0x80000000#32))[v]?.getD
+                0xFFFFFFFF#32).toNat = r →
+              (vsL.reason[v]?.getD 0xFFFFFFFF#32).toNat = r := fun {idx b} hidx he => by
+            by_cases hve : v = idx
+            · have hlt : idx < vsL.reason.length := by
+                have hcv_cl : hL.cur_vars.toNat ≤ vsL.reason.length := by
+                  rw [hrsL_len, hrelL.cf.cur_vars, ← hrelC.cf.cur_vars, ← hmvC]
+                  exact hbC.cur_vars_le
+                omega
+              rw [hve, List.getElem?_set_self hlt, Option.getD_some] at he
+              exact absurd he (binRsn_highbit_ne (by omega))
+            · rwa [List.getElem?_set_ne (Ne.symm hve)] at he
           split at heq
           · exact heq
           · split at heq
-            · rename_i hc; by_cases hv0 : v = (vsC.arena[dst.toNat + 3]?.getD 0#32).toNat / 2
-              · have hv0_lt : (vsC.arena[dst.toNat + 3]?.getD 0#32).toNat / 2 <
-                    vsL.reason.length := by
-                  have hcv_cl : hL.cur_vars.toNat ≤ vsL.reason.length := by
-                    rw [hrsL_len, hrelL.cf.cur_vars, ← hrelC.cf.cur_vars, ← hmvC]
-                    exact hbC.cur_vars_le
-                  have h1 := hc.1; omega
-                rw [hv0, List.getElem?_set_self hv0_lt, Option.getD_some] at heq
-                exact absurd heq (binRsn_highbit_ne (by omega))
-              · rwa [List.getElem?_set_ne (Ne.symm hv0)] at heq
+            · rename_i hc; exact hset_ne hc.1 heq
             · split at heq
-              · rename_i hc; by_cases hv1 : v = (vsC.arena[dst.toNat + 4]?.getD 0#32).toNat / 2
-                · have hv1_lt : (vsC.arena[dst.toNat + 4]?.getD 0#32).toNat / 2 <
-                      vsL.reason.length := by
-                    have hcv_cl : hL.cur_vars.toNat ≤ vsL.reason.length := by
-                      rw [hrsL_len, hrelL.cf.cur_vars, ← hrelC.cf.cur_vars, ← hmvC]
-                      exact hbC.cur_vars_le
-                    have h1 := hc.1; omega
-                  rw [hv1, List.getElem?_set_self hv1_lt, Option.getD_some] at heq
-                  exact absurd heq (binRsn_highbit_ne (by omega))
-                · rwa [List.getElem?_set_ne (Ne.symm hv1)] at heq
+              · rename_i hc; exact hset_ne hc.1 heq
               · exact heq
   refine ⟨hst_dst, Nat.le_trans hdst_src (Nat.le_trans (Nat.le_add_right _ 3)
       (by rw [hnsrc_eq]; exact hnb.1)),
