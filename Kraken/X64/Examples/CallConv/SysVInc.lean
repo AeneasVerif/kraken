@@ -13,7 +13,7 @@ public import Kraken.X64.SysV
 Both satisfy `IncSpec`.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.X64
 open Kraken.X64.Parser
 open Kraken.X64.Stack
@@ -39,7 +39,7 @@ sysv_caller:
 variable [WellFormedLayout prog]
 
 /-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! (Executable.labels prog.toExecutable) l
+abbrev lbl (l : String) : Int64 := @Labels.label! prog.toExecutable.labels l
 
 private theorem lbl_inc : lbl "sysv_inc" = prog.toExecutable.addrOf 0 :=
   Labels.label!_of_label? (label?_eq_some_addrOf rfl)

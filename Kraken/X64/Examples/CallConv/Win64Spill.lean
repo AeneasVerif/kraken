@@ -14,7 +14,7 @@ public import Kraken.X64.Win64
 `rsp` is aligned exactly when `rsp + 8` was aligned on entry.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.X64
 open Kraken.X64.Parser
 open Kraken.X64.Stack
@@ -43,7 +43,7 @@ variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     prog.toExecutable.ProcSpec
-      (@Labels.label! (Executable.labels prog.toExecutable) "win64_spill") ra
+      (@Labels.label! prog.toExecutable.labels "win64_spill") ra
       (fun t => Win64.Call 24 R ra t)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
   rw [Labels.label!_of_label? (label?_eq_some_addrOf (p := prog) (k := 0) rfl)]
