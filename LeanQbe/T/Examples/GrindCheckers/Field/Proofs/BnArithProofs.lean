@@ -886,6 +886,162 @@ private theorem nat_pow_even_step {acc base e target : Nat}
   have he : e = 2 * (e / 2) := by omega
   rw [← he]; exact h
 
+private theorem frat_bn_pow_sq_step_wp {Γ : Env}
+    (hCopy : Γ.Has "bn_copy" bnCopySpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
+    {Q : Post [i64]} {X : XPost}
+    {dstPtr rPtr qPtr aLen : BitVec 64}
+    {dst r q : List (BitVec 64)} {aVal : Nat}
+    {R : Mem 64 → Prop} {m0 : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hdstL : dst.length = 100) (hrL : r.length = 100) (hqL : q.length = 100)
+    (haLen : aLen.toNat ≤ 48) (hdstV : limbsVal (dst.take aLen.toNat) = aVal)
+    (hm0 : (array64 dstPtr dst ⋆ array64 qPtr q ⋆ array64 rPtr r ⋆ R) m0)
+    (hErr : ∀ q' r' mE, q'.length = 100 → r'.length = 100 →
+      (array64 dstPtr dst ⋆ array64 qPtr q' ⋆ array64 rPtr r' ⋆ R) mE → Q (0#64, ()) mE)
+    (hk : ∀ (prodLen : BitVec 64) dst' q' r' m',
+      dst'.length = 100 → q'.length = 100 → r'.length = 100 →
+      prodLen.toNat = limbLenNat (aVal * aVal) → prodLen.toNat ≤ 48 →
+      limbsVal (dst'.take prodLen.toNat) = aVal * aVal →
+      (array64 dstPtr dst' ⋆ array64 qPtr q' ⋆ array64 rPtr r' ⋆ R) m' →
+      wp Γ Q X (k (prodLen, ())) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+        (Arg.var rPtr, Arg.var dstPtr, Arg.var aLen, ()) fun _ =>
+       Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
+        (Arg.var dstPtr, Arg.var aLen, Arg.var rPtr, Arg.var aLen, Arg.var qPtr, ()) fun psq =>
+       Expr.let_ (op2 (.cmp .ugt i64 Ty.bool) (Arg.var psq.fst) (Arg.imm 48#64)) fun pb =>
+       Expr.jnz (Arg.var pb.fst) (Expr.ret (Arg.imm 0#64, ()))
+         (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+           (Arg.var dstPtr, Arg.var qPtr, Arg.var psq.fst, ()) fun _ => k psq)) m0 := by
+  apply frat_bn_copy_call_wp hCopy r dst
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; framecalc using hm0)
+  intro m1 hm1
+  dsimp only [Arg.val] at hm1
+  obtain ⟨r', hr'Def⟩ : ∃ l, l = dst.take aLen.toNat ++ r.drop aLen.toNat := ⟨_, rfl⟩
+  rw [← hr'Def] at hm1
+  have hr'L : r'.length = 100 := by
+    rw [hr'Def, list_take_drop_len (by omega) (by omega), hrL]
+  have hr'V : limbsVal (r'.take aLen.toNat) = aVal := by
+    rw [hr'Def, list_take_drop_take (by omega), hdstV]
+  apply frat_bn_mul_call_wp hMul dst r' q
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; framecalc using hm1)
+  intro q' m2 hq'L hq'Bnd hq'V hm2
+  dsimp only [Arg.val] at hq'Bnd hq'V hm2 ⊢
+  rw [hdstV, hr'V] at hq'Bnd hq'V ⊢
+  have hsq_to : (BitVec.ofNat 64 (limbLenNat (aVal * aVal))).toNat =
+      limbLenNat (aVal * aVal) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+  · intro _; rw [wp_ret]
+    exact hErr q' r' m2 (by omega) hr'L (by framecalc using hm2)
+  · intro hsq48B
+    dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hsq48B
+    have hsq48 : limbLenNat (aVal * aVal) ≤ 48 := by
+      have h := of_decide_eq_false hsq48B
+      rw [hsq_to] at h; change ¬ (48 < limbLenNat (aVal * aVal)) at h; omega
+    apply frat_bn_copy_call_wp hCopy dst q'
+      (by dsimp [Arg.val]; rw [hsq_to]; omega)
+      (by dsimp [Arg.val]; rw [hsq_to]; omega)
+      (by dsimp [Arg.val]; framecalc using hm2)
+    intro m3 hm3
+    dsimp only [Arg.val] at hm3
+    rw [hsq_to] at hm3
+    obtain ⟨dst', hdst'Def⟩ : ∃ l, l = q'.take (limbLenNat (aVal * aVal)) ++
+        dst.drop (limbLenNat (aVal * aVal)) := ⟨_, rfl⟩
+    rw [← hdst'Def] at hm3
+    have hdst'L : dst'.length = 100 := by
+      rw [hdst'Def, list_take_drop_len (by omega) (by omega), hdstL]
+    have hdst'V : limbsVal (dst'.take (limbLenNat (aVal * aVal))) = aVal * aVal := by
+      rw [hdst'Def, list_take_drop_take (by omega), hq'V]
+    exact hk (BitVec.ofNat 64 (limbLenNat (aVal * aVal))) dst' q' r' m3
+      hdst'L (by omega) hr'L hsq_to (by rw [hsq_to]; exact hsq48)
+      (by rw [hsq_to]; exact hdst'V) (by framecalc using hm3)
+
+private theorem frat_bn_pow_mul_step_wp {Γ : Env}
+    (hCopy : Γ.Has "bn_copy" bnCopySpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
+    {Q : Post [i64]} {X : XPost}
+    {dstPtr srcPtr rPtr qPtr aLen bLen : BitVec 64}
+    {dst src r q : List (BitVec 64)} {aVal bVal : Nat}
+    {R : Mem 64 → Prop} {m0 : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hdstL : dst.length = 100) (hsrcL : src.length = 100)
+    (hrL : r.length = 100) (hqL : q.length = 100)
+    (haLen : aLen.toNat ≤ 48) (hbLen : bLen.toNat ≤ 48)
+    (hdstV : limbsVal (dst.take aLen.toNat) = aVal)
+    (hsrcV : limbsVal (src.take bLen.toNat) = bVal)
+    (hm0 : (array64 dstPtr dst ⋆ array64 srcPtr src ⋆
+      array64 qPtr q ⋆ array64 rPtr r ⋆ R) m0)
+    (hErr : ∀ q' r' mE, q'.length = 100 → r'.length = 100 →
+      (array64 dstPtr dst ⋆ array64 srcPtr src ⋆
+        array64 qPtr q' ⋆ array64 rPtr r' ⋆ R) mE → Q (0#64, ()) mE)
+    (hk : ∀ (prodLen : BitVec 64) dst' q' r' m',
+      dst'.length = 100 → q'.length = 100 → r'.length = 100 →
+      prodLen.toNat = limbLenNat (aVal * bVal) → prodLen.toNat ≤ 48 →
+      limbsVal (dst'.take prodLen.toNat) = aVal * bVal →
+      (array64 dstPtr dst' ⋆ array64 srcPtr src ⋆
+        array64 qPtr q' ⋆ array64 rPtr r' ⋆ R) m' →
+      wp Γ Q X (k (prodLen, ())) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+        (Arg.var rPtr, Arg.var dstPtr, Arg.var aLen, ()) fun _ =>
+       Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
+        (Arg.var rPtr, Arg.var aLen, Arg.var srcPtr, Arg.var bLen, Arg.var qPtr, ()) fun pp =>
+       Expr.let_ (op2 (.cmp .ugt i64 Ty.bool) (Arg.var pp.fst) (Arg.imm 48#64)) fun pb =>
+       Expr.jnz (Arg.var pb.fst) (Expr.ret (Arg.imm 0#64, ()))
+         (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+           (Arg.var dstPtr, Arg.var qPtr, Arg.var pp.fst, ()) fun _ => k pp)) m0 := by
+  apply frat_bn_copy_call_wp hCopy r dst
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; framecalc using hm0)
+  intro m1 hm1
+  dsimp only [Arg.val] at hm1
+  obtain ⟨r', hr'Def⟩ : ∃ l, l = dst.take aLen.toNat ++ r.drop aLen.toNat := ⟨_, rfl⟩
+  rw [← hr'Def] at hm1
+  have hr'L : r'.length = 100 := by
+    rw [hr'Def, list_take_drop_len (by omega) (by omega), hrL]
+  have hr'V : limbsVal (r'.take aLen.toNat) = aVal := by
+    rw [hr'Def, list_take_drop_take (by omega), hdstV]
+  apply frat_bn_mul_call_wp hMul r' src q
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
+    (by dsimp [Arg.val]; framecalc using hm1)
+  intro q' m2 hq'L hq'Bnd hq'V hm2
+  dsimp only [Arg.val] at hq'Bnd hq'V hm2 ⊢
+  rw [hr'V, hsrcV] at hq'Bnd hq'V ⊢
+  have hp_to : (BitVec.ofNat 64 (limbLenNat (aVal * bVal))).toNat =
+      limbLenNat (aVal * bVal) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+  · intro _; rw [wp_ret]
+    exact hErr q' r' m2 (by omega) hr'L (by framecalc using hm2)
+  · intro hp48B
+    dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hp48B
+    have hp48 : limbLenNat (aVal * bVal) ≤ 48 := by
+      have h := of_decide_eq_false hp48B
+      rw [hp_to] at h; change ¬ (48 < limbLenNat (aVal * bVal)) at h; omega
+    apply frat_bn_copy_call_wp hCopy dst q'
+      (by dsimp [Arg.val]; rw [hp_to]; omega)
+      (by dsimp [Arg.val]; rw [hp_to]; omega)
+      (by dsimp [Arg.val]; framecalc using hm2)
+    intro m3 hm3
+    dsimp only [Arg.val] at hm3
+    rw [hp_to] at hm3
+    obtain ⟨dst', hdst'Def⟩ : ∃ l, l = q'.take (limbLenNat (aVal * bVal)) ++
+        dst.drop (limbLenNat (aVal * bVal)) := ⟨_, rfl⟩
+    rw [← hdst'Def] at hm3
+    have hdst'L : dst'.length = 100 := by
+      rw [hdst'Def, list_take_drop_len (by omega) (by omega), hdstL]
+    have hdst'V : limbsVal (dst'.take (limbLenNat (aVal * bVal))) = aVal * bVal := by
+      rw [hdst'Def, list_take_drop_take (by omega), hq'V]
+    exact hk (BitVec.ofNat 64 (limbLenNat (aVal * bVal))) dst' q' r' m3
+      hdst'L (by omega) hr'L hp_to (by rw [hp_to]; exact hp48)
+      (by rw [hp_to]; exact hdst'V) (by framecalc using hm3)
+
 private theorem frat_bn_pow_loop_wp {Γ : Env}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -1079,107 +1235,26 @@ private theorem frat_bn_pow_loop_wp {Γ : Env}
         refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
         · -- exp >> 1 > 0: square baseN and baseD
           intro _
-          apply frat_bn_copy_call_wp hCopy r_1 p1C
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; framecalc using hm1)
-          intro m2 hm2
-          dsimp only [Arg.val] at hm2
-          obtain ⟨r_2, hr_2Def⟩ : ∃ l, l = p1C.take bnC.toNat ++ r_1.drop bnC.toNat := ⟨_, rfl⟩
-          rw [← hr_2Def] at hm2
-          have hr_2L : r_2.length = 100 := by
-            rw [hr_2Def, list_take_drop_len (by omega) (by omega), hr_1L]
-          have hr_2V : limbsVal (r_2.take bnC.toNat) = baseN := by
-            rw [hr_2Def, list_take_drop_take (by omega), hp1CV]
-          apply frat_bn_mul_call_wp hMul p1C r_2 q_1
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; framecalc using hm2)
-          intro q_2 m3 hq_2L hq_2Bnd hq_2V hm3
-          dsimp only [Arg.val] at hq_2Bnd hq_2V hm3 ⊢
-          rw [hp1CV, hr_2V] at hq_2Bnd hq_2V ⊢
-          have hsqn100 : limbLenNat (baseN * baseN) ≤ 100 := by omega
-          have hsqn_to : (BitVec.ofNat 64 (limbLenNat (baseN * baseN))).toNat =
-              limbLenNat (baseN * baseN) := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-          · intro _; rw [wp_ret]
-            exact hRetErr p1C p2C t1_1 t2_1 q_2 r_2 m3 hp1CL hp2CL ht1_1L ht2_1L
-              (by omega) hr_2L (by framecalc using hm3)
-          · intro hsqn48B
-            dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hsqn48B
-            have hsqn48 : limbLenNat (baseN * baseN) ≤ 48 := by
-              have h := of_decide_eq_false hsqn48B
-              rw [hsqn_to] at h; change ¬ (48 < limbLenNat (baseN * baseN)) at h; omega
-            apply frat_bn_copy_call_wp hCopy p1C q_2
-              (by dsimp [Arg.val]; rw [hsqn_to]; omega)
-              (by dsimp [Arg.val]; rw [hsqn_to]; omega)
-              (by dsimp [Arg.val]; framecalc using hm3)
-            intro m4 hm4
-            dsimp only [Arg.val] at hm4
-            rw [hsqn_to] at hm4
-            obtain ⟨p1_1, hp1_1Def⟩ : ∃ l, l = q_2.take (limbLenNat (baseN * baseN)) ++
-                p1C.drop (limbLenNat (baseN * baseN)) := ⟨_, rfl⟩
-            rw [← hp1_1Def] at hm4
-            have hp1_1L : p1_1.length = 100 := by
-              rw [hp1_1Def, list_take_drop_len (by omega) (by omega), hp1CL]
-            have hp1_1V : limbsVal (p1_1.take (limbLenNat (baseN * baseN))) = baseN * baseN := by
-              rw [hp1_1Def, list_take_drop_take (by omega), hq_2V]
-            apply frat_bn_copy_call_wp hCopy r_2 p2C
-              (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-              (by dsimp [Arg.val]; framecalc using hm4)
-            intro m5 hm5
-            dsimp only [Arg.val] at hm5
-            obtain ⟨r_3, hr_3Def⟩ : ∃ l, l = p2C.take bdC.toNat ++ r_2.drop bdC.toNat := ⟨_, rfl⟩
-            rw [← hr_3Def] at hm5
-            have hr_3L : r_3.length = 100 := by
-              rw [hr_3Def, list_take_drop_len (by omega) (by omega), hr_2L]
-            have hr_3V : limbsVal (r_3.take bdC.toNat) = baseD := by
-              rw [hr_3Def, list_take_drop_take (by omega), hp2CV]
-            apply frat_bn_mul_call_wp hMul p2C r_3 q_2
-              (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-              (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-              (by dsimp [Arg.val]; framecalc using hm5)
-            intro q_3 m6 hq_3L hq_3Bnd hq_3V hm6
-            dsimp only [Arg.val] at hq_3Bnd hq_3V hm6 ⊢
-            rw [hp2CV, hr_3V] at hq_3Bnd hq_3V ⊢
-            have hsqd_to : (BitVec.ofNat 64 (limbLenNat (baseD * baseD))).toNat =
-                limbLenNat (baseD * baseD) := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-            · intro _; rw [wp_ret]
-              exact hRetErr p1_1 p2C t1_1 t2_1 q_3 r_3 m6 hp1_1L hp2CL ht1_1L ht2_1L
-                (by omega) hr_3L (by framecalc using hm6)
-            · intro hsqd48B
-              dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hsqd48B
-              have hsqd48 : limbLenNat (baseD * baseD) ≤ 48 := by
-                have h := of_decide_eq_false hsqd48B
-                rw [hsqd_to] at h; change ¬ (48 < limbLenNat (baseD * baseD)) at h; omega
-              apply frat_bn_copy_call_wp hCopy p2C q_3
-                (by dsimp [Arg.val]; rw [hsqd_to]; omega)
-                (by dsimp [Arg.val]; rw [hsqd_to]; omega)
-                (by dsimp [Arg.val]; framecalc using hm6)
-              intro m7 hm7
-              rw [wp_jump]
-              dsimp only [vals, Arg.val] at hm7 ⊢
-              apply hJsq _ m7
-              rw [wp_jump]
-              dsimp only [vals, Arg.val] at hm7 ⊢
-              rw [hsqd_to] at hm7
-              obtain ⟨p2_1, hp2_1Def⟩ : ∃ l, l = q_3.take (limbLenNat (baseD * baseD)) ++
-                  p2C.drop (limbLenNat (baseD * baseD)) := ⟨_, rfl⟩
-              rw [← hp2_1Def] at hm7
-              have hp2_1L : p2_1.length = 100 := by
-                rw [hp2_1Def, list_take_drop_len (by omega) (by omega), hp2CL]
-              have hp2_1V : limbsVal (p2_1.take (limbLenNat (baseD * baseD))) = baseD * baseD := by
-                rw [hp2_1Def, list_take_drop_take (by omega), hq_3V]
-              exact hIH (expC.toNat / 2) _ m7 (by omega)
-                ⟨accN1, accD1, baseN * baseN, baseD * baseD, p1_1, p2_1, t1_1, t2_1, q_3, r_3,
-                  hsh_to.symm, hp1_1L, hp2_1L, ht1_1L, ht2_1L, by omega, hr_3L,
-                  by rw [hsqn_to]; exact hsqn48, by rw [hsqd_to]; exact hsqd48, han1Le, had1Le,
-                  by rw [hsqn_to]; exact hp1_1V, by rw [hsqd_to]; exact hp2_1V, ht2_1V, ht1_1V,
-                  by rw [hsh_to, nat_pow_sq_pow]; exact hpowN1,
-                  by rw [hsh_to, nat_pow_sq_pow]; exact hpowD1,
-                  by framecalc using hm7⟩
+          refine frat_bn_pow_sq_step_wp hCopy hMul hp1CL hr_1L hq_1L hbnLe hp1CV
+            (by framecalc using hm1)
+            (fun q' r' mE hq' hr' hmE => hRetErr p1C p2C t1_1 t2_1 q' r' mE hp1CL hp2CL
+              ht1_1L ht2_1L hq' hr' (by framecalc using hmE))
+            fun psqn p1_1 q_2 r_2 m4 hp1_1L hq_2L hr_2L _ hsqn48 hp1_1V hm4 => ?_
+          refine frat_bn_pow_sq_step_wp hCopy hMul hp2CL hr_2L hq_2L hbdLe hp2CV
+            (by framecalc using hm4)
+            (fun q' r' mE hq' hr' hmE => hRetErr p1_1 p2C t1_1 t2_1 q' r' mE hp1_1L hp2CL
+              ht1_1L ht2_1L hq' hr' (by framecalc using hmE))
+            fun psqd p2_1 q_3 r_3 m7 hp2_1L hq_3L hr_3L _ hsqd48 hp2_1V hm7 => ?_
+          rw [wp_jump]; dsimp only [vals, Arg.val]
+          apply hJsq _ m7
+          rw [wp_jump]; dsimp only [vals, Arg.val]
+          exact hIH (expC.toNat / 2) _ m7 (by omega)
+            ⟨accN1, accD1, baseN * baseN, baseD * baseD, p1_1, p2_1, t1_1, t2_1, q_3, r_3,
+              hsh_to.symm, hp1_1L, hp2_1L, ht1_1L, ht2_1L, hq_3L, hr_3L,
+              hsqn48, hsqd48, han1Le, had1Le, hp1_1V, hp2_1V, ht2_1V, ht1_1V,
+              by rw [hsh_to, nat_pow_sq_pow]; exact hpowN1,
+              by rw [hsh_to, nat_pow_sq_pow]; exact hpowD1,
+              by framecalc using hm7⟩
         · -- exp >> 1 == 0
           intro hsh0B
           rw [wp_jump]
@@ -1207,101 +1282,21 @@ private theorem frat_bn_pow_loop_wp {Γ : Env}
           · exfalso; apply h; apply BitVec.eq_of_toNat_eq
             simp [BitVec.toNat_and, Nat.and_one_is_mod, hm]
           · omega
-        apply frat_bn_copy_call_wp hCopy rC t2C
-          (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-          (by dsimp [Arg.val]; framecalc using hmL)
-        intro m1 hm1
-        dsimp only [Arg.val] at hm1
-        obtain ⟨r_1, hr_1Def⟩ : ∃ l, l = t2C.take anC.toNat ++ rC.drop anC.toNat := ⟨_, rfl⟩
-        rw [← hr_1Def] at hm1
-        have hr_1L : r_1.length = 100 := by
-          rw [hr_1Def, list_take_drop_len (by omega) (by omega), hrCL]
-        have hr_1V : limbsVal (r_1.take anC.toNat) = accN := by
-          rw [hr_1Def, list_take_drop_take (by omega), ht2CV]
-        apply frat_bn_mul_call_wp hMul r_1 p1C qC
-          (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-          (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-          (by dsimp [Arg.val]; framecalc using hm1)
-        intro q_1 m2 hq_1L hq_1Bnd hq_1V hm2
-        dsimp only [Arg.val] at hq_1Bnd hq_1V hm2 ⊢
-        rw [hr_1V, hp1CV] at hq_1Bnd hq_1V ⊢
-        have hpn_to : (BitVec.ofNat 64 (limbLenNat (accN * baseN))).toNat =
-            limbLenNat (accN * baseN) := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-        · intro _; rw [wp_ret]
-          exact hRetErr p1C p2C t1C t2C q_1 r_1 m2 hp1CL hp2CL ht1CL ht2CL
-            (by omega) hr_1L (by framecalc using hm2)
-        · intro hpn48B
-          dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hpn48B
-          have hpn48 : limbLenNat (accN * baseN) ≤ 48 := by
-            have h := of_decide_eq_false hpn48B
-            rw [hpn_to] at h; change ¬ (48 < limbLenNat (accN * baseN)) at h; omega
-          apply frat_bn_copy_call_wp hCopy t2C q_1
-            (by dsimp [Arg.val]; rw [hpn_to]; omega)
-            (by dsimp [Arg.val]; rw [hpn_to]; omega)
-            (by dsimp [Arg.val]; framecalc using hm2)
-          intro m3 hm3
-          dsimp only [Arg.val] at hm3
-          rw [hpn_to] at hm3
-          obtain ⟨t2_1, ht2_1Def⟩ : ∃ l, l = q_1.take (limbLenNat (accN * baseN)) ++
-              t2C.drop (limbLenNat (accN * baseN)) := ⟨_, rfl⟩
-          rw [← ht2_1Def] at hm3
-          have ht2_1L : t2_1.length = 100 := by
-            rw [ht2_1Def, list_take_drop_len (by omega) (by omega), ht2CL]
-          have ht2_1V : limbsVal (t2_1.take (limbLenNat (accN * baseN))) = accN * baseN := by
-            rw [ht2_1Def, list_take_drop_take (by omega), hq_1V]
-          apply frat_bn_copy_call_wp hCopy r_1 t1C
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; framecalc using hm3)
-          intro m4 hm4
-          dsimp only [Arg.val] at hm4
-          obtain ⟨r_2, hr_2Def⟩ : ∃ l, l = t1C.take adC.toNat ++ r_1.drop adC.toNat := ⟨_, rfl⟩
-          rw [← hr_2Def] at hm4
-          have hr_2L : r_2.length = 100 := by
-            rw [hr_2Def, list_take_drop_len (by omega) (by omega), hr_1L]
-          have hr_2V : limbsVal (r_2.take adC.toNat) = accD := by
-            rw [hr_2Def, list_take_drop_take (by omega), ht1CV]
-          apply frat_bn_mul_call_wp hMul r_2 p2C q_1
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; omega) (by dsimp [Arg.val]; omega)
-            (by dsimp [Arg.val]; framecalc using hm4)
-          intro q_2 m5 hq_2L hq_2Bnd hq_2V hm5
-          dsimp only [Arg.val] at hq_2Bnd hq_2V hm5 ⊢
-          rw [hr_2V, hp2CV] at hq_2Bnd hq_2V ⊢
-          have hpd_to : (BitVec.ofNat 64 (limbLenNat (accD * baseD))).toNat =
-              limbLenNat (accD * baseD) := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-          · intro _; rw [wp_ret]
-            exact hRetErr p1C p2C t1C t2_1 q_2 r_2 m5 hp1CL hp2CL ht1CL ht2_1L
-              (by omega) hr_2L (by framecalc using hm5)
-          · intro hpd48B
-            dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hpd48B
-            have hpd48 : limbLenNat (accD * baseD) ≤ 48 := by
-              have h := of_decide_eq_false hpd48B
-              rw [hpd_to] at h; change ¬ (48 < limbLenNat (accD * baseD)) at h; omega
-            apply frat_bn_copy_call_wp hCopy t1C q_2
-              (by dsimp [Arg.val]; rw [hpd_to]; omega)
-              (by dsimp [Arg.val]; rw [hpd_to]; omega)
-              (by dsimp [Arg.val]; framecalc using hm5)
-            intro m6 hm6
-            rw [wp_jump]
-            dsimp only [vals, Arg.val] at hm6 ⊢
-            rw [hpd_to] at hm6
-            obtain ⟨t1_1, ht1_1Def⟩ : ∃ l, l = q_2.take (limbLenNat (accD * baseD)) ++
-                t1C.drop (limbLenNat (accD * baseD)) := ⟨_, rfl⟩
-            rw [← ht1_1Def] at hm6
-            have ht1_1L : t1_1.length = 100 := by
-              rw [ht1_1Def, list_take_drop_len (by omega) (by omega), ht1CL]
-            have ht1_1V : limbsVal (t1_1.take (limbLenNat (accD * baseD))) = accD * baseD := by
-              rw [ht1_1Def, list_take_drop_take (by omega), hq_2V]
-            exact hAfterOdd _ _ (accN * baseN) (accD * baseD) t1_1 t2_1 q_2 r_2 m6
-              ht1_1L ht2_1L (by omega) hr_2L
-              (by rw [hpn_to]; exact hpn48) (by rw [hpd_to]; exact hpd48)
-              (by rw [hpn_to]; exact ht2_1V) (by rw [hpd_to]; exact ht1_1V)
-              (nat_pow_odd_step hpowN hodd) (nat_pow_odd_step hpowD hodd)
-              (by framecalc using hm6)
+        refine frat_bn_pow_mul_step_wp hCopy hMul ht2CL hp1CL hrCL hqCL hanLe hbnLe ht2CV hp1CV
+          (by framecalc using hmL)
+          (fun q' r' mE hq' hr' hmE => hRetErr p1C p2C t1C t2C q' r' mE hp1CL hp2CL ht1CL ht2CL
+            hq' hr' (by framecalc using hmE))
+          fun ppn t2_1 q_1 r_1 m3 ht2_1L hq_1L hr_1L _ hpn48 ht2_1V hm3 => ?_
+        refine frat_bn_pow_mul_step_wp hCopy hMul ht1CL hp2CL hr_1L hq_1L hadLe hbdLe ht1CV hp2CV
+          (by framecalc using hm3)
+          (fun q' r' mE hq' hr' hmE => hRetErr p1C p2C t1C t2_1 q' r' mE hp1CL hp2CL ht1CL ht2_1L
+            hq' hr' (by framecalc using hmE))
+          fun ppd t1_1 q_2 r_2 m6 ht1_1L hq_2L hr_2L _ hpd48 ht1_1V hm6 => ?_
+        rw [wp_jump]; dsimp only [vals, Arg.val]
+        exact hAfterOdd ppn ppd (accN * baseN) (accD * baseD) t1_1 t2_1 q_2 r_2 m6
+          ht1_1L ht2_1L hq_2L hr_2L hpn48 hpd48 ht2_1V ht1_1V
+          (nat_pow_odd_step hpowN hodd) (nat_pow_odd_step hpowD hodd)
+          (by framecalc using hm6)
       · intro hevenB; rw [wp_jump]; dsimp only [vals, Arg.val, CmpOp.evalBits] at hevenB ⊢
         have heven : expC.toNat % 2 = 0 := by
           have h := Classical.not_not.mp (of_decide_eq_false hevenB)

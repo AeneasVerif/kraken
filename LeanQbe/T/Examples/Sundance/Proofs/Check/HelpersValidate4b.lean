@@ -283,6 +283,335 @@ private theorem pooled_post_bv5 {prob : SundanceProb} {nd : NodeRec} {sr' : Sort
   · rw [nodeOp_ofUInt16?_of_toNat .bvadd (by rw [← hopBv, h]; rfl)]; exact ⟨ha1Ge1, hkrBv, hallS⟩
   · rw [nodeOp_ofUInt16?_of_toNat .bvmul (by rw [← hopBv, h]; rfl)]; exact ⟨ha1Ge1, hkrBv, hallS⟩
 
+private theorem sc_check_pooled_arrayStore_wp {Γ : Env}
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
+    {Q : Post [i64]} {X : XPost} {probPtr i sortOff nodeOff poolOff : BitVec 64}
+    {a0Bv a1Bv opBv sidBv rkindBv : BitVec 64}
+    {prob : SundanceProb} {probBytes : List UInt8} {nd : NodeRec} {sr' : SortRec}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : (bytes probPtr probBytes ⋆ R) mem)
+    (hprob : decodeProbBytes? probBytes = some prob) (hwf : ProbDagWf prob)
+    (hiLt : i.toNat < prob.nodes.size) (hnd : prob.nodes[i.toNat]? = some nd)
+    (har : nd.ar = ArityCode.pooled) (hsidLt : nd.sortId.toNat < prob.sorts.size)
+    (hsr' : prob.sorts[nd.sortId.toNat]? = some sr')
+    (hsrA : sr'.a = rd32Bs probBytes (prob.hdr.layout.sortOff + 16 * nd.sortId.toNat + 8))
+    (hso : sortOff.toNat = prob.hdr.layout.sortOff) (hno : nodeOff.toNat = prob.hdr.layout.nodeOff)
+    (hpo : poolOff.toNat = prob.hdr.layout.poolOff)
+    (ha0Bv : a0Bv.toNat = nd.a0.toNat) (ha1Bv : a1Bv.toNat = nd.a1.toNat)
+    (hopBv : opBv.toNat = nd.op.toNat) (hsidBv : sidBv.toNat = nd.sortId.toNat)
+    (hrkBv : rkindBv.toNat = sr'.kind.toUInt32.toNat)
+    (hpb : nd.a0.toNat + nd.a1.toNat ≤ prob.pool.size)
+    (hop : opBv = 129#64) (ha1 : a1Bv = 3#64) (hrk : rkindBv = 4#64)
+    (hQ : ∀ rc, (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 1#64 → ProbPooledTyped prob nd sr') → Q (rc, ()) mem) :
+    wp Γ Q X
+      (.let_ (Op.mk (.mul i64) (Arg.var a0Bv, Arg.imm 4, ())) fun p =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p.fst, ())) fun p =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p.fst, ())
+         fun p =>
+       .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.imm 1, ())) fun p_1 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_1.fst, Arg.imm 4, ())) fun p_2 =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p_2.fst, ())) fun p_3 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_3.fst, ())
+         fun p_4 =>
+       .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.imm 2, ())) fun p_5 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_5.fst, Arg.imm 4, ())) fun p_6 =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p_6.fst, ())) fun p_7 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_7.fst, ())
+         fun p_8 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 16, ())) fun p =>
+       .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var p.fst, ())) fun p =>
+       .let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 12, ())) fun p =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p.fst, ())
+         fun p =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_4.fst, Arg.imm 16, ())) fun p_9 =>
+       .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var p_9.fst, ())) fun p_10 =>
+       .let_ (Op.mk (.add i64) (Arg.var p_10.fst, Arg.imm 12, ())) fun p_11 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_11.fst, ())
+         fun p_12 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_8.fst, Arg.imm 16, ())) fun p_13 =>
+       .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var p_13.fst, ())) fun p_14 =>
+       .let_ (Op.mk (.add i64) (Arg.var p_14.fst, Arg.imm 12, ())) fun p_15 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_15.fst, ())
+         fun p_16 =>
+       .let_ (Op.mk (.mul i64) (Arg.var sidBv, Arg.imm 16, ())) fun p_17 =>
+       .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var p_17.fst, ())) fun p_18 =>
+       .let_ (Op.mk (.add i64) (Arg.var p_18.fst, Arg.imm 8, ())) fun p_19 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_19.fst, ())
+         fun p_20 =>
+       .let_ (Op.mk (.mul i64) (Arg.var sidBv, Arg.imm 16, ())) fun p_21 =>
+       .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var p_21.fst, ())) fun p_22 =>
+       .let_ (Op.mk (.add i64) (Arg.var p_22.fst, Arg.imm 12, ())) fun p_23 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_23.fst, ())
+         fun p_24 =>
+       .group (sig := [[i64]])
+         (fun _ => .cons (fun (p : Tup Val [i64]) => .ret (Arg.var p.fst, ())) .nil) fun Js =>
+       .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p.fst, Arg.var sidBv, ())) fun p =>
+       .jnz (Arg.var p.fst)
+         (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_12.fst, Arg.var p_20.fst, ()))
+            fun p =>
+          .jnz (Arg.var p.fst)
+            (.let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+               (Arg.var p_16.fst, Arg.var p_24.fst, ())) fun p =>
+             .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 1, ())) (.jump Js.fst (Arg.imm 0, ())))
+            (.jump Js.fst (Arg.imm 0, ())))
+         (.jump Js.fst (Arg.imm 0, ()))) mem := by
+  have hv := ProbWireView.of_decode hprob
+  have hret0 : Q (0#64, ()) mem := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
+  have hlen60 := hv.len_lt
+  have hsortB := hv.sort_bound; have hnodeB := hv.node_bound; have hpoolB := hv.pool_bound
+  have ha13 : nd.a1.toNat = 3 := by rw [← ha1Bv, ha1]; rfl
+  have hsrB := prob_sort_b_eq hprob hsidLt hsr'
+  obtain ⟨hp0, hp1, hp2, hc0Lt, hc1Lt, hc2Lt⟩ :=
+    pooled_3kids hv hwf hiLt hnd har hpb ha13
+  obtain ⟨c0, hc0, _, _, _, _, hc0Sid⟩ := hv.node_get _ hc0Lt
+  obtain ⟨c1, hc1, _, _, _, _, hc1Sid⟩ := hv.node_get _ hc1Lt
+  obtain ⟨c2, hc2, _, _, _, _, hc2Sid⟩ := hv.node_get _ hc2Lt
+  sym =>
+    fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
+    fsteps_nogrp
+    ftactic =>
+      have h0 := rd32_bv_eq (bs := probBytes) (off := poolOff + a0Bv * 4)
+        (by bv_omega : (poolOff + a0Bv * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * nd.a0.toNat) rfl
+      have h1 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 1) * 4)
+        (by bv_omega : (poolOff + (a0Bv + 1) * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 1)) rfl
+      have h2 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 2) * 4)
+        (by bv_omega : (poolOff + (a0Bv + 2) * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 2)) rfl
+      generalize g0 : rd32Bv64 probBytes (poolOff + a0Bv * 4).toNat = c0Bv
+      generalize g1 : rd32Bv64 probBytes (poolOff + (a0Bv + 1) * 4).toNat = c1Bv
+      generalize g2 : rd32Bv64 probBytes (poolOff + (a0Bv + 2) * 4).toNat = c2Bv
+      rw [g0] at h0; rw [g1] at h1; rw [g2] at h2; clear g0 g1 g2
+      sym =>
+        fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
+        fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
+        ftactic =>
+          have hs0 := rd32_bv_u32_eq (bs := probBytes)
+            (off := nodeOff + c0Bv * 16 + 12) (by bv_omega) hc0Sid
+          have hs1 := rd32_bv_u32_eq (bs := probBytes)
+            (off := nodeOff + c1Bv * 16 + 12) (by bv_omega) hc1Sid
+          have hs2 := rd32_bv_u32_eq (bs := probBytes)
+            (off := nodeOff + c2Bv * 16 + 12) (by bv_omega) hc2Sid
+          have hidx := rd32_bv_u32_eq (bs := probBytes)
+            (off := sortOff + sidBv * 16 + 8) (by bv_omega) hsrA
+          have hel := rd32_bv_u32_eq (bs := probBytes)
+            (off := sortOff + sidBv * 16 + 12) (by bv_omega) hsrB
+          generalize gs0 : rd32Bv64 probBytes (nodeOff + c0Bv * 16 + 12).toNat = cs0Bv
+          generalize gs1 : rd32Bv64 probBytes (nodeOff + c1Bv * 16 + 12).toNat = cs1Bv
+          generalize gs2 : rd32Bv64 probBytes (nodeOff + c2Bv * 16 + 12).toNat = cs2Bv
+          generalize gi : rd32Bv64 probBytes (sortOff + sidBv * 16 + 8).toNat = idxBv
+          generalize ge : rd32Bv64 probBytes (sortOff + sidBv * 16 + 12).toNat = elBv
+          rw [gs0] at hs0; rw [gs1] at hs1; rw [gs2] at hs2
+          rw [gi] at hidx; rw [ge] at hel; clear gs0 gs1 gs2 gi ge
+          exact wp_ret_cmp3_vvv hret0 fun a b c => hQ 1#64 (Or.inr rfl) fun _ =>
+            ⟨hpb, by
+            rw [nodeOp_ofUInt16?_of_toNat .arrayStore (by rw [← hopBv, hop]; rfl)]
+            exact ⟨ha13, sortKind_eq_array (by rw [← hrkBv, hrk]; rfl),
+              _, _, _, hp0, hp1, hp2, c0, c1, c2, hc0, hc1, hc2,
+              u32_eq_of_toNat (by rw [← hs0, ← hsidBv, a]),
+              u32_eq_of_toNat (by rw [← hs1, ← hidx, b]),
+              u32_eq_of_toNat (by rw [← hs2, ← hel, c])⟩⟩
+
+private theorem sc_check_pooled_bvextract_wp {Γ : Env}
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
+    (hProbSec : Γ.Has "sc_prob_section_off" scProbSectionOffSpec)
+    (hNatLit : Γ.Has "sc_read_nat_lit" scReadNatLitSpec)
+    {Q : Post [i64]} {X : XPost} {probPtr i sortOff nodeOff poolOff : BitVec 64}
+    {a0Bv a1Bv opBv sidBv rkindBv : BitVec 64}
+    {prob : SundanceProb} {probBytes : List UInt8} {nd : NodeRec} {sr' : SortRec}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : (bytes probPtr probBytes ⋆ R) mem)
+    (hprob : decodeProbBytes? probBytes = some prob) (hwf : ProbDagWf prob)
+    (hiLt : i.toNat < prob.nodes.size) (hnd : prob.nodes[i.toNat]? = some nd)
+    (har : nd.ar = ArityCode.pooled) (hsidLt : nd.sortId.toNat < prob.sorts.size)
+    (hsrA : sr'.a = rd32Bs probBytes (prob.hdr.layout.sortOff + 16 * nd.sortId.toNat + 8))
+    (hso : sortOff.toNat = prob.hdr.layout.sortOff) (hno : nodeOff.toNat = prob.hdr.layout.nodeOff)
+    (hpo : poolOff.toNat = prob.hdr.layout.poolOff)
+    (ha0Bv : a0Bv.toNat = nd.a0.toNat) (ha1Bv : a1Bv.toNat = nd.a1.toNat)
+    (hopBv : opBv.toNat = nd.op.toNat) (hsidBv : sidBv.toNat = nd.sortId.toNat)
+    (hrkBv : rkindBv.toNat = sr'.kind.toUInt32.toNat)
+    (hpb : nd.a0.toNat + nd.a1.toNat ≤ prob.pool.size)
+    (hop : opBv = 86#64) (ha1 : a1Bv = 3#64) (hrk : rkindBv = 3#64)
+    (hQ : ∀ rc, (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 1#64 → ProbPooledTyped prob nd sr') → Q (rc, ()) mem) :
+    wp Γ Q X
+      (.call (as := [i64, i64]) (bs := [i64]) "sc_prob_section_off"
+         (Arg.var probPtr, Arg.imm 4, ()) fun p =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.imm 24, ())
+         fun p_1 =>
+       .let_ (Op.mk (.mul i64) (Arg.var a0Bv, Arg.imm 4, ())) fun p_2 =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p_2.fst, ())) fun p_3 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_3.fst, ())
+         fun p_4 =>
+       .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.imm 1, ())) fun p_5 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_5.fst, Arg.imm 4, ())) fun p_6 =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p_6.fst, ())) fun p_7 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_7.fst, ())
+         fun p_8 =>
+       .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.imm 2, ())) fun p_9 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p_9.fst, Arg.imm 4, ())) fun p_10 =>
+       .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var p_10.fst, ())) fun p_11 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var probPtr, Arg.var p_11.fst, ())
+         fun p_12 =>
+       .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "sc_read_nat_lit"
+         (Arg.var probPtr, Arg.var sortOff, Arg.var nodeOff, Arg.var p.fst, Arg.var p_1.fst,
+           Arg.var p_4.fst, ()) fun p_13 =>
+       .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "sc_read_nat_lit"
+         (Arg.var probPtr, Arg.var sortOff, Arg.var nodeOff, Arg.var p.fst, Arg.var p_1.fst,
+           Arg.var p_8.fst, ()) fun p =>
+       .let_ (Op.mk (.and i64) (Arg.var p_13.fst, Arg.imm 1, ())) fun p_14 =>
+       .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_14.fst, Arg.imm 0, ())) fun p_15 =>
+       .jnz (Arg.var p_15.fst) (.ret (Arg.imm 0, ()))
+         (.let_ (Op.mk (.and i64) (Arg.var p.fst, Arg.imm 1, ())) fun p_16 =>
+          .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_16.fst, Arg.imm 0, ()))
+            fun p_17 =>
+          .jnz (Arg.var p_17.fst) (.ret (Arg.imm 0, ()))
+            (.let_ (Op.mk (.lshr i64) (Arg.var p_13.fst, Arg.imm 1, ())) fun p_18 =>
+             .let_ (Op.mk (.lshr i64) (Arg.var p.fst, Arg.imm 1, ())) fun p =>
+             .let_ (Op.mk (.mul i64) (Arg.var p_12.fst, Arg.imm 16, ())) fun p_19 =>
+             .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var p_19.fst, ())) fun p_20 =>
+             .let_ (Op.mk (.add i64) (Arg.var p_20.fst, Arg.imm 12, ())) fun p_21 =>
+             .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+               (Arg.var probPtr, Arg.var p_21.fst, ()) fun p_22 =>
+             .let_ (Op.mk (.mul i64) (Arg.var p_22.fst, Arg.imm 16, ())) fun p_23 =>
+             .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var p_23.fst, ())) fun p_24 =>
+             .let_ (Op.mk (.add i64) (Arg.var p_24.fst, Arg.imm 4, ())) fun p_25 =>
+             .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+               (Arg.var probPtr, Arg.var p_25.fst, ()) fun p_26 =>
+             .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var p_26.fst, Arg.imm 3, ()))
+               fun p_27 =>
+             .jnz (Arg.var p_27.fst) (.ret (Arg.imm 0, ()))
+               (.let_ (Op.mk (.mul i64) (Arg.var p_22.fst, Arg.imm 16, ())) fun p_28 =>
+                .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var p_28.fst, ())) fun p_29 =>
+                .let_ (Op.mk (.add i64) (Arg.var p_29.fst, Arg.imm 8, ())) fun p_30 =>
+                .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+                  (Arg.var probPtr, Arg.var p_30.fst, ()) fun p_31 =>
+                .let_ (Op.mk (.mul i64) (Arg.var sidBv, Arg.imm 16, ())) fun p_32 =>
+                .let_ (Op.mk (.add i64) (Arg.var sortOff, Arg.var p_32.fst, ())) fun p_33 =>
+                .let_ (Op.mk (.add i64) (Arg.var p_33.fst, Arg.imm 8, ())) fun p_34 =>
+                .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+                  (Arg.var probPtr, Arg.var p_34.fst, ()) fun p_35 =>
+                .group (sig := [[i64]])
+                  (fun _ => .cons (fun (p : Tup Val [i64]) => .ret (Arg.var p.fst, ())) .nil)
+                  fun Js =>
+                .let_ (Op.mk (.cmp .ule i64 .bool (by decide)) (Arg.var p.fst, Arg.var p_18.fst,
+                  ())) fun p_36 =>
+                .jnz (Arg.var p_36.fst)
+                  (.let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+                     (Arg.var p_18.fst, Arg.var p_31.fst, ())) fun p_37 =>
+                   .jnz (Arg.var p_37.fst)
+                     (.let_ (Op.mk (.sub i64) (Arg.var p_18.fst, Arg.var p.fst, ())) fun p_38 =>
+                      .let_ (Op.mk (.add i64) (Arg.var p_38.fst, Arg.imm 1, ())) fun p_39 =>
+                      .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+                        (Arg.var p_35.fst, Arg.var p_39.fst, ())) fun p_40 =>
+                      .jnz (Arg.var p_40.fst) (.jump Js.fst (Arg.imm 1, ()))
+                        (.jump Js.fst (Arg.imm 0, ())))
+                     (.jump Js.fst (Arg.imm 0, ())))
+                  (.jump Js.fst (Arg.imm 0, ())))))) mem := by
+  have hv := ProbWireView.of_decode hprob
+  have hret0 : Q (0#64, ()) mem := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
+  have hlen60 := hv.len_lt; have hlen64 := hv.len_64
+  have hsortB := hv.sort_bound; have hnodeB := hv.node_bound; have hpoolB := hv.pool_bound
+  have ha13 : nd.a1.toNat = 3 := by rw [← ha1Bv, ha1]; rfl
+  have hlitB := hv.lit_bound
+  obtain ⟨hp0, hp1, hp2, hc0Lt, hc1Lt, hc2Lt⟩ :=
+    pooled_3kids hv hwf hiLt hnd har hpb ha13
+  obtain ⟨c2, hc2, _, _, _, _, hc2Sid⟩ := hv.node_get _ hc2Lt
+  have hc2sLt := (hwf.1.2 _ hc2Lt c2 hc2).2.1
+  obtain ⟨sk2, hsk2, hsk2K, hsk2A⟩ := hv.sort_get c2.sortId.toNat hc2sLt
+  sym =>
+    fcall hProbSec; fsteps_nogrp; fcall hRd32; fsteps_nogrp
+    fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
+    ftactic =>
+      have hlo : (BitVec.ofNat 64 (probSecOff (probHdrFromBs probBytes).layout
+          (4 : BitVec 64).toNat)).toNat = prob.hdr.layout.litOff := by
+        rw [hv.hdr_eq]; change (BitVec.ofNat 64 prob.hdr.layout.litOff).toNat = _
+        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+      have hnl := rd32_bv_eq (bs := probBytes) (off := (24 : BitVec 64)) rfl hv.nLit_eq
+      have h0 := rd32_bv_eq (bs := probBytes) (off := poolOff + a0Bv * 4)
+        (by bv_omega : (poolOff + a0Bv * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * nd.a0.toNat) rfl
+      have h1 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 1) * 4)
+        (by bv_omega : (poolOff + (a0Bv + 1) * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 1)) rfl
+      have h2 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 2) * 4)
+        (by bv_omega : (poolOff + (a0Bv + 2) * 4).toNat =
+          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 2)) rfl
+      generalize glo : BitVec.ofNat 64
+        (probSecOff (probHdrFromBs probBytes).layout (4 : BitVec 64).toNat) = litOffBv
+      generalize gnl : rd32Bv64 probBytes (24 : BitVec 64).toNat = nLitBv
+      generalize g0 : rd32Bv64 probBytes (poolOff + a0Bv * 4).toNat = c0Bv
+      generalize g1 : rd32Bv64 probBytes (poolOff + (a0Bv + 1) * 4).toNat = c1Bv
+      generalize g2 : rd32Bv64 probBytes (poolOff + (a0Bv + 2) * 4).toNat = c2Bv
+      rw [glo] at hlo; rw [gnl] at hnl; rw [g0] at h0; rw [g1] at h1; rw [g2] at h2
+      clear glo gnl g0 g1 g2
+      sym =>
+        fcall hNatLit; rename_i hiEnc hhiEnc; fsteps_nogrp
+        fcall hNatLit; rename_i loEnc hloEnc; fsteps_nogrp
+        · tactic => exact hret0
+        · tactic => exact hret0
+        · fcall hRd32; fsteps_nogrp
+          ftactic =>
+            have hs2 := rd32_bv_u32_eq (bs := probBytes)
+              (off := nodeOff + c2Bv * 16 + 12) (by bv_omega) hc2Sid
+            generalize gs2 : rd32Bv64 probBytes (nodeOff + c2Bv * 16 + 12).toNat = cs2Bv
+            rw [gs2] at hs2; clear gs2
+            have hc2sLt' : c2.sortId.toNat < prob.sorts.size := hc2sLt
+            sym =>
+              fcall hRd32
+              ftactic =>
+                have hk2 := rd32_bv_u32_eq (bs := probBytes)
+                  (off := sortOff + cs2Bv * 16 + 4) (by bv_omega) hsk2K
+                generalize gk2 : rd32Bv64 probBytes (sortOff + cs2Bv * 16 + 4).toNat = ck2Bv
+                rw [gk2] at hk2; clear gk2
+                refine wp_let_cmp_ne_imm_ret0 hret0 fun hck2 => ?_
+                sym =>
+                  fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
+                  ftactic =>
+                    have hw2 := rd32_bv_u32_eq (bs := probBytes)
+                      (off := sortOff + cs2Bv * 16 + 8) (by bv_omega) hsk2A
+                    have hrw := rd32_bv_u32_eq (bs := probBytes)
+                      (off := sortOff + sidBv * 16 + 8) (by bv_omega) hsrA
+                    generalize gw2 : rd32Bv64 probBytes (sortOff + cs2Bv * 16 + 8).toNat = w2Bv
+                    generalize grw : rd32Bv64 probBytes (sortOff + sidBv * 16 + 8).toNat = rwBv
+                    rw [gw2] at hw2; rw [grw] at hrw; clear gw2 grw
+                    have hhiOk := bv64_and1_eq1_of_ne0
+                      (by assumption : ¬ (hiEnc &&& 1#64) = 0#64)
+                    have hloOk := bv64_and1_eq1_of_ne0
+                      (by assumption : ¬ (loEnc &&& 1#64) = 0#64)
+                    obtain ⟨hhi32, hnatHi⟩ := hhiEnc hhiOk
+                    obtain ⟨hlo32, hnatLo⟩ := hloEnc hloOk
+                    rw [h0] at hnatHi; rw [h1] at hnatLo
+                    refine wp_ret_val_grp fun J2 hJ2 => ?_
+                    sym =>
+                      fsteps
+                      · tactic =>
+                          apply hQ 1#64 (Or.inr rfl); intro _; refine ⟨hpb, ?_⟩
+                          rw [nodeOp_ofUInt16?_of_toNat .bvextract
+                            (by rw [← hopBv, hop]; rfl)]
+                          have hle1 : (loEnc >>> (1 : BitVec 64)).toNat ≤
+                            (hiEnc >>> (1 : BitVec 64)).toNat := by
+                            change (loEnc >>> OfNat.ofNat 1).toNat ≤
+                              (hiEnc >>> OfNat.ofNat 1).toNat
+                            exact (by assumption)
+                          have hlt1 : (hiEnc >>> (1 : BitVec 64)).toNat < w2Bv.toNat := by
+                            change (hiEnc >>> OfNat.ofNat 1).toNat < w2Bv.toNat
+                            exact (by assumption)
+                          have hsub1 : rwBv =
+                            (hiEnc >>> (1 : BitVec 64)) - (loEnc >>> (1 : BitVec 64)) + 1#64 := by
+                            assumption
+                          exact ⟨ha13, sortKind_eq_bv (by rw [← hrkBv, hrk]; rfl),
+                            _, _, _, hp0, hp1, hp2,
+                            (hiEnc >>> (1 : BitVec 64)).toNat, (loEnc >>> (1 : BitVec 64)).toNat,
+                            hnatHi, hnatLo, c2, hc2, sk2, hsk2,
+                            sortKind_eq_bv (by rw [← hk2, hck2]; rfl),
+                            hle1, by omega, by rw [← hrw, hsub1]; bv_omega⟩
+                      · tactic => exact hret0
+                      · tactic => exact hret0
+                      · tactic => exact hret0
+
 /-- `sc_check_pooled_typed` satisfies `scCheckPooledTypedSpec`. -/
 theorem sc_check_pooled_typed_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -444,173 +773,15 @@ theorem sc_check_pooled_typed_wp (Γ : Env)
                                   u32_eq_of_toNat (by rw [← hs2, ← hsidBv, c])⟩⟩
                 refine wp_let_cmp_eq_imm_split (fun hop =>
                   wp_let_cmp_ne_imm_ret0 hret0 fun ha1 =>
-                  wp_let_cmp_ne_imm_ret0 hret0 fun hrk => ?_) fun _ => ?_
-                · have ha13 : nd.a1.toNat = 3 := by rw [← ha1Bv, ha1]; rfl
-                  have hsrB := prob_sort_b_eq hprob hsidLt hsr'
-                  obtain ⟨hp0, hp1, hp2, hc0Lt, hc1Lt, hc2Lt⟩ :=
-                    pooled_3kids hv hwf hiLt hnd har hpb ha13
-                  obtain ⟨c0, hc0, _, _, _, _, hc0Sid⟩ := hv.node_get _ hc0Lt
-                  obtain ⟨c1, hc1, _, _, _, _, hc1Sid⟩ := hv.node_get _ hc1Lt
-                  obtain ⟨c2, hc2, _, _, _, _, hc2Sid⟩ := hv.node_get _ hc2Lt
-                  sym =>
-                    fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
-                    fsteps_nogrp
-                    ftactic =>
-                      have h0 := rd32_bv_eq (bs := probBytes) (off := poolOff + a0Bv * 4)
-                        (by bv_omega : (poolOff + a0Bv * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * nd.a0.toNat) rfl
-                      have h1 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 1) * 4)
-                        (by bv_omega : (poolOff + (a0Bv + 1) * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 1)) rfl
-                      have h2 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 2) * 4)
-                        (by bv_omega : (poolOff + (a0Bv + 2) * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 2)) rfl
-                      generalize g0 : rd32Bv64 probBytes (poolOff + a0Bv * 4).toNat = c0Bv
-                      generalize g1 : rd32Bv64 probBytes (poolOff + (a0Bv + 1) * 4).toNat = c1Bv
-                      generalize g2 : rd32Bv64 probBytes (poolOff + (a0Bv + 2) * 4).toNat = c2Bv
-                      rw [g0] at h0; rw [g1] at h1; rw [g2] at h2; clear g0 g1 g2
-                      sym =>
-                        fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
-                        fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
-                        ftactic =>
-                          have hs0 := rd32_bv_u32_eq (bs := probBytes)
-                            (off := nodeOff + c0Bv * 16 + 12) (by bv_omega) hc0Sid
-                          have hs1 := rd32_bv_u32_eq (bs := probBytes)
-                            (off := nodeOff + c1Bv * 16 + 12) (by bv_omega) hc1Sid
-                          have hs2 := rd32_bv_u32_eq (bs := probBytes)
-                            (off := nodeOff + c2Bv * 16 + 12) (by bv_omega) hc2Sid
-                          have hidx := rd32_bv_u32_eq (bs := probBytes)
-                            (off := sortOff + sidBv * 16 + 8) (by bv_omega) hsrA
-                          have hel := rd32_bv_u32_eq (bs := probBytes)
-                            (off := sortOff + sidBv * 16 + 12) (by bv_omega) hsrB
-                          generalize gs0 : rd32Bv64 probBytes (nodeOff + c0Bv * 16 + 12).toNat =
-                            cs0Bv
-                          generalize gs1 : rd32Bv64 probBytes (nodeOff + c1Bv * 16 + 12).toNat =
-                            cs1Bv
-                          generalize gs2 : rd32Bv64 probBytes (nodeOff + c2Bv * 16 + 12).toNat =
-                            cs2Bv
-                          generalize gi : rd32Bv64 probBytes (sortOff + sidBv * 16 + 8).toNat =
-                            idxBv
-                          generalize ge : rd32Bv64 probBytes (sortOff + sidBv * 16 + 12).toNat =
-                            elBv
-                          rw [gs0] at hs0; rw [gs1] at hs1; rw [gs2] at hs2
-                          rw [gi] at hidx; rw [ge] at hel; clear gs0 gs1 gs2 gi ge
-                          exact wp_ret_cmp3_vvv hret0 fun a b c => hQ 1#64 (Or.inr rfl) fun _ =>
-                            ⟨hpb, by
-                            rw [nodeOp_ofUInt16?_of_toNat .arrayStore (by rw [← hopBv, hop]; rfl)]
-                            exact ⟨ha13, sortKind_eq_array (by rw [← hrkBv, hrk]; rfl),
-                              _, _, _, hp0, hp1, hp2, c0, c1, c2, hc0, hc1, hc2,
-                              u32_eq_of_toNat (by rw [← hs0, ← hsidBv, a]),
-                              u32_eq_of_toNat (by rw [← hs1, ← hidx, b]),
-                              u32_eq_of_toNat (by rw [← hs2, ← hel, c])⟩⟩
+                  wp_let_cmp_ne_imm_ret0 hret0 fun hrk =>
+                    sc_check_pooled_arrayStore_wp hRd32 hm hprob hwf hiLt hnd har hsidLt hsr' hsrA
+                      hso hno hpo ha0Bv ha1Bv hopBv hsidBv hrkBv hpb hop ha1 hrk hQ) fun _ => ?_
                 refine wp_let_cmp_eq_imm_split (fun hop =>
                   wp_let_cmp_ne_imm_ret0 hret0 fun ha1 =>
-                  wp_let_cmp_ne_imm_ret0 hret0 fun hrk => ?_) fun _ => ?_
-                · have ha13 : nd.a1.toNat = 3 := by rw [← ha1Bv, ha1]; rfl
-                  have hlitB := hv.lit_bound
-                  obtain ⟨hp0, hp1, hp2, hc0Lt, hc1Lt, hc2Lt⟩ :=
-                    pooled_3kids hv hwf hiLt hnd har hpb ha13
-                  obtain ⟨c2, hc2, _, _, _, _, hc2Sid⟩ := hv.node_get _ hc2Lt
-                  have hc2sLt := (hwf.1.2 _ hc2Lt c2 hc2).2.1
-                  obtain ⟨sk2, hsk2, hsk2K, hsk2A⟩ := hv.sort_get c2.sortId.toNat hc2sLt
-                  sym =>
-                    fcall hProbSec; fsteps_nogrp; fcall hRd32; fsteps_nogrp
-                    fcall hRd32; fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
-                    ftactic =>
-                      have hlo : (BitVec.ofNat 64 (probSecOff (probHdrFromBs probBytes).layout
-                          (4 : BitVec 64).toNat)).toNat = prob.hdr.layout.litOff := by
-                        rw [hv.hdr_eq]; change (BitVec.ofNat 64 prob.hdr.layout.litOff).toNat = _
-                        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-                      have hnl := rd32_bv_eq (bs := probBytes) (off := (24 : BitVec 64)) rfl
-                        hv.nLit_eq
-                      have h0 := rd32_bv_eq (bs := probBytes) (off := poolOff + a0Bv * 4)
-                        (by bv_omega : (poolOff + a0Bv * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * nd.a0.toNat) rfl
-                      have h1 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 1) * 4)
-                        (by bv_omega : (poolOff + (a0Bv + 1) * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 1)) rfl
-                      have h2 := rd32_bv_eq (bs := probBytes) (off := poolOff + (a0Bv + 2) * 4)
-                        (by bv_omega : (poolOff + (a0Bv + 2) * 4).toNat =
-                          prob.hdr.layout.poolOff + 4 * (nd.a0.toNat + 2)) rfl
-                      generalize glo : BitVec.ofNat 64
-                        (probSecOff (probHdrFromBs probBytes).layout (4 : BitVec 64).toNat) =
-                          litOffBv
-                      generalize gnl : rd32Bv64 probBytes (24 : BitVec 64).toNat = nLitBv
-                      generalize g0 : rd32Bv64 probBytes (poolOff + a0Bv * 4).toNat = c0Bv
-                      generalize g1 : rd32Bv64 probBytes (poolOff + (a0Bv + 1) * 4).toNat = c1Bv
-                      generalize g2 : rd32Bv64 probBytes (poolOff + (a0Bv + 2) * 4).toNat = c2Bv
-                      rw [glo] at hlo; rw [gnl] at hnl; rw [g0] at h0; rw [g1] at h1; rw [g2] at h2
-                      clear glo gnl g0 g1 g2
-                      sym =>
-                        fcall hNatLit; rename_i hiEnc hhiEnc; fsteps_nogrp
-                        fcall hNatLit; rename_i loEnc hloEnc; fsteps_nogrp
-                        · tactic => exact hret0
-                        · tactic => exact hret0
-                        · fcall hRd32; fsteps_nogrp
-                          ftactic =>
-                            have hs2 := rd32_bv_u32_eq (bs := probBytes)
-                              (off := nodeOff + c2Bv * 16 + 12) (by bv_omega) hc2Sid
-                            generalize gs2 : rd32Bv64 probBytes (nodeOff + c2Bv * 16 + 12).toNat =
-                              cs2Bv
-                            rw [gs2] at hs2; clear gs2
-                            have hc2sLt' : c2.sortId.toNat < prob.sorts.size := hc2sLt
-                            sym =>
-                              fcall hRd32
-                              ftactic =>
-                                have hk2 := rd32_bv_u32_eq (bs := probBytes)
-                                  (off := sortOff + cs2Bv * 16 + 4) (by bv_omega) hsk2K
-                                generalize gk2 : rd32Bv64 probBytes (sortOff + cs2Bv * 16 +
-                                  4).toNat = ck2Bv
-                                rw [gk2] at hk2; clear gk2
-                                refine wp_let_cmp_ne_imm_ret0 hret0 fun hck2 => ?_
-                                sym =>
-                                  fsteps_nogrp; fcall hRd32; fsteps_nogrp; fcall hRd32
-                                  ftactic =>
-                                    have hw2 := rd32_bv_u32_eq (bs := probBytes)
-                                      (off := sortOff + cs2Bv * 16 + 8) (by bv_omega) hsk2A
-                                    have hrw := rd32_bv_u32_eq (bs := probBytes)
-                                      (off := sortOff + sidBv * 16 + 8) (by bv_omega) hsrA
-                                    generalize gw2 : rd32Bv64 probBytes (sortOff + cs2Bv * 16 +
-                                      8).toNat = w2Bv
-                                    generalize grw : rd32Bv64 probBytes (sortOff + sidBv * 16 +
-                                      8).toNat = rwBv
-                                    rw [gw2] at hw2; rw [grw] at hrw; clear gw2 grw
-                                    have hhiOk := bv64_and1_eq1_of_ne0
-                                      (by assumption : ¬ (hiEnc &&& 1#64) = 0#64)
-                                    have hloOk := bv64_and1_eq1_of_ne0
-                                      (by assumption : ¬ (loEnc &&& 1#64) = 0#64)
-                                    obtain ⟨hhi32, hnatHi⟩ := hhiEnc hhiOk
-                                    obtain ⟨hlo32, hnatLo⟩ := hloEnc hloOk
-                                    rw [h0] at hnatHi; rw [h1] at hnatLo
-                                    refine wp_ret_val_grp fun J2 hJ2 => ?_
-                                    sym =>
-                                      fsteps
-                                      · tactic =>
-                                          apply hQ 1#64 (Or.inr rfl); intro _; refine ⟨hpb, ?_⟩
-                                          rw [nodeOp_ofUInt16?_of_toNat .bvextract
-                                            (by rw [← hopBv, hop]; rfl)]
-                                          have hle1 : (loEnc >>> (1 : BitVec 64)).toNat ≤ (hiEnc >>>
-                                            (1 : BitVec 64)).toNat := by
-                                            change (loEnc >>> OfNat.ofNat 1).toNat ≤
-                                              (hiEnc >>> OfNat.ofNat 1).toNat
-                                            exact (by assumption)
-                                          have hlt1 : (hiEnc >>>
-                                            (1 : BitVec 64)).toNat < w2Bv.toNat := by
-                                            change (hiEnc >>> OfNat.ofNat 1).toNat < w2Bv.toNat
-                                            exact (by assumption)
-                                          have hsub1 : rwBv =
-                                            (hiEnc >>> (1 : BitVec 64)) - (loEnc >>>
-                                              (1 : BitVec 64)) + 1#64 := by assumption
-                                          exact ⟨ha13, sortKind_eq_bv (by rw [← hrkBv, hrk]; rfl),
-                                            _, _, _, hp0, hp1, hp2,
-                                            (hiEnc >>> (1 : BitVec 64)).toNat,
-                                              (loEnc >>> (1 : BitVec 64)).toNat,
-                                            hnatHi, hnatLo, c2, hc2, sk2, hsk2,
-                                            sortKind_eq_bv (by rw [← hk2, hck2]; rfl),
-                                            hle1, by omega, by rw [← hrw, hsub1]; bv_omega⟩
-                                      · tactic => exact hret0
-                                      · tactic => exact hret0
-                                      · tactic => exact hret0
+                  wp_let_cmp_ne_imm_ret0 hret0 fun hrk =>
+                    sc_check_pooled_bvextract_wp hRd32 hProbSec hNatLit hm hprob hwf hiLt hnd har
+                      hsidLt hsrA hso hno hpo ha0Bv ha1Bv hopBv hsidBv hrkBv hpb hop ha1 hrk hQ)
+                  fun _ => ?_
                 refine wp_if_op_or4 (fun hbo => ?_) fun _ _ _ _ => ?_
                 · refine wp_join_grp_mem (fun _ => opBv = 12#64 → 2 ≤ nd.a1.toNat)
                     (fun _ himp => wp_let_cmp_ne_imm_ret0 hret0 fun hrk => ?_) (fun Jc hJc => ?_)

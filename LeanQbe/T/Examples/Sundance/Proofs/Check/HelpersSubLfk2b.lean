@@ -1847,6 +1847,232 @@ theorem wp_let_eq1_jump {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     · tactic => exact h1 (by assumption)
     · tactic => exact h0 (by assumption)
 
+private theorem sc_check_sub_lfk_ord1_wp {Γ : Env}
+    (hAlign8 : Γ.Has "sc_align8" scAlign8Spec)
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec) (hRd64 : Γ.Has "sc_rd64" scRd64Spec)
+    (hVmap : Γ.Has "sc_validate_vmap" scValidateVmapSpec)
+    (hOrdE : Γ.Has "sc_check_ord_edges" scCheckOrdEdgesSpec)
+    (hOrd : Γ.Has "order_check_unsat_bytes" orderCheckBytesSpec)
+    {Q : Post [i64]} {X : XPost} {st : SundanceStateView} {prob : SundanceProb}
+    {cert : SundanceCert} {probBytes certBytes : List UInt8}
+    {factTerms scopeWs litMapWs : List (BitVec 32)} {R Rcb : Mem 64 → Prop} {mem : Mem 64}
+    {step : DecodedStep} {stepIdx : Nat} {soff auxBase auxBytes lpOff lpLen lcLen : BitVec 64}
+    (hprob : decodeProbBytes? probBytes = some prob) (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hcert : decodeCertBytes? certBytes = some cert) (hcdag : CertDagWf prob cert)
+    (hnpn : st.nProbNodes.toNat = prob.nodes.size) (hsiEq : stepIdx = st.curStep.toNat)
+    (hstepAt : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
+    (hftLen : factTerms.length = cert.steps.size)
+    (hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .ord1)
+    (hclen60 : certBytes.length < 2 ^ 60)
+    (hauxB : cert.hdr.layout.auxOff + cert.hdr.auxBytes.toNat ≤ certBytes.length)
+    (habEq : auxBase.toNat = cert.hdr.layout.auxOff)
+    (haxEq : auxBytes.toNat = cert.hdr.auxBytes.toNat)
+    (hsoffStep : soff.toNat = cert.hdr.layout.stepOff +
+      4 * stepWordOff certBytes cert.hdr.layout.stepOff stepIdx)
+    (hswLen32' : st.subWorkLen.toNat < 2 ^ 32)
+    (hlpOffLe' : lpOff.toNat ≤ cert.hdr.auxBytes.toNat)
+    (hlpLenLe : lpLen.toNat ≤ cert.hdr.auxBytes.toNat - lpOff.toNat) (hlpGe16 : 16 ≤ lpLen.toNat)
+    (hlpPtrEq : st.certPtr + auxBase + lpOff =
+      st.certPtr + BitVec.ofNat 64 (cert.hdr.layout.auxOff + lpOff.toNat))
+    (hm : (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) mem)
+    (hcbMem : (bytes st.certPtr certBytes ⋆ Rcb) mem)
+    (hret0 : ∀ m', (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) m' →
+      Q (0#64, ()) m')
+    (hQ : ∀ rc m', (rc = 0#64 ∨ rc = 1#64) →
+      (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) m' →
+      (rc = 1#64 →
+        (∃ step' pws, cert.steps[stepIdx]? = some step' ∧
+          (routeAuxSubKind step'.hdr.opc step'.hdr.flags = some .lfk1 ∧
+            Spec.LfkUnsatWitness pws ∨
+           routeAuxSubKind step'.hdr.opc step'.hdr.flags = some .ord1 ∧
+            Spec.OrderUnsatWitness pws)) ∧
+        StepConclSound prob cert factTerms stepIdx) → Q (rc, ()) m') :
+    wp Γ Q X
+      (.let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var lcLen, Arg.imm 0, ())) fun p =>
+       .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
+       (.call (as := [i64, i64]) (bs := [i64]) "sc_rd64"
+          (Arg.var (st.certPtr + auxBase + lpOff), Arg.imm 0, ()) fun p =>
+        .call (as := [i64, i64]) (bs := [i64]) "sc_rd64"
+          (Arg.var (st.certPtr + auxBase + lpOff), Arg.imm 8, ()) fun p_1 =>
+        .let_ (Op.mk (.and i64) (Arg.var p.fst, Arg.imm 4294967295, ())) fun p_2 =>
+        .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var p_2.fst, Arg.imm 826561103, ()))
+          fun p_3 => .jnz (Arg.var p_3.fst) (.ret (Arg.imm 0, ()))
+        (.let_ (Op.mk (.lshr i64) (Arg.var p.fst, Arg.imm 32, ())) fun p =>
+         .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p.fst, Arg.imm 0, ())) fun p_4 =>
+         .jnz (Arg.var p_4.fst) (.ret (Arg.imm 0, ()))
+         (.let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var p.fst, Arg.imm 4096, ()))
+            fun p_5 => .jnz (Arg.var p_5.fst) (.ret (Arg.imm 0, ()))
+          (.let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var p_1.fst, Arg.imm 67108864, ()))
+             fun p_6 => .jnz (Arg.var p_6.fst) (.ret (Arg.imm 0, ()))
+           (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.var p_1.fst, ())) fun p_7 =>
+            .let_ (Op.mk (.add i64) (Arg.imm 2, Arg.var p_7.fst, ())) fun p_8 =>
+            .let_ (Op.mk (.mul i64) (Arg.var p_8.fst, Arg.imm 8, ())) fun p_9 =>
+            .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var lpLen, Arg.var p_9.fst, ()))
+              fun p_10 => .jnz (Arg.var p_10.fst) (.ret (Arg.imm 0, ()))
+            (.let_ (Op.mk (.add i64) (Arg.var lpOff, Arg.var lpLen, ())) fun p_11 =>
+             .call (as := [i64]) (bs := [i64]) "sc_align8" (Arg.var p_11.fst, ()) fun p_12 =>
+             .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var p_12.fst, Arg.var auxBytes,
+               ())) fun p_13 => .jnz (Arg.var p_13.fst) (.ret (Arg.imm 0, ()))
+             (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 2, ())) fun p_14 =>
+              .let_ (Op.mk (.mul i64) (Arg.var p_14.fst, Arg.imm 4, ())) fun p_15 =>
+              .let_ (Op.mk (.sub i64) (Arg.var auxBytes, Arg.var p_12.fst, ())) fun p_16 =>
+              .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var p_15.fst, Arg.var p_16.fst,
+                ())) fun p_17 => .jnz (Arg.var p_17.fst) (.ret (Arg.imm 0, ()))
+              (.let_ (Op.mk (.add i64) (Arg.var st.certPtr, Arg.var auxBase, ())) fun p_18 =>
+               .let_ (Op.mk (.add i64) (Arg.var p_18.fst, Arg.var p_12.fst, ())) fun p_19 =>
+               .call (as := [i64, i64]) (bs := [i64]) "sc_rd32" (Arg.var p_19.fst, Arg.imm 0, ())
+                 fun p_20 =>
+               .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var p_20.fst, Arg.imm 1, ()))
+                 fun p_21 => .jnz (Arg.var p_21.fst) (.ret (Arg.imm 0, ()))
+               (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p_22 =>
+                .call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sc_validate_vmap"
+                  (Arg.var st.probPtr, Arg.var p_19.fst, Arg.var p_22.fst, Arg.imm 1,
+                    Arg.var p_20.fst, ()) fun p_23 =>
+                .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_23.fst, Arg.imm 0, ()))
+                  fun p_24 => .jnz (Arg.var p_24.fst) (.ret (Arg.imm 0, ()))
+                (.let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 112, ())) fun p_25 =>
+                 .load i64 (Arg.var p_25.fst) fun ld =>
+                 .let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p_26 =>
+                 .let_ (Op.mk (.mul i64) (Arg.var p_26.fst, Arg.imm 8, ())) fun p_27 =>
+                 .let_ (Op.mk (.add i64) (Arg.var p_27.fst, Arg.imm 1088, ())) fun p_28 =>
+                 .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var ld, Arg.var p_28.fst, ()))
+                   fun p_29 => .jnz (Arg.var p_29.fst) (.ret (Arg.imm 0, ()))
+                 (.let_ (Op.mk (.shl i64) (Arg.var p_20.fst, Arg.imm 32, ())) fun p_30 =>
+                  .let_ (Op.mk (.or i64) (Arg.var p.fst, Arg.var p_30.fst, ())) fun p_31 =>
+                  .let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 32, ())) fun p_32 =>
+                  .load i64 (Arg.var p_32.fst) fun ld =>
+                  .let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 104, ())) fun p_33 =>
+                  .load i64 (Arg.var p_33.fst) fun ld_1 =>
+                  .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var ld_1, ())) fun p_34 =>
+                  .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "sc_check_ord_edges"
+                    (Arg.var st.workPtr, Arg.var soff, Arg.var (st.certPtr + auxBase + lpOff),
+                      Arg.var p_19.fst, Arg.var p_31.fst, Arg.var p_34.fst, ()) fun p_35 =>
+                  .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_35.fst, Arg.imm 0, ()))
+                    fun p_36 => .jnz (Arg.var p_36.fst) (.ret (Arg.imm 0, ()))
+                  (.let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 32, ())) fun p_37 =>
+                   .load i64 (Arg.var p_37.fst) fun ld =>
+                   .let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 104, ())) fun p_38 =>
+                   .load i64 (Arg.var p_38.fst) fun ld_2 =>
+                   .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var ld_2, ())) fun p_39 =>
+                   .let_ (Op.mk (.add i64) (Arg.var st.workPtr, Arg.imm 112, ())) fun p_40 =>
+                   .load i64 (Arg.var p_40.fst) fun ld =>
+                   .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+                     "order_check_unsat_bytes"
+                     (Arg.var (st.certPtr + auxBase + lpOff), Arg.var lpLen, Arg.imm 0, Arg.imm 0,
+                       Arg.var p_39.fst, Arg.var ld, ()) fun p_41 =>
+                   .group (sig := [[i64]])
+                     (fun _ => .cons (fun (p : Tup Val [i64]) => .ret (Arg.var p.fst, ())) .nil)
+                     fun Js =>
+                   .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_41.fst, Arg.imm 1, ()))
+                     fun p_42 => .jnz (Arg.var p_42.fst)
+                       (.jump Js.fst (Arg.imm 1, ())) (.jump Js.fst (Arg.imm 0, ())))))))))))))))
+      mem := by
+  have hret0M : Q (0#64, ()) mem := hret0 mem hm
+  obtain ⟨_, _, ⟨_, hc32⟩, _, ⟨_, hc104⟩, ⟨_, hc112⟩⟩ :=
+    sundanceStateAt_fields (m := mem) (by unfold CheckMem at hm; framecalc using hm)
+  refine wp_let_cmp_ne_imm_ret0 hret0M fun _ => ?_
+  have hlpSlice := bytes_split_sliceBytes st.certPtr certBytes
+    (cert.hdr.layout.auxOff + lpOff.toNat) lpLen.toNat (by omega) (by omega)
+  let lpBytes := sliceBytes certBytes (cert.hdr.layout.auxOff + lpOff.toNat) lpLen.toNat
+  have hlpBLen : lpBytes.length = lpLen.toNat := by
+    simp only [lpBytes, sliceBytes, List.length_take, List.length_drop]; omega
+  obtain ⟨Rlp, hlpBMem⟩ : ∃ Rlp, (bytes (st.certPtr + auxBase + lpOff) lpBytes ⋆ Rlp) mem := by
+    rw [hlpSlice] at hcbMem; rw [hlpPtrEq]; exact ⟨_, by framecalc using hcbMem⟩
+  refine wp_rd64_imm hRd64 hlpBMem (by omega) (by change 0 + 8 ≤ _; omega) ?_
+  refine wp_rd64_imm hRd64 hlpBMem (by omega) (by change 8 + 8 ≤ _; omega) ?_
+  have hoh0R := rd64Bv64_eq_rd64Bs_of_off lpBytes (0 : BitVec 64) 0 rfl
+  have hneR := rd64Bv64_eq_rd64Bs_of_off lpBytes (8 : BitVec 64) 8 rfl
+  generalize hgoh0 : rd64Bv64 lpBytes (0 : BitVec 64).toNat = oh0Bv
+  generalize hgne : rd64Bv64 lpBytes (8 : BitVec 64).toNat = neBv
+  rw [hgoh0] at hoh0R; rw [hgne] at hneR; clear hgoh0 hgne hlpBMem Rlp; dsimp only
+  refine wp_let_and_ne_imm_ret0 hret0M fun _ => ?_
+  refine wp_let_lshr_imm (n := 32) rfl (by decide) ?_; dsimp only
+  refine wp_let_cmp_eq_imm_ret0 hret0M fun hnvNe0 => ?_
+  refine wp_let_cmp_ugt_imm_ret0 hret0M fun hnvLe' => ?_
+  refine wp_let_cmp_ugt_imm_ret0 hret0M fun hneLe' => ?_
+  refine wp_let_ord_len_ret0 hret0M fun hlpEq => ?_
+  refine wp_let_add_align8 hAlign8 ?_; dsimp only
+  let nVars := (oh0Bv >>> (32 : Nat)).toNat
+  change nVars ≤ 4096 at hnvLe'
+  change neBv.toNat ≤ 0x4000000 at hneLe'
+  obtain ⟨hnvPos, hnvLe, hneLe, hlpExact, hlpAdd⟩ := ord_header_bounds
+    (lpOff := lpOff) (auxBytes := cert.hdr.auxBytes.toNat) (by omega) (by omega)
+    hnvNe0 (Nat.not_lt.mpr hnvLe') (Nat.not_lt.mpr hneLe') hlpEq
+  have hvaEq : (scAlign8Bv (lpOff + lpLen)).toNat = align8 (lpOff + lpLen).toNat :=
+    scAlign8Bv_toNat (by rw [hlpAdd]; omega)
+  generalize hgvo : scAlign8Bv (lpOff + lpLen) = vmapOff
+  rw [hgvo] at hvaEq; clear hgvo
+  refine wp_let_vmap_bounds_ret0 hret0M fun hvoLe' hvmLenB => ?_; dsimp only
+  have hvoGe : lpOff.toNat + lpLen.toNat ≤ vmapOff.toNat := by unfold align8 at hvaEq; omega
+  have hvoLe : vmapOff.toNat ≤ cert.hdr.auxBytes.toNat := by omega
+  have hvmLenLe : (nVars + 2) * 4 ≤ cert.hdr.auxBytes.toNat - vmapOff.toNat := by
+    change (((oh0Bv >>> (32 : Nat)) + 2#64) * 4#64).toNat ≤ (auxBytes - vmapOff).toNat at hvmLenB
+    have ha2 : ((oh0Bv >>> (32 : Nat)) + 2#64).toNat = nVars + 2 := by
+      rw [bv64_add_toNat_eq (by change nVars + 2 < 2 ^ 64; omega)]; rfl
+    rw [bv64_sub_toNat_eq (by omega), bv64_mul4_toNat_fast (by rw [ha2]; omega), ha2] at hvmLenB
+    omega
+  let vmapLen := 4 * (2 + nVars)
+  let vmapBytes := sliceBytes certBytes (cert.hdr.layout.auxOff + vmapOff.toNat) vmapLen
+  obtain ⟨hvmBLen, ⟨Rvm, hvmBMem⟩, ⟨R1, hpbVmMem⟩⟩ := lfk_vmap_slice_mem habEq
+    (vmapOff := vmapOff) (vmapLen := vmapLen)
+    (by dsimp only [vmapLen, nVars] at hvmLenLe ⊢; omega) hclen60 hm
+  refine wp_rd32_imm hRd32 hvmBMem (by omega) (by change 0 + 4 ≤ _; omega) ?_
+  generalize hgas : rd32Bv64 vmapBytes (0 : BitVec 64).toNat = arithSortBv
+  clear hgas hvmBMem Rvm; dsimp only
+  refine wp_let_cmp_ugt_imm_ret0 hret0M fun hasLe => ?_; change arithSortBv.toNat ≤ 1 at hasLe
+  have hnv1 : ((oh0Bv >>> (32 : Nat)) + 1).toNat = nVars + 1 := bv64_toNat_add_one (by omega)
+  refine wp_let_add_imm ?_; dsimp only
+  refine wp_validate_vmap_at hVmap hpbVmMem hprob hwf (by rw [hnv1]; omega)
+    (by rw [hnv1]; change 1 ≤ _; omega) hasLe
+    (by rw [hvmBLen, hnv1]; dsimp only [vmapLen]; omega) fun rVm hrVm01 hrVmOk => ?_
+  refine wp_let_cmp_eq_imm_ret0 hret0M fun hrVmNe => ?_
+  have hvmapOk' := vmapOk_toNat_iff (nv := nVars + 1)
+    (fun v hv1 hvLt => hrVmOk (hrVm01.resolve_left hrVmNe) v hv1 (by rw [hnv1]; omega))
+  clear hpbVmMem R1
+  refine wp_let_swlen_ord_check_ret0 hc112 hret0M fun hswB => ?_
+  refine wp_let_pack32 ?_; dsimp only
+  refine wp_load_cell64_off hc32 ?_
+  refine wp_load_cell64_off hc104 ?_
+  refine wp_let_add_var ?_; dsimp only
+  have hswGe : (nVars + 1) * 8 + 1088 ≤ st.subWorkLen.toNat := by
+    change (((oh0Bv >>> (32 : Nat)) + 1) * 8#64 + 1088#64).toNat ≤ _ at hswB
+    rw [bv64_add_toNat_eq (by
+      rw [bv64_mul8_toNat_fast (by rw [hnv1]; omega), hnv1]; change _ + 1088 < 2 ^ 64; omega),
+      bv64_mul8_toNat_fast (by rw [hnv1]; omega), hnv1] at hswB
+    change 8 * (nVars + 1) + 1088 ≤ _ at hswB; omega
+  obtain ⟨ordWs, hordWsLen, hordBo⟩ :=
+    Linarith.exists_words (2 + 2 * neBv.toNat) lpBytes (by omega)
+  have hordNe : (ordWs.getD 1 0#64).toNat = neBv.toNat := by
+    have h1 := bytesOf_i64_getD_rd64Bs (bs := lpBytes) hordBo (k := 1) (by omega)
+    rw [← congrArg BitVec.toNat h1, ← hneR]
+  obtain ⟨Re, hmOrdE, hOrdEBack⟩ := ord_edges_mem_pack habEq
+    (lpOff := lpOff) (vmapOff := vmapOff) (lpLen := lpLen.toNat) (vmapLen := vmapLen)
+    (nVars := nVars) (by omega) (by dsimp only [vmapLen, nVars] at hvmLenLe ⊢; omega)
+    hvoGe hclen60 (by dsimp only [nVars] at hswGe ⊢; omega) (by omega) hm
+  have hpk := bv64_pack32_toNat (a := oh0Bv >>> (32 : Nat)) (b := arithSortBv)
+    (by omega) (by omega)
+  refine wp_check_ord_edges_at hOrdE hprob hwf htyp hcert hcdag hnpn hsiEq.symm
+    hstepAt hconclLt hftLen hsoffStep hpk.1 hpk.2 hnvPos hnvLe hasLe hvmBLen
+    hordBo (by omega) (by omega) hvmapOk' hmOrdE fun rcE mlE h01 hmE' hokE => ?_
+  have hmFullE := hOrdEBack mlE hmE'
+  refine wp_let_cmp_eq_imm_ret0 (hret0 mlE hmFullE) fun hrcENe => ?_
+  have hrcE1 : rcE = 1#64 := h01.resolve_left hrcENe
+  obtain ⟨wb, Ford, hwbLen, hmOrd, hOrdBack⟩ := ord_call_mem_pack habEq
+    (lpOff := lpOff) (lpLen := lpLen.toNat) (by omega) hclen60 hmFullE
+  obtain ⟨_, _, ⟨_, hc32E⟩, _, ⟨_, hc104E⟩, ⟨_, hc112E⟩⟩ :=
+    sundanceStateAt_fields (m := mlE) (by unfold CheckMem at hmFullE; framecalc using hmFullE)
+  refine wp_load_cell64_off hc32E ?_; refine wp_load_cell64_off hc104E ?_
+  refine wp_let_add_var ?_; dsimp only; refine wp_load_cell64_off hc112E ?_
+  refine wp_order_check_bytes_at hOrd hmOrd hlpBLen.symm hwbLen.symm
+    (by rw [hlpBLen]; omega) (by rw [hwbLen]; omega) fun ordR wb' mlF hwb'Len hmF hordOk => ?_
+  have hmF' := hOrdBack wb' mlF hwb'Len hmF
+  refine wp_ret_val_grp fun Jr hJr => ?_
+  exact wp_let_eq1_jump hJr (fun ho1 => by
+    obtain ⟨pws, hpwsBo, hwit⟩ := hordOk ho1
+    exact hQ 1#64 mlF (Or.inr rfl) hmF' fun _ =>
+      ord_branch_sound hwf htyp hstepAt hconclLt hroute hordBo hpwsBo hwit (hokE hrcE1))
+    (fun _ => hret0 mlF hmF')
+
 theorem sc_check_sub_lfk_wp (Γ : Env)
     (hAlign8 : Γ.Has "sc_align8" scAlign8Spec)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -2189,109 +2415,9 @@ theorem sc_check_sub_lfk_wp (Γ : Env)
       omega
     have hroute : routeAuxSubKind step.hdr.opc step.hdr.flags = some .ord1 :=
       (lfk_route_ok hopcEq).2 hflg1
-    refine wp_let_cmp_ne_imm_ret0 hret0M fun _ => ?_
-    have hlpSlice := bytes_split_sliceBytes st.certPtr certBytes
-      (cert.hdr.layout.auxOff + lpOff.toNat) lpLen.toNat (by omega) (by omega)
-    let lpBytes := sliceBytes certBytes (cert.hdr.layout.auxOff + lpOff.toNat) lpLen.toNat
-    have hlpBLen : lpBytes.length = lpLen.toNat := by
-      simp only [lpBytes, sliceBytes, List.length_take, List.length_drop]; omega
-    obtain ⟨Rlp, hlpBMem⟩ : ∃ Rlp, (bytes (st.certPtr + auxBase + lpOff) lpBytes ⋆ Rlp) mem := by
-      rw [hlpSlice] at hcbMem; rw [hlpPtrEq]; exact ⟨_, by framecalc using hcbMem⟩
-    refine wp_rd64_imm hRd64 hlpBMem (by omega) (by change 0 + 8 ≤ _; omega) ?_
-    refine wp_rd64_imm hRd64 hlpBMem (by omega) (by change 8 + 8 ≤ _; omega) ?_
-    have hoh0R := rd64Bv64_eq_rd64Bs_of_off lpBytes (0 : BitVec 64) 0 rfl
-    have hneR := rd64Bv64_eq_rd64Bs_of_off lpBytes (8 : BitVec 64) 8 rfl
-    generalize hgoh0 : rd64Bv64 lpBytes (0 : BitVec 64).toNat = oh0Bv
-    generalize hgne : rd64Bv64 lpBytes (8 : BitVec 64).toNat = neBv
-    rw [hgoh0] at hoh0R; rw [hgne] at hneR; clear hgoh0 hgne hlpBMem Rlp; dsimp only
-    refine wp_let_and_ne_imm_ret0 hret0M fun _ => ?_
-    refine wp_let_lshr_imm (n := 32) rfl (by decide) ?_; dsimp only
-    refine wp_let_cmp_eq_imm_ret0 hret0M fun hnvNe0 => ?_
-    refine wp_let_cmp_ugt_imm_ret0 hret0M fun hnvLe' => ?_
-    refine wp_let_cmp_ugt_imm_ret0 hret0M fun hneLe' => ?_
-    refine wp_let_ord_len_ret0 hret0M fun hlpEq => ?_
-    refine wp_let_add_align8 hAlign8 ?_; dsimp only
-    let nVars := (oh0Bv >>> (32 : Nat)).toNat
-    change nVars ≤ 4096 at hnvLe'
-    change neBv.toNat ≤ 0x4000000 at hneLe'
-    obtain ⟨hnvPos, hnvLe, hneLe, hlpExact, hlpAdd⟩ := ord_header_bounds
-      (lpOff := lpOff) (auxBytes := cert.hdr.auxBytes.toNat) (by omega) (by omega)
-      hnvNe0 (Nat.not_lt.mpr hnvLe') (Nat.not_lt.mpr hneLe') hlpEq
-    have hvaEq : (scAlign8Bv (lpOff + lpLen)).toNat = align8 (lpOff + lpLen).toNat :=
-      scAlign8Bv_toNat (by rw [hlpAdd]; omega)
-    generalize hgvo : scAlign8Bv (lpOff + lpLen) = vmapOff
-    rw [hgvo] at hvaEq; clear hgvo
-    refine wp_let_vmap_bounds_ret0 hret0M fun hvoLe' hvmLenB => ?_; dsimp only
-    have hvoGe : lpOff.toNat + lpLen.toNat ≤ vmapOff.toNat := by
-      unfold align8 at hvaEq; omega
-    have hvoLe : vmapOff.toNat ≤ cert.hdr.auxBytes.toNat := by omega
-    have hvmLenLe : (nVars + 2) * 4 ≤ cert.hdr.auxBytes.toNat - vmapOff.toNat := by
-      change (((oh0Bv >>> (32 : Nat)) + 2#64) * 4#64).toNat ≤ (auxBytes - vmapOff).toNat at hvmLenB
-      have ha2 : ((oh0Bv >>> (32 : Nat)) + 2#64).toNat = nVars + 2 := by
-        rw [bv64_add_toNat_eq (by change nVars + 2 < 2 ^ 64; omega)]; rfl
-      rw [bv64_sub_toNat_eq (by omega), bv64_mul4_toNat_fast (by rw [ha2]; omega), ha2] at hvmLenB
-      omega
-    let vmapLen := 4 * (2 + nVars)
-    let vmapBytes := sliceBytes certBytes (cert.hdr.layout.auxOff + vmapOff.toNat) vmapLen
-    obtain ⟨hvmBLen, ⟨Rvm, hvmBMem⟩, ⟨R1, hpbVmMem⟩⟩ := lfk_vmap_slice_mem habEq
-      (vmapOff := vmapOff) (vmapLen := vmapLen)
-      (by dsimp only [vmapLen, nVars] at hvmLenLe ⊢; omega) hclen60 hm
-    refine wp_rd32_imm hRd32 hvmBMem (by omega) (by change 0 + 4 ≤ _; omega) ?_
-    generalize hgas : rd32Bv64 vmapBytes (0 : BitVec 64).toNat = arithSortBv
-    clear hgas hvmBMem Rvm; dsimp only
-    refine wp_let_cmp_ugt_imm_ret0 hret0M fun hasLe => ?_; change arithSortBv.toNat ≤ 1 at hasLe
-    have hnv1 : ((oh0Bv >>> (32 : Nat)) + 1).toNat = nVars + 1 := bv64_toNat_add_one (by omega)
-    refine wp_let_add_imm ?_; dsimp only
-    refine wp_validate_vmap_at hVmap hpbVmMem hprob hwf (by rw [hnv1]; omega)
-      (by rw [hnv1]; change 1 ≤ _; omega) hasLe
-      (by rw [hvmBLen, hnv1]; dsimp only [vmapLen]; omega) fun rVm hrVm01 hrVmOk => ?_
-    refine wp_let_cmp_eq_imm_ret0 hret0M fun hrVmNe => ?_
-    have hvmapOk' := vmapOk_toNat_iff (nv := nVars + 1)
-      (fun v hv1 hvLt => hrVmOk (hrVm01.resolve_left hrVmNe) v hv1 (by rw [hnv1]; omega))
-    clear hpbVmMem R1
-    refine wp_let_swlen_ord_check_ret0 hcell112 hret0M fun hswB => ?_
-    refine wp_let_pack32 ?_; dsimp only
-    refine wp_load_cell64_off hcell32 ?_
-    refine wp_load_cell64_off hcell104 ?_
-    refine wp_let_add_var ?_; dsimp only
-    have hswGe : (nVars + 1) * 8 + 1088 ≤ st.subWorkLen.toNat := by
-      change (((oh0Bv >>> (32 : Nat)) + 1) * 8#64 + 1088#64).toNat ≤ _ at hswB
-      rw [bv64_add_toNat_eq (by
-        rw [bv64_mul8_toNat_fast (by rw [hnv1]; omega), hnv1]; change _ + 1088 < 2 ^ 64; omega),
-        bv64_mul8_toNat_fast (by rw [hnv1]; omega), hnv1] at hswB
-      change 8 * (nVars + 1) + 1088 ≤ _ at hswB; omega
-    obtain ⟨ordWs, hordWsLen, hordBo⟩ :=
-      Linarith.exists_words (2 + 2 * neBv.toNat) lpBytes (by omega)
-    have hordNe : (ordWs.getD 1 0#64).toNat = neBv.toNat := by
-      have h1 := bytesOf_i64_getD_rd64Bs (bs := lpBytes) hordBo (k := 1) (by omega)
-      rw [← congrArg BitVec.toNat h1, ← hneR]
-    obtain ⟨Re, hmOrdE, hOrdEBack⟩ := ord_edges_mem_pack habEq
-      (lpOff := lpOff) (vmapOff := vmapOff) (lpLen := lpLen.toNat) (vmapLen := vmapLen)
-      (nVars := nVars) (by omega) (by dsimp only [vmapLen, nVars] at hvmLenLe ⊢; omega)
-      hvoGe hclen60 (by dsimp only [nVars] at hswGe ⊢; omega) (by omega) hm
-    have hpk := bv64_pack32_toNat (a := oh0Bv >>> (32 : Nat)) (b := arithSortBv)
-      (by omega) (by omega)
-    refine wp_check_ord_edges_at hOrdE hprob hwf htyp hcert hcdag hnpn hsiEq.symm
-      hstepAt hconclLt hftLen hsoffStep hpk.1 hpk.2 hnvPos hnvLe hasLe hvmBLen
-      hordBo (by omega) (by omega) hvmapOk' hmOrdE fun rcE mlE h01 hmE' hokE => ?_
-    have hmFullE := hOrdEBack mlE hmE'
-    refine wp_let_cmp_eq_imm_ret0 (hret0 mlE hmFullE) fun hrcENe => ?_
-    have hrcE1 : rcE = 1#64 := h01.resolve_left hrcENe
-    obtain ⟨wb, Ford, hwbLen, hmOrd, hOrdBack⟩ := ord_call_mem_pack habEq
-      (lpOff := lpOff) (lpLen := lpLen.toNat) (by omega) hclen60 hmFullE
-    obtain ⟨_, _, ⟨_, hc32E⟩, _, ⟨_, hc104E⟩, ⟨_, hc112E⟩⟩ :=
-      sundanceStateAt_fields (m := mlE) (by unfold CheckMem at hmFullE; framecalc using hmFullE)
-    refine wp_load_cell64_off hc32E ?_; refine wp_load_cell64_off hc104E ?_
-    refine wp_let_add_var ?_; dsimp only; refine wp_load_cell64_off hc112E ?_
-    refine wp_order_check_bytes_at hOrd hmOrd hlpBLen.symm hwbLen.symm
-      (by rw [hlpBLen]; omega) (by rw [hwbLen]; omega) fun ordR wb' mlF hwb'Len hmF hordOk => ?_
-    have hmF' := hOrdBack wb' mlF hwb'Len hmF
-    refine wp_ret_val_grp fun Jr hJr => ?_
-    exact wp_let_eq1_jump hJr (fun ho1 => by
-      obtain ⟨pws, hpwsBo, hwit⟩ := hordOk ho1
-      exact hQ 1#64 mlF (Or.inr rfl) hmF' fun _ =>
-        ord_branch_sound hwf htyp hstepAt hconclLt hroute hordBo hpwsBo hwit (hokE hrcE1))
-      (fun _ => hret0 mlF hmF')
+    exact sc_check_sub_lfk_ord1_wp hAlign8 hRd32 hRd64 hVmap hOrdE hOrd hprob hwf htyp hcert
+      hcdag hnpn hsiEq hstepAt hconclLt hftLen hroute hclen60 hauxB habEq haxEq hsoffStep
+      hswLen32' hlpOffLe' hlpLenLe hlpGe16 hlpPtrEq hm hcbMem hret0 hQ
 
 end
 
