@@ -1170,7 +1170,9 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
           match matchCountedBody false #[] body with
           | some (.b64 isLt bnd) => some (mkUnrollWrapper 64 isLt initArg bnd body u)
           | _ => none
-        | _, _ => none
+        | _, _ =>
+          ZeroPeelUnroll2.unrollCounted2Single unrollN sz (zpLoops step) (zpJnz step)
+            (zpJumps 0 fls) hasSt (hasIndirectStore step) ts0 body k
 
 mutual
 /-- Remove dead label `dl` (`zpJumps dl tf == 0`) by decrementing every label index `j > dl`. -/
@@ -1868,6 +1870,75 @@ single-store constant-fill loop `(body, initArg, isLt, bnd, st)` against `constE
       | none => none
     | _, _ => none
 
+/-- Standalone small constant-trip single-store fill unroller (`trySmallConstFill` on a single-block
+counted `u32`/`u64` fill group), reusable post-`Canon` by `CopyWiden` for `base + constOff`. -/
+@[expose] def trySmallConstFillSingle (unrollN : Nat) (constEnv : ConstEnv) {rs : List Ty}
+    (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  if unrollN == 0 || unrollN > 64 then none
+  else
+    match ts0, k with
+    | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
+      match matchMultiFillBody true #[] body with
+      | some (.b32 isLt bnd, [st]) => trySmallConstFill unrollN constEnv 32 isLt initArg bnd st body
+      | _ => none
+    | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
+      match matchFillBody #[] body with
+      | some spec =>
+        let st : StoreSpec :=
+          { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+        trySmallConstFill unrollN constEnv 64 spec.isLt initArg spec.bound st body
+      | none => none
+    | _, _ => none
+
+/-- Track whether each local `i64` binding was produced by `add/sub _ (.imm c)` with `c ≠ 0`
+(used to defer `base + constOff` small fills past `Canon` so `i = 0` and `i = 1..15` stay on the
+same base pointer for 16B-aligned `stp` pairing on Arm64). -/
+@[expose] def evalHasConstOffOp (hasOff : Array Bool) {ts : List Ty} (op : Op K ts) : List Bool :=
+  match ts, op with
+  | [.bits 64], ⟨.copy (.bits 64), (a, ())⟩ =>
+    match a with
+    | .var idx => [if idx < hasOff.size then hasOff[hasOff.size - 1 - idx]! else false]
+    | .imm _ => [false]
+  | [.bits 64], ⟨.add (.bits 64), (a, b, ())⟩ =>
+    match a, b with
+    | .var _, .imm c | .imm c, .var _ => [c != 0#64]
+    | _, _ => [false]
+  | [.bits 64], ⟨.sub (.bits 64), (.var _, .imm c, ())⟩ => [c != 0#64]
+  | _, _ => ts.map fun _ => false
+
+/-- True iff `(ts0, body, k)` is a single-store small constant-trip fill (`initVal == 0`,
+`off?.isNone`) whose base pointer has a non-zero constant offset in `hasOff` (deferred to
+`CopyWiden` after `Canon` to prevent `str [x1]` + unaligned `stp [base, #off+8]` splitting). -/
+@[expose] def isDeferredBaseOffSmallFill (unrollN : Nat) (constEnv : ConstEnv)
+    (hasOff : Array Bool) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) : Bool :=
+  let baseHasOff : Arg K i64 → Bool
+    | .var idx => idx < hasOff.size && hasOff[hasOff.size - 1 - idx]!
+    | .imm _ => false
+  let checkStore {w : Nat} (isLt : Bool) (initArg bnd : Arg K (.bits w)) (st : StoreSpec) : Bool :=
+    st.off?.isNone && baseHasOff st.base && zpJumps 0 (stripJnzFalse body) == 0 &&
+      match resolveConstVal constEnv initArg, resolveConstVal constEnv bnd with
+      | some iv, some bv =>
+        iv == 0#w &&
+          match constTripCount? w isLt iv bv with
+          | some trip => 2 ≤ trip && trip * (1 <<< st.shift) ≤ 16 * unrollN
+          | none => false
+      | _, _ => false
+  if unrollN == 0 || unrollN > 64 then false
+  else
+    match ts0, k with
+    | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
+      match matchMultiFillBody true #[] body with
+      | some (.b32 isLt bnd, [st]) => checkStore isLt initArg bnd st
+      | _ => false
+    | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
+      match matchFillBody #[] body with
+      | some spec =>
+        let st : StoreSpec :=
+          { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+        checkStore spec.isLt initArg spec.bound st
+      | none => false
+    | _, _ => false
+
 /-- Build the 64-bit wide-fill wrapper with bottom-tested scalar tail and hoisted `limit`. -/
 @[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
     (initArg : Arg K i64) (body : TFlat rs) : TFlat rs :=
@@ -1985,70 +2056,79 @@ a small trip count) on a single-block group `(body, k)`. -/
 
 mutual
 /-- Constant-tracking bottom-up worker for `zpeelTF`. -/
-@[expose] def zpeelTFAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty} :
+@[expose] def zpeelTFAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv)
+    (hasOff : Array Bool := #[]) {rs : List Ty} :
     TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (zpeelTFAux cfg (constEnv ++ (evalConstOp constEnv op).toArray) k)
-  | .load t a k => .load t a (zpeelTFAux cfg (constEnv.push none) k)
-  | .store v a k => .store v a (zpeelTFAux cfg constEnv k)
+  | .let_ op k =>
+    .let_ op (zpeelTFAux cfg (constEnv ++ (evalConstOp constEnv op).toArray)
+      (hasOff ++ (evalHasConstOffOp hasOff op).toArray) k)
+  | .load t a k => .load t a (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
+  | .store v a k => .store v a (zpeelTFAux cfg constEnv hasOff k)
   | .call f bs args k =>
-    .call f bs args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray) k)
-  | .jnz c t e => .jnz c (zpeelTFAux cfg constEnv t) (zpeelTFAux cfg constEnv e)
+    .call f bs args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)
+      (hasOff ++ (bs.map fun _ => false).toArray) k)
+  | .jnz c t e => .jnz c (zpeelTFAux cfg constEnv hasOff t) (zpeelTFAux cfg constEnv hasOff e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group (sig := sig) bs k =>
-    let bs' := zpeelBsAux cfg constEnv bs
-    let k' := zpeelTFAux cfg constEnv k
+    let bs' := zpeelBsAux cfg constEnv hasOff bs
+    let k' := zpeelTFAux cfg constEnv hasOff k
     match sig, bs' with
     | [ts0], .cons body .nil =>
-      match constUnrollSingle cfg constEnv ts0 body k' with
-      | some g => g
-      | none =>
-        match widenFillSingle cfg.unrollN ts0 body k' constEnv with
+      if isDeferredBaseOffSmallFill cfg.unrollN constEnv hasOff ts0 body k' then
+        .group (sig := [ts0]) (.cons body .nil) k'
+      else
+        match constUnrollSingle cfg constEnv ts0 body k' with
         | some g => g
         | none =>
-          match widenFillExt cfg.unrollN ts0 body k' constEnv with
+          match widenFillSingle cfg.unrollN ts0 body k' constEnv with
           | some g => g
           | none =>
-            match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+            match widenFillExt cfg.unrollN ts0 body k' constEnv with
             | some g => g
             | none =>
-              if isCopyLikeSingle ts0 body k' then
-                .group (sig := [ts0]) (.cons body .nil) k'
-              else
-                match unrollCountedSingle cfg.unrollN ts0 body k' with
-                | some g => g
-                | none =>
-                  match tryPeelSwitchPrefix cfg constEnv ts0 body k' with
+              match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+              | some g => g
+              | none =>
+                if isCopyLikeSingle ts0 body k' then
+                  .group (sig := [ts0]) (.cons body .nil) k'
+                else
+                  match unrollCountedSingle cfg.unrollN ts0 body k' with
                   | some g => g
                   | none =>
-                    match unrollBoundedStep cfg constEnv ts0 body k' with
+                    match tryPeelSwitchPrefix cfg constEnv ts0 body k' with
                     | some g => g
                     | none =>
-                      match peelSingle cfg ts0 body k' with
+                      match unrollBoundedStep cfg constEnv ts0 body k' with
                       | some g => g
-                      | none => .group (sig := [ts0]) (.cons body .nil) k'
+                      | none =>
+                        match peelSingle cfg ts0 body k' with
+                        | some g => g
+                        | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
 
 /-- Block-list companion of `zpeelTFAux`. -/
-@[expose] def zpeelBsAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty} :
+@[expose] def zpeelBsAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv)
+    (hasOff : Array Bool := #[]) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs =>
-    .cons (zpeelTFAux cfg (constEnv ++ (ts.map fun _ => none).toArray) b)
-      (zpeelBsAux cfg constEnv bs)
+    .cons (zpeelTFAux cfg (constEnv ++ (ts.map fun _ => none).toArray)
+      (hasOff ++ (ts.map fun _ => false).toArray) b)
+      (zpeelBsAux cfg constEnv hasOff bs)
 end
 
 /-- Bottom-up constant-unroll + wide-fill + counted-unroll + 1st-iter loop-peeling rewrite on
 `TFlat rs`. -/
 @[expose] def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  zpeelTFAux cfg #[] tf
+  zpeelTFAux cfg #[] #[] tf
 
 /-- Block-list companion of `zpeelTF`. -/
 @[expose] def zpeelBs (cfg : ZeroPeelConfig) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig :=
-  zpeelBsAux cfg #[]
+  zpeelBsAux cfg #[] #[]
 
 /-- Effective per-function config: disables `constUnrollSingle` when the enclosing function exceeds
 `cfg.constUnrollMaxFnSize` or `cfg.constUnrollMaxFnJnz`, preserving widening/peeling/straight-line

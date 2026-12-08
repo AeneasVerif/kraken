@@ -906,13 +906,13 @@ public theorem mkDoWhileTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     dsimp only [KLoop] at hK; rw [ite_eq_right (by simp [hnf])] at hK; exact hK
   exact hInner JLoop JDoWhile JExit hJInit hBodyStep hLoopTrue hLoopFalse
 
-private theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
+public theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
     List.replicate (n + m) x = List.replicate n x ++ List.replicate m x := by
   induction n with
   | zero => simp
   | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, ih, List.cons_append]
 
-private theorem sigma_atom_bytes_eq {t1 t2 : Ty} {v1 : Val t1} {v2 : Val t2}
+public theorem sigma_atom_bytes_eq {t1 t2 : Ty} {v1 : Val t1} {v2 : Val t2}
     (h : (⟨t1, v1⟩ : (u : Ty) × Val u) = ⟨t2, v2⟩) :
     t1.bytes = t2.bytes ∧
     Int.toBytes t1.bytes (BitVec.setWidth (8 * t1.bytes) (toBits t1 v1)).toInt =
@@ -1294,7 +1294,7 @@ private theorem matchMultiFillBody_checkTrueArm {rs : List Ty} {is32 : Bool}
   | .load _ _ _, _, h | .store _ _ _, _, h | .call _ _ _ _, _, h | .jump _ _, _, h
   | .ret _, _, h | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
-private theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem matchMultiFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {is32 : Bool} {iVal : Val (IvTy is32)} {fb : FillBound} {stores : List StoreSpec}
     {isLt : Bool} {bnd : Arg K (IvTy is32)} {bndA : Arg Val (IvTy is32)}

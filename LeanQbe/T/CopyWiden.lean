@@ -127,6 +127,13 @@ inductive CopyBound
   | [st] => if st.is64 then 4 else 8
   | _ => 2
 
+/-- Effective wide-loop stride taking `useVec16` into account: multi-stream scalar GPR
+(`!useVec16`, e.g., Arm64 `armTarget`) widens by `4` elements (`2 × i64` / `4 × i64`, fusing
+cleanly into `ldp`/`stp`), while `useVec16` keeps `2` elements (`16B` vector per `u64` stream). -/
+@[expose] def copyStrideFor (useVec16 : Bool) : List CopyStream → Nat
+  | [st] => if st.is64 then 4 else 8
+  | _ => if useVec16 then 2 else 4
+
 /-- Minimum remaining trip count required to enter the runtime alias guard and wide loop:
 `32` for `≥ 3` streams, `16` for `2` streams (skipping pairwise alias checks on short runs),
 else `copyStride`. -/
@@ -517,6 +524,43 @@ to label `0` with all IVs incremented by `+2`. -/
                    (.store (t := i64) (.var (d5 - v1Lvl)) (.var 0)
                      (emitWideCopyStreams w isTwo useVec16 outerShift rest (d5 + 1)))))))
 
+/-- Emit 4-element scalar GPR wide copy operations (`2 × i64` for `u32`, `4 × i64` for `u64`,
+fusing cleanly into `ldp`/`stp` on Arm64) for every stream in a multi-stream loop, then jump
+back to label `0` with all IVs incremented by `+4`. -/
+@[expose] def emitWideCopyStreams4 {rs : List Ty} (w : Nat) (isTwo : Bool)
+    (outerShift : Nat) : List CopyStream → Nat → TFlat rs
+  | [], d => mkStepJump w isTwo d 4
+  | st :: rest, d =>
+    emitBodyAddr w isTwo outerShift st.src st.shift d fun srcLvl d1 =>
+    emitBodyAddr w isTwo outerShift st.dst st.shift d1 fun dstLvl d2 =>
+      if !st.is64 then
+        -- 4 × u32 = 16 bytes via 2 × i64 loads + 2 × i64 stores (ldp/stp on Arm64)
+        .load i64 (.var (d2 - 1 - srcLvl))
+          (.let_ (op2 (.add i64) (.var (d2 - srcLvl)) (.imm 8#64))
+            (.load i64 (.var 0)
+              (.store (t := i64) (.var 2) (.var (d2 + 2 - dstLvl))
+                (.let_ (op2 (.add i64) (.var (d2 + 2 - dstLvl)) (.imm 8#64))
+                  (.store (t := i64) (.var 1) (.var 0)
+                    (emitWideCopyStreams4 w isTwo outerShift rest (d2 + 4)))))))
+      else
+        -- 4 × u64 = 32 bytes via 4 × i64 loads + 4 × i64 stores (2 × ldp/stp on Arm64)
+        .load i64 (.var (d2 - 1 - srcLvl))
+          (.let_ (op2 (.add i64) (.var (d2 - srcLvl)) (.imm 8#64))
+            (.load i64 (.var 0)
+              (.let_ (op2 (.add i64) (.var (d2 + 2 - srcLvl)) (.imm 16#64))
+                (.load i64 (.var 0)
+                  (.let_ (op2 (.add i64) (.var (d2 + 4 - srcLvl)) (.imm 24#64))
+                    (.load i64 (.var 0)
+                      (.store (t := i64) (.var 6) (.var (d2 + 6 - dstLvl))
+                        (.let_ (op2 (.add i64) (.var (d2 + 6 - dstLvl)) (.imm 8#64))
+                          (.store (t := i64) (.var 5) (.var 0)
+                            (.let_ (op2 (.add i64) (.var (d2 + 7 - dstLvl)) (.imm 16#64))
+                              (.store (t := i64) (.var 4) (.var 0)
+                                (.let_ (op2 (.add i64) (.var (d2 + 8 - dstLvl)) (.imm 24#64))
+                                  (.store (t := i64) (.var 3) (.var 0)
+                                    (emitWideCopyStreams4 w isTwo outerShift rest
+                                      (d2 + 10)))))))))))))))
+
 /-- Build the wide copy loop body (`label 0` of inner `.group`, while `label 1` is the unmodified
 outer scalar tail loop), using the precomputed `limit = bound - stride` bound at `.var nIV`. -/
 @[expose] def mkCopyWideBody {rs : List Ty} (cfg : CopyWidenConfig) (w : Nat) (isTwo : Bool)
@@ -529,7 +573,9 @@ outer scalar tail loop), using the precomputed `limit = bound - stride` bound at
     | [st] =>
       let useVec := cfg.useVec16 && (st.is64 || cfg.useVec16U32)
       emitWideCopySingle32B w isTwo useVec outerShift st poison? d
-    | _ => emitWideCopyStreams w isTwo cfg.useVec16 outerShift streams d
+    | _ =>
+      if cfg.useVec16 then emitWideCopyStreams w isTwo true outerShift streams d
+      else emitWideCopyStreams4 w isTwo outerShift streams d
   let bodyTrue : TFlat rs :=
     if w == 32 then
       if isTwo then
@@ -564,7 +610,7 @@ checks have passed (zero live-range pressure across alias checks!), then enters 
 @[expose] def mkWideEntryLeaf {rs : List Ty} (cfg : CopyWidenConfig) (w : Nat) (isTwo : Bool)
     (ivIdx : Nat) (initArgs : Tup (Arg K) (ivSig w isTwo)) (bound : Arg K (.bits w))
     (streams : List CopyStream) (poison? : Option (BitVec 32)) (d : Nat) : TFlat rs :=
-  let stride := copyStride streams
+  let stride := copyStrideFor cfg.useVec16 streams
   let wb := mkCopyWideBody cfg w isTwo ivIdx (d + 1) streams poison?
   .let_ (op2 (.sub (.bits w)) (tArgShift d bound) (.imm (BitVec.ofNat w stride)))
     (.group (sig := [ivSig w isTwo]) (.cons wb .nil)
@@ -945,19 +991,290 @@ bytes, gated on `cfg.useVec16 = true`. -/
       else none
     | _, _ => none
 
+/-! ## 5B. Constant-Trip Statically-Disjoint Same-Base Copy Unrolling -/
+
+/-- Canonical origin key for a 64-bit base pointer relative to enclosing bindings. -/
+inductive BaseKey where
+  | local (lvl : Nat)
+  | param (idx : Nat)
+  deriving DecidableEq, Repr
+
+/-- Per-local-binding affine pointer provenance (`some (key, off)` means `base(key) + off`). -/
+abbrev BaseOffEnv := Array (Option (BaseKey × BitVec 64))
+
+/-- Resolve an `i64` argument to `(baseKey, constOff)` relative to `benv`. -/
+@[expose] def resolveBaseOff (benv : BaseOffEnv) : Arg K i64 → Option (BaseKey × BitVec 64)
+  | .imm _ => none
+  | .var idx =>
+    let d := benv.size
+    if idx < d then
+      let lvl := d - 1 - idx
+      match benv[lvl]! with
+      | some r => some r
+      | none => some (.local lvl, 0#64)
+    else some (.param (idx - d), 0#64)
+
+/-- Abstractly evaluate a single-result `i64` op to a `BaseOffEnv` entry. -/
+@[expose] def evalBaseOffOp1 (benv : BaseOffEnv) {ts : List Ty} (op : Op K ts) :
+    Option (BaseKey × BitVec 64) :=
+  let ⟨code, args⟩ := op
+  match code with
+  | .copy t =>
+    if ht : t = i64 then resolveBaseOff benv (ht ▸ args.1) else none
+  | .add t =>
+    if ht : t = i64 then
+      match ht ▸ args.1, ht ▸ args.2.1 with
+      | a', .imm c => (resolveBaseOff benv a').map fun (k, off) => (k, off + c)
+      | .imm c, b' => (resolveBaseOff benv b').map fun (k, off) => (k, off + c)
+      | _, _ => none
+    else none
+  | .sub t =>
+    if ht : t = i64 then
+      match ht ▸ args.1, ht ▸ args.2.1 with
+      | a', .imm c => (resolveBaseOff benv a').map fun (k, off) => (k, off - c)
+      | _, _ => none
+    else none
+  | _ => none
+
+/-- Abstractly evaluate `op` to a list of `BaseOffEnv` entries matching `ts.length`. -/
+@[expose] def evalBaseOffOp (benv : BaseOffEnv) {ts : List Ty} (op : Op K ts) :
+    List (Option (BaseKey × BitVec 64)) :=
+  match ts with
+  | [.bits 64] => [evalBaseOffOp1 benv op]
+  | _ => ts.map fun _ => none
+
+/-- Resolve a `BaseKey` back into an `Arg K i64` at outer local depth `d`. -/
+@[expose] def baseKeyToArg (d : Nat) : BaseKey → Arg K i64
+  | .local lvl => .var (d - 1 - lvl)
+  | .param idx => .var (d + idx)
+
+/-- Compute `ptrLvl + byteOff`, emitting `sub base (-off0)` at `byteOff == 0` when
+`norm0? = some (baseLvl, off0)` with `off0 ≠ 0` so `Gvn` keeps store/load `0` on the same
+canonical base as `1..n-1` for 16B-aligned `ldp`/`stp` pairing on Arm64. -/
+@[expose] def mkPtrOff {rs : List Ty} (ptrLvl d byteOff : Nat)
+    (cont : Arg K i64 → Nat → TFlat rs)
+    (norm0? : Option (Nat × BitVec 64) := none) : TFlat rs :=
+  if byteOff == 0 then
+    match norm0? with
+    | some (baseLvl, off0) =>
+      .let_ (op2 (.sub i64) (.var (d - 1 - baseLvl)) (.imm (-off0))) (cont (.var 0) (d + 1))
+    | none => cont (.var (d - 1 - ptrLvl)) d
+  else
+    .let_ (op2 (.add i64) (.var (d - 1 - ptrLvl)) (.imm (BitVec.ofNat 64 byteOff)))
+      (cont (.var 0) (d + 1))
+
+/-- Emit one 32-byte (`4 × i64` loads + `4 × i64` stores) straight-line copy chunk at `byteOff`. -/
+@[expose] def emitCopyChunk4 {rs : List Ty} (srcLvl dstLvl byteOff d : Nat)
+    (cont : Nat → TFlat rs)
+    (srcNorm0? dstNorm0? : Option (Nat × BitVec 64) := none) : TFlat rs :=
+  mkPtrOff srcLvl d byteOff (fun a0 d1 =>
+  .load i64 a0
+    (let v0Lvl := d1
+     mkPtrOff srcLvl (d1 + 1) (byteOff + 8) fun a1 d2 =>
+     .load i64 a1
+       (let v1Lvl := d2
+        mkPtrOff srcLvl (d2 + 1) (byteOff + 16) fun a2 d3 =>
+        .load i64 a2
+          (let v2Lvl := d3
+           mkPtrOff srcLvl (d3 + 1) (byteOff + 24) fun a3 d4 =>
+           .load i64 a3
+             (let v3Lvl := d4
+              mkPtrOff dstLvl (d4 + 1) byteOff (fun b0 d5 =>
+              .store (t := i64) (.var (d5 - 1 - v0Lvl)) b0
+                (mkPtrOff dstLvl d5 (byteOff + 8) fun b1 d6 =>
+                 .store (t := i64) (.var (d6 - 1 - v1Lvl)) b1
+                   (mkPtrOff dstLvl d6 (byteOff + 16) fun b2 d7 =>
+                    .store (t := i64) (.var (d7 - 1 - v2Lvl)) b2
+                      (mkPtrOff dstLvl d7 (byteOff + 24) fun b3 d8 =>
+                       .store (t := i64) (.var (d8 - 1 - v3Lvl)) b3
+                         (cont d8))))) dstNorm0?))))) srcNorm0?
+
+/-- Emit `chunks4` sequential 32-byte chunks starting at `byteOff`. -/
+@[expose] def emitCopyChunks4 {rs : List Ty} (srcLvl dstLvl : Nat)
+    (srcNorm0? dstNorm0? : Option (Nat × BitVec 64) := none) :
+    Nat → Nat → Nat → (Nat → Nat → TFlat rs) → TFlat rs
+  | 0, byteOff, d, cont => cont byteOff d
+  | n + 1, byteOff, d, cont =>
+    emitCopyChunk4 srcLvl dstLvl byteOff d (fun d' =>
+      emitCopyChunks4 srcLvl dstLvl srcNorm0? dstNorm0? n (byteOff + 32) d' cont)
+      srcNorm0? dstNorm0?
+
+/-- Emit `rem64` sequential 8-byte (`i64`) copy operations starting at `byteOff`. -/
+@[expose] def emitCopyRem64 {rs : List Ty} (srcLvl dstLvl : Nat)
+    (srcNorm0? dstNorm0? : Option (Nat × BitVec 64) := none) :
+    Nat → Nat → Nat → (Nat → Nat → TFlat rs) → TFlat rs
+  | 0, byteOff, d, cont => cont byteOff d
+  | n + 1, byteOff, d, cont =>
+    mkPtrOff srcLvl d byteOff (fun a d1 =>
+    .load i64 a
+      (let vLvl := d1
+       mkPtrOff dstLvl (d1 + 1) byteOff (fun b d2 =>
+       .store (t := i64) (.var (d2 - 1 - vLvl)) b
+         (emitCopyRem64 srcLvl dstLvl srcNorm0? dstNorm0? n (byteOff + 8) d2 cont)) dstNorm0?))
+      srcNorm0?
+
+/-- Emit straight-line paired `i64` (plus optional trailing `i32`) loads/stores for a statically
+disjoint constant-trip single-stream copy of `trip` elements from `initVal`, normalizing
+`byteOff = 0` through `baseKey` so all loads/stores share the same canonical base for 16B-aligned
+`ldp`/`stp`. -/
+@[expose] def mkSmallDisjointCopy {rs : List Ty} (w : Nat) (initVal : BitVec w) (trip : Nat)
+    (st : CopyStream) (o1 o2 : BitVec 64) (baseArg : Arg K i64) (srcOff dstOff : BitVec 64)
+    (fls : TFlat rs) : TFlat rs :=
+  let sh := st.shift
+  let nBytes := trip * (1 <<< sh)
+  let chunks4 := nBytes / 32
+  let rem64 := (nBytes % 32) / 8
+  let hasRem32 := nBytes % 8 == 4
+  let srcAdj := (initVal.setWidth 64 + o1) <<< sh
+  let dstAdj := (initVal.setWidth 64 + o2) <<< sh
+  let srcNorm0? : Option (Nat × BitVec 64) :=
+    if srcOff == 0#64 then none else some (0, srcOff)
+  let dstNorm0? : Option (Nat × BitVec 64) :=
+    if dstOff == 0#64 then none else some (0, dstOff)
+  let emitEnd (dEnd : Nat) : TFlat rs :=
+    .let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
+      (shiftTFlat 1 dEnd (unshiftLabelsTFlat 0 fls))
+  let emitTail (byteOff d : Nat) : TFlat rs :=
+    if hasRem32 then
+      mkPtrOff 1 d byteOff (fun a d1 =>
+      .load i32 a
+        (let vLvl := d1
+         mkPtrOff 2 (d1 + 1) byteOff (fun b d2 =>
+         .store (t := i32) (.var (d2 - 1 - vLvl)) b (emitEnd d2)) dstNorm0?)) srcNorm0?
+    else emitEnd d
+  let body :=
+    emitCopyChunks4 1 2 srcNorm0? dstNorm0? chunks4 0 3 fun off1 d1 =>
+      emitCopyRem64 1 2 srcNorm0? dstNorm0? rem64 off1 d1 emitTail
+  let bindDst :=
+    if dstAdj == 0#64 then .let_ (op1 (.copy i64) (tArgShift 2 st.dst.base)) body
+    else .let_ (op2 (.add i64) (tArgShift 2 st.dst.base) (.imm dstAdj)) body
+  let bindSrc :=
+    if srcAdj == 0#64 then .let_ (op1 (.copy i64) (tArgShift 1 st.src.base)) bindDst
+    else .let_ (op2 (.add i64) (tArgShift 1 st.src.base) (.imm srcAdj)) bindDst
+  .let_ (op1 (.copy i64) baseArg) bindSrc
+
+/-- Emit a straight-line small constant-trip fill where `st.base` resolves to `base + constOff`
+(`constOff ≠ 0`), emitting `i = 0` via `sub base (-constOff)` so `Gvn` keeps store `0` on the same
+canonical base as stores `1..n-1` for 16B-aligned `stp` pairing on Arm64. -/
+@[expose] def mkNormSmallFill {rs : List Ty} (w : Nat) (initVal : BitVec w) (trip : Nat)
+    (st : ZeroPeel.StoreSpec) (baseArg : Arg K i64) (constOff : BitVec 64)
+    (fls : TFlat rs) : TFlat rs :=
+  let k64 := 8 >>> st.shift
+  let n64 := trip / k64
+  let rem := trip % k64
+  let emitEnd (pushed : Nat) : TFlat rs :=
+    .let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
+      (shiftTFlat 1 pushed (unshiftLabelsTFlat 0 fls))
+  let emitRem (p1 off1 baseDepth : Nat) : TFlat rs :=
+    match st.shift with
+    | 0 => ZeroPeel.mkConstStoreRun (.bits 8) (st.fill64.setWidth 8) 1 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | 1 => ZeroPeel.mkConstStoreRun (.bits 16) (st.fill64.setWidth 16) 2 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | 2 => ZeroPeel.mkConstStoreRun (.bits 32) (st.fill64.setWidth 32) 4 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+    | _ => ZeroPeel.mkConstStoreRun i64 st.fill64 8 rem p1 off1
+             fun p2 _ => emitEnd (baseDepth + p2)
+  let emitStores : TFlat rs :=
+    match n64 with
+    | 0 => emitRem 0 0 2
+    | r + 1 =>
+      -- Depth 1: baseArg copy at .var 0, ptr0 (= st.base) at .var 0 after binding.
+      .let_ (op2 (.sub i64) (.var 1) (.imm (-constOff)))
+        (.store (t := i64) (.imm st.fill64) (.var 0)
+          (ZeroPeel.mkConstStoreRun i64 st.fill64 8 r 1 8 fun p1 off1 =>
+            emitRem p1 off1 2))
+  .let_ (op1 (.copy i64) baseArg)
+    (.let_ (op1 (.copy i64) (tArgShift 1 st.base)) emitStores)
+
+/-- Post-`Canon` small constant-trip fill unroller for `base + constOff` fills deferred by
+`ZeroPeel`. -/
+@[expose] def tryNormSmallFillSingle (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv)
+    {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  let tryOne {w : Nat} (isLt : Bool) (initArg bnd : Arg K (.bits w))
+      (st : ZeroPeel.StoreSpec) : Option (TFlat rs) :=
+    let fls := ZeroPeel.stripJnzFalse body
+    if zpJumps 0 fls > 0 || st.off?.isSome then none
+    else
+      match ZeroPeel.resolveConstVal cenv initArg, ZeroPeel.resolveConstVal cenv bnd,
+            resolveBaseOff benv st.base with
+      | some iv, some bv, some (key, off) =>
+        if iv == 0#w && off != 0#64 then
+          match ZeroPeel.constTripCount? w isLt iv bv with
+          | some trip =>
+            if 1 ≤ trip && trip * (1 <<< st.shift) ≤ 128 then
+              some (mkNormSmallFill w iv trip st (baseKeyToArg benv.size key) off fls)
+            else none
+          | none => none
+        else none
+      | _, _, _ => none
+  match ts0, k with
+  | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
+    match ZeroPeel.matchMultiFillBody true #[] body with
+    | some (.b32 isLt bnd, [st]) => tryOne isLt initArg bnd st
+    | _ => none
+  | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
+    match ZeroPeel.matchFillBody #[] body with
+    | some spec =>
+      let st : ZeroPeel.StoreSpec :=
+        { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+      tryOne spec.isLt initArg spec.bound st
+    | none => none
+  | _, _ => none
+
+/-- Resolve optional `AddrSpec.off?` to a compile-time `BitVec 64` constant (`0` when `none`). -/
+@[expose] def resolveOptConst64 (cenv : ZeroPeel.ConstEnv) : Option (Arg K i64) → Option (BitVec 64)
+  | none => some 0#64
+  | some a => ZeroPeel.resolveConstVal cenv a
+
+/-- Attempt straight-line statically-disjoint same-base copy unrolling (`1 ≤ trip ≤ 16`,
+`bytes ≤ 128`, `bytes ≤ (dstOff - srcOff).toNat ∧ bytes ≤ (srcOff - dstOff).toNat`). -/
+@[expose] def trySmallDisjointCopy {rs : List Ty} (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv)
+    (w : Nat) (isLt : Bool) (initArg bnd : Arg K (.bits w))
+    (st : CopyStream) (body : TFlat rs) : Option (TFlat rs) :=
+  let fls := ZeroPeel.stripJnzFalse body
+  if zpJumps 0 fls > 0 then none
+  else
+    match ZeroPeel.resolveConstVal cenv initArg, ZeroPeel.resolveConstVal cenv bnd,
+          resolveBaseOff benv st.src.base, resolveBaseOff benv st.dst.base,
+          resolveOptConst64 cenv st.src.off?, resolveOptConst64 cenv st.dst.off? with
+    | some iv, some bv, some (k1, c1), some (k2, c2), some o1, some o2 =>
+      if k1 == k2 then
+        match ZeroPeel.constTripCount? w isLt iv bv with
+        | some trip =>
+          let bytes := trip * (1 <<< st.shift)
+          let srcOff := c1 + ((iv.setWidth 64 + o1) <<< st.shift)
+          let dstOff := c2 + ((iv.setWidth 64 + o2) <<< st.shift)
+          if 1 ≤ trip && trip ≤ 16 && bytes ≤ 128 &&
+              bytes ≤ (dstOff - srcOff).toNat && bytes ≤ (srcOff - dstOff).toNat then
+            some (mkSmallDisjointCopy w iv trip st o1 o2
+              (baseKeyToArg benv.size k1) srcOff dstOff fls)
+          else none
+        | none => none
+      else none
+    | _, _, _, _, _, _ => none
+
 /-! ## 6. Single-Node Rule & Bottom-Up `TFlat` Pass -/
 
-/-- Attempt multi-IV counted copy-loop widening on a single-block group `(body, k)`. -/
+/-- Attempt multi-IV counted copy-loop widening (or statically-disjoint constant-trip copy
+unrolling) on a single-block group `(body, k)`. -/
 @[expose] def widenCopySingle (cfg : CopyWidenConfig) {rs : List Ty} (ts0 : List Ty)
-    (body k : TFlat rs) : Option (TFlat rs) :=
+    (body k : TFlat rs) (cenv : ZeroPeel.ConstEnv := #[]) (benv : BaseOffEnv := #[]) :
+    Option (TFlat rs) :=
   match ts0, k with
   | [.bits 32], .jump (ts := [.bits 32]) 0 initArgs =>
     match matchCopyBody true false #[] body with
     | some (.b32 isLt ivIdx bnd, streams, poison?) =>
-      if 1 ≤ streams.length && streams.length ≤ 4 then
-        some (.group (sig := [[i32]]) (.cons body .nil)
-          (mkCopyWideWrapper cfg 32 false isLt ivIdx initArgs bnd streams poison?))
-      else none
+      let small? := match streams, poison? with
+        | [st], none => trySmallDisjointCopy cenv benv 32 isLt initArgs.1 bnd st body
+        | _, _ => none
+      match small? with
+      | some g => some g
+      | none =>
+        if 1 ≤ streams.length && streams.length ≤ 4 then
+          some (.group (sig := [[i32]]) (.cons body .nil)
+            (mkCopyWideWrapper cfg 32 false isLt ivIdx initArgs bnd streams poison?))
+        else none
     | _ => none
   | [.bits 32, .bits 32], .jump (ts := [.bits 32, .bits 32]) 0 initArgs =>
     match matchCopyBody true true #[] body with
@@ -970,10 +1287,16 @@ bytes, gated on `cfg.useVec16 = true`. -/
   | [.bits 64], .jump (ts := [.bits 64]) 0 initArgs =>
     match matchCopyBody false false #[] body with
     | some (.b64 isLt ivIdx bnd, streams, poison?) =>
-      if 1 ≤ streams.length && streams.length ≤ 4 then
-        some (.group (sig := [[i64]]) (.cons body .nil)
-          (mkCopyWideWrapper cfg 64 false isLt ivIdx initArgs bnd streams poison?))
-      else none
+      let small? := match streams, poison? with
+        | [st], none => trySmallDisjointCopy cenv benv 64 isLt initArgs.1 bnd st body
+        | _, _ => none
+      match small? with
+      | some g => some g
+      | none =>
+        if 1 ≤ streams.length && streams.length ≤ 4 then
+          some (.group (sig := [[i64]]) (.cons body .nil)
+            (mkCopyWideWrapper cfg 64 false isLt ivIdx initArgs bnd streams poison?))
+        else none
     | _ => none
   | [.bits 64, .bits 64], .jump (ts := [.bits 64, .bits 64]) 0 initArgs =>
     match matchCopyBody false true #[] body with
@@ -986,36 +1309,59 @@ bytes, gated on `cfg.useVec16 = true`. -/
   | _, _ => none
 
 mutual
-/-- Bottom-up multi-IV counted copy-loop widening & `v4i32` fill-loop vectorization on `TFlat`. -/
-@[expose] def copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (copyWidenTF cfg k)
-  | .load t a k => .load t a (copyWidenTF cfg k)
-  | .store v a k => .store v a (copyWidenTF cfg k)
-  | .call f bs args k => .call f bs args (copyWidenTF cfg k)
-  | .jnz c t e => .jnz c (copyWidenTF cfg t) (copyWidenTF cfg e)
+/-- Constant- and base-offset-tracking bottom-up worker for `copyWidenTF`. -/
+@[expose] def copyWidenTFAux (cfg : CopyWidenConfig) (cenv : ZeroPeel.ConstEnv)
+    (benv : BaseOffEnv) {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k =>
+    .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
+      (benv ++ (evalBaseOffOp benv op).toArray) k)
+  | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
+  | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
+  | .call f bs args k =>
+    .call f bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+      (benv ++ (bs.map fun _ => none).toArray) k)
+  | .jnz c t e => .jnz c (copyWidenTFAux cfg cenv benv t) (copyWidenTFAux cfg cenv benv e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group (sig := sig) bs k =>
-    let bs' := copyWidenBs cfg bs
-    let k' := copyWidenTF cfg k
+    let bs' := copyWidenBsAux cfg cenv benv bs
+    let k' := copyWidenTFAux cfg cenv benv k
     match sig, bs' with
     | [ts0], .cons body .nil =>
-      match widenCopySingle cfg ts0 body k' with
+      match widenCopySingle cfg ts0 body k' cenv benv with
       | some g => g
       | none =>
         match widenFillVec16Single cfg ts0 body k' with
         | some g => g
-        | none => .group (sig := [ts0]) (.cons body .nil) k'
+        | none =>
+          match tryNormSmallFillSingle cenv benv ts0 body k' with
+          | some g => g
+          | none =>
+            match ZeroPeel.trySmallConstFillSingle 8 cenv ts0 body k' with
+            | some g => g
+            | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
 
-/-- Block-list companion of `copyWidenTF`. -/
-@[expose] def copyWidenBs (cfg : CopyWidenConfig) {rs : List Ty} :
+/-- Block-list companion of `copyWidenTFAux`. -/
+@[expose] def copyWidenBsAux (cfg : CopyWidenConfig) (cenv : ZeroPeel.ConstEnv)
+    (benv : BaseOffEnv) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
-  | _, .cons b bs => .cons (copyWidenTF cfg b) (copyWidenBs cfg bs)
+  | _, .cons (ts := ts) b bs =>
+    .cons (copyWidenTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
+      (benv ++ (ts.map fun _ => none).toArray) b) (copyWidenBsAux cfg cenv benv bs)
 end
+
+/-- Bottom-up multi-IV counted copy-loop widening & `v4i32` fill-loop vectorization on `TFlat`. -/
+@[expose] def copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  copyWidenTFAux cfg #[] #[] tf
+
+/-- Block-list companion of `copyWidenTF`. -/
+@[expose] def copyWidenBs (cfg : CopyWidenConfig) {rs : List Ty}
+    {sig : List (List Ty)} (bs : TBlocks rs sig) : TBlocks rs sig :=
+  copyWidenBsAux cfg #[] #[] bs
 
 end CopyWiden
 

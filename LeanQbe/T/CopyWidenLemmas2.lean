@@ -2267,70 +2267,97 @@ public theorem widenFillVec16Single_wp {cfg : CopyWidenConfig} {Γ : Env} {rs : 
 end CopyWiden
 
 mutual
-public theorem CopyWiden.wfCheck_copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty} :
-    ∀ (tf : TFlat rs) (G : List Ty) (D : List (List Ty)),
-      tf.wfCheck G D = true → (CopyWiden.copyWidenTF cfg tf).wfCheck G D = true
-  | .let_ op k, G, D, h => by
-    rw [wfCheck_let_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTF]
-    rw [wfCheck_let_eq, Bool.and_eq_true]; exact ⟨h.1, CopyWiden.wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .load t a k, G, D, h => by
-    rw [wfCheck_load_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTF]
-    rw [wfCheck_load_eq, Bool.and_eq_true]; exact ⟨h.1, CopyWiden.wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .store v a k, G, D, h => by
-    rw [wfCheck_store_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTF]
+public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : List Ty} :
+    ∀ (cenv : ZeroPeel.ConstEnv) (benv : CopyWiden.BaseOffEnv) (tf : TFlat rs)
+      (G : List Ty) (D : List (List Ty)),
+      CopyWiden.BaseOffEnvWf G benv → tf.wfCheck G D = true →
+      (CopyWiden.copyWidenTFAux cfg cenv benv tf).wfCheck G D = true
+  | cenv, benv, .let_ op k, G, D, hBenv, h => by
+    rw [wfCheck_let_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_let_eq, Bool.and_eq_true]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.evalBaseOffOp_wf hBenv op h.1) h.2⟩
+  | cenv, benv, .load t a k, G, D, hBenv, h => by
+    rw [wfCheck_load_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_load_eq, Bool.and_eq_true]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push hBenv t none fun _ _ h0 => by cases h0) h.2⟩
+  | cenv, benv, .store v a k, G, D, hBenv, h => by
+    rw [wfCheck_store_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_store_eq, Bool.and_eq_true]
-    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTF cfg k G D h.2⟩
-  | .call f bs args k, G, D, h => by
-    rw [wfCheck_call_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTF]
-    rw [wfCheck_call_eq, Bool.and_eq_true]; exact ⟨h.1, CopyWiden.wfCheck_copyWidenTF cfg k _ D h.2⟩
-  | .jnz c t e, G, D, h => by
-    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTF]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv k G D hBenv h.2⟩
+  | cenv, benv, .call f bs args k, G, D, hBenv, h => by
+    rw [wfCheck_call_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_call_eq, Bool.and_eq_true]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push_nones hBenv bs) h.2⟩
+  | cenv, benv, .jnz c t e, G, D, hBenv, h => by
+    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-    exact ⟨⟨h.1.1, CopyWiden.wfCheck_copyWidenTF cfg t G D h.1.2⟩,
-      CopyWiden.wfCheck_copyWidenTF cfg e G D h.2⟩
-  | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h => h
-  | .group (sig := sig) bs k, G, D, h => by
+    exact ⟨⟨h.1.1, CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv t G D hBenv h.1.2⟩,
+      CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv e G D hBenv h.2⟩
+  | _, _, .jump _ _, _, _, _, h | _, _, .ret _, _, _, _, h |
+    _, _, .exit _ _, _, _, _, h | _, _, .hlt, _, _, _, h => h
+  | cenv, benv, .group (sig := sig) bs k, G, D, hBenv, h => by
     rw [wfCheck_group_eq, Bool.and_eq_true] at h
-    have hbs' := CopyWiden.wfCheck_copyWidenBs cfg bs G (pushTypes sig D) h.1
-    have hk' := CopyWiden.wfCheck_copyWidenTF cfg k G (pushTypes sig D) h.2
+    have hbs' := CopyWiden.wfCheck_copyWidenBsAux cfg cenv benv bs G (pushTypes sig D) hBenv h.1
+    have hk' := CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv k G (pushTypes sig D) hBenv h.2
     cases sig with
     | nil =>
-      dsimp only [CopyWiden.copyWidenTF]; rw [wfCheck_group_eq, Bool.and_eq_true]; exact ⟨hbs', hk'⟩
+      dsimp only [CopyWiden.copyWidenTFAux]; rw [wfCheck_group_eq, Bool.and_eq_true]
+      exact ⟨hbs', hk'⟩
     | cons ts0 sig' =>
       cases sig' with
       | cons _ _ =>
-        dsimp only [CopyWiden.copyWidenTF]; rw [wfCheck_group_eq, Bool.and_eq_true]
+        dsimp only [CopyWiden.copyWidenTFAux]; rw [wfCheck_group_eq, Bool.and_eq_true]
         exact ⟨hbs', hk'⟩
       | nil =>
         cases bs with
         | cons body rest =>
           cases rest with
           | nil =>
-            dsimp only [CopyWiden.copyWidenBs] at hbs'
+            dsimp only [CopyWiden.copyWidenBsAux] at hbs'
             rw [wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true] at hbs'
-            rw [CopyWiden.copyWidenTF_group_single]
-            cases hw : CopyWiden.widenCopySingle cfg ts0
-                (CopyWiden.copyWidenTF cfg body) (CopyWiden.copyWidenTF cfg k) with
-            | some g => exact CopyWiden.wfCheck_widenCopySingle hbs' hk' hw
+            rw [CopyWiden.copyWidenTFAux_group_single]; dsimp only
+            let b' := CopyWiden.copyWidenTFAux cfg (cenv ++ (ts0.map fun _ => none).toArray)
+              (benv ++ (ts0.map fun _ => none).toArray) body
+            let k' := CopyWiden.copyWidenTFAux cfg cenv benv k
+            have hGrp : TFlat.wfCheck G D (.group (@TBlocks.cons rs ts0 [] b' .nil) k') = true := by
+              rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                Bool.and_eq_true]
+              exact ⟨hbs', hk'⟩
+            cases hw : CopyWiden.widenCopySingle cfg ts0 _ _ cenv benv with
+            | some g => exact CopyWiden.wfCheck_widenCopySingle hBenv hbs' hk' hw
             | none =>
-              cases hf : CopyWiden.widenFillVec16Single cfg ts0
-                  (CopyWiden.copyWidenTF cfg body) (CopyWiden.copyWidenTF cfg k) with
+              cases hf : CopyWiden.widenFillVec16Single cfg ts0 _ _ with
               | some g => exact CopyWiden.wfCheck_widenFillVec16Single hbs' hk' hf
               | none =>
-                rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
-                  Bool.and_eq_true]
-                exact ⟨hbs', hk'⟩
+                cases hn : CopyWiden.tryNormSmallFillSingle cenv benv ts0 _ _ with
+                | some g => exact CopyWiden.wfCheck_tryNormSmallFillSingle hBenv hGrp hn
+                | none =>
+                  cases hs : ZeroPeel.trySmallConstFillSingle 8 cenv ts0 _ _ with
+                  | some g => exact CopyWiden.wfCheck_trySmallConstFillSingle hGrp hs
+                  | none => exact hGrp
 
-public theorem CopyWiden.wfCheck_copyWidenBs (cfg : CopyWidenConfig) {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (G : List Ty) (D : List (List Ty)),
-      bs.wfCheck G D = true → (CopyWiden.copyWidenBs cfg bs).wfCheck G D = true
-  | _, .nil, _, _, _ => rfl
-  | _, .cons b bs, G, D, h => by
-    rw [wfCheckB_cons_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenBs]
+public theorem CopyWiden.wfCheck_copyWidenBsAux (cfg : CopyWidenConfig) {rs : List Ty} :
+    ∀ (cenv : ZeroPeel.ConstEnv) (benv : CopyWiden.BaseOffEnv)
+      {sig : List (List Ty)} (bs : TBlocks rs sig) (G : List Ty) (D : List (List Ty)),
+      CopyWiden.BaseOffEnvWf G benv → bs.wfCheck G D = true →
+      (CopyWiden.copyWidenBsAux cfg cenv benv bs).wfCheck G D = true
+  | _, _, _, .nil, _, _, _, _ => rfl
+  | cenv, benv, _, .cons (ts := ts) b bs, G, D, hBenv, h => by
+    rw [wfCheckB_cons_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenBsAux]
     rw [wfCheckB_cons_eq, Bool.and_eq_true]
-    exact ⟨CopyWiden.wfCheck_copyWidenTF cfg b _ D h.1,
-      CopyWiden.wfCheck_copyWidenBs cfg bs G D h.2⟩
+    exact ⟨CopyWiden.wfCheck_copyWidenTFAux cfg _ _ b _ D
+        (CopyWiden.baseOffEnvWf_push_nones hBenv ts) h.1,
+      CopyWiden.wfCheck_copyWidenBsAux cfg cenv benv bs G D hBenv h.2⟩
 end
+
+public theorem CopyWiden.wfCheck_copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty}
+    (tf : TFlat rs) (G : List Ty) (D : List (List Ty)) (h : tf.wfCheck G D = true) :
+    (CopyWiden.copyWidenTF cfg tf).wfCheck G D = true :=
+  CopyWiden.wfCheck_copyWidenTFAux cfg #[] #[] tf G D CopyWiden.baseOffEnvWf_empty h
 
 /-- Syntactic well-scopedness preservation for `TFlat.copyWidenWith`. -/
 public theorem TFlat.wfCheck_copyWidenWith (cfg : CopyWidenConfig := {}) {rs : List Ty}
