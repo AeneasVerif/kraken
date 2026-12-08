@@ -18,6 +18,7 @@ open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   | .done a => post a
   | .unimplemented _ => False
   | .gp_unaligned .. => False
+  | .divide_error _ => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
   | @Effects.undefined α _ cont => ∀ v: α, (cont v).All post

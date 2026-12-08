@@ -379,6 +379,7 @@ inductive Effects
   | done (a : MachineState)
   | unimplemented (msg : String)
   | gp_unaligned (addr : BitVec 64) (w : Nat)
+  | divide_error (atFault : MachineState)
   -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
   -- for instance, MMIO reads/writes at certain device register addresses might change what
   -- data memory the process logically owns vs what memory is owned by devices
@@ -743,6 +744,21 @@ set_option maxHeartbeats 1000000
       else (s.setReg (.low .rax w) v).setReg (.low .rdx w) (.ofInt _ (vn >>> w.bits))
     undefined (λ sf => undefined (λ zf => undefined (λ af => undefined (λ pf =>
     next { s with status := { cf := v.unsigned != vn, pf, af, zf, sf, of := v.unsigned != vn }})))))
+  | .div src =>
+    if w == .W32 || w == .W64 then
+      let hi := (s.regs.get (.low .rdx w)).toNat
+      let lo := (s.regs.get (.low .rax w)).toNat
+      let divisor := (s.regs.get src).toNat
+      let dividend := hi * 2 ^ w.bits + lo
+      let quotient := dividend / divisor
+      if divisor = 0 ∨ 2 ^ w.bits ≤ quotient then
+        .divide_error ⟨s, p.lower⟩
+      else
+        let s := (s.setReg (.low .rax w) (.ofNat _ quotient)).setReg (.low .rdx w)
+          (.ofNat _ (dividend % divisor))
+        undefined fun status => next { s with status }
+    else
+      .unimplemented "DIV width other than 32 or 64 bits"
   | .mulx r_hi r_lo src1 =>
     src1.interp s p (fun a s =>
     let b := s.regs.get (.low .rdx w)
@@ -1062,6 +1078,7 @@ where
     | .done s => eval e s until_
     | .unimplemented msg => .error msg
     | .gp_unaligned addr w => .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
+    | .divide_error atFault => .error s!"#DE at {atFault.pc}"
     | .require_read_access _ ok => handleEffects (ok ())
     | .require_write_access _ ok => handleEffects (ok ())
     | .require_exec_access _ ok => handleEffects (ok ())
