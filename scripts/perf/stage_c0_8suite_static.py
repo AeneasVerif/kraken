@@ -53,6 +53,7 @@ SUITE_BIN_PREFIX: dict[str, str] = {
     "Bitblast": "bv",
     "Cec": "cec",
     "Kissat": "kissat",
+    "SundanceCheck": "sundance_chk",
 }
 
 SUITE_DRIVER_DEFINE: dict[str, str] = {
@@ -75,6 +76,85 @@ WK_FILES_REL: list[str] = [
     "wk/cec_mul5_fraig.hints",
 ]
 
+SUNDANCE_WK_FILES_REL: list[str] = [
+    "wk/sundance_chk_lrat64.prob",
+    "wk/sundance_chk_lrat64.cert",
+    "wk/sundance_chk_lrat512.prob",
+    "wk/sundance_chk_lrat512.cert",
+]
+
+SUNDANCE_CHK_BENCH_DRV_C = r"""#define _POSIX_C_SOURCE 200809L
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                     uint64_t cert_ptr, uint64_t cert_len,
+                                     uint64_t work_ptr, uint64_t work_len);
+
+static uint8_t *read_bin(const char *path, size_t *out_len) {
+  FILE *f = fopen(path, "rb");
+  if (!f) { fprintf(stderr, "ERROR: cannot open '%s'\n", path); exit(2); }
+  if (fseek(f, 0, SEEK_END) != 0) exit(2);
+  long sz = ftell(f);
+  if (sz < 0) exit(2);
+  rewind(f);
+  size_t n = (size_t)sz;
+  uint8_t *b = (uint8_t *)malloc(n == 0 ? 1u : n);
+  if (!b) exit(2);
+  if (n > 0 && fread(b, 1, n, f) != n) exit(2);
+  fclose(f);
+  *out_len = n;
+  return b;
+}
+
+int main(int argc, char **argv) {
+  uint64_t reps = 1ULL, iters = 1ULL, work_bytes = 4194304ULL;
+  const char *prob_p = NULL, *cert_p = NULL;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) reps = strtoull(argv[++i], NULL, 10);
+    else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) iters = strtoull(argv[++i], NULL, 10);
+    else if (strcmp(argv[i], "--work-bytes") == 0 && i + 1 < argc) work_bytes = strtoull(argv[++i], NULL, 10);
+    else if (strcmp(argv[i], "--prob") == 0 && i + 1 < argc) prob_p = argv[++i];
+    else if (strcmp(argv[i], "--cert") == 0 && i + 1 < argc) cert_p = argv[++i];
+    else { fprintf(stderr, "ERROR: unknown arg '%s'\n", argv[i]); return 2; }
+  }
+  if (!prob_p || !cert_p) { fprintf(stderr, "ERROR: missing --prob/--cert\n"); return 2; }
+  if (reps == 0ULL) reps = 1ULL;
+  if (iters == 0ULL) iters = 1ULL;
+  size_t plen = 0, clen = 0;
+  uint8_t *pb = read_bin(prob_p, &plen), *cb = read_bin(cert_p, &clen);
+  void *raw_w = NULL;
+  size_t wcap = (size_t)((work_bytes + 63ULL) & ~63ULL);
+  if (posix_memalign(&raw_w, 64u, wcap ? wcap : 64u) != 0 || !raw_w) return 2;
+  uint64_t rc_ref = 0ULL;
+  double best_ms = 1e30;
+  for (uint64_t r = 0ULL; r < reps; r++) {
+    memset(raw_w, 0, wcap);
+    struct timespec t0, t1;
+    uint64_t rc = 0ULL;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (uint64_t k = 0ULL; k < iters; k++) {
+      rc = sundance_check_bytes((uint64_t)(uintptr_t)pb, (uint64_t)plen,
+                                (uint64_t)(uintptr_t)cb, (uint64_t)clen,
+                                (uint64_t)(uintptr_t)raw_w, (uint64_t)work_bytes);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (r == 0ULL) rc_ref = rc;
+    else if (rc != rc_ref) { fprintf(stderr, "ERROR: non-deterministic rc\n"); return 1; }
+    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    if (ms < best_ms) best_ms = ms;
+  }
+  uint64_t chk = (0xcbf29ce484222325ULL ^ rc_ref ^ ((uint64_t)plen << 16) ^ ((uint64_t)clen << 32));
+  printf("rc=%" PRIu64 " chk=0x%016" PRIx64 " ms=%.3f\n", rc_ref, chk, best_ms);
+  free(raw_w); free(pb); free(cb);
+  return 0;
+}
+"""
+
 KISSAT_WORK_BYTES = 4 * 1024 * 1024
 KISSAT_FUEL = 1_000_000_000
 
@@ -87,7 +167,7 @@ def expand_build_suites(suites: list[str]) -> list[str]:
         needed.add("Kissat")
     if "Bitblast" in needed:
         needed.add("Kissat")
-    return [s for s in prof.SUITES_ALL if s in needed]
+    return [s for s in prof.SUITES_WITH_SUNDANCE if s in needed]
 
 
 _DRIVER_WORKLOADS: dict[str, list[tuple[str, str]]] = {
@@ -98,6 +178,10 @@ _DRIVER_WORKLOADS: dict[str, list[tuple[str, str]]] = {
     "Arisca": [("arisca_u16", "--reps 1 --aig wk/u_array_16.aig --art wk/u_array_16.art --work-bytes 4194304 --iters 20")],
     "Bitblast": [("bv_dist5", "--reps 1 --prog wk/bv_mul_dist5.bvp --fuel 100000000 --work-bytes 4194304 --iters 1")],
     "Cec": [("cec_mul5", "--reps 1 --prob wk/cec_mul5_fraig.prob --hints wk/cec_mul5_fraig.hints --work-bytes 4194304 --iters 5")],
+    "SundanceCheck": [
+        ("sundance_chk_lrat64", "--reps 1 --prob wk/sundance_chk_lrat64.prob --cert wk/sundance_chk_lrat64.cert --work-bytes 4194304 --iters 50"),
+        ("sundance_chk_lrat512", "--reps 1 --prob wk/sundance_chk_lrat512.prob --cert wk/sundance_chk_lrat512.cert --work-bytes 4194304 --iters 1"),
+    ],
 }
 
 
@@ -274,13 +358,44 @@ def stage_fixtures(root: pathlib.Path, suites: list[str], out_dir: pathlib.Path)
 
     if "Kissat" in suites:
         staged.extend(stage_kissat_18_cnfs(root, out_dir))
+
+    if "SundanceCheck" in suites:
+        wk_dir = out_dir / "wk"
+        wk_dir.mkdir(parents=True, exist_ok=True)
+        sun_dir = str(root / "bench/sundance")
+        added = sun_dir not in sys.path
+        if added:
+            sys.path.insert(0, sun_dir)
+        try:
+            import gen_micro_suite as gms  # type: ignore
+            by_id = {c.case_id: c for c in gms.generate_micro_suite()}
+            for cid, stem in (("micro_chk_lrat_64", "sundance_chk_lrat64"), ("micro_chk_lrat_512", "sundance_chk_lrat512")):
+                mc = by_id[cid]
+                assert mc.prob_bytes is not None and mc.cert_bytes is not None
+                (wk_dir / f"{stem}.prob").write_bytes(mc.prob_bytes)
+                (wk_dir / f"{stem}.cert").write_bytes(mc.cert_bytes)
+        finally:
+            if added and sun_dir in sys.path:
+                sys.path.remove(sun_dir)
+        staged.extend(SUNDANCE_WK_FILES_REL)
     return staged
 
 
-def ensure_export_objs(root: pathlib.Path, arches: list[str], work_dir: pathlib.Path, jobs: int) -> None:
+def ensure_export_objs(
+    root: pathlib.Path,
+    arches: list[str],
+    work_dir: pathlib.Path,
+    jobs: int,
+    suites: list[str] | None = None,
+) -> None:
     """Ensure fresh `.olean` and `.c` IR artifacts for all target modules via `build_bounded.sh`."""
     del work_dir
-    unique_targets = prof.suite_build_targets(arches, prof.SUITES_ALL)
+    target_universe = (
+        prof.SUITES_WITH_SUNDANCE
+        if (suites is not None and prof.SUNDANCE_CHECK_SUITE in suites)
+        else prof.SUITES_ALL
+    )
+    unique_targets = prof.suite_build_targets(arches, target_universe)
     subprocess.run(
         ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
         cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False,
@@ -361,6 +476,15 @@ def stage_arch_bundle(
                      "-c", str(drv_c), "-o", str(d_obj)],
                     d_obj,
                 ))
+            elif s == "SundanceCheck":
+                sc_drv_c = drv_dir / "sundance_chk_bench_drv.c"
+                sc_drv_c.write_text(SUNDANCE_CHK_BENCH_DRV_C, encoding="utf-8")
+                d_obj = drv_dir / "drv_sundancecheck.o"
+                drv_objs[s] = d_obj
+                compile_tasks.append((
+                    [cc_bin, *drv_flags, "-c", str(sc_drv_c), "-o", str(d_obj)],
+                    d_obj,
+                ))
 
         bench_main_o = drv_dir / "bench_main.o"
         if "Kissat" in suites:
@@ -393,7 +517,7 @@ def stage_arch_bundle(
             "Collatz": ["Collatz"], "UnionFind": ["UnionFind"], "LRAT": ["LRAT"],
             "BigNum": ["BigNum"], "Arisca": ["Arisca"],
             "Bitblast": ["Bitblast", "Kissat"], "Cec": ["Cec", "Bitblast", "Kissat"],
-            "Kissat": ["Kissat"],
+            "Kissat": ["Kissat"], "SundanceCheck": ["SundanceCheck"],
         }
         link_tasks: list[tuple[str, list[str], pathlib.Path]] = []
         for s in suites:
@@ -470,6 +594,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--arch", default="x86_64", help="Target arch: x86_64|aarch64|both (default: x86_64)")
     ap.add_argument("--suites", default="all", help="Comma-separated suite list or 'all'")
+    ap.add_argument(
+        "--include-sundance-check",
+        action="store_true",
+        help="Include optional 9th C0 suite SundanceCheck (default: off)",
+    )
     ap.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output bundle directory")
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel workers")
     ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
@@ -486,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     arches = prof.parse_arches(args.arch)
-    suites = prof.parse_suites(args.suites)
+    suites = prof.parse_suites(args.suites, include_sundance_check=args.include_sundance_check)
 
     if args.dry_run:
         plan: dict[str, Any] = {
@@ -510,7 +639,7 @@ def main(argv: list[str] | None = None) -> int:
     with wdir_ctx as shared_wdir:
         shared_path = pathlib.Path(shared_wdir)
         if not args.skip_build:
-            ensure_export_objs(ROOT, arches, shared_path, jobs=args.jobs)
+            ensure_export_objs(ROOT, arches, shared_path, jobs=args.jobs, suites=suites)
         for arch in arches:
             if args.out_dir is None:
                 dest = pathlib.Path(f"/tmp/c0_8suite_{arch}")
