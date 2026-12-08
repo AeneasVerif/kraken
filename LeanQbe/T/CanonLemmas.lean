@@ -77,7 +77,10 @@ theorem AssocOp.toOpCode_wp (op : AssocOp) (t : Ty)
     (ht : op.needsNoFloat = true → t.hasFloat = false)
     (a b : Val t) (P : Tup Val [t] → Prop) :
     (op.toOpCode t).wp (a, b, ()) P ↔ P (op.eval t a b, ()) := by
-  cases op <;> simp [AssocOp.toOpCode, AssocOp.eval, OpCode.wp] <;> exact fun _ => ht rfl
+  cases op <;> (
+    dsimp only [AssocOp.toOpCode, AssocOp.eval, OpCode.wp]
+    try simp only [ht rfl, Bool.false_eq_true, ↓reduceIte]
+    try exact Iff.rfl)
 
 /-! ## Semantic invariant `CanonGood` and `Op.canonLet` soundness -/
 

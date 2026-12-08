@@ -1106,9 +1106,9 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
         cases hsa : argToSym is32 (numIVs isTwo) env a with
         | iv k =>
           cases is32 with
-          | false => exact hNone hwp (by simp [evalSymOp1, hsa])
+          | false => exact hNone hwp (by dsimp only [evalSymOp1]; simp [hsa])
           | true =>
-            simp only [OpCode.wp, vals, Arg.val] at hwp
+            simp only [OpCode.wp_zext, vals, Arg.val] at hwp
             have hok := argToSym_correct hm a hda
             rw [hsa] at hok
             have hval : va.val = ivTupVal 32 isTwo ivs k := sigma_val_eq hok
@@ -1116,20 +1116,24 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
             dsimp only [evalSymOp, evalSymOp1]
             simp only [↓reduceDIte, beq_self_eq_true, ↓reduceIte, hsa]
             exact symEnvMatch_push1 hm ⟨rfl, by rw [hval]; rfl⟩
-        | _ => exact hNone hwp (by simp [evalSymOp1, hsa])
-      · exact hNone hwp (by simp [evalSymOp1, hn64])
+        | _ => exact hNone hwp (by dsimp only [evalSymOp1]; simp [hsa])
+      · exact hNone hwp (by dsimp only [evalSymOp1]; simp [hn64])
     · exact hNone hwp (by dsimp only [evalSymOp1]; rw [dite_eq_right hm32])
   | add t =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases valArgs with ⟨va, vb, ⟨⟩⟩
     have ⟨hda, hdb⟩ := denoteArgs_pair_some hargs
     by_cases ht64 : t = i64
-    · subst ht64; simp only [OpCode.wp, vals, Arg.val] at hwp
+    · subst ht64
+      simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+        ite_false] at hwp
       refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
       dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl, pushTup_singleton]
       exact symEnvMatch_push1 hm ⟨va.val, vb.val, argToSym_correct hm a hda,
         argToSym_correct hm b hdb, rfl⟩
     · by_cases ht32 : t = i32
-      · subst ht32; simp only [OpCode.wp, vals, Arg.val] at hwp
+      · subst ht32
+        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+          ite_false] at hwp
         refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_right ht64, dite_eq_left rfl,
           pushTup_singleton]
@@ -1140,7 +1144,9 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
     rcases args with ⟨a, b, ⟨⟩⟩; rcases valArgs with ⟨va, vb, ⟨⟩⟩
     have ⟨hda, hdb⟩ := denoteArgs_pair_some hargs
     by_cases ht64 : t = i64
-    · subst ht64; simp only [OpCode.wp, vals, Arg.val] at hwp
+    · subst ht64
+      simp only [OpCode.wp_shl, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+        ite_false] at hwp
       refine ⟨(va.val <<< (vb.val.toNat % 64), ()), hwp, ?_⟩
       dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
       change SymEnvMatch vsOuter is32 isTwo ivs m0 dsts
@@ -1162,7 +1168,8 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
       cases is32 with
       | true => exact hNone hwp (by dsimp only [evalSymOp1]; simp)
       | false =>
-        simp only [OpCode.wp, vals, Arg.val, liftCmp] at hwp
+        simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp, Ty.hasFloat,
+          Bool.false_eq_true, ite_false] at hwp
         refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOp, evalSymOp1]
         simp only [↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
@@ -1224,7 +1231,8 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
         cases is32 with
         | false => exact hNone hwp (by dsimp only [evalSymOp1]; simp)
         | true =>
-          simp only [OpCode.wp, vals, Arg.val, liftCmp] at hwp
+          simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp, Ty.hasFloat,
+            Bool.false_eq_true, ite_false] at hwp
           refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
           dsimp only [evalSymOp, evalSymOp1]
           simp only [show (i32 = i64) ↔ False by decide, ↓reduceDIte, Bool.not_true,
@@ -1445,16 +1453,13 @@ private theorem checkJump0Inc_correct {vsOuter : List ((t : Ty) × Val t)} {is32
     ∃ hts : ts = ivSig (if is32 then 32 else 64) isTwo,
       hts ▸ vals vargs = ivTupAdd (if is32 then 32 else 64) isTwo ivs (BitVec.ofNat _ 1) := by
   cases ts with
-  | nil => simp [checkJump0Inc] at hinc
+  | nil => dsimp only [checkJump0Inc] at hinc; cases hinc
   | cons t0 rest =>
     cases t0 with
     | bits w0 =>
       cases rest with
       | nil =>
-        cases args with | mk a0 u =>
-        cases u
-        cases vargs with | mk va0 u =>
-        cases u
+        rcases args with ⟨a0, ⟨⟩⟩; rcases vargs with ⟨va0, ⟨⟩⟩
         dsimp only [checkJump0Inc] at hinc
         simp only [Bool.and_eq_true, beq_iff_eq] at hinc
         rcases hinc with ⟨⟨h2, rfl⟩, hinc0⟩
@@ -1462,8 +1467,7 @@ private theorem checkJump0Inc_correct {vsOuter : List ((t : Ty) × Val t)} {is32
         subst hisF
         have h0 := matchInc1_correct (argToSym_correct hm a0 (denoteArgs_singleton_some hda)) hinc0
         refine ⟨rfl, ?_⟩
-        cases ivs with | mk v0 u =>
-        cases u
+        rcases ivs with ⟨v0, ⟨⟩⟩
         dsimp only [vals, Arg.val, ivTupAdd, ivTupVal] at h0 ⊢
         rw [h0]
       | cons t1 rest2 =>
@@ -1471,12 +1475,7 @@ private theorem checkJump0Inc_correct {vsOuter : List ((t : Ty) × Val t)} {is32
         | bits w1 =>
           cases rest2 with
           | nil =>
-            cases args with | mk a0 r =>
-            cases r with | mk a1 u =>
-            cases u
-            cases vargs with | mk va0 r =>
-            cases r with | mk va1 u =>
-            cases u
+            rcases args with ⟨a0, a1, ⟨⟩⟩; rcases vargs with ⟨va0, va1, ⟨⟩⟩
             dsimp only [checkJump0Inc] at hinc
             simp only [Bool.and_eq_true, beq_iff_eq] at hinc
             rcases hinc with ⟨⟨⟨⟨hisT, rfl⟩, rfl⟩, hinc0⟩, hinc1⟩
@@ -1485,14 +1484,12 @@ private theorem checkJump0Inc_correct {vsOuter : List ((t : Ty) × Val t)} {is32
             have h0 := matchInc1_correct (argToSym_correct hm a0 hda0) hinc0
             have h1 := matchInc1_correct (argToSym_correct hm a1 hda1) hinc1
             refine ⟨rfl, ?_⟩
-            cases ivs with | mk v0 r =>
-            cases r with | mk v1 u =>
-            cases u
+            rcases ivs with ⟨v0, v1, ⟨⟩⟩
             dsimp only [vals, ivTupAdd, ivTupVal] at h0 h1 ⊢
             simp [h0, h1]
-          | cons _ _ => simp [checkJump0Inc] at hinc
-        | _ => simp [checkJump0Inc] at hinc
-    | _ => simp [checkJump0Inc] at hinc
+          | cons _ _ => dsimp only [checkJump0Inc] at hinc; cases hinc
+        | _ => dsimp only [checkJump0Inc] at hinc; cases hinc
+    | _ => dsimp only [checkJump0Inc] at hinc; cases hinc
 
 /-- Concrete destination byte intervals for a list of streams at `ivs`. -/
 @[expose] public def stepDstRanges (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))

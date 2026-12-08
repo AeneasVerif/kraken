@@ -61,11 +61,38 @@ private theorem extend_maxHdrOff {cfg : RelocCfg} {extra : List RegionSpec} {r :
 theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : Ty}
     {k₁ k₂ : RKind} (h : k₁.le cfg t k₂ = true) :
     k₁.le ⟨cfg.regions ++ extra⟩ t k₂ = true := by
-  unfold RKind.le at h ⊢
-  split at h <;> try exact h
-  all_goals
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-    exact ⟨h.1, extend_numRegions_lt h.2⟩
+  cases k₁ with
+  | scal s₁ =>
+    cases k₂ with
+    | optPtr _ _ | optHdr _ _ =>
+      cases s₁ with
+      | range lo hi _ =>
+        cases lo <;> cases hi <;> first
+        | cases h
+        | (dsimp only [RKind.le] at h ⊢
+           simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+           exact ⟨h.1, extend_numRegions_lt h.2⟩)
+      | _ => cases h
+    | optPtrOff _ =>
+      dsimp only [RKind.le] at h ⊢
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+      exact ⟨h.1, extend_numRegions_lt h.2⟩
+    | _ => exact h
+  | ptr _ b₁ =>
+    cases k₂ with
+    | optPtr _ b₂ => cases b₁ <;> cases b₂ <;> exact h
+    | _ => exact h
+  | hdr _ _ _ _ =>
+    cases k₂ with
+    | ptr _ b₂ => cases b₂ <;> exact h
+    | optPtr _ b₂ => cases b₂ <;> exact h
+    | _ => exact h
+  | optHdr _ _ =>
+    cases k₂ with
+    | optPtr _ b₂ => cases b₂ <;> exact h
+    | _ => exact h
+  | optPtr _ _ | optPtrOff _ | wrapLimit _ =>
+    cases k₂ <;> exact h
 
 private theorem checkArgSubtypes_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {nv : Nat} {env : Trie VarInfo} :
@@ -83,16 +110,68 @@ private theorem checkArgSubtypes_extendRegions {cfg : RelocCfg} {extra : List Re
 private theorem checkAddPtrScal_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {ka kb kres : RKind} (h : checkAddPtrScal cfg ka kb = some kres) :
     checkAddPtrScal ⟨cfg.regions ++ extra⟩ ka kb = some kres := by
-  unfold checkAddPtrScal at h ⊢
-  split at h <;> try cases h
-  · peel1 h => _ hc
-    rw [ite_eq_left (extend_numRegions_lt hc), extend_maxHdrOff hc]; exact h
-  · peel1 h => _ hc
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    simp [extend_numRegions_lt hc.1, hc.2, h]
-  all_goals
-    peel1 h => _ hc
-    rw [ite_eq_left (extend_numRegions_lt hc)]; exact h
+  have hlt : ∀ r, (if r < cfg.numRegions then some (RKind.optPtrOff r) else none) = some kres →
+      (if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions then some (RKind.optPtrOff r)
+        else none) = some kres := fun r hr => by
+    peel1 hr => _ h0; rw [ite_eq_left (extend_numRegions_lt h0)]; exact hr
+  have hptrU : ∀ r, (if r < cfg.numRegions then some (RKind.ptr r .unbnd) else none) = some kres →
+      (if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions then some (RKind.ptr r .unbnd)
+        else none) = some kres := fun r hr => by
+    peel1 hr => _ h0; rw [ite_eq_left (extend_numRegions_lt h0)]; exact hr
+  cases ka with
+  | hdr r lo hi step =>
+    cases kb with
+    | scal sb =>
+      cases sb with
+      | range _ _ _ =>
+        dsimp only [checkAddPtrScal] at h ⊢; peel1 h => _ hr
+        rw [ite_eq_left (extend_numRegions_lt hr), extend_maxHdrOff hr]; exact h
+      | regCap r' _ =>
+        cases lo <;> cases hi <;> cases step <;> try exact hptrU r h
+        change (if (r < cfg.numRegions && r == r') = true then
+            some (.ptr r (.bnd _ 0)) else none) = some kres at h
+        change (if (r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r == r') = true then
+            some (.ptr r (.bnd _ 0)) else none) = some kres
+        peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        simp only [extend_numRegions_lt hc.1, hc.2, decide_true, Bool.and_self, ↓reduceIte]
+        exact h
+      | _ => exact hptrU r h
+    | _ => cases h
+  | ptr r bnd =>
+    cases kb with
+    | scal sb =>
+      cases sb with
+      | range _ _ _ =>
+        cases bnd with
+        | strictInReg | bnd _ _ =>
+          dsimp only [checkAddPtrScal] at h ⊢; peel1 h => _ hr
+          rw [ite_eq_left (extend_numRegions_lt hr)]; exact h
+        | unbnd => exact hptrU r h
+      | _ => cases bnd <;> exact hptrU r h
+    | _ => cases bnd <;> cases h
+  | optPtr r _ | optHdr r _ | optPtrOff r =>
+    cases kb with | scal _ => exact hlt r h | _ => cases h
+  | scal _ | wrapLimit _ => cases kb <;> cases h
+
+private theorem checkAddPtrScal_rhs_scal {cfg : RelocCfg} {ka kb kres : RKind}
+    (h : checkAddPtrScal cfg ka kb = some kres) : ∃ sb, kb = .scal sb := by
+  cases kb with
+  | scal sb => exact ⟨sb, rfl⟩
+  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+    cases ka with
+    | hdr _ lo hi st => cases lo <;> cases hi <;> cases st <;> cases h
+    | ptr _ bnd => cases bnd <;> cases h
+    | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+
+private theorem checkAddPtrScal_lhs_nonScal {cfg : RelocCfg} {ka kb kres : RKind}
+    (h : checkAddPtrScal cfg ka kb = some kres) : ∀ sa, ka ≠ .scal sa := by
+  rintro sa rfl; cases kb <;> cases h
+
+private theorem checkAddPtrScal_asymm {cfg cfg' : RelocCfg} {k1 k2 k k' : RKind}
+    (h1 : checkAddPtrScal cfg k2 k1 = some k) (h2 : checkAddPtrScal cfg' k1 k2 = some k') :
+    False := by
+  obtain ⟨s1, rfl⟩ := checkAddPtrScal_rhs_scal h1
+  exact checkAddPtrScal_lhs_nonScal h2 s1 rfl
 
 private theorem checkAndPtrMask_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {kp kres : RKind} {m : Nat} (h : checkAndPtrMask cfg kp m = some kres) :
@@ -106,11 +185,33 @@ private theorem checkAndPtrMask_extendRegions {cfg : RelocCfg} {extra : List Reg
 private theorem isWrapPair_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {kl ks : RKind} (h : isWrapPair cfg kl ks = true) :
     isWrapPair ⟨cfg.regions ++ extra⟩ kl ks = true := by
-  unfold isWrapPair at h ⊢
-  split at h <;> try cases h
-  all_goals
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-    first | exact extend_numRegions_lt h | exact ⟨extend_numRegions_lt h.1, h.2⟩
+  have hreg : ∀ r, (decide (r < cfg.numRegions)) = true →
+      (decide (r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions)) = true := fun r hr =>
+    decide_eq_true (extend_numRegions_lt (extra := extra) (of_decide_eq_true hr))
+  have hregEq : ∀ r r', (r < cfg.numRegions && r == r') = true →
+      (r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r == r') = true := fun r r' hc => by
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc ⊢
+    exact ⟨extend_numRegions_lt (extra := extra) hc.1, hc.2⟩
+  cases kl with
+  | wrapLimit r => cases ks with
+    | scal s => cases s with
+      | regCap r' _ | baseCap r' _ => exact hregEq r r' h
+      | totalCap _ => exact hreg r h
+      | range _ _ _ =>
+        dsimp only [isWrapPair] at h ⊢
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+        exact ⟨extend_numRegions_lt h.1, h.2⟩
+      | _ => cases h
+    | _ => cases h
+  | hdr r lo hi step =>
+    cases lo <;> cases hi <;> cases step <;> try cases h
+    cases ks with
+    | scal s => cases s with
+      | invTotalCap => exact hreg r h
+      | invBaseCap r' => exact hregEq r r' h
+      | _ => cases h
+    | _ => cases h
+  | _ => cases h
 
 private theorem wrapPair_not_nonWrap {cfg cfg' : RelocCfg} {o : CmpOp}
     {la lb : Option Nat} {ka kb : RKind} {vi : VarInfo}
@@ -131,45 +232,137 @@ private theorem wrapPair_not_nonWrap {cfg cfg' : RelocCfg} {o : CmpOp}
         checkCmpBitsEqNe cfg o la lb y x = none ∧
         (boundedPtrRegion? x = none ∨ boundedPtrRegion? y = none) := by
     intro x y hxy
-    unfold isWrapPair at hxy; split at hxy <;> try cases hxy
-    · simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
-    · simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
-    · simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
-    · next _ lo hi _ =>
-      cases lo <;> cases hi <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
-    · simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
-    · simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?]
+    cases x with
+    | wrapLimit _ => cases y with
+      | scal s => cases s with
+        | regCap _ _ | totalCap _ | baseCap _ _ => exact ⟨rfl, rfl, Or.inl rfl⟩
+        | range lo hi _ => cases lo <;> cases hi <;> exact ⟨rfl, rfl, Or.inl rfl⟩
+        | _ => cases hxy
+      | _ => cases hxy
+    | hdr _ lo hi step =>
+      cases lo <;> cases hi <;> cases step <;> try cases hxy
+      cases y with
+      | scal s => cases s with
+        | invTotalCap | invBaseCap _ => exact ⟨rfl, rfl, Or.inr rfl⟩
+        | _ => cases hxy
+      | _ => cases hxy
+    | _ => cases hxy
   intro h
   have ⟨he1, he2, hbnd⟩ := hw.elim (fun h' => h1 h')
     (fun h' => ⟨(h1 h').2.1, (h1 h').1, (h1 h').2.2.symm⟩)
-  rcases hbnd with hbnd | hbnd <;> cases o <;> simp_all
+  cases o <;> first
+  | (dsimp only at h; rw [he1] at h; cases h)
+  | (dsimp only at h; rcases hbnd with hb | hb <;> rw [hb] at h <;>
+     (try (cases hka : boundedPtrRegion? ka <;> rw [hka] at h)) <;>
+     (try (cases hkb : boundedPtrRegion? kb <;> rw [hkb] at h)) <;>
+     cases h)
+  | cases h
 
 private theorem checkCmpBitsEqNe_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {o : CmpOp} {la lb : Option Nat} {ka kb : RKind} {vi : VarInfo}
     (h : checkCmpBitsEqNe cfg o la lb ka kb = some vi) :
     checkCmpBitsEqNe ⟨cfg.regions ++ extra⟩ o la lb ka kb = some vi := by
-  unfold checkCmpBitsEqNe at h ⊢
-  split at h
-  all_goals
-    first
-    | (split at h
-       · next hc =>
-         first
-         | (simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-            simp only [extend_numRegions_lt (extra := extra) hc.1, hc.2,
-              decide_true, Bool.and_self, ↓reduceIte]; exact h)
-         | (simp only [extend_numRegions_lt (extra := extra) hc, ↓reduceIte]; exact h)
-       · cases h)
-    | (split at h
-       · split at h
-         · next hc =>
-           first
-           | (simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-              simp only [extend_numRegions_lt (extra := extra) hc.1, hc.2,
-                decide_true, Bool.and_self, ↓reduceIte]; exact h)
-           | (simp only [extend_numRegions_lt (extra := extra) hc, ↓reduceIte]; exact h)
-         · cases h
-       · cases h)
+  have h1 : ∀ r r' v, (if r < cfg.numRegions && r == r' then some v else none) = some vi →
+      (if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r == r' then some v else none) =
+        some vi := fun r r' v hc => by
+    peel1 hc => _ h0; simp only [Bool.and_eq_true, decide_eq_true_eq] at h0
+    simp [extend_numRegions_lt h0.1, h0.2, hc]
+  have h2 : ∀ r v, (if r < cfg.numRegions then some v else none) = some vi →
+      (if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions then some v else none) =
+        some vi := fun r v hc => by
+    peel1 hc => _ hr; rw [ite_eq_left (extend_numRegions_lt hr)]; exact hc
+  have hbp1 : ∀ (r : RegionId) (k : RKind),
+      (match boundedPtrRegion? k with
+      | some r' =>
+          if r < cfg.numRegions && r == r' then some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi →
+      (match boundedPtrRegion? k with
+      | some r' =>
+          if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r == r' then
+            some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi := fun r k hc => by
+    cases hk : boundedPtrRegion? k with
+    | none => simp [hk] at hc
+    | some r' => simp only [hk] at hc ⊢; exact h1 r r' _ hc
+  have hbp1_rev : ∀ (k : RKind) (r' : RegionId),
+      (match boundedPtrRegion? k with
+      | some r =>
+          if r < cfg.numRegions && r == r' then some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi →
+      (match boundedPtrRegion? k with
+      | some r =>
+          if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r == r' then
+            some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi := fun k r' hc => by
+    cases hk : boundedPtrRegion? k with
+    | none => simp [hk] at hc
+    | some r => simp only [hk] at hc ⊢; exact h1 r r' _ hc
+  have hbp2 : ∀ (k : RKind),
+      (match boundedPtrRegion? k with
+      | some r => if r < cfg.numRegions then some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi →
+      (match boundedPtrRegion? k with
+      | some r =>
+          if r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions then
+            some (VarInfo.ofKind (.scal .any)) else none
+      | none => none) = some vi := fun k hc => by
+    cases hk : boundedPtrRegion? k with
+    | none => simp [hk] at hc
+    | some r => simp only [hk] at hc ⊢; exact h2 r _ hc
+  cases ka with
+  | optPtr r _ | optHdr r _ => cases kb with
+    | scal sb => cases sb with
+      | range lo hi _ => cases lo <;> cases hi <;> first | cases h | exact h2 r _ h
+      | _ => cases h
+    | optPtr r' _ | optHdr r' _ => exact h1 r r' _ h
+    | ptr r' bnd =>
+      exact hbp1 r (RKind.ptr r' bnd) (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+    | hdr r' lo' hi' st' =>
+      exact hbp1 r (RKind.hdr r' lo' hi' st') (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+    | optPtrOff _ | wrapLimit _ => cases h
+  | scal sa => cases sa with
+    | range lo hi _ =>
+      cases lo <;> cases hi <;> try (cases kb with
+        | scal sb => cases sb with | range l h' _ => cases l <;> cases h' <;> cases h | _ => cases h
+        | _ => cases h)
+      cases kb with
+      | optPtr r _ | optHdr r _ => exact h2 r _ h
+      | ptr r bnd => exact hbp2 (RKind.ptr r bnd) (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+      | hdr r lo' hi' st' =>
+        exact hbp2 (RKind.hdr r lo' hi' st') (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+      | scal sb => cases sb with
+        | range l h' _ => cases l <;> cases h' <;> cases h
+        | _ => cases h
+      | optPtrOff _ | wrapLimit _ => cases h
+    | _ => cases kb with
+      | scal sb => cases sb with
+        | range l h' _ => cases l <;> cases h' <;> cases h
+        | _ => cases h
+      | _ => cases h
+  | ptr r bnd => cases kb with
+    | scal sb => cases sb with
+      | range lo hi _ =>
+        cases lo <;> cases hi <;> first
+        | cases h
+        | exact hbp2 (RKind.ptr r bnd) (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+      | _ => cases h
+    | optPtr r' _ =>
+      exact hbp1_rev (RKind.ptr r bnd) r' (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+    | optHdr r' _ =>
+      exact hbp1_rev (RKind.ptr r bnd) r' (by dsimp only [checkCmpBitsEqNe] at h; exact h)
+    | ptr r' _ | hdr r' _ _ _ => exact h1 r r' _ h
+    | optPtrOff _ | wrapLimit _ => dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
+  | hdr r lo hi st => cases kb with
+    | scal sb => cases sb with
+      | range l' h' _ => cases l' <;> cases h' <;> first | cases h | exact h2 r _ h
+      | _ => cases h
+    | optPtr r' _ | optHdr r' _ | ptr r' _ | hdr r' _ _ _ => exact h1 r r' _ h
+    | optPtrOff _ | wrapLimit _ => dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
+  | optPtrOff _ | wrapLimit _ => cases kb with
+    | scal sb => cases sb with
+      | range l' h' _ => cases l' <;> cases h' <;> cases h
+      | _ => cases h
+    | _ => dsimp only [checkCmpBitsEqNe, ptrRegion?, boundedPtrRegion?] at h; cases h
 
 private theorem checkCmpBits_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {n : Nat} {o : CmpOp} {la lb : Option Nat} {ka kb : RKind} {vi : VarInfo}
@@ -214,88 +407,235 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
   | and t =>
     cases t <;> try exact h
     rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [checkOpCode] at h ⊢
-    peel1 h => va hai
-    cases hbi : argInfo nv env (.bits _) b with
-    | none => rw [hbi] at h; rcases va with ⟨ka, _, _, _⟩; cases ka with
-      | scal sa => cases sa <;> cases h
-      | _ => cases h
-    | some vb =>
-      simp only [hbi] at h ⊢; rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-      (try dsimp only at h ⊢); split at h <;> try exact h
-      all_goals
-        peel1 h => _ hc; simp only [hc, ↓reduceIte]; peel1 h => k hk
-        rw [checkAndPtrMask_extendRegions (extra := extra) hk]; exact h
+    cases hai : argInfo nv env (.bits _) a with
+    | none =>
+      rw [hai] at h
+      cases hbi : argInfo nv env (.bits _) b with
+      | none => rw [hbi] at h; cases h
+      | some vb => rcases vb with ⟨kb, _, _, _⟩; rw [hbi] at h; cases h
+    | some va =>
+      cases hbi : argInfo nv env (.bits _) b with
+      | none =>
+        rcases va with ⟨ka, _, _, _⟩; rw [hai, hbi] at h
+        cases ka with | scal sa => cases sa <;> cases h | _ => cases h
+      | some vb =>
+        rw [hai, hbi] at h
+        rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+        cases ka with
+        | scal sa =>
+          cases kb with
+          | scal _ => exact h
+          | _ =>
+            cases sa with
+            | range _ _ _ =>
+              dsimp only at h ⊢; peel1 h => _ hc <;>
+                (simp only [hc, ↓reduceIte]; peel1 h => k hk
+                 rw [checkAndPtrMask_extendRegions (extra := extra) hk]; exact h)
+            | _ => cases h
+        | _ =>
+          cases kb with
+          | scal sb =>
+            cases sb with
+            | range _ _ _ =>
+              dsimp only at h ⊢; peel1 h => _ hc <;>
+                (simp only [hc, ↓reduceIte]; peel1 h => k hk
+                 rw [checkAndPtrMask_extendRegions (extra := extra) hk]; exact h)
+            | _ => cases h
+          | _ => cases h
   | add t =>
     cases t <;> try exact h
+    next n =>
     rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [checkOpCode] at h ⊢
-    peel1 h => va hai
-    cases hbi : argInfo nv env (.bits _) b with
-    | none => rw [hbi] at h; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases h
-    | some vb =>
-      simp only [hbi] at h ⊢; rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-      (try dsimp only at h ⊢); split at h <;> try exact h
-      peel1 h => _ hc; simp only [hc, Bool.false_eq_true, ↓reduceIte]
-      cases h1 : checkAddPtrScal cfg _ _ with
-      | some k => rw [h1] at h; rw [checkAddPtrScal_extendRegions (extra := extra) h1]; exact h
+    cases hai : argInfo nv env (.bits n) a with
+    | none =>
+      rw [hai] at h
+      cases hbi : argInfo nv env (.bits n) b with
+      | none => rw [hbi] at h; cases h
+      | some vb => rcases vb with ⟨kb, _, _, _⟩; rw [hbi] at h; cases h
+    | some va =>
+      cases hbi : argInfo nv env (.bits n) b with
       | none =>
-        rw [h1] at h; peel1 h => k h2
-        have hnone : ∀ {k1 k2 k' k''},
-            checkAddPtrScal ⟨cfg.regions ++ extra⟩ k1 k2 = some k' →
-            checkAddPtrScal cfg k2 k1 = some k'' → False := by
-          intro k1 k2 _ _ ha1 ha2; cases k1 <;> cases k2 <;> simp [checkAddPtrScal] at ha1 ha2
-        cases h1' : checkAddPtrScal ⟨cfg.regions ++ extra⟩ _ _ with
-        | none => rw [checkAddPtrScal_extendRegions (extra := extra) h2]; exact h
-        | some _ => exact False.elim (hnone h1' h2)
+        rcases va with ⟨ka, _, _, _⟩; rw [hai, hbi] at h
+        cases ka with | scal sa => cases sa <;> cases h | _ => cases h
+      | some vb =>
+        rw [hai, hbi] at h
+        rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+        have hps : ∀ (k1 k2 : RKind),
+            (if (n != 64) = true then none
+             else match checkAddPtrScal cfg k1 k2 with
+             | some k => some [VarInfo.ofKind k]
+             | none => (checkAddPtrScal cfg k2 k1).map fun k => [VarInfo.ofKind k]) =
+              some vis →
+            (if (n != 64) = true then none
+             else match checkAddPtrScal ⟨cfg.regions ++ extra⟩ k1 k2 with
+             | some k => some [VarInfo.ofKind k]
+             | none => (checkAddPtrScal ⟨cfg.regions ++ extra⟩ k2 k1).map
+                 fun k => [VarInfo.ofKind k]) = some vis := by
+          intro k1 k2 hc
+          peel1 hc => _ hne; simp only [hne, Bool.false_eq_true, ↓reduceIte]
+          cases h1 : checkAddPtrScal cfg k1 k2 with
+          | some k =>
+            rw [h1] at hc; rw [checkAddPtrScal_extendRegions (extra := extra) h1]; exact hc
+          | none =>
+            rw [h1] at hc; peel1 hc => k h2
+            cases h1' : checkAddPtrScal ⟨cfg.regions ++ extra⟩ k1 k2 with
+            | none => rw [checkAddPtrScal_extendRegions (extra := extra) h2]; exact hc
+            | some k' => exact absurd h1' (checkAddPtrScal_asymm h2)
+        cases ka with
+        | scal sa =>
+          cases kb with
+          | scal _ => exact h
+          | _ => exact hps (.scal sa) _ h
+        | ptr r bnd => exact hps (.ptr r bnd) kb h
+        | hdr r lo hi st => exact hps (.hdr r lo hi st) kb h
+        | optPtr r bnd => exact hps (.optPtr r bnd) kb h
+        | optHdr r off => exact hps (.optHdr r off) kb h
+        | optPtrOff r => exact hps (.optPtrOff r) kb h
+        | wrapLimit r => exact hps (.wrapLimit r) kb h
   | sub t =>
     cases t <;> try exact h
     next n =>
     rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [checkOpCode] at h ⊢
-    peel1 h => va hai
-    cases hbi : argInfo nv env (.bits n) b with
-    | none => rw [hbi] at h; rcases va with ⟨ka, _, _, _⟩; cases ka with
-      | scal sa => cases sa <;> cases h
-      | ptr _ bnd => cases bnd <;> cases h
-      | _ => cases h
-    | some vb =>
-      simp only [hbi] at h ⊢; rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-      (try dsimp only at h ⊢)
-      have hpd : ∀ (k1 k2 : RKind),
-          (if (n == 64) = true then
-            match ptrRegion? k1, ptrRegion? k2 with
-            | some r₁, some r₂ =>
-                if r₁ < cfg.numRegions && r₁ == r₂ then some [VarInfo.ofKind (.scal .any)]
-                else none
-            | _, _ => none
-          else none) = some vis →
-          (if (n == 64) = true then
-            match ptrRegion? k1, ptrRegion? k2 with
-            | some r₁, some r₂ =>
-                if r₁ < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r₁ == r₂ then
-                  some [VarInfo.ofKind (.scal .any)]
-                else none
-            | _, _ => none
-          else none) = some vis := by
-        intro k1 k2 hc
-        peel1 hc => _ hn; simp only [hn, ↓reduceIte]
-        peel1 hc => r₁ hp1; peel1 hc => r₂ hp2; peel1 hc => _ hr
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hr
-        simp only [extend_numRegions_lt (extra := extra) hr.1, hr.2,
-          decide_true, Bool.and_self, ↓reduceIte]; exact hc
-      split at h
-      · exact h
-      all_goals
-        first
-        | exact hpd _ _ h
-        | (peel1 h => _ hc
-           simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-           first
-           | (simp only [hc.1.1.1, extend_numRegions_lt (extra := extra) hc.1.1.2, hc.1.2, hc.2,
-                decide_true, Bool.and_self, ↓reduceIte]; exact h)
-           | (simp only [hc.1.1, extend_numRegions_lt (extra := extra) hc.1.2, hc.2,
-                decide_true, Bool.and_self, ↓reduceIte]; exact h)
-           | (simp only [hc.1, extend_numRegions_lt (extra := extra) hc.2,
-                decide_true, Bool.and_self, ↓reduceIte]; exact h))
-        | cases h
+    cases hai : argInfo nv env (.bits n) a with
+    | none =>
+      rw [hai] at h
+      cases hbi : argInfo nv env (.bits n) b with
+      | none => rw [hbi] at h; cases h
+      | some vb => rcases vb with ⟨kb, _, _, _⟩; rw [hbi] at h; cases h
+    | some va =>
+      cases hbi : argInfo nv env (.bits n) b with
+      | none =>
+        rcases va with ⟨ka, _, _, _⟩; rw [hai, hbi] at h
+        cases ka with
+        | scal sa => cases sa <;> cases h
+        | ptr _ bnd => cases bnd <;> cases h
+        | _ => cases h
+      | some vb =>
+        rw [hai, hbi] at h
+        rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+        have hpd : ∀ (r₁ r₂ : RegionId),
+            (if (n == 64) = true then
+              if r₁ < cfg.numRegions && r₁ == r₂ then some [VarInfo.ofKind (.scal .any)]
+              else none
+            else none) = some vis →
+            (if (n == 64) = true then
+              if r₁ < (RelocCfg.mk (cfg.regions ++ extra)).numRegions && r₁ == r₂ then
+                some [VarInfo.ofKind (.scal .any)]
+              else none
+            else none) = some vis := fun r₁ r₂ hc => by
+          peel1 hc => _ hn; simp only [hn, ↓reduceIte]; peel1 hc => _ hc'
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hc'
+          simp only [extend_numRegions_lt (extra := extra) hc'.1, hc'.2,
+            decide_true, Bool.and_self, ↓reduceIte]; exact hc
+        have hnr1 : ∀ r (f : Option (List VarInfo)),
+            (if (n == 64 && r < cfg.numRegions) = true then f else none) = some vis →
+            (if (n == 64 && r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions) = true then f
+              else none) = some vis := fun r f hc => by
+          peel1 hc => _ hc0; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc0
+          simp only [hc0.1, extend_numRegions_lt (extra := extra) hc0.2,
+            decide_true, Bool.and_self, ↓reduceIte]; exact hc
+        cases ka with
+        | scal sa => cases kb with
+          | scal _ => exact h
+          | hdr r lo hi step =>
+            cases sa with
+            | range lo' hi' _ =>
+              cases lo <;> cases hi <;> cases step <;>
+                first
+                | (change (if (n == 64) = true then none else none) = some vis at h
+                   split at h <;> cases h)
+                | (change (if (n == 64 && r < cfg.numRegions && lo' == u64MaxNat &&
+                       hi' == u64MaxNat) = true then some [VarInfo.ofKind (.wrapLimit r)]
+                     else none) = some vis at h
+                   change (if (n == 64 &&
+                       r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions &&
+                       lo' == u64MaxNat && hi' == u64MaxNat) = true then
+                     some [VarInfo.ofKind (.wrapLimit r)] else none) = some vis
+                   peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+                   simp only [hc.1.1.1, extend_numRegions_lt (extra := extra) hc.1.1.2,
+                     hc.1.2, hc.2, decide_true, Bool.and_self, ↓reduceIte]; exact h)
+            | _ =>
+              cases lo <;> cases hi <;> cases step <;>
+                (change (if (n == 64) = true then none else none) = some vis at h
+                 split at h <;> cases h)
+          | _ =>
+            change (if (n == 64) = true then none else none) = some vis at h
+            split at h <;> cases h
+        | hdr r lo hi step => cases kb with
+          | scal sb => cases sb with
+            | range a b _ =>
+              exact hnr1 r (if b ≤ lo then
+                  some [VarInfo.ofKind (.hdr r (lo - b) (hi - a) (if a == b then step else 1))]
+                else some [VarInfo.ofKind (.ptr r .unbnd)]) h
+            | _ => exact hnr1 r (some [VarInfo.ofKind (.ptr r .unbnd)]) h
+          | hdr r' lo' hi' step' =>
+            change (if (n == 64 && r < cfg.numRegions && r == r') = true then
+                if hi' ≤ lo && hi < u64ModNat then
+                  some [VarInfo.ofKind (.scal (.range (lo - hi') (hi - lo') 1))]
+                else some [VarInfo.ofKind (.scal .any)]
+              else none) = some vis at h
+            change (if (n == 64 && r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions &&
+                  r == r') = true then
+                if hi' ≤ lo && hi < u64ModNat then
+                  some [VarInfo.ofKind (.scal (.range (lo - hi') (hi - lo') 1))]
+                else some [VarInfo.ofKind (.scal .any)]
+              else none) = some vis
+            peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+            simp only [hc.1.1, extend_numRegions_lt (extra := extra) hc.1.2, hc.2,
+              decide_true, Bool.and_self, ↓reduceIte]; exact h
+          | ptr r' _ => dsimp only [ptrRegion?] at h ⊢; exact hpd r r' h
+          | _ =>
+            change (if (n == 64) = true then none else none) = some vis at h
+            split at h <;> cases h
+        | ptr r bnd => cases kb with
+          | scal sb => cases sb with
+            | range _ b _ => cases bnd with
+              | bnd lo sl =>
+                exact hnr1 r (if b ≤ lo && sl ≤ relocSlack then
+                  some [VarInfo.ofKind (.ptr r (.bnd (lo - b) sl))]
+                else some [VarInfo.ofKind (.ptr r .unbnd)]) h
+              | strictInReg | unbnd => exact hnr1 r (some [VarInfo.ofKind (.ptr r .unbnd)]) h
+            | _ => cases bnd <;> exact hnr1 r (some [VarInfo.ofKind (.ptr r .unbnd)]) h
+          | hdr r' lo' hi' step' =>
+            cases bnd with
+            | bnd lo sl =>
+              cases sl <;> cases lo' <;> cases hi' <;> cases step' <;> first
+              | (change (if (n == 64 && r < cfg.numRegions && r == r') = true then
+                     some [VarInfo.ofKind (.scal (.regCap r lo))]
+                   else none) = some vis at h
+                 change (if (n == 64 &&
+                     r < (RelocCfg.mk (cfg.regions ++ extra)).numRegions &&
+                     r == r') = true then
+                     some [VarInfo.ofKind (.scal (.regCap r lo))]
+                   else none) = some vis
+                 peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+                 simp only [hc.1.1, extend_numRegions_lt (extra := extra) hc.1.2, hc.2,
+                   decide_true, Bool.and_self, ↓reduceIte]; exact h)
+              | exact hpd r r' h
+            | strictInReg | unbnd => exact hpd r r' h
+          | ptr r' _ => cases bnd <;> exact hpd r r' h
+          | _ =>
+            cases bnd <;>
+              (change (if (n == 64) = true then none else none) = some vis at h
+               split at h <;> cases h)
+        | optPtr r _ | optHdr r _ | optPtrOff r =>
+          cases kb with
+          | scal _ => exact hnr1 r (some [VarInfo.ofKind (.optPtrOff r)]) h
+          | hdr _ lo hi st =>
+            cases lo <;> cases hi <;> cases st <;>
+              (change (if (n == 64) = true then none else none) = some vis at h
+               split at h <;> cases h)
+          | _ =>
+            change (if (n == 64) = true then none else none) = some vis at h
+            split at h <;> cases h
+        | wrapLimit _ => cases kb with
+          | hdr _ lo hi st =>
+            cases lo <;> cases hi <;> cases st <;>
+              (change (if (n == 64) = true then none else none) = some vis at h
+               split at h <;> cases h)
+          | _ =>
+            change (if (n == 64) = true then none else none) = some vis at h
+            split at h <;> cases h
   | cmp o t _ hm =>
     subst hm; cases t <;> try exact h
     rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [checkOpCode] at h ⊢

@@ -160,7 +160,8 @@ macro "tflat_tys_ss" hv:ident : tactic =>
     (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i64 = true), and_self])
 
 macro "tflat_op_ss" hv:ident : tactic => `(tactic| (
-  simp only [LegalTarget.supportsOpCode, Bool.and_eq_true]; repeat' constructor
+  dsimp only [LegalTarget.supportsOpCode]; try simp only [Bool.and_eq_true]
+  repeat' constructor
   all_goals first
     | assumption | exact supportsTy_le64 $hv (by omega) | exact supportsTy_bool | decide))
 

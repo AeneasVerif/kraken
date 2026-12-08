@@ -317,7 +317,7 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
       · next hk =>
         cases hprov
         exact simpProv_inv_sound hG .not_ trivial ha hf hk
-          (by simpa [OpCode.wp_not, invOpVal, vals] using hw)
+          (by dsimp only [invOpVal, vals] at hw ⊢; simpa [OpCode.wp_not] using hw)
       · cases hprov
   | bswap _ =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
@@ -330,7 +330,7 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
         · next hk =>
           cases hprov
           exact simpProv_inv_sound hG .bswap hok ha hf hk
-            (by simpa [OpCode.wp_bswap, hok, invOpVal, vals] using hw)
+            (by dsimp only [invOpVal, vals] at hw ⊢; simpa [OpCode.wp_bswap, hok] using hw)
         · cases hprov
     · cases hprov
   | rbit _ =>
@@ -343,7 +343,7 @@ theorem OpRel.simpProv?_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat �
       · next hk =>
         cases hprov
         exact simpProv_inv_sound hG .rbit trivial ha hf hk
-          (by simpa [OpCode.wp_rbit, invOpVal, vals] using hw)
+          (by dsimp only [invOpVal, vals] at hw ⊢; simpa [OpCode.wp_rbit] using hw)
       · cases hprov
   | trunc m n =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
@@ -405,7 +405,7 @@ private theorem zextIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (h
     BitsIdiomGood ρ b (zextIdiom m n a₁) (a₂.val.setWidth n) := by
   by_cases hmn : m = 32 ∧ n = 64
   · obtain ⟨rfl, rfl⟩ := hmn
-    simp only [zextIdiom]
+    rw [zextIdiom.eq_1]
     have hai : BitsIdiomGood ρ b a₁.fidiom a₂.val := ha.fidiom_good hG
     generalize a₁.fidiom = fa at hai ⊢
     cases fa with
@@ -752,7 +752,7 @@ private theorem andBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (andBitsIdiom n a₁ b₁) (a₂.val &&& b₂.val) := by
   by_cases hn : n = 64
-  · subst hn; simp only [andBitsIdiom]; exact and64Idiom_good hG ha hb
+  · subst hn; rw [andBitsIdiom.eq_1]; exact and64Idiom_good hG ha hb
   · rw [andBitsIdiom.eq_def]; split
     · exact False.elim (hn rfl)
     · exact True.intro
@@ -762,7 +762,7 @@ private theorem lshrBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (lshrBitsIdiom n a₁ b₁) (a₂.val >>> (b₂.val.toNat % n)) := by
   by_cases hn : n = 64
-  · subst hn; simp only [lshrBitsIdiom]; exact lshr64Idiom_good hG ha hb
+  · subst hn; rw [lshrBitsIdiom.eq_1]; exact lshr64Idiom_good hG ha hb
   · rw [lshrBitsIdiom.eq_def]; split
     · exact False.elim (hn rfl)
     · exact True.intro
@@ -772,7 +772,7 @@ private theorem shlBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (shlBitsIdiom n a₁ b₁) (a₂.val <<< (b₂.val.toNat % n)) := by
   by_cases hn : n = 64
-  · subst hn; simp only [shlBitsIdiom]; exact shl64Idiom_good hG ha hb
+  · subst hn; rw [shlBitsIdiom.eq_1]; exact shl64Idiom_good hG ha hb
   · rw [shlBitsIdiom.eq_def]; split
     · exact False.elim (hn rfl)
     · exact True.intro
@@ -782,7 +782,7 @@ private theorem mulBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (mulBitsIdiom n a₁ b₁) (a₂.val * b₂.val) := by
   by_cases hn : n = 64
-  · subst hn; simp only [mulBitsIdiom]; exact mul64Idiom_good hG ha hb
+  · subst hn; rw [mulBitsIdiom.eq_1]; exact mul64Idiom_good hG ha hb
   · rw [mulBitsIdiom.eq_def]; split
     · exact False.elim (hn rfl)
     · exact True.intro
@@ -793,7 +793,7 @@ private theorem addBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
     BitsIdiomGood ρ b (addBitsIdiom n a₁ b₁) (a₂.val + b₂.val) := by
   by_cases hn : n = 64
   · subst hn
-    simp only [addBitsIdiom]
+    rw [addBitsIdiom.eq_1]
     cases hm : add64MulIdiom? a₁ b₁ with
     | some idm => exact add64MulIdiom_good hG ha hb hm
     | none => exact addCarryBaseIdiom_good hG ha hb
@@ -1107,8 +1107,9 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap]
       exact hidm1 (t := .bits n) _ (a₂.val &&& b₂.val) (andBitsIdiom n a₁ b₁)
-        (by simp [Op.foldRewrite, Op.rewrite, Op.wp, OpCode.wp_and, lift2, tupMapArg, vals,
-          ha.fout_val hG, hb.fout_val hG])
+        (by
+          dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
+          simp only [OpCode.wp_and, lift2, ha.fout_val hG, hb.fout_val hG])
         (by simpa [OpCode.wp_and, lift2, vals] using hw)
         (andBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
@@ -1119,8 +1120,10 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap]
       exact hidm1 (t := .bits n) _ (a₂.val >>> (b₂.val.toNat % n)) (lshrBitsIdiom n a₁ b₁)
-        (by simp [Op.foldRewrite, Op.rewrite, Op.wp, OpCode.wp_lshr, Ty.hasFloat, lift2,
-          tupMapArg, vals, ha.fout_val hG, hb.fout_val hG])
+        (by
+          dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
+          simp only [OpCode.wp_lshr, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+            ha.fout_val hG, hb.fout_val hG])
         (by simpa [OpCode.wp_lshr, Ty.hasFloat, lift2, vals] using hw)
         (lshrBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
@@ -1131,8 +1134,10 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap]
       exact hidm1 (t := .bits n) _ (a₂.val <<< (b₂.val.toNat % n)) (shlBitsIdiom n a₁ b₁)
-        (by simp [Op.foldRewrite, Op.rewrite, Op.wp, OpCode.wp_shl, Ty.hasFloat, lift2,
-          tupMapArg, vals, ha.fout_val hG, hb.fout_val hG])
+        (by
+          dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
+          simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+            ha.fout_val hG, hb.fout_val hG])
         (by simpa [OpCode.wp_shl, Ty.hasFloat, lift2, vals] using hw)
         (shlBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
@@ -1146,7 +1151,9 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
         (by simpa [OpCode.wp_mul, Ty.hasFloat, lift2, vals] using hw)
         (mulBitsIdiom_good hG ha hb)
       exact Op.rewrite_wp _ _ ((OpRel.mk (.mul (.bits n)) (.cons ha (.cons hb .nil))).fout_wp hG
-        (by simp [Op.wp, OpCode.wp_mul, Ty.hasFloat, lift2, vals]))
+        (by
+          dsimp only [Op.wp, vals]
+          simp only [OpCode.wp_mul, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]))
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
   | add t =>
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
@@ -1155,8 +1162,10 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap]
       exact hidm1 (t := .bits n) _ (a₂.val + b₂.val) (addBitsIdiom n a₁ b₁)
-        (by simp [Op.foldRewrite, Op.rewrite, Op.wp, OpCode.wp_add, Ty.hasFloat, lift2,
-          tupMapArg, vals, ha.fout_val hG, hb.fout_val hG])
+        (by
+          dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
+          simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+            ha.fout_val hG, hb.fout_val hG])
         (by simpa [OpCode.wp_add, Ty.hasFloat, lift2, vals] using hw)
         (addBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
@@ -1167,8 +1176,10 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     | bits n =>
       dsimp only [Op.foldWrap]
       exact hidm1 (t := .bits n) _ (a₂.val - b₂.val) (subBitsIdiom n a₁ b₁)
-        (by simp [Op.foldRewrite, Op.rewrite, Op.wp, OpCode.wp_sub, Ty.hasFloat, lift2,
-          tupMapArg, vals, ha.fout_val hG, hb.fout_val hG])
+        (by
+          dsimp only [Op.foldRewrite, Op.rewrite, Op.wp, tupMapArg, vals]
+          simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+            ha.fout_val hG, hb.fout_val hG])
         (by simpa [OpCode.wp_sub, Ty.hasFloat, lift2, vals] using hw)
         (subBitsIdiom_good hG ha hb)
     | _ => exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ (.cons ha (.cons hb .nil))).fout_wp hG hw))
@@ -1227,7 +1238,8 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
   | not _ =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
     dsimp only [Op.foldRewrite, Op.rewrite, Op.foldWrap, Op.wp, tupMapArg, vals]
-    exact foldRewrite_inv_wp hG .not_ trivial ha (by simpa [OpCode.wp_not, invOpVal, vals] using hw)
+    exact foldRewrite_inv_wp hG .not_ trivial ha
+      (by dsimp only [invOpVal, vals] at hw ⊢; simpa [OpCode.wp_not] using hw)
   | bswap t =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
     dsimp only [Op.foldRewrite, Op.rewrite, Op.foldWrap, Op.wp, tupMapArg, vals]
@@ -1236,12 +1248,12 @@ theorem OpRel.foldRewrite_wp {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat →
     · next hnok =>
       have hok : t.bswapOk = true := by cases h : t.bswapOk <;> simp_all
       simp only [hok, ↓reduceIte, Bool.not_true, Bool.false_eq_true]
-      exact foldRewrite_inv_wp hG .bswap hok ha (by simpa [invOpVal, vals] using hw)
+      exact foldRewrite_inv_wp hG .bswap hok ha (by dsimp only [invOpVal, vals] at hw ⊢; exact hw)
   | rbit _ =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _⟩
     dsimp only [Op.foldRewrite, Op.rewrite, Op.foldWrap, Op.wp, tupMapArg, vals]
     exact foldRewrite_inv_wp hG .rbit trivial ha
-      (by simpa [OpCode.wp_rbit, invOpVal, vals] using hw)
+      (by dsimp only [invOpVal, vals] at hw ⊢; simpa [OpCode.wp_rbit] using hw)
   | _ => all_goals exact hdef _ (Op.rewrite_wp _ _ ((OpRel.mk _ hargs).fout_wp hG hw))
 
 /-! ## Soundness of 2-result idiom promotions (`Op.idiomEmit?` and `Op.foldEmitCore`) -/
@@ -1574,7 +1586,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.idiomEmit?] at hidm
       by_cases hw64 : w = 64
-      · subst hw64; simp only [matchMul128LoOrStep?] at hidm
+      · subst hw64; rw [matchMul128LoOrStep?.eq_1] at hidm
         cases hm : matchMul128LoOr? a₁ b₁ with
         | none => rw [hm] at hidm; cases hidm
         | some uw =>
@@ -1619,7 +1631,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
         rw [hms] at hidm; cases hidm
         by_cases hn64 : n = 64
         · subst hn64
-          simp only [matchMul128AddStep?] at hms
+          rw [matchMul128AddStep?.eq_1] at hms
           cases hm : matchMul128Add? a₁ b₁ with
           | none => rw [hm] at hms; cases hms
           | some r =>

@@ -1207,7 +1207,7 @@ public theorem stepRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
                   else fn.entry.toNat + (latchOff + 1),
                 frame := f1 } := by
               unfold AVM.step; rw [hpc, hcode _ hlatchLt, hget]
-              simp only [Instr.sem, AVM.dstep, hsIdxEq, hpc]
+              dsimp only [Instr.sem, AVM.dstep]; simp only [hsIdxEq, hpc]
               change AVM.StepResult.next { s with
                 pc := if vi < AVM.frameGet f1 sl then bPc.toNat
                   else (fn.entry.toNat + latchOff) + 1,
