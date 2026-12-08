@@ -403,19 +403,14 @@ theorem cborUtf8Step_wp (Γ : Env) :
       rw [← hsEq, ← hc0] at hd0; change Q (c0StepRaw st (c0ByteClsRaw b), ()) mem
       rw [c0ByteClsRaw_eq b hb, c0StepRaw_eq hst hcl, hd0]; exact hQ
 
-private theorem toBytes1_bv8 (x : BitVec 8) : Int.toBytes 1 x.toInt = [UInt8.ofBitVec x] := by
-  have hx := x.isLt
-  have hmod : (x.toInt % 256).toNat = x.toNat := by
-    simp only [BitVec.toInt_eq_msb_cond]; split <;> omega
-  simp only [Int.toBytes, Int.take, show (2 : Int) ^ 8 = 256 by decide, hmod]
-  exact congrArg (· :: []) (UInt8.toNat_inj.mp (by simp))
-
 private theorem u8_setWidth_and255_toBytes (x : BitVec 64) :
     Int.toBytes 1 (BitVec.setWidth 8 (x &&& 255#64)).toInt = [UInt8.ofNat x.toNat] := by
-  have hsw : BitVec.setWidth 8 (x &&& 255#64) = BitVec.ofNat 8 x.toNat := by
+  have hsw : BitVec.setWidth 8 (x &&& 255#64) =
+      BitVec.ofInt 8 ((UInt8.ofNat x.toNat).toNat : Int) := by
+    rw [BitVec.ofInt_natCast]
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_setWidth, BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod _ 8]
-  rw [hsw, toBytes1_bv8]; rfl
+  rw [hsw, FC.toBytes_ofInt_1_eq, toBytes_u8]
 
 private theorem cborEncHead_fail {dst : List UInt8} {dstPtr : BitVec 64} {dstCap mt val : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
@@ -449,7 +444,14 @@ private theorem cborEncHead_ok (k : Nat) {dst dst' : List UInt8} {dstPtr : BitVe
 private theorem cborEncHead_hb0 {mt k : BitVec 64} (hmt : mt.toNat < 8) (hk : k.toNat < 32) :
     Int.toBytes 1 (BitVec.setWidth 8 (mt <<< 5 ||| k)).toInt =
       [UInt8.ofNat ((mt.toNat % 8) * 32 + k.toNat)] := by
-  rw [toBytes1_bv8, u8_bv64_eq_ofNat hmt hk, Nat.mod_eq_of_lt hmt]
+  have hsw : BitVec.setWidth 8 (mt <<< 5 ||| k) =
+      BitVec.ofInt 8 ((UInt8.ofNat ((mt.toNat % 8) * 32 + k.toNat)).toNat : Int) := by
+    rw [BitVec.ofInt_natCast]
+    have hu := congrArg UInt8.toBitVec (u8_bv64_eq_ofNat hmt hk)
+    rw [UInt8.toBitVec_ofBitVec] at hu
+    rw [hu, Nat.mod_eq_of_lt hmt]
+    apply BitVec.eq_of_toNat_eq; simp
+  rw [hsw, FC.toBytes_ofInt_1_eq, toBytes_u8]
 
 private theorem cborEncHead_step_shr {p' p : List UInt8} {off sh : Nat} {val : BitVec 64}
     (hpe : p' = p.take off ++ Int.toBytes 1 (BitVec.setWidth 8 (val >>> sh &&& 255#64)).toInt ++
@@ -651,11 +653,10 @@ theorem cborCopyRange_wp (Γ : Env) :
                 rename_i m_nxt pk pk_h hpk hm_nxt
                 refine ⟨pk, by rw [hpk, hCurLen], by rw [hi1]; omega, ?_, by framecalc using hm_nxt⟩
                 rw [pk_h, hdi]; dsimp +zetaDelta only
-                rw [FC.ofInt_ofBytes_take1 src (srcOff + i).toNat (by rw [hsi]; exact hsIdx),
-                  toBytes1_bv8]
-                have hb : [UInt8.ofBitVec src[(srcOff + i).toNat].toBitVec] =
-                    [src[srcOff.toNat + i.toNat]] := by simp [hsi]
-                rw [hb, splice_eq_set dstCur (dstOff.toNat + i.toNat) _ (by omega), hCurEq, hi1]
+                rw [FC.toBytes_ofInt_ofBytes_eq 1 _
+                  (by rw [List.length_take_of_le (by rw [List.length_drop, hsi]; omega)]),
+                  hsi, List.drop_eq_getElem_cons hsIdx, List.take_succ_cons, List.take_zero,
+                  splice_eq_set dstCur (dstOff.toNat + i.toNat) _ (by omega), hCurEq, hi1]
                 exact list_take_slice_append_step dst src dstOff.toNat srcOff.toNat i.toNat
                   hsIdx (by omega)
             · tactic =>

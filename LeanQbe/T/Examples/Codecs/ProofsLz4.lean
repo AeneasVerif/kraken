@@ -158,10 +158,6 @@ private theorem u8_lit255_toBytes : Int.toBytes 1 (255#8).toInt = [255] := by
   rw [toBytes1_bv8]
   rfl
 
-private theorem u8_ofInt_toBytes_byte (b : UInt8) :
-    Int.toBytes 1 (BitVec.ofInt 8 (Int.ofBytes [b])).toInt = [b] := by
-  rw [FC.ofInt_ofBytes_singleton, toBytes1_bv8]
-
 theorem lz4WriteExt_wp (Γ : Env) :
     ∀ xs m Q X, lz4WriteExtSpec xs m Q X → Func.wp Γ lz4_write_ext_body xs m Q X := by
   rintro ⟨dstPtr, pos, n, ⟨⟩⟩ mem Q X ⟨dst, R, hle, hfit, h64, hm, hQ⟩
@@ -863,12 +859,6 @@ private theorem lz4_rem2_le (a b c : Nat) (hle : a + b ≤ c) (hc : c < 2 ^ 64)
   change ¬ c - (a + b) < 2 at h
   omega
 
-private theorem lz4_ext_sub2_mod (a b c cur : Nat)
-    (hle1 : a + b ≤ c) (hle2 : cur ≤ c - (a + b)) (hc : c < 2 ^ 64) :
-    (2 ^ 64 - cur + (2 ^ 64 - (a + b) % 2 ^ 64 + c)) % 2 ^ 64 = c - (a + b) - cur := by
-  rw [Nat.mod_eq_of_lt (show a + b < 2 ^ 64 by omega)]
-  omega
-
 private theorem lz4_readExt_step {initAcc cur : Nat} {r0 tail tail' : List UInt8}
     {eb : UInt8}
     (hm : lz4ReadExtLen initAcc r0 = lz4ReadExtLen cur tail)
@@ -918,10 +908,6 @@ private theorem lz4_lit_copy_pref
       List.getElem_drop]
     simp [List.getElem_take]
   rw [hr1Succ, List.append_assoc]
-
-private theorem lz4_u8_take1_nat (xs : List UInt8) (i : Nat) (hi : i < xs.length) :
-    (BitVec.ofInt 8 (Int.ofBytes ((xs.drop i).take 1))).toNat = (xs[i]'hi).toNat :=
-  ofInt8_ofBytes_take1_toNat xs i hi
 
 private theorem lz4_decomp_copy_match_tail
     (Γ : Env) (Q : BitVec 64 × PUnit → Mem 64 → Prop)

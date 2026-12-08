@@ -333,9 +333,6 @@ private theorem qtypeOfBits_packBits_single (t : QType) (v : t.interp) :
   rw [packBits_single_eq_qtypeToBits]
   exact qtypeOfBits_qtypeToBits t v
 
-private theorem bits_cast_eq {a b : Nat} (h1 h2 : a = b) (v : Bits a) :
-    Bits.cast h1 v = Bits.cast h2 v := rfl
-
 theorem bitsToBitVec_getLsbD' {w : Nat} (f : Bits w) (i : Fin w) :
     (bitsToBitVec w f).getLsbD i.val = f i := by
   have hsum : [w].sum = w := by simp

@@ -453,20 +453,6 @@ theorem coreStateToSpec_specToCore (s : Rv32iState) :
   rw [qvec_getD_ofFn 0#32 regs i.val]
   simp [i.isLt]
 
-private theorem qvec_eq_ofFn_getD {n : Nat} (v : QVec (BitVec 32) n) :
-    QVec.ofFn (fun i : Fin n => v.getD 0#32 i.val) = v := by
-  apply QVec.ext_getD 0#32
-  intro i hi
-  rw [qvec_getD_ofFn 0#32 _ i]
-  simp [hi]
-
-private theorem specToCoreState_coreToSpec (st : rv32iCoreStateTy.interp) :
-    specToCoreState (coreStateToSpec st) = st := by
-  rcases st with ⟨regs, pc, u⟩
-  cases u
-  simp only [specToCoreState, coreStateToSpec]
-  rw [qvec_eq_ofFn_getD regs]
-
 theorem qvec_getD_set_eq_ite {n : Nat} (v : QVec (BitVec 32) n) (rd : BitVec 5)
     (w : BitVec 32) (j : Fin n) (hj : j.val < n) :
     (v.set rd.toNat w).getD 0#32 j.val =

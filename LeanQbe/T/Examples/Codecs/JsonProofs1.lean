@@ -449,11 +449,6 @@ private theorem bv64_u8_beq_iff {b : BitVec 64} (hb : b.toNat < 256) (k : UInt8)
   · intro h; have := congrArg BitVec.toNat h
     rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
 
-private theorem bv64_u8_le_iff {b : BitVec 64} (hb : b.toNat < 256) (k : UInt8) :
-    (k ≤ UInt8.ofNat b.toNat ↔ k.toNat ≤ b.toNat) ∧
-    (UInt8.ofNat b.toNat ≤ k ↔ b.toNat ≤ k.toNat) := by
-  simp [UInt8.le_iff_toNat_le, bv64_u8_ofNat_id hb]
-
 theorem eq_false_of_ite_bv {b : Bool} (h : (if b then (1#64 : BitVec 64) else 0#64) = 0#64) :
     b = false := by cases b <;> simp_all
 

@@ -60,11 +60,6 @@ private theorem utf8DfaStep_lt9 {s c : Nat} (hs : s < 9) (hc : c < 12) :
     utf8DfaStep s c < 9 :=
   utf8DfaStep_lt9_fin ⟨s, hs⟩ ⟨c, hc⟩
 
-private theorem take_add1_splice (xs : List UInt8) (k : Nat) (b : UInt8) (hk : k ≤ xs.length) :
-    (xs.take k ++ [b] ++ xs.drop (k + 1)).take (k + 1) = xs.take k ++ [b] := by
-  have h1 : (xs.take k ++ [b]).length = k + 1 := by simp [List.length_take_of_le hk]
-  exact List.take_left' h1
-
 theorem jsonScanString_wp (Γ : Env)
     (hUtf8 : Γ.Has "json_utf8_step" jsonUtf8StepSpec)
     (hEsc : Γ.Has "json_scan_escape" jsonScanEscapeSpec) :
@@ -1038,7 +1033,8 @@ theorem jsonStackMem_push {stk wb wb' : List UInt8} {frm : UInt8}
       List.length_drop]; omega
   refine ⟨hlen, by simp [hlen]; omega, ?_⟩
   simp only [List.length_cons, List.reverse_cons]
-  rw [hwb', take_add1_splice wb stk.length frm (by omega), ht]
+  rw [hwb', List.take_left'
+    (by simp [List.length_take_of_le (by omega : stk.length ≤ wb.length)]), ht]
 
 private theorem list_take_splice_prefix {xs v w : List UInt8} {k : Nat}
     (hk : k + v.length ≤ xs.length) (hxs : xs.take k = w) :

@@ -595,33 +595,6 @@ theorem crc32cTable_eq_iter :
     rw [crc32cTable_succ_eq_step0, crc32cTable_eq_iter k i, crc32cStep0, ← crc32cStep0N_add,
       show 8 + 8 * (k + 1) = 8 * (k + 1 + 1) by omega]
 
-private theorem crc32cStepByte_eq_table0 (crc : BitVec 32) (b : UInt8) :
-    crc32cByteBits crc b =
-      (crc >>> 8) ^^^ crc32cTable 0 ((crc ^^^ b.toBitVec.setWidth 32) &&& 0xFF#32).toNat := by
-  rw [crc32cByteBits_eq_step0, crc32cStep0_eq_table0, BitVec.ushiftRight_xor_distrib]
-  have hz : b.toBitVec.setWidth 32 >>> 8 = 0#32 := by
-    apply BitVec.eq_of_toNat_eq
-    have hb := b.toNat_lt
-    simp only [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth, UInt8.toNat_toBitVec,
-      BitVec.toNat_zero, Nat.shiftRight_eq_div_pow]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
-  rw [hz, BitVec.xor_zero]
-
-private theorem pow2_256_mul_le (k : Fin 25) : 256 * 2 ^ k.val ≤ 2 ^ 32 := by
-  decide +revert
-
-private theorem bv32_u8_shl_eq (b : UInt8) (k : Nat) (hk : k ≤ 24) :
-    b.toBitVec.setWidth 32 <<< k = BitVec.ofNat 32 (b.toNat * 2 ^ k) := by
-  apply BitVec.eq_of_toNat_eq
-  have hb : b.toNat < 256 := b.toNat_lt
-  have hpow : 256 * 2 ^ k ≤ 2 ^ 32 := pow2_256_mul_le ⟨k, by omega⟩
-  have hlt : b.toNat * 2 ^ k < 2 ^ 32 :=
-    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hb (Nat.pow_pos (by decide : 0 < 2))) hpow
-  have hlt1 : b.toNat < 2 ^ 32 := Nat.lt_trans hb (by decide)
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    UInt8.toNat_toBitVec, Nat.shiftLeft_eq]
-  rw [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt]
-
 private theorem bv32_decomp_bytes (x : BitVec 32) :
     x = (x &&& 0xFF#32) ^^^
       (((x >>> 8) &&& 0xFF#32) <<< 8) ^^^
