@@ -128,7 +128,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
                             (.let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
                              .jump Jk.1 (.var pk1.1, ()))
                             (.let_ ⟨.add i64, (.var h, (.imm 760, ()))⟩ fun o1 =>
-                             .store (t := i64) (.imm 0) (.var o1.1)
+                             .store (t := i64) (.imm 1) (.var o1.1)
                                (.jump Jps.1 (.imm false, (.var pk.1, ())))))
                          (.jump Jps.1 (.var p.2.1, (.var pk.1, ())))) .nil)
                       fun Jk => .jump Jk.1 (.imm 0, ()))) .nil)
@@ -261,7 +261,7 @@ private def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64) (att_ok : B
                      (.let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
                       .jump Jk.1 (.var pk1.1, ()))
                      (.let_ ⟨.add i64, (.var hp, (.imm 760, ()))⟩ fun o1 =>
-                      .store (t := i64) (.imm 0) (.var o1.1)
+                      .store (t := i64) (.imm 1) (.var o1.1)
                         (.jump Jps.1 (.imm false, (.var pk.1, ())))))
                   (.jump Jps.1 (.var att_ok, (.var pk.1, ())))) .nil)
                fun Jk => .jump Jk.1 (.imm 0, ()))) .nil)
@@ -565,12 +565,12 @@ private theorem cg_attach_step_wp (Γ : Env)
                                                   have hpr : CgAttPres vsa vs' :=
                                                     ⟨cg_attPres_pushWatch.1.trans hpb.1,
                                                      cg_attPres_pushWatch.2.trans hpb.2⟩
-                                                  have hst_oom := cg_coreState_with_oom0 hst'
-                                                  have hcb' : (h'.set_oom 0#64).CfgEq h0 :=
+                                                  have hst_oom := cg_coreState_with_oom hst' 1#64
+                                                  have hcb' : (h'.set_oom 1#64).CfgEq h0 :=
                                                     hcfg.trans (hcb.trans (rfl : h'.CfgEq hb))
-                                                  refine ⟨h'.set_oom 0#64, vs', hcb',
+                                                  refine ⟨h'.set_oom 1#64, vs', hcb',
                                                     hst_oom.hdr.arena_len, hpr, hst_oom, ?_⟩
-                                                  rw [ArrSet.congr_hdr (h := h'.set_oom 0#64)
+                                                  rw [ArrSet.congr_hdr (h := h'.set_oom 1#64)
                                                     (h' := h') rfl]; fold_pk; framecalc
                                       · ftactic =>
                                           exact ⟨hb, vsb, hcfg.trans hcb, halb.trans hal, hpb,

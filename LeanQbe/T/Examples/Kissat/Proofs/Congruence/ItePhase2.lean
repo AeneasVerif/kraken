@@ -53,7 +53,7 @@ public abbrev phase2PushOneAst (Js_p2 : Cont [i64, .bool, i64])
   Expr.jnz (.var p_ok.1)
     contOk
     (qBin64 (.add i64) (.var hp) (.imm 760) fun p_oom =>
-     @Expr.store Val Cont [i32] i64 (.imm 0#64) p_oom
+     @Expr.store Val Cont [i32] i64 (.imm 1#64) p_oom
        (Expr.jump Js_p2 (.var tk2, pshOom, .var i2, ())))
 
 private theorem ite_arrLensOk_watchPush_of_cong {h : FullHdr} {vs : ArrVals}
@@ -101,7 +101,7 @@ private theorem phase2PushOne_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hOk : ∀ (wl2 wu2 : BitVec 64) (vs2 : ArrVals) (m' : Mem 64),
       Phase2StepPost F_cur h vs1 hp om1 wl2 wu2 vs2 R m' → wp Γ Q X contOk m')
     (hOom : ∀ (wl2 wu2 : BitVec 64) (vs2 : ArrVals) (m' : Mem 64),
-      Phase2StepPost F_cur h vs1 hp 0#64 wl2 wu2 vs2 R m' → Js_p2 (tk2, pshOut, i2, ()) m') :
+      Phase2StepPost F_cur h vs1 hp 1#64 wl2 wu2 vs2 R m' → Js_p2 (tk2, pshOut, i2, ()) m') :
     wp Γ Q X (phase2PushOneAst Js_p2 hp u szAnd cr32 tk2 pshOom i2 contOk) m := by
   let h1 := ((h.set_wlen wl1).set_wusable wu1).set_oom om1
   have hwb1 : WatchHdrBounds h1 := ite_watchHdrBounds_of_dense hdb1
@@ -168,26 +168,26 @@ private theorem phase2PushOne_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ftactic =>
           refine hOom wl2 wu2 vs2 _
             ⟨ite_denseHdrBounds_set_oom
-                (h := ((h.set_wlen wl2).set_wusable wu2).set_oom om1) 0#64 hdb2,
-              ite_congCapBounds_set wl2 wu2 0#64 ⟨hcb1.scratch_cap_lt, hcb1.red_cap_lt⟩,
-              ite_arrLensOk_set_oom 0#64
+                (h := ((h.set_wlen wl2).set_wusable wu2).set_oom om1) 1#64 hdb2,
+              ite_congCapBounds_set wl2 wu2 1#64 ⟨hcb1.scratch_cap_lt, hcb1.red_cap_lt⟩,
+              ite_arrLensOk_set_oom 1#64
                 (show ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom om1)
                   congExtractItesArrs vs2 from hl2),
               hdw2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-          change (Eq ((h2.set_oom 0#64).toBytes.At hp) ⋆ ArrSet h2 congExtractItesArrs vs2 ⋆ R) _
+          change (Eq ((h2.set_oom 1#64).toBytes.At hp) ⋆ ArrSet h2 congExtractItesArrs vs2 ⋆ R) _
           framecalc
     · sym =>
         fsteps_nogrp
         ftactic =>
           refine hOom wl2 wu2 vs2 _
             ⟨ite_denseHdrBounds_set_oom
-                (h := ((h.set_wlen wl2).set_wusable wu2).set_oom om1) 0#64 hdb2,
-              ite_congCapBounds_set wl2 wu2 0#64 ⟨hcb1.scratch_cap_lt, hcb1.red_cap_lt⟩,
-              ite_arrLensOk_set_oom 0#64
+                (h := ((h.set_wlen wl2).set_wusable wu2).set_oom om1) 1#64 hdb2,
+              ite_congCapBounds_set wl2 wu2 1#64 ⟨hcb1.scratch_cap_lt, hcb1.red_cap_lt⟩,
+              ite_arrLensOk_set_oom 1#64
                 (show ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom om1)
                   congExtractItesArrs vs2 from hl2),
               hdw2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-          change (Eq ((h2.set_oom 0#64).toBytes.At hp) ⋆ ArrSet h2 congExtractItesArrs vs2 ⋆ R) _
+          change (Eq ((h2.set_oom 1#64).toBytes.At hp) ⋆ ArrSet h2 congExtractItesArrs vs2 ⋆ R) _
           framecalc
   · have ⟨_, _, hsz2, hpref2, hw0, hw1⟩ := hok rfl
     have hdw2 := ite_denseWatchesInv_push_true hdw1 hslp hoth hu_lt hsz2 hpref2
@@ -298,16 +298,16 @@ private theorem phase2Push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom om1) congExtractItesArrs vs2 ⋆ R) m' →
       Jstep (tk', psh', ()) m')
     (hOom : ∀ (wl2 wu2 : BitVec 64) (vs2 : ArrVals) (psh' : Bool) (m' : Mem 64),
-      DenseHdrBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) →
-      CongCapBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) →
-      ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) congExtractItesArrs vs2 →
+      DenseHdrBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) →
+      CongCapBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) →
+      ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) congExtractItesArrs vs2 →
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl2.toNat
         vs2.arena vs2.watch_vec vs2.watch_stk →
       vs2.flags = vs1.flags → vs2.values = vs1.values → vs2.arena = vs1.arena →
       vs2.scratch_buf = vs1.scratch_buf → vs2.tarjan_reach = vs1.tarjan_reach →
       vs2.work_stk1 = vs1.work_stk1 → vs2.work_stk2 = vs1.work_stk2 →
-      (Eq ((((h.set_wlen wl2).set_wusable wu2).set_oom 0#64).toBytes.At hp) ⋆
-        ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) congExtractItesArrs vs2 ⋆ R) m' →
+      (Eq ((((h.set_wlen wl2).set_wusable wu2).set_oom 1#64).toBytes.At hp) ⋆
+        ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) congExtractItesArrs vs2 ⋆ R) m' →
       Js_p2 (tk2, psh', i2, ()) m') :
     wp Γ Q X (phase2PushAst Jstep Js_p2 hp h.tarjan_reach u0 u1 u2 sz cr32 tk2 psh2 i2) m := by
   let h1 := ((h.set_wlen wl1).set_wusable wu1).set_oom om1
@@ -473,16 +473,16 @@ private theorem phase2Done_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom om1) congExtractItesArrs vs2 ⋆ R) m' →
       Jp2 (tk', psh', i2 + 1#64, ()) m')
     (hOom : ∀ (wl2 wu2 : BitVec 64) (vs2 : ArrVals) (psh' : Bool) (m' : Mem 64),
-      DenseHdrBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) →
-      CongCapBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) →
-      ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) congExtractItesArrs vs2 →
+      DenseHdrBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) →
+      CongCapBounds (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) →
+      ArrLensOk (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) congExtractItesArrs vs2 →
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl2.toNat
         vs2.arena vs2.watch_vec vs2.watch_stk →
       vs2.flags = vs1.flags → vs2.values = vs1.values → vs2.arena = vs1.arena →
       vs2.scratch_buf = vs1.scratch_buf → vs2.tarjan_reach = vs1.tarjan_reach →
       vs2.work_stk1 = vs1.work_stk1 → vs2.work_stk2 = vs1.work_stk2 →
-      (Eq ((((h.set_wlen wl2).set_wusable wu2).set_oom 0#64).toBytes.At hp) ⋆
-        ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom 0#64) congExtractItesArrs vs2 ⋆ R) m' →
+      (Eq ((((h.set_wlen wl2).set_wusable wu2).set_oom 1#64).toBytes.At hp) ⋆
+        ArrSet (((h.set_wlen wl2).set_wusable wu2).set_oom 1#64) congExtractItesArrs vs2 ⋆ R) m' →
       Js_p2 (tk2, psh', i2, ()) m') :
     wp Γ Q X (phase2DoneAst Jp2 Js_p2 hp h.tarjan_reach u0 u1 u2 cnt sz cr32 tk2 psh2 i2) m := by
   let h1 := ((h.set_wlen wl1).set_wusable wu1).set_oom om1
@@ -968,7 +968,7 @@ public theorem phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       ⟨by rw [hi1]; omega, dd1, dd2, dd3, dd4, f1.trans e1, f2.trans e2,
                         f3.trans e3, f4.trans e4, f5.trans e5, f6.trans e6, f7.trans e7, dm3⟩
                   · intro wl3 wu3 vs3 psh' m3 dd1 dd2 dd3 dd4 f1 f2 f3 f4 f5 f6 f7 dm3
-                    exact hJs_p2 (tk2, psh', i2, wl3, wu3, 0#64, vs3) m3
+                    exact hJs_p2 (tk2, psh', i2, wl3, wu3, 1#64, vs3) m3
                       ⟨dd1, dd2, dd3, dd4, f1.trans e1, f2.trans e2, f3.trans e3,
                         f4.trans e4, f5.trans e5, f6.trans e6, f7.trans e7, dm3⟩
         · ftactic =>

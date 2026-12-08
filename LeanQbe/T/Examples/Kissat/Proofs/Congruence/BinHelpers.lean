@@ -315,10 +315,10 @@ public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
       dense_nonzero := hc.dense_nonzero }
   exact ⟨hcfg, hlen', hc', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har, hft, hws1, hscr⟩
 
-public theorem eb_reset_oom_ant_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem eb_set_oom_ant_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     (hc : CongDenseCore F0 F_cur h vs) (hlen : ArrLensOk h congExtractBinsArrs vs) :
-    let h' := (h.set_oom 0#64).set_ant_sz 1#64
+    let h' := (h.set_oom 1#64).set_ant_sz 1#64
     h.CfgEq h' ∧ ArrLensOk h' congExtractBinsArrs vs ∧ CongDenseCore F0 F_cur h' vs := by
   intro h'
   have hlen' : ArrLensOk h' congExtractBinsArrs vs :=

@@ -535,7 +535,7 @@ private theorem eb_core_with_wstk {F0 : CNF Nat} {F_cur : List (List Nat)}
                    .jnz (Arg.var p10.fst)
                      (.let_ { sig := [i64, i64], code := .add i64,
                               args := (Arg.var hp, Arg.imm 760, ()) } fun p11 =>
-                      .store (.imm (t := i64) 0) (Arg.var p11.fst)
+                      .store (.imm (t := i64) 1) (Arg.var p11.fst)
                         (.let_ { sig := [i64, i64], code := .add i64,
                                  args := (Arg.var hp, Arg.imm 1136, ()) } fun p12 =>
                          .store (.imm (t := i64) 1) (Arg.var p12.fst)
@@ -713,9 +713,9 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
             hgu'' hm''
         rw [wp_let_cmp_eq _ _ rfl]
         refine ⟨fun hc => ?_, fun _ => ?_⟩
-        · obtain ⟨hcfg_r, hlen_r, hc_r⟩ := eb_reset_oom_ant_dense hc'' hlen''
+        · obtain ⟨hcfg_r, hlen_r, hc_r⟩ := eb_set_oom_ant_dense hc'' hlen''
           let h_r := ((addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
-            qsi' qss' qf' ql' hl').set_oom 0#64).set_ant_sz 1#64
+            qsi' qss' qf' ql' hl').set_oom 1#64).set_ant_sz 1#64
           sym =>
             fsteps
             · ftactic => {

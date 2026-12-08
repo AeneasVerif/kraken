@@ -110,7 +110,7 @@ bool kissat_enter_dense_mode_opts(FullHdr *h, bool connect_large, bool flush_bin
           while (k < sz) {
             u32 lit = ar[p + 3ULL + (u64)k];
             if (!kissat_push_watch(h, lit, sz & PW_LIT_MASK, (u32)p, 2u)) {
-              h->oom = 0ULL; kissat_sparse_collect(h); return false;
+              h->oom = 1ULL; kissat_sparse_collect(h); return false;
             }
             k = k + 1u;
           }

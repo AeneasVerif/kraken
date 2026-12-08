@@ -240,11 +240,11 @@ public theorem cg_coreState_with_ant_res {F0 : CNF Nat} {F_cur : List (List Nat)
   have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
-public theorem cg_coreState_with_oom0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem cg_coreState_with_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (hst : CongCoreState F0 F_cur congAllArrs h0 h vs0 vs) :
-    CongCoreState F0 F_cur congAllArrs h0 (h.set_oom 0#64) vs0 vs := by
-  let h' := h.set_oom 0#64
+    (hst : CongCoreState F0 F_cur congAllArrs h0 h vs0 vs) (oom' : BitVec 64) :
+    CongCoreState F0 F_cur congAllArrs h0 (h.set_oom oom') vs0 vs := by
+  let h' := h.set_oom oom'
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congAllArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha

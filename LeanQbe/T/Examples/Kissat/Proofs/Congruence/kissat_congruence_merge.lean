@@ -263,7 +263,7 @@ private theorem mergeState_set_inconsistent {F0 : CNF Nat} {F_cur : List (List N
 private theorem mergeState_set_oom_ant {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
     (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs) :
-    MergeStateOk F0 F_cur h0 ((h.set_oom 0#64).set_ant_sz 1#64) ar ft0 gu0 vs :=
+    MergeStateOk F0 F_cur h0 ((h.set_oom 1#64).set_ant_sz 1#64) ar ft0 gu0 vs :=
   ⟨hm.cfg, cg_denseHdrBounds_of_same hm.bounds rfl rfl rfl rfl rfl rfl, hm.arr_lens,
     { hm.trail_ok with }, hm.watches_ok, hm.cur_level, hm.dense_mode, hm.dense_ne, hm.cur_vars,
     hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len, hm.delayed_len, hm.d_eq,
@@ -506,11 +506,11 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                   fsteps_nogrp
                                   · ftactic =>
                                       rename_i _ _ m4' hm4'
-                                      exact ⟨(h4.set_oom 0#64).set_ant_sz 1#64, vs4,
+                                      exact ⟨(h4.set_oom 1#64).set_ant_sz 1#64, vs4,
                                         mergeState_set_oom_ant hst4,
                                         by
                                           rw [← ArrSet.congr_hdr (h := h4)
-                                            (h' := (h4.set_oom 0#64).set_ant_sz 1#64) rfl]
+                                            (h' := (h4.set_oom 1#64).set_ant_sz 1#64) rfl]
                                           simpa only [FullHdr.At, sep_assoc] using hm4'⟩
                                   · ftactic =>
                                       have hm4_bin : (Eq (h4.At hp) ⋆
@@ -568,11 +568,11 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                                   fsteps_nogrp
                                                   · ftactic =>
                                                       rename_i _ _ m5' hm5'
-                                                      exact ⟨(h5.set_oom 0#64).set_ant_sz 1#64,
+                                                      exact ⟨(h5.set_oom 1#64).set_ant_sz 1#64,
                                                         vs5, mergeState_set_oom_ant hst5,
                                                         by
                                                           rw [← ArrSet.congr_hdr (h := h5) (h' :=
-                                                            (h5.set_oom 0#64).set_ant_sz 1#64) rfl]
+                                                            (h5.set_oom 1#64).set_ant_sz 1#64) rfl]
                                                           simpa only [FullHdr.At, sep_assoc]
                                                             using hm5'⟩
                                                   · ftactic => exact ⟨h5, vs5, hst5, hm5_pack⟩
