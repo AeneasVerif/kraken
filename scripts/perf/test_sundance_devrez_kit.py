@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""Deterministic offline unit and integration tests for SUN-ROAD-9 DevRez kit.
+
+Covers:
+  1. `bench/sundance/remote_sundance_runner.c`: static ELF64 build, 4-stage timing
+     (`solve_only_ms`, `solve_emit_ms`, `check_ms`, `total_certified_ms`, `cert_bytes`)
+     in `sundance_bench_v1` JSONL, ABBA interleaving, multi-worker `--jobs`, `subArt`
+     fail-close, integrity failure detection, and process-group `SIGKILL` timeouts.
+  2. `scripts/perf/stage_sundance_static.py`: dry-run plan, corpus SHA-256 staging,
+     and real end-to-end Sundance C0 solver + verified checker execution.
+  3. `bench/sundance/run_devrez.sh`: `--verify-bins-only` (`x86_64` & `aarch64`),
+     `>1h` duration guard, SmartNIC `0xd0c` rejection, and `trap cleanup EXIT`
+     zero-leak `POST_AUDIT`.
+  4. 9th C0 compiler gate `--include-sundance-check` in `c0_8suite_profile.py` and
+     `stage_c0_8suite_static.py` (default OFF preserving 8-suite behavior).
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+
+PERF_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = PERF_DIR.parents[1]
+if str(PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(PERF_DIR))
+
+import asm_census as ac  # noqa: E402
+import bench_util as bu  # noqa: E402
+import c0_8suite_profile as prof  # noqa: E402
+import stage_c0_8suite_static as stg8  # noqa: E402
+import stage_sundance_static as stg_sun  # noqa: E402
+
+
+def build_minimal_cpcp_bytes(opcodes: list[int]) -> bytes:
+    """Build a minimal valid 64B-header CPCP v1 step stream for subcert_kinds inspection."""
+    step_words: list[int] = []
+    for i, opc in enumerate(opcodes):
+        step_words.extend([opc & 0xFFFF, i, 0, 0])
+    hdr = bytearray(64)
+    struct.pack_into("<I", hdr, 0, 0x50435043)  # "CPCP"
+    struct.pack_into("<I", hdr, 4, 1)           # version 1
+    struct.pack_into("<I", hdr, 28, len(opcodes))
+    struct.pack_into("<I", hdr, 32, len(step_words))
+    body = b"".join(struct.pack("<I", w) for w in step_words)
+    pad = (8 - (len(body) % 8)) % 8
+    return bytes(hdr) + body + (b"\x00" * pad)
+
+
+def compile_host_remote_runner(out_bin: pathlib.Path) -> pathlib.Path:
+    cc_bin = stg8.resolve_cc_for_arch("x86_64")
+    with tempfile.TemporaryDirectory() as td:
+        base_link, _ = stg8.probe_static_linker(cc_bin, "x86_64", pathlib.Path(td))
+        stg_sun.compile_remote_sundance_runner(ROOT, "x86_64", cc_bin, base_link, out_bin)
+    return out_bin
+
+
+MOCK_SOLVER_AND_CHECKER_C = r"""#define _POSIX_C_SOURCE 200809L
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static void write_bytes(const char *path, const uint8_t *buf, size_t n) {
+  if (!path) return;
+  FILE *f = fopen(path, "wb");
+  if (!f) exit(2);
+  if (n > 0 && fwrite(buf, 1, n, f) != n) exit(2);
+  fclose(f);
+}
+
+static void wr32(uint8_t *p, size_t off, uint32_t v) {
+  p[off] = (uint8_t)(v & 0xFFu);
+  p[off + 1] = (uint8_t)((v >> 8) & 0xFFu);
+  p[off + 2] = (uint8_t)((v >> 16) & 0xFFu);
+  p[off + 3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+int main(int argc, char **argv) {
+#ifdef IS_CHECKER
+  const char *prob_p = NULL, *cert_p = NULL;
+  int exit_zero = 0;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--work-mb") == 0) { i++; }
+    else if (strcmp(argv[i], "--json") == 0) {}
+    else if (strcmp(argv[i], "--exit-zero") == 0) { exit_zero = 1; }
+    else if (!prob_p) prob_p = argv[i];
+    else cert_p = argv[i];
+  }
+  FILE *cf = cert_p ? fopen(cert_p, "rb") : NULL;
+  if (!cf) return 2;
+  uint8_t buf[128];
+  size_t n = fread(buf, 1, sizeof(buf), cf);
+  fclose(cf);
+  /* Reject if cert contains subArt (0x0088) or corrupt sentinel byte 0xFE at offset 60. */
+  int rc = 1;
+  if (n < 64 || buf[60] == 0xFEu) rc = 0;
+  if (n >= 68) {
+    uint32_t opc = (uint32_t)buf[64] | ((uint32_t)buf[65] << 8);
+    if (opc == 0x0088u) rc = 0;
+  }
+  printf("{\"check_rc\":%d,\"check_ms\":0.420,\"prob_bytes\":64,\"cert_bytes\":%zu,\"cert_steps\":2}\n",
+         rc, n);
+  return exit_zero ? 0 : (rc == 1 ? 0 : 1);
+#else
+  const char *mode = "certified";
+  const char *emit_prob = NULL, *emit_cert = NULL, *emit_mdl = NULL;
+  const char *in_p = NULL, *mdl_in = NULL;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
+    else if (strcmp(argv[i], "--work-mb") == 0 && i + 1 < argc) i++;
+    else if (strcmp(argv[i], "--emit-prob") == 0 && i + 1 < argc) emit_prob = argv[++i];
+    else if (strcmp(argv[i], "--emit-cert") == 0 && i + 1 < argc) emit_cert = argv[++i];
+    else if (strcmp(argv[i], "--emit-model") == 0 && i + 1 < argc) emit_mdl = argv[++i];
+    else if (strcmp(argv[i], "--json-telem") == 0) {}
+    else if (!in_p) in_p = argv[i];
+    else mdl_in = argv[i];
+  }
+  (void)mdl_in;
+  const char *order_log = getenv("MOCK_SUN_ORDER_LOG");
+  if (order_log && strcmp(mode, "solve-only") == 0 && in_p) {
+    FILE *lf = fopen(order_log, "a");
+    if (lf) { fprintf(lf, "%s:%s\n", LANE_TAG, in_p); fclose(lf); }
+  }
+  if (strcmp(mode, "check-model") == 0) {
+    printf("{\"mode\":\"check-model\",\"model_ok\":1,\"internal_ms\":0.050}\n");
+    return 0;
+  }
+  FILE *f = fopen(in_p, "rb");
+  if (!f) return 2;
+  char tag[128];
+  memset(tag, 0, sizeof(tag));
+  (void)fread(tag, 1, sizeof(tag) - 1, f);
+  fclose(f);
+
+  if (strstr(tag, "HANG") != NULL) {
+    pid_t ch = fork();
+    if (ch == 0) { sleep(30); _exit(0); }
+    sleep(30);
+    return 0;
+  }
+  if (strstr(tag, "CONTRA") != NULL && strcmp(LANE_TAG, "laneB") == 0) {
+    tag[0] = '\0';
+    strcpy(tag, "CASE_SAT");
+  }
+  if (strstr(tag, "CASE_SAT") != NULL) {
+    if (strcmp(mode, "solve-only") == 0) {
+      printf("{\"mode\":\"solve-only\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"internal_ms\":1.250}\n");
+      return 10;
+    }
+    uint8_t prob[64], mdl[16];
+    memset(prob, 0, sizeof(prob));
+    memset(mdl, 0, sizeof(mdl));
+    wr32(prob, 0, 0x31435043u);
+    wr32(mdl, 0, 0x4D544153u);
+    write_bytes(emit_prob, prob, sizeof(prob));
+    write_bytes(emit_mdl, mdl, sizeof(mdl));
+    printf("{\"mode\":\"solve-emit\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"prob_bytes\":64,\"cert_bytes\":0,\"cert_steps\":0,\"internal_ms\":1.500,\"telem_hash\":\"0x1111222233334444\"}\n");
+    return 10;
+  }
+
+  int is_subart = (strstr(tag, "CASE_SUBART") != NULL);
+  int is_badcert = (strstr(tag, "CASE_BADCERT") != NULL);
+  if (strcmp(mode, "solve-only") == 0) {
+    printf("{\"mode\":\"solve-only\",\"verdict\":\"unsat\",\"rc\":20,\"engine_id\":4,\"n_nodes\":20,\"n_asserts\":3,\"internal_ms\":2.100}\n");
+    return 20;
+  }
+  uint8_t prob[64], cert[96];
+  memset(prob, 0, sizeof(prob));
+  memset(cert, 0, sizeof(cert));
+  wr32(prob, 0, 0x31435043u);
+  wr32(cert, 0, 0x50435043u);
+  wr32(cert, 4, 1u);
+  wr32(cert, 28, 2u);
+  wr32(cert, 32, 8u);
+  if (is_badcert) cert[60] = 0xFEu;
+  wr32(cert, 64, is_subart ? 0x0088u : 0x0084u);
+  wr32(cert, 80, 0x0083u);
+  write_bytes(emit_prob, prob, sizeof(prob));
+  write_bytes(emit_cert, cert, sizeof(cert));
+  printf("{\"mode\":\"solve-emit\",\"verdict\":\"unsat\",\"rc\":20,\"engine_id\":4,\"n_nodes\":20,\"n_asserts\":3,\"prob_bytes\":64,\"cert_bytes\":96,\"cert_steps\":2,\"internal_ms\":2.750,\"telem_hash\":\"0xabcdef0123456789\"}\n");
+  return 20;
+#endif
+}
+"""
+
+
+class TestSundanceDevRezKit(unittest.TestCase):
+    def test_stage_sundance_dry_run_and_corpus_materialization(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_sundance_static.py"),
+             "--arch", "both", "--tier", "dev", "--dry-run"],
+            capture_output=True, text=True, check=True,
+        )
+        plan = json.loads(proc.stdout)
+        self.assertEqual(plan["arches"], ["x86_64", "aarch64"])
+        self.assertEqual(plan["estimated_instances"], 324)
+        self.assertEqual(
+            plan["binaries_per_arch"],
+            ["sundance_c", "sundance_qbe", "sundance_chk_c", "sundance_chk_qbe", "remote_sundance_runner"],
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = pathlib.Path(td)
+            rows = stg_sun.stage_sundance_corpus(ROOT, tier="smoke", out_dir=out_dir)
+            self.assertEqual(len(rows), 16)
+            smt2_rows = [r for r in rows if r["kind"] == "smt2"]
+            chk_rows = [r for r in rows if r["kind"] == "cpc1_chk"]
+            self.assertEqual(len(smt2_rows), 12)
+            self.assertEqual(len(chk_rows), 4)
+            for r in rows:
+                self.assertTrue((out_dir / r["rel_path"]).is_file())
+                if r["kind"] == "cpc1_chk":
+                    self.assertTrue((out_dir / r["cert_rel"]).is_file())
+
+    def test_remote_runner_static_elf64_and_cli_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            runner = compile_host_remote_runner(pathlib.Path(td) / "remote_sundance_runner")
+            info = bu.inspect_elf_static(runner)
+            self.assertEqual(info["elf_arch"], "x86_64")
+            self.assertFalse(info["has_pt_interp"])
+            self.assertFalse(info["has_pt_dynamic"])
+
+            h = subprocess.run([str(runner), "--help"], capture_output=True, text=True)
+            self.assertEqual(h.returncode, 0)
+            self.assertIn("--instances", h.stdout + h.stderr)
+
+            bad = subprocess.run([str(runner), "--bogus-flag"], capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 2)
+
+            miss = subprocess.run([str(runner)], capture_output=True, text=True)
+            self.assertEqual(miss.returncode, 2)
+
+    def test_remote_runner_4stage_timing_abba_and_parallel_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            (tdir / "bin").mkdir()
+            (tdir / "smt2").mkdir()
+            (tdir / "micro").mkdir()
+            runner = compile_host_remote_runner(tdir / "bin/remote_sundance_runner")
+            cc = shutil.which("gcc") or shutil.which("clang")
+            assert cc is not None
+
+            mock_src = tdir / "mock.c"
+            mock_src.write_text(MOCK_SOLVER_AND_CHECKER_C, encoding="utf-8")
+            subprocess.run([cc, "-std=c99", "-O2", '-DLANE_TAG="laneA"', str(mock_src), "-o", str(tdir / "bin/sol_a")], check=True)
+            subprocess.run([cc, "-std=c99", "-O2", '-DLANE_TAG="laneB"', str(mock_src), "-o", str(tdir / "bin/sol_b")], check=True)
+            subprocess.run([cc, "-std=c99", "-O2", "-DIS_CHECKER", str(mock_src), "-o", str(tdir / "bin/chk_qbe")], check=True)
+
+            (tdir / "smt2/u1.smt2").write_text("CASE_UNSAT\n", encoding="utf-8")
+            (tdir / "smt2/s1.smt2").write_text("CASE_SAT\n", encoding="utf-8")
+            (tdir / "smt2/bv_art.smt2").write_text("CASE_SUBART\n", encoding="utf-8")
+            (tdir / "micro/c1.prob").write_bytes(b"CPC1" + b"\x00" * 60)
+            (tdir / "micro/c1.cert").write_bytes(build_minimal_cpcp_bytes([0x0082, 0x0083]))
+
+            inst_tsv = tdir / "instances.tsv"
+            inst_tsv.write_text(
+                "#id\ttheory\tkind\trel_path\tsha256\texpected\tcert_rel\n"
+                "u1\tQF_LIA\tsmt2\tsmt2/u1.smt2\tsha_u1\tunsat\t-\n"
+                "s1\tQF_LIA\tsmt2\tsmt2/s1.smt2\tsha_s1\tsat\t-\n"
+                "bv_art\tQF_BV\tsmt2\tsmt2/bv_art.smt2\tsha_art\tany\t-\n"
+                "c1\tQF_UF\tcpc1_chk\tmicro/c1.prob\tsha_c1\tunsat\tmicro/c1.cert\n",
+                encoding="utf-8",
+            )
+            lanes_tsv = tdir / "lanes.tsv"
+            lanes_tsv.write_text(
+                "#lane_id\tkind\tsolver_bin\tchecker_bin\talt_checker_bin\n"
+                "sun_qbe_x64\tsundance_4stage\tbin/sol_a\tbin/chk_qbe\t-\n"
+                "sun_c0_x64\tsundance_4stage\tbin/sol_b\tbin/chk_qbe\t-\n"
+                "sun_chk_qbe\tchecker_only\tbin/chk_qbe\t-\t-\n",
+                encoding="utf-8",
+            )
+
+            order_log = tdir / "order.log"
+            out_abba = tdir / "abba.jsonl"
+            env = dict(os.environ)
+            env["MOCK_SUN_ORDER_LOG"] = str(order_log)
+            res = subprocess.run(
+                [
+                    str(runner), "--bundle-dir", str(tdir),
+                    "--instances", str(inst_tsv), "--lanes", str(lanes_tsv),
+                    "--out", str(out_abba), "--run-id", "test_run", "--git-sha", "abc123456",
+                    "--arch", "x86_64", "--suite-tier", "dev",
+                    "--reps", "2", "--jobs", "1", "--order", "abba", "--no-pin",
+                ],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("integrity_failures=0", res.stderr)
+
+            # Verify ABBA lane interleaving (`A, B, B, A`) per smt2 instance.
+            tags = [ln.split(":", 1)[0] for ln in order_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(tags[:4], ["laneA", "laneB", "laneB", "laneA"])
+
+            rows = [json.loads(ln) for ln in out_abba.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            # 3 smt2 * 2 lanes * 2 reps (12) + 1 cpc1_chk * 1 lane * 2 reps (2) = 14 rows
+            self.assertEqual(len(rows), 14)
+            for r in rows:
+                self.assertEqual(r["schema"], "sundance_bench_v1")
+                self.assertIsNone(r["error_tag"])
+
+            u_row = next(r for r in rows if r["instance_id"] == "u1" and r["lane"] == "sun_qbe_x64")
+            self.assertEqual(u_row["verdict"], "unsat")
+            self.assertEqual(u_row["proof_mode"], "cpcp_checked")
+            self.assertAlmostEqual(u_row["solve_only_ms"], 2.100, places=3)
+            self.assertAlmostEqual(u_row["solve_emit_ms"], 2.750, places=3)
+            self.assertAlmostEqual(u_row["check_ms"], 0.420, places=3)
+            self.assertAlmostEqual(u_row["total_certified_ms"], 3.170, places=3)
+            self.assertAlmostEqual(u_row["proof_emit_ms"], 0.650, places=3)
+            self.assertEqual(u_row["cert_bytes"], 96)
+            self.assertEqual(u_row["prob_bytes"], 64)
+            self.assertEqual(u_row["cert_steps"], 2)
+            self.assertEqual(u_row["subcert_kinds"], ["subLfk", "subLrat"])
+            self.assertEqual(u_row["check_rc"], 1)
+
+            s_row = next(r for r in rows if r["instance_id"] == "s1" and r["lane"] == "sun_qbe_x64")
+            self.assertEqual(s_row["verdict"], "sat")
+            self.assertEqual(s_row["proof_mode"], "model_checked")
+            self.assertTrue(s_row["model_ok"])
+            self.assertEqual(s_row["cert_bytes"], 0)
+            self.assertAlmostEqual(s_row["check_ms"], 0.0, places=3)
+            self.assertAlmostEqual(s_row["total_certified_ms"], s_row["solve_emit_ms"], places=3)
+
+            art_row = next(r for r in rows if r["instance_id"] == "bv_art")
+            self.assertEqual(art_row["verdict"], "unknown")
+            self.assertEqual(art_row["proof_mode"], "subart_failclosed")
+            self.assertEqual(art_row["check_rc"], 0)
+
+            chk_row = next(r for r in rows if r["instance_id"] == "c1")
+            self.assertEqual(chk_row["lane"], "sun_chk_qbe")
+            self.assertEqual(chk_row["verdict"], "unsat")
+            self.assertEqual(chk_row["subcert_kinds"], ["subCc", "subLrat"])
+            self.assertAlmostEqual(chk_row["check_ms"], 0.420, places=3)
+
+            # Verify parallel `--jobs 2` worker pool serializes subcert_kinds & 4-stage fields identically.
+            out_par = tdir / "par.jsonl"
+            subprocess.run(
+                [
+                    str(runner), "--bundle-dir", str(tdir),
+                    "--instances", str(inst_tsv), "--lanes", str(lanes_tsv),
+                    "--out", str(out_par), "--reps", "1", "--jobs", "2", "--no-pin",
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            par_rows = [json.loads(ln) for ln in out_par.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(par_rows), 7)
+            par_u = next(r for r in par_rows if r["instance_id"] == "u1" and r["lane"] == "sun_qbe_x64")
+            self.assertEqual(par_u["subcert_kinds"], ["subLfk", "subLrat"])
+            self.assertAlmostEqual(par_u["total_certified_ms"], 3.170, places=3)
+
+    def test_remote_runner_integrity_failures_and_sigkill_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            (tdir / "bin").mkdir()
+            (tdir / "smt2").mkdir()
+            runner = compile_host_remote_runner(tdir / "bin/remote_sundance_runner")
+            cc = shutil.which("gcc") or shutil.which("clang")
+            assert cc is not None
+            mock_src = tdir / "mock.c"
+            mock_src.write_text(MOCK_SOLVER_AND_CHECKER_C, encoding="utf-8")
+            subprocess.run([cc, "-std=c99", "-O2", '-DLANE_TAG="laneA"', str(mock_src), "-o", str(tdir / "bin/sol_a")], check=True)
+            subprocess.run([cc, "-std=c99", "-O2", '-DLANE_TAG="laneB"', str(mock_src), "-o", str(tdir / "bin/sol_b")], check=True)
+            subprocess.run([cc, "-std=c99", "-O2", "-DIS_CHECKER", str(mock_src), "-o", str(tdir / "bin/chk_qbe")], check=True)
+
+            (tdir / "smt2/badcert.smt2").write_text("CASE_BADCERT\n", encoding="utf-8")
+            (tdir / "smt2/contra.smt2").write_text("CONTRA\n", encoding="utf-8")
+            (tdir / "smt2/hang.smt2").write_text("HANG\n", encoding="utf-8")
+
+            lanes_tsv = tdir / "lanes.tsv"
+            lanes_tsv.write_text(
+                "#lane_id\tkind\tsolver_bin\tchecker_bin\talt_checker_bin\n"
+                "sun_qbe_x64\tsundance_4stage\tbin/sol_a\tbin/chk_qbe\t-\n"
+                "sun_c0_x64\tsundance_4stage\tbin/sol_b\tbin/chk_qbe\t-\n",
+                encoding="utf-8",
+            )
+
+            # 1) Corrupted CPCP cert + cross-lane SAT/UNSAT contradiction -> exit 1
+            inst_bad = tdir / "inst_bad.tsv"
+            inst_bad.write_text(
+                "badc\tQF_LIA\tsmt2\tsmt2/badcert.smt2\tsha1\tunsat\t-\n"
+                "cont\tQF_LIA\tsmt2\tsmt2/contra.smt2\tsha2\tany\t-\n",
+                encoding="utf-8",
+            )
+            out_bad = tdir / "bad.jsonl"
+            r_fail = subprocess.run(
+                [str(runner), "--bundle-dir", str(tdir), "--instances", str(inst_bad),
+                 "--lanes", str(lanes_tsv), "--out", str(out_bad), "--no-pin"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(r_fail.returncode, 1)
+            bad_rows = [json.loads(ln) for ln in out_bad.read_text(encoding="utf-8").splitlines()]
+            tags = {r["error_tag"] for r in bad_rows if r["error_tag"]}
+            self.assertIn("cert_check_failed", tags)
+            self.assertIn("verdict_contradiction", tags)
+
+            # 2) Hanging process group killed cleanly at --timeout 0.25s
+            inst_hang = tdir / "inst_hang.tsv"
+            inst_hang.write_text("hg\tQF_LIA\tsmt2\tsmt2/hang.smt2\tsha3\tany\t-\n", encoding="utf-8")
+            out_hang = tdir / "hang.jsonl"
+            subprocess.run(
+                [str(runner), "--bundle-dir", str(tdir), "--instances", str(inst_hang),
+                 "--lanes", str(lanes_tsv), "--out", str(out_hang),
+                 "--timeout", "0.25", "--no-pin"],
+                capture_output=True, text=True, check=True,
+            )
+            hang_rows = [json.loads(ln) for ln in out_hang.read_text(encoding="utf-8").splitlines()]
+            self.assertTrue(all(r["verdict"] == "timeout" for r in hang_rows))
+
+    def test_real_sundance_c0_4stage_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bdir = pathlib.Path(td) / "bundle_x64"
+            manifest = stg_sun.stage_sundance_arch_bundle(
+                arch="x86_64", out_dir=bdir, tier="smoke", limit=4, jobs=8, skip_qbe=True,
+            )
+            self.assertIn("sundance_c", manifest["binaries"])
+            self.assertIn("sundance_chk_c", manifest["binaries"])
+            self.assertIn("remote_sundance_runner", manifest["binaries"])
+
+            out_jsonl = pathlib.Path(td) / "real_results.jsonl"
+            subprocess.run(
+                [
+                    str(bdir / "bin/remote_sundance_runner"),
+                    "--bundle-dir", str(bdir),
+                    "--instances", str(bdir / "instances.tsv"),
+                    "--lanes", str(bdir / "lanes.tsv"),
+                    "--out", str(out_jsonl),
+                    "--timeout", "5.0",
+                    "--no-pin",
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            rows = [json.loads(ln) for ln in out_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertGreaterEqual(len(rows), 8)
+            self.assertTrue(all(r["error_tag"] is None for r in rows))
+            unsat_rows = [r for r in rows if r["lane"] == "sun_c0_x64" and r["verdict"] == "unsat"]
+            self.assertGreaterEqual(len(unsat_rows), 1)
+            for ur in unsat_rows:
+                self.assertEqual(ur["check_rc"], 1)
+                self.assertGreater(ur["cert_bytes"], 64)
+                self.assertGreaterEqual(ur["total_certified_ms"], ur["solve_emit_ms"])
+
+    def test_run_devrez_sh_verify_bins_only_and_mocked_4layer_lifecycle(self) -> None:
+        run_sh = ROOT / "bench/sundance/run_devrez.sh"
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            # 1) Compile real minimal static ELF64 binaries for BOTH x86_64 and aarch64 and test --verify-bins-only.
+            for arch in ("x86_64", "aarch64"):
+                adir = tdir / f"bins_{arch}"
+                adir.mkdir()
+                cc = ac.find_cc(arch)
+                base_link, _ = stg8.probe_static_linker(cc, arch, tdir)
+                stg_sun.compile_remote_sundance_runner(
+                    ROOT, arch, cc, base_link, adir / "remote_sundance_runner"
+                )
+                ok = subprocess.run(
+                    ["bash", str(run_sh), "--verify-bins-only", arch, str(adir)],
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertIn("0 PT_INTERP", ok.stdout)
+
+            # Wrong-arch check must fail closed.
+            wrong = subprocess.run(
+                ["bash", str(run_sh), "--verify-bins-only", "aarch64", str(tdir / "bins_x86_64")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(wrong.returncode, 0)
+
+            # >1h duration must be rejected before touching DevRez.
+            over_dur = subprocess.run(
+                ["bash", str(run_sh), "--duration", "2h", "--local-only"],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(over_dur.returncode, 0)
+            self.assertIn("1h cap", over_dur.stderr + over_dur.stdout)
+
+            # 2) Mocked 4-layer DevRez lifecycle (normal completion + SmartNIC 0xd0c abort -> 0 leaked leases).
+            mock_bin = tdir / "mock_bin"
+            mock_bin.mkdir()
+            lease_state = tdir / "active_lease.txt"
+
+            def _write_exe(name: str, body: str) -> pathlib.Path:
+                p = mock_bin / name
+                p.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body + "\n", encoding="utf-8")
+                p.chmod(0o755)
+                return p
+
+            _write_exe("gcertstatus", "exit 0")
+            _write_exe("ssh-add", "echo 'ecdsa-sha2-nistp256 AAAAE2VjZHNh id_ecdsa_google'")
+            res_par = _write_exe(
+                "reservation.par",
+                f"""STATE="{lease_state}"
+if [[ "${{2:-}}" == "list" ]]; then
+  if [[ -s "$STATE" ]]; then
+    LID="$(cat "$STATE")"
+    printf '[{{"reservation_id":"%s","hostnames":["athena42"]}}]\\n' "$LID"
+  else
+    echo '[]'
+  fi
+elif [[ "${{2:-}}" == "request" ]]; then
+  echo 'lease-sun-99' >"$STATE"
+  echo '{{"reservation_id":"lease-sun-99","hostnames":["athena42"]}}'
+elif [[ "${{1:-}}" == "release" ]]; then
+  rm -f "$STATE"
+  echo 'released'
+fi""",
+            )
+            ne_cli = _write_exe(
+                "node_entities_cli",
+                """cat <<'EOF'
+Entity 0:
+  type: DIORITE_ACC
+  arch: ARM64
+  hostname: athena42-acc
+Entity 1:
+  type: HOST
+  arch: ARM64
+  hostname: athena42-n1
+EOF""",
+            )
+            _write_exe(
+                "ssh",
+                """CMD="${@: -1}"
+if [[ "$CMD" == *"lscpu"* ]]; then
+  if [[ "${MOCK_SMARTNIC_TRAP:-0}" == "1" ]]; then
+    printf 'aarch64\\nModel name: Neoverse-N1\\nModel: 0xd0c\\nCPU(s): 16\\n'
+  else
+    printf 'Linux athena42-n1 aarch64\\nArchitecture: aarch64\\nModel name: Neoverse-V2\\nCPU(s): 72\\n'
+  fi
+elif [[ "$CMD" == *"tar -xzf"* ]]; then
+  cat >/dev/null
+fi""",
+            )
+            _write_exe(
+                "scp",
+                """DST="${@: -1}"
+printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST" """,
+            )
+
+            # Prepare minimal valid aarch64 bundle dir.
+            arm_bundle = tdir / "arm_bundle"
+            (arm_bundle / "bin").mkdir(parents=True)
+            shutil.copy2(tdir / "bins_aarch64/remote_sundance_runner", arm_bundle / "bin/remote_sundance_runner")
+            (arm_bundle / "instances.tsv").write_text("#id\ttheory\tkind\trel\tsha\texp\tcert\n", encoding="utf-8")
+            (arm_bundle / "lanes.tsv").write_text("#lane\tkind\tsol\tchk\talt\n", encoding="utf-8")
+
+            base_env = dict(
+                os.environ,
+                PATH=f"{mock_bin}:{os.environ.get('PATH', '')}",
+                SSH_AUTH_SOCK="/tmp/mock_sock",
+                SUNDANCE_DEVREZ_RES_BIN=str(res_par),
+                SUNDANCE_DEVREZ_NE_BIN=str(ne_cli),
+            )
+
+            # (a) Normal mocked aarch64 DevRez run -> skips DIORITE_ACC, lands on athena42-n1, releases lease!
+            out_ok = tdir / "out_ok"
+            ok_run = subprocess.run(
+                ["bash", str(run_sh), "--arch", "aarch64", "--tier", "dev",
+                 "--bundle-dir", str(arm_bundle), "--out-dir", str(out_ok)],
+                env=base_env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("RESOLVED COMPUTE_FQDN=athena42-n1.prod.google.com", ok_run.stdout)
+            self.assertIn("POST_AUDIT: []", ok_run.stdout)
+            self.assertFalse(lease_state.exists())
+            self.assertTrue((out_ok / "aarch64/results.jsonl").is_file())
+
+            # (b) SmartNIC 0xd0c 16-core trap -> aborts with rc=6 AND releases lease in EXIT trap!
+            env_nic = dict(base_env, MOCK_SMARTNIC_TRAP="1")
+            nic_run = subprocess.run(
+                ["bash", str(run_sh), "--arch", "aarch64", "--tier", "dev",
+                 "--bundle-dir", str(arm_bundle), "--out-dir", str(tdir / "out_nic")],
+                env=env_nic, capture_output=True, text=True,
+            )
+            self.assertEqual(nic_run.returncode, 6)
+            self.assertIn("Diorite SmartNIC", nic_run.stderr)
+            self.assertIn("POST_AUDIT: []", nic_run.stdout)
+            self.assertFalse(lease_state.exists())
+
+    def test_9th_c0_compiler_gate_include_sundance_check(self) -> None:
+        # 1) Default OFF: 8 suites, 29 workloads (100% unchanged).
+        self.assertEqual(len(prof.SUITES_ALL), 8)
+        self.assertEqual(prof.parse_suites("all"), prof.SUITES_ALL)
+        d8 = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_c0_8suite_static.py"),
+             "--arch", "both", "--dry-run"],
+            capture_output=True, text=True, check=True,
+        )
+        doc8 = json.loads(d8.stdout)
+        self.assertEqual(len(doc8["suites"]), 8)
+        self.assertEqual(doc8["workloads_count"], 29)
+
+        # 2) `--include-sundance-check`: 9 suites, 31 workloads, compiles all 145 C0 fns on x86_64 & aarch64!
+        self.assertEqual(prof.parse_suites("all", include_sundance_check=True), prof.SUITES_WITH_SUNDANCE)
+        self.assertEqual(stg8.expand_build_suites(["SundanceCheck"]), ["SundanceCheck"])
+        d9 = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_c0_8suite_static.py"),
+             "--arch", "both", "--include-sundance-check", "--dry-run"],
+            capture_output=True, text=True, check=True,
+        )
+        doc9 = json.loads(d9.stdout)
+        self.assertEqual(len(doc9["suites"]), 9)
+        self.assertIn("SundanceCheck", doc9["suites"])
+        self.assertEqual(doc9["workloads_count"], 31)
+
+        with tempfile.TemporaryDirectory() as td:
+            wdir = pathlib.Path(td)
+            staged = stg8.stage_fixtures(ROOT, ["SundanceCheck"], wdir)
+            self.assertEqual(len(staged), 4)
+            for arch in ("x86_64", "aarch64"):
+                specs = prof._build_clang_suite_objs(ROOT, arch, ["SundanceCheck"], wdir, jobs=4)
+                rep = ac.census_files(specs["SundanceCheck"]["objs"], arch=arch)
+                self.assertIn("sundance_check_bytes", rep.functions)
+                self.assertGreaterEqual(len(rep.functions), 145)
+
+
+if __name__ == "__main__":
+    unittest.main()
