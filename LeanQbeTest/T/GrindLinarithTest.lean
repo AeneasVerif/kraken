@@ -279,9 +279,10 @@ public theorem test_lfk_open_term_closed {α : Type} [IntModule α] [LE α] [LT 
   exact test_lfk_open_term x0 x1 x2 h0 h1 h2
     (kernel_post_of_ok (P := lfkProc (lfkWorkBytes 3 1)) rfl hdom hrun)
 
-assert_std3 test_lfk_open_term
-assert_std3 test_order_open_term
-assert_std3 test_order_open_term_closed
-assert_std3 test_lfk_open_term_closed
+#assert_std3 test_lfk_open_term
+#assert_std3 test_order_open_term
+#assert_std3 kernel_post_of_ok
+#assert_std3 test_order_open_term_closed
+#assert_std3 test_lfk_open_term_closed
 
 end LeanQbeTest.T.GrindLinarithTest

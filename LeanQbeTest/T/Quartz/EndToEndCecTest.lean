@@ -479,7 +479,6 @@ private theorem counter8_in_sz : counter8Elab.piIds.size = counter8InTy.size := 
 private theorem counter8_reg_sz : counter8Elab.flops.size = (QType.bits 8).size := rfl
 private theorem counter8_out_sz : counter8Elab.poSigs.size = (QType.bits 8).size := rfl
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` equivalence between `quartzCounter8 : QSeqModule` and the structural
 gate-level cell & DFF netlist `counter8Elab`. -/
 theorem quartzCounter8_traceEquiv_netlist :
@@ -831,7 +830,6 @@ private theorem fifo1_in_sz : fifo1Elab.piIds.size = fifo1InTy.size := rfl
 private theorem fifo1_reg_sz : fifo1Elab.flops.size = fifo1StateTy.size := rfl
 private theorem fifo1_out_sz : fifo1Elab.poSigs.size = fifo1OutTy.size := rfl
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` equivalence between `quartzFifo1 : QSeqModule` (with modular `letFn`
 methods and mixed reset) and the structural `DFF_EN` + `DFF_ARST` netlist `fifo1Elab`. -/
 theorem quartzFifo1_traceEquiv_netlist :
@@ -1219,7 +1217,6 @@ private def alu8Steps : List FraigStep := [
   .outputSat []
 ]
 
-set_option maxHeartbeats 1600000 in
 private theorem alu8_fraig_ok :
     verifyCecFraig 32
       (mergeMiterProb alu8GoldAig.toAig alu8GoldAig.outs.toList alu8ImplAig alu8ImplOuts.toList)
@@ -1230,7 +1227,6 @@ private theorem alu8_in_sz : alu8Elab.piIds.size = alu8InTy.size := rfl
 private theorem alu8_reg_sz : alu8Elab.flops.size = 0 := rfl
 private theorem alu8_out_sz : alu8Elab.poSigs.size = (QType.bits 8).size := rfl
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` combinational equivalence between `quartzAlu8 : QFns` and the structural
 shared-subtractor + De Morgan gate-level standard-cell netlist `alu8Elab`. -/
 theorem quartzAlu8_eq_netlist (x : alu8InTy.interp) (st : Bits alu8Elab.flops.size) :
@@ -1491,7 +1487,6 @@ private theorem mul4_in_sz : mul4Elab.piIds.size = mul4InTy.size := rfl
 private theorem mul4_reg_sz : mul4Elab.flops.size = 0 := rfl
 private theorem mul4_out_sz : mul4Elab.poSigs.size = (QType.bits 8).size := rfl
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` combinational equivalence between `quartzMul4Spec` and the structural
 gate-level 4×4 `AND2`+`HA`+`FA` Braun array multiplier `mul4Elab`. -/
 theorem quartzMul4_eq_netlist (x : mul4InTy.interp) (st : Bits mul4Elab.flops.size) :
@@ -1501,7 +1496,6 @@ theorem quartzMul4_eq_netlist (x : mul4InTy.interp) (st : Bits mul4Elab.flops.si
   quartzComb_eq_netlist quartzMul4Spec quartzMul4Spec_wf mul4_spec_compile mul4_elab_wf
     mul4_lower_ok mul4_in_sz mul4_reg_sz mul4_out_sz rfl 128 mul4NetSteps mul4_net_fraig_ok x st
 
-set_option maxHeartbeats 800000 in
 /-- Symbolic `Arisca.parseAig` round-trip on `encodeAigerSeq mul4SpecAig` (`<= std3`). -/
 theorem quartzMul4_arisca_parse_roundtrip :
     Arisca.parseAig ((encodeAigerSeq mul4SpecAig).map UInt8.toNat) = some mul4SpecAig.toArisca :=
@@ -1680,7 +1674,6 @@ private def secPipeScSteps : List FraigStep := [
   .outputSat []
 ]
 
-set_option maxHeartbeats 800000 in
 /-- End-to-end `<= std3` unbounded hardware noninterference for `quartzSecPipe` (proving both
 `TraceNonInterference` on the lowered `SeqCircuit` and typed `QuartzNonInterference`). -/
 theorem quartzSecPipe_nonInterference :

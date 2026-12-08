@@ -239,7 +239,17 @@ def scrSurvivesTestFuseFn : Fn :=
 
 /-! ## 3. Standard-Axiom Audit (`<= std3`, `0` sorry, `0` unsafe) -/
 
-#eval checkAllowedAxioms [
+#eval checkDeclsStd3 [
+  ``selectFlagMask_cf_neg1_zero_rfl,
+  ``selectFlagMask_cf_neg1_one_rfl,
+  ``selectFlagMask_nc_one_neg1_rfl,
+  ``selectFlagMask_nz_w8_neg1_one_rfl,
+  ``selectFlagMask_nz_w64_neg1_zero_rfl,
+  ``selectGprMask_w64_neg1_zero_rfl,
+  ``selectGprMask_w32_zero_neg1_rfl,
+  ``selectGprMask_w32_neg1_one_rfl,
+  ``testOpScr_preserves_scrConsts_rfl,
+  ``testMemScr_preserves_scrConsts_rfl,
   ``LeanQbe.T.Amd64.x64Gpr_testOpScr_spec,
   ``LeanQbe.T.Amd64.x64Gpr_testMemScr_spec,
   ``LeanQbe.T.Amd64.x64_selectFlagSeqIns_noCtl_doit,

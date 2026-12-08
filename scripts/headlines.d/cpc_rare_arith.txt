@@ -1,0 +1,27 @@
+# One per line: <module to import> <fully qualified constant>.
+# CPC PR 2.7 Library C (Cpc.Rare.Lib.Arith & Cpc.Rare.Lib.Ring ROM soundness, <= std3).
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.arithRom_encode_isSome
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.arithRom_sound
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithElimGtReal
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithAbsIntGt
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithModOverMod
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithModOverModMult
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithDivisibleElim
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithToIntElim
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithIntEqConflict
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.ruleArithIntGeqTighten
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.schemaArithRedToInt
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.schemaArithRedIntLog2
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.schemaArithRedDivTotalNegLit
+LeanQbe.T.Examples.Cpc.Rare.Lib.Arith LeanQbe.T.Examples.Cpc.Rare.Lib.Arith.schemaArithRedModTotalSym
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ringRom_encode_isSome
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ringRom_sound
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingIntCollectCoeff
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingIntAddDropZeroV
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingRealLeftDistrib
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingToRealMul
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingBvNegMulOnes
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingBvAddDropZeroV
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingBvPolyNormEq
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingIntPolyNormRelLtNeg
+LeanQbe.T.Examples.Cpc.Rare.Lib.Ring LeanQbe.T.Examples.Cpc.Rare.Lib.Ring.ruleRingRealPolyNormRelGeNeg

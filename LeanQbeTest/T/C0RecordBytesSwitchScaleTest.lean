@@ -486,8 +486,8 @@ meta section
 
 open Lean LeanQbeTest.T.Common.AxiomAudit
 
-#eval show MetaM Unit from do
-  checkAllowedAxioms
+#eval show CoreM Unit from
+  checkDeclsStd3
     [ ``arrRec_bij
     , ``arr_const_rw_wp
     , ``arr_dyn_read_wp

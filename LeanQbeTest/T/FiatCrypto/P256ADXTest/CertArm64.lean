@@ -86,7 +86,7 @@ private noncomputable def p256Arm64RealRaw : Realization arm64ByteSem p256Unit :
     p256Arm64_abiClean_priv p256Arm64_noLitAddr
 
 /-- Verified AArch64 `CodeImage` for `p256Unit`. -/
-@[expose] public def p256Arm64CodeImage : CodeImage := p256Arm64Img.image
+public def p256Arm64CodeImage : CodeImage := p256Arm64Img.image
 
 public theorem p256Arm64Real_lift :
     ∀ {fn abi dom post},

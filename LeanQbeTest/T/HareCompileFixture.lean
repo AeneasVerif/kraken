@@ -9,6 +9,8 @@ public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Native.Portable
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Arch-Free Hare Compiler Test Fixture (`HareCompileFixture`)
@@ -596,5 +598,18 @@ def hareCount64BreakProc : NativeProc :=
     fun _ obs => obs.rc = 3#64, hareCount64_callSpec hareCount64Fn_break_wp⟩
 
 end
+
+#assert_std3 deferNeverCallMod_wf
+#assert_std3 deferNeverCallMod_wp
+#assert_std3 deferNeverCallMod_toT_ok
+#assert_std3 harePipelineMod_wf
+#assert_std3 harePipelineMod_wp
+#assert_std3 harePipelineMod_toT_ok
+#assert_std3 hareCount64Fn_wf
+#assert_std3 hareCount64Mod_acyc
+#assert_std3 hareCount64Mod_ok
+#assert_std3 hareCount64Fn_done_wp
+#assert_std3 hareCount64Fn_break_wp
+#assert_std3 hareCount64_callSpec
 
 end LeanQbeTest.T.HareCompileFixture

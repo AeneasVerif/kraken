@@ -397,8 +397,8 @@ private meta def isForbiddenCompilerOrSiblingCpcMod (m : Name) : Bool :=
   if !s.startsWith "LeanQbe." then false
   else !s.startsWith "LeanQbe.T.Examples.Cpc.Script."
 
-#eval show MetaM Unit from do
-  checkAllowedAxioms
+#eval show CoreM Unit from do
+  checkDeclsStd3
     [ ``LeanQbe.T.Examples.Cpc.Script.parseScript_printScript_decls_smoke
     , ``LeanQbe.T.Examples.Cpc.Script.parseScript_printScript_funs_smoke
     , ``LeanQbe.T.Examples.Cpc.Script.parseScript_printScript_lits_smoke
