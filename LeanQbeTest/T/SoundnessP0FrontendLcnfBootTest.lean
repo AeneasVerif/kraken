@@ -507,7 +507,7 @@ theorem postJnz_host_spec :
     (List.all_eq_true.mp (by t_kernel_rfl :
       postJnzTfs.all (fun tf => symNoLocPrefix0 tf.name) = true))
     (fun _ h => nomatch h) postJnz_bounds_ok (fun _ h => nomatch h)
-    postJnz_small_ok postJnz_module_ok (fun _ h => nomatch h)
+    postJnz_small_ok postJnz_module_ok rfl
   exact (hsnd.2.2 postJnzMultiGroupTf List.mem_cons_self).2
 
 #assert_std3 postJnz_host_spec
