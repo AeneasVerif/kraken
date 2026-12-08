@@ -145,23 +145,25 @@ u64 kissat_search(FullHdr *h) {
   kissat_set_watermark(h, M6_WM_PROBE_TICKS, 0ULL);
   kissat_set_watermark(h, M6_WM_ELIM_TICKS, 0ULL);
   while (true) {
-    if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
+    if (h->oom != 0ULL || h->fuel == 0ULL) { h->stable = 0ULL; return 0ULL; }
     u64 pr = kissat_search_propagate(h);
-    if (pr == 2ULL) { return 0ULL; }
+    if (pr == 2ULL) { h->stable = 0ULL; return 0ULL; }
     if (pr == 1ULL) {
       u64 ast = kissat_analyze(h);
-      if (ast == 20ULL) { return 20ULL; }
-      if (ast != 1ULL) { return 0ULL; }
+      if (ast == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (ast != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if (h->unassigned == 0ULL) {
+      h->stable = 0ULL;
       return 10ULL;
     } else if (h->fuel == 0ULL) {
+      h->stable = 0ULL;
       return 0ULL;
     } else if (h->num_redundant > 0ULL && h->conflicts >= h->reduce_limit) {
       last_reduce_cfl = h->conflicts;
       h->fuel = h->fuel - 1ULL;
       u64 rr = kissat_reduce(h, false);
-      if (rr == 20ULL) { return 20ULL; }
-      if (rr != 1ULL) { return 0ULL; }
+      if (rr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (rr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if ((h->stable == 0ULL) ? (h->conflicts >= h->mode_confl_lim)
                                    : (h->search_ticks >= h->mode_tick_lim)) {
       h->fuel = h->fuel - 1ULL;
@@ -180,17 +182,18 @@ u64 kissat_search(FullHdr *h) {
     } else if (h->conflicts != last_reduce_cfl && h->conflicts > h->probe_limit) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = kissat_simplify(h, true, false);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
                (h->num_irred + h->num_binary) > 0ULL &&
                kissat_has_elim_candidates(h)) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = kissat_simplify(h, false, true);
-      if (sr == 20ULL) { return 20ULL; }
-      if (sr != 1ULL) { return 0ULL; }
+      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
+      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
     } else {
       if (kissat_decide(h) == 0ULL) {
+        h->stable = 0ULL;
         return (h->unassigned == 0ULL) ? 10ULL : 0ULL;
       }
     }

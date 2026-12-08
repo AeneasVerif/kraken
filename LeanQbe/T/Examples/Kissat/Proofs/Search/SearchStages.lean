@@ -87,18 +87,24 @@ public abbrev decFuelExpr (h : Val i64) (k : Expr Val Cont [i64]) :
         .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 168)) fun r =>
           .store (t := i64) (Arg.var q.fst) (Arg.var r.fst) k
 
+public abbrev setStableZeroExpr (h : Val i64) (k : Expr Val Cont [i64]) :
+    Expr Val Cont [i64] :=
+  .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 552)) fun p =>
+    .store (t := i64) (Arg.imm 0) (Arg.var p.fst) k
+
 public abbrev searchDecideExpr (h : Val i64) (J_el0 : Cont []) : Expr Val Cont [i64] :=
   .call (as := [i64]) (bs := [i64]) "kissat_decide" (Arg.var h, ()) fun p30 =>
     .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p30.fst, Arg.imm 0, ())) fun p31 =>
       .jnz (Arg.var p31.fst)
-        (.group (sig := [[i64]])
-          (fun _ => Blocks.cons (fun p => .ret (Arg.var p.fst, ())) .nil)
-          (fun Js =>
-            .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 792)) fun p =>
-              .load i64 (Arg.var p.fst) fun ld =>
-                .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p =>
-                  .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
-                    (.jump Js.fst (Arg.imm 0, ()))))
+        (setStableZeroExpr h
+          (.group (sig := [[i64]])
+            (fun _ => Blocks.cons (fun p => .ret (Arg.var p.fst, ())) .nil)
+            (fun Js =>
+              .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 792)) fun p =>
+                .load i64 (Arg.var p.fst) fun ld =>
+                  .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p =>
+                    .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
+                      (.jump Js.fst (Arg.imm 0, ())))))
         (.jump J_el0 ())
 
 public abbrev searchElimExpr (h ls : Val i64) (J_pr0 : Cont []) :
@@ -139,11 +145,14 @@ public abbrev searchElimExpr (h ls : Val i64) (J_pr0 : Cont []) :
                                                     fun p =>
                                                     .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                                       (Arg.var p.fst, Arg.imm 20, ())) fun p41 =>
-                                                      .jnz (Arg.var p41.fst) (.ret (Arg.imm 20, ()))
+                                                      .jnz (Arg.var p41.fst)
+                                                        (setStableZeroExpr h
+                                                          (.ret (Arg.imm 20, ())))
                                                         (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
                                                           (Arg.var p.fst, Arg.imm 1, ())) fun p =>
                                                           .jnz (Arg.var p.fst)
-                                                            (.ret (Arg.imm 0, ()))
+                                                            (setStableZeroExpr h
+                                                              (.ret (Arg.imm 0, ())))
                                                             (.jump Js.fst ()))))
                                                 (.jump Js6.fst ()))
                                             (.jump Js6.fst ()))
@@ -175,10 +184,12 @@ public abbrev searchProbeExpr (h ls : Val i64) (J_rp0 : Cont []) :
                                   (Arg.var h, Arg.imm true, Arg.imm false, ()) fun p =>
                                   .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                     (Arg.var p.fst, Arg.imm 20, ())) fun p36 =>
-                                    .jnz (Arg.var p36.fst) (.ret (Arg.imm 20, ()))
+                                    .jnz (Arg.var p36.fst)
+                                      (setStableZeroExpr h (.ret (Arg.imm 20, ())))
                                       (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
                                         (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                        .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
+                                        .jnz (Arg.var p.fst)
+                                          (setStableZeroExpr h (.ret (Arg.imm 0, ())))
                                           (.jump Js.fst ()))))
                               (.jump Js5.fst ()))
                   (.jump Js5.fst ())))
@@ -313,10 +324,12 @@ public abbrev searchPostPropExpr (h nr rc ls : Val i64)
                                       (Arg.var h, Arg.imm false, ()) fun p =>
                                       .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                         (Arg.var p.fst, Arg.imm 20, ())) fun p30 =>
-                                        .jnz (Arg.var p30.fst) (.ret (Arg.imm 20, ()))
+                                        .jnz (Arg.var p30.fst)
+                                          (setStableZeroExpr h (.ret (Arg.imm 20, ())))
                                           (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
                                             (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                            .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
+                                            .jnz (Arg.var p.fst)
+                                              (setStableZeroExpr h (.ret (Arg.imm 0, ())))
                                               (.jump Js.fst
                                                 (Arg.var nr, Arg.var rc, Arg.var ld, ())))))
                               (.jump Js1.fst ()))
@@ -339,6 +352,25 @@ public theorem searchFrame_set_hdr
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
     hm1) (by ac_rfl)
 
+public theorem searchPostQ_set_stable
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 h' : FullHdr} {ext' : List (BitVec 64)}
+    {vs' : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {r : BitVec 64} {m' : Mem 64}
+    (hk : SearchPostQ F F0 hp h0 R Q)
+    (hm6' : M6Geom hp ext') (hcomp' : CompactCfgCompat h0 h')
+    (hb' : SearchHdrBounds h') (hl' : ArrLensOk h' searchArrs vs')
+    (hr : r = 0#64 ∨ r = 10#64 ∨ r = 20#64)
+    (h20 : r = 20#64 → F0.Unsat)
+    (h10 : r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat)
+    (hm' : (Eq ((h'.set_stable 0#64).At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+      ArrSet h' searchArrs vs' ⋆ swpSchedRegion h' ⋆ F hp h' ⋆ R) m') :
+    Q (r, ()) m' := by
+  let hs := h'.set_stable 0#64
+  have hvs : searchView hs = searchView h' := rfl
+  exact hk r hs ext' vs' m' hm6' (hcomp'.trans (.of_cfgEq rfl))
+    (searchHdrBounds_of_view hvs hb') (arrLensOk_of_cfgEq rfl hl') hr h20 h10
+    (searchFrame_set_hdr hF h' hs rfl hm')
+
 private theorem cfgEq_of_view {h h' : FullHdr} (hv : searchView h' = searchView h) :
     h.CfgEq h' :=
   congrArg SearchCoreView.cfg hv
@@ -352,7 +384,7 @@ private def StageBackInv (F : BitVec 64 → FullHdr → Mem 64 → Prop)
   (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m'
 
 private theorem search_decide_wp {Γ : Env}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     {hp : BitVec 64} {F0 : CNF Nat} {h0 hs h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {J_el0 : Cont []}
@@ -370,26 +402,32 @@ private theorem search_decide_wp {Γ : Env}
   apply hDec
   refine ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, ?_⟩
   intro r h' ext' vs' m' hm6' hce' hb' hl' hsp' hfl' hr h1 hm'
+  have hm'_pre := hm'
+  unfold SearchMem at hm'
   sym =>
     fsteps_nogrp
     · ftactic =>
+        let hs' := h'.set_stable 0#64
+        have hvs' : searchView hs' = searchView h' := rfl
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
-          (fun rv m'' => m'' = m' ∧ (rv = 0#64 ∨ rv = 10#64)) ?_ ?_
+          (fun rv m'' => (SearchMem hp hs' ext' vs' ⋆ F hp hs' ⋆ R) m'' ∧
+            (rv = 0#64 ∨ rv = 10#64)) ?_ ?_
         · intro _ rv m'' ⟨hm'', hrv⟩
-          rw [hm'']
           sym =>
             fsteps_nogrp
             ftactic =>
               obtain ⟨_, hw'⟩ := hsp'
-              exact hk rv h' ext' vs' m' hm6' (hcomp.trans (.of_cfgEq hce')) hb' hl'
+              exact hk rv hs' ext' vs' m'' hm6'
+                ((hcomp.trans (.of_cfgEq hce')).trans (.of_cfgEq rfl))
+                (searchHdrBounds_of_view hvs' hb') (arrLensOk_of_cfgEq rfl hl')
                 (by rcases hrv with rfl | rfl; exact .inl rfl; exact .inr (.inl rfl))
                 (fun h => by rcases hrv with rfl | rfl <;> exact absurd h (by decide))
-                (fun _ => hw'.extend_len_le) hm'
+                (fun _ => hw'.extend_len_le) hm''
         · intro J hJ
           sym =>
             fsteps_nogrp
-            · ftactic => exact ⟨rfl, .inr rfl⟩
-            · ftactic => exact ⟨rfl, .inl rfl⟩
+            · ftactic => exact ⟨searchFrame_set_hdr hF h' hs' rfl (by framecalc), .inr rfl⟩
+            · ftactic => exact ⟨searchFrame_set_hdr hF h' hs' rfl (by framecalc), .inl rfl⟩
     · ftactic =>
         have ⟨hc', hte'⟩ := h1 (Or.resolve_left hr (by assumption))
         have hcomp' := hcomp.trans (.of_cfgEq hce')
@@ -398,7 +436,7 @@ private theorem search_decide_wp {Γ : Env}
         have hlt := searchMeasure_lt_of_trail_rel
           (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb' hfl'_le hc0
           (hte_le.elim Or.inl fun hle => Or.inr (by omega))
-        exact hBack h' ext' vs' m' ⟨hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
+        exact hBack h' ext' vs' m' ⟨hm6', hcomp', hb', hl', hsp', hlt, hm'_pre⟩
 
 private theorem search_elim_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
@@ -426,7 +464,7 @@ private theorem search_elim_wp {Γ : Env}
   · intro Jel hJel
     refine wp_join0 (fun m' => (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m') ?_ ?_
     · intro _ m' hm'
-      exact search_decide_wp hDec hcs hm6 hcomp hb hl hsp hfl_le hte_le hm'
+      exact search_decide_wp hF hDec hcs hm6 hcomp hb hl hsp hfl_le hte_le hm'
         (fun h' ext' vs' m'' hinv => hJel m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
       have hm_pre := hm
@@ -456,23 +494,25 @@ private theorem search_elim_wp {Γ : Env}
                   refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
                     searchFrame_set_hdr hF h h1 rfl (by framecalc),
                     fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
+                  have hm'_pre := hm'
+                  unfold SearchMem at hm'
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        exact hk 20#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
-                          (.inr (.inr rfl)) (fun _ => h20 (by assumption))
-                          (fun h => absurd h (by decide)) hm'
+                        exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc'))
+                          hb' hl' (.inr (.inr rfl)) (fun _ => h20 (by assumption))
+                          (fun h => absurd h (by decide)) (by framecalc)
                     · ftactic =>
-                        exact hk 0#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
-                          (.inl rfl) (fun h => absurd h (by decide))
-                          (fun h => absurd h (by decide)) hm'
+                        exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc'))
+                          hb' hl' (.inl rfl) (fun h => absurd h (by decide))
+                          (fun h => absurd h (by decide)) (by framecalc)
                     · ftactic =>
                         have ⟨hsp', _⟩ := h1' (by assumption)
                         have hcomp' := hcomp.trans (hcc1.trans hc')
                         have hlt := searchMeasure_lt_of_fuel_rel
                           (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb'
                           (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
-                        exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
+                        exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'_pre⟩
               · ftactic => exact hm_c0
         · ftactic => exact hm_pre
         · ftactic => exact hm_pre
@@ -525,23 +565,25 @@ private theorem search_probe_wp {Γ : Env}
             refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
+            have hm'_pre := hm'
+            unfold SearchMem at hm'
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact hk 20#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                  exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
                     (.inr (.inr rfl)) (fun _ => h20 (by assumption))
-                    (fun h => absurd h (by decide)) hm'
+                    (fun h => absurd h (by decide)) (by framecalc)
               · ftactic =>
-                  exact hk 0#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                  exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
                     (.inl rfl) (fun h => absurd h (by decide))
-                    (fun h => absurd h (by decide)) hm'
+                    (fun h => absurd h (by decide)) (by framecalc)
               · ftactic =>
                   have ⟨hsp', _⟩ := h1' (by assumption)
                   have hcomp' := hcomp.trans (hcc1.trans hc')
                   have hlt := searchMeasure_lt_of_fuel_rel
                     (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb'
                     (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
-                  exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
+                  exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'_pre⟩
         · ftactic => rfl
         · ftactic => rfl
 
@@ -877,23 +919,25 @@ public theorem search_post_prop_wp {Γ : Env}
             refine ⟨rfl, F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               fun _ h' ext' vs' m' hm6' hc' hb' hl' hsp' _ hfl' h20 hm' => ?_⟩
+            have hm'_pre := hm'
+            unfold SearchMem at hm'
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact hk 20#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                  exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
                     (.inr (.inr rfl)) (fun _ => h20 (by assumption))
-                    (fun h => absurd h (by decide)) hm'
+                    (fun h => absurd h (by decide)) (by framecalc)
               · ftactic =>
-                  exact hk 0#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                  exact searchPostQ_set_stable hF hk hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
                     (.inl rfl) (fun h => absurd h (by decide))
-                    (fun h => absurd h (by decide)) hm'
+                    (fun h => absurd h (by decide)) (by framecalc)
               · ftactic =>
                   have hcomp' := hcomp.trans (hcc1.trans hc')
                   have hlt := searchMeasure_lt_of_fuel_rel
                     (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb'
                     (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
                   exact hJout (nr, rc, _) m'
-                    ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
+                    ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'_pre⟩
         · ftactic => rfl
         · ftactic => rfl
 
