@@ -112,6 +112,7 @@ public import LeanQbe.T.Frontend.Hare.Compile
 public import LeanQbe.T.Frontend.Hare.CompileCalls
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.CompileSoundOps
+public import LeanQbe.T.Frontend.Hare.CompileSoundRec
 public import LeanQbe.T.Frontend.Hare.CompileTy
 public import LeanQbe.T.Frontend.Hare.CompileWf
 public import LeanQbe.T.Frontend.Hare.Lemmas

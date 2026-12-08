@@ -734,7 +734,7 @@ theorem closed_of_mkJs (M : Module) (fuel : Nat) {rs : List Ty} (Γ : Env) (Q : 
 
 /-- An environment `Γ` is sound with respect to module `M` if every function contract in `Γ` is
 implemented by a function in `M` whose reified body satisfies `wp`. -/
-def ModuleEnvSound (Γ : Env) (M : Module) : Prop :=
+@[expose] def ModuleEnvSound (Γ : Env) (M : Module) : Prop :=
   ∀ (f : Sym) (as bs : List Ty) (xs : Tup Val as) (m : Mem 64) (P : Post bs) (E : XPost),
     Γ f as bs xs m P E →
     ∃ fnBody, lookupFn M f as bs = some fnBody ∧
