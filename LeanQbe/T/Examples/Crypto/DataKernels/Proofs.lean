@@ -78,22 +78,22 @@ def popcntHwEnv : Env
   | "popcnt_buf_hw", [.bits 64, .bits 64], [.bits 64] => popcntBufContract
   | _, _, _ => fun _ _ _ _ => False
 
-/-- Little-endian `Nat` value of a byte slice. -/
-def packBytesLE : List UInt8 → Nat
-  | [] => 0
-  | b :: rest => b.toNat + 256 * packBytesLE rest
-
-/-- Little-endian 64-bit word packed from an 8-byte slice. -/
-def pack8LE (bs : List UInt8) : BitVec 64 :=
-  BitVec.ofNat 64 (packBytesLE bs)
-
 end
 
 public section
 
+/-- Little-endian `Nat` value of a byte slice. -/
+private def packBytesLE : List UInt8 → Nat
+  | [] => 0
+  | b :: rest => b.toNat + 256 * packBytesLE rest
+
+/-- Little-endian 64-bit word packed from an 8-byte slice. -/
+private def pack8LE (bs : List UInt8) : BitVec 64 :=
+  BitVec.ofNat 64 (packBytesLE bs)
+
 /-! ## 2. Unaligned 8-Byte Word Packing & Byte-Slice Memory Load Lemmas -/
 
-theorem packBytesLE_lt : ∀ (bs : List UInt8), packBytesLE bs < 256 ^ bs.length
+private theorem packBytesLE_lt : ∀ (bs : List UInt8), packBytesLE bs < 256 ^ bs.length
   | [] => by simp [packBytesLE]
   | b :: rest => by
     simp only [packBytesLE, List.length_cons, Nat.pow_succ]
@@ -101,7 +101,7 @@ theorem packBytesLE_lt : ∀ (bs : List UInt8), packBytesLE bs < 256 ^ bs.length
     have hr := packBytesLE_lt rest
     omega
 
-theorem pack8LE_toNat {bs : List UInt8} (h8 : bs.length = 8) :
+private theorem pack8LE_toNat {bs : List UInt8} (h8 : bs.length = 8) :
     (pack8LE bs).toNat = packBytesLE bs := by
   have hlt : packBytesLE bs < 2 ^ 64 := by
     have h := packBytesLE_lt bs
@@ -124,7 +124,7 @@ private theorem int_toBytes8_packBytesLE {bs : List UInt8} (h8 : bs.length = 8) 
   have htb := Int.toBytes_ofBytes_all bs
   rwa [h8] at htb
 
-theorem load64_bytes_at {base : BitVec 64} {bs : List UInt8} {off : Nat}
+private theorem load64_bytes_at {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -603,10 +603,10 @@ private theorem or_and_swarHighs_zero {w0 w1 : BitVec 64}
 
 /-! ## 6. Well-Formedness & `Func.wp` Correctness Proofs -/
 
-theorem memchrSwar_wf   : Fn.Wf memchrSwarFn   := by t_wf_reify
-theorem popcntBuf_wf    : Fn.Wf popcntBufFn    := by t_wf_reify
-theorem popcntBufHw_wf  : Fn.Wf popcntBufHwFn  := by t_wf_reify
-theorem utf8Validate_wf : Fn.Wf utf8ValidateFn := by t_wf_reify
+private theorem memchrSwar_wf   : Fn.Wf memchrSwarFn   := by t_wf_reify
+private theorem popcntBuf_wf    : Fn.Wf popcntBufFn    := by t_wf_reify
+private theorem popcntBufHw_wf  : Fn.Wf popcntBufHwFn  := by t_wf_reify
+private theorem utf8Validate_wf : Fn.Wf utf8ValidateFn := by t_wf_reify
 
 private theorem bv64_toNat_ofNat {a : Nat} (h : a < 2 ^ 64) : (BitVec.ofNat 64 a).toNat = a := by
   c0_grind
@@ -1076,30 +1076,32 @@ private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
       refine ⟨fun hover => ?_, fun hnover => ⟨fun hsurr => ?_, fun hnsurr => ?_⟩⟩
       · rw [he0] at hover
         have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop12]; unfold utf8ValidSpec; dsimp only [b0] at hover ⊢
+          rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList
+          dsimp only [b0] at hover ⊢
           simp [hb0_nasc, hb0_n2, hb0_3, hc1, hc2, hover]
         simpa [hinv] using hQ
       · rw [hed] at hsurr
         have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop12]; unfold utf8ValidSpec; dsimp only [b0] at hsurr ⊢
+          rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList
+          dsimp only [b0] at hsurr ⊢
           simp [hb0_nasc, hb0_n2, hb0_3, hc1, hc2, hsurr]
         simpa [hinv] using hQ
       · rw [he0] at hnover; rw [hed] at hnsurr
         have hnxt3 : (idx2 + (3 : BitVec 64)).toNat = idx2.toNat + 3 := bv64_add_nat (by omega)
         refine hJcp (bs.length - (idx2.toNat + 3)) (idx2 + 3, ()) m (by omega)
           ⟨rfl, by rw [hnxt3]; exact hoff3, by rw [hnxt3], ?_⟩
-        rw [hnxt3, hspec2, hdrop0, hdrop12]; conv => lhs; unfold utf8ValidSpec
+        rw [hnxt3, hspec2, hdrop0, hdrop12]; conv => lhs; unfold Frontend.Bare.utf8ValidList
         dsimp only [b0] at hnover hnsurr ⊢
         simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, hc1, hc2, hnover, hnsurr,
           Bool.not_false, Bool.true_and]
     · rw [cont_check_bv b1, cont_check_bv b2] at hcc_f
       have hinv : utf8ValidSpec bs = false := by
-        rw [hspec2, hdrop0, hdrop12]; unfold utf8ValidSpec; dsimp only [b0]
-        cases hc1 : isUtf8Cont b1 <;> cases hc2 : isUtf8Cont b2
+        rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList; dsimp only [b0]
+        cases hc1 : Frontend.Bare.isUtf8Cont b1 <;> cases hc2 : Frontend.Bare.isUtf8Cont b2
         · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.false_and]
         · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.false_and]
         · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.and_false, Bool.false_and]
-        · rw [hc1, hc2] at hcc_f; cases hcc_f
+        · dsimp only [isUtf8Cont] at hcc_f; rw [hc1, hc2] at hcc_f; cases hcc_f
       simpa [hinv] using hQ
   · have hlen_rem : (bs.drop (idx2.toNat + 1)).length < 2 := by
       have := decide_eq_false_iff_not.mp (show decide (idx2.toNat + 3 ≤ bs.length) = false by
@@ -1108,8 +1110,8 @@ private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
     have hinv : utf8ValidSpec bs = false := by
       rw [hspec2, hdrop0]
       rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, t2⟩⟩
-      · unfold utf8ValidSpec; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
-      · unfold utf8ValidSpec; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
+      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
+      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
       · rw [hrem] at hlen_rem; simp at hlen_rem; omega
     simpa [hinv] using hQ
 
@@ -1170,28 +1172,32 @@ private theorem utf8_4byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
       refine ⟨fun hover => ?_, fun hnover => ⟨fun hoob => ?_, fun hnoob => ?_⟩⟩
       · rw [hf0] at hover
         have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop123]; unfold utf8ValidSpec; dsimp only [b0] at hover ⊢
+          rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList
+          dsimp only [b0] at hover ⊢
           simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4, hc1, hc2, hc3, hover]
         simpa [hinv] using hQ
       · rw [hf4] at hoob
         have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop123]; unfold utf8ValidSpec; dsimp only [b0] at hoob ⊢
+          rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList
+          dsimp only [b0] at hoob ⊢
           simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4, hc1, hc2, hc3, hoob]
         simpa [hinv] using hQ
       · rw [hf0] at hnover; rw [hf4] at hnoob
         have hnxt4 : (idx2 + (4 : BitVec 64)).toNat = idx2.toNat + 4 := bv64_add_nat (by omega)
         refine hJcp (bs.length - (idx2.toNat + 4)) (idx2 + 4, ()) m (by omega)
           ⟨rfl, by rw [hnxt4]; exact hoff4, by rw [hnxt4], ?_⟩
-        rw [hnxt4, hspec2, hdrop0, hdrop123]; conv => lhs; unfold utf8ValidSpec
+        rw [hnxt4, hspec2, hdrop0, hdrop123]; conv => lhs; unfold Frontend.Bare.utf8ValidList
         dsimp only [b0] at hnover hnoob ⊢
         simp only [hb0_nasc, hb0_n2, hb0_n3, hb0_4, and_self, ↓reduceIte, hc1, hc2, hc3,
           hnover, hnoob, Bool.not_false, Bool.true_and]
     · rw [cont_check_bv b1, cont_check_bv b2, cont_check_bv b3] at hccc_f
       have hinv : utf8ValidSpec bs = false := by
-        rw [hspec2, hdrop0, hdrop123]; unfold utf8ValidSpec; dsimp only [b0]
-        cases hc1 : isUtf8Cont b1 <;> cases hc2 : isUtf8Cont b2 <;> cases hc3 : isUtf8Cont b3 <;>
+        rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList; dsimp only [b0]
+        cases hc1 : Frontend.Bare.isUtf8Cont b1 <;> cases hc2 : Frontend.Bare.isUtf8Cont b2 <;>
+            cases hc3 : Frontend.Bare.isUtf8Cont b3 <;>
           first
-          | (rw [hc1, hc2, hc3] at hccc_f; exact Bool.noConfusion hccc_f)
+          | (dsimp only [isUtf8Cont] at hccc_f; rw [hc1, hc2, hc3] at hccc_f
+             exact Bool.noConfusion hccc_f)
           | simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
       simpa [hinv] using hQ
   · have hlen_rem : (bs.drop (idx2.toNat + 1)).length < 3 := by
@@ -1201,9 +1207,9 @@ private theorem utf8_4byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
     have hinv : utf8ValidSpec bs = false := by
       rw [hspec2, hdrop0]
       rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, t3⟩⟩⟩
-      · unfold utf8ValidSpec; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      · unfold utf8ValidSpec; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      · unfold utf8ValidSpec; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
+      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
+      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
+      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
       · rw [hrem] at hlen_rem; simp at hlen_rem; omega
     simpa [hinv] using hQ
 
@@ -1251,7 +1257,8 @@ theorem utf8Validate_wp (Γ : Env) :
           have hnxt1 : (idx2 + (1 : BitVec 64)).toNat = idx2.toNat + 1 := bv64_add_nat (by omega)
           refine hJcp (bs.length - (idx2.toNat + 1)) (idx2 + 1, ()) m (by omega)
             ⟨rfl, by rw [hnxt1]; omega, by rw [hnxt1], ?_⟩
-          rw [hnxt1, hspec2, hdrop0]; conv => lhs; unfold utf8ValidSpec; simp [hb0_asc]
+          rw [hnxt1, hspec2, hdrop0]; conv => lhs; unfold Frontend.Bare.utf8ValidList
+          simp [hb0_asc]
         · have hb0_nasc : ¬ (b0.toNat < 0x80) := by
             simp only [BitVec.ult, zext8_toNat] at hnasc; exact decide_eq_false_iff_not.mp hnasc
           have hr2 := ule_sub_range (b := b0) 194 29 (by decide) (by decide)
@@ -1275,12 +1282,13 @@ theorem utf8Validate_wp (Γ : Env) :
                   bv64_add_nat (by omega)
                 refine hJcp (bs.length - (idx2.toNat + 2)) (idx2 + 2, ()) m (by omega)
                   ⟨rfl, by rw [hnxt2]; exact hoff2, by rw [hnxt2], ?_⟩
-                rw [hnxt2, hspec2, hdrop0, hdrop1]; conv => lhs; unfold utf8ValidSpec
+                rw [hnxt2, hspec2, hdrop0, hdrop1]; conv => lhs; unfold Frontend.Bare.utf8ValidList
                 simp [hb0_nasc, hb0_2, hb1_c]
               · have hb1_nc : isUtf8Cont b1 = false := by
                   rw [← cont_check_bv b1]; exact decide_eq_false hnc1
                 have hinv : utf8ValidSpec bs = false := by
-                  rw [hspec2, hdrop0, hdrop1]; unfold utf8ValidSpec; simp [hb0_nasc, hb0_2, hb1_nc]
+                  rw [hspec2, hdrop0, hdrop1]; unfold Frontend.Bare.utf8ValidList
+                  simp [hb0_nasc, hb0_2, hb1_nc]
                 simpa [hinv] using hQ
             · have hrem1 : idx2.toNat + 1 = bs.length := by
                 have := decide_eq_false_iff_not.mp
@@ -1289,7 +1297,7 @@ theorem utf8Validate_wp (Γ : Env) :
                 omega
               have hinv : utf8ValidSpec bs = false := by
                 rw [hspec2, hdrop0, hrem1, List.drop_length]
-                unfold utf8ValidSpec; simp [hb0_nasc, hb0_2]
+                unfold Frontend.Bare.utf8ValidList; simp [hb0_nasc, hb0_2]
               simpa [hinv] using hQ
           · have hb0_n2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) :=
               decide_eq_false_iff_not.mp (by rw [← hr2]; exact hnis2)
@@ -1308,7 +1316,8 @@ theorem utf8Validate_wp (Γ : Env) :
               · have hb0_n4 : ¬ (0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :=
                   decide_eq_false_iff_not.mp (by rw [← hr4]; exact hnis4)
                 have hinv : utf8ValidSpec bs = false := by
-                  rw [hspec2, hdrop0]; unfold utf8ValidSpec; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_n4]
+                  rw [hspec2, hdrop0]; unfold Frontend.Bare.utf8ValidList
+                  simp [hb0_nasc, hb0_n2, hb0_n3, hb0_n4]
                 simpa [hinv] using hQ
     · intro B L r ⟨j, ⟨⟩⟩ m' hB hL ⟨hm', h0j, hj_le, _, hspecj⟩
       subst m'; dsimp only [Blocks.get_here]; wp_unfold
