@@ -7,49 +7,34 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.SlabLayout
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import Kraken.Separation
 
 /-!
 # ARiSCA Dynamic Arena Geometry & Allocator Lemmas (`Arisca.Proofs.Driver.D2Geom`)
 
-Exact `DynGeom` collapse lemmas, store/load helpers, and allocation step wrappers for
-`ar_setup_dynamic`.
+Exact `DynGeom` collapse lemmas and allocation step specification for `ar_setup_dynamic`.
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
-
-private theorem align8_add_of_mod {a b : Nat} (ha : a % 8 = 0) :
-    align8 (a + b) = a + align8 b := by
-  unfold align8; omega
 
 private def reg64 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
   ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m
@@ -124,9 +109,10 @@ private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat
     rcases hcon with ⟨rfl, hcon'⟩
     have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
     rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
-    exact sep_mono2 (fun _ h => h)
-      (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
-        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm'
+    exact sep_iff.mpr ⟨m1, m2, hu, hd, h1,
+      ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2⟩
 
 private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
     a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
@@ -235,11 +221,10 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
     have hlt_avs : avs ≤ 2 ^ 64 := by dsimp only [avs]; omega
     clear hu2 hd2 h111 h112 m111 m112
     clear hm hcon hsum m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12
-    framecalc [-LeanQbe.T.FC.region_open]
-  unfold rsMem tMem qMem rMem
+    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
   clear hu2 hd2 h111 h112 m111 m112
   clear hm hm_rs m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12
-  framecalc [-LeanQbe.T.FC.region_open]
+  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
 
 public theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
 
@@ -252,33 +237,53 @@ public theorem dyn_slack_le {wlen : Nat} (top0 cap : Nat) (htop : align8 top0 �
   dsimp only [dynEndTop]
   omega
 
-public theorem dyn_alloc_step (Γ : T.Env)
+local macro "mk_dyn_cont" w:term "," baseTop:term "," wlen:term "," top:term ","
+    nbytes:term "," cx:term "," s:term "," R:term "," Q:term : term =>
+  `(∀ (ret newTop : BitVec 64) (m' : Mem 64),
+      $baseTop ≤ newTop.toNat → newTop.toNat ≤ $wlen →
+      (ret ≠ 0#64 → ret = $w + BitVec.ofNat 64 (align8 ($top).toNat) ∧
+        newTop.toNat = align8 ($top).toNat + ($nbytes).toNat) →
+      (arCtxMem $cx (toArCtxState (($s).toArCtx.set_top newTop)) ⋆
+        region ($w + BitVec.ofNat 64 $baseTop) (newTop.toNat - $baseTop) ⋆
+        region ($w + newTop) ($wlen - newTop.toNat) ⋆ $R) m' →
+      $Q (ret, ⟨⟩) m')
+
+/-- Single-step `fcall`-compatible spec for sequential `ar_aalloc` calls in `ar_setup_dynamic`.
+Uses `toArCtxState (s.toArCtx.set_top newTop)` so chained calls keep `O(k)` linear AST size. -/
+@[expose] public def dynAllocSpec (w : BitVec 64) (baseTop wlen : Nat) : Spec [i64, i64] [i64] :=
+  fun ⟨cx, nbytes, ⟨⟩⟩ m Q _ =>
+    ∃ (s : ArCtxState) (top : BitVec 64) (R : Mem 64 → Prop),
+      0 < w.toNat ∧ w.toNat + wlen < 2 ^ 64 ∧
+      s.w = w ∧ s.wlen.toNat = wlen ∧ s.top = top ∧
+      baseTop ≤ top.toNat ∧ top.toNat ≤ wlen ∧
+      (arCtxMem cx s ⋆
+        region (w + BitVec.ofNat 64 baseTop) (top.toNat - baseTop) ⋆
+        region (w + top) (wlen - top.toNat) ⋆ R) m ∧
+      mk_dyn_cont w, baseTop, wlen, top, nbytes, cx, s, R, Q
+
+public theorem dyn_alloc_has (Γ : T.Env)
     (hAlloc : ∀ xs m Q X, arAallocSpec xs m Q X →
       Γ "ar_aalloc" [i64, i64] [i64] xs m Q X)
-    {cx nbytes : BitVec 64} {s : ArCtxState} {w : BitVec 64} {baseTop wlen : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Tup Val [i64] → Mem 64 → Prop} {X : XPost}
-    (hm : (arCtxMem cx s ⋆
-      (region (w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
-      (region (w + s.top) (wlen - s.top.toNat) ⋆ R))) m)
-    (hwpos : 0 < w.toNat) (hfit : w.toNat + wlen < 2 ^ 64)
-    (hw_eq : s.w = w) (hwl_eq : s.wlen.toNat = wlen)
-    (hbase : baseTop ≤ s.top.toNat) (htop : s.top.toNat ≤ wlen)
-    (hk : ∀ (ret newTop : BitVec 64) (m' : Mem 64),
-      baseTop ≤ newTop.toNat → newTop.toNat ≤ wlen →
-      ((ret = 0#64 ∧ newTop = s.top) ∨
-       (ret ≠ 0#64 ∧ ret = w + BitVec.ofNat 64 (align8 s.top.toNat) ∧
-        newTop.toNat = align8 s.top.toNat + nbytes.toNat)) →
-      (arCtxMem cx { s with top := newTop } ⋆
-        (region (w + BitVec.ofNat 64 baseTop) (newTop.toNat - baseTop) ⋆
-        (region (w + newTop) (wlen - newTop.toNat) ⋆ R))) m' →
-      Q (ret, ()) m') :
-    Γ "ar_aalloc" [i64, i64] [i64] (cx, nbytes, ()) m Q X := by
-  cases hw_eq
+    (w : BitVec 64) (baseTop wlen : Nat) :
+    Γ.Has "ar_aalloc" (dynAllocSpec w baseTop wlen) := by
+  rintro ⟨cx, nbytes, ⟨⟩⟩ m Q X
+    ⟨s, top, R, hwpos, hfit, hw_eq, hwl_eq, htop_eq, hbase, htop, hm, hk⟩
+  cases hw_eq; cases htop_eq
+  have hl : ArCtxLengthsOk s := by ar_ctx_lengths
   rw [← hwl_eq] at hm htop hfit
-  exact ar_aalloc_seq_step Γ hAlloc hwpos hfit hbase htop hm
+  exact ar_aalloc_seq_step (R := R) Γ hAlloc hwpos hfit hbase htop
+    (by simpa only [sep_assoc] using hm)
     fun ret newTop m' hb ht hdisj hm' =>
-      hk ret newTop m' hb (by rw [hwl_eq] at ht; exact ht) hdisj
-        (by simpa only [hwl_eq] using hm')
+      hk ret newTop m' hb (by rw [hwl_eq] at ht; exact ht)
+        (fun hne => by
+          rcases hdisj with ⟨rfl, _⟩ | ⟨_, hr, hn⟩
+          · exact absurd rfl hne
+          · exact ⟨hr, hn⟩)
+        (by
+          have hst : toArCtxState (s.toArCtx.set_top newTop) = { s with top := newTop } := by
+            rw [toArCtx_set_top, toArCtxState_toArCtx (by ar_ctx_lengths)]
+          rw [hst, ← hwl_eq]
+          simpa only [sep_assoc] using hm')
 
 public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Nat}
     {R : Mem 64 → Prop} {m' : Mem 64}
@@ -290,179 +295,6 @@ public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Na
     (arCtxMem cx s' ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) ⋆ R) m' := by
   framecalc
-
-public theorem dyn_store_tm0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 344) ∧
-      (arCtxMem cx { s with tm := s.tm.set 0 v } ⋆ R) (storeMem m i64 (cx + 344) v) := by
-  simpa using store_tm_off (k := 0#64) rfl (by decide) v hm
-
-public theorem dyn_store_ts0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 360) ∧
-      (arCtxMem cx { s with ts := s.ts.set 0 v } ⋆ R) (storeMem m i64 (cx + 360) v) := by
-  simpa using store_ts_off (k := 0#64) rfl (by decide) v hm
-
-public theorem dyn_store_tl0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 376) ∧
-      (arCtxMem cx { s with tl := s.tl.set 0 v } ⋆ R) (storeMem m i64 (cx + 376) v) := by
-  simpa using store_tl_off (k := 0#64) rfl (by decide) v hm
-
-public theorem dyn_store_th0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 392) ∧
-      (arCtxMem cx { s with th := s.th.set 0 v } ⋆ R) (storeMem m i64 (cx + 392) v) := by
-  simpa using store_th_off (k := 0#64) rfl (by decide) v hm
-
-public theorem dyn_store_pool0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 408) ∧
-      (arCtxMem cx { s with pool := s.pool.set 0 v } ⋆ R)
-        (storeMem m i64 (cx + 408) v) := by
-  simpa using store_pool_off (k := 0#64) rfl (by decide) v hm
-
-public theorem dyn_store_tm1 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 352) ∧
-      (arCtxMem cx { s with tm := s.tm.set 1 v } ⋆ R) (storeMem m i64 (cx + 352) v) := by
-  have h := store_tm_off (k := 8#64) rfl (by decide) v hm
-  rw [show (cx + 344 : BitVec 64) + 8#64 = cx + 352 by rw [BitVec.add_assoc]; rfl] at h
-  exact h
-
-public theorem dyn_store_ts1 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 368) ∧
-      (arCtxMem cx { s with ts := s.ts.set 1 v } ⋆ R) (storeMem m i64 (cx + 368) v) := by
-  have h := store_ts_off (k := 8#64) rfl (by decide) v hm
-  rw [show (cx + 360 : BitVec 64) + 8#64 = cx + 368 by rw [BitVec.add_assoc]; rfl] at h
-  exact h
-
-public theorem dyn_store_tl1 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 384) ∧
-      (arCtxMem cx { s with tl := s.tl.set 1 v } ⋆ R) (storeMem m i64 (cx + 384) v) := by
-  have h := store_tl_off (k := 8#64) rfl (by decide) v hm
-  rw [show (cx + 376 : BitVec 64) + 8#64 = cx + 384 by rw [BitVec.add_assoc]; rfl] at h
-  exact h
-
-public theorem dyn_store_th1 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 400) ∧
-      (arCtxMem cx { s with th := s.th.set 1 v } ⋆ R) (storeMem m i64 (cx + 400) v) := by
-  have h := store_th_off (k := 8#64) rfl (by decide) v hm
-  rw [show (cx + 392 : BitVec 64) + 8#64 = cx + 400 by rw [BitVec.add_assoc]; rfl] at h
-  exact h
-
-public theorem dyn_store_pool1 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 416) ∧
-      (arCtxMem cx { s with pool := s.pool.set 1 v } ⋆ R)
-        (storeMem m i64 (cx + 416) v) := by
-  have h := store_pool_off (k := 8#64) rfl (by decide) v hm
-  rw [show (cx + 408 : BitVec 64) + 8#64 = cx + 416 by rw [BitVec.add_assoc]; rfl] at h
-  exact h
-
-private theorem dyn_off64_sw {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2) :
-    (BitVec.ofNat 32 (k.toNat / 8)).setWidth 64 * 8 = k ∧
-    (BitVec.ofNat 32 (k.toNat / 8)).toNat = k.toNat / 8 := by
-  have hk2 : k = 0#64 ∨ k = 8#64 := by
-    by_cases h0 : k.toNat = 0
-    · exact Or.inl (BitVec.eq_of_toNat_eq h0)
-    · have hk8 : k.toNat = (8#64 : BitVec 64).toNat := by
-        simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
-      exact Or.inr (BitVec.eq_of_toNat_eq hk8)
-  rcases hk2 with rfl | rfl <;> exact ⟨by decide, by decide⟩
-
-@[c0_load] public theorem dyn_load_tm_off {cx k : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 344 + k) =
-      some (s.tm[k.toNat / 8]'(by have := (sep_pure_l.mp hm).1.tm; omega)) := by
-  have ⟨he, hi0⟩ := dyn_off64_sw hk hi
-  simpa only [he, hi0] using load_tm_u32 (i := BitVec.ofNat 32 (k.toNat / 8)) (by omega) hm
-
-@[c0_load] public theorem dyn_load_ts_off {cx k : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 360 + k) =
-      some (s.ts[k.toNat / 8]'(by have := (sep_pure_l.mp hm).1.ts; omega)) := by
-  have ⟨he, hi0⟩ := dyn_off64_sw hk hi
-  simpa only [he, hi0] using load_ts_u32 (i := BitVec.ofNat 32 (k.toNat / 8)) (by omega) hm
-
-@[c0_load] public theorem dyn_load_tl_off {cx k : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 376 + k) =
-      some (s.tl[k.toNat / 8]'(by have := (sep_pure_l.mp hm).1.tl; omega)) := by
-  have ⟨he, hi0⟩ := dyn_off64_sw hk hi
-  simpa only [he, hi0] using load_tl_u32 (i := BitVec.ofNat 32 (k.toNat / 8)) (by omega) hm
-
-@[c0_load] public theorem dyn_load_th_off {cx k : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 392 + k) =
-      some (s.th[k.toNat / 8]'(by have := (sep_pure_l.mp hm).1.th; omega)) := by
-  have ⟨he, hi0⟩ := dyn_off64_sw hk hi
-  simpa only [he, hi0] using load_th_u32 (i := BitVec.ofNat 32 (k.toNat / 8)) (by omega) hm
-
-@[c0_load] public theorem dyn_load_pool_off {cx k : BitVec 64} {s : ArCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) : loadVal m i64 (cx + 408 + k) =
-      some (s.pool[k.toNat / 8]'(by have := (sep_pure_l.mp hm).1.pool; omega)) := by
-  have ⟨he, hi0⟩ := dyn_off64_sw hk hi
-  simpa only [he, hi0] using load_pool_u32 (i := BitVec.ofNat 32 (k.toNat / 8)) (by omega) hm
-
-public theorem dyn_step_init {s : ArCtxState} {w ret newTop nbytes : BitVec 64}
-    {prevAlign delta nextAlign : Nat}
-    (hdisj : (ret = 0#64 ∧ newTop = s.top) ∨
-      (ret ≠ 0#64 ∧ ret = w + BitVec.ofNat 64 (align8 s.top.toNat) ∧
-        newTop.toNat = align8 s.top.toNat + nbytes.toNat))
-    (hs : align8 s.top.toNat = prevAlign) (hnbytes : nbytes.toNat = delta)
-    (hsum : prevAlign + align8 delta = nextAlign) :
-    let ok1 := true && (ret != 0#64)
-    (ok1 = true → ret ≠ 0#64 ∧ ret = w + BitVec.ofNat 64 prevAlign ∧
-      newTop.toNat = prevAlign + delta ∧ align8 newTop.toNat = nextAlign) ∧
-    (ok1 = false → true = false ∨ ret = 0#64) := by
-  intro ok1; constructor
-  · intro h1
-    have hne : ret ≠ 0#64 := by cases hret : (ret != 0#64) <;> simp_all [ok1]
-    have hprev : prevAlign % 8 = 0 := by rw [← hs]; exact align8_mod _
-    rcases hdisj with ⟨rfl, _⟩ | ⟨_, hr, hn⟩
-    · exact absurd rfl hne
-    · rw [hs] at hr hn
-      refine ⟨hne, hr, by rw [hn, hnbytes], ?_⟩
-      rw [hn, hnbytes, align8_add_of_mod hprev, hsum]
-  · intro h0; cases hret : (ret != 0#64) <;> simp_all [ok1]
-
-public theorem dyn_step_chain {s : ArCtxState} {w r0 w0 nt0 ret newTop nbytes : BitVec 64}
-    {a0 d0 prevAlign delta nextAlign : Nat} {ok0 : Bool} {Pfalse : Prop}
-    (hdisj : (ret = 0#64 ∧ newTop = s.top) ∨
-      (ret ≠ 0#64 ∧ ret = w + BitVec.ofNat 64 (align8 s.top.toNat) ∧
-        newTop.toNat = align8 s.top.toNat + nbytes.toNat))
-    (hok0 : (ok0 = true → r0 ≠ 0#64 ∧ r0 = w0 + BitVec.ofNat 64 a0 ∧
-        nt0.toNat = d0 ∧ align8 s.top.toNat = prevAlign) ∧ (ok0 = false → Pfalse))
-    (hnbytes : nbytes.toNat = delta) (hsum : prevAlign + align8 delta = nextAlign) :
-    let ok1 := ok0 && (ret != 0#64)
-    (ok1 = true → ret ≠ 0#64 ∧ ret = w + BitVec.ofNat 64 prevAlign ∧
-      newTop.toNat = prevAlign + delta ∧ align8 newTop.toNat = nextAlign) ∧
-    (ok1 = false → ok0 = false ∨ ret = 0#64) := by
-  intro ok1; constructor
-  · intro h1
-    have h0 : ok0 = true := by cases ok0 <;> simp_all [ok1]
-    have hne : ret ≠ 0#64 := by cases hret : (ret != 0#64) <;> simp_all [ok1]
-    have hs := (hok0.1 h0).2.2.2
-    have hprev : prevAlign % 8 = 0 := by rw [← hs]; exact align8_mod _
-    rcases hdisj with ⟨rfl, _⟩ | ⟨_, hr, hn⟩
-    · exact absurd rfl hne
-    · rw [hs] at hr hn
-      refine ⟨hne, hr, by rw [hn, hnbytes], ?_⟩
-      rw [hn, hnbytes, align8_add_of_mod hprev, hsum]
-  · intro h0; cases ok0 <;> simp_all [ok1]
-
-public theorem dyn_ctx_bind {cx : BitVec 64} {s s' : ArCtxState} {R : Mem 64 → Prop}
-    {m : Mem 64} (hs : s' = s) (hm : (arCtxMem cx s ⋆ R) m) :
-    (arCtxMem cx s' ⋆ R) m := hs ▸ hm
 
 private theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
     ((l.set 0 a).set 1 b).getD 0 0#64 = a := by

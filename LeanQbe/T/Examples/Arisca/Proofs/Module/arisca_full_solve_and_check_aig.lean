@@ -11,21 +11,11 @@ public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 import LeanQbe.T.Wasm.BulkSafety
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
+meta import Lean.Elab.Tactic
 
 /-!
 # WP Soundness Proof for `arisca_full_solve_and_check_aig`
@@ -41,20 +31,125 @@ Zero `Proof.*` imports, zero `WasmFull.Proof*` imports, zero hub imports, zero `
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Module
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.Wasm
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Wasm
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.Examples.Arisca.Proofs.Module
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Spec.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Arisca.WasmFull
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
+
+meta section
+private def isHeavyAigOmega (ty : Lean.Expr) : Bool :=
+  let t := ty.consumeMData
+  (t.isForall && t.bindingBody!.hasLooseBVars) ||
+  Option.isSome (t.find? fun e =>
+    match e with
+    | .const nm _ =>
+      nm == ``Mem || nm == ``arCtxMem || nm == ``ArCtxState ||
+      nm == ``ArCtxLengthsOk || nm == ``arAigDescMem ||
+      nm == ``WasmMemInv || nm == ``AigRep || nm == ``AigArraysRep ||
+      nm == ``array || nm == ``array64 || nm == ``bytes || nm == ``region ||
+      nm == ``LeanQbe.T.wp || nm == ``LeanQbe.T.Func.wp
+    | _ => false)
+end
+
+local elab "fast_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
+  let mut g1 ← getMainGoal
+  let ty ← instantiateMVars (← g1.getType)
+  let lctx ← getLCtx
+  for d in lctx.decls.toList.reverse do
+    if let some d := d then
+      if !d.isImplementationDetail then
+        if (d.isLet && !ty.containsFVar d.fvarId) ||
+            ((← isProp d.type) && isHeavyAigOmega d.type) then
+          if let some g2 ← observing? (g1.clear d.fvarId) then
+            g1 := g2
+  Lean.Elab.Tactic.replaceMainGoal [g1]
+  evalTactic (← `(tactic| omega))
+
+local elab "fast_bv_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
+  let mut g1 ← getMainGoal
+  let ty ← instantiateMVars (← g1.getType)
+  let lctx ← getLCtx
+  for d in lctx.decls.toList.reverse do
+    if let some d := d then
+      if !d.isImplementationDetail then
+        if (d.isLet && !ty.containsFVar d.fvarId) ||
+            ((← isProp d.type) && isHeavyAigOmega d.type) then
+          if let some g2 ← observing? (g1.clear d.fvarId) then
+            g1 := g2
+  Lean.Elab.Tactic.replaceMainGoal [g1]
+  evalTactic (← `(tactic| bv_omega))
+
+private theorem wp_gen_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
+    (hP : P m) (hk : ∀ m1, P m1 → wp Γ Q X e m1) : wp Γ Q X e m := hk m hP
+
+private theorem bv64_sub_max_fit {p cap : BitVec 64} {len : Nat} (hlen : cap.toNat = len)
+    (h : ¬ ((18446744073709551615 : BitVec 64) - p).toNat < cap.toNat) :
+    p.toNat + len < 2 ^ 64 := by
+  have := p.isLt
+  have hmax : ((18446744073709551615 : BitVec 64)).toNat = 2 ^ 64 - 1 := by
+    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hmax, hlen] at h
+  omega
+
+private theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
+    (h : ¬ workLen.toNat <
+      ((((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat +
+        BitVec.toNat (776 : BitVec 64)) % 2 ^ 64) :
+    (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat := by
+  have hpad := bv64_pad8_eq workPtr
+  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
+  have h776 : BitVec.toNat (776 : BitVec 64) = 776 := by
+    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
+  rw [hpad, h776, Nat.mod_eq_of_lt (by omega)] at h
+  omega
+
+private theorem sub_ge128_of_not_lt {mlBv aoBv : BitVec 64} {artOffNat : Nat}
+    (hao : aoBv.toNat = artOffNat) (hle : artOffNat ≤ mlBv.toNat)
+    (h : ¬ (mlBv - aoBv).toNat < ((128 : BitVec 64)).toNat) :
+    128 ≤ mlBv.toNat - artOffNat := by
+  have h128 : ((128 : BitVec 64)).toNat = 128 := by rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hao, h128] at h
+  omega
+
+private theorem wp_ugt64_ret {Γ : T.Env} {Q : Post [i64]}
+    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
+    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
+    (hf : ¬ vb.toNat < va.toNat → wp Γ Q X f m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
+      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
+  apply FC.Head.head_wp_cmp_bits ha hb
+  by_cases h : vb.toNat < va.toNat
+  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
+  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
+
+private theorem wp_ult64_ret {Γ : T.Env} {Q : Post [i64]}
+    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
+    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
+    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
+      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
+  apply FC.Head.head_wp_cmp_bits ha hb
+  by_cases h : va.toNat < vb.toNat
+  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
+  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
 
 private abbrev aigPostExpr (V : Ty → Type) (L : List Ty → Type)
     (spec vmCtx memBase memCap hostAigPtr hostOlitPtr : V i64)
@@ -287,194 +382,198 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
   dsimp only [aigPostExpr]
   sym =>
     fsteps_nogrp
-    tactic =>
-      refine wp_load_of (loadVal_cell (by decide) hm2.focus_len) ?_
+    ftactic =>
+      refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ (loadVal_cell (by decide) hm2.focus_len) ?_
+    fsteps_nogrp
+    all_goals ftactic => try exact hfail
+    ftactic =>
+      have hcap' : memLen'.toNat ≤ memCap.toNat := hm2.1
+      have hle_art : artOffNat ≤ memLen'.toNat := Nat.le_trans hart_le_len hle_len
+      have hart_ge40 : 40 ≤ artLen.toNat := by fast_bv_omega
+      have hart_le_max : artLen.toNat ≤ maxArtNat := by rw [← hmax_32]; fast_bv_omega
+      have hsub : (memLen' - artOffBv).toNat = memLen'.toNat - artOffNat := by fast_bv_omega
+      have hart_in_mem2 : artOffNat + artLen.toNat ≤ memLen'.toNat := by fast_bv_omega
+      have hart_in_cap : artOffNat + artLen.toNat ≤ memCap.toNat :=
+        Nat.le_trans hart_in_mem2 hm2.1
+      let artPtr := memBase + artOffBv
+      let artTailPtr := artPtr + BitVec.ofNat 64 artLen.toNat
+      let artTailLen := memCap.toNat - (artOffNat + artLen.toNat)
+      have hreg_sp := region_split3 memBase artPtr artTailPtr
+        (by dsimp only [artPtr]; rw [hart_bv])
+        (by dsimp only [artPtr, artTailPtr]
+            rw [hart_bv, BitVec.add_assoc, ← BitVec.ofNat_add])
+        (by fast_omega : artOffNat + artLen.toNat + artTailLen = memCap.toNat) (by fast_omega)
+      let R_vm_rest : Mem 64 → Prop :=
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase artOffNat ⋆
+        region artTailPtr artTailLen
+      have hm2_2 := hm2.2; rw [hreg_sp] at hm2_2
+      obtain ⟨artBytes, hartBytes_len, hm2_bytes⟩ : ∃ artBytes : List UInt8,
+          artBytes.length = artLen.toNat ∧
+          (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ Rhost)) m2 :=
+        region_sep_elim
+          (by dsimp only [R_vm_rest, Rhost]; framecalc using hm2_2 [-FC.region_open])
+      have collapse_wasm {m' : Mem 64} {R' : Mem 64 → Prop}
+          (h' : (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ R')) m') :
+          WasmMemInv true vmCtx memBase memLen' memCap R' m' := by
+        have hr := sep_mono (fun _ hb => hartBytes_len ▸ bytes_to_region hb) h'
+        refine ⟨hm2.1, ?_⟩; rw [hreg_sp]; dsimp only [R_vm_rest] at hr
+        clear hm2 hm2_2 hm2_bytes; framecalc using hr
+      have hfail_rd : Q (0#64, ()) m2 :=
+        hQ 0#64 m2 (fun h => absurd h (by decide))
+          ⟨memLen', hle_len, collapse_wasm hm2_bytes⟩
+      apply wp_call_of_spec
+      refine hRd32 (artPtr + 8#64, ()) _ _ _
+        ⟨artPtr, artBytes, 8, R_vm_rest ⋆ Rhost, rfl, by fast_omega, by fast_omega, hm2_bytes, ?_⟩
       sym =>
         fsteps_nogrp
-        · tactic => exact hfail
-        · tactic => exact hfail
-        · tactic => exact hfail
-        · tactic => exact hfail
-        · tactic => exact hfail
-        · tactic =>
-          have hcap' : memLen'.toNat ≤ memCap.toNat := hm2.1
-          have hle_art : artOffNat ≤ memLen'.toNat := Nat.le_trans hart_le_len hle_len
-          have hart_ge40 : 40 ≤ artLen.toNat := by bv_omega
-          have hart_le_max : artLen.toNat ≤ maxArtNat := by
-            rw [← hmax_32]; bv_omega
-          have hsub : (memLen' - artOffBv).toNat = memLen'.toNat - artOffNat := by bv_omega
-          have hart_in_mem2 : artOffNat + artLen.toNat ≤ memLen'.toNat := by bv_omega
-          have hart_in_cap : artOffNat + artLen.toNat ≤ memCap.toNat :=
-            Nat.le_trans hart_in_mem2 hm2.1
-          let artPtr := memBase + artOffBv
-          let artTailPtr := artPtr + BitVec.ofNat 64 artLen.toNat
-          let artTailLen := memCap.toNat - (artOffNat + artLen.toNat)
-          have hreg_sp := region_split3 memBase artPtr artTailPtr
-            (by dsimp only [artPtr]; rw [hart_bv])
-            (by dsimp only [artPtr, artTailPtr]
-                rw [hart_bv, BitVec.add_assoc, ← BitVec.ofNat_add])
-            (by omega : artOffNat + artLen.toNat + artTailLen = memCap.toNat) (by omega)
-          let R_vm_rest : Mem 64 → Prop :=
-            cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-            cell64 (vmCtx + 16#64) memCap ⋆ region memBase artOffNat ⋆
-            region artTailPtr artTailLen
-          have hm2_2 := hm2.2; rw [hreg_sp] at hm2_2
-          obtain ⟨artBytes, hartBytes_len, hm2_bytes⟩ : ∃ artBytes : List UInt8,
-              artBytes.length = artLen.toNat ∧
-              (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ Rhost)) m2 :=
-            region_sep_elim
-              (by dsimp only [R_vm_rest, Rhost]; framecalc using hm2_2 [-FC.region_open])
-          have collapse_wasm {m' : Mem 64} {R' : Mem 64 → Prop}
-              (h' : (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ R')) m') :
-              WasmMemInv true vmCtx memBase memLen' memCap R' m' := by
-            have hr := sep_mono (fun _ hb => hartBytes_len ▸ bytes_to_region hb) h'
-            refine ⟨hm2.1, ?_⟩; rw [hreg_sp]; dsimp only [R_vm_rest] at hr; framecalc using hr
-          have hfail_rd : Q (0#64, ()) m2 :=
-            hQ 0#64 m2 (fun h => absurd h (by decide))
-              ⟨memLen', hle_len, collapse_wasm hm2_bytes⟩
-          apply wp_call_of_spec
-          refine hRd32 (artPtr + 8#64, ()) _ _ _
-            ⟨artPtr, artBytes, 8, R_vm_rest ⋆ Rhost, rfl, by omega, by omega, hm2_bytes, ?_⟩
-          sym =>
-            fsteps_nogrp
-            · tactic => exact hfail_rd
-            · tactic =>
-              have hspec_eq : BitVec.ofNat 32 (wordAt artBytes 2) = spec.setWidth 32 := by
-                apply BitVec.eq_of_toNat_eq; dsimp only [wordAt]; bv_omega
-              have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
-                dsimp only [workBase]
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-              have hwb_pos : 0 < workBase.toNat := by rw [hwb_toNat]; omega
-              have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have hwork_sp := region_split3 workPtr workBase (workBase + 776#64) rfl
-                (by dsimp only [workBase]
-                    rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
-                      BitVec.add_assoc, ← BitVec.ofNat_add])
-                (by omega : padNat + 776 + (avail - 776) = workLen.toNat) (by omega)
-              let Rtail : Mem 64 → Prop :=
-                bytes artPtr artBytes ⋆ R_vm_rest ⋆
-                arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆ R
-              let RwRest : Mem 64 → Prop :=
-                region (workBase + 776#64) (avail - 776) ⋆ region workPtr padNat ⋆
-                array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ Rtail
-              have hm2_w2 : (region workBase 776 ⋆ RwRest) m2 := by
-                dsimp only [RwRest, Rtail]; dsimp only [Rhost] at hm2_bytes
-                rw [hwork_sp] at hm2_bytes; framecalc using hm2_bytes
-              refine zero_arctx_loop hm2_w2 fun mL hmL_ctx => ?_
-              ar_hstraight
-              rw [haigB_eq] at hm; rw [haigW_eq, haigW_nat]
-              let s1 : ArCtxState :=
-                { zeroArCtxState with
-                  w := workBase, wlen := BitVec.ofNat 64 avail,
-                  aig := workBase + 776#64,
-                  olit := workBase + 776#64 + BitVec.ofNat 64 (8 * aigW),
-                  top := top0Bv, M := M, I := I, A := A, O := O }
-              have hs1_ol_alt : workBase + 776#64 + BitVec.ofNat 64 (8 * aigW) =
-                  workBase + BitVec.ofNat 64 (776 + 8 * aigW) := by
-                rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
-                  BitVec.add_assoc, ← BitVec.ofNat_add]
-              have hmL_s1 : (arCtxMem workBase s1 ⋆ RwRest) m := sep_cast hm (by dsimp only [s1])
-              have hs1_ol :
-                  s1.olit = workBase + BitVec.ofNat 64 (776 + 8 * (M.toNat + 1)) := by
-                dsimp only [s1]; rw [hs1_ol_alt, haigW_nat]
-              have hs1_top : s1.top.toNat = top0Nat := htop0_eq
-              have hs1_aig : s1.aig = workBase + 776#64 := rfl
-              have htail_sp := region_split3 (workBase + 776#64) s1.olit
-                (workBase + s1.top) rfl
-                (by rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
-                      BitVec.add_assoc, ← BitVec.ofNat_add]
-                    exact congrArg (workBase + ·) (BitVec.eq_of_toNat_eq (by
-                      rw [hs1_top, htop0_def, BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega)]
-                      omega)))
-                (by omega : 8 * aigW + 4 * O.toNat + (avail - top0Nat) = avail - 776)
-                (by omega)
-              let R_aig : Mem 64 → Prop :=
-                arCtxMem workBase s1 ⋆ region (workBase + s1.top) (avail - top0Nat) ⋆
-                region workPtr padNat ⋆ array64 hostAigPtr aigArr ⋆
-                array (t := i32) hostOlitPtr olit ⋆ Rtail
-              have hmL_sp : (region s1.aig (8 * aigW) ⋆
-                  (region s1.olit (4 * O.toNat) ⋆ R_aig)) m := by
-                dsimp only [RwRest, R_aig] at hmL_s1 ⊢; rw [htail_sp] at hmL_s1
-                framecalc using hmL_s1
-              obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp
-                (sep_mono (fun _ hr => region_to_array_u64 aigW (by omega) hr) hmL_sp)
-              obtain ⟨hcxAig_len, hmL_ca⟩ := sep_pure_l.mp hmL_ca1
-              have hmL_ca' : (region s1.olit (4 * O.toNat) ⋆
-                  (array64 s1.aig cxAig ⋆ R_aig)) m := sep_cast hmL_ca (by ac_rfl)
-              obtain ⟨cxOlit, hmL_co1⟩ := sep_ex_l.mp
-                (sep_mono (fun _ hr => region_to_array_u32 O.toNat (by omega) hr) hmL_ca')
-              obtain ⟨hcxOlit_len, hmL_co⟩ := sep_pure_l.mp hmL_co1
-              let Rchk : Mem 64 → Prop :=
-                region (workBase + s1.top) (avail - top0Nat) ⋆
-                region workPtr padNat ⋆ Rtail
-              have hmL_copy : (arCtxMem workBase s1 ⋆ array64 s1.aig cxAig ⋆
-                  array (t := i32) s1.olit cxOlit ⋆ array64 hostAigPtr aigArr ⋆
-                  array (t := i32) hostOlitPtr olit ⋆ Rchk) m :=
-                sep_cast hmL_co (by dsimp only [R_aig, Rchk]; ac_rfl)
-              refine full_copy_to_ctx_loops hs1_aig hs1_ol
-                (haigLen.trans (by rw [haigW_nat]))
-                (hcxAig_len.trans (by rw [haigW_nat]))
-                holLen hcxOlit_len hmL_copy fun m3 hm3 => ?_
-              sym =>
-                fsteps_nogrp
-                tactic =>
-                  apply wp_call_of_spec
-                  have hartPtr_toNat : artPtr.toNat = memBase.toNat + artOffNat := by
-                    dsimp only [artPtr]
-                    rw [BitVec.toNat_add, hart_32, Nat.mod_eq_of_lt (by omega)]
-                  have hm3_chk : (arCtxMem workBase s1 ⋆ array64 s1.aig aigArr ⋆
-                      array (t := i32) s1.olit olit ⋆
-                      region (s1.w + s1.top) (s1.wlen.toNat - s1.top.toNat) ⋆
-                      bytes artPtr artBytes ⋆
-                      (region workPtr padNat ⋆ R_vm_rest ⋆
-                        arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
-                        array64 hostAigPtr aigArr ⋆
-                        array (t := i32) hostOlitPtr olit ⋆ R)) m3 := by
-                    dsimp only [Rchk, Rtail] at hm3
-                    rw [show s1.w = workBase from rfl, hav64, hs1_top]
-                    exact sep_cast hm3 (by ac_rfl)
-                  refine hCheckAig (workBase, artPtr, artLen.setWidth 64, ()) _ _ _
-                    ⟨s1, g, aigArr, olit, artBytes,
-                      region workPtr padNat ⋆ R_vm_rest ⋆
-                        arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
-                        array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ R,
-                      hwb_pos, by rw [show s1.w = workBase from rfl, hav64]; omega,
-                      by rw [hs1_top, htop0_def, haigW_nat]
-                         rw [hI, hA, hO] at *; omega,
-                      by rw [hs1_top, hav64]; exact hav_top0,
-                      hs1_aig,
-                      by rw [hs1_ol, show s1.w = workBase from rfl, ← hI, ← hA,
-                           show I.toNat + 1 + A.toNat = M.toNat + 1 by omega],
-                      hAigArr, hM, hI, hA, hO,
-                      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                      by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                         exact hartBytes_len.symm,
-                      by rw [hartPtr_toNat]; omega, hm3_chk, fun ok m4 hok ⟨s', hm4⟩ => ?_⟩
-                  have hm4_all : WasmMemInv true vmCtx memBase memLen' memCap Rhost m4 := by
-                    have hm4_reg := sep_mono (P := arCtxMem workBase s')
-                      (P' := region workBase 776) (fun _ h => arCtxMem_to_region h)
-                      (sep_cast hm4 (by ac_rfl) :
-                        (arCtxMem workBase s' ⋆
-                          (region (s1.w + 776#64) (s1.wlen.toNat - 776) ⋆
-                            bytes artPtr artBytes ⋆ region workPtr padNat ⋆ R_vm_rest ⋆
-                            arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
-                            array64 hostAigPtr aigArr ⋆
-                            array (t := i32) hostOlitPtr olit ⋆ R)) m4)
-                    refine collapse_wasm (by
-                      dsimp only [Rhost]; rw [hwork_sp]
-                      rw [show s1.w = workBase from rfl, hav64] at hm4_reg
-                      framecalc using hm4_reg)
-                  cases ok
-                  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-                    ar_hstraight
-                    exact hQ 0#64 m4 (fun h => absurd h (by decide)) ⟨memLen', hle_len, hm4_all⟩
-                  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-                    ar_hstraight
-                    exact hQ 20#64 m4 (fun _ => ⟨hspec_le2, hspec_eq ▸ hok rfl⟩)
-                      ⟨memLen', hle_len, hm4_all⟩
+        · ftactic => exact hfail_rd
+        · ftactic =>
+            have hspec_eq : BitVec.ofNat 32 (wordAt artBytes 2) = spec.setWidth 32 := by
+              apply BitVec.eq_of_toNat_eq; dsimp only [wordAt]; fast_bv_omega
+            have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
+              dsimp only [workBase]; fast_bv_omega
+            have hwb_pos : 0 < workBase.toNat := by rw [hwb_toNat]; fast_omega
+            have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by fast_bv_omega
+            have hwork_sp := region_split3 workPtr workBase (workBase + 776#64) rfl
+              (by dsimp only [workBase]
+                  rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
+                    BitVec.add_assoc, ← BitVec.ofNat_add])
+              (by fast_omega : padNat + 776 + (avail - 776) = workLen.toNat) (by fast_omega)
+            let Rtail : Mem 64 → Prop :=
+              bytes artPtr artBytes ⋆ R_vm_rest ⋆
+              arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆ R
+            let RwRest : Mem 64 → Prop :=
+              region (workBase + 776#64) (avail - 776) ⋆ region workPtr padNat ⋆
+              array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ Rtail
+            have hm2_w2 : (region workBase 776 ⋆ RwRest) m2 := by
+              dsimp only [RwRest, Rtail]; dsimp only [Rhost] at hm2_bytes
+              rw [hwork_sp] at hm2_bytes; clear hm2 hm2_2; framecalc using hm2_bytes
+            clear hm2_2 hm2_bytes
+            refine zero_arctx_loop hm2_w2 fun mL hmL_ctx => ?_
+            have hlen_z : ArCtxLengthsOk zeroArCtxState := by ar_ctx_lengths
+            let s1 : ArCtxState :=
+              { zeroArCtxState with
+                w := workBase, wlen := BitVec.ofNat 64 avail,
+                aig := workBase + 776#64,
+                olit := workBase + 776#64 + BitVec.ofNat 64 (8 * aigW),
+                top := top0Bv, M := M, I := I, A := A, O := O }
+            have hs1_len : ArCtxLengthsOk s1 := by dsimp only [s1]; ar_ctx_lengths
+            rw [haigB_eq, haigW_eq, haigW_nat]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                apply wp_gen_mem (arCtxMem workBase s1 ⋆ RwRest)
+                · dsimp only [s1, workBase]; clear hm2 hm2_w2 hmL_ctx; framecalc
+                intro mL1 hmL_s1
+                have hs1_ol_alt : workBase + 776#64 + BitVec.ofNat 64 (8 * aigW) =
+                    workBase + BitVec.ofNat 64 (776 + 8 * aigW) := by
+                  rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
+                    BitVec.add_assoc, ← BitVec.ofNat_add]
+                have hs1_ol :
+                    s1.olit = workBase + BitVec.ofNat 64 (776 + 8 * (M.toNat + 1)) := by
+                  dsimp only [s1]; rw [hs1_ol_alt, haigW_nat]
+                have hs1_top : s1.top.toNat = top0Nat := htop0_eq
+                have hs1_aig : s1.aig = workBase + 776#64 := rfl
+                have htail_sp := region_split3 (workBase + 776#64) s1.olit
+                  (workBase + s1.top) rfl
+                  (by rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
+                        BitVec.add_assoc, ← BitVec.ofNat_add]
+                      exact congrArg (workBase + ·) (BitVec.eq_of_toNat_eq (by
+                        rw [hs1_top, htop0_def, BitVec.toNat_ofNat,
+                          Nat.mod_eq_of_lt (by fast_omega)]
+                        fast_omega)))
+                  (by fast_omega : 8 * aigW + 4 * O.toNat + (avail - top0Nat) = avail - 776)
+                  (by fast_omega)
+                let R_aig : Mem 64 → Prop :=
+                  arCtxMem workBase s1 ⋆ region (workBase + s1.top) (avail - top0Nat) ⋆
+                  region workPtr padNat ⋆ array64 hostAigPtr aigArr ⋆
+                  array (t := i32) hostOlitPtr olit ⋆ Rtail
+                have hmL_sp : (region s1.aig (8 * aigW) ⋆
+                    (region s1.olit (4 * O.toNat) ⋆ R_aig)) mL1 := by
+                  dsimp only [RwRest, R_aig] at hmL_s1 ⊢; rw [htail_sp] at hmL_s1
+                  clear hm2 hm2_w2 hmL_ctx; framecalc using hmL_s1
+                obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp
+                  (sep_mono (fun _ hr => region_to_array_u64 aigW (by fast_omega) hr) hmL_sp)
+                obtain ⟨hcxAig_len, hmL_ca⟩ := sep_pure_l.mp hmL_ca1
+                have hmL_ca' : (region s1.olit (4 * O.toNat) ⋆
+                    (array64 s1.aig cxAig ⋆ R_aig)) mL1 := sep_cast hmL_ca (by ac_rfl)
+                obtain ⟨cxOlit, hmL_co1⟩ := sep_ex_l.mp
+                  (sep_mono (fun _ hr => region_to_array_u32 O.toNat (by fast_omega) hr) hmL_ca')
+                obtain ⟨hcxOlit_len, hmL_co⟩ := sep_pure_l.mp hmL_co1
+                let Rchk : Mem 64 → Prop :=
+                  region (workBase + s1.top) (avail - top0Nat) ⋆
+                  region workPtr padNat ⋆ Rtail
+                have hmL_copy : (arCtxMem workBase s1 ⋆ array64 s1.aig cxAig ⋆
+                    array (t := i32) s1.olit cxOlit ⋆ array64 hostAigPtr aigArr ⋆
+                    array (t := i32) hostOlitPtr olit ⋆ Rchk) mL1 :=
+                  sep_cast hmL_co (by dsimp only [R_aig, Rchk]; ac_rfl)
+                refine full_copy_to_ctx_loops hs1_aig hs1_ol
+                  (haigLen.trans (by rw [haigW_nat]))
+                  (hcxAig_len.trans (by rw [haigW_nat]))
+                  holLen hcxOlit_len hmL_copy fun m3 hm3 => ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    apply wp_call_of_spec
+                    have hartPtr_toNat : artPtr.toNat = memBase.toNat + artOffNat := by
+                      dsimp only [artPtr]
+                      rw [BitVec.toNat_add, hart_32, Nat.mod_eq_of_lt (by fast_omega)]
+                    have hm3_chk : (arCtxMem workBase s1 ⋆ array64 s1.aig aigArr ⋆
+                        array (t := i32) s1.olit olit ⋆
+                        region (s1.w + s1.top) (s1.wlen.toNat - s1.top.toNat) ⋆
+                        bytes artPtr artBytes ⋆
+                        (region workPtr padNat ⋆ R_vm_rest ⋆
+                          arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+                          array64 hostAigPtr aigArr ⋆
+                          array (t := i32) hostOlitPtr olit ⋆ R)) m3 := by
+                      dsimp only [Rchk, Rtail] at hm3
+                      rw [show s1.w = workBase from rfl, hav64, hs1_top]
+                      exact sep_cast hm3 (by ac_rfl)
+                    refine hCheckAig (workBase, artPtr, artLen.setWidth 64, ()) _ _ _
+                      ⟨s1, g, aigArr, olit, artBytes,
+                        region workPtr padNat ⋆ R_vm_rest ⋆
+                          arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+                          array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ R,
+                        hwb_pos, by rw [show s1.w = workBase from rfl, hav64]; fast_omega,
+                        by rw [hs1_top, htop0_def, haigW_nat]
+                           rw [hI, hA, hO] at *; fast_omega,
+                        by rw [hs1_top, hav64]; exact hav_top0,
+                        hs1_aig,
+                        by rw [hs1_ol, show s1.w = workBase from rfl, ← hI, ← hA,
+                             show I.toNat + 1 + A.toNat = M.toNat + 1 by fast_omega],
+                        hAigArr, hM, hI, hA, hO,
+                        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                        by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by fast_omega)]
+                           exact hartBytes_len.symm,
+                        by rw [hartPtr_toNat]; fast_omega, hm3_chk, fun ok m4 hok ⟨s', hm4⟩ => ?_⟩
+                    have hm4_all : WasmMemInv true vmCtx memBase memLen' memCap Rhost m4 := by
+                      have hm4_reg := sep_mono (P := arCtxMem workBase s')
+                        (P' := region workBase 776) (fun _ h => arCtxMem_to_region h)
+                        (sep_cast hm4 (by ac_rfl) :
+                          (arCtxMem workBase s' ⋆
+                            (region (s1.w + 776#64) (s1.wlen.toNat - 776) ⋆
+                              bytes artPtr artBytes ⋆ region workPtr padNat ⋆ R_vm_rest ⋆
+                              arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+                              array64 hostAigPtr aigArr ⋆
+                              array (t := i32) hostOlitPtr olit ⋆ R)) m4)
+                      refine collapse_wasm (by
+                        dsimp only [Rhost]; rw [hwork_sp]
+                        rw [show s1.w = workBase from rfl, hav64] at hm4_reg
+                        clear hm2 hm2_w2 hmL_ctx hmL_s1 hmL_sp hmL_ca hmL_ca' hmL_co hmL_copy
+                          hm3 hm3_chk hm4
+                        framecalc using hm4_reg)
+                    cases ok
+                    · sym =>
+                        fsteps
+                        ftactic =>
+                          exact hQ 0#64 m4 (fun h => absurd h (by decide))
+                            ⟨memLen', hle_len, hm4_all⟩
+                    · sym =>
+                        fsteps
+                        ftactic =>
+                          exact hQ 20#64 m4 (fun _ => ⟨hspec_le2, hspec_eq ▸ hok rfl⟩)
+                            ⟨memLen', hle_len, hm4_all⟩
 
 private theorem aig_copy_and_call_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
     (hWasm : Γ.Has "arisca_wasm_solve_aig" wasmSolveAigSpec)
@@ -520,49 +619,51 @@ private theorem aig_copy_and_call_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost
     have hoff : (0x110000#64 + BitVec.ofNat 64 k * 4#64).toNat + 4 ≤ memCap.toNat := by
       have hmul : (BitVec.ofNat 64 k * 4#64).toNat = 4 * k := by
         rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-          Nat.mod_eq_of_lt (by omega), Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+          Nat.mod_eq_of_lt (by fast_omega), Nat.mul_comm, Nat.mod_eq_of_lt (by fast_omega)]
       rw [BitVec.toNat_add, show (0x110000#64 : BitVec 64).toNat = 0x110000 from rfl,
-        hmul, Nat.mod_eq_of_lt (by omega)]
-      omega
+        hmul, Nat.mod_eq_of_lt (by fast_omega)]
+      fast_omega
     have hst := wasmMemInv_store32_at hm' (off := 0x110000#64 + BitVec.ofNat 64 k * 4#64) hoff v.val
     rw [← BitVec.add_assoc] at hst
-    rw [wp_store_]; simp only [Arg.val]; exact ⟨hst.1, hcont hst.2⟩
+    exact FC.C0Stepper.wp_store_of Γ Q X i32 _ _ _ _ hst.1 (hcont hst.2)
   dsimp only [aigCopyCallExpr]
-  ar_hstraight; refine hstepHdr hm0 0 (by decide) _ fun hm1 => ?_
-  ar_hstraight; refine hstepHdr hm1 1 (by decide) _ fun hm2 => ?_
-  ar_hstraight; refine hstepHdr hm2 2 (by decide) _ fun hm3 => ?_
-  ar_hstraight; refine hstepHdr hm3 3 (by decide) _ fun hm4 => ?_
-  ar_hstraight; refine hstepHdr hm4 4 (by decide) _ fun hm5 => ?_
-  ar_hstraight; refine hstepHdr hm5 5 (by decide) _ fun hm6 => ?_
-  ar_hstraight; refine hstepHdr hm6 6 (by decide) _ fun hm7 => ?_
-  ar_hstraight; refine hstepHdr hm7 7 (by decide) _ fun hm_hdr => ?_
-  rw [haigW_bv, haigW_nat]
-  have hm_sub : WasmMemInv true vmCtx memBase memLen memCap
-      (array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
-        (arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
-          region workPtr workLen.toNat ⋆ R)) _ :=
-    ⟨hm_hdr.1, sep_cast hm_hdr.2 (by dsimp only [Rhost]; ac_rfl)⟩
-  refine full_copy_to_wasm_loops (haigLen.trans (by rw [haigW_nat])) holLen
-    (by rw [← haigW_nat]; exact haig_cap) hol_cap hm_sub fun m1 hm1 => ?_
   sym =>
-    fsteps_nogrp
-    tactic =>
-      apply wp_call_of_spec
-      have hm1_restored : WasmMemInv true vmCtx memBase memLen memCap Rhost m1 :=
-        ⟨hm1.1, sep_cast hm1.2 (by dsimp only [Rhost]; ac_rfl)⟩
-      refine hWasm (vmCtx, fuel, (0x110000#64 : BitVec 64).setWidth 32,
-          artOffBv.setWidth 32, maxArtBv.setWidth 32, ()) _ _ _
-        ⟨memBase, memLen, memCap, Rhost, hm1_restored,
-          fun ⟨status, _, artLen, _⟩ m2 hpost => ?_⟩
-      rcases hpost with ⟨hst, _, memLen', hle_len, hm2⟩
-      exact hk_post status artLen memLen' m2 hst hle_len hm2
+    fsteps_nogrp; ftactic => refine hstepHdr hm0 0 (by decide) _ fun hm1 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm1 1 (by decide) _ fun hm2 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm2 2 (by decide) _ fun hm3 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm3 3 (by decide) _ fun hm4 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm4 4 (by decide) _ fun hm5 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm5 5 (by decide) _ fun hm6 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm6 6 (by decide) _ fun hm7 => ?_
+    fsteps_nogrp; ftactic => refine hstepHdr hm7 7 (by decide) _ fun hm_hdr => ?_
+    ftactic =>
+      rw [haigW_bv, haigW_nat]
+      have hm_sub : WasmMemInv true vmCtx memBase memLen memCap
+          (array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
+            (arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+              region workPtr workLen.toNat ⋆ R)) _ :=
+        ⟨hm_hdr.1, sep_cast hm_hdr.2 (by dsimp only [Rhost]; ac_rfl)⟩
+      refine full_copy_to_wasm_loops (haigLen.trans (by rw [haigW_nat])) holLen
+        (by rw [← haigW_nat]; exact haig_cap) hol_cap hm_sub fun m1 hm1 => ?_
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          apply wp_call_of_spec
+          have hm1_restored : WasmMemInv true vmCtx memBase memLen memCap Rhost m1 :=
+            ⟨hm1.1, sep_cast hm1.2 (by dsimp only [Rhost]; ac_rfl)⟩
+          refine hWasm (vmCtx, fuel, (0x110000#64 : BitVec 64).setWidth 32,
+              artOffBv.setWidth 32, maxArtBv.setWidth 32, ()) _ _ _
+            ⟨memBase, memLen, memCap, Rhost, hm1_restored,
+              fun ⟨status, _, artLen, _⟩ m2 hpost => ?_⟩
+          rcases hpost with ⟨hst, _, memLen', hle_len, hm2⟩
+          exact hk_post status artLen memLen' m2 hst hle_len hm2
 
 private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
     {aigArr : List (BitVec 64)} {olit : List (BitVec 32)}
     {descPtr vmCtx workPtr workLen hostAigPtr hostOlitPtr : BitVec 64}
     {memBase memLen memCap avBv : BitVec 64} {M I A O : BitVec 32} {R : Mem 64 → Prop}
     {padNat : Nat} {m : Mem 64}
-    (hpad_lt8 : padNat < 8) (hlen_ge : padNat + 776 ≤ workLen.toNat)
+    (_hpad_lt8 : padNat < 8) (_hlen_ge : padNat + 776 ≤ workLen.toNat)
     (hav_bv : avBv = BitVec.ofNat 64 (workLen.toNat - padNat))
     (hM_bd : M.toNat ≤ 0x3FFFFFF0) (hO_le256 : O.toNat ≤ 256)
     (hm0 : WasmMemInv true vmCtx memBase memLen memCap
@@ -667,144 +768,123 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
   let avail := workLen.toNat - padNat
   let top0Nat := 776 + 8 * aigW + 4 * O.toNat
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0
-  have haigW_eq : (M.setWidth 64 + 1#64).toNat = aigW := by
-    dsimp only [aigW]
-    rw [BitVec.toNat_add, BitVec.toNat_setWidth,
-      show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by have := M.isLt; omega), Nat.mod_eq_of_lt (by omega)]
+  have haigW_eq : (M.setWidth 64 + 1#64).toNat = aigW := by dsimp only [aigW]; fast_bv_omega
   have htop0_eq : (776#64 + 8#64 * (M.setWidth 64 + 1#64) +
-      4#64 * O.setWidth 64).toNat = top0Nat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_mul,
-      haigW_eq, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : O.toNat < 2 ^ 64),
-      show (776#64 : BitVec 64).toNat = 776 from rfl,
-      show (8#64 : BitVec 64).toNat = 8 from rfl,
-      show (4#64 : BitVec 64).toNat = 4 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega : 8 * aigW < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 4 * O.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 776 + 8 * aigW < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 776 + 8 * aigW + 4 * O.toNat < 2 ^ 64)]
-  ar_hstraight
-  ar_hsplit
-  · ar_hstraight; exact hfail0
-  · clear hc; ar_hstraight
-    ar_hsplit
-    · ar_hstraight; exact hfail0
-    · clear hc; ar_hstraight
-      refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-      have hav_top0 : top0Nat ≤ avail := by
-        simp only [Arg.val, BitVec.ult, decide_eq_false_iff_not, htop0_eq] at hc
-        rw [hav_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hc
-        omega
-      clear hc; ar_hstraight
-      have hld0 : loadVal m i64 (vmCtx + BitVec.ofNat 64 0 * 8#64) = some memBase := by
-        rw [show vmCtx + BitVec.ofNat 64 0 * 8#64 = vmCtx from by bv_omega]
-        exact loadVal_cell (by decide) hm0.focus_base
-      refine wp_load_of hld0 ?_; ar_hstraight
-      have hld1 : loadVal m i64 (vmCtx + BitVec.ofNat 64 1 * 8#64) = some memLen := by
-        rw [show vmCtx + BitVec.ofNat 64 1 * 8#64 = vmCtx + 8#64 from by bv_omega]
-        exact loadVal_cell (by decide) hm0.focus_len
-      refine wp_load_of hld1 ?_; ar_hstraight
-      have hld2 : loadVal m i64 (vmCtx + BitVec.ofNat 64 2 * 8#64) = some memCap := by
-        rw [show vmCtx + BitVec.ofNat 64 2 * 8#64 = vmCtx + 16#64 from by bv_omega]
-        exact loadVal_cell (by decide) hm0.focus_cap
-      refine wp_load_of hld2 ?_; ar_hstraight
-      ar_hsplit
-      · ar_hstraight; exact hfail0
-      · clear hc; ar_hstraight
-        refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun _ => ?_)
-        ar_hstraight; ar_hsplit
-        · ar_hstraight; exact hfail0
-        · have hcap_le32 : memCap.toNat ≤ 0xFFFFFFFF := by omega
-          clear hc; ar_hstraight
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-          have hmem_fit : memBase.toNat + memCap.toNat < 2 ^ 64 :=
-            bv64_ult_sub_max_toNat memBase memCap hc
-          clear hc; ar_hstraight
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun _ => ?_)
-          ar_hstraight
-          let aigOffNat := 0x110000 + 32
-          let olitOffNat := aigOffNat + 8 * aigW
-          let inEndNat := olitOffNat + 4 * O.toNat
-          let artOffNat := align8 inEndNat
-          have haigOff_toNat : (0x110000#64 + 32#64 : BitVec 64).toNat = aigOffNat := by decide
-          have holitOff_toNat :
-              (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64)).toNat = olitOffNat := by
-            rw [BitVec.toNat_add, haigOff_toNat, BitVec.toNat_mul, haigW_eq,
-              show (8#64 : BitVec 64).toNat = 8 from rfl,
-              Nat.mod_eq_of_lt (by omega : 8 * aigW < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : aigOffNat + 8 * aigW < 2 ^ 64)]
-          have hinEnd_toNat :
-              (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                4#64 * O.setWidth 64).toNat = inEndNat := by
-            rw [BitVec.toNat_add, holitOff_toNat, BitVec.toNat_mul, BitVec.toNat_setWidth,
-              show (4#64 : BitVec 64).toNat = 4 from rfl,
-              Nat.mod_eq_of_lt (by omega : O.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : 4 * O.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : olitOffNat + 4 * O.toNat < 2 ^ 64)]
-          have hart_eq :
-              ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64).toNat = artOffNat := by
-            have hx : align8 (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                4#64 * O.setWidth 64).toNat < 2 ^ 64 := by
-              rw [hinEnd_toNat]; unfold align8; omega
-            have h1 := bv64_align8_toNat _ hx
-            rwa [hinEnd_toNat] at h1
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-          have hart_le_len : artOffNat ≤ memLen.toNat := by
-            simp only [Arg.val, BitVec.ult, decide_eq_false_iff_not, hart_eq] at hc; omega
-          clear hc; ar_hstraight
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-          have hrem_128 : 128 ≤ memLen.toNat - artOffNat := by
-            simp only [Arg.val] at hc
-            have hsub : (memLen - ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64)).toNat =
-                memLen.toNat - artOffNat := by
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-                rw [hart_eq]; exact hart_le_len)), hart_eq]
-            simp only [BitVec.ult, decide_eq_false_iff_not, hsub,
-              show (128#64 : BitVec 64).toNat = 128 from rfl] at hc
-            omega
-          clear hc; ar_hstraight
-          have hlen_le_cap := hm0.1
-          have hart_lt_cap : artOffNat < memCap.toNat := by omega
-          have hin_le_art : inEndNat ≤ artOffNat := align8_ge inEndNat
-          have haigW_bv : (M.setWidth 64 + 1#64) = BitVec.ofNat 64 aigW := by
-            apply BitVec.eq_of_toNat_eq
-            rw [haigW_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have haigB_eq : (8#64 * (M.setWidth 64 + 1#64)) = BitVec.ofNat 64 (8 * aigW) := by
-            rw [haigW_bv]; bv_omega
-          have hart_bv_eq :
-              ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 artOffNat :=
-            BitVec.eq_of_toNat_eq (by
-              rw [hart_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-          refine wp_join_group (fun _ m' => m' = m) ?_ ?_
-          · intro _Jm ⟨maxArt, _⟩ m' hm'
-            subst m'
-            sym =>
-              fsteps_nogrp
-              · tactic => exact hfail0
-              · tactic =>
-                exact hk (M.setWidth 64 + 1#64) (8#64 * (M.setWidth 64 + 1#64))
-                  (776#64 + 8#64 * (M.setWidth 64 + 1#64) + 4#64 * O.setWidth 64)
-                  (0x110000#64 + 32#64) (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64))
-                  ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
-                    4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64)
-                  maxArt aigW top0Nat avail artOffNat maxArt.toNat
-                  rfl haigW_bv haigB_eq rfl htop0_eq rfl hav_top0
-                  hcap_le32 hmem_fit
-                  (by dsimp only [aigOffNat, olitOffNat, inEndNat] at *; omega)
-                  (by rw [haigOff_toNat]
-                      dsimp only [aigOffNat, olitOffNat, inEndNat] at *; omega)
-                  (by rw [holitOff_toNat]
-                      dsimp only [aigOffNat, olitOffNat, inEndNat] at *; omega)
-                  hart_bv_eq hart_eq hart_le_len hart_lt_cap rfl hm0
-          · intro Jm hJm
-            sym =>
-              fsteps_nogrp
-              · tactic => rfl
-              · tactic => rfl
+      4#64 * O.setWidth 64).toNat = top0Nat := by dsimp only [top0Nat, aigW]; fast_bv_omega
+  have hm_vm := hm0.2
+  sym =>
+    fstep; fstep
+    · fstep; ftactic => exact hfail0
+    · fstep; fstep
+      · fstep; ftactic => exact hfail0
+      · fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+        · fstep; ftactic => exact hfail0
+        · fstep; fstep; fstep; fstep; fstep; fstep; fstep
+          fstep; fstep; fstep; fstep; fstep; fstep; fstep
+          · fstep; ftactic => exact hfail0
+          · fstep; fstep
+            · fstep; ftactic => exact hfail0
+            · fstep; fstep
+              · fstep; ftactic => exact hfail0
+              · ftactic =>
+                  have hav_top0 : top0Nat ≤ avail := by
+                    dsimp only [avail, top0Nat, aigW] at *; fast_bv_omega
+                  have hcap_le32 : memCap.toNat ≤ 0xFFFFFFFF := by fast_bv_omega
+                  apply FC.Head.head_wp_sub rfl rfl
+                  refine wp_ugt64_ret rfl rfl hfail0 fun hc_mf => ?_
+                  dsimp only [Arg.val] at hc_mf
+                  have hmem_fit : memBase.toNat + memCap.toNat < 2 ^ 64 :=
+                    bv64_sub_max_fit rfl hc_mf
+                  clear hc_mf
+                  sym =>
+                    fstep; fstep
+                    · fstep; ftactic => exact hfail0
+                    · fstep; fstep; fstep; fstep; fstep
+                      ftactic =>
+                        apply FC.Head.head_wp_and rfl rfl
+                        refine wp_ugt64_ret rfl rfl hfail0 fun hc_ao => ?_
+                        dsimp only [Arg.val] at hc_ao ⊢
+                        let aigOffNat := 0x110000 + 32
+                        let olitOffNat := aigOffNat + 8 * aigW
+                        let inEndNat := olitOffNat + 4 * O.toNat
+                        let artOffNat := align8 inEndNat
+                        have haigOff_toNat :
+                            (0x110000#64 + 32#64 : BitVec 64).toNat = aigOffNat := by decide
+                        have holitOff_toNat :
+                            (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64)).toNat =
+                              olitOffNat := by
+                          dsimp only [olitOffNat, aigOffNat, aigW]; fast_bv_omega
+                        have hinEnd_toNat :
+                            (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                              4#64 * O.setWidth 64).toNat = inEndNat := by
+                          dsimp only [inEndNat, olitOffNat, aigOffNat, aigW]; fast_bv_omega
+                        have hart_eq :
+                            ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                              4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64).toNat = artOffNat := by
+                          have hx : align8 (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                              4#64 * O.setWidth 64).toNat < 2 ^ 64 := by
+                            rw [hinEnd_toNat]; unfold align8; fast_omega
+                          have h1 := bv64_align8_toNat _ hx
+                          rwa [hinEnd_toNat] at h1
+                        have hart_le_len : artOffNat ≤ memLen.toNat := by
+                          rw [hart_eq] at hc_ao; exact Nat.not_lt.mp hc_ao
+                        clear hc_ao
+                        apply FC.Head.head_wp_sub rfl rfl
+                        refine wp_ult64_ret rfl rfl hfail0 fun hc_128 => ?_
+                        dsimp only [Arg.val] at hc_128 ⊢
+                        have hrem_128 : 128 ≤ memLen.toNat - artOffNat :=
+                          sub_ge128_of_not_lt hart_eq hart_le_len hc_128
+                        clear hc_128
+                        sym =>
+                          fstep; fstep; fstep; fstep
+                          ftactic =>
+                            apply FC.Head.head_wp_and rfl rfl
+                            have hlen_le_cap := hm0.1
+                            have hart_lt_cap : artOffNat < memCap.toNat := by fast_omega
+                            have hin_le_art : inEndNat ≤ artOffNat := align8_ge inEndNat
+                            have haigW_bv : (M.setWidth 64 + 1#64) = BitVec.ofNat 64 aigW := by
+                              apply BitVec.eq_of_toNat_eq
+                              rw [haigW_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)]
+                            have haigB_eq :
+                                (8#64 * (M.setWidth 64 + 1#64)) = BitVec.ofNat 64 (8 * aigW) := by
+                              rw [haigW_bv]; fast_bv_omega
+                            have hart_bv_eq :
+                                ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                                  4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64) =
+                                  BitVec.ofNat 64 artOffNat :=
+                              BitVec.eq_of_toNat_eq (by
+                                rw [hart_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+                            refine wp_join_group (fun _ m' => m' = m) ?_ ?_
+                            · intro _Jm ⟨maxArt, _⟩ m' hm'
+                              subst m'
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => exact hfail0
+                                · ftactic =>
+                                    exact hk (M.setWidth 64 + 1#64) (8#64 * (M.setWidth 64 + 1#64))
+                                      (776#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                                        4#64 * O.setWidth 64)
+                                      (0x110000#64 + 32#64)
+                                      (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64))
+                                      ((0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
+                                        4#64 * O.setWidth 64 + 7#64) &&& ~~~7#64)
+                                      maxArt aigW top0Nat avail artOffNat maxArt.toNat
+                                      rfl haigW_bv haigB_eq rfl htop0_eq rfl hav_top0
+                                      hcap_le32 hmem_fit
+                                      (by dsimp only [aigOffNat, olitOffNat, inEndNat] at *
+                                          fast_omega)
+                                      (by rw [haigOff_toNat]
+                                          dsimp only [aigOffNat, olitOffNat, inEndNat] at *
+                                          fast_omega)
+                                      (by rw [holitOff_toNat]
+                                          dsimp only [aigOffNat, olitOffNat, inEndNat] at *
+                                          fast_omega)
+                                      hart_bv_eq hart_eq hart_le_len hart_lt_cap rfl hm0
+                            · intro Jm hJm
+                              apply FC.Head.head_wp_cmp_bits rfl rfl
+                              exact FC.Head.head_wp_jnz rfl
+                                (fun _ => FC.Head.head_wp_jump rfl rfl (hJm _ m rfl))
+                                (fun _ => FC.Head.head_wp_jump rfl rfl (hJm _ m rfl))
 
 /-- WP soundness proof for `arisca_full_solve_and_check_aig` against
 `ariscaFullSolveAndCheckAigSpec`. -/
@@ -814,7 +894,7 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
     (hWasm : Γ.Has "arisca_wasm_solve_aig" wasmSolveAigSpec) :
     ∀ xs m Q X, ariscaFullSolveAndCheckAigSpec xs m Q X →
       Func.wp Γ arisca_full_solve_and_check_aig_body xs m Q X := by
-  rintro ⟨descPtr, spec, vmCtx, fuel, workPtr, workLen, _⟩ m Q X
+  rintro ⟨descPtr, spec, vmCtx, fuel, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨g, aigArr, olit, hostAigPtr, hostOlitPtr, memBase, memLen, memCap, M, I, A, O, R,
       hAigArr, hM, hI, hA, hO, hm, hQ⟩
   let Rhost : Mem 64 → Prop :=
@@ -839,119 +919,96 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
   have hpad_bv :
       (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))) =
         BitVec.ofNat 64 padNat :=
-    BitVec.eq_of_toNat_eq (by rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-  ar_hstraight
-  ar_hsplit
-  · ar_hstraight; exact hfail0
-  · clear hc; ar_hstraight
-    ar_hsplit
-    · ar_hstraight; exact hfail0
-    · clear hc; ar_hstraight
-      ar_hsplit
-      · ar_hstraight; exact hfail0
-      · have hw_ne0 : workPtr ≠ 0#64 := hc; clear hc
-        have hw_pos : 0 < workPtr.toNat :=
-          Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
-        ar_hstraight
-        ar_hsplit
-        · ar_hstraight; exact hfail0
-        · have hspec_le2 : spec.toNat ≤ 2 := by
-            rw [show (2 : BitVec 64).toNat = 2 from rfl] at hc; omega
-          clear hc; ar_hstraight
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-          have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
-            bv64_ult_sub_max_toNat workPtr workLen hc
-          clear hc; ar_hstraight
-          refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-          have hlen_ge : padNat + 776 ≤ workLen.toNat := by
-            have h776 :
-                (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64)) +
-                  776).toNat = padNat + 776 := by
-              rw [BitVec.toNat_add, show ((776 : BitVec 64)).toNat = 776 from rfl,
-                hpad_eq, Nat.mod_eq_of_lt (by omega)]
-            dsimp only [Arg.val] at hc
-            simp only [BitVec.ult, decide_eq_false_iff_not, h776] at hc
-            omega
-          clear hc
-          ar_hstraight
-          ar_hsplit
-          · ar_hstraight; exact hfail0
-          · have hM_bd : M.toNat ≤ 0x3FFFFFF0 := by
-              rw [show (0x3FFFFFF0 : BitVec 32).toNat = 0x3FFFFFF0 from rfl] at hc; omega
-            clear hc; ar_hstraight
-            refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hfail0) (fun hc => ?_)
-            have hIA_eq : I.toNat + A.toNat = M.toNat := by
-              have hadd64 : (I.setWidth 64 + A.setWidth 64).toNat = I.toNat + A.toNat := by
-                rw [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-                  Nat.mod_eq_of_lt (by have := I.isLt; omega),
-                  Nat.mod_eq_of_lt (by have := A.isLt; omega),
-                  Nat.mod_eq_of_lt (by have := I.isLt; have := A.isLt; omega)]
-              have heq := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hc)
-              rw [hadd64, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := M.isLt; omega)] at heq
-              exact heq
-            clear hc
-            rw [hpad_bv]
-            have hav_bv : workLen - BitVec.ofNat 64 padNat =
-                BitVec.ofNat 64 (workLen.toNat - padNat) := by
-              apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)),
-                BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-            rw [hav_bv]
-            refine wp_join_group (fun _ m' => m' = m ∧ O.toNat ≤ 256) ?_ ?_
-            · intro J _ m' ⟨hm', hO_le256⟩
-              subst m'
-              refine aig_pre_wasm_phase hpad_lt8 hlen_ge rfl hM_bd hO_le256 hm0 hQ0
-                (fun memBase memLen memCap aigW_bv aigB top0Bv aigOff olitOff artOff maxArt =>
-                  aigCopyCallExpr Val Cont spec vmCtx fuel memBase hostAigPtr hostOlitPtr
-                    aigOff olitOff aigW_bv artOff maxArt I A O
-                    (fun status artLen =>
-                      aigPostExpr Val Cont spec vmCtx memBase memCap hostAigPtr hostOlitPtr
-                        (workPtr + BitVec.ofNat 64 padNat)
-                        (BitVec.ofNat 64 (workLen.toNat - padNat))
-                        aigW_bv aigB top0Bv artOff maxArt M I A O status artLen))
-                (fun aigW_bv aigB top0Bv aigOff olitOff artOff maxArt aigW top0Nat avail
-                    artOffNat maxArtNat haigW_nat haigW_bv haigB_bv htop0_def htop0_eq
-                    hav_def hav_top0 hcap_le32 hmem_fit hin_cap haig_cap hol_cap
-                    hart_bv hart_32 hart_le_len hart_lt_cap hmax_32 hm0' => ?_)
-              have haigLen : aigArr.length = aigW := by
-                rw [hAigArr.aig_len, hI, hA] at *; omega
-              have holLen : olit.length = O.toNat := by rw [hAigArr.olit_len, hO]
-              refine aig_copy_and_call_phase hWasm haigLen holLen haigW_nat haigW_bv
-                hin_cap haig_cap hol_cap hm0'
-                (fun status artLen =>
-                  aigPostExpr Val Cont spec vmCtx memBase memCap hostAigPtr hostOlitPtr
-                    (workPtr + BitVec.ofNat 64 padNat)
-                    (BitVec.ofNat 64 (workLen.toNat - padNat))
-                    aigW_bv aigB top0Bv artOff maxArt M I A O status artLen)
-                (fun status artLen memLen' m2 _ hle_len hm2 => ?_)
-              rw [← hav_def]
-              exact aig_post_wasm_phase hRd32 hCheckAig hspec_le2 hAigArr hM hI hA hO
-                haigLen holLen hO_le256 hM_bd hIA_eq hw_pos hw_fit hpad_lt8 hlen_ge
-                haigW_nat haigW_bv haigB_bv htop0_def htop0_eq hav_def hav_top0 hcap_le32
-                hmem_fit hart_bv hart_32 hart_le_len hart_lt_cap hmax_32 hle_len hm2 hQ
-            · intro J hJ
+    BitVec.eq_of_toNat_eq (by rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by fast_omega)])
+  unfold Func.wp arisca_full_solve_and_check_aig_body
+  sym =>
+    fstep; fstep
+    · fstep; ftactic => exact hfail0
+    · fstep; fstep
+      · fstep; ftactic => exact hfail0
+      · fstep; fstep
+        · fstep; ftactic => exact hfail0
+        · fstep; fstep
+          · fstep; ftactic => exact hfail0
+          · ftactic =>
+              have hw_ne0 : workPtr ≠ 0#64 := by
+                simpa [BitVec.ofNat_eq_ofNat] using (by assumption : ¬ workPtr = _)
+              have hw_pos : 0 < workPtr.toNat :=
+                Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
+              have hspec_le2 : spec.toNat ≤ 2 := by fast_bv_omega
+              apply FC.Head.head_wp_sub rfl rfl
+              refine wp_ugt64_ret rfl rfl hfail0 fun hc_w => ?_
+              have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
+                bv64_sub_max_fit rfl hc_w
+              clear hc_w
+              generalize hm_eq : m = m0' at hm_desc ⊢
               sym =>
                 fsteps_nogrp
-                · tactic => exact hfail0
-                · tactic => exact hfail0
-                · tactic => exact hfail0
-                · tactic =>
-                  have hO_even : O.toNat % 2 = 0 := by
-                    have heq := congrArg BitVec.toNat (‹(O &&& 1#32) = 0#32›)
-                    rwa [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                      show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.and_one_is_mod] at heq
-                  have hO256 : O.toNat ≤ 256 := by
-                    simp only [Nat.pow_one] at *
-                    bv_omega
-                  exact ⟨rfl, hO256⟩
-                · tactic => exact hfail0
-                · tactic => exact hfail0
-                · tactic => exact hfail0
-                · tactic => exact hfail0
-                · tactic =>
-                  have hO256 : O.toNat ≤ 256 := by bv_omega
-                  exact ⟨rfl, hO256⟩
+                all_goals ftactic => try (subst hm_eq; exact hfail0)
+                ftactic =>
+                  subst hm_eq
+                  have hlen_ge : padNat + 776 ≤ workLen.toNat :=
+                    pad_ge_of_not_lt_mod (by assumption)
+                  have hM_bd : M.toNat ≤ 0x3FFFFFF0 := by fast_bv_omega
+                  have hIA_eq : I.toNat + A.toNat = M.toNat := by fast_bv_omega
+                  rw [hpad_bv]
+                  have hav_bv : workLen - BitVec.ofNat 64 padNat =
+                      BitVec.ofNat 64 (workLen.toNat - padNat) := by
+                    apply BitVec.eq_of_toNat_eq; fast_bv_omega
+                  rw [hav_bv]
+                  refine wp_join_group (fun _ m' => m' = m ∧ O.toNat ≤ 256) ?_ ?_
+                  · intro J _ m' ⟨hm', hO_le256⟩
+                    subst m'
+                    refine aig_pre_wasm_phase hpad_lt8 hlen_ge rfl hM_bd hO_le256 hm0 hQ0
+                      (fun memBase memLen memCap aigW_bv aigB top0Bv aigOff olitOff artOff maxArt =>
+                        aigCopyCallExpr Val Cont spec vmCtx fuel memBase hostAigPtr hostOlitPtr
+                          aigOff olitOff aigW_bv artOff maxArt I A O
+                          (fun status artLen =>
+                            aigPostExpr Val Cont spec vmCtx memBase memCap hostAigPtr hostOlitPtr
+                              (workPtr + BitVec.ofNat 64 padNat)
+                              (BitVec.ofNat 64 (workLen.toNat - padNat))
+                              aigW_bv aigB top0Bv artOff maxArt M I A O status artLen))
+                      (fun aigW_bv aigB top0Bv aigOff olitOff artOff maxArt aigW top0Nat avail
+                          artOffNat maxArtNat haigW_nat haigW_bv haigB_bv htop0_def htop0_eq
+                          hav_def hav_top0 hcap_le32 hmem_fit hin_cap haig_cap hol_cap
+                          hart_bv hart_32 hart_le_len hart_lt_cap hmax_32 hm0' => ?_)
+                    have haigLen : aigArr.length = aigW := by
+                      rw [hAigArr.aig_len, hI, hA] at *; fast_omega
+                    have holLen : olit.length = O.toNat := by rw [hAigArr.olit_len, hO]
+                    refine aig_copy_and_call_phase hWasm haigLen holLen haigW_nat haigW_bv
+                      hin_cap haig_cap hol_cap hm0'
+                      (fun status artLen =>
+                        aigPostExpr Val Cont spec vmCtx memBase memCap hostAigPtr hostOlitPtr
+                          (workPtr + BitVec.ofNat 64 padNat)
+                          (BitVec.ofNat 64 (workLen.toNat - padNat))
+                          aigW_bv aigB top0Bv artOff maxArt M I A O status artLen)
+                      (fun status artLen memLen' m2 _ hle_len hm2 => ?_)
+                    rw [← hav_def]
+                    exact aig_post_wasm_phase hRd32 hCheckAig hspec_le2 hAigArr hM hI hA hO
+                      haigLen holLen hO_le256 hM_bd hIA_eq hw_pos hw_fit hpad_lt8 hlen_ge
+                      haigW_nat haigW_bv haigB_bv htop0_def htop0_eq hav_def hav_top0 hcap_le32
+                      hmem_fit hart_bv hart_32 hart_le_len hart_lt_cap hmax_32 hle_len hm2 hQ
+                  · intro J hJ
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => exact hfail0
+                      · ftactic => exact hfail0
+                      · ftactic => exact hfail0
+                      · ftactic =>
+                          have hO_even : O.toNat % 2 = 0 := by
+                            have heq := congrArg BitVec.toNat (‹(O &&& 1#32) = 0#32›)
+                            rwa [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                              show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.and_one_is_mod] at heq
+                          have hO256 : O.toNat ≤ 256 := by
+                            simp only [show (OfNat.ofNat 1 : Nat) = 1 from rfl] at *
+                            fast_bv_omega
+                          exact ⟨rfl, hO256⟩
+                      · ftactic => exact hfail0
+                      · ftactic => exact hfail0
+                      · ftactic => exact hfail0
+                      · ftactic => exact hfail0
+                      · ftactic =>
+                          have hO256 : O.toNat ≤ 256 := by fast_bv_omega
+                          exact ⟨rfl, hO256⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Module

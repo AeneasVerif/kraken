@@ -50,10 +50,10 @@ variable {w : Nat} {σ : Nat → Bool}
 
 /-! ## Helpers: arithmetic -/
 
-theorem bv_add (x y : Nat) :
+@[grind hom] theorem bv_add (x y : Nat) :
     BitVec.ofNat w (Nat.add x y) = BitVec.ofNat w x + BitVec.ofNat w y := BitVec.ofNat_add x y
 
-theorem bv_mul (x y : Nat) :
+@[grind hom] theorem bv_mul (x y : Nat) :
     BitVec.ofNat w (Nat.mul x y) = BitVec.ofNat w x * BitVec.ofNat w y := BitVec.ofNat_mul x y
 
 theorem bv_mod (M x : Nat) (hM : M = 2 ^ w) : BitVec.ofNat w (Nat.mod x M) = BitVec.ofNat w x := by
@@ -66,7 +66,7 @@ theorem bv_zero_of_mod (M x : Nat) (hM : M = 2 ^ w) (h : Nat.mod x M = 0) :
     BitVec.ofNat w x = 0 := by
   rw [← bv_mod M x hM, h]; rfl
 
-theorem bv_one : BitVec.ofNat w 1 = 1 := rfl
+@[grind =] theorem bv_one : BitVec.ofNat w 1 = 1 := rfl
 
 theorem bv_pred (M : Nat) (hM : M = 2 ^ w) : BitVec.ofNat w (Nat.sub M 1) = -1 := by
   subst hM
@@ -103,7 +103,7 @@ theorem monoTrue_lor (m m' : Nat) :
     · rw [hm] at hi; exact h2 i (by simpa using hi)
     · exact h1 i hm
 
-@[local grind =]
+@[grind =]
 theorem monoVal_lor (m m' : Nat) :
     monoVal w σ (Nat.lor m m') = monoVal w σ m * monoVal w σ m' := by
   by_cases h1 : MonoTrue σ m
@@ -113,7 +113,7 @@ theorem monoVal_lor (m m' : Nat) :
     · rw [monoVal_false _ (fun h => h2 ((monoTrue_lor m m').1 h).2), monoVal_false m' h2]; grind
   · rw [monoVal_false _ (fun h => h1 ((monoTrue_lor m m').1 h).1), monoVal_false m h1]; grind
 
-@[local grind =]
+@[grind =]
 theorem monoVal_zero : monoVal w σ 0 = 1 := by
   apply monoVal_true
   intro i h
@@ -123,6 +123,7 @@ theorem monoTrue_pow (s : Nat) : MonoTrue σ (Nat.pow 2 s) ↔ σ s = true := by
   show (∀ i, (2 ^ s).testBit i = true → σ i = true) ↔ σ s = true
   simp [Nat.testBit_two_pow]
 
+@[grind =]
 theorem monoVal_pow (s : Nat) : monoVal w σ (Nat.pow 2 s) = bv w (σ s) := by
   cases hs : σ s
   · apply monoVal_false; rw [monoTrue_pow, hs]; simp
@@ -165,12 +166,14 @@ theorem negC_ofNat (M c : Nat) (hM : M = 2 ^ w) :
 
 /-! ## Equation lemmas -/
 
-@[local grind =] theorem evalP_nil : evalP w σ .nil = 0 := rfl
-@[local grind =] theorem evalP_cons (c m : Nat) (p : Poly) :
+@[grind =] theorem evalP_nil : evalP w σ .nil = 0 := rfl
+@[grind =] theorem evalP_cons (c m : Nat) (p : Poly) :
     evalP w σ (.cons c m p) = BitVec.ofNat w c * monoVal w σ m + evalP w σ p := rfl
-@[local grind =] theorem evalL_nil : evalL w σ [] = 0 := rfl
-@[local grind =] theorem evalL_cons (p : Poly) (ps : List Poly) :
+@[grind =] theorem evalL_nil : evalL w σ [] = 0 := rfl
+@[grind =] theorem evalL_cons (p : Poly) (ps : List Poly) :
     evalL w σ (p :: ps) = evalP w σ p + evalL w σ ps := rfl
+@[grind =] theorem optV_none : optV w σ none = 0 := rfl
+@[grind =] theorem optV_some (p : Poly) : optV w σ (some p) = evalP w σ p := rfl
 
 theorem merge_nil (M : Nat) (q : Poly) : merge M .nil q = q := rfl
 theorem merge_cons_nil (M c m : Nat) (p : Poly) : merge M (.cons c m p) .nil = .cons c m p := rfl

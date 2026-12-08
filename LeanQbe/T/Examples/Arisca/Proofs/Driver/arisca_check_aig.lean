@@ -15,26 +15,16 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cneg
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Loop
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainBase
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainLoop
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `arisca_check_aig` (`Arisca.Proofs.Driver.arisca_check_aig`)
@@ -42,15 +32,16 @@ import Kraken.Separation
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
@@ -59,7 +50,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Parse
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
@@ -136,7 +126,7 @@ private theorem arena_unpack_sp0 {s0 s : ArCtxState} {top0 : Nat}
     show s.flipped = s0.flipped by rw [hs], show s.in_net = s0.in_net by rw [hs],
     show s.out_ref = s0.out_ref by rw [hs], show s.w = s0.w by rw [hs],
     show s.top = s0.top by rw [hs], show s.wlen = s0.wlen by rw [hs]]
-  ac_rfl
+  funext m; apply propext; constructor <;> (intro h; framecalc using h [-FC.region_open])
 
 private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
     (hBuildSp0 : ∀ xs m Q X, arBuildSp0Spec xs m Q X → Γ "ar_build_sp0" [i64] [.bool] xs m Q X)
@@ -307,67 +297,70 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
     dsimp only [Rsp0, d3]; framecalc [-LeanQbe.T.FC.region_open]
   cases ok
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    ar_hstraight
     have hdGeom3 : DynGeom s3 top0 s0.qcap.toNat := by
       refine DynGeom.preserve hb.dgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hixSw3
         ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> rw [hs3_s0]
     have htGeom3 := by
       refine tgeom_rw (s := s3) hb.tgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
         rw [hs3_s0]
-    exact hFail s3 m3 (collapse_dyn_and_tables hb htLen hdLen3 hdGeom3
+    exact FC.Head.head_wp_ret rfl (hFail s3 m3 (collapse_dyn_and_tables hb htLen hdLen3 hdGeom3
       (by rw [hs3_s0]) (by rw [hs3_s0])
       (by rw [show s3.top = s0.top by rw [hs3_s0], show s3.wlen = s0.wlen by rw [hs3_s0]]
           exact hb.top_le_wlen)
-      htGeom3 hm3_ar)
+      htGeom3 hm3_ar))
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    ar_hsteps_nogrp
-    obtain ⟨hSl3, hSort3, hSig3, hTot3, hEv3⟩ := hok3 rfl
-    have hMm : wp Γ Q X (cmMainExpr cx aig aigLen art artLen) m3 :=
-      main_main_loop_wp Γ hNW hBuildR hApply hCneg hb htLen hdLen3 hs1 hs3_s1 hixSw3
-        hpc3 htc3
-        (by rw [show s0.tcap = s2.tcap by rw [hs2_s0]]; exact htn3)
-        (by rw [show s0.pcap = s2.pcap by rw [hs2_s0]]; exact hpt3)
-        (by rw [show s3.pos = s2.pos by rw [hs3_eq]]; exact hpos2)
-        (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hrsn2)
-        (by rw [show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq]]; exact hrspt2)
-        (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq], show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq]]
-            exact hTot2)
-        (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hSy2)
-        (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hOk2)
-        (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hSort2)
-        (fun ρ => by
-          obtain ⟨hp, hr⟩ := hRep2 ρ
-          refine ⟨hp, ?_⟩
-          dsimp only [RulesRep, d3] at hr ⊢
-          rw [show s3.n_nets = s2.n_nets by rw [hs3_s2], show s3.rs_n = s2.rs_n by rw [hs3_eq],
-              show s3.rs_cap = s2.rs_cap by rw [hs3_s2],
-              show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq],
-              show s3.rs_pcap = s2.rs_pcap by rw [hs3_s2]]
-          exact hr)
-        hSl3 hSort3 hSig3 hTot3
-        (fun ρ => by
-          rw [show s0.modW = s2.modW by
-                simp only [ArCtxState.modW, show s2.spec = s0.spec by rw [hs2_s0],
-                  show s2.n_out = s0.n_out by rw [hs2_s0]],
-              show s0.spec = s2.spec by rw [hs2_s0]]
-          exact hEv3 ρ)
-        hm3_ar hFail (fun s' m' hzero hm' => hTrue s' m' (sp0TargetEval_zero_iff hBind hzero) hm')
-    unfold cmMainExpr cmSp0Expr cmConesExpr cmGatesExpr at hMm
-    dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
-      arisca_check_aig_body] at hMm
-    exact hMm
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        obtain ⟨hSl3, hSort3, hSig3, hTot3, hEv3⟩ := hok3 rfl
+        have hMm : wp Γ Q X (cmMainExpr cx aig aigLen art artLen) m3 :=
+          main_main_loop_wp Γ hNW hBuildR hApply hCneg hb htLen hdLen3 hs1 hs3_s1 hixSw3
+            hpc3 htc3
+            (by rw [show s0.tcap = s2.tcap by rw [hs2_s0]]; exact htn3)
+            (by rw [show s0.pcap = s2.pcap by rw [hs2_s0]]; exact hpt3)
+            (by rw [show s3.pos = s2.pos by rw [hs3_eq]]; exact hpos2)
+            (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hrsn2)
+            (by rw [show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq]]; exact hrspt2)
+            (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq],
+                    show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq]]
+                exact hTot2)
+            (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hSy2)
+            (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hOk2)
+            (by rw [show s3.rs_n = s2.rs_n by rw [hs3_eq]]; exact hSort2)
+            (fun ρ => by
+              obtain ⟨hp, hr⟩ := hRep2 ρ
+              refine ⟨hp, ?_⟩
+              dsimp only [RulesRep, d3] at hr ⊢
+              rw [show s3.n_nets = s2.n_nets by rw [hs3_s2],
+                  show s3.rs_n = s2.rs_n by rw [hs3_eq],
+                  show s3.rs_cap = s2.rs_cap by rw [hs3_s2],
+                  show s3.rs_ptop = s2.rs_ptop by rw [hs3_eq],
+                  show s3.rs_pcap = s2.rs_pcap by rw [hs3_s2]]
+              exact hr)
+            hSl3 hSort3 hSig3 hTot3
+            (fun ρ => by
+              rw [show s0.modW = s2.modW by
+                    simp only [ArCtxState.modW, show s2.spec = s0.spec by rw [hs2_s0],
+                      show s2.n_out = s0.n_out by rw [hs2_s0]],
+                  show s0.spec = s2.spec by rw [hs2_s0]]
+              exact hEv3 ρ)
+            hm3_ar hFail (fun s' m' hzero hm' =>
+              hTrue s' m' (sp0TargetEval_zero_iff hBind hzero) hm')
+        unfold cmMainExpr cmSp0Expr cmConesExpr cmGatesExpr at hMm
+        dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
+          arisca_check_aig_body] at hMm
+        exact hMm
 
 private theorem aigLo32_mask_d2 (e : BitVec 64) :
     (e &&& 0xFFFFFFFF#64).setWidth 32 = aigLo32 e := by
-  have hmask : ∀ (k : Nat) (hk : k < 32), (0xFFFFFFFF#32 : BitVec 32)[k] = true := by decide
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [aigLo32, hi]; intro _; exact hmask i hi
+  simp [aigLo32, hi]
 
 private theorem aigHi32_shr_d2 (e : BitVec 64) :
     (e >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32 = aigHi32 e := by
   rw [show ((32#64 : BitVec 64).toNat % 64) = 32 from rfl]; rfl
 
-private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
+private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     {cx art artLen : Val i64} {Q : Post [.bool]} {X : XPost}
     {s : ArCtxState} {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
     {artBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -390,173 +383,219 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
       wp Γ Q X (cmJnzF (cmStepB (cmLoad32 (cmStep64 (cmGrpHere (cmJnzF (cmStepB (cmLoad32
         (cmStep64 (cmAig1 cx art artLen)))))))))) m) :
     Func.wp Γ arisca_check_aig_body (cx, art, artLen, ⟨⟩) m Q X := by
-  have hm_col : (arCtxMem cx s ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-      bytes art artBytes ⋆ R) m := by
+  have hFail0 : Q (false, ⟨⟩) m := by
     have htop' : s.top.toNat = 776 + 8 * aig.length + 4 * olit.length := by
       rw [hAigArr.aig_len, hAigArr.olit_len]; exact htop
     have hol' : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * aig.length) := by
       rw [hAigArr.aig_len]; exact hol
     have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s ⋆ bytes art artBytes ⋆ R)
       hwFit htop' htle haig hol' (by framecalc)
-    framecalc using hcol
-  ar_hsteps_nogrp
-  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
-  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
-  · have hMg : g.M ≤ 0x3FFFFFF0 := by
-      have hcM : ¬ (1073741808#32).toNat < s.M.toNat := by assumption
-      have hconst : (1073741808#32 : BitVec 32).toNat = 0x3FFFFFF0 := by decide
-      omega
-    have hI32 : s.I.toNat < 2 ^ 32 := s.I.isLt
-    have hA32 : s.A.toNat < 2 ^ 32 := s.A.isLt
-    have hM32 : s.M.toNat < 2 ^ 32 := s.M.isLt
-    have hmeq : g.M = g.I + g.ands.length := by
-      have hsum : (s.I.setWidth 64 + s.A.setWidth 64).toNat = g.I + g.ands.length := by
-        rw [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega), hI, hA]
-      have hm64 : (s.M.setWidth 64).toNat = g.M := by
-        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega), hM]
-      have hc' := congrArg BitVec.toNat hc
-      rw [hsum, hm64] at hc'; exact hc'.symm
-    have hmax_nat : (2#32 * s.M + 1#32).toNat = 2 * g.M + 1 := by
-      rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
-        show (1#32 : BitVec 32).toNat = 1 from rfl, hM,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
-        let ⟨k, ⟨⟩⟩ := args
-        m = mL ∧ k.toNat ≤ s.O.toNat ∧ rem = s.O.toNat - k.toNat ∧
-        ∀ j < k.toNat, g.outs.getD j 0 / 2 ≤ g.M) ?_ ?_
-    · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
-      subst mL
-      ar_hsteps_nogrp
-      · have hkO : k.toNat < s.O.toNat := hc
-        clear hc
-        have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
-        have hm_ol : (array (t := i32) s.olit olit ⋆
-            (arCtxMem cx s ⋆ array64 s.aig aig ⋆
-              region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-              bytes art artBytes ⋆ R)) m := by
-          framecalc using hm
-        refine wp_load_arr32_idx (off := 0) (i := k) (hm := hm_ol) (by simp)
-          (by simpa using hk_ol) ?_
-        ar_hsteps_nogrp
-        · ar_hstraight; exact hFail m ⟨s, hm_col⟩
-        · have hle_max : (olit.getD k.toNat 0#32).toNat ≤ 2 * g.M + 1 := by
-            have hc' : ¬ (BitVec.toNat (2 : BitVec 32) * s.M.toNat +
-                BitVec.toNat (1 : BitVec 32)) % 2 ^ 32 <
-                (olit[0 + k.toNat]'(by simpa using hk_ol)).toNat := hc
-            rw [show BitVec.toNat (2 : BitVec 32) = 2 from rfl,
-              show BitVec.toNat (1 : BitVec 32) = 1 from rfl, hM,
-              Nat.mod_eq_of_lt (by omega)] at hc'
-            rw [getD_eq_getElem olit 0#32 hk_ol]
-            simpa [Nat.zero_add] using Nat.le_of_not_lt hc'
-          have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by have := s.O.isLt; omega)]
-          exact hrec (s.O.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m (by omega)
-            ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
-              rw [hkp1] at hj
-              rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hlt | rfl
-              · exact hk_wf j hlt
-              · have ho := hAigArr.olit_eq k.toNat (by omega); omega⟩
-      · have hkO : k.toNat = g.outs.length := by
-          have hnc : ¬ k.toNat < s.O.toNat := hc
-          omega
-        clear hc
-        have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M := by
-          intro j hj; exact hk_wf j (hkO ▸ hj)
-        ar_hsteps_nogrp
+    exact hFail m ⟨s, by framecalc using hcol⟩
+  generalize hRpre : (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
+    bytes art artBytes ⋆ R) = Rpre
+  have hm_assoc :
+      (arCtxMem cx s ⋆ (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m := by
+    rw [← hRpre]; exact sep_cast hm (by ac_rfl)
+  have hm_open :
+      (bytes cx s.toArCtx.toBytes ⋆
+        (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m :=
+    sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2) hm_assoc
+  clear hm hm_assoc hRpre
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hFail0
+    · ftactic => exact hFail0
+    · ftactic =>
+        have hMg : g.M ≤ 0x3FFFFFF0 := by c0_grind
+        have hI32 : s.I.toNat < 2 ^ 32 := s.I.isLt
+        have hA32 : s.A.toNat < 2 ^ 32 := s.A.isLt
+        have hM32 : s.M.toNat < 2 ^ 32 := s.M.isLt
+        have hmeq : g.M = g.I + g.ands.length := by c0_grind
+        have hmax_nat : (2#32 * s.M + 1#32).toNat = 2 * g.M + 1 := by
+          rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
+            show (1#32 : BitVec 32).toNat = 1 from rfl, hM,
+            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
         refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
             let ⟨k, ⟨⟩⟩ := args
-            m = mL ∧ k.toNat ≤ s.A.toNat ∧ rem = s.A.toNat - k.toNat ∧
-            ∀ j < k.toNat,
-              (g.ands.getD j (0, 0)).1 / 2 < g.I + 1 + j ∧
-              (g.ands.getD j (0, 0)).2 / 2 < g.I + 1 + j) ?_ ?_
+            m = mL ∧ k.toNat ≤ s.O.toNat ∧ rem = s.O.toNat - k.toNat ∧
+            ∀ j < k.toNat, g.outs.getD j 0 / 2 ≤ g.M) ?_ ?_
         · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
           subst mL
-          ar_hsteps_nogrp
-          · have hkA : k.toNat < s.A.toNat := hc
-            clear hc
-            have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
-              rw [BitVec.toNat_add, BitVec.toNat_add, hI,
-                show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-            have hk_aig : (s.I + 1#32 + k).toNat < aig.length := by
-              rw [hnd_nat, hAigArr.aig_len]; omega
-            have hk_aig64 : (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat < aig.length := by
-              rw [bv64_sw_toNat]; exact hk_aig
-            ar_hstraight; ar_hsplit
-            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
-            have hc_lo := hc; clear hc
-            ar_hstraight; ar_hsplit
-            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
-            · let eNd := aig[(BitVec.setWidth 64 (s.I + 1#32 + k)).toNat]'hk_aig64
-              have hnd_sw' : (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 =
-                  g.I + 1 + k.toNat := by
-                rw [show BitVec.toNat (1 : BitVec 32) = 1 from rfl, hI,
-                  Nat.mod_eq_of_lt (by omega)]
-              have hnd_e : (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 =
-                  (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat := by
-                rw [hnd_sw', bv64_sw_toNat, hnd_nat]
-              have hlo_ok : (aigLo32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
-                have hc0 : ¬ (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 ≤
-                    (eNd &&& 0xFFFFFFFF#64).toNat % 2 ^ 32 / 2 ^ 1 := by
-                  simpa [eNd, hnd_e] using hc_lo
-                have hlo_eq : (eNd &&& 0xFFFFFFFF#64).toNat % 2 ^ 32 = (aigLo32 eNd).toNat := by
-                  rw [← BitVec.toNat_setWidth (i := 32) (eNd &&& 0xFFFFFFFF#64), aigLo32_mask_d2]
-                rw [hnd_sw', hlo_eq, Nat.pow_one] at hc0
-                omega
-              have hhi_ok : (aigHi32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
-                have hc1 : ¬ (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 ≤
-                    eNd.toNat / 2 ^ 32 % 2 ^ 32 / 2 ^ 1 := by
-                  simpa [eNd, hnd_e] using hc
-                have hhi_eq : eNd.toNat / 2 ^ 32 % 2 ^ 32 = (aigHi32 eNd).toNat := by
-                  have h32 : (eNd >>> 32).toNat = eNd.toNat / 2 ^ 32 := by
-                    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                  rw [← h32, ← BitVec.toNat_setWidth (i := 32) (eNd >>> 32)]; rfl
-                rw [hnd_sw', hhi_eq, Nat.pow_one] at hc1
-                omega
-              have he_eq := hAigArr.ands_eq k.toNat (by omega)
-              rw [show g.I + 1 + k.toNat = (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat by
-                rw [bv64_sw_toNat, hnd_nat]] at he_eq
-              have hget_e : (aig.getD (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat 0#64) = eNd :=
-                getD_eq_getElem aig 0#64 hk_aig64
-              rw [hget_e] at he_eq
-              have hr0_ok : (g.ands.getD k.toNat (0, 0)).1 / 2 < g.I + 1 + k.toNat := by
-                rcases he_eq with ⟨hl, _⟩ | ⟨_, hh⟩ <;> omega
-              have hr1_ok : (g.ands.getD k.toNat (0, 0)).2 / 2 < g.I + 1 + k.toNat := by
-                rcases he_eq with ⟨_, hh⟩ | ⟨hl, _⟩ <;> omega
-              have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by have := s.A.isLt; omega)]
-              exact hrec (s.A.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m (by omega)
-                ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
-                  rw [hkp1] at hj
-                  rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hlt | rfl
-                  · exact hk_wf j hlt
-                  · exact ⟨hr0_ok, hr1_ok⟩⟩
-          · have hkA : k.toNat = g.ands.length := by
-              have hnc : ¬ k.toNat < s.A.toNat := hc
-              omega
-            have hAig : AigRep g aig olit :=
-              { i_le_m := by omega,
-                m_eq := hmeq,
-                aig_len := hAigArr.aig_len,
-                olit_len := hAigArr.olit_len,
-                ands_eq := hAigArr.ands_eq,
-                olit_eq := hAigArr.olit_eq,
-                ands_wf := fun j hj => hk_wf j (hkA ▸ hj),
-                outs_wf := houts_wf }
-            have hC := hCont hMg hAig
-            dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
-              arisca_check_aig_body] at hC
-            exact hC
-        · intro J hJ; ar_hsteps_nogrp
-          exact hJ s.A.toNat (0#32, ⟨⟩) m
-            ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
-    · intro J hJ; ar_hsteps_nogrp
-      exact hJ s.O.toNat (0#32, ⟨⟩) m
-        ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hkO : k.toNat < s.O.toNat := by c0_grind
+                have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
+                have hk_ol64 : (BitVec.setWidth 64 k).toNat < olit.length := by
+                  rw [bv64_sw_toNat]; exact hk_ol
+                sym =>
+                  fsteps
+                  · ftactic => exact hFail0
+                  · ftactic =>
+                      have hle_max : (olit.getD k.toNat 0#32).toNat ≤ 2 * g.M + 1 := by
+                        simp only [List.getD_eq_getElem?_getD, bv64_sw_toNat,
+                          List.getElem?_eq_getElem hk_ol] at *
+                        c0_grind
+                      have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
+                        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                          Nat.mod_eq_of_lt (by have := s.O.isLt; omega)]
+                      exact hrec (s.O.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m (by omega)
+                        ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
+                          rw [hkp1] at hj
+                          rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hlt | rfl
+                          · exact hk_wf j hlt
+                          · have ho := hAigArr.olit_eq k.toNat (by omega); omega⟩
+            · ftactic =>
+                have hkO : k.toNat = g.outs.length := by c0_grind
+                have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M := by
+                  intro j hj; exact hk_wf j (hkO ▸ hj)
+                refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
+                    let ⟨k, ⟨⟩⟩ := args
+                    m = mL ∧ k.toNat ≤ s.A.toNat ∧ rem = s.A.toNat - k.toNat ∧
+                    ∀ j < k.toNat,
+                      (g.ands.getD j (0, 0)).1 / 2 < g.I + 1 + j ∧
+                      (g.ands.getD j (0, 0)).2 / 2 < g.I + 1 + j) ?_ ?_
+                · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
+                  subst mL
+                  sym =>
+                    fsteps
+                    · ftactic =>
+                        have hkA : k.toNat < s.A.toNat := by c0_grind
+                        have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
+                          rw [BitVec.toNat_add, BitVec.toNat_add, hI,
+                            show (1#32 : BitVec 32).toNat = 1 from rfl,
+                            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                        have hk_aig : (s.I + 1#32 + k).toNat < aig.length := by
+                          rw [hnd_nat, hAigArr.aig_len]; omega
+                        have hk_aig64 :
+                            (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat < aig.length := by
+                          rw [bv64_sw_toNat]; exact hk_aig
+                        sym =>
+                          fsteps
+                          · ftactic => exact hFail0
+                          · ftactic => exact hFail0
+                          · ftactic =>
+                              let eNd := aig[(BitVec.setWidth 64 (s.I + 1#32 + k)).toNat]'hk_aig64
+                              have hlo_ok : (aigLo32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
+                                have hlo_eq :
+                                    ((eNd &&& 0xFFFFFFFF#64).setWidth 32).toNat =
+                                      (aigLo32 eNd).toNat := by
+                                  rw [aigLo32_mask_d2]
+                                dsimp only [eNd] at *
+                                simp only [List.getD_eq_getElem?_getD] at *
+                                c0_grind
+                              have hhi_ok : (aigHi32 eNd).toNat / 2 < g.I + 1 + k.toNat := by
+                                have hhi_eq : ((eNd >>> 32#64).setWidth 32).toNat =
+                                    (aigHi32 eNd).toNat := rfl
+                                dsimp only [eNd] at *
+                                simp only [List.getD_eq_getElem?_getD] at *
+                                c0_grind
+                              have he_eq := hAigArr.ands_eq k.toNat (by omega)
+                              rw [show g.I + 1 + k.toNat =
+                                  (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat by
+                                rw [bv64_sw_toNat, hnd_nat]] at he_eq
+                              have hget_e :
+                                  (aig.getD (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat 0#64) =
+                                    eNd :=
+                                getD_eq_getElem aig 0#64 hk_aig64
+                              rw [hget_e] at he_eq
+                              have hr0_ok :
+                                  (g.ands.getD k.toNat (0, 0)).1 / 2 < g.I + 1 + k.toNat := by
+                                rcases he_eq with ⟨hl, _⟩ | ⟨_, hh⟩ <;> omega
+                              have hr1_ok :
+                                  (g.ands.getD k.toNat (0, 0)).2 / 2 < g.I + 1 + k.toNat := by
+                                rcases he_eq with ⟨_, hh⟩ | ⟨hl, _⟩ <;> omega
+                              have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
+                                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                                  Nat.mod_eq_of_lt (by have := s.A.isLt; omega)]
+                              exact hrec (s.A.toNat - (k + 1#32).toNat) (k + 1#32, ⟨⟩) m
+                                (by omega)
+                                ⟨rfl, by rw [hkp1]; omega, by rw [hkp1], fun j hj => by
+                                  rw [hkp1] at hj
+                                  rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hlt | rfl
+                                  · exact hk_wf j hlt
+                                  · exact ⟨hr0_ok, hr1_ok⟩⟩
+                    · ftactic =>
+                        have hkA : k.toNat = g.ands.length := by c0_grind
+                        have hAig : AigRep g aig olit :=
+                          { i_le_m := by omega,
+                            m_eq := hmeq,
+                            aig_len := hAigArr.aig_len,
+                            olit_len := hAigArr.olit_len,
+                            ands_eq := hAigArr.ands_eq,
+                            olit_eq := hAigArr.olit_eq,
+                            ands_wf := fun j hj => hk_wf j (hkA ▸ hj),
+                            outs_wf := houts_wf }
+                        have hC := hCont hMg hAig
+                        dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32,
+                          cmGrpHere, arisca_check_aig_body] at hC
+                        exact hC
+                · intro J hJ
+                  sym =>
+                    fsteps
+                    ftactic =>
+                      exact hJ s.A.toNat (0#32, ⟨⟩) m
+                        ⟨rfl, Nat.zero_le _, Nat.sub_zero _,
+                         fun j hj => absurd hj (Nat.not_lt_zero j)⟩
+        · intro J hJ
+          sym =>
+            fsteps
+            ftactic =>
+              exact hJ s.O.toNat (0#32, ⟨⟩) m
+                ⟨rfl, Nat.zero_le _, Nat.sub_zero _,
+                 fun j hj => absurd hj (Nat.not_lt_zero j)⟩
+
+/-- Preflight + header-parse failure path for `arisca_check_aig`: if the parsed AIG/artifact
+cannot satisfy both `AigRep.outs_wf` and the non-miter dimension bounds, `arisca_check_aig`
+returns `false`. -/
+public theorem aig_check_preflight_parse_fail (Γ : LeanQbe.T.Env)
+    (hParseArt : ∀ xs m Q X, arParseArtHeaderAndTablesSpec xs m Q X →
+      Γ "ar_parse_art_header_and_tables" [i64, i64, i64] [.bool] xs m Q X)
+    {cx art artLen : Val i64} {Q : Post [.bool]} {X : XPost}
+    {s : ArCtxState} {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
+    {artBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    (hwPos : 0 < s.w.toNat) (hwFit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
+    (htop : s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length)
+    (htle : s.top.toNat ≤ s.wlen.toNat)
+    (haig : s.aig = s.w + 776#64)
+    (hol : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)))
+    (hAigArr : AigArraysRep g aig olit)
+    (hM : s.M.toNat = g.M) (hI : s.I.toNat = g.I)
+    (hA : s.A.toNat = g.ands.length) (hO : s.O.toNat = g.outs.length)
+    (hrsn : s.rs_n = 0#32) (hrspt : s.rs_ptop = 0#64)
+    (hrscap : s.rs_cap = 0#32) (hrspcap : s.rs_pcap = 0#64)
+    (hartLen : artLen.toNat = artBytes.length) (hartFit : art.toNat + artBytes.length < 2 ^ 64)
+    (hm : (arCtxMem cx s ⋆ array64 s.aig aig ⋆
+      array (t := i32) s.olit olit ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
+      bytes art artBytes ⋆ R) m)
+    (hNot : ¬ ((∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M) ∧
+      (BitVec.ofNat 32 (wordAt artBytes 2) ≠ 2#32 →
+        g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128)))
+    (hFail : ∀ (m' : Mem 64),
+      (∃ s' : ArCtxState,
+        (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
+          bytes art artBytes ⋆ R) m') → Q (false, ⟨⟩) m') :
+    Func.wp Γ arisca_check_aig_body (cx, art, artLen, ⟨⟩) m Q X := by
+  refine aig_check_preflight Γ hwPos hwFit htop htle haig hol hAigArr hM hI hA hO hm hFail
+    (fun hMg hAig => ?_)
+  dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
+    arisca_check_aig_body]
+  apply wp_call_of_spec
+  refine hParseArt (cx, art, artLen, ()) _ _ _ ⟨s, g, aig, olit, artBytes, R,
+    hwPos, hwFit, htop, htle, haig, hol, hAig, hMg, hM, hI, hA, hO,
+    hrsn, hrspt, hrscap, hrspcap, hartLen, hartFit, hm, fun okP m2 hP => ?_⟩
+  rcases hP with ⟨rfl, s', _, _, hm2⟩ |
+    ⟨rfl, s2, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, _, hs2spec_w, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, hBind2, _⟩
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    exact FC.Head.head_wp_ret rfl (hFail m2 ⟨s', by framecalc using hm2⟩)
+  · exfalso; apply hNot; refine ⟨hAig.outs_wf, fun hne => ?_⟩
+    have hne2 : s2.spec ≠ 2#32 := hs2spec_w ▸ hne
+    have hi := hBind2.i_even hne2
+    have hob := hBind2.out_bounds
+    simp only [ArCtxState.modW, hne2, ↓reduceIte, hBind2.out_eq] at hob
+    exact ⟨hi.1, hi.2, hob.1, hob.2⟩
 
 /-- WP soundness for `arisca_check_aig(cx, art, art_len)`. -/
 public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
@@ -578,10 +617,11 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
     hs1wPos, hs1wFit, hs1top, hs1tlen, hs1aig, hs1ol, hAigArr,
     hs1M, hs1I, hs1A, hs1O, hs1rsn, hs1rspt, hs1rscap, hs1rspcap,
     hs1ptop, hs1tn, hs1qn, hs1pc, hs1tc, hs1cnr, hartLen, hartFit, hm1, hQ⟩
-  refine aig_check_preflight_wp Γ hs1wPos hs1wFit hs1top hs1tlen hs1aig hs1ol hAigArr
+  refine aig_check_preflight Γ hs1wPos hs1wFit hs1top hs1tlen hs1aig hs1ol hAigArr
     hs1M hs1I hs1A hs1O hm1 (fun m' hs' => hQ false m' (fun h => by cases h) hs')
     (fun hMg hAig => ?_)
-  ar_hstraight
+  dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
+    arisca_check_aig_body]
   apply wp_call_of_spec
   refine hParseArt (cx, art, artLen, ()) _ _ _ ⟨s1, g, aig, olit, artBytes, R,
     hs1wPos, hs1wFit, hs1top, hs1tlen, hs1aig, hs1ol,
@@ -596,10 +636,8 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
       lbd, lro, lrn, lpa, lfl, lin, lou, lsn, lsp, lmn, lmv, ldn, lgy, lgl, lgh,
       hfl0, hRep2, hm2⟩
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    ar_hstraight
-    exact hQ false m2 (fun h => by cases h) ⟨s', by framecalc using hm2⟩
+    exact FC.Head.head_wp_ret rfl (hQ false m2 (fun h => by cases h) ⟨s', by framecalc using hm2⟩)
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    ar_hstraight
     let Rsetup : Mem 64 → Prop :=
       aigArraysMem s2 aig olit ⋆
       netTablesMem s2 bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
@@ -609,7 +647,6 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         region (s2.w + BitVec.ofNat 64 s2.top.toNat) (s2.top.toNat - s2.top.toNat) ⋆
         region (s2.w + s2.top) (s2.wlen.toNat - s2.top.toNat) ⋆ Rsetup) m2 := by
       dsimp only [Rsetup]; rw [hs2art]; framecalc using hm2
-    dsimp only [Arg.val]
     apply wp_call_of_spec
     refine hSetupDyn (cx, ()) _ _ _ ⟨s2, s2.top.toNat, Rsetup,
       by rw [hs2w]; exact hs1wPos, by rw [hs2w, hs2wl]; exact hs1wFit,
@@ -627,7 +664,6 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         lp0, lp1, lqm, lqs, lql, lqh, lix, lix2, lbx, lvqo, lvq, lvqs,
         lrm_, lrl_, lrh_, lrm2, lrl2, lrh2, lrp_, hm3⟩
     · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-      ar_hstraight
       have hm3_col : (aigArraysMem s2 aig olit ⋆
           netTablesMem s2 bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
           gateScratchMem s2 stkN stkP memoN memoV dense gsy gcl gch ⋆
@@ -640,9 +676,9 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         hAig.aig_len hAig.olit_len lbd lro lrn lpa lfl lin lou
         lsn lsp lmn lmv ldn lgy lgl lgh hm3_col
       rw [hs2w, hs2wl, hs2art] at hm3_t
-      exact hQ false m3 (fun h => by cases h) ⟨s', by framecalc using hm3_t⟩
+      exact FC.Head.head_wp_ret rfl
+        (hQ false m3 (fun h => by cases h) ⟨s', by framecalc using hm3_t⟩)
     · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-      ar_hsteps_nogrp
       have hs3w : s3.w = s1.w := by rw [hs3_eq, hs2w]
       have hs3wl : s3.wlen = s1.wlen := by rw [hs3_eq, hs2wl]
       have hs3_no : s3.n_out = s2.n_out := by rw [hs3_eq]
@@ -799,9 +835,12 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
                   hBindC hsG_eq hsC_eq hixC hpcC htcC hposC hrsnC hrsptC hTotC hSyC hOkC hSortC
                   (fun ρ => by rw [← hbdC] at hRepC; exact hRepC ρ)
                   hmC hFail' hTrue'))
-      unfold cmGatesExpr at hGates
-      dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
-        arisca_check_aig_body] at hGates
-      exact hGates
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          unfold cmGatesExpr at hGates
+          dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
+            arisca_check_aig_body] at hGates
+          exact hGates
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

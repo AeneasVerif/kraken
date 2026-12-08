@@ -7,26 +7,23 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_csub
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_csub` (`Arisca.Proofs.Header.ar_csub`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Src.Header
 
@@ -34,20 +31,19 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 public theorem ar_csub_wp (Γ : Env) :
     ∀ xs m Q X, arCsubSpec xs m Q X → Func.wp Γ ar_csub_body xs m Q X := by
   rintro ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  ar_hsteps
-  · try clear J hJ
-    refine hQ _ _ ?_
-    rw [coeff128_mask hmasks]
-    apply bv_eq_sub_of_add_eq
-    rw [coeff128_add_of_nat]
-    apply coeff128_eq_of_mod128 hmasks.2.1
-    bv_omega
-  · try clear J hJ
-    refine hQ _ _ ?_
-    rw [coeff128_mask hmasks]
-    apply bv_eq_sub_of_add_eq
-    rw [coeff128_add_of_nat]
-    apply coeff128_eq_of_mod128 hmasks.2.1
-    bv_omega
+  sym =>
+    fsteps
+    · ftactic =>
+        rw [coeff128_mask hmasks]
+        apply bv_eq_sub_of_add_eq
+        rw [coeff128_add_of_nat]
+        apply coeff128_eq_of_mod128 hmasks.2.1
+        wnf_omega
+    · ftactic =>
+        rw [coeff128_mask hmasks]
+        apply bv_eq_sub_of_add_eq
+        rw [coeff128_add_of_nat]
+        apply coeff128_eq_of_mod128 hmasks.2.1
+        wnf_omega
 
 end LeanQbe.T.Examples.Arisca.Proofs.Header
