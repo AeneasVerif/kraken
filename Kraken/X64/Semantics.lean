@@ -6,6 +6,7 @@ public import Kraken.Mem
 meta import Kraken.Mem
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
+public import Kraken.X64.SIMD
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
@@ -316,19 +317,24 @@ def BitVec.ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w
 
 /-- Within each 16-byte block: two dwords of `a`, then two of `b`, each picked by two bits of `imm`. -/
 def BitVec.shuffleDwordPairs {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
-  BitVec.ofLanes w 32 fun i =>
-    let pick := 4 * (i / 4) + (imm.toNat >>> (2 * (i % 4))) % 4
-    if i % 4 < 2 then a.lane 32 pick else b.lane 32 pick
+  BitVec.ofLanes w 128 fun block =>
+    let a := a.lane 128 block
+    let b := b.lane 128 block
+    .ofUInt32x4 (a.selectDword (imm.extractLsb' 0 2), a.selectDword (imm.extractLsb' 2 2),
+                 b.selectDword (imm.extractLsb' 4 2), b.selectDword (imm.extractLsb' 6 2))
 
 /-- Lanes of `c` bits picked from two tables by the lanes of `idx`.
 
-With `n` lanes per vector, an index's low bits pick a lane modulo `n`, and the next bit picks `b`
-over `a`. -/
+The number of lanes per vector must be a power of two. An index's low bits pick a lane, and the
+next bit up picks `b` over `a`. -/
 def BitVec.permute2 {w : Nat} (c : Nat) (idx a b : BitVec w) : BitVec w :=
-  let n := w / c
+  let laneCount := w / c
+  let laneMask := laneCount - 1
+  let tableBit := laneCount
   BitVec.ofLanes w c fun j =>
-    let x := (idx.lane c j).toNat
-    if (x / n) % 2 == 1 then b.lane c (x % n) else a.lane c (x % n)
+    let index := (idx.lane c j).toNat
+    let table := if index &&& tableBit == 0 then a else b
+    table.lane c (index &&& laneMask)
 
 def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
