@@ -347,10 +347,13 @@ def resolveNamedAlias (tyMap : Std.HashMap String HareTy) (nm : String) :
 /-- §6.11.8 Flexible integer representability check (including unsigned negative bit-cast). -/
 def checkFlexIntFit (it : IntTy) (v : Int) : Except String (BitVec it.width) := do
   if it.isSigned then
-    if it.minInt ≤ v && v ≤ it.maxInt then pure (BitVec.ofInt it.width v)
+    let lo : Int := -(2 ^ (it.width - 1) : Int)
+    let hi : Int := (2 ^ (it.width - 1) : Int) - 1
+    if lo ≤ v && v ≤ hi then pure (BitVec.ofInt it.width v)
     else throw s!"integer literal {v} out of range for signed type '{it.tagName}'"
   else if 0 ≤ v then
-    if v ≤ it.maxInt then pure (BitVec.ofNat it.width v.toNat)
+    let hi : Int := (2 ^ it.width : Int) - 1
+    if v ≤ hi then pure (BitVec.ofNat it.width v.toNat)
     else throw s!"integer literal {v} out of range for unsigned type '{it.tagName}'"
   else
     let sMin : Int := -(2 ^ (it.width - 1) : Int)
@@ -719,6 +722,165 @@ def resolveModuleDecls (smod : SModule) :
       fns := fns.push { exported, name := nm, emitName := symName?.getD nm
                       , params := rParams, retTy := ← resolveType tyMap retSt, body }
   pure (tyMap, consts, fns.toList)
+
+/-! ## Static Call Graph & Tarjan SCC Condensation for Recursive `.ha` Modules -/
+
+mutual
+  /-- Collect direct callee function names referenced anywhere inside `SExpr`. -/
+  partial def collectCalleesExpr : SExpr → List String
+    | .call fnName es =>
+      es.foldl (fun acc e => addUniqAll acc (collectCalleesExpr e)) [fnName]
+    | .unop _ e | .cast e _ | .assertTy e _ | .isTy e _ | .tryProp e | .tryAssert e
+    | .field e _ | .tupleProj e _ | .lenExpr e | .assertExpr e =>
+      collectCalleesExpr e
+    | .binop _ l r | .index l r =>
+      addUniqAll (collectCalleesExpr l) (collectCalleesExpr r)
+    | .subslice e lo? hi? =>
+      let a := collectCalleesExpr e
+      let b := match lo? with | some x => collectCalleesExpr x | none => []
+      let c := match hi? with | some x => collectCalleesExpr x | none => []
+      addUniqAll (addUniqAll a b) c
+    | .tupleLit es =>
+      es.foldl (fun acc e => addUniqAll acc (collectCalleesExpr e)) []
+    | .structLit _ fs _ =>
+      fs.foldl (fun acc (_, e) => addUniqAll acc (collectCalleesExpr e)) []
+    | .assign tgt _ rhs =>
+      addUniqAll (collectCalleesTarget tgt) (collectCalleesExpr rhs)
+    | .ifExpr c t el? =>
+      let a := addUniqAll (collectCalleesExpr c) (collectCalleesExpr t)
+      match el? with | some e => addUniqAll a (collectCalleesExpr e) | none => a
+    | .ifLet _ _ _ sc t el? =>
+      let a := addUniqAll (collectCalleesExpr sc) (collectCalleesExpr t)
+      match el? with | some e => addUniqAll a (collectCalleesExpr e) | none => a
+    | .block _ stmts => collectCalleesStmts stmts
+    | .forLoop _ pred body els? =>
+      let a := addUniqAll (collectCalleesForPred pred) (collectCalleesExpr body)
+      match els? with | some e => addUniqAll a (collectCalleesExpr e) | none => a
+    | .switchExpr _ sc cs =>
+      cs.foldl (fun acc (.mk pats b) =>
+        let acc' := pats.foldl (fun a p => addUniqAll a (collectCalleesExpr p)) acc
+        addUniqAll acc' (collectCalleesStmts b)) (collectCalleesExpr sc)
+    | .matchExpr _ sc cs =>
+      cs.foldl (fun acc (.mk _ b) => addUniqAll acc (collectCalleesStmts b))
+        (collectCalleesExpr sc)
+    | .ret v? | .yieldExpr _ v? | .breakExpr _ v? =>
+      match v? with | some e => collectCalleesExpr e | none => []
+    | _ => []
+
+  partial def collectCalleesTarget : SAssignTarget → List String
+    | .deref p => collectCalleesExpr p
+    | .index s i => addUniqAll (collectCalleesExpr s) (collectCalleesExpr i)
+    | .field b _ | .tupleIdx b _ => collectCalleesTarget b
+    | _ => []
+
+  partial def collectCalleesForPred : SForPred → List String
+    | .cond c => collectCalleesExpr c
+    | .condStep c s => addUniqAll (collectCalleesExpr c) (collectCalleesExpr s)
+    | .initCond bs c => addUniqAll (collectCalleesBindings bs) (collectCalleesExpr c)
+    | .full bs c s =>
+      addUniqAll (addUniqAll (collectCalleesBindings bs) (collectCalleesExpr c))
+        (collectCalleesExpr s)
+    | .eachVal _ _ _ s => collectCalleesExpr s
+    | .eachIter _ _ _ it => collectCalleesExpr it
+
+  partial def collectCalleesBindings : List SBinding → List String
+    | [] => []
+    | .mk _ _ _ init :: rest => addUniqAll (collectCalleesExpr init) (collectCalleesBindings rest)
+
+  partial def collectCalleesStmts : List SStmt → List String
+    | [] => []
+    | .expr e :: rest => addUniqAll (collectCalleesExpr e) (collectCalleesStmts rest)
+    | .binding bs :: rest => addUniqAll (collectCalleesBindings bs) (collectCalleesStmts rest)
+    | .defBind _ _ _ :: rest => collectCalleesStmts rest
+    | .deferStmt e :: rest => addUniqAll (collectCalleesExpr e) (collectCalleesStmts rest)
+end
+
+/-- Strongly connected component of resolved Hare top-level functions in callee-before-caller
+condensation order. -/
+structure FnScc where
+  fns : List ResolvedFn
+  isRecursive : Bool
+
+structure TarjanState where
+  nextIdx : Nat := 0
+  indices : Array (Option Nat)
+  lowlink : Array Nat
+  onStack : Array Bool
+  stack : List Nat := []
+  sccs : List (List Nat) := []
+
+partial def tarjanStrongConnect (adj : Array (List Nat)) (v : Nat) :
+    StateM TarjanState Unit := do
+  let st ← get
+  let idx := st.nextIdx
+  set { st with
+    nextIdx := idx + 1
+    indices := st.indices.set! v (some idx)
+    lowlink := st.lowlink.set! v idx
+    onStack := st.onStack.set! v true
+    stack := v :: st.stack }
+  for w in adj[v]! do
+    let stW ← get
+    match stW.indices[w]! with
+    | none =>
+      tarjanStrongConnect adj w
+      let stAfter ← get
+      let lv := min stAfter.lowlink[v]! stAfter.lowlink[w]!
+      set { stAfter with lowlink := stAfter.lowlink.set! v lv }
+    | some wIdx =>
+      if stW.onStack[w]! then
+        let lv := min stW.lowlink[v]! wIdx
+        set { stW with lowlink := stW.lowlink.set! v lv }
+  let stFin ← get
+  if stFin.lowlink[v]! == idx then
+    let rec popScc (stk : List Nat) (onS : Array Bool) (acc : List Nat) :
+        List Nat × List Nat × Array Bool :=
+      match stk with
+      | [] => (acc, [], onS)
+      | w :: rest =>
+        let onS' := onS.set! w false
+        let acc' := w :: acc
+        if w == v then (acc', rest, onS')
+        else popScc rest onS' acc'
+    let (comp, stk', onS') := popScc stFin.stack stFin.onStack []
+    let sortedComp := (comp.toArray.qsort (· < ·)).toList
+    set { stFin with
+      stack := stk'
+      onStack := onS'
+      sccs := stFin.sccs ++ [sortedComp] }
+
+/-- Compute Tarjan SCC condensation of top-level Hare functions in reverse-topological
+(callees-before-callers) order. Acyclic singletons have `isRecursive := false` (emitted as
+`Module.letFn`); self-recursive singletons and mutual SCCs have `isRecursive := true` (emitted as
+`Module.letMutRec`). -/
+def computeFnSccs (fns : List ResolvedFn) : Except String (List FnScc) := do
+  let fnArr := fns.toArray
+  let n := fnArr.size
+  let mut nameToIdx : Std.HashMap String Nat := {}
+  for (f, i) in fns.zipIdx do
+    if nameToIdx.contains f.name then
+      throw s!"duplicate Hare function declaration '{f.name}'"
+    nameToIdx := nameToIdx.insert f.name i
+  let adj : Array (List Nat) := fnArr.map fun f =>
+    (collectCalleesExpr f.body).foldl (fun acc nm =>
+      match nameToIdx[nm]? with
+      | some j => if acc.contains j then acc else acc ++ [j]
+      | none => acc) []
+  let initSt : TarjanState :=
+    { indices := Array.replicate n none
+    , lowlink := Array.replicate n 0
+    , onStack := Array.replicate n false }
+  let runAll : StateM TarjanState Unit := do
+    for v in [:n] do
+      let st ← get
+      if st.indices[v]!.isNone then
+        tarjanStrongConnect adj v
+  let (_, finSt) := runAll.run initSt
+  pure <| finSt.sccs.map fun (comp : List Nat) =>
+    let isRec := comp.length > 1 || match comp with
+      | [i] => (adj[i]!).contains i
+      | _ => false
+    { fns := comp.filterMap (fnArr[·]?), isRecursive := isRec }
 
 end
 

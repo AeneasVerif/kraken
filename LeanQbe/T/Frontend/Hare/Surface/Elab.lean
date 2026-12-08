@@ -24,10 +24,13 @@ public meta import LeanQbe.T.Frontend.Hare.Surface.Parser
 # Hare Surface Typechecker, SSA Lowerer & `hare_module!` Elaborator (`Hare.Surface.Elab`)
 
 Elaborates real Hare `.ha` source modules into typed `Hare.ClosedModule` definitions plus
-automatic `ClosedModule.Wf` proofs (`hare_wf`), feeding `ClosedModule.toT` & `ClosedModule.toT_ok`:
+automatic `ClosedModule.Wf` proofs (`hare_wf`), feeding `ClosedModule.toT`, `ClosedModule.toT_ok`
+(acyclic modules), and `ClosedModule.toT_rec_ok` (self- and mutually-recursive modules):
 - Type resolution (`type`, `enum`, `struct [@packed]`, tagged unions, `nomem`, `!T`, slices, ptrs).
 - Flexible integer promotion (§6.11), integer width promotion (§6.8), assignability (§6.7.47.6),
   and result type reduction (§6.10).
+- Order-independent top-level declarations (§6.4) via Tarjan SCC condensation: acyclic singletons
+  emit `Module.letFn`, while self-recursive and mutually recursive SCCs emit `Module.letMutRec`.
 - SSA state-threading for mutable `let` variables across `if`, `switch`, `match`, labeled blocks,
   and all 6 `for` loop forms (`cond`, `init; cond`, `cond; step`, `init; cond; step`, `..`, `=>`).
 - Exact `?` (`ErrPartition` / `Expr.tryProp`), `!` (`AssertPartition` / `Expr.tryAssert`),
@@ -1340,25 +1343,64 @@ private def mkTupProj (vFVar : Lean.Expr) : List HareTy → Nat → Lean.Expr �
       (mkApp vFVar (hareTyToExpr t)) (mkTupVType vFVar ts) tupE
   | [], _, _ => throwError "internal: Tup projection out of range"
 
+private def mkFnTupType (fFVar : Lean.Expr) (sigs : List FnSig) : Lean.Expr :=
+  mkApp2 (Lean.mkConst ``Hare.FnTup) fFVar (mkListLit fnSigConst (sigs.map fnSigExpr))
+
+private def mkFnTupProj (fFVar : Lean.Expr) : List FnSig → Nat → Lean.Expr → MetaM Lean.Expr
+  | (as, r) :: rest, 0, tupE =>
+    pure <| mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
+      (mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r)) (mkFnTupType fFVar rest) tupE
+  | (as, r) :: rest, i + 1, tupE =>
+    mkFnTupProj fFVar rest i <| mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
+      (mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r)) (mkFnTupType fFVar rest) tupE
+  | [], _, _ => throwError "internal: FnTup projection out of range"
+
+private def mkNamesTupTy (sigs : List FnSig) : Lean.Expr :=
+  let strLam := Lean.Expr.lam `_ fnSigConst (Lean.mkConst ``String) .default
+  mkApp3 (Lean.mkConst ``Tup) fnSigConst strLam (mkListLit fnSigConst (sigs.map fnSigExpr))
+
+private def mkNamesTup : List (FnSig × String) → Lean.Expr
+  | [] => unitExpr
+  | (_, nm) :: rest =>
+    mkProdE (Lean.mkConst ``String) (mkNamesTupTy (rest.map Prod.fst))
+      (mkStrLit nm) (mkNamesTup rest)
+
+private def mkFnBodiesE (vFv lFv fFv : Lean.Expr) : List (FnSig × Lean.Expr) → Lean.Expr
+  | [] => mkApp3 (Lean.mkConst ``Hare.FnBodies.nil) vFv lFv fFv
+  | ((as, r), bodyLam) :: rest =>
+    mkAppN (Lean.mkConst ``Hare.FnBodies.cons)
+      #[vFv, lFv, fFv, hareTyListExpr as, hareTyToExpr r,
+        mkListLit fnSigConst (rest.map (fnSigExpr ∘ Prod.fst)), bodyLam,
+        mkFnBodiesE vFv lFv fFv rest]
+
 private def mkExportTup (fFVar : Lean.Expr) : List (FnSig × Lean.Expr) → Lean.Expr
   | [] => unitExpr
   | ((as, r), fFv) :: rest =>
     let restTys := rest.map Prod.fst
     let fnTy := mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r)
-    let fSigLam :=
-      let b0 := Lean.Expr.bvar 0
-      let asE := mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
-        (mkApp (Lean.mkConst ``List [.zero]) hareTyConst) hareTyConst b0
-      let rE := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
-        (mkApp (Lean.mkConst ``List [.zero]) hareTyConst) hareTyConst b0
-      Lean.Expr.lam `sig fnSigConst (mkApp2 fFVar asE rE) .default
-    let restTy := mkApp3 (Lean.mkConst ``Tup) fnSigConst fSigLam
-      (mkListLit fnSigConst (restTys.map fnSigExpr))
+    let restTy := mkFnTupType fFVar restTys
     mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) fnTy restTy fFv (mkExportTup fFVar rest)
+
+private def elabResolvedFnBody (vFv lFv fFv : Lean.Expr) (modEnv : ModEnv) (pfn : ResolvedFn) :
+    MetaM Lean.Expr := do
+  let paramTys := pfn.params.map (·.2.1)
+  let retTyE := hareTyToExpr pfn.retTy
+  withLocalDeclD `xs (mkTupVType vFv paramTys) fun xsFv => do
+    let mut varMap : Std.HashMap String VarBind := {}
+    for ((pnm?, pty, isC), i) in pfn.params.zipIdx do
+      if let some pnm := pnm? then
+        varMap := varMap.insert pnm
+          { ty := pty, fvar := ← mkTupProj vFv paramTys i xsFv, isConst := isC }
+    let ctx : ElabCtx :=
+      { vFVar := vFv, lFVar := lFv, fFVar := fFv, retTy := pfn.retTy, retTyE
+      , mod := modEnv, vars := varMap }
+    let (bTy, bE) ← elabExprTerm ctx (some pfn.retTy) pfn.body
+    mkLambdaFVars #[xsFv] (← coerceExpr ctx bTy pfn.retTy bE)
 
 private def elabHareModuleToExpr (src : String) : MetaM (Lean.Expr × Lean.Expr) := do
   let smod ← liftEx (parseHareModule src)
   let (tyMap, consts, fns) ← liftEx (resolveModuleDecls smod)
+  let sccs ← liftEx (computeFnSccs fns)
   let exportFns := fns.filter (·.exported)
   if exportFns.isEmpty then throwError "Hare module must declare at least one 'export fn'"
   let exportSigs : List FnSig := exportFns.map fun f => (f.params.map (·.2.1), f.retTy)
@@ -1369,33 +1411,47 @@ private def elabHareModuleToExpr (src : String) : MetaM (Lean.Expr × Lean.Expr)
     withLocalDeclD `V vTy fun vFv =>
     withLocalDeclD `L vTy fun lFv =>
     withLocalDeclD `F fTy fun fFv => do
-      let rec buildMod (modEnv : ModEnv) (exportedFvs : List (FnSig × Lean.Expr)) :
-          List ResolvedFn → MetaM Lean.Expr
-        | [] => pure <| mkApp5 (Lean.mkConst ``Hare.Module.export_) vFv lFv fFv exportsE
-            (mkExportTup fFv exportedFvs.reverse)
-        | pfn :: rest => do
+      let insertScc (baseEnv : ModEnv) (sccFns : List ResolvedFn)
+          (sccSigs : List FnSig) (fsFv : Lean.Expr) : MetaM ModEnv := do
+        let mut fnsMap := baseEnv.fns
+        for (pfn, i) in sccFns.zipIdx do
+          let fnFv ← mkFnTupProj fFv sccSigs i fsFv
+          fnsMap := fnsMap.insert pfn.name (pfn.params.map (·.2.1), pfn.retTy, fnFv)
+        pure { baseEnv with fns := fnsMap }
+      let rec buildMod (modEnv : ModEnv) : List FnScc → MetaM Lean.Expr
+        | [] => do
+          let exportedList ← exportFns.mapM fun ef => do
+            let some (pTys, rTy, fnFv) := modEnv.fns[ef.name]?
+              | throwError "internal: missing exported function '{ef.name}'"
+            pure ((pTys, rTy), fnFv)
+          pure <| mkApp5 (Lean.mkConst ``Hare.Module.export_) vFv lFv fFv exportsE
+            (mkExportTup fFv exportedList)
+        | { fns := [pfn], isRecursive := false } :: rest => do
           let paramTys := pfn.params.map (·.2.1)
           let (paramTysE, retTyE) := (hareTyListExpr paramTys, hareTyToExpr pfn.retTy)
-          let bodyLam ← withLocalDeclD `xs (mkTupVType vFv paramTys) fun xsFv => do
-            let mut varMap : Std.HashMap String VarBind := {}
-            for ((pnm?, pty, isC), i) in pfn.params.zipIdx do
-              if let some pnm := pnm? then
-                varMap := varMap.insert pnm
-                  { ty := pty, fvar := ← mkTupProj vFv paramTys i xsFv, isConst := isC }
-            let ctx : ElabCtx :=
-              { vFVar := vFv, lFVar := lFv, fFVar := fFv, retTy := pfn.retTy, retTyE
-              , mod := modEnv, vars := varMap }
-            let (bTy, bE) ← elabExprTerm ctx (some pfn.retTy) pfn.body
-            mkLambdaFVars #[xsFv] (← coerceExpr ctx bTy pfn.retTy bE)
+          let bodyLam ← elabResolvedFnBody vFv lFv fFv modEnv pfn
           let restLam ← withLocalDeclD (Name.mkSimple ("f_" ++ pfn.name))
               (mkApp2 fFv paramTysE retTyE) fun fnFv => do
             let fns' := modEnv.fns.insert pfn.name (paramTys, pfn.retTy, fnFv)
-            let exp' :=
-              if pfn.exported then ((paramTys, pfn.retTy), fnFv) :: exportedFvs else exportedFvs
-            mkLambdaFVars #[fnFv] (← buildMod { modEnv with fns := fns' } exp' rest)
+            mkLambdaFVars #[fnFv] (← buildMod { modEnv with fns := fns' } rest)
           pure <| mkAppN (Lean.mkConst ``Hare.Module.letFn)
             #[vFv, lFv, fFv, exportsE, paramTysE, retTyE, mkStrLit pfn.emitName, bodyLam, restLam]
-      mkLambdaFVars #[vFv, lFv, fFv] (← buildMod { types := tyMap, consts } [] fns)
+        | { fns := sccFns, isRecursive := _ } :: rest => do
+          let sccSigs : List FnSig := sccFns.map fun f => (f.params.map (·.2.1), f.retTy)
+          let sigsE := mkListLit fnSigConst (sccSigs.map fnSigExpr)
+          let namesE := mkNamesTup (sccFns.zip sccSigs |>.map fun (f, sig) => (sig, f.emitName))
+          let fsTy := mkFnTupType fFv sccSigs
+          let bodiesLam ← withLocalDeclD `fs fsTy fun fsFv => do
+            let envScc ← insertScc modEnv sccFns sccSigs fsFv
+            let bodyItems ← (sccFns.zip sccSigs).mapM fun (pfn, sig) =>
+              return (sig, ← elabResolvedFnBody vFv lFv fFv envScc pfn)
+            mkLambdaFVars #[fsFv] (mkFnBodiesE vFv lFv fFv bodyItems)
+          let restLam ← withLocalDeclD `fs fsTy fun fsFv => do
+            let envScc ← insertScc modEnv sccFns sccSigs fsFv
+            mkLambdaFVars #[fsFv] (← buildMod envScc rest)
+          pure <| mkAppN (Lean.mkConst ``Hare.Module.letMutRec)
+            #[vFv, lFv, fFv, exportsE, sigsE, namesE, bodiesLam, restLam]
+      mkLambdaFVars #[vFv, lFv, fFv] (← buildMod { types := tyMap, consts } sccs)
   pure (mkApp (Lean.mkConst ``Hare.ClosedModule) exportsE, modVal)
 
 private partial def proveListMemGoal (g : MVarId) : MetaM Unit :=
@@ -1428,10 +1484,10 @@ private def applyCtorName (g : MVarId) (pfx : Name) (e : Lean.Expr) : MetaM (Lis
     g.apply (Lean.mkConst (pfx ++ Name.mkSimple leaf))
 
 private def wfArgIdxTable : List (Name × Nat) :=
-  [ (``Hare.Module.Wf, 8), (``Hare.Expr.Wf, 11), (``Hare.ExprList.Wf, 11)
-  , (``Hare.ExprFields.Wf, 11), (``Hare.MatchArms.Wf, 12), (``Hare.SwitchCases.Wf, 12)
-  , (``Hare.Expr.NoRet, 5), (``Hare.ExprList.NoRet, 5), (``Hare.ExprFields.NoRet, 5)
-  , (``Hare.MatchArms.NoRet, 6), (``Hare.SwitchCases.NoRet, 6) ]
+  [ (``Hare.Module.Wf, 8), (``Hare.FnBodies.Wf, 8), (``Hare.Expr.Wf, 11)
+  , (``Hare.ExprList.Wf, 11), (``Hare.ExprFields.Wf, 11), (``Hare.MatchArms.Wf, 12)
+  , (``Hare.SwitchCases.Wf, 12), (``Hare.Expr.NoRet, 5), (``Hare.ExprList.NoRet, 5)
+  , (``Hare.ExprFields.NoRet, 5), (``Hare.MatchArms.NoRet, 6), (``Hare.SwitchCases.NoRet, 6) ]
 
 private partial def proveWfGoal (g : MVarId) : MetaM Unit :=
   g.withContext do
@@ -1473,7 +1529,10 @@ private def elabHareModuleCmd (modId : Ident) (srcLit : TSyntax `str) : CommandE
   let (modTy, modVal) ← liftTermElabM (elabHareModuleToExpr srcLit.getString)
   let decl := .defnDecl { name := modName, levelParams := [], type := modTy, value := modVal
                         , hints := .regular 0, safety := .safe }
-  liftCoreM do addDecl decl; compileDecl decl; enableRealizationsForConst modName
+  liftCoreM do
+    addDecl decl (forceExpose := true)
+    compileDecl decl
+    enableRealizationsForConst modName
   let wfName := ns ++ modId.getId.appendAfter "_wf"
   let (wfTy, wfPf) ← liftTermElabM do
     let some exportsE := modTy.app1? ``Hare.ClosedModule | throwError "expected ClosedModule"
