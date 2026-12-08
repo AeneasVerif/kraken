@@ -4,14 +4,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.SortSym
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeSym
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeOpsCoreInt
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.SortSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeOpsCoreInt
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -38,7 +42,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps) 
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -48,9 +52,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 local macro "c0_eq_hyp" : tactic =>
@@ -109,7 +114,7 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hlpB := rawLocalPoolLit_bounds_proj hdag
   dsimp only at hlpB
   have hhm : CtxBox ((cpcBufs (isCertW != 0#32) in0Ptr in0 certPtr cert ⋆ R) m) := hm
@@ -159,8 +164,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                 ⟨_, _, h3Imp1, hmem1, hc1B, hc1S⟩
               rcases rawOpFramed_child_k hctx hfr (k := 2) (by rw [hc3]; decide) with
                 ⟨_, _, h3Imp2, _, hc2B, hc2S⟩
-              have hc0Ok := rawNodeCtxUpTo_child_natLit hctx (rawOpFramed_children_lt hfr _ hmem0)
-              have hc1Ok := rawNodeCtxUpTo_child_natLit hctx (rawOpFramed_children_lt hfr _ hmem1)
+              have hc0Ok := (hctx.2.2.2 _ (rawOpFramed_children_lt hfr _ hmem0)).2
+              have hc1Ok := (hctx.2.2.2 _ (rawOpFramed_children_lt hfr _ hmem1)).2
               let cHi :=
                 (rawOpChildAt t.1 (t.2.1 / 4)
                   ((rawNodeRec in0 cert selfId.toNat).op_ar >>> (16 : Val i32))
@@ -290,8 +295,7 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
               rcases rawOpChildren_cnt2 hctx hfr hc2 with ⟨_, hch2, ha0B, ha0S, ha1B, ha1S⟩
               have ha0Mem : nr.a0.toNat ∈ rawOpChildren t.1 (t.2.1 / 4) nr := by
                 dsimp only [t, nr]; rw [hch2]; exact List.mem_cons_self ..
-              have ha0Ok := rawNodeCtxUpTo_child_natLit hctx
-                (rawOpFramed_children_lt hfr _ ha0Mem)
+              have ha0Ok := (hctx.2.2.2 _ (rawOpFramed_children_lt hfr _ ha0Mem)).2
               obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
               sym =>
                 fsteps_nogrp
@@ -472,11 +476,12 @@ private theorem cpc_check_one_node_op_dispatch_wp (Γ : Env)
          Arg.var selfId, Arg.var op, Arg.var declSp, ())
         fun r => Expr.ret (Arg.var r.1, ())) m) := by
   let _ := herr0
+  have hopCtx := rawOpNodeCtx_of_rawNodeCtxUpTo hctx
   have harLe6 : ((rawNodeRec in0 cert selfId.toNat).op_ar >>> 16).toNat ≤ 6 :=
     Nat.le_trans hfr.2.1 (by decide)
   refine ⟨fun hg => ?_, fun hg => ?_, fun hg => ?_, fun hg => ?_⟩
   · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCore
-    refine ⟨in0, cert, R, hctx, hfr, hm, fun r hr01 hr1 => ?_⟩
+    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
     c0_hstraight
     apply hQ r hr01; intro h1
     have hok := hr1 h1
@@ -487,7 +492,7 @@ private theorem cpc_check_one_node_op_dispatch_wp (Γ : Env)
     · rw [hisC] at hfr hok
       exact ⟨hfr.1, harLe6, Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inl ⟨hg, hok⟩⟩)⟩
   · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hInt
-    refine ⟨in0, cert, R, hctx, hfr, hm, fun r hr01 hr1 => ?_⟩
+    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
     c0_hstraight
     apply hQ r hr01; intro h1
     have hok := hr1 h1
@@ -498,7 +503,7 @@ private theorem cpc_check_one_node_op_dispatch_wp (Γ : Env)
     · rw [hisC] at hfr hok
       exact ⟨hfr.1, harLe6, Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inr (Or.inl ⟨hg, hok⟩)⟩)⟩
   · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBvIdx
-    refine ⟨in0, cert, R, hctx, hfr, hm, fun r hr01 hr1 => ?_⟩
+    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
     c0_hstraight
     apply hQ r hr01; intro h1
     have hok := hr1 h1
@@ -511,7 +516,7 @@ private theorem cpc_check_one_node_op_dispatch_wp (Γ : Env)
       exact ⟨hfr.1, harLe6,
         Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inr (Or.inr (Or.inl ⟨hg, hok⟩))⟩)⟩
   · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBvSimp
-    refine ⟨in0, cert, R, hctx, hfr, hm, fun r hr01 hr1 => ?_⟩
+    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
     c0_hstraight
     apply hQ r hr01; intro h1
     have hok := hr1 h1
@@ -976,4 +981,4 @@ public theorem cpc_check_node_table_wp (Γ : Env)
               simp only [wantBase, hisC, ↓reduceIte]
               rfl
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

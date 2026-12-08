@@ -4,10 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -37,7 +41,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps) 
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -47,9 +51,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 private theorem idx_shl4_nat_eq (idx : BitVec 32) :
@@ -345,7 +350,7 @@ public theorem cpc_check_bool_ids_wp (Γ : Env)
     ∀ xs m Q X, cpcCheckBoolIdsSpec xs m Q X →
       Func.wp Γ cpc_check_bool_ids_body xs m Q X := by
   rintro ⟨in0Ptr, idsBase, count, nNodes, ⟨⟩⟩ m Q X
-    ⟨in0, idsWordOff, R, hdag, _hSorts, hNodes, hnn, hidsBase, hcnt, hlen, hm, hQ⟩
+    ⟨in0, idsWordOff, R, hdag, hNodeSorts, hnn, hidsBase, hcnt, hlen, hm, hQ⟩
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hcntMax : count.toNat < 4294967295 := by simpa [noneId] using hcnt
@@ -387,15 +392,12 @@ public theorem cpc_check_bool_ids_wp (Γ : Env)
                         rwa [htidMod] at this
                       have htidPh : tid < (probHdrAt in0).toWire.nNodes.toNat := by
                         rwa [← hnn]
-                      have hnodeOk : RawOneNodeOk false in0 [] tid := by
-                        have h1 := hNodes tid htidPh
-                        simpa [RawNodePrefixOk] using h1
                       apply wp_call_of_spec
                       dsimp only [vals, Arg.val]
                       apply hSpack
                       refine ⟨false, in0, [], R, hdag, ?_, ?_, ?_, ?_⟩
                       · rw [htidMod]; simpa [rawNodeBound] using htidPh
-                      · rw [htidMod]; exact hnodeOk.1
+                      · rw [htidMod]; simpa [rawSortBound] using hNodeSorts tid htidPh
                       · simpa [cpcBufs] using hm
                       · rw [htidMod]
                         sym =>
@@ -422,4 +424,4 @@ public theorem cpc_check_bool_ids_wp (Γ : Env)
               have hk_eq : k.toNat = count.toNat := by bv_omega
               exact hQ 1#64 (Or.inr rfl) (fun _ => hk_eq ▸ hok)
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

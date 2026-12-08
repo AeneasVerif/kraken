@@ -11,12 +11,16 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Dag.Typing
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeBridge
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.TypingTables
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingTables
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import Init.Omega
 
@@ -30,14 +34,15 @@ Connects C0 byte-level Pass-1 invariants (`RawProbValid`, `RawCertTablesValid`) 
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 /-! ## 1. List, Limb, and Record Helpers -/
 
@@ -56,7 +61,7 @@ private theorem map_range_getLast? {α : Type} (f : Nat → α) {n : Nat} (hn : 
   simp only [Nat.add_sub_cancel, List.range_succ, List.map_append, List.map_cons, List.map_nil]
   exact getLast?_append_singleton _ _
 
-private theorem nr_op_toUInt16_eq (nr : CpcNodeRec) :
+public theorem nr_op_toUInt16_eq (nr : CpcNodeRec) :
     (UInt32.ofBitVec nr.op_ar).toUInt16 = UInt16.ofNat (nr.op_ar &&& 0xFFFF#32).toNat := by
   apply UInt16.toNat_inj.mp
   have h1 : (nr.op_ar &&& 0xFFFF#32).toNat = nr.op_ar.toNat % 65536 := by
@@ -66,7 +71,7 @@ private theorem nr_op_toUInt16_eq (nr : CpcNodeRec) :
   change nr.op_ar.toNat % 65536 = (nr.op_ar.toNat % 65536) % 65536
   rw [Nat.mod_mod]
 
-private theorem arityCode_of_toUInt16_toNat {ar : ArityCode} {k : Nat}
+public theorem arityCode_of_toUInt16_toNat {ar : ArityCode} {k : Nat}
     (h : ar.toUInt16.toNat = k) :
     (k = 0 → ar = .inline0) ∧
     (k = 1 → ar = .inline1) ∧
@@ -209,7 +214,7 @@ private theorem nodesMatchRaw_push {in0 cert : List UInt8} {acc : Array ValidNod
 
 /-! ## 3. Single-Node & Node-Table Bridge (`validateNodeRec?` & `validateNodeTable?`) -/
 
-private theorem validateNodeRec?_lit_of_raw {in0 cert litBs : List UInt8}
+public theorem validateNodeRec?_lit_of_raw {in0 cert litBs : List UInt8}
     {localPool : Array UInt32} {localLits : Array UInt64}
     {sorts : Array SmtSort} {syms : Array (SymKind × FunSig)}
     {acc : Array ValidNodeInfo} {r : NodeRec}
@@ -790,7 +795,7 @@ private theorem validateProbTables?_of_rawProbValid {in0 : List UInt8} (hv : Raw
       (∀ i (hi : i < p.syms.size), p.syms[i].kind = .funSym) := by
   rcases splitIn0_of_rawProbValid hv with
     ⟨p, rom, hsp, hhdr, hwf, _, hwSort, hwSym, hwNode, hwPool, hwLit, hwAss, hwLem⟩
-  rcases hv with ⟨hpf, hSorts, hSyms, hNodes, hAss, hLem⟩
+  rcases hv with ⟨hpf, hSorts, hSyms, hNodes, hAss, hLem, hdt0⟩
   have hpb := probLayout_bounds hpf
   dsimp only at hpb
   have hwfB : p.wellFramedB = true := hwf
@@ -809,7 +814,7 @@ private theorem validateProbTables?_of_rawProbValid {in0 : List UInt8} (hv : Raw
   have hnS : (probHdrAt in0).toWire.nSorts.toNat = p.header.nSorts.toNat := by rw [hhdr]
   have hnSy : (probHdrAt in0).toWire.nSyms.toNat = p.header.nSyms.toNat := by rw [hhdr]
   have hnN : (probHdrAt in0).toWire.nNodes.toNat = p.header.nNodes.toNat := by rw [hhdr]
-  have hdt0 : p.header.nDt = 0 := by rw [hhdr, hpf.2.2.1]
+  have hdt0 : p.header.nDt = 0 := by rw [hhdr, hdt0]
   -- 1. Sorts
   have hsortRes := resolveSortTable?_of_rawSortTableOk (bs := in0) p.sorts.toList #[] 0
     (by intro i hi; simp only [Array.length_toList, hszS, ← hnS] at hi
@@ -1176,4 +1181,4 @@ public theorem validateTables_spack_bool_iff {in0 cert : List UInt8}
   rw [hvt] at hvt'; cases Option.some.inj hvt'
   exact ⟨hsz', fun nid hn => phase1SortPack_eq_bool_iff (hpack' nid hn)⟩
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

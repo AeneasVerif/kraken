@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Cert
 import LeanQbe.T.Examples.Cpc.Ref.Validate
 import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 import LeanQbe.T.Examples.Cpc.Stage1.HashCons
@@ -13,7 +13,7 @@ import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Cert
 meta import LeanQbe.T.Examples.Cpc.Ref.Validate
 meta import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 meta import LeanQbe.T.Examples.Cpc.Stage1.HashCons
@@ -48,10 +48,12 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag
 open LeanQbe.T.Examples.Cpc.Ref
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
-open LeanQbe.T.Examples.Cpc.Proofs.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 /-! ## 1. `#assert_std3` Kernel Axiom Audits (`<= std3`, `0` unsafe, `0` sorry) -/
 
@@ -216,96 +218,11 @@ private def workBytesFor (in0 cert : ByteArray) : Nat :=
     max 4096 (computeWorkLayout p.header.nNodes.toNat c.header).totalBytes
   | _, _ => 4096
 
-/-- Remap a pre-PR-1.12 `Stage1` `NodeRec` into canonical `Wire.Opcodes.NodeOp` numbering
+/-- Remap `Stage1` `.atBv` (`0x00F2`) into canonical `Wire.Opcodes.NodeOp.intToBv`
 so full `.cpc` corpus proofs exercise canonical `cpc_validate_*` Pass-1 + step validation. -/
 private def remapStage1NodeRec (r : NodeRec) : NodeRec :=
-  match LeanQbe.T.Examples.Cpc.Stage1.NodeOp.ofCode? r.op.toUInt32 with
-  | none => { r with op := 0xFFFE }
-  | some sOp =>
-    match sOp with
-    | .atBv          => { r with a0 := r.a1, a1 := r.a0, op := NodeOp.intToBv.toUInt16 }
-    | .symRef        => { r with op := NodeOp.symRef.toUInt16 }
-    | .symApp        => { r with op := NodeOp.symApp.toUInt16 }
-    | .boolTrue      => { r with op := NodeOp.boolTrue.toUInt16 }
-    | .boolFalse     => { r with op := NodeOp.boolFalse.toUInt16 }
-    | .intPos        => { r with op := NodeOp.intPos.toUInt16 }
-    | .intNeg        => { r with op := NodeOp.intNeg.toUInt16 }
-    | .bvLit         => { r with op := NodeOp.bvLit.toUInt16 }
-    | .not           => { r with op := NodeOp.not.toUInt16 }
-    | .and           => { r with op := NodeOp.and.toUInt16 }
-    | .or            => { r with op := NodeOp.or.toUInt16 }
-    | .xor           => { r with op := NodeOp.xor.toUInt16 }
-    | .implies       => { r with op := NodeOp.implies.toUInt16 }
-    | .eq            => { r with op := NodeOp.eq.toUInt16 }
-    | .distinct      => { r with op := NodeOp.distinct.toUInt16 }
-    | .ite           => { r with op := NodeOp.ite.toUInt16 }
-    | .neg           => { r with op := NodeOp.intNegOp.toUInt16 }
-    | .add           => { r with op := NodeOp.intAdd.toUInt16 }
-    | .sub           => { r with op := NodeOp.intSub.toUInt16 }
-    | .mul           => { r with op := NodeOp.intMul.toUInt16 }
-    | .intDiv        => { r with op := NodeOp.intDiv.toUInt16 }
-    | .intMod        => { r with op := NodeOp.intMod.toUInt16 }
-    | .intDivTotal   => { r with op := NodeOp.intDivTotal.toUInt16 }
-    | .intModTotal   => { r with op := NodeOp.intModTotal.toUInt16 }
-    | .abs           => { r with op := NodeOp.intAbs.toUInt16 }
-    | .lt            => { r with op := NodeOp.intLt.toUInt16 }
-    | .le            => { r with op := NodeOp.intLe.toUInt16 }
-    | .gt            => { r with op := NodeOp.intGt.toUInt16 }
-    | .ge            => { r with op := NodeOp.intGe.toUInt16 }
-    | .intPow2       => { r with op := NodeOp.intPow2.toUInt16 }
-    | .intLog2       => { r with op := NodeOp.intLog2.toUInt16 }
-    | .intIsPow2     => { r with op := NodeOp.intIsPow2.toUInt16 }
-    | .intDivByZero  => { r with op := NodeOp.intDivByZero.toUInt16 }
-    | .intModByZero  => { r with op := NodeOp.modByZero.toUInt16 }
-    | .bvSize        => { r with op := NodeOp.bvSize.toUInt16 }
-    | .bvNot         => { r with op := NodeOp.bvnot.toUInt16 }
-    | .bvNeg         => { r with op := NodeOp.bvneg.toUInt16 }
-    | .bvNego        => { r with op := NodeOp.bvnego.toUInt16 }
-    | .bvAnd         => { r with op := NodeOp.bvand.toUInt16 }
-    | .bvOr          => { r with op := NodeOp.bvor.toUInt16 }
-    | .bvXor         => { r with op := NodeOp.bvxor.toUInt16 }
-    | .bvNand        => { r with op := NodeOp.bvnand.toUInt16 }
-    | .bvNor         => { r with op := NodeOp.bvnor.toUInt16 }
-    | .bvXnor        => { r with op := NodeOp.bvxnor.toUInt16 }
-    | .bvAdd         => { r with op := NodeOp.bvadd.toUInt16 }
-    | .bvSub         => { r with op := NodeOp.bvsub.toUInt16 }
-    | .bvMul         => { r with op := NodeOp.bvmul.toUInt16 }
-    | .bvUdiv        => { r with op := NodeOp.bvudiv.toUInt16 }
-    | .bvUrem        => { r with op := NodeOp.bvurem.toUInt16 }
-    | .bvSdiv        => { r with op := NodeOp.bvsdiv.toUInt16 }
-    | .bvSrem        => { r with op := NodeOp.bvsrem.toUInt16 }
-    | .bvSmod        => { r with op := NodeOp.bvsmod.toUInt16 }
-    | .bvShl         => { r with op := NodeOp.bvshl.toUInt16 }
-    | .bvLshr        => { r with op := NodeOp.bvlshr.toUInt16 }
-    | .bvAshr        => { r with op := NodeOp.bvashr.toUInt16 }
-    | .bvComp        => { r with op := NodeOp.bvcomp.toUInt16 }
-    | .bvConcat      => { r with op := NodeOp.bvconcat.toUInt16 }
-    | .bvUlt         => { r with op := NodeOp.bvult.toUInt16 }
-    | .bvUle         => { r with op := NodeOp.bvule.toUInt16 }
-    | .bvUgt         => { r with op := NodeOp.bvugt.toUInt16 }
-    | .bvUge         => { r with op := NodeOp.bvuge.toUInt16 }
-    | .bvSlt         => { r with op := NodeOp.bvslt.toUInt16 }
-    | .bvSle         => { r with op := NodeOp.bvsle.toUInt16 }
-    | .bvSgt         => { r with op := NodeOp.bvsgt.toUInt16 }
-    | .bvSge         => { r with op := NodeOp.bvsge.toUInt16 }
-    | .bvUaddo       => { r with op := NodeOp.bvuaddo.toUInt16 }
-    | .bvSaddo       => { r with op := NodeOp.bvsaddo.toUInt16 }
-    | .bvUsubo       => { r with op := NodeOp.bvusubo.toUInt16 }
-    | .bvSsubo       => { r with op := NodeOp.bvssubo.toUInt16 }
-    | .bvUmulo       => { r with op := NodeOp.bvumulo.toUInt16 }
-    | .bvSmulo       => { r with op := NodeOp.bvsmulo.toUInt16 }
-    | .bvSdivo       => { r with op := NodeOp.bvsdivo.toUInt16 }
-    | .bvExtract     => { r with op := NodeOp.bvextract.toUInt16 }
-    | .bvZeroExt     => { r with op := NodeOp.bvZeroExtend.toUInt16 }
-    | .bvSignExt     => { r with op := NodeOp.bvSignExtend.toUInt16 }
-    | .bvRepeat      => { r with op := NodeOp.bvRepeat.toUInt16 }
-    | .bvRotateLeft  => { r with op := NodeOp.bvRotateLeft.toUInt16 }
-    | .bvRotateRight => { r with op := NodeOp.bvRotateRight.toUInt16 }
-    | .intToBv       => { r with op := NodeOp.intToBv.toUInt16 }
-    | .ubvToInt      => { r with op := NodeOp.ubvToInt.toUInt16 }
-    | .sbvToInt      => { r with op := NodeOp.sbvToInt.toUInt16 }
-    | .purify        => { r with op := NodeOp.purify.toUInt16 }
-    | _              => { r with op := 0xFFFE }
+  if r.op == 0x00F2 then { r with a0 := r.a1, a1 := r.a0, op := NodeOp.intToBv.toUInt16 }
+  else r
 
 private def remapStage1StepRec (s : StepRec) : StepRec :=
   match LeanQbe.T.Examples.Cpc.Stage1.StepOpc.ofCode? s.header.opc.toUInt32 with

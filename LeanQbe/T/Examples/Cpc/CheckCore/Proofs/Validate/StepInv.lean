@@ -11,14 +11,18 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Dag.Typing
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeProj
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.TypingBridge
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.WorkCarve
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -40,13 +44,14 @@ Pure algebraic lemmas (`<= std3`, `0` `maxHeartbeats` bumps) shared by `OneStep.
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. `decodeRawFacts`, `decodeRawScopes`, `clearPoppedFacts`, & `StateLens` Unfocus -/
@@ -826,6 +831,7 @@ public theorem rawStepLoopInv_of_pop
   have htopDNat : topD.toNat = ws.state.cur_depth.toNat - 1 :=
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcdPos)
   have hcdSucc : ws.state.cur_depth.toNat = topD.toNat + 1 := by omega
+  have htop2Lt' : 2 * topD.toNat + 1 < ws.scope.length := htop2Lt
   let asmTid := ws.scope[2 * topD.toNat]'(by omega)
   have hscPop : decodeRawScopes ws.scope ws.state.cur_depth.toNat =
       (pushIdx.toNat, UInt32.ofBitVec asmTid) :: decodeRawScopes ws.scope topD.toNat := by
@@ -893,4 +899,271 @@ public theorem rawStepLoopInv_of_pop
       rw [himpOk, Bool.true_and]
       exact hnextLoop
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+/-! ## 4. `RawOneStepTransition` Soundness Bridges (Pass-2 `Replay` Reuse) -/
+
+public theorem rawResolvePrems?_of_premsOkB {stepIdx : Nat} {facts : Array (Option TermId)} :
+    ∀ {prems : List FactId},
+      (prems.all fun pf => pf.toNat < stepIdx &&
+        match facts[pf.toNat]? with | some (some _) => true | _ => false) = true →
+      ∃ premTerms, rawResolvePrems? stepIdx facts prems = some premTerms
+  | [], _ => ⟨[], rfl⟩
+  | pf :: rest, h => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases h with ⟨⟨hlt, hfac⟩, hrest⟩
+    rcases rawResolvePrems?_of_premsOkB hrest with ⟨tids, htids⟩
+    cases hget : facts[pf.toNat]? with
+    | none => rw [hget] at hfac; cases hfac
+    | some o =>
+      cases o with
+      | none => rw [hget] at hfac; cases hfac
+      | some tid =>
+        refine ⟨tid :: tids, ?_⟩
+        simp only [rawResolvePrems?, hlt, ↓reduceIte, hget, htids]
+
+public theorem rawPopFactsUpdated_clear_push {facts : Array (Option TermId)}
+    {pushIdx stepIdx : Nat} {concl : TermId}
+    (hsz : facts.size = stepIdx) (hle : pushIdx ≤ stepIdx) :
+    RawPopFactsUpdated facts ((clearPoppedFacts facts pushIdx).push (some concl))
+      pushIdx stepIdx concl := by
+  have hcl := clearPoppedFacts_loop_spec pushIdx facts
+  have hszCl : (clearPoppedFacts facts pushIdx).size = stepIdx := hcl.1.trans hsz
+  refine ⟨by rw [Array.size_push, hszCl], ?_, ?_, ?_⟩
+  · rw [← hszCl, Array.getElem?_push_size]
+  · intro j hj
+    have hjLt : j < (clearPoppedFacts facts pushIdx).size := by omega
+    rw [Array.getElem?_push_lt hjLt, ← Array.getElem?_eq_getElem hjLt]
+    change (clearPoppedFacts.loop pushIdx facts)[j]? = facts[j]?
+    rw [hcl.2 j (by omega)]
+    have hnot : ¬ (pushIdx ≤ j) := by omega
+    simp only [hnot, ↓reduceIte]
+    have hjF : j < facts.size := by omega
+    rw [Array.getElem?_eq_getElem hjF, getElem!_pos facts j hjF]
+  · intro j hlo hhi
+    have hjLt : j < (clearPoppedFacts facts pushIdx).size := by omega
+    rw [Array.getElem?_push_lt hjLt, ← Array.getElem?_eq_getElem hjLt]
+    change (clearPoppedFacts.loop pushIdx facts)[j]? = some none
+    rw [hcl.2 j (by omega)]
+    simp only [hlo, ↓reduceIte]
+
+private theorem array_toList_singleton_of_size1 {α : Type} [Inhabited α] {a : Array α}
+    (h1 : a.size = 1) : a.toList = [a[0]!] := by
+  have hlen : a.toList.length = 1 := by simpa using h1
+  cases hL : a.toList with
+  | nil => rw [hL] at hlen; simp at hlen
+  | cons x xs =>
+    rw [hL] at hlen
+    have hxs : xs = [] := List.eq_nil_of_length_eq_zero (by
+      simp only [List.length_cons] at hlen; omega)
+    subst hxs
+    have h0 : a[0]! = x := by
+      have h0lt : 0 < a.size := by omega
+      rw [getElem!_pos a 0 h0lt, ← Array.getElem_toList (h := h0lt)]
+      simp [hL]
+    rw [h0]
+
+public theorem rawOneStepTransition_assume {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {stepIdx : BitVec 32} {ws : CpcWork} {s : StepRec} {shConcl : BitVec 32}
+    {wl : WorkLayout} {workPtr workLen : BitVec 64} {slotN : Nat}
+    (hsAt : c.steps[stepIdx.toNat]? = some s)
+    (hstepLtFact : stepIdx.toNat < ws.fact.length)
+    (hconclNeNone : shConcl ≠ 0xFFFFFFFF#32)
+    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hstepOp : StepOp.ofUInt16? s.header.opc = some .assume)
+    (hflagsZero : s.header.flags = stepFlagNone) (hsFrame : s.frameValidB = true)
+    (hconclLtAll : s.header.concl.toNat < allNodes.size)
+    (hconclBool : (allNodes[s.header.concl.toNat]'hconclLtAll).sort = .bool)
+    (hpremsOkB : (s.prems.toList.all fun pf =>
+      pf.toNat < stepIdx.toNat &&
+      match (decodeRawFacts ws.fact stepIdx.toNat)[pf.toNat]? with
+      | some (some _) => true | _ => false) = true)
+    (hcd0 : ws.state.cur_depth.toNat = 0)
+    (hpremsEmpty : s.prems.size = 0) (hargsOne : s.args.size = 1)
+    (hslotArg : s.args[0]!.toNat = slotN) (hslotLtA : slotN < p.asserts.size)
+    (hassMatch : p.asserts[slotN]'hslotLtA = s.header.concl) :
+    let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
+    let ws' : CpcWork := Ws.Store.set (S := S) ws .fact (ws.fact.set stepIdx.toNat shConcl)
+    RawOneStepTransition p c allNodes stepIdx.toNat ws ws' := by
+  intro S ws'
+  refine ⟨s, hsAt, fun R _ => ?_⟩
+  rcases rawResolvePrems?_of_premsOkB hpremsOkB with ⟨premTerms, hres⟩
+  refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, .assume, premTerms, hstepOp, hres, ?_⟩
+  have hscNil : decodeRawScopes ws.scope ws.state.cur_depth.toNat = [] := by rw [hcd0]; rfl
+  refine ⟨hscNil, hpremsEmpty, ⟨s.args[0]!, array_toList_singleton_of_size1 hargsOne,
+    hslotArg ▸ hslotLtA, by simpa [hslotArg] using hassMatch⟩, ?_, rfl⟩
+  show decodeRawFacts (ws.fact.set stepIdx.toNat shConcl) (stepIdx.toNat + 1) = _
+  rw [decodeRawFacts_push hstepLtFact hconclNeNone, ← hconclW]
+
+public theorem rawOneStepTransition_lemma {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {stepIdx : BitVec 32} {ws : CpcWork} {s : StepRec} {shConcl : BitVec 32}
+    {wl : WorkLayout} {workPtr workLen : BitVec 64} {slotN : Nat}
+    (hsAt : c.steps[stepIdx.toNat]? = some s)
+    (hstepLtFact : stepIdx.toNat < ws.fact.length)
+    (hconclNeNone : shConcl ≠ 0xFFFFFFFF#32)
+    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hstepOp : StepOp.ofUInt16? s.header.opc = some .lemma)
+    (hflagsZero : s.header.flags = stepFlagNone) (hsFrame : s.frameValidB = true)
+    (hconclLtAll : s.header.concl.toNat < allNodes.size)
+    (hconclBool : (allNodes[s.header.concl.toNat]'hconclLtAll).sort = .bool)
+    (hpremsOkB : (s.prems.toList.all fun pf =>
+      pf.toNat < stepIdx.toNat &&
+      match (decodeRawFacts ws.fact stepIdx.toNat)[pf.toNat]? with
+      | some (some _) => true | _ => false) = true)
+    (hpremsEmpty : s.prems.size = 0) (hargsOne : s.args.size = 1)
+    (hslotArg : s.args[0]!.toNat = slotN) (hslotLtL : slotN < p.lemmas.size)
+    (hlemMatch : p.lemmas[slotN]'hslotLtL = s.header.concl) :
+    let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
+    let ws' : CpcWork := Ws.Store.set (S := S) ws .fact (ws.fact.set stepIdx.toNat shConcl)
+    RawOneStepTransition p c allNodes stepIdx.toNat ws ws' := by
+  intro S ws'
+  refine ⟨s, hsAt, fun R _ => ?_⟩
+  rcases rawResolvePrems?_of_premsOkB hpremsOkB with ⟨premTerms, hres⟩
+  refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, .lemma, premTerms, hstepOp, hres, ?_⟩
+  refine ⟨hpremsEmpty, ⟨s.args[0]!, array_toList_singleton_of_size1 hargsOne,
+    hslotArg ▸ hslotLtL, by simpa [hslotArg] using hlemMatch⟩, ?_, rfl⟩
+  show decodeRawFacts (ws.fact.set stepIdx.toNat shConcl) (stepIdx.toNat + 1) = _
+  rw [decodeRawFacts_push hstepLtFact hconclNeNone, ← hconclW]
+
+public theorem rawOneStepTransition_nonctrl {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {stepIdx : BitVec 32} {ws : CpcWork} {s : StepRec} {shConcl : BitVec 32}
+    {wl : WorkLayout} {workPtr workLen : BitVec 64} {stepOp : StepOp}
+    (hsAt : c.steps[stepIdx.toNat]? = some s)
+    (hstepLtFact : stepIdx.toNat < ws.fact.length)
+    (hconclNeNone : shConcl ≠ 0xFFFFFFFF#32)
+    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hstepOp : StepOp.ofUInt16? s.header.opc = some stepOp)
+    (hnotCtrl : stepOp ≠ .assume ∧ stepOp ≠ .lemma ∧ stepOp ≠ .push ∧ stepOp ≠ .pop)
+    (hflagsZero : s.header.flags = stepFlagNone) (hsFrame : s.frameValidB = true)
+    (hconclLtAll : s.header.concl.toNat < allNodes.size)
+    (hconclBool : (allNodes[s.header.concl.toNat]'hconclLtAll).sort = .bool)
+    (hpremsOkB : (s.prems.toList.all fun pf =>
+      pf.toNat < stepIdx.toNat &&
+      match (decodeRawFacts ws.fact stepIdx.toNat)[pf.toNat]? with
+      | some (some _) => true | _ => false) = true) :
+    let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
+    let ws' : CpcWork := Ws.Store.set (S := S) ws .fact (ws.fact.set stepIdx.toNat shConcl)
+    RawOneStepTransition p c allNodes stepIdx.toNat ws ws' := by
+  intro S ws'
+  refine ⟨s, hsAt, fun R hR => ?_⟩
+  rcases rawResolvePrems?_of_premsOkB hpremsOkB with ⟨premTerms, hres⟩
+  have hRf := hR stepOp premTerms hstepOp hnotCtrl.1 hnotCtrl.2.1 hnotCtrl.2.2.1 hnotCtrl.2.2.2 hres
+  have hPush : decodeRawFacts (ws.fact.set stepIdx.toNat shConcl) (stepIdx.toNat + 1) =
+      (decodeRawFacts ws.fact stepIdx.toNat).push (some s.header.concl) := by
+    rw [decodeRawFacts_push hstepLtFact hconclNeNone, ← hconclW]
+  refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, stepOp, premTerms, hstepOp, hres, ?_⟩
+  cases stepOp with
+  | assume => exact absurd rfl hnotCtrl.1
+  | lemma => exact absurd rfl hnotCtrl.2.1
+  | push => exact absurd rfl hnotCtrl.2.2.1
+  | pop => exact absurd rfl hnotCtrl.2.2.2
+  | _ => exact ⟨hRf, hPush, rfl⟩
+
+public theorem rawOneStepTransition_push {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {stepIdx : BitVec 32} {ws : CpcWork} {s : StepRec} {shConcl : BitVec 32}
+    {wl : WorkLayout} {workPtr workLen : BitVec 64}
+    (hsAt : c.steps[stepIdx.toNat]? = some s)
+    (hstepLtFact : stepIdx.toNat < ws.fact.length)
+    (hscopeLen : ws.scope.length = 2 * c.header.maxDepth.toNat)
+    (hdLtMax : ws.state.cur_depth.toNat < c.header.maxDepth.toNat)
+    (hconclNeNone : shConcl ≠ 0xFFFFFFFF#32)
+    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hstepOp : StepOp.ofUInt16? s.header.opc = some .push)
+    (hflagsZero : s.header.flags = stepFlagNone) (hsFrame : s.frameValidB = true)
+    (hconclLtAll : s.header.concl.toNat < allNodes.size)
+    (hconclBool : (allNodes[s.header.concl.toNat]'hconclLtAll).sort = .bool)
+    (hpremsOkB : (s.prems.toList.all fun pf =>
+      pf.toNat < stepIdx.toNat &&
+      match (decodeRawFacts ws.fact stepIdx.toNat)[pf.toNat]? with
+      | some (some _) => true | _ => false) = true)
+    (hpremsEmpty : s.prems.size = 0) (hargsEmpty : s.args.size = 0) :
+    let d := ws.state.cur_depth
+    let st' := ws.state.set_cur_depth (d + 1#32)
+    let fact' := ws.fact.set stepIdx.toNat shConcl
+    let scope' := (ws.scope.set (2 * d.toNat) shConcl).set (2 * d.toNat + 1) stepIdx
+    let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
+    let ws' : CpcWork := Ws.Store.set (S := S) (Ws.Store.set (S := S)
+      (Ws.Store.set (S := S) ws .state st') .fact fact') .scope scope'
+    RawOneStepTransition p c allNodes stepIdx.toNat ws ws' := by
+  intro d st' fact' scope' S ws'
+  refine ⟨s, hsAt, fun R _ => ?_⟩
+  rcases rawResolvePrems?_of_premsOkB hpremsOkB with ⟨premTerms, hres⟩
+  have hmdLt : c.header.maxDepth.toNat < 2 ^ 32 := c.header.maxDepth.toBitVec.isLt
+  have hdLtN : d.toNat < c.header.maxDepth.toNat := hdLtMax
+  have hd1Nat : (d + 1#32).toNat = d.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  have hd2Lt : 2 * d.toNat + 1 < ws.scope.length := by omega
+  refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, .push, premTerms, hstepOp, hres, ?_⟩
+  refine ⟨hpremsEmpty, hargsEmpty, by rw [decodeRawScopes_length]; omega, ?_, ?_⟩
+  · show decodeRawFacts fact' (stepIdx.toNat + 1) = _
+    dsimp only [fact']; rw [decodeRawFacts_push hstepLtFact hconclNeNone, ← hconclW]
+  · show decodeRawScopes scope' st'.cur_depth.toNat = _
+    have hcd' : st'.cur_depth = d + 1#32 := rfl
+    rw [hcd', hd1Nat]
+    dsimp only [scope']
+    rw [decodeRawScopes_push hd2Lt, ← hconclW]
+
+public theorem rawOneStepTransition_pop {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {stepIdx : BitVec 32} {ws : CpcWork} {s : StepRec} {shConcl : BitVec 32}
+    {wl : WorkLayout} {workPtr workLen : BitVec 64} {prem0N : Nat}
+    (hsAt : c.steps[stepIdx.toNat]? = some s)
+    (hstepLtFact : stepIdx.toNat < ws.fact.length)
+    (hcdPos : 1 ≤ ws.state.cur_depth.toNat)
+    (hscopeBnd : ∀ sc ∈ decodeRawScopes ws.scope ws.state.cur_depth.toNat, sc.1 < stepIdx.toNat)
+    (hconclNeNone : shConcl ≠ 0xFFFFFFFF#32)
+    (hconclW : s.header.concl = UInt32.ofBitVec shConcl)
+    (hstepOp : StepOp.ofUInt16? s.header.opc = some .pop)
+    (hflagsZero : s.header.flags = stepFlagNone) (hsFrame : s.frameValidB = true)
+    (hconclLtAll : s.header.concl.toNat < allNodes.size)
+    (hconclBool : (allNodes[s.header.concl.toNat]'hconclLtAll).sort = .bool)
+    (_hpremsOkB : (s.prems.toList.all fun pf =>
+      pf.toNat < stepIdx.toNat &&
+      match (decodeRawFacts ws.fact stepIdx.toNat)[pf.toNat]? with
+      | some (some _) => true | _ => false) = true)
+    (hpremsOne : s.prems.size = 1) (hargsEmpty : s.args.size = 0)
+    (hprem0Arg : s.prems[0]!.toNat = prem0N)
+    (hprem0LtS : prem0N < stepIdx.toNat)
+    (hprem0NeNone : ws.fact.getD prem0N 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
+    (htop2Lt : 2 * (ws.state.cur_depth - 1#32).toNat + 1 < ws.scope.length)
+    (hprem0LtF : prem0N < ws.fact.length)
+    (himpOk : isImpliesNodeB p c (UInt32.ofBitVec shConcl)
+      (UInt32.ofBitVec (ws.scope[2 * (ws.state.cur_depth - 1#32).toNat]'(by omega)))
+      (UInt32.ofBitVec (ws.fact[prem0N]'hprem0LtF)) = true) :
+    let topD := ws.state.cur_depth - 1#32
+    let pushIdx := ws.scope[2 * topD.toNat + 1]'htop2Lt
+    let st' := ws.state.set_cur_depth topD
+    let fact' := (clearFactsRange ws.fact pushIdx.toNat stepIdx.toNat).set stepIdx.toNat shConcl
+    let S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)
+    let ws' : CpcWork := Ws.Store.set (S := S) (Ws.Store.set (S := S) ws .state st') .fact fact'
+    RawOneStepTransition p c allNodes stepIdx.toNat ws ws' := by
+  intro topD pushIdx st' fact' S ws'
+  refine ⟨s, hsAt, fun R _ => ?_⟩
+  have htopDNat : topD.toNat = ws.state.cur_depth.toNat - 1 :=
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcdPos)
+  have hcdSucc : ws.state.cur_depth.toNat = topD.toNat + 1 := by omega
+  have htop2Lt' : 2 * topD.toNat + 1 < ws.scope.length := htop2Lt
+  let asmTid := ws.scope[2 * topD.toNat]'(by omega)
+  have hscPop : decodeRawScopes ws.scope ws.state.cur_depth.toNat =
+      (pushIdx.toNat, UInt32.ofBitVec asmTid) :: decodeRawScopes ws.scope topD.toNat := by
+    rw [hcdSucc]; exact decodeRawScopes_pop htop2Lt
+  have hpushLtStep : pushIdx.toNat < stepIdx.toNat :=
+    hscopeBnd (pushIdx.toNat, UInt32.ofBitVec asmTid) (by rw [hscPop]; exact List.mem_cons_self ..)
+  let bodyTid : TermId := UInt32.ofBitVec (ws.fact[prem0N]'hprem0LtF)
+  have hbodyFact : (decodeRawFacts ws.fact stepIdx.toNat)[prem0N]? = some (some bodyTid) := by
+    rw [decodeRawFacts_getElem? ws.fact stepIdx.toNat prem0N hprem0LtS,
+      list_getD_of_lt ws.fact 0xFFFFFFFF#32 hprem0LtF]
+    have hneF : ws.fact[prem0N]'hprem0LtF ≠ 0xFFFFFFFF#32 := by
+      rwa [list_getD_of_lt ws.fact 0xFFFFFFFF#32 hprem0LtF] at hprem0NeNone
+    simp only [hneF, ↓reduceIte, bodyTid]
+  have hres : rawResolvePrems? stepIdx.toNat (decodeRawFacts ws.fact stepIdx.toNat)
+      s.prems.toList = some [bodyTid] := by
+    rw [array_toList_singleton_of_size1 hpremsOne]
+    simp only [rawResolvePrems?, hprem0Arg, hprem0LtS, ↓reduceIte, hbodyFact]
+  refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, .pop, [bodyTid], hstepOp, hres, ?_⟩
+  refine ⟨pushIdx.toNat, UInt32.ofBitVec asmTid, decodeRawScopes ws.scope topD.toNat, bodyTid,
+    hscPop, hpremsOne, hargsEmpty, rfl, by rwa [hconclW], rfl, ?_⟩
+  show RawPopFactsUpdated (decodeRawFacts ws.fact stepIdx.toNat)
+    (decodeRawFacts fact' (stepIdx.toNat + 1)) pushIdx.toNat stepIdx.toNat s.header.concl
+  dsimp only [fact']
+  rw [decodeRawFacts_clear_push (Nat.le_of_lt hpushLtStep) hstepLtFact hconclNeNone, ← hconclW]
+  exact rawPopFactsUpdated_clear_push (by simp [decodeRawFacts]) (Nat.le_of_lt hpushLtStep)
+
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
