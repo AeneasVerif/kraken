@@ -55,6 +55,19 @@ inductive OverloadOp : Type
   | convBool
   deriving BEq, Inhabited, Repr
 
+/-- C++17 fold expression binary operator (binary `C0.BinOp` or comma `,`). -/
+inductive FoldOp : Type
+  | bin (op : BinOp)
+  | comma
+  deriving BEq, Inhabited, Repr
+
+/-- C++17 fold expression shape (binary left vs right determined by which side holds the pack). -/
+inductive FoldKind : Type
+  | unaryLeft
+  | unaryRight
+  | binary
+  deriving BEq, Inhabited, Repr
+
 mutual
   /-- Surface C++0 types covering all Tier 1 constructs and pre-Pass-0.6 templates. -/
   inductive CppType : Type
@@ -101,10 +114,12 @@ mutual
     access : Access := .public_
     deriving BEq, Inhabited
 
-  /-- Pre-Pass-0.6 template argument (`T` or compile-time expression `N + 1`). -/
+  /-- Pre-Pass-0.6 template argument (`T`, `N + 1`, `Ts...`, or `Ns...`). -/
   inductive TemplateArg : Type
     | typeArg (ty : QualType)
     | exprArg (e : CppExpr)
+    | packExpandType (ty : QualType)
+    | packExpandExpr (e : CppExpr)
     deriving BEq, Inhabited
 
   /-- Surface C++0 expressions covering all Tier 1 features and pre-Pass-0.6 templates. -/
@@ -148,13 +163,18 @@ mutual
         (targs : List TemplateArg) (tail : List String)
     | methodTemplateCall (obj : CppExpr) (isArrow : Bool) (method : String)
         (targs : List TemplateArg) (args : List CppExpr)
+    | sizeofPack (name : String)
+    | packExpand (e : CppExpr)
+    | foldExpr (kind : FoldKind) (op : FoldOp) (lhs : CppExpr) (rhs? : Option CppExpr)
     deriving BEq, Inhabited
 end
 
-/-- Pre-Pass-0.6 template parameter (`typename T = Def` or `size_t N = 16`). -/
+/-- Pre-Pass-0.6 template parameter (`typename T = Def`, `size_t N = 16`, or packs `...`). -/
 inductive TemplateParam : Type
   | typeParam (name : String) (defaultTy : Option QualType := none)
   | nonTypeParam (ty : QualType) (name : String) (defaultVal : Option CppExpr := none)
+  | typePackParam (name : String)
+  | nonTypePackParam (ty : QualType) (name : String)
   deriving BEq, Inhabited
 
 @[expose, reducible] def CppType.u8 : CppType := .int false 8
@@ -288,6 +308,7 @@ structure ParamDecl : Type where
   ty : QualType
   name : Option String := none
   defaultVal : Option CppExpr := none
+  isPack : Bool := false
   deriving BEq, Inhabited
 
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
