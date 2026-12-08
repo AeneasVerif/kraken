@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.C0.Lower
 public import LeanQbe.T.Frontend.C0.ToFlat
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Lexer
+public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
@@ -22,6 +23,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
+public import LeanQbe.T.Frontend.C0.Cpp.LambdaDesugar
+public import LeanQbe.T.Frontend.C0.Cpp.FnPtrLower
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -166,7 +169,7 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       else
         throw s!"ambiguous call to overloaded method '{clsCanon}::{meth}'"
     | _ => throw s!"ambiguous call to overloaded method '{clsCanon}::{meth}'"
-  if winner.access == .private_ && ctx.enclosingClass != some ci.canonName then
+  if winner.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass ci.canonName then
     throw s!"cannot access private method '{clsCanon}::{meth}' outside class '{clsCanon}'"
   if !isArrow && !winner.isConst && !winner.isStatic then
     if !recv.isLVal then
@@ -358,6 +361,7 @@ mutual
     | .arrow p fld => pure (.arrow (← shieldExpr p) fld)
     | .index a i => pure (.index (← shieldExpr a) (← shieldExpr i))
     | .call fn isG args => pure (.call fn isG (← args.mapM shieldExpr))
+    | .callExpr c args => pure (.callExpr (← shieldExpr c) (← args.mapM shieldExpr))
     | .methodCall o m args => pure (.methodCall (← shieldExpr o) m (← args.mapM shieldExpr))
     | .arrowMethodCall p m args =>
       pure (.arrowMethodCall (← shieldExpr p) m (← args.mapM shieldExpr))
@@ -506,6 +510,7 @@ mutual
       else
         pure (.call [fn] isG args')
     | .call fn isG args => pure (.call fn isG (← args.mapM (unshieldExpr tbl)))
+    | .callExpr c args => pure (.callExpr (← unshieldExpr tbl c) (← args.mapM (unshieldExpr tbl)))
     | .methodCall o m args =>
       pure (.methodCall (← unshieldExpr tbl o) m (← args.mapM (unshieldExpr tbl)))
     | .arrowMethodCall p m args =>
@@ -687,10 +692,13 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let (unit0b, ceFns) ← preprocessCxx17PostMono unit0m
   -- Pass 1a: Preliminary namespaces, aliases, constexprs & struct layouts
   let (unit1a, sym1a) ← resolveNamespacesAndCollect unit0b
-  -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before typechecking
-  let unit1b ← pruneConstexprAndAsserts sym1a ceFns unit1a
+  -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before lambda lowering
+  let unit1b0 ← pruneConstexprAndAsserts sym1a ceFns unit1a
+  -- Pass 1b.5: Desugar stateless & capturing lambdas + `auto` function return deduction
+  let (unit1L, sym1L) ← desugarLambdas tuIdx sym1a unit1b0
+  let unit1b ← pruneConstexprAndAsserts sym1L ceFns unit1L
   -- Pass 1c: Unroll local `InplaceVector<T, N>` & monomorphize `UniquePtr<T>` / `Array<T>`
-  let (unit1, sym1, boringReg) ← lowerBoringContainers sym1a unit1b
+  let (unit1, sym1, boringReg) ← lowerBoringContainers sym1L unit1b
   -- Pass 1d: Classes + Move Semantics metadata + Overloads/Operators
   let sym2 ← collectClasses unit1 sym1
   let unit1m ← resolveAndMergeClasses sym2 unit1
@@ -701,10 +709,12 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let sym3 := populateAliasReinterpretInfo sym3 unit2
   -- Pass 3: Unified bottom-up checking, linear use-after-move verification & move lowering
   let bHooks := buildBoringHooks boringReg
-  let hooks := (bHooks.compose moveHooks).compose (buildFullHooks extraHooks)
+  let hooks := ((bHooks.compose moveHooks).compose fnPtrHooks).compose (buildFullHooks extraHooks)
   let unit3a ← checkAndResolveBodies hooks sym3 unit2
   let unit3b ← checkClassBodies hooks sym3 unit3a
-  let (unit3c, sym3b) ← checkAndLowerMoves hooks sym3 moveTbl unit3b
+  let (unit3c0, sym3b0) ← checkAndLowerMoves hooks sym3 moveTbl unit3b
+  -- Pass 3.5: Closed-world function-pointer & stateless-lambda tag synthesis
+  let (unit3c, sym3b, fnTables) ← resolveFnPtrTables tuIdx sym3b0 unit3c0
   -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
   let unit4a ← insertRaiiDtors sym3b unit3c
   let unit4 := pruneMovedDtors sym3b unit4a
@@ -713,7 +723,9 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let (unit5aSh, sym4a) ← lowerClassesAndSroaWithSym sym3b unit4Sh
   let unit5a ← unshieldStdExprs shieldTbl unit5aSh
   -- Pass 5b: Lower optional/expected/span SROA tuples, wrapper structs & lazy std helpers
-  let (unit5b, sym5) ← lowerStdTypesWithSym sym4a unit5a
+  let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4a unit5a
+  -- Pass 5c: Synthesize closed-world function-pointer dispatchers & topologically sort functions
+  let (unit5b, sym5) ← finalizeFnPtrTables fnTables sym5a unit5b0
   -- Pass 6: Lower two-tier T& / const T& references & emit pure C0.TranslationUnit
   lowerRefsAndEmitC0 sym5 unit5b
 

@@ -69,6 +69,9 @@ partial def mangleCanonType (qt : QualType) : String :=
     | .uniquePtr e => s!"U{mangleCanonType e}"
     | .boringArray e => s!"B{mangleCanonType e}"
     | .inplaceVector e cap => s!"I{cap}_{mangleCanonType e}"
+    | .fnPtr ret ps =>
+      let psPart := String.join (ps.map fun p => "_" ++ mangleCanonType p)
+      s!"F{ps.length}_{mangleCanonType ret}{psPart}"
     | .auto => "Q"
     | .nullptrTy => "X"
     | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "W"
@@ -119,6 +122,8 @@ partial def ppCanonQualType (qt : QualType) : String :=
     | .boringArray e => s!"Array<{ppCanonQualType e}>"
     | .inplaceVector e cap => s!"InplaceVector<{ppCanonQualType e}, {cap}>"
     | .tuple ts => s!"({String.intercalate ", " (ts.map ppCanonQualType)})"
+    | .fnPtr ret ps =>
+      s!"{ppCanonQualType ret} (*)({String.intercalate ", " (ps.map ppCanonQualType)})"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
     | _ => "<template>"

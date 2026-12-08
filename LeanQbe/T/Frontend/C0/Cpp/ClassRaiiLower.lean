@@ -106,7 +106,7 @@ partial def flattenSroaFields (sym : SymbolTable) (fields : List FieldInfo)
       | f :: rest =>
         if f.bitWidth.isSome then none
         else match f.ty.ty with
-        | .bool | .int _ _ | .ptr _ | .enumTag _ _ =>
+        | .bool | .int _ _ | .ptr _ | .fnPtr _ _ | .enumTag _ _ =>
           go rest (acc ++ [(f.name, { f.ty with isConst := false })])
         | .structTag [subNm] _ | .named [subNm] _ =>
           match sym.classes.get? subNm with
@@ -171,6 +171,7 @@ partial def zeroExprForQualType (sym : SymbolTable) (qt : QualType) : CppExpr :=
   match qt.ty with
   | .bool => .boolLit false
   | .ptr _ => .nullptr
+  | .fnPtr _ _ => .intLit 0 .u true
   | .f64 => .floatLit 0
   | .int false 64 => .intLit 0 .ull true
   | .int true 64 => .intLit 0 .ll true
@@ -790,10 +791,26 @@ where
       | .sroaThis _ flat =>
         return ← emitSroaMethodCall ctx "c0_this" clsCanon flat mi hArgs args' discardRet
       | .none => throw "unexpected 'this->' method call outside class"
-    -- 2b. SROA local or SROA subobject receiver (`obj.m(...)`)
+    -- 2b. SROA local, SROA subobject, or rvalue SROA temporary receiver (`obj.m(...)`)
     if !isArrow then
       if let some (pfx, _, flat) := findSroaReceiver ctx recv then
         return ← emitSroaMethodCall ctx pfx clsCanon flat mi hArgs args' discardRet
+      if let .sroa flat := ci.kind then
+        if mi.isConst then
+          if let .call [fn] isG subArgs := recv then
+            let (hSub, subArgs') ← lowerSroaExprList ctx subArgs
+            if fn.endsWith "__sroa" then
+              let stem := (fn.dropEnd 6).toString
+              requestHelper (.ctorSroa clsCanon stem)
+            else
+              registerDirectCallHelper ctx.sym fn
+            let pfx ← freshTmp "srecv"
+            let hoistDecl : List CppStmt := match flat with
+              | [(sf0, t0)] => [.decl t0 s!"{pfx}__f_{sf0}" (.expr (.call [fn] isG subArgs'))]
+              | _ => [.callStmt (flat.map fun (sf, t) => .decl t s!"{pfx}__f_{sf}")
+                        [fn] isG subArgs']
+            return ← emitSroaMethodCall ctx pfx clsCanon flat mi (hSub ++ hoistDecl ++ hArgs)
+              args' discardRet
     -- 2c. `.regHandle` class
     if ci.kind matches .regHandle _ then
       if mi.isConst then
@@ -1438,11 +1455,12 @@ private def buildMemberInitStmts (ctx : SroaCtx) (cd : ClassDecl) (ci : ClassInf
           | [.call [cm] _ cargs] => some (cm, cargs)
           | _ => none
         | none =>
-          if !subCi.ctors.isEmpty || subCi.needsDtor then
-            let defCtor := (subCi.ctors.find? fun c => c.params.all (·.defaultVal.isSome)).map
-              (·.mangledName) |>.getD s!"{subCls}__ctor"
-            some (defCtor, [])
-          else none
+          match subCi.ctors.find? (fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome)) with
+          | some defC => some (defC.mangledName, [])
+          | none =>
+            if subCi.ctors.isEmpty && subCi.needsDtor then
+              some (s!"{subCls}__ctor", [])
+            else none
       if let some (subCtorMangled, cargs) := ctorCall? then
         let (hA, cargs') ← lowerSroaExpr.lowerSroaExprList ctx cargs
         out := out ++ hA

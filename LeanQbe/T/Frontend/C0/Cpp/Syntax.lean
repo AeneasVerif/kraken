@@ -68,8 +68,21 @@ inductive FoldKind : Type
   | binary
   deriving BEq, Inhabited, Repr
 
+/-- Capture-default mode in a C++ lambda introducer (`[]`, `[=]`, `[&]`). -/
+inductive LambdaDefaultCap : Type
+  | none
+  | byVal
+  | byRef
+  deriving BEq, Inhabited, Repr
+
+/-- Single variable binding in C++17 structured bindings `auto [a, b, _] = ...;`. -/
+structure StructBindVar : Type where
+  name : String
+  isDiscard : Bool := false
+  deriving BEq, Inhabited
+
 mutual
-  /-- Surface C++0 types covering all Tier 1 constructs and pre-Pass-0.6 templates. -/
+  /-- Surface C++0 types covering all Tier 1 constructs, function pointers, and templates. -/
   inductive CppType : Type
     | void
     | bool
@@ -95,6 +108,7 @@ mutual
     | boringArray (elem : QualType)
     | inplaceVector (elem : QualType) (cap : Nat)
     | inplaceVectorExpr (elem : QualType) (capExpr : CppExpr)
+    | fnPtr (retTy : QualType) (paramTys : List QualType)
     | auto
     | nullptrTy
     deriving BEq, Inhabited
@@ -122,7 +136,31 @@ mutual
     | packExpandExpr (e : CppExpr)
     deriving BEq, Inhabited
 
-  /-- Surface C++0 expressions covering all Tier 1 features and pre-Pass-0.6 templates. -/
+  /-- `using` directive, single-symbol import, or type alias (`using Alias = T;`). -/
+  inductive UsingDecl : Type
+    | namespaceDirective (path : List String) (isGlobal : Bool := false)
+    | symbolImport (path : List String) (isGlobal : Bool := false)
+    | typeAlias (alias : String) (target : QualType)
+    deriving BEq, Inhabited
+
+  /-- Explicit capture item inside `[...]` of a C++ lambda expression. -/
+  inductive LambdaCapture : Type
+    | thisCap
+    | byVal (name : String)
+    | byRef (name : String)
+    | initVal (name : String) (init : CppExpr)
+    | initRef (name : String) (init : CppExpr)
+    deriving BEq, Inhabited
+
+  /-- Function, method, constructor, operator, or lambda parameter with optional default. -/
+  structure ParamDecl : Type where
+    ty : QualType
+    name : Option String := none
+    defaultVal : Option CppExpr := none
+    isPack : Bool := false
+    deriving BEq, Inhabited
+
+  /-- Surface C++0 expressions covering Tier 1 features, lambdas, indirect calls, and templates. -/
   inductive CppExpr : Type
     | intLit (val : Int) (suffix : IntSuffix := .none) (isDecimal : Bool := true)
     | floatLit (bits : UInt64)
@@ -157,6 +195,9 @@ mutual
     | expErr (okTy? : Option QualType) (errTy? : Option QualType) (err : CppExpr)
     | spanMake (elemTy? : Option QualType) (ptr : CppExpr) (len : CppExpr)
     | tupleLit (elems : List CppExpr)
+    | lambda (defaultCap : LambdaDefaultCap) (captures : List LambdaCapture)
+        (params : List ParamDecl) (retTy? : Option QualType)
+        (isMutable : Bool) (body : List CppStmt)
     | templateCall (path : List String) (isGlobal : Bool := false)
         (targs : List TemplateArg) (tail : List String := []) (args : List CppExpr)
     | templateQualVar (path : List String) (isGlobal : Bool := false)
@@ -166,6 +207,73 @@ mutual
     | sizeofPack (name : String)
     | packExpand (e : CppExpr)
     | foldExpr (kind : FoldKind) (op : FoldOp) (lhs : CppExpr) (rhs? : Option CppExpr)
+    deriving BEq, Inhabited
+
+  /-- Assignable lvalues in C++0 (including fields of reference-returning calls `exprDot`). -/
+  inductive CppLVal : Type
+    | var (name : String)
+    | deref (ptr : CppExpr)
+    | arrow (ptr : CppExpr) (fld : String)
+    | index (arr idx : CppExpr)
+    | dot (base : CppLVal) (fld : String)
+    | exprDot (base : CppExpr) (fld : String)
+    deriving BEq, Inhabited
+
+  /-- Variable initializer (`= expr`, `= {0}`, or direct constructor args `(args...)`). -/
+  inductive CppInitVal : Type
+    | expr (e : CppExpr)
+    | zeroInit
+    | ctorArgs (args : List CppExpr)
+    deriving BEq, Inhabited
+
+  /-- Target in an explicit multi-return call statement `(T0 x, lv, _) = fn(...)`. -/
+  inductive CppCallTarget : Type
+    | decl (ty : QualType) (name : String)
+    | lval (lv : CppLVal)
+    | discard
+    deriving BEq, Inhabited
+
+  /-- Ordered `switch` arm with unevaluated constant `case` expressions (supports `E::A`). -/
+  structure CppSwitchArm : Type where
+    vals : List CppExpr
+    hasDefault : Bool := false
+    body : List CppStmt
+    deriving BEq, Inhabited
+
+  /-- Surface C++0 statements covering all Tier 1 constructs. -/
+  inductive CppStmt : Type
+    | empty
+    | block (stmts : List CppStmt)
+    | decl (ty : QualType) (name : String) (init : CppInitVal)
+    | autoDecl (ty : QualType) (name : String) (init : CppExpr)
+    | structBindDecl (isConst : Bool) (isRef : Bool) (vars : List StructBindVar)
+        (init : CppExpr)
+    | ctorDecl (ty : QualType) (name : String) (args : List CppExpr)
+    | assign (lhs : CppLVal) (op : Option BinOp) (rhs : CppExpr)
+    | incDec (lhs : CppLVal) (isInc : Bool)
+    | exprStmt (e : CppExpr)
+    | callStmt (lhs : List CppCallTarget) (fn : List String) (isGlobal : Bool := false)
+        (args : List CppExpr)
+    | ifStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
+    | ifConstexprStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
+    | whileStmt (cond : CppExpr) (body : CppStmt)
+    | doWhileStmt (body : CppStmt) (cond : CppExpr)
+    | forStmt (init : Option CppStmt) (cond : Option CppExpr)
+        (step : Option CppStmt) (body : CppStmt)
+    | rangeFor (elemTy : QualType) (varName : String) (range : CppExpr) (body : CppStmt)
+    | switchStmt (scrut : CppExpr) (arms : List CppSwitchArm)
+    | breakStmt
+    | continueStmt
+    | retStmt (vals : List CppExpr)
+    | gotoStmt (label : String)
+    | labelStmt (label : String) (stmt : CppStmt)
+    | assumeStmt (cond : CppExpr)
+    | checkStmt (cond : CppExpr) (line : Nat)
+    | assertStmt (cond : CppExpr) (line : Nat)
+    | staticAssertStmt (cond : CppExpr) (msg : String)
+    | tryStmt (declTy : QualType) (varName : String) (expr : CppExpr)
+    | tryVoidStmt (expr : CppExpr)
+    | usingStmt (u : UsingDecl)
     deriving BEq, Inhabited
 end
 
@@ -219,97 +327,8 @@ partial def QualType.hasAuto (qt : QualType) : Bool :=
   match qt.ty with
   | .auto => true
   | .ptr inner | .ref inner | .rvalRef inner => inner.hasAuto
+  | .fnPtr ret ps => ret.hasAuto || ps.any (·.hasAuto)
   | _ => false
-
-/-- Assignable lvalues in C++0 (including fields of reference-returning calls `exprDot`). -/
-inductive CppLVal : Type
-  | var (name : String)
-  | deref (ptr : CppExpr)
-  | arrow (ptr : CppExpr) (fld : String)
-  | index (arr idx : CppExpr)
-  | dot (base : CppLVal) (fld : String)
-  | exprDot (base : CppExpr) (fld : String)
-  deriving BEq, Inhabited
-
-/-- Variable initializer (`= expr`, `= {0}`, or direct constructor args `(args...)`). -/
-inductive CppInitVal : Type
-  | expr (e : CppExpr)
-  | zeroInit
-  | ctorArgs (args : List CppExpr)
-  deriving BEq, Inhabited
-
-/-- Target in an explicit multi-return call statement `(T0 x, lv, _) = fn(...)`. -/
-inductive CppCallTarget : Type
-  | decl (ty : QualType) (name : String)
-  | lval (lv : CppLVal)
-  | discard
-  deriving BEq, Inhabited
-
-/-- Single variable binding in C++17 structured bindings `auto [a, b, _] = ...;`. -/
-structure StructBindVar : Type where
-  name : String
-  isDiscard : Bool := false
-  deriving BEq, Inhabited
-
-/-- `using` directive, single-symbol import, or type alias (`using Alias = T;`). -/
-inductive UsingDecl : Type
-  | namespaceDirective (path : List String) (isGlobal : Bool := false)
-  | symbolImport (path : List String) (isGlobal : Bool := false)
-  | typeAlias (alias : String) (target : QualType)
-  deriving BEq, Inhabited
-
-mutual
-  /-- Ordered `switch` arm with unevaluated constant `case` expressions (supports `E::A`). -/
-  structure CppSwitchArm : Type where
-    vals : List CppExpr
-    hasDefault : Bool := false
-    body : List CppStmt
-    deriving BEq, Inhabited
-
-  /-- Surface C++0 statements covering all Tier 1 constructs. -/
-  inductive CppStmt : Type
-    | empty
-    | block (stmts : List CppStmt)
-    | decl (ty : QualType) (name : String) (init : CppInitVal)
-    | autoDecl (ty : QualType) (name : String) (init : CppExpr)
-    | structBindDecl (isConst : Bool) (isRef : Bool) (vars : List StructBindVar)
-        (init : CppExpr)
-    | ctorDecl (ty : QualType) (name : String) (args : List CppExpr)
-    | assign (lhs : CppLVal) (op : Option BinOp) (rhs : CppExpr)
-    | incDec (lhs : CppLVal) (isInc : Bool)
-    | exprStmt (e : CppExpr)
-    | callStmt (lhs : List CppCallTarget) (fn : List String) (isGlobal : Bool := false)
-        (args : List CppExpr)
-    | ifStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
-    | ifConstexprStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
-    | whileStmt (cond : CppExpr) (body : CppStmt)
-    | doWhileStmt (body : CppStmt) (cond : CppExpr)
-    | forStmt (init : Option CppStmt) (cond : Option CppExpr)
-        (step : Option CppStmt) (body : CppStmt)
-    | rangeFor (elemTy : QualType) (varName : String) (range : CppExpr) (body : CppStmt)
-    | switchStmt (scrut : CppExpr) (arms : List CppSwitchArm)
-    | breakStmt
-    | continueStmt
-    | retStmt (vals : List CppExpr)
-    | gotoStmt (label : String)
-    | labelStmt (label : String) (stmt : CppStmt)
-    | assumeStmt (cond : CppExpr)
-    | checkStmt (cond : CppExpr) (line : Nat)
-    | assertStmt (cond : CppExpr) (line : Nat)
-    | staticAssertStmt (cond : CppExpr) (msg : String)
-    | tryStmt (declTy : QualType) (varName : String) (expr : CppExpr)
-    | tryVoidStmt (expr : CppExpr)
-    | usingStmt (u : UsingDecl)
-    deriving BEq, Inhabited
-end
-
-/-- Function, method, constructor, or operator parameter with optional default argument. -/
-structure ParamDecl : Type where
-  ty : QualType
-  name : Option String := none
-  defaultVal : Option CppExpr := none
-  isPack : Bool := false
-  deriving BEq, Inhabited
 
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
 structure MemberInit : Type where
@@ -450,6 +469,8 @@ mutual
     nestedDecls : List CppDecl := []
     staticAsserts : List (CppExpr × String) := []
     isForwardDecl : Bool := false
+    isLambdaClosure : Bool := false
+    friendOfClass : Option String := none
     deriving BEq, Inhabited
 
   /-- Top-level or namespace-scoped C++0 declaration. -/
@@ -494,10 +515,11 @@ structure CppUnit : Type where
 
 section ReprInstances
 open LeanQbe.T.Frontend.C0.Cpp
-deriving instance Repr for QualType, CppType, CppFieldDecl, TemplateArg, CppExpr, TemplateParam,
-  CppLVal, CppInitVal, CppCallTarget, StructBindVar, UsingDecl, CppSwitchArm, CppStmt,
-  ParamDecl, MemberInit, CtorDecl, DtorDecl, MethodDecl, AssignOpDecl, OperatorDecl,
-  ConstexprDecl, EnumItem, EnumClassDecl, FnDecl, CppConstTableDecl, ClassDecl, CppDecl, CppUnit
+deriving instance Repr for StructBindVar, CppType, QualType, CppFieldDecl, TemplateArg,
+  UsingDecl, LambdaCapture, ParamDecl, CppExpr, CppLVal, CppInitVal, CppCallTarget,
+  CppSwitchArm, CppStmt, TemplateParam, MemberInit, CtorDecl, DtorDecl, MethodDecl,
+  AssignOpDecl, OperatorDecl, ConstexprDecl, EnumItem, EnumClassDecl, FnDecl, CppConstTableDecl,
+  ClassDecl, CppDecl, CppUnit
 end ReprInstances
 
 end LeanQbe.T.Frontend.C0.Cpp

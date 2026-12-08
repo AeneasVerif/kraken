@@ -91,6 +91,10 @@ partial def normalizeConstForTy (env : ConstEvalEnv) (qt : QualType) (v : Int) :
     let m : Int := Int.ofNat (2 ^ 64)
     let r := v % m
     if r < 0 then r + m else r
+  | .fnPtr _ _ =>
+    let m : Int := Int.ofNat (2 ^ 32)
+    let r := v % m
+    if r < 0 then r + m else r
   | .enumTag path _ | .named path _ =>
     match lookupConstEnumBase? env path with
     | some bty => normalizeConstForTy env bty v
@@ -192,6 +196,7 @@ partial def constQualTypeToC0Type (env : ConstEvalEnv) (qt : QualType) :
     let n := if cap == 0 then 1 else cap
     pure (.anonAggregate false [{ name := some "m_data", ty := .array et (some n) },
       { name := some "m_size", ty := .u64 }])
+  | .fnPtr _ _ => pure .u32
   | other => throw s!"cannot compute layout for unresolved type {repr other}"
 
 /-- Compute SysV LP64 `(size, align)` of `qt` under `env`. -/
@@ -236,6 +241,7 @@ private partial def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (
     if w == 8 || w == 16 || w == 32 || w == 64 then constIntOfSignedBits s w v
     else constIntOfLit v .none true
   | .ptr _ | .nullptrTy => constIntOfSignedBits false 64 v
+  | .fnPtr _ _ => constIntOfSignedBits false 32 v
   | .enumTag path _ | .named path _ =>
     match lookupConstEnumBase? env path with
     | some bty => constIntOfEnvQualType env bty v
@@ -572,6 +578,14 @@ partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
   | .inplaceVector e1 c1, .inplaceVector e2 c2 => c1 == c2 && constQualEq env e1 e2
   | .tuple ts1, .tuple ts2 =>
     ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => constQualEq env x y
+  | .fnPtr r1 ps1, .fnPtr r2 ps2 =>
+    let nr1 := if r1.isAnyRef then r1 else { r1 with isConst := false }
+    let nr2 := if r2.isAnyRef then r2 else { r2 with isConst := false }
+    constQualEq env nr1 nr2 && ps1.length == ps2.length &&
+      (ps1.zip ps2).all fun (p1, p2) =>
+        let np1 := if p1.isAnyRef then p1 else { p1 with isConst := false }
+        let np2 := if p2.isAnyRef then p2 else { p2 with isConst := false }
+        constQualEq env np1 np2
   | .structTag p1 _, .structTag p2 _
   | .structTag p1 _, .named p2 _
   | .named p1 _, .structTag p2 _
@@ -625,7 +639,7 @@ def evalBuiltinTypeTrait (env : ConstEvalEnv) (traitName : String) (args : List 
     let rt := resolveConstAlias env t
     match traitName with
     | "is_const" => pure (rt.isConst && !rt.isAnyRef)
-    | "is_pointer" => pure rt.isPtr
+    | "is_pointer" => pure (rt.isPtr || (rt.ty matches .fnPtr _ _))
     | "is_reference" => pure rt.isAnyRef
     | "is_lvalue_reference" => pure rt.isRef
     | "is_rvalue_reference" => pure rt.isRValRef

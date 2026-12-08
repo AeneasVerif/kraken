@@ -68,6 +68,14 @@ partial def canonQualEq (a b : QualType) : Bool :=
   | .inplaceVector e1 c1, .inplaceVector e2 c2 => c1 == c2 && canonQualEq e1 e2
   | .tuple ts1, .tuple ts2 =>
     ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => canonQualEq x y
+  | .fnPtr r1 ps1, .fnPtr r2 ps2 =>
+    let nr1 := if r1.isAnyRef then r1 else { r1 with isConst := false }
+    let nr2 := if r2.isAnyRef then r2 else { r2 with isConst := false }
+    canonQualEq nr1 nr2 && ps1.length == ps2.length &&
+      (ps1.zip ps2).all fun (p1, p2) =>
+        let np1 := if p1.isAnyRef then p1 else { p1 with isConst := false }
+        let np2 := if p2.isAnyRef then p2 else { p2 with isConst := false }
+        canonQualEq np1 np2
   | .structTag p1 _, .structTag p2 _
   | .structTag p1 _, .named p2 _
   | .named p1 _, .structTag p2 _
@@ -134,6 +142,9 @@ mutual
       collectMentionedPacksQual dctx e ++ collectMentionedPacksExpr dctx capE
     | .expected o er => collectMentionedPacksQual dctx o ++ collectMentionedPacksQual dctx er
     | .tuple ts => ts.foldl (fun acc t => acc ++ collectMentionedPacksQual dctx t) []
+    | .fnPtr ret ps =>
+      ps.foldl (fun acc t => acc ++ collectMentionedPacksQual dctx t)
+        (collectMentionedPacksQual dctx ret)
     | .named [nm] false | .structTag [nm] false =>
       if dctx.typePackNames.contains nm then [nm] else []
     | .templateApp _ _ args _ =>
@@ -346,6 +357,16 @@ mutual
           cur ← unifyQualType dctx cur pt aty false
         pure cur
       | _ => throw s!"cannot deduce tuple parameter from '{ppCanonQualType aNorm}'"
+    | .fnPtr pRet pPs =>
+      match aNorm.ty with
+      | .fnPtr aRet aPs =>
+        if pPs.length != aPs.length then
+          throw "function-pointer arity mismatch in template deduction"
+        let mut cur ← unifyQualType dctx binds pRet aRet false
+        for (pt, aty) in pPs.zip aPs do
+          cur ← unifyQualType dctx cur pt aty false
+        pure cur
+      | _ => throw s!"cannot deduce function-pointer parameter from '{ppCanonQualType aNorm}'"
     | .templateApp tpath isG ptargs [] =>
       let some targetCanon := dctx.resolveTmplPath tpath isG
         | if dctx.exactMode then
@@ -618,6 +639,7 @@ private partial def skolemizeQualType (typeSkolems : Std.HashMap String QualType
       | some v => pure { qt with ty := .inplaceVector e' v.toNat }
       | none => pure { qt with ty := .inplaceVectorExpr e' (.var nm) }
     | .tuple ts => pure { qt with ty := .tuple (← ts.mapM go) }
+    | .fnPtr ret ps => pure { qt with ty := .fnPtr (← go ret) (← ps.mapM go) }
     | .templateApp p isG targs [] =>
       let some tmplCanon := resolveTmplPath p isG | return qt
       let mut cargs : List CanonTemplateArg := []

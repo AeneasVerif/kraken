@@ -704,6 +704,10 @@ mutual
     | .boringArray e =>
       pure { ty := .boringArray (← normalizeQualType curNs usings e expandAliases aliasFuel)
              isConst := qt.isConst }
+    | .fnPtr ret ps =>
+      let ret' ← normalizeQualType curNs usings ret expandAliases aliasFuel
+      let ps' ← ps.mapM fun p => normalizeQualType curNs usings p expandAliases aliasFuel
+      pure { ty := .fnPtr ret' ps', isConst := qt.isConst }
     | .anonAggregate isU flds =>
       let flds' ← flds.mapM fun f => do
         let ty' ← normalizeQualType curNs usings f.ty expandAliases aliasFuel
@@ -1625,6 +1629,34 @@ mutual
       let ty'? ← ty?.mapM fun t => normalizeQualType curNs usings t false
       pure (.spanMake ty'? (← monoExpr curNs usings mEnv p) (← monoExpr curNs usings mEnv l))
     | .tupleLit es => pure (.tupleLit (← es.mapM (monoExpr curNs usings mEnv)))
+    | .lambda defCap caps ps rt? isMut body =>
+      let caps' ← caps.mapM fun
+        | .initVal nm ie => do pure (.initVal nm (← monoExpr curNs usings mEnv ie))
+        | .initRef nm ie => do pure (.initRef nm (← monoExpr curNs usings mEnv ie))
+        | other => pure other
+      let ps' ← ps.mapM fun p => do
+        pure {
+          p with
+          ty := ← normalizeQualType curNs usings p.ty false
+          defaultVal := ← p.defaultVal.mapM (monoExpr curNs usings mEnv)
+        }
+      let rt'? ← rt?.mapM fun r => normalizeQualType curNs usings r false
+      let stNow ← get
+      let mut innerLocs := mEnv.locals
+      for c in caps' do
+        match c with
+        | .initVal nm ie =>
+          if let some it := inferMiniExprTy stNow curNs usings mEnv ie then
+            innerLocs := innerLocs.insert nm it.stripRef
+        | .initRef nm ie =>
+          if let some it := inferMiniExprTy stNow curNs usings mEnv ie then
+            innerLocs := innerLocs.insert nm (QualType.plain (.ref it.stripRef))
+        | _ => pure ()
+      for p in ps' do
+        if let some pnm := p.name then
+          innerLocs := innerLocs.insert pnm p.ty
+      let (body', _) ← monoStmtList curNs usings { mEnv with locals := innerLocs } body
+      pure (.lambda defCap caps' ps' rt'? isMut body')
     | .templateQualVar path isG targs tail =>
       if let some bExpr ← tryEvalBuiltinTypeTrait curNs usings path targs tail then
         return bExpr

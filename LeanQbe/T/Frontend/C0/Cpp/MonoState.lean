@@ -281,6 +281,7 @@ mutual
     | .uniquePtr e | .boringArray e | .inplaceVector e _ => typeNeedsMono e.ty
     | .expected o er => typeNeedsMono o.ty || typeNeedsMono er.ty
     | .tuple ts => ts.any fun t => typeNeedsMono t.ty
+    | .fnPtr ret ps => typeNeedsMono ret.ty || ps.any fun p => typeNeedsMono p.ty
     | .anonAggregate _ flds =>
       flds.any fun f => typeNeedsMono f.ty.ty || f.bitWidthExpr.isSome
     | _ => false
@@ -308,6 +309,11 @@ mutual
       exprNeedsMono v
     | .spanMake t? p l =>
       (t?.any fun t => typeNeedsMono t.ty) || exprNeedsMono p || exprNeedsMono l
+    | .lambda _ caps ps rt? _ body =>
+      caps.any (fun | .initVal _ ie | .initRef _ ie => exprNeedsMono ie | _ => false) ||
+      ps.any (fun p => typeNeedsMono p.ty.ty || p.defaultVal.any exprNeedsMono) ||
+      (rt?.any fun r => typeNeedsMono r.ty) ||
+      body.any stmtNeedsMono
     | _ => false
 
   partial def lvalNeedsMono : CppLVal → Bool
