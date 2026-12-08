@@ -27,9 +27,9 @@ extern int madvise(void *addr, size_t length, int advice);
 #endif
 #endif
 
+#define KISSAT_WORK_DEFAULT_MB 512ULL
 #define KISSAT_WORK_MIN_BYTES ((size_t)(16ULL << 20))
-#define KISSAT_WORK_INIT_MAX_BYTES ((size_t)(64ULL << 20))
-#define KISSAT_WORK_CNF_SCALE ((size_t)512ULL)
+#define KISSAT_WORK_CNF_SCALE ((size_t)64ULL)
 #define KISSAT_WORK_OOM_GROWTH ((size_t)4ULL)
 #define KISSAT_WORK_THP_CROSSOVER_BYTES ((size_t)(64ULL << 20))
 
@@ -51,19 +51,16 @@ static inline size_t kissat_pow2ceil_size(size_t x) {
   return p;
 }
 
-/* Computes initial workspace size: `clamp(pow2ceil(K * cnf_len), 16 MiB, 64 MiB)` capped by
- * `max_work_bytes` (returns 0 if `max_work_bytes == 0`). */
+/* Computes initial workspace size: `clamp(pow2ceil(K * cnf_len), 16 MiB, max_work_bytes)`
+ * with `K = 64`, never exceeding `max_work_bytes` (returns 0 if `max_work_bytes == 0`). */
 static inline size_t kissat_initial_work_bytes(size_t cnf_len, size_t max_work_bytes) {
   if (max_work_bytes == 0u) return 0u;
-  size_t cap = (max_work_bytes < KISSAT_WORK_INIT_MAX_BYTES)
-                   ? max_work_bytes
-                   : KISSAT_WORK_INIT_MAX_BYTES;
   size_t scaled = (cnf_len > ((size_t)-1) / KISSAT_WORK_CNF_SCALE)
                       ? (size_t)-1
                       : (cnf_len * KISSAT_WORK_CNF_SCALE);
   size_t w = kissat_pow2ceil_size(scaled);
   if (w < KISSAT_WORK_MIN_BYTES) w = KISSAT_WORK_MIN_BYTES;
-  if (w > cap) w = cap;
+  if (w > max_work_bytes) w = max_work_bytes;
   return w;
 }
 
