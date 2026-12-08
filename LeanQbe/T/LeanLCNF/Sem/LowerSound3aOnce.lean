@@ -18,8 +18,6 @@ Proves `GlobalsPres` preservation for:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -33,7 +31,7 @@ open Std.ExtHashMap
 
 /-! ## 1. Heap Address Uniqueness & Persistence Helpers -/
 
-theorem hstate_mem_nodup_addr {rt : BitVec 64} {σ : HState} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem hstate_mem_nodup_addr {rt : BitVec 64} {σ : HState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (σ.mem rt ⋆ R) m) : (σ.objs.map LcnfObj.addr).Nodup := by
   rw [hstate_mem_unfold] at hm
   have hm' : (lcnfHeap σ.objs ⋆ (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
@@ -296,7 +294,7 @@ private theorem arrayMid_pres_and_nodup {objs mid1 : List LcnfObj} {k : Nat}
 
 /-! ## 2. `HDecN` and `HPrim.wp` Preservation Theorems -/
 
-theorem hDec1Rel_globalsPres {x : BitVec 64} {ty : LcTy} {σ σ' : HState}
+public theorem hDec1Rel_globalsPres {x : BitVec 64} {ty : LcTy} {σ σ' : HState}
     (hrel : HDec1Rel x ty σ σ') : GlobalsPres σ σ' := by
   unfold HDec1Rel at hrel
   split at hrel
@@ -321,7 +319,7 @@ theorem hDec1Rel_globalsPres {x : BitVec 64} {ty : LcTy} {σ σ' : HState}
       · exact ⟨hpm.2.1.symm, fun hnd o ho _ hrc => decColdRel_pres_persist
           (pfx := []) (fun _ h => by cases h) hnd hdc o ho hrc⟩
 
-theorem hDec1_globalsPres {x : BitVec 64} {ty : LcTy} {chk : Bool}
+public theorem hDec1_globalsPres {x : BitVec 64} {ty : LcTy} {chk : Bool}
     {K : HState → Prop} {σ : HState}
     (h : HDecN x ty chk 1 K σ) : HDecN x ty chk 1 (fun σ' => GlobalsPres σ σ' ∧ K σ') σ := by
   rw [HDecN.eq_2] at h ⊢
@@ -329,7 +327,7 @@ theorem hDec1_globalsPres {x : BitVec 64} {ty : LcTy} {chk : Bool}
   rw [HDecN.eq_1]
   exact ⟨hDec1Rel_globalsPres hrel, h.2 σ' hrel⟩
 
-theorem emitDec_wp_once {lits : List (Nat × Nat)} {Γ : Env} {rs : List Ty}
+public theorem emitDec_wp_once {lits : List (Nat × Nat)} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg xArg : LArg} {ty : LcTy} {chk : Bool}
     {k : LM LExpr} {QT_K : HState → Prop}
     {rt vx : BitVec 64} {R : Mem 64 → Prop}
@@ -470,7 +468,8 @@ private theorem hDec1_natBits_globalsPres {a : BitVec 64} {aVal : Nat}
     HDecN a .tobject true 1
       (fun σ2 => GlobalsPres σ σ2 ∧ K σ2)
       { st := st', objs := objs', scr := σ.scr, scrLimbs := scrLimbs' } := by
-  simp only [natBitsPost, ↓reduceIte] at h4
+  unfold natBitsPost at h4
+  rw [ite_eq_left rfl] at h4
   refine HDecN_mono (fun σ2 ⟨⟨hg2, ho2⟩, hkVal⟩ => ?_) 1 _ (hDec1_globalsPres hdec)
   refine ⟨⟨hg2.trans hpm.2.1.symm, fun hnd o ho hwf ho0 => ?_⟩, hkVal⟩
   exact ho2 (by rw [h4.1]; exact hnd) o (by rw [h4.1]; exact ho) hwf ho0
@@ -653,9 +652,41 @@ private theorem ite_post_gp_imp {c : Bool} {F₁ F₂ G₁ G₂ : Word → HStat
     {r : Word} {σ : HState}
     (hT : c = true → F₁ r σ → F₂ r σ) (hF : c = false → G₁ r σ → G₂ r σ)
     (h : (if c then F₁ else G₁) r σ) : (if c then F₂ else G₂) r σ := by
-  cases hc : c <;> simp only [hc] at h ⊢
-  · exact hF hc h
-  · exact hT hc h
+  cases c
+  · rw [ite_eq_right Bool.false_ne_true] at h ⊢; exact hF rfl h
+  · rw [ite_eq_left rfl] at h ⊢; exact hT rfl h
+
+private theorem ite_gp_branch {c : Prop} [Decidable c] {t₁ t₂ e₁ e₂ : Prop}
+    (ht : c → t₁ → t₂) (he : ¬ c → e₁ → e₂) : ite c t₁ e₁ → ite c t₂ e₂ := by
+  intro h; by_cases hc : c
+  · rw [ite_eq_left hc] at h ⊢; exact ht hc h
+  · rw [ite_eq_right hc] at h ⊢; exact he hc h
+
+private theorem dite_gp_branch {c : Prop} [Decidable c] {t₁ t₂ : c → Prop} {e₁ e₂ : ¬ c → Prop}
+    (ht : ∀ hc : c, t₁ hc → t₂ hc) (he : ∀ hnc : ¬ c, e₁ hnc → e₂ hnc) :
+    dite c t₁ e₁ → dite c t₂ e₂ := by
+  intro h; by_cases hc : c
+  · rw [dite_eq_left hc] at h ⊢; exact ht hc h
+  · rw [dite_eq_right hc] at h ⊢; exact he hc h
+
+private theorem eq_ndrec_symm_gp_imp {α : Sort _} {a b : α} {p₁ p₂ : Prop}
+    (h : b = a) (hp : p₁ → p₂) :
+    @Eq.ndrec_symm α a (fun _ => Prop) p₁ b h →
+    @Eq.ndrec_symm α a (fun _ => Prop) p₂ b h := by
+  subst h; exact hp
+
+private theorem eq_ndrec_gp_imp {α : Sort _} {a b : α} {p₁ p₂ : Prop}
+    (h : a = b) (hp : p₁ → p₂) :
+    @Eq.ndrec α a (fun _ => Prop) p₁ b h →
+    @Eq.ndrec α a (fun _ => Prop) p₂ b h := by
+  subst h; exact hp
+
+private theorem dite_true_false {c : Prop} [Decidable c] {t : c → Prop} {e : ¬ c → Prop}
+    (ht : ∀ hc : c, t hc → False) (he : ∀ hnc : ¬ c, e hnc → False)
+    (h : dite c t e) : False := by
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
 
 private theorem and_gp_imp {P Q₁ Q₂ : Prop}
     (hQ : P → Q₁ → Q₂) : P ∧ Q₁ → P ∧ Q₂ :=
@@ -674,9 +705,114 @@ private meta def gpIsPostApp (e : Lean.Expr) (k : FVarId) : Bool :=
 private meta def gpIsAppliedIte (e : Lean.Expr) : Bool :=
   e.getAppNumArgs > 5 && e.getAppFn.isConstOf ``ite
 
-private meta def gpWhnfZetaBeta (e : Lean.Expr) : MetaM Lean.Expr :=
-  withConfig (fun c => { c with beta := true, zeta := true, iota := false, proj := .no })
+private meta def gpWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
+  withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .no })
     (whnfCore e)
+
+private meta def gpIsSparseCases (fn : Lean.Name) : Bool :=
+  fn.toString.contains "_sparseCasesOn_"
+
+private meta def gpDiscrOf? (fn : Lean.Name) (args : Array Lean.Expr) :
+    MetaM (Option Lean.Expr) := do
+  let env ← getEnv
+  let cand? :=
+    if let some (.recInfo rval) := env.find? fn then
+      let idx := rval.getMajorIdx
+      if h : idx < args.size then some args[idx] else none
+    else if fn == ``List.casesOn && args.size >= 4 then some args[2]!
+    else if fn == ``Option.casesOn && args.size >= 4 then some args[2]!
+    else if fn == ``Bool.casesOn && args.size >= 3 then some args[1]!
+    else if fn == ``Sigma.casesOn && args.size >= 4 then some args[3]!
+    else if fn == ``Ty.casesOn && args.size >= 3 then some args[1]!
+    else if gpIsSparseCases fn && args.size >= 4 then some args[2]!
+    else none
+  let some d := cand? | return none
+  let d' ← gpWhnf (← instantiateMVars d)
+  if (← isConstructorApp? d').isSome then
+    return none
+  return some d'
+
+private meta def gpUnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  let env ← getEnv
+  let some ci := env.find? nm | return none
+  let some val := ci.value? | return none
+  let val' := val.instantiateLevelParams ci.levelParams fn.constLevels!
+  return some (val'.betaRev e.getAppRevArgs)
+
+private meta partial def reduceOptMatchStep (e : Lean.Expr) : MetaM Lean.Expr := do
+  if (e.isApp && e.getAppFn.isLambda) || e.isLet then
+    return ← gpWhnf e
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return e
+  if nm == ``Option.casesOn || nm == ``Option.rec ||
+      nm == ``List.casesOn || nm == ``List.rec then
+    return ← gpWhnf e
+  if nm == ``Option.bind && e.getAppNumArgs >= 4 then
+    let optArg ← gpWhnf (e.getArg! 2)
+    if optArg.isAppOf ``Option.none || optArg.isAppOf ``Option.some then
+      if let some u ← gpUnfoldHead? e then
+        return ← gpWhnf u
+  if nm.toString.contains ".match_" || nm.toString.contains "_sparseCasesOn_" then
+    let hasCtor ← e.getAppArgs.anyM fun a => do
+      let a' ← gpWhnf a
+      return a'.isAppOf ``Option.none || a'.isAppOf ``Option.some ||
+        a'.isAppOf ``List.nil || a'.isAppOf ``List.cons ||
+        a'.isAppOf ``Bool.true || a'.isAppOf ``Bool.false
+    if hasCtor then
+      if let some u ← gpUnfoldHead? e then
+        return ← gpWhnf u
+  return e
+
+private meta partial def reduceOptMatchExpr (e : Lean.Expr) : MetaM Lean.Expr := do
+  let mut cur := e
+  for _ in [:16] do
+    let next ← Meta.transform cur (post := fun sub => do
+      return .done (← reduceOptMatchStep sub))
+    if next == cur then
+      return cur
+    cur := next
+  return cur
+
+private meta def gpReduceOptTactic (loc : Option Lean.Syntax) : TacticM Unit := do
+  let g ← getMainGoal
+  let reduceHyp (fvarId : FVarId) (gCur : MVarId) : MetaM MVarId :=
+    gCur.withContext do
+      let ld ← fvarId.getDecl
+      let ty ← instantiateMVars ld.type
+      let ty' ← reduceOptMatchExpr ty
+      if ty' == ty then return gCur
+      else
+        let g1 ← gCur.assert ld.userName ty' (mkFVar fvarId)
+        let (_, g2) ← g1.intro1P
+        g2.tryClear fvarId
+  let mut gCur := g
+  let mut doGoal := true
+  if let some locStx := loc then
+    let expanded := expandLocation locStx
+    match expanded with
+    | .targets hyps type =>
+      doGoal := type
+      let hypIds ← gCur.withContext do
+        hyps.filterMapM fun h => return (← getLCtx).findFromUserName? h.getId |>.map (·.fvarId)
+      for fvarId in hypIds do
+        gCur ← reduceHyp fvarId gCur
+    | .wildcard =>
+      let fvarIds ← gCur.withContext do
+        let mut out := #[]
+        for ld in ← getLCtx do
+          if !ld.isImplementationDetail then
+            out := out.push ld.fvarId
+        return out
+      for fvarId in fvarIds do
+        gCur ← reduceHyp fvarId gCur
+  if doGoal then
+    gCur ← gCur.withContext do
+      let tgt ← instantiateMVars (← gCur.getType)
+      let tgt' ← reduceOptMatchExpr tgt
+      if tgt' != tgt then gCur.replaceTargetDefEq tgt' else pure gCur
+  replaceMainGoal [gCur]
 
 private meta def gpResolveLemma? (fn : Lean.Name) : MetaM (Option Lean.Name) := do
   let env ← getEnv
@@ -804,8 +940,8 @@ private meta def solveLeafGlobalsPres (g : MVarId) : TermElabM (Except String Un
 
 private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Name)
     (depth : Nat) (g : MVarId) : TermElabM Unit := do
-  if depth > 48 then
-    throwTacticEx `globals_pres g m!"depth exceeded at:\n{← g.getType}"
+  if depth > 96 then
+    throwTacticEx `gp_globals_pres g m!"depth exceeded at:\n{← g.getType}"
   let recLoop := solveGlobalsPresGoal kFVar topWp (depth + 1)
   try
     if ← g.withContext (do g.contradiction {}; return true) then return
@@ -818,8 +954,8 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
         let (_, g') ← g.intro1
         recLoop g'
       else
-        let lhs ← gpWhnfZetaBeta dom
-        let rhs ← gpWhnfZetaBeta body
+        let lhs ← gpWhnf dom
+        let rhs ← gpWhnf body
         let tgtNorm := Lean.mkForall `_ .default lhs rhs
         let g ← if tgtNorm == tgt then pure g else g.replaceTargetDefEq tgtNorm
         if lhs.isConstOf ``False then
@@ -837,7 +973,7 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
           if ← withReducible (isDefEq lhs rhsTail) then
             let (hk, g') ← g.intro1
             let [gpGoal, kGoal] ← withReducible (g'.apply (mkConst ``And.intro))
-              | throwTacticEx `globals_pres g m!"unexpected And.intro subgoals"
+              | throwTacticEx `gp_globals_pres g m!"unexpected And.intro subgoals"
             kGoal.assign (mkFVar hk)
             match ← solveLeafGlobalsPres gpGoal with
             | .ok () => return
@@ -850,7 +986,7 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
                   if !ld.isImplementationDetail then
                     out := m!"{out} | {← instantiateMVars ld.type}"
                 return out
-              throwTacticEx `globals_pres gpGoal
+              throwTacticEx `gp_globals_pres gpGoal
                 m!"leaf failed ({msg}):\n{← gpGoal.getType}\nREV_HYPS:{hyps}"
         if lhs.isAppOf ``HDecN && rhs.isAppOf ``HDecN then
           let sDec ← saveState
@@ -880,7 +1016,7 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
           if !gpHasVar l1 kFVar && !gpHasVar r1 kFVar &&
               (l1 == r1 || (← withReducible (isDefEq l1 r1))) then
             let [gR] ← withReducible (g.apply (mkConst ``and_gp_imp))
-              | throwTacticEx `globals_pres g m!"unexpected and_gp_imp subgoals"
+              | throwTacticEx `gp_globals_pres g m!"unexpected and_gp_imp subgoals"
             let (_, gR') ← gR.intro1
             recLoop gR'
             return
@@ -897,16 +1033,40 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
             let (_, g'') ← g'.intro1
             recLoop g''
           return
-        if (lhs.isAppOfArity ``ite 5 && rhs.isAppOfArity ``ite 5) ||
-           (lhs.isAppOfArity ``dite 5 && rhs.isAppOfArity ``dite 5) then
-          if let some splitGs ← splitTarget? g then
-            splitGs.forM recLoop
-            return
+        if lhs.isAppOfArity ``ite 5 && rhs.isAppOfArity ``ite 5 then
+          let gs ← withReducible (g.apply (mkConst ``ite_gp_branch))
+          gs.forM fun g' => do
+            let (_, g'') ← g'.intro1
+            recLoop g''
+          return
+        if lhs.isAppOfArity ``dite 5 && rhs.isAppOfArity ``dite 5 then
+          let gs ← withReducible (g.apply (mkConst ``dite_gp_branch))
+          gs.forM fun g' => do
+            let (hcFv, g'') ← g'.intro1
+            let gNext ← g''.withContext do
+              let hTy ← instantiateMVars (← inferType (mkFVar hcFv))
+              if hTy.isEq && (hTy.appFn!.appArg!.isFVar || hTy.appArg!.isFVar) then
+                try
+                  let symmFlag := hTy.appArg!.isFVar && !hTy.appFn!.appArg!.isFVar
+                  let (_, gsSub) ← Lean.Meta.substCore g'' hcFv (symm := symmFlag)
+                  pure gsSub
+                catch _ => pure g''
+              else pure g''
+            recLoop gNext
+          return
         if gpIsAppliedIte lhs && gpIsAppliedIte rhs then
           let gs ← withReducible (g.apply (mkConst ``ite_post_gp_imp))
           gs.forM fun g' => do
             let (_, g'') ← g'.intro1
             recLoop g''
+          return
+        if lhs.isAppOfArity ``Eq.ndrec_symm 6 && rhs.isAppOfArity ``Eq.ndrec_symm 6 then
+          let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``eq_ndrec_symm_gp_imp))
+          gs.forM recLoop
+          return
+        if lhs.isAppOfArity ``Eq.ndrec 6 && rhs.isAppOfArity ``Eq.ndrec 6 then
+          let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``eq_ndrec_gp_imp))
+          gs.forM recLoop
           return
         if lhs.isForall && rhs.isForall then
           if ← withReducible (isDefEq lhs.bindingDomain! rhs.bindingDomain!) then
@@ -915,101 +1075,106 @@ private meta partial def solveGlobalsPresGoal (kFVar : FVarId) (topWp : Lean.Nam
               let (_, g'') ← g'.intro1
               recLoop g''
             return
-        if let (some maL, some maR) := (← matchMatcherApp? lhs, ← matchMatcherApp? rhs) then
-          if maL.matcherName == maR.matcherName then
-            let mut gCur := g
-            for d in maL.discrs do
-              let d' ← instantiateMVars d
-              if !d'.isFVar then
-                let (_, gNext) ← gCur.generalize #[{ expr := d' }]
-                gCur := gNext
-            if let some splitGs ← splitTarget? gCur then
-              splitGs.forM recLoop
+        if let (some fnL, some fnR) := (lhs.getAppFn.constName?, rhs.getAppFn.constName?) then
+          if fnL == fnR then
+            if let some d' ← gpDiscrOf? fnL lhs.getAppArgs then
+              let (fv, gCur) ← if d'.isFVar then pure (d'.fvarId!, g)
+                else do
+                  let (newFvs, gNext) ← g.generalize #[{ expr := d' }]
+                  pure (newFvs[0]!, gNext)
+              let subGs ← gCur.cases fv
+              for sg in subGs do
+                recLoop sg.mvarId
               return
-        if let some fn := lhs.getAppFn.constName? then
-          if rhs.getAppFn.isConstOf fn then
-            if fn != topWp && lhs.getAppArgs.any (fun a => a == mkFVar kFVar) then
-              if let some gpName ← gpResolveLemma? fn then
-                let (hv, g') ← g.intro1
-                let gs ← g'.withContext (withReducible (g'.apply (mkConst gpName)))
-                for sub in gs.reverse do
-                  if !(← sub.isAssigned) then
-                    sub.withContext do
-                      if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
-                        sub.assign (mkFVar hv)
-                let rem ← gs.filterM (fun sub => return !(← sub.isAssigned))
-                let mut left : List MVarId := []
-                for r in rem do
-                  if !(← assignOrRefl r) then
-                    let s ← saveState
-                    try
-                      let rs ← Lean.Elab.Tactic.run r (evalTactic (← `(tactic|
-                        first | (simp [intOpCode]; decide) | decide)))
-                      if !rs.isEmpty then left := left ++ rs
-                    catch _ =>
-                      restoreState s
-                      left := left ++ [r]
-                if left.isEmpty then return
-                left.forM recLoop
-                return
+            if fnL != topWp && lhs.getAppArgs.any (fun a => a == mkFVar kFVar) then
+              if let some gpName ← gpResolveLemma? fnL then
+                let sApp ← saveState
+                try
+                  let (hv, g') ← g.intro1
+                  let gs ← g'.withContext (withReducible (g'.apply (mkConst gpName)))
+                  for sub in gs.reverse do
+                    if !(← sub.isAssigned) then
+                      sub.withContext do
+                        if ← withReducible
+                            (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
+                          sub.assign (mkFVar hv)
+                  let rem ← gs.filterM (fun sub => return !(← sub.isAssigned))
+                  let mut left : List MVarId := []
+                  for r in rem do
+                    if !(← assignOrRefl r) then
+                      let sDec ← saveState
+                      try
+                        let rs ← Lean.Elab.Tactic.run r (evalTactic (← `(tactic| decide)))
+                        if !rs.isEmpty then left := left ++ rs
+                      catch _ =>
+                        restoreState sDec
+                        left := left ++ [r]
+                  if left.isEmpty then return
+                  left.forM recLoop
+                  return
+                catch _ => pure ()
+                restoreState sApp
             if let (some lhs', some rhs') :=
-                (← unfoldDefinition? lhs, ← unfoldDefinition? rhs) then
+                (← gpUnfoldHead? lhs, ← gpUnfoldHead? rhs) then
               let gUnf ← g.replaceTargetDefEq (Lean.mkForall `_ .default lhs' rhs')
               solveGlobalsPresGoal kFVar .anonymous (depth + 1) gUnf
               return
-        throwTacticEx `globals_pres g m!"unhandled GlobalsPres goal:\n{lhs}\n⊢\n{rhs}"
+        throwTacticEx `gp_globals_pres g m!"unhandled GlobalsPres goal:\n{lhs}\n⊢\n{rhs}"
     | _ =>
-      throwTacticEx `globals_pres g m!"expected implication target, got:\n{tgt}"
+      throwTacticEx `gp_globals_pres g m!"expected implication target, got:\n{tgt}"
 
-syntax "globals_pres" : tactic
-
-elab_rules : tactic
-  | `(tactic| globals_pres) => do
-    let g ← getMainGoal
-    g.withContext do
-      let lctx ← getLCtx
-      let kFVar ← lctx.findFromUserName? `K |>.map (·.fvarId) |>.getDM
-        (throwError "globals_pres: missing K")
-      let h ← lctx.findFromUserName? `h |>.map (·.fvarId) |>.getDM
-        (throwError "globals_pres: missing h")
-      let (_, gRev) ← g.revert #[h]
-      let tgt ← gRev.getType
-      let lhs := tgt.bindingDomain!
-      let topWp := lhs.getAppFn.constName?.getD .anonymous
-      solveGlobalsPresGoal kFVar topWp 0 gRev
+private meta def gpGlobalsPresTactic : TacticM Unit := do
+  let g ← getMainGoal
+  g.withContext do
+    let lctx ← getLCtx
+    let kFVar ← lctx.findFromUserName? `K |>.map (·.fvarId) |>.getDM
+      (throwError "gp_globals_pres: missing K")
+    let h ← lctx.findFromUserName? `h |>.map (·.fvarId) |>.getDM
+      (throwError "gp_globals_pres: missing h")
+    let (_, gRev) ← g.revert #[h]
+    let tgt ← gRev.getType
+    let lhs := tgt.bindingDomain!
+    let topWp := lhs.getAppFn.constName?.getD .anonymous
+    solveGlobalsPresGoal kFVar topWp 0 gRev
 
 end GlobalsPresTactic
+
+local elab "gp_reduce_opt_match" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  gpReduceOptTactic loc
+
+local elab "gp_globals_pres" : tactic =>
+  gpGlobalsPresTactic
 
 private theorem hNatBitsSlowWp_globalsPres {rt : BitVec 64} {op : Nat} {a b : BitVec 64}
     {resW : Nat} {K : HPost} {σ : HState} (h : HNatBitsSlowWp rt op a b resW K σ) :
     HNatBitsSlowWp rt op a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hNatArithSlowWp_globalsPres {rt : BitVec 64} {op : Nat} {a b : BitVec 64}
     {resW : Nat} {K : HPost} {σ : HState} (h : HNatArithSlowWp rt op a b resW K σ) :
     HNatArithSlowWp rt op a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hNatReprFastWp_globalsPres {n : BitVec 64} {K : HPost} {X : HXPost} {σ : HState}
     (h : HNatReprFastWp n K X σ) :
     HNatReprFastWp n (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hUintOfNatWp_globalsPres {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {K : HPost} {σ : HState} (h : HUintOfNatWp rt w wa decAfter K σ) :
     HUintOfNatWp rt w wa decAfter (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hNatPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (hnotPow : op ≠ "pow")
     (h : HNatPrimWp rt op as K X σ) :
     HNatPrimWp rt op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hUintPrimWp_globalsPres {rt : BitVec 64} {w : Nat} {op : String}
     {as : List Word} {K : HPost} {σ : HState} (h : HUintPrimWp rt w op as K σ) :
     HUintPrimWp rt w op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem forall5_globals_sub {σ : HState} {rt : BitVec 64} {w : Nat}
     {f : Nat} {P4 : BitVec 64 → List LcnfObj → Prop} {K : HPost}
@@ -1045,9 +1210,16 @@ private theorem hIntConvWp_globalsPres {rt : BitVec 64} {code : Nat} {a : BitVec
     exact ⟨hc, by with_reducible exact forall5_globals_sub (f := 0) hk⟩
   by_cases h16 : code = 16
   · subst h16; rcases h with ⟨z, hz, hk⟩; exact ⟨z, hz, GlobalsPres.refl σ, hk⟩
-  split at h <;> first
-    | exact absurd rfl h1 | exact absurd rfl hnot2 | exact absurd rfl h3
-    | exact absurd rfl h9 | exact absurd rfl h13 | exact absurd rfl h16 | exact False.elim h
+  delta HIntConvWp.match_1 at h
+  exfalso; revert h
+  repeat first
+    | exact False.elim
+    | (refine dite_true_false
+        (fun hc _ => by
+          first
+            | exact h1 hc | exact hnot2 hc | exact h3 hc
+            | exact h9 hc | exact h13 hc | exact h16 hc)
+        (fun _ => ?_))
 
 private theorem hIntAddSubCmpWp_globalsPres {rt : BitVec 64} {code : Nat}
     {a b : BitVec 64} {resW : Nat} {K : HPost} {σ : HState}
@@ -1074,18 +1246,18 @@ private theorem hIntMulDivWp_globalsPres {rt : BitVec 64} {code : Nat}
     {a b : BitVec 64} {resW : Nat} {K : HPost} {σ : HState}
     (h : HIntMulDivWp rt code a b resW K σ) :
     HIntMulDivWp rt code a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hIntPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {σ : HState} (hnot : op ≠ "negSucc")
     (h : HIntPrimWp rt op as K σ) :
     HIntPrimWp rt op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hCharPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {σ : HState} (h : HCharPrimWp rt op as K σ) :
     HCharPrimWp rt op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hInt64PrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {σ : HState} (h : HInt64PrimWp rt op as K σ) :
@@ -1098,75 +1270,431 @@ private theorem hInt64PrimWp_globalsPres {rt : BitVec 64} {op : String} {as : Li
   by_cases h2 : op = "decEq" ∨ op = "decLt" ∨ op = "decLe"
   · rcases h2 with rfl | rfl | rfl <;> (
       rcases as with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩ <;> try exact False.elim h
+      delta HInt64PrimWp.match_1 at h ⊢
+      dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+      try repeat rw [dite_eq_right (by decide)] at h ⊢
+      rw [dite_eq_left rfl] at h ⊢
       cases hwa : wa.toBits? 64 with
-      | none => simp [hwa] at h
-      | some a => cases hwb : wb.toBits? 64 with
-        | none => simp [hwa, hwb] at h
-        | some b => simp only [hwa, hwb] at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩)
+      | none => rw [hwa] at h; gp_reduce_opt_match at h; cases h
+      | some a =>
+        rw [hwa] at h
+        cases hwb : wb.toBits? 64 with
+        | none => rw [hwb] at h; gp_reduce_opt_match at h; cases h
+        | some b => rw [hwb] at h; gp_reduce_opt_match at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩)
   by_cases h5 : op = "toInt"
   · subst h5
     rcases as with _ | ⟨wa, _ | _⟩ <;> try exact False.elim h
-    cases ha : wa.toBits? 64 with
-    | none => simp [ha] at h
+    delta HInt64PrimWp.match_1 at h ⊢
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+    try repeat rw [dite_eq_right (by decide)] at h ⊢
+    rw [dite_eq_left rfl] at h ⊢
+    match hopt : wa.toBits? 64 with
+    | none => rw [hopt] at h; gp_reduce_opt_match at h; cases h
     | some x =>
-      simp only [ha] at h ⊢
-      split at h
-      · next hsm => rw [ite_eq_left hsm]; exact ⟨GlobalsPres.refl σ, h⟩
-      · next hsm => rw [ite_eq_right hsm]; exact hIntConvWp_globalsPres (by decide) h
+      rw [hopt] at h; gp_reduce_opt_match at h ⊢
+      with_reducible refine ite_gp_branch (fun _ hk => ⟨?_, hk⟩) (fun _ hk => ?_) h
+      · exact GlobalsPres.refl σ
+      · exact hIntConvWp_globalsPres (by decide) hk
   by_cases h6 : op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨
       op = "lor" ∨ op = "xor" ∨ op = "neg" ∨ op = "complement"
   · rcases h6 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       exact hUintPrimWp_globalsPres h
-  have hne : op ≠ "ofNat" ∧ op ≠ "decEq" ∧ op ≠ "decLt" ∧ op ≠ "decLe" ∧ op ≠ "add" ∧
-      op ≠ "sub" ∧ op ≠ "mul" ∧ op ≠ "land" ∧ op ≠ "lor" ∧ op ≠ "xor" ∧ op ≠ "neg" ∧
-      op ≠ "complement" ∧ op ≠ "toInt" := by
-    clear h K σ; simp_all
-  simp [hne] at h
+  rcases not_or.mp h2 with ⟨h2a, h2bc⟩; rcases not_or.mp h2bc with ⟨h2b, h2c⟩
+  rcases not_or.mp h6 with ⟨h6a, h6r1⟩; rcases not_or.mp h6r1 with ⟨h6b, h6r2⟩
+  rcases not_or.mp h6r2 with ⟨h6c, h6r3⟩; rcases not_or.mp h6r3 with ⟨h6d, h6r4⟩
+  rcases not_or.mp h6r4 with ⟨h6e, h6r5⟩; rcases not_or.mp h6r5 with ⟨h6f, h6r6⟩
+  rcases not_or.mp h6r6 with ⟨h6g, h6h⟩
+  delta HInt64PrimWp.match_1 at h
+  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+  repeat rw [dite_eq_right (by first
+    | exact h1 | exact h2a | exact h2b | exact h2c | exact h5
+    | exact h6a | exact h6b | exact h6c | exact h6d | exact h6e | exact h6f
+    | exact h6g | exact h6h)] at h
+  exact False.elim h
 
 private theorem hArraySetWp_globalsPres {arr idx v : BitVec 64} {K : HPost} {σ : HState}
     (h : HArraySetWp arr idx v K σ) :
     HArraySetWp arr idx v (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hArrayUsetWp_globalsPres {arr idx v : BitVec 64} {K : HPost} {σ : HState}
     (h : HArrayUsetWp arr idx v K σ) :
     HArrayUsetWp arr idx v (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hArrayPrimWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HArrayPrimWp op as K X σ) :
     HArrayPrimWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HArrayPrimExtWp op as K X σ) :
     HArrayPrimExtWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hByteArrayPrimWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HByteArrayPrimWp op as K X σ) :
     HByteArrayPrimWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hByteArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HByteArrayPrimExtWp op as K X σ) :
     HByteArrayPrimExtWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hStringAppendWp_globalsPres {s1 s2 : BitVec 64} {K : HPost} {X : HXPost}
     {σ : HState} (h : HStringAppendWp s1 s2 K X σ) :
     HStringAppendWp s1 s2 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
 
 private theorem hStringPrimWp_globalsPres {parts : List String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HStringPrimWp parts as K X σ) :
     HStringPrimWp parts as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  gp_globals_pres
+
+private theorem hStringPosOp_globalsPres {op : BitVec 64} {rw : Nat} {ws wi we : Word}
+    {K : HPost} {X : HXPost} {σ : HState}
+    (hwp : match ws.toBV64?, wi.toBV64?, we.toBV64? with
+      | some s, some idxV, some endV =>
+        ∃ (k : Nat) (hk : k < σ.objs.length),
+          let sObj := σ.objs[k]'hk
+          let objs := σ.objs.eraseIdx k
+          sObj.addr = s ∧ StrCanon sObj ∧
+          (∀ o ∈ objs, o.Wf) ∧
+          let bs := strPayload sObj
+          if op = 3#64 then
+            let range := strPosExtractRange bs idxV endV
+            let b := range.1
+            let e := range.2
+            let sub := if b < e then (bs.take e).drop b else []
+            let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
+            canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
+            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+              st'.rem ≤ σ.st.rem →
+              let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
+              StrCanon rObj →
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+          else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+            let nextK (newLimbs : List (BitVec 64)) : Prop :=
+              if 33554429 < newLimbs.length then X panicCapCode σ
+              else
+                canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                  st'.rem ≤ σ.st.rem →
+                  let rObj := mkMpzObj r 1#32 newLimbs
+                  MpzCanon rObj →
+                  K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+            if (idxV &&& 1#64) = 0#64 then
+              ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+                nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+            else
+              nextK [0x8000000000000000#64]
+          else
+            K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
+      | _, _, _ => False) :
+    match ws.toBV64?, wi.toBV64?, we.toBV64? with
+    | some s, some idxV, some endV =>
+      ∃ (k : Nat) (hk : k < σ.objs.length),
+        let sObj := σ.objs[k]'hk
+        let objs := σ.objs.eraseIdx k
+        sObj.addr = s ∧ StrCanon sObj ∧
+        (∀ o ∈ objs, o.Wf) ∧
+        let bs := strPayload sObj
+        if op = 3#64 then
+          let range := strPosExtractRange bs idxV endV
+          let b := range.1
+          let e := range.2
+          let sub := if b < e then (bs.take e).drop b else []
+          let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
+          canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
+          ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+            st'.rem ≤ σ.st.rem →
+            let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
+            StrCanon rObj →
+            GlobalsPres σ { σ with st := st', objs := rObj :: σ.objs } ∧
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+        else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+          let nextK (newLimbs : List (BitVec 64)) : Prop :=
+            if 33554429 < newLimbs.length then X panicCapCode σ
+            else
+              canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+              ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                st'.rem ≤ σ.st.rem →
+                let rObj := mkMpzObj r 1#32 newLimbs
+                MpzCanon rObj →
+                GlobalsPres σ { σ with st := st', objs := rObj :: σ.objs } ∧
+                  K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+          if (idxV &&& 1#64) = 0#64 then
+            ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+              nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+          else
+            nextK [0x8000000000000000#64]
+        else
+          GlobalsPres σ σ ∧ K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
+    | _, _, _ => False := by
+  cases hws : ws.toBV64? with
+  | none => rw [hws] at hwp; gp_reduce_opt_match at hwp; cases hwp
+  | some _ =>
+    rw [hws] at hwp
+    cases hwi : wi.toBV64? with
+    | none => rw [hwi] at hwp; gp_reduce_opt_match at hwp; cases hwp
+    | some idxV =>
+      rw [hwi] at hwp
+      cases hwe : we.toBV64? with
+      | none => rw [hwe] at hwp; gp_reduce_opt_match at hwp; cases hwp
+      | some _ =>
+        rw [hwe] at hwp; gp_reduce_opt_match at hwp ⊢
+        rcases hwp with ⟨k, hk, h1, h2, h3, hbody⟩
+        refine ⟨k, hk, h1, h2, h3, ?_⟩
+        try dsimp only at hbody ⊢
+        by_cases hop3 : op = 3#64
+        · rw [ite_eq_left hop3] at hbody ⊢
+          exact ⟨hbody.1, fun r st' hr0 hr8 hpm hrem hcan =>
+            ⟨globalsPres_cons_mem hpm, hbody.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+        · rw [ite_eq_right hop3] at hbody ⊢
+          by_cases hop1 : op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64)
+          · rw [ite_eq_left hop1] at hbody ⊢
+            have hnext : ∀ newLimbs : List (BitVec 64),
+                (if 33554429 < newLimbs.length then X panicCapCode σ
+                 else canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                   ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                     st'.rem ≤ σ.st.rem →
+                     let rObj := mkMpzObj r 1#32 newLimbs
+                     MpzCanon rObj →
+                     K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }) →
+                (if 33554429 < newLimbs.length then X panicCapCode σ
+                 else canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                   ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                     st'.rem ≤ σ.st.rem →
+                     let rObj := mkMpzObj r 1#32 newLimbs
+                     MpzCanon rObj →
+                     GlobalsPres σ { σ with st := st', objs := rObj :: σ.objs } ∧
+                       K ⟨.bits rw, r.setWidth rw⟩
+                         { σ with st := st', objs := rObj :: σ.objs }) := by
+              intro newLimbs hb
+              by_cases hbig : 33554429 < newLimbs.length
+              · rw [ite_eq_left hbig] at hb ⊢; exact hb
+              · rw [ite_eq_right hbig] at hb ⊢
+                exact ⟨hb.1, fun r st' hr0 hr8 hpm hrem hcan =>
+                  ⟨globalsPres_cons_mem hpm, hb.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+            by_cases hev : (idxV &&& 1#64) = 0#64
+            · rw [ite_eq_left hev] at hbody ⊢
+              rcases hbody with ⟨iObj, hi1, hi2, hi3, hi4⟩
+              exact ⟨iObj, hi1, hi2, hi3, hnext _ hi4⟩
+            · rw [ite_eq_right hev] at hbody ⊢
+              exact ⟨hbody.1, fun r st' hr0 hr8 hpm hrem hcan =>
+                ⟨globalsPres_cons_mem hpm, hbody.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+          · rw [ite_eq_right hop1] at hbody ⊢
+            exact ⟨GlobalsPres.refl σ, hbody⟩
 
 private theorem hStringPrimExtWp_globalsPres {parts : List String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HStringPrimExtWp parts as K X σ) :
     HStringPrimExtWp parts as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  globals_pres
+  by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]
+  · rcases h1 with rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
+      delta HStringPrimExtWp at h ⊢
+      dsimp only at h ⊢
+      delta HStringPrimExtWp.match_3 at h ⊢
+      dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+      try repeat rw [dite_eq_right (by decide)] at h ⊢
+      rw [dite_eq_left rfl] at h ⊢
+      cases hw0 : w0.toBV64? with
+      | none => rw [hw0] at h; gp_reduce_opt_match at h; cases h
+      | some _ =>
+        rw [hw0] at h; gp_reduce_opt_match at h ⊢
+        rcases h with ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem, hk⟩
+        exact ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem,
+          fun res st' resObjs objs' h1 h2 h3 h4 =>
+            ⟨globalsPres_append_dec h1 h4, hk res st' resObjs objs' h1 h2 h3 h4⟩⟩)
+  by_cases h2 : parts = ["ofList"] ∨ parts = ["mk"]
+  · rcases h2 with rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
+      delta HStringPrimExtWp at h ⊢
+      dsimp only at h ⊢
+      delta HStringPrimExtWp.match_3 at h ⊢
+      dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+      try repeat rw [dite_eq_right (by decide)] at h ⊢
+      rw [dite_eq_left rfl] at h ⊢
+      cases hw0 : w0.toBV64? with
+      | none => rw [hw0] at h; gp_reduce_opt_match at h; cases h
+      | some _ =>
+        rw [hw0] at h; gp_reduce_opt_match at h ⊢
+        rcases h with ⟨cps, hl, hwf, hrc, hrest⟩
+        refine ⟨cps, hl, hwf, hrc, ?_⟩
+        try dsimp only at hrest ⊢
+        by_cases hcap : strMaxCap ≤ (utf8EncodeList cps).length
+        · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
+        · rw [ite_eq_right hcap] at hrest ⊢
+          exact ⟨hrest.1, fun r st' objs' h1 h2 h3 h4 h5 h6 =>
+            ⟨globalsPres_cons_dec h3 h6, hrest.2 r st' objs' h1 h2 h3 h4 h5 h6⟩⟩)
+  by_cases h3 : parts = ["push"]
+  · subst h3
+    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+    delta HStringPrimExtWp at h ⊢
+    dsimp only at h ⊢
+    delta HStringPrimExtWp.match_3 at h ⊢
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+    try repeat rw [dite_eq_right (by decide)] at h ⊢
+    rw [dite_eq_left rfl] at h ⊢
+    cases hw0 : w0.toBV64? with
+    | none => rw [hw0] at h; gp_reduce_opt_match at h; cases h
+    | some _ =>
+      rw [hw0] at h
+      cases hw1 : w1.toBits? 32 with
+      | none => rw [hw1] at h; gp_reduce_opt_match at h; cases h
+      | some c =>
+        rw [hw1] at h; gp_reduce_opt_match at h ⊢
+        rcases h with ⟨k, hk, ha, hc, hrest⟩
+        refine ⟨k, hk, ha, hc, ?_⟩
+        try dsimp only at hrest ⊢
+        by_cases hcap :
+            strMaxCap ≤ (strPayload σ.objs[k] ++ utf8EncodeBytes c.toNat).length
+        · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
+        · rw [ite_eq_right hcap] at hrest ⊢
+          exact ⟨hrest.1, fun r st' h1 h2 h3 h4 h5 h6 =>
+            ⟨baSetPres_globalsPres hk h3, hrest.2 r st' h1 h2 h3 h4 h5 h6⟩⟩
+  by_cases h4 : parts = ["compare"]
+  · subst h4
+    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+    delta HStringPrimExtWp at h ⊢
+    dsimp only at h ⊢
+    delta HStringPrimExtWp.match_3 at h ⊢
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+    try repeat rw [dite_eq_right (by decide)] at h ⊢
+    rw [dite_eq_left rfl] at h ⊢
+    cases hw0 : w0.toBV64? with
+    | none => rw [hw0] at h; gp_reduce_opt_match at h; cases h
+    | some bv0 =>
+      rw [hw0] at h
+      cases hw1 : w1.toBV64? with
+      | none => rw [hw1] at h; gp_reduce_opt_match at h; cases h
+      | some bv1 =>
+        rw [hw1] at h; gp_reduce_opt_match at h ⊢
+        by_cases hsq : bv0 = bv1
+        · rw [ite_eq_left hsq] at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩
+        · rw [ite_eq_right hsq] at h ⊢
+          rcases h with ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, hk⟩
+          exact ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, ⟨GlobalsPres.refl σ, hk⟩⟩
+  by_cases h5 : parts = ["Pos", "Raw", "get"] ∨ parts = ["Pos", "Raw", "get!"] ∨
+      parts = ["get"] ∨ parts = ["get!"] ∨ parts = ["Internal", "get"]
+  · rcases h5 with rfl | rfl | rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h6 :
+      parts = ["Pos", "Raw", "get'"] ∨ parts = ["get'"] ∨ parts = ["decodeChar"]
+  · rcases h6 with rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h7 : parts = ["Pos", "Raw", "next"] ∨ parts = ["next"] ∨ parts = ["Internal", "next"]
+  · rcases h7 with rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h8 : parts = ["Pos", "Raw", "next'"] ∨ parts = ["Pos", "next"]
+  · rcases h8 with rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h9 :
+      parts = ["Pos", "Raw", "atEnd"] ∨ parts = ["atEnd"] ∨ parts = ["Internal", "atEnd"]
+  · rcases h9 with rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h10 : parts = ["Pos", "Raw", "isValid"]
+  · subst h10
+    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
+    exact hStringPosOp_globalsPres h
+  by_cases h11 :
+      parts = ["Pos", "Raw", "extract"] ∨ parts = ["extract"] ∨ parts = ["Internal", "extract"]
+  · rcases h11 with rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  by_cases h12 : parts = ["getUTF8Byte"] ∨ parts = ["getUtf8Byte"] ∨
+      parts = ["Internal", "getUTF8Byte"]
+  · rcases h12 with rfl | rfl | rfl <;> (
+      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+      exact hStringPosOp_globalsPres h)
+  unfold HStringPrimExtWp at h
+  dsimp only at h
+  delta HStringPrimExtWp.match_3 at h
+  rcases parts with _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩
+  · cases h
+  · simp only [List.cons.injEq, and_true, not_or] at h1 h2 h3 h4 h5 h6 h7 h9 h11 h12
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+    exfalso; revert h
+    repeat first
+      | exact False.elim
+      | (refine dite_true_false
+          (fun hc h => by
+            first
+              | exact h1.1 hc | exact h1.2 hc | exact h2.1 hc | exact h2.2 hc
+              | exact h3 hc | exact h4 hc | exact h5.2.2.1 hc | exact h5.2.2.2.1 hc
+              | exact h6.2.1 hc | exact h6.2.2 hc | exact h7.2.1 hc | exact h9.2.1 hc
+              | exact h11.2.1 hc | exact h12.1 hc | exact h12.2.1 hc
+              | (subst hc; cases h))
+          (fun _ => ?_))
+  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h7 h8 h9 h11 h12
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+    exfalso; revert h
+    repeat first
+      | exact False.elim
+      | (refine dite_true_false
+          (fun hc h => by
+            subst hc; revert h
+            repeat first
+              | exact False.elim
+              | (refine dite_true_false
+                  (fun hc2 h2 => by
+                    first
+                      | exact h5.2.2.2.2 rfl hc2 | exact h7.2.2 rfl hc2 | exact h9.2.2 rfl hc2
+                      | exact h11.2.2 rfl hc2 | exact h12.2.2 rfl hc2 | exact h8.2 rfl hc2
+                      | (subst hc2; cases h2))
+                  (fun _ => ?_)))
+          (fun _ => ?_))
+  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h6 h7 h8 h9 h10 h11
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+    exfalso; revert h
+    repeat first
+      | exact False.elim
+      | (refine dite_true_false
+          (fun hc h => by
+            subst hc; revert h
+            repeat first
+              | exact False.elim
+              | (refine dite_true_false
+                  (fun hc2 h2 => by
+                    subst hc2; revert h2
+                    repeat first
+                      | exact False.elim
+                      | (refine dite_true_false
+                          (fun hc3 h3 => by
+                            first
+                              | exact h5.1 rfl rfl hc3 | exact h5.2.1 rfl rfl hc3
+                              | exact h6.1 rfl rfl hc3 | exact h7.1 rfl rfl hc3
+                              | exact h8.1 rfl rfl hc3 | exact h9.1 rfl rfl hc3
+                              | exact h10 rfl rfl hc3 | exact h11.1 rfl rfl hc3
+                              | (subst hc3; cases h3))
+                          (fun _ => ?_)))
+                  (fun _ => ?_)))
+          (fun _ => ?_))
+  · dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+    exfalso; revert h
+    repeat first
+      | exact False.elim
+      | (refine dite_true_false
+          (fun hc h => by
+            subst hc; revert h
+            repeat first
+              | exact False.elim
+              | (refine dite_true_false
+                  (fun hc2 h2 => by
+                    subst hc2; revert h2
+                    repeat first
+                      | exact False.elim
+                      | (refine dite_true_false
+                          (fun hc3 h3 => by subst hc3; cases h3)
+                          (fun _ => ?_)))
+                  (fun _ => ?_)))
+          (fun _ => ?_))
 
 private theorem hPrim_wp_uint_eq_once {rt : BitVec 64} {name ty op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} {w : Nat}
@@ -1181,12 +1709,58 @@ private theorem hPrim_wp_uint_eq_once {rt : BitVec 64} {name ty op : String} {as
               | none => False) σ
         | _ => False
       else HUintPrimWp rt w op as K σ) := by
-  rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl <;>
-    (dsimp only [uintWidth?] at hu; cases hu;
+  rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl
+  all_goals
+    (dsimp only [uintWidth?] at hu; cases hu
+     unfold HPrim.wp; rw [hsp]
+     delta HPrim.wp.match_5
+     dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2]
+     repeat rw [dite_eq_right (by decide)]
+     first
+       | rw [show uintWidth? "UInt8" = some 8 from rfl]
+       | rw [show uintWidth? "UInt16" = some 16 from rfl]
+       | rw [show uintWidth? "UInt32" = some 32 from rfl]
+       | rw [show uintWidth? "UInt64" = some 64 from rfl]
+       | rw [show uintWidth? "USize" = some 64 from rfl]
+     gp_reduce_opt_match
      by_cases hrepr : op = "repr"
-     · subst hrepr; simp [HPrim.wp, hsp, uintWidth?]
-       try (rcases as with _ | ⟨wa, _ | _⟩ <;> rfl)
-     · simp [HPrim.wp, hsp, uintWidth?, hrepr])
+     · subst hrepr
+       rw [ite_eq_left (by decide), ite_eq_left rfl]
+       rcases as with _ | ⟨wa, _ | _⟩ <;> rfl
+     · have hne : ¬((op == "repr") = true) := by
+         rw [beq_false_of_ne hrepr]; exact Bool.false_ne_true
+       rw [ite_eq_right hne, ite_eq_right hrepr])
+
+private theorem hUintToNatRepr_small_globalsPres {rt : BitVec 64} {w : Nat} (hw : w < 64)
+    {wa : Word} {K : HPost} {X : HXPost} {σ : HState}
+    (h : HUintPrimWp rt w "toNat" [wa]
+      (fun nw σ1 => match nw.toBV64? with
+        | some n => HNatReprFastWp n K X σ1 | none => False) σ) :
+    HUintPrimWp rt w "toNat" [wa]
+      (fun nw σ1 => match nw.toBV64? with
+        | some n => HNatReprFastWp n (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ1
+        | none => False) σ := by
+  have hup : uintPure? w "toNat" [wa] = none := by
+    unfold uintPure?
+    delta uintPure?.match_1
+    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2]
+    repeat rw [dite_eq_right (by decide)]
+    rfl
+  unfold HUintPrimWp at h ⊢
+  rw [hup] at h ⊢
+  gp_reduce_opt_match at h ⊢
+  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+  repeat rw [dite_eq_right (by decide)] at h ⊢
+  rw [dite_eq_left rfl] at h ⊢
+  cases ha : wa.toBits? w with
+  | none => rw [ha] at h; gp_reduce_opt_match at h; cases h
+  | some av =>
+    rw [ha] at h; gp_reduce_opt_match at h ⊢
+    have hlt : (w < 64 || (av.setWidth 64 >>> 63) == 0#64) = true := by
+      rw [decide_eq_true hw, Bool.true_or]
+    rw [ite_eq_left hlt] at h ⊢
+    gp_reduce_opt_match at h ⊢
+    exact hNatReprFastWp_globalsPres h
 
 private theorem hPrim_uint_case_globalsPres {rt : BitVec 64} {name ty op : String}
     {as : List Word} {K : HPost} {X : HXPost} {σ : HState} {w : Nat}
@@ -1201,20 +1775,11 @@ private theorem hPrim_uint_case_globalsPres {rt : BitVec 64} {name ty op : Strin
     rcases as with _ | ⟨wa, _ | _⟩ <;> try exact False.elim h
     rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl
     · dsimp only [uintWidth?] at hu; cases hu
-      dsimp only [HUintPrimWp, uintPure?] at h ⊢
-      cases ha : wa.toBits? 8 with
-      | none => simp [ha] at h
-      | some av => simp only [ha] at h ⊢; exact hNatReprFastWp_globalsPres h
+      exact hUintToNatRepr_small_globalsPres (by decide) h
     · dsimp only [uintWidth?] at hu; cases hu
-      dsimp only [HUintPrimWp, uintPure?] at h ⊢
-      cases ha : wa.toBits? 16 with
-      | none => simp [ha] at h
-      | some av => simp only [ha] at h ⊢; exact hNatReprFastWp_globalsPres h
+      exact hUintToNatRepr_small_globalsPres (by decide) h
     · dsimp only [uintWidth?] at hu; cases hu
-      dsimp only [HUintPrimWp, uintPure?] at h ⊢
-      cases ha : wa.toBits? 32 with
-      | none => simp [ha] at h
-      | some av => simp only [ha] at h ⊢; exact hNatReprFastWp_globalsPres h
+      exact hUintToNatRepr_small_globalsPres (by decide) h
     · exfalso
       have : splitDot "UInt64.repr" = ["UInt64", "repr"] := rfl
       rw [← this] at hsp; exact hnot64.1 (splitDot_inj hsp)
@@ -1227,16 +1792,34 @@ private theorem hPrim_uint_case_globalsPres {rt : BitVec 64} {name ty op : Strin
 private theorem hPrim_wp_rest2_none {rt : BitVec 64} {name p0 p1 : String}
     {as : List Word} {K : HPost} {X : HXPost} {σ : HState}
     (hsp : splitDot name = [p0, p1])
-    (_hstr : p0 ≠ "String") (_hnat : p0 ≠ "Nat") (_harr : p0 ≠ "Array") (_hba : p0 ≠ "ByteArray")
-    (_hch : p0 ≠ "Char") (_hi : p0 ≠ "Int") (_hi64 : p0 ≠ "Int64")
+    (hstr : p0 ≠ "String") (hnat : p0 ≠ "Nat") (harr : p0 ≠ "Array") (hba : p0 ≠ "ByteArray")
+    (hch : p0 ≠ "Char") (hi : p0 ≠ "Int") (hi64 : p0 ≠ "Int64")
     (hoob : ¬(p0 = "outOfBounds" ∧ p1 = "_redArg")) (hu : uintWidth? p0 = none)
     (h : HPrim.wp rt name as K X σ) : False := by
   unfold HPrim.wp at h; rw [hsp] at h
-  by_cases ho1 : p0 = "outOfBounds"
-  · subst ho1; have ho2 : p1 ≠ "_redArg" := fun he => hoob ⟨rfl, he⟩; simp [ho2, hu] at h
-  · simp [ho1, hu] at h
+  delta HPrim.wp.match_5 at h
+  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+  exfalso; revert h
+  repeat first
+    | exact False.elim
+    | (intro h; rw [hu] at h; gp_reduce_opt_match at h; cases h)
+    | (refine dite_true_false
+        (fun hc h => by
+          first
+            | exact hnat hc | exact harr hc | exact hstr hc | exact hba hc
+            | exact hch hc | exact hi hc | exact hi64 hc
+            | (subst hc; revert h
+               repeat first
+                 | exact False.elim
+                 | (refine dite_true_false
+                     (fun hc2 h2 => by
+                       first
+                         | exact hoob ⟨rfl, hc2⟩
+                         | (subst hc2; cases h2))
+                     (fun _ => ?_))))
+        (fun _ => ?_))
 
-theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
+public theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState}
     (hnot : name ≠ "Int.negSucc" ∧ name ≠ "UInt64.repr" ∧
       name ≠ "USize.repr" ∧ name ≠ "Nat.pow")
@@ -1244,7 +1827,7 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
     HPrim.wp rt name as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
   by_cases hsplit : ∃ rest, splitDot name = "String" :: rest
   · rcases hsplit with ⟨rest, hsp⟩
-    simp only [HPrim.wp, hsp] at h ⊢
+    unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
     exact Or.imp hStringPrimWp_globalsPres hStringPrimExtWp_globalsPres h
   · have hnoStr : ∀ rest, splitDot name ≠ "String" :: rest := fun rest hr => hsplit ⟨rest, hr⟩
     cases hsp : splitDot name with
@@ -1256,29 +1839,49 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
         · subst hg
           unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; dsimp only [Option.bind] at h ⊢
           rcases as with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try exact False.elim h
-          · cases ha : a.toBV64? with
-            | none => simp [ha] at h
+          · delta HPrim.wp.match_5 at h ⊢
+            dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+            repeat rw [dite_eq_right (by decide)] at h ⊢
+            rw [dite_eq_left rfl] at h ⊢
+            gp_reduce_opt_match at h ⊢
+            cases ha : a.toBV64? with
+            | none => rw [ha] at h; gp_reduce_opt_match at h; cases h
             | some x =>
-              simp only [ha] at h ⊢
+              rw [ha] at h; gp_reduce_opt_match at h ⊢
               by_cases hsc : (x &&& 1#64) ≠ 0#64
               · rw [ite_eq_left hsc] at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩
               · rw [ite_eq_right hsc] at h ⊢
                 rcases h with ⟨o, hm, ha', hwf, hk⟩
                 exact ⟨o, hm, ha', hwf, GlobalsPres.refl σ, hk⟩
-          · cases hb : b.toBV64? with
-            | none => simp [hb] at h
+          · delta HPrim.wp.match_5 at h ⊢
+            dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+            repeat rw [dite_eq_right (by decide)] at h ⊢
+            rw [dite_eq_left rfl] at h ⊢
+            gp_reduce_opt_match at h ⊢
+            cases hb : b.toBV64? with
+            | none => rw [hb] at h; gp_reduce_opt_match at h; cases h
             | some x =>
-              simp only [hb] at h ⊢
+              rw [hb] at h; gp_reduce_opt_match at h ⊢
               by_cases hsc : (x &&& 1#64) ≠ 0#64
               · rw [ite_eq_left hsc] at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩
               · rw [ite_eq_right hsc] at h ⊢
                 rcases h with ⟨o, hm, ha', hwf, hk⟩
                 exact ⟨o, hm, ha', hwf, GlobalsPres.refl σ, hk⟩
-        · unfold HPrim.wp at h; rw [hsp] at h; simp [hstr, hg] at h
+        · unfold HPrim.wp at h; rw [hsp] at h
+          delta HPrim.wp.match_5 at h
+          dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+          exfalso; revert h
+          repeat first
+            | exact False.elim
+            | (refine dite_true_false
+                (fun hc h => by
+                  first
+                    | exact hstr hc | exact hg hc | (subst hc; cases h))
+                (fun _ => ?_))
       · rcases rest2 with _ | ⟨p2, rest3⟩
         · by_cases hnat : p0 = "Nat"
           · subst hnat
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             have hp1 : p1 ≠ "pow" := fun he => by
               subst he
               have : splitDot "Nat.pow" = ["Nat", "pow"] := rfl
@@ -1286,19 +1889,19 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
             exact hNatPrimWp_globalsPres hp1 h
           by_cases harr : p0 = "Array"
           · subst harr
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             exact Or.imp hArrayPrimWp_globalsPres hArrayPrimExtWp_globalsPres h
           by_cases hba : p0 = "ByteArray"
           · subst hba
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             exact Or.imp hByteArrayPrimWp_globalsPres hByteArrayPrimExtWp_globalsPres h
           by_cases hch : p0 = "Char"
           · subst hch
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             exact hCharPrimWp_globalsPres h
           by_cases hi : p0 = "Int"
           · subst hi
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             have hp1 : p1 ≠ "negSucc" := fun he => by
               subst he
               have : splitDot "Int.negSucc" = ["Int", "negSucc"] := rfl
@@ -1306,16 +1909,20 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
             exact hIntPrimWp_globalsPres hp1 h
           by_cases hi64 : p0 = "Int64"
           · subst hi64
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             exact hInt64PrimWp_globalsPres h
           by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
           · rcases hoob with ⟨rfl, rfl⟩
-            simp only [HPrim.wp, hsp] at h ⊢
+            unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
             rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
+            delta HPrim.wp.match_5 at h ⊢
+            dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h ⊢
+            repeat rw [dite_eq_right (by decide)] at h ⊢
+            rw [dite_eq_left rfl] at h ⊢
             cases hbv : w0.toBV64? with
-            | none => simp [hbv] at h
+            | none => rw [hbv] at h; gp_reduce_opt_match at h; cases h
             | some v =>
-              simp only [hbv] at h ⊢
+              rw [hbv] at h; gp_reduce_opt_match at h ⊢
               refine ⟨h.1, ?_, h.2⟩
               refine ⟨rfl, fun _ o ho _ hrc0 => ?_⟩
               by_cases hneg : v = 0#64 ∨ (v &&& 1#64) ≠ 0#64
@@ -1338,14 +1945,53 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
               unfold HPrim.wp at h ⊢; rw [hsp] at h ⊢; try dsimp only at h ⊢
               exact ⟨GlobalsPres.refl σ, h⟩
             · unfold HPrim.wp at h; rw [hsp] at h
-              by_cases h1 : p0 = "System"
-              · subst h1
-                by_cases h2 : p1 = "Platform"
-                · subst h2
-                  have h3 : p2 ≠ "getNumBits" := fun he => hsys ⟨rfl, rfl, he⟩
-                  simp [h3] at h
-                · simp [h2] at h
-              · simp [hstr, h1] at h
-          · unfold HPrim.wp at h; rw [hsp] at h; simp [hstr] at h
+              delta HPrim.wp.match_5 at h
+              dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+              exfalso; revert h
+              repeat first
+                | exact False.elim
+                | (refine dite_true_false
+                    (fun hc h => by
+                      first
+                        | exact hstr hc
+                        | (subst hc; revert h
+                           repeat first
+                             | exact False.elim
+                             | (refine dite_true_false
+                                 (fun hc2 h2 => by
+                                   subst hc2; revert h2
+                                   repeat first
+                                     | exact False.elim
+                                     | (refine dite_true_false
+                                         (fun hc3 h3 => by
+                                           first
+                                             | exact hsys ⟨rfl, rfl, hc3⟩
+                                             | (subst hc3; cases h3))
+                                         (fun _ => ?_)))
+                                 (fun _ => ?_))))
+                    (fun _ => ?_))
+          · unfold HPrim.wp at h; rw [hsp] at h
+            delta HPrim.wp.match_5 at h
+            dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
+            exfalso; revert h
+            repeat first
+              | exact False.elim
+              | (refine dite_true_false
+                  (fun hc h => by
+                    first
+                      | exact hstr hc
+                      | (subst hc; revert h
+                         repeat first
+                           | exact False.elim
+                           | (refine dite_true_false
+                               (fun hc2 h2 => by
+                                 subst hc2; revert h2
+                                 repeat first
+                                   | exact False.elim
+                                   | (refine dite_true_false
+                                       (fun hc3 h3 => by subst hc3; cases h3)
+                                       (fun _ => ?_)))
+                               (fun _ => ?_))))
+                  (fun _ => ?_))
 
 end LeanQbe.T.LeanLCNF.Sem

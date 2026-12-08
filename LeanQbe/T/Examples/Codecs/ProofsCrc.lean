@@ -421,12 +421,6 @@ private theorem bv64_tbl_off_addr_eq (tblPtr : BitVec 64) (off : Nat)
     show (4 : BitVec 64).toNat = 4 from rfl,
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
 
-private theorem bv64_tbl_zero_addr_eq (tblPtr : BitVec 64) (x : BitVec 32) :
-    tblPtr + BitVec.setWidth 64 (x >>> (24 : Nat)) * 4 =
-      tblPtr + BitVec.ofNat 64 (i32.bytes * (x >>> (24 : Nat)).toNat) := by
-  have h := bv64_tbl_off_addr_eq tblPtr 0 (by decide) x
-  simpa using h
-
 private theorem wp_load_array_i32_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : BitVec 64} {ws : List (BitVec 32)} {R : Mem 64 → Prop}
     (off : Nat) (x : BitVec 32) (kCont : Val i32 → Expr Val Cont rs)
@@ -441,20 +435,6 @@ private theorem wp_load_array_i32_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   wp_load_array (t := i32) (by decide)
     (bv64_tbl_off_addr_eq a off hoff x) hlt hm
     (hk ws[off + (x >>> (24 : Nat)).toNat]
-      (by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]; rfl))
-
-private theorem wp_load_array_i32_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : BitVec 64} {ws : List (BitVec 32)} {R : Mem 64 → Prop}
-    (x : BitVec 32) (kCont : Val i32 → Expr Val Cont rs)
-    (hlen : ws.length = 2048) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hk : ∀ v : Val i32, v = ws.getD ((x >>> (24 : Nat)).toNat) 0#32 →
-      wp Γ Q X (kCont v) m) :
-    wp Γ Q X (.load i32 (.var (a + BitVec.setWidth 64 (x >>> (24 : Nat)) * 4)) kCont) m :=
-  have hlt : (x >>> (24 : Nat)).toNat < ws.length := by
-    have := bv32_shr24_lt_256 x; omega
-  wp_load_array (t := i32) (by decide)
-    (bv64_tbl_zero_addr_eq a x) hlt hm
-    (hk ws[(x >>> (24 : Nat)).toNat]
       (by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]; rfl))
 
 private theorem ws_tbl_getElem_eq {ws : List (BitVec 32)}

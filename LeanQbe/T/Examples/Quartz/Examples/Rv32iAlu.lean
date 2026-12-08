@@ -353,14 +353,6 @@ private theorem shiftRight_add_bv (a : BitVec 32) (m n : Nat) :
     (a >>> m) >>> n = a >>> (m + n) :=
   BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_ushiftRight, Nat.shiftRight_add])
 
-private theorem sshiftRight_msb (a : BitVec 32) (m : Nat) :
-    (a.sshiftRight m).msb = a.msb := by
-  cases m with
-  | zero => simp
-  | succ m' =>
-      simp only [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_sshiftRight]
-      simp [show 32 ≤ (m' + 1) + 31 by omega]
-
 private theorem sshiftRight_add_bv (a : BitVec 32) (m n : Nat) :
     (a.sshiftRight m).sshiftRight n = a.sshiftRight (m + n) := by
   ext i hi
