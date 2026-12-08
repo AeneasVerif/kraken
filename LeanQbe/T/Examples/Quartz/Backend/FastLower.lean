@@ -485,16 +485,6 @@ def fastRevCompileWordToAig19 {In Reg Out : List Nat} (m : WordModule In Reg Out
       nFields := if bads.size == 0 then 5 else 6
     }
 
-/-- Alias for `fastRevCompileWordToAigSeq`. -/
-abbrev revCompileWordToAigSeq {In Reg Out : List Nat} (m : WordModule In Reg Out) :
-    Option AigerSeq :=
-  fastRevCompileWordToAigSeq m
-
-/-- Alias for `fastRevCompileWordToAig19`. -/
-abbrev revCompileWordToAig19 {In Reg Out : List Nat} (m : WordModule In Reg Out) :
-    Option Aiger19 :=
-  fastRevCompileWordToAig19 m
-
 /-! ## 4. Single-Pass Destructuring Kernel Equality Checkers -/
 
 /-- Single-pass destructuring equality checker for `Option AigerSeq` (`O(N)` list equality). -/
@@ -548,44 +538,37 @@ public section
 /-! ## 5. Soundness Proofs (`fastCheckElabWf_sound`, `fastLowerElabToAig_eq`,
   `fastRevCompileWordToAigSeq_eq`, `fastRevCompileWordToAig19_eq`, & Equality Checkers) -/
 
+private theorem isSome_false_of_isNone {α : Type} {o : Option α} (h : o.isNone = true) :
+    o.isSome = false := by
+  cases o <;> simp_all
+
 private theorem insertUniqueTree_spec :
     ∀ (xs : List Nat) (t t' : RadixTree Bool),
       insertUniqueTree t xs = some t' →
       xs.Nodup ∧ (∀ x ∈ xs, x < u32Bound ∧ (t.get? x).isNone = true) ∧
       (∀ k < u32Bound, (t'.get? k).isSome = (xs.contains k || (t.get? k).isSome))
   | [], _, t', h => by
-    simp only [insertUniqueTree, Option.some.injEq] at h; subst h
-    exact ⟨by simp, fun _ hx => (nomatch hx), fun _ _ => by simp⟩
+    cases Option.some.inj h
+    exact ⟨List.nodup_nil, fun _ hx => (by cases hx), fun _ _ => rfl⟩
   | x :: xs, t, t', h => by
     unfold insertUniqueTree at h
     split at h
     · next hcond =>
       simp only [Bool.and_eq_true, Nat.blt_eq] at hcond
       obtain ⟨hnd, hxs, hget⟩ := insertUniqueTree_spec xs (t.insert x true) t' h
-      have hxNotIn : x ∉ xs := by
-        intro hx
+      have hxNotIn : x ∉ xs := fun hx => by
         have hnone := (hxs x hx).2
-        rw [radixGet_insert_same t true hcond.1] at hnone
-        simp at hnone
-      refine ⟨List.nodup_cons.mpr ⟨hxNotIn, hnd⟩, ?_, ?_⟩
-      · intro y hy
-        rcases List.mem_cons.mp hy with rfl | hmem
+        rw [radixGet_insert_same t true hcond.1] at hnone; simp at hnone
+      refine ⟨List.nodup_cons.mpr ⟨hxNotIn, hnd⟩, fun y hy => ?_, fun k hk => ?_⟩
+      · rcases List.mem_cons.mp hy with rfl | hmem
         · exact hcond
-        · have hy' := hxs y hmem
-          refine ⟨hy'.1, ?_⟩
-          have hne : x ≠ y := fun hxy => hxNotIn (hxy ▸ hmem)
-          have hnone := hy'.2
-          rw [radixGet_insert_ne t true hcond.1 hy'.1 hne] at hnone
-          exact hnone
-      · intro k hk
-        rw [hget k hk]
+        · obtain ⟨hy1, hy2⟩ := hxs y hmem
+          rw [radixGet_insert_ne t true hcond.1 hy1 (fun hxy => hxNotIn (hxy ▸ hmem))] at hy2
+          exact ⟨hy1, hy2⟩
+      · rw [hget k hk]
         by_cases hkx : k = x
-        · subst hkx
-          rw [radixGet_insert_same t true hcond.1]
-          simp only [Option.isSome_some, List.contains_cons, beq_self_eq_true, Bool.true_or,
-            Bool.or_true]
-        · rw [radixGet_insert_ne t true hcond.1 hk (Ne.symm hkx)]
-          simp only [List.contains_cons, beq_eq_false_iff_ne.mpr hkx, Bool.false_or]
+        · subst hkx; simp [radixGet_insert_same t true hcond.1]
+        · rw [radixGet_insert_ne t true hcond.1 hk (Ne.symm hkx)]; simp [hkx]
     · cases h
 
 private theorem fastIsTopoGo_spec :
@@ -593,44 +576,31 @@ private theorem fastIsTopoGo_spec :
       fastIsTopoGo ds = some t →
       isTopoDrivers ds = true ∧
       (∀ k < u32Bound, (t.get? k).isSome = ds.any (fun d => d.outId == k))
-  | [], t, h => by
-    simp only [fastIsTopoGo, Option.some.injEq] at h; subst h
-    exact ⟨rfl, fun _ _ => rfl⟩
+  | [], _, h => by cases Option.some.inj h; exact ⟨rfl, fun _ _ => rfl⟩
   | d :: ds, t, h => by
     unfold fastIsTopoGo at h
-    cases hrec : fastIsTopoGo ds with
-    | none => simp [hrec] at h
-    | some after =>
-      simp only [hrec] at h
-      split at h
-      · next hcond =>
-        simp only [Option.some.injEq] at h; subst h
-        simp only [Bool.and_eq_true, Nat.blt_eq, List.all_eq_true] at hcond
-        rcases hcond with ⟨⟨hbd, hOutNone⟩, hDeps⟩
-        obtain ⟨hTail, hAfter⟩ := fastIsTopoGo_spec ds after hrec
-        have hNoOut : ds.any (fun d' => d'.outId == d.outId) = false := by
-          rw [← hAfter d.outId hbd]
-          cases hg : after.get? d.outId <;> simp [hg] at hOutNone ⊢
-        refine ⟨?_, ?_⟩
-        · simp only [isTopoDrivers, hNoOut, Bool.not_false, Bool.true_and, hTail, Bool.and_true,
-            List.all_eq_true]
-          intro dep hdep
-          have hd := hDeps dep hdep
-          have hfalse : ds.any (fun d' => d'.outId == dep) = false := by
-            rw [← hAfter dep hd.1.1]
-            cases hg : after.get? dep with
-            | none => rfl
-            | some _ => exact absurd hd.2 (by rw [hg]; simp)
-          rw [hd.1.2, hfalse]; rfl
-        · intro k hk
-          by_cases hkd : k = d.outId
-          · subst hkd
-            rw [radixGet_insert_same after true hbd]
-            simp
-          · rw [radixGet_insert_ne after true hbd hk (Ne.symm hkd), hAfter k hk]
-            have hne : (d.outId == k) = false := beq_false_of_ne (Ne.symm hkd)
-            simp [List.any_cons, hne]
-      · cases h
+    rcases hrec : fastIsTopoGo ds with _ | after
+    · simp [hrec] at h
+    simp only [hrec] at h
+    split at h
+    · next hcond =>
+      cases Option.some.inj h
+      simp only [Bool.and_eq_true, Nat.blt_eq, List.all_eq_true] at hcond
+      rcases hcond with ⟨⟨hbd, hOutNone⟩, hDeps⟩
+      obtain ⟨hTail, hAfter⟩ := fastIsTopoGo_spec ds after hrec
+      have hNoOut : ds.any (fun d' => d'.outId == d.outId) = false :=
+        (hAfter d.outId hbd).symm.trans (isSome_false_of_isNone hOutNone)
+      refine ⟨?_, fun k hk => ?_⟩
+      · simp only [isTopoDrivers, hNoOut, Bool.not_false, Bool.true_and, hTail, Bool.and_true,
+          List.all_eq_true]
+        intro dep hdep
+        have ⟨⟨hdepBd, hdepNe⟩, hdepNone⟩ := hDeps dep hdep
+        rw [hdepNe, (hAfter dep hdepBd).symm.trans (isSome_false_of_isNone hdepNone)]; rfl
+      · by_cases hkd : k = d.outId
+        · subst hkd; simp [radixGet_insert_same after true hbd]
+        · rw [radixGet_insert_ne after true hbd hk (Ne.symm hkd), hAfter k hk]
+          simp [List.any_cons, beq_false_of_ne (Ne.symm hkd)]
+    · cases h
 
 theorem fastCheckElabWf_sound {nl : ElabNetlist} (h : fastCheckElabWf nl = true) :
     checkElabWf nl = true := by
@@ -638,148 +608,158 @@ theorem fastCheckElabWf_sound {nl : ElabNetlist} (h : fastCheckElabWf nl = true)
   simp only [Bool.and_eq_true] at h
   rcases h with ⟨⟨⟨⟨⟨hpiOk, hpoOk⟩, hflOk⟩, hdrvOk⟩, hsrcOk⟩, htopoOk⟩
   have hTopo : isTopoDrivers nl.drivers = true := by
-    cases ht : fastIsTopoGo nl.drivers with
-    | none => simp [ht] at htopoOk
-    | some t => exact (fastIsTopoGo_spec nl.drivers t ht).1
+    rcases ht : fastIsTopoGo nl.drivers with _ | t
+    · simp [ht] at htopoOk
+    · exact (fastIsTopoGo_spec nl.drivers t ht).1
   have hSrc : checkSourcesWf nl = true := by
-    cases hpi : insertUniqueTree .empty nl.piIds.toList with
-    | none => simp [hpi] at hsrcOk
-    | some piTree =>
-      simp only [hpi] at hsrcOk
-      cases hq : insertUniqueTree piTree (nl.flops.toList.map (·.qId)) with
-      | none => simp [hq] at hsrcOk
-      | some srcTree =>
-        simp only [hq, List.all_eq_true, Bool.and_eq_true, Nat.blt_eq] at hsrcOk
-        obtain ⟨hpiNd, _, hpiGet⟩ := insertUniqueTree_spec nl.piIds.toList .empty piTree hpi
-        obtain ⟨hqNd, hqNone, hsrcGet⟩ :=
-          insertUniqueTree_spec (nl.flops.toList.map (·.qId)) piTree srcTree hq
-        have hdisj : nl.piIds.toList.all
-            (fun p => !((nl.flops.toList.map (·.qId)).contains p)) = true := by
-          rw [List.all_eq_true]
-          intro p hp
-          by_cases hmem : p ∈ nl.flops.toList.map (·.qId)
-          · exfalso
-            obtain ⟨hpBd, hpNone⟩ := hqNone p hmem
-            have hsome := hpiGet p hpBd
-            have hcont : nl.piIds.toList.contains p = true := List.contains_iff_mem.mpr hp
-            rw [hcont, Bool.true_or] at hsome
-            cases hg : piTree.get? p <;> simp [hg] at hpNone hsome
-          · have hfc : (nl.flops.toList.map (·.qId)).contains p = false := by
-              cases hc : (nl.flops.toList.map (·.qId)).contains p
-              · rfl
-              · exact absurd (List.contains_iff_mem.mp hc) hmem
-            rw [hfc]; rfl
-        have hdrvDisj : nl.drivers.all (fun d =>
-            !(nl.piIds.toList.contains d.outId) &&
-              !((nl.flops.toList.map (·.qId)).contains d.outId)) = true := by
-          rw [List.all_eq_true]
-          intro d hd
-          obtain ⟨hdBd, hdNone⟩ := hsrcOk d hd
-          have hget := hsrcGet d.outId hdBd
-          have hpiG := hpiGet d.outId hdBd
-          rw [hpiG] at hget
-          have hEmpty : ((RadixTree.empty : RadixTree Bool).get? d.outId).isSome = false := rfl
-          rw [hEmpty, Bool.or_false] at hget
-          have hFalse : (srcTree.get? d.outId).isSome = false := by
-            cases hg : srcTree.get? d.outId <;> simp [hg] at hdNone ⊢
-          rw [hFalse] at hget
-          have hboth : (nl.flops.toList.map (·.qId)).contains d.outId = false ∧
-              nl.piIds.toList.contains d.outId = false := by
-            cases hc1 : (nl.flops.toList.map (·.qId)).contains d.outId <;>
-              cases hc2 : nl.piIds.toList.contains d.outId
-            · exact ⟨rfl, rfl⟩
-            · rw [hc1, hc2] at hget; cases hget
-            · rw [hc1, hc2] at hget; cases hget
-            · rw [hc1, hc2] at hget; cases hget
-          rw [hboth.1, hboth.2]; rfl
-        unfold checkSourcesWf
-        simp only [Bool.and_eq_true, decide_eq_true_eq]
-        exact ⟨⟨⟨hpiNd, hqNd⟩, hdisj⟩, hdrvDisj⟩
+    rcases hpi : insertUniqueTree .empty nl.piIds.toList with _ | piTree
+    · simp [hpi] at hsrcOk
+    simp only [hpi] at hsrcOk
+    rcases hq : insertUniqueTree piTree (nl.flops.toList.map (·.qId)) with _ | srcTree
+    · simp [hq] at hsrcOk
+    simp only [hq, List.all_eq_true, Bool.and_eq_true, Nat.blt_eq] at hsrcOk
+    obtain ⟨hpiNd, _, hpiGet⟩ := insertUniqueTree_spec nl.piIds.toList .empty piTree hpi
+    obtain ⟨hqNd, hqNone, hsrcGet⟩ :=
+      insertUniqueTree_spec (nl.flops.toList.map (·.qId)) piTree srcTree hq
+    have hdisj : nl.piIds.toList.all
+        (fun p => !((nl.flops.toList.map (·.qId)).contains p)) = true := by
+      rw [List.all_eq_true]; intro p hp
+      rw [Bool.not_eq_true']; apply Bool.eq_false_iff.mpr; intro hc
+      obtain ⟨hpBd, hpNone⟩ := hqNone p (List.contains_iff_mem.mp hc)
+      have hsome := hpiGet p hpBd
+      rw [List.contains_iff_mem.mpr hp, Bool.true_or, isSome_false_of_isNone hpNone] at hsome
+      cases hsome
+    have hdrvDisj : nl.drivers.all (fun d =>
+        !(nl.piIds.toList.contains d.outId) &&
+          !((nl.flops.toList.map (·.qId)).contains d.outId)) = true := by
+      rw [List.all_eq_true]; intro d hd
+      obtain ⟨hdBd, hdNone⟩ := hsrcOk d hd
+      have hget := hsrcGet d.outId hdBd
+      rw [hpiGet d.outId hdBd, isSome_false_of_isNone hdNone,
+        show ((RadixTree.empty : RadixTree Bool).get? d.outId).isSome = false from rfl,
+        Bool.or_false] at hget
+      cases hc1 : (nl.flops.toList.map (·.qId)).contains d.outId <;>
+        cases hc2 : nl.piIds.toList.contains d.outId
+      · rfl
+      · rw [hc1, hc2] at hget; cases hget
+      · rw [hc1, hc2] at hget; cases hget
+      · rw [hc1, hc2] at hget; cases hget
+    unfold checkSourcesWf
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨hpiNd, hqNd⟩, hdisj⟩, hdrvDisj⟩
   unfold checkElabWf
   simp only [Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨hpiOk, hpoOk⟩, hflOk⟩, hdrvOk⟩, hSrc⟩, hTopo⟩
 
-private theorem revEmitAnd_toAig {r r' : RevAig} {lhs rhs out : UInt32}
-    (hlen : r.gatesRev.length = r.nGates)
-    (h : revEmitAnd r lhs rhs = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ emitAnd r.toAig lhs rhs = .ok (r'.toAig, out) := by
+/-! ### Private Monadic `RevAig ↔ Aig` Lockstep Simulation Combinators -/
+
+private def ExceptToAig {α : Type}
+    (rm : Except String (RevAig × α)) (am : Except String (Aig × α)) : Prop :=
+  ∀ (r' : RevAig) (v : α), rm = .ok (r', v) →
+    r'.gatesRev.length = r'.nGates ∧ am = .ok (r'.toAig, v)
+
+private theorem except_pure_toAig {α : Type} {r : RevAig} {v : α}
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (.ok (r, v)) (.ok (r.toAig, v)) := by
+  rintro _ _ ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
+
+private theorem except_bind_toAig {α β : Type}
+    {rm : Except String (RevAig × α)} {am : Except String (Aig × α)}
+    {rk : RevAig × α → Except String (RevAig × β)}
+    {ak : Aig × α → Except String (Aig × β)}
+    (h1 : ExceptToAig rm am)
+    (h2 : ∀ {r1 : RevAig} {v : α}, r1.gatesRev.length = r1.nGates →
+      ExceptToAig (rk (r1, v)) (ak (r1.toAig, v))) :
+    ExceptToAig (rm >>= rk) (am >>= ak) := by
+  intro r' out h
+  cases hrm : rm with
+  | error _ => simp [hrm, bind, Except.bind] at h
+  | ok p =>
+    rcases p with ⟨r1, v⟩
+    simp only [hrm, bind, Except.bind] at h
+    obtain ⟨hl1, ham⟩ := h1 r1 v hrm
+    rw [ham]; exact h2 hl1 r' out h
+
+private def OptToAig {α : Type}
+    (rm : Option (RevAig × α)) (am : Option (Aig × α)) : Prop :=
+  ∀ (r' : RevAig) (v : α), rm = some (r', v) →
+    r'.gatesRev.length = r'.nGates ∧ am = some (r'.toAig, v)
+
+private theorem option_pure_toAig {α : Type} {r : RevAig} {v : α}
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (some (r, v)) (some (r.toAig, v)) := by
+  rintro _ _ ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
+
+@[elab_as_elim]
+private theorem option_bind_toAig {α : Type}
+    {rm : Option (RevAig × α)} {am : Option (Aig × α)}
+    {P : Option (RevAig × α) → Option (Aig × α) → Prop}
+    (h1 : OptToAig rm am)
+    (h0 : ∀ x, P none x)
+    (h2 : ∀ (r1 : RevAig) (v : α), r1.gatesRev.length = r1.nGates →
+      P (some (r1, v)) (some (r1.toAig, v))) :
+    P rm am := by
+  cases hrm : rm with
+  | none => exact h0 am
+  | some p =>
+    obtain ⟨hl1, ham⟩ := h1 p.1 p.2 hrm
+    rw [ham]; exact h2 p.1 p.2 hl1
+
+private theorem option_map_toAig {α β : Type}
+    {rm : Option (RevAig × α)} {am : Option (Aig × α)} (f : α → β)
+    (h1 : OptToAig rm am) :
+    OptToAig (rm.map fun p => (p.1, f p.2)) (am.map fun p => (p.1, f p.2)) := by
+  intro r' out h
+  cases hrm : rm with
+  | none => simp [hrm] at h
+  | some p =>
+    rcases p with ⟨r1, v⟩
+    rcases (by simpa [hrm] using h : r1 = r' ∧ f v = out) with ⟨rfl, rfl⟩
+    obtain ⟨hl1, ham⟩ := h1 r1 v hrm
+    exact ⟨hl1, by simp [ham]⟩
+
+private theorem revOfAig_map_toAig {α : Type} (am : Option (Aig × α)) :
+    OptToAig (am.map fun p => (RevAig.ofAig p.1, p.2)) am := by
+  intro r' out h
+  cases ham : am with
+  | none => simp [ham] at h
+  | some p =>
+    rcases p with ⟨g1, v⟩
+    rcases (by simpa [ham] using h : RevAig.ofAig g1 = r' ∧ v = out) with ⟨rfl, rfl⟩
+    obtain ⟨hl1, ht1⟩ := RevAig.ofAig_props g1
+    exact ⟨hl1, by simp [ht1]⟩
+
+/-! ### `fastLowerElabToAig_eq` Lockstep Simulation -/
+
+private theorem revEmitAnd_toAig {r : RevAig} (lhs rhs : UInt32)
+    (hlen : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revEmitAnd r lhs rhs) (emitAnd r.toAig lhs rhs) := by
+  intro r' out h
   have hsz : r.toAig.nodes.size = r.nGates := by simp [RevAig.toAig, hlen]
   unfold revEmitAnd at h; unfold emitAnd
   rw [show r.toAig.A = r.nPi from rfl, hsz]
-  by_cases c0 : (lhs == 0 || rhs == 0) = true
-  · simp only [c0, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c0, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c1 : (lhs == 1) = true
-  · simp only [c1, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c1, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c2 : (rhs == 1) = true
-  · simp only [c2, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c2, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c3 : (lhs == rhs) = true
-  · simp only [c3, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c3, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c4 : (lhs == (rhs ^^^ 1)) = true
-  · simp only [c4, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c4, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c5 : 2 * (r.nPi + 1 + r.nGates) < 4294967296
-  · simp only [c5, ↓reduceIte, Aig.pushNode, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩
-    refine ⟨by simp [hlen], ?_, ?_⟩
-    · simp only [RevAig.toAig, List.reverse_cons, Aig.mk.injEq, true_and]
-      apply Array.toList_inj.mp; simp
-    · simp [RevAig.toAig, hlen]
-  · simp [c5] at h
+  repeat (first
+    | split at h
+    | (cases h; try simp_all [RevAig.toAig, Aig.pushNode]))
 
-private theorem revEmitOr_toAig {r r' : RevAig} {a b out : UInt32}
-    (hlen : r.gatesRev.length = r.nGates) (h : revEmitOr r a b = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ emitOr r.toAig a b = .ok (r'.toAig, out) := by
-  unfold revEmitOr at h; unfold emitOr
-  cases h1 : revEmitAnd r (a ^^^ 1) (b ^^^ 1) with
-  | error _ => simp [h1, bind, Except.bind] at h
-  | ok p =>
-    simp only [h1, bind, Except.bind, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨hl1, he1⟩ := revEmitAnd_toAig hlen h1
-    simp [he1, bind, Except.bind, hl1]
+private theorem revEmitOr_toAig {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revEmitOr r a b) (emitOr r.toAig a b) :=
+  except_bind_toAig (revEmitAnd_toAig _ _ hl) fun hl1 => except_pure_toAig hl1
 
-private theorem revEmitXor_toAig {r r' : RevAig} {a b out : UInt32}
-    (hlen : r.gatesRev.length = r.nGates) (h : revEmitXor r a b = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ emitXor r.toAig a b = .ok (r'.toAig, out) := by
-  unfold revEmitXor at h; unfold emitXor
-  cases h1 : revEmitAnd r a b with
-  | error _ => simp [h1, bind, Except.bind] at h
-  | ok p1 =>
-    simp only [h1, bind, Except.bind] at h
-    obtain ⟨hl1, he1⟩ := revEmitAnd_toAig hlen h1
-    cases h2 : revEmitAnd p1.1 (a ^^^ 1) (b ^^^ 1) with
-    | error _ => simp [h2] at h
-    | ok p2 =>
-      simp only [h2] at h
-      obtain ⟨hl2, he2⟩ := revEmitAnd_toAig hl1 h2
-      obtain ⟨hl3, he3⟩ := revEmitAnd_toAig hl2 h
-      simp [he1, he2, he3, bind, Except.bind, hl3]
+private theorem revEmitXor_toAig {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revEmitXor r a b) (emitXor r.toAig a b) :=
+  except_bind_toAig (revEmitAnd_toAig _ _ hl) fun hl1 =>
+  except_bind_toAig (revEmitAnd_toAig _ _ hl1) fun hl2 =>
+  revEmitAnd_toAig _ _ hl2
 
-private theorem revEmitIte_toAig {r r' : RevAig} {c t f out : UInt32}
-    (hlen : r.gatesRev.length = r.nGates) (h : revEmitIte r c t f = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ emitIte r.toAig c t f = .ok (r'.toAig, out) := by
-  unfold revEmitIte at h; unfold emitIte
-  cases h1 : revEmitAnd r c t with
-  | error _ => simp [h1, bind, Except.bind] at h
-  | ok p1 =>
-    simp only [h1, bind, Except.bind] at h
-    obtain ⟨hl1, he1⟩ := revEmitAnd_toAig hlen h1
-    cases h2 : revEmitAnd p1.1 (c ^^^ 1) f with
-    | error _ => simp [h2] at h
-    | ok p2 =>
-      simp only [h2] at h
-      obtain ⟨hl2, he2⟩ := revEmitAnd_toAig hl1 h2
-      obtain ⟨hl3, he3⟩ := revEmitOr_toAig hl2 h
-      simp [he1, he2, he3, bind, Except.bind, hl3]
+private theorem revEmitIte_toAig {r : RevAig} (c t f : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revEmitIte r c t f) (emitIte r.toAig c t f) :=
+  except_bind_toAig (revEmitAnd_toAig _ _ hl) fun hl1 =>
+  except_bind_toAig (revEmitAnd_toAig _ _ hl1) fun hl2 =>
+  revEmitOr_toAig _ _ hl2
 
 private theorem insertPairsRight_get (numNets : Nat) (hbd : numNets < u32Bound) :
     ∀ (ps : List (Nat × UInt32)) (t : RadixTree UInt32) (id : Nat),
@@ -792,8 +772,7 @@ private theorem insertPairsRight_get (numNets : Nat) (hbd : numNets < u32Bound) 
   | (k, v) :: rest, t, id, hid => by
     unfold insertPairsRight
     by_cases hkid : k == id
-    · have heq : k = id := beq_iff_eq.mp hkid
-      subst heq
+    · cases (beq_iff_eq.mp hkid)
       simp only [hid, ↓reduceIte]
       rw [List.find?_cons_of_pos (p := fun p : Nat × UInt32 => p.1 == k) (by simp)]
       exact radixGet_insert_same _ v (Nat.lt_trans hid hbd)
@@ -801,8 +780,7 @@ private theorem insertPairsRight_get (numNets : Nat) (hbd : numNets < u32Bound) 
       have hne : k ≠ id := fun h => by subst h; simp at hkf
       rw [List.find?_cons_of_neg (by simpa using hkf)]
       split
-      · next hklt =>
-        rw [radixGet_insert_ne _ v (by omega) (by omega) hne]
+      · rw [radixGet_insert_ne _ v (by omega) (by omega) hne]
         exact insertPairsRight_get numNets hbd rest t id hid
       · exact insertPairsRight_get numNets hbd rest t id hid
 
@@ -813,9 +791,8 @@ private theorem list_find_map_eq {α : Type} (xs : List α) (key : α → Nat) (
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    by_cases h : (key x == id) = true
-    · simp [List.find?_cons_of_pos, h]
-    · simp [List.find?_cons_of_neg, h, ih]
+    by_cases h : (key x == id) = true <;>
+      simp [List.find?_cons_of_pos, List.find?_cons_of_neg, h, ih]
 
 private theorem initLitTree_matches (nl : ElabNetlist) (hbd : nl.numNets < u32Bound) :
     LitTreeMatches nl.numNets (initLitTree nl) (initLitMap nl) := by
@@ -825,19 +802,16 @@ private theorem initLitTree_matches (nl : ElabNetlist) (hbd : nl.numNets < u32Bo
   · simp only [hid, ↓reduceIte]
     have hsz : id < (initLitMap nl).size := by simp [initLitMap, hid]
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hsz, Option.getD_some]
-    simp only [initLitTree, initLitMap, Array.getElem_ofFn]
-    rw [insertPairsRight_get nl.numNets hbd _ _ id hid, list_find_map_eq]
-    cases hpi : (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id) with
+    simp only [initLitTree, initLitMap, Array.getElem_ofFn,
+      insertPairsRight_get nl.numNets hbd _ _ id hid, list_find_map_eq]
+    cases (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id) with
     | some _ => simp
     | none =>
-      simp only [Option.map_none]
-      rw [insertPairsRight_get nl.numNets hbd _ _ id hid, list_find_map_eq]
-      cases hfl : (List.finRange nl.flops.size).find? (fun j => nl.flops[j].qId == id) with
-      | some _ => simp
+      cases (List.finRange nl.flops.size).find? (fun j => nl.flops[j].qId == id) with
       | none => rfl
+      | some _ => simp
   · simp only [hid, ↓reduceIte]
-    have hge : (initLitMap nl).size ≤ id := by simp [initLitMap]; omega
-    rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none hge, Option.getD_none]
+    rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none (by simp [initLitMap]; omega)]; rfl
 
 private theorem revLowerNetSig_eq {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
     (hm : LitTreeMatches numNets t lm) (s : NetSig) :
@@ -848,89 +822,27 @@ private theorem revLowerNetSig_eq {numNets : Nat} {t : RadixTree UInt32} {lm : A
 
 private theorem revLowerCombExpr_toAig {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
     (hm : LitTreeMatches numNets t lm) :
-    ∀ (e : CombNetExpr) {r r' : RevAig} {out : UInt32},
-      r.gatesRev.length = r.nGates →
-      revLowerCombExpr numNets r t e = .ok (r', out) →
-      r'.gatesRev.length = r'.nGates ∧ lowerCombExpr r.toAig lm e = .ok (r'.toAig, out)
-  | .const false, _, _, _, hl, h => by
-    simp only [revLowerCombExpr, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | .const true, _, _, _, hl, h => by
-    simp only [revLowerCombExpr, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | .net id, _, _, _, hl, h => by
-    simp only [revLowerCombExpr, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, by simp [lowerCombExpr, hm.2 id]⟩
-  | .not e, r, _, _, hl, h => by
-    unfold revLowerCombExpr at h; unfold lowerCombExpr
-    cases h1 : revLowerCombExpr numNets r t e with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p =>
-      simp only [h1, bind, Except.bind, Except.ok.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm e hl h1
-      simp [he1, bind, Except.bind, hl1]
-  | .and a b, r, _, _, hl, h => by
-    unfold revLowerCombExpr at h; unfold lowerCombExpr
-    cases h1 : revLowerCombExpr numNets r t a with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm a hl h1
-      cases h2 : revLowerCombExpr numNets p1.1 t b with
-      | error _ => simp [h2] at h
-      | ok p2 =>
-        simp only [h2] at h
-        obtain ⟨hl2, he2⟩ := revLowerCombExpr_toAig hm b hl1 h2
-        obtain ⟨hl3, he3⟩ := revEmitAnd_toAig hl2 h
-        simp [he1, he2, he3, bind, Except.bind, hl3]
-  | .or a b, r, _, _, hl, h => by
-    unfold revLowerCombExpr at h; unfold lowerCombExpr
-    cases h1 : revLowerCombExpr numNets r t a with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm a hl h1
-      cases h2 : revLowerCombExpr numNets p1.1 t b with
-      | error _ => simp [h2] at h
-      | ok p2 =>
-        simp only [h2] at h
-        obtain ⟨hl2, he2⟩ := revLowerCombExpr_toAig hm b hl1 h2
-        obtain ⟨hl3, he3⟩ := revEmitOr_toAig hl2 h
-        simp [he1, he2, he3, bind, Except.bind, hl3]
-  | .xor a b, r, _, _, hl, h => by
-    unfold revLowerCombExpr at h; unfold lowerCombExpr
-    cases h1 : revLowerCombExpr numNets r t a with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm a hl h1
-      cases h2 : revLowerCombExpr numNets p1.1 t b with
-      | error _ => simp [h2] at h
-      | ok p2 =>
-        simp only [h2] at h
-        obtain ⟨hl2, he2⟩ := revLowerCombExpr_toAig hm b hl1 h2
-        obtain ⟨hl3, he3⟩ := revEmitXor_toAig hl2 h
-        simp [he1, he2, he3, bind, Except.bind, hl3]
-  | .ite c a b, r, _, _, hl, h => by
-    unfold revLowerCombExpr at h; unfold lowerCombExpr
-    cases h1 : revLowerCombExpr numNets r t c with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm c hl h1
-      cases h2 : revLowerCombExpr numNets p1.1 t a with
-      | error _ => simp [h2] at h
-      | ok p2 =>
-        simp only [h2] at h
-        obtain ⟨hl2, he2⟩ := revLowerCombExpr_toAig hm a hl1 h2
-        cases h3 : revLowerCombExpr numNets p2.1 t b with
-        | error _ => simp [h3] at h
-        | ok p3 =>
-          simp only [h3] at h
-          obtain ⟨hl3, he3⟩ := revLowerCombExpr_toAig hm b hl2 h3
-          obtain ⟨hl4, he4⟩ := revEmitIte_toAig hl3 h
-          simp [he1, he2, he3, he4, bind, Except.bind, hl4]
+    ∀ (e : CombNetExpr) {r : RevAig}, r.gatesRev.length = r.nGates →
+      ExceptToAig (revLowerCombExpr numNets r t e) (lowerCombExpr r.toAig lm e)
+  | .const false, _, hl => except_pure_toAig hl
+  | .const true, _, hl => except_pure_toAig hl
+  | .net id, _, hl => by
+    dsimp only [revLowerCombExpr, lowerCombExpr]; rw [hm.2 id]; exact except_pure_toAig hl
+  | .not e, _, hl =>
+    except_bind_toAig (revLowerCombExpr_toAig hm e hl) fun hl1 => except_pure_toAig hl1
+  | .and a b, _, hl =>
+    except_bind_toAig (revLowerCombExpr_toAig hm a hl) fun hl1 =>
+    except_bind_toAig (revLowerCombExpr_toAig hm b hl1) fun hl2 => revEmitAnd_toAig _ _ hl2
+  | .or a b, _, hl =>
+    except_bind_toAig (revLowerCombExpr_toAig hm a hl) fun hl1 =>
+    except_bind_toAig (revLowerCombExpr_toAig hm b hl1) fun hl2 => revEmitOr_toAig _ _ hl2
+  | .xor a b, _, hl =>
+    except_bind_toAig (revLowerCombExpr_toAig hm a hl) fun hl1 =>
+    except_bind_toAig (revLowerCombExpr_toAig hm b hl1) fun hl2 => revEmitXor_toAig _ _ hl2
+  | .ite c a b, _, hl =>
+    except_bind_toAig (revLowerCombExpr_toAig hm c hl) fun hl1 =>
+    except_bind_toAig (revLowerCombExpr_toAig hm a hl1) fun hl2 =>
+    except_bind_toAig (revLowerCombExpr_toAig hm b hl2) fun hl3 => revEmitIte_toAig _ _ _ hl3
 
 private theorem revLowerDrivers_toAig (numNets : Nat) (hbd : numNets < u32Bound) :
     ∀ (ds : List CombNetDriver) {r r' : RevAig} {t t' : RadixTree UInt32} {lm : Array UInt32},
@@ -940,86 +852,56 @@ private theorem revLowerDrivers_toAig (numNets : Nat) (hbd : numNets < u32Bound)
       ∃ lm', r'.gatesRev.length = r'.nGates ∧ LitTreeMatches numNets t' lm' ∧
         lowerDrivers r.toAig lm ds = .ok (r'.toAig, lm')
   | [], _, _, _, _, lm, hl, hm, h => by
-    simp only [revLowerDrivers, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    exact ⟨lm, hl, hm, rfl⟩
+    rcases Except.ok.inj h with ⟨rfl, rfl⟩; exact ⟨lm, hl, hm, rfl⟩
   | d :: ds, r, _, t, _, lm, hl, hm, h => by
     unfold revLowerDrivers at h; unfold lowerDrivers
-    cases h1 : revLowerCombExpr numNets r t d.expr with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm d.expr hl h1
-      let lm1 := if hlt : d.outId < lm.size then lm.set d.outId p1.2 hlt else lm
-      let t1 := if d.outId < numNets then t.insert d.outId p1.2 else t
-      have hm1 : LitTreeMatches numNets t1 lm1 := by
-        by_cases hlt : d.outId < numNets
-        · have hltLm : d.outId < lm.size := by rw [hm.1]; exact hlt
-          refine ⟨by dsimp only [lm1]; rw [dite_eq_left hltLm, Array.size_set, hm.1], fun id => ?_⟩
-          simp only [t1, lm1, hlt, hltLm, ↓reduceIte, ↓reduceDIte, treeGetLit]
-          by_cases hid : id < numNets
-          · simp only [hid, ↓reduceIte]
-            have hidLm : id < (lm.set d.outId p1.2 hltLm).size := by simp [hm.1, hid]
-            rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidLm, Option.getD_some]
-            by_cases heq : id = d.outId
-            · subst heq
-              rw [radixGet_insert_same t p1.2 (Nat.lt_trans hid hbd), Option.getD_some,
-                Array.getElem_set_self]
-            · rw [radixGet_insert_ne t p1.2 (Nat.lt_trans hlt hbd) (Nat.lt_trans hid hbd)
-                  (Ne.symm heq),
-                Array.getElem_set_ne hltLm (by rw [hm.1]; exact hid) (Ne.symm heq)]
-              have hprev := hm.2 id
-              simp only [treeGetLit, hid, ↓reduceIte] at hprev
-              rw [hprev, Array.getD_eq_getD_getElem?,
-                Array.getElem?_eq_getElem (by rw [hm.1]; exact hid), Option.getD_some]
-          · simp only [hid, ↓reduceIte]
-            have hge : (lm.set d.outId p1.2 hltLm).size ≤ id := by simp [hm.1]; omega
-            rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none hge, Option.getD_none]
-        · have hltLm : ¬ d.outId < lm.size := by rw [hm.1]; exact hlt
-          simpa [t1, lm1, hlt, hltLm] using hm
-      obtain ⟨lm', hl', hm', hrec⟩ := revLowerDrivers_toAig numNets hbd ds hl1 hm1 h
-      refine ⟨lm', hl', hm', ?_⟩
-      simp only [he1, bind, Except.bind]
-      exact hrec
+    rcases h1 : revLowerCombExpr numNets r t d.expr with _ | p1
+    · simp [h1, bind, Except.bind] at h
+    simp only [h1, bind, Except.bind] at h
+    obtain ⟨hl1, he1⟩ := revLowerCombExpr_toAig hm d.expr hl p1.1 p1.2 h1
+    let lm1 := if hlt : d.outId < lm.size then lm.set d.outId p1.2 hlt else lm
+    let t1 := if d.outId < numNets then t.insert d.outId p1.2 else t
+    have hm1 : LitTreeMatches numNets t1 lm1 := by
+      by_cases hlt : d.outId < numNets
+      · have hltLm : d.outId < lm.size := hm.1 ▸ hlt
+        refine ⟨by simp [lm1, hlt, hm.1], fun id => ?_⟩
+        simp only [t1, lm1, hlt, hltLm, ↓reduceIte, ↓reduceDIte, treeGetLit]
+        by_cases hid : id < numNets
+        · simp only [hid, ↓reduceIte]
+          have hidLm : id < (lm.set d.outId p1.2 hltLm).size := by simp [hm.1, hid]
+          rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidLm, Option.getD_some]
+          by_cases heq : id = d.outId
+          · subst heq
+            rw [radixGet_insert_same t p1.2 (Nat.lt_trans hid hbd), Option.getD_some,
+              Array.getElem_set_self]
+          · rw [radixGet_insert_ne t p1.2 (Nat.lt_trans hlt hbd) (Nat.lt_trans hid hbd)
+                (Ne.symm heq), Array.getElem_set_ne hltLm (hm.1 ▸ hid) (Ne.symm heq)]
+            have hprev := hm.2 id; simp only [treeGetLit, hid, ↓reduceIte] at hprev
+            rw [hprev, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (hm.1 ▸ hid)]; rfl
+        · simp only [hid, ↓reduceIte]
+          rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none (by simp [hm.1]; omega)]; rfl
+      · simpa [t1, lm1, hlt, hm.1] using hm
+    obtain ⟨lm', hl', hm', hrec⟩ := revLowerDrivers_toAig numNets hbd ds hl1 hm1 h
+    exact ⟨lm', hl', hm', by simpa [he1, bind, Except.bind] using hrec⟩
 
 private theorem revLowerEnable_toAig {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
-    (hm : LitTreeMatches numNets t lm) {r r' : RevAig} {e : ElabEnable} {out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revLowerEnable numNets r t e = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ lowerEnable r.toAig lm e = .ok (r'.toAig, out) := by
-  unfold revLowerEnable at h; unfold lowerEnable
-  rw [revLowerNetSig_eq hm e.enSig] at h
-  cases hte : e.teSig? with
-  | none =>
-    simp only [hte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl, rfl⟩
-  | some ts =>
-    simp only [hte] at h ⊢
-    rw [revLowerNetSig_eq hm ts] at h
-    exact revEmitOr_toAig hl h
+    (hm : LitTreeMatches numNets t lm) {r : RevAig} (e : ElabEnable)
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revLowerEnable numNets r t e) (lowerEnable r.toAig lm e) := by
+  simp only [revLowerEnable, lowerEnable, revLowerNetSig_eq hm]
+  cases e.teSig? with
+  | none => exact except_pure_toAig hl
+  | some _ => exact revEmitOr_toAig _ _ hl
 
 private theorem revLowerEnableList_toAig {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
     (hm : LitTreeMatches numNets t lm) :
-    ∀ (es : List ElabEnable) {r r' : RevAig} {out : UInt32},
-      r.gatesRev.length = r.nGates →
-      revLowerEnableList numNets r t es = .ok (r', out) →
-      r'.gatesRev.length = r'.nGates ∧ lowerEnableList r.toAig lm es = .ok (r'.toAig, out)
-  | [], _, _, _, hl, h => by
-    simp only [revLowerEnableList, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | e :: es, r, _, _, hl, h => by
-    unfold revLowerEnableList at h; unfold lowerEnableList
-    cases h1 : revLowerEnable numNets r t e with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerEnable_toAig hm hl h1
-      cases h2 : revLowerEnableList numNets p1.1 t es with
-      | error _ => simp [h2] at h
-      | ok p2 =>
-        simp only [h2] at h
-        obtain ⟨hl2, he2⟩ := revLowerEnableList_toAig hm es hl1 h2
-        obtain ⟨hl3, he3⟩ := revEmitAnd_toAig hl2 h
-        simp [he1, he2, he3, bind, Except.bind, hl3]
+    ∀ (es : List ElabEnable) {r : RevAig}, r.gatesRev.length = r.nGates →
+      ExceptToAig (revLowerEnableList numNets r t es) (lowerEnableList r.toAig lm es)
+  | [], _, hl => except_pure_toAig hl
+  | e :: es, _, hl =>
+    except_bind_toAig (revLowerEnable_toAig hm e hl) fun hl1 =>
+    except_bind_toAig (revLowerEnableList_toAig hm es hl1) fun hl2 =>
+    revEmitAnd_toAig _ _ hl2
 
 private theorem revSigActiveLit_eq {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
     (hm : LitTreeMatches numNets t lm) (sig? : Option NetSig) (active : Bool) :
@@ -1028,63 +910,28 @@ private theorem revSigActiveLit_eq {numNets : Nat} {t : RadixTree UInt32} {lm : 
   | none => rfl
   | some s => simp [revSigActiveLit, sigActiveLit, revLowerNetSig_eq hm s]
 
-private theorem revEmitOptOverride_toAig {kind target : ResetKind} {r r' : RevAig}
-    {condLit valLit fallLit out : UInt32} (hl : r.gatesRev.length = r.nGates)
-    (h : revEmitOptOverride kind target r condLit valLit fallLit = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧
-      emitOptOverride kind target r.toAig condLit valLit fallLit = .ok (r'.toAig, out) := by
-  unfold revEmitOptOverride at h; unfold emitOptOverride
-  by_cases hk : (kind == target) = true
-  · simp only [hk, ↓reduceIte] at h ⊢
-    exact revEmitIte_toAig hl h
-  · simp only [hk, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl, rfl⟩
+private theorem revEmitOptOverride_toAig (kind target : ResetKind) {r : RevAig}
+    (condLit valLit fallLit : UInt32) (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revEmitOptOverride kind target r condLit valLit fallLit)
+                (emitOptOverride kind target r.toAig condLit valLit fallLit) := by
+  unfold revEmitOptOverride emitOptOverride
+  split
+  · exact revEmitIte_toAig _ _ _ hl
+  · exact except_pure_toAig hl
 
 private theorem revLowerFlopNext_toAig {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
-    (hm : LitTreeMatches numNets t lm) {r r' : RevAig} {f : ElabFlop} {out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revLowerFlopNext numNets r t f = .ok (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ lowerFlopNext r.toAig lm f = .ok (r'.toAig, out) := by
-  unfold revLowerFlopNext at h; unfold lowerFlopNext
-  rw [hm.2 f.qId, revLowerNetSig_eq hm f.dSig,
-    revSigActiveLit_eq hm f.rst.sig? f.rst.active,
-    revSigActiveLit_eq hm f.rst.setSig? f.rst.setActive] at h
-  cases h1 : revLowerEnableList numNets r t f.enConds with
-  | error _ => simp [h1, bind, Except.bind] at h
-  | ok p1 =>
-    simp only [h1, bind, Except.bind] at h
-    obtain ⟨hl1, he1⟩ := revLowerEnableList_toAig hm f.enConds hl h1
-    simp only [he1, bind, Except.bind]
-    cases h2 : revEmitOptOverride f.rst.setKind .sync p1.1
-        (sigActiveLit lm f.rst.setSig? f.rst.setActive)
-        (if f.rst.setVal then 1 else 0) (lowerNetSig lm f.dSig) with
-    | error _ => rw [h2] at h; cases h
-    | ok p2 =>
-      rw [h2] at h; dsimp only at h
-      obtain ⟨hl2, he2⟩ := revEmitOptOverride_toAig hl1 h2
-      simp only [he2]
-      cases h3 : revEmitOptOverride f.rst.kind .sync p2.1
-          (sigActiveLit lm f.rst.sig? f.rst.active)
-          (if f.rst.resetVal then 1 else 0) p2.2 with
-      | error _ => rw [h3] at h; cases h
-      | ok p3 =>
-        rw [h3] at h; dsimp only at h
-        obtain ⟨hl3, he3⟩ := revEmitOptOverride_toAig hl2 h3
-        simp only [he3]
-        cases h4 : revEmitIte p3.1 p1.2 p3.2 (lm.getD f.qId 0) with
-        | error _ => rw [h4] at h; cases h
-        | ok p4 =>
-          rw [h4] at h; dsimp only at h
-          obtain ⟨hl4, he4⟩ := revEmitIte_toAig hl3 h4
-          simp only [he4]
-          cases h5 : revEmitOptOverride f.rst.setKind .async p4.1
-              (sigActiveLit lm f.rst.setSig? f.rst.setActive)
-              (if f.rst.setVal then 1 else 0) p4.2 with
-          | error _ => rw [h5] at h; cases h
-          | ok p5 =>
-            rw [h5] at h; dsimp only at h
-            obtain ⟨hl5, he5⟩ := revEmitOptOverride_toAig hl4 h5
-            simp only [he5]
-            exact revEmitOptOverride_toAig hl5 h
+    (hm : LitTreeMatches numNets t lm) {r : RevAig} (f : ElabFlop)
+    (hl : r.gatesRev.length = r.nGates) :
+    ExceptToAig (revLowerFlopNext numNets r t f) (lowerFlopNext r.toAig lm f) := by
+  simp only [revLowerFlopNext, lowerFlopNext, hm.2 f.qId, revLowerNetSig_eq hm,
+    revSigActiveLit_eq hm]
+  exact
+    except_bind_toAig (revLowerEnableList_toAig hm f.enConds hl) fun hl1 =>
+    except_bind_toAig (revEmitOptOverride_toAig _ _ _ _ _ hl1) fun hl2 =>
+    except_bind_toAig (revEmitOptOverride_toAig _ _ _ _ _ hl2) fun hl3 =>
+    except_bind_toAig (revEmitIte_toAig _ _ _ hl3) fun hl4 =>
+    except_bind_toAig (revEmitOptOverride_toAig _ _ _ _ _ hl4) fun hl5 =>
+    revEmitOptOverride_toAig _ _ _ _ _ hl5
 
 private theorem revLowerFlopsAux_toAig {numNets : Nat} {t : RadixTree UInt32} {lm : Array UInt32}
     (hm : LitTreeMatches numNets t lm) :
@@ -1094,21 +941,18 @@ private theorem revLowerFlopsAux_toAig {numNets : Nat} {t : RadixTree UInt32} {l
       r'.gatesRev.length = r'.nGates ∧
         lowerFlopsAux r.toAig lm accRev.reverse.toArray fs =
           .ok (r'.toAig, outRev.reverse.toArray)
-  | [], _, _, _, _, hl, h => by
-    simp only [revLowerFlopsAux, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
+  | [], _, _, _, _, hl, h => by rcases Except.ok.inj h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
   | f :: fs, r, _, accRev, _, hl, h => by
     unfold revLowerFlopsAux at h; unfold lowerFlopsAux
-    cases h1 : revLowerFlopNext numNets r t f with
-    | error _ => simp [h1, bind, Except.bind] at h
-    | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      obtain ⟨hl1, he1⟩ := revLowerFlopNext_toAig hm hl h1
-      obtain ⟨hl2, he2⟩ := revLowerFlopsAux_toAig hm fs hl1 h
-      have hpush : accRev.reverse.toArray.push p1.2 = (p1.2 :: accRev).reverse.toArray := by
-        apply Array.toList_inj.mp; simp
-      rw [he1]; simp only [bind, Except.bind, hpush]
-      exact ⟨hl2, he2⟩
+    rcases h1 : revLowerFlopNext numNets r t f with _ | p1
+    · simp [h1, bind, Except.bind] at h
+    simp only [h1, bind, Except.bind] at h
+    obtain ⟨hl1, he1⟩ := revLowerFlopNext_toAig hm f hl p1.1 p1.2 h1
+    obtain ⟨hl2, he2⟩ := revLowerFlopsAux_toAig hm fs hl1 h
+    have hpush : accRev.reverse.toArray.push p1.2 = (p1.2 :: accRev).reverse.toArray := by
+      apply Array.toList_inj.mp; simp
+    rw [he1]; dsimp only [bind, Except.bind]; rw [hpush]
+    exact ⟨hl2, he2⟩
 
 theorem fastLowerElabToAig_eq {nl : ElabNetlist} (hbd : nl.numNets < u32Bound)
     {res : Aig × Array UInt32 × Array UInt32}
@@ -1119,377 +963,215 @@ theorem fastLowerElabToAig_eq {nl : ElabNetlist} (hbd : nl.numNets < u32Bound)
   · simp [hcap, bind, Except.bind] at h
   simp only [hcap, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h ⊢
   let r0 : RevAig := { nPi := nl.piIds.size + nl.flops.size, nGates := 0, gatesRev := [] }
-  cases h1 : revLowerDrivers nl.numNets r0 (initLitTree nl) nl.drivers with
-  | error _ => simp [r0, h1] at h
-  | ok p1 =>
-    simp only [r0, h1] at h
-    obtain ⟨lm1, hl1, hm1, he1⟩ :=
-      revLowerDrivers_toAig nl.numNets hbd nl.drivers rfl (initLitTree_matches nl hbd) h1
-    cases h2 : revLowerFlopsAux nl.numNets p1.1 p1.2 [] nl.flops.toList with
-    | error _ => simp [h2] at h
-    | ok p2 =>
-      simp only [h2, Except.ok.injEq] at h
-      obtain ⟨_, he2⟩ := revLowerFlopsAux_toAig hm1 nl.flops.toList hl1 h2
-      have h0 : r0.toAig = ({ A := nl.piIds.size + nl.flops.size, nodes := #[] } : Aig) := rfl
-      rw [h0] at he1
-      rw [he1]; dsimp only
-      simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he2
-      rw [he2]; dsimp only
-      have hout : (nl.poSigs.toList.map (revLowerNetSig nl.numNets p1.2)).toArray =
-          nl.poSigs.map (lowerNetSig lm1) := by
-        apply Array.toList_inj.mp
-        simp only [Array.toList_map]
-        exact List.map_congr_left fun s _ => revLowerNetSig_eq hm1 s
-      rw [← h, hout]
+  rcases h1 : revLowerDrivers nl.numNets r0 (initLitTree nl) nl.drivers with _ | p1
+  · simp [r0, h1] at h
+  simp only [r0, h1] at h
+  obtain ⟨lm1, hl1, hm1, he1⟩ :=
+    revLowerDrivers_toAig nl.numNets hbd nl.drivers rfl (initLitTree_matches nl hbd) h1
+  rcases h2 : revLowerFlopsAux nl.numNets p1.1 p1.2 [] nl.flops.toList with _ | p2
+  · simp [h2] at h
+  simp only [h2, Except.ok.injEq] at h; subst h
+  obtain ⟨_, he2⟩ := revLowerFlopsAux_toAig hm1 nl.flops.toList hl1 h2
+  have h0 : r0.toAig = ({ A := nl.piIds.size + nl.flops.size, nodes := #[] } : Aig) := rfl
+  rw [h0] at he1; rw [he1]; dsimp only
+  simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he2
+  rw [he2]; dsimp only
+  congr 1; congr 1; congr 1; apply Array.toList_inj.mp; simp only [Array.toList_map]
+  exact List.map_congr_left fun s _ => (revLowerNetSig_eq hm1 s).symm
 
-private theorem revMkOrChecked_toAig {r r' : RevAig} {a b out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revMkOrChecked r a b = some (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ mkOrChecked r.toAig a b = some (r'.toAig, out) := by
-  unfold revMkOrChecked at h; unfold mkOrChecked
-  cases h1 : revMkAndChecked r (a ^^^ 1) (b ^^^ 1) with
-  | none => simp [h1] at h
-  | some p =>
-    simp only [h1, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨hl1, he1⟩ := revMkAndChecked_toAig hl h1
-    simp [he1, hl1]
+/-! ### `fastRevCompileWordToAigSeq_eq` & `fastRevCompileWordToAig19_eq` Lockstep Simulation -/
 
-private theorem revMkXorChecked_toAig {r r' : RevAig} {a b out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revMkXorChecked r a b = some (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ mkXorChecked r.toAig a b = some (r'.toAig, out) := by
-  unfold revMkXorChecked at h; unfold mkXorChecked
-  cases h1 : revMkAndChecked r a b with
-  | none => simp [h1] at h
-  | some p1 =>
-    simp only [h1] at h
-    obtain ⟨hl1, he1⟩ := revMkAndChecked_toAig hl h1
-    cases h2 : revMkAndChecked p1.1 (a ^^^ 1) (b ^^^ 1) with
-    | none => simp [h2] at h
-    | some p2 =>
-      simp only [h2] at h
-      obtain ⟨hl2, he2⟩ := revMkAndChecked_toAig hl1 h2
-      obtain ⟨hl3, he3⟩ := revMkAndChecked_toAig hl2 h
-      simp [he1, he2, he3, hl3]
+local macro "opt_bind" h:term " with " r:term:max v:term:max hl:term:max : tactic =>
+  `(tactic| (
+    refine option_bind_toAig $h (fun _ _ _ => nofun) fun $r $v $hl => ?_
+    dsimp only))
 
-private theorem revMkBeqChecked_toAig {r r' : RevAig} {a b out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revMkBeqChecked r a b = some (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ mkBeqChecked r.toAig a b = some (r'.toAig, out) := by
-  unfold revMkBeqChecked at h; unfold mkBeqChecked
-  cases h1 : revMkXorChecked r a b with
-  | none => simp [h1] at h
-  | some p =>
-    simp only [h1, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    obtain ⟨hl1, he1⟩ := revMkXorChecked_toAig hl h1
-    simp [he1, hl1]
+private theorem revMkAndChecked_sim {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revMkAndChecked r a b) (mkAndChecked r.toAig a b) :=
+  fun _ _ h => revMkAndChecked_toAig hl h
 
-private theorem revMkIteChecked_toAig {r r' : RevAig} {c t f out : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revMkIteChecked r c t f = some (r', out)) :
-    r'.gatesRev.length = r'.nGates ∧ mkIteChecked r.toAig c t f = some (r'.toAig, out) := by
-  unfold revMkIteChecked at h; unfold mkIteChecked
-  cases h1 : revMkAndChecked r c t with
-  | none => simp [h1] at h
-  | some p1 =>
-    simp only [h1] at h
-    obtain ⟨hl1, he1⟩ := revMkAndChecked_toAig hl h1
-    cases h2 : revMkAndChecked p1.1 (c ^^^ 1) f with
-    | none => simp [h2] at h
-    | some p2 =>
-      simp only [h2] at h
-      obtain ⟨hl2, he2⟩ := revMkAndChecked_toAig hl1 h2
-      obtain ⟨hl3, he3⟩ := revMkOrChecked_toAig hl2 h
-      simp [he1, he2, he3, hl3]
+private theorem revMkOrChecked_toAig {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revMkOrChecked r a b) (mkOrChecked r.toAig a b) := by
+  unfold revMkOrChecked mkOrChecked
+  opt_bind (revMkAndChecked_sim (a ^^^ 1) (b ^^^ 1) hl) with _ _ hl1
+  exact option_pure_toAig hl1
+
+private theorem revMkXorChecked_toAig {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revMkXorChecked r a b) (mkXorChecked r.toAig a b) := by
+  unfold revMkXorChecked mkXorChecked
+  opt_bind (revMkAndChecked_sim a b hl) with _ p1 hl1
+  opt_bind (revMkAndChecked_sim (a ^^^ 1) (b ^^^ 1) hl1) with _ p2 hl2
+  exact revMkAndChecked_sim (p1 ^^^ 1) (p2 ^^^ 1) hl2
+
+private theorem revMkBeqChecked_toAig {r : RevAig} (a b : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revMkBeqChecked r a b) (mkBeqChecked r.toAig a b) := by
+  unfold revMkBeqChecked mkBeqChecked
+  opt_bind (revMkXorChecked_toAig a b hl) with _ _ hl1
+  exact option_pure_toAig hl1
+
+private theorem revMkIteChecked_toAig {r : RevAig} (c t f : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revMkIteChecked r c t f) (mkIteChecked r.toAig c t f) := by
+  unfold revMkIteChecked mkIteChecked
+  opt_bind (revMkAndChecked_sim c t hl) with _ p1 hl1
+  opt_bind (revMkAndChecked_sim (c ^^^ 1) f hl1) with _ p2 hl2
+  exact revMkOrChecked_toAig p1 p2 hl2
 
 private theorem peel_drop_eq (arr : Array UInt32) (idx : Nat) :
     peelHead (arr.toList.drop idx) = (arr.getD idx 0, arr.toList.drop (idx + 1)) := by
   by_cases h : idx < arr.size
-  · have hlt : idx < arr.toList.length := by simpa using h
-    rw [List.drop_eq_getElem_cons hlt, peelHead, Array.getD_eq_getD_getElem?,
+  · rw [List.drop_eq_getElem_cons (by simpa using h), peelHead, Array.getD_eq_getD_getElem?,
       Array.getElem?_eq_getElem h, Option.getD_some, Array.getElem_toList]
-  · have hge : arr.toList.length ≤ idx := by simp; omega
-    rw [List.drop_eq_nil_of_le hge, List.drop_eq_nil_of_le (by omega), peelHead,
+  · rw [List.drop_eq_nil_of_le (by simp; omega), List.drop_eq_nil_of_le (by simp; omega), peelHead,
       Array.getD_eq_getD_getElem?, Array.getElem?_eq_none (by omega), Option.getD_none]
 
 private theorem revBlastZipWithGo_toAig
     {rStep : RevAig → UInt32 → UInt32 → Option (RevAig × UInt32)}
     {aStep : Aig → UInt32 → UInt32 → Option (Aig × UInt32)}
-    (hStep : ∀ {r r' : RevAig} {a b out : UInt32}, r.gatesRev.length = r.nGates →
-      rStep r a b = some (r', out) →
-      r'.gatesRev.length = r'.nGates ∧ aStep r.toAig a b = some (r'.toAig, out))
+    (hStep : ∀ {r : RevAig} (a b : UInt32), r.gatesRev.length = r.nGates →
+      OptToAig (rStep r a b) (aStep r.toAig a b))
     (lhs rhs : Array UInt32) :
-    ∀ (rem idx : Nat) {r r' : RevAig} {accRev : List UInt32} {out : Array UInt32},
+    ∀ (rem idx : Nat) {r : RevAig} (accRev : List UInt32),
       r.gatesRev.length = r.nGates →
-      revBlastZipWithGo rStep rem (lhs.toList.drop idx) (rhs.toList.drop idx) r accRev =
-        some (r', out) →
-      r'.gatesRev.length = r'.nGates ∧
-        blastZipWithGo aStep lhs rhs rem idx r.toAig accRev.reverse.toArray = some (r'.toAig, out)
-  | 0, _, _, _, _, _, hl, h => by
-    simp only [revBlastZipWithGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | rem + 1, idx, r, _, accRev, _, hl, h => by
+      OptToAig (revBlastZipWithGo rStep rem (lhs.toList.drop idx) (rhs.toList.drop idx) r accRev)
+               (blastZipWithGo aStep lhs rhs rem idx r.toAig accRev.reverse.toArray)
+  | 0, _, _, _, hl => option_pure_toAig hl
+  | rem + 1, idx, r, accRev, hl => by
+    intro r' out h
     unfold revBlastZipWithGo at h; unfold blastZipWithGo
-    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx] at h
-    dsimp only at h
-    cases h1 : rStep r (lhs.getD idx 0) (rhs.getD idx 0) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; dsimp only at h
-      obtain ⟨hl1, he1⟩ := hStep hl h1
-      obtain ⟨hl2, he2⟩ := revBlastZipWithGo_toAig hStep lhs rhs rem (idx + 1) hl1 h
-      have hpush : accRev.reverse.toArray.push p1.2 = (p1.2 :: accRev).reverse.toArray := by
-        apply Array.toList_inj.mp; simp
-      rw [he1]; dsimp only; rw [hpush]
-      exact ⟨hl2, he2⟩
+    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx] at h; dsimp only at h
+    rcases h1 : rStep r (lhs.getD idx 0) (rhs.getD idx 0) with _ | p1
+    · rw [h1] at h; cases h
+    rw [h1] at h; dsimp only at h
+    obtain ⟨hl1, he1⟩ := hStep _ _ hl p1.1 p1.2 h1
+    rw [he1]; dsimp only
+    rw [show accRev.reverse.toArray.push p1.2 = (p1.2 :: accRev).reverse.toArray by
+      apply Array.toList_inj.mp; simp]
+    exact revBlastZipWithGo_toAig hStep lhs rhs rem (idx + 1) (p1.2 :: accRev) hl1 r' out h
 
-private theorem revBlastFullAdder_toAig {r r' : RevAig} {a b cin s c : UInt32}
-    (hl : r.gatesRev.length = r.nGates) (h : revBlastFullAdder r a b cin = some (r', s, c)) :
-    r'.gatesRev.length = r'.nGates ∧ blastFullAdder r.toAig a b cin = some (r'.toAig, s, c) := by
-  unfold revBlastFullAdder at h; unfold blastFullAdder
-  cases h1 : revMkXorChecked r a b with
-  | none => simp [h1] at h
-  | some p1 =>
-    simp only [h1] at h; obtain ⟨hl1, he1⟩ := revMkXorChecked_toAig hl h1
-    cases h2 : revMkXorChecked p1.1 p1.2 cin with
-    | none => simp [h2] at h
-    | some p2 =>
-      simp only [h2] at h; obtain ⟨hl2, he2⟩ := revMkXorChecked_toAig hl1 h2
-      cases h3 : revMkAndChecked p2.1 a b with
-      | none => simp [h3] at h
-      | some p3 =>
-        simp only [h3] at h; obtain ⟨hl3, he3⟩ := revMkAndChecked_toAig hl2 h3
-        cases h4 : revMkAndChecked p3.1 p1.2 cin with
-        | none => simp [h4] at h
-        | some p4 =>
-          simp only [h4] at h; obtain ⟨hl4, he4⟩ := revMkAndChecked_toAig hl3 h4
-          cases h5 : revMkOrChecked p4.1 p3.2 p4.2 with
-          | none => simp [h5] at h
-          | some p5 =>
-            simp only [h5, Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl⟩
-            obtain ⟨hl5, he5⟩ := revMkOrChecked_toAig hl4 h5
-            simp [he1, he2, he3, he4, he5, hl5]
+private theorem revBlastFullAdder_toAig {r : RevAig} (a b cin : UInt32)
+    (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (revBlastFullAdder r a b cin) (blastFullAdder r.toAig a b cin) := by
+  unfold revBlastFullAdder blastFullAdder
+  opt_bind (revMkXorChecked_toAig a b hl) with _ axb hl1
+  opt_bind (revMkXorChecked_toAig axb cin hl1) with _ _ hl2
+  opt_bind (revMkAndChecked_sim a b hl2) with _ ab hl3
+  opt_bind (revMkAndChecked_sim axb cin hl3) with _ axbCin hl4
+  opt_bind (revMkOrChecked_toAig ab axbCin hl4) with _ _ hl5
+  exact option_pure_toAig hl5
 
 private theorem revBlastAddCarryGo_toAig (lhs rhs : Array UInt32) :
-    ∀ (rem idx : Nat) {r r' : RevAig} {carry cout : UInt32} {accRev : List UInt32}
-      {out : Array UInt32},
+    ∀ (rem idx : Nat) {r : RevAig} (carry : UInt32) (accRev : List UInt32),
       r.gatesRev.length = r.nGates →
-      revBlastAddCarryGo rem (lhs.toList.drop idx) (rhs.toList.drop idx) r carry accRev =
-        some (r', out, cout) →
-      r'.gatesRev.length = r'.nGates ∧
-        blastAddCarryGo lhs rhs rem idx r.toAig carry accRev.reverse.toArray =
-          some (r'.toAig, out, cout)
-  | 0, _, _, _, _, _, _, _, hl, h => by
-    simp only [revBlastAddCarryGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | rem + 1, idx, r, _, carry, _, accRev, _, hl, h => by
+      OptToAig (revBlastAddCarryGo rem (lhs.toList.drop idx) (rhs.toList.drop idx) r carry accRev)
+               (blastAddCarryGo lhs rhs rem idx r.toAig carry accRev.reverse.toArray)
+  | 0, _, _, _, _, hl => option_pure_toAig hl
+  | rem + 1, idx, r, carry, accRev, hl => by
+    intro r' out h
     unfold revBlastAddCarryGo at h; unfold blastAddCarryGo
-    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx] at h
-    dsimp only at h
-    cases h1 : revBlastFullAdder r (lhs.getD idx 0) (rhs.getD idx 0) carry with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; dsimp only at h
-      obtain ⟨hl1, he1⟩ := revBlastFullAdder_toAig hl h1
-      obtain ⟨hl2, he2⟩ := revBlastAddCarryGo_toAig lhs rhs rem (idx + 1) hl1 h
-      have hpush : accRev.reverse.toArray.push p1.2.1 = (p1.2.1 :: accRev).reverse.toArray := by
-        apply Array.toList_inj.mp; simp
-      rw [he1]; dsimp only; rw [hpush]
-      exact ⟨hl2, he2⟩
+    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx] at h; dsimp only at h
+    rcases h1 : revBlastFullAdder r (lhs.getD idx 0) (rhs.getD idx 0) carry with _ | p1
+    · rw [h1] at h; cases h
+    rw [h1] at h; dsimp only at h
+    obtain ⟨hl1, he1⟩ := revBlastFullAdder_toAig _ _ _ hl p1.1 p1.2 h1
+    rw [he1]; dsimp only
+    rw [show accRev.reverse.toArray.push p1.2.1 = (p1.2.1 :: accRev).reverse.toArray by
+      apply Array.toList_inj.mp; simp]
+    exact revBlastAddCarryGo_toAig lhs rhs rem (idx + 1) p1.2.2 (p1.2.1 :: accRev) hl1 r' out h
 
 private theorem revBlastEqGo_toAig (lhs rhs : Array UInt32) :
-    ∀ (rem idx : Nat) {r r' : RevAig} {acc out : UInt32},
+    ∀ (rem idx : Nat) {r : RevAig} (acc : UInt32),
       r.gatesRev.length = r.nGates →
-      revBlastEqGo rem (lhs.toList.drop idx) (rhs.toList.drop idx) r acc = some (r', out) →
-      r'.gatesRev.length = r'.nGates ∧
-        blastEqGo lhs rhs rem idx r.toAig acc = some (r'.toAig, out)
-  | 0, _, _, _, _, _, hl, h => by
-    simp only [revBlastEqGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | rem + 1, idx, r, _, acc, _, hl, h => by
-    unfold revBlastEqGo at h; unfold blastEqGo
-    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx] at h
-    dsimp only at h
-    cases h1 : revMkBeqChecked r (lhs.getD idx 0) (rhs.getD idx 0) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; dsimp only at h; obtain ⟨hl1, he1⟩ := revMkBeqChecked_toAig hl h1
-      cases h2 : revMkAndChecked p1.1 acc p1.2 with
-      | none => rw [h2] at h; cases h
-      | some p2 =>
-        rw [h2] at h; dsimp only at h; obtain ⟨hl2, he2⟩ := revMkAndChecked_toAig hl1 h2
-        obtain ⟨hl3, he3⟩ := revBlastEqGo_toAig lhs rhs rem (idx + 1) hl2 h
-        rw [he1]; dsimp only; rw [he2]; dsimp only
-        exact ⟨hl3, he3⟩
+      OptToAig (revBlastEqGo rem (lhs.toList.drop idx) (rhs.toList.drop idx) r acc)
+               (blastEqGo lhs rhs rem idx r.toAig acc)
+  | 0, _, _, _, hl => option_pure_toAig hl
+  | rem + 1, idx, _, acc, hl => by
+    unfold revBlastEqGo blastEqGo
+    rw [peel_drop_eq lhs idx, peel_drop_eq rhs idx]; dsimp only
+    opt_bind (revMkBeqChecked_toAig (lhs.getD idx 0) (rhs.getD idx 0) hl) with _ eqBit hl1
+    opt_bind (revMkAndChecked_sim acc eqBit hl1) with _ acc' hl2
+    exact revBlastEqGo_toAig lhs rhs rem (idx + 1) acc' hl2
+
+private theorem blastAddVec_eq_map (g : Aig) (w : Nat) (la lb : Array UInt32) :
+    blastAddVec g w la lb = (blastAddCarryGo la lb w 0 g 0 #[]).map fun p => (p.1, p.2.1) := by
+  unfold blastAddVec; cases blastAddCarryGo la lb w 0 g 0 #[] <;> rfl
+
+private theorem blastSubVec_eq_map (g : Aig) (w : Nat) (la lb : Array UInt32) :
+    blastSubVec g w la lb =
+      (blastAddCarryGo la (blastNotVec w lb) w 0 g 1 #[]).map fun p => (p.1, p.2.1) := by
+  unfold blastSubVec blastSubBorrow; cases blastAddCarryGo la (blastNotVec w lb) w 0 g 1 #[] <;> rfl
+
+private theorem blastUltVec_map_eq (g : Aig) (w : Nat) (la lb : Array UInt32) :
+    (blastUltVec g w la lb).map (fun (g1, bit) => (g1, bitToVec1 bit)) =
+      (blastAddCarryGo la (blastNotVec w lb) w 0 g 1 #[]).map
+        fun p => (p.1, bitToVec1 (p.2.2 ^^^ 1)) := by
+  unfold blastUltVec blastSubBorrow; cases blastAddCarryGo la (blastNotVec w lb) w 0 g 1 #[] <;> rfl
 
 private theorem fastRevCompileWordOp_toAig {slot : Nat} {t : RadixTree (Σ w : Nat, LitVec w)}
     {env : Array (Σ w : Nat, LitVec w)} (hm : TreeMatchesEnv t env)
     (hslot : slot = env.size) (hbd : env.size ≤ u32Bound)
-    {r r' : RevAig} {lv : Array UInt32} (op : WordOp)
-    (hl : r.gatesRev.length = r.nGates)
-    (h : fastRevCompileWordOp slot r t op = some (r', lv)) :
-    r'.gatesRev.length = r'.nGates ∧ compileWordOp r.toAig env op = some (r'.toAig, lv) := by
+    {r : RevAig} (op : WordOp) (hl : r.gatesRev.length = r.nGates) :
+    OptToAig (fastRevCompileWordOp slot r t op) (compileWordOp r.toAig env op) := by
   have hlk := fun w idx => fastLookupLitVecBounded_eq hm hslot hbd w idx
+  have hnil : ([] : List UInt32).reverse.toArray = #[] := rfl
   cases op with
-  | const _ _ =>
-    simp only [fastRevCompileWordOp, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | not w a =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
+  | const _ _ | not _ _ | extract _ _ _ _ | concat _ _ _ _ | zext _ _ _ | sext _ _ _
+  | rep _ _ _ =>
+    simp only [fastRevCompileWordOp, compileWordOp, hlk]; exact option_pure_toAig hl
   | and w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    obtain ⟨hl1, he1⟩ := revBlastZipWithGo_toAig revMkAndChecked_toAig
-      (lookupLitVec env w a) (lookupLitVec env w b) w 0 hl (by simpa using h)
-    simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-    exact ⟨hl1, by simpa [compileWordOp, blastAndVec] using he1⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastAndVec, hlk, hnil] using
+      revBlastZipWithGo_toAig revMkAndChecked_sim
+        (lookupLitVec env w a) (lookupLitVec env w b) w 0 [] hl
   | or w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    obtain ⟨hl1, he1⟩ := revBlastZipWithGo_toAig revMkOrChecked_toAig
-      (lookupLitVec env w a) (lookupLitVec env w b) w 0 hl (by simpa using h)
-    simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-    exact ⟨hl1, by simpa [compileWordOp, blastOrVec] using he1⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastOrVec, hlk, hnil] using
+      revBlastZipWithGo_toAig revMkOrChecked_toAig
+        (lookupLitVec env w a) (lookupLitVec env w b) w 0 [] hl
   | xor w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    obtain ⟨hl1, he1⟩ := revBlastZipWithGo_toAig revMkXorChecked_toAig
-      (lookupLitVec env w a) (lookupLitVec env w b) w 0 hl (by simpa using h)
-    simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-    exact ⟨hl1, by simpa [compileWordOp, blastXorVec] using he1⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastXorVec, hlk, hnil] using
+      revBlastZipWithGo_toAig revMkXorChecked_toAig
+        (lookupLitVec env w a) (lookupLitVec env w b) w 0 [] hl
   | add w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : revBlastAddCarryGo w (lookupLitVec env w a).toList
-        (lookupLitVec env w b).toList r 0 [] with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, he1⟩ := revBlastAddCarryGo_toAig
-        (lookupLitVec env w a) (lookupLitVec env w b) w 0 hl (by simpa using h1)
-      simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-      exact ⟨hl1, by simp [compileWordOp, blastAddVec, he1]⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastAddVec_eq_map, hlk, hnil] using
+      option_map_toAig (fun p => p.1)
+        (revBlastAddCarryGo_toAig (lookupLitVec env w a) (lookupLitVec env w b) w 0 0 [] hl)
   | sub w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : revBlastAddCarryGo w (lookupLitVec env w a).toList
-        (blastNotVec w (lookupLitVec env w b)).toList r 1 [] with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, he1⟩ := revBlastAddCarryGo_toAig
-        (lookupLitVec env w a) (blastNotVec w (lookupLitVec env w b)) w 0 hl (by simpa using h1)
-      simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-      exact ⟨hl1, by simp [compileWordOp, blastSubVec, blastSubBorrow, he1]⟩
-  | mul w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : blastMulVec r.toAig w (lookupLitVec env w a) (lookupLitVec env w b) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, ht1⟩ := RevAig.ofAig_props p1.1
-      exact ⟨hl1, by simp [compileWordOp, h1, ht1]⟩
-  | shl w nw a s =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : blastVarShiftVec .shl r.toAig w nw
-        (lookupLitVec env w a) (lookupLitVec env nw s) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, ht1⟩ := RevAig.ofAig_props p1.1
-      exact ⟨hl1, by simp [compileWordOp, h1, ht1]⟩
-  | lshr w nw a s =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : blastVarShiftVec .ushr r.toAig w nw
-        (lookupLitVec env w a) (lookupLitVec env nw s) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, ht1⟩ := RevAig.ofAig_props p1.1
-      exact ⟨hl1, by simp [compileWordOp, h1, ht1]⟩
-  | ashr w nw a s =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : blastVarShiftVec .ashr r.toAig w nw
-        (lookupLitVec env w a) (lookupLitVec env nw s) with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, ht1⟩ := RevAig.ofAig_props p1.1
-      exact ⟨hl1, by simp [compileWordOp, h1, ht1]⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastSubVec_eq_map, hlk, hnil] using
+      option_map_toAig (fun p => p.1)
+        (revBlastAddCarryGo_toAig (lookupLitVec env w a)
+          (blastNotVec w (lookupLitVec env w b)) w 0 1 [] hl)
+  | mul _ _ _ | shl _ _ _ _ | lshr _ _ _ _ | ashr _ _ _ _ =>
+    simpa [fastRevCompileWordOp, compileWordOp, hlk] using revOfAig_map_toAig _
   | eq w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : revBlastEqGo w (lookupLitVec env w a).toList
-        (lookupLitVec env w b).toList r 1 with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, he1⟩ := revBlastEqGo_toAig
-        (lookupLitVec env w a) (lookupLitVec env w b) w 0 hl (by simpa using h1)
-      exact ⟨hl1, by simp [compileWordOp, blastEqVec, he1]⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastEqVec, hlk] using
+      option_map_toAig bitToVec1
+        (revBlastEqGo_toAig (lookupLitVec env w a) (lookupLitVec env w b) w 0 1 hl)
   | ult w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
-    cases h1 : revBlastAddCarryGo w (lookupLitVec env w a).toList
-        (blastNotVec w (lookupLitVec env w b)).toList r 1 [] with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      obtain ⟨hl1, he1⟩ := revBlastAddCarryGo_toAig
-        (lookupLitVec env w a) (blastNotVec w (lookupLitVec env w b)) w 0 hl (by simpa using h1)
-      simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-      exact ⟨hl1, by simp [compileWordOp, blastUltVec, blastSubBorrow, he1]⟩
+    simpa [fastRevCompileWordOp, compileWordOp, blastUltVec_map_eq, hlk, hnil] using
+      option_map_toAig (fun p => bitToVec1 (p.2 ^^^ 1))
+        (revBlastAddCarryGo_toAig (lookupLitVec env w a)
+          (blastNotVec w (lookupLitVec env w b)) w 0 1 [] hl)
   | slt w a b =>
-    simp only [fastRevCompileWordOp, hlk] at h
     cases w with
     | zero =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      exact ⟨hl, by simp [compileWordOp, blastSltVec]⟩
+      simpa [fastRevCompileWordOp, compileWordOp, blastSltVec] using option_pure_toAig hl
     | succ k =>
-      dsimp only at h
-      cases h1 : revBlastAddCarryGo (k + 1)
-          (flipMsbVec (k + 1) (lookupLitVec env (k + 1) a)).toList
-          (blastNotVec (k + 1) (flipMsbVec (k + 1) (lookupLitVec env (k + 1) b))).toList
-          r 1 [] with
-      | none => rw [h1] at h; cases h
-      | some p1 =>
-        rw [h1] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        obtain ⟨hl1, he1⟩ := revBlastAddCarryGo_toAig
-          (flipMsbVec (k + 1) (lookupLitVec env (k + 1) a))
-          (blastNotVec (k + 1) (flipMsbVec (k + 1) (lookupLitVec env (k + 1) b)))
-          (k + 1) 0 hl (by simpa using h1)
-        simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-        exact ⟨hl1, by simp [compileWordOp, blastSltVec, blastUltVec, blastSubBorrow, he1]⟩
-  | extract _ _ _ _ =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | concat _ _ _ _ =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | zext _ _ _ =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | sext _ _ _ =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
-  | rep _ _ _ =>
-    simp only [fastRevCompileWordOp, hlk, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hl, rfl⟩
+      simpa [fastRevCompileWordOp, compileWordOp, blastSltVec, blastUltVec_map_eq, hlk, hnil] using
+        option_map_toAig (fun p => bitToVec1 (p.2 ^^^ 1))
+          (revBlastAddCarryGo_toAig (flipMsbVec (k + 1) (lookupLitVec env (k + 1) a))
+            (blastNotVec (k + 1) (flipMsbVec (k + 1) (lookupLitVec env (k + 1) b)))
+            (k + 1) 0 1 [] hl)
   | ite w c tIdx fIdx =>
-    simp only [fastRevCompileWordOp, hlk] at h
     have hcond : (peelHead (lookupLitVec env 1 c).toList).1 = (lookupLitVec env 1 c).getD 0 0 := by
-      have := congrArg Prod.fst (peel_drop_eq (lookupLitVec env 1 c) 0)
-      simpa only [List.drop_zero] using this
-    rw [hcond] at h
-    obtain ⟨hl1, he1⟩ := revBlastZipWithGo_toAig
-      (aStep := fun gCur a b => mkIteChecked gCur ((lookupLitVec env 1 c).getD 0 0) a b)
-      (fun hr hs => revMkIteChecked_toAig hr hs)
-      (lookupLitVec env w tIdx) (lookupLitVec env w fIdx) w 0 hl (by simpa using h)
-    simp only [show ([] : List UInt32).reverse.toArray = #[] from rfl] at he1
-    exact ⟨hl1, by simpa [compileWordOp, blastMuxVec] using he1⟩
+      simpa only [List.drop_zero] using congrArg Prod.fst (peel_drop_eq (lookupLitVec env 1 c) 0)
+    simpa [fastRevCompileWordOp, compileWordOp, blastMuxVec, hlk, hcond, hnil] using
+      revBlastZipWithGo_toAig
+        (aStep := fun gCur a b => mkIteChecked gCur ((lookupLitVec env 1 c).getD 0 0) a b)
+        (fun a b hr => revMkIteChecked_toAig _ a b hr)
+        (lookupLitVec env w tIdx) (lookupLitVec env w fIdx) w 0 [] hl
 
 private theorem fastRevCompileWordRange_toAig :
     ∀ (ops : List WordOp) {slot slot' : Nat} {r r' : RevAig}
@@ -1506,24 +1188,21 @@ private theorem fastRevCompileWordRange_toAig :
         TreeMatchesEnv t' env' ∧
         compileWordRange ops r.toAig env = some (r'.toAig, env')
   | [], _, _, _, _, _, _, env, hl, hm, hslot, hbd, h => by
-    simp only [fastRevCompileWordRange, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl, rfl⟩
+    rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩
     exact ⟨env, hl, hslot, by simpa using hbd, hm, rfl⟩
   | op :: rest, slot, _, r, _, t, _, env, hl, hm, hslot, hbd, h => by
     unfold fastRevCompileWordRange at h; unfold compileWordRange
     simp only [List.length_cons] at hbd
-    cases h1 : fastRevCompileWordOp slot r t op with
-    | none => rw [h1] at h; cases h
-    | some p1 =>
-      rw [h1] at h; dsimp only at h
-      obtain ⟨hl1, he1⟩ := fastRevCompileWordOp_toAig hm hslot (by omega) op hl h1
-      rw [he1]; dsimp only
-      have hszLt : env.size < u32Bound := by omega
-      have hpush : TreeMatchesEnv (t.insert slot ⟨op.outWidth, p1.2⟩)
-          (env.push ⟨op.outWidth, p1.2⟩) := by
-        rw [hslot]; exact treeMatchesEnv_push hm hszLt ⟨op.outWidth, p1.2⟩
-      exact fastRevCompileWordRange_toAig rest hl1 hpush
-        (by simp [hslot]) (by simp only [Array.size_push]; omega) h
+    rcases h1 : fastRevCompileWordOp slot r t op with _ | p1
+    · simp [h1] at h
+    simp only [h1] at h
+    obtain ⟨hl1, he1⟩ := fastRevCompileWordOp_toAig hm hslot (by omega) op hl p1.1 p1.2 h1
+    rw [he1]; dsimp only
+    have hpush : TreeMatchesEnv (t.insert slot ⟨op.outWidth, p1.2⟩)
+        (env.push ⟨op.outWidth, p1.2⟩) :=
+      hslot ▸ treeMatchesEnv_push hm (by omega) ⟨op.outWidth, p1.2⟩
+    exact fastRevCompileWordRange_toAig rest hl1 hpush
+      (by simp [hslot]) (by simp only [Array.size_push]; omega) h
 
 private theorem revFlattenHVecLits_toArray :
     {ws : List Nat} → (lvs : HVec LitVec ws) →
@@ -1551,8 +1230,7 @@ private theorem fastReadBadLits_toArray {slot : Nat} {t : RadixTree (Σ w : Nat,
   simp only [fastReadBadLits, readBadLits, Array.toList_map]
   refine List.map_congr_left fun s _ => ?_
   rw [fastLookupLitVecBounded_eq hm hslot hbd]
-  have := congrArg Prod.fst (peel_drop_eq (lookupLitVec env 1 s) 0)
-  simpa only [List.drop_zero] using this
+  simpa only [List.drop_zero] using congrArg Prod.fst (peel_drop_eq (lookupLitVec env 1 s) 0)
 
 private theorem fastRevCompileWordCore_toAig {In Reg Out : List Nat}
     (m : WordModule In Reg Out) {slot' : Nat} {r' : RevAig}
@@ -1570,8 +1248,7 @@ private theorem fastRevCompileWordCore_toAig {In Reg Out : List Nat}
   · next hcond =>
     simp only [Bool.and_eq_true, Nat.ble_eq] at hcond
     rcases hcond with ⟨hleAig, hleSlots⟩
-    have hleAigB : Nat.ble (In.sum + Reg.sum + 1) aigerMaxM = true := Nat.ble_eq.mpr hleAig
-    simp only [hleAigB, ↓reduceIte]
+    simp only [Nat.ble_eq.mpr hleAig, ↓reduceIte]
     have hp1 := pushHVecTree_matches (allocHVec 1 In) .empty (#[] : Array (Σ w, LitVec w))
       treeMatchesEnv_empty (by simp; omega)
     dsimp only [Array.size_empty] at hp1
@@ -1580,12 +1257,9 @@ private theorem fastRevCompileWordCore_toAig {In Reg Out : List Nat}
     have hp2 := pushHVecTree_matches (allocHVec (1 + In.sum) Reg) pIn.2 envIn
       hp1.2.2 (by rw [hp1.2.1]; omega)
     rw [← hp1.1] at hp2
-    let pReg := pushHVecTree (allocHVec (1 + In.sum) Reg) pIn.1 pIn.2
-    let envReg := pushHVec (allocHVec (1 + In.sum) Reg) envIn
-    let r0 : RevAig := { nPi := In.sum + Reg.sum, nGates := 0, gatesRev := [] }
-    have hlenReg : envReg.size + m.stmts.toList.length ≤ u32Bound := by
-      rw [hp2.2.1, hp1.1, hp1.2.1]; simpa using hleSlots
-    exact fastRevCompileWordRange_toAig m.stmts.toList (r := r0) rfl hp2.2.2 hp2.1 hlenReg h
+    exact fastRevCompileWordRange_toAig m.stmts.toList
+      (r := { nPi := In.sum + Reg.sum, nGates := 0, gatesRev := [] })
+      rfl hp2.2.2 hp2.1 (by rw [hp2.2.1, hp1.1, hp1.2.1]; simpa using hleSlots) h
   · cases h
 
 theorem fastRevCompileWordToAigSeq_eq {In Reg Out : List Nat}
@@ -1615,76 +1289,40 @@ theorem fastRevCompileWordToAig19_eq {In Reg Out : List Nat}
     revFlattenHVecLits_toArray, fastReadHVecLits_eq hm' hslot' hbd',
     fastReadBadLits_toArray hm' hslot' hbd']
 
-theorem revCompileWordToAigSeq_eq {In Reg Out : List Nat}
-    (m : WordModule In Reg Out) {g : AigerSeq}
-    (h : revCompileWordToAigSeq m = some g) :
-    compileWordToAigSeq m = some g :=
-  fastRevCompileWordToAigSeq_eq m h
-
-theorem revCompileWordToAig19_eq {In Reg Out : List Nat}
-    (m : WordModule In Reg Out) {h19 : Aiger19}
-    (h : revCompileWordToAig19 m = some h19) :
-    compileWordToAig19 m = some h19 :=
-  fastRevCompileWordToAig19_eq m h
+/-! ### Soundness of Single-Pass Destructuring Equality Checkers -/
 
 theorem checkAigSeqEq_sound {opt : Option AigerSeq} {b : AigerSeq}
     (h : checkAigSeqEq opt b = true) : opt = some b := by
-  cases opt with
-  | none => cases h
-  | some g =>
-    cases g; cases b
-    simp only [checkAigSeqEq, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hln⟩, hlr⟩, hos⟩, han⟩
-    congr 1; congr 1
-    · exact Array.toList_inj.mp hln
-    · exact Array.toList_inj.mp hlr
-    · exact Array.toList_inj.mp hos
-    · exact Array.toList_inj.mp han
+  rcases opt with _ | ⟨i, l, o, a, ln, lr, os, an⟩
+  · cases h
+  cases b; simp_all [checkAigSeqEq]
 
 theorem checkAig19Eq_sound {opt : Option Aiger19} {b : Aiger19}
     (h : checkAig19Eq opt b = true) : opt = some b := by
-  cases opt with
-  | none => cases h
-  | some g =>
-    cases g; cases b
-    simp only [checkAig19Eq, Bool.and_eq_true] at h
-    rcases h with ⟨⟨⟨⟨⟨hbase, hbad⟩, hcons⟩, hjust⟩, hfair⟩, hnf⟩
-    have hbase' : _ = _ := Option.some.inj (checkAigSeqEq_sound hbase)
-    simp only [beq_iff_eq] at hbad hcons hjust hfair hnf
-    have h1 := Array.toList_inj.mp hbad
-    have h2 := Array.toList_inj.mp hcons
-    have h3 := Array.toList_inj.mp hfair
-    subst hbase' h1 h2 hjust h3 hnf
-    rfl
+  rcases opt with _ | ⟨base, bad, cons, justice, fair, nf⟩
+  · cases h
+  cases b
+  simp only [checkAig19Eq, Bool.and_eq_true] at h
+  rcases h with ⟨⟨⟨⟨⟨hbase, hbad⟩, hcons⟩, hjust⟩, hfair⟩, hnf⟩
+  cases Option.some.inj (checkAigSeqEq_sound hbase)
+  simp_all
 
 theorem checkLowerEq_sound {res : Except String (Aig × Array UInt32 × Array UInt32)}
     {aig : Aig} {nx ou : Array UInt32} (h : checkLowerEq res aig nx ou = true) :
     res = .ok (aig, nx, ou) := by
-  cases res with
-  | error _ => cases h
-  | ok p =>
-    rcases p with ⟨⟨nPi, nodes⟩, nx', ou'⟩; cases aig
-    simp only [checkLowerEq, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ⟨⟨⟨rfl, hnd⟩, hnx⟩, hou⟩
-    have h1 := Array.toList_inj.mp hnd
-    have h2 := Array.toList_inj.mp hnx
-    have h3 := Array.toList_inj.mp hou
-    subst h1 h2 h3; rfl
+  rcases res with _ | ⟨⟨nPi, nodes⟩, nx', ou'⟩
+  · cases h
+  cases aig; simp_all [checkLowerEq]
 
 theorem checkCecProbEq_sound {p q : CecProb} (h : checkCecProbEq p q = true) : p = q := by
-  cases p with | mk g1 os1 =>
-  cases q with | mk g2 os2 =>
-  cases g1; cases g2
-  simp only [checkCecProbEq, Bool.and_eq_true, beq_iff_eq] at h
-  rcases h with ⟨⟨rfl, hns⟩, rfl⟩
-  have h1 := Array.toList_inj.mp hns
-  subst h1; rfl
+  rcases p with ⟨⟨_, _⟩, _⟩; rcases q with ⟨⟨_, _⟩, _⟩
+  simp_all [checkCecProbEq]
 
 theorem checkOptCecProbEq_sound {opt : Option CecProb} {q : CecProb}
     (h : checkOptCecProbEq opt q = true) : opt = some q := by
-  cases opt with
-  | none => cases h
-  | some _ => exact congrArg some (checkCecProbEq_sound h)
+  rcases opt with _ | p
+  · cases h
+  exact congrArg some (checkCecProbEq_sound h)
 
 end
 

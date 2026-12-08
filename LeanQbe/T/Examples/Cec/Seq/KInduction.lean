@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.SubAig
@@ -32,6 +33,12 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+local grind_pattern Aig.pushNode_extends => g.pushNode lhs rhs
+local grind_pattern appendSubAig_extends => appendSubAig g sub atomLits
+local grind_pattern pushGuardedPairs_extends => pushGuardedPairs g guardLit pairs
+local grind_pattern Aig.extends_trans => g₁ ≤ g₂, g₂ ≤ g₃
 
 @[expose] public section
 
@@ -204,6 +211,60 @@ def unrollKStepMiterWithInv {gold impl : SeqCircuit}
 
 /-! ## 2. Semantic Loop Invariants -/
 
+private theorem embedStateRel_spec {gold impl : SeqCircuit}
+    {R : Bits gold.nReg → Bits impl.nReg → Prop} (relAig : StateRelAig gold impl R)
+    {gPrev g : Aig} (hext : gPrev ≤ g) (hwf : g.Wf)
+    {curG : Fin gold.nReg → UInt32} {curI : Fin impl.nReg → UInt32}
+    (hCG : ∀ i, (curG i >>> 1).toNat < gPrev.A + 1 + gPrev.nodes.size)
+    (hCI : ∀ i, (curI i >>> 1).toNat < gPrev.A + 1 + gPrev.nodes.size)
+    (hb : 2 * (g.A + 1 + g.nodes.size + relAig.aig.nodes.size) < 4294967296) :
+    let res := appendSubAig g relAig.aig (stepRelAtomLits gold impl curG curI)
+    res.1.A = g.A ∧ res.1.nodes.size = g.nodes.size + relAig.aig.nodes.size ∧
+    g ≤ res.1 ∧ gPrev ≤ res.1 ∧ res.1.Wf ∧
+    (res.2 relAig.relLit >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
+    ∀ (ρ : Nat → Bool) (sG : Bits gold.nReg) (sI : Bits impl.nReg),
+      (∀ i, gPrev.evalLit ρ (curG i) = sG i) →
+      (∀ i, gPrev.evalLit ρ (curI i) = sI i) →
+      (res.1.evalLit ρ (res.2 relAig.relLit) = true ↔ R sG sI) := by
+  have hAtoms : ∀ n, 1 ≤ n → n ≤ relAig.aig.A →
+      (stepRelAtomLits gold impl curG curI n >>> 1).toNat < g.A + 1 + g.nodes.size :=
+    fun n h1 h2 => stepRelAtomLits_lt gold impl curG curI _
+      (fun i => AigGrind.aig_extends_lit_lt hext (hCG i))
+      (fun i => AigGrind.aig_extends_lit_lt hext (hCI i)) n h1 (relAig.atoms_ok ▸ h2)
+  have hExtRes : g ≤ (appendSubAig g relAig.aig (stepRelAtomLits gold impl curG curI)).1 :=
+    appendSubAig_extends _ _ _
+  refine ⟨appendSubAig_A _ _ _, appendSubAig_size _ _ _, hExtRes, Aig.extends_trans hext hExtRes,
+    appendSubAig_wf hwf relAig.wf hAtoms hb,
+    appendSubAig_remap_lt hAtoms hb relAig.relLit_wf, fun ρ sG sI hEvG hEvI => ?_⟩
+  rw [show (appendSubAig _ _ _).1.evalLit ρ _ = _ from
+    appendSubAig_evalLit hwf relAig.wf ρ hAtoms hb relAig.relLit_wf]
+  have hCongr : relAig.aig.evalLit (fun n => if 1 ≤ n ∧ n ≤ relAig.aig.A then
+        g.evalLit ρ (stepRelAtomLits gold impl curG curI n) else false) relAig.relLit =
+      relAig.aig.evalLit (pairRegEnv sG sI) relAig.relLit := by
+    refine evalLit_congr_atoms (fun n h1 h2 => ?_) relAig.relLit
+    simp only [h1, h2, and_self, ↓reduceIte]
+    exact eval_stepRelAtomLits ρ curG curI sG sI
+      (fun i => (Aig.evalLit_extend_node hext (hCG i)).trans (hEvG i))
+      (fun i => (Aig.evalLit_extend_node hext (hCI i)).trans (hEvI i))
+      n h1 (relAig.atoms_ok ▸ h2)
+  rw [hCongr, relAig.rel_ok]
+
+private theorem initRegLits_spec {gold impl : SeqCircuit} {m : Nat}
+    (hb : 2 * (gold.nReg + impl.nReg + m * gold.nIn + 1) < 4294967296) :
+    let g0 : Aig := { A := gold.nReg + impl.nReg + m * gold.nIn, nodes := #[] }
+    let curG0 : Fin gold.nReg → UInt32 := fun i => UInt32.ofNat (2 * (1 + i.val))
+    let curI0 : Fin impl.nReg → UInt32 := fun i => UInt32.ofNat (2 * (gold.nReg + 1 + i.val))
+    g0.Wf ∧
+    (∀ i, (curG0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size) ∧
+    (∀ i, (curI0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size) ∧
+    ∀ ρ, (∀ i, g0.evalLit ρ (curG0 i) = (kUnrollDecode gold impl m ρ).1 i) ∧
+         (∀ i, g0.evalLit ρ (curI0 i) = (kUnrollDecode gold impl m ρ).2.1 i) :=
+  ⟨fun _ hi => by simp at hi,
+   fun i => by have := i.isLt; aig_step_grind,
+   fun i => by have := i.isLt; aig_step_grind,
+   fun ρ => ⟨fun _ => eval_atom_two_mul ρ (by omega) (by dsimp; omega) hb,
+             fun _ => eval_atom_two_mul ρ (by omega) (by dsimp; omega) hb⟩⟩
+
 private theorem unrollBaseLoop_spec {gold impl : SeqCircuit}
     (caG : CircuitAig gold) (caI : CircuitAig impl)
     (hIn : impl.nIn = gold.nIn) (hOut : impl.nOut = gold.nOut)
@@ -261,67 +322,26 @@ private theorem unrollBaseLoop_spec {gold impl : SeqCircuit}
   intro A g0 curG0 curI0 resInit st0
   dsimp only [kBaseNodeBound] at hBound
   have hb0 : 2 * (A + 1) < 4294967296 := by omega
-  have hwf0 : g0.Wf := fun i hi => by simp [g0] at hi
-  have hCurG0 : ∀ i, (curG0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size := fun i => by
-    have h := lsr1_u32_two_mul_lt (k := 1 + i.val) (N := A + 1) (by omega) hb0
-    dsimp only [curG0, g0]; rw [h]; omega
-  have hCurI0 : ∀ i, (curI0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size := fun i => by
-    have h := lsr1_u32_two_mul_lt (k := gold.nReg + 1 + i.val) (N := A + 1) (by omega) hb0
-    dsimp only [curI0, g0]; rw [h]; omega
+  rcases initRegLits_spec (gold := gold) (impl := impl) (m := k) hb0 with
+    ⟨hwf0, hCurG0, hCurI0, hEv0⟩
   induction m with
   | zero =>
-    have hInitAtoms : ∀ n, 1 ≤ n → n ≤ initAig.aig.A →
-        (stepRelAtomLits gold impl curG0 curI0 n >>> 1).toNat < g0.A + 1 + g0.nodes.size := by
-      intro n h1 h2; rw [initAig.atoms_ok] at h2
-      exact stepRelAtomLits_lt gold impl curG0 curI0 (g0.A + 1 + g0.nodes.size)
-        hCurG0 hCurI0 n h1 h2
-    have hbInit : 2 * (g0.A + 1 + g0.nodes.size + initAig.aig.nodes.size) < 4294967296 := by
-      simp only [g0, Array.size_empty]; omega
-    have hAInit : resInit.1.A = A := appendSubAig_A _ _ _
-    have hSzInit : resInit.1.nodes.size = initAig.aig.nodes.size := by
-      simp [resInit, appendSubAig_size, g0]
-    have hWfInit : resInit.1.Wf := appendSubAig_wf hwf0 initAig.wf hInitAtoms hbInit
-    have hGdInit : (resInit.2 initAig.relLit >>> 1).toNat <
-        resInit.1.A + 1 + resInit.1.nodes.size :=
-      appendSubAig_remap_lt hInitAtoms hbInit initAig.relLit_wf
-    have hExt0 : g0 ≤ resInit.1 := appendSubAig_extends _ _ _
-    have hCurG0' : ∀ i, (curG0 i >>> 1).toNat < resInit.1.A + 1 + resInit.1.nodes.size := by
-      intro i; rw [hAInit, hSzInit]
-      have h1 := hCurG0 i; dsimp only [g0, Array.size_empty, Nat.add_zero] at h1
-      exact Nat.lt_of_lt_of_le h1 (Nat.le_add_right _ _)
-    have hCurI0' : ∀ i, (curI0 i >>> 1).toNat < resInit.1.A + 1 + resInit.1.nodes.size := by
-      intro i; rw [hAInit, hSzInit]
-      have h1 := hCurI0 i; dsimp only [g0, Array.size_empty, Nat.add_zero] at h1
-      exact Nat.lt_of_lt_of_le h1 (Nat.le_add_right _ _)
+    rcases embedStateRel_spec initAig (Aig.extends_rfl g0) hwf0 hCurG0 hCurI0
+      (by simp [g0]; omega) with
+      ⟨hAInit, hSzInit, hExt0, _, hWfInit, hGdInit, hEvInit⟩
     dsimp only [unrollBaseLoop, st0]
-    refine ⟨hAInit, by rw [hSzInit]; exact Nat.le_add_right _ _, hWfInit, hGdInit, hCurG0',
-      hCurI0', fun _ hq => by simp at hq, by simp, ?_, ?_, ?_⟩
-    · have hEv := appendSubAig_evalLit hwf0 initAig.wf ρ hInitAtoms hbInit initAig.relLit_wf
-      dsimp only at hEv
-      have hCongr : initAig.aig.evalLit (fun n =>
-          if 1 ≤ n ∧ n ≤ initAig.aig.A then g0.evalLit ρ (stepRelAtomLits gold impl curG0 curI0 n)
-          else false) initAig.relLit =
-          initAig.aig.evalLit (pairRegEnv (kUnrollDecode gold impl k ρ).1
-            (kUnrollDecode gold impl k ρ).2.1) initAig.relLit := by
-        apply evalLit_congr_atoms
-        intro n h1 h2
-        simp only [h1, h2, and_self, ↓reduceIte]
-        rw [initAig.atoms_ok] at h2
-        apply eval_stepRelAtomLits ρ curG0 curI0 _ _
-          (fun i => eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0)
-          (fun i => eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0) n h1 h2
-      change resInit.1.evalLit ρ (resInit.2 initAig.relLit) = true ↔ _
-      rw [hEv, hCongr, initAig.rel_ok]
-      exact ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, h2, h3, fun _ ht => by omega⟩,
-             fun ⟨h1, h2, h3, _⟩ => ⟨h1, h2, h3⟩⟩
-    · intro _
-      refine ⟨fun i => ?_, fun i => ?_⟩
-      · rw [Aig.evalLit_extend_node hExt0 (hCurG0 i)]
-        exact eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0
-      · rw [Aig.evalLit_extend_node hExt0 (hCurI0 i)]
-        exact eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0
-    · intro _
-      refine ⟨fun _ ht => by omega, fun _ _ _ ht => by omega, fun _ hq => by simp at hq⟩
+    have hSz0 : resInit.1.nodes.size = initAig.aig.nodes.size := by
+      change (appendSubAig g0 _ _).1.nodes.size = _; rw [hSzInit]; simp [g0]
+    refine ⟨hAInit, by rw [hSz0]; omega, hWfInit, hGdInit,
+      fun i => AigGrind.aig_extends_lit_lt hExt0 (hCurG0 i),
+      fun i => AigGrind.aig_extends_lit_lt hExt0 (hCurI0 i),
+      fun _ hq => by simp at hq, by simp, ?_,
+      fun _ => ⟨fun i => (Aig.evalLit_extend_node hExt0 (hCurG0 i)).trans ((hEv0 ρ).1 i),
+                fun i => (Aig.evalLit_extend_node hExt0 (hCurI0 i)).trans ((hEv0 ρ).2 i)⟩,
+      fun _ => ⟨fun _ ht => by omega, fun _ _ _ ht => by omega, fun _ hq => by simp at hq⟩⟩
+    rw [hEvInit ρ _ _ (hEv0 ρ).1 (hEv0 ρ).2]
+    exact ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, h2, h3, fun _ ht => by omega⟩,
+           fun ⟨h1, h2, h3, _⟩ => ⟨h1, h2, h3⟩⟩
   | succ t ih =>
     have htLt : t < k := hm
     rcases ih (Nat.le_of_lt htLt) with
@@ -331,40 +351,20 @@ private theorem unrollBaseLoop_spec {gold impl : SeqCircuit}
     let trG := padInputs dec.2.2
     let trI := fun u => Bits.cast hIn.symm (trG u)
     let invN := invNodeCount invOpt
-    have hSzP' : prev.aig.nodes.size ≤
-        initAig.aig.nodes.size + t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) :=
-      hSzP
-    have hMulLe : t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-        (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) ≤
-        k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) := by
-      calc t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-             (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN)
-        _ = (t + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) :=
-              (Nat.succ_mul _ _).symm
-        _ ≤ k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) :=
-              Nat.mul_le_mul_right _ htLt
+    have hMulLe : (t + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) ≤
+        k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) :=
+      Nat.mul_le_mul_right _ htLt
     have hBStep : 2 * (prev.aig.A + 1 + prev.aig.nodes.size +
         (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN)) < 4294967296 := by
-      have hSum : prev.aig.nodes.size + (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) ≤
-          initAig.aig.nodes.size + k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) := by
-        calc prev.aig.nodes.size + (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN)
-          _ ≤ (initAig.aig.nodes.size +
-                 t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN)) +
-               (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) := Nat.add_le_add_right hSzP' _
-          _ = initAig.aig.nodes.size +
-               (t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-                 (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN)) := Nat.add_assoc _ _ _
-          _ ≤ initAig.aig.nodes.size + k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) :=
-                Nat.add_le_add_left hMulLe _
-      dsimp only [invN] at hSum ⊢
-      rw [hAP]; omega
+      have hSzP' : prev.aig.nodes.size ≤
+          initAig.aig.nodes.size + t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) := hSzP
+      rw [Nat.succ_mul] at hMulLe
+      dsimp only [invN] at hSzP' hMulLe ⊢; rw [hAP]; omega
     have hInAtomsG : ∀ i : Fin gold.nIn,
         prev.aig.evalLit ρ (UInt32.ofNat
-          (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 + i.val))) = trG t i := by
-      intro i
+          (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 + i.val))) = trG t i := fun i => by
       rw [eval_unroll_in_atom ρ hAP (by rw [hAP]; exact hb0) t htLt i]
-      dsimp only [trG, dec, padInputs]
-      simp only [htLt, ↓reduceDIte]
+      simp [trG, dec, htLt]
     rcases embedCircStep_spec caG caI hIn hOut hWfP ρ htLt hAP hGdP hCGP hCIP
         (by dsimp only [invN, prev] at hBStep; omega)
         (trG t) (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)
@@ -372,218 +372,133 @@ private theorem unrollBaseLoop_spec {gold impl : SeqCircuit}
       ⟨hAEmb, hSzEmb, hExtEmb, hWfEmb, hGdEmb, hNGEmb, hNIEmb, hOGEmb, hOIEmb,
        hEvGdEmb, hEvGEmb, hEvIEmb⟩
     let emb := embedCircStep caG caI hIn hOut prev.aig prev.guardLit prev.curG prev.curI t
+    have hBInv0 : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + invNodeCount invOpt) < 4294967296 := by
+      dsimp only [invN, prev, emb] at hAEmb hSzEmb hBStep ⊢
+      rw [hAEmb, hSzEmb]; omega
+    let outPairs := (List.finRange gold.nOut).map fun j => (emb.outG j, emb.outI j)
+    let stN := unrollBaseLoop caG caI hIn hOut invOpt st0 (t + 1)
     have hEvGdEquiv : emb.aig.evalLit ρ emb.guardLit = true ↔
         (gold.initOk dec.1 ∧ impl.initOk dec.2.1 ∧ initRel dec.1 dec.2.1 ∧
          (∀ u, u < t + 1 → gold.assume (trG u) (stateAt gold dec.1 trG u) ∧
                              impl.assume (trI u) (stateAt impl dec.2.1 trI u))) := by
       rw [hEvGdEmb, hEvGdP]
-      constructor
-      · rintro ⟨⟨h1, h2, h3, hPrev⟩, hAGt, hAIt⟩
-        refine ⟨h1, h2, h3, fun u hu => ?_⟩
-        by_cases hut : u < t
-        · exact hPrev u hut
-        · have heq : u = t := by omega
-          subst heq
-          exact ⟨hAGt, hAIt⟩
-      · rintro ⟨h1, h2, h3, hAll⟩
-        exact ⟨⟨h1, h2, h3, fun u hu => hAll u (Nat.lt_succ_of_lt hu)⟩, hAll t (Nat.lt_succ_self t)⟩
-    cases invOpt with
-    | none =>
-      dsimp only [unrollBaseLoop]
-      refine ⟨hAEmb.trans hAP,
-        by rw [hSzEmb, Nat.succ_mul]; dsimp only [invNodeCount] at hSzP ⊢; omega, hWfEmb,
-        hGdEmb, hNGEmb, hNIEmb, ?_, ?_, hEvGdEquiv, ?_, ?_⟩
-      · intro q hq
-        rcases List.mem_append.mp hq with hqP | hqO
-        · have h0 := hRawP q hqP
-          rw [hAEmb, hSzEmb]; omega
+      exact ⟨fun ⟨⟨h1, h2, h3, hPrev⟩, hAGt, hAIt⟩ => ⟨h1, h2, h3, fun u hu =>
+        if hut : u < t then hPrev u hut else (by omega : u = t) ▸ ⟨hAGt, hAIt⟩⟩,
+        fun ⟨h1, h2, h3, hAll⟩ =>
+          ⟨⟨h1, h2, h3, fun u hu => hAll u (Nat.lt_succ_of_lt hu)⟩, hAll t (Nat.lt_succ_self t)⟩⟩
+    have hTail : ∃ extraPairs : List (UInt32 × UInt32),
+        stN.aig.A = A ∧
+        stN.aig.nodes.size = emb.aig.nodes.size + invN ∧
+        emb.aig ≤ stN.aig ∧ stN.aig.Wf ∧
+        stN.curG = emb.nextG ∧ stN.curI = emb.nextI ∧ stN.guardLit = emb.guardLit ∧
+        stN.rawPairs = (prev.rawPairs ++ outPairs) ++ extraPairs ∧
+        extraPairs.length ≤ 1 ∧
+        (∀ q ∈ extraPairs,
+          (q.1 >>> 1).toNat < stN.aig.A + 1 + stN.aig.nodes.size ∧
+          (q.2 >>> 1).toNat < stN.aig.A + 1 + stN.aig.nodes.size) ∧
+        (prev.aig.evalLit ρ prev.guardLit = true →
+          ∀ inv, invOpt = some inv → ∃ q ∈ extraPairs,
+            (stN.aig.evalLit ρ q.1 = true ↔
+              Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)) ∧
+            stN.aig.evalLit ρ q.2 = true) ∧
+        (prev.aig.evalLit ρ prev.guardLit = true →
+          ∀ q ∈ extraPairs, stN.aig.evalLit ρ q.1 ≠ stN.aig.evalLit ρ q.2 →
+            ∃ inv, invOpt = some inv ∧
+              ¬ Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)) := by
+      cases invOpt with
+      | none =>
+        exact ⟨[], hAEmb.trans hAP, rfl, Aig.extends_rfl _, hWfEmb, rfl, rfl, rfl,
+          (List.append_nil _).symm, by simp, fun _ h => by simp at h,
+          fun _ _ h => by simp at h, fun _ _ h => by simp at h⟩
+      | some inv =>
+        rcases embedStateRel_spec inv hExtEmb hWfEmb hCGP hCIP hBInv0 with
+          ⟨hAI, hSzI, hExtI, _, hWfI, hRelLt, hEvI⟩
+        refine ⟨[(_, 1)], hAI.trans (hAEmb.trans hAP), hSzI, hExtI, hWfI, rfl, rfl, rfl, rfl,
+          by simp, fun q hq => ?_, fun hPrevT inv' hSome => ?_, fun hPrevT q hq hDiff => ?_⟩
+        · simp only [List.mem_singleton] at hq; subst hq
+          exact ⟨hRelLt, by rw [show ((1 : UInt32) >>> 1).toNat = 0 from rfl]; omega⟩
+        · simp only [Option.some.injEq] at hSome; subst hSome
+          exact ⟨_, List.mem_cons_self,
+            hEvI ρ _ _ (hEvStP hPrevT).1 (hEvStP hPrevT).2, Aig.evalLit_one _ _⟩
+        · simp only [List.mem_singleton] at hq; subst hq
+          dsimp only [stN, unrollBaseLoop] at hDiff
+          rw [Aig.evalLit_one] at hDiff
+          exact ⟨inv, rfl, fun hI =>
+            hDiff ((hEvI ρ _ _ (hEvStP hPrevT).1 (hEvStP hPrevT).2).mpr hI)⟩
+    rcases hTail with ⟨extra, hAN, hSzN, hExtN, hWfN, hCGN, hCIN, hGdN, hPairsEq,
+      hExLen, hExWf, hExFwd, hExBwd⟩
+    have hExtPN : prev.aig ≤ stN.aig := Aig.extends_trans hExtEmb hExtN
+    refine ⟨hAN, ?_, hWfN, hGdN ▸ AigGrind.aig_extends_lit_lt hExtN hGdEmb,
+      fun i => hCGN ▸ AigGrind.aig_extends_lit_lt hExtN (hNGEmb i),
+      fun i => hCIN ▸ AigGrind.aig_extends_lit_lt hExtN (hNIEmb i),
+      ?_, ?_, ?_, ?_, ?_⟩
+    · rw [hSzN, hSzEmb, Nat.succ_mul]; dsimp only [invN] at *; omega
+    · intro q hq; rw [hPairsEq] at hq
+      rcases List.mem_append.mp hq with hq1 | hqEx
+      · rcases List.mem_append.mp hq1 with hqP | hqO
+        · exact ⟨AigGrind.aig_extends_lit_lt hExtPN (hRawP q hqP).1,
+                 AigGrind.aig_extends_lit_lt hExtPN (hRawP q hqP).2⟩
         · rcases List.mem_map.mp hqO with ⟨j, _, rfl⟩
-          exact ⟨hOGEmb j, hOIEmb j⟩
-      · rw [List.length_append, List.length_map, List.length_finRange]
-        have : t * (gold.nOut + 1) + gold.nOut ≤ (t + 1) * (gold.nOut + 1) := by
-          rw [Nat.add_mul, Nat.one_mul]; omega
-        omega
-      · intro hGdTrue
-        have hPrevTrue : prev.aig.evalLit ρ prev.guardLit = true := (hEvGdEmb.mp hGdTrue).1
-        have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
-        exact ⟨fun i => by rw [stateAt_succ]; exact (hEvGEmb hPrevTrue hAssT.1).1 i,
-               fun i => by rw [stateAt_succ]; exact (hEvIEmb hPrevTrue hAssT.2).1 i⟩
-      · intro hGdTrue
-        have hPrevTrue : prev.aig.evalLit ρ prev.guardLit = true := (hEvGdEmb.mp hGdTrue).1
-        have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
-        have hPairsPrev := hPairsP hPrevTrue
-        refine ⟨fun u hu j => ?_, fun _ hNone => by simp at hNone, fun q hq hDiff => ?_⟩
-        · by_cases hut : u < t
-          · rcases hPairsPrev.1 u hut j with ⟨q, hqM, hq1, hq2⟩
-            have hqWf := hRawP q hqM
-            refine ⟨q, List.mem_append.mpr (Or.inl hqM), ?_, ?_⟩
-            · rw [Aig.evalLit_extend_node hExtEmb hqWf.1, hq1]
-            · rw [Aig.evalLit_extend_node hExtEmb hqWf.2, hq2]
-          · have heq : u = t := by omega
-            subst heq
-            refine ⟨(emb.outG j, emb.outI j),
-              List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)), ?_, ?_⟩
-            · rw [(hEvGEmb hPrevTrue hAssT.1).2 j]; rfl
-            · rw [(hEvIEmb hPrevTrue hAssT.2).2 j]; rfl
-        · rcases List.mem_append.mp hq with hqP | hqO
-          · have hqWf := hRawP q hqP
-            rw [Aig.evalLit_extend_node hExtEmb hqWf.1,
-                Aig.evalLit_extend_node hExtEmb hqWf.2] at hDiff
-            rcases hPairsPrev.2.2 q hqP hDiff with ⟨u, hu, j, hD⟩ | ⟨inv, hSome, _⟩
+          exact ⟨AigGrind.aig_extends_lit_lt hExtN (hOGEmb j),
+                 AigGrind.aig_extends_lit_lt hExtN (hOIEmb j)⟩
+      · exact hExWf q hqEx
+    · change prev.rawPairs.length ≤ _ at hLenP
+      rw [hPairsEq, List.length_append, List.length_append, List.length_map,
+          List.length_finRange, Nat.succ_mul]; omega
+    · rw [hGdN, Aig.evalLit_extend_node hExtN hGdEmb]; exact hEvGdEquiv
+    · intro hGdTrue
+      rw [hGdN, Aig.evalLit_extend_node hExtN hGdEmb] at hGdTrue
+      have hPrevTrue := (hEvGdEmb.mp hGdTrue).1
+      have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
+      exact ⟨fun i => by rw [hCGN, Aig.evalLit_extend_node hExtN (hNGEmb i), stateAt_succ]
+                         exact (hEvGEmb hPrevTrue hAssT.1).1 i,
+             fun i => by rw [hCIN, Aig.evalLit_extend_node hExtN (hNIEmb i), stateAt_succ]
+                         exact (hEvIEmb hPrevTrue hAssT.2).1 i⟩
+    · intro hGdTrue
+      rw [hGdN, Aig.evalLit_extend_node hExtN hGdEmb] at hGdTrue
+      have hPrevTrue := (hEvGdEmb.mp hGdTrue).1
+      have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
+      have hPairsPrev := hPairsP hPrevTrue
+      refine ⟨fun u hu j => ?_, fun inv hSome u hu => ?_, fun q hq hDiff => ?_⟩
+      · rw [hPairsEq]
+        by_cases hut : u < t
+        · rcases hPairsPrev.1 u hut j with ⟨q, hqM, hq1, hq2⟩
+          exact ⟨q, List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hqM))),
+            (Aig.evalLit_extend_node hExtPN (hRawP q hqM).1).trans hq1,
+            (Aig.evalLit_extend_node hExtPN (hRawP q hqM).2).trans hq2⟩
+        · have : u = t := by omega
+          subst this
+          exact ⟨(emb.outG j, emb.outI j),
+            List.mem_append.mpr (Or.inl (List.mem_append.mpr
+              (Or.inr (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)))),
+            (Aig.evalLit_extend_node hExtN (hOGEmb j)).trans ((hEvGEmb hPrevTrue hAssT.1).2 j),
+            (Aig.evalLit_extend_node hExtN (hOIEmb j)).trans ((hEvIEmb hPrevTrue hAssT.2).2 j)⟩
+      · rw [hPairsEq]
+        by_cases hut : u < t
+        · rcases hPairsPrev.2.1 inv hSome u hut with ⟨q, hqM, hq1, hq2⟩
+          exact ⟨q, List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hqM))),
+            by rwa [Aig.evalLit_extend_node hExtPN (hRawP q hqM).1],
+            (Aig.evalLit_extend_node hExtPN (hRawP q hqM).2).trans hq2⟩
+        · have : u = t := by omega
+          subst this
+          rcases hExFwd hPrevTrue inv hSome with ⟨q, hqEx, hq1, hq2⟩
+          exact ⟨q, List.mem_append.mpr (Or.inr hqEx), hq1, hq2⟩
+      · rw [hPairsEq] at hq
+        rcases List.mem_append.mp hq with hq1 | hqEx
+        · rcases List.mem_append.mp hq1 with hqP | hqO
+          · rw [Aig.evalLit_extend_node hExtPN (hRawP q hqP).1,
+                Aig.evalLit_extend_node hExtPN (hRawP q hqP).2] at hDiff
+            rcases hPairsPrev.2.2 q hqP hDiff with ⟨u, hu, j, hD⟩ | ⟨inv, hSome, u, hu, hNI⟩
             · exact Or.inl ⟨u, Nat.lt_succ_of_lt hu, j, hD⟩
-            · simp at hSome
+            · exact Or.inr ⟨inv, hSome, u, Nat.lt_succ_of_lt hu, hNI⟩
           · rcases List.mem_map.mp hqO with ⟨j, _, rfl⟩
-            rw [(hEvGEmb hPrevTrue hAssT.1).2 j, (hEvIEmb hPrevTrue hAssT.2).2 j] at hDiff
+            rw [Aig.evalLit_extend_node hExtN (hOGEmb j),
+                Aig.evalLit_extend_node hExtN (hOIEmb j),
+                (hEvGEmb hPrevTrue hAssT.1).2 j, (hEvIEmb hPrevTrue hAssT.2).2 j] at hDiff
             exact Or.inl ⟨t, Nat.lt_succ_self t, j,
               fun h => hDiff (by simpa [runTrace] using h.symm)⟩
-    | some inv =>
-      dsimp only [unrollBaseLoop]
-      have hAtomsInv : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-          (stepRelAtomLits gold impl prev.curG prev.curI n >>> 1).toNat <
-            emb.aig.A + 1 + emb.aig.nodes.size := by
-        intro n h1 h2; rw [inv.atoms_ok] at h2
-        exact stepRelAtomLits_lt gold impl prev.curG prev.curI
-          (emb.aig.A + 1 + emb.aig.nodes.size)
-          (fun i => by rw [hAEmb, hSzEmb]; exact Nat.lt_of_lt_of_le (hCGP i) (by omega))
-          (fun i => by rw [hAEmb, hSzEmb]; exact Nat.lt_of_lt_of_le (hCIP i) (by omega)) n h1 h2
-      let resInv := appendSubAig emb.aig inv.aig (stepRelAtomLits gold impl prev.curG prev.curI)
-      have hAInv : resInv.1.A = A := by rw [appendSubAig_A, hAEmb, hAP]
-      have hSzInv : resInv.1.nodes.size = emb.aig.nodes.size + inv.aig.nodes.size :=
-        appendSubAig_size _ _ _
-      have hBInv : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + inv.aig.nodes.size) < 4294967296 := by
-        rw [hAEmb, hSzEmb]; dsimp only [invN, invNodeCount, prev] at hBStep; omega
-      have hWfInv : resInv.1.Wf := appendSubAig_wf hWfEmb inv.wf hAtomsInv hBInv
-      have hExtEmbInv : emb.aig ≤ resInv.1 := appendSubAig_extends _ _ _
-      have hExtPInv : prev.aig ≤ resInv.1 := Aig.extends_trans hExtEmb hExtEmbInv
-      have hInvLitLt : (resInv.2 inv.relLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size :=
-        appendSubAig_remap_lt hAtomsInv hBInv inv.relLit_wf
-      have hOneLt : ((1 : UInt32) >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-        rw [show ((1 : UInt32) >>> 1).toNat = 0 from by decide]; omega
-      have hEvInv : prev.aig.evalLit ρ prev.guardLit = true →
-          (resInv.1.evalLit ρ (resInv.2 inv.relLit) = true ↔
-            Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)) := by
-        intro hPrevTrue
-        have hAp := appendSubAig_evalLit hWfEmb inv.wf ρ hAtomsInv hBInv inv.relLit_wf
-        dsimp only at hAp
-        have hCongr : inv.aig.evalLit (fun n =>
-            if 1 ≤ n ∧ n ≤ inv.aig.A then
-              emb.aig.evalLit ρ (stepRelAtomLits gold impl prev.curG prev.curI n)
-            else false) inv.relLit =
-            inv.aig.evalLit (pairRegEnv (stateAt gold dec.1 trG t)
-              (stateAt impl dec.2.1 trI t)) inv.relLit := by
-          apply evalLit_congr_atoms
-          intro n h1 h2
-          simp only [h1, h2, and_self, ↓reduceIte]
-          rw [inv.atoms_ok] at h2
-          exact eval_stepRelAtomLits ρ prev.curG prev.curI _ _
-            (fun i => by
-              rw [Aig.evalLit_extend_node hExtEmb (hCGP i)]; exact (hEvStP hPrevTrue).1 i)
-            (fun i => by
-              rw [Aig.evalLit_extend_node hExtEmb (hCIP i)]; exact (hEvStP hPrevTrue).2 i)
-            n h1 h2
-        change resInv.1.evalLit ρ (resInv.2 inv.relLit) = true ↔ _
-        rw [hAp, hCongr, inv.rel_ok]
-      refine ⟨hAInv,
-        by rw [hSzInv, hSzEmb, Nat.succ_mul]; dsimp only [invNodeCount] at hSzP ⊢; omega, hWfInv,
-        by
-          rw [hAInv, ← hAP, ← hAEmb, hSzInv]
-          exact Nat.lt_of_lt_of_le hGdEmb
-            (Nat.add_le_add_left (Nat.le_add_right _ inv.aig.nodes.size) _),
-        fun i => by
-          rw [hAInv, ← hAP, ← hAEmb, hSzInv]
-          exact Nat.lt_of_lt_of_le (hNGEmb i)
-            (Nat.add_le_add_left (Nat.le_add_right _ inv.aig.nodes.size) _),
-        fun i => by
-          rw [hAInv, ← hAP, ← hAEmb, hSzInv]
-          exact Nat.lt_of_lt_of_le (hNIEmb i)
-            (Nat.add_le_add_left (Nat.le_add_right _ inv.aig.nodes.size) _),
-        ?_, ?_, ?_, ?_, ?_⟩
-      · intro q hq
-        rcases List.mem_append.mp hq with hq1 | hq2
-        · rcases List.mem_append.mp hq1 with hqP | hqO
-          · have h0 := hRawP q hqP
-            rw [hAInv, hSzInv, hSzEmb]; rw [hAP] at h0; omega
-          · rcases List.mem_map.mp hqO with ⟨j, _, rfl⟩
-            refine ⟨by
-                rw [hAInv, ← hAP, ← hAEmb, hSzInv]
-                exact Nat.lt_of_lt_of_le (hOGEmb j)
-                  (Nat.add_le_add_left (Nat.le_add_right _ inv.aig.nodes.size) _),
-              by
-                rw [hAInv, ← hAP, ← hAEmb, hSzInv]
-                exact Nat.lt_of_lt_of_le (hOIEmb j)
-                  (Nat.add_le_add_left (Nat.le_add_right _ inv.aig.nodes.size) _)⟩
-        · simp only [List.mem_singleton] at hq2
-          subst hq2; exact ⟨hInvLitLt, hOneLt⟩
-      · rw [List.length_append, List.length_append, List.length_map, List.length_finRange,
-            List.length_singleton]
-        have : t * (gold.nOut + 1) + (gold.nOut + 1) = (t + 1) * (gold.nOut + 1) := by
-          rw [Nat.add_mul, Nat.one_mul]
-        omega
-      · rw [Aig.evalLit_extend_node hExtEmbInv hGdEmb]; exact hEvGdEquiv
-      · intro hGdTrue
-        rw [Aig.evalLit_extend_node hExtEmbInv hGdEmb] at hGdTrue
-        have hPrevTrue : prev.aig.evalLit ρ prev.guardLit = true := (hEvGdEmb.mp hGdTrue).1
-        have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
-        refine ⟨fun i => ?_, fun i => ?_⟩
-        · rw [Aig.evalLit_extend_node hExtEmbInv (hNGEmb i), stateAt_succ]
-          exact (hEvGEmb hPrevTrue hAssT.1).1 i
-        · rw [Aig.evalLit_extend_node hExtEmbInv (hNIEmb i), stateAt_succ]
-          exact (hEvIEmb hPrevTrue hAssT.2).1 i
-      · intro hGdTrue
-        rw [Aig.evalLit_extend_node hExtEmbInv hGdEmb] at hGdTrue
-        have hPrevTrue : prev.aig.evalLit ρ prev.guardLit = true := (hEvGdEmb.mp hGdTrue).1
-        have hAssT := (hEvGdEquiv.mp hGdTrue).2.2.2 t (Nat.lt_succ_self t)
-        have hPairsPrev := hPairsP hPrevTrue
-        refine ⟨fun u hu j => ?_, fun inv' hSome u hu => ?_, fun q hq hDiff => ?_⟩
-        · by_cases hut : u < t
-          · rcases hPairsPrev.1 u hut j with ⟨q, hqM, hq1, hq2⟩
-            have hqWf := hRawP q hqM
-            refine ⟨q, List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hqM))), ?_, ?_⟩
-            · rw [Aig.evalLit_extend_node hExtPInv hqWf.1, hq1]
-            · rw [Aig.evalLit_extend_node hExtPInv hqWf.2, hq2]
-          · have heq : u = t := by omega
-            subst heq
-            refine ⟨(emb.outG j, emb.outI j),
-              List.mem_append.mpr (Or.inl (List.mem_append.mpr
-                (Or.inr (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)))), ?_, ?_⟩
-            · rw [Aig.evalLit_extend_node hExtEmbInv (hOGEmb j),
-                  (hEvGEmb hPrevTrue hAssT.1).2 j]; rfl
-            · rw [Aig.evalLit_extend_node hExtEmbInv (hOIEmb j),
-                  (hEvIEmb hPrevTrue hAssT.2).2 j]; rfl
-        · simp only [Option.some.injEq] at hSome
-          subst hSome
-          by_cases hut : u < t
-          · rcases hPairsPrev.2.1 inv rfl u hut with ⟨q, hqM, hq1, hq2⟩
-            have hqWf := hRawP q hqM
-            refine ⟨q, List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hqM))), ?_, ?_⟩
-            · rw [Aig.evalLit_extend_node hExtPInv hqWf.1, hq1]
-            · rw [Aig.evalLit_extend_node hExtPInv hqWf.2, hq2]
-          · have heq : u = t := by omega
-            subst heq
-            refine ⟨(resInv.2 inv.relLit, 1),
-              List.mem_append.mpr (Or.inr List.mem_cons_self), hEvInv hPrevTrue,
-              Aig.evalLit_one _ _⟩
-        · rcases List.mem_append.mp hq with hq1 | hq2
-          · rcases List.mem_append.mp hq1 with hqP | hqO
-            · have hqWf := hRawP q hqP
-              rw [Aig.evalLit_extend_node hExtPInv hqWf.1,
-                  Aig.evalLit_extend_node hExtPInv hqWf.2] at hDiff
-              rcases hPairsPrev.2.2 q hqP hDiff with ⟨u, hu, j, hD⟩ | ⟨inv', hSome, u, hu, hNI⟩
-              · exact Or.inl ⟨u, Nat.lt_succ_of_lt hu, j, hD⟩
-              · exact Or.inr ⟨inv', hSome, u, Nat.lt_succ_of_lt hu, hNI⟩
-            · rcases List.mem_map.mp hqO with ⟨j, _, rfl⟩
-              rw [Aig.evalLit_extend_node hExtEmbInv (hOGEmb j),
-                  Aig.evalLit_extend_node hExtEmbInv (hOIEmb j),
-                  (hEvGEmb hPrevTrue hAssT.1).2 j,
-                  (hEvIEmb hPrevTrue hAssT.2).2 j] at hDiff
-              exact Or.inl ⟨t, Nat.lt_succ_self t, j,
-                fun h => hDiff (by simpa [runTrace] using h.symm)⟩
-          · simp only [List.mem_singleton] at hq2
-            subst hq2
-            rw [Aig.evalLit_one] at hDiff
-            have hNot : ¬ Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t) := by
-              intro hI; exact hDiff ((hEvInv hPrevTrue).mpr hI)
-            exact Or.inr ⟨inv, rfl, t, Nat.lt_succ_self t, hNot⟩
+        · rcases hExBwd hPrevTrue q hqEx hDiff with ⟨inv, hSome, hNI⟩
+          exact Or.inr ⟨inv, hSome, t, Nat.lt_succ_self t, hNI⟩
 
 private theorem unrollStepLoop_spec {gold impl : SeqCircuit}
     (caG : CircuitAig gold) (caI : CircuitAig impl)
@@ -623,27 +538,19 @@ private theorem unrollStepLoop_spec {gold impl : SeqCircuit}
   intro A g0 curG0 curI0 st0
   dsimp only [kStepNodeBound] at hBound
   have hb0 : 2 * (A + 1) < 4294967296 := by omega
-  have hwf0 : g0.Wf := fun i hi => by simp [g0] at hi
-  have hCurG0 : ∀ i, (curG0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size := fun i => by
-    have h := lsr1_u32_two_mul_lt (k := 1 + i.val) (N := A + 1) (by omega) hb0
-    dsimp only [curG0, g0]; rw [h]; omega
-  have hCurI0 : ∀ i, (curI0 i >>> 1).toNat < g0.A + 1 + g0.nodes.size := fun i => by
-    have h := lsr1_u32_two_mul_lt (k := gold.nReg + 1 + i.val) (N := A + 1) (by omega) hb0
-    dsimp only [curI0, g0]; rw [h]; omega
+  rcases initRegLits_spec (gold := gold) (impl := impl) (m := k + 1) hb0 with
+    ⟨hwf0, hCurG0, hCurI0, hEv0⟩
   induction m with
   | zero =>
     dsimp only [unrollStepLoop, st0]
-    refine ⟨rfl, by simp [g0], hwf0, ?_, hCurG0, hCurI0, ?_, ?_⟩
-    · rw [show ((1 : UInt32) >>> 1).toNat = 0 from by decide]; dsimp only [g0]; omega
-    · rw [Aig.evalLit_one]
-      exact ⟨fun _ ht => by omega, fun _ => rfl⟩
-    · intro _
-      refine ⟨fun i => eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0,
-              fun i => eval_atom_two_mul (g := g0) ρ (by omega) (by simp [g0]; omega) hb0⟩
+    exact ⟨rfl, by simp [g0], hwf0,
+      by rw [show ((1 : UInt32) >>> 1).toNat = 0 from rfl]; dsimp [g0]; omega,
+      hCurG0, hCurI0,
+      by rw [Aig.evalLit_one]; exact ⟨fun _ ht => by omega, fun _ => rfl⟩,
+      fun _ => hEv0 ρ⟩
   | succ t ih =>
     have htLt : t < k + 1 := Nat.lt_succ_of_le (Nat.le_of_lt hm)
-    rcases ih (Nat.le_of_lt hm) with
-      ⟨hAP, hSzP, hWfP, hGdP, hCGP, hCIP, hEvGdP, hEvStP⟩
+    rcases ih (Nat.le_of_lt hm) with ⟨hAP, hSzP, hWfP, hGdP, hCGP, hCIP, hEvGdP, hEvStP⟩
     let prev := unrollStepLoop caG caI hIn hOut invOpt st0 t
     let dec := kUnrollDecode gold impl (k + 1) ρ
     let trG := padInputs dec.2.2
@@ -651,58 +558,44 @@ private theorem unrollStepLoop_spec {gold impl : SeqCircuit}
     let invN := invNodeCount invOpt
     let stepCost := (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) + (4 * gold.nOut + 1)
     have hPrevLe : prev.aig.nodes.size ≤ t * stepCost := by
-      dsimp only [stepCost, invN]
-      rw [Nat.add_assoc (caG.aig.nodes.size + caI.aig.nodes.size + 2 + _) (4 * gold.nOut) 1] at hSzP
-      exact hSzP
+      dsimp only [stepCost, invN]; rw [Nat.add_assoc _ (4 * gold.nOut) 1] at hSzP; exact hSzP
     have hStepBound : t * stepCost + stepCost ≤
-        (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-        k * (4 * gold.nOut + 1) := by
+        (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) + k * (4 * gold.nOut + 1) :=
       calc t * stepCost + stepCost
         _ = (t + 1) * stepCost := (Nat.succ_mul t stepCost).symm
         _ ≤ k * stepCost := Nat.mul_le_mul_right stepCost hm
-        _ = k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) + k * (4 * gold.nOut + 1) := by
-              dsimp only [stepCost]; exact Nat.mul_add k _ _
-        _ ≤ (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-              k * (4 * gold.nOut + 1) :=
-              Nat.add_le_add_right (Nat.mul_le_mul_right _ (Nat.le_succ k)) _
+        _ = k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
+              k * (4 * gold.nOut + 1) := Nat.mul_add k _ _
+        _ ≤ _ := Nat.add_le_add_right (Nat.mul_le_mul_right _ (Nat.le_succ k)) _
     have hBStep : 2 * (prev.aig.A + 1 + prev.aig.nodes.size + stepCost) < 4294967296 := by
       have hSum := Nat.le_trans (Nat.add_le_add_right hPrevLe stepCost) hStepBound
-      dsimp only [invN, stepCost] at hSum ⊢
-      rw [hAP]; omega
+      dsimp only [invN, stepCost] at hSum ⊢; rw [hAP]; omega
     have hInAtomsG : ∀ i : Fin gold.nIn,
         prev.aig.evalLit ρ (UInt32.ofNat
-          (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 + i.val))) = trG t i := by
-      intro i
+          (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 + i.val))) = trG t i := fun i => by
       rw [eval_unroll_in_atom ρ hAP (by rw [hAP]; exact hb0) t htLt i]
-      dsimp only [trG, dec, padInputs]
-      simp only [htLt, ↓reduceDIte]
-    have hBEmb : 2 * (prev.aig.A + 1 + prev.aig.nodes.size +
-        (caG.aig.nodes.size + caI.aig.nodes.size + 2)) < 4294967296 := by
-      dsimp only [stepCost] at hBStep; omega
+      simp [trG, dec, htLt]
     rcases embedCircStep_spec caG caI hIn hOut hWfP ρ htLt hAP hGdP hCGP hCIP
-        hBEmb (trG t) (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)
+        (by dsimp only [stepCost, prev] at hBStep ⊢; omega)
+        (trG t) (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)
         hInAtomsG (fun hGd i => (hEvStP hGd).1 i) (fun hGd i => (hEvStP hGd).2 i) with
       ⟨hAEmb, hSzEmb, hExtEmb, hWfEmb, hGdEmb, hNGEmb, hNIEmb, hOGEmb, hOIEmb,
        hEvGdEmb, hEvGEmb, hEvIEmb⟩
     let emb := embedCircStep caG caI hIn hOut prev.aig prev.guardLit prev.curG prev.curI t
     let lhsFn : Nat → UInt32 := fun j => if h : j < gold.nOut then emb.outG ⟨j, h⟩ else 0
     let rhsFn : Nat → UInt32 := fun j => if h : j < gold.nOut then emb.outI ⟨j, h⟩ else 0
-    have hlWf : ∀ j, j < gold.nOut →
-        (lhsFn j >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size :=
+    have hlWf : ∀ j, j < gold.nOut → (lhsFn j >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size :=
       fun j hj => by simp only [lhsFn, hj, ↓reduceDIte]; exact hOGEmb ⟨j, hj⟩
-    have hrWf : ∀ j, j < gold.nOut →
-        (rhsFn j >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size :=
+    have hrWf : ∀ j, j < gold.nOut → (rhsFn j >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size :=
       fun j hj => by simp only [rhsFn, hj, ↓reduceDIte]; exact hOIEmb ⟨j, hj⟩
     have hbEqs : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + 4 * gold.nOut) < 4294967296 := by
-      dsimp only [stepCost, prev] at hBStep
-      rw [hAEmb, hSzEmb]; omega
+      dsimp only [stepCost, prev] at hBStep; rw [hAEmb, hSzEmb]; omega
     have hEqsSpec := pushConjoinEqs_spec hWfEmb ρ gold.nOut hGdEmb hlWf hrWf hbEqs
     let pEqs := pushConjoinEqs emb.aig emb.guardLit lhsFn rhsFn gold.nOut
-    have hAEqs : pEqs.1.A = A := by rw [pushConjoinEqs_A, hAEmb, hAP]
+    have hAEqs : pEqs.1.A = A := (pushConjoinEqs_A _ _ _ _ _).trans (hAEmb.trans hAP)
     have hSzEqs : pEqs.1.nodes.size = emb.aig.nodes.size + 4 * gold.nOut :=
       pushConjoinEqs_size _ _ _ _ _
     have hExtEmbEqs : emb.aig ≤ pEqs.1 := pushConjoinEqs_extends _ _ _ _ _
-    have hExtPEqs : prev.aig ≤ pEqs.1 := Aig.extends_trans hExtEmb hExtEmbEqs
     have hEvEqs : pEqs.1.evalLit ρ pEqs.2 = true ↔
         (prev.aig.evalLit ρ prev.guardLit = true ∧
          gold.assume (trG t) (stateAt gold dec.1 trG t) ∧
@@ -710,214 +603,86 @@ private theorem unrollStepLoop_spec {gold impl : SeqCircuit}
          Bits.cast hOut (runTrace impl dec.2.1 trI t).2 = (runTrace gold dec.1 trG t).2) := by
       change pEqs.1.evalLit ρ pEqs.2 = true ↔ _
       rw [hEqsSpec.2.2, hEvGdEmb]
-      constructor
+      refine ⟨?_, ?_⟩
       · rintro ⟨⟨hGdP', hAGt, hAIt⟩, hOutJ⟩
-        refine ⟨hGdP', hAGt, hAIt, ?_⟩
-        funext j
+        refine ⟨hGdP', hAGt, hAIt, funext fun j => ?_⟩
         have hjEq : emb.aig.evalLit ρ (emb.outG j) = emb.aig.evalLit ρ (emb.outI j) := by
-          have hRawJ := hOutJ j.val j.isLt
-          simpa only [lhsFn, rhsFn, dite_eq_left j.isLt] using hRawJ
-        have h1 : emb.aig.evalLit ρ (emb.outG j) =
-            gold.outFn (trG t) (stateAt gold dec.1 trG t) j := (hEvGEmb hGdP' hAGt).2 j
-        have h2 : emb.aig.evalLit ρ (emb.outI j) =
-            Bits.cast hOut (impl.outFn (Bits.cast hIn.symm (trG t))
-              (stateAt impl dec.2.1 trI t)) j := (hEvIEmb hGdP' hAIt).2 j
-        rw [h1, h2] at hjEq
+          simpa only [lhsFn, rhsFn, dite_eq_left j.isLt] using hOutJ j.val j.isLt
+        rw [(hEvGEmb hGdP' hAGt).2 j, (hEvIEmb hGdP' hAIt).2 j] at hjEq
         simpa [runTrace] using hjEq.symm
       · rintro ⟨hGdP', hAGt, hAIt, hOutEq⟩
         refine ⟨⟨hGdP', hAGt, hAIt⟩, fun j hj => ?_⟩
-        have h1 : emb.aig.evalLit ρ (emb.outG ⟨j, hj⟩) =
-            gold.outFn (trG t) (stateAt gold dec.1 trG t) ⟨j, hj⟩ :=
-          (hEvGEmb hGdP' hAGt).2 ⟨j, hj⟩
-        have h2 : emb.aig.evalLit ρ (emb.outI ⟨j, hj⟩) =
-            Bits.cast hOut (impl.outFn (Bits.cast hIn.symm (trG t))
-              (stateAt impl dec.2.1 trI t)) ⟨j, hj⟩ :=
-          (hEvIEmb hGdP' hAIt).2 ⟨j, hj⟩
-        have hEqEmb : emb.aig.evalLit ρ (emb.outG ⟨j, hj⟩) =
-            emb.aig.evalLit ρ (emb.outI ⟨j, hj⟩) := by
-          rw [h1, h2]
-          simpa [runTrace] using (congrFun hOutEq ⟨j, hj⟩).symm
-        simpa only [lhsFn, rhsFn, dite_eq_left hj] using hEqEmb
-    cases invOpt with
-    | none =>
-      dsimp only [unrollStepLoop]
-      refine ⟨hAEqs,
-        by
-          let invNone : Option (StateRelAig gold impl Inv) := none
-          have h2 : caG.aig.nodes.size + caI.aig.nodes.size + 2 + 4 * gold.nOut ≤
-              caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount invNone +
-                4 * gold.nOut + 1 := by
-            dsimp only [invNodeCount, invNone]; omega
-          calc pEqs.1.nodes.size
-            _ = (unrollStepLoop caG caI hIn hOut invNone st0 t).aig.nodes.size +
-                  (caG.aig.nodes.size + caI.aig.nodes.size + 2 + 4 * gold.nOut) := by
-                  dsimp only [invNone]; rw [hSzEqs, hSzEmb]; omega
-            _ ≤ t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount invNone +
-                    4 * gold.nOut + 1) +
-                  (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount invNone +
-                    4 * gold.nOut + 1) :=
-                  Nat.add_le_add hSzP h2
-            _ = (t + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount invNone +
-                  4 * gold.nOut + 1) := (Nat.succ_mul _ _).symm,
-        hEqsSpec.1, hEqsSpec.2.1,
-        fun i => by
-          rw [hAEqs, ← hAP, ← hAEmb, hSzEqs]
-          exact Nat.lt_of_lt_of_le (hNGEmb i) (Nat.add_le_add_left (Nat.le_add_right _ _) _),
-        fun i => by
-          rw [hAEqs, ← hAP, ← hAEmb, hSzEqs]
-          exact Nat.lt_of_lt_of_le (hNIEmb i) (Nat.add_le_add_left (Nat.le_add_right _ _) _),
-        ?_, ?_⟩
-      · rw [hEvEqs, hEvGdP]
-        constructor
-        · rintro ⟨hPrev, hAGt, hAIt, hOutT⟩ u hu
-          by_cases hut : u < t
-          · exact hPrev u hut
-          · have heq : u = t := by omega
-            subst heq
-            exact ⟨hAGt, hAIt, hOutT, fun _ hSome => by simp at hSome⟩
-        · intro hAll
-          have htAll := hAll t (Nat.lt_succ_self t)
-          exact ⟨fun u hu => hAll u (Nat.lt_succ_of_lt hu), htAll.1, htAll.2.1, htAll.2.2.1⟩
-      · intro hGdTrue
-        change pEqs.1.evalLit ρ pEqs.2 = true at hGdTrue
-        have hEqs := hEvEqs.mp hGdTrue
-        refine ⟨fun i => ?_, fun i => ?_⟩
-        · rw [Aig.evalLit_extend_node hExtEmbEqs (hNGEmb i), stateAt_succ]
-          exact (hEvGEmb hEqs.1 hEqs.2.1).1 i
-        · rw [Aig.evalLit_extend_node hExtEmbEqs (hNIEmb i), stateAt_succ]
-          exact (hEvIEmb hEqs.1 hEqs.2.2.1).1 i
-    | some inv =>
-      dsimp only [unrollStepLoop]
-      have hAtomsInv : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-          (stepRelAtomLits gold impl prev.curG prev.curI n >>> 1).toNat <
-            pEqs.1.A + 1 + pEqs.1.nodes.size := by
-        intro n h1 h2; rw [inv.atoms_ok] at h2
-        exact stepRelAtomLits_lt gold impl prev.curG prev.curI (pEqs.1.A + 1 + pEqs.1.nodes.size)
-          (fun i => by
-            rw [hAEqs, hSzEqs, hSzEmb]; rw [hAP] at hCGP
-            exact Nat.lt_of_lt_of_le (hCGP i) (by omega))
-          (fun i => by
-            rw [hAEqs, hSzEqs, hSzEmb]; rw [hAP] at hCIP
-            exact Nat.lt_of_lt_of_le (hCIP i) (by omega))
-          n h1 h2
-      let resInv := appendSubAig pEqs.1 inv.aig (stepRelAtomLits gold impl prev.curG prev.curI)
-      have hAInv : resInv.1.A = A := by rw [appendSubAig_A, hAEqs]
-      have hSzInv : resInv.1.nodes.size = pEqs.1.nodes.size + inv.aig.nodes.size :=
-        appendSubAig_size _ _ _
-      have hBInv : 2 * (pEqs.1.A + 1 + pEqs.1.nodes.size + inv.aig.nodes.size) < 4294967296 := by
-        dsimp only [invN, invNodeCount, stepCost, prev] at hBStep
-        rw [hAEqs, hSzEqs, hSzEmb]; rw [hAP] at hBStep; omega
-      have hWfInv : resInv.1.Wf := appendSubAig_wf hEqsSpec.1 inv.wf hAtomsInv hBInv
-      have hExtEqsInv : pEqs.1 ≤ resInv.1 := appendSubAig_extends _ _ _
-      have hExtEmbInv : emb.aig ≤ resInv.1 := Aig.extends_trans hExtEmbEqs hExtEqsInv
-      have hInvLitLt : (resInv.2 inv.relLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size :=
-        appendSubAig_remap_lt hAtomsInv hBInv inv.relLit_wf
-      have hGdEqsLt : (pEqs.2 >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-        rw [hAInv, ← hAEqs, hSzInv]
-        exact Nat.lt_of_lt_of_le hEqsSpec.2.1 (Nat.add_le_add_left (Nat.le_add_right _ _) _)
-      let pInv := resInv.1.pushNode pEqs.2 (resInv.2 inv.relLit)
-      have hWfPInv : pInv.1.Wf := Aig.pushNode_wf hWfInv hGdEqsLt hInvLitLt
-      have hExtInvPInv : resInv.1 ≤ pInv.1 := Aig.pushNode_extends _ _ _
-      have hExtEmbPInv : emb.aig ≤ pInv.1 := Aig.extends_trans hExtEmbInv hExtInvPInv
-      have hAPInv : pInv.1.A = A := hAInv
-      have hSzPInv : pInv.1.nodes.size = resInv.1.nodes.size + 1 := by
-        simp only [pInv, Aig.pushNode, Array.size_push]
-      have hbInv : 2 * (resInv.1.A + 1 + resInv.1.nodes.size) < 4294967296 := by
-        dsimp only [invN, invNodeCount, stepCost, prev] at hBStep
-        rw [hAInv, hSzInv, hSzEqs, hSzEmb, ← hAEqs, pushConjoinEqs_A, hAEmb]
-        rw [hAP] at hBStep; omega
-      have hOutPInv : (pInv.2 >>> 1).toNat < pInv.1.A + 1 + pInv.1.nodes.size := by
-        rw [pushNode_out_lsr1 hbInv]
-        simp only [pInv, Aig.pushNode, Array.size_push]; omega
-      have hEvInv : prev.aig.evalLit ρ prev.guardLit = true →
-          (resInv.1.evalLit ρ (resInv.2 inv.relLit) = true ↔
-            Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)) := by
-        intro hPrevTrue
-        have hAp := appendSubAig_evalLit hEqsSpec.1 inv.wf ρ hAtomsInv hBInv inv.relLit_wf
-        dsimp only at hAp
-        have hCongr : inv.aig.evalLit (fun n =>
-            if 1 ≤ n ∧ n ≤ inv.aig.A then
-              pEqs.1.evalLit ρ (stepRelAtomLits gold impl prev.curG prev.curI n)
-            else false) inv.relLit =
-            inv.aig.evalLit (pairRegEnv (stateAt gold dec.1 trG t)
-              (stateAt impl dec.2.1 trI t)) inv.relLit := by
-          apply evalLit_congr_atoms
-          intro n h1 h2
-          simp only [h1, h2, and_self, ↓reduceIte]
-          rw [inv.atoms_ok] at h2
-          exact eval_stepRelAtomLits ρ prev.curG prev.curI _ _
-            (fun i => by
-              rw [Aig.evalLit_extend_node hExtPEqs (hCGP i)]; exact (hEvStP hPrevTrue).1 i)
-            (fun i => by
-              rw [Aig.evalLit_extend_node hExtPEqs (hCIP i)]; exact (hEvStP hPrevTrue).2 i)
-            n h1 h2
-        change resInv.1.evalLit ρ (resInv.2 inv.relLit) = true ↔ _
-        rw [hAp, hCongr, inv.rel_ok]
-      have hEvPInv : pInv.1.evalLit ρ pInv.2 = true ↔
-          (pEqs.1.evalLit ρ pEqs.2 = true ∧
-           Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t)) := by
-        have hP := Aig.pushNode_evalLit hWfInv ρ hGdEqsLt hInvLitLt hbInv
+        dsimp only [lhsFn, rhsFn]
+        rw [dite_eq_left hj, dite_eq_left hj,
+            (hEvGEmb hGdP' hAGt).2 ⟨j, hj⟩, (hEvIEmb hGdP' hAIt).2 ⟨j, hj⟩]
+        exact (congrFun hOutEq ⟨j, hj⟩).symm
+    have hBPeqs : 2 * (pEqs.1.A + 1 + pEqs.1.nodes.size + invNodeCount invOpt) < 4294967296 := by
+      dsimp only [stepCost, invN, prev, emb, pEqs] at hAEqs hSzEqs hSzEmb hAP hBStep ⊢
+      rw [hAEqs, hSzEqs, hSzEmb]; rw [hAP] at hBStep; omega
+    let stN := unrollStepLoop caG caI hIn hOut invOpt st0 (t + 1)
+    have hTail : stN.aig.A = A ∧
+        stN.aig.nodes.size ≤ pEqs.1.nodes.size + invN + 1 ∧
+        emb.aig ≤ stN.aig ∧ stN.aig.Wf ∧
+        (stN.guardLit >>> 1).toNat < stN.aig.A + 1 + stN.aig.nodes.size ∧
+        stN.curG = emb.nextG ∧ stN.curI = emb.nextI ∧
+        (stN.aig.evalLit ρ stN.guardLit = true ↔
+          pEqs.1.evalLit ρ pEqs.2 = true ∧
+          (∀ inv, invOpt = some inv →
+            Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t))) := by
+      cases invOpt with
+      | none =>
+        refine ⟨hAEqs, Nat.le_add_right _ _, hExtEmbEqs, hEqsSpec.1, hEqsSpec.2.1, rfl, rfl, ?_⟩
+        change pEqs.1.evalLit ρ pEqs.2 = true ↔ _
+        exact ⟨fun h => ⟨h, fun _ hs => by simp at hs⟩, fun h => h.1⟩
+      | some inv =>
+        rcases embedStateRel_spec inv (Aig.extends_trans hExtEmb hExtEmbEqs) hEqsSpec.1 hCGP hCIP
+          hBPeqs with ⟨hAInv, hSzInv, hExtEqsInv, _, hWfInv, hInvLitLt, hEvInv⟩
+        let resInv := appendSubAig pEqs.1 inv.aig (stepRelAtomLits gold impl prev.curG prev.curI)
+        have hGdEqsLt : (pEqs.2 >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size :=
+          AigGrind.aig_extends_lit_lt hExtEqsInv hEqsSpec.2.1
+        have hbInv : 2 * (resInv.1.A + 1 + resInv.1.nodes.size) < 4294967296 := by
+          dsimp only [invNodeCount] at hBPeqs; rw [hAInv, hSzInv]; omega
+        let pInv := resInv.1.pushNode pEqs.2 (resInv.2 inv.relLit)
+        have hExtP : resInv.1 ≤ pInv.1 := Aig.pushNode_extends _ _ _
+        have hSzPInv : pInv.1.nodes.size = pEqs.1.nodes.size + inv.aig.nodes.size + 1 := by
+          dsimp only [pInv, Aig.pushNode]; rw [Array.size_push, hSzInv]
+        have hOutPInv : (pInv.2 >>> 1).toNat < pInv.1.A + 1 + pInv.1.nodes.size := by
+          have hOut := pushNode_out_lsr1 (lhs := pEqs.2) (rhs := resInv.2 inv.relLit) hbInv
+          change (pInv.2 >>> 1).toNat = _ at hOut
+          rw [hOut]; dsimp only [pInv, Aig.pushNode]; rw [Array.size_push]; omega
+        refine ⟨hAInv.trans hAEqs, Nat.le_of_eq hSzPInv,
+          Aig.extends_trans (Aig.extends_trans hExtEmbEqs hExtEqsInv) hExtP,
+          Aig.pushNode_wf hWfInv hGdEqsLt hInvLitLt, hOutPInv, rfl, rfl, ?_⟩
         change pInv.1.evalLit ρ pInv.2 = true ↔ _
-        rw [hP, Aig.evalLit_extend_node hExtEqsInv hEqsSpec.2.1, Bool.and_eq_true]
-        constructor
-        · rintro ⟨hEqsOk, hInvOk⟩
-          have hPrevTrue := (hEvEqs.mp hEqsOk).1
-          exact ⟨hEqsOk, (hEvInv hPrevTrue).mp hInvOk⟩
-        · rintro ⟨hEqsOk, hInvOk⟩
-          have hPrevTrue := (hEvEqs.mp hEqsOk).1
-          exact ⟨hEqsOk, (hEvInv hPrevTrue).mpr hInvOk⟩
-      refine ⟨hAPInv,
-        by
-          have h2 : caG.aig.nodes.size + caI.aig.nodes.size + 2 + 4 * gold.nOut +
-                inv.aig.nodes.size + 1 ≤
-              caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount (some inv) +
-                4 * gold.nOut + 1 := by
-            dsimp only [invNodeCount]; omega
-          calc pInv.1.nodes.size
-            _ = (unrollStepLoop caG caI hIn hOut (some inv) st0 t).aig.nodes.size +
-                  (caG.aig.nodes.size + caI.aig.nodes.size + 2 + 4 * gold.nOut +
-                    inv.aig.nodes.size + 1) := by
-                  rw [hSzPInv, hSzInv, hSzEqs, hSzEmb]; omega
-            _ ≤ t * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount (some inv) +
-                    4 * gold.nOut + 1) +
-                  (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invNodeCount (some inv) +
-                    4 * gold.nOut + 1) :=
-                  Nat.add_le_add hSzP h2
-            _ = (t + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 +
-                  invNodeCount (some inv) + 4 * gold.nOut + 1) :=
-                  (Nat.succ_mul _ _).symm,
-        hWfPInv, hOutPInv,
-        fun i => by
-          rw [hAPInv, ← hAP, ← hAEmb, hSzPInv, hSzInv, hSzEqs]
-          exact Nat.lt_of_lt_of_le (hNGEmb i) (Nat.add_le_add_left
-            (Nat.le_trans (Nat.le_add_right _ _)
-              (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_succ _))) _),
-        fun i => by
-          rw [hAPInv, ← hAP, ← hAEmb, hSzPInv, hSzInv, hSzEqs]
-          exact Nat.lt_of_lt_of_le (hNIEmb i) (Nat.add_le_add_left
-            (Nat.le_trans (Nat.le_add_right _ _)
-              (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_succ _))) _),
-        ?_, ?_⟩
-      · rw [hEvPInv, hEvEqs, hEvGdP]
-        constructor
-        · rintro ⟨⟨hPrev, hAGt, hAIt, hOutT⟩, hInvT⟩ u hu
-          by_cases hut : u < t
-          · exact hPrev u hut
-          · have heq : u = t := by omega
-            subst heq
-            exact ⟨hAGt, hAIt, hOutT, fun _ _ => hInvT⟩
-        · intro hAll
-          have htAll := hAll t (Nat.lt_succ_self t)
-          exact ⟨⟨fun u hu => hAll u (Nat.lt_succ_of_lt hu), htAll.1, htAll.2.1, htAll.2.2.1⟩,
-            htAll.2.2.2 inv rfl⟩
-      · intro hGdTrue
-        change pInv.1.evalLit ρ pInv.2 = true at hGdTrue
-        have hEqs := hEvEqs.mp (hEvPInv.mp hGdTrue).1
-        refine ⟨fun i => ?_, fun i => ?_⟩
-        · rw [Aig.evalLit_extend_node hExtEmbPInv (hNGEmb i), stateAt_succ]
-          exact (hEvGEmb hEqs.1 hEqs.2.1).1 i
-        · rw [Aig.evalLit_extend_node hExtEmbPInv (hNIEmb i), stateAt_succ]
-          exact (hEvIEmb hEqs.1 hEqs.2.2.1).1 i
+        rw [Aig.pushNode_evalLit hWfInv ρ hGdEqsLt hInvLitLt hbInv,
+            Aig.evalLit_extend_node hExtEqsInv hEqsSpec.2.1, Bool.and_eq_true]
+        refine ⟨fun ⟨h1, h2⟩ => ⟨h1, fun inv' hs => ?_⟩,
+                fun ⟨h1, h2⟩ => ⟨h1, ?_⟩⟩
+        · simp only [Option.some.injEq] at hs; subst hs
+          have hPT := (hEvEqs.mp h1).1
+          exact (hEvInv ρ _ _ (hEvStP hPT).1 (hEvStP hPT).2).mp h2
+        · have hPT := (hEvEqs.mp h1).1
+          exact (hEvInv ρ _ _ (hEvStP hPT).1 (hEvStP hPT).2).mpr (h2 inv rfl)
+    rcases hTail with ⟨hAN, hSzN, hExtN, hWfN, hGdN, hCGN, hCIN, hEvN⟩
+    refine ⟨hAN, ?_, hWfN, hGdN,
+      fun i => hCGN ▸ AigGrind.aig_extends_lit_lt hExtN (hNGEmb i),
+      fun i => hCIN ▸ AigGrind.aig_extends_lit_lt hExtN (hNIEmb i),
+      ?_, ?_⟩
+    · dsimp only [stN, invN, stepCost, prev, emb, pEqs] at hPrevLe hSzEqs hSzEmb hSzN ⊢
+      rw [hSzEqs, hSzEmb] at hSzN; rw [Nat.succ_mul]; omega
+    · rw [hEvN, hEvEqs, hEvGdP]
+      exact ⟨fun ⟨⟨hPrev, hAGt, hAIt, hOutT⟩, hInvT⟩ u hu =>
+        if hut : u < t then hPrev u hut else (by omega : u = t) ▸ ⟨hAGt, hAIt, hOutT, hInvT⟩,
+        fun hAll =>
+          let htAll := hAll t (Nat.lt_succ_self t)
+          ⟨⟨fun u hu => hAll u (Nat.lt_succ_of_lt hu), htAll.1, htAll.2.1, htAll.2.2.1⟩,
+            htAll.2.2.2⟩⟩
+    · intro hGdTrue
+      have hEqs := hEvEqs.mp (hEvN.mp hGdTrue).1
+      exact ⟨fun i => by rw [hCGN, Aig.evalLit_extend_node hExtN (hNGEmb i), stateAt_succ]
+                         exact (hEvGEmb hEqs.1 hEqs.2.1).1 i,
+             fun i => by rw [hCIN, Aig.evalLit_extend_node hExtN (hNIEmb i), stateAt_succ]
+                         exact (hEvIEmb hEqs.1 hEqs.2.2.1).1 i⟩
 
 /-! ## 3. Soundness, Completeness & Counterexample Soundness -/
 
@@ -935,85 +700,143 @@ theorem unrollKBaseBuild_wf {gold impl : SeqCircuit}
   rcases hSpec with ⟨_, _, hWf, hGd, _, _, hRaw, _, _, _, _⟩
   exact pushGuardedPairs_wf hWf hGd hRaw
 
-theorem unrollKStepBuild_wf {gold impl : SeqCircuit}
+private theorem unrollKStepBuild_eval {gold impl : SeqCircuit}
     (caG : CircuitAig gold) (caI : CircuitAig impl)
     (hIn : impl.nIn = gold.nIn) (hOut : impl.nOut = gold.nOut)
     {Inv : Bits gold.nReg → Bits impl.nReg → Prop}
     (invOpt : Option (StateRelAig gold impl Inv)) (k : Nat)
-    (hBound : 2 * kStepNodeBound caG caI k (invNodeCount invOpt) < 4294967296) :
-    (unrollKStepBuild caG caI hIn hOut invOpt k).orig.Wf := by
+    (hBound : 2 * kStepNodeBound caG caI k (invNodeCount invOpt) < 4294967296)
+    (ρ : Nat → Bool) :
+    let m := unrollKStepBuild caG caI hIn hOut invOpt k
+    let dec := kUnrollDecode gold impl (k + 1) ρ
+    let trG := padInputs dec.2.2
+    let trI := fun t => Bits.cast hIn.symm (trG t)
+    m.orig.Wf ∧
+    ((∀ t, t < k + 1 → gold.assume (trG t) (stateAt gold dec.1 trG t) ∧
+                       impl.assume (trI t) (stateAt impl dec.2.1 trI t)) →
+     (∀ t, t < k →
+       Bits.cast hOut (runTrace impl dec.2.1 trI t).2 = (runTrace gold dec.1 trG t).2 ∧
+       (∀ inv, invOpt = some inv → Inv (stateAt gold dec.1 trG t) (stateAt impl dec.2.1 trI t))) →
+     (∀ j : Fin gold.nOut, ∃ q ∈ m.outs,
+       m.orig.evalLit ρ q.1 = (runTrace gold dec.1 trG k).2 j ∧
+       m.orig.evalLit ρ q.2 = Bits.cast hOut (runTrace impl dec.2.1 trI k).2 j) ∧
+     (∀ inv, invOpt = some inv → ∃ q ∈ m.outs,
+       (m.orig.evalLit ρ q.1 = true ↔
+         Inv (stateAt gold dec.1 trG k) (stateAt impl dec.2.1 trI k)) ∧
+       m.orig.evalLit ρ q.2 = true)) := by
   let A := gold.nReg + impl.nReg + (k + 1) * gold.nIn
   let g0 : Aig := { A := A, nodes := #[] }
   let curG0 : Fin gold.nReg → UInt32 := fun i => UInt32.ofNat (2 * (1 + i.val))
   let curI0 : Fin impl.nReg → UInt32 := fun i => UInt32.ofNat (2 * (gold.nReg + 1 + i.val))
   let st0 : StepUnrollState gold impl := { aig := g0, curG := curG0, curI := curI0, guardLit := 1 }
   let stK := unrollStepLoop caG caI hIn hOut invOpt st0 k
-  have hLoop := unrollStepLoop_spec caG caI hIn hOut invOpt k k (Nat.le_refl k)
-    hBound (fun _ => false)
-  rcases hLoop with ⟨hAK, hSzK, hWfK, hGdK, hCGK, hCIK, _, _⟩
+  rcases unrollStepLoop_spec caG caI hIn hOut invOpt k k (Nat.le_refl k) hBound ρ with
+    ⟨hAK, hSzK, hWfK, hGdK, hCGK, hCIK, hEvGdK, hEvStK⟩
   dsimp only [kStepNodeBound] at hBound
   let invN := invNodeCount invOpt
+  let dec := kUnrollDecode gold impl (k + 1) ρ
+  let trG := padInputs dec.2.2
+  let trI := fun t => Bits.cast hIn.symm (trG t)
+  have hArith : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
+      (caG.aig.nodes.size + caI.aig.nodes.size + 2) + invN ≤
+      (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) + k * (4 * gold.nOut + 1) := by
+    simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
   have hSzK' : stK.aig.nodes.size ≤
       k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) := hSzK
   have hAK' : stK.aig.A = A := hAK
   have hEmbB : 2 * (stK.aig.A + 1 + stK.aig.nodes.size +
       (caG.aig.nodes.size + caI.aig.nodes.size + 2)) < 4294967296 := by
-    have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-        (caG.aig.nodes.size + caI.aig.nodes.size + 2) ≤
-        (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-          k * (4 * gold.nOut + 1) := by
-      simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-    dsimp only [invN, A] at hSzK' h1 ⊢
-    rw [hAK']; omega
-  rcases embedCircStep_spec caG caI hIn hOut hWfK (fun _ => false) (Nat.lt_succ_self k) hAK
-      hGdK hCGK hCIK hEmbB (fun _ => false)
-      (fun i => stK.aig.evalLit (fun _ => false) (stK.curG i))
-      (fun i => stK.aig.evalLit (fun _ => false) (stK.curI i))
-      (fun _ => eval_unroll_in_atom (fun _ => false) hAK (by rw [hAK]; omega) k
-        (Nat.lt_succ_self k) _)
-      (fun _ _ => rfl) (fun _ _ => rfl) with
-    ⟨hAE, hSzE, _, hWfE, hGdE, _, _, hOGE, hOIE, _, _, _⟩
+    dsimp only [invN, A] at hSzK' hArith ⊢; rw [hAK']; omega
+  have hInK : ∀ i : Fin gold.nIn,
+      stK.aig.evalLit ρ (UInt32.ofNat
+        (2 * (gold.nReg + impl.nReg + k * gold.nIn + 1 + i.val))) = trG k i := fun i => by
+    rw [eval_unroll_in_atom ρ hAK (by rw [hAK]; omega) k (Nat.lt_succ_self k) i]
+    simp [trG, dec]
+  rcases embedCircStep_spec caG caI hIn hOut hWfK ρ (Nat.lt_succ_self k) hAK
+      hGdK hCGK hCIK hEmbB (trG k) (stateAt gold dec.1 trG k) (stateAt impl dec.2.1 trI k)
+      hInK (fun hGd i => (hEvStK hGd).1 i) (fun hGd i => (hEvStK hGd).2 i) with
+    ⟨hAE, hSzE, hExtE, hWfE, hGdE, _, _, hOGE, hOIE, hEvGdE, hEvGE, hEvIE⟩
   let emb := embedCircStep caG caI hIn hOut stK.aig stK.guardLit stK.curG stK.curI k
-  dsimp only [unrollKStepBuild]
-  cases invOpt with
-  | none =>
-    exact pushGuardedPairs_wf hWfE hGdE (fun q hq => by
-      rcases List.mem_map.mp hq with ⟨j, _, rfl⟩; exact ⟨hOGE j, hOIE j⟩)
-  | some inv =>
-    have hAtomsInv : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-        (stepRelAtomLits gold impl stK.curG stK.curI n >>> 1).toNat <
-          emb.aig.A + 1 + emb.aig.nodes.size := by
-      intro n h1 h2; rw [inv.atoms_ok] at h2
-      exact stepRelAtomLits_lt gold impl stK.curG stK.curI (emb.aig.A + 1 + emb.aig.nodes.size)
-        (fun i => by rw [hAE, hSzE]; exact Nat.lt_of_lt_of_le (hCGK i) (by omega))
-        (fun i => by rw [hAE, hSzE]; exact Nat.lt_of_lt_of_le (hCIK i) (by omega)) n h1 h2
-    have hBInv : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + inv.aig.nodes.size) < 4294967296 := by
-      have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-          (caG.aig.nodes.size + caI.aig.nodes.size + 2) + invN ≤
-          (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-            k * (4 * gold.nOut + 1) := by
-        simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-      dsimp only [invN, invNodeCount, A] at hSzK h1 hBound ⊢
-      rw [hAE, hSzE, hAK]; omega
-    let resInv := appendSubAig emb.aig inv.aig (stepRelAtomLits gold impl stK.curG stK.curI)
-    have hWfInv : resInv.1.Wf := appendSubAig_wf hWfE inv.wf hAtomsInv hBInv
-    have hAInv : resInv.1.A = emb.aig.A := appendSubAig_A _ _ _
-    have hSzInv : resInv.1.nodes.size = emb.aig.nodes.size + inv.aig.nodes.size :=
-      appendSubAig_size _ _ _
-    have hGdInv : (emb.guardLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-      rw [hAInv, hSzInv]
-      exact Nat.lt_of_lt_of_le hGdE (Nat.add_le_add_left (Nat.le_add_right _ _) _)
-    have hRelLt : (resInv.2 inv.relLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size :=
-      appendSubAig_remap_lt hAtomsInv hBInv inv.relLit_wf
-    have hOneLt : ((1 : UInt32) >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-      rw [show ((1 : UInt32) >>> 1).toNat = 0 from by decide]; omega
-    exact pushGuardedPairs_wf hWfInv hGdInv (fun q hq => by
-      rcases List.mem_append.mp hq with hqO | hqI
-      · rcases List.mem_map.mp hqO with ⟨j, _, rfl⟩
-        rw [hAInv, hSzInv]
-        exact ⟨Nat.lt_of_lt_of_le (hOGE j) (Nat.add_le_add_left (Nat.le_add_right _ _) _),
-               Nat.lt_of_lt_of_le (hOIE j) (Nat.add_le_add_left (Nat.le_add_right _ _) _)⟩
-      · simp only [List.mem_singleton] at hqI; subst hqI; exact ⟨hRelLt, hOneLt⟩)
+  have hBInvK : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + invNodeCount invOpt) < 4294967296 := by
+    change emb.aig.A = stK.aig.A at hAE
+    change emb.aig.nodes.size = _ at hSzE
+    dsimp only [invN, A] at hSzK' hArith ⊢
+    rw [hAE, hSzE, hAK']; omega
+  let outPairs := (List.finRange gold.nOut).map fun j => (emb.outG j, emb.outI j)
+  have hPre : ∃ (gPre : Aig) (pairs : List (UInt32 × UInt32)),
+      unrollKStepBuild caG caI hIn hOut invOpt k =
+        ⟨(pushGuardedPairs gPre emb.guardLit pairs).1,
+         (pushGuardedPairs gPre emb.guardLit pairs).2⟩ ∧
+      emb.aig ≤ gPre ∧ gPre.Wf ∧
+      gPre.A = A ∧ gPre.nodes.size = emb.aig.nodes.size + invN ∧
+      pairs.length ≤ gold.nOut + 1 ∧
+      (∀ p ∈ pairs,
+        (p.1 >>> 1).toNat < gPre.A + 1 + gPre.nodes.size ∧
+        (p.2 >>> 1).toNat < gPre.A + 1 + gPre.nodes.size) ∧
+      (∀ j : Fin gold.nOut, (emb.outG j, emb.outI j) ∈ pairs) ∧
+      (stK.aig.evalLit ρ stK.guardLit = true →
+        ∀ inv, invOpt = some inv → ∃ p ∈ pairs,
+          (gPre.evalLit ρ p.1 = true ↔
+            Inv (stateAt gold dec.1 trG k) (stateAt impl dec.2.1 trI k)) ∧
+          gPre.evalLit ρ p.2 = true) := by
+    cases invOpt with
+    | none =>
+      exact ⟨emb.aig, outPairs, rfl, Aig.extends_rfl _, hWfE, hAE.trans hAK, rfl,
+        by simp [outPairs],
+        fun p hp => by rcases List.mem_map.mp hp with ⟨j, _, rfl⟩; exact ⟨hOGE j, hOIE j⟩,
+        fun j => List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩,
+        fun _ _ hs => by simp at hs⟩
+    | some inv =>
+      rcases embedStateRel_spec inv hExtE hWfE hCGK hCIK hBInvK with
+        ⟨hAI, hSzI, hExtI, _, hWfI, hRelLt, hEvI⟩
+      refine ⟨_, outPairs ++ [(_, 1)], rfl, hExtI, hWfI, hAI.trans (hAE.trans hAK), hSzI,
+        by simp [outPairs], fun p hp => ?_,
+        fun j => List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩)),
+        fun hLT inv' hs => ?_⟩
+      · rcases List.mem_append.mp hp with hpO | hpI
+        · rcases List.mem_map.mp hpO with ⟨j, _, rfl⟩
+          exact ⟨AigGrind.aig_extends_lit_lt hExtI (hOGE j),
+                 AigGrind.aig_extends_lit_lt hExtI (hOIE j)⟩
+        · simp only [List.mem_singleton] at hpI; subst hpI
+          exact ⟨hRelLt, by rw [show ((1 : UInt32) >>> 1).toNat = 0 from rfl]; omega⟩
+      · simp only [Option.some.injEq] at hs; subst hs
+        exact ⟨_, List.mem_append.mpr (Or.inr List.mem_cons_self),
+          hEvI ρ _ _ (hEvStK hLT).1 (hEvStK hLT).2, Aig.evalLit_one _ _⟩
+  rcases hPre with ⟨gPre, pairs, hBuildEq, hExtPre, hWfPre, hAPre, hSzPre, hLenPre,
+    hPairsWf, hMemOut, hMemInv⟩
+  have hGdPre : (emb.guardLit >>> 1).toNat < gPre.A + 1 + gPre.nodes.size :=
+    AigGrind.aig_extends_lit_lt hExtPre hGdE
+  dsimp only; rw [hBuildEq]
+  refine ⟨pushGuardedPairs_wf hWfPre hGdPre hPairsWf, fun hAss hPrev => ?_⟩
+  have hLT : stK.aig.evalLit ρ stK.guardLit = true := hEvGdK.mpr fun t ht =>
+    ⟨(hAss t (Nat.lt_succ_of_lt ht)).1, (hAss t (Nat.lt_succ_of_lt ht)).2,
+     (hPrev t ht).1, (hPrev t ht).2⟩
+  have hAssK := hAss k (Nat.lt_succ_self k)
+  have hGdTrue : gPre.evalLit ρ emb.guardLit = true :=
+    (Aig.evalLit_extend_node hExtPre hGdE).trans (hEvGdE.mpr ⟨hLT, hAssK.1, hAssK.2⟩)
+  have hPgp := pushGuardedPairs_spec hWfPre ρ hGdPre hPairsWf (by
+    dsimp only [invN, A] at hSzK' hArith hSzPre hAPre ⊢
+    rw [hAPre, hSzPre, hSzE]; omega)
+  refine ⟨fun j => ?_, fun inv hs => ?_⟩
+  · rcases hPgp.1 _ (hMemOut j) with ⟨q, hqM, hq1, hq2⟩
+    exact ⟨q, hqM,
+      by rw [hq1, hGdTrue, Bool.true_and, Aig.evalLit_extend_node hExtPre (hOGE j),
+             (hEvGE hLT hAssK.1).2 j]; rfl,
+      by rw [hq2, hGdTrue, Bool.true_and, Aig.evalLit_extend_node hExtPre (hOIE j),
+             (hEvIE hLT hAssK.2).2 j]; rfl⟩
+  · rcases hMemInv hLT inv hs with ⟨p, hpM, hp1, hp2⟩
+    rcases hPgp.1 p hpM with ⟨q, hqM, hq1, hq2⟩
+    exact ⟨q, hqM, by rw [hq1, hGdTrue, Bool.true_and]; exact hp1,
+      by rw [hq2, hGdTrue, Bool.true_and, hp2]⟩
+
+theorem unrollKStepBuild_wf {gold impl : SeqCircuit}
+    (caG : CircuitAig gold) (caI : CircuitAig impl)
+    (hIn : impl.nIn = gold.nIn) (hOut : impl.nOut = gold.nOut)
+    {Inv : Bits gold.nReg → Bits impl.nReg → Prop}
+    (invOpt : Option (StateRelAig gold impl Inv)) (k : Nat)
+    (hBound : 2 * kStepNodeBound caG caI k (invNodeCount invOpt) < 4294967296) :
+    (unrollKStepBuild caG caI hIn hOut invOpt k).orig.Wf :=
+  (unrollKStepBuild_eval caG caI hIn hOut invOpt k hBound (fun _ => false)).1
 
 /-- Soundness of `unrollKBaseBuild`: `MiterEquiv` implies `KIndBase`. -/
 theorem unrollKBaseBuild_sound {gold impl : SeqCircuit}
@@ -1029,26 +852,21 @@ theorem unrollKBaseBuild_sound {gold impl : SeqCircuit}
       (fun sG sI => ∀ inv, invOpt = some inv → Inv sG sI) := by
   intro sG0 sI0 inps hIG hII hR0 hAG hAI t
   let ρ := kUnrollEnv sG0 sI0 inps
-  have hDec := kUnrollDecode_kUnrollEnv sG0 sI0 inps
   have hSpec := unrollBaseLoop_spec caG caI hIn hOut initAig invOpt k k (Nat.le_refl k) hBound ρ
-  rw [hDec] at hSpec
+  rw [kUnrollDecode_kUnrollEnv] at hSpec
   rcases hSpec with ⟨hA, hSz, hWf, hGd, _, _, hRaw, hLen, hEvGd, _, hPairs⟩
-  have hGdTrue : _ := hEvGd.mpr ⟨hIG, hII, hR0, fun u hu =>
-    ⟨by simpa using hAG ⟨u, hu⟩, by simpa using hAI ⟨u, hu⟩⟩⟩
+  have hGdTrue := hEvGd.mpr ⟨hIG, hII, hR0, fun u hu => ⟨hAG ⟨u, hu⟩, hAI ⟨u, hu⟩⟩⟩
   dsimp only [kBaseNodeBound] at hBound
-  have hPgp := pushGuardedPairs_spec hWf ρ hGd hRaw
-    (by have hLen2 := Nat.mul_le_mul_left 2 hLen; rw [hA]; omega)
+  have hPgp := pushGuardedPairs_spec hWf ρ hGd hRaw (by rw [hA]; omega)
   have hPairSpec := hPairs hGdTrue
-  refine ⟨?_, ?_⟩
-  · funext j
-    rcases hPairSpec.1 t.val t.isLt j with ⟨p, hpM, hp1, hp2⟩
+  refine ⟨funext fun j => ?_, fun inv hSome => ?_⟩
+  · rcases hPairSpec.1 t.val t.isLt j with ⟨p, hpM, hp1, hp2⟩
     rcases hPgp.1 p hpM with ⟨q, hqM, hq1, hq2⟩
     have hEq := hm ρ q hqM
     dsimp only [unrollKBaseBuild] at hEq
     rw [hq1, hq2, hGdTrue, Bool.true_and, Bool.true_and, hp1, hp2] at hEq
     exact hEq.symm
-  · intro inv hSome
-    rcases hPairSpec.2.1 inv hSome t.val t.isLt with ⟨p, hpM, hp1, hp2⟩
+  · rcases hPairSpec.2.1 inv hSome t.val t.isLt with ⟨p, hpM, hp1, hp2⟩
     rcases hPgp.1 p hpM with ⟨q, hqM, hq1, hq2⟩
     have hEq := hm ρ q hqM
     dsimp only [unrollKBaseBuild] at hEq
@@ -1067,176 +885,17 @@ theorem unrollKStepBuild_sound {gold impl : SeqCircuit}
       (fun sG sI => ∀ inv, invOpt = some inv → Inv sG sI) := by
   intro sG sI inps hAG hAI hPrev
   let ρ := kUnrollEnv sG sI inps
-  have hDec := kUnrollDecode_kUnrollEnv sG sI inps
-  have hLoop := unrollStepLoop_spec caG caI hIn hOut invOpt k k (Nat.le_refl k) hBound ρ
-  rw [hDec] at hLoop
-  rcases hLoop with ⟨hAK, hSzK, hWfK, hGdK, hCGK, hCIK, hEvGdK, hEvStK⟩
-  dsimp only [kStepNodeBound] at hBound
-  let invN := invNodeCount invOpt
-  let trG := padInputs inps
-  let trI := fun t => Bits.cast hIn.symm (trG t)
-  have hLoopTrue : _ := hEvGdK.mpr (fun t ht =>
-    ⟨hAG ⟨t, Nat.lt_succ_of_lt ht⟩, hAI ⟨t, Nat.lt_succ_of_lt ht⟩,
-     (hPrev ⟨t, ht⟩).1, (hPrev ⟨t, ht⟩).2⟩)
-  let A := gold.nReg + impl.nReg + (k + 1) * gold.nIn
-  let g0 : Aig := { A := A, nodes := #[] }
-  let curG0 : Fin gold.nReg → UInt32 := fun i => UInt32.ofNat (2 * (1 + i.val))
-  let curI0 : Fin impl.nReg → UInt32 := fun i => UInt32.ofNat (2 * (gold.nReg + 1 + i.val))
-  let st0 : StepUnrollState gold impl := { aig := g0, curG := curG0, curI := curI0, guardLit := 1 }
-  let stK := unrollStepLoop caG caI hIn hOut invOpt st0 k
-  have hSzK' : stK.aig.nodes.size ≤
-      k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) := hSzK
-  have hAK' : stK.aig.A = A := hAK
-  have hEmbB : 2 * (stK.aig.A + 1 + stK.aig.nodes.size +
-      (caG.aig.nodes.size + caI.aig.nodes.size + 2)) < 4294967296 := by
-    have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-        (caG.aig.nodes.size + caI.aig.nodes.size + 2) ≤
-        (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-          k * (4 * gold.nOut + 1) := by
-      simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-    dsimp only [invN, A] at hSzK' h1 ⊢
-    rw [hAK']; omega
-  have hInK : ∀ i : Fin gold.nIn,
-      stK.aig.evalLit ρ (UInt32.ofNat
-        (2 * (gold.nReg + impl.nReg + k * gold.nIn + 1 + i.val))) = trG k i := by
-    intro i
-    have h := eval_unroll_in_atom ρ hAK (by rw [hAK]; omega) k (Nat.lt_succ_self k) i
-    rw [hDec] at h
-    dsimp only [trG, padInputs]
-    simp only [Nat.lt_succ_self, ↓reduceDIte]
-    exact h
-  rcases embedCircStep_spec caG caI hIn hOut hWfK ρ (Nat.lt_succ_self k) hAK
-      hGdK hCGK hCIK hEmbB (trG k) (stateAt gold sG trG k) (stateAt impl sI trI k)
-      hInK (fun hGd i => (hEvStK hGd).1 i) (fun hGd i => (hEvStK hGd).2 i) with
-    ⟨hAE, hSzE, hExtE, hWfE, hGdE, _, _, hOGE, hOIE, hEvGdE, hEvGE, hEvIE⟩
-  let emb := embedCircStep caG caI hIn hOut stK.aig stK.guardLit stK.curG stK.curI k
-  have hAssK : gold.assume (trG k) (stateAt gold sG trG k) ∧
-      impl.assume (trI k) (stateAt impl sI trI k) :=
-    ⟨hAG ⟨k, Nat.lt_succ_self k⟩, hAI ⟨k, Nat.lt_succ_self k⟩⟩
-  have hGdEmbTrue : emb.aig.evalLit ρ emb.guardLit = true :=
-    hEvGdE.mpr ⟨hLoopTrue, hAssK.1, hAssK.2⟩
-  let outPairs := (List.finRange gold.nOut).map fun j => (emb.outG j, emb.outI j)
-  cases invOpt with
-  | none =>
-    have hRawWf : ∀ p ∈ outPairs,
-        (p.1 >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size ∧
-        (p.2 >>> 1).toNat < emb.aig.A + 1 + emb.aig.nodes.size := by
-      intro p hp; rcases List.mem_map.mp hp with ⟨j, _, rfl⟩; exact ⟨hOGE j, hOIE j⟩
-    have hBoundP : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + 2 * outPairs.length) < 4294967296 := by
-      have hLen : outPairs.length = gold.nOut := by simp [outPairs]
-      have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-          (caG.aig.nodes.size + caI.aig.nodes.size + 2) + 2 * gold.nOut ≤
-          (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-            k * (4 * gold.nOut + 1) + 2 * (gold.nOut + 1) := by
-        simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-      dsimp only [invN, invNodeCount, A] at hSzK h1 hBound ⊢
-      rw [hLen, hAE, hSzE, hAK]; omega
-    have hPgp := pushGuardedPairs_spec hWfE ρ hGdE hRawWf hBoundP
-    refine ⟨?_, fun _ hSome => by simp at hSome⟩
-    funext j
-    have hMem : (emb.outG j, emb.outI j) ∈ outPairs :=
-      List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩
-    rcases hPgp.1 _ hMem with ⟨q, hqM, hq1, hq2⟩
+  have hEval := (unrollKStepBuild_eval caG caI hIn hOut invOpt k hBound ρ).2
+  rw [kUnrollDecode_kUnrollEnv] at hEval
+  rcases hEval (fun t ht => ⟨hAG ⟨t, ht⟩, hAI ⟨t, ht⟩⟩)
+    (fun t ht => ⟨(hPrev ⟨t, ht⟩).1, (hPrev ⟨t, ht⟩).2⟩) with ⟨hOutK, hInvK⟩
+  refine ⟨funext fun j => ?_, fun inv hs => ?_⟩
+  · rcases hOutK j with ⟨q, hqM, hq1, hq2⟩
     have hEq := hm ρ q hqM
-    dsimp only [unrollKStepBuild] at hEq
-    rw [hq1, hq2, hGdEmbTrue, Bool.true_and, Bool.true_and,
-        (hEvGE hLoopTrue hAssK.1).2 j, (hEvIE hLoopTrue hAssK.2).2 j] at hEq
-    simp only [trG, trI, padInputs, Nat.lt_succ_self, ↓reduceDIte, runTrace] at hEq ⊢
-    exact hEq.symm
-  | some inv =>
-    have hAtomsInv : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-        (stepRelAtomLits gold impl stK.curG stK.curI n >>> 1).toNat <
-          emb.aig.A + 1 + emb.aig.nodes.size := by
-      intro n h1 h2; rw [inv.atoms_ok] at h2
-      exact stepRelAtomLits_lt gold impl stK.curG stK.curI (emb.aig.A + 1 + emb.aig.nodes.size)
-        (fun i => by rw [hAE, hSzE]; exact Nat.lt_of_lt_of_le (hCGK i) (by omega))
-        (fun i => by rw [hAE, hSzE]; exact Nat.lt_of_lt_of_le (hCIK i) (by omega)) n h1 h2
-    have hBInv : 2 * (emb.aig.A + 1 + emb.aig.nodes.size + inv.aig.nodes.size) < 4294967296 := by
-      have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-          (caG.aig.nodes.size + caI.aig.nodes.size + 2) + invN ≤
-          (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-            k * (4 * gold.nOut + 1) := by
-        simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-      dsimp only [invN, invNodeCount, A] at hSzK h1 hBound ⊢
-      rw [hAE, hSzE, hAK]; omega
-    let resInv := appendSubAig emb.aig inv.aig (stepRelAtomLits gold impl stK.curG stK.curI)
-    have hWfInv : resInv.1.Wf := appendSubAig_wf hWfE inv.wf hAtomsInv hBInv
-    have hAInv : resInv.1.A = emb.aig.A := appendSubAig_A _ _ _
-    have hSzInv : resInv.1.nodes.size = emb.aig.nodes.size + inv.aig.nodes.size :=
-      appendSubAig_size _ _ _
-    have hExtEInv : emb.aig ≤ resInv.1 := appendSubAig_extends _ _ _
-    have hGdInv : (emb.guardLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-      rw [hAInv, hSzInv]
-      exact Nat.lt_of_lt_of_le hGdE (Nat.add_le_add_left (Nat.le_add_right _ _) _)
-    have hRelLt : (resInv.2 inv.relLit >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size :=
-      appendSubAig_remap_lt hAtomsInv hBInv inv.relLit_wf
-    have hOneLt : ((1 : UInt32) >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-      rw [show ((1 : UInt32) >>> 1).toNat = 0 from by decide]; omega
-    let stepPairs : List (UInt32 × UInt32) := outPairs ++ [(resInv.2 inv.relLit, (1 : UInt32))]
-    have hRawWf : ∀ p ∈ stepPairs,
-        (p.1 >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size ∧
-        (p.2 >>> 1).toNat < resInv.1.A + 1 + resInv.1.nodes.size := by
-      intro p hp
-      rcases List.mem_append.mp hp with hpO | hpI
-      · rcases List.mem_map.mp hpO with ⟨j, _, rfl⟩
-        rw [hAInv, hSzInv]
-        exact ⟨Nat.lt_of_lt_of_le (hOGE j) (Nat.add_le_add_left (Nat.le_add_right _ _) _),
-               Nat.lt_of_lt_of_le (hOIE j) (Nat.add_le_add_left (Nat.le_add_right _ _) _)⟩
-      · simp only [List.mem_singleton] at hpI; subst hpI; exact ⟨hRelLt, hOneLt⟩
-    have hBoundP : 2 * (resInv.1.A + 1 + resInv.1.nodes.size + 2 * stepPairs.length) <
-        4294967296 := by
-      have hLen : stepPairs.length = gold.nOut + 1 := by
-        simp [stepPairs, outPairs]
-      have h1 : k * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN + 4 * gold.nOut + 1) +
-          (caG.aig.nodes.size + caI.aig.nodes.size + 2) + invN + 2 * (gold.nOut + 1) ≤
-          (k + 1) * (caG.aig.nodes.size + caI.aig.nodes.size + 2 + invN) +
-            k * (4 * gold.nOut + 1) + 2 * (gold.nOut + 1) := by
-        simp only [Nat.mul_add, Nat.add_mul, Nat.one_mul]; omega
-      dsimp only [invN, invNodeCount, A] at hSzK h1 hBound ⊢
-      rw [hLen, hAInv, hSzInv, hAE, hSzE, hAK]; omega
-    have hPgp := pushGuardedPairs_spec hWfInv ρ hGdInv hRawWf hBoundP
-    have hGdInvTrue : resInv.1.evalLit ρ emb.guardLit = true := by
-      rw [Aig.evalLit_extend_node hExtEInv hGdE]; exact hGdEmbTrue
-    refine ⟨?_, fun inv' hSome => ?_⟩
-    · funext j
-      have hMem : (emb.outG j, emb.outI j) ∈ stepPairs :=
-        List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨j, List.mem_finRange j, rfl⟩))
-      rcases hPgp.1 _ hMem with ⟨q, hqM, hq1, hq2⟩
-      have hEq := hm ρ q hqM
-      dsimp only [unrollKStepBuild] at hEq
-      rw [hq1, hq2, hGdInvTrue, Bool.true_and, Bool.true_and,
-          Aig.evalLit_extend_node hExtEInv (hOGE j),
-          Aig.evalLit_extend_node hExtEInv (hOIE j),
-          (hEvGE hLoopTrue hAssK.1).2 j, (hEvIE hLoopTrue hAssK.2).2 j] at hEq
-      simp only [trG, trI, padInputs, Nat.lt_succ_self, ↓reduceDIte, runTrace] at hEq ⊢
-      exact hEq.symm
-    · simp only [Option.some.injEq] at hSome
-      subst hSome
-      have hMem : (resInv.2 inv.relLit, (1 : UInt32)) ∈ stepPairs :=
-        List.mem_append.mpr (Or.inr List.mem_cons_self)
-      rcases hPgp.1 _ hMem with ⟨q, hqM, hq1, hq2⟩
-      have hEq := hm ρ q hqM
-      dsimp only [unrollKStepBuild] at hEq
-      rw [hq1, hq2, hGdInvTrue, Bool.true_and, Bool.true_and, Aig.evalLit_one] at hEq
-      have hAp := appendSubAig_evalLit hWfE inv.wf ρ hAtomsInv hBInv inv.relLit_wf
-      dsimp only at hAp
-      have hCongr : inv.aig.evalLit (fun n =>
-          if 1 ≤ n ∧ n ≤ inv.aig.A then
-            emb.aig.evalLit ρ (stepRelAtomLits gold impl stK.curG stK.curI n)
-          else false) inv.relLit =
-          inv.aig.evalLit (pairRegEnv (stateAt gold sG trG k) (stateAt impl sI trI k))
-            inv.relLit := by
-        apply evalLit_congr_atoms
-        intro n h1 h2
-        simp only [h1, h2, and_self, ↓reduceIte]
-        rw [inv.atoms_ok] at h2
-        exact eval_stepRelAtomLits ρ stK.curG stK.curI _ _
-          (fun i => by rw [Aig.evalLit_extend_node hExtE (hCGK i)]; exact (hEvStK hLoopTrue).1 i)
-          (fun i => by rw [Aig.evalLit_extend_node hExtE (hCIK i)]; exact (hEvStK hLoopTrue).2 i)
-          n h1 h2
-      change resInv.1.evalLit ρ (resInv.2 inv.relLit) = true at hEq
-      rw [hAp, hCongr, inv.rel_ok] at hEq
-      exact hEq
+    rw [hq1, hq2] at hEq; exact hEq.symm
+  · rcases hInvK inv hs with ⟨q, hqM, hq1, hq2⟩
+    have hEq := hm ρ q hqM
+    rw [hq2] at hEq; exact hq1.mp hEq
 
 /-- End-to-end AIG `k`-induction soundness (without invariant): `MiterEquiv` on
 `unrollKBaseMiter` and `unrollKStepMiter` implies unbounded `TraceEquiv`. -/
@@ -1392,42 +1051,26 @@ theorem kIndBaseCex_implies_notTraceEquiv {gold impl : SeqCircuit}
     refine ⟨stateAt_congr_lt gold cex.sG0 j (fun u hu => hPre u (Nat.lt_of_lt_of_le hu hj)),
             stateAt_congr_lt impl cex.sI0 j (fun u hu => ?_)⟩
     simp [trI, hPre u (Nat.lt_of_lt_of_le hu hj)]
-  have hAG : ∀ t, gold.assume (tr t) (stateAt gold cex.sG0 tr t) := by
-    intro t
+  have hAss : ∀ t, gold.assume (tr t) (stateAt gold cex.sG0 tr t) ∧
+      impl.assume (trI t) (stateAt impl cex.sI0 trI t) := fun t => by
     by_cases ht : t < k
-    · rw [hPre t ht, (hStPre t (Nat.le_of_lt ht)).1]
-      exact cex.assumeG ⟨t, ht⟩
+    · have hSt := hStPre t (Nat.le_of_lt ht)
+      exact ⟨by rw [hPre t ht, hSt.1]; exact cex.assumeG ⟨t, ht⟩,
+             by simp only [trI, hPre t ht]; rw [hSt.2]; exact cex.assumeI ⟨t, ht⟩⟩
     · have hSpec := Classical.choose_spec
         (hExt (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).1
               (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).2)
-      have hPair := congrArg Prod.fst (extStatePair_eq hExt cex.sG0 cex.sI0 cex.inps t)
-      dsimp only at hPair
+      have hP1 := congrArg Prod.fst (extStatePair_eq hExt cex.sG0 cex.sI0 cex.inps t)
+      have hP2 := congrArg Prod.snd (extStatePair_eq hExt cex.sG0 cex.sI0 cex.inps t)
+      dsimp only at hP1 hP2
       have hTr : tr t = Classical.choose
           (hExt (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).1
                 (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).2) := by
         simp [tr, extTrace, ht]
-      rw [hTr, ← hPair]
-      exact hSpec.1
-  have hAI : ∀ t, impl.assume (trI t) (stateAt impl cex.sI0 trI t) := by
-    intro t
-    by_cases ht : t < k
-    · have hTrI : trI t = Bits.cast hIn.symm (padInputs cex.inps t) := by
-        simp [trI, hPre t ht]
-      rw [hTrI, (hStPre t (Nat.le_of_lt ht)).2]
-      exact cex.assumeI ⟨t, ht⟩
-    · have hSpec := Classical.choose_spec
-        (hExt (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).1
-              (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).2)
-      have hPair := congrArg Prod.snd (extStatePair_eq hExt cex.sG0 cex.sI0 cex.inps t)
-      dsimp only at hPair
-      have hTr : tr t = Classical.choose
-          (hExt (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).1
-                (extStatePair hExt cex.sG0 cex.sI0 cex.inps t).2) := by
-        simp [tr, extTrace, ht]
-      have hTrI : trI t = Bits.cast hIn.symm (tr t) := rfl
-      rw [hTrI, hTr, ← hPair]
-      exact hSpec.2
-  have hEq := hTeq cex.sG0 cex.sI0 cex.initG cex.initI cex.initRel_ok tr hAG hAI cex.divStep.val
+      exact ⟨by rw [hTr, ← hP1]; exact hSpec.1,
+             by dsimp only [trI]; rw [hTr, ← hP2]; exact hSpec.2⟩
+  have hEq := hTeq cex.sG0 cex.sI0 cex.initG cex.initI cex.initRel_ok tr
+    (fun t => (hAss t).1) (fun t => (hAss t).2) cex.divStep.val
   have hEqJ := congrFun hEq cex.divOut
   have hPreD := hPre cex.divStep.val cex.divStep.isLt
   have hStD := hStPre cex.divStep.val (Nat.le_of_lt cex.divStep.isLt)

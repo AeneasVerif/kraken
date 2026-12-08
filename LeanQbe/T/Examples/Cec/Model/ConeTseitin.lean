@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 import LeanQbe.T.Examples.Dimacs.RoundTrip
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Local-Cone Renumbering & Single `t ≠ r` Tseitin Soundness (`Cec.Model.ConeTseitin`)
@@ -33,6 +34,8 @@ open Std.Sat
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-! ## 1. Cone Validation, Stamp-Free Local Map, & Local CNF Construction -/
 
@@ -264,13 +267,6 @@ theorem LocalMapState.Mapped.lookup_eq {st : LocalMapState} {nd : Nat}
   refine ⟨v, hv, hl, ?_⟩
   simp [LocalMapState.lookup, Array.getD_eq_getD_getElem?, hn]
 
-private theorem setIfInBounds_getElem? {α : Type} (arr : Array α) (i j : Nat) (v : α)
-    (hi : i < arr.size) :
-    (arr.set! i v)[j]? = if j = i then some v else arr[j]? := by
-  by_cases hji : j = i
-  · subst hji; simp [Array.set!_eq_setIfInBounds, hi]
-  · simp [Array.set!_eq_setIfInBounds, hji, Ne.symm hji]
-
 private theorem mem_localToNode_of_back {bound : Nat} {st : LocalMapState}
     (hinv : LocalMapInv bound st) {nd : Nat}
     (hnot : ∀ h : st.nodeToLocal.getD nd 0 < st.localToNode.size,
@@ -299,49 +295,26 @@ private theorem mapLocal_push_ok {bound : Nat} {st : LocalMapState}
     (∀ x, st.Mapped x → st'.Mapped x) := by
   have hnd_sz : nd < st.nodeToLocal.size := Nat.lt_of_lt_of_le hnd hinv.ntl_sz
   have hnv : st.localToNode.size < (st.localToNode.push nd).size := by simp
-  refine ⟨⟨by simp [hinv.ntl_sz], ?_, ?_, ?_⟩, hnv, ?_, ?_, ?_⟩
-  · intro i hi
-    simp only [Array.size_push] at hi
-    rw [Array.getElem_push]
-    split
-    · exact hinv.ltn_bd i _
-    · exact hnd
+  have hltn_bd := hinv.ltn_bd
+  refine ⟨⟨by simp [hinv.ntl_sz], fun i hi => by grind, ?_, ?_⟩,
+    hnv, by grind, ⟨st.localToNode.size, hnv, by grind⟩, ?_⟩
   · simp only [Array.toList_push, List.nodup_append, hinv.nodup, List.nodup_cons,
       List.nodup_nil, not_false_eq_true, List.not_mem_nil, and_self, List.mem_singleton, true_and]
-    intro a ha b hb
-    subst hb
-    exact fun heq' => hnot_mem (heq' ▸ ha)
+    rintro a ha _ rfl heq'; exact hnot_mem (heq' ▸ ha)
   · intro i hi
     simp only [Array.size_push] at hi
     rw [Array.getElem_push]
     split
     · next hi0 =>
-      have hne : st.localToNode[i]'hi0 ≠ nd := fun h =>
-        hnot_mem (h ▸ Array.getElem_mem_toList hi0)
-      rw [setIfInBounds_getElem? _ _ _ _ hnd_sz]
-      simp only [hne, ↓reduceIte]
-      exact hinv.back_ok i hi0
-    · next hge =>
-      have hieq : i = st.localToNode.size := by omega
-      subst hieq
-      rw [setIfInBounds_getElem? _ _ _ _ hnd_sz]
-      simp only [↓reduceIte]
-  · rw [Array.getElem?_eq_getElem hnv, Array.getElem_push_eq]
-  · refine ⟨st.localToNode.size, hnv, ?_, ?_⟩
-    · rw [Array.getElem?_eq_getElem hnv, Array.getElem_push_eq]
-    · rw [setIfInBounds_getElem? _ _ _ _ hnd_sz]; simp only [↓reduceIte]
-  · intro x ⟨vx, hvx, hlx, hnx⟩
-    have hne : x ≠ nd := fun h => by
-      subst h
-      have hxmem : x ∈ st.localToNode.toList := by
-        rw [Array.getElem?_eq_getElem hvx, Option.some.injEq] at hlx
-        subst hlx
-        exact Array.getElem_mem_toList hvx
-      exact hnot_mem hxmem
-    refine ⟨vx, by simp; omega, ?_, ?_⟩
-    · rw [Array.getElem?_push]; simp only [Nat.ne_of_lt hvx, ↓reduceIte]; exact hlx
-    · rw [setIfInBounds_getElem? _ _ _ _ hnd_sz]; simp only [hne, ↓reduceIte]
-      exact hnx
+      have : st.localToNode[i]'hi0 ≠ nd := fun h => hnot_mem (h ▸ Array.getElem_mem_toList hi0)
+      have := hinv.back_ok i hi0
+      grind
+    · grind
+  · rintro x ⟨vx, hvx, hlx, hnx⟩
+    have : x ≠ nd := fun h => by
+      subst h; rw [Array.getElem?_eq_getElem hvx, Option.some.injEq] at hlx
+      exact hnot_mem (hlx ▸ Array.getElem_mem_toList hvx)
+    exact ⟨vx, by simp; omega, by grind⟩
 
 /-- Correctness of one stamp-free `mapLocal` call: preserves `LocalMapInv`, monotonically
 preserves all prior `Mapped` entries, and guarantees `Mapped` for `nd`. -/
@@ -528,76 +501,39 @@ private theorem cnf_sat_cnfOfClauses_iff_local (α : Nat → Bool) (cs : List (L
   · intro h c hc; exact h (cnfClause c) ⟨c, hc, rfl⟩
   · rintro h _ ⟨c, hc, rfl⟩; exact h c hc
 
+private theorem evalLitVal_xor1 (α : Nat → Bool) (x : Nat) :
+    evalLitVal α (x ^^^ 1) = !(evalLitVal α x) := by
+  change (α (litVar (litNeg x)) != litSign (litNeg x)) = !(α (litVar x) != litSign x)
+  rw [litVar_litNeg_local, litSign_litNeg_local]
+  cases α (litVar x) <;> cases litSign x <;> decide
+
 private theorem localLit_eval {g : Aig} {st : LocalMapState} (ρ : Nat → Bool) {l : UInt32}
     (hm : st.Mapped (l >>> 1).toNat) :
     evalLitVal (localAssign g st.localToNode ρ) (localLit st.nodeToLocal l) = g.evalLit ρ l := by
   obtain ⟨v, hv, hltn, hlk⟩ := hm.lookup_eq
-  have hltn_getD : st.localToNode.getD v 0 = (l >>> 1).toNat := by
-    simp [Array.getD_eq_getD_getElem?, hltn]
-  have hlt1 : (l &&& 1).toNat < 2 := by
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-    omega
-  have hvar : litVar (localLit st.nodeToLocal l) = v := by
-    simp only [localLit, LocalMapState.lookup] at hlk ⊢
-    rw [hlk]
-    unfold litVar
-    omega
-  have hsign : litSign (localLit st.nodeToLocal l) = ((l &&& 1) != 0) := by
-    simp only [localLit, LocalMapState.lookup] at hlk ⊢
-    rw [hlk]
-    unfold litSign
-    have hm2 : (2 * v + (l &&& 1).toNat) % 2 = (l &&& 1).toNat := by omega
-    rw [hm2]
-    rcases Nat.mod_two_eq_zero_or_one l.toNat with h0 | h1
-    · have h0' : (l &&& 1) = 0 := by
-        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-        change (l &&& (1 : UInt32)).toNat = 0
-        rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, h0]
-      simp [h0']
-    · have h1' : (l &&& 1) = 1 := by
-        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-        change (l &&& (1 : UInt32)).toNat = 1
-        rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, h1]
-      simp [h1']
-  unfold evalLitVal localAssign Aig.evalLit
-  rw [hvar, hsign, hltn_getD]
+  have : st.localToNode.getD v 0 = (l >>> 1).toNat := by simpa [hv] using hltn
+  have := u32_and1_bne0 l
+  grind [evalLitVal, localAssign, localLit, LocalMapState.lookup, litVar, litSign, Aig.evalLit]
 
 private theorem localLit_xor1_eval {g : Aig} {st : LocalMapState} (ρ : Nat → Bool) {l : UInt32}
     (hm : st.Mapped (l >>> 1).toNat) :
     evalLitVal (localAssign g st.localToNode ρ) (localLit st.nodeToLocal l ^^^ 1) =
       !(g.evalLit ρ l) := by
-  have hev := localLit_eval (g := g) ρ hm
-  unfold evalLitVal at hev ⊢
-  change (localAssign g st.localToNode ρ (litVar (litNeg (localLit st.nodeToLocal l))) !=
-    litSign (litNeg (localLit st.nodeToLocal l))) = _
-  rw [litVar_litNeg_local, litSign_litNeg_local, ← hev]
-  cases localAssign g st.localToNode ρ (litVar (localLit st.nodeToLocal l)) <;>
-    cases litSign (localLit st.nodeToLocal l) <;> decide
+  rw [evalLitVal_xor1, localLit_eval ρ hm]
 
 private theorem localNode_eval {g : Aig} {st : LocalMapState} (ρ : Nat → Bool) {nd : Nat}
     (hm : st.Mapped nd) :
     evalLitVal (localAssign g st.localToNode ρ) (2 * st.nodeToLocal.getD nd 0) =
       g.evalNode ρ nd := by
-  obtain ⟨v, _, hltn, hlk⟩ := hm.lookup_eq
-  have hltn_getD : st.localToNode.getD v 0 = nd := by simp [Array.getD_eq_getD_getElem?, hltn]
-  have hvar : litVar (2 * st.nodeToLocal.getD nd 0) = v := by
-    simp only [LocalMapState.lookup] at hlk; rw [hlk]; unfold litVar; omega
-  have hsign : litSign (2 * st.nodeToLocal.getD nd 0) = false := by
-    simp only [LocalMapState.lookup] at hlk; rw [hlk]; unfold litSign; simp
-  unfold evalLitVal localAssign
-  rw [hvar, hsign, hltn_getD]
-  simp
+  obtain ⟨v, hv, hltn, hlk⟩ := hm.lookup_eq
+  have : st.localToNode.getD v 0 = nd := by simpa [hv] using hltn
+  grind [evalLitVal, localAssign, LocalMapState.lookup, litVar, litSign]
 
 private theorem localNode_xor1_eval {g : Aig} {st : LocalMapState} (ρ : Nat → Bool) {nd : Nat}
     (hm : st.Mapped nd) :
     evalLitVal (localAssign g st.localToNode ρ) ((2 * st.nodeToLocal.getD nd 0) ^^^ 1) =
       !(g.evalNode ρ nd) := by
-  have hev := localNode_eval (g := g) ρ hm
-  unfold evalLitVal at hev ⊢
-  change (localAssign g st.localToNode ρ (litVar (litNeg _)) != litSign (litNeg _)) = _
-  rw [litVar_litNeg_local, litSign_litNeg_local, ← hev]
-  cases localAssign g st.localToNode ρ (litVar (2 * st.nodeToLocal.getD nd 0)) <;>
-    cases litSign (2 * st.nodeToLocal.getD nd 0) <;> decide
+  rw [evalLitVal_xor1, localNode_eval ρ hm]
 
 private theorem sat_cnfClause_of_any {α : Nat → Bool} {cl : List Nat}
     (h : cl.any (evalLitVal α) = true) : (cnfClause cl).Sat α := by
@@ -776,39 +712,21 @@ theorem cnfOfClauses_entails_mem {cs : List (List Nat)} {cl : List Nat} (hcl : c
 private theorem localLit_lt {st : LocalMapState} {l : UInt32} (hm : st.Mapped (l >>> 1).toNat) :
     localLit st.nodeToLocal l < 2 * st.localToNode.size := by
   obtain ⟨v, hv, _, hlk⟩ := hm.lookup_eq
-  have hl1 : (l &&& 1).toNat < 2 := by
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-    omega
-  simp only [localLit, LocalMapState.lookup] at hlk ⊢
-  rw [hlk]
-  omega
+  grind [localLit, LocalMapState.lookup]
 
+@[local grind →]
 private theorem litNeg_lt_two_mul {l N : Nat} (h : l < 2 * N) : l ^^^ 1 < 2 * N := by
   have hln := litNeg_eq_local l
-  unfold litNeg at hln
-  rw [hln]
-  split <;> omega
+  unfold litNeg at hln; rw [hln]; split <;> omega
 
 private theorem coneLocalClauses_length_le (g : Aig) (ntl : Array Nat) (cone : List Nat) :
     (coneLocalClauses g ntl cone).length ≤ 3 * cone.length := by
+  unfold coneLocalClauses
   induction cone with
-  | nil => simp [coneLocalClauses]
+  | nil => simp
   | cons nd rest ih =>
-    have hc : coneLocalClauses g ntl (nd :: rest) =
-        (if h : g.A < nd ∧ nd - (g.A + 1) < g.nodes.size then
-          andLocalClauses (2 * ntl.getD nd 0) (localLit ntl (g.nodes[nd - (g.A + 1)]'h.2).1)
-            (localLit ntl (g.nodes[nd - (g.A + 1)]'h.2).2)
-        else []) ++ coneLocalClauses g ntl rest := by
-      simp [coneLocalClauses]
-    rw [hc, List.length_append, List.length_cons]
-    have h1 : (if h : g.A < nd ∧ nd - (g.A + 1) < g.nodes.size then
-        andLocalClauses (2 * ntl.getD nd 0) (localLit ntl (g.nodes[nd - (g.A + 1)]'h.2).1)
-          (localLit ntl (g.nodes[nd - (g.A + 1)]'h.2).2)
-        else []).length ≤ 3 := by
-      split
-      · simp [andLocalClauses]
-      · simp
-    omega
+    simp only [List.flatMap_cons, List.length_append, List.length_cons]
+    split <;> simp only [andLocalClauses, List.length_cons, List.length_nil] at ih ⊢ <;> omega
 
 private theorem coneLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat)
     (hcone : ∀ nd ∈ cone, ∀ h : g.A < nd ∧ nd - (g.A + 1) < g.nodes.size,
@@ -817,29 +735,16 @@ private theorem coneLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : L
       st.Mapped ((g.nodes[nd - (g.A + 1)]'h.2).2 >>> 1).toNat) :
     ∀ cl ∈ coneLocalClauses g st.nodeToLocal cone, ∀ l ∈ cl, l < 2 * st.localToNode.size := by
   intro cl hcl l hl
-  unfold coneLocalClauses at hcl
-  rw [List.mem_flatMap] at hcl
-  rcases hcl with ⟨nd, hnd_mem, hcl_nd⟩
+  rcases List.mem_flatMap.mp hcl with ⟨nd, hnd_mem, hcl_nd⟩
   split at hcl_nd
   · next hgt =>
-    have hm := hcone nd hnd_mem hgt
-    obtain ⟨vo, hvo, _, hvo_lk⟩ := hm.1.lookup_eq
-    have hvo_lt : 2 * st.nodeToLocal.getD nd 0 < 2 * st.localToNode.size := by
-      simp only [LocalMapState.lookup] at hvo_lk; rw [hvo_lk]; omega
-    have hvl_lt := localLit_lt hm.2.1
-    have hvr_lt := localLit_lt hm.2.2
-    unfold andLocalClauses at hcl_nd
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hcl_nd
-    rcases hcl_nd with rfl | rfl | rfl <;>
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl <;>
-      rcases hl with rfl | rfl | rfl
-    · exact litNeg_lt_two_mul hvo_lt
-    · exact hvl_lt
-    · exact litNeg_lt_two_mul hvo_lt
-    · exact hvr_lt
-    · exact hvo_lt
-    · exact litNeg_lt_two_mul hvl_lt
-    · exact litNeg_lt_two_mul hvr_lt
+    have ⟨hm0, hm1, hm2⟩ := hcone nd hnd_mem hgt
+    obtain ⟨vo, hvo, _, hvo_lk⟩ := hm0.lookup_eq
+    have : 2 * st.nodeToLocal.getD nd 0 < 2 * st.localToNode.size := by
+      grind [LocalMapState.lookup]
+    have := localLit_lt hm1
+    have := localLit_lt hm2
+    grind [andLocalClauses]
   · cases hcl_nd
 
 theorem equivLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat) (t ref : UInt32)
@@ -851,19 +756,9 @@ theorem equivLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat
     ∀ cl ∈ equivLocalClauses g st.nodeToLocal cone t ref,
       ∀ l ∈ cl, l < 2 * st.localToNode.size := by
   intro cl hcl l hl
-  unfold equivLocalClauses at hcl
   rcases List.mem_append.mp hcl with hcl | hcl
   · exact coneLocalClauses_lit_lt cone hcone cl hcl l hl
-  · have htl := localLit_lt ht
-    have hrl := localLit_lt href
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hcl
-    rcases hcl with rfl | rfl <;>
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl <;>
-      rcases hl with rfl | rfl
-    · exact htl
-    · exact hrl
-    · exact litNeg_lt_two_mul htl
-    · exact litNeg_lt_two_mul hrl
+  · have := localLit_lt ht; have := localLit_lt href; grind
 
 theorem miterLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat) (root : UInt32)
     (hroot : st.Mapped (root >>> 1).toNat)
@@ -874,14 +769,9 @@ theorem miterLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat
     ∀ cl ∈ miterLocalClauses g st.nodeToLocal cone root,
       ∀ l ∈ cl, l < 2 * st.localToNode.size := by
   intro cl hcl l hl
-  unfold miterLocalClauses at hcl
   rcases List.mem_append.mp hcl with hcl | hcl
   · exact coneLocalClauses_lit_lt cone hcone cl hcl l hl
-  · simp only [List.mem_singleton] at hcl
-    subst hcl
-    simp only [List.mem_singleton] at hl
-    subst hl
-    exact localLit_lt hroot
+  · have := localLit_lt hroot; grind
 
 private theorem validDimacs_localCnfToDimacs {cs : List (List Nat)} {nv : Nat}
     (hvars : ∀ cl ∈ cs, ∀ l ∈ cl, l < 2 * nv)
@@ -933,11 +823,7 @@ theorem validDimacs_equivDimacsCnf {g : Aig} {st : LocalMapState} (cone : List N
     (hcls : 3 * cone.length + 2 < dimacsBound) :
     ValidDimacsCnf (equivDimacsCnf g st.nodeToLocal cone t ref) := by
   refine validDimacs_localCnfToDimacs (equivLocalClauses_lit_lt cone t ref ht href hcone) hnv ?_
-  unfold equivLocalClauses
-  rw [List.length_append]
-  have hlen := coneLocalClauses_length_le g st.nodeToLocal cone
-  simp only [List.length_cons, List.length_nil]
-  omega
+  have := equivLocalClauses_length_le g st.nodeToLocal cone t ref; omega
 
 theorem validDimacs_miterDimacsCnf {g : Aig} {st : LocalMapState} (cone : List Nat)
     (root : UInt32) (hroot : st.Mapped (root >>> 1).toNat)
@@ -949,11 +835,7 @@ theorem validDimacs_miterDimacsCnf {g : Aig} {st : LocalMapState} (cone : List N
     (hcls : 3 * cone.length + 1 < dimacsBound) :
     ValidDimacsCnf (miterDimacsCnf g st.nodeToLocal cone root) := by
   refine validDimacs_localCnfToDimacs (miterLocalClauses_lit_lt cone root hroot hcone) hnv ?_
-  unfold miterLocalClauses
-  rw [List.length_append]
-  have hlen := coneLocalClauses_length_le g st.nodeToLocal cone
-  simp only [List.length_singleton]
-  omega
+  have := miterLocalClauses_length_le g st.nodeToLocal cone root; omega
 
 end
 

@@ -9,12 +9,16 @@ public import LeanQbe.T.Examples.Cec.IndInv.Src.Module
 public import LeanQbe.T.Examples.Cec.IndInv.Spec.Stages
 public import LeanQbe.T.Examples.Cec.Witness.Spec.Stages
 public import LeanQbe.T.Examples.Cec.IndInv.Proofs.Common
+import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
+import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # WP Soundness Proofs for `ii_scan_clause`, `ii_scan_inv` & `ii_setup` (`IndInv/Proofs/Scan.lean`)
@@ -31,13 +35,16 @@ namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
+open scoped LeanQbe.T.C0Grind
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec (align8Nat)
 open LeanQbe.T.Examples.Cec.Seq
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 open LeanQbe.T.Examples.Cec.Witness.Spec
 open LeanQbe.T.Examples.Cec.Witness.Proofs
 open LeanQbe.T.Examples.Cec.IndInv
@@ -286,42 +293,6 @@ private theorem rd32List4_eq {bs : List UInt8} (h16 : 16 ≤ bs.length) :
 
 /-! ## 2. `ii_scan_clause_wp` -/
 
-private theorem u32_lsr1_bv (l : BitVec 32) : (({ toBitVec := l } : UInt32) >>> 1).toNat =
-    (l >>> 1).toNat := rfl
-
-private theorem litSatInit_of_zero {lrst : Array LatchReset} {lit : UInt32}
-    {v : Nat} (hv : v = (lit >>> 1).toNat) (hvLt : v < lrst.size)
-    (hr : BitVec.setWidth 32 (wcRstByte (lrst[v]'hvLt)).toBitVec = 0#32)
-    (hp : (lit.toBitVec &&& 1#32) = 1#32) : litSatInit lrst lit = true := by
-  have hRst : lrst[v]'hvLt = .zero := by
-    cases h : lrst[v]'hvLt with
-    | zero => rfl
-    | one => rw [h] at hr; exfalso; revert hr; decide
-    | undef => rw [h] at hr; exfalso; revert hr; decide
-  have hD : lrst.getD (lit >>> 1).toNat .undef = .zero := by
-    rw [← hv]; simp [Array.getD, hvLt, hRst]
-  have hne : (lit &&& 1) ≠ 0 := by
-    intro h0; have := congrArg UInt32.toBitVec h0
-    change (lit.toBitVec &&& 1#32) = 0#32 at this
-    rw [hp] at this; exact absurd this (by decide)
-  simp only [litSatInit, hD]
-  exact bne_iff_ne.mpr hne
-
-private theorem litSatInit_of_one {lrst : Array LatchReset} {lit : UInt32}
-    {v : Nat} (hv : v = (lit >>> 1).toNat) (hvLt : v < lrst.size)
-    (hr : BitVec.setWidth 32 (wcRstByte (lrst[v]'hvLt)).toBitVec = 1#32)
-    (hp : (lit.toBitVec &&& 1#32) = 0#32) : litSatInit lrst lit = true := by
-  have hRst : lrst[v]'hvLt = .one := by
-    cases h : lrst[v]'hvLt with
-    | zero => rw [h] at hr; exfalso; revert hr; decide
-    | one => rfl
-    | undef => rw [h] at hr; exfalso; revert hr; decide
-  have hD : lrst.getD (lit >>> 1).toNat .undef = .one := by
-    rw [← hv]; simp [Array.getD, hvLt, hRst]
-  have hz : (lit &&& 1) = 0 := UInt32.eq_of_toBitVec_eq hp
-  simp only [litSatInit, hD, hz]
-  rfl
-
 /-- FrameCalc V2 WP soundness for `ii_scan_clause`. -/
 public theorem ii_scan_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec) :
     ∀ xs m Q X, iiScanClauseSpec xs m Q X → Func.wp Γ ii_scan_clause_body xs m Q X := by
@@ -354,9 +325,8 @@ public theorem ii_scan_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec) 
       · tactic =>
           have hjLt : j.toNat < len.toNat := ‹_›
           have hOff : (pos + 4#64 * BitVec.setWidth 64 j).toNat = pos.toNat + 4 * j.toNat := by
-            have := pos.isLt; have := j.isLt; wnf; omega
-          have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := len.isLt; wnf; omega
+            wnf_omega
+          have hJAdd : (j + 1).toNat = j.toNat + 1 := by wnf_omega
           sym =>
             fsteps_nogrp
             fcall hRd
@@ -364,86 +334,44 @@ public theorem ii_scan_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec) 
             · ftactic =>
                 rw [hMeq]; exact hQ false (fun h => by cases h)
             · tactic =>
-                have hVLt : (rd32Val invBs (pos.toNat + 4 * j.toNat) >>> 1).toNat < s.L.toNat := by
-                  have hhc := hc
-                  wnf at hhc
-                  simp only [Nat.pow_one] at hhc
-                  have hShr : (rd32Val invBs (pos.toNat + 4 * j.toNat) >>> 1).toNat =
-                      (rd32Val invBs (pos.toNat + 4 * j.toNat)).toNat / 2 := by
-                    change ((rd32Val invBs (pos.toNat + 4 * j.toNat)).toBitVec >>>
-                      (1#32 % 32#32)).toNat = _
-                    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                  rw [hShr]; omega
+                let lit := rd32Val invBs (pos.toNat + 4 * j.toNat)
+                have hVLt : (lit >>> 1).toNat < s.L.toNat := by
+                  dsimp only [lit]; c0_grind
                 have hParse1 : parseInvLitsAux invBs s.L.toNat (j + 1).toNat pos.toNat [] =
-                    some (clPref ++ [rd32Val invBs (pos.toNat + 4 * j.toNat)],
-                      pos.toNat + 4 * (j + 1).toNat) := by
-                  rw [hJAdd]
-                  exact parseInvLitsAux_snoc hParse (rd32LE_of_le (by omega)) hVLt
+                    some (clPref ++ [lit], pos.toNat + 4 * (j + 1).toNat) := by
+                  rw [hJAdd]; exact parseInvLitsAux_snoc hParse (rd32LE_of_le (by omega)) hVLt
                 have hVIdx : ((rd32Val invBs (pos + 4#64 * BitVec.setWidth 64 j).toNat).toBitVec >>>
-                    1).toNat = (rd32Val invBs (pos.toNat + 4 * j.toNat) >>> 1).toNat := by
-                  rw [hOff]; rfl
+                    1).toNat = (lit >>> 1).toNat := by rw [hOff]; rfl
                 have hVByteLt : ((rd32Val invBs
                     (pos + 4#64 * BitVec.setWidth 64 j).toNat).toBitVec >>> 1).toNat <
                     (wcRstBytes lrst).length := by
                   rw [wcRstBytes_length, hLrst, hVIdx]; exact hVLt
+                let r := lrst[(lit >>> 1).toNat]'(by omega)
                 have hByte : BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop
                     ((rd32Val invBs (pos + 4#64 * BitVec.setWidth 64 j).toNat).toBitVec >>> 1).toNat
-                    (wcRstBytes lrst)))) =
-                    (wcRstByte (lrst[(rd32Val invBs (pos.toNat + 4 * j.toNat) >>> 1).toNat]'(
-                      by omega))).toBitVec := by
-                  rw [FC.ofInt_ofBytes_take1 _ _ hVByteLt]
-                  apply congrArg UInt8.toBitVec
-                  apply Option.some.inj
-                  rw [← List.getElem?_eq_getElem hVByteLt, hVIdx]
-                  simp only [wcRstBytes, List.getElem?_map, Array.getElem?_toList,
-                    Array.getElem?_eq_getElem (by omega :
-                      (rd32Val invBs (pos.toNat + 4 * j.toNat) >>> 1).toNat < lrst.size),
-                    Option.map_some]
-                have hModOff : (pos.toNat + BitVec.toNat (4#64) * j.toNat) % 2 ^ 64 =
-                    pos.toNat + 4 * j.toNat := by
-                  change (pos.toNat + 4 * j.toNat) % 2 ^ 64 = pos.toNat + 4 * j.toNat
-                  exact Nat.mod_eq_of_lt (by omega)
-                have hGoalSat : ∀ (sat' : Bool),
-                    (sat' = true → clauseSatInit lrst
-                      (clPref ++ [rd32Val invBs (pos.toNat + 4 * j.toNat)]) = true) →
-                    (∃ g', (mL = m ∧ (j + 1).toNat ≤ len.toNat ∧
-                        g'.length = (j + 1).toNat ∧
-                        parseInvLitsAux invBs s.L.toNat (j + 1).toNat pos.toNat [] =
-                          some (g', pos.toNat + 4 * (j + 1).toNat) ∧
-                        (sat' = true → clauseSatInit lrst g' = true) ∧
-                        (Eq ((toWcCtx s).toBytes.At cx) ⋆ bytesMem s.wit_ptr invBs ⋆
-                          bytes s.lrst (wcRstBytes lrst) ⋆ R) mL) ∧
-                      len.toNat - (j + 1).toNat < len.toNat - j.toNat) := fun sat' hSat' =>
-                  ⟨clPref ++ [rd32Val invBs (pos.toNat + 4 * j.toNat)],
-                    ⟨hMeq, by rw [hJAdd]; omega, by rw [hJAdd]; simp [hClLen], hParse1, hSat', hm⟩,
-                    by rw [hJAdd]; omega⟩
+                    (wcRstBytes lrst)))) = BitVec.ofNat 8 (wcRstByte r).toNat := by
+                  rw [hVIdx, ofInt8_ofBytes_take1 _ _ (hVIdx ▸ hVByteLt)]
+                  simp [wcRstBytes, r]
+                have hLitSat :
+                    ((wcRstByte r).toNat = 0 ∧ (lit.toBitVec &&& 1#32) = 1#32) ∨
+                    ((wcRstByte r).toNat = 1 ∧ (lit.toBitVec &&& 1#32) = 0#32) →
+                    litSatInit lrst lit = true := by
+                  simp only [litSatInit, AigGrind.aig_array_getD_eq_getElem
+                    (by omega : (lit >>> 1).toNat < lrst.size),
+                    AigGrind.u32_and1_bne0,
+                    ← show r = lrst[(lit >>> 1).toNat]'(by omega) from rfl]
+                  cases r <;> simp [wcRstByte] <;> c0_grind
                 sym =>
                   fsteps
                   all_goals
                     ftactic =>
-                      refine hGoalSat _ (fun hs => ?_)
-                      first
-                      | (have hOld := hSat hs; simp [clauseSatInit] at hOld ⊢; exact Or.inl hOld)
-                      | (have hR : BitVec.setWidth 32 (BitVec.ofInt 8 (Int.ofBytes (List.take 1
-                           (List.drop ((rd32Val invBs
-                             (pos + 4#64 * BitVec.setWidth 64 j).toNat).toBitVec >>> 1).toNat
-                             (wcRstBytes lrst))))) = 0#32 := by assumption
-                         have hP : (rd32Val invBs ((pos.toNat + BitVec.toNat (4#64) *
-                           (j.toNat % 2 ^ 64)) % 2 ^ 64)).toBitVec &&& 1#32 = 1#32 := by assumption
-                         rw [Nat.mod_eq_of_lt (by have := j.isLt; omega : j.toNat < 2 ^ 64)] at hP
-                         rw [hByte] at hR; rw [hModOff] at hP
-                         have hS1 := litSatInit_of_zero rfl (by omega) hR hP
-                         simp [clauseSatInit, hS1])
-                      | (have hR : BitVec.setWidth 32 (BitVec.ofInt 8 (Int.ofBytes (List.take 1
-                           (List.drop ((rd32Val invBs
-                             (pos + 4#64 * BitVec.setWidth 64 j).toNat).toBitVec >>> 1).toNat
-                             (wcRstBytes lrst))))) = 1#32 := by assumption
-                         have hP : (rd32Val invBs ((pos.toNat + BitVec.toNat (4#64) *
-                           (j.toNat % 2 ^ 64)) % 2 ^ 64)).toBitVec &&& 1#32 = 0#32 := by assumption
-                         rw [Nat.mod_eq_of_lt (by have := j.isLt; omega : j.toNat < 2 ^ 64)] at hP
-                         rw [hByte] at hR; rw [hModOff] at hP
-                         have hS1 := litSatInit_of_one rfl (by omega) hR hP
-                         simp [clauseSatInit, hS1])
+                      refine ⟨clPref ++ [lit], ⟨hMeq, by rw [hJAdd]; omega,
+                        by rw [hJAdd]; simp [hClLen], hParse1, fun hs => ?_, hm⟩,
+                        by rw [hJAdd]; omega⟩
+                      simp only [clauseSatInit, List.any_append, List.any_cons, List.any_nil,
+                        Bool.or_false, Bool.or_eq_true] at hSat ⊢
+                      dsimp only [lit] at hLitSat ⊢
+                      c0_grind
       · ftactic =>
           have hJEq : j.toNat = len.toNat := by omega
           rw [hJEq] at hClLen hParse
@@ -487,14 +415,8 @@ public theorem ii_scan_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
           rw [hMeq]; exact hQ false 0#64 (fun h => by cases h)
       · tactic =>
           have hrLt : r.toNat < nCl.toNat := ‹_›
-          have hRemSub : (s.wit_len - pos).toNat = invBs.length - pos.toNat := by
-            have hLe : pos ≤ s.wit_len := by rw [BitVec.le_def]; omega
-            rw [BitVec.toNat_sub_of_le hLe, hInvLen]
-          have hPos4 : pos.toNat + 4 ≤ invBs.length := by
-            have hNlt : ¬ (s.wit_len - pos).toNat < (4#64 : BitVec 64).toNat := ‹_›
-            rw [hRemSub] at hNlt; change ¬ invBs.length - pos.toNat < 4 at hNlt; omega
-          have hP4 : (pos + 4).toNat = pos.toNat + 4 := by
-            have := pos.isLt; wnf; omega
+          have hPos4 : pos.toNat + 4 ≤ invBs.length := by c0_grind
+          have hP4 : (pos + 4).toNat = pos.toNat + 4 := by wnf_omega
           sym =>
             fcall hRd
             fsteps_nogrp
@@ -502,41 +424,19 @@ public theorem ii_scan_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 rw [hMeq]; exact hQ false 0#64 (fun h => by cases h)
             · tactic =>
                 let len32 := rd32Val invBs pos.toNat
-                have hLenLt : len32.toNat < 2 ^ 32 := len32.toBitVec.isLt
-                have hBlen : (4 * BitVec.setWidth 64 len32.toBitVec).toNat =
-                    4 * len32.toNat := by
-                  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, UInt32.toNat_toBitVec,
-                    show (4 : BitVec 64).toNat = 4 from rfl,
-                    Nat.mod_eq_of_lt (by omega : len32.toNat < 2 ^ 64),
-                    Nat.mod_eq_of_lt (by omega : 4 * len32.toNat < 2 ^ 64)]
-                have hRemSub2 : (s.wit_len - (pos + 4)).toNat =
-                    invBs.length - (pos.toNat + 4) := by
-                  have hLe : pos + 4 ≤ s.wit_len := by rw [BitVec.le_def, hP4]; omega
-                  rw [BitVec.toNat_sub_of_le hLe, hP4, hInvLen]
                 have hFits : pos.toNat + 4 + 4 * len32.toNat ≤ invBs.length := by
-                  have hNgt := hc
-                  have h4 : BitVec.toNat (4 : BitVec 64) = 4 := rfl
-                  simp only [UInt32.toNat_toBitVec, h4] at hNgt
-                  change ¬(2 ^ 64 - (pos.toNat + 4) % 2 ^ 64 + s.wit_len.toNat) % 2 ^ 64 <
-                    4 * (len32.toNat % 2 ^ 64) % 2 ^ 64 at hNgt
-                  have := s.wit_len.isLt; omega
+                  dsimp only [len32]; c0_grind
                 rw [← wcCtxMem_eq_At] at hm
                 sym =>
                   fcall hClause
                   rename_i okCl hClOk
                   fsteps_nogrp
                   · ftactic =>
-                      have hRAdd : (r + 1).toNat = r.toNat + 1 := by
-                        have := nCl.isLt; wnf; omega
-                      have hPNext : (pos + 4 +
-                          4 * BitVec.setWidth 64 len32.toBitVec).toNat =
-                          pos.toNat + 4 + 4 * len32.toNat := by
-                        rw [BitVec.toNat_add, hP4, hBlen, Nat.mod_eq_of_lt (by omega)]
+                      have hRAdd : (r + 1).toNat = r.toNat + 1 := by wnf_omega
+                      have hPNext : (pos + 4 + 4 * BitVec.setWidth 64 len32.toBitVec).toNat =
+                          pos.toNat + 4 + 4 * len32.toNat := by dsimp only [len32]; c0_grind
                       have hTotNext : (tot + BitVec.setWidth 64 len32.toBitVec).toNat =
-                          tot.toNat + len32.toNat := by
-                        rw [BitVec.toNat_add, BitVec.toNat_setWidth, UInt32.toNat_toBitVec,
-                          Nat.mod_eq_of_lt (by omega : len32.toNat < 2 ^ 64),
-                          Nat.mod_eq_of_lt (by omega)]
+                          tot.toNat + len32.toNat := by dsimp only [len32]; c0_grind
                       obtain ⟨cl, hClParse, hClLen, hClSat⟩ := hClOk ‹okCl = true›
                       rw [hP4] at hClParse
                       rw [UInt32.toNat_toBitVec] at hClParse hClLen
@@ -589,26 +489,6 @@ private theorem ii_tail_toNat {s : WcCtxState} (hPtrs : WcArenaPtrs s)
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := wcNeedBytes s) (by omega),
     Nat.mod_eq_of_lt (by omega)]
 
-private theorem split_arr_ii {p : BitVec 64} {cnt rem : Nat} (h : 4 * cnt ≤ rem)
-    (hrem : rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p rem ⋆ R) m) :
-    ∃ ws : List (BitVec 32), ws.length = cnt ∧
-      (region (p + BitVec.ofNat 64 (4 * cnt)) (rem - 4 * cnt) ⋆ (array (t := i32) p ws ⋆ R)) m := by
-  rw [region_split_eq (n1 := 4 * cnt) (n2 := rem - 4 * cnt) (by omega) hrem, sep_assoc] at hm
-  rcases sep_iff.mp hm with ⟨mA, mB, hun, hd, hA, hB⟩
-  obtain ⟨ws, hl, hw⟩ := region_to_array_i32 cnt (by omega) hA
-  have hJ := sep_iff.mpr ⟨mA, mB, hun, hd, hw, hB⟩
-  exact ⟨ws, hl, by framecalc using hJ⟩
-
-private theorem split_arr64_ii {p : BitVec 64} {cnt rem : Nat} (h : 8 * cnt ≤ rem)
-    (hrem : rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p rem ⋆ R) m) :
-    ∃ ws : List (BitVec 64), ws.length = cnt ∧
-      (region (p + BitVec.ofNat 64 (8 * cnt)) (rem - 8 * cnt) ⋆ (array64 p ws ⋆ R)) m := by
-  rw [region_split_eq (n1 := 8 * cnt) (n2 := rem - 8 * cnt) (by omega) hrem, sep_assoc] at hm
-  rcases sep_iff.mp hm with ⟨mA, mB, hun, hd, hA, hB⟩
-  obtain ⟨ws, hl, hw⟩ := region_to_array64_len cnt (by omega) hA
-  have hJ := sep_iff.mpr ⟨mA, mB, hun, hd, hw, hB⟩
-  exact ⟨ws, hl, by framecalc using hJ⟩
-
 private theorem ii_carve {T : BitVec 64} {n nG nO : Nat}
     (hLe : 40 + (20 + 8 * nG + 8 * nO) ≤ n) (hn : n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region T n ⋆ R) m) :
@@ -619,17 +499,18 @@ private theorem ii_carve {T : BitVec 64} {n nG nO : Nat}
         array (t := i32) (T + 40 + 20 + BitVec.ofNat 64 (8 * nG)) oJ ⋆
         region (T + 40 + 20 + BitVec.ofNat 64 (8 * nG) + BitVec.ofNat 64 (8 * nO))
           (n - (40 + (20 + 8 * nG + 8 * nO))) ⋆ R) m := by
-  obtain ⟨u, hlu, h0⟩ := split_arr64_ii (cnt := 2) (by omega) hn hm
-  obtain ⟨w, hlw, h1⟩ := split_arr_ii (cnt := 6) (by omega) (by omega) h0
-  obtain ⟨hdr, hl2, h2⟩ := split_arr_ii (cnt := 5) (by omega) (by omega) h1
-  obtain ⟨gJ, hl3, h3⟩ := split_arr_ii (cnt := 2 * nG) (by omega) (by omega) h2
-  obtain ⟨oJ, hl4, h4⟩ := split_arr_ii (cnt := 2 * nO) (by omega) (by omega) h3
+  obtain ⟨u, hlu, h0⟩ := RegionBytes.region_carve_array64_frame (cnt := 2) (by omega) hn hm
+  obtain ⟨w, hlw, h1⟩ := RegionBytes.region_carve_array32_frame (cnt := 6) (by omega) (by omega) h0
+  obtain ⟨hdr, hl2, h2⟩ :=
+    RegionBytes.region_carve_array32_frame (cnt := 5) (by omega) (by omega) h1
+  obtain ⟨gJ, hl3, h3⟩ :=
+    RegionBytes.region_carve_array32_frame (cnt := 2 * nG) (by omega) (by omega) h2
+  obtain ⟨oJ, hl4, h4⟩ :=
+    RegionBytes.region_carve_array32_frame (cnt := 2 * nO) (by omega) (by omega) h3
   refine ⟨u, w, hdr, gJ, oJ, hlu, hlw, hl2, hl3, hl4, ?_⟩
   rw [show 4 * (2 * nG) = 8 * nG by omega, show 4 * (2 * nO) = 8 * nO by omega,
-    show n - 8 * 2 - 4 * 6 - 4 * 5 - 8 * nG - 8 * nO = n - (40 + (20 + 8 * nG + 8 * nO)) by omega]
-    at h4
-  have h16 : T + 16#64 + 24#64 = T + 40#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h16] at h4
+    show n - 8 * 2 - 4 * 6 - 4 * 5 - 8 * nG - 8 * nO = n - (40 + (20 + 8 * nG + 8 * nO)) by omega,
+    show T + 16#64 + 24#64 = T + 40#64 by rw [BitVec.add_assoc]; rfl] at h4
   framecalc using h4
 
 private theorem ii_setup_post {s : WcCtxState} {invBs : List UInt8} {lrst : Array LatchReset}
@@ -718,21 +599,17 @@ private theorem ii_setup_post {s : WcCtxState} {invBs : List UInt8} {lrst : Arra
   let nG64 : BitVec 64 := BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64 +
     BitVec.setWidth 64 nCl.toBitVec + 2#64 * nLits
   have hNG64 : nG64.toNat = s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat := by
-    dsimp only [nG64]; wnf; omega
+    dsimp only [nG64]; wnf_omega
   have h8G : 8#64 * nG64 =
       BitVec.ofNat 64 (8 * (s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, hNG64, BitVec.toNat_ofNat]
-    rfl
+    c0_grind
   have hNpi32 : (BitVec.setWidth 32 (BitVec.setWidth 64 s.I + BitVec.setWidth 64 s.L)).toNat =
-      s.I.toNat + s.L.toNat := by wnf; omega
+      s.I.toNat + s.L.toNat := by wnf_omega
   have hNG32 : (BitVec.setWidth 32 nG64).toNat =
-      s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat := by
-    rw [BitVec.toNat_setWidth, hNG64]; omega
+      s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat := by c0_grind
   have hNo32 : (BitVec.setWidth 32 (1#64 + BitVec.setWidth 64 nCl.toBitVec)).toNat =
-      1 + nCl.toNat := by wnf; omega
-  have hNL32 : (BitVec.setWidth 32 nLits).toNat = nLits.toNat := by
-    rw [BitVec.toNat_setWidth]; omega
+      1 + nCl.toNat := by wnf_omega
+  have hNL32 : (BitVec.setWidth 32 nLits).toNat = nLits.toNat := by c0_grind
   let ix : IndInvCtxState :=
     { gate0 := iiTail s + 40#64 + 20#64
     , out0 := iiTail s + 40#64 + 20#64 + 8#64 * nG64
@@ -744,36 +621,27 @@ private theorem ii_setup_post {s : WcCtxState} {invBs : List UInt8} {lrst : Arra
     , n_out := BitVec.setWidth 32 (1#64 + BitVec.setWidth 64 nCl.toBitVec) }
   have hOutN : ix.out0.toNat = s.work_ptr.toNat + wcNeedBytes s + 40 + 20 +
       8 * (s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat) := by
-    dsimp only [ix]; rw [h8G]; simp only [ptr_add_ofNat_assoc]
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, hTN, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
+    dsimp only [ix]; c0_grind
   refine ⟨rfl, { prop := prop.toNat, clauses := cls }, ix, gJ, oJ, hParse, hPropLt, hAllSat,
     rfl, by dsimp [ix]; exact hClsLen.symm, by dsimp [ix, IndInv.totalLits]; omega, hNpi32,
     by dsimp [ix, IndInv.totalLits]; omega, by dsimp [ix]; omega,
     by dsimp [ix, cecMaxOut]; omega, by dsimp [ix, cecMaxNodes]; omega, ?_,
     by dsimp [ix]; rw [hNG32]; exact hl3, by dsimp [ix]; rw [hNo32]; exact hl4, ?_⟩
-  · refine ⟨?_, ?_, ?_⟩
-    · dsimp [ix, indInvCtxBytesNat]; rw [BitVec.add_assoc]; rfl
-    · dsimp [ix]; rw [h8G, hNG32]
-    · dsimp [ix, indInvCtxBytesNat]; rw [hNG32, hNo32, hTN]; omega
+  · refine ⟨by dsimp [ix, indInvCtxBytesNat]; rw [BitVec.add_assoc]; rfl,
+      by dsimp [ix]; rw [h8G, hNG32],
+      by dsimp [ix, indInvCtxBytesNat]; rw [hNG32, hNo32, hTN]; omega⟩
   · have hRest : iiRestBytes s ix = s.work_cap.toNat - wcNeedBytes s -
         (40 + (20 + 8 * (s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat) +
           8 * (1 + nCl.toNat))) := by
       unfold iiRestBytes; rw [hOutN]; dsimp [ix]; rw [hNo32]; omega
     have hHdr : iiHdrWords ix.n_pi.toNat ix.n_gates.toNat ix.n_out.toNat =
         [843269443#32, 2#32, ix.n_pi, ix.n_gates, ix.n_out] := by
-      simp only [iiHdrWords, List.cons.injEq, and_true, true_and]
-      refine ⟨?_, ?_, ?_⟩ <;> apply BitVec.eq_of_toNat_eq <;> rw [BitVec.toNat_ofNat]
-      · exact Nat.mod_eq_of_lt ix.n_pi.isLt
-      · exact Nat.mod_eq_of_lt ix.n_gates.isLt
-      · exact Nat.mod_eq_of_lt ix.n_out.isLt
-    rw [hRest, hHdr]
-    have hSub20 : ix.gate0 - 20#64 = iiTail s + 40#64 := BitVec.add_sub_cancel _ _
-    have hOutEq : ix.out0 = iiTail s + 40#64 + 20#64 +
-        BitVec.ofNat 64 (8 * (s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat)) := by
-      dsimp [ix]; rw [h8G]
-    rw [hSub20, hOutEq, show ix.n_out.toNat = 1 + nCl.toNat from hNo32]
+      simp only [iiHdrWords]; c0_grind
+    rw [hRest, hHdr, show ix.gate0 - 20#64 = iiTail s + 40#64 from BitVec.add_sub_cancel _ _,
+      show ix.out0 = iiTail s + 40#64 + 20#64 +
+        BitVec.ofNat 64 (8 * (s.A.toNat + s.C.toNat + 1 + nCl.toNat + 2 * nLits.toNat)) by
+        dsimp [ix]; rw [h8G],
+      show ix.n_out.toNat = 1 + nCl.toNat from hNo32]
     unfold indInvCtxMem
     dsimp only [IndInvCtxState.u64s, IndInvCtxState.u32s, ix, nG64] at hm ⊢
     framecalc using hm
@@ -787,9 +655,8 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
   subst hCx
   have hRej : ∀ m', (wcCtxMem s.work_ptr s ⋆ bytesMem s.wit_ptr invBs ⋆
       bytesMem s.lrst (wcRstBytes lrst) ⋆
-      region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m' → Q (0#64, ()) m' := by
-    intro m' hm'
-    exact hQ 0#64 m' (fun _ => hm') (fun h => absurd rfl h)
+      region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m' → Q (0#64, ()) m' :=
+    fun m' hm' => hQ 0#64 m' (fun _ => hm') (fun h => absurd rfl h)
   have hm0 := hm
   simp only [wcCtxMem_eq_At] at hm0
   clear hm
@@ -798,9 +665,7 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
     · ftactic =>
         exact hRej m (by rw [wcCtxMem_eq_At]; exact hm0)
     · tactic =>
-        have hGe16 : 16 ≤ invBs.length := by
-          have hNlt : ¬ s.wit_len.toNat < (16#64 : BitVec 64).toNat := ‹_›
-          rw [← hInvLen] at hNlt; change ¬ invBs.length < 16 at hNlt; omega
+        have hGe16 : 16 ≤ invBs.length := by c0_grind
         sym =>
           fcall hRd
           fcall hRd
@@ -810,15 +675,9 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
           all_goals
             try (ftactic => exact hRej m (by rw [wcCtxMem_eq_At]; framecalc using hm0))
           tactic =>
-            have hMag : rd32Val invBs 0 = indInvMagic := by
-              have hEq : (rd32Val invBs 0).toBitVec = 827739721#32 := ‹_›
-              exact UInt32.eq_of_toBitVec_eq hEq
-            have hVer : rd32Val invBs 4 = indInvVersion := by
-              have hEq : (rd32Val invBs 4).toBitVec = 1#32 := ‹_›
-              exact UInt32.eq_of_toBitVec_eq hEq
-            have hPropLt : (rd32Val invBs 8).toNat < s.n_bad.toNat := by
-              have hNge : ¬ s.n_bad.toNat ≤ (rd32Val invBs 8).toBitVec.toNat := ‹_›
-              rw [UInt32.toNat_toBitVec] at hNge; omega
+            have hMag : rd32Val invBs 0 = indInvMagic := by c0_grind [indInvMagic]
+            have hVer : rd32Val invBs 4 = indInvVersion := by c0_grind [indInvVersion]
+            have hPropLt : (rd32Val invBs 8).toNat < s.n_bad.toNat := by c0_grind
             apply wp_call_of_spec; apply hScan
             dsimp only [vals, Arg.val]
             refine ⟨s, invBs, lrst, region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R,
@@ -834,24 +693,11 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 all_goals
                   try (ftactic => exact hRej m (by rw [wcCtxMem_eq_At]; framecalc using hm0))
                 tactic =>
-                  have hNoLe : 1 + (rd32Val invBs 12).toNat ≤ 1048576 := by
-                    have h12Lt : (rd32Val invBs 12).toNat < 2 ^ 32 :=
-                      (rd32Val invBs 12).toBitVec.isLt
-                    have h1 : ¬ 1048576 < (1#64 + BitVec.setWidth 64
-                        (rd32Val invBs 12).toBitVec).toNat := ‹_›
-                    rw [BitVec.toNat_add, BitVec.toNat_setWidth, UInt32.toNat_toBitVec,
-                      show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega : (rd32Val invBs 12).toNat < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : 1 + (rd32Val invBs 12).toNat < 2 ^ 64)] at h1
-                    omega
-                  have hNLitsLt : nLits.toNat < 67108864 := by
-                    have h2 := ‹¬ (67108864#64 : BitVec 64).toNat ≤ nLits.toNat›
-                    change ¬ 67108864 ≤ nLits.toNat at h2; omega
+                  have hNoLe : 1 + (rd32Val invBs 12).toNat ≤ 1048576 := by c0_grind
+                  have hNLitsLt : nLits.toNat < 67108864 := by c0_grind
                   have hNodesLt : s.I.toNat + s.L.toNat + 1 +
                       (s.A.toNat + s.C.toNat + 1 + (rd32Val invBs 12).toNat +
-                        2 * nLits.toNat) < 67108864 := by
-                    have h3 : ¬ (67108864#64 : BitVec 64).toNat ≤ _ := ‹_›
-                    wnf at h3; omega
+                        2 * nLits.toNat) < 67108864 := by wnf_omega
                   have hT := ii_tail_eq hPtrs
                   have hNeed := hPtrs.2.2.2.2.2.2.2
                   have hTn : (s.state.toNat +
@@ -863,8 +709,7 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                       (rd32Val invBs 12).toNat + 2 * nLits.toNat) +
                       8 * (1 + (rd32Val invBs 12).toNat)) ≤
                       s.work_cap.toNat - wcNeedBytes s := by
-                    have hFit := hc; wnf at hFit
-                    rw [hTn] at hFit; omega
+                    have hFit := hc; wnf at hFit; rw [hTn] at hFit; omega
                   have hm1 : (region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
                       (Eq ((toWcCtx s).At s.work_ptr) ⋆ bytesMem s.wit_ptr invBs ⋆
                         bytesMem s.lrst (wcRstBytes lrst) ⋆ R)) m := by
@@ -872,29 +717,17 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                   obtain ⟨u, w, hdr, gJ, oJ, hlu, hlw, hl2, hl3, hl4, hmC⟩ :=
                     ii_carve hFitN (by omega) hm1
                   have hTnz : iiTail s ≠ 0#64 := by
-                    intro h0; have h := congrArg BitVec.toNat h0
-                    rw [ii_tail_toNat hPtrs hNw] at h
-                    simp only [wcNeedBytes, wcCtxBytesNat, BitVec.toNat_ofNat] at h; omega
+                    have := ii_tail_toNat hPtrs hNw; c0_grind [wcNeedBytes, wcCtxBytesNat]
                   rw [← hT] at hmC
                   clear hm0 hm1
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       subst_vars
-                      obtain ⟨u0, u1, rfl⟩ : ∃ u0 u1, u = [u0, u1] := by
-                        match u, hlu with | [u0, u1], _ => exact ⟨u0, u1, rfl⟩
-                      obtain ⟨w0, w1, w2, w3, w4, w5, rfl⟩ :
-                          ∃ w0 w1 w2 w3 w4 w5, w = [w0, w1, w2, w3, w4, w5] := by
-                        match w, hlw with
-                        | [w0, w1, w2, w3, w4, w5], _ => exact ⟨w0, w1, w2, w3, w4, w5, rfl⟩
-                      obtain ⟨a0, a1, a2, a3, a4, rfl⟩ :
-                          ∃ a0 a1 a2 a3 a4, hdr = [a0, a1, a2, a3, a4] := by
-                        match hdr, hl2 with
-                        | [a0, a1, a2, a3, a4], _ => exact ⟨a0, a1, a2, a3, a4, rfl⟩
-                      simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
-                      apply hQ
-                      · intro h; exact absurd (hT ▸ h) hTnz
-                      · intro _
+                      match u, hlu, w, hlw, hdr, hl2 with
+                      | [_, _], _, [_, _, _, _, _, _], _, [_, _, _, _, _], _ =>
+                        simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
+                        refine hQ _ _ (fun h => absurd (hT ▸ h) hTnz) (fun _ => ?_)
                         simp only [wcCtxMem_eq_At]
                         exact ii_setup_post hT hPtrs hNw hGe16 hMag hVer rfl rfl
                           hPropLt hClParse hClsLen hTotEq hAllSat hNoLe hNLitsLt hNodesLt

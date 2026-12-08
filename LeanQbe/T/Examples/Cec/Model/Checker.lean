@@ -503,7 +503,6 @@ private structure StateInv (prob : CecProb) (st : CecState) : Prop where
     prob.orig.A + 1 + prob.orig.nodes.size + 4 * prob.outs.length + 1 ≤ st.dirtyMap.size
   out_cur : st.outOk = true → st.cur = prob.orig.A + 1 + prob.orig.nodes.size
   out_sound : st.outOk = true → MiterEquiv prob.toMiter
-  cex_sound : st.cexFound = true → MiterNonEquiv prob.toMiter
 
 private theorem listNodupBool_sound {xs : List Nat} (h : listNodupBool xs = true) : xs.Nodup := by
   induction xs with
@@ -537,9 +536,7 @@ private theorem initCecState_ok {prob : CecProb} (hp : ProbWf prob) :
   have hi := initSubst_ok hp.orig_wf hp.orig_bd
   unfold initCecState
   dsimp only at hi ⊢
-  refine ⟨hi.1, fun _ => hi.2, fun _ => ?_, fun h => by simp at h, fun h => by simp at h,
-    fun h => by simp at h⟩
-  simp
+  refine ⟨hi.1, fun _ => hi.2, fun _ => by simp, fun h => by simp at h, fun h => by simp at h⟩
 
 private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
     {satUnsat : SatOracle} (hsat : SatOracleSound satUnsat)
@@ -552,7 +549,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
   · simp at hop
   · next hrun =>
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hrun
-    rcases hrun with ⟨houtF, hcexF⟩
+    rcases hrun with ⟨houtF, _⟩
     have hok := hst.sub_ok
     have hnl := hst.nodes_le houtF
     have hdm := hst.dm_sz houtF
@@ -569,8 +566,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
         have hr := strashRange_ok stopNode hle.2 horig_bd st.newAig st.subst st.cur hok hnl
         dsimp only at hr
         exact ⟨hr.1, fun _ => hr.2.2.1, fun _ => hdm,
-          fun ht => by simp [houtF] at ht, fun ht => by simp [houtF] at ht,
-          fun ht => by simp [hcexF] at ht⟩
+          fun ht => by simp [houtF] at ht, fun ht => by simp [houtF] at ht⟩
       · simp at hop
     | equivSat target refLit flags cone =>
       dsimp only at hop
@@ -607,8 +603,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
             have hsnd := checkConeEquivSat_sound hsat hok.new_wf hchk
             refine ⟨substUpdate_ok hok ht.2 hrb hsnd.2, fun _ => hnl,
               fun _ => by rw [hsnd.1]; exact hdm,
-              fun h => by simp [houtF] at h, fun h => by simp [houtF] at h,
-              fun h => by simp [hcexF] at h⟩
+              fun h => by simp [houtF] at h, fun h => by simp [houtF] at h⟩
       · simp at hop
     | equivArtCut lhs rhs cutNodes cone origTargets =>
       dsimp only at hop
@@ -632,8 +627,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
         simp only [Option.some.injEq] at hop
         subst hop
         exact ⟨hok', fun _ => hnl, fun _ => hdm,
-          fun h => by simp [houtF] at h, fun h => by simp [houtF] at h,
-          fun h => by simp [hcexF] at h⟩
+          fun h => by simp [houtF] at h, fun h => by simp [houtF] at h⟩
       · simp at hop
     | outputSat cone =>
       dsimp only at hop
@@ -665,8 +659,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
             (foldMiterXor_ok hok.new_wf (fun _ => false) hok_full prob.outs 0 hp.outs_bd
               (by simp; omega) hm_bd hcur_bd).1
           refine ⟨substOk_extend hok hext hfold_wf, fun ht => by simp at ht,
-            fun ht => by simp at ht, fun _ => hcur, fun _ ρ p hp_mem => ?_,
-            fun ht => by simp [hcexF] at ht⟩
+            fun ht => by simp at ht, fun _ => hcur, fun _ ρ p hp_mem => ?_⟩
           have hfm := foldMiterXor_ok hok.new_wf ρ hok_full prob.outs 0 hp.outs_bd
             (by simp; omega) hm_bd hcur_bd
           dsimp only at hfm
@@ -682,8 +675,7 @@ private theorem execCeh2Op_ok {prob : CecProb} (hp : ProbWf prob)
         simp only [Option.some.injEq] at hop
         subst hop
         exact ⟨hok, fun _ => hnl, fun _ => hdm,
-          fun ht => by simp [houtF] at ht, fun ht => by simp [houtF] at ht,
-          fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hcex⟩⟩
+          fun ht => by simp [houtF] at ht, fun ht => by simp [houtF] at ht⟩
       · simp at hop
     | equivSim _ _ _ _ _ => simp at hop
     | reStrash _ => simp at hop
@@ -838,47 +830,11 @@ private theorem execCeh2Op_cex_sound {prob : CecProb} {satUnsat : SatOracle} {ar
     (hprev : st.cexFound = true → MiterNonEquiv prob.toMiter)
     (hop : execCeh2Op prob satUnsat art st op = some st') :
     st'.cexFound = true → MiterNonEquiv prob.toMiter := by
-  unfold execCeh2Op at hop
-  split at hop
-  · simp at hop
-  · cases op with
-    | strash _ =>
-      dsimp only at hop
-      split at hop
-      · simp only [Option.some.injEq] at hop; subst hop; exact hprev
-      · simp at hop
-    | equivSat _ _ _ _ =>
-      dsimp only at hop
-      split at hop
-      · split at hop
-        · simp at hop
-        · split at hop
-          · simp at hop
-          · simp only [Option.some.injEq] at hop; subst hop; exact hprev
-      · simp at hop
-    | equivArtCut _ _ _ _ _ =>
-      dsimp only at hop
-      split at hop
-      · simp only [Option.some.injEq] at hop; subst hop; exact hprev
-      · simp at hop
-    | outputSat _ =>
-      dsimp only at hop
-      split at hop
-      · split at hop
-        · simp at hop
-        · simp only [Option.some.injEq] at hop; subst hop; exact hprev
-      · simp at hop
-    | cexPi piBits =>
-      dsimp only at hop
-      split at hop
-      · next hc =>
-        simp only [Option.some.injEq] at hop
-        subst hop
-        exact fun _ => ⟨assignOfPiBits prob.orig.A piBits, checkCexAssign_sound hc⟩
-      · simp at hop
-    | equivSim _ _ _ _ _ => simp at hop
-    | reStrash _ => simp at hop
-    | equivArtCutAux _ _ _ _ _ _ _ _ => simp at hop
+  cases op <;> simp only [execCeh2Op] at hop <;>
+    repeat (split at hop <;> try simp at hop)
+  all_goals
+    rcases hop with ⟨hc, rfl⟩
+    first | exact hprev | exact fun _ => ⟨_, checkCexAssign_sound hc⟩
 
 private theorem execCeh2Ops_cex_sound {prob : CecProb} {satUnsat : SatOracle} {art : CutArtOracle}
     (ops : List Ceh2Op) (st st' : CecState)

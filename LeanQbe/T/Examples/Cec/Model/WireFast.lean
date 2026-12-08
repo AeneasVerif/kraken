@@ -243,427 +243,151 @@ private theorem rdNatListBA_slice (ba : ByteArray) (start len k pos : Nat)
       rw [hwList, show pos + 4 * (k + 1) = (pos + 4) + 4 * k by omega]
       exact hList
 
-private theorem parseCeh2PayloadBA_strash_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if len == 4 then
-      match rd32LEBA ba start with
-      | some (stopNode, _) => some (Ceh2Op.strash stopNode.toNat)
-      | none => none
-    else none) =
-      (if ((ba.data.toList.drop start).take len).length == 4 then
-        match rd32LE ((ba.data.toList.drop start).take len) 0 with
-        | some (stopNode, _) => some (Ceh2Op.strash stopNode.toNat)
-        | none => none
-      else none) := by
-  rw [slice_length ba start len hbd]
-  by_cases h4 : len = 4
-  · subst h4
-    obtain ⟨w, hwBA, hwList⟩ := rd32LEBA_slice ba start 4 0 hbd (by omega)
-    have hwBA0 : rd32LEBA ba start = some (w, start + (0 + 4)) := by simpa using hwBA
-    simp only [beq_self_eq_true, ↓reduceIte]
-    rw [hwBA0, hwList]
-  · simp [h4]
-
-private theorem parseCeh2PayloadBA_equivSat_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if 16 ≤ len then
-      match rd32ListBA ba 4 start #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let target := (hdr.getD 0 0).toNat
-        let refLit := hdr.getD 1 0
-        let flags := hdr.getD 2 0
-        let nCone := (hdr.getD 3 0).toNat
-        if len == 16 + 4 * nCone then
-          match rdNatListBA ba nCone p1 [] with
-          | some (cone, _) => some (Ceh2Op.equivSat target refLit flags cone)
-          | none => none
-        else none
-    else none) =
-      (match rd32List ((ba.data.toList.drop start).take len) 4 0 #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let target := (hdr.getD 0 0).toNat
-        let refLit := hdr.getD 1 0
-        let flags := hdr.getD 2 0
-        let nCone := (hdr.getD 3 0).toNat
-        if ((ba.data.toList.drop start).take len).length == 16 + 4 * nCone then
-          match rdNatList ((ba.data.toList.drop start).take len) nCone p1 [] with
-          | some (cone, _) => some (Ceh2Op.equivSat target refLit flags cone)
-          | none => none
-        else none) := by
-  have hsl := slice_length ba start len hbd
-  by_cases h16 : 16 ≤ len
-  · obtain ⟨hdr, hBA, hList⟩ := rd32ListBA_slice ba start len 4 0 #[] hbd (by omega)
-    have hBA0 : rd32ListBA ba 4 start #[] = some (hdr, start + (0 + 4 * 4)) := by simpa using hBA
-    simp only [h16, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hlen =>
-      have hlen' : len = 16 + 4 * (hdr.getD 3 0).toNat := beq_iff_eq.mp hlen
-      obtain ⟨cone, hCBA, hCList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 3 0).toNat 16 [] hbd (by omega)
-      rw [hCBA, hCList]
-    · rfl
-  · simp only [h16, ↓reduceIte]
-    rw [rd32List_none_of_lt (by omega) (by rw [hsl]; omega)]
-
-private theorem parseCeh2PayloadBA_equivArtCut_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if 12 ≤ len then
-      match rd32ListBA ba 3 start #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let w := (hdr.getD 0 0).toNat
-        let nCut := (hdr.getD 1 0).toNat
-        let nCone := (hdr.getD 2 0).toNat
-        if 1 ≤ w && w ≤ cecMaxArtWidth &&
-            len == 12 + 4 * (3 * w + nCut + nCone) then
-          match rd32ListBA ba w p1 #[] with
-          | none => none
-          | some (lhs, p2) =>
-            match rd32ListBA ba w p2 #[] with
-            | none => none
-            | some (rhs, p3) =>
-              match rdNatListBA ba nCut p3 [] with
-              | none => none
-              | some (cutNodes, p4) =>
-                match rdNatListBA ba nCone p4 [] with
-                | none => none
-                | some (cone, p5) =>
-                  match rdNatListBA ba w p5 [] with
-                  | none => none
-                  | some (origTargets, _) =>
-                    some (Ceh2Op.equivArtCut lhs.toList rhs.toList cutNodes cone origTargets)
-        else none
-    else none) =
-      (match rd32List ((ba.data.toList.drop start).take len) 3 0 #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let w := (hdr.getD 0 0).toNat
-        let nCut := (hdr.getD 1 0).toNat
-        let nCone := (hdr.getD 2 0).toNat
-        if 1 ≤ w && w ≤ cecMaxArtWidth &&
-            ((ba.data.toList.drop start).take len).length == 12 + 4 * (3 * w + nCut + nCone) then
-          match rd32List ((ba.data.toList.drop start).take len) w p1 #[] with
-          | none => none
-          | some (lhs, p2) =>
-            match rd32List ((ba.data.toList.drop start).take len) w p2 #[] with
-            | none => none
-            | some (rhs, p3) =>
-              match rdNatList ((ba.data.toList.drop start).take len) nCut p3 [] with
-              | none => none
-              | some (cutNodes, p4) =>
-                match rdNatList ((ba.data.toList.drop start).take len) nCone p4 [] with
-                | none => none
-                | some (cone, p5) =>
-                  match rdNatList ((ba.data.toList.drop start).take len) w p5 [] with
-                  | none => none
-                  | some (origTargets, _) =>
-                    some (Ceh2Op.equivArtCut lhs.toList rhs.toList cutNodes cone origTargets)
-        else none) := by
-  have hsl := slice_length ba start len hbd
-  by_cases h12 : 12 ≤ len
-  · obtain ⟨hdr, hBA, hList⟩ := rd32ListBA_slice ba start len 3 0 #[] hbd (by omega)
-    have hBA0 : rd32ListBA ba 3 start #[] = some (hdr, start + (0 + 4 * 3)) := by simpa using hBA
-    simp only [h12, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      have hlen_eq : len = 12 + 4 * (3 * (hdr.getD 0 0).toNat +
-          (hdr.getD 1 0).toNat + (hdr.getD 2 0).toNat) := hcond.2
-      obtain ⟨lhs, hLBA, hLList⟩ :=
-        rd32ListBA_slice ba start len (hdr.getD 0 0).toNat 12 #[] hbd (by omega)
-      obtain ⟨rhs, hRBA, hRList⟩ :=
-        rd32ListBA_slice ba start len (hdr.getD 0 0).toNat
-          (12 + 4 * (hdr.getD 0 0).toNat) #[] hbd (by omega)
-      obtain ⟨cutNodes, hCutBA, hCutList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 1 0).toNat
-          (12 + 4 * (hdr.getD 0 0).toNat + 4 * (hdr.getD 0 0).toNat) [] hbd (by omega)
-      obtain ⟨cone, hConeBA, hConeList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 2 0).toNat
-          (12 + 4 * (hdr.getD 0 0).toNat + 4 * (hdr.getD 0 0).toNat +
-            4 * (hdr.getD 1 0).toNat) [] hbd (by omega)
-      obtain ⟨origTargets, hOTBA, hOTList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 0 0).toNat
-          (12 + 4 * (hdr.getD 0 0).toNat + 4 * (hdr.getD 0 0).toNat +
-            4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 2 0).toNat) [] hbd (by omega)
-      simp only [hLBA, hLList, hRBA, hRList, hCutBA, hCutList, hConeBA, hConeList, hOTBA, hOTList]
-    · rfl
-  · simp only [h12, ↓reduceIte]
-    rw [rd32List_none_of_lt (by omega) (by rw [hsl]; omega)]
-
-private theorem parseCeh2PayloadBA_hdr4_natList_eq (ba : ByteArray) (start len : Nat)
-    (ctor : List Nat → Ceh2Op) (hbd : start + len ≤ ba.size) :
+private theorem guard_rd32LE {β : Type} (ba : ByteArray) (start len : Nat)
+    (hbd : start + len ≤ ba.size) (fBA fL : UInt32 → Nat → Option β)
+    (hf : 4 ≤ len → ∀ w, fBA w (start + 4) = fL w 4) :
     (if 4 ≤ len then
-      match rd32LEBA ba start with
-      | none => none
-      | some (n32, p1) =>
-        let n := n32.toNat
-        if len == 4 + 4 * n then
-          match rdNatListBA ba n p1 [] with
-          | some (xs, _) => some (ctor xs)
-          | none => none
-        else none
+      match rd32LEBA ba start with | none => none | some (w, p) => fBA w p
     else none) =
       (match rd32LE ((ba.data.toList.drop start).take len) 0 with
-      | none => none
-      | some (n32, p1) =>
-        let n := n32.toNat
-        if ((ba.data.toList.drop start).take len).length == 4 + 4 * n then
-          match rdNatList ((ba.data.toList.drop start).take len) n p1 [] with
-          | some (xs, _) => some (ctor xs)
-          | none => none
-        else none) := by
-  have hsl := slice_length ba start len hbd
+      | none => none | some (w, p) => fL w p) := by
   by_cases h4 : 4 ≤ len
-  · obtain ⟨w, hBA, hList⟩ := rd32LEBA_slice ba start len 0 hbd (by omega)
-    have hBA0 : rd32LEBA ba start = some (w, start + (0 + 4)) := by simpa using hBA
-    simp only [h4, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hlen =>
-      have hlen' : len = 4 + 4 * w.toNat := beq_iff_eq.mp hlen
-      obtain ⟨xs, hXBA, hXList⟩ := rdNatListBA_slice ba start len w.toNat 4 [] hbd (by omega)
-      rw [hXBA, hXList]
-    · rfl
+  · obtain ⟨w, h1, h2⟩ := rd32LEBA_slice ba start len 0 hbd (by omega)
+    have h1' : rd32LEBA ba start = some (w, start + 4) := by simpa using h1
+    simp only [h4, ↓reduceIte, h1', h2]
+    exact hf h4 w
   · simp only [h4, ↓reduceIte]
-    rw [rd32LE_none_of_lt (by rw [hsl]; omega)]
+    rw [rd32LE_none_of_lt (by rw [slice_length ba start len hbd]; omega)]
 
-private theorem parseCeh2PayloadBA_cexPi_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if 4 ≤ len then
-      match rd32LEBA ba start with
-      | none => none
-      | some (nWords32, p1) =>
-        let nWords := nWords32.toNat
-        if len == 4 + 4 * nWords then
-          match rd32ListBA ba nWords p1 #[] with
-          | some (words, _) => some (Ceh2Op.cexPi words)
-          | none => none
-        else none
+private theorem guard_rd32List {β : Type} (ba : ByteArray) (start len k c : Nat)
+    (hc : c = 4 * k) (hk : 0 < k) (hbd : start + len ≤ ba.size)
+    (fBA fL : Array UInt32 → Nat → Option β)
+    (hf : c ≤ len → ∀ hdr, fBA hdr (start + c) = fL hdr c) :
+    (if c ≤ len then
+      match rd32ListBA ba k start #[] with | none => none | some (hdr, p) => fBA hdr p
     else none) =
-      (match rd32LE ((ba.data.toList.drop start).take len) 0 with
-      | none => none
-      | some (nWords32, p1) =>
-        let nWords := nWords32.toNat
-        if ((ba.data.toList.drop start).take len).length == 4 + 4 * nWords then
-          match rd32List ((ba.data.toList.drop start).take len) nWords p1 #[] with
-          | some (words, _) => some (Ceh2Op.cexPi words)
-          | none => none
-        else none) := by
-  have hsl := slice_length ba start len hbd
-  by_cases h4 : 4 ≤ len
-  · obtain ⟨w, hBA, hList⟩ := rd32LEBA_slice ba start len 0 hbd (by omega)
-    have hBA0 : rd32LEBA ba start = some (w, start + (0 + 4)) := by simpa using hBA
-    simp only [h4, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hlen =>
-      have hlen' : len = 4 + 4 * w.toNat := beq_iff_eq.mp hlen
-      obtain ⟨words, hWBA, hWList⟩ :=
-        rd32ListBA_slice ba start len w.toNat 4 #[] hbd (by omega)
-      rw [hWBA, hWList]
-    · rfl
-  · simp only [h4, ↓reduceIte]
-    rw [rd32LE_none_of_lt (by rw [hsl]; omega)]
+      (match rd32List ((ba.data.toList.drop start).take len) k 0 #[] with
+      | none => none | some (hdr, p) => fL hdr p) := by
+  subst hc
+  by_cases hck : 4 * k ≤ len
+  · obtain ⟨hdr, h1, h2⟩ := rd32ListBA_slice ba start len k 0 #[] hbd (by omega)
+    have h1' : rd32ListBA ba k start #[] = some (hdr, start + 4 * k) := by simpa using h1
+    have h2' : rd32List ((ba.data.toList.drop start).take len) k 0 #[] = some (hdr, 4 * k) := by
+      simpa using h2
+    simp only [hck, ↓reduceIte, h1', h2']
+    exact hf hck hdr
+  · simp only [hck, ↓reduceIte]
+    rw [rd32List_none_of_lt hk (by rw [slice_length ba start len hbd]; omega)]
 
-private theorem parseCeh2PayloadBA_equivSim_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if 20 ≤ len then
-      match rd32ListBA ba 5 start #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let target := (hdr.getD 0 0).toNat
-        let refLit := hdr.getD 1 0
-        let flags := hdr.getD 2 0
-        let nCut := (hdr.getD 3 0).toNat
-        let nCone := (hdr.getD 4 0).toNat
-        if nCut ≤ cecSimMaxCut && len == 20 + 4 * (nCut + nCone) then
-          match rdNatListBA ba nCut p1 [] with
-          | none => none
-          | some (cutNodes, p2) =>
-            match rdNatListBA ba nCone p2 [] with
-            | none => none
-            | some (cone, _) =>
-              some (Ceh2Op.equivSim target refLit flags cutNodes cone)
-        else none
-    else none) =
-      (match rd32List ((ba.data.toList.drop start).take len) 5 0 #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let target := (hdr.getD 0 0).toNat
-        let refLit := hdr.getD 1 0
-        let flags := hdr.getD 2 0
-        let nCut := (hdr.getD 3 0).toNat
-        let nCone := (hdr.getD 4 0).toNat
-        if nCut ≤ cecSimMaxCut &&
-            ((ba.data.toList.drop start).take len).length == 20 + 4 * (nCut + nCone) then
-          match rdNatList ((ba.data.toList.drop start).take len) nCut p1 [] with
-          | none => none
-          | some (cutNodes, p2) =>
-            match rdNatList ((ba.data.toList.drop start).take len) nCone p2 [] with
-            | none => none
-            | some (cone, _) =>
-              some (Ceh2Op.equivSim target refLit flags cutNodes cone)
-        else none) := by
-  have hsl := slice_length ba start len hbd
-  by_cases h20 : 20 ≤ len
-  · obtain ⟨hdr, hBA, hList⟩ := rd32ListBA_slice ba start len 5 0 #[] hbd (by omega)
-    have hBA0 : rd32ListBA ba 5 start #[] = some (hdr, start + (0 + 4 * 5)) := by simpa using hBA
-    simp only [h20, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      have hlen_eq : len = 20 + 4 * ((hdr.getD 3 0).toNat + (hdr.getD 4 0).toNat) := hcond.2
-      obtain ⟨cutNodes, hCutBA, hCutList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 3 0).toNat 20 [] hbd (by omega)
-      obtain ⟨cone, hConeBA, hConeList⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 4 0).toNat
-          (20 + 4 * (hdr.getD 3 0).toNat) [] hbd (by omega)
-      simp only [hCutBA, hCutList, hConeBA, hConeList]
-    · rfl
-  · simp only [h20, ↓reduceIte]
-    rw [rd32List_none_of_lt (by omega) (by rw [hsl]; omega)]
+private theorem step_rd32List {β : Type} (ba : ByteArray) (start len k pos : Nat)
+    (hbd : start + len ≤ ba.size) (hp : pos + 4 * k ≤ len)
+    (fBA fL : Array UInt32 → Nat → Option β)
+    (hf : ∀ arr, fBA arr (start + (pos + 4 * k)) = fL arr (pos + 4 * k)) :
+    (match rd32ListBA ba k (start + pos) #[] with | none => none | some (arr, p) => fBA arr p) =
+      (match rd32List ((ba.data.toList.drop start).take len) k pos #[] with
+      | none => none | some (arr, p) => fL arr p) := by
+  obtain ⟨arr, h1, h2⟩ := rd32ListBA_slice ba start len k pos #[] hbd hp
+  rw [h1, h2]; exact hf arr
 
-private theorem parseCeh2PayloadBA_equivArtCutAux_eq (ba : ByteArray) (start len : Nat)
-    (hbd : start + len ≤ ba.size) :
-    (if 20 ≤ len then
-      match rd32ListBA ba 5 start #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let wLo := (hdr.getD 0 0).toNat
-        let wHi := (hdr.getD 1 0).toNat
-        let nCut := (hdr.getD 2 0).toNat
-        let nCone := (hdr.getD 3 0).toNat
-        let nAux := (hdr.getD 4 0).toNat
-        if wLo ≤ cecMaxArtWidth && 1 ≤ wHi && wHi ≤ cecMaxArtWidth &&
-            wLo + wHi ≤ cecMaxArtWidth &&
-            len == 20 + 4 * (3 * wHi + 2 * wLo + nCut + nCone + 2 * nAux) then
-          match rd32ListBA ba wHi p1 #[] with
-          | none => none
-          | some (lhs, p2) =>
-            match rd32ListBA ba wHi p2 #[] with
-            | none => none
-            | some (rhs, p3) =>
-              match rdNatListBA ba nCut p3 [] with
-              | none => none
-              | some (cutNodes, p4) =>
-                match rdNatListBA ba nCone p4 [] with
-                | none => none
-                | some (cone, p5) =>
-                  match rd32ListBA ba (2 * nAux) p5 #[] with
-                  | none => none
-                  | some (auxGates, p6) =>
-                    match rd32ListBA ba (2 * wLo) p6 #[] with
-                    | none => none
-                    | some (auxOlits, p7) =>
-                      match rdNatListBA ba wHi p7 [] with
-                      | none => none
-                      | some (origTargets, _) =>
-                        some (Ceh2Op.equivArtCutAux wLo lhs.toList rhs.toList cutNodes cone
-                          auxGates.toList auxOlits.toList origTargets)
-        else none
-    else none) =
-      (match rd32List ((ba.data.toList.drop start).take len) 5 0 #[] with
-      | none => none
-      | some (hdr, p1) =>
-        let wLo := (hdr.getD 0 0).toNat
-        let wHi := (hdr.getD 1 0).toNat
-        let nCut := (hdr.getD 2 0).toNat
-        let nCone := (hdr.getD 3 0).toNat
-        let nAux := (hdr.getD 4 0).toNat
-        if wLo ≤ cecMaxArtWidth && 1 ≤ wHi && wHi ≤ cecMaxArtWidth &&
-            wLo + wHi ≤ cecMaxArtWidth &&
-            ((ba.data.toList.drop start).take len).length ==
-              20 + 4 * (3 * wHi + 2 * wLo + nCut + nCone + 2 * nAux) then
-          match rd32List ((ba.data.toList.drop start).take len) wHi p1 #[] with
-          | none => none
-          | some (lhs, p2) =>
-            match rd32List ((ba.data.toList.drop start).take len) wHi p2 #[] with
-            | none => none
-            | some (rhs, p3) =>
-              match rdNatList ((ba.data.toList.drop start).take len) nCut p3 [] with
-              | none => none
-              | some (cutNodes, p4) =>
-                match rdNatList ((ba.data.toList.drop start).take len) nCone p4 [] with
-                | none => none
-                | some (cone, p5) =>
-                  match rd32List ((ba.data.toList.drop start).take len) (2 * nAux) p5 #[] with
-                  | none => none
-                  | some (auxGates, p6) =>
-                    match rd32List ((ba.data.toList.drop start).take len) (2 * wLo) p6 #[] with
-                    | none => none
-                    | some (auxOlits, p7) =>
-                      match rdNatList ((ba.data.toList.drop start).take len) wHi p7 [] with
-                      | none => none
-                      | some (origTargets, _) =>
-                        some (Ceh2Op.equivArtCutAux wLo lhs.toList rhs.toList cutNodes cone
-                          auxGates.toList auxOlits.toList origTargets)
-        else none) := by
-  have hsl := slice_length ba start len hbd
-  by_cases h20 : 20 ≤ len
-  · obtain ⟨hdr, hBA, hList⟩ := rd32ListBA_slice ba start len 5 0 #[] hbd (by omega)
-    have hBA0 : rd32ListBA ba 5 start #[] = some (hdr, start + (0 + 4 * 5)) := by simpa using hBA
-    simp only [h20, ↓reduceIte, hBA0, hList, hsl]
-    split
-    · next hcond =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-      have hlen_eq : len = 20 + 4 * (3 * (hdr.getD 1 0).toNat + 2 * (hdr.getD 0 0).toNat +
-          (hdr.getD 2 0).toNat + (hdr.getD 3 0).toNat + 2 * (hdr.getD 4 0).toNat) := hcond.2
-      obtain ⟨lhs, h1BA, h1List⟩ :=
-        rd32ListBA_slice ba start len (hdr.getD 1 0).toNat 20 #[] hbd (by omega)
-      obtain ⟨rhs, h2BA, h2List⟩ :=
-        rd32ListBA_slice ba start len (hdr.getD 1 0).toNat
-          (20 + 4 * (hdr.getD 1 0).toNat) #[] hbd (by omega)
-      obtain ⟨cutNodes, h3BA, h3List⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 2 0).toNat
-          (20 + 4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 1 0).toNat) [] hbd (by omega)
-      obtain ⟨cone, h4BA, h4List⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 3 0).toNat
-          (20 + 4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 1 0).toNat +
-            4 * (hdr.getD 2 0).toNat) [] hbd (by omega)
-      obtain ⟨auxGates, h5BA, h5List⟩ :=
-        rd32ListBA_slice ba start len (2 * (hdr.getD 4 0).toNat)
-          (20 + 4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 1 0).toNat +
-            4 * (hdr.getD 2 0).toNat + 4 * (hdr.getD 3 0).toNat) #[] hbd (by omega)
-      obtain ⟨auxOlits, h6BA, h6List⟩ :=
-        rd32ListBA_slice ba start len (2 * (hdr.getD 0 0).toNat)
-          (20 + 4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 1 0).toNat +
-            4 * (hdr.getD 2 0).toNat + 4 * (hdr.getD 3 0).toNat +
-            4 * (2 * (hdr.getD 4 0).toNat)) #[] hbd (by omega)
-      obtain ⟨origTargets, h7BA, h7List⟩ :=
-        rdNatListBA_slice ba start len (hdr.getD 1 0).toNat
-          (20 + 4 * (hdr.getD 1 0).toNat + 4 * (hdr.getD 1 0).toNat +
-            4 * (hdr.getD 2 0).toNat + 4 * (hdr.getD 3 0).toNat +
-            4 * (2 * (hdr.getD 4 0).toNat) + 4 * (2 * (hdr.getD 0 0).toNat)) [] hbd (by omega)
-      simp only [h1BA, h1List, h2BA, h2List, h3BA, h3List, h4BA, h4List, h5BA, h5List,
-        h6BA, h6List, h7BA, h7List]
-    · rfl
-  · simp only [h20, ↓reduceIte]
-    rw [rd32List_none_of_lt (by omega) (by rw [hsl]; omega)]
+private theorem step_rdNatList {β : Type} (ba : ByteArray) (start len k pos : Nat)
+    (hbd : start + len ≤ ba.size) (hp : pos + 4 * k ≤ len)
+    (fBA fL : List Nat → Nat → Option β)
+    (hf : ∀ xs, fBA xs (start + (pos + 4 * k)) = fL xs (pos + 4 * k)) :
+    (match rdNatListBA ba k (start + pos) [] with | none => none | some (xs, p) => fBA xs p) =
+      (match rdNatList ((ba.data.toList.drop start).take len) k pos [] with
+      | none => none | some (xs, p) => fL xs p) := by
+  obtain ⟨xs, h1, h2⟩ := rdNatListBA_slice ba start len k pos [] hbd hp
+  rw [h1, h2]; exact hf xs
+
+private theorem ite_eq_pair {α : Type} (c : Prop) [Decidable c] {t1 e1 t2 e2 : α}
+    (ht : t1 = t2) (he : e1 = e2) : (if c then t1 else e1) = (if c then t2 else e2) := by
+  rw [ht, he]
 
 /-- Exact equivalence between slice-based `parseCeh2PayloadBA` and `parseCeh2Payload`. -/
 theorem parseCeh2PayloadBA_eq (tag : UInt32) (ba : ByteArray) (start len : Nat)
     (hbd : start + len ≤ ba.size) :
     parseCeh2PayloadBA tag ba start len =
       parseCeh2Payload tag ((ba.data.toList.drop start).take len) := by
+  have hsl := slice_length ba start len hbd
   unfold parseCeh2PayloadBA parseCeh2Payload
-  simp only [hbd, ↓reduceIte]
-  cases h1 : tag == cecOpStrash <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · cases h2 : tag == cecOpEquivSat <;> simp only [Bool.false_eq_true, ↓reduceIte]
-    · cases h3 : tag == cecOpEquivArtCut <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · cases h4 : tag == cecOpOutputSat <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        · cases h5 : tag == cecOpCexPi <;> simp only [Bool.false_eq_true, ↓reduceIte]
-          · cases h6 : tag == cecOpEquivSim <;> simp only [Bool.false_eq_true, ↓reduceIte]
-            · cases h7 : tag == cecOpReStrash <;> simp only [Bool.false_eq_true, ↓reduceIte]
-              · cases h8 : tag == cecOpEquivArtCutAux <;>
-                  simp only [Bool.false_eq_true, ↓reduceIte]
-                · exact parseCeh2PayloadBA_equivArtCutAux_eq ba start len hbd
-              · exact parseCeh2PayloadBA_hdr4_natList_eq ba start len Ceh2Op.reStrash hbd
-            · exact parseCeh2PayloadBA_equivSim_eq ba start len hbd
-          · exact parseCeh2PayloadBA_cexPi_eq ba start len hbd
-        · exact parseCeh2PayloadBA_hdr4_natList_eq ba start len Ceh2Op.outputSat hbd
-      · exact parseCeh2PayloadBA_equivArtCut_eq ba start len hbd
-    · exact parseCeh2PayloadBA_equivSat_eq ba start len hbd
-  · exact parseCeh2PayloadBA_strash_eq ba start len hbd
+  rw [ite_eq_left hbd]
+  apply ite_eq_pair
+  · rw [hsl]
+    by_cases h4 : len = 4
+    · subst h4
+      obtain ⟨w, h1, h2⟩ := rd32LEBA_slice ba start 4 0 hbd (by omega)
+      have h1' : rd32LEBA ba start = some (w, start + 4) := by simpa using h1
+      simp [h1', h2]
+    · simp [h4]
+  apply ite_eq_pair
+  · refine guard_rd32List ba start len 4 16 rfl (by decide) hbd _ _ fun _ hdr => ?_
+    dsimp only; rw [hsl]; split
+    · next hlen =>
+      have := beq_iff_eq.mp hlen
+      obtain ⟨cone, h1, h2⟩ := rdNatListBA_slice ba start len (hdr.getD 3 0).toNat 16 [] hbd
+        (by omega)
+      rw [h1, h2]
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32List ba start len 3 12 rfl (by decide) hbd _ _ fun _ hdr => ?_
+    dsimp only; rw [hsl]; split
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+      have := hcond.2
+      refine step_rd32List ba start len _ 12 hbd (by omega) _ _ fun _ => ?_
+      refine step_rd32List ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      exact step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => rfl
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32LE ba start len hbd _ _ fun _ n32 => ?_
+    dsimp only; rw [hsl]; split
+    · next hlen =>
+      have := beq_iff_eq.mp hlen
+      obtain ⟨xs, h1, h2⟩ := rdNatListBA_slice ba start len n32.toNat 4 [] hbd (by omega)
+      rw [h1, h2]
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32LE ba start len hbd _ _ fun _ n32 => ?_
+    dsimp only; rw [hsl]; split
+    · next hlen =>
+      have := beq_iff_eq.mp hlen
+      obtain ⟨ws, h1, h2⟩ := rd32ListBA_slice ba start len n32.toNat 4 #[] hbd (by omega)
+      rw [h1, h2]
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32List ba start len 5 20 rfl (by decide) hbd _ _ fun _ hdr => ?_
+    dsimp only; rw [hsl]; split
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+      have := hcond.2
+      refine step_rdNatList ba start len _ 20 hbd (by omega) _ _ fun _ => ?_
+      exact step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => rfl
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32LE ba start len hbd _ _ fun _ n32 => ?_
+    dsimp only; rw [hsl]; split
+    · next hlen =>
+      have := beq_iff_eq.mp hlen
+      obtain ⟨xs, h1, h2⟩ := rdNatListBA_slice ba start len n32.toNat 4 [] hbd (by omega)
+      rw [h1, h2]
+    · rfl
+  apply ite_eq_pair
+  · refine guard_rd32List ba start len 5 20 rfl (by decide) hbd _ _ fun _ hdr => ?_
+    dsimp only; rw [hsl]; split
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+      have := hcond.2
+      refine step_rd32List ba start len _ 20 hbd (by omega) _ _ fun _ => ?_
+      refine step_rd32List ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rd32List ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      refine step_rd32List ba start len _ _ hbd (by omega) _ _ fun _ => ?_
+      exact step_rdNatList ba start len _ _ hbd (by omega) _ _ fun _ => rfl
+    · rfl
+  · rfl
 
 /-- Exact equivalence between `parseCeh2OpsAuxBA` and specification `parseCeh2OpsAux`. -/
 theorem parseCeh2OpsAuxBA_eq (ba : ByteArray) (k pos : Nat) (acc : List Ceh2Op) :

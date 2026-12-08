@@ -50,29 +50,16 @@ public theorem cecMaxNodes_add_4out_3mul_lt :
     3 * (cecMaxNodesNat + 4 * cecMaxOutNat) + 2 < dimacsBound := by
   decide
 
-private theorem nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
-  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_xor]
-  cases k with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
-      Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
-
-private theorem nat_two_mul_add_one_xor_one (v : Nat) : (2 * v + 1) ^^^ 1 = 2 * v := by
-  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_xor]
-  cases k with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
-      Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
-
-private theorem nat_two_mul_or_one (v : Nat) : (2 * v) ||| 1 = 2 * v + 1 := by
-  apply Nat.eq_of_testBit_eq; intro k; rw [Nat.testBit_or]
-  cases k with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
-      Bool.or_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
+@[local grind =]
+private theorem nat_xor1_eq (n : Nat) : n ^^^ 1 = 2 * (n / 2) + (1 - n % 2) := by
+  have hd : (n ^^^ 1) / 2 = n / 2 := by simpa using Nat.xor_div_two_pow (a := n) (b := 1) (n := 1)
+  have hm : (n ^^^ 1) % 2 = n % 2 ^^^ 1 := by
+    simpa using Nat.xor_mod_two_pow (a := n) (b := 1) (n := 1)
+  rcases Nat.mod_two_eq_zero_or_one n with h | h
+  · have : (n ^^^ 1) % 2 = 1 := by rw [h] at hm; exact hm
+    omega
+  · have : (n ^^^ 1) % 2 = 0 := by rw [h] at hm; exact hm
+    omega
 
 public theorem decodeGate64_encodeGate64 (l0 l1 : UInt32) :
     decodeGate64 (encodeGate64 l0 l1) = (l0, l1) := by
@@ -96,55 +83,27 @@ public theorem conePartialMap_roundtrip {newLen newCap nv : Nat} {n2l l2n : List
     {nd : Nat} {v : BitVec 32}
     (hn2l : n2l[nd]? = some v) (hv : v.toNat < nv) :
     l2n[v.toNat]? = some (BitVec.ofNat 32 nd) ∧ nd < newLen := by
-  rcases hpm with ⟨hn2l_len, hl2n_len, hnv_le, hlen_le, hl2n_ok, _, hnone⟩
-  have hnd_cap : nd < newCap := by
-    by_cases hlt : nd < newCap
-    · exact hlt
-    · have hge' : n2l.length ≤ nd := by rw [hn2l_len]; omega
-      have hnone_nd : n2l[nd]? = none := List.getElem?_eq_none hge'
-      rw [hnone_nd] at hn2l
-      cases hn2l
+  rcases hpm with ⟨hn2l_len, _, hnv_le, hlen_le, hl2n_ok, _, hnone⟩
+  have hnd_cap : nd < newCap := by c0_grind
   have hne_none : n2l[nd]? ≠ some cecNone32 := by
-    intro hEq
-    rw [hEq] at hn2l
-    cases hn2l
     have : cecNone32.toNat = 0xFFFFFFFF := rfl
-    omega
-  have hex : ∃ k, k < nv ∧ l2n[k]? = some (BitVec.ofNat 32 nd) :=
+    c0_grind
+  obtain ⟨k, hk_lt, hlk⟩ : ∃ k, k < nv ∧ l2n[k]? = some (BitVec.ofNat 32 nd) :=
     Classical.byContradiction fun hno =>
-      hne_none (hnone nd hnd_cap (fun k hk heq => hno ⟨k, hk, heq⟩))
-  obtain ⟨k, hk_lt, hlk⟩ := hex
+      hne_none (hnone nd hnd_cap fun k hk heq => hno ⟨k, hk, heq⟩)
   obtain ⟨nd', hlk', hnd'_len, hn2l'⟩ := hl2n_ok k hk_lt
-  rw [hlk] at hlk'
-  have hnd_eq : nd' = BitVec.ofNat 32 nd := Option.some.inj hlk'.symm
-  subst hnd_eq
-  have hnd_lt32 : nd < 2 ^ 32 := by omega
-  have hnd'_eq : (BitVec.ofNat 32 nd).toNat = nd := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnd_lt32]
-  rw [hnd'_eq] at hn2l' hnd'_len
-  rw [hn2l'] at hn2l
-  have hv_eq : BitVec.ofNat 32 k = v := Option.some.inj hn2l
-  rw [← hv_eq]
-  have hk_lt32 : k < 2 ^ 32 := by omega
-  have hk_eq : (BitVec.ofNat 32 k).toNat = k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk_lt32]
-  rw [hk_eq]
-  exact ⟨hlk, hnd'_len⟩
+  c0_grind
 
 public theorem mapLocalLit_toNat {n2l : List (BitVec 32)} {lit : UInt32} {v : BitVec 32}
     (hn2l : n2l[lit.toNat / 2]? = some v) (hv : v.toNat < 0x80000000) :
     (mapLocalLit n2l lit).toNat = 2 * v.toNat + lit.toNat % 2 := by
-  unfold mapLocalLit
-  simp only [hn2l, Option.getD_some]
-  have hshl : ((UInt32.ofBitVec v <<< (1 : UInt32))).toNat = 2 * v.toNat := by
-    rw [UInt32.toNat_shiftLeft, show (1 : UInt32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by decide : 1 < 32), UInt32.toNat_ofBitVec,
-      Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  have hand : (lit &&& (1 : UInt32)).toNat = lit.toNat % 2 := u32_and1_toNat lit
-  rw [UInt32.toNat_or, hshl, hand]
-  rcases Nat.mod_two_eq_zero_or_one lit.toNat with hm | hm
-  · simp [hm]
-  · rw [hm, nat_two_mul_or_one]
+  have hdiv : ((mapLocalLit n2l lit) >>> 1).toBitVec = v := by
+    simp only [mapLocalLit, hn2l, Option.getD_some]; change _ = v; c0_bv_bit_grind
+  have hmod : ((mapLocalLit n2l lit) &&& 1).toBitVec = (lit &&& 1).toBitVec := by
+    simp only [mapLocalLit, hn2l, Option.getD_some]; change _ = _; c0_bv_bit_grind
+  have : ((mapLocalLit n2l lit) >>> 1).toNat = v.toNat := congrArg BitVec.toNat hdiv
+  have : ((mapLocalLit n2l lit) &&& 1).toNat = (lit &&& 1).toNat := congrArg BitVec.toNat hmod
+  c0_grind
 
 /-! ## 3. Canonical 1-Based Witness Assignment & Evaluation Lemmas -/
 
@@ -157,21 +116,14 @@ private theorem dimacsLitOf0_eval_node {ng : Aig} {l2n : List (BitVec 32)} {ρ :
     (hnd : nd < 2 ^ 32) :
     (coneWitnessAssign ng l2n ρ (dimacsLitOf0 (2 * v)).1 == (dimacsLitOf0 (2 * v)).2) =
       ng.evalNode ρ nd := by
-  have hm : (2 * v) % 2 = 0 := by omega
-  have hd : (2 * v) / 2 = v := by omega
-  simp only [dimacsLitOf0, hm, beq_self_eq_true, hd, coneWitnessAssign, Nat.add_sub_cancel,
-    hl2n, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnd, beq_true]
+  c0_grind [dimacsLitOf0, coneWitnessAssign]
 
 private theorem dimacsLitOf0_xor1_eval_node {ng : Aig} {l2n : List (BitVec 32)} {ρ : Nat → Bool}
     {nd : Nat} {v : Nat} (hl2n : l2n[v]?.getD 0#32 = BitVec.ofNat 32 nd)
     (hnd : nd < 2 ^ 32) :
     (coneWitnessAssign ng l2n ρ (dimacsLitOf0 ((2 * v) ^^^ 1)).1 ==
       (dimacsLitOf0 ((2 * v) ^^^ 1)).2) = !(ng.evalNode ρ nd) := by
-  have hm : (2 * v + 1) % 2 = 1 := by omega
-  have hd : (2 * v + 1) / 2 = v := by omega
-  simp only [dimacsLitOf0, nat_two_mul_xor_one, hm, show (1 == 0) = false by decide, hd,
-    coneWitnessAssign, Nat.add_sub_cancel, hl2n, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnd]
-  cases ng.evalNode ρ nd <;> decide
+  c0_grind [dimacsLitOf0, coneWitnessAssign]
 
 private theorem dimacsLitOf0_eval_lit {ng : Aig} {l2n : List (BitVec 32)} {ρ : Nat → Bool}
     {lit : UInt32} {v : Nat}
@@ -179,12 +131,8 @@ private theorem dimacsLitOf0_eval_lit {ng : Aig} {l2n : List (BitVec 32)} {ρ : 
     (hnd : lit.toNat / 2 < 2 ^ 32) :
     (coneWitnessAssign ng l2n ρ (dimacsLitOf0 (2 * v + lit.toNat % 2)).1 ==
       (dimacsLitOf0 (2 * v + lit.toNat % 2)).2) = ng.evalLit ρ lit := by
-  have hd : (2 * v + lit.toNat % 2) / 2 = v := by omega
-  have hm : (2 * v + lit.toNat % 2) % 2 = lit.toNat % 2 := by omega
-  simp only [dimacsLitOf0, hd, hm, coneWitnessAssign, Nat.add_sub_cancel, hl2n,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnd, Aig.evalLit, u32_lsr1_toNat, u32_and1_bne0]
-  cases ng.evalNode ρ (lit.toNat / 2) <;> rcases Nat.mod_two_eq_zero_or_one lit.toNat with h | h <;>
-    simp [h]
+  have := u32_and1_bne0 lit
+  c0_grind [dimacsLitOf0, coneWitnessAssign, Aig.evalLit]
 
 private theorem dimacsLitOf0_xor1_eval_lit {ng : Aig} {l2n : List (BitVec 32)} {ρ : Nat → Bool}
     {lit : UInt32} {v : Nat}
@@ -192,16 +140,8 @@ private theorem dimacsLitOf0_xor1_eval_lit {ng : Aig} {l2n : List (BitVec 32)} {
     (hnd : lit.toNat / 2 < 2 ^ 32) :
     (coneWitnessAssign ng l2n ρ (dimacsLitOf0 ((2 * v + lit.toNat % 2) ^^^ 1)).1 ==
       (dimacsLitOf0 ((2 * v + lit.toNat % 2) ^^^ 1)).2) = !(ng.evalLit ρ lit) := by
-  have hxor_eq : (2 * v + lit.toNat % 2) ^^^ 1 = 2 * v + (1 - lit.toNat % 2) := by
-    rcases Nat.mod_two_eq_zero_or_one lit.toNat with hm | hm
-    · simp [hm, nat_two_mul_xor_one]
-    · simp [hm, nat_two_mul_add_one_xor_one]
-  have hxor_div : (2 * v + (1 - lit.toNat % 2)) / 2 = v := by omega
-  have hxor_mod : (2 * v + (1 - lit.toNat % 2)) % 2 = 1 - lit.toNat % 2 := by omega
-  simp only [dimacsLitOf0, hxor_eq, hxor_div, hxor_mod, coneWitnessAssign, Nat.add_sub_cancel,
-    hl2n, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnd, Aig.evalLit, u32_lsr1_toNat, u32_and1_bne0]
-  cases ng.evalNode ρ (lit.toNat / 2) <;> rcases Nat.mod_two_eq_zero_or_one lit.toNat with h | h <;>
-    simp [h]
+  have := u32_and1_bne0 lit
+  c0_grind [dimacsLitOf0, coneWitnessAssign, Aig.evalLit]
 
 private theorem clause_sat_of_any_lit {a : Nat → Bool} {ls : List (Literal Nat)}
     (h : ls.any (fun p => a p.1 == p.2) = true) :
@@ -425,13 +365,7 @@ private theorem dimacsLitOf0_bounds {loc nv : Nat} (hloc : loc < 2 * nv) :
 
 private theorem dimacsLitOf0_xor1_bounds {loc nv : Nat} (hloc : loc < 2 * nv) :
     1 ≤ (dimacsLitOf0 (loc ^^^ 1)).1 ∧ (dimacsLitOf0 (loc ^^^ 1)).1 ≤ nv := by
-  have h1 : loc ^^^ 1 < 2 * nv := by
-    have hdiv : loc = 2 * (loc / 2) + loc % 2 := by omega
-    rw [hdiv]
-    rcases Nat.mod_two_eq_zero_or_one loc with hm | hm
-    · rw [hm, Nat.add_zero, nat_two_mul_xor_one]; omega
-    · rw [hm, nat_two_mul_add_one_xor_one]; omega
-  exact dimacsLitOf0_bounds h1
+  c0_grind [dimacsLitOf0]
 
 public theorem coneCnfClauses1_lit_bounds
     {s : CecCtxState} {newW : List (BitVec 64)} {n2l l2n cone : List (BitVec 32)}
@@ -445,65 +379,43 @@ public theorem coneCnfClauses1_lit_bounds
   rcases hinv with ⟨_, _, _, hpm, _, hmap, hmap_lhs, hmap_rhs, _⟩
   unfold coneCnfClauses1 at hcl
   rcases List.mem_append.mp hcl with hg | ht
-  · rw [List.mem_flatMap] at hg
-    rcases hg with ⟨i, hi_mem, hcl_i⟩
+  · rcases List.mem_flatMap.mp hg with ⟨i, hi_mem, hcl_i⟩
     rw [List.mem_range] at hi_mem
     obtain ⟨nd_bv, l0, l1, hcone_i, hnewW_nd, ⟨vo, hn2l_o, hvo⟩, ⟨va, hn2l_a, hva⟩,
       ⟨vb, hn2l_b, hvb⟩⟩ := hmap i hi_mem
     have hdec : decodeGate64 (newW[nd_bv.toNat]?.getD 0#64) = (l0, l1) := by
       rw [hnewW_nd, Option.getD_some, decodeGate64_encodeGate64]
-    have hnd_getD : (cone[i]?.getD 0#32).toNat = nd_bv.toNat := by
-      rw [hcone_i, Option.getD_some]
+    have hnd_getD : (cone[i]?.getD 0#32).toNat = nd_bv.toNat := by rw [hcone_i, Option.getD_some]
     have ho_eq : ((n2l[nd_bv.toNat]?.getD 0#32).toNat) * 2 = 2 * vo.toNat := by
       rw [hn2l_o, Option.getD_some, Nat.mul_comm]
-    have ha_eq : (mapLocalLit n2l l0).toNat = 2 * va.toNat + l0.toNat % 2 :=
-      mapLocalLit_toNat hn2l_a (by omega)
-    have hb_eq : (mapLocalLit n2l l1).toNat = 2 * vb.toNat + l1.toNat % 2 :=
-      mapLocalLit_toNat hn2l_b (by omega)
+    have ha_eq := mapLocalLit_toNat hn2l_a (by omega)
+    have hb_eq := mapLocalLit_toNat hn2l_b (by omega)
     dsimp only at hcl_i
     rw [hnd_getD, hdec, ho_eq, ha_eq, hb_eq] at hcl_i
-    unfold andGateClauses1 at hcl_i
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hcl_i
-    rcases hcl_i with rfl | rfl | rfl <;> simp only [CNF.Clause.literals_ofLiterals] at hl <;>
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-    · rcases hl with rfl | rfl
-      · exact dimacsLitOf0_xor1_bounds (by omega)
-      · exact dimacsLitOf0_bounds (by omega)
-    · rcases hl with rfl | rfl
-      · exact dimacsLitOf0_xor1_bounds (by omega)
-      · exact dimacsLitOf0_bounds (by omega)
-    · rcases hl with rfl | rfl | rfl
-      · exact dimacsLitOf0_bounds (by omega)
-      · exact dimacsLitOf0_xor1_bounds (by omega)
-      · exact dimacsLitOf0_xor1_bounds (by omega)
+    simp only [andGateClauses1, List.mem_cons, List.not_mem_nil, or_false] at hcl_i
+    rcases hcl_i with rfl | rfl | rfl <;>
+      simp only [CNF.Clause.literals_ofLiterals, List.mem_cons, List.not_mem_nil,
+        or_false] at hl <;>
+      rcases hl with rfl | rfl | rfl <;>
+      first | exact dimacsLitOf0_bounds (by omega) | exact dimacsLitOf0_xor1_bounds (by omega)
   · obtain ⟨vt, hn2l_t, hvt⟩ := hmap_lhs hlhs
-    have htl_eq : (mapLocalLit n2l lhs).toNat = 2 * vt.toNat + lhs.toNat % 2 :=
-      mapLocalLit_toNat hn2l_t (by omega)
+    have htl_eq := mapLocalLit_toNat hn2l_t (by omega)
     unfold targetClauses1 at ht
     by_cases hr1 : rhs.toNat ≤ 1
-    · simp only [hr1, ↓reduceIte, List.mem_singleton] at ht
-      subst ht
-      simp only [CNF.Clause.literals_ofLiterals, List.mem_singleton] at hl
-      subst hl
+    · simp only [hr1, ↓reduceIte, List.mem_singleton] at ht; subst ht
+      simp only [CNF.Clause.literals_ofLiterals, List.mem_singleton] at hl; subst hl
       rw [htl_eq]
       rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hr1 with h0 | h1
-      · simp only [h0, Nat.zero_mod, Nat.xor_zero]
-        exact dimacsLitOf0_bounds (by omega)
-      · simp only [h1, Nat.one_mod]
-        exact dimacsLitOf0_xor1_bounds (by omega)
-    · simp only [hr1, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at ht
-      obtain ⟨vr, hn2l_r, hvr⟩ := hmap_rhs (by omega)
-      have hrl_eq : (mapLocalLit n2l rhs).toNat = 2 * vr.toNat + rhs.toNat % 2 :=
-        mapLocalLit_toNat hn2l_r (by omega)
-      rw [htl_eq, hrl_eq] at ht
-      rcases ht with rfl | rfl <;> simp only [CNF.Clause.literals_ofLiterals] at hl <;>
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-      · rcases hl with rfl | rfl
-        · exact dimacsLitOf0_bounds (by omega)
-        · exact dimacsLitOf0_bounds (by omega)
-      · rcases hl with rfl | rfl
-        · exact dimacsLitOf0_xor1_bounds (by omega)
-        · exact dimacsLitOf0_xor1_bounds (by omega)
+      · simp only [h0, Nat.zero_mod, Nat.xor_zero]; exact dimacsLitOf0_bounds (by omega)
+      · simp only [h1, Nat.one_mod]; exact dimacsLitOf0_xor1_bounds (by omega)
+    · obtain ⟨vr, hn2l_r, hvr⟩ := hmap_rhs (by omega)
+      have hrl_eq := mapLocalLit_toNat hn2l_r (by omega)
+      simp only [hr1, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false, htl_eq, hrl_eq] at ht
+      rcases ht with rfl | rfl <;>
+        simp only [CNF.Clause.literals_ofLiterals, List.mem_cons, List.not_mem_nil,
+          or_false] at hl <;>
+        rcases hl with rfl | rfl <;>
+        first | exact dimacsLitOf0_bounds (by omega) | exact dimacsLitOf0_xor1_bounds (by omega)
 
 /-! ## 6. DIMACS Length & Byte-Serialization Equalities -/
 
@@ -530,28 +442,10 @@ public theorem decLenNat_eq_natToBytes_length (n : Nat) :
 
 public theorem litToDimacs_ofNat {loc : Nat} (hloc : loc < 2 ^ 32) :
     litToDimacs (UInt32.ofBitVec (BitVec.ofNat 32 loc)) = dimacsLitOf0 loc := by
-  unfold litToDimacs dimacsLitOf0
-  have hto : (UInt32.ofBitVec (BitVec.ofNat 32 loc)).toNat = loc := by
-    change (BitVec.ofNat 32 loc).toNat = loc
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hloc]
-  have hlsr : (UInt32.ofBitVec (BitVec.ofNat 32 loc) >>> 1).toNat = loc / 2 := by
-    rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by decide : 1 < 32), Nat.shiftRight_eq_div_pow, Nat.pow_one, hto]
-  have hand : (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& 1 == 0) = (loc % 2 == 0) := by
-    have ha : (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = loc % 2 := by
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hto]
-    rcases Nat.mod_two_eq_zero_or_one loc with hm | hm
-    · have hz : UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32) = 0 := by
-        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-        change (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = 0
-        rw [ha, hm]
-      rw [hz, hm]; decide
-    · have h1 : UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32) = 1 := by
-        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-        change (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = 1
-        rw [ha, hm]
-      rw [h1, hm]; decide
-  rw [hlsr, hand]
+  have : (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& 1 == 0) = (loc % 2 == 0) := by
+    have := u32_and1_toNat (UInt32.ofBitVec (BitVec.ofNat 32 loc))
+    c0_grind
+  unfold litToDimacs dimacsLitOf0; rw [this]; c0_grind
 
 public theorem litBytesNat_eq_encodeDimacsLit_length (loc : Nat) :
     litBytesNat loc = (encodeDimacsLit (dimacsLitOf0 loc)).length := by
@@ -610,82 +504,33 @@ public theorem coneDimacsLenNat_eq_encode_length
         (coneCnfClauses1 newW n2l cone lhs rhs nCone).flatMap encodeDimacsClause).length := by
   unfold coneDimacsLenNat coneCnfClauses1
   rw [List.length_append, coneDimacsHdr_length, List.flatMap_append, List.length_append]
-  have hgates :
-      (List.range nCone).foldl (fun acc i =>
-        let nd := (cone[i]?.getD 0#32).toNat
-        let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
-        let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
-        let aLoc := (mapLocalLit n2l l0).toNat
-        let bLoc := (mapLocalLit n2l l1).toNat
-        acc +
-          litBytesNat (oLoc ^^^ 1) + litBytesNat aLoc + 2 +
-          litBytesNat (oLoc ^^^ 1) + litBytesNat bLoc + 2 +
-          litBytesNat oLoc + litBytesNat (aLoc ^^^ 1) + litBytesNat (bLoc ^^^ 1) + 2) 0 =
-      (((List.range nCone).flatMap (fun i =>
-        let nd := (cone[i]?.getD 0#32).toNat
-        let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
-        let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
-        let aLoc := (mapLocalLit n2l l0).toNat
-        let bLoc := (mapLocalLit n2l l1).toNat
-        andGateClauses1 oLoc aLoc bLoc)).flatMap encodeDimacsClause).length := by
-    suffices hgen : ∀ (xs : List Nat) (acc : Nat),
-        xs.foldl (fun a i =>
-          let nd := (cone[i]?.getD 0#32).toNat
-          let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
-          let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
-          let aLoc := (mapLocalLit n2l l0).toNat
-          let bLoc := (mapLocalLit n2l l1).toNat
-          a +
-            litBytesNat (oLoc ^^^ 1) + litBytesNat aLoc + 2 +
-            litBytesNat (oLoc ^^^ 1) + litBytesNat bLoc + 2 +
-            litBytesNat oLoc + litBytesNat (aLoc ^^^ 1) + litBytesNat (bLoc ^^^ 1) + 2) acc =
-        acc + ((xs.flatMap (fun i =>
-          let nd := (cone[i]?.getD 0#32).toNat
-          let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
-          let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
-          let aLoc := (mapLocalLit n2l l0).toNat
-          let bLoc := (mapLocalLit n2l l1).toNat
-          andGateClauses1 oLoc aLoc bLoc)).flatMap encodeDimacsClause).length from by
-      simpa using hgen (List.range nCone) 0
-    intro xs acc
+  let gCls (i : Nat) : List (CNF.Clause Nat) :=
+    let nd := (cone[i]?.getD 0#32).toNat
+    let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
+    let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
+    let aLoc := (mapLocalLit n2l l0).toNat
+    let bLoc := (mapLocalLit n2l l1).toNat
+    andGateClauses1 oLoc aLoc bLoc
+  have hfold : ∀ (xs : List Nat) (step : Nat → Nat → Nat),
+      (∀ a i, step a i = a + ((gCls i).flatMap encodeDimacsClause).length) →
+      ∀ acc, xs.foldl step acc = acc + ((xs.flatMap gCls).flatMap encodeDimacsClause).length := by
+    intro xs step hsg acc
     induction xs generalizing acc with
     | nil => simp
     | cons x xs ih =>
-      simp only [List.foldl_cons, List.flatMap_cons, List.flatMap_append, List.length_append]
-      rw [ih]
-      dsimp only
-      have hgate_len : ((andGateClauses1
-          (((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2)
-          (mapLocalLit n2l
-            (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat
-          (mapLocalLit n2l
-            (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat).flatMap
-            encodeDimacsClause).length =
-          litBytesNat ((((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) ^^^ 1) +
-            litBytesNat (mapLocalLit n2l
-              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat + 2 +
-          litBytesNat ((((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) ^^^ 1) +
-            litBytesNat (mapLocalLit n2l
-              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat + 2 +
-          litBytesNat (((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) +
-            litBytesNat ((mapLocalLit n2l
-              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat ^^^ 1) +
-            litBytesNat ((mapLocalLit n2l
-              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat ^^^ 1) + 2 := by
-        rw [andGateClauses1_encode]
-        simp only [List.length_append, List.length_cons, List.length_nil,
-          litBytesNat_eq_encodeDimacsLit_length]
-        omega
-      rw [hgate_len]
-      omega
-  rw [hgates, targetClauses1_encode]
-  by_cases hr1 : rhs.toNat ≤ 1
-  · simp only [hr1, ↓reduceIte, List.length_append, List.length_cons, List.length_nil,
-      litBytesNat_eq_encodeDimacsLit_length]
-    omega
-  · simp only [hr1, ↓reduceIte, List.length_append, List.length_cons, List.length_nil,
-      litBytesNat_eq_encodeDimacsLit_length]
-    omega
+      simp only [List.foldl_cons, List.flatMap_cons, List.flatMap_append, List.length_append,
+        ih, hsg]; omega
+  simp only
+  rw [show (List.range nCone).flatMap _ = (List.range nCone).flatMap gCls from rfl,
+    hfold (List.range nCone) _ (fun a i => by
+      simp only [gCls]
+      rcases decodeGate64 (newW[(cone[i]?.getD 0#32).toNat]?.getD 0#64) with ⟨l0, l1⟩
+      simp only [andGateClauses1_encode, List.length_append, List.length_cons, List.length_nil,
+        litBytesNat_eq_encodeDimacsLit_length]
+      omega) 0,
+    targetClauses1_encode]
+  split <;> simp only [List.length_append, List.length_cons, List.length_nil,
+    litBytesNat_eq_encodeDimacsLit_length] <;> omega
 
 end DimacsLengths
 

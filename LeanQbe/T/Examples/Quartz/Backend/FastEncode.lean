@@ -282,20 +282,21 @@ theorem toList_sbConcatList : ∀ (bs : List SizedBytes),
       toList_sbConcatList bs fun x hx => hall x (List.mem_cons_of_mem _ hx),
       List.map_cons, List.flatten_cons]
 
-private theorem packBytesRev_add (acc : Nat) : ∀ (bs : List UInt8),
-    packBytesRev acc bs = packBytesRev 0 bs + acc * 2 ^ (8 * bs.length)
-  | [] => by simp [packBytesRev]
-  | b :: bs => by
-    have h1 := packBytesRev_add ((acc <<< 8) + b.toNat) bs
-    have h2 := packBytesRev_add b.toNat bs
-    simp only [packBytesRev, Nat.shiftLeft_eq, Nat.zero_mul, Nat.zero_add,
-      List.length_cons, Nat.mul_add, Nat.pow_add] at h1 h2 ⊢
-    rw [h1, h2]
-    have hp : 2 ^ 8 * 2 ^ (8 * bs.length) = 2 ^ (8 * bs.length + 8) := by
-      rw [Nat.add_comm, Nat.pow_add]
-    have hp1 : 2 ^ (8 * bs.length) * 2 ^ (8 * 1) = 2 ^ (8 * bs.length + 8) := by
-      rw [Nat.mul_one, Nat.pow_add]
-    rw [Nat.add_mul, Nat.mul_assoc, hp, hp1]; omega
+private theorem hornerRev_add (B : Nat) {α : Type} (f : α → Nat) (g : Nat → List α → Nat)
+    (h0 : ∀ a, g a [] = a) (h1 : ∀ a x xs, g a (x :: xs) = g ((a <<< B) + f x) xs)
+    (acc : Nat) : ∀ (xs : List α), g acc xs = g 0 xs + acc * 2 ^ (B * xs.length)
+  | [] => by simp [h0]
+  | x :: xs => by
+    rw [h1, h1, hornerRev_add B f g h0 h1 ((acc <<< B) + f x) xs,
+      hornerRev_add B f g h0 h1 ((0 <<< B) + f x) xs]
+    simp only [Nat.shiftLeft_eq, Nat.zero_mul, Nat.zero_add, List.length_cons, Nat.mul_add,
+      Nat.mul_one, Nat.pow_add, Nat.add_mul, Nat.mul_assoc]
+    rw [Nat.mul_comm (2 ^ B) (2 ^ (B * xs.length))]
+    omega
+
+private theorem packBytesRev_add (acc : Nat) (bs : List UInt8) :
+    packBytesRev acc bs = packBytesRev 0 bs + acc * 2 ^ (8 * bs.length) :=
+  hornerRev_add 8 UInt8.toNat packBytesRev (fun _ => rfl) (fun _ _ _ => rfl) acc bs
 
 private theorem packBytesRev_zero_eq_littleEndian : ∀ (rev : List UInt8),
     packBytesRev 0 rev = littleEndian rev.reverse
@@ -389,20 +390,9 @@ private theorem u32sLE_length_loc (xs : List Nat) : (u32sLE xs).length = 4 * xs.
     rw [List.flatMap_cons, List.length_append, show (u32LE _).length = 4 from rfl, ih]
     simp only [List.length_cons]; omega
 
-private theorem packWordsRev_add (acc : Nat) : ∀ (ws : List Nat),
-    packWordsRev acc ws = packWordsRev 0 ws + acc * 2 ^ (32 * ws.length)
-  | [] => by simp [packWordsRev]
-  | w :: ws => by
-    have h1 := packWordsRev_add ((acc <<< 32) + w) ws
-    have h2 := packWordsRev_add w ws
-    simp only [packWordsRev, Nat.shiftLeft_eq, Nat.zero_mul, Nat.zero_add,
-      List.length_cons, Nat.mul_add, Nat.pow_add] at h1 h2 ⊢
-    rw [h1, h2]
-    have hp : 2 ^ 32 * 2 ^ (32 * ws.length) = 2 ^ (32 * ws.length + 32) := by
-      rw [Nat.add_comm, Nat.pow_add]
-    have hp1 : 2 ^ (32 * ws.length) * 2 ^ (32 * 1) = 2 ^ (32 * ws.length + 32) := by
-      rw [Nat.mul_one, Nat.pow_add]
-    rw [Nat.add_mul, Nat.mul_assoc, hp, hp1]; omega
+private theorem packWordsRev_add (acc : Nat) (ws : List Nat) :
+    packWordsRev acc ws = packWordsRev 0 ws + acc * 2 ^ (32 * ws.length) :=
+  hornerRev_add 32 id packWordsRev (fun _ => rfl) (fun _ _ _ => rfl) acc ws
 
 private theorem packWordsRev_zero_eq_littleEndian : ∀ (rev : List Nat),
     (∀ w ∈ rev, w < 2 ^ 32) → packWordsRev 0 rev = littleEndian (u32sLE rev.reverse)
@@ -450,23 +440,11 @@ theorem encodeCecProbSized_eq_ofList {p : CecProb} (hp : ProbWf p) :
     rw [hrev1, List.length_reverse, List.length_append, flatMap_pair_len_loc, flatMap_pair_len_loc]
     simp
   have hbd : ∀ w ∈ rev1 ++ hdrRev, w < 2 ^ 32 := by
+    have := hp.outs_le; have := hp.orig_bd
     intro w hw
-    rcases List.mem_append.mp hw with hw | hw
-    · rw [hrev1, List.mem_reverse, List.mem_append] at hw
-      rcases hw with hw | hw <;>
-        (simp only [List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at hw
-         rcases hw with ⟨q, _, rfl | rfl⟩
-         · exact q.1.toNat_lt
-         · exact q.2.toNat_lt)
-    · simp only [hdrRev, List.mem_cons, List.not_mem_nil, or_false] at hw
-      have hmo := hp.outs_le; have hmb := hp.orig_bd
-      unfold cecMaxOut at hmo; unfold cecMaxNodes at hmb
-      rcases hw with rfl | rfl | rfl | rfl | rfl
-      · omega
-      · omega
-      · omega
-      · exact cec2Version.toNat_lt
-      · exact cec2Magic.toNat_lt
+    simp only [hrev1, hdrRev, List.mem_append, List.mem_reverse, List.mem_flatMap,
+      List.mem_cons, List.not_mem_nil, or_false] at hw
+    grind [cecMaxOut, cecMaxNodes, UInt32.toNat_lt]
   have hwords : encodeCecProbOf p = u32sLE (rev1 ++ hdrRev).reverse := by
     rw [List.reverse_append, hrev1, List.reverse_reverse]
     simp only [encodeCecProbOf, encodeCecProb, hdrRev, List.reverse_cons, List.reverse_nil,
@@ -495,54 +473,20 @@ theorem toList_encodeCecProbSized {p : CecProb} (hp : ProbWf p) :
 theorem RevAig.ofAig_props (g : Aig) :
     (RevAig.ofAig g).gatesRev.length = (RevAig.ofAig g).nGates ∧
     (RevAig.ofAig g).toAig = g := by
-  refine ⟨by simp [RevAig.ofAig], ?_⟩
-  cases g
-  simp [RevAig.ofAig, RevAig.toAig]
+  cases g; simp [RevAig.ofAig, RevAig.toAig]
 
 theorem revMkAndChecked_toAig {r r' : RevAig} {a b out : UInt32}
     (hlen : r.gatesRev.length = r.nGates)
     (h : revMkAndChecked r a b = some (r', out)) :
     r'.gatesRev.length = r'.nGates ∧ mkAndChecked r.toAig a b = some (r'.toAig, out) := by
-  have hsz : r.toAig.nodes.size = r.nGates := by simp [RevAig.toAig, hlen]
   unfold revMkAndChecked at h
-  unfold mkAndChecked
-  rw [show r.toAig.A = r.nPi from rfl, hsz]
-  rcases hlt : Nat.blt (r.nPi + 1 + r.nGates) aigerMaxM with _ | _
-  · rw [hlt] at h; cases h
-  rw [hlt] at h; dsimp only at h ⊢
-  unfold aigMkAnd
-  by_cases c0 : (a == 0 || b == 0) = true
-  · simp only [c0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c0, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c1 : (a == 1) = true
-  · simp only [c1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c1, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c2 : (b == 1) = true
-  · simp only [c2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c2, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c3 : (a == b) = true
-  · simp only [c3, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c3, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  by_cases c4 : (a == (b ^^^ 1)) = true
-  · simp only [c4, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-    rcases h with ⟨rfl, rfl⟩; exact ⟨hlen, rfl, rfl⟩
-  simp only [c4, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
-  rcases h with ⟨rfl, rfl⟩
-  by_cases hgt : a > b
-  · simp only [hgt, ↓reduceIte, Aig.pushNode, RevAig.toAig, List.reverse_cons,
-      List.length_cons, Prod.mk.injEq, Aig.mk.injEq, List.size_toArray, List.length_reverse,
-      hlen, true_and, and_true]
-    apply Array.toList_inj.mp
-    simp
-  · simp only [hgt, ↓reduceIte, Aig.pushNode, RevAig.toAig, List.reverse_cons,
-      List.length_cons, Prod.mk.injEq, Aig.mk.injEq, List.size_toArray, List.length_reverse,
-      hlen, true_and, and_true]
-    apply Array.toList_inj.mp
-    simp
+  unfold mkAndChecked aigMkAnd
+  rw [show r.toAig.A = r.nPi from rfl, show r.toAig.nodes.size = r.nGates by
+    simp [RevAig.toAig, hlen]]
+  cases hlt : Nat.blt (r.nPi + 1 + r.nGates) aigerMaxM <;> simp only [hlt] at h ⊢
+  · cases h
+  · simp [Aig.pushNode, RevAig.toAig] at h ⊢
+    grind [RevAig.toAig]
 
 theorem treeMatchesEnv_empty :
     TreeMatchesEnv .empty (#[] : Array (Σ w : Nat, LitVec w)) :=
@@ -551,18 +495,8 @@ theorem treeMatchesEnv_empty :
 theorem treeMatchesEnv_push {t : BinTree (Σ w : Nat, LitVec w)}
     {env : Array (Σ w : Nat, LitVec w)} (hm : TreeMatchesEnv t env)
     (hsz : env.size < u32Bound) (v : Σ w : Nat, LitVec w) :
-    TreeMatchesEnv (t.insert env.size v) (env.push v) := by
-  intro k hk
-  by_cases hke : k = env.size
-  · subst hke
-    rw [radixGet_insert_same t v hsz]
-    simp
-  · rw [radixGet_insert_ne t v hsz hk (Ne.symm hke), hm k hk]
-    by_cases hlt : k < env.size
-    · rw [Array.getElem?_push_lt hlt, Array.getElem?_eq_getElem hlt]
-    · have hge1 : env.size ≤ k := Nat.le_of_not_lt hlt
-      have hge2 : (env.push v).size ≤ k := by simp; omega
-      rw [Array.getElem?_eq_none hge1, Array.getElem?_eq_none hge2]
+    TreeMatchesEnv (t.insert env.size v) (env.push v) :=
+  fun _ _ => by grind [radixGet_insert_same, radixGet_insert_ne, TreeMatchesEnv]
 
 theorem pushHVecTree_matches :
     ∀ {ws : List Nat} (xs : HVec LitVec ws) (t : BinTree (Σ w : Nat, LitVec w))
@@ -573,18 +507,13 @@ theorem pushHVecTree_matches :
       slot1 = (pushHVec xs env).size ∧
       (pushHVec xs env).size = env.size + ws.length ∧
       TreeMatchesEnv t1 (pushHVec xs env)
-  | [], (), _, env, hm, _ => ⟨rfl, by simp [pushHVec], hm⟩
-  | w :: ws, (lv, rest), t, env, hm, hbd => by
+  | [], (), _, _, hm, _ => ⟨rfl, by simp [pushHVec], hm⟩
+  | w :: _, (lv, rest), t, env, hm, hbd => by
     simp only [List.length_cons] at hbd
-    have hlt : env.size < u32Bound := by omega
-    have hpush := treeMatchesEnv_push hm hlt ⟨w, lv⟩
-    have ih := pushHVecTree_matches rest (t.insert env.size ⟨w, lv⟩)
-      (env.push ⟨w, lv⟩) hpush (by simp only [Array.size_push]; omega)
-    dsimp only [pushHVecTree, pushHVec]
-    have hsz1 : env.size + 1 = (env.push ⟨w, lv⟩).size := by simp
-    rw [hsz1]
-    refine ⟨ih.1, ?_, ih.2.2⟩
-    rw [ih.2.1]; simp; omega
+    have ih := pushHVecTree_matches rest (t.insert env.size ⟨w, lv⟩) (env.push ⟨w, lv⟩)
+      (treeMatchesEnv_push hm (by omega) ⟨w, lv⟩) (by simp; omega)
+    simpa only [pushHVecTree, pushHVec, Array.size_push, List.length_cons,
+      Nat.add_right_comm, Nat.add_assoc] using ih
 
 theorem fastLookupLitVecBounded_eq {slot : Nat} {t : BinTree (Σ w : Nat, LitVec w)}
     {env : Array (Σ w : Nat, LitVec w)} (hm : TreeMatchesEnv t env)
@@ -593,12 +522,8 @@ theorem fastLookupLitVecBounded_eq {slot : Nat} {t : BinTree (Σ w : Nat, LitVec
   subst hslot
   unfold fastLookupLitVecBounded fastLookupLitVec lookupLitVec
   by_cases hlt : idx < env.size
-  · have hblt : Nat.blt idx env.size = true := Nat.blt_eq.mpr hlt
-    simp only [hblt, ↓reduceIte, hm idx (Nat.lt_of_lt_of_le hlt hbd)]
-    cases env[idx]? <;> rfl
-  · have hge : env.size ≤ idx := Nat.le_of_not_lt hlt
-    have hblt : Nat.blt idx env.size = false := Bool.eq_false_iff.mpr fun h => hlt (Nat.blt_eq.mp h)
-    simp only [hblt, Bool.false_eq_true, ↓reduceIte, Array.getElem?_eq_none hge]
+  · simp only [Nat.blt_eq.mpr hlt, ↓reduceIte, hm idx (by omega)]; cases env[idx]? <;> rfl
+  · simp [Bool.eq_false_iff.mpr (mt Nat.blt_eq.mp hlt), Nat.le_of_not_lt hlt]
 
 /-- Sharded append lemma for `fastCompileWordRange`. -/
 theorem fastCompileWordRange_append :

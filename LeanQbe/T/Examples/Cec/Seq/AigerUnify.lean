@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
 public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Unified AIGER 1.0/1.9 Binary & ASCII Parsers, `CEC2` Converters & `RMAP1` Builder
@@ -45,6 +46,7 @@ namespace LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Arisca
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 @[expose] public section
 
@@ -72,19 +74,10 @@ def _root_.LeanQbe.T.Examples.Arisca.Aig.toAigerSeq (ga : Arisca.Aig) : AigerSeq
   outs := (ga.outs.map UInt32.ofNat).toArray
   ands := (ga.ands.map fun (r0, r1) => (UInt32.ofNat r1, UInt32.ofNat r0)).toArray
 
-private theorem u32_lsr1_div2 (x : UInt32) : (x >>> 1).toNat = x.toNat / 2 := by
-  rw [UInt32.toNat_shiftRight]
-  exact Nat.shiftRight_eq_div_pow x.toNat 1
-
 /-- Every well-formed combinational `AigerSeq` (`L = 0`) maps to a `AriscaAigCanWf` `Arisca.Aig`. -/
 theorem toArisca_canWf {g : AigerSeq} (hwf : g.Wf) (hL : g.L = 0) :
     AriscaAigCanWf g.toArisca := by
-  refine {
-    m_le := hwf.m_le
-    m_eq := ?_
-    outs_bd := ?_
-    gates_wf := ?_
-  }
+  refine ⟨hwf.m_le, ?_, ?_, ?_⟩
   · dsimp only [AigerSeq.toArisca, AigerSeq.M]
     rw [List.length_map, Array.length_toList, hwf.ands_sz, hL]; omega
   · intro o ho
@@ -95,13 +88,9 @@ theorem toArisca_canWf {g : AigerSeq} (hwf : g.Wf) (hL : g.L = 0) :
   · intro j hj
     dsimp only [AigerSeq.toArisca] at hj ⊢
     rw [List.length_map, Array.length_toList] at hj
-    have hget : (g.ands.toList.map fun (a, b) => (b.toNat, a.toNat))[j]'(by simp [hj]) =
-        (g.ands[j].2.toNat, g.ands[j].1.toNat) := by
-      simp
-    rw [hget]
     have hw := hwf.ands_wf j hj
-    rw [u32_lsr1_div2, u32_lsr1_div2, hL, Nat.add_zero] at hw
-    exact ⟨hw.2.1, hw.1, hw.2.2⟩
+    rw [u32_lsr1_toNat, u32_lsr1_toNat, hL, Nat.add_zero] at hw
+    simpa using ⟨hw.2.1, hw.1, hw.2.2⟩
 
 /-- Every `AriscaAigCanWf` `Arisca.Aig` embeds into a well-formed combinational `AigerSeq`. -/
 theorem toAigerSeq_wf {ga : Arisca.Aig} (hcw : AriscaAigCanWf ga) :
@@ -109,41 +98,25 @@ theorem toAigerSeq_wf {ga : Arisca.Aig} (hcw : AriscaAigCanWf ga) :
   have hM32 : 2 * ga.M + 1 < 2 ^ 32 := by
     have := hcw.m_le; unfold aigerMaxM at this; omega
   have hM_eq : ga.toAigerSeq.M = ga.M := by
-    dsimp only [Arisca.Aig.toAigerSeq, AigerSeq.M]
-    rw [hcw.m_eq]; omega
-  refine {
-    m_le := by rw [hM_eq]; exact hcw.m_le
-    latchNext_sz := rfl
-    latchReset_sz := rfl
-    outs_sz := by simp [Arisca.Aig.toAigerSeq]
-    ands_sz := by simp [Arisca.Aig.toAigerSeq]
-    latchNext_bd := fun _ hi => by simp [Arisca.Aig.toAigerSeq] at hi
-    outs_bd := ?_
-    ands_wf := ?_
-  }
+    dsimp only [Arisca.Aig.toAigerSeq, AigerSeq.M]; rw [hcw.m_eq]; omega
+  refine ⟨by rw [hM_eq]; exact hcw.m_le, rfl, rfl,
+    by simp [Arisca.Aig.toAigerSeq], by simp [Arisca.Aig.toAigerSeq],
+    fun _ hi => by simp [Arisca.Aig.toAigerSeq] at hi, ?_, ?_⟩
   · intro j hj
     dsimp only [Arisca.Aig.toAigerSeq, AigerSeq.M] at hj ⊢
     rw [List.size_toArray, List.length_map] at hj
-    have hget : ((ga.outs.map UInt32.ofNat).toArray)[j]'(by simp [hj]) =
-        UInt32.ofNat ga.outs[j] := by simp
-    rw [hget]
     have hm_eq := hcw.m_eq
     have ho_bd := hcw.outs_bd ga.outs[j] (List.getElem_mem hj)
-    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    omega
+    simp only [List.getElem_toArray, List.getElem_map]
+    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
   · intro j hj
     dsimp only [Arisca.Aig.toAigerSeq] at hj ⊢
     rw [List.size_toArray, List.length_map] at hj
-    have hget : ((ga.ands.map fun (r0, r1) => (UInt32.ofNat r1, UInt32.ofNat r0)).toArray)[j]'(by
-        simp [hj]) = (UInt32.ofNat ga.ands[j].2, UInt32.ofNat ga.ands[j].1) := by
-      simp
-    rw [hget]
     have hg := hcw.gates_wf j hj
     have hm_eq := hcw.m_eq
-    have hr0_32 : ga.ands[j].1 < 2 ^ 32 := by omega
-    have hr1_32 : ga.ands[j].2 < 2 ^ 32 := by omega
-    rw [u32_lsr1_div2, u32_lsr1_div2, UInt32.toNat_ofNat', UInt32.toNat_ofNat',
-      Nat.mod_eq_of_lt hr1_32, Nat.mod_eq_of_lt hr0_32, Nat.add_zero]
+    simp only [List.getElem_toArray, List.getElem_map]
+    rw [u32_lsr1_toNat, u32_lsr1_toNat, UInt32.toNat_ofNat', UInt32.toNat_ofNat',
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.add_zero]
     exact ⟨hg.2.1, hg.1, hg.2.2⟩
 
 /-- Left inverse: `g.toArisca.toAigerSeq = g` for every well-formed combinational `AigerSeq`. -/
@@ -412,53 +385,16 @@ def parseAnyAiger19 (bs : List UInt8) : Option Aiger19 :=
 private theorem parseAagHdr19_wf {bs : List UInt8} {hdr : AigerHdr19} {p1 : Nat}
     (h : parseAagHdr19 bs = some (hdr, p1)) :
     hdr.M ≤ aigerMaxM ∧ hdr.M = hdr.I + hdr.L + hdr.A := by
-  unfold parseAagHdr19 at h
-  simp only [bind, Option.bind] at h
-  rcases hpx : parseAagHdrPrefix bs with _ | ⟨M, I, L, O, A, p13⟩
-  · simp [hpx] at h
-  simp only [hpx] at h
-  rcases h14 : parseHdr19Tail bs p13 4 [] with _ | ⟨fields, p14⟩
-  · simp [h14] at h
-  simp only [h14] at h
-  split at h
-  · next hc =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
-    exact ⟨hc.1, hc.2⟩
-  · simp at h
-
-private theorem parseAigOutsAux_wf_loc {bs : List UInt8} {M k pos : Nat}
-    {acc res : Array UInt32} {pos' : Nat}
-    (h : parseAigOutsAux bs M k pos acc = some (res, pos'))
-    (hbd : ∀ i (hi : i < acc.size), acc[i].toNat ≤ 2 * M + 1) :
-    res.size = acc.size + k ∧ ∀ i (hi : i < res.size), res[i].toNat ≤ 2 * M + 1 := by
-  induction k generalizing pos acc with
-  | zero =>
-    simp only [parseAigOutsAux, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
-    exact ⟨rfl, hbd⟩
-  | succ k ih =>
-    unfold parseAigOutsAux at h
-    rcases hd : parseDec bs pos with _ | ⟨lit, pos1⟩
-    · simp [hd] at h
-    simp only [hd] at h
-    split at h
-    · simp at h
-    · next hleM =>
-      rcases hc : parseCh bs pos1 10 with _ | pos2
-      · simp [hc] at h
-      simp only [hc] at h
-      have hbd' : ∀ i (hi : i < (acc.push lit).size), (acc.push lit)[i].toNat ≤ 2 * M + 1 := by
-        intro i hi
-        simp only [Array.size_push] at hi
-        rw [Array.getElem_push]
-        split
-        · exact hbd i (by assumption)
-        · omega
-      obtain ⟨hs, hb⟩ := ih h hbd'
-      simp only [Array.size_push] at hs
-      exact ⟨by omega, hb⟩
+  unfold parseAagHdr19 at h; simp only [bind, Option.bind] at h
+  rcases hpx : parseAagHdrPrefix bs with _ | ⟨M, I, L, O, A, p13⟩ <;> simp only [hpx] at h
+  · contradiction
+  rcases h14 : parseHdr19Tail bs p13 4 [] with _ | ⟨fields, p14⟩ <;> simp only [h14] at h
+  · contradiction
+  split at h <;> try contradiction
+  next hc =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+  simp only [Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, _⟩; exact ⟨hc.1, hc.2⟩
 
 private theorem parseJusticeLitsList_wf {bs : List UInt8} {M : Nat} :
     ∀ (sizes : List Nat) (pos : Nat) (acc res : Array (Array UInt32)) (pos' : Nat),
@@ -467,27 +403,16 @@ private theorem parseJusticeLitsList_wf {bs : List UInt8} {M : Nat} :
       ∀ i (hi : i < res.size) j (hj : j < res[i].size), res[i][j].toNat ≤ 2 * M + 1
   | [], pos, acc, res, pos', hacc, h => by
     simp only [parseJusticeLitsList, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
-    exact hacc
+    rcases h with ⟨rfl, _⟩; exact hacc
   | sz :: rest, pos, acc, res, pos', hacc, h => by
-    unfold parseJusticeLitsList at h
-    simp only [bind, Option.bind] at h
-    rcases ho : parseAigOutsAux bs M sz pos #[] with _ | ⟨lits, pos1⟩
-    · simp [ho] at h
-    simp only [ho] at h
-    obtain ⟨_, hlits⟩ := parseAigOutsAux_wf_loc ho (fun _ hi => by simp at hi)
-    refine parseJusticeLitsList_wf rest pos1 (acc.push lits) res pos' ?_ h
-    intro i hi j hj
-    simp only [Array.size_push] at hi
-    by_cases hlt : i < acc.size
-    · have hge : (acc.push lits)[i] = acc[i] := Array.getElem_push_lt hlt
-      simp only [hge] at hj ⊢
-      exact hacc i hlt j hj
-    · have heq : i = acc.size := by omega
-      subst heq
-      have hge : (acc.push lits)[acc.size] = lits := Array.getElem_push_eq
-      simp only [hge] at hj ⊢
-      exact hlits j hj
+    unfold parseJusticeLitsList at h; simp only [bind, Option.bind] at h
+    rcases ho : parseAigOutsAux bs M sz pos #[] with _ | ⟨lits, pos1⟩ <;> simp only [ho] at h
+    · contradiction
+    obtain ⟨_, hlits⟩ := parseAigOutsAux_wf ho (fun _ hi => by simp at hi)
+    refine parseJusticeLitsList_wf rest pos1 (acc.push lits) res pos' (fun i hi j hj => ?_) h
+    by_cases hlt : i < acc.size <;> simp only [Array.getElem_push, hlt, ↓reduceDIte] at hj ⊢
+    · exact hacc i hlt j hj
+    · exact hlits j hj
 
 private theorem parseAagLatchesGo_wf {bs : List UInt8} {I M : Nat} :
     ∀ (rem idx pos : Nat) (accN resN : Array UInt32) (accR resR : Array LatchReset) (pos' : Nat),
@@ -497,56 +422,34 @@ private theorem parseAagLatchesGo_wf {bs : List UInt8} {I M : Nat} :
       (∀ i (hi : i < resN.size), resN[i].toNat ≤ 2 * M + 1)
   | 0, _, pos, accN, resN, accR, resR, pos', hbd, h => by
     simp only [parseAagLatchesGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl, _⟩
-    exact ⟨rfl, rfl, hbd⟩
+    rcases h with ⟨rfl, rfl, _⟩; exact ⟨rfl, rfl, hbd⟩
   | rem + 1, idx, pos, accN, resN, accR, resR, pos', hbd, h => by
-    unfold parseAagLatchesGo at h
-    simp only [bind, Option.bind] at h
-    rcases hd1 : parseDec bs pos with _ | ⟨llit, pos1⟩
-    · simp [hd1] at h
-    simp only [hd1] at h
-    rcases hc1 : parseCh bs pos1 32 with _ | pos2
-    · simp [hc1] at h
-    simp only [hc1] at h
-    rcases hd2 : parseDec bs pos2 with _ | ⟨nxt, pos3⟩
-    · simp [hd2] at h
-    simp only [hd2] at h
+    unfold parseAagLatchesGo at h; simp only [bind, Option.bind] at h
+    rcases hd1 : parseDec bs pos with _ | ⟨llit, pos1⟩ <;> simp only [hd1] at h; · contradiction
+    rcases hc1 : parseCh bs pos1 32 with _ | pos2 <;> simp only [hc1] at h; · contradiction
+    rcases hd2 : parseDec bs pos2 with _ | ⟨nxt, pos3⟩ <;> simp only [hd2] at h; · contradiction
+    split at h; · contradiction
+    next hcond =>
+    have hpush_bd : ∀ i (hi : i < (accN.push nxt).size),
+        (accN.push nxt)[i].toNat ≤ 2 * M + 1 := by
+      simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or] at hcond
+      intro i hi; rw [Array.getElem_push]; split
+      · exact hbd i ‹_›
+      · omega
+    split at h <;> try contradiction
     split at h
-    · simp at h
-    · next hcond =>
-      have hnxt_bd : nxt.toNat ≤ 2 * M + 1 := by
-        simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or] at hcond
-        omega
-      have hpush_bd : ∀ i (hi : i < (accN.push nxt).size),
-          (accN.push nxt)[i].toNat ≤ 2 * M + 1 := by
-        intro i hi
-        simp only [Array.size_push] at hi
-        rw [Array.getElem_push]
-        split
-        · exact hbd i (by assumption)
-        · exact hnxt_bd
-      split at h
-      · split at h
-        · obtain ⟨h1, h2, h3⟩ := parseAagLatchesGo_wf rem (idx + 1) (pos3 + 1)
-            (accN.push nxt) resN (accR.push .zero) resR pos' hpush_bd h
-          simp only [Array.size_push] at h1 h2
-          exact ⟨by omega, by omega, h3⟩
-        · split at h
-          · rcases hd3 : parseDec bs (pos3 + 1) with _ | ⟨rst, pos4⟩
-            · simp [hd3] at h
-            simp only [hd3] at h
-            rcases hc2 : parseCh bs pos4 10 with _ | pos5
-            · simp [hc2] at h
-            simp only [hc2] at h
-            rcases hr : decodeAagReset (2 * (I + 1 + idx)) rst with _ | r
-            · simp [hr] at h
-            simp only [hr] at h
-            obtain ⟨h1, h2, h3⟩ := parseAagLatchesGo_wf rem (idx + 1) pos5
-              (accN.push nxt) resN (accR.push r) resR pos' hpush_bd h
-            simp only [Array.size_push] at h1 h2
-            exact ⟨by omega, by omega, h3⟩
-          · simp at h
-      · simp at h
+    · obtain ⟨h1, h2, h3⟩ := parseAagLatchesGo_wf rem (idx + 1) (pos3 + 1)
+        (accN.push nxt) resN (accR.push .zero) resR pos' hpush_bd h
+      exact ⟨by simp at h1; omega, by simp at h2; omega, h3⟩
+    · split at h <;> try contradiction
+      rcases hd3 : parseDec bs (pos3 + 1) with _ | ⟨rst, pos4⟩ <;> simp only [hd3] at h
+      · contradiction
+      rcases hc2 : parseCh bs pos4 10 with _ | pos5 <;> simp only [hc2] at h; · contradiction
+      rcases hr : decodeAagReset (2 * (I + 1 + idx)) rst with _ | r <;> simp only [hr] at h
+      · contradiction
+      obtain ⟨h1, h2, h3⟩ := parseAagLatchesGo_wf rem (idx + 1) pos5
+        (accN.push nxt) resN (accR.push r) resR pos' hpush_bd h
+      exact ⟨by simp at h1; omega, by simp at h2; omega, h3⟩
 
 private theorem parseAagAndsGo_wf {bs : List UInt8} {I L : Nat} :
     ∀ (rem j pos : Nat) (acc res : Array (UInt32 × UInt32)) (pos' : Nat),
@@ -563,140 +466,86 @@ private theorem parseAagAndsGo_wf {bs : List UInt8} {I L : Nat} :
         res[i].1.toNat ≤ res[i].2.toNat)
   | 0, j, pos, acc, res, pos', hsz, hwf, h => by
     simp only [parseAagAndsGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
-    exact ⟨by omega, hwf⟩
+    rcases h with ⟨rfl, _⟩; exact ⟨by omega, hwf⟩
   | rem + 1, j, pos, acc, res, pos', hsz, hwf, h => by
-    unfold parseAagAndsGo at h
-    simp only [bind, Option.bind] at h
-    rcases hd1 : parseDec bs pos with _ | ⟨lhs, pos1⟩
-    · simp [hd1] at h
-    simp only [hd1] at h
-    rcases hc1 : parseCh bs pos1 32 with _ | pos2
-    · simp [hc1] at h
-    simp only [hc1] at h
-    rcases hd2 : parseDec bs pos2 with _ | ⟨r0, pos3⟩
-    · simp [hd2] at h
-    simp only [hd2] at h
-    rcases hc2 : parseCh bs pos3 32 with _ | pos4
-    · simp [hc2] at h
-    simp only [hc2] at h
-    rcases hd3 : parseDec bs pos4 with _ | ⟨r1, pos5⟩
-    · simp [hd3] at h
-    simp only [hd3] at h
-    rcases hc3 : parseCh bs pos5 10 with _ | pos6
-    · simp [hc3] at h
-    simp only [hc3] at h
-    split at h
-    · next hok =>
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
-      let pair := if r1.toNat ≤ r0.toNat then (r1, r0) else (r0, r1)
-      have hpair : (pair.1 >>> 1).toNat < I + L + 1 + j ∧
-          (pair.2 >>> 1).toNat < I + L + 1 + j ∧
-          pair.1.toNat ≤ pair.2.toNat := by
-        dsimp only [pair]
-        by_cases hle : r1.toNat ≤ r0.toNat
-        · simp only [hle, ↓reduceIte]
-          exact ⟨hok.2, hok.1.2, trivial⟩
-        · simp only [hle, ↓reduceIte]
-          exact ⟨hok.1.2, hok.2, Nat.le_of_not_le hle⟩
-      obtain ⟨hsz', hwf'⟩ := parseAagAndsGo_wf rem (j + 1) pos6 (acc.push pair) res pos'
-        (by simp [hsz])
-        (fun i hi => by
-          simp only [Array.size_push] at hi
-          by_cases hlt : i < acc.size
-          · rw [Array.getElem_push_lt hlt]
-            exact hwf i hlt
-          · have heq : i = acc.size := by omega
-            subst heq
-            rw [Array.getElem_push_eq, hsz]
-            exact hpair)
-        h
-      exact ⟨by omega, hwf'⟩
-    · simp at h
+    unfold parseAagAndsGo at h; simp only [bind, Option.bind] at h
+    rcases hd1 : parseDec bs pos with _ | ⟨lhs, pos1⟩ <;> simp only [hd1] at h; · contradiction
+    rcases hc1 : parseCh bs pos1 32 with _ | pos2 <;> simp only [hc1] at h; · contradiction
+    rcases hd2 : parseDec bs pos2 with _ | ⟨r0, pos3⟩ <;> simp only [hd2] at h; · contradiction
+    rcases hc2 : parseCh bs pos3 32 with _ | pos4 <;> simp only [hc2] at h; · contradiction
+    rcases hd3 : parseDec bs pos4 with _ | ⟨r1, pos5⟩ <;> simp only [hd3] at h; · contradiction
+    rcases hc3 : parseCh bs pos5 10 with _ | pos6 <;> simp only [hc3] at h; · contradiction
+    split at h <;> try contradiction
+    next hok =>
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+    let pair := if r1.toNat ≤ r0.toNat then (r1, r0) else (r0, r1)
+    obtain ⟨hsz', hwf'⟩ := parseAagAndsGo_wf rem (j + 1) pos6 (acc.push pair) res pos'
+      (by simp [hsz])
+      (fun i hi => by
+        by_cases hlt : i < acc.size <;> simp only [Array.getElem_push, hlt, ↓reduceDIte]
+        · exact hwf i hlt
+        · obtain rfl : i = j := by simp [hsz] at hi hlt; omega
+          dsimp only [pair]; split <;> dsimp only <;> exact ⟨by omega, by omega, by omega⟩)
+      h
+    exact ⟨by omega, hwf'⟩
 
 /-- Every `Aiger19` accepted by `parseAag19WithPos` satisfies `Aiger19.Wf`. -/
 theorem parseAag19WithPos_wf {bs : List UInt8} {g : Aiger19} {pos : Nat}
     (h : parseAag19WithPos bs = some (g, pos)) : g.Wf := by
-  unfold parseAag19WithPos at h
-  simp only [bind, Option.bind] at h
-  rcases hhdr : parseAagHdr19 bs with _ | ⟨hdr, p1⟩
-  · simp [hhdr] at h
-  simp only [hhdr] at h
-  rcases hi : parseAagInputsGo bs hdr.I 0 p1 with _ | p2
-  · simp [hi] at h
-  simp only [hi] at h
-  rcases hl : parseAagLatchesGo bs hdr.I hdr.M hdr.L 0 p2 #[] #[] with _ | ⟨lnxt, lrst, p3⟩
-  · simp [hl] at h
-  simp only [hl] at h
-  rcases ho : parseAigOutsAux bs hdr.M hdr.O p3 #[] with _ | ⟨outs, p4⟩
-  · simp [ho] at h
-  simp only [ho] at h
-  rcases hb : parseAigOutsAux bs hdr.M hdr.B p4 #[] with _ | ⟨bad, p5⟩
-  · simp [hb] at h
-  simp only [hb] at h
-  rcases hc : parseAigOutsAux bs hdr.M hdr.C p5 #[] with _ | ⟨cons, p6⟩
-  · simp [hc] at h
-  simp only [hc] at h
-  rcases hjs : parseJusticeSizesAux bs hdr.J p6 #[] with _ | ⟨jSizes, p7⟩
-  · simp [hjs] at h
-  simp only [hjs] at h
-  rcases hjl : parseJusticeLitsList bs hdr.M jSizes.toList p7 #[] with _ | ⟨justice, p8⟩
-  · simp [hjl] at h
-  simp only [hjl] at h
-  rcases hf : parseAigOutsAux bs hdr.M hdr.F p8 #[] with _ | ⟨fair, p9⟩
-  · simp [hf] at h
-  simp only [hf] at h
-  rcases ha : parseAagAndsGo bs hdr.I hdr.L hdr.A 0 p9 #[] with _ | ⟨ands, p10⟩
-  · simp [ha] at h
-  simp only [ha, Option.some.injEq, Prod.mk.injEq] at h
+  unfold parseAag19WithPos at h; simp only [bind, Option.bind] at h
+  rcases hhdr : parseAagHdr19 bs with _ | ⟨hdr, p1⟩ <;> simp only [hhdr] at h; · contradiction
+  rcases hi : parseAagInputsGo bs hdr.I 0 p1 with _ | p2 <;> simp only [hi] at h; · contradiction
+  rcases hl : parseAagLatchesGo bs hdr.I hdr.M hdr.L 0 p2 #[] #[] with _ | ⟨lnxt, lrst, p3⟩ <;>
+    simp only [hl] at h; · contradiction
+  rcases ho : parseAigOutsAux bs hdr.M hdr.O p3 #[] with _ | ⟨outs, p4⟩ <;>
+    simp only [ho] at h; · contradiction
+  rcases hb : parseAigOutsAux bs hdr.M hdr.B p4 #[] with _ | ⟨bad, p5⟩ <;>
+    simp only [hb] at h; · contradiction
+  rcases hc : parseAigOutsAux bs hdr.M hdr.C p5 #[] with _ | ⟨cons, p6⟩ <;>
+    simp only [hc] at h; · contradiction
+  rcases hjs : parseJusticeSizesAux bs hdr.J p6 #[] with _ | ⟨jSizes, p7⟩ <;>
+    simp only [hjs] at h; · contradiction
+  rcases hjl : parseJusticeLitsList bs hdr.M jSizes.toList p7 #[] with _ | ⟨justice, p8⟩ <;>
+    simp only [hjl] at h; · contradiction
+  rcases hf : parseAigOutsAux bs hdr.M hdr.F p8 #[] with _ | ⟨fair, p9⟩ <;>
+    simp only [hf] at h; · contradiction
+  rcases ha : parseAagAndsGo bs hdr.I hdr.L hdr.A 0 p9 #[] with _ | ⟨ands, p10⟩ <;>
+    simp only [ha, Option.some.injEq, Prod.mk.injEq] at h; · contradiction
   rcases h with ⟨rfl, rfl⟩
   obtain ⟨hm_le, hm_eq⟩ := parseAagHdr19_wf hhdr
   obtain ⟨hln_sz, hlr_sz, hln_bd⟩ :=
     parseAagLatchesGo_wf hdr.L 0 p2 #[] lnxt #[] lrst p3 (fun _ hx => by simp at hx) hl
-  obtain ⟨ho_sz, ho_bd⟩ := parseAigOutsAux_wf_loc ho (fun _ hx => by simp at hx)
-  obtain ⟨_, hb_bd⟩ := parseAigOutsAux_wf_loc hb (fun _ hx => by simp at hx)
-  obtain ⟨_, hc_bd⟩ := parseAigOutsAux_wf_loc hc (fun _ hx => by simp at hx)
+  obtain ⟨ho_sz, ho_bd⟩ := parseAigOutsAux_wf ho (fun _ hx => by simp at hx)
+  obtain ⟨_, hb_bd⟩ := parseAigOutsAux_wf hb (fun _ hx => by simp at hx)
+  obtain ⟨_, hc_bd⟩ := parseAigOutsAux_wf hc (fun _ hx => by simp at hx)
   have hjl_bd := parseJusticeLitsList_wf jSizes.toList p7 #[] justice p8
     (fun _ hx => by simp at hx) hjl
-  obtain ⟨_, hf_bd⟩ := parseAigOutsAux_wf_loc hf (fun _ hx => by simp at hx)
+  obtain ⟨_, hf_bd⟩ := parseAigOutsAux_wf hf (fun _ hx => by simp at hx)
   obtain ⟨ha_sz, ha_wf⟩ := parseAagAndsGo_wf hdr.A 0 p9 #[] ands p10 rfl
     (fun _ hx => by simp at hx) ha
-  exact {
-    base_wf := {
-      m_le := by dsimp only [AigerSeq.M]; unfold aigerMaxM at hm_le; omega
-      latchNext_sz := by simpa using hln_sz
-      latchReset_sz := by simpa using hlr_sz
-      outs_sz := by simpa using ho_sz
-      ands_sz := by simpa using ha_sz
-      latchNext_bd := fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hln_bd i hlt
-      outs_bd := fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using ho_bd i hlt
-      ands_wf := ha_wf
-    }
-    bad_bd := fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hb_bd i hlt
-    cons_bd := fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hc_bd i hlt
-    justice_bd := fun i hlt j hj => by simpa [AigerSeq.M, ← hm_eq] using hjl_bd i hlt j hj
-    fair_bd := fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hf_bd i hlt
-  }
+  exact ⟨⟨by dsimp only [AigerSeq.M]; unfold aigerMaxM at hm_le; omega,
+    by simpa using hln_sz, by simpa using hlr_sz, by simpa using ho_sz, by simpa using ha_sz,
+    fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hln_bd i hlt,
+    fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using ho_bd i hlt, ha_wf⟩,
+    fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hb_bd i hlt,
+    fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hc_bd i hlt,
+    fun i hlt j hj => by simpa [AigerSeq.M, ← hm_eq] using hjl_bd i hlt j hj,
+    fun i hlt => by simpa [AigerSeq.M, ← hm_eq] using hf_bd i hlt⟩
 
 /-- Every `Aiger19` accepted by `parseAag19` is well-formed (`g.Wf`). -/
 theorem parseAag19_wf {bs : List UInt8} {g : Aiger19} (h : parseAag19 bs = some g) : g.Wf := by
   unfold parseAag19 at h
-  rcases hp : parseAag19WithPos bs with _ | ⟨g', pos⟩
-  · simp [hp] at h
-  simp only [hp, Option.map_some, Option.some.injEq] at h
-  subst h
-  exact parseAag19WithPos_wf hp
+  rcases hp : parseAag19WithPos bs with _ | ⟨g', pos⟩ <;> simp [hp] at h
+  subst h; exact parseAag19WithPos_wf hp
 
 /-- `parseAiger19WithPos` agrees identically with `parseAiger19` on its `Aiger19` component. -/
 theorem parseAiger19_eq_withPos (bs : List UInt8) :
     parseAiger19 bs = (parseAiger19WithPos bs).map Prod.fst := by
-  unfold parseAiger19 parseAiger19WithPos
-  simp only [bind, Option.bind]
+  unfold parseAiger19 parseAiger19WithPos; simp only [bind, Option.bind]
   cases parseAigerHdr19 bs <;> simp
   cases parseLatchesAux bs _ _ _ _ _ _ _ <;> simp
   cases parseAigOutsAux bs _ _ _ _ <;> simp
-  cases parseLitSecAux bs _ _ _ _ <;> simp
-  cases parseLitSecAux bs _ _ _ _ <;> simp
+  repeat (cases parseLitSecAux bs _ _ _ _ <;> simp)
   cases parseJusticeSizesAux bs _ _ _ <;> simp
   cases parseJusticeLitsAux bs _ _ _ _ _ <;> simp
   cases parseLitSecAux bs _ _ _ _ <;> simp
@@ -808,21 +657,12 @@ theorem constCombAiger_wf {I O : Nat} (hI : I ≤ aigerMaxM) (invertOuts : Bool)
 theorem constCombAiger_evalComb (I O : Nat) (invertOuts : Bool) (iv : Nat → Bool) :
     (constCombAiger I O invertOuts).evalComb iv = List.replicate O invertOuts := by
   apply List.ext_getElem (by simp [AigerSeq.evalComb, constCombAiger])
-  intro j hj1 hj2
+  intro j hj1 _
   simp only [AigerSeq.evalComb, constCombAiger, List.length_ofFn] at hj1
-  simp only [AigerSeq.evalComb, List.getElem_ofFn, List.getElem_replicate]
-  have hget : (constCombAiger I O invertOuts).outs.getD j 0 =
-      (if invertOuts then 1 else 0) := by
-    have hj_sz : j < (Array.replicate O (if invertOuts then (1 : UInt32) else 0)).size := by
-      simp [hj1]
-    change (if h : j < (Array.replicate O (if invertOuts then (1 : UInt32) else 0)).size then
-        (Array.replicate O (if invertOuts then (1 : UInt32) else 0))[j] else 0) = _
-    simp only [hj_sz, ↓reduceDIte, Array.getElem_replicate]
-  rw [hget]
+  simp only [AigerSeq.evalComb, constCombAiger, List.getElem_ofFn, List.getElem_replicate]
+  rw [aig_array_getD_eq_getElem (by simp [hj1]), Array.getElem_replicate]
   unfold AigerSeq.evalLit
-  cases invertOuts
-  · exact Aig.evalLit_zero _ _
-  · exact Aig.evalLit_one _ _
+  cases invertOuts <;> simp [Aig.evalLit_zero, Aig.evalLit_one]
 
 /-- Convert a pair of combinational `Aiger19` circuits (`L = 0`, `C = 0`, `O ≥ 1`, `B/J/F` skipped)
 into a `CecProb` (verified Lean replacement for `aig2cec2.py --aig0 ... --aig1 ...`). -/
@@ -1281,86 +1121,38 @@ private theorem buildLatchEntriesGo_wf {L0 : Nat} {useNames allowFree : Bool}
       res.size = acc.size + rem ∧
       (∀ i (hi : i < res.size), match res[i] with | .goldBit idx _ => idx < L0 | _ => True)
   | 0, _, acc, res, hbd, h => by
-    simp only [buildLatchEntriesGo, Option.some.injEq] at h
-    subst h
-    exact ⟨rfl, hbd⟩
+    simp only [buildLatchEntriesGo, Option.some.injEq] at h; subst h; exact ⟨rfl, hbd⟩
   | rem + 1, lIdx, acc, res, hbd, h => by
-    have hpush : ∀ (e : RMapEntry),
-        (match e with | .goldBit idx _ => idx < L0 | _ => True) →
-        ∀ i (hi : i < (acc.push e).size),
-          match (acc.push e)[i] with | .goldBit idx _ => idx < L0 | _ => True := by
-      intro e he i hi
-      simp only [Array.size_push] at hi
-      by_cases hlt : i < acc.size
-      · rw [Array.getElem_push_lt hlt]; exact hbd i hlt
-      · have heq : i = acc.size := by omega
-        subst heq; rw [Array.getElem_push_eq]; exact he
+    have step (e : RMapEntry) (he : match e with | .goldBit idx _ => idx < L0 | _ => True)
+        (h' : buildLatchEntriesGo L0 useNames allowFree goldSyms implSyms ovs rem (lIdx + 1)
+          (acc.push e) = some res) :
+        res.size = acc.size + (rem + 1) ∧
+          ∀ i (hi : i < res.size), match res[i] with | .goldBit idx _ => idx < L0 | _ => True := by
+      obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1) (acc.push e) res (fun i hi => by
+        by_cases hlt : i < acc.size <;> simp only [Array.getElem_push, hlt, ↓reduceDIte]
+        · exact hbd i hlt
+        · exact he) h'
+      exact ⟨by simp at hs; omega, hb⟩
     unfold buildLatchEntriesGo at h
-    rcases hf : ovs.find? (fun p => p.1 == lIdx) with _ | ⟨_, ent⟩
-    · simp only [hf] at h
-      by_cases hun : useNames = true
-      · simp only [hun, ↓reduceIte] at h
-        rcases hi : implSyms.find? (fun p => p.1 == lIdx) with _ | ⟨_, nm⟩
-        · simp only [hi] at h
-          split at h
-          · obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1) (acc.push .free) res
-              (hpush .free trivial) h
-            simp only [Array.size_push] at hs
-            exact ⟨by omega, hb⟩
-          · simp at h
-        · simp only [hi] at h
-          rcases hg : goldSyms.find? (fun p => p.2 == nm) with _ | ⟨gIdx, _⟩
-          · simp only [hg] at h
-            split at h
-            · obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1) (acc.push .free) res
-                (hpush .free trivial) h
-              simp only [Array.size_push] at hs
-              exact ⟨by omega, hb⟩
-            · simp at h
-          · simp only [hg] at h
-            split at h
-            · next hlt =>
-              obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1)
-                (acc.push (.goldBit gIdx false)) res (hpush (.goldBit gIdx false) hlt) h
-              simp only [Array.size_push] at hs
-              exact ⟨by omega, hb⟩
-            · simp at h
-      · simp only [hun, Bool.false_eq_true, ↓reduceIte] at h
-        split at h
-        · next hlt =>
-          obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1)
-            (acc.push (.goldBit lIdx false)) res (hpush (.goldBit lIdx false) hlt) h
-          simp only [Array.size_push] at hs
-          exact ⟨by omega, hb⟩
-        · split at h
-          · obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1) (acc.push .free) res
-              (hpush .free trivial) h
-            simp only [Array.size_push] at hs
-            exact ⟨by omega, hb⟩
-          · simp at h
-    · simp only [hf] at h
-      cases ent with
+    rcases hf : ovs.find? (fun p => p.1 == lIdx) with _ | ⟨_, ent⟩ <;> simp only [hf] at h
+    · split at h
+      · rcases hi : implSyms.find? (fun p => p.1 == lIdx) with _ | ⟨_, nm⟩ <;> simp only [hi] at h
+        · split at h; · exact step .free trivial h
+          · contradiction
+        · rcases hg : goldSyms.find? (fun p => p.2 == nm) with _ | ⟨gIdx, _⟩ <;> simp only [hg] at h
+          · split at h; · exact step .free trivial h
+            · contradiction
+          · split at h; · exact step (.goldBit gIdx false) ‹_› h
+            · contradiction
+      · split at h; · exact step (.goldBit lIdx false) ‹_› h
+        · split at h; · exact step .free trivial h
+          · contradiction
+    · cases ent with
       | goldBit g inv =>
-        dsimp only at h
-        split at h
-        · next hlt =>
-          obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1)
-            (acc.push (.goldBit g inv)) res (hpush (.goldBit g inv) hlt) h
-          simp only [Array.size_push] at hs
-          exact ⟨by omega, hb⟩
-        · simp at h
-      | constVal v =>
-        dsimp only at h
-        obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1)
-          (acc.push (.constVal v)) res (hpush (.constVal v) trivial) h
-        simp only [Array.size_push] at hs
-        exact ⟨by omega, hb⟩
-      | free =>
-        dsimp only at h
-        obtain ⟨hs, hb⟩ := buildLatchEntriesGo_wf rem (lIdx + 1)
-          (acc.push .free) res (hpush .free trivial) h
-        simp only [Array.size_push] at hs
-        exact ⟨by omega, hb⟩
+        dsimp only at h; split at h; · exact step (.goldBit g inv) ‹_› h
+        · contradiction
+      | constVal v => exact step (.constVal v) trivial h
+      | free => exact step .free trivial h
 
 /-- Every `RMap` built by `buildRMapVerified` satisfies `rm.Wf I0 L0 L1` and `L0 ≤ 0x7FFFFFFE`. -/
 theorem buildRMapVerified_wf {I0 L0 O0 I1 L1 O1 : Nat}
@@ -1370,36 +1162,24 @@ theorem buildRMapVerified_wf {I0 L0 O0 I1 L1 O1 : Nat}
       latchOverrides piOverrides = some rm) :
     O0 = O1 ∧ L0 ≤ 0x7FFFFFFE ∧ rm.Wf I0 L0 L1 ∧ rm.piConsts.length ≤ piOverrides.length := by
   unfold buildRMapVerified at h
-  split at h
-  · next hok =>
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
-    let useNames := rmapUseNames mode goldSyms implSyms
-    dsimp only at h
-    by_cases hbad : useNames &&
-        (!uniqueSymNames goldSyms.latchNames || !uniqueSymNames implSyms.latchNames)
-    · simp [useNames, hbad] at h
-    · simp only [useNames, hbad, Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at h
-      rcases hov : validateLatchOverrides L0 L1 latchOverrides [] with _ | ovs
-      · simp [hov] at h
-      simp only [hov] at h
-      rcases hent : buildLatchEntriesGo L0 (rmapUseNames mode goldSyms implSyms) allowFreeImpl
-          goldSyms.latchNames implSyms.latchNames ovs L1 0 #[] with _ | entries
-      · simp [hent] at h
-      simp only [hent] at h
-      rcases hpi : buildPiConstsSorted I0 I1 piOverrides [] with _ | pcs
-      · simp [hpi] at h
-      simp only [hpi, Option.some.injEq] at h
-      subst h
-      obtain ⟨hsz, hbd⟩ := buildLatchEntriesGo_wf L1 0 #[] entries (fun _ hx => by simp at hx) hent
-      obtain ⟨hp_bd, hp_pw, hp_len⟩ := buildPiConstsSorted_wf piOverrides [] pcs
-        (fun _ hx => by simp at hx) List.Pairwise.nil hpi
-      exact ⟨hok.1, hok.2, {
-        entries_sz := by simpa using hsz
-        entries_bd := hbd
-        pi_bd := hp_bd
-        pi_sorted := hp_pw
-      }, by simpa using hp_len⟩
-  · simp at h
+  split at h <;> try contradiction
+  next hok =>
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+  dsimp only at h
+  split at h; · contradiction
+  simp only [bind, Option.bind] at h
+  rcases hov : validateLatchOverrides L0 L1 latchOverrides [] with _ | ovs <;> simp only [hov] at h
+  · contradiction
+  rcases hent : buildLatchEntriesGo L0 (rmapUseNames mode goldSyms implSyms) allowFreeImpl
+      goldSyms.latchNames implSyms.latchNames ovs L1 0 #[] with _ | entries <;>
+    simp only [hent] at h; · contradiction
+  rcases hpi : buildPiConstsSorted I0 I1 piOverrides [] with _ | pcs <;>
+    simp only [hpi, Option.some.injEq] at h; · contradiction
+  subst h
+  obtain ⟨hsz, hbd⟩ := buildLatchEntriesGo_wf L1 0 #[] entries (fun _ hx => by simp at hx) hent
+  obtain ⟨hp_bd, hp_pw, hp_len⟩ := buildPiConstsSorted_wf piOverrides [] pcs
+    (fun _ hx => by simp at hx) List.Pairwise.nil hpi
+  exact ⟨hok.1, hok.2, ⟨by simpa using hsz, hbd, hp_bd, hp_pw⟩, by simpa using hp_len⟩
 
 /-- End-to-end `RMAP1` generator round-trip: `buildRMapBytesFromAiger` produces valid `RMAP1`
 bytes that `parseRMap` decodes back to a `Wf` `RMap` on `(g0.base.I, g0.base.L, g1.base.L)`. -/
@@ -1414,49 +1194,30 @@ theorem parseRMap_buildRMapBytesFromAiger {bs0 bs1 rmapBs : List UInt8}
       g0.Wf ∧ g1.Wf ∧
       rm.Wf g0.base.I g0.base.L g1.base.L ∧
       parseRMap rmapBs g0.base.I g0.base.L g1.base.L = some rm := by
-  unfold buildRMapBytesFromAiger at h
-  simp only [bind, Option.bind] at h
-  rcases hs0 : parseAnyAiger19WithSyms bs0 with _ | ⟨g0, syms0⟩
-  · simp [hs0] at h
-  simp only [hs0] at h
-  rcases hs1 : parseAnyAiger19WithSyms bs1 with _ | ⟨g1, syms1⟩
-  · simp [hs1] at h
-  simp only [hs1] at h
-  split at h
-  · next hbds =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hbds
-    rcases hrm : buildRMapVerified g0.base.I g0.base.L g0.base.O g1.base.I g1.base.L g1.base.O
-        syms0 syms1 mode allowFreeImpl latchOverrides piOverrides with _ | rm
-    · simp [hrm] at h
-    simp only [hrm, Option.some.injEq] at h
-    subst h
-    have hp0 : parseAnyAiger19 bs0 = some g0 := by
-      unfold parseAnyAiger19WithSyms at hs0
-      simp only [bind, Option.bind] at hs0
-      rcases hp : parseAnyAiger19WithPos bs0 with _ | ⟨g0', pos0⟩
-      · simp [hp] at hs0
-      simp only [hp] at hs0
-      rcases hst : parseAigerSymTable bs0 pos0 g0'.base.I g0'.base.L g0'.base.O with _ | _
-      · simp [hst] at hs0
-      simp only [hst, Option.some.injEq, Prod.mk.injEq] at hs0
-      rcases hs0 with ⟨rfl, _⟩
-      unfold parseAnyAiger19; simp [hp]
-    have hp1 : parseAnyAiger19 bs1 = some g1 := by
-      unfold parseAnyAiger19WithSyms at hs1
-      simp only [bind, Option.bind] at hs1
-      rcases hp : parseAnyAiger19WithPos bs1 with _ | ⟨g1', pos1⟩
-      · simp [hp] at hs1
-      simp only [hp] at hs1
-      rcases hst : parseAigerSymTable bs1 pos1 g1'.base.I g1'.base.L g1'.base.O with _ | _
-      · simp [hst] at hs1
-      simp only [hst, Option.some.injEq, Prod.mk.injEq] at hs1
-      rcases hs1 with ⟨rfl, _⟩
-      unfold parseAnyAiger19; simp [hp]
-    obtain ⟨_, hL0_bd, hrm_wf, hpi_len⟩ := buildRMapVerified_wf hrm
-    have hNP : rm.piConsts.length < 2 ^ 32 := Nat.lt_of_le_of_lt hpi_len hbds.2
-    exact ⟨g0, g1, rm, hp0, hp1, parseAnyAiger19_wf hp0, parseAnyAiger19_wf hp1, hrm_wf,
-      parseRMap_encodeRMapFull hrm_wf hbds.1.1 hL0_bd hbds.1.2 hNP⟩
-  · simp at h
+  have ofSyms {bs : List UInt8} {g : Aiger19} {syms : AigerSymTable}
+      (hs : parseAnyAiger19WithSyms bs = some (g, syms)) : parseAnyAiger19 bs = some g := by
+    unfold parseAnyAiger19WithSyms at hs; simp only [bind, Option.bind] at hs
+    rcases hp : parseAnyAiger19WithPos bs with _ | ⟨g', pos⟩ <;> simp only [hp] at hs
+    · contradiction
+    rcases hst : parseAigerSymTable bs pos g'.base.I g'.base.L g'.base.O with _ | _ <;>
+      simp only [hst, Option.some.injEq, Prod.mk.injEq] at hs; · contradiction
+    rcases hs with ⟨rfl, _⟩; simp [parseAnyAiger19, hp]
+  unfold buildRMapBytesFromAiger at h; simp only [bind, Option.bind] at h
+  rcases hs0 : parseAnyAiger19WithSyms bs0 with _ | ⟨g0, syms0⟩ <;> simp only [hs0] at h
+  · contradiction
+  rcases hs1 : parseAnyAiger19WithSyms bs1 with _ | ⟨g1, syms1⟩ <;> simp only [hs1] at h
+  · contradiction
+  split at h <;> try contradiction
+  next hbds =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hbds
+  rcases hrm : buildRMapVerified g0.base.I g0.base.L g0.base.O g1.base.I g1.base.L g1.base.O
+      syms0 syms1 mode allowFreeImpl latchOverrides piOverrides with _ | rm <;>
+    simp only [hrm, Option.some.injEq] at h; · contradiction
+  subst h
+  obtain ⟨_, hL0_bd, hrm_wf, hpi_len⟩ := buildRMapVerified_wf hrm
+  exact ⟨g0, g1, rm, ofSyms hs0, ofSyms hs1,
+    parseAnyAiger19_wf (ofSyms hs0), parseAnyAiger19_wf (ofSyms hs1), hrm_wf,
+    parseRMap_encodeRMapFull hrm_wf hbds.1.1 hL0_bd hbds.1.2 (Nat.lt_of_le_of_lt hpi_len hbds.2)⟩
 
 end
 end LeanQbe.T.Examples.Cec.Seq

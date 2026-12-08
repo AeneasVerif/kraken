@@ -87,6 +87,7 @@ theorem u32_and1_xor1 (l : UInt32) : ((l ^^^ 1) &&& 1).toNat = 1 - (l &&& 1).toN
     have hlt := Nat.mod_lt (l.toNat ^^^ 1) (by decide : 0 < 2)
     omega
 
+@[scoped simp]
 theorem u32_xor1_and1 (l : UInt32) : (((l ^^^ 1) &&& 1) != 0) = !((l &&& 1) != 0) := by
   rw [u32_and1_ne0, u32_and1_ne0]
   change (l.toBitVec ^^^ 1#32).getLsbD 0 = !(l.toBitVec.getLsbD 0)
@@ -106,6 +107,7 @@ theorem u32_xor_and1_lsr1 (l a : UInt32) : (l ^^^ (a &&& 1)) >>> 1 = l >>> 1 := 
   · rw [h0]; simp
   · rw [h1, u32_xor1_lsr1]
 
+@[scoped simp]
 theorem u32_xor_and1_and1 (l a : UInt32) :
     (((l ^^^ (a &&& 1)) &&& 1) != 0) = (((l &&& 1) != 0) ^^ ((a &&& 1) != 0)) := by
   rw [u32_and1_ne0, u32_and1_ne0, u32_and1_ne0]
@@ -130,6 +132,60 @@ theorem u32_ofNat_two_mul_and1 (n : Nat) (h : 2 * n < 2 ^ 32) :
 theorem u32_lsr1_lt_of_toNat_lt {l : UInt32} {n : Nat} (h : l.toNat < 2 * n) :
     (l >>> 1).toNat < n := by
   rw [u32_lsr1_toNat]; omega
+
+@[scoped grind =] theorem u32_zero_lsr1 : ((0 : UInt32) >>> 1) = 0 := rfl
+@[scoped grind =] theorem u32_one_lsr1 : ((1 : UInt32) >>> 1) = 0 := rfl
+@[scoped grind =] theorem u32_zero_and1 : ((0 : UInt32) &&& 1) = 0 := rfl
+@[scoped grind =] theorem u32_one_and1 : ((1 : UInt32) &&& 1) = 1 := rfl
+
+@[scoped grind .]
+theorem u32_and1_lt2 (l : UInt32) : (l &&& 1).toNat < 2 := by
+  rw [u32_and1_toNat]; omega
+
+@[scoped grind →]
+theorem u32_lsr1_le_of_toNat_le {l : UInt32} {n : Nat} (h : l.toNat ≤ 2 * n + 1) :
+    (l >>> 1).toNat ≤ n := by
+  rw [u32_lsr1_toNat]; omega
+
+@[scoped grind →]
+theorem litWf_toNat_le {l : UInt32} {N : Nat} (h : (l >>> 1).toNat < N) :
+    l.toNat ≤ 2 * (N - 1) + 1 := by
+  rw [u32_lsr1_toNat] at h; omega
+
+@[scoped grind =]
+theorem u32_ofNat_two_mul_add1_lsr1 (n : Nat) (h : 2 * n + 1 < 2 ^ 32) :
+    (UInt32.ofNat (2 * n + 1) >>> 1).toNat = n := by
+  rw [u32_lsr1_toNat, UInt32.toNat_ofNat', Nat.mod_eq_of_lt h]; omega
+
+@[scoped grind =]
+theorem u32_ofNat_two_mul_add1_and1 (n : Nat) (h : 2 * n + 1 < 2 ^ 32) :
+    (UInt32.ofNat (2 * n + 1) &&& 1) = 1 := by
+  apply UInt32.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  change (UInt32.ofNat (2 * n + 1) &&& 1).toNat = 1
+  rw [u32_and1_toNat, UInt32.toNat_ofNat', Nat.mod_eq_of_lt h]; omega
+
+@[scoped grind =]
+theorem u32_ofNat_two_mul_add_bit_lsr1 (n b : Nat) (hb : b < 2) (h : 2 * n + b < 2 ^ 32) :
+    (UInt32.ofNat (2 * n + b) >>> 1).toNat = n := by
+  rw [u32_lsr1_toNat, UInt32.toNat_ofNat', Nat.mod_eq_of_lt h]; omega
+
+@[scoped grind =]
+theorem u32_ofNat_two_mul_add_bit_and1 (n : Nat) (l : UInt32)
+    (h : 2 * n + (l &&& 1).toNat < 2 ^ 32) :
+    (UInt32.ofNat (2 * n + (l &&& 1).toNat) &&& 1) = (l &&& 1) := by
+  apply UInt32.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  change (UInt32.ofNat (2 * n + (l &&& 1).toNat) &&& 1).toNat = (l &&& 1).toNat
+  have hb := u32_and1_lt2 l
+  rw [u32_and1_toNat, UInt32.toNat_ofNat', Nat.mod_eq_of_lt h]; omega
+
+@[scoped simp]
+theorem u32_xor_ite_lsr1 (a : UInt32) (b : Bool) :
+    (a ^^^ (if b then 1 else 0)) >>> 1 = a >>> 1 := by
+  cases b
+  · simp
+  · simpa using u32_xor1_lsr1 a
 
 /-! ## 2. Scoped `grind` Rules for `Bitblast.Ref.Aig` -/
 
@@ -206,12 +262,101 @@ theorem evalLit_xor_and_one (g : Aig) (ρ : Nat → Bool) (l a : UInt32) :
   · rw [h0]; simp
   · rw [h1, Aig.evalLit_xor_one]; simp
 
-/-! ## 3. Lightweight `aig_step_grind` Macro -/
+@[scoped simp]
+theorem evalLit_xor_ite (g : Aig) (ρ : Nat → Bool) (a : UInt32) (b : Bool) :
+    g.evalLit ρ (a ^^^ (if b then 1 else 0)) = (g.evalLit ρ a ^^ b) := by
+  cases b
+  · simp
+  · simpa using Aig.evalLit_xor_one g ρ a
+
+@[scoped grind =]
+theorem evalLit_atom_two_mul (g : Aig) (ρ : Nat → Bool) {k : Nat}
+    (h1 : 1 ≤ k) (h2 : k ≤ g.A) (hb : 2 * k < 2 ^ 32) :
+    g.evalLit ρ (UInt32.ofNat (2 * k)) = ρ k := by
+  rw [evalNode_ofNat2_eq g ρ k hb]
+  exact Aig.evalNode_atom g ρ h1 h2
+
+theorem evalNode_of_getElem? {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {i : Nat}
+    {a b : UInt32} (h : g.nodes[i]? = some (a, b)) :
+    g.evalNode ρ (g.A + 1 + i) = (g.evalLit ρ a && g.evalLit ρ b) := by
+  have ⟨hi, heq⟩ := Array.getElem?_eq_some_iff.mp h
+  rw [Aig.evalNode_gate hwf ρ hi, heq]
+
+theorem evalLit_congr_atoms {g : Aig} {ρ1 ρ2 : Nat → Bool}
+    (h : ∀ n, 1 ≤ n → n ≤ g.A → ρ1 n = ρ2 n) (l : UInt32) :
+    g.evalLit ρ1 l = g.evalLit ρ2 l := by
+  have hInit : Aig.initVals g.A ρ1 = Aig.initVals g.A ρ2 := by
+    apply Array.ext
+    · simp [Aig.initVals]
+    · intro i hi1 _
+      simp only [Aig.initVals, Array.getElem_ofFn]
+      split
+      · rfl
+      · next hne =>
+        have hiPos : 1 ≤ i := by
+          have : i ≠ 0 := by intro hz; subst hz; simp at hne
+          omega
+        have hiLe : i ≤ g.A := by
+          simp only [Aig.initVals, Array.size_ofFn] at hi1; omega
+        exact h i hiPos hiLe
+  simp [Aig.evalLit, Aig.evalNode, Aig.evalNodes, hInit]
+
+/-! ## 3. Scoped `Array.getD` Simp Rules -/
+
+@[scoped simp]
+theorem aig_array_getD_eq_getElem {α : Type} {a : Array α} {i : Nat} {d : α}
+    (hi : i < a.size) : a.getD i d = a[i]'hi := by
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hi]; rfl
+
+@[scoped simp]
+theorem aig_array_getD_of_size_le {α : Type} {a : Array α} {i : Nat} {d : α}
+    (hi : a.size ≤ i) : a.getD i d = d := by
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none hi]; rfl
+
+@[scoped simp]
+theorem aig_array_ofFn_getD_lt {α : Type} {n : Nat} (f : Fin n → α) (d : α)
+    {i : Nat} (hi : i < n) : (Array.ofFn f).getD i d = f ⟨i, hi⟩ := by
+  rw [aig_array_getD_eq_getElem (by simp [hi]), Array.getElem_ofFn]
+
+@[scoped simp]
+theorem aig_array_push_getD_lt {α : Type} (a : Array α) (v d : α) {i : Nat}
+    (hi : i < a.size) : (a.push v).getD i d = a.getD i d := by
+  rw [aig_array_getD_eq_getElem (by simp; omega), aig_array_getD_eq_getElem hi,
+    Array.getElem_push_lt hi]
+
+@[scoped simp]
+theorem aig_array_push_getD_eq {α : Type} (a : Array α) (v d : α) :
+    (a.push v).getD a.size d = v := by
+  rw [aig_array_getD_eq_getElem (by simp), Array.getElem_push_eq]
+
+@[scoped simp]
+theorem aig_array_setIfInBounds_getD {α : Type} {a : Array α} (i j : Nat) (v d : α)
+    (hi : i < a.size) :
+    (a.setIfInBounds i v).getD j d = if j = i then v else a.getD j d := by
+  by_cases hji : j = i
+  · subst hji
+    rw [aig_array_getD_eq_getElem (by simp [hi]), Array.getElem_setIfInBounds]
+    · simp
+    · exact hi
+  · by_cases hj : j < a.size
+    · rw [aig_array_getD_eq_getElem (by simp [hj]), aig_array_getD_eq_getElem hj,
+        Array.getElem_setIfInBounds]
+      · have hij : i ≠ j := fun h => hji h.symm
+        simp [hji, hij]
+      · exact hj
+    · have hge : a.size ≤ j := Nat.le_of_not_lt hj
+      rw [aig_array_getD_of_size_le (by simp; exact hge), aig_array_getD_of_size_le hge]
+      simp [hji]
+
+/-! ## 4. Lightweight `aig_step_grind` Macro -/
 
 /-- Closes multi-gate `Aig.Extends` transitivity, literal-bound monotonicity, and
 `Aig.evalLit_extend_node` goals using the `AigGrind` scoped rule pack. -/
 macro "aig_step_grind" : tactic =>
   `(tactic| grind)
+
+macro "aig_step_grind" "[" ts:Lean.Parser.Tactic.grindParam,* "]" : tactic =>
+  `(tactic| grind [$ts,*])
 
 end
 

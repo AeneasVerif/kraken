@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.SubAig
@@ -29,6 +30,12 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+local grind_pattern Aig.pushNode_extends => g.pushNode lhs rhs
+local grind_pattern appendSubAig_extends => appendSubAig g sub atomLits
+local grind_pattern pushGuardedPairs_extends => pushGuardedPairs g guardLit pairs
+local grind_pattern Aig.extends_trans => g₁ ≤ g₂, g₂ ≤ g₃
 
 @[expose] public section
 
@@ -457,16 +464,10 @@ def retimeForwardSim (cut : RetimeGateCut) :
   rel := retimeForwardRel cut
   init_ok := fun _ _ _ _ _ => trivial
   step_ok := by
-    intro inp sG sI inpI _ _ hR _
-    rcases hR with ⟨hG, hRst⟩
-    have hInp : inpI = inp := rfl
-    refine ⟨?_, ⟨?_, ?_⟩, trivial⟩
-    · dsimp only [retimeBeforeGate, retimeAfterGate, Bits.cast_rfl]
-      rw [hInp, hG, hRst]
-    · dsimp only [retimeBeforeGate, retimeAfterGate]
-      simp only [splitL_joinBits, hInp, hG, hRst]
-    · dsimp only [retimeBeforeGate, retimeAfterGate]
-      simp only [splitR_joinBits, hInp, hG, hRst]
+    rintro inp sG sI inpI _ _ ⟨hG, hRst⟩ _
+    rw [show inpI = inp from rfl]
+    dsimp only [retimeBeforeGate, retimeAfterGate, retimeForwardRel] at hG hRst ⊢
+    simp [Bits.cast_rfl, hG, hRst]
 
 /-- Backward single-gate register retiming simulation (`retimeAfterGate → retimeBeforeGate`). -/
 def retimeBackwardSim (cut : RetimeGateCut) :
@@ -474,16 +475,10 @@ def retimeBackwardSim (cut : RetimeGateCut) :
   rel := retimeBackwardRel cut
   init_ok := fun _ _ _ _ _ => trivial
   step_ok := by
-    intro inp sG sI inpI _ _ hR _
-    rcases hR with ⟨hG, hRst⟩
-    have hInp : inpI = inp := rfl
-    refine ⟨?_, ⟨?_, ?_⟩, trivial⟩
-    · dsimp only [retimeBeforeGate, retimeAfterGate, Bits.cast_rfl]
-      rw [hInp, hG, hRst]
-    · dsimp only [retimeBeforeGate, retimeAfterGate]
-      simp only [splitL_joinBits, hInp, hG, hRst]
-    · dsimp only [retimeBeforeGate, retimeAfterGate]
-      simp only [splitR_joinBits, hInp, hG, hRst]
+    rintro inp sG sI inpI _ _ ⟨hG, hRst⟩ _
+    rw [show inpI = inp from rfl]
+    dsimp only [retimeBeforeGate, retimeAfterGate, retimeBackwardRel] at hG hRst ⊢
+    simp [Bits.cast_rfl, hG, hRst]
 
 /-- Forward single-gate register retiming soundness: moving registers forward across
 any combinational gate `cut.gate` preserves unbounded `TraceEquiv`. -/
@@ -499,8 +494,51 @@ theorem retimeBackward_traceEquiv (cut : RetimeGateCut) :
 
 private theorem bits_cast_inj {m n : Nat} (h : m = n) {u v : Bits m}
     (hc : Bits.cast h u = Bits.cast h v) : u = v := by
-  subst h
-  exact hc
+  subst h; exact hc
+
+private theorem liftCast_circuit_traceEquiv {cG cI gold impl : SeqCircuit}
+    {nIn nOut : Nat} (rel : Bits cG.nReg → Bits cI.nReg → Prop)
+    (hcInG : cG.nIn = nIn) (hcInI : cI.nIn = nIn)
+    (hcOutG : cG.nOut = nOut) (hcOutI : cI.nOut = nOut)
+    (hRaw : ∀ (inp : Bits nIn) sG sI, rel sG sI →
+      Bits.cast hcOutI (cI.outFn (Bits.cast hcInI.symm inp) sI) =
+        Bits.cast hcOutG (cG.outFn (Bits.cast hcInG.symm inp) sG) ∧
+      rel (cG.nextState (Bits.cast hcInG.symm inp) sG)
+        (cI.nextState (Bits.cast hcInI.symm inp) sI))
+    (hIn : impl.nIn = gold.nIn) (hOut : impl.nOut = gold.nOut)
+    (hInG : gold.nIn = nIn) (hOutG : gold.nOut = nOut)
+    (hRegG : gold.nReg = cG.nReg) (hRegI : impl.nReg = cI.nReg)
+    (hNextG : ∀ inp sG, gold.assume inp sG →
+      Bits.cast hRegG (gold.nextState inp sG) =
+        cG.nextState (Bits.cast (hInG.trans hcInG.symm) inp) (Bits.cast hRegG sG))
+    (hOutG_eq : ∀ inp sG, gold.assume inp sG →
+      Bits.cast hOutG (gold.outFn inp sG) =
+        Bits.cast hcOutG (cG.outFn (Bits.cast (hInG.trans hcInG.symm) inp) (Bits.cast hRegG sG)))
+    (hNextI : ∀ inp sI, impl.assume inp sI →
+      Bits.cast hRegI (impl.nextState inp sI) =
+        cI.nextState (Bits.cast ((hIn.trans hInG).trans hcInI.symm) inp) (Bits.cast hRegI sI))
+    (hOutI_eq : ∀ inp sI, impl.assume inp sI →
+      Bits.cast (hOut.trans hOutG) (impl.outFn inp sI) =
+        Bits.cast hcOutI
+          (cI.outFn (Bits.cast ((hIn.trans hInG).trans hcInI.symm) inp) (Bits.cast hRegI sI))) :
+    TraceEquiv gold impl hIn hOut
+      (fun sG sI => rel (Bits.cast hRegG sG) (Bits.cast hRegI sI)) := by
+  refine genSim_implies_traceEquiv
+    { rel := fun sG sI => rel (Bits.cast hRegG sG) (Bits.cast hRegI sI)
+      init_ok := fun _ _ _ _ _ => trivial
+      step_ok := ?_ }
+  intro inp sG sI inpI hAG hAI hR _
+  rcases hRaw (Bits.cast hInG inp) (Bits.cast hRegG sG) (Bits.cast hRegI sI) hR with ⟨hO, hN⟩
+  have hIn1 : Bits.cast hcInG.symm (Bits.cast hInG inp) =
+      Bits.cast (hInG.trans hcInG.symm) inp := by funext _; rfl
+  have hIn2 : Bits.cast hcInI.symm (Bits.cast hInG inp) =
+      Bits.cast ((hIn.trans hInG).trans hcInI.symm) inpI := by funext _; rfl
+  rw [hIn1, hIn2] at hO hN
+  refine ⟨bits_cast_inj hOutG ?_, ?_, trivial⟩
+  · have h1 := hOutI_eq inpI sI hAI
+    rw [← Bits.cast_cast hOut hOutG] at h1
+    rw [h1, hO, ← hOutG_eq inp sG hAG]
+  · dsimp only; rwa [hNextG inp sG hAG, hNextI inpI sI hAI]
 
 /-- Forward retiming theorem lifted to arbitrary concrete `SeqCircuit`s `gold, impl`
 whose combinational transitions agree with a `RetimeGateCut`. -/
@@ -523,46 +561,12 @@ theorem retimeForward_circuit_traceEquiv (cut : RetimeGateCut)
       Bits.cast (hOut.trans hOutG) (impl.outFn inp sI) =
         (retimeAfterGate cut).outFn (Bits.cast (hIn.trans hInG) inp) (Bits.cast hRegI sI)) :
     TraceEquiv gold impl hIn hOut
-      (fun sG sI => retimeForwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)) := by
-  let sim : GenSimRel gold impl hIn hOut :=
-    { rel := fun sG sI => retimeForwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)
-      init_ok := fun _ _ _ _ _ => trivial
-      step_ok := by
-        intro inp sG sI inpI hAG hAI hR _
-        rcases hR with ⟨hG, hRst⟩
-        have hCastIn : Bits.cast (hIn.trans hInG) inpI = Bits.cast hInG inp := by
-          funext i; rfl
-        refine ⟨?_, ⟨?_, ?_⟩, trivial⟩
-        · apply bits_cast_inj hOutG
-          have h1 := hOutI_eq inpI sI hAI
-          have h2 := hOutG_eq inp sG hAG
-          dsimp only [retimeAfterGate, retimeBeforeGate] at h1 h2 ⊢
-          rw [hCastIn] at h1
-          have h1' : Bits.cast hOutG (Bits.cast hOut (impl.outFn inpI sI)) =
-              cut.outFn (Bits.cast hInG inp) (splitL (Bits.cast hRegI sI))
-                (splitR (Bits.cast hRegI sI)) := by
-            simpa [Bits.cast_cast] using h1
-          dsimp only [retimeForwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst
-          rw [h1', h2, hG, hRst]
-        · have hCastG := hNextG inp sG hAG
-          have hCastI := hNextI inpI sI hAI
-          dsimp only [retimeAfterGate, retimeBeforeGate] at hCastG hCastI
-          rw [hCastIn] at hCastI
-          have hL := congrArg splitL hCastI
-          have hG' := congrArg splitL hCastG
-          simp only [splitL_joinBits] at hL hG'
-          dsimp only [retimeForwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst ⊢
-          rw [hL, hG', hG, hRst]
-        · have hCastG := hNextG inp sG hAG
-          have hCastI := hNextI inpI sI hAI
-          dsimp only [retimeAfterGate, retimeBeforeGate] at hCastG hCastI
-          rw [hCastIn] at hCastI
-          have hL := congrArg splitR hCastI
-          have hG' := congrArg splitR hCastG
-          simp only [splitR_joinBits] at hL hG'
-          dsimp only [retimeForwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst ⊢
-          rw [hL, hG', hG, hRst] }
-  exact genSim_implies_traceEquiv sim
+      (fun sG sI => retimeForwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)) :=
+  liftCast_circuit_traceEquiv (retimeForwardRel cut) rfl rfl rfl rfl
+    (by rintro inp sG sI ⟨hG, hRst⟩
+        dsimp only [retimeBeforeGate, retimeAfterGate, retimeForwardRel] at hG hRst ⊢
+        simp [Bits.cast_rfl, hG, hRst])
+    hIn hOut hInG hOutG hRegG hRegI hNextG hOutG_eq hNextI hOutI_eq
 
 /-- Backward retiming theorem lifted to arbitrary concrete `SeqCircuit`s `gold, impl`
 whose combinational transitions agree with a `RetimeGateCut`. -/
@@ -585,46 +589,12 @@ theorem retimeBackward_circuit_traceEquiv (cut : RetimeGateCut)
       Bits.cast (hOut.trans hOutG) (impl.outFn inp sI) =
         (retimeBeforeGate cut).outFn (Bits.cast (hIn.trans hInG) inp) (Bits.cast hRegI sI)) :
     TraceEquiv gold impl hIn hOut
-      (fun sG sI => retimeBackwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)) := by
-  let sim : GenSimRel gold impl hIn hOut :=
-    { rel := fun sG sI => retimeBackwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)
-      init_ok := fun _ _ _ _ _ => trivial
-      step_ok := by
-        intro inp sG sI inpI hAG hAI hR _
-        rcases hR with ⟨hG, hRst⟩
-        have hCastIn : Bits.cast (hIn.trans hInG) inpI = Bits.cast hInG inp := by
-          funext i; rfl
-        refine ⟨?_, ⟨?_, ?_⟩, trivial⟩
-        · apply bits_cast_inj hOutG
-          have h1 := hOutI_eq inpI sI hAI
-          have h2 := hOutG_eq inp sG hAG
-          dsimp only [retimeAfterGate, retimeBeforeGate] at h1 h2 ⊢
-          rw [hCastIn] at h1
-          have h1' : Bits.cast hOutG (Bits.cast hOut (impl.outFn inpI sI)) =
-              cut.outFn (Bits.cast hInG inp) (cut.gate (splitL (Bits.cast hRegI sI)))
-                (splitR (Bits.cast hRegI sI)) := by
-            simpa [Bits.cast_cast] using h1
-          dsimp only [retimeBackwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst
-          rw [h1', h2, hG, hRst]
-        · have hCastG := hNextG inp sG hAG
-          have hCastI := hNextI inpI sI hAI
-          dsimp only [retimeAfterGate, retimeBeforeGate] at hCastG hCastI
-          rw [hCastIn] at hCastI
-          have hL := congrArg splitL hCastI
-          have hG' := congrArg splitL hCastG
-          simp only [splitL_joinBits] at hL hG'
-          dsimp only [retimeBackwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst ⊢
-          rw [hL, hG', hG, hRst]
-        · have hCastG := hNextG inp sG hAG
-          have hCastI := hNextI inpI sI hAI
-          dsimp only [retimeAfterGate, retimeBeforeGate] at hCastG hCastI
-          rw [hCastIn] at hCastI
-          have hL := congrArg splitR hCastI
-          have hG' := congrArg splitR hCastG
-          simp only [splitR_joinBits] at hL hG'
-          dsimp only [retimeBackwardRel, retimeAfterGate, retimeBeforeGate] at hG hRst ⊢
-          rw [hL, hG', hG, hRst] }
-  exact genSim_implies_traceEquiv sim
+      (fun sG sI => retimeBackwardRel cut (Bits.cast hRegG sG) (Bits.cast hRegI sI)) :=
+  liftCast_circuit_traceEquiv (retimeBackwardRel cut) rfl rfl rfl rfl
+    (by rintro inp sG sI ⟨hG, hRst⟩
+        dsimp only [retimeBeforeGate, retimeAfterGate, retimeBackwardRel] at hG hRst ⊢
+        simp [Bits.cast_rfl, hG, hRst])
+    hIn hOut hInG hOutG hRegG hRegI hNextG hOutG_eq hNextI hOutI_eq
 
 /-! ## 3. Single-Copy Circuit AIG & Unrolled Atom Encoding/Decoding -/
 
@@ -769,108 +739,39 @@ def pushXnor (g : Aig) (a b : UInt32) : Aig × UInt32 :=
   let p3 := p2.1.pushNode (p1.2 ^^^ 1) (p2.2 ^^^ 1)
   (p3.1, p3.2 ^^^ 1)
 
-theorem pushXnor_A (g : Aig) (a b : UInt32) :
+@[local grind =] theorem pushXnor_A (g : Aig) (a b : UInt32) :
     (pushXnor g a b).1.A = g.A := rfl
 
-theorem pushXnor_size (g : Aig) (a b : UInt32) :
+@[local grind =] theorem pushXnor_size (g : Aig) (a b : UInt32) :
     (pushXnor g a b).1.nodes.size = g.nodes.size + 3 := by
-  simp [pushXnor, Aig.pushNode, Array.size_push]
+  dsimp only [pushXnor]; aig_step_grind
 
-theorem pushXnor_extends (g : Aig) (a b : UInt32) :
-    g ≤ (pushXnor g a b).1 :=
-  Aig.extends_trans (Aig.pushNode_extends _ _ _)
-    (Aig.extends_trans (Aig.pushNode_extends _ _ _) (Aig.pushNode_extends _ _ _))
+@[local grind .] theorem pushXnor_extends (g : Aig) (a b : UInt32) :
+    g ≤ (pushXnor g a b).1 := by
+  dsimp only [pushXnor]; aig_step_grind
 
-theorem pushXnor_wf {g : Aig} (hwf : g.Wf) {a b : UInt32}
+local grind_pattern pushXnor_extends => pushXnor g a b
+
+@[local grind .] theorem pushXnor_wf {g : Aig} (hwf : g.Wf) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hbound : 2 * (g.A + 1 + g.nodes.size + 3) < 4294967296) :
+    (_hbound : 2 * (g.A + 1 + g.nodes.size + 3) < 4294967296) :
     (pushXnor g a b).1.Wf := by
-  dsimp only [pushXnor]
-  have hb0 : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by omega
-  have ha' : ((a ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-    rw [lsr1_xor_one_eq]; exact ha
-  have hb' : ((b ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-    rw [lsr1_xor_one_eq]; exact hb
-  let p1 := g.pushNode a b
-  have hwf1 : p1.1.Wf := Aig.pushNode_wf hwf ha hb
-  have ha1 : ((a ^^^ 1) >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-    simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hb1 : ((b ^^^ 1) >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-    simp only [p1, Aig.pushNode, Array.size_push]; omega
-  let p2 := p1.1.pushNode (a ^^^ 1) (b ^^^ 1)
-  have hwf2 : p2.1.Wf := Aig.pushNode_wf hwf1 ha1 hb1
-  have hb1' : 2 * (p1.1.A + 1 + p1.1.nodes.size) < 4294967296 := by
-    simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hp1 : ((p1.2 ^^^ 1) >>> 1).toNat < p2.1.A + 1 + p2.1.nodes.size := by
-    rw [lsr1_xor_one_eq, pushNode_out_lsr1 hb0]
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  have hp2 : ((p2.2 ^^^ 1) >>> 1).toNat < p2.1.A + 1 + p2.1.nodes.size := by
-    rw [lsr1_xor_one_eq, pushNode_out_lsr1 hb1']
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  exact Aig.pushNode_wf hwf2 hp1 hp2
+  dsimp only [pushXnor]; aig_step_grind
 
-theorem pushXnor_out_lt {g : Aig} {a b : UInt32}
-    (hb : 2 * (g.A + 1 + g.nodes.size + 3) < 4294967296) :
+@[local grind .] theorem pushXnor_out_lt {g : Aig} {a b : UInt32}
+    (_hb : 2 * (g.A + 1 + g.nodes.size + 3) < 4294967296) :
     ((pushXnor g a b).2 >>> 1).toNat <
       (pushXnor g a b).1.A + 1 + (pushXnor g a b).1.nodes.size := by
-  dsimp only [pushXnor]
-  rw [lsr1_xor_one_eq]
-  let p1 := g.pushNode a b
-  let p2 := p1.1.pushNode (a ^^^ 1) (b ^^^ 1)
-  have hb2 : 2 * (p2.1.A + 1 + p2.1.nodes.size) < 4294967296 := by
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  rw [pushNode_out_lsr1 hb2]
-  simp only [p2, p1, Aig.pushNode, Array.size_push]
-  omega
+  dsimp only [pushXnor]; aig_step_grind
 
-theorem pushXnor_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
+@[local grind =] theorem pushXnor_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hbound : 2 * (g.A + 1 + g.nodes.size + 3) < 4294967296) :
     (pushXnor g a b).1.evalLit ρ (pushXnor g a b).2 =
       (g.evalLit ρ a == g.evalLit ρ b) := by
-  dsimp only [pushXnor]
-  let p1 := g.pushNode a b
-  let p2 := p1.1.pushNode (a ^^^ 1) (b ^^^ 1)
-  let p3 := p2.1.pushNode (p1.2 ^^^ 1) (p2.2 ^^^ 1)
-  have hb0 : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by omega
-  have hb1 : 2 * (p1.1.A + 1 + p1.1.nodes.size) < 4294967296 := by
-    simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hb2 : 2 * (p2.1.A + 1 + p2.1.nodes.size) < 4294967296 := by
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  have hwf1 : p1.1.Wf := Aig.pushNode_wf hwf ha hb
-  have ha1 : ((a ^^^ 1) >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-    rw [lsr1_xor_one_eq]; simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hb1' : ((b ^^^ 1) >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-    rw [lsr1_xor_one_eq]; simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hwf2 : p2.1.Wf := Aig.pushNode_wf hwf1 ha1 hb1'
-  have hp1Lt1 : (p1.2 >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-    rw [pushNode_out_lsr1 hb0]; simp only [p1, Aig.pushNode, Array.size_push]; omega
-  have hp1Lt2 : ((p1.2 ^^^ 1) >>> 1).toNat < p2.1.A + 1 + p2.1.nodes.size := by
-    rw [lsr1_xor_one_eq, pushNode_out_lsr1 hb0]
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  have hp2Lt2 : ((p2.2 ^^^ 1) >>> 1).toNat < p2.1.A + 1 + p2.1.nodes.size := by
-    rw [lsr1_xor_one_eq, pushNode_out_lsr1 hb1]
-    simp only [p2, p1, Aig.pushNode, Array.size_push]; omega
-  have hE1 : p1.1.evalLit ρ p1.2 = (g.evalLit ρ a && g.evalLit ρ b) :=
-    Aig.pushNode_evalLit hwf ρ ha hb hb0
-  have hE2 : p2.1.evalLit ρ p2.2 = (!(g.evalLit ρ a) && !(g.evalLit ρ b)) := by
-    have h := Aig.pushNode_evalLit hwf1 ρ ha1 hb1' hb1
-    dsimp only at h
-    rw [h, Aig.evalLit_extend_node (Aig.pushNode_extends _ _ _)
-        (by rw [lsr1_xor_one_eq]; exact ha),
-      Aig.evalLit_extend_node (Aig.pushNode_extends _ _ _)
-        (by rw [lsr1_xor_one_eq]; exact hb),
-      Aig.evalLit_xor_one, Aig.evalLit_xor_one]
-  have hE3 : p3.1.evalLit ρ p3.2 =
-      (!(g.evalLit ρ a && g.evalLit ρ b) && !(!(g.evalLit ρ a) && !(g.evalLit ρ b))) := by
-    have h := Aig.pushNode_evalLit hwf2 ρ hp1Lt2 hp2Lt2 hb2
-    dsimp only at h
-    rw [h, Aig.evalLit_xor_one, Aig.evalLit_xor_one,
-      Aig.evalLit_extend_node (Aig.pushNode_extends _ _ _) hp1Lt1, hE1, hE2]
-  rw [Aig.evalLit_xor_one, hE3]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+  dsimp only [pushXnor]; aig_step_grind
 
 /-- Fold over `j = 0 .. n - 1` conjoining `(lhs j == rhs j)` into `guard`. -/
 def pushConjoinEqs (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32) :
@@ -881,32 +782,25 @@ def pushConjoinEqs (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32) :
     let (g2, eqLit) := pushXnor g1 (lhs n) (rhs n)
     g2.pushNode gd1 eqLit
 
-theorem pushConjoinEqs_A (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32) (n : Nat) :
-    (pushConjoinEqs g guard lhs rhs n).1.A = g.A := by
+@[local grind =] theorem pushConjoinEqs_A (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32)
+    (n : Nat) : (pushConjoinEqs g guard lhs rhs n).1.A = g.A := by
   induction n with
   | zero => rfl
-  | succ n ih => simp [pushConjoinEqs, pushXnor_A, Aig.pushNode, ih]
+  | succ _ ih => dsimp only [pushConjoinEqs]; aig_step_grind
 
-theorem pushConjoinEqs_size (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32) (n : Nat) :
-    (pushConjoinEqs g guard lhs rhs n).1.nodes.size = g.nodes.size + 4 * n := by
+@[local grind =] theorem pushConjoinEqs_size (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32)
+    (n : Nat) : (pushConjoinEqs g guard lhs rhs n).1.nodes.size = g.nodes.size + 4 * n := by
   induction n with
   | zero => rfl
-  | succ n ih =>
-    dsimp only [pushConjoinEqs]
-    rw [show ((pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).1.pushNode
-        _ _).1.nodes.size =
-        (pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).1.nodes.size + 1 by
-      simp [Aig.pushNode], pushXnor_size, ih]
-    omega
+  | succ _ ih => dsimp only [pushConjoinEqs]; aig_step_grind
 
-theorem pushConjoinEqs_extends (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32) (n : Nat) :
-    g ≤ (pushConjoinEqs g guard lhs rhs n).1 := by
+@[local grind .] theorem pushConjoinEqs_extends (g : Aig) (guard : UInt32) (lhs rhs : Nat → UInt32)
+    (n : Nat) : g ≤ (pushConjoinEqs g guard lhs rhs n).1 := by
   induction n with
   | zero => exact Aig.extends_rfl g
-  | succ n ih =>
-    dsimp only [pushConjoinEqs]
-    exact Aig.extends_trans ih
-      (Aig.extends_trans (pushXnor_extends _ _ _) (Aig.pushNode_extends _ _ _))
+  | succ _ ih => dsimp only [pushConjoinEqs]; aig_step_grind
+
+local grind_pattern pushConjoinEqs_extends => pushConjoinEqs g guard lhs rhs n
 
 theorem pushConjoinEqs_spec {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool)
     {guard : UInt32} {lhs rhs : Nat → UInt32} (n : Nat)
@@ -920,116 +814,28 @@ theorem pushConjoinEqs_spec {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool)
     (res.1.evalLit ρ res.2 = true ↔
       (g.evalLit ρ guard = true ∧ ∀ j, j < n → g.evalLit ρ (lhs j) = g.evalLit ρ (rhs j))) := by
   induction n with
-  | zero =>
-    exact ⟨hwf, hg, ⟨fun h => ⟨h, fun _ hj => by omega⟩, fun h => h.1⟩⟩
+  | zero => exact ⟨hwf, hg, ⟨fun h => ⟨h, fun _ hj => by omega⟩, fun h => h.1⟩⟩
   | succ n ih =>
-    have ihN := ih (fun j hj => hl j (Nat.lt_succ_of_lt hj))
-      (fun j hj => hr j (Nat.lt_succ_of_lt hj)) (by omega)
-    rcases ihN with ⟨hwf1, hgd1, hev1⟩
-    let res1 := pushConjoinEqs g guard lhs rhs n
-    have hA1 : res1.1.A = g.A := pushConjoinEqs_A g guard lhs rhs n
-    have hSz1 : res1.1.nodes.size = g.nodes.size + 4 * n :=
-      pushConjoinEqs_size g guard lhs rhs n
-    have hExt1 : g ≤ res1.1 := pushConjoinEqs_extends g guard lhs rhs n
-    have hln : (lhs n >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      rw [hA1, hSz1]; have := hl n (Nat.lt_succ_self n); omega
-    have hrn : (rhs n >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      rw [hA1, hSz1]; have := hr n (Nat.lt_succ_self n); omega
-    have hb1 : 2 * (res1.1.A + 1 + res1.1.nodes.size + 3) < 4294967296 := by
-      rw [hA1, hSz1]; omega
-    let xRes := pushXnor res1.1 (lhs n) (rhs n)
-    have hwf2 : xRes.1.Wf := pushXnor_wf hwf1 hln hrn hb1
-    have hxOut : (xRes.2 >>> 1).toNat < xRes.1.A + 1 + xRes.1.nodes.size :=
-      pushXnor_out_lt hb1
-    have hExt12 : res1.1 ≤ xRes.1 := pushXnor_extends _ _ _
-    have hAx : xRes.1.A = res1.1.A := pushXnor_A _ _ _
-    have hSx : xRes.1.nodes.size = res1.1.nodes.size + 3 := pushXnor_size _ _ _
-    have hgd2 : (res1.2 >>> 1).toNat < xRes.1.A + 1 + xRes.1.nodes.size := by
-      change (res1.2 >>> 1).toNat < xRes.1.A + 1 + xRes.1.nodes.size
-      have hAx' : xRes.1.A = res1.1.A := pushXnor_A _ _ _
-      have hSx' : xRes.1.nodes.size = res1.1.nodes.size + 3 := pushXnor_size _ _ _
-      change (res1.2 >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size at hgd1
-      rw [hAx', hSx']; omega
-    let res2 := xRes.1.pushNode res1.2 xRes.2
-    have hwf3 : res2.1.Wf := Aig.pushNode_wf hwf2 hgd2 hxOut
-    have hb2 : 2 * (xRes.1.A + 1 + xRes.1.nodes.size) < 4294967296 := by
-      rw [hAx, hSx, hA1, hSz1]; omega
-    have hOut3 : (res2.2 >>> 1).toNat < res2.1.A + 1 + res2.1.nodes.size := by
-      rw [pushNode_out_lsr1 hb2]
-      simp only [res2, Aig.pushNode, Array.size_push]; omega
-    refine ⟨hwf3, hOut3, ?_⟩
-    have hEvP := Aig.pushNode_evalLit hwf2 ρ hgd2 hxOut hb2
-    have hEvX := pushXnor_evalLit hwf1 ρ hln hrn hb1
+    rcases ih (fun j hj => hl j (Nat.lt_succ_of_lt hj))
+      (fun j hj => hr j (Nat.lt_succ_of_lt hj)) (by omega) with ⟨hwf1, hgd1, hev1⟩
+    have hln := hl n (Nat.lt_succ_self n)
+    have hrn := hr n (Nat.lt_succ_self n)
     dsimp only [pushConjoinEqs]
-    change res2.1.evalLit ρ res2.2 = true ↔ _
-    rw [hEvP, Aig.evalLit_extend_node hExt12 hgd1, hEvX,
-        Aig.evalLit_extend_node hExt1 (hl n (Nat.lt_succ_self n)),
-        Aig.evalLit_extend_node hExt1 (hr n (Nat.lt_succ_self n)),
-        Bool.and_eq_true, hev1]
-    constructor
-    · rintro ⟨⟨hgOk, hPrev⟩, hEqN⟩
-      refine ⟨hgOk, fun j hj => ?_⟩
-      by_cases hjn : j < n
-      · exact hPrev j hjn
-      · have heq : j = n := by omega
-        subst heq
-        simpa using hEqN
-    · rintro ⟨hgOk, hAll⟩
-      refine ⟨⟨hgOk, fun j hj => hAll j (Nat.lt_succ_of_lt hj)⟩, ?_⟩
-      simpa using hAll n (Nat.lt_succ_self n)
-
-theorem pushGuardedPairs_outs_lt' {g : Aig} {guardLit : UInt32}
-    (hgLit : (guardLit >>> 1).toNat < g.A + 1 + g.nodes.size)
-    {pairs : List (UInt32 × UInt32)}
-    (hpWf : ∀ p ∈ pairs,
-      (p.1 >>> 1).toNat < g.A + 1 + g.nodes.size ∧
-      (p.2 >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hbound : 2 * (g.A + 1 + g.nodes.size + 2 * pairs.length) < 4294967296) :
-    ∀ q ∈ (pushGuardedPairs g guardLit pairs).2,
-      (q.1 >>> 1).toNat <
-        (pushGuardedPairs g guardLit pairs).1.A + 1 +
-          (pushGuardedPairs g guardLit pairs).1.nodes.size ∧
-      (q.2 >>> 1).toNat <
-        (pushGuardedPairs g guardLit pairs).1.A + 1 +
-          (pushGuardedPairs g guardLit pairs).1.nodes.size := by
-  induction pairs generalizing g with
-  | nil => intro q hq; simp [pushGuardedPairs] at hq
-  | cons p rest ih =>
-    have hp := hpWf p List.mem_cons_self
-    let p1 := g.pushNode guardLit p.1
-    let p2 := p1.1.pushNode guardLit p.2
-    have hb0 : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by
-      simp only [List.length_cons] at hbound; omega
-    have hb1 : 2 * (p1.1.A + 1 + p1.1.nodes.size) < 4294967296 := by
-      simp only [p1, Aig.pushNode, Array.size_push, List.length_cons] at hbound ⊢; omega
-    have ihRes := ih (g := p2.1)
-      (by simp only [p2, p1, Aig.pushNode, Array.size_push]; omega)
-      (fun q hq => by
-        have hq0 := hpWf q (List.mem_cons_of_mem p hq)
-        simp only [p2, p1, Aig.pushNode, Array.size_push]; omega)
-      (by
-        simp only [p2, p1, Aig.pushNode, Array.size_push, List.length_cons] at hbound ⊢
-        omega)
-    intro q hq
-    dsimp only [pushGuardedPairs] at hq
-    rcases List.mem_cons.mp hq with rfl | hqRest
-    · have hExt2 : p2.1 ≤ (pushGuardedPairs p2.1 guardLit rest).1 :=
-        pushGuardedPairs_extends _ _ _
-      have hA : (pushGuardedPairs p2.1 guardLit rest).1.A = p2.1.A :=
-        pushGuardedPairs_A _ _ _
-      have hSz : p2.1.nodes.size ≤ (pushGuardedPairs p2.1 guardLit rest).1.nodes.size :=
-        hExt2.2.1
-      have hL1 : (p1.2 >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
-        rw [pushNode_out_lsr1 hb0]; simp only [p1, Aig.pushNode, Array.size_push]; omega
-      have hL2 : (p2.2 >>> 1).toNat < p2.1.A + 1 + p2.1.nodes.size := by
-        rw [pushNode_out_lsr1 hb1]; simp only [p2, Aig.pushNode, Array.size_push]; omega
-      simp only [pushGuardedPairs]
-      constructor
-      · rw [hA]; change (p1.2 >>> 1).toNat < p2.1.A + 1 + _
-        simp only [p2, p1, Aig.pushNode, Array.size_push] at hL1 hSz ⊢; omega
-      · rw [hA]; change (p2.2 >>> 1).toNat < p2.1.A + 1 + _
-        simp only [p2, p1, Aig.pushNode, Array.size_push] at hL2 hSz ⊢; omega
-    · exact ihRes q hqRest
+    refine ⟨by clear hl hr hev1; aig_step_grind, by clear hl hr hev1; aig_step_grind, ?_⟩
+    have hEv : ((pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).1.pushNode
+          (pushConjoinEqs g guard lhs rhs n).2
+          (pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).2).1.evalLit ρ
+        ((pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).1.pushNode
+          (pushConjoinEqs g guard lhs rhs n).2
+          (pushXnor (pushConjoinEqs g guard lhs rhs n).1 (lhs n) (rhs n)).2).2 =
+        ((pushConjoinEqs g guard lhs rhs n).1.evalLit ρ (pushConjoinEqs g guard lhs rhs n).2 &&
+         (g.evalLit ρ (lhs n) == g.evalLit ρ (rhs n))) := by
+      clear hl hr hev1; aig_step_grind
+    rw [hEv, Bool.and_eq_true, beq_iff_eq, hev1]
+    exact ⟨fun ⟨⟨hgOk, hPrev⟩, hEqN⟩ =>
+      ⟨hgOk, fun j hj => if hjn : j < n then hPrev j hjn else (by omega : j = n) ▸ hEqN⟩,
+      fun ⟨hgOk, hAll⟩ =>
+      ⟨⟨hgOk, fun j hj => hAll j (Nat.lt_succ_of_lt hj)⟩, hAll n (Nat.lt_succ_self n)⟩⟩
 
 /-- Atom-literal map for embedding a `CircuitAig` at unrolling step `t` with current
 register literals `curSt`. -/
@@ -1056,24 +862,21 @@ theorem stepCircAtomLits_lt {c : SeqCircuit} (gold impl : SeqCircuit)
     (t m : Nat) (ht : t < m) (inIdx : Fin c.nIn → Fin gold.nIn)
     (curSt : Fin c.nReg → UInt32) (A N : Nat)
     (hA : gold.nReg + impl.nReg + m * gold.nIn ≤ A)
-    (hBound : 2 * (A + 1 + N) < 4294967296)
+    (_hBound : 2 * (A + 1 + N) < 4294967296)
     (hSt : ∀ i, (curSt i >>> 1).toNat < A + 1 + N)
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nIn + c.nReg) :
     (stepCircAtomLits gold impl t inIdx curSt n >>> 1).toNat < A + 1 + N := by
   dsimp only [stepCircAtomLits]
-  by_cases hn1 : 1 ≤ n ∧ n ≤ c.nIn
-  · rw [dite_eq_left hn1]
+  split
+  · next hn1 =>
     have hInLt := (inIdx ⟨n - 1, by omega⟩).isLt
-    have hMul : t * gold.nIn + (inIdx ⟨n - 1, by omega⟩).val < m * gold.nIn := by
-      have h1' : t * gold.nIn + (inIdx ⟨n - 1, by omega⟩).val < (t + 1) * gold.nIn := by
-        rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add_left hInLt _
-      exact Nat.lt_of_lt_of_le h1' (Nat.mul_le_mul_right gold.nIn ht)
-    have hLt : gold.nReg + impl.nReg + t * gold.nIn + 1 +
-        (inIdx ⟨n - 1, by omega⟩).val < A + 1 + N := by omega
-    exact (lsr1_u32_two_mul_lt hLt hBound).symm ▸ hLt
-  · have hn2 : c.nIn + 1 ≤ n ∧ n ≤ c.nIn + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]
-    exact hSt ⟨n - c.nIn - 1, by omega⟩
+    have hMul := Nat.mul_le_mul_right gold.nIn ht
+    have : t * gold.nIn + (inIdx ⟨n - 1, by omega⟩).val < (t + 1) * gold.nIn := by
+      rw [Nat.add_mul, Nat.one_mul]; omega
+    aig_step_grind
+  · split
+    · exact hSt _
+    · omega
 
 theorem stepRelAtomLits_lt (gold impl : SeqCircuit)
     (curG : Fin gold.nReg → UInt32) (curI : Fin impl.nReg → UInt32)
@@ -1165,6 +968,23 @@ theorem eval_unroll_in_atom {gold impl : SeqCircuit} {g : Aig}
   rw [eval_atom_two_mul ρ (by omega) hBound hb]
   rfl
 
+private theorem pushAssGuard_spec {g gG gI : Aig}
+    (hextG : g ≤ gG) (hextGI : gG ≤ gI) (hwfI : gI.Wf)
+    {guard aG aI : UInt32}
+    (hGd : (guard >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (haG : (aG >>> 1).toNat < gG.A + 1 + gG.nodes.size)
+    (haI : (aI >>> 1).toNat < gI.A + 1 + gI.nodes.size)
+    (hb : 2 * (gI.A + 1 + gI.nodes.size + 1) < 4294967296) :
+    let pAss := gI.pushNode aG aI
+    let pGd := pAss.1.pushNode guard pAss.2
+    pGd.1.A = gI.A ∧ pGd.1.nodes.size = gI.nodes.size + 2 ∧
+    g ≤ pGd.1 ∧ gG ≤ pGd.1 ∧ gI ≤ pGd.1 ∧ pGd.1.Wf ∧
+    (pGd.2 >>> 1).toNat < pGd.1.A + 1 + pGd.1.nodes.size ∧
+    ∀ ρ, pGd.1.evalLit ρ pGd.2 = (g.evalLit ρ guard && (gG.evalLit ρ aG && gI.evalLit ρ aI)) := by
+  dsimp only
+  exact ⟨by aig_step_grind, by aig_step_grind, by aig_step_grind, by aig_step_grind,
+    by aig_step_grind, by aig_step_grind, by aig_step_grind, fun ρ => by aig_step_grind⟩
+
 theorem embedCircStep_spec {gold impl : SeqCircuit}
     (caG : CircuitAig gold) (caI : CircuitAig impl)
     (hIn : impl.nIn = gold.nIn) (hOut : impl.nOut = gold.nOut)
@@ -1203,161 +1023,92 @@ theorem embedCircStep_spec {gold impl : SeqCircuit}
       (∀ j : Fin gold.nOut,
         emb.aig.evalLit ρ (emb.outI j) = Bits.cast hOut (impl.outFn inpI sI) j)) := by
   let resG := appendSubAig g caG.aig (stepCircAtomLits gold impl t (fun i => i) curG)
+  have hbG : 2 * (g.A + 1 + g.nodes.size + caG.aig.nodes.size) < 4294967296 := by omega
   have hAtomsG : ∀ n, 1 ≤ n → n ≤ caG.aig.A →
-      (stepCircAtomLits gold impl t (fun i => i) curG n >>> 1).toNat < g.A + 1 + g.nodes.size := by
-    intro n h1 h2; rw [caG.atoms_ok] at h2
-    exact stepCircAtomLits_lt gold impl t m ht _ curG g.A g.nodes.size
-      (by rw [hA]; exact Nat.le_refl _) (by omega) hCG n h1 h2
+      (stepCircAtomLits gold impl t (fun i => i) curG n >>> 1).toNat < g.A + 1 + g.nodes.size :=
+    fun n h1 h2 => stepCircAtomLits_lt gold impl t m ht _ curG g.A g.nodes.size
+      (by omega) (by omega) hCG n h1 (caG.atoms_ok ▸ h2)
   have hAG : resG.1.A = g.A := appendSubAig_A _ _ _
   have hSzG : resG.1.nodes.size = g.nodes.size + caG.aig.nodes.size := appendSubAig_size _ _ _
-  have hWfG : resG.1.Wf := appendSubAig_wf hwf caG.wf hAtomsG (by omega)
+  have hWfG : resG.1.Wf := appendSubAig_wf hwf caG.wf hAtomsG hbG
   have hExtG : g ≤ resG.1 := appendSubAig_extends _ _ _
   let resI := appendSubAig resG.1 caI.aig (stepCircAtomLits gold impl t (fun i => i.cast hIn) curI)
+  have hbI0 : 2 * (resG.1.A + 1 + resG.1.nodes.size + caI.aig.nodes.size) < 4294967296 := by
+    rw [hAG, hSzG]; omega
   have hAtomsI : ∀ n, 1 ≤ n → n ≤ caI.aig.A →
       (stepCircAtomLits gold impl t (fun i => i.cast hIn) curI n >>> 1).toNat <
-        resG.1.A + 1 + resG.1.nodes.size := by
-    intro n h1 h2; rw [caI.atoms_ok] at h2
-    exact stepCircAtomLits_lt gold impl t m ht (fun i => i.cast hIn) curI resG.1.A resG.1.nodes.size
-      (by rw [hAG, hA]; exact Nat.le_refl _) (by rw [hAG, hSzG]; omega)
-      (fun i => by rw [hAG, hSzG]; exact Nat.lt_of_lt_of_le (hCI i) (by omega)) n h1 h2
-  have hAI : resI.1.A = g.A := by rw [appendSubAig_A, hAG]
+        resG.1.A + 1 + resG.1.nodes.size :=
+    fun n h1 h2 => stepCircAtomLits_lt gold impl t m ht (fun i => i.cast hIn) curI
+      resG.1.A resG.1.nodes.size (by omega) (by omega)
+      (fun i => AigGrind.aig_extends_lit_lt hExtG (hCI i)) n h1 (caI.atoms_ok ▸ h2)
+  have hAI : resI.1.A = g.A := (appendSubAig_A _ _ _).trans hAG
   have hSzI : resI.1.nodes.size = g.nodes.size + caG.aig.nodes.size + caI.aig.nodes.size := by
     rw [appendSubAig_size, hSzG]
-  have hWfI : resI.1.Wf := appendSubAig_wf hWfG caI.wf hAtomsI (by rw [hAG, hSzG]; omega)
-  have hExtGI : resG.1 ≤ resI.1 := appendSubAig_extends _ _ _
-  have hAssGLt : (resG.2 caG.assumeLit >>> 1).toNat < resI.1.A + 1 + resI.1.nodes.size := by
-    have h := appendSubAig_remap_lt hAtomsG (by omega) caG.assumeLit_wf
-    rw [hAG, hSzG] at h; rw [hAI, hSzI]; exact Nat.lt_of_lt_of_le h (by omega)
-  have hAssILt : (resI.2 caI.assumeLit >>> 1).toNat < resI.1.A + 1 + resI.1.nodes.size :=
-    appendSubAig_remap_lt hAtomsI (by rw [hAG, hSzG]; omega) caI.assumeLit_wf
-  let pAss := resI.1.pushNode (resG.2 caG.assumeLit) (resI.2 caI.assumeLit)
-  have hWfAss : pAss.1.Wf := Aig.pushNode_wf hWfI hAssGLt hAssILt
-  have hExtIAss : resI.1 ≤ pAss.1 := Aig.pushNode_extends _ _ _
-  have hbI : 2 * (resI.1.A + 1 + resI.1.nodes.size) < 4294967296 := by rw [hAI, hSzI]; omega
-  have hGdP : (guard >>> 1).toNat < pAss.1.A + 1 + pAss.1.nodes.size := by
-    simp only [pAss, Aig.pushNode, Array.size_push, hAI, hSzI]; omega
-  have hPAssLt : (pAss.2 >>> 1).toNat < pAss.1.A + 1 + pAss.1.nodes.size := by
-    rw [pushNode_out_lsr1 hbI]; simp only [pAss, Aig.pushNode, Array.size_push]; omega
-  let pGd := pAss.1.pushNode guard pAss.2
-  have hWfGd : pGd.1.Wf := Aig.pushNode_wf hWfAss hGdP hPAssLt
-  have hAGd : pGd.1.A = g.A := by simp only [pGd, pAss, Aig.pushNode, hAI]
-  have hSzGd : pGd.1.nodes.size = g.nodes.size + caG.aig.nodes.size + caI.aig.nodes.size + 2 := by
-    simp only [pGd, pAss, Aig.pushNode, Array.size_push, hSzI]
-  have hExtAssGd : pAss.1 ≤ pGd.1 := Aig.pushNode_extends _ _ _
-  have hExtIGd : resI.1 ≤ pGd.1 := Aig.extends_trans hExtIAss hExtAssGd
-  have hExtGGd : resG.1 ≤ pGd.1 := Aig.extends_trans hExtGI hExtIGd
-  have hExtgGd : g ≤ pGd.1 := Aig.extends_trans hExtG hExtGGd
-  have hbAss : 2 * (pAss.1.A + 1 + pAss.1.nodes.size) < 4294967296 := by
-    simp only [pAss, Aig.pushNode, Array.size_push, hAI, hSzI]; omega
-  have hGdOutLt : (pGd.2 >>> 1).toNat < pGd.1.A + 1 + pGd.1.nodes.size := by
-    rw [pushNode_out_lsr1 hbAss]; simp only [pGd, Aig.pushNode, Array.size_push]; omega
+  have hWfI : resI.1.Wf := appendSubAig_wf hWfG caI.wf hAtomsI hbI0
   have hEvLitG : g.evalLit ρ guard = true →
       ∀ l : UInt32, (l >>> 1).toNat < caG.aig.A + 1 + caG.aig.nodes.size →
       resG.1.evalLit ρ (resG.2 l) = caG.aig.evalLit (circEnv inp sG) l := by
     intro hGdTrue l hl
-    have hAp := appendSubAig_evalLit hwf caG.wf ρ hAtomsG (by omega) hl
-    dsimp only at hAp
-    rw [hAp]
-    apply evalLit_congr_atoms
-    intro n h1 h2
+    rw [show resG.1.evalLit ρ (resG.2 l) = _ from
+      appendSubAig_evalLit hwf caG.wf ρ hAtomsG hbG hl]
+    refine evalLit_congr_atoms (fun n h1 h2 => ?_) l
     simp only [h1, h2, and_self, ↓reduceIte]
-    rw [caG.atoms_ok] at h2
-    have hEq := eval_stepCircAtomLits ρ t (fun i => i) curG inp sG hInEq (hStG hGdTrue) n h1 h2
-    have hInId : (fun i : Fin gold.nIn => inp i) = inp := rfl
-    rwa [hInId] at hEq
+    exact eval_stepCircAtomLits ρ t (fun i => i) curG inp sG hInEq (hStG hGdTrue) n h1
+      (caG.atoms_ok ▸ h2)
   have hEvLitI : g.evalLit ρ guard = true →
       ∀ l : UInt32, (l >>> 1).toNat < caI.aig.A + 1 + caI.aig.nodes.size →
       resI.1.evalLit ρ (resI.2 l) = caI.aig.evalLit (circEnv (Bits.cast hIn.symm inp) sI) l := by
     intro hGdTrue l hl
-    have hAp := appendSubAig_evalLit hWfG caI.wf ρ hAtomsI (by rw [hAG, hSzG]; omega) hl
-    dsimp only at hAp
-    rw [hAp]
-    apply evalLit_congr_atoms
-    intro n h1 h2
+    rw [show resI.1.evalLit ρ (resI.2 l) = _ from
+      appendSubAig_evalLit hWfG caI.wf ρ hAtomsI hbI0 hl]
+    refine evalLit_congr_atoms (fun n h1 h2 => ?_) l
     simp only [h1, h2, and_self, ↓reduceIte]
-    rw [caI.atoms_ok] at h2
     have hInI : ∀ i : Fin impl.nIn, resG.1.evalLit ρ (UInt32.ofNat
         (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 + (i.cast hIn).val))) =
-        inp (i.cast hIn) := by
-      intro i
-      have hLt : (UInt32.ofNat (2 * (gold.nReg + impl.nReg + t * gold.nIn + 1 +
-          (i.cast hIn).val)) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-        have hInLt := (i.cast hIn).isLt
-        have hMul : t * gold.nIn + (i.cast hIn).val < m * gold.nIn := by
-          have h1' : t * gold.nIn + (i.cast hIn).val < (t + 1) * gold.nIn := by
-            rw [Nat.add_mul, Nat.one_mul]; exact Nat.add_lt_add_left hInLt _
-          exact Nat.lt_of_lt_of_le h1' (Nat.mul_le_mul_right gold.nIn ht)
-        have h2' : gold.nReg + impl.nReg + t * gold.nIn + 1 + (i.cast hIn).val <
-            g.A + 1 + g.nodes.size := by omega
-        exact (lsr1_u32_two_mul_lt h2' (by omega)).symm ▸ h2'
-      rw [Aig.evalLit_extend_node hExtG hLt]
-      exact hInEq (i.cast hIn)
-    have hStI' : ∀ i, resG.1.evalLit ρ (curI i) = sI i := fun i => by
-      rw [Aig.evalLit_extend_node hExtG (hCI i)]; exact hStI hGdTrue i
-    have hEq := eval_stepCircAtomLits ρ t (fun i => i.cast hIn) curI inp sI hInI hStI' n h1 h2
-    have hCast : (fun i : Fin impl.nIn => inp (i.cast hIn)) = Bits.cast hIn.symm inp := rfl
-    rwa [hCast] at hEq
-  refine ⟨hAGd, hSzGd, hExtgGd, hWfGd, hGdOutLt, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i
-    have h := appendSubAig_remap_lt hAtomsG (by omega) (caG.nextLits_wf i)
-    rw [hAG, hSzG] at h
-    dsimp only [embedCircStep]; rw [hAGd, hSzGd]; exact Nat.lt_of_lt_of_le h (by omega)
-  · intro i
-    have h := appendSubAig_remap_lt hAtomsI (by rw [hAG, hSzG]; omega) (caI.nextLits_wf i)
-    rw [hAI, hSzI] at h
-    dsimp only [embedCircStep]; rw [hAGd, hSzGd]; exact Nat.lt_of_lt_of_le h (by omega)
-  · intro j
-    have h := appendSubAig_remap_lt hAtomsG (by omega) (caG.outLits_wf j)
-    rw [hAG, hSzG] at h
-    dsimp only [embedCircStep]; rw [hAGd, hSzGd]; exact Nat.lt_of_lt_of_le h (by omega)
-  · intro j
-    have h := appendSubAig_remap_lt hAtomsI (by rw [hAG, hSzG]; omega)
-      (caI.outLits_wf (j.cast hOut.symm))
-    rw [hAI, hSzI] at h
-    dsimp only [embedCircStep]; rw [hAGd, hSzGd]; exact Nat.lt_of_lt_of_le h (by omega)
-  · have hP1 := Aig.pushNode_evalLit hWfI ρ hAssGLt hAssILt hbI
-    have hP2 := Aig.pushNode_evalLit hWfAss ρ hGdP hPAssLt hbAss
-    dsimp only [embedCircStep]
-    change pGd.1.evalLit ρ pGd.2 = true ↔ _
-    rw [hP2, Aig.evalLit_extend_node hExtIAss (by rw [hAI, hSzI]; omega),
-        Aig.evalLit_extend_node (Aig.extends_trans hExtG hExtGI) hGd, hP1,
-        Aig.evalLit_extend_node hExtGI (appendSubAig_remap_lt hAtomsG (by omega) caG.assumeLit_wf),
-        Bool.and_eq_true, Bool.and_eq_true]
-    constructor
-    · rintro ⟨hGdTrue, hAGLit, hAILit⟩
-      rw [hEvLitG hGdTrue caG.assumeLit caG.assumeLit_wf, caG.assume_ok] at hAGLit
-      rw [hEvLitI hGdTrue caI.assumeLit caI.assumeLit_wf, caI.assume_ok] at hAILit
-      exact ⟨hGdTrue, hAGLit, hAILit⟩
-    · rintro ⟨hGdTrue, hAGOk, hAIOk⟩
-      refine ⟨hGdTrue, ?_, ?_⟩
-      · rw [hEvLitG hGdTrue caG.assumeLit caG.assumeLit_wf, caG.assume_ok]; exact hAGOk
-      · rw [hEvLitI hGdTrue caI.assumeLit caI.assumeLit_wf, caI.assume_ok]; exact hAIOk
-  · intro hGdTrue hAGOk
-    refine ⟨fun i => ?_, fun j => ?_⟩
-    · have h := appendSubAig_remap_lt hAtomsG (by omega) (caG.nextLits_wf i)
-      dsimp only [embedCircStep]
-      change pGd.1.evalLit ρ (resG.2 (caG.nextLits i)) = _
-      rw [Aig.evalLit_extend_node hExtGGd h, hEvLitG hGdTrue _ (caG.nextLits_wf i),
-          caG.next_ok _ _ i hAGOk]
-    · have h := appendSubAig_remap_lt hAtomsG (by omega) (caG.outLits_wf j)
-      dsimp only [embedCircStep]
-      change pGd.1.evalLit ρ (resG.2 (caG.outLits j)) = _
-      rw [Aig.evalLit_extend_node hExtGGd h, hEvLitG hGdTrue _ (caG.outLits_wf j),
-          caG.out_ok _ _ j hAGOk]
-  · intro hGdTrue hAIOk
-    refine ⟨fun i => ?_, fun j => ?_⟩
-    · have h := appendSubAig_remap_lt hAtomsI (by rw [hAG, hSzG]; omega) (caI.nextLits_wf i)
-      dsimp only [embedCircStep]
-      change pGd.1.evalLit ρ (resI.2 (caI.nextLits i)) = _
-      rw [Aig.evalLit_extend_node hExtIGd h, hEvLitI hGdTrue _ (caI.nextLits_wf i),
-          caI.next_ok _ _ i hAIOk]
-    · have h := appendSubAig_remap_lt hAtomsI (by rw [hAG, hSzG]; omega)
-        (caI.outLits_wf (j.cast hOut.symm))
-      dsimp only [embedCircStep]
-      change pGd.1.evalLit ρ (resI.2 (caI.outLits (j.cast hOut.symm))) = _
-      rw [Aig.evalLit_extend_node hExtIGd h, hEvLitI hGdTrue _ (caI.outLits_wf _),
-          caI.out_ok _ _ _ hAIOk]
-      rfl
+        inp (i.cast hIn) := fun i => by
+      rw [Aig.evalLit_extend_node hExtG]
+      · exact hInEq (i.cast hIn)
+      · have hInLt := (i.cast hIn).isLt
+        have hMul := Nat.mul_le_mul_right gold.nIn ht
+        have : t * gold.nIn + (i.cast hIn).val < (t + 1) * gold.nIn := by
+          rw [Nat.add_mul, Nat.one_mul]; omega
+        clear hAtomsG hAtomsI hEvLitG hInEq hStG hStI hCG hCI; aig_step_grind
+    have hStI' : ∀ i, resG.1.evalLit ρ (curI i) = sI i := fun i =>
+      (Aig.evalLit_extend_node hExtG (hCI i)).trans (hStI hGdTrue i)
+    exact eval_stepCircAtomLits ρ t (fun i => i.cast hIn) curI inp sI hInI hStI' n h1
+      (caI.atoms_ok ▸ h2)
+  rcases pushAssGuard_spec hExtG (appendSubAig_extends _ _ _) hWfI hGd
+    (appendSubAig_remap_lt hAtomsG hbG caG.assumeLit_wf)
+    (appendSubAig_remap_lt hAtomsI hbI0 caI.assumeLit_wf)
+    (by rw [hAI, hSzI]; omega) with
+    ⟨hAGd, hSzGd, hExtgGd, hExtGGd, hExtIGd, hWfGd, hGdOutLt, hGdEv⟩
+  have hrG {l : UInt32} (hl : (l >>> 1).toNat < caG.aig.A + 1 + caG.aig.nodes.size) :=
+    AigGrind.aig_extends_lit_lt hExtGGd (appendSubAig_remap_lt hAtomsG hbG hl)
+  have hrI {l : UInt32} (hl : (l >>> 1).toNat < caI.aig.A + 1 + caI.aig.nodes.size) :=
+    AigGrind.aig_extends_lit_lt hExtIGd (appendSubAig_remap_lt hAtomsI hbI0 hl)
+  have hevG (hGdT : g.evalLit ρ guard = true) {l : UInt32}
+      (hl : (l >>> 1).toNat < caG.aig.A + 1 + caG.aig.nodes.size) :=
+    (Aig.evalLit_extend_node hExtGGd (appendSubAig_remap_lt hAtomsG hbG hl)).trans
+      (hEvLitG hGdT l hl)
+  have hevI (hGdT : g.evalLit ρ guard = true) {l : UInt32}
+      (hl : (l >>> 1).toNat < caI.aig.A + 1 + caI.aig.nodes.size) :=
+    (Aig.evalLit_extend_node hExtIGd (appendSubAig_remap_lt hAtomsI hbI0 hl)).trans
+      (hEvLitI hGdT l hl)
+  dsimp only [embedCircStep]
+  refine ⟨hAGd.trans hAI, by rw [hSzGd, hSzI], hExtgGd, hWfGd, hGdOutLt,
+    fun i => hrG (caG.nextLits_wf i), fun i => hrI (caI.nextLits_wf i),
+    fun j => hrG (caG.outLits_wf j), fun j => hrI (caI.outLits_wf _), ?_,
+    fun hGdT hAGOk => ⟨fun i => (hevG hGdT (caG.nextLits_wf i)).trans (caG.next_ok _ _ i hAGOk),
+                       fun j => (hevG hGdT (caG.outLits_wf j)).trans (caG.out_ok _ _ j hAGOk)⟩,
+    fun hGdT hAIOk => ⟨fun i => (hevI hGdT (caI.nextLits_wf i)).trans (caI.next_ok _ _ i hAIOk),
+                       fun j => (hevI hGdT (caI.outLits_wf _)).trans (caI.out_ok _ _ _ hAIOk)⟩⟩
+  rw [hGdEv ρ, Bool.and_eq_true, Bool.and_eq_true]
+  exact ⟨fun ⟨hT, h1, h2⟩ =>
+    ⟨hT, (caG.assume_ok _ _).mp ((hEvLitG hT _ caG.assumeLit_wf) ▸ h1),
+         (caI.assume_ok _ _).mp ((hEvLitI hT _ caI.assumeLit_wf) ▸ h2)⟩,
+    fun ⟨hT, h1, h2⟩ =>
+    ⟨hT, (hEvLitG hT _ caG.assumeLit_wf).trans ((caG.assume_ok _ _).mpr h1),
+         (hEvLitI hT _ caI.assumeLit_wf).trans ((caI.assume_ok _ _).mpr h2)⟩⟩
 
 end
 
