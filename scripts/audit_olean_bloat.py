@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fast static + artifact auditor for Lean 4 `.olean*` bloat & simp bombs.
 
-Detects three primary sources of `.olean` bloat:
+Detects four primary sources of `.olean` bloat:
   1. Static `OpCode.wp` check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` /
      `simp_all` invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to
      synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public
@@ -11,8 +11,15 @@ Detects three primary sources of `.olean` bloat:
      (which forces Lean 4 to synthesize up to 95 `Operation.interp.match_*.congr_eq_*` lemmas
      into the module's public `.olean`, adding ~12.5 MB per AArch64 file). `dsimp` / `dsimp only`
      and non-matching names such as `AvxOperation.interp` or `Operation.interp_mono` are ignored.
-     Combined convenience flags `--check-simp-bombs` / `--fail-on-simp-bombs` run both checks.
-  3. Artifact scan (`--top N`, `--fresh-only`): reports top modules by public `.olean` MB,
+  3. Static `ArrVals.{set,get}` / `ArrayFieldTag.{elemTy,ptr}` check (`--check-arrset-simp` /
+     `--fail-on-arrset-simp`): flags `simp` / `simpa` / `simp_all` invocations whose argument
+     list mentions any of those 41-arm `ArrayFieldTag` matchers (which forces Lean 4 to
+     synthesize 41 `congr_eq_*` lemmas into the module's public `.olean`, adding ~1-2.1 MB per
+     Kissat proof file). `dsimp` / `dsimp only` and rewrite lemmas such as
+     `ArrVals.get_set_of_not_mem` or `ArrayFieldTag.ptr_congr_hdr` are ignored.
+     Combined convenience flags `--check-simp-bombs` / `--fail-on-simp-bombs` run all three
+     static checks.
+  4. Artifact scan (`--top N`, `--fresh-only`): reports top modules by public `.olean` MB,
      total `.olean*` MB (`.olean` + `.olean.private` + `.olean.server`), and `congr_eq_*`
      tag count, automatically selecting the newer `.olean` per module between local
      `.lake/build/lib/lean` and warm-base cache (unless `--olean-dir` is pinned) and flagging
@@ -42,6 +49,17 @@ SIMP_HEAD_RE = re.compile(
 )
 OPWP_RE = re.compile(r"(?<![A-Za-z0-9_])OpCode\.wp(?![A-Za-z0-9_'])")
 OP_INTERP_RE = re.compile(r"(?<![A-Za-z0-9_])Operation\.interp(?![A-Za-z0-9_.'])")
+ARRSET_SIMP_SUBSTRINGS = (
+    "ArrVals.set",
+    "ArrVals.get",
+    "ArrayFieldTag.elemTy",
+    "ArrayFieldTag.ptr",
+)
+ARRSET_SIMP_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?:ArrVals\.(?:set|get)|ArrayFieldTag\.(?:elemTy|ptr))"
+    r"(?![A-Za-z0-9_.'])"
+)
 
 DEFAULT_SKIP_DIRS = frozenset({
     ".git",
@@ -68,6 +86,16 @@ class InterpSimpHit:
     line: int
     interp_line: int
     tactic: str
+    snippet: str
+
+
+@dataclass(frozen=True)
+class ArrSetSimpHit:
+    file: str
+    line: int
+    arrset_line: int
+    tactic: str
+    symbol: str
     snippet: str
 
 
@@ -236,14 +264,14 @@ def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
         return None
 
 
-def _find_simp_hits_from_stripped(
+def _find_simp_hits_with_symbol(
     src: str,
     stripped: str,
     target_re: re.Pattern[str],
-) -> list[tuple[int, int, str, str]]:
-    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp* [...]` calls."""
+) -> list[tuple[int, int, str, str, str]]:
+    """Return `(simp_line, target_line, tactic, symbol, snippet)` for matching `simp* [...]`."""
     orig_lines: list[str] | None = None
-    hits: list[tuple[int, int, str, str]] = []
+    hits: list[tuple[int, int, str, str, str]] = []
     for m in SIMP_HEAD_RE.finditer(stripped):
         tactic = m.group(1)
         span = _parse_simp_bracket_span(stripped, m.end())
@@ -259,8 +287,26 @@ def _find_simp_hits_from_stripped(
         simp_line = stripped.count("\n", 0, m.start()) + 1
         target_line = stripped.count("\n", 0, b_start + target_m.start()) + 1
         snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
-        hits.append((simp_line, target_line, tactic, snippet))
+        hits.append((simp_line, target_line, tactic, target_m.group(0), snippet))
     return hits
+
+
+def _find_simp_hits_from_stripped(
+    src: str,
+    stripped: str,
+    target_re: re.Pattern[str],
+) -> list[tuple[int, int, str, str]]:
+    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp* [...]` calls."""
+    return [
+        (simp_line, target_line, tactic, snippet)
+        for simp_line, target_line, tactic, _symbol, snippet in _find_simp_hits_with_symbol(
+            src, stripped, target_re
+        )
+    ]
+
+
+def _has_arrset_substring(text: str) -> bool:
+    return any(sub in text for sub in ARRSET_SIMP_SUBSTRINGS)
 
 
 def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
@@ -287,6 +333,28 @@ def find_interp_simp_hits(src: str, rel_path: str) -> list[InterpSimpHit]:
         InterpSimpHit(file=rel_path, line=line, interp_line=t_line, tactic=tactic, snippet=snippet)
         for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
             src, stripped, OP_INTERP_RE
+        )
+    ]
+
+
+def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
+    """Return `simp*` calls mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
+    if not _has_arrset_substring(src):
+        return []
+    stripped = strip_lean_comments_and_strings(src)
+    if not _has_arrset_substring(stripped):
+        return []
+    return [
+        ArrSetSimpHit(
+            file=rel_path,
+            line=line,
+            arrset_line=t_line,
+            tactic=tactic,
+            symbol=symbol,
+            snippet=snippet,
+        )
+        for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
+            src, stripped, ARRSET_SIMP_RE
         )
     ]
 
@@ -348,12 +416,14 @@ def scan_simp_bombs_in_files(
     *,
     check_opwp: bool = True,
     check_interp_simp: bool = True,
-) -> tuple[list[OpWpHit], list[InterpSimpHit]]:
-    """Scan `files` once for `OpCode.wp` and/or `Operation.interp` `simp*` calls."""
+    check_arrset_simp: bool = True,
+) -> tuple[list[OpWpHit], list[InterpSimpHit], list[ArrSetSimpHit]]:
+    """Scan `files` once for `OpCode.wp`, `Operation.interp`, and `ArrVals`/`ArrayFieldTag`."""
     opwp_hits: list[OpWpHit] = []
     interp_hits: list[InterpSimpHit] = []
-    if not check_opwp and not check_interp_simp:
-        return opwp_hits, interp_hits
+    arrset_hits: list[ArrSetSimpHit] = []
+    if not check_opwp and not check_interp_simp and not check_arrset_simp:
+        return opwp_hits, interp_hits, arrset_hits
     root_resolved = root.resolve()
     for f in files:
         try:
@@ -362,7 +432,8 @@ def scan_simp_bombs_in_files(
             continue
         want_opwp = check_opwp and ("OpCode.wp" in text)
         want_interp = check_interp_simp and ("Operation.interp" in text)
-        if not want_opwp and not want_interp:
+        want_arrset = check_arrset_simp and _has_arrset_substring(text)
+        if not want_opwp and not want_interp and not want_arrset:
             continue
         try:
             rel = f.resolve().relative_to(root_resolved).as_posix()
@@ -385,21 +456,45 @@ def scan_simp_bombs_in_files(
                         file=rel, line=line, interp_line=t_line, tactic=tactic, snippet=snippet
                     )
                 )
-    return opwp_hits, interp_hits
+        if want_arrset and _has_arrset_substring(stripped):
+            for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
+                text, stripped, ARRSET_SIMP_RE
+            ):
+                arrset_hits.append(
+                    ArrSetSimpHit(
+                        file=rel,
+                        line=line,
+                        arrset_line=t_line,
+                        tactic=tactic,
+                        symbol=symbol,
+                        snippet=snippet,
+                    )
+                )
+    return opwp_hits, interp_hits, arrset_hits
 
 
 def scan_opwp_in_files(root: Path, files: Iterable[Path]) -> list[OpWpHit]:
     """Scan `files` for `simp`/`simpa`/`simp_all` calls mentioning `OpCode.wp`."""
-    opwp_hits, _ = scan_simp_bombs_in_files(root, files, check_opwp=True, check_interp_simp=False)
+    opwp_hits, _, _ = scan_simp_bombs_in_files(
+        root, files, check_opwp=True, check_interp_simp=False, check_arrset_simp=False
+    )
     return opwp_hits
 
 
 def scan_interp_simp_in_files(root: Path, files: Iterable[Path]) -> list[InterpSimpHit]:
     """Scan `files` for `simp`/`simpa`/`simp_all` calls mentioning `Operation.interp`."""
-    _, interp_hits = scan_simp_bombs_in_files(
-        root, files, check_opwp=False, check_interp_simp=True
+    _, interp_hits, _ = scan_simp_bombs_in_files(
+        root, files, check_opwp=False, check_interp_simp=True, check_arrset_simp=False
     )
     return interp_hits
+
+
+def scan_arrset_simp_in_files(root: Path, files: Iterable[Path]) -> list[ArrSetSimpHit]:
+    """Scan `files` for `simp*` mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
+    _, _, arrset_hits = scan_simp_bombs_in_files(
+        root, files, check_opwp=False, check_interp_simp=False, check_arrset_simp=True
+    )
+    return arrset_hits
 
 
 def _dir_has_olean(olean_dir: Path) -> bool:
@@ -712,7 +807,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=(
             "Audit Lean 4 `.olean*` bloat, `congr_eq_*` counts, and "
-            "`OpCode.wp` / `Operation.interp` simp bombs."
+            "`OpCode.wp` / `Operation.interp` / `ArrVals` / `ArrayFieldTag` simp bombs."
         )
     )
     p.add_argument(
@@ -788,14 +883,36 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` simp hit is found.",
     )
     p.add_argument(
+        "--check-arrset-simp",
+        action="store_true",
+        help=(
+            "Run static scan for `simp`/`simpa`/`simp_all` mentioning "
+            "`ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."
+        ),
+    )
+    p.add_argument(
+        "--fail-on-arrset-simp",
+        action="store_true",
+        help=(
+            "Implies `--check-arrset-simp`; exit 1 if any `ArrVals.{set,get}` or "
+            "`ArrayFieldTag.{elemTy,ptr}` simp hit is found."
+        ),
+    )
+    p.add_argument(
         "--check-simp-bombs",
         action="store_true",
-        help="Run static scans for both `OpCode.wp` and `Operation.interp` simp bombs.",
+        help=(
+            "Run static scans for `OpCode.wp`, `Operation.interp`, and "
+            "`ArrVals`/`ArrayFieldTag` simp bombs."
+        ),
     )
     p.add_argument(
         "--fail-on-simp-bombs",
         action="store_true",
-        help="Implies `--check-simp-bombs`; exit 1 if any `OpCode.wp` or `Operation.interp` hit is found.",
+        help=(
+            "Implies `--check-simp-bombs`; exit 1 if any `OpCode.wp`, `Operation.interp`, "
+            "or `ArrVals`/`ArrayFieldTag` simp hit is found."
+        ),
     )
     p.add_argument(
         "--base",
@@ -840,6 +957,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.fail_on_opwp
         or args.check_interp_simp
         or args.fail_on_interp_simp
+        or args.check_arrset_simp
+        or args.fail_on_arrset_simp
         or args.check_simp_bombs
         or args.fail_on_simp_bombs
     )
@@ -858,20 +977,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.fail_on_simp_bombs
         or implicit_static
     )
+    check_arrset_simp = (
+        args.check_arrset_simp
+        or args.fail_on_arrset_simp
+        or args.check_simp_bombs
+        or args.fail_on_simp_bombs
+        or implicit_static
+    )
     fail_opwp = args.fail_on_opwp or args.fail_on_simp_bombs
     fail_interp_simp = args.fail_on_interp_simp or args.fail_on_simp_bombs
+    fail_arrset_simp = args.fail_on_arrset_simp or args.fail_on_simp_bombs
 
     opwp_hits: list[OpWpHit] = []
     interp_simp_hits: list[InterpSimpHit] = []
+    arrset_simp_hits: list[ArrSetSimpHit] = []
     scanned_lean_count = 0
-    if check_opwp or check_interp_simp:
+    if check_opwp or check_interp_simp or check_arrset_simp:
         lean_files = _collect_static_files(root, args.base, args.paths)
         scanned_lean_count = len(lean_files)
-        opwp_hits, interp_simp_hits = scan_simp_bombs_in_files(
+        opwp_hits, interp_simp_hits, arrset_simp_hits = scan_simp_bombs_in_files(
             root,
             lean_files,
             check_opwp=check_opwp,
             check_interp_simp=check_interp_simp,
+            check_arrset_simp=check_arrset_simp,
         )
 
     olean_dirs: list[tuple[str, Path]] = []
@@ -921,8 +1050,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "interp_simp_scanned_files": scanned_lean_count if check_interp_simp else 0,
             "interp_simp_hit_count": len(interp_simp_hits),
             "interp_simp_hits": [asdict(h) for h in interp_simp_hits],
+            "arrset_simp_checked": check_arrset_simp,
+            "arrset_simp_scanned_files": scanned_lean_count if check_arrset_simp else 0,
+            "arrset_simp_hit_count": len(arrset_simp_hits),
+            "arrset_simp_hits": [asdict(h) for h in arrset_simp_hits],
             "simp_bombs_scanned_files": scanned_lean_count,
-            "simp_bombs_hit_count": len(opwp_hits) + len(interp_simp_hits),
+            "simp_bombs_hit_count": (
+                len(opwp_hits) + len(interp_simp_hits) + len(arrset_simp_hits)
+            ),
         }
         print(json.dumps(payload, indent=2))
     else:
@@ -957,8 +1092,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Operation.interp simp check ({scope}): {len(interp_simp_hits)} hit(s)")
             for h in interp_simp_hits:
                 print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
+        if check_arrset_simp:
+            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
+            print(
+                f"ArrVals/ArrayFieldTag simp check ({scope}): {len(arrset_simp_hits)} hit(s)"
+            )
+            for h in arrset_simp_hits:
+                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
 
-    if (fail_opwp and opwp_hits) or (fail_interp_simp and interp_simp_hits):
+    if (
+        (fail_opwp and opwp_hits)
+        or (fail_interp_simp and interp_simp_hits)
+        or (fail_arrset_simp and arrset_simp_hits)
+    ):
         return 1
     return 0
 
