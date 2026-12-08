@@ -352,15 +352,20 @@ end
 
 /-! ## 2. Relational `Wf` Proofs & Canonical Multi-ABI `OpsRep` Constructors -/
 
-public section
+local macro "step_op2" : tactic =>
+  `(tactic| (
+    rw [wp_let_op2]
+    dsimp only [OpCode.wp, Ty.hasFloat, lift2, liftCmp, CmpOp.evalBits]
+    try rw [ite_eq_right Bool.false_ne_true]
+    try simp only [Arg.val_var, Arg.val_imm]))
 
-@[simp] theorem vals_map_var :
+@[simp] public theorem vals_map_var :
     {ts : List Ty} → (xs : Tup Val ts) →
     vals (xs.map fun _ => Arg.var) = xs
   | [], () => rfl
   | _ :: _, (_, xs) => congrArg (_ , ·) (vals_map_var xs)
 
-theorem trel_argRel_map_var {V₁ V₂ : Ty → Type} :
+public theorem trel_argRel_map_var {V₁ V₂ : Ty → Type} :
     {ts : List Ty} → (xs₁ : Tup V₁ ts) → (xs₂ : Tup V₂ ts) →
     {G : Ctx V₁ V₂} → (∀ q ∈ Tup.zip xs₁ xs₂, q ∈ G) →
     TRel (ArgRel G) (xs₁.map fun _ => Arg.var) (xs₂.map fun _ => Arg.var)
@@ -373,7 +378,7 @@ private theorem argRel_imm64 {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (c : 
     ArgRel G i64 (.imm c) (.imm c) :=
   ArgRel.imm (t := i64) c
 
-theorem wf_emitSwapBytes {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem wf_emitSwapBytes {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     (size : Nat) {p₁ q₁ : Arg V₁ i64} {p₂ q₂ : Arg V₂ i64}
     {k₁ : Expr V₁ L₁ rs} {k₂ : Expr V₂ L₂ rs}
@@ -414,7 +419,7 @@ theorem wf_emitSwapBytes {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
   dsimp only [Tup.zip, List.cons_append, List.nil_append]
   exact .jump List.mem_cons_self (.cons (.var List.mem_cons_self) .nil)
 
-theorem SroaFields.wf_emitLoad {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem SroaFields.wf_emitLoad {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {D : Ctx L₁ L₂} :
     {ts : List Ty} → (fields : SroaFields ts) →
     {G : Ctx V₁ V₂} →
@@ -477,7 +482,7 @@ private theorem take_drop_set_step {α : Type} (xs ys : List α) {k : Nat}
   · rw [List.getElem_append_right (by omega)]
     simp only [hlenTake, Nat.sub_self, hdrop, List.getElem_cons_zero]
 
-theorem wp_emitSwapBytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem wp_emitSwapBytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (size : Nat) (hsz : size < 2 ^ 64)
     (p₁ p₂ : Arg Val i64) (bs₁ bs₂ : List UInt8)
     (hlen₁ : bs₁.length = size) (hlen₂ : bs₂.length = size)
@@ -500,12 +505,12 @@ theorem wp_emitSwapBytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           array (t := i8) p₂.val (ys₁.take off.toNat ++ ys₂.drop off.toNat) ⋆ F) mc)
     (fun J rem (off, ()) mc ih ⟨hoffLe, hrem, hmc⟩ => ?_)
     (fun J hJ => ?_)
-  · simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-      CmpOp.evalBits, wp_jnz, Arg.val]
+  · step_op2; rw [wp_jnz, Arg.val_var]
     have hszToNat : (BitVec.ofNat 64 size).toNat = size := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz]
     constructor
     · intro hltB
+      repeat step_op2
       have hlt : off.toNat < size := by
         simp only [BitVec.ult, decide_eq_true_eq, hszToNat] at hltB
         exact hltB
@@ -550,8 +555,7 @@ theorem wp_emitSwapBytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (mix₁[off.toNat]'(hmix₁Len.symm ▸ hlt)) (by decide) (hmix₂Len.symm ▸ hlt) hst₁'
       rw [hoffEq] at hok₂ hst₂
       refine ⟨hok₂, ?_⟩
-      simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-        wp_jump, vals, Arg.val]
+      step_op2; rw [wp_jump]; dsimp only [vals, Arg.val]
       have hoff1 : (off + 1#64).toNat = off.toNat + 1 := by
         have hlt64 : off.toNat + 1 < 2 ^ 64 := by omega
         rw [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -629,7 +633,7 @@ private theorem loadVal_bytes_slice {p : BitVec 64} {bs : List UInt8}
     sep_cast hm (by ac_rfl)
   exact loadVal_cell (by omega) hmCell
 
-theorem SroaFields.wp_emitLoad {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem SroaFields.wp_emitLoad {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {bs : List UInt8} (hfit : bs.length ≤ 2 ^ 64) (p : Arg Val i64)
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (bytes p.val bs ⋆ F) m) :
     {ts : List Ty} → (fields : SroaFields ts) → (regs : Tup Val ts) →
@@ -640,9 +644,11 @@ theorem SroaFields.wp_emitLoad {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   | [], .nil, (), _, _, hk => hk () rfl
   | _ :: _, .cons t off rest, (v, vsRegs), hvb, k, hk => by
     rcases hvb with ⟨ht, hoff, hslice, hrest⟩
-    unfold SroaFields.emitLoad
-    simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-      Arg.val_imm]
+    change wp Γ Q X
+      (.let_ (op2 (.add i64) p (.imm (BitVec.ofNat 64 off))) fun (addr, ()) =>
+       .load t (.var addr) fun v =>
+       rest.emitLoad p fun tail => k ((.var v, tail))) m
+    step_op2
     rw [wp_load]
     refine ⟨v, loadVal_bytes_slice hfit ht hoff hslice hm, ?_⟩
     refine rest.wp_emitLoad hfit p hm vsRegs hrest _ ?_
@@ -651,7 +657,7 @@ theorem SroaFields.wp_emitLoad {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     dsimp only [vals, Arg.val]
     rw [htail]
 
-theorem wf_regHandle_emitLoadArg (sz : Nat) (t : Ty) :
+public theorem wf_regHandle_emitLoadArg (sz : Nat) (t : Ty) :
     ∀ {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64}
@@ -667,7 +673,7 @@ theorem wf_regHandle_emitLoadArg (sz : Nat) (t : Ty) :
       hk (_ :: _) (.var v₁, ()) (.var v₂, ()) (fun _ hq => List.mem_cons_of_mem _ hq)
         (.cons (.var List.mem_cons_self) .nil)
 
-theorem wf_regHandle_emitSwap (sz : Nat) (t : Ty) :
+public theorem wf_regHandle_emitSwap (sz : Nat) (t : Ty) :
     ∀ {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {p₁ q₁ : Arg V₁ i64} {p₂ q₂ : Arg V₂ i64}
@@ -684,7 +690,7 @@ theorem wf_regHandle_emitSwap (sz : Nat) (t : Ty) :
             (hq.weaken fun _ hx => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))
             (hk.weaken_G fun _ hx => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx)))
 
-theorem wp_scalar_emitLoadArg (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.bytes)
+public theorem wp_scalar_emitLoadArg (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.bytes)
     (hle : t.bytes ≤ 2 ^ 64) :
     let rep := (BytesRep.scalar t h hpos).toRep
     ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -702,7 +708,7 @@ theorem wp_scalar_emitLoadArg (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.
   dsimp only [rep, BytesRep.scalar, vals, Arg.val]
   rw [propext ⟨fun _ => trivial, fun _ => rfl⟩, pureSep_true, emp_sep]
 
-theorem wp_scalar_emitSwap (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.bytes)
+public theorem wp_scalar_emitSwap (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.bytes)
     (hle : t.bytes ≤ 2 ^ 64) :
     let rep := (BytesRep.scalar t h hpos).toRep
     ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -730,7 +736,7 @@ theorem wp_scalar_emitSwap (t : Ty) (h : t.size = 8 * t.bytes) (hpos : 0 < t.byt
   have ⟨hok2, hst2⟩ := store_cell a hle hst1'
   exact ⟨hok2, hk _ (sep_cast hst2 (by ac_rfl))⟩
 
-theorem wp_bool_emitLoadArg :
+public theorem wp_bool_emitLoadArg :
     ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (p : Arg Val i64) (a : Bool) (F : Mem 64 → Prop) (m : Mem 64)
       (k : Tup (Arg Val) [.bool] → Expr Val Cont rs),
@@ -747,7 +753,7 @@ theorem wp_bool_emitLoadArg :
   dsimp only [Rep.bool, BytesRep.bool, vals, Arg.val]
   rw [propext ⟨fun _ => trivial, fun _ => rfl⟩, pureSep_true, emp_sep]
 
-theorem wp_bool_emitSwap :
+public theorem wp_bool_emitSwap :
     ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (p₁ p₂ : Arg Val i64) (a b : Bool) (F : Mem 64 → Prop) (m : Mem 64)
       (k : Expr Val Cont rs),
@@ -778,7 +784,7 @@ private theorem bv_setWidth_toInt_eq {w m : Nat} (v : BitVec w) (h : m = w) :
   subst h
   rw [BitVec.setWidth_eq]
 
-theorem wp_regHandle_emitLoadArg {α : Type} (sz al w : Nat) (toReg : α → BitVec w)
+public theorem wp_regHandle_emitLoadArg {α : Type} (sz al w : Nat) (toReg : α → BitVec w)
     (toBytes : α → List UInt8) (fromBytes : List UInt8 → α)
     (hszPos : 0 < sz) (halPos : 0 < al) (hdvd : al ∣ sz)
     (hlen : ∀ a, (toBytes a).length = sz)
@@ -811,7 +817,7 @@ theorem wp_regHandle_emitLoadArg {α : Type} (sz al w : Nat) (toReg : α → Bit
   dsimp only [rep, BytesRep.mkRegHandle, vals, Arg.val]
   rw [propext ⟨fun _ => trivial, fun _ => rfl⟩, pureSep_true, emp_sep]
 
-theorem wp_regHandle_emitSwap {α : Type} (sz al w : Nat) (toReg : α → BitVec w)
+public theorem wp_regHandle_emitSwap {α : Type} (sz al w : Nat) (toReg : α → BitVec w)
     (toBytes : α → List UInt8) (fromBytes : List UInt8 → α)
     (hszPos : 0 < sz) (halPos : 0 < al) (hdvd : al ∣ sz)
     (hlen : ∀ a, (toBytes a).length = sz)
@@ -857,7 +863,7 @@ theorem wp_regHandle_emitSwap {α : Type} (sz al w : Nat) (toReg : α → BitVec
   rw [hAtCell p₁.val b, hAtCell p₂.val a]
   exact sep_cast hst2 (by ac_rfl)
 
-theorem wp_sroa_emitLoadArg {α : Type} (sz al : Nat) {ts : List Ty}
+public theorem wp_sroa_emitLoadArg {α : Type} (sz al : Nat) {ts : List Ty}
     (fields : SroaFields ts) (toRegs : α → Tup Val ts)
     (toBytes : α → List UInt8) (fromBytes : List UInt8 → α)
     (hszPos : 0 < sz) (halPos : 0 < al) (hdvd : al ∣ sz)
@@ -886,7 +892,7 @@ theorem wp_sroa_emitLoadArg {α : Type} (sz al : Nat) {ts : List Ty}
   dsimp only [rep, BytesRep.mkSroa]
   rw [hvs, propext ⟨fun _ => trivial, fun _ => rfl⟩, pureSep_true, emp_sep]
 
-theorem wf_memOnly_emitLoadArg (sz : Nat) :
+public theorem wf_memOnly_emitLoadArg (sz : Nat) :
     ∀ {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64}
@@ -899,7 +905,7 @@ theorem wf_memOnly_emitLoadArg (sz : Nat) :
         ((OpsCode.memOnly sz).emitLoadArg p₂ k₂) :=
   fun hp hk => hk _ (_, ()) (_, ()) (fun _ hq => hq) (.cons hp .nil)
 
-theorem wp_memOnly_emitLoadArg {α : Type} (sz al : Nat)
+public theorem wp_memOnly_emitLoadArg {α : Type} (sz al : Nat)
     (toBytes : α → List UInt8) (fromBytes : List UInt8 → α)
     (hszPos : 0 < sz) (halPos : 0 < al) (hdvd : al ∣ sz)
     (hlen : ∀ a, (toBytes a).length = sz)
@@ -920,8 +926,6 @@ theorem wp_memOnly_emitLoadArg {α : Type} (sz al : Nat)
     hk (p, ()) emp (by
       dsimp only [BytesRep.mkMemOnly, vals]
       rw [sep_emp])
-
-end
 
 @[expose] public section
 
@@ -1018,21 +1022,21 @@ end
 
 /-! ## 3. Pure `listSwap`, `arrayBy` Two-Element Focusing, and Heapsort Algebra -/
 
-public section
-
-@[simp] theorem listSwap_length {α : Type} (xs : List α) (i j : Nat) :
+@[simp] public theorem listSwap_length {α : Type} (xs : List α) (i j : Nat) :
     (listSwap xs i j).length = xs.length := by
   dsimp only [listSwap]
-  split <;> simp
+  by_cases h : i < xs.length ∧ j < xs.length
+  · rw [dite_eq_left h]; simp
+  · rw [dite_eq_right h]
 
-theorem listSwap_self {α : Type} (xs : List α) (i : Nat) :
+public theorem listSwap_self {α : Type} (xs : List α) (i : Nat) :
     listSwap xs i i = xs := by
   dsimp only [listSwap]
-  split
-  · simp
-  · rfl
+  by_cases h : i < xs.length ∧ i < xs.length
+  · rw [dite_eq_left h]; simp
+  · rw [dite_eq_right h]
 
-theorem listSwap_getElem_left {α : Type} (xs : List α) {i j : Nat}
+public theorem listSwap_getElem_left {α : Type} (xs : List α) {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) :
     (listSwap xs i j)[i]'(by rw [listSwap_length]; exact hi) = xs[j] := by
   have _hsw : listSwap xs i j = (xs.set i (xs[j]'hj)).set j (xs[i]'hi) := dite_eq_left ⟨hi, hj⟩
@@ -1044,7 +1048,7 @@ theorem listSwap_getElem_left {α : Type} (xs : List α) {i j : Nat}
   · subst hij; simp
   · rw [List.getElem_set_ne hij, List.getElem_set_self]
 
-theorem listSwap_getElem_right {α : Type} (xs : List α) {i j : Nat}
+public theorem listSwap_getElem_right {α : Type} (xs : List α) {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) :
     (listSwap xs i j)[j]'(by rw [listSwap_length]; exact hj) = xs[i] := by
   have _hsw : listSwap xs i j = (xs.set i (xs[j]'hj)).set j (xs[i]'hi) := dite_eq_left ⟨hi, hj⟩
@@ -1053,7 +1057,7 @@ theorem listSwap_getElem_right {α : Type} (xs : List α) {i j : Nat}
     congr 1
   rw [hEq, List.getElem_set_self]
 
-theorem listSwap_getElem_other {α : Type} (xs : List α) {i j k : Nat}
+public theorem listSwap_getElem_other {α : Type} (xs : List α) {i j k : Nat}
     (hi : i < xs.length) (hj : j < xs.length) (hk : k < xs.length)
     (hki : k ≠ i) (hkj : k ≠ j) :
     (listSwap xs i j)[k]'(by rw [listSwap_length]; exact hk) = xs[k] := by
@@ -1063,7 +1067,7 @@ theorem listSwap_getElem_other {α : Type} (xs : List α) {i j k : Nat}
     congr 1
   rw [hEq, List.getElem_set_ne hkj.symm, List.getElem_set_ne hki.symm]
 
-theorem listSwap_comm {α : Type} (xs : List α) (i j : Nat) :
+public theorem listSwap_comm {α : Type} (xs : List α) (i j : Nat) :
     listSwap xs i j = listSwap xs j i := by
   by_cases hi : i < xs.length
   · by_cases hj : j < xs.length
@@ -1080,10 +1084,10 @@ theorem listSwap_comm {α : Type} (xs : List α) (i j : Nat) :
             listSwap_getElem_other xs hj hi hk₁ hkj hki]
     · have h1 : ¬ (i < xs.length ∧ j < xs.length) := fun h => hj h.2
       have h2 : ¬ (j < xs.length ∧ i < xs.length) := fun h => hj h.1
-      simp [listSwap, h1, h2]
+      dsimp only [listSwap]; rw [dite_eq_right h1, dite_eq_right h2]
   · have h1 : ¬ (i < xs.length ∧ j < xs.length) := fun h => hi h.1
     have h2 : ¬ (j < xs.length ∧ i < xs.length) := fun h => hi h.2
-    simp [listSwap, h1, h2]
+    dsimp only [listSwap]; rw [dite_eq_right h1, dite_eq_right h2]
 
 private theorem perm_swap_mid {α : Type} (a b : α) :
     (mid suf : List α) → (a :: (mid ++ b :: suf)).Perm (b :: (mid ++ a :: suf))
@@ -1133,7 +1137,7 @@ private theorem split_two_lt {α : Type} (xs : List α) {i j : Nat}
   rw [hjsub, List.set_cons_succ, List.set_append_right _ _ (Nat.le_refl _),
     Nat.sub_self, List.set_cons_zero]
 
-theorem listSwap_perm {α : Type} (xs : List α) (i j : Nat) :
+public theorem listSwap_perm {α : Type} (xs : List α) (i j : Nat) :
     (listSwap xs i j).Perm xs := by
   by_cases h : i < xs.length ∧ j < xs.length
   · rcases h with ⟨hi, hj⟩
@@ -1153,7 +1157,7 @@ theorem listSwap_perm {α : Type} (xs : List α) (i j : Nat) :
   · unfold listSwap
     rw [dite_eq_right h]
 
-theorem listSwap_drop_of_lt {α : Type} (xs : List α) {i j hiBound : Nat}
+public theorem listSwap_drop_of_lt {α : Type} (xs : List α) {i j hiBound : Nat}
     (hi : i < hiBound) (hj : j < hiBound) (hbound : hiBound ≤ xs.length) :
     (listSwap xs i j).drop hiBound = xs.drop hiBound := by
   have hiLen : i < xs.length := Nat.lt_of_lt_of_le hi hbound
@@ -1162,7 +1166,7 @@ theorem listSwap_drop_of_lt {α : Type} (xs : List α) {i j hiBound : Nat}
   rw [dite_eq_left (show i < xs.length ∧ j < xs.length from ⟨hiLen, hjLen⟩),
     List.drop_set_of_lt hj, List.drop_set_of_lt hi]
 
-theorem arrayBy_focus2_swap {α : Type} (R : Rep α) (base : BitVec 64)
+public theorem arrayBy_focus2_swap {α : Type} (R : Rep α) (base : BitVec 64)
     (xs : List α) {i j : Nat} (hi : i < xs.length) (hj : j < xs.length) (hij : i ≠ j) :
     ∃ Frame : Mem 64 → Prop,
       arrayBy R base xs =
@@ -1213,15 +1217,15 @@ theorem arrayBy_focus2_swap {α : Type} (R : Rep α) (base : BitVec 64)
 
 /-! ### Total-Preorder & Max-Heap Invariant Lemmas from `CmpSpec` -/
 
-theorem CmpSpec.le_refl {γ α : Type} (C : CmpSpec γ α) (c : γ) (a : α) :
+public theorem CmpSpec.le_refl {γ α : Type} (C : CmpSpec γ α) (c : γ) (a : α) :
     C.lt c a a = false :=
   C.irrefl c a
 
-theorem CmpSpec.le_of_lt {γ α : Type} (C : CmpSpec γ α) (c : γ) {a b : α}
+public theorem CmpSpec.le_of_lt {γ α : Type} (C : CmpSpec γ α) (c : γ) {a b : α}
     (h : C.lt c a b = true) : C.lt c b a = false :=
   C.asym c a b h
 
-theorem CmpSpec.le_trans {γ α : Type} (C : CmpSpec γ α) (c : γ) {a b d : α}
+public theorem CmpSpec.le_trans {γ α : Type} (C : CmpSpec γ α) (c : γ) {a b d : α}
     (h₁ : C.lt c b a = false) (h₂ : C.lt c d b = false) : C.lt c d a = false := by
   cases hda : C.lt c d a with
   | false => rfl
@@ -1242,7 +1246,7 @@ theorem CmpSpec.le_trans {γ α : Type} (C : CmpSpec γ α) (c : γ) {a b d : α
     rw [hda] at hda'; cases hda'
 
 /-- Max-heap invariant on slice `[lo, hi)` of `xs` (`∀ child < hi` of `p ∈ [lo, hi)`, `ch ≤ p`). -/
-def HeapRange {α : Type} (le : α → α → Prop) (xs : List α) (lo hi : Nat) : Prop :=
+public def HeapRange {α : Type} (le : α → α → Prop) (xs : List α) (lo hi : Nat) : Prop :=
   hi ≤ xs.length ∧
     ∀ p ch, lo ≤ p → p < hi → (ch = 2 * p + 1 ∨ ch = 2 * p + 2) → ch < hi →
       ∀ (hcL : ch < xs.length) (hpL : p < xs.length),
@@ -1250,7 +1254,7 @@ def HeapRange {α : Type} (le : α → α → Prop) (xs : List α) (lo hi : Nat)
 
 /-- Active `siftDown` invariant at hole node `r ∈ [lo, hi)`: every `p ≠ r` in `[lo, hi)` satisfies
 the heap condition, and any parent `par ≥ lo` of `r` already dominates `r`'s children `< hi`. -/
-def SiftInv {α : Type} (le : α → α → Prop) (xs : List α) (lo hi r : Nat) : Prop :=
+public def SiftInv {α : Type} (le : α → α → Prop) (xs : List α) (lo hi r : Nat) : Prop :=
   lo ≤ r ∧ r < hi ∧ hi ≤ xs.length ∧
     (∀ p ch, lo ≤ p → p < hi → p ≠ r →
       (ch = 2 * p + 1 ∨ ch = 2 * p + 2) → ch < hi →
@@ -1351,13 +1355,13 @@ private theorem siftInv_step_swap {α : Type} {le : α → α → Prop}
     have hbestNeR : best ≠ par := by rcases hbestChild with rfl | rfl <;> omega
     exact hRest best ch hloBest hbestHi hbestNeR hchGrand hchHi hchLen hbestLen
 
-theorem heapRange_init_half {α : Type} (le : α → α → Prop) (xs : List α) :
+public theorem heapRange_init_half {α : Type} (le : α → α → Prop) (xs : List α) :
     HeapRange le xs (xs.length / 2) xs.length := by
   refine ⟨Nat.le_refl _, ?_⟩
   intro p ch hpLo _ hch hchHi _ _
   rcases hch with rfl | rfl <;> omega
 
-theorem heapRange_zero_max {α : Type} {le : α → α → Prop}
+public theorem heapRange_zero_max {α : Type} {le : α → α → Prop}
     (hleRefl : ∀ a, le a a)
     (hleTrans : ∀ {a b d}, le a b → le b d → le a d)
     {xs : List α} {hi : Nat} (hHeap : HeapRange le xs 0 hi) :
@@ -1403,7 +1407,7 @@ private theorem drop_pred_cons_getElem {α : Type} (xs : List α) {k : Nat}
 
 /-! ## 4. Once-For-All Layer-B1 `Wf` and `WP` Soundness Theorems (`genForEach`, `genHeapSort`) -/
 
-theorem genForEachBody_wf {size : Nat} {elemAbi : AbiClass}
+public theorem genForEachBody_wf {size : Nat} {elemAbi : AbiClass}
     (code : OpsCode size elemAbi) (funAbi : AbiClass) (fnSym : Sym)
     (hwfLoad :
       ∀ {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1450,13 +1454,14 @@ theorem genForEachBody_wf {size : Nat} {elemAbi : AbiClass}
   dsimp only [Tup.zip, List.cons_append, List.nil_append]
   exact .jump List.mem_cons_self (.cons (.var List.mem_cons_self) .nil)
 
-theorem genForEach_wf {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α Unit σ) (fnSym : Sym) :
+public theorem genForEach_wf {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α Unit σ)
+    (fnSym : Sym) :
     (genForEach R F fnSym).Wf :=
   genForEachBody_wf R.code F.rFun.abi fnSym R.wf_emitLoadArg
 
 /-- Once-for-all Layer-B1 soundness theorem for `genForEach` across `.regHandle`, `.sroa`, and
 `.memOnly` (`<= std3`). -/
-theorem genForEach_spec {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α Unit σ)
+public theorem genForEach_spec {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α Unit σ)
     (fnSym : Sym) (hArg : F.rArg = R.rep)
     (Γ : Env) (hFn : EnvHas Γ fnSym F.constVoidSpec) :
     FuncSatisfies Γ (genForEach R F fnSym) (forEachConstSpec F) := by
@@ -1475,10 +1480,10 @@ theorem genForEach_spec {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α
           (arrayBy R.rep pData xs ⋆ rFun.argPred fArgs c ⋆ extState s ⋆ R_fr) mc)
     (fun _J rem (i, ()) mc ih ⟨_hiLe, _hrem, s, hFold, hmc⟩ => ?_)
     (fun _J hJ => ?_)
-  · simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-      CmpOp.evalBits, wp_jnz, Arg.val_var, Arg.val_imm]
+  · step_op2; rw [wp_jnz, Arg.val_var]
     constructor
     · intro hltB
+      repeat step_op2
       have hiLt : i.toNat < xs.length := by
         simp only [BitVec.ult, decide_eq_true_eq, hlen] at hltB
         exact hltB
@@ -1510,8 +1515,7 @@ theorem genForEach_spec {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α
       · rw [← hBorrow] at hmcFocus
         exact sep_cast hmcFocus (by ac_rfl)
       · intro s' m' hStep hm'
-        simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-          wp_jump, vals, Arg.val_var, Arg.val_imm]
+        step_op2; rw [wp_jump]; dsimp only [vals, Arg.val]
         have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
           have h1pos := R.rep.size_pos
           have hnLt : xs.length < 2 ^ 64 := by
@@ -1546,7 +1550,7 @@ theorem genForEach_spec {γ α σ : Type} (R : OpsRep α) (F : FunctorSpec γ α
 
 /-! ### `Wf` and `WP` Lemmas for `emitCmpAt`, `emitSwapAt`, `emitSiftDown`, and `genHeapSort` -/
 
-theorem wf_emitCmpAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem wf_emitCmpAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {size : Nat} {elemAbi : AbiClass}
     (code : OpsCode size elemAbi) (cmpAbi : AbiClass) (cmpSym : Sym)
     (hwfLoad :
@@ -1598,7 +1602,7 @@ theorem wf_emitCmpAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   dsimp only [Tup.zip, List.cons_append, List.nil_append]
   exact hk _ r₁ r₂ (fun q hq => List.mem_cons_of_mem _ (hSub0 q hq)) List.mem_cons_self
 
-theorem wf_emitSwapAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem wf_emitSwapAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {size : Nat} {elemAbi : AbiClass}
     (code : OpsCode size elemAbi)
     (hwfSwap :
@@ -1634,7 +1638,7 @@ theorem wf_emitSwapAt {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     (hk.weaken_G fun _ h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))))
 
-theorem wf_emitSiftDown {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem wf_emitSiftDown {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {size : Nat} {elemAbi : AbiClass}
     (code : OpsCode size elemAbi) (cmpAbi : AbiClass) (cmpSym : Sym)
     (hwfLoad :
@@ -1748,7 +1752,7 @@ theorem wf_emitSiftDown {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     dsimp only [Tup.zip, List.cons_append, List.nil_append]
     exact .jump List.mem_cons_self (.cons (.var List.mem_cons_self) .nil)
 
-theorem genHeapSortBody_wf {size : Nat} {elemAbi : AbiClass}
+public theorem genHeapSortBody_wf {size : Nat} {elemAbi : AbiClass}
     (code : OpsCode size elemAbi) (cmpAbi : AbiClass) (cmpSym : Sym)
     (hwfLoad :
       ∀ {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1834,11 +1838,11 @@ theorem genHeapSortBody_wf {size : Nat} {elemAbi : AbiClass}
       (argRel_imm64 0#64) (.var List.mem_cons_self)
       (.jump List.mem_cons_self (.cons (.var List.mem_cons_self) .nil))
 
-theorem genHeapSort_wf {α γ : Type} (R : OpsRep α) (C : CmpOps γ R) :
+public theorem genHeapSort_wf {α γ : Type} (R : OpsRep α) (C : CmpOps γ R) :
     (genHeapSort R C).Wf :=
   genHeapSortBody_wf R.code C.rCmp.abi C.cmpSym R.wf_emitLoadArg R.wf_emitSwap
 
-theorem wp_emitCmpAt {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
+public theorem wp_emitCmpAt {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hCmp : EnvHas Γ C.cmpSym C.toCmpSpec.cmpSpec)
     (pData : Arg Val i64) (cmpVars : Tup (Arg Val) C.rCmp.abi.valTys)
@@ -1853,8 +1857,7 @@ theorem wp_emitCmpAt {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
       wp Γ Q X (k (C.lt c xs[i.val.toNat] xs[j.val.toNat])) m') :
     wp Γ Q X (emitCmpAt R.code C.rCmp.abi C.cmpSym pData cmpVars i j k) m := by
   dsimp only [emitCmpAt]
-  simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Arg.val_var, Arg.val_imm]
+  repeat step_op2
   have hAddr₁ : pData.val + i.val * BitVec.ofNat 64 R.rep.size =
       pData.val + BitVec.ofNat 64 (R.rep.size * i.val.toNat) := hfits.ptr_index_eq hi
   have hAddr₂ : pData.val + j.val * BitVec.ofNat 64 R.rep.size =
@@ -1895,7 +1898,7 @@ theorem wp_emitCmpAt {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
       exact sep_cast hm' (by ac_rfl)
     exact sep_cast hmRecomb (by ac_rfl)
 
-theorem wp_emitSwapAt {α : Type} (R : OpsRep α)
+public theorem wp_emitSwapAt {α : Type} (R : OpsRep α)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (pData i j : Arg Val i64) (xs : List α) (R_fr : Mem 64 → Prop) (m : Mem 64)
     (hfits : R.rep.Fits pData.val xs.length)
@@ -1907,8 +1910,7 @@ theorem wp_emitSwapAt {α : Type} (R : OpsRep α)
       wp Γ Q X k m') :
     wp Γ Q X (emitSwapAt R.code pData i j k) m := by
   dsimp only [emitSwapAt]
-  simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Arg.val_var, Arg.val_imm]
+  repeat step_op2
   have hAddr₁ : pData.val + i.val * BitVec.ofNat 64 R.rep.size =
       pData.val + BitVec.ofNat 64 (R.rep.size * i.val.toNat) := hfits.ptr_index_eq hi
   have hAddr₂ : pData.val + j.val * BitVec.ofNat 64 R.rep.size =
@@ -1928,7 +1930,7 @@ theorem wp_emitSwapAt {α : Type} (R : OpsRep α)
   rw [hArrSw]
   exact sep_cast hm' (by ac_rfl)
 
-theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
+public theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hCmp : EnvHas Γ C.cmpSym C.toCmpSpec.cmpSpec)
     (pData : Arg Val i64) (cmpVars : Tup (Arg Val) C.rCmp.abi.valTys)
@@ -1966,8 +1968,7 @@ theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
         (arrayBy R.rep pData.val xs' ⋆ C.rCmp.argPred (vals cmpVars) c ⋆ R_fr) m') →
       exitJ () m' :=
     fun m' ⟨xs', hPerm, hDrop, hHr, hm'⟩ => hExitRaw () m' (hk xs' m' hPerm hDrop hHr hm')
-  simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Arg.val_imm]
+  step_op2
   have h1mod : (1#64).toNat % 64 = 1 := rfl
   let half : BitVec 64 := hi.val >>> ((1#64).toNat % 64)
   have hHalf : half.toNat = hi.val.toNat / 2 := by
@@ -1986,10 +1987,10 @@ theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
   · have hxsLen : xs.length = xs₀.length := hPerm.length_eq
     have hhiXs : hi.val.toNat ≤ xs.length := hSift.2.2.1
     have hfitsXs : R.rep.Fits pData.val xs.length := hxsLen ▸ hfits
-    simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-      CmpOp.evalBits, wp_jnz, Arg.val_var, Arg.val_imm]
+    step_op2; rw [wp_jnz, Arg.val_var]
     constructor
     · intro hHasLeftB
+      repeat step_op2
       have hrHalf : r.toNat < hi.val.toNat / 2 := by
         simp only [BitVec.ult, decide_eq_true_eq] at hHasLeftB
         change r.toNat < half.toNat at hHasLeftB
@@ -2060,8 +2061,7 @@ theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
           apply hExit mp'
           exact ⟨xs, hPerm, hDrop,
             heapRange_of_siftInv_done (@hleTrans) hSift hBestLen hDomBest (fun _ => hGeRB), hmp'⟩
-      simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-        CmpOp.evalBits, wp_jnz, Arg.val_var]
+      step_op2; rw [wp_jnz, Arg.val_var]
       constructor
       · intro hHasRightB
         have hRightHi : right.toNat < hi.val.toNat := by
@@ -2072,7 +2072,8 @@ theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
         refine wp_emitCmpAt R C hCmp pData cmpVars (.var left) (.var right) xs c R_fr mc
           hfitsXs hLeftLen hRightLen (by rw [Arg.val_var, Arg.val_var]; omega) hmc _ ?_
         intro mc' hmc'
-        simp only [wp_let_op3, OpCode.wp, wp_jump, vals, Arg.val_var]
+        rw [wp_let_op3]; dsimp only [OpCode.wp]
+        simp only [Arg.val_var]; rw [wp_jump]; dsimp only [vals, Arg.val]
         change pickJ (if C.lt c xs[left.toNat] xs[right.toNat] then right else left, ()) mc'
         cases hLR : C.lt c xs[left.toNat] xs[right.toNat] with
         | true =>
@@ -2118,7 +2119,7 @@ theorem wp_emitSiftDown {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
 
 /-- Once-for-all Layer-B1 soundness theorem for `genHeapSort` across `.regHandle`, `.sroa`, and
 `.memOnly` (`<= std3`, zero `Tup` cast hacks). -/
-theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
+public theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
     (Γ : Env) (hCmp : EnvHas Γ C.cmpSym C.toCmpSpec.cmpSpec) :
     FuncSatisfies Γ (genHeapSort R C) (sortSpec C.toCmpSpec) := by
   intro (pData, len, cmpArgs) m₀ Q X ⟨xs₀, c, R_fr, hlen, hfits, hm₀, hQ⟩
@@ -2131,8 +2132,7 @@ theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
   have h0Nat : (0#64).toNat = 0 := rfl
   have h1Mod : (1#64).toNat % 64 = 1 := rfl
   dsimp only [Func.wp, genHeapSort, genHeapSortBody]
-  simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-    CmpOp.evalBits, wp_jnz, Arg.val_var, Arg.val_imm]
+  step_op2; rw [wp_jnz, Arg.val_var]
   constructor
   · intro hSmallB
     have hSmall : xs₀.length ≤ 1 := by
@@ -2145,6 +2145,7 @@ theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
     · exact .cons (fun _ h => nomatch h) .nil
     · simp at hSmall
   · intro hGt1B
+    step_op2
     have hGt1 : 1 < xs₀.length := by
       simp only [BitVec.ule, decide_eq_false_iff_not, hlen, h1Nat] at hGt1B
       omega
@@ -2161,10 +2162,10 @@ theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
           (arrayBy R.rep pData xs ⋆ C.rCmp.argPred cmpArgs c ⋆ R_fr) mb)
       (fun _buildJ _rem (lo, ()) mb ihB ⟨_hloLe, _hremB, xsB, hPermB, hHrB, hmb⟩ => ?_)
       (fun _buildJ hBuildJ => ?_)
-    · simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-        CmpOp.evalBits, wp_jnz, Arg.val_var, Arg.val_imm]
+    · step_op2; rw [wp_jnz, Arg.val_var]
       constructor
       · intro hMoreB
+        step_op2
         have hloPos : 0 < lo.toNat := by
           simp only [BitVec.ult, decide_eq_true_eq, h0Nat] at hMoreB
           exact hMoreB
@@ -2207,10 +2208,10 @@ theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
             ⟨_hhiGe1, hhiLeN, _hremE, xsE, hPermE, hHrE, hPart, hSortSuf, hme⟩ => ?_)
           (fun _extJ hExtJ => ?_)
         · have hxsELen : xsE.length = xs₀.length := hPermE.length_eq
-          simp only [wp_let_op2, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-            CmpOp.evalBits, wp_jnz, Arg.val_var, Arg.val_imm]
+          step_op2; rw [wp_jnz, Arg.val_var]
           constructor
           · intro hMoreE
+            step_op2
             have hhiGt1 : 1 < hi.toNat := by
               simp only [BitVec.ult, decide_eq_true_eq, h1Nat] at hMoreE
               exact hMoreE
@@ -2354,7 +2355,5 @@ theorem genHeapSort_spec {α γ : Type} (R : OpsRep α) (C : CmpOps γ R)
       dsimp only [vals, Arg.val_var]
       apply hBuildJ (xs₀.length / 2) (half, ()) m₀
       exact ⟨by omega, hHalf.symm, xs₀, .refl _, hHalf ▸ heapRange_init_half le xs₀, hm₀⟩
-
-end
 
 end LeanQbe.T.Rep
