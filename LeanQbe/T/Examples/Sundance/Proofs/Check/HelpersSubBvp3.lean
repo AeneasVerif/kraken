@@ -415,7 +415,7 @@ theorem wp_bv_justify_goal_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 6
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           evalSop (mkBvPolyEnv prob M (defaultVarEnv M) bp.width vmap) bp.lhsProds ≠
@@ -1541,7 +1541,7 @@ theorem sc_bv_justify_goal_wp (Γ : Env)
     have hpidLt : pidBv.toNat < stepIdx := by
       have hmem : UInt32.ofNat pidBv.toNat ∈ step.prems.toList :=
         Array.mem_toList_iff.mpr (Array.mem_of_getElem? hpidAt)
-      have hwfP := (hcdag.2.2 stepIdx hstepLt step hstepAt).2.2 (UInt32.ofNat pidBv.toNat) hmem
+      have hwfP := (hcdag.2.2.1 stepIdx hstepLt step hstepAt).2.2 (UInt32.ofNat pidBv.toNat) hmem
       have h32 : (UInt32.ofNat pidBv.toNat).toNat = pidBv.toNat := by
         change pidBv.toNat % 2 ^ 32 = pidBv.toNat
         exact Nat.mod_eq_of_lt (by
@@ -1595,7 +1595,7 @@ theorem sc_bv_justify_goal_wp (Γ : Env)
     have hrawNe : raw32 ≠ 0xFFFFFFFF#32 := fun h => hneNone (by
       have h' : factTerms.getD pidBv.toNat 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := h
       rw [h']; decide)
-    have hfactH := hFacts pidBv.toNat hpidLt hrawNe
+    have hfactH := hFacts pidBv.toNat hpidLt hrawNe (by rw [← hftidNat]; exact hftLtN)
     have hEqId : UInt32.ofNat ftidBv.toNat = UInt32.ofBitVec raw32 := by
       apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
       change ftidBv.toNat % 2 ^ 32 = raw32.toNat
@@ -1777,7 +1777,7 @@ theorem sc_bv_justify_goal_wp (Γ : Env)
           dsimp only [lkBv, dk]; rw [rd32Bv64_toNat, hpOff]
         have hlkLt : lkBv.toNat < prob.nodes.size := by
           have hch := (hwf.1.2 curBv.toNat hcurLt nd hndAt).2.2 dk.toNat (by
-            unfold dagNodeChildIds; rw [harEq, hopEq, NodeOp.ofUInt16?_toUInt16]
+            unfold dagNodeChildIds; rw [harEq]
             refine List.mem_map.mpr ⟨dk, ?_, rfl⟩
             rw [Array.mem_toList_iff, Array.mem_iff_getElem]
             refine ⟨kBv.toNat, by simp [probToDag]; omega, ?_⟩

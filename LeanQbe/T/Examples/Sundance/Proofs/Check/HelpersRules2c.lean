@@ -112,7 +112,12 @@ theorem concl_2lit_in2 {prob : SundanceProb} {cert : SundanceCert}
         evalBoolNode (probToDag prob) M ρ (UInt32.ofNat l0Bv.toNat) ∨
         evalBoolNode (probToDag prob) M ρ (UInt32.ofNat l1Bv.toNat)) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep, fun M _ _ => ?_⟩
+  have hcLt : step.hdr.concl.toNat < prob.nodes.size := by
+    cases Nat.lt_or_ge step.hdr.concl.toNat prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at hcn; cases hcn
+  apply stepConclSound_of_probDag hwf htyp hstep hcLt
+  intro M _ _
   rw [evalBoolNode_or_inline2_iff hwf htyp M _ hcn hcoO hca2]
   obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
   have h1 := himp (tseitin_rule_prop_valid op hts ps p q r)
@@ -141,7 +146,12 @@ theorem concl_3lit_in2 {prob : SundanceProb} {cert : SundanceCert}
         evalBoolNode (probToDag prob) M ρ
           (UInt32.ofNat ((r0Bv ||| (r1Bv <<< (32 : BitVec 64))).toNat / 2 ^ 32))) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep, fun M _ _ => ?_⟩
+  have hcLt : step.hdr.concl.toNat < prob.nodes.size := by
+    cases Nat.lt_or_ge step.hdr.concl.toNat prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at hcn; cases hcn
+  apply stepConclSound_of_probDag hwf htyp hstep hcLt
+  intro M _ _
   rw [evalBoolNode_or_inline2_iff hwf htyp M _ hcn hcoO hca2,
       evalBoolNode_or_inline2_iff hwf htyp M _ hrn hroO hra2]
   obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
@@ -169,7 +179,12 @@ theorem concl_2lit_pool {prob : SundanceProb} {cert : SundanceCert}
         evalBoolNode (probToDag prob) M ρ (UInt32.ofNat l0Bv.toNat) ∨
         evalBoolNode (probToDag prob) M ρ (UInt32.ofNat l1Bv.toNat)) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep, fun M _ _ => ?_⟩
+  have hcLt : step.hdr.concl.toNat < prob.nodes.size := by
+    cases Nat.lt_or_ge step.hdr.concl.toNat prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at hcn; cases hcn
+  apply stepConclSound_of_probDag hwf htyp hstep hcLt
+  intro M _ _
   rw [evalBoolNode_or_pooled_iff hwf htyp M _ hcn hcoO hcaP]
   obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
   have hlt0 : l0Bv.toNat < 2 ^ 32 := by rw [hl0]; exact UInt32.toNat_lt_size _
@@ -199,7 +214,12 @@ theorem concl_3lit_pool {prob : SundanceProb} {cert : SundanceCert}
         evalBoolNode (probToDag prob) M ρ
           (UInt32.ofNat ((l1Bv ||| (l2Bv <<< (32 : BitVec 64))).toNat / 2 ^ 32))) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep, fun M _ _ => ?_⟩
+  have hcLt : step.hdr.concl.toNat < prob.nodes.size := by
+    cases Nat.lt_or_ge step.hdr.concl.toNat prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at hcn; cases hcn
+  apply stepConclSound_of_probDag hwf htyp hstep hcLt
+  intro M _ _
   rw [evalBoolNode_or_pooled_iff hwf htyp M _ hcn hcoO hcaP]
   obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
   have hlt0 : l0Bv.toNat < 2 ^ 32 := by rw [hl0]; exact UInt32.toNat_lt_size _
@@ -228,8 +248,31 @@ theorem concl_andPos_proj {prob : SundanceProb} {cert : SundanceCert}
     (hch : (an.ar = .inline2 ∧ (an.a0 = step.hdr.concl ∨ an.a1 = step.hdr.concl)) ∨
       (an.ar = .pooled ∧ ∃ k < an.a1.toNat, prob.pool[an.a0.toNat + k]? = some step.hdr.concl)) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep, fun M _ hfs => ?_⟩
-  have hprov := hfs fk hfkLt hfkNe
+  have haLtSz : aTidBv.toNat < prob.nodes.size := by
+    cases Nat.lt_or_ge aTidBv.toNat prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at han; cases han
+  have hcLt : step.hdr.concl.toNat < prob.nodes.size := by
+    have hndWf := (hwf.1.2 aTidBv.toNat haLtSz an han).2.2
+    rcases hch with ⟨ha2, hc0 | hc1⟩ | ⟨haP, k, hk, hpk⟩
+    · have hm : an.a0.toNat ∈ dagNodeChildIds (probToDag prob) an := by
+        simp [dagNodeChildIds, ha2]
+      have := hndWf _ hm; rw [hc0] at this; omega
+    · have hm : an.a1.toNat ∈ dagNodeChildIds (probToDag prob) an := by
+        simp [dagNodeChildIds, ha2]
+      have := hndWf _ hm; rw [hc1] at this; omega
+    · have hm : step.hdr.concl.toNat ∈ dagNodeChildIds (probToDag prob) an := by
+        have hpb := pool_bound_of_typed_pooled htyp haLtSz han haP
+        unfold dagNodeChildIds; rw [haP]; simp only [probToDag, List.mem_map]
+        refine ⟨step.hdr.concl, ?_, rfl⟩
+        rw [Array.mem_toList_iff, Array.mem_iff_getElem]
+        refine ⟨k, by simp only [Array.size_extract]; omega, ?_⟩
+        rw [Array.getElem_extract]
+        rw [Array.getElem?_eq_getElem (by omega), Option.some.injEq] at hpk; exact hpk
+      have := hndWf _ hm; omega
+  apply stepConclSound_of_probDag hwf htyp hstep hcLt
+  intro M _ hfs
+  have hprov := hfs fk hfkLt hfkNe (by omega)
   have hAT : (UInt32.ofNat aTidBv.toNat).toNat = aTidBv.toNat := u32_ofNat_toNat haLt
   have hrawEq : UInt32.ofBitVec (factTerms.getD fk 0xFFFFFFFF#32) = UInt32.ofNat aTidBv.toNat :=
     u32_eq_of_toNat (by rw [hAT]; simpa using hfkEq)
@@ -1098,7 +1141,8 @@ theorem sc_check_tseitin_fast_nonin2_ain2 (Γ : Env)
                   tactic =>
                     refine hQ' rcN hrcN01 fun h1 => ?_
                     obtain ⟨op, _, hts, hev⟩ := hrcNOk h1
-                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩, step, hstep0, fun M _ _ => ?_⟩
+                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩,
+                      stepConclSound_of_probDag hwf htyp hstep0 (by omega) fun M _ _ => ?_⟩
                     obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
                     have h1' := himp (tseitin_rule_prop_valid op hts ps p q r)
                     rwa [hconclU32] at h1'
@@ -1313,7 +1357,8 @@ theorem sc_check_tseitin_fast_nonin2_anonin2 (Γ : Env)
                   tactic =>
                     refine hQ' rcN hrcN01 fun h1 => ?_
                     obtain ⟨op, _, hts, hev⟩ := hrcNOk h1
-                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩, step, hstep0, fun M _ _ => ?_⟩
+                    refine ⟨⟨step, stepOp, hstep0, hstepOp, hstepTs⟩,
+                      stepConclSound_of_probDag hwf htyp hstep0 (by omega) fun M _ _ => ?_⟩
                     obtain ⟨ps, p, q, r, himp⟩ := hev M (defaultVarEnv M)
                     have h1' := himp (tseitin_rule_prop_valid op hts ps p q r)
                     rwa [hconclU32] at h1'

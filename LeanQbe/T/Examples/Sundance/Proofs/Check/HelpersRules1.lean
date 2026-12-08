@@ -55,11 +55,11 @@ private theorem pool_bound_of_typed_pooled {prob : SundanceProb} (htyp : ProbTyp
 
 private theorem pooled_child_lt_of_or {prob : SundanceProb} (hwf : ProbDagWf prob)
     {id : Nat} {n : NodeRec} (hid : id < prob.nodes.size) (hn : prob.nodes[id]? = some n)
-    (hop : n.op = NodeOp.or.toUInt16) (har : n.ar = .pooled)
+    (_hop : n.op = NodeOp.or.toUInt16) (har : n.ar = .pooled)
     (hpb : n.a0.toNat + n.a1.toNat ≤ prob.pool.size) {k : Nat} (hk : k < n.a1.toNat)
     {pk : UInt32} (hpk : prob.pool[n.a0.toNat + k]? = some pk) : pk.toNat < id := by
   apply (hwf.1.2 id hid n hn).2.2 pk.toNat
-  unfold dagNodeChildIds; rw [har, hop, NodeOp.ofUInt16?_toUInt16]
+  unfold dagNodeChildIds; rw [har]
   simp only [probToDag, List.mem_map]; refine ⟨pk, ?_, rfl⟩
   rw [Array.mem_toList_iff, Array.mem_iff_getElem]
   refine ⟨k, by simp only [Array.size_extract]; omega, ?_⟩

@@ -36,6 +36,7 @@ def scCheckSubLratSpec : Spec [i64, i64] [i64] :=
       statePtr = st.workPtr ∧
       stepIdx.toNat = st.curStep.toNat ∧
       stepIdx.toNat < cert.steps.size ∧
+      activeScopesAt cert stepIdx.toNat = [] ∧
       CheckStateInv st prob cert probBytes certBytes factTerms scopeWs litMapWs ∧
       (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) m ∧
       ∀ (rc : BitVec 64) (litMapWs' : List (BitVec 32)) (m' : Mem 64),

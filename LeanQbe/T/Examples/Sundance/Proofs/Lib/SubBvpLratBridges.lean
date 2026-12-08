@@ -35,6 +35,7 @@ open LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Sundance.Ref
 open LeanQbe.T.Examples.Sundance.Spec
+open LeanQbe.T.Examples.Sundance.Spec.Check
 open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.LratBytes
 
@@ -114,7 +115,8 @@ private theorem decodeLimbsNat_mod_two_pow {lits : Array UInt64} {a0 a1 w : Nat}
     obtain ⟨m, hm⟩ := hdvd
     rw [hm, Nat.mul_assoc, Nat.add_mul_mod_self_left]
 
-theorem evalBvNode_lit {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
+theorem evalBvNode_lit {prob : SundanceProb} (htyp : ProbTyped prob)
+    (M : Model (probToSig prob)) (ρ : VarEnv M)
     {w tid : Nat} {n : NodeRec} {sr : SortRec}
     (hwPos : 0 < w) (hw : w ≤ 64) (hn : prob.nodes[tid]? = some n)
     (hop : n.op = NodeOp.bvLit.toUInt16) (har : n.ar = .literal)
@@ -122,6 +124,14 @@ theorem evalBvNode_lit {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : 
     (n.a1.toNat = 0 → evalBvNode prob M ρ w tid = 0#w) ∧
     (∀ w0 : UInt64, 0 < n.a1.toNat → prob.lits[n.a0.toNat]? = some w0 →
       evalBvNode prob M ρ w tid = w0.toBitVec.truncate w) := by
+  have hiSz : tid < prob.nodes.size := by
+    cases Nat.lt_or_ge tid prob.nodes.size with
+    | inl h => exact h
+    | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
+  have hlitLe : n.a0.toNat + n.a1.toNat ≤ prob.lits.size := by
+    obtain ⟨n', hn', _, _, hbody⟩ := htyp.2 tid hiSz
+    rw [hn, Option.some.injEq] at hn'; subst hn'
+    rw [har] at hbody; exact hbody.1
   have hσ : resolveSort prob.sorts n.sortId.toNat = some (.bv w) := by
     rw [← hsw]; exact resolveSort_kind_bv hsr hbv (by omega)
   have hev : evalDagNode (probToDag prob) M ρ tid =
@@ -130,7 +140,7 @@ theorem evalBvNode_lit {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : 
     dsimp only [probToDag]
     rw [hn]; dsimp only
     rw [hop, NodeOp.ofUInt16?_toUInt16, hσ]; dsimp only
-    rw [har]
+    rw [har]; simp [hlitLe]
   constructor
   · intro h0
     unfold evalBvNode; rw [hev, h0]; simp [decodeLimbsNat]
@@ -778,25 +788,27 @@ theorem parseClauses_done {mv : Nat} {cnf : CNF Nat} {bs : List UInt8}
 
 /-! ## 6. Typing-Free Boolean Elimination, `LitMap` Uniqueness & `subLrat_of_check` -/
 
-/-- Typing-free `not` elimination: if `evalBoolNode tid` holds for a `.not` node, then
-`¬ evalBoolNode n.a0` holds (requires `ProbDagWf` only, NO `ProbTyped`!). -/
-theorem evalBoolNode_not_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
+/-- Typing-free `not` elimination over `extendDag prob cert` (requires `CertDagWf` only,
+NO `ProbTyped`!). -/
+theorem evalBoolNode_not_elim {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
     (hn : prob.nodes[tid.toNat]? = some n) (hop : n.op = NodeOp.not.toUInt16)
-    (har : n.ar = .inline1) (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    ¬ evalBoolNode (probToDag prob) M ρ n.a0 := by
+    (har : n.ar = .inline1) (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    ¬ evalBoolNode (extendDag prob cert) M ρ n.a0 := by
   have hiSz : tid.toNat < prob.nodes.size := by
     cases Nat.lt_or_ge tid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
-  have ⟨_, hsidLt, hchLt⟩ := hwf.1.2 tid.toNat hiSz n hn
-  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.1 hsidLt
-  dsimp only [probToDag] at hσ
+  have hnE : (extendDag prob cert).nodes[tid.toNat]? = some n := by
+    simp [extendDag, Array.getElem?_append_left hiSz, hn]
+  have ⟨_, hsidLt, hchLt⟩ := hwf.2.1.2 tid.toNat (by simp [extendDag]; omega) n hnE
+  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.2.1 hsidLt
   have ha0Lt : n.a0.toNat < tid.toNat := hchLt n.a0.toNat (by simp [dagNodeChildIds, har])
   unfold evalBoolNode at htid ⊢
-  rw [evalDagNode_inline1 (probToDag prob) M ρ hn
+  rw [evalDagNode_inline1 (extendDag prob cert) M ρ hnE
     (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har ha0Lt] at htid
-  cases hev0 : evalDagNode (probToDag prob) M ρ n.a0.toNat with
+  cases hev0 : evalDagNode (extendDag prob cert) M ρ n.a0.toNat with
   | none => rw [hev0] at htid; exact htid.elim
   | some v0 =>
     rw [hev0] at htid
@@ -805,28 +817,30 @@ theorem evalBoolNode_not_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
     | bool => exact htid
     | _ => simp [evalUnaryOp] at htid
 
-/-- Typing-free `or` (`inline2`) elimination (requires `ProbDagWf` only). -/
-theorem evalBoolNode_or_inline2_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
+/-- Typing-free `or` (`inline2`) elimination over `extendDag prob cert`. -/
+theorem evalBoolNode_or_inline2_elim {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
     (hn : prob.nodes[tid.toNat]? = some n) (hop : n.op = NodeOp.or.toUInt16)
-    (har : n.ar = .inline2) (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    evalBoolNode (probToDag prob) M ρ n.a0 ∨ evalBoolNode (probToDag prob) M ρ n.a1 := by
+    (har : n.ar = .inline2) (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    evalBoolNode (extendDag prob cert) M ρ n.a0 ∨ evalBoolNode (extendDag prob cert) M ρ n.a1 := by
   have hiSz : tid.toNat < prob.nodes.size := by
     cases Nat.lt_or_ge tid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
-  have ⟨_, hsidLt, hchLt⟩ := hwf.1.2 tid.toNat hiSz n hn
-  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.1 hsidLt
-  dsimp only [probToDag] at hσ
+  have hnE : (extendDag prob cert).nodes[tid.toNat]? = some n := by
+    simp [extendDag, Array.getElem?_append_left hiSz, hn]
+  have ⟨_, hsidLt, hchLt⟩ := hwf.2.1.2 tid.toNat (by simp [extendDag]; omega) n hnE
+  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.2.1 hsidLt
   have ha0Lt : n.a0.toNat < tid.toNat := hchLt n.a0.toNat (by simp [dagNodeChildIds, har])
   have ha1Lt : n.a1.toNat < tid.toNat := hchLt n.a1.toNat (by simp [dagNodeChildIds, har])
   unfold evalBoolNode at htid ⊢
-  rw [evalDagNode_inline2 (probToDag prob) M ρ hn
+  rw [evalDagNode_inline2 (extendDag prob cert) M ρ hnE
     (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har ha0Lt ha1Lt] at htid
-  cases hev0 : evalDagNode (probToDag prob) M ρ n.a0.toNat with
+  cases hev0 : evalDagNode (extendDag prob cert) M ρ n.a0.toNat with
   | none => rw [hev0] at htid; exact htid.elim
   | some v0 =>
-    cases hev1 : evalDagNode (probToDag prob) M ρ n.a1.toNat with
+    cases hev1 : evalDagNode (extendDag prob cert) M ρ n.a1.toNat with
     | none => rw [hev0, hev1] at htid; exact htid.elim
     | some v1 =>
       rw [hev0, hev1] at htid
@@ -838,28 +852,30 @@ theorem evalBoolNode_or_inline2_elim {prob : SundanceProb} (hwf : ProbDagWf prob
         | _ => exact htid.elim
       | _ => exact htid.elim
 
-/-- Typing-free `and` (`inline2`) elimination (requires `ProbDagWf` only). -/
-theorem evalBoolNode_and_inline2_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
+/-- Typing-free `and` (`inline2`) elimination over `extendDag prob cert`. -/
+theorem evalBoolNode_and_inline2_elim {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
     (hn : prob.nodes[tid.toNat]? = some n) (hop : n.op = NodeOp.and.toUInt16)
-    (har : n.ar = .inline2) (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    evalBoolNode (probToDag prob) M ρ n.a0 ∧ evalBoolNode (probToDag prob) M ρ n.a1 := by
+    (har : n.ar = .inline2) (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    evalBoolNode (extendDag prob cert) M ρ n.a0 ∧ evalBoolNode (extendDag prob cert) M ρ n.a1 := by
   have hiSz : tid.toNat < prob.nodes.size := by
     cases Nat.lt_or_ge tid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
-  have ⟨_, hsidLt, hchLt⟩ := hwf.1.2 tid.toNat hiSz n hn
-  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.1 hsidLt
-  dsimp only [probToDag] at hσ
+  have hnE : (extendDag prob cert).nodes[tid.toNat]? = some n := by
+    simp [extendDag, Array.getElem?_append_left hiSz, hn]
+  have ⟨_, hsidLt, hchLt⟩ := hwf.2.1.2 tid.toNat (by simp [extendDag]; omega) n hnE
+  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.2.1 hsidLt
   have ha0Lt : n.a0.toNat < tid.toNat := hchLt n.a0.toNat (by simp [dagNodeChildIds, har])
   have ha1Lt : n.a1.toNat < tid.toNat := hchLt n.a1.toNat (by simp [dagNodeChildIds, har])
   unfold evalBoolNode at htid ⊢
-  rw [evalDagNode_inline2 (probToDag prob) M ρ hn
+  rw [evalDagNode_inline2 (extendDag prob cert) M ρ hnE
     (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har ha0Lt ha1Lt] at htid
-  cases hev0 : evalDagNode (probToDag prob) M ρ n.a0.toNat with
+  cases hev0 : evalDagNode (extendDag prob cert) M ρ n.a0.toNat with
   | none => rw [hev0] at htid; exact htid.elim
   | some v0 =>
-    cases hev1 : evalDagNode (probToDag prob) M ρ n.a1.toNat with
+    cases hev1 : evalDagNode (extendDag prob cert) M ρ n.a1.toNat with
     | none => rw [hev0, hev1] at htid; exact htid.elim
     | some v1 =>
       rw [hev0, hev1] at htid
@@ -904,25 +920,33 @@ private theorem mapM_castVal?_bool_inv {sig : Sig} {M : Model sig} :
             · cases hc
         | succ k => exact hget k (by simp at hk; omega)
 
-/-- Typing-free `or` (`pooled`) elimination (requires `ProbDagWf` only). -/
-theorem evalBoolNode_or_pooled_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
+/-- Typing-free `or` (`pooled`) elimination over `extendDag prob cert`. -/
+theorem evalBoolNode_or_pooled_elim {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
     (hn : prob.nodes[tid.toNat]? = some n) (hop : n.op = NodeOp.or.toUInt16)
     (har : n.ar = .pooled) (hpLe : n.a0.toNat + n.a1.toNat ≤ prob.pool.size)
-    (htid : evalBoolNode (probToDag prob) M ρ tid) :
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
     ∃ k < n.a1.toNat, ∃ dk, prob.pool[n.a0.toNat + k]? = some dk ∧
-      evalBoolNode (probToDag prob) M ρ dk := by
+      evalBoolNode (extendDag prob cert) M ρ dk := by
   have hiSz : tid.toNat < prob.nodes.size := by
     cases Nat.lt_or_ge tid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
-  have ⟨_, hsidLt, _⟩ := hwf.1.2 tid.toNat hiSz n hn
-  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.1 hsidLt
-  dsimp only [probToDag] at hσ
+  have hnE : (extendDag prob cert).nodes[tid.toNat]? = some n := by
+    simp [extendDag, Array.getElem?_append_left hiSz, hn]
+  have hpLeE : n.a0.toNat + n.a1.toNat ≤ (extendDag prob cert).pool.size := by
+    simp [extendDag]; omega
+  have ⟨_, hsidLt, _⟩ := hwf.2.1.2 tid.toNat (by simp [extendDag]; omega) n hnE
+  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.2.1 hsidLt
   unfold evalBoolNode at htid
-  rw [evalDagNode_pooled_other (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by decide) (by decide)] at htid
+  rw [evalDagNode_pooled_other (extendDag prob cert) M ρ hnE
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hpLeE (by decide) (by decide)] at htid
   dsimp only [evalPooledOp] at htid
+  have hextr : (extendDag prob cert).pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) =
+      prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) :=
+    array_extract_append_left prob.pool cert.poolX _ _ hpLe
+  rw [hextr] at htid
   cases hm : List.mapM (castVal? .bool) _ with
   | none => rw [hm] at htid; exact htid.elim
   | some ps =>
@@ -932,39 +956,47 @@ theorem evalBoolNode_or_pooled_elim {prob : SundanceProb} (hwf : ProbDagWf prob)
     obtain ⟨p, hpMem, hp⟩ := (Core.orN_iff ps).mp hor
     obtain ⟨k, hkPs, rfl⟩ := List.mem_iff_getElem.mp hpMem
     have hlenIds :
-        ((probToDag prob).pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.length =
-        n.a1.toNat := by simp [probToDag]; omega
+        (prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.length =
+        n.a1.toNat := by simp; omega
     have hkLt : k < n.a1.toNat := by simp only [List.length_map] at hlen; omega
     have hltP : n.a0.toNat + k < prob.pool.size := by omega
     refine ⟨k, hkLt, prob.pool[n.a0.toNat + k], Array.getElem?_eq_getElem hltP, ?_⟩
     have hvk := hget k (by simp only [List.length_map]; omega)
     simp only [List.getElem_map, Array.getElem_toList, Array.getElem_extract] at hvk
     split at hvk
-    · have hvk' : evalDagNode (probToDag prob) M ρ (prob.pool[n.a0.toNat + k]'hltP).toNat =
+    · have hvk' : evalDagNode (extendDag prob cert) M ρ (prob.pool[n.a0.toNat + k]'hltP).toNat =
           some ⟨.bool, ps[k]⟩ := hvk
       unfold evalBoolNode; rw [hvk']; exact hp
     · cases hvk
 
-/-- Typing-free `and` (`pooled`) projection (requires `ProbDagWf` only). -/
-theorem evalBoolNode_and_pooled_proj {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
+/-- Typing-free `and` (`pooled`) projection over `extendDag prob cert`. -/
+theorem evalBoolNode_and_pooled_proj {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M) {tid : TermId} {n : NodeRec}
     (hn : prob.nodes[tid.toNat]? = some n) (hop : n.op = NodeOp.and.toUInt16)
     (har : n.ar = .pooled) (hpLe : n.a0.toNat + n.a1.toNat ≤ prob.pool.size)
-    (htid : evalBoolNode (probToDag prob) M ρ tid)
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid)
     {k : Nat} {ck : TermId} (hk : k < n.a1.toNat)
     (hck : prob.pool[n.a0.toNat + k]? = some ck) :
-    evalBoolNode (probToDag prob) M ρ ck := by
+    evalBoolNode (extendDag prob cert) M ρ ck := by
   have hiSz : tid.toNat < prob.nodes.size := by
     cases Nat.lt_or_ge tid.toNat prob.nodes.size with
     | inl h => exact h
     | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
-  have ⟨_, hsidLt, _⟩ := hwf.1.2 tid.toNat hiSz n hn
-  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.1 hsidLt
-  dsimp only [probToDag] at hσ
+  have hnE : (extendDag prob cert).nodes[tid.toNat]? = some n := by
+    simp [extendDag, Array.getElem?_append_left hiSz, hn]
+  have hpLeE : n.a0.toNat + n.a1.toNat ≤ (extendDag prob cert).pool.size := by
+    simp [extendDag]; omega
+  have ⟨_, hsidLt, _⟩ := hwf.2.1.2 tid.toNat (by simp [extendDag]; omega) n hnE
+  obtain ⟨σ, hσ, _⟩ := resolveSort_of_dagWf hwf.2.1 hsidLt
   unfold evalBoolNode at htid
-  rw [evalDagNode_pooled_other (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by decide) (by decide)] at htid
+  rw [evalDagNode_pooled_other (extendDag prob cert) M ρ hnE
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hpLeE (by decide) (by decide)] at htid
   dsimp only [evalPooledOp] at htid
+  have hextr : (extendDag prob cert).pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) =
+      prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) :=
+    array_extract_append_left prob.pool cert.poolX _ _ hpLe
+  rw [hextr] at htid
   cases hm : List.mapM (castVal? .bool) _ with
   | none => rw [hm] at htid; exact htid.elim
   | some ps =>
@@ -972,8 +1004,8 @@ theorem evalBoolNode_and_pooled_proj {prob : SundanceProb} (hwf : ProbDagWf prob
     obtain ⟨hlen, hget⟩ := mapM_castVal?_bool_inv hm
     have hand : Core.smtAndN ps := htid
     have hlenIds :
-        ((probToDag prob).pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.length =
-        n.a1.toNat := by simp [probToDag]; omega
+        (prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.length =
+        n.a1.toNat := by simp; omega
     have hkPs : k < ps.length := by simp only [List.length_map] at hlen; omega
     have hvk := hget k (by simp only [List.length_map]; omega)
     simp only [List.getElem_map, Array.getElem_toList, Array.getElem_extract] at hvk
@@ -982,10 +1014,7 @@ theorem evalBoolNode_and_pooled_proj {prob : SundanceProb} (hwf : ProbDagWf prob
     change (if _ : (prob.pool[n.a0.toNat + k]'hltP).toNat < tid.toNat then _ else _) = _ at hvk
     rw [hck] at hvk
     split at hvk
-    · have hvk' : evalDagNode (probToDag prob) M ρ (prob.pool[n.a0.toNat + k]'hltP).toNat =
-          some ⟨.bool, ps[k]⟩ := hvk
-      rw [hck] at hvk'
-      unfold evalBoolNode; rw [hvk']
+    · unfold evalBoolNode; rw [hvk]
       exact (Core.andN_iff ps).mp hand ps[k] (List.getElem_mem hkPs)
     · cases hvk
 
@@ -1012,16 +1041,18 @@ theorem litMapLookup_of_unique_idx {litMap : Array LitMapEntry} {j : Nat} {e : L
     exact huniq k j hk hjLt litMap[k] e (Array.getElem?_eq_getElem (by omega)) hj hvar
   unfold litMapLookup; rw [hfind]; rfl
 
-/-- If `tid` holds semantically and matches some literal code in `clCodes` via `litMap`, then
-the decoded DIMACS clause `cl` has a satisfied literal under `dimacsLitHolds`. -/
-theorem lrat_lit_holds_of_match {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M)
+/-- If `tid` holds semantically in `extendDag prob cert` and matches some literal code in
+`clCodes` via `litMap`, then the decoded DIMACS clause `cl` has a satisfied literal under
+`dimacsLitHolds`. -/
+theorem lrat_lit_holds_of_match {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M)
     {litMap : Array LitMapEntry} {clCodes : List (BitVec 64)} {cl : CNF.Clause Nat}
     {tid : TermId}
     (hcls : cl.literals = clCodes.map decodeClCode)
     (hmatch : ClCodesMatchLit prob litMap clCodes tid)
-    (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l := by
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l := by
   obtain ⟨c, hcMem, hcase⟩ := hmatch
   refine ⟨decodeClCode c, hcls ▸ List.mem_map.mpr ⟨c, hcMem, rfl⟩, ?_⟩
   unfold dimacsLitHolds decodeClCode
@@ -1031,8 +1062,9 @@ theorem lrat_lit_holds_of_match {prob : SundanceProb} (hwf : ProbDagWf prob)
   · simp only [hlk, h1, show (1 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte]
     exact evalBoolNode_not_elim hwf M ρ hn hop har htid
 
-theorem lrat_clause_holds_of_or_pooled {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M)
+theorem lrat_clause_holds_of_or_pooled {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M)
     {litMap : Array LitMapEntry} {clCodes : List (BitVec 64)} {cl : CNF.Clause Nat}
     {tid : TermId} {n : NodeRec}
     (hcls : cl.literals = clCodes.map decodeClCode)
@@ -1040,15 +1072,16 @@ theorem lrat_clause_holds_of_or_pooled {prob : SundanceProb} (hwf : ProbDagWf pr
     (har : n.ar = .pooled) (hpLe : n.a0.toNat + n.a1.toNat ≤ prob.pool.size)
     (hall : ∀ k < n.a1.toNat, ∃ dk, prob.pool[n.a0.toNat + k]? = some dk ∧
       ClCodesMatchLit prob litMap clCodes dk)
-    (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l := by
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l := by
   obtain ⟨k, hk, dk, hdk, hdkHolds⟩ := evalBoolNode_or_pooled_elim hwf M ρ hn hop har hpLe htid
   obtain ⟨dk', hdk', hmatch⟩ := hall k hk
   rw [hdk, Option.some.injEq] at hdk'; subst hdk'
   exact lrat_lit_holds_of_match hwf M ρ hcls hmatch hdkHolds
 
-theorem lrat_clause_holds_of_and_inline2 {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M)
+theorem lrat_clause_holds_of_and_inline2 {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M)
     {litMap : Array LitMapEntry} {clCodes : List (BitVec 64)} {cl : CNF.Clause Nat}
     {tid : TermId} {n : NodeRec}
     (hcls : cl.literals = clCodes.map decodeClCode)
@@ -1056,15 +1089,16 @@ theorem lrat_clause_holds_of_and_inline2 {prob : SundanceProb} (hwf : ProbDagWf 
     (har : n.ar = .inline2)
     (hmatch : ClCodesMatchLit prob litMap clCodes n.a0 ∨
       ClCodesMatchLit prob litMap clCodes n.a1)
-    (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l := by
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l := by
   have ⟨h0, h1⟩ := evalBoolNode_and_inline2_elim hwf M ρ hn hop har htid
   rcases hmatch with hm0 | hm1
   · exact lrat_lit_holds_of_match hwf M ρ hcls hm0 h0
   · exact lrat_lit_holds_of_match hwf M ρ hcls hm1 h1
 
-theorem lrat_clause_holds_of_and_pooled {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (M : Model (probToSig prob)) (ρ : VarEnv M)
+theorem lrat_clause_holds_of_and_pooled {prob : SundanceProb} {cert : SundanceCert}
+    (hwf : CertDagWf prob cert)
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M)
     {litMap : Array LitMapEntry} {clCodes : List (BitVec 64)} {cl : CNF.Clause Nat}
     {tid : TermId} {n : NodeRec} {k : Nat} {ck : TermId}
     (hcls : cl.literals = clCodes.map decodeClCode)
@@ -1072,26 +1106,26 @@ theorem lrat_clause_holds_of_and_pooled {prob : SundanceProb} (hwf : ProbDagWf p
     (har : n.ar = .pooled) (hpLe : n.a0.toNat + n.a1.toNat ≤ prob.pool.size)
     (hk : k < n.a1.toNat) (hck : prob.pool[n.a0.toNat + k]? = some ck)
     (hmatch : ClCodesMatchLit prob litMap clCodes ck)
-    (htid : evalBoolNode (probToDag prob) M ρ tid) :
-    ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l := by
+    (htid : evalBoolNode (extendDag prob cert) M ρ tid) :
+    ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l := by
   have hckHolds := evalBoolNode_and_pooled_proj hwf M ρ hn hop har hpLe htid hk hck
   exact lrat_lit_holds_of_match hwf M ρ hcls hmatch hckHolds
 
-/-- Top-level `sc_check_sub_lrat` refutation bridge: if `parseDimacs dimacsBytes = some cnf`,
-`runLratCheckBytes dimacsBytes lratBytes workLen = true`, and every clause in `cnf` is satisfied
-under `litMap`, then `cnf.Unsat` and `False`. -/
-theorem subLrat_of_check {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
+/-- Top-level `sc_check_sub_lrat` refutation bridge over `extendDag prob cert`. -/
+theorem subLrat_of_check {prob : SundanceProb} {cert : SundanceCert}
+    (M : Model (dagToSig (extendDag prob cert))) (ρ : VarEnv M)
     {litMap : Array LitMapEntry} {dimacsBytes lratBytes : List UInt8} {workLen : Nat}
     {cnf : CNF Nat}
     (hparse : parseDimacs dimacsBytes = some cnf)
     (hrun : runLratCheckBytes dimacsBytes lratBytes workLen = true)
     (hclauses : ∀ cl ∈ cnf.clauses.toList,
-      ∃ l ∈ cl.literals, dimacsLitHolds (probToDag prob) M ρ litMap l) :
+      ∃ l ∈ cl.literals, dimacsLitHolds (extendDag prob cert) M ρ litMap l) :
     cnf.Unsat ∧ False := by
   obtain ⟨cnf', hparse', hunsat'⟩ := runLratCheckBytes_sound hrun
   have hEq : cnf = cnf' := Option.some.inj (hparse.symm.trans hparse')
   subst hEq
-  exact ⟨hunsat', subLrat_sound (probToDag prob) M ρ litMap dimacsBytes cnf hparse hunsat' hclauses⟩
+  exact ⟨hunsat',
+    subLrat_sound (extendDag prob cert) M ρ litMap dimacsBytes cnf hparse hunsat' hclauses⟩
 
 end
 

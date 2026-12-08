@@ -131,7 +131,8 @@ private theorem subCc_wire_sound {prob : SundanceProb} {cert : SundanceCert}
     {factTerms : List (BitVec 32)} {stepIdx : Nat} {step : DecodedStep}
     {ps : List (BitVec 32)} {ccBytes mapBytes : List UInt8}
     {nCc nEqs nDiseqs glhs grhs : Nat}
-    (hwf : ProbDagWf prob) (hstep0 : cert.steps[stepIdx]? = some step)
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hstep0 : cert.steps[stepIdx]? = some step) (hconclLt : step.hdr.concl.toNat < prob.nodes.size)
     (hvalid : CC.CcCheckValid ps) (hbo : bytesOf (t := i32) ps = ccBytes)
     (hccLen : ccBytes.length = 4 * (6 + 4 * nCc + 2 * nEqs + 2 * nDiseqs))
     (hnPos : 0 < nCc)
@@ -141,7 +142,7 @@ private theorem subCc_wire_sound {prob : SundanceProb} {cert : SundanceCert}
     (hnodes : ∀ u < nCc, CcNodeWireOk prob ccBytes mapBytes u)
     (heqs : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
       ∀ k < nEqs,
@@ -152,7 +153,7 @@ private theorem subCc_wire_sound {prob : SundanceProb} {cert : SundanceCert}
           evalDagNode (probToDag prob) M (defaultVarEnv M) (rd32Bs mapBytes (4 * ev)).toNat)
     (hgoal : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
       if 0 < nDiseqs then
@@ -179,7 +180,7 @@ private theorem subCc_wire_sound {prob : SundanceProb} {cert : SundanceCert}
     rw [bytesOf_i32_getD_toNat hbo (by omega)]; exact h4
   have hp5 : (ps.getD 5 0#32).toNat = grhs := by
     rw [bytesOf_i32_getD_toNat hbo (by omega)]; exact h5
-  refine ⟨step, hstep0, fun M hM hF => ?_⟩
+  refine stepConclSound_of_probDag hwf htyp hstep0 hconclLt fun M hM hF => ?_
   refine subCc_of_check hwf M (defaultVarEnv M) ps (mapWsOfBytes mapBytes nCc) step.hdr.concl
     hvalid (by rw [hp1, hp2, hp3]; exact hpsLen) (by rw [hp1]; exact hnPos)
     (fun u hu => ccNodeWireOk_to_matches hbo (by omega) (by rw [hp1] at hu; exact hu)
@@ -433,7 +434,7 @@ theorem sc_justify_eq_wp (Γ : Env)
               have hlt : p.toNat < step.prems.size := by omega
               refine ⟨p.toNat, hlt, ?_⟩
               rw [Array.getElem?_eq_getElem hlt, Option.some.injEq] at hpm; exact hpm
-            have := (hcdag.2.2 stepIdx hstepLt step hstep0).2.2 _ hmem
+            have := (hcdag.2.2.1 stepIdx hstepLt step hstep0).2.2 _ hmem
             omega
           have hpidLtF : pidBv.toNat < factTerms.length := by omega
         fsteps_nogrp
@@ -470,7 +471,7 @@ theorem sc_justify_eq_wp (Γ : Env)
                 have hrawNe : factTerms.getD pidBv.toNat 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
                   intro hEq; have := congrArg BitVec.toNat hEq
                   change _ = 0xFFFFFFFF at this; bv_omega
-                have hhold := hF pidBv.toNat hpidLtS hrawNe
+                have hhold := hF pidBv.toNat hpidLtS hrawNe (by rw [← hftEq]; exact hftidLt)
                 have hEqU : UInt32.ofNat ftidBv.toNat =
                     UInt32.ofBitVec (factTerms.getD pidBv.toNat 0xFFFFFFFF#32) := by
                   apply u32_eq_of_toNat
@@ -641,7 +642,7 @@ private def SubCcEqsInv (prob : SundanceProb) (factTerms : List (BitVec 32))
   ml = mem ∧ k.toNat ≤ nEqs ∧
   ∀ (M : Model (probToSig prob)), evalProb prob M →
     (∀ i < stepIdx, let raw := factTerms.getD i 0xFFFFFFFF#32
-      raw ≠ 0xFFFFFFFF#32 →
+      raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
       evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
     ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
     ∀ j < k.toNat,
@@ -658,7 +659,7 @@ private def SubCcDiseqsInv (prob : SundanceProb) (factTerms : List (BitVec 32))
   ml = mem ∧ j.toNat ≤ nDiseqs ∧
   ∀ (M : Model (probToSig prob)), evalProb prob M →
     (∀ i < stepIdx, let raw := factTerms.getD i 0xFFFFFFFF#32
-      raw ≠ 0xFFFFFFFF#32 →
+      raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
       evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
     ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
     ∀ r < j.toNat,
@@ -1218,7 +1219,7 @@ private theorem wp_subcc_eqs_and_call {Γ : Env} {Q : Post [i64]} {X : XPost}
           refine wp_join_grp_mem (fun _ =>
             ∀ (M : Model (probToSig prob)), evalProb prob M →
               (∀ i < stepIdx.toNat, let raw := factTerms.getD i 0xFFFFFFFF#32
-                raw ≠ 0xFFFFFFFF#32 →
+                raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
                 evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
               ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
               if 0 < nDiseqs.toNat then
@@ -1246,7 +1247,7 @@ private theorem wp_subcc_eqs_and_call {Γ : Env} {Q : Post [i64]} {X : XPost}
             refine hQ rcC m' hrcC01 (hUnfCc wb' m' (by omega) hm') fun hrc1 => ?_
             obtain ⟨ps, hbo, hvalid⟩ := hrcCOk hrc1
             exact ⟨⟨step, ps, hstep0, hroute, hvalid⟩,
-              subCc_wire_sound hwf hstep0 hvalid hbo hccLenEq hnCcPos hccNcc
+              subCc_wire_sound hwf htyp hstep0 hconclLt hvalid hbo hccLenEq hnCcPos hccNcc
                 hneE.symm hndE.symm hglE.symm hgrE.symm hnodes heqsK hgoalAll⟩
         · ftactic => rintro Jd hJd
           fsteps_nogrp

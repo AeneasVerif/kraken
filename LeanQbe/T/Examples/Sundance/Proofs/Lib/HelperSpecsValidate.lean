@@ -114,15 +114,26 @@ def scValidateSortsSpec : Spec [i64, i64, i64, i64] [i64] :=
             ((rd32Bs bs (roff + 4)).toNat = 6 → (rd32Bs bs (roff + 8)).toNat < gid)) →
         Q (rc, ⟨⟩) m
 
-/-- `sc_validate_syms(buf_ptr, sym_off, n_syms)`: validates `SymKind ≤ 3` for all `n_syms`. -/
-def scValidateSymsSpec : Spec [i64, i64, i64] [i64] :=
-  fun ⟨bufPtr, symOff, nSyms, ⟨⟩⟩ m Q _ =>
+/-- All constructor and selector symbol IDs declared across `prob.dts`. -/
+def allDtSyms (prob : SundanceProb) : List Nat :=
+  prob.dts.toList.flatMap fun dw =>
+    dw.ctors.toList.flatMap fun cw =>
+      cw.ctorSym.toNat :: cw.selSyms.toList.map UInt32.toNat
+
+/-- `sc_validate_syms(buf_ptr, sym_off, n_syms, n_pool)`: validates `SymKind ≤ 3` and
+`argPoolOff + arity ≤ n_pool` for all `n_syms`. -/
+def scValidateSymsSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun ⟨bufPtr, symOff, nSyms, nPool, ⟨⟩⟩ m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       (bytes bufPtr bs ⋆ R) m ∧
-      symOff.toNat + 16 * nSyms.toNat ≤ bs.length ∧ bs.length < 2 ^ 60 ∧
+      symOff.toNat + 16 * nSyms.toNat ≤ bs.length ∧
+      nPool.toNat ≤ 0x4000000 ∧ bs.length < 2 ^ 60 ∧
       ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
         (rc = 1#64 →
-          ∀ i < nSyms.toNat, (rd32Bs bs (symOff.toNat + 16 * i + 4)).toNat % 256 ≤ 3) →
+          ∀ i < nSyms.toNat,
+            (rd32Bs bs (symOff.toNat + 16 * i + 4)).toNat % 256 ≤ 3 ∧
+            (rd32Bs bs (symOff.toNat + 16 * i + 12)).toNat +
+              (rd32Bs bs (symOff.toNat + 16 * i + 4)).toNat / 256 ≤ nPool.toNat) →
         Q (rc, ⟨⟩) m
 
 /-- `sc_validate_ids_lt(buf_ptr, off, count, bound)`: checks `rd32(off + 4*i) < bound` for all
@@ -166,26 +177,153 @@ def scValidateDtSpec : Spec [i64, i64, i64] [i64] :=
         (rc = 1#64 → ∃ dts, decodeDtTable? dtWs = some dts) →
         Q (rc, ⟨⟩) m
 
-/-- `sc_validate_cert_nodes(prob_ptr, cert_ptr, n_pnodes, n_ppool, total_sorts)`:
-validates `CertNodesWireValid` for `CERT.NODEX`. -/
-def scValidateCertNodesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun ⟨probPtr, certPtr, nPNodes, nPPool, totSorts, ⟨⟩⟩ m Q _ =>
-    ∃ (probBs certBs : List UInt8) (R : Mem 64 → Prop),
-      (bytes probPtr probBs ⋆ bytes certPtr certBs ⋆ R) m ∧
-      64 ≤ probBs.length ∧ 64 ≤ certBs.length ∧
-      probBs.length < 2 ^ 60 ∧ certBs.length < 2 ^ 60 ∧
-      let ph := probHdrFromBs probBs
-      let ch := certHdrFromBs certBs
-      ch.nNodesX.toNat ≤ 0x4000000 ∧ ch.nPoolX.toNat ≤ 0x4000000 ∧
-      ph.layout.poolOff + 4 * nPPool.toNat ≤ probBs.length ∧
-      ch.layout.nodeXOff + 16 * ch.nNodesX.toNat ≤ certBs.length ∧
-      ch.layout.poolXOff + 4 * ch.nPoolX.toNat ≤ certBs.length ∧
-      nPNodes.toNat ≤ 0x4000000 ∧ nPPool.toNat ≤ 0x4000000 ∧ totSorts.toNat ≤ 0x8000000 ∧
+/-- `sc_dt_has_dtid(prob_ptr, sort_off, dt_off, n_dt, want_dtid)`: returns 1-based index of the
+first `DtDeclWire` in `prob.dts` whose sort is `.dt want_dtid`, or `0` if none exists. -/
+def scDtHasDtidSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, sortOff, dtOff, nDt, wantDtid, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      dtOff.toNat = prob.hdr.layout.dtOff ∧
+      nDt.toNat = prob.dtRaw.size ∧
+      ∀ (r : BitVec 64),
+        (r = 0#64 →
+          ∀ dw ∈ prob.dts.toList, ∀ sr, prob.sorts[dw.sortId.toNat]? = some sr →
+            sr.kind = .dt → sr.a.toNat ≠ wantDtid.toNat) →
+        (r ≠ 0#64 →
+          ∃ d < prob.dts.size, r.toNat = d + 1 ∧
+            ∃ dw sr, prob.dts[d]? = some dw ∧ prob.sorts[dw.sortId.toNat]? = some sr ∧
+              sr.kind = .dt ∧ sr.a.toNat = wantDtid.toNat ∧
+            ∀ j < d, ∀ dw' sr', prob.dts[j]? = some dw' →
+              prob.sorts[dw'.sortId.toNat]? = some sr' →
+              sr'.kind = .dt → sr'.a.toNat ≠ wantDtid.toNat) →
+        Q (r, ⟨⟩) m
+
+/-- `sc_dt_sym_count(prob_ptr, dt_off, n_dt, target_sym)`: counts occurrences of `target_sym` in
+`allDtSyms prob` (saturated at `2`). -/
+def scDtSymCountSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, dtOff, nDt, targetSym, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      dtOff.toNat = prob.hdr.layout.dtOff ∧
+      nDt.toNat = prob.dtRaw.size ∧
+      ∀ (cnt : BitVec 64),
+        (cnt = 1#64 → (allDtSyms prob).count targetSym.toNat = 1) →
+        Q (cnt, ⟨⟩) m
+
+/-- `sc_dt_validate_ctor(prob_ptr, dt_off, dsid, cpos)`: checks `validateDtCtorSorts?` and
+symbol uniqueness for the constructor record at word offset `cpos` of `PROB.DT`. -/
+def scDtValidateCtorSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, dtOff, dsid, cpos, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (sr : SortRec) (cw : DtCtorWire)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ DagWf (probToDag prob) ∧
+      dtOff.toNat = prob.hdr.layout.dtOff ∧
+      prob.sorts[dsid.toNat]? = some sr ∧ sr.kind = .dt ∧
+      cpos.toNat + 2 + cw.selSyms.size ≤ prob.dtRaw.size ∧
+      prob.dtRaw[cpos.toNat]? = some cw.ctorSym ∧
+      prob.dtRaw[cpos.toNat + 1]? = some (UInt32.ofNat cw.selSyms.size) ∧
+      (∀ j < cw.selSyms.size, prob.dtRaw[cpos.toNat + 2 + j]? = cw.selSyms[j]?) ∧
       ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
         (rc = 1#64 →
-          CertNodesWireValid probBs certBs
-            ch.layout.nodeXOff ch.layout.poolXOff ph.layout.poolOff
-            nPNodes.toNat nPPool.toNat ch.nNodesX.toNat ch.nPoolX.toNat totSorts.toNat) →
+          (∃ argSorts,
+            validateDtCtorSorts? prob (UInt32.ofNat dsid.toNat) sr.a.toNat cw = some argSorts) ∧
+          (allDtSyms prob).count cw.ctorSym.toNat = 1 ∧
+          (∀ sel ∈ cw.selSyms.toList, (allDtSyms prob).count sel.toNat = 1)) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_dt_sort_inhab(prob_ptr, sort_off, dt_off, n_dt, sid, inhab_mask)`: returns `1` only if
+`resolveSort prob.sorts sid` is inhabited under `(declared, inhab)`. -/
+def scDtSortInhabSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, sortOff, dtOff, nDt, sid, inhabMask, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (declared inhab : List Nat)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ DagWf (probToDag prob) ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      dtOff.toNat = prob.hdr.layout.dtOff ∧
+      nDt.toNat = prob.dtRaw.size ∧
+      sid.toNat < prob.sorts.size ∧ prob.dts.size ≤ 64 ∧
+      (∀ d < prob.dts.size, ∀ dw sr, prob.dts[d]? = some dw →
+        prob.sorts[dw.sortId.toNat]? = some sr → sr.kind = .dt → sr.a.toNat ∈ declared) ∧
+      (∀ d < prob.dts.size, ((inhabMask >>> BitVec.ofNat 64 d) &&& 1#64) = 1#64 →
+        ∃ dw sr, prob.dts[d]? = some dw ∧ prob.sorts[dw.sortId.toNat]? = some sr ∧
+          sr.kind = .dt ∧ sr.a.toNat ∈ inhab) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∀ σ, resolveSort prob.sorts sid.toNat = some σ →
+            sortInhabitedWith declared inhab σ = true) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_dt_ctor_inhab(prob_ptr, sort_off, dt_off, n_dt, csym, inhab_mask)`: returns `1` only if
+every argument sort of constructor `csym` is inhabited under `(declared, inhab)`. -/
+def scDtCtorInhabSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, sortOff, dtOff, nDt, csym, inhabMask, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (sym : SymRec) (declared inhab : List Nat)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ DagWf (probToDag prob) ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      dtOff.toNat = prob.hdr.layout.dtOff ∧
+      nDt.toNat = prob.dtRaw.size ∧
+      prob.syms[csym.toNat]? = some sym ∧
+      sym.argPoolOff.toNat + sym.arity.toNat ≤ prob.pool.size ∧
+      (∀ j < sym.arity.toNat, ∃ asid, prob.pool[sym.argPoolOff.toNat + j]? = some asid ∧
+        asid.toNat < prob.sorts.size) ∧
+      prob.dts.size ≤ 64 ∧
+      (∀ d < prob.dts.size, ∀ dw sr, prob.dts[d]? = some dw →
+        prob.sorts[dw.sortId.toNat]? = some sr → sr.kind = .dt → sr.a.toNat ∈ declared) ∧
+      (∀ d < prob.dts.size, ((inhabMask >>> BitVec.ofNat 64 d) &&& 1#64) = 1#64 →
+        ∃ dw sr, prob.dts[d]? = some dw ∧ prob.sorts[dw.sortId.toNat]? = some sr ∧
+          sr.kind = .dt ∧ sr.a.toNat ∈ inhab) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∀ argSorts,
+            resolveSortList prob.sorts prob.pool sym.argPoolOff.toNat sym.arity.toNat =
+              some argSorts →
+            argSorts.all (sortInhabitedWith declared inhab) = true) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_validate_dt_decls(prob_ptr)`: establishes `DtDeclsWf prob` on `rc = 1`. -/
+def scValidateDtDeclsSpec : Spec [i64] [i64] :=
+  fun ⟨probPtr, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ DagWf (probToDag prob) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 → DtDeclsWf prob) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_validate_prob_ext_closed(prob_ptr)`: establishes `ProbExtClosed prob` on `rc = 1`. -/
+def scValidateProbExtClosedSpec : Spec [i64] [i64] :=
+  fun ⟨probPtr, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 → ProbExtClosed prob) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_validate_cert_nodes(cert_ptr, n_pnodes, total_sorts)`:
+validates `CertNodesWireValid` for `CERT.NODEX` using 0-based `CERT.POOLX` / `CERT.LITX`. -/
+def scValidateCertNodesSpec : Spec [i64, i64, i64] [i64] :=
+  fun ⟨certPtr, nPNodes, totSorts, ⟨⟩⟩ m Q _ =>
+    ∃ (certBs : List UInt8) (R : Mem 64 → Prop),
+      (bytes certPtr certBs ⋆ R) m ∧
+      64 ≤ certBs.length ∧ certBs.length < 2 ^ 60 ∧
+      let ch := certHdrFromBs certBs
+      ch.nNodesX.toNat ≤ 0x4000000 ∧ ch.nPoolX.toNat ≤ 0x4000000 ∧
+      ch.nLitX.toNat ≤ 0x4000000 ∧
+      ch.layout.nodeXOff + 16 * ch.nNodesX.toNat ≤ certBs.length ∧
+      ch.layout.poolXOff + 4 * ch.nPoolX.toNat ≤ certBs.length ∧
+      nPNodes.toNat ≤ 0x4000000 ∧ totSorts.toNat ≤ 0x8000000 ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          CertNodesWireValid certBs ch.layout.nodeXOff ch.layout.poolXOff
+            nPNodes.toNat ch.nNodesX.toNat ch.nPoolX.toNat ch.nLitX.toNat totSorts.toNat) →
         Q (rc, ⟨⟩) m
 
 /-- `sc_validate_steps(cert_ptr, step_off, step_words, n_steps, total_nodes)`:
@@ -200,6 +338,67 @@ def scValidateStepsSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
       decodeU32Array? bs stepOff.toNat stepWords.toNat = some stepWs ∧
       ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
         (rc = 1#64 → StepsValidFrom stepWs totNodes.toNat nSteps.toNat 0 0) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_lit_typed(prob_ptr, a0, a1, op, rkind)`: checks literal slice bounds and canonical
+encoding (`intPos`, non-zero `intNeg`, `bvLit`, canonical `realLit`). -/
+def scCheckLitTypedSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, a0, a1, op, rkind, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (sr : SortRec) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      a0.toNat < 2 ^ 32 ∧ a1.toNat < 2 ^ 32 ∧ op.toNat < 2 ^ 16 ∧
+      rkind.toNat = sr.kind.toUInt32.toNat ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          a0.toNat + a1.toNat ≤ prob.lits.size ∧
+          ((UInt16.ofNat op.toNat = NodeOp.intPos.toUInt16 ∧ sr.kind = .int) ∨
+           (UInt16.ofNat op.toNat = NodeOp.intNeg.toUInt16 ∧ sr.kind = .int ∧
+              0 < decodeLimbsNat prob.lits a0.toNat a1.toNat) ∨
+           (UInt16.ofNat op.toNat = NodeOp.bvLit.toUInt16 ∧ sr.kind = .bv) ∨
+           (UInt16.ofNat op.toNat = NodeOp.realLit.toUInt16 ∧ sr.kind = .real ∧
+              (limbsToRat?
+                (prob.lits.extract a0.toNat (a0.toNat + a1.toNat)).toList).isSome = true))) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_binder_pool(prob_ptr, sym_off, node_off, pool_off, a0, nv)`: checks that all `nv`
+entries at `pool[a0 ..< a0 + nv]` are `.symRef` `.varSym` `NodeId`s. -/
+def scCheckBinderPoolSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, symOff, nodeOff, poolOff, a0, nv, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      symOff.toNat = prob.hdr.layout.symOff ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      a0.toNat + nv.toNat ≤ prob.pool.size ∧
+      (∀ k < nv.toNat, ∃ vtid, prob.pool[a0.toNat + k]? = some vtid ∧
+        vtid.toNat < prob.nodes.size) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∀ k < nv.toNat, ∃ vtid, prob.pool[a0.toNat + k]? = some vtid ∧
+            ∃ vn, prob.nodes[vtid.toNat]? = some vn ∧
+              vn.ar = .symRef ∧ vn.op = NodeOp.symRef.toUInt16 ∧ vn.a1 = 0 ∧
+              ∃ srec, prob.syms[vn.a0.toNat]? = some srec ∧
+                srec.kind = .varSym ∧ srec.arity = 0 ∧ srec.retSort = vn.sortId) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_dt_tester_sym(prob_ptr, sym_off, pool_off, a1)`: checks that `a1 < prob.syms.size`
+and `prob.syms[a1]` has in-bounds `retSort` and arg-sort pool slice. -/
+def scCheckDtTesterSymSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, symOff, poolOff, a1, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      symOff.toNat = prob.hdr.layout.symOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∃ dsym : SymRec, prob.syms[a1.toNat]? = some dsym ∧
+            dsym.retSort.toNat < prob.sorts.size ∧
+            dsym.argPoolOff.toNat + dsym.arity.toNat ≤ prob.pool.size ∧
+            ∀ k < dsym.arity.toNat, ∃ asid, prob.pool[dsym.argPoolOff.toNat + k]? = some asid ∧
+              asid.toNat < prob.sorts.size) →
         Q (rc, ⟨⟩) m
 
 /-- `sc_check_node_typed_one(prob_ptr, i, sort_off, sym_off, node_off, pool_off)`:
@@ -246,8 +445,19 @@ theorem scValidateSymsSpec_xfree : scValidateSymsSpec.XFree := fun _ _ _ _ _ h =
 theorem scValidateIdsLtSpec_xfree : scValidateIdsLtSpec.XFree := fun _ _ _ _ _ h => h
 theorem scValidateProbNodesSpec_xfree : scValidateProbNodesSpec.XFree := fun _ _ _ _ _ h => h
 theorem scValidateDtSpec_xfree : scValidateDtSpec.XFree := fun _ _ _ _ _ h => h
+theorem scDtHasDtidSpec_xfree : scDtHasDtidSpec.XFree := fun _ _ _ _ _ h => h
+theorem scDtSymCountSpec_xfree : scDtSymCountSpec.XFree := fun _ _ _ _ _ h => h
+theorem scDtValidateCtorSpec_xfree : scDtValidateCtorSpec.XFree := fun _ _ _ _ _ h => h
+theorem scDtSortInhabSpec_xfree : scDtSortInhabSpec.XFree := fun _ _ _ _ _ h => h
+theorem scDtCtorInhabSpec_xfree : scDtCtorInhabSpec.XFree := fun _ _ _ _ _ h => h
+theorem scValidateDtDeclsSpec_xfree : scValidateDtDeclsSpec.XFree := fun _ _ _ _ _ h => h
+theorem scValidateProbExtClosedSpec_xfree : scValidateProbExtClosedSpec.XFree :=
+  fun _ _ _ _ _ h => h
 theorem scValidateCertNodesSpec_xfree : scValidateCertNodesSpec.XFree := fun _ _ _ _ _ h => h
 theorem scValidateStepsSpec_xfree : scValidateStepsSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckLitTypedSpec_xfree : scCheckLitTypedSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckBinderPoolSpec_xfree : scCheckBinderPoolSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckDtTesterSymSpec_xfree : scCheckDtTesterSymSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckNodeTypedOneSpec_xfree : scCheckNodeTypedOneSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckProbTypedSpec_xfree : scCheckProbTypedSpec.XFree := fun _ _ _ _ _ h => h
 

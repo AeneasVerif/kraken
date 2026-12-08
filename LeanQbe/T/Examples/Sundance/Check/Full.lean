@@ -149,9 +149,12 @@ u64 sundance_check_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
     facts[s] = (u32)concl;
     if (concl < n_pnodes) {
       u64 crec = node_off + concl * 16ULL;
+      u64 ca0 = sc_rd32(prob_ptr, crec);
+      u64 ca1 = sc_rd32(prob_ptr, crec + 4ULL);
       u64 cw2 = sc_rd32(prob_ptr, crec + 8ULL);
       u64 csid = sc_rd32(prob_ptr, crec + 12ULL);
       if ((cw2 & 0xFFFFULL) == SC_OP_BOOL_FALSE && (cw2 >> 16ULL) == SC_AR_INLINE0 &&
+          ca0 == 0ULL && ca1 == 0ULL &&
           sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL) == SC_SORT_BOOL) {
         return 1ULL;
       }

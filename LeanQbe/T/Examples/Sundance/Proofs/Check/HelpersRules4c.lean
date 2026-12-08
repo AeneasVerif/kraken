@@ -84,10 +84,13 @@ private theorem quant_node_typed_info {prob : SundanceProb} (hwf : ProbDagWf pro
     (hqLt : qTid < prob.nodes.size) (hnq : prob.nodes[qTid]? = some nq)
     (hoQ : nq.op = NodeOp.forallOp.toUInt16 ∨ nq.op = NodeOp.existsOp.toUInt16)
     (haQ : nq.ar = .pooled) :
-    0 < nq.a1.toNat ∧
+    2 ≤ nq.a1.toNat ∧
     nq.a0.toNat + nq.a1.toNat ≤ prob.pool.size ∧
-    (∀ k < nq.a1.toNat - 1, ∃ vsym, prob.pool[nq.a0.toNat + k]? = some vsym ∧
-      ∃ srec, prob.syms[vsym.toNat]? = some srec ∧ srec.retSort.toNat < prob.sorts.size) ∧
+    (∀ k < nq.a1.toNat - 1, ∃ vtid, prob.pool[nq.a0.toNat + k]? = some vtid ∧
+      ∃ vn, prob.nodes[vtid.toNat]? = some vn ∧
+        vn.ar = .symRef ∧ vn.op = NodeOp.symRef.toUInt16 ∧ vn.a1 = 0 ∧
+        ∃ srec, prob.syms[vn.a0.toNat]? = some srec ∧
+          srec.kind = .varSym ∧ srec.arity = 0 ∧ srec.retSort = vn.sortId) ∧
     (∃ bodyTid, prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid ∧
       bodyTid.toNat < qTid) := by
   have hpb := pool_bound_of_typed_pooled htyp hqLt hnq haQ
@@ -95,47 +98,48 @@ private theorem quant_node_typed_info {prob : SundanceProb} (hwf : ProbDagWf pro
   rw [hnq, Option.some.injEq] at hnq'; subst nq'
   rw [haQ] at hbody
   obtain ⟨_, hcases⟩ := hbody
-  have hqInfo : 0 < nq.a1.toNat ∧
-      ∀ k < nq.a1.toNat - 1, ∃ vsym, prob.pool[nq.a0.toNat + k]? = some vsym ∧
-        ∃ srec, prob.syms[vsym.toNat]? = some srec ∧ srec.retSort.toNat < prob.sorts.size := by
-    rcases hcases with ⟨_, hpos, _, hvars⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩
-    · exact ⟨hpos, hvars⟩
+  have hqInfo : 2 ≤ nq.a1.toNat ∧
+      ∀ k < nq.a1.toNat - 1, ∃ vtid, prob.pool[nq.a0.toNat + k]? = some vtid ∧
+        ∃ vn, prob.nodes[vtid.toNat]? = some vn ∧
+          vn.ar = .symRef ∧ vn.op = NodeOp.symRef.toUInt16 ∧ vn.a1 = 0 ∧
+          ∃ srec, prob.syms[vn.a0.toNat]? = some srec ∧
+            srec.kind = .varSym ∧ srec.arity = 0 ∧ srec.retSort = vn.sortId := by
+    rcases hcases with ⟨_, hge2, _, hvars⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩
+    · exact ⟨hge2, hvars⟩
     · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
     · rcases ho with ho | ho | ho <;> rcases hoQ with h | h <;>
         (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
     · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
     · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
-  have hpos := hqInfo.1
+  have hge2 := hqInfo.1
   have hlast : nq.a0.toNat + (nq.a1.toNat - 1) < prob.pool.size := by omega
   have hbp : prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? =
       some prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)] := Array.getElem?_eq_getElem hlast
-  have hmem : ((probToDag prob).pool.getD (nq.a0.toNat + nq.a1.toNat - 1) 0).toNat ∈
+  have hmem : (prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]'hlast).toNat ∈
       dagNodeChildIds (probToDag prob) nq := by
-    unfold dagNodeChildIds; rw [haQ]
-    rcases hoQ with h | h
-    · rw [h, NodeOp.ofUInt16?_toUInt16]; simp [hpos]
-    · rw [h, NodeOp.ofUInt16?_toUInt16]; simp [hpos]
+    unfold dagNodeChildIds; rw [haQ]; simp only [probToDag, List.mem_map]
+    refine ⟨prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]'hlast, ?_, rfl⟩
+    rw [Array.mem_toList_iff, Array.mem_iff_getElem]
+    refine ⟨nq.a1.toNat - 1, by simp only [Array.size_extract]; omega, ?_⟩
+    rw [Array.getElem_extract]
   have hlt := (hwf.1.2 qTid hqLt nq hnq).2.2 _ hmem
-  have hidx : nq.a0.toNat + nq.a1.toNat - 1 = nq.a0.toNat + (nq.a1.toNat - 1) := by omega
-  rw [hidx] at hlt
-  have hgd : (probToDag prob).pool.getD (nq.a0.toNat + (nq.a1.toNat - 1)) 0 =
-      prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)] := by
-    simp [probToDag, Array.getD_eq_getD_getElem?, hbp]
-  rw [hgd] at hlt
-  exact ⟨hpos, hpb, hqInfo.2, _, hbp, hlt⟩
+  exact ⟨hge2, hpb, hqInfo.2, _, hbp, hlt⟩
 
 private theorem dt_concl_sound_of_eval {prob : SundanceProb} {cert : SundanceCert}
     {factTerms : List (BitVec 32)} {stepIdx : Nat} {step : DecodedStep} {conclBv : BitVec 64}
+    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
     (hstep0 : cert.steps[stepIdx]? = some step)
     (hconclEq : conclBv.toNat = step.hdr.concl.toNat)
-    (hconclLt : conclBv.toNat < 2 ^ 32)
+    (hconclLt : conclBv.toNat < prob.nodes.size)
+    (hconcl32 : conclBv.toNat < 2 ^ 32)
     (heval : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
       DtModelAxioms (probToSig prob) (probToDtDecls prob) M →
       evalBoolNode (probToDag prob) M ρ (UInt32.ofNat conclBv.toNat)) :
     StepConclSound prob cert factTerms stepIdx := by
-  refine ⟨step, hstep0, fun M hM _ => ?_⟩
+  apply stepConclSound_of_probDag hwf htyp hstep0 (by omega)
+  intro M hM _
   have hc : UInt32.ofNat conclBv.toNat = step.hdr.concl :=
-    u32_eq_of_toNat (by rw [u32_ofNat_toNat hconclLt, hconclEq])
+    u32_eq_of_toNat (by rw [u32_ofNat_toNat hconcl32, hconclEq])
   have h1 := heval M (defaultVarEnv M) hM.1
   rwa [hc] at h1
 
@@ -261,7 +265,7 @@ private theorem sc_check_dt_quant_dt (Γ : Env)
             fcall hDtSplit; rename_i rcS hrcS01 hrcSOk; fsteps_nogrp
             tactic =>
               exact hQ' rcS hrcS01 fun h1 =>
-                dt_concl_sound_of_eval hstep0 hconclEq (by omega) (hrcSOk h1)
+                dt_concl_sound_of_eval hwf htyp hstep0 hconclEq hconclLt (by omega) (hrcSOk h1)
           · tactic =>
               rintro J1 hJ1
               refine wp_let_cmp_eq_imm_split (fun _ => by simp only [wp]; exact hJ1 () trivial)
@@ -274,7 +278,8 @@ private theorem sc_check_dt_quant_dt (Γ : Env)
                   fcall hDtCore; rename_i rcK hrcK01 hrcKOk; fsteps_nogrp
                   tactic =>
                     exact hQ' rcK hrcK01 fun h1 =>
-                      dt_concl_sound_of_eval hstep0 hconclEq (by omega) (hrcKOk h1)
+                      dt_concl_sound_of_eval hwf htyp hstep0 hconclEq hconclLt
+                        (by omega) (hrcKOk h1)
               · rintro J2 hJ2
                 refine wp_let_cmp_eq_imm_split (fun _ => by simp only [wp]; exact hJ2 () trivial)
                   fun hne2 => ?_
@@ -297,7 +302,8 @@ private theorem sc_check_dt_quant_dt (Γ : Env)
                     by dsimp only [Arg.val]; rw [hargSz, hnaW]; congr 2; rw [hsoffEq]; omega,
                     fun rcC hrcC01 hrcCOk =>
                       hQ' rcC hrcC01 fun h1 =>
-                        dt_concl_sound_of_eval hstep0 hconclEq (by omega) (hrcCOk h1)⟩,
+                        dt_concl_sound_of_eval hwf htyp hstep0 hconclEq hconclLt
+                          (by omega) (hrcCOk h1)⟩,
                   fun _ _ h => h, fun _ _ _ _ h => h⟩
 
 private theorem wp_let_mul_imm {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
@@ -388,7 +394,7 @@ private theorem wp_dt_quant_subst_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
     (hnoEq : nodeOff.toNat = prob.hdr.layout.nodeOff)
     (hpoEq : poolOff.toNat = prob.hdr.layout.poolOff)
     (hqLt : qTidBv.toNat < prob.nodes.size) (hinstLt : instBv.toNat < prob.nodes.size)
-    (hnaPos : 1 ≤ naBv.toNat) (hargsB : argsOff.toNat + 4 * naBv.toNat ≤ certBytes.length)
+    (_hnaPos : 1 ≤ naBv.toNat) (hargsB : argsOff.toNat + 4 * naBv.toNat ≤ certBytes.length)
     (hwant : wantOp = 0x00A0#64 ∨ wantOp = 0x00A1#64)
     (hm : (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) mem)
     (hret0 : Q (0#64, ()) mem)
@@ -396,7 +402,7 @@ private theorem wp_dt_quant_subst_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
       (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) m' →
       (rc = 1#64 →
         ∃ nq, prob.nodes[qTidBv.toNat]? = some nq ∧
-          nq.op.toNat = wantOp.toNat ∧ nq.ar = .pooled ∧ 0 < nq.a1.toNat ∧
+          nq.op.toNat = wantOp.toNat ∧ nq.ar = .pooled ∧ 2 ≤ nq.a1.toNat ∧
           ∃ bodyTid, prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? = some bodyTid ∧
           ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
             ∃ (vs : List (Nat × SmtSort)) (args : M.Args (vs.map Prod.snd)),
@@ -517,7 +523,7 @@ private theorem wp_dt_quant_subst_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
       rfl, hinv, htyp, by change bodyBv.toNat < _; omega, hinstLt,
       by change qpoBv.toNat + (qlenBv - 1).toNat ≤ _; omega,
       by change (argsOff + 4).toNat + 4 * (qlenBv - 1).toNat ≤ _; rw [htoffE, hnvE]; omega,
-      by change ∀ k < (qlenBv - 1).toNat, ∃ vsym, prob.pool[qpoBv.toNat + k]? = some vsym ∧ _
+      by change ∀ k < (qlenBv - 1).toNat, ∃ vtid, prob.pool[qpoBv.toNat + k]? = some vtid ∧ _
          rw [hqpoE, hnvE]; exact hqVars, hm,
       fun rc m' h01 hm' hok => hQ rc m' h01 hm' fun h1 =>
         ⟨nq, hnq, hqopNat, haQ, hqPos, bodyTid, hbodyP, fun M ρ => by
@@ -712,7 +718,7 @@ private theorem sc_check_dt_quant_inst (Γ : Env)
                             have hoQ : nq.op = NodeOp.forallOp.toUInt16 :=
                               u16_eq_of_toNat (by simpa [NodeOp.toUInt16] using hqopN)
                             refine ⟨⟨step, qOp, hstep0, hqOp, Or.inr hqIs⟩,
-                              step, hstep0, fun M _ _ => ?_⟩
+                              stepConclSound_of_probDag hwf htyp hstep0 (by omega) fun M _ _ => ?_⟩
                             obtain ⟨vs, args, hvs, hsubst⟩ := hsub M (defaultVarEnv M)
                             rw [hinstEq] at hsubst
                             exact quant_instantiate_of_subst hwf htyp M (defaultVarEnv M) hnc hoO
@@ -896,7 +902,8 @@ private theorem wp_dt_quant_skolem_body {Γ : Env} {Q : Post [i64]} {X : XPost} 
       obtain ⟨nq, hnq, hqopN, haQ, hqPos, bodyTid, hbodyP, hsub⟩ := hok h1
       have hoQ : nq.op = NodeOp.existsOp.toUInt16 :=
         u16_eq_of_toNat (by simpa [NodeOp.toUInt16] using hqopN)
-      refine ⟨⟨step, qOp, hstep0, hqOp, Or.inr hqIs⟩, step, hstep0, fun M _ _ => ?_⟩
+      refine ⟨⟨step, qOp, hstep0, hqOp, Or.inr hqIs⟩,
+        stepConclSound_of_probDag hwf htyp hstep0 (by omega) fun M _ _ => ?_⟩
       obtain ⟨vs, args, hvs, hsubst⟩ := hsub M (defaultVarEnv M)
       rw [hiEq] at hsubst
       exact quant_exists_intro_of_subst hwf htyp M (defaultVarEnv M)

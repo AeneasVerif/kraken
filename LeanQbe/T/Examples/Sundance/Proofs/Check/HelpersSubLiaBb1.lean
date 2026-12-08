@@ -428,7 +428,7 @@ private def BbLeafHypLoopInv (st : SundanceStateView) (prob : SundanceProb) (cer
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx,
             let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           (∀ d < depth,
@@ -577,7 +577,7 @@ private theorem bb_leaf_valid_sound {prob : SundanceProb}
       ∃ h, linHypFromBytes (sliceBytes lpBytes (8 * p) (8 * (1 + 2 * nt))) = some h ∧
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           (∀ d < depth,
@@ -589,7 +589,7 @@ private theorem bb_leaf_valid_sound {prob : SundanceProb}
             (mkLfkIntCtx prob M (defaultVarEnv M) (vmapListFromBytes vmapBytes nVars) nVars) h) :
     ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       BbTreeValid (probToDag prob) M (defaultVarEnv M) nodes idx
@@ -709,7 +709,7 @@ private theorem wp_justify_lfk_hyp_bb {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         let vmap := vmapListFromBytes vmapBytes nVars
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
           let _ : RealField M.R := M.realField
@@ -894,7 +894,7 @@ private theorem bbLeafHypLoopInv_snoc {st : SundanceStateView} {prob : SundanceP
       ∃ h, linHypFromBytes (sliceBytes lpBytes (8 * p) (8 * (1 + 2 * nt))) = some h ∧
         ∀ (M : Model (probToSig prob)), evalProb prob M →
           (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-            raw ≠ 0xFFFFFFFF#32 →
+            raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
             evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
           ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
           (∀ d < depth,
@@ -909,7 +909,7 @@ private theorem bbLeafHypLoopInv_snoc {st : SundanceStateView} {prob : SundanceP
       some hyp)
     (hhypHolds : ∀ (M : Model (probToSig prob)), evalProb prob M →
       (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-        raw ≠ 0xFFFFFFFF#32 →
+        raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
         evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
       ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) concl →
       (∀ d < depth,
@@ -1169,7 +1169,7 @@ theorem sc_check_bb_leaf_wp (Γ : Env)
               array (t := i64) pathPtr pathWs ⋆ region leafWork leafWLen ⋆ Floop) mlJ ∧
             ∀ (M : Model (probToSig prob)), evalProb prob M →
               (∀ k < stepIdx, let raw := factTerms.getD k 0xFFFFFFFF#32
-                raw ≠ 0xFFFFFFFF#32 →
+                raw ≠ 0xFFFFFFFF#32 → raw.toNat < prob.nodes.size →
                 evalBoolNode (probToDag prob) M (defaultVarEnv M) (UInt32.ofBitVec raw)) →
               ¬ evalBoolNode (probToDag prob) M (defaultVarEnv M) step.hdr.concl →
               (∀ d < depthBv.toNat,

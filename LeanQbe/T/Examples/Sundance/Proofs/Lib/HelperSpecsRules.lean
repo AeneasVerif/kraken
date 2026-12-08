@@ -197,7 +197,7 @@ def scDtTermCtorSpec : Spec [i64, i64, i64, i64] [i64] :=
       ∀ (r : BitVec 64),
         (r ≠ 0xFFFFFFFF#64 →
           ∃ n : NodeRec, prob.nodes[tid.toNat]? = some n ∧
-            (((n.ar = .inline0 ∨ n.ar = .symRef) ∧ n.op = NodeOp.symRef.toUInt16 ∧
+            ((n.ar = .symRef ∧ n.op = NodeOp.symRef.toUInt16 ∧
                 ∃ sr, prob.syms[n.a0.toNat]? = some sr ∧ sr.kind ≠ .varSym ∧
                   r.toNat = n.a0.toNat) ∨
              (n.ar = .symApp ∧ n.op = NodeOp.symApp.toUInt16 ∧ 1 ≤ n.a1.toNat ∧
@@ -271,8 +271,11 @@ def scCheckSubstIterSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       bodyTid.toNat < prob.nodes.size ∧ instTid.toNat < prob.nodes.size ∧
       bpo.toNat + nv.toNat ≤ prob.pool.size ∧
       targsOff.toNat + 4 * nv.toNat ≤ certBytes.length ∧
-      (∀ k < nv.toNat, ∃ vsym, prob.pool[bpo.toNat + k]? = some vsym ∧
-        ∃ srec, prob.syms[vsym.toNat]? = some srec ∧ srec.retSort.toNat < prob.sorts.size) ∧
+      (∀ k < nv.toNat, ∃ vtid, prob.pool[bpo.toNat + k]? = some vtid ∧
+        ∃ vn, prob.nodes[vtid.toNat]? = some vn ∧
+          vn.ar = .symRef ∧ vn.op = NodeOp.symRef.toUInt16 ∧ vn.a1 = 0 ∧
+          ∃ srec, prob.syms[vn.a0.toNat]? = some srec ∧
+            srec.kind = .varSym ∧ srec.arity = 0 ∧ srec.retSort = vn.sortId) ∧
       (CheckMem st probBytes certBytes factTerms scopeWs litMapWs ⋆ R) m ∧
       ∀ (rc : BitVec 64) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →

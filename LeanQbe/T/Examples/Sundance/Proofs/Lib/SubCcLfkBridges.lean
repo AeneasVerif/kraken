@@ -210,7 +210,8 @@ theorem evalDagNode_symApp_1 {prob : SundanceProb} (hwf : ProbDagWf prob)
     rw [hex]; simp only [ha1, show 1 ≤ 2 by decide, ↓reduceIte, List.mem_map]
     exact ⟨a0, List.mem_cons_self, rfl⟩
   rw [evalDagNode_symApp (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by omega)]
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by omega)
+    (by dsimp only [probToDag]; omega)]
   have hgd : ((probToDag prob).pool.getD n.a0.toNat 0).toNat = csym.toNat := by
     simp [probToDag, Array.getD_eq_getD_getElem?, hp0]
   have hex' : ((probToDag prob).pool.extract (n.a0.toNat + 1) (n.a0.toNat + n.a1.toNat)).toList =
@@ -268,7 +269,8 @@ theorem evalDagNode_symApp_2 {prob : SundanceProb} (hwf : ProbDagWf prob)
   have ha0Lt : a0.toNat < tid := hch a0 (by simp)
   have ha1Lt : a1.toNat < tid := hch a1 (by simp)
   rw [evalDagNode_symApp (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by omega)]
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by omega)
+    (by dsimp only [probToDag]; omega)]
   have hgd : ((probToDag prob).pool.getD n.a0.toNat 0).toNat = csym.toNat := by
     simp [probToDag, Array.getD_eq_getD_getElem?, hp0]
   have hex' : ((probToDag prob).pool.extract (n.a0.toNat + 1) (n.a0.toNat + n.a1.toNat)).toList =
@@ -611,14 +613,35 @@ theorem evalRealNode_of_typed {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp
   subst this
   unfold evalRealNode; rw [hev]
 
+theorem evalIntNode_lit_zero {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
+    {tid : Nat} {n : NodeRec} {sr : SortRec}
+    (hn : prob.nodes[tid]? = some n) (hop : n.op = NodeOp.intPos.toUInt16)
+    (har : n.ar = .literal) (ha1 : n.a1.toNat = 0) (hle : n.a0.toNat ≤ prob.lits.size)
+    (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hi : sr.kind = .int) :
+    evalIntNode prob M ρ tid = 0 := by
+  have hσ := resolveSort_kind_int hsr hi
+  have hle' : n.a0.toNat + n.a1.toNat ≤ prob.lits.size := by omega
+  have hmag : decodeLimbsNat prob.lits n.a0.toNat n.a1.toNat = 0 := by
+    rw [ha1]; rfl
+  unfold evalIntNode
+  have hev : evalDagNode (probToDag prob) M ρ tid = some ⟨.int, (0 : Int)⟩ := by
+    conv => lhs; unfold evalDagNode
+    simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hle', hmag]
+  rw [hev]
+
 theorem evalIntNode_lit {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
     {tid : Nat} {n : NodeRec} {sr : SortRec} {w : UInt64}
     (hn : prob.nodes[tid]? = some n) (har : n.ar = .literal) (ha1 : n.a1.toNat = 1)
     (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hi : sr.kind = .int)
     (hlit : prob.lits[n.a0.toNat]? = some w) :
     (n.op = NodeOp.intPos.toUInt16 → evalIntNode prob M ρ tid = (w.toNat : Int)) ∧
-    (n.op = NodeOp.intNeg.toUInt16 → evalIntNode prob M ρ tid = -(w.toNat : Int)) := by
+    (n.op = NodeOp.intNeg.toUInt16 → 0 < w.toNat →
+      evalIntNode prob M ρ tid = -(w.toNat : Int)) := by
   have hσ := resolveSort_kind_int hsr hi
+  have hle : n.a0.toNat + n.a1.toNat ≤ prob.lits.size := by
+    cases Nat.lt_or_ge n.a0.toNat prob.lits.size with
+    | inl h => omega
+    | inr h => rw [Array.getElem?_eq_none h] at hlit; cases hlit
   have hmag : decodeLimbsNat prob.lits n.a0.toNat n.a1.toNat = w.toNat := by
     rw [ha1]; unfold decodeLimbsNat decodeLimbsNat
     simp [Array.getD_eq_getD_getElem?, hlit]
@@ -627,40 +650,97 @@ theorem evalIntNode_lit {prob : SundanceProb} (M : Model (probToSig prob)) (ρ :
     unfold evalIntNode
     have hev : evalDagNode (probToDag prob) M ρ tid = some ⟨.int, (w.toNat : Int)⟩ := by
       conv => lhs; unfold evalDagNode
-      simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hmag]
+      simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hle, hmag]
     rw [hev]
-  · intro hop
+  · intro hop hpos
     unfold evalIntNode
     have hev : evalDagNode (probToDag prob) M ρ tid = some ⟨.int, -(w.toNat : Int)⟩ := by
       conv => lhs; unfold evalDagNode
-      simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hmag]
+      simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hle, hmag, hpos]
     rw [hev]
 
-theorem evalRealNode_lit_int {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
-    {tid : Nat} {n : NodeRec} {sr : SortRec} {w0 : UInt64}
+theorem evalRealNode_lit_zero {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
+    {tid : Nat} {n : NodeRec} {sr : SortRec}
     (hn : prob.nodes[tid]? = some n) (hop : n.op = NodeOp.realLit.toUInt16)
-    (har : n.ar = .literal) (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hr : sr.kind = .real)
-    (hl0 : prob.lits[n.a0.toNat]? = some w0)
-    (hcnt : n.a1.toNat = 1 ∨ (n.a1.toNat = 2 ∧ prob.lits[n.a0.toNat + 1]? = some 1)) :
+    (har : n.ar = .literal) (ha1 : n.a1.toNat = 0) (hle : n.a0.toNat ≤ prob.lits.size)
+    (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hr : sr.kind = .real) :
     letI : RealField M.R := M.realField
-    evalRealNode prob M ρ tid = RealField.ofInt w0.toBitVec.toInt := by
+    evalRealNode prob M ρ tid = RealField.ofInt 0 := by
   letI : RealField M.R := M.realField
   have hσ := resolveSort_kind_real hsr hr
-  have hdec : decodeRealLit (R := M.R) prob.lits n.a0.toNat n.a1.toNat =
-      RealField.ofInt w0.toBitVec.toInt := by
-    unfold decodeRealLit
-    rcases hcnt with h1 | ⟨h2, hl1⟩
-    · simp [h1, Array.getD_eq_getD_getElem?, hl0]
-    · simp only [h2, beq_self_eq_true, ↓reduceIte, Array.getD_eq_getD_getElem?, hl0, hl1,
-        Option.getD_some, show (1 : UInt64).toNat = 1 from rfl, show (1 == 0) = false from rfl,
-        Bool.false_eq_true]
-      rw [RealField.ofRat_mkRat _ (by decide), RealField.fromNat_one,
-        Lean.Grind.Field.div_eq_mul_inv, Lean.Grind.Field.inv_one, Lean.Grind.Semiring.mul_one]
+  have hle' : n.a0.toNat + n.a1.toNat ≤ prob.lits.size := by omega
+  have hex : (prob.lits.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList = [] := by
+    rw [ha1, Nat.add_zero]; simp
+  have hdec : decodeRealLit? (R := M.R) prob.lits n.a0.toNat n.a1.toNat =
+      some (RealField.ofInt 0) := by
+    unfold decodeRealLit?
+    simp only [hle', ↓reduceIte, hex, limbsToRat?, Option.map_some]
+    congr 1
+    rw [show (0 : Rat) = mkRat 0 1 by decide, RealField.ofRat_mkRat _ (by decide),
+      RealField.fromNat_one, Lean.Grind.Field.div_eq_mul_inv, Lean.Grind.Field.inv_one,
+      Lean.Grind.Semiring.mul_one]
+  unfold evalRealNode
+  have hev : evalDagNode (probToDag prob) M ρ tid = some ⟨.real, RealField.ofInt 0⟩ := by
+    conv => lhs; unfold evalDagNode
+    simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hle', hdec]
+  rw [hev]
+
+theorem evalRealNode_lit_canon3 {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
+    {tid : Nat} {n : NodeRec} {sr : SortRec} {hdr mag : UInt64}
+    (hn : prob.nodes[tid]? = some n) (hop : n.op = NodeOp.realLit.toUInt16)
+    (har : n.ar = .literal) (ha1 : n.a1.toNat = 3)
+    (hsr : prob.sorts[n.sortId.toNat]? = some sr) (hr : sr.kind = .real)
+    (hl0 : prob.lits[n.a0.toNat]? = some hdr)
+    (hl1 : prob.lits[n.a0.toNat + 1]? = some mag)
+    (hl2 : prob.lits[n.a0.toNat + 2]? = some 1)
+    (hhdr : hdr = 2 ∨ hdr = 3) (hmag : 0 < mag.toNat) :
+    letI : RealField M.R := M.realField
+    evalRealNode prob M ρ tid =
+      RealField.ofInt (if hdr = 3 then -(mag.toNat : Int) else (mag.toNat : Int)) := by
+  letI : RealField M.R := M.realField
+  have hσ := resolveSort_kind_real hsr hr
+  have hle : n.a0.toNat + n.a1.toNat ≤ prob.lits.size := by
+    cases Nat.lt_or_ge (n.a0.toNat + 2) prob.lits.size with
+    | inl h => omega
+    | inr h => rw [Array.getElem?_eq_none h] at hl2; cases hl2
+  have hex : (prob.lits.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList = [hdr, mag, 1] := by
+    rw [ha1]
+    apply List.ext_getElem (by simp; omega)
+    intro k hk1 hk2
+    have hk3 : k < 3 := by simpa using hk2
+    simp only [Array.getElem_toList, Array.getElem_extract]
+    match k with
+    | 0 =>
+      simp only [Nat.add_zero]
+      rw [Array.getElem?_eq_getElem (by omega : n.a0.toNat < prob.lits.size),
+        Option.some.injEq] at hl0; exact hl0
+    | 1 =>
+      rw [Array.getElem?_eq_getElem (by omega : n.a0.toNat + 1 < prob.lits.size),
+        Option.some.injEq] at hl1; exact hl1
+    | 2 =>
+      rw [Array.getElem?_eq_getElem (by omega : n.a0.toNat + 2 < prob.lits.size),
+        Option.some.injEq] at hl2; exact hl2
+  have hmagNe0 : mag ≠ 0 := by intro h; subst h; simp at hmag
+  have hmagPosNe : mag.toNat ≠ 0 := by omega
+  have hdec : decodeRealLit? (R := M.R) prob.lits n.a0.toNat n.a1.toNat =
+      some (RealField.ofInt (if hdr = 3 then -(mag.toNat : Int) else (mag.toNat : Int))) := by
+    unfold decodeRealLit?
+    simp only [hle, ↓reduceIte, hex]
+    have hlr : limbsToRat? [hdr, mag, 1] =
+        some (mkRat (if hdr = 3 then -(mag.toNat : Int) else (mag.toNat : Int)) 1) := by
+      rcases hhdr with rfl | rfl <;>
+        simp [limbsToRat?, splitAtExact, splitAtExactLoop, nonZeroTopLimbB, limbsToNat,
+          hmagNe0, hmagPosNe]
+    rw [hlr, Option.map_some]
+    congr 1
+    rw [RealField.ofRat_mkRat _ (by decide), RealField.fromNat_one,
+      Lean.Grind.Field.div_eq_mul_inv, Lean.Grind.Field.inv_one, Lean.Grind.Semiring.mul_one]
   unfold evalRealNode
   have hev : evalDagNode (probToDag prob) M ρ tid =
-      some ⟨.real, RealField.ofInt w0.toBitVec.toInt⟩ := by
+      some ⟨.real,
+        RealField.ofInt (if hdr = 3 then -(mag.toNat : Int) else (mag.toNat : Int))⟩ := by
     conv => lhs; unfold evalDagNode
-    simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hdec]
+    simp [probToDag, hn, hop, NodeOp.ofUInt16?_toUInt16, hσ, har, hle, hdec]
   rw [hev]
 
 /-- Linear-expression operator evaluation for `Int` (`neg`, `add`, `sub`, `mul`, pooled `add`). -/
@@ -934,15 +1014,16 @@ theorem evalIntNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (hty
     rw [hpkEq]
     have hltI : pk.toNat < tid := by
       apply hchLt pk.toNat
-      unfold dagNodeChildIds; rw [har, hop, NodeOp.ofUInt16?_toUInt16]
+      unfold dagNodeChildIds; rw [har]
       simp only [probToDag, List.mem_map]
       exact ⟨pk, hpkEq ▸ Array.mem_toList_iff.mpr (Array.getElem_mem hk), rfl⟩
     exact ⟨hltI, evalIntNode_of_typed hwf htyp M ρ hck hsk hki⟩
   have hσ := resolveSort_kind_int hsr hpool.1
   unfold evalIntNode
   rw [evalDagNode_pooled_other (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by decide) (by decide)]
-  change (match evalPooledOp M .intAdd (ids.map _) with | some ⟨.int, x⟩ => x | _ => 0) = _
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hpLe (by decide) (by decide)]
+  change (match evalPooledOp (probToDag prob) M .intAdd .int _ (ids.map _) with
+    | some ⟨.int, x⟩ => x | _ => 0) = _
   simp only [evalPooledOp, hmap, Option.map_some]
   suffices ∀ l : List Int, Ints.intAddN l = l.foldr (· + ·) 0 from this _
   intro l; induction l with
@@ -1011,15 +1092,16 @@ theorem evalRealNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (ht
     rw [hpkEq]
     have hltI : pk.toNat < tid := by
       apply hchLt pk.toNat
-      unfold dagNodeChildIds; rw [har, hop, NodeOp.ofUInt16?_toUInt16]
+      unfold dagNodeChildIds; rw [har]
       simp only [probToDag, List.mem_map]
       exact ⟨pk, hpkEq ▸ Array.mem_toList_iff.mpr (Array.getElem_mem hk), rfl⟩
     exact ⟨hltI, evalRealNode_of_typed hwf htyp M ρ hck hsk hkr⟩
   have hσ := resolveSort_kind_real hsr hpool.1
   unfold evalRealNode
   rw [evalDagNode_pooled_other (probToDag prob) M ρ hn
-    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har (by decide) (by decide)]
-  change (match evalPooledOp M .realAdd (ids.map _) with | some ⟨.real, x⟩ => x | _ => 0) = _
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hpLe (by decide) (by decide)]
+  change (match evalPooledOp (probToDag prob) M .realAdd .real _ (ids.map _) with
+    | some ⟨.real, x⟩ => x | _ => 0) = _
   simp only [evalPooledOp, hmap, Option.map_some]
   suffices ∀ l : List M.R, Reals.realAddN l = l.foldr (· + ·) 0 from this _
   intro l; induction l with
