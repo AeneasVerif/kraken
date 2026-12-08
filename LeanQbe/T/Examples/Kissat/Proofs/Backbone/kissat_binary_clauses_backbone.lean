@@ -894,6 +894,239 @@ private theorem bb_top_ui_ws2_reinsert {hp : BitVec 64} {h_a h2 : FullHdr}
     F hp h_a ⋆ R) ma at hm_a
   rwa [ArrSet.insert (a := .work_stk2) (by decide)] at hm_a
 
+private def BbTopBrkPost (F : BackboneExtraFrame) (HFr : FullHdr → FullHdr → Prop)
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (F0 : CNF Nat)
+    (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr) (ext0 : List (BitVec 64))
+    (vs0 : ArrVals) (R : Mem 64 → Prop) (st : BbRndSt) (m' : Mem 64) : Prop :=
+  BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 st.h st.ext st.vs ∧
+  st.cn.toNat ≤ 2 * st.h.cur_vars.toNat ∧
+  (∀ i < st.cn.toNat, (st.vs.work_stk1[i]?.getD 0#32).toNat < 2 * st.h.cur_vars.toNat) ∧
+  (st.res = 1#64 ∨ st.res = 20#64) ∧
+  (st.res = 20#64 → F0.Unsat) ∧
+  (Eq (st.h.At hp) ⋆ array64 (hp - 2304#64) st.ext ⋆
+    ArrSet st.h bbTopArrs st.vs ⋆ F hp st.h ⋆ R) m'
+
+private theorem bb_top_wm4set_to_state {HFr : FullHdr → FullHdr → Prop}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h4a h_w : FullHdr}
+    {ext0 ext2 ext_w : List (BitVec 64)} {vs0 vs4 vs_ed : ArrVals}
+    (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
+    (hst4a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h4a ext2 vs4)
+    (hmg_w : M6Geom hp ext_w) (hex_w : ExtRel ext2 ext_w)
+    (hfr_w : BbHdrFrame h4a h_w) (hb_w : DenseHdrBounds h_w)
+    (hl_w : ArrLensOk h_w bbTopArrs
+      { vs4 with
+        phases := vs_ed.phases, phases_target := vs_ed.phases_target,
+        phases_best := vs_ed.phases_best, heap := vs_ed.heap,
+        pos := vs_ed.pos, q_stamp := vs_ed.q_stamp, score := vs_ed.score,
+        wsort := vs_ed.wsort })
+    (hcl_w : h_w.cur_level = h4a.cur_level) (hte_w : h_w.trail_end = h4a.trail_end)
+    (hpr_w : h_w.propagated = h4a.propagated) (hal_w : h_w.arena_len = h4a.arena_len)
+    (hwl_w : h_w.wlen = h4a.wlen) (hdm_w : h_w.dense_mode = h4a.dense_mode)
+    (hinc_w : h_w.inconsistent = h4a.inconsistent) (hfu_w : h_w.fuel = h4a.fuel)
+    (hoom_w : h_w.oom = h4a.oom) :
+    let vs_w : ArrVals :=
+      { vs4 with
+        phases := vs_ed.phases, phases_target := vs_ed.phases_target,
+        phases_best := vs_ed.phases_best, heap := vs_ed.heap,
+        pos := vs_ed.pos, q_stamp := vs_ed.q_stamp, score := vs_ed.score,
+        wsort := vs_ed.wsort }
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_w ext_w vs_w ∧
+    h_w.cur_vars = h4a.cur_vars := by
+  intro vs_w
+  have hpres_w := bb_top_hdr_pres hfr_w.cfg hfr_w.cur_vars hfr_w.tmp_len
+    hfr_w.min_clr_len hfr_w.extend_len hfr_w.d_cur hfr_w.d_val hcl_w
+    hte_w hpr_w hal_w hwl_w hdm_w hinc_w hst4a.bounds hst4a.arrs_ok hst4a.witness
+  let hw_w := hpres_w.2.2.2
+  have hmv_w : h_w.max_vars.toNat = h4a.max_vars.toNat :=
+    congrArg (fun c => c.max_vars.toNat) hfr_w.cfg
+  refine ⟨{
+    m6_geom := hmg_w
+    ext_rel := hExt.trans hst4a.ext_rel hex_w
+    hdr_fr := hOps.trans hst4a.hdr_fr (hOps.of_bb hfr_w)
+    bounds := hb_w
+    m6_caps := denseM6CapBounds_of_cfg hfr_w.cfg hst4a.m6_caps
+    arrs_ok := hl_w
+    witness := { hw_w with }
+    watch_ok := fun hoom' =>
+      denseWatchLargeOk_congr (hst4a.watch_ok (hoom_w.symm.trans hoom'))
+        hdm_w hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
+    mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
+    arena_nodup := by simpa only [hal_w] using hst4a.arena_nodup
+    last_learned_wf := by simpa only [hal_w] using hst4a.last_learned_wf
+    cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
+    dense_zero := by rw [hdm_w, hst4a.dense_zero]
+    fuel_le := by rw [hfu_w]; exact hst4a.fuel_le
+    lit_mark_eq := hst4a.lit_mark_eq
+    glue_used23_eq := hst4a.glue_used23_eq }, hfr_w.cur_vars⟩
+
+private theorem bb_top_ui_assign_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (F : BackboneExtraFrame)
+    (hF : ∀ {hp h1 h2}, BbHdrFrame h1 h2 → h1.cur_level = h2.cur_level → F hp h1 = F hp h2)
+    {HFr : FullHdr → FullHdr → Prop} (hOps : BbHdrFrameOps HFr)
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (hExt : BbExtRelOps ExtRel)
+    (hProp : Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith F ExtRel))
+    (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp keep_n : BitVec 64}
+    {h0 h2 h_n : FullHdr} {ext0 ext2 ext_n : List (BitVec 64)}
+    {vs0 vs2 vs_nm : ArrVals} {st : BbRndSt} {R : Mem 64 → Prop} {mn : Mem 64}
+    {B : Cont [i64, i64, i64]} {Jres : Cont [i64]}
+    (hst2 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h2 ext2 vs2)
+    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 st.h st.ext st.vs)
+    (hdom_s : st.res = 1#64 ∨ st.res = 20#64) (huns_s : st.res = 20#64 → F0.Unsat)
+    (hpost_n : BbTopRoundPost F0 F_cur HFr st.h h_n st.vs vs_nm keep_n.toNat)
+    (hst_n : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_n vs_nm)
+    (hcv_n : h_n.cur_vars = st.h.cur_vars)
+    (hm_n' : (Eq (h_n.At hp) ⋆ array64 (hp - 2304#64) ext_n ⋆
+      ArrSet h_n bbTopArrs vs_nm ⋆ F hp h_n ⋆ R) mn)
+    (hB : ∀ bst m'', BbTopBrkPost F HFr ExtRel F0 F_cur hp h0 ext0 vs0 R bst m'' →
+      B (bst.cn, bst.res, bst.rnd, ()) m'')
+    (hJres : ∀ res_u m_u,
+      (∃ ext_u h_u vs_u, BbTopBrkPost F HFr ExtRel F0 F_cur hp h0 ext0 vs0 R
+        ⟨keep_n, res_u, st.rnd, h_u, ext_u, vs_u⟩ m_u) →
+      Jres (res_u, ()) m_u) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64, i64]])
+        (fun _ => Blocks.cons (fun p =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+              args := (Arg.var p.fst, Arg.imm 20, ()) } fun p_1 =>
+          Expr.jnz (Arg.var p_1.fst)
+            (Expr.jump B (Arg.var keep_n, Arg.var p.fst, Arg.var st.rnd, ()))
+            (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
+              (Arg.var hp, ()) fun p_2 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                  args := (Arg.var p_2.fst, Arg.imm 1, ()) } fun p_3 =>
+              Expr.jnz (Arg.var p_3.fst)
+                (Expr.jump B (Arg.var keep_n, Arg.imm 20, Arg.var st.rnd, ()))
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                    args := (Arg.var p_2.fst, Arg.imm 2, ()) } fun p_4 =>
+                Expr.jnz (Arg.var p_4.fst)
+                  (Expr.jump B (Arg.var keep_n, Arg.var p.fst, Arg.var st.rnd, ()))
+                  (Expr.jump Jres (Arg.var p.fst, ()))))) Blocks.nil)
+        fun Js =>
+        Expr.group (sig := [[i64]])
+          (fun Js_1 => Blocks.cons (fun p =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
+                args := (Arg.var p.fst,
+                  Arg.var (h_n.res_sz &&& 9223372036854775807, ()).fst, ()) } fun p_1 =>
+            Expr.jnz (Arg.var p_1.fst)
+              (Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p_2 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var h2.work_stk2, Arg.var p_2.fst, ()) } fun p_3 =>
+              Expr.load i32 (Arg.var p_3.fst) fun ld =>
+              Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
+                (Arg.var hp, Arg.var ld, ()) fun p_4 =>
+              Expr.jnz (Arg.var p_4.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var hp, Arg.imm 456, ()) } fun p_5 =>
+                Expr.load i64 (Arg.var p_5.fst) fun ld =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var ld, Arg.imm 1, ()) } fun p_6 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var hp, Arg.imm 456, ()) } fun p_7 =>
+                Expr.store (t := i64) (Arg.var p_6.fst) (Arg.var p_7.fst)
+                  (Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
+                  Expr.jump Js_1.fst (Arg.var p.fst, ())))
+                (Expr.jump Js.fst (Arg.imm 20, Arg.var p.fst, ())))
+              (Expr.jump Js.fst (Arg.var st.res, Arg.var p.fst, ()))) Blocks.nil)
+          fun Js => Expr.jump Js.fst (Arg.imm 0, ())) mn := by
+  let ucnt := h_n.res_sz &&& 0x7FFFFFFFFFFFFFFF#64
+  let UiBrkPost : BbAssignSt → Mem 64 → Prop := fun ast ma =>
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 ast.h ext_n ast.vs ∧
+    ast.vs.work_stk1 = vs_nm.work_stk1 ∧
+    ast.vs.work_stk2 = vs_nm.work_stk2 ∧
+    (ast.res = 1#64 ∨ ast.res = 20#64) ∧
+    (ast.res = 20#64 → F0.Unsat) ∧
+    (Eq (ast.h.At hp) ⋆ array64 (hp - 2304#64) ext_n ⋆
+      ArrSet ast.h bbTopArrs ast.vs ⋆ F hp ast.h ⋆ R) ma
+  let UiLpInv : BbAssignSt → Mem 64 → Prop := fun ast ma =>
+    ast.ui.toNat ≤ ucnt.toNat ∧ ast.res = st.res ∧ UiBrkPost ast ma
+  refine wp_while_break_state
+    (fun ast : BbAssignSt => (ast.res, ast.ui, ())) UiBrkPost
+    (fun ast : BbAssignSt => (ast.ui, ()))
+    (fun ast : BbAssignSt => ucnt.toNat - ast.ui.toNat) UiLpInv ?_ ?_ ?_
+  · intro _Bu ast ma ⟨hst_a, hws1_a, _, hdom_a, huns_a, hm_a⟩
+    rw [Blocks.get_here]
+    have hcv_a : ast.h.cur_vars = st.h.cur_vars :=
+      (hOps.cur_vars hst_a.hdr_fr).trans (hOps.cur_vars hst_s.hdr_fr).symm
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          exact hB ⟨keep_n, ast.res, st.rnd, ast.h, ext_n, ast.vs⟩ ma
+            ⟨hst_a, by rw [hcv_a, ← hcv_n]; exact hpost_n.keep_le,
+              fun i hi => by rw [hws1_a, hcv_a, ← hcv_n]; exact hpost_n.keep_lt i hi,
+              hdom_a, huns_a, hm_a⟩
+      · ftactic =>
+          refine wp_call_of_spec _ _ (hProp _ _ _ _ ?_)
+          dsimp only [Arg.val, vals]
+          refine bb_top_spec_prop hOps hExt (R := R) hst_a hm_a ?_
+          intro pr h_p ext_p vs_ed_p mp hst_p _ _ huns_p hm_p
+          let vs_p := bbTopMergeEd vs_ed_p ast.vs
+          have ⟨hkp_le_p, hkp_lt_p⟩ := bb_top_ui_keep_pres hOps hst_s hst_p hpost_n hws1_a
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                exact hB ⟨keep_n, 20#64, st.rnd, h_p, ext_p, vs_p⟩ mp
+                  ⟨hst_p, hkp_le_p, hkp_lt_p, Or.inr rfl, fun _ => huns_p (by assumption), hm_p⟩
+            · ftactic =>
+                exact hB ⟨keep_n, ast.res, st.rnd, h_p, ext_p, vs_p⟩ mp
+                  ⟨hst_p, hkp_le_p, hkp_lt_p, hdom_a, huns_a, hm_p⟩
+            · ftactic =>
+                exact ⟨ext_p, h_p, vs_p, hst_p, hkp_le_p, hkp_lt_p, hdom_a, huns_a, hm_p⟩
+  · intro Bu Lu ast ma hBu hLu ⟨hui_le, hres_eq, hst_a, hws1_a, hws2_a, hdom_a, huns_a, hm_a⟩
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hui_lt : ast.ui.toNat < ucnt.toNat := by assumption
+          obtain ⟨hui_len, hidx4, hws2_ptr, hlit_lt, hlit_ent⟩ :=
+            bb_top_ui_lit_step hOps hst_s hst_a hst2 hpost_n hws2_a hui_lt
+          rw [ArrSet.extract (a := .work_stk2) (by decide), arrAtom_eq_array] at hm_a
+          dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm_a
+          rw [← hws2_ptr] at hm_a; dsimp only
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              have hm_a' := bb_top_ui_ws2_reinsert F hws2_ptr hm_a
+              refine wp_call_of_spec _ _ (hAssign _ _ _ _ ?_)
+              dsimp only [Arg.val, vals]
+              refine bb_top_spec_assign hOps (R := R) hst_a hlit_lt hlit_ent hm_a' ?_
+              intro ok h_a vs_ed_a ma' hst_a' _ huns_a' hm_a'
+              let vs_a' := bbTopMergeEd vs_ed_a ast.vs
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hstep := bb_top_ui_delayed_step hOps hst_a' hui_len
+                    refine hLu ⟨ast.res, ast.ui + 1#64,
+                        h_a.set_delayed_len (h_a.delayed_len + 1#64), vs_a'⟩ _
+                      (by dsimp only; omega)
+                      ⟨by rw [hstep.2]; omega, hres_eq, hstep.1, hws1_a, hws2_a,
+                        hdom_a, huns_a, ?_⟩
+                    apply bb_top_ui_delayed_mem F hF
+                    framecalc
+                · ftactic =>
+                    exact hBu ⟨20#64, ast.ui, h_a, vs_a'⟩ ma'
+                      ⟨hst_a', hws1_a, hws2_a, Or.inr rfl,
+                        fun _ => huns_a' (by assumption), hm_a'⟩
+      · ftactic =>
+          exact hBu ⟨st.res, ast.ui, ast.h, ast.vs⟩ ma
+            ⟨hst_a, hws1_a, hws2_a, hres_eq ▸ hdom_a, hres_eq ▸ huns_a, hm_a⟩
+  · intro _Bu Lu _hBu hLu
+    sym => fsteps_nogrp; ftactic =>
+      exact hLu ⟨st.res, 0#64, h_n, vs_nm⟩ mn
+        ⟨Nat.zero_le _, rfl, hst_n, rfl, rfl, hdom_s, huns_s, hm_n'⟩
+
 /-! ## 2. Framed WP Soundness Proof (`kissat_binary_clauses_backbone_wp_framed`) -/
 
 private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : BackboneExtraFrame)
@@ -994,35 +1227,9 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 phases_best := vs_ed.phases_best, heap := vs_ed.heap,
                                 pos := vs_ed.pos, q_stamp := vs_ed.q_stamp, score := vs_ed.score,
                                 wsort := vs_ed.wsort }
-                            have hpres_w := bb_top_hdr_pres hfr_w.cfg hfr_w.cur_vars hfr_w.tmp_len
-                              hfr_w.min_clr_len hfr_w.extend_len hfr_w.d_cur hfr_w.d_val hcl_w
-                              hte_w hpr_w hal_w hwl_w hdm_w hinc_w hst4a.bounds hst4a.arrs_ok
-                              hst4a.witness
-                            let hw_w := hpres_w.2.2.2
-                            have hmv_w : h_w.max_vars.toNat = h4a.max_vars.toNat :=
-                              congrArg (fun c => c.max_vars.toNat) hfr_w.cfg
-                            have hcv_w : h_w.cur_vars = h4a.cur_vars := hfr_w.cur_vars
-                            have hst_w :
-                                BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_w ext_w vs_w :=
-                              { m6_geom := hmg_w
-                                ext_rel := hExt.trans hst4a.ext_rel hex_w
-                                hdr_fr := hOps.trans hst4a.hdr_fr (hOps.of_bb hfr_w)
-                                bounds := hb_w
-                                m6_caps := denseM6CapBounds_of_cfg hfr_w.cfg hst4a.m6_caps
-                                arrs_ok := hl_w
-                                witness := { hw_w with }
-                                watch_ok := fun hoom' =>
-                                  denseWatchLargeOk_congr (hst4a.watch_ok (hoom_w.symm.trans hoom'))
-                                    hdm_w hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
-                                mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
-                                arena_nodup := by simpa only [hal_w] using hst4a.arena_nodup
-                                last_learned_wf := by
-                                  simpa only [hal_w] using hst4a.last_learned_wf
-                                cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
-                                dense_zero := by rw [hdm_w, hst4a.dense_zero]
-                                fuel_le := by rw [hfu_w]; exact hst4a.fuel_le
-                                lit_mark_eq := hst4a.lit_mark_eq
-                                glue_used23_eq := hst4a.glue_used23_eq }
+                            obtain ⟨hst_w, hcv_w⟩ := bb_top_wm4set_to_state hOps hExt hst4a
+                              hmg_w hex_w hfr_w hb_w hl_w hcl_w hte_w hpr_w hal_w hwl_w hdm_w
+                              hinc_w hfu_w hoom_w
                             clear hSched hWm4Get hWm4Set hm2 hm_se hm4' hm_g hst4 hst4a
                             sym =>
                               fsteps_nogrp
@@ -1032,17 +1239,8 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 · intro _Jm max_rounds mm ⟨hmr_le, hmm⟩
                                   subst hmm
                                   rw [Blocks.get_here]
-                                  let BrkPost : BbRndSt → Mem 64 → Prop := fun st m' =>
-                                    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0
-                                      st.h st.ext st.vs ∧
-                                    st.cn.toNat ≤ 2 * st.h.cur_vars.toNat ∧
-                                    (∀ i < st.cn.toNat,
-                                      (st.vs.work_stk1[i]?.getD 0#32).toNat <
-                                        2 * st.h.cur_vars.toNat) ∧
-                                    (st.res = 1#64 ∨ st.res = 20#64) ∧
-                                    (st.res = 20#64 → F0.Unsat) ∧
-                                    (Eq (st.h.At hp) ⋆ array64 (hp - 2304#64) st.ext ⋆
-                                      ArrSet st.h bbTopArrs st.vs ⋆ F hp st.h ⋆ R) m'
+                                  let BrkPost :=
+                                    BbTopBrkPost F HFr ExtRel F0 F_cur hp h0 ext0 vs0 R
                                   let LpInv : BbRndSt → Mem 64 → Prop := fun st m' =>
                                     st.rnd.toNat ≤ 1000 ∧ BrkPost st m'
                                   refine wp_while_break_state
@@ -1123,17 +1321,14 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                             hst_s.last_learned_wf,
                                             hst_s.dense_zero, by framecalc, ?_⟩
                                           intro keep_n h_n ext_n vs_n mn hm6_n hextr_n hpost_n hm_n
-                                          let vs_nm := vs_n
-                                          have hpost_st :=
+                                          obtain ⟨hst_n, hcv_n, hm_n'⟩ :=
                                             bb_top_roundPost_to_state (F := F) (R := R)
                                               (mn := mn) hOps hExt hst_s hm6_n hextr_n hpost_n
                                               (by simpa only [Arg.val] using hm_n)
-                                          rcases hpost_st with ⟨hst_n, hcv_n, hm_n'⟩
                                           clear hm_n
                                           sym =>
                                               fsteps_nogrp
                                               ftactic =>
-                                                let ucnt := h_n.res_sz &&& 0x7FFFFFFFFFFFFFFF#64
                                                 refine wp_join_state1 (fun res : BitVec 64 => res)
                                                   (fun res m_u => ∃ ext_u h_u vs_u,
                                                     BrkPost ⟨keep_n, res, st.rnd, h_u, ext_u,
@@ -1155,162 +1350,11 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                   sym =>
                                                     fsteps_nogrp
                                                     · ftactic =>
-                                                        let UiBrkPost : BbAssignSt → Mem 64 →
-                                                            Prop := fun ast ma =>
-                                                          BbLoopState HFr ExtRel F0 F_cur
-                                                            hp h0 ext0 vs0 ast.h ext_n ast.vs ∧
-                                                          ast.vs.work_stk1 = vs_nm.work_stk1 ∧
-                                                          ast.vs.work_stk2 = vs_nm.work_stk2 ∧
-                                                          (ast.res = 1#64 ∨ ast.res = 20#64) ∧
-                                                          (ast.res = 20#64 → F0.Unsat) ∧
-                                                          (Eq (ast.h.At hp) ⋆
-                                                            array64 (hp - 2304#64) ext_n ⋆
-                                                            ArrSet ast.h bbTopArrs ast.vs ⋆
-                                                            F hp ast.h ⋆ R) ma
-                                                        let UiLpInv : BbAssignSt → Mem 64 → Prop :=
-                                                          fun ast ma =>
-                                                            ast.ui.toNat ≤ ucnt.toNat ∧
-                                                            ast.res = st.res ∧ UiBrkPost ast ma
-                                                        refine wp_while_break_state
-                                                          (fun ast : BbAssignSt =>
-                                                            (ast.res, ast.ui, ()))
-                                                          UiBrkPost
-                                                          (fun ast : BbAssignSt => (ast.ui, ()))
-                                                          (fun ast : BbAssignSt =>
-                                                            ucnt.toNat - ast.ui.toNat)
-                                                          UiLpInv ?_ ?_ ?_
-                                                        · intro _Bu ast ma ⟨hst_a, hws1_a, _,
-                                                            hdom_a, huns_a, hm_a⟩
-                                                          rw [Blocks.get_here]
-                                                          have hcv_a :
-                                                              ast.h.cur_vars = st.h.cur_vars :=
-                                                            (hOps.cur_vars hst_a.hdr_fr).trans
-                                                              (hOps.cur_vars hst_s.hdr_fr).symm
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                exact hB ⟨keep_n, ast.res, st.rnd,
-                                                                  ast.h, ext_n, ast.vs⟩ ma
-                                                                  ⟨hst_a,
-                                                                    (by rw [hcv_a, ← hcv_n]; exact
-                                                                      hpost_n.keep_le),
-                                                                    fun i hi => (by
-                                                                      rw [hws1_a, hcv_a, ← hcv_n]
-                                                                      exact hpost_n.keep_lt i hi),
-                                                                    hdom_a, huns_a, hm_a⟩
-                                                            · ftactic =>
-                                                                refine wp_call_of_spec _ _
-                                                                  (hProp _ _ _ _ ?_)
-                                                                dsimp only [Arg.val, vals]
-                                                                refine bb_top_spec_prop hOps hExt
-                                                                  (R := R) hst_a hm_a ?_
-                                                                intro pr h_p ext_p vs_ed_p mp
-                                                                  hst_p _ _ huns_p hm_p
-                                                                let vs_p :=
-                                                                  bbTopMergeEd vs_ed_p ast.vs
-                                                                have ⟨hkp_le_p, hkp_lt_p⟩ :=
-                                                                  bb_top_ui_keep_pres hOps
-                                                                    hst_s hst_p hpost_n hws1_a
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  · ftactic =>
-                                                                      exact hB ⟨keep_n, 20#64,
-                                                                        st.rnd, h_p, ext_p, vs_p⟩
-                                                                        mp ⟨hst_p, hkp_le_p,
-                                                                          hkp_lt_p, Or.inr rfl,
-                                                                          fun _ => huns_p
-                                                                            (by assumption), hm_p⟩
-                                                                  · ftactic =>
-                                                                      exact hB ⟨keep_n, ast.res,
-                                                                        st.rnd, h_p, ext_p, vs_p⟩
-                                                                        mp ⟨hst_p, hkp_le_p,
-                                                                          hkp_lt_p, hdom_a,
-                                                                          huns_a, hm_p⟩
-                                                                  · ftactic =>
-                                                                      exact ⟨ext_p, h_p, vs_p,
-                                                                        hst_p, hkp_le_p, hkp_lt_p,
-                                                                        hdom_a, huns_a, hm_p⟩
-                                                        · intro Bu Lu ast ma hBu hLu
-                                                            ⟨hui_le, hres_eq, hst_a, hws1_a, hws2_a,
-                                                              hdom_a, huns_a, hm_a⟩
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                have hui_lt : ast.ui.toNat <
-                                                                    ucnt.toNat := by assumption
-                                                                obtain ⟨hui_len, hidx4, hws2_ptr,
-                                                                    hlit_lt, hlit_ent⟩ :=
-                                                                  bb_top_ui_lit_step hOps hst_s
-                                                                    hst_a hst2 hpost_n hws2_a
-                                                                    hui_lt
-                                                                rw [ArrSet.extract
-                                                                    (a := .work_stk2) (by decide),
-                                                                  arrAtom_eq_array] at hm_a
-                                                                dsimp only [ArrayFieldTag.ptr,
-                                                                  ArrayFieldTag.elemTy,
-                                                                  ArrVals.get] at hm_a
-                                                                rw [← hws2_ptr] at hm_a
-                                                                dsimp only
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  ftactic =>
-                                                                    have hm_a' :=
-                                                                      bb_top_ui_ws2_reinsert F
-                                                                        hws2_ptr hm_a
-                                                                    refine wp_call_of_spec _ _
-                                                                      (hAssign _ _ _ _ ?_)
-                                                                    dsimp only [Arg.val, vals]
-                                                                    refine bb_top_spec_assign hOps
-                                                                      (R := R) hst_a hlit_lt
-                                                                      hlit_ent hm_a' ?_
-                                                                    intro ok h_a vs_ed_a ma' hst_a'
-                                                                      _ huns_a' hm_a'
-                                                                    let vs_a' :=
-                                                                      bbTopMergeEd vs_ed_a ast.vs
-                                                                    sym =>
-                                                                      fsteps_nogrp
-                                                                      · ftactic =>
-                                                                          have hstep :=
-                                                                            bb_top_ui_delayed_step
-                                                                              hOps hst_a' hui_len
-                                                                          refine hLu ⟨ast.res,
-                                                                            ast.ui + 1#64,
-                                                                            h_a.set_delayed_len
-                                                                              (h_a.delayed_len +
-                                                                                1#64),
-                                                                            vs_a'⟩ _
-                                                                            (by dsimp only; omega)
-                                                                            ⟨by rw [hstep.2]
-                                                                                omega,
-                                                                              hres_eq, hstep.1,
-                                                                              hws1_a, hws2_a,
-                                                                              hdom_a, huns_a, ?_⟩
-                                                                          apply
-                                                                            bb_top_ui_delayed_mem F
-                                                                            hF
-                                                                          framecalc
-                                                                      · ftactic =>
-                                                                          exact hBu ⟨20#64, ast.ui,
-                                                                            h_a, vs_a'⟩ ma'
-                                                                            ⟨hst_a', hws1_a, hws2_a,
-                                                                              Or.inr rfl,
-                                                                              fun _ =>
-                                                                                huns_a'
-                                                                                (by assumption),
-                                                                              hm_a'⟩
-                                                            · ftactic =>
-                                                                exact hBu ⟨st.res, ast.ui, ast.h,
-                                                                  ast.vs⟩ ma
-                                                                  ⟨hst_a, hws1_a, hws2_a,
-                                                                    hres_eq ▸ hdom_a,
-                                                                    hres_eq ▸ huns_a, hm_a⟩
-                                                        · intro _Bu Lu _hBu hLu
-                                                          sym => fsteps_nogrp; ftactic =>
-                                                            exact hLu ⟨st.res, 0#64, h_n, vs_nm⟩ mn
-                                                              ⟨Nat.zero_le _, rfl, hst_n, rfl,
-                                                                rfl, hdom_s, huns_s, hm_n'⟩
+                                                        exact bb_top_ui_assign_loop_wp F hF hOps
+                                                          hExt hProp hAssign hst2 hst_s hdom_s
+                                                          huns_s hpost_n hst_n hcv_n hm_n' hB hJres
                                                     · ftactic =>
-                                                        exact ⟨ext_n, h_n, vs_nm, hst_n,
+                                                        exact ⟨ext_n, h_n, vs_n, hst_n,
                                                           hpost_n.keep_le, hpost_n.keep_lt,
                                                           hdom_s, huns_s, hm_n'⟩
                                       all_goals ftactic =>

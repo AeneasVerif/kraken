@@ -457,6 +457,141 @@ private theorem ceildiv_fast_write3 {fsV fs0 : List (BitVec 64)}
         List.getElem_set_ne (show nFacts * stride ≠ nFacts * stride + 3 + u by omega)]
     rw [hget]; exact hCoeffs u hu
 
+private theorem ceildiv_fast_sound_post {fsV fs0 fs' : List (BitVec 64)}
+    {mPtr facts skind sdiv sc d : BitVec 64} {ms : List (BitVec 64)}
+    {nVars nFacts stride srcId : Nat} {R : Mem 64 → Prop} {m' : Mem 64}
+    (hsrcLt : srcId < nFacts) (hdPos : 0 < d.toNat)
+    (hsrcKind : (decodeFastFact fs0 nVars stride srcId).kind = skind.toNat)
+    (hsrcDiv : (decodeFastFact fs0 nVars stride srcId).div = Int.ofNat sdiv.toNat)
+    (hsrcConst : (decodeFastFact fs0 nVars stride srcId).const = sc.toInt)
+    (hfl : fs'.length = fsV.length)
+    (hm' : (array64 mPtr ms ⋆ array64 facts fs' ⋆ R) m')
+    (hp' : ∀ idx, idx < nFacts →
+      decodeFastFact fs' nVars stride idx = decodeFastFact fs0 nVars stride idx)
+    (hk' : (decodeFastFact fs' nVars stride nFacts).kind = skind.toNat)
+    (hc' : ∀ u, u < nVars →
+      (fs0.getD (srcId * stride + 3 + u) 0#64).toInt =
+        Int.ofNat d.toNat * (fs'.getD (nFacts * stride + 3 + u) 0#64).toInt)
+    (hbody : (skind.toNat = 0 ∧ (decodeFastFact fs' nVars stride nFacts).const =
+        ceilDivInt sc.toInt (Int.ofNat d.toNat)) ∨
+      (skind.toNat = 1 ∧ sc.toInt =
+        Int.ofNat d.toNat * (decodeFastFact fs' nVars stride nFacts).const) ∨
+      (skind.toNat = 2 ∧
+        sc.toInt = Int.ofNat d.toNat * (decodeFastFact fs' nVars stride nFacts).const ∧
+        Int.ofNat sdiv.toNat = Int.ofNat d.toNat *
+          (decodeFastFact fs' nVars stride nFacts).div ∧
+        0 < (decodeFastFact fs' nVars stride nFacts).div)) :
+    ∃ fs'' : List (BitVec 64),
+      fs''.length = fsV.length ∧
+      (array64 mPtr ms ⋆ array64 facts fs'' ⋆ R) m' ∧
+      (∀ idx, idx < nFacts →
+        decodeFastFact fs'' nVars stride idx = decodeFastFact fs0 nVars stride idx) ∧
+      ∀ ctx, (∀ idx, idx < nFacts → (decodeFastFact fs0 nVars stride idx).holds ctx) →
+        (decodeFastFact fs'' nVars stride nFacts).holds ctx := by
+  refine ⟨fs', hfl, hm', hp', fun ctx hAll => ?_⟩
+  refine ceilDiv_sound ctx (decodeFastFact fs0 nVars stride srcId)
+    (decodeFastFact fs' nVars stride nFacts) (Int.ofNat d.toNat)
+    (show (0 : Int) < (d.toNat : Int) by omega)
+    (hAll srcId hsrcLt) (by rw [hk', hsrcKind])
+    (by simp [decodeFastFact_coeffs_length])
+    (fun v hv => by
+      have hvN : v < nVars := by simpa [decodeFastFact_coeffs_length] using hv
+      have h1 : (decodeFastFact fs0 nVars stride srcId).coeffs[v]'hv =
+          (fs0.getD (srcId * stride + 3 + v) 0#64).toInt := by
+        simp [decodeFastFact]
+      have h2 : (decodeFastFact fs' nVars stride nFacts).coeffs[v]'(by
+        simp [decodeFastFact_coeffs_length]; exact hvN) =
+          (fs'.getD (nFacts * stride + 3 + v) 0#64).toInt := by
+        simp [decodeFastFact]
+      rw [h1, h2]; exact hc' v hvN) ?_
+  rw [hsrcKind, hsrcConst, hsrcDiv]
+  exact hbody
+
+private theorem ceildiv_fast_kind0_toInt {sc d cm : BitVec 64}
+    (hdPos : 0 < d.toNat) (hscNe : sc ≠ 0x8000000000000000#64)
+    (hcm : cm = if (sc >>> 63#64) ≠ 0#64 then 0#64 - sc else sc) :
+    (sc >>> 63#64 = 0#64 → cm % d ≠ 0#64 →
+      ¬ (0x7fffffffffffffff#64 : BitVec 64).toNat ≤ (cm / d).toNat →
+      (cm / d + 1#64).toInt = ceilDivInt sc.toInt (Int.ofNat d.toNat)) ∧
+    (sc >>> 63#64 = 0#64 → cm % d = 0#64 →
+      (cm / d).toInt = ceilDivInt sc.toInt (Int.ofNat d.toNat)) ∧
+    (sc >>> 63#64 ≠ 0#64 →
+      (0#64 - cm / d).toInt = ceilDivInt sc.toInt (Int.ofNat d.toNat)) := by
+  have ⟨_, hcmagLt, hscInt⟩ := bv64_signed_mag sc hscNe
+  have hcqVal : (cm / d).toNat = cm.toNat / d.toNat := BitVec.toNat_udiv
+  have hcrVal : (cm % d).toNat = cm.toNat % d.toNat := BitVec.toNat_umod
+  have hcmLt : cm.toNat < 2 ^ 63 := by rw [hcm]; exact hcmagLt
+  have hcqLt : (cm / d).toNat < 2 ^ 63 := by
+    rw [hcqVal]; exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hcmLt
+  have hdIntPos : (0 : Int) < Int.ofNat d.toNat := Int.ofNat_lt.mpr hdPos
+  refine ⟨fun hcn0 hcrNe hNotGe => ?_, fun hcn0 hcrEq => ?_, fun hcnNe => ?_⟩
+  · have hcqLtMax : (cm / d).toNat < 0x7fffffffffffffff := by
+      have hm : (0x7fffffffffffffff#64 : BitVec 64).toNat = 0x7fffffffffffffff := rfl
+      omega
+    have haddNat : (cm / d + 1#64).toNat = cm.toNat / d.toNat + 1 := by
+      rw [BitVec.toNat_add, hcqVal]
+      have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+      rw [h1, Nat.mod_eq_of_lt (by omega)]
+    have haddLt : (cm / d + 1#64).toNat < 2 ^ 63 := by rw [haddNat]; omega
+    have haddInt : (cm / d + 1#64).toInt = Int.ofNat (cm.toNat / d.toNat) + 1 := by
+      rw [bv64_toInt_of_lt_pow63 _ haddLt, haddNat]; rfl
+    have hscNonneg : sc.toInt = Int.ofNat cm.toNat := by rw [hscInt, hcm]; simp [hcn0]
+    have hdm : sc.toInt = Int.ofNat (cm.toNat / d.toNat) * Int.ofNat d.toNat +
+        Int.ofNat (cm.toNat % d.toNat) := by
+      rw [hscNonneg]
+      have hdiv : cm.toNat / d.toNat * d.toNat + cm.toNat % d.toNat = cm.toNat := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod cm.toNat d.toNat
+      exact (congrArg Int.ofNat hdiv).symm
+    have hcrPos : ((cm.toNat % d.toNat : Nat) : Int) ≠ 0 := by
+      intro h0; apply hcrNe; apply BitVec.eq_of_toNat_eq
+      rw [hcrVal]; exact Int.ofNat.inj h0
+    have hrLtD : ((cm.toNat % d.toNat : Nat) : Int) < Int.ofNat d.toNat :=
+      Int.ofNat_lt.mpr (Nat.mod_lt cm.toNat hdPos)
+    rw [ceilDivInt_of_nonneg hdIntPos (Int.natCast_nonneg _) hrLtD hdm]
+    simp only [hcrPos, ↓reduceIte, haddInt]
+  · have hqInt : (cm / d).toInt = Int.ofNat (cm.toNat / d.toNat) := by
+      rw [bv64_toInt_of_lt_pow63 _ hcqLt, hcqVal]
+    have hscNonneg : sc.toInt = Int.ofNat cm.toNat := by rw [hscInt, hcm]; simp [hcn0]
+    have hcr0 : cm.toNat % d.toNat = 0 := by
+      have := congrArg BitVec.toNat hcrEq; simpa [hcrVal] using this
+    have hdm : sc.toInt = Int.ofNat (cm.toNat / d.toNat) * Int.ofNat d.toNat + 0 := by
+      rw [hscNonneg, Int.add_zero]
+      have hdiv : cm.toNat / d.toNat * d.toNat = cm.toNat := by
+        have h1 := Nat.div_add_mod cm.toNat d.toNat
+        rw [hcr0, Nat.add_zero, Nat.mul_comm] at h1; exact h1
+      exact (congrArg Int.ofNat hdiv).symm
+    rw [ceilDivInt_of_nonneg hdIntPos (le_refl _) hdIntPos hdm]
+    simp [hqInt]
+  · have hqInt : (0#64 - cm / d).toInt = -Int.ofNat (cm.toNat / d.toNat) := by
+      rw [bv64_neg_mag_toInt _ hcqLt, hcqVal]
+    have hscNeg : -sc.toInt = Int.ofNat cm.toNat := by
+      rw [hscInt, hcm]; simp only [hcnNe, ↓reduceIte, Int.neg_neg]
+    have hdm : -sc.toInt = Int.ofNat (cm.toNat / d.toNat) * Int.ofNat d.toNat +
+        ((cm.toNat % d.toNat : Nat) : Int) := by
+      rw [hscNeg]
+      have hdiv : cm.toNat / d.toNat * d.toNat + cm.toNat % d.toNat = cm.toNat := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod cm.toNat d.toNat
+      exact (congrArg Int.ofNat hdiv).symm
+    have hrLtD : ((cm.toNat % d.toNat : Nat) : Int) < Int.ofNat d.toNat :=
+      Int.ofNat_lt.mpr (Nat.mod_lt cm.toNat hdPos)
+    rw [ceilDivInt_of_neg hdIntPos (Int.natCast_nonneg _) hrLtD hdm, hqInt]
+
+private theorem ceildiv_fast_kind2_div {sdiv d : BitVec 64}
+    (hsdrEq : sdiv % d = 0#64) (hndNe : sdiv / d ≠ 0#64) :
+    Int.ofNat sdiv.toNat = Int.ofNat d.toNat * Int.ofNat (sdiv / d).toNat ∧
+    (0 : Int) < Int.ofNat (sdiv / d).toNat := by
+  have hsdr0 : sdiv.toNat % d.toNat = 0 := by
+    have := congrArg BitVec.toNat hsdrEq; simpa [BitVec.toNat_umod] using this
+  have hndPos : 0 < (sdiv / d).toNat := by
+    have hneN : (sdiv / d).toNat ≠ 0 := fun h0 =>
+      hndNe (BitVec.eq_of_toNat_eq (by simpa using h0))
+    omega
+  refine ⟨?_, by change (0 : Int) < ((sdiv / d).toNat : Int); omega⟩
+  have h1 := Nat.div_add_mod sdiv.toNat d.toNat
+  have h2 : (sdiv / d).toNat = sdiv.toNat / d.toNat := BitVec.toNat_udiv
+  change (sdiv.toNat : Int) = (d.toNat : Int) * (((sdiv / d).toNat : Nat) : Int)
+  rw [← Int.natCast_mul, h2]; omega
+
 private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     {mPtr facts : BitVec 64} {ms fsV fs0 : List (BitVec 64)} {R : Mem 64 → Prop} {mV : Mem 64}
     {nVars nFacts maxFacts stride srcId : Nat}
@@ -509,7 +644,6 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
         (fs0.getD (srcId * stride + 3 + u) 0#64).toInt =
           Int.ofNat d.toNat * (fs'.getD (nFacts * stride + 3 + u) 0#64).toInt) :=
     fun _ _ _ _ hEq => ceildiv_fast_write3 hstrEq hdstBnd hPres hCoeffs hEq
-  have ⟨hcNeg01, hcmagLt, hscInt⟩ := bv64_signed_mag sc hscNe
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -517,11 +651,8 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
           cm = if (sc >>> 63#64) ≠ 0#64 then 0#64 - sc else sc) ?_ ?_
         · rintro ⟨cm, ⟨⟩⟩ m1 ⟨hm1, hcm⟩
           rcases hm1 with rfl
-          have hcqVal : (cm / d).toNat = cm.toNat / d.toNat := BitVec.toNat_udiv
           have hcrVal : (cm % d).toNat = cm.toNat % d.toNat := BitVec.toNat_umod
-          have hcmLt : cm.toNat < 2 ^ 63 := by rw [hcm]; exact hcmagLt
-          have hcqLt : (cm / d).toNat < 2 ^ 63 := by
-            rw [hcqVal]; exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hcmLt
+          have ⟨hk0PosRem, hk0PosZero, hk0Neg⟩ := ceildiv_fast_kind0_toInt hdPos hscNe hcm
           sym =>
             fsteps_nogrp
             · tactic =>
@@ -541,45 +672,6 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                           rw [mp4Eq, mp3Eq, hnfBv]
                         exact hOk mp4 fs' m4 (by omega) hfs'Len (by framecalc) hmp4Eq hPres' hHolds'
                 · intro Jend hJend
-                  have hCeilCall : ∀ (fs' : List (BitVec 64)) (m' : Mem 64),
-                      fs'.length = fsV.length →
-                      (array64 mPtr ms ⋆ array64 facts fs' ⋆ R) m' →
-                      (∀ idx, idx < nFacts →
-                        decodeFastFact fs' nVars stride idx = decodeFastFact fs0 nVars stride idx) →
-                      (decodeFastFact fs' nVars stride nFacts).kind = skind.toNat →
-                      (∀ u, u < nVars →
-                        (fs0.getD (srcId * stride + 3 + u) 0#64).toInt =
-                          Int.ofNat d.toNat * (fs'.getD (nFacts * stride + 3 + u) 0#64).toInt) →
-                      ((skind.toNat = 0 ∧ (decodeFastFact fs' nVars stride nFacts).const =
-                          ceilDivInt sc.toInt (Int.ofNat d.toNat)) ∨
-                       (skind.toNat = 1 ∧ sc.toInt =
-                          Int.ofNat d.toNat * (decodeFastFact fs' nVars stride nFacts).const) ∨
-                       (skind.toNat = 2 ∧
-                          sc.toInt = Int.ofNat d.toNat *
-                            (decodeFastFact fs' nVars stride nFacts).const ∧
-                          Int.ofNat sdiv.toNat = Int.ofNat d.toNat *
-                            (decodeFastFact fs' nVars stride nFacts).div ∧
-                          0 < (decodeFastFact fs' nVars stride nFacts).div)) →
-                      Jend.fst () m' := by
-                    intro fs' m' hfl hm' hp' hk' hc' hbody
-                    refine hJend () m' ⟨fs', hfl, hm', hp', fun ctx hAll => ?_⟩
-                    refine ceilDiv_sound ctx (decodeFastFact fs0 nVars stride srcId)
-                      (decodeFastFact fs' nVars stride nFacts) (Int.ofNat d.toNat)
-                      (show (0 : Int) < (d.toNat : Int) by omega)
-                      (hAll srcId hsrcLt) (by rw [hk', hsrcKind])
-                      (by simp [decodeFastFact_coeffs_length])
-                      (fun v hv => by
-                        have hvN : v < nVars := by simpa [decodeFastFact_coeffs_length] using hv
-                        have h1 : (decodeFastFact fs0 nVars stride srcId).coeffs[v]'hv =
-                            (fs0.getD (srcId * stride + 3 + v) 0#64).toInt := by
-                          simp [decodeFastFact]
-                        have h2 : (decodeFastFact fs' nVars stride nFacts).coeffs[v]'(by
-                          simp [decodeFastFact_coeffs_length]; exact hvN) =
-                            (fs'.getD (nFacts * stride + 3 + v) 0#64).toInt := by
-                          simp [decodeFastFact]
-                        rw [h1, h2]; exact hc' v hvN) ?_
-                    rw [hsrcKind, hsrcConst, hsrcDiv]
-                    exact hbody
                   change (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 skind 0#64 =
                     true → _) ∧
                          (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 skind 0#64 =
@@ -603,9 +695,9 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                               stride + 1) 0#64).set (nFacts * stride + 2) oc := by
                               rw [pkCEq, pkBEq, pkAEq, hd0, hd1, hd2]
                             have ⟨hfl, hp', hk', _, hco', hc'⟩ := hWrite3 0#64 0#64 oc pkC hpkCEq
-                            refine hCeilCall pkC mC hfl (by framecalc) hp' (by
-                              rw [hk', hk0]; rfl) hc'
-                              (Or.inl ⟨hk0, by rw [hco', hoc]⟩)
+                            exact hJend () mC (ceildiv_fast_sound_post hsrcLt hdPos hsrcKind
+                              hsrcDiv hsrcConst hfl (by framecalc) hp' (by rw [hk', hk0]; rfl) hc'
+                              (Or.inl ⟨hk0, by rw [hco', hoc]⟩))
                     · intro Joc hJoc
                       sym =>
                         fsteps_nogrp
@@ -621,91 +713,13 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                                 fsteps_nogrp
                                 · tactic => exact hFail
                                 · tactic =>
-                                    have hcrNe : cm % d ≠ 0#64 := by assumption
-                                    have hcqLtMax : (cm / d).toNat < 0x7fffffffffffffff := by
-                                      have h : ¬ (0x7fffffffffffffff#64 : BitVec 64).toNat ≤
-                                        (cm / d).toNat := by assumption
-                                      have hm : (0x7fffffffffffffff#64 : BitVec 64).toNat =
-                                        0x7fffffffffffffff := rfl
-                                      omega
-                                    refine hJoc1 (cm / d + 1#64, ()) mV ⟨rfl, ?_⟩
-                                    have haddNat : (cm / d + 1#64).toNat = cm.toNat / d.toNat + 1 :=
-                                      by
-                                      rw [BitVec.toNat_add, hcqVal]
-                                      have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-                                      rw [h1, Nat.mod_eq_of_lt (by omega)]
-                                    have haddLt : (cm / d + 1#64).toNat < 2 ^ 63 := by
-                                      rw [haddNat]; omega
-                                    have haddInt : (cm / d + 1#64).toInt =
-                                      Int.ofNat (cm.toNat / d.toNat) + 1 := by
-                                      rw [bv64_toInt_of_lt_pow63 _ haddLt, haddNat]
-                                      rfl
-                                    have hscNonneg : sc.toInt = Int.ofNat cm.toNat := by
-                                      rw [hscInt, hcm]; simp [hcn0]
-                                    have hdm : sc.toInt = Int.ofNat (cm.toNat / d.toNat) *
-                                      Int.ofNat d.toNat +
-                                        Int.ofNat (cm.toNat % d.toNat) := by
-                                      rw [hscNonneg]
-                                      have hdiv : cm.toNat / d.toNat * d.toNat +
-                                        cm.toNat % d.toNat = cm.toNat := by
-                                        rw [Nat.mul_comm]; exact Nat.div_add_mod cm.toNat d.toNat
-                                      exact (congrArg Int.ofNat hdiv).symm
-                                    have hcrPos : ((cm.toNat % d.toNat : Nat) : Int) ≠ 0 := by
-                                      intro h0
-                                      apply hcrNe; apply BitVec.eq_of_toNat_eq
-                                      rw [hcrVal]
-                                      have h0n : cm.toNat % d.toNat = 0 := Int.ofNat.inj h0
-                                      simpa using h0n
-                                    have hdIntPos : (0 : Int) < Int.ofNat d.toNat :=
-                                      Int.ofNat_lt.mpr hdPos
-                                    have hrLtD : ((cm.toNat % d.toNat : Nat) : Int) <
-                                      Int.ofNat d.toNat :=
-                                      Int.ofNat_lt.mpr (Nat.mod_lt cm.toNat hdPos)
-                                    rw [ceilDivInt_of_nonneg hdIntPos
-                                      (Int.natCast_nonneg _) hrLtD hdm]
-                                    simp only [hcrPos, ↓reduceIte, haddInt]
+                                    exact hJoc1 (cm / d + 1#64, ()) mV
+                                      ⟨rfl, hk0PosRem hcn0 (by assumption) (by assumption)⟩
                                 · tactic =>
-                                    have hcrEq : cm % d = 0#64 := by assumption
-                                    refine hJoc1 (cm / d, ()) mV ⟨rfl, ?_⟩
-                                    have hqInt : (cm / d).toInt = Int.ofNat (cm.toNat / d.toNat) :=
-                                      by
-                                      rw [bv64_toInt_of_lt_pow63 _ hcqLt, hcqVal]
-                                    have hscNonneg : sc.toInt = Int.ofNat cm.toNat := by
-                                      rw [hscInt, hcm]; simp [hcn0]
-                                    have hcr0 : cm.toNat % d.toNat = 0 := by
-                                      have := congrArg BitVec.toNat hcrEq; simpa [hcrVal] using this
-                                    have hdm : sc.toInt = Int.ofNat (cm.toNat / d.toNat) *
-                                      Int.ofNat d.toNat + 0 := by
-                                      rw [hscNonneg, Int.add_zero]
-                                      have hdiv : cm.toNat / d.toNat * d.toNat = cm.toNat := by
-                                        have h1 := Nat.div_add_mod cm.toNat d.toNat
-                                        rw [hcr0, Nat.add_zero, Nat.mul_comm] at h1; exact h1
-                                      exact (congrArg Int.ofNat hdiv).symm
-                                    have hdIntPos : (0 : Int) < Int.ofNat d.toNat :=
-                                      Int.ofNat_lt.mpr hdPos
-                                    rw [ceilDivInt_of_nonneg hdIntPos (le_refl _) hdIntPos hdm]
-                                    simp [hqInt]
+                                    exact hJoc1 (cm / d, ()) mV
+                                      ⟨rfl, hk0PosZero hcn0 (by assumption)⟩
                         · tactic =>
-                            have hcnNe : sc >>> 63#64 ≠ 0#64 := by assumption
-                            refine hJoc (0#64 - cm / d, ()) mV ⟨rfl, ?_⟩
-                            have hqInt : (0#64 - cm / d).toInt = -Int.ofNat (cm.toNat / d.toNat) :=
-                              by
-                              rw [bv64_neg_mag_toInt _ hcqLt, hcqVal]
-                            have hscNeg : -sc.toInt = Int.ofNat cm.toNat := by
-                              rw [hscInt, hcm]
-                              simp only [hcnNe, ↓reduceIte, not_false_eq_true, Int.neg_neg]
-                            have hdm : -sc.toInt = Int.ofNat (cm.toNat / d.toNat) *
-                              Int.ofNat d.toNat +
-                                ((cm.toNat % d.toNat : Nat) : Int) := by
-                              rw [hscNeg]
-                              have hdiv : cm.toNat / d.toNat * d.toNat + cm.toNat % d.toNat =
-                                cm.toNat := by
-                                rw [Nat.mul_comm]; exact Nat.div_add_mod cm.toNat d.toNat
-                              exact (congrArg Int.ofNat hdiv).symm
-                            have hdIntPos : (0 : Int) < Int.ofNat d.toNat := Int.ofNat_lt.mpr hdPos
-                            have hrLtD : ((cm.toNat % d.toNat : Nat) : Int) < Int.ofNat d.toNat :=
-                              Int.ofNat_lt.mpr (Nat.mod_lt cm.toNat hdPos)
-                            rw [ceilDivInt_of_neg hdIntPos (Int.natCast_nonneg _) hrLtD hdm, hqInt]
+                            exact hJoc (0#64 - cm / d, ()) mV ⟨rfl, hk0Neg (by assumption)⟩
                   · intro hkNe0C
                     have hkNe0 : skind.toNat ≠ 0 := by
                       have h1 : decide (skind = 0#64) = false := by
@@ -722,46 +736,6 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                         (decodeFastFact fs' nVars stride nFacts).holds ctx)
                       (fun _ mE h => hJend () mE h) ?_
                     intro Jend1 hJend1
-                    have hCeilCall1 : ∀ (fs' : List (BitVec 64)) (m' : Mem 64),
-                        fs'.length = fsV.length →
-                        (array64 mPtr ms ⋆ array64 facts fs' ⋆ R) m' →
-                        (∀ idx, idx < nFacts →
-                          decodeFastFact fs' nVars stride idx =
-                            decodeFastFact fs0 nVars stride idx) →
-                        (decodeFastFact fs' nVars stride nFacts).kind = skind.toNat →
-                        (∀ u, u < nVars →
-                          (fs0.getD (srcId * stride + 3 + u) 0#64).toInt =
-                            Int.ofNat d.toNat * (fs'.getD (nFacts * stride + 3 + u) 0#64).toInt) →
-                        ((skind.toNat = 0 ∧ (decodeFastFact fs' nVars stride nFacts).const =
-                            ceilDivInt sc.toInt (Int.ofNat d.toNat)) ∨
-                         (skind.toNat = 1 ∧ sc.toInt =
-                            Int.ofNat d.toNat * (decodeFastFact fs' nVars stride nFacts).const) ∨
-                         (skind.toNat = 2 ∧
-                            sc.toInt = Int.ofNat d.toNat *
-                              (decodeFastFact fs' nVars stride nFacts).const ∧
-                            Int.ofNat sdiv.toNat = Int.ofNat d.toNat *
-                              (decodeFastFact fs' nVars stride nFacts).div ∧
-                            0 < (decodeFastFact fs' nVars stride nFacts).div)) →
-                        Jend1.fst () m' := by
-                      intro fs' m' hfl hm' hp' hk' hc' hbody
-                      refine hJend1 () m' ⟨fs', hfl, hm', hp', fun ctx hAll => ?_⟩
-                      refine ceilDiv_sound ctx (decodeFastFact fs0 nVars stride srcId)
-                        (decodeFastFact fs' nVars stride nFacts) (Int.ofNat d.toNat)
-                        (show (0 : Int) < (d.toNat : Int) by omega)
-                        (hAll srcId hsrcLt) (by rw [hk', hsrcKind])
-                        (by simp [decodeFastFact_coeffs_length])
-                        (fun v hv => by
-                          have hvN : v < nVars := by simpa [decodeFastFact_coeffs_length] using hv
-                          have h1 : (decodeFastFact fs0 nVars stride srcId).coeffs[v]'hv =
-                              (fs0.getD (srcId * stride + 3 + v) 0#64).toInt := by
-                            simp [decodeFastFact]
-                          have h2 : (decodeFastFact fs' nVars stride nFacts).coeffs[v]'(by
-                            simp [decodeFastFact_coeffs_length]; exact hvN) =
-                              (fs'.getD (nFacts * stride + 3 + v) 0#64).toInt := by
-                            simp [decodeFastFact]
-                          rw [h1, h2]; exact hc' v hvN) ?_
-                      rw [hsrcKind, hsrcConst, hsrcDiv]
-                      exact hbody
                     change (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 skind 1#64
                       = true → _) ∧
                            (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 skind 1#64
@@ -796,9 +770,9 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                                       rw [pkCEq, pkBEq, pkAEq, hd0, hd1, hd2]
                                     have ⟨hfl, hp', hk', _, hco', hc'⟩ :=
                                       hWrite3 1#64 0#64 oc pkC hpkCEq
-                                    refine hCeilCall1 pkC mC hfl (by framecalc) hp' (by
-                                      rw [hk', hk1]; rfl) hc'
-                                      (Or.inr (Or.inl ⟨hk1, ?_⟩))
+                                    refine hJend1 () mC (ceildiv_fast_sound_post hsrcLt hdPos
+                                      hsrcKind hsrcDiv hsrcConst hfl (by framecalc) hp'
+                                      (by rw [hk', hk1]; rfl) hc' (Or.inr (Or.inl ⟨hk1, ?_⟩)))
                                     rw [hco', hoc, hcm]
                                     exact bv64_sdiv_exact_toInt sc d hscNe hcr0
                             · intro Joc hJoc
@@ -827,26 +801,13 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                         · tactic =>
                             rename_i mA pkA pkAEq hpkA hmA mB pkB pkBEq hpkB hmB
                             have hcrEq : cm % d = 0#64 := by assumption
-                            have hsdrEq : sdiv % d = 0#64 := by assumption
-                            have hndNe : sdiv / d ≠ 0#64 := by assumption
                             have hcr0 : (if (sc >>> 63#64) ≠ 0#64 then 0#64 -
                               sc else sc).toNat % d.toNat = 0 := by
                               rw [← hcm]; have := congrArg BitVec.toNat hcrEq;
                                 simpa [hcrVal] using this
-                            have hsdr0 : sdiv.toNat % d.toNat = 0 := by
-                              have := congrArg BitVec.toNat hsdrEq;
-                                simpa [BitVec.toNat_umod] using this
-                            have hndPos : 0 < (sdiv / d).toNat := by
-                              have hneN : (sdiv / d).toNat ≠ 0 := fun h0 =>
-                                hndNe (BitVec.eq_of_toNat_eq (by simpa using h0))
-                              omega
-                            have hdivEq : Int.ofNat sdiv.toNat = Int.ofNat d.toNat *
-                              Int.ofNat (sdiv / d).toNat := by
-                              have h1 := Nat.div_add_mod sdiv.toNat d.toNat
-                              have h2 : (sdiv / d).toNat = sdiv.toNat / d.toNat := BitVec.toNat_udiv
-                              change (sdiv.toNat : Int) = (d.toNat : Int) *
-                                (((sdiv / d).toNat : Nat) : Int)
-                              rw [← Int.natCast_mul, h2]; omega
+                            have ⟨hdivEq, hndPos⟩ :=
+                              ceildiv_fast_kind2_div (sdiv := sdiv) (d := d)
+                                (by assumption) (by assumption)
                             refine wp_join_tup _ _ (fun ⟨oc, ()⟩ m2 => mB = m2 ∧
                               oc = if (sc >>> 63#64) ≠ 0#64 then 0#64 - cm / d else cm / d) ?_ ?_
                             · rintro ⟨oc, ⟨⟩⟩ m2 ⟨hm2, hoc⟩
@@ -861,13 +822,14 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                                       rw [pkCEq, pkBEq, pkAEq, hd0, hd1, hd2]
                                     have ⟨hfl, hp', hk', hd', hco', hc'⟩ :=
                                       hWrite3 2#64 (sdiv / d) oc pkC hpkCEq
-                                    refine hCeilCall1 pkC mC hfl (by framecalc) hp' (by
-                                      rw [hk', hk2]; rfl) hc'
-                                      (Or.inr (Or.inr ⟨hk2, ?_, ?_, ?_⟩))
+                                    refine hJend1 () mC (ceildiv_fast_sound_post hsrcLt hdPos
+                                      hsrcKind hsrcDiv hsrcConst hfl (by framecalc) hp'
+                                      (by rw [hk', hk2]; rfl) hc'
+                                      (Or.inr (Or.inr ⟨hk2, ?_, ?_, ?_⟩)))
                                     · rw [hco', hoc, hcm]
                                       exact bv64_sdiv_exact_toInt sc d hscNe hcr0
                                     · rw [hd']; exact hdivEq
-                                    · rw [hd']; change (0 : Int) < ((sdiv / d).toNat : Int); omega
+                                    · rw [hd']; exact hndPos
                             · intro Joc hJoc
                               sym =>
                                 fsteps_nogrp
