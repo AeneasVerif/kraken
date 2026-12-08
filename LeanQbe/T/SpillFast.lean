@@ -1702,7 +1702,9 @@ private def pickEvInFast {I : Isa} (fc : FastEmitCtx I)
       m.insert l ((x, isEv, isSav, w) :: m.getD l [])) {}
   blocks.foldl (fun acc (l, _, body) =>
     let es := evByLbl.getD l []
-    if es.isEmpty then acc
+    let forced := fc.c.forceEv.getD l []
+    if es.isEmpty then
+      if forced.isEmpty then acc else setArr acc l (dedup forced)
     else
       let wj := fc.inWArr.getD l 0
       let byVar : Std.HashMap Nat (Nat × Nat × Nat × Nat) :=
@@ -1730,7 +1732,6 @@ private def pickEvInFast {I : Isa} (fc : FastEmitCtx I)
           (Nat.ble 1 wEv && ((Nat.blt (wSav + cost) wEv && leafOk) ||
             (Nat.ble (leaves + 1) nEv && Nat.ble (wSav + cost) wEv))) || coldChainOk
         | _ => false
-      let forced := fc.c.forceEv.getD l []
       let sel' := forced.foldl (fun s x => if natMem x s then s else x :: s) sel
       if sel'.isEmpty then acc else setArr acc l sel') (Array.replicate fc.nl [])
 
