@@ -21,7 +21,6 @@ plus `VqRowOk`/`VqRowPreOk` and pure word-budget invariants supporting Loop 3/4.
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true

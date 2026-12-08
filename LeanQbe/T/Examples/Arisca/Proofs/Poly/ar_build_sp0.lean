@@ -26,7 +26,6 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 1600000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true

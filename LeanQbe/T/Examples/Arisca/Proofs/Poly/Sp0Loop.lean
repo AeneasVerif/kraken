@@ -25,7 +25,6 @@ the `SPEC_MITER` loop (`sp0_miter_loop_wp`) of `ar_build_sp0`.
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -72,9 +71,15 @@ c0_subexpr! sp0MiterBExpr from ar_build_sp0_body at
    letSkip, loadSkip, letSkip, body 0,
    letSkip, jnzT, callSkip 2, letSkip, loadSkip, letSkip 3, loadSkip, body 0]
 
+private c0_subexpr! sp0MiterAExpr from ar_build_sp0_body at
+  [letSkip, storeSkip, letSkip, storeSkip, letSkip, storeSkip,
+   letSkip, loadSkip, letSkip, jnzT,
+   letSkip, loadSkip, letSkip, body 0,
+   letSkip, jnzT, callSkip 2, letSkip, loadSkip, letSkip 3, loadSkip, entry]
+
 section
 set_option allowUnsafeReducibility true
-attribute [semireducible] sp0MiterBExpr
+attribute [semireducible] sp0MiterBExpr sp0MiterAExpr
 end
 
 private theorem sp0_miter_B_wp (Γ : T.Env)
@@ -370,6 +375,290 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                 have hol := holit_eq (w + jV.toNat) (by omega)
                 omega
 
+private theorem sp0_miter_A_wp (Γ : T.Env)
+    (hAddQ : Γ.Has "ar_add_q" arAddQSpec)
+    {cx : Val i64} {Q : Post [.bool]} {X : XPost} {w : Nat}
+    {s : ArCtxState} {g : Aig}
+    {bindArr inNetArr outRefArr partnerArr olit ruleN : List (BitVec 32)}
+    {tm0 tm1 : List (BitVec 32)} {ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)}
+    {pool0 pool1 qm : List (BitVec 32)} {qs ql qh : List (BitVec 64)}
+    {restQ R : Mem 64 → Prop} {jV : BitVec 32} {l0 h0 nl nh : BitVec 64} {JA : Cont []}
+    {pt qn : Nat} {pool0C pool1C qmC : List (BitVec 32)}
+    {qsC qlC qhC : List (BitVec 64)} {mL : Mem 64}
+    (hw : w = s.modW) (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)
+    (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32) (hpcap32 : s.pcap.toNat < 2 ^ 32)
+    (hnnets : s.n_nets.toNat ≤ 0x3FFFFFFF) (hnn2 : 2 * s.n_nets.toNat < 2 ^ 32)
+    (holit_len : olit.length = g.outs.length)
+    (holit_eq : ∀ j < g.outs.length, (olit.getD j 0#32).toNat = g.outs.getD j 0)
+    (hruleN_len : s.n_nets.toNat ≤ ruleN.length)
+    (hp0_len : s.pcap.toNat ≤ pool0.length) (hp1_len : s.pcap.toNat ≤ pool1.length)
+    (hqm_len : s.qcap.toNat ≤ qm.length) (hqs_len : s.qcap.toNat ≤ qs.length)
+    (hql_len : s.qcap.toNat ≤ ql.length) (hqh_len : s.qcap.toNat ≤ qh.length)
+    (hMasks : MasksOk s.modW s.mlo s.mhi) (hBind : BindRep s g bindArr inNetArr outRefArr)
+    (hPart : ∀ ρ : Nat → Bool, PartnerRep (cSig g ρ bindArr) s.n_nets.toNat partnerArr)
+    (hj_out : jV.toNat < s.n_out.toNat)
+    (hj_arr : jV.toNat < outRefArr.length) (hj_ol : jV.toNat < olit.length)
+    (hlh0' : coeff128 w l0 h0 = BitVec.ofNat w (2 ^ jV.toNat))
+    (hnlnh' : coeff128 w nl nh = -BitVec.ofNat w (2 ^ jV.toNat))
+    (hpt : pt ≤ s.pcap.toNat) (hqn : qn ≤ s.qcap.toNat)
+    (hp0C : pool0C.length = pool0.length) (hp1C : pool1C.length = pool1.length)
+    (hqmC : qmC.length = qm.length) (hqsC : qsC.length = qs.length)
+    (hqlC : qlC.length = ql.length) (hqhC : qhC.length = qh.length)
+    (hSl : ∀ idx < qn,
+      MonoSliceOk (if s.pc.toNat = 0 then pool0C else pool1C)
+          (qmC.getD idx 0#32).toNat pt ∧
+      ((if s.pc.toNat = 0 then pool0C else pool1C).getD
+        (qmC.getD idx 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hSorted : ∀ idx < qn,
+      MonoSorted (if s.pc.toNat = 0 then pool0C else pool1C) (qmC.getD idx 0#32).toNat)
+    (hSig : SigOk (if s.pc.toNat = 0 then pool0C else pool1C) qmC qsC qn)
+    (hW : monoTotalWords (if s.pc.toNat = 0 then pool0C else pool1C) qmC qn ≤ pt)
+    (hEv : ∀ ρ : Nat → Bool,
+      polyEval w (cSig g ρ bindArr) (if s.pc.toNat = 0 then pool0C else pool1C) qmC qlC qhC qn =
+        BitVec.ofNat w (outSlice g ρ 0 jV.toNat) - BitVec.ofNat w (outSlice g ρ w jV.toNat))
+    (hmL : (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.bind bindArr ⋆
+      array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
+      array (t := i32) s.partner partnerArr ⋆
+      tMem (Sp0LoopState s pt qn) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0C pool1C ⋆
+      array (t := i32) s.qm qmC ⋆ array64 s.qs qsC ⋆ array64 s.ql qlC ⋆
+      array64 s.qh qhC ⋆ restQ ⋆
+      (array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R)) mL)
+    (hFail : ∀ {ptF qnF : Nat} {pool0F pool1F qmF : List (BitVec 32)}
+        {qsF qlF qhF : List (BitVec 64)} {mF : Mem 64},
+      ptF ≤ s.pcap.toNat → qnF ≤ s.qcap.toNat →
+      pool0F.length = pool0.length → pool1F.length = pool1.length →
+      qmF.length = qm.length → qsF.length = qs.length →
+      qlF.length = ql.length → qhF.length = qh.length →
+      (arCtxMem cx (Sp0LoopState s ptF qnF) ⋆ array (t := i32) s.bind bindArr ⋆
+        array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
+        array (t := i32) s.partner partnerArr ⋆
+        tMem (Sp0LoopState s ptF qnF) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0F pool1F ⋆
+        array (t := i32) s.qm qmF ⋆ array64 s.qs qsF ⋆ array64 s.ql qlF ⋆
+        array64 s.qh qhF ⋆ restQ ⋆
+        (array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R)) mF →
+      Q (false, ⟨⟩) mF)
+    (hJA : ∀ (xs : Tup Val []) (mA : Mem 64),
+      (∃ (ptA qnA : Nat) (pool0A pool1A qmA : List (BitVec 32))
+          (qsA qlA qhA : List (BitVec 64)),
+        ptA ≤ s.pcap.toNat ∧ qnA ≤ s.qcap.toNat ∧
+        pool0A.length = pool0.length ∧ pool1A.length = pool1.length ∧
+        qmA.length = qm.length ∧ qsA.length = qs.length ∧
+        qlA.length = ql.length ∧ qhA.length = qh.length ∧
+        (∀ idx < qnA,
+          MonoSliceOk (if s.pc.toNat = 0 then pool0A else pool1A)
+              (qmA.getD idx 0#32).toNat ptA ∧
+          ((if s.pc.toNat = 0 then pool0A else pool1A).getD
+            (qmA.getD idx 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
+        (∀ idx < qnA,
+          MonoSorted (if s.pc.toNat = 0 then pool0A else pool1A)
+            (qmA.getD idx 0#32).toNat) ∧
+        SigOk (if s.pc.toNat = 0 then pool0A else pool1A) qmA qsA qnA ∧
+        monoTotalWords (if s.pc.toNat = 0 then pool0A else pool1A) qmA qnA ≤ ptA ∧
+        (∀ ρ : Nat → Bool,
+          polyEval w (cSig g ρ bindArr) (if s.pc.toNat = 0 then pool0A else pool1A)
+              qmA qlA qhA qnA =
+            BitVec.ofNat w (outSlice g ρ 0 (jV.toNat + 1)) -
+              BitVec.ofNat w (outSlice g ρ w jV.toNat)) ∧
+        (arCtxMem cx (Sp0LoopState s ptA qnA) ⋆ array (t := i32) s.bind bindArr ⋆
+          array (t := i32) s.in_net inNetArr ⋆
+          array (t := i32) s.out_ref outRefArr ⋆
+          array (t := i32) s.partner partnerArr ⋆
+          tMem (Sp0LoopState s ptA qnA) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0A pool1A ⋆
+          array (t := i32) s.qm qmA ⋆ array64 s.qs qsA ⋆ array64 s.ql qlA ⋆
+          array64 s.qh qhA ⋆ restQ ⋆
+          (array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R)) mA) →
+      JA xs mA) :
+    wp Γ Q X (sp0MiterAExpr cx jV l0 h0 nl nh (outRefArr[jV.toNat]'hj_arr) (JA, ())) mL := by
+  let rfA := outRefArr[jV.toNat]'hj_arr
+  have hrfA_eq : rfA = outRefArr.getD jV.toNat 0#32 :=
+    (getD_eq_getElem outRefArr 0#32 hj_arr).symm
+  have mkHmL : True → _ := fun _ => hmL
+  obtain ⟨RtL_opq, hmL_fast⟩ : ∃ RtL_opq : Mem 64 → Prop,
+      (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.out_ref outRefArr ⋆
+       array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ RtL_opq) mL :=
+    ⟨_, by framecalc using hmL⟩
+  clear hmL
+  delta sp0MiterAExpr
+  refine wp_unroll_group fun J_thenA hJ_thenA => ?_
+  have hToThenA :
+      outRefArr.getD jV.toNat 0#32 = cNone32 ∨ g.outs.getD jV.toNat 0 ≤ 1 →
+      J_thenA () mL := by
+    intro hconstA
+    refine hJ_thenA () mL ?_
+    refine wp_unroll_group fun _ hEndA => ?_
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hlit1 : g.litVal (fun _ => false) (g.outs.getD jV.toNat 0) = true := by
+            rw [hBind.miterOut_bit (fun _ => false) hj_out hconstA]
+            have hol := holit_eq jV.toNat (by omega)
+            have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
+              (getD_eq_getElem olit 0#32 hj_ol).symm
+            have hc1 : (olit.getD jV.toNat 0#32).toNat = 1 := by
+              rw [← helem]; exact congrArg BitVec.toNat hc
+            rw [← hol, hc1]; decide
+          refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hpt hqn hpc htc
+            hqcap32 hpcap32 hnnets hnn2 hp0C hp1C hp0_len hp1_len hqmC hqsC
+            hqlC hqhC hqm_len hqs_len hql_len hqh_len hMasks hPart hSl hSorted
+            hSig (fun h => by cases h) hW (mkHmL trivial) hFail
+            (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
+              hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
+              hW1 hEv1 hm1 => by
+              have mkHm1 : True → _ := fun _ => hm1; clear hm1
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  try apply hJA
+                  refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
+                    hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
+                    hSorted1, hSig1, hW1, ?_, mkHm1 trivial⟩
+                  intro ρ; refine miter_add_A (hEv ρ) ?_
+                  have hEv1' := hw ▸ hEv1 ρ
+                  rw [hEv1', ← hlh0']
+                  have hlitρ : g.litVal ρ (g.outs.getD jV.toNat 0) = true := by
+                    rw [hBind.miterOut_bit ρ hj_out hconstA,
+                      ← hBind.miterOut_bit (fun _ => false) hj_out hconstA]
+                    exact hlit1
+                  rw [hlitρ]; simp [addQSyms, monoValL, bv])
+      · ftactic =>
+          try apply hJA
+          refine ⟨pt, qn, pool0C, pool1C, qmC, qsC, qlC, qhC,
+            hpt, hqn, hp0C, hp1C, hqmC, hqsC, hqlC, hqhC, hSl, hSorted, hSig,
+            hW, ?_, mkHmL trivial⟩
+          intro ρ; refine miter_add_A (hEv ρ) ?_
+          have hlit0 : g.litVal ρ (g.outs.getD jV.toNat 0) = false := by
+            rw [hBind.miterOut_bit ρ hj_out hconstA]
+            have hol := holit_eq jV.toNat (by omega)
+            have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
+              (getD_eq_getElem olit 0#32 hj_ol).symm
+            have hne1 : (olit.getD jV.toNat 0#32).toNat ≠ 1 := by
+              intro h1; apply hc; rw [helem]
+              exact BitVec.eq_of_toNat_eq (by simpa using h1)
+            have h01 : g.outs.getD jV.toNat 0 ≤ 1 := by
+              rcases hconstA with hnone | hle
+              · rcases hBind.out_ok jV.toNat hj_out with ⟨_, _, ha⟩ | hok
+                · exact ha
+                · have hlt := hok.1; rw [hnone] at hlt
+                  have hcc : (cNone32 >>> 1).toNat = 0x7FFFFFFF := by decide
+                  omega
+              · exact hle
+            have h0 : g.outs.getD jV.toNat 0 = 0 := by omega
+            rw [h0]; decide
+          rw [hlit0]; simp [bv, BitVec.add_zero]
+  clear hJ_thenA
+  sym =>
+    fstep; fstep
+    · ftactic => exact hToThenA (Or.inl (hrfA_eq ▸ hc))
+    · ftactic =>
+        have hrfA_ne : outRefArr.getD jV.toNat 0#32 ≠ cNone32 := hrfA_eq ▸ hc
+        have hrfA_lt := ((hBind.out_ok jV.toNat hj_out).resolve_left
+          (fun h => hrfA_ne h.2.1)).1
+        refine wp_unroll_group fun J_elseA hJ_elseA => ?_
+        have hToElseA : J_elseA () mL := by
+          refine hJ_elseA () mL ?_
+          refine wp_unroll_group fun _ hEndA => ?_
+          have hshA : (rfA >>> (1 : Nat)).toNat = rfA.toNat / 2 := by
+            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hodd : (rfA &&& 1#32) ≠ 0#32 := hc
+                refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hpt hqn
+                  hpc htc hqcap32 hpcap32 hnnets hnn2 hp0C hp1C hp0_len hp1_len
+                  hqmC hqsC hqlC hqhC hqm_len hqs_len hql_len hqh_len hMasks
+                  hPart hSl hSorted hSig (fun h => by cases h) hW
+                  (mkHmL trivial) hFail
+                  (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
+                    hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
+                    hSig1 hW1 hEv1 hm1 => by
+                    have mkHm1 : True → _ := fun _ => hm1; clear hm1
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine sp0_call_addQ_wp Γ hAddQ 1
+                          (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
+                          (by dsimp only [Arg.val, lift2]
+                              change (2#32 * (rfA >>> (1 : Nat))).toNat =
+                                2 * (rfA >>> (1 : Nat)).toNat
+                              rw [BitVec.toNat_mul,
+                                show (2#32 : BitVec 32).toNat = 2 from rfl,
+                                Nat.mod_eq_of_lt (by rw [hshA]; omega)])
+                          rfl rfl hpt1 hqn1 hpc htc hqcap32 hpcap32
+                          hnnets hnn2 hp0_1 hp1_1 hp0_len hp1_len hqm1 hqs1
+                          hql1 hqh1 hqm_len hqs_len hql_len hqh_len hMasks
+                          hPart hSl1 hSorted1 hSig1 (fun h => by cases h) hW1
+                          (mkHm1 trivial) hFail
+                          (fun pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2
+                            hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2
+                            hSorted2 hSig2 hW2 hEv2 hm2 => by
+                            have mkHm2 : True → _ := fun _ => hm2; clear hm2
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                try apply hJA
+                                refine ⟨pt2, qn2, pool0_2, pool1_2, qm2, qs2,
+                                  ql2, qh2, hpt2, hqn2, hp0_2, hp1_2, hqm2, hqs2,
+                                  hql2, hqh2, hSl2, hSorted2, hSig2, hW2, ?_,
+                                  mkHm2 trivial⟩
+                                intro ρ; refine miter_add_A (hEv ρ) ?_
+                                have hEv2' := hw ▸ hEv2 ρ
+                                have hEv1' := hw ▸ hEv1 ρ
+                                rw [hEv2', hEv1', BitVec.add_assoc]
+                                congr 1
+                                rw [sp0_out_step_odd_gen
+                                  (BitVec.ofNat w (2 ^ jV.toNat))
+                                  (cSig g ρ bindArr) rfA hodd hlh0' hnlnh',
+                                  hrfA_eq, hBind.out_sig ρ hj_out hrfA_ne]))
+            · ftactic =>
+                have heven : (rfA &&& 1#32) = 0#32 := hc
+                refine sp0_call_addQ_wp Γ hAddQ 1
+                  (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
+                  (by dsimp only [Arg.val, lift2]
+                      change (2#32 * (rfA >>> (1 : Nat))).toNat =
+                        2 * (rfA >>> (1 : Nat)).toNat
+                      rw [BitVec.toNat_mul,
+                        show (2#32 : BitVec 32).toNat = 2 from rfl,
+                        Nat.mod_eq_of_lt (by rw [hshA]; omega)])
+                  rfl rfl hpt hqn hpc htc hqcap32 hpcap32
+                  hnnets hnn2 hp0C hp1C hp0_len hp1_len hqmC hqsC hqlC hqhC
+                  hqm_len hqs_len hql_len hqh_len hMasks hPart hSl hSorted hSig
+                  (fun h => by cases h) hW (mkHmL trivial) hFail
+                  (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
+                    hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
+                    hSig1 hW1 hEv1 hm1 => by
+                    have mkHm1 : True → _ := fun _ => hm1; clear hm1
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        try apply hJA
+                        refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
+                          hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
+                          hSorted1, hSig1, hW1, ?_, mkHm1 trivial⟩
+                        intro ρ; refine miter_add_A (hEv ρ) ?_
+                        have hEv1' := hw ▸ hEv1 ρ
+                        rw [hEv1', sp0_out_step_even_gen
+                          (BitVec.ofNat w (2 ^ jV.toNat))
+                          (cSig g ρ bindArr) rfA heven hlh0', hrfA_eq,
+                          hBind.out_sig ρ hj_out hrfA_ne])
+        clear hJ_elseA
+        have hrfA_rn :
+            ((outRefArr[jV.toNat]'hj_arr) >>> 1#32).toNat < ruleN.length := by
+          rw [← hrfA_eq] at hrfA_lt
+          exact Nat.lt_of_lt_of_le (by simpa [rfA] using hrfA_lt) hruleN_len
+        have hrfA_rn' :
+            ((outRefArr[jV.toNat]'hj_arr) >>> 1).toNat < ruleN.length := hrfA_rn
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine Or.inr ?_
+            have hncA : (olit[jV.toNat]'hj_ol).toNat ≤ 1 := by assumption
+            have hol := holit_eq jV.toNat (by omega)
+            have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
+              (getD_eq_getElem olit 0#32 hj_ol).symm
+            have hle1 : (olit.getD jV.toNat 0#32).toNat ≤ 1 := by
+              rw [← helem]; exact hncA
+            omega
+
 /-! ## 2. `SPEC_MITER` Loop (`sp0_miter_loop_wp`) -/
 
 public theorem sp0_miter_loop_wp (Γ : T.Env)
@@ -608,188 +897,11 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                             hptB, hqnB, hp0B, hp1B, hqmB, hqsB, hqlB, hqhB, hSlB, hSortedB, hSigB,
                             hWB, fun ρ => by rw [hj']; exact hEvB ρ, hmB⟩)
                   · intro JA hJA
-                    refine wp_unroll_group fun J_thenA hJ_thenA => ?_
-                    have hToThenA :
-                        outRefArr.getD jV.toNat 0#32 = cNone32 ∨ g.outs.getD jV.toNat 0 ≤ 1 →
-                        J_thenA () mL := by
-                      intro hconstA
-                      refine hJ_thenA () mL ?_
-                      refine wp_unroll_group fun _ hEndA => ?_
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hlit1 : g.litVal (fun _ => false) (g.outs.getD jV.toNat 0) =
-                                true := by
-                              rw [hBind.miterOut_bit (fun _ => false) hj_out hconstA]
-                              have hol := holit_eq jV.toNat (by omega)
-                              have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
-                                (getD_eq_getElem olit 0#32 hj_ol).symm
-                              have hc1 : (olit.getD jV.toNat 0#32).toNat = 1 := by
-                                rw [← helem]; exact congrArg BitVec.toNat hc
-                              rw [← hol, hc1]; decide
-                            refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hpt hqn hpc htc
-                              hqcap32 hpcap32 hnnets hnn2 hp0C hp1C hp0_len hp1_len hqmC hqsC
-                              hqlC hqhC hqm_len hqs_len hql_len hqh_len hMasks hPart hSl hSorted
-                              hSig (fun h => by cases h) hW (mkHmL trivial) hFail
-                              (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
-                                hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
-                                hW1 hEv1 hm1 => by
-                                have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    try apply hJA
-                                    refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
-                                      hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
-                                      hSorted1, hSig1, hW1, ?_, mkHm1 trivial⟩
-                                    intro ρ; refine miter_add_A (hEv ρ) ?_
-                                    have hEv1' := hw ▸ hEv1 ρ
-                                    rw [hEv1', ← hlh0']
-                                    have hlitρ : g.litVal ρ (g.outs.getD jV.toNat 0) = true := by
-                                      rw [hBind.miterOut_bit ρ hj_out hconstA,
-                                        ← hBind.miterOut_bit (fun _ => false) hj_out hconstA]
-                                      exact hlit1
-                                    rw [hlitρ]; simp [addQSyms, monoValL, bv])
-                        · ftactic =>
-                            try apply hJA
-                            refine ⟨pt, qn, pool0C, pool1C, qmC, qsC, qlC, qhC,
-                              hpt, hqn, hp0C, hp1C, hqmC, hqsC, hqlC, hqhC, hSl, hSorted, hSig,
-                              hW, ?_, mkHmL trivial⟩
-                            intro ρ; refine miter_add_A (hEv ρ) ?_
-                            have hlit0 : g.litVal ρ (g.outs.getD jV.toNat 0) = false := by
-                              rw [hBind.miterOut_bit ρ hj_out hconstA]
-                              have hol := holit_eq jV.toNat (by omega)
-                              have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
-                                (getD_eq_getElem olit 0#32 hj_ol).symm
-                              have hne1 : (olit.getD jV.toNat 0#32).toNat ≠ 1 := by
-                                intro h1; apply hc; rw [helem]
-                                exact BitVec.eq_of_toNat_eq (by simpa using h1)
-                              have h01 : g.outs.getD jV.toNat 0 ≤ 1 := by
-                                rcases hconstA with hnone | hle
-                                · rcases hBind.out_ok jV.toNat hj_out with ⟨_, _, ha⟩ | hok
-                                  · exact ha
-                                  · have hlt := hok.1; rw [hnone] at hlt
-                                    have hcc : (cNone32 >>> 1).toNat = 0x7FFFFFFF := by decide
-                                    omega
-                                · exact hle
-                              have h0 : g.outs.getD jV.toNat 0 = 0 := by omega
-                              rw [h0]; decide
-                            rw [hlit0]; simp [bv, BitVec.add_zero]
-                    clear hJ_thenA
-                    sym =>
-                      fstep; fstep
-                      · ftactic => exact hToThenA (Or.inl (hrfA_eq ▸ hc))
-                      · ftactic =>
-                          have hrfA_ne : outRefArr.getD jV.toNat 0#32 ≠ cNone32 := hrfA_eq ▸ hc
-                          have hrfA_lt := ((hBind.out_ok jV.toNat hj_out).resolve_left
-                            (fun h => hrfA_ne h.2.1)).1
-                          refine wp_unroll_group fun J_elseA hJ_elseA => ?_
-                          have hToElseA : J_elseA () mL := by
-                            refine hJ_elseA () mL ?_
-                            refine wp_unroll_group fun _ hEndA => ?_
-                            have hshA : (rfA >>> (1 : Nat)).toNat = rfA.toNat / 2 := by
-                              rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hodd : (rfA &&& 1#32) ≠ 0#32 := hc
-                                  refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hpt hqn
-                                    hpc htc hqcap32 hpcap32 hnnets hnn2 hp0C hp1C hp0_len hp1_len
-                                    hqmC hqsC hqlC hqhC hqm_len hqs_len hql_len hqh_len hMasks
-                                    hPart hSl hSorted hSig (fun h => by cases h) hW
-                                    (mkHmL trivial) hFail
-                                    (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
-                                      hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
-                                      hSig1 hW1 hEv1 hm1 => by
-                                      have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          refine sp0_call_addQ_wp Γ hAddQ 1
-                                            (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
-                                            (by dsimp only [Arg.val, lift2]
-                                                change (2#32 * (rfA >>> (1 : Nat))).toNat =
-                                                  2 * (rfA >>> (1 : Nat)).toNat
-                                                rw [BitVec.toNat_mul,
-                                                  show (2#32 : BitVec 32).toNat = 2 from rfl,
-                                                  Nat.mod_eq_of_lt (by rw [hshA]; omega)])
-                                            rfl rfl hpt1 hqn1 hpc htc hqcap32 hpcap32
-                                            hnnets hnn2 hp0_1 hp1_1 hp0_len hp1_len hqm1 hqs1
-                                            hql1 hqh1 hqm_len hqs_len hql_len hqh_len hMasks
-                                            hPart hSl1 hSorted1 hSig1 (fun h => by cases h) hW1
-                                            (mkHm1 trivial) hFail
-                                            (fun pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2
-                                              hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2
-                                              hSorted2 hSig2 hW2 hEv2 hm2 => by
-                                              have mkHm2 : True → _ := fun _ => hm2; clear hm2
-                                              sym =>
-                                                fsteps_nogrp
-                                                ftactic =>
-                                                  try apply hJA
-                                                  refine ⟨pt2, qn2, pool0_2, pool1_2, qm2, qs2,
-                                                    ql2, qh2, hpt2, hqn2, hp0_2, hp1_2, hqm2, hqs2,
-                                                    hql2, hqh2, hSl2, hSorted2, hSig2, hW2, ?_,
-                                                    mkHm2 trivial⟩
-                                                  intro ρ; refine miter_add_A (hEv ρ) ?_
-                                                  have hEv2' := hw ▸ hEv2 ρ
-                                                  have hEv1' := hw ▸ hEv1 ρ
-                                                  dsimp only at hEv2' hEv1'
-                                                  rw [hEv2', hEv1', BitVec.add_assoc]
-                                                  congr 1
-                                                  rw [sp0_out_step_odd_gen
-                                                    (BitVec.ofNat w (2 ^ jV.toNat))
-                                                    (cSig g ρ bindArr) rfA hodd hlh0' hnlnh',
-                                                    hrfA_eq, hBind.out_sig ρ hj_out hrfA_ne]))
-                              · ftactic =>
-                                  have heven : (rfA &&& 1#32) = 0#32 := hc
-                                  refine sp0_call_addQ_wp Γ hAddQ 1
-                                    (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
-                                    (by dsimp only [Arg.val, lift2]
-                                        change (2#32 * (rfA >>> (1 : Nat))).toNat =
-                                          2 * (rfA >>> (1 : Nat)).toNat
-                                        rw [BitVec.toNat_mul,
-                                          show (2#32 : BitVec 32).toNat = 2 from rfl,
-                                          Nat.mod_eq_of_lt (by rw [hshA]; omega)])
-                                    rfl rfl hpt hqn hpc htc hqcap32 hpcap32
-                                    hnnets hnn2 hp0C hp1C hp0_len hp1_len hqmC hqsC hqlC hqhC
-                                    hqm_len hqs_len hql_len hqh_len hMasks hPart hSl hSorted hSig
-                                    (fun h => by cases h) hW (mkHmL trivial) hFail
-                                    (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
-                                      hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
-                                      hSig1 hW1 hEv1 hm1 => by
-                                      have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          try apply hJA
-                                          refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
-                                            hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
-                                            hSorted1, hSig1, hW1, ?_, mkHm1 trivial⟩
-                                          intro ρ; refine miter_add_A (hEv ρ) ?_
-                                          have hEv1' := hw ▸ hEv1 ρ
-                                          dsimp only at hEv1'
-                                          rw [hEv1', sp0_out_step_even_gen
-                                            (BitVec.ofNat w (2 ^ jV.toNat))
-                                            (cSig g ρ bindArr) rfA heven hlh0', hrfA_eq,
-                                            hBind.out_sig ρ hj_out hrfA_ne])
-                          clear hJ_elseA
-                          have hrfA_rn :
-                              ((outRefArr[jV.toNat]'hj_arr) >>> 1#32).toNat < ruleN.length := by
-                            rw [← hrfA_eq] at hrfA_lt
-                            exact Nat.lt_of_lt_of_le (by simpa [rfA] using hrfA_lt) hruleN_len
-                          have hrfA_rn' :
-                              ((outRefArr[jV.toNat]'hj_arr) >>> 1).toNat < ruleN.length := hrfA_rn
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine Or.inr ?_
-                              have hncA : (olit[jV.toNat]'hj_ol).toNat ≤ 1 := by assumption
-                              have hol := holit_eq jV.toNat (by omega)
-                              have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
-                                (getD_eq_getElem olit 0#32 hj_ol).symm
-                              have hle1 : (olit.getD jV.toNat 0#32).toNat ≤ 1 := by
-                                rw [← helem]; exact hncA
-                              omega
+                    apply_kernel_wp_change (sp0MiterAExpr cx jV l0 h0 nl nh rfA (JA, ()))
+                    exact sp0_miter_A_wp Γ hAddQ hw hpc htc hqcap32 hpcap32 hnnets hnn2
+                      holit_len holit_eq hruleN_len hp0_len hp1_len hqm_len hqs_len hql_len hqh_len
+                      hMasks hBind hPart hj_out hj_arr hj_ol hlh0' hnlnh' hpt hqn hp0C hp1C
+                      hqmC hqsC hqlC hqhC hSl hSorted hSig hW hEv (mkHmL trivial) hFail hJA
           · ftactic =>
               exact hFail hpt hqn hp0C hp1C hqmC hqsC hqlC hqhC (mkHmL trivial)
           · ftactic =>

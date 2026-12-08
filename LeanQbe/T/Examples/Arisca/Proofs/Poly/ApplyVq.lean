@@ -18,7 +18,6 @@ Proves `apply_vq_loop_wp` (Loop 3: `r < nR` partner-conflict table populating `v
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -34,6 +33,21 @@ open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
+
+private c0_subexpr! applyLoop3KExpr from ar_apply_body at
+  [letSkip, loadSkip, letSkip, loadSkip, letSkip, loadSkip, letSkip, loadSkip,
+   letSkip, loadSkip, letSkip, loadSkip, callSkip,
+   letSkip 2, loadSkip, letSkip 3, loadSkip,
+   letSkip 2, loadSkip, letSkip 3, loadSkip,
+   letSkip 2, loadSkip, letSkip 3, loadSkip, letSkip, loadSkip,
+   body 0, letSkip, jnzF, letSkip, jnzF,
+   body 0, letSkip, jnzF,
+   letSkip 4, loadSkip, letSkip 2, jnzF,
+   letSkip 5, loadSkip, letSkip 2, jnzF,
+   letSkip 6, loadSkip, letSkip, jnzF,
+   body 0, letSkip 2, loadSkip, letSkip 2, jnzF,
+   body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT,
+   to_group 1]
 
 private theorem wp_replace_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
@@ -241,6 +255,137 @@ private theorem apply_vq_tq_focus {cx : BitVec 64} (s : ArCtxState)
       rw [hEq]; dsimp only [Rtq] at hm'; framecalc using hm'
     framecalc using hm1
 
+private theorem apply_vq_k_loop_wp (Γ : T.Env)
+    {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState}
+    {partnerArr curRm curRp vqOffL' vqL : List (BitVec 32)} {vqSkipL' : List (BitVec 8)}
+    {Valid : (Nat → Bool) → Prop} {Rtq : Mem 64 → Prop} {q : BitVec 64}
+    {mrOff mlen : BitVec 32} {m0K : Mem 64} {Q : Post [.bool]} {X : XPost} {Jn : Cont [i64]}
+    (hnn32 : 2 * s.n_nets.toNat < 2 ^ 32)
+    (hvq_len : s.pcap.toNat ≤ vqL.length) (hpart_len : s.n_nets.toNat ≤ partnerArr.length)
+    (hNonEmpty : ∃ σ₀, Valid σ₀)
+    (hPart : ∀ σ, Valid σ → PartnerRep σ s.n_nets.toNat partnerArr)
+    (hq_cap : q.toNat ≤ s.pcap.toNat)
+    (hmlen_eq : mlen.toNat = (curRp.getD mrOff.toNat 0#32).toNat)
+    (hmlen_32 : mlen.toNat + 1 < 2 ^ 32)
+    (hmlen_len : mrOff.toNat + 1 + mlen.toNat ≤ curRp.length)
+    (hm0K : (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
+      array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
+      array (t := i32) s.vq_off vqOffL' ⋆ array (t := i32) s.vq vqL ⋆
+      array (t := i8) s.vq_skip vqSkipL' ⋆ Rtq) m0K)
+    (hFailK : ∀ (vqI : List (BitVec 32)) (mI : Mem 64), vqI.length = vqL.length →
+      (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
+        array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
+        array (t := i32) s.vq_off vqOffL' ⋆ array (t := i32) s.vq vqI ⋆
+        array (t := i8) s.vq_skip vqSkipL' ⋆ Rtq) mI → Q (false, ⟨⟩) mI)
+    (hJn : ∀ (qNext : BitVec 64) (mN : Mem 64),
+      vqKInv cx sym s partnerArr curRm curRp vqOffL' vqL vqSkipL' vqL.length q.toNat
+        mrOff.toNat Rtq qNext mN → Jn (qNext, ⟨⟩) mN) :
+    wp Γ Q X (applyLoop3KExpr cx sym q (s.cur_rp + BitVec.setWidth 64 mrOff * 4)
+      (Jn, ()) mlen) m0K := by
+  let KInv := vqKInv cx sym s partnerArr curRm curRp vqOffL' vqL vqSkipL'
+    vqL.length q.toNat mrOff.toNat Rtq
+  delta applyLoop3KExpr
+  refine wp_loop_group (fun remI ⟨qk, k, ⟨⟩⟩ mI =>
+      1 ≤ k.toNat ∧ k.toNat ≤ mlen.toNat + 1 ∧ remI = mlen.toNat + 1 - k.toNat ∧ KInv qk mI)
+    ?_ ?_
+  · intro Ji remI ⟨qk, k, ⟨⟩⟩ mI hrecI
+      ⟨hk_ge1, hk_le1, hremI, vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩
+    sym =>
+      fstep; fstep
+      · ftactic =>
+          have hk_le : k.toNat ≤ mlen.toNat := hc
+          have hxk_lt : mrOff.toNat + k.toNat < curRp.length := by omega
+        fsteps_nogrp
+        ftactic =>
+          let x := curRp[mrOff.toNat + k.toNat]'hxk_lt
+          have hx_mem : x.toNat ∈ symListAt curRp mrOff.toNat := by
+            rw [mem_symListAt_iff]
+            refine ⟨k.toNat, hk_ge1, by rw [← hmlen_eq]; exact hk_le, ?_⟩
+            dsimp only [x]; rw [getD_eq_getElem curRp 0#32 hxk_lt]
+          refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
+            (fun Jk' ⟨qk', ⟨⟩⟩ mI' hK => by
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  have hkp1 : (k + 1).toNat = k.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega)]
+                  exact hrecI (mlen.toNat + 1 - (k + 1).toNat) (qk', k + 1, ⟨⟩) mI' (by omega)
+                    ⟨by rw [hkp1]; omega, by rw [hkp1]; omega, rfl, hK⟩)
+            (fun Jk' hJk' => by
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hx_even : x.toNat % 2 = 0 := by
+                      simpa [BitVec.toNat_and, Nat.and_one_is_mod] using congrArg BitVec.toNat hc
+                    refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
+                      (fun Jv ⟨qk', ⟨⟩⟩ mI' hK =>
+                        FC.Head.head_wp_jump rfl rfl (hJk' (qk', ⟨⟩) mI' hK))
+                      (fun Jv hJv => by
+                        sym =>
+                          fstep; fstep; fstep; fstep
+                          · ftactic =>
+                              have hv_lt : (x >>> (1 : Nat)).toNat < s.n_nets.toNat := hc
+                              have hv_eq : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
+                                rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                                  Nat.pow_one]
+                              have hv_div_arr : x.toNat / 2 < partnerArr.length := by omega
+                            fsteps_nogrp
+                            ftactic =>
+                              let pBv := partnerArr[x.toNat / 2]'hv_div_arr
+                              have hp_eq : pBv = partnerArr.getD (x.toNat / 2) 0#32 := by
+                                dsimp only [pBv]; rw [getD_eq_getElem partnerArr 0#32 hv_div_arr]
+                              refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
+                                (fun Jp ⟨qk', ⟨⟩⟩ mI' hK =>
+                                  FC.Head.head_wp_jump rfl rfl (hJv (qk', ⟨⟩) mI' hK))
+                                (fun Jp hJp => by
+                                  sym =>
+                                    fstep; fstep
+                                    · ftactic =>
+                                        have hp_ne : pBv ≠ cNone32 := hc
+                                      fstep; fstep; fstep
+                                      · ftactic =>
+                                          have hp_sym : 2#32 * pBv ≠ sym := hc
+                                        fstep; fstep; fstep; fstep
+                                        · fsteps
+                                          ftactic => exact hFailK vqI mI hvqI_len hmI
+                                        · ftactic =>
+                                            have hqk_lt : qk.toNat < s.pcap.toNat := by
+                                              have : ¬ s.pcap.toNat ≤ qk.toNat := hc; omega
+                                            have hqk_vq : qk.toNat < vqI.length := by omega
+                                          fsteps_nogrp
+                                          ftactic =>
+                                            try apply hJp
+                                            exact vq_k_step_inv hNonEmpty hPart hnn32 hvqI_len
+                                              hqk_vq hqk_lt hq_qk hx_mem hx_even hv_lt hv_eq
+                                              hp_eq hp_ne hp_sym hvqI_pre hvqI_new (by framecalc)
+                                      · ftactic =>
+                                          exact FC.Head.head_wp_jump rfl rfl
+                                            (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap,
+                                              hvqI_pre, hvqI_new, hmI⟩)
+                                    · ftactic =>
+                                        exact FC.Head.head_wp_jump rfl rfl
+                                          (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap,
+                                            hvqI_pre, hvqI_new, hmI⟩))
+                          · ftactic =>
+                              exact FC.Head.head_wp_jump rfl rfl
+                                (hJv (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre,
+                                  hvqI_new, hmI⟩))
+                · ftactic =>
+                    try apply hJk'
+                    exact ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
+      · ftactic =>
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              try apply hJn
+              exact ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩
+  · intro Ji hJi
+    exact FC.Head.head_wp_jump rfl rfl (hJi mlen.toNat (q, 1#32, ⟨⟩) m0K
+      ⟨le_refl _, by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega,
+       by rw [show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.add_sub_cancel],
+       vqL, rfl, le_refl _, hq_cap, fun _ _ => rfl, fun p hp1 hp2 => by omega, hm0K⟩)
+
 /-- Loop 3 (`r < nR`) of `ar_apply`: builds vanishing-row flags `vq_skip` and partner conflict
 arrays `vq_off`/`vq`, finalizing `vq_off[nR] := q`. -/
 public theorem apply_vq_loop_wp (Γ : T.Env)
@@ -400,145 +545,22 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                              rw [hmlen_eq]; exact hmr_32
                            have hmlen_len : mrOff.toNat + 1 + mlen.toNat ≤ curRp.length := by
                              rw [hmlen_eq]; exact hmr_sl.2
-                           let KInv := vqKInv cx sym s partnerArr curRm curRp vqOffL' vqL
-                             vqSkipL' vq.length q.toNat mrOff.toNat Rtq
                            sym =>
                             fsteps_nogrp
                             ftactic =>
-                             refine wp_loop_group (fun remI ⟨qk, k, ⟨⟩⟩ mI =>
-                                 1 ≤ k.toNat ∧ k.toNat ≤ mlen.toNat + 1 ∧
-                                 remI = mlen.toNat + 1 - k.toNat ∧ KInv qk mI) ?_
-                              (fun Ji hJi =>
-                                FC.Head.head_wp_jump rfl rfl (hJi mlen.toNat (q, 1#32, ⟨⟩) _
-                                  ⟨le_refl _,
-                                   by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega,
-                                   by rw [show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                     Nat.add_sub_cancel],
-                                   vqL, hl2, le_refl _, hq_cap, fun _ _ => rfl,
-                                   fun p hp1 hp2 => by omega,
-                                   by dsimp only [vqSkipL']; framecalc⟩))
-                             intro Ji remI ⟨qk, k, ⟨⟩⟩ mI hrecI
-                               ⟨hk_ge1, hk_le1, hremI, vqI, hvqI_len,
-                                hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩
-                             sym =>
-                              fstep; fstep
-                              · ftactic =>
-                                 have hk_le : k.toNat ≤ mlen.toNat := hc
-                                 have hxk_lt :
-                                     (curRm[r.toNat]'hrm_lt).toNat + k.toNat < curRp.length := by
-                                   change mrOff.toNat + k.toNat < curRp.length; omega
-                                 have hxk_lt' :
-                                     k.toNat + (curRm[r.toNat]'hrm_lt).toNat < curRp.length := by
-                                   rw [Nat.add_comm]; exact hxk_lt
-                                fsteps_nogrp
-                                ftactic =>
-                                 let x := curRp[k.toNat + (curRm[r.toNat]'hrm_lt).toNat]'hxk_lt'
-                                 have hx_mem : x.toNat ∈ symListAt curRp mrOff.toNat := by
-                                   rw [mem_symListAt_iff]
-                                   refine ⟨k.toNat, hk_ge1, by rw [← hmlen_eq]; exact hk_le, ?_⟩
-                                   dsimp only [x, mrOff]
-                                   rw [Nat.add_comm _ k.toNat, getD_eq_getElem curRp 0#32 hxk_lt']
-                                 refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
-                                  (fun Jk' ⟨qk', ⟨⟩⟩ mI' hK => by
-                                    sym =>
-                                     fsteps_nogrp
-                                     ftactic =>
-                                      have hkp1 : (k + 1).toNat = k.toNat + 1 := by
-                                        rw [BitVec.toNat_add,
-                                          show (1 : BitVec 32).toNat = 1 from rfl,
-                                          Nat.mod_eq_of_lt (by omega)]
-                                      exact hrecI (mlen.toNat + 1 - (k + 1).toNat)
-                                        (qk', k + 1, ⟨⟩) mI' (by omega)
-                                        ⟨by rw [hkp1]; omega, by rw [hkp1]; omega, rfl, hK⟩)
-                                  (fun Jk' hJk' => by
-                                    sym =>
-                                     fsteps_nogrp
-                                     · ftactic =>
-                                        have hx_even : x.toNat % 2 = 0 := by
-                                          simpa [BitVec.toNat_and, Nat.and_one_is_mod] using
-                                            congrArg BitVec.toNat hc
-                                        refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
-                                         (fun Jv ⟨qk', ⟨⟩⟩ mI' hK =>
-                                           FC.Head.head_wp_jump rfl rfl (hJk' (qk', ⟨⟩) mI' hK))
-                                         (fun Jv hJv => by
-                                           sym =>
-                                            fstep; fstep; fstep; fstep
-                                            · ftactic =>
-                                               have hv_lt :
-                                                   (x >>> (1 : Nat)).toNat < s.n_nets.toNat := hc
-                                               have hv_eq :
-                                                   (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-                                                 rw [BitVec.toNat_ushiftRight,
-                                                   Nat.shiftRight_eq_div_pow, Nat.pow_one]
-                                               have hv_div_arr :
-                                                   x.toNat / 2 < partnerArr.length := by omega
-                                              fsteps_nogrp
-                                              ftactic =>
-                                               let pBv := partnerArr[x.toNat / 2]'hv_div_arr
-                                               have hp_eq :
-                                                   pBv = partnerArr.getD (x.toNat / 2) 0#32 := by
-                                                 dsimp only [pBv]
-                                                 rw [getD_eq_getElem partnerArr 0#32 hv_div_arr]
-                                               refine wp_join_group
-                                                 (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
-                                                (fun Jp ⟨qk', ⟨⟩⟩ mI' hK =>
-                                                  FC.Head.head_wp_jump rfl rfl
-                                                    (hJv (qk', ⟨⟩) mI' hK))
-                                                (fun Jp hJp => by
-                                                  sym =>
-                                                   fstep; fstep
-                                                   · ftactic =>
-                                                      have hp_ne : pBv ≠ cNone32 := hc
-                                                     fstep; fstep; fstep
-                                                     · ftactic =>
-                                                        have hp_sym : 2#32 * pBv ≠ sym := hc
-                                                       fstep; fstep; fstep; fstep
-                                                       · fsteps
-                                                         ftactic =>
-                                                          exact hFail vqOffL' vqI vqSkipL' _
-                                                            hl1' hvqI_len hl3'
-                                                            (mkFull vqOffL' vqI vqSkipL' _
-                                                              hl1' hvqI_len hl3' hmI)
-                                                       · ftactic =>
-                                                          have hqk_lt :
-                                                              qk.toNat < s.pcap.toNat := by
-                                                            have : ¬ s.pcap.toNat ≤ qk.toNat := hc
-                                                            omega
-                                                          have hqk_vq : qk.toNat < vqI.length := by
-                                                            omega
-                                                         fsteps_nogrp
-                                                         ftactic =>
-                                                          try apply hJp
-                                                          exact vq_k_step_inv hNonEmpty hPart
-                                                            hnn32 hvqI_len hqk_vq hqk_lt hq_qk
-                                                            hx_mem hx_even hv_lt hv_eq hp_eq
-                                                            hp_ne hp_sym hvqI_pre hvqI_new
-                                                            (by framecalc)
-                                                     · ftactic =>
-                                                        exact FC.Head.head_wp_jump rfl rfl
-                                                          (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len,
-                                                            hq_qk, hqk_cap, hvqI_pre, hvqI_new,
-                                                            hmI⟩)
-                                                   · ftactic =>
-                                                      exact FC.Head.head_wp_jump rfl rfl
-                                                        (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len,
-                                                          hq_qk, hqk_cap, hvqI_pre, hvqI_new,
-                                                          hmI⟩))
-                                            · ftactic =>
-                                               exact FC.Head.head_wp_jump rfl rfl
-                                                 (hJv (qk, ⟨⟩) mI ⟨vqI, hvqI_len,
-                                                   hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩))
-                                     · ftactic =>
-                                        try apply hJk'
-                                        exact ⟨vqI, hvqI_len, hq_qk, hqk_cap,
-                                          hvqI_pre, hvqI_new, hmI⟩)
-                              · ftactic =>
-                                 sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                   try apply hJn
-                                   exact ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre,
-                                     fun _ p hp1 hp2 => hvqI_new p hp1 hp2, hmI⟩
+                             change wp Γ Q X (applyLoop3KExpr cx sym q
+                               (s.cur_rp + BitVec.setWidth 64 mrOff * 4) (Jn, ()) mlen) _
+                             exact apply_vq_k_loop_wp Γ hnn32 (by rw [hl2]; exact hvq_len)
+                               hpart_len hNonEmpty hPart hq_cap hmlen_eq hmlen_32
+                               hmlen_len (by dsimp only [vqSkipL']; framecalc)
+                               (fun vqI mI hvqI_len hmI => hFail vqOffL' vqI vqSkipL' mI hl1'
+                                 (hvqI_len.trans hl2) hl3'
+                                 (mkFull vqOffL' vqI vqSkipL' mI hl1' (hvqI_len.trans hl2)
+                                   hl3' hmI))
+                               (fun qNext mN ⟨vqI, hvqI_len, hq_qn, hqn_cap, hvq_pre,
+                                   hvq_new, hmN⟩ =>
+                                 hJn (qNext, ⟨⟩) mN ⟨vqI, hvqI_len.trans hl2, hq_qn, hqn_cap,
+                                   hvq_pre, fun _ p hp1 hp2 => hvq_new p hp1 hp2, hmN⟩)
                         · ftactic =>
                            have hsk1 : sk = 1#32 := by
                              rcases hsk_cases with rfl | rfl
@@ -589,11 +611,11 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
           have htm_lt : s.tc.toNat < s.tm.length := by rw [hl_ok.tm]; exact htc
           have htl_lt : s.tc.toNat < s.tl.length := by rw [hl_ok.tl]; exact htc
           have hth_lt : s.tc.toNat < s.th.length := by rw [hl_ok.th]; exact htc
-          refine wp_replace_mem (arCtxMem cx s ⋆ (array (t := i32) s.partner partnerArr ⋆
-              array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
-              array (t := i32) s.vq_off vqOffL ⋆ array (t := i32) s.vq vqL ⋆
-              array (t := i8) s.vq_skip vqSkipL ⋆ Rtq))
-            (by framecalc using hmL) fun m1 hm1_cx => ?_
+          let Rex : Mem 64 → Prop := array (t := i32) s.partner partnerArr ⋆
+            array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
+            array (t := i32) s.vq vqL ⋆ array (t := i8) s.vq_skip vqSkipL ⋆ Rtq
+          refine wp_replace_mem (arCtxMem cx s ⋆ (array (t := i32) s.vq_off vqOffL ⋆ Rex))
+            (by dsimp only [Rex]; framecalc using hmL) fun m1 hm1_cx => ?_
           rw [arCtxMem_iff_tables] at hm1_cx
           obtain ⟨hl_s, hm_tbl⟩ := hm1_cx
           dsimp only [ArCtxState.u32Blk, ArCtxState.blk2, arCtxTablesMem, arCtxNonTablesEval]
@@ -621,19 +643,14 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                 rw [show vqOffFin = vqOffL.set s.cur_nr.toNat (BitVec.ofNat 32 q.toNat) by
                   dsimp only [vqOffFin]; rw [hq32_fin]]
                 exact vqRowPreOk_to_ok (hPre idx (by omega)) hidx hnr_vqoff (by omega)
-              · rw [show (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
-                      array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
-                      array (t := i32) s.vq_off vqOffFin ⋆ array (t := i32) s.vq vqL ⋆
-                      array (t := i8) s.vq_skip vqSkipL ⋆ Rtq) =
-                    (arCtxMem cx s ⋆ (array (t := i32) s.partner partnerArr ⋆
-                      array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
-                      array (t := i32) s.vq_off vqOffFin ⋆ array (t := i32) s.vq vqL ⋆
-                      array (t := i8) s.vq_skip vqSkipL ⋆ Rtq)) by ac_rfl]
-                exact arCtxMem_iff_tables.mpr
-                  ⟨hl_s, by
+              · have h1 : (arCtxMem cx s ⋆ (array (t := i32) s.vq_off vqOffFin ⋆ Rex))
+                    (Mem.storeInt m1 (s.vq_off + BitVec.setWidth 64 s.cur_nr * 4#64) 4
+                      (BitVec.setWidth 32 q).toInt) :=
+                  arCtxMem_iff_tables.mpr ⟨hl_s, by
                     dsimp only [vqOffFin, ArCtxState.u32Blk, ArCtxState.blk2,
                       arCtxTablesMem, arCtxNonTablesEval]
                     framecalc⟩
+                dsimp only [Rex] at h1; framecalc using h1
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl
       (hJ s.cur_nr.toNat (0#32, 0#64, ⟨⟩) m0 ⟨vqOff, vq, vqSkip, rfl, rfl, rfl,

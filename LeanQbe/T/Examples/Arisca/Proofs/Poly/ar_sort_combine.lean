@@ -18,7 +18,6 @@ import Kraken.Separation
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 set_option framecalc.check true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
@@ -288,11 +287,117 @@ c0_subexpr! sortCombineMergeExpr from ar_sort_combine_body at
    letSkip 2, loadSkip 1, letSkip 3, loadSkip 1, letSkip 1, loadSkip 1,
    group, body 0, letSkip 1, jnzF, group, body 0, letSkip 1, jnzF]
 
-c0_subexpr! sortCombineCombineExpr from ar_sort_combine_body at
+private c0_subexpr! sortCombineCombineExpr from sortCombineMergeExpr at
+  [to_group 1, body 0, to_jnz 1, jnzF]
+
+private c0_subexpr! sortCombineMergeChunkExpr from sortCombineMergeExpr at
+  [to_group 1, body 0, to_jnz 1, jnzT,
+   to_group 1, body 0, to_jnz 1, jnzT,
+   to_group 1, body 0, to_group 1, body 0, to_group 1]
+
+private c0_subexpr! sortCombineMergeTailExpr from sortCombineMergeChunkExpr at
+  [body 0, to_group 1, body 0, to_group 1]
+
+private c0_subexpr! sortCombineInsExpr from ar_sort_combine_body at
   [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
    letSkip 2, loadSkip 1, letSkip 3, loadSkip 1, letSkip 1, loadSkip 1,
-   group, body 0, letSkip 1, jnzF, group, body 0, letSkip 1, jnzF,
-   group, body 0, letSkip 2, jnzF]
+   group, body 0, letSkip 1, jnzF, group]
+
+private c0_subexpr! sortCombineInsJExpr from sortCombineInsExpr at
+  [body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1]
+
+private theorem sort_combine_ins_j_wp (Γ : T.Env)
+    (hMcmp : ∀ xs m Q X,
+      (fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => arMcmpSharedPre aPtr bPtr m Q) xs m Q X →
+      Γ "ar_mcmp" [i64, i64] [i32] xs m Q X)
+    {cx poolPtr : BitVec 64} {Q : Post [i32]} {X : XPost} {s : ArCtxState}
+    {srcPool qm ix ix2 a2 : List (BitVec 32)} {ql qh : List (BitVec 64)}
+    {Rix Rbase : Mem 64 → Prop} {J2 : Cont [i32]} {i2 e : BitVec 32} {m2 : Mem 64}
+    (hqn_le : s.qn.toNat ≤ s.qcap.toNat) (hix_len : s.qcap.toNat ≤ ix.length)
+    (hqm_len : s.qcap.toNat ≤ qm.length)
+    (hpool_eq : poolPtr = s.pool.getD s.pc.toNat 0#64)
+    (hQmOk : ∀ i < s.qn.toNat,
+      MonoSliceOk srcPool (qm.getD i 0#32).toNat srcPool.length ∧
+      (srcPool.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hRix : Rix = arCtxMem cx s ⋆
+      array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆
+      array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.ix2 ix2 ⋆ Rbase)
+    (he_le : e.toNat ≤ s.qn.toNat)
+    (hi2p1 : (i2 + 1#32).toNat = i2.toNat + 1)
+    (hi2_e : i2.toNat + 1 ≤ e.toNat)
+    (ha2_len : a2.length = ix.length) (hperm2 : PermN a2 s.qn.toNat)
+    (hm2 : (array (t := i32) s.ix a2 ⋆ Rix) m2)
+    (hDone : ∀ (a3 : List (BitVec 32)) (m3 : Mem 64),
+      a3.length = ix.length → PermN a3 s.qn.toNat → (array (t := i32) s.ix a3 ⋆ Rix) m3 →
+      J2 (i2 + 16#32, ⟨⟩) m3) :
+    wp Γ Q X (sortCombineInsJExpr s.ix poolPtr s.qm (J2, ()) i2 e (i2 + 1#32)) m2 := by
+  delta sortCombineInsJExpr
+  refine wp_loop_group (InsJInv s ix i2 e Rix) ?_ ?_
+  · intro J3 jrem ⟨j2, ⟨⟩⟩ m3 hrec3 ⟨a3, ha3_len, hperm3, hj_lo, hj_hi, hjrem, hm3⟩
+    clear hm2
+    sym =>
+      peel_blocks; fstep; fstep
+      · ftactic =>
+          have hj_lt : j2.toNat < e.toNat := by omega
+          have hj_ix : j2.toNat < a3.length := by omega
+          have hj_p1 := bv32_succ_toNat (v := j2) (by have := s.qn.isLt; omega)
+          let x := a3[j2.toNat]'hj_ix
+          have hx_lt : x.toNat < s.qn.toNat := by
+            dsimp only [x]; rw [← getD_eq_getElem a3 0#32 hj_ix]; exact hperm3.mem_lt (by omega)
+          have hx_qm : x.toNat < qm.length := by omega
+        fsteps_nogrp
+        ftactic =>
+          refine wp_loop_group (InsQInv s ix i2 j2 x Rix) ?_ ?_
+          · intro J4 qrem ⟨q2, ⟨⟩⟩ m4 hrec4 ⟨a4, ha4_len, hq_lo, hq_hi, hqrem, hperm4, hm4⟩
+            clear hm3
+            refine wp_join_group (fun (_ : Tup Val []) mE => mE = m4) ?_ ?_
+            · rintro JE ⟨⟩ mE hmE; subst mE
+              have hq_lt : q2.toNat < a4.length := by omega
+              sym =>
+                peel_blocks; fsteps_nogrp
+                ftactic =>
+                  exact hrec3 ((e.toNat + 1) - min (j2 + 1#32).toNat (e.toNat + 1))
+                    (j2 + 1#32, ⟨⟩) _ (by omega)
+                    ⟨a4.set q2.toNat x, by simp [ha4_len], hperm4,
+                      by omega, by omega, rfl, by framecalc⟩
+            · intro JE hJE
+              sym =>
+                peel_blocks; fstep; fstep
+                · ftactic =>
+                    have hq_gt : i2.toNat < q2.toNat := by
+                      omega
+                    have hqm1 : (q2 - 1#32).toNat = q2.toNat - 1 := by wnf_omega
+                    have hq_lt : q2.toNat < a4.length := by omega
+                    have hqm1_lt : q2.toNat - 1 < a4.length := by omega
+                    have hv_lt := sort_combine_vqm1_lt hq_lt hqm1_lt
+                      (by omega) hperm4 (by omega)
+                    have hv_qm : (a4[q2.toNat - 1]'hqm1_lt).toNat < qm.length := by omega
+                    rw [hRix] at hm4
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_qm_mcmp hMcmp hQmOk hpool_eq hv_lt hx_lt hv_qm hx_qm ?_ ?_
+                      (Rmc := arCtxMem cx s ⋆ array (t := i32) s.qm qm ⋆
+                        array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.ix a4 ⋆
+                        array (t := i32) s.ix2 ix2 ⋆ Rbase)
+                      (by framecalc using hm4) fun cmp _ => ?_
+                    · rfl
+                    · rfl
+                    · sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            exact hrec4 (q2.toNat - 1) (q2 - 1#32, ⟨⟩) _ (by omega)
+                              (sort_combine_ins_next ha4_len (by omega) (by omega) hq_hi hq_gt
+                                hqm1 hqm1_lt hperm4 (by rw [hRix]; framecalc))
+                        · ftactic => exact rfl
+                · fsteps_nogrp; ftactic => exact rfl
+          · intro J4 hJ4
+            exact hJ4 j2.toNat (j2, ⟨⟩) m3 ⟨a3, ha3_len, by omega, le_refl _, rfl,
+              by rw [List.set_getElem_self hj_ix]; exact hperm3, hm3⟩
+      · fsteps_nogrp
+        ftactic => exact hDone a3 m3 ha3_len hperm3 hm3
+  · intro J3 hJ3
+    exact hJ3 ((e.toNat + 1) - min (i2 + 1#32).toNat (e.toNat + 1))
+      (i2 + 1#32, ⟨⟩) m2 ⟨a2, ha2_len, hperm2, by omega, by omega, rfl, hm2⟩
 
 /-! ## 3. Phase 3: Deduplicate / Combine (`sort_combine_combine_phase`) -/
 
@@ -483,6 +588,192 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
 
 /-! ## 4. Phase 2: Iterative Bottom-Up Merge (`sort_combine_merge_phase`) -/
 
+private theorem sort_combine_merge_tail_wp (Γ : T.Env)
+    {Q : Post [i32]} {X : XPost} {s : ArCtxState} {aPtr bPtr w lo : BitVec 64}
+    {aArr bArr bCur : List (BitVec 32)} {Rmerge : Mem 64 → Prop} {JL : Cont [i64]}
+    {mid hi p q o : BitVec 32} {bM : List (BitVec 32)} {mM : Mem 64}
+    (hqn_le : s.qn.toNat ≤ s.qcap.toNat) (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
+    (ha_cap : s.qcap.toNat ≤ aArr.length) (hb_cap : s.qcap.toNat ≤ bArr.length)
+    (h64b : lo.toNat + 2 * w.toNat < 2 ^ 64)
+    (hlo_mid : lo.toNat ≤ mid.toNat) (hmid_hi : mid.toNat ≤ hi.toNat)
+    (hhi_qn : hi.toNat ≤ s.qn.toNat) (hhi_v : hi.toNat = min (lo.toNat + 2 * w.toNat) s.qn.toNat)
+    (hprevL : ((List.range (min lo.toNat s.qn.toNat)).map
+      (fun t => (bCur.getD t 0#32).toNat)).Perm
+      ((List.range (min lo.toNat s.qn.toNat)).map (fun t => (aArr.getD t 0#32).toNat)))
+    (hbM_len : bM.length = bArr.length) (hlo_p : lo.toNat ≤ p.toNat) (hp_mid : p.toNat ≤ mid.toNat)
+    (hmid_q : mid.toNat ≤ q.toNat) (hq_hi : q.toNat ≤ hi.toNat)
+    (ho_eq : o.toNat = lo.toNat + (p.toNat - lo.toNat) + (q.toNat - mid.toNat))
+    (hkeepM : ∀ t < lo.toNat, bM.getD t 0#32 = bCur.getD t 0#32)
+    (hpermM : ((List.range (o.toNat - lo.toNat)).map
+        (fun t => (bM.getD (lo.toNat + t) 0#32).toNat) ++
+      (List.range (mid.toNat - p.toNat)).map (fun t => (aArr.getD (p.toNat + t) 0#32).toNat) ++
+      (List.range (hi.toNat - q.toNat)).map
+        (fun t => (aArr.getD (q.toNat + t) 0#32).toNat)).Perm
+      ((List.range (hi.toNat - lo.toNat)).map (fun t => (aArr.getD (lo.toNat + t) 0#32).toNat)))
+    (hmM : (array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bM ⋆ Rmerge) mM)
+    (hDoneL : ∀ (_bQ : List (BitVec 32)) (mQ : Mem 64),
+      MergeLoInv aPtr bPtr aArr bArr s.qn.toNat w Rmerge
+        ((s.qn.toNat + 2 * w.toNat) - (lo + 2#64 * w).toNat) (lo + 2#64 * w, ⟨⟩) mQ →
+      JL (lo + 2#64 * w, ⟨⟩) mQ) :
+    wp Γ Q X (sortCombineMergeTailExpr aPtr bPtr w (JL, ()) lo mid hi p q o) mM := by
+  have hlo_2w_nat := merge_lo2w_toNat h64b
+  delta sortCombineMergeTailExpr
+  refine wp_loop_group (MergePInv aPtr bPtr aArr bArr bCur lo.toNat mid.toNat hi.toNat
+      q.toNat Rmerge) ?_ ?_
+  · intro JP prem ⟨p1, o1, ⟨⟩⟩ mP hrecP
+      ⟨hprem, bP, hbP_len, hlo_p1, hp1_mid, _, _, ho1_eq, hkeepP, hpermP, hmP⟩
+    sym =>
+      peel_blocks; fstep; fstep
+      · ftactic =>
+          have hp1_lt : p1.toNat < mid.toNat := by omega
+          have ho1_lt : o1.toNat < bP.length := by omega
+          have hp1_a : p1.toNat < aArr.length := by omega
+          have ho1_p1 : (o1 + 1#32).toNat = o1.toNat + 1 :=
+            bv32_succ_toNat (by have := s.qn.isLt; omega)
+          have hp1_p1 : (p1 + 1#32).toNat = p1.toNat + 1 :=
+            bv32_succ_toNat (by have := s.qn.isLt; omega)
+        fsteps_nogrp
+        ftactic =>
+          refine hrecP (mid.toNat - (p1 + 1#32).toNat) (p1 + 1#32, o1 + 1#32, ⟨⟩) _
+            (by rw [hp1_p1]; omega) ⟨rfl, ?_⟩
+          rw [ho1_p1, hp1_p1]
+          exact MergeChunkInv.step_p hbP_len hlo_p1 hp1_lt hmid_q hq_hi ho1_eq ho1_lt hp1_a
+            hkeepP hpermP (by framecalc)
+      · ftactic =>
+          have hp1_eq : p1.toNat = mid.toNat := by omega
+        fsteps_nogrp
+        ftactic =>
+          refine wp_loop_group (MergeQInv aPtr bPtr aArr bArr bCur lo.toNat mid.toNat hi.toNat
+              Rmerge) ?_ ?_
+          · intro JQ qrem ⟨q1, o2, ⟨⟩⟩ mQ hrecQ
+              ⟨hqrem, bQ, hbQ_len, _, _, hmid_q1, hq1_hi, ho2_eq, hkeepQ, hpermQ, hmQ⟩
+            clear hmP
+            sym =>
+              peel_blocks; fstep; fstep
+              · ftactic =>
+                  have hq1_lt : q1.toNat < hi.toNat := by omega
+                  have ho2_lt : o2.toNat < bQ.length := by omega
+                  have hq1_a : q1.toNat < aArr.length := by omega
+                  have ho2_p1 := bv32_succ_toNat (v := o2) (by have := s.qn.isLt; omega)
+                  have hq1_p1 := bv32_succ_toNat (v := q1) (by have := s.qn.isLt; omega)
+                fsteps_nogrp
+                ftactic =>
+                  refine hrecQ (hi.toNat - (q1 + 1#32).toNat) (q1 + 1#32, o2 + 1#32, ⟨⟩) _
+                    (by rw [hq1_p1]; omega) ⟨rfl, ?_⟩
+                  rw [ho2_p1, hq1_p1]
+                  exact MergeChunkInv.step_q hbQ_len hlo_mid (le_refl _) hmid_q1 hq1_lt ho2_eq
+                    ho2_lt hq1_a hkeepQ hpermQ (by framecalc)
+              · fsteps_nogrp
+                ftactic =>
+                  have hq1_eq : q1.toNat = hi.toNat := by omega
+                  exact hDoneL bQ mQ (sort_combine_lo_next hbQ_len h64b hlo_mid hmid_hi hhi_qn
+                    hhi_v hprevL hkeepQ (by
+                      rw [show o2.toNat = hi.toNat by omega, hq1_eq] at hpermQ
+                      simpa [Nat.sub_self] using hpermQ) hmQ)
+          · intro JQ hJQ
+            exact hJQ (hi.toNat - q.toNat) (q, o1, ⟨⟩) mP ⟨rfl, bP, hbP_len, hlo_mid, le_refl _,
+              hmid_q, hq_hi, by omega, hkeepP, by rw [hp1_eq] at hpermP; exact hpermP, hmP⟩
+  · intro JP hJP
+    exact hJP (mid.toNat - p.toNat) (p, o, ⟨⟩) mM ⟨rfl, bM, hbM_len, hlo_p, hp_mid, hmid_q,
+      hq_hi, ho_eq, hkeepM, hpermM, hmM⟩
+
+private theorem sort_combine_merge_chunk_wp (Γ : T.Env)
+    (hMcmp : ∀ xs m Q X,
+      (fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => arMcmpSharedPre aPtr bPtr m Q) xs m Q X →
+      Γ "ar_mcmp" [i64, i64] [i32] xs m Q X)
+    {Q : Post [i32]} {X : XPost} {s : ArCtxState} {poolPtr aPtr bPtr w lo : BitVec 64}
+    {srcPool qm aArr bArr bCur : List (BitVec 32)} {R0 Rmerge : Mem 64 → Prop} {JL : Cont [i64]}
+    {mid hi : BitVec 32} {mL : Mem 64}
+    (hqn_le : s.qn.toNat ≤ s.qcap.toNat) (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
+    (hqm_len : s.qcap.toNat ≤ qm.length) (ha_cap : s.qcap.toNat ≤ aArr.length)
+    (hb_cap : s.qcap.toNat ≤ bArr.length) (hpool_eq : poolPtr = s.pool.getD s.pc.toNat 0#64)
+    (hQmOk : ∀ i < s.qn.toNat,
+      MonoSliceOk srcPool (qm.getD i 0#32).toNat srcPool.length ∧
+      (srcPool.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hRmerge : Rmerge =
+      array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆ R0)
+    (hpermA : PermN aArr s.qn.toNat) (hb_len : bCur.length = bArr.length)
+    (h64b : lo.toNat + 2 * w.toNat < 2 ^ 64)
+    (hlo32 : (lo.setWidth 32).toNat = lo.toNat)
+    (hlo_mid : lo.toNat ≤ mid.toNat) (hmid_hi : mid.toNat ≤ hi.toNat)
+    (hhi_qn : hi.toNat ≤ s.qn.toNat) (hhi_v : hi.toNat = min (lo.toNat + 2 * w.toNat) s.qn.toNat)
+    (hprevL : ((List.range (min lo.toNat s.qn.toNat)).map
+      (fun t => (bCur.getD t 0#32).toNat)).Perm
+      ((List.range (min lo.toNat s.qn.toNat)).map (fun t => (aArr.getD t 0#32).toNat)))
+    (hmL : (array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bCur ⋆ Rmerge) mL)
+    (hDoneL : ∀ (_bQ : List (BitVec 32)) (mQ : Mem 64),
+      MergeLoInv aPtr bPtr aArr bArr s.qn.toNat w Rmerge
+        ((s.qn.toNat + 2 * w.toNat) - (lo + 2#64 * w).toNat) (lo + 2#64 * w, ⟨⟩) mQ →
+      JL (lo + 2#64 * w, ⟨⟩) mQ) :
+    wp Γ Q X (sortCombineMergeChunkExpr poolPtr s.qm aPtr bPtr w (JL, ()) lo mid hi
+      (BitVec.setWidth 32 lo) (BitVec.setWidth 32 lo)) mL := by
+  delta sortCombineMergeChunkExpr
+  refine wp_loop_group (MergeChunkLoopInv aPtr bPtr aArr bArr bCur lo.toNat mid.toNat hi.toNat
+      Rmerge) ?_ ?_
+  · intro JM pqrem ⟨p, q, o, ⟨⟩⟩ mM hrecM
+      ⟨hpqrem, bM, hbM_len, hlo_p, hp_mid, hmid_q, hq_hi, ho_eq, hkeepM, hpermM, hmM⟩
+    clear hmL
+    refine wp_join_group (fun (_ : Tup Val []) mJ => mJ = mM) ?_ ?_
+    · rintro JJ ⟨⟩ mJ hmJ; subst mJ
+      refine FC.Ext.wp_congr_expr rfl ?_
+      exact sort_combine_merge_tail_wp Γ hqn_le hqcap32 ha_cap hb_cap h64b hlo_mid hmid_hi hhi_qn
+        hhi_v hprevL hbM_len hlo_p hp_mid hmid_q hq_hi ho_eq hkeepM hpermM hmM hDoneL
+    · intro JJ hJJ
+      sym =>
+        peel_blocks; fstep; fstep
+        · fstep; fstep
+          · ftactic =>
+              have hp_lt : p.toNat < mid.toNat := by omega
+              have hq_lt : q.toNat < hi.toNat := by omega
+              have ho_lt : o.toNat < bM.length := by omega
+              have hp_a : p.toNat < aArr.length := by omega
+              have hq_a : q.toNat < aArr.length := by omega
+              have ho_p1 := bv32_succ_toNat (v := o) (by have := s.qn.isLt; omega)
+              have hp_p1 := bv32_succ_toNat (v := p) (by have := s.qn.isLt; omega)
+              have hq_p1 := bv32_succ_toNat (v := q) (by have := s.qn.isLt; omega)
+              have ha_p_lt : (aArr[p.toNat]'hp_a).toNat < s.qn.toNat := by
+                rw [← getD_eq_getElem aArr 0#32 hp_a]; exact hpermA.mem_lt (by omega)
+              have ha_q_lt : (aArr[q.toNat]'hq_a).toNat < s.qn.toNat := by
+                rw [← getD_eq_getElem aArr 0#32 hq_a]; exact hpermA.mem_lt (by omega)
+              have hp_qm : (aArr[p.toNat]'hp_a).toNat < qm.length := by omega
+              have hq_qm : (aArr[q.toNat]'hq_a).toNat < qm.length := by omega
+              rw [hRmerge] at hmM
+            fsteps
+            ftactic =>
+              refine wp_call_qm_mcmp hMcmp hQmOk hpool_eq ha_p_lt ha_q_lt hp_qm hq_qm ?_ ?_
+                (Rmc := array (t := i32) s.qm qm ⋆ array (t := i32) aPtr aArr ⋆
+                  array (t := i32) bPtr bM ⋆ R0) ?_ fun cmp _ => ?_
+              · rfl
+              · rfl
+              · framecalc
+              · sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      refine hrecM ((hi.toNat - lo.toNat) - ((o + 1#32).toNat - lo.toNat))
+                        (p + 1#32, q, o + 1#32, ⟨⟩) _ (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
+                      rw [ho_p1, hp_p1]
+                      exact MergeChunkInv.step_p hbM_len hlo_p hp_lt hmid_q hq_hi ho_eq ho_lt
+                        hp_a hkeepM hpermM (by rw [hRmerge]; framecalc)
+                  · ftactic =>
+                      refine hrecM ((hi.toNat - lo.toNat) - ((o + 1#32).toNat - lo.toNat))
+                        (p, q + 1#32, o + 1#32, ⟨⟩) _ (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
+                      rw [ho_p1, hq_p1]
+                      exact MergeChunkInv.step_q hbM_len hlo_p hp_mid hmid_q hq_lt ho_eq ho_lt
+                        hq_a hkeepM hpermM (by rw [hRmerge]; framecalc)
+          · fsteps_nogrp; ftactic => exact rfl
+        · fsteps_nogrp; ftactic => exact rfl
+  · intro JM hJM
+    exact hJM (hi.toNat - lo.toNat) (lo.setWidth 32, mid, lo.setWidth 32, ⟨⟩) mL
+      ⟨by rw [hlo32]; omega, bCur, hb_len, by rw [hlo32]; exact le_refl _,
+        by rw [hlo32]; exact hlo_mid, le_refl _, hmid_hi, by rw [hlo32]; omega, fun _ _ => rfl,
+        by simp only [hlo32, Nat.sub_self, List.range_zero, List.map_nil, List.nil_append]
+           rw [show hi.toNat - lo.toNat = (mid.toNat - lo.toNat) + (hi.toNat - mid.toNat) by omega,
+             List.range_add, List.map_append, List.map_map]
+           rw [show ((fun t => (aArr.getD (lo.toNat + t) 0#32).toNat) ∘
+               (fun x => mid.toNat - lo.toNat + x)) =
+               (fun x => (aArr.getD (mid.toNat + x) 0#32).toNat) by
+             funext x; dsimp; congr 2; omega], hmL⟩
+
 private theorem sort_combine_merge_phase (Γ : T.Env)
     (hMcmp : ∀ xs m Q X,
       (fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => arMcmpSharedPre aPtr bPtr m Q) xs m Q X →
@@ -562,185 +853,15 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
                               sym =>
                                 peel_blocks; fsteps_nogrp
                                 ftactic =>
-                                  refine wp_loop_group (MergeChunkLoopInv aPtr bPtr aArr bArr bCur
-                                      lo.toNat mid.toNat hi.toNat Rmerge) ?_ ?_
-                                  · intro JM pqrem ⟨p, q, o, ⟨⟩⟩ mM hrecM
-                                      ⟨hpqrem, bM, hbM_len, hlo_p, hp_mid, hmid_q, hq_hi, ho_eq,
-                                        hkeepM, hpermM, hmM⟩
-                                    clear hmL
-                                    refine wp_join_group (fun (_ : Tup Val []) mJ => mJ = mM) ?_ ?_
-                                    · rintro JJ ⟨⟩ mJ hmJ; subst mJ
-                                      sym =>
-                                        peel_blocks; fsteps_nogrp
-                                        ftactic =>
-                                          refine wp_loop_group (MergePInv aPtr bPtr aArr bArr bCur
-                                              lo.toNat mid.toNat hi.toNat q.toNat Rmerge) ?_ ?_
-                                          · intro JP prem ⟨p1, o1, ⟨⟩⟩ mP hrecP
-                                              ⟨hprem, bP, hbP_len, hlo_p1, hp1_mid, _, _, ho1_eq,
-                                                hkeepP, hpermP, hmP⟩
-                                            clear hmM
-                                            sym =>
-                                              peel_blocks; fstep; fstep
-                                              · ftactic =>
-                                                  have hp1_lt : p1.toNat < mid.toNat := by
-                                                    simp only [BitVec.lt_def] at *; omega
-                                                  have ho1_lt : o1.toNat < bP.length := by omega
-                                                  have hp1_a : p1.toNat < aArr.length := by omega
-                                                  have ho1_p1 : (o1 + 1#32).toNat = o1.toNat + 1 :=
-                                                    bv32_succ_toNat (by have := s.qn.isLt; omega)
-                                                  have hp1_p1 : (p1 + 1#32).toNat = p1.toNat + 1 :=
-                                                    bv32_succ_toNat (by have := s.qn.isLt; omega)
-                                                fsteps_nogrp
-                                                ftactic =>
-                                                  refine hrecP (mid.toNat - (p1 + 1#32).toNat)
-                                                    (p1 + 1#32, o1 + 1#32, ⟨⟩) _
-                                                    (by rw [hp1_p1]; omega) ⟨rfl, ?_⟩
-                                                  rw [ho1_p1, hp1_p1]
-                                                  exact MergeChunkInv.step_p hbP_len hlo_p1 hp1_lt
-                                                    hmid_q hq_hi ho1_eq ho1_lt hp1_a hkeepP hpermP
-                                                    (by framecalc)
-                                              · ftactic =>
-                                                  have hp1_eq : p1.toNat = mid.toNat := by
-                                                    simp only [BitVec.lt_def] at *; omega
-                                                fsteps_nogrp
-                                                ftactic =>
-                                                  refine wp_loop_group (MergeQInv aPtr bPtr aArr
-                                                      bArr bCur lo.toNat mid.toNat hi.toNat Rmerge)
-                                                    ?_ ?_
-                                                  · intro JQ qrem ⟨q1, o2, ⟨⟩⟩ mQ hrecQ
-                                                      ⟨hqrem, bQ, hbQ_len, _, _, hmid_q1, hq1_hi,
-                                                        ho2_eq, hkeepQ, hpermQ, hmQ⟩
-                                                    clear hmP
-                                                    sym =>
-                                                      peel_blocks; fstep; fstep
-                                                      · ftactic =>
-                                                          have hq1_lt : q1.toNat < hi.toNat := by
-                                                            simp only [BitVec.lt_def] at *; omega
-                                                          have ho2_lt : o2.toNat < bQ.length := by
-                                                            omega
-                                                          have hq1_a : q1.toNat < aArr.length := by
-                                                            omega
-                                                          have ho2_p1 := bv32_succ_toNat (v := o2)
-                                                            (by have := s.qn.isLt; omega)
-                                                          have hq1_p1 := bv32_succ_toNat (v := q1)
-                                                            (by have := s.qn.isLt; omega)
-                                                        fsteps_nogrp
-                                                        ftactic =>
-                                                          refine hrecQ
-                                                            (hi.toNat - (q1 + 1#32).toNat)
-                                                            (q1 + 1#32, o2 + 1#32, ⟨⟩) _
-                                                            (by rw [hq1_p1]; omega) ⟨rfl, ?_⟩
-                                                          rw [ho2_p1, hq1_p1]
-                                                          exact MergeChunkInv.step_q hbQ_len hlo_mid
-                                                            (le_refl _) hmid_q1 hq1_lt ho2_eq ho2_lt
-                                                            hq1_a hkeepQ hpermQ (by framecalc)
-                                                      · fsteps_nogrp
-                                                        ftactic =>
-                                                          have hq1_eq : q1.toNat = hi.toNat := by
-                                                            simp only [BitVec.lt_def] at *; omega
-                                                          exact hrecL
-                                                            ((s.qn.toNat + 2 * w.toNat) -
-                                                              (lo + 2#64 * w).toNat)
-                                                            (lo + 2#64 * w, ⟨⟩) mQ
-                                                            (by rw [hlo_2w_nat]; omega)
-                                                            (sort_combine_lo_next hbQ_len h64b
-                                                              hlo_mid hmid_hi hhi_qn hhi_v hprevL
-                                                              hkeepQ (by
-                                                                rw [show o2.toNat = hi.toNat by
-                                                                      omega, hq1_eq] at hpermQ
-                                                                simpa [Nat.sub_self] using hpermQ)
-                                                              hmQ)
-                                                  · intro JQ hJQ
-                                                    exact hJQ (hi.toNat - q.toNat) (q, o1, ⟨⟩) mP
-                                                      ⟨rfl, bP, hbP_len, hlo_mid, le_refl _, hmid_q,
-                                                        hq_hi, by omega, hkeepP,
-                                                        by rw [hp1_eq] at hpermP; exact hpermP, hmP⟩
-                                          · intro JP hJP
-                                            exact hJP (mid.toNat - p.toNat) (p, o, ⟨⟩) mM
-                                              ⟨rfl, bM, hbM_len, hlo_p, hp_mid, hmid_q, hq_hi,
-                                                ho_eq, hkeepM, hpermM, hmM⟩
-                                    · intro JJ hJJ
-                                      sym =>
-                                        peel_blocks; fstep; fstep
-                                        · fstep; fstep
-                                          · ftactic =>
-                                              have hp_lt : p.toNat < mid.toNat := by
-                                                simp only [BitVec.lt_def] at *; omega
-                                              have hq_lt : q.toNat < hi.toNat := by
-                                                simp only [BitVec.lt_def] at *; omega
-                                              have ho_lt : o.toNat < bM.length := by omega
-                                              have hp_a : p.toNat < aArr.length := by omega
-                                              have hq_a : q.toNat < aArr.length := by omega
-                                              have ho_p1 := bv32_succ_toNat (v := o)
-                                                (by have := s.qn.isLt; omega)
-                                              have hp_p1 := bv32_succ_toNat (v := p)
-                                                (by have := s.qn.isLt; omega)
-                                              have hq_p1 := bv32_succ_toNat (v := q)
-                                                (by have := s.qn.isLt; omega)
-                                              have ha_p_lt :
-                                                  (aArr[p.toNat]'hp_a).toNat < s.qn.toNat := by
-                                                rw [← getD_eq_getElem aArr 0#32 hp_a]
-                                                exact hpermA.mem_lt (by omega)
-                                              have ha_q_lt :
-                                                  (aArr[q.toNat]'hq_a).toNat < s.qn.toNat := by
-                                                rw [← getD_eq_getElem aArr 0#32 hq_a]
-                                                exact hpermA.mem_lt (by omega)
-                                              have hp_qm : (aArr[p.toNat]'hp_a).toNat < qm.length :=
-                                                by omega
-                                              have hq_qm : (aArr[q.toNat]'hq_a).toNat < qm.length :=
-                                                by omega
-                                              rw [hRmerge] at hmM
-                                            fsteps
-                                            ftactic =>
-                                              refine wp_call_qm_mcmp hMcmp hQmOk hpool_eq ha_p_lt
-                                                ha_q_lt hp_qm hq_qm ?_ ?_
-                                                (Rmc := array (t := i32) s.qm qm ⋆
-                                                  array (t := i32) aPtr aArr ⋆
-                                                  array (t := i32) bPtr bM ⋆ R0) ?_ fun cmp _ => ?_
-                                              · rfl
-                                              · rfl
-                                              · framecalc
-                                              · sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      refine hrecM
-                                                        ((hi.toNat - lo.toNat) -
-                                                          ((o + 1#32).toNat - lo.toNat))
-                                                        (p + 1#32, q, o + 1#32, ⟨⟩) _
-                                                        (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
-                                                      rw [ho_p1, hp_p1]
-                                                      exact MergeChunkInv.step_p hbM_len hlo_p hp_lt
-                                                        hmid_q hq_hi ho_eq ho_lt hp_a hkeepM hpermM
-                                                        (by rw [hRmerge]; framecalc)
-                                                  · ftactic =>
-                                                      refine hrecM
-                                                        ((hi.toNat - lo.toNat) -
-                                                          ((o + 1#32).toNat - lo.toNat))
-                                                        (p, q + 1#32, o + 1#32, ⟨⟩) _
-                                                        (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
-                                                      rw [ho_p1, hq_p1]
-                                                      exact MergeChunkInv.step_q hbM_len hlo_p
-                                                        hp_mid hmid_q hq_lt ho_eq ho_lt hq_a hkeepM
-                                                        hpermM (by rw [hRmerge]; framecalc)
-                                          · fsteps_nogrp; ftactic => exact rfl
-                                        · fsteps_nogrp; ftactic => exact rfl
-                                  · intro JM hJM
-                                    exact hJM (hi.toNat - lo.toNat)
-                                      (lo.setWidth 32, mid, lo.setWidth 32, ⟨⟩) mL
-                                      ⟨by rw [hlo32]; omega, bCur, hb_len,
-                                        by rw [hlo32]; exact le_refl _,
-                                        by rw [hlo32]; exact hlo_mid,
-                                        le_refl _, hmid_hi, by rw [hlo32]; omega, fun _ _ => rfl,
-                                        by simp only [hlo32, Nat.sub_self, List.range_zero,
-                                             List.map_nil, List.nil_append]
-                                           rw [show hi.toNat - lo.toNat =
-                                             (mid.toNat - lo.toNat) + (hi.toNat - mid.toNat) by
-                                               omega, List.range_add, List.map_append, List.map_map]
-                                           rw [show ((fun t =>
-                                                 (aArr.getD (lo.toNat + t) 0#32).toNat)
-                                               ∘ (fun x => mid.toNat - lo.toNat + x)) =
-                                               (fun x => (aArr.getD (mid.toNat + x) 0#32).toNat) by
-                                             funext x; dsimp; congr 2; omega], hmL⟩
+                                  change wp Γ Q X (sortCombineMergeChunkExpr poolPtr s.qm aPtr bPtr
+                                    w (JL, ()) lo mid hi (BitVec.setWidth 32 lo)
+                                    (BitVec.setWidth 32 lo)) mL
+                                  exact sort_combine_merge_chunk_wp Γ hMcmp hqn_le hqcap32 hqm_len
+                                    ha_qcap.1 ha_qcap.2 hpool_eq hQmOk hRmerge hpermA hb_len
+                                    h64b hlo32 hlo_mid hmid_hi hhi_qn hhi_v hprevL
+                                    hmL fun _ mQ hinvQ =>
+                                      hrecL ((s.qn.toNat + 2 * w.toNat) - (lo + 2#64 * w).toNat)
+                                        (lo + 2#64 * w, ⟨⟩) mQ (by rw [hlo_2w_nat]; omega) hinvQ
                             · intro J2 hJ2
                               sym =>
                                 fsteps_nogrp
@@ -782,6 +903,138 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
         exact hJW (2 * max 16 s.qn.toNat - 16) (s.ix, s.ix2, 16#64, ⟨⟩) m2
           ⟨a2, ix2, Or.inl ⟨rfl, rfl, ha2_len, rfl⟩, hperm2, by decide,
             by simp [Nat.max_def]; split <;> omega, rfl, hm2⟩
+
+private theorem sort_combine_ins_wp (Γ : T.Env)
+    (hMcmp : ∀ xs m Q X,
+      (fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => arMcmpSharedPre aPtr bPtr m Q) xs m Q X →
+      Γ "ar_mcmp" [i64, i64] [i32] xs m Q X)
+    (hCadd : ∀ xs m Q X, arCaddSpec xs m Q X →
+      Γ "ar_cadd" [i64, i64, i64, i64, i64] [i64, i64] xs m Q X)
+    {cx poolPtr : BitVec 64} {Q : Post [i32]} {X : XPost} {s : ArCtxState}
+    {srcPool tm0 tm1 qm ix ix2 bx vqOff vq pool0 pool1 a1 : List (BitVec 32)}
+    {ts0 tl0 th0 ts1 tl1 th1 qs ql qh : List (BitVec 64)}
+    {vqSkip : List (BitVec 8)} {Rix Rbase R restTQ : Mem 64 → Prop} {m1 : Mem 64}
+    (hqn_le : s.qn.toNat ≤ s.qcap.toNat)
+    (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
+    (hqm_len : s.qcap.toNat ≤ qm.length) (hql_len : s.qcap.toNat ≤ ql.length)
+    (hqh_len : s.qcap.toNat ≤ qh.length) (hix_len : s.qcap.toNat ≤ ix.length)
+    (hix2_len : s.qcap.toNat ≤ ix2.length) (hMasks : MasksOk s.modW s.mlo s.mhi)
+    (hQmOk : ∀ i < s.qn.toNat,
+      MonoSliceOk srcPool (qm.getD i 0#32).toNat srcPool.length ∧
+      (srcPool.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hpool_pc : poolPtr = s.pool.getD s.pc.toNat 0#64)
+    (hRix : Rix = arCtxMem cx s ⋆
+      array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆
+      array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.ix2 ix2 ⋆ Rbase)
+    (hfoc : ∀ s' ql' qh' ix' ix2' : _,
+      s'.tm = s.tm → s'.ts = s.ts → s'.tl = s.tl → s'.th = s.th → s'.pool = s.pool →
+      s'.qm = s.qm → s'.qs = s.qs → s'.ql = s.ql → s'.qh = s.qh →
+      s'.bx = s.bx → s'.vq_off = s.vq_off → s'.vq = s.vq → s'.vq_skip = s.vq_skip →
+      (s'.ix = s.ix ∧ s'.ix2 = s.ix2 ∧ ix'.length = ix.length ∧ ix2'.length = ix2.length) ∨
+      (s'.ix = s.ix2 ∧ s'.ix2 = s.ix ∧ ix'.length = ix2.length ∧ ix2'.length = ix.length) →
+      tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+        qMem s' qm qs ql' qh' ix' ix2' bx vqOff vq vqSkip =
+      (array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
+        array (t := i32) s.qm qm ⋆ array64 s.ql ql' ⋆ array64 s.qh qh' ⋆
+        array (t := i32) s'.ix ix' ⋆ array (t := i32) s'.ix2 ix2' ⋆ restTQ))
+    (hRbase : Rbase = restTQ ⋆ R)
+    (ha1_len : a1.length = ix.length) (hperm1 : PermN a1 s.qn.toNat)
+    (hm1 : (array (t := i32) s.ix a1 ⋆ Rix) m1)
+    (hQ : ∀ (k : BitVec 32) (sMid : ArCtxState) (qlC qhC : List (BitVec 64))
+        (aC bArr : List (BitVec 32)) (mC : Mem 64),
+      k.toNat ≤ s.qn.toNat → qlC.length = ql.length → qhC.length = qh.length →
+      s.qcap.toNat ≤ aC.length → s.qcap.toNat ≤ bArr.length →
+      ((sMid.ix = s.ix ∧ sMid.ix2 = s.ix2 ∧
+          aC.length = ix.length ∧ bArr.length = ix2.length) ∨
+       (sMid.ix = s.ix2 ∧ sMid.ix2 = s.ix ∧
+          aC.length = ix2.length ∧ bArr.length = ix.length)) →
+      sMid = { s with ix := sMid.ix, ix2 := sMid.ix2 } →
+      (∀ p < k.toNat, (aC.getD p 0#32).toNat < s.qn.toNat) →
+      ((List.range k.toNat).map (fun p => (aC.getD p 0#32).toNat)).Nodup →
+      (∀ σ : Nat → Bool,
+        polyEvalIdxOf s.modW σ srcPool qm qlC qhC aC 0 k.toNat =
+          polyEval s.modW σ srcPool qm ql qh s.qn.toNat) →
+      (arCtxMem cx sMid ⋆
+        tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+        qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip ⋆ R) mC →
+      Q (k, ⟨⟩) mC) :
+    wp Γ Q X (sortCombineInsExpr cx s.qn s.ix s.ix2 poolPtr s.qm) m1 := by
+  delta sortCombineInsExpr
+  refine wp_loop_group (InsBlockInv s ix Rix) ?_ ?_
+  · intro J2 irem ⟨i2, ⟨⟩⟩ m2 hrec2 ⟨a2, ha2_len, hperm2, hirem, hi2_bd, hm2⟩
+    sym =>
+      peel_blocks; fstep; fstep
+      · ftactic =>
+          have hi2_lt : i2.toNat < s.qn.toNat := by omega
+          have he_eq := ins_e_val hi2_lt (by omega)
+          have hi2p16 : (i2 + 16#32).toNat = i2.toNat + 16 := by
+            rw [BitVec.toNat_add, show (16#32 : BitVec 32).toNat = 16 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+        fsteps_nogrp
+        ftactic =>
+          refine wp_join_group (fun ⟨e, _⟩ m' =>
+              m' = m2 ∧ e.toNat = min (i2.toNat + 16) s.qn.toNat) ?_ ?_
+          · rintro J ⟨e, ⟨⟩⟩ m' ⟨hm', he_val⟩; subst m'
+            have he_le : e.toNat ≤ s.qn.toNat := by rw [he_val]; exact Nat.min_le_right _ _
+            have hi2p1 := bv32_succ_toNat (v := i2) (by have := s.qn.isLt; omega)
+            sym =>
+              peel_blocks; fsteps_nogrp
+              ftactic =>
+                change wp Γ Q X (sortCombineInsJExpr s.ix poolPtr s.qm (J2, ()) i2 e (i2 + 1#32)) m2
+                exact sort_combine_ins_j_wp Γ hMcmp hqn_le hix_len hqm_len hpool_pc hQmOk
+                  hRix he_le hi2p1 (by omega) ha2_len hperm2 hm2
+                  fun a3 m3 ha3_len hperm3 hm3 =>
+                    hrec2 (s.qn.toNat - min (i2 + 16#32).toNat s.qn.toNat) (i2 + 16#32, ⟨⟩) m3
+                      (by omega) ⟨a3, ha3_len, hperm3, rfl, by omega, hm3⟩
+          · intro J hJ
+            have h16 : (16 : BitVec 32).toNat = 16 := rfl
+            have h16' : (16#32 : BitVec 32).toNat = 16 := rfl
+            have hsub : (s.qn - i2).toNat = s.qn.toNat - i2.toNat := by wnf_omega
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hlt : s.qn - i2 < 16#32 := by
+                    simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
+                  exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]⟩
+              · ftactic =>
+                  have hlt : ¬ (s.qn - i2 < 16#32) := by
+                    simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
+                  exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]; rfl⟩
+      · ftactic =>
+          rw [hRix] at hm2
+          refine FC.Ext.wp_congr_expr
+            (e₂ := sortCombineMergeExpr cx s.qn s.ix s.ix2 poolPtr s.qm) (by c0_ast_rfl) ?_
+          refine sort_combine_merge_phase Γ hMcmp
+            (R0 := arCtxMem cx s ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ Rbase)
+            hqn_le hqcap32 hqm_len hix_len hix2_len hQmOk hpool_pc ha2_len hperm2
+            (sep_cast hm2 (by ac_rfl))
+            fun aPtr bPtr aArr bArr mW hptrs ha_qcap hpermA hmW => ?_
+          refine sort_combine_combine_phase Γ hMcmp hCadd
+            (bArr := bArr) (Rbase := Rbase) hqn_le hqm_len hql_len hqh_len ha_qcap
+            hMasks hQmOk hpool_pc hpermA (sep_cast hmW (by ac_rfl))
+            fun k qlC qhC aC mC hk hqlC hqhC haC hltA hndA heval hmC => ?_
+          let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
+          have hb_qcap : s.qcap.toNat ≤ bArr.length := by
+            rcases hptrs with ⟨_, _, _, hb⟩ | ⟨_, _, _, hb⟩ <;> omega
+          have hptrs' : (sMid.ix = s.ix ∧ sMid.ix2 = s.ix2 ∧
+              aC.length = ix.length ∧ bArr.length = ix2.length) ∨
+            (sMid.ix = s.ix2 ∧ sMid.ix2 = s.ix ∧
+              aC.length = ix2.length ∧ bArr.length = ix.length) := by
+            rcases hptrs with ⟨ha, hb, hal, hbl⟩ | ⟨ha, hb, hal, hbl⟩ <;>
+              simp [sMid, ha, hb, haC, hal, hbl]
+          have hfoc' := hfoc sMid qlC qhC aC bArr rfl rfl rfl rfl rfl rfl rfl rfl
+            rfl rfl rfl rfl rfl hptrs'
+          have hm_ret : (arCtxMem cx sMid ⋆
+              tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+              qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip ⋆ R) mC := by
+            suffices h : ((tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+                qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip) ⋆
+                (arCtxMem cx sMid ⋆ R)) mC from sep_cast h (by ac_rfl)
+            rw [hfoc']; exact sep_cast hmC (by rw [hRbase]; ac_rfl)
+          exact hQ k sMid qlC qhC aC bArr mC hk hqlC hqhC (by rw [haC]; exact ha_qcap) hb_qcap
+            hptrs' rfl hltA hndA heval hm_ret
+  · intro J2 hJ2
+    exact hJ2 s.qn.toNat (0#32, ⟨⟩) m1 ⟨a1, ha1_len, hperm1, rfl, by simp, hm1⟩
 
 /-! ## 5. Top-Level WP Soundness (`ar_sort_combine_wp`) -/
 
@@ -845,161 +1098,12 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
               have hperm1 : PermN a1 s.qn.toNat := permN_range_id (by simpa [hi_eq] using ha1_id)
             fsteps_nogrp
             ftactic =>
-              refine wp_loop_group (InsBlockInv s ix Rix) ?_ ?_
-              · intro J2 irem ⟨i2, ⟨⟩⟩ m2 hrec2 ⟨a2, ha2_len, hperm2, hirem, hi2_bd, hm2⟩
-                clear hm1
-                sym =>
-                  peel_blocks; fstep; fstep
-                  · ftactic =>
-                      have hi2_lt : i2.toNat < s.qn.toNat := by omega
-                      have he_eq := ins_e_val hi2_lt (by omega)
-                      have hi2p16 : (i2 + 16#32).toNat = i2.toNat + 16 := by
-                        rw [BitVec.toNat_add, show (16#32 : BitVec 32).toNat = 16 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group (fun ⟨e, _⟩ m' =>
-                          m' = m2 ∧ e.toNat = min (i2.toNat + 16) s.qn.toNat) ?_ ?_
-                      · rintro J ⟨e, ⟨⟩⟩ m' ⟨hm', he_val⟩; subst m'
-                        have he_le : e.toNat ≤ s.qn.toNat := by
-                          rw [he_val]; exact Nat.min_le_right _ _
-                        have hi2p1 := bv32_succ_toNat (v := i2) (by have := s.qn.isLt; omega)
-                        sym =>
-                          peel_blocks; fsteps_nogrp
-                          ftactic =>
-                            refine wp_loop_group (InsJInv s ix i2 e Rix) ?_ ?_
-                            · intro J3 jrem ⟨j2, ⟨⟩⟩ m3 hrec3
-                                ⟨a3, ha3_len, hperm3, hj_lo, hj_hi, hjrem, hm3⟩
-                              clear hm2
-                              sym =>
-                                peel_blocks; fstep; fstep
-                                · ftactic =>
-                                    have hj_lt : j2.toNat < e.toNat := by
-                                      simp only [BitVec.lt_def] at *; omega
-                                    have hj_ix : j2.toNat < a3.length := by omega
-                                    have hj_p1 := bv32_succ_toNat (v := j2)
-                                      (by have := s.qn.isLt; omega)
-                                    let x := a3[j2.toNat]'hj_ix
-                                    have hx_lt : x.toNat < s.qn.toNat := by
-                                      dsimp only [x]; rw [← getD_eq_getElem a3 0#32 hj_ix]
-                                      exact hperm3.mem_lt (by omega)
-                                    have hx_qm : x.toNat < qm.length := by omega
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    refine wp_loop_group (InsQInv s ix i2 j2 x Rix) ?_ ?_
-                                    · intro J4 qrem ⟨q2, ⟨⟩⟩ m4 hrec4
-                                        ⟨a4, ha4_len, hq_lo, hq_hi, hqrem, hperm4, hm4⟩
-                                      clear hm3
-                                      refine wp_join_group
-                                        (fun (_ : Tup Val []) mE => mE = m4) ?_ ?_
-                                      · rintro JE ⟨⟩ mE hmE; subst mE
-                                        have hq_lt : q2.toNat < a4.length := by omega
-                                        sym =>
-                                          peel_blocks; fsteps_nogrp
-                                          ftactic =>
-                                            exact hrec3
-                                              ((e.toNat + 1) - min (j2 + 1#32).toNat (e.toNat + 1))
-                                              (j2 + 1#32, ⟨⟩) _ (by omega)
-                                              ⟨a4.set q2.toNat x, by simp [ha4_len], hperm4,
-                                                by omega, by omega, rfl, by framecalc⟩
-                                      · intro JE hJE
-                                        sym =>
-                                          peel_blocks; fstep; fstep
-                                          · ftactic =>
-                                              have hq_gt : i2.toNat < q2.toNat := by
-                                                simp only [BitVec.lt_def] at *; omega
-                                              have hqm1 : (q2 - 1#32).toNat = q2.toNat - 1 := by
-                                                wnf_omega
-                                              have hq_lt : q2.toNat < a4.length := by omega
-                                              have hqm1_lt : q2.toNat - 1 < a4.length := by omega
-                                              have hv_lt := sort_combine_vqm1_lt hq_lt hqm1_lt
-                                                (by omega) hperm4 (by omega)
-                                              have hv_qm :
-                                                  (a4[q2.toNat - 1]'hqm1_lt).toNat < qm.length :=
-                                                by omega
-                                              rw [hRix] at hm4
-                                            fsteps_nogrp
-                                            ftactic =>
-                                              refine wp_call_qm_mcmp hMcmp hQmOk hpool_pc hv_lt
-                                                hx_lt hv_qm hx_qm ?_ ?_
-                                                (Rmc := arCtxMem cx s ⋆ array (t := i32) s.qm qm ⋆
-                                                  array64 s.ql ql ⋆ array64 s.qh qh ⋆
-                                                  array (t := i32) s.ix a4 ⋆
-                                                  array (t := i32) s.ix2 ix2 ⋆ Rbase)
-                                                (by framecalc using hm4) fun cmp _ => ?_
-                                              · rfl
-                                              · rfl
-                                              · sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      exact hrec4 (q2.toNat - 1) (q2 - 1#32, ⟨⟩) _
-                                                        (by omega) (sort_combine_ins_next ha4_len
-                                                          (by omega) (by omega) hq_hi hq_gt hqm1
-                                                          hqm1_lt hperm4 (by rw [hRix]; framecalc))
-                                                  · ftactic => exact rfl
-                                          · fsteps_nogrp; ftactic => exact rfl
-                                    · intro J4 hJ4
-                                      exact hJ4 j2.toNat (j2, ⟨⟩) m3 ⟨a3, ha3_len, by omega,
-                                        le_refl _, rfl,
-                                        by rw [List.set_getElem_self hj_ix]; exact hperm3, hm3⟩
-                                · fsteps_nogrp
-                                  ftactic =>
-                                    exact hrec2 (s.qn.toNat - min (i2 + 16#32).toNat s.qn.toNat)
-                                      (i2 + 16#32, ⟨⟩) m3 (by omega)
-                                      ⟨a3, ha3_len, hperm3, rfl, by omega, hm3⟩
-                            · intro J3 hJ3
-                              exact hJ3 ((e.toNat + 1) - min (i2 + 1#32).toNat (e.toNat + 1))
-                                (i2 + 1#32, ⟨⟩) m2
-                                ⟨a2, ha2_len, hperm2, by omega, by omega, rfl, hm2⟩
-                      · intro J hJ
-                        have h16 : (16 : BitVec 32).toNat = 16 := rfl
-                        have h16' : (16#32 : BitVec 32).toNat = 16 := rfl
-                        have hsub : (s.qn - i2).toNat = s.qn.toNat - i2.toNat := by wnf_omega
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hlt : s.qn - i2 < 16#32 := by
-                                simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
-                              exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]⟩
-                          · ftactic =>
-                              have hlt : ¬ (s.qn - i2 < 16#32) := by
-                                simp only [BitVec.lt_def, hsub, h16, h16'] at *; omega
-                              exact ⟨rfl, by rw [← he_eq]; simp only [hlt, ↓reduceIte]; rfl⟩
-                  · ftactic =>
-                      rw [hRix] at hm2
-                      change wp Γ Q X (sortCombineMergeExpr cx s.qn s.ix s.ix2
-                        (s.pool[s.pc.toNat]'(by rw [hl_s.pool]; exact hpc)) s.qm) m2
-                      refine sort_combine_merge_phase Γ hMcmp
-                        (R0 := arCtxMem cx s ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ Rbase)
-                        hqn_le hqcap32 hqm_len hix_len hix2_len hQmOk hpool_pc ha2_len hperm2
-                        (sep_cast hm2 (by ac_rfl))
-                        fun aPtr bPtr aArr bArr mW hptrs ha_qcap hpermA hmW => ?_
-                      refine sort_combine_combine_phase Γ hMcmp hCadd
-                        (bArr := bArr) (Rbase := Rbase) hqn_le hqm_len hql_len hqh_len ha_qcap
-                        hMasks hQmOk hpool_pc hpermA (sep_cast hmW (by ac_rfl))
-                        fun k qlC qhC aC mC hk hqlC hqhC haC hltA hndA heval hmC => ?_
-                      let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
-                      have hb_qcap : s.qcap.toNat ≤ bArr.length := by
-                        rcases hptrs with ⟨_, _, _, hb⟩ | ⟨_, _, _, hb⟩ <;> omega
-                      have hptrs' : (sMid.ix = s.ix ∧ sMid.ix2 = s.ix2 ∧
-                          aC.length = ix.length ∧ bArr.length = ix2.length) ∨
-                        (sMid.ix = s.ix2 ∧ sMid.ix2 = s.ix ∧
-                          aC.length = ix2.length ∧ bArr.length = ix.length) := by
-                        rcases hptrs with ⟨ha, hb, hal, hbl⟩ | ⟨ha, hb, hal, hbl⟩ <;>
-                          simp [sMid, ha, hb, haC, hal, hbl]
-                      have hfoc' := hfoc sMid qlC qhC aC bArr rfl rfl rfl rfl rfl rfl rfl rfl
-                        rfl rfl rfl rfl rfl hptrs'
-                      have hm_ret : (arCtxMem cx sMid ⋆
-                          tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-                          qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip ⋆ R) mC := by
-                        suffices h : ((tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-                            qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip) ⋆
-                            (arCtxMem cx sMid ⋆ R)) mC from sep_cast h (by ac_rfl)
-                        rw [hfoc']; exact sep_cast hmC (by dsimp only [srcPool, Rbase]; ac_rfl)
-                      exact hQ k sMid qlC qhC aC bArr mC hk hqlC hqhC (by omega) hb_qcap
-                        hptrs' rfl hltA hndA heval hm_ret
-              · intro J2 hJ2
-                exact hJ2 s.qn.toNat (0#32, ⟨⟩) m1 ⟨a1, ha1_len, hperm1, rfl, by simp, hm1⟩
+              refine FC.Ext.wp_congr_expr
+                (e₂ := sortCombineInsExpr cx s.qn s.ix s.ix2
+                  (s.pool[s.pc.toNat]'(by rw [hl_s.pool]; exact hpc)) s.qm) (by c0_ast_rfl) ?_
+              exact sort_combine_ins_wp Γ hMcmp hCadd hqn_le hqcap32 hqm_len hql_len hqh_len
+                hix_len hix2_len hMasks hQmOk hpool_pc hRix hfoc rfl
+                ha1_len hperm1 hm1 hQ
       · intro J1 hJ1
         exact hJ1 s.qn.toNat (0#32, ⟨⟩) m
           ⟨ix, rfl, Nat.zero_le _, rfl, fun _ ht => by simp at ht,

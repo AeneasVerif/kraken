@@ -23,7 +23,6 @@ meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option framecalc.check true
 set_option framecalc.foldPk false
 set_option framecalc.canonAddr true
