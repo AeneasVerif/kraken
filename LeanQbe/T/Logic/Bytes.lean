@@ -27,7 +27,7 @@ set_option autoImplicit false
 namespace LeanQbe.T
 
 open Std Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 /-! ## Regions (`LeanQbe.T.region`) -/
 

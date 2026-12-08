@@ -197,8 +197,9 @@ check_e1_g5_hygiene() {
   local failed=0
   if git ls-files --cached 'LeanQbe/*.lean' 'LeanQbe/**/*.lean' \
       | grep -v '^LeanQbe/T/' \
-      | grep -v '^LeanQbe/Claims/'; then
-    err "retired untyped E1 .lean files remain tracked under LeanQbe/ outside LeanQbe/T/ and LeanQbe/Claims/"
+      | grep -v '^LeanQbe/Claims/' \
+      | grep -v '^LeanQbe/Bedrock2/'; then
+    err "retired untyped E1 .lean files remain tracked under LeanQbe/ outside LeanQbe/{T,Claims,Bedrock2}/"
     failed=1
   fi
   if git ls-files --cached 'LeanQbeTest/*.lean' 'LeanQbeTest/**/*.lean' \
@@ -213,7 +214,7 @@ check_e1_g5_hygiene() {
   local g5_re='^\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.'
   if git ls-files -z 'LeanQbe/T/*.lean' 'LeanQbe/T/**/*.lean' \
       | (set +o pipefail; xargs -0 grep -HnE "$g5_re" 2>/dev/null) \
-      | grep -vE ':[0-9]+:\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.(T|Claims)\.'; then
+      | grep -vE ':[0-9]+:\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.(T|Claims|Bedrock2)\.'; then
     err "LeanQbe/T module imports untyped E1 module (G5 violation)"
     failed=1
   fi

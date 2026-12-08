@@ -18,7 +18,7 @@ public section
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 
 /-- Exact contract for `lb_parse_dimacs_header(cnf_ptr, cnf_end, hdr)`. -/

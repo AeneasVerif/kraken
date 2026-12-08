@@ -18,7 +18,7 @@ public section
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 
 /-- Exact read-only contract for `lb_rat_exhaustive(hdr, neg_pivot, rat_start, prf_end)`. -/

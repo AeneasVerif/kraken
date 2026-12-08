@@ -25,7 +25,7 @@ section
 namespace LeanQbe.T.Test.KitTest
 
 open Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.Examples
 
@@ -935,7 +935,7 @@ theorem memFrame_arrayBytes_step_test (Γ : Env) (X : XPost) (p : BitVec 64)
 
 theorem zeroTerm_jnz_step_test (p : BitVec 64) (xs : List (BitVec 64)) (i : Nat)
     (R : Mem 64 → Prop) (m : Mem 64)
-    (hi : i ≤ xs.length) (h32 : ∀ x ∈ xs, Kraken.Bedrock2.Test.IsInt32 x)
+    (hi : i ≤ xs.length) (h32 : ∀ x ∈ xs, LeanQbe.Bedrock2.Test.IsInt32 x)
     (hne0 : ∀ x ∈ xs, x ≠ 0) (hm : (ZeroTermInts p xs ⋆ R) m) :
     ∃ v, loadVal m i32 (p + BitVec.ofNat 64 (4 * i)) = some v ∧
       ((v ≠ 0#32 → i < xs.length) ∧ (v = 0#32 → i = xs.length)) :=

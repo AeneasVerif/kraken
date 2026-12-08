@@ -16,7 +16,7 @@ _Noreturn void lrat_fail(uintptr_t code, uintptr_t id, uintptr_t a, uintptr_t x,
   exit(1);
 }
 
-/* Matches `KernelFields` in `Kraken/Bedrock2/Test/LratTrimSpec.lean` (20 words = 160 bytes). */
+/* Matches `KernelFields` in `LeanQbe/Bedrock2/Test/LratTrimSpec.lean` (20 words = 160 bytes). */
 struct lrat_kernel_state {
   uint64_t used_begin;        /* 0 */
   uint64_t antecedents_begin; /* 8 */

@@ -49,7 +49,7 @@ Memory layout in the caller-supplied `work` scratch buffer mirrors the earlier u
 ### Self-Containment Audit
 All 7 `.lean` files have **zero** imports of earlier untyped-IR modules (`LeanQbe.Examples.*`, `LeanQbe.IL`, `LeanQbe.Logic.*`, `LeanQbe.Main*`, `LeanQbe.Wf`, `LeanQbe.Abi`, `LeanQbe.Notation`). Every pure DIMACS/LRAT definition, soundness proof, and non-vacuity instance (`parseDimacs`, `encodeDimacs`, `ValidDimacsCnf`, `WorkCfg`, `WorkState`, `runLratCheckBytes`, `nvBytesCnf`, `nvDimacsBytes`, `nvLratAcceptBytes`, `nvLratRejectBytes`) is self-contained under `LeanQbe.T.Examples.LratBytes*`, importing strictly `LeanQbe.T.*`, `Kraken.*`, and `Std.Sat.CNF`.
 
-> **Note on Kraken import:** `LeanQbe/T/Examples/LratBytesSpec.lean` imports `Kraken.Bedrock2.Test.LratTrimCheckProof` (a frozen Kraken test module providing the pure LRAT trim-check soundness lemmas `lrat_check_sound` / `lrat_add_sound`), matching the earlier proof's dependency boundary.
+> **Note on Bedrock2 import:** `LeanQbe/T/Examples/LratBytesSpec.lean` imports `LeanQbe.Bedrock2.Test.LratTrimCheckProof` (a frozen Bedrock2 test module providing the pure LRAT trim-check soundness lemmas `lrat_check_sound` / `lrat_add_sound`), matching the earlier proof's dependency boundary.
 
 ### Headline Theorems & Native-Certificate Exports
 - `lratBytesEnv_moduleOk : ModuleOk lratBytesEnv lratBytesModule`

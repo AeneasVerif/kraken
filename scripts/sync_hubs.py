@@ -342,6 +342,11 @@ def verify_lakefile(
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeXed")
         elif "LeanQbeXed" in data.get("defaultTargets", []):
             errors.append("lakefile.toml LeanQbeXed must not be in defaultTargets")
+    if tracked and any(m.startswith("LeanQbe.Bedrock2.") for m in tracked):
+        if "LeanQbeBedrock2" not in entries:
+            errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeBedrock2")
+        elif "LeanQbeBedrock2" in data.get("defaultTargets", []):
+            errors.append("lakefile.toml LeanQbeBedrock2 must not be in defaultTargets")
     core_entry = entries.get("LeanQbeCore")
     if core_entry:
         for field in ("roots", "globs"):
@@ -468,6 +473,8 @@ def classify_module(mod: str) -> str | None:
     if mod in SUBSYSTEM_HUBS:
         return None
     if mod.startswith("LeanQbe.Claims."):
+        return None
+    if mod.startswith("LeanQbe.Bedrock2."):
         return None
     if mod.startswith("LeanQbe.T.Examples.Xed."):
         return None

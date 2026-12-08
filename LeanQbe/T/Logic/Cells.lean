@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
-public import Kraken.Bedrock2.Test.LratTrimSpec
+public import LeanQbe.Bedrock2.Test.LratTrimSpec
 import Kraken.Mem
 import Kraken.Separation
 
@@ -20,7 +20,7 @@ set_option autoImplicit false
 namespace LeanQbe.T
 
 open Std Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 /-! ## Values that fit in 8 or 32 bits -/
 
@@ -268,3 +268,15 @@ theorem array64_eq_word8Array (a : BitVec 64) (xs : List (BitVec 64)) :
   | cons x xs ih => rw [array64_cons, word8Array_cons, cell64_eq_word8, ih]
 
 end LeanQbe.T
+
+-- Transitional namespace alias preserving `open Kraken.Bedrock2.Test` for concurrent PRs.
+namespace Kraken.Bedrock2.Test
+export LeanQbe.Bedrock2.Test (
+  byte1 int4 word8 IsInt8 IsInt32
+  byte1Array int4Array word8Array
+  byte1Array_nil byte1Array_cons byte1Array_append byte1Array_focus byte1Array_set
+  int4Array_nil int4Array_cons int4Array_append int4Array_focus int4Array_set
+  word8Array_nil word8Array_cons word8Array_append word8Array_focus word8Array_set
+  ZeroTermInts zeroTermInts_nil zeroTermInts_cons zeroTermInts_eq_append
+  zeroTermInts_focus_elem zeroTermInts_focus_end)
+end Kraken.Bedrock2.Test

@@ -21,7 +21,7 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.FC.SliceCarve
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC

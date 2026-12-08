@@ -278,10 +278,15 @@ def select_suites(
             selected.update({"./test/run.sh", "./test/kissat/run.sh"})
         elif f.startswith("LeanQbe/T/Arm64/") or f == "MainArm64.lean":
             selected.update({"./test/arm64/run.sh", "./test/kissat/run.sh"})
+        elif f.startswith("LeanQbe/Bedrock2/") or f in ("LeanQbeBedrock2.lean", "Bedrock2C.lean"):
+            selected.update({
+                "./test/t_lrat/run.sh", "./test/run.sh",
+                "./test/arm64/run.sh", "./test/kissat/run.sh",
+            })
         elif f.startswith("Kraken/") or f in (
-            "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
+            "Kraken.lean", "KrakenAArch64.lean",
             "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean",
-            "Att2Intel.lean", "Bedrock2C.lean",
+            "Att2Intel.lean",
         ):
             selected.update({
                 "./test/run.sh", "./test/arm64/run.sh",

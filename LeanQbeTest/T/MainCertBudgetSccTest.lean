@@ -38,7 +38,7 @@ namespace LeanQbeTest.T.MainCertBudgetSccTest
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.LinkScc
 open LeanQbe.T.Notation LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest
 open LeanQbeTest.T.MainCertSccFixtures
-open Std Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
 /-! ## 1. Non-Uniform Compiled Mutual Recursion (`16 → 80 → 16`, `112 * d + 16 < 240 * d`) -/
 

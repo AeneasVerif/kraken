@@ -42,7 +42,7 @@ open LeanQbe.T.Examples.Cec.Spec (bytesMem)
 open LeanQbe.T.Examples.Cec.Proofs.Common LeanQbe.T.Examples.Cec.FrontDoor.Spec
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.Module LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
 open LeanQbe.T.Examples.Cec.FrontDoor.Link LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 /-! ## 1. `FDP1` Input Pack Wire Format & Round-Trip -/
 

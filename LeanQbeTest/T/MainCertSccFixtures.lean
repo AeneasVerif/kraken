@@ -29,7 +29,7 @@ namespace LeanQbeTest.T.MainCertSccFixtures
 
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.LinkScc
 open LeanQbe.T.Notation LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest
-open Std Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
 @[expose] def botEnv : Env :=
   fun _ _ _ _ _ _ _ => False

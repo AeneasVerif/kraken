@@ -26,7 +26,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes.Proofs.Prog
 
 open Std Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext

@@ -69,11 +69,11 @@ jobs:
       - uses: leanprover/lean-action@v1
       - name: Install gcc-multilib and clang
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib clang
-      - run: python3 Kraken/Bedrock2/Test/c_tests.py
+      - run: python3 LeanQbe/Bedrock2/Test/c_tests.py
       - name: Run generated Bedrock2 programs
         if: ${{ !cancelled() }}
         run: >-
-          python3 Kraken/Bedrock2/Test/c_tests.py --gen 1 200 --no-corpus
+          python3 LeanQbe/Bedrock2/Test/c_tests.py --gen 1 200 --no-corpus
           --config-filter 'O3-flto-ubsan|m64-O0-asan' --save-failures bedrock2c-failures
       - uses: actions/upload-artifact@v4
         if: failure()

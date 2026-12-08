@@ -32,7 +32,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.Hare.Std.Bytes
 
 open LeanQbe.T (Member Tup TRel ModuleOk bytes loadVal storeOk storeMem i8)
-open Kraken.Bedrock2.Test (byte1)
+open LeanQbe.Bedrock2.Test (byte1)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation

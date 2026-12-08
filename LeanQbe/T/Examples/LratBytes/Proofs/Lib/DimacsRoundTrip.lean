@@ -21,7 +21,7 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 /-! ## 1. Pure soundness of `parseBodyPure` -/
 

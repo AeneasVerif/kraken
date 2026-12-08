@@ -18,7 +18,7 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 64}
     (hlit : IsValidLit mv lit) :

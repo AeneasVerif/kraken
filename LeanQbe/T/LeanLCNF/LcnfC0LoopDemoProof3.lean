@@ -207,10 +207,8 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
       (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
         (bytes (rev + 24#64) (revBs.set dlen.toNat (UInt8.ofNat (48 + d0_1))) ⋆
           twoLimbTail rt rev tmp st3 objs' 0#64 R)) ms)
-  · next p ms h =>
-    rcases p with ⟨dl', cn'⟩
-    obtain ⟨rfl, hcnEq, hms⟩ := h
-    rw [hcnEq]
+  · next p ms hp1 hcnEq hms =>
+    rw [hp1, hcnEq]
     t_wp_unfold
     refine twoLimb_trim_wp (a0 := d0_2) (a1 := d1_2) (cnInit := curCn) hcn hms
       fun cn'' _ hcn'' => ?_

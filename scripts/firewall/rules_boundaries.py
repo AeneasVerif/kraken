@@ -194,7 +194,7 @@ def _walk_all_imports(
                 "LeanQbe.T.Logic.C0Grind",
                 "LeanQbe.T.Logic.ProofKit",
                 "Kraken.Attribute",
-                "Kraken.Bedrock2.Notation",
+                "LeanQbe.Bedrock2.Notation",
                 "Kraken.ForLean",
             }
             or "Lemmas" in mod

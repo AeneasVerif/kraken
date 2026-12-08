@@ -35,7 +35,7 @@ namespace LeanQbeTest.T.LinkSccTest
 
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.LinkScc
 open LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest LeanQbeTest.T.LinkRecTest
-open LeanQbe.T.Notation Std Std.ExtHashMap Kraken.Bedrock2.Test
+open LeanQbe.T.Notation Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
 /-! ## 1. `link_scc_export`, `link_scc_export_restrict`, & Cross-SCC Composition -/
 
