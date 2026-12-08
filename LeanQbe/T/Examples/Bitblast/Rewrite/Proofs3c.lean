@@ -67,9 +67,7 @@ private theorem eq_sub_ofNat64 {w : Nat} (hw : w ≤ 64) (c2 c1 : BitVec 64) :
 private theorem eq_xor_ofNat64 {w : Nat} (hw : w ≤ 64) (c2 c1 : BitVec 64) :
     BitVec.ofNat w (c2 &&& mask64 w).toNat ^^^ BitVec.ofNat w (c1 &&& mask64 w).toNat =
       BitVec.ofNat w (((c2 &&& mask64 w) ^^^ (c1 &&& mask64 w)) &&& mask64 w).toNat := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hi64 : i < 64 := by omega
-  simp [hi, hi64, mask64_getLsbD]
+  let _ := hw; bv_bit_grind
 
 private theorem eq_mul_inv_ofNat64 {w : Nat} (hw : w ≤ 64) (inv c2 : BitVec 64) :
     BitVec.ofNat w inv.toNat * BitVec.ofNat w (c2 &&& mask64 w).toNat =
@@ -384,51 +382,19 @@ private theorem eq_swap_emit_wp {Γ : Env} {cfg : RwCfg} {s s1 : RwState}
           fun env => by rw [bv_beq_comm, hev env]⟩
       · ftactic => exact hJS (x, y) m ⟨rfl, hx, hy, ex, ey, hgx, hgy, hev⟩
 
-private abbrev eLet1c {t r : Ty} (c : OpCode [t] [r]) (a : Arg Val t)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t], code := c, args := (a, ()) } k
-
-private abbrev eLet2c {t1 t2 r : Ty} (c : OpCode [t1, t2] [r]) (a1 : Arg Val t1) (a2 : Arg Val t2)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t1, t2], code := c, args := (a1, a2, ()) } k
-
-private abbrev cmp32c (op : CmpOp) : OpCode [i32, i32] [.bool] :=
-  OpCode.cmp op i32 .bool rfl
-
-private abbrev cmp64c (op : CmpOp) : OpCode [i64, i64] [.bool] :=
-  OpCode.cmp op i64 .bool rfl
-
-private abbrev eGrp1c (ts : List Ty) (b : Tup Val ts → Expr Val Cont [i32])
-    (k : Tup Cont [ts] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.group (fun _ => Blocks.cons (ts := ts) b Blocks.nil) k
-
-private abbrev ldArr64c (ptr : BitVec 64) (idx : BitVec 32)
-    (k : BitVec 64 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet1c (OpCode.zext 32 64) (.var idx) fun p0 =>
-  eLet2c (OpCode.mul i64) (.var p0.fst) (.imm 8) fun p1 =>
-  eLet2c (OpCode.add i64) (.var ptr) (.var p1.fst) fun p2 =>
-  Expr.load i64 (.var p2.fst) k
-
-private abbrev ldBbOff3c (ndPtr : BitVec 64) (bb : BitVec 64) (off : BitVec 64)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet2c (OpCode.add i64) (.var bb) (.imm off) fun p1 =>
-  eLet2c (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
-  eLet2c (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 =>
-  Expr.load i32 (.var p3.fst) k
-
 private abbrev eqLinearEmitExpr (stPtr : BitVec 64) (ew32 x : BitVec 32) (v : BitVec 64) :
     Expr Val Cont [i32] :=
   Expr.call (as := [i64, i32, i64]) (bs := [i32]) "rw_emit_const64"
     (.var stPtr, .var ew32, .var v, ()) fun r =>
-  eLet2c (cmp32c .eq) (.var r.fst) (.imm 4294967295) fun p =>
+  eLet2 (cmp32 .eq) (.var r.fst) (.imm 4294967295) fun p =>
   Expr.jnz (.var p.fst) (Expr.ret (.imm 4294967295, ()))
-    (eGrp1c [i32, i32]
+    (eGrp1 [i32, i32]
       (fun q =>
         Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
           (.var stPtr, .imm 22, .imm 1, .var q.fst, .var q.snd.fst, .imm 0, ())
           fun r2 => Expr.ret (.var r2.fst, ()))
       (fun Js =>
-        eLet2c (cmp32c .ugt) (.var x) (.var r.fst) fun q =>
+        eLet2 (cmp32 .ugt) (.var x) (.var r.fst) fun q =>
         Expr.jnz (.var q.fst)
           (Expr.jump Js.fst (.var r.fst, .var x, ()))
           (Expr.jump Js.fst (.var x, .var r.fst, ()))))
@@ -1140,33 +1106,33 @@ private theorem eq_mul_odd_cancel_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
 
 private abbrev eqLinearInnerExpr (cfg : RwCfg) (ew : Nat) (ew32 lop l0 l1 : BitVec 32)
     (c2 : BitVec 64) (l0c l1c : Bool) (J4pp : Cont []) : Expr Val Cont [i32] :=
-  eGrp1c []
+  eGrp1 []
     (fun _ =>
-      eGrp1c [i32]
+      eGrp1 [i32]
         (fun px =>
-          eGrp1c [i32]
+          eGrp1 [i32]
             (fun pc1i =>
-              ldArr64c cfg.ok1Ptr pc1i.fst fun ld =>
-              eLet2c (OpCode.and i64) (.var ld) (.var (mask64 ew)) fun pc1 =>
-              eLet2c (cmp32c .eq) (.var lop) (.imm 6) fun p6 =>
+              ldArr64Expr cfg.ok1Ptr pc1i.fst fun ld =>
+              eLet2 (OpCode.and i64) (.var ld) (.var (mask64 ew)) fun pc1 =>
+              eLet2 (cmp32 .eq) (.var lop) (.imm 6) fun p6 =>
               Expr.jnz (.var p6.fst)
-                (eLet2c (OpCode.sub i64) (.var c2) (.var pc1.fst) fun p7 =>
-                eLet2c (OpCode.and i64) (.var p7.fst) (.var (mask64 ew)) fun p8 =>
+                (eLet2 (OpCode.sub i64) (.var c2) (.var pc1.fst) fun p7 =>
+                eLet2 (OpCode.and i64) (.var p7.fst) (.var (mask64 ew)) fun p8 =>
                 eqLinearEmitExpr cfg.stPtr ew32 px.fst p8.fst)
-                (eLet2c (cmp32c .eq) (.var lop) (.imm 5) fun p5 =>
+                (eLet2 (cmp32 .eq) (.var lop) (.imm 5) fun p5 =>
                 Expr.jnz (.var p5.fst)
-                  (eLet2c (OpCode.xor i64) (.var c2) (.var pc1.fst) fun p8 =>
-                  eLet2c (OpCode.and i64) (.var p8.fst) (.var (mask64 ew)) fun p9 =>
+                  (eLet2 (OpCode.xor i64) (.var c2) (.var pc1.fst) fun p8 =>
+                  eLet2 (OpCode.and i64) (.var p8.fst) (.var (mask64 ew)) fun p9 =>
                   eqLinearEmitExpr cfg.stPtr ew32 px.fst p9.fst)
-                  (eLet2c (cmp32c .eq) (.var lop) (.imm 7) fun p7 =>
+                  (eLet2 (cmp32 .eq) (.var lop) (.imm 7) fun p7 =>
                   Expr.jnz (.var p7.fst)
-                    (eLet2c (OpCode.and i64) (.var pc1.fst) (.imm 1) fun p9 =>
-                    eLet2c (cmp64c .eq) (.var p9.fst) (.imm 1) fun p10 =>
+                    (eLet2 (OpCode.and i64) (.var pc1.fst) (.imm 1) fun p9 =>
+                    eLet2 (cmp64 .eq) (.var p9.fst) (.imm 1) fun p10 =>
                     Expr.jnz (.var p10.fst)
                       (Expr.call (as := [i64]) (bs := [i64]) "rw_mod_inv64"
                         (.var pc1.fst, ()) fun pinv =>
-                      eLet2c (OpCode.mul i64) (.var pinv.fst) (.var c2) fun p12 =>
-                      eLet2c (OpCode.and i64) (.var p12.fst) (.var (mask64 ew)) fun p13 =>
+                      eLet2 (OpCode.mul i64) (.var pinv.fst) (.var c2) fun p12 =>
+                      eLet2 (OpCode.and i64) (.var p12.fst) (.var (mask64 ew)) fun p13 =>
                       eqLinearEmitExpr cfg.stPtr ew32 px.fst p13.fst)
                       (Expr.jump J4pp ()))
                     (Expr.jump J4pp ()))))
@@ -1263,38 +1229,38 @@ private theorem eq_linear_inner_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
 
 private abbrev eqLinearCancelExpr (cfg : RwCfg) (ew : Nat) (ew32 a b : BitVec 32)
     (ac bc : Bool) (J4 : Cont []) : Expr Val Cont [i32] :=
-  eLet1c (OpCode.ofBool 32) (.var ac) fun pac =>
-  eLet1c (OpCode.ofBool 32) (.var bc) fun pbc =>
-  eLet2c (cmp32c .ne) (.var pac.fst) (.var pbc.fst) fun pne =>
+  eLet1 (OpCode.ofBool 32) (.var ac) fun pac =>
+  eLet1 (OpCode.ofBool 32) (.var bc) fun pbc =>
+  eLet2 (cmp32 .ne) (.var pac.fst) (.var pbc.fst) fun pne =>
   Expr.jnz (.var pne.fst)
-    (eGrp1c [i32]
+    (eGrp1 [i32]
       (fun plhs =>
-        eGrp1c [i32]
+        eGrp1 [i32]
           (fun prhs =>
-            ldArr64c cfg.ok1Ptr prhs.fst fun ld =>
-            eLet2c (OpCode.and i64) (.var ld) (.var (mask64 ew)) fun pc2 =>
-            eLet1c (OpCode.zext 32 64) (.var plhs.fst) fun pl64 =>
-            eLet2c (OpCode.mul i64) (.var pl64.fst) (.imm 5) fun plb =>
-            eLet2c (OpCode.mul i64) (.var plb.fst) (.imm 4) fun plb4 =>
-            eLet2c (OpCode.add i64) (.var cfg.outNdPtr) (.var plb4.fst) fun plp0 =>
+            ldArr64Expr cfg.ok1Ptr prhs.fst fun ld =>
+            eLet2 (OpCode.and i64) (.var ld) (.var (mask64 ew)) fun pc2 =>
+            eLet1 (OpCode.zext 32 64) (.var plhs.fst) fun pl64 =>
+            eLet2 (OpCode.mul i64) (.var pl64.fst) (.imm 5) fun plb =>
+            eLet2 (OpCode.mul i64) (.var plb.fst) (.imm 4) fun plb4 =>
+            eLet2 (OpCode.add i64) (.var cfg.outNdPtr) (.var plb4.fst) fun plp0 =>
             Expr.load i32 (.var plp0.fst) fun lop =>
-            eGrp1c [] (fun _ => Expr.jump J4 ()) fun Js =>
-              eGrp1c []
+            eGrp1 [] (fun _ => Expr.jump J4 ()) fun Js =>
+              eGrp1 []
                 (fun _ =>
-                  ldBbOff3c cfg.outNdPtr plb.fst 2 fun l0 =>
-                  ldBbOff3c cfg.outNdPtr plb.fst 3 fun l1 =>
+                  ldBbOffExpr cfg.outNdPtr plb.fst 2 fun l0 =>
+                  ldBbOffExpr cfg.outNdPtr plb.fst 3 fun l1 =>
                   Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
                     (.var cfg.stPtr, .var l0, .var ew32, ()) fun pl0c =>
                   Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
                     (.var cfg.stPtr, .var l1, .var ew32, ()) fun pl1c =>
-                  eGrp1c [] (fun _ => Expr.jump Js.fst ()) fun J4pp =>
+                  eGrp1 [] (fun _ => Expr.jump Js.fst ()) fun J4pp =>
                     eqLinearInnerExpr cfg ew ew32 lop l0 l1 pc2.fst pl0c.fst pl1c.fst J4pp.fst)
                 (fun Js1 =>
-                  eLet2c (cmp32c .eq) (.var lop) (.imm 6) fun q6 =>
+                  eLet2 (cmp32 .eq) (.var lop) (.imm 6) fun q6 =>
                   Expr.jnz (.var q6.fst) (Expr.jump Js1.fst ())
-                    (eLet2c (cmp32c .eq) (.var lop) (.imm 5) fun q5 =>
+                    (eLet2 (cmp32 .eq) (.var lop) (.imm 5) fun q5 =>
                     Expr.jnz (.var q5.fst) (Expr.jump Js1.fst ())
-                      (eLet2c (cmp32c .eq) (.var lop) (.imm 7) fun q7 =>
+                      (eLet2 (cmp32 .eq) (.var lop) (.imm 7) fun q7 =>
                       Expr.jnz (.var q7.fst) (Expr.jump Js1.fst ())
                         (Expr.jump Js.fst ())))))
           (fun Js =>

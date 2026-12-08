@@ -119,76 +119,10 @@ end
 
 /-! ## 2. Pure Arithmetic & Byte Helpers -/
 
-private theorem nat_or_shl (x y k : Nat) (hx : x < 2 ^ k) :
-    x ||| (y <<< k) = x + y * 2 ^ k := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft]
-  by_cases hi : i < k
-  · have hge : ¬ (k ≤ i) := by omega
-    simp only [hge, decide_false, Bool.false_and, Bool.or_false]
-    have hpow : 2 ^ k = 2 ^ i * 2 ^ (k - i) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-    have hmul : y * 2 ^ k = y * 2 ^ (k - i) * 2 ^ i := by rw [hpow]; ac_rfl
-    have hx1 : (x + y * 2 ^ k) / 2 ^ i = x / 2 ^ i + y * 2 ^ (k - i) := by
-      rw [hmul]; exact Nat.add_mul_div_right x (y * 2 ^ (k - i)) (Nat.two_pow_pos i)
-    have hk_sub : k - i = (k - i - 1) + 1 := by omega
-    have hdiv2 : (x / 2 ^ i + y * 2 ^ (k - i)) % 2 = (x / 2 ^ i) % 2 := by
-      rw [hk_sub, Nat.pow_succ, ← Nat.mul_assoc, Nat.add_mul_mod_self_right]
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.and_comm 1, Nat.and_one_is_mod,
-      hx1, hdiv2]
-  · have hge : k ≤ i := by omega
-    have hx_div : x / 2 ^ i = 0 :=
-      Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) hge))
-    have hpow : 2 ^ i = 2 ^ k * 2 ^ (i - k) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' hge]
-    have htot_div : (x + y * 2 ^ k) / 2 ^ i = y / 2 ^ (i - k) := by
-      rw [hpow, ← Nat.div_div_eq_div_mul,
-        Nat.add_mul_div_right x y (Nat.two_pow_pos k), Nat.div_eq_of_lt hx, Nat.zero_add]
-    simp only [hge, decide_true, Bool.true_and, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.and_comm 1, Nat.and_one_is_mod, hx_div, Nat.zero_mod, bne_self_eq_false, Bool.false_or,
-      htot_div]
-
 public theorem bv32_u32At_toNat (bs : List UInt8) (idx : Nat) :
     (BitVec.ofNat 32 (u32At bs idx)).toNat = u32At bs idx := by
   have hlt : u32At bs idx < 2 ^ 32 := by simpa [u32Bound] using u32At_lt bs idx
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-public theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
-    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
-      BitVec.ofNat 8 (bs[k]'hk).toNat := by
-  rw [List.drop_eq_getElem_cons hk]
-  simp only [List.take_succ_cons, List.take_zero]
-  apply BitVec.eq_of_toNat_eq
-  simp [Int.ofBytes]
-
-private theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
-    (BitVec.ofNat 8 b0.toNat).setWidth 32 |||
-      ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)) |||
-      ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)) |||
-      ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)) =
-      BitVec.ofNat 32 (u32OfBytesLE b0 b1 b2 b3) := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
-  have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
-  have hsh8 : ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)).toNat = b1.toNat <<< 8 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b1.toNat * 2 ^ 8 < 2 ^ 32)]
-  have hsh16 : ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)).toNat = b2.toNat <<< 16 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b2.toNat * 2 ^ 16 < 2 ^ 32)]
-  have hsh24 : ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)).toNat = b3.toNat <<< 24 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b3.toNat * 2 ^ 24 < 2 ^ 32)]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or, hsh8, hsh16, hsh24]
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 8),
-    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32)]
-  rw [nat_or_shl b0.toNat b1.toNat 8 (by omega),
-    nat_or_shl _ b2.toNat 16 (by omega),
-    nat_or_shl _ b3.toNat 24 (by omega)]
-  unfold u32OfBytesLE
-  have hlt32 : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32 := by omega
-  rw [Nat.mod_eq_of_lt hlt32]; omega
 
 /-! ## 3. WP Proofs for `ev_rd32`, `ev_mask64`, `ev_rotl64` .. `ev_cpop64` -/
 
@@ -551,15 +485,6 @@ public theorem ev_clz64_wp (Γ : Env)
                     have hc_eq : BitVec.ofNat 64 (evClz64Aux v w.toNat 0) = c := by
                       rw [← heq1]; exact BitVec.eq_of_toNat_eq (by simp)
                     simpa [evClz64, hwne, v, hc_eq] using hQ
-
-private theorem evCpop64Aux_add (v : BitVec 64) :
-    ∀ k c d, evCpop64Aux v k (c + d) = evCpop64Aux v k c + d
-  | 0, _, _ => rfl
-  | k + 1, c, d => by
-    unfold evCpop64Aux
-    have : c + d + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0) =
-        (c + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0)) + d := by omega
-    rw [this]; exact evCpop64Aux_add v k _ d
 
 public theorem ev_cpop64_wp (Γ : Env)
     (hMask : Γ.Has "ev_mask64" evMask64Spec) :

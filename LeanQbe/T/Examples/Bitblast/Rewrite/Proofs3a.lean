@@ -72,58 +72,7 @@ public section
 
 end
 
-/-! ## 2. Compact IL Expression Abbreviations & Pure Context Box -/
-
-private abbrev eLet1 {t r : Ty} (c : OpCode [t] [r]) (a : Arg Val t)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t], code := c, args := (a, ()) } k
-
-private abbrev eLet2 {t1 t2 r : Ty} (c : OpCode [t1, t2] [r]) (a1 : Arg Val t1) (a2 : Arg Val t2)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t1, t2], code := c, args := (a1, a2, ()) } k
-
-private abbrev cmp32 (op : CmpOp) : OpCode [i32, i32] [.bool] :=
-  OpCode.cmp op i32 .bool rfl
-
-private abbrev cmp64 (op : CmpOp) : OpCode [i64, i64] [.bool] :=
-  OpCode.cmp op i64 .bool rfl
-
-private abbrev eGrp1 (ts : List Ty) (b : Tup Val ts → Expr Val Cont [i32])
-    (k : Tup Cont [ts] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.group (fun _ => Blocks.cons (ts := ts) b Blocks.nil) k
-
-private abbrev ldArr64Expr (ptr : BitVec 64) (idx : BitVec 32)
-    (k : BitVec 64 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
-  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 8) fun p1 =>
-  eLet2 (OpCode.add i64) (.var ptr) (.var p1.fst) fun p2 =>
-  Expr.load i64 (.var p2.fst) k
-
-private abbrev ldNd0Expr (ndPtr : BitVec 64) (idx : BitVec 32)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
-  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 5) fun p1 =>
-  eLet2 (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
-  eLet2 (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 =>
-  Expr.load i32 (.var p3.fst) k
-
-private abbrev ldBbOffExpr (ndPtr : BitVec 64) (bb : BitVec 64) (off : BitVec 64)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet2 (OpCode.add i64) (.var bb) (.imm off) fun p1 =>
-  eLet2 (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
-  eLet2 (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 =>
-  Expr.load i32 (.var p3.fst) k
-
-private abbrev ldNdOffExpr (ndPtr : BitVec 64) (idx : BitVec 32) (off : BitVec 64)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
-  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 5) fun p1 =>
-  ldBbOffExpr ndPtr p1.fst off k
-
-private abbrev emitC64RetExpr (stPtr : BitVec 64) (w : Arg Val i32) (v : Arg Val i64) :
-    Expr Val Cont [i32] :=
-  Expr.call (as := [i64, i32, i64]) (bs := [i32]) "rw_emit_const64"
-    (.var stPtr, w, v, ()) fun r => Expr.ret (.var r.fst, ())
+/-! ## 2. Pure Context Box & Reusable Tail Helpers -/
 
 private structure OptBvTargetCtx (cfg : RwCfg) (s : RwState) (w : BitVec 32)
     (eT : BVExpr w.toNat) (R : Mem 64 → Prop)
@@ -138,29 +87,51 @@ private structure OptBvTargetCtx (cfg : RwCfg) (s : RwState) (w : BitVec 32)
     Q (res, ()) mem'
 
 private theorem ret_c64_t {Γ : Env} {cfg : RwCfg} {s : RwState} {w : BitVec 32}
-    {eT : BVExpr w.toNat} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {eT : BVExpr w.toNat} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m) (v : BitVec 64)
     (hev : ∀ env, eT.eval env = BitVec.ofNat w.toNat v.toNat) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i32]) "rw_emit_const64"
-      (Arg.var cfg.stPtr, Arg.var w, Arg.var v, ())
-      (fun r => Expr.ret (Arg.var r.fst, ()))) m := by
+    wp Γ Q X (emitC64RetExpr cfg.stPtr (.var w) (.var v)) m := by
   refine wp_call_of_spec _ _ (hConst (cfg.stPtr, w, v, ()) m _ X ?_)
   refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-      intro hne
-      obtain ⟨_, hlt, e', hget, he⟩ := hres hne
-      exact ⟨hlt, e', hget, fun env => by rw [he env, hev env]⟩
+  sym => fsteps_nogrp; ftactic =>
+  refine hBox.hQ res s' m' hInv' hExt' hm' ?_
+  intro hne; obtain ⟨_, hlt, e', hget, he⟩ := hres hne
+  exact ⟨hlt, e', hget, fun env => by rw [he env, hev env]⟩
+
+private theorem ndW_at {s : RwState} {k i : Nat} {h : i < s.outNd.length}
+    (hi : i = k) : (s.outNd[i]'h).toNat = ndW s.outNd k := by
+  subst hi; exact (ndW_of_getElem h).symm
+
+private theorem ret_finish_bv_t {Γ : Env} {cfg : RwCfg} {s s0 : RwState} {w idx : BitVec 32}
+    {eNode eT : BVExpr w.toNat} {k0 k1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i32]} {X : XPost}
+    (hFin : Γ.Has "rw_finish_bv" rwFinishBvSpec)
+    (hBox : OptBvTargetCtx cfg s0 w eT R Q) (hInv : OutDagInv cfg s)
+    (hExt : OutDagExt s0 s) (hm : (RwMem cfg s ⋆ R) m)
+    (hraw : idx ≠ rwErr → idx.toNat < s.nn ∧ s.ndMap.get? idx.toNat = some (.bv w.toNat eNode))
+    (hev : ∀ env, eNode.eval env = eT.eval env)
+    (hkb : ∀ env, KnownBitsSound w.toNat k0 k1 (eT.eval env)) :
+    wp Γ Q X (Expr.call (as := [i64, i32, i32, i64, i64]) (bs := [i32]) "rw_finish_bv"
+      (Arg.var cfg.stPtr, Arg.var idx, Arg.var w, Arg.var k0, Arg.var k1, ())
+      fun r => Expr.ret (Arg.var r.fst, ())) m := by
+  refine wp_call_of_spec _ _ (hFin (cfg.stPtr, idx, w, k0, k1, ()) m _ X ?_)
+  refine ⟨cfg, s, R, rfl, hBox.hCfg, hInv, hm, ?_, ?_⟩
+  · intro hne; obtain ⟨hlt, hget⟩ := hraw hne
+    exact ⟨hlt, eNode, hget, fun env => by rw [hev env]; exact hkb env⟩
+  · intro res s' m' hInv' hExt' hm' hres
+    sym => fsteps_nogrp; ftactic =>
+    refine hBox.hQ res s' m' hInv' (hExt.trans hExt') hm' ?_
+    intro hner
+    obtain ⟨hnei, hltr, e0, er, hg0, hgr, hevr⟩ := hres hner
+    obtain ⟨_, hgi⟩ := hraw hnei
+    rw [hgi] at hg0; cases hg0
+    exact ⟨hltr, er, hgr, fun env => by rw [hevr env, hev env]⟩
 
 private theorem ret_raw_t {Γ : Env} {cfg : RwCfg} {s : RwState}
     {op w a b : BitVec 32} {eT : BVExpr w.toNat} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
-    (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
+    {Q : Post [i32]} {X : XPost} (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m)
     (hwf : NodeArgsOk cfg.inBs s.nc s.nn s.outNd op.toNat w.toNat a.toNat b.toNat 0)
     (hdec : decodeNode cfg.vars s.cwMap s.ndMap op.toNat w.toNat a.toNat b.toNat 0 =
@@ -171,12 +142,10 @@ private theorem ret_raw_t {Γ : Env} {cfg : RwCfg} {s : RwState}
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, op, w, a, b, 0#32, ()) m _ X ?_)
   refine ⟨cfg, s, .bv w.toNat eT, R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-      intro hne; obtain ⟨hlt, hgr⟩ := hres hne
-      exact ⟨hlt, eT, hgr, fun _ => rfl⟩
+  sym => fsteps_nogrp; ftactic =>
+  refine hBox.hQ res s' m' hInv' hExt' hm' ?_
+  intro hne; obtain ⟨hlt, hgr⟩ := hres hne
+  exact ⟨hlt, eT, hgr, fun _ => rfl⟩
 
 private theorem unary_const_val_eq {cfg : RwCfg} {s : RwState} {w a : BitVec 32}
     {ea : BVExpr w.toNat} (hInv : OutDagInv cfg s) (hw64 : w.toNat ≤ 64)
@@ -224,8 +193,7 @@ private abbrev shiftConstConstExpr (stPtr : BitVec 64) (w : BitVec 32) (va sv m 
 
 private theorem shift_const_const_wp (isShl : Bool) {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a : BitVec 32} {bw : Nat} {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
-    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m7)
     (hw64 : w.toNat ≤ 64) (ha : a.toNat < s.nn) (ha_ok1 : a.toNat < s.ok1.length)
@@ -239,9 +207,8 @@ private theorem shift_const_const_wp (isShl : Bool) {Γ : Env} {cfg : RwCfg} {s 
       (shiftConstConstExpr cfg.stPtr w (s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat)
         sv (mask64 w.toNat) (if isShl then OpCode.shl i64 else OpCode.lshr i64)) m7 := by
   have hcva := outDag_const_val hBox.hInv ha hw64 hga hfa
-  cases isShl
-  · change wp Γ Q X (shiftConstConstExpr cfg.stPtr w _ sv _ (OpCode.lshr i64)) m7
-    refine wp_join_state (ts := [i64]) (fun rv : BitVec 64 => (rv, ()))
+  cases isShl <;> simp only [Bool.false_eq_true, ↓reduceIte] at hsh ⊢ <;>
+  · refine wp_join_state (ts := [i64]) (fun rv : BitVec 64 => (rv, ()))
       (fun rv mC => mC = m7 ∧ ∀ env, eT.eval env = BitVec.ofNat w.toNat rv.toNat)
       (fun _ rv _ ⟨rfl, hev⟩ => ret_c64_t hConst hBox hm rv hev) ?_
     intro JC hJC; sym =>
@@ -249,36 +216,23 @@ private theorem shift_const_const_wp (isShl : Bool) {Γ : Env} {cfg : RwCfg} {s 
       · ftactic =>
           have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
           exact ⟨rfl, fun env => by
-            rw [hsh env]; exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega)⟩
+            rw [hsh env]
+            first
+              | exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega)
+              | exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega)⟩
       · ftactic =>
           have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
           exact ⟨rfl, fun env => by
-            rw [hsh env]; simp only [Bool.false_eq_true, ↓reduceIte, hcva env,
+            rw [hsh env, hcva env,
               show sv.toNat % 64 = sv.toNat from Nat.mod_eq_of_lt (by omega)]
-            simpa only [ok_getElem_eq_getD ha_ok1] using
-              bv_shiftRight_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)⟩
-  · change wp Γ Q X (shiftConstConstExpr cfg.stPtr w _ sv _ (OpCode.shl i64)) m7
-    refine wp_join_state (ts := [i64]) (fun rv : BitVec 64 => (rv, ()))
-      (fun rv mC => mC = m7 ∧ ∀ env, eT.eval env = BitVec.ofNat w.toNat rv.toNat)
-      (fun _ rv _ ⟨rfl, hev⟩ => ret_c64_t hConst hBox hm rv hev) ?_
-    intro JC hJC; sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
-          exact ⟨rfl, fun env => by
-            rw [hsh env]; exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega)⟩
-      · ftactic =>
-          have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
-          exact ⟨rfl, fun env => by
-            rw [hsh env]; simp only [↓reduceIte, hcva env,
-              show sv.toNat % 64 = sv.toNat from Nat.mod_eq_of_lt (by omega)]
-            simpa only [ok_getElem_eq_getD ha_ok1] using
-              bv_shiftLeft_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)⟩
+            simpa only [ok_getElem_eq_getD ha_ok1] using by
+              first
+                | exact bv_shiftRight_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)
+                | exact bv_shiftLeft_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)⟩
 
 private theorem ashr_const_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a : BitVec 32} {bw : Nat} {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
-    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hAshr : Γ.Has "rw_ashr64" rwAshr64Spec)
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m7)
@@ -324,8 +278,7 @@ private abbrev shlVarConstExpr (stPtr : BitVec 64) (w a k wmk : BitVec 32) :
 
 private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a : BitVec 32} {bw : Nat} {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
-    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
@@ -395,36 +348,11 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
             (BVExpr.append (.extract 0 (w - k32).toNat ea) elo hsum).eval env =
               eT.eval env := fun env => by
           rw [hshl env, rw_shl_const_append hpos hlt (ea.eval env) (eb.eval env) (hsv_ev env)]
-          apply BitVec.eq_of_getLsbD_eq; intro j hj
-          rw [bv_eval_append_getLsbD, bv_cast_getLsbD (by omega),
-            BitVec.getLsbD_append, hevlo env, hk_nat]
-          by_cases hjk : j < sv.toNat
-          · simp [hjk]
-          · simp only [hjk, ↓reduceIte, BVExpr.eval, BitVec.getLsbD_extractLsb', hwk_nat,
-              show j - sv.toNat < w.toNat - sv.toNat by omega, decide_true, Bool.true_and]
-        refine wp_call_of_spec _ _
-          (hFin (cfg.stPtr, idx, w, mask64 k32.toNat, 0#64, ()) m3a _ X ?_)
-        refine ⟨cfg, s3, R, rfl, hBox.hCfg, hInv3, hm3a, ?_, ?_⟩
-        · intro hne_idx
-          obtain ⟨hidx_lt, hgidx⟩ := hres_app hne_idx
-          refine ⟨hidx_lt, .append (.extract 0 (w - k32).toNat ea) elo hsum, hgidx,
-            fun env => ?_⟩
-          apply kb_low_zeros
-          intro j hjk
-          rw [bv_eval_append_getLsbD, ite_eq_left_of_eq_true _ _ (eq_true hjk),
-            hevlo env]
-          simp
-        · intro res s4 m4a hInv4 hExt4 hm4a hres_fin
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine hBox.hQ res s4 m4a hInv4
-                (((hExt1.trans hExt2).trans hExt3).trans hExt4) hm4a ?_
-              intro hner
-              obtain ⟨hnei, hltr, e0, er, hg0, hgr, hevr⟩ := hres_fin hner
-              obtain ⟨_, hgi⟩ := hres_app hnei
-              rw [hgi] at hg0; cases hg0
-              exact ⟨hltr, er, hgr, fun env => by rw [hevr env, happ_ev env]⟩
+          simp only [BVExpr.eval, hevlo env]; bv_bit_grind
+        exact ret_finish_bv_t hFin hBox hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a hres_app
+          happ_ev fun env => kb_low_zeros fun j hjk => by
+            rw [← happ_ev env, bv_eval_append_getLsbD,
+              ite_eq_left_of_eq_true _ _ (eq_true hjk), hevlo env]; simp
 
 private abbrev ushrVarConstExpr (stPtr : BitVec 64) (w a k : BitVec 32) (m : BitVec 64) :
     Expr Val Cont [i32] :=
@@ -449,8 +377,7 @@ private abbrev ushrVarConstExpr (stPtr : BitVec 64) (w a k : BitVec 32) (m : Bit
 
 private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a : BitVec 32} {bw : Nat} {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
-    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {sv : BitVec 64} {R : Mem 64 → Prop} {m7 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
@@ -524,37 +451,12 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         have happ_ev : ∀ env,
             (BVExpr.append ehi (.extract k32.toNat (w - k32).toNat ea) hsum).eval env =
               eT.eval env := fun env => by
-          rw [hushr env, rw_ushr_const_append hpos hlt (ea.eval env) (eb.eval env)
-            (hsv_ev env)]
-          apply BitVec.eq_of_getLsbD_eq; intro j hj
-          rw [bv_eval_append_getLsbD, bv_cast_getLsbD (by omega),
-            BitVec.getLsbD_append, hevhi env, hwk_nat]
-          by_cases hjk : j < w.toNat - sv.toNat
-          · simp [hjk, BVExpr.eval, hk_nat]
-          · simp [hjk]
-        refine wp_call_of_spec _ _
-          (hFin (cfg.stPtr, idx, w, ~~~(mask64 (w - k32).toNat) &&& mask64 w.toNat,
-            0#64, ()) m3a _ X ?_)
-        refine ⟨cfg, s3, R, rfl, hBox.hCfg, hInv3, hm3a, ?_, ?_⟩
-        · intro hne_idx
-          obtain ⟨hidx_lt, hgidx⟩ := hres_app hne_idx
-          refine ⟨hidx_lt, .append ehi (.extract k32.toNat (w - k32).toNat ea) hsum,
-            hgidx, fun env => ?_⟩
-          apply kb_high_zeros
-          intro j hjge _hjlt
-          rw [bv_eval_append_getLsbD,
-            ite_eq_right_of_eq_false _ _ (eq_false (by omega)), hevhi env]; simp
-        · intro res s4 m4a hInv4 hExt4 hm4a hres_fin
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine hBox.hQ res s4 m4a hInv4
-                (((hExt1.trans hExt2).trans hExt3).trans hExt4) hm4a ?_
-              intro hner
-              obtain ⟨hnei, hltr, e0, er, hg0, hgr, hevr⟩ := hres_fin hner
-              obtain ⟨_, hgi⟩ := hres_app hnei
-              rw [hgi] at hg0; cases hg0
-              exact ⟨hltr, er, hgr, fun env => by rw [hevr env, happ_ev env]⟩
+          rw [hushr env, rw_ushr_const_append hpos hlt (ea.eval env) (eb.eval env) (hsv_ev env)]
+          simp only [BVExpr.eval, hevhi env]; bv_bit_grind
+        exact ret_finish_bv_t hFin hBox hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a hres_app
+          happ_ev fun env => kb_high_zeros fun j hjge _ => by
+            rw [← happ_ev env, bv_eval_append_getLsbD,
+              ite_eq_right_of_eq_false _ _ (eq_false (by omega)), hevhi env]; simp
 
 /-! ## 3. WP Proof for `rw_opt_shift_un` -/
 
@@ -602,8 +504,7 @@ private abbrev optUnaryConstExpr (cfg : RwCfg) (op w a b : BitVec 32) (ac : Bool
 
 private theorem opt_unary_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {op w a b : BitVec 32} {ac : Bool} {ea eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m2 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hRotl : Γ.Has "rw_rotl64" rwRotl64Spec)
     (hRotr : Γ.Has "rw_rotr64" rwRotr64Spec)
     (hAshr : Γ.Has "rw_ashr64" rwAshr64Spec)
@@ -628,48 +529,41 @@ private theorem opt_unary_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   have ha_ok1 : a.toNat < s.ok1.length := by rw [hok1Len]; omega
   let va := s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat
   have hdecU := decode_bvUn_eq hga hdec
+  have hRet : ∀ (f64 : BitVec 64 → BitVec 64) {uop : BVUnOp}, ac = true → eT = .un uop ea →
+      (∀ x : BitVec w.toNat, f64 (BitVec.ofNat 64 x.toNat) = BitVec.ofNat 64 (uop.eval x).toNat) →
+      wp Γ Q X (emitC64RetExpr cfg.stPtr (.var w) (.var (f64 va))) m2 :=
+    fun f64 {_} hact he hf64 => ret_c64_t hConst hBox hm (f64 va)
+      (unary_const_op_ev f64 hBox.hInv hw64 ha ha_ok1 hga (hac hact).2 he hf64)
   unfold RwMem rwStWords at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have h11 : op.toNat = opRotL := by rw [‹op = 11#32›]; rfl
         refine wp_call_of_spec _ _ (hRotl (va, w, b, ()) m2 _ X ⟨hw64, ?_⟩)
-        exact ret_c64_t hConst hBox hm (evRotl64 va w.toNat b.toNat) (unary_const_op_ev
-          (evRotl64 · w.toNat b.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.1 h11) (evRotl64_eq hw64 · b.toNat))
+        exact hRet (evRotl64 · w.toNat b.toNat) (by assumption)
+          (hdecU.1 (by rw [‹op = 11#32›]; rfl)) (evRotl64_eq hw64 · b.toNat)
     · ftactic =>
-        have h12 : op.toNat = opRotR := by rw [‹op = 12#32›]; rfl
         refine wp_call_of_spec _ _ (hRotr (va, w, b, ()) m2 _ X ⟨hw64, ?_⟩)
-        exact ret_c64_t hConst hBox hm (evRotr64 va w.toNat b.toNat) (unary_const_op_ev
-          (evRotr64 · w.toNat b.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.2.1 h12) (evRotr64_eq hw64 · b.toNat))
+        exact hRet (evRotr64 · w.toNat b.toNat) (by assumption)
+          (hdecU.2.1 (by rw [‹op = 12#32›]; rfl)) (evRotr64_eq hw64 · b.toNat)
     · ftactic =>
-        have h13 : op.toNat = opAshrC := by rw [‹op = 13#32›]; rfl
         refine wp_call_of_spec _ _
           (hAshr (va, w, BitVec.setWidth 64 b, ()) m2 _ X ⟨hw64, ?_⟩)
         rw [show (BitVec.setWidth 64 b).toNat = b.toNat by
           rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]]
-        exact ret_c64_t hConst hBox hm (evAshr64 va w.toNat b.toNat) (unary_const_op_ev
-          (evAshr64 · w.toNat b.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.2.2.1 h13) (evAshr64_eq hw64 · b.toNat))
+        exact hRet (evAshr64 · w.toNat b.toNat) (by assumption)
+          (hdecU.2.2.1 (by rw [‹op = 13#32›]; rfl)) (evAshr64_eq hw64 · b.toNat)
     · ftactic =>
-        have h14 : op.toNat = opReverse := by rw [‹op = 14#32›]; rfl
         refine wp_call_of_spec _ _ (hRev (va, w, ()) m2 _ X ⟨hw64, ?_⟩)
-        exact ret_c64_t hConst hBox hm (evRev64 va w.toNat) (unary_const_op_ev
-          (evRev64 · w.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.2.2.2.1 h14) (evRev64_eq hw64))
+        exact hRet (evRev64 · w.toNat) (by assumption)
+          (hdecU.2.2.2.1 (by rw [‹op = 14#32›]; rfl)) (evRev64_eq hw64)
     · ftactic =>
-        have h15 : op.toNat = opClz := by rw [‹op = 15#32›]; rfl
         refine wp_call_of_spec _ _ (hClz (va, w, ()) m2 _ X ⟨hw64, ?_⟩)
-        exact ret_c64_t hConst hBox hm (evClz64 va w.toNat) (unary_const_op_ev
-          (evClz64 · w.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.2.2.2.2.1 h15) (evClz64_eq hw64))
+        exact hRet (evClz64 · w.toNat) (by assumption)
+          (hdecU.2.2.2.2.1 (by rw [‹op = 15#32›]; rfl)) (evClz64_eq hw64)
     · ftactic =>
-        have h16 : op.toNat = opCpop := by rw [‹op = 16#32›]; rfl
         refine wp_call_of_spec _ _ (hCpop (va, w, ()) m2 _ X ⟨hw64, ?_⟩)
-        exact ret_c64_t hConst hBox hm (evCpop64 va w.toNat) (unary_const_op_ev
-          (evCpop64 · w.toNat) hBox.hInv hw64 ha ha_ok1 hga (hac ‹ac = true›).2
-          (hdecU.2.2.2.2.2 h16) (evCpop64_eq hw64))
+        exact hRet (evCpop64 · w.toNat) (by assumption)
+          (hdecU.2.2.2.2.2 (by rw [‹op = 16#32›]; rfl)) (evCpop64_eq hw64)
     · ftactic => exact rfl
     · ftactic => exact rfl
     · ftactic => exact rfl
@@ -717,8 +611,7 @@ private abbrev optShiftBconstExpr (cfg : RwCfg) (op w a b bw32 : BitVec 32) (ac 
 private theorem opt_shift_bconst_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {op w a b bw32 : BitVec 32} {ac bc : Bool} {bw : Nat}
     {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
-    {R : Mem 64 → Prop} {m7 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m7 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hAshr : Γ.Has "rw_ashr64" rwAshr64Spec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
@@ -777,43 +670,36 @@ private theorem opt_shift_bconst_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               · rw [hushr h env, bv_shiftRight_zero _ _ (hsv0 env)]
               · rw [hashr h env, bv_sshiftRight'_zero _ _ (hsv0 env)]
           · ftactic =>
-              have hop19 : op.toNat = opShl := by rw [‹op = 19#32›]; rfl
               exact shift_const_const_wp true hConst hBox hm hw64 ha ha_ok1 hga
-                (hac ‹ac = true›).2 (hshl hop19) hsv_ev
+                (hac ‹ac = true›).2 (hshl (by rw [‹op = 19#32›]; rfl)) hsv_ev
           · ftactic =>
-              have hop20 : op.toNat = opUshr := by rw [‹op = 20#32›]; rfl
               exact shift_const_const_wp false hConst hBox hm hw64 ha ha_ok1 hga
-                (hac ‹ac = true›).2 (hushr hop20) hsv_ev
+                (hac ‹ac = true›).2 (hushr (by rw [‹op = 20#32›]; rfl)) hsv_ev
           · ftactic =>
               have hop21 : op.toNat = opAshr := by
-                have h1 : op ≠ 19#32 := by assumption
-                have h2 : op ≠ 20#32 := by assumption
-                unfold opShl opAshr at hsh_rng
-                have : op.toNat ≠ 19 := fun h => h1 (BitVec.eq_of_toNat_eq h)
-                have : op.toNat ≠ 20 := fun h => h2 (BitVec.eq_of_toNat_eq h)
-                unfold opAshr; omega
+                have : op.toNat ≠ 19 := fun h => ‹op ≠ 19#32› (BitVec.eq_of_toNat_eq h)
+                have : op.toNat ≠ 20 := fun h => ‹op ≠ 20#32› (BitVec.eq_of_toNat_eq h)
+                unfold opShl opAshr at *; omega
               exact ashr_const_const_wp hAshr hConst hBox hm hw64 ha ha_ok1 hga
                 (hac ‹ac = true›).2 (hashr hop21) hsv_ev
           · ftactic =>
-              have hop19 : op.toNat = opShl := by rw [‹op = 19#32›]; rfl
               have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ret_c64_t hConst hBox hm 0#64 (fun env => by
-                rw [hshl hop19 env]; exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega))
+                rw [hshl (by rw [‹op = 19#32›]; rfl) env]
+                exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega))
           · ftactic =>
-              have hop19 : op.toNat = opShl := by rw [‹op = 19#32›]; rfl
               have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact shl_var_const_wp hMask hRaw hConst hFin hBox hm hw64 ha hga
-                ‹sv ≠ 0#64› (by omega) (hshl hop19) hsv_ev
+                ‹sv ≠ 0#64› (by omega) (hshl (by rw [‹op = 19#32›]; rfl)) hsv_ev
           · ftactic =>
-              have hop20 : op.toNat = opUshr := by rw [‹op = 20#32›]; rfl
               have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ret_c64_t hConst hBox hm 0#64 (fun env => by
-                rw [hushr hop20 env]; exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega))
+                rw [hushr (by rw [‹op = 20#32›]; rfl) env]
+                exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega))
           · ftactic =>
-              have hop20 : op.toNat = opUshr := by rw [‹op = 20#32›]; rfl
               have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ushr_var_const_wp hMask hRaw hConst hFin hBox hm hw64 ha hga
-                ‹sv ≠ 0#64› (by omega) (hushr hop20) hsv_ev
+                ‹sv ≠ 0#64› (by omega) (hushr (by rw [‹op = 20#32›]; rfl)) hsv_ev
           · ftactic => exact rfl
     · ftactic => exact rfl
 
@@ -899,7 +785,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                 s.outNd[((BitVec.setWidth 64 b * 5#64 + 1#64) * 4#64).toNat / 4]'(by
                                   rw [hdb1]; omega) = bw32
                               have hbw_nat : bw32.toNat = bw := by
-                                rw [← hbw_eq, ← hwb, ndW_of_getElem (by omega)]; simp only [hdb1]
+                                rw [← hbw_eq, ← hwb]; exact ndW_at hdb1
                               clear hbw_eq hdb1 hmb1
                               -- Join `bc = (bw <= 64) && rw_is_const(st, b, bw)`
                               refine wp_join_state (ts := [Ty.bool]) (fun bc : Bool => (bc, ()))
@@ -937,11 +823,10 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                             by assumption
                                           have hcva := outDag_const_val hBox.hInv ha hw64 hga hfa
                                           exact ret_c64_t hConst hBox hm m (fun env => by
-                                            have hall' :
-                                                s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat = m :=
-                                              hall
                                             rw [hashr hop21 env, hcva env,
-                                              ← ok_getElem_eq_getD ha_ok1, hall',
+                                              ← ok_getElem_eq_getD ha_ok1,
+                                              show s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat = m
+                                                from hall,
                                               ofNat_mask64_eq_allOnes hw64]
                                             exact bv_allOnes_sshiftRight' _)
                                       · ftactic => exact hJ6 () m6 rfl
@@ -957,10 +842,9 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                         have hcva := outDag_const_val hBox.hInv ha hw64 hga hfa
                                         exact ret_c64_t hConst hBox hm 0#64 (fun env => by
                                           have hva0 : ea.eval env = 0#w.toNat := by
-                                            have hz' :
-                                                s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat =
-                                                  0#64 := hz
-                                            rw [hcva env, ← ok_getElem_eq_getD ha_ok1, hz']; rfl
+                                            rw [hcva env, ← ok_getElem_eq_getD ha_ok1,
+                                              show s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat = 0#64
+                                                from hz]; rfl
                                           have hc3 : op.toNat = opShl ∨ op.toNat = opUshr ∨
                                               op.toNat = opAshr := by
                                             unfold opShl opUshr opAshr at *; omega
@@ -984,24 +868,23 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
-                                            have ht : iscb = true := by assumption
                                             refine ⟨rfl, fun _ => ?_⟩
                                             rw [← hbw_nat]
-                                            exact hiscb ht
+                                            exact hiscb (by assumption)
                                         · ftactic => exact ⟨rfl, fun h => by cases h⟩
                                   · ftactic => exact ⟨rfl, fun h => by cases h⟩
                         · intro JS hJS
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have h19 : op = 19#32 := by assumption
-                                exact hJS () m3 ⟨rfl, by rw [h19]; decide, by rw [h19]; decide⟩
+                                exact hJS () m3 ⟨rfl, by rw [‹op = 19#32›]; decide,
+                                  by rw [‹op = 19#32›]; decide⟩
                             · ftactic =>
-                                have h20 : op = 20#32 := by assumption
-                                exact hJS () m3 ⟨rfl, by rw [h20]; decide, by rw [h20]; decide⟩
+                                exact hJS () m3 ⟨rfl, by rw [‹op = 20#32›]; decide,
+                                  by rw [‹op = 20#32›]; decide⟩
                             · ftactic =>
-                                have h21 : op = 21#32 := by assumption
-                                exact hJS () m3 ⟨rfl, by rw [h21]; decide, by rw [h21]; decide⟩
+                                exact hJS () m3 ⟨rfl, by rw [‹op = 21#32›]; decide,
+                                  by rw [‹op = 21#32›]; decide⟩
                             · ftactic => exact hJ4 () m3 rfl
                     · intro J3 hJ3
                       exact opt_unary_const_wp hRotl hRotr hAshr hRev hClz hCpop hConst
@@ -1057,8 +940,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
               obtain ⟨hx_lt, ex, hgx, hevx⟩ := outDag_inv_reverse hBox.hInv ha hMeta.1 hrev_a
               have hx_nat :
                   (s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                    rw [hda2]; omega)).toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                rw [ndW_of_getElem (by omega)]; simp only [hda2]
+                    rw [hda2]; omega)).toNat = ndW s.outNd (5 * a.toNat + 2) := ndW_at hda2
               refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
               intro _; rw [hx_nat]
               exact ⟨Nat.lt_trans hx_lt ha, ex, hgx, fun env => by
@@ -1070,8 +952,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
 
 private theorem slice_emit_finish_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w x y : BitVec 32} {eNode eT : BVExpr w.toNat} {k0 k1 : BitVec 64}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hFin : Γ.Has "rw_finish_bv" rwFinishBvSpec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m)
@@ -1091,21 +972,7 @@ private theorem slice_emit_finish_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, opImm, w, x, y, 0#32, ()) m _ X ?_)
   refine ⟨cfg, s, .bv w.toNat eNode, R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
   intro idx s1 m1a hInv1 hExt1 hm1a hres_raw
-  refine wp_call_of_spec _ _ (hFin (cfg.stPtr, idx, w, k0, k1, ()) m1a _ X ?_)
-  refine ⟨cfg, s1, R, rfl, hBox.hCfg, hInv1, hm1a, ?_, ?_⟩
-  · intro hnei
-    obtain ⟨hlt, hg⟩ := hres_raw hnei
-    exact ⟨hlt, eNode, hg, fun env => by rw [hev env]; exact hkb env⟩
-  · intro res s2 m2a hInv2 hExt2 hm2a hres_fin
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine hBox.hQ res s2 m2a hInv2 (hExt1.trans hExt2) hm2a ?_
-        intro hner
-        obtain ⟨hnei, hltr, e0, er, hg0, hgr, hevr⟩ := hres_fin hner
-        obtain ⟨_, hgi⟩ := hres_raw hnei
-        rw [hgi] at hg0; cases hg0
-        exact ⟨hltr, er, hgr, fun env => by rw [hevr env, hev env]⟩
+  exact ret_finish_bv_t hFin hBox hInv1 hExt1 hm1a hres_raw hev hkb
 
 private abbrev extractShiftOkExpr (okPtr : BitVec 64) (a2 b2 : BitVec 32)
     (J : Cont [i64]) : Expr Val Cont [i32] :=
@@ -1119,8 +986,7 @@ private abbrev extractShiftOkExpr (okPtr : BitVec 64) (a2 b2 : BitVec 32)
 
 private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a2 b2 bw2 : BitVec 32} {eb2 : BVExpr bw2.toNat} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m4 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m4 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
@@ -1228,19 +1094,16 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                     refine wp_join_state (ts := [i64, i64])
                       (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
                       (fun p m8 => m8 = m7 ∧
-                        ∀ env, KnownBitsSound w.toNat (p.1 &&& m) (p.2 &&& m)
-                          (eT.eval env)) ?_ ?_
+                        ∀ env, KnownBitsSound w.toNat (p.1 &&& m) (p.2 &&& m) (eT.eval env)) ?_ ?_
                     · intro _Jav ⟨bz1, bo1⟩ m8 ⟨rfl, hkb1⟩
                       dsimp only at hkb1 ⊢
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hfull : (((bz1 &&& m) ||| (bo1 &&& m)) &&& m) = m :=
-                              by assumption
+                            have hfull : (((bz1 &&& m) ||| (bo1 &&& m)) &&& m) = m := by assumption
                             exact ret_c64_t hConst hBox hm (bo1 &&& m)
                               (fun env => kb_is_const hw64 (hkb1 env) hfull)
-                        · ftactic =>
-                            exact hJE5 (bz1 &&& m, bo1 &&& m) m8 ⟨rfl, hkb1⟩
+                        · ftactic => exact hJE5 (bz1 &&& m, bo1 &&& m) m8 ⟨rfl, hkb1⟩
                     · intro Jav hJav
                       sym =>
                         fsteps_nogrp
@@ -1256,8 +1119,8 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                                   bo &&& mask64 (bw2.toNat - a2.toNat)) m7 ⟨rfl, fun env => ?_⟩
                                 have hke := kb_extract (len := w.toNat) (start := a2.toNat)
                                   hbw64 (hkbb2 env)
-                                have hnotge : ¬ (a2.toNat ≥ bw2.toNat) := by omega
-                                simp only [hnotge, ha64, hav_lt, ↓reduceIte] at hke
+                                simp only [show ¬ (a2.toNat ≥ bw2.toNat) by omega, ha64,
+                                  hav_lt, ↓reduceIte] at hke
                                 rwa [← hev2 env, hbz, hbo]
                         · ftactic =>
                             have hav_ge : ¬ (bw2.toNat - a2.toNat < w.toNat) := by
@@ -1265,21 +1128,17 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                             refine hJav (bz, bo) m7 ⟨rfl, fun env => ?_⟩
                             have hke := kb_extract (len := w.toNat) (start := a2.toNat)
                               hbw64 (hkbb2 env)
-                            have hnotge : ¬ (a2.toNat ≥ bw2.toNat) := by omega
-                            simp only [hnotge, ha64, hav_ge, ↓reduceIte] at hke
+                            simp only [show ¬ (a2.toNat ≥ bw2.toNat) by omega, ha64,
+                              hav_ge, ↓reduceIte] at hke
                             rwa [← hev2 env, hbz, hbo]
                   · intro Jbo hJbo
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        exact ⟨rfl, by
-                          rw [ok_getElem_eq_getD hb2_ok1, ha64_eq, Nat.mod_eq_of_lt (by omega)]⟩
+                    sym => fsteps_nogrp; ftactic =>
+                      exact ⟨rfl, by rw [ok_getElem_eq_getD hb2_ok1, ha64_eq,
+                        Nat.mod_eq_of_lt (by omega)]⟩
                 · intro Jbz hJbz
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact ⟨rfl, by
-                        rw [ok_getElem_eq_getD hb2_ok0, ha64_eq, Nat.mod_eq_of_lt (by omega)]⟩
+                  sym => fsteps_nogrp; ftactic =>
+                    exact ⟨rfl, by rw [ok_getElem_eq_getD hb2_ok0, ha64_eq,
+                      Nat.mod_eq_of_lt (by omega)]⟩
       · ftactic => exact hJE5 (0#64, 0#64) m4 ⟨rfl, fun _ => kb_top _ _⟩
       · ftactic => exact hJE5 (0#64, 0#64) m4 ⟨rfl, fun _ => kb_top _ _⟩
 
@@ -1299,8 +1158,7 @@ private abbrev sliceExtractMulExpr (stPtr : BitVec 64) (w mx my : BitVec 32) :
 
 private theorem slice_extract_mul_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w bw2 mx my : BitVec 32} {emx emy eb2 : BVExpr bw2.toNat} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m3 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hMul : Γ.Has "rw_opt_mul" rwOptMulSpec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m3)
@@ -1372,8 +1230,7 @@ private abbrev appendShiftOkExpr (okPtr : BitVec 64) (a0 bw32 : BitVec 32) (ma :
 private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a0 b0 aw32 bw32 : BitVec 32} {aw bw : Nat} {hsum : w.toNat = aw + bw}
     {ea : BVExpr aw} {eb : BVExpr bw} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {mem : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {mem : Mem 64} {Q : Post [i32]} {X : XPost}
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
@@ -1492,9 +1349,8 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                 fsteps_nogrp
                 · ftactic =>
                     have hlt : bw < 64 := by rw [← hbw_nat]; bv_omega
-                    refine ⟨rfl, ?_⟩
-                    simp only [hlt, ↓reduceIte, ok_getElem_eq_getD ha_ok1]
-                    rw [hbw64_eq, Nat.mod_eq_of_lt (by omega)]
+                    exact ⟨rfl, by simp [hlt, ok_getElem_eq_getD ha_ok1, hbw64_eq,
+                      Nat.mod_eq_of_lt (by omega)]⟩
                 · ftactic =>
                     have hge : ¬ bw < 64 := by rw [← hbw_nat]; bv_omega
                     exact ⟨rfl, by simp [hge]⟩
@@ -1503,9 +1359,8 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               fsteps_nogrp
               · ftactic =>
                   have hlt : bw < 64 := by rw [← hbw_nat]; bv_omega
-                  refine ⟨rfl, ?_⟩
-                  simp only [hlt, ↓reduceIte, ok_getElem_eq_getD ha_ok0]
-                  rw [hbw64_eq, Nat.mod_eq_of_lt (by omega)]
+                  exact ⟨rfl, by simp [hlt, ok_getElem_eq_getD ha_ok0, hbw64_eq,
+                    Nat.mod_eq_of_lt (by omega)]⟩
               · ftactic =>
                   have hge : ¬ bw < 64 := by rw [← hbw_nat]; bv_omega
                   exact ⟨rfl, by simp [hge]⟩
@@ -1525,8 +1380,7 @@ private theorem extract_append_ret_lo {cfg : RwCfg} {s : RwState}
   exact hBox.hQ lo s m2 hBox.hInv (OutDagExt.refl s) hm
     (fun _ => ⟨hlo_nn, elo', hglo', fun env => by
       rw [helo' env, ← hev1 env, hevapp env, rw_extract_append_lo hsum1 (by omega)]
-      apply BitVec.eq_of_getLsbD_eq; intro j hj
-      rw [BitVec.getLsbD_cast, BitVec.getLsbD_extractLsb']; simp [hj]⟩)
+      bv_bit_grind⟩)
 
 private theorem extract_append_ret_hi {cfg : RwCfg} {s : RwState}
     {w a1 hi : BitVec 32} {bw1 hiw low : Nat} {hsum1 : bw1 = hiw + low}
@@ -1542,12 +1396,11 @@ private theorem extract_append_ret_hi {cfg : RwCfg} {s : RwState}
   exact hBox.hQ hi s m2 hBox.hInv (OutDagExt.refl s) hm
     (fun _ => ⟨hhi_nn, ehi', hghi', fun env => by
       rw [hehi' env, ← hev1 env, hevapp env, rw_extract_append_hi hsum1 hge, hns0]
-      apply BitVec.eq_of_getLsbD_eq; intro j hj
-      rw [BitVec.getLsbD_cast, BitVec.getLsbD_extractLsb']; simp [hj]⟩)
+      bv_bit_grind⟩)
 
 private theorem slice_replicate_zero_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a0 b0 : BitVec 32} {eT : BVExpr w.toNat} {R : Mem 64 → Prop} {mem : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {Q : Post [i32]} {X : XPost}
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) mem)
     (hwf : NodeArgsOk cfg.inBs s.nc s.nn s.outNd opReplicate w.toNat a0.toNat b0.toNat 0)
@@ -1563,18 +1416,14 @@ private theorem slice_replicate_zero_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   refine wp_call_of_spec _ _ (hConst (cfg.stPtr, 0#32, 0#64, ()) mem _ X ?_)
   refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-      intro hne
-      obtain ⟨_, hlt, e', hgr, _⟩ := hres hne
-      have h0 : ∃ e0 : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e0) := by
-        generalize w.toNat = wn at hw0 ⊢
-        subst hw0; exact ⟨e', hgr⟩
-      obtain ⟨e0, hgr0⟩ := h0
-      refine ⟨hlt, e0, hgr0, fun _ => ?_⟩
-      apply BitVec.eq_of_getLsbD_eq; intro j hj; rw [hw0] at hj; simp at hj
+  sym => fsteps_nogrp; ftactic =>
+  refine hBox.hQ res s' m' hInv' hExt' hm' ?_
+  intro hne; obtain ⟨_, hlt, e', hgr, _⟩ := hres hne
+  have h0 : ∃ e0 : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e0) := by
+    generalize w.toNat = wn at hw0 ⊢
+    subst hw0; exact ⟨e', hgr⟩
+  obtain ⟨e0, hgr0⟩ := h0
+  refine ⟨hlt, e0, hgr0, fun _ => by bv_bit_grind [hw0]⟩
 
 private theorem slice_replicate_one_ret {cfg : RwCfg} {s : RwState}
     {w a0 b0 : BitVec 32} {eT : BVExpr w.toNat} {R : Mem 64 → Prop} {mem : Mem 64}
@@ -1624,8 +1473,7 @@ private abbrev sliceExtractMulCheckExpr (cfg : RwCfg) (w a2 b2 bw2 : BitVec 32)
 
 private theorem slice_extract_mul_check_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a2 b2 bw2 : BitVec 32} {eb2 : BVExpr bw2.toNat} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m3 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
     (hMul : Γ.Has "rw_opt_mul" rwOptMulSpec)
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m3)
@@ -1654,9 +1502,9 @@ private theorem slice_extract_mul_check_wp {Γ : Env} {cfg : RwCfg} {s : RwState
           s.outNd[((BitVec.setWidth 64 b2 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
             rw [hdb23]; omega) = my
         have hmx_nat : mx.toNat = ndW s.outNd (5 * b2.toNat + 2) := by
-          rw [← hmx_eq, ndW_of_getElem (by omega)]; simp only [hdb22]
+          rw [← hmx_eq]; exact ndW_at hdb22
         have hmy_nat : my.toNat = ndW s.outNd (5 * b2.toNat + 3) := by
-          rw [← hmy_eq, ndW_of_getElem (by omega)]; simp only [hdb23]
+          rw [← hmy_eq]; exact ndW_at hdb23
         rw [← hmx_nat] at hgmx; rw [← hmy_nat] at hgmy
         rw [ha2_0] at hev2
         exact slice_extract_mul_wp hRaw hMul hBox hm hw_lt
@@ -1694,8 +1542,7 @@ private abbrev sliceExtractAppendHiExpr (cfg : RwCfg) (w a1 b1 bw1 hi low : BitV
 private theorem slice_extract_append_hi_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a1 b1 bw1 hi lo low32 : BitVec 32} {hiw low : Nat} {hsum1 : bw1.toNat = hiw + low}
     {ehi : BVExpr hiw} {elo : BVExpr low} {eb1 : BVExpr bw1.toNat} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m2 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m2)
     (hb1 : b1.toNat < s.nn) (hhi_nn : hi.toNat < s.nn)
     (hbw1 : bw1.toNat = ndW s.outNd (5 * b1.toNat + 1))
@@ -1721,8 +1568,7 @@ private theorem slice_extract_append_hi_wp {Γ : Env} {cfg : RwCfg} {s : RwState
   intro JE3'' hJE3''
   let hiw32 := s.outNd[((BitVec.setWidth 64 hi * 5#64 + 1#64) * 4#64).toNat / 4]'(by
     rw [hdhi1]; omega)
-  have hhiw_nat : hiw32.toNat = ndW s.outNd (5 * hi.toNat + 1) := by
-    rw [ndW_of_getElem (by omega)]; simp only [hiw32, hdhi1]
+  have hhiw_nat : hiw32.toNat = ndW s.outNd (5 * hi.toNat + 1) := ndW_at hdhi1
   have hHiStep : low ≤ a1.toNat → sliceE3P s w eT m2 (a1 - low32, hi, hiw32) m2 := fun hge => by
     have hns_nat : (a1 - low32).toNat = a1.toNat - low := by
       have := a1.isLt; have := low32.isLt; rw [BitVec.toNat_sub]; omega
@@ -1733,19 +1579,15 @@ private theorem slice_extract_append_hi_wp {Γ : Env} {cfg : RwCfg} {s : RwState
     · ftactic =>
         have : low32.toNat ≤ a1.toNat := by bv_omega
         have hns0 : a1.toNat - low = 0 := by
-          have : a1 - low32 = 0#32 := by assumption
+          have hsub : a1 - low32 = 0#32 := by assumption
           have : a1.toNat = low32.toNat := by bv_omega
           omega
         have hhiw_w : ndW s.outNd (5 * hi.toNat + 1) = w.toNat :=
           ndW_idx1_eq hndCapLt (by omega) hndLen w (Eq.symm (by assumption))
         exact extract_append_ret_hi (hsum1 := hsum1) hBox hm hhi_nn hghi
           (by rw [hhiw_eq, hhiw_w]) (by omega) hns0 hev1 hevapp
-    · ftactic =>
-        have : low32.toNat ≤ a1.toNat := by bv_omega
-        exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by omega))
-    · ftactic =>
-        have : low32.toNat ≤ a1.toNat := by bv_omega
-        exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by omega))
+    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by bv_omega))
+    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by bv_omega))
     · ftactic =>
         exact hJE3'' (a1, b1, bw1) m2 ⟨rfl, hb1, hbw1, _, eb1, rfl, hgb1, hev1⟩
 
@@ -1776,8 +1618,7 @@ private abbrev sliceExtractAppendExpr (cfg : RwCfg) (w a1 b1 bop1 bw1 : BitVec 3
 
 private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a1 b1 bop1 bw1 : BitVec 32} {eb1 : BVExpr bw1.toNat} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m2 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m2)
     (hb1 : b1.toNat < s.nn)
     (hbop1 : bop1.toNat = ndW s.outNd (5 * b1.toNat))
@@ -1805,9 +1646,9 @@ private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           s.outNd[((BitVec.setWidth 64 b1 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
             rw [hdb13]; omega) = lo
         have hhi_nat : hi.toNat = ndW s.outNd (5 * b1.toNat + 2) := by
-          rw [← hhi_eq, ndW_of_getElem (by omega)]; simp only [hdb12]
+          rw [← hhi_eq]; exact ndW_at hdb12
         have hlo_nat : lo.toNat = ndW s.outNd (5 * b1.toNat + 3) := by
-          rw [← hlo_eq, ndW_of_getElem (by omega)]; simp only [hdb13]
+          rw [← hlo_eq]; exact ndW_at hdb13
         have hhi_nn : hi.toNat < s.nn := by rw [hhi_nat]; omega
         have hlo_nn : lo.toNat < s.nn := by rw [hlo_nat]; omega
         have hghi' : s.ndMap.get? hi.toNat = some (.bv _ ehi) := by rwa [hhi_nat]
@@ -1822,7 +1663,7 @@ private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               s.outNd[((BitVec.setWidth 64 lo * 5#64 + 1#64) * 4#64).toNat / 4]'(by
                 rw [hdlo1]; omega) = low32
             have hlow_nat : low32.toNat = ndW s.outNd (5 * lo.toNat + 1) := by
-              rw [← hlow_eq', ndW_of_getElem (by omega)]; simp only [hdlo1]
+              rw [← hlow_eq']; exact ndW_at hdlo1
             clear hlow_eq' hdlo1 hmlo1
             refine wp_join_state (ts := [i32, i32, i32])
               (fun p : BitVec 32 × BitVec 32 × BitVec 32 => (p.1, p.2.1, p.2.2, ()))
@@ -1901,8 +1742,7 @@ private abbrev sliceExtractExtractExpr (cfg : RwCfg) (w a0 b0 bop0 bw0_32 : BitV
 
 private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a0 b0 bop0 bw0_32 : BitVec 32} {bw0 : Nat} {eb0 : BVExpr bw0} {eT : BVExpr w.toNat}
-    {R : Mem 64 → Prop} {m1 : Mem 64}
-    {Q : Post [i32]} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {Q : Post [i32]} {X : XPost}
     (hBox : OptBvTargetCtx cfg s w eT R Q) (hm : (RwMem cfg s ⋆ R) m1)
     (hb0 : b0.toNat < s.nn)
     (hgb0 : s.ndMap.get? b0.toNat = some (.bv bw0 eb0))
@@ -1933,7 +1773,7 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 2#64) * 4#64).toNat / 4]'(by
             rw [hdb2]; omega) = st32
         have hst_nat : st32.toNat = ndW s.outNd (5 * b0.toNat + 2) := by
-          rw [← hst_eq, ndW_of_getElem (by omega)]; simp only [hdb2]
+          rw [← hst_eq]; exact ndW_at hdb2
         clear hst_eq hdb2 hmb2
         refine wp_join_state (ts := [i32, i32, i64, i32, i32])
           (fun p : BitVec 32 × BitVec 32 × BitVec 64 × BitVec 32 × BitVec 32 =>
@@ -1958,7 +1798,7 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                 s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
                   rw [hdb3]; omega) = nb
               have hnb_nat : nb.toNat = ndW s.outNd (5 * b0.toNat + 3) := by
-                rw [← hnb_eq, ndW_of_getElem (by omega)]; simp only [hdb3]
+                rw [← hnb_eq]; exact ndW_at hdb3
               have hnb_nn : nb.toNat < s.nn := by rw [hnb_nat]; omega
               clear hnb_eq hdb3 hmb3
               obtain ⟨_, hdnb0, hmnb0, hdnb1, hmnb1, _, _, _, _, _, _⟩ :=
@@ -1967,12 +1807,11 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                 fsteps_nogrp
                 ftactic =>
                   have hnb0_nat : (s.outNd[(BitVec.setWidth 64 nb * 5#64 * 4#64).toNat / 4]'(by
-                      rw [hdnb0]; omega)).toNat = ndW s.outNd (5 * nb.toNat) := by
-                    rw [ndW_of_getElem (by omega)]; simp only [hdnb0]
+                      rw [hdnb0]; omega)).toNat = ndW s.outNd (5 * nb.toNat) := ndW_at hdnb0
                   have hnb1_nat :
                       (s.outNd[((BitVec.setWidth 64 nb * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                        rw [hdnb1]; omega)).toNat = ndW s.outNd (5 * nb.toNat + 1) := by
-                    rw [ndW_of_getElem (by omega)]; simp only [hdnb1]
+                        rw [hdnb1]; omega)).toNat = ndW s.outNd (5 * nb.toNat + 1) :=
+                    ndW_at hdnb1
                   have hgnb' : s.ndMap.get? nb.toNat = some (.bv _ enb) := by rwa [hnb_nat]
                   exact hJE2' (BitVec.setWidth 32
                       (BitVec.setWidth 64 a0 + BitVec.setWidth 64 st32),
@@ -2018,9 +1857,9 @@ public theorem rw_opt_slice_wp (Γ : Env)
               s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
                 rw [hdb1]; omega) = bw0_32
             have hbop0_nat : bop0.toNat = ndW s.outNd (5 * b0.toNat) := by
-              rw [← hbop0_eq, ndW_of_getElem (by omega)]; simp only [hdb0]
+              rw [← hbop0_eq]; exact ndW_at hdb0
             have hbw0_nat : bw0_32.toNat = bw0 := by
-              rw [← hbw0_eq, ← hwb0, ndW_of_getElem (by omega)]; simp only [hdb1]
+              rw [← hbw0_eq, ← hwb0]; exact ndW_at hdb1
             clear hbop0_eq hbw0_eq hdb0 hmb0 hdb1 hmb1
             refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m0 => m0 = mem) ?_ ?_
             · intro _JE0 _ m0 rfl
@@ -2093,10 +1932,7 @@ public theorem rw_opt_slice_wp (Γ : Env)
               have hwbw : w.toNat = bw := by omega
               subst hwbw
               exact hBox.hQ b0 s mem hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                ⟨hb0, eb, hgb, fun env => by
-                  rw [← hevapp env]
-                  apply BitVec.eq_of_getLsbD_eq; intro j hj
-                  rw [bv_cast_getLsbD (by omega), BitVec.getLsbD_append]; simp [hj]⟩)
+                ⟨hb0, eb, hgb, fun env => by rw [← hevapp env]; bv_bit_grind⟩)
           · ftactic =>
               have hbw0 : bw = 0 := by
                 rw [← hwb]
@@ -2104,10 +1940,7 @@ public theorem rw_opt_slice_wp (Γ : Env)
               have hwaw : w.toNat = aw := by omega
               subst hwaw
               exact hBox.hQ a0 s mem hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                ⟨ha0, ea, hga, fun env => by
-                  rw [← hevapp env]
-                  apply BitVec.eq_of_getLsbD_eq; intro j hj
-                  rw [bv_cast_getLsbD (by omega), BitVec.getLsbD_append]; simp [hbw0]⟩)
+                ⟨ha0, ea, hga, fun env => by rw [← hevapp env]; bv_bit_grind [hbw0]⟩)
           · ftactic =>
               generalize haw_eq :
                 s.outNd[((BitVec.setWidth 64 a0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
@@ -2116,9 +1949,9 @@ public theorem rw_opt_slice_wp (Γ : Env)
                 s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
                   rw [hdb1]; omega) = bw32
               have haw_nat : aw32.toNat = aw := by
-                rw [← haw_eq, ← hwa, ndW_of_getElem (by omega)]; simp only [hda1]
+                rw [← haw_eq, ← hwa]; exact ndW_at hda1
               have hbw_nat : bw32.toNat = bw := by
-                rw [← hbw_eq, ← hwb, ndW_of_getElem (by omega)]; simp only [hdb1]
+                rw [← hbw_eq, ← hwb]; exact ndW_at hdb1
               exact slice_append_tail_wp (hsum := hsum) hMask hRaw hConst hFin hBox hm
                 ha0 hb0 hga hgb haw_nat hbw_nat hwf hdec hevapp
     · ftactic =>
@@ -2132,15 +1965,6 @@ public theorem rw_opt_slice_wp (Γ : Env)
     · ftactic =>
         obtain ⟨hwf, hdec⟩ := hMeta
         rw [slice_op_rep_of_ne hop ‹op ≠ 2#32› ‹op ≠ 17#32›] at hwf hdec
-        refine wp_call_of_spec _ _
-          (hRaw (cfg.stPtr, 18#32, w, a0, b0, 0#32, ()) mem _ X ?_)
-        refine ⟨cfg, s, .bv w.toNat eT, R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
-        intro res s' m' hInv' hExt' hm' hres
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-            intro hne; obtain ⟨hlt, hgr⟩ := hres hne
-            exact ⟨hlt, eT, hgr, fun _ => rfl⟩
+        exact ret_raw_t hRaw hBox hm hwf hdec
 
 end LeanQbe.T.Examples.Bitblast.Rewrite

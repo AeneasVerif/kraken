@@ -528,16 +528,16 @@ private theorem outNd_idx_toNat {outNd : List (BitVec 32)} {off k : Nat}
     (outNd[off / 4]'(by rw [hd]; exact hk)).toNat = ndW outNd k := by
   rw [ndW_of_getElem hk]; simp only [hd]
 
-private abbrev ldNd0Expr (outNdPtr rb : BitVec 64)
+private abbrev dceLdNd0Expr (outNdPtr rb : BitVec 64)
     (k : BitVec 32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { code := .mul i64, args := (.var rb, .imm 4, ()) } fun p1 =>
   Expr.let_ { code := .add i64, args := (.var outNdPtr, .var p1.fst, ()) } fun p2 =>
   Expr.load i32 (Arg.var p2.fst) k
 
-private abbrev ldNdOffExpr (outNdPtr rb : BitVec 64) (off : Arg Val i64)
+private abbrev dceLdNdOffExpr (outNdPtr rb : BitVec 64) (off : Arg Val i64)
     (k : BitVec 32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { code := .add i64, args := (.var rb, off, ()) } fun p0 =>
-  ldNd0Expr outNdPtr p0.fst k
+  dceLdNd0Expr outNdPtr p0.fst k
 
 private abbrev dceSetReach1Expr (ok0Ptr : BitVec 64) (x32 : BitVec 32)
     (rest : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
@@ -1536,10 +1536,10 @@ private theorem wp_dce_reach_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m1' :
                            args := (Arg.var ld, Arg.imm 0, ()) } fun p_4 =>
                Expr.jnz (Arg.var p_4.fst)
                  (Expr.let_ { code := .mul i64, args := (.var r1.fst, .imm 5, ()) } fun rb =>
-                  ldNd0Expr outNdPtr rb.fst fun op =>
-                  ldNdOffExpr outNdPtr rb.fst (.imm 2) fun a =>
-                  ldNdOffExpr outNdPtr rb.fst (.imm 3) fun b =>
-                  ldNdOffExpr outNdPtr rb.fst (.imm 4) fun c =>
+                  dceLdNd0Expr outNdPtr rb.fst fun op =>
+                  dceLdNdOffExpr outNdPtr rb.fst (.imm 2) fun a =>
+                  dceLdNdOffExpr outNdPtr rb.fst (.imm 3) fun b =>
+                  dceLdNdOffExpr outNdPtr rb.fst (.imm 4) fun c =>
                   Expr.group (sig := [[]])
                     (fun _ => Blocks.cons (fun _ => Expr.jump JB.fst ()) Blocks.nil)
                     fun JB0 =>
@@ -1712,11 +1712,11 @@ private theorem wp_dce_emit_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mC : M
                           args := (Arg.var ld, .imm 0, ()) } fun p_4 =>
               Expr.jnz (Arg.var p_4.fst)
                 (Expr.let_ { code := .mul i64, args := (.var p.fst, .imm 5, ()) } fun sb =>
-                 ldNd0Expr outNdPtr sb.fst fun op =>
-                 ldNdOffExpr outNdPtr sb.fst (.imm 1) fun w =>
-                 ldNdOffExpr outNdPtr sb.fst (.imm 2) fun a =>
-                 ldNdOffExpr outNdPtr sb.fst (.imm 3) fun b =>
-                 ldNdOffExpr outNdPtr sb.fst (.imm 4) fun c =>
+                 dceLdNd0Expr outNdPtr sb.fst fun op =>
+                 dceLdNdOffExpr outNdPtr sb.fst (.imm 1) fun w =>
+                 dceLdNdOffExpr outNdPtr sb.fst (.imm 2) fun a =>
+                 dceLdNdOffExpr outNdPtr sb.fst (.imm 3) fun b =>
+                 dceLdNdOffExpr outNdPtr sb.fst (.imm 4) fun c =>
                  Expr.group (sig := [[i32, i32, i32]])
                    (fun _ => Blocks.cons (fun pArgs =>
                      dceEmitWordsExpr outPtr p.fst ok1Ptr ndOffBv op w pArgs JE.fst) Blocks.nil)

@@ -84,10 +84,7 @@ theorem ok_getElem_eq_getD {ok : List (BitVec 64)} {k : Nat} (hk : k < ok.length
 
 theorem ofNat_mask64_eq_allOnes {w : Nat} (hw : w ≤ 64) :
     BitVec.ofNat w (mask64 w).toNat = BitVec.allOnes w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hi64 : i < 64 := by omega
-  rw [BitVec.getLsbD_ofNat, BitVec.testBit_toNat, mask64_getLsbD, BitVec.getLsbD_allOnes]
-  simp [hi, hi64]
+  let _ := hw; bv_bit_grind
 
 theorem ndW_idx0_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
@@ -170,24 +167,54 @@ theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
 @[expose] def rwOptAddSpec : Spec [i64, i32, i32, i32] [i32] := rwBvBinOptSpec (· + ·)
 @[expose] def rwOptMulSpec : Spec [i64, i32, i32, i32] [i32] := rwBvBinOptSpec (· * ·)
 
-end
+abbrev eLet1 {t r : Ty} (c : OpCode [t] [r]) (a : Arg Val t)
+    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [t], code := c, args := (a, ()) } k
 
-/-! ## 3. Context Boxes & Reusable Tail Helpers -/
+abbrev eLet2 {t1 t2 r : Ty} (c : OpCode [t1, t2] [r]) (a1 : Arg Val t1)
+    (a2 : Arg Val t2) (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [t1, t2], code := c, args := (a1, a2, ()) } k
 
-private structure OptNotCtx (cfg : RwCfg) (s : RwState) (w a : BitVec 32)
-    (ea : BVExpr w.toNat) (R : Mem 64 → Prop) (Q : Post [i32]) where
-  hCfg : RwCfgWf cfg
-  hInv : OutDagInv cfg s
-  ha   : a.toNat < s.nn
-  hga  : s.ndMap.get? a.toNat = some (.bv w.toNat ea)
-  hQ   : ∀ (res : BitVec 32) (s' : RwState) (mem' : Mem 64),
-    OutDagInv cfg s' → OutDagExt s s' → (RwMem cfg s' ⋆ R) mem' →
-    (res ≠ rwErr → res.toNat < s'.nn ∧
-      ∃ e' : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e') ∧
-        ∀ env, e'.eval env = ~~~(ea.eval env)) →
-    Q (res, ()) mem'
+abbrev cmp32 (op : CmpOp) : OpCode [i32, i32] [.bool] := OpCode.cmp op i32 .bool rfl
+abbrev cmp64 (op : CmpOp) : OpCode [i64, i64] [.bool] := OpCode.cmp op i64 .bool rfl
 
-private structure OptBinCtx (evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w)
+abbrev eGrp1 (ts : List Ty) (b : Tup Val ts → Expr Val Cont [i32])
+    (k : Tup Cont [ts] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  Expr.group (fun _ => Blocks.cons (ts := ts) b Blocks.nil) k
+
+abbrev ldArr64Expr (ptr : BitVec 64) (idx : BitVec 32)
+    (k : BitVec 64 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
+  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 8) fun p1 =>
+  eLet2 (OpCode.add i64) (.var ptr) (.var p1.fst) fun p2 => Expr.load i64 (.var p2.fst) k
+
+abbrev ldBbOffExpr (ndPtr : BitVec 64) (bb : BitVec 64) (off : BitVec 64)
+    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  eLet2 (OpCode.add i64) (.var bb) (.imm off) fun p1 =>
+  eLet2 (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
+  eLet2 (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 => Expr.load i32 (.var p3.fst) k
+
+abbrev ldNdOffExpr (ndPtr : BitVec 64) (idx : BitVec 32) (off : BitVec 64)
+    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
+  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 5) fun p1 => ldBbOffExpr ndPtr p1.fst off k
+
+abbrev ldNd0Expr (ndPtr : BitVec 64) (idx : BitVec 32)
+    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  eLet1 (OpCode.zext 32 64) (.var idx) fun p0 =>
+  eLet2 (OpCode.mul i64) (.var p0.fst) (.imm 5) fun p1 =>
+  eLet2 (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
+  eLet2 (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 => Expr.load i32 (.var p3.fst) k
+
+abbrev callRet (as : List Ty) (f : Sym) (args : Tup (Arg Val) as) :
+    Expr Val Cont [i32] :=
+  Expr.call (as := as) (bs := [i32]) f args fun r => Expr.ret (.var r.fst, ())
+
+abbrev emitC64RetExpr (stPtr : BitVec 64) (w : Arg Val i32) (v : Arg Val i64) :
+    Expr Val Cont [i32] :=
+  callRet [i64, i32, i64] "rw_emit_const64" (.var stPtr, w, v, ())
+
+structure OptBinCtx (evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w)
     (cfg : RwCfg) (s : RwState) (w : BitVec 32) (ea0 eb0 : BVExpr w.toNat)
     (R : Mem 64 → Prop) (Q : Post [i32]) where
   hCfg : RwCfgWf cfg
@@ -199,7 +226,7 @@ private structure OptBinCtx (evalOp : ∀ {w : Nat}, BitVec w → BitVec w → B
         ∀ env, e'.eval env = evalOp (ea0.eval env) (eb0.eval env)) →
     Q (res, ()) mem'
 
-private theorem ret_const64_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
+theorem ret_const64_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
     {cfg : RwCfg} {s : RwState} {w : BitVec 32} {ea0 eb0 : BVExpr w.toNat}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
@@ -217,7 +244,7 @@ private theorem ret_const64_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w �
   intro hne; obtain ⟨_, hlt, e', hget, hev⟩ := hres hne
   exact ⟨hlt, e', hget, fun env => by rw [hev env, heq env]⟩
 
-private theorem emit_bin_finish_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
+theorem emit_bin_finish_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
     {cfg : RwCfg} {s : RwState} {w a b : BitVec 32} {ea0 eb0 ea eb : BVExpr w.toNat}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
@@ -256,6 +283,23 @@ private theorem emit_bin_finish_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec 
     obtain ⟨_, hget1⟩ := hres1 hne1
     rw [hget1] at hget0; cases hget0
     exact ⟨hlt2, e', hget', fun env => by rw [hev' env, hev env]⟩
+
+end
+
+/-! ## 3. Context Boxes & Reusable Tail Helpers -/
+
+private structure OptNotCtx (cfg : RwCfg) (s : RwState) (w a : BitVec 32)
+    (ea : BVExpr w.toNat) (R : Mem 64 → Prop) (Q : Post [i32]) where
+  hCfg : RwCfgWf cfg
+  hInv : OutDagInv cfg s
+  ha   : a.toNat < s.nn
+  hga  : s.ndMap.get? a.toNat = some (.bv w.toNat ea)
+  hQ   : ∀ (res : BitVec 32) (s' : RwState) (mem' : Mem 64),
+    OutDagInv cfg s' → OutDagExt s s' → (RwMem cfg s' ⋆ R) mem' →
+    (res ≠ rwErr → res.toNat < s'.nn ∧
+      ∃ e' : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e') ∧
+        ∀ env, e'.eval env = ~~~(ea.eval env)) →
+    Q (res, ()) mem'
 
 private theorem reassoc_bin_const_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
     {cfg : RwCfg} {s : RwState} {w a : BitVec 32} {ea0 eb0 ex : BVExpr w.toNat}
@@ -1026,15 +1070,9 @@ public theorem rw_opt_and_wp (Γ : Env)
                                       simp only [BVExpr.eval, BVBinOp.eval]
                                       rw [hevnc env, ← hcomm env, hand_ev' env, hcvb env,
                                         hcvc1 env]
-                                      apply BitVec.eq_of_getLsbD_eq; intro i hi
-                                      simp only [BitVec.getLsbD_and, BitVec.getLsbD_ofNat,
-                                        BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
-                                        c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
+                                      simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
                                         ok_getElem_eq_getD hb_ok1]
-                                      cases (ex.eval env).getLsbD i <;>
-                                        cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
-                                        cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
-                                        cases (mask64 w.toNat).getLsbD i <;> rfl)
+                                      bv_bit_grind)
                                     hkb_ab
                                 · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
@@ -1295,15 +1333,9 @@ public theorem rw_opt_or_wp (Γ : Env)
                                       simp only [BVExpr.eval, BVBinOp.eval]
                                       rw [hevnc env, ← hcomm env, hor_ev' env, hcvb env,
                                         hcvc1 env]
-                                      apply BitVec.eq_of_getLsbD_eq; intro i hi
-                                      simp only [BitVec.getLsbD_or, BitVec.getLsbD_ofNat,
-                                        BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
-                                        c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
+                                      simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
                                         ok_getElem_eq_getD hb_ok1]
-                                      cases (ex.eval env).getLsbD i <;>
-                                        cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
-                                        cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
-                                        cases (mask64 w.toNat).getLsbD i <;> rfl)
+                                      bv_bit_grind)
                                     hkb_ab
                                 · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
