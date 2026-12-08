@@ -105,6 +105,10 @@ public import LeanQbe.T.Frontend.Hare.Lemmas
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Frontend.Hare.Ops
 public import LeanQbe.T.Frontend.Hare.Sem
+public import LeanQbe.T.Frontend.Hare.Surface.Ast
+public import LeanQbe.T.Frontend.Hare.Surface.Elab
+public import LeanQbe.T.Frontend.Hare.Surface.Lexer
+public import LeanQbe.T.Frontend.Hare.Surface.Parser
 public import LeanQbe.T.Frontend.Hare.Syntax
 public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Wf
