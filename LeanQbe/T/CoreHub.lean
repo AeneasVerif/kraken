@@ -284,6 +284,9 @@ public import LeanQbe.T.Logic.ProofKitRules
 public import LeanQbe.T.Logic.ProofKitTactics
 public import LeanQbe.T.Logic.Rep.Array
 public import LeanQbe.T.Logic.Rep.Core
+public import LeanQbe.T.Logic.Rep.FrameCalcTactics
+public import LeanQbe.T.Logic.Rep.RecordElab
+public import LeanQbe.T.Logic.Rep.Slice
 public import LeanQbe.T.Logic.Rep.Tup
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
