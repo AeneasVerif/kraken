@@ -308,7 +308,8 @@ theorem takeBits_buf_5 (bytes : ByteArray) (off : Nat) (b0 b1 b2 b3 b4 : Bool)
 @[expose] def isOpcodeHeadByte (b : UInt8) : Bool :=
   (stepLegacyPrefix FieldEnv.empty b).isNone &&
   !(0x40 ≤ b && b ≤ 0x4F) &&
-  (b != 0xC4)
+  (b != 0xC4) &&
+  (b != 0xC5)
 
 private theorem stepLegacyPrefix_none_iff (env : FieldEnv) (b : UInt8) :
     stepLegacyPrefix env b = none ↔ stepLegacyPrefix FieldEnv.empty b = none := by
@@ -332,10 +333,11 @@ private theorem scanLegacyPrefixes_stop (pre : List UInt8) (b : UInt8) (tail : L
 private theorem isOpcodeHead_parts {b0 : UInt8} (hop : isOpcodeHeadByte b0 = true) :
     stepLegacyPrefix FieldEnv.empty b0 = none ∧
     !(0x40 ≤ b0 && b0 ≤ 0x4F) = true ∧
-    (b0 != 0xC4) = true := by
+    (b0 != 0xC4) = true ∧
+    (b0 != 0xC5) = true := by
   unfold isOpcodeHeadByte at hop
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hop
-  exact ⟨hop.1.1, hop.1.2, hop.2⟩
+  exact ⟨hop.1.1.1, hop.1.1.2, hop.1.2, hop.2⟩
 
 private theorem resetRex_of_zero {env : FieldEnv} (h : env.get "REX" = 0) :
     resetRex env = env := by
@@ -403,7 +405,7 @@ theorem evalSpinePrefix_legacy (h66 hF3 : Bool) (rex? : Option (Bool × Bool × 
     evalSpinePrefix (ByteArray.mk (encodeSpine (.legacy h66 hF3 rex?) ++ b0 :: brest).toArray) =
       some (.legacy, mp, expectedLegacyEnv h66 hF3 rex? mp,
         (encodeSpine (.legacy h66 hF3 rex?)).length) := by
-  have ⟨hnone, _, hnec4⟩ := isOpcodeHead_parts hop
+  have ⟨hnone, _, hnec4, hnec5⟩ := isOpcodeHead_parts hop
   let env0 := ((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1
   have hr0 : env0.get "REX" = 0 := rfl
   have hr66 : ((env0.set "OSZ" 1).set "PREFIX66" 1).get "REX" = 0 := rfl
@@ -491,7 +493,8 @@ theorem evalSpinePrefix_legacy (h66 hF3 : Bool) (rex? : Option (Bool × Bool × 
   simp only [List.getElem?_cons_zero] at hrb
   rw [hrb]
   have hneC4 : (b0 == 0xC4) = false := by simpa [bne_iff_ne] using hnec4
-  simp only [hneC4, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmp]
+  have hneC5 : (b0 == 0xC5) = false := by simpa [bne_iff_ne] using hnec5
+  simp only [hneC4, hneC5, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmp]
   cases rex? <;> rfl
 
 theorem evalSpinePrefix_vex3 (r x b : Bool) (mmmmm : BitVec 5) (w : Bool)
@@ -527,6 +530,98 @@ theorem evalSpinePrefix_vex3 (r x b : Bool) (mmmmm : BitVec 5) (w : Bool)
   rw [hlr]; dsimp only
   rw [hr1, hr2]
   rfl
+
+theorem evalSpinePrefix_vexAvx (r x b : Bool) (mmmmm : BitVec 5) (w : Bool)
+    (vvvv : BitVec 4) (l : Bool) (pp : BitVec 2) (body : List UInt8) :
+    let sp := Spine.vexAvx r x b mmmmm w vvvv l pp
+    let env0 := ((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1
+    let p1 := UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+      (if b then 0 else 1) * 32 + mmmmm.toNat)
+    let p2 := UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 +
+      (if l then 4 else 0) + pp.toNat)
+    evalSpinePrefix (ByteArray.mk (encodeSpine sp ++ body).toArray) =
+      some (.vex, mmmmm.toNat, decodeVex3 env0 p1 p2, (encodeSpine sp).length) := by
+  intro sp env0 p1 p2
+  have hlr :
+      (env0.get "PREFIX66" != 0 || env0.get "OSZ" != 0 ||
+        env0.get "REP" != 0 || env0.get "LOCK" != 0 || env0.get "REX" != 0) = false := by
+    decide
+  by_cases h2 : (!x && !b && !w && mmmmm == 1#5) = true
+  · have hx : x = false := by cases x <;> simp at h2 ⊢
+    have hb : b = false := by cases b <;> simp [hx] at h2 ⊢
+    have hw : w = false := by cases w <;> simp [hx, hb] at h2 ⊢
+    have hm : mmmmm = 1#5 := by simp [hx, hb, hw] at h2; exact h2
+    subst hx; subst hb; subst hw; subst hm
+    let b2 := UInt8.ofNat ((if r then 0 else 1) * 128 + (15 - vvvv.toNat) * 8 +
+      (if l then 4 else 0) + pp.toNat)
+    have henc : encodeSpine sp = [0xC5, b2] := rfl
+    have hscan : scanLegacyPrefixes (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 env0 14 =
+        (env0, 0) := by
+      rw [henc]
+      exact scanLegacyPrefixes_stop [] 0xC5 (b2 :: body) _ 14 (by omega) (by decide)
+    unfold evalSpinePrefix
+    dsimp only
+    rw [hscan]
+    have hr0 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 = some 0xC5 := by
+      rw [henc]; exact readByteAt?_cons_0 0xC5 (b2 :: body)
+    have hr1 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 1 = some b2 := by
+      rw [henc]; simpa using readByteAt?_append_0 [0xC5] (b2 :: body)
+    have hdecEq : decodeVex2 env0 b2 = decodeVex3 env0 p1 p2 := by
+      unfold decodeVex2; dsimp only
+      have hv := vvvv.isLt; have hp := pp.isLt
+      have hlt256 : (if r then 0 else 1) * 128 + (15 - vvvv.toNat) * 8 +
+          (if l then 4 else 0) + pp.toNat < 256 := by
+        cases r <;> cases l <;> simp <;> omega
+      have hb2n : b2.toNat = (if r then 0 else 1) * 128 + (15 - vvvv.toNat) * 8 +
+          (if l then 4 else 0) + pp.toNat := toNat_ofNat_lt_256 hlt256
+      have hhi : b2.toNat / 128 % 2 * 128 + 97 =
+          (if r then 0 else 1) * 128 + (if false then 0 else 1) * 64 +
+            (if false then 0 else 1) * 32 + (1#5).toNat := by
+        rw [hb2n]; cases r <;> cases l <;> simp <;> omega
+      have hlo : b2.toNat % 128 =
+          (if false then 128 else 0) + (15 - vvvv.toNat) * 8 +
+            (if l then 4 else 0) + pp.toNat := by
+        rw [hb2n]; cases r <;> cases l <;> simp <;> omega
+      rw [hhi, hlo]
+    have hc4 : ((0xC5 : UInt8) == 0xC4) = false := rfl
+    have hc5 : ((0xC5 : UInt8) == 0xC5) = true := rfl
+    rw [hr0]; dsimp only
+    rw [hlr, hc4, hc5]
+    simp only [Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    rw [hr1]; dsimp only
+    rw [henc, hdecEq]
+    rfl
+  · have h2f : (!x && !b && !w && mmmmm == 1#5) = false := Bool.eq_false_iff.mpr h2
+    have henc : encodeSpine sp = [0xC4, p1, p2] := by
+      dsimp only [sp, encodeSpine]; rw [h2f]; rfl
+    have hscan : scanLegacyPrefixes (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 env0 14 =
+        (env0, 0) := by
+      rw [henc]
+      exact scanLegacyPrefixes_stop [] 0xC4 (p1 :: p2 :: body) _ 14 (by omega) (by decide)
+    unfold evalSpinePrefix
+    dsimp only
+    rw [hscan]
+    have hr0 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 = some 0xC4 := by
+      rw [henc]; exact readByteAt?_cons_0 0xC4 (p1 :: p2 :: body)
+    have hr1 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 1 = some p1 := by
+      rw [henc]; simpa using readByteAt?_append_0 [0xC4] (p1 :: p2 :: body)
+    have hr2 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 2 = some p2 := by
+      rw [henc]; simpa using readByteAt?_append_0 [0xC4, p1] (p2 :: body)
+    have hc4 : ((0xC4 : UInt8) == 0xC4) = true := rfl
+    rw [hr0]; dsimp only
+    rw [hlr, hc4]
+    simp only [Bool.not_false, Bool.true_and, ↓reduceIte]
+    rw [hr1, hr2, henc]
+    dsimp only
+    have hm := mmmmm.isLt
+    have hp1lt : (if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+        (if b then 0 else 1) * 32 + mmmmm.toNat < 256 := by
+      cases r <;> cases x <;> cases b <;> simp <;> omega
+    have hmap : p1.toNat % 32 = mmmmm.toNat := by
+      rw [show p1.toNat = _ from toNat_ofNat_lt_256 hp1lt]
+      cases r <;> cases x <;> cases b <;> simp <;> omega
+    rw [hmap]
+    rfl
 
 /-! ## 4. `FieldEnv` Readback, `evalModrmTail_encodeRm`, `evalXedMem` & Bounds -/
 

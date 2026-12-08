@@ -118,6 +118,34 @@ theorem hasFormSpec_lea : hasFormSpec leaDesc = true := by
       none, false, none, 0, .none⟩,
     1, false, false, false, [.regvR, if isMem then .mem else .regvB]⟩
 
+@[simp] theorem movzxDesc_roles_hasVec (w16 w64 m : Bool) :
+    rolesHasVec (movzxDesc w16 w64 m).roles = false := by
+  cases w16 <;> cases w64 <;> cases m <;> rfl
+
+@[simp] theorem setccDesc_roles_hasVec (cc : CondCode) (m : Bool) :
+    rolesHasVec (setccDesc cc m).roles = false := by
+  cases m <;> rfl
+
+@[simp] theorem cmovccDesc_roles_hasVec (cc : CondCode) (m : Bool) :
+    rolesHasVec (cmovccDesc cc m).roles = false := by
+  cases m <;> rfl
+
+@[simp] theorem testAlDesc_roles_hasVec (w8 : Bool) :
+    rolesHasVec (testAlDesc w8).roles = false := by
+  cases w8 <;> rfl
+
+@[simp] theorem testImmDesc_roles_hasVec (w8 m : Bool) :
+    rolesHasVec (testImmDesc w8 m).roles = false := by
+  cases w8 <;> cases m <;> rfl
+
+@[simp] theorem testRegDesc_roles_hasVec (w8 m : Bool) :
+    rolesHasVec (testRegDesc w8 m).roles = false := by
+  cases w8 <;> cases m <;> rfl
+
+@[simp] theorem imulRegRmDesc_roles_hasVec (m : Bool) :
+    rolesHasVec (imulRegRmDesc m).roles = false := by
+  cases m <;> rfl
+
 private theorem testImulDescs_ok :
     (let c := [ruleChunk11, ruleChunk12, ruleChunk14, ruleChunk15, ruleChunk16]
      [false, true].all (fun w8 =>
@@ -210,9 +238,17 @@ theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel 
       | (simp; done)
       | (repeat' split <;> first | rfl | decide | (simp; done))
       | (try simp; simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, ne_eq,
-            Bool.or_eq_false_iff, beq_eq_false_iff_ne, not_false_eq_true, and_self]; done)) :
+            Bool.or_eq_false_iff, beq_eq_false_iff_ne, not_false_eq_true, and_self]; done))
+    (hnoVec66 : (rolesHasVec d.roles && isRefining66Iclass d.key.iclass) = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     xedRmMatches rm o env pc sz labels :=
-  rmMatches_of_roleOp hfin hdf hf64 hsp hmod hrm hrole hmw hrip hnoAdx
+  rmMatches_of_roleOp hfin hdf hf64 hsp hmod hrm hrole hmw hrip hnoAdx hnoVec66
 
 /-! ## 2. `MOVZX` Soundness -/
 
@@ -302,6 +338,7 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
           have hmf := hfin.2.2.2.1; rw [show pkt.modrm? = some (regLo3 rd, pS) from rfl] at hmf
           have heosz : w ≠ .W8 → env₂.get "EOSZ" = widthEosz w := fun hw => by
             have he := hfin.1.2.2.2.2.2.1 rfl
+            rw [movzxDesc_roles_hasVec] at he
             rw [he]; exact expectedEosz_mkRex w false (regHi1 rd) (rmRexXB pS).1 (rmRexXB pS).2
               (rmNeed8 .W8 pS) hw
           have ho0M := roleOp_regR_matches (resolveReg64_spec hrd) hrex.1 hmf.2.1

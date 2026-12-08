@@ -78,6 +78,18 @@ open Kraken
 @[expose] def xedXmmRegMatches (r : RegMm) (nm : String) : Prop :=
   xmmRegName r = some nm
 
+@[expose] def ymmRegName (r : RegMm) : Option String :=
+  ymmNames[regMmIndex r]?
+
+@[expose] def xedYmmRegMatches (r : RegMm) (nm : String) : Prop :=
+  ymmRegName r = some nm
+
+@[expose] def xedAvxRegMatches {w : AvxWidth} (reg : AvxReg w) (nm : String) : Prop :=
+  match reg with
+  | .xmm r => xedXmmRegMatches r nm
+  | .ymm r => xedYmmRegMatches r nm
+  | .zmm _ => False
+
 @[expose] def xedDispMatches (c : ConstExpr) (disp dispWidth : Nat) : Prop :=
   ∃ v : Int, evalConstInt c = .ok v ∧
     ((dispWidth = 0 ∧ v = 0) ∨
@@ -116,6 +128,12 @@ open Kraken
   | .avx (.xmm r) => ∃ nm, op.reg? = some nm ∧ xedXmmRegMatches r nm
   | .mem a => ∃ m, op.mem? = some m ∧ op.width = "ps" ∧ xedMemMatches a m pc sz labels
 
+@[expose] def xedAvxRmMatches (memW : String) {w : AvxWidth} (rm : AvxRegOrMem w) (op : XedDecOp)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .avx r => ∃ nm, op.reg? = some nm ∧ xedAvxRegMatches r nm
+  | .mem a => ∃ m, op.mem? = some m ∧ op.width = memW ∧ xedMemMatches a m pc sz labels
+
 @[expose] def xedMemWidthMatches (w : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
   match w with
   | .W8 => op.width = "b"
@@ -149,6 +167,14 @@ open Kraken
   | .reg r => ∃ nm, op.reg? = some nm ∧ xedRegMatches r nm
   | .mem a =>
     ∃ m, op.mem? = some m ∧ xedMemMatches a m pc sz labels ∧ xedMemFixedWidthMatches w op env
+
+@[expose] def xedVexGprRmMatches {w : Width} (rm : RegOrMem w) (op : XedDecOp)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .reg r => ∃ nm, op.reg? = some nm ∧ xedRegMatches r nm
+  | .mem a =>
+    ∃ m, op.mem? = some m ∧ op.width = (if w == .W64 then "q" else "d") ∧
+      xedMemMatches a m pc sz labels
 
 @[expose] def xedMovExtSrcMatches {wSrc : Width} (rm : RegOrMem wSrc) (op : XedDecOp)
     (env : FieldEnv) (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
@@ -191,7 +217,8 @@ open Kraken
   | .regular .W64 _ (.popcnt _ _)
   | .regular .W64 _ (.tzcnt _ _)
   | .regular .W64 _ (.lzcnt _ _)
-  | .regular .W64 _ (.adox _ _) => true
+  | .regular .W64 _ (.adox _ _)
+  | .avx .W64 .W128 (.movdqu _ _) => true
   | _ => false
 
 @[expose] def xedPrefixOk (x : XedDecodedInst) (inst : Instr) : Prop :=
@@ -392,6 +419,111 @@ open Kraken
     (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
     ∃ o0 o1, ops = [o0, o1] ∧
       xedAvx128RmMatches d o0 pc sz labels ∧ xedAvx128RmMatches s o1 pc sz labels
+  | .avx .W64 .W128 (.movaps d s) =>
+    x.iclass = "MOVAPS" ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvx128RmMatches d o0 pc sz labels ∧ xedAvx128RmMatches s o1 pc sz labels
+  | .avx .W64 .W128 (.movdqu d s) =>
+    x.iclass = "MOVDQU" ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvxRmMatches "dq" d o0 pc sz labels ∧ xedAvxRmMatches "dq" s o1 pc sz labels
+  | .avx .W64 .W128 (.movdqa d s) =>
+    x.iclass = "MOVDQA" ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 1 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvxRmMatches "dq" d o0 pc sz labels ∧ xedAvxRmMatches "dq" s o1 pc sz labels
+  | .avx .W64 .W128 (.addps d s) | .avx .W64 .W128 (.subps d s) =>
+    let ic := match inst with | .avx _ _ (.addps ..) => "ADDPS" | _ => "SUBPS"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    match d with
+    | .avx (.xmm rd) =>
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+        xedAvx128RmMatches s o1 pc sz labels
+    | .mem _ => False
+  | .avx .W64 .W128 (.paddd d s) | .avx .W64 .W128 (.pshufb d s) =>
+    let ic := match inst with | .avx _ _ (.paddd ..) => "PADDD" | _ => "PSHUFB"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 1 ∧
+    match d with
+    | .avx (.xmm rd) =>
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+        xedAvxRmMatches "dq" s o1 pc sz labels
+    | .mem _ => False
+  | .avx .W64 .W128 (.sha256rnds2 d s) | .avx .W64 .W128 (.sha256msg1 d s)
+  | .avx .W64 .W128 (.sha256msg2 d s) =>
+    let ic := match inst with
+      | .avx _ _ (.sha256rnds2 ..) => "SHA256RNDS2"
+      | .avx _ _ (.sha256msg1 ..) => "SHA256MSG1"
+      | _ => "SHA256MSG2"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    match d with
+    | .avx (.xmm rd) =>
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+        xedAvxRmMatches "dq" s o1 pc sz labels
+    | .mem _ => False
+  | .avx .W64 .W128 (.pshufd d s imm) | .avx .W64 .W128 (.palignr d s imm)
+  | .avx .W64 .W128 (.pblendw d s imm) =>
+    let ic := match inst with
+      | .avx _ _ (.pshufd ..) => "PSHUFD"
+      | .avx _ _ (.palignr ..) => "PALIGNR"
+      | _ => "PBLENDW"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 1 ∧
+    match d with
+    | .avx (.xmm rd) =>
+      ∃ o0 o1 o2 n, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+        xedAvxRmMatches "dq" s o1 pc sz labels ∧
+        evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
+    | .mem _ => False
+  | .avx .W64 aw (.vmovups d s) | .avx .W64 aw (.vmovdqu d s) =>
+    let ic := match inst with | .avx _ _ (.vmovups ..) => "VMOVUPS" | _ => "VMOVDQU"
+    let memW := if aw == .W256 then "qq" else "dq"
+    (aw = .W128 ∨ aw = .W256) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvxRmMatches memW d o0 pc sz labels ∧ xedAvxRmMatches memW s o1 pc sz labels
+  | .avx .W64 .W128 (.vmovIn n (.xmm rd) s) =>
+    (n = .W32 ∨ n = .W64) ∧
+    x.iclass = (if n == .W64 then "VMOVQ" else "VMOVD") ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+      xedVexGprRmMatches s o1 pc sz labels
+  | .avx .W64 .W128 (.vmovOut n d (.xmm rs)) =>
+    (n = .W32 ∨ n = .W64) ∧
+    x.iclass = (if n == .W64 then "VMOVQ" else "VMOVD") ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedVexGprRmMatches d o0 pc sz labels ∧
+      (∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches rs nm)
+  | .avx .W64 .W128 (.vmovq (.xmm rd) (.xmm rs)) =>
+    x.iclass = "VMOVQ" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches rs nm)
+  | .avx .W64 .W128 .vzeroupper =>
+    x.iclass = "VZEROUPPER" ∧ x.env.get "OSZ" = 0 ∧ ops = []
+  | .avx .W64 aw (.vpaddd d s1 s2) =>
+    let memW := if aw == .W256 then "qq" else "dq"
+    (aw = .W128 ∨ aw = .W256) ∧ x.iclass = "VPADDD" ∧ x.env.get "OSZ" = 0 ∧
+    match d, s1 with
+    | .avx rd, .avx r1 =>
+      ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
+        (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
+        xedAvxRmMatches memW s2 o2 pc sz labels
+    | _, _ => False
+  | .avx .W64 aw (.vpsrld d s imm) =>
+    (aw = .W128 ∨ aw = .W256) ∧ x.iclass = "VPSRLD" ∧ x.env.get "OSZ" = 0 ∧
+    match d, s with
+    | .avx rd, .avx rs =>
+      ∃ o0 o1 o2 n, ops = [o0, o1, o2] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
+        (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches rs nm) ∧
+        evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
+    | _, _ => False
   | _ => False
 
 /-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`,

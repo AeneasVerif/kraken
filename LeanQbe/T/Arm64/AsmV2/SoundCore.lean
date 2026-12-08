@@ -61,24 +61,28 @@ disjoint from all other slots, and has unique `FieldName`s. -/
   | x :: xs =>
     xs.all (fun y => patternsDisjointB (m x) (v x) (m y) (v y)) && pairwiseDisjointB m v xs
 
-/-- Group-partitioned disjointness check across all 17 groups and 148 rows. -/
+/-- Group-partitioned disjointness check across all 25 groups and 205 rows (`armXmlAllGroups`). -/
 @[expose] public def allGroupsDisjointB : Bool :=
-  pairwiseDisjointB (fun g => g.grpMask.toNat) (fun g => g.grpVal.toNat) armXmlGroups &&
-  armXmlGroups.all fun g =>
+  pairwiseDisjointB (fun g => g.grpMask.toNat) (fun g => g.grpVal.toNat) armXmlAllGroups &&
+  armXmlAllGroups.all fun g =>
     g.rows.all (fun r =>
       refinesB g.grpMask.toNat g.grpVal.toNat r.fixedMask.toNat r.fixedVal.toNat) &&
     pairwiseDisjointB (fun r => r.fixedMask.toNat) (fun r => r.fixedVal.toNat) g.rows
 
-/-- All 148 official Arm XML rows are well-formed (`decide`, `<= std3`). -/
+/-- All 205 official Arm XML rows (scalar + NEON) are well-formed (`decide`, `<= std3`). -/
+public theorem armXmlAllGroups_rows_wf :
+    armXmlAllGroups.all (fun g => g.rows.all rowWfB) = true := by decide
+
+/-- All 173 scalar Arm XML rows are well-formed (`decide`, `<= std3`). -/
 public theorem armXmlGroups_rows_wf :
     armXmlGroups.all (fun g => g.rows.all rowWfB) = true := by decide
 
-/-- All 17 encoding groups and all 148 rows are mutually disjoint (`decide`, `<= std3`). -/
+/-- All 25 encoding groups and all 205 rows are mutually disjoint (`decide`, `<= std3`). -/
 public theorem armXmlGroups_disjoint : allGroupsDisjointB = true := by decide
 
-private theorem rowWfB_of_mem {r : ArmXmlRow} (h : r ∈ armXmlTable) : rowWfB r = true := by
-  have hall := armXmlGroups_rows_wf
-  rw [armXmlTable, List.mem_flatMap] at h
+private theorem rowWfB_of_mem {r : ArmXmlRow} (h : r ∈ armXmlAllTable) : rowWfB r = true := by
+  have hall := armXmlAllGroups_rows_wf
+  rw [armXmlAllTable, List.mem_flatMap] at h
   rcases h with ⟨g, hg, hr⟩
   rw [List.all_eq_true] at hall
   have hgr := hall g hg
@@ -163,16 +167,25 @@ private theorem pairwise_flatMap_disjoint :
         rw [matchFixed, beq_iff_eq] at hm1 hm2
         exact patternsDisjoint_sound hdisj w ⟨hm1, hm2⟩
 
-public theorem armXmlTable_pairwise_disjoint :
-    armXmlTable.Pairwise (fun r1 r2 =>
+public theorem armXmlAllTable_pairwise_disjoint :
+    armXmlAllTable.Pairwise (fun r1 r2 =>
       ∀ w : BitVec 32, ¬(matchFixed r1 w = true ∧ matchFixed r2 w = true)) := by
   have hall := armXmlGroups_disjoint
   simp only [allGroupsDisjointB, Bool.and_eq_true, List.all_eq_true] at hall
-  refine pairwise_flatMap_disjoint armXmlGroups
-    (pairwise_of_pairwiseDisjointB armXmlGroups hall.1) ?_
+  refine pairwise_flatMap_disjoint armXmlAllGroups
+    (pairwise_of_pairwiseDisjointB armXmlAllGroups hall.1) ?_
   intro g hg
   have h := hall.2 g hg
   exact ⟨h.1, pairwise_of_pairwiseDisjointB g.rows h.2⟩
+
+public theorem armXmlTable_pairwise_disjoint :
+    armXmlTable.Pairwise (fun r1 r2 =>
+      ∀ w : BitVec 32, ¬(matchFixed r1 w = true ∧ matchFixed r2 w = true)) := by
+  have hall := armXmlAllTable_pairwise_disjoint
+  have hcat : armXmlAllTable = armXmlTable ++ armXmlNeonTable := by
+    simp [armXmlAllTable, armXmlAllGroups, armXmlTable, armXmlNeonTable, List.flatMap_append]
+  rw [hcat] at hall
+  exact (List.pairwise_append.mp hall).1
 
 private theorem find?_unique_of_pairwise {α : Type} {p : α → Bool} :
     ∀ {xs : List α} {x : α},
@@ -365,7 +378,7 @@ private theorem map_fget_eq_self :
 /-- Master generic inversion theorem: packing any Arm XML row with in-range fields satisfying its
 side-condition decodes back uniquely under `ArmXmlSpec.decodeWord`. -/
 public theorem decodeWord_packWord (row : ArmXmlRow) (env : FieldEnv)
-    (hmem : row ∈ armXmlTable)
+    (hmem : row ∈ armXmlAllTable)
     (hkeys : env.map Prod.fst = row.fields.map FieldSlot.name)
     (hfit : valsFit row env)
     (hcond : evalCond row.cond env = true) :
@@ -379,9 +392,9 @@ public theorem decodeWord_packWord (row : ArmXmlRow) (env : FieldEnv)
   have hmatch : matchRow row (packWord row env) = true := by
     rw [matchRow, Bool.and_eq_true]
     exact ⟨matchFixed_packWord hwf env, by rw [hext]; exact hcond⟩
-  have hpair : armXmlTable.Pairwise (fun r1 r2 =>
+  have hpair : armXmlAllTable.Pairwise (fun r1 r2 =>
       ¬(matchRow r1 (packWord row env) = true ∧ matchRow r2 (packWord row env) = true)) :=
-    armXmlTable_pairwise_disjoint.imp fun h ⟨h1, h2⟩ => by
+    armXmlAllTable_pairwise_disjoint.imp fun h ⟨h1, h2⟩ => by
       simp only [matchRow, Bool.and_eq_true] at h1 h2
       exact h (packWord row env) ⟨h1.1, h2.1⟩
   have hfind := find?_unique_of_pairwise hpair hmem hmatch
@@ -410,7 +423,7 @@ private theorem valsFit_of_slotsFit {fs : List FieldSlot} {env : FieldEnv}
       exact hfit s' hs''
 
 public theorem decodeWord_packWord_row {row : ArmXmlRow} {env : FieldEnv}
-    (hmem : row ∈ armXmlTable) (h2 : SlotsFit row.fields env)
+    (hmem : row ∈ armXmlAllTable) (h2 : SlotsFit row.fields env)
     (hcond : evalCond row.cond env = true) :
     decodeWord (packWord row env) =
       some { encId := row.encId, op := row.op, width := row.width, vals := env } := by
@@ -680,13 +693,15 @@ public theorem readU64LE_emitPool_slot (vals : List UInt64) (bs : ByteArray)
 
 /-! ## 3b. Encoding Field & Immediate Helper Lemmas -/
 
-public theorem groupForOp_mem (op : ArmXmlOp) : groupForOp op ∈ armXmlGroups := by
-  cases op <;> (dsimp only [groupForOp]; simp [armXmlGroups])
+public theorem groupForOp_mem (op : ArmXmlOp) : groupForOp op ∈ armXmlAllGroups := by
+  cases op <;> (dsimp only [groupForOp]; simp [armXmlAllGroups, armXmlGroups, armXmlNeonGroups])
 
 public theorem findRow_mem {op : ArmXmlOp} {w : RegWidth} {row : ArmXmlRow}
-    (h : findRow op w = some row) : row ∈ armXmlTable := by
-  rw [armXmlTable, List.mem_flatMap]
+    (h : findRow op w = some row) : row ∈ armXmlAllTable := by
+  rw [armXmlAllTable, List.mem_flatMap]
   exact ⟨groupForOp op, groupForOp_mem op, List.mem_of_find?_eq_some h⟩
+
+public theorem vRegCode_lt32 (v : VReg) : vRegCode v < 32 := by cases v <;> decide
 
 public theorem xRegCode_lt31 (r : XReg) : xRegCode r < 31 := by cases r <;> decide
 public theorem regSpCode_lt32 {w} (r : RegOrSp w) : regSpCode r < 32 := by

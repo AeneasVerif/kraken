@@ -4,6 +4,7 @@ public import LeanQbe.T.Amd64.AsmV2.InstrSound2
 public import LeanQbe.T.Amd64.AsmV2.InstrSound3
 public import LeanQbe.T.Amd64.AsmV2.InstrSound4
 public import LeanQbe.T.Amd64.AsmV2.InstrSound5
+public import LeanQbe.T.Amd64.AsmV2.InstrSoundVec
 import LeanQbe.T.Logic.PeelTactics
 
 /-!
@@ -53,20 +54,7 @@ theorem encodeNonBranchPacket_len_eq
   cases ins with
   | avx az aw op =>
     cases az <;> try (unfold encodeNonBranchPacket at h1; cases h1; done)
-    cases aw <;> try (unfold encodeNonBranchPacket at h1; cases h1; done)
-    cases op with
-    | movups d s =>
-      unfold encodeNonBranchPacket encodeMovups at h1 h2
-      match d, s with
-      | .avx (.xmm _), .avx (.xmm _) => rw [h1] at h2; cases h2; rfl
-      | .avx (.xmm _), .mem a =>
-        peel_det [h1, h2]
-        exact withRipEst_ok_len_invariant (movups_mem_body_len_eq false _ a) h1 h2
-      | .mem a, .avx (.xmm _) =>
-        peel_det [h1, h2]
-        exact withRipEst_ok_len_invariant (movups_mem_body_len_eq true _ a) h1 h2
-      | .mem _, .mem _ => cases h1
-    | _ => unfold encodeNonBranchPacket at h1; cases h1
+    exact encodeAvxPacket_len_eq rr1 rr2 aw op p1 p2 h1 h2
   | regular aw w op =>
     cases aw <;> try (unfold encodeNonBranchPacket at h1; cases h1; done)
     cases op with
@@ -397,23 +385,7 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
   | avx az aw op =>
     cases az with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
-    | W64 =>
-      cases aw with
-      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
-      | W128 =>
-        cases op with
-        | movups d s =>
-          unfold encodeNonBranchPacket encodeMovups at h ⊢
-          match d, s with
-          | .avx (.xmm _), .avx (.xmm _) => exact ⟨p, h⟩
-          | .avx (.xmm rd), .mem _ =>
-            cases hd : xmmToReg64? rd <;> simp [hd] at h ⊢
-            exact withRipEst_ok_zero_of_ok h
-          | .mem _, .avx (.xmm rs) =>
-            cases hs : xmmToReg64? rs <;> simp [hs] at h ⊢
-            exact withRipEst_ok_zero_of_ok h
-          | .mem _, .mem _ => cases h
-        | _ => unfold encodeNonBranchPacket at h; cases h
+    | W64 => exact encodeAvxPacket_ok_zero_of_ok h
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
@@ -477,13 +449,7 @@ theorem encodeNonBranchPacket_sound
   | avx az aw op =>
     cases az with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
-    | W64 =>
-      cases aw with
-      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
-      | W128 =>
-        cases op with
-        | movups _ _ => exact encodeMovups_sound tail h hrip
-        | _ => unfold encodeNonBranchPacket at h; cases h
+    | W64 => exact encodeAvxPacket_sound tail h hrip
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h

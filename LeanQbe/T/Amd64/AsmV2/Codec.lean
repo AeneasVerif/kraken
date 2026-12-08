@@ -93,6 +93,7 @@ end
 inductive Spine where
   | legacy (has66 hasF3 : Bool) (rex : Option (Bool × Bool × Bool × Bool))
   | vex3 (r x b : Bool) (map : BitVec 5) (w : Bool) (vvvv : BitVec 4) (pp : BitVec 2)
+  | vexAvx (r x b : Bool) (map : BitVec 5) (w : Bool) (vvvv : BitVec 4) (l : Bool) (pp : BitVec 2)
   deriving Repr, DecidableEq
 
 inductive Imm where
@@ -182,6 +183,18 @@ structure EncPacket where
     let v' := 15 - vvvv.toNat
     let b2 := UInt8.ofNat ((if w then 128 else 0) + v' * 8 + pp.toNat)
     [0xC4, b1, b2]
+  | .vexAvx r x b mmmmm w vvvv l pp =>
+    let r' := if r then 0 else 1
+    let v' := 15 - vvvv.toNat
+    let l' := if l then 4 else 0
+    if !x && !b && !w && mmmmm == 1#5 then
+      [0xC5, UInt8.ofNat (r' * 128 + v' * 8 + l' + pp.toNat)]
+    else
+      let x' := if x then 0 else 1
+      let b' := if b then 0 else 1
+      let b1 := UInt8.ofNat (r' * 128 + x' * 64 + b' * 32 + mmmmm.toNat)
+      let b2 := UInt8.ofNat ((if w then 128 else 0) + v' * 8 + l' + pp.toNat)
+      [0xC4, b1, b2]
 
 @[expose] def encodeImm : Imm → List UInt8
   | .none => []
@@ -583,6 +596,190 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
             opcodes := [0x0F, 0x11], modrm? := some (regLo3 r64s, .mem ma) }) resRip
   | .mem _, .mem _ => throw "movups does not support mem-to-mem"
 
+@[expose] def avxRegToReg64? {w : AvxWidth} (reg : AvxReg w) : Option Reg64 :=
+  match reg with
+  | .xmm r => xmmToReg64? r
+  | .ymm r => xmmToReg64? r
+  | .zmm _ => none
+
+@[expose] def encodeSseMove (ic : String) (h66 hF3 : Bool) (opLoad opStore : UInt8)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s : AvxRegOrMem .W128) : Except String EncPacket :=
+  match d, s with
+  | .avx (.xmm rd), .avx (.xmm rs) => do
+    let some r64d := xmmToReg64? rd | throw s!"{ic} requires XMM0..XMM15"
+    let some r64s := xmmToReg64? rs | throw s!"{ic} requires XMM0..XMM15"
+    .ok { iclass := ic,
+          spine := .legacy h66 hF3 (mkRex? false (regHi1 r64d) false (regHi1 r64s) false),
+          opcodes := [0x0F, opLoad], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .avx (.xmm rd), .mem a => do
+    let some r64d := xmmToReg64? rd | throw s!"{ic} requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .legacy h66 hF3 (mkRex? false (regHi1 r64d) x b false),
+            opcodes := [0x0F, opLoad], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+  | .mem a, .avx (.xmm rs) => do
+    let some r64s := xmmToReg64? rs | throw s!"{ic} requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .legacy h66 hF3 (mkRex? false (regHi1 r64s) x b false),
+            opcodes := [0x0F, opStore], modrm? := some (regLo3 r64s, .mem ma) }) resRip
+  | .mem _, .mem _ => throw s!"{ic} does not support mem-to-mem"
+
+@[expose] def encodeSseBinOp (ic : String) (h66 : Bool) (opcodes : List UInt8)
+    (imm? : Option ConstExpr) (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s : AvxRegOrMem .W128) : Except String EncPacket := do
+  let .avx (.xmm rd) := d | throw s!"{ic} destination must be XMM0..XMM15"
+  let some r64d := xmmToReg64? rd | throw s!"{ic} requires XMM0..XMM15"
+  let pktImm ← match imm? with
+    | none => .ok Imm.none
+    | some c => do .ok (.u8 (← resolveImm8Const ic c))
+  match s with
+  | .avx (.xmm rs) => do
+    let some r64s := xmmToReg64? rs | throw s!"{ic} requires XMM0..XMM15"
+    .ok { iclass := ic,
+          spine := .legacy h66 false (mkRex? false (regHi1 r64d) false (regHi1 r64s) false),
+          opcodes, modrm? := some (regLo3 r64d, .reg r64s), imm := pktImm }
+  | .mem a =>
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .legacy h66 false (mkRex? false (regHi1 r64d) x b false),
+            opcodes, modrm? := some (regLo3 r64d, .mem ma), imm := pktImm }) resRip
+
+@[expose] def encodeVexMove (ic : String) (pp : BitVec 2) (opLoad opStore : UInt8)
+    (aw : AvxWidth) (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s : AvxRegOrMem aw) : Except String EncPacket := do
+  if aw != .W128 && aw != .W256 then throw s!"{ic} requires W128 or W256"
+  let l := aw == .W256
+  match d, s with
+  | .avx rd, .avx rs => do
+    let some r64d := avxRegToReg64? rd | throw s!"{ic} requires XMM0..15 / YMM0..15"
+    let some r64s := avxRegToReg64? rs | throw s!"{ic} requires XMM0..15 / YMM0..15"
+    .ok { iclass := ic,
+          spine := .vexAvx (regHi1 r64d) false (regHi1 r64s) 1#5 false 0#4 l pp,
+          opcodes := [opLoad], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .avx rd, .mem a => do
+    let some r64d := avxRegToReg64? rd | throw s!"{ic} requires XMM0..15 / YMM0..15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .vexAvx (regHi1 r64d) x b 1#5 false 0#4 l pp,
+            opcodes := [opLoad], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+  | .mem a, .avx rs => do
+    let some r64s := avxRegToReg64? rs | throw s!"{ic} requires XMM0..15 / YMM0..15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .vexAvx (regHi1 r64s) x b 1#5 false 0#4 l pp,
+            opcodes := [opStore], modrm? := some (regLo3 r64s, .mem ma) }) resRip
+  | .mem _, .mem _ => throw s!"{ic} does not support mem-to-mem"
+
+@[expose] def encodeVexGprXfer (isOut : Bool) (n : Width)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (rx : RegMm) (gprRm : RegOrMem n) : Except String EncPacket := do
+  if n != .W32 && n != .W64 then throw "vmovd/vmovq requires W32 or W64"
+  let some r64x := xmmToReg64? rx | throw "vmovd/vmovq requires XMM0..XMM15"
+  let ic := if n == .W64 then "VMOVQ" else "VMOVD"
+  match gprRm with
+  | .reg r => do
+    let r64g ← resolveReg64 r
+    let opc : UInt8 := if isOut then 0x7E else 0x6E
+    .ok { iclass := ic,
+          spine := .vexAvx (regHi1 r64x) false (regHi1 r64g) 1#5 (n == .W64) 0#4 false 1#2,
+          opcodes := [opc], modrm? := some (regLo3 r64x, .reg r64g) }
+  | .mem a =>
+    let opc : UInt8 :=
+      if n == .W64 then (if isOut then 0xD6 else 0x7E) else (if isOut then 0x7E else 0x6E)
+    let pp : BitVec 2 :=
+      if n == .W64 then (if isOut then 1#2 else 2#2) else 1#2
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := ic,
+            spine := .vexAvx (regHi1 r64x) x b 1#5 false 0#4 false pp,
+            opcodes := [opc], modrm? := some (regLo3 r64x, .mem ma) }) resRip
+
+@[expose] def encodeVpaddd (aw : AvxWidth)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s1 s2 : AvxRegOrMem aw) : Except String EncPacket := do
+  if aw != .W128 && aw != .W256 then throw "vpaddd requires W128 or W256"
+  let .avx rd := d | throw "vpaddd destination must be register"
+  let .avx r1 := s1 | throw "vpaddd src1 must be register"
+  let some r64d := avxRegToReg64? rd | throw "vpaddd requires XMM0..15 / YMM0..15"
+  let some r64n := avxRegToReg64? r1 | throw "vpaddd requires XMM0..15 / YMM0..15"
+  let l := aw == .W256
+  match s2 with
+  | .avx r2 => do
+    let some r64s := avxRegToReg64? r2 | throw "vpaddd requires XMM0..15 / YMM0..15"
+    .ok { iclass := "VPADDD",
+          spine := .vexAvx (regHi1 r64d) false (regHi1 r64s) 1#5 false (encReg64 r64n) l 1#2,
+          opcodes := [0xFE], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .mem a =>
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "VPADDD",
+            spine := .vexAvx (regHi1 r64d) x b 1#5 false (encReg64 r64n) l 1#2,
+            opcodes := [0xFE], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+
+@[expose] def encodeVpsrld (aw : AvxWidth)
+    (d s : AvxRegOrMem aw) (imm : ConstExpr) : Except String EncPacket := do
+  if aw != .W128 && aw != .W256 then throw "vpsrld requires W128 or W256"
+  let .avx rd := d | throw "vpsrld destination must be register"
+  let .avx rs := s | throw "vpsrld source must be register in VEX"
+  let some r64d := avxRegToReg64? rd | throw "vpsrld requires XMM0..15 / YMM0..15"
+  let some r64s := avxRegToReg64? rs | throw "vpsrld requires XMM0..15 / YMM0..15"
+  let imm8 ← resolveImm8Const "vpsrld" imm
+  .ok { iclass := "VPSRLD",
+        spine := .vexAvx false false (regHi1 r64s) 1#5 false (encReg64 r64d) (aw == .W256) 1#2,
+        opcodes := [0x72], modrm? := some (2#3, .reg r64s), imm := .u8 imm8 }
+
+@[expose] def encodeAvxPacket (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (aw : AvxWidth) (op : AvxOperation aw) : Except String EncPacket :=
+  match aw, op with
+  | .W128, .movups d s => encodeMovups resRip d s
+  | .W128, .movaps d s => encodeSseMove "MOVAPS" false false 0x28 0x29 resRip d s
+  | .W128, .movdqu d s => encodeSseMove "MOVDQU" false true 0x6F 0x7F resRip d s
+  | .W128, .movdqa d s => encodeSseMove "MOVDQA" true false 0x6F 0x7F resRip d s
+  | .W128, .addps d s => encodeSseBinOp "ADDPS" false [0x0F, 0x58] none resRip d s
+  | .W128, .subps d s => encodeSseBinOp "SUBPS" false [0x0F, 0x5C] none resRip d s
+  | .W128, .paddd d s => encodeSseBinOp "PADDD" true [0x0F, 0xFE] none resRip d s
+  | .W128, .pshufb d s => encodeSseBinOp "PSHUFB" true [0x0F, 0x38, 0x00] none resRip d s
+  | .W128, .sha256rnds2 d s => encodeSseBinOp "SHA256RNDS2" false [0x0F, 0x38, 0xCB] none resRip d s
+  | .W128, .sha256msg1 d s => encodeSseBinOp "SHA256MSG1" false [0x0F, 0x38, 0xCC] none resRip d s
+  | .W128, .sha256msg2 d s => encodeSseBinOp "SHA256MSG2" false [0x0F, 0x38, 0xCD] none resRip d s
+  | .W128, .pshufd d s imm =>
+    encodeSseBinOp "PSHUFD" true [0x0F, 0x70] (some imm) resRip d s
+  | .W128, .palignr d s imm =>
+    encodeSseBinOp "PALIGNR" true [0x0F, 0x3A, 0x0F] (some imm) resRip d s
+  | .W128, .pblendw d s imm =>
+    encodeSseBinOp "PBLENDW" true [0x0F, 0x3A, 0x0E] (some imm) resRip d s
+  | .W128, .vmovIn n (.xmm rd) s => encodeVexGprXfer false n resRip rd s
+  | .W128, .vmovOut n d (.xmm rs) => encodeVexGprXfer true n resRip rs d
+  | .W128, .vmovq (.xmm rd) (.xmm rs) => do
+    let some r64d := xmmToReg64? rd | throw "vmovq requires XMM0..XMM15"
+    let some r64s := xmmToReg64? rs | throw "vmovq requires XMM0..XMM15"
+    .ok { iclass := "VMOVQ",
+          spine := .vexAvx (regHi1 r64d) false (regHi1 r64s) 1#5 false 0#4 false 2#2,
+          opcodes := [0x7E], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .W128, .vzeroupper =>
+    .ok { iclass := "VZEROUPPER",
+          spine := .vexAvx false false false 1#5 false 0#4 false 0#2,
+          opcodes := [0x77] }
+  | aw, .vmovups d s => encodeVexMove "VMOVUPS" 0#2 0x10 0x11 aw resRip d s
+  | aw, .vmovdqu d s => encodeVexMove "VMOVDQU" 2#2 0x6F 0x7F aw resRip d s
+  | aw, .vpaddd d s1 s2 => encodeVpaddd aw resRip d s1 s2
+  | aw, .vpsrld d s imm => encodeVpsrld aw d s imm
+  | _, _ => throw "unsupported Kraken.X64 AVX/EVEX operation"
+
 @[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
     Instr → Except String EncPacket
   | .regular .W64 w op =>
@@ -745,7 +942,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
       if w != .W64 then throw "nop requires W64"
       encodeNopPacket len
     | _ => throw "unsupported Kraken.X64 operation"
-  | .avx .W64 .W128 (.movups d s) => encodeMovups resRip d s
+  | .avx .W64 aw op => encodeAvxPacket resRip aw op
   | _ => throw "unsupported Kraken.X64 instruction"
 
 /-! ## 4. 2-Pass Parameterized `CodeBlob` Assembler (`assembleX64With`) -/

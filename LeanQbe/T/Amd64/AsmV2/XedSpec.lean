@@ -213,12 +213,15 @@ structure FieldEnv where
   | "norexb_prefix" => some [.guard "REXB" .eq 0]
   | "norexb4_prefix" => some [.guard "REXB4" .eq 0]
   | "VV1" => some [.guard "VEXVALID" .eq 1]
+  | "V0F" => some [.guard "MAP" .eq 1]
   | "V0F38" => some [.guard "MAP" .eq 2]
   | "V0F3A" => some [.guard "MAP" .eq 3]
+  | "VNP" => some [.guard "VEX_PREFIX" .eq 0]
   | "V66" => some [.guard "VEX_PREFIX" .eq 1]
   | "VF2" => some [.guard "VEX_PREFIX" .eq 2]
   | "VF3" => some [.guard "VEX_PREFIX" .eq 3]
   | "VL128" => some [.guard "VL" .eq 0]
+  | "VL256" => some [.guard "VL" .eq 1]
   | "NOVSR" => some [.guard "VEXDEST3" .eq 1, .guard "VEXDEST210" .eq 7]
   | _ => none
 
@@ -518,6 +521,10 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   let e2 := ((((e1.set "REXW" wBit).set "VEXDEST3" v3).set "VEXDEST210" v210).set "VL" vl)
   setLong64Sizes (e2.set "VEX_PREFIX" pp)
 
+@[expose] def decodeVex2 (env : FieldEnv) (p1 : UInt8) : FieldEnv :=
+  let n1 := p1.toNat
+  decodeVex3 env (UInt8.ofNat ((n1 / 128) % 2 * 128 + 97)) (UInt8.ofNat (n1 % 128))
+
 @[expose] def peekLegacyMap (bytes : ByteArray) (off : Nat) : Option Nat :=
   match readByteAt? bytes off with
   | none => none
@@ -548,6 +555,11 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
       | some p1, some p2 =>
         some (.vex, p1.toNat % 32, decodeVex3 envP p1 p2, off1 + 3)
       | _, _ => none
+    else if b == (0xC5 : UInt8) && !hasLR then
+      match readByteAt? bytes (off1 + 1) with
+      | some p1 =>
+        some (.vex, 1, decodeVex2 envP p1, off1 + 2)
+      | none => none
     else
       match peekLegacyMap bytes off1 with
       | none => none
@@ -602,6 +614,8 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   | "IMMUNE66" =>
     if env.get "REP" != 0 && osz != 0 then none
     else some ((env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0, off)
+  | "REFINING66" | "IGNORE66" =>
+    some ((env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0, off)
   | "ONE" => some (env.set "UIMM0" 1, off)
   | "SIMM8" | "UIMM8" =>
     (readUIntLE? bytes off 1).map fun v => ((env.set "UIMM0" v).set "IMM_WIDTH" 8, off + 1)
@@ -692,6 +706,10 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   #["XMM0", "XMM1", "XMM2", "XMM3", "XMM4", "XMM5", "XMM6", "XMM7",
     "XMM8", "XMM9", "XMM10", "XMM11", "XMM12", "XMM13", "XMM14", "XMM15"]
 
+@[expose] def ymmNames : Array String :=
+  #["YMM0", "YMM1", "YMM2", "YMM3", "YMM4", "YMM5", "YMM6", "YMM7",
+    "YMM8", "YMM9", "YMM10", "YMM11", "YMM12", "YMM13", "YMM14", "YMM15"]
+
 @[expose] def evalOperandNt (nm : String) (env : FieldEnv) : Option String :=
   let eosz := env.get "EOSZ"
   let hasRex := env.get "REX" == 1
@@ -719,6 +737,10 @@ and `CPUID.BMI1` / `TZCNT = 1`). -/
   | "GPR64_N()" | "VGPR64_N()" => some (resolveGpr 3 nIdx true)
   | "XMM_R()" => some (xmmNames.getD rIdx "XMM0")
   | "XMM_B()" => some (xmmNames.getD bIdx "XMM0")
+  | "XMM_N()" => some (xmmNames.getD nIdx "XMM0")
+  | "YMM_R()" => some (ymmNames.getD rIdx "YMM0")
+  | "YMM_B()" => some (ymmNames.getD bIdx "YMM0")
+  | "YMM_N()" => some (ymmNames.getD nIdx "YMM0")
   | "OrAX()" => some (resolveGpr eosz 0 true)
   | "OrDX()" => some (resolveGpr eosz 2 true)
   | "rIP()" => some "RIP"

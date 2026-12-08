@@ -83,6 +83,30 @@ open Kraken
     (jccDesc cc s).key.iclass = "J" ++ condIclass cc := by
   cases s <;> rfl
 
+@[simp] theorem rorxDesc_roles (w64 m : Bool) :
+    rolesHasVec (rorxDesc w64 m).roles = false ∧ rolesUseYmm (rorxDesc w64 m).roles = false := by
+  cases w64 <;> cases m <;> decide
+
+@[simp] theorem mulxDesc_roles (w64 m : Bool) :
+    rolesHasVec (mulxDesc w64 m).roles = false ∧ rolesUseYmm (mulxDesc w64 m).roles = false := by
+  cases w64 <;> cases m <;> decide
+
+@[simp] theorem ctrlIndDesc_roles (c m : Bool) :
+    rolesHasVec (ctrlIndDesc c m).roles = false := by
+  cases c <;> cases m <;> rfl
+
+@[simp] theorem pushPopDesc_roles (p : Bool) :
+    rolesHasVec (pushPopDesc p).roles = false := by
+  cases p <;> rfl
+
+@[simp] theorem jccDesc_roles (cc : CondCode) (s : Bool) :
+    rolesHasVec (jccDesc cc s).roles = false := by
+  cases s <;> rfl
+
+@[simp] theorem jmpRelDesc_roles (s : Bool) :
+    rolesHasVec (jmpRelDesc s).roles = false := by
+  cases s <;> rfl
+
 @[expose] def nop90Desc : XedFormDesc :=
   ⟨⟨"NOP", false, [0x90], none, none, none, none, false, none, 0, .none⟩,
     0, false, false, false, []⟩
@@ -169,7 +193,8 @@ private theorem ctrlIndDesc_memWidth (isCall isMem : Bool) :
 
 @[simp] theorem prefetchDesc_iclass_ne_adx (hint : PrefetchLevel) :
     ((prefetchDesc hint).key.iclass == "ADCX") = false ∧
-    ((prefetchDesc hint).key.iclass == "ADOX") = false := by
+    ((prefetchDesc hint).key.iclass == "ADOX") = false ∧
+    rolesHasVec (prefetchDesc hint).roles = false := by
   cases hint <;> decide
 
 theorem hasFormSpec_prefetch (hint : PrefetchLevel) :
@@ -913,6 +938,10 @@ private theorem hasFormSpec_movups (isStore isReg : Bool) :
 private theorem movupsDesc_memWidth (isStore isReg : Bool) :
     descExpectedMemWidth (movupsDesc isStore isReg) = "ps" := by
   cases isStore <;> cases isReg <;> decide
+
+@[simp] private theorem movupsDesc_isRefining66 (isStore isReg : Bool) :
+    isRefining66Iclass (movupsDesc isStore isReg).key.iclass = false := by
+  cases isStore <;> cases isReg <;> rfl
 
 private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64}
     (h : xmmToReg64? r = some r64) :

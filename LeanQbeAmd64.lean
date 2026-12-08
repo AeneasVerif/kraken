@@ -203,12 +203,15 @@ public import LeanQbe.T.Amd64.AsmV2.InstrSound3
 public import LeanQbe.T.Amd64.AsmV2.InstrSound4
 public import LeanQbe.T.Amd64.AsmV2.InstrSound5
 public import LeanQbe.T.Amd64.AsmV2.InstrSound6
+public import LeanQbe.T.Amd64.AsmV2.InstrSoundVec
 public import LeanQbe.T.Amd64.AsmV2.NativeBridge
 public import LeanQbe.T.Amd64.AsmV2.OpRoleSound
 public import LeanQbe.T.Amd64.AsmV2.PacketSound
 public import LeanQbe.T.Amd64.AsmV2.RuleTable
 public import LeanQbe.T.Amd64.AsmV2.RuleTableData
+public import LeanQbe.T.Amd64.AsmV2.RuleTableDataVec
 public import LeanQbe.T.Amd64.AsmV2.Sound
+public import LeanQbe.T.Amd64.AsmV2.VexSimd0
 public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
 public import LeanQbe.T.Amd64.AsmV2.XedSpec
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetText
@@ -217,6 +220,7 @@ public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu2
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextCc
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc1
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc2
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextVec
 public import LeanQbe.T.Amd64.Base
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Amd64.Bignum

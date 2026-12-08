@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextVec
+
 /-!
 # XED Verbatim Subset: Shifts, BMI2, Control Flow (Part 2)
 
@@ -1020,6 +1022,6 @@ namespace LeanQbe.T.Amd64.AsmV2
     "IFORM     : MOVUPS_XMMps_XMMps_0F11",
     "}"
   ])
-]
+] ++ xedBlocksVecAvxRaw
 
 end LeanQbe.T.Amd64.AsmV2

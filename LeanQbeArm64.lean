@@ -190,6 +190,8 @@ public import LeanQbe.T.Arm64.AsmV2.Encode
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
+public import LeanQbe.T.Arm64.AsmV2.Neon
+public import LeanQbe.T.Arm64.AsmV2.NeonSimd0
 public import LeanQbe.T.Arm64.AsmV2.Sound
 public import LeanQbe.T.Arm64.AsmV2.SoundCore
 public import LeanQbe.T.Arm64.Base
