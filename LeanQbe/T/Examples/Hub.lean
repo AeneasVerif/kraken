@@ -1395,6 +1395,7 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate5
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireHelpers
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireView
 public import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+public import LeanQbe.T.Examples.Sundance.Proofs.DualArchCert
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEval
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEvalTyped
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecs
