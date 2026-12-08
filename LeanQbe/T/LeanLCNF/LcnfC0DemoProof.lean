@@ -35,7 +35,7 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step Kraken.Bedrock2.Test Runtime.Spec
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.Bedrock2.Test Runtime.Spec
 open Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Strings Runtime.Proofs.Lib Runtime.Proofs.Full
 open Runtime.Proofs.BigNum (rtR1Env rtR1Env_sat)
 open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)

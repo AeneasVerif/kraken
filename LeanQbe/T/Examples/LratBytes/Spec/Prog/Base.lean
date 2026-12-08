@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.Logic.Rules
-public import Kraken.Bedrock2.Test.LratTrimCheckProof
+public import LeanQbe.Bedrock2.Test.LratTrimCheckProof
 
 /-!
 # Shared Executable Mirror & Workspace State Definitions (`LratBytes.Spec.Prog.Base`)
@@ -28,7 +28,7 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 

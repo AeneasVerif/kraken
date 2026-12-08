@@ -5,8 +5,8 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Logic.MemLemmas
-public import Kraken.Bedrock2.Memory
-import Kraken.Bedrock2.SemanticsLemmas
+public import LeanQbe.Bedrock2.Memory
+import LeanQbe.Bedrock2.SemanticsLemmas
 import Kraken.Separation
 import LeanQbe.T.ZeroPeelLemmas1
 import LeanQbe.T.OpsLemmas
@@ -17,13 +17,13 @@ import LeanQbe.T.OpsLemmas
 A structured-control-flow formalization of Bedrock2 in the style of `LeanQbe.T`,
 reusing `LeanQbe.T`'s exact `Ty`, `Val`, `Arg`, `Op` (`OpCode`), `Tup`, `Member`,
 `Sym`, `i64`, `vals`, `loadVal`, `storeOk`, `storeMem`, `Mem 64`, `ArgRel`, `OpRel`,
-and `Kraken.Bedrock2.Memory`'s `anybytes` / `split`:
+and `LeanQbe.Bedrock2.Memory`'s `anybytes` / `split`:
 
 1. **PHOAS AST** (`Cmd V rs`, `CmdB`, `FuncB as rs`, `FnB`, `ModuleB`): no `L` label
    parameter, no `jump`, no `group`; lexically scoped `stackalloc`, structured
    `seq` / `cond` / `while_`, typed return tuples `rs : List Ty`.
 2. **Total-correctness `wp`** (`Cmd.wp`, `FuncB.wp`, `Cmd.wpUnbounded`, `Cmd.wpPure`):
-   separation-split `stackalloc` and `interact` matching `Kraken.Bedrock2.Exec`,
+   separation-split `stackalloc` and `interact` matching `LeanQbe.Bedrock2.Exec`,
    Knaster-Tarski `lfp` `while_` with `wp_conseq`, `wp_mono`, `wp_budget_mono`,
    `wp_while_unfold`, and well-founded measure induction `wp_while_measure`.
 3. **Relational well-formedness** (`Cmd.Wf`, `FuncB.Wf`, `FnB.Wf`, `t_b2_wf_tac`).
@@ -38,7 +38,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Bedrock2
 
 open LeanQbe.T
-open Kraken.Bedrock2 (anybytes split)
+open LeanQbe.Bedrock2 (anybytes split)
 open Std.ExtHashMap
 
 /-! ## 1. Structured PHOAS Bedrock2 AST -/
@@ -157,7 +157,7 @@ abbrev ExtSpecB : Type :=
   TraceB → (mGive : Mem 64) → (action : Sym) → (as bs : List Ty) →
   (args : Tup Val as) → (post : Mem 64 → Tup Val bs → Prop) → Prop
 
-/-- Well-behavedness conditions for an `ExtSpecB`, mirroring `Kraken.Bedrock2.ExtSpec.Ok`. -/
+/-- Well-behavedness conditions for an `ExtSpecB`, mirroring `LeanQbe.Bedrock2.ExtSpec.Ok`. -/
 structure ExtSpecB.Ok (ext : ExtSpecB) : Prop where
   mGive_unique : ∀ t m mGive1 mKeep1 mGive2 mKeep2 a as bs args post1 post2,
     split m mKeep1 mGive1 → split m mKeep2 mGive2 →
@@ -289,7 +289,7 @@ def FuncB.wpUnbounded {as rs : List Ty} (ext : ExtSpecB)
     (f : FuncB as rs) (xs : Tup Val as) (t : TraceB) (m : Mem 64) (Q : PostB rs) : Prop :=
   Cmd.wpUnbounded ext Γ Q (f Val xs) t m
 
-/-! ### Memory/separation bridges between `Kraken.Bedrock2` and `LeanQbe.T` -/
+/-! ### Memory/separation bridges between `LeanQbe.Bedrock2` and `LeanQbe.T` -/
 
 theorem anybytes_iff_region {a : BitVec 64} {n : Nat} {m : Mem 64} :
     anybytes a n m ↔ region a n m ∧ n ≤ 2 ^ 64 := by
@@ -298,7 +298,7 @@ theorem anybytes_iff_region {a : BitVec 64} {n : Nat} {m : Mem 64} :
   · rintro ⟨⟨bs, hlen, rfl⟩, hle⟩; exact ⟨bs, rfl, hlen, hle⟩
 
 theorem split_iff_sep {m m1 m2 : Mem 64} : split m m1 m2 ↔ (Eq m1 ⋆ Eq m2) m :=
-  Kraken.Bedrock2.split_iff_sep
+  LeanQbe.Bedrock2.split_iff_sep
 
 theorem split_sep {m m1 m2 : Mem 64} {P Q : Mem 64 → Prop}
     (hs : split m m1 m2) (h1 : P m1) (h2 : Q m2) : (P ⋆ Q) m :=

@@ -18,7 +18,7 @@ public section
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 
 /-- Exact RUP/RAT check contract for `lb_rup_check(hdr, id, c_ptr, prf_end)`. -/

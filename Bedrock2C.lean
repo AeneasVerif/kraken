@@ -1,14 +1,14 @@
 module
 
-import Kraken.Bedrock2.Test.Cases
-import Kraken.Bedrock2.Test.Matrix
-import Kraken.Bedrock2.CPrinter
-import Kraken.Bedrock2.Test.Run
-import Kraken.Bedrock2.Test.Gen
-import Kraken.Bedrock2.Test.COnly
+import LeanQbe.Bedrock2.Test.Cases
+import LeanQbe.Bedrock2.Test.Matrix
+import LeanQbe.Bedrock2.CPrinter
+import LeanQbe.Bedrock2.Test.Run
+import LeanQbe.Bedrock2.Test.Gen
+import LeanQbe.Bedrock2.Test.COnly
 import Lean.Data.Json
 
-open Lean Kraken.Bedrock2 Kraken.Bedrock2.Test
+open Lean LeanQbe.Bedrock2 LeanQbe.Bedrock2.Test
 
 def corpus : List Case := cases ++ matrixCases
 

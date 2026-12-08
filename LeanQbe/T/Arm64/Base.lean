@@ -70,10 +70,19 @@ abbrev armMovToX (d : XReg) (s : Reg) : Directive :=
 abbrev armMovToSp (s : XReg) : Directive :=
   ins (w := .W64) (.ADD_e (.low .SP .W64) (.low (.reg s) .W64) imm0)
 
+/-- `adrp xd, L` directive. -/
+abbrev armDirAdrp (d : XReg) (L : Label) : Directive :=
+  ins (.ADRP (.low (.reg d) .W64) (.label L))
+
+/-- `add xd, xs, :lo12:L` directive. -/
+abbrev armDirAddLo12 (d s : XReg) (L : Label) : Directive :=
+  ins (.ADD_e (.low (.reg d) .W64) (.low (.reg s) .W64)
+    (.imm { imm := .lo12 (.label L), shift := .S0 }))
+
 /-- Materialize 64-bit symbol address `sym` into `x_d`
 (`adrp x_d, sym; add x_d, x_d, :lo12:sym`). -/
 def armSymAddr (d : XReg) (sym : Sym) : List Directive :=
-  [.adrp d sym, .addLo12 d d sym]
+  [armDirAdrp d sym, armDirAddLo12 d d sym]
 
 /-! ## 2. 64-bit register accessors and update rules -/
 
@@ -351,10 +360,89 @@ theorem armSymAddr_noLab (d : XReg) (sym l : Sym) :
     Kraken.Directive.label l ∉ armSymAddr d sym := by
   simp [armSymAddr]
 
+private theorem bv64_page_add_lo12 (x : BitVec 64) :
+    (x &&& ~~~0xFFF#64) + (x &&& 0xFFF#64) = x := by
+  have hlo : (x &&& 0xFFF#64).toNat = x.toNat % 4096 := by
+    rw [BitVec.toNat_and, show (0xFFF#64 : BitVec 64).toNat = 2 ^ 12 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod _ 12]
+  have hhi : (x &&& ~~~0xFFF#64).toNat = (x.toNat >>> 12) <<< 12 := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [BitVec.toNat_and, Nat.testBit_and, Nat.testBit_shiftLeft,
+      show (~~~0xFFF#64 : BitVec 64).toNat = (2 ^ 52 - 1) <<< 12 from rfl,
+      Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
+    by_cases hi12 : i < 12
+    · have hge : decide (12 ≤ i) = false := decide_eq_false (by omega)
+      simp [hge]
+    · have hge : decide (12 ≤ i) = true := decide_eq_true (by omega)
+      by_cases hi64 : i < 64
+      · have hlt52 : decide (i - 12 < 52) = true := decide_eq_true (by omega)
+        simp [hge, hlt52, Nat.testBit_shiftRight]
+        congr 1; omega
+      · have hx : x.toNat.testBit i = false :=
+          Nat.testBit_lt_two_pow
+            (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+        have hlt52 : decide (i - 12 < 52) = false := decide_eq_false (by omega)
+        have hsh : (x.toNat >>> 12).testBit (i - 12) = false := by
+          rw [Nat.testBit_shiftRight]
+          exact Nat.testBit_lt_two_pow
+            (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+        simp [hx, hge, hlt52, hsh]
+  have hdiv : x.toNat / 2 ^ 12 * 2 ^ 12 + x.toNat % 4096 = x.toNat := by omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, hhi, hlo, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
+    hdiv, Nat.mod_eq_of_lt x.isLt]
+
 theorem armSymAddr_wp [Host] (d : XReg) (sym : Sym) (s : MachineData) :
     _root_.Program.wp (armSymAddr d sym)
-      (fun s' => s' = wr s d (Labels.label sym).toBitVec) (fun _ _ => False) s :=
-  _root_.Program.wp_adrp_add_label d sym s
+      (fun s' => s' = wr s d (Labels.label sym).toBitVec) (fun _ _ => False) s := by
+  refine _root_.Program.wp_cons (_root_.Program.wp_singleton (fun k hk => ?_))
+  · simp only [t_step_simp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+    rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+    refine Or.inl ⟨trivial, _root_.Program.wp_singleton (fun k' hk' => ?_)⟩
+    simp only [t_step_simp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+      Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take,
+      BitVec.extractLsb'_eq_self, Effects.All]
+    have hval : BitVec.ofInt 64 (Int64.toInt (Labels.label sym)) = (Labels.label sym).toBitVec := by
+      rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+    have hlo : BitVec.ofInt 64
+        (Int64.toInt (Int64.ofNat (((Labels.label sym).toBitVec &&& 0xFFF#64).toNat))) =
+        (Labels.label sym).toBitVec &&& 0xFFF#64 := by
+      rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+      exact (BitVec.ofNat_toNat (m := 64) _).trans (BitVec.setWidth_eq _)
+    have hget : ((s.regs.setXReg d ((Labels.label sym).toBitVec &&& ~~~0xFFF#64)).getXReg
+        d).toBitVec = (Labels.label sym).toBitVec &&& ~~~0xFFF#64 := by
+      cases d <;> rfl
+    have hset : ((s.regs.setXReg d ((Labels.label sym).toBitVec &&& ~~~0xFFF#64)).setXReg d
+        (Labels.label sym).toBitVec) = s.regs.setXReg d (Labels.label sym).toBitVec := by
+      cases d <;> rfl
+    rw [hval, hlo, hget, bv64_page_add_lo12, hset]
+    exact Or.inl ⟨trivial, rfl⟩
+
+section
+open Std.ExtHashMap
+
+/-- `store_sep` at the level of `Effects.All`, with the write-access effect discharged. -/
+theorem store_All_of_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth) (v : w.type)
+    (ret : MachineData → Effects) (post : MachineState → Prop) (bs : List UInt8)
+    (R : DataMem → Prop) (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
+    (MachineData.store s addr v ret).All post ↔
+      (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
+  have h := store_sep s addr w v ret bs R h_mem h_len
+  simp only at h
+  rw [h]
+  rfl
+
+/-- `load_sep` at the level of `Effects.All`, with the read-access effect discharged. -/
+theorem load_All_of_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth)
+    (ret : w.type → MachineData → Effects) (post : MachineState → Prop) (bs : List UInt8)
+    (R : DataMem → Prop) (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
+    (MachineData.load s addr w ret).All post ↔
+      (ret (.ofInt w.bits (Int.ofBytes bs)) s).All post := by
+  rw [load_sep s addr w ret bs R h_mem h_len]
+  rfl
+
+end
 
 theorem armSymAddr_spec {h : Host} {k : Nat} {d : XReg} {sym : Sym} {s : MachineData}
     {post : MachineState → Prop} :

@@ -323,21 +323,15 @@ globs = [
   "Kraken.X64.Syntax",
   "Kraken.X64.WP",
   "Kraken.X64.WP.+",
-  "Kraken.Bedrock2.CPrinter",
-  "Kraken.Bedrock2.Interp",
-  "Kraken.Bedrock2.Memory",
-  "Kraken.Bedrock2.NonVacuity",
-  "Kraken.Bedrock2.Notation",
-  "Kraken.Bedrock2.Semantics",
-  "Kraken.Bedrock2.SemanticsLemmas",
-  "Kraken.Bedrock2.Syntax",
 ]
 
 [[lean_lib]]
 name = "KrakenAArch64"
 
 [[lean_lib]]
-name = "KrakenBedrock2"
+name = "LeanQbeBedrock2"
+roots = ["LeanQbeBedrock2"]
+globs = ["LeanQbeBedrock2", "LeanQbe.Bedrock2.+"]
 
 [[lean_lib]]
 name = "KrakenTest"
@@ -355,11 +349,6 @@ globs = [
   "Kraken.X64.SemanticsTests",
   "Kraken.X64.TacticsTests",
   "Kraken.X64.WPTests",
-  "Kraken.Bedrock2.CPrinterTests",
-  "Kraken.Bedrock2.InterpTests",
-  "Kraken.Bedrock2.NotationTests",
-  "Kraken.Bedrock2.SemanticsTests",
-  "Kraken.Bedrock2.Test.+",
 ]
 
 # Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.
@@ -420,15 +409,15 @@ precompileLibrary = true
 name = "KrakenFastInterpDeps"
 roots = []
 globs = [
-  "Kraken.Bedrock2.CPrinter",
-  "Kraken.Bedrock2.Interp",
-  "Kraken.Bedrock2.Memory",
-  "Kraken.Bedrock2.Notation",
-  "Kraken.Bedrock2.Semantics",
-  "Kraken.Bedrock2.SemanticsLemmas",
-  "Kraken.Bedrock2.Syntax",
-  "Kraken.Bedrock2.Test.LratTrim",
-  "Kraken.Bedrock2.Test.LratTrimSpec",
+  "LeanQbe.Bedrock2.CPrinter",
+  "LeanQbe.Bedrock2.Interp",
+  "LeanQbe.Bedrock2.Memory",
+  "LeanQbe.Bedrock2.Notation",
+  "LeanQbe.Bedrock2.Semantics",
+  "LeanQbe.Bedrock2.SemanticsLemmas",
+  "LeanQbe.Bedrock2.Syntax",
+  "LeanQbe.Bedrock2.Test.LratTrim",
+  "LeanQbe.Bedrock2.Test.LratTrimSpec",
   "Kraken.Data.List.Infix",
 ]
 

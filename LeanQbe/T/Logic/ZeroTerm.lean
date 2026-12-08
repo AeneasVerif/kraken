@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.Bytes
-public import Kraken.Bedrock2.Test.LratTrimCheckProof
+public import LeanQbe.Bedrock2.Test.LratTrimCheckProof
 import Kraken.Mem
 import Kraken.Separation
 
@@ -18,7 +18,7 @@ set_option autoImplicit false
 namespace LeanQbe.T
 
 open Std Std.ExtHashMap
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 theorem load_zeroTerm {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}

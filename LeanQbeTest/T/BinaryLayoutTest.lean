@@ -5,19 +5,26 @@ import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
 import LeanQbe.T.MainCertBinaryHost
 import LeanQbe.T.FlatLemmas
-import Kraken.X64.WP.Control
 
 set_option autoImplicit false
 
 namespace LeanQbeTest.T.BinaryLayoutTest
 
+private abbrev jmpTo (L : Label) : Directive :=
+  .instr (.regular .W64 .W64 (.jmp (.rel (.sub (.label L) .after_current_instruction))))
+
+private abbrev jmpReg (r : _root_.Reg .W64) : Directive :=
+  .instr (.regular .W64 .W64 (.jmp (.reg r)))
+
+private abbrev dirRet : Directive := .instr (.regular .W64 .W64 .ret)
+
 private def sampleProg : _root_.Program :=
   [ .label "entry"
-  , .jmpTo "step2"
+  , jmpTo "step2"
   , .label "step2"
-  , .jmpReg _root_.Reg.rax
+  , jmpReg _root_.Reg.rax
   , .label "step3"
-  , .ret
+  , dirRet
   ]
 
 private def sampleSizes : Array Nat :=
@@ -59,18 +66,31 @@ private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
       ⟨s0, _root_.Host.addrOf 0⟩ := by
   refine _root_.Host.eventually_of_interp_cps (i := 0) (by rfl) ?_
   simp only [Directive.interp, Effects.All]
-  refine _root_.Host.eventually_jmp (i := 1) (k := 2) (L := "step2") (by rfl) (by rfl) ?_ ?_
-  · intro j hj
+  refine _root_.Host.eventually_of_interp_cps (i := 1) (by rfl) ?_
+  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
+    ConstExpr.interp!, Effects.All]
+  have hfirst : ∀ j, j < 2 → _root_.Host.prog[j]? ≠ some (.label "step2") := by
+    intro j hj
     have hcases : j = 0 ∨ j = 1 := by omega
     rcases hcases with rfl | rfl <;> simp [sampleHost_prog, sampleProg]
-  · refine _root_.Host.eventually_of_interp_cps (i := 2) (by rfl) ?_
-    simp only [Directive.interp, Effects.All]
-    refine _root_.Host.eventually_jmp_reg (i := 3) (r := _root_.Reg.rax)
-      (tgt := _root_.Host.addrOf 4) (by rfl) hrax ?_
-    refine _root_.Host.eventually_of_interp_cps (i := 4) (by rfl) ?_
-    simp only [Directive.interp, Effects.All]
-    refine _root_.Host.eventually_ret (i := 5) (ra := ra) (R := R) (by rfl) hmem ?_
-    exact Eventually.done _ ⟨rfl, rfl⟩
+  rw [_root_.Host.label!_eq_addrOf (k := 2) (by rfl) hfirst, Int64.ofBitVec_toBitVec,
+    Int64.add_comm, Int64.sub_add_cancel]
+  refine _root_.Host.eventually_of_interp_cps (i := 2) (by rfl) ?_
+  simp only [Directive.interp, Effects.All]
+  refine _root_.Host.eventually_of_interp_cps (i := 3) (by rfl) ?_
+  simp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All,
+    hrax, Int64.ofBitVec_toBitVec]
+  refine _root_.Host.eventually_of_interp_cps (i := 4) (by rfl) ?_
+  simp only [Directive.interp, Effects.All]
+  refine _root_.Host.eventually_of_interp_cps (i := 5) (by rfl) ?_
+  simp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  have hmem' : (Eq (ra.toUInt64.At (s0.regs.get64 .rsp)) ⋆ R) s0.dmem := hmem
+  rw [_root_.load_sep _ _ .W64 _ ra.toUInt64.toBytes R hmem' (UInt64.toBytes_length _),
+    _root_.Effects.All_require_read_access]
+  have hra : BitVec.ofInt 64 (Int.ofBytes ra.toUInt64.toBytes) = ra.toBitVec :=
+    BitVec.ofInt_ofBytes_toBytes 64 8 rfl ra.toBitVec
+  rw [hra, Int64.ofBitVec_toBitVec]
+  exact Eventually.done _ ⟨rfl, rfl⟩
 
 /-- info:
 '_private.LeanQbeTest.T.BinaryLayoutTest.0.LeanQbeTest.T.BinaryLayoutTest.step_ok'

@@ -37,7 +37,7 @@ namespace LeanQbeTest.T.MainCertSccTest
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.LinkScc
 open LeanQbe.T.Notation LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest
 open LeanQbeTest.T.MainCertSccFixtures
-open Std Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
 /-! ## 1. Compositional Acyclic + Mutual-Recursion `compile_linked_budget_scc!` -/
 

@@ -231,13 +231,13 @@ public theorem storeu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} (v : Bi
         (storeMem m i8 (base + BitVec.ofNat 64 i) v) := by
   have hwrap : ∀ (x : UInt8) (w64 : BitVec 64), w64.toNat = x.toNat →
       Eq ((bs.take i ++ ([x] ++ bs.drop (i + 1))).At base) =
-        (Kraken.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) w64 ⋆
+        (LeanQbe.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) w64 ⋆
           (Eq ((bs.take i).At base) ⋆
             Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1)))) := by
     intro x w64 hw
-    have hb : Kraken.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) w64 =
+    have hb : LeanQbe.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) w64 =
         Eq ([x].At (base + BitVec.ofNat 64 i)) := by
-      unfold Kraken.Bedrock2.Test.byte1; rw [hw, toBytes_u8]
+      unfold LeanQbe.Bedrock2.Test.byte1; rw [hw, toBytes_u8]
     rw [eq_append_At base (bs.take i) ([x] ++ bs.drop (i + 1))
           (by simp [List.length_take_of_le (Nat.le_of_lt hi)]; omega),
         List.length_take_of_le (Nat.le_of_lt hi),
@@ -251,7 +251,7 @@ public theorem storeu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} (v : Bi
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide)),
       UInt8.toNat_ofNat', Nat.mod_eq_of_lt v.isLt]
   have hmCell :
-      (Kraken.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) (BitVec.ofNat 64 bs[i].toNat) ⋆
+      (LeanQbe.Bedrock2.Test.byte1 (base + BitVec.ofNat 64 i) (BitVec.ofNat 64 bs[i].toNat) ⋆
         ((Eq ((bs.take i).At base) ⋆
           Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
     rw [hsplit, hwrap bs[i] _ hold] at hm; exact sep_ac hm

@@ -34,7 +34,7 @@ public section
 namespace LeanQbeTest.T.LinkRecTest
 
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest
-open LeanQbe.T.Notation Std Std.ExtHashMap Kraken.Bedrock2.Test
+open LeanQbe.T.Notation Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
 /-! ## 1. `t_wf_reify`, Acyclic Rejection vs Cyclic Acceptance, and `Env.sound_rec` -/
 

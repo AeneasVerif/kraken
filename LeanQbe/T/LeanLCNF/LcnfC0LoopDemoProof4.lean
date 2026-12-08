@@ -474,7 +474,7 @@ private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   c0_hstraight
   fjoin_state (proj := fun sub : BitVec 64 => (sub, ()))
     (inv := fun sub m' => sub = boxNat k' ∧ m' = m)
-  · next sub m' h => obtain ⟨rfl, rfl⟩ := h; exact hcont
+  · next sub m' hsub hm' => obtain rfl := hsub; obtain rfl := hm'; exact hcont
   · next J hJ =>
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun _ => ?_, fun hf => absurd (by rw [hstep.1] at hf; exact hf
@@ -551,9 +551,8 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
         2 * (1 + limbLenNat resVal) + 2 ≤ scrLimbs1.length ∧
         extraRem + k' * mpzAllocBytes (limbLenNat resVal) ≤ st1.rem ∧
         (bigNumRtInv rt st1 scr scrLimbs1 ⋆ lcnfHeap objs1 ⋆ R) m3)
-  · next prod m3 h =>
-    rcases h with ⟨st1, scrLimbs1, objs1, hpr1, hrem1, hremSmall1, hwf1, hrep1,
-      hmulEmpty, hmulMpz, hobjsWf1, hwk1, hscr1, hremB1, hm3⟩
+  · next prod m3 st1 scrLimbs1 objs1 hpr1 hrem1 hremSmall1 hwf1 hrep1 hmulEmpty hmulMpz
+      hobjsWf1 hwk1 hscr1 hremB1 hm3 =>
     exact hk prod st1 scrLimbs1 objs1 m3 hpr1 hrem1 hremSmall1 hwf1 hrep1 hmulEmpty hmulMpz
       hobjsWf1 hwk1 hscr1 hremB1 hm3
   · next J hJ =>
@@ -755,9 +754,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
             lcnfHeapClosed objs2 ∧ RcSound prod objs2) ∧
         (∀ o ∈ objs2, o.Wf) ∧ objs2.length + 1 ≤ st2.workCap ∧ st1.rem ≤ st2.rem ∧
         (bigNumRtInv rt st2 scr scrLimbs1 ⋆ lcnfHeap objs2 ⋆ R) m5)
-    · next m5 h =>
-      rcases h with ⟨st2, objs2, hpr2, hrem2, hremS2, hwf2, hrep2, hmE2, hmM2, hobWf2, hwk2,
-        hsr2, hm5⟩
+    · next m5 st2 objs2 hpr2 hrem2 hremS2 hwf2 hrep2 hmE2 hmM2 hobWf2 hwk2 hsr2 hm5 =>
       exact hk st2 objs2 m5 hpr2 hrem2 hremS2 hwf2 hrep2 hmE2 hmM2 hobWf2 hwk2 hsr2 hm5
     · next J hJ =>
       rw [wp_jnz]; dsimp only [Arg.val_var]

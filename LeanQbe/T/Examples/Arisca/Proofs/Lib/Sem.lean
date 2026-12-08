@@ -31,7 +31,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 
 /-! ## 1. `cSig` & `aigOfArrays` Lemmas -/
 

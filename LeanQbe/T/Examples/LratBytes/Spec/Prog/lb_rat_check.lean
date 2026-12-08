@@ -19,7 +19,7 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std.ExtHashMap
 open Std.Tactic.BVDecide.LRAT.Internal
-open Kraken.Bedrock2.Test
+open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 
 /-- Exact contract for `lb_rat_check(hdr, pivot, te_base, rat_start, prf_end)`. -/

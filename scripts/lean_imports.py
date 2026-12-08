@@ -55,7 +55,7 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
     "LeanQbeBootstrap0Test",
     "Kraken",
     "KrakenAArch64",
-    "KrakenBedrock2",
+    "LeanQbeBedrock2",
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
@@ -997,9 +997,11 @@ ALL_HUBS: tuple[str, ...] = ROOT_LIBS + SUBSYSTEM_HUBS
 BARRELS: frozenset[str] = frozenset(ALL_HUBS)
 BARREL_PATHS: frozenset[str] = frozenset(mod_to_rel_path(m).as_posix() for m in ALL_HUBS)
 KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
-    "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
+    "Kraken.lean", "KrakenAArch64.lean",
     "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
 })
+BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
+BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})
 STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
     {"bv_decide_qbe", "native", "attest", "archive", "test"}
 )
@@ -1096,6 +1098,12 @@ def is_kraken_path(rel: Path | str) -> bool:
     return (bool(p.parts) and p.parts[0] == "Kraken") or (p.name in KRAKEN_ROOT_FILES)
 
 
+def is_bedrock2_frozen_path(rel: Path | str) -> bool:
+    """Return True if `rel` resides in the frozen Bedrock2 library/CLI."""
+    s = rel.as_posix() if isinstance(rel, Path) else rel.replace("\\", "/")
+    return s.startswith(BEDROCK2_FROZEN_PREFIX) or s in BEDROCK2_ROOT_FILES
+
+
 def is_standalone_non_lake_path(rel: Path | str) -> bool:
     """Return True if `rel` is a standalone non-Lake script/fixture `.lean` file."""
     p = rel if isinstance(rel, Path) else Path(rel)
@@ -1137,7 +1145,10 @@ def list_lean_files(
         p.relative_to(root)
         for base in bases if base.is_dir()
         for p in base.rglob("*.lean")
-        if not any(p.relative_to(root).parts[:1] == (ex,) for ex in excludes)
+        if not any(
+            p.relative_to(root).parts[: len(Path(ex).parts)] == Path(ex).parts
+            for ex in excludes
+        )
     }
     return sorted(out)
 
@@ -1411,7 +1422,7 @@ def scan_import_all_sites(
     rel_paths = list_lean_files(
         root,
         *present_roots,
-        excludes=("Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
+        excludes=("Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
     )
     root_str = os.fspath(root)
     work_items = [
@@ -1900,8 +1911,8 @@ def _scan_forbidden_git_index(
 def scan_forbidden_tokens(root: Path) -> list[str]:
     """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
     excludes = (
-        "Kraken", "Kraken*.lean", "Att2Intel.lean", "Bedrock2C.lean",
-        "bv_decide_qbe", "native",
+        "Kraken", "Kraken*.lean", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
+        "Att2Intel.lean", "Bedrock2C.lean", "bv_decide_qbe", "native",
     )
     root_str = os.fspath(root)
     cache_path = _forbidden_scan_cache_path()
@@ -2121,7 +2132,9 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
 
     changed = {
         f for f in changed
-        if not f.startswith("archive/") and not is_kraken_path(f)
+        if not f.startswith("archive/")
+        and not is_kraken_path(f)
+        and not is_bedrock2_frozen_path(f)
     }
 
     tracked_lean: set[str] | None = None
