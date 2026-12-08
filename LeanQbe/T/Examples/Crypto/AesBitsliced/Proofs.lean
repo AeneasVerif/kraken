@@ -9,7 +9,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.WPGenLemmas
-import LeanQbe.T.WPGenConjLemmas
 
 /-!
 # Top-Level Proof Hub & Dynamic DOIT Constant-Time Noninterference (`AesBitsliced.Proofs`)
@@ -44,48 +43,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. World-Parameterized Loop Rules for `wpGen` (`ObsSem.ct`) -/
 
-private theorem wpGen_loop_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {rs ts : List Ty}
-    {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
-    {bodies : Tup (ContG W) [ts] → Blocks Val (ContG W) rs [ts]}
-    {entry : Tup (ContG W) [ts] → Expr Val (ContG W) rs}
-    (Inv : Nat → Tup Val ts → Mem 64 → W → Prop)
-    (hbody : ∀ (J : ContG W ts) n xs m w,
-      (∀ n' ys m' w', n' < n → Inv n' ys m' w' → J ys m' w') →
-      Inv n xs m w →
-      wpGen S Γ Q X (Blocks.get (bodies (J, ())) .here xs) m w)
-    (hentry : ∀ (J : ContG W ts),
-      (∀ n xs m w, Inv n xs m w → J xs m w) →
-      wpGen S Γ Q X (entry (J, ())) m w) :
-    wpGen S Γ Q X (.group (sig := [ts]) bodies entry) m w := by
-  simp only [wpGen]
-  intro Js hc
-  rcases Js with ⟨J, ⟨⟩⟩
-  cases hcons : bodies (J, ()) with
-  | cons b bs =>
-    have hc' : ∀ xs m w, wpGen S Γ Q X (b xs) m w → J xs m w := by
-      rw [hcons] at hc; exact hc.1
-    apply hentry J
-    intro n
-    induction n using Nat.strongRecOn with
-    | _ n ih =>
-      intro xs m w hinv
-      refine hc' xs m w ?_
-      have hb := hbody J n xs m w (fun n' ys m' w' h => ih n' h ys m' w') hinv
-      simpa [hcons] using hb
-
-private theorem wpGen_join_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {rs ts : List Ty}
-    {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
-    {bodies : Tup (ContG W) [ts] → Blocks Val (ContG W) rs [ts]}
-    {entry : Tup (ContG W) [ts] → Expr Val (ContG W) rs}
-    (P : Tup Val ts → Mem 64 → W → Prop)
-    (hbody : ∀ (J : ContG W ts) xs m w, P xs m w →
-      wpGen S Γ Q X (Blocks.get (bodies (J, ())) .here xs) m w)
-    (hentry : ∀ (J : ContG W ts), (∀ xs m w, P xs m w → J xs m w) →
-      wpGen S Γ Q X (entry (J, ())) m w) :
-    wpGen S Γ Q X (.group (sig := [ts]) bodies entry) m w :=
-  wpGen_loop_group (fun _ => P) (fun J _ xs m w _ h => hbody J xs m w h)
-    fun J hJ => hentry J (hJ 0)
-
 private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
     {rs brkTs lpTs : List Ty} {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
     {outerBodies : Tup (ContG W) [brkTs] → Blocks Val (ContG W) rs [brkTs]}
@@ -105,10 +62,23 @@ private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
       (∀ n xs m w, Inv n xs m w → L xs m w) →
       wpGen S Γ Q X (innerEntry (B, ()) (L, ())) m w) :
     wpGen S Γ Q X (.group (sig := [brkTs]) outerBodies
-      (fun oJs => .group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m w :=
-  wpGen_join_group BrkPost hafter fun B hB =>
-    wpGen_loop_group Inv (fun L n xs m w hL hinv => hbody B L n xs m w hB hL hinv)
-      fun L hL => hentry B L hB hL
+      (fun oJs => .group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m w := by
+  rintro ⟨B, ⟨⟩⟩ hBc
+  cases hOB : outerBodies (B, ()) with
+  | cons ob obs =>
+    have hB : ∀ r m' w', BrkPost r m' w' → B r m' w' := fun r m' w' hr =>
+      (hOB ▸ hBc).1 r m' w' (by simpa [hOB] using hafter B r m' w' hr)
+    rintro ⟨L, ⟨⟩⟩ hLc
+    cases hIB : innerBodies (B, ()) (L, ()) with
+    | cons ib ibs =>
+      apply hentry B L hB
+      intro n
+      induction n using Nat.strongRecOn with
+      | _ n ih =>
+        intro xs m' w' hinv
+        exact (hIB ▸ hLc).1 xs m' w' (by
+          simpa [hIB] using hbody B L n xs m' w' hB
+            (fun n' ys m'' w'' h => ih n' h ys m'' w'') hinv)
 
 /-! ## 2. Public Leakage Trace Descriptors & Combinator `ObsSem.ct` Lemmas -/
 
@@ -635,31 +605,12 @@ private theorem callSubWord_ct_step {rs : List Ty}
     fun ⟨sw, ⟨⟩⟩ _ _ ⟨hm1, htr1⟩ => hm1 ▸ htr1 ▸ hk sw,
     fun _ _ _ _ _ hf => False.elim hf⟩
 
-private theorem keyStepStore_ct {rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (rk_buf : BitVec 64) (done : List AesBlock) (remCount : Nat) (remOld : List (BitVec 64))
-    (rcon w0 w1 w2 w3 : BitVec 64) {R : Mem 64 → Prop}
-    (hfit : 64 * (done.length + (remCount + 1)) ≤ 2 ^ 64)
-    (hrem : remOld.length = 8 * (remCount + 1))
-    (hm : (word8Array rk_buf (encodeRks done) ⋆
-           word8Array (rk_buf + BitVec.ofNat 64 (64 * done.length)) remOld ⋆ R) m)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
-    (hk : ∀ (rkNew : AesBlock) u0 u1 u2 u3 m',
-      (word8Array rk_buf (encodeRks (done ++ [rkNew])) ⋆
-       word8Array (rk_buf + BitVec.ofNat 64 (64 * (done.length + 1))) (remOld.drop 8) ⋆ R) m' →
-      wpGen ObsSem.ct aesBitslicedCtEnv Q X (k u0 u1 u2 u3) m'
-        (tr ++ ([.call "aes_sub_word_ct", .call "aes_store_rk_bs"] ++
-          store8Leak (rk_buf + BitVec.ofNat 64 (64 * done.length))))) :
-    wpGen ObsSem.ct aesBitslicedCtEnv Q X
-      (aes128KeyStepStoreK rk_buf (BitVec.ofNat 64 (64 * done.length)) rcon w0 w1 w2 w3 k) m
-      tr := by
-  dsimp only [aes128KeyStepStoreK, callStoreRk4K]
-  refine ⟨rfl, rfl, rfl, rfl, rfl, callSubWord_ct_step _ fun _ => ?_⟩
-  repeat refine ⟨rfl, ?_⟩
-  refine callStoreRk_ct_step rk_buf done remCount remOld _ _ hfit hrem hm _ fun m' hm' => ?_
-  simpa only [List.append_assoc, List.singleton_append] using hk _ _ _ _ _ m' hm'
+private theorem aes128KeyStepStoreK_eq {rs : List Ty} (rk_buf off rcon w0 w1 w2 w3 : BitVec 64)
+    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs) :
+    aes128KeyStepStoreK (V := Val) (L := ContG LeakTrace) rk_buf off rcon w0 w1 w2 w3 k =
+      aes256KeyStepAStoreK (V := Val) (L := ContG LeakTrace) rk_buf off rcon w0 w1 w2 w3 w3 k := rfl
 
-private theorem keyStep256A_ct {rs : List Ty}
+private theorem keyStepA_ct {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (rk_buf : BitVec 64) (done : List AesBlock) (remCount : Nat) (remOld : List (BitVec 64))
     (rcon w0 w1 w2 w3 w7 : BitVec 64) {R : Mem 64 → Prop}
@@ -714,7 +665,8 @@ local macro "ct_kstep" fn:ident rkb:ident rem:num hd:ident k:num hm:ident : tact
 
 local macro "ct_kstepA" rkb:ident rem:num hd:ident k:num hm:ident : tactic =>
   `(tactic| (
-      refine keyStep256A_ct $rkb _ $rem _ _ _ _ _ _ _ (by simp)
+      try rw [aes128KeyStepStoreK_eq]
+      refine keyStepA_ct $rkb _ $rem _ _ _ _ _ _ _ (by simp)
         (by simpa [List.drop_drop] using $hd $k) $hm _ fun _ _ _ _ _ _ $hm => ?_
       simp only [List.nil_append, List.cons_append, List.drop_drop] at $hm:ident))
 
@@ -762,16 +714,16 @@ theorem aes128ExpandKey_isCT :
   change (word8Array rk_buf (encodeRks [rk0]) ⋆ _ ⋆ _) m0 at hm0'
   have hdrop : ∀ (k : Nat), (sec.old.drop (8 * k)).length = 8 * (11 - k) := fun k => by
     rw [List.length_drop, hold]; omega
-  ct_kstep keyStepStore_ct rk_buf 9 hdrop 1 hm0'
-  ct_kstep keyStepStore_ct rk_buf 8 hdrop 2 hm0'
-  ct_kstep keyStepStore_ct rk_buf 7 hdrop 3 hm0'
-  ct_kstep keyStepStore_ct rk_buf 6 hdrop 4 hm0'
-  ct_kstep keyStepStore_ct rk_buf 5 hdrop 5 hm0'
-  ct_kstep keyStepStore_ct rk_buf 4 hdrop 6 hm0'
-  ct_kstep keyStepStore_ct rk_buf 3 hdrop 7 hm0'
-  ct_kstep keyStepStore_ct rk_buf 2 hdrop 8 hm0'
-  ct_kstep keyStepStore_ct rk_buf 1 hdrop 9 hm0'
-  ct_kstep keyStepStore_ct rk_buf 0 hdrop 10 hm0'
+  ct_kstepA rk_buf 9 hdrop 1 hm0'
+  ct_kstepA rk_buf 8 hdrop 2 hm0'
+  ct_kstepA rk_buf 7 hdrop 3 hm0'
+  ct_kstepA rk_buf 6 hdrop 4 hm0'
+  ct_kstepA rk_buf 5 hdrop 5 hm0'
+  ct_kstepA rk_buf 4 hdrop 6 hm0'
+  ct_kstepA rk_buf 3 hdrop 7 hm0'
+  ct_kstepA rk_buf 2 hdrop 8 hm0'
+  ct_kstepA rk_buf 1 hdrop 9 hm0'
+  ct_kstepA rk_buf 0 hdrop 10 hm0'
   simp [wpGen, aes128ExpandKeyLeak, aes128KeyStepsLeak, List.append_assoc]
 
 /-- Two-run noninterference for `$aes128_expand_key` (`<= std3`). -/
