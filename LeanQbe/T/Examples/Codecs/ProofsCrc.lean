@@ -19,6 +19,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
 
@@ -38,7 +39,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Codecs
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 @[expose] public section
@@ -147,17 +148,7 @@ theorem crc32cBitByte_wp (Γ : Env) :
               rw [hk8, hstep]
               exact hQ
 
-private theorem list_getD_set_i32_self (ws : List (BitVec 32)) (i : Nat) (v : BitVec 32)
-    (hi : i < ws.length) :
-    (ws.set i v).getD i 0#32 = v := by
-  simp [List.getD_eq_getElem?_getD, hi]
-
-private theorem list_getD_set_i32_ne (ws : List (BitVec 32)) {i j : Nat} (v : BitVec 32)
-    (hne : j ≠ i) :
-    (ws.set i v).getD j 0#32 = ws.getD j 0#32 := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
-
-/-- `crc32c_init_slice8` satisfies `crc32cInitSlice8Spec`. -/
+/-\- `crc32c_init_slice8` satisfies `crc32cInitSlice8Spec`. -/
 theorem crc32cInitSlice8_wp (Γ : Env)
     (hBit : Env.Has Γ "crc32c_bit_byte" crc32cBitByteSpec) :
     ∀ xs m Q X, crc32cInitSlice8Spec xs m Q X → Func.wp Γ crc32c_init_slice8_body xs m Q X := by
@@ -205,12 +196,10 @@ theorem crc32cInitSlice8_wp (Γ : Env)
                 rw [hi1] at hj
                 by_cases heq : j = i.toNat
                 · subst heq
-                  rw [list_getD_set_i32_self _ _ _ (by omega)]
+                  rw [C0Grind.list_getD_set_eq (by omega)]
                   simp only [crc32cByteBits_eq_step0, crc32cTable, BitVec.zero_xor]
-                  congr 1
-                  apply BitVec.eq_of_toNat_eq
-                  simp [Nat.mod_eq_of_lt hiLt]
-                · rw [list_getD_set_i32_ne _ _ heq]
+                  congr 1; apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hiLt]
+                · rw [C0Grind.list_getD_set_ne (Ne.symm heq)]
                   exact hT0 j (by omega)
           · ftactic =>
               change ¬ i.toNat < 256 at hc
@@ -271,53 +260,27 @@ theorem crc32cInitSlice8_wp (Γ : Env)
                               have hpbIdx :
                                   ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4 =
                                     256 * (k.toNat - 1) + j.toNat := by
-                                have hk0 : (256#64 : BitVec 64).toNat = 256 := rfl
-                                have hk4 : (4#64 : BitVec 64).toNat = 4 := rfl
-                                have hmul : (k * 256#64).toNat = k.toNat * 256 := by
-                                  rw [BitVec.toNat_mul, hk0, Nat.mod_eq_of_lt (by omega)]
-                                have hsub : (k * 256#64 - 256#64).toNat = k.toNat * 256 - 256 := by
-                                  rw [BitVec.toNat_sub_of_le
-                                      (BitVec.le_def.mpr (by rw [hmul, hk0]; omega)),
-                                    hmul, hk0]
-                                have hadd : (k * 256#64 - 256#64 + j).toNat =
-                                    k.toNat * 256 - 256 + j.toNat := by
-                                  rw [BitVec.toNat_add, hsub, Nat.mod_eq_of_lt (by omega)]
-                                rw [BitVec.toNat_mul, hadd, hk4, Nat.mod_eq_of_lt (by omega)]
-                                omega
+                                rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
                               have hbIdx :
                                   ((k * 256#64 + j) * 4#64).toNat / 4 =
                                     256 * k.toNat + j.toNat := by
-                                have hk0 : (256#64 : BitVec 64).toNat = 256 := rfl
-                                have hk4 : (4#64 : BitVec 64).toNat = 4 := rfl
-                                have hmul : (k * 256#64).toNat = k.toNat * 256 := by
-                                  rw [BitVec.toNat_mul, hk0, Nat.mod_eq_of_lt (by omega)]
-                                have hadd : (k * 256#64 + j).toNat = k.toNat * 256 + j.toNat := by
-                                  rw [BitVec.toNat_add, hmul, Nat.mod_eq_of_lt (by omega)]
-                                rw [BitVec.toNat_mul, hadd, hk4, Nat.mod_eq_of_lt (by omega)]
-                                omega
-                              have hprev_eq : ws3.getD (256 * (k.toNat - 1) + j.toNat) 0#32 =
-                                  crc32cTable (k.toNat - 1) j.toNat :=
-                                hPrev (k.toNat - 1) (by omega) j.toNat hjLt
+                                rw [bv64_mul4_div4 (by bv_omega)]; bv_omega
                               let prevVal := ws3.getD (256 * (k.toNat - 1) + j.toNat) 0#32
+                              have hprev_eq : prevVal = crc32cTable (k.toNat - 1) j.toNat :=
+                                hPrev (k.toNat - 1) (by omega) j.toNat hjLt
                               have hlow_lt : (prevVal &&& 255#32).toNat < 256 := by
                                 rw [BitVec.toNat_and,
                                   show (255#32 : BitVec 32).toNat = 255 from rfl]
-                                have hand_le := Nat.and_le_right (n := prevVal.toNat) (m := 255)
-                                omega
+                                have := Nat.and_le_right (n := prevVal.toNat) (m := 255); omega
                               have hlow_eq :
                                   ws3.getD ((prevVal &&& 255#32).setWidth 64).toNat 0#32 =
                                     crc32cTable 0 (prevVal &&& 0xFF#32).toNat := by
-                                have hlt64 : (prevVal &&& 255#32).toNat < 2 ^ 64 := by
-                                  have hlt_255 := (prevVal &&& 255#32).isLt; omega
                                 have hz : 256 * 0 + (prevVal &&& 255#32).toNat =
-                                    ((prevVal &&& 255#32).setWidth 64).toNat := by
-                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64, Nat.mul_zero,
-                                    Nat.zero_add]
-                                rw [← hz]
-                                exact hPrev 0 (by omega) _ hlow_lt
+                                    ((prevVal &&& 255#32).setWidth 64).toNat := by c0_grind
+                                rw [← hz]; exact hPrev 0 (by omega) _ hlow_lt
                               refine ⟨pk, by rw [hpk, hwsLen3], by omega, hm_nxt, ?_, ?_⟩
                               · intro r hr c hc2
-                                rw [pk_h, hbIdx, list_getD_set_i32_ne _ _ (by omega)]
+                                rw [pk_h, hbIdx, C0Grind.list_getD_set_ne (by omega)]
                                 exact hPrev r hr c hc2
                               · intro c hc2
                                 rw [hj1] at hc2
@@ -325,46 +288,30 @@ theorem crc32cInitSlice8_wp (Γ : Env)
                                 by_cases hjc : c = j.toNat
                                 · subst hjc
                                   have hkEq : k.toNat = (k.toNat - 1) + 1 := by omega
-                                  have hget_ws3 : ∀ (a : Nat) (ha : a < ws3.length)
-                                      (hab : a = 256 * (k.toNat - 1) + j.toNat),
-                                      ws3[a]'ha = prevVal := by
-                                    intro a ha hab
-                                    subst hab
-                                    change ws3[256 * (k.toNat - 1) + j.toNat]'ha =
-                                      ws3.getD (256 * (k.toNat - 1) + j.toNat) 0#32
-                                    rw [List.getD_eq_getElem?_getD,
-                                      List.getElem?_eq_getElem ha]
-                                    rfl
-                                  have hget_ws3_low : ∀ (a : Nat) (ha : a < ws3.length)
-                                      (hab : a = (prevVal &&& 255#32).toNat),
-                                      ws3[a]'ha = crc32cTable 0 (prevVal &&& 0xFF#32).toNat := by
-                                    intro a ha hab
-                                    subst hab
-                                    rw [← hlow_eq]
-                                    have hlt_sw : (BitVec.setWidth 64 (prevVal &&& 255#32)).toNat =
-                                        (prevVal &&& 255#32).toNat := by
-                                      have hlt_255 := (prevVal &&& 255#32).isLt
-                                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                                    rw [hlt_sw, List.getD_eq_getElem?_getD,
-                                      List.getElem?_eq_getElem ha]
-                                    rfl
-                                  rw [list_getD_set_i32_self _ _ _ (by rw [hwsLen3]; omega)]
-                                  rw [show crc32cTable k.toNat j.toNat =
-                                    crc32cTable ((k.toNat - 1) + 1) j.toNat by rw [← hkEq]]
-                                  simp only [crc32cTable]
                                   have hidx_lt :
                                       ((k * 256#64 - 256#64 + j) * 4#64).toNat / 4 <
                                         ws3.length := by
                                     rw [hpbIdx, hwsLen3]; omega
+                                  have hget_prev :
+                                      ws3[((k * 256#64 - 256#64 + j) * 4#64).toNat / 4]'hidx_lt =
+                                        prevVal := by
+                                    rw [← C0Grind.list_getD_eq_getElem hidx_lt (d := 0#32), hpbIdx]
                                   have houter : ws3[(ws3[((k * 256#64 - 256#64 + j) *
                                       4#64).toNat / 4]'hidx_lt &&& 255#32).toNat]'(by
-                                      rw [hget_ws3 _ hidx_lt hpbIdx, hwsLen3]; omega) =
-                                      crc32cTable 0 (prevVal &&& 0xFF#32).toNat :=
-                                    hget_ws3_low _ _ (by rw [hget_ws3 _ _ hpbIdx])
-                                  rw [houter, hget_ws3 _ _ hpbIdx, ← hprev_eq]
-                                  simp [crc32cTable, prevVal,
-                                    List.getD_eq_getElem?_getD]
-                                · rw [list_getD_set_i32_ne _ _ (by omega)]
+                                      rw [hget_prev, hwsLen3]; omega) =
+                                      crc32cTable 0 (prevVal &&& 0xFF#32).toNat := by
+                                    rw [← C0Grind.list_getD_eq_getElem (d := 0#32)]
+                                    have hidx_eq : (ws3[((k * 256#64 - 256#64 + j) *
+                                        4#64).toNat / 4]'hidx_lt &&& 255#32).toNat =
+                                        ((prevVal &&& 255#32).setWidth 64).toNat := by
+                                      rw [hget_prev]; c0_grind
+                                    rw [hidx_eq]; exact hlow_eq
+                                  rw [C0Grind.list_getD_set_eq (by rw [hwsLen3]; omega),
+                                    show crc32cTable k.toNat j.toNat =
+                                      crc32cTable ((k.toNat - 1) + 1) j.toNat by rw [← hkEq],
+                                    houter, hget_prev]
+                                  simp only [crc32cTable, ← hprev_eq, Nat.mod_eq_of_lt hlow_lt]
+                                · rw [C0Grind.list_getD_set_ne (by omega)]
                                   exact hCur c (by omega)
                           · tactic =>
                               change ¬ j.toNat < 256 at hc
@@ -390,6 +337,16 @@ theorem crc32cInitSlice8_wp (Γ : Env)
                       rw [hk8] at hTk
                       exact hQ ws2 ml2 ⟨hwsLen2, hTk⟩ hm2
 
+private theorem list_drop_take8 (bs : List UInt8) (idx : Nat) (hb : idx + 8 ≤ bs.length) :
+    (bs.drop idx).take 8 =
+      [bs[idx], bs[idx + 1], bs[idx + 2], bs[idx + 3],
+       bs[idx + 4], bs[idx + 5], bs[idx + 6], bs[idx + 7]] := by
+  apply List.ext_getElem
+  · simp [List.length_take, List.length_drop]; omega
+  · intro i hi _; simp only [List.length_take, List.length_drop] at hi
+    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [List.getElem_drop]
+
 private theorem bv64_ofInt_ofBytes_take8 (bs : List UInt8) (idx : Nat)
     (hb : idx + 8 ≤ bs.length) :
     let q := BitVec.ofInt 64 (Int.ofBytes ((bs.drop idx).take 8))
@@ -400,27 +357,7 @@ private theorem bv64_ofInt_ofBytes_take8 (bs : List UInt8) (idx : Nat)
       ((bs[idx + 4]'(by omega)).toNat + 256 * ((bs[idx + 5]'(by omega)).toNat +
         256 * ((bs[idx + 6]'(by omega)).toNat + 256 * (bs[idx + 7]'(by omega)).toNat)))
     BitVec.setWidth 32 q = w0 ∧ BitVec.setWidth 32 (q >>> 32#64) = w1 := by
-  have hd0 : bs.drop idx = bs[idx] :: bs.drop (idx + 1) := List.drop_eq_getElem_cons (by omega)
-  have hd1 : bs.drop (idx + 1) = bs[idx + 1] :: bs.drop (idx + 2) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd2 : bs.drop (idx + 2) = bs[idx + 2] :: bs.drop (idx + 3) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd3 : bs.drop (idx + 3) = bs[idx + 3] :: bs.drop (idx + 4) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd4 : bs.drop (idx + 4) = bs[idx + 4] :: bs.drop (idx + 5) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd5 : bs.drop (idx + 5) = bs[idx + 5] :: bs.drop (idx + 6) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd6 : bs.drop (idx + 6) = bs[idx + 6] :: bs.drop (idx + 7) :=
-    List.drop_eq_getElem_cons (by omega)
-  have hd7 : bs.drop (idx + 7) = bs[idx + 7] :: bs.drop (idx + 8) :=
-    List.drop_eq_getElem_cons (by omega)
-  have htake : (bs.drop idx).take 8 =
-      [bs[idx], bs[idx + 1], bs[idx + 2], bs[idx + 3],
-       bs[idx + 4], bs[idx + 5], bs[idx + 6], bs[idx + 7]] := by
-    rw [hd0, List.take_succ_cons, hd1, List.take_succ_cons, hd2, List.take_succ_cons,
-      hd3, List.take_succ_cons, hd4, List.take_succ_cons, hd5, List.take_succ_cons,
-      hd6, List.take_succ_cons, hd7, List.take_succ_cons, List.take_zero]
+  have htake := list_drop_take8 bs idx hb
   let lo := bs[idx].toNat + 256 * (bs[idx + 1].toNat +
     256 * (bs[idx + 2].toNat + 256 * bs[idx + 3].toNat))
   let hi := bs[idx + 4].toNat + 256 * (bs[idx + 5].toNat +
@@ -570,33 +507,24 @@ private theorem crc32cBitUpdate_take_add8 (c : BitVec 32) (bs : List UInt8) {i :
     crc32cBitUpdate c (bs.take (i + 8)) =
       crc32cBitUpdate (crc32cBitUpdate c (bs.take i))
         [bs[i], bs[i + 1], bs[i + 2], bs[i + 3], bs[i + 4], bs[i + 5], bs[i + 6], bs[i + 7]] := by
-  have h1 : bs.take (i + 8) = bs.take i ++
-      [bs[i], bs[i + 1], bs[i + 2], bs[i + 3], bs[i + 4], bs[i + 5], bs[i + 6], bs[i + 7]] := by
-    have hs : bs.take (i + 8) = bs.take i ++ (bs.drop i).take 8 := by
-      rw [← List.take_append_drop i (bs.take (i + 8)), List.take_take, Nat.min_eq_left (by omega),
-        List.drop_take, show i + 8 - i = 8 by omega]
-    rw [hs]
-    congr 1
-    have hd0 : bs.drop i = bs[i] :: bs.drop (i + 1) := List.drop_eq_getElem_cons (by omega)
-    have hd1 : bs.drop (i + 1) = bs[i + 1] :: bs.drop (i + 2) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd2 : bs.drop (i + 2) = bs[i + 2] :: bs.drop (i + 3) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd3 : bs.drop (i + 3) = bs[i + 3] :: bs.drop (i + 4) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd4 : bs.drop (i + 4) = bs[i + 4] :: bs.drop (i + 5) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd5 : bs.drop (i + 5) = bs[i + 5] :: bs.drop (i + 6) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd6 : bs.drop (i + 6) = bs[i + 6] :: bs.drop (i + 7) :=
-      List.drop_eq_getElem_cons (by omega)
-    have hd7 : bs.drop (i + 7) = bs[i + 7] :: bs.drop (i + 8) :=
-      List.drop_eq_getElem_cons (by omega)
-    rw [hd0, List.take_succ_cons, hd1, List.take_succ_cons, hd2, List.take_succ_cons,
-      hd3, List.take_succ_cons, hd4, List.take_succ_cons, hd5, List.take_succ_cons,
-      hd6, List.take_succ_cons, hd7, List.take_succ_cons, List.take_zero]
-  rw [h1]
+  have hs : bs.take (i + 8) = bs.take i ++ (bs.drop i).take 8 := by
+    rw [← List.take_append_drop i (bs.take (i + 8)), List.take_take, Nat.min_eq_left (by omega),
+      List.drop_take, show i + 8 - i = 8 by omega]
+  rw [hs, list_drop_take8 bs i hi]
   exact List.foldl_append
+
+private theorem crc32cBitUpdate_byte_step (c : BitVec 32) (bs : List UInt8) {len i : BitVec 64}
+    (hlen : len.toNat ≤ bs.length) (hilt : i.toNat < len.toNat) :
+    crc32cByteBits (crc32cBitUpdate c ((bs.take len.toNat).take i.toNat))
+      ⟨BitVec.ofInt 8 (Int.ofBytes ((bs.drop i.toNat).take 1))⟩ =
+      crc32cBitUpdate c ((bs.take len.toNat).take (i + 1).toNat) := by
+  have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
+  have ht1 : (bs.take len.toNat).take (i.toNat + 1) = bs.take (i.toNat + 1) := by
+    rw [List.take_take, Nat.min_eq_left (by omega)]
+  have ht0 : (bs.take len.toNat).take i.toNat = bs.take i.toNat := by
+    rw [List.take_take, Nat.min_eq_left (by omega)]
+  rw [hi1, ht1, ht0, crc32cBitUpdate_take_succ c bs (by omega)]
+  congr 1; exact UInt8.toNat_inj.mp (bv8_ofInt_ofBytes_take1 bs (by omega))
 
 /-- `crc32c_update_slice8` satisfies `crc32cUpdateSlice8Spec`. -/
 theorem crc32cUpdateSlice8_wp (Γ : Env)
@@ -709,19 +637,8 @@ theorem crc32cUpdateSlice8_wp (Γ : Env)
                         omega
                     · tactic =>
                         have hilt : i.toNat < len.toNat := by bv_omega
-                        have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                          rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
-                        refine ⟨rfl, by omega, ?_⟩
-                        rw [hi1]
-                        have ht1 : (bs.take len.toNat).take (i.toNat + 1) =
-                            bs.take (i.toNat + 1) := by
-                          rw [List.take_take, Nat.min_eq_left (by omega)]
-                        have ht0 : (bs.take len.toNat).take i.toNat = bs.take i.toNat := by
-                          rw [List.take_take, Nat.min_eq_left (by omega)]
-                        rw [ht1, ht0, crc32cBitUpdate_take_succ crc0 bs (by omega)]
-                        congr 1
-                        exact UInt8.toNat_inj.mp (bv8_ofInt_ofBytes_take1 bs (by omega))
+                        have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
+                        refine ⟨rfl, by omega, crc32cBitUpdate_byte_step crc0 bs hlen hilt⟩
                   · tactic =>
                       have hieq : i.toNat = len.toNat := by bv_omega
                       rw [hieq, List.take_take, Nat.min_self]
@@ -839,19 +756,8 @@ theorem crc32cBytes_wp (Γ : Env)
                       omega
                   · tactic =>
                       have hilt : i.toNat < len.toNat := by bv_omega
-                      have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                      refine ⟨rfl, by omega, ?_⟩
-                      rw [hi1]
-                      have ht1 : (bs.take len.toNat).take (i.toNat + 1) =
-                          bs.take (i.toNat + 1) := by
-                        rw [List.take_take, Nat.min_eq_left (by omega)]
-                      have ht0 : (bs.take len.toNat).take i.toNat = bs.take i.toNat := by
-                        rw [List.take_take, Nat.min_eq_left (by omega)]
-                      rw [ht1, ht0, crc32cBitUpdate_take_succ _ bs (by omega)]
-                      congr 1
-                      exact UInt8.toNat_inj.mp (bv8_ofInt_ofBytes_take1 bs (by omega))
+                      have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
+                      refine ⟨rfl, by omega, crc32cBitUpdate_byte_step _ bs hlen hilt⟩
                 · tactic =>
                     have hieq : i.toNat = len.toNat := by bv_omega
                     rw [hieq, List.take_take, Nat.min_self]

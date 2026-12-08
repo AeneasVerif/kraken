@@ -663,6 +663,10 @@ private theorem nat_mod_of_congP {a b : Nat} (h : (a : Int) ≡ₚ (b : Int)) :
     a % p25519 = b % p25519 := by
   simp only [congP, ← Int.natCast_emod] at h; exact Int.ofNat.inj h
 
+private theorem congP_eq_of_congP {a b a' b' : Int}
+    (ha : a ≡ₚ a') (hb : b ≡ₚ b') (heq : a' = b') : a ≡ₚ b :=
+  congP_trans (heq ▸ ha) (congP_symm hb)
+
 private theorem feAdd_congP (a b : Nat) : ((feAdd a b : Nat) : Int) ≡ₚ ((a : Int) + b) := by
   simp only [congP, feAdd, Int.natCast_emod, Int.natCast_add, Int.emod_emod]
 
@@ -688,21 +692,41 @@ private theorem feSqr_congP (a : Nat) : ((feSqr a : Nat) : Int) ≡ₚ ((a : Int
 private theorem ed2D_congP : ((ed2D : Nat) : Int) ≡ₚ (2 * (edD : Int)) := by
   apply congP_nat; simp [ed2D]
 
+private theorem feMul_ed2D_congP (a : Nat) :
+    ((feMul ed2D a : Nat) : Int) ≡ₚ (2 * (edD : Int) * a) :=
+  congP_trans (feMul_congP ed2D a) (congP_mul ed2D_congP (congP_refl _))
+
+local macro "congP_fe" : tactic => `(tactic| (
+  repeat first
+    | with_reducible refine congP_trans (feMul_congP _ _) (congP_mul ?_ ?_)
+    | with_reducible refine congP_trans (feSqr_congP _) (congP_mul ?_ ?_)
+    | with_reducible refine congP_trans (feAdd_congP _ _) (congP_add ?_ ?_)
+    | with_reducible refine congP_trans (feSub_congP _ _) (congP_sub ?_ ?_)
+    | with_reducible refine congP_trans (feNeg_congP _) (congP_neg ?_)
+    | with_reducible refine congP_mul ?_ ?_
+    | with_reducible refine congP_add ?_ ?_
+    | with_reducible refine congP_sub ?_ ?_
+    | with_reducible refine congP_neg ?_
+    | with_reducible exact congP_refl _))
+
 private theorem poly_dbl_curve_eq (x y z t d : Int)
     (hc : y * y ≡ₚ x * x + z * z + d * (t * t)) (ht : x * y ≡ₚ z * t) :
-    let e := 2 * x * y
+    let e := (x + y) * (x + y) - (x * x + y * y)
     let g := y * y - x * x
-    let f := g - 2 * z * z
+    let f := g - (z * z + z * z)
     let h := -(x * x + y * y)
     (g * h) * (g * h) ≡ₚ (e * f) * (e * f) + (f * g) * (f * g) + d * ((e * h) * (e * h)) := by
-  intro e g f h
+  intro e' g f' h
+  let e := 2 * x * y
+  let f := g - 2 * z * z
+  have he_eq : e' = e := by dsimp [e', e]; grind
+  have hf_eq : f' = f := by dsimp [f', f]; grind
+  rw [he_eq, hf_eq]
   have hg : g ≡ₚ z * z + d * (t * t) := by
     have h1 := congP_sub hc (congP_refl (x * x))
-    have heq : (y * y - x * x : Int) = g := rfl
-    have hr : (x * x + z * z + d * (t * t) - x * x : Int) = z * z + d * (t * t) := by omega
-    rw [heq] at h1; rw [hr] at h1; exact h1
+    rwa [show x * x + z * z + d * (t * t) - x * x = z * z + d * (t * t) by omega] at h1
   have hl1 : (g * h) * (g * h) - (f * g) * (f * g) =
-      4 * (g * g) * ((x * x + z * z) * (y * y - z * z)) := by grind
+      4 * (g * g) * ((x * x + z * z) * (y * y - z * z)) := by dsimp [f]; grind
   have hl2 : (x * x + z * z) * (y * y - z * z) =
       (x * y) * (x * y) + (z * z) * ((y * y - x * x) - z * z) := by grind
   have hl3 : (x * y) * (x * y) + (z * z) * ((y * y - x * x) - z * z) ≡ₚ
@@ -714,101 +738,64 @@ private theorem poly_dbl_curve_eq (x y z t d : Int)
       4 * (g * g) * ((z * t) * (z * t) + (z * z) * (d * (t * t))) := by
     rw [hl1, hl2]; exact congP_mul (congP_refl _) hl3
   have hr1 : e * e ≡ₚ 4 * ((z * t) * (z * t)) := by
-    have : e * e = 4 * ((x * y) * (x * y)) := by grind
+    have : e * e = 4 * ((x * y) * (x * y)) := by dsimp [e]; grind
     rw [this]; exact congP_mul (congP_refl _) (congP_mul ht ht)
-  have hr2 : h * h = g * g + 4 * ((x * y) * (x * y)) := by grind
+  have hr2 : h * h = g * g + 4 * ((x * y) * (x * y)) := by dsimp [g, h]; grind
   have hr3 : h * h ≡ₚ g * g + 4 * ((z * t) * (z * t)) := by
     rw [hr2]; exact congP_add (congP_refl _) (congP_mul (congP_refl _) (congP_mul ht ht))
   have hr4 : f * f + d * (h * h) ≡ₚ
       f * f + d * (g * g + 4 * ((z * t) * (z * t))) :=
     congP_add (congP_refl _) (congP_mul (congP_refl _) hr3)
   have hr5 : f * f + d * (g * g + 4 * ((z * t) * (z * t))) =
-      (1 + d) * (g * g) + 4 * (z * z) * (z * z + d * (t * t) - g) := by grind
+      (1 + d) * (g * g) + 4 * (z * z) * (z * z + d * (t * t) - g) := by dsimp [f]; grind
   have hr6 :
       (1 + d) * (g * g) + 4 * (z * z) * (z * z + d * (t * t) - g) ≡ₚ (1 + d) * (g * g) := by
     have hsub : z * z + d * (t * t) - g ≡ₚ 0 := by
-      have h0 := congP_sub (congP_symm hg) (congP_refl g)
-      simpa using h0
-    have hadd :=
+      simpa using congP_sub (congP_symm hg) (congP_refl g)
+    simpa only [Int.mul_zero, Int.add_zero] using
       congP_add (congP_refl ((1 + d) * (g * g))) (congP_mul (congP_refl (4 * (z * z))) hsub)
-    simpa only [Int.mul_zero, Int.add_zero] using hadd
-  have hr7 : (e * f) * (e * f) + d * ((e * h) * (e * h)) = (e * e) * (f * f + d * (h * h)) := by
-    grind
+  have hr7 : (e * f) * (e * f) + d * ((e * h) * (e * h)) =
+      (e * e) * (f * f + d * (h * h)) := by grind
   have hr8 : (e * e) * (f * f + d * (h * h)) ≡ₚ 4 * ((z * t) * (z * t)) * ((1 + d) * (g * g)) :=
-    congP_mul hr1 (hr4.trans (by rw [hr5]; exact hr6))
+    congP_mul hr1 (hr4.trans (hr5 ▸ hr6))
   have heq : 4 * (g * g) * ((z * t) * (z * t) + (z * z) * (d * (t * t))) =
       4 * ((z * t) * (z * t)) * ((1 + d) * (g * g)) := by grind
   have hsubEq : (g * h) * (g * h) - (f * g) * (f * g) ≡ₚ
       (e * f) * (e * f) + d * ((e * h) * (e * h)) := by
     rw [hr7]; exact hl4.trans (heq ▸ congP_symm hr8)
   have hfin := congP_add hsubEq (congP_refl ((f * g) * (f * g)))
-  have h1 : (g * h) * (g * h) - (f * g) * (f * g) + (f * g) * (f * g) = (g * h) * (g * h) := by
-    omega
-  have h2 : (e * f) * (e * f) + d * ((e * h) * (e * h)) + (f * g) * (f * g) =
-      (e * f) * (e * f) + (f * g) * (f * g) + d * ((e * h) * (e * h)) := by omega
-  rw [h1, h2] at hfin; exact hfin
+  rwa [show (g * h) * (g * h) - (f * g) * (f * g) + (f * g) * (f * g) = (g * h) * (g * h) by omega,
+      show (e * f) * (e * f) + d * ((e * h) * (e * h)) + (f * g) * (f * g) =
+        (e * f) * (e * f) + (f * g) * (f * g) + d * ((e * h) * (e * h)) by omega] at hfin
+
+private theorem edPointDouble_comp_congP (P : ExtPoint) :
+    let x := (P.X : Int); let y := (P.Y : Int); let z := (P.Z : Int)
+    let e := (x + y) * (x + y) - (x * x + y * y)
+    let g := y * y - x * x
+    let f := g - (z * z + z * z)
+    let h := -(x * x + y * y)
+    ((edPointDouble P).X : Int) ≡ₚ e * f ∧ ((edPointDouble P).Y : Int) ≡ₚ g * h ∧
+    ((edPointDouble P).Z : Int) ≡ₚ f * g ∧ ((edPointDouble P).T : Int) ≡ₚ e * h := by
+  dsimp only [edPointDouble]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> congP_fe
 
 theorem edPointDouble_onCurve {P : ExtPoint} (hP : P.OnCurve) :
     (edPointDouble P).OnCurve := by
   rcases hP with ⟨_, _, _, _, hPc, hPt⟩
+  have ⟨hX, hY, hZ, hT⟩ := edPointDouble_comp_congP P
   refine ⟨feMul_lt _ _, feMul_lt _ _, feMul_lt _ _, feMul_lt _ _, ?_, ?_⟩
-  · dsimp only [edPointDouble]
-    apply nat_mod_of_congP
-    have ha := feSqr_congP P.X
-    have hb := feSqr_congP P.Y
-    have hz2 := feSqr_congP P.Z
-    have hc := congP_trans (feAdd_congP _ _) (congP_add hz2 hz2)
-    have hh0 := congP_trans (feAdd_congP _ _) (congP_add ha hb)
-    have hs := congP_trans (feSqr_congP _) (congP_mul (feAdd_congP P.X P.Y) (feAdd_congP P.X P.Y))
-    have he0 : ((feSub (feSqr (feAdd P.X P.Y)) (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int) ≡ₚ
-        2 * (P.X : Int) * P.Y := by
-      have hsub := congP_trans (feSub_congP _ _) (congP_sub hs hh0)
-      have hring : ((P.X : Int) + P.Y) * ((P.X : Int) + P.Y) - ((P.X : Int) * P.X + P.Y * P.Y) =
-          2 * (P.X : Int) * P.Y := by grind
-      rwa [hring] at hsub
-    have hg := congP_trans (feSub_congP _ _) (congP_sub hb ha)
-    have hf := congP_trans (feSub_congP _ _) (congP_sub hg hc)
-    have hf' :
-        ((feSub (feSub (feSqr P.Y) (feSqr P.X)) (feAdd (feSqr P.Z) (feSqr P.Z)) : Nat) : Int)
-        ≡ₚ ((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) := by
-      have hr : (P.Y : Int) * P.Y - P.X * P.X - (P.Z * P.Z + P.Z * P.Z) =
-          (P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z := by grind
-      rwa [hr] at hf
-    have hh := congP_trans (feNeg_congP _) (congP_neg hh0)
-    have hcP : (P.Y : Int) * P.Y ≡ₚ P.X * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) := by
-      have := congP_nat hPc; simpa [Int.natCast_add, Int.natCast_mul] using this
-    have htP : (P.X : Int) * P.Y ≡ₚ P.Z * P.T := by
-      have := congP_nat hPt; simpa [Int.natCast_mul] using this
-    have hpoly := poly_dbl_curve_eq P.X P.Y P.Z P.T edD hcP htP
-    have hX := congP_trans (feMul_congP _ _) (congP_mul he0 hf')
-    have hY := congP_trans (feMul_congP _ _) (congP_mul hg hh)
-    have hZ := congP_trans (feMul_congP _ _) (congP_mul hf' hg)
-    have hT := congP_trans (feMul_congP _ _) (congP_mul he0 hh)
-    have hl := congP_mul hY hY
-    have hr := congP_add (congP_add (congP_mul hX hX) (congP_mul hZ hZ))
-      (congP_mul (congP_refl (edD : Int)) (congP_mul hT hT))
+  · apply nat_mod_of_congP
     simp only [Int.natCast_add, Int.natCast_mul]
-    exact congP_trans hl (congP_trans hpoly (congP_symm hr))
-  · dsimp only [edPointDouble]
-    apply nat_mod_of_congP
-    simp only [Int.natCast_mul]
-    refine congP_trans (congP_mul (feMul_congP _ _) (feMul_congP _ _)) ?_
-    have hm2 := congP_mul (feMul_congP
-      (feSub (feSub (feSqr P.Y) (feSqr P.X)) (feAdd (feSqr P.Z) (feSqr P.Z)))
-      (feSub (feSqr P.Y) (feSqr P.X)))
-      (feMul_congP
-        (feSub (feSqr (feAdd P.X P.Y)) (feAdd (feSqr P.X) (feSqr P.Y)))
-        (feNeg (feAdd (feSqr P.X) (feSqr P.Y))))
-    have heq :
-        (((feSub (feSqr (feAdd P.X P.Y)) (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int) *
-         ((feSub (feSub (feSqr P.Y) (feSqr P.X)) (feAdd (feSqr P.Z) (feSqr P.Z)) : Nat) : Int)) *
-        (((feSub (feSqr P.Y) (feSqr P.X) : Nat) : Int) *
-         ((feNeg (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int)) =
-        (((feSub (feSub (feSqr P.Y) (feSqr P.X)) (feAdd (feSqr P.Z) (feSqr P.Z)) : Nat) : Int) *
-         ((feSub (feSqr P.Y) (feSqr P.X) : Nat) : Int)) *
-        (((feSub (feSqr (feAdd P.X P.Y)) (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int) *
-         ((feNeg (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int)) := by grind
-    exact heq ▸ congP_symm hm2
+    have hcP : (P.Y : Int) * P.Y ≡ₚ P.X * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) := by
+      simpa [Int.natCast_add, Int.natCast_mul] using congP_nat hPc
+    have htP : (P.X : Int) * P.Y ≡ₚ P.Z * P.T := by simpa [Int.natCast_mul] using congP_nat hPt
+    have hpoly := poly_dbl_curve_eq P.X P.Y P.Z P.T edD hcP htP
+    dsimp only at hpoly
+    refine congP_trans (congP_mul hY hY) (congP_trans hpoly (congP_symm ?_))
+    exact congP_add (congP_add (congP_mul hX hX) (congP_mul hZ hZ))
+      (congP_mul (congP_refl _) (congP_mul hT hT))
+  · apply nat_mod_of_congP; simp only [Int.natCast_mul]
+    exact congP_eq_of_congP (congP_mul hX hY) (congP_mul hZ hT) (by grind)
 
 private theorem poly_add_curve_eq (x1 y1 z1 t1 x2 y2 z2 t2 d : Int)
     (hc1 : y1 * y1 ≡ₚ x1 * x1 + z1 * z1 + d * (t1 * t1)) (ht1 : x1 * y1 ≡ₚ z1 * t1)
@@ -912,268 +899,156 @@ private theorem poly_add_curve_eq (x1 y1 z1 t1 x2 y2 z2 t2 d : Int)
       (F * G) * (F * G) + d * ((E * H) * (E * H)) := by rw [hId2]; omega
   rw [hLsimp, hRsimp] at hMain
   have hfin := congP_add hMain (congP_refl ((E * F) * (E * F)))
-  have h1 : (G * H) * (G * H) - (E * F) * (E * F) + (E * F) * (E * F) = (G * H) * (G * H) := by
-    omega
-  have h2 : (F * G) * (F * G) + d * ((E * H) * (E * H)) + (E * F) * (E * F) =
-      (E * F) * (E * F) + (F * G) * (F * G) + d * ((E * H) * (E * H)) := by omega
-  rw [h1, h2] at hfin; exact hfin
+  rwa [show (G * H) * (G * H) - (E * F) * (E * F) + (E * F) * (E * F) = (G * H) * (G * H) by
+        omega,
+      show (F * G) * (F * G) + d * ((E * H) * (E * H)) + (E * F) * (E * F) =
+        (E * F) * (E * F) + (F * G) * (F * G) + d * ((E * H) * (E * H)) by omega] at hfin
+
+private theorem feAdd_mul_self_congP (a b : Nat) :
+    ((feAdd (feMul a b) (feMul a b) : Nat) : Int) ≡ₚ (2 * (a : Int) * b) := by
+  have h := congP_trans (feAdd_congP _ _) (congP_add (feMul_congP a b) (feMul_congP a b))
+  rwa [show (a : Int) * b + a * b = 2 * a * b by grind] at h
 
 theorem edPointAdd_onCurve {P Q : ExtPoint} (hP : P.OnCurve) (hQ : Q.OnCurve) :
     (edPointAdd P Q).OnCurve := by
   rcases hP with ⟨_, _, _, _, hPc, hPt⟩
   rcases hQ with ⟨_, _, _, _, hQc, hQt⟩
+  have hD : ((feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z) : Nat) : Int) ≡ₚ 2 * (P.Z : Int) * Q.Z :=
+    feAdd_mul_self_congP P.Z Q.Z
+  have hC : ((feMul (feMul ed2D P.T) Q.T : Nat) : Int) ≡ₚ 2 * (edD : Int) * P.T * Q.T := by
+    have h1 := congP_trans (feMul_congP _ Q.T) (congP_mul (feMul_ed2D_congP P.T) (congP_refl _))
+    rwa [show (2 * (edD : Int) * P.T) * Q.T = 2 * (edD : Int) * P.T * Q.T by ac_rfl] at h1
+  have hF := congP_trans (feSub_congP _ _) (congP_sub hD hC)
+  have hG := congP_trans (feAdd_congP _ _) (congP_add hD hC)
+  have hA : ((feMul (feSub P.Y P.X) (feSub Q.Y Q.X) : Nat) : Int) ≡ₚ
+      ((P.Y : Int) - P.X) * (Q.Y - Q.X) := by congP_fe
+  have hB : ((feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X) : Nat) : Int) ≡ₚ
+      ((P.Y : Int) + P.X) * (Q.Y + Q.X) := by congP_fe
+  have hE := congP_trans (feSub_congP _ _) (congP_sub hB hA)
+  have hH := congP_trans (feAdd_congP _ _) (congP_add hB hA)
+  have hX := congP_trans (feMul_congP _ _) (congP_mul hE hF)
+  have hY := congP_trans (feMul_congP _ _) (congP_mul hG hH)
+  have hZ := congP_trans (feMul_congP _ _) (congP_mul hF hG)
+  have hT := congP_trans (feMul_congP _ _) (congP_mul hE hH)
   refine ⟨feMul_lt _ _, feMul_lt _ _, feMul_lt _ _, feMul_lt _ _, ?_, ?_⟩
-  · dsimp only [edPointAdd]
-    apply nat_mod_of_congP
-    have ha := congP_trans (feMul_congP _ _)
-      (congP_mul (feSub_congP P.Y P.X) (feSub_congP Q.Y Q.X))
-    have hb := congP_trans (feMul_congP _ _)
-      (congP_mul (feAdd_congP P.Y P.X) (feAdd_congP Q.Y Q.X))
-    have hc := congP_trans (feMul_congP _ _)
-      (congP_mul (congP_trans (feMul_congP ed2D P.T) (congP_mul ed2D_congP (congP_refl _)))
-        (congP_refl (Q.T : Int)))
-    have hc' : ((feMul (feMul ed2D P.T) Q.T : Nat) : Int) ≡ₚ
-        2 * (edD : Int) * P.T * Q.T := by
-      have : (2 * (edD : Int) * P.T) * Q.T = 2 * edD * P.T * Q.T := by grind
-      rwa [this] at hc
-    have hzz := feMul_congP P.Z Q.Z
-    have hd := congP_trans (feAdd_congP _ _) (congP_add hzz hzz)
-    have hd' :
-        ((feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z) : Nat) : Int) ≡ₚ 2 * (P.Z : Int) * Q.Z := by
-      have : (P.Z : Int) * Q.Z + P.Z * Q.Z = 2 * P.Z * Q.Z := by grind
-      rwa [this] at hd
-    have he := congP_trans (feSub_congP _ _) (congP_sub hb ha)
-    have hf := congP_trans (feSub_congP _ _) (congP_sub hd' hc')
-    have hg := congP_trans (feAdd_congP _ _) (congP_add hd' hc')
-    have hh := congP_trans (feAdd_congP _ _) (congP_add hb ha)
+  · dsimp only [edPointAdd]; apply nat_mod_of_congP; simp only [Int.natCast_add, Int.natCast_mul]
     have hcP : (P.Y : Int) * P.Y ≡ₚ P.X * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) := by
-      have := congP_nat hPc; simpa [Int.natCast_add, Int.natCast_mul] using this
-    have htP : (P.X : Int) * P.Y ≡ₚ P.Z * P.T := by
-      have := congP_nat hPt; simpa [Int.natCast_mul] using this
+      simpa [Int.natCast_add, Int.natCast_mul] using congP_nat hPc
+    have htP : (P.X : Int) * P.Y ≡ₚ P.Z * P.T := by simpa [Int.natCast_mul] using congP_nat hPt
     have hcQ : (Q.Y : Int) * Q.Y ≡ₚ Q.X * Q.X + Q.Z * Q.Z + (edD : Int) * (Q.T * Q.T) := by
-      have := congP_nat hQc; simpa [Int.natCast_add, Int.natCast_mul] using this
-    have htQ : (Q.X : Int) * Q.Y ≡ₚ Q.Z * Q.T := by
-      have := congP_nat hQt; simpa [Int.natCast_mul] using this
+      simpa [Int.natCast_add, Int.natCast_mul] using congP_nat hQc
+    have htQ : (Q.X : Int) * Q.Y ≡ₚ Q.Z * Q.T := by simpa [Int.natCast_mul] using congP_nat hQt
     have hpoly := poly_add_curve_eq P.X P.Y P.Z P.T Q.X Q.Y Q.Z Q.T edD hcP htP hcQ htQ
-    have hX := congP_trans (feMul_congP _ _) (congP_mul he hf)
-    have hY := congP_trans (feMul_congP _ _) (congP_mul hg hh)
-    have hZ := congP_trans (feMul_congP _ _) (congP_mul hf hg)
-    have hT := congP_trans (feMul_congP _ _) (congP_mul he hh)
-    have hl := congP_mul hY hY
-    have hr := congP_add (congP_add (congP_mul hX hX) (congP_mul hZ hZ))
-      (congP_mul (congP_refl (edD : Int)) (congP_mul hT hT))
-    simp only [Int.natCast_add, Int.natCast_mul]
-    exact congP_trans hl (congP_trans hpoly (congP_symm hr))
-  · dsimp only [edPointAdd]
-    apply nat_mod_of_congP
-    simp only [Int.natCast_mul]
-    refine congP_trans (congP_mul (feMul_congP _ _) (feMul_congP _ _)) ?_
-    have hm2 := congP_mul (feMul_congP
-      (feSub (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z)) (feMul (feMul ed2D P.T) Q.T))
-      (feAdd (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z)) (feMul (feMul ed2D P.T) Q.T)))
-      (feMul_congP
-        (feSub (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X)) (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)))
-        (feAdd (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X)) (feMul (feSub P.Y P.X) (feSub Q.Y Q.X))))
-    have heq :
-        (((feSub (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-            (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) *
-         ((feSub (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-            (feMul (feMul ed2D P.T) Q.T) : Nat) : Int)) *
-        (((feAdd (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-            (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) *
-         ((feAdd (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-            (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int)) =
-        (((feSub (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-            (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) *
-         ((feAdd (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-            (feMul (feMul ed2D P.T) Q.T) : Nat) : Int)) *
-        (((feSub (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-            (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) *
-         ((feAdd (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-            (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int)) := by grind
-    exact heq ▸ congP_symm hm2
+    dsimp only at hpoly
+    exact congP_trans (congP_mul hY hY) (congP_trans hpoly (congP_symm
+      (congP_add (congP_add (congP_mul hX hX) (congP_mul hZ hZ))
+        (congP_mul (congP_refl (edD : Int)) (congP_mul hT hT)))))
+  · dsimp only [edPointAdd]; apply nat_mod_of_congP; simp only [Int.natCast_mul]
+    exact congP_eq_of_congP (congP_mul hX hY) (congP_mul hZ hT) (by ac_rfl)
 
 private theorem edPointAdd_comp_congP (P Q : ExtPoint) :
-    let x1 : Int := P.X; let y1 : Int := P.Y; let z1 : Int := P.Z; let t1 : Int := P.T
-    let x2 : Int := Q.X; let y2 : Int := Q.Y; let z2 : Int := Q.Z; let t2 : Int := Q.T
-    let e := 2 * (x1 * y2 + y1 * x2)
-    let h := 2 * (y1 * y2 + x1 * x2)
-    let f := 2 * (z1 * z2 - (edD : Int) * t1 * t2)
-    let g := 2 * (z1 * z2 + (edD : Int) * t1 * t2)
-    (((edPointAdd P Q).X : Nat) : Int) ≡ₚ e * f ∧
-    (((edPointAdd P Q).Y : Nat) : Int) ≡ₚ g * h ∧
-    (((edPointAdd P Q).Z : Nat) : Int) ≡ₚ f * g := by
-  intro x1 y1 z1 t1 x2 y2 z2 t2 e h f g
-  have ha := congP_trans (feMul_congP _ _) (congP_mul (feSub_congP P.Y P.X) (feSub_congP Q.Y Q.X))
-  have hb := congP_trans (feMul_congP _ _) (congP_mul (feAdd_congP P.Y P.X) (feAdd_congP Q.Y Q.X))
-  have hc := congP_trans (feMul_congP _ _)
-    (congP_mul (congP_trans (feMul_congP ed2D P.T) (congP_mul ed2D_congP (congP_refl _)))
-      (congP_refl (Q.T : Int)))
-  have hzz := feMul_congP P.Z Q.Z
-  have hd := congP_trans (feAdd_congP _ _) (congP_add hzz hzz)
-  have he : ((feSub (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-      (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) ≡ₚ e := by
-    have hsub := congP_trans (feSub_congP _ _) (congP_sub hb ha)
-    have hring : (y1 + x1) * (y2 + x2) - (y1 - x1) * (y2 - x2) = e := by dsimp only [e]; grind
-    rwa [hring] at hsub
-  have hh : ((feAdd (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
-      (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) ≡ₚ h := by
-    have hadd := congP_trans (feAdd_congP _ _) (congP_add hb ha)
-    have hring : (y1 + x1) * (y2 + x2) + (y1 - x1) * (y2 - x2) = h := by dsimp only [h]; grind
-    rwa [hring] at hadd
-  have hf : ((feSub (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-      (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) ≡ₚ f := by
-    have hsub := congP_trans (feSub_congP _ _) (congP_sub hd hc)
-    have hring : z1 * z2 + z1 * z2 - 2 * (edD : Int) * t1 * t2 = f := by dsimp only [f]; grind
-    rwa [hring] at hsub
-  have hg : ((feAdd (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
-      (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) ≡ₚ g := by
-    have hadd := congP_trans (feAdd_congP _ _) (congP_add hd hc)
-    have hring : z1 * z2 + z1 * z2 + 2 * (edD : Int) * t1 * t2 = g := by dsimp only [g]; grind
-    rwa [hring] at hadd
-  refine ⟨congP_trans (feMul_congP _ _) (congP_mul he hf),
-    congP_trans (feMul_congP _ _) (congP_mul hg hh),
-    congP_trans (feMul_congP _ _) (congP_mul hf hg)⟩
+    (((edPointAdd P Q).X : Nat) : Int) ≡ₚ
+      2 * ((P.X : Int) * Q.Y + P.Y * Q.X) * (2 * (P.Z * Q.Z - edD * P.T * Q.T)) ∧
+    (((edPointAdd P Q).Y : Nat) : Int) ≡ₚ
+      2 * ((P.Z : Int) * Q.Z + edD * P.T * Q.T) * (2 * (P.Y * Q.Y + P.X * Q.X)) ∧
+    (((edPointAdd P Q).Z : Nat) : Int) ≡ₚ
+      2 * ((P.Z : Int) * Q.Z - edD * P.T * Q.T) * (2 * (P.Z * Q.Z + edD * P.T * Q.T)) := by
+  dsimp only [edPointAdd]
+  have hD := feAdd_mul_self_congP P.Z Q.Z
+  have hC : ((feMul (feMul ed2D P.T) Q.T : Nat) : Int) ≡ₚ 2 * (edD : Int) * P.T * Q.T := by
+    have h1 := congP_trans (feMul_congP _ Q.T) (congP_mul (feMul_ed2D_congP P.T) (congP_refl _))
+    rwa [show (2 * (edD : Int) * P.T) * Q.T = 2 * (edD : Int) * P.T * Q.T by ac_rfl] at h1
+  have hA : ((feMul (feSub P.Y P.X) (feSub Q.Y Q.X) : Nat) : Int) ≡ₚ
+      ((P.Y : Int) - P.X) * (Q.Y - Q.X) := by congP_fe
+  have hB : ((feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X) : Nat) : Int) ≡ₚ
+      ((P.Y : Int) + P.X) * (Q.Y + Q.X) := by congP_fe
+  have hE : ((feSub (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
+        (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) ≡ₚ
+      2 * ((P.X : Int) * Q.Y + P.Y * Q.X) := by
+    have h := congP_trans (feSub_congP _ _) (congP_sub hB hA)
+    rwa [show ((P.Y : Int) + P.X) * (Q.Y + Q.X) - (P.Y - P.X) * (Q.Y - Q.X) =
+      2 * ((P.X : Int) * Q.Y + P.Y * Q.X) by grind] at h
+  have hH : ((feAdd (feMul (feAdd P.Y P.X) (feAdd Q.Y Q.X))
+        (feMul (feSub P.Y P.X) (feSub Q.Y Q.X)) : Nat) : Int) ≡ₚ
+      2 * ((P.Y : Int) * Q.Y + P.X * Q.X) := by
+    have h := congP_trans (feAdd_congP _ _) (congP_add hB hA)
+    rwa [show ((P.Y : Int) + P.X) * (Q.Y + Q.X) + (P.Y - P.X) * (Q.Y - Q.X) =
+      2 * ((P.Y : Int) * Q.Y + P.X * Q.X) by grind] at h
+  have hF : ((feSub (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
+        (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) ≡ₚ
+      2 * ((P.Z : Int) * Q.Z - edD * P.T * Q.T) := by
+    have h := congP_trans (feSub_congP _ _) (congP_sub hD hC)
+    rwa [show 2 * (P.Z : Int) * Q.Z - 2 * edD * P.T * Q.T =
+      2 * ((P.Z : Int) * Q.Z - edD * P.T * Q.T) by grind] at h
+  have hG : ((feAdd (feAdd (feMul P.Z Q.Z) (feMul P.Z Q.Z))
+        (feMul (feMul ed2D P.T) Q.T) : Nat) : Int) ≡ₚ
+      2 * ((P.Z : Int) * Q.Z + edD * P.T * Q.T) := by
+    have h := congP_trans (feAdd_congP _ _) (congP_add hD hC)
+    rwa [show 2 * (P.Z : Int) * Q.Z + 2 * edD * P.T * Q.T =
+      2 * ((P.Z : Int) * Q.Z + edD * P.T * Q.T) by grind] at h
+  exact ⟨congP_trans (feMul_congP _ _) (congP_mul hE hF),
+    congP_trans (feMul_congP _ _) (congP_mul hG hH),
+    congP_trans (feMul_congP _ _) (congP_mul hF hG)⟩
 
 theorem edPointAdd_neutral_left (P : ExtPoint) :
     (edPointAdd edPointNeutral P).Equiv P := by
   have ⟨hX, hY, hZ⟩ := edPointAdd_comp_congP edPointNeutral P
-  dsimp only [edPointNeutral] at hX hY hZ
-  simp only [Int.natCast_zero, Int.natCast_one] at hX hY hZ
-  have he : 2 * (0 * (P.Y : Int) + 1 * P.X) = 2 * P.X := by grind
-  have hh : 2 * (1 * (P.Y : Int) + 0 * P.X) = 2 * P.Y := by grind
-  have hf : 2 * (1 * (P.Z : Int) - (edD : Int) * 0 * P.T) = 2 * P.Z := by grind
-  have hg : 2 * (1 * (P.Z : Int) + (edD : Int) * 0 * P.T) = 2 * P.Z := by grind
-  rw [he, hf] at hX; rw [hg, hh] at hY; rw [hf, hg] at hZ
+  dsimp only [edPointNeutral] at hX hY hZ; simp only [Int.natCast_zero, Int.natCast_one] at hX hY hZ
   constructor <;> apply nat_mod_of_congP <;> simp only [Int.natCast_mul]
-  · exact congP_trans (congP_mul hX (congP_refl (P.Z : Int)))
-      (by have : (2 * (P.X : Int)) * (2 * P.Z) * P.Z = P.X * (2 * P.Z * (2 * P.Z)) := by grind
-          exact this ▸ congP_symm (congP_mul (congP_refl (P.X : Int)) hZ))
-  · exact congP_trans (congP_mul hY (congP_refl (P.Z : Int)))
-      (by have : (2 * (P.Z : Int)) * (2 * P.Y) * P.Z = P.Y * (2 * P.Z * (2 * P.Z)) := by grind
-          exact this ▸ congP_symm (congP_mul (congP_refl (P.Y : Int)) hZ))
+  · exact congP_eq_of_congP (congP_mul hX (congP_refl (P.Z : Int)))
+      (congP_mul (congP_refl (P.X : Int)) hZ) (by grind)
+  · exact congP_eq_of_congP (congP_mul hY (congP_refl (P.Z : Int)))
+      (congP_mul (congP_refl (P.Y : Int)) hZ) (by grind)
 
 theorem edPointAdd_neutral_right (P : ExtPoint) :
     (edPointAdd P edPointNeutral).Equiv P := by
   have ⟨hX, hY, hZ⟩ := edPointAdd_comp_congP P edPointNeutral
-  dsimp only [edPointNeutral] at hX hY hZ
-  simp only [Int.natCast_zero, Int.natCast_one] at hX hY hZ
-  have he : 2 * ((P.X : Int) * 1 + P.Y * 0) = 2 * P.X := by grind
-  have hh : 2 * ((P.Y : Int) * 1 + P.X * 0) = 2 * P.Y := by grind
-  have hf : 2 * ((P.Z : Int) * 1 - (edD : Int) * P.T * 0) = 2 * P.Z := by grind
-  have hg : 2 * ((P.Z : Int) * 1 + (edD : Int) * P.T * 0) = 2 * P.Z := by grind
-  rw [he, hf] at hX; rw [hg, hh] at hY; rw [hf, hg] at hZ
+  dsimp only [edPointNeutral] at hX hY hZ; simp only [Int.natCast_zero, Int.natCast_one] at hX hY hZ
   constructor <;> apply nat_mod_of_congP <;> simp only [Int.natCast_mul]
-  · exact congP_trans (congP_mul hX (congP_refl (P.Z : Int)))
-      (by have : (2 * (P.X : Int)) * (2 * P.Z) * P.Z = P.X * (2 * P.Z * (2 * P.Z)) := by grind
-          exact this ▸ congP_symm (congP_mul (congP_refl (P.X : Int)) hZ))
-  · exact congP_trans (congP_mul hY (congP_refl (P.Z : Int)))
-      (by have : (2 * (P.Z : Int)) * (2 * P.Y) * P.Z = P.Y * (2 * P.Z * (2 * P.Z)) := by grind
-          exact this ▸ congP_symm (congP_mul (congP_refl (P.Y : Int)) hZ))
+  · exact congP_eq_of_congP (congP_mul hX (congP_refl (P.Z : Int)))
+      (congP_mul (congP_refl (P.X : Int)) hZ) (by grind)
+  · exact congP_eq_of_congP (congP_mul hY (congP_refl (P.Z : Int)))
+      (congP_mul (congP_refl (P.Y : Int)) hZ) (by grind)
 
 theorem edPointAdd_comm (P Q : ExtPoint) :
     (edPointAdd P Q).Equiv (edPointAdd Q P) := by
   have ⟨hX1, hY1, hZ1⟩ := edPointAdd_comp_congP P Q
   have ⟨hX2, hY2, hZ2⟩ := edPointAdd_comp_congP Q P
-  have he : (2 * ((P.X : Int) * Q.Y + P.Y * Q.X)) * (2 * (P.Z * Q.Z - edD * P.T * Q.T)) =
-      (2 * ((Q.X : Int) * P.Y + Q.Y * P.X)) * (2 * (Q.Z * P.Z - edD * Q.T * P.T)) := by grind
-  have hy : (2 * ((P.Z : Int) * Q.Z + edD * P.T * Q.T)) * (2 * (P.Y * Q.Y + P.X * Q.X)) =
-      (2 * ((Q.Z : Int) * P.Z + edD * Q.T * P.T)) * (2 * (Q.Y * P.Y + Q.X * P.X)) := by grind
-  have hz : (2 * ((P.Z : Int) * Q.Z - edD * P.T * Q.T)) * (2 * (P.Z * Q.Z + edD * P.T * Q.T)) =
-      (2 * ((Q.Z : Int) * P.Z - edD * Q.T * P.T)) *
-        (2 * (Q.Z * P.Z + edD * Q.T * P.T)) := by grind
   constructor <;> apply nat_mod_of_congP <;> simp only [Int.natCast_mul]
-  · exact congP_trans (congP_mul hX1 hZ2) (he ▸ hz ▸ congP_symm (congP_mul hX2 hZ1))
-  · exact congP_trans (congP_mul hY1 hZ2) (hy ▸ hz ▸ congP_symm (congP_mul hY2 hZ1))
+  · exact congP_eq_of_congP (congP_mul hX1 hZ2) (congP_mul hX2 hZ1) (by grind)
+  · exact congP_eq_of_congP (congP_mul hY1 hZ2) (congP_mul hY2 hZ1) (by grind)
 
 theorem edPointDouble_eq_add_self {P : ExtPoint} (hP : P.OnCurve) :
     (edPointDouble P).Equiv (edPointAdd P P) := by
   rcases hP with ⟨_, _, _, _, hPc, _⟩
   have ⟨hXa, hYa, hZa⟩ := edPointAdd_comp_congP P P
   have hcP : (edD : Int) * P.T * P.T ≡ₚ (P.Y : Int) * P.Y - P.X * P.X - P.Z * P.Z := by
-    have h0 := congP_nat hPc
     have h1 : (P.Y : Int) * P.Y ≡ₚ P.X * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) := by
-      simpa [Int.natCast_add, Int.natCast_mul] using h0
+      simpa [Int.natCast_add, Int.natCast_mul] using congP_nat hPc
     have h2 := congP_sub h1 (congP_refl ((P.X : Int) * P.X + P.Z * P.Z))
-    have hring1 : (P.X : Int) * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) -
-        (P.X * P.X + P.Z * P.Z) = (edD : Int) * P.T * P.T := by grind
-    have hring2 : (P.Y : Int) * P.Y - ((P.X : Int) * P.X + P.Z * P.Z) =
-        (P.Y : Int) * P.Y - P.X * P.X - P.Z * P.Z := by grind
-    rw [hring1, hring2] at h2; exact congP_symm h2
-  have ha := feSqr_congP P.X
-  have hb := feSqr_congP P.Y
-  have hz2 := feSqr_congP P.Z
-  have hc := congP_trans (feAdd_congP _ _) (congP_add hz2 hz2)
-  have hh0 := congP_trans (feAdd_congP _ _) (congP_add ha hb)
-  have hs := congP_trans (feSqr_congP _) (congP_mul (feAdd_congP P.X P.Y) (feAdd_congP P.X P.Y))
-  have he0 : ((feSub (feSqr (feAdd P.X P.Y)) (feAdd (feSqr P.X) (feSqr P.Y)) : Nat) : Int) ≡ₚ
-      2 * (P.X : Int) * P.Y := by
-    have hsub := congP_trans (feSub_congP _ _) (congP_sub hs hh0)
-    have hring : ((P.X : Int) + P.Y) * ((P.X : Int) + P.Y) - ((P.X : Int) * P.X + P.Y * P.Y) =
-        2 * (P.X : Int) * P.Y := by grind
-    rwa [hring] at hsub
-  have hg := congP_trans (feSub_congP _ _) (congP_sub hb ha)
-  have hf := congP_trans (feSub_congP _ _) (congP_sub hg hc)
-  have hf' : ((feSub (feSub (feSqr P.Y) (feSqr P.X)) (feAdd (feSqr P.Z) (feSqr P.Z)) : Nat) : Int)
-      ≡ₚ ((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) := by
-    have hr : (P.Y : Int) * P.Y - P.X * P.X - (P.Z * P.Z + P.Z * P.Z) =
-        (P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z := by grind
-    rwa [hr] at hf
-  have hh := congP_trans (feNeg_congP _) (congP_neg hh0)
-  have hXd := congP_trans (feMul_congP _ _) (congP_mul he0 hf')
-  have hYd := congP_trans (feMul_congP _ _) (congP_mul hg hh)
-  have hZd := congP_trans (feMul_congP _ _) (congP_mul hf' hg)
-  have hFa : 2 * ((P.Z : Int) * P.Z - edD * P.T * P.T) ≡ₚ
-      -2 * ((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) := by
-    have hs1 := congP_mul (congP_refl 2) (congP_sub (congP_refl ((P.Z : Int) * P.Z)) hcP)
-    have hr : 2 * ((P.Z : Int) * P.Z - (P.Y * P.Y - P.X * P.X - P.Z * P.Z)) =
-        -2 * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) := by grind
-    rwa [hr] at hs1
-  have hGa :
-      2 * ((P.Z : Int) * P.Z + edD * P.T * P.T) ≡ₚ 2 * ((P.Y : Int) * P.Y - P.X * P.X) := by
-    have hs1 := congP_mul (congP_refl 2) (congP_add (congP_refl ((P.Z : Int) * P.Z)) hcP)
-    have hr : 2 * ((P.Z : Int) * P.Z + (P.Y * P.Y - P.X * P.X - P.Z * P.Z)) =
-        2 * (P.Y * P.Y - P.X * P.X) := by grind
-    rwa [hr] at hs1
-  have hEa : 2 * ((P.X : Int) * P.Y + P.Y * P.X) ≡ₚ 2 * (2 * P.X * P.Y) := by
-    have h : 2 * ((P.X : Int) * P.Y + P.Y * P.X) = 2 * (2 * P.X * P.Y) := by grind
-    rw [h]; exact congP_refl _
-  have hHa : 2 * ((P.Y : Int) * P.Y + P.X * P.X) ≡ₚ -2 * (-(P.X * P.X + P.Y * P.Y)) := by
-    have h : 2 * ((P.Y : Int) * P.Y + P.X * P.X) = -2 * (-(P.X * P.X + P.Y * P.Y)) := by grind
-    rw [h]; exact congP_refl _
+    rw [show (P.X : Int) * P.X + P.Z * P.Z + (edD : Int) * (P.T * P.T) -
+          (P.X * P.X + P.Z * P.Z) = (edD : Int) * P.T * P.T by grind,
+        show (P.Y : Int) * P.Y - ((P.X : Int) * P.X + P.Z * P.Z) =
+          (P.Y : Int) * P.Y - P.X * P.X - P.Z * P.Z by grind] at h2
+    exact congP_symm h2
   have hXa' : (((edPointAdd P P).X : Nat) : Int) ≡ₚ
-      -4 * ((2 * (P.X : Int) * P.Y) * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) := by
-    have hm := congP_mul hEa hFa
-    have hr : 2 * (2 * (P.X : Int) * P.Y) * (-2 * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) =
-        -4 * ((2 * P.X * P.Y) * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) := by grind
-    exact congP_trans hXa (hr ▸ hm)
+      -4 * ((2 * (P.X : Int) * P.Y) * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) :=
+    congP_trans hXa (congP_eq_of_congP (congP_mul (congP_refl _)
+      (congP_mul (congP_refl 2) (congP_sub (congP_refl _) hcP))) (congP_refl _) (by grind))
   have hYa' : (((edPointAdd P P).Y : Nat) : Int) ≡ₚ
-      -4 * (((P.Y : Int) * P.Y - P.X * P.X) * (-(P.X * P.X + P.Y * P.Y))) := by
-    have hm := congP_mul hGa hHa
-    have hr : 2 * ((P.Y : Int) * P.Y - P.X * P.X) * (-2 * (-(P.X * P.X + P.Y * P.Y))) =
-        -4 * ((P.Y * P.Y - P.X * P.X) * (-(P.X * P.X + P.Y * P.Y))) := by grind
-    exact congP_trans hYa (hr ▸ hm)
+      -4 * (((P.Y : Int) * P.Y - P.X * P.X) * (-(P.X * P.X + P.Y * P.Y))) :=
+    congP_trans hYa (congP_eq_of_congP (congP_mul (congP_mul (congP_refl 2)
+      (congP_add (congP_refl _) hcP)) (congP_refl _)) (congP_refl _) (by grind))
   have hZa' : (((edPointAdd P P).Z : Nat) : Int) ≡ₚ
-      -4 * (((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X)) := by
-    have hm := congP_mul hFa hGa
-    have hr :
-        -2 * ((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (2 * (P.Y * P.Y - P.X * P.X)) =
-        -4 * ((P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X)) := by grind
-    exact congP_trans hZa (hr ▸ hm)
-  dsimp only [ExtPoint.Equiv, edPointDouble]
+      -4 * (((P.Y : Int) * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X)) :=
+    congP_trans hZa (congP_eq_of_congP (congP_mul
+      (congP_mul (congP_refl 2) (congP_sub (congP_refl _) hcP))
+      (congP_mul (congP_refl 2) (congP_add (congP_refl _) hcP))) (congP_refl _) (by grind))
+  have ⟨hXd, hYd, hZd, _⟩ := edPointDouble_comp_congP P
+  dsimp only [ExtPoint.Equiv]
   constructor <;> apply nat_mod_of_congP <;> simp only [Int.natCast_mul]
-  · exact congP_trans (congP_mul hXd hZa')
-      (by have : (2 * (P.X : Int) * P.Y * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) *
-            (-4 * ((P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X))) =
-            -4 * ((2 * P.X * P.Y) * (P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z)) *
-            ((P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X)) := by grind
-          exact this ▸ congP_symm (congP_mul hXa' hZd))
-  · exact congP_trans (congP_mul hYd hZa')
-      (by have : ((P.Y : Int) * P.Y - P.X * P.X) * (-(P.X * P.X + P.Y * P.Y)) *
-            (-4 * ((P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X))) =
-            -4 * ((P.Y * P.Y - P.X * P.X) * (-(P.X * P.X + P.Y * P.Y))) *
-            ((P.Y * P.Y - P.X * P.X - 2 * P.Z * P.Z) * (P.Y * P.Y - P.X * P.X)) := by grind
-          exact this ▸ congP_symm (congP_mul hYa' hZd))
+  · exact congP_eq_of_congP (congP_mul hXd hZa') (congP_mul hXa' hZd) (by grind)
+  · exact congP_eq_of_congP (congP_mul hYd hZa') (congP_mul hYa' hZd) (by grind)
 
 /-- Extended-to-affine algebraic addition equivalence (cleared-denominator polynomial form). -/
 theorem edPointAdd_affine_eq (P Q : ExtPoint) :
@@ -1184,24 +1059,10 @@ theorem edPointAdd_affine_eq (P Q : ExtPoint) :
         edD * P.T * Q.T * (edPointAdd P Q).Y) % p25519 := by
   have ⟨hX, hY, hZ⟩ := edPointAdd_comp_congP P Q
   constructor <;> apply nat_mod_of_congP <;> simp only [Int.natCast_add, Int.natCast_mul]
-  · refine congP_trans (congP_mul hX (congP_refl _)) ?_
-    have heq : 2 * ((P.X : Int) * Q.Y + P.Y * Q.X) * (2 * (P.Z * Q.Z - edD * P.T * Q.T)) *
-        (P.Z * Q.Z + edD * P.T * Q.T) =
-        2 * (P.Z * Q.Z - edD * P.T * Q.T) * (2 * (P.Z * Q.Z + edD * P.T * Q.T)) *
-        (P.X * Q.Y + P.Y * Q.X) := by grind
-    exact heq ▸ congP_symm (congP_mul hZ (congP_refl _))
-  · have h1 := congP_mul hY (congP_refl ((P.Z : Int) * Q.Z))
-    have h2 := congP_add (congP_mul hZ (congP_refl ((P.Y : Int) * Q.Y + P.X * Q.X)))
-      (congP_mul (congP_refl ((edD : Int) * P.T * Q.T)) hY)
-    have heq : 2 * ((P.Z : Int) * Q.Z + edD * P.T * Q.T) * (2 * (P.Y * Q.Y + P.X * Q.X)) *
-        (P.Z * Q.Z) =
-        2 * (P.Z * Q.Z - edD * P.T * Q.T) * (2 * (P.Z * Q.Z + edD * P.T * Q.T)) *
-        (P.Y * Q.Y + P.X * Q.X) +
-        edD * P.T * Q.T *
-          (2 * (P.Z * Q.Z + edD * P.T * Q.T) * (2 * (P.Y * Q.Y + P.X * Q.X))) := by
-      grind
-    rw [Int.mul_assoc]
-    exact congP_trans h1 (heq ▸ congP_symm h2)
+  · exact congP_eq_of_congP (congP_mul hX (congP_refl _)) (congP_mul hZ (congP_refl _)) (by grind)
+  · rw [Int.mul_assoc]
+    exact congP_eq_of_congP (congP_mul hY (congP_refl _))
+      (congP_add (congP_mul hZ (congP_refl _)) (congP_mul (congP_refl _) hY)) (by grind)
 
 private theorem edPointDecodeX_valid (bs : List UInt8) (y signBit u v cand : Nat) {P : ExtPoint}
     (hbs32 : bs.length = 32) (hyDef : y = leBytesToNat bs % 2 ^ 255)
@@ -1477,32 +1338,17 @@ private theorem condSub2_core (t0 x L : Nat) (h3 : t0 < 3 * L) (hmod : t0 % L = 
     let t1 := if t0 ≥ L then t0 - L else t0
     let t2 := if t1 ≥ L then t1 - L else t1
     t2 = x % L := by
-  intro t1 t2
-  dsimp only [t2, t1]
-  by_cases h1 : t0 ≥ L
-  · simp only [h1, ↓reduceIte]
-    have hm1 : (t0 - L) % L = x % L := by
-      have hrw : t0 = (t0 - L) + L := (Nat.sub_add_cancel h1).symm
-      have ha : t0 % L = (t0 - L) % L := by
-        calc t0 % L = ((t0 - L) + L) % L := by rw [← hrw]
-          _ = (t0 - L) % L := Nat.add_mod_right _ _
-      exact ha.symm.trans hmod
-    by_cases h2 : t0 - L ≥ L
-    · simp only [h2, ↓reduceIte]
-      have hm2 : (t0 - L - L) % L = x % L := by
-        have hrw : t0 - L = (t0 - L - L) + L := (Nat.sub_add_cancel h2).symm
-        have ha : (t0 - L) % L = (t0 - L - L) % L := by
-          calc (t0 - L) % L = ((t0 - L - L) + L) % L := by rw [← hrw]
-            _ = (t0 - L - L) % L := Nat.add_mod_right _ _
-        exact ha.symm.trans hm1
-      have hltL : t0 - L - L < L := by omega
-      rwa [Nat.mod_eq_of_lt hltL] at hm2
-    · simp only [h2, ↓reduceIte]
-      have hltL : t0 - L < L := by omega
-      rwa [Nat.mod_eq_of_lt hltL] at hm1
-  · simp only [h1, ↓reduceIte]
-    have hltL : t0 < L := by omega
-    rwa [Nat.mod_eq_of_lt hltL] at hmod
+  have hsubMod : ∀ t, L ≤ t → (t - L) % L = t % L := fun t ht => by
+    rw [← Nat.add_mod_right (t - L) L, Nat.sub_add_cancel ht]
+  have step : ∀ t, (if t ≥ L then t - L else t) % L = t % L := fun t => by
+    by_cases h : t ≥ L <;> simp [h, hsubMod]
+  have hmod2 : (if (if t0 ≥ L then t0 - L else t0) ≥ L then
+      (if t0 ≥ L then t0 - L else t0) - L else (if t0 ≥ L then t0 - L else t0)) % L = x % L := by
+    rw [step, step, hmod]
+  have hltL : (if (if t0 ≥ L then t0 - L else t0) ≥ L then
+      (if t0 ≥ L then t0 - L else t0) - L else (if t0 ≥ L then t0 - L else t0)) < L := by
+    by_cases h1 : t0 ≥ L <;> by_cases h2 : t0 - L ≥ L <;> simp [h1, h2] <;> omega
+  rwa [Nat.mod_eq_of_lt hltL] at hmod2
 
 theorem barrett_condSub2_eq (x : Nat) (hx : x < 2 ^ 512) :
     let t0 := edBarrettStep x
