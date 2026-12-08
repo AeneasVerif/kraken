@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -419,6 +420,224 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
       · ftactic => exact ⟨hb, extb, vsb, hsb, hmb⟩
       · ftactic => exact ⟨hb, extb, vsb, hsb, hmb⟩
 
+private c0_subexpr! substPostElimSub from kissat_substitute_body at
+  [to_call "kissat_set_watermark4", callSkip, to_group, body 0, to_jnz, jnzF,
+   to_call "kissat_get_watermark", callSkip, to_group, body 0,
+   to_call "f64u_to_u64", callSkip, to_group, entry, to_group, body 0,
+   to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT,
+   to_call "kissat_determine_representatives", callSkip, to_jnz, jnzF,
+   to_call "kissat_substitute_eliminate_vars", callSkip]
+
+private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
+    {HFr : FullHdr → FullHdr → Prop} (hHFr : SubstHFrOps HFr)
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (hExt : SubstExtRelOps ExtRel)
+    (hRewriteBins : Γ.Has "kissat_substitute_binaries"
+      (substBinsCallSpecWith F HFr ExtRel))
+    (hRewriteAr : Γ.Has "kissat_substitute_clauses"
+      (substClausesCallSpecWith F HFr ExtRel))
+    {Q : Post [i64]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (complete : Bool) (sub_lim before before_unass ucnt r_ticks : BitVec 64)
+    {hp round : BitVec 64} {did_strip ok3 : Bool}
+    {Jbrk : Cont [.bool, i64]} {Jlp : Cont [.bool, i64]}
+    {h0 h3 : FullHdr} {ext0 ext3 : List (BitVec 64)} {vs0 vs3 : ArrVals}
+    {R : Mem 64 → Prop} {m3 : Mem 64}
+    (hr1 : (round + 1).toNat = round.toNat + 1)
+    (hr_strip : 0 < round.toNat → did_strip = true)
+    (hr_lt : round.toNat < 2)
+    (hm63 : M6Geom hp ext3) (hext03 : ExtRel ext0 ext3) (hfr03 : HFr h0 h3)
+    (hb3 : SubstHdrBounds h3) (hlen3 : ArrLensOk h3 substArrs vs3)
+    (hspw3 : SubstSparseInvW F0 F_cur h3 vs3) (hwat3 : DenseWatchLargeOk h3 vs3)
+    (hcl03 : h3.cur_level = 0#64) (hfl03 : h3.fuel.toNat ≤ h0.fuel.toNat)
+    (hrepr3 : ReprEquiv F_cur h3.cur_vars.toNat vs3.repr)
+    (hfail3 : ok3 = false → F0.Unsat)
+    (hnol3 : did_strip = true → ∀ l < 2 * h3.cur_vars.toNat,
+      Spec.Arena.arenaWatchLargePairs vs3.watch_stk
+        (watchOff vs3.watch_vec l) (watchSize vs3.watch_vec l) = [])
+    (hgu03 : vs3.glue_used[23]? = vs0.glue_used[23]?)
+    (hm3 : (SubstM6Mem hp h3 ext3 substArrs vs3 ⋆ F hp h3 ⋆ R) m3)
+    (hBrk : ∀ (xs : Tup Val [.bool, i64]) (mb : Mem 64),
+      (∃ hb extb vsb, SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 hb extb vsb ∧
+        (xs.1 = true → hb.oom = 0#64 → ∀ l < 2 * hb.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs vsb.watch_stk
+            (watchOff vsb.watch_vec l) (watchSize vsb.watch_vec l) = []) ∧
+        (SubstM6Mem hp hb extb substArrs vsb ⋆ F hp hb ⋆ R) mb) → Jbrk xs mb)
+    (hLp : ∀ (ys : Tup Val [.bool, i64]) (ml' : Mem 64),
+      2 - ys.2.1.toNat < 2 - round.toNat →
+      (ys.2.1.toNat ≤ 2 ∧ (0 < ys.2.1.toNat → ys.1 = true) ∧
+        ∃ hl' extl' vsl', SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 hl' extl' vsl' ∧
+          (ys.1 = true → ∀ l < 2 * hl'.cur_vars.toNat,
+            Spec.Arena.arenaWatchLargePairs vsl'.watch_stk
+              (watchOff vsl'.watch_vec l) (watchSize vsl'.watch_vec l) = []) ∧
+          (SubstM6Mem hp hl' extl' substArrs vsl' ⋆ F hp hl' ⋆ R) ml') → Jlp ys ml')
+    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+        (m' : Mem 64),
+      M6Geom hp ext' → ExtRel ext0 ext' → HFr h0 h' → SubstHdrBounds h' →
+      ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
+      (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
+      h'.fuel.toNat ≤ h0.fuel.toNat → r = 1#64 ∨ r = 20#64 → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X
+      (substPostElimSub hp complete sub_lim (Jbrk, ()) (Jlp, ()) did_strip round
+        before before_unass ucnt r_ticks ok3) m3 := by
+  have hs3 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h3 ext3 vs3 :=
+    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, fun _ => hwat3, hcl03, hfl03, hgu03⟩
+  unfold substPostElimSub
+  cases ok3
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hQ 20#64 h3 ext3 vs3 m3 hm63 hext03 hfr03 hb3 hlen3 ⟨F_cur, hspw3⟩
+          (fun h => by cases h) hcl03 hfl03 (Or.inr rfl) (fun _ => hfail3 rfl) hgu03 hm3
+  · have hm3' : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+        ArrSet h3 substArrs vs3 ⋆ F hp h3 ⋆ R) m3 := by
+      unfold SubstM6Mem at hm3; framecalc using hm3
+    dsimp only [FullHdr.At] at hm3'
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_join_group (ts := [.bool])
+          (fun (_any_sub, ()) m3a => m3a = m3)
+          (fun _ ⟨any_sub, ⟨⟩⟩ m3a hm3a => ?_) (fun _ hJas => ?_)
+        · subst m3a; rw [Blocks.get_here]; dsimp only
+          refine wp_join0 (fun m3b => m3b = m3)
+            (fun _ m3b hm3b => ?_) (fun _ hJb3 => ?_)
+          · subst m3b; rw [Blocks.get_here]
+            refine wp_join_group (ts := [.bool])
+              (fun (did_strip', ()) m4 =>
+                ∃ h4 ext4 vs4,
+                  M6Geom hp ext4 ∧ ExtRel ext0 ext4 ∧ HFr h0 h4 ∧
+                  SubstHdrBounds h4 ∧ ArrLensOk h4 substArrs vs4 ∧
+                  SubstSparseInvW F0 F_cur h4 vs4 ∧
+                  DenseWatchLargeOk (h4.set_oom 1#64) vs4 ∧
+                  h4.cur_level = 0#64 ∧ h4.fuel.toNat ≤ h0.fuel.toNat ∧
+                  ReprEquiv F_cur h4.cur_vars.toNat vs4.repr ∧
+                  did_strip' = true ∧
+                  (h4.oom = 0#64 → ∀ l < 2 * h4.cur_vars.toNat,
+                    Spec.Arena.arenaWatchLargePairs vs4.watch_stk
+                      (watchOff vs4.watch_vec l) (watchSize vs4.watch_vec l) = []) ∧
+                  vs4.glue_used[23]? = vs0.glue_used[23]? ∧
+                  (SubstM6Mem hp h4 ext4 substArrs vs4 ⋆ F hp h4 ⋆ R) m4)
+              (fun _ ⟨did_strip', ⟨⟩⟩ m4 ⟨h4, ext4, vs4, hm64, hext04, hfr04, hb4, hlen4,
+                  hspw4, hwat4, hcl04, hfl04, hrepr4, hds4_t, hnol4_oom, hgu04, hm4⟩ => ?_)
+              (fun _ hJbin => ?_)
+            · rw [Blocks.get_here]; dsimp only
+              have hm4' : (Eq (h4.At hp) ⋆ array64 (hp - 2304#64) ext4 ⋆
+                  ArrSet h4 substArrs vs4 ⋆ F hp h4 ⋆ R) m4 := by
+                unfold SubstM6Mem at hm4; framecalc using hm4
+              dsimp only [FullHdr.At] at hm4'
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hoom4_nz : h4.oom ≠ 0#64 := by assumption
+                    have hwat4_full := denseWatchLargeOk_of_oom_nz_set_oom hwat4 hoom4_nz
+                    exact ⟨h4, ext4, vs4,
+                      ⟨hm64, hext04, hfr04, hb4, hlen4, ⟨F_cur, hspw4⟩, fun _ => hwat4_full,
+                       hcl04, hfl04, hgu04⟩,
+                      fun _ hoom4_z => absurd hoom4_z hoom4_nz, hm4⟩
+                · ftactic =>
+                    have hoom4_z : h4.oom = 0#64 := by assumption
+                    refine sub_wp_call hRewriteAr ?_
+                    dsimp only [vals, Arg.val]
+                    refine ⟨F0, F_cur, h4, ext4, vs4, R, hm64, hb4, hlen4, hspw4, hwat4,
+                      hnol4_oom, hcl04, hrepr4, hm4, ?_⟩
+                    intro ok5 h5 ext5 vs5 m5 hm65 hext5 hfr5 hb5 hlen5 hspw5 hwat5 hcl05
+                      hfl5 hfail5 hnol5_pres hgu5 hm5
+                    have hext05 := hExt.trans hext04 hext5
+                    have hfr05 := hHFr.trans hfr04 hfr5
+                    have hfl05 : h5.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hfl5 hfl04
+                    have hgu05 := hgu5.trans hgu04
+                    have hnol5 : ∀ l < 2 * h5.cur_vars.toNat,
+                        Spec.Arena.arenaWatchLargePairs vs5.watch_stk
+                          (watchOff vs5.watch_vec l) (watchSize vs5.watch_vec l) = [] :=
+                      hnol5_pres (hnol4_oom hoom4_z)
+                    have hwat5_full : DenseWatchLargeOk h5 vs5 :=
+                      denseWatchLargeOk_of_no_large (fun _ => hnol5)
+                    have hs5 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h5 ext5 vs5 :=
+                      ⟨hm65, hext05, hfr05, hb5, hlen5, ⟨F_cur, hspw5⟩, fun _ => hwat5_full,
+                       hcl05, hfl05, hgu05⟩
+                    have hm5' : (Eq (h5.At hp) ⋆ array64 (hp - 2304#64) ext5 ⋆
+                        ArrSet h5 substArrs vs5 ⋆ F hp h5 ⋆ R) m5 := by
+                      unfold SubstM6Mem at hm5; framecalc using hm5
+                    dsimp only [FullHdr.At] at hm5'
+                    cases ok5
+                    · sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          exact hQ 20#64 h5 ext5 vs5 m5 hm65 hext05 hfr05 hb5 hlen5
+                            ⟨F_cur, hspw5⟩ (fun h => by cases h) hcl05 hfl05 (Or.inr rfl)
+                            (fun _ => hfail5 rfl) hgu05 hm5
+                    · sym =>
+                        fsteps_nogrp
+                        · ftactic => exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
+                        · ftactic =>
+                            refine wp_join0 (fun m5a => m5a = m5)
+                              (fun _ m5a hm5a => by
+                                subst m5a; rw [Blocks.get_here]
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic => omega
+                                  · ftactic =>
+                                      exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h5, ext5,
+                                        vs5, hs5, fun _ => hnol5, hm5⟩
+                                  · ftactic =>
+                                      exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
+                                  · ftactic => omega
+                                  · ftactic =>
+                                      exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h5, ext5,
+                                        vs5, hs5, fun _ => hnol5, hm5⟩)
+                              (fun _ _ => by
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
+                                  · ftactic => rfl
+                                  · ftactic => rfl)
+            · refine wp_join0 (fun m3c => m3c = m3)
+                (fun _ m3c hm3c => ?_) (fun _ hJdo => ?_)
+              · subst m3c; rw [Blocks.get_here]
+                refine sub_wp_call hRewriteBins ?_
+                dsimp only [vals, Arg.val]
+                refine ⟨F0, F_cur, h3, ext3, vs3, R, hm63, hb3, hlen3, hspw3,
+                  denseWatchLargeOk_set_oom hwat3, hcl03, hrepr3, hm3, ?_⟩
+                intro ok4 h4 ext4 vs4 m4 hm64 hext4 hfr4 hb4 hlen4 hspw4 hwat4 hcl04 hfl4
+                  hrepr4 hfail4 hnol4 hgu4 hm4
+                have hext04 := hExt.trans hext03 hext4
+                have hfr04 := hHFr.trans hfr03 hfr4
+                have hfl04 : h4.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hfl4 hfl03
+                have hgu04 := hgu4.trans hgu03
+                cases ok4
+                · sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      exact hQ 20#64 h4 ext4 vs4 m4 hm64 hext04 hfr04 hb4 hlen4
+                        ⟨F_cur, hspw4⟩ (fun h => by cases h) hcl04 hfl04 (Or.inr rfl)
+                        (fun _ => hfail4 rfl) hgu04 hm4
+                · sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      exact ⟨h4, ext4, vs4, hm64, hext04, hfr04, hb4, hlen4, hspw4, hwat4,
+                        hcl04, hfl04, hrepr4, rfl, hnol4 rfl, hgu04, hm4⟩
+              · sym =>
+                  fsteps_nogrp
+                  · ftactic => rfl
+                  · ftactic => rfl
+                  · ftactic =>
+                      have hr_nz : round ≠ 0#64 := by assumption
+                      have hr_pos : 0 < round.toNat :=
+                        Nat.pos_of_ne_zero (fun h => hr_nz (BitVec.eq_of_toNat_eq h))
+                      have hds_t : did_strip = true := hr_strip hr_pos
+                      exact ⟨h3, ext3, vs3, hm63, hext03, hfr03, hb3, hlen3, hspw3,
+                        denseWatchLargeOk_set_oom hwat3, hcl03, hfl03, hrepr3, hds_t,
+                        fun _ => hnol3 hds_t, hgu03, hm3⟩
+          · sym =>
+              fsteps_nogrp
+              · ftactic => rfl
+              · ftactic => exact ⟨h3, ext3, vs3, hs3, fun h _ => hnol3 h, hm3⟩
+              · ftactic => rfl
+        · sym =>
+            fsteps_nogrp <;> (ftactic => rfl)
+
 /-- Framed `substArrs` + `M6HdrExt` WP proof for `kissat_substitute`. -/
 public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtraFrameOk F)
     (Γ : Env) (HFr : FullHdr → FullHdr → Prop) (hHFr : SubstHFrOps HFr)
@@ -541,7 +760,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                               (watchOff vsb.watch_vec l) (watchSize vsb.watch_vec l) = []) ∧
                           (SubstM6Mem hp hb extb substArrs vsb ⋆ F hp hb ⋆ R) mb)
                       (fun _ ⟨did_strip, _rb, ⟨⟩⟩ mb ⟨hb, extb, vsb, hsb, hnol_b, hmb⟩ => ?_)
-                      (fun _ hBrk => ?_)
+                      (fun Jbrk hBrk => ?_)
                     · -- Post-loop body at `Js (did_strip, round, ())`
                       rw [Blocks.get_here]; dsimp only
                       exact subst_post_loop_wp F hF Γ hHFr hExt hGetWm4 hSetWm4 hWatchLarge hProp
@@ -562,7 +781,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                           ftactic =>
                             exact ⟨fun h => absurd h (by decide), h1, ext1_wm, vs1, hs_w1,
                               fun h => absurd h (by decide), hm_w1⟩
-                      rintro _ ⟨did_strip, round, ⟨⟩⟩ ml ⟨hr_le, hr_strip, hl, extl, vsl, hsl,
+                      rintro Jlp ⟨did_strip, round, ⟨⟩⟩ ml ⟨hr_le, hr_strip, hl, extl, vsl, hsl,
                           hnol_l, hml⟩ hLp
                       rw [Blocks.get_here]; dsimp only
                       have hml' : (Eq (hl.At hp) ⋆ array64 (hp - 2304#64) extl ⋆
@@ -620,216 +839,18 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                   have hfl03 : h3.fuel.toNat ≤ h0.fuel.toNat :=
                                     Nat.le_trans hfl3 hfl02
                                   have hgu03 := hgu3.trans hgu02
-                                  have hs3 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h3 ext3
-                                      vs3 :=
-                                    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, fun _ =>
-                                      hwat3,
-                                     hcl03, hfl03, hgu03⟩
                                   have hnol3 : did_strip = true → ∀ l < 2 * h3.cur_vars.toNat,
                                       Spec.Arena.arenaWatchLargePairs vs3.watch_stk
                                         (watchOff vs3.watch_vec l) (watchSize vs3.watch_vec l) =
                                         [] := fun hds => hnol3_pres (hnol2_pres (hnol_l hds))
-                                  cases ok3
-                                  · sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        exact hQ 20#64 h3 ext3 vs3 m3 hm63 hext03 hfr03 hb3 hlen3
-                                          ⟨F_cur, hspw3⟩ (fun h => by cases h) hcl03 hfl03
-                                          (Or.inr rfl) (fun _ => hfail3 rfl) hgu03 hm3
-                                  · have hm3' : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                                        ArrSet h3 substArrs vs3 ⋆ F hp h3 ⋆ R) m3 := by
-                                      unfold SubstM6Mem at hm3; framecalc using hm3
-                                    dsimp only [FullHdr.At] at hm3'
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        -- Join `any_sub` (`.bool`, lines 179 & 228-237)
-                                        refine wp_join_group (ts := [.bool])
-                                          (fun (_any_sub, ()) m3a => m3a = m3)
-                                          (fun _ ⟨any_sub, ⟨⟩⟩ m3a hm3a => ?_)
-                                          (fun _ hJas => ?_)
-                                        · subst m3a; rw [Blocks.get_here]; dsimp only
-                                          -- Join `Js_3`: break if `round > 0 && !any_sub`
-                                          refine wp_join0 (fun m3b => m3b = m3)
-                                            (fun _ m3b hm3b => ?_) (fun _ hJb3 => ?_)
-                                          · subst m3b; rw [Blocks.get_here]
-                                            -- Join `Js_2` (`did_strip'`): after `binaries`
-                                            refine wp_join_group (ts := [.bool])
-                                              (fun (did_strip', ()) m4 =>
-                                                ∃ h4 ext4 vs4,
-                                                  M6Geom hp ext4 ∧ ExtRel ext0 ext4 ∧ HFr h0 h4 ∧
-                                                  SubstHdrBounds h4 ∧ ArrLensOk h4 substArrs vs4 ∧
-                                                  SubstSparseInvW F0 F_cur h4 vs4 ∧
-                                                  DenseWatchLargeOk (h4.set_oom 1#64) vs4 ∧
-                                                  h4.cur_level = 0#64 ∧
-                                                  h4.fuel.toNat ≤ h0.fuel.toNat ∧
-                                                  ReprEquiv F_cur h4.cur_vars.toNat vs4.repr ∧
-                                                  did_strip' = true ∧
-                                                  (h4.oom = 0#64 → ∀ l < 2 * h4.cur_vars.toNat,
-                                                    Spec.Arena.arenaWatchLargePairs vs4.watch_stk
-                                                      (watchOff vs4.watch_vec l)
-                                                      (watchSize vs4.watch_vec l) = []) ∧
-                                                  vs4.glue_used[23]? = vs0.glue_used[23]? ∧
-                                                  (SubstM6Mem hp h4 ext4 substArrs vs4 ⋆
-                                                    F hp h4 ⋆ R) m4)
-                                              (fun _ ⟨did_strip', ⟨⟩⟩ m4 ⟨h4, ext4, vs4, hm64,
-                                                  hext04, hfr04, hb4, hlen4, hspw4, hwat4, hcl04,
-                                                  hfl04, hrepr4, hds4_t, hnol4_oom, hgu04, hm4⟩ =>
-                                                ?_)
-                                              (fun _ hJbin => ?_)
-                                            · -- Body of `Js_2`: check `oom`, then `clauses`
-                                              rw [Blocks.get_here]; dsimp only
-                                              have hm4' : (Eq (h4.At hp) ⋆
-                                                  array64 (hp - 2304#64) ext4 ⋆
-                                                  ArrSet h4 substArrs vs4 ⋆ F hp h4 ⋆ R) m4 := by
-                                                unfold SubstM6Mem at hm4; framecalc using hm4
-                                              dsimp only [FullHdr.At] at hm4'
-                                              sym =>
-                                                fsteps_nogrp
-                                                · ftactic =>
-                                                    have hoom4_nz : h4.oom ≠ 0#64 := by assumption
-                                                    have hwat4_full :=
-                                                      denseWatchLargeOk_of_oom_nz_set_oom hwat4
-                                                        hoom4_nz
-                                                    exact ⟨h4, ext4, vs4,
-                                                      ⟨hm64, hext04, hfr04, hb4, hlen4,
-                                                       ⟨F_cur, hspw4⟩, fun _ => hwat4_full, hcl04,
-                                                       hfl04, hgu04⟩,
-                                                      fun _ hoom4_z => absurd hoom4_z hoom4_nz,
-                                                      hm4⟩
-                                                · ftactic =>
-                                                    have hoom4_z : h4.oom = 0#64 := by assumption
-                                                    refine sub_wp_call hRewriteAr ?_
-                                                    dsimp only [vals, Arg.val]
-                                                    refine ⟨F0, F_cur, h4, ext4, vs4, R, hm64, hb4,
-                                                      hlen4, hspw4, hwat4, hnol4_oom, hcl04,
-                                                      hrepr4, hm4, ?_⟩
-                                                    intro ok5 h5 ext5 vs5 m5 hm65 hext5 hfr5 hb5
-                                                      hlen5 hspw5 hwat5 hcl05 hfl5 hfail5 hnol5_pres
-                                                      hgu5 hm5
-                                                    have hext05 := hExt.trans hext04 hext5
-                                                    have hfr05 := hHFr.trans hfr04 hfr5
-                                                    have hfl05 : h5.fuel.toNat ≤ h0.fuel.toNat :=
-                                                      Nat.le_trans hfl5 hfl04
-                                                    have hgu05 := hgu5.trans hgu04
-                                                    have hnol5 : ∀ l < 2 * h5.cur_vars.toNat,
-                                                        Spec.Arena.arenaWatchLargePairs
-                                                          vs5.watch_stk (watchOff vs5.watch_vec l)
-                                                          (watchSize vs5.watch_vec l) = [] :=
-                                                      hnol5_pres (hnol4_oom hoom4_z)
-                                                    have hwat5_full : DenseWatchLargeOk h5 vs5 :=
-                                                      denseWatchLargeOk_of_no_large
-                                                        (fun _ => hnol5)
-                                                    have hs5 : SubstLoopState HFr ExtRel F0 hp h0
-                                                        ext0 vs0 h5 ext5 vs5 :=
-                                                      ⟨hm65, hext05, hfr05, hb5, hlen5,
-                                                       ⟨F_cur, hspw5⟩, fun _ => hwat5_full,
-                                                       hcl05, hfl05, hgu05⟩
-                                                    have hm5' : (Eq (h5.At hp) ⋆
-                                                        array64 (hp - 2304#64) ext5 ⋆
-                                                        ArrSet h5 substArrs vs5 ⋆
-                                                        F hp h5 ⋆ R) m5 := by
-                                                      unfold SubstM6Mem at hm5; framecalc using hm5
-                                                    dsimp only [FullHdr.At] at hm5'
-                                                    cases ok5
-                                                    · sym =>
-                                                        fsteps_nogrp
-                                                        ftactic =>
-                                                          exact hQ 20#64 h5 ext5 vs5 m5 hm65
-                                                            hext05 hfr05 hb5 hlen5 ⟨F_cur, hspw5⟩
-                                                            (fun h => by cases h) hcl05 hfl05
-                                                            (Or.inr rfl) (fun _ => hfail5 rfl)
-                                                            hgu05 hm5
-                                                    · sym =>
-                                                        fsteps_nogrp
-                                                        · ftactic =>
-                                                            exact ⟨h5, ext5, vs5, hs5,
-                                                              fun _ _ => hnol5, hm5⟩
-                                                        · ftactic =>
-                                                            refine wp_join0 (fun m5a => m5a = m5)
-                                                              (fun _ m5a hm5a => by
-                                                                subst m5a; rw [Blocks.get_here]
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  · ftactic => omega
-                                                                  · ftactic =>
-                                                                      exact ⟨by rw [hr1]; omega,
-                                                                        fun _ => hds4_t, h5, ext5,
-                                                                        vs5, hs5, fun _ => hnol5,
-                                                                        hm5⟩
-                                                                  · ftactic =>
-                                                                      exact ⟨h5, ext5, vs5, hs5,
-                                                                        fun _ _ => hnol5, hm5⟩
-                                                                  · ftactic => omega
-                                                                  · ftactic =>
-                                                                      exact ⟨by rw [hr1]; omega,
-                                                                        fun _ => hds4_t, h5, ext5,
-                                                                        vs5, hs5, fun _ => hnol5,
-                                                                        hm5⟩)
-                                                              (fun _ _ => by
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  · ftactic =>
-                                                                      exact ⟨h5, ext5, vs5, hs5,
-                                                                        fun _ _ => hnol5, hm5⟩
-                                                                  · ftactic => rfl
-                                                                  · ftactic => rfl)
-                                            · -- Entry of `Js_2`: `(round == 0 || any_sub)`
-                                              refine wp_join0 (fun m3c => m3c = m3)
-                                                (fun _ m3c hm3c => ?_) (fun _ hJdo => ?_)
-                                              · subst m3c; rw [Blocks.get_here]
-                                                refine sub_wp_call hRewriteBins ?_
-                                                dsimp only [vals, Arg.val]
-                                                refine ⟨F0, F_cur, h3, ext3, vs3, R, hm63, hb3,
-                                                  hlen3, hspw3, denseWatchLargeOk_set_oom hwat3,
-                                                  hcl03, hrepr3, hm3, ?_⟩
-                                                intro ok4 h4 ext4 vs4 m4 hm64 hext4 hfr4 hb4 hlen4
-                                                  hspw4 hwat4 hcl04 hfl4 hrepr4 hfail4 hnol4 hgu4
-                                                  hm4
-                                                have hext04 := hExt.trans hext03 hext4
-                                                have hfr04 := hHFr.trans hfr03 hfr4
-                                                have hfl04 : h4.fuel.toNat ≤ h0.fuel.toNat :=
-                                                  Nat.le_trans hfl4 hfl03
-                                                have hgu04 := hgu4.trans hgu03
-                                                cases ok4
-                                                · sym =>
-                                                    fsteps_nogrp
-                                                    ftactic =>
-                                                      exact hQ 20#64 h4 ext4 vs4 m4 hm64 hext04
-                                                        hfr04 hb4 hlen4 ⟨F_cur, hspw4⟩
-                                                        (fun h => by cases h) hcl04 hfl04
-                                                        (Or.inr rfl) (fun _ => hfail4 rfl) hgu04
-                                                        hm4
-                                                · sym =>
-                                                    fsteps_nogrp
-                                                    ftactic =>
-                                                      exact ⟨h4, ext4, vs4, hm64, hext04, hfr04,
-                                                        hb4, hlen4, hspw4, hwat4, hcl04, hfl04,
-                                                        hrepr4, rfl, hnol4 rfl, hgu04, hm4⟩
-                                              · sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic => rfl
-                                                  · ftactic => rfl
-                                                  · ftactic =>
-                                                      have hr_nz : round ≠ 0#64 := by assumption
-                                                      have hr_pos : 0 < round.toNat :=
-                                                        Nat.pos_of_ne_zero (fun h =>
-                                                          hr_nz (BitVec.eq_of_toNat_eq h))
-                                                      have hds_t : did_strip = true :=
-                                                        hr_strip hr_pos
-                                                      exact ⟨h3, ext3, vs3, hm63, hext03, hfr03,
-                                                        hb3, hlen3, hspw3,
-                                                        denseWatchLargeOk_set_oom hwat3, hcl03,
-                                                        hfl03, hrepr3, hds_t,
-                                                        fun _ => hnol3 hds_t, hgu03, hm3⟩
-                                          · sym =>
-                                              fsteps_nogrp
-                                              · ftactic => rfl
-                                              · ftactic => exact ⟨h3, ext3, vs3, hs3,
-                                                  fun h _ => hnol3 h, hm3⟩
-                                              · ftactic => rfl
-                                        · sym =>
-                                            fsteps_nogrp <;> (ftactic => rfl)
+                                  fsplit_wp (subst_post_elim_wp F Γ hHFr hExt hRewriteBins
+                                    hRewriteAr _ sub_lim hl.subst_cnt hl.unassigned ucnt
+                                    h2.ant_sz hr1 hr_strip hr_lt hm63 hext03 hfr03 hb3 hlen3
+                                    hspw3 hwat3 hcl03 hfl03 hrepr3 hfail3 hnol3 hgu03 hm3)
+                                  · rintro ⟨ds, rb, ⟨⟩⟩ mb h; exact hBrk (ds, rb, ()) mb h
+                                  · rintro ⟨ds, rn, ⟨⟩⟩ ml' hlt h
+                                    exact hLp (ds, rn, ()) ml' hlt h
+                                  · exact hQ
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩

@@ -488,6 +488,269 @@ public theorem ovf_flush_not_in_repl {cv al : Nat} {ar wvec wstk : List (BitVec 
     · rw [h4] at hs4; exact hrep_ne_oth hs4.symm
     · rw [h4] at hs4; exact hrep_ne hs4.symm
 
+private theorem ovf_swap_core_witness {mode : PropSearchMode} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hSlice0 hMem0 h0 h2 : FullHdr}
+    {vsInit vs0 vs2 : ArrVals} {notLit32 : BitVec 32} {off end_v : Nat} {st : PropInnerState}
+    {ar3 : List (BitVec 32)}
+    (inv : PropInnerInv mode F0 F_cur ctx hSlice0 vsInit hMem0 notLit32 off end_v h0 vs0 st)
+    (heqh2 : h2 = flushHdr h0 h2.wlen h2.wusable)
+    (hun2 : ∀ a, a ∉ watchPushArrs → vs2.get a = vs0.get a)
+    (har_inv3 : ArenaClausesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat ar3)
+    (hsrch3 : arenaLargeSrchOk (arenaClauseRefs ar3 h0.arena_len.toNat) ar3)
+    (hrefs_eq3 : arenaClauseRefs ar3 h0.arena_len.toNat =
+      arenaClauseRefs vs2.arena h0.arena_len.toNat)
+    (hgarb3 : ∀ r ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat,
+      arenaClauseGarb ar3 r = arenaClauseGarb vs2.arena r ∧
+      (arenaClauseLits ar3 r).Perm (arenaClauseLits vs2.arena r)) :
+    CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 (vs2.set .arena ar3)) := by
+  have hcv2 : h2.cur_vars = h0.cur_vars := by rw [heqh2]; rfl
+  have hmv2 : h2.max_vars = h0.max_vars := by rw [heqh2]; rfl
+  have hal2 : h2.arena_len = h0.arena_len := by rw [heqh2]; rfl
+  have hcl2 : h2.cur_level = h0.cur_level := by rw [heqh2]; rfl
+  have hte2 : h2.trail_end = h0.trail_end := by rw [heqh2]; rfl
+  have hdm2 : h2.dense_mode = h0.dense_mode := by rw [heqh2]; rfl
+  have hinc2 : h2.inconsistent = h0.inconsistent := by rw [heqh2]; rfl
+  have hwcap2 : h2.wcap = h0.wcap := by rw [heqh2]; rfl
+  have hnw0_h2 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs0) := by
+    have hdm_e : (emptyWatchHdr h2).dense_mode = (emptyWatchHdr h0).dense_mode := hdm2
+    have hcw := coreWitnessInv_hdr_congr inv.nw (h' := emptyWatchHdr h2)
+      hcv2 hal2 rfl hdm_e hte2 hcl2 (fun hi => by
+      change h2.inconsistent ≠ 0#64 at hi; rw [hinc2] at hi; exact hi)
+    have harr : emptyWatchArrs h2 vs0 = emptyWatchArrs h0 vs0 := by
+      dsimp only [emptyWatchArrs]; rw [hmv2, hwcap2]
+    rw [harr]; exact hcw
+  have hnw2 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs2) := by
+    have hm_ev : (emptyWatchArrs h2 vs2).values = (emptyWatchArrs h2 vs0).values :=
+      hun2 .values (by decide)
+    have hm_lv : (emptyWatchArrs h2 vs2).level = (emptyWatchArrs h2 vs0).level :=
+      hun2 .level (by decide)
+    have hm_rs : (emptyWatchArrs h2 vs2).reason = (emptyWatchArrs h2 vs0).reason :=
+      hun2 .reason (by decide)
+    have hm_tr : (emptyWatchArrs h2 vs2).trail = (emptyWatchArrs h2 vs0).trail :=
+      hun2 .trail (by decide)
+    have hm_tp : (emptyWatchArrs h2 vs2).trail_pos = (emptyWatchArrs h2 vs0).trail_pos :=
+      hun2 .trail_pos (by decide)
+    have hm_ar : (emptyWatchArrs h2 vs2).arena = (emptyWatchArrs h2 vs0).arena :=
+      hun2 .arena (by decide)
+    have hm_ft : (emptyWatchArrs h2 vs2).frame_trail = (emptyWatchArrs h2 vs0).frame_trail :=
+      hun2 .frame_trail (by decide)
+    have hm_wv : (emptyWatchArrs h2 vs2).watch_vec = (emptyWatchArrs h2 vs0).watch_vec := rfl
+    have hm_ws : (emptyWatchArrs h2 vs2).watch_stk = (emptyWatchArrs h2 vs0).watch_stk := rfl
+    exact
+      { ext_sound := hnw0_h2.ext_sound
+        inconsistent_sound := hnw0_h2.inconsistent_sound
+        arena := hm_ar ▸ hnw0_h2.arena
+        watches := hm_ar ▸ hm_wv ▸ hm_ws ▸ hnw0_h2.watches
+        cur_level_le := hnw0_h2.cur_level_le
+        trail_lits_lt := hm_tr ▸ hnw0_h2.trail_lits_lt
+        trail_vars_nodup := hm_tr ▸ hnw0_h2.trail_vars_nodup
+        vals_domain := hm_ev ▸ hnw0_h2.vals_domain
+        vals_neg_iff := hm_ev ▸ hnw0_h2.vals_neg_iff
+        trail_vals_true := hm_ev ▸ hm_tr ▸ hnw0_h2.trail_vals_true
+        vals_pos_on_trail := hm_ev ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.vals_pos_on_trail
+        vals_lvl_le := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_lvl_le
+        dec_earliest := hm_lv ▸ hm_tr ▸ hm_rs ▸ hnw0_h2.dec_earliest
+        levels_inhabited := hm_lv ▸ hm_tr ▸ hnw0_h2.levels_inhabited
+        vals_level0_sound := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_level0_sound
+        trail_pos_inv := hm_tr ▸ hm_tp ▸ hnw0_h2.trail_pos_inv
+        vals_level0_rsn_none := hm_ev ▸ hm_lv ▸ hm_rs ▸ hnw0_h2.vals_level0_rsn_none
+        frame_trail_lt := hm_ft ▸ hnw0_h2.frame_trail_lt
+        frame_trail_mono := hm_ft ▸ hnw0_h2.frame_trail_mono
+        frame_trail_before_lt := hm_ft ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.frame_trail_before_lt
+        reason_inv := hm_ev ▸ hm_lv ▸ hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_inv
+        reason_lit_mem := hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_lit_mem
+        srch_ok := hm_ar ▸ hnw0_h2.srch_ok }
+  have hnw3 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2)
+      ((emptyWatchArrs h2 vs2).set .arena ar3) := by
+    have har_inv3' : ArenaClausesInv F_cur (emptyWatchHdr h2).cur_vars.toNat
+        (emptyWatchHdr h2).arena_len.toNat ar3 := by
+      rw [show (emptyWatchHdr h2).cur_vars = h2.cur_vars from rfl,
+        show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hcv2, hal2]
+      exact har_inv3
+    refine coreWitnessInv_arena_congr hnw2 har_inv3' ?_
+      (by rw [show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hal2]; exact hsrch3)
+      fun i hi hrsn_ne _ => ?_
+    · have hdm : (h2.set_wlen 0#64).dense_mode = 0#64 :=
+        hdm2.trans inv.hdr_sync.2.2.2.2.2.2.2.1
+      have hnw_w := hnw2.watches
+      dsimp only [ModeWatchesInv, emptyWatchHdr] at hnw_w ⊢
+      rw [hdm] at hnw_w ⊢
+      simp only [↓reduceIte] at hnw_w ⊢
+      have href_sub : ∀ r ∈ arenaClauseRefs (emptyWatchArrs h2 vs2).arena
+          (h2.set_wlen 0#64).arena_len.toNat,
+          r ∈ arenaClauseRefs ar3 (h2.set_wlen 0#64).arena_len.toNat := by
+        intro r hr
+        have hew2_ar : (emptyWatchArrs h2 vs2).arena = vs2.arena := rfl
+        rw [hew2_ar, show (h2.set_wlen 0#64).arena_len = h2.arena_len from rfl, hal2] at hr
+        rw [show (h2.set_wlen 0#64).arena_len = h2.arena_len from rfl, hal2]
+        exact hrefs_eq3 ▸ hr
+      exact ⟨hnw_w.layout, fun l hl => watchSliceOk_congr_refs href_sub (hnw_w.slices l hl)⟩
+    · have hr0 := hnw2.reason_inv i hi hrsn_ne
+      split at hr0
+      · contradiction
+      · have hew2_ar : (emptyWatchArrs h2 vs2).arena = vs2.arena := rfl
+        have h0r : ((emptyWatchArrs h2 vs2).reason[(vs2.trail[i]?.getD 0#32).toNat / 2]?.getD
+            0xFFFFFFFF#32).toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
+          rw [show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hew2_ar, hal2] at hr0
+          exact hr0.1
+        obtain ⟨hg, hp⟩ := hgarb3 _ h0r
+        have hal_eq : (emptyWatchHdr h2).arena_len = h0.arena_len := hal2
+        dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get] at hr0 ⊢
+        rw [hal_eq]
+        exact ⟨hrefs_eq3 ▸ h0r, hg.trans hr0.2.1, hp⟩
+  have hev : emptyWatchArrs h2 (vs2.set .arena ar3) = (emptyWatchArrs h2 vs2).set .arena ar3 := by
+    cases vs2; rfl
+  rwa [hev]
+
+private theorem ovf_swap_large_pairs {mode : PropSearchMode} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hSlice0 hMem0 h0 h2 : FullHdr}
+    {vsInit vs0 vs2 : ArrVals} {notLit32 cref other repl : BitVec 32} {off end_v : Nat}
+    {off1 p1 q1 ed1 : BitVec 64} {st : PropInnerState} {ar3 : List (BitVec 32)}
+    (inv : PropInnerInv mode F0 F_cur ctx hSlice0 vsInit hMem0 notLit32 off end_v h0 vs0 st)
+    (href : cref.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hal_len0 : h0.arena_len.toNat ≤ vs0.arena.length)
+    (hl01 : (vs0.arena[cref.toNat + 3]?.getD 0#32 = notLit32 ∧
+        vs0.arena[cref.toNat + 4]?.getD 0#32 = other) ∨
+      (vs0.arena[cref.toNat + 4]?.getD 0#32 = notLit32 ∧
+        vs0.arena[cref.toNat + 3]?.getD 0#32 = other))
+    (hoth_lt : other.toNat < 2 * h0.cur_vars.toNat)
+    (hcr_not_pref : cref.toNat ∉
+      (arenaWatchLargePairs vs0.watch_stk off (st.q.toNat - off)).map (·.2.toNat))
+    (hcr_not_rem : cref.toNat ∉
+      (arenaWatchLargePairs vs0.watch_stk st.p.toNat (end_v - st.p.toNat)).map (·.2.toNat))
+    (ps_pre : List (BitVec 32 × BitVec 32))
+    (hps_eq : arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec repl.toNat)
+        (watchSize vs2.watch_vec repl.toNat) = ps_pre ++ [(other, cref)])
+    (hcr_pre : cref.toNat ∉ ps_pre.map (·.2.toNat))
+    (hps_ok : arenaWatchLargePairsOk (arenaClauseRefs vs0.arena h0.arena_len.toNat) vs0.arena 0#64
+        h0.cur_vars.toNat repl.toNat ps_pre)
+    (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (har_eq2 : vs2.arena = vs0.arena)
+    (hoff1 : off1.toNat = watchOff vs2.watch_vec notLit32.toNat)
+    (hq1 : q1.toNat = off1.toNat + (st.q.toNat - off))
+    (hp1 : p1.toNat = off1.toNat + (st.p.toNat - off))
+    (hed1 : ed1.toNat = off1.toNat + (end_v - off))
+    (hskip2 : watchSize vs2.watch_vec notLit32.toNat = watchSize vs0.watch_vec notLit32.toNat ∧
+      ∀ k < watchSize vs0.watch_vec notLit32.toNat,
+        vs2.watch_stk[watchOff vs2.watch_vec notLit32.toNat + k]? =
+          vs0.watch_stk[watchOff vs0.watch_vec notLit32.toNat + k]?)
+    (hoth_wlp2 : ∀ l < 2 * h2.cur_vars.toNat, l ≠ notLit32.toNat → l ≠ repl.toNat →
+      arenaWatchLargePairsOk (arenaClauseRefs vs2.arena h2.arena_len.toNat) vs2.arena 0#64
+        h2.cur_vars.toNat l
+        (arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
+          (watchSize vs2.watch_vec l)))
+    (hrefs_eq3 : arenaClauseRefs ar3 h0.arena_len.toNat =
+      arenaClauseRefs vs2.arena h0.arena_len.toNat)
+    (hself3 : ar3[cref.toNat + 3]?.getD 0#32 = other)
+    (hself4 : ar3[cref.toNat + 4]?.getD 0#32 = repl)
+    (hother_refs3 : ∀ r ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat, r ≠ cref.toNat →
+      ar3[r]? = vs2.arena[r]? ∧ ar3[r + 3]? = vs2.arena[r + 3]? ∧ ar3[r + 4]? = vs2.arena[r + 4]?)
+    (hgarb3 : ∀ r ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat,
+      arenaClauseGarb ar3 r = arenaClauseGarb vs2.arena r ∧
+      (arenaClauseLits ar3 r).Perm (arenaClauseLits vs2.arena r)) :
+    SplitLargePairsOk h2.cur_vars.toNat h2.arena_len.toNat 0#64 ar3
+      vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat ∧
+    (∀ l < 2 * h2.cur_vars.toNat, l ≠ notLit32.toNat →
+      arenaWatchLargePairsOk (arenaClauseRefs ar3 h2.arena_len.toNat) ar3 0#64
+        h2.cur_vars.toNat l
+        (arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
+          (watchSize vs2.watch_vec l))) := by
+  have href_sub : ∀ r ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat,
+      r ∈ arenaClauseRefs ar3 h2.arena_len.toNat := fun r hr => by
+    rw [hal2] at hr; rw [hal2, hrefs_eq3]; exact hr
+  have hq_ge0 := inv.split_w.q_ge
+  have hq_le0 := inv.split_w.q_le_p
+  have hp_le0 := inv.split_w.p_le_end
+  have hsz0 := inv.split_w.sz_eq
+  have hoff0 := inv.split_w.off_eq
+  have hpre_eq : arenaWatchLargePairs vs2.watch_stk off1.toNat (q1.toNat - off1.toNat) =
+      arenaWatchLargePairs vs0.watch_stk off (st.q.toNat - off) := by
+    rw [show q1.toNat - off1.toNat = st.q.toNat - off by omega]
+    exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
+      rw [hoff1, ← hoff0]; exact hskip2.2 k (by rw [hsz0]; omega)
+  have hrem_eq : arenaWatchLargePairs vs2.watch_stk p1.toNat (ed1.toNat - p1.toNat) =
+      arenaWatchLargePairs vs0.watch_stk st.p.toNat (end_v - st.p.toNat) := by
+    rw [show ed1.toNat - p1.toNat = end_v - st.p.toNat by omega]
+    exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
+      have hp_k := hskip2.2 (st.p.toNat - off + k) (by rw [hsz0]; omega)
+      rw [hoff0, show off + (st.p.toNat - off + k) = st.p.toNat + k by omega] at hp_k
+      rw [← hoff1, show off1.toNat + (st.p.toNat - off + k) = p1.toNat + k by omega] at hp_k
+      exact hp_k
+  have hsp2 : SplitLargePairsOk h2.cur_vars.toNat h2.arena_len.toNat 0#64 vs2.arena
+      vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat := by
+    have hsp0 := inv.split_pairs
+    dsimp only [SplitLargePairsOk] at hsp0 ⊢
+    rw [hpre_eq, hrem_eq, hcv2, hal2, har_eq2]; exact hsp0
+  have hsp3 : SplitLargePairsOk h2.cur_vars.toNat h2.arena_len.toNat 0#64 ar3
+      vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat := by
+    refine splitLargePairsOk_update_ar hsp2 href_sub fun pr hpr => ?_
+    have hcr_ne : pr.2.toNat ≠ cref.toNat := fun heq => by
+      rcases List.mem_append.mp hpr with hm | hm
+      · rw [hpre_eq] at hm; exact hcr_not_pref (List.mem_map.mpr ⟨pr, hm, heq⟩)
+      · rw [hrem_eq] at hm; exact hcr_not_rem (List.mem_map.mpr ⟨pr, hm, heq⟩)
+    have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
+      have := (hsp2.2 pr hpr).2.1; rwa [hal2] at this
+    have hslots := hother_refs3 pr.2.toNat hpr_ref hcr_ne
+    exact ⟨hslots.1, by rw [hslots.2.1], by rw [hslots.2.2]⟩
+  have hl01_2 : vs2.arena[cref.toNat + 3]? = some notLit32 ∧
+      vs2.arena[cref.toNat + 4]? = some other ∨
+      vs2.arena[cref.toNat + 4]? = some notLit32 ∧ vs2.arena[cref.toNat + 3]? = some other := by
+    have hwf := inv.nw.arena.refs_wf cref.toNat href
+    have hwf_sz := hwf.2.1
+    have hwf_n : cref.toNat + 3 + arenaClauseSize (emptyWatchArrs h0 vs0).arena cref.toNat ≤
+        arenaNextOff (emptyWatchArrs h0 vs0).arena h0.arena_len.toNat cref.toNat := hwf.2.2.1
+    have hwf_al : arenaNextOff (emptyWatchArrs h0 vs0).arena h0.arena_len.toNat cref.toNat ≤
+        h0.arena_len.toNat := hwf.2.2.2.1
+    have h3_lt : cref.toNat + 3 < vs0.arena.length := by omega
+    have h4_lt : cref.toNat + 4 < vs0.arena.length := by omega
+    rw [har_eq2, List.getElem?_eq_getElem h3_lt, List.getElem?_eq_getElem h4_lt]
+    simpa [List.getElem?_eq_getElem h3_lt, List.getElem?_eq_getElem h4_lt] using hl01
+  refine ⟨hsp3, fun l hl hne => ?_⟩
+  have hrefs3_eq : arenaClauseRefs ar3 h2.arena_len.toNat =
+      arenaClauseRefs vs0.arena h0.arena_len.toNat := by rw [hal2, hrefs_eq3, har_eq2]
+  by_cases hlr : l = repl.toNat
+  · subst hlr; rw [hps_eq]
+    have hps_ar3 : arenaWatchLargePairsOk (arenaClauseRefs ar3 h2.arena_len.toNat) ar3 0#64
+        h2.cur_vars.toNat repl.toNat ps_pre := by
+      refine arenaWatchLargePairsOk_update_ar (hcv2 ▸ hps_ok)
+        (fun r hr => hrefs3_eq ▸ hr) fun pr hpr => ?_
+      have hne_cr : pr.2.toNat ≠ cref.toNat := fun he => hcr_pre (List.mem_map.mpr ⟨pr, hpr, he⟩)
+      have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
+        have := (hps_ok.2 pr hpr).2.1; rwa [← har_eq2] at this
+      have hs := hother_refs3 pr.2.toNat hpr_ref hne_cr
+      exact ⟨by rw [hs.1, har_eq2], by rw [hs.2.1, har_eq2], by rw [hs.2.2, har_eq2]⟩
+    refine arenaWatchLargePairsOk_append_pair hps_ar3 (hcv2 ▸ hoth_lt)
+      (hrefs3_eq ▸ href) hcr_pre fun _ => Or.inr (congrArg BitVec.toNat hself4)
+  · have ho := hoth_wlp2 l hl hne hlr
+    refine arenaWatchLargePairsOk_congr_ar hrefs3_eq.symm rfl ?_ ?_
+      (by rw [hal2, har_eq2] at ho; exact ho)
+    · intro pr hpr
+      have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
+        have := (ho.2 pr hpr).2.1; rwa [hal2] at this
+      have hg := (hgarb3 pr.2.toNat hpr_ref).1
+      change ((ar3[pr.2.toNat]?.getD 0#32 &&& phGarb) != 0#32) =
+        ((vs2.arena[pr.2.toNat]?.getD 0#32 &&& phGarb) != 0#32) at hg
+      rwa [har_eq2] at hg
+    · intro pr hpr hng0
+      by_cases hcr : pr.2.toNat = cref.toNat
+      · have hsl0 := (ho.2 pr hpr).2.2 rfl (by rwa [har_eq2])
+        rw [hcr] at hsl0
+        rcases hl01_2 with ⟨h3, h4⟩ | ⟨h4, h3⟩
+        · rw [h3, h4, Option.getD_some, Option.getD_some] at hsl0
+          rcases hsl0 with hs | hs
+          · exact absurd hs.symm hne
+          · have hs3 : (ar3[cref.toNat + 3]?.getD 0#32).toNat = l := by rw [hself3]; exact hs
+            exact Or.inr (Or.inl (by rwa [hcr]))
+        · rw [h3, h4, Option.getD_some, Option.getD_some] at hsl0
+          rcases hsl0 with hs | hs
+          · have hs3 : (ar3[cref.toNat + 3]?.getD 0#32).toNat = l := by rw [hself3]; exact hs
+            exact Or.inr (Or.inl (by rwa [hcr]))
+          · exact absurd hs.symm hne
+      · have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
+          have := (ho.2 pr hpr).2.1; rwa [hal2] at this
+        have hs := hother_refs3 pr.2.toNat hpr_ref hcr
+        exact Or.inl ⟨by rw [hs.2.1, har_eq2], by rw [hs.2.2, har_eq2]⟩
+
 /-- Re-establish `PropInnerInv` after `kissat_flush_delayed_watches` + `pushWatch (ok = true)` +
 arena watched-literal swap
 (`ar[cref+3] := other; ar[cref+4] := repl; ar[cref+3+ri] := notLit32`). -/
@@ -596,226 +859,17 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
       ha (delayedFlushArrs_subset_propSearch (watchPushArrs_subset_delayedFlush hw))
     have h2 : a ≠ .arena := fun he => ha (by subst he; decide)
     exact (ArrVals.get_set_ne vs2 h2 ar3).trans (hun2 a h1)
-  have hnw_core3 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs3) := by
-    have hwcap2 : h2.wcap = h0.wcap := by rw [heqh2]; rfl
-    have hnw0_h2 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs0) := by
-      have hdm_e : (emptyWatchHdr h2).dense_mode = (emptyWatchHdr h0).dense_mode := hdm2
-      have hcw := coreWitnessInv_hdr_congr inv.nw (h' := emptyWatchHdr h2)
-        hcv2 hal2 rfl hdm_e hte2 hcl2 (fun hi => by
-        change h2.inconsistent ≠ 0#64 at hi; rw [hinc2] at hi; exact hi)
-      have harr : emptyWatchArrs h2 vs0 = emptyWatchArrs h0 vs0 := by
-        dsimp only [emptyWatchArrs]; rw [hmv2, hwcap2]
-      rw [harr]; exact hcw
-    have hnw2 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs2) := by
-      have hm_ev : (emptyWatchArrs h2 vs2).values = (emptyWatchArrs h2 vs0).values := hvals_eq2
-      have hm_fl : (emptyWatchArrs h2 vs2).flags = (emptyWatchArrs h2 vs0).flags := hfl_eq2
-      have hm_lv : (emptyWatchArrs h2 vs2).level = (emptyWatchArrs h2 vs0).level := hlvl_eq2
-      have hm_rs : (emptyWatchArrs h2 vs2).reason = (emptyWatchArrs h2 vs0).reason := hrsn_eq2
-      have hm_tr : (emptyWatchArrs h2 vs2).trail = (emptyWatchArrs h2 vs0).trail := htrl_eq2
-      have hm_tp : (emptyWatchArrs h2 vs2).trail_pos = (emptyWatchArrs h2 vs0).trail_pos := htp_eq2
-      have hm_ph : (emptyWatchArrs h2 vs2).phases = (emptyWatchArrs h2 vs0).phases := hph_eq2
-      have hm_ar : (emptyWatchArrs h2 vs2).arena = (emptyWatchArrs h2 vs0).arena := har_eq2
-      have hm_ft : (emptyWatchArrs h2 vs2).frame_trail = (emptyWatchArrs h2 vs0).frame_trail :=
-        hun2 .frame_trail (by decide)
-      have hm_wv : (emptyWatchArrs h2 vs2).watch_vec = (emptyWatchArrs h2 vs0).watch_vec := rfl
-      have hm_ws : (emptyWatchArrs h2 vs2).watch_stk = (emptyWatchArrs h2 vs0).watch_stk := rfl
-      exact
-        { ext_sound := hnw0_h2.ext_sound
-          inconsistent_sound := hnw0_h2.inconsistent_sound
-          arena := hm_ar ▸ hnw0_h2.arena
-          watches := hm_ar ▸ hm_wv ▸ hm_ws ▸ hnw0_h2.watches
-          cur_level_le := hnw0_h2.cur_level_le
-          trail_lits_lt := hm_tr ▸ hnw0_h2.trail_lits_lt
-          trail_vars_nodup := hm_tr ▸ hnw0_h2.trail_vars_nodup
-          vals_domain := hm_ev ▸ hnw0_h2.vals_domain
-          vals_neg_iff := hm_ev ▸ hnw0_h2.vals_neg_iff
-          trail_vals_true := hm_ev ▸ hm_tr ▸ hnw0_h2.trail_vals_true
-          vals_pos_on_trail := hm_ev ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.vals_pos_on_trail
-          vals_lvl_le := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_lvl_le
-          dec_earliest := hm_lv ▸ hm_tr ▸ hm_rs ▸ hnw0_h2.dec_earliest
-          levels_inhabited := hm_lv ▸ hm_tr ▸ hnw0_h2.levels_inhabited
-          vals_level0_sound := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_level0_sound
-          trail_pos_inv := hm_tr ▸ hm_tp ▸ hnw0_h2.trail_pos_inv
-          vals_level0_rsn_none := hm_ev ▸ hm_lv ▸ hm_rs ▸ hnw0_h2.vals_level0_rsn_none
-          frame_trail_lt := hm_ft ▸ hnw0_h2.frame_trail_lt
-          frame_trail_mono := hm_ft ▸ hnw0_h2.frame_trail_mono
-          frame_trail_before_lt := hm_ft ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.frame_trail_before_lt
-          reason_inv := hm_ev ▸ hm_lv ▸ hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_inv
-          reason_lit_mem := hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_lit_mem
-          srch_ok := hm_ar ▸ hnw0_h2.srch_ok }
-    have hnw3 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2)
-        ((emptyWatchArrs h2 vs2).set .arena ar3) := by
-      have har_inv3' : ArenaClausesInv F_cur (emptyWatchHdr h2).cur_vars.toNat
-          (emptyWatchHdr h2).arena_len.toNat ar3 := by
-        rw [show (emptyWatchHdr h2).cur_vars = h2.cur_vars from rfl,
-          show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hcv2, hal2]
-        exact har_inv3
-      refine coreWitnessInv_arena_congr hnw2 har_inv3' ?_
-        (by rw [show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hal2]; exact hsrch3)
-        fun i hi hrsn_ne hzero => ?_
-      · have hdm : (h2.set_wlen 0#64).dense_mode = 0#64 :=
-          hdm2.trans inv.hdr_sync.2.2.2.2.2.2.2.1
-        have hnw_w := hnw2.watches
-        dsimp only [ModeWatchesInv, emptyWatchHdr] at hnw_w ⊢
-        rw [hdm] at hnw_w ⊢
-        simp only [↓reduceIte] at hnw_w ⊢
-        have href_sub : ∀ r ∈ arenaClauseRefs (emptyWatchArrs h2 vs2).arena
-            (h2.set_wlen 0#64).arena_len.toNat,
-            r ∈ arenaClauseRefs ar3 (h2.set_wlen 0#64).arena_len.toNat := by
-          intro r hr
-          have hew2_ar : (emptyWatchArrs h2 vs2).arena = vs2.arena := rfl
-          rw [hew2_ar, show (h2.set_wlen 0#64).arena_len = h2.arena_len from rfl, hal2] at hr
-          rw [show (h2.set_wlen 0#64).arena_len = h2.arena_len from rfl, hal2]
-          exact hrefs_eq3 ▸ hr
-        exact ⟨hnw_w.layout, fun l hl => watchSliceOk_congr_refs href_sub (hnw_w.slices l hl)⟩
-      · have hr0 := hnw2.reason_inv i hi hrsn_ne
-        split at hr0
-        · contradiction
-        · have hew2_ar : (emptyWatchArrs h2 vs2).arena = vs2.arena := rfl
-          have h0r : ((emptyWatchArrs h2 vs2).reason[(vs2.trail[i]?.getD 0#32).toNat / 2]?.getD
-              0xFFFFFFFF#32).toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
-            rw [show (emptyWatchHdr h2).arena_len = h2.arena_len from rfl, hew2_ar, hal2] at hr0
-            exact hr0.1
-          obtain ⟨hg, hp⟩ := hgarb3 _ h0r
-          have hal_eq : (emptyWatchHdr h2).arena_len = h0.arena_len := hal2
-          dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get] at hr0 ⊢
-          rw [hal_eq]
-          exact ⟨hrefs_eq3 ▸ h0r, hg.trans hr0.2.1, hp⟩
-    have hev : emptyWatchArrs h2 vs3 = (emptyWatchArrs h2 vs2).set .arena ar3 := by cases vs2; rfl
-    rwa [hev]
+  have hnw_core3 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2) (emptyWatchArrs h2 vs3) :=
+    ovf_swap_core_witness inv heqh2 hun2 har_inv3 hsrch3 hrefs_eq3 hgarb3
   have href_sub : ∀ r ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat,
       r ∈ arenaClauseRefs ar3 h2.arena_len.toNat := fun r hr => by
     rw [hal2] at hr; rw [hal2, hrefs_eq3]; exact hr
   have hsw3 : SplitWatchesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat h2.wlen.toNat
       ar3 vs2.watch_vec vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat :=
     splitWatchesInv_congr_refs href_sub hsw2
-  have hsp2 : SplitLargePairsOk h2.cur_vars.toNat h2.arena_len.toNat 0#64 vs2.arena
-      vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat := by
-    have hsp0 := inv.split_pairs
-    have hq_ge0 := inv.split_w.q_ge
-    have hq_le0 := inv.split_w.q_le_p
-    have hp_le0 := inv.split_w.p_le_end
-    have hsz0 := inv.split_w.sz_eq
-    have hoff0 := inv.split_w.off_eq
-    have hpre_eq : arenaWatchLargePairs vs2.watch_stk off1.toNat (q1.toNat - off1.toNat) =
-        arenaWatchLargePairs vs0.watch_stk off (st.q.toNat - off) := by
-      rw [show q1.toNat - off1.toNat = st.q.toNat - off by omega]
-      exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
-        rw [hoff1, ← hoff0]; exact hskip2.2 k (by rw [hsz0]; omega)
-    have hrem_eq : arenaWatchLargePairs vs2.watch_stk p1.toNat (ed1.toNat - p1.toNat) =
-        arenaWatchLargePairs vs0.watch_stk st.p.toNat (end_v - st.p.toNat) := by
-      rw [show ed1.toNat - p1.toNat = end_v - st.p.toNat by omega]
-      exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
-        have hp_k := hskip2.2 (st.p.toNat - off + k) (by rw [hsz0]; omega)
-        rw [hoff0, show off + (st.p.toNat - off + k) = st.p.toNat + k by omega] at hp_k
-        rw [← hoff1, show off1.toNat + (st.p.toNat - off + k) = p1.toNat + k by omega] at hp_k
-        exact hp_k
-    dsimp only [SplitLargePairsOk] at hsp0 ⊢
-    rw [hpre_eq, hrem_eq, hcv2, hal2, har_eq2]
-    exact hsp0
-  have hsp3 : SplitLargePairsOk h2.cur_vars.toNat h2.arena_len.toNat 0#64 ar3
-      vs2.watch_stk notLit32.toNat off1.toNat q1.toNat p1.toNat ed1.toNat := by
-    refine splitLargePairsOk_update_ar hsp2 href_sub fun pr hpr => ?_
-    have hcr_ne : pr.2.toNat ≠ cref.toNat := fun heq => by
-      have hq_ge0 := inv.split_w.q_ge
-      have hq_le0 := inv.split_w.q_le_p
-      have hp_le0 := inv.split_w.p_le_end
-      have hsz0 := inv.split_w.sz_eq
-      have hoff0 := inv.split_w.off_eq
-      rcases List.mem_append.mp hpr with hm | hm
-      · have hpre_eq : arenaWatchLargePairs vs2.watch_stk off1.toNat (q1.toNat - off1.toNat) =
-            arenaWatchLargePairs vs0.watch_stk off (st.q.toNat - off) := by
-          rw [show q1.toNat - off1.toNat = st.q.toNat - off by omega]
-          exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
-            rw [hoff1, ← hoff0]; exact hskip2.2 k (by rw [hsz0]; omega)
-        rw [hpre_eq] at hm
-        exact hcr_not_pref (List.mem_map.mpr ⟨pr, hm, heq⟩)
-      · have hrem_eq : arenaWatchLargePairs vs2.watch_stk p1.toNat (ed1.toNat - p1.toNat) =
-            arenaWatchLargePairs vs0.watch_stk st.p.toNat (end_v - st.p.toNat) := by
-          rw [show ed1.toNat - p1.toNat = end_v - st.p.toNat by omega]
-          exact Dense.arenaWatchLargePairs_congr_slice fun k hk => by
-            have hp_k := hskip2.2 (st.p.toNat - off + k) (by rw [hsz0]; omega)
-            rw [hoff0, show off + (st.p.toNat - off + k) = st.p.toNat + k by omega] at hp_k
-            rw [← hoff1, show off1.toNat + (st.p.toNat - off + k) = p1.toNat + k by omega] at hp_k
-            exact hp_k
-        rw [hrem_eq] at hm
-        exact hcr_not_rem (List.mem_map.mpr ⟨pr, hm, heq⟩)
-    have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
-      have := (hsp2.2 pr hpr).2.1
-      rwa [hal2] at this
-    have hslots := hother_refs3 pr.2.toNat hpr_ref hcr_ne
-    exact ⟨hslots.1, by rw [hslots.2.1], by rw [hslots.2.2]⟩
-  have hl01_2 : vs2.arena[cref.toNat + 3]? = some notLit32 ∧
-      vs2.arena[cref.toNat + 4]? = some other ∨
-      vs2.arena[cref.toNat + 4]? = some notLit32 ∧ vs2.arena[cref.toNat + 3]? = some other := by
-    have hwf := inv.nw.arena.refs_wf cref.toNat href
-    have hwf_sz := hwf.2.1
-    have hwf_n : cref.toNat + 3 + arenaClauseSize (emptyWatchArrs h0 vs0).arena cref.toNat ≤
-        arenaNextOff (emptyWatchArrs h0 vs0).arena h0.arena_len.toNat cref.toNat := hwf.2.2.1
-    have hwf_al : arenaNextOff (emptyWatchArrs h0 vs0).arena h0.arena_len.toNat cref.toNat ≤
-        h0.arena_len.toNat := hwf.2.2.2.1
-    have h3_lt : cref.toNat + 3 < vs0.arena.length := by omega
-    have h4_lt : cref.toNat + 4 < vs0.arena.length := by omega
-    rw [har_eq2, List.getElem?_eq_getElem h3_lt, List.getElem?_eq_getElem h4_lt]
-    simpa [List.getElem?_eq_getElem h3_lt, List.getElem?_eq_getElem h4_lt] using hl01
-  have hwlp3 : ∀ l < 2 * h2.cur_vars.toNat, l ≠ notLit32.toNat →
-      arenaWatchLargePairsOk (arenaClauseRefs ar3 h2.arena_len.toNat) ar3 0#64
-        h2.cur_vars.toNat l
-        (arenaWatchLargePairs vs2.watch_stk (watchOff vs2.watch_vec l)
-          (watchSize vs2.watch_vec l)) := by
-    intro l hl hne
-    have hrefs3_eq : arenaClauseRefs ar3 h2.arena_len.toNat =
-        arenaClauseRefs vs0.arena h0.arena_len.toNat := by
-      rw [hal2, hrefs_eq3, har_eq2]
-    by_cases hlr : l = repl.toNat
-    · subst hlr
-      rw [hps_eq]
-      have hps_ar3 : arenaWatchLargePairsOk (arenaClauseRefs ar3 h2.arena_len.toNat) ar3 0#64
-          h2.cur_vars.toNat repl.toNat ps_pre := by
-        refine arenaWatchLargePairsOk_update_ar (hcv2 ▸ hps_ok)
-          (fun r hr => hrefs3_eq ▸ hr) fun pr hpr => ?_
-        have hne_cr : pr.2.toNat ≠ cref.toNat := fun he => hcr_pre (List.mem_map.mpr ⟨pr, hpr, he⟩)
-        have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
-          have := (hps_ok.2 pr hpr).2.1
-          rwa [← har_eq2] at this
-        have hs := hother_refs3 pr.2.toNat hpr_ref hne_cr
-        exact ⟨by rw [hs.1, har_eq2], by rw [hs.2.1, har_eq2], by rw [hs.2.2, har_eq2]⟩
-      refine arenaWatchLargePairsOk_append_pair hps_ar3 (hcv2 ▸ hoth_lt)
-        (hrefs3_eq ▸ href) hcr_pre fun _ => ?_
-      exact Or.inr (congrArg BitVec.toNat hself4)
-    · have ho := hoth_wlp2 l hl hne hlr
-      refine arenaWatchLargePairsOk_congr_ar hrefs3_eq.symm rfl ?_ ?_
-        (by rw [hal2, har_eq2] at ho; exact ho)
-      · intro pr hpr
-        have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
-          have := (ho.2 pr hpr).2.1
-          rwa [hal2] at this
-        have hg := (hgarb3 pr.2.toNat hpr_ref).1
-        change ((ar3[pr.2.toNat]?.getD 0#32 &&& phGarb) != 0#32) =
-          ((vs2.arena[pr.2.toNat]?.getD 0#32 &&& phGarb) != 0#32) at hg
-        rwa [har_eq2] at hg
-      · intro pr hpr hng0
-        by_cases hcr : pr.2.toNat = cref.toNat
-        · have hsl0 := (ho.2 pr hpr).2.2 rfl (by rwa [har_eq2])
-          rw [hcr] at hsl0
-          rcases hl01_2 with ⟨h3, h4⟩ | ⟨h4, h3⟩
-          · rw [h3, h4, Option.getD_some, Option.getD_some] at hsl0
-            rcases hsl0 with hs | hs
-            · exact absurd hs.symm hne
-            · have hs3 : (ar3[cref.toNat + 3]?.getD 0#32).toNat = l := by
-                rw [hself3]; exact hs
-              exact Or.inr (Or.inl (by rwa [hcr]))
-          · rw [h3, h4, Option.getD_some, Option.getD_some] at hsl0
-            rcases hsl0 with hs | hs
-            · have hs3 : (ar3[cref.toNat + 3]?.getD 0#32).toNat = l := by
-                rw [hself3]; exact hs
-              exact Or.inr (Or.inl (by rwa [hcr]))
-            · exact absurd hs.symm hne
-        · have hpr_ref : pr.2.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := by
-            have := (ho.2 pr hpr).2.1
-            rwa [hal2] at this
-          have hs := hother_refs3 pr.2.toNat hpr_ref hcr
-          exact Or.inl ⟨by rw [hs.2.1, har_eq2], by rw [hs.2.2, har_eq2]⟩
+  obtain ⟨hsp3, hwlp3⟩ := ovf_swap_large_pairs inv href hal_len0 hl01 hoth_lt hcr_not_pref
+    hcr_not_rem ps_pre hps_eq hcr_pre hps_ok hcv2 hal2 har_eq2 hoff1 hq1 hp1 hed1 hskip2
+    hoth_wlp2 hrefs_eq3 hself3 hself4 hother_refs3 hgarb3
   have hctx3 : ctx.Valid mode h2 :=
     PropStaticCtx.valid_congr inv.ctx_valid hcfg02 hcl2 hpr2
   have hmem_sync3 :
@@ -1110,9 +1164,9 @@ public theorem arrSet_carve_ar {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : Ar
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
     (array (t := i32) ctx.arenaPtr vs.arena ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
-  rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide),
+    ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
+  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
   rw [← har] at hm
   framecalc
 
@@ -1130,9 +1184,8 @@ public theorem pack_ar3_only {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' : 
   rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide)]
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.arena]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
-  rw [hrem]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  rw [hrem, ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
+  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
   rw [← har]
   framecalc
 
@@ -1142,9 +1195,9 @@ public theorem arrSet_carve_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs 
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
     (array (t := i32) ctx.wvecPtr vs.watch_vec ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs ⋆ R)) m := by
-  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
+    ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
+  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
   rw [← hwv] at hm
   framecalc
 
@@ -1154,9 +1207,9 @@ public theorem arrSet_pack_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs :
     (hm : (array (t := i32) ctx.wvecPtr vs.watch_vec ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs ⋆ R)) m) :
     (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m := by
-  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
+    ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
+  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
   rw [← hwv]
   framecalc
 

@@ -201,6 +201,42 @@ private theorem fd19_emit_ands_remap_wp (Γ : Env)
         refine ⟨?_, rfl⟩
         simp [fd19RemapLitBv, hG]
 
+private abbrev andsWriteGateStep (cxPtr baseDst pos2 : BitVec 64)
+    (isImpl32 j d0 d1 r032 r132 : BitVec 32) (ok1 : Bool)
+    (J : Cont [i64, i32, Ty.bool, i32, i32]) : Expr Val Cont [Ty.bool] :=
+  andsRemapGroup cxPtr isImpl32 r132 fun p_24 =>
+    andsRemapGroup cxPtr isImpl32 r032 fun p =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var j, ()) } fun p_25 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.imm 8, Arg.var p_25.fst, ()) } fun p_26 =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var baseDst, Arg.var p_26.fst, ()) } fun p_27 =>
+            Expr.call "fd_wr32" (as := [i64, i32]) (bs := [])
+              (Arg.var p_27.fst, Arg.var p_24.fst, ()) fun (_ : Tup Val []) =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var p_27.fst, Arg.imm 4, ()) } fun p_29 =>
+                Expr.call "fd_wr32" (as := [i64, i32]) (bs := [])
+                  (Arg.var p_29.fst, Arg.var p.fst, ()) fun (_ : Tup Val []) =>
+                  Expr.let_ { sig := [i32, i32], code := OpCode.add i32,
+                              args := (Arg.var j, Arg.imm 1, ()) } fun p_inc =>
+                    Expr.jump J (Arg.var pos2, Arg.var p_inc.fst, Arg.var ok1,
+                      Arg.var d0, Arg.var d1, ())
+
+private abbrev andsLoopExitGroup (cxPtr : BitVec 64) (pCur : Val i64) (isImpl32 : BitVec 32) :
+    Expr Val Cont [Ty.bool] :=
+  Expr.group
+    (fun (_ : Tup Cont [[]]) => Blocks.cons (fun _ => Expr.ret (Arg.imm true, ())) Blocks.nil)
+    fun Js =>
+    Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by simp),
+                args := (Arg.var isImpl32, Arg.imm 0, ()) } fun p_13 =>
+      Expr.jnz (Arg.var p_13.fst)
+        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var cxPtr, Arg.imm 16, ()) } fun p =>
+          Expr.store (Arg.var pCur) (Arg.var p.fst) (Expr.jump Js.fst ()))
+        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var cxPtr, Arg.imm 40, ()) } fun p =>
+          Expr.store (Arg.var pCur) (Arg.var p.fst) (Expr.jump Js.fst ()))
+
 private def andsLoopInner (cxPtr bufPtr bufLen : BitVec 64) (isImpl32 : BitVec 32)
     (ibuf32 lbuf32 abuf32 : BitVec 32) (baseDst : BitVec 64)
     (Js : Tup Cont [[i64, i32, Ty.bool, i32, i32]])
@@ -245,51 +281,12 @@ private def andsLoopInner (cxPtr bufPtr bufLen : BitVec 64) (isImpl32 : BitVec 3
                                       { sig := [i32, i32], code := OpCode.sub i32,
                                         args := (Arg.var p_20.fst, Arg.var p_21.snd.snd.fst,
                                           ()) } fun p_23 =>
-                                      andsRemapGroup cxPtr isImpl32 p_23.fst fun p_24 =>
-                                        andsRemapGroup cxPtr isImpl32 p_20.fst fun p =>
-                                          Expr.let_ { sig := [i32], code := OpCode.zext 32 64,
-                                                       args := (Arg.var p_11.snd.fst, ()) }
-                                            fun p_25 =>
-                                            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                                         args := (Arg.imm 8, Arg.var p_25.fst, ()) }
-                                              fun p_26 =>
-                                              Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                                           args := (Arg.var baseDst,
-                                                             Arg.var p_26.fst, ()) } fun p_27 =>
-                                                Expr.call "fd_wr32" (as := [i64, i32]) (bs := [])
-                                                  (Arg.var p_27.fst, Arg.var p_24.fst, ())
-                                                  fun (_ : Tup Val []) =>
-                                                  Expr.let_ { sig := [i64, i64],
-                                                               code := OpCode.add i64,
-                                                               args := (Arg.var p_27.fst,
-                                                                 Arg.imm 4, ()) } fun p_29 =>
-                                                    Expr.call "fd_wr32" (as := [i64, i32])
-                                                      (bs := [])
-                                                      (Arg.var p_29.fst, Arg.var p.fst, ())
-                                                      fun (_ : Tup Val []) =>
-                                                      Expr.let_ { sig := [i32, i32],
-                                                                   code := OpCode.add i32,
-                                                                   args := (Arg.var p_11.snd.fst,
-                                                                     Arg.imm 1, ()) } fun p_inc =>
-                                                        Expr.jump Js.fst
-                                                          (Arg.var p_21.snd.fst, Arg.var p_inc.fst,
-                                                            Arg.var p_21.fst,
-                                                            Arg.var p_17.snd.snd.fst,
-                                                            Arg.var p_21.snd.snd.fst, ())))
+                                      andsWriteGateStep cxPtr baseDst p_21.snd.fst isImpl32
+                                        p_11.snd.fst p_17.snd.snd.fst p_21.snd.snd.fst
+                                        p_20.fst p_23.fst p_21.fst Js.fst))
                                 (Expr.ret (Arg.imm false, ())))))
                   (Expr.ret (Arg.imm false, ())))
-      (Expr.group
-        (fun (_ : Tup Cont [[]]) => Blocks.cons (fun _ => Expr.ret (Arg.imm true, ())) Blocks.nil)
-        fun Js =>
-        Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by simp),
-                    args := (Arg.var isImpl32, Arg.imm 0, ()) } fun p_13 =>
-          Expr.jnz (Arg.var p_13.fst)
-            (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var cxPtr, Arg.imm 16, ()) } fun p =>
-              Expr.store (Arg.var p_11.fst) (Arg.var p.fst) (Expr.jump Js.fst ()))
-            (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var cxPtr, Arg.imm 40, ()) } fun p =>
-              Expr.store (Arg.var p_11.fst) (Arg.var p.fst) (Expr.jump Js.fst ())))
+      (andsLoopExitGroup cxPtr p_11.fst isImpl32)
 
 private structure AndsLoopSt where
   pCur : BitVec 64
@@ -309,6 +306,256 @@ private def fd19RemapGate (isGold : Bool) (hdr0 : AigerHdr19) (nPiM : Nat)
   else
     (remapImplLit hdr0.I hdr0.L hdr0.A nPiM rm g.1,
      remapImplLit hdr0.I hdr0.L hdr0.A nPiM rm g.2)
+
+private def AndsLoopInv (bufPtr cxPtr initPos : BitVec 64) (isImpl32 : BitVec 32)
+    (bufBs cec2Bs : List UInt8) (s : FdCtxState) (piVal r1Latch : List (BitVec 32))
+    (hdr0 : AigerHdr19) (rm : RMap) (hdrI hdrL hdrA baseOff : Nat)
+    (Rloop : Mem 64 → Prop) (st : AndsLoopSt) (ml : Mem 64) : Prop :=
+  st.j.toNat = st.jNat ∧
+  st.jNat ≤ hdrA ∧
+  st.acc.size = st.jNat ∧
+  st.curCec2.length = cec2Bs.length ∧
+  List.take baseOff st.curCec2 = List.take baseOff cec2Bs ∧
+  List.drop (baseOff + 8 * hdrA) st.curCec2 = List.drop (baseOff + 8 * hdrA) cec2Bs ∧
+  List.take (8 * st.jNat) (List.drop baseOff st.curCec2) =
+    u32sLE (List.flatMap (fun g => [g.1.toNat, g.2.toNat])
+      (List.map (fd19RemapGate (isImpl32 == 0#32) hdr0 s.n_pi_m.toNat rm) st.acc.toList)) ∧
+  parseAigAndsAux bufBs hdrI hdrL hdrA 0 initPos.toNat #[] =
+    parseAigAndsAux bufBs hdrI hdrL hdrA st.jNat st.pCur.toNat st.acc ∧
+  (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ fdCtxMem cxPtr s ⋆
+    array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rloop) ml
+
+private theorem fd19_emit_ands_write_gate_wp (Γ : Env)
+    (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
+    (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec)
+    {cxPtr bufPtr initPos baseDst pos2 : BitVec 64}
+    {isImpl32 d0 d1 r032 r132 : BitVec 32} {ok1 : Bool}
+    {bufBs cec2Bs : List UInt8} {s : FdCtxState}
+    {piVal r1Latch : List (BitVec 32)} {hdr0 hdr1 : AigerHdr19} {rm : RMap}
+    {hdrI hdrL hdrM hdrA baseOff : Nat} {Rloop : Mem 64 → Prop}
+    {st : AndsLoopSt} {ml : Mem 64}
+    {J : Cont [i64, i32, Ty.bool, i32, i32]} {Q : Post [Ty.bool]} {X : XPost}
+    (hBaseDst : baseDst = s.work_ptr + BitVec.ofNat 64 baseOff)
+    (hCecLen : baseOff + 8 * hdrA ≤ cec2Bs.length)
+    (hRmWf : rm.Wf s.I0.toNat s.L0.toNat s.L1.toNat)
+    (hPiEq : piVal = fdPiValList rm s.I0.toNat)
+    (hR1Eq : r1Latch = fdRemap1LatchList s.I0.toNat s.L0.toNat rm)
+    (hM0Eq : s.M0.toNat = s.I0.toNat + s.L0.toNat + s.A0.toNat)
+    (hM1Eq : s.M1.toNat = s.I0.toNat + s.L1.toNat + s.A1.toNat)
+    (hNPiM : s.n_pi_m.toNat = s.I0.toNat + s.L0.toNat + rm.nFree)
+    (hNodes : s.n_pi_m.toNat + 1 + (s.A0.toNat + s.A1.toNat) < fdCecMaxNodesNat)
+    (hSide : if (isImpl32 == 0#32) = true
+      then hdrI = hdr0.I ∧ hdrL = hdr0.L ∧ hdrM = s.M0.toNat ∧ hdrA = hdr0.A ∧ baseOff = 20 ∧
+           hdr0.I = s.I0.toNat ∧ hdr0.L = s.L0.toNat
+      else hdrI = hdr1.I ∧ hdrL = hdr1.L ∧ hdrM = s.M1.toNat ∧ hdrA = hdr1.A ∧
+           hdr0.I = s.I0.toNat ∧ hdr0.L = s.L0.toNat ∧ hdr0.A = s.A0.toNat ∧
+           baseOff = 20 + 8 * hdr0.A)
+    (hInv : AndsLoopInv bufPtr cxPtr initPos isImpl32 bufBs cec2Bs s piVal r1Latch hdr0 rm
+      hdrI hdrL hdrA baseOff Rloop st ml)
+    (hUltNat : st.jNat < hdrA) (hUlt32 : st.jNat + 1 < 2 ^ 32)
+    (hR0Div : r032.toNat / 2 ≤ hdrM) (hR1Div : r132.toNat / 2 ≤ hdrM)
+    (hStepParse : parseAigAndsAux bufBs hdrI hdrL hdrA st.jNat st.pCur.toNat st.acc =
+      parseAigAndsAux bufBs hdrI hdrL hdrA (st.jNat + 1) pos2.toNat
+        (st.acc.push (⟨r132⟩, ⟨r032⟩)))
+    (hRec : ∀ (st' : AndsLoopSt) (m' : Mem 64), hdrA - st'.jNat < hdrA - st.jNat →
+      AndsLoopInv bufPtr cxPtr initPos isImpl32 bufBs cec2Bs s piVal r1Latch hdr0 rm
+        hdrI hdrL hdrA baseOff Rloop st' m' →
+      J (st'.pCur, st'.j, st'.okPrev, st'.d0Prev, st'.d1Prev, ()) m') :
+    wp Γ Q X (andsWriteGateStep cxPtr baseDst pos2 isImpl32 st.j d0 d1 r032 r132 ok1 J) ml := by
+  rcases hInv with ⟨hJEq, _, hAccSz, hCurLen, hPref, hSuff, hMidEq, hEqParse, hml⟩
+  let remapFn := fd19RemapGate (isImpl32 == 0#32) hdr0 s.n_pi_m.toNat rm
+  have hR0LitBd : r032.toNat / 2 ≤
+      (if (isImpl32 == 0#32) = true then s.M0.toNat else s.M1.toNat) := by
+    by_cases hG : (isImpl32 == 0#32) = true
+    · simp only [hG, ↓reduceIte] at hSide ⊢; omega
+    · simp only [Bool.eq_false_iff.mpr hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢; omega
+  have hR1LitBd : r132.toNat / 2 ≤
+      (if (isImpl32 == 0#32) = true then s.M0.toNat else s.M1.toNat) := by
+    by_cases hG : (isImpl32 == 0#32) = true
+    · simp only [hG, ↓reduceIte] at hSide ⊢; omega
+    · simp only [Bool.eq_false_iff.mpr hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢; omega
+  have hmRem : (fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
+      array (t := i32) s.remap1_latch r1Latch ⋆
+      (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)) ml := by framecalc
+  dsimp only [andsWriteGateStep]
+  refine fd19_emit_ands_remap_wp Γ hRG hRI cxPtr isImpl32 r132 s piVal r1Latch rm
+    (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)
+    hRmWf hPiEq hR1Eq hM0Eq hM1Eq hNPiM hNodes hR1LitBd _ Q X ml hmRem ?_
+  dsimp only []
+  refine fd19_emit_ands_remap_wp Γ hRG hRI cxPtr isImpl32 r032 s piVal r1Latch rm
+    (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)
+    hRmWf hPiEq hR1Eq hM0Eq hM1Eq hNPiM hNodes hR0LitBd _ Q X ml hmRem ?_
+  dsimp only [Arg.val]
+  rw [wp_let_zext_eq]; constructor; · decide
+  rw [wp_let_mul_eq, lift2_mul64]; dsimp only [Arg.val, Ty.hasFloat]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hDst : baseDst + 8#64 * BitVec.setWidth 64 st.j =
+      s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat) := by
+    rw [hBaseDst]; exact bv64_base_slot_eq s.work_ptr baseOff st.j st.jNat hJEq
+  let dst : BitVec 64 := baseDst + 8#64 * BitVec.setWidth 64 st.j
+  have hCecBound : baseOff + 8 * hdrA ≤ st.curCec2.length := by rw [hCurLen]; exact hCecLen
+  have hmWork : (bytesMem s.work_ptr st.curCec2 ⋆
+      (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
+        array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)) ml := by framecalc using hml
+  rcases cec2_slice_for_pair hUltNat hCecBound hDst hmWork with ⟨hM0L, hM1L, hmSl⟩
+  apply wp_call_of_spec; apply hWr32
+  refine ⟨List.take 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2)),
+    bytesMem (dst + 4#64)
+      (List.drop 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2))) ⋆
+      (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
+        bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
+          (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
+        (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
+          array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)),
+    hM0L, ?_, ?_⟩
+  · dsimp only [Arg.val, dst]; framecalc using hmSl
+  intro mW0 hmW0; dsimp only [Arg.val] at hmW0
+  rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  apply wp_call_of_spec; apply hWr32
+  refine ⟨List.drop 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2)),
+    bytesMem dst (u32LE (fd19RemapLitBv isImpl32 r132 s rm).toNat) ⋆
+      (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
+        bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
+          (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
+        (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
+          array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)),
+    hM1L, ?_, ?_⟩
+  · dsimp only [Arg.val, dst]; framecalc using hmW0
+  intro mW1 hmW1; dsimp only [Arg.val] at hmW1
+  have hmRej : (bytesMem dst (u32LE (fd19RemapLitBv isImpl32 r132 s rm).toNat) ⋆
+      bytesMem (dst + 4#64) (u32LE (fd19RemapLitBv isImpl32 r032 s rm).toNat) ⋆
+      (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
+        bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
+          (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
+        (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
+          array (t := i32) s.remap1_latch r1Latch ⋆ Rloop))) mW1 := by
+    dsimp only [dst]; framecalc using hmW1
+  have hmJoined := cec2_rejoin_pair (by omega) hDst hmRej
+  let v1 := fd19RemapLitBv isImpl32 r132 s rm
+  let v0 := fd19RemapLitBv isImpl32 r032 s rm
+  let mid := u32LE v1.toNat ++ u32LE v0.toNat
+  have hMidLen : mid.length = 8 := by dsimp only [mid, u32LE]; simp
+  rcases cec2_write_pair_props hUltNat hCecBound hMidLen with ⟨hWLen, hWPref, hWSuff, hWMid⟩
+  let nextCec2 : List UInt8 :=
+    List.take (baseOff + 8 * st.jNat) st.curCec2 ++ mid ++
+      List.drop (baseOff + 8 * st.jNat + 8) st.curCec2
+  rw [wp_let_add_eq, lift2_add32]; dsimp only [Arg.val, Ty.hasFloat]
+  simp only [Bool.false_eq_true, ↓reduceIte, wp_jump]
+  have hJP1 : (st.j + 1#32).toNat = st.jNat + 1 := by
+    rw [BitVec.toNat_add, hJEq]; simp [Nat.mod_eq_of_lt hUlt32]
+  let gNew : UInt32 × UInt32 := (⟨r132⟩, ⟨r032⟩)
+  have hv1Eq : v1.toNat = (remapFn gNew).1.toNat := by
+    dsimp only [v1, fd19RemapLitBv, remapFn, fd19RemapGate, gNew]
+    by_cases hG : (isImpl32 == 0#32) = true
+    · simp only [hG, ↓reduceIte] at hSide ⊢
+      rcases hSide with ⟨hI0, hL0, _, _, _, hIs0, hLs0⟩
+      rw [← hIs0, ← hLs0, ← hI0, ← hL0]; exact fd19_u32_ofBV_toNat _
+    · simp only [hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢
+      rcases hSide with ⟨_, _, _, _, hI0, hL0, hA0, _⟩
+      rw [← hI0, ← hL0, ← hA0]; exact fd19_u32_ofBV_toNat _
+  have hv0Eq : v0.toNat = (remapFn gNew).2.toNat := by
+    dsimp only [v0, fd19RemapLitBv, remapFn, fd19RemapGate, gNew]
+    by_cases hG : (isImpl32 == 0#32) = true
+    · simp only [hG, ↓reduceIte] at hSide ⊢
+      rcases hSide with ⟨hI0, hL0, _, _, _, hIs0, hLs0⟩
+      rw [← hIs0, ← hLs0, ← hI0, ← hL0]; exact fd19_u32_ofBV_toNat _
+    · simp only [hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢
+      rcases hSide with ⟨_, _, _, _, hI0, hL0, hA0, _⟩
+      rw [← hI0, ← hL0, ← hA0]; exact fd19_u32_ofBV_toNat _
+  have hMidNext :
+      List.take (8 * (st.jNat + 1)) (List.drop baseOff nextCec2) =
+        u32sLE (List.flatMap (fun g => [g.1.toNat, g.2.toNat])
+          (List.map remapFn (st.acc.push gNew).toList)) := by
+    rw [hWMid, hMidEq]; exact u32sLE_pair_append remapFn st.acc gNew v1 v0 hv1Eq hv0Eq
+  let st' : AndsLoopSt :=
+    ⟨pos2, st.j + 1#32, ok1, d0, d1, st.jNat + 1, st.acc.push gNew, nextCec2⟩
+  refine hRec st' mW1 (by dsimp only [st']; omega) ⟨hJP1, (by dsimp only [st']; omega),
+    by simp [st', hAccSz], hWLen.trans hCurLen, hWPref.trans hPref,
+    hWSuff.trans hSuff, hMidNext, hEqParse.trans hStepParse, ?_⟩
+  dsimp only [st']; framecalc using hmJoined
+
+private theorem fd19_emit_ands_exit_wp (Γ : Env)
+    {cxPtr bufPtr initPos : BitVec 64} {isImpl32 : BitVec 32}
+    {bufBs cec2Bs : List UInt8} {s : FdCtxState}
+    {piVal r1Latch : List (BitVec 32)} {hdr0 : AigerHdr19} {rm : RMap}
+    {hdrI hdrL hdrA baseOff : Nat} {Rloop : Mem 64 → Prop}
+    {st : AndsLoopSt} {ml : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
+    (hInv : AndsLoopInv bufPtr cxPtr initPos isImpl32 bufBs cec2Bs s piVal r1Latch hdr0 rm
+      hdrI hdrL hdrA baseOff Rloop st ml)
+    (hJEqA : st.jNat = hdrA)
+    (hPost : ∀ (ok : Bool) (s' : FdCtxState) (cec2Bs' : List UInt8) (m' : Mem 64),
+      (ok = true → ∃ arr posEnd,
+        parseAigAndsAux bufBs hdrI hdrL hdrA 0 initPos.toNat #[] = some (arr, posEnd) ∧
+        s' = (if (isImpl32 == 0#32) = true
+              then { s with pos0 := BitVec.ofNat 64 posEnd }
+              else { s with pos1 := BitVec.ofNat 64 posEnd }) ∧
+        List.take baseOff cec2Bs' = List.take baseOff cec2Bs ∧
+        List.take (8 * hdrA) (List.drop baseOff cec2Bs') =
+          u32sLE (List.flatMap (fun g => [g.1.toNat, g.2.toNat])
+            (List.map (fd19RemapGate (isImpl32 == 0#32) hdr0 s.n_pi_m.toNat rm) arr.toList)) ∧
+        List.drop (baseOff + 8 * hdrA) cec2Bs' = List.drop (baseOff + 8 * hdrA) cec2Bs) →
+      (ok = false → s' = s) →
+      cec2Bs'.length = cec2Bs.length →
+      (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr cec2Bs' ⋆ fdCtxMem cxPtr s' ⋆
+        array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rloop) m' →
+      Q (ok, ()) m') :
+    wp Γ Q X (andsLoopExitGroup cxPtr st.pCur isImpl32) ml := by
+  rcases hInv with ⟨_, _, _, hCurLen, hPref, hSuff, hMidEq, hEqParse, hml⟩
+  have hDoneParse :
+      parseAigAndsAux bufBs hdrI hdrL hdrA 0 initPos.toNat #[] =
+        some (st.acc, st.pCur.toNat) := by
+    rw [hEqParse, parseAigAndsAux_step]; simp [hJEqA]
+  dsimp only [andsLoopExitGroup]
+  refine wp_join1 (fun _ ml => ∃ s' m', s' = (if (isImpl32 == 0#32) = true
+      then { s with pos0 := st.pCur } else { s with pos1 := st.pCur }) ∧ m' = ml ∧
+      (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ fdCtxMem cxPtr s' ⋆
+        array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆
+        Rloop) m') ?_ ?_
+  · intro _ _ ml' ⟨s', m', hs', hm'Eq, hm'⟩
+    rw [hm'Eq] at hm'
+    simp only [Blocks.get, wp_ret]
+    refine hPost true s' st.curCec2 ml' ?_
+      (fun h => absurd h.symm Bool.false_ne_true) hCurLen hm'
+    intro _
+    refine ⟨st.acc, st.pCur.toNat, ?_, ?_, hPref, ?_, hSuff⟩
+    · simpa [Nat.mod_eq_of_lt st.pCur.isLt] using hDoneParse
+    · simp [hs', BitVec.ofNat_toNat]
+    · rw [← hJEqA]; exact hMidEq
+  · intro Jexit hJexit
+    apply wp_let_cmp (hm := rfl); · rfl
+    rw [liftCmp_eq_i32, wp_jnz]; constructor
+    · intro hG
+      have hG' : (isImpl32 == 0#32) = true := by simpa using hG
+      rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hSt := store_fd_u64 2 (by decide) 16 rfl (cx := cxPtr) (s := s) (m := ml)
+        (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
+          array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
+        (by framecalc using hml) st.pCur { s with pos0 := st.pCur } rfl rfl
+      rw [wp_store]; dsimp only [Arg.val]
+      refine ⟨hSt.1, ?_⟩
+      rw [wp_jump]; apply hJexit
+      have hSt2 := hSt.2
+      refine ⟨{ s with pos0 := st.pCur }, _, by simp [hG'], rfl, ?_⟩
+      framecalc using hSt2
+    · intro hI'
+      have hI'' : (isImpl32 == 0#32) = false := by simpa using hI'
+      rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hSt := store_fd_u64 5 (by decide) 40 rfl (cx := cxPtr) (s := s) (m := ml)
+        (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
+          array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
+        (by framecalc using hml) st.pCur { s with pos1 := st.pCur } rfl rfl
+      rw [wp_store]; dsimp only [Arg.val]
+      refine ⟨hSt.1, ?_⟩
+      rw [wp_jump]; apply hJexit
+      have hSt2 := hSt.2
+      refine ⟨{ s with pos1 := st.pCur }, _, by simp [hI''], rfl, ?_⟩
+      framecalc using hSt2
 
 private theorem fd19_emit_ands_loop_wp (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
@@ -368,25 +615,11 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
         fun Js => Expr.jump Js.fst (Arg.var initPos, Arg.imm 0, Arg.imm false,
           Arg.imm 0, Arg.imm 0, ()))
       m0 := by
-  let isGold := (isImpl32 == 0#32)
-  let remapFn := fd19RemapGate isGold hdr0 s.n_pi_m.toNat rm
   let proj : AndsLoopSt → Tup Val [i64, i32, Ty.bool, i32, i32] :=
     fun st => (st.pCur, st.j, st.okPrev, st.d0Prev, st.d1Prev, ())
   let μ : AndsLoopSt → Nat := fun st => hdrA - st.jNat
-  let Inv : AndsLoopSt → Mem 64 → Prop := fun st ml =>
-    st.j.toNat = st.jNat ∧
-    st.jNat ≤ hdrA ∧
-    st.acc.size = st.jNat ∧
-    st.curCec2.length = cec2Bs.length ∧
-    List.take baseOff st.curCec2 = List.take baseOff cec2Bs ∧
-    List.drop (baseOff + 8 * hdrA) st.curCec2 = List.drop (baseOff + 8 * hdrA) cec2Bs ∧
-    List.take (8 * st.jNat) (List.drop baseOff st.curCec2) =
-      u32sLE (List.flatMap (fun g => [g.1.toNat, g.2.toNat])
-        (List.map remapFn st.acc.toList)) ∧
-    parseAigAndsAux bufBs hdrI hdrL hdrA 0 initPos.toNat #[] =
-      parseAigAndsAux bufBs hdrI hdrL hdrA st.jNat st.pCur.toNat st.acc ∧
-    (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ fdCtxMem cxPtr s ⋆
-      array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rloop) ml
+  let Inv := AndsLoopInv bufPtr cxPtr initPos isImpl32 bufBs cec2Bs s piVal r1Latch hdr0 rm
+    hdrI hdrL hdrA baseOff Rloop
   apply wp_while_record_mem proj μ Inv
   · intro J hJ
     rw [wp_jump]
@@ -394,7 +627,7 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
     refine ⟨by simp, Nat.zero_le _, by simp, rfl, rfl, rfl, ?_, rfl, hm0⟩
     simp [u32sLE]
   · intro J st ml hInv hRec
-    rcases hInv with ⟨hJEq, hJLe, hAccSz, hCurLen, hPref, hSuff, hMidEq, hEqParse, hml⟩
+    have ⟨hJEq, hJLe, _, hCurLen, _, _, _, _, hml⟩ := hInv
     simp only [Blocks.get, andsLoopInner]
     dsimp only [proj]
     apply wp_let_cmp (hm := rfl); · rfl
@@ -503,123 +736,19 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
                 have hR1ToNat : r132.toNat = r032.toNat - d1.toNat :=
                   BitVec.toNat_sub_of_le (BitVec.le_def.mpr hD1LeNat)
                 have hR0Bound : r032.toNat ≤ 2 * hdrM := by
-                  have hM := hLhsBds.1
-                  rw [hR0ToNat]; omega
-                have hR1Bound : r132.toNat ≤ 2 * hdrM := by
-                  rw [hR1ToNat]; omega
+                  have hM := hLhsBds.1; rw [hR0ToNat]; omega
+                have hR1Bound : r132.toNat ≤ 2 * hdrM := by rw [hR1ToNat]; omega
                 have hR0Div : r032.toNat / 2 ≤ hdrM := by omega
                 have hR1Div : r132.toNat / 2 ≤ hdrM := by omega
-                have hR0LitBd : r032.toNat / 2 ≤
-                    (if (isImpl32 == 0#32) = true then s.M0.toNat else s.M1.toNat) := by
-                  by_cases hG : (isImpl32 == 0#32) = true
-                  · simp only [hG, ↓reduceIte] at hSide ⊢; omega
-                  · have hGF : (isImpl32 == 0#32) = false := Bool.eq_false_iff.mpr hG
-                    simp only [hGF, Bool.false_eq_true, ↓reduceIte] at hSide ⊢; omega
-                have hR1LitBd : r132.toNat / 2 ≤
-                    (if (isImpl32 == 0#32) = true then s.M0.toNat else s.M1.toNat) := by
-                  by_cases hG : (isImpl32 == 0#32) = true
-                  · simp only [hG, ↓reduceIte] at hSide ⊢; omega
-                  · have hGF : (isImpl32 == 0#32) = false := Bool.eq_false_iff.mpr hG
-                    simp only [hGF, Bool.false_eq_true, ↓reduceIte] at hSide ⊢; omega
-                have hmRem : (fdCtxMem cxPtr s ⋆ array (t := i32) s.pi_val piVal ⋆
-                    array (t := i32) s.remap1_latch r1Latch ⋆
-                    (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)) ml := by
-                  framecalc
-                refine fd19_emit_ands_remap_wp Γ hRG hRI cxPtr isImpl32 r132 s piVal r1Latch rm
-                  (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)
-                  hRmWf hPiEq hR1Eq hM0Eq hM1Eq hNPiM hNodes hR1LitBd _ Q X ml hmRem ?_
-                dsimp only []
-                refine fd19_emit_ands_remap_wp Γ hRG hRI cxPtr isImpl32 r032 s piVal r1Latch rm
-                  (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ Rloop)
-                  hRmWf hPiEq hR1Eq hM0Eq hM1Eq hNPiM hNodes hR0LitBd _ Q X ml hmRem ?_
-                dsimp only [Arg.val]
-                rw [wp_let_zext_eq]; constructor; · decide
-                rw [wp_let_mul_eq, lift2_mul64]; dsimp only [Arg.val, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                have hDst : baseDst + 8#64 * BitVec.setWidth 64 st.j =
-                    s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat) := by
-                  rw [hBaseDst]; exact bv64_base_slot_eq s.work_ptr baseOff st.j st.jNat hJEq
-                let dst : BitVec 64 := baseDst + 8#64 * BitVec.setWidth 64 st.j
-                have hCecBound : baseOff + 8 * hdrA ≤ st.curCec2.length := by
-                  rw [hCurLen]; exact hCecLen
-                have hmWork : (bytesMem s.work_ptr st.curCec2 ⋆
-                    (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆
-                      array (t := i32) s.pi_val piVal ⋆
-                      array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)) ml := by
-                  framecalc using hml
-                have hSlice := cec2_slice_for_pair hUltNat hCecBound hDst hmWork
-                rcases hSlice with ⟨hM0L, hM1L, hmSl⟩
-                apply wp_call_of_spec; apply hWr32
-                refine ⟨List.take 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2)),
-                  bytesMem (dst + 4#64)
-                    (List.drop 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2))) ⋆
-                    (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
-                      bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
-                        (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
-                      (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆
-                        array (t := i32) s.pi_val piVal ⋆
-                        array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)),
-                  hM0L, ?_, ?_⟩
-                · dsimp only [Arg.val, dst]; framecalc using hmSl
-                intro mW0 hmW0
-                dsimp only [Arg.val] at hmW0
-                rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                apply wp_call_of_spec; apply hWr32
-                refine ⟨List.drop 4 (List.take 8 (List.drop (baseOff + 8 * st.jNat) st.curCec2)),
-                  bytesMem dst (u32LE (fd19RemapLitBv isImpl32 r132 s rm).toNat) ⋆
-                    (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
-                      bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
-                        (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
-                      (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆
-                        array (t := i32) s.pi_val piVal ⋆
-                        array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)),
-                  hM1L, ?_, ?_⟩
-                · dsimp only [Arg.val, dst]; framecalc using hmW0
-                intro mW1 hmW1
-                dsimp only [Arg.val] at hmW1
-                have hmRej : (bytesMem dst
-                    (u32LE (fd19RemapLitBv isImpl32 r132 s rm).toNat) ⋆
-                    bytesMem (dst + 4#64)
-                      (u32LE (fd19RemapLitBv isImpl32 r032 s rm).toNat) ⋆
-                    (bytesMem s.work_ptr (List.take (baseOff + 8 * st.jNat) st.curCec2) ⋆
-                      bytesMem (s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * st.jNat + 8))
-                        (List.drop (baseOff + 8 * st.jNat + 8) st.curCec2) ⋆
-                      (bytesMem bufPtr bufBs ⋆ fdCtxMem cxPtr s ⋆
-                        array (t := i32) s.pi_val piVal ⋆
-                        array (t := i32) s.remap1_latch r1Latch ⋆ Rloop))) mW1 := by
-                  dsimp only [dst]; framecalc using hmW1
-                have hmJoined := cec2_rejoin_pair (by omega) hDst hmRej
-                let v1 := fd19RemapLitBv isImpl32 r132 s rm
-                let v0 := fd19RemapLitBv isImpl32 r032 s rm
-                let mid := u32LE v1.toNat ++ u32LE v0.toNat
-                have hMidLen : mid.length = 8 := by
-                  dsimp only [mid, u32LE]
-                  simp
-                have hWProps := cec2_write_pair_props hUltNat hCecBound hMidLen
-                rcases hWProps with ⟨hWLen, hWPref, hWSuff, hWMid⟩
-                let nextCec2 : List UInt8 :=
-                  List.take (baseOff + 8 * st.jNat) st.curCec2 ++ mid ++
-                    List.drop (baseOff + 8 * st.jNat + 8) st.curCec2
-                rw [wp_let_add_eq, lift2_add32]; dsimp only [Arg.val, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                rw [wp_jump]
-                have hJP1 : (st.j + 1#32).toNat = st.jNat + 1 := by
-                  have hUlt32 : st.jNat + 1 < 2 ^ 32 := by omega
-                  rw [BitVec.toNat_add, hJEq]; simp [Nat.mod_eq_of_lt hUlt32]
-                let gNew : UInt32 × UInt32 := (⟨r132⟩, ⟨r032⟩)
                 have hStepParse :
                     parseAigAndsAux bufBs hdrI hdrL hdrA st.jNat st.pCur.toNat st.acc =
                       parseAigAndsAux bufBs hdrI hdrL hdrA (st.jNat + 1) pos2.toNat
-                        (st.acc.push gNew) := by
+                        (st.acc.push (⟨r132⟩, ⟨r032⟩)) := by
                   rw [parseAigAndsAux_step bufBs hdrI hdrL hdrA st.jNat st.pCur.toNat st.acc]
-                  simp only [hUltNat, ↓reduceIte]
-                  rw [hPv0]
+                  simp only [hUltNat, ↓reduceIte]; rw [hPv0]
                   have hd0Ne : ({ toBitVec := d0 } : UInt32) ≠ 0 := fun h => by
-                    have hT := congrArg UInt32.toBitVec h
-                    have hTn : d0.toNat = 0 := by simpa using congrArg BitVec.toNat hT
+                    have hTn : d0.toNat = 0 :=
+                      by simpa using congrArg BitVec.toNat (congrArg UInt32.toBitVec h)
                     omega
                   have hBad0 : (({ toBitVec := d0 } : UInt32) == 0 ||
                       decide (2 * (hdrI + hdrL + 1 + st.jNat) < d0.toNat)) = false := by
@@ -635,53 +764,17 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
                       r132.toNat = 2 * (hdrI + hdrL + 1 + st.jNat) - d0.toNat - d1.toNat := by
                     omega
                   have hR1Lt :
-                      2 * (hdrI + hdrL + 1 + st.jNat) - d0.toNat - d1.toNat < 2 ^ 32 := by
-                    omega
+                      2 * (hdrI + hdrL + 1 + st.jNat) - d0.toNat - d1.toNat < 2 ^ 32 := by omega
                   have hR0Of : UInt32.ofNat (2 * (hdrI + hdrL + 1 + st.jNat) - d0.toNat) =
                       ⟨r032⟩ :=
-                    UInt32.toBitVec_inj.mp
-                      (fd19_u32_ofNat_bv_eq r032 _ hR0Lt hR0ToNat).symm
+                    UInt32.toBitVec_inj.mp (fd19_u32_ofNat_bv_eq r032 _ hR0Lt hR0ToNat).symm
                   have hR1Of : UInt32.ofNat (2 * (hdrI + hdrL + 1 + st.jNat) - d0.toNat -
                       d1.toNat) = ⟨r132⟩ :=
-                    UInt32.toBitVec_inj.mp
-                      (fd19_u32_ofNat_bv_eq r132 _ hR1Lt hR1Nat).symm
+                    UInt32.toBitVec_inj.mp (fd19_u32_ofNat_bv_eq r132 _ hR1Lt hR1Nat).symm
                   rw [hR0Of, hR1Of]
-                have hv1Eq : v1.toNat = (remapFn gNew).1.toNat := by
-                  dsimp only [v1, fd19RemapLitBv, remapFn, fd19RemapGate, gNew, isGold]
-                  by_cases hG : (isImpl32 == 0#32) = true
-                  · simp only [hG, ↓reduceIte] at hSide ⊢
-                    rcases hSide with ⟨hI0, hL0, _, _, _, hIs0, hLs0⟩
-                    rw [← hIs0, ← hLs0, ← hI0, ← hL0]
-                    exact fd19_u32_ofBV_toNat _
-                  · simp only [hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢
-                    rcases hSide with ⟨_, _, _, _, hI0, hL0, hA0, _⟩
-                    rw [← hI0, ← hL0, ← hA0]
-                    exact fd19_u32_ofBV_toNat _
-                have hv0Eq : v0.toNat = (remapFn gNew).2.toNat := by
-                  dsimp only [v0, fd19RemapLitBv, remapFn, fd19RemapGate, gNew, isGold]
-                  by_cases hG : (isImpl32 == 0#32) = true
-                  · simp only [hG, ↓reduceIte] at hSide ⊢
-                    rcases hSide with ⟨hI0, hL0, _, _, _, hIs0, hLs0⟩
-                    rw [← hIs0, ← hLs0, ← hI0, ← hL0]
-                    exact fd19_u32_ofBV_toNat _
-                  · simp only [hG, Bool.false_eq_true, ↓reduceIte] at hSide ⊢
-                    rcases hSide with ⟨_, _, _, _, hI0, hL0, hA0, _⟩
-                    rw [← hI0, ← hL0, ← hA0]
-                    exact fd19_u32_ofBV_toNat _
-                have hMidNext :
-                    List.take (8 * (st.jNat + 1)) (List.drop baseOff nextCec2) =
-                      u32sLE (List.flatMap (fun g => [g.1.toNat, g.2.toNat])
-                        (List.map remapFn (st.acc.push gNew).toList)) := by
-                  rw [hWMid, hMidEq]
-                  exact u32sLE_pair_append remapFn st.acc gNew v1 v0 hv1Eq hv0Eq
-                let st' : AndsLoopSt :=
-                  ⟨pos2, st.j + 1#32, ok1, d0, d1, st.jNat + 1, st.acc.push gNew, nextCec2⟩
-                refine hRec st' mW1 (by dsimp only [μ, st']; omega) ⟨hJP1,
-                  (by dsimp only [st']; omega),
-                  by simp [st', hAccSz], hWLen.trans hCurLen, hWPref.trans hPref,
-                  hWSuff.trans hSuff, hMidNext, hEqParse.trans hStepParse, ?_⟩
-                dsimp only [st']
-                framecalc using hmJoined
+                exact fd19_emit_ands_write_gate_wp Γ hWr32 hRG hRI hBaseDst hCecLen hRmWf hPiEq
+                  hR1Eq hM0Eq hM1Eq hNPiM hNodes hSide hInv hUltNat (by omega) hR0Div hR1Div
+                  hStepParse hRec
             · intro hOk1False
               rw [wp_ret]
               exact hPost false s st.curCec2 ml (fun h => absurd h Bool.false_ne_true)
@@ -696,61 +789,7 @@ private theorem fd19_emit_ands_loop_wp (Γ : Env)
         have hNotLt : ¬ (st.j < abuf32) := of_decide_eq_false hNotUlt
         rw [BitVec.lt_def] at hNotLt
         simpa [hJEq, hA] using hNotLt
-      have hJEqA : st.jNat = hdrA := Nat.le_antisymm hJLe (Nat.not_lt.mp hGe)
-      have hDoneParse :
-          parseAigAndsAux bufBs hdrI hdrL hdrA 0 initPos.toNat #[] =
-            some (st.acc, st.pCur.toNat) := by
-        rw [hEqParse, parseAigAndsAux_step]; simp [hJEqA]
-      refine wp_join1 (fun _ ml => ∃ s' m', s' = (if (isImpl32 == 0#32) = true
-          then { s with pos0 := st.pCur } else { s with pos1 := st.pCur }) ∧ m' = ml ∧
-          (bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆ fdCtxMem cxPtr s' ⋆
-            array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆
-            Rloop) m') ?_ ?_
-      · intro _ _ ml' ⟨s', m', hs', hm'Eq, hm'⟩
-        rw [hm'Eq] at hm'
-        simp only [Blocks.get, wp_ret]
-        refine hPost true s' st.curCec2 ml' ?_
-          (fun h => absurd h.symm Bool.false_ne_true) hCurLen hm'
-        intro _
-        refine ⟨st.acc, st.pCur.toNat, ?_, ?_, hPref, ?_, hSuff⟩
-        · simpa [Nat.mod_eq_of_lt st.pCur.isLt] using hDoneParse
-        · simp [hs', BitVec.ofNat_toNat]
-        · rw [← hJEqA]; exact hMidEq
-      · intro Jexit hJexit
-        apply wp_let_cmp (hm := rfl); · rfl
-        rw [liftCmp_eq_i32, wp_jnz]; constructor
-        · intro hG
-          have hG' : (isImpl32 == 0#32) = true := by simpa using hG
-          rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          have hSt := store_fd_u64 2 (by decide) 16 rfl
-            (cx := cxPtr) (s := s) (m := ml)
-            (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
-              array (t := i32) s.pi_val piVal ⋆
-              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
-            (by framecalc using hml) st.pCur { s with pos0 := st.pCur } rfl rfl
-          rw [wp_store]; dsimp only [Arg.val]
-          refine ⟨hSt.1, ?_⟩
-          rw [wp_jump]; apply hJexit
-          have hSt2 := hSt.2
-          refine ⟨{ s with pos0 := st.pCur }, _, by simp [hG'], rfl, ?_⟩
-          framecalc using hSt2
-        · intro hI'
-          have hI'' : (isImpl32 == 0#32) = false := by simpa using hI'
-          rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          have hSt := store_fd_u64 5 (by decide) 40 rfl
-            (cx := cxPtr) (s := s) (m := ml)
-            (R := bytesMem bufPtr bufBs ⋆ bytesMem s.work_ptr st.curCec2 ⋆
-              array (t := i32) s.pi_val piVal ⋆
-              array (t := i32) s.remap1_latch r1Latch ⋆ Rloop)
-            (by framecalc using hml) st.pCur { s with pos1 := st.pCur } rfl rfl
-          rw [wp_store]; dsimp only [Arg.val]
-          refine ⟨hSt.1, ?_⟩
-          rw [wp_jump]; apply hJexit
-          have hSt2 := hSt.2
-          refine ⟨{ s with pos1 := st.pCur }, _, by simp [hI''], rfl, ?_⟩
-          framecalc using hSt2
+      exact fd19_emit_ands_exit_wp Γ hInv (Nat.le_antisymm hJLe (Nat.not_lt.mp hGe)) hPost
 
 private theorem fd19_ands_init_facts {s : FdCtxState} {cxPtr : BitVec 64}
     {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
