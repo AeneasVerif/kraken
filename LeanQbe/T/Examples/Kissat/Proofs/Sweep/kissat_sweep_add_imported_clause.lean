@@ -681,6 +681,317 @@ private theorem addImp_inv_init {h : FullHdr} {L : KittenLayout} {vs : ArrVals}
 
 /-! ## 4. WP Soundness Proof -/
 
+private theorem addImp_mem_focus_pre {hp lits_ptr : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hL : (kittenLayoutOfCap h.scratch_cap.toNat).Valid)
+    (hL_scr : (kittenLayoutOfCap h.scratch_cap.toNat).scrLen = h.scratch_cap.toNat)
+    (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs vs ⋆
+      array (t := i32) lits_ptr xs ⋆ R) m) :
+    let L := kittenLayoutOfCap h.scratch_cap.toNat
+    let ks := kittenStateOfScratch L vs.scratch_buf
+    let scr_pre := vs.scratch_buf.take 1280
+    let k_imp0 := (vs.scratch_buf.drop 1280).take L.maxV
+    let k_ext0 := (vs.scratch_buf.drop (1280 + L.maxV)).take L.maxV
+    let k_slab := vs.scratch_buf.drop L.k6Base
+    let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
+    let pExt := pImp + BitVec.setWidth 64 L.mv32 * 4#64
+    scr_pre.length = 1280 ∧ k_imp0.length = L.maxV ∧ k_ext0.length = L.maxV ∧
+    k_slab.length = L.slabLen ∧
+    (∀ i < L.maxV, k_imp0[i]? = vs.scratch_buf[1280 + i]?) ∧
+    (∀ i < L.maxV, k_ext0[i]? = vs.scratch_buf[1280 + L.maxV + i]?) ∧
+    (kittenHdrWords ks).length = 32 ∧
+    (∀ h32 : 1 < (kittenHdrWords ks).length, (kittenHdrWords ks)[1]'h32 = ks.nc) ∧
+    (∀ h32 : 13 < (kittenHdrWords ks).length, (kittenHdrWords ks)[13]'h32 = ks.alen) ∧
+    (∀ h32 : 14 < (kittenHdrWords ks).length, (kittenHdrWords ks)[14]'h32 = ks.acap) ∧
+    (∀ h32 : 23 < (kittenHdrWords ks).length, (kittenHdrWords ks)[23]'h32 = ks.max_cl) ∧
+    array (t := i32) (L.kPtr h.scratch_buf) k_slab =
+      (array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
+        array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32)) (k_slab.drop 32)) ∧
+    (Eq (h.At hp) ⋆ array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
+      array (t := i32) h.glue_used vs.glue_used ⋆
+      array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+      array (t := i32) pImp k_imp0 ⋆ array (t := i32) pExt k_ext0 ⋆
+      array (t := i32) lits_ptr xs ⋆
+      (array (t := i32) h.scratch_buf scr_pre ⋆
+        array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
+          (k_slab.drop 32) ⋆ R)) m := by
+  intro L ks scr_pre k_imp0 k_ext0 k_slab pImp pExt
+  let E := kittenSubOf L ks.max_v.toNat
+  have hE : E.Valid := kittenSubOf_valid hL ks.max_v.toNat
+  obtain ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get, hscr_sp⟩ :=
+    addImp_scr_split hL hL_scr hscr_len
+  have hEc : E.cap = L := kittenSubOf_cap L ks.max_v.toNat
+  obtain ⟨hkh_len, h1, h13, h14, h23, hhdr_sp⟩ :=
+    addImp_hdr_split hE hEc hslab_len (rfl : ks = KittenState.ofSlabAt E k_slab)
+  refine ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get, hkh_len,
+    h1, h13, h14, h23, hhdr_sp, ?_⟩
+  rw [addImp_arr_eq, hscr_sp, hhdr_sp] at hm
+  have ha : (Eq (h.At hp) ⋆
+      ((array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+        array (t := i32) h.glue_used vs.glue_used) ⋆
+       ((array (t := i32) h.scratch_buf scr_pre ⋆ array (t := i32) pImp k_imp0) ⋆
+        array (t := i32) pExt k_ext0) ⋆
+       (array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
+        array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
+          (k_slab.drop 32))) ⋆
+      array (t := i32) lits_ptr xs ⋆ R) m :=
+    sep_cast hm (by dsimp only [scr_pre, k_imp0, k_ext0, k_slab, pImp, pExt, L]
+                    simp only [sep_assoc])
+  have hb : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
+      (A ⋆ ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) ⋆ I ⋆ J) =
+      (A ⋆ G ⋆ C ⋆ B ⋆ E1 ⋆ F ⋆ I ⋆ (D ⋆ H1 ⋆ J)) := fun A B C D E1 F G H1 I J => by
+    have h1' : ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) =
+        (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1) := by ac_rfl
+    rw [h1']
+    have h2' : A ⋆ ((G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1)) ⋆ I ⋆ J =
+        A ⋆ (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ I ⋆ ((D ⋆ H1) ⋆ J) := by ac_rfl
+    rw [h2']; simp only [sep_assoc]
+  exact sep_cast ha (hb _ _ _ _ _ _ _ _ _ _)
+
+private theorem addImp_post_loop_spec
+    {hp lits_ptr : BitVec 64} {sz xi n_imp n0_bv : BitVec 32}
+    {h : FullHdr} {F_cur : List (List Nat)} {vs : ArrVals} {nv_cone : Nat}
+    {xs k_ext0 k_imp' k_ext' xs' gu1 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m_gu : Mem 64} {Q Qret : Post [.bool]} {X : XPost}
+    (hk : SweepKittenHdr h hp)
+    (hL : (kittenLayoutOfCap h.scratch_cap.toNat).Valid)
+    (hL_scr : (kittenLayoutOfCap h.scratch_cap.toNat).scrLen = h.scratch_cap.toNat)
+    (hnv_L : nv_cone ≤ (kittenLayoutOfCap h.scratch_cap.toNat).maxV)
+    (hgu_len : vs.glue_used.length = 64)
+    (hpre_len : (vs.scratch_buf.take 1280).length = 1280)
+    (hslab_len : (vs.scratch_buf.drop (kittenLayoutOfCap h.scratch_cap.toNat).k6Base).length =
+      (kittenLayoutOfCap h.scratch_cap.toNat).slabLen)
+    (hext0_get : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).maxV,
+      k_ext0[i]? = vs.scratch_buf[1280 + (kittenLayoutOfCap h.scratch_cap.toNat).maxV + i]?)
+    (hn0_eq : n0_bv.toNat = (vs.glue_used[swpGuImported]?.getD 0#32).toNat)
+    (hcnt0 : (vs.glue_used[swpGuImported]?.getD 0#32).toNat =
+      (List.range nv_cone).countP
+        (fun i => vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32))
+    (hks_nv : nv_cone ≤
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat)
+    (hinv0 : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
+      (ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
+        (vs.glue_used[swpGuImported]?.getD 0#32).toNat)
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf))
+    (hsync0 : KittenTrailSynced
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf))
+    (hlvl0 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).lvl =
+      0#32)
+    (hna0 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+      vs.scratch_buf).nassump = 0#32)
+    (hbdd0 : KittenLitsBounded (vs.glue_used[swpGuImported]?.getD 0#32).toNat
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf))
+    (htrl0 : ∀ l ∈ kittenTrailLits
+        (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf),
+      l < 2 * (vs.glue_used[swpGuImported]?.getD 0#32).toNat)
+    (hhwm0 : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat)
+      (vs.glue_used[swpGuHwm]?.getD 0#32)
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf))
+    (hn_hwm0 : vs.glue_used[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
+      (vs.glue_used[swpGuImported]?.getD 0#32).toNat ≤ (vs.glue_used[swpGuHwm]?.getD 0#32).toNat)
+    (hsz_le : sz.toNat ≤ xs.length) (hsz_28 : sz.toNat < 2 ^ 28)
+    (hent0 : (cnfOfClauses F_cur).EntailsClause (cnfClause ((xs.take sz.toNat).map fun l =>
+      2 * (vs.work_stk1[l.toNat / 2]?.getD 0#32).toNat + l.toNat % 2)))
+    (hli : AddImpInv h (kittenLayoutOfCap h.scratch_cap.toNat) vs nv_cone n0_bv.toNat k_ext0 xs
+      sz xi n_imp k_imp' k_ext' xs')
+    (hxi_eq : xi.toNat = sz.toNat)
+    (hgu1 : gu1 = vs.glue_used.set 35 n_imp)
+    (hhdr_sp : array (t := i32)
+        ((kittenLayoutOfCap h.scratch_cap.toNat).kPtr h.scratch_buf)
+        (vs.scratch_buf.drop (kittenLayoutOfCap h.scratch_cap.toNat).k6Base) =
+      (array (t := i32) ((kittenLayoutOfCap h.scratch_cap.toNat).kPtr h.scratch_buf)
+        (kittenHdrWords
+          (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)) ⋆
+       array (t := i32)
+        ((kittenLayoutOfCap h.scratch_cap.toNat).kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
+        ((vs.scratch_buf.drop (kittenLayoutOfCap h.scratch_cap.toNat).k6Base).drop 32)))
+    (hm_gu :
+      let L := kittenLayoutOfCap h.scratch_cap.toNat
+      let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
+      let pExt := pImp + BitVec.setWidth 64 L.mv32 * 4#64
+      (array (t := i32) pImp k_imp' ⋆ (array (t := i32) pExt k_ext' ⋆
+        (array (t := i32) lits_ptr xs' ⋆ (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+          (Eq (h.At hp) ⋆ (array (t := i32) h.glue_used gu1 ⋆
+            (array (t := i32) (L.kPtr h.scratch_buf)
+              (kittenHdrWords (kittenStateOfScratch L vs.scratch_buf)) ⋆
+              (array (t := i32) h.scratch_buf (vs.scratch_buf.take 1280) ⋆
+                (array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
+                  ((vs.scratch_buf.drop L.k6Base).drop 32) ⋆ R))))))))) m_gu)
+    (hQ : ∀ (ok : Bool) (gu' scr' xs' : List (BitVec 32)) (m' : Mem 64),
+      let vs' := (vs.set .glue_used gu').set .scratch_buf scr'
+      let ks' := kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr'
+      let n_imp' := (gu'[swpGuImported]?.getD 0#32).toNat
+      gu'.length = 64 → scr'.length = h.scratch_cap.toNat → xs'.length = xs.length →
+      (∀ i < 64, i ≠ 5 → i ≠ swpGuHwm → i ≠ swpGuImported → gu'[i]? = vs.glue_used[i]?) →
+      n_imp' = (List.range nv_cone).countP
+        (fun i => scr'[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) →
+      (∀ ki < n_imp', ∃ i < nv_cone, scr'[1280 + i]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 ki) →
+      ks'.nv = (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv →
+      (∀ i < nv_cone,
+        let ki := scr'[1280 + i]?.getD 0xFFFFFFFF#32
+        ki = 0xFFFFFFFF#32 ∨
+          (ki.toNat < n_imp' ∧
+            scr'[1280 + (kittenLayoutOfCap h.scratch_cap.toNat).maxV + ki.toNat]? =
+              vs.work_stk1[i]?)) →
+      (∀ ki < n_imp',
+        (scr'[1280 + (kittenLayoutOfCap h.scratch_cap.toNat).maxV + ki]?.getD 0#32).toNat <
+          h.cur_vars.toNat) →
+      (∀ a < n_imp', ∀ b < n_imp', a ≠ b →
+        scr'[1280 + (kittenLayoutOfCap h.scratch_cap.toNat).maxV + a]? ≠
+          scr'[1280 + (kittenLayoutOfCap h.scratch_cap.toNat).maxV + b]?) →
+      KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
+        (ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) scr') n_imp') ks' ∧
+      KittenTrailSynced ks' ∧ ks'.lvl = 0#32 ∧ ks'.nassump = 0#32 ∧
+      KittenLitsBounded n_imp' ks' ∧ (∀ l ∈ kittenTrailLits ks', l < 2 * n_imp') ∧
+      KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat) (gu'[swpGuHwm]?.getD 0#32) ks' ∧
+      (gu'[swpGuHwm]? = some 0xFFFFFFFF#32 ∨ n_imp' ≤ (gu'[swpGuHwm]?.getD 0#32).toNat) →
+      (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs vs' ⋆ array (t := i32) lits_ptr xs' ⋆ R) m' →
+      Q (ok, ()) m')
+    (hQret : ∀ ok m', Q (ok, ()) m' → Qret (ok, ()) m') :
+    sweepKittenAddClauseSpec (hp, lits_ptr, sz, ()) m_gu Qret X := by
+  let L := kittenLayoutOfCap h.scratch_cap.toNat
+  have hnv_L' : nv_cone ≤ L.maxV := hnv_L
+  let scr_pre := vs.scratch_buf.take 1280
+  let k_slab := vs.scratch_buf.drop L.k6Base
+  let scr1 := scr_pre ++ k_imp' ++ k_ext' ++ k_slab
+  obtain ⟨hscr1_len, hks1_eq, hkext1_eq, himp1_at, hext1_at, hscr1_arr⟩ :=
+    addImp_scr_join hL hL_scr hpre_len hli.kimp_len hli.kext_len rfl hslab_len
+  have hgu1_len : gu1.length = 64 := by rw [hgu1, List.length_set, hgu_len]
+  have hm_call : (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu1 ⋆
+      array (t := i32) h.scratch_buf scr1 ⋆ array (t := i32) lits_ptr xs' ⋆
+      (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)) m_gu := by
+    rw [hscr1_arr, hhdr_sp]
+    have hp_eq : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
+        (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
+          = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by
+      intro A B C D E1 F G H1 I J
+      have h1 : (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) =
+          (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := by ac_rfl
+      calc
+        (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
+          = (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) := by simp only [sep_assoc]
+        _ = (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := h1
+        _ = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by simp only [sep_assoc]
+    exact sep_cast hm_gu (hp_eq _ _ _ _ _ _ _ _ _ _)
+  have hn_le_nv : n_imp.toNat ≤ nv_cone := by
+    rw [hli.count_eq]
+    have := List.countP_le_length
+      (p := fun i => k_imp'[i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) (l := List.range nv_cone)
+    rwa [List.length_range] at this
+  have hP_mono : ∀ β, ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat β →
+      ConeModelSet F_cur (sweepKExt L vs.scratch_buf)
+        (vs.glue_used[swpGuImported]?.getD 0#32).toNat β := by
+    rw [hkext1_eq, ← hn0_eq]
+    exact addImp_coneModelSet_mono hli.n_imp_ge (fun ki hki => by
+      rw [hli.kext_pre ki hki]
+      have hle : n0_bv.toNat ≤ nv_cone := by
+        rw [hn0_eq, hcnt0]
+        have := List.countP_le_length
+          (p := fun j => vs.scratch_buf[1280 + j]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32)
+          (l := List.range nv_cone)
+        rwa [List.length_range] at this
+      unfold sweepKExt
+      rw [hext0_get ki (by omega), List.getElem?_take_of_lt (by dsimp only [L]; omega),
+        List.getElem?_drop])
+  have hinv1 : KittenInv L (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
+      (kittenStateOfScratch L scr1) := by
+    rw [hks1_eq]; exact addImp_kittenInv_mono_P hP_mono hinv0
+  have hxs'_lt_nv : ∀ i < sz.toNat,
+      (xs'[i]?.getD 0#32).toNat < 2 * (kittenStateOfScratch L scr1).nv.toNat := by
+    intro i hi; rw [hks1_eq]
+    have h1 := (hli.xs'_pre i (by omega)).1
+    have h2 : nv_cone ≤ (kittenStateOfScratch L vs.scratch_buf).nv.toNat := hks_nv
+    omega
+  have hent1 : kittenSemEntails (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
+      ((xs'.take sz.toNat).map BitVec.toNat) := by
+    rw [hkext1_eq]
+    exact addImp_entails_rewritten hsz_le hli.xs'_len hent0
+      (fun t ht => hli.xs'_pre t (by omega))
+  have hgu1_33 : gu1[33]? = vs.glue_used[33]? := by
+    rw [hgu1, List.getElem?_set_ne (by decide)]
+  refine ⟨h, ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat,
+    gu1, scr1, xs', array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R,
+    hk.2, hk.1.scratch_cap_lt, hgu1_len, hscr1_len, hinv1,
+    by rw [hks1_eq]; exact hsync0, by rw [hks1_eq]; exact hlvl0,
+    by rw [hli.xs'_len]; exact hsz_le, hsz_28, hxs'_lt_nv, hent1,
+    by rw [hks1_eq]; unfold swpGuHwm at hhwm0; rw [← hgu1_33] at hhwm0; exact hhwm0,
+    hm_call, ?_⟩
+  intro ok gu' scr' m' hpost hm'
+  have hgu'_35 : gu'[swpGuImported]? = some n_imp := by
+    have h1 := hpost.gu_other 35 (by omega) (by decide) (by decide)
+    unfold swpGuImported; rw [h1, hgu1, List.getElem?_set_self (by omega)]
+  have hn_imp'_eq : (gu'[swpGuImported]?.getD 0#32).toNat = n_imp.toNat := by
+    rw [hgu'_35, Option.getD_some]
+  have hpre_imp : ∀ i < L.maxV, scr'[1280 + i]? = k_imp'[i]? := fun i hi => by
+    rw [hpost.prefix_eq (1280 + i) (by dsimp only [L] at hi; unfold KittenLayout.k6Base; omega)]
+    exact himp1_at i hi
+  have hpre_ext : ∀ i < L.maxV, scr'[1280 + L.maxV + i]? = k_ext'[i]? := fun i hi => by
+    rw [hpost.prefix_eq (1280 + L.maxV + i)
+      (by dsimp only [L] at hi ⊢; unfold KittenLayout.k6Base; omega)]
+    exact hext1_at i hi
+  have hkext'_eq : sweepKExt L scr' = sweepKExt L scr1 := by
+    apply List.ext_getElem?; intro i; unfold sweepKExt
+    by_cases hi : i < L.maxV
+    · rw [List.getElem?_take_of_lt hi, List.getElem?_take_of_lt hi,
+        List.getElem?_drop, List.getElem?_drop,
+        hpost.prefix_eq (1280 + L.maxV + i)
+          (by dsimp only [L] at hi ⊢; unfold KittenLayout.k6Base; omega)]
+    · rw [List.getElem?_eq_none (by simp [List.length_take]; omega),
+        List.getElem?_eq_none (by simp [List.length_take]; omega)]
+  obtain ⟨hbdd', htrl'⟩ := hpost.lits_bounded n_imp.toNat
+    (fun i hi => (hli.xs'_pre i (by omega)).1)
+    (by rw [hks1_eq]; exact addImp_litsBounded_mono (by rw [← hn0_eq]; exact hli.n_imp_ge) hbdd0)
+    (by rw [hks1_eq]; intro l hl
+        have := htrl0 l hl; rw [← hn0_eq] at this; have := hli.n_imp_ge; omega)
+  have hhwm_ge : gu'[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
+      (gu'[swpGuImported]?.getD 0#32).toNat ≤ (gu'[swpGuHwm]?.getD 0#32).toNat := by
+    rw [hn_imp'_eq]; unfold swpGuHwm
+    rcases hpost.hwm_mono with ⟨_, hff⟩ | ⟨hne1, _, hmono, _, hlit⟩
+    · exact Or.inl hff
+    · refine Or.inr ?_
+      by_cases hgrow : n_imp.toNat = n0_bv.toNat
+      · rw [hgrow, hn0_eq]
+        rcases hn_hwm0 with hff0 | hle0
+        · unfold swpGuHwm at hff0; rw [hgu1_33] at hne1; exact absurd hff0 hne1
+        · unfold swpGuHwm at hle0; rw [hgu1_33] at hmono; omega
+      · have hgt : n0_bv.toNat < n_imp.toNat := by have := hli.n_imp_ge; omega
+        obtain ⟨t, ht_lt, ht_eq⟩ := hli.fresh_seen (n_imp.toNat - 1) (by omega) (by omega)
+        have hlt_hw := hlit t (by omega); rw [ht_eq] at hlt_hw; omega
+  have hm_fin : (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs
+      ((vs.set .glue_used gu').set .scratch_buf scr') ⋆
+      array (t := i32) lits_ptr xs' ⋆ R) m' := by
+    rw [addImp_arr_set_eq]; exact sep_cast hm' (by ac_rfl)
+  refine hQret ok m' (hQ ok gu' scr' xs' m' hpost.gu_len hpost.scr_len hli.xs'_len
+    (fun i hi h5 h33 h35 => by
+      unfold swpGuImported at h35
+      rw [hpost.gu_other i hi h5 h33, hgu1, List.getElem?_set_ne (Ne.symm h35)])
+    (by rw [hn_imp'_eq, hli.count_eq]; apply List.countP_congr; intro i hi
+        rw [List.mem_range] at hi; rw [hpre_imp i (by omega)])
+    (fun ki hki => by
+      rw [hn_imp'_eq] at hki
+      obtain ⟨i, hi_nv, hi_eq⟩ := hli.surj ki hki
+      exact ⟨i, hi_nv, by rw [hpre_imp i (by omega)]; exact hi_eq⟩)
+    (by rw [hpost.nv_eq, hks1_eq])
+    (fun i hi => by
+      rw [hpre_imp i (by omega), hn_imp'_eq]
+      rcases hli.kimp_ok i hi with hff | ⟨hlt, hget⟩
+      · exact Or.inl hff
+      · exact Or.inr ⟨hlt, by rw [hpre_ext _ (by omega)]; exact hget⟩)
+    (fun ki hki => by
+      rw [hn_imp'_eq] at hki
+      rw [hpre_ext ki (by omega)]; exact hli.kext_lt ki hki)
+    (fun a ha b hb hab => by
+      rw [hn_imp'_eq] at ha hb
+      rw [hpre_ext a (by omega), hpre_ext b (by omega)]
+      exact hli.kext_nodup a ha b hb hab)
+    ⟨by rw [hn_imp'_eq, hkext'_eq]; exact hpost.inv,
+     hpost.sync, hpost.lvl_zero,
+     by rw [hpost.nassump_eq, hks1_eq]; exact hna0,
+     by rw [hn_imp'_eq]; exact hbdd',
+     by rw [hn_imp'_eq]; exact htrl',
+     hpost.hwmClean, hhwm_ge⟩ hm_fin)
+
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_imported_clause`. -/
 public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
@@ -700,7 +1011,6 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hk.1.dense.cur_vars_le
   have hL : L.Valid := kittenLayoutOfCap_valid hk.2 hk.1.scratch_cap_lt
   have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hk.2
-  have hE : E.Valid := kittenSubOf_valid hL ks.max_v.toNat
   have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
     sim_mv32_eq hk.2
   have hmv_nat : L.mv32.toNat = L.maxV := kittenLayout_mv32_toNat hL
@@ -720,48 +1030,15 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-            obtain ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get, hscr_sp⟩ :=
-              addImp_scr_split hL hL_scr hscr_len
             let scr_pre := vs.scratch_buf.take 1280
             let k_imp0 := (vs.scratch_buf.drop 1280).take L.maxV
             let k_ext0 := (vs.scratch_buf.drop (1280 + L.maxV)).take L.maxV
             let k_slab := vs.scratch_buf.drop L.k6Base
             let pImp := h.scratch_buf + BitVec.ofNat 64 (4 * 1280)
             let pExt := pImp + BitVec.setWidth 64 L.mv32 * 4#64
-            have hks_slab : ks = KittenState.ofSlabAt E k_slab := rfl
-            have hEc : E.cap = L := kittenSubOf_cap L ks.max_v.toNat
-            obtain ⟨hkh_len, h1, h13, h14, h23, hhdr_sp⟩ :=
-              addImp_hdr_split hE hEc hslab_len hks_slab
-            have hm1 : (Eq (h.At hp) ⋆ array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
-                array (t := i32) h.glue_used vs.glue_used ⋆
-                array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                array (t := i32) pImp k_imp0 ⋆ array (t := i32) pExt k_ext0 ⋆
-                array (t := i32) lits_ptr xs ⋆
-                (array (t := i32) h.scratch_buf scr_pre ⋆
-                  array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
-                    (k_slab.drop 32) ⋆ R)) m := by
-              rw [addImp_arr_eq, hscr_sp, hhdr_sp] at hm
-              have ha : (Eq (h.At hp) ⋆
-                  ((array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                    array (t := i32) h.glue_used vs.glue_used) ⋆
-                   ((array (t := i32) h.scratch_buf scr_pre ⋆ array (t := i32) pImp k_imp0) ⋆
-                    array (t := i32) pExt k_ext0) ⋆
-                   (array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
-                    array (t := i32) (L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * 32))
-                      (k_slab.drop 32))) ⋆
-                  array (t := i32) lits_ptr xs ⋆ R) m :=
-                sep_cast hm (by dsimp only [scr_pre, k_imp0, k_ext0, k_slab, pImp, pExt, L]
-                                simp only [sep_assoc])
-              have hb : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
-                  (A ⋆ ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) ⋆ I ⋆ J) =
-                  (A ⋆ G ⋆ C ⋆ B ⋆ E1 ⋆ F ⋆ I ⋆ (D ⋆ H1 ⋆ J)) := fun A B C D E1 F G H1 I J => by
-                have h1 : ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) =
-                    (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1) := by ac_rfl
-                rw [h1]
-                have h2 : A ⋆ ((G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1)) ⋆ I ⋆ J =
-                    A ⋆ (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ I ⋆ ((D ⋆ H1) ⋆ J) := by ac_rfl
-                rw [h2]; simp only [sep_assoc]
-              exact sep_cast ha (hb _ _ _ _ _ _ _ _ _ _)
+            obtain ⟨hpre_len, himp_len, hext_len, hslab_len, himp0_get, hext0_get,
+              hkh_len, h1, h13, h14, h23, hhdr_sp, hm1⟩ :=
+              addImp_mem_focus_pre hL hL_scr hscr_len hm
             clear hm
             rw [hmv_eq, sim_kPtr_eq L hL h.scratch_buf]
             sym =>
@@ -919,7 +1196,6 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
                                                 hxi_inb hci_inb hki_ne, hml⟩
                             · ftactic =>
                                 have hxi_ge : ¬(xi.toNat < sz.toNat) := by assumption
-                                have hnv_L' : nv_cone ≤ L.maxV := hnv_L
                                 have hxi_eq : xi.toNat = sz.toNat := by
                                   have := hli.xi_le; omega
                                 dsimp only [Rro] at hml
@@ -927,187 +1203,12 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
                                   fsteps_nogrp
                                   ftactic =>
                                     rename_i m_gu gu1 hgu1 _ hm_gu
-                                    obtain ⟨hscr1_len, hks1_eq, hkext1_eq, himp1_at, hext1_at,
-                                      hscr1_arr⟩ := addImp_scr_join hL hL_scr hpre_len hli.kimp_len
-                                      hli.kext_len rfl hslab_len
-                                    let scr1 := scr_pre ++ k_imp' ++ k_ext' ++ k_slab
-                                    have hgu1_len : gu1.length = 64 := by
-                                      rw [hgu1, List.length_set, hgu_len]
-                                    have hm_call : (Eq (h.At hp) ⋆
-                                        array (t := i32) h.glue_used gu1 ⋆
-                                        array (t := i32) h.scratch_buf scr1 ⋆
-                                        array (t := i32) lits_ptr xs' ⋆
-                                        (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)) m_gu := by
-                                      rw [hscr1_arr, hhdr_sp]
-                                      have hp : ∀ A B C D E1 F G H1 I J : Mem 64 → Prop,
-                                          (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
-                                            = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by
-                                        intro A B C D E1 F G H1 I J
-                                        have h1 : (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) =
-                                            (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := by
-                                          ac_rfl
-                                        calc
-                                          (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
-                                            = (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) := by
-                                              simp only [sep_assoc]
-                                          _ = (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := h1
-                                          _ = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by
-                                              simp only [sep_assoc]
-                                      exact sep_cast hm_gu (by
-                                        dsimp only [scr_pre, k_imp0, k_ext0, k_slab, pImp, pExt, L]
-                                        exact hp _ _ _ _ _ _ _ _ _ _)
-                                    have hP_mono : ∀ β,
-                                        ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat β →
-                                        ConeModelSet F_cur (sweepKExt L vs.scratch_buf)
-                                          (vs.glue_used[swpGuImported]?.getD 0#32).toNat β := by
-                                      rw [hkext1_eq, ← hn0_eq]
-                                      exact addImp_coneModelSet_mono hli.n_imp_ge (fun ki hki => by
-                                        rw [hli.kext_pre ki hki]
-                                        have hle : n0_bv.toNat ≤ nv_cone := by
-                                          rw [hn0_eq, hcnt0]
-                                          have := List.countP_le_length
-                                            (p := fun j => vs.scratch_buf[1280 + j]?.getD
-                                              0xFFFFFFFF#32 != 0xFFFFFFFF#32)
-                                            (l := List.range nv_cone)
-                                          rw [List.length_range] at this; exact this
-                                        unfold sweepKExt
-                                        rw [List.getElem?_take_of_lt (by omega),
-                                          List.getElem?_drop])
-                                    have hinv1 : KittenInv L
-                                        (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
-                                        (kittenStateOfScratch L scr1) := by
-                                      rw [hks1_eq]; exact addImp_kittenInv_mono_P hP_mono hinv0
-                                    have hn_le_nv : n_imp.toNat ≤ nv_cone := by
-                                      rw [hli.count_eq]
-                                      have := List.countP_le_length
-                                        (p := fun i =>
-                                          k_imp'[i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32)
-                                        (l := List.range nv_cone)
-                                      rwa [List.length_range] at this
-                                    have hxs'_lt_nv : ∀ i < sz.toNat,
-                                        (xs'[i]?.getD 0#32).toNat <
-                                          2 * (kittenStateOfScratch L scr1).nv.toNat := by
-                                      intro i hi; rw [hks1_eq]
-                                      have h1 := (hli.xs'_pre i (by omega)).1
-                                      have h2 : nv_cone ≤ (kittenStateOfScratch L
-                                          vs.scratch_buf).nv.toNat := hks_nv
-                                      omega
-                                    have hent1 : kittenSemEntails
-                                        (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
-                                        ((xs'.take sz.toNat).map BitVec.toNat) := by
-                                      rw [hkext1_eq]
-                                      exact addImp_entails_rewritten hsz_le hli.xs'_len hent0
-                                        (fun t ht => hli.xs'_pre t (by omega))
-                                    have hgu1_33 : gu1[33]? = vs.glue_used[33]? := by
-                                      rw [hgu1, List.getElem?_set_ne (by decide)]
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                     apply hAddCl
-                                    refine ⟨h, ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat,
-                                      gu1, scr1, xs', array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R,
-                                      hk.2, hk.1.scratch_cap_lt, hgu1_len, hscr1_len, hinv1,
-                                      by rw [hks1_eq]; exact hsync0,
-                                      by rw [hks1_eq]; exact hlvl0,
-                                      by rw [hli.xs'_len]; exact hsz_le, hsz_28, hxs'_lt_nv, hent1,
-                                      by rw [hks1_eq, hgu1_33]; exact hhwm0, hm_call, ?_⟩
-                                    intro ok gu' scr' m' hpost hm'
-                                    have hgu'_35 : gu'[swpGuImported]? = some n_imp := by
-                                      have h1 := hpost.gu_other 35 (by omega)
-                                        (by decide) (by decide)
-                                      unfold swpGuImported
-                                      rw [h1, hgu1, List.getElem?_set_self (by omega)]
-                                    have hn_imp'_eq : (gu'[swpGuImported]?.getD 0#32).toNat =
-                                        n_imp.toNat := by rw [hgu'_35, Option.getD_some]
-                                    have hpre_imp : ∀ i < L.maxV, scr'[1280 + i]? = k_imp'[i]? :=
-                                      fun i hi => by
-                                        rw [hpost.prefix_eq (1280 + i)
-                                          (by dsimp only [L] at hi; unfold KittenLayout.k6Base
-                                              omega)]
-                                        exact himp1_at i hi
-                                    have hpre_ext : ∀ i < L.maxV,
-                                        scr'[1280 + L.maxV + i]? = k_ext'[i]? := fun i hi => by
-                                      rw [hpost.prefix_eq (1280 + L.maxV + i)
-                                        (by dsimp only [L] at hi ⊢; unfold KittenLayout.k6Base
-                                            omega)]
-                                      exact hext1_at i hi
-                                    have hkext'_eq : sweepKExt L scr' = sweepKExt L scr1 := by
-                                      apply List.ext_getElem?; intro i; unfold sweepKExt
-                                      by_cases hi : i < L.maxV
-                                      · rw [List.getElem?_take_of_lt hi,
-                                          List.getElem?_take_of_lt hi,
-                                          List.getElem?_drop, List.getElem?_drop,
-                                          hpost.prefix_eq (1280 + L.maxV + i)
-                                            (by dsimp only [L] at hi ⊢; unfold KittenLayout.k6Base
-                                                omega)]
-                                      · rw [List.getElem?_eq_none
-                                            (by simp [List.length_take]; omega),
-                                          List.getElem?_eq_none (by simp [List.length_take]; omega)]
-                                    obtain ⟨hbdd', htrl'⟩ := hpost.lits_bounded n_imp.toNat
-                                      (fun i hi => (hli.xs'_pre i (by omega)).1)
-                                      (by rw [hks1_eq]
-                                          exact addImp_litsBounded_mono
-                                            (by rw [← hn0_eq]; exact hli.n_imp_ge) hbdd0)
-                                      (by rw [hks1_eq]; intro l hl
-                                          have := htrl0 l hl; rw [← hn0_eq] at this
-                                          have := hli.n_imp_ge; omega)
-                                    have hhwm_ge : gu'[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
-                                        (gu'[swpGuImported]?.getD 0#32).toNat ≤
-                                          (gu'[swpGuHwm]?.getD 0#32).toNat := by
-                                      rw [hn_imp'_eq]; unfold swpGuHwm
-                                      rcases hpost.hwm_mono with
-                                          ⟨_, hff⟩ | ⟨hne1, _, hmono, _, hlit⟩
-                                      · exact Or.inl hff
-                                      · refine Or.inr ?_
-                                        by_cases hgrow : n_imp.toNat = n0_bv.toNat
-                                        · rw [hgrow, hn0_eq]
-                                          rcases hn_hwm0 with hff0 | hle0
-                                          · rw [hgu1_33] at hne1; exact absurd hff0 hne1
-                                          · rw [hgu1_33] at hmono
-                                            unfold swpGuHwm at hle0; omega
-                                        · have hgt : n0_bv.toNat < n_imp.toNat := by
-                                            have := hli.n_imp_ge; omega
-                                          obtain ⟨t, ht_lt, ht_eq⟩ :=
-                                            hli.fresh_seen (n_imp.toNat - 1) (by omega) (by omega)
-                                          have hlt_hw := hlit t (by omega)
-                                          rw [ht_eq] at hlt_hw; omega
-                                    have hm_fin : (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs
-                                        ((vs.set .glue_used gu').set .scratch_buf scr') ⋆
-                                        array (t := i32) lits_ptr xs' ⋆ R) m' := by
-                                      rw [addImp_arr_set_eq]
-                                      exact sep_cast hm' (by ac_rfl)
-                                    exact hQ ok gu' scr' xs' m' hpost.gu_len hpost.scr_len
-                                      hli.xs'_len
-                                      (fun i hi h5 h33 h35 => by
-                                        unfold swpGuImported at h35
-                                        rw [hpost.gu_other i hi h5 h33, hgu1,
-                                          List.getElem?_set_ne (Ne.symm h35)])
-                                      (by rw [hn_imp'_eq, hli.count_eq]
-                                          apply List.countP_congr; intro i hi
-                                          rw [List.mem_range] at hi; rw [hpre_imp i (by omega)])
-                                      (fun ki hki => by
-                                        rw [hn_imp'_eq] at hki
-                                        obtain ⟨i, hi_nv, hi_eq⟩ := hli.surj ki hki
-                                        exact ⟨i, hi_nv, by
-                                          rw [hpre_imp i (by omega)]; exact hi_eq⟩)
-                                      (by rw [hpost.nv_eq, hks1_eq])
-                                      (fun i hi => by
-                                        rw [hpre_imp i (by omega), hn_imp'_eq]
-                                        rcases hli.kimp_ok i hi with hff | ⟨hlt, hget⟩
-                                        · exact Or.inl hff
-                                        · exact Or.inr ⟨hlt, by
-                                            rw [hpre_ext _ (by omega)]; exact hget⟩)
-                                      (fun ki hki => by
-                                        rw [hn_imp'_eq] at hki
-                                        rw [hpre_ext ki (by omega)]; exact hli.kext_lt ki hki)
-                                      (fun a ha b hb hab => by
-                                        rw [hn_imp'_eq] at ha hb
-                                        rw [hpre_ext a (by omega), hpre_ext b (by omega)]
-                                        exact hli.kext_nodup a ha b hb hab)
-                                      ⟨by rw [hn_imp'_eq, hkext'_eq]; exact hpost.inv,
-                                       hpost.sync, hpost.lvl_zero,
-                                       by rw [hpost.nassump_eq, hks1_eq]; exact hna0,
-                                       by rw [hn_imp'_eq]; exact hbdd',
-                                       by rw [hn_imp'_eq]; exact htrl',
-                                       hpost.hwmClean, hhwm_ge⟩ hm_fin
+                                    exact addImp_post_loop_spec hk hL hL_scr hnv_L hgu_len
+                                      hpre_len hslab_len hext0_get hn0_eq hcnt0 hks_nv hinv0 hsync0
+                                      hlvl0 hna0 hbdd0 htrl0 hhwm0 hn_hwm0 hsz_le hsz_28 hent0 hli
+                                      hxi_eq hgu1 hhdr_sp hm_gu hQ (fun _ _ h => h)
                   · intro Jc2 hJc2
                     sym =>
                       fsteps_nogrp
