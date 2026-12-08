@@ -9,10 +9,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ana
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shrink
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Src.Kitten
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Pure Permutation, Watch-Relink, & Units-Swap Helpers for `kitten_shuffle_clauses`
@@ -28,15 +33,20 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.Sat Std.ExtHashMap
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T
+open LeanQbe.T.FC.Ext hiding bv64_mul4_div4 bv64_add1_toNat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
+open LeanQbe.T.Examples.Kissat.Src.Kitten
 
 /-! ## 1. RNG Index Bound & List Permutation Helpers -/
 
@@ -165,14 +175,6 @@ public theorem k3_slice_swap_perm {ar : List (BitVec 32)} {off n i j : Nat}
     simp [vj, List.getElem_take, List.getElem_drop]
   rw [← hvi, ← hvj]
   exact k3_list_set_swap_perm ((ar.drop off).take n) (by omega) (by omega)
-
-/-- Swapping two indices `< n` in `units` preserves `Perm` and element bounds. -/
-public theorem k3_units_swap_perm {xs : List (BitVec 32)} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) :
-    ((xs.set i (xs[j]?.getD 0#32)).set j (xs[i]?.getD 0#32)).Perm xs := by
-  rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hj,
-    Option.getD_some, Option.getD_some]
-  exact k3_list_set_swap_perm xs hi hj
 
 /-! ## 2. Watch-Chain Relink & `KittenWatchesOk` Preservation -/
 
@@ -480,70 +482,25 @@ public theorem k3sh_post_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp 
      by rw [hof, hmv', ← hmv0]⟩
     hm1
 
-private theorem k3sh_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k1f_pull4 (A0 := A1), k1f_pull1]
-
-private theorem k3sh_pull6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R))))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R))))))) := by
-  rw [k3sh_pull5 (A0 := A1), k1f_pull1]
-
-private theorem k3sh_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k3sh_pull6 (A0 := A1), k1f_pull1]
-
-private theorem k3sh_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k3sh_pull7 (A0 := A1), k1f_pull1]
-
 public theorem k3sh_sep_qprev_out (A1 A0 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A1 ⋆ (A0 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) :=
-  k1f_pull1
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
 
 public theorem k3sh_sep_qnext_out (A2 A0 A1 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A2 ⋆ (A0 ⋆ (A1 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; exact k1f_pull1
-
-private theorem k3sh_sep_qstamp_out (A3 A0 A1 A2 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; exact k1f_pull1
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
 
 public theorem k3sh_sep_whead_out (A4 A0 A1 A2 A3 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; exact k1f_pull1
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
 
-private theorem k3sh_sep_wlink_out (A5 A0 A1 A2 A3 A4 A6 A7 A8 R : Mem 64 → Prop) :
-    (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; exact k1f_pull1
+public theorem k3sh_pull_arena_wlink (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
+      (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by ac_rfl
 
-private theorem k3sh_sep_wtail_out (A6 A0 A1 A2 A3 A4 A5 A7 A8 R : Mem 64 → Prop) :
-    (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; exact k1f_pull1
-
-private theorem k3sh_sep_units_out (A7 A0 A1 A2 A3 A4 A5 A6 A8 R : Mem 64 → Prop) :
-    (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; exact k1f_pull1
-
-private theorem k3sh_sep_arena_out (A8 A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop) :
-    (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1
-  rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1; rw [k1f_pull1]; congr 1
-  rw [k1f_pull1]; congr 1; exact k1f_pull1
+public theorem k3sh_sep_arena_wlink_out (A8 A5 A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop) :
+    (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
 
 public theorem k3sh_hdr_set_qfirst (ks : KittenState) (qf' : BitVec 32) :
     (kittenHdrWords ks).set 7 qf' = kittenHdrWords { ks with qfirst := qf' } := rfl
@@ -557,12 +514,6 @@ public theorem k3sh_hdr_set_qsearch (ks : KittenState) (qs' : BitVec 32) :
 public theorem k3sh_hdr_set_qstamp (ks : KittenState) (qst' : BitVec 32) :
     (kittenHdrWords ks).set 10 qst' = kittenHdrWords { ks with qstamp := qst' } := rfl
 
-private theorem k3sh_hdr_7 (ks : KittenState) : (kittenHdrWords ks)[7]? = some ks.qfirst := rfl
-private theorem k3sh_hdr_8 (ks : KittenState) : (kittenHdrWords ks)[8]? = some ks.qlast := rfl
-private theorem k3sh_hdr_9 (ks : KittenState) : (kittenHdrWords ks)[9]? = some ks.qsearch := rfl
-private theorem k3sh_hdr_10 (ks : KittenState) : (kittenHdrWords ks)[10]? = some ks.qstamp := rfl
-private theorem k3sh_hdr_13 (ks : KittenState) : (kittenHdrWords ks)[13]? = some ks.alen := rfl
-private theorem k3sh_hdr_14 (ks : KittenState) : (kittenHdrWords ks)[14]? = some ks.acap := rfl
 public theorem k3sh_hdr_29 (ks : KittenState) (hlen : ks.hdrTail.length = 7) :
     (kittenHdrWords ks)[29]? = some (ks.hdrTail[4]?.getD 0#32) := by
   rcases ks with ⟨nv, nc, lvl, prop, te, un, inc, qf, ql, qs, qst, tk, tl, al, ac, na, nkl,
@@ -571,606 +522,99 @@ public theorem k3sh_hdr_29 (ks : KittenState) (hlen : ks.hdrTail.length = 7) :
   rcases ht with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, _ | ⟨t4, _ | ⟨t5, _ | ⟨t6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;>
     simp_all [kittenHdrWords]
 
-/-! ## 3. Structured Loop Expressions -/
+/-! ## 2b. `StateLens` Workspace over `K3ShuffleMem` -/
 
-@[expose, reducible] public def k3shRelinkLoopExpr (wlinkPtr wtailPtr arenaPtr : Val i64)
-    (lit cnt alen first_w : Val i32) (rng_out : Val i64) (J : Cont [i64]) : Expr Val Cont [] :=
-  Expr.group (sig := [[i32, i32]])
-    (fun Js_4 => Blocks.cons (fun (p_102 : Tup Val [i32, i32]) =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p_102.fst, Arg.var cnt, ()) } fun p_103 =>
-      Expr.jnz (Arg.var p_103.fst)
-        (Expr.let_
-          { sig := [i32, i32], code := OpCode.add i32,
-            args := (Arg.var alen, Arg.var p_102.fst, ()) } fun p =>
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var arenaPtr, Arg.var p.fst, ()) } fun p =>
-        Expr.load i32 (Arg.var p.fst) fun ld =>
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.shl i32,
-            args := (Arg.var p_102.snd.fst, Arg.imm 1, ()) } fun p =>
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var wlinkPtr, Arg.var p.fst, ()) } fun p =>
-        Expr.store (Arg.var ld) (Arg.var p.fst) (
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.add i32,
-            args := (Arg.var p_102.fst, Arg.imm 1, ()) } fun p =>
-        Expr.jump Js_4.fst (Arg.var p.fst, Arg.var ld, ())))
-        (Expr.let_
-          { sig := [i32, i32], code := OpCode.shl i32,
-            args := (Arg.var p_102.snd.fst, Arg.imm 1, ()) } fun p_104 =>
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64,
-            args := (Arg.var p_104.fst, ()) } fun p_105 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p_105.fst, Arg.imm 4, ()) } fun p_106 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var wlinkPtr, Arg.var p_106.fst, ()) } fun p_107 =>
-        Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p_107.fst) (
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var wtailPtr, Arg.var p.fst, ()) } fun p =>
-        Expr.store (Arg.var p_102.snd.fst) (Arg.var p.fst) (
-        Expr.jump J (Arg.var rng_out, ())))))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.imm 1, Arg.var first_w, ()))
+private c0_state_lens! K3ShWs (E : KittenSub) (kPtr : BitVec 64) where
+  [hdr : u32 at kPtr,
+   qprev : u32 at kPtr + BitVec.ofNat 64 (4 * E.oQPrev),
+   qnext : u32 at kPtr + BitVec.ofNat 64 (4 * E.oQNext),
+   qstamp : u32 at kPtr + BitVec.ofNat 64 (4 * E.oQStamp),
+   whead : u32 at kPtr + BitVec.ofNat 64 (4 * E.oWHead),
+   wlink : u32 at kPtr + BitVec.ofNat 64 (4 * E.oWLink),
+   wtail : u32 at kPtr + BitVec.ofNat 64 (4 * E.oWTail),
+   units : u32 at kPtr + BitVec.ofNat 64 (4 * E.oUnits),
+   arena : u32 at kPtr + BitVec.ofNat 64 (4 * E.oArena)]
+
+private abbrev k3ShWsOf (ks : KittenState) : K3ShWs :=
+  ⟨fun
+    | .hdr => kittenHdrWords ks
+    | .qprev => ks.qprev
+    | .qnext => ks.qnext
+    | .qstamp => ks.qstampArr
+    | .whead => ks.whead
+    | .wlink => kittenInterleave ks.wnext ks.wblit
+    | .wtail => ks.wtail
+    | .units => ks.units
+    | .arena => ks.arena⟩
+
+private theorem k3ShWs_congr {E : KittenSub} {kPtr : BitVec 64} {s₁ s₂ : K3ShWs}
+    (h : ∀ t, s₁.get t = s₂.get t := by
+      intro t; cases t <;>
+        simp +zetaDelta [K3ShWs.lens, K3ShWs.get, K3ShWs.set, k3ShWsOf, kittenHdrWords]) :
+    Ws.At (K3ShWs.lens E kPtr).toStateLens s₁ = K3ShWs.At E kPtr s₂ :=
+  Ws.At_congr _ fun t _ => congrArg ((K3ShWs.lens E kPtr).pred t) (h t)
+
+private theorem k3ShuffleMem_eq_ws (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
+    (R : Mem 64 → Prop) :
+    K3ShuffleMem E kPtr ks R =
+      (K3ShWs.At E kPtr (k3ShWsOf ks) ⋆ (k3ShuffleRest E kPtr ks ⋆ R)) := by
+  simp [K3ShuffleMem, K3ShWs.At, Ws.At, K3ShWs.lens, SetLens.toStateLens,
+    K3ShWs.Tag.all, Ws.sepL, K3ShWs.pred, K3ShWs.get, k3ShWsOf, sep_emp, sep_assoc]
+
+/-! ## 3. Extracted Loop Sub-Expressions -/
+
+c0_subexpr_slice! computable k3shQueueLoopSub from kitten_shuffle_clauses_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_group]
+  cut [k_rest at [body 0, to_jnz, jnzF]]
+
+c0_subexpr! computable k3shQueueBodySub from kitten_shuffle_clauses_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, letSkip 9]
+
+c0_subexpr_slice! computable k3shWatchesLoopSub from kitten_shuffle_clauses_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group]
+  cut [k_rest at [body 0, to_jnz, jnzF]]
+
+c0_subexpr! computable k3shCollectIfSub from kitten_shuffle_clauses_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT,
+   to_group]
+
+c0_subexpr! computable k3shFyLoopSub from k3shCollectIfSub at
+  [to_group, body 0, to_group, body 0, to_group, entry, to_jnz, jnzT, to_jnz, jnzT]
+
+private c0_subexpr! k3shRelinkLoopSub from k3shFyLoopSub at
+  [to_group, body 0, to_jnz, jnzF, to_group]
+
+c0_subexpr! computable k3shUnitsLoopSub from kitten_shuffle_clauses_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+   to_group]
 
 @[expose, reducible] public def k3shFyLoopExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen lit cnt : Val i32) (rng0 : Val i64) (J : Cont [i64]) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64, i32]])
-    (fun Js_3 => Blocks.cons (fun (p_94 : Tup Val [i64, i32]) =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p_94.snd.fst, Arg.var cnt, ()) } fun p_95 =>
-      Expr.jnz (Arg.var p_95.fst)
-        (Expr.group (sig := [[i64, i32]])
-          (fun _Js => Blocks.cons (fun (p : Tup Val [i64, i32]) =>
-            Expr.group (sig := [[]])
-              (fun _Js => Blocks.cons (fun (_p_96 : Tup Val []) =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.add i32,
-                    args := (Arg.var p_94.snd.fst, Arg.imm 1, ()) } fun p_97 =>
-                Expr.jump Js_3.fst (Arg.var p.fst, Arg.var p_97.fst, ()))
-                Blocks.nil)
-              (fun Js =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                    args := (Arg.var p.snd.fst, Arg.var p_94.snd.fst, ()) } fun p_96 =>
-                Expr.jnz (Arg.var p_96.fst)
-                  (Expr.let_
-                    { sig := [i32, i32], code := OpCode.add i32,
-                      args := (Arg.var alen, Arg.var p_94.snd.fst, ()) } fun p_97 =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p_97.fst, ()) } fun p_98 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_98.fst, Arg.imm 4, ()) } fun p_99 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var arenaPtr, Arg.var p_99.fst, ()) } fun p_100 =>
-                  Expr.load i32 (Arg.var p_100.fst) fun ld_5 =>
-                  Expr.let_
-                    { sig := [i32, i32], code := OpCode.add i32,
-                      args := (Arg.var alen, Arg.var p_94.snd.fst, ()) } fun p_101 =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p_101.fst, ()) } fun p_102 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_102.fst, Arg.imm 4, ()) } fun p_103 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var arenaPtr, Arg.var p_103.fst, ()) } fun p_104 =>
-                  Expr.let_
-                    { sig := [i32, i32], code := OpCode.add i32,
-                      args := (Arg.var alen, Arg.var p.snd.fst, ()) } fun p_105 =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p_105.fst, ()) } fun p_106 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_106.fst, Arg.imm 4, ()) } fun p_107 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var arenaPtr, Arg.var p_107.fst, ()) } fun p_108 =>
-                  Expr.load i32 (Arg.var p_108.fst) fun ld_6 =>
-                  Expr.store (Arg.var ld_6) (Arg.var p_104.fst) (
-                  Expr.let_
-                    { sig := [i32, i32], code := OpCode.add i32,
-                      args := (Arg.var alen, Arg.var p.snd.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var arenaPtr, Arg.var p.fst, ()) } fun p =>
-                  Expr.store (Arg.var ld_5) (Arg.var p.fst) (
-                  Expr.jump Js.fst ())))
-                  (Expr.jump Js.fst ())))
-            Blocks.nil)
-          (fun Js =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                args := (Arg.var p_94.snd.fst, Arg.imm 0, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_94.fst, Arg.imm 6364136223846793005, ()) } fun p =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p.fst, Arg.imm 1442695040888963407, ()) } fun p =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var p_94.snd.fst, ()) } fun p_96 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.sext 32 64,
-                  args := (Arg.imm 32, ()) } fun p_97 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.lshr i64,
-                  args := (Arg.var p.fst, Arg.var p_97.fst, ()) } fun p_98 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_96.fst, Arg.var p_98.fst, ()) } fun p_99 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.sext 32 64,
-                  args := (Arg.imm 32, ()) } fun p_100 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.lshr i64,
-                  args := (Arg.var p_99.fst, Arg.var p_100.fst, ()) } fun p_101 =>
-              Expr.let_
-                { sig := [i64], code := OpCode.trunc 64 32,
-                  args := (Arg.var p_101.fst, ()) } fun p_102 =>
-              Expr.jump Js.fst (Arg.var p.fst, Arg.var p_102.fst, ()))
-              (Expr.jump Js.fst (Arg.var p_94.fst, Arg.imm 0, ()))))
-        (Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var alen, ()) } fun p_96 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p_96.fst, Arg.imm 4, ()) } fun p_97 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var arenaPtr, Arg.var p_97.fst, ()) } fun p_98 =>
-        Expr.load i32 (Arg.var p_98.fst) fun ld_5 =>
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p_99 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p_99.fst, Arg.imm 4, ()) } fun p_100 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var wheadPtr, Arg.var p_100.fst, ()) } fun p_101 =>
-        Expr.store (Arg.var ld_5) (Arg.var p_101.fst) (
-        k3shRelinkLoopExpr wlinkPtr wtailPtr arenaPtr lit cnt alen ld_5 p_94.fst J)))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.var rng0, Arg.imm 0, ()))
+  k3shFyLoopSub wheadPtr wlinkPtr wtailPtr arenaPtr alen rng0 lit cnt (J, ())
 
 @[expose, reducible] public def k3shCollectIfExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen room w0 lit : Val i32) (rng0 : Val i64) (J : Cont [i64, i32]) : Expr Val Cont [] :=
-  Expr.group (sig := [[i32, i32]])
-    (fun Js_1 => Blocks.cons (fun (p_90 : Tup Val [i32, i32]) =>
-      Expr.group (sig := [[]])
-        (fun _Js_2 => Blocks.cons (fun (_p_91 : Tup Val []) =>
-          Expr.group (sig := [[i64]])
-            (fun _Js_3 => Blocks.cons (fun (p_92 : Tup Val [i64]) =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var lit, Arg.imm 1, ()) } fun p =>
-              Expr.jump J (Arg.var p_92.fst, Arg.var p.fst, ()))
-              Blocks.nil)
-            (fun Js =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                  args := (Arg.var p_90.fst, Arg.imm 4294967295, ()) } fun p_92 =>
-              Expr.jnz (Arg.var p_92.fst)
-                (Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
-                    args := (Arg.var p_90.snd.fst, Arg.imm 1, ()) } fun p_93 =>
-                Expr.jnz (Arg.var p_93.fst)
-                  (k3shFyLoopExpr wheadPtr wlinkPtr wtailPtr arenaPtr alen lit p_90.snd.fst rng0
-                    Js.fst)
-                  (Expr.jump Js.fst (Arg.var rng0, ())))
-                (Expr.jump Js.fst (Arg.var rng0, ()))))
-          Blocks.nil)
-        (fun Js =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-              args := (Arg.var p_90.fst, Arg.imm 4294967295, ()) } fun p =>
-          Expr.jnz (Arg.var p.fst)
-            (Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                args := (Arg.var p_90.snd.fst, Arg.var room, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var alen, Arg.var p_90.snd.fst, ()) } fun p =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var p.fst, ()) } fun p =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var arenaPtr, Arg.var p.fst, ()) } fun p =>
-              Expr.store (Arg.var p_90.fst) (Arg.var p.fst) (
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var p_90.snd.fst, Arg.imm 1, ()) } fun p =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.shl i32,
-                  args := (Arg.var p_90.fst, Arg.imm 1, ()) } fun p_91 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var p_91.fst, ()) } fun p_92 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_92.fst, Arg.imm 4, ()) } fun p_93 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var wlinkPtr, Arg.var p_93.fst, ()) } fun p_94 =>
-              Expr.load i32 (Arg.var p_94.fst) fun ld =>
-              Expr.jump Js_1.fst (Arg.var ld, Arg.var p.fst, ())))
-              (Expr.jump Js.fst ()))
-            (Expr.jump Js.fst ())))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.var w0, Arg.imm 0, ()))
+  k3shCollectIfSub wheadPtr wlinkPtr wtailPtr arenaPtr alen room (J, ()) rng0 lit w0
 
 @[expose, reducible] public def k3shWatchesLoopExpr (wheadPtr wlinkPtr wtailPtr arenaPtr : Val i64)
     (alen room nl : Val i32) (rng0 : Val i64)
     (rest : Val i64 → Expr Val Cont []) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64, i32]])
-    (fun Js => Blocks.cons (fun (p : Tup Val [i64, i32]) =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p.snd.fst, Arg.var nl, ()) } fun p_86 =>
-      Expr.jnz (Arg.var p_86.fst)
-        (Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64,
-            args := (Arg.var p.snd.fst, ()) } fun p_87 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p_87.fst, Arg.imm 4, ()) } fun p_88 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var wheadPtr, Arg.var p_88.fst, ()) } fun p_89 =>
-        Expr.load i32 (Arg.var p_89.fst) fun ld_4 =>
-        k3shCollectIfExpr wheadPtr wlinkPtr wtailPtr arenaPtr alen room ld_4 p.snd.fst p.fst
-          Js.fst)
-        ((rest p.fst)))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.var rng0, Arg.imm 0, ()))
+  k3shWatchesLoopSub wheadPtr wlinkPtr wtailPtr arenaPtr rng0 alen room nl rest
 
 @[expose, reducible] public def k3shQueueBodyExpr (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
     (nv qs : Val i32) (Jloop : Cont [i64, i32]) (rng1 : Val i64) (idx : Val i32) :
     Expr Val Cont [] :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p_81 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_81.fst, Arg.imm 4, ()) } fun p_82 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var qprevPtr, Arg.var p_82.fst, ()) } fun p_83 =>
-  Expr.load i32 (Arg.var p_83.fst) fun ld =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p_84 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_84.fst, Arg.imm 4, ()) } fun p_85 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var qnextPtr, Arg.var p_85.fst, ()) } fun p_86 =>
-  Expr.load i32 (Arg.var p_86.fst) fun ld_3 =>
-  Expr.group (sig := [[]])
-    (fun _Js_1 => Blocks.cons (fun (_p_87 : Tup Val []) =>
-      Expr.group (sig := [[]])
-        (fun _Js_2 => Blocks.cons (fun (_p_88 : Tup Val []) =>
-          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 8, ()) } fun p_89 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_89.fst, Arg.imm 4, ()) } fun p_90 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var kPtr, Arg.var p_90.fst, ()) } fun p_91 =>
-          Expr.load i32 (Arg.var p_91.fst) fun ld =>
-          Expr.let_
-            { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p_92 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_92.fst, Arg.imm 4, ()) } fun p_93 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var qprevPtr, Arg.var p_93.fst, ()) } fun p_94 =>
-          Expr.store (Arg.var ld) (Arg.var p_94.fst) (
-          Expr.let_
-            { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p_95 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_95.fst, Arg.imm 4, ()) } fun p_96 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var qnextPtr, Arg.var p_96.fst, ()) } fun p_97 =>
-          Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p_97.fst) (
-          Expr.group (sig := [[]])
-            (fun _Js_3 => Blocks.cons (fun (_p_98 : Tup Val []) =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 8, ()) } fun p_99 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_99.fst, Arg.imm 4, ()) } fun p_100 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var kPtr, Arg.var p_100.fst, ()) } fun p_101 =>
-              Expr.store (Arg.var idx) (Arg.var p_101.fst) (
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 10, ()) } fun p_102 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_102.fst, Arg.imm 4, ()) } fun p_103 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var kPtr, Arg.var p_103.fst, ()) } fun p_104 =>
-              Expr.load i32 (Arg.var p_104.fst) fun ld =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var ld, Arg.imm 1, ()) } fun p_105 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 10, ()) } fun p_106 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_106.fst, Arg.imm 4, ()) } fun p_107 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var kPtr, Arg.var p_107.fst, ()) } fun p_108 =>
-              Expr.store (Arg.var p_105.fst) (Arg.var p_108.fst) (
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p_109 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_109.fst, Arg.imm 4, ()) } fun p_110 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var qstampPtr, Arg.var p_110.fst, ()) } fun p_111 =>
-              Expr.store (Arg.var p_105.fst) (Arg.var p_111.fst) (
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var qs, Arg.imm 1, ()) } fun p =>
-              Expr.jump Jloop (Arg.var rng1, Arg.var p.fst, ())))))
-              Blocks.nil)
-            (fun Js =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                  args := (Arg.var ld, Arg.var nv, ()) } fun p =>
-              Expr.jnz (Arg.var p.fst)
-                (Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var qnextPtr, Arg.var p.fst, ()) } fun p =>
-                Expr.store (Arg.var idx) (Arg.var p.fst) (Expr.jump Js.fst ()))
-                (Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 7, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-                Expr.store (Arg.var idx) (Arg.var p.fst) (Expr.jump Js.fst ()))))))
-          Blocks.nil)
-        (fun Js =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-              args := (Arg.var ld_3, Arg.var nv, ()) } fun p =>
-          Expr.jnz (Arg.var p.fst)
-            (Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_3, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var qprevPtr, Arg.var p.fst, ()) } fun p =>
-            Expr.store (Arg.var ld) (Arg.var p.fst) (Expr.jump Js.fst ()))
-            (Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 8, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-            Expr.store (Arg.var ld) (Arg.var p.fst) (Expr.jump Js.fst ()))))
-      Blocks.nil)
-    (fun Js =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var ld, Arg.var nv, ()) } fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var qnextPtr, Arg.var p.fst, ()) } fun p =>
-        Expr.store (Arg.var ld_3) (Arg.var p.fst) (Expr.jump Js.fst ()))
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 7, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-        Expr.store (Arg.var ld_3) (Arg.var p.fst) (Expr.jump Js.fst ())))
+  k3shQueueBodySub kPtr nv qprevPtr qnextPtr qstampPtr (Jloop, ()) qs rng1 idx
 
 @[expose, reducible] public def k3shQueueLoopExpr (kPtr qprevPtr qnextPtr qstampPtr : Val i64)
     (nv : Val i32) (seed : Val i64) (rest : Val i64 → Expr Val Cont []) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64, i32]])
-    (fun Js => Blocks.cons (fun (p : Tup Val [i64, i32]) =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p.snd.fst, Arg.var nv, ()) } fun p_71 =>
-      Expr.jnz (Arg.var p_71.fst)
-        (Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 6364136223846793005, ()) } fun p_72 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var p_72.fst, Arg.imm 1442695040888963407, ()) } fun p_73 =>
-        Expr.let_
-          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var nv, ()) } fun p_74 =>
-        Expr.let_
-          { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 32, ()) } fun p_75 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.lshr i64,
-            args := (Arg.var p_73.fst, Arg.var p_75.fst, ()) } fun p_76 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p_74.fst, Arg.var p_76.fst, ()) } fun p_77 =>
-        Expr.let_
-          { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 32, ()) } fun p_78 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.lshr i64,
-            args := (Arg.var p_77.fst, Arg.var p_78.fst, ()) } fun p_79 =>
-        Expr.let_
-          { sig := [i64], code := OpCode.trunc 64 32,
-            args := (Arg.var p_79.fst, ()) } fun p_80 =>
-        k3shQueueBodyExpr kPtr qprevPtr qnextPtr qstampPtr nv p.snd.fst Js.fst p_73.fst p_80.fst)
-        ((rest p.fst)))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.var seed, Arg.imm 0, ()))
+  k3shQueueLoopSub seed kPtr nv qprevPtr qnextPtr qstampPtr rest
 
 @[expose, reducible] public def k3shUnitsLoopExpr (unitsPtr : Val i64) (nunits : Val i32)
-    (rng0 : Val i64) :
-    Expr Val Cont [] :=
-  Expr.group (sig := [[i64, i32]])
-    (fun Js => Blocks.cons (fun (p : Tup Val [i64, i32]) =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p.snd.fst, Arg.var nunits, ()) } fun p_90 =>
-      Expr.jnz (Arg.var p_90.fst)
-        (Expr.group (sig := [[i64, i32]])
-          (fun _Js_1 => Blocks.cons (fun (p_91 : Tup Val [i64, i32]) =>
-            Expr.group (sig := [[]])
-              (fun _Js_2 => Blocks.cons (fun (_p_92 : Tup Val []) =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.add i32,
-                    args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p =>
-                Expr.jump Js.fst (Arg.var p_91.fst, Arg.var p.fst, ()))
-                Blocks.nil)
-              (fun Js =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                    args := (Arg.var p_91.snd.fst, Arg.var p.snd.fst, ()) } fun p_92 =>
-                Expr.jnz (Arg.var p_92.fst)
-                  (Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p.snd.fst, ()) } fun p_93 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_93.fst, Arg.imm 4, ()) } fun p_94 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var unitsPtr, Arg.var p_94.fst, ()) } fun p_95 =>
-                  Expr.load i32 (Arg.var p_95.fst) fun ld =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p.snd.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var unitsPtr, Arg.var p.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p_91.snd.fst, ()) } fun p_96 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p_96.fst, Arg.imm 4, ()) } fun p_97 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var unitsPtr, Arg.var p_97.fst, ()) } fun p_98 =>
-                  Expr.load i32 (Arg.var p_98.fst) fun ld_4 =>
-                  Expr.store (Arg.var ld_4) (Arg.var p.fst) (
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p_91.snd.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var unitsPtr, Arg.var p.fst, ()) } fun p =>
-                  Expr.store (Arg.var ld) (Arg.var p.fst) (
-                  Expr.jump Js.fst ())))
-                  (Expr.jump Js.fst ())))
-            Blocks.nil)
-          (fun Js =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                args := (Arg.var p.snd.fst, Arg.imm 0, ()) } fun p_91 =>
-            Expr.jnz (Arg.var p_91.fst)
-              (Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p.fst, Arg.imm 6364136223846793005, ()) } fun p_92 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p_92.fst, Arg.imm 1442695040888963407, ()) } fun p_93 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var p.snd.fst, ()) } fun p =>
-              Expr.let_
-                { sig := [i32], code := OpCode.sext 32 64,
-                  args := (Arg.imm 32, ()) } fun p_94 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.lshr i64,
-                  args := (Arg.var p_93.fst, Arg.var p_94.fst, ()) } fun p_95 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p.fst, Arg.var p_95.fst, ()) } fun p =>
-              Expr.let_
-                { sig := [i32], code := OpCode.sext 32 64,
-                  args := (Arg.imm 32, ()) } fun p_96 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.lshr i64,
-                  args := (Arg.var p.fst, Arg.var p_96.fst, ()) } fun p =>
-              Expr.let_
-                { sig := [i64], code := OpCode.trunc 64 32,
-                  args := (Arg.var p.fst, ()) } fun p =>
-              Expr.jump Js.fst (Arg.var p_93.fst, Arg.var p.fst, ()))
-              (Expr.jump Js.fst (Arg.var p.fst, Arg.imm 0, ()))))
-      (Expr.ret ()))
-      Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.var rng0, Arg.imm 0, ()))
+    (rng0 : Val i64) : Expr Val Cont [] :=
+  k3shUnitsLoopSub unitsPtr rng0 nunits
 
-/-! ## 4. Units Loop Lemma -/
+/-! ## 4. RNG Step & Units Loop Lemma -/
 
 public theorem k3sh_wp_rng_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (rng : BitVec 64) (n : BitVec 32) (k : BitVec 64 → BitVec 32 → Expr Val Cont rs)
@@ -1221,159 +665,92 @@ public theorem k3sh_units_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     wp Γ Q X
       (k3shUnitsLoopExpr (kPtr + BitVec.ofNat 64 (4 * E.oUnits))
         (ks.hdrTail[4]?.getD 0#32) rng0) m0 := by
-  have hsh0 := kittenInv_shapes_at hE hinv hmv
   have hcl0 := kittenInv_clauses_at hE hinv hmv
   let nunits := ks.hdrTail[4]?.getD 0#32
   have hnu_le : nunits.toNat ≤ E.effV := hcl0.nunits_le
-  have := kittenSub_effV_bounds hE
-  refine wp_while_state (ts := [i64, i32]) (α := BitVec 64 × Nat × List (BitVec 32))
-    (fun p => (p.1, BitVec.ofNat 32 p.2.1, ()))
-    (fun p => nunits.toNat - p.2.1)
-    (fun p mp => p.2.1 ≤ nunits.toNat ∧
-      KittenInv E.cap P { ks with units := p.2.2 } ∧
-      K3ShuffleMem E kPtr { ks with units := p.2.2 } Rtail mp) ?_ ?_
-  · intro Jc hJc
-    exact wp_jump_state (proj := fun p : BitVec 64 × Nat × List (BitVec 32) =>
-        (p.1, BitVec.ofNat 32 p.2.1, ()))
-      (rng0, 0, ks.units) (by simp)
-      (hJc (rng0, 0, ks.units) m0 ⟨Nat.zero_le _, hinv, hm0⟩)
-  · rintro Jc ⟨rng, ui, un⟩ mc ⟨hui_le, hinv_u, hmc⟩ ihc
-    dsimp only at hui_le hinv_u hmc ihc ⊢
-    rw [Blocks.get_here]
-    have hui_b : ui < 2 ^ 32 := by have := nunits.isLt; omega
-    have hbui : (BitVec.ofNat 32 ui).toNat = ui := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hui_b]
-    have hsh_u := kittenInv_shapes_at hE hinv_u hmv
-    rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-    refine ⟨fun hui_lt_bv => ?_, fun _ => by
-      rw [wp_ret]
-      exact hcont { ks with units := un } mc hinv_u hmv rfl rfl rfl rfl rfl hmc⟩
-    rw [BitVec.ult_iff_toNat_lt, hbui] at hui_lt_bv
-    have hui_lt : ui < nunits.toNat := hui_lt_bv
-    have hJ_hold : Unit → _ := fun () => ihc
-    clear ihc
-    refine wp_join_state (ts := [i64, i32]) (α := BitVec 64 × BitVec 32)
-      (fun s => (s.1, s.2, ()))
-      (fun s ms => (0 < ui → s.2.toNat < ui) ∧ (ui = 0 → s.2 = 0#32) ∧ ms = mc)
-      ?_ ?_
-    · rintro _J1 ⟨rng1, j1⟩ m1 ⟨hj_lt, hj0, hm1_eq⟩
-      rw [Blocks.get_here]; dsimp only
-      refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
-        (fun un' ms => KittenInv E.cap P { ks with units := un' } ∧
-          K3ShuffleMem E kPtr { ks with units := un' } Rtail ms) ?_ ?_
-      · rintro _J2 un' m2 ⟨hinv', hm2⟩
-        rw [Blocks.get_here]
-        have hadd_ui : BitVec.ofNat 32 (ui + 1) = BitVec.ofNat 32 ui + 1#32 := by
-          apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-            show (1#32 : BitVec 32).toNat = 1 from rfl]
-          rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega)]
-        rw [wp_let_add_eq]
-        simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-        refine wp_jump_state
-          (proj := fun p : BitVec 64 × Nat × List (BitVec 32) =>
-            (p.1, BitVec.ofNat 32 p.2.1, ()))
-          (rng1, ui + 1, un') (by dsimp only; rw [hadd_ui]; rfl)
-          (hJ_hold () (rng1, ui + 1, un') m2
-            (by change nunits.toNat - (ui + 1) < nunits.toNat - ui; omega)
-            ⟨hui_lt, hinv', hm2⟩)
-      · intro J2 hJ2
-        have hJ2_hold : Unit → _ := fun () => hJ2
-        clear hJ2
-        rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-        refine ⟨fun hne_bv => ?_, fun _ => by
-          rw [wp_jump]
-          exact hJ2_hold () un m1 ⟨hinv_u, hm1_eq ▸ hmc⟩⟩
-        have hne : j1 ≠ BitVec.ofNat 32 ui := fun h => by simp [h] at hne_bv
-        have hui_pos : 0 < ui := Nat.pos_of_ne_zero fun hz0 => by
-          subst hz0
-          exact hne (by simpa [show BitVec.ofNat 32 0 = 0#32 from rfl] using hj0 rfl)
-        have hj1_lt_ui : j1.toNat < ui := hj_lt hui_pos
-        have hj1_lt_nu : j1.toNat < nunits.toNat := by omega
-        have hj1_len : j1.toNat < un.length := by rw [hsh_u.units_len]; omega
-        have hui_len : ui < un.length := by rw [hsh_u.units_len]; omega
-        have hm_u : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) un ⋆
-            (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQPrev)) ks.qprev ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQNext)) ks.qnext ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) ks.qstampArr ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-              (kittenInterleave ks.wnext ks.wblit) ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-            (k3ShuffleRest E kPtr ks ⋆ Rtail)))))))))) m1 :=
-          sep_cast (hm1_eq ▸ hmc) (k3sh_pull7 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            rename_i _ pk0 hpk0 _ _ _ pk1 hpk1 _ _
-            have hm_out := sep_cast (by assumption) (k3sh_sep_units_out _ _ _ _ _ _ _ _ _ _)
-            rw [hpk1, hpk0] at hm_out
-            simp only [hbui] at hm_out
-            have hinv_sw := kittenInv_units_swap hinv_u hui_lt hj1_lt_nu
-            rw [List.getElem?_eq_getElem hj1_len, List.getElem?_eq_getElem hui_len,
-              Option.getD_some, Option.getD_some] at hinv_sw
-            refine hJ2_hold () _ _ ⟨hinv_sw, hm_out⟩
-    · intro J1 hJ1
-      have hJ1_hold : Unit → _ := fun () => hJ1
-      clear hJ1
-      rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-      simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-      refine ⟨fun hne => ?_, fun heq => ?_⟩
-      · have hne0 : BitVec.ofNat 32 ui ≠ 0#32 := by intro h; simp [h] at hne
-        have hui_pos : 0 < ui := Nat.pos_of_ne_zero fun hz => by subst hz; exact hne0 rfl
-        refine k3sh_wp_rng_step rng (BitVec.ofNat 32 ui)
-          (fun r' j' => Expr.jump J1 (Arg.var r', Arg.var j', ())) ?_
-        dsimp only; rw [wp_jump]
-        let rng1 := rng * 6364136223846793005#64 + 1442695040888963407#64
-        let j1 := ((BitVec.setWidth 64 (BitVec.ofNat 32 ui) * (rng1 >>> (32 : Nat))) >>>
-          (32 : Nat)).setWidth 32
-        have hj_lt := k3_rng_idx_lt (by rw [hbui]; exact hui_pos) rng1
-        rw [hbui] at hj_lt
-        exact hJ1_hold () (rng1, j1) mc ⟨fun _ => hj_lt, fun hz => absurd hz (by omega), rfl⟩
-      · rw [wp_jump]
-        have heq0 : ui = 0 := by
-          by_cases hb0 : BitVec.ofNat 32 ui = 0#32
-          · rw [← hbui, hb0]; rfl
-          · have hbt : (BitVec.ofNat 32 ui != 0#32) = true := bne_iff_ne.mpr hb0
-            exact absurd (heq.symm.trans hbt) Bool.false_ne_true
-        exact hJ1_hold () (rng, 0#32) mc ⟨fun h => absurd h (by omega), fun _ => rfl, rfl⟩
+  have heff_b := kittenSub_effV_bounds hE
+  rw [k3ShuffleMem_eq_ws] at hm0
+  fbox_ctx hctx := [hcont]
+  unfold k3shUnitsLoopExpr k3shUnitsLoopSub
+  sym =>
+    floop_inv
+      (inv := fun (rng, ui, ()) mc => ui.toNat ≤ nunits.toNat ∧
+        ∃ un : List (BitVec 32),
+          KittenInv E.cap P { ks with units := un } ∧
+          (K3ShWs.At E kPtr (k3ShWsOf { ks with units := un }) ⋆
+            (k3ShuffleRest E kPtr ks ⋆ Rtail)) mc)
+      (μ := fun (_rng, ui, ()) => nunits.toNat - ui.toNat)
+    · fjump
+      ftactic => exact ⟨Nat.zero_le _, ks.units, hinv, hm0⟩
+    · ftactic =>
+        rename_i Jc mc hstep hui_le un hinv_u hmc
+        have hsh_u := kittenInv_shapes_at hE hinv_u hmv
+      fsteps_nogrp
+      · ftactic =>
+          have hui_lt : ui.toNat < nunits.toNat := hc
+        fjoin (fun (_rng1, j1, ()) m1 => m1 = mc ∧
+          (0 < ui.toNat → j1.toNat < ui.toNat) ∧ (ui.toNat = 0 → j1 = 0#32))
+        · ftactic =>
+            rename_i _ m1 hm1_eq hj_lt hj0
+            subst hm1_eq
+          fjoin0 (fun m2 => ∃ un' : List (BitVec 32),
+            KittenInv E.cap P { ks with units := un' } ∧
+            (K3ShWs.At E kPtr (k3ShWsOf { ks with units := un' }) ⋆
+              (k3ShuffleRest E kPtr ks ⋆ Rtail)) m2)
+          · ftactic =>
+              rename_i _ m2 un' hinv' hm2
+              have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
+            fsteps_nogrp
+            · ftactic => erw [hui1]; omega
+            · ftactic => exact ⟨by erw [hui1]; omega, un', hinv', hm2⟩
+          · fsteps_nogrp
+            · ftactic =>
+                have hui_pos : 0 < ui.toNat := by
+                  by_cases hz : ui.toNat = 0
+                  · have hu0 : ui = 0#32 := BitVec.eq_of_toNat_eq hz
+                    exact absurd ((hj0 hz).trans hu0.symm) hc
+                  · omega
+                have hj1_lt_ui : j1.toNat < ui.toNat := hj_lt hui_pos
+                have hj1_lt_nu : j1.toNat < nunits.toNat := by omega
+                have hj1_len : j1.toNat < un.length := by rw [hsh_u.units_len]; omega
+                have hui_len : ui.toNat < un.length := by rw [hsh_u.units_len]; omega
+                focus_slice .units at hmc
+              fsteps_nogrp
+              ftactic =>
+                rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
+                rw [hpk1, hpk0] at hm_st
+                let un' := (un.set ui.toNat (un[j1.toNat]'hj1_len)).set j1.toNat
+                  (un[ui.toNat]'hui_len)
+                unfocus_slice at hm_st
+                rw [k3ShWs_congr (s₂ := k3ShWsOf { ks with units := un' })] at hm_st
+                have hinv_sw := kittenInv_units_swap hinv_u hui_lt hj1_lt_nu
+                rw [List.getElem?_eq_getElem hj1_len, List.getElem?_eq_getElem hui_len,
+                  Option.getD_some, Option.getD_some] at hinv_sw
+                exact ⟨un', hinv_sw, hm_st⟩
+            · ftactic => exact ⟨un, hinv_u, hmc⟩
+        · ftactic => rename_i J1 hJ1
+          fstep; fstep
+          · ftactic =>
+              have hui_pos : 0 < ui.toNat := Nat.pos_of_ne_zero fun hz =>
+                hc (BitVec.eq_of_toNat_eq hz)
+              refine k3sh_wp_rng_step rng ui
+                (fun r' j' => Expr.jump J1 (Arg.var r', Arg.var j', ())) ?_
+              dsimp only
+              let rng1 := rng * 6364136223846793005#64 + 1442695040888963407#64
+              let j1 := ((BitVec.setWidth 64 ui * (rng1 >>> (32 : Nat))) >>>
+                (32 : Nat)).setWidth 32
+              exact (wp_jump _ _).mpr (hJ1 (rng1, j1, ()) mc
+                ⟨rfl, fun _ => k3_rng_idx_lt hui_pos rng1, fun hz => absurd hz (by omega)⟩)
+          · fsteps_nogrp
+            ftactic =>
+              exact ⟨rfl, fun hp => absurd hp (by rw [hc]; decide), fun _ => rfl⟩
+      · ftactic =>
+          funbox_ctx hctx => [hcont]
+          rw [show k3ShuffleRest E kPtr ks = k3ShuffleRest E kPtr { ks with units := un } from rfl,
+            ← k3ShuffleMem_eq_ws] at hmc
+          exact hcont { ks with units := un } mc hinv_u hmv rfl rfl rfl rfl rfl hmc
 
 /-! ## 5. Relink & Fisher-Yates Loop Lemmas -/
-
-public theorem k3sh_pull_arena_wlink (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k3sh_pull8 (A0 := A0)]; congr 1; exact k3sh_pull5
-
-public theorem k3sh_sep_arena_wlink_out (A8 A5 A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop) :
-    (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  ac_rfl
-
-private theorem k3sh_pull_wlink_wtail (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A5 ⋆ (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  ac_rfl
-
-private theorem k3sh_sep_wlink_wtail_out (A5 A6 A0 A1 A2 A3 A4 A7 A8 R : Mem 64 → Prop) :
-    (A5 ⋆ (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  ac_rfl
-
-private theorem k3sh_pull_arena_whead (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  ac_rfl
-
-private theorem k3sh_sep_arena_whead_out (A8 A4 A0 A1 A2 A3 A5 A6 A7 R : Mem 64 → Prop) :
-    (A8 ⋆ (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by
-  ac_rfl
 
 private theorem k3sh_nodup_of_flatten {α : Type} :
     ∀ (xs : List (List α)), xs.flatten.Nodup → ∀ x ∈ xs, x.Nodup
@@ -1459,13 +836,14 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
       ks'.hdrTail = ks0.hdrTail →
       K3ShuffleMem E kPtr ks' Rtail m' → J (rng_out, ()) m') :
     wp Γ Q X
-      (k3shRelinkLoopExpr (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+      (k3shRelinkLoopSub (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
         (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) (kPtr + BitVec.ofNat 64 (4 * E.oArena))
-        lit cnt alen first_w rng_out J) m0 := by
+        alen lit cnt (J, ()) rng_out first_w) m0 := by
   have hsh0 := kittenInv_shapes_at hE hinv0 hmv0
   have hcl0 := kittenInv_clauses_at hE hinv0 hmv0
   have hmc_b := kittenSub_maxCl_bounds hE
   have heff_b := kittenSub_effV_bounds hE
+  have hac_b := kittenSub_acap_bounds hE
   have hwn_lt : ks0.wnext.length < 2 ^ 32 := by rw [hsh0.wnext_len]; omega
   have hws_nd : ws.Nodup := k3sh_wchain_nodup hinv0.watches hwn_lt hlit hchain
   have hws'_nd : ws'.Nodup := hperm.nodup_iff.mpr hws_nd
@@ -1475,145 +853,131 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hne : ws' ≠ [] := by intro h; rw [h] at hws'_len; simp at hws'_len; omega
   have hlit_len : lit.toNat < ks0.wtail.length := by
     rw [hsh0.wtail_len]; have := hcl0.nv_le; omega
-  refine wp_while_state (ts := [i32, i32]) (α := Nat × List (BitVec 32))
-    (fun p => (BitVec.ofNat 32 p.1, BitVec.ofNat 32 (ws'[p.1 - 1]?.getD 0), ()))
-    (fun p => cnt.toNat - p.1)
-    (fun p mp => 1 ≤ p.1 ∧ p.1 ≤ cnt.toNat ∧ p.2.length = 2 * E.maxCl ∧
-      (∀ t, t + 1 < p.1 →
-        p.2[ws'[t]?.getD 0]? = some (BitVec.ofNat 32 (ws'[t + 1]?.getD 0))) ∧
-      (∀ u, (∀ t, t + 1 < p.1 → u ≠ ws'[t]?.getD 0) → p.2[u]? = ks0.wnext[u]?) ∧
-      K3ShuffleMem E kPtr
-        { ks0 with arena := ar, whead := ks0.whead.set lit.toNat first_w, wnext := p.2 }
-        Rtail mp) ?_ ?_
-  · intro Jc hJc
-    have hp0 : ws'[1 - 1]?.getD 0 = ws'[0]'(by omega) := by
-      rw [Nat.sub_self, List.getElem?_eq_getElem (by omega), Option.getD_some]
-    exact wp_jump_state
-      (proj := fun p : Nat × List (BitVec 32) =>
-        (BitVec.ofNat 32 p.1, BitVec.ofNat 32 (ws'[p.1 - 1]?.getD 0), ()))
-      (1, ks0.wnext) (by dsimp only; rw [hp0, hfirst]; rfl)
-      (hJc (1, ks0.wnext) m0 ⟨by omega, by omega, hsh0.wnext_len,
-        fun _ ht => absurd ht (by omega), fun _ _ => rfl, hm0⟩)
-  · rintro Jc ⟨kk, wn⟩ mc ⟨hkk1, hkk_le, hwn_len, hstep, hframe, hmc⟩ ihc
-    dsimp only at hkk1 hkk_le hwn_len hstep hframe hmc ihc ⊢
-    rw [Blocks.get_here]
-    have hkk_b : kk < 2 ^ 32 := by have := cnt.isLt; omega
-    have hbkk : (BitVec.ofNat 32 kk).toNat = kk := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkk_b]
-    have hpm1_lt : ws'[kk - 1]'(by omega) < 2 * E.maxCl :=
-      hw_bnd _ (List.getElem_mem (by omega))
-    have hprev_eq : ws'[kk - 1]?.getD 0 = ws'[kk - 1]'(by omega) := by
-      rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-    have hprev_b : ws'[kk - 1]'(by omega) < 2 ^ 32 := by omega
-    have hprev_toNat : (BitVec.ofNat 32 (ws'[kk - 1]'(by omega))).toNat =
-        ws'[kk - 1]'(by omega) := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprev_b]
-    rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-    refine ⟨fun hlt_bv => ?_, fun hge_bv => ?_⟩
-    · rw [BitVec.ult_iff_toNat_lt, hbkk] at hlt_bv
-      have hkk_lt : kk < cnt.toNat := hlt_bv
-      have hJ_hold : Unit → _ := fun () => ihc
-      clear ihc
-      have hcur_ar := har_ws kk hkk_lt
-      have hcur_len : alen.toNat + kk < ar.length := by rw [har_len]; omega
-      have hcur_eq : ar[alen.toNat + kk]'hcur_len = BitVec.ofNat 32 (ws'[kk]'(by omega)) := by
-        rw [List.getElem?_eq_getElem hcur_len, Option.some.injEq] at hcur_ar
-        exact hcur_ar
-      have hprev_shl : (BitVec.ofNat 32 (ws'[kk - 1]?.getD 0) <<< (1 : Nat)).toNat =
-          2 * ws'[kk - 1]'(by omega) := by
-        rw [hprev_eq, BitVec.toNat_shiftLeft, hprev_toNat]
-        simp only [Nat.shiftLeft_eq]
-        rw [Nat.mod_eq_of_lt (by omega)]; omega
-      have hm_aw := sep_cast hmc (k3sh_pull_arena_wlink _ _ _ _ _ _ _ _ _ _)
-      clear hmc
-      have har_add : (alen + BitVec.ofNat 32 kk).toNat = alen.toNat + kk := by
-        have := kittenSub_acap_bounds hE; unfold dimacsBound at this
-        rw [BitVec.toNat_add, hbkk, Nat.mod_eq_of_lt (by omega)]
-      have hwl_len : (kittenInterleave wn ks0.wblit).length = 4 * E.maxCl := by
-        rw [kittenInterleave_length (hwn_len.trans hsh0.wblit_len.symm), hwn_len]; omega
-      sym =>
+  obtain ⟨wh1, hwh1⟩ : ∃ wh1, wh1 = ks0.whead.set lit.toNat first_w := ⟨_, rfl⟩
+  rw [← hwh1, k3ShuffleMem_eq_ws] at hm0
+  fbox_ctx hctx := [hJ, har_old]
+  unfold k3shRelinkLoopSub
+  sym =>
+    floop_inv
+      (inv := fun (kk, prev_w, ()) mc =>
+        1 ≤ kk.toNat ∧ kk.toNat ≤ cnt.toNat ∧
+        prev_w = BitVec.ofNat 32 (ws'[kk.toNat - 1]?.getD 0) ∧
+        ∃ wn : List (BitVec 32), wn.length = 2 * E.maxCl ∧
+          (∀ t, t + 1 < kk.toNat →
+            wn[ws'[t]?.getD 0]? = some (BitVec.ofNat 32 (ws'[t + 1]?.getD 0))) ∧
+          (∀ u, (∀ t, t + 1 < kk.toNat → u ≠ ws'[t]?.getD 0) → wn[u]? = ks0.wnext[u]?) ∧
+          (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn }) ⋆
+            (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) mc)
+      (μ := fun (kk, _, ()) => cnt.toNat - kk.toNat)
+    · fjump
+      ftactic =>
+        have hp0 : ws'[1 - 1]?.getD 0 = ws'[0]'(by omega) := by
+          rw [Nat.sub_self, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        exact ⟨by decide, by change 1 ≤ _; omega,
+          by change first_w = BitVec.ofNat 32 (ws'[1 - 1]?.getD 0); rw [hp0, hfirst],
+          ks0.wnext, hsh0.wnext_len,
+          fun _ ht => absurd ht (by change ¬ _ < 1; omega), fun _ _ => rfl, hm0⟩
+    · ftactic =>
+        rename_i Jc mc hloop hkk1 hkk_le hpw_eq wn hwn_len hstep hframe hmc
+        have hpm1_lt : ws'[kk.toNat - 1]'(by omega) < 2 * E.maxCl :=
+          hw_bnd _ (List.getElem_mem (by omega))
+        have hprev_eq : ws'[kk.toNat - 1]?.getD 0 = ws'[kk.toNat - 1]'(by omega) := by
+          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+        have hprev_2 : 2 * prev_w.toNat = 2 * ws'[kk.toNat - 1]'(by omega) := by
+          rw [hpw_eq, hprev_eq]; wnf_omega
+        have hwl_len : (kittenInterleave wn ks0.wblit).length = 4 * E.maxCl := by
+          rw [kittenInterleave_length (hwn_len.trans hsh0.wblit_len.symm), hwn_len]; omega
+      fsteps_nogrp
+      · ftactic =>
+          have hkk_lt : kk.toNat < cnt.toNat := hc
+          have har_add : (alen + kk).toNat = alen.toNat + kk.toNat := by
+            unfold dimacsBound at hac_b; wnf_omega
+          have hcur_len : (alen + kk).toNat < ar.length := by rw [har_add, har_len]; omega
+          have hcur_len' : alen.toNat + kk.toNat < ar.length := by rw [har_len]; omega
+          have hcur_ar := har_ws kk.toNat hkk_lt
+          have hcur_eq' : ar[alen.toNat + kk.toNat]'hcur_len' =
+              BitVec.ofNat 32 (ws'[kk.toNat]'(by omega)) :=
+            Option.some.inj ((List.getElem?_eq_getElem hcur_len').symm.trans hcur_ar)
+          have hpw_bd : (prev_w <<< (1 : Nat)).toNat <
+              (kittenInterleave wn ks0.wblit).length := by
+            rw [hpw_eq, hprev_eq, hwl_len]; wnf_omega
+          have hkk1_eq : (kk + 1).toNat = kk.toNat + 1 := by wnf_omega
+          focus_slice [.arena, .wlink] at hmc
+        fsteps_nogrp
+        · ftactic => erw [hkk1_eq]; omega
+        · ftactic =>
+            rename_i m_st pk0 hpk0 _ hm_st
+            dsimp only at hpk0
+            rw [hpk0, hprev_2, hcur_eq',
+              kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
+                (hwn_len ▸ hpm1_lt)] at hm_st
+            let wn' := wn.set (ws'[kk.toNat - 1]'(by omega))
+              (BitVec.ofNat 32 (ws'[kk.toNat]'(by omega)))
+            unfocus_slice at hm_st
+            rw [k3ShWs_congr
+              (s₂ := k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn' })] at hm_st
+            have hp_next : ws'[(kk + 1).toNat - 1]?.getD 0 = ws'[kk.toNat]'(by omega) := by
+              rw [hkk1_eq, Nat.add_sub_cancel, List.getElem?_eq_getElem (by omega),
+                Option.getD_some]
+            refine ⟨by rw [hkk1_eq]; omega, by rw [hkk1_eq]; omega,
+              by rw [hcur_eq', hp_next], wn', by simp [wn', hwn_len],
+              fun t ht => ?_, fun u hu => ?_, hm_st⟩
+            · rw [hkk1_eq] at ht
+              have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
+              by_cases htk : t = kk.toNat - 1
+              · subst htk
+                have hk_lt : kk.toNat < ws'.length := by rw [hws'_len]; omega
+                rw [show kk.toNat - 1 + 1 = kk.toNat by omega,
+                  List.getElem?_eq_getElem (l := ws') hkm1_lt,
+                  List.getElem?_eq_getElem (l := ws') hk_lt,
+                  Option.getD_some, Option.getD_some,
+                  List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)]
+              · have ht_lt : t < ws'.length := by rw [hws'_len]; omega
+                rw [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some,
+                  List.getElem?_set_ne (fun heq => htk
+                    (k3sh_nodup_inj hws'_nd hkm1_lt ht_lt heq).symm)]
+                have hs := hstep t (by omega)
+                rwa [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some] at hs
+            · rw [hkk1_eq] at hu
+              have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
+              rw [List.getElem?_set_ne (by
+                intro heq; apply hu (kk.toNat - 1) (by omega)
+                rw [List.getElem?_eq_getElem (l := ws') hkm1_lt, Option.getD_some]
+                exact heq.symm)]
+              exact hframe u (fun t ht => hu t (by omega))
+      · ftactic =>
+          have hkk_eq : kk.toNat = cnt.toNat := by omega
+          have hpw_bd : (prev_w <<< (1 : Nat)).toNat <
+              (kittenInterleave wn ks0.wblit).length := by
+            rw [hpw_eq, hprev_eq, hwl_len]; wnf_omega
+          focus_slice [.wlink, .wtail] at hmc
         fsteps_nogrp
         ftactic =>
-          rename_i _ hpk_wh _ pk0 hpk0 _ hm_st
-          rw [hpk_wh, hpk0] at hm_st
-          dsimp only at hm_st ⊢
-          simp only [har_add, hcur_eq, hprev_shl] at hm_st ⊢
-          rw [kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
-            (hwn_len ▸ hpm1_lt)] at hm_st
-          have hm_back := sep_cast hm_st (k3sh_sep_arena_wlink_out _ _ _ _ _ _ _ _ _ _)
-          have hadd_kk : BitVec.ofNat 32 kk + 1 = BitVec.ofNat 32 (kk + 1) := by
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-              show (1 : BitVec 32).toNat = 1 from rfl]
-            rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega)]
-          have hp_next : ws'[kk + 1 - 1]?.getD 0 = ws'[kk]'(by omega) := by
-            rw [Nat.add_sub_cancel, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          rw [hadd_kk, ← hp_next]
-          refine hJ_hold ()
-            (kk + 1, wn.set (ws'[kk - 1]'(by omega)) (BitVec.ofNat 32 (ws'[kk]'(by omega))))
-            _ (by change cnt.toNat - (kk + 1) < cnt.toNat - kk; omega)
-            ⟨by omega, by omega, by simp [hwn_len], fun t ht => ?_, fun u hu => ?_, hm_back⟩
-          · have hkm1_lt : kk - 1 < ws'.length := by rw [hws'_len]; omega
-            by_cases htk : t = kk - 1
-            · subst htk
-              have hk_lt : kk < ws'.length := by rw [hws'_len]; omega
-              rw [show kk - 1 + 1 = kk by omega,
-                List.getElem?_eq_getElem (l := ws') hkm1_lt,
-                List.getElem?_eq_getElem (l := ws') hk_lt,
-                Option.getD_some, Option.getD_some,
-                List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)]
-            · have ht_lt : t < ws'.length := by rw [hws'_len]; omega
-              rw [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some,
-                List.getElem?_set_ne (fun heq => htk
-                  (k3sh_nodup_inj hws'_nd hkm1_lt ht_lt heq).symm)]
-              have hs := hstep t (by omega)
-              rwa [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some] at hs
-          · have hkm1_lt : kk - 1 < ws'.length := by rw [hws'_len]; omega
-            rw [List.getElem?_set_ne (by
-              intro heq; apply hu (kk - 1) (by omega)
-              rw [List.getElem?_eq_getElem (l := ws') hkm1_lt, Option.getD_some]
-              exact heq.symm)]
-            exact hframe u (fun t ht => hu t (by omega))
-    · have hkk_eq : kk = cnt.toNat := by
-        have hnlt : ¬ (BitVec.ofNat 32 kk).toNat < cnt.toNat := by
-          intro h
-          rw [← BitVec.ult_iff_toNat_lt] at h
-          exact Bool.false_ne_true (hge_bv.symm.trans h)
-        rw [hbkk] at hnlt; omega
-      have hprev_shl : (BitVec.ofNat 32 (ws'[kk - 1]?.getD 0) <<< (1 : Nat)).toNat =
-          2 * ws'[kk - 1]'(by omega) := by
-        rw [hprev_eq, BitVec.toNat_shiftLeft, hprev_toNat]
-        simp only [Nat.shiftLeft_eq]
-        rw [Nat.mod_eq_of_lt (by omega)]; omega
-      have hwl_len : (kittenInterleave wn ks0.wblit).length = 4 * E.maxCl := by
-        rw [kittenInterleave_length (hwn_len.trans hsh0.wblit_len.symm), hwn_len]; omega
-      have hm_ww := sep_cast hmc (k3sh_pull_wlink_wtail _ _ _ _ _ _ _ _ _ _)
-      clear hmc
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rename_i pk0 hpk0 _ _ hpk_wh _ _ _ pk1 hpk1 _ hm_st
-          rw [hpk_wh] at hm_st
-          let wnext' := wn.set (ws'[kk - 1]'(by omega)) 0xFFFFFFFF#32
+          funbox_ctx hctx => [hJ, har_old]
+          rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
+          dsimp only at hpk0 hpk1
+          let wnext' := wn.set (ws'[kk.toNat - 1]'(by omega)) 0xFFFFFFFF#32
           let ks' : KittenState :=
             { ks0 with
               arena := ar,
               wnext := wnext',
               whead := ks0.whead.set lit.toNat first_w,
-              wtail := ks0.wtail.set lit.toNat (BitVec.ofNat 32 (ws'[kk - 1]?.getD 0)) }
-          have hfirst_hd : first_w = BitVec.ofNat 32 (ws'.head hne) := by
-            rw [hfirst, List.head_eq_getElem]
-          have hlast_eq : BitVec.ofNat 32 (ws'[kk - 1]?.getD 0) =
-              BitVec.ofNat 32 (ws'.getLast hne) := by
-            rw [hprev_eq, List.getLast_eq_getElem]; simp [hws'_len, hkk_eq]
-          rw [hpk1, hpk0, hprev_shl,
+              wtail := ks0.wtail.set lit.toNat prev_w }
+          rw [hpk1, hpk0, hprev_2,
             kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
               (hwn_len ▸ hpm1_lt)] at hm_st
-          have hm_back := sep_cast hm_st (k3sh_sep_wlink_wtail_out _ _ _ _ _ _ _ _ _ _)
+          unfocus_slice at hm_st
+          rw [k3ShWs_congr (s₂ := k3ShWsOf ks') (by
+              intro t; cases t <;> simp +zetaDelta [K3ShWs.lens, K3ShWs.get, K3ShWs.set,
+                k3ShWsOf, kittenHdrWords, hwh1]),
+            show k3ShuffleRest E kPtr ks0 = k3ShuffleRest E kPtr ks' from rfl,
+            ← k3ShuffleMem_eq_ws] at hm_st
+          have hfirst_hd : first_w = BitVec.ofNat 32 (ws'.head hne) := by
+            rw [hfirst, List.head_eq_getElem]
+          have hlast_eq : prev_w = BitVec.ofNat 32 (ws'.getLast hne) := by
+            rw [hpw_eq, hprev_eq, List.getLast_eq_getElem]; simp [hws'_len, hkk_eq]
           have hchain' : KittenWChain wnext' (BitVec.ofNat 32 (ws'.head hne)) ws' := by
-            have hkm1_lt : kk - 1 < ws'.length := by rw [hws'_len]; omega
+            have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
             refine k3_wchain_of_list (by simp [wnext', hwn_len]; omega) hne
               (fun w hw => by simp [wnext', hwn_len]; exact hw_bnd w hw)
               (fun t ht => by
@@ -1628,13 +992,13 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                   Option.getD_some, Option.getD_some] at hs)
               (by
                 dsimp only [wnext']
-                have hidx : ws'.length - 1 = kk - 1 := by rw [hws'_len, hkk_eq]
+                have hidx : ws'.length - 1 = kk.toNat - 1 := by rw [hws'_len, hkk_eq]
                 have hlast_idx : ws'[ws'.length - 1]'(by cases ws' <;> simp_all) =
-                    ws'[kk - 1]'hkm1_lt := by simp only [hidx]
+                    ws'[kk.toNat - 1]'hkm1_lt := by simp only [hidx]
                 rw [hlast_idx, List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)])
           have hfr' : ∀ w, w ∉ ws → wnext'[w]? = ks0.wnext[w]? := fun w hw => by
             dsimp only [wnext']
-            have hkm1_lt : kk - 1 < ws'.length := by rw [hws'_len]; omega
+            have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
             have hw' : w ∉ ws' := fun h => hw (hperm.mem_iff.mp h)
             rw [List.getElem?_set_ne (fun heq => hw' (by
               have hm := List.getElem_mem hkm1_lt
@@ -1647,7 +1011,7 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hinv' := k3sh_inv_relink hE hinv0 hmv0 hlit hchain hperm hne
             (by simp [wnext', hwn_len, hsh0.wnext_len]) hchain' hfr' har_len har_old
           rw [← hfirst_hd, ← hlast_eq] at hinv'
-          exact hJ ks' _ hinv' hmv0 rfl rfl rfl rfl rfl rfl hm_back
+          exact hJ ks' m_st hinv' hmv0 rfl rfl rfl rfl rfl rfl hm_st
 
 public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
@@ -1675,6 +1039,7 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hsh0 := kittenInv_shapes_at hE hinv0 hmv0
   have hcl0 := kittenInv_clauses_at hE hinv0 hmv0
   have hmc_b := kittenSub_maxCl_bounds hE
+  have hac_b := kittenSub_acap_bounds hE
   have hw0_bnd : ∀ w ∈ ws, w < 2 * E.maxCl := fun w hw => by
     rw [← hsh0.wnext_len]; exact k1_wchain_lt_length hchain w hw
   have har0_perm : (((ar0.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws := by
@@ -1690,139 +1055,103 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
         hw0_bnd _ (List.getElem_mem (by rw [hws_len]; exact ht_c))
       rw [hg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [heq]
-  refine wp_while_state (ts := [i64, i32]) (α := BitVec 64 × Nat × List (BitVec 32))
-    (fun p => (p.1, BitVec.ofNat 32 p.2.1, ()))
-    (fun p => cnt.toNat - p.2.1)
-    (fun p mp => p.2.1 ≤ cnt.toNat ∧ p.2.2.length = E.acap ∧
-      (∀ j < ks0.alen.toNat, p.2.2[j]? = ks0.arena[j]?) ∧
-      (((p.2.2.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws ∧
-      K3ShuffleMem E kPtr { ks0 with arena := p.2.2 } Rtail mp) ?_ ?_
-  · intro Jc hJc
-    exact wp_jump_state
-      (proj := fun p : BitVec 64 × Nat × List (BitVec 32) => (p.1, BitVec.ofNat 32 p.2.1, ()))
-      (rng0, 0, ar0) (by simp)
-      (hJc (rng0, 0, ar0) m0 ⟨Nat.zero_le _, har0_len, har0_old, har0_perm, hm0⟩)
-  · rintro Jc ⟨rng, kk, ar⟩ mc ⟨hkk_le, har_len, har_old, har_perm, hmc⟩ ihc
-    dsimp only at hkk_le har_len har_old har_perm hmc ihc ⊢
-    rw [Blocks.get_here]
-    have hkk_b : kk < 2 ^ 32 := by have := cnt.isLt; omega
-    have hbkk : (BitVec.ofNat 32 kk).toNat = kk := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkk_b]
-    rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-    simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-    refine ⟨fun hlt_bv => ?_, fun hge_bv => ?_⟩
-    · rw [BitVec.ult_iff_toNat_lt, hbkk] at hlt_bv
-      have hkk_lt : kk < cnt.toNat := hlt_bv
-      have hJ_hold : Unit → _ := fun () => ihc
-      clear ihc
-      refine wp_join_state (ts := [i64, i32]) (α := BitVec 64 × BitVec 32)
-        (fun s => (s.1, s.2, ()))
-        (fun s ms => (0 < kk → s.2.toNat < kk) ∧ (kk = 0 → s.2 = 0#32) ∧ ms = mc) ?_ ?_
-      · rintro _J1 ⟨rng1, j1⟩ m1 ⟨hj_lt, hj0, hm1_eq⟩
-        rw [Blocks.get_here]; dsimp only
-        refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
-          (fun ar' ms => ar'.length = E.acap ∧
+  rw [k3ShuffleMem_eq_ws] at hm0
+  fbox_ctx hctx := [hJ, hchain, har0_ws]
+  unfold k3shFyLoopExpr k3shFyLoopSub
+  sym =>
+    floop_inv
+      (inv := fun (rng, kk, ()) mc => kk.toNat ≤ cnt.toNat ∧
+        ∃ ar : List (BitVec 32), ar.length = E.acap ∧
+          (∀ j < ks0.alen.toNat, ar[j]? = ks0.arena[j]?) ∧
+          (((ar.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws ∧
+          (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar }) ⋆
+            (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) mc)
+      (μ := fun (_rng, kk, ()) => cnt.toNat - kk.toNat)
+    · fjump
+      ftactic => exact ⟨Nat.zero_le _, ar0, har0_len, har0_old, har0_perm, hm0⟩
+    · ftactic =>
+        rename_i Jc mc hloop hkk_le ar har_len har_old har_perm hmc
+      fsteps_nogrp
+      · ftactic =>
+          have hkk_lt : kk.toNat < cnt.toNat := hc
+        fjoin (fun (_rng1, j1, ()) m1 => m1 = mc ∧
+          (0 < kk.toNat → j1.toNat < kk.toNat) ∧ (kk.toNat = 0 → j1 = 0#32))
+        · ftactic =>
+            rename_i _ m1 hm1_eq hj_lt hj0
+            subst hm1_eq
+          fjoin0 (fun m2 => ∃ ar' : List (BitVec 32), ar'.length = E.acap ∧
             (∀ j < ks0.alen.toNat, ar'[j]? = ks0.arena[j]?) ∧
             (((ar'.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws ∧
-            K3ShuffleMem E kPtr { ks0 with arena := ar' } Rtail ms) ?_ ?_
-        · rintro _J2 ar' m2 ⟨har'_len, har'_old, har'_perm, hm2⟩
-          rw [Blocks.get_here]
-          have hadd_kk : BitVec.ofNat 32 (kk + 1) = BitVec.ofNat 32 kk + 1#32 := by
-            apply BitVec.eq_of_toNat_eq
-            simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-              show (1#32 : BitVec 32).toNat = 1 from rfl]
-            rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega)]
-          rw [wp_let_add_eq]
-          simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-          refine wp_jump_state
-            (proj := fun p : BitVec 64 × Nat × List (BitVec 32) =>
-              (p.1, BitVec.ofNat 32 p.2.1, ()))
-            (rng1, kk + 1, ar') (by dsimp only; rw [hadd_kk]; rfl)
-            (hJ_hold () (rng1, kk + 1, ar') m2
-              (by change cnt.toNat - (kk + 1) < cnt.toNat - kk; omega)
-              ⟨hkk_lt, har'_len, har'_old, har'_perm, hm2⟩)
-        · intro J2 hJ2
-          have hJ2_hold : Unit → _ := fun () => hJ2
-          clear hJ2
-          rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-          simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-          refine ⟨fun hne_bv => ?_, fun _ => by
-            rw [wp_jump]
-            exact hJ2_hold () ar m1 ⟨har_len, har_old, har_perm, hm1_eq ▸ hmc⟩⟩
-          have hne : j1 ≠ BitVec.ofNat 32 kk := fun h => by simp [h] at hne_bv
-          have hkk_pos : 0 < kk := Nat.pos_of_ne_zero fun hz0 => by
-            subst hz0
-            exact hne (by simpa [show BitVec.ofNat 32 0 = 0#32 from rfl] using hj0 rfl)
-          have hj1_lt : j1.toNat < kk := hj_lt hkk_pos
-          have hac := kittenSub_acap_bounds hE
-          have hal_kk : (alen + BitVec.ofNat 32 kk).toNat = alen.toNat + kk := by
-            unfold dimacsBound at hac; rw [BitVec.toNat_add, hbkk, Nat.mod_eq_of_lt (by omega)]
-          have hal_j1 : (alen + j1).toNat = alen.toNat + j1.toNat := by
-            unfold dimacsBound at hac; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-          have hm_ar : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ar ⋆
-              (array (t := i32) kPtr (kittenHdrWords ks0) ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQPrev)) ks0.qprev ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQNext)) ks0.qnext ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) ks0.qstampArr ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks0.whead ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-                (kittenInterleave ks0.wnext ks0.wblit) ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks0.wtail ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks0.units ⋆
-              (k3ShuffleRest E kPtr ks0 ⋆ Rtail)))))))))) m1 :=
-            sep_cast (hm1_eq ▸ hmc) (k3sh_pull8 (A0 := array (t := i32) kPtr (kittenHdrWords ks0)))
-          sym =>
+            (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar' }) ⋆
+              (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) m2)
+          · ftactic =>
+              rename_i _ m2 ar' har'_len har'_old har'_perm hm2
+              have hkk1 : (kk + 1#32).toNat = kk.toNat + 1 := by wnf_omega
             fsteps_nogrp
+            · ftactic => erw [hkk1]; omega
+            · ftactic => exact ⟨by erw [hkk1]; omega, ar', har'_len, har'_old, har'_perm, hm2⟩
+          · fsteps_nogrp
+            · ftactic =>
+                have hkk_pos : 0 < kk.toNat := by
+                  by_cases hz : kk.toNat = 0
+                  · have hk0 : kk = 0#32 := BitVec.eq_of_toNat_eq hz
+                    exact absurd ((hj0 hz).trans hk0.symm) hc
+                  · omega
+                have hj1_lt : j1.toNat < kk.toNat := hj_lt hkk_pos
+                have hal_kk : (alen + kk).toNat = alen.toNat + kk.toNat := by
+                  unfold dimacsBound at hac_b; wnf_omega
+                have hal_j1 : (alen + j1).toNat = alen.toNat + j1.toNat := by
+                  unfold dimacsBound at hac_b; wnf_omega
+                have hkk_ar : (alen + kk).toNat < ar.length := by rw [hal_kk, har_len]; omega
+                have hj1_ar : (alen + j1).toNat < ar.length := by rw [hal_j1, har_len]; omega
+                focus_slice .arena at hmc
+              fsteps_nogrp
+              ftactic =>
+                rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
+                rw [hpk1, hpk0] at hm_st
+                let ar' := (ar.set (alen.toNat + kk.toNat) (ar[alen.toNat + j1.toNat]'(by
+                    rw [har_len]; omega))).set (alen.toNat + j1.toNat)
+                  (ar[alen.toNat + kk.toNat]'(by rw [har_len]; omega))
+                unfocus_slice at hm_st
+                rw [k3ShWs_congr (s₂ := k3ShWsOf { ks0 with arena := ar' })] at hm_st
+                have hsw := k3_slice_swap_perm (ar := ar) (off := alen.toNat) (n := cnt.toNat)
+                  (i := kk.toNat) (j := j1.toNat) (by rw [har_len]; exact hfit) hkk_lt (by omega)
+                have hal_nat : alen.toNat = ks0.alen.toNat := congrArg BitVec.toNat halen
+                refine ⟨ar', by simp [ar', har_len], fun j hj => ?_, hsw.trans har_perm, hm_st⟩
+                dsimp only [ar']
+                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                exact har_old j hj
+            · ftactic => exact ⟨ar, har_len, har_old, har_perm, hmc⟩
+        · ftactic => rename_i J1 hJ1
+          fstep; fstep
+          · ftactic =>
+              have hkk_pos : 0 < kk.toNat := Nat.pos_of_ne_zero fun hz =>
+                hc (BitVec.eq_of_toNat_eq hz)
+              refine k3sh_wp_rng_step _ kk
+                (fun r' j' => Expr.jump J1 (Arg.var r', Arg.var j', ())) ?_
+              dsimp only
+              exact (wp_jump _ _).mpr (hJ1 _ mc
+                ⟨rfl, fun _ => k3_rng_idx_lt hkk_pos _, fun hz => absurd hz (by omega)⟩)
+          · fsteps_nogrp
             ftactic =>
-              rename_i _ pk0 hpk0 _ _ _ pk1 hpk1 _ _
-              have hm_out := sep_cast (by assumption) (k3sh_sep_arena_out _ _ _ _ _ _ _ _ _ _)
-              rw [hpk1, hpk0] at hm_out
-              simp only [hal_kk, hal_j1] at hm_out
-              have hsw := k3_slice_swap_perm (ar := ar) (off := alen.toNat) (n := cnt.toNat)
-                (i := kk) (j := j1.toNat) (by omega) hkk_lt (by omega)
-              have hal_nat : alen.toNat = ks0.alen.toNat := congrArg BitVec.toNat halen
-              refine hJ2_hold () _ _ ⟨by simp [har_len], fun j hj => ?_, hsw.trans har_perm, hm_out⟩
-              rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-              exact har_old j hj
-      · intro J1 hJ1
-        have hJ1_hold : Unit → _ := fun () => hJ1
-        clear hJ1
-        rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
-        refine ⟨fun hne => ?_, fun heq => ?_⟩
-        · have hne0 : BitVec.ofNat 32 kk ≠ 0#32 := by intro h; simp [h] at hne
-          have hkk_pos : 0 < kk := Nat.pos_of_ne_zero fun hz => by subst hz; exact hne0 rfl
-          refine k3sh_wp_rng_step rng (BitVec.ofNat 32 kk)
-            (fun r' j' => Expr.jump J1 (Arg.var r', Arg.var j', ())) ?_
-          dsimp only; rw [wp_jump]
-          let rng1 := rng * 6364136223846793005#64 + 1442695040888963407#64
-          let j1 := ((BitVec.setWidth 64 (BitVec.ofNat 32 kk) * (rng1 >>> (32 : Nat))) >>>
-            (32 : Nat)).setWidth 32
-          have hj_lt := k3_rng_idx_lt (by rw [hbkk]; exact hkk_pos) rng1
-          rw [hbkk] at hj_lt
-          exact hJ1_hold () (rng1, j1) mc ⟨fun _ => hj_lt, fun hz => absurd hz (by omega), rfl⟩
-        · rw [wp_jump]
-          have heq0 : kk = 0 := by
-            by_cases hb0 : BitVec.ofNat 32 kk = 0#32
-            · rw [← hbkk, hb0]; rfl
-            · have hbt : (BitVec.ofNat 32 kk != 0#32) = true := bne_iff_ne.mpr hb0
-              exact absurd (heq.symm.trans hbt) Bool.false_ne_true
-          exact hJ1_hold () (rng, 0#32) mc ⟨fun h => absurd h (by omega), fun _ => rfl, rfl⟩
-    · have hkk_eq : kk = cnt.toNat := by
-        have hnlt : ¬ (BitVec.ofNat 32 kk).toNat < cnt.toNat := by
-          intro h; rw [← BitVec.ult_iff_toNat_lt] at h
-          exact Bool.false_ne_true (hge_bv.symm.trans h)
-        rw [hbkk] at hnlt; omega
-      have hal_lt : alen.toNat < ar.length := by rw [har_len]; omega
-      have hwh_lt : lit.toNat < ks0.whead.length := by
-        rw [hsh0.whead_len]; have := hcl0.nv_le; have := kittenSub_effV_bounds hE; omega
-      have hm_aw := sep_cast hmc (k3sh_pull_arena_whead _ _ _ _ _ _ _ _ _ _)
-      clear hmc
-      sym =>
+              exact ⟨rfl, fun hp => absurd hp (by rw [hc]; decide), fun _ => rfl⟩
+      · ftactic =>
+          have hal_lt : alen.toNat < ar.length := by rw [har_len]; omega
+          have hwh_lt : lit.toNat < ks0.whead.length := by
+            rw [hsh0.whead_len]; have := hcl0.nv_le; have := kittenSub_effV_bounds hE; omega
+          focus_slice [.arena, .whead] at hmc
         fsteps_nogrp
         ftactic =>
-          rename_i _ pk0 hpk0 _ hm_st
+          funbox_ctx hctx => [hJ, hchain, har0_ws]
+          rename_i m_st pk0 hpk0 _ hm_st
+          rw [hpk0] at hm_st
+          unfocus_slice at hm_st
+          rw [k3ShWs_congr (s₂ := k3ShWsOf
+            { ks0 with arena := ar, whead := ks0.whead.set lit.toNat (ar[alen.toNat]'hal_lt) }),
+            show k3ShuffleRest E kPtr ks0 = k3ShuffleRest E kPtr
+              { ks0 with arena := ar, whead := ks0.whead.set lit.toNat (ar[alen.toNat]'hal_lt) }
+              from rfl,
+            ← k3ShuffleMem_eq_ws] at hm_st
           let ws' := ((ar.drop alen.toNat).take cnt.toNat).map BitVec.toNat
           have hws'_len : ws'.length = cnt.toNat := by
             dsimp only [ws']; simp [List.length_take, List.length_drop, har_len]; omega
@@ -1836,10 +1165,7 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             have := har_ws' 0 (by omega)
             rw [Nat.add_zero, List.getElem?_eq_getElem hal_lt, Option.some.injEq] at this
             exact this
-          rw [hpk0] at hm_st
-          have hm_back := sep_cast hm_st (k3sh_sep_arena_whead_out _ _ _ _ _ _ _ _ _ _)
           exact k3sh_relink_loop_wp hE hinv0 hmv0 halen hlit hcnt_ge2 hws'_len hfit har_len
-            har_old har_ws' hfirst_eq har_perm hchain hm_back (hJ rng)
-
+            har_old har_ws' hfirst_eq har_perm hchain hm_st (hJ rng)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

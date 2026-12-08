@@ -25,10 +25,12 @@ open Std.Sat
 @[simp] theorem litVar_mkLit (v : Nat) (pol : Bool) : litVar (mkLit v pol) = v := by
   cases pol <;> simp [litVar, mkLit] <;> omega
 
-@[simp] theorem litSign_mkLit (v : Nat) (pol : Bool) : litSign (mkLit v pol) = !pol := by
+@[simp] theorem litSign_mkLit (v : Nat) (pol : Bool) :
+    litSign (mkLit v pol) = !pol := by
   cases pol <;> simp [litSign, mkLit] <;> omega
 
-@[simp] theorem litPol_mkLit (v : Nat) (pol : Bool) : litPol (mkLit v pol) = pol := by
+@[simp] theorem litPol_mkLit (v : Nat) (pol : Bool) :
+    litPol (mkLit v pol) = pol := by
   cases pol <;> simp [litPol, mkLit] <;> omega
 
 theorem litNeg_eq (l : Nat) : litNeg l = if l % 2 = 0 then l + 1 else l - 1 := by
@@ -41,24 +43,24 @@ theorem litNeg_eq (l : Nat) : litNeg l = if l % 2 = 0 then l + 1 else l - 1 := b
   · rw [h] at hm; change (l ^^^ 1) % 2 = 1 at hm; simp [h]; omega
   · rw [h] at hm; change (l ^^^ 1) % 2 = 0 at hm; simp [h]; omega
 
-@[simp] theorem litVar_litNeg (l : Nat) : litVar (litNeg l) = litVar l := by
+@[simp, scoped grind =] theorem litVar_litNeg (l : Nat) : litVar (litNeg l) = litVar l := by
   simp [litVar, litNeg_eq]; split <;> omega
 
-@[simp] theorem litSign_litNeg (l : Nat) : litSign (litNeg l) = !litSign l := by
+@[simp, scoped grind =] theorem litSign_litNeg (l : Nat) : litSign (litNeg l) = !litSign l := by
   simp [litSign, litNeg_eq]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-@[simp] theorem litPol_litNeg (l : Nat) : litPol (litNeg l) = !litPol l := by
+@[simp, scoped grind =] theorem litPol_litNeg (l : Nat) : litPol (litNeg l) = !litPol l := by
   simp [litPol, litNeg_eq]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-@[simp] theorem litNeg_litNeg (l : Nat) : litNeg (litNeg l) = l := by
+@[simp, scoped grind =] theorem litNeg_litNeg (l : Nat) : litNeg (litNeg l) = l := by
   rw [litNeg_eq (litNeg l), litNeg_eq l]
   rcases Nat.mod_two_eq_zero_or_one l with h | h
   · rw [ite_eq_left h, ite_eq_right (by omega : (l + 1) % 2 ≠ 0)]; omega
   · rw [ite_eq_right (by omega : l % 2 ≠ 0), ite_eq_left (by omega : (l - 1) % 2 = 0)]; omega
 
-theorem litNeg_ne_self (l : Nat) : litNeg l ≠ l := by
+@[scoped grind .] theorem litNeg_ne_self (l : Nat) : litNeg l ≠ l := by
   simp [litNeg_eq]; split <;> omega
 
 theorem litVar_eq_iff (x y : Nat) : litVar x = litVar y ↔ x = y ∨ x = litNeg y := by

@@ -20,12 +20,14 @@ public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0StepRules
 import Kraken.Mem
 import Kraken.Separation
 
@@ -54,7 +56,7 @@ Proves (`0` `import all`, `0` `@[expose]` on theorems/lemmas, `<= std3`,
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfState
 
@@ -62,7 +64,6 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.C0Step
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs
@@ -72,7 +73,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
 open Kraken.Bedrock2.Test
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. Pure Clause Extraction and `XPost`-Polymorphic `Spec` Contracts -/
 

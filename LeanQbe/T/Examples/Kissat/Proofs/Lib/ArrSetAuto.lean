@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import Lean.Elab.Command
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
@@ -1123,3 +1125,132 @@ syntax (name := grindFcarveFor) "fcarve " "for " term (" at " ident)? : grind
 end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+
+namespace LeanQbe.T.Examples.Kissat.Spec
+
+open LeanQbe.T
+
+/-- Per-tag spatial predicate for `ArrSet.lens`, reducing directly to `array` / `array64`
+on concrete `ArrayFieldTag` constructors. -/
+@[expose] public def ArrSet.pred (h : FullHdr) :
+    (a : ArrayFieldTag) → List (Val a.elemTy) → Mem 64 → Prop
+  | .values, xs => array (t := i8) h.values xs
+  | .lit_mark, xs => array (t := i8) h.lit_mark xs
+  | .mark, xs => array (t := i8) h.mark xs
+  | .flags, xs => array (t := i32) h.flags xs
+  | .level, xs => array (t := i32) h.level xs
+  | .reason, xs => array (t := i32) h.reason xs
+  | .trail, xs => array (t := i32) h.trail xs
+  | .trail_pos, xs => array (t := i32) h.trail_pos xs
+  | .tmp_lits, xs => array (t := i32) h.tmp_lits xs
+  | .min_clr, xs => array (t := i32) h.min_clr xs
+  | .frame_trail, xs => array (t := i32) h.frame_trail xs
+  | .frame_dec, xs => array (t := i32) h.frame_dec xs
+  | .watch_vec, xs => array (t := i32) h.watch_vec xs
+  | .repr, xs => array (t := i32) h.repr xs
+  | .min_stk, xs => array (t := i32) h.min_stk xs
+  | .arena, xs => array (t := i32) h.arena xs
+  | .watch_stk, xs => array (t := i32) h.watch_stk xs
+  | .walk_vals, xs => array (t := i8) h.walk_vals xs
+  | .phases, xs => array (t := i8) h.phases xs
+  | .phases_target, xs => array (t := i8) h.phases_target xs
+  | .phases_best, xs => array (t := i8) h.phases_best xs
+  | .walk_best, xs => array (t := i8) h.walk_best xs
+  | .heap, xs => array (t := i32) h.heap xs
+  | .pos, xs => array (t := i32) h.pos xs
+  | .shrink_stk, xs => array (t := i32) h.shrink_stk xs
+  | .q_prev, xs => array (t := i32) h.q_prev xs
+  | .q_next, xs => array (t := i32) h.q_next xs
+  | .q_stamp, xs => array (t := i32) h.q_stamp xs
+  | .wsort, xs => array (t := i32) h.wsort xs
+  | .work_stk1, xs => array (t := i32) h.work_stk1 xs
+  | .work_stk2, xs => array (t := i32) h.work_stk2 xs
+  | .tarjan_mark, xs => array (t := i32) h.tarjan_mark xs
+  | .tarjan_reach, xs => array (t := i32) h.tarjan_reach xs
+  | .score, xs => array64 h.score xs
+  | .sim_sig, xs => array64 h.sim_sig xs
+  | .glue_used, xs => array (t := i32) h.glue_used xs
+  | .last_learned, xs => array (t := i32) h.last_learned xs
+  | .delayed, xs => array (t := i32) h.delayed xs
+  | .red_refs, xs => array (t := i32) h.red_refs xs
+  | .extend_stk, xs => array (t := i32) h.extend_stk xs
+  | .scratch_buf, xs => array (t := i32) h.scratch_buf xs
+
+public theorem ArrSet.pred_get_eq_arrAtom (h : FullHdr) (a : ArrayFieldTag) (vs : ArrVals) :
+    ArrSet.pred h a (vs.get a) = arrAtom h a vs := by
+  cases a <;> rfl
+
+public theorem ArrSet.pred_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') :
+    ArrSet.pred h' = ArrSet.pred h := by
+  funext a xs
+  have hp := ArrayFieldTag.ptr_congr_hdr hc a
+  cases a <;> dsimp only [ArrSet.pred, ArrayFieldTag.ptr] at hp ⊢ <;> rw [hp]
+
+public theorem ArrSet.sepL_pred_eq (sepL' : List (Mem 64 → Prop) → Mem 64 → Prop)
+    (hnil : sepL' [] = Std.ExtHashMap.emp)
+    (hcons : ∀ p ps, sepL' (p :: ps) = Std.ExtHashMap.sep p (sepL' ps))
+    (h : FullHdr) (as : List ArrayFieldTag) (vs : ArrVals) :
+    ArrSet h as vs = sepL' (as.map fun a => ArrSet.pred h a (vs.get a)) := by
+  unfold ArrSet
+  induction as with
+  | nil => simp only [List.map_nil, ArrSet.sepL, hnil]
+  | cons a tl ih =>
+    simp only [List.map_cons, ArrSet.sepL, hcons, ArrSet.pred_get_eq_arrAtom, ih]
+
+public meta section
+
+open Lean Elab Command in
+/-- Emit local `arrSetLens` (`SetLens ArrayFieldTag ArrVals`) and `Ws.At` ↔ `ArrSet` bridges in
+any proof module that privately imports `LeanQbe.T.Logic.FrameCalcExt.StateLens` (kept private so
+`StateLens`'s `"slice"` syntax token never pollutes unrelated downstream modules). -/
+elab "c0_arr_set_lens!" : command => do
+  let idLens := mkIdent `arrSetLens
+  let idEqWs := mkIdent `arrSet_eq_wsAt
+  let idWsEq := mkIdent `wsAt_eq_arrSet
+  let idCongr := mkIdent `arrSetLens_congr_hdr
+  elabCommand (← `(command|
+    @[reducible] private def $idLens (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
+        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup) :
+        LeanQbe.T.FC.Ext.SetLens
+          LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag
+          LeanQbe.T.Examples.Kissat.Spec.ArrVals :=
+      { tags := as, nodup := hnd, Val := fun a => List (LeanQbe.T.Val a.elemTy),
+        get := LeanQbe.T.Examples.Kissat.Spec.ArrVals.get,
+        set := LeanQbe.T.Examples.Kissat.Spec.ArrVals.set,
+        pred := LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred h,
+        get_set_self := LeanQbe.T.Examples.Kissat.Spec.ArrVals.get_set_self_get,
+        get_set_ne := fun vs _ _ v hne =>
+          LeanQbe.T.Examples.Kissat.Spec.ArrVals.get_set_ne_get vs hne v }))
+  elabCommand (← `(command|
+    private theorem $idEqWs (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
+        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup)
+        (vs : LeanQbe.T.Examples.Kissat.Spec.ArrVals) :
+        LeanQbe.T.Examples.Kissat.Spec.ArrSet h as vs =
+          LeanQbe.T.FC.Ext.Ws.At ($idLens h as hnd).toStateLens vs :=
+      LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL_pred_eq
+        LeanQbe.T.FC.Ext.Ws.sepL rfl (fun _ _ => rfl) h as vs))
+  elabCommand (← `(command|
+    private theorem $idWsEq (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
+        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup)
+        (vs : LeanQbe.T.Examples.Kissat.Spec.ArrVals) :
+        LeanQbe.T.FC.Ext.Ws.At ($idLens h as hnd).toStateLens vs =
+          LeanQbe.T.Examples.Kissat.Spec.ArrSet h as vs :=
+      ($idEqWs h as hnd vs).symm))
+  elabCommand (← `(command|
+    private theorem $idCongr {h h' : LeanQbe.T.Examples.Kissat.Spec.FullHdr}
+        (hc : h.CfgEq h') (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag)
+        (hnd : as.Nodup) : $idLens h' as hnd = $idLens h as hnd := by
+      unfold $idLens
+      rw [LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred_congr_hdr hc]))
+
+end
+
+c0_arr_set_lens!
+
+example (h : FullHdr) (vs : ArrVals) :
+    ArrSet h ArrayFieldTag.all vs =
+      LeanQbe.T.FC.Ext.Ws.At
+        (arrSetLens h ArrayFieldTag.all ArrayFieldTag.all_nodup).toStateLens vs :=
+  arrSet_eq_wsAt h ArrayFieldTag.all ArrayFieldTag.all_nodup vs
+
+end LeanQbe.T.Examples.Kissat.Spec

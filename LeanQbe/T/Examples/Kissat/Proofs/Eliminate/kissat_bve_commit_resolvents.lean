@@ -7,12 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 
 /-!
 # WP Soundness Proof for `kissat_bve_commit_resolvents`
@@ -26,9 +22,10 @@ set_option framecalc.canonAddr true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+  LeanQbe.T.Examples.Kissat.Proofs.Common
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -41,8 +38,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-/-! ## 1. State Package & `ArrSet` Footprint Carving -/
+c0_arr_set_lens!
+
+/-! ## 1. State Package & Extracted Sub-Expressions -/
 
 private structure CommitStateOk (F0 : CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (h : FullHdr) (vs : ArrVals) : Prop where
@@ -60,340 +60,15 @@ private abbrev CommitMem (F : ElimExtraFrame) (hp : BitVec 64)
     (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
   (Eq (h.At hp) ⋆ ArrSet h bveCommitArrs vs ⋆ F hp h ⋆ R) m
 
-private def commitScrArrs : List ArrayFieldTag := [.scratch_buf]
-private def commitFltArrs : List ArrayFieldTag := [.scratch_buf, .tmp_lits, .values]
-private def commitTmpArrs : List ArrayFieldTag := [.tmp_lits]
-private def commitTmpScrArrs : List ArrayFieldTag := [.tmp_lits, .scratch_buf]
-private def commitArArrs : List ArrayFieldTag := [.arena]
-private def commitArTmpArrs : List ArrayFieldTag := [.arena, .tmp_lits]
-private def commitArScrArrs : List ArrayFieldTag := [.arena, .scratch_buf]
-private def commitMarkArrs : List ArrayFieldTag := [.flags, .glue_used]
-private def commitUpdArrs : List ArrayFieldTag :=
-  [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
-private def commitPushArrs : List ArrayFieldTag := [.arena, .watch_vec, .watch_stk, .wsort]
-
-private abbrev commitRest (sub : List ArrayFieldTag) : List ArrayFieldTag :=
-  bveCommitArrs.filter (· ∉ sub)
-
-private theorem assignUnitArrs_nodup_c : assignUnitArrs.Nodup := by decide
-private theorem addBinArrs_nodup_c : addBinArrs.Nodup := by decide
-private theorem commitScrArrs_sub : commitScrArrs ⊆ bveCommitArrs := by decide
-private theorem commitScrArrs_nodup : commitScrArrs.Nodup := by decide
-private theorem commitFltArrs_sub : commitFltArrs ⊆ bveCommitArrs := by decide
-private theorem commitFltArrs_nodup : commitFltArrs.Nodup := by decide
-private theorem commitTmpArrs_sub : commitTmpArrs ⊆ bveCommitArrs := by decide
-private theorem commitTmpArrs_nodup : commitTmpArrs.Nodup := by decide
-private theorem commitTmpScrArrs_sub : commitTmpScrArrs ⊆ bveCommitArrs := by decide
-private theorem commitTmpScrArrs_nodup : commitTmpScrArrs.Nodup := by decide
-private theorem commitArArrs_sub : commitArArrs ⊆ bveCommitArrs := by decide
-private theorem commitArArrs_nodup : commitArArrs.Nodup := by decide
-private theorem commitArTmpArrs_sub : commitArTmpArrs ⊆ bveCommitArrs := by decide
-private theorem commitArTmpArrs_nodup : commitArTmpArrs.Nodup := by decide
-private theorem commitArScrArrs_sub : commitArScrArrs ⊆ bveCommitArrs := by decide
-private theorem commitArScrArrs_nodup : commitArScrArrs.Nodup := by decide
-private theorem commitMarkArrs_sub : commitMarkArrs ⊆ bveCommitArrs := by decide
-private theorem commitMarkArrs_nodup : commitMarkArrs.Nodup := by decide
-private theorem commitUpdArrs_sub : commitUpdArrs ⊆ bveCommitArrs := by decide
-private theorem commitUpdArrs_nodup : commitUpdArrs.Nodup := by decide
-private theorem commitPushArrs_sub : commitPushArrs ⊆ bveCommitArrs := by decide
-private theorem commitPushArrs_nodup : commitPushArrs.Nodup := by decide
-
-private theorem commit_carve_sub {F : ElimExtraFrame} {hp : BitVec 64} {h : FullHdr}
-    {sub : List ArrayFieldTag} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hsub : sub ⊆ bveCommitArrs) (hnd : sub.Nodup) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ F hp h ⋆ (ArrSet h (commitRest sub) vs ⋆ R)) m := by
-  unfold CommitMem at hm; rw [ArrSet.carve sub hsub bveCommitArrs_nodup hnd] at hm; framecalc
-
-private theorem commit_uncarve_sub {F : ElimExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
-    {sub : List ArrayFieldTag} {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
-    (hsub : sub ⊆ bveCommitArrs) (hnd : sub.Nodup) (hcfg : h.CfgEq h')
-    (hout : ∀ a, a ∉ sub → vs' a = vs a)
-    (hm' : (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆ F hp h' ⋆
-      (ArrSet h (commitRest sub) vs ⋆ R)) m') :
-    CommitMem F hp h' vs' R m' := by
-  have hc := arrSet_carve_sub_congr hsub bveCommitArrs_nodup hnd hcfg hout
-  have htail : ArrSet h (commitRest sub) vs = ArrSet h' (commitRest sub) vs' := by
-    rw [ArrSet.congr_hdr hcfg]
-    exact ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      exact (hout a ha.2).symm
-  unfold CommitMem; rw [hc.2, ← htail]; framecalc
-
-private theorem commit_carve_scr {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.scratch_buf vs.scratch_buf ⋆
-      ArrSet h0 (commitRest commitScrArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitScrArrs commitScrArrs_sub bveCommitArrs_nodup
-    commitScrArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.scratch_buf] vs ⋆ ArrSet h0 (commitRest commitScrArrs) vs) ⋆
-    F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_scr {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h0.CfgEq h)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.scratch_buf vs.scratch_buf ⋆
-      ArrSet h0 (commitRest commitScrArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h vs R m := by
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitScrArrs commitScrArrs_sub bveCommitArrs_nodup
-    commitScrArrs_nodup]
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.scratch_buf] vs ⋆ ArrSet h0 (commitRest commitScrArrs) vs) ⋆
-    F hp h ⋆ R) m
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]; framecalc
-
-private theorem commit_carve_flt {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.scratch_buf vs.scratch_buf ⋆
-      array (t := i32) h0.tmp_lits vs.tmp_lits ⋆ array (t := i8) h0.values vs.values ⋆
-      ArrSet h0 (commitRest commitFltArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitFltArrs commitFltArrs_sub bveCommitArrs_nodup
-    commitFltArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.scratch_buf, .tmp_lits, .values] vs ⋆
-    ArrSet h0 (commitRest commitFltArrs) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_flt {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {tmp' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.scratch_buf vs.scratch_buf ⋆
-      array (t := i32) h0.tmp_lits tmp' ⋆ array (t := i8) h0.values vs.values ⋆
-      ArrSet h0 (commitRest commitFltArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h { vs with tmp_lits := tmp' } R m := by
-  let vs' := { vs with tmp_lits := tmp' }
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitFltArrs commitFltArrs_sub bveCommitArrs_nodup
-    commitFltArrs_nodup]
-  have hrest : ArrSet h0 (commitRest commitFltArrs) vs' =
-      ArrSet h0 (commitRest commitFltArrs) vs :=
-    ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      cases a <;> first | rfl | exact absurd (by decide) ha.2
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.scratch_buf, .tmp_lits, .values] vs' ⋆
-    ArrSet h0 (commitRest commitFltArrs) vs') ⋆ F hp h ⋆ R) m
-  rw [hrest]; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']; framecalc
-
-private theorem commit_carve_tmp {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
-      ArrSet h0 (commitRest commitTmpArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitTmpArrs commitTmpArrs_sub bveCommitArrs_nodup
-    commitTmpArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.tmp_lits] vs ⋆ ArrSet h0 (commitRest commitTmpArrs) vs) ⋆
-    F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_tmp {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h0.CfgEq h)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
-      ArrSet h0 (commitRest commitTmpArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h vs R m := by
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitTmpArrs commitTmpArrs_sub bveCommitArrs_nodup
-    commitTmpArrs_nodup]
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.tmp_lits] vs ⋆ ArrSet h0 (commitRest commitTmpArrs) vs) ⋆
-    F hp h ⋆ R) m
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]; framecalc
-
-private theorem commit_carve_ar {F : ElimExtraFrame} {hp : BitVec 64} {h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ F hp h ⋆
-      (ArrSet h (commitRest commitArArrs) vs ⋆ R)) m := by
-  unfold CommitMem at hm
-  rw [ArrSet.carve commitArArrs commitArArrs_sub bveCommitArrs_nodup commitArArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h [.arena] vs ⋆ ArrSet h (commitRest commitArArrs) vs) ⋆
-    F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_ar {F : ElimExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
-    {vs : ArrVals} {ar' : List (BitVec 32)} {R : Mem 64 → Prop} {m' : Mem 64} (hcfg : h.CfgEq h')
-    (hm' : (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ F hp h' ⋆
-      (ArrSet h (commitRest commitArArrs) vs ⋆ R)) m') :
-    CommitMem F hp h' { vs with arena := ar' } R m' := by
-  let vs' := { vs with arena := ar' }
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitArArrs commitArArrs_sub bveCommitArrs_nodup
-    commitArArrs_nodup]
-  have hrest : ArrSet h (commitRest commitArArrs) vs' = ArrSet h (commitRest commitArArrs) vs :=
-    ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      cases a <;> first | rfl | exact absurd (by decide) ha.2
-  change (Eq (h'.At hp) ⋆ (ArrSet h [.arena] vs' ⋆ ArrSet h (commitRest commitArArrs) vs') ⋆
-    F hp h' ⋆ R) m'
-  rw [hrest]; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']; framecalc
-
-private theorem commit_carve_ar_tmp {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
-      array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
-      ArrSet h0 (commitRest commitArTmpArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitArTmpArrs commitArTmpArrs_sub
-    bveCommitArrs_nodup commitArTmpArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .tmp_lits] vs ⋆
-    ArrSet h0 (commitRest commitArTmpArrs) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_ar_tmp {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {ar' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena ar' ⋆
-      array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
-      ArrSet h0 (commitRest commitArTmpArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h { vs with arena := ar' } R m := by
-  let vs' := { vs with arena := ar' }
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitArTmpArrs commitArTmpArrs_sub
-    bveCommitArrs_nodup commitArTmpArrs_nodup]
-  have hrest : ArrSet h0 (commitRest commitArTmpArrs) vs' =
-      ArrSet h0 (commitRest commitArTmpArrs) vs :=
-    ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      cases a <;> first | rfl | exact absurd (by decide) ha.2
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .tmp_lits] vs' ⋆
-    ArrSet h0 (commitRest commitArTmpArrs) vs') ⋆ F hp h ⋆ R) m
-  rw [hrest]; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']; framecalc
-
-private theorem commit_uncarve_ar_eq {F : ElimExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
-    {vs vs' : ArrVals} {ar' : List (BitVec 32)} {R : Mem 64 → Prop} {m' : Mem 64}
-    (hcfg : h.CfgEq h') (hupd : vs' = { vs with arena := ar' })
-    (hm' : (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ F hp h' ⋆
-      (ArrSet h (commitRest commitArArrs) vs ⋆ R)) m') :
-    CommitMem F hp h' vs' R m' := by
-  subst hupd; exact commit_uncarve_ar hcfg hm'
-
-private theorem commit_uncarve_ar_tmp_eq {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs vs' : ArrVals} {ar' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hupd : vs' = { vs with arena := ar' })
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena ar' ⋆
-      array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
-      ArrSet h0 (commitRest commitArTmpArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h vs' R m := by
-  subst hupd; exact commit_uncarve_ar_tmp hcfg hm
-
-private def CopyRestEq (vs vsL : ArrVals) (tmpF : List (BitVec 32)) : Prop :=
-  vs.tmp_lits = tmpF ∧
-  vs = { vsL with
-    tmp_lits := tmpF, arena := vs.arena, flags := vs.flags, glue_used := vs.glue_used }
-
-private theorem copyRestEq_init {vsF vsS0 vsL : ArrVals} {tmpF arS0 : List (BitVec 32)}
-    (hF : vsF = { vsL with tmp_lits := tmpF }) (hS : vsS0 = { vsF with arena := arS0 }) :
-    CopyRestEq vsS0 vsL tmpF := by
-  subst hS; subst hF
-  refine ⟨rfl, ?_⟩
-  cases vsL; rfl
-
-private theorem copyRestEq_setAr {vs vs' vsL : ArrVals} {tmpF ar' : List (BitVec 32)}
-    (h : CopyRestEq vs vsL tmpF) (hupd : vs' = { vs with arena := ar' }) :
-    CopyRestEq vs' vsL tmpF := by
-  rcases h with ⟨_, hrec⟩; rw [hrec] at hupd; subst hupd
-  refine ⟨?_, ?_⟩ <;> · cases vsL; simp
-
-private theorem copyRestEq_setFlGu {vs vs' vsL : ArrVals} {tmpF fl' gu' : List (BitVec 32)}
-    (h : CopyRestEq vs vsL tmpF) (hupd : vs' = { vs with flags := fl', glue_used := gu' }) :
-    CopyRestEq vs' vsL tmpF := by
-  rcases h with ⟨_, hrec⟩; rw [hrec] at hupd; subst hupd
-  refine ⟨?_, ?_⟩ <;> · cases vsL; simp
-
-private theorem copyRestEq_congr {vsK vsL : ArrVals} {tmpF : List (BitVec 32)}
-    (h : CopyRestEq vsK vsL tmpF) :
-    { { vsL with tmp_lits := tmpF } with
-      arena := vsK.arena, flags := vsK.flags, glue_used := vsK.glue_used } = vsK := by
-  rcases h with ⟨_, hrec⟩; rw [hrec]
-
-private theorem commit_carve_ar_scr {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
-      array (t := i32) h0.scratch_buf vs.scratch_buf ⋆
-      ArrSet h0 (commitRest commitArScrArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitArScrArrs commitArScrArrs_sub
-    bveCommitArrs_nodup commitArScrArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .scratch_buf] vs ⋆
-    ArrSet h0 (commitRest commitArScrArrs) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_carve_push {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h) (hm : CommitMem F hp h vs R m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
-      array (t := i32) h0.watch_vec vs.watch_vec ⋆ array (t := i32) h0.watch_stk vs.watch_stk ⋆
-      array (t := i32) h0.wsort vs.wsort ⋆
-      ArrSet h0 (commitRest commitPushArrs) vs ⋆ F hp h ⋆ R) m := by
-  unfold CommitMem at hm
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitPushArrs commitPushArrs_sub bveCommitArrs_nodup
-    commitPushArrs_nodup] at hm
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .watch_vec, .watch_stk, .wsort] vs ⋆
-    ArrSet h0 (commitRest commitPushArrs) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm; framecalc
-
-private theorem commit_uncarve_push {F : ElimExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
-    {vs : ArrVals} {ar' wv' ws' so' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcfg : h0.CfgEq h)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h0.arena ar' ⋆
-      array (t := i32) h0.watch_vec wv' ⋆ array (t := i32) h0.watch_stk ws' ⋆
-      array (t := i32) h0.wsort so' ⋆
-      ArrSet h0 (commitRest commitPushArrs) vs ⋆ F hp h ⋆ R) m) :
-    CommitMem F hp h
-      { vs with arena := ar', watch_vec := wv', watch_stk := ws', wsort := so' } R m := by
-  let vs' := { vs with arena := ar', watch_vec := wv', watch_stk := ws', wsort := so' }
-  unfold CommitMem
-  rw [← ArrSet.congr_hdr hcfg, ArrSet.carve commitPushArrs commitPushArrs_sub bveCommitArrs_nodup
-    commitPushArrs_nodup]
-  have hrest : ArrSet h0 (commitRest commitPushArrs) vs' =
-      ArrSet h0 (commitRest commitPushArrs) vs :=
-    ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      cases a <;> first | rfl | exact absurd (by decide) ha.2
-  change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .watch_vec, .watch_stk, .wsort] vs' ⋆
-    ArrSet h0 (commitRest commitPushArrs) vs') ⋆ F hp h ⋆ R) m
-  rw [hrest]; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']; framecalc
-
-private theorem commit_push_call_mem {F : ElimExtraFrame} {hp : BitVec 64} {h0 hP : FullHdr}
-    {arK : List (BitVec 32)} {vsP : ArrVals} {R : Mem 64 → Prop} {mP : Mem 64}
-    (hcfgP : h0.CfgEq hP)
-    (hmP : (Eq (hP.At hp) ⋆ array (t := i32) h0.arena arK ⋆
-      array (t := i32) h0.watch_vec vsP.watch_vec ⋆ array (t := i32) h0.watch_stk vsP.watch_stk ⋆
-      array (t := i32) h0.wsort vsP.wsort ⋆
-      ArrSet h0 (commitRest commitPushArrs) vsP ⋆ F hp hP ⋆ R) mP) :
-    (Eq (hP.At hp) ⋆ array (t := i32) hP.watch_vec vsP.watch_vec ⋆
-      array (t := i32) hP.watch_stk vsP.watch_stk ⋆ array (t := i32) hP.wsort vsP.wsort ⋆
-      F hp hP ⋆ (array (t := i32) h0.arena arK ⋆ ArrSet h0 (commitRest commitPushArrs) vsP ⋆ R))
-      mP := by
-  have h1 : hP.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfgP
-  have h2 : hP.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfgP
-  have h3 : hP.wsort = h0.wsort := congrArg FullHdrCfg.wsort hcfgP
-  rw [h1, h2, h3]; framecalc
-
-private theorem commit_push_post_mem {F : ElimExtraFrame} {hp : BitVec 64} {h0 hP hP1 : FullHdr}
-    {arK wv' ws' so' : List (BitVec 32)} {vsP : ArrVals} {R : Mem 64 → Prop} {mP1 : Mem 64}
-    (hcfgP : h0.CfgEq hP)
-    (hmP1 : (Eq (hP1.At hp) ⋆ array (t := i32) hP.watch_vec wv' ⋆
-      array (t := i32) hP.watch_stk ws' ⋆ array (t := i32) hP.wsort so' ⋆
-      F hp hP1 ⋆ (array (t := i32) h0.arena arK ⋆ ArrSet h0 (commitRest commitPushArrs) vsP ⋆ R))
-      mP1) :
-    let vsP1 := { vsP with watch_vec := wv', watch_stk := ws', wsort := so' }
-    (Eq (hP1.At hp) ⋆ array (t := i32) h0.arena arK ⋆
-      array (t := i32) h0.watch_vec wv' ⋆ array (t := i32) h0.watch_stk ws' ⋆
-      array (t := i32) h0.wsort so' ⋆
-      ArrSet h0 (commitRest commitPushArrs) vsP1 ⋆ F hp hP1 ⋆ R) mP1 := by
-  intro vsP1
-  have h1 : hP.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfgP
-  have h2 : hP.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfgP
-  have h3 : hP.wsort = h0.wsort := congrArg FullHdrCfg.wsort hcfgP
-  have hrest : ArrSet h0 (commitRest commitPushArrs) vsP1 =
-      ArrSet h0 (commitRest commitPushArrs) vsP :=
-    ArrSet.congr_vals fun a ha => by
-      simp only [commitRest, List.mem_filter, decide_eq_true_eq] at ha
-      cases a <;> first | rfl | exact absurd (by decide) ha.2
-  rw [h1, h2, h3] at hmP1; rw [hrest]; framecalc
+private c0_subexpr! commitFltGrpSub from kissat_bve_commit_resolvents_body at
+  [to_group, body 0, to_group, body 0, to_jnz, jnzT, to_group]
+private c0_subexpr! commitFltBodySub from commitFltGrpSub at [entry, body 0]
+private c0_subexpr! commitPostFltElse1Sub from commitFltGrpSub at
+  [body 0, to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzF]
+private c0_subexpr! commitCpLoopSub from commitPostFltElse1Sub at
+  [entry, to_jnz, jnzF, to_jnz, jnzF, to_group]
+private c0_subexpr! commitPsLoopSub from commitCpLoopSub at [body 0, to_jnz, jnzF]
+private c0_subexpr! commitUpLoopSub from commitPsLoopSub at [body 0, to_jnz, jnzF, to_group]
 
 /-! ## 2. Pure Filter & State Transition Helpers -/
 
@@ -457,80 +132,56 @@ private theorem commit_after_empty {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [])) :
     CommitStateOk F0 F_cur h0 vs0 (hL.set_inconsistent 1#64) vsL ∧ F0.Unsat := by
   have hunsF : (cnfOfClauses F_cur).Unsat := fwd_entails_empty_unsat hent
-  have huns0 : F0.Unsat := hst.witness.ext_sound.2 hunsF
   have hfr : BveCommitFrame h0 (hL.set_inconsistent 1#64) :=
     hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
       hst.frame.cur_level_zero, Nat.le_refl _⟩
-  refine ⟨⟨hfr, denseHdrBounds_set_inconsistent hst.bounds 1#64, hst.arr_lens,
+  exact ⟨⟨hfr, denseHdrBounds_set_inconsistent hst.bounds 1#64, hst.arr_lens,
     coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl (fun _ => hunsF)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩, huns0⟩
+    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩, hst.witness.ext_sound.2 hunsF⟩
 
 private theorem commit_after_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL) :
-    CommitStateOk F0 F_cur h0 vs0 (hL.set_oom 1#64) vsL := by
-  have hfr : BveCommitFrame h0 (hL.set_oom 1#64) :=
-    hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-      hst.frame.cur_level_zero, Nat.le_refl _⟩
-  exact ⟨hfr, { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
-    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
+    CommitStateOk F0 F_cur h0 vs0 (hL.set_oom 1#64) vsL :=
+  ⟨hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+      hst.frame.cur_level_zero, Nat.le_refl _⟩,
+   { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
+   coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
 
 private theorem commit_after_num_irred {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL) (ni : BitVec 64) :
-    CommitStateOk F0 F_cur h0 vs0 (hL.set_num_irred ni) vsL := by
-  have hfr : BveCommitFrame h0 (hL.set_num_irred ni) :=
-    hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-      hst.frame.cur_level_zero, Nat.le_refl _⟩
-  exact ⟨hfr, { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
-    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
+    CommitStateOk F0 F_cur h0 vs0 (hL.set_num_irred ni) vsL :=
+  ⟨hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+      hst.frame.cur_level_zero, Nat.le_refl _⟩,
+   { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
+   coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
 
 private theorem commit_after_tmp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {tmp' : List (BitVec 32)}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL) (htmp' : tmp'.length = hL.max_vars.toNat) :
-    CommitStateOk F0 F_cur h0 vs0 hL { vsL with tmp_lits := tmp' } := by
-  refine ⟨hst.frame, hst.bounds, ?_,
-    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
-  intro a ha; cases a with | tmp_lits => exact htmp' | _ => exact hst.arr_lens _ ha
-
-private theorem commit_after_mark {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 hL : FullHdr} {vs0 vsL : ArrVals} {fl' gu' : List (BitVec 32)}
-    (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL)
-    (hfl' : fl'.length = hL.max_vars.toNat) (hgu' : gu'.length = 64)
-    (hgu23 : gu'[23]? = vsL.glue_used[23]?) :
-    CommitStateOk F0 F_cur h0 vs0 hL { vsL with flags := fl', glue_used := gu' } := by
-  refine ⟨hst.frame, hst.bounds, ?_,
-    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hgu23.trans hst.gu23⟩
-  intro a ha
-  cases a with
-  | flags => exact hfl'
-  | glue_used => exact hgu'
-  | _ => exact hst.arr_lens _ ha
+    CommitStateOk F0 F_cur h0 vs0 hL { vsL with tmp_lits := tmp' } :=
+  ⟨hst.frame, hst.bounds, arrLensOk_set hst.arr_lens .tmp_lits tmp' htmp',
+   coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
 
 private theorem commit_after_heap_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals}
     {ws1' : List (BitVec 32)} {ss' : List (BitVec 64)}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL)
     (hws1' : ws1'.length = 2 * hL.max_vars.toNat) (hss' : ss'.length = hL.max_vars.toNat) :
-    CommitStateOk F0 F_cur h0 vs0 hL { vsL with work_stk1 := ws1', sim_sig := ss' } := by
-  refine ⟨hst.frame, hst.bounds, ?_,
-    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
-  intro a ha
-  cases a with
-  | work_stk1 => exact hws1'
-  | sim_sig => exact hss'
-  | _ => exact hst.arr_lens _ ha
+    CommitStateOk F0 F_cur h0 vs0 hL { vsL with work_stk1 := ws1', sim_sig := ss' } :=
+  ⟨hst.frame, hst.bounds,
+   arrLensOk_set (arrLensOk_set hst.arr_lens .work_stk1 ws1' hws1') .sim_sig ss' hss',
+   coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
 
 private theorem commit_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL vs' : ArrVals}
@@ -554,20 +205,16 @@ private theorem commit_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, hst.bounds.arena_len_le, hst.bounds.wlen_le,
      hpost.ok_post.trail_end_le, hpost.ok_post.propagated_le⟩
-  have hlen' : ArrLensOk h' bveCommitArrs vs' := by
-    intro a ha
+  have hlen' : ArrLensOk h' bveCommitArrs vs' := fun a ha => by
     by_cases hmem : a ∈ assignUnitArrs
     · exact hpost.ok_post.arr_lens a hmem
-    · have heq := hpost.unowned_eq a hmem
-      have h0a := hst.arr_lens a ha
-      have hexp : expectedArrLen h' a = expectedArrLen hL a := by cases a <;> rfl
-      rw [hexp, ← h0a]
-      cases a <;> simpa [ArrVals.get] using congrArg List.length heq
+    · rw [expectedArrLen_congr_hdr (h := hL) (h' := h') rfl, ← hst.arr_lens a ha,
+        hpost.unowned_eq a hmem]
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
-      (by rw [har']; exact hst.witness.arena)
+      (har' ▸ hst.witness.arena)
       (by rw [har', hwv', hws']; exact hst.witness.watches)
-      (by rw [har']; exact hst.witness.srch_ok)
+      (har' ▸ hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hb', hlen', hw', har' ▸ hst.nodup,
     fun cr hcr => har' ▸ hst.refs_mono cr hcr, hscr'.trans hst.scr_eq, hgu' ▸ hst.gu23⟩
 
@@ -584,29 +231,22 @@ private theorem commit_after_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
   have har' : vs'.arena = vsL.arena := hpost.unowned_eq .arena (by decide)
   have hscr' : vs'.scratch_buf = vsL.scratch_buf := hpost.unowned_eq .scratch_buf (by decide)
-  have hgu' : vs'.glue_used[23]? = vsL.glue_used[23]? := hpost.glue_used_23_eq
   have hb' : DenseHdrBounds h' :=
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, hst.bounds.arena_len_le, hpost.ok.wlen_le,
      hpost.ok.trail_end_le, hpost.ok.propagated_le⟩
-  have hlen' : ArrLensOk h' bveCommitArrs vs' := by
-    intro a ha
+  have hlen' : ArrLensOk h' bveCommitArrs vs' := fun a ha => by
     by_cases hmem : a ∈ addBinArrs
     · exact hpost.ok.arr_lens a hmem
-    · have heq := hpost.unowned_eq a hmem
-      have h0a := hst.arr_lens a ha
-      have hexp : expectedArrLen h' a = expectedArrLen hL a := by cases a <;> rfl
-      rw [hexp, ← h0a]
-      cases a <;> simpa [ArrVals.get] using congrArg List.length heq
+    · rw [expectedArrLen_congr_hdr (h := hL) (h' := h') rfl, ← hst.arr_lens a ha,
+        hpost.unowned_eq a hmem]
   have hmw' := modeWatchesInv_of_bin_extend hst.witness.watches hpost.ok.layout hpost.watch_ext
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok.trail_ok hst.frame.cur_level_zero
-      (by rw [har']; exact hst.witness.arena)
-      (by rw [har']; exact hmw')
-      (by rw [har']; exact hst.witness.srch_ok)
+      (har' ▸ hst.witness.arena) (har' ▸ hmw') (har' ▸ hst.witness.srch_ok)
   exact ⟨hst.frame.trans hfrStep, hb', hlen', hw', har' ▸ hst.nodup,
     fun cr hcr => har' ▸ hst.refs_mono cr hcr, hscr'.trans hst.scr_eq,
-    by rw [hgu']; exact hst.gu23⟩
+    hpost.glue_used_23_eq.trans hst.gu23⟩
 
 private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {arK flK guK tmp : List (BitVec 32)}
@@ -637,9 +277,7 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv_eq : hL.cur_vars = h0.cur_vars := hst.frame.hdr.cur_vars
   have halA_n : hA.arena_len.toNat = hL.arena_len.toNat + 3 + nsz := by
     change (hL.arena_len + 3#64 + nsz_bv.setWidth 64).toNat = _
-    rw [BitVec.toNat_add, BitVec.toNat_add, Common.bv32_setWidth64_toNat, hsz_eq]
-    have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
-    rw [h3, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [← hsz_eq]; wnf_omega
   have hbits := elim_arenaHdrWord_bits 0#32 false
   have hnoshrk : (arK[hL.arena_len.toNat]?.getD 0#32 &&& 0x00800000#32) = 0#32 := by
     rw [hhdr, Option.getD_some]; exact hbits.1
@@ -668,23 +306,19 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
       arK vsL.watch_vec vsL.watch_stk :=
     ⟨hmwL.layout, fun l hl =>
       denseWatchSliceOk_mono hentId (Nat.le_refl _) hmonoStep (fun _ _ => rfl) (hmwL.slices l hl)⟩
-  have hdmA : hA.dense_mode ≠ 0#64 := hdmL
   have hmwA : ModeWatchesInv F_cur hA.cur_vars.toNat hA.arena_len.toNat hA.wlen.toNat
       hA.dense_mode vsA.arena vsA.watch_vec vsA.watch_stk := by
-    simp only [ModeWatchesInv, hdmA, ↓reduceIte]; exact hdwA
+    simp only [ModeWatchesInv, show hA.dense_mode ≠ 0#64 from hdmL, ↓reduceIte]; exact hdwA
   have hfrStep : BveCommitFrame hL hA :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, by omega⟩
   have hbA : DenseHdrBounds hA :=
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, by rw [halA_n]; exact hcap_ok, hst.bounds.wlen_le,
      hst.bounds.trail_end_le, hst.bounds.propagated_le⟩
-  have hlenA : ArrLensOk hA bveCommitArrs vsA := by
-    intro a ha
-    cases a with
-    | arena => exact harK_len
-    | flags => exact hflK_len
-    | glue_used => exact hguK_len
-    | _ => exact hst.arr_lens _ ha
+  have hlenA : ArrLensOk hA bveCommitArrs vsA :=
+    arrLensOk_subset_congr_hdr (rfl : hL.CfgEq hA) (fun _ x => x)
+      (arrLensOk_set (arrLensOk_set (arrLensOk_set hst.arr_lens .arena arK harK_len)
+        .flags flK hflK_len) .glue_used guK hguK_len)
   have hwA : CoreWitnessInv F0 F_cur hA vsA :=
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
@@ -729,21 +363,19 @@ private theorem commit_after_push {F0 : CNF Nat} {F_cur : List (List Nat)}
         obtain ⟨hl, _, hsz', hcpy, hw0, hw1⟩ := htrue ht
         exact ⟨hl, hsz', hcpy, hw0, hw1 (by decide)⟩)
       hfalse hnb (by rw [hmask]; exact hsz3) hcr_lt href
-  have hdm' : h'.dense_mode ≠ 0#64 := hdmP
   have hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
-    simp only [ModeWatchesInv, hdm', ↓reduceIte]; exact hdw'
+    simp only [ModeWatchesInv, show h'.dense_mode ≠ 0#64 from hdmP, ↓reduceIte]; exact hdw'
   have hfrStep : BveCommitFrame hP h' :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, hst.bounds.arena_len_le, hwl',
      hst.bounds.trail_end_le, hst.bounds.propagated_le⟩
-  have hlen' : ArrLensOk h' bveCommitArrs vs' := by
-    intro a ha
-    cases a with
-    | watch_vec => exact hwv' | watch_stk => exact hws' | wsort => exact hso'
-    | _ => exact hst.arr_lens _ ha
+  have hlen' : ArrLensOk h' bveCommitArrs vs' :=
+    arrLensOk_subset_congr_hdr (rfl : hP.CfgEq h') (fun _ x => x)
+      (arrLensOk_set (arrLensOk_set (arrLensOk_set hst.arr_lens .watch_vec wvec' hwv')
+        .watch_stk wstk' hws') .wsort wsort' hso')
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
@@ -775,13 +407,10 @@ private theorem commit_after_push_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
   have hbG : DenseHdrBounds hG :=
     { denseHdrBounds_set_arena_garbage hst.bounds ag with max_vars_lt := hst.bounds.max_vars_lt }
-  have hlenG : ArrLensOk hG bveCommitArrs { vsP with arena := arG } := by
-    intro a ha
-    cases a with
-    | arena =>
-      change (vsP.arena.set cr (vsP.arena[cr] ||| 0x00080000#32)).length = hP.arena_cap.toNat
-      rw [List.length_set]; exact harL
-    | _ => exact hst.arr_lens _ ha
+  have harG_len : arG.length = hP.arena_cap.toNat := by simp only [arG, List.length_set, harL]
+  have hlenG : ArrLensOk hG bveCommitArrs { vsP with arena := arG } :=
+    arrLensOk_subset_congr_hdr (rfl : hP.CfgEq hG) (fun _ x => x)
+      (arrLensOk_set hst.arr_lens .arena arG harG_len)
   have hwG : CoreWitnessInv F0 F_cur hG { vsP with arena := arG } :=
     coreWitnessInv_update_arena_watches_lvl0 hst.witness hst.frame.cur_level_zero rfl
       hst.frame.cur_level_zero rfl hst.witness.inconsistent_sound
@@ -808,22 +437,26 @@ private theorem commit_call_assignUnit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF
       (ok = false → F0.Unsat) → CommitMem F hp h1 vs1 R m1 → wp Γ Q X (k (ok, ())) m1) :
     wp Γ Q X (Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "kissat_assign_unit"
       (Arg.var hp, Arg.var lit, PUnit.unit) k) mL := by
-  have hokU : AssignUnitOk F0 F_cur hL vsL :=
-    ⟨hst.bounds.max_vars_lt, hst.bounds.cur_vars_le, hst.bounds.trail_end_le,
-     hst.bounds.propagated_le, by rw [hst.frame.cur_level_zero]; simp,
-     fun a ha => hst.arr_lens a (elim_assignUnitArrs_sub_commit ha),
-     coreWitnessInv_to_clauseTrailOk hst.witness⟩
+  have _ := hst.arr_lens
   refine wp_call_of_spec _ _ (hUnit _ mL _ X ?_)
   dsimp only [assignUnitSpecWith, vals, Arg.val]
-  refine ⟨F0, F_cur, hL, vsL, ArrSet hL (commitRest assignUnitArrs) vsL ⋆ R, hokU,
-    fun _ => hlit_ent,
-    commit_carve_sub elim_assignUnitArrs_sub_commit assignUnitArrs_nodup_c hmL,
+  refine ⟨F0, F_cur, hL, vsL, ArrSet hL (bveCommitArrs.filter (· ∉ assignUnitArrs)) vsL ⋆ R,
+    ⟨hst.bounds.max_vars_lt, hst.bounds.cur_vars_le, hst.bounds.trail_end_le,
+     hst.bounds.propagated_le, by rw [hst.frame.cur_level_zero]; simp,
+     by arr_lens_sub, coreWitnessInv_to_clauseTrailOk hst.witness⟩,
+    fun _ => hlit_ent, by unfold CommitMem at hmL; framecalc,
     fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs1 m1 hpost hm1 => ?_⟩
   let h1 := assignUnitHdr hL te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
+  have hcfg1 : hL.CfgEq h1 := rfl
+  have hrem : ArrSet h1 (bveCommitArrs.filter (· ∉ assignUnitArrs)) vs1 =
+      ArrSet hL (bveCommitArrs.filter (· ∉ assignUnitArrs)) vsL :=
+    arrSet_congr_hdr_vals hcfg1 fun a ha =>
+      hpost.unowned_eq a (by
+        simpa only [List.mem_filter, decide_eq_true_eq] using (List.mem_filter.mp ha).2)
   exact hk ok h1 vs1 m1 (commit_after_assignUnit hst hpost)
     (fun hf => (hpost.on_false_lt hlit_lt hf).1)
-    (commit_uncarve_sub elim_assignUnitArrs_sub_commit assignUnitArrs_nodup_c
-      (rfl : hL.CfgEq h1) hpost.unowned_eq hm1)
+    (by unfold CommitMem
+        rw [ArrSet.carve assignUnitArrs (by decide) (by decide) (by decide), hrem]; framecalc)
 
 private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {l0 l1 : BitVec 32}
@@ -837,23 +470,28 @@ private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
       (br = 20#64 → F0.Unsat) → CommitMem F hp h1 vs1 R m1 → wp Γ Q X (k (br, ())) m1) :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
       (Arg.var hp, Arg.var l0, Arg.var l1, PUnit.unit) k) mL := by
-  have hokB : AddBinOk F0 F_cur hL vsL :=
-    ⟨hst.bounds.max_vars_lt, hst.bounds.wcap_lt, hst.bounds.cur_vars_le, hst.bounds.wlen_le,
-     hst.bounds.trail_end_le, hst.bounds.propagated_le, hst.frame.cur_level_zero,
-     fun a ha => hst.arr_lens a (elim_addBinArrs_sub_commit ha),
-     coreWitnessInv_to_clauseTrailOk hst.witness, modeWatchesInv_layout hst.witness.watches⟩
+  have _ := hst.arr_lens
   refine wp_call_of_spec _ _ (hBin _ mL _ X ?_)
   dsimp only [addBinTopSpecWith, vals, Arg.val]
-  refine ⟨F0, F_cur, hL, vsL, ArrSet hL (commitRest addBinArrs) vsL ⋆ R, hokB,
+  refine ⟨F0, F_cur, hL, vsL, ArrSet hL (bveCommitArrs.filter (· ∉ addBinArrs)) vsL ⋆ R,
+    ⟨hst.bounds.max_vars_lt, hst.bounds.wcap_lt, hst.bounds.cur_vars_le, hst.bounds.wlen_le,
+     hst.bounds.trail_end_le, hst.bounds.propagated_le, hst.frame.cur_level_zero,
+     by arr_lens_sub, coreWitnessInv_to_clauseTrailOk hst.witness,
+     modeWatchesInv_layout hst.witness.watches⟩,
     ⟨F_cur, hL.arena_len.toNat, vsL.arena, hst.witness.watches⟩,
-    fun _ _ => hent,
-    commit_carve_sub elim_addBinArrs_sub_commit addBinArrs_nodup_c hmL,
+    fun _ _ => hent, by unfold CommitMem at hmL; framecalc,
     fun br te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs1 m1 hpost hm1 => ?_⟩
   let h1 := addBinHdr hL te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
+  have hcfg1 : hL.CfgEq h1 := rfl
+  have hrem : ArrSet h1 (bveCommitArrs.filter (· ∉ addBinArrs)) vs1 =
+      ArrSet hL (bveCommitArrs.filter (· ∉ addBinArrs)) vsL :=
+    arrSet_congr_hdr_vals hcfg1 fun a ha =>
+      hpost.unowned_eq a (by
+        simpa only [List.mem_filter, decide_eq_true_eq] using (List.mem_filter.mp ha).2)
   exact hk br h1 vs1 m1 (commit_after_addBin hst hpost)
     (fun h20 => (hpost.on_20 h20).1)
-    (commit_uncarve_sub elim_addBinArrs_sub_commit addBinArrs_nodup_c
-      (rfl : hL.CfgEq h1) hpost.unowned_eq hm1)
+    (by unfold CommitMem
+        rw [ArrSet.carve addBinArrs (by decide) (by decide) (by decide), hrem]; framecalc)
 
 private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64} {v : BitVec 32}
@@ -867,56 +505,47 @@ private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
       wp Γ Q X (k ()) m1) :
     wp Γ Q X (Expr.call (as := [i64, i64, i32]) (bs := []) "kissat_elim_heap_update"
       (Arg.var hp, Arg.var hlen, Arg.var v, PUnit.unit) k) mL := by
-  have hok : ElimHeapPushOk hL vsL.watch_vec vsL.watch_stk vsL.q_stamp vsL.work_stk1
-      vsL.score vsL.sim_sig :=
+  refine wp_call_of_spec _ _ (hUpd _ mL _ X ?_)
+  dsimp only [elimHeapUpdateSpecWith, vals, Arg.val]
+  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.score, vsL.sim_sig,
+    ArrSet hL (bveCommitArrs.filter (· ∉
+      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig] :
+        List ArrayFieldTag))) vsL ⋆ R,
     ⟨⟨hst.bounds.max_vars_lt, hst.bounds.wcap_lt, hst.bounds.cur_vars_le, hst.bounds.wlen_le,
       hst.arr_lens .watch_vec (by decide), hst.arr_lens .watch_stk (by decide),
       hst.arr_lens .q_stamp (by decide), hst.arr_lens .score (by decide)⟩,
      ⟨hst.bounds.max_vars_lt, hst.bounds.cur_vars_le,
-      hst.arr_lens .work_stk1 (by decide), hst.arr_lens .sim_sig (by decide)⟩⟩
-  have hmC := commit_carve_sub commitUpdArrs_sub commitUpdArrs_nodup hmL
-  change (Eq (hL.At hp) ⋆ ArrSet hL [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1,
-    .sim_sig] vsL ⋆ F hp hL ⋆ (ArrSet hL (commitRest commitUpdArrs) vsL ⋆ R)) mL at hmC
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hmC
-  refine wp_call_of_spec _ _ (hUpd _ mL _ X ?_)
-  dsimp only [elimHeapUpdateSpecWith, vals, Arg.val]
-  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.score, vsL.sim_sig,
-    ArrSet hL (commitRest commitUpdArrs) vsL ⋆ R, hok, modeWatchesInv_layout hst.witness.watches,
-    by framecalc, fun ws1' ss' m1 hws1' hss' hm1 => ?_⟩
+      hst.arr_lens .work_stk1 (by decide), hst.arr_lens .sim_sig (by decide)⟩⟩,
+    modeWatchesInv_layout hst.witness.watches,
+    by unfold CommitMem at hmL; framecalc, fun ws1' ss' m1 hws1' hss' hm1 => ?_⟩
   let vs1 := { vsL with work_stk1 := ws1', sim_sig := ss' }
-  refine hk vs1 m1 rfl (commit_after_heap_upd hst hws1' hss') ?_
-  refine commit_uncarve_sub commitUpdArrs_sub commitUpdArrs_nodup (rfl : hL.CfgEq hL)
-    (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-  change (Eq (hL.At hp) ⋆ ArrSet hL [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1,
-    .sim_sig] vs1 ⋆ F hp hL ⋆ (ArrSet hL (commitRest commitUpdArrs) vsL ⋆ R)) m1
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs1]; framecalc
+  exact hk vs1 m1 rfl (commit_after_heap_upd hst hws1' hss')
+    (by unfold CommitMem
+        fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+        simp only [vs1, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc)
 
 private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64}
-    {lk : BitVec 32} {hA : FullHdr} {vsK : ArrVals}
+    {lk : BitVec 32} {hA : FullHdr} {vsF : ArrVals} {arK flK guK : List (BitVec 32)}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mK : Mem 64}
     {k : Tup Val [] → Expr Val Cont [i64]}
     (hMark : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
     (hcv_lt : hA.cur_vars.toNat < 2 ^ 32)
-    (hcv_le : hA.cur_vars.toNat ≤ vsK.flags.length) (hgu_len : vsK.glue_used.length = 64)
-    (hmK : CommitMem F hp hA vsK R mK)
-    (hk : ∀ fl' gu' vs' m', fl'.length = vsK.flags.length → gu'.length = 64 →
-      gu'[23]? = vsK.glue_used[23]? →
-      vs' = { vsK with flags := fl', glue_used := gu' } →
-      CommitMem F hp hA vs' R m' → wp Γ Q X (k ()) m') :
+    (hcv_le : hA.cur_vars.toNat ≤ flK.length) (hgu_len : guK.length = 64)
+    (hmK : CommitMem F hp hA { vsF with arena := arK, flags := flK, glue_used := guK } R mK)
+    (hk : ∀ fl' gu' m', fl'.length = flK.length → gu'.length = 64 →
+      gu'[23]? = guK[23]? →
+      CommitMem F hp hA { vsF with arena := arK, flags := fl', glue_used := gu' } R m' →
+      wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
       (Arg.var hp, Arg.var lk, PUnit.unit) k) mK := by
-  let flK := vsK.flags
-  let guK := vsK.glue_used
-  have hmC := commit_carve_sub commitMarkArrs_sub commitMarkArrs_nodup hmK
-  change (Eq (hA.At hp) ⋆ ArrSet hA [.flags, .glue_used] vsK ⋆ F hp hA ⋆
-    (ArrSet hA (commitRest commitMarkArrs) vsK ⋆ R)) mK at hmC
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hmC
+  let vsK := { vsF with arena := arK, flags := flK, glue_used := guK }
   refine wp_call_of_spec _ _ (hMark _ mK _ X ?_)
   dsimp only [markAddedLiteralSpecWith, vals, Arg.val]
-  refine ⟨hA, flK, guK, ArrSet hA (commitRest commitMarkArrs) vsK ⋆ R,
-    hcv_lt, hcv_le, hgu_len, by framecalc, ?_⟩
+  refine ⟨hA, flK, guK,
+    ArrSet hA (bveCommitArrs.filter (· ∉ ([.flags, .glue_used] : List ArrayFieldTag))) vsK ⋆ R,
+    hcv_lt, hcv_le, hgu_len, by unfold CommitMem at hmK; framecalc, ?_⟩
   split
-  · exact hk flK guK vsK mK rfl hgu_len rfl (by cases vsK; rfl) hmK
+  · exact hk flK guK mK rfl hgu_len rfl hmK
   · intro m' hm'
     let v := lk.toNat / 2
     let fv := flK[v]?.getD 0#32
@@ -925,21 +554,22 @@ private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64
     let gu' := if (fv &&& fbit) = 0#32
       then extSet64List guK 24 (extGet64Val guK 24 + 1#64) else guK
     have hgu' : gu'.length = 64 := by
-      dsimp only [gu']; split
-      · simp only [extSet64List, List.length_set, guK]; exact hgu_len
-      · exact hgu_len
-    have hgu23' : gu'[23]? = vsK.glue_used[23]? := by
+      dsimp only [gu']; split <;> simp [extSet64List, hgu_len]
+    have hgu23' : gu'[23]? = guK[23]? := by
       dsimp only [gu']; split
       · unfold extSet64List
         rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
       · rfl
-    let vs' := { vsK with flags := fl', glue_used := gu' }
-    refine hk fl' gu' vs' m' List.length_set hgu' hgu23' rfl ?_
-    refine commit_uncarve_sub commitMarkArrs_sub commitMarkArrs_nodup (rfl : hA.CfgEq hA)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    change (Eq (hA.At hp) ⋆ ArrSet hA [.flags, .glue_used] vs' ⋆ F hp hA ⋆
-      (ArrSet hA (commitRest commitMarkArrs) vsK ⋆ R)) m'
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']; framecalc
+    exact hk fl' gu' m' List.length_set hgu' hgu23'
+      (by unfold CommitMem
+          fcarve [.flags, .glue_used]
+          simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+          have hrem : ArrSet hA (bveCommitArrs.filter (· ∉
+              ([.flags, .glue_used] : List ArrayFieldTag)))
+              { vsF with arena := arK, flags := fl', glue_used := gu' } =
+            ArrSet hA (bveCommitArrs.filter (· ∉
+              ([.flags, .glue_used] : List ArrayFieldTag))) vsK := by arr_congr
+          rw [hrem]; framecalc)
 
 private theorem commit_flt_facts
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 hL : FullHdr} {vs0 vsL : ArrVals}
@@ -949,7 +579,8 @@ private theorem commit_flt_facts
     (hcur_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
     (htmp_len : tmpF.length = h0.max_vars.toNat)
     (hsz_le_cv : sz ≤ h0.cur_vars.toNat)
-    (hlits_lt : ∀ j < sz, (vs0.scratch_buf[p_nat + 1 + j]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
+    (hlits_lt : ∀ j < sz,
+      (vs0.scratch_buf[p_nat + 1 + j]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
     (hnd_lits : ((List.range sz).map fun j =>
       (vs0.scratch_buf[p_nat + 1 + j]?.getD 0#32).toNat / 2).Nodup)
     (hent_lits : (cnfOfClauses F_cur).EntailsClause
@@ -976,7 +607,6 @@ private theorem commit_flt_facts
   have hflt_sub : List.Sublist flt orig := List.filter_sublist
   have hnsz_le_sz : nsz_nat ≤ sz := by
     rw [hnsz_len]; exact Nat.le_trans hflt_sub.length_le (by simp [orig])
-  have hnsz_le_tmp : nsz_nat ≤ tmpF.length := by omega
   have horig_lt : ∀ l ∈ orig, l < 2 * hL.cur_vars.toNat := by
     intro l hl
     simp only [orig, List.mem_map, List.mem_range] at hl
@@ -989,54 +619,20 @@ private theorem commit_flt_facts
     have h1 := htmp_flt j (by simp at hj1; exact hj1)
     rw [List.getElem?_eq_getElem hj2, Option.getD_some] at h1
     exact h1
-  refine ⟨hnsz_le_sz, hnsz_le_tmp, ?_, ?_, ?_⟩
+  refine ⟨hnsz_le_sz, by omega, ?_, ?_, ?_⟩
   · intro j hj
     have hmem : (tmpF[j]?.getD 0#32).toNat ∈ flt := by
       rw [← hflt_eq_range]; exact List.mem_map.mpr ⟨j, List.mem_range.mpr hj, rfl⟩
     have := horig_lt _ (hflt_sub.subset hmem)
     rwa [hcvL_n] at this
   · have hmap : ((List.range nsz_nat).map fun j => (tmpF[j]?.getD 0#32).toNat / 2) =
-        flt.map (· / 2) := by
-      rw [← hflt_eq_range, List.map_map]; rfl
+        flt.map (· / 2) := by rw [← hflt_eq_range, List.map_map]; rfl
     rw [hmap]
-    have hnd_orig : (orig.map (· / 2)).Nodup := by
-      dsimp only [orig]; rw [List.map_map]; exact hnd_lits
-    exact (hflt_sub.map _).nodup hnd_orig
+    exact (hflt_sub.map _).nodup (by dsimp only [orig]; rw [List.map_map]; exact hnd_lits)
   · rw [hflt_eq_range]
     exact commit_filter_entails hst.witness hst.frame.cur_level_zero horig_lt horig_nsat hent_lits
 
 /-! ## 4. Factored Sub-Proofs & Main WP Soundness Proofs -/
-
-private abbrev commitUpLoopExpr (hp cr scr ar : BitVec 64) (hidx nsz : BitVec 32)
-    (J : Cont [i32]) : Expr Val Cont [i64] :=
-  Expr.group (fun (Js : Tup Cont [[i32]]) => Blocks.cons (fun (p : Tup Val [i32]) =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-        (Arg.var p.fst, Arg.var nsz, ())) fun p_1 =>
-      Expr.jnz (Arg.var p_1.fst)
-        (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var hidx, ())) fun p_2 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_2.fst, Arg.imm 4, ())) fun p_3 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p_3.fst, ())) fun p_4 =>
-              Expr.load i32 (Arg.var p_4.fst) fun ld =>
-                Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld, ())) fun p_5 =>
-                  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var cr, Arg.imm 3, ())) fun p_6 =>
-                    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p.fst, ())) fun p_7 =>
-                      Expr.let_ (Op.mk (OpCode.add i64)
-                          (Arg.var p_6.fst, Arg.var p_7.fst, ())) fun p_8 =>
-                        Expr.let_ (Op.mk (OpCode.mul i64)
-                            (Arg.var p_8.fst, Arg.imm 4, ())) fun p_9 =>
-                          Expr.let_ (Op.mk (OpCode.add i64)
-                              (Arg.var ar, Arg.var p_9.fst, ())) fun p_10 =>
-                            Expr.load i32 (Arg.var p_10.fst) fun ld_1 =>
-                              Expr.let_ (Op.mk (OpCode.lshr i32)
-                                  (Arg.var ld_1, Arg.imm 1, ())) fun p_11 =>
-                                Expr.call (as := [i64, i64, i32]) (bs := [])
-                                  "kissat_elim_heap_update"
-                                  (Arg.var hp, Arg.var p_5.fst, Arg.var p_11.fst, ()) fun _ =>
-                                  Expr.let_ (Op.mk (OpCode.add i32)
-                                      (Arg.var p.fst, Arg.imm 1, ())) fun p_13 =>
-                                    Expr.jump Js.fst (Arg.var p_13.fst, ()))
-        (Expr.jump J (Arg.var p.fst, ()))) Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 private theorem commit_up_loop_wp (Γ : Env) (F : ElimExtraFrame)
     (hUpd : Γ.Has "kissat_elim_heap_update" (elimHeapUpdateSpecWith F))
@@ -1051,113 +647,49 @@ private theorem commit_up_loop_wp (Γ : Env) (F : ElimExtraFrame)
     (hhidx_lt : hidx.toNat < vs0.scratch_buf.length)
     (hcap_ok : hL.arena_len.toNat + 3 + nsz.toNat ≤ h0.arena_cap.toNat)
     (harK_len : arK.length = h0.arena_cap.toNat)
-    (hcr_lt_ar : hL.arena_len.toNat < arK.length)
     (har0_eq : hL.arena = h0.arena)
     (harP_eq : vsP.arena = arK)
     (hstN : CommitStateOk F0 F_cur h0 vs0 hN vsP)
     (hmN_c : CommitMem F hp hN vsP R mN) :
-    wp Γ Q X (commitUpLoopExpr hp hL.arena_len h0.scratch_buf hL.arena hidx nsz J) mN := by
-  have _hac0 := hb0.arena_cap_lt
-  unfold dimacsBound at _hac0
-  let UpSt := BitVec 32 × ArrVals
-  let UpInv : UpSt → Mem 64 → Prop := fun (kU, vsU) mU =>
+    wp Γ Q X
+      (commitUpLoopSub hp h0.scratch_buf hidx nsz (J, ()) hL.arena_len hL.arena) mN := by
+  have _hac0 := hb0.arena_cap_lt; unfold dimacsBound at _hac0
+  let UpInv : (BitVec 32 × ArrVals) → Mem 64 → Prop := fun (kU, vsU) mU =>
     kU.toNat ≤ nsz.toNat ∧ vsU.arena = arK ∧
     CommitStateOk F0 F_cur h0 vs0 hN vsU ∧ CommitMem F hp hN vsU R mU
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_while_state1 (t := i32) (α := UpSt) (fun s => s.1)
-        (fun s => nsz.toNat - s.1.toNat) UpInv ?_ ?_
-      · intro _ hUp
-        sym =>
-          fsteps_nogrp
-          ftactic => exact hUp (0#32, vsP) mN ⟨by simp, harP_eq, hstN, hmN_c⟩
-      · rintro _ ⟨kU, vsU⟩ mU ⟨hkU_le, harU, hstU, hmU⟩ hUp
-        rw [Blocks.get_here]; dsimp only
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hkU_lt : kU.toNat < nsz.toNat := by assumption
-              have hkU1_n : (kU + 1#32).toNat = kU.toNat + 1 := by
-                rw [BitVec.toNat_add]; simp; omega
-              have harU_idx : hL.arena_len.toNat + kU.toNat + 3 < arK.length := by omega
-              have hmAS := commit_carve_ar_scr hstU.frame.hdr.cfg hmU
-              rw [harU, hstU.scr_eq, ← har0_eq] at hmAS
+  refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × ArrVals) (fun s => (s.1, ()))
+    (fun s => nsz.toNat - s.1.toNat) UpInv ?_ ?_
+  · intro _ hUp
+    sym =>
+      fsteps_nogrp
+      ftactic => exact hUp (0#32, vsP) mN ⟨by simp, harP_eq, hstN, hmN_c⟩
+  · rintro _ ⟨kU, vsU⟩ mU ⟨hkU_le, harU, hstU, hmU⟩ hUp
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hkU_lt : kU.toNat < nsz.toNat := by assumption
+          have hkU1_n : (kU + 1#32).toNat = kU.toNat + 1 := by wnf_omega
+          have harU_idx : hL.arena_len.toNat + kU.toNat + 3 < arK.length := by omega
+          have hmAS := hmU
+          unfold CommitMem at hmAS
+          rw [← ArrSet.congr_hdr hstU.frame.hdr.cfg,
+              arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmAS
+          focus_slice [.arena, .scratch_buf] at hmAS
+          dsimp only [ArrVals.get] at hmAS
+          rw [harU, hstU.scr_eq, ← har0_eq] at hmAS
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              clear hmAS
+              refine commit_call_heapUpd hUpd hstU hmU (fun vsU1 mU1 harU1 hstU1 hmU1 => ?_)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  refine commit_call_heapUpd hUpd hstU hmU (fun vsU1 mU1 harU1 hstU1 hmU1 => ?_)
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact hUp (kU + 1#32, vsU1) mU1 (by dsimp only; rw [hkU1_n]; omega)
-                        ⟨by rw [hkU1_n]; omega, harU1.trans harU, hstU1, hmU1⟩
-          · ftactic =>
-              exact hStep2 (kU, hN, vsU) mU (hStep2_ok kU vsU mU hstU hmU)
-
-private abbrev commitPsLoopExpr (hp cr scr ar : BitVec 64) (hidx nsz : BitVec 32)
-    (J : Cont [i32]) : Expr Val Cont [i64] :=
-  Expr.group (fun (Js : Tup Cont [[i32]]) => Blocks.cons (fun (p : Tup Val [i32]) =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-        (Arg.var p.fst, Arg.var nsz, ())) fun p_1 =>
-      Expr.jnz (Arg.var p_1.fst)
-        (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var cr, Arg.imm 3, ())) fun p_2 =>
-          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p.fst, ())) fun p_3 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_2.fst, Arg.var p_3.fst, ())) fun p_4 =>
-              Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_4.fst, Arg.imm 4, ())) fun p_5 =>
-                Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ar, Arg.var p_5.fst, ())) fun p_6 =>
-                  Expr.load i32 (Arg.var p_6.fst) fun ld =>
-                    Expr.let_ (Op.mk (OpCode.and i32)
-                        (Arg.var nsz, Arg.imm 2147483647, ())) fun p_7 =>
-                      Expr.let_ (Op.mk (OpCode.trunc 64 32) (Arg.var cr, ())) fun p_8 =>
-                        Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                          "kissat_push_watch"
-                          (Arg.var hp, Arg.var ld, Arg.var p_7.fst, Arg.var p_8.fst,
-                            Arg.imm 2, ()) fun p_9 =>
-                          Expr.jnz (Arg.var p_9.fst)
-                            (Expr.let_ (Op.mk (OpCode.add i32)
-                                (Arg.var p.fst, Arg.imm 1, ())) fun p_10 =>
-                              Expr.jump Js.fst (Arg.var p_10.fst, ()))
-                            (Expr.let_ (Op.mk (OpCode.mul i64)
-                                (Arg.var cr, Arg.imm 4, ())) fun p_a =>
-                              Expr.let_ (Op.mk (OpCode.add i64)
-                                  (Arg.var ar, Arg.var p_a.fst, ())) fun p_b =>
-                                Expr.let_ (Op.mk (OpCode.mul i64)
-                                    (Arg.var cr, Arg.imm 4, ())) fun p_10 =>
-                                  Expr.let_ (Op.mk (OpCode.add i64)
-                                      (Arg.var ar, Arg.var p_10.fst, ())) fun p_11 =>
-                                    Expr.load i32 (Arg.var p_11.fst) fun ld_1 =>
-                                      Expr.let_ (Op.mk (OpCode.or i32)
-                                          (Arg.var ld_1, Arg.imm 524288, ())) fun p_12 =>
-                                        Expr.store (Arg.var p_12.fst) (Arg.var p_b.fst)
-                                          (Expr.let_ (Op.mk (OpCode.add i64)
-                                              (Arg.var hp, Arg.imm 472, ())) fun p_c =>
-                                            Expr.load i64 (Arg.var p_c.fst) fun ld_2 =>
-                                              Expr.let_ (Op.mk (OpCode.add i64)
-                                                  (Arg.var ld_2, Arg.imm 3, ())) fun p_d =>
-                                                Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                                    (Arg.var nsz, ())) fun p_13 =>
-                                                  Expr.let_ (Op.mk (OpCode.add i64)
-                                                      (Arg.var p_d.fst, Arg.var p_13.fst, ()))
-                                                      fun p_e =>
-                                                    Expr.let_ (Op.mk (OpCode.add i64)
-                                                        (Arg.var hp, Arg.imm 472, ())) fun p_14 =>
-                                                      Expr.store (Arg.var p_e.fst)
-                                                        (Arg.var p_14.fst)
-                                                        (Expr.let_ (Op.mk (OpCode.add i64)
-                                                            (Arg.var hp, Arg.imm 760, ()))
-                                                            fun p_f =>
-                                                          Expr.store (Arg.imm (t := i64) 1)
-                                                            (Arg.var p_f.fst)
-                                                            (Expr.ret
-                                                              (Arg.imm (t := i64) 2, ()))))))
-        (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 488, ())) fun p_a =>
-          Expr.load i64 (Arg.var p_a.fst) fun ld_1 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld_1, Arg.imm 1, ())) fun p_b =>
-              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 488, ())) fun p_c =>
-                Expr.store (Arg.var p_b.fst) (Arg.var p_c.fst)
-                  (commitUpLoopExpr hp cr scr ar hidx nsz J))) Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+                  exact hUp (kU + 1#32, vsU1) mU1 (by dsimp only; omega)
+                    ⟨by omega, harU1.trans harU, hstU1, hmU1⟩
+      · ftactic =>
+          exact hStep2 (kU, hN, vsU) mU (hStep2_ok kU vsU mU hstU hmU)
 
 private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F))
@@ -1183,152 +715,117 @@ private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     (hvsA_ar : vsA.arena = arK)
     (href_al : hL.arena_len.toNat ∈ arenaClauseRefs arK hA.arena_len.toNat)
     (hstA : CommitStateOk F0 F_cur h0 vs0 hA vsA)
-    (hmP0 : (Eq (hA.At hp) ⋆ array (t := i32) hA.arena arK ⋆
-      array (t := i32) h0.watch_vec vsA.watch_vec ⋆ array (t := i32) h0.watch_stk vsA.watch_stk ⋆
-      array (t := i32) h0.wsort vsA.wsort ⋆ ArrSet h0 (commitRest commitPushArrs) vsA ⋆
-      F hp hA ⋆ R) mK) :
-    wp Γ Q X (commitPsLoopExpr hp hL.arena_len h0.scratch_buf hL.arena hidx nsz J) mK := by
+    (hmA_c : CommitMem F hp hA vsA R mK) :
+    wp Γ Q X
+      (commitPsLoopSub hp h0.scratch_buf hidx nsz (J, ()) hL.arena_len hL.arena) mK := by
   have hcr32_n : (hL.arena_len.setWidth 32).toNat = hL.arena_len.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have hsz_mask := fwd_bv32_mask_7fffffff_eq hsz_lt31
-  let PsSt := BitVec 32 × FullHdr × ArrVals
-  let PsInv : PsSt → Mem 64 → Prop := fun (kP, hP, vsP) mP =>
+  let PsInv : (BitVec 32 × FullHdr × ArrVals) → Mem 64 → Prop := fun (kP, hP, vsP) mP =>
     kP.toNat ≤ nsz.toNat ∧ hP.arena_len = hA.arena_len ∧ vsP.arena = arK ∧
-    CommitStateOk F0 F_cur h0 vs0 hP vsP ∧
-    (Eq (hP.At hp) ⋆ array (t := i32) hA.arena arK ⋆
-      array (t := i32) h0.watch_vec vsP.watch_vec ⋆
-      array (t := i32) h0.watch_stk vsP.watch_stk ⋆ array (t := i32) h0.wsort vsP.wsort ⋆
-      ArrSet h0 (commitRest commitPushArrs) vsP ⋆ F hp hP ⋆ R) mP
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_while_state1 (t := i32) (α := PsSt) (fun s => s.1)
-        (fun s => nsz.toNat - s.1.toNat) PsInv ?_ ?_
-      · intro _ hPs
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            exact hPs (0#32, hA, vsA) mK ⟨by simp, rfl, hvsA_ar, hstA, hmP0⟩
-      · rintro _ ⟨kP, hP, vsP⟩ mP ⟨hkP_le, halP_eq, harP_eq, hstP, hmP⟩ hPs
-        rw [Blocks.get_here]; dsimp only
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hkP_lt : kP.toNat < nsz.toNat := by assumption
-              have harP_idx : hL.arena_len.toNat + kP.toNat + 3 < arK.length := by omega
-              have hkP1_n : (kP + 1#32).toNat = kP.toNat + 1 := by
-                rw [BitVec.toNat_add]; simp; omega
-              have hcfgP := hstP.frame.hdr.cfg
-              have hflOkP : FlushLargeOk hP vsP.watch_vec vsP.watch_stk vsP.wsort :=
+    CommitStateOk F0 F_cur h0 vs0 hP vsP ∧ CommitMem F hp hP vsP R mP
+  refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × FullHdr × ArrVals)
+    (fun s => (s.1, ())) (fun s => nsz.toNat - s.1.toNat) PsInv ?_ ?_
+  · intro _ hPs
+    sym =>
+      fsteps_nogrp
+      ftactic => exact hPs (0#32, hA, vsA) mK ⟨by simp, rfl, hvsA_ar, hstA, hmA_c⟩
+  · rintro _ ⟨kP, hP, vsP⟩ mP ⟨hkP_le, halP_eq, harP_eq, hstP, hmP⟩ hPs
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hkP_lt : kP.toNat < nsz.toNat := by assumption
+          have harP_idx : hL.arena_len.toNat + kP.toNat + 3 < arK.length := by omega
+          have hkP1_n : (kP + 1#32).toNat = kP.toNat + 1 := by wnf_omega
+          have hcfgP := hstP.frame.hdr.cfg
+          have harP0 : hP.arena = h0.arena := congrArg FullHdrCfg.arena hcfgP
+          have harP_ptr : hP.arena = hL.arena := harP0.trans (har0_eq.symm.trans harA_eq.symm)
+          have hmAr := hmP
+          unfold CommitMem at hmAr
+          rw [arrSet_eq_wsAt hP bveCommitArrs bveCommitArrs_nodup] at hmAr
+          focus_slice .arena at hmAr
+          dsimp only [ArrVals.get] at hmAr
+          rw [harP_ptr, harP_eq] at hmAr
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              clear hmAr
+              refine wp_call_of_spec _ _ (hPush _ mP _ X ?_)
+              dsimp only [pushWatchSpecWith, vals, Arg.val]
+              refine ⟨hP, vsP.watch_vec, vsP.watch_stk, vsP.wsort,
+                ArrSet hP (bveCommitArrs.filter (· ∉
+                  ([.watch_vec, .watch_stk, .wsort] : List ArrayFieldTag))) vsP ⋆ R,
                 ⟨hstP.bounds.max_vars_lt, hstP.bounds.wcap_lt, hstP.bounds.cur_vars_le,
                  hstP.bounds.wlen_le, hstP.arr_lens .watch_vec (by decide),
-                 hstP.arr_lens .watch_stk (by decide), hstP.arr_lens .wsort (by decide)⟩
+                 hstP.arr_lens .watch_stk (by decide), hstP.arr_lens .wsort (by decide)⟩,
+                modeWatchesInv_layout hstP.witness.watches, fun h => by simp at h,
+                fun _ => ⟨by simpa [hsz_mask] using fwd_bv32_ne_sent_of_lt hsz_lt31,
+                  fwd_bv32_ne_sent_of_lt (by rw [hcr32_n]; exact hcr_lt31)⟩,
+                by framecalc,
+                fun ok wlen' wusable' wvec' wstk' wsort' mP1 hpost hmP1 => ?_⟩
+              let hP1 := (hP.set_wlen wlen').set_wusable wusable'
+              let vsP1 := { vsP with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+              have hstP1 := commit_after_push (wusable' := wusable') hstP hdm0 hnsz_ge3
+                hsz_lt31 (by rw [hcr32_n]; exact hcr_lt31)
+                (by rw [hcr32_n, harP_eq, halP_eq]; exact href_al) hpost
+              have hmP1_c : CommitMem F hp hP1 vsP1 R mP1 := by
+                unfold CommitMem
+                rw [← ArrSet.congr_hdr (rfl : hP.CfgEq hP1)]
+                fcarve [.watch_vec, .watch_stk, .wsort]
+                simp only [vsP1, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc
+              clear hmP1 hmP
               sym =>
                 fsteps_nogrp
-                ftactic =>
-                  refine wp_call_of_spec _ _ (hPush _ mP _ X ?_)
-                  dsimp only [pushWatchSpecWith, vals, Arg.val]
-                  refine ⟨hP, vsP.watch_vec, vsP.watch_stk, vsP.wsort,
-                    array (t := i32) h0.arena arK ⋆ ArrSet h0 (commitRest commitPushArrs) vsP ⋆ R,
-                    hflOkP, modeWatchesInv_layout hstP.witness.watches, fun h => by simp at h,
-                    fun _ => ⟨by simpa [hsz_mask] using fwd_bv32_ne_sent_of_lt hsz_lt31,
-                      fwd_bv32_ne_sent_of_lt (by omega)⟩,
-                    commit_push_call_mem hcfgP (har0_eq ▸ hmP),
-                    fun ok wlen' wusable' wvec' wstk' wsort' mP1 hpost hmP1 => ?_⟩
-                  let hP1 := (hP.set_wlen wlen').set_wusable wusable'
-                  let vsP1 := { vsP with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-                  have hstP1 := commit_after_push (wusable' := wusable') hstP hdm0 hnsz_ge3
-                    hsz_lt31 (by omega) (by rw [hcr32_n, harP_eq, halP_eq]; exact href_al) hpost
-                  have hmP1_u := commit_push_post_mem hcfgP hmP1
-                  dsimp only [FullHdr.At] at hmP1_u
-                  rw [← har0_eq] at hmP1_u
-                  clear hmP1 hmP
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        exact hPs (kP + 1#32, hP1, vsP1) mP1 (by dsimp only; rw [hkP1_n]; omega)
-                          ⟨by rw [hkP1_n]; omega, halP_eq, harP_eq, hstP1, hmP1_u⟩
-                    · ftactic =>
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            rename_i arG harG _ _ _ _ mG2 hmG2
-                            let ag := hP.arena_garbage + 3#64 + nsz.setWidth 64
-                            have hstG := commit_after_push_oom (cr := hL.arena_len.toNat) (ag := ag)
-                              hstP1 (by
-                                change hL.arena_len.toNat ∈ arenaClauseRefs vsP.arena
-                                  hP.arena_len.toNat
-                                rw [harP_eq, halP_eq]; exact href_al) (harP_eq ▸ hcr_lt_ar)
-                            have hFeq : F hp hP1 =
-                                F hp ((hP1.set_arena_garbage ag).set_oom 1#64) := hF hp _ _ rfl
-                            refine hRet 2#64 _ _ mG2 hstG (Or.inr (Or.inl rfl))
-                              (fun h => by cases h) ?_
-                            refine commit_uncarve_push hstG.frame.hdr.cfg ?_
-                            rw [← hFeq, ← har0_eq, ← harA_eq]
-                            have harG' : arG = vsP.arena.set hL.arena_len.toNat
-                                (vsP.arena[hL.arena_len.toNat]'(harP_eq ▸ hcr_lt_ar) |||
-                                  0x00080000#32) := by
-                              simpa only [harP_eq] using harG
-                            rw [← harG']
-                            dsimp only [ag, vsP1, hP1]
-                            framecalc
-          · ftactic =>
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i mN hmN
-                  let hN := hP.set_num_irred (hP.num_irred + 1#64)
-                  have hstN := commit_after_num_irred hstP (hP.num_irred + 1#64)
-                  have hFeq : F hp hP = F hp hN := hF hp _ _ rfl
-                  have hmN_c : CommitMem F hp hN vsP R mN := by
-                    refine commit_uncarve_push hstN.frame.hdr.cfg ?_
-                    rw [har0_eq] at hmN
-                    rw [← hFeq, harP_eq]
-                    simpa only [sep_assoc] using hmN
-                  clear hmN hmP
-                  exact commit_up_loop_wp Γ F hUpd hStep2 (fun kB vsU mU => hStep2_ok kB hN vsU mU)
-                    hb0 hhidx_lt hcap_ok harK_len hcr_lt_ar (harA_eq.trans har0_eq) harP_eq hstN
-                    hmN_c
-
-private abbrev commitCpLoopExpr (hp cr scr tmp ar cv : BitVec 64) (hidx nsz : BitVec 32)
-    (J : Cont [i32]) : Expr Val Cont [i64] :=
-  Expr.group (fun (Js_1 : Tup Cont [[i32]]) => Blocks.cons (fun (p_8 : Tup Val [i32]) =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-        (Arg.var p_8.fst, Arg.var nsz, ())) fun p_9 =>
-      Expr.jnz (Arg.var p_9.fst)
-        (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_8.fst, ())) fun p_10 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_10.fst, Arg.imm 4, ())) fun p_11 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var tmp, Arg.var p_11.fst, ())) fun p_12 =>
-              Expr.load i32 (Arg.var p_12.fst) fun ld_2 =>
-                Expr.let_ (Op.mk (OpCode.add i64) (Arg.var cr, Arg.imm 3, ())) fun p_a =>
-                  Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_8.fst, ())) fun p_13 =>
-                    Expr.let_ (Op.mk (OpCode.add i64)
-                        (Arg.var p_a.fst, Arg.var p_13.fst, ())) fun p_b =>
-                      Expr.let_ (Op.mk (OpCode.mul i64)
-                          (Arg.var p_b.fst, Arg.imm 4, ())) fun p_c =>
-                        Expr.let_ (Op.mk (OpCode.add i64)
-                            (Arg.var ar, Arg.var p_c.fst, ())) fun p_d =>
-                          Expr.store (Arg.var ld_2) (Arg.var p_d.fst)
-                            (Expr.let_ (Op.mk (OpCode.lshr i32)
-                                (Arg.var ld_2, Arg.imm 1, ())) fun p_e =>
-                              Expr.group (fun (Js : Tup Cont [[]]) =>
-                                Blocks.cons (fun (_ : Tup Val []) =>
-                                Expr.let_ (Op.mk (OpCode.add i32)
-                                    (Arg.var p_8.fst, Arg.imm 1, ())) fun p_f =>
-                                  Expr.jump Js_1.fst (Arg.var p_f.fst, ())) Blocks.nil)
-                                fun Js =>
-                                Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_e.fst, ()))
-                                    fun p_f =>
-                                  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide))
-                                      (Arg.var p_f.fst, Arg.var cv, ())) fun p_g =>
-                                    Expr.jnz (Arg.var p_g.fst)
-                                      (Expr.call (as := [i64, i32]) (bs := [])
-                                        "kissat_mark_added_literal"
-                                        (Arg.var hp, Arg.var ld_2, ()) fun _ =>
-                                        Expr.jump Js.fst ())
-                                      (Expr.jump Js.fst ())))
-        (commitPsLoopExpr hp cr scr ar hidx nsz J)) Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+                · ftactic =>
+                    exact hPs (kP + 1#32, hP1, vsP1) mP1 (by dsimp only; omega)
+                      ⟨by omega, halP_eq, harP_eq, hstP1, hmP1_c⟩
+                · ftactic =>
+                    have hmG0 := hmP1_c
+                    unfold CommitMem at hmG0
+                    rw [arrSet_eq_wsAt hP1 bveCommitArrs bveCommitArrs_nodup] at hmG0
+                    focus_slice .arena at hmG0
+                    dsimp only [ArrVals.get, vsP1] at hmG0
+                    have harP1_ptr : hP1.arena = hL.arena := harP_ptr
+                    rw [harP1_ptr, harP_eq] at hmG0
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rename_i arG harG _ _ _ _ mG2 hmG2
+                        rw [← harP1_ptr] at hmG2
+                        unfocus_slice at hmG2
+                        rw [wsAt_eq_arrSet hP1 bveCommitArrs bveCommitArrs_nodup] at hmG2
+                        dsimp only [SetLens.set, id] at hmG2
+                        let ag := hP.arena_garbage + 3#64 + nsz.setWidth 64
+                        let hG := (hP1.set_arena_garbage ag).set_oom 1#64
+                        have hstG := commit_after_push_oom (cr := hL.arena_len.toNat) (ag := ag)
+                          hstP1 (by
+                            change hL.arena_len.toNat ∈ arenaClauseRefs vsP.arena
+                              hP.arena_len.toNat
+                            rw [harP_eq, halP_eq]; exact href_al) (harP_eq ▸ hcr_lt_ar)
+                        have harG' : arG = vsP1.arena.set hL.arena_len.toNat
+                            (vsP1.arena[hL.arena_len.toNat]'(harP_eq ▸ hcr_lt_ar) |||
+                              0x00080000#32) := by
+                          simpa only [vsP1, harP_eq] using harG
+                        refine hRet 2#64 hG _ mG2 hstG (Or.inr (Or.inl rfl))
+                          (fun h => by cases h) ?_
+                        rw [← hF hp hP1 hG rfl, ← ArrSet.congr_hdr (rfl : hP1.CfgEq hG), ← harG']
+                        dsimp only [vsP1, ArrVals.set] at hmG2 ⊢
+                        framecalc
+      · ftactic =>
+          have hmP_f := hmP
+          unfold CommitMem at hmP_f
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i mN hmN
+              let hN := hP.set_num_irred (hP.num_irred + 1#64)
+              have hstN := commit_after_num_irred hstP (hP.num_irred + 1#64)
+              have hmN_c : CommitMem F hp hN vsP R mN := by
+                unfold CommitMem
+                rw [← hF hp hP hN rfl, ← ArrSet.congr_hdr (rfl : hP.CfgEq hN)]; framecalc
+              exact commit_up_loop_wp Γ F hUpd hStep2 (fun kB vsU mU => hStep2_ok kB hN vsU mU)
+                hb0 hhidx_lt hcap_ok harK_len (harA_eq.trans har0_eq) harP_eq hstN hmN_c
 
 private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F))
@@ -1336,7 +833,7 @@ private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     (hUpd : Γ.Has "kissat_elim_heap_update" (elimHeapUpdateSpecWith F))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
-    {mS0 : Mem 64} {nsz hidx : BitVec 32} {tmpF arS0 : List (BitVec 32)} {vsS0 : ArrVals}
+    {mS0 : Mem 64} {nsz hidx : BitVec 32} {tmpF arS0 : List (BitVec 32)}
     {Step2 : BitVec 32 × FullHdr × ArrVals → Mem 64 → Prop} {J : Cont [i32]}
     (hRet : ∀ r hL vsL mL, CommitStateOk F0 F_cur h0 vs0 hL vsL →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
@@ -1350,7 +847,6 @@ private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     (hcfgL : h0.CfgEq hL) (hcvL : hL.cur_vars = h0.cur_vars)
     (hmvL : hL.max_vars = h0.max_vars) (hacL : hL.arena_cap = h0.arena_cap)
     (hflL_len : vsL.flags.length = h0.max_vars.toNat) (hguL_len : vsL.glue_used.length = 64)
-    (harL_len : vsL.arena.length = h0.arena_cap.toNat)
     (hnsz_ge3 : 3 ≤ nsz.toNat) (hcap_ok : hL.arena_len.toNat + 3 + nsz.toNat ≤ hL.arena_cap.toNat)
     (hnsz_le_tmp : nsz.toNat ≤ tmpF.length) (htmpF_len : tmpF.length = h0.max_vars.toNat)
     (hflt_lt : ∀ j < nsz.toNat, (tmpF[j]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
@@ -1363,221 +859,119 @@ private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     (harS0_2 : arS0[hL.arena_len.toNat + 2]? = some nsz)
     (harS0_pref : ∀ i < hL.arena_len.toNat, arS0[i]? = vsL.arena[i]?)
     (hstF : CommitStateOk F0 F_cur h0 vs0 hL { vsL with tmp_lits := tmpF })
-    (hrestS0 : CopyRestEq vsS0 vsL tmpF) (hvsS0_ar : vsS0.arena = arS0)
-    (hvsS0_fl : vsS0.flags = vsL.flags) (hvsS0_gu : vsS0.glue_used = vsL.glue_used)
     (hmS0_c : CommitMem F hp (hL.set_arena_len (hL.arena_len + 3#64 + nsz.setWidth 64))
-      vsS0 R mS0) :
-    wp Γ Q X (commitCpLoopExpr hp hL.arena_len h0.scratch_buf h0.tmp_lits hL.arena h0.cur_vars
-      hidx nsz J) mS0 := by
-  have _hmx0 := hb0.max_vars_lt
-  have _hac0 := hb0.arena_cap_lt
+      { vsL with tmp_lits := tmpF, arena := arS0 } R mS0) :
+    wp Γ Q X
+      (commitCpLoopSub hp h0.scratch_buf h0.tmp_lits h0.cur_vars hidx nsz (J, ())
+        hL.arena_len hL.arena) mS0 := by
+  have _hmx0 := hb0.max_vars_lt; have _hac0 := hb0.arena_cap_lt
   unfold dimacsBound at _hmx0 _hac0
   have hacL_n : hL.arena_cap.toNat = h0.arena_cap.toNat := congrArg BitVec.toNat hacL
   let hA := hL.set_arena_len (hL.arena_len + 3#64 + nsz.setWidth 64)
+  let vsF : ArrVals := { vsL with tmp_lits := tmpF }
   have hcfgA : h0.CfgEq hA := hcfgL
   have har0_eq : hA.arena = h0.arena := congrArg FullHdrCfg.arena hcfgA
   have harA_eq : hL.arena = hA.arena := rfl
-  let CpSt := BitVec 32 × ArrVals
-  let CpInv : CpSt → Mem 64 → Prop := fun (k, vsK) mK =>
-    k.toNat ≤ nsz.toNat ∧ vsK.arena.length = h0.arena_cap.toNat ∧
-    vsK.flags.length = h0.max_vars.toNat ∧ vsK.glue_used.length = 64 ∧
-    vsK.glue_used[23]? = vsL.glue_used[23]? ∧
-    (∀ i < hL.arena_len.toNat + 3, vsK.arena[i]? = arS0[i]?) ∧
-    (∀ j < k.toNat, vsK.arena[hL.arena_len.toNat + 3 + j]? = tmpF[j]?) ∧
-    CopyRestEq vsK vsL tmpF ∧ CommitMem F hp hA vsK R mK
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_while_state1 (t := i32) (α := CpSt) (fun s => s.1)
-        (fun s => nsz.toNat - s.1.toNat) CpInv ?_ ?_
-      · intro _ hCp
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            exact hCp (0#32, vsS0) mS0
-              ⟨by simp, by rw [hvsS0_ar, harS0_len], by rw [hvsS0_fl, hflL_len],
-               by rw [hvsS0_gu, hguL_len], by rw [hvsS0_gu], fun i _ => by rw [hvsS0_ar],
-               fun _ hj => by simp at hj, hrestS0, hmS0_c⟩
-      · rintro _ ⟨k, vsK⟩ mK
-          ⟨hk_le, harK_len, hflK_len, hguK_len, hgu23_K, hhold, hlits, hrestK, hmK⟩ hCp
-        rw [Blocks.get_here]; dsimp only
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hk_lt : k.toNat < nsz.toNat := by assumption
-              have hk_tmp : k.toNat < tmpF.length := by omega
-              have har_idx : hL.arena_len.toNat + k.toNat + 3 < vsK.arena.length := by omega
-              have hk1_n : (k + 1#32).toNat = k.toNat + 1 := by
-                rw [BitVec.toNat_add]; simp; omega
-              have hmAT := commit_carve_ar_tmp hcfgA hmK
-              dsimp only [FullHdr.At] at hmAT
-              rw [← har0_eq, hrestK.1] at hmAT
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i mK1 arK1 harK1 _ hmK1
-                  have harK1_len : arK1.length = h0.arena_cap.toNat := by
-                    rw [harK1, List.length_set]; exact harK_len
-                  obtain ⟨vsK1, hvsK1⟩ : ∃ vsK1, vsK1 = { vsK with arena := arK1 } := ⟨_, rfl⟩
-                  have hrestK1 := copyRestEq_setAr hrestK hvsK1
-                  have hvsK1_ar : vsK1.arena = arK1 := by rw [hvsK1]
-                  have hvsK1_fl : vsK1.flags = vsK.flags := by rw [hvsK1]
-                  have hvsK1_gu : vsK1.glue_used = vsK.glue_used := by rw [hvsK1]
-                  have hmK1_c : CommitMem F hp hA vsK1 R mK1 := by
-                    refine commit_uncarve_ar_tmp_eq hcfgA hvsK1 ?_
-                    rw [← har0_eq, hrestK.1]; framecalc
-                  clear hmK1 hmAT
-                  have hhold1 : ∀ i < hL.arena_len.toNat + 3, arK1[i]? = arS0[i]? := fun i hi => by
-                    rw [harK1, List.getElem?_set_ne (by omega)]; exact hhold i hi
-                  have hlits1 : ∀ j < (k + 1#32).toNat,
-                      arK1[hL.arena_len.toNat + 3 + j]? = tmpF[j]? := by
-                    intro j hj; rw [hk1_n] at hj
-                    by_cases hjk : j = k.toNat
-                    · subst hjk
-                      rw [harK1, show hL.arena_len.toNat + 3 + k.toNat =
-                        hL.arena_len.toNat + k.toNat + 3 by omega,
-                        List.getElem?_set_self har_idx, List.getElem?_eq_getElem hk_tmp]
-                    · rw [harK1, List.getElem?_set_ne (by omega)]; exact hlits j (by omega)
-                  refine wp_join_state0 (α := ArrVals)
-                    (fun vs2 m2 => vs2.flags.length = h0.max_vars.toNat ∧
-                      vs2.glue_used.length = 64 ∧ vs2.glue_used[23]? = vsL.glue_used[23]? ∧
-                      vs2.arena = arK1 ∧ CopyRestEq vs2 vsL tmpF ∧ CommitMem F hp hA vs2 R m2)
-                    (fun _ vs2 m2 ⟨hfl2, hgu2, hgu23_2, har2, hrest2, hm2⟩ => by
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          exact hCp (k + 1#32, vs2) m2 (by dsimp only; rw [hk1_n]; omega)
-                            ⟨by rw [hk1_n]; omega, by rw [har2, harK1_len], hfl2, hgu2, hgu23_2,
-                             fun i hi => by rw [har2]; exact hhold1 i hi,
-                             fun j hj => by rw [har2]; exact hlits1 j hj, hrest2, hm2⟩)
-                    (fun _ hMk => ?_)
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        refine commit_call_mark hMark
-                          (by have := hb0.cur_vars_le; change hL.cur_vars.toNat < 2 ^ 32
-                              rw [hcvL]; omega)
-                          (by change hL.cur_vars.toNat ≤ vsK1.flags.length
-                              rw [hcvL, hvsK1_fl, hflK_len]; exact hb0.cur_vars_le)
-                          (by rw [hvsK1_gu, hguK_len]) hmK1_c
-                          (fun fl2 gu2 vs2 m2 hfl2 hgu2 hgu23_mk hvs2 hm2 =>
-                            hMk vs2 m2 ⟨by rw [hvs2]; dsimp; rw [hvsK1_fl] at hfl2; omega,
-                              by rw [hvs2]; exact hgu2,
-                              by rw [hvs2]; dsimp only; rw [hgu23_mk, hvsK1_gu]; exact hgu23_K,
-                              by rw [hvs2]; exact hvsK1_ar,
-                              copyRestEq_setFlGu hrestK1 hvs2, hm2⟩)
-                    · ftactic =>
-                        exact hMk vsK1 mK1 ⟨by rw [hvsK1_fl, hflK_len],
-                          by rw [hvsK1_gu, hguK_len], by rw [hvsK1_gu]; exact hgu23_K,
-                          hvsK1_ar, hrestK1, hmK1_c⟩
-          · ftactic =>
-              have hk_eq : k.toNat = nsz.toNat := by omega
-              have hhold' : ∀ i < hL.arena_len.toNat, vsK.arena[i]? = vsL.arena[i]? :=
-                fun i hi => by rw [hhold i (by omega)]; exact harS0_pref i hi
-              have hhdrK : vsK.arena[hL.arena_len.toNat]? =
-                  some (arenaHdrWord 0#32 false ||| 0x01000000#32) := by
-                rw [hhold hL.arena_len.toNat (by omega)]; exact harS0_0
-              have hsrchK : vsK.arena[hL.arena_len.toNat + 1]? = some 2#32 := by
-                rw [hhold (hL.arena_len.toNat + 1) (by omega)]; exact harS0_1
-              have hszK : vsK.arena[hL.arena_len.toNat + 2]? = some nsz := by
-                rw [hhold (hL.arena_len.toNat + 2) (by omega)]; exact harS0_2
-              obtain ⟨hstA, href_al⟩ := commit_after_copy hstF hdm0 rfl hnsz_ge3 hcap_ok
-                hnsz_le_tmp hflt_lt hflt_nd hflt_ent (by rw [harK_len, hacL])
-                (by rw [hflK_len, hmvL]) hguK_len hgu23_K hhold' hhdrK hsrchK hszK (hk_eq ▸ hlits)
-              have hstA' : CommitStateOk F0 F_cur h0 vs0 hA vsK := by
-                rwa [copyRestEq_congr hrestK] at hstA
-              have hcr_lt31 : hL.arena_len.toNat < 2 ^ 31 := by
-                have := hstF.bounds.arena_len_le; omega
-              have hsz_lt31 : nsz.toNat < 2 ^ 31 := by
-                have := hb0.cur_vars_le; omega
-              have hmP0 := commit_carve_push hcfgA hmK
-              rw [← har0_eq] at hmP0
-              exact commit_ps_loop_wp Γ F hF hPush hUpd hRet hStep2 hStep2_ok hb0 hhidx_lt
-                (by rw [hacL] at hcap_ok; exact hcap_ok) hdm0
-                hnsz_ge3 hsz_lt31 hcr_lt31 harK_len (by omega) har0_eq harA_eq
-                rfl href_al hstA' hmP0
-
-private abbrev commitPostFltElse1Expr (hp scr tmp cv : BitVec 64)
-    (hidx nsz kB : BitVec 32) (J : Cont [i32]) : Expr Val Cont [i64] :=
-  Expr.group (fun (_ : Tup Cont [[i32]]) =>
-      Blocks.cons (fun (p : Tup Val [i32]) => Expr.jump J (Arg.var p.fst, ())) Blocks.nil)
-    fun Js =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
-        (Arg.var nsz, Arg.imm 2, ())) fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 0, ())) fun p_0 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_0.fst, Arg.imm 4, ())) fun p_1 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var tmp, Arg.var p_1.fst, ())) fun p_2 =>
-              Expr.load i32 (Arg.var p_2.fst) fun ld =>
-                Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 1, ())) fun p_3 =>
-                  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_3.fst, Arg.imm 4, ())) fun p_4 =>
-                    Expr.let_ (Op.mk (OpCode.add i64)
-                        (Arg.var tmp, Arg.var p_4.fst, ())) fun p_5 =>
-                      Expr.load i32 (Arg.var p_5.fst) fun ld_1 =>
-                        Expr.call (as := [i64, i32, i32]) (bs := [i64])
-                          "kissat_new_binary_clause"
-                          (Arg.var hp, Arg.var ld, Arg.var ld_1, ()) fun p_6 =>
-                          Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-                              (Arg.var p_6.fst, Arg.imm 20, ())) fun p_7 =>
-                            Expr.jnz (Arg.var p_7.fst) (Expr.ret (Arg.imm (t := i64) 20, ()))
-                              (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-                                  (Arg.var p_6.fst, Arg.imm 2, ())) fun p_8 =>
-                                Expr.jnz (Arg.var p_8.fst) (Expr.ret (Arg.imm (t := i64) 2, ()))
-                                  (Expr.let_ (Op.mk (OpCode.lshr i32)
-                                      (Arg.var ld, Arg.imm 1, ())) fun p_9 =>
-                                    Expr.let_ (Op.mk (OpCode.lshr i32)
-                                        (Arg.var ld_1, Arg.imm 1, ())) fun p_10 =>
-                                      Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                          (Arg.var hidx, ())) fun p_11 =>
-                                        Expr.let_ (Op.mk (OpCode.mul i64)
-                                            (Arg.var p_11.fst, Arg.imm 4, ())) fun p_12 =>
-                                          Expr.let_ (Op.mk (OpCode.add i64)
-                                              (Arg.var scr, Arg.var p_12.fst, ())) fun p_13 =>
-                                            Expr.load i32 (Arg.var p_13.fst) fun ld_2 =>
-                                              Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                                  (Arg.var ld_2, ())) fun p_14 =>
-                                                Expr.call (as := [i64, i64, i32]) (bs := [])
-                                                  "kissat_elim_heap_update"
-                                                  (Arg.var hp, Arg.var p_14.fst,
-                                                    Arg.var p_9.fst, ()) fun _ =>
-                                                  Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                                      (Arg.var hidx, ())) fun p_15 =>
-                                                    Expr.let_ (Op.mk (OpCode.mul i64)
-                                                        (Arg.var p_15.fst, Arg.imm 4, ()))
-                                                        fun p_16 =>
-                                                      Expr.let_ (Op.mk (OpCode.add i64)
-                                                          (Arg.var scr, Arg.var p_16.fst, ()))
-                                                          fun p_17 =>
-                                                        Expr.load i32 (Arg.var p_17.fst) fun ld_3 =>
-                                                          Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                                              (Arg.var ld_3, ())) fun p_18 =>
-                                                            Expr.call (as := [i64, i64, i32])
-                                                              (bs := []) "kissat_elim_heap_update"
-                                                              (Arg.var hp, Arg.var p_18.fst,
-                                                                Arg.var p_10.fst, ()) fun _ =>
-                                                              Expr.jump Js.fst
-                                                                (Arg.var kB, ()))))
-        (Expr.call (as := [i64, i32, i32, .bool]) (bs := [i64]) "kissat_allocate_clause"
-          (Arg.var hp, Arg.var nsz, Arg.imm 0, Arg.imm false, ()) fun p =>
-          Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-              (Arg.var p.fst, Arg.imm 4294967295, ())) fun p_1 =>
-            Expr.jnz (Arg.var p_1.fst)
-              (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 760, ())) fun p_2 =>
-                Expr.store (Arg.imm (t := i64) 1) (Arg.var p_2.fst)
-                  (Expr.ret (Arg.imm (t := i64) 2, ())))
-              (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 112, ())) fun p_2 =>
-                Expr.load i64 (Arg.var p_2.fst) fun ld =>
-                  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p_3 =>
-                    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld, Arg.var p_3.fst, ())) fun p_4 =>
-                      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p_5 =>
-                        Expr.let_ (Op.mk (OpCode.add i64)
-                            (Arg.var ld, Arg.var p_5.fst, ())) fun p_6 =>
-                          Expr.load i32 (Arg.var p_6.fst) fun ld_1 =>
-                            Expr.let_ (Op.mk (OpCode.or i32)
-                                (Arg.var ld_1, Arg.imm 16777216, ())) fun p_7 =>
-                              Expr.store (Arg.var p_7.fst) (Arg.var p_4.fst)
-                                (commitCpLoopExpr hp p.fst scr tmp ld cv hidx nsz Js.fst)))
+  let CpSt := BitVec 32 × List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+  let CpInv : CpSt → Mem 64 → Prop := fun (k, arK, flK, guK) mK =>
+    k.toNat ≤ nsz.toNat ∧ arK.length = h0.arena_cap.toNat ∧
+    flK.length = h0.max_vars.toNat ∧ guK.length = 64 ∧
+    guK[23]? = vsL.glue_used[23]? ∧
+    (∀ i < hL.arena_len.toNat + 3, arK[i]? = arS0[i]?) ∧
+    (∀ j < k.toNat, arK[hL.arena_len.toNat + 3 + j]? = tmpF[j]?) ∧
+    CommitMem F hp hA { vsF with arena := arK, flags := flK, glue_used := guK } R mK
+  refine wp_while_record_mem (ts := [i32]) (α := CpSt) (fun s => (s.1, ()))
+    (fun s => nsz.toNat - s.1.toNat) CpInv ?_ ?_
+  · intro _ hCp
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hCp (0#32, arS0, vsL.flags, vsL.glue_used) mS0
+          ⟨by simp, harS0_len, hflL_len, hguL_len, rfl, fun _ _ => rfl,
+           fun _ hj => by simp at hj, hmS0_c⟩
+  · rintro _ ⟨k, arK, flK, guK⟩ mK
+      ⟨hk_le, harK_len, hflK_len, hguK_len, hgu23_K, hhold, hlits, hmK⟩ hCp
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hk_lt : k.toNat < nsz.toNat := by assumption
+          have hk_tmp : k.toNat < tmpF.length := by omega
+          have har_idx : hL.arena_len.toNat + k.toNat + 3 < arK.length := by omega
+          have hk1_n : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
+          have hmAT := hmK
+          unfold CommitMem at hmAT
+          rw [← ArrSet.congr_hdr hcfgA,
+              arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmAT
+          focus_slice [.arena, .tmp_lits] at hmAT
+          dsimp only [ArrVals.get, vsF] at hmAT
+          rw [← har0_eq] at hmAT
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i mK1 arK1 harK1 hpk_len hmK1
+              rw [har0_eq] at hmK1
+              unfocus_slice at hmK1
+              rw [wsAt_eq_arrSet h0 bveCommitArrs bveCommitArrs_nodup,
+                  ArrSet.congr_hdr hcfgA] at hmK1
+              dsimp only [SetLens.set, id] at hmK1
+              have harK1_len : arK1.length = h0.arena_cap.toNat := hpk_len.trans harK_len
+              have hmK1_c : CommitMem F hp hA
+                  { vsF with arena := arK1, flags := flK, glue_used := guK } R mK1 := by
+                unfold CommitMem; dsimp only [vsF, ArrVals.set] at hmK1 ⊢; framecalc
+              have hhold1 : ∀ i < hL.arena_len.toNat + 3, arK1[i]? = arS0[i]? := fun i hi => by
+                rw [harK1, List.getElem?_set_ne (by omega)]; exact hhold i hi
+              have hlits1 : ∀ j < (k + 1#32).toNat,
+                  arK1[hL.arena_len.toNat + 3 + j]? = tmpF[j]? := by
+                intro j hj; rw [hk1_n] at hj
+                by_cases hjk : j = k.toNat
+                · subst hjk
+                  rw [harK1, show hL.arena_len.toNat + 3 + k.toNat =
+                    hL.arena_len.toNat + k.toNat + 3 by omega,
+                    List.getElem?_set_self har_idx, List.getElem?_eq_getElem hk_tmp]
+                · rw [harK1, List.getElem?_set_ne (by omega)]; exact hlits j (by omega)
+              fjoin0! fun m2 => ∃ fl2 gu2 : List (BitVec 32),
+                fl2.length = h0.max_vars.toNat ∧ gu2.length = 64 ∧
+                gu2[23]? = vsL.glue_used[23]? ∧
+                CommitMem F hp hA { vsF with arena := arK1, flags := fl2, glue_used := gu2 } R m2
+              · rename_i _ m2 fl2 gu2 hfl2 hgu2 hgu23_2 hm2
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact hCp (k + 1#32, arK1, fl2, gu2) m2 (by dsimp only; omega)
+                      ⟨by omega, harK1_len, hfl2, hgu2, hgu23_2, hhold1, hlits1, hm2⟩
+              · rename_i _ hMk
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      refine commit_call_mark hMark
+                        (by have := hb0.cur_vars_le; change hL.cur_vars.toNat < 2 ^ 32
+                            rw [hcvL]; omega)
+                        (by change hL.cur_vars.toNat ≤ flK.length
+                            rw [hcvL, hflK_len]; exact hb0.cur_vars_le)
+                        hguK_len hmK1_c
+                        (fun fl2 gu2 m2 hfl2 hgu2 hgu23_mk hm2 =>
+                          hMk m2 ⟨fl2, gu2, hfl2.trans hflK_len, hgu2,
+                            hgu23_mk.trans hgu23_K, hm2⟩)
+                  · ftactic =>
+                      exact ⟨flK, guK, hflK_len, hguK_len, hgu23_K, hmK1_c⟩
+      · ftactic =>
+          have hk_eq : k.toNat = nsz.toNat := by omega
+          have hhold' : ∀ i < hL.arena_len.toNat, arK[i]? = vsL.arena[i]? :=
+            fun i hi => (hhold i (by omega)).trans (harS0_pref i hi)
+          obtain ⟨hstA, href_al⟩ := commit_after_copy hstF hdm0 rfl hnsz_ge3 hcap_ok
+            hnsz_le_tmp hflt_lt hflt_nd hflt_ent (hacL.symm ▸ harK_len)
+            (hmvL.symm ▸ hflK_len) hguK_len hgu23_K hhold'
+            ((hhold hL.arena_len.toNat (by omega)).trans harS0_0)
+            ((hhold (hL.arena_len.toNat + 1) (by omega)).trans harS0_1)
+            ((hhold (hL.arena_len.toNat + 2) (by omega)).trans harS0_2) (hk_eq ▸ hlits)
+          have hcr_lt31 : hL.arena_len.toNat < 2 ^ 31 := by
+            have := hstF.bounds.arena_len_le; omega
+          have hsz_lt31 : nsz.toNat < 2 ^ 31 := by
+            have := hb0.cur_vars_le; omega
+          exact commit_ps_loop_wp Γ F hF hPush hUpd hRet hStep2 hStep2_ok hb0 hhidx_lt
+            (hacL ▸ hcap_ok) hdm0 hnsz_ge3 hsz_lt31 hcr_lt31 harK_len (by omega) har0_eq harA_eq
+            rfl href_al hstA hmK
 
 private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hBin : Γ.Has "kissat_new_binary_clause" (addBinTopSpecWith F))
@@ -1609,12 +1003,11 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
       (cnfClause ((List.range nsz.toNat).map fun j => (tmpF[j]?.getD 0#32).toNat)))
     (hstF : CommitStateOk F0 F_cur h0 vs0 hL { vsL with tmp_lits := tmpF })
     (hmF_c : CommitMem F hp hL { vsL with tmp_lits := tmpF } R mF) :
-    wp Γ Q X (commitPostFltElse1Expr hp h0.scratch_buf h0.tmp_lits h0.cur_vars hidx nsz kB J)
+    wp Γ Q X
+      (commitPostFltElse1Sub hp h0.scratch_buf h0.tmp_lits h0.cur_vars hidx nsz kB (J, ()))
       mF := by
-  let StepInv : FullHdr × ArrVals → Mem 64 → Prop := fun (hS, vsS) mS =>
-    CommitStateOk F0 F_cur h0 vs0 hS vsS ∧ CommitMem F hp hS vsS R mS
-  refine wp_join_state1 (t := i32) (α := BitVec 32 × FullHdr × ArrVals) (fun s => s.1)
-    (fun (_, hS, vsS) mS => StepInv (hS, vsS) mS)
+  refine wp_join_state (ts := [i32]) (α := BitVec 32 × FullHdr × ArrVals) (fun s => (s.1, ()))
+    (fun (_, hS, vsS) mS => CommitStateOk F0 F_cur h0 vs0 hS vsS ∧ CommitMem F hp hS vsS R mS)
     (fun _ ⟨kS, hS, vsS⟩ m' hinv => by
       rw [Blocks.get_here]; exact hStep (kS, hS, vsS) m' hinv)
     (fun _ hStep2 => ?_)
@@ -1626,19 +1019,22 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
           rw [h2v]; rfl
         have h0_lt : 0 < tmpF.length := by omega
         have h1_lt : 1 < tmpF.length := by omega
-        have hmTmp := commit_carve_tmp hcfgL hmF_c
-        dsimp only [FullHdr.At] at hmTmp
+        have hmTmp := hmF_c
+        unfold CommitMem at hmTmp
+        rw [← ArrSet.congr_hdr hcfgL,
+            arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmTmp
+        focus_slice .tmp_lits at hmTmp
+        dsimp only [ArrVals.get] at hmTmp
         sym =>
           fsteps_nogrp
           ftactic =>
-            have hmBack : CommitMem F hp hL { vsL with tmp_lits := tmpF } R mF :=
-              commit_uncarve_tmp hcfgL (by framecalc)
+            clear hmTmp
             have hbin_ent : (cnfOfClauses F_cur).EntailsClause
                 (cnfClause [(tmpF[0]'h0_lt).toNat, (tmpF[1]'h1_lt).toNat]) := by
               rw [hnsz2] at hflt_ent
               simpa [List.range_succ, List.getElem?_eq_getElem h0_lt,
                 List.getElem?_eq_getElem h1_lt] using hflt_ent
-            refine commit_call_addBin hBin hstF hmBack hbin_ent
+            refine commit_call_addBin hBin hstF hmF_c hbin_ent
               (fun br h1 vs1 m1 hst1 huns1 hm1 => ?_)
             sym =>
               fsteps_nogrp
@@ -1648,58 +1044,55 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
               · ftactic =>
                   exact hRet 2#64 h1 vs1 m1 hst1 (Or.inr (Or.inl rfl)) (fun h => by cases h) hm1
               · ftactic =>
-                  have hmS1 := commit_carve_scr hst1.frame.hdr.cfg hm1
+                  have hmS1 := hm1
+                  unfold CommitMem at hmS1
+                  rw [← ArrSet.congr_hdr hst1.frame.hdr.cfg,
+                      arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS1
+                  focus_slice .scratch_buf at hmS1
+                  dsimp only [ArrVals.get] at hmS1
                   rw [hst1.scr_eq] at hmS1
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      have hm1_u := commit_uncarve_scr hst1.frame.hdr.cfg (hst1.scr_eq ▸ hmS1)
-                      refine commit_call_heapUpd hUpd hst1 hm1_u (fun vs2 m2 _ hst2 hm2 => ?_)
-                      have hmS2 := commit_carve_scr hst2.frame.hdr.cfg hm2
+                      clear hmS1
+                      refine commit_call_heapUpd hUpd hst1 hm1 (fun vs2 m2 _ hst2 hm2 => ?_)
+                      have hmS2 := hm2
+                      unfold CommitMem at hmS2
+                      rw [← ArrSet.congr_hdr hst2.frame.hdr.cfg,
+                          arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS2
+                      focus_slice .scratch_buf at hmS2
+                      dsimp only [ArrVals.get] at hmS2
                       rw [hst2.scr_eq] at hmS2
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          have hm2_u := commit_uncarve_scr hst2.frame.hdr.cfg (hst2.scr_eq ▸ hmS2)
-                          refine commit_call_heapUpd hUpd hst2 hm2_u (fun vs3 m3 _ hst3 hm3 =>
+                          clear hmS2
+                          refine commit_call_heapUpd hUpd hst2 hm2 (fun vs3 m3 _ hst3 hm3 =>
                             hStep2 (kB, h1, vs3) m3 ⟨hst3, hm3⟩)
     · ftactic =>
         have hnsz_ge3 : 3 ≤ nsz.toNat := by
           have h2n : ¬nsz = 2#32 := by assumption
-          have hne0' : nsz.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq (by simpa using h))
-          have hne1' : nsz.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq (by simpa using h))
-          have hne2' : nsz.toNat ≠ 2 := fun h => h2n (BitVec.eq_of_toNat_eq (by simpa using h))
-          omega
-        have _hac0 := hb0.arena_cap_lt
-        unfold dimacsBound at _hac0
+          wnf_omega
+        have _hac0 := hb0.arena_cap_lt; unfold dimacsBound at _hac0
         have hacL_n : hL.arena_cap.toNat = h0.arena_cap.toNat := congrArg BitVec.toNat hacL
-        have harOk : ArenaOk hL vsL.arena :=
-          ⟨hstF.bounds.arena_len_le, hstF.arr_lens .arena (by decide), by omega⟩
         refine wp_call_of_spec _ _ (hAlloc _ mF _ X ?_)
         dsimp only [allocClauseSpecWith, vals, Arg.val]
         refine ⟨hL, vsL.arena,
-          ArrSet hL (commitRest commitArArrs) { vsL with tmp_lits := tmpF } ⋆ R,
-          harOk, commit_carve_ar hmF_c, ?_⟩
+          ArrSet hL (bveCommitArrs.filter (· ∉ ([.arena] : List ArrayFieldTag)))
+            { vsL with tmp_lits := tmpF } ⋆ R,
+          ⟨hstF.bounds.arena_len_le, hstF.arr_lens .arena (by decide), by omega⟩,
+          by unfold CommitMem at hmF_c; framecalc, ?_⟩
         split
-        · rename_i hoom_c
-          sym =>
+        · sym =>
             fsteps_nogrp
             ftactic =>
               rename_i mOom hmOom
-              have hFeq : F hp hL = F hp (hL.set_oom 1#64) := hF hp _ _ rfl
-              have hstO := commit_after_oom hstF
               refine hRet 2#64 (hL.set_oom 1#64) { vsL with tmp_lits := tmpF } mOom
-                hstO (Or.inr (Or.inl rfl)) (fun h => by cases h) ?_
-              have hAEq : ArrSet hL bveCommitArrs { vsL with tmp_lits := tmpF } =
-                  ArrSet (hL.set_oom 1#64) bveCommitArrs { vsL with tmp_lits := tmpF } :=
-                ArrSet.congr_hdr (rfl : (hL.set_oom 1#64).CfgEq hL)
-              change (Eq ((hL.set_oom 1#64).toBytes.At hp) ⋆
-                ArrSet (hL.set_oom 1#64) bveCommitArrs { vsL with tmp_lits := tmpF } ⋆
-                F hp (hL.set_oom 1#64) ⋆ R) mOom
-              rw [← hAEq, ← hFeq]
-              simpa only [sep_assoc] using hmOom
-        · rename_i hcap_ok'
-          intro mA hmA
+                (commit_after_oom hstF) (Or.inr (Or.inl rfl)) (fun h => by cases h) ?_
+              rw [← hF hp hL (hL.set_oom 1#64) rfl,
+                  ← ArrSet.congr_hdr (rfl : hL.CfgEq (hL.set_oom 1#64))]
+              framecalc
+        · intro mA hmA
           let hA := hL.set_arena_len (hL.arena_len + 3#64 + nsz.setWidth 64)
           let arA := (((vsL.arena.set hL.arena_len.toNat (arenaHdrWord 0#32 false)).set
             (hL.arena_len.toNat + 1) 2#32).set (hL.arena_len.toNat + 2) nsz)
@@ -1712,111 +1105,56 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
             have := hstF.bounds.arena_len_le; omega
           have harA_len : arA.length = h0.arena_cap.toNat := by
             simp only [arA, List.length_set]; exact harL_len
-          obtain ⟨vsF, hvsF⟩ : ∃ vsF, vsF = { vsL with tmp_lits := tmpF } := ⟨_, rfl⟩
-          have hvsF_tmp : vsF.tmp_lits = tmpF := by rw [hvsF]
-          rw [← hvsF] at hmA
-          obtain ⟨vsA0, hvsA0⟩ : ∃ vsA0, vsA0 = { vsF with arena := arA } := ⟨_, rfl⟩
-          have hvsA0_tmp : vsA0.tmp_lits = tmpF := by rw [hvsA0, hvsF]
-          have hvsA0_ar : vsA0.arena = arA := by rw [hvsA0]
-          have hmA_full := commit_uncarve_ar_eq (rfl : hL.CfgEq hA) hvsA0 hmA
-          have hmArTmp0 := commit_carve_ar_tmp hcfgA hmA_full
-          have har0_eq : hA.arena = h0.arena := congrArg FullHdrCfg.arena hcfgA
-          rw [← har0_eq, hvsA0_ar] at hmArTmp0
-          clear hmA hmA_full
+          have hmA_c : CommitMem F hp hA { vsL with tmp_lits := tmpF, arena := arA } R mA := by
+            unfold CommitMem
+            rw [← ArrSet.congr_hdr (rfl : hL.CfgEq hA)]
+            fcarve [.arena]
+            simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc
+          have hmAr0 := hmA_c
+          clear hmA hmA_c
+          unfold CommitMem at hmAr0
+          rw [arrSet_eq_wsAt hA bveCommitArrs bveCommitArrs_nodup] at hmAr0
+          focus_slice .arena at hmAr0
+          dsimp only [ArrVals.get] at hmAr0
           have hal_lt_ar : hL.arena_len.toNat < arA.length := by omega
           sym =>
             fsteps_nogrp
             ftactic =>
-              rename_i mS0 arS0 harS0 _ hmS0
-              have harS0_len : arS0.length = h0.arena_cap.toNat := by
-                rw [harS0, List.length_set]; exact harA_len
+              rename_i mS0 arS0 harS0 hpk_len hmS0
+              unfocus_slice at hmS0
+              rw [wsAt_eq_arrSet hA bveCommitArrs bveCommitArrs_nodup] at hmS0
+              dsimp only [SetLens.set, id] at hmS0
+              have harS0_len : arS0.length = h0.arena_cap.toNat := hpk_len.trans harA_len
               have harA_0 : arA[hL.arena_len.toNat] = arenaHdrWord 0#32 false := by
-                simp only [arA]
-                rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-                  List.getElem_set_self (by rw [List.length_set, harL_len]; omega)]
-              obtain ⟨vsS0, hvsS0⟩ : ∃ vsS0, vsS0 = { vsA0 with arena := arS0 } := ⟨_, rfl⟩
-              have hmS0_c : CommitMem F hp hA vsS0 R mS0 := by
-                refine commit_uncarve_ar_tmp_eq hcfgA hvsS0 ?_
-                rw [← har0_eq, hvsA0_tmp]; framecalc
-              clear hmS0 hmArTmp0
+                simp only [arA]; flist
+              have hmS0_c : CommitMem F hp hA
+                  { vsL with tmp_lits := tmpF, arena := arS0 } R mS0 := by
+                unfold CommitMem; dsimp only [ArrVals.set] at hmS0; framecalc
               have harS0_0 : arS0[hL.arena_len.toNat]? =
                   some (arenaHdrWord 0#32 false ||| 0x01000000#32) := by
                 rw [harS0, List.getElem?_set_self (by omega)]
                 exact congrArg (fun x => some (x ||| 0x01000000#32)) harA_0
               have harS0_1 : arS0[hL.arena_len.toNat + 1]? = some 2#32 := by
-                rw [harS0, List.getElem?_set_ne (by omega)]
-                rw [List.getElem?_set_ne (by omega),
+                rw [harS0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                   List.getElem?_set_self (by rw [List.length_set, harL_len]; omega)]
               have harS0_2 : arS0[hL.arena_len.toNat + 2]? = some nsz := by
-                rw [harS0, List.getElem?_set_ne (by omega)]
-                rw [List.getElem?_set_self (by
-                  rw [List.length_set, List.length_set, harL_len]; omega)]
-              have harS0_pref : ∀ i < hL.arena_len.toNat, arS0[i]? = vsL.arena[i]? := fun i hi => by
-                rw [harS0, List.getElem?_set_ne (by omega)]
-                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-                  List.getElem?_set_ne (by omega)]
-              have hrestF : CopyRestEq vsF vsL tmpF := ⟨hvsF_tmp, by rw [hvsF]⟩
+                rw [harS0, List.getElem?_set_ne (by omega),
+                  List.getElem?_set_self (by
+                    rw [List.length_set, List.length_set, harL_len]; omega)]
+              have harS0_pref : ∀ i < hL.arena_len.toNat, arS0[i]? = vsL.arena[i]? :=
+                fun i hi => by
+                  rw [harS0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
               exact commit_cp_loop_wp Γ F hF hPush hMark hUpd hRet hStep2
                 (fun _ hN vsU mU hstU hmU => ⟨hstU, hmU⟩) hb0 hhidx_lt hdm0 hcfgL hcvL
-                hmvL hacL hflL_len hguL_len harL_len hnsz_ge3 hcap_ok hnsz_le_tmp htmpF_len
-                hflt_lt hflt_nd hflt_ent harS0_len harS0_0 harS0_1 harS0_2 harS0_pref hstF
-                (copyRestEq_setAr (copyRestEq_setAr hrestF hvsA0) hvsS0)
-                (by rw [hvsS0]) (by rw [hvsS0, hvsA0, hvsF])
-                (by rw [hvsS0, hvsA0, hvsF]) hmS0_c
-
-private abbrev commitFltBodyExpr (scr tmp vals p1 : BitVec 64)
-    (sz k nsz : BitVec 32) (JsB : Cont [Ty.bool, i32, i32]) (JsL : Cont [i32, i32]) :
-    Expr Val Cont [i64] :=
-  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool (by decide))
-      (Arg.var k, Arg.var sz, ())) fun p_2 =>
-    Expr.jnz (Arg.var p_2.fst)
-      (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var k, ())) fun p_3 =>
-        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p1, Arg.var p_3.fst, ())) fun p_4 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_4.fst, Arg.imm 4, ())) fun p_5 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p_5.fst, ())) fun p_6 =>
-              Expr.load i32 (Arg.var p_6.fst) fun ld =>
-                Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld, ())) fun p_7 =>
-                  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var vals, Arg.var p_7.fst, ())) fun p_8 =>
-                    Expr.load i8 (Arg.var p_8.fst) fun ld_1 =>
-                      Expr.let_ (Op.mk (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p_9 =>
-                        Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var ld_1, ())) fun p_10 =>
-                          Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var p_9.fst, ())) fun p_11 =>
-                            Expr.let_ (Op.mk (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide))
-                                (Arg.var p_10.fst, Arg.var p_11.fst, ())) fun p_12 =>
-                              Expr.jnz (Arg.var p_12.fst)
-                                (Expr.jump JsB (Arg.imm true, Arg.var nsz, Arg.var k, ()))
-                                (Expr.group (fun (Js : Tup Cont [[i32]]) =>
-                                  Blocks.cons (fun (p_13 : Tup Val [i32]) =>
-                                    Expr.let_ (Op.mk (OpCode.add i32)
-                                        (Arg.var k, Arg.imm 1, ())) fun p_14 =>
-                                      Expr.jump JsL (Arg.var p_13.fst, Arg.var p_14.fst, ()))
-                                    Blocks.nil) fun Js =>
-                                  Expr.let_ (Op.mk (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p_13 =>
-                                    Expr.let_ (Op.mk (OpCode.sext 8 32)
-                                        (Arg.var ld_1, ())) fun p_14 =>
-                                      Expr.let_ (Op.mk (OpCode.sext 8 32)
-                                          (Arg.var p_13.fst, ())) fun p_15 =>
-                                        Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool
-                                            (by decide))
-                                            (Arg.var p_14.fst, Arg.var p_15.fst, ())) fun p_16 =>
-                                          Expr.jnz (Arg.var p_16.fst)
-                                            (Expr.let_ (Op.mk (OpCode.zext 32 64)
-                                                (Arg.var nsz, ())) fun p_17 =>
-                                              Expr.let_ (Op.mk (OpCode.mul i64)
-                                                  (Arg.var p_17.fst, Arg.imm 4, ())) fun p_18 =>
-                                                Expr.let_ (Op.mk (OpCode.add i64)
-                                                    (Arg.var tmp, Arg.var p_18.fst, ())) fun p_19 =>
-                                                  Expr.store (Arg.var ld) (Arg.var p_19.fst)
-                                                    (Expr.let_ (Op.mk (OpCode.add i32)
-                                                        (Arg.var nsz, Arg.imm 1, ())) fun p_20 =>
-                                                      Expr.jump Js.fst (Arg.var p_20.fst, ())))
-                                            (Expr.jump Js.fst (Arg.var nsz, ()))))
-      (Expr.jump JsB (Arg.imm false, Arg.var nsz, Arg.var k, ()))
+                hmvL hacL hflL_len hguL_len hnsz_ge3 hcap_ok hnsz_le_tmp htmpF_len
+                hflt_lt hflt_nd hflt_ent harS0_len harS0_0 harS0_1 harS0_2 harS0_pref hstF hmS0_c
 
 private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp p r_end : BitVec 64}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {mK : Mem 64} (sz : Nat) {k nsz : BitVec 32} {tmpK : List (BitVec 32)}
+    {FltRest : Mem 64 → Prop}
     {JsB : Cont [Ty.bool, i32, i32]} {JsL : Cont [i32, i32]}
     (origLits fltLits : Nat → List Nat)
     (horig_def : ∀ k, origLits k =
@@ -1827,9 +1165,9 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
         (s.1 = false → s.2.1.toNat = (fltLits sz).length ∧
           (∀ j < s.2.1.toNat, (s.2.2.2[j]?.getD 0#32).toNat = (fltLits sz)[j]?.getD 0) ∧
           (∀ l ∈ origLits sz, vsL.values[l]?.getD 0#8 ≠ 1#8)) ∧
-        (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-          array (t := i32) h0.tmp_lits s.2.2.2 ⋆ array (t := i8) h0.values vsL.values ⋆
-          ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) mB) →
+        (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+          (array (t := i32) h0.tmp_lits s.2.2.2 ⋆ (array (t := i8) h0.values vsL.values ⋆
+            FltRest))) ⋆ F hp hL ⋆ R) mB) →
       JsB (s.1, s.2.1, s.2.2.1, ()) mB)
     (hFL : ∀ (s : BitVec 32 × BitVec 32 × List (BitVec 32)) m',
       sz - s.1.toNat < sz - k.toNat →
@@ -1837,11 +1175,11 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
         s.2.1.toNat = (fltLits s.1.toNat).length ∧
         (∀ j < s.2.1.toNat, (s.2.2[j]?.getD 0#32).toNat = (fltLits s.1.toNat)[j]?.getD 0) ∧
         (∀ l ∈ origLits s.1.toNat, vsL.values[l]?.getD 0#8 ≠ 1#8) ∧
-        (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-          array (t := i32) h0.tmp_lits s.2.2 ⋆ array (t := i8) h0.values vsL.values ⋆
-          ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) m') →
+        (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+          (array (t := i32) h0.tmp_lits s.2.2 ⋆ (array (t := i8) h0.values vsL.values ⋆
+            FltRest))) ⋆ F hp hL ⋆ R) m') →
       JsL (s.2.1, s.1, ()) m')
-    (hb0 : DenseHdrBounds h0) (hsc0' : h0.scratch_cap.toNat < dimacsBound)
+    (hb0 : DenseHdrBounds h0) (_hsc0' : h0.scratch_cap.toNat < dimacsBound)
     (hscr0_len : vs0.scratch_buf.length = h0.scratch_cap.toNat)
     (hre0 : r_end.toNat ≤ h0.scratch_cap.toNat) (hsz_le : p.toNat + 1 + sz ≤ r_end.toNat)
     (hsz_eq : vs0.scratch_buf[p.toNat].toNat = sz)
@@ -1851,51 +1189,47 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
     (hlits_lt : ∀ j < sz,
       (vs0.scratch_buf[p.toNat + 1 + j]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL)
-    (hk_le : k.toNat ≤ sz) (htmpK_len : tmpK.length = h0.max_vars.toNat)
+    (hk_le : k.toNat ≤ sz)
+    (htmpK_len : tmpK.length = h0.max_vars.toNat)
     (hnsz_len : nsz.toNat = (fltLits k.toNat).length)
     (htmp_flt : ∀ j < nsz.toNat, (tmpK[j]?.getD 0#32).toNat = (fltLits k.toNat)[j]?.getD 0)
     (horig_nsat : ∀ l ∈ origLits k.toNat, vsL.values[l]?.getD 0#8 ≠ 1#8)
-    (hmK : (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-      array (t := i32) h0.tmp_lits tmpK ⋆ array (t := i8) h0.values vsL.values ⋆
-      ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) mK) :
-    wp Γ Q X (commitFltBodyExpr h0.scratch_buf h0.tmp_lits h0.values (p + 1#64)
-      (vs0.scratch_buf[p.toNat]) k nsz JsB JsL) mK := by
+    (hmK : (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+      (array (t := i32) h0.tmp_lits tmpK ⋆ (array (t := i8) h0.values vsL.values ⋆
+        FltRest))) ⋆ F hp hL ⋆ R) mK) :
+    wp Γ Q X (commitFltBodySub h0.scratch_buf h0.tmp_lits h0.values
+      (vs0.scratch_buf[p.toNat]) (p + 1#64) (JsB, ()) (JsL, ()) nsz k) mK := by
   have _hmx0 := hb0.max_vars_lt
-  unfold dimacsBound at _hmx0 hsc0'
+  unfold dimacsBound at _hmx0 _hsc0'
   sym =>
     fsteps_nogrp
     · ftactic =>
         have hk_lt : k.toNat < sz := by
           have hc : k.toNat < (vs0.scratch_buf[p.toNat]).toNat := by assumption
-          rw [hsz_eq] at hc; exact hc
+          rwa [hsz_eq] at hc
         have hpk_scr : p.toNat + 1 + k.toNat < vs0.scratch_buf.length := by omega
         have hlk_lt : (vs0.scratch_buf[p.toNat + 1 + k.toNat]).toNat < 2 * h0.cur_vars.toNat := by
           have h1 := hlits_lt k.toNat hk_lt
-          rw [List.getElem?_eq_getElem hpk_scr, Option.getD_some] at h1; exact h1
+          rwa [List.getElem?_eq_getElem hpk_scr, Option.getD_some] at h1
         have hlk_va : (vs0.scratch_buf[p.toNat + 1 + k.toNat]).toNat < vsL.values.length := by
           have := hb0.cur_vars_le; omega
-        have hk1_n : (k + 1#32).toNat = k.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        have hk1_n : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
         have hnsz_le_k : nsz.toNat ≤ k.toNat := by
           rw [hnsz_len, hflt_def]
           exact Nat.le_trans List.filter_sublist.length_le (by simp [horig_def])
-        have hnsz_lt_tmp : nsz.toNat < tmpK.length := by
-          have := hb0.cur_vars_le; omega
-        have hnsz1_n : (nsz + 1#32).toNat = nsz.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
-        have _hva_bd : vsL.values.length < 2 ^ 32 := by omega
-        have _htmp_bd : tmpK.length < 2 ^ 30 := by omega
-        have _hscr_bd : vs0.scratch_buf.length < 2 ^ 30 := by omega
+        have hnsz_lt_tmp : nsz.toNat < tmpK.length := by have := hb0.cur_vars_le; omega
+        have hnsz1_n : (nsz + 1#32).toNat = nsz.toNat + 1 := by wnf_omega
         have hidx_eq : p.toNat + k.toNat + 1 = p.toNat + 1 + k.toNat := by omega
         sym =>
           fsteps_nogrp
           · ftactic =>
               exact hB (true, nsz, k, tmpK) mK ⟨htmpK_len, fun h => Bool.noConfusion h, hmK⟩
           · ftactic =>
-              have hidx1 : p.toNat + k.toNat + 1 < vs0.scratch_buf.length := by
-                rw [hidx_eq]; exact hpk_scr
+              have hidx1 : p.toNat + k.toNat + 1 < vs0.scratch_buf.length := hidx_eq.symm ▸ hpk_scr
               have hscr_k : vs0.scratch_buf[p.toNat + k.toNat + 1]'hidx1 =
                   vs0.scratch_buf[p.toNat + 1 + k.toNat]'hpk_scr := by simp only [hidx_eq]
               have hlk_va1 : (vs0.scratch_buf[p.toNat + k.toNat + 1]'hidx1).toNat <
-                  vsL.values.length := by rw [hscr_k]; exact hlk_va
+                  vsL.values.length := hscr_k ▸ hlk_va
               have hlv_eq1 : vsL.values[(vs0.scratch_buf[p.toNat + k.toNat + 1]'hidx1).toNat]'
                   hlk_va1 = vsL.values[(vs0.scratch_buf[p.toNat + 1 + k.toNat]'hpk_scr).toNat]'
                   hlk_va := by simp only [hscr_k]
@@ -1916,15 +1250,15 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
                 rcases hl with h1 | h2
                 · exact horig_nsat l h1
                 · rw [List.mem_singleton] at h2; subst h2; exact hlv_ne1
-              let StepF := BitVec 32 × List (BitVec 32)
-              refine wp_join_state1 (t := i32) (α := StepF) (fun s => s.1)
+              refine wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 32))
+                (fun s => (s.1, ()))
                 (fun (nsz', tmp') m' => tmp'.length = h0.max_vars.toNat ∧
                   nsz'.toNat = (fltLits (k.toNat + 1)).length ∧
                   (∀ j < nsz'.toNat, (tmp'[j]?.getD 0#32).toNat =
                     (fltLits (k.toNat + 1))[j]?.getD 0) ∧
-                  (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-                    array (t := i32) h0.tmp_lits tmp' ⋆ array (t := i8) h0.values vsL.values ⋆
-                    ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) m')
+                  (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+                    (array (t := i32) h0.tmp_lits tmp' ⋆ (array (t := i8) h0.values vsL.values ⋆
+                      FltRest))) ⋆ F hp hL ⋆ R) m')
                 (fun _ ⟨nsz', tmp'⟩ m' ⟨ht', hn', hf', hm'⟩ => by
                   rw [Blocks.get_here]; dsimp only
                   sym =>
@@ -1937,7 +1271,7 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    rename_i mK1 tmpK1 htmpK1 _ hmK1
+                    rename_i mK1 tmpK1 htmpK1 hpk_len hmK1
                     have heqv : BitVec.signExtend 32
                         (vsL.values[(vs0.scratch_buf[p.toNat + k.toNat + 1]'hidx1).toNat]'hlk_va1)
                         = BitVec.ofNat 32 0 := by assumption
@@ -1956,10 +1290,10 @@ private theorem commit_flt_body_wp (Γ : Env) (F : ElimExtraFrame)
                       simp only [hflt_def, horig_succ, List.filter_append, List.filter_cons, hlv0,
                         beq_self_eq_true, ↓reduceIte, List.filter_nil]
                     refine hJF (nsz + 1#32, tmpK1) mK1
-                      ⟨by rw [htmpK1, List.length_set]; exact htmpK_len,
+                      ⟨hpk_len.trans htmpK_len,
                        by rw [hnsz1_n, hflt_succ, List.length_append, List.length_singleton,
                            hnsz_len],
-                       ?_, by simpa only [sep_assoc] using hmK1⟩
+                       ?_, sep_cast hmK1 (by ac_rfl)⟩
                     intro j hj; rw [hnsz1_n] at hj; rw [hflt_succ]
                     by_cases hjn : j = nsz.toNat
                     · subst hjn
@@ -2003,11 +1337,11 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
       Func.wp Γ kissat_bve_commit_resolvents_body a m Q X := by
   rintro ⟨hp, r_off, r_end, ⟨⟩⟩ m Q X
     ⟨h0, F0, F_cur, vs0, R, hb0, hsc_min, hsc0, hlen0, hw0, hnd0, hl0, hdm0, hle0, hre0,
-     hhi0, hbuf0, hm0, hQ⟩
-  have hmx0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.max_vars_lt
-  have hac0 : h0.arena_cap.toNat < 2 * dimacsBound := hb0.arena_cap_lt
-  have hwc0 : h0.wcap.toNat < 2 * dimacsBound := hb0.wcap_lt
-  have hsc0' : h0.scratch_cap.toNat < dimacsBound := hsc0
+     _hhi0, hbuf0, hm0, hQ⟩
+  have hmx0 := hb0.max_vars_lt
+  have hac0 := hb0.arena_cap_lt
+  have hwc0 := hb0.wcap_lt
+  have hsc0' := hsc0
   unfold dimacsBound at hmx0 hac0 hwc0 hsc0'
   have hscr0_len : vs0.scratch_buf.length = h0.scratch_cap.toNat := hlen0 .scratch_buf (by decide)
   have hst0 : CommitStateOk F0 F_cur h0 vs0 h0 vs0 :=
@@ -2022,22 +1356,19 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_join_group (ts := [i32])
-        (fun (hidx, ()) mJ => hidx.toNat = bveHeapIdx h0 ∧ m = mJ) ?_ ?_
-      · rintro _ ⟨hidx, ⟨⟩⟩ mJ ⟨hhidx, rfl⟩
-        rw [Blocks.get_here]; dsimp only
+      fjoin_same fun (hidx, ()) => hidx.toNat = bveHeapIdx h0
+      · rename_i hidx hhidx
         have hhidx_lt : hidx.toNat < vs0.scratch_buf.length := by
           rw [hscr0_len, hhidx]; exact commit_bveHeapIdx_lt hsc_min
-        let St := BitVec 64 × FullHdr × ArrVals
-        let Inv : St → Mem 64 → Prop := fun (p, hL, vsL) mL =>
+        let Inv : (BitVec 64 × FullHdr × ArrVals) → Mem 64 → Prop := fun (p, hL, vsL) mL =>
           p.toNat ≤ r_end.toNat ∧
           ResBufOk F_cur h0.cur_vars.toNat vs0.scratch_buf r_end.toNat p.toNat ∧
           CommitStateOk F0 F_cur h0 vs0 hL vsL ∧ CommitMem F hp hL vsL R mL
         sym =>
           fsteps_nogrp
           ftactic =>
-            refine wp_while_state1 (t := i64) (α := St) (fun s => s.1)
-              (fun s => r_end.toNat - s.1.toNat) Inv ?_ ?_
+            refine wp_while_record_mem (ts := [i64]) (α := BitVec 64 × FullHdr × ArrVals)
+              (fun s => (s.1, ())) (fun s => r_end.toNat - s.1.toNat) Inv ?_ ?_
             · intro _ hLoop
               sym =>
                 fsteps_nogrp
@@ -2048,15 +1379,15 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
               have hcvL : hL.cur_vars = h0.cur_vars := hst.frame.hdr.cur_vars
               have hmvL : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hcfgL
               have hacL : hL.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap hcfgL
-              have hflL_len : vsL.flags.length = h0.max_vars.toNat := by
-                rw [← hmvL]; exact hst.arr_lens .flags (by decide)
+              have hflL_len : vsL.flags.length = h0.max_vars.toNat :=
+                hmvL ▸ hst.arr_lens .flags (by decide)
               have hguL_len : vsL.glue_used.length = 64 := hst.arr_lens .glue_used (by decide)
-              have harL_len : vsL.arena.length = h0.arena_cap.toNat := by
-                rw [← hacL]; exact hst.arr_lens .arena (by decide)
-              have htmpL_len : vsL.tmp_lits.length = h0.max_vars.toNat := by
-                rw [← hmvL]; exact hst.arr_lens .tmp_lits (by decide)
-              have hvaL_len : vsL.values.length = 2 * h0.max_vars.toNat := by
-                rw [← hmvL]; exact hst.arr_lens .values (by decide)
+              have harL_len : vsL.arena.length = h0.arena_cap.toNat :=
+                hacL ▸ hst.arr_lens .arena (by decide)
+              have htmpL_len : vsL.tmp_lits.length = h0.max_vars.toNat :=
+                hmvL ▸ hst.arr_lens .tmp_lits (by decide)
+              have hvaL_len : vsL.values.length = 2 * h0.max_vars.toNat :=
+                hmvL ▸ hst.arr_lens .values (by decide)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -2069,22 +1400,27 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                       have hp_scr : p.toNat < vs0.scratch_buf.length := by omega
                       have hscr_L : vsL.scratch_buf = vs0.scratch_buf := hst.scr_eq
                       have hsz_le_cv : sz ≤ h0.cur_vars.toNat := by
-                        have hlen := commit_nodup_len_le hnd_lits (fun x hx => by
+                        simpa using commit_nodup_len_le hnd_lits (fun x hx => by
                           simp only [List.mem_map, List.mem_range] at hx
                           obtain ⟨k, hk, rfl⟩ := hx
                           have := hlits_lt k hk; exact Nat.div_lt_of_lt_mul (by omega))
-                        simpa using hlen
                       have hsz_eq : (vs0.scratch_buf[p.toNat]).toNat = sz := by
-                        rw [List.getElem?_eq_getElem hp_scr, Option.getD_some] at hsz_get
-                        exact hsz_get
-                      have hp1_n : (p + 1#64).toNat = p.toNat + 1 := by
-                        rw [BitVec.toNat_add]; simp; omega
+                        rwa [List.getElem?_eq_getElem hp_scr, Option.getD_some] at hsz_get
+                      have hp1_n : (p + 1#64).toNat = p.toNat + 1 := by wnf_omega
                       have hp_next_n : (p + 1#64 + (vs0.scratch_buf[p.toNat]).setWidth 64).toNat =
                           p.toNat + 1 + sz := by
                         rw [BitVec.toNat_add, hp1_n, Common.bv32_setWidth64_toNat, hsz_eq]
                         exact Nat.mod_eq_of_lt (by omega)
-                      have hmFlt0 := commit_carve_flt hcfgL hmL
+                      have hmFlt0 := hmL
+                      unfold CommitMem at hmFlt0
+                      rw [← ArrSet.congr_hdr hcfgL,
+                          arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmFlt0
+                      focus_slice [.scratch_buf, .tmp_lits, .values] at hmFlt0
+                      dsimp only [ArrVals.get] at hmFlt0
                       rw [hscr_L] at hmFlt0; clear hmL
+                      let FltRest :=
+                        Ws.Rest (arrSetLens h0 bveCommitArrs bveCommitArrs_nodup).toStateLens
+                          vsL [.scratch_buf, .tmp_lits, .values]
                       let origLits : Nat → List Nat := fun k =>
                         (List.range k).map fun j =>
                           (vs0.scratch_buf[p.toNat + 1 + j]?.getD 0#32).toNat
@@ -2102,33 +1438,39 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                               (∀ j < nsz.toNat,
                                 (tmpF[j]?.getD 0#32).toNat = (fltLits sz)[j]?.getD 0) ∧
                               (∀ l ∈ origLits sz, vsL.values[l]?.getD 0#8 ≠ 1#8)) ∧
-                            (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-                              array (t := i32) h0.tmp_lits tmpF ⋆
-                              array (t := i8) h0.values vsL.values ⋆
-                              ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) mF
+                            (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+                              (array (t := i32) h0.tmp_lits tmpF ⋆
+                                (array (t := i8) h0.values vsL.values ⋆ FltRest))) ⋆
+                              F hp hL ⋆ R) mF
                           let FltInv : FltSt → Mem 64 → Prop := fun (k, nsz, tmpK) mK =>
                             k.toNat ≤ sz ∧ tmpK.length = h0.max_vars.toNat ∧
                             nsz.toNat = (fltLits k.toNat).length ∧
                             (∀ j < nsz.toNat, (tmpK[j]?.getD 0#32).toNat =
                               (fltLits k.toNat)[j]?.getD 0) ∧
                             (∀ l ∈ origLits k.toNat, vsL.values[l]?.getD 0#8 ≠ 1#8) ∧
-                            (Eq (hL.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
-                              array (t := i32) h0.tmp_lits tmpK ⋆
-                              array (t := i8) h0.values vsL.values ⋆
-                              ArrSet h0 (commitRest commitFltArrs) vsL ⋆ F hp hL ⋆ R) mK
-                          refine wp_while_break_state
-                            (β := BrkSt) (α := FltSt)
-                            (brkTs := [Ty.bool, i32, i32]) (lpTs := [i32, i32])
-                            (fun s => (s.1, s.2.1, s.2.2.1, ())) FltPost
-                            (fun s => (s.2.1, s.1, ())) (fun s => sz - s.1.toNat) FltInv
-                            ?_ ?_ ?_
-                          · rintro _ ⟨sat, nsz, _kB, tmpF⟩ mF ⟨htmpF_len, hsatF, hmF⟩
-                            rw [Blocks.get_here]; dsimp only
-                            have hstF := commit_after_tmp hst (by rw [hmvL]; exact htmpF_len)
-                            have hmF_c := commit_uncarve_flt hcfgL (hscr_L ▸ hmF)
+                            (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+                              (array (t := i32) h0.tmp_lits tmpK ⋆
+                                (array (t := i8) h0.values vsL.values ⋆ FltRest))) ⋆
+                              F hp hL ⋆ R) mK
+                          fwhile_brk_state
+                            (projB := fun s : BrkSt => (s.1, s.2.1, s.2.2.1, ()))
+                            (invB := FltPost)
+                            (projL := fun s : FltSt => (s.2.1, s.1, ()))
+                            (μ := fun s => sz - s.1.toNat)
+                            (invL := FltInv)
+                          · rename_i mF htmpF_len hsatF hmF
+                            rcases s with ⟨sat, nsz, _kB, tmpF⟩
+                            dsimp only at htmpF_len hsatF hmF
+                            have hstF := commit_after_tmp hst (hmvL.symm ▸ htmpF_len)
+                            rw [← hscr_L] at hmF
+                            dsimp only [FltRest] at hmF
+                            unfocus_slice at hmF
+                            rw [wsAt_eq_arrSet h0 bveCommitArrs bveCommitArrs_nodup,
+                                ArrSet.congr_hdr hcfgL] at hmF
+                            dsimp only [SetLens.set, id] at hmF
+                            have hmF_c : CommitMem F hp hL { vsL with tmp_lits := tmpF } R mF := by
+                              unfold CommitMem; dsimp only [ArrVals.set] at hmF; framecalc
                             clear hmF hmFlt0
-                            let StepInv : FullHdr × ArrVals → Mem 64 → Prop := fun (hS, vsS) mS =>
-                              CommitStateOk F0 F_cur h0 vs0 hS vsS ∧ CommitMem F hp hS vsS R mS
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
@@ -2137,48 +1479,46 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                     (by dsimp only; rw [hp_next_n]; omega)
                                     ⟨by rw [hp_next_n]; omega, hp_next_n ▸ hbuf_next, hstF, hmF_c⟩
                               · ftactic =>
-                                  rename_i m1 hm1
-                                  have hsat_f : sat = false := by cases sat <;> simp_all
-                                  obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
-                                  obtain ⟨_, _, _, _, hflt_ent⟩ := commit_flt_facts hst hcvL
-                                    hb0.cur_vars_le htmpF_len hsz_le_cv hlits_lt hnd_lits hent_lits
-                                    hnsz_len htmp_flt horig_nsat
-                                  have hnsz0 : nsz.toNat = 0 := by
-                                    have h0v : nsz = 0#32 := by assumption
-                                    rw [h0v]; rfl
-                                  have hFeq : F hp hL = F hp (hL.set_inconsistent 1#64) :=
-                                    hF hp _ _ rfl
-                                  obtain ⟨hst1, huns0⟩ := commit_after_empty hstF
-                                    (by rw [hnsz0] at hflt_ent; simpa using hflt_ent)
-                                  refine hRet 20#64 (hL.set_inconsistent 1#64)
-                                    { vsL with tmp_lits := tmpF } m1 hst1
-                                    (Or.inr (Or.inr rfl)) (fun _ => huns0) ?_
-                                  have hAEq :
-                                      ArrSet hL bveCommitArrs { vsL with tmp_lits := tmpF } =
-                                      ArrSet (hL.set_inconsistent 1#64) bveCommitArrs
-                                        { vsL with tmp_lits := tmpF } :=
-                                    ArrSet.congr_hdr (rfl : (hL.set_inconsistent 1#64).CfgEq hL)
-                                  change (Eq ((hL.set_inconsistent 1#64).toBytes.At hp) ⋆
-                                    ArrSet (hL.set_inconsistent 1#64) bveCommitArrs
-                                      { vsL with tmp_lits := tmpF } ⋆
-                                    F hp (hL.set_inconsistent 1#64) ⋆ R) m1
-                                  rw [← hAEq, ← hFeq]; simpa only [sep_assoc] using hm1
+                                  have hmF_u := hmF_c; unfold CommitMem at hmF_u
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      rename_i m1 hm1
+                                      have hsat_f : sat = false := by cases sat <;> simp_all
+                                      obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
+                                      obtain ⟨_, _, _, _, hflt_ent⟩ := commit_flt_facts hst hcvL
+                                        hb0.cur_vars_le htmpF_len hsz_le_cv hlits_lt hnd_lits
+                                        hent_lits hnsz_len htmp_flt horig_nsat
+                                      have hnsz0 : nsz.toNat = 0 := by
+                                        have h0v : nsz = 0#32 := by assumption
+                                        rw [h0v]; rfl
+                                      obtain ⟨hst1, huns0⟩ := commit_after_empty hstF
+                                        (by rw [hnsz0] at hflt_ent; simpa using hflt_ent)
+                                      refine hRet 20#64 (hL.set_inconsistent 1#64)
+                                        { vsL with tmp_lits := tmpF } m1 hst1
+                                        (Or.inr (Or.inr rfl)) (fun _ => huns0) ?_
+                                      rw [← hF hp hL (hL.set_inconsistent 1#64) rfl,
+                                          ← ArrSet.congr_hdr (rfl : hL.CfgEq
+                                            (hL.set_inconsistent 1#64))]
+                                      framecalc
                               · ftactic =>
                                   have hsat_f : sat = false := by cases sat <;> simp_all
                                   obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
-                                  obtain ⟨hnsz_le_sz, hnsz_le_tmp, hflt_lt, hflt_nd, hflt_ent⟩ :=
+                                  obtain ⟨_, hnsz_le_tmp, hflt_lt, hflt_nd, hflt_ent⟩ :=
                                     commit_flt_facts hst hcvL hb0.cur_vars_le htmpF_len hsz_le_cv
                                       hlits_lt hnd_lits hent_lits hnsz_len htmp_flt horig_nsat
-                                  refine wp_join_state1 (t := i32)
-                                    (α := BitVec 32 × FullHdr × ArrVals) (fun s => s.1)
-                                    (fun (_, hS, vsS) mS => StepInv (hS, vsS) mS)
+                                  refine wp_join_state (ts := [i32])
+                                    (α := BitVec 32 × FullHdr × ArrVals) (fun s => (s.1, ()))
+                                    (fun (_, hS, vsS) mS =>
+                                      CommitStateOk F0 F_cur h0 vs0 hS vsS ∧
+                                      CommitMem F hp hS vsS R mS)
                                     (fun _ ⟨_, hS, vsS⟩ mS ⟨hstS, hmS⟩ => by
                                       rw [Blocks.get_here]; dsimp only
                                       exact hLoop (p + 1#64 +
                                         (vs0.scratch_buf[p.toNat]).setWidth 64, hS, vsS) mS
                                         (by dsimp only; rw [hp_next_n]; omega)
-                                        ⟨by rw [hp_next_n]; omega, hp_next_n ▸ hbuf_next,
-                                          hstS, hmS⟩)
+                                        ⟨by rw [hp_next_n]; omega, hp_next_n ▸ hbuf_next, hstS,
+                                          hmS⟩)
                                     (fun _ hStep => by
                                       sym =>
                                         fsteps_nogrp
@@ -2187,14 +1527,17 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                               have h1v : nsz = 1#32 := by assumption
                                               rw [h1v]; rfl
                                             have h0_lt : 0 < tmpF.length := by omega
-                                            have hmTmp := commit_carve_tmp hcfgL hmF_c
-                                            dsimp only [FullHdr.At] at hmTmp
+                                            have hmTmp := hmF_c
+                                            unfold CommitMem at hmTmp
+                                            rw [← ArrSet.congr_hdr hcfgL,
+                                                arrSet_eq_wsAt h0 bveCommitArrs
+                                                  bveCommitArrs_nodup] at hmTmp
+                                            focus_slice .tmp_lits at hmTmp
+                                            dsimp only [ArrVals.get] at hmTmp
                                             sym =>
                                               fsteps_nogrp
                                               ftactic =>
-                                                have hmBack : CommitMem F hp hL
-                                                    { vsL with tmp_lits := tmpF } R mF :=
-                                                  commit_uncarve_tmp hcfgL (by framecalc)
+                                                clear hmTmp
                                                 have hl0_lt : (tmpF[0]'h0_lt).toNat <
                                                     2 * hL.cur_vars.toNat := by
                                                   have h1 := hflt_lt 0 (by omega)
@@ -2206,7 +1549,7 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                                   rw [hnsz1] at hflt_ent
                                                   simpa [List.range_succ,
                                                     List.getElem?_eq_getElem h0_lt] using hflt_ent
-                                                refine commit_call_assignUnit hUnit hstF hmBack
+                                                refine commit_call_assignUnit hUnit hstF hmF_c
                                                   hl0_lt hl0_ent
                                                   (fun ok h1 vs1 m1 hst1 huns1 hm1 => ?_)
                                                 sym =>
@@ -2224,16 +1567,15 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                             exact commit_post_flt_else1_wp Γ F hF hBin hAlloc hPush
                                               hMark hUpd hRet hStep hb0 hhidx_lt hdm0 hcfgL
                                               hcvL hmvL hacL hflL_len hguL_len harL_len hne0 hne1
-                                              (by omega) htmpF_len hflt_lt hflt_nd hflt_ent hstF
+                                              hnsz_le_tmp htmpF_len hflt_lt hflt_nd hflt_ent hstF
                                               hmF_c)
-                          · rintro _ _ ⟨k, nsz, tmpK⟩ mK hB hFL
-                              ⟨hk_le, htmpK_len, hnsz_len, htmp_flt, horig_nsat, hmK⟩
-                            rw [Blocks.get_here]; dsimp only
+                          · rename_i mK hB hFL hk_le htmpK_len hnsz_len htmp_flt horig_nsat hmK
+                            rcases s with ⟨k, nsz, tmpK⟩
                             exact commit_flt_body_wp Γ F sz origLits fltLits
                               (fun _ => rfl) (fun _ => rfl) hB hFL hb0 hsc0' hscr0_len hre0 hsz_le
                               hsz_eq hsz_le_cv hcvL hvaL_len hlits_lt hst hk_le htmpK_len hnsz_len
                               htmp_flt horig_nsat hmK
-                          · intro _ _ _ hFL
+                          · rename_i _ _ _ hFL
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -2243,17 +1585,14 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                                    fun _ hl => by simp [origLits] at hl, hmFlt0⟩
                 · ftactic =>
                     exact hRet 1#64 hL vsL mL hst (Or.inl rfl) (fun h => by cases h) hmL
-      · intro _ hJ
-        sym =>
+      · sym =>
           fsteps_nogrp
           · ftactic =>
-              refine ⟨?_, rfl⟩
               rename_i hc; unfold bveHeapIdx
               rw [show (16384 : BitVec 64).toNat = 16384 from rfl] at hc
               rw [show (4133 : BitVec 32).toNat = 4133 from rfl]
               split <;> omega
           · ftactic =>
-              refine ⟨?_, rfl⟩
               rename_i hc; unfold bveHeapIdx
               rw [show (16384 : BitVec 64).toNat = 16384 from rfl] at hc
               rw [show (1059 : BitVec 32).toNat = 1059 from rfl]

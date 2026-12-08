@@ -1,11 +1,9 @@
 module
 
-public import LeanQbe.T.Logic.C0StepRules
-public import LeanQbe.T.Logic.C0StepAttr
+public import LeanQbe.T.Logic.FrameCalc.HeadCore
 public import LeanQbe.T.Logic.Rules
 public import Kraken.SeparationTactics
 public meta import Lean.Elab.Tactic
-public meta import LeanQbe.T.Logic.C0StepAttr
 public meta import LeanQbe.T.Logic.Rules
 
 /-!

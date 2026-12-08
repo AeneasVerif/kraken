@@ -35,6 +35,8 @@ public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l := by
 public theorem nat_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
   wnf_omega
 
+grind_pattern nat_xor1_lt => l < 2 * n, l ^^^ 1
+
 public theorem litNeg_lt_two_mul {l n : Nat} (hl : l < 2 * n) : (l ^^^ 1) < 2 * n :=
   nat_xor1_lt hl
 
@@ -46,6 +48,7 @@ public theorem nat_two_mul_xor_one (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
 public theorem nat_two_mul_add_one_xor_one (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n := by
   wnf_omega
 
+@[scoped grind =]
 public theorem idx_mul4_div4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
     n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
   wnf_omega
@@ -188,14 +191,35 @@ public theorem bv64_add3_zext_toNat {p : BitVec 64} {j : BitVec 32}
 
 /-! ## 3. `BitVec 32` Bitmask, Watch-Flag & Garbage-Bit Helpers -/
 
+@[scoped grind .]
 public theorem bv32_and_lit_lt (x : BitVec 32) : (x &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by
   wnf_omega
 
+@[scoped grind .]
 public theorem bv32_and_cnt_lt (x : BitVec 32) : (x &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
   wnf_omega
 
+@[scoped grind .]
 public theorem bv32_and_perm_lt (x : BitVec 32) : (x &&& 0x1FFFFFFF#32).toNat < 2 ^ 29 := by
   wnf_omega
+
+public protected theorem bv32_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
+    (x ^^^ 1#32).toNat < 2 * n := by
+  wnf_omega
+
+grind_pattern Common.bv32_xor1_lt => x.toNat < 2 * n, x ^^^ 1#32
+
+public theorem bv32_and_not1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < n) :
+    (x &&& ~~~1#32).toNat < n := by
+  have hle : (x &&& ~~~1#32).toNat ≤ x.toNat := by
+    rw [BitVec.toNat_and]; exact Nat.and_le_left
+  omega
+
+grind_pattern bv32_and_not1_lt => x.toNat < n, x &&& ~~~1#32
+
+public theorem bv32_and_mask_le (x m : BitVec 32) :
+    (x &&& m).toNat ≤ x.toNat ∧ (x &&& m).toNat ≤ m.toNat := by
+  rw [BitVec.toNat_and]; exact ⟨Nat.and_le_left, Nat.and_le_right⟩
 
 public theorem bv32_mask_7fffffff_props {sz : BitVec 32} (hge : 3 ≤ sz.toNat)
     (hlt : sz.toNat < 2 ^ 31) :
