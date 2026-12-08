@@ -906,6 +906,448 @@ private theorem push_slow_init_ar {h0 : FullHdr} {vs0 : ArrVals}
     hb0.cur_vars_le, hb0.wlen_le, wt_bv64_shl1_bv (by
       have := wt_watchHdrBounds_max_vars_lt32 hb0; have := hb0.cur_vars_le; omega)⟩
 
+private def pushSlowCaseDFillExpr (hp pWvec pWstk dst sz3 ncap2 cnt64 kStart : BitVec 64)
+    (lit : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.group
+    (fun Js =>
+      Blocks.cons
+        (fun p : Tup Val [i64] =>
+          Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl) (Arg.var p.fst, Arg.var ncap2, ())) fun p_1 =>
+          Expr.jnz (Arg.var p_1.fst)
+            (Expr.let_ (Op.mk (.add i64) (Arg.var dst, Arg.var p.fst, ())) fun p_2 =>
+             Expr.let_ (Op.mk (.mul i64) (Arg.var p_2.fst, Arg.imm 4, ())) fun p_3 =>
+             Expr.let_ (Op.mk (.add i64) (Arg.var pWstk, Arg.var p_3.fst, ())) fun p_4 =>
+             Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p_4.fst)
+               (Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p =>
+                Expr.jump Js.fst (Arg.var p.fst, ())))
+            (Expr.let_ (Op.mk (.zext 32 64) (Arg.var lit, ())) fun p =>
+             Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p_2 =>
+             Expr.let_ (Op.mk (.shl i64) (Arg.var p.fst, Arg.var p_2.fst, ())) fun p =>
+             Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+             Expr.let_ (Op.mk (.add i64) (Arg.var pWvec, Arg.var p.fst, ())) fun p =>
+             Expr.let_ (Op.mk (.trunc 64 32) (Arg.var dst, ())) fun p_3 =>
+             Expr.store (t := i32) (Arg.var p_3.fst) (Arg.var p.fst)
+               (Expr.let_ (Op.mk (.zext 32 64) (Arg.var lit, ())) fun p =>
+                Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p_4 =>
+                Expr.let_ (Op.mk (.shl i64) (Arg.var p.fst, Arg.var p_4.fst, ())) fun p =>
+                Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p =>
+                Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+                Expr.let_ (Op.mk (.add i64) (Arg.var pWvec, Arg.var p.fst, ())) fun p =>
+                Expr.let_ (Op.mk (.add i64) (Arg.var sz3, Arg.var cnt64, ())) fun p_5 =>
+                Expr.let_ (Op.mk (.trunc 64 32) (Arg.var p_5.fst, ())) fun p_6 =>
+                Expr.store (t := i32) (Arg.var p_6.fst) (Arg.var p.fst)
+                  (Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 464, ())) fun p =>
+                   Expr.load i64 (Arg.var p.fst) fun ld =>
+                   Expr.let_ (Op.mk (.add i64) (Arg.var ld, Arg.var sz3, ())) fun p =>
+                   Expr.let_ (Op.mk (.add i64) (Arg.var sz3, Arg.var cnt64, ())) fun p_7 =>
+                   Expr.let_ (Op.mk (.sub i64) (Arg.var ncap2, Arg.var p_7.fst, ())) fun p_8 =>
+                   Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var p_8.fst, ())) fun p =>
+                   Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 464, ())) fun p_9 =>
+                   Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_9.fst)
+                     (Expr.let_ (Op.mk (.add i64) (Arg.var dst, Arg.var ncap2, ())) fun p =>
+                      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 56, ())) fun p_10 =>
+                      Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_10.fst)
+                        (Expr.ret (Arg.imm true, ())))))))
+        Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.var kStart, ()))
+
+private def pushSlowCaseDExpr (hp pWvec pWstk wcap off0 sz0 cnt64 : BitVec 64)
+    (lit w0 w1 cnt : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.group
+    (fun _ =>
+      Blocks.cons
+        (fun p0 : Tup Val [i64] =>
+          Expr.group
+            (fun _ =>
+              Blocks.cons
+                (fun p1 : Tup Val [i64] =>
+                  Expr.group
+                    (fun _ =>
+                      Blocks.cons
+                        (fun p : Tup Val [i64, i64, i64] =>
+                          Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 56, ())) fun p_1 =>
+                          Expr.load i64 (Arg.var p_1.fst) fun ld =>
+                          Expr.group
+                            (fun Js =>
+                              Blocks.cons
+                                (fun p_2 : Tup Val [i64] =>
+                                  Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
+                                    (Arg.var p_2.fst, Arg.var p.snd.fst, ())) fun p_3 =>
+                                  Expr.jnz (Arg.var p_3.fst)
+                                    (Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var ld, Arg.var p_2.fst, ())) fun p_4 =>
+                                     Expr.let_ (Op.mk (.mul i64)
+                                      (Arg.var p_4.fst, Arg.imm 4, ())) fun p_5 =>
+                                     Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var pWstk, Arg.var p_5.fst, ())) fun p_6 =>
+                                     Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var p.fst, Arg.var p_2.fst, ())) fun p_7 =>
+                                     Expr.let_ (Op.mk (.mul i64)
+                                      (Arg.var p_7.fst, Arg.imm 4, ())) fun p_8 =>
+                                     Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var pWstk, Arg.var p_8.fst, ())) fun p_9 =>
+                                     Expr.load i32 (Arg.var p_9.fst) fun ld_w =>
+                                     Expr.store (t := i32) (Arg.var ld_w) (Arg.var p_6.fst)
+                                       (Expr.let_ (Op.mk (.add i64)
+                                         (Arg.var p.fst, Arg.var p_2.fst, ())) fun pa =>
+                                        Expr.let_ (Op.mk (.mul i64)
+                                         (Arg.var pa.fst, Arg.imm 4, ())) fun pb =>
+                                        Expr.let_ (Op.mk (.add i64)
+                                         (Arg.var pWstk, Arg.var pb.fst, ())) fun pc =>
+                                        Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var pc.fst)
+                                          (Expr.let_ (Op.mk (.add i64)
+                                            (Arg.var p_2.fst, Arg.imm 1, ())) fun pd =>
+                                           Expr.jump Js.fst (Arg.var pd.fst, ()))))
+                                    (Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var ld, Arg.var p.snd.fst, ())) fun p_4 =>
+                                     Expr.let_ (Op.mk (.mul i64)
+                                      (Arg.var p_4.fst, Arg.imm 4, ())) fun p_5 =>
+                                     Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var pWstk, Arg.var p_5.fst, ())) fun p_6 =>
+                                     Expr.store (t := i32) (Arg.var w0) (Arg.var p_6.fst)
+                                       (Expr.group
+                                         (fun _ =>
+                                           Blocks.cons
+                                             (fun _ : Tup Val [] =>
+                                               Expr.let_ (Op.mk (.add i64)
+                                                 (Arg.var p.snd.fst, Arg.var cnt64, ())) fun p_8 =>
+                                               pushSlowCaseDFillExpr hp pWvec pWstk ld p.snd.fst
+                                                 p.snd.snd.fst cnt64 p_8.fst lit)
+                                             Blocks.nil)
+                                         fun Js_w =>
+                                         Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl)
+                                           (Arg.var cnt, Arg.imm 2, ())) fun p_7 =>
+                                         Expr.jnz (Arg.var p_7.fst)
+                                           (Expr.let_ (Op.mk (.add i64)
+                                             (Arg.var ld, Arg.var p.snd.fst, ())) fun pa =>
+                                            Expr.let_ (Op.mk (.add i64)
+                                             (Arg.var pa.fst, Arg.imm 1, ())) fun pb =>
+                                            Expr.let_ (Op.mk (.mul i64)
+                                             (Arg.var pb.fst, Arg.imm 4, ())) fun pc =>
+                                            Expr.let_ (Op.mk (.add i64)
+                                             (Arg.var pWstk, Arg.var pc.fst, ())) fun pd =>
+                                            Expr.store (t := i32) (Arg.var w1) (Arg.var pd.fst)
+                                              (Expr.jump Js_w.fst ()))
+                                           (Expr.jump Js_w.fst ()))))
+                                Blocks.nil)
+                            (fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
+                        Blocks.nil)
+                    fun Js =>
+                    Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 56, ())) fun p_1 =>
+                    Expr.load i64 (Arg.var p_1.fst) fun ld =>
+                    Expr.let_ (Op.mk (.sub i64) (Arg.var wcap, Arg.var ld, ())) fun p_2 =>
+                    Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                      (Arg.var p1.fst, Arg.var p_2.fst, ())) fun p_3 =>
+                    Expr.jnz (Arg.var p_3.fst)
+                      (Expr.group
+                        (fun _ =>
+                          Blocks.cons
+                            (fun p_4 : Tup Val [i64, i64] =>
+                              Expr.group
+                                (fun _ =>
+                                  Blocks.cons
+                                    (fun p2 : Tup Val [i64] =>
+                                      Expr.let_ (Op.mk (.add i64)
+                                        (Arg.var hp, Arg.imm 56, ())) fun p_5 =>
+                                      Expr.load i64 (Arg.var p_5.fst) fun ld =>
+                                      Expr.let_ (Op.mk (.sub i64)
+                                        (Arg.var wcap, Arg.var ld, ())) fun p_6 =>
+                                      Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                                        (Arg.var p2.fst, Arg.var p_6.fst, ())) fun p_7 =>
+                                      Expr.jnz (Arg.var p_7.fst) (Expr.ret (Arg.imm false, ()))
+                                        (Expr.jump Js.fst
+                                          (Arg.var p_4.fst, Arg.var p_4.snd.fst,
+                                           Arg.var p2.fst, ())))
+                                    Blocks.nil)
+                                fun Js2 =>
+                                Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 56, ())) fun p_5 =>
+                                Expr.load i64 (Arg.var p_5.fst) fun ld =>
+                                Expr.let_ (Op.mk (.sub i64)
+                                  (Arg.var wcap, Arg.var ld, ())) fun p_6 =>
+                                Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                                  (Arg.var p1.fst, Arg.var p_6.fst, ())) fun p_7 =>
+                                Expr.jnz (Arg.var p_7.fst)
+                                  (Expr.let_ (Op.mk (.add i64)
+                                    (Arg.var p_4.snd.fst, Arg.var cnt64, ())) fun p2 =>
+                                   Expr.jump Js2.fst (Arg.var p2.fst, ()))
+                                  (Expr.jump Js2.fst (Arg.var p1.fst, ())))
+                            Blocks.nil)
+                        fun Js1 =>
+                        Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 464, ())) fun p =>
+                        Expr.load i64 (Arg.var p.fst) fun ld =>
+                        Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                          (Arg.var ld, Arg.imm 0, ())) fun p =>
+                        Expr.jnz (Arg.var p.fst)
+                          (Expr.call (as := [i64]) (bs := []) "kissat_defrag_vectors_impl"
+                            (Arg.var hp, ()) fun _ =>
+                           Expr.let_ (Op.mk (.zext 32 64) (Arg.var lit, ())) fun p =>
+                           Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p_4 =>
+                           Expr.let_ (Op.mk (.shl i64)
+                             (Arg.var p.fst, Arg.var p_4.fst, ())) fun p =>
+                           Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+                           Expr.let_ (Op.mk (.add i64) (Arg.var pWvec, Arg.var p.fst, ())) fun p =>
+                           Expr.load i32 (Arg.var p.fst) fun ld_o =>
+                           Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld_o, ())) fun po =>
+                           Expr.let_ (Op.mk (.zext 32 64) (Arg.var lit, ())) fun p_5 =>
+                           Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p_6 =>
+                           Expr.let_ (Op.mk (.shl i64)
+                             (Arg.var p_5.fst, Arg.var p_6.fst, ())) fun p_7 =>
+                           Expr.let_ (Op.mk (.add i64)
+                             (Arg.var p_7.fst, Arg.imm 1, ())) fun p_8 =>
+                           Expr.let_ (Op.mk (.mul i64)
+                             (Arg.var p_8.fst, Arg.imm 4, ())) fun p_9 =>
+                           Expr.let_ (Op.mk (.add i64)
+                             (Arg.var pWvec, Arg.var p_9.fst, ())) fun p_10 =>
+                           Expr.load i32 (Arg.var p_10.fst) fun ld_s =>
+                           Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld_s, ())) fun ps =>
+                           Expr.jump Js1.fst (Arg.var po.fst, Arg.var ps.fst, ()))
+                          (Expr.jump Js1.fst (Arg.var off0, Arg.var sz0, ())))
+                      (Expr.jump Js.fst (Arg.var off0, Arg.var sz0, Arg.var p1.fst, ())))
+                Blocks.nil)
+            fun Js =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var sz0, Arg.var cnt64, ())) fun p_1 =>
+            Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
+              (Arg.var p0.fst, Arg.var p_1.fst, ())) fun p_2 =>
+            Expr.jnz (Arg.var p_2.fst)
+              (Expr.let_ (Op.mk (.add i64) (Arg.var sz0, Arg.var cnt64, ())) fun p =>
+               Expr.jump Js.fst (Arg.var p.fst, ()))
+              (Expr.jump Js.fst (Arg.var p0.fst, ())))
+        Blocks.nil)
+    (fun Js =>
+      Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var sz0, Arg.imm 0, ())) fun p =>
+      Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 2, ()))
+        (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p =>
+         Expr.let_ (Op.mk (.shl i64) (Arg.var sz0, Arg.var p.fst, ())) fun p =>
+         Expr.jump Js.fst (Arg.var p.fst, ())))
+
+private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp sz3 ncap2 : BitVec 64} {lit w0 w1 cnt : BitVec 32}
+    {h0 h2 h3 : FullHdr} {vs0 vs3 : ArrVals} {R : Mem 64 → Prop}
+    {wstk_k wstk_d : List (BitVec 32)} {m8 : Mem 64}
+    (hctx : SlowCtx Γ hp h0 vs0 R lit w0 w1 cnt Q)
+    (hlit : lit.toNat < 2 * h0.cur_vars.toNat) (hc12 : cnt.toNat = 1 ∨ cnt.toNat = 2)
+    (hp3 : PushSt h0 vs0 h3 vs3)
+    (ha3 : h3.watch_vec = h2.watch_vec ∧ h3.watch_stk = h2.watch_stk ∧ h3.wsort = h2.wsort)
+    (hsz3 : sz3.toNat = watchSize vs3.watch_vec lit.toNat)
+    (hsz_cnt : watchSize vs3.watch_vec lit.toNat + cnt.toNat ≤ ncap2.toNat)
+    (hfit3 : h3.wlen.toNat + ncap2.toNat ≤ h0.wcap.toNat)
+    (hinv_fin : RelocCopyInv h3.cur_vars.toNat h3.wlen.toNat vs3.watch_vec vs3.watch_stk
+      lit.toNat (watchSize vs3.watch_vec lit.toNat) wstk_k)
+    (hlen_d : wstk_d.length = h0.wcap.toNat)
+    (hlt_d : ∀ i < h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat, wstk_d[i]? = wstk_k[i]?)
+    (ha0_d : wstk_d[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat]? = some w0)
+    (ha1_d : cnt.toNat = 2 →
+      wstk_d[h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat + 1]? = some w1)
+    (hm8 : (Eq (h3.At hp) ⋆ (array (t := i32) h3.watch_vec vs3.watch_vec ⋆
+      (array (t := i32) h3.watch_stk wstk_d ⋆ (array (t := i32) h3.wsort vs3.wsort ⋆ R)))) m8) :
+    wp Γ Q X
+      (pushSlowCaseDFillExpr hp h2.watch_vec h2.watch_stk h3.wlen sz3 ncap2
+        (BitVec.setWidth 64 cnt) (sz3 + BitVec.setWidth 64 cnt) lit) m8 := by
+  have ⟨hwc3_nat, hwc3_lt, hmv3_lt, hwv3_len, _, hwl3_le, hcv3_le, hcv3_nat⟩ :=
+    push_slow_post_ar hp3.st
+  have hlit3 : lit.toNat < 2 * h3.cur_vars.toNat := by omega
+  have hlay_b3 := hp3.st.2.2.2.2.1.bounds lit.toNat hlit3
+  have hsh2_lit := wt_bv64_shl1_lit lit
+  rw [← ha3.1, ← ha3.2.1]
+  unfold pushSlowCaseDFillExpr
+  refine wp_while_state1 (id : BitVec 64 → BitVec 64) (fun k2 => ncap2.toNat - k2.toNat)
+    (fun k2 mF => FillInvFull hp h0 h3 vs3 R lit.toNat cnt.toNat ncap2.toNat w0 w1 wstk_k
+      (k2, ()) mF) ?_ ?_
+  · intro _ _
+    sym => fsteps_nogrp; ftactic =>
+      have hk2_eq : (sz3 + cnt.setWidth 64).toNat = watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
+        by clear hctx hp3 hm8; bv_omega
+      exact ⟨by omega, by omega, wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩
+  · intro _ k2 mF ⟨hlo, hk2_le, wstk_f, hlen_f, hcp_f, ha0_f, ha1_f, hmF⟩ _
+    rw [Blocks.get_here]
+    sym =>
+      fsteps_nogrp
+      · ftactic => dsimp only [id]; exact bv64_add1_lt_of_lt (by assumption)
+      · ftactic =>
+          dsimp only [id]; have hk2_lt : k2.toNat < ncap2.toNat := by assumption
+          (try subst_vars); exact push_slow_fill_step_bv hp3.st
+            (by rcases hc12 with h | h <;> omega) hfit3 hlo hk2_lt hlen_f hcp_f ha0_f ha1_f
+            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by assumption)
+      · ftactic =>
+          (try subst_vars); exact push_slow_caseD_fin_bv hctx.post hp3.eq hp3.st hlit hc12
+            hctx.w0_ok hctx.w1_ok hsz3 hsz_cnt hfit3 hinv_fin hlen_f hcp_f ha0_f ha1_f
+            (wu' := h3.wusable + sz3 + (ncap2 - (sz3 + BitVec.setWidth 64 cnt)))
+            (by assumption)
+
+private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {lit w0 w1 cnt : BitVec 32}
+    {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {R : Mem 64 → Prop} {m4 : Mem 64}
+    (hctx : SlowCtx Γ hp h0 vs0 R lit w0 w1 cnt Q)
+    (hlit : lit.toNat < 2 * h0.cur_vars.toNat) (hc12 : cnt.toNat = 1 ∨ cnt.toNat = 2)
+    (hp2 : PushSt h0 vs0 h2 vs2)
+    (hlit_wv0 : 2 * lit.toNat < vs2.watch_vec.length)
+    (hlit_wv1 : 2 * lit.toNat + 1 < vs2.watch_vec.length)
+    (hm2 : PushFullMem hp h2 vs2.watch_vec vs2.watch_stk vs2.wsort R m4) :
+    wp Γ Q X
+      (pushSlowCaseDExpr hp h2.watch_vec h2.watch_stk h2.wcap
+        (BitVec.setWidth 64 (vs2.watch_vec[2 * lit.toNat]'hlit_wv0))
+        (BitVec.setWidth 64 (vs2.watch_vec[2 * lit.toNat + 1]'hlit_wv1))
+        (BitVec.setWidth 64 cnt) lit w0 w1 cnt) m4 := by
+  have ⟨hwc2_nat, _, _, hwv_len2, hst_len2, hwl_le2, hcv_le2, hcv2_nat⟩ := push_slow_post_ar hp2.st
+  have hsh2_lit := wt_bv64_shl1_lit lit
+  have hlit2 : lit.toNat < 2 * h2.cur_vars.toNat := by omega
+  have hlay_b2 := hp2.st.2.2.2.2.1.bounds lit.toNat hlit2
+  have hoff_d : (vs2.watch_vec[2 * lit.toNat]'hlit_wv0).toNat =
+      watchOff vs2.watch_vec lit.toNat := watchOff_elem_toNat hlit_wv0
+  have hsz_d : (vs2.watch_vec[2 * lit.toNat + 1]'hlit_wv1).toNat =
+      watchSize vs2.watch_vec lit.toNat := watchSize_elem_toNat hlit_wv1
+  unfold pushSlowCaseDExpr
+  refine wp_join_group (ts := [i64]) (fun (nc0, _) m5 => m5 = m4 ∧
+    nc0.toNat = (if watchSize vs2.watch_vec lit.toNat = 0 then 2 else
+      2 * watchSize vs2.watch_vec lit.toNat) ∧ nc0.toNat < 2 ^ 33) ?_ ?_; rotate_left
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hsz0 := bv32_toNat_zero_of_set64 (vs2.watch_vec[2 * lit.toNat + 1]'(by omega))
+            (by assumption)
+          exact ⟨rfl, by have : watchSize vs2.watch_vec lit.toNat = 0 := (by omega); simp [this],
+            by decide⟩
+      · ftactic =>
+          have hsz_ne := bv32_toNat_ne_zero_of_set64
+            (vs2.watch_vec[2 * lit.toNat + 1]'(by omega)) (by assumption)
+          exact ⟨rfl, by
+            have hne0 : watchSize vs2.watch_vec lit.toNat ≠ 0 := by omega
+            rw [bv32_shl1_toNat, hsz_d]; simp [hne0], by rw [bv32_shl1_toNat]; omega⟩
+  rintro _ ⟨nc0, ⟨⟩⟩ m5 ⟨rfl, hnc0, hnc0_lt⟩; rw [Blocks.get_here]
+  sym => fsteps_nogrp; ftactic => {
+  refine wp_join_group (ts := [i64]) (fun (nc1, _) m6 => m6 = m5 ∧
+    watchSize vs2.watch_vec lit.toNat + cnt.toNat ≤ nc1.toNat ∧ nc1.toNat < 2 ^ 33)
+    ?_ ?_; rotate_left
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hsum : ((vs2.watch_vec[2 * lit.toNat + 1]'(by omega)).setWidth 64 +
+              cnt.setWidth 64).toNat = watchSize vs2.watch_vec lit.toNat + cnt.toNat := by
+            rw [bv32_set64_sum_toNat (by omega), hsz_d]
+          exact ⟨rfl, by omega, by
+            have := BitVec.isLt (vs2.watch_vec[2 * lit.toNat + 1]'(by omega))
+            have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega); omega⟩
+      · ftactic =>
+          have hle : watchSize vs2.watch_vec lit.toNat + cnt.toNat ≤ nc0.toNat :=
+            by clear hctx hp2 hm2; bv_omega
+          exact ⟨rfl, hle, hnc0_lt⟩
+  rintro _ ⟨nc1, ⟨⟩⟩ m6 ⟨rfl, hnc1, hnc1_lt⟩; rw [Blocks.get_here]
+  sym => fsteps_nogrp; ftactic => {
+  refine wp_join_group (ts := [i64, i64, i64])
+    (CaseDFitInv hp h0 h2 vs0 R lit.toNat cnt) ?_ ?_; rotate_left
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      · ftactic => {
+          refine wp_join_group (ts := [i64, i64])
+            (CaseDOpt2Inv hp h0 h2 vs0 vs2 R lit.toNat) ?_ ?_; rotate_left
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hctx.defrag
+                  refine push_slow_defrag_call hp2.eq hp2.st hm2
+                    fun h3 vs3 m7 heq3 hst3 hwu3 hm7 => ?_
+                  have ⟨ha3', hsz_eq3, hm7', hmv3_lt, hwv3_len, hcv3_le, hcv3_nat⟩ :=
+                    push_slow_jopt_post hp2 hst3 hlit hm7
+                  dsimp only [PushFullMemH] at hm7'; clear hm7
+                  sym => fsteps_nogrp; ftactic => {
+                  refine ⟨h3, vs3, ⟨heq3, hst3⟩, ha3', ?_, ?_, hsz_eq3, hwu3, hm7'⟩
+                  · rw [wt_bv32_setWidth64, watchOff_elem_toNat (by omega)]
+                  · rw [wt_bv32_setWidth64, watchSize_elem_toNat (by omega)] }
+              · ftactic =>
+                  exact ⟨h2, vs2, hp2, ⟨rfl, rfl, rfl⟩, by rw [wt_bv32_setWidth64, hoff_d],
+                    by rw [wt_bv32_setWidth64, hsz_d], rfl,
+                    bv64_zero_of_not_pos h2.wusable (by assumption), hm2⟩
+          rintro _ ⟨off3, sz3, ⟨⟩⟩ m7 ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hsz_eq3, hwu3, hm7⟩
+          have hwc3_nat : h3.wcap.toNat = h0.wcap.toNat :=
+            congrArg BitVec.toNat (cfgEq_wcap hp3.st.1)
+          have hwl3_le := hp3.st.2.2.1.wlen_le; rw [Blocks.get_here]
+          sym => fsteps_nogrp; ftactic => {
+          refine wp_join_group (ts := [i64]) (fun (nc2, _) m8 => m8 = m7 ∧
+            watchSize vs3.watch_vec lit.toNat + cnt.toNat ≤ nc2.toNat ∧ nc2.toNat < 2 ^ 33)
+            ?_ ?_; rotate_left
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hsum_le : (sz3 + cnt.setWidth 64).toNat =
+                      watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
+                    by clear hctx hp2 hp3 hm2 hm7; bv_omega
+                  exact ⟨rfl, by omega,
+                    by have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega); omega⟩
+              · ftactic => exact ⟨rfl, by omega, hnc1_lt⟩
+          rintro _ ⟨nc2, ⟨⟩⟩ m8 ⟨rfl, hnc2_sz, hnc2_lt⟩; rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                exact push_slow_state_fail hctx.post hp3.eq hp3.st hwu3 (push_slow_rewr_mem ha3 hm7)
+            · ftactic =>
+                have hfit3 : h3.wlen.toNat + nc2.toNat ≤ h0.wcap.toNat :=
+                  by clear hctx hp2 hp3 hm2 hm7; bv_omega
+                exact ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hnc2_sz, hfit3, hm7⟩ } }
+      · ftactic =>
+          have hfit2 : h2.wlen.toNat + nc1.toNat ≤ h0.wcap.toNat := by clear hctx hp2 hm2; bv_omega
+          exact ⟨h2, vs2, hp2, ⟨rfl, rfl, rfl⟩, by rw [wt_bv32_setWidth64, hoff_d],
+            by rw [wt_bv32_setWidth64, hsz_d], hnc1, hfit2, hm2⟩
+  rintro _ ⟨off3, sz3, ncap2, ⟨⟩⟩ m7 ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hsz_cnt, hfit3, hm7⟩
+  have ⟨hwc3_nat, hwc3_lt, hmv3_lt, hwv3_len, hst3_len, hwl3_le, hcv3_le, hcv3_nat⟩ :=
+    push_slow_post_ar hp3.st
+  have hlit3 : lit.toNat < 2 * h3.cur_vars.toNat := by omega
+  have hlay_b3 := hp3.st.2.2.2.2.1.bounds lit.toNat hlit3
+  clear hoff_d hsz_d hnc0 hnc0_lt hnc1 hnc1_lt
+  clear hm2 hp2 hcv2_nat hwc2_nat hwv_len2 hst_len2 hcv_le2 hwl_le2 hsh2_lit hlit2 hlay_b2
+  rw [Blocks.get_here]
+  sym => fsteps_nogrp; ftactic => {
+  refine wp_while_state1 (id : BitVec 64 → BitVec 64)
+    (fun k => watchSize vs3.watch_vec lit.toNat - k.toNat)
+    (fun k mK => RelocInvFull hp h0 h3 vs3 R lit.toNat (k, ()) mK) ?_ ?_
+  · intro _ _
+    sym => fsteps_nogrp; ftactic =>
+      refine ⟨Nat.zero_le _, vs3.watch_stk, by omega, wpush_reloc_init _ _ _ _ _,
+        by rw [ha3.1, ha3.2.1, ha3.2.2]; exact hm7⟩
+  · intro _ k mK ⟨hk_le, wstk_k, hlen_k, hinv_k, hmK⟩ _; rw [Blocks.get_here]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          dsimp only [id]; rw [← hsz3]
+          have hlt : k.toNat < sz3.toNat := (by assumption); exact bv64_add1_lt_of_lt hlt
+      · ftactic =>
+          dsimp only [id]; have hlt_bv : k.toNat < sz3.toNat := (by assumption)
+          have hk_lt : k.toNat < watchSize vs3.watch_vec lit.toNat := by omega
+          (try subst_vars); exact push_slow_reloc_step_bv hp3.st hlit (ncap := ncap2)
+            (p_dst := h3.wlen.toNat + (id k).toNat) (p_off := off3.toNat + (id k).toNat)
+            (hoff_bd := by dsimp only [id]; omega) hfit3 (by omega) hk_lt hlen_k hinv_k rfl
+            (by dsimp only [id]; omega) (by assumption)
+      · ftactic =>
+          have hnlt : ¬ k.toNat < sz3.toNat := by assumption
+          have hk_eq : k.toNat = watchSize vs3.watch_vec lit.toNat := by omega
+          have hinv_fin := hk_eq ▸ hinv_k
+          refine wp_join_group (ts := []) (CaseDWriteInv hp h0 h3 vs3 R lit.toNat w0 w1 cnt wstk_k)
+            ?_ ?_; rotate_left
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hcnt2 : cnt.toNat = 2 := by clear hctx hp3 hm7 hmK; bv_omega
+                  have hp0 : sz3.toNat + h3.wlen.toNat =
+                      h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
+                  have hp1 := congrArg (· + 1) hp0
+                  (try subst_vars); exact push_slow_write2_witness hlen_k (by omega) hp0 hp1 hcnt2
+                    (by dsimp only [FullHdr.At]; assumption)
+              · ftactic =>
+                  have hne2 : cnt.toNat ≠ 2 := by clear hctx hp3 hm7 hmK; bv_omega
+                  have hp0 : sz3.toNat + h3.wlen.toNat =
+                      h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
+                  (try subst_vars); exact push_slow_write1_witness w1 hlen_k (by omega) hp0 hne2
+                    (by dsimp only [FullHdr.At]; assumption)
+          rintro _ ⟨⟩ m8 ⟨wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩; rw [Blocks.get_here]
+          sym => fsteps_nogrp; ftactic =>
+            exact push_slow_caseD_fill_wp hctx hlit hc12 hp3 ha3 hsz3 hsz_cnt hfit3
+              hinv_fin hlen_d hlt_d ha0_d ha1_d hm8 } } }
+
 /-- FrameCalc WP soundness proof for `kissat_push_watch_slow`. -/
 public theorem kissat_push_watch_slow_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec) :
@@ -1176,182 +1618,7 @@ public theorem kissat_push_watch_slow_wp (Γ : Env)
   }
       · ftactic => exact rfl
   rintro _ ⟨⟩ m4 rfl
-  have hoff_d : (vs2.watch_vec[2 * lit.toNat]'(by omega)).toNat =
-      watchOff vs2.watch_vec lit.toNat := watchOff_elem_toNat (by omega)
-  have hsz_d : (vs2.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat =
-      watchSize vs2.watch_vec lit.toNat := watchSize_elem_toNat (by omega)
   rw [Blocks.get_here]
-  sym => fsteps_nogrp; ftactic => {
-  refine wp_join_group (ts := [i64]) (fun (nc0, _) m5 => m5 = m4 ∧
-    nc0.toNat = (if watchSize vs2.watch_vec lit.toNat = 0 then 2 else
-      2 * watchSize vs2.watch_vec lit.toNat) ∧ nc0.toNat < 2 ^ 33) ?_ ?_; rotate_left
-  · intro Jn0 hJn0
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hsz0 := bv32_toNat_zero_of_set64 (vs2.watch_vec[2 * lit.toNat + 1]'(by omega))
-            (by assumption)
-          exact ⟨rfl, by have : watchSize vs2.watch_vec lit.toNat = 0 := (by omega); simp [this],
-            by decide⟩
-      · ftactic =>
-          have hsz_ne := bv32_toNat_ne_zero_of_set64
-            (vs2.watch_vec[2 * lit.toNat + 1]'(by omega)) (by assumption)
-          exact ⟨rfl, by
-            have hne0 : watchSize vs2.watch_vec lit.toNat ≠ 0 := (by omega)
-            rw [bv32_shl1_toNat, hsz_d]; simp [hne0], by rw [bv32_shl1_toNat]; omega⟩
-  rintro _ ⟨nc0, ⟨⟩⟩ m5 ⟨rfl, hnc0, hnc0_lt⟩; rw [Blocks.get_here]
-  sym => fsteps_nogrp; ftactic => {
-  refine wp_join_group (ts := [i64]) (fun (nc1, _) m6 => m6 = m5 ∧
-    watchSize vs2.watch_vec lit.toNat + cnt.toNat ≤ nc1.toNat ∧ nc1.toNat < 2 ^ 33)
-    ?_ ?_; rotate_left
-  · intro Jn1 hJn1
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hsum : ((vs2.watch_vec[2 * lit.toNat + 1]'(by omega)).setWidth 64 +
-              cnt.setWidth 64).toNat = watchSize vs2.watch_vec lit.toNat + cnt.toNat := by
-            rw [bv32_set64_sum_toNat (by omega), hsz_d]
-          exact ⟨rfl, by omega, by
-            have := BitVec.isLt (vs2.watch_vec[2 * lit.toNat + 1]'(by omega))
-            have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega); omega⟩
-      · ftactic =>
-          have hle : watchSize vs2.watch_vec lit.toNat + cnt.toNat ≤ nc0.toNat :=
-            (by clear hctx hp2 hm2; bv_omega)
-          exact ⟨rfl, hle, hnc0_lt⟩
-  rintro _ ⟨nc1, ⟨⟩⟩ m6 ⟨rfl, hnc1, hnc1_lt⟩; rw [Blocks.get_here]
-  sym => fsteps_nogrp; ftactic => {
-  refine wp_join_group (ts := [i64, i64, i64])
-    (CaseDFitInv hp h0 h2 vs0 R lit.toNat cnt) ?_ ?_; rotate_left
-  · intro Jdf hJdf
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          {
-  refine wp_join_group (ts := [i64, i64])
-    (CaseDOpt2Inv hp h0 h2 vs0 vs2 R lit.toNat) ?_ ?_; rotate_left
-  · intro Jopt hJopt
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hctx.defrag
-          refine push_slow_defrag_call hp2.eq hp2.st hm2 fun h3 vs3 m7 heq3 hst3 hwu3 hm7 => ?_
-          have ⟨ha3', hsz_eq3, hm7', hmv3_lt, hwv3_len, hcv3_le, hcv3_nat⟩ :=
-            push_slow_jopt_post hp2 hst3 hlit hm7
-          dsimp only [PushFullMemH] at hm7'; clear hm7
-          sym => fsteps_nogrp; ftactic => {
-          refine ⟨h3, vs3, ⟨heq3, hst3⟩, ha3', ?_, ?_, hsz_eq3, hwu3, hm7'⟩
-          · rw [wt_bv32_setWidth64, watchOff_elem_toNat (by omega)]
-          · rw [wt_bv32_setWidth64, watchSize_elem_toNat (by omega)] }
-      · ftactic =>
-          exact ⟨h2, vs2, hp2, ⟨rfl, rfl, rfl⟩, by rw [wt_bv32_setWidth64, hoff_d],
-            by rw [wt_bv32_setWidth64, hsz_d], rfl, bv64_zero_of_not_pos h2.wusable (by assumption),
-            hm2⟩
-  rintro _ ⟨off3, sz3, ⟨⟩⟩ m7 ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hsz_eq3, hwu3, hm7⟩
-  have hwc3_nat : h3.wcap.toNat = h0.wcap.toNat := congrArg BitVec.toNat (cfgEq_wcap hp3.st.1)
-  have hwl3_le := hp3.st.2.2.1.wlen_le; rw [Blocks.get_here]
-  sym => fsteps_nogrp; ftactic => {
-  refine wp_join_group (ts := [i64]) (fun (nc2, _) m8 => m8 = m7 ∧
-    watchSize vs3.watch_vec lit.toNat + cnt.toNat ≤ nc2.toNat ∧ nc2.toNat < 2 ^ 33)
-    ?_ ?_; rotate_left
-  · intro Jnc2 hJnc2
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hsum_le : (sz3 + cnt.setWidth 64).toNat =
-              watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
-            (by clear hctx hp2 hp3 hm2 hm7; bv_omega)
-          exact ⟨rfl, by omega,
-            by have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega); omega⟩
-      · ftactic => exact ⟨rfl, by omega, hnc1_lt⟩
-  rintro _ ⟨nc2, ⟨⟩⟩ m8 ⟨rfl, hnc2_sz, hnc2_lt⟩; rw [Blocks.get_here]
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        exact push_slow_state_fail hctx.post hp3.eq hp3.st hwu3 (push_slow_rewr_mem ha3 hm7)
-    · ftactic =>
-        have hfit3 : h3.wlen.toNat + nc2.toNat ≤ h0.wcap.toNat :=
-          (by clear hctx hp2 hp3 hm2 hm7; bv_omega)
-        exact ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hnc2_sz, hfit3, hm7⟩ } }
-      · ftactic =>
-          have hfit2 : h2.wlen.toNat + nc1.toNat ≤ h0.wcap.toNat :=
-            (by clear hctx hp2 hm2; bv_omega)
-          exact ⟨h2, vs2, hp2, ⟨rfl, rfl, rfl⟩, by rw [wt_bv32_setWidth64, hoff_d],
-            by rw [wt_bv32_setWidth64, hsz_d], hnc1, hfit2, hm2⟩
-  rintro _ ⟨off3, sz3, ncap2, ⟨⟩⟩ m7 ⟨h3, vs3, hp3, ha3, hoff3, hsz3, hsz_cnt, hfit3, hm7⟩
-  have ⟨hwc3_nat, hwc3_lt, hmv3_lt, hwv3_len, hst3_len, hwl3_le, hcv3_le, hcv3_nat⟩ :=
-    push_slow_post_ar hp3.st
-  have hlit3 : lit.toNat < 2 * h3.cur_vars.toNat := (by omega)
-  have hlay_b3 := hp3.st.2.2.2.2.1.bounds lit.toNat hlit3
-  clear hpos_off2 hnz2 hoff1_2 hoff_d hsz_d hnc0 hnc0_lt hnc1 hnc1_lt
-  clear hm2 hp2 hcv2_nat hwc2_nat hwv_len2 hst_len2 hcv_le2 hwl_le2 hsh2_lit hlit2 hlay_b2
-  rw [Blocks.get_here]
-  sym => fsteps_nogrp; ftactic => {
-  refine wp_while_state1 (id : BitVec 64 → BitVec 64)
-    (fun k => watchSize vs3.watch_vec lit.toNat - k.toNat)
-    (fun k mK => RelocInvFull hp h0 h3 vs3 R lit.toNat (k, ()) mK) ?_ ?_
-  · intro J1 hJ1
-    sym => fsteps_nogrp; ftactic => {
-    refine ⟨Nat.zero_le _, vs3.watch_stk, by omega, wpush_reloc_init _ _ _ _ _,
-      by rw [ha3.1, ha3.2.1, ha3.2.2]; exact hm7⟩ }
-  · intro J1 k mK ⟨hk_le, wstk_k, hlen_k, hinv_k, hmK⟩ hRec1; rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          dsimp only [id]; rw [← hsz3]
-          have hlt : k.toNat < sz3.toNat := (by assumption); exact bv64_add1_lt_of_lt hlt
-      · ftactic =>
-          dsimp only [id]; have hlt_bv : k.toNat < sz3.toNat := (by assumption)
-          have hk_lt : k.toNat < watchSize vs3.watch_vec lit.toNat := (by omega)
-          (try subst_vars); exact push_slow_reloc_step_bv hp3.st hlit (ncap := ncap2)
-            (p_dst := h3.wlen.toNat + (id k).toNat) (p_off := off3.toNat + (id k).toNat)
-            (hoff_bd := by dsimp only [id]; omega) hfit3 (by omega) hk_lt hlen_k hinv_k rfl
-            (by dsimp only [id]; omega) (by assumption)
-      · ftactic =>
-          have hnlt : ¬ k.toNat < sz3.toNat := (by assumption)
-          have hk_eq : k.toNat = watchSize vs3.watch_vec lit.toNat := (by omega)
-          have hinv_fin := hk_eq ▸ hinv_k
-          refine wp_join_group (ts := []) (CaseDWriteInv hp h0 h3 vs3 R lit.toNat w0 w1 cnt wstk_k)
-            ?_ ?_; rotate_left
-          · intro Jdw hJdw
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hcnt2 : cnt.toNat = 2 := (by clear hctx hp3 hm7 hmK; bv_omega)
-                  have hp0 : sz3.toNat + h3.wlen.toNat =
-                      h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := (by omega)
-                  have hp1 := congrArg (· + 1) hp0
-                  (try subst_vars); exact push_slow_write2_witness hlen_k (by omega) hp0 hp1 hcnt2
-                    (by dsimp only [FullHdr.At]; assumption)
-              · ftactic =>
-                  have hne2 : cnt.toNat ≠ 2 := (by clear hctx hp3 hm7 hmK; bv_omega)
-                  have hp0 : sz3.toNat + h3.wlen.toNat =
-                      h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := (by omega)
-                  (try subst_vars); exact push_slow_write1_witness w1 hlen_k (by omega) hp0 hne2
-                    (by dsimp only [FullHdr.At]; assumption)
-          rintro _ ⟨⟩ m8 ⟨wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩; rw [Blocks.get_here]
-          sym => fsteps_nogrp; ftactic => {
-  refine wp_while_state1 (id : BitVec 64 → BitVec 64) (fun k2 => ncap2.toNat - k2.toNat)
-    (fun k2 mF => FillInvFull hp h0 h3 vs3 R lit.toNat cnt.toNat ncap2.toNat w0 w1 wstk_k
-      (k2, ()) mF) ?_ ?_
-  · intro J2 hJ2
-    sym => fsteps_nogrp; ftactic => {
-    have hk2_eq : (sz3 + cnt.setWidth 64).toNat = watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
-      (by clear hctx hp3 hm7 hmK hm8; bv_omega)
-    refine ⟨by omega, by omega, wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩ }
-  · intro J2 k2 mF ⟨hlo, hk2_le, wstk_f, hlen_f, hcp_f, ha0_f, ha1_f, hmF⟩ hRec2
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          dsimp only [id]; exact bv64_add1_lt_of_lt (by assumption)
-      · ftactic =>
-          dsimp only [id]; have hk2_lt : k2.toNat < ncap2.toNat := (by assumption)
-          (try subst_vars); exact push_slow_fill_step_bv hp3.st
-            (by rcases hc12 with h | h <;> omega) hfit3 hlo hk2_lt hlen_f hcp_f ha0_f ha1_f
-            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by assumption)
-      · ftactic =>
-          (try subst_vars); exact push_slow_caseD_fin_bv hctx.post hp3.eq hp3.st hlit hc12
-            hctx.w0_ok hctx.w1_ok hsz3 hsz_cnt hfit3 hinv_fin hlen_f hcp_f ha0_f ha1_f
-            (wu' := h3.wusable + sz3 + (ncap2 - (sz3 + BitVec.setWidth 64 cnt)))
-            (by assumption) } } } } } } } } }
+  sym => fsteps_nogrp; ftactic =>
+    exact push_slow_caseD_wp hctx hlit hc12 hp2 (by omega) (by omega) hm2 } } } }
 end LeanQbe.T.Examples.Kissat.Proofs.Watch
