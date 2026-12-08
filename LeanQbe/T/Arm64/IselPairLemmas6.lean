@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Targ
+import Kraken.AArch64.Regs
 
 /-!
 # AArch64 Pairing Label Preservation and Pure-Directive PC Independence (`IselPairLemmas6`)
@@ -409,5 +410,126 @@ theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
     (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
     (d.interp s p1 next1 jmp1).All P1 ↔ (d.interp s p2 next2 jmp2).All P2 :=
   isPureDir_all_iff_labels L L hd s p1 p2 next1 next2 jmp1 jmp2 P1 P2 hnext
+
+/-! ## 3. Redundant 32-Bit Self-`ORR` Elision (`selfOrrStep?`) -/
+
+theorem selfOrrStep_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    isPureDir d1 = true ∧ isPureDir d2 = true := by
+  cases d1 with
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | AND_i dst rn ce =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> cases ce <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i hcond
+        rw [(isSelfMov32Reg_props hcond.2.2).1]
+        exact ⟨rfl, rfl⟩
+      | UBFM dst rn immr imms =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i hcond
+        rw [(isSelfMov32Reg_props hcond.2.2.2).1]
+        exact ⟨rfl, rfl⟩
+      | _ => cases h
+  | _ => cases h
+
+theorem selfOrrStep_dp_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    isPureDir dp = true := by
+  rw [(selfOrrStep_props h).1]
+  exact (selfOrrStep_isPureDir h).1
+
+private theorem zeroExtend_narrow_w32_w64 {k : Nat} (hk : k ≤ 32) (u : BitVec k) :
+    ((u.zeroExtend 64).setWidth 32).zeroExtend 64 = u.zeroExtend 64 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi, decide_true,
+    Bool.true_and]
+  by_cases h32 : i < 32
+  · simp [h32]
+  · simp [h32, BitVec.getLsbD_of_ge u i (by omega)]
+
+private theorem and64_imm_upper32_zero (v : BitVec 64) {imm : Int64}
+    (h0 : 0 ≤ imm.toInt) (hlt : imm.toInt < 2 ^ 32) :
+    ((v &&& BitVec.ofInt 64 imm.toInt).setWidth 32).zeroExtend 64 =
+      v &&& BitVec.ofInt 64 imm.toInt := by
+  have heq : BitVec.ofInt 64 imm.toInt = BitVec.ofNat 64 imm.toInt.toNat := by bv_omega
+  have hle : (v &&& BitVec.ofNat 64 imm.toInt.toNat).toNat ≤
+      (BitVec.ofNat 64 imm.toInt.toNat).toNat := by
+    rw [BitVec.toNat_and]; exact Nat.and_le_right
+  rw [heq]
+  bv_omega
+
+private theorem ubfm64_extract_upper32_zero (v : BitVec 64) {immr imms : Nat}
+    (hle : immr ≤ imms) (h63 : imms ≤ 63) (h32 : imms < immr + 32) :
+    ((evalUBFM (w := .W64) v immr imms).setWidth 32).zeroExtend 64 =
+      evalUBFM (w := .W64) v immr imms := by
+  have hr : immr % 64 = immr := Nat.mod_eq_of_lt (by omega)
+  have hs : imms % 64 = imms := Nat.mod_eq_of_lt (by omega)
+  dsimp only [evalUBFM, RegWidth.bits, MemWidth.bits]
+  rw [hr, hs]
+  simp only [hle, ↓reduceIte]
+  exact zeroExtend_narrow_w32_w64 (by omega) _
+
+private theorem mkSelfMov32_after_upper32_zero [Labels] (d : XReg) (s : MachineData)
+    (v : BitVec 64) (hv : (v.setWidth 32).zeroExtend 64 = v)
+    (p2 : Std.Rco Int64) (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v) }
+      p2 next jmp2).All post ↔
+      (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v) }).All post := by
+  simp [mkSelfMov32, _root_.Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
+    MachineData.setRegOrZr, Effects.All]
+  rw [← BitVec.zeroExtend_eq_setWidth, hv]
+
+theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp)
+    [Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (d1.interp s p1 (fun s₁ => d2.interp s₁ p2 next jmp2) jmp1).All post ↔
+    (dp.interp s p next jmp).All post := by
+  cases d1 with
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | AND_i dst rn ce =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> cases ce <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i d imm hcond
+        rcases hcond with ⟨h0, hlt, hmov⟩
+        cases h
+        rw [(isSelfMov32Reg_props hmov).1]
+        simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
+          MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, RegWidth.bits, MemWidth.bits,
+          Effects.All]
+        exact mkSelfMov32_after_upper32_zero d s _ (and64_imm_upper32_zero _ h0 hlt)
+          p2 next jmp2 post
+      | UBFM dst rn immr imms =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i d hcond
+        rcases hcond with ⟨hle, h63, h32, hmov⟩
+        cases h
+        rw [(isSelfMov32Reg_props hmov).1]
+        simp only [_root_.Directive.interp, Instr.interp, Operation.interp, MachineData.setRegOrZr,
+          Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+        exact mkSelfMov32_after_upper32_zero d s _ (ubfm64_extract_upper32_zero _ hle h63 h32)
+          p2 next jmp2 post
+      | _ => cases h
+  | _ => cases h
 
 end LeanQbe.T.Arm64

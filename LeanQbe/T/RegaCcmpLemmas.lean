@@ -99,6 +99,164 @@ private theorem findGprFor_var_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
     · cases he
   | _ => simp at he
 
+private theorem asIncOrInv_ok {G : VCtx} {nv w : Nat} {st : SymState T.toIsa}
+    {s : T.mach.MData} {σ : List (BitVec 64)} (hA : Agree T G nv st s σ)
+    (hw : [8, 16, 32, 64].contains w = true)
+    {a₁ : Arg Val (.bits w)} {a : Arg VNat (.bits w)} {isInv : Bool} {y : Nat}
+    (hrel : ArgRel G (.bits w) a₁ a)
+    (h : asIncOrInv? st.defs w a = some (isInv, y)) :
+    ∃ vy : BitVec w, ⟨.bits w, vy, y⟩ ∈ G ∧
+      a₁.val = (if isInv then ~~~vy else vy + 1#w) := by
+  have hw4 : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by
+    simpa using hw
+  cases hrel with
+  | imm _ => simp [asIncOrInv?] at h
+  | var hm =>
+    rename_i v
+    simp only [asIncOrInv?] at h
+    cases hd : st.defs.find? v with
+    | none => simp [hd] at h
+    | some df =>
+      cases df with
+      | addImm64 x disp =>
+        simp only [hd] at h
+        split at h
+        · rename_i hc
+          simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+          rcases hc with ⟨rfl, rfl⟩
+          simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+          exact (hA.defs v _ hd).2.1 _ hm
+        · cases h
+      | binVarImm w' op x c64 =>
+        cases op <;> simp only [hd] at h <;> try (cases h; done)
+        · split at h
+          · rename_i hc
+            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+            obtain ⟨hwEq, hc1⟩ := hc; cases hwEq
+            simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨vy, hmy, heq⟩ := (hA.defs v _ hd).2 _ hm
+            exact ⟨vy, hmy, by simpa [RmwOp.eval, hc1] using heq⟩
+          · cases h
+        · split at h
+          · rename_i hc
+            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+            obtain ⟨hwEq, hcm1⟩ := hc; cases hwEq
+            simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨vy, hmy, heq⟩ := (hA.defs v _ hd).2 _ hm
+            have hsub1 : vy - (~~~0#w) = vy + 1#w := by
+              rcases hw4 with rfl | rfl | rfl | rfl <;> bv_omega
+            dsimp only [RmwOp.eval] at heq
+            rw [hcm1, hsub1] at heq
+            exact ⟨vy, hmy, heq⟩
+          · cases h
+        · split at h
+          · rename_i hc
+            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+            obtain ⟨hwEq, hcm1⟩ := hc; cases hwEq
+            simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+            obtain ⟨vy, hmy, heq⟩ := (hA.defs v _ hd).2 _ hm
+            have hxor1 : vy ^^^ (~~~0#w) = ~~~vy := by
+              have hall : ∀ (m : Nat), (~~~0#m) = BitVec.allOnes m := fun m => by
+                rcases m with _ | m <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi <;> simp [hi]
+              rw [hall w]
+              apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+            dsimp only [RmwOp.eval] at heq
+            rw [hcm1, hxor1] at heq
+            exact ⟨vy, hmy, heq⟩
+          · cases h
+      | _ => simp [hd] at h
+
+private theorem trySelectExt_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
+    {s : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty}
+    {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
+    {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
+    (hA : Agree T G nv st s σ) (hargs : TRel (ArgRel G) args₁ args)
+    (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch)
+    (hwp : code.wp (vals args₁) P) (hinf : c.IsInfixAt (T.mach.prog host) k)
+    (h : trySelectExt T.toIsa st code args dsts = some (c, clob, z32))
+    (fin : z32 = false → ∀ s',
+      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post)
+    (fin32 : z32 = true → ∀ {rd} (ht : ts = [.bits 32]),
+      dsts = (ht ▸ (PDst.gpr rd, ())) → ∀ s' (rv : BitVec 32), P (ht ▸ (rv, ())) →
+      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  unfold trySelectExt at h
+  cases hse : T.gpr.selectExt? with
+  | none => simp [hse] at h
+  | some selExtFn =>
+    rw [hse] at h
+    cases code with
+    | select t =>
+      cases t with
+      | bits w =>
+        rcases args with ⟨ca, aa, ba, ⟨⟩⟩
+        rcases args₁ with ⟨ca₁, aa₁, ba₁, ⟨⟩⟩
+        rcases dsts with ⟨d0, ⟨⟩⟩
+        cases d0 with
+        | vec _ => dsimp only at h; cases h
+        | gpr rd =>
+          dsimp only at h
+          split at h; · simp at h
+          rename_i hw_n
+          have hwOk : [8, 16, 32, 64].contains w = true := by
+            revert hw_n; cases [8, 16, 32, 64].contains w <;> simp
+          rcases hargs with _ | ⟨hc, _ | ⟨ha, _ | ⟨hb, -⟩⟩⟩
+          have hrdNS : rd ∉ T.frame.scratch :=
+            hdg rd (by simp [tupDstGprs, tupFlatMap, PDst.gprs])
+          have runGo : ∀ (opFirst : Bool) (base₁ op₁ : Arg Val (.bits w))
+              (baseA opA : Arg VNat (.bits w)),
+              ArgRel G (.bits w) base₁ baseA → ArgRel G (.bits w) op₁ opA →
+              (if ca₁.val then aa₁.val else ba₁.val) =
+                (if ca₁.val then (if opFirst then op₁.val else base₁.val)
+                 else (if opFirst then base₁.val else op₁.val)) →
+              (match baseA, asIncOrInv? st.defs w opA with
+               | .var xa, some (isInv, yb) =>
+                 (findGprFor T.toIsa true st.regs (.var xa)).bind fun ra =>
+                   (findGprFor T.toIsa true st.regs (.var yb)).bind fun rb =>
+                     tryArg T.toIsa st [] .bool ca fun pc =>
+                       (selExtFn isInv w pc ra rb opFirst rd).map fun (dirs, cl) =>
+                         (dirs, cl, Nat.beq w 32 && T.toIsa.gpr.zeroUpper32SelectExt)
+               | _, _ => none) = some (c, clob, z32) →
+              T.mach.Run host k s post := by
+            intro opFirst base₁ op₁ baseA opA hbase hop heqVal hgo
+            cases baseA with
+            | imm _ => simp at hgo
+            | var xa =>
+              cases hio : asIncOrInv? st.defs w opA with
+              | none => simp [hio] at hgo
+              | some p =>
+                rcases p with ⟨isInv, yb⟩
+                simp only [hio] at hgo
+                cases hbase with | var hmxa =>
+                obtain ⟨vy, hmyb, hopEq⟩ := asIncOrInv_ok hA hwOk hop hio
+                obtain ⟨ra, hra, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+                obtain ⟨rb, hrb, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+                obtain ⟨pc, hsel, hregc, _, hpc⟩ := tryArg_ok hA hc hgo
+                obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp hsel
+                simp only [Prod.mk.injEq] at hex; rcases hex with ⟨rfl, rfl, rfl⟩
+                have ⟨hraNS, hraH⟩ := findGprFor_var_ok hA hmxa hra
+                have ⟨hrbNS, hrbH⟩ := findGprFor_var_ok hA hmyb hrb
+                simp only [OpCode.wp_select, vals] at hwp
+                rw [heqVal, hopEq] at hwp; dsimp only [Arg.val] at hwp
+                refine T.gprSpec.selectExt_spec hse hfn hregc hraNS hrbNS hrdNS hpc hraH hrbH
+                  hinf fun s' ⟨hrd, hz32, hm⟩ hfr => ?_
+                by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32SelectExt) = true
+                · obtain ⟨hw32, hzu⟩ := Bool.and_eq_true_iff.mp hz
+                  obtain rfl := Nat.beq_eq.mp hw32
+                  exact fin32 hz rfl rfl s' _ hwp (hz32 rfl hzu) hm hfr
+                · exact fin (Bool.eq_false_iff.mpr hz) s' ⟨(_, ()), hwp, .cons hrd .nil⟩ hm
+                    (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using hfr)
+          rcases orElse_eq_some h with h1 | h2
+          · exact runGo false aa₁ ba₁ aa ba ha hb (by cases ca₁.val <;> rfl) h1
+          · exact runGo true ba₁ aa₁ ba aa hb ha (by cases ca₁.val <;> rfl) h2
+      | _ => dsimp only at h; cases h
+    | _ => dsimp only at h; cases h
+
 theorem trySelectNeg_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty}
     {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
@@ -119,6 +277,8 @@ theorem trySelectNeg_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
   unfold trySelectNeg at h
+  rcases orElse_eq_some h with h | hext
+  case inr => exact trySelectExt_ok hA hargs hdg hwp hinf hext fin fin32
   cases hsn : T.gpr.selectNeg? with
   | none => simp [hsn] at h
   | some selNegFn =>

@@ -134,7 +134,7 @@ relation, with `prog := origProg padDir` and `addrOf := layoutAddrOf`. -/
 structure LayoutHostSpec (T : Target) {C : Type} (ops : LayoutOps T.Directive C) where
   opsLaw : LayoutOpsLaw ops
   labelClean : Rega.LabelClean T.toIsa
-  opZ_none : T.gpr.opZ? = none
+  opZ_none : T.gpr.opZ? = T.gpr.opZ? := rfl
   mkLabel_eq : ∀ l, ops.mkLabel l = T.frame.label l
   padDir : T.Directive
   padDir_noLab : ops.labelOf? padDir = none
@@ -657,7 +657,9 @@ private theorem layoutGprSpec (S : LayoutHostSpec T ops) :
   store_spec hst h1 h2 h3 :=
     S.lift_fallsTo (S.labelClean.store _ _ _ _ _ hst)
       (fun _ _ _ => T.gprSpec.store_spec hst h1 h2 h3)
-  opZ_spec hfn := by rw [S.opZ_none] at hfn; cases hfn
+  opZ_spec hfn hop h1 h2 h3 h4 :=
+    S.lift_fallsTo (S.labelClean.opZ _ _ _ _ _ _ _ _ hfn hop)
+      (fun _ _ _ => T.gprSpec.opZ_spec hfn hop h1 h2 h3 h4)
   load_zero32 hz := fun hld h1 h2 h3 =>
     S.lift_fallsTo (S.labelClean.load _ _ _ _ _ hld)
       (fun _ _ _ => T.gprSpec.load_zero32 hz hld h1 h2 h3)
@@ -806,6 +808,30 @@ private theorem layoutGprSpec (S : LayoutHostSpec T ops) :
     S.lift_branch _ (S.labelClean.cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ hfn hcz) hc hlab
       hcont (fun _ _ _ _ hc' hlab' hcont' =>
         T.gprSpec.cmpZeroMemZextIdxJcc_spec hfn hcz hc' hlab' h1 h2 h3 h4 h5 hcont')
+  opZ_zext hz hfn hop h1 h2 h3 h4 :=
+    S.lift_fallsTo (S.labelClean.opZ _ _ _ _ _ _ _ _ hfn hop)
+      (fun _ _ _ => T.gprSpec.opZ_zext hz hfn hop h1 h2 h3 h4)
+  bitfield_spec hfn hbf h1 h2 h3 :=
+    S.lift_fallsTo (S.labelClean.bitfield _ _ _ _ _ _ _ _ _ hfn hbf)
+      (fun _ _ _ => T.gprSpec.bitfield_spec hfn hbf h1 h2 h3)
+  selectExt_spec hfn hse h1 h2 h3 h4 h5 h6 h7 :=
+    S.lift_fallsTo (S.labelClean.selectExt _ _ _ _ _ _ _ _ _ _ hfn hse)
+      (fun _ _ _ => T.gprSpec.selectExt_spec hfn hse h1 h2 h3 h4 h5 h6 h7)
+  shiftInvAlu_spec hfn hsi h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.shiftInvAlu _ _ _ _ _ _ _ _ _ _ hfn hsi)
+      (fun _ _ _ => T.gprSpec.shiftInvAlu_spec hfn hsi h1 h2 h3 h4 h5)
+  shiftTest_spec hfn hst h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.shiftTest _ _ _ _ _ _ _ _ _ _ _ hfn hst)
+      (fun _ _ _ => T.gprSpec.shiftTest_spec hfn hst h1 h2 h3 h4 h5)
+  shiftCmnZero_spec hfn hcm h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.shiftCmnZero _ _ _ _ _ _ _ _ _ _ _ hfn hcm)
+      (fun _ _ _ => T.gprSpec.shiftCmnZero_spec hfn hcm h1 h2 h3 h4 h5)
+  cmnImmZero_spec hfn hcm h1 h2 h3 :=
+    S.lift_fallsTo (S.labelClean.cmnImmZero _ _ _ _ _ _ _ _ hfn hcm)
+      (fun _ _ _ => T.gprSpec.cmnImmZero_spec hfn hcm h1 h2 h3)
+  shiftCmnNegEqNe_spec ho hfn hcm h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.shiftCmnNegEqNe _ _ _ _ _ _ _ _ _ _ _ hfn hcm)
+      (fun _ _ _ => T.gprSpec.shiftCmnNegEqNe_spec ho hfn hcm h1 h2 h3 h4 h5)
 
 private theorem layoutGprSpecExt (S : LayoutHostSpec T ops) :
     GprTargetExt (layoutMach T ops S.padDir) T.gpr T.frame.scratch where

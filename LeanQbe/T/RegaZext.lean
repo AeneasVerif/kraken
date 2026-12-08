@@ -202,15 +202,6 @@ def shiftCmpGo (I : Isa) (st : SymState I) (co : CmpOp) (w x y : Nat)
           (I.gpr.shiftCmp co w r0 r1 sh k lhsShift pd).map fun (d, cl) => (d, cl, lhsShift)
   run false x y <|> run true y x
 
-/-- Match `.cmp co (.bits w) .bool _` over two variables and lower via `shiftCmpGo`. -/
-def tryShiftCmpFuse (I : Isa) (st : SymState I) {sig ts : List Ty} (code : OpCode sig ts)
-    (args : Tup (Arg VNat) sig) (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
-    Option (List I.Directive × FlagMask × Bool) :=
-  match sig, ts, code, args, dsts with
-  | _, _, .cmp co (.bits w) .bool _, (.var x, .var y, ()), (pd, ()) =>
-    if !Nat.ble w 64 then none else shiftCmpGo I st co w x y pd
-  | _, _, _, _, _ => none
-
 /-- `true` when `x` is a scaled (`sh ≠ 0`) `addrSum`. -/
 def isScaledAddrSum (defs : Trie DefFact) (x : Nat) : Bool :=
   match defs.find? x with
@@ -244,6 +235,287 @@ def widenZextArg32 (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)) {
     Arg VNat (.bits n) → Option (PArg I.Reg I.VReg I.Cond (.bits 32))
   | .var x => tryGprZ I R x (fun r => some (.gpr r))
   | .imm c => some (.imm (c.setWidth 32))
+
+/-! ## Unary Bitfield (`UBFX`/`SBFX`/`UBFIZ`), `ORN`, & Shifted `TST`/`CMN` Helpers -/
+
+/-- Contiguous low-bit mask width `1 ≤ k ≤ w` with `mask = ((~~~0#w).setWidth k).setWidth w`. -/
+def lowMaskWidth? {w : Nat} (mask : BitVec w) : Option Nat :=
+  ((List.range w).map (· + 1)).find? fun k => mask == ((~~~0#w).setWidth k).setWidth w
+
+/-- Single-bit index `k < limit` such that `mask = 1#64 <<< k`. -/
+def singleBitIdx? (limit : Nat) (mask : BitVec 64) : Option Nat :=
+  (List.range limit).find? fun k => mask == (1#64 <<< k)
+
+/-- Match `t` as a left-shift `x <<< shl` (`shl < w`) at width `w ∈ {32, 64}`. -/
+def asShlVar? (defs : Trie DefFact) (w t : Nat) : Option (Nat × Nat) :=
+  match defs.find? t with
+  | some (.shlVarImm w' x shl) => if Nat.beq w' w then some (x, shl) else none
+  | some (.scaleOff x shl disp) =>
+    if Nat.beq w 64 && disp == 0#64 && Nat.blt shl 64 then some (x, shl) else none
+  | _ => none
+
+/-- Lower `(x >>> lsb) &&& mask` (`UBFX`), `(x <<< shl) >>>a ashr` / `sext (trunc (x >>> lsb))`
+(`SBFX`), and `(x &&& mask) <<< lsb` (`UBFIZ`) via `I.gpr.bitfield?`. -/
+def tryBitfieldArith (I : Isa) (st : SymState I) {sig : List Ty} (w : Nat)
+    (code : OpCode sig [.bits w]) (args : Tup (Arg VNat) sig) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  I.gpr.bitfield?.bind fun bfFn =>
+    if !(Nat.beq w 32 || Nat.beq w 64) then none
+    else
+      let z32 := Nat.beq w 32 && I.gpr.zeroUpper32Bitfield
+      let ubfxGo (t : Nat) (mask : BitVec w) :=
+        match st.defs.find? t with
+        | some (.shiftVarImm w' .lsr x lsb) =>
+          if Nat.beq w' w && Nat.blt lsb w then
+            (lowMaskWidth? mask).bind fun mw =>
+              (findGprFor I true st.regs (.var x)).bind fun rx =>
+                (bfFn .ubfx w rx lsb (min mw (w - lsb)) rd).map fun (c, cl) => (c, cl, z32)
+          else none
+        | _ => none
+      let fn : Tup (Arg VNat) sig → Option (List I.Directive × FlagMask × Bool) :=
+        match code with
+        | .and (.bits _) => fun (a, b, ()) =>
+          match a, b with
+          | .var t, .imm mask | .imm mask, .var t => ubfxGo t mask
+          | _, _ => none
+        | .ashr (.bits _) => fun (a, b, ()) =>
+          match a, b with
+          | .var t, .imm ashrBv =>
+            let ashr := ashrBv.toNat
+            if !Nat.blt ashr w then none
+            else (asShlVar? st.defs w t).bind fun (x, shl) =>
+              if Nat.ble shl ashr then
+                (findGprFor I true st.regs (.var x)).bind fun rx =>
+                  (bfFn .sbfx w rx (ashr - shl) (w - ashr) rd).map fun (c, cl) => (c, cl, z32)
+              else none
+          | _, _ => none
+        | .sext srcW _ => fun (a, ()) =>
+          match a with
+          | .var t =>
+            match st.defs.find? t with
+            | some (.truncVar w' srcW' u) =>
+              if Nat.beq w' w && Nat.beq srcW' srcW && Nat.blt 0 srcW then
+                match st.defs.find? u with
+                | some (.shiftVarImm w'' .lsr x lsb) =>
+                  if Nat.beq w'' w && Nat.ble (lsb + srcW) w then
+                    (findGprFor I true st.regs (.var x)).bind fun rx =>
+                      (bfFn .sbfx w rx lsb srcW rd).map fun (c, cl) => (c, cl, z32)
+                  else none
+                | _ => none
+              else none
+            | _ => none
+          | .imm _ => none
+        | .shl (.bits _) => fun (a, b, ()) =>
+          match a, b with
+          | .var t, .imm lsbBv =>
+            let lsb := lsbBv.toNat
+            if !Nat.blt lsb w then none
+            else match st.defs.find? t with
+              | some (.andVarImm w' x mask64) =>
+                if Nat.beq w' w then
+                  (lowMaskWidth? (mask64.setWidth w)).bind fun mw =>
+                    (findGprFor I true st.regs (.var x)).bind fun rx =>
+                      (bfFn .ubfiz w rx lsb (min mw (w - lsb)) rd).map fun (c, cl) => (c, cl, z32)
+                else none
+              | _ => none
+          | _, _ => none
+        | _ => fun _ => none
+      fn args
+
+/-- Lower `a <op> ~~~(b <sh> #k)` via `I.gpr.shiftInvAlu?` (e.g. `ORN`). -/
+def shiftInvAluGo (I : Isa) (st : SymState I) (w : Nat) (op : RmwOp) (rd : I.Reg)
+    (a invT : Nat) : Option (List I.Directive × FlagMask × Bool) :=
+  I.gpr.shiftInvAlu?.bind fun invFn =>
+    match st.defs.find? invT with
+    | some (.binVarImm w' .xor u c64) =>
+      if (Nat.beq w 32 || Nat.beq w 64) && Nat.beq w' w && c64.setWidth w == ~~~0#w then
+        let (src, sh, k) := (asShiftOf? st.defs w u).getD (u, .lsl, 0)
+        if !Nat.blt k w then none
+        else
+          (findGprFor I true st.regs (.var a)).bind fun ra =>
+            (findGprFor I true st.regs (.var src)).bind fun rb =>
+              (invFn w (op.toOpCode w) ra rb sh k rd).map fun (c, cl) =>
+                (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32ShiftInvAlu)
+      else none
+    | _ => none
+
+/-- `shiftInvAluGo` on `a <op> invT`, or `invT <op> a` for commutative `op`. -/
+def tryShiftInvAlu (I : Isa) (st : SymState I) {sig ts : List Ty} (w : Nat)
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  (rmwVarVar? code args).bind fun (op, x, y) =>
+    shiftInvAluGo I st w op rd x y <|>
+      if op.isComm then shiftInvAluGo I st w op rd y x else none
+
+/-- Lower 1-bit `select (.bits sw) (testBit x (1 <<< lsb)) (-1) 0` / `0 (-1)` to `SBFX #lsb, #1`. -/
+def trySelectBitMaskSbfx (I : Isa) (st : SymState I) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool × List (I.Reg × BitVec 64)) :=
+  match I.gpr.bitfield?, sig, ts, code, args, dsts with
+  | some bfFn, _, _, .select (.bits sw), (.var b, .imm ca, .imm cb, ()), (.gpr rd, ()) =>
+    if !(Nat.beq sw 32 || Nat.beq sw 64) then none
+    else if st.regs.any (fun (sa, _) => symArgEq sa (.var b)) then none
+    else
+      let neg1 : BitVec sw := ~~~0#sw
+      let caIsNeg1? : Option Bool :=
+        if ca == neg1 && cb == 0#sw then some true
+        else if ca == 0#sw && cb == neg1 then some false
+        else none
+      caIsNeg1?.bind fun caIsNeg1 =>
+        match st.defs.find? b with
+        | some (.testBitVar neg w x mask) =>
+          if !([8, 16, 32, 64].contains w && caIsNeg1 == neg) then none
+          else (singleBitIdx? (min w sw) mask).bind fun lsb =>
+            let z32 := Nat.beq sw 32 && I.gpr.zeroUpper32Bitfield
+            let fold64 :=
+              if Nat.beq sw 64 && Nat.beq w 32 then
+                match st.defs.find? x with
+                | some (.truncVar m' n' u) =>
+                  if Nat.beq m' 64 && Nat.beq n' 32 then
+                    match st.defs.find? u with
+                    | some (.shiftVarImm w'' .lsr g sh) =>
+                      if Nat.beq w'' 64 && Nat.blt (sh + lsb) 64 then
+                        (findGprFor I true st.regs (.var g)).bind fun rg =>
+                          (bfFn .sbfx 64 rg (sh + lsb) 1 rd).map fun (c, cl) => (c, cl, false, [])
+                      else none
+                    | _ => none
+                  else none
+                | _ => none
+              else none
+            fold64 <|>
+              (findGprFor I true st.regs (.var x)).bind fun rx =>
+                (bfFn .sbfx sw rx lsb 1 rd).map fun (c, cl) => (c, cl, z32, [])
+        | _ => none
+  | _, _, _, _, _, _ => none
+
+/-- Shifted `TST` on `u &&& v` where `v` is shifted (`lhsShift = false`: `u` first). -/
+def shiftTestRun (I : Isa) (st : SymState I) (isNe : Bool) (w : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) (lhsShift : Bool) (u v : Nat) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  I.gpr.shiftTest?.bind fun fn =>
+    (asShiftOf? st.defs w v).bind fun (src, sh, k) =>
+      (findGprFor I true st.regs (.var u)).bind fun ru =>
+        (findGprFor I true st.regs (.var src)).bind fun rs =>
+          let r0 := if lhsShift then rs else ru
+          let r1 := if lhsShift then ru else rs
+          (fn isNe w r0 r1 sh k lhsShift pd).map fun (c, cl) => (c, cl, I.gpr.zeroExtBoolCmp)
+
+/-- Shifted `TST` fusion for `t == 0` / `t != 0` where `t = x &&& y`. -/
+def tryShiftTestCmp (I : Isa) (st : SymState I) (effCo : CmpOp) (w t : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) : Option (List I.Directive × FlagMask × Bool) :=
+  if !(effCo == .eq || effCo == .ne) then none
+  else match st.defs.find? t with
+    | some (.andVarVar w' x y) =>
+      if !Nat.beq w' w then none
+      else
+        shiftTestRun I st (effCo == .ne) w pd false x y <|>
+          shiftTestRun I st (effCo == .ne) w pd true y x
+    | _ => none
+
+/-- Shifted `CMN` on `u + v` where `v` is shifted (`lhsShift = false`: `u` first). -/
+def cmnSumShRun (I : Isa) (st : SymState I) (effCo : CmpOp) (w : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) (lhsShift : Bool) (u v : Nat) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  I.gpr.shiftCmnZero?.bind fun fn =>
+    (asShiftOf? st.defs w v).bind fun (src, sh, k) =>
+      (findGprFor I true st.regs (.var u)).bind fun ru =>
+        (findGprFor I true st.regs (.var src)).bind fun rs =>
+          let r0 := if lhsShift then rs else ru
+          let r1 := if lhsShift then ru else rs
+          (fn effCo w r0 r1 sh k lhsShift pd).map fun (c, cl) => (c, cl, I.gpr.zeroExtBoolCmp)
+
+/-- `CMN` sum-against-zero on `x + (y <<< sh0)`. -/
+def cmnSumVarGo (I : Isa) (st : SymState I) (effCo : CmpOp) (w x y sh0 : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) : Option (List I.Directive × FlagMask × Bool) :=
+  if !Nat.beq sh0 0 then
+    if !Nat.blt sh0 w then none
+    else
+      I.gpr.shiftCmnZero?.bind fun fn =>
+        (findGprFor I true st.regs (.var x)).bind fun rx =>
+          (findGprFor I true st.regs (.var y)).bind fun ry =>
+            (fn effCo w rx ry .lsl sh0 false pd).map fun (c, cl) => (c, cl, I.gpr.zeroExtBoolCmp)
+  else
+    cmnSumShRun I st effCo w pd false x y <|>
+      cmnSumShRun I st effCo w pd true y x <|>
+      (I.gpr.shiftCmnZero?.bind fun fn =>
+        (findGprFor I true st.regs (.var x)).bind fun rx =>
+          (findGprFor I true st.regs (.var y)).bind fun ry =>
+            (fn effCo w rx ry .lsl 0 false pd).map fun (c, cl) => (c, cl, I.gpr.zeroExtBoolCmp))
+
+/-- Immediate `CMN` sum-against-zero on `x + cImm`. -/
+def cmnImmGo (I : Isa) (st : SymState I) (effCo : CmpOp) (w x : Nat) (cImm : BitVec w)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) : Option (List I.Directive × FlagMask × Bool) :=
+  I.gpr.cmnImmZero?.bind fun fn =>
+    (findGprFor I true st.regs (.var x)).bind fun rx =>
+      (fn effCo w rx cImm pd).map fun (c, cl) => (c, cl, I.gpr.zeroExtBoolCmp)
+
+/-- `CMN` sum-against-zero fusion for `t <effCo> 0`. -/
+def tryCmnZeroCmp (I : Isa) (st : SymState I) (effCo : CmpOp) (w t : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) : Option (List I.Directive × FlagMask × Bool) :=
+  match st.defs.find? t with
+  | some (.binVarVar w' .add x y) =>
+    if Nat.beq w' w then cmnSumVarGo I st effCo w x y 0 pd else none
+  | some (.addrSum x y sh d) =>
+    if Nat.beq w 64 && d == 0#64 then cmnSumVarGo I st effCo w x y sh pd else none
+  | some (.binVarImm w' .add x c64) =>
+    if Nat.beq w' w then cmnImmGo I st effCo w x (c64.setWidth w) pd else none
+  | some (.addImm64 x c64) =>
+    if Nat.beq w 64 then cmnImmGo I st effCo w x (c64.setWidth w) pd else none
+  | _ => none
+
+/-- `CMN` negated-operand `eq`/`ne` on `other` vs `negV = -(src <sh> #k)`. -/
+def cmnNegRun (I : Isa) (st : SymState I) (co : CmpOp) (w : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) (lhsNeg : Bool) (other negV : Nat) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  if !(co == .eq || co == .ne) then none
+  else
+    I.gpr.shiftCmnNegEqNe?.bind fun fn =>
+      match st.defs.find? negV with
+      | some (.negVar w' u) =>
+        if !Nat.beq w' w then none
+        else
+          let p := (asShiftOf? st.defs w u).getD (u, .lsl, 0)
+          if !Nat.blt p.2.2 w then none
+          else
+            (findGprFor I true st.regs (.var other)).bind fun ro =>
+              (findGprFor I true st.regs (.var p.1)).bind fun rs =>
+                let r0 := if lhsNeg then rs else ro
+                let r1 := if lhsNeg then ro else rs
+                (fn co w r0 r1 p.2.1 p.2.2 lhsNeg pd).map fun (c, cl) =>
+                  (c, cl, I.gpr.zeroExtBoolCmp)
+      | _ => none
+
+/-- Lower shifted `TST` (`(x &&& (y <sh> #k)) ==/!= 0`), shifted/immediate `CMN` sum-against-zero
+(`(x + y) <co> 0`, `(x + c) <co> 0`), and `CMN` negated equality (`x ==/!= -(y <sh> #k)`). -/
+def tryExtFuseCmp (I : Isa) (st : SymState I) (co : CmpOp) (w : Nat)
+    (a b : Arg VNat (.bits w)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  if !(Nat.beq w 32 || Nat.beq w 64) then none
+  else match a, b with
+    | .var t, .imm c =>
+      if c == 0#w then tryShiftTestCmp I st co w t pd <|> tryCmnZeroCmp I st co w t pd else none
+    | .imm c, .var t =>
+      if c == 0#w then
+        tryShiftTestCmp I st co.swap w t pd <|> tryCmnZeroCmp I st co.swap w t pd
+      else none
+    | .var x, .var y =>
+      cmnNegRun I st co w pd false x y <|> cmnNegRun I st co w pd true y x
+    | _, _ => none
+
+/-- Match `.cmp co (.bits w) .bool _` and check if `shiftCmpGo` or `tryExtFuseCmp` fuses it. -/
+def tryShiftCmpFuse (I : Isa) (st : SymState I) {sig ts : List Ty} (code : OpCode sig ts)
+    (args : Tup (Arg VNat) sig) (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  match sig, ts, code, args, dsts with
+  | _, _, .cmp co (.bits w) .bool _, (a, b, ()), (pd, ()) =>
+    if !Nat.ble w 64 then none
+    else
+      (match a, b with
+       | .var x, .var y => shiftCmpGo I st co w x y pd
+       | _, _ => none) <|>
+      tryExtFuseCmp I st co w a b pd
+  | _, _, _, _, _ => none
 
 end Rega
 end LeanQbe.T

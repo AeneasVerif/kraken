@@ -220,6 +220,10 @@ theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
     pair_fallsTo_of_arm (armLoad_pureB hld) (armTarget.gprSpec.load_spec hld hrd ha hm)
   store_spec hst ha hp hs :=
     pair_fallsTo_of_arm (armStore_pureB hst) (armTarget.gprSpec.store_spec hst ha hp hs)
+  opZ_spec hfn hop ha hd hpa hwp := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armOpZ_pureB hop)
+      (armTarget.gprSpec.opZ_spec rfl hop ha hd hpa hwp)
   load_zero32 hz := fun hld hrd ha hm =>
     pair_fallsTo_of_arm (armLoad_pureB hld) (armTarget.gprSpec.load_zero32 hz hld hrd ha hm)
   load_zext hz := fun hld hrd ha hm =>
@@ -333,6 +337,38 @@ theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
     exact lift_branch_run _ hc (armCmpZeroMemZextIdxJcc_nonpair hcz) hlab hcont
       fun hc' hlab' hcont' => armTarget.gprSpec.cmpZeroMemZextIdxJcc_spec rfl hcz hc' hlab'
         hrb hri hvb hvi hm hcont'
+  opZ_zext hz hfn hop ha hd hpa hwp := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armOpZ_pureB hop)
+      (armTarget.gprSpec.opZ_zext hz rfl hop ha hd hpa hwp)
+  bitfield_spec hfn hbf hrn hrd hgn := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armBitfieldHook_pureB hbf)
+      (armTarget.gprSpec.bitfield_spec rfl hbf hrn hrd hgn)
+  selectExt_spec hfn hse hpc hra hrb hrd hgpc hga hgb := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armSelectExtHook_pureB hse)
+      (armTarget.gprSpec.selectExt_spec rfl hse hpc hra hrb hrd hgpc hga hgb)
+  shiftInvAlu_spec hfn hsi hra hrb hrd hga hgb := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armShiftInvAluHook_pureB hsi)
+      (armTarget.gprSpec.shiftInvAlu_spec rfl hsi hra hrb hrd hga hgb)
+  shiftTest_spec hfn hst hra hrb hpd hga hgb := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armShiftTest_pureB hst)
+      (armTarget.gprSpec.shiftTest_spec rfl hst hra hrb hpd hga hgb)
+  shiftCmnZero_spec hfn hcm hra hrb hpd hga hgb := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armShiftCmnZero_pureB hcm)
+      (armTarget.gprSpec.shiftCmnZero_spec rfl hcm hra hrb hpd hga hgb)
+  cmnImmZero_spec hfn hcm hra hpd hga := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armCmnImmZero_pureB hcm)
+      (armTarget.gprSpec.cmnImmZero_spec rfl hcm hra hpd hga)
+  shiftCmnNegEqNe_spec ho hfn hcm hra hrb hpd hga hgb := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armShiftCmnNegEqNeHook_pureB hcm)
+      (armTarget.gprSpec.shiftCmnNegEqNe_spec ho rfl hcm hra hrb hpd hga hgb)
 
 theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
   cmpMemZextIdx_spec hcm hb hi ha hd hgb hgi hm hpb :=

@@ -758,9 +758,10 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
     (k : TFlat rs) (hwf : k.wfCheck Γ Δ = true) :
     deferExtraNextFlat I h fn vd' ve' le nv nl ip st1 op k =
       deferExtraNext I h fn nv nl ip st1 op (denote VNat LNat k vs ls) := by
-  by_cases hmdf : I.gpr.moviDeadFlags?.isNone = true
-  · simp [deferExtraNextFlat, deferExtraNext, hmdf]
-  · have hmdf_f : I.gpr.moviDeadFlags?.isNone = false := Bool.eq_false_iff.mpr hmdf
+  by_cases hgate : (I.gpr.moviDeadFlags?.isNone && I.gpr.bitfield?.isNone) = true
+  · simp [deferExtraNextFlat, deferExtraNext, hgate]
+  · have hgate_f : (I.gpr.moviDeadFlags?.isNone && I.gpr.bitfield?.isNone) = false :=
+      Bool.eq_false_iff.mpr hgate
     have hmiss : ∀ (ts0 : List Ty) (op0 : Op VNat ts0)
         (hlet : match k with | .let_ _ _ => False | _ => True),
         false = deferExtraNext I h fn nv nl ip st1 op0 (denote VNat LNat k vs ls) := by
@@ -773,15 +774,15 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
         | let_ _ _ => cases he
         | load _ _ _ | store _ _ _ | call _ _ _ | jnz _ _ _ | jump _ _
         | ret _ | exit _ _ | hlt | group _ _ =>
-          unfold deferExtraNext; simp only [hmdf_f, Bool.false_eq_true, ↓reduceIte]
+          unfold deferExtraNext; simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
       refine denote_miss_const true false true (deferExtraNext I h fn nv nl ip st1 op0) false
         (fun e he => hnon e (by cases e <;> first | exact he | trivial)) ?_
       cases k <;> first | exact hlet | trivial | rfl
     cases ts with
-    | nil => simp [deferExtraNextFlat, deferExtraNext, hmdf_f]
+    | nil => simp [deferExtraNextFlat, deferExtraNext, hgate_f]
     | cons t0 ts' =>
       cases ts' with
-      | cons _ _ => simp [deferExtraNextFlat, deferExtraNext, hmdf_f]
+      | cons _ _ => simp [deferExtraNextFlat, deferExtraNext, hgate_f]
       | nil =>
         cases t0 with
         | bool =>
@@ -790,7 +791,7 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
             rename_i ts2
             dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
             dsimp only [deferExtraNextFlat, deferExtraNext, denote]
-            simp only [hmdf_f, Bool.false_eq_true, ↓reduceIte]
+            simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
             rw [denoteArgs_eq_flatArgs hΓ hvm op2.args hwf.1]
             have hk2 := exprFreeOfVarFlat_eq h nv k2 (CtxTypes.push (Tup.levels ts2 (nv + 1)) hΓ) hΔ
               (trieProjMatch_insertVLevels (ts := ts2) (nv := nv + 1) hvm) hlm hwf.2
@@ -799,7 +800,7 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
             rfl
           | _ =>
             dsimp only [deferExtraNextFlat]
-            simp only [hmdf_f, Bool.false_eq_true, ↓reduceIte]
+            simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
             exact hmiss [.bool] op trivial
         | bits w0 =>
           cases k with
@@ -807,55 +808,59 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
             rename_i ts2
             dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
             dsimp only [deferExtraNextFlat, deferExtraNext, denote]
-            simp only [hmdf_f, Bool.false_eq_true, ↓reduceIte]
+            simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
             rw [denoteArgs_eq_flatArgs hΓ hvm op2.args hwf.1]
             dsimp only [flatOp]
-            have hΓ2 := CtxTypes.push (Tup.levels ts2 (nv + 1)) hΓ
-            have hvm2 := trieProjMatch_insertVLevels (ts := ts2) (nv := nv + 1) hvm
-            congr 1
-            · have hk2 := exprFreeOfVarFlat_eq h nv k2 hΓ2 hΔ hvm2 hlm hwf.2
-                (nv + 1 + ts2.length) nl
-              simp only [hk2]
-              rfl
-            · cases ts2 with
-              | nil => rfl
-              | cons tb ts2' =>
-                cases ts2' with
-                | cons _ _ => cases tb <;> rfl
-                | nil =>
-                  cases tb with
-                  | bits _ | float _ | pair _ _ => rfl
-                  | bool =>
-                    cases signShiftVar? op with
-                    | none => rfl
-                    | some wx =>
-                      rcases wx with ⟨w, x⟩
-                      cases hk2 : k2 with
-                      | jnz c t e =>
-                        cases c with
-                        | imm _ => dsimp only [denote, denoteArg]
-                        | var cx =>
-                          rw [hk2] at hwf
-                          dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
-                          dsimp only [denote]
-                          rw [denoteArg_eq_flatArg hΓ2 hvm2 (.var cx) hwf.2.1.1]
-                          dsimp only [flatArg]
-                          have ht := exprFreeOfVarFlat_eq h nv t hΓ2 hΔ hvm2 hlm
-                            hwf.2.1.2 (nv + 2) (nl + 1)
-                          have he := exprFreeOfVarFlat_eq h nv e hΓ2 hΔ hvm2 hlm
-                            hwf.2.2 (nv + 2) (nl + 1)
-                          simp only [List.length_singleton] at ht he ⊢
-                          simp only [ht, he]
-                          rfl
-                      | _ =>
-                        flat_miss_var true, true, false, hk2, k2,
-                          (pushTup (Tup.levels [.bool] (nv + 1)) vs), ls
+            by_cases hmdf0 : I.gpr.moviDeadFlags?.isNone = true
+            · simp only [hmdf0, ↓reduceIte]
+            · have hmdf0_f : I.gpr.moviDeadFlags?.isNone = false := Bool.eq_false_iff.mpr hmdf0
+              simp only [hmdf0_f, Bool.false_eq_true, ↓reduceIte]
+              have hΓ2 := CtxTypes.push (Tup.levels ts2 (nv + 1)) hΓ
+              have hvm2 := trieProjMatch_insertVLevels (ts := ts2) (nv := nv + 1) hvm
+              congr 1
+              · have hk2 := exprFreeOfVarFlat_eq h nv k2 hΓ2 hΔ hvm2 hlm hwf.2
+                  (nv + 1 + ts2.length) nl
+                simp only [hk2]
+                rfl
+              · cases ts2 with
+                | nil => rfl
+                | cons tb ts2' =>
+                  cases ts2' with
+                  | cons _ _ => cases tb <;> rfl
+                  | nil =>
+                    cases tb with
+                    | bits _ | float _ | pair _ _ => rfl
+                    | bool =>
+                      cases signShiftVar? op with
+                      | none => rfl
+                      | some wx =>
+                        rcases wx with ⟨w, x⟩
+                        cases hk2 : k2 with
+                        | jnz c t e =>
+                          cases c with
+                          | imm _ => dsimp only [denote, denoteArg]
+                          | var cx =>
+                            rw [hk2] at hwf
+                            dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+                            dsimp only [denote]
+                            rw [denoteArg_eq_flatArg hΓ2 hvm2 (.var cx) hwf.2.1.1]
+                            dsimp only [flatArg]
+                            have ht := exprFreeOfVarFlat_eq h nv t hΓ2 hΔ hvm2 hlm
+                              hwf.2.1.2 (nv + 2) (nl + 1)
+                            have he := exprFreeOfVarFlat_eq h nv e hΓ2 hΔ hvm2 hlm
+                              hwf.2.2 (nv + 2) (nl + 1)
+                            simp only [List.length_singleton] at ht he ⊢
+                            simp only [ht, he]
+                            rfl
+                        | _ =>
+                          flat_miss_var true, true, false, hk2, k2,
+                            (pushTup (Tup.levels [.bool] (nv + 1)) vs), ls
           | _ =>
             dsimp only [deferExtraNextFlat]
-            simp only [hmdf_f, Bool.false_eq_true, ↓reduceIte]
+            simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
             exact hmiss [.bits w0] op trivial
         | float _ | pair _ _ =>
-          simp [deferExtraNextFlat, deferExtraNext, hmdf_f]
+          simp [deferExtraNextFlat, deferExtraNext, hgate_f]
 
 private theorem blockTrampoline?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
     (defs : Trie DefFact) (vw : Trie SlotWidth) (lid nv ip : Nat)

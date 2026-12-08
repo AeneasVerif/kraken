@@ -4,6 +4,8 @@ public import LeanQbe.T.Arm64.IselLemmas3
 public import LeanQbe.T.Arm64.IselNarrowLemmas
 public import LeanQbe.T.Arm64.IselCcmpLemmas
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
+import LeanQbe.T.Arm64.IselBitfieldLemmas
+import LeanQbe.T.Arm64.IselExtOpsLemmas
 
 /-!
 # AArch64 Scalar Instruction Selection Proofs — Part 4
@@ -1765,6 +1767,143 @@ theorem armMulAdd_spec {h : Host} {k w : Nat} {isSub : Bool} {rn rm ra rd : Reg}
       refine ⟨⟨⟨by decide, ?_⟩, fun h32 _ => absurd h32 (by decide), rfl⟩, mkFr _⟩
       simp [get_wr_same]
 
+private theorem armOfBitfieldOp_eval (op : BitfieldOp) {w : Nat} (x : BitVec w)
+    (lsb width : Nat) :
+    (armOfBitfieldOp op).eval x lsb width = op.eval x lsb width := by
+  cases op
+  · dsimp only [armOfBitfieldOp, ArmBitfieldOp.eval, BitfieldOp.eval]
+    rw [← take_zeroExtend_eq_and_armLowMask, bitvec_take_eq_setWidth,
+      BitVec.zeroExtend_eq_setWidth]
+  · rfl
+  · dsimp only [armOfBitfieldOp, ArmBitfieldOp.eval, BitfieldOp.eval]
+    rw [← take_zeroExtend_eq_and_armLowMask, bitvec_take_eq_setWidth,
+      BitVec.zeroExtend_eq_setWidth]
+
+private theorem armAluShift_eval (sh : AluShift) {w : Nat} (v : BitVec w) (k : Nat) :
+    (armAluShift sh).eval v k = sh.eval v k := by
+  cases sh <;> rfl
+
+private theorem armShiftInvAluHook_spec {fn h k w} {code : OpCode [.bits w, .bits w] [.bits w]}
+    {ra rb : Reg} {sh : AluShift} {n : Nat} {rd : Reg} {c : List Directive} {clob : FlagMask}
+    {va vb : BitVec w} {s : MachineData} {post : MachineState → Prop}
+    (hf : armGpr.shiftInvAlu? = some fn)
+    (hc : fn w code ra rb sh n rd = some (c, clob))
+    (_hra : ra ∉ armScratch) (_hrb : rb ∉ armScratch) (_hrd : rd ∉ armScratch)
+    (hga : GprHolds (armMach.getGpr s ra) (.bits w) va)
+    (hgb : GprHolds (armMach.getGpr s rb) (.bits w) vb) :
+    armMach.FallsTo armCondReads h k c (rd :: armScratch) [] clob s
+      (fun s' => code.wp (va, ~~~(sh.eval vb n), ()) (fun (res, ()) =>
+        GprHolds (armMach.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → armGpr.zeroUpper32ShiftInvAlu = true →
+          armMach.getGpr s' rd = res.setWidth 64)) ∧
+        armMach.mem s' = armMach.mem s) post := by
+  cases hf
+  have hc' : armShiftedInvBitwise? w code ra rb (armAluShift sh) n rd = some (c, clob) := by
+    cases code <;> first | cases hc | exact hc
+  rw [← armAluShift_eval sh vb n]
+  by_cases hw32 : w = 32
+  · subst hw32
+    exact fun hinf hpost =>
+      armShiftedInvBitwise_zero32 h code ra rb (armAluShift sh) n rd c clob hc' s va vb hga hgb
+        post hinf fun s' ⟨hwpS, hm, _⟩ hfr =>
+          hpost s' ⟨OpCode.wp_mono code _ (fun (res, ()) hres =>
+            ⟨AbiGprHolds.toGprHolds ⟨by decide, hres⟩, fun _ _ => hres⟩) hwpS, hm⟩ hfr
+  · exact fun hinf hpost =>
+      armShiftedInvBitwise_spec h code ra rb (armAluShift sh) n rd c clob hc' s va vb hga hgb
+        post hinf fun s' ⟨hwpS, hm, _⟩ hfr =>
+          hpost s' ⟨OpCode.wp_mono code _ (fun (res, ()) hres =>
+            ⟨hres, fun hw => absurd hw hw32⟩) hwpS, hm⟩ hfr
+
+private theorem armShiftTestHook_spec {fn h k neg w ra rb sh n lhsShift pd c clob va vb s post}
+    (hf : armGpr.shiftTest? = some fn)
+    (hc : fn neg w ra rb sh n lhsShift pd = some (c, clob))
+    (_hra : ra ∉ armScratch) (_hrb : rb ∉ armScratch) (_hpd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hga : GprHolds (armMach.getGpr s ra) (.bits w) va)
+    (hgb : GprHolds (armMach.getGpr s rb) (.bits w) vb) :
+    let lhs := if lhsShift then sh.eval va n else va
+    let rhs := if lhsShift then vb else sh.eval vb n
+    let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (lhs &&& rhs) 0#w
+    armMach.FallsTo armCondReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd res ∧
+        (armGpr.zeroExtBoolCmp = true →
+          ∀ rd, pd = .gpr rd → AbiGprHolds (armMach.getGpr s' rd) .bool res) ∧
+        FlagCmpOk armMach armGpr s' (lhs &&& rhs) 0#w true ∧
+        armMach.mem s' = armMach.mem s) post := by
+  cases hf
+  dsimp only
+  rw [← armAluShift_eval sh va n, ← armAluShift_eval sh vb n]
+  exact fun hinf hpost =>
+    armShiftedTest_spec h ra rb (armAluShift sh) n lhsShift pd c clob hc s va vb hga hgb post
+      hinf fun s' ⟨hpd, habi, _, hfc, hm⟩ hfr =>
+        hpost s' ⟨hpd, fun _ => habi, hfc, hm⟩ hfr
+
+private theorem armShiftCmnZeroHook_spec {fn h k o w ra rb sh n lhsShift pd c clob va vb s post}
+    (hf : armGpr.shiftCmnZero? = some fn)
+    (hc : fn o w ra rb sh n lhsShift pd = some (c, clob))
+    (_hra : ra ∉ armScratch) (_hrb : rb ∉ armScratch) (_hpd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hga : GprHolds (armMach.getGpr s ra) (.bits w) va)
+    (hgb : GprHolds (armMach.getGpr s rb) (.bits w) vb) :
+    let lhs := if lhsShift then sh.eval va n else va
+    let rhs := if lhsShift then vb else sh.eval vb n
+    let res := o.evalBits (lhs + rhs) 0#w
+    armMach.FallsTo armCondReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd res ∧
+        (armGpr.zeroExtBoolCmp = true →
+          ∀ rd, pd = .gpr rd → AbiGprHolds (armMach.getGpr s' rd) .bool res) ∧
+        FlagCmpOk armMach armGpr s' (lhs + rhs) 0#w true ∧
+        armMach.mem s' = armMach.mem s) post := by
+  cases hf
+  dsimp only
+  rw [← armAluShift_eval sh va n, ← armAluShift_eval sh vb n]
+  exact fun hinf hpost =>
+    armShiftedCmnZero_spec h ra rb (armAluShift sh) n lhsShift pd c clob hc s va vb hga hgb post
+      hinf fun s' ⟨hpd, habi, hfc, hm⟩ hfr =>
+        hpost s' ⟨hpd, fun _ => habi, hfc, hm⟩ hfr
+
+private theorem armCmnImmZeroHook_spec {fn h k o w ra imm pd c clob va s post}
+    (hf : armGpr.cmnImmZero? = some fn)
+    (hc : fn o w ra imm pd = some (c, clob))
+    (_hra : ra ∉ armScratch) (_hpd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hga : GprHolds (armMach.getGpr s ra) (.bits w) va) :
+    let res := o.evalBits (va + imm) 0#w
+    armMach.FallsTo armCondReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd res ∧
+        (armGpr.zeroExtBoolCmp = true →
+          ∀ rd, pd = .gpr rd → AbiGprHolds (armMach.getGpr s' rd) .bool res) ∧
+        FlagCmpOk armMach armGpr s' (va + imm) 0#w true ∧
+        armMach.mem s' = armMach.mem s) post := by
+  cases hf
+  exact fun hinf hpost =>
+    armCmnImmZero_spec h ra imm pd c clob hc s va hga post hinf fun s' ⟨hpd, habi, hfc, hm⟩ hfr =>
+      hpost s' ⟨hpd, fun _ => habi, hfc, hm⟩ hfr
+
+private theorem armShiftCmnNegEqNeHook_spec
+    {fn h k o w ra rb sh n lhsShiftNeg pd c clob va vb s post}
+    (ho : o = .eq ∨ o = .ne)
+    (hf : armGpr.shiftCmnNegEqNe? = some fn)
+    (hc : fn o w ra rb sh n lhsShiftNeg pd = some (c, clob))
+    (_hra : ra ∉ armScratch) (_hrb : rb ∉ armScratch) (_hpd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hga : GprHolds (armMach.getGpr s ra) (.bits w) va)
+    (hgb : GprHolds (armMach.getGpr s rb) (.bits w) vb) :
+    let lhs := if lhsShiftNeg then -(sh.eval va n) else va
+    let rhs := if lhsShiftNeg then vb else -(sh.eval vb n)
+    let res := o.evalBits lhs rhs
+    armMach.FallsTo armCondReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd res ∧
+        (armGpr.zeroExtBoolCmp = true →
+          ∀ rd, pd = .gpr rd → AbiGprHolds (armMach.getGpr s' rd) .bool res) ∧
+        armMach.mem s' = armMach.mem s) post := by
+  cases hf
+  dsimp only [armShiftCmnNegEqNeHook] at hc
+  have hcond : (o == .eq || o == .ne) = true := by rcases ho with rfl | rfl <;> rfl
+  simp only [hcond, ↓reduceIte] at hc
+  dsimp only
+  rw [← armAluShift_eval sh va n, ← armAluShift_eval sh vb n]
+  exact fun hinf hpost =>
+    armShiftedCmnNeg_eqNe_spec h ho ra rb (armAluShift sh) n lhsShiftNeg pd c clob hc s va vb
+      hga hgb post hinf fun s' ⟨hpd, habi, hm⟩ hfr =>
+        hpost s' ⟨hpd, fun _ => habi, hm⟩ hfr
+
 /-- Verified AArch64 scalar `GprTarget` specification. -/
 theorem armGprSpec : GprTarget armMach armGpr armScratch where
   negCond_reads := armNegCond_reads; negCond_eval s c := armNegCond_interp c s.status
@@ -1826,6 +1965,27 @@ theorem armGprSpec : GprTarget armMach armGpr armScratch where
     cases hf; exact armCmpZeroMemJcc_spec hc hi hl ha hm hk
   cmpZeroMemZextIdxJcc_spec hf hc hi hl hrb hri hvb hvi hm hk := by
     cases hf; exact armCmpZeroMemZextIdxJcc_spec hc hi hl hrb hri hvb hvi hm hk
+  opZ_spec hf hc hga hgd hargs hwp := by
+    cases hf; exact armOpZ_spec hc hga hgd hargs hwp
+  opZ_zext _ hf hc hga hgd hargs hwp := by
+    cases hf; exact armOpZ_zext hc hga hgd hargs hwp
+  bitfield_spec := fun {fn h k op w rn lsb width rd c clob vx s post}
+      hf hc _ _ hrn => by
+    cases hf
+    dsimp only
+    rw [← armOfBitfieldOp_eval op vx lsb width]
+    exact @armBitfield_spec h k w (armOfBitfieldOp op) rn lsb width rd c clob vx s post hc hrn
+  selectExt_spec := fun {fn h k isInv n pc ra rb opFirst rd c clob vc va vb s post}
+      hf hc _ _ _ _ hpc hra hrb => by
+    cases hf
+    cases isInv
+    · exact @armSelectInc_spec h k n pc ra rb opFirst rd c clob vc va vb s post hc hpc hra hrb
+    · exact @armSelectInv_spec h k n pc ra rb opFirst rd c clob vc va vb s post hc hpc hra hrb
+  shiftInvAlu_spec := @armShiftInvAluHook_spec
+  shiftTest_spec := @armShiftTestHook_spec
+  shiftCmnZero_spec := @armShiftCmnZeroHook_spec
+  cmnImmZero_spec := @armCmnImmZeroHook_spec
+  shiftCmnNegEqNe_spec := @armShiftCmnNegEqNeHook_spec
 
 /-! ## 3. `armOp_noLab` for downstream `Rega.LabelClean` -/
 
@@ -2144,5 +2304,51 @@ theorem armMulAdd_pureB {w : Nat} {isSub : Bool} {rn rm ra rd : Reg}
   simp only [Option.some.injEq, Prod.mk.injEq] at hci
   rcases hci with ⟨rfl, rfl⟩
   cases isSub <;> exact (PureIns.single rfl).emitClean (by decide)
+
+theorem armBitfieldHook_pureB {op : BitfieldOp} {w : Nat} {rn : Reg} {lsb width : Nat}
+    {rd : Reg} {c : List Directive} {cl : FlagMask}
+    (h : armBitfieldHook op w rn lsb width rd = some (c, cl)) : PureB c := by
+  have hb := armBitfield?_pureB h
+  refine ⟨hb.1, fun d hd => ?_⟩
+  have h1 := hb.2 d hd
+  cases d with
+  | instr ins =>
+    rcases ins with ⟨_, oper⟩
+    cases oper <;> first | contradiction | rfl
+  | _ => cases h1
+
+theorem armSelectExtHook_pureB {isInv : Bool} {n : Nat} {pc : PArg Reg Empty ArmCond .bool}
+    {ra rb : Reg} {opFirst : Bool} {rd : Reg} {c : List Directive} {cl : FlagMask}
+    (h : armSelectExtHook isInv n pc ra rb opFirst rd = some (c, cl)) : PureB c :=
+  armSelectExt_pure h
+
+theorem armShiftInvAluHook_pureB {w : Nat} {code : OpCode [.bits w, .bits w] [.bits w]}
+    {ra rb : Reg} {sh : AluShift} {n : Nat} {rd : Reg} {c : List Directive} {cl : FlagMask}
+    (h : armShiftInvAluHook w code ra rb sh n rd = some (c, cl)) : PureB c := by
+  cases code <;> first | cases h | exact armShiftedInvBitwise_pure h
+
+theorem armShiftTest_pureB {neg : Bool} {w : Nat} {ra rb : Reg} {sh : AluShift} {n : Nat}
+    {lhsShift : Bool} {pd : PDst Reg Empty ArmCond .bool} {c : List Directive} {cl : FlagMask}
+    (h : armShiftTest neg w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  armShiftedTest_pure h
+
+theorem armShiftCmnZero_pureB {o : CmpOp} {w : Nat} {ra rb : Reg} {sh : AluShift} {n : Nat}
+    {lhsShift : Bool} {pd : PDst Reg Empty ArmCond .bool} {c : List Directive} {cl : FlagMask}
+    (h : armShiftCmnZero o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  armShiftedCmnZero_pure h
+
+theorem armCmnImmZero_pureB {o : CmpOp} {w : Nat} {ra : Reg} {imm : BitVec w}
+    {pd : PDst Reg Empty ArmCond .bool} {c : List Directive} {cl : FlagMask}
+    (h : armCmnImmZero? o w ra imm pd = some (c, cl)) : PureB c :=
+  armCmnImmZero_pure h
+
+theorem armShiftCmnNegEqNeHook_pureB {o : CmpOp} {w : Nat} {ra rb : Reg} {sh : AluShift}
+    {n : Nat} {lhsShiftNeg : Bool} {pd : PDst Reg Empty ArmCond .bool} {c : List Directive}
+    {cl : FlagMask}
+    (h : armShiftCmnNegEqNeHook o w ra rb sh n lhsShiftNeg pd = some (c, cl)) : PureB c := by
+  dsimp only [armShiftCmnNegEqNeHook] at h
+  split at h
+  · exact armShiftedCmnNeg_pure h
+  · cases h
 
 end LeanQbe.T.Arm64

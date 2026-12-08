@@ -429,7 +429,7 @@ end
 def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     (vd' : Nat) (ve' : Trie Nat) (le : List Nat) (nv nl ip : Nat)
     (st1 : SymState I) {ts : List Ty} (op : Op VNat ts) (k : TFlat rs) : Bool :=
-  if I.gpr.moviDeadFlags?.isNone then false
+  if I.gpr.moviDeadFlags?.isNone && I.gpr.bitfield?.isNone then false
   else
     match ts, k with
     | [.bool], .let_ (ts := ts2) op2 k2 =>
@@ -438,7 +438,7 @@ def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
       let ve2 := insertVLevels ts2.length vd' (nv + 1) ve'
       match recordBoolDef st1.defs op.code op.args with
       | some df@(.testBitVar _ _ _ mask) =>
-        if mask != 1#64 then false
+        if I.gpr.bitfield?.isNone && mask != 1#64 then false
         else match stepPre I h (ip + 1) { st1 with defs := st1.defs.insert nv df } with
           | some (_, stAfter) =>
             match resolveDsts I h ts2 (nv + 1) with
@@ -449,6 +449,8 @@ def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
           | none => false
       | _ => false
     | [.bits w0], .let_ (ts := ts2) op2 k2 =>
+      if I.gpr.moviDeadFlags?.isNone then false
+      else
       let op2' := flatOp vd' ve' op2
       let vd2 := vd' + ts2.length
       let ve2 := insertVLevels ts2.length vd' (nv + 1) ve'

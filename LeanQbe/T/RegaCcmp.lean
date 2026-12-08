@@ -33,27 +33,66 @@ def asNegOf? (defs : Trie DefFact) (w : Nat) : Arg VNat (.bits w) → Option (Na
     | _ => some (v, false)
   | .imm _ => none
 
-/-- Lower `select (.bits w) c x (-x)` or `select (.bits w) c (-x) x` via `I.gpr.selectNeg?`. -/
+/-- Match `a` as `y + 1` (`some (false, y)`) or `~~~y` (`some (true, y)`) at width `w`. -/
+def asIncOrInv? (defs : Trie DefFact) (w : Nat) : Arg VNat (.bits w) → Option (Bool × Nat)
+  | .var v =>
+    match defs.find? v with
+    | some (.addImm64 x d) => if Nat.beq w 64 && d == 1#64 then some (false, x) else none
+    | some (.binVarImm w' .add x c64) =>
+      if Nat.beq w' w && c64.setWidth w == 1#w then some (false, x) else none
+    | some (.binVarImm w' .sub x c64) =>
+      if Nat.beq w' w && c64.setWidth w == ~~~0#w then some (false, x) else none
+    | some (.binVarImm w' .xor x c64) =>
+      if Nat.beq w' w && c64.setWidth w == ~~~0#w then some (true, x) else none
+    | _ => none
+  | .imm _ => none
+
+/-- Lower `select (.bits w) c ra (rb + 1)` / `select (.bits w) c ra (~rb)` (either operand order,
+including `ra = rb` for `CINC`/`CINV`) via `I.gpr.selectExt?` (`CSINC`/`CSINV`). -/
+def trySelectExt (I : Isa) (st : SymState I) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  match I.gpr.selectExt?, sig, ts, code, args, dsts with
+  | some selExtFn, _, _, .select (.bits w), (c, a, b, ()), (.gpr rd, ()) =>
+    if ![8, 16, 32, 64].contains w then none
+    else
+      let go (opFirst : Bool) (baseArg opArg : Arg VNat (.bits w)) :
+          Option (List I.Directive × FlagMask × Bool) :=
+        match baseArg, asIncOrInv? st.defs w opArg with
+        | .var xa, some (isInv, yb) =>
+          (findGprFor I true st.regs (.var xa)).bind fun ra =>
+            (findGprFor I true st.regs (.var yb)).bind fun rb =>
+              tryArg I st [] .bool c fun pc =>
+                (selExtFn isInv w pc ra rb opFirst rd).map fun (dirs, cl) =>
+                  (dirs, cl, Nat.beq w 32 && I.gpr.zeroUpper32SelectExt)
+        | _, _ => none
+      go false a b <|> go true b a
+  | _, _, _, _, _, _ => none
+
+/-- Lower `select (.bits w) c x (-x)` / `(-x) x` via `I.gpr.selectNeg?`, or `ra` vs `rb + 1` /
+`~~~rb` via `trySelectExt` (`CSINC`/`CINC`/`CSINV`/`CINV`). -/
 def trySelectNeg (I : Isa) (st : SymState I) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
     Option (List I.Directive × FlagMask × Bool) :=
-  match I.gpr.selectNeg?, sig, ts, code, args, dsts with
-  | some selNegFn, _, _, .select (.bits w), (c, a, b, ()), (.gpr rd, ()) =>
-    if ![8, 16, 32, 64].contains w then none
-    else
-      let pair? := match asNegOf? st.defs w a, asNegOf? st.defs w b with
-        | some (xa, false), some (xb, true) =>
-          if Nat.beq xa xb then some (xa, false) else none
-        | some (xa, true), some (xb, false) =>
-          if Nat.beq xa xb then some (xa, true) else none
-        | _, _ => none
-      pair?.bind fun (x, negFirst) =>
-        (findGprFor I true st.regs (.var x)).bind fun rx =>
-          tryArg I st [] .bool c fun pc =>
-            (selNegFn w pc rx negFirst rd).map fun (code, cl) =>
-              (code, cl, Nat.beq w 32 && I.gpr.zeroUpper32SelectNeg)
-  | _, _, _, _, _, _ => none
+  (match I.gpr.selectNeg?, sig, ts, code, args, dsts with
+   | some selNegFn, _, _, .select (.bits w), (c, a, b, ()), (.gpr rd, ()) =>
+     if ![8, 16, 32, 64].contains w then none
+     else
+       let pair? := match asNegOf? st.defs w a, asNegOf? st.defs w b with
+         | some (xa, false), some (xb, true) =>
+           if Nat.beq xa xb then some (xa, false) else none
+         | some (xa, true), some (xb, false) =>
+           if Nat.beq xa xb then some (xa, true) else none
+         | _, _ => none
+       pair?.bind fun (x, negFirst) =>
+         (findGprFor I true st.regs (.var x)).bind fun rx =>
+           tryArg I st [] .bool c fun pc =>
+             (selNegFn w pc rx negFirst rd).map fun (code, cl) =>
+               (code, cl, Nat.beq w 32 && I.gpr.zeroUpper32SelectNeg)
+   | _, _, _, _, _, _ => none) <|>
+  trySelectExt I st code args dsts
 
 /-! ## 2. Conditional Compare (`CCMP`/`CCMN`) Chain Helpers -/
 

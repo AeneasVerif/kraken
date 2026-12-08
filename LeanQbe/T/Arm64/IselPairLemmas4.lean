@@ -1539,8 +1539,29 @@ theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
           | paired d1 d2 dp hpair =>
             simp only [hch] at hspec
             rw [hget_o, Option.some.injEq] at hspec
-            rcases hspec with ⟨hd1, _, _⟩; subst hd1
-            have := (pairStep_isPairMemDir hpair).1; simp [hnm] at this
+            rcases hspec with ⟨hd1, _, hnext⟩; subst hd1
+            have ⟨hm1_or, hm2⟩ := pairStep_isPairMemDir hpair
+            rcases hm1_or with hm1 | hmid1
+            · simp [hnm] at hm1
+            obtain ⟨hoff1, _, _, _, _, _, _, _, hch', hflat2, _⟩ :=
+              mapChunksPos_inPair_spec _ (off + 1) cIdx pIdx hnext
+            rw [hch] at hch'; cases hch'
+            rcases hmid with hmidF | ⟨r, hall, dLast, hlastGet, hlastMid⟩
+            · simp [hmidF] at hmid1
+            cases r with
+            | zero =>
+              simp only [Nat.add_zero, hget, Option.some.injEq] at hlastGet; subst hlastGet
+              simp [hlastMid] at hmid1
+            | succ r' =>
+              obtain ⟨dNext, hnextGet, hnextNm⟩ := hall 1 (by omega)
+              have hlt1 : off + 1 < hp.origCode.length := by omega
+              have hget2 : (origProg hp)[idx + 1]? = some d2 := by
+                have := List.isInfixAt_iff_getElem?.mp (origCode_infix_origProg hp) (off + 1) hlt1
+                rw [pairChunks_orig, List.getElem?_eq_getElem hlt1] at hflat2
+                rw [show hp.k0 + (off + 1) = idx + 1 from by omega] at this
+                simpa [hflat2] using this
+              rw [hnextGet, Option.some.injEq] at hget2; subst hget2
+              simp [hnextNm] at hm2
           | paired3 d1 d2 d3 dp1 dp2 hpair3 =>
             simp only [hch] at hspec
             rw [hget_o, Option.some.injEq] at hspec

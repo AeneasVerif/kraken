@@ -207,6 +207,16 @@ def AluShift.eval {w : Nat} : AluShift → BitVec w → Nat → BitVec w
   | .lsr, v, k => v >>> k
   | .asr, v, k => v.sshiftRight k
 
+/-- Unary bitfield extract/insert operations for `GprIsa.bitfield?` (`UBFX`/`SBFX`/`UBFIZ`). -/
+inductive BitfieldOp
+  | ubfx | sbfx | ubfiz
+  deriving DecidableEq, Repr, BEq
+
+def BitfieldOp.eval {w : Nat} : BitfieldOp → BitVec w → Nat → Nat → BitVec w
+  | .ubfx,  x, lsb, width => ((x >>> lsb).setWidth width).setWidth w
+  | .sbfx,  x, lsb, width => ((x >>> lsb).setWidth width).signExtend w
+  | .ubfiz, x, lsb, width => ((x.setWidth width).setWidth w) <<< lsb
+
 inductive AddrArg (Reg : Type) where
   | baseDisp (base : Reg) (disp : Int64 := 0)
   | baseIdxDisp (base idx : Reg) (scale : AddrScale := .s1) (disp : Int64 := 0)
@@ -609,6 +619,36 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
   instead of `preferRegImm?` when present. -/
   preferRegImmArg? :
     Option ({sig rs : List Ty} → OpCode sig rs → Nat → Nat → BitVec 64 → Bool) := none
+  /-- Predicate certifying `opZ?` produces `PDstHoldsZ` (zero-extended `.gprZ`) on all GPR
+  destinations (e.g. `addc`/`subb` sum and `.bool` carry-out). -/
+  zeroExtOpZ : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg VReg Cond) sig →
+    Tup (PDst Reg VReg Cond) rs → Bool := fun _ _ _ => false
+  /-- Optional unary bitfield extract/insert lowering (`UBFX`/`SBFX`/`UBFIZ`). -/
+  bitfield? : Option (BitfieldOp → (w : Nat) → Reg → (lsb width : Nat) → Reg →
+    Option (List Directive × FlagMask)) := none
+  zeroUpper32Bitfield : Bool := false
+  /-- Optional conditional select with increment (`isInv = false`: `rb + 1`) or bitwise NOT
+  (`isInv = true`: `~~~rb`), selecting `op(rb)` vs `ra` (`CSINC`/`CINC`/`CSINV`/`CINV`). -/
+  selectExt? : Option ((isInv : Bool) → (n : Nat) → PArg Reg VReg Cond .bool →
+    Reg → Reg → (opFirst : Bool) → Reg → Option (List Directive × FlagMask)) := none
+  zeroUpper32SelectExt : Bool := false
+  /-- Optional shifted inverted-second-operand bitwise lowering (`ra <op> ~~~(rb <sh> #k)`). -/
+  shiftInvAlu? : Option ((w : Nat) → OpCode [.bits w, .bits w] [.bits w] → Reg → Reg →
+    AluShift → Nat → Reg → Option (List Directive × FlagMask)) := none
+  zeroUpper32ShiftInvAlu : Bool := false
+  /-- Optional shifted register bit-test `(lhs &&& rhs) ==/!= 0` (`TST` with shifted operand). -/
+  shiftTest? : Option ((neg : Bool) → (w : Nat) → Reg → Reg → AluShift → Nat →
+    (lhsShift : Bool) → PDst Reg VReg Cond .bool → Option (List Directive × FlagMask)) := none
+  /-- Optional shifted sum-against-zero compare `(lhs + rhs) <o> 0` (`CMN` shifted). -/
+  shiftCmnZero? : Option (CmpOp → (w : Nat) → Reg → Reg → AluShift → Nat →
+    (lhsShift : Bool) → PDst Reg VReg Cond .bool → Option (List Directive × FlagMask)) := none
+  /-- Optional immediate sum-against-zero compare `(ra + c) <o> 0` (`CMN` immediate). -/
+  cmnImmZero? : Option (CmpOp → (w : Nat) → Reg → BitVec w → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask)) := none
+  /-- Optional shifted negated-operand equality compare (`o ∈ {.eq, .ne}`: `ra ==/!= -(rb <sh> #k)`
+  or `-(ra <sh> #k) ==/!= rb` via `CMN`). -/
+  shiftCmnNegEqNe? : Option (CmpOp → (w : Nat) → Reg → Reg → AluShift → Nat →
+    (lhsShiftNeg : Bool) → PDst Reg VReg Cond .bool → Option (List Directive × FlagMask)) := none
 
 /-- Live-GPR preference for the `n`-bit immediate `c64` at argument `idx` of `code`
 (`preferRegImmArg?`, falling back to the position-independent `preferRegImm?`). -/
@@ -895,6 +935,16 @@ variable {R V C D : Type} (M : Machine R V C D)
   | t, .gpr r, v => GprHolds (M.getGpr s r) t v
   | t, .vec vr, v => VecHolds (M.getVec s vr) t v
   | .bool, .flag c, b => M.evalCond s c = b
+
+@[expose] def PDstHoldsZ (s : M.MData) : (t : Ty) → PDst R V C t → Val t → Prop
+  | t, .gpr r, v => AbiGprHolds (M.getGpr s r) t v
+  | t, pd, v => M.PDstHolds s t pd v
+
+theorem PDstHoldsZ.toPDstHolds {s : M.MData} {t : Ty} {pd : PDst R V C t} {v : Val t}
+    (h : M.PDstHoldsZ s t pd v) : M.PDstHolds s t pd v := by
+  cases pd with
+  | gpr _ => exact AbiGprHolds.toGprHolds h
+  | vec _ | flag _ => exact h
 
 @[expose] def AbiHolds (s : M.MData) : (t : Ty) → AbiReg R V t → Val t → Prop
   | t, .gpr r, v => AbiGprHolds (M.getGpr s r) t v
@@ -1490,6 +1540,98 @@ structure GprTargetHooksExt {R V C D : Type} (M : Machine R V C D) (g : GprIsa R
       (co.evalBits va 0#w = true → M.Run h j s' post) ∧
       (co.evalBits va 0#w = false → M.Run h (k + c.length) s' post)) →
     M.Run h k s post := by intros; contradiction
+  opZ_zext : ∀ {fn h k isZ sig rs} {code : OpCode sig rs}
+      {pas : Tup (PArg R V C) sig} {dsts : Tup (PDst R V C) rs} {vh c clob vs P s post},
+    g.zeroExtOpZ code pas dsts = true →
+    g.opZ? = some fn → fn isZ code pas dsts vh = some (c, clob) →
+    (∀ r ∈ tupArgGprs pas, r ∉ scratch) → (∀ r ∈ tupDstGprs dsts, r ∉ scratch) →
+    TRel (M.PArgHoldsZ isZ s) pas vs → code.wp vs P →
+    M.FallsTo g.condReads h k c (tupDstGprs dsts ++ scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (M.PDstHoldsZ s') dsts rvs) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  bitfield_spec : ∀ {fn h k op w rn lsb width rd c clob vx s post},
+    g.bitfield? = some fn → fn op w rn lsb width rd = some (c, clob) →
+    rn ∉ scratch → rd ∉ scratch →
+    GprHolds (M.getGpr s rn) (.bits w) vx →
+    let res : BitVec w := op.eval vx lsb width
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => GprHolds (M.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → g.zeroUpper32Bitfield = true → M.getGpr s' rd = res.setWidth 64) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  selectExt_spec : ∀ {fn h k isInv n pc ra rb opFirst rd c clob vc va vb s post},
+    g.selectExt? = some fn → fn isInv n pc ra rb opFirst rd = some (c, clob) →
+    (∀ r ∈ pc.gprs, r ∉ scratch) → ra ∉ scratch → rb ∉ scratch → rd ∉ scratch →
+    M.PArgHolds s .bool pc vc →
+    GprHolds (M.getGpr s ra) (.bits n) va → GprHolds (M.getGpr s rb) (.bits n) vb →
+    let vop : BitVec n := if isInv then ~~~vb else vb + 1#n
+    let res : BitVec n :=
+      if vc then (if opFirst then vop else va) else (if opFirst then va else vop)
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => GprHolds (M.getGpr s' rd) (.bits n) res ∧
+        (n = 32 → g.zeroUpper32SelectExt = true → M.getGpr s' rd = res.setWidth 64) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  shiftInvAlu_spec : ∀ {fn h k w code ra rb sh n rd c clob va vb s post},
+    g.shiftInvAlu? = some fn → fn w code ra rb sh n rd = some (c, clob) →
+    ra ∉ scratch → rb ∉ scratch → rd ∉ scratch →
+    GprHolds (M.getGpr s ra) (.bits w) va → GprHolds (M.getGpr s rb) (.bits w) vb →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => code.wp (va, ~~~(sh.eval vb n), ()) (fun (res, ()) =>
+        GprHolds (M.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → g.zeroUpper32ShiftInvAlu = true → M.getGpr s' rd = res.setWidth 64)) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  shiftTest_spec : ∀ {fn h k neg w ra rb sh n lhsShift pd c clob va vb s post},
+    g.shiftTest? = some fn → fn neg w ra rb sh n lhsShift pd = some (c, clob) →
+    ra ∉ scratch → rb ∉ scratch → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s ra) (.bits w) va → GprHolds (M.getGpr s rb) (.bits w) vb →
+    let lhs := if lhsShift then sh.eval va n else va
+    let rhs := if lhsShift then vb else sh.eval vb n
+    let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (lhs &&& rhs) 0#w
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd res ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        FlagCmpOk M g s' (lhs &&& rhs) 0#w true ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  shiftCmnZero_spec : ∀ {fn h k o w ra rb sh n lhsShift pd c clob va vb s post},
+    g.shiftCmnZero? = some fn → fn o w ra rb sh n lhsShift pd = some (c, clob) →
+    ra ∉ scratch → rb ∉ scratch → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s ra) (.bits w) va → GprHolds (M.getGpr s rb) (.bits w) vb →
+    let lhs := if lhsShift then sh.eval va n else va
+    let rhs := if lhsShift then vb else sh.eval vb n
+    let res := o.evalBits (lhs + rhs) 0#w
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd res ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        FlagCmpOk M g s' (lhs + rhs) 0#w true ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  cmnImmZero_spec : ∀ {fn h k o w ra imm pd c clob va s post},
+    g.cmnImmZero? = some fn → fn o w ra imm pd = some (c, clob) →
+    ra ∉ scratch → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s ra) (.bits w) va →
+    let res := o.evalBits (va + imm) 0#w
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd res ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        FlagCmpOk M g s' (va + imm) 0#w true ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  shiftCmnNegEqNe_spec : ∀ {fn h k o w ra rb sh n lhsShiftNeg pd c clob va vb s post},
+    (o = .eq ∨ o = .ne) →
+    g.shiftCmnNegEqNe? = some fn → fn o w ra rb sh n lhsShiftNeg pd = some (c, clob) →
+    ra ∉ scratch → rb ∉ scratch → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s ra) (.bits w) va → GprHolds (M.getGpr s rb) (.bits w) vb →
+    let lhs := if lhsShiftNeg then -(sh.eval va n) else va
+    let rhs := if lhsShiftNeg then vb else -(sh.eval vb n)
+    let res := o.evalBits lhs rhs
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd res ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 /-- Complete scalar GPR target contract combining `GprTargetCore`, `GprTargetHooks`, and
 `GprTargetHooksExt`. -/

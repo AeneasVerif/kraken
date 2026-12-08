@@ -156,7 +156,39 @@ def pairLoadAux? (w : RegWidth) (r1 : RegOrZr w) (b1 : RegOrSp .W64) (o1 : Int64
   else
     none
 
-/-- Single-step adjacency matcher combining two `STR`s into `STP` or two `LDR`s into `LDP`. -/
+/-- Exact flag-free 32-bit self-move `ORR wd, wzr, wd` (`mov wd, wd`). -/
+def mkSelfMov32 (d : XReg) : Directive :=
+  .instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
+    { reg := .low (.reg d) .W32, amount := 0, shift := .LSL }⟩
+
+/-- True iff `dir` is `ORR wd, wzr, wd` (`mov wd, wd`) for `d`. -/
+def isSelfMov32Reg (d : XReg) : Directive → Bool
+  | .instr ⟨.W32, .ORR_s (.low (.reg d1) .W32) (.low .XZR .W32)
+      { reg := .low (.reg d2) .W32, amount := amt, shift := .LSL }⟩ =>
+    decide (d1 = d ∧ d2 = d ∧ amt = 0)
+  | _ => false
+
+/-- True iff `dir` is `ORR wd, wzr, wd` for some `d : XReg`. -/
+def isSelfMov32 : Directive → Bool
+  | .instr ⟨.W32, .ORR_s (.low (.reg d1) .W32) (.low .XZR .W32)
+      { reg := .low (.reg d2) .W32, amount := amt, shift := .LSL }⟩ =>
+    decide (d1 = d2 ∧ amt = 0)
+  | _ => false
+
+/-- Elide a trailing `ORR wd, wzr, wd` immediately after a 64-bit `AND_i` with an unsigned 32-bit
+mask (`0 ≤ imm < 2^32`) or a 64-bit `UBFM` extract of `≤ 32` bits (`immr ≤ imms ≤ 63` and
+`imms < immr + 32`), both of which already clear bits `32..63` of `xd`. -/
+def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
+  match d1 with
+  | .instr ⟨.W64, .AND_i (.low (.reg d) .W64) _ (.int64 imm)⟩ =>
+    if 0 ≤ imm.toInt ∧ imm.toInt < 2 ^ 32 ∧ isSelfMov32Reg d d2 = true then some d1 else none
+  | .instr ⟨.W64, .UBFM (.low (.reg d) .W64) _ immr imms⟩ =>
+    if immr ≤ imms ∧ imms ≤ 63 ∧ imms < immr + 32 ∧ isSelfMov32Reg d d2 = true then some d1
+    else none
+  | _ => none
+
+/-- Single-step adjacency matcher combining two `STR`s into `STP`, two `LDR`s into `LDP`, or
+eliding a redundant 32-bit self-`ORR` after a upper-32-zeroing 64-bit `AND_i`/`UBFM`. -/
 def pairStep? (d1 d2 : Directive) : Option Directive :=
   match pairCand? d1, pairCand? d2 with
   | some (.store .W64 s1 b1 o1), some (.store .W64 s2 b2 o2) =>
@@ -167,7 +199,7 @@ def pairStep? (d1 d2 : Directive) : Option Directive :=
       pairLoadAux? .W64 r1 b1 o1 r2 b2 o2
   | some (.load .W32 r1 b1 o1), some (.load .W32 r2 b2 o2) =>
       pairLoadAux? .W32 r1 b1 o1 r2 b2 o2
-  | _, _ => none
+  | _, _ => selfOrrStep? d1 d2
 
 /-- Convert a memory-extend shift amount (`E0..E3`) to the matching arithmetic `ExtendAmount`. -/
 def memExtToExt : MemExtendAmount → ExtendAmount
@@ -1191,11 +1223,12 @@ theorem pairChunks_paired (ds : List Directive) :
   cases ds with | nil => rfl | cons _ _ => exact pairChunksAux_paired _ _
 
 /-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?`, `d1`/`d3` of `pairStep3?` or
-`d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`). -/
+`d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`) or the elided
+`ORR wd, wzr, wd` second operand of `selfOrrStep?`. -/
 @[expose] def isPairMemDir : Directive → Bool
   | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
   | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
-  | _ => false
+  | d => isSelfMov32 d
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
@@ -1277,21 +1310,88 @@ private theorem pairLoadAux_isInstr {w : RegWidth} {r1 r2 : RegOrZr w}
   dsimp only [pairLoadAux?] at h; split at h <;> try (cases h; done)
   cases ho : pairOffsets? w o1 o2 <;> simp [ho] at h; exact ⟨_, h.symm⟩
 
+theorem isSelfMov32Reg_props {d : XReg} {dir : Directive} (h : isSelfMov32Reg d dir = true) :
+    dir = mkSelfMov32 d ∧ (∃ i, dir = .instr i) ∧ isPairMemDir dir = true := by
+  cases dir with
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W64 => cases h
+    | W32 =>
+      cases op with
+      | ORR_s dst rn sr =>
+        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
+        rcases sr with ⟨⟨rs, _⟩, amt, shft⟩
+        cases rd <;> cases rn0 <;> cases rs <;> cases shft <;> try (cases h; done)
+        simp only [isSelfMov32Reg, decide_eq_true_eq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        exact ⟨rfl, ⟨_, rfl⟩, by simp [isPairMemDir, isSelfMov32]⟩
+      | _ => cases h
+  | _ => cases h
+
+theorem selfOrrStep_props {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    dp = d1 ∧ (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧
+    isPairMidDir d1 = true ∧ isPairMemDir d2 = true := by
+  cases d1 with
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | AND_i dst rn ce =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> cases ce <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i hcond; cases h
+        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hcond.2.2
+        exact ⟨rfl, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | UBFM dst rn immr imms =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> try (cases h; done)
+        dsimp only [selfOrrStep?] at h
+        split at h <;> try (cases h; done)
+        rename_i hcond; cases h
+        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hcond.2.2.2
+        exact ⟨rfl, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | _ => cases h
+  | _ => cases h
+
 theorem pairStep_isInstr {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := by
+  have fallback : selfOrrStep? d1 d2 = some dp →
+      (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := fun hs => by
+    obtain ⟨rfl, hi1, hi2, _, _⟩ := selfOrrStep_props hs
+    exact ⟨hi1, hi2, hi1⟩
   dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 with | none => simp [hc1] at h | some c1 =>
-  cases hc2 : pairCand? d2 with | none => simp [hc1, hc2] at h | some c2 =>
-  refine ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, ?_⟩; simp only [hc1, hc2] at h
-  cases c1 <;> cases c2 <;> try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2) <;>
-    first | exact pairStoreAux_isInstr h | exact pairLoadAux_isInstr h | cases h
+  cases hc1 : pairCand? d1 with
+  | none => simp only [hc1] at h; exact fallback h
+  | some c1 =>
+    cases hc2 : pairCand? d2 with
+    | none => simp only [hc1, hc2] at h; exact fallback h
+    | some c2 =>
+      simp only [hc1, hc2] at h
+      cases c1 <;> cases c2 <;> try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2) <;>
+        first
+          | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairStoreAux_isInstr h⟩
+          | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairLoadAux_isInstr h⟩
+          | exact fallback h
 
 theorem pairStep_isPairMemDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
-    isPairMemDir d1 = true ∧ isPairMemDir d2 = true := by
+    (isPairMemDir d1 = true ∨ isPairMidDir d1 = true) ∧ isPairMemDir d2 = true := by
+  have fallback : selfOrrStep? d1 d2 = some dp →
+      (isPairMemDir d1 = true ∨ isPairMidDir d1 = true) ∧ isPairMemDir d2 = true := fun hs => by
+    obtain ⟨_, _, _, hmid1, hm2⟩ := selfOrrStep_props hs
+    exact ⟨.inr hmid1, hm2⟩
   dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 with | none => simp [hc1] at h | some _ =>
-  cases hc2 : pairCand? d2 with | none => simp [hc1, hc2] at h | some _ =>
-  exact ⟨pairCand_isPairMemDir hc1, pairCand_isPairMemDir hc2⟩
+  cases hc1 : pairCand? d1 with
+  | none => simp only [hc1] at h; exact fallback h
+  | some c1 =>
+    cases hc2 : pairCand? d2 with
+    | none => simp only [hc1, hc2] at h; exact fallback h
+    | some c2 =>
+      exact ⟨.inl (pairCand_isPairMemDir hc1), pairCand_isPairMemDir hc2⟩
 
 private theorem pairAux_map_isInstr {x : Option Directive} {d2 dp1 dp2 : Directive}
     (h : x.map (d2, ·) = some (dp1, dp2)) (hi : ∀ dp, x = some dp → ∃ ip, dp = .instr ip) :

@@ -349,36 +349,41 @@ theorem pairStep_effects_iff {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some 
     (post : MachineState → Prop) :
     (d1.interp s p1 (fun s₁ => d2.interp s₁ p2 next jmp2) jmp1).All post ↔
     (dp.interp s p next jmp).All post := by
+  have fb : selfOrrStep? d1 d2 = some dp →
+      ((d1.interp s p1 (fun s₁ => d2.interp s₁ p2 next jmp2) jmp1).All post ↔
+       (dp.interp s p next jmp).All post) := fun hs =>
+    selfOrrStep_effects_iff hs p1 p2 p s next jmp1 jmp2 jmp post
   dsimp only [pairStep?] at h
   cases hc1 : pairCand? d1 with
-  | none => simp [hc1] at h
+  | none => simp only [hc1] at h; exact fb h
   | some c1 =>
-    have hd1 := pairCand_toDir hc1
     cases hc2 : pairCand? d2 with
-    | none => simp [hc1, hc2] at h
+    | none => simp only [hc1, hc2] at h; exact fb h
     | some c2 =>
-      have hd2 := pairCand_toDir hc2
       simp only [hc1, hc2] at h
-      subst hd1; subst hd2
       cases c1 with
       | store w1 s1 b1 o1 =>
         cases c2 with
         | store w2 s2 b2 o2 =>
           cases w1 <;> cases w2
-          · exact pairStoreAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
-          · simp at h
-          · simp at h
-          · exact pairStoreAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
-        | load _ _ _ _ => cases w1 <;> simp at h
+          · rw [pairCand_toDir hc1, pairCand_toDir hc2]
+            exact pairStoreAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
+          · exact fb h
+          · exact fb h
+          · rw [pairCand_toDir hc1, pairCand_toDir hc2]
+            exact pairStoreAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
+        | load _ _ _ _ => cases w1 <;> exact fb h
       | load w1 r1 b1 o1 =>
         cases c2 with
-        | store _ _ _ _ => cases w1 <;> simp at h
+        | store _ _ _ _ => cases w1 <;> exact fb h
         | load w2 r2 b2 o2 =>
           cases w1 <;> cases w2
-          · exact pairLoadAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
-          · simp at h
-          · simp at h
-          · exact pairLoadAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
+          · rw [pairCand_toDir hc1, pairCand_toDir hc2]
+            exact pairLoadAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
+          · exact fb h
+          · exact fb h
+          · rw [pairCand_toDir hc1, pairCand_toDir hc2]
+            exact pairLoadAux_effects_iff h p1 p2 p s next jmp1 jmp2 jmp post
 
 /-! ## 1b. Three-Instruction `3 -> 2` Peephole Bisimulation (`pairStep3_effects_iff`) -/
 
@@ -1087,10 +1092,10 @@ theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp
     isPureDir d1 = true ∧ isPureDir d2 = true := by
   dsimp only [pairStep?] at h
   cases hc1 : pairCand? d1 with
-  | none => simp [hc1] at h
+  | none => simp only [hc1] at h; exact selfOrrStep_isPureDir h
   | some c1 =>
     cases hc2 : pairCand? d2 with
-    | none => simp [hc1, hc2] at h
+    | none => simp only [hc1, hc2] at h; exact selfOrrStep_isPureDir h
     | some c2 =>
       rw [pairCand_toDir hc1, pairCand_toDir hc2]
       cases c1 <;> cases c2 <;> exact ⟨rfl, rfl⟩
@@ -1122,12 +1127,18 @@ theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = som
 theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     isPureDir dp = true := by
   dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 <;> cases hc2 : pairCand? d2 <;> simp [hc1, hc2] at h
-  rename_i c1 c2
-  cases c1 <;> cases c2
-  all_goals try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2)
-  all_goals try (cases h; done)
-  all_goals first | exact pairStoreAux_isPureDir h | exact pairLoadAux_isPureDir h
+  cases hc1 : pairCand? d1 with
+  | none => simp only [hc1] at h; exact selfOrrStep_dp_isPureDir h
+  | some c1 =>
+    cases hc2 : pairCand? d2 with
+    | none => simp only [hc1, hc2] at h; exact selfOrrStep_dp_isPureDir h
+    | some c2 =>
+      simp only [hc1, hc2] at h
+      cases c1 <;> cases c2 <;> try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2)
+      all_goals first
+        | exact pairStoreAux_isPureDir h
+        | exact pairLoadAux_isPureDir h
+        | exact selfOrrStep_dp_isPureDir h
 
 private theorem pairStep3IdxAux_isPureDir {isStore : Bool} {w : RegWidth} {t1 : RegOrZr w}
     {a1 : AddrExpr} {d2 d3 dp1 dp2 : Directive}
