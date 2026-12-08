@@ -23,6 +23,8 @@ public import LeanQbe.T.Examples.Cec.BvFraigVerify
 public import LeanQbe.T.Examples.Cec.IndInv.Model
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.Ref.Miter
@@ -81,12 +83,12 @@ open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 /-- Left projection combinator on `QType.pair`. -/
 @[reducible] def qfst {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn a :=
-  .get (.pairL .hole b) e .tt
+  (quartz| $e.1)
 
 /-- Right projection combinator on `QType.pair`. -/
 @[reducible] def qsnd {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn b :=
-  .get (.pairR a .hole) e .tt
+  (quartz| $e.2)
 
 /-- Architectural single-cycle core input `(instr[31:0], rst, clk)`. -/
 def rv32iCoreInTy : QType :=
@@ -228,42 +230,19 @@ def qReadRegFwd32 {var fn}
     (regs : var (.array (.bits 32) 32)) (idx : var (.bits 5))
     (fwdValid : QExpr var fn .bool) (fwdRd : QExpr var fn (.bits 5))
     (fwdData : QExpr var fn (.bits 32)) : QExpr var fn (.bits 32) :=
-  let raw := .get (.array 32 .hole 5) (.var regs) (.binop .mkPair (.var idx) .tt)
-  let hit := qAnd fwdValid (.binop .eqBits (.var idx) fwdRd)
-  .ite (qEqConst (.var idx) 0#5) (.const 0#32) (.ite hit fwdData raw)
+  (quartz|
+    if $(qEqConst (.var idx) 0#5) then 0#32
+    else if $(qAnd fwdValid (quartz| idx == $fwdRd)) then $fwdData
+    else regs[idx])
 
 /-- Pack `rv32iCoreOutTy` fields into a Quartz struct expression. -/
 def qMkCoreOut32 {var fn}
     (aluOut wbData nextPc pc : QExpr var fn (.bits 32))
     (brTaken : QExpr var fn .bool) (wbRd : QExpr var fn (.bits 5))
     (wbWe : QExpr var fn .bool) : QEExpr var fn rv32iCoreOutTy :=
-  qBindSetField "Rv32iOut" [] "aluOut"
-    [("wbData", .bits 32), ("nextPc", .bits 32), ("pc", .bits 32),
-     ("branchTaken", .bool), ("wbRd", .bits 5), ("wbWe", .bool)]
-    (.const rv32iCoreOutTy.default) aluOut fun o1 =>
-  qBindSetField "Rv32iOut" [("aluOut", .bits 32)] "wbData"
-    [("nextPc", .bits 32), ("pc", .bits 32), ("branchTaken", .bool),
-     ("wbRd", .bits 5), ("wbWe", .bool)]
-    (.var o1) wbData fun o2 =>
-  qBindSetField "Rv32iOut" [("aluOut", .bits 32), ("wbData", .bits 32)] "nextPc"
-    [("pc", .bits 32), ("branchTaken", .bool), ("wbRd", .bits 5), ("wbWe", .bool)]
-    (.var o2) nextPc fun o3 =>
-  qBindSetField "Rv32iOut" [("aluOut", .bits 32), ("wbData", .bits 32), ("nextPc", .bits 32)]
-    "pc" [("branchTaken", .bool), ("wbRd", .bits 5), ("wbWe", .bool)]
-    (.var o3) pc fun o4 =>
-  qBindSetField "Rv32iOut"
-    [("aluOut", .bits 32), ("wbData", .bits 32), ("nextPc", .bits 32), ("pc", .bits 32)]
-    "branchTaken" [("wbRd", .bits 5), ("wbWe", .bool)]
-    (.var o4) brTaken fun o5 =>
-  qBindSetField "Rv32iOut"
-    [("aluOut", .bits 32), ("wbData", .bits 32), ("nextPc", .bits 32),
-     ("pc", .bits 32), ("branchTaken", .bool)]
-    "wbRd" [("wbWe", .bool)]
-    (.var o5) wbRd fun o6 =>
-  .upd (.struct "Rv32iOut"
-    [("aluOut", .bits 32), ("wbData", .bits 32), ("nextPc", .bits 32),
-     ("pc", .bits 32), ("branchTaken", .bool), ("wbRd", .bits 5)]
-    "wbWe" .hole []) .tt (.var o6) wbWe
+  (quartz|
+    { aluOut := $aluOut, wbData := $wbData, nextPc := $nextPc, pc := $pc,
+      branchTaken := $brTaken, wbRd := $wbRd, wbWe := $wbWe })
 
 /-- Shared combinational/state-update RV32I step body parameterized by synchronous reset,
 32-bit instruction, and optional forwarding signals. -/
@@ -275,53 +254,52 @@ def rv32iExecStepBody {var fn}
     (aluFn : fn (.pair (.bits 4) (.pair (.bits 32) (.bits 32))) (.bits 32))
     (brFn : fn (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) .bool) :
     QEExpr var fn (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
-  .letE "pc" (.get pStPc (.var st) .tt) fun pc =>
-  .letE "regs" (.get pStRegs (.var st) .tt) fun regs =>
-  .letE "dec" (.call decFn (.var instr)) fun dec =>
-  .letE "rs1" (.get pDecRs1 (.var dec) .tt) fun rs1 =>
-  .letE "rs2" (.get pDecRs2 (.var dec) .tt) fun rs2 =>
-  .letE "rd" (.get pDecRd (.var dec) .tt) fun rd =>
-  .letE "imm" (.get pDecImm (.var dec) .tt) fun imm =>
-  .letE "fwdValid" (qAnd fwdWe (qNot (qEqConst fwdRd 0#5))) fun fwdValid =>
-  .letE "rv1" (qReadRegFwd32 regs rs1 (.var fwdValid) fwdRd fwdData) fun rv1 =>
-  .letE "rv2" (qReadRegFwd32 regs rs2 (.var fwdValid) fwdRd fwdData) fun rv2 =>
-  .letE "opB" (.ite (.get pDecUseImm (.var dec) .tt) (.var imm) (.var rv2)) fun opB =>
-  .letE "aluOut" (.call aluFn
-    (.binop .mkPair (.get pDecAluOp (.var dec) .tt) (.binop .mkPair (.var rv1) (.var opB))))
-    fun aluOut =>
-  .letE "brCond" (.call brFn
-    (.binop .mkPair (.get pDecBranchOp (.var dec) .tt) (.binop .mkPair (.var rv1) (.var rv2))))
-    fun brCond =>
-  .letE "brTaken" (qAnd (.get pDecIsBranch (.var dec) .tt) (.var brCond)) fun brTaken =>
-  .letE "pc4" (.binop .add (.var pc) (.const 4#32)) fun pc4 =>
-  .letE "pcImm" (.binop .add (.var pc) (.var imm)) fun pcImm =>
-  .letE "jalrTgt" (.binop .and (.binop .add (.var rv1) (.var imm)) (.const 0xFFFFFFFE#32))
-    fun jalrTgt =>
-  .letE "nextPcStep" (.ite (.get pDecIsJal (.var dec) .tt) (.var pcImm)
-    (.ite (.get pDecIsJalr (.var dec) .tt) (.var jalrTgt)
-    (.ite (.var brTaken) (.var pcImm) (.var pc4)))) fun nextPcStep =>
-  .letE "wbDataStep" (.ite (.get pDecIsLui (.var dec) .tt) (.var imm)
-    (.ite (.get pDecIsAuipc (.var dec) .tt) (.var pcImm)
-    (.ite (qOr (.get pDecIsJal (.var dec) .tt) (.get pDecIsJalr (.var dec) .tt))
-      (.var pc4) (.var aluOut)))) fun wbDataStep =>
-  .letE "regWe" (.get pDecRegWe (.var dec) .tt) fun regWe =>
-  .letE "nextPc" (.ite (.var rst) (.const 0#32) (.var nextPcStep)) fun nextPc =>
-  .letE "aluOutOut" (.ite (.var rst) (.const 0#32) (.var aluOut)) fun aluOutOut =>
-  .letE "wbDataOut" (.ite (.var rst) (.const 0#32) (.var wbDataStep)) fun wbDataOut =>
-  .letE "brTakenOut" (.ite (.var rst) (.const 0#1) (.var brTaken)) fun brTakenOut =>
-  .letE "wbRdOut" (.ite (.var rst) (.const 0#5) (.var rd)) fun wbRdOut =>
-  .letE "wbWeOut" (.ite (.var rst) (.const 0#1) (.var regWe)) fun wbWeOut =>
-  .bind "stNext"
-    (.ite (.var rst)
-      (.ret (.const rv32iCoreStateTy.default))
-      (.bind "st1" (.upd pStPc .tt (.var st) (.var nextPcStep)) fun st1 =>
-       .ite (.var regWe)
-         (.upd pStRegElem (.binop .mkPair (.var rd) .tt) (.var st1) (.var wbDataStep))
-         (.ret (.var st1))))
-    fun stNext =>
-  .bind "out" (qMkCoreOut32 (.var aluOutOut) (.var wbDataOut) (.var nextPc) (.var pc)
-    (.var brTakenOut) (.var wbRdOut) (.var wbWeOut)) fun out =>
-  .ret (.binop .mkPair (.var stNext) (.var out))
+  (quartz|
+    let pc := st.pc
+    let regs := st.regs
+    let dec := decFn(instr)
+    let rs1 := dec.rs1
+    let rs2 := dec.rs2
+    let rd := dec.rd
+    let imm := dec.imm
+    let fwdValid := $fwdWe && ~~~($fwdRd == 0#5)
+    let rv1 := $(qReadRegFwd32 regs rs1 (quartz| fwdValid) fwdRd fwdData)
+    let rv2 := $(qReadRegFwd32 regs rs2 (quartz| fwdValid) fwdRd fwdData)
+    let opB := if dec.useImm then imm else rv2
+    let aluOut := aluFn(dec.aluOp, rv1, opB)
+    let brCond := brFn(dec.branchOp, rv1, rv2)
+    let brTaken := dec.isBranch && brCond
+    let pc4 := pc + 4#32
+    let pcImm := pc + imm
+    let jalrTgt := (rv1 + imm) &&& 0xFFFFFFFE#32
+    let nextPcStep :=
+      if dec.isJal then pcImm
+      else if dec.isJalr then jalrTgt
+      else if brTaken then pcImm
+      else pc4
+    let wbDataStep :=
+      if dec.isLui then imm
+      else if dec.isAuipc then pcImm
+      else if (dec.isJal || dec.isJalr) then pc4
+      else aluOut
+    let regWe := dec.regWe
+    let nextPc := if rst then 0#32 else nextPcStep
+    let aluOutOut := if rst then 0#32 else aluOut
+    let wbDataOut := if rst then 0#32 else wbDataStep
+    let brTakenOut := if rst then 0#1 else brTaken
+    let wbRdOut := if rst then 0#5 else rd
+    let wbWeOut := if rst then 0#1 else regWe
+    let stNext :=
+      if rst then const(rv32iCoreStateTy.default)
+      else
+        let st1 := { st with pc := nextPcStep }
+        if regWe then
+          let regs1 := st1.regs[rd := wbDataStep]
+          { st1 with regs := regs1 }
+        else st1
+    let out := $(qMkCoreOut32 (quartz| aluOutOut) (quartz| wbDataOut) (quartz| nextPc)
+      (quartz| pc) (quartz| brTakenOut) (quartz| wbRdOut) (quartz| wbWeOut))
+    (stNext, out))
 
 /-- Deterministic all-zero reset array helper. -/
 def qResetArrayReplicate {t : QType} (r : QResetTree t) : (n : Nat) → QResetArray t n
@@ -340,18 +318,19 @@ def rv32iCoreStep (var : QType → Type) (fn : QType → QType → Type) :
       (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
   .letFn "dec" "i" (fun i => rv32iDecodeBody (.var i)) fun decFn =>
   .letFn "alu" "ai" (fun (ai : var (.pair (.bits 4) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iAluBody (qfst (.var ai)) (qfst (qsnd (.var ai))) (qsnd (qsnd (.var ai))))
+    rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
     fun aluFn =>
   .letFn "br" "bi" (fun (bi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iBranchBody (qfst (.var bi)) (qfst (qsnd (.var bi))) (qsnd (qsnd (.var bi))))
+    rv32iBranchBody (quartz| bi.1) (quartz| bi.2.1) (quartz| bi.2.2))
     fun brFn =>
   .retFn "rv32i_core_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "rst" (.get pCoreInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pCoreInInstr (.var inp) .tt) fun instr =>
-    rv32iExecStepBody st rst instr (.const 0#1) (.const 0#5) (.const 0#32)
-      decFn aluFn brFn
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let rst := inp.rst
+      let instr := inp.instr
+      $(rv32iExecStepBody st rst instr (quartz| 0#1) (quartz| 0#5) (quartz| 0#32)
+        decFn aluFn brFn))
 
 /-- Next-state + output `QFns` for the 32-register EX/WB-bypass forwarding RV32I core. -/
 def rv32iFwdCoreStep (var : QType → Type) (fn : QType → QType → Type) :
@@ -359,35 +338,37 @@ def rv32iFwdCoreStep (var : QType → Type) (fn : QType → QType → Type) :
       (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
   .letFn "dec" "i" (fun i => rv32iDecodeBody (.var i)) fun decFn =>
   .letFn "alu" "ai" (fun (ai : var (.pair (.bits 4) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iAluBody (qfst (.var ai)) (qfst (qsnd (.var ai))) (qsnd (qsnd (.var ai))))
+    rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
     fun aluFn =>
   .letFn "br" "bi" (fun (bi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iBranchBody (qfst (.var bi)) (qfst (qsnd (.var bi))) (qsnd (qsnd (.var bi))))
+    rv32iBranchBody (quartz| bi.1) (quartz| bi.2.1) (quartz| bi.2.2))
     fun brFn =>
   .retFn "rv32i_fwd_core_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "rst" (.get pFwdInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pFwdInInstr (.var inp) .tt) fun instr =>
-    rv32iExecStepBody st rst instr
-      (.get pFwdInWe (.var inp) .tt) (.get pFwdInRd (.var inp) .tt)
-      (.get pFwdInData (.var inp) .tt) decFn aluFn brFn
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let rst := inp.rst
+      let instr := inp.instr
+      $(rv32iExecStepBody st rst instr (quartz| inp.fwdWe) (quartz| inp.fwdRd)
+        (quartz| inp.fwdData) decFn aluFn brFn))
 
 /-- Safety failure predicate asserting `regs[0] ≠ 0#32` (`x0 == 0` invariant). -/
 def rv32iCoreBadX0 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCoreStateTy rv32iCoreInTy) .bool :=
   .retFn "rv32i_bad_x0" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "x0" (.get pStRegElem (.var st) (.binop .mkPair (.const 0#5) .tt)) fun x0 =>
-    .ret (qNot (qEqConst (.var x0) 0#32))
+    (quartz|
+      let st := $(qfst (.var si))
+      let x0 := $(QExpr.get pStRegElem (.var st) (quartz| (0#5, ())))
+      $(qNot (qEqConst (quartz| x0) 0#32)))
 
 /-- Safety failure predicate for the forwarding core (`regs[0] ≠ 0#32`). -/
 def rv32iFwdBadX0 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCoreStateTy rv32iFwdInTy) .bool :=
   .retFn "rv32i_fwd_bad_x0" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "x0" (.get pStRegElem (.var st) (.binop .mkPair (.const 0#5) .tt)) fun x0 =>
-    .ret (qNot (qEqConst (.var x0) 0#32))
+    (quartz|
+      let st := si.1
+      let x0 := st.regs[0#5]
+      ~~~(x0 == 0#32))
 
 /-- Full 32-register RV32I single-cycle Quartz `QSeqModule`. -/
 def rv32iCore : QSeqModule rv32iCoreInTy rv32iCoreStateTy rv32iCoreOutTy where
@@ -676,9 +657,7 @@ private theorem rv32iExecStepBody_interp (st : rv32iCoreStateTy.interp)
   rw [qMkCoreOut32_interp]
   simp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QBinop.interp, QUnop.interp, pStPc, pStRegs, pStRegElem,
-    pDecAluOp, pDecBranchOp, pDecUseImm, pDecIsBranch, pDecIsLui, pDecIsAuipc,
-    pDecIsJal, pDecIsJalr, pDecRegWe, pDecRd, pDecRs1, pDecRs2, pDecImm,
+    QBinop.interp, QUnop.interp,
     rv32iCoreStateTy, QType.default, QType.defaultStruct,
     hdec, haluFn, hbrFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
     hisJalr, hregWe, hrd, hrs1, hrs2, himm, hAndOfBool, hOrOfBool,
@@ -762,8 +741,7 @@ theorem rv32iCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
           (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
       ).interp := by
     simp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
-      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-      pCoreInRst, pCoreInInstr]
+      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt]
     rfl
   dsimp only at hexec ⊢
   rw [hstepEq, hexec]
@@ -810,8 +788,7 @@ theorem rv32iCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
           dsimp only [QSeqModule.stateAt]
           rw [h]
           simp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
-            QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-            pCoreInRst, pCoreInInstr, hrst]
+            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
         rw [hstep', hstep.1]
         exact Rv32iState.stepWithRst_preserves_wf ih (rst != 0#1) instr
   have hk := hwf k
@@ -837,9 +814,8 @@ theorem rv32iFwdCore_nop_equiv_core (st : rv32iCoreStateTy.interp)
       rv32iCore.stepFn st (mkCoreIn instr rst) := by
   rcases st with ⟨regs, pc, u⟩; cases u
   simp only [QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, rv32iCore, rv32iCoreStep,
-    QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp, qfst, qsnd,
-    QPath.get, QType.structGetAt, pFwdInRst, pFwdInInstr, pFwdInWe, pFwdInRd, pFwdInData,
-    pCoreInRst, pCoreInInstr]
+    QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp,
+    QPath.get, QType.structGetAt]
   rfl
 
 theorem rv32iFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
@@ -884,8 +860,7 @@ theorem rv32iFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
         (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
       ).interp := by
     simp only [r, QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, QFns.interp, mkFwdIn,
-      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
-      pFwdInRst, pFwdInInstr, pFwdInWe, pFwdInRd, pFwdInData]
+      QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt]
     rfl
   rw [hfEq, hexec]
   have hread (idx : BitVec 5) :

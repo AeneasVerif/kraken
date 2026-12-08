@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
@@ -61,11 +63,11 @@ set_option maxRecDepth 262144
 
 @[reducible] def mqfst {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn a :=
-  .get (.pairL .hole b) e .tt
+  (quartz| $e.1)
 
 @[reducible] def mqsnd {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn b :=
-  .get (.pairR a .hole) e .tt
+  (quartz| $e.2)
 
 def mF (y : Nat) : CombNetDriver := ⟨y, .const false⟩
 def mT (y : Nat) : CombNetDriver := ⟨y, .const true⟩
@@ -344,145 +346,139 @@ def pMStPc : QPath := .struct "MiniState"
 
 def miniAlu8 {var fn} (op : QExpr var fn (.bits 4)) (a b : QExpr var fn (.bits 8)) :
     QEExpr var fn (.bits 8) :=
-  let isSub := qEqConst op 0x8#4; let isSll := qEqConst op 0x1#4
-  let isSlt := qEqConst op 0x2#4; let isSltu := qEqConst op 0x3#4
-  let isXor := qEqConst op 0x4#4; let isSrl := qEqConst op 0x5#4
-  let isSra := qEqConst op 0xD#4; let isOr := qEqConst op 0x6#4; let isAnd := qEqConst op 0x7#4
-  .letE "addR" (.binop .add a b) fun addR => .letE "subR" (.binop .sub a b) fun subR =>
-  .letE "sltR" (.unop (.resize false) (.binop (.compare true .lt) a b)) fun sltR =>
-  .letE "sltuR" (.unop (.resize false) (.binop (.compare false .lt) a b)) fun sltuR =>
-  .letE "xorR" (.binop .xor a b) fun xorR =>
-  .letE "orR" (.binop .or a b) fun orR => .letE "andR" (.binop .and a b) fun andR =>
-  .letE "sll0" (sllStageExpr 1 7 (qBit 0 b) a) fun l0 =>
-  .letE "sll1" (sllStageExpr 2 6 (qBit 1 b) (.var l0)) fun l1 =>
-  .letE "sll2" (sllStageExpr 4 4 (qBit 2 b) (.var l1)) fun l2 =>
-  .letE "fill" (qAnd isSra (qBit 7 a)) fun fill =>
-  .letE "shr0" (shrStageExpr 1 7 (.var fill) (qBit 0 b) a) fun r0 =>
-  .letE "shr1" (shrStageExpr 2 6 (.var fill) (qBit 1 b) (.var r0)) fun r1 =>
-  .letE "shr2" (shrStageExpr 4 4 (.var fill) (qBit 2 b) (.var r1)) fun r2 =>
-    .ret (.ite isSub (.var subR) (.ite isSll (.var l2) (.ite isSlt (.var sltR)
-      (.ite isSltu (.var sltuR) (.ite isXor (.var xorR) (.ite (qOr isSrl isSra) (.var r2)
-        (.ite isOr (.var orR) (.ite isAnd (.var andR) (.var addR)))))))))
+  let isSub := (quartz| $op == 0x8#4)
+  let isSll := (quartz| $op == 0x1#4)
+  let isSlt := (quartz| $op == 0x2#4)
+  let isSltu := (quartz| $op == 0x3#4)
+  let isXor := (quartz| $op == 0x4#4)
+  let isSrl := (quartz| $op == 0x5#4)
+  let isSra := (quartz| $op == 0xD#4)
+  let isOr := (quartz| $op == 0x6#4)
+  let isAnd := (quartz| $op == 0x7#4)
+  (quartz|
+    let addR := $a + $b
+    let subR := $a - $b
+    let sltR := zext(8, $a .< $b)
+    let sltuR := zext(8, $a < $b)
+    let xorR := $a ^^^ $b
+    let orR := $a ||| $b
+    let andR := $a &&& $b
+    let sll0 := $(sllStageExpr 1 7 (quartz| $b[0]) a)
+    let sll1 := $(sllStageExpr 2 6 (quartz| $b[1]) (quartz| sll0))
+    let sll2 := $(sllStageExpr 4 4 (quartz| $b[2]) (quartz| sll1))
+    let fill := $isSra && $a[7]
+    let shr0 := $(shrStageExpr 1 7 (quartz| fill) (quartz| $b[0]) a)
+    let shr1 := $(shrStageExpr 2 6 (quartz| fill) (quartz| $b[1]) (quartz| shr0))
+    let shr2 := $(shrStageExpr 4 4 (quartz| fill) (quartz| $b[2]) (quartz| shr1))
+    if $isSub then subR
+    else if $isSll then sll2
+    else if $isSlt then sltR
+    else if $isSltu then sltuR
+    else if $isXor then xorR
+    else if ($isSrl || $isSra) then shr2
+    else if $isOr then orR
+    else if $isAnd then andR
+    else addR)
 
 def miniBranch8 {var fn} (op : QExpr var fn (.bits 3)) (a b : QExpr var fn (.bits 8)) :
     QEExpr var fn .bool :=
-  .letE "eqW" (.binop .eqBits a b) fun eqW =>
-  .letE "sltW" (.binop (.compare true .lt) a b) fun sltW =>
-  .letE "ultW" (.binop (.compare false .lt) a b) fun ultW =>
-  .letE "ltRaw" (.ite (qBit 1 op) (.var ultW) (.var sltW)) fun ltRaw =>
-  .letE "ltPol" (.ite (qBit 0 op) (qNot (.var ltRaw)) (.var ltRaw)) fun ltPol =>
-  .letE "eqPol" (.ite (qEqConst op 1#3) (qNot (.var eqW)) (.var eqW)) fun eqPol =>
-    .ret (.ite (qBit 2 op) (.var ltPol) (.var eqPol))
+  (quartz|
+    let eqW := ($a == $b)
+    let sltW := ($a .< $b)
+    let ultW := ($a < $b)
+    let ltRaw := if $op[1] then ultW else sltW
+    let ltPol := if $op[0] then ~~~ltRaw else ltRaw
+    let eqPol := if ($op == 1#3) then ~~~eqW else eqW
+    if $op[2] then ltPol else eqPol)
 
 def qReadReg4x8 {var fn} (x1 x2 x3 : var (.bits 8)) (idx : var (.bits 2))
     (fwdValid : QExpr var fn .bool) (fwdRd : QExpr var fn (.bits 2))
     (fwdData : QExpr var fn (.bits 8)) : QExpr var fn (.bits 8) :=
-  let raw := .ite (qEqConst (.var idx) 1#2) (.var x1)
-    (.ite (qEqConst (.var idx) 2#2) (.var x2) (.var x3))
-  .ite (qEqConst (.var idx) 0#2) (.const 0#8)
-    (.ite (qAnd fwdValid (.binop .eqBits (.var idx) fwdRd)) fwdData raw)
+  let raw := (quartz| if idx == 1#2 then x1 else if idx == 2#2 then x2 else x3)
+  (quartz|
+    if idx == 0#2 then 0#8
+    else if $fwdValid && (idx == $fwdRd) then $fwdData else $raw)
 
 def miniCoreStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iMiniStateTy rv32iMiniInTy) (.pair rv32iMiniStateTy rv32iMiniOutTy) :=
   .retFn "mini_core_step" "si" fun si =>
-    .letE "st" (mqfst (.var si)) fun st => .letE "inp" (mqsnd (.var si)) fun inp =>
-    .letE "x0" (.get pMStX0 (.var st) .tt) fun x0 =>
-    .letE "x1" (.get pMStX1 (.var st) .tt) fun x1 =>
-    .letE "x2" (.get pMStX2 (.var st) .tt) fun x2 =>
-    .letE "x3" (.get pMStX3 (.var st) .tt) fun x3 =>
-    .letE "pc" (.get pMStPc (.var st) .tt) fun pc =>
-    .letE "rst" (.get pMInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pMInInstr (.var inp) .tt) fun instr =>
-    .letE "fwdWe" (.get pMInWe (.var inp) .tt) fun fwdWe =>
-    .letE "fwdRd" (.get pMInRd (.var inp) .tt) fun fwdRd =>
-    .letE "fwdData" (.get pMInData (.var inp) .tt) fun fwdData =>
-    .letE "opc" (qSlice 0 7 (.var instr)) fun opc =>
-    .letE "rd" (qSlice 7 2 (.var instr)) fun rd =>
-    .letE "f3" (qSlice 12 3 (.var instr)) fun f3 =>
-    .letE "rs1" (qSlice 15 2 (.var instr)) fun rs1 =>
-    .letE "rs2" (qSlice 20 2 (.var instr)) fun rs2 =>
-    .letE "f7b5" (qBit 30 (.var instr)) fun f7b5 =>
-    .letE "isOp" (qEqConst (.var opc) opcOp) fun isOp =>
-    .letE "isOpImm" (qEqConst (.var opc) opcOpImm) fun isOpImm =>
-    .letE "isBr" (qEqConst (.var opc) opcBranch) fun isBr =>
-    .letE "isLui" (qEqConst (.var opc) opcLui) fun isLui =>
-    .letE "isAuipc" (qEqConst (.var opc) opcAuipc) fun isAuipc =>
-    .letE "isJal" (qEqConst (.var opc) opcJal) fun isJal =>
-    .letE "isJalr" (qEqConst (.var opc) opcJalr) fun isJalr =>
-    let isOpOrImm := qOr (.var isOp) (.var isOpImm)
-    let useAlt := qAnd (qOr (qAnd (.var isOp) (qEqConst (.var f3) 0#3))
-      (qAnd isOpOrImm (qEqConst (.var f3) 5#3))) (.var f7b5)
-    .letE "aluOp" (.ite isOpOrImm (qCat useAlt (.var f3)) (.const 0#4)) fun aluOp =>
-    .letE "brOp" (.ite (.var isBr) (.var f3) (.const 0#3)) fun brOp =>
-    .letE "regWeRaw" (qAnd (qOr isOpOrImm (qOr (.var isLui)
-      (qOr (.var isAuipc) (qOr (.var isJal) (.var isJalr)))))
-      (qNot (qEqConst (.var rd) 0#2))) fun regWe =>
-    let immI8 := qSlice 20 8 (.var instr)
-    let immB8 := qCat (qCat (qSlice 25 3 (.var instr)) (qSlice 8 4 (.var instr))) (.const 0#1)
-    let immJ8 := qCat (qSlice 21 7 (.var instr)) (.const 0#1)
-    .letE "imm" (.ite (qOr (.var isLui) (.var isAuipc)) (.const 0#8)
-      (.ite (.var isJal) immJ8 (.ite (.var isBr) immB8 immI8))) fun imm =>
-    .letE "fwdValid" (qAnd (.var fwdWe) (qNot (qEqConst (.var fwdRd) 0#2))) fun fwdValid =>
-    .letE "rv1" (qReadReg4x8 x1 x2 x3 rs1 (.var fwdValid) (.var fwdRd) (.var fwdData)) fun rv1 =>
-    .letE "rv2" (qReadReg4x8 x1 x2 x3 rs2 (.var fwdValid) (.var fwdRd) (.var fwdData)) fun rv2 =>
-    .letE "opB" (.ite (.var isOpImm) (.var imm) (.var rv2)) fun opB =>
-    .bind "aluOut" (miniAlu8 (.var aluOp) (.var rv1) (.var opB)) fun aluOut =>
-    .bind "brCond" (miniBranch8 (.var brOp) (.var rv1) (.var rv2)) fun brCond =>
-    .letE "brTaken" (qAnd (.var isBr) (.var brCond)) fun brTaken =>
-    .letE "pc4" (.binop .add (.var pc) (.const 4#8)) fun pc4 =>
-    .letE "pcImm" (.binop .add (.var pc) (.var imm)) fun pcImm =>
-    .letE "jalrTgt" (.binop .and (.binop .add (.var rv1) (.var imm)) (.const 0xFE#8)) fun jalrTgt =>
-    .letE "nextPc" (.ite (.var isJal) (.var pcImm)
-      (.ite (.var isJalr) (.var jalrTgt)
-        (.ite (.var brTaken) (.var pcImm) (.var pc4)))) fun nextPc =>
-    .letE "wbData" (.ite (.var isLui) (.var imm) (.ite (.var isAuipc) (.var pcImm)
-      (.ite (qOr (.var isJal) (.var isJalr)) (.var pc4) (.var aluOut)))) fun wbData =>
-    .letE "nx0" (.ite (.var rst) (.const 0#8) (.var x0)) fun nx0 =>
-    .letE "nx1" (.ite (.var rst) (.const 0#8)
-      (.ite (qAnd (.var regWe) (qEqConst (.var rd) 1#2)) (.var wbData) (.var x1))) fun nx1 =>
-    .letE "nx2" (.ite (.var rst) (.const 0#8)
-      (.ite (qAnd (.var regWe) (qEqConst (.var rd) 2#2)) (.var wbData) (.var x2))) fun nx2 =>
-    .letE "nx3" (.ite (.var rst) (.const 0#8)
-      (.ite (qAnd (.var regWe) (qEqConst (.var rd) 3#2)) (.var wbData) (.var x3))) fun nx3 =>
-    .letE "npc" (.ite (.var rst) (.const 0#8) (.var nextPc)) fun npc =>
-    qBindSetField "MiniState" [] "x0"
-      [("x1", .bits 8), ("x2", .bits 8), ("x3", .bits 8), ("pc", .bits 8)]
-      (.const rv32iMiniStateTy.default) (.var nx0) fun s1 =>
-    qBindSetField "MiniState" [("x0", .bits 8)] "x1"
-      [("x2", .bits 8), ("x3", .bits 8), ("pc", .bits 8)] (.var s1) (.var nx1) fun s2 =>
-    qBindSetField "MiniState" [("x0", .bits 8), ("x1", .bits 8)] "x2"
-      [("x3", .bits 8), ("pc", .bits 8)] (.var s2) (.var nx2) fun s3 =>
-    qBindSetField "MiniState" [("x0", .bits 8), ("x1", .bits 8), ("x2", .bits 8)] "x3"
-      [("pc", .bits 8)] (.var s3) (.var nx3) fun s4 =>
-    qBindSetField "MiniState" [("x0", .bits 8), ("x1", .bits 8), ("x2", .bits 8), ("x3", .bits 8)]
-      "pc" [] (.var s4) (.var npc) fun s5 =>
-    qBindSetField "MiniOut" [] "aluOut"
-      [("wbData", .bits 8), ("nextPc", .bits 8), ("pc", .bits 8), ("branchTaken", .bool),
-       ("wbRd", .bits 2), ("wbWe", .bool)] (.const rv32iMiniOutTy.default) (.var aluOut) fun o1 =>
-    qBindSetField "MiniOut" [("aluOut", .bits 8)] "wbData"
-      [("nextPc", .bits 8), ("pc", .bits 8), ("branchTaken", .bool), ("wbRd", .bits 2),
-       ("wbWe", .bool)] (.var o1) (.var wbData) fun o2 =>
-    qBindSetField "MiniOut" [("aluOut", .bits 8), ("wbData", .bits 8)] "nextPc"
-      [("pc", .bits 8), ("branchTaken", .bool), ("wbRd", .bits 2), ("wbWe", .bool)]
-      (.var o2) (.var nextPc) fun o3 =>
-    qBindSetField "MiniOut" [("aluOut", .bits 8), ("wbData", .bits 8), ("nextPc", .bits 8)] "pc"
-      [("branchTaken", .bool), ("wbRd", .bits 2), ("wbWe", .bool)] (.var o3) (.var pc) fun o4 =>
-    qBindSetField "MiniOut"
-      [("aluOut", .bits 8), ("wbData", .bits 8), ("nextPc", .bits 8), ("pc", .bits 8)]
-      "branchTaken" [("wbRd", .bits 2), ("wbWe", .bool)] (.var o4) (.var brTaken) fun o5 =>
-    qBindSetField "MiniOut" [("aluOut", .bits 8), ("wbData", .bits 8), ("nextPc", .bits 8),
-      ("pc", .bits 8), ("branchTaken", .bool)] "wbRd" [("wbWe", .bool)] (.var o5) (.var rd)
-      fun o6 =>
-    qBindSetField "MiniOut" [("aluOut", .bits 8), ("wbData", .bits 8), ("nextPc", .bits 8),
-      ("pc", .bits 8), ("branchTaken", .bool), ("wbRd", .bits 2)] "wbWe" [] (.var o6) (.var regWe)
-      fun o7 =>
-    .ret (.binop .mkPair (.var s5) (.var o7))
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let x0 := st.x0
+      let x1 := st.x1
+      let x2 := st.x2
+      let x3 := st.x3
+      let pc := st.pc
+      let rst := inp.rst
+      let instr := inp.instr
+      let fwdWe := inp.fwdWe
+      let fwdRd := inp.fwdRd
+      let fwdData := inp.fwdData
+      let opc := instr[6:0]
+      let rd := instr[8:7]
+      let f3 := instr[14:12]
+      let rs1 := instr[16:15]
+      let rs2 := instr[21:20]
+      let f7b5 := instr[30]
+      let isOp := (opc == const(opcOp))
+      let isOpImm := (opc == const(opcOpImm))
+      let isBr := (opc == const(opcBranch))
+      let isLui := (opc == const(opcLui))
+      let isAuipc := (opc == const(opcAuipc))
+      let isJal := (opc == const(opcJal))
+      let isJalr := (opc == const(opcJalr))
+      $(let isOpOrImm := (quartz| isOp || isOpImm)
+        let useAlt := (quartz| ((isOp && (f3 == 0#3)) || ($isOpOrImm && (f3 == 5#3))) && f7b5)
+        let immI8 := (quartz| instr[27:20])
+        let immB8 := (quartz| (instr[27:25] ++ instr[11:8]) ++ 0#1)
+        let immJ8 := (quartz| instr[27:21] ++ 0#1)
+        (quartz|
+          let aluOp := if $isOpOrImm then ($useAlt ++ f3) else 0#4
+          let brOp := if isBr then f3 else 0#3
+          let regWe :=
+            ($isOpOrImm || isLui || isAuipc || isJal || isJalr) && ~~~(rd == 0#2)
+          let imm :=
+            if (isLui || isAuipc) then 0#8
+            else if isJal then $immJ8
+            else if isBr then $immB8
+            else $immI8
+          let fwdValid := fwdWe && ~~~(fwdRd == 0#2)
+          let rv1 := $(qReadReg4x8 x1 x2 x3 rs1 (quartz| fwdValid) (quartz| fwdRd)
+            (quartz| fwdData))
+          let rv2 := $(qReadReg4x8 x1 x2 x3 rs2 (quartz| fwdValid) (quartz| fwdRd)
+            (quartz| fwdData))
+          let opB := if isOpImm then imm else rv2
+          let aluOut := $(miniAlu8 (quartz| aluOp) (quartz| rv1) (quartz| opB))
+          let brCond := $(miniBranch8 (quartz| brOp) (quartz| rv1) (quartz| rv2))
+          let brTaken := isBr && brCond
+          let pc4 := pc + 4#8
+          let pcImm := pc + imm
+          let jalrTgt := (rv1 + imm) &&& 0xFE#8
+          let nextPc :=
+            if isJal then pcImm else if isJalr then jalrTgt else if brTaken then pcImm else pc4
+          let wbData :=
+            if isLui then imm else if isAuipc then pcImm
+            else if (isJal || isJalr) then pc4 else aluOut
+          let nx0 := if rst then 0#8 else x0
+          let nx1 := if rst then 0#8 else if regWe && (rd == 1#2) then wbData else x1
+          let nx2 := if rst then 0#8 else if regWe && (rd == 2#2) then wbData else x2
+          let nx3 := if rst then 0#8 else if regWe && (rd == 3#2) then wbData else x3
+          let npc := if rst then 0#8 else nextPc
+          let s5 : rv32iMiniStateTy :=
+            { x0 := nx0, x1 := nx1, x2 := nx2, x3 := nx3, pc := npc }
+          let o7 : rv32iMiniOutTy :=
+            { aluOut := aluOut, wbData := wbData, nextPc := nextPc, pc := pc,
+              branchTaken := brTaken, wbRd := rd, wbWe := regWe }
+          (s5, o7))))
 
 def miniBadX0 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iMiniStateTy rv32iMiniInTy) .bool :=
   .retFn "mini_bad_x0" "si" fun si =>
-    .letE "st" (mqfst (.var si)) fun st => .letE "x0" (.get pMStX0 (.var st) .tt) fun x0 =>
-    .ret (qNot (qEqConst (.var x0) 0#8))
+    (quartz|
+      let st := si.1
+      let x0 := st.x0
+      ~~~(x0 == 0#8))
 
 def miniReset : QResetTree rv32iMiniStateTy :=
   .struct "MiniState"

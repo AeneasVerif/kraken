@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
@@ -55,11 +57,11 @@ set_option maxRecDepth 262144
 
 @[reducible] def cqf {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn a :=
-  .get (.pairL .hole b) e .tt
+  (quartz| $e.1)
 
 @[reducible] def cqs {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn b :=
-  .get (.pairR a .hole) e .tt
+  (quartz| $e.2)
 
 
 def rv32iCtInTy : QType :=
@@ -98,71 +100,73 @@ def pCtStCnt : QPath := .struct "CtState"
 
 def ctAlu4 {var fn} (op : QExpr var fn (.bits 4)) (a b : QExpr var fn (.bits 4)) :
     QEExpr var fn (.bits 4) :=
-  let isSub := qEqConst op 0x8#4; let isSll := qEqConst op 0x1#4
-  let isSlt := qEqConst op 0x2#4; let isSltu := qEqConst op 0x3#4
-  let isXor := qEqConst op 0x4#4; let isSrl := qEqConst op 0x5#4
-  let isSra := qEqConst op 0xD#4; let isOr := qEqConst op 0x6#4; let isAnd := qEqConst op 0x7#4
-  .letE "addR" (.binop .add a b) fun addR => .letE "subR" (.binop .sub a b) fun subR =>
-  .letE "sltR" (.unop (.resize false) (.binop (.compare true .lt) a b)) fun sltR =>
-  .letE "sltuR" (.unop (.resize false) (.binop (.compare false .lt) a b)) fun sltuR =>
-  .letE "xorR" (.binop .xor a b) fun xorR =>
-  .letE "orR" (.binop .or a b) fun orR => .letE "andR" (.binop .and a b) fun andR =>
-  .letE "sll0" (sllStageExpr 1 3 (qBit 0 b) a) fun l0 =>
-  .letE "sll1" (sllStageExpr 2 2 (qBit 1 b) (.var l0)) fun l1 =>
-  .letE "fill" (qAnd isSra (qBit 3 a)) fun fill =>
-  .letE "shr0" (shrStageExpr 1 3 (.var fill) (qBit 0 b) a) fun r0 =>
-  .letE "shr1" (shrStageExpr 2 2 (.var fill) (qBit 1 b) (.var r0)) fun r1 =>
-    .ret (.ite isSub (.var subR) (.ite isSll (.var l1) (.ite isSlt (.var sltR)
-      (.ite isSltu (.var sltuR) (.ite isXor (.var xorR) (.ite (qOr isSrl isSra) (.var r1)
-        (.ite isOr (.var orR) (.ite isAnd (.var andR) (.var addR)))))))))
+  let isSub := (quartz| $op == 0x8#4)
+  let isSll := (quartz| $op == 0x1#4)
+  let isSlt := (quartz| $op == 0x2#4)
+  let isSltu := (quartz| $op == 0x3#4)
+  let isXor := (quartz| $op == 0x4#4)
+  let isSrl := (quartz| $op == 0x5#4)
+  let isSra := (quartz| $op == 0xD#4)
+  let isOr := (quartz| $op == 0x6#4)
+  let isAnd := (quartz| $op == 0x7#4)
+  (quartz|
+    let addR := $a + $b
+    let subR := $a - $b
+    let sltR := zext(4, $a .< $b)
+    let sltuR := zext(4, $a < $b)
+    let xorR := $a ^^^ $b
+    let orR := $a ||| $b
+    let andR := $a &&& $b
+    let sll0 := $(sllStageExpr 1 3 (quartz| $b[0]) a)
+    let sll1 := $(sllStageExpr 2 2 (quartz| $b[1]) (quartz| sll0))
+    let fill := $isSra && $a[3]
+    let shr0 := $(shrStageExpr 1 3 (quartz| fill) (quartz| $b[0]) a)
+    let shr1 := $(shrStageExpr 2 2 (quartz| fill) (quartz| $b[1]) (quartz| shr0))
+    if $isSub then subR
+    else if $isSll then sll1
+    else if $isSlt then sltR
+    else if $isSltu then sltuR
+    else if $isXor then xorR
+    else if ($isSrl || $isSra) then shr1
+    else if $isOr then orR
+    else if $isAnd then andR
+    else addR)
 
 def ctAluPipeStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCtStateTy rv32iCtInTy) (.pair rv32iCtStateTy rv32iCtOutTy) :=
   .retFn "ct_alu_step" "si" fun si =>
-    .letE "st" (cqf (.var si)) fun st => .letE "inp" (cqs (.var si)) fun inp =>
-    .letE "acc" (.get pCtStAcc (.var st) .tt) fun acc =>
-    .letE "x0" (.get pCtStX0 (.var st) .tt) fun x0 =>
-    .letE "pc" (.get pCtStPc (.var st) .tt) fun pc =>
-    .letE "cnt" (.get pCtStCnt (.var st) .tt) fun cnt =>
-    .letE "rst" (.get pCtInRst (.var inp) .tt) fun rst =>
-    .letE "opVal" (.get pCtInVal (.var inp) .tt) fun opVal =>
-    .letE "op" (.get pCtInOp (.var inp) .tt) fun op =>
-    .letE "sa" (.get pCtInSecA (.var inp) .tt) fun sa =>
-    .letE "sb" (.get pCtInSecB (.var inp) .tt) fun sb =>
-    .letE "opA" (.binop .xor (.var sa) (.var acc)) fun opA =>
-    .bind "res" (ctAlu4 (.var op) (.var opA) (.var sb)) fun res =>
-    .letE "nacc" (.ite (.var rst) (.const 0#4)
-      (.ite (.var opVal) (.var res) (.var acc))) fun nacc =>
-    .letE "nx0" (.ite (.var rst) (.const 0#4) (.var x0)) fun nx0 =>
-    .letE "npc" (.ite (.var rst) (.const 0#4) (.binop .add (.var pc) (.const 1#4))) fun npc =>
-    .letE "ncnt" (.ite (.var rst) (.const 0#4) (.binop .add (.var cnt) (.const 1#4))) fun ncnt =>
-    .letE "ndone" (.ite (.var rst) (.const 0#1) (.var opVal)) fun ndone =>
-    qBindSetField "CtState" [] "secAcc"
-      [("x0", .bits 4), ("pc", .bits 4), ("cycleCnt", .bits 4), ("doneReg", .bool)]
-      (.const rv32iCtStateTy.default) (.var nacc) fun s1 =>
-    qBindSetField "CtState" [("secAcc", .bits 4)] "x0"
-      [("pc", .bits 4), ("cycleCnt", .bits 4), ("doneReg", .bool)] (.var s1) (.var nx0) fun s2 =>
-    qBindSetField "CtState" [("secAcc", .bits 4), ("x0", .bits 4)] "pc"
-      [("cycleCnt", .bits 4), ("doneReg", .bool)] (.var s2) (.var npc) fun s3 =>
-    qBindSetField "CtState" [("secAcc", .bits 4), ("x0", .bits 4), ("pc", .bits 4)] "cycleCnt"
-      [("doneReg", .bool)] (.var s3) (.var ncnt) fun s4 =>
-    qBindSetField "CtState" [("secAcc", .bits 4), ("x0", .bits 4), ("pc", .bits 4),
-      ("cycleCnt", .bits 4)] "doneReg" [] (.var s4) (.var ndone) fun s5 =>
-    qBindSetField "CtOut" [] "secRes" [("pc", .bits 4), ("cycleCnt", .bits 4), ("done", .bool)]
-      (.const rv32iCtOutTy.default) (.var res) fun o1 =>
-    qBindSetField "CtOut" [("secRes", .bits 4)] "pc" [("cycleCnt", .bits 4), ("done", .bool)]
-      (.var o1) (.var pc) fun o2 =>
-    qBindSetField "CtOut" [("secRes", .bits 4), ("pc", .bits 4)] "cycleCnt" [("done", .bool)]
-      (.var o2) (.var cnt) fun o3 =>
-    qBindSetField "CtOut" [("secRes", .bits 4), ("pc", .bits 4), ("cycleCnt", .bits 4)] "done" []
-      (.var o3) (.var ndone) fun o4 =>
-    .ret (.binop .mkPair (.var s5) (.var o4))
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let acc := st.secAcc
+      let x0 := st.x0
+      let pc := st.pc
+      let cnt := st.cycleCnt
+      let rst := inp.rst
+      let opVal := inp.opValid
+      let op := inp.op
+      let sa := inp.secA
+      let sb := inp.secB
+      let opA := sa ^^^ acc
+      let res := $(ctAlu4 (quartz| op) (quartz| opA) (quartz| sb))
+      let nacc := if rst then 0#4 else if opVal then res else acc
+      let nx0 := if rst then 0#4 else x0
+      let npc := if rst then 0#4 else pc + 1#4
+      let ncnt := if rst then 0#4 else cnt + 1#4
+      let ndone := if rst then 0#1 else opVal
+      let s5 : rv32iCtStateTy :=
+        { secAcc := nacc, x0 := nx0, pc := npc, cycleCnt := ncnt, doneReg := ndone }
+      let o4 : rv32iCtOutTy :=
+        { secRes := res, pc := pc, cycleCnt := cnt, done := ndone }
+      (s5, o4))
 
 def ctBadX0 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCtStateTy rv32iCtInTy) .bool :=
   .retFn "ct_bad_x0" "si" fun si =>
-    .letE "st" (cqf (.var si)) fun st => .letE "x0" (.get pCtStX0 (.var st) .tt) fun x0 =>
-    .ret (qNot (qEqConst (.var x0) 0#4))
+    (quartz|
+      let st := si.1
+      let x0 := st.x0
+      ~~~(x0 == 0#4))
 
 def ctReset : QResetTree rv32iCtStateTy :=
   .struct "CtState"
