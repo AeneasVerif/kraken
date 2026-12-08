@@ -1093,6 +1093,8 @@ private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         arWork arAvail m3 ha4 ha5 hrep hM hI hA hO
                                         hunsat hcol hm3 => ?_
                                     clear hc hm2_hold hlhs_32 hrhs_32 hlhs_bv_lt hrhs_bv_lt
+                                    rw [show (~~~(7#64) : BitVec 64) =
+                                      18446744073709551608#64 from rfl] at *
                                     sym =>
                                       fsteps
                                       ftactic =>
@@ -1100,8 +1102,6 @@ private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                           ha4 ha5 hrep hM hI hA hO hunsat hlen_cap hcol hQ
                                           (by dsimp only [baRtail, Arg.val, Prod.fst, Prod.snd] at *
                                               simp only [BitVec.ofNat_eq_ofNat] at *
-                                              try rw [show (~~~(7#64) : BitVec 64) =
-                                                18446744073709551608#64 from rfl] at *
                                               try rw [hinv'.ws_ok.hdr_aig] at *
                                               try rw [hcfg_wb]
                                               framecalc [-FC.region_open])
