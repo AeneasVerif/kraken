@@ -14,7 +14,7 @@ saves `x29`/`x30` on the stack, calls `aapcs64_inc` via `bl`, restores `x29`/`x3
 Both satisfy `IncSpec`.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.AArch64
 open Kraken.AArch64.Parser
 open Kraken.AArch64.Stack
@@ -38,7 +38,7 @@ aapcs64_caller:
 variable [WellFormedLayout prog]
 
 /-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! (Executable.labels prog.toExecutable) l
+abbrev lbl (l : String) : Int64 := @Labels.label! prog.toExecutable.labels l
 
 private theorem lbl_inc : lbl "aapcs64_inc" = prog.toExecutable.addrOf 0 :=
   Labels.label!_of_label? (label?_eq_some_addrOf rfl)

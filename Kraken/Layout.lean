@@ -13,6 +13,39 @@ namespace Kraken
 
 
 abbrev Label := String
+
+class Labels where label? : Label → Option Int64
+export Labels (label?)
+
+/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
+instance : HasSubset Labels where
+  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
+
+-- This prevents proofs from reasoning about the concrete value of
+-- unresolvedLabel -- see
+-- https://leanprover.zulipchat.com/#narrow/channel/639556-Kraken/topic/non-existing.20labels.20resolve.20to.20address.20.28-1.29/near/630167467
+-- for a rationale.
+opaque unresolvedLabel (l : Label) : Int64 :=
+  panic! s!"unresolved label: {l}"
+
+def Labels.label! [Labels] (l : Label) : Int64 :=
+  match label? l with
+  | .some a => a
+  | .none => unresolvedLabel l
+
+export Labels (label!)
+
+@[simp]
+theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
+    label! l = a := by
+  simp [label!, h]
+
+theorem Labels.label!_mono {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂) {l : Label}
+    (h : (L₁.label? l).isSome) :
+    @Labels.label! L₁ l = @Labels.label! L₂ l := by
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
+  rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
+
 instance : Repr ByteArray where reprPrec _ _ := "<opaque byte array>"
 
 deriving instance Lean.ToExpr for ByteArray
@@ -327,44 +360,43 @@ def Directive.isLabel (lbl : Label) : Directive Instr Const → Bool
     d.isLabel lbl = true ↔ d = .label lbl := by
   cases d <;> simp [Directive.isLabel]
 
-theorem Executable.withAddresses_findSome?_label_mk [DecidableEq Instr] [DecidableEq Const] :
+@[instance_reducible]
+def Executable.labels (e : Executable Instr Const) : Labels :=
+  { label? l := e.withAddresses.findSome?
+      fun {directive, addr, ..} => if directive.isLabel l then .some addr else .none }
+
+theorem Executable.withAddresses_findSome?_label_mk :
     ∀ (program : List (Sized (Directive Instr Const))) (startAddr : Int64) (lbl : Label) (k : Nat),
       program.findIdx? (·.directive.isLabel lbl) = some k →
       (Executable.withAddresses {startAddr, program}).findSome?
-        (fun {directive, addr, ..} => if directive = .label lbl then .some addr else .none) =
+        (fun {directive, addr, ..} => if directive.isLabel lbl then .some addr else .none) =
         some (Executable.addrOf {startAddr, program} k)
   | [], _, _, _, hk => by simp at hk
   | c :: program, startAddr, lbl, k, hk => by
     rw [Executable.withAddresses, List.findSome?_cons]
     rw [List.findIdx?_cons] at hk
-    by_cases h : c.directive = .label lbl
-    · have his : c.directive.isLabel lbl = true := Directive.isLabel_iff.mpr h
-      simp [his] at hk
-      subst hk
-      simp [h]
-    · have his : c.directive.isLabel lbl = false :=
-        Bool.eq_false_iff.mpr (mt Directive.isLabel_iff.mp h)
-      simp [his] at hk
-      obtain ⟨k', hk', rfl⟩ := hk
-      simp only [h, ↓reduceIte, withAddresses_findSome?_label_mk program _ lbl k' hk']
+    cases his : c.directive.isLabel lbl
+    · simp only [his, Bool.false_eq_true, ↓reduceIte] at hk ⊢
+      obtain ⟨k', hk', rfl⟩ := Option.map_eq_some_iff.mp hk
+      rw [withAddresses_findSome?_label_mk program _ lbl k' hk']
       simp only [addrOf, sizeBefore, List.take_succ_cons, List.map_cons, List.sum_cons]
       grind
+    · simp [his] at hk
+      subst hk
+      simp [his]
 
 theorem Layout.map_directive_apply (prog : Program Instr Const) [l : Layout prog] :
     prog.toExecutable.program.map (·.directive) = prog := by
   apply List.ext_getElem?
   simp [Layout.apply, Function.comp_def]
 
-/-- If `k` is the index of the first `.label lbl` directive in `prog`, looking up `lbl` in
-`prog.toExecutable.withAddresses` yields `some (prog.toExecutable.addrOf k)`. -/
-theorem Layout.withAddresses_findSome?_label [DecidableEq Instr] [DecidableEq Const]
-    (prog : Program Instr Const) [l : Layout prog] (lbl : Label) {k : Nat}
-    (hk : prog.findIdx? (·.isLabel lbl) = some k) :
-    (prog.toExecutable.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label lbl then .some addr else .none)) =
-      some (prog.toExecutable.addrOf k) := by
+/-- If `k` is the index of the first `.label lbl` directive in `p`, looking up `lbl` in
+`p.toExecutable.labels` yields `some (p.toExecutable.addrOf k)`. -/
+theorem label?_eq_some_addrOf {p : Program Instr Const} [l : Layout p] {lbl : Label} {k : Nat}
+    (hk : p.findIdx? (·.isLabel lbl) = some k) :
+    @Labels.label? (Executable.labels p.toExecutable) lbl = some (p.toExecutable.addrOf k) := by
   apply Executable.withAddresses_findSome?_label_mk
-  rw [← l.map_directive_apply prog, List.findIdx?_map] at hk
+  rw [← l.map_directive_apply p, List.findIdx?_map] at hk
   exact hk
 
 theorem Executable.withAddresses_eq_mapIdx (e : Executable Instr Const) :
@@ -449,6 +481,50 @@ theorem Program.toExecutable_append_withAddresses (p₁ p₂ : Program Instr Con
       simp only [Program.size, Layout.mapIdx_size_take_const]
       grind
     simp only [List.getElem?_mapIdx, hadr, Layout.size_drop]
+
+theorem label?_eq_some_mem {p : Program Instr Const} [Layout p] {l : Label} {a : Int64}
+    (h : (Executable.labels p.toExecutable).label? l = some a) : l ∈ Program.labels p := by
+  obtain ⟨x, hx, hfx⟩ := List.exists_of_findSome?_eq_some h
+  have hd : x.directive = .label l := by
+    rcases x with ⟨d, _, _⟩; dsimp only at hfx; split at hfx <;> simp_all
+  have hmem : Directive.label l ∈ p :=
+    Program.map_directive_withAddresses p ▸ hd ▸ List.mem_map_of_mem (f := (·.directive)) hx
+  exact List.mem_filterMap.mpr ⟨.label l, hmem, rfl⟩
+
+theorem label?_isSome_of_mem {p : Program Instr Const} [Layout p] {l : Label}
+    (h : l ∈ Program.labels p) : ((Executable.labels p.toExecutable).label? l).isSome := by
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (show (p.findIdx? (·.isLabel l)).isSome by
+    obtain ⟨d, hd, hdl⟩ := List.mem_filterMap.mp h
+    cases d <;> simp_all [List.findIdx?_isSome])
+  rw [label?_eq_some_addrOf hk]
+  rfl
+
+theorem labels_append_left_subset (p₁ p₂ : Program Instr Const) [layout : Layout (p₁ ++ p₂)] :
+    letI := layout.take p₁
+    Executable.labels p₁.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+  intro lbl a ha
+  change List.findSome? _ _ = some a at ha ⊢
+  rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout), List.findSome?_append, ha]
+  rfl
+
+theorem labels_append_right_subset (p₁ p₂ : Program Instr Const)
+    [layout : WellFormedLayout (p₁ ++ p₂)] :
+    letI := layout.drop p₁
+    Executable.labels p₂.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+  intro lbl a ha
+  change List.findSome? _ _ = some a at ha ⊢
+  rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout.toLayout),
+    List.findSome?_append]
+  cases h₁ : List.findSome? _ (letI := layout.toLayout.take p₁; p₁.toExecutable).withAddresses with
+  | none => exact ha
+  | some _ =>
+    have hmem₁ : lbl ∈ Program.labels p₁ := by
+      letI := layout.toLayout.take p₁; exact label?_eq_some_mem h₁
+    have hmem₂ : lbl ∈ Program.labels p₂ := by
+      letI := layout.toLayout.drop p₁; exact label?_eq_some_mem ha
+    have hnodup : (Program.labels p₁ ++ Program.labels p₂).Nodup := by
+      simpa [Program.labels, List.filterMap_append] using layout.unique_labels
+    exact absurd rfl ((List.nodup_append.mp hnodup).2.2 lbl hmem₁ lbl hmem₂)
 
 /-- `p` covers address `pc`, i.e. `pc` lies in `[l.start, l.start + p.size)` (modulo 2⁶⁴). -/
 def Program.ContainsAddr (p : Program Instr Const) [l : Layout p] (pc : Int64) : Prop :=
