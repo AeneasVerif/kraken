@@ -29,6 +29,7 @@ import LeanQbe.T.Examples.Cec.Netlist.Cells
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
 import LeanQbe.T.Examples.Quartz.Syntax
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Transform
 import LeanQbe.T.Examples.Quartz.Wf
 import LeanQbe.T.Examples.Quartz.Backend.BitsPack
@@ -116,14 +117,6 @@ private def emptyAigSeq : AigerSeq where
   ands := #[]
 
 /-! ## 0. Kernel-Reducible FRAIG Witness Builders & Quartz Projection Shorthands -/
-
-private def qfst {var : QType → Type} {fn : QType → QType → Type} {a b : QType}
-    (x : QExpr var fn (.pair a b)) : QExpr var fn a :=
-  .get (.pairL .hole b) x .tt
-
-private def qsnd {var : QType → Type} {fn : QType → QType → Type} {a b : QType}
-    (x : QExpr var fn (.pair a b)) : QExpr var fn b :=
-  .get (.pairR a .hole) x .tt
 
 private def qpairTy (w0 w1 : Nat) : QType := .pair (.bits w0) (.bits w1)
 
@@ -278,11 +271,10 @@ private def autoFraigSteps (prob : CecProb) (fuel : Nat := 128) : List FraigStep
 /-- Clean-room 2×2 Quartz unsigned multiplier specification. -/
 def mul2QSpec : QCombModule (qpairTy 2 2) (.bits 4) where
   name := "QuartzMul2"
-  body _ _ := .retFn "mul2" "ab" fun ab =>
-    .ret (.binop .mul (qfst (.var ab)) (qsnd (.var ab)))
+  body _ _ := .retFn "mul2" "ab" fun ab => (quartz| mul(4, ab.1, ab.2))
 
 theorem mul2QSpec_wf : mul2QSpec.Wf := by
-  unfold QCombModule.Wf mul2QSpec qfst qsnd
+  unfold QCombModule.Wf mul2QSpec
   quartz_wf
 
 /-- Structural 2×2 gate-level array multiplier (`AND2` + `HA`: `0..1=b`, `2..3=a`, `4..7=p`). -/
@@ -363,11 +355,10 @@ private def mul2ParsedMatchesElab : Bool :=
 /-- Clean-room 4×4 Quartz unsigned multiplier specification. -/
 def mul4QSpec : QCombModule (qpairTy 4 4) (.bits 8) where
   name := "QuartzMul4"
-  body _ _ := .retFn "mul4" "ab" fun ab =>
-    .ret (.binop .mul (qfst (.var ab)) (qsnd (.var ab)))
+  body _ _ := .retFn "mul4" "ab" fun ab => (quartz| mul(8, ab.1, ab.2))
 
 theorem mul4QSpec_wf : mul4QSpec.Wf := by
-  unfold QCombModule.Wf mul4QSpec qfst qsnd
+  unfold QCombModule.Wf mul4QSpec
   quartz_wf
 
 /-- Structural 4×4 Braun array multiplier netlist (`AND2` + `HA` + `FA`). -/
@@ -502,21 +493,21 @@ private def mul4ArtWords : List Nat := [827609665, 1, 0, 8, 8, 136, 128, 0, 128,
 `c0 = (a0 & b0) ^ (a1 & b1)`, `c1 = (a0 & b1) ^ (a1 & b0) ^ (a1 & b1)`. -/
 def gf22QSpec : QCombModule (qpairTy 2 2) (.bits 2) where
   name := "QuartzGf22Mul"
-  body _ _ := .retFn "gf22" "ab" fun ab =>
-    .letE "a0" (.unop (.slice 0 1) (qfst (.var ab))) fun a0 =>
-    .letE "a1" (.unop (.slice 1 1) (qfst (.var ab))) fun a1 =>
-    .letE "b0" (.unop (.slice 0 1) (qsnd (.var ab))) fun b0 =>
-    .letE "b1" (.unop (.slice 1 1) (qsnd (.var ab))) fun b1 =>
-    .letE "m00" (.binop .and (.var a0) (.var b0)) fun m00 =>
-    .letE "m11" (.binop .and (.var a1) (.var b1)) fun m11 =>
-    .letE "m01" (.binop .and (.var a0) (.var b1)) fun m01 =>
-    .letE "m10" (.binop .and (.var a1) (.var b0)) fun m10 =>
-    .letE "c0" (.binop .xor (.var m00) (.var m11)) fun c0 =>
-    .letE "c1" (.binop .xor (.binop .xor (.var m01) (.var m10)) (.var m11)) fun c1 =>
-    .ret (.binop .app (.var c0) (.var c1))
+  body _ _ := .retFn "gf22" "ab" fun ab => (quartz|
+    let a0 := ab.1[0]
+    let a1 := ab.1[1]
+    let b0 := ab.2[0]
+    let b1 := ab.2[1]
+    let m00 := a0 &&& b0
+    let m11 := a1 &&& b1
+    let m01 := a0 &&& b1
+    let m10 := a1 &&& b0
+    let c0 := m00 ^^^ m11
+    let c1 := (m01 ^^^ m10) ^^^ m11
+    c1 ++ c0)
 
 theorem gf22QSpec_wf : gf22QSpec.Wf := by
-  unfold QCombModule.Wf gf22QSpec qfst qsnd
+  unfold QCombModule.Wf gf22QSpec
   quartz_wf
 
 /-- Structural Karatsuba GF($2^2$) gate-level netlist (`AND2` + `XOR2` sharing
@@ -622,11 +613,10 @@ private def gf22ParsedMatchesElab : Bool :=
 /-- Non-square rectangular `2 × 3 → 5` unsigned Quartz multiplier specification. -/
 def rectMul23QSpec : QCombModule (qpairTy 2 3) (.bits 5) where
   name := "QuartzRectMul23"
-  body _ _ := .retFn "rect_mul23" "ab" fun ab =>
-    .ret (.binop .mul (qfst (.var ab)) (qsnd (.var ab)))
+  body _ _ := .retFn "rect_mul23" "ab" fun ab => (quartz| mul(5, ab.1, ab.2))
 
 theorem rectMul23QSpec_wf : rectMul23QSpec.Wf := by
-  unfold QCombModule.Wf rectMul23QSpec qfst qsnd
+  unfold QCombModule.Wf rectMul23QSpec
   quartz_wf
 
 /-- Structural `2 × 3 → 5` rectangular array multiplier netlist (`AND2` + `HA` + `FA`). -/
@@ -722,12 +712,12 @@ private def rect23ArtWords : List Nat := [827609665, 1, 2, 5, 10, 58, 53, 0, 53,
 def seqAccQSeq : QSeqModule (qpairTy 2 1) (.bits 2) (.bits 2) where
   name := "QuartzSeqAcc"
   initState := .det (t := .bits 2) 0#2
-  step _ _ := .retFn "seq_acc" "si" fun si =>
-    .letE "nxt" (.binop .xor (qfst (.var si)) (qfst (qsnd (.var si)))) fun nxt =>
-    .ret (.binop .mkPair (.var nxt) (.var nxt))
+  step _ _ := .retFn "seq_acc" "si" fun si => (quartz|
+    let nxt := si.1 ^^^ si.2.1
+    (nxt, nxt))
 
 theorem seqAccQSeq_wf : seqAccQSeq.Wf := by
-  unfold QSeqModule.Wf seqAccQSeq qfst qsnd
+  unfold QSeqModule.Wf seqAccQSeq
   quartz_wf
 
 /-- Structural sequential gate-level netlist matching `seqAccQSeq` (`PIs = clk, x[0], x[1]`,
@@ -1019,17 +1009,17 @@ theorem quartzSeqAcc_outCone_eq_netlist_of_ariscaMiter :
 `sec_out = sec + pub` genuinely depends on `sec`. -/
 def ctMaskComb : QCombModule (qpairTy 2 2) (qpairTy 2 2) where
   name := "QuartzCtMaskComb"
-  body _ _ := .retFn "ct_mask_comb" "inp" fun inp =>
-    .letE "sec" (qfst (.var inp)) fun sec =>
-    .letE "pub" (qsnd (.var inp)) fun pub =>
-    .letE "masked" (.binop .xor (.var pub) (.var sec)) fun masked =>
-    .letE "unmasked" (.binop .xor (.var masked) (.var sec)) fun unmasked =>
-    .letE "pubOut" (.binop .xor (.var unmasked) (.const (t := .bits 2) 1#2)) fun pubOut =>
-    .letE "secOut" (.binop .add (.var sec) (.var pub)) fun secOut =>
-    .ret (.binop .mkPair (.var secOut) (.var pubOut))
+  body _ _ := .retFn "ct_mask_comb" "inp" fun inp => (quartz|
+    let sec := inp.1
+    let pub := inp.2
+    let masked := pub ^^^ sec
+    let unmasked := masked ^^^ sec
+    let pubOut := unmasked ^^^ 1#2
+    let secOut := sec + pub
+    (secOut, pubOut))
 
 theorem ctMaskComb_wf : ctMaskComb.Wf := by
-  unfold QCombModule.Wf ctMaskComb qfst qsnd
+  unfold QCombModule.Wf ctMaskComb
   quartz_wf
 
 /-- Security partition marking low 2 bits (`pub`) public and high 2 bits (`sec`) secret. -/
@@ -1057,23 +1047,22 @@ def ctMaskElab : ElabNetlist :=
 def ctPipeSeq : QSeqModule (qpairTy 2 2) (qpairTy 2 2) (qpairTy 2 2) where
   name := "QuartzCtPipeSeq"
   initState := .pair (.undef (.bits 2)) (.det (t := .bits 2) 0#2)
-  step _ _ := .retFn "ct_pipe_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "sReg" (qfst (.var st)) fun sReg =>
-    .letE "pReg" (qsnd (.var st)) fun pReg =>
-    .letE "sIn" (qfst (.var inp)) fun sIn =>
-    .letE "pIn" (qsnd (.var inp)) fun pIn =>
-    .letE "m" (.binop .xor (.var pReg) (.var sIn)) fun m =>
-    .letE "u" (.binop .xor (.var m) (.var sIn)) fun u =>
-    .letE "pNxt" (.binop .xor (.var u) (.var pIn)) fun pNxt =>
-    .letE "sNxt" (.binop .xor (.binop .add (.var sReg) (.var sIn)) (.var pReg)) fun sNxt =>
-    .letE "sOut" (.binop .xor (.var sNxt) (.var sIn)) fun sOut =>
-    .ret (.binop .mkPair (.binop .mkPair (.var sNxt) (.var pNxt))
-      (.binop .mkPair (.var sOut) (.var pNxt)))
+  step _ _ := .retFn "ct_pipe_step" "si" fun si => (quartz|
+    let st := si.1
+    let inp := si.2
+    let sReg := st.1
+    let pReg := st.2
+    let sIn := inp.1
+    let pIn := inp.2
+    let m := pReg ^^^ sIn
+    let u := m ^^^ sIn
+    let pNxt := u ^^^ pIn
+    let sNxt := (sReg + sIn) ^^^ pReg
+    let sOut := sNxt ^^^ sIn
+    ((sNxt, pNxt), (sOut, pNxt)))
 
 theorem ctPipeSeq_wf : ctPipeSeq.Wf := by
-  unfold QSeqModule.Wf ctPipeSeq qfst qsnd
+  unfold QSeqModule.Wf ctPipeSeq
   quartz_wf
 
 /-- Partition for `ctPipeSeq`: low 2 bits public in `In`/`State`/`Out`, high 2 bits secret. -/
@@ -1115,15 +1104,13 @@ def ctPipeElab : ElabNetlist :=
 /-- Leaky combinational Quartz mux (negative test): leaks secret bits when `pub == 3#2`. -/
 def leakyMuxComb : QCombModule (qpairTy 2 2) (.bits 2) where
   name := "QuartzLeakyMuxComb"
-  body _ _ := .retFn "leaky_mux" "inp" fun inp =>
-    .letE "sec" (qfst (.var inp)) fun sec =>
-    .letE "pub" (qsnd (.var inp)) fun pub =>
-    .ite (.binop .eqBits (.var pub) (.const (t := .bits 2) 3#2))
-      (.ret (.var sec))
-      (.ret (.var pub))
+  body _ _ := .retFn "leaky_mux" "inp" fun inp => (quartz|
+    let sec := inp.1
+    let pub := inp.2
+    if pub == 3#2 then sec else pub)
 
 theorem leakyMuxComb_wf : leakyMuxComb.Wf := by
-  unfold QCombModule.Wf leakyMuxComb qfst qsnd
+  unfold QCombModule.Wf leakyMuxComb
   quartz_wf
 
 /-- Partition for `leakyMuxComb`: `pub` is public input, full 2-bit output is observable. -/
@@ -1135,18 +1122,17 @@ def leakyMuxPart : QCombSecPartition (qpairTy 2 2) (.bits 2) :=
 def leakyStepSeq : QSeqModule (qpairTy 2 2) (.bits 2) (.bits 2) where
   name := "QuartzLeakyStepSeq"
   initState := .det (t := .bits 2) 0#2
-  step _ _ := .retFn "leaky_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "sec" (qfst (.var inp)) fun sec =>
-    .letE "pub" (qsnd (.var inp)) fun pub =>
-    .bind "v" (.ite (.binop .eqBits (.var pub) (.const (t := .bits 2) 3#2))
-      (.ret (.var sec)) (.ret (.var pub))) fun v =>
-    .letE "nxt" (.binop .xor (.var st) (.var v)) fun nxt =>
-    .ret (.binop .mkPair (.var nxt) (.var nxt))
+  step _ _ := .retFn "leaky_step" "si" fun si => (quartz|
+    let st := si.1
+    let inp := si.2
+    let sec := inp.1
+    let pub := inp.2
+    let v := if pub == 3#2 then sec else pub
+    let nxt := st ^^^ v
+    (nxt, nxt))
 
 theorem leakyStepSeq_wf : leakyStepSeq.Wf := by
-  unfold QSeqModule.Wf leakyStepSeq qfst qsnd
+  unfold QSeqModule.Wf leakyStepSeq
   quartz_wf
 
 /-- Partition for `leakyStepSeq`: all state and output bits public, low 2 input bits public. -/

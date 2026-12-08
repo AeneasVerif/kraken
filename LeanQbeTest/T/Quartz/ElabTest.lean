@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Quartz.Syntax
 import LeanQbe.T.Examples.Quartz.Transform
 import LeanQbe.T.Examples.Quartz.Wf
 import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 import LeanQbe.T.Examples.Quartz.Elab.StructElab
 import LeanQbe.T.Examples.Quartz.Elab.PackageElab
@@ -140,63 +141,47 @@ quartz_struct! AluResp where
 
 private def aluArithFn {var : QType → Type} :
     QFn var (.pair .bool (.pair (.bits 32) (.bits 32))) (.bits 32) :=
-  .mk fun p => quartz_eexpr:(
-    let isSub := #p.1;
-    let a := #p.2.1;
-    let b := #p.2.2;
-    return if #isSub then #a - #b else #a + #b
-  )
+  (quartz| fun p =>
+    let isSub := p.1
+    let a := p.2.1
+    let b := p.2.2
+    if isSub then a - b else a + b)
 
 private def aluLogicFn {var : QType → Type} :
     QFn var (.pair AluOp.qtype (.pair (.bits 32) (.bits 32))) (.bits 32) :=
-  .mk fun p => quartz_eexpr:(
-    let op := #p.1;
-    let a := #p.2.1;
-    let b := #p.2.2;
-    if ⟨AluOp.is_bitAnd (.var op)⟩ then
-      return #a & #b
-    else if ⟨AluOp.is_bitOr (.var op)⟩ then
-      return #a | #b
-    else
-      return #a ^ #b
-  )
+  (quartz| fun p =>
+    let op := p.1
+    let a := p.2.1
+    let b := p.2.2
+    if op == AluOp.bitAnd then a &&& b
+    else if op == AluOp.bitOr then a ||| b
+    else a ^^^ b)
 
 private def aluShiftCmpFn {var : QType → Type} :
     QFn var (.pair AluOp.qtype (.pair (.bits 32) (.bits 32))) (.bits 32) :=
-  .mk fun p => quartz_eexpr:(
-    let op := #p.1;
-    let a := #p.2.1;
-    let b := #p.2.2;
-    let sh := #b & 31#32;
-    if ⟨AluOp.is_shl (.var op)⟩ then
-      return #a << #sh
-    else if ⟨AluOp.is_shr (.var op)⟩ then
-      return #a >> #sh
-    else
-      return zext(32, #a .< #b)
-  )
+  (quartz| fun p =>
+    let op := p.1
+    let a := p.2.1
+    let b := p.2.2
+    let sh := b &&& 31#32
+    if op == AluOp.shl then a <<< sh
+    else if op == AluOp.shr then a >>> sh
+    else zext(32, a .< b))
 
 private def aluTopFn {var : QType → Type} : QFn var AluReq.qtype AluResp.qtype :=
-  .mk fun req => quartz_eexpr:(
-    let op := #req..op;
-    let a := #req..lhs;
-    let b := #req..rhs;
-    let isAdd := ⟨AluOp.is_add (.var op)⟩;
-    let isSub := ⟨AluOp.is_sub (.var op)⟩;
-    let isArith := #isAdd | #isSub;
-    let isLogic := ⟨AluOp.is_bitAnd (.var op)⟩ |
-                   ⟨AluOp.is_bitOr (.var op)⟩ |
-                   ⟨AluOp.is_bitXor (.var op)⟩;
-    let resArith := call aluArithFn((#isSub, (#a, #b)));
-    let resLogic := call aluLogicFn((#op, (#a, #b)));
-    let resShift := call aluShiftCmpFn((#op, (#a, #b)));
-    let res := if #isArith then #resArith else if #isLogic then #resLogic else #resShift;
-    let z := !#res;
-    let base := const(AluResp.toQ ⟨0#32, 0#1⟩);
-    let r1 <- #base..result := #res;
-    let r2 <- #r1..isZero := #z;
-    return #r2
-  )
+  (quartz| fun req =>
+    let op := req.op
+    let a := req.lhs
+    let b := req.rhs
+    let isSub := op == AluOp.sub
+    let isArith := (op == AluOp.add) || isSub
+    let isLogic := (op == AluOp.bitAnd) || (op == AluOp.bitOr) || (op == AluOp.bitXor)
+    let resArith := aluArithFn(isSub, a, b)
+    let resLogic := aluLogicFn(op, a, b)
+    let resShift := aluShiftCmpFn(op, a, b)
+    let res := if isArith then resArith else if isLogic then resLogic else resShift
+    let z := !res
+    { result := res, isZero := z })
 
 quartz_package! alu_pkg from aluTopFn
 
@@ -225,45 +210,41 @@ quartz_struct! CounterIn where
   loadVal : BitVec 8
 
 private def counterIncFn {var : QType → Type} : QFn var (.bits 8) (.pair (.bits 8) .bool) :=
-  .mk fun c => quartz_eexpr:(
-    let nxt := #c + 1#8;
-    let didWrap := #c == 255#8;
-    return (#nxt, #didWrap)
-  )
+  (quartz| fun c =>
+    let nxt := c + 1#8
+    let didWrap := c == 255#8
+    (nxt, didWrap))
 
 private def counterStepFn {var : QType → Type} :
     QFn var (.pair CounterState.qtype CounterIn.qtype)
       (.pair CounterState.qtype (.bits 8)) :=
-  .mk fun si => quartz_eexpr:(
-    let st := #si.1;
-    let inp := #si.2;
-    let cur := #st..count;
-    let incPair := call counterIncFn(#cur);
-    let incVal := #incPair.1;
-    let incWrap := #incPair.2;
+  (quartz| fun si =>
+    let st := si.1
+    let inp := si.2
+    let cur := st.count
+    let incPair := counterIncFn(cur)
+    let incVal := incPair.1
+    let incWrap := incPair.2
     let nextVal :=
-      if #inp..clear then 0#8
-      else if #inp..load then #inp..loadVal
-      else if #inp..en then #incVal
-      else #cur;
+      if inp.clear then 0#8
+      else if inp.load then inp.loadVal
+      else if inp.en then incVal
+      else cur
     let nextWrap :=
-      if #inp..clear then false
-      else if #inp..load then false
-      else if #inp..en then #incWrap
-      else #st..wrapped;
-    let st1 <- #st..count := #nextVal;
-    let st2 <- #st1..wrapped := #nextWrap;
-    return (#st2, #cur)
-  )
+      if inp.clear then false
+      else if inp.load then false
+      else if inp.en then incWrap
+      else st.wrapped
+    let st' := { st with count := nextVal, wrapped := nextWrap }
+    (st', cur))
 
 -- Safety predicate: `clear` never outputs `count != 0` while `en && !en` (impossible flag)
 private def counterBadFn {var : QType → Type} :
     QFn var (.pair CounterState.qtype CounterIn.qtype) .bool :=
-  .mk fun si => quartz_eexpr:(
-    let st := #si.1;
-    let w := #st..wrapped;
-    return #w & !#w
-  )
+  (quartz| fun si =>
+    let st := si.1
+    let w := st.wrapped
+    w && !w)
 
 quartz_package! module CounterMod where
   | init := QResetTree.allZero CounterState.qtype
@@ -295,41 +276,31 @@ structure FifoIface (var : QType → Type) (tState tData : QType) where
 
 private def fifo1Impl (t : QType) {var : QType → Type} :
     FifoIface var (Fifo1State.qtype t) t where
-  cap := .mk fun (_ : var (Fifo1State.qtype t)) => quartz_eexpr:(return 1#32)
-  length := .mk fun st => quartz_eexpr:(
-    return if #st..valid then 1#32 else 0#32
-  )
-  full := .mk fun st => quartz_eexpr:(return #st..valid)
-  empty := .mk fun st => quartz_eexpr:(return !#st..valid)
-  enq := .mk fun p => quartz_eexpr:(
-    let st := #p.1;
-    let d := #p.2;
-    let st1 <- #st..valid := true;
-    let st2 <- #st1..payload := #d;
-    return #st2
-  )
-  deq := .mk fun st => quartz_eexpr:(
-    let outD := #st..payload;
-    let stNew <- #st..valid := false;
-    return (#stNew, #outD)
-  )
+  cap := (quartz| fun _st => 1#32)
+  length := (quartz| fun st => if st.valid then 1#32 else 0#32)
+  full := (quartz| fun st => st.valid)
+  empty := (quartz| fun st => !st.valid)
+  enq := (quartz| fun p =>
+    let st := p.1
+    let d := p.2
+    { st with valid := true, payload := d })
+  deq := (quartz| fun st =>
+    let outD := st.payload
+    let stNew := { st with valid := false }
+    (stNew, outD))
 
 -- Upstream `test_fifo_poly.v` port: two distinct instantiations (`Bits 8` and `Bool`)
 private def test_fifo_poly_inner {var : QType → Type} :
     QFn var (.pair (Fifo1State.qtype (.bits 8)) (Fifo1State.qtype .bool))
       (.pair (Fifo1State.qtype (.bits 8)) (Fifo1State.qtype .bool)) :=
-  .mk fun p =>
-    let f8 := fifo1Impl (.bits 8) (var := var)
-    let fb := fifo1Impl .bool (var := var)
-    quartz_eexpr:(
-      let st1 := #p.1;
-      let st2 := #p.2;
-      let p1 := (#st1, 42#8);
-      let st1New := call (f8.enq)(#p1);
-      let p2 := (#st2, true);
-      let st2New := call (fb.enq)(#p2);
-      return (#st1New, #st2New)
-    )
+  let f8 := fifo1Impl (.bits 8) (var := var)
+  let fb := fifo1Impl .bool (var := var)
+  (quartz| fun p =>
+    let st1 := p.1
+    let st2 := p.2
+    let st1New := $(f8.enq)(st1, 42#8)
+    let st2New := $(fb.enq)(st2, true)
+    (st1New, st2New))
 
 quartz_package! test_fifo_poly from test_fifo_poly_inner
 
@@ -347,33 +318,31 @@ private def fifo1StepFn (t : QType) {var : QType → Type} :
     QFn var (.pair (Fifo1State.qtype t) (fifo1InTy t))
       (.pair (Fifo1State.qtype t) (fifo1OutTy t)) :=
   let m := fifo1Impl t (var := var)
-  .mk fun si => quartz_eexpr:(
-    let st := #si.1;
-    let inp := #si.2;
-    let enqEn := #inp.1;
-    let deqEn := #inp.2.1;
-    let enqD := #inp.2.2;
-    let isFull := call (m.full)(#st);
-    let isEmpty := call (m.empty)(#st);
-    let doDeq := #deqEn & #isFull;
-    let doEnq := #enqEn & #isEmpty;
-    let deqRes := call (m.deq)(#st);
-    let stDeq := #deqRes.1;
-    let deqD := #deqRes.2;
-    let stEnq := call (m.enq)((#st, #enqD));
-    let nextSt := if #doDeq then #stDeq else if #doEnq then #stEnq else #st;
-    return (#nextSt, (#isFull, (#isEmpty, #deqD)))
-  )
+  (quartz| fun si =>
+    let st := si.1
+    let inp := si.2
+    let enqEn := inp.1
+    let deqEn := inp.2.1
+    let enqD := inp.2.2
+    let isFull := $(m.full)(st)
+    let isEmpty := $(m.empty)(st)
+    let doDeq := deqEn && isFull
+    let doEnq := enqEn && isEmpty
+    let deqRes := $(m.deq)(st)
+    let stDeq := deqRes.1
+    let deqD := deqRes.2
+    let stEnq := $(m.enq)(st, enqD)
+    let nextSt := if doDeq then stDeq else if doEnq then stEnq else st
+    (nextSt, (isFull, (isEmpty, deqD))))
 
 private def fifo1BadFn (t : QType) {var : QType → Type} :
     QFn var (.pair (Fifo1State.qtype t) (fifo1InTy t)) .bool :=
   let m := fifo1Impl t (var := var)
-  .mk fun si => quartz_eexpr:(
-    let st := #si.1;
-    let isFull := call (m.full)(#st);
-    let isEmpty := call (m.empty)(#st);
-    return #isFull & #isEmpty
-  )
+  (quartz| fun si =>
+    let st := si.1
+    let isFull := $(m.full)(st)
+    let isEmpty := $(m.empty)(st)
+    isFull && isEmpty)
 
 quartz_package! module Fifo1Mod (t : QType) where
   | init := fifo1Reset t
@@ -397,23 +366,19 @@ quartz_struct! AccIn (w : Nat) where
 
 private def accAddFn (w : Nat) {var : QType → Type} :
     QFn var (.pair (.bits w) (.bits w)) (.bits w) :=
-  .mk fun p => quartz_eexpr:(
-    return #p.1 + #p.2
-  )
+  (quartz| fun p => p.1 + p.2)
 
 private def accStepFn (w : Nat) {var : QType → Type} :
     QFn var (.pair (AccState.qtype w) (AccIn.qtype w))
       (.pair (AccState.qtype w) (.bits w)) :=
-  .mk fun si => quartz_eexpr:(
-    let st := #si.1;
-    let inp := #si.2;
-    let sum := call (accAddFn w)((#st..acc, #inp..delta));
-    let nextAcc := if #inp..en then #sum else #st..acc;
-    let nextValid := #st..valid | #inp..en;
-    let st1 <- #st..acc := #nextAcc;
-    let st2 <- #st1..valid := #nextValid;
-    return (#st2, #nextAcc)
-  )
+  (quartz| fun si =>
+    let st := si.1
+    let inp := si.2
+    let sum := $(accAddFn w)(st.acc, inp.delta)
+    let nextAcc := if inp.en then sum else st.acc
+    let nextValid := st.valid || inp.en
+    let st' := { st with acc := nextAcc, valid := nextValid }
+    (st', nextAcc))
 
 quartz_package! module ParamAcc (w : Nat) where
   | init := QResetTree.allZero (AccState.qtype w)
@@ -434,20 +399,17 @@ example :
 
 -- `test_global_polyfn.v` port
 private def succFn {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
-  .mk fun x => quartz_eexpr:(return #x + 1#8)
+  (quartz| fun x => x + 1#8)
 
 private def predFn {var : QType → Type} {n : Nat} : QFn var (.bits n) (.bits n) :=
-  .mk fun y => quartz_eexpr:(
-    let _u := call succFn(zext(8, #y));
-    return #y - bits(n, 1)
-  )
+  (quartz| fun y =>
+    let _u := succFn(zext(8, y))
+    y - 1#n)
 
 private def cycleFn {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
-  .mk fun z => quartz_eexpr:(
-    let s := call succFn(#z);
-    let r := call predFn(#s);
-    return #r
-  )
+  (quartz| fun z =>
+    let s := succFn(z)
+    predFn(s))
 
 quartz_package! test_global_polyfn from cycleFn
 
@@ -462,13 +424,12 @@ theorem ok_cycle (z : BitVec 8) :
 
 -- `test_fn2fns_arity.v` port
 private def innerExtractFn {var : QType → Type} : QFn var (.bits 32) (.bits 12) :=
-  .mk fun inst => quartz_eexpr:(return zext(12, #inst))
+  (quartz| fun inst => zext(12, inst))
 
 private def test_fn2fns_arity_inner {var : QType → Type} : QFn var (.bits 32) (.bits 12) :=
-  .mk fun inst => quartz_eexpr:(
-    let extracted := call innerExtractFn(#inst);
-    return #extracted
-  )
+  (quartz| fun inst =>
+    let extracted := innerExtractFn(inst)
+    extracted)
 
 quartz_package! test_fn2fns_arity from test_fn2fns_arity_inner
 
@@ -480,27 +441,23 @@ structure SimpleRecord (var : QType → Type) (t : QType) where
   myFn2 : QFn var t t
 
 private def myLetFn {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
-  .mk fun x => quartz_eexpr:(return #x + 1#8)
+  (quartz| fun x => x + 1#8)
 
 private def myLet2Fn {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
-  .mk fun x => quartz_eexpr:(
-    let res := call myLetFn(#x);
-    return #res + 2#8
-  )
+  (quartz| fun x =>
+    let res := myLetFn(x)
+    res + 2#8)
 
 private def simpleImpl {var : QType → Type} : SimpleRecord var (.bits 8) where
   myFn := myLetFn
   myFn2 := myLet2Fn
 
 private def test_let_record_inner {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
-  .mk fun x =>
-    let r := simpleImpl (var := var)
-    quartz_eexpr:(
-      let a := call (r.myFn)(#x);
-      let b := call (r.myFn2)(#a);
-      let c := call (r.myFn)(#b);
-      return #c
-    )
+  let r := simpleImpl (var := var)
+  (quartz| fun x =>
+    let a := $(r.myFn)(x)
+    let b := $(r.myFn2)(a)
+    $(r.myFn)(b))
 
 quartz_package! test_let_record from test_let_record_inner
 

@@ -27,6 +27,7 @@ import LeanQbe.T.Examples.Cec.Netlist.Cells
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
 import LeanQbe.T.Examples.Quartz.Syntax
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Transform
 import LeanQbe.T.Examples.Quartz.Wf
 import LeanQbe.T.Examples.Quartz.Backend.BitsPack
@@ -309,14 +310,6 @@ private def autoFraigSteps (prob : CecProb) (fuel : Nat := 64) : List FraigStep 
         (List.range' (nPi + 1) nc').filter vis.contains
     steps ++ [.outputSat cone]
 
-private abbrev qfst {var : QType → Type} {fn : QType → QType → Type} {a b : QType}
-    (e : QExpr var fn (.pair a b)) : QExpr var fn a :=
-  .get (.pairL .hole b) e .tt
-
-private abbrev qsnd {var : QType → Type} {fn : QType → QType → Type} {a b : QType}
-    (e : QExpr var fn (.pair a b)) : QExpr var fn b :=
-  .get (.pairR a .hole) e .tt
-
 private def emptyAigerSeq : AigerSeq where
   I := 0
   L := 0
@@ -333,27 +326,20 @@ private def emptyAigerSeq : AigerSeq where
 def counter8InTy : QType :=
   .struct "Counter8In" [("en", .bool), ("rst", .bool), ("clk", .bool)]
 
-private def c8PathEn : QPath :=
-  .struct "Counter8In" [] "en" .hole [("rst", .bool), ("clk", .bool)]
-private def c8PathRst : QPath :=
-  .struct "Counter8In" [("en", .bool)] "rst" .hole [("clk", .bool)]
-
 def counter8Step (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair (.bits 8) counter8InTy) (.pair (.bits 8) (.bits 8)) :=
-  .retFn "counter8_step" "si" fun si =>
-    .letE "cnt" (qfst (.var si)) fun cnt =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "en" (.get c8PathEn (.var inp) .tt) fun en =>
-    .letE "rst" (.get c8PathRst (.var inp) .tt) fun rst =>
-    .letE "inc" (.binop .add (.var cnt) (.const (t := .bits 8) 2#8)) fun inc =>
-    .letE "nxt" (.ite (.var rst) (.const (t := .bits 8) 0#8)
-      (.ite (.var en) (.var inc) (.var cnt))) fun nxt =>
-    .ret (.binop .mkPair (.var nxt) (.var cnt))
+  .retFn "counter8_step" "si" fun si => (quartz|
+    let cnt := si.1
+    let inp := si.2
+    let en := inp.en
+    let rst := inp.rst
+    let inc := cnt + 2#8
+    let nxt := if rst then 0#8 else if en then inc else cnt
+    (nxt, cnt))
 
 def counter8BadOdd (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair (.bits 8) counter8InTy) .bool :=
-  .retFn "counter8_bad_odd" "si" fun si =>
-    .ret (.unop (.slice 0 1) (qfst (.var si)))
+  .retFn "counter8_bad_odd" "si" fun si => (quartz| si.1[0])
 
 def quartzCounter8 : QSeqModule counter8InTy (.bits 8) (.bits 8) where
   name := "QuartzEvenCounter8"
@@ -567,80 +553,54 @@ def fifo1StateTy : QType :=
 def fifo1OutTy : QType :=
   .struct "Fifo1Out" [("full", .bool), ("empty", .bool), ("deq_d", .bits 8)]
 
-private def f1PathEnqEn : QPath :=
-  .struct "Fifo1In" [] "enq_en" .hole
-    [("deq_en", .bool), ("enq_d", .bits 8), ("rst", .bool), ("clk", .bool)]
-private def f1PathDeqEn : QPath :=
-  .struct "Fifo1In" [("enq_en", .bool)] "deq_en" .hole
-    [("enq_d", .bits 8), ("rst", .bool), ("clk", .bool)]
-private def f1PathEnqD : QPath :=
-  .struct "Fifo1In" [("enq_en", .bool), ("deq_en", .bool)] "enq_d" .hole
-    [("rst", .bool), ("clk", .bool)]
-private def f1PathRst : QPath :=
-  .struct "Fifo1In" [("enq_en", .bool), ("deq_en", .bool), ("enq_d", .bits 8)] "rst" .hole
-    [("clk", .bool)]
-
-private def f1PathValid : QPath :=
-  .struct "Fifo1State" [] "valid" .hole [("payload", .bits 8)]
-private def f1PathPayload : QPath :=
-  .struct "Fifo1State" [("valid", .bool)] "payload" .hole []
-
-private def f1OutPathFull : QPath :=
-  .struct "Fifo1Out" [] "full" .hole [("empty", .bool), ("deq_d", .bits 8)]
-private def f1OutPathEmpty : QPath :=
-  .struct "Fifo1Out" [("full", .bool)] "empty" .hole [("deq_d", .bits 8)]
-private def f1OutPathDeqD : QPath :=
-  .struct "Fifo1Out" [("full", .bool), ("empty", .bool)] "deq_d" .hole []
-
 /-- Mixed reset tree: `valid := 0#1` (deterministic), `payload := undef` (unreset). -/
 def fifo1ResetTree : QResetTree fifo1StateTy :=
   .struct "Fifo1State" (.cons (.det (t := .bool) 0#1) (.cons (.undef (.bits 8)) .nil))
 
 def fifo1Step (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair fifo1StateTy fifo1InTy) (.pair fifo1StateTy fifo1OutTy) :=
-  .letFn "full" "st" (fun st =>
-    .ret (.get f1PathValid (.var st) .tt)) fun fullFn =>
-  .letFn "empty" "st" (fun st =>
-    .ret (.unop .isZero (.get f1PathValid (.var st) .tt))) fun emptyFn =>
-  .letFn "enq" "p" (fun p =>
-    .letE "st" (qfst (.var p)) fun st =>
-    .letE "d" (qsnd (.var p)) fun d =>
-    .bind "st1" (.upd f1PathValid .tt (.var st) .btrue) fun st1 =>
-    .bind "st2" (.upd f1PathPayload .tt (.var st1) (.var d)) fun st2 =>
-    .ret (.var st2)) fun enqFn =>
-  .letFn "deq" "st" (fun st =>
-    .letE "out_d" (.get f1PathPayload (.var st) .tt) fun outD =>
-    .bind "st_new" (.upd f1PathValid .tt (.var st) .bfalse) fun stNew =>
-    .ret (.binop .mkPair (.var stNew) (.var outD))) fun deqFn =>
-  .retFn "fifo1_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "enq_en" (.get f1PathEnqEn (.var inp) .tt) fun enqEn =>
-    .letE "deq_en" (.get f1PathDeqEn (.var inp) .tt) fun deqEn =>
-    .letE "enq_d" (.get f1PathEnqD (.var inp) .tt) fun enqD =>
-    .letE "rst" (.get f1PathRst (.var inp) .tt) fun rst =>
-    .letE "is_full" (.call fullFn (.var st)) fun isFull =>
-    .letE "is_empty" (.call emptyFn (.var st)) fun isEmpty =>
-    .letE "do_deq" (.binop .and (.var deqEn) (.var isFull)) fun doDeq =>
-    .letE "do_enq" (.binop .and (.var enqEn) (.var isEmpty)) fun doEnq =>
-    .letE "deq_res" (.call deqFn (.var st)) fun deqRes =>
-    .letE "st_deq" (qfst (.var deqRes)) fun stDeq =>
-    .letE "deq_d" (qsnd (.var deqRes)) fun deqD =>
-    .letE "st_enq" (.call enqFn (.binop .mkPair (.var st) (.var enqD))) fun stEnq =>
-    .bind "st_rst" (.upd f1PathValid .tt (.var st) .bfalse) fun stRst =>
-    .letE "nxt_st" (.ite (.var rst) (.var stRst)
-      (.ite (.var doDeq) (.var stDeq) (.ite (.var doEnq) (.var stEnq) (.var st)))) fun nxtSt =>
-    .bind "o1" (.upd f1OutPathFull .tt (.const fifo1OutTy.default) (.var isFull)) fun o1 =>
-    .bind "o2" (.upd f1OutPathEmpty .tt (.var o1) (.var isEmpty)) fun o2 =>
-    .bind "o3" (.upd f1OutPathDeqD .tt (.var o2) (.var deqD)) fun o3 =>
-    .ret (.binop .mkPair (.var nxtSt) (.var o3))
+  .letFn "full" "st" (fun (st : var fifo1StateTy) => (quartz| st.valid)) fun fullFn =>
+  .letFn "empty" "st" (fun (st : var fifo1StateTy) => (quartz| !st.valid)) fun emptyFn =>
+  .letFn "enq" "p" (fun (p : var (.pair fifo1StateTy (.bits 8))) => (quartz|
+    let st := p.1
+    let d := p.2
+    let st1 := { st with valid := true }
+    let st2 := { st1 with payload := d }
+    st2)) fun enqFn =>
+  .letFn "deq" "st" (fun (st : var fifo1StateTy) => (quartz|
+    let out_d := st.payload
+    let st_new := { st with valid := false }
+    (st_new, out_d))) fun deqFn =>
+  .retFn "fifo1_step" "si" fun si => (quartz|
+    let st := si.1
+    let inp := si.2
+    let enq_en := inp.enq_en
+    let deq_en := inp.deq_en
+    let enq_d := inp.enq_d
+    let rst := inp.rst
+    let is_full := $(fullFn)(st)
+    let is_empty := $(emptyFn)(st)
+    let do_deq := deq_en && is_full
+    let do_enq := enq_en && is_empty
+    let deq_res := $(deqFn)(st)
+    let st_deq := deq_res.1
+    let deq_d := deq_res.2
+    let st_enq := $(enqFn)((st, enq_d))
+    let st_rst := { st with valid := false }
+    let nxt_st := if rst then st_rst else
+      if do_deq then st_deq else
+      if do_enq then st_enq else st
+    let o1 := { const(fifo1OutTy.default) with full := is_full }
+    let o2 := { o1 with empty := is_empty }
+    let o3 := { o2 with deq_d := deq_d }
+    (nxt_st, o3))
 
 def fifo1BadFullAndEmpty (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair fifo1StateTy fifo1InTy) .bool :=
-  .retFn "bad_full_and_empty" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "v" (.get f1PathValid (.var st) .tt) fun v =>
-    .ret (.binop .and (.var v) (.unop .isZero (.var v)))
+  .retFn "bad_full_and_empty" "si" fun si => (quartz|
+    let st := si.1
+    let v := st.valid
+    v && !v)
 
 def quartzFifo1 : QSeqModule fifo1InTy fifo1StateTy fifo1OutTy where
   name := "QuartzFifo1"
@@ -907,35 +867,23 @@ theorem quartzFifo1_safe :
 def alu8InTy : QType :=
   .struct "Alu8In" [("op", .bits 3), ("b", .bits 8), ("a", .bits 8)]
 
-private def aluPathOp : QPath :=
-  .struct "Alu8In" [] "op" .hole [("b", .bits 8), ("a", .bits 8)]
-private def aluPathB : QPath :=
-  .struct "Alu8In" [("op", .bits 3)] "b" .hole [("a", .bits 8)]
-private def aluPathA : QPath :=
-  .struct "Alu8In" [("op", .bits 3), ("b", .bits 8)] "a" .hole []
-
 /-- 7-operation 8-bit Quartz ALU (`0=ADD, 1=SUB, 2=SLT, 3=SLTU, 4=XOR, 5=OR, 6=AND, 7=0`). -/
 def quartzAlu8 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn alu8InTy (.bits 8) :=
-  .retFn "alu8" "inp" fun inp =>
-    .letE "op" (.get aluPathOp (.var inp) .tt) fun op =>
-    .letE "b" (.get aluPathB (.var inp) .tt) fun b =>
-    .letE "a" (.get aluPathA (.var inp) .tt) fun a =>
-    .letE "op0" (.unop (.slice 0 1) (.var op)) fun op0 =>
-    .letE "op1" (.unop (.slice 1 1) (.var op)) fun op1 =>
-    .letE "op2" (.unop (.slice 2 1) (.var op)) fun op2 =>
-    .letE "lo0" (.ite (.var op0) (.binop .sub (.var a) (.var b))
-      (.binop .add (.var a) (.var b))) fun lo0 =>
-    .letE "lo1" (.unop (.resize false) (.ite (.var op0)
-      (.binop (.compare false .lt) (.var a) (.var b))
-      (.binop (.compare true .lt) (.var a) (.var b)))) fun lo1 =>
-    .letE "lo" (.ite (.var op1) (.var lo1) (.var lo0)) fun lo =>
-    .letE "hi0" (.ite (.var op0) (.binop .or (.var a) (.var b))
-      (.binop .xor (.var a) (.var b))) fun hi0 =>
-    .letE "hi1" (.ite (.var op0) (.const (t := .bits 8) 0#8)
-      (.binop .and (.var a) (.var b))) fun hi1 =>
-    .letE "hi" (.ite (.var op1) (.var hi1) (.var hi0)) fun hi =>
-    .ret (.ite (.var op2) (.var hi) (.var lo))
+  .retFn "alu8" "inp" fun inp => (quartz|
+    let op := inp.op
+    let b := inp.b
+    let a := inp.a
+    let op0 := op[0]
+    let op1 := op[1]
+    let op2 := op[2]
+    let lo0 := if op0 then a - b else a + b
+    let lo1 := zext(8, if op0 then (a < b) else (a .< b))
+    let lo := if op1 then lo1 else lo0
+    let hi0 := if op0 then (a ||| b) else (a ^^^ b)
+    let hi1 := if op0 then 0#8 else (a &&& b)
+    let hi := if op1 then hi1 else hi0
+    if op2 then hi else lo)
 
 theorem quartzAlu8_wf : QFns.Wf quartzAlu8 := by
   quartz_wf
@@ -1275,8 +1223,7 @@ theorem quartzAlu8_netlist_spec (op : BitVec 3) (a b : BitVec 8)
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hmk 7 (by decide) h7)))))))
   rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [quartzAlu8, QFns.interp, QEExpr.interp, QExpr.interp, QPath.get,
-      QType.structGetAt, QUnop.interp, QBinop.interp, aluPathOp, aluPathB, aluPathA,
-      BitVec.extractLsb']
+      QType.structGetAt, QUnop.interp, QBinop.interp, BitVec.extractLsb']
 
 /-! ## 4. Quartz 4×4→8 Multiplier (`quartzMul4Spec`, `quartzMul4ShiftAdd`, `Cec.Netlist` &
   `Arisca`) -/
@@ -1286,26 +1233,25 @@ def mul4InTy : QType := .pair (.bits 4) (.bits 4)
 /-- Reference Quartz unsigned 4×4→8 multiplier (`QBinop.mul`). -/
 def quartzMul4Spec (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn mul4InTy (.bits 8) :=
-  .retFn "mul4_spec" "ab" fun ab =>
-    .ret (.binop .mul (qfst (.var ab)) (qsnd (.var ab)))
+  .retFn "mul4_spec" "ab" fun ab => (quartz| mul(8, ab.1, ab.2))
 
 /-- Quartz shift-and-add 4×4→8 multiplier using `QFns.letFn` + `QUnop.slice` + `QBinop.app`. -/
 def quartzMul4ShiftAdd (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn mul4InTy (.bits 8) :=
-  .letFn "mux_pp" "p" (fun p =>
-    .ret (.ite (qfst (.var p)) (qsnd (.var p)) (.const (t := .bits 8) 0#8))) fun ppFn =>
-  .retFn "mul4_shift_add" "ab" fun ab =>
-    .letE "a" (qfst (.var ab)) fun a =>
-    .letE "b" (qsnd (.var ab)) fun b =>
-    .letE "ea" (.unop (.resize false) (.var a)) fun ea =>
-    .letE "ea1" (.binop .app (.const (t := .bits 1) 0#1) (.unop (.slice 0 7) (.var ea))) fun ea1 =>
-    .letE "ea2" (.binop .app (.const (t := .bits 2) 0#2) (.unop (.slice 0 6) (.var ea))) fun ea2 =>
-    .letE "ea3" (.binop .app (.const (t := .bits 3) 0#3) (.unop (.slice 0 5) (.var ea))) fun ea3 =>
-    .letE "p0" (.call ppFn (.binop .mkPair (.unop (.slice 0 1) (.var b)) (.var ea))) fun p0 =>
-    .letE "p1" (.call ppFn (.binop .mkPair (.unop (.slice 1 1) (.var b)) (.var ea1))) fun p1 =>
-    .letE "p2" (.call ppFn (.binop .mkPair (.unop (.slice 2 1) (.var b)) (.var ea2))) fun p2 =>
-    .letE "p3" (.call ppFn (.binop .mkPair (.unop (.slice 3 1) (.var b)) (.var ea3))) fun p3 =>
-    .ret (.binop .add (.binop .add (.binop .add (.var p0) (.var p1)) (.var p2)) (.var p3))
+  .letFn "mux_pp" "p" (fun (p : var (.pair .bool (.bits 8))) => (quartz|
+    if p.1 then p.2 else 0#8)) fun ppFn =>
+  .retFn "mul4_shift_add" "ab" fun ab => (quartz|
+    let a := ab.1
+    let b := ab.2
+    let ea := zext(8, a)
+    let ea1 := ea[6:0] ++ 0#1
+    let ea2 := ea[5:0] ++ 0#2
+    let ea3 := ea[4:0] ++ 0#3
+    let p0 := $(ppFn)((b[0], ea))
+    let p1 := $(ppFn)((b[1], ea1))
+    let p2 := $(ppFn)((b[2], ea2))
+    let p3 := $(ppFn)((b[3], ea3))
+    ((p0 + p1) + p2) + p3)
 
 theorem quartzMul4Spec_wf : QFns.Wf quartzMul4Spec := by quartz_wf
 theorem quartzMul4ShiftAdd_wf : QFns.Wf quartzMul4ShiftAdd := by quartz_wf
@@ -1530,51 +1476,31 @@ def secPipeStateTy : QType :=
 def secPipeOutTy : QType :=
   .struct "SecPipeOut" [("sec_out", .bits 4), ("pub_out", .bits 4)]
 
-private def spInSecCmd : QPath :=
-  .struct "SecPipeIn" [] "sec_cmd" .hole [("pub_in", .bits 4)]
-private def spInPub : QPath :=
-  .struct "SecPipeIn" [("sec_cmd", secCmdTy)] "pub_in" .hole []
-
-private def spStSecArr : QPath :=
-  .struct "SecPipeState" [] "sec_arr" .hole [("pub_reg", .bits 4)]
-private def spStSecElem : QPath :=
-  .struct "SecPipeState" [] "sec_arr" (.array 2 .hole 1) [("pub_reg", .bits 4)]
-private def spStPub : QPath :=
-  .struct "SecPipeState" [("sec_arr", .array (.bits 4) 2)] "pub_reg" .hole []
-
-private def spOutSec : QPath :=
-  .struct "SecPipeOut" [] "sec_out" .hole [("pub_out", .bits 4)]
-private def spOutPub : QPath :=
-  .struct "SecPipeOut" [("sec_out", .bits 4)] "pub_out" .hole []
-
 def secPipeReset : QResetTree secPipeStateTy :=
   .struct "SecPipeState"
     (.cons (.undef (.array (.bits 4) 2)) (.cons (.det (t := .bits 4) 0#4) .nil))
 
 def secPipeStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair secPipeStateTy secPipeInTy) (.pair secPipeStateTy secPipeOutTy) :=
-  .retFn "sec_pipe_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "pub_in" (.get spInPub (.var inp) .tt) fun pubIn =>
-    .letE "sec_cmd" (.get spInSecCmd (.var inp) .tt) fun secCmd =>
-    .letE "pub_reg" (.get spStPub (.var st) .tt) fun pubReg =>
-    .letE "pub_nxt" (.binop .xor (.var pubReg) (.var pubIn)) fun pubNxt =>
-    .letE "s0" (.get spStSecElem (.var st) (.binop .mkPair (.const (t := .bits 1) 0#1) .tt))
-      fun s0 =>
-    .letE "s1" (.get spStSecElem (.var st) (.binop .mkPair (.const (t := .bits 1) 1#1) .tt))
-      fun s1 =>
-    .letE "sec_out" (.binop .add (.var s0) (.var s1)) fun secOut =>
-    .bind "st1" (.upd spStPub .tt (.var st) (.var pubNxt)) fun st1 =>
-    .bind "st2"
-      (.case (.var secCmd)
-        (fun _ => .ret (.var st1))
-        (fun iv =>
-          .upd spStSecElem (.binop .mkPair (qfst (.var iv)) .tt) (.var st1) (qsnd (.var iv))))
-      fun st2 =>
-    .bind "o1" (.upd spOutPub .tt (.const secPipeOutTy.default) (.var pubNxt)) fun o1 =>
-    .bind "o2" (.upd spOutSec .tt (.var o1) (.var secOut)) fun o2 =>
-    .ret (.binop .mkPair (.var st2) (.var o2))
+  .retFn "sec_pipe_step" "si" fun si => (quartz|
+    let st := si.1
+    let inp := si.2
+    let pub_in := inp.pub_in
+    let sec_cmd := inp.sec_cmd
+    let pub_reg := st.pub_reg
+    let pub_nxt := pub_reg ^^^ pub_in
+    let s0 := st.sec_arr[0#1]
+    let s1 := st.sec_arr[1#1]
+    let sec_out := s0 + s1
+    let st1 := { st with pub_reg := pub_nxt }
+    let st2 := match sec_cmd with
+      | left _u => st1
+      | right iv =>
+        let arr1 := st1.sec_arr[iv.1 := iv.2]
+        { st1 with sec_arr := arr1 }
+    let o1 := { const(secPipeOutTy.default) with pub_out := pub_nxt }
+    let o2 := { o1 with sec_out := sec_out }
+    (st2, o2))
 
 def quartzSecPipe : QSeqModule secPipeInTy secPipeStateTy secPipeOutTy where
   name := "QuartzSecPipe"
@@ -1689,7 +1615,7 @@ def asymEitherTy : QType := .either .unit (.bits 4)
 
 def asymEitherIdFns (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn asymEitherTy asymEitherTy :=
-  .retFn "asym_id" "x" fun x => .ret (.var x)
+  .retFn "asym_id" "x" fun x => (quartz| x)
 
 theorem asymEitherIdFns_wf : QFns.Wf asymEitherIdFns := by quartz_wf
 
@@ -1705,18 +1631,14 @@ theorem asymEither_raw_canonicalized :
 Memoization keeps the emitted `WordOp` count linear (`4` adds total instead of `15`!). -/
 def diamondDblFns (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.bits 8) (.bits 8) :=
-  .letFn "dbl1" "x" (fun x => .ret (.binop .add (.var x) (.var x))) fun dbl1 =>
-  .letFn "dbl2" "x" (fun x =>
-    .ret (.binop .add (.call dbl1 (.var x)) (.call dbl1 (.var x)))) fun dbl2 =>
-  .letFn "dbl3" "x" (fun x =>
-    .ret (.binop .add (.call dbl2 (.var x)) (.call dbl2 (.var x)))) fun dbl3 =>
-  .retFn "dbl4" "x" fun x =>
-    .ret (.binop .add (.call dbl3 (.var x)) (.call dbl3 (.var x)))
+  .letFn "dbl1" "x" (fun (x : var (.bits 8)) => (quartz| x + x)) fun dbl1 =>
+  .letFn "dbl2" "x" (fun (x : var (.bits 8)) => (quartz| $(dbl1)(x) + $(dbl1)(x))) fun dbl2 =>
+  .letFn "dbl3" "x" (fun (x : var (.bits 8)) => (quartz| $(dbl2)(x) + $(dbl2)(x))) fun dbl3 =>
+  .retFn "dbl4" "x" fun x => (quartz| $(dbl3)(x) + $(dbl3)(x))
 
 def directShl4Fns (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.bits 8) (.bits 8) :=
-  .retFn "shl4" "x" fun x =>
-    .ret (.binop .slu (.var x) (.const (t := .bits 8) 4#8))
+  .retFn "shl4" "x" fun x => (quartz| x <<< 4#8)
 
 #guard (flattenQFns diamondDblFns).stmts.size == 4
 
