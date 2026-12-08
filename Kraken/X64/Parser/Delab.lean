@@ -616,6 +616,21 @@ private def delabStringOp (stem : String) (aw : Width) (w? : Option Width) (repE
     if rep then `(x64_instr| addr32 rep $op:x64_string_op) else `(x64_instr| addr32 $op:x64_string_op)
   | _, _ => failure
 
+/-- Delaborate a carry-chain or bit-scan `Operation` constructor taking `(dst : Reg, src : RegOrMem)`. -/
+private def delabRmRegOp (stem : String) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
+  let op := mkSuffixed `x64_rm_reg_op stem ""
+  let dst ← withNaryArg 1 delabReg
+  let src ← withNaryArg 2 (delabRegOrMemOperand aw)
+  `(x64_instr| $op:x64_rm_reg_op $src:x64_operand, $dst:x64_reg)
+
+/-- Delaborate a BMI2 flagless shift `Operation` constructor (`shlx`, `shrx`, `sarx`). -/
+private def delabBmi2ShiftOp (stem : String) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
+  let op := mkSuffixed `x64_bmi2_shift_op stem ""
+  let dst ← withNaryArg 1 delabReg
+  let src ← withNaryArg 2 (delabRegOrMemOperand aw)
+  let cnt ← withNaryArg 3 delabReg
+  `(x64_instr| $op:x64_bmi2_shift_op $cnt:x64_reg, $src:x64_operand, $dst:x64_reg)
+
 /-- Delaborate an `Operation w` inside `Instr.regular aw w op` into an `x64_instr`. -/
 private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax `x64_instr) := do
   let sfx := widthSuffix w?
@@ -631,17 +646,16 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.or   _ _ _ => delabBinOp "or"   aw w?
   | Operation.cmp  _ _ _ => delabBinOp "cmp"  aw w?
   | Operation.test _ _ _ => delabBinOp "test" aw w?
-  -- Carry-chain
-  | Operation.adcx _ _ _ =>
-    let op := mkSuffixed `x64_rm_reg_op "adcx" ""
-    let dst ← withNaryArg 1 delabReg
-    let src ← withNaryArg 2 (delabRegOrMemOperand aw)
-    `(x64_instr| $op:x64_rm_reg_op $src:x64_operand, $dst:x64_reg)
-  | Operation.adox _ _ _ =>
-    let op := mkSuffixed `x64_rm_reg_op "adox" ""
-    let dst ← withNaryArg 1 delabReg
-    let src ← withNaryArg 2 (delabRegOrMemOperand aw)
-    `(x64_instr| $op:x64_rm_reg_op $src:x64_operand, $dst:x64_reg)
+  | Operation.btc  _ _ _ =>
+    if w? == some .W8 then failure
+    delabBinOp "btc" aw w?
+  -- Carry-chain and bit-count/scan
+  | Operation.adcx   _ _ _ => delabRmRegOp "adcx"   aw
+  | Operation.adox   _ _ _ => delabRmRegOp "adox"   aw
+  | Operation.tzcnt  _ _ _ => delabRmRegOp "tzcnt"  aw
+  | Operation.lzcnt  _ _ _ => delabRmRegOp "lzcnt"  aw
+  | Operation.bsr    _ _ _ => delabRmRegOp "bsr"    aw
+  | Operation.popcnt _ _ _ => delabRmRegOp "popcnt" aw
   -- Conditional move
   | Operation.cmovcc _ ccExpr _ _ =>
     let some cc := evalCondCode? ccExpr | failure
@@ -716,6 +730,23 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     let op := mkSuffixed `x64_bswap_op "bswap" ""
     let dst ← withNaryArg 1 delabReg
     `(x64_instr| $op:x64_bswap_op $dst:x64_reg)
+  | Operation.xchg _ _ _ =>
+    let op := mkSuffixed `x64_xchg_op "xchg" sfx
+    let dst ← withNaryArg 1 (delabRegOrMemOperand aw)
+    let src ← withNaryArg 2 delabReg
+    let src : TSyntax `x64_reg_or_mem ← `(x64_reg_or_mem| $src:x64_reg)
+    let src : TSyntax `x64_operand ← `(x64_operand| $src:x64_reg_or_mem)
+    `(x64_instr| $op:x64_xchg_op $src:x64_operand, $dst:x64_operand)
+  | Operation.rorx _ _ _ _ =>
+    let op := mkSuffixed `x64_rorx_op "rorx" ""
+    let dst ← withNaryArg 1 delabReg
+    let src ← withNaryArg 2 (delabRegOrMemOperand aw)
+    let imm := mkImm (← withNaryArg 3 delabConstExpr)
+    let imm : TSyntax `x64_operand ← `(x64_operand| $imm:x64_imm)
+    `(x64_instr| $op:x64_rorx_op $imm:x64_operand, $src:x64_operand, $dst:x64_reg)
+  | Operation.shlx _ _ _ _ => delabBmi2ShiftOp "shlx" aw
+  | Operation.shrx _ _ _ _ => delabBmi2ShiftOp "shrx" aw
+  | Operation.sarx _ _ _ _ => delabBmi2ShiftOp "sarx" aw
   -- Stack push / pop
   | Operation.push _ _ =>
     let op := mkSuffixed `x64_push_op "push" sfx
@@ -808,10 +839,12 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.movups  _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "movu"  "ps") aw
   | AvxOperation.vmovups _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovu" "ps") aw
   | AvxOperation.movaps  _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "mova"  "ps") aw
+  | AvxOperation.vmovaps _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmova" "ps") aw
+  | AvxOperation.vmovdqa _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqa" "") aw
   | AvxOperation.addps   _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "add"   "ps") aw
   | AvxOperation.subps   _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "sub"   "ps") aw
-  | AvxOperation.movdqu      _ _ _ => delabAvxBinOp (← `(x64_avx_op| movdqu))      aw
-  | AvxOperation.vmovdqu     _ _ _ => delabAvxBinOp (← `(x64_avx_op| vmovdqu))     aw
+  | AvxOperation.movdqu      _ _ _ => delabAvxBinOp (← `(x64_avx_op| movdqu))          aw
+  | AvxOperation.vmovdqu     _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqu" "") aw
   | AvxOperation.movdqa      _ _ _ => delabAvxBinOp (← `(x64_avx_op| movdqa))      aw
   | AvxOperation.paddd       _ _ _ => delabAvxBinOp (← `(x64_avx_op| paddd))       aw
   | AvxOperation.pshufb      _ _ _ => delabAvxBinOp (← `(x64_avx_op| pshufb))      aw
@@ -823,8 +856,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     `(x64_instr| sha256rnds2 $xmm0:x64_avx_reg, $src:x64_avx_operand, $dst:x64_avx_operand)
   | AvxOperation.sha256msg1  _ _ _ => delabAvxBinOp (← `(x64_avx_op| sha256msg1))  aw
   | AvxOperation.sha256msg2  _ _ _ => delabAvxBinOp (← `(x64_avx_op| sha256msg2))  aw
-  | AvxOperation.vmovdqu32   _ _ _ => delabAvxBinOp (← `(x64_avx_op| vmovdqu32))   aw
-  | AvxOperation.vmovdqa32   _ _ _ => delabAvxBinOp (← `(x64_avx_op| vmovdqa32))   aw
+  | AvxOperation.vmovdqu32   _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqu" "32") aw
+  | AvxOperation.vmovdqa32   _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqa" "32") aw
   | AvxOperation.vpaddd _ _ _ _ =>
     let dst ← withNaryArg 1 (delabAvxRegOrMem aw)
     let src1 ← withNaryArg 2 (delabAvxRegOrMem aw)
