@@ -1,6 +1,6 @@
 # Kraken AArch64 Assembly Test Suite
 
-This directory contains the assembly-level test suite used to validate Kraken’s AArch64 semantics against native execution.
+This directory contains the assembly-level test suite used to validate Kraken’s AArch64 semantics against execution under QEMU (`qemu-aarch64`).
 
 ## Writing Tests
 
@@ -15,6 +15,8 @@ add x1, x1, #10
 ```
 
 ## Running Tests
+
+Ensure you have an AArch64 cross-assembler/linker (`gcc-aarch64-linux-gnu` or `clang` + `lld`), `qemu-user` (`qemu-aarch64`), and the runner built (`lake build krakenrunner_aarch64`).
 
 ### Execution Commands
 ```bash

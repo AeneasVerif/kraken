@@ -1,0 +1,74 @@
+module
+
+public import Kraken.X64.Syntax
+
+@[expose] public section
+
+def ConstExpr.usedLabels : ConstExpr → List Label
+  | .label l => [l]
+  | .int64 _ | .before_current_instruction | .after_current_instruction => []
+  | .add a b | .sub a b => a.usedLabels ++ b.usedLabels
+
+def AddrExpr.usedLabels (a : AddrExpr) : List Label := a.disp.usedLabels
+
+def RegOrMem.usedLabels {w} : RegOrMem w → List Label
+  | .reg _ => []
+  | .mem a => a.usedLabels
+
+def AvxRegOrMem.usedLabels {w} : AvxRegOrMem w → List Label
+  | .avx _ => []
+  | .mem a => a.usedLabels
+
+def Operand.usedLabels {w} : Operand w → List Label
+  | .regOrMem o => o.usedLabels
+  | .imm c => c.usedLabels
+
+def ShiftCountExpr.usedLabels : ShiftCountExpr → List Label
+  | .cl => []
+  | .imm8 c => c.usedLabels
+
+def RelRegOrMem.usedLabels : RelRegOrMem → List Label
+  | .rel c => c.usedLabels
+  | .reg _ => []
+  | .mem a => a.usedLabels
+
+def Operation.usedLabels {w} : Operation w → List Label
+  | .mov d o | .add d o | .adc d o | .sub d o | .sbb d o | .and d o | .or d o | .xor d o
+  | .cmp d o | .test d o | .btc d o => d.usedLabels ++ o.usedLabels
+  | .movsx d m | .movzx d m => d.usedLabels ++ m.usedLabels
+  | .push o => o.usedLabels
+  | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .xchg d _ => d.usedLabels
+  | .cmovcc _ _ m | .adcx _ m | .adox _ m | .mulx _ _ m
+  | .tzcnt _ m | .lzcnt _ m | .bsr _ m | .popcnt _ m
+  | .shlx _ m _ | .shrx _ m _ | .sarx _ m _ => m.usedLabels
+  | .rorx _ m i => m.usedLabels ++ i.usedLabels
+  | .imul d m o => (d.elim [] RegOrMem.usedLabels) ++ m.usedLabels ++ o.usedLabels
+  | .lea _ a => a.usedLabels
+  | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
+  | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
+  | .jcc _ l => [l]
+  | .jmp t | .call t => t.usedLabels
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
+
+def AvxOperation.usedLabels {w} : AvxOperation w → List Label
+  | .movups d m | .vmovups d m | .movaps d m | .vmovaps d m | .vmovdqa d m | .subps d m | .addps d m | .movdqu d m
+  | .movdqa d m | .paddd d m | .pshufb d m | .vmovdqu d m | .sha256rnds2 d m | .sha256msg1 d m
+  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m => d.usedLabels ++ m.usedLabels
+  | .pshufd d m i | .palignr d m i | .pblendw d m i | .vprord d m i | .vpsrld d m i =>
+    d.usedLabels ++ m.usedLabels ++ i.usedLabels
+  | .vpaddd d m₁ m₂ => d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
+  | .vpternlogd d m₁ m₂ i => d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
+  | .vmovIn _ _ m => m.usedLabels
+  | .vmovOut _ d _ => d.usedLabels
+  | .vmovq _ _ | .vzeroupper => []
+
+def Instr.usedLabels : Instr → List Label
+  | .regular _ _ op => op.usedLabels
+  | .avx _ _ op => op.usedLabels
+
+def Directive.usedLabels : Directive → List Label
+  | .instr i => i.usedLabels
+  | .word _ e => e.usedLabels
+  | .label _ | .byteArray _ => []
+
+def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels

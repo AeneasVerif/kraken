@@ -171,7 +171,6 @@ structure MachineState where
 inductive Effects
   | done (a : MachineState)
   | unimplemented (msg : String)
-  | resolve_label (lbl : Label) (k : Int64 → Effects)
   -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
   -- for instance, MMIO reads/writes at certain device register addresses might change what
   -- data memory the process logically owns vs what memory is owned by devices
@@ -182,7 +181,7 @@ inductive Effects
   | require_write_access (addr : BitVec 64) (w : MemWidth) (ok : Unit → Effects)
   | require_exec_access (p: Std.Rco Int64) (ok : Unit → Effects)
   | unaligned_sp {w : RegWidth} (sp : w.type)
-export Effects (unimplemented resolve_label nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
+export Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return
 -- value are present for uniformity with RegOrMem.interp
@@ -221,49 +220,28 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w
         ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
-class Labels where label? : Label → Option Int64
-export Labels (label?)
+open Kraken (Labels label!)
 
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
-  | .some a => a
-  | .none => panic! s!"unresolved label: {l}"
-export Labels (label!)
-
-@[grind =]
-theorem Labels.label!_eq_get!_label? {_ : Labels} (l : Label) :
-    label! l = (label? l).get! := by
-  simp only [label!, Option.get!]
-  cases label? l <;> rfl
-
-@[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
-  simp [label!, h]
-
-@[kstep] def ConstExpr.interp (e : ConstExpr) (p : Std.Rco Int64)
-    (ret : Int64 → Effects) : Effects :=
-  match e with
-  | .label l => .resolve_label l ret
-  | .int64 i => ret i
-  | .before_current_instruction => ret p.lower
-  | .after_current_instruction => ret p.upper
-  | .add e1 e2 => e1.interp p (fun v1 => e2.interp p (fun v2 => ret (v1 + v2)))
-  | .sub e1 e2 => e1.interp p (fun v1 => e2.interp p (fun v2 => ret (v1 - v2)))
-  | .pg_hi21 e => e.interp p (fun v =>
-    let val := BitVec.ofInt 64 (Int64.toInt v)
+@[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
+  | .label l, _ => label! l
+  | .int64 i, _ => i
+  | .before_current_instruction, r => r.lower
+  | .after_current_instruction, r => r.upper
+  | .add e1 e2, p => e1.interp! p + e2.interp! p
+  | .sub e1 e2, p => e1.interp! p - e2.interp! p
+  | .pg_hi21 e, p =>
+    let val := BitVec.ofInt 64 (Int64.toInt (e.interp! p))
     let page := val &&& ~~~0xFFF#64
-    ret (Int64.ofNat page.toNat))
-  | .lo12 e => e.interp p (fun v =>
-    let val := BitVec.ofInt 64 (Int64.toInt v)
+    Int64.ofNat page.toNat
+  | .lo12 e, p =>
+    let val := BitVec.ofInt 64 (Int64.toInt (e.interp! p))
     let lo := val &&& 0xFFF#64
-    ret (Int64.ofNat lo.toNat))
+    Int64.ofNat lo.toNat
 
-@[kstep] def ConstExpr.evalBranchTarget (target : ConstExpr) (p : Std.Rco Int64)
-    (ret : Int64 → Effects) : Effects :=
+@[kstep] def ConstExpr.evalBranchTarget [Labels] (target : ConstExpr) (p : Std.Rco Int64) : Int64 :=
   match target with
-  | .int64 imm => ret (p.lower + imm)
-  | _ => target.interp p ret
+  | .int64 imm => p.lower + imm
+  | _ => target.interp! p
 
 @[kstep] def BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
   let extended := match ext.type with
@@ -302,17 +280,15 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
 @[kstep] def MemExtRegExpr.interp (er : MemExtRegExpr) (s : Reg64s) (_ : Std.Rco Int64) :=
   (s.getRegOrZr64 er.reg.reg.base).apply_mem_extend er.ext
 
-@[kstep] def ExtOrImmReg.interp {w : RegWidth} (expr : ExtOrImmReg) (s : Reg64s) (p : Std.Rco Int64)
-    (ret : w.type → Effects) : Effects :=
+@[kstep] def ExtOrImmReg.interp [Labels] {w : RegWidth} (expr : ExtOrImmReg) (s : Reg64s) (p : Std.Rco Int64) : w.type :=
   match expr with
   | .ext e =>
-    ret (BitVec.ofInt w.bits (e.interp s p))
+    BitVec.ofInt w.bits (e.interp s p)
   | .imm i =>
-    i.imm.interp p (fun imm =>
-      let imm := Int64.toInt imm
-      match i.shift with
-      | .S0 => ret (BitVec.ofInt w.bits imm)
-      | .S12 => ret (BitVec.ofInt w.bits (imm <<< 12)))
+    let imm := Int64.toInt (i.imm.interp! p)
+    match i.shift with
+    | .S0 => BitVec.ofInt w.bits (imm)
+    | .S12 => BitVec.ofInt w.bits (imm <<< 12)
 
 @[kstep] def ShiftRegExpr.interp {w} (expr : ShiftRegExpr w) (s : Reg64s) (_ : Std.Rco Int64) : w.type :=
   let base := s.getRegOrZr expr.reg
@@ -323,20 +299,21 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
   | .ASR => base.sshiftRight amount
   | .ROR => base.rotateRight amount
 
-@[kstep] def AddrExpr.eval (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64)
-    (ret : BitVec 64 → MachineData → Effects) : Effects :=
+@[kstep] def AddrExpr.eval [Labels] (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) : BitVec 64 × MachineData :=
+  let base := (s.regs.getRegOrSp mem.base).signed
   match mem.off with
   | .reg r =>
-    ret (BitVec.ofInt 64 ((s.regs.getRegOrSp mem.base).signed + r.interp s.regs p)) s
+    let off := r.interp s.regs p
+    (BitVec.ofInt 64 (base + off), s)
   | .imm i =>
-    i.imm.interp p (fun off =>
-      ret
-        (match i.index with
-          | some .Post => BitVec.ofInt 64 (s.regs.getRegOrSp mem.base).signed
-          | _ => BitVec.ofInt 64 ((s.regs.getRegOrSp mem.base).signed + Int64.toInt off))
-        (match i.index with
-          | some _ => { s with regs := s.regs.setRegOrSp mem.base (BitVec.ofInt 64 ((s.regs.getRegOrSp mem.base).signed + Int64.toInt off)) }
-          | none => s))
+    let off := Int64.toInt (i.imm.interp! p)
+    let addr := match i.index with
+      | some .Post => BitVec.ofInt 64 base
+      | _ => BitVec.ofInt 64 (base + off)
+    let s' := match i.index with
+      | some _ => { s with regs := s.regs.setRegOrSp mem.base (BitVec.ofInt 64 (base + off)) }
+      | none => s
+    (addr, s')
 
 -- AArch64 mandates 16-byte alignment when accessing memory through SP.
 @[kstep] def AddrExpr.checkSPAlignment (mem : AddrExpr) (s : MachineData) (ok : Unit → Effects) : Effects :=
@@ -348,21 +325,21 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
       ok ()
   | _ => ok ()
 
-@[kstep] def AddrExpr.interpLoad {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def AddrExpr.interpLoad [Labels] {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
   mem.checkSPAlignment s (fun _unit =>
-    mem.eval s p (fun addr s' =>
-      s'.load addr w ret))
+    let (addr, s') := mem.eval s p
+    s'.load addr w ret)
 
-@[kstep] def AddrExpr.interpStore {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64)
+@[kstep] def AddrExpr.interpStore [Labels] {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64)
     (val : w.type) (next : MachineData → Effects) : Effects :=
   mem.checkSPAlignment s (fun _unit =>
-    mem.eval s p (fun addr s' =>
-      s'.store addr (w := w) val next))
+    let (addr, s') := mem.eval s p
+    s'.store addr (w := w) val next)
 
-@[kstep] def UnscaledAddrExpr.eval (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64)
-    (ret : BitVec 64 → Effects) : Effects :=
-  mem.imm.interp p (fun off =>
-    ret (BitVec.ofInt 64 ((s.regs.getRegOrSp mem.base).signed + Int64.toInt off)))
+@[kstep] def UnscaledAddrExpr.eval [Labels] (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) : BitVec 64 :=
+  let base := (s.regs.getRegOrSp mem.base).signed
+  let off := Int64.toInt (mem.imm.interp! p)
+  BitVec.ofInt 64 (base + off)
 
 -- AArch64 mandates 16-byte alignment when accessing memory through SP.
 @[kstep] def UnscaledAddrExpr.checkSPAlignment (mem : UnscaledAddrExpr) (s : MachineData) (ok : Unit → Effects) : Effects :=
@@ -374,29 +351,29 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
       ok ()
   | _ => ok ()
 
-@[kstep] def UnscaledAddrExpr.interpLoad {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def UnscaledAddrExpr.interpLoad [Labels] {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
   mem.checkSPAlignment s (fun _unit =>
-    mem.eval s p (fun addr =>
-      s.load addr w ret))
+    let addr := mem.eval s p
+    s.load addr w ret)
 
-@[kstep] def UnscaledAddrExpr.interpStore {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64)
+@[kstep] def UnscaledAddrExpr.interpStore [Labels] {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64)
     (val : w.type) (next : MachineData → Effects) : Effects :=
   mem.checkSPAlignment s (fun _unit =>
-    mem.eval s p (fun addr =>
-      s.store addr (w := w) val next))
+    let addr := mem.eval s p
+    s.store addr (w := w) val next)
 
-@[kstep] def Literal.interpLoad {w : MemWidth} (expr : Literal) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) : Effects :=
+@[kstep] def Literal.interpLoad [Labels] {w : MemWidth} (expr : Literal) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) : Effects :=
   match expr with
   | .addr addr_expr => -- Load from address.
-    .resolve_label addr_expr.label (fun addr_val =>
-      let addr := BitVec.ofInt 64 (Int64.toInt addr_val)
-      s.load addr w ret)
+    let addr_val := label! addr_expr.label
+    let addr := BitVec.ofInt 64 (Int64.toInt addr_val)
+    s.load addr w ret
   | .pool litpool_expr => -- Bypass loading and return value directly.
-    litpool_expr.expr.interp p (fun val =>
-      let val_bv : w.type := BitVec.ofInt w.bits (Int64.toInt val)
-      ret val_bv s)
+    let val := litpool_expr.expr.interp! p
+    let val_bv : w.type := BitVec.ofInt w.bits (Int64.toInt val)
+    ret val_bv s
 
-@[kstep] def AddrOrLit.interpLoad {w : MemWidth} (expr : AddrOrLit) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def AddrOrLit.interpLoad [Labels] {w : MemWidth} (expr : AddrOrLit) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
   match expr with
   | .addr addr_expr => addr_expr.interpLoad s p ret
   | .lit lit_expr => lit_expr.interpLoad s p ret
@@ -500,7 +477,7 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     (dst &&& ~~~mask) ||| field
 
 set_option maxHeartbeats 1000000
-@[kstep] def Operation.interp
+@[kstep] def Operation.interp [Labels]
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
@@ -515,18 +492,18 @@ set_option maxHeartbeats 1000000
   -- registers in LDP or writeback conflicts are statically rejected during parsing).
   | .LDP dst1 dst2 src =>
     src.checkSPAlignment s (fun _unit =>
-      src.eval s p (fun addr s' =>
-        s'.load addr w (fun val1 s'' =>
-          s''.load (addr + w.bytesv) w (fun val2 s''' =>
-            s'''.setRegOrZr dst1 val1 (fun s'''' =>
-              s''''.setRegOrZr dst2 val2 next)))))
+      let (addr, s') := src.eval s p
+      s'.load addr w (fun val1 s'' =>
+        s''.load (addr + w.bytesv) w (fun val2 s''' =>
+          s'''.setRegOrZr dst1 val1 (fun s'''' =>
+            s''''.setRegOrZr dst2 val2 next))))
   | .STP src1 src2 dst =>
     dst.checkSPAlignment s (fun _unit =>
       let val1 := s.regs.getRegOrZr src1
       let val2 := s.regs.getRegOrZr src2
-      dst.eval s p (fun addr s' =>
-        s'.store addr val1 (fun s'' =>
-          s''.store (addr + w.bytesv) val2 next)))
+      let (addr, s') := dst.eval s p
+      s'.store addr val1 (fun s'' =>
+        s''.store (addr + w.bytesv) val2 next))
   | .LDRB dst src =>
     src.interpLoad (w := .W8) s p (fun val s' =>
       s'.setRegOrZr dst (val.zeroExtend RegWidth.W32.bits) next)
@@ -567,16 +544,16 @@ set_option maxHeartbeats 1000000
       s'.setRegOrZr dst (val.signExtend RegWidth.W64.bits) next)
   | .LDPSW dst1 dst2 src =>
     src.checkSPAlignment s (fun _unit =>
-      src.eval s p (fun addr s' =>
-        s'.load addr .W32 (fun val1 s'' =>
-          s''.load (addr + MemWidth.W32.bytesv) .W32 (fun val2 s''' =>
-            s'''.setRegOrZr dst1 (val1.signExtend RegWidth.W64.bits) (fun s'''' =>
-              s''''.setRegOrZr dst2 (val2.signExtend RegWidth.W64.bits) next)))))
+      let (addr, s') := src.eval s p
+      s'.load addr .W32 (fun val1 s'' =>
+        s''.load (addr + MemWidth.W32.bytesv) .W32 (fun val2 s''' =>
+          s'''.setRegOrZr dst1 (val1.signExtend RegWidth.W64.bits) (fun s'''' =>
+            s''''.setRegOrZr dst2 (val2.signExtend RegWidth.W64.bits) next))))
   | .ADD_e dst src1 src2 =>
     let val1 := s.regs.getRegOrSp src1
-    src2.interp s.regs p (fun val2 =>
-      let res := val1 + val2
-      s.setRegOrSp dst res next)
+    let val2 := src2.interp s.regs p
+    let res := val1 + val2
+    s.setRegOrSp dst res next
   | .ADD_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -584,9 +561,9 @@ set_option maxHeartbeats 1000000
     s.setRegOrZr dst res next
   | .ADDS_e dst src1 src2 =>
     let val1 := s.regs.getRegOrSp src1
-    src2.interp s.regs p (fun val2 =>
-      let res := val1 + val2
-      { s with status := StatusFlags.adds res val1 val2 }.setRegOrZr dst res next)
+    let val2 := src2.interp s.regs p
+    let res := val1 + val2
+    { s with status := StatusFlags.adds res val1 val2 }.setRegOrZr dst res next
   | .ADDS_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -594,9 +571,9 @@ set_option maxHeartbeats 1000000
     { s with status := StatusFlags.adds res val1 val2 }.setRegOrZr dst res next
   | .SUB_e dst src1 src2 =>
     let val1 := s.regs.getRegOrSp src1
-    src2.interp s.regs p (fun val2 =>
-      let res := val1 - val2
-      s.setRegOrSp dst res next)
+    let val2 := src2.interp s.regs p
+    let res := val1 - val2
+    s.setRegOrSp dst res next
   | .SUB_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -604,9 +581,9 @@ set_option maxHeartbeats 1000000
     s.setRegOrZr dst res next
   | .SUBS_e dst src1 src2 =>
     let val1 := s.regs.getRegOrSp src1
-    src2.interp s.regs p (fun val2 =>
-      let res := val1 - val2
-      { s with status := StatusFlags.subs res val1 val2 }.setRegOrZr dst res next)
+    let val2 := src2.interp s.regs p
+    let res := val1 - val2
+    { s with status := StatusFlags.subs res val1 val2 }.setRegOrZr dst res next
   | .SUBS_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -704,10 +681,9 @@ set_option maxHeartbeats 1000000
     s.setRegOrZr dst res next
   | .AND_i dst src1 imm =>
     let val1 := s.regs.getRegOrZr src1
-    imm.interp p (fun imm =>
-      let val2 := BitVec.ofInt w.bits (Int64.toInt imm)
-      let res := val1 &&& val2
-      s.setRegOrSp dst res next)
+    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
+    let res := val1 &&& val2
+    s.setRegOrSp dst res next
   | .AND_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -715,11 +691,10 @@ set_option maxHeartbeats 1000000
     s.setRegOrZr dst res next
   | .ANDS_i dst src1 imm =>
     let val1 := s.regs.getRegOrZr src1
-    imm.interp p (fun imm =>
-      let val2 := BitVec.ofInt w.bits (Int64.toInt imm)
-      let res := val1 &&& val2
-      let flags := StatusFlags.from_result res { c := false, v := false }
-      { s with status := flags }.setRegOrZr dst res next)
+    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
+    let res := val1 &&& val2
+    let flags := StatusFlags.from_result res { c := false, v := false }
+    { s with status := flags }.setRegOrZr dst res next
   | .ANDS_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -728,10 +703,9 @@ set_option maxHeartbeats 1000000
     { s with status := flags }.setRegOrZr dst res next
   | .ORR_i dst src1 imm =>
     let val1 := s.regs.getRegOrZr src1
-    imm.interp p (fun imm =>
-      let val2 := BitVec.ofInt w.bits (Int64.toInt imm)
-      let res := val1 ||| val2
-      s.setRegOrSp dst res next)
+    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
+    let res := val1 ||| val2
+    s.setRegOrSp dst res next
   | .ORR_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -744,10 +718,9 @@ set_option maxHeartbeats 1000000
     s.setRegOrZr dst res next
   | .EOR_i dst src1 imm =>
     let val1 := s.regs.getRegOrZr src1
-    imm.interp p (fun imm =>
-      let val2 := BitVec.ofInt w.bits (Int64.toInt imm)
-      let res := val1 ^^^ val2
-      s.setRegOrSp dst res next)
+    let val2 := BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))
+    let res := val1 ^^^ val2
+    s.setRegOrSp dst res next
   | .EOR_s dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := src2.interp s.regs p
@@ -819,22 +792,19 @@ set_option maxHeartbeats 1000000
     let res := if lsb == 0 then val2 else (val1 <<< (w.bits - lsb)) ||| (val2 >>> lsb)
     s.setRegOrZr dst res next
   | .MOVZ dst imm shift =>
-    imm.interp p (fun imm =>
-      let val16 := (BitVec.ofInt w.bits (Int64.toInt imm)) &&& 0xFFFF#w.bits
-      let res := val16 <<< shift.toNat
-      s.setRegOrZr dst res next)
+    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+    let res := val16 <<< shift.toNat
+    s.setRegOrZr dst res next
   | .MOVK dst imm shift =>
     let oldVal := s.regs.getRegOrZr dst
     let mask := ~~~(0xFFFF#w.bits <<< shift.toNat)
-    imm.interp p (fun imm =>
-      let val16 := (BitVec.ofInt w.bits (Int64.toInt imm)) &&& 0xFFFF#w.bits
-      let res := (oldVal &&& mask) ||| (val16 <<< shift.toNat)
-      s.setRegOrZr dst res next)
+    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+    let res := (oldVal &&& mask) ||| (val16 <<< shift.toNat)
+    s.setRegOrZr dst res next
   | .MOVN dst imm shift =>
-    imm.interp p (fun imm =>
-      let val16 := (BitVec.ofInt w.bits (Int64.toInt imm)) &&& 0xFFFF#w.bits
-      let res := ~~~(val16 <<< shift.toNat)
-      s.setRegOrZr dst res next)
+    let val16 := (BitVec.ofInt w.bits (Int64.toInt (imm.interp! p))) &&& 0xFFFF#w.bits
+    let res := ~~~(val16 <<< shift.toNat)
+    s.setRegOrZr dst res next
   | .LSLV dst src1 src2 =>
     let val1 := s.regs.getRegOrZr src1
     let val2 := s.regs.getRegOrZr src2
@@ -908,23 +878,25 @@ set_option maxHeartbeats 1000000
         StatusFlags.ofNat nzcv
     next { s with status := status' }
   | .ADR dst target =>
-    target.evalBranchTarget p (fun targetVal =>
-      let val := BitVec.ofInt 64 (Int64.toInt targetVal)
-      s.setRegOrZr dst val next)
+    let val := match target with
+      | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
+      | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
+    s.setRegOrZr dst val next
   | .ADRP dst target =>
-    target.evalBranchTarget p (fun targetVal =>
-      let val := BitVec.ofInt 64 (Int64.toInt targetVal)
-      s.setRegOrZr dst (val &&& ~~~0xFFF#64) next)
+    let val := match target with
+      | .int64 imm => BitVec.ofInt 64 (Int64.toInt p.lower + Int64.toInt imm)
+      | _ => BitVec.ofInt 64 (Int64.toInt (target.interp! p))
+    s.setRegOrZr dst (val &&& ~~~0xFFF#64) next
   | .B target =>
-    target.evalBranchTarget p (jmp · s)
+    jmp (target.evalBranchTarget p) s
   | .B_cond cond target =>
     if cond.interp s.status then
-      target.evalBranchTarget p (jmp · s)
+      jmp (target.evalBranchTarget p) s
     else
       next s
   | .BL target =>
     let lr_val := BitVec.ofInt 64 (Int64.toInt p.upper)
-    s.setRegOrZr RegOrZr.X30 lr_val (fun s' => target.evalBranchTarget p (jmp · s'))
+    s.setRegOrZr RegOrZr.X30 lr_val (fun s' => jmp (target.evalBranchTarget p) s')
   | .BLR target =>
     let lr_val := BitVec.ofInt 64 (Int64.toInt p.upper)
     let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
@@ -938,36 +910,36 @@ set_option maxHeartbeats 1000000
   | .CBZ reg target =>
     let val := s.regs.getRegOrZr reg
     if val == 0 then
-      target.evalBranchTarget p (jmp · s)
+      jmp (target.evalBranchTarget p) s
     else
       next s
   | .CBNZ reg target =>
     let val := s.regs.getRegOrZr reg
     if val != 0 then
-      target.evalBranchTarget p (jmp · s)
+      jmp (target.evalBranchTarget p) s
     else
       next s
   | .TBZ reg bit target =>
     let val := s.regs.getRegOrZr reg
     if val.getLsbD bit == false then
-      target.evalBranchTarget p (jmp · s)
+      jmp (target.evalBranchTarget p) s
     else
       next s
   | .TBNZ reg bit target =>
     let val := s.regs.getRegOrZr reg
     if val.getLsbD bit == true then
-      target.evalBranchTarget p (jmp · s)
+      jmp (target.evalBranchTarget p) s
     else
       next s
   | .NOP => next s
 
-@[kstep] def Instr.interp
+@[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   require_exec_access p (fun _unit =>
     Operation.interp (w := i.operation_size) i.operation p s next jmp)
 
-@[kstep] def Directive.interp
+@[kstep] def Directive.interp [Labels]
   (d : Directive) (s : MachineData) (p : Std.Rco Int64)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match d with
@@ -979,7 +951,7 @@ set_option maxHeartbeats 1000000
   | .word 0 _ => next s
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
 
-def Directives.interp
+def Directives.interp [Labels]
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
   (ret : Int64 → MachineData → Effects) : Effects :=
   match ds with
@@ -990,7 +962,7 @@ def Directives.interp
 
 open Kraken (Layout WellFormedLayout)
 
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] {i : Nat} {d : Directive}
+theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
@@ -1002,15 +974,11 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] {i : Nat} {d 
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
 
-@[instance_reducible]
-def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
-
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
 def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
+  let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
@@ -1022,10 +990,6 @@ where
     match es with
     | .done s => eval e s until_
     | .unimplemented msg => .error msg
-    | .resolve_label lbl k =>
-      match e.labels.label? lbl with
-      | .some a => handleEffects (k a)
-      | .none => .error s!"unresolved label: {lbl}"
     | .require_read_access _ _ ok => handleEffects (ok ())
     | .require_write_access _ _ ok => handleEffects (ok ())
     | .require_exec_access _ ok => handleEffects (ok ())

@@ -1,7 +1,7 @@
 module
 
 /-
-  ParserAArch64 Tests
+  AArch64 Parser Tests
   Uses #guard_msgs to verify AArch64 parser output against expected results.
 -/
 

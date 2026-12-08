@@ -63,17 +63,24 @@ Excluded
 
 ### Incidental extensions to x64
 
-While the model is centrally a subset of x64, we work with assembly, and
-we do not seek to model [which assembly programs are encodable](https://godbolt.org/z/Mb5YzbxMG),
-and instead give semantics to some instructions that cannot be assembled.
-For example, a `mov` from memory to memory is interpreted in the obvious way,
-even though an assembler would reject it.
-(We do model restrictions on operands where they simplify the semantics,
-e.g. entirely ruling out a memory operand in a particular position 
-to make its evaluation infallible).
-However, if code proven against our semantics assembles for a real x64 target,
-we want to be sure that it will satisfy the proven specification.
-Thus incidental extensions to x64 must not clash with actual features of x64,
-or undefined behavior in x64 (e.g. bswap r16).
+Kraken models assembly rather than machine encodings and may accept unencodable
+instructions, as long as every program that *does* assemble for real x64
+hardware satisfies its proven specification. See
+[GUIDELINES.md](GUIDELINES.md#semantics) for the design rules and examples, and
+[CONTRIBUTING.md](CONTRIBUTING.md#reviewing-semantics) for the semantics review
+checklist.
 
-More guidance on reviewing semantics is in [CONTRIBUTING.md](CONTRIBUTING.md).
+## Using the embedded syntax
+
+One is able to embed X64 and AArch64 assemlby into Lean by using the 
+`⸨prog| ... ⸩` syntax (braces typed as `\((`), which gets transformed by the
+elaborator into the Lean model used internally by Kraken. To parameterize over
+parts of our program, it is useful to use antiquotations `❰...❱` (braces typed
+as `\h<`) to inject arbitrary values of our model into the syntax.
+
+
+```lean
+variable {w : Width} (r : Reg w)
+def add_2  := ⸨prog| add $2, %❰r❱⸩ 
+def add_2' := ⸨prog| inc %❰r❱; inc %❰r❱⸩
+```

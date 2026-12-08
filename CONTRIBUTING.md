@@ -1,5 +1,8 @@
 # Contributing
 
+See [GUIDELINES.md](GUIDELINES.md) for coding, semantics design, proof, testing,
+and PR standards.
+
 ## Pull request reviews
 
 - You can request a reviewer on your PR or ping someone in a PR comment to ask for a review
@@ -16,7 +19,9 @@
 
 ## Reviewing semantics
 
-All changes to semantics should be thoroughly checked against the
+All changes to semantics should follow the
+[semantics design guidelines](GUIDELINES.md#semantics) and be thoroughly checked
+against the
 [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 ([online preview](https://intel.github.io/SDM/sdm.html))
 or the [Arm ARM](https://developer.arm.com/documentation/ddi0487/latest/)

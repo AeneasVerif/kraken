@@ -30,7 +30,7 @@ VECTOR_BYTES = 64
 FLAG_MAP = {"cf": 0, "pf": 2, "af": 4, "zf": 6, "sf": 7, "df": 10, "of": 11}
 TIMEOUT_SECONDS = 50
 # Kraken's initial rsp and its stack mapping [STACK - STACK_SIZE, STACK), filled with 0xff
-# (`stackLocation`, `stackSize` and `initStack` in KrakenRunnerX64.lean). The low byte of STACK
+# (`stackLocation` in KrakenRunnerX64.lean; `stackSize` and `initStack` in Kraken/Fuzzer.lean). The low byte of STACK
 # is 0, so PF of rsp arithmetic (e.g. `subq $8, %rsp`) is predictable.
 STACK = 0x7ffecafee200
 STACK_SIZE = 800

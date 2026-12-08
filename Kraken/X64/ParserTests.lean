@@ -371,6 +371,29 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq 16(%rbp, %rcx, 4), %rax ⸩
 
+-- Test: an index register with no base register
+/--
+info: ⸨prog|
+  lea (, %rax, 8), %rdx⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| leaq (, %rax, 8), %rdx ⸩
+
+/--
+info: ⸨prog|
+  movq 16(, %rcx, 4), %rax⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| movq 16(,%rcx,4), %rax ⸩
+
+-- Test: with no base, an index that is not a literal `none` must not be dropped
+/--
+info: regular Width.W64 Width.W64 (Operation.lea (⸨reg| %rdx ⸩) { base := none, idx := i, disp := ⸨const| 5 ⸩ }) : Instr
+-/
+#guard_msgs in
+variable (i : Option AddrIndex) in
+#check (Instr.regular .W64 .W64 (.lea (.low .rdx .W64) ⟨none, i, .int64 5⟩) : Instr)
+
 /--
 info: ⸨prog|
   lea 16(%ebp, %ecx, 4), %rax⸩ : List _root_.Directive
@@ -592,6 +615,43 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 variable {p : Program} [l : Kraken.Layout p] in
 #check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
+
+/--
+info: ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq %rax, (%rsp)
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq (%rsp), %rax
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper
+⸩
 
 end syntax_cat_and_include
 

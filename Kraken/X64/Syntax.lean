@@ -165,14 +165,6 @@ attribute [coe] Operand.imm
 abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
--- TODO: We could remove this and use AvxRegOrMem directly.
-inductive AvxOperand (w : AvxWidth) | regOrMem (_ : AvxRegOrMem w)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-instance {w} : Coe (AvxRegOrMem w) (AvxOperand w) where coe := .regOrMem
-attribute [coe] AvxOperand.regOrMem
-abbrev AvxOperand.avx {w} (r : AvxReg w) : AvxOperand w := regOrMem (.avx r)
-abbrev AvxOperand.mem {w} (m : AddrExpr) : AvxOperand w := regOrMem (.mem m)
-
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 abbrev CondCode.e := CondCode.z
@@ -232,6 +224,16 @@ inductive Operation (w : Width)
   | rcl  (_ : Dst w) (_ : ShiftCountExpr)
   | rcr  (_ : Dst w) (_ : ShiftCountExpr)
   | bswap  (dst : Reg w) -- (_ : w = .W32 ∨ w = .W64)
+  | tzcnt (_ : Reg w) (src : RegOrMem w)
+  | lzcnt (_ : Reg w) (src : RegOrMem w)
+  | bsr (_ : Reg w) (src : RegOrMem w)
+  | popcnt (_ : Reg w) (src : RegOrMem w)
+  | btc (_ : Dst w) (src : Operand w)
+  | xchg (_ : Dst w) (src : Reg w)
+  | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
+  | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   -- Flag control
   | cld
   | std
@@ -252,6 +254,8 @@ inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovups (_ : AvxDst w) (src : AvxRegOrMem w)
   | movaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
   | subps (_ : AvxDst w) (src : AvxRegOrMem w)
   | addps (_ : AvxDst w) (src : AvxRegOrMem w)
   -- SSE2, SSSE3, and SSE4.1 integer operations

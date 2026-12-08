@@ -14,7 +14,7 @@ The same procedures as `CallConv.SysVInc`, but under `Kraken.X64.Win64`: the arg
 before reading it back.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.X64
 open Kraken.X64.Parser
 open Kraken.X64.Stack
@@ -41,7 +41,7 @@ win64_caller:
 variable [WellFormedLayout prog]
 
 /-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! (Executable.labels prog.toExecutable) l
+abbrev lbl (l : String) : Int64 := @Labels.label! prog.toExecutable.labels l
 
 private theorem lbl_inc : lbl "win64_inc" = prog.toExecutable.addrOf 0 :=
   Labels.label!_of_label? (label?_eq_some_addrOf rfl)
@@ -66,18 +66,25 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
   rintro n R ra t ⟨⟨-, hdf, hmem⟩, harg⟩
   rw [shadow_split, sep_assoc, sep_comm_l] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
-  have e8 : ∀ x : BitVec 64, x + 8 = BitVec.ofInt 64 (x.toInt + 8) := fun x => by
-    simp [BitVec.ofInt_add]
-  rw [e8] at hmem
   have hmem' := Mem.storeInt_sep _ 8 bs _ _ ⟨hmem, hbs⟩ t.regs.rcx.toBitVec.toInt
   have hmem'' := hmem'
   rw [sep_comm_l] at hmem''
   sym =>
   kstep 1
-  case h_mem => tactic => simp; exact hmem
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
+      exact hmem
   case h_len => exact hbs
   kstep 1
-  case h_mem => tactic => simp; exact hmem'
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
+      exact hmem'
   case h_len => exact Int.toBytes_length _ _
   kstep
   case h_mem => tactic => simp (config := { zetaDelta := true }); exact hmem''
@@ -88,9 +95,9 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
   · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
-  · simp only [← e8] at hmem''
-    simp only [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq, Int.add_zero]
-    rw [show Int64.toInt 8 = 8 from rfl, ← e8]
+  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
     show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
     refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hmem'') (Int.toBytes_length _ _)
     rw [shadow_split, sep_assoc]

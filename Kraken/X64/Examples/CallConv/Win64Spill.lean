@@ -14,7 +14,7 @@ public import Kraken.X64.Win64
 `rsp` is aligned exactly when `rsp + 8` was aligned on entry.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.X64
 open Kraken.X64.Parser
 open Kraken.X64.Stack
@@ -43,7 +43,7 @@ variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     prog.toExecutable.ProcSpec
-      (@Labels.label! (Executable.labels prog.toExecutable) "win64_spill") ra
+      (@Labels.label! prog.toExecutable.labels "win64_spill") ra
       (fun t => Win64.Call 24 R ra t)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
   rw [Labels.label!_of_label? (label?_eq_some_addrOf (p := prog) (k := 0) rfl)]
@@ -63,11 +63,11 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   tactic =>
   -- `kstep` does not step AVX instructions yet: step `movaps %xmm0, (%rsp)` by hand.
   simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
-  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp]
+  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
   simp only [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq, Reg64s.get64,
     BitVec.toAddressSize, BitVec.signed, BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex,
     Width.bits, Int64.toInt_zero]
-  refine @Effects.All_storeAvx (Executable.labels prog.toExecutable) _ _ _ _ _ _ _ _
+  refine @Effects.All_storeAvx _ _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt t.dmem (t.regs.rsp.toBitVec - 24) 16 = _ from hslot) ?_
   simp only [Effects.All]
@@ -76,10 +76,10 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   tactic =>
   -- `movaps (%rsp), %xmm1`
   simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
-  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp]
+  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
   simp only [BitVec.setWidth_eq, Reg64s.get64, BitVec.toAddressSize, BitVec.signed,
     BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex, Width.bits, Int64.toInt_zero]
-  refine @Effects.All_loadAvx (Executable.labels prog.toExecutable) _ _ _ _ _ _ _
+  refine @Effects.All_loadAvx _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt (Mem.storeInt t.dmem (t.regs.rsp.toBitVec - 24) 16
       (t.zmms.get (AvxReg.xmm .mm0)).toInt) (t.regs.rsp.toBitVec - 24) 16 = _ from hval) ?_

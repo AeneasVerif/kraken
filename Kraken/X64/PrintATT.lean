@@ -7,9 +7,8 @@ public section
 # AT&T printer
 Prints Kraken x64 syntax in the AT&T dialect accepted by `Kraken.X64.Parser.parse`.
 The intended property is `parse (toATT p) = .ok p` for every program `p` that `parse`
-can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. memory
-operands without a base register, or `ConstExpr` arithmetic) are still printed, but
-won't round-trip.
+can produce (see `PrintATTTests.lean`). Values outside the parser's image (e.g. `ConstExpr`
+arithmetic) are still printed, but won't round-trip.
 
 Mnemonics carry a width suffix whenever the operands may not determine the width
 (immediates, memory), and are unsuffixed when a register operand always does.
@@ -114,6 +113,16 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .rcl d c => two "rcl" (count c) (rm aw d)
   | .rcr d c => two "rcr" (count c) (rm aw d)
   | .bswap d => s!"bswap {reg d}"
+  | .tzcnt d x => s!"tzcnt {rm aw x}, {reg d}"
+  | .lzcnt d x => s!"lzcnt {rm aw x}, {reg d}"
+  | .bsr d x => s!"bsr {rm aw x}, {reg d}"
+  | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .btc d x => two "btc" (operand aw x) (rm aw d)
+  | .xchg d x => two "xchg" (reg x) (rm aw d)
+  | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
+  | .shlx d x c => s!"shlx {reg c}, {rm aw x}, {reg d}"
+  | .shrx d x c => s!"shrx {reg c}, {rm aw x}, {reg d}"
+  | .sarx d x c => s!"sarx {reg c}, {rm aw x}, {reg d}"
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
@@ -131,6 +140,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .movups d x => two "movups" d x
   | .vmovups d x => two "vmovups" d x
   | .movaps d x => two "movaps" d x
+  | .vmovaps d x => two "vmovaps" d x
+  | .vmovdqa d x => two "vmovdqa" d x
   | .subps d x => two "subps" d x
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
