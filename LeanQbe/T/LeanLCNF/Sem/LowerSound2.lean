@@ -15,8 +15,6 @@ uint shifts, `LMMono` monotonicity lemmas for `tagBin`/`natBin`/`natPrim`, runti
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -29,26 +27,27 @@ open Std.ExtHashMap
 /-! ## 1. Argument Evaluation Bridges & Pure Bitvector Lemmas -/
 
 /-- Zero-extend a `Word` bitvector payload to 64 bits. -/
-@[expose] def Word.zext64 : Word → BitVec 64
+@[expose] public def Word.zext64 : Word → BitVec 64
   | ⟨.bits _, v⟩ => v.setWidth 64
   | _ => 0#64
 
 /-- Single lowered `LArg` matching a Tier-H `Word` at its exact bit width. -/
-@[expose] def EvalWordArg (ρ : Frontend.C0.VEnv) (a : LArg) (w : Word) : Prop :=
+@[expose] public def EvalWordArg (ρ : Frontend.C0.VEnv) (a : LArg) (w : Word) : Prop :=
   ∃ (bw : Nat) (bv : BitVec bw),
     bw = argBitsWidth a ∧ w = ⟨.bits bw, bv⟩ ∧ LArg.eval ρ (.bits bw) a = some bv
 
 /-- List of lowered `LArg`s matching Tier-H `Word`s pointwise. -/
-@[expose] def EvalWordArgs (ρ : Frontend.C0.VEnv) (args : List LArg) (ws : List Word) : Prop :=
+@[expose] public def EvalWordArgs (ρ : Frontend.C0.VEnv) (args : List LArg)
+    (ws : List Word) : Prop :=
   args.length = ws.length ∧ ∀ p ∈ args.zip ws, EvalWordArg ρ p.1 p.2
 
-theorem EvalWordArg.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv} {a : LArg} {w : Word}
+public theorem EvalWordArg.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv} {a : LArg} {w : Word}
     (hagr : VEnvAgreeBelow n ρ' ρ) (ha : argIdsBelow a n) (h : EvalWordArg ρ a w) :
     EvalWordArg ρ' a w := by
   rcases h with ⟨bw, bv, hbw, hw, hev⟩
   exact ⟨bw, bv, hbw, hw, (hagr.eval ha).trans hev⟩
 
-theorem EvalWordArgs.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv} {args : List LArg}
+public theorem EvalWordArgs.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv} {args : List LArg}
     {ws : List Word} (hagr : VEnvAgreeBelow n ρ' ρ) (hids : ∀ a ∈ args, argIdsBelow a n)
     (h : EvalWordArgs ρ args ws) : EvalWordArgs ρ' args ws := by
   refine ⟨h.1, fun p hp => ?_⟩
@@ -60,41 +59,39 @@ private theorem word_toBV64_eq {bw : Nat} {bv : BitVec bw} {v : BitVec 64}
   · subst h64
     have hv : (some bv : Option (BitVec 64)) = some v := h
     exact ⟨rfl, Option.some.inj hv⟩
-  · unfold Word.toBV64? at h
-    split at h
-    · rename_i v' heq
-      have hbw : Ty.bits bw = Ty.bits 64 := congrArg Sigma.fst heq
-      cases hbw
-      exact absurd rfl h64
-    · cases h
+  · delta Word.toBV64? Word.toBV64?.match_1 at h
+    dsimp only [Word.toBV64?._sparseCasesOn_1] at h
+    rw [dite_eq_right h64] at h
+    cases h
 
-theorem EvalWordArg.toBV64? {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {v : BitVec 64}
+public theorem EvalWordArg.toBV64? {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {v : BitVec 64}
     (h : EvalWordArg ρ a w) (hv : w.toBV64? = some v) : LArg.eval ρ i64 a = some v := by
   rcases h with ⟨bw, bv, _, rfl, hev⟩
   obtain ⟨rfl, rfl⟩ := word_toBV64_eq hv
   exact hev
 
-theorem EvalWordArg.toBits? {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {k : Nat}
+public theorem EvalWordArg.toBits? {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {k : Nat}
     {v : BitVec k} (h : EvalWordArg ρ a w) (hv : w.toBits? k = some v) :
     LArg.eval ρ (.bits k) a = some v := by
   rcases h with ⟨bw, bv, _, rfl, hev⟩
-  dsimp [Word.toBits?] at hv
-  split at hv
-  · rename_i heq; subst heq; injection hv with hbv; subst hbv; exact hev
-  · cases hv
+  delta Word.toBits? Word.toBits?.match_1 at hv
+  dsimp only [Word.toBV64?._sparseCasesOn_1] at hv
+  by_cases hbw : bw = k
+  · subst hbw; rw [dite_eq_left rfl] at hv; injection hv with hbv; subst hbv; exact hev
+  · rw [dite_eq_right hbw] at hv; cases hv
 
-theorem EvalWordArg.toRtArg {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word}
+public theorem EvalWordArg.toRtArg {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word}
     (h : EvalWordArg ρ a w) : EvalRtArg ρ a w.zext64 := by
   rcases h with ⟨bw, bv, hbw, rfl, hev⟩
   exact ⟨bw, bv, hbw, hev, rfl⟩
 
-theorem EvalWordArg.toRtArgBV64 {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {v : BitVec 64}
+public theorem EvalWordArg.toRtArgBV64 {ρ : Frontend.C0.VEnv} {a : LArg} {w : Word} {v : BitVec 64}
     (h : EvalWordArg ρ a w) (hv : w.toBV64? = some v) : EvalRtArg ρ a v := by
   rcases h with ⟨bw, bv, hbw, rfl, hev⟩
   obtain ⟨rfl, rfl⟩ := word_toBV64_eq hv
   exact ⟨64, bv, hbw, hev, (BitVec.setWidth_eq bv).symm⟩
 
-theorem EvalWordArgs.toRtArgs {ρ : Frontend.C0.VEnv} :
+public theorem EvalWordArgs.toRtArgs {ρ : Frontend.C0.VEnv} :
     ∀ {args : List LArg} {ws : List Word}, EvalWordArgs ρ args ws →
       EvalRtArgs ρ args (ws.map Word.zext64)
   | [], [], _ => ⟨rfl, fun _ hp => by simp at hp⟩
@@ -120,7 +117,7 @@ private theorem bv64_or_eq_zero_iff (u v : BitVec 64) :
     · exact hi.2
   · rintro ⟨rfl, rfl⟩; decide
 
-theorem bv64_mul_fast_iff (x y : BitVec 64) (hx : x.toNat < 2 ^ 63) (hy : y.toNat < 2 ^ 63) :
+public theorem bv64_mul_fast_iff (x y : BitVec 64) (hx : x.toNat < 2 ^ 63) (hy : y.toNat < 2 ^ 63) :
     ((BitVec.ofNat 64 (x.toNat * y.toNat / 2 ^ 64) ||| ((x * y) >>> 63)) ≠ 0#64) ↔
       ¬ (x.toNat * y.toNat < 2 ^ 63) := by
   have hprod : x.toNat * y.toNat < 2 ^ 126 :=
@@ -161,7 +158,7 @@ private theorem nat_two_mul_or_one (n : Nat) : (2 * n ||| 1) = 2 * n + 1 := by
       simp [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.pow_succ', ← Nat.div_div_eq_div_mul]
     rw [Nat.testBit_or, hk2, hk1, hone, Bool.or_false]
 
-theorem bv64_box_nat_eq (n : Nat) (hn : n < 2 ^ 63) :
+public theorem bv64_box_nat_eq (n : Nat) (hn : n < 2 ^ 63) :
     (((BitVec.ofNat 64 n) <<< 1) ||| 1#64) = BitVec.ofNat 64 (2 * n + 1) := by
   apply BitVec.eq_of_toNat_eq
   have hn64 : n < 2 ^ 64 := by omega
@@ -175,12 +172,12 @@ theorem bv64_box_nat_eq (n : Nat) (hn : n < 2 ^ 63) :
   rw [BitVec.toNat_or, hshl, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hmod]
   exact nat_two_mul_or_one n
 
-theorem bv64_box_self_eq (x : BitVec 64) (hx : x.toNat < 2 ^ 63) :
+public theorem bv64_box_self_eq (x : BitVec 64) (hx : x.toNat < 2 ^ 63) :
     ((x <<< 1) ||| 1#64) = BitVec.ofNat 64 (2 * x.toNat + 1) := by
   have h := bv64_box_nat_eq x.toNat hx
   simpa [BitVec.ofNat_toNat] using h
 
-theorem bv64_shl_fast_iff (x y : BitVec 64) (_hx : x.toNat < 2 ^ 63) (hy : y.toNat < 63) :
+public theorem bv64_shl_fast_iff (x y : BitVec 64) (_hx : x.toNat < 2 ^ 63) (hy : y.toNat < 63) :
     (((x <<< y.toNat) >>> y.toNat = x) ∧ ((x <<< y.toNat) >>> 63 = 0#64)) ↔
       x.toNat <<< y.toNat < 2 ^ 63 := by
   let p := 2 ^ y.toNat
@@ -229,12 +226,12 @@ theorem bv64_shl_fast_iff (x y : BitVec 64) (_hx : x.toNat < 2 ^ 63) (hy : y.toN
     refine ⟨hltq, ?_⟩
     rwa [Nat.mod_eq_of_lt hltq]
 
-theorem bv64_shr1_lt (a : BitVec 64) : (a >>> 1).toNat < 2 ^ 63 := by
+public theorem bv64_shr1_lt (a : BitVec 64) : (a >>> 1).toNat < 2 ^ 63 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   have hlt := a.isLt
   omega
 
-theorem bv64_shr_fast_eq (a y : BitVec 64) (hy : y.toNat < 63) :
+public theorem bv64_shr_fast_eq (a y : BitVec 64) (hy : y.toNat < 63) :
     ((a >>> ((y + 1#64).toNat % 64)) <<< 1) ||| 1#64 =
       (((a >>> (y.toNat + 1)) <<< 1) ||| 1#64) := by
   have hy1 : (y + 1#64).toNat % 64 = y.toNat + 1 := by
@@ -243,7 +240,7 @@ theorem bv64_shr_fast_eq (a y : BitVec 64) (hy : y.toNat < 63) :
     omega
   rw [hy1]
 
-theorem uint_shift_mod_eq {w : Nat} (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64)
+public theorem uint_shift_mod_eq {w : Nat} (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64)
     (b : BitVec w) :
     (b &&& BitVec.ofNat w (w - 1)).toNat % w = (b &&& BitVec.ofNat w (w - 1)).toNat := by
   have hle : (b &&& BitVec.ofNat w (w - 1)).toNat ≤ w - 1 := by
@@ -255,7 +252,7 @@ theorem uint_shift_mod_eq {w : Nat} (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64
 
 /-! ## 2. `LMMono` Monotonicity Lemmas -/
 
-@[scoped grind ←] theorem op2_mono {t u : Ty} {sig : List Ty} {code : OpCode sig [t, u]}
+@[scoped grind ←] public theorem op2_mono {t u : Ty} {sig : List Ty} {code : OpCode sig [t, u]}
     {args : List LArg} {k : LArg → LArg → LM LExpr} (hk : ∀ a b, LMMono (k a b)) :
     LMMono (LeanLCNF.op2 t u code args k) := by
   intro n e n' h
@@ -263,7 +260,7 @@ theorem uint_shift_mod_eq {w : Nat} (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64
   lm_bind_pure h => ek hek
   exact Nat.le_trans (by omega) (hk _ _ (n + 2) ek n' hek)
 
-theorem tagBin_mono {rtArg : LArg} {fn : Sym} {code resW : Nat} {aArg bArg : LArg}
+public theorem tagBin_mono {rtArg : LArg} {fn : Sym} {code resW : Nat} {aArg bArg : LArg}
     {fast : LM LExpr → (LArg → LExpr) → LM LExpr} {k : LArg → LM LExpr}
     (hfast : ∀ slow j, LMMono slow → LMMono (fast slow j))
     (hk : ∀ r, LMMono (k r)) :
@@ -276,76 +273,105 @@ theorem tagBin_mono {rtArg : LArg} {fn : Sym} {code resW : Nat} {aArg bArg : LAr
     call1_mono fun r => convW_mono fun r' => pure_mono _
   exact bind_mono (hfast _ j hslow) fun _ => bind_mono hslow fun _ => pure_mono _
 
-theorem natBin_mono {rtArg : LArg} {op : String} {resW : Nat} {aArg bArg : LArg}
+public theorem natBin_mono {rtArg : LArg} {op : String} {resW : Nat} {aArg bArg : LArg}
     {fast : LM LExpr → (LArg → LExpr) → LM LExpr} {k : LArg → LM LExpr}
     (hfast : ∀ slow j, LMMono slow → LMMono (fast slow j))
     (hk : ∀ r, LMMono (k r)) :
     LMMono (natBin rtArg op resW aArg bArg fast k) :=
   tagBin_mono hfast hk
 
-theorem natPrim_mono {rtArg : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
+private theorem dite_lmMono {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬ c → LM LExpr}
+    (ht : ∀ hc, LMMono (t hc)) (he : ∀ hnc, LMMono (e hnc)) : LMMono (dite c t e) := by
+  by_cases hc : c
+  · rw [dite_eq_left hc]; exact ht hc
+  · rw [dite_eq_right hc]; exact he hc
+
+private theorem sparse1_lmMono {α : Type _} {xs : List α}
+    {f : α → List α → LM LExpr} {g : Nat.hasNotBit 2 xs.ctorIdx → LM LExpr}
+    (hf : ∀ h t, LMMono (f h t)) (hg : ∀ hne, LMMono (g hne)) :
+    LMMono (call1._sparseCasesOn_1 (motive := fun _ => LM LExpr) xs f g) := by
+  cases xs with
+  | nil => exact hg _
+  | cons h t => exact hf h t
+
+private theorem sparse2_lmMono {α : Type _} {xs : List α}
+    {f : LM LExpr} {g : Nat.hasNotBit 1 xs.ctorIdx → LM LExpr}
+    (hf : LMMono f) (hg : ∀ hne, LMMono (g hne)) :
+    LMMono (call1._sparseCasesOn_2 (motive := fun _ => LM LExpr) xs f g) := by
+  cases xs with
+  | nil => exact hf
+  | cons _ _ => exact hg _
+
+public theorem natPrim_mono {rtArg : LArg} {op : String} {args : List LArg} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (natPrim rtArg op args k) := by
-  unfold natPrim
-  split
-  · refine natBin_mono (fun _ j hslow => ?_) hk
-    exact sub64_mono fun _ => add64_mono fun _ => cmpOp_mono fun _ =>
-      bind_mono hslow fun _ => pure_mono _
-  · refine natBin_mono (fun _ j _ => ?_) hk
-    exact cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => add64_mono fun _ => pure_mono _)
-      fun _ => pure_mono _
-  · refine natBin_mono (fun _ j hslow => ?_) hk
-    exact lshr64_mono fun _ => lshr64_mono fun _ => op2_mono fun _ _ =>
-      lshr64_mono fun _ => or64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-          bind_mono hslow fun _ => pure_mono _
-  · refine natBin_mono (fun _ j _ => ?_) hk
-    exact lshr64_mono fun _ => cmpOp_mono fun _ =>
-      bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
-        fun _ => pure_mono _
-  · refine natBin_mono (fun _ j _ => ?_) hk
-    exact lshr64_mono fun _ => cmpOp_mono fun _ =>
-      bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
-        fun _ => pure_mono _
+  unfold natPrim natPrim.match_1
+  repeat (refine dite_lmMono (fun heq => ?_) (fun _ => ?_); rotate_left)
+  · exact lfail_mono
+  all_goals
+    subst heq
+    first
+    | refine sparse1_lmMono (fun _ _ => sparse1_lmMono (fun _ _ => sparse2_lmMono ?_
+        (fun _ => lfail_mono)) (fun _ => lfail_mono)) (fun _ => lfail_mono)
+    | refine sparse1_lmMono (fun _ _ => sparse2_lmMono ?_
+        (fun _ => lfail_mono)) (fun _ => lfail_mono)
+  · exact natBin_mono (fun _ j hslow =>
+      sub64_mono fun _ => add64_mono fun _ => cmpOp_mono fun _ =>
+        bind_mono hslow fun _ => pure_mono _) hk
+  · exact natBin_mono (fun _ j _ =>
+      cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => add64_mono fun _ => pure_mono _)
+        fun _ => pure_mono _) hk
+  · exact natBin_mono (fun _ j hslow =>
+      lshr64_mono fun _ => lshr64_mono fun _ => op2_mono fun _ _ =>
+        lshr64_mono fun _ => or64_mono fun _ => cmpOp_mono fun _ =>
+          bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+            bind_mono hslow fun _ => pure_mono _) hk
+  · exact natBin_mono (fun _ j _ =>
+      lshr64_mono fun _ => cmpOp_mono fun _ =>
+        bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+          fun _ => pure_mono _) hk
+  · exact natBin_mono (fun _ j _ =>
+      lshr64_mono fun _ => cmpOp_mono fun _ =>
+        bind_mono (lshr64_mono fun _ => op1_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+          fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _) hk
-  · refine natBin_mono (fun _ j _ => ?_) hk
-    exact lshr64_mono fun _ => cmpOp_mono fun _ =>
-      bind_mono (add64_mono fun _ => lshr64_mono fun _ => boxSmall_mono fun _ => pure_mono _)
-        fun _ => pure_mono _
+  · exact natBin_mono (fun _ j _ =>
+      lshr64_mono fun _ => cmpOp_mono fun _ =>
+        bind_mono (add64_mono fun _ => lshr64_mono fun _ => boxSmall_mono fun _ => pure_mono _)
+          fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => and64_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => or64_mono fun _ => pure_mono _) hk
   · exact natBin_mono (fun _ j _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hk
-  · refine natBin_mono (fun _ j hslow => ?_) hk
-    refine lshr64_mono fun _ => cmpOp_mono fun _ => bind_mono ?_ fun _ =>
-      bind_mono hslow fun _ => pure_mono _
-    exact lshr64_mono fun _ => shl64_mono fun _ => lshr64_mono fun _ =>
-      cmpOp_mono fun _ => lshr64_mono fun _ => cmpOp_mono fun _ =>
-        bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
-          bind_mono hslow fun _ => bind_mono hslow fun _ => pure_mono _
+  · exact natBin_mono (fun _ j hslow =>
+      lshr64_mono fun _ => cmpOp_mono fun _ => bind_mono
+        (lshr64_mono fun _ => shl64_mono fun _ => lshr64_mono fun _ =>
+          cmpOp_mono fun _ => lshr64_mono fun _ => cmpOp_mono fun _ =>
+            bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+              bind_mono hslow fun _ => bind_mono hslow fun _ => pure_mono _)
+        fun _ => bind_mono hslow fun _ => pure_mono _) hk
   · refine isScalarObj_mono fun _ => withJoin1_mono hk fun j => ?_
-    refine bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
+    exact bind_mono (rtCall1_mono fun _ => pure_mono _) fun _ =>
       bind_mono (cmpOp_mono fun _ => bind_mono (sub64_mono fun _ => pure_mono _) fun _ =>
         pure_mono _) fun _ => pure_mono _
   · exact rtCall1_mono hk
   · exact rtCall1_mono hk
   · exact rtCall1_mono hk
   · exact rtCall1_mono hk
-  · exact lfail_mono
 
 /-! ## 3. Runtime Bridges (`lcnf_nat_slow` and `lcnf_nat_to_str`) -/
 
-theorem evalRtArg_imm64 (ρ : Frontend.C0.VEnv) (v : Nat) :
+public theorem evalRtArg_imm64 (ρ : Frontend.C0.VEnv) (v : Nat) :
     EvalRtArg ρ (imm64 v) (BitVec.ofNat 64 v) :=
   ⟨64, BitVec.ofNat 64 v, rfl, LArg.eval_imm_self ρ i64 _, rfl⟩
 
-theorem evalRtArgs_nil (ρ : Frontend.C0.VEnv) : EvalRtArgs ρ [] [] :=
+public theorem evalRtArgs_nil (ρ : Frontend.C0.VEnv) : EvalRtArgs ρ [] [] :=
   ⟨rfl, fun _ hp => by simp at hp⟩
 
-theorem evalRtArgs_cons {ρ : Frontend.C0.VEnv} {a : LArg} {as : List LArg}
+public theorem evalRtArgs_cons {ρ : Frontend.C0.VEnv} {a : LArg} {as : List LArg}
     {v : BitVec 64} {vs : List (BitVec 64)}
     (ha : EvalRtArg ρ a v) (has : EvalRtArgs ρ as vs) :
     EvalRtArgs ρ (a :: as) (v :: vs) := by
@@ -355,7 +381,7 @@ theorem evalRtArgs_cons {ρ : Frontend.C0.VEnv} {a : LArg} {as : List LArg}
   · exact ha
   · exact has.2 p hp'
 
-theorem natArithSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
+public theorem natArithSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
     {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
     (hcode : code ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17])
     (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
@@ -377,7 +403,7 @@ theorem natArithSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
   have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
   exact ⟨σ', hwf', hm'', hk res st' scrLimbs' objs' hpm hrem hwf' hpost⟩
 
-theorem natBitsSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
+public theorem natBitsSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
     {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
     (hcode : code ∈ [9, 10, 11, 12, 13, 14, 15, 19])
     (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
@@ -402,7 +428,7 @@ theorem natBitsSlow_specR0 {rt va vb : BitVec 64} {code resW : Nat}
   have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
   exact ⟨σ', hwf', hm'', hk res st' scrLimbs' objs' hpm hrem hwf' hpost⟩
 
-theorem natSlow_call1_conv_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem natSlow_call1_conv_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg bArg : LArg} {code resW : Nat}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt va vb : BitVec 64}
@@ -433,7 +459,7 @@ theorem natSlow_call1_conv_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
   exact hk r2 ek2 ρ2 nr2 (res.setWidth resW) σ' m' (by omega) hek2 hr2
     ((hagr2.mono (Nat.le_succ n)).trans hagr1) hr2Ev hinv' hm' hK
 
-theorem natSlow_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem natSlow_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg opArg aArg bArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt op va vb : BitVec 64}
@@ -460,7 +486,7 @@ theorem natSlow_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
   exact hk r ek ρ' nr ret σ' m' hnr hek hr hagr hrEv' hinv' hm' hK
 
-theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt va : BitVec 64} {σ : HState}
@@ -543,7 +569,7 @@ theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
 
 /-! ## 4. Generic `tagBin_wp` and Tagged Comparison Bridge -/
 
-theorem tagBin_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem tagBin_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg bArg : LArg} {code resW : Nat}
     {fast : LM LExpr → (LArg → LExpr) → LM LExpr} {k : LArg → LM LExpr}
     {n n' : Nat} {e : LExpr} {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64}
@@ -650,7 +676,7 @@ theorem tagBin_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       exact hslowRun n3 n4 slowE ρ2 J' (by omega) hslowE hagr20
         (JEnvAgreeBelow.refl _ J') (hslow hsc)
 
-theorem tagBin_cmp_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem tagBin_cmp_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg bArg : LArg} {op' : String} {code : Nat}
     {cmpO : CmpOp} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt va vb : BitVec 64} {σ : HState}
@@ -681,7 +707,8 @@ theorem tagBin_cmp_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     (fun _ _ _ => cmpOp_mono fun _ => boolToU8_mono fun _ => pure_mono _)
     hkMono hrt hnrt ha hna hb hnb ?_ ?_ ?_
   · intro hsc0
-    have hnone : natBinFast? op' va vb = none := by simp [natBinFast?, hsc0]
+    have hnone : natBinFast? op' va vb = none := by
+      unfold natBinFast?; rw [ite_eq_left (beq_iff_eq.mpr hsc0)]
     rw [hnone] at hwp
     exact natArithSlow_specR0 hcode hinv hm hwp
   · intro hsc j body n2 n3 J' ρ2 slow hn2 _ hbody _ ha2 hb2 _ _ _ hj
