@@ -290,6 +290,24 @@ def DagView.varBinderAt? (d : DagView) (nid : Nat) : Option (Nat × SmtSort) := 
       some (r.a0.toNat, d.sortOf r.sortId.toNat)
     else none
 
+/-- Raw wire `SortId` of global DAG node `nid` (`0` if out of bounds). -/
+def DagView.nodeSortId (d : DagView) (nid : Nat) : Nat :=
+  match d.nodeRec? nid with
+  | some r => r.sortId.toNat
+  | none => 0
+
+/-- True iff `tid` is a canonical `boolFalse` node in `d`. -/
+protected def DagView.isFalseNodeB (d : DagView) (tid : TermId) : Bool :=
+  match d.nodeRec? tid.toNat with
+  | some r => r.op == NodeOp.boolFalse.toUInt16 && r.ar == .inline0 && r.a0 == 0 && r.a1 == 0
+  | none => false
+
+/-- True iff `tid` is a canonical `(implies lhs rhs)` node in `d`. -/
+protected def DagView.isImpliesNodeB (d : DagView) (tid lhs rhs : TermId) : Bool :=
+  match d.nodeRec? tid.toNat with
+  | some r => r.op == NodeOp.implies.toUInt16 && r.ar == .inline2 && r.a0 == lhs && r.a1 == rhs
+  | none => false
+
 /-- Resolve a list of binder variable node indices into `(varSymId, sort)` pairs. -/
 def DagView.resolveBinderVars? (d : DagView) : List Nat → Option (List (Nat × SmtSort))
   | [] => some []

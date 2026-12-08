@@ -9,9 +9,11 @@ public import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Value
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Model
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Datatypes
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
+public import LeanQbe.T.Examples.Cpc.Wire.WfCore
 public import Std.Data.HashMap
 import Init.Omega
 import LeanQbe.T.Logic.PeelTactics
@@ -43,564 +45,45 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 
 @[expose] public section
 
-/-! ## 1. Canonical `STR_LIT` `u64` Limb Codec (`SmtString`) -/
+/-! ## 1. `PROB.DT` Semantic Projection & Well-Founded Inhabitation (`DtDeclsWf`) -/
 
-/-- Encode an `SmtString` (`List SmtChar`) as `u64` code-point limbs (`< 0x30000`). -/
-def strToLimbsLE (cs : SmtString) : List UInt64 :=
-  cs.map fun c => UInt64.ofNat c.val
-
-/-- Decode `STR_LIT` `u64` limbs into `SmtString`, rejecting any limb `≥ 0x30000`. -/
-def limbsToSmtString? : List UInt64 → Option SmtString
-  | [] => some []
-  | l :: ls =>
-    match SmtChar.ofNat? l.toNat with
-    | none => none
-    | some c =>
-      match limbsToSmtString? ls with
-      | none => none
-      | some rest => some (c :: rest)
-
-/-! ## 2. Sort, Symbol, and Node Table Validation (`Prob.Wf` & `DagWf`) -/
-
-/-- Validate one `SortRec` at global index `acc.size`, enforcing `self == acc.size`, topological
-`child < self`, and `1 ≤ bvWidth < 2^28` (disallowing Phase-3 `.dt`/`.reglan` while `nDt == 0`). -/
-def resolveSortRec? (acc : Array SmtSort) (r : SortRec) : Option SmtSort :=
-  if r.self.toNat != acc.size then
-    none
-  else
-    match r.kind with
-    | .bool => if r.a == 0 && r.b == 0 then some .bool else none
-    | .int  => if r.a == 0 && r.b == 0 then some .int else none
-    | .real => if r.a == 0 && r.b == 0 then some .real else none
-    | .bv   =>
-      if 1 ≤ r.a.toNat && r.a.toNat < maxBvWidth && r.b == 0 then
-        some (.bv r.a.toNat)
-      else
-        none
-    | .array =>
-      if h1 : r.a.toNat < acc.size then
-        if h2 : r.b.toNat < acc.size then
-          some (.array acc[r.a.toNat] acc[r.b.toNat])
-        else none
-      else none
-    | .usort => if r.b == 0 then some (.usort r.a.toNat) else none
-    | .seq =>
-      if h1 : r.a.toNat < acc.size then
-        if r.b == 0 then some (.seq acc[r.a.toNat]) else none
-      else none
-    | .char => if r.a == 0 && r.b == 0 then some .char else none
-    | .reglan | .dt => none
-
-/-- Validate a sequence of `SortRec`s starting from `acc`. -/
-def resolveSortTable? (sorts : List SortRec) (acc : Array SmtSort := #[]) :
-    Option (Array SmtSort) :=
-  match sorts with
-  | [] => some acc
-  | r :: rs =>
-    match resolveSortRec? acc r with
-    | none => none
-    | some s => resolveSortTable? rs (acc.push s)
-
-/-- Total fallback sort resolver used to define `Prob.sig` and `Prob.nodeSort` totally on all
-`Prob` values (agrees with `resolveSortTable?` whenever `resolveSortTable?` succeeds). -/
-def resolveSortRecTotal (acc : Array SmtSort) (r : SortRec) : SmtSort :=
-  (resolveSortRec? acc r).getD .bool
-
-/-- Total sort-table resolver (`(resolveSortsTotal rs acc).size = acc.size + rs.length`). -/
-def resolveSortsTotal : List SortRec → Array SmtSort → Array SmtSort
-  | [], acc => acc
-  | r :: rs, acc => resolveSortsTotal rs (acc.push (resolveSortRecTotal acc r))
-
-/-- Read `count` `u32` `SortId`s from `localPool` starting at `off`, failing if out of bounds or
-any `SortId ≥ sorts.size`. -/
-def resolvePoolSorts? (localPool : Array UInt32) (sorts : Array SmtSort)
-    (off : Nat) : Nat → Option (List SmtSort)
-  | 0 => some []
-  | k + 1 =>
-    if h1 : off < localPool.size then
-      let sid := localPool[off]
-      if h2 : sid.toNat < sorts.size then
-        match resolvePoolSorts? localPool sorts (off + 1) k with
-        | some rest => some (sorts[sid.toNat] :: rest)
-        | none => none
-      else none
-    else none
-
-/-- Validate one `SymRec` at global index `acc.size`. -/
-def resolveSymRec? (localPool : Array UInt32) (sorts : Array SmtSort)
-    (acc : Array (SymKind × FunSig)) (r : SymRec) : Option (SymKind × FunSig) :=
-  if r.self.toNat != acc.size || !SymRec.arityValid r.arity then
-    none
-  else if !((r.kind == .funSym) || (r.kind == .varSym && r.arity == 0)) then
-    none
-  else if hret : r.retSort.toNat < sorts.size then
-    if r.argPoolOff.toNat + r.arity.toNat ≤ localPool.size then
-      match resolvePoolSorts? localPool sorts r.argPoolOff.toNat r.arity.toNat with
-      | some argSorts => some (r.kind, { args := argSorts, ret := sorts[r.retSort.toNat] })
-      | none => none
-    else none
-  else none
-
-/-- Validate a sequence of `SymRec`s starting from `acc`. -/
-def resolveSymTable? (localPool : Array UInt32) (sorts : Array SmtSort)
-    (syms : List SymRec) (acc : Array (SymKind × FunSig) := #[]) :
-    Option (Array (SymKind × FunSig)) :=
-  match syms with
-  | [] => some acc
-  | r :: rs =>
-    match resolveSymRec? localPool sorts acc r with
-    | none => none
-    | some entry => resolveSymTable? localPool sorts rs (acc.push entry)
-
-/-- Per-node static summary cached during Pass-1 DAG validation (`O(1)` lookup by parent nodes). -/
-structure ValidNodeInfo where
-  sort      : SmtSort
-  natLit?   : Option Nat := none
-  varSymId? : Option Nat := none
-  deriving DecidableEq, Repr, BEq, Inhabited
-
-/-- Check that every element in `xs` equals `s0`. -/
-def allEqSort (s0 : SmtSort) : List SmtSort → Bool
-  | [] => true
-  | s :: ss => s == s0 && allEqSort s0 ss
-
-/-- Extract widths of a non-empty list of `.bv` sorts and fold `(w0 :: ws)` left with `+`. -/
-def sumBvWidths? : List SmtSort → Option Nat
-  | [] => none
-  | .bv w0 :: rest =>
-    let rec loop (acc : Nat) : List SmtSort → Option Nat
-      | [] => some acc
-      | .bv w :: ss => loop (acc + w) ss
+/-- Convert wire `PROB.DT` descriptors into semantic `List DtDecl` (using `.fullDtQuant` sort
+resolution on `p.sorts`). -/
+protected def probToDtDecls (p : Prob) : List DtDecl :=
+  match resolveSortTableMode? .fullDtQuant p.sorts.toList #[], decodeDtTable? p.dt with
+  | some sorts, some dts =>
+    dts.toList.filterMap fun dw =>
+      match (sorts[dw.sortId.toNat]? : Option SmtSort) with
+      | some (SmtSort.dt dtId) =>
+        some {
+          dtId := dtId
+          ctors := dw.ctors.toList.map fun cw =>
+            { ctorSym := cw.ctorSym.toNat
+              selSyms := cw.selSyms.toList.map UInt32.toNat }
+        }
       | _ => none
-    loop w0 rest
-  | _ => none
+  | _, _ => []
 
-/-- Validate that every node index in `varNodes` is a `.varSym` `symRef` node in `acc`. -/
-def allVarSymNodesB (acc : Array ValidNodeInfo) : List Nat → Bool
-  | [] => true
-  | c :: cs =>
-    if h : c < acc.size then
-      acc[c].varSymId?.isSome && allVarSymNodesB acc cs
-    else
-      false
+/-- SMT-LIB 2.6 §4.2.3 well-foundedness of `p.dt`: non-empty constructors, unique `dtId` &
+constructor/selector symbols, `FunSig` match against `p.syms`, and constructive inhabitation
+in `≤ dts.size` bottom-up rounds (`S4-04`). -/
+protected def DtDeclsWf (p : Prob) : Prop :=
+  ∃ sorts syms,
+    resolveSortTableMode? .fullDtQuant p.sorts.toList #[] = some sorts ∧
+    resolveSymTableMode? .fullDtQuant p.pool sorts p.syms.toList #[] = some syms ∧
+    dtDeclsWfWithTablesB sorts syms p.dt = true
 
-/-- Check `O(arity)` operator typing `typeOf(op, childInfos, declSort)` on an operator node
-(`ar ∈ {inline0, inline1, inline2, pooled}`), returning `true` iff well-sorted. -/
-def checkOpTypingB (acc : Array ValidNodeInfo) (op : NodeOp)
-    (children : List Nat) (declSort : SmtSort) : Bool :=
-  let childSorts := children.map fun c => if h : c < acc.size then acc[c].sort else .bool
-  let natAt? (c : Nat) : Option Nat := if h : c < acc.size then acc[c].natLit? else none
-  match op with
-  | .boolTrue | .boolFalse => children.isEmpty && declSort == .bool
-  | .not                   => childSorts == [.bool] && declSort == .bool
-  | .and | .or | .xor      => children.length ≥ 2 && allEqSort .bool childSorts && declSort == .bool
-  | .implies               => childSorts == [.bool, .bool] && declSort == .bool
-  | .eq | .distinct =>
-    match childSorts with
-    | s0 :: s1 :: rs => allEqSort s0 (s1 :: rs) && declSort == .bool
-    | _ => false
-  | .ite =>
-    match childSorts with | [.bool, s1, s2] => s1 == s2 && declSort == s1 | _ => false
-  | .intNegOp | .intAbs | .intPow2 | .intLog2 | .intDivByZero | .modByZero =>
-    childSorts == [.int] && declSort == .int
-  | .intIsPow2 => childSorts == [.int] && declSort == .bool
-  | .intAdd | .intMul => children.length ≥ 2 && allEqSort .int childSorts && declSort == .int
-  | .intSub | .intDiv | .intMod | .intDivTotal | .intModTotal =>
-    childSorts == [.int, .int] && declSort == .int
-  | .intLe | .intLt | .intGe | .intGt => childSorts == [.int, .int] && declSort == .bool
-  | .toReal => childSorts == [.int] && declSort == .real
-  | .toInt  => childSorts == [.real] && declSort == .int
-  | .isInt  => childSorts == [.real] && declSort == .bool
-  | .realNegOp | .realAbs | .realDivByZero => childSorts == [.real] && declSort == .real
-  | .realAdd | .realMul => children.length ≥ 2 && allEqSort .real childSorts && declSort == .real
-  | .realSub | .realDiv | .realDivTotal => childSorts == [.real, .real] && declSort == .real
-  | .realLe | .realLt | .realGe | .realGt => childSorts == [.real, .real] && declSort == .bool
-  | .bvnot | .bvneg => match childSorts with | [.bv w] => declSort == .bv w | _ => false
-  | .bvnego         => match childSorts with | [.bv _] => declSort == .bool | _ => false
-  | .ubvToInt | .sbvToInt | .bvSize =>
-    match childSorts with | [.bv _] => declSort == .int | _ => false
-  | .bvand | .bvor | .bvxor | .bvadd | .bvmul =>
-    match childSorts with
-    | .bv w :: s1 :: rest => allEqSort (.bv w) (s1 :: rest) && declSort == .bv w
-    | _ => false
-  | .bvnand | .bvnor | .bvxnor | .bvsub | .bvudiv | .bvurem | .bvsdiv | .bvsrem | .bvsmod
-  | .bvshl | .bvlshr | .bvashr =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv w1 | _ => false
-  | .bvcomp =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv 1 | _ => false
-  | .bvconcat =>
-    if children.length < 2 then false
-    else match sumBvWidths? childSorts with
-      | some tw => 1 ≤ tw && tw < maxBvWidth && declSort == .bv tw
-      | none => false
-  | .bvextract =>
-    match children, childSorts with
-    | [cHi, cLo, _], [.int, .int, .bv w] =>
-      match natAt? cHi, natAt? cLo with
-      | some hi, some lo => lo ≤ hi && hi < w && declSort == .bv (hi - lo + 1)
-      | _, _ => false
-    | _, _ => false
-  | .bvZeroExtend | .bvSignExtend =>
-    match children, childSorts with
-    | [cK, _], [.int, .bv w] =>
-      match natAt? cK with
-      | some k => w + k < maxBvWidth && declSort == .bv (w + k)
-      | none => false
-    | _, _ => false
-  | .bvRepeat =>
-    match children, childSorts with
-    | [cK, _], [.int, .bv w] =>
-      match natAt? cK with
-      | some k => 1 ≤ k && w * k < maxBvWidth && declSort == .bv (w * k)
-      | none => false
-    | _, _ => false
-  | .bvRotateLeft | .bvRotateRight =>
-    match children, childSorts with
-    | [cK, _], [.int, .bv w] => (natAt? cK).isSome && declSort == .bv w
-    | _, _ => false
-  | .bvult | .bvule | .bvugt | .bvuge | .bvslt | .bvsle | .bvsgt | .bvsge
-  | .bvuaddo | .bvsaddo | .bvumulo | .bvsmulo | .bvusubo | .bvssubo | .bvsdivo =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bool | _ => false
-  | .intToBv =>
-    match children, childSorts with
-    | [cW, _], [.int, .int] =>
-      match natAt? cW with
-      | some w => 1 ≤ w && w < maxBvWidth && declSort == .bv w
-      | none => false
-    | _, _ => false
-  | .arraySelect =>
-    match childSorts with | [.array idx elem, sI] => sI == idx && declSort == elem | _ => false
-  | .arrayStore =>
-    match childSorts with
-    | [.array idx elem, sI, sE] => sI == idx && sE == elem && declSort == .array idx elem
-    | _ => false
-  | .arrayConst =>
-    match childSorts, declSort with | [sE], .array _ elem => sE == elem | _, _ => false
-  | .purify => match childSorts with | [s] => declSort == s | _ => false
-  | .arrayDeqDiff =>
-    match childSorts with
-    | [.array i1 e1, .array i2 e2] => i1 == i2 && e1 == e2 && declSort == i1
-    | _ => false
-  | .forallOp | .existsOp =>
-    if children.length < 2 then false
-    else match splitInitLast? children with
-      | some (varNodes, bodyNode) =>
-        !varNodes.isEmpty && allVarSymNodesB acc varNodes &&
-        (if h : bodyNode < acc.size then acc[bodyNode].sort == .bool else false) &&
-        declSort == .bool
-      | none => false
-  | .seqEmpty => children.isEmpty && declSort.isSeq
-  | .seqUnit  => match childSorts with | [elem] => declSort == .seq elem | _ => false
-  | .seqConcat =>
-    match childSorts with
-    | .seq elem :: s1 :: rest => allEqSort (.seq elem) (s1 :: rest) && declSort == .seq elem
-    | _ => false
-  | .seqLen => match childSorts with | [.seq _] => declSort == .int | _ => false
-  | _ => false
+/-- Constructive inhabitation predicate: datatype `dtId` is inhabited within `round` bottom-up
+rounds over `p`'s validated `PROB.DT` declarations. -/
+protected def DtInhabitedAt (p : Prob) (round : Nat) (dtId : Nat) : Prop :=
+  ∃ sorts syms dts specs,
+    resolveSortTableMode? .fullDtQuant p.sorts.toList #[] = some sorts ∧
+    resolveSymTableMode? .fullDtQuant p.pool sorts p.syms.toList #[] = some syms ∧
+    decodeDtTable? p.dt = some dts ∧
+    extractValidatedDtWires? sorts syms dts.toList = some specs ∧
+    (computeInhabitedDtIds (specs.map Prod.fst) specs round []).contains dtId = true
 
-/-- Check argument sorts of a `symApp` against `dom : List SmtSort`. -/
-def symAppArgsMatchB (acc : Array ValidNodeInfo) : List Nat → List SmtSort → Bool
-  | [], [] => true
-  | c :: cs, s :: ss =>
-    if h : c < acc.size then
-      acc[c].sort == s && symAppArgsMatchB acc cs ss
-    else
-      false
-  | _, _ => false
-
-/-- True iff `op` is a binder opcode (`forallOp`/`existsOp`/`lambdaOp`), pooled for `k ≥ 2`. -/
-def isBinderNodeOp : NodeOp → Bool
-  | .forallOp | .existsOp | .lambdaOp => true
-  | _ => false
-
-/-- True iff `op` is a literal or symbol tag that must NOT appear under `ar ∈ {0..3}`. -/
-def isNonOpNodeTag : NodeOp → Bool
-  | .symRef | .symApp | .intPos | .intNeg | .realLit | .bvLit | .strLit => true
-  | _ => false
-
-/-- Validate one `NodeRec` at global `selfId = acc.size`, enforcing `child < self`, slice bounds,
-canonical literals, and `O(arity)` sort checking. -/
-def validateNodeRec? (localPool : Array UInt32) (localLits : Array UInt64)
-    (sorts : Array SmtSort) (syms : Array (SymKind × FunSig))
-    (acc : Array ValidNodeInfo) (r : NodeRec) : Option ValidNodeInfo := do
-  if hSort : r.sortId.toNat < sorts.size then
-    let declSort := sorts[r.sortId.toNat]
-    let op ← NodeOp.ofUInt16? r.op
-    let selfId := acc.size
-    match r.ar with
-    | .symRef =>
-      if op != .symRef || r.a1 != 0 then none
-      else if hSym : r.a0.toNat < syms.size then
-        let (skind, fsig) := syms[r.a0.toNat]
-        if fsig.args.isEmpty && fsig.ret == declSort then
-          let vId? := if skind == .varSym then some r.a0.toNat else none
-          some { sort := declSort, varSymId? := vId? }
-        else none
-      else none
-    | .symApp =>
-      if op != .symApp || r.a1.toNat < 2 || r.a0.toNat + r.a1.toNat > localPool.size then
-        none
-      else if hOff : r.a0.toNat < localPool.size then
-        let symId := localPool[r.a0.toNat].toNat
-        if hSym : symId < syms.size then
-          let (skind, fsig) := syms[symId]
-          let argCnt := r.a1.toNat - 1
-          if skind != .funSym || fsig.args.length != argCnt || fsig.ret != declSort then
-            none
-          else do
-            let argIds ← extractPoolChildren? localPool selfId (r.a0.toNat + 1) argCnt
-            if symAppArgsMatchB acc argIds fsig.args then
-              some { sort := declSort }
-            else none
-        else none
-      else none
-    | .literal =>
-      if r.a0.toNat + r.a1.toNat > localLits.size then none
-      else do
-        let limbs ← extractLitLimbs? localLits r.a0.toNat r.a1.toNat
-        match op with
-        | .intPos =>
-          if declSort == .int && nonZeroTopLimbB limbs then
-            some { sort := .int, natLit? := some (limbsToNat limbs) }
-          else none
-        | .intNeg =>
-          if declSort == .int && !limbs.isEmpty && nonZeroTopLimbB limbs then
-            some { sort := .int }
-          else none
-        | .realLit =>
-          if declSort == .real && (limbsToRat? limbs).isSome then
-            some { sort := .real }
-          else none
-        | .bvLit =>
-          match declSort with
-          | .bv w => if bvLitCanonicalB w limbs then some { sort := .bv w } else none
-          | _ => none
-        | .strLit =>
-          if declSort == .seq .char && (limbsToSmtString? limbs).isSome then
-            some { sort := .seq .char }
-          else none
-        | _ => none
-    | .inline0 =>
-      if isNonOpNodeTag op || isBinderNodeOp op || r.a0 != 0 || r.a1 != 0 then none
-      else if checkOpTypingB acc op [] declSort then some { sort := declSort }
-      else none
-    | .inline1 =>
-      if isNonOpNodeTag op || isBinderNodeOp op || r.a0.toNat ≥ selfId || r.a1 != 0 then none
-      else if checkOpTypingB acc op [r.a0.toNat] declSort then some { sort := declSort }
-      else none
-    | .inline2 =>
-      if isNonOpNodeTag op || isBinderNodeOp op ||
-          r.a0.toNat ≥ selfId || r.a1.toNat ≥ selfId then
-        none
-      else if checkOpTypingB acc op [r.a0.toNat, r.a1.toNat] declSort then
-        some { sort := declSort }
-      else none
-    | .pooled =>
-      let cnt := r.a1.toNat
-      let cntOk := if isBinderNodeOp op then cnt ≥ 2 else cnt ≥ 3
-      if isNonOpNodeTag op || !cntOk || r.a0.toNat + cnt > localPool.size then
-        none
-      else do
-        let children ← extractPoolChildren? localPool selfId r.a0.toNat cnt
-        if checkOpTypingB acc op children declSort then
-          some { sort := declSort }
-        else none
-  else
-    none
-
-/-- Validate a sequence of `NodeRec`s starting from `acc`. -/
-def validateNodeTable? (localPool : Array UInt32) (localLits : Array UInt64)
-    (sorts : Array SmtSort) (syms : Array (SymKind × FunSig))
-    (nodes : List NodeRec) (acc : Array ValidNodeInfo := #[]) :
-    Option (Array ValidNodeInfo) :=
-  match nodes with
-  | [] => some acc
-  | r :: rs =>
-    match validateNodeRec? localPool localLits sorts syms acc r with
-    | none => none
-    | some info => validateNodeTable? localPool localLits sorts syms rs (acc.push info)
-
-/-- Check that every `TermId` in `ids` lies in `[0 ..< nodeInfos.size)` and has `Bool` sort. -/
-def allBoolNodeIdsB (nodeInfos : Array ValidNodeInfo) (ids : List TermId) : Bool :=
-  ids.all fun tid =>
-    if h : tid.toNat < nodeInfos.size then
-      nodeInfos[tid.toNat].sort == .bool
-    else
-      false
-
-/-- Validate `PROB` against all Ruling 2 `DagWf` invariants, returning the resolved
-`(sorts, syms, nodeInfos)` tables on success. -/
-def validateProbTables? (p : Prob) :
-    Option (Array SmtSort × Array (SymKind × FunSig) × Array ValidNodeInfo) := do
-  if !p.wellFramedB || p.header.nDt != 0 then
-    none
-  else do
-    let sorts ← resolveSortTable? p.sorts.toList #[]
-    let syms  ← resolveSymTable? p.pool sorts p.syms.toList #[]
-    let nodes ← validateNodeTable? p.pool p.lits sorts syms p.nodes.toList #[]
-    if allBoolNodeIdsB nodes p.asserts.toList && allBoolNodeIdsB nodes p.lemmas.toList then
-      some (sorts, syms, nodes)
-    else
-      none
-
-/-- Computable Boolean decision procedure for Ruling 2 `Prob.Wf`. -/
-def Prob.checkWf (p : Prob) : Bool :=
-  (validateProbTables? p).isSome
-
-/-- Ruling 2 `DagWf` restricted to `PROB`: headers, framing, topological sorts/nodes, `typeOf`,
-canonical literals, `PROB` closure, and Bool-sorted `asserts`/`lemmas`. -/
-def Prob.Wf (p : Prob) : Prop :=
-  p.checkWf = true
-
-instance Prob.instDecidableWf (p : Prob) : Decidable p.Wf :=
-  inferInstanceAs (Decidable (p.checkWf = true))
-
-/-! ### Full `(Prob, Cert)` Pass-1 & Control-Scope `DagWf` Validator -/
-
-/-- Overwrite `facts[startIdx ..< facts.size]` with `none` when closing a `PUSH` scope. -/
-def clearPoppedFacts (facts : Array (Option TermId)) (startIdx : Nat) :
-    Array (Option TermId) :=
-  let rec loop (i : Nat) (cur : Array (Option TermId)) : Array (Option TermId) :=
-    if i < cur.size then
-      loop (i + 1) (cur.set! i none)
-    else
-      cur
-  termination_by cur.size - i
-  loop startIdx facts
-
-/-- Check whether node `tid` in the combined `(PROB, CERT)` DAG is `(implies lhs rhs)`. -/
-def isImpliesNodeB (p : Prob) (c : Cert) (tid lhs rhs : TermId) : Bool :=
-  let nP := p.nodes.size
-  let rec? : Option NodeRec :=
-    if h : tid.toNat < nP then
-      some p.nodes[tid.toNat]
-    else if h2 : tid.toNat - nP < c.nodesX.size then
-      some c.nodesX[tid.toNat - nP]
-    else
-      none
-  match rec? with
-  | some r =>
-    r.op == NodeOp.implies.toUInt16 && r.ar == .inline2 && r.a0 == lhs && r.a1 == rhs
-  | none => false
-
-/-- Validate `CERT.STEP` opcodes, flags, Bool conclusions, causal/live premise citations,
-and `ASSUME`/`LEMMA`/`PUSH`/`POP` control discipline. -/
-def validateCertStepsLoop (p : Prob) (c : Cert) (allNodes : Array ValidNodeInfo)
-    (stepIdx : Nat) (facts : Array (Option TermId))
-    (scopes : List (Nat × TermId)) : List StepRec → Bool
-  | [] => scopes.isEmpty
-  | s :: rest =>
-    match StepOp.ofUInt16? s.header.opc with
-    | none => false
-    | some opc =>
-      if s.header.flags != stepFlagNone then false
-      else if !s.frameValidB then false
-      else if hConcl : s.header.concl.toNat < allNodes.size then
-        if allNodes[s.header.concl.toNat].sort != .bool then false
-        else
-          let premsOk := s.prems.toList.all fun pf =>
-            pf.toNat < stepIdx &&
-            match facts[pf.toNat]? with
-            | some (some _) => true
-            | _ => false
-          if !premsOk then false
-          else
-            let concl := s.header.concl
-            match opc with
-            | .assume =>
-              if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
-              else
-                let slot := s.args[0]!.toNat
-                if hSlot : slot < p.asserts.size then
-                  p.asserts[slot] == concl &&
-                  validateCertStepsLoop p c allNodes (stepIdx + 1)
-                    (facts.push (some concl)) scopes rest
-                else false
-            | .lemma =>
-              if s.prems.size != 0 || s.args.size != 1 then false
-              else
-                let slot := s.args[0]!.toNat
-                if hSlot : slot < p.lemmas.size then
-                  p.lemmas[slot] == concl &&
-                  validateCertStepsLoop p c allNodes (stepIdx + 1)
-                    (facts.push (some concl)) scopes rest
-                else false
-            | .push =>
-              if s.prems.size != 0 || s.args.size != 0 then false
-              else
-                let scopes' := (stepIdx, concl) :: scopes
-                scopes'.length ≤ c.header.maxDepth.toNat &&
-                validateCertStepsLoop p c allNodes (stepIdx + 1)
-                  (facts.push (some concl)) scopes' rest
-            | .pop =>
-              match scopes with
-              | [] => false
-              | (pushIdx, asmTid) :: scopesTail =>
-                if s.prems.size != 1 || s.args.size != 0 then false
-                else
-                  let bodyFact := s.prems[0]!.toNat
-                  match facts[bodyFact]? with
-                  | some (some bodyTid) =>
-                    isImpliesNodeB p c concl asmTid bodyTid &&
-                    let cleared := clearPoppedFacts facts pushIdx
-                    validateCertStepsLoop p c allNodes (stepIdx + 1)
-                      (cleared.push (some concl)) scopesTail rest
-                  | _ => false
-            | _ =>
-              validateCertStepsLoop p c allNodes (stepIdx + 1)
-                (facts.push (some concl)) scopes rest
-      else false
-
-/-- Computable Boolean decision procedure for full `(Prob, Cert)` Ruling 2 `DagWf`. -/
-def checkDagWf (p : Prob) (c : Cert) : Bool :=
-  if !c.wellFramedB then
-    false
-  else
-    match validateProbTables? p with
-    | none => false
-    | some (pSorts, pSyms, pNodes) =>
-      match resolveSortTable? c.sortsX.toList pSorts with
-      | none => false
-      | some allSorts =>
-        match resolveSymTable? c.poolX allSorts c.symsX.toList pSyms with
-        | none => false
-        | some allSyms =>
-          match validateNodeTable? c.poolX c.litsX allSorts allSyms c.nodesX.toList pNodes with
-          | none => false
-          | some allNodes =>
-            validateCertStepsLoop p c allNodes 0 #[] [] c.steps.toList
-
-/-- Full Ruling 2 Pass-1 + step-framing `DagWf(PROB, CERT)` predicate. -/
-def DagWf (p : Prob) (c : Cert) : Prop :=
-  checkDagWf p c = true
-
-instance instDecidableDagWf (p : Prob) (c : Cert) : Decidable (DagWf p c) :=
-  inferInstanceAs (Decidable (checkDagWf p c = true))
-
-/-- Fail-closed `PROB` byte decoder enforcing both binary framing and `Prob.Wf`. -/
-def decodeProbWf (bs : List UInt8) : Option Prob := do
-  let p ← decodeProb bs
-  if p.checkWf then some p else none
-
-/-- `ByteArray` wrapper for `decodeProbWf`. -/
-def decodeProbWfBytes (bs : ByteArray) : Option Prob :=
-  decodeProbWf bs.toList
-
-/-- Fail-closed `in0 = PROB ‖ ROM` splitter enforcing `Prob.Wf`. -/
-def splitIn0Wf (in0 : List UInt8) : Option (Prob × List UInt8) := do
-  let (p, rom) ← splitIn0 in0
-  if p.checkWf then some (p, rom) else none
-
-/-- Fail-closed `CERT` byte decoder enforcing both binary framing and `DagWf p c`. -/
-def decodeCertWf (p : Prob) (bs : List UInt8) : Option Cert := do
-  let c ← decodeCert bs
-  if checkDagWf p c then some c else none
-
-/-- `ByteArray` wrapper for `decodeCertWf`. -/
-def decodeCertWfBytes (p : Prob) (bs : ByteArray) : Option Cert :=
-  decodeCertWf p bs.toList
-
-/-! ## 3. `Prob.sig`, DAG Denotational Evaluation, `Prob.Holds`, and `Prob.Unsat` -/
+/-! ## 2. `Prob.sig`, DAG Denotational Evaluation, `Prob.Holds`, and `Prob.Unsat` -/
 
 /-- Resolved `SmtSort` array for `p : Prob` (total; coincides with `resolveSortTable?` on `Wf`). -/
 def Prob.resolvedSorts (p : Prob) : Array SmtSort :=
@@ -2191,6 +1674,81 @@ theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List Term
       simpa [List.map_map, Function.comp_def] using
         congrArg (List.map fun n => p.evalNode (liftModel hPfx M) n env) hmapVal
     rw [hmapVal, hvalsEq]
+
+private theorem extractValidatedDtWires?_len_and_mem {sorts : Array SmtSort}
+    {syms : Array (SymKind × FunSig)} :
+    ∀ {dts : List DtDeclWire} {specs : List (Nat × List (List SmtSort))},
+      extractValidatedDtWires? sorts syms dts = some specs →
+      let proj : List DtDecl := dts.filterMap fun dw =>
+        match (sorts[dw.sortId.toNat]? : Option SmtSort) with
+        | some (SmtSort.dt dtId) =>
+          some ({ dtId := dtId, ctors := dw.ctors.toList.map fun cw =>
+            { ctorSym := cw.ctorSym.toNat
+              selSyms := cw.selSyms.toList.map UInt32.toNat } } : DtDecl)
+        | _ => none
+      specs.length = proj.length ∧ ∀ d ∈ proj, d.dtId ∈ specs.map Prod.fst
+  | [], specs, h => by
+    simp only [extractValidatedDtWires?, Option.some.injEq] at h
+    subst h
+    simp
+  | dw :: rest, specs, h => by
+    unfold extractValidatedDtWires? at h
+    split at h
+    · cases h
+    · split at h
+      · rename_i dtId hsort
+        simp only [bind, Option.bind] at h
+        cases hct : dw.ctors.toList.mapM (validateDtCtorWire? sorts syms dw.sortId dtId) with
+        | none => rw [hct] at h; cases h
+        | some ctorArgLists =>
+          rw [hct] at h
+          cases htl : extractValidatedDtWires? sorts syms rest with
+          | none => rw [htl] at h; cases h
+          | some tail =>
+            rw [htl] at h
+            simp only [Option.some.injEq] at h
+            subst h
+            have ih := extractValidatedDtWires?_len_and_mem htl
+            refine ⟨by simp [List.filterMap, hsort, ih.1], ?_⟩
+            intro d hd
+            simp only [List.filterMap, hsort, List.mem_cons] at hd
+            rcases hd with rfl | hd'
+            · simp
+            · exact List.mem_cons_of_mem _ (ih.2 d hd')
+      · cases h
+
+/-- Constructive inhabitation guarantee of `DtDeclsWf` (`S4-04`, `<= std3`):
+every datatype declared in `p` is inhabited in `≤ (probToDtDecls p).length` bottom-up rounds. -/
+theorem dtDeclsWf_inhabited {p : Prob} (h : Wire.DtDeclsWf p) :
+    ∀ d ∈ Wire.probToDtDecls p, ∃ round ≤ (Wire.probToDtDecls p).length,
+      Wire.DtInhabitedAt p round d.dtId := by
+  rcases h with ⟨sorts, syms, hSorts, hSyms, hWfB⟩
+  unfold dtDeclsWfWithTablesB at hWfB
+  cases hdt : decodeDtTable? p.dt with
+  | none => rw [hdt] at hWfB; cases hWfB
+  | some dts =>
+    rw [hdt] at hWfB; dsimp only at hWfB
+    cases hsp : extractValidatedDtWires? sorts syms dts.toList with
+    | none => rw [hsp] at hWfB; cases hWfB
+    | some specs =>
+      rw [hsp] at hWfB; dsimp only at hWfB
+      simp only [Bool.and_eq_true, List.all_eq_true] at hWfB
+      have hlenMem := extractValidatedDtWires?_len_and_mem hsp
+      have hProjEq : Wire.probToDtDecls p = dts.toList.filterMap (fun dw =>
+          match (sorts[dw.sortId.toNat]? : Option SmtSort) with
+          | some (SmtSort.dt dtId) =>
+            some ({ dtId := dtId, ctors := dw.ctors.toList.map fun cw =>
+              { ctorSym := cw.ctorSym.toNat
+                selSyms := cw.selSyms.toList.map UInt32.toNat } } : DtDecl)
+          | _ => none) := by
+        unfold Wire.probToDtDecls
+        rw [hSorts, hdt]
+        rfl
+      intro d hd
+      rw [hProjEq] at hd ⊢
+      refine ⟨specs.length, Nat.le_of_eq hlenMem.1, sorts, syms, dts, specs,
+        hSorts, hSyms, hdt, hsp, ?_⟩
+      exact hWfB.2 d.dtId (hlenMem.2 d hd)
 
 end
 

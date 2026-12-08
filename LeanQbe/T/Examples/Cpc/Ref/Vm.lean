@@ -29,23 +29,7 @@ import Init.Omega
 
 Connects the 17-opcode RARE bytecode matcher (`Cpc.Rare.Match` & `Cpc.Rare.Sem`) to the two-pass
 `CPC1` reference checker (`Cpc.Ref.{Validate,Replay,Check}`) and L3 proof-replay soundness
-(`Cpc.Rules.{Proof,RefSound}`), strictly within `<= std3`:
-
-1. **Ruling 4 `Rare.Matches` & `match_sound`**:
-   - `rareStepArgs?`: decodes `StepOp.rare` (`0x0080`) `StepRec` arguments `#[ruleId, hint_0, ...]`.
-   - `RareMatches` / `RareMatchesWords`: relational matching predicates over `"CPCR"` ROM entries
-     and single-rule word streams, with `rareMatches_sound` and `rareMatchesWords_sound`.
-   - `rareStepRulePred`: L2/L3 `Rules.StepRulePred` for `StepOp.rare`.
-2. **Computable `Ref.Vm` Reference Checkers**:
-   - `checkRareStep`: computable `ExtraRuleChecker` dispatching `StepOp.rare` to `rareVmExecStep`.
-   - `combineExtraRuleChecker` / `combineStepRulePred`: composable rule-checker combinators.
-   - `replayWithRare`, `checkWithRare`, `checkBytesWithRare`, `checkByteArraysWithRare` (and
-     `*WithRareAnd` variants) reading the pinned `"CPCR"` ROM tail directly from `in0 = PROB ‖ ROM`.
-   - `execRareRewrite`: equational `lhs = rhs` convenience checker over `ValidatedDag`.
-3. **End-to-End `Rules.Proof` ↔ `Dag.DagView` Bridge & `Unsat` Soundness (`<= std3`)**:
-   - `rareStepRulePred_sound`, `checkRareStep_refines`, `checkWithRare_proofOk`,
-     `checkWithRare_unsat`, `checkBytesWithRare_sound`, `checkByteArraysWithRare_sound`, and
-     `execRareRewrite_sound`.
+(`Cpc.Rules.{Proof,RefSound}`), strictly within `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -199,43 +183,11 @@ def execRareRewrite (vd : ValidatedDag) (rom : ByteArray) (ruleId : Nat)
   Rare.rareVmExec (Rare.toRareDagView d) rom ruleId
     lhs.toNat rhs.toNat (prems.map UInt32.toNat).toArray hints NodeOp.eq.toUInt16
 
-/-! ## 3. Step-Stripped Certificate & Signature-Preserving Model Cast Helpers -/
-
-/-- Strip `CERT.STEP` from a `Cert` while keeping all `SORTX`/`SYMX`/`NODEX`/`POOLX`/`LITX`/`AUX`
-tables intact so any Pass-1 `DagWfTables` immediately lifts to `Dag.DagView.Wf`. -/
-def stripCertSteps (c : Cert) : Cert :=
-  { c with
-    header := { c.header with nSteps := 0, stepWords := 0 }
-    steps := #[] }
-
-/-- Helper transport of `List.get` along an equality of function-signature lists. -/
-theorem funSigGetEq {f1 f2 : List FunSig} (h : f1 = f2) (i : Fin f2.length) :
-    f1.get ⟨i.val, by rw [h]; exact i.isLt⟩ = f2.get i := by
-  subst h; rfl
-
-/-- Carrier-preserving model transport along an equality of `Sig.funs` lists.
-Preserves `R`, `realField`, `U`, `D`, `divZ`, `modZ`, `divR`, `defaultVal`, and `toTheoryModel`
-definitionally (`rfl`). -/
-def castModelFuns {sig1 sig2 : Sig} (hFuns : sig1.funs = sig2.funs) (M : Model sig1) :
-    Model sig2 where
-  R := M.R
-  realField := M.realField
-  U := M.U
-  uNonempty := M.uNonempty
-  D := M.D
-  dNonempty := M.dNonempty
-  sym := fun i =>
-    let j : Fin sig1.funs.length := ⟨i.val, by rw [hFuns]; exact i.isLt⟩
-    funSigGetEq hFuns i ▸ M.sym j
-  divZ := M.divZ
-  modZ := M.modZ
-  divR := M.divR
-
 end
 
 public section
 
-/-! ## 4. Ruling 4 `match_sound` Theorems (`<= std3`) -/
+/-! ## 3. Ruling 4 `match_sound` Theorems (`<= std3`) -/
 
 private theorem u8_toNat_ofNat_lt {n : Nat} (h : n < 256) : (UInt8.ofNat n).toNat = n := by
   have hm : (UInt8.ofNat n).toNat = n % 256 := UInt8.toNat_ofNat'
@@ -301,10 +253,7 @@ private theorem encodeSingleRuleRom_lookup {ruleWords : List UInt32} {nPrem nLis
     simp [hoff0, List.drop_succ_cons, List.take_length]
   · simp [hbounds] at henc
 
-/-- Ruling 4 `match_sound` over a `"CPCR"` ROM (`<= std3`): whenever `RareMatches rom d ruleId
-concl prems hints` holds on a well-formed `Dag.DagView`, there exists a matched `Rare.Subst`
-satisfying both syntactic `PatMatch`/`PatListMatch`/`guardEval` and denotational
-`PatDenotes`/`PatListDenotes`/`SemGuardHolds` for every `Model d.sig` and `VarEnv`. -/
+/-- Ruling 4 `match_sound` over a `"CPCR"` ROM (`<= std3`). -/
 theorem rareMatches_sound {rom : ByteArray} {d : Dag.DagView} (hwf : d.Wf)
     {ruleId concl : Nat} {prems hints : Array Nat} {r : Rare.Rule}
     (hmatch : RareMatches rom d ruleId concl prems hints)
@@ -332,9 +281,7 @@ theorem rareMatches_sound {rom : ByteArray} {d : Dag.DagView} (hwf : d.Wf)
     Rare.patListMatch_patListDenotes hwf M env r.prems prems.toList hpremsLt htwf.2 hpm,
     fun g hg => Rare.guardEval_imp_semGuardHolds hwf M (hgm g hg)⟩
 
-/-- Ruling 4 `match_sound` over a raw single-rule bytecode word stream (`<= std3`): whenever
-`RareMatchesWords ruleWords d concl prems hints` holds and `ruleWords` decodes to `r`, yields a
-substitution `σ` witnessing both syntactic matching and denotational `PatDenotes` agreement. -/
+/-- Ruling 4 `match_sound` over a raw single-rule bytecode word stream (`<= std3`). -/
 theorem rareMatchesWords_sound {ruleWords : List UInt32} {d : Dag.DagView} (hwf : d.Wf)
     {concl : Nat} {prems hints : Array Nat} {inss : List Rare.Instr} {r : Rare.Rule}
     (hmatch : RareMatchesWords ruleWords d concl prems hints)
@@ -386,429 +333,7 @@ theorem rareMatchesWords_holds {ruleWords : List UInt32} {d : Dag.DagView} (hwf 
     ⟨σ, _, hcm, hpm, hgm, _⟩
   exact Rare.rule_sound_dag hwf M env htwf hsound hconclLt hpremsLt hcm hpm hgm hpremsHold
 
-/-! ## 5. `Rules.Proof` ↔ `Dag.DagView` Equivalence Bridge (`<= std3`) -/
-
-private theorem stripCertSteps_wellFramed {c : Cert} (hc : c.WellFramed) :
-    (stripCertSteps c).WellFramed := by
-  unfold Cert.WellFramed Cert.wellFramedB at hc ⊢
-  simp only [stripCertSteps, CertHeader.headerValid] at hc ⊢
-  simp only [Bool.and_eq_true, beq_iff_eq] at hc ⊢
-  rcases hc with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩,
-    h12⟩, _⟩, _⟩, h15⟩, h16⟩, _⟩
-  refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩,
-    h12⟩, rfl⟩, rfl⟩, h15⟩, h16⟩, rfl⟩
-
-private theorem dagView_wf_of_dagWfTables {p : Prob} {c : Cert}
-    (hdag : Rules.DagWfTables p c) :
-    (Dag.DagView.mk p (stripCertSteps c)).Wf := by
-  rcases hdag with ⟨allSorts, allSyms, allNodes, hpw, hcw, pSorts, pSyms, pNodes,
-    hvp, hs, hy, hn⟩
-  rw [Dag.DagView.wf_iff_validateTables]
-  have hcw' : (stripCertSteps c).wellFramedB = true := stripCertSteps_wellFramed hcw
-  refine ⟨allSorts, allSyms, allNodes, ?_, rfl⟩
-  unfold Dag.DagView.validateTables?
-  dsimp only [stripCertSteps]
-  simp only [stripCertSteps] at hcw'
-  simp [hcw', hvp, hs, hy, hn]
-
-private theorem rulesDagSig_funs_eq_dagViewSig_funs {p : Prob} {c : Cert} (hp : p.Wf) :
-    (Rules.dagSig p c).funs = (Dag.DagView.mk p (stripCertSteps c)).sig.funs := by
-  have htake := Rules.dagSig_funs_take (c := c) hp
-  have hlen : p.sig.funs.length = p.syms.size := by simp [Prob.sig]
-  have hsplit : (Rules.dagSig p c).funs =
-      (Rules.dagSig p c).funs.take p.sig.funs.length ++
-      (Rules.dagSig p c).funs.drop p.sig.funs.length :=
-    (List.take_append_drop p.sig.funs.length (Rules.dagSig p c).funs).symm
-  rw [hsplit, htake]
-  have hdrop : (Rules.dagSig p c).funs.drop p.sig.funs.length =
-      c.symsX.toList.map (Dag.DagView.mk p (stripCertSteps c)).certSymFunSig := by
-    unfold Rules.dagSig
-    dsimp only
-    rw [List.drop_append]
-    have hlenMap :
-        (p.syms.toList.map (Rules.symFunSigWith (Rules.dagResolvedSorts p c) p.pool)).length =
-          p.sig.funs.length := by
-      simp [hlen]
-    rw [← hlenMap, List.drop_length, Nat.sub_self, List.drop_zero, List.nil_append]
-    rfl
-  rw [hdrop]
-  rfl
-
-private theorem castModelFuns_symApply {sig1 sig2 : Sig} (hFuns : sig1.funs = sig2.funs)
-    (M : Model sig1) {k : Nat} (hk1 : k < sig1.funs.length) (hk2 : k < sig2.funs.length)
-    (vals : List (DynVal M.R M.U M.D)) :
-    (castDynArgs? (sig1.funs.get ⟨k, hk1⟩).args vals).bind
-      (fun a => some (⟨(sig1.funs.get ⟨k, hk1⟩).ret, M.symApply ⟨k, hk1⟩ a⟩ :
-        DynVal M.R M.U M.D)) =
-    (castDynArgs? (sig2.funs.get ⟨k, hk2⟩).args vals).bind
-      (fun a => some (⟨(sig2.funs.get ⟨k, hk2⟩).ret,
-        (castModelFuns hFuns M).symApply ⟨k, hk2⟩ a⟩ : DynVal M.R M.U M.D)) := by
-  cases sig1 with
-  | mk u1 d1 f1 =>
-    cases sig2 with
-    | mk u2 d2 f2 =>
-      dsimp only at hFuns hk1 hk2
-      subst hFuns
-      rfl
-
-private theorem rules_dagNodeAt?_eq (p : Prob) (c : Cert) (i : Nat) :
-    let d : Dag.DagView := ⟨p, stripCertSteps c⟩
-    Rules.dagNodeAt? p c i =
-      (d.nodeRec? i).map fun r => (r, d.poolForNode i, d.litsForNode i) := by
-  dsimp only
-  unfold Rules.dagNodeAt? Dag.DagView.nodeRec? Dag.DagView.poolForNode Dag.DagView.litsForNode
-  dsimp only [stripCertSteps]
-  by_cases h1 : i < p.nodes.size
-  · simp [h1]
-  · simp only [h1, ↓reduceDIte, ↓reduceIte]
-    by_cases h2 : i - p.nodes.size < c.nodesX.size
-    · simp [h2]
-    · simp [h2]
-
-private theorem rules_dagNodeRec?_eq (p : Prob) (c : Cert) (i : Nat) :
-    Rules.dagNodeRec? p c i = (Dag.DagView.mk p (stripCertSteps c)).nodeRec? i := by
-  unfold Rules.dagNodeRec?
-  rw [rules_dagNodeAt?_eq]
-  cases (Dag.DagView.mk p (stripCertSteps c)).nodeRec? i <;> rfl
-
-private theorem rules_dagNodeSort_eq (p : Prob) (c : Cert) (i : Nat) :
-    Rules.dagNodeSort p c i = (Dag.DagView.mk p (stripCertSteps c)).nodeSort i := by
-  unfold Rules.dagNodeSort Dag.DagView.nodeSort
-  rw [rules_dagNodeRec?_eq]
-  rfl
-
-private theorem rules_dagSymAt?_eq (p : Prob) (c : Cert) (k : Nat) :
-    let d : Dag.DagView := ⟨p, stripCertSteps c⟩
-    Rules.dagSymAt? p c k = (d.symRec? k).map fun s => (s, d.poolForSym k) := by
-  dsimp only
-  unfold Rules.dagSymAt? Dag.DagView.symRec? Dag.DagView.poolForSym
-  dsimp only [stripCertSteps]
-  by_cases h1 : k < p.syms.size
-  · simp [h1]
-  · simp only [h1, ↓reduceDIte, ↓reduceIte]
-    by_cases h2 : k - p.syms.size < c.symsX.size
-    · simp [h2]
-    · simp [h2]
-
-private theorem rules_dagNatLitAt?_eq (p : Prob) (c : Cert) (tid : Nat) :
-    Rules.dagNatLitAt? p c tid = (Dag.DagView.mk p (stripCertSteps c)).natLitAt? tid := by
-  unfold Rules.dagNatLitAt? Dag.DagView.natLitAt?
-  rw [rules_dagNodeAt?_eq]
-  cases (Dag.DagView.mk p (stripCertSteps c)).nodeRec? tid <;> rfl
-
-private theorem rules_dagVarBinderAt?_eq (p : Prob) (c : Cert) (tid : Nat) :
-    Rules.dagVarBinderAt? p c tid = (Dag.DagView.mk p (stripCertSteps c)).varBinderAt? tid := by
-  unfold Rules.dagVarBinderAt? Dag.DagView.varBinderAt?
-  rw [rules_dagNodeRec?_eq]
-  cases hr : (Dag.DagView.mk p (stripCertSteps c)).nodeRec? tid with
-  | none => rfl
-  | some r =>
-    simp only [bind, Option.bind]
-    split
-    · rfl
-    · rw [rules_dagSymAt?_eq]
-      cases (Dag.DagView.mk p (stripCertSteps c)).symRec? r.a0.toNat <;> rfl
-
-private theorem rules_dagResolveBinderVars?_eq (p : Prob) (c : Cert) :
-    ∀ vs : List Nat,
-      Rules.dagResolveBinderVars? p c vs =
-        (Dag.DagView.mk p (stripCertSteps c)).resolveBinderVars? vs
-  | [] => rfl
-  | v :: vs => by
-    simp only [Rules.dagResolveBinderVars?, Dag.DagView.resolveBinderVars?, bind, Option.bind,
-      rules_dagVarBinderAt?_eq, rules_dagResolveBinderVars?_eq p c vs]
-
-private theorem rules_evalDagPureOp?_eq {p : Prob} {c : Cert}
-    {hFuns : (Rules.dagSig p c).funs = (Dag.DagView.mk p (stripCertSteps c)).sig.funs}
-    (M : Model (Rules.dagSig p c)) (op : NodeOp) (declSort : SmtSort)
-    (children : List Nat) (vals : List (DynVal M.R M.U M.D)) :
-    Rules.evalDagPureOp? p c M op declSort children vals =
-      Dag.evalDagPureOp? (Dag.DagView.mk p (stripCertSteps c)) (castModelFuns hFuns M)
-        op declSort children vals := by
-  have hnat : ∀ tid,
-      Rules.dagNatLitAt? p c tid = (Dag.DagView.mk p (stripCertSteps c)).natLitAt? tid :=
-    rules_dagNatLitAt?_eq p c
-  cases op <;> try rfl
-  · unfold Rules.evalDagPureOp? Dag.evalDagPureOp?
-    rcases children with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨cX, _ | _⟩⟩⟩ <;>
-      rcases vals with _ | ⟨v0, _ | ⟨v1, _ | ⟨⟨s2, x2⟩, _ | _⟩⟩⟩ <;>
-      first | rfl | (cases s2 <;> first | rfl | (dsimp only; rw [hnat cHi, hnat cLo]; rfl))
-  all_goals
-    (unfold Rules.evalDagPureOp? Dag.evalDagPureOp?
-     rcases children with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;>
-       rcases vals with _ | ⟨v0, _ | ⟨⟨s1, x1⟩, _ | _⟩⟩ <;>
-       first | rfl | (cases s1 <;> first | rfl | (dsimp only; rw [hnat cK]; rfl)))
-
-private theorem rulesDagEvalNode_eq_dagViewEvalNode {p : Prob} {c : Cert}
-    (hFuns : (Rules.dagSig p c).funs = (Dag.DagView.mk p (stripCertSteps c)).sig.funs)
-    (M : Model (Rules.dagSig p c)) :
-    ∀ (i : Nat) (env : VarEnv M.R M.U M.D),
-      Rules.dagEvalNode p c M i env =
-        (Dag.DagView.mk p (stripCertSteps c)).evalDagNode (castModelFuns hFuns M) i env := by
-  intro i
-  induction i using Nat.strongRecOn with
-  | ind i ih =>
-    intro env
-    rw [Rules.dagEvalNode_eq p c M i env,
-        Dag.DagView.evalDagNode_eq ⟨p, stripCertSteps c⟩ (castModelFuns hFuns M) i env]
-    unfold Rules.evalDagNodeStep Dag.evalDagStep
-    have hsort : Rules.dagNodeSort p c i = (Dag.DagView.mk p (stripCertSteps c)).nodeSort i :=
-      rules_dagNodeSort_eq p c i
-    have hopt :
-        Rules.evalDagNodeOpt p c M i (fun y _ env' => Rules.dagEvalNode p c M y env') env =
-        Dag.evalDagStep? ⟨p, stripCertSteps c⟩ (castModelFuns hFuns M) i
-          (fun y _ env' =>
-            (Dag.DagView.mk p (stripCertSteps c)).evalDagNode (castModelFuns hFuns M) y env')
-          env := by
-      unfold Rules.evalDagNodeOpt Dag.evalDagStep?
-      rw [rules_dagNodeAt?_eq]
-      cases hr : (Dag.DagView.mk p (stripCertSteps c)).nodeRec? i with
-      | none => rfl
-      | some r =>
-        simp only [Option.map_some, bind, Option.bind]
-        cases hop : NodeOp.ofUInt16? r.op with
-        | none => rfl
-        | some op =>
-          dsimp only
-          cases har : r.ar with
-          | symRef =>
-            dsimp only
-            cases hbad : (op != .symRef || r.a1 != 0) with
-            | true => rfl
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              by_cases hSym : r.a0.toNat < Rules.dagTotalSyms p c
-              · have hSymD : r.a0.toNat < (Dag.DagView.mk p (stripCertSteps c)).nSyms := hSym
-                simp only [hSym, hSymD, ↓reduceDIte]
-                rw [rules_dagSymAt?_eq]
-                cases hsr : (Dag.DagView.mk p (stripCertSteps c)).symRec? r.a0.toNat with
-                | none => rfl
-                | some sym =>
-                  simp only [Option.map_some]
-                  cases harity : (sym.arity != 0) with
-                  | true => rfl
-                  | false =>
-                    simp only [Bool.false_eq_true, ↓reduceIte]
-                    cases hvar : (sym.kind == .varSym) with
-                    | true =>
-                      simp only [↓reduceIte]
-                      change some (⟨Rules.dagNodeSort p c i,
-                          (env r.a0.toNat (Rules.dagNodeSort p c i)).getD
-                            (M.defaultVal (Rules.dagNodeSort p c i))⟩ : DynVal M.R M.U M.D) =
-                        some ⟨(Dag.DagView.mk p (stripCertSteps c)).nodeSort i,
-                          (env r.a0.toNat ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i)).getD
-                            (M.defaultVal ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i))⟩
-                      rw [hsort]
-                    | false =>
-                      simp only [Bool.false_eq_true, ↓reduceIte]
-                      cases hfun : (sym.kind == .funSym) with
-                      | true =>
-                        simp only [↓reduceIte]
-                        have hk1 : r.a0.toNat < (Rules.dagSig p c).funs.length := by
-                          simp [Rules.dagSig, Rules.dagTotalSyms] at hSym ⊢; exact hSym
-                        have hk2 : r.a0.toNat <
-                            (Dag.DagView.mk p (stripCertSteps c)).sig.funs.length := by
-                          rw [(Dag.DagView.mk p (stripCertSteps c)).sig_funs_length]; exact hSymD
-                        exact castModelFuns_symApply hFuns M hk1 hk2 []
-                      | false => rfl
-              · have hSymD : ¬ r.a0.toNat < (Dag.DagView.mk p (stripCertSteps c)).nSyms := hSym
-                simp only [hSym, hSymD, ↓reduceDIte]
-                rfl
-          | symApp =>
-            dsimp only
-            cases hbad :
-                (op != .symApp || decide (r.a1.toNat < 2) ||
-                  decide (r.a0.toNat + r.a1.toNat >
-                    ((Dag.DagView.mk p (stripCertSteps c)).poolForNode i).size)) with
-            | true => rfl
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              by_cases hOff :
-                  r.a0.toNat < ((Dag.DagView.mk p (stripCertSteps c)).poolForNode i).size
-              · simp only [hOff, ↓reduceDIte]
-                by_cases hSym :
-                    (((Dag.DagView.mk p (stripCertSteps c)).poolForNode i)[r.a0.toNat]).toNat <
-                      Rules.dagTotalSyms p c
-                · have hSymD :
-                      (((Dag.DagView.mk p (stripCertSteps c)).poolForNode i)[r.a0.toNat]).toNat <
-                        (Dag.DagView.mk p (stripCertSteps c)).nSyms := hSym
-                  simp only [hSym, hSymD, ↓reduceDIte]
-                  cases hba : extractBoundedPoolChildren?
-                      ((Dag.DagView.mk p (stripCertSteps c)).poolForNode i) i
-                      (r.a0.toNat + 1) (r.a1.toNat - 1) with
-                  | none => rfl
-                  | some bArgs =>
-                    dsimp only
-                    have hvals :
-                        (bArgs.map fun x => Rules.dagEvalNode p c M x.val env) =
-                        (bArgs.map fun x =>
-                          (Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                            (castModelFuns hFuns M) x.val env) := by
-                      apply List.map_congr_left
-                      intro ⟨ch, hc⟩ _
-                      exact ih ch hc env
-                    rw [hvals]
-                    have hk1 :
-                        (((Dag.DagView.mk p (stripCertSteps c)).poolForNode i)[r.a0.toNat]).toNat <
-                          (Rules.dagSig p c).funs.length := by
-                      simp [Rules.dagSig, Rules.dagTotalSyms] at hSym ⊢; exact hSym
-                    have hk2 :
-                        (((Dag.DagView.mk p (stripCertSteps c)).poolForNode i)[r.a0.toNat]).toNat <
-                          (Dag.DagView.mk p (stripCertSteps c)).sig.funs.length := by
-                      rw [(Dag.DagView.mk p (stripCertSteps c)).sig_funs_length]; exact hSymD
-                    exact castModelFuns_symApply hFuns M hk1 hk2
-                      (bArgs.map fun x =>
-                        (Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                          (castModelFuns hFuns M) x.val env)
-                · have hSymD :
-                      ¬ (((Dag.DagView.mk p (stripCertSteps c)).poolForNode i)[r.a0.toNat]).toNat <
-                          (Dag.DagView.mk p (stripCertSteps c)).nSyms := hSym
-                  simp only [hSym, hSymD, ↓reduceDIte]
-                  rfl
-              · simp only [hOff, ↓reduceDIte]
-                rfl
-          | literal =>
-            dsimp only
-            cases extractLitLimbs? ((Dag.DagView.mk p (stripCertSteps c)).litsForNode i)
-                r.a0.toNat r.a1.toNat with
-            | none => rfl
-            | some limbs =>
-              dsimp only
-              cases op <;> try rfl
-              dsimp only
-              rw [hsort]
-              rfl
-          | inline0 =>
-            dsimp only
-            rw [hsort]
-            exact rules_evalDagPureOp?_eq (hFuns := hFuns) M op
-              ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i) [] []
-          | inline1 =>
-            dsimp only
-            by_cases hc0 : r.a0.toNat < i
-            · simp only [hc0, ↓reduceDIte]
-              rw [hsort, ih r.a0.toNat hc0 env]
-              exact rules_evalDagPureOp?_eq (hFuns := hFuns) M op
-                ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i) [r.a0.toNat]
-                [(Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                  (castModelFuns hFuns M) r.a0.toNat env]
-            · simp only [hc0, ↓reduceDIte]
-              rfl
-          | inline2 =>
-            dsimp only
-            by_cases hc0 : r.a0.toNat < i
-            · by_cases hc1 : r.a1.toNat < i
-              · simp only [hc0, hc1, ↓reduceDIte]
-                rw [hsort, ih r.a0.toNat hc0 env, ih r.a1.toNat hc1 env]
-                exact rules_evalDagPureOp?_eq (hFuns := hFuns) M op
-                  ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i) [r.a0.toNat, r.a1.toNat]
-                  [(Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                    (castModelFuns hFuns M) r.a0.toNat env,
-                   (Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                    (castModelFuns hFuns M) r.a1.toNat env]
-              · simp only [hc0, hc1, ↓reduceDIte]
-                rfl
-            · simp only [hc0, ↓reduceDIte]
-              rfl
-          | pooled =>
-            dsimp only
-            cases hbc : extractBoundedPoolChildren?
-                ((Dag.DagView.mk p (stripCertSteps c)).poolForNode i) i r.a0.toNat r.a1.toNat with
-            | none => rfl
-            | some bChildren =>
-              dsimp only
-              cases hfa : (op == .forallOp) with
-              | true =>
-                simp only [↓reduceIte]
-                cases hsp : splitBoundedInitLast? bChildren with
-                | none => rfl
-                | some pr =>
-                  rcases pr with ⟨bVars, bBody⟩
-                  simp only [rules_dagResolveBinderVars?_eq]
-                  cases (Dag.DagView.mk p (stripCertSteps c)).resolveBinderVars?
-                      (bVars.map Subtype.val) with
-                  | none => rfl
-                  | some vars =>
-                    dsimp only
-                    have hfn :
-                        (fun env' => dynHolds (Rules.dagEvalNode p c M bBody.1 env')) =
-                        (fun env' => dynHolds
-                          ((Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                            (castModelFuns hFuns M) bBody.1 env')) := by
-                      funext env'
-                      exact congrArg dynHolds (ih bBody.1 bBody.2 env')
-                    rw [hfn]
-                    rfl
-              | false =>
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                cases hex : (op == .existsOp) with
-                | true =>
-                  simp only [↓reduceIte]
-                  cases hsp : splitBoundedInitLast? bChildren with
-                  | none => rfl
-                  | some pr =>
-                    rcases pr with ⟨bVars, bBody⟩
-                    simp only [rules_dagResolveBinderVars?_eq]
-                    cases (Dag.DagView.mk p (stripCertSteps c)).resolveBinderVars?
-                        (bVars.map Subtype.val) with
-                    | none => rfl
-                    | some vars =>
-                      dsimp only
-                      have hfn :
-                          (fun env' => dynHolds (Rules.dagEvalNode p c M bBody.1 env')) =
-                          (fun env' => dynHolds
-                            ((Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                              (castModelFuns hFuns M) bBody.1 env')) := by
-                        funext env'
-                        exact congrArg dynHolds (ih bBody.1 bBody.2 env')
-                      rw [hfn]
-                      rfl
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte]
-                  have hvals :
-                      (bChildren.map fun x => Rules.dagEvalNode p c M x.val env) =
-                      (bChildren.map fun x =>
-                        (Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                          (castModelFuns hFuns M) x.val env) := by
-                    apply List.map_congr_left
-                    intro ⟨ch, hc⟩ _
-                    exact ih ch hc env
-                  rw [hsort, hvals]
-                  exact rules_evalDagPureOp?_eq (hFuns := hFuns) M op
-                    ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i)
-                    (bChildren.map Subtype.val)
-                    (bChildren.map fun x =>
-                      (Dag.DagView.mk p (stripCertSteps c)).evalDagNode
-                        (castModelFuns hFuns M) x.val env)
-    rw [hopt]
-    cases Dag.evalDagStep? ⟨p, stripCertSteps c⟩ (castModelFuns hFuns M) i
-        (fun y _ env' =>
-          (Dag.DagView.mk p (stripCertSteps c)).evalDagNode (castModelFuns hFuns M) y env')
-        env with
-    | some dv => rfl
-    | none =>
-      simp only [Option.getD_none]
-      change (⟨Rules.dagNodeSort p c i, M.defaultVal (Rules.dagNodeSort p c i)⟩ :
-          DynVal M.R M.U M.D) =
-        ⟨(Dag.DagView.mk p (stripCertSteps c)).nodeSort i,
-          M.defaultVal ((Dag.DagView.mk p (stripCertSteps c)).nodeSort i)⟩
-      rw [hsort]
-
-private theorem rulesDagHolds_iff_dagViewHoldsNode {p : Prob} {c : Cert}
-    (hFuns : (Rules.dagSig p c).funs = (Dag.DagView.mk p (stripCertSteps c)).sig.funs)
-    (M : Model (Rules.dagSig p c)) (tid : TermId) :
-    Rules.dagHolds p c M tid ↔
-      (Dag.DagView.mk p (stripCertSteps c)).holdsNode (castModelFuns hFuns M)
-        tid.toNat VarEnv.empty := by
-  unfold Rules.dagHolds Rules.dagEvalTerm Dag.DagView.holdsNode
-  rw [rulesDagEvalNode_eq_dagViewEvalNode hFuns M tid.toNat VarEnv.empty]
-  rfl
-
-private theorem toRareDagView_stripCertSteps (p : Prob) (c : Cert) :
-    Rare.toRareDagView (Dag.DagView.mk p (stripCertSteps c)) =
-      Rare.toRareDagView (Dag.DagView.mk p c) := rfl
-
-/-! ## 6. End-to-End `Ref.Vm` Refinement & `Prob.Unsat` Soundness Theorems (`<= std3`) -/
+/-! ## 4. End-to-End `Ref.Vm` Refinement & `Prob.Unsat` Soundness Theorems (`<= std3`) -/
 
 /-- `checkRareStep rom` refines the L2/L3 `StepRulePred` `rareStepRulePred rom` (`<= std3`). -/
 theorem checkRareStep_refines (rom : ByteArray) :
@@ -834,32 +359,26 @@ theorem rareStepRulePred_sound {rom : ByteArray} (hrom : Rare.SemRomSound rom) :
   intro p c step premTerms hdag hpred M hpremsHold
   rcases hpred with ⟨hconclLt, hpremsLt, ruleId, hints, _, hmatch⟩
   rcases hdag with ⟨allSorts, allSyms, allNodes, hdt⟩
-  have hpWf : p.Wf := Rules.dagTablesWf_probWf hdt
-  have hwfD : (Dag.DagView.mk p (stripCertSteps c)).Wf :=
-    dagView_wf_of_dagWfTables ⟨allSorts, allSyms, allNodes, hdt⟩
-  have hFuns : (Rules.dagSig p c).funs = (Dag.DagView.mk p (stripCertSteps c)).sig.funs :=
-    rulesDagSig_funs_eq_dagViewSig_funs hpWf
-  let d : Dag.DagView := ⟨p, stripCertSteps c⟩
-  let M' : Model d.sig := castModelFuns hFuns M
-  have hmatch' : Rare.rareVmExecStep (Rare.toRareDagView d) rom ruleId
-      step.header.concl.toNat (premTerms.map UInt32.toNat).toArray hints = true := by
-    simpa [d, RareMatches, toRareDagView_stripCertSteps] using hmatch
-  have hconclLt' : step.header.concl.toNat < d.nNodes := hconclLt
+  let d : Dag.DagView := ⟨p, Rules.stripCertSteps c⟩
+  have hwfD : d.Wf := Rules.dagView_wf_of_dagTablesWf hdt
   have hpremsLt' : ∀ nid ∈ ((premTerms.map UInt32.toNat).toArray).toList, nid < d.nNodes := by
     intro nid hnid
     simp only [List.mem_map] at hnid
     rcases hnid with ⟨t, ht, rfl⟩
     exact hpremsLt t ht
   have hpremsHold' : ∀ nid ∈ ((premTerms.map UInt32.toNat).toArray).toList,
-      d.holdsNode M' nid VarEnv.empty := by
+      d.holdsNode M nid VarEnv.empty := by
     intro nid hnid
     simp only [List.mem_map] at hnid
     rcases hnid with ⟨t, ht, rfl⟩
-    exact (rulesDagHolds_iff_dagViewHoldsNode hFuns M t).mp (hpremsHold t ht)
-  have hconclHold' : d.holdsNode M' step.header.concl.toNat VarEnv.empty :=
-    Rare.rareVmExecStep_rom_dag_sound hwfD M' hrom hconclLt' hpremsLt' hmatch'
-      VarEnv.empty hpremsHold'
-  exact (rulesDagHolds_iff_dagViewHoldsNode hFuns M step.header.concl).mpr hconclHold'
+    change dynHolds (d.evalDagNode M t.toNat VarEnv.empty)
+    rw [Rules.evalDagNode_stripCertSteps]
+    exact hpremsHold t ht
+  have hres := Rare.rareVmExecStep_rom_dag_sound hwfD M hrom hconclLt hpremsLt' hmatch
+    VarEnv.empty hpremsHold'
+  change dynHolds (Rules.dagEvalNode p c M step.header.concl.toNat VarEnv.empty)
+  rw [← Rules.evalDagNode_stripCertSteps]
+  exact hres
 
 /-- Combining two refining extra-rule checkers refines their combined `StepRulePred` (`<= std3`). -/
 theorem combineExtraRuleChecker_refines {c1 c2 : ExtraRuleChecker} {R1 R2 : Rules.StepRulePred}
@@ -912,8 +431,7 @@ theorem checkWithRareAnd_unsat {extra : ExtraRuleChecker} {R : Rules.StepRulePre
     (combineStepRulePred_sound hSound (rareStepRulePred_sound hrom)) hChk
 
 /-- End-to-end byte-level soundness of `checkBytesWithRare` matching Ruling 2 `cpcPost`
-(`<= std3`): acceptance on `in0 = PROB ‖ ROM` and `cert` proves `splitIn0 in0 = some (p, rom)`,
-`p.Wf`, and `Rare.SemRomSound (ByteArray.mk rom.toArray) → p.Unsat`. -/
+(`<= std3`). -/
 theorem checkBytesWithRare_sound {in0 cert : List UInt8}
     (hChk : checkBytesWithRare in0 cert = true) :
     ∃ p rom, splitIn0 in0 = some (p, rom) ∧ p.Wf ∧
@@ -964,9 +482,7 @@ theorem checkByteArraysWithRareAnd_sound {extra : ExtraRuleChecker} {R : Rules.S
       (Rare.SemRomSound (ByteArray.mk rom.toArray) → p.Unsat) :=
   checkBytesWithRareAnd_sound hRef hSound hChk
 
-/-- Direct equational soundness of `execRareRewrite` over a validated DAG (`<= std3`): whenever
-`execRareRewrite = true` for a sound rewrite rule `rr` at matching sorts, `lhs` and `rhs` denote
-equal values in every `Model (Rules.dagSig vd.prob vd.cert)` satisfying the premises. -/
+/-- Direct equational soundness of `execRareRewrite` over a validated DAG (`<= std3`). -/
 theorem execRareRewrite_sound {vd : ValidatedDag}
     (hdag : Rules.DagTablesWf vd.prob vd.cert vd.allSorts vd.allSyms vd.allNodes)
     {rom : ByteArray} {ruleId : Nat} {lhs rhs : TermId} {prems : List TermId}
@@ -982,37 +498,27 @@ theorem execRareRewrite_sound {vd : ValidatedDag}
   unfold execRareRewrite at hexec
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hexec
   rcases hexec with ⟨⟨⟨hlhsLt, hrhsLt⟩, hpremsLt⟩, hvm⟩
-  have hpWf : vd.prob.Wf := Rules.dagTablesWf_probWf hdag
-  have hwfD : (Dag.DagView.mk vd.prob (stripCertSteps vd.cert)).Wf :=
-    dagView_wf_of_dagWfTables ⟨vd.allSorts, vd.allSyms, vd.allNodes, hdag⟩
-  have hFuns : (Rules.dagSig vd.prob vd.cert).funs =
-      (Dag.DagView.mk vd.prob (stripCertSteps vd.cert)).sig.funs :=
-    rulesDagSig_funs_eq_dagViewSig_funs hpWf
-  let d : Dag.DagView := ⟨vd.prob, stripCertSteps vd.cert⟩
-  let M' : Model d.sig := castModelFuns hFuns M
-  have hvm' : Rare.rareVmExec (Rare.toRareDagView d) rom ruleId lhs.toNat rhs.toNat
-      (prems.map UInt32.toNat).toArray hints NodeOp.eq.toUInt16 = true := by
-    simpa [d, vdToDagView, toRareDagView_stripCertSteps] using hvm
+  let d : Dag.DagView := ⟨vd.prob, Rules.stripCertSteps vd.cert⟩
+  have hwfD : d.Wf := Rules.dagView_wf_of_dagTablesWf hdag
   have hpremsLt' : ∀ nid ∈ ((prems.map UInt32.toNat).toArray).toList, nid < d.nNodes := by
     intro nid hnid
     simp only [List.mem_map] at hnid
     rcases hnid with ⟨t, ht, rfl⟩
     exact hpremsLt t ht
   have hpremsHold' : ∀ nid ∈ ((prems.map UInt32.toNat).toArray).toList,
-      d.holdsNode M' nid VarEnv.empty := by
+      d.holdsNode M nid VarEnv.empty := by
     intro nid hnid
     simp only [List.mem_map] at hnid
     rcases hnid with ⟨t, ht, rfl⟩
-    exact (rulesDagHolds_iff_dagViewHoldsNode hFuns M t).mp (hpremsHold t ht)
-  have hsortEq' : d.nodeSort lhs.toNat = d.nodeSort rhs.toNat := by
-    rw [← rules_dagNodeSort_eq, ← rules_dagNodeSort_eq]
-    exact hsortEq
-  have heqD := Rare.rareVmExec_dag_sound hwfD M' hdec htwf hsound hlhsLt hrhsLt hpremsLt'
-    hvm' VarEnv.empty hpremsHold' hsortEq'
-  unfold Rules.dagEvalTerm
-  rw [rulesDagEvalNode_eq_dagViewEvalNode hFuns M lhs.toNat VarEnv.empty,
-      rulesDagEvalNode_eq_dagViewEvalNode hFuns M rhs.toNat VarEnv.empty]
-  exact heqD
+    change dynHolds (d.evalDagNode M t.toNat VarEnv.empty)
+    rw [Rules.evalDagNode_stripCertSteps]
+    exact hpremsHold t ht
+  have heq := Rare.rareVmExec_dag_sound hwfD M hdec htwf hsound hlhsLt hrhsLt hpremsLt'
+    hvm VarEnv.empty hpremsHold' hsortEq
+  change Rules.dagEvalNode vd.prob vd.cert M lhs.toNat VarEnv.empty =
+    Rules.dagEvalNode vd.prob vd.cert M rhs.toNat VarEnv.empty
+  rw [← Rules.evalDagNode_stripCertSteps, ← Rules.evalDagNode_stripCertSteps]
+  exact heq
 
 end
 

@@ -305,6 +305,47 @@ noncomputable def DagView.evalDagNode? (d : DagView) (M : Model d.sig) (i : Nat)
     (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) :=
   WellFounded.fix Nat.lt_wfRel.wf (evalDagStepStrict? d M) i env
 
+/-- Strict zero-fallback evaluation step extended for `WfMode.fullDtQuant` (accepting
+`.ctorSym`/`.selSym` in `.symRef` and `NodeOp.dtTester` `.inline2 [ctorSymId, scrut]`). -/
+noncomputable def evalDagStepDt? (d : DagView) (M : Model d.sig) (i : Nat)
+    (ih : (y : Nat) → y < i → VarEnv M.R M.U M.D → Option (DynVal M.R M.U M.D))
+    (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) := do
+  let r ← d.nodeRec? i
+  let op ← NodeOp.ofUInt16? r.op
+  let declSort := d.nodeSort i
+  match r.ar with
+  | .symRef =>
+    if op != .symRef || r.a1 != 0 then none
+    else if hSym : r.a0.toNat < d.nSyms then
+      let sym ← d.symRec? r.a0.toNat
+      if sym.arity != 0 then none
+      else if sym.kind == .varSym then
+        some ⟨declSort, (env r.a0.toNat declSort).getD (M.defaultVal declSort)⟩
+      else
+        have hFin : r.a0.toNat < d.sig.funs.length := by rw [d.sig_funs_length]; exact hSym
+        let fIdx : Fin d.sig.funs.length := ⟨r.a0.toNat, hFin⟩
+        let dom := (d.sig.funs.get fIdx).args
+        let argsVal ← castDynArgs? dom []
+        some ⟨(d.sig.funs.get fIdx).ret, M.symApply fIdx argsVal⟩
+    else none
+  | .inline2 =>
+    if op == .dtTester then
+      if hScrut : r.a1.toNat < i then do
+        let vScrut ← ih r.a1.toNat hScrut env
+        match vScrut with
+        | ⟨.dt dtId, x⟩ => some ⟨.bool, isCtorVal M dtId r.a0.toNat x⟩
+        | _ => none
+      else none
+    else
+      evalDagStepStrict? d M i ih env
+  | _ => evalDagStepStrict? d M i ih env
+
+/-- Strict zero-fallback evaluator over `PROB ‖ CERT` extended for `WfMode.fullDtQuant`
+(`.ctorSym`/`.selSym` `symRef` + canonical `.inline2 [ctorSymId, scrut]` `dtTester`). -/
+noncomputable def DagView.evalDagNodeDt? (d : DagView) (M : Model d.sig) (i : Nat)
+    (env : VarEnv M.R M.U M.D) : Option (DynVal M.R M.U M.D) :=
+  WellFounded.fix Nat.lt_wfRel.wf (evalDagStepDt? d M) i env
+
 /-! ## 2. Typed Value & Satisfaction Accessors -/
 
 /-- Typed semantic value of DAG node `i` directly in `M.Val (d.nodeSort i)`. -/

@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
+public import LeanQbe.T.Examples.Cpc.Wire.Format
+public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 
 /-!
 # CPC Stage-1 Step Opcodes, Rule Classification & Holes-Mode Policy (`Cpc.Stage1.Holes`)
@@ -109,6 +111,7 @@ public inductive StepOpc where
   | subLrat
   | subLfk
   | subBvp
+  | subArt
   -- Phase 2 Arith & BV structural (`PR 2.8..2.10`, 0xA0..0xBB)
   | arithSumUb
   | arithMultPos
@@ -184,8 +187,13 @@ private def allStepOpcs : Array (StepOpc × UInt32) :=
    , (.factoring, 0x63), (.reordering, 0x64)
    , (.eval1, 0x70), (.distinctValues, 0x71)
    , (.distinctCardConflict, 0x72), (.absorb, 0x73)
-   , (.rare, 0x80), (.subAc, 0x81), (.subCc, 0x82), (.subLrat, 0x83)
-   , (.subLfk, 0x84), (.subBvp, 0x85)
+   , (.rare, Wire.StepOp.rare.toUInt16.toUInt32)
+   , (.subAc, Wire.StepOp.subAc.toUInt16.toUInt32)
+   , (.subCc, Wire.StepOp.subCc.toUInt16.toUInt32)
+   , (.subLrat, Wire.StepOp.subLrat.toUInt16.toUInt32)
+   , (.subLfk, Wire.StepOp.subLfk.toUInt16.toUInt32)
+   , (.subBvp, Wire.StepOp.subBvp.toUInt16.toUInt32)
+   , (.subArt, Wire.StepOp.subArt.toUInt16.toUInt32)
    , (.arithSumUb, 0x90), (.arithMultPos, 0x91), (.arithMultNeg, 0x92)
    , (.intTightUb, 0x93), (.intTightLb, 0x94), (.arithTrichotomy, 0x95)
    , (.arithMultSign, 0x96), (.arithMultTangent, 0x97), (.arithMultAbsComparison, 0x98)
@@ -223,7 +231,7 @@ public def ofCode? (code : UInt32) : Option StepOpc :=
 end StepOpc
 
 /-- Sentinel `u32` value (`NONE = 0xFFFFFFFF`) in `CPC1` wire records. -/
-public def wireNoneU32 : UInt32 := 0xFFFFFFFF
+public def wireNoneU32 : UInt32 := Wire.noneId
 
 /-- Typed `u32` argument word of a lowered `CPC1` step, distinguishing raw words (indices,
 polarity flags, assert/lemma slots, RARE rule IDs, `NONE`) from `RawTermId`s that `Emit`
@@ -307,7 +315,7 @@ private def phase1RuleMap : Std.HashMap String StepOpc :=
 
 private def phase2RuleMap : Std.HashMap String StepOpc :=
   Std.HashMap.ofList
-    [ ("bv_bitblast_step", .subBvp)
+    [ ("bv_bitblast_step", .subArt)
     , ("arith_sum_ub", .arithSumUb), ("arith_mult_pos", .arithMultPos)
     , ("arith_mult_neg", .arithMultNeg)
     , ("int_tight_ub", .intTightUb), ("int_tight_lb", .intTightLb)

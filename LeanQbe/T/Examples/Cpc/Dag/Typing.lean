@@ -92,6 +92,18 @@ def DagView.FullWf (d : DagView) : Prop :=
 instance DagView.instDecidableFullWf (d : DagView) : Decidable d.FullWf :=
   inferInstanceAs (Decidable (d.Wf ∧ d.StrictBinders))
 
+/-- Mode-parameterized Pass-1 well-formedness check (`qfBasic` vs `fullDtQuant`). -/
+def DagView.checkWfMode (mode : WfMode) (d : DagView) : Bool :=
+  checkDagWfMode mode d.prob d.cert
+
+/-- Mode-parameterized full well-formedness (`checkDagWfMode mode ∧ StrictBinders`). -/
+def DagView.FullWfMode (mode : WfMode) (d : DagView) : Prop :=
+  checkDagWfMode mode d.prob d.cert = true ∧ d.StrictBinders
+
+instance DagView.instDecidableFullWfMode (mode : WfMode) (d : DagView) :
+    Decidable (d.FullWfMode mode) :=
+  inferInstanceAs (Decidable (checkDagWfMode mode d.prob d.cert = true ∧ d.StrictBinders))
+
 /-- True iff `NodeRec` `r` is not a binder operator (`forallOp`/`existsOp`/`lambdaOp`). -/
 def isNonBinderRecB (r : NodeRec) : Bool :=
   r.op != NodeOp.forallOp.toUInt16 &&
@@ -1392,5 +1404,10 @@ public theorem DagView.quantifierFree_nodeOp {d : DagView} (hqf : d.QuantifierFr
     | existsOp => exact (hnb.1.2 hopEq.symm).elim
     | lambdaOp => exact (hnb.2 hopEq.symm).elim
     | _ => rfl
+
+/-- `DagView.FullWf` is definitionally equivalent to `DagView.FullWfMode .qfBasic`. -/
+public theorem DagView.fullWf_iff_fullWfMode_qfBasic (d : DagView) :
+    d.FullWf ↔ d.FullWfMode .qfBasic :=
+  Iff.rfl
 
 end LeanQbe.T.Examples.Cpc.Dag

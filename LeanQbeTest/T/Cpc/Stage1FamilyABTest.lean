@@ -4,8 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Cpc.Stage1.Lexer
-import LeanQbe.T.Examples.Cpc.Stage1.SExpr
 import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 import LeanQbe.T.Examples.Cpc.Stage1.Holes
@@ -14,8 +12,8 @@ import LeanQbe.T.Examples.Cpc.Stage1.Lower
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 import LeanQbe.T.Examples.Cpc.Wire.Decode
-meta import LeanQbe.T.Examples.Cpc.Stage1.Lexer
-meta import LeanQbe.T.Examples.Cpc.Stage1.SExpr
+import LeanQbe.T.Examples.Cpc.Wire.WfCore
+import LeanQbe.T.Examples.Cpc.Ref.Validate
 meta import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 meta import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 meta import LeanQbe.T.Examples.Cpc.Stage1.Holes
@@ -24,6 +22,8 @@ meta import LeanQbe.T.Examples.Cpc.Stage1.Lower
 meta import LeanQbe.T.Examples.Cpc.Stage1.Emit
 meta import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 meta import LeanQbe.T.Examples.Cpc.Wire.Decode
+meta import LeanQbe.T.Examples.Cpc.Wire.WfCore
+meta import LeanQbe.T.Examples.Cpc.Ref.Validate
 
 /-!
 # CPC Phase 1 PR 1.12 Stage-1 Family A/B, `EVAL1` Split & `ASSUME` Hoisting Gate
@@ -506,11 +506,21 @@ private meta def runFamilyABCorpusChecks : IO Unit := do
       assertCond (lpStrict.lemmas.isEmpty && lpStrict.steps.size == lp.steps.size)
         s!"{rel}: phase1Strict mismatch"
       -- Every opcode in all 58 hole-free proofs must decode directly under `Wire.StepOp.ofUInt16?`
+      -- and every hole-free proof with pure Phase-0/1 ops must pass `Wire.decodeProbWfBytes`
+      -- and `Ref.validateDagTables` (preventing `NodeOp` code drift in CI).
       for st in wireCert.steps do
         let some wop := Wire.StepOp.ofUInt16? st.header.opc
           | throw (IO.userError s!"{rel}: opcode {st.header.opc} not in Wire.StepOp")
         assertCond (wop != .lemma && wop != .rare)
           s!"{rel}: unexpected hole/rare opcode in 58-proof set"
+      let hasOnlyPhase01Nodes :=
+        wireProb.nodes.all (fun nr => (Wire.NodeOp.ofUInt16? nr.op).isSome) &&
+        wireCert.nodesX.all (fun nr => (Wire.NodeOp.ofUInt16? nr.op).isSome)
+      if hasOnlyPhase01Nodes then
+        if (Wire.decodeProbWfBytes comp.prob).isNone then
+          throw (IO.userError s!"{rel}: canonical Wire.decodeProbWfBytes rejected hole-free PROB")
+        if (LeanQbe.T.Examples.Cpc.Ref.validateDagTables wireProb wireCert).isNone then
+          throw (IO.userError s!"{rel}: canonical Ref.validateDagTables rejected hole-free CERT")
 
   assertCond (holeFreeList.size == 58)
     s!"expected 58 hole-free proofs, got {holeFreeList.size}"

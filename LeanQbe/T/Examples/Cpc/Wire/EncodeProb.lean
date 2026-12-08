@@ -698,7 +698,8 @@ def elabSimpleHeadApp (st : ElabState) (head : String)
     | _ =>
       .error s!"unknown operator or undeclared function '{head}'"
 
-/-- Elaborate binder variables `((x1 S1) ... (xk Sk))`, assigning fresh lexical `vid`s. -/
+/-- Elaborate binder variables `((x1 S1) ... (xk Sk))`, assigning fresh lexical `vid`s and
+rejecting duplicate binder names in the same quantifier list (SMT-LIB 2.6 §3.6, `S4-29`). -/
 def elabSortedVars (st : ElabState) :
     List Script.SortedVar →
     Except String (ElabState × List (Nat × SmtSort) × List (String × Nat × SmtSort))
@@ -706,6 +707,8 @@ def elabSortedVars (st : ElabState) :
   | sv :: svs => do
     if !sv.attrs.isEmpty then
       .error s!"unsupported Eunoia binder attributes on '{sv.name}'"
+    if svs.any (fun sv' => sv'.name == sv.name) then
+      .error s!"duplicate binder variable '{sv.name}'"
     let σ ← elabAstSort st sv.sort
     let vid := st.nextVarId
     let st1 := { st with nextVarId := vid + 1 }
@@ -842,12 +845,15 @@ def elabAstTermList (st : ElabState) (locals : List (String × Nat × SmtSort)) 
     let (st2, rest) ← elabAstTermList st1 locals ts
     .ok (st2, (ct, cs) :: rest)
 
-/-- Elaborate parallel `let` bindings in the outer `locals` scope, assigning fresh `vid`s. -/
+/-- Elaborate parallel `let` bindings in the outer `locals` scope, assigning fresh `vid`s and
+rejecting duplicate binding names in the same `let` list (SMT-LIB 2.6 §3.6, `S4-29`). -/
 def elabLetBindings (st : ElabState) (locals : List (String × Nat × SmtSort)) :
     List (String × Script.Term) →
     Except String (ElabState × List (String × Nat × CoreTerm × SmtSort))
   | [] => .ok (st, [])
   | (nm, valExpr) :: rest => do
+    if rest.any (fun p => p.1 == nm) then
+      .error s!"duplicate let binding '{nm}'"
     let (st1, valT, valS) ← elabAstTerm st locals valExpr
     let vid := st1.nextVarId
     let st2 := { st1 with nextVarId := vid + 1 }
@@ -1011,6 +1017,94 @@ def elabScript (sc : Script.Script) : Except String ScriptProblem := do
 valid first-order SMT-LIB 2.6 problem and no `SmtLib2.Model` satisfies its assertions. -/
 def ScriptUnsat (sc : Script.Script) : Prop :=
   ∃ sp : ScriptProblem, elabScript sc = .ok sp ∧ sp.Unsat
+
+/-- Elaborate a mutual block of monomorphic `Script.DatatypeDecl`s into canonical `PROB.DT`
+`Array DtDeclWire` descriptors together with `SortRec`, `SymRec`, and `pool` tables
+(validating SMT-LIB 2.6 §4.2.3 constructive inhabitation via `dtDeclsWfWithTablesB`). -/
+def elabDatatypeDeclsToWire (decls : List (String × Script.DatatypeDecl)) :
+    Except String
+      (Array SortRec × Array SymRec × Array UInt32 × Array DtDeclWire × Array UInt32) := do
+  if decls.any (fun (_, d) => !d.params.isEmpty) then
+    .error "parametric datatype declarations are not supported in wire PROB.DT"
+  let names := decls.map Prod.fst
+  if names.eraseDups.length != names.length then
+    .error "duplicate datatype sort name in declare-datatypes"
+  let mut sortMap : Std.HashMap String SortId := {}
+  let mut sorts : Array SortRec := #[⟨0, .bool, 0, 0⟩]
+  let mut dtOrd : Nat := 0
+  for (nm, _) in decls do
+    let sid := UInt32.ofNat sorts.size
+    sortMap := sortMap.insert nm sid
+    sorts := sorts.push ⟨sid, .dt, UInt32.ofNat dtOrd, 0⟩
+    dtOrd := dtOrd + 1
+  let mut syms : Array SymRec := #[]
+  let mut pool : Array UInt32 := #[]
+  let mut dtWires : Array DtDeclWire := #[]
+  let mut seenSym : Std.HashMap String Unit := {}
+  let resolveWireSort (s : Script.SmtSort) (sortsIn : Array SortRec) :
+      Except String (SortId × Array SortRec) :=
+    match s with
+    | .id (.simple "Bool") => .ok (0, sortsIn)
+    | .id (.simple "Int") =>
+      let sid := UInt32.ofNat sortsIn.size
+      .ok (sid, sortsIn.push ⟨sid, .int, 0, 0⟩)
+    | .id (.simple "Real") =>
+      let sid := UInt32.ofNat sortsIn.size
+      .ok (sid, sortsIn.push ⟨sid, .real, 0, 0⟩)
+    | .id (.simple nm) =>
+      match sortMap[nm]? with
+      | some sid => .ok (sid, sortsIn)
+      | none => .error s!"unknown datatype field sort '{nm}'"
+    | .id (.indexed "BitVec" [.num w]) =>
+      if 1 ≤ w && w < maxBvWidth then
+        let sid := UInt32.ofNat sortsIn.size
+        .ok (sid, sortsIn.push ⟨sid, .bv, UInt32.ofNat w, 0⟩)
+      else .error s!"BitVec width {w} out of range"
+    | _ => .error "unsupported compound sort inside datatype selector"
+  for (dtName, decl) in decls do
+    let some dtSid := sortMap[dtName]? | .error s!"missing datatype sort '{dtName}'"
+    if decl.ctors.isEmpty then
+      .error s!"datatype '{dtName}' must have at least one constructor"
+    let mut ctorsW : Array DtCtorWire := #[]
+    for ctor in decl.ctors do
+      if seenSym.contains ctor.name then
+        .error s!"duplicate datatype constructor/selector symbol '{ctor.name}'"
+      seenSym := seenSym.insert ctor.name ()
+      let ctorSymId := UInt32.ofNat syms.size
+      let argOff := UInt32.ofNat pool.size
+      let mut argSids : Array SortId := #[]
+      for sel in ctor.selectors do
+        let (selSortId, sorts') ← resolveWireSort sel.sort sorts
+        sorts := sorts'
+        argSids := argSids.push selSortId
+      for sid in argSids do
+        pool := pool.push sid
+      syms := syms.push ⟨ctorSymId, .ctorSym, UInt32.ofNat argSids.size, dtSid, argOff⟩
+      let mut selIds : Array SymId := #[]
+      for hIdx : idx in [:ctor.selectors.length] do
+        let sel := ctor.selectors[idx]
+        if seenSym.contains sel.name then
+          .error s!"duplicate datatype constructor/selector symbol '{sel.name}'"
+        seenSym := seenSym.insert sel.name ()
+        let selSymId := UInt32.ofNat syms.size
+        let selOff := UInt32.ofNat pool.size
+        pool := pool.push dtSid
+        let retSid := argSids.getD idx 0
+        syms := syms.push ⟨selSymId, .selSym, 1, retSid, selOff⟩
+        selIds := selIds.push selSymId
+      ctorsW := ctorsW.push ⟨ctorSymId, selIds⟩
+    dtWires := dtWires.push ⟨dtSid, ctorsW⟩
+  let dtRaw := encodeDtTable dtWires
+  match resolveSortTableMode? .fullDtQuant sorts.toList #[] with
+  | none => .error "internal error: malformed datatype sort table"
+  | some resolvedSorts =>
+    match resolveSymTableMode? .fullDtQuant pool resolvedSorts syms.toList #[] with
+    | none => .error "internal error: malformed datatype symbol table"
+    | some resolvedSyms =>
+      if dtDeclsWfWithTablesB resolvedSorts resolvedSyms dtRaw then
+        .ok (sorts, syms, pool, dtWires, dtRaw)
+      else
+        .error "ill-founded datatype declaration (empty or unproductive cycle)"
 
 /-! ## 3. Verified Hash-Consing `CPC1` `PROB` Compiler (`compileProblem`, `encodeProb`) -/
 

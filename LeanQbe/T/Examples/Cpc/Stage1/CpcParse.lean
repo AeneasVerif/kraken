@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Stage1.Lexer
-public import LeanQbe.T.Examples.Cpc.Stage1.SExpr
+public import LeanQbe.T.Examples.Cpc.Script.Ast
+public import LeanQbe.T.Examples.Cpc.Script.Parse
 public import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 public import Std.Data.HashMap
 
@@ -26,6 +26,168 @@ problem declarations/assertions) directly into `Stage1.DagArena`:
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
+
+/-! ## Canonical S-Expression Adapter over `Cpc.Script.Parse` -/
+
+/-- Atomic S-expression leaf distinguishing bare symbols, `:keywords`, `|quoted|` symbols,
+and `"..."` string literals. -/
+public inductive Atom where
+  | sym (s : String)
+  | kw (name : String)
+  | quoted (name : String)
+  | str (chars : Array UInt32)
+  deriving BEq, Repr, Inhabited
+
+/-- Array-backed S-expression tree produced from `Cpc.Script.Parse.parseSExprsBytes`. -/
+public inductive SExpr where
+  | atom (a : Atom)
+  | list (xs : Array SExpr)
+  deriving BEq, Repr, Inhabited
+
+namespace Atom
+
+public def identName? : Atom → Option String
+  | .sym s => some s
+  | .quoted s => some s
+  | .kw _ | .str _ => none
+
+public def render : Atom → String
+  | .sym s => s
+  | .kw k => s!":{k}"
+  | .quoted q => s!"|{q}|"
+  | .str cs => s!"<string len={cs.size}>"
+
+end Atom
+
+namespace SExpr
+
+public def asSym? : SExpr → Option String
+  | .atom (.sym s) => some s
+  | _ => none
+
+public def asIdent? : SExpr → Option String
+  | .atom a => a.identName?
+  | _ => none
+
+public def asKw? : SExpr → Option String
+  | .atom (.kw k) => some k
+  | _ => none
+
+public def renderShort (fuel : Nat := 4) : SExpr → String
+  | .atom a => a.render
+  | .list xs =>
+    match fuel with
+    | 0 => "(...)"
+    | fuel' + 1 => Id.run do
+      let cap := min xs.size 8
+      let mut parts : Array String := Array.emptyWithCapacity (cap + 1)
+      for i in [0:cap] do
+        parts := parts.push (renderShort fuel' xs[i]!)
+      if xs.size > cap then
+        parts := parts.push "..."
+      return "(" ++ String.intercalate " " parts.toList ++ ")"
+
+public instance : ToString SExpr := ⟨renderShort 4⟩
+
+end SExpr
+
+private def hexDigitVal? (b : UInt8) : Option Nat :=
+  if 0x30 ≤ b && b ≤ 0x39 then some (b.toNat - 0x30)
+  else if 0x41 ≤ b && b ≤ 0x46 then some (b.toNat - 0x41 + 10)
+  else if 0x61 ≤ b && b ≤ 0x66 then some (b.toNat - 0x61 + 10)
+  else none
+
+/-- Decode SMT-LIB 2.6 string escape sequences (`\uXXXX` and `\u{...}`) into Unicode scalar
+values `< 0x30000`. -/
+private def decodeSmtStringCps (s : String) : Except String (Array UInt32) := do
+  let bs := s.toUTF8
+  let n := bs.size
+  let mut i : Nat := 0
+  let mut out : Array UInt32 := #[]
+  while i < n do
+    let b := bs[i]!
+    if b == 0x5C && i + 1 < n && bs[i + 1]! == 0x75 then
+      if i + 2 < n && bs[i + 2]! == 0x7B then
+        let mut j := i + 3
+        let mut v : Nat := 0
+        let mut digits : Nat := 0
+        while j < n && bs[j]! != 0x7D do
+          let some d := hexDigitVal? bs[j]! | throw "invalid hex digit in \\u{...} escape"
+          v := v * 16 + d
+          digits := digits + 1
+          j := j + 1
+        if j < n && bs[j]! == 0x7D && 1 ≤ digits && digits ≤ 5 && v < 0x30000 then
+          out := out.push v.toUInt32
+          i := j + 1
+        else
+          throw "invalid \\u{...} escape in string literal"
+      else if i + 5 < n then
+        let some d0 := hexDigitVal? bs[i + 2]! | do out := out.push 0x5C; i := i + 1; continue
+        let some d1 := hexDigitVal? bs[i + 3]! | do out := out.push 0x5C; i := i + 1; continue
+        let some d2 := hexDigitVal? bs[i + 4]! | do out := out.push 0x5C; i := i + 1; continue
+        let some d3 := hexDigitVal? bs[i + 5]! | do out := out.push 0x5C; i := i + 1; continue
+        let v := d0 * 4096 + d1 * 256 + d2 * 16 + d3
+        out := out.push v.toUInt32
+        i := i + 6
+      else
+        out := out.push 0x5C
+        i := i + 1
+    else if b < 0x80 then
+      out := out.push b.toUInt32
+      i := i + 1
+    else
+      -- Decode multi-byte UTF-8 via String char boundary
+      let rest := String.fromUTF8? (bs.extract i n)
+      match rest with
+      | some rs =>
+        for ch in rs.toList do
+          if ch.toNat ≥ 0x30000 then
+            throw s!"string code point out of SMT-LIB range: {ch.toNat}"
+          out := out.push ch.toNat.toUInt32
+        i := n
+      | none => throw "invalid UTF-8 in string literal"
+  return out
+
+/-- Convert a `Cpc.Script.SExpr` into a Stage-1 `SExpr` iteratively (`O(1)` C stack). -/
+private partial def ofScriptSExpr (root : Script.SExpr) : Except String SExpr := do
+  match root with
+  | .atom v true => return .atom (.quoted v)
+  | .atom v false =>
+    if v == ":" then throw "empty keyword ':'"
+    else if v.startsWith ":" then return .atom (.kw (v.drop 1).toString)
+    else return .atom (.sym v)
+  | .str s => return .atom (.str (← decodeSmtStringCps s))
+  | .list xs =>
+    let mut stack : Array (List Script.SExpr × Array SExpr) := #[(xs, #[])]
+    while !stack.isEmpty do
+      let idx := stack.size - 1
+      let (rem, acc) := stack[idx]!
+      match rem with
+      | [] =>
+        let completed := SExpr.list acc
+        stack := stack.pop
+        if stack.isEmpty then
+          return completed
+        else
+          let pIdx := stack.size - 1
+          let (pRem, pAcc) := stack[pIdx]!
+          stack := stack.set! pIdx (pRem, pAcc.push completed)
+      | head :: tail =>
+        stack := stack.set! idx (tail, acc)
+        match head with
+        | .atom v true =>
+          stack := stack.set! idx (tail, acc.push (.atom (.quoted v)))
+        | .atom v false =>
+          if v == ":" then throw "empty keyword ':'"
+          else if v.startsWith ":" then
+            stack := stack.set! idx (tail, acc.push (.atom (.kw (v.drop 1).toString)))
+          else
+            stack := stack.set! idx (tail, acc.push (.atom (.sym v)))
+        | .str s =>
+          stack := stack.set! idx (tail, acc.push (.atom (.str (← decodeSmtStringCps s))))
+        | .list sub =>
+          stack := stack.push (sub, #[])
+    throw "internal S-expression conversion underflow"
 
 /-- Value bound to a `@t` `define` name: either an interned `TermId` or an Eunoia `(@list ...)`
 argument vector. -/
@@ -969,42 +1131,36 @@ public def processCommand (st : ParseState) (cmdExpr : SExpr) :
   else
     throw s!"unsupported or unknown command '{cmd}' (fail-closed)"
 
-/-- Parse an entire CPC proof `ByteArray` in streaming command-by-command fashion. Also
+/-- Parse an entire CPC proof `ByteArray` via canonical `Cpc.Script.Parse.parseSExprsBytes`. Also
 handles the parenthesized whole-proof list wrapper `((cmd1 ...) (cmd2 ...))` used by some
 cvc5 proof dumps without dropping any atoms or unknown commands. -/
 public partial def parseCpcBytes (bs : ByteArray) : Except String ParsedScript := do
-  let mut lexSt : LexState := {}
-  let mut st : ParseState := {}
-  match ← nextSExpr bs lexSt with
-  | none =>
+  let rawExprs ←
+    match Script.parseSExprsBytes bs with
+    | .ok es => pure es
+    | .error err => throw s!"parse error at {err}"
+  let mut exprs : Array SExpr := Array.emptyWithCapacity rawExprs.length
+  for re in rawExprs do
+    exprs := exprs.push (← ofScriptSExpr re)
+  if exprs.isEmpty then
     throw "empty CPC proof script"
-  | some (firstExpr, lexSt1) =>
-    let nextOpt ← nextSExpr bs lexSt1
-    let isWrappedProof :=
-      match firstExpr, nextOpt with
-      | .list inner, none =>
+  let mut st : ParseState := {}
+  let isWrappedProof :=
+    exprs.size == 1 &&
+      match exprs[0]! with
+      | .list inner =>
         !inner.isEmpty && (match inner[0]! with | .list _ => true | .atom _ => false)
-      | _, _ => false
-    if isWrappedProof then
-      let .list inner := firstExpr | throw "internal unwrap error"
-      for item in inner do
-        st ← processCommand st item
-    else
-      st ← processCommand st firstExpr
-      match nextOpt with
-      | none => pure ()
-      | some (secondExpr, lexSt2) =>
-        st ← processCommand st secondExpr
-        lexSt := lexSt2
-        while true do
-          match ← nextSExpr bs lexSt with
-          | none => break
-          | some (cmdExpr, lexSt') =>
-            st ← processCommand st cmdExpr
-            lexSt := lexSt'
-    if st.scopeDepth != 0 then
-      throw s!"unclosed 'assume-push' scope at end of script (open depth = {st.scopeDepth})"
-    return { arena := st.arena, cmds := st.cmds, nCommands := st.nCommands }
+      | .atom _ => false
+  if isWrappedProof then
+    let .list inner := exprs[0]! | throw "internal unwrap error"
+    for item in inner do
+      st ← processCommand st item
+  else
+    for cmdExpr in exprs do
+      st ← processCommand st cmdExpr
+  if st.scopeDepth != 0 then
+    throw s!"unclosed 'assume-push' scope at end of script (open depth = {st.scopeDepth})"
+  return { arena := st.arena, cmds := st.cmds, nCommands := st.nCommands }
 
 /-- Convenience helper to parse a CPC script from a UTF-8 `String`. -/
 public def parseCpcString (s : String) : Except String ParsedScript :=

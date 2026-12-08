@@ -697,6 +697,7 @@ private theorem toRareDagView_bvTestDag :
           if n == 0 || n == 1 || n == 6 || n == 8 || n == 10 || n == 12 then .bv
           else if n == 3 then .int
           else .bool
+        nodeSortId := bvTestDag.nodeSortId
         nodeIsNil := rareNodeIsNil bvTestDag } := by
   simp only [toRareDagView]
   congr 1

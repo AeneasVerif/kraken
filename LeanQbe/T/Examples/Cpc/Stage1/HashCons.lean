@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
+public import LeanQbe.T.Examples.Cpc.Wire.Format
+public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+public import LeanQbe.T.Examples.Cpc.Wire.Codec
 
 /-!
 # CPC Stage-1 Linear DAG Hash-Consing & Sort-Checked Term Arena (`Cpc.Stage1.HashCons`)
@@ -22,36 +25,36 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
 /-- Maximum BitVec bit-width permitted by Ruling 2 (`1 ≤ w < 2^28`). -/
-public def maxBvWidth : Nat := (1 <<< 28) - 1
+public def maxBvWidth : Nat := Wire.maxBvWidth - 1
 
 namespace Stage1Wire
 
-/-- `CPC1` 16-byte `Sort` record `kind` codes (Ruling 2 verbatim). -/
-public def sortKindBool : UInt32 := 0
-public def sortKindInt : UInt32 := 1
-public def sortKindReal : UInt32 := 2
-public def sortKindBv : UInt32 := 3
-public def sortKindArray : UInt32 := 4
-public def sortKindUsort : UInt32 := 5
-public def sortKindSeq : UInt32 := 6
-public def sortKindChar : UInt32 := 7
-public def sortKindReglan : UInt32 := 8
-public def sortKindDt : UInt32 := 9
+/-- `CPC1` 16-byte `Sort` record `kind` codes (canonical `Cpc.Wire.SortKind`). -/
+public def sortKindBool : UInt32 := Wire.SortKind.bool.toUInt32
+public def sortKindInt : UInt32 := Wire.SortKind.int.toUInt32
+public def sortKindReal : UInt32 := Wire.SortKind.real.toUInt32
+public def sortKindBv : UInt32 := Wire.SortKind.bv.toUInt32
+public def sortKindArray : UInt32 := Wire.SortKind.array.toUInt32
+public def sortKindUsort : UInt32 := Wire.SortKind.usort.toUInt32
+public def sortKindSeq : UInt32 := Wire.SortKind.seq.toUInt32
+public def sortKindChar : UInt32 := Wire.SortKind.char.toUInt32
+public def sortKindReglan : UInt32 := Wire.SortKind.reglan.toUInt32
+public def sortKindDt : UInt32 := Wire.SortKind.dt.toUInt32
 
-/-- `CPC1` 16-byte `Symbol` record `kind` codes (Ruling 2 verbatim). -/
-public def symKindFun : UInt32 := 0
-public def symKindVar : UInt32 := 1
-public def symKindCtor : UInt32 := 2
-public def symKindSel : UInt32 := 3
+/-- `CPC1` 16-byte `Symbol` record `kind` codes (canonical `Cpc.Wire.SymKind`). -/
+public def symKindFun : UInt32 := Wire.SymKind.funSym.toUInt8.toUInt32
+public def symKindVar : UInt32 := Wire.SymKind.varSym.toUInt8.toUInt32
+public def symKindCtor : UInt32 := Wire.SymKind.ctorSym.toUInt8.toUInt32
+public def symKindSel : UInt32 := Wire.SymKind.selSym.toUInt8.toUInt32
 
-/-- `CPC1` 16-byte `Node` record arity codes `ar` in `w2 = op + (ar << 16)` (Ruling 2 verbatim). -/
-public def arInline0 : UInt32 := 0
-public def arInline1 : UInt32 := 1
-public def arInline2 : UInt32 := 2
-public def arPooled : UInt32 := 3
-public def arLiteral : UInt32 := 4
-public def arSymRef : UInt32 := 5
-public def arSymApp : UInt32 := 6
+/-- `CPC1` 16-byte `Node` record arity codes (canonical `Cpc.Wire.ArityCode`). -/
+public def arInline0 : UInt32 := Wire.ArityCode.inline0.toUInt16.toUInt32
+public def arInline1 : UInt32 := Wire.ArityCode.inline1.toUInt16.toUInt32
+public def arInline2 : UInt32 := Wire.ArityCode.inline2.toUInt16.toUInt32
+public def arPooled : UInt32 := Wire.ArityCode.pooled.toUInt16.toUInt32
+public def arLiteral : UInt32 := Wire.ArityCode.literal.toUInt16.toUInt32
+public def arSymRef : UInt32 := Wire.ArityCode.symRef.toUInt16.toUInt32
+public def arSymApp : UInt32 := Wire.ArityCode.symApp.toUInt16.toUInt32
 
 end Stage1Wire
 
@@ -242,59 +245,140 @@ public inductive NodeOp where
   | lambdaB
   deriving BEq, Hashable, Repr, Inhabited
 
-private def allNodeOps : Array (NodeOp × UInt32) :=
-  #[ (.symRef, 0x01), (.symApp, 0x02), (.boolTrue, 0x03), (.boolFalse, 0x04)
-   , (.intPos, 0x05), (.intNeg, 0x06), (.ratPos, 0x07), (.ratNeg, 0x08)
-   , (.bvLit, 0x09), (.strLit, 0x0A), (.charLit, 0x0B)
-   , (.not, 0x10), (.and, 0x11), (.or, 0x12), (.xor, 0x13)
-   , (.implies, 0x14), (.eq, 0x15), (.distinct, 0x16), (.ite, 0x17)
-   , (.neg, 0x20), (.add, 0x21), (.sub, 0x22), (.mul, 0x23)
-   , (.intDiv, 0x24), (.intMod, 0x25), (.intDivTotal, 0x26), (.intModTotal, 0x27)
-   , (.realDiv, 0x28), (.realDivTotal, 0x29), (.abs, 0x2A)
-   , (.lt, 0x2B), (.le, 0x2C), (.gt, 0x2D), (.ge, 0x2E)
-   , (.toReal, 0x2F), (.toInt, 0x30), (.isInt, 0x31), (.intDivisible, 0x32)
-   , (.intPow2, 0x33), (.intLog2, 0x34), (.intIsPow2, 0x35)
-   , (.intDivByZero, 0x36), (.intModByZero, 0x37)
-   , (.atBv, 0x40), (.bvSize, 0x41), (.bvNot, 0x42), (.bvNeg, 0x43)
-   , (.bvAnd, 0x44), (.bvOr, 0x45), (.bvXor, 0x46)
-   , (.bvNand, 0x47), (.bvNor, 0x48), (.bvXnor, 0x49)
-   , (.bvAdd, 0x4A), (.bvSub, 0x4B), (.bvMul, 0x4C)
-   , (.bvUdiv, 0x4D), (.bvUrem, 0x4E), (.bvSdiv, 0x4F), (.bvSrem, 0x50), (.bvSmod, 0x51)
-   , (.bvShl, 0x52), (.bvLshr, 0x53), (.bvAshr, 0x54)
-   , (.bvComp, 0x55), (.bvConcat, 0x56), (.bvIte, 0x57)
-   , (.bvUlt, 0x58), (.bvUle, 0x59), (.bvUgt, 0x5A), (.bvUge, 0x5B)
-   , (.bvSlt, 0x5C), (.bvSle, 0x5D), (.bvSgt, 0x5E), (.bvSge, 0x5F)
-   , (.bvUaddo, 0x60), (.bvSaddo, 0x61), (.bvUsubo, 0x62), (.bvSsubo, 0x63)
-   , (.bvUmulo, 0x64), (.bvSmulo, 0x65), (.bvSdivo, 0x66), (.bvNego, 0x67)
-   , (.bvExtract, 0x68), (.bvZeroExt, 0x69), (.bvSignExt, 0x6A)
-   , (.bvRepeat, 0x6B), (.bvRotateLeft, 0x6C), (.bvRotateRight, 0x6D)
-   , (.intToBv, 0x6E), (.ubvToInt, 0x6F), (.sbvToInt, 0x70)
-   , (.select, 0x71), (.store, 0x72), (.arrayConst, 0x73), (.arrayDeqDiff, 0x74)
-   , (.seqEmpty, 0x80), (.seqUnit, 0x81), (.seqLen, 0x82), (.seqConcat, 0x83)
-   , (.seqAt, 0x84), (.seqNth, 0x85), (.seqExtract, 0x86)
-   , (.seqReplace, 0x87), (.seqReplaceAll, 0x88), (.seqIndexof, 0x89)
-   , (.seqContains, 0x8A), (.seqPrefixOf, 0x8B), (.seqSuffixOf, 0x8C)
-   , (.seqRev, 0x8D), (.seqUpdate, 0x8E)
-   , (.strLt, 0x8F), (.strLe, 0x90), (.strToCode, 0x91), (.strFromCode, 0x92)
-   , (.strToInt, 0x93), (.strFromInt, 0x94), (.strIsDigit, 0x95)
-   , (.strToLower, 0x96), (.strToUpper, 0x97)
-   , (.purify, 0xA0), (.forallB, 0xA1), (.existsB, 0xA2), (.lambdaB, 0xA3) ]
-
-private def nodeOpToCodeMap : Std.HashMap NodeOp UInt32 :=
-  allNodeOps.foldl (init := {}) fun m (op, code) => m.insert op code
-
-private def codeToNodeOpMap : Std.HashMap UInt32 NodeOp :=
-  allNodeOps.foldl (init := {}) fun m (op, code) => m.insert code op
-
 namespace NodeOp
 
-/-- Wire opcode (`< 0x10000`) for `NodeOp`. -/
-public def toCode (op : NodeOp) : UInt32 :=
-  nodeOpToCodeMap.getD op 0
+/-- Canonical `Cpc.Wire.NodeOp` wire code (`u16` widened to `UInt32`), disambiguating
+Int vs Real arithmetic operators by `isReal` (eliminating `Stage1` vs `Wire.Opcodes` drift). -/
+public def toWireCode (op : NodeOp) (isReal : Bool := false) : UInt32 :=
+  match op with
+  | .symRef => Wire.NodeOp.symRef.toUInt16.toUInt32
+  | .symApp => Wire.NodeOp.symApp.toUInt16.toUInt32
+  | .boolTrue => Wire.NodeOp.boolTrue.toUInt16.toUInt32
+  | .boolFalse => Wire.NodeOp.boolFalse.toUInt16.toUInt32
+  | .intPos => Wire.NodeOp.intPos.toUInt16.toUInt32
+  | .intNeg => Wire.NodeOp.intNeg.toUInt16.toUInt32
+  | .ratPos | .ratNeg => Wire.NodeOp.realLit.toUInt16.toUInt32
+  | .bvLit => Wire.NodeOp.bvLit.toUInt16.toUInt32
+  | .strLit => Wire.NodeOp.strLit.toUInt16.toUInt32
+  | .not => Wire.NodeOp.not.toUInt16.toUInt32
+  | .and => Wire.NodeOp.and.toUInt16.toUInt32
+  | .or => Wire.NodeOp.or.toUInt16.toUInt32
+  | .xor => Wire.NodeOp.xor.toUInt16.toUInt32
+  | .implies => Wire.NodeOp.implies.toUInt16.toUInt32
+  | .eq => Wire.NodeOp.eq.toUInt16.toUInt32
+  | .distinct => Wire.NodeOp.distinct.toUInt16.toUInt32
+  | .ite => Wire.NodeOp.ite.toUInt16.toUInt32
+  | .neg => (if isReal then Wire.NodeOp.realNegOp else Wire.NodeOp.intNegOp).toUInt16.toUInt32
+  | .abs => (if isReal then Wire.NodeOp.realAbs else Wire.NodeOp.intAbs).toUInt16.toUInt32
+  | .add => (if isReal then Wire.NodeOp.realAdd else Wire.NodeOp.intAdd).toUInt16.toUInt32
+  | .sub => (if isReal then Wire.NodeOp.realSub else Wire.NodeOp.intSub).toUInt16.toUInt32
+  | .mul => (if isReal then Wire.NodeOp.realMul else Wire.NodeOp.intMul).toUInt16.toUInt32
+  | .intDiv => Wire.NodeOp.intDiv.toUInt16.toUInt32
+  | .intMod => Wire.NodeOp.intMod.toUInt16.toUInt32
+  | .intDivTotal => Wire.NodeOp.intDivTotal.toUInt16.toUInt32
+  | .intModTotal => Wire.NodeOp.intModTotal.toUInt16.toUInt32
+  | .realDiv => Wire.NodeOp.realDiv.toUInt16.toUInt32
+  | .realDivTotal => Wire.NodeOp.realDivTotal.toUInt16.toUInt32
+  | .lt => (if isReal then Wire.NodeOp.realLt else Wire.NodeOp.intLt).toUInt16.toUInt32
+  | .le => (if isReal then Wire.NodeOp.realLe else Wire.NodeOp.intLe).toUInt16.toUInt32
+  | .gt => (if isReal then Wire.NodeOp.realGt else Wire.NodeOp.intGt).toUInt16.toUInt32
+  | .ge => (if isReal then Wire.NodeOp.realGe else Wire.NodeOp.intGe).toUInt16.toUInt32
+  | .toReal => Wire.NodeOp.toReal.toUInt16.toUInt32
+  | .toInt => Wire.NodeOp.toInt.toUInt16.toUInt32
+  | .isInt => Wire.NodeOp.isInt.toUInt16.toUInt32
+  | .intPow2 => Wire.NodeOp.intPow2.toUInt16.toUInt32
+  | .intLog2 => Wire.NodeOp.intLog2.toUInt16.toUInt32
+  | .intIsPow2 => Wire.NodeOp.intIsPow2.toUInt16.toUInt32
+  | .intDivByZero => Wire.NodeOp.intDivByZero.toUInt16.toUInt32
+  | .intModByZero => Wire.NodeOp.modByZero.toUInt16.toUInt32
+  | .bvSize => Wire.NodeOp.bvSize.toUInt16.toUInt32
+  | .bvNot => Wire.NodeOp.bvnot.toUInt16.toUInt32
+  | .bvNeg => Wire.NodeOp.bvneg.toUInt16.toUInt32
+  | .bvAnd => Wire.NodeOp.bvand.toUInt16.toUInt32
+  | .bvOr => Wire.NodeOp.bvor.toUInt16.toUInt32
+  | .bvXor => Wire.NodeOp.bvxor.toUInt16.toUInt32
+  | .bvNand => Wire.NodeOp.bvnand.toUInt16.toUInt32
+  | .bvNor => Wire.NodeOp.bvnor.toUInt16.toUInt32
+  | .bvXnor => Wire.NodeOp.bvxnor.toUInt16.toUInt32
+  | .bvAdd => Wire.NodeOp.bvadd.toUInt16.toUInt32
+  | .bvSub => Wire.NodeOp.bvsub.toUInt16.toUInt32
+  | .bvMul => Wire.NodeOp.bvmul.toUInt16.toUInt32
+  | .bvUdiv => Wire.NodeOp.bvudiv.toUInt16.toUInt32
+  | .bvUrem => Wire.NodeOp.bvurem.toUInt16.toUInt32
+  | .bvSdiv => Wire.NodeOp.bvsdiv.toUInt16.toUInt32
+  | .bvSrem => Wire.NodeOp.bvsrem.toUInt16.toUInt32
+  | .bvSmod => Wire.NodeOp.bvsmod.toUInt16.toUInt32
+  | .bvShl => Wire.NodeOp.bvshl.toUInt16.toUInt32
+  | .bvLshr => Wire.NodeOp.bvlshr.toUInt16.toUInt32
+  | .bvAshr => Wire.NodeOp.bvashr.toUInt16.toUInt32
+  | .bvComp => Wire.NodeOp.bvcomp.toUInt16.toUInt32
+  | .bvConcat => Wire.NodeOp.bvconcat.toUInt16.toUInt32
+  | .bvUlt => Wire.NodeOp.bvult.toUInt16.toUInt32
+  | .bvUle => Wire.NodeOp.bvule.toUInt16.toUInt32
+  | .bvUgt => Wire.NodeOp.bvugt.toUInt16.toUInt32
+  | .bvUge => Wire.NodeOp.bvuge.toUInt16.toUInt32
+  | .bvSlt => Wire.NodeOp.bvslt.toUInt16.toUInt32
+  | .bvSle => Wire.NodeOp.bvsle.toUInt16.toUInt32
+  | .bvSgt => Wire.NodeOp.bvsgt.toUInt16.toUInt32
+  | .bvSge => Wire.NodeOp.bvsge.toUInt16.toUInt32
+  | .bvUaddo => Wire.NodeOp.bvuaddo.toUInt16.toUInt32
+  | .bvSaddo => Wire.NodeOp.bvsaddo.toUInt16.toUInt32
+  | .bvUsubo => Wire.NodeOp.bvusubo.toUInt16.toUInt32
+  | .bvSsubo => Wire.NodeOp.bvssubo.toUInt16.toUInt32
+  | .bvUmulo => Wire.NodeOp.bvumulo.toUInt16.toUInt32
+  | .bvSmulo => Wire.NodeOp.bvsmulo.toUInt16.toUInt32
+  | .bvSdivo => Wire.NodeOp.bvsdivo.toUInt16.toUInt32
+  | .bvNego => Wire.NodeOp.bvnego.toUInt16.toUInt32
+  | .bvExtract => Wire.NodeOp.bvextract.toUInt16.toUInt32
+  | .bvZeroExt => Wire.NodeOp.bvZeroExtend.toUInt16.toUInt32
+  | .bvSignExt => Wire.NodeOp.bvSignExtend.toUInt16.toUInt32
+  | .bvRepeat => Wire.NodeOp.bvRepeat.toUInt16.toUInt32
+  | .bvRotateLeft => Wire.NodeOp.bvRotateLeft.toUInt16.toUInt32
+  | .bvRotateRight => Wire.NodeOp.bvRotateRight.toUInt16.toUInt32
+  | .intToBv => Wire.NodeOp.intToBv.toUInt16.toUInt32
+  | .ubvToInt => Wire.NodeOp.ubvToInt.toUInt16.toUInt32
+  | .sbvToInt => Wire.NodeOp.sbvToInt.toUInt16.toUInt32
+  | .select => Wire.NodeOp.arraySelect.toUInt16.toUInt32
+  | .store => Wire.NodeOp.arrayStore.toUInt16.toUInt32
+  | .arrayConst => Wire.NodeOp.arrayConst.toUInt16.toUInt32
+  | .arrayDeqDiff => Wire.NodeOp.arrayDeqDiff.toUInt16.toUInt32
+  | .seqEmpty => Wire.NodeOp.seqEmpty.toUInt16.toUInt32
+  | .seqUnit => Wire.NodeOp.seqUnit.toUInt16.toUInt32
+  | .seqLen => Wire.NodeOp.seqLen.toUInt16.toUInt32
+  | .seqConcat => Wire.NodeOp.seqConcat.toUInt16.toUInt32
+  | .seqAt => Wire.NodeOp.seqAt.toUInt16.toUInt32
+  | .seqNth => Wire.NodeOp.seqNth.toUInt16.toUInt32
+  | .seqExtract => Wire.NodeOp.seqExtract.toUInt16.toUInt32
+  | .seqReplace => Wire.NodeOp.seqReplace.toUInt16.toUInt32
+  | .seqReplaceAll => Wire.NodeOp.seqReplaceAll.toUInt16.toUInt32
+  | .seqIndexof => Wire.NodeOp.seqIndexOf.toUInt16.toUInt32
+  | .seqContains => Wire.NodeOp.seqContains.toUInt16.toUInt32
+  | .seqPrefixOf => Wire.NodeOp.seqPrefixOf.toUInt16.toUInt32
+  | .seqSuffixOf => Wire.NodeOp.seqSuffixOf.toUInt16.toUInt32
+  | .seqRev => Wire.NodeOp.seqRev.toUInt16.toUInt32
+  | .seqUpdate => Wire.NodeOp.seqUpdate.toUInt16.toUInt32
+  | .strLt => Wire.NodeOp.strLt.toUInt16.toUInt32
+  | .strLe => Wire.NodeOp.strLe.toUInt16.toUInt32
+  | .strToCode => Wire.NodeOp.strToCode.toUInt16.toUInt32
+  | .strFromCode => Wire.NodeOp.strFromCode.toUInt16.toUInt32
+  | .strToInt => Wire.NodeOp.strToInt.toUInt16.toUInt32
+  | .strFromInt => Wire.NodeOp.strFromInt.toUInt16.toUInt32
+  | .strIsDigit => Wire.NodeOp.strIsDigit.toUInt16.toUInt32
+  | .strToLower => Wire.NodeOp.strToLower.toUInt16.toUInt32
+  | .strToUpper => Wire.NodeOp.strToUpper.toUInt16.toUInt32
+  | .purify => Wire.NodeOp.purify.toUInt16.toUInt32
+  | .forallB => Wire.NodeOp.forallOp.toUInt16.toUInt32
+  | .existsB => Wire.NodeOp.existsOp.toUInt16.toUInt32
+  | .lambdaB => Wire.NodeOp.lambdaOp.toUInt16.toUInt32
+  -- Stage-1 surface-only ops outside Phase-0 `Wire.NodeOp` (non-colliding high block)
+  | .charLit => 0x00F0
+  | .intDivisible => 0x00F1
+  | .atBv => 0x00F2
+  | .bvIte => 0x00F3
 
-/-- Decode a 16-bit wire opcode to `NodeOp`. -/
-public def ofCode? (code : UInt32) : Option NodeOp :=
-  codeToNodeOpMap[code]?
+/-- Canonical wire opcode (`< 0x10000`) for `NodeOp` (defaults to Int for polymorphic arith). -/
+public def toCode (op : NodeOp) : UInt32 :=
+  op.toWireCode false
 
 end NodeOp
 
@@ -377,18 +461,6 @@ public def bvNatToLimbsLE (width val : Nat) : Array UInt64 := Id.run do
     cur := cur >>> 64
   return out
 
-/-- Encode reduced rational magnitude `numMag / denMag` (`denMag ≥ 1`) into `u64` limbs. -/
-public def ratMagToLimbsLE (numMag denMag : Nat) : Array UInt64 :=
-  let g := Nat.gcd numMag denMag
-  let p := numMag / g
-  let q := denMag / g
-  if p == 0 then
-    #[]
-  else
-    let pLimbs := natToLimbsLE p
-    let qLimbs := natToLimbsLE q
-    #[pLimbs.size.toUInt64] ++ pLimbs ++ qLimbs
-
 /-- Hash-consed DAG arena used during Stage-1 parsing and lowering. -/
 public structure DagArena where
   sorts : Array SortDesc := #[]
@@ -462,13 +534,17 @@ public def internIntLit (a : DagArena) (z : Int) : DagArena × UInt32 :=
   | .negSucc k =>
     a.internKey { op := .intNeg, sortId := intSid, payload := .literal (natToLimbsLE (k + 1)) }
 
-/-- Intern a signed rational literal `(-1)^neg * (numMag / denMag)` (`REAL` sort). -/
+/-- Intern a signed rational literal `(-1)^neg * (numMag / denMag)` (`REAL` sort) using
+canonical `Cpc.Wire.ratToLimbsLE?` (`[sign | (pLen << 1)] ++ pLimbs ++ qLimbs`). -/
 public def internRatLit (a : DagArena) (isNeg : Bool) (numMag denMag : Nat) :
     Except String (DagArena × UInt32) := do
   if denMag == 0 then
     throw "rational literal cannot have zero denominator"
   let (a, realSid) := a.internSort .real
-  let limbs := ratMagToLimbsLE numMag denMag
+  let signedNum : Int := if isNeg then -(Int.ofNat numMag) else Int.ofNat numMag
+  let some limbsL := Wire.ratToLimbsLE? (mkRat signedNum denMag)
+    | throw "rational literal numerator limb count exceeds wire bound"
+  let limbs := limbsL.toArray
   let op : NodeOp := if isNeg && !limbs.isEmpty then .ratNeg else .ratPos
   return a.internKey { op, sortId := realSid, payload := .literal limbs }
 

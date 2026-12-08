@@ -7,8 +7,10 @@ module
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
-public import LeanQbe.T.Examples.Cpc.Wire.Decode
-public import LeanQbe.T.Examples.Cpc.Wire.Wf
+public import LeanQbe.T.Examples.Cpc.Wire.Codec
+public import LeanQbe.T.Examples.Cpc.Wire.DtWire
+public import LeanQbe.T.Examples.Cpc.Wire.AuxWire
+public import LeanQbe.T.Examples.Cpc.Wire.WfCore
 
 /-!
 # Pure Computable `CPC1` Reference Pass-1 Validator (`Cpc.Ref.Validate`)
@@ -317,7 +319,9 @@ def validateStructuralSteps (p : Prob) (c : Cert) (totNodes : Nat)
                 | some (some bodyTid) =>
                   let impShapeOk : Bool :=
                     match structuralNodeRec? p c concl.toNat with
-                    | some r => r.ar == .inline2 && r.a0 == asmTid && r.a1 == bodyTid
+                    | some r =>
+                      r.op == NodeOp.implies.toUInt16 &&
+                      r.ar == .inline2 && r.a0 == asmTid && r.a1 == bodyTid
                     | none => false
                   if impShapeOk then
                     let (facts', live') := structuralUnwind pushIdx facts live
