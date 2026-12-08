@@ -74,6 +74,7 @@ structure GatherAcc where
   (isBPArr invertJnzArr ordCmpArr opUseArr : Array Bool := #[])
   (brWArr : Array (Option (Nat × Nat × Nat)) := #[])
   (zextElideArr : Array (Option Nat) := #[])
+  (unreachLiveVars : Trie Bool := .empty)
 
 def addWeight (mult : Nat) (uses : List Nat) (ws : List (Nat × List Nat)) :
     List (Nat × List Nat) :=
@@ -143,7 +144,8 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     (jnzMap : Std.HashMap Nat JnzInfo) (blk? : Option Nat)
     (hotVars? : Option (Std.HashSet Nat) := none)
     (rematRoot : Trie Nat := .empty) (rematOpIps : Trie Bool := .empty)
-    (blkZ32 : Trie (Trie Bool) := .empty) (lazyTruncVars : Trie Bool := .empty) :
+    (blkZ32 : Trie (Trie Bool) := .empty) (lazyTruncVars : Trie Bool := .empty)
+    (inLTrieArr : Array Bool := #[]) :
     List Nat → Std.HashSet Nat → List Nat → Std.HashSet Nat → Nat → Nat → Trie Bool →
     Option (List Nat × List Nat) → List Nat → Tree → GatherAcc → GatherAcc
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .let_ lv ip nv0 ts op k, acc =>
@@ -164,22 +166,33 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let baseDi := match mulLea2NextAddVar? nv0 op k with
       | some (nv2, y) => (nv2, [y]) :: (y, [nv2]) :: acc.defInterf
       | none => acc.defInterf
-    let di :=
+    let (di, ur1) :=
       if isDistOp then
-        (nv0, union uses la) :: uses.foldl (fun d s => (s, [nv0]) :: d) baseDi
+        let ur :=
+          if !natMem nv0 la && inLTrieArr.getD nv0 false then
+            acc.unreachLiveVars.insert nv0 true
+          else acc.unreachLiveVars
+        ((nv0, union uses la) :: uses.foldl (fun d s => (s, [nv0]) :: d) baseDi, ur)
       else if !isRemOp && ts.length == 1 then
         if natMem nv0 la then
           let la' := match zextSrc? with | some zx => erase zx la | none => la
-          (nv0, la') :: baseDi
-        else baseDi
+          ((nv0, la') :: baseDi, acc.unreachLiveVars)
+        else if inLTrieArr.getD nv0 false then
+          let la' := match zextSrc? with | some zx => erase zx la | none => la
+          ((nv0, la') :: baseDi, acc.unreachLiveVars.insert nv0 true)
+        else (baseDi, acc.unreachLiveVars)
       else
         let laFor (x : Nat) := match zextSrc? with
           | some zx => if Nat.beq x nv0 then erase zx la else la
           | none => la
-        defs.foldl (fun d x =>
-          if isRemOp then (x, union defs (union (laFor x) uses)) :: d
-          else if natMem x la || Nat.ble 2 defs.length then (x, union defs (laFor x)) :: d
-          else d) baseDi
+        defs.foldl (fun (d, u) x =>
+          if isRemOp then ((x, union defs (union (laFor x) uses)) :: d, u)
+          else if natMem x la || Nat.ble 2 defs.length then
+            let u' := if !natMem x la && inLTrieArr.getD x false then u.insert x true else u
+            ((x, union defs (laFor x)) :: d, u')
+          else if inLTrieArr.getD x false then
+            ((x, union defs (laFor x)) :: d, u.insert x true)
+          else (d, u)) (baseDi, acc.unreachLiveVars)
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
     let (gDef, vDef) := splitBankArr c.banks c.flagHome banksArr flagArr defs
     let (gLv, vLv) :=
@@ -229,16 +242,18 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
         else (acc.ordCmp.insert nv0 true, acc.ordCmpArr)
       else (acc.ordCmp, acc.ordCmpArr)
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
       { acc with
         ipW, ipWArr := ipWA, ordCmp := oc, ordCmpArr := ocA, weights := ws', defInterf := di,
         affEdges := aff, gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
         defWT := dw, defWArr := dwA, zextElide := ze, zextElideArr := zeA, zextEdges := zed,
-        opUseArr := markVarsBool uses acc.opUseArr }
+        opUseArr := markVarsBool uses acc.opUseArr, unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .load lv ip x t a k, acc =>
     let la := k.lv
     let uses := dedup (c.addrDeps.getD ip (argVarIds a))
-    let di := if natMem x la then (x, la) :: acc.defInterf else acc.defInterf
+    let missUr := !natMem x la && inLTrieArr.getD x false
+    let di := if natMem x la || missUr then (x, la) :: acc.defInterf else acc.defInterf
+    let ur1 := if missUr then acc.unreachLiveVars.insert x true else acc.unreachLiveVars
     let (gUse, _) := splitBankArr c.banks c.flagHome banksArr flagArr uses
     let (gDef, vDef) := splitBankArr c.banks c.flagHome banksArr flagArr [x]
     let (gLv, _) :=
@@ -268,11 +283,12 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else (acc.defWT.insert x mult, acc.defWArr)
     let (wsU, seen1) := addSegUseW mult false uses seen acc.weights
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32' (some laBank) seen1 k
       { acc with
         ipW, ipWArr := ipWA, weights := (mult, [x]) :: wsU, defInterf := di,
         gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
-        defWT := dw, defWArr := dwA, opUseArr := markVarsBool uses acc.opUseArr }
+        defWT := dw, defWArr := dwA, opUseArr := markVarsBool uses acc.opUseArr,
+        unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .store lv ip _ v a k, acc =>
     let uses := storeVarIds c.addrDeps c.rmwDeps ip v a
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
@@ -292,7 +308,7 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let (wsU, seen1) := addSegUseW mult false uses seen acc.weights
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mult loopMult isZ32 none seen1 k
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32 none seen1 k
       { acc with
         ipW, ipWArr := ipWA, weights := wsU,
         gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
@@ -301,8 +317,10 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let defs := defVarsRange nv0 bs.length
     let la := k.lv
     let across := eraseMany defs la
-    let di := defs.foldl (fun d x =>
-      if natMem x la then (x, union defs la) :: d else d) acc.defInterf
+    let (di, ur1) := defs.foldl (fun (d, u) x =>
+      if natMem x la then ((x, union defs la) :: d, u)
+      else if inLTrieArr.getD x false then ((x, union defs la) :: d, u.insert x true)
+      else (d, u)) (acc.defInterf, acc.unreachLiveVars)
     let (ag1, av1) := match I.assignArgs as with
       | some locs =>
         addAbiArgs (tupArgsToList args) (abiIdList c.allGpr c.allVec locs) (4 * mult)
@@ -323,13 +341,14 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let cUses := mapRematVars rematRoot (tupVarIds args)
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mult loopMult isZ32' none [] k
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32' none [] k
       { acc with
         ipW, ipWArr := ipWA,
         weights := addWeight mult (defs ++ cUses) acc.weights,
         defInterf := di, abiGpr := ag2, abiVec := av2,
         callW := addWeight mult across acc.callW, loopCall := lc,
-        defWT := dw, defWArr := dwA, opUseArr := markVarsBool cUses acc.opUseArr }
+        defWT := dw, defWArr := dwA, opUseArr := markVarsBool cUses acc.opUseArr,
+        unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, _, .jnz lv ip cx _ t e, acc =>
     let (gUse, _) := splitBankArr c.banks c.flagHome banksArr flagArr [cx]
     let (gPts, gBlks, gIps) :=
@@ -431,16 +450,16 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else
         (if Nat.blt mE mT then acc.invertJnz.insert ip true else acc.invertJnz, acc.invertJnzArr)
     let acc1 := gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps
-      blkZ32 lazyTruncVars lps lpsS lr lrS mE loopMult isZ32 none [] e
+      blkZ32 lazyTruncVars inLTrieArr lps lpsS lr lrS mE loopMult isZ32 none [] e
       { acc with
         weights := (mult, [cx]) :: acc.weights, gprPts := gPts, gprPtBlks := gBlks,
         gprPtIps := gIps, brW, brWArr := brWA, invertJnz := inv, invertJnzArr := invA,
         opUseArr := markVarsBool [cx] acc.opUseArr }
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mT loopMult isZ32 none [] t acc1
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mT loopMult isZ32 none [] t acc1
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, lvBank?, seen, .skip _ _ k, acc =>
     gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-      lazyTruncVars lps lpsS lr lrS mult loopMult isZ32 lvBank? seen k acc
+      lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32 lvBank? seen k acc
   | lps, lpsS, _, _, mult, _, _, _, _, .jump _ ip j _ args, acc =>
     let (jmpW, jmpWA) :=
       if 0 < acc.jmpWArr.size then (acc.jmpW, setArr acc.jmpWArr ip mult)
@@ -494,23 +513,30 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
                opUseArr := markVarsBool eUses acc.opUseArr }
   | _, _, _, _, _, _, _, _, _, .stop _, acc => acc
   | lps, lpsS, lr, lrS, mult, loopMult, isZ32, _, seen, .group _ bs k, acc =>
-    gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32 lazyTruncVars
+    gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32 lazyTruncVars inLTrieArr
       lps lpsS lr lrS mult loopMult bs
       (gatherAtFastGo c banksArr flagArr jnzMap blk? hotVars? rematRoot rematOpIps blkZ32
-        lazyTruncVars lps lpsS lr lrS mult loopMult isZ32 none seen k acc)
+        lazyTruncVars inLTrieArr lps lpsS lr lrS mult loopMult isZ32 none seen k acc)
 
 def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
     (jnzMap : Std.HashMap Nat JnzInfo) (rematRoot : Trie Nat := .empty)
     (rematOpIps : Trie Bool := .empty) (blkZ32 : Trie (Trie Bool) := .empty)
-    (lazyTruncVars : Trie Bool := .empty) :
+    (lazyTruncVars : Trie Bool := .empty) (inLTrieArr : Array Bool := #[]) :
     List Nat → Std.HashSet Nat → List Nat → Std.HashSet Nat → Nat → Nat →
     TreeBlocks → GatherAcc → GatherAcc
   | _, _, _, _, _, _, .nil, acc => acc
   | lps, lpsS, lr, lrS, mult, loopMult, .cons l ps b bs, acc =>
     let pvars := ps.map Prod.fst
     let le := b.lv
-    let di := pvars.foldl (fun d p =>
-      if natMem p le then (p, union pvars le) :: d else d) acc.defInterf
+    let (di0, ur1) := pvars.foldl (fun (d, u) p =>
+      if natMem p le then ((p, union pvars le) :: d, u)
+      else if inLTrieArr.getD p false then ((p, union pvars le) :: d, u.insert p true)
+      else (d, u)) (acc.defInterf, acc.unreachLiveVars)
+    let di := match ur1 with
+      | .empty => di0
+      | _ =>
+        let lvL := c.lTrie.getD l []
+        lvL.foldl (fun d x => if ur1.getD x false then (x, lvL) :: d else d) di0
     let isLoop := c.loops.getD l false
     let blkLps := if c.cfg.backEdgeCoal then c.blkLoops.getD l [] else []
     let dropped := c.cfg.backEdgeCoal && !isLoop && !lps.isEmpty && lps.any (!natMem · blkLps)
@@ -559,12 +585,13 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
     let pW :=
       if !lps'.isEmpty && Nat.blt c.nGpr 12 then max (baseMult / 4) (mB / 4)
       else baseMult / 4
-    gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32 lazyTruncVars
+    gatherAtFastB c banksArr flagArr jnzMap rematRoot rematOpIps blkZ32 lazyTruncVars inLTrieArr
       lps lpsS lr lrS mult loopMult bs
       (gatherAtFastGo c banksArr flagArr jnzMap (some l) hotVars? rematRoot rematOpIps blkZ32
-        lazyTruncVars lps' lpsS' lr' lrS' mB loopMult' (blkZ32.getD l .empty) none [] b
+        lazyTruncVars inLTrieArr lps' lpsS' lr' lrS' mB loopMult' (blkZ32.getD l .empty) none [] b
         { acc with weights := addWeight pW pvars acc.weights,
-                   defInterf := di, defWT := dw, defWArr := dwA, isBP := bp, isBPArr := bpA })
+                   defInterf := di, defWT := dw, defWArr := dwA, isBP := bp, isBPArr := bpA,
+                   unreachLiveVars := ur1 })
 end
 
 def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
@@ -573,9 +600,10 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
     (blkZ32 : Trie (Trie Bool) := .empty) (lazyTruncVars : Trie Bool := .empty)
     (lps : List Nat) (lpsS : Std.HashSet Nat) (lr : List Nat) (lrS : Std.HashSet Nat)
     (mult loopMult : Nat) (isZ32 : Trie Bool) (lvBank? : Option (List Nat × List Nat))
-    (seen : List Nat) (t : Tree) (acc : GatherAcc) : GatherAcc :=
+    (seen : List Nat) (t : Tree) (acc : GatherAcc) (inLTrieArr : Array Bool := #[]) :
+    GatherAcc :=
   gatherAtFastGo c banksArr flagArr jnzMap blk? none rematRoot rematOpIps blkZ32 lazyTruncVars
-    lps lpsS lr lrS mult loopMult isZ32 lvBank? seen t acc
+    inLTrieArr lps lpsS lr lrS mult loopMult isZ32 lvBank? seen t acc
 
 @[expose] def gather {I : Isa} (c : Ctx I) (lps lr : List Nat) (mult : Nat) (isZ32 : Trie Bool)
     (t : Tree) (acc : GatherAcc) (rematRoot : Trie Nat := .empty)
@@ -585,8 +613,14 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
   let jnzMap := (preScanJnz c.loops t {}).2.2.2
   let bArr := if banksArr.isEmpty then #[] else banksArr
   let fArr := if flagArr.isEmpty then #[] else flagArr
+  let inLTrieArr :=
+    let sz := foldTrie c.lTrie 0 1 0 fun m _ xs =>
+      xs.foldl (fun a x => max a (x + 1)) m
+    if sz == 0 then #[]
+    else foldTrie c.lTrie 0 1 (Array.replicate (max sz bArr.size) false) fun a _ xs =>
+      xs.foldl (fun arr x => setArr arr x true) a
   gatherAtFast c bArr fArr jnzMap none rematRoot rematOpIps blkZ32 lazyTruncVars
-    lps (hashSetOfList lps) lr (hashSetOfList lr) mult 0 isZ32 none [] t acc
+    lps (hashSetOfList lps) lr (hashSetOfList lr) mult 0 isZ32 none [] t acc inLTrieArr
 
 /-! ## Arm-Scoped Eviction (`Cfg.armEvict`)
 
