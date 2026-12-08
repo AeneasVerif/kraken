@@ -986,10 +986,10 @@ private theorem stepCall_ct {Γ : WpEnvG LeakTrace} {as bs rs : List Ty}
     wpGen ObsSem.ct Γ Q X (.call f (as := as) (bs := bs) args k) m tr :=
   ⟨P, fun _ _ _ _ _ => False, hcall, hk, fun _ _ _ _ _ hf => False.elim hf⟩
 
-private theorem stepLet_ct {Γ : WpEnvG LeakTrace} {lrs rs : List Ty}
+private theorem stepLet_ct {Γ : WpEnvG LeakTrace} {r₀ : Ty} {lrs rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (op : Op Val lrs) {k : Tup Val lrs → Expr Val (ContG LeakTrace) rs}
-    {r : Tup Val lrs} (hdoit : OpCode.isDoitSafe op.code = true)
+    (op : Op Val (r₀ :: lrs)) {k : Tup Val (r₀ :: lrs) → Expr Val (ContG LeakTrace) rs}
+    {r : Tup Val (r₀ :: lrs)} (hdoit : OpCode.isDoitSafe op.code = true)
     (hwp : op.wp (fun v => v = r))
     (hk : wpGen ObsSem.ct Γ Q X (k r) m tr) :
     wpGen ObsSem.ct Γ Q X (.let_ op k) m tr := by

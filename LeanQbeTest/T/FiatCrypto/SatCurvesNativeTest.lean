@@ -985,8 +985,6 @@ private def mkHarnessC (fe64Text p256Text wideText : ByteArray) (o : ImgOffs) : 
   "  fiat_timer_close(&timer);\n" ++
   "  return 0;\n}\n"
 
-open LeanQbeTest.T.Common.StrUtil (runCmdIO)
-
 private def pickCC : IO String := do
   let envCc ← IO.getEnv "CC"
   let cands := match envCc with
@@ -1006,6 +1004,8 @@ private def reqEntry (img : CodeImage) (sym : String) : IO Nat := do
   | none => throw <| IO.userError s!"missing symbol {sym}"
 
 end
+
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 #eval show IO Unit from do
   let x64F := LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe64.fe64CodeImage
