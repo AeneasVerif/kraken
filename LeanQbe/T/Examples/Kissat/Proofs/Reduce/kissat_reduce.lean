@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.ReducePhases
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -596,7 +597,7 @@ private theorem red_check_compact_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
         have hm1_fl := hm1
         unfold RedWorkMem at hm1_fl
         rw [ArrSet.extract (a := .flags) (by decide)] at hm1_fl
-        simp only [arrAtom] at hm1_fl
+        simp only [arrset_simp] at hm1_fl
         sym =>
           fsteps_nogrp
           ftactic =>

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers for `kissat_rewatch_*`
@@ -50,7 +51,7 @@ public theorem rewatchMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
   have hs : ((h.set_wlen h.wlen).set_wusable h.wusable).set_oom h.oom = h := by
     cases h; simp [FullHdr.set_wlen, FullHdr.set_wusable, FullHdr.set_oom]
   rw [RewatchMem, hs]
-  simpa only [collectRewatchArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [collectRewatchArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 public theorem rewatchMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -68,7 +69,7 @@ public theorem rewatchMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
           (array (t := i32) h.level vs.level ⋆
             (array (t := i32) h.watch_vec wvec' ⋆
               (array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort'))))) := by
-    simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
     rfl
   rw [harr]
   simpa only [RewatchMem, collectRewatchHdr, sep_assoc] using hm
@@ -111,7 +112,7 @@ public theorem rewatchMem_of_push_post {hp : BitVec 64} {h : FullHdr} {vs : ArrV
           (array (t := i32) h.level vs.level ⋆
             (array (t := i32) h.watch_vec wvec' ⋆
               (array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort'))))) := by
-    simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
     rfl
   rw [harr] at hm
   simpa only [RewatchMem, collectRewatchHdr, sep_assoc] using hm

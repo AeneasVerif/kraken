@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -572,7 +573,7 @@ public theorem acReasonsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
      hpst.mrk_zero, hi.lit_mark_zero⟩
   refine hQ h' ext' vs' m' hf rfl rfl rfl rfl hi' hpst.probing_zero ?_
   rw [analyzeMem_carve_reasons, hrest_eq, ← hF hp h h' rfl rfl]
-  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
+  simpa only [h', vs', arrset_simp, sep_assoc] using hm'
 
 public theorem acHdrVoidSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} {ea : List Ty}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → F hp h = F hp h') :
@@ -765,6 +766,6 @@ public theorem acResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
   refine hQ mrk' m' hi' ?_
   change (AnalyzeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [analyzeMem_carve_reset, hrest_eq, ← hF hp h h' rfl rfl]
-  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
+  simpa only [h', vs', arrset_simp, FullHdr.set_min_clr_len, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

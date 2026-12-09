@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -120,7 +121,7 @@ private theorem arrLensOk_upd_gu {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk 
     rw [expectedArrLen_congr_cfg (FullHdr.CfgEq.refl _) a]
     cases a <;> first
       | exact absurd ha (by decide)
-      | (simp only [ArrVals.get, expectedArrLen]; exact hgu)
+      | (simp only [arrset_simp]; exact hgu)
       | exact hlen _ ha
 
 private theorem guPres_trans {a b c : List (BitVec 32)}
@@ -434,7 +435,7 @@ public theorem kissat_decide_core_wp_framed
                     have hch_div1_pt : chosen.toNat / 1 < vs2.phases_target.length := by
                       rw [Nat.div_one]; omega
                     have hm2_sep := hm2'
-                    simp only [decideArrs, ArrSet, ArrSet.sepL, List.map, arrAtom] at hm2_sep
+                    simp only [decideArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp] at hm2_sep
                     clear hm2'
                     let MemEq : BitVec 8 → Mem 64 → Prop := fun _ m' => m' = m2
                     let LitInv : BitVec 32 → Mem 64 → Prop := fun lit m' =>
@@ -579,7 +580,7 @@ public theorem kissat_decide_core_wp_framed
                                                     rw [hdv_nl]
                                                   dsimp only [vs3, h3]
                                                   simp only [decideArrs, ArrSet, ArrSet.sepL,
-                                                    List.map, arrAtom]
+                                                    List.map, arrset_simp]
                                                   rw [← hft_eq, ← hfd_eq]
                                                   framecalc
                                                 · intro flags' unass' phases' m4 hfll hphl _ _ _

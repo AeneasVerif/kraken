@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -568,7 +569,7 @@ private theorem prepPostProp_wp {Γ : Env}
                   swpSchedRegion h2 ⋆ F hp h2 ⋆ R)) m2 := by
             have hm2' := hm2
             rw [ArrSet.carve [.level, .values] (by decide) preprocessArrs_nodup (by decide)] at hm2'
-            simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm2'
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2'
             framecalc using hm2'
           clear hm2 hm2_pre
           sym =>

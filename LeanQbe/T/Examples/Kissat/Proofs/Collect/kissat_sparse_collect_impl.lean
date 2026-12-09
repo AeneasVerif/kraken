@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPostCopy
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -217,8 +218,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact ArrVals.get_set_ne vs hne arC)
     rw [ArrSet.carve [.arena] hsub_ar hnd_col hnd_ar1, ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hmA
   have hmL_carve :
       (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆ ArrSet h arenaRest vs ⋆ R) mC := by
@@ -227,8 +227,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact ArrVals.get_set_ne vs hne arL)
     rw [ArrSet.carve [.arena] hsub_ar hnd_col hnd_ar1, ← hrest_eq] at hmL
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set] at hmL
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmL
     framecalc using hmL
   have hlenL : ArrLensOk h sparseCollectArrs (vs.set .arena arL) :=
     col_arrLensOk_set hlen (a := .arena) harL_l
@@ -334,8 +333,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
   have hm_ar : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       ArrSet h arenaRest vs ⋆ R) m := by
     rw [ArrSet.carve [.arena] (by decide) sparseCollectArrs_nodup (by decide)] at hm
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get] at hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
     framecalc using hm
   refine wp_while_break_state
     (fun ((p, cnt, gw, ok) : Nat × Nat × Nat × Bool) =>
@@ -1572,8 +1570,7 @@ private theorem sweepLoop_loads_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next
   have harL_l : vsL.arena.length = hL.arena_cap.toNat := hlenL .arena (by decide)
   have hmL_carve := hmL
   rw [ArrSet.carve [.arena] (by decide) sparseCollectArrs_nodup (by decide)] at hmL_carve
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get] at hmL_carve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmL_carve
   rw [← hL_ar]
   sym =>
     fsteps_nogrp

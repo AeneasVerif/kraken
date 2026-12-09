@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -127,7 +128,7 @@ public theorem kissat_restart_wp_framed
               hvs03_core.level hvs03_core.reason hvs03_core.trail hvs03_core.trail_pos
               hvs03_core.frame_trail hvs03_core.arena hvs03_core.watch_vec hvs03_core.watch_stk
             have hm3_sep := hm3'
-            simp only [restartArrs, ArrSet, ArrSet.sepL, List.map, arrAtom] at hm3_sep
+            simp only [restartArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp] at hm3_sep
             let ReuseInv : BitVec 64 → Mem 64 → Prop := fun reuse m' =>
               reuse.toNat ≤ h3.cur_level.toNat ∧ m' = m3
             sym =>

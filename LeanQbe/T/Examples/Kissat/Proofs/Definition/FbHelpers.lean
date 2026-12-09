@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure, Semantic, & Framing Helpers for Definition DFb (`Proofs.Definition.FbHelpers`)
@@ -361,7 +362,7 @@ public theorem arrSet_fbWork_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [fbWorkArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [fbWorkArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_carve_unit_work (h : FullHdr) (vs : ArrVals) :
     ArrSet h defUnitArrs vs =

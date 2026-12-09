@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -174,7 +175,7 @@ public theorem kissat_factor_update_literal_wp (Γ : Env)
     · ftactic =>
         rw [hmask]
         fcall! hCount
-        simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
+        simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
           at hm
         sym =>
           fsteps_nogrp
@@ -196,8 +197,8 @@ public theorem kissat_factor_update_literal_wp (Γ : Env)
                       (array (t := i32) h.watch_vec vs.watch_vec ⋆ (array (t := i32) h.repr rp' ⋆
                         (array (t := i32) h.tarjan_mark tm' ⋆
                           array (t := i32) h.tarjan_reach tr'))) := by
-                    simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
-                      ArrVals.set]
+                    simp only [factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+                      sep_emp]
                   rw [harr]
                   simpa only [UpdMem, sep_assoc] using hm'
               · intro J hJ

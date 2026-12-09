@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -379,7 +380,7 @@ public theorem tryLit_expectedArrLen_congr {h h' : FullHdr} (hc : h.CfgEq h')
   have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hc
   have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hc
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
-  cases a <;> simp only [expectedArrLen, hmv, hmd, hac, hwc, hdc, hrc, hec, hsc]
+  cases a <;> simp only [arrset_simp, hmv, hmd, hac, hwc, hdc, hrc, hec, hsc]
 
 public theorem tryLit_arrLensOk_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h')
     {as : List ArrayFieldTag} {vs : ArrVals}
@@ -399,7 +400,7 @@ public theorem tryLit_arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs 
   intro b hb
   by_cases hba : b = a
   · subst hba
-    cases b <;> simpa [ArrVals.set, ArrVals.get] using hlen
+    simpa only [ArrVals.get_set_self] using hlen
   · have hget : (vs.set a xs).get b = vs.get b := ArrVals.get_set_ne vs hba xs
     rw [hget]
     exact hal b hb
@@ -558,17 +559,17 @@ public theorem tryLitCountedInv_init {h : FullHdr} {vs : ArrVals}
   · intro r hr
     have hr0 : r = 0 := by omega
     subst hr0
-    simp only [ArrVals.set, hsb0, Option.getD_some]
+    simp only [arrset_simp, hsb0, Option.getD_some]
     exact ⟨hf0, hlm'⟩
   · intro l hl
     by_cases hlf : l = f0.toNat
     · subst hlf
       refine Or.inr ⟨hlm', 0, by omega, ?_⟩
-      simp [ArrVals.set, hsb0]
+      simp [arrset_simp, hsb0]
     · refine Or.inl ?_
       have hget : (vs.lit_mark.set f0.toNat 1#8)[l]? = vs.lit_mark[l]? :=
         List.getElem?_set_ne (Ne.symm hlf)
-      simpa [ArrVals.set, hget] using hlm l hl
+      simpa [arrset_simp, hget] using hlm l hl
 
 public theorem tryLitCountedInv_congr_scan {h h' : FullHdr} {vs vs' : ArrVals} {step : Nat}
     (hcv : h'.cur_vars = h.cur_vars) (hmv : h'.max_vars = h.max_vars)
@@ -628,14 +629,14 @@ public theorem tryLitCountedInv_step {h : FullHdr} {vs : ArrVals} {step : Nat}
   · intro l hl
     by_cases hlb : l = best_lit.toNat
     · subst hlb
-      refine Or.inr ⟨by simp [ArrVals.set, hlm_get], step, by omega, ?_⟩
-      simp [ArrVals.set, hsb_new]
+      refine Or.inr ⟨by simp [arrset_simp, hlm_get], step, by omega, ?_⟩
+      simp [arrset_simp, hsb_new]
     · have hget : (vs.lit_mark.set best_lit.toNat 1#8)[l]? = vs.lit_mark[l]? :=
         List.getElem?_set_ne (Ne.symm hlb)
       rcases hc.2 l hl with h0 | ⟨h1, r, hr, hreq⟩
-      · exact Or.inl (by simpa [ArrVals.set, hget] using h0)
-      · refine Or.inr ⟨by simpa [ArrVals.set, hget] using h1, r, by omega, ?_⟩
-        simpa [ArrVals.set, hsb_prev r hr] using hreq
+      · exact Or.inl (by simpa [arrset_simp, hget] using h0)
+      · refine Or.inr ⟨by simpa [arrset_simp, hget] using h1, r, by omega, ?_⟩
+        simpa [arrset_simp, hsb_prev r hr] using hreq
 
 public theorem tryLitCountedInv_to_scan_pre {h : FullHdr} {vs : ArrVals} {step : Nat}
     (hc : TryLitCountedInv h vs step) :
@@ -687,7 +688,7 @@ public theorem tryLitClearInv_step {h : FullHdr} {vs : ArrVals} {ci step : Nat}
   · have hget : (vs.lit_mark.set l 0#8)[k]? = vs.lit_mark[k]? :=
       List.getElem?_set_ne (Ne.symm hkl)
     have hne' : vs.lit_mark[k]?.getD 0#8 ≠ 0#8 := by
-      simpa [ArrVals.set, hget] using hne
+      simpa [arrset_simp, hget] using hne
     rcases hc.2 k hk hne' with ⟨r, hge, hr, hreq⟩
     have hne_r : r ≠ ci := by
       intro hrc
@@ -771,7 +772,7 @@ public theorem tryLitRow0Inv_push {F_cur : List (List Nat)} {h : FullHdr}
   · have hne : 4 * sc + m ≠ 4 * sc + r0n := by omega
     have hget : (vs.scratch_buf.set (4 * sc + r0n) w)[4 * sc + m]? =
         vs.scratch_buf[4 * sc + m]? := List.getElem?_set_ne (Ne.symm hne)
-    simpa [ArrVals.set, hget] using hinv m hmr
+    simpa [arrset_simp, hget] using hinv m hmr
   · have hmeq : m = r0n := by omega
     rw [hmeq]
     have hself : (vs.scratch_buf.set (4 * sc + r0n) w)[4 * sc + r0n]? = some w :=
@@ -934,11 +935,11 @@ public theorem tryLit_row0_init_matrix {F_cur : List (List Nat)} {h : FullHdr}
   have h4sc32 : 4 * sc < 2 ^ 32 := by omega
   have hr32 : r0n < 2 ^ 32 := by omega
   have hs0' : (vs'.scratch_buf[0]?.getD 0#32).toNat = f0.toNat := by
-    simp [vs', ArrVals.set, hs0]
+    simp [vs', arrset_simp, hs0]
   have hs1' : (vs'.scratch_buf[sc]?.getD 0#32).toNat = 4 * sc := by
-    simp [vs', ArrVals.set, hs1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h4sc32]
+    simp [vs', arrset_simp, hs1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h4sc32]
   have hs2' : (vs'.scratch_buf[2 * sc]?.getD 0#32).toNat = r0n := by
-    simp [vs', ArrVals.set, hs2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr32]
+    simp [vs', arrset_simp, hs2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr32]
   constructor
   · refine ⟨hsc_eq ▸ hsc_pos, Nat.le_refl 1, hsc_eq ▸ hsc_pos, by rw [← hsc_eq]; omega, hbump, ?_⟩
     intro r hr

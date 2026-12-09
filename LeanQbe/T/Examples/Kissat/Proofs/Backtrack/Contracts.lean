@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_conflict
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Backtrack` (`Proofs.Backtrack.Contracts`)
@@ -70,7 +71,7 @@ private theorem deactivateArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
         array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.heap vs.heap ⋆
         array (t := i32) h.pos vs.pos ⋆ array64 h.score vs.score) := by
-  simp only [deactivateArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [deactivateArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem assignArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h assignArrs vs =
@@ -78,7 +79,7 @@ private theorem assignArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
         array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
         array (t := i32) h.trail_pos vs.trail_pos) := by
-  simp only [assignArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [assignArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem assignDeactArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h assignDeactArrs vs =
@@ -89,13 +90,13 @@ private theorem assignDeactArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
         array64 h.score vs.score) := by
-  simp only [assignDeactArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [assignDeactArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem savePhasesArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h savePhasesArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i8) h.phases_target vs.phases_target ⋆
         array (t := i8) h.phases_best vs.phases_best) := by
-  simp only [savePhasesArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [savePhasesArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem backtrackRawArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h backtrackRawArrs vs =
@@ -105,7 +106,7 @@ private theorem backtrackRawArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
         array64 h.score vs.score) := by
-  simp only [backtrackRawArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [backtrackRawArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem backtrackArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h backtrackArrs vs =
@@ -116,7 +117,7 @@ private theorem backtrackArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
         array64 h.score vs.score) := by
-  simp only [backtrackArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [backtrackArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 2. Shared Assignment Predicates (`assign*` / `assignAtLevel*`) -/
 

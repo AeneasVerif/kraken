@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Heap` (`Proofs.Heap.Contracts`)
@@ -36,7 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Heap
 
 private theorem heapMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
     HeapMem hp h vs.heap vs.pos vs.score = (Eq (h.At hp) ⋆ ArrSet h heapArrs vs) := by
-  simp only [HeapMem, heapArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [HeapMem, heapArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 /-- Canonical `ArrContract` for `kissat_push_heap(h, v)`. -/
 @[expose] public def pushHeapC : ArrContract [i64, i32] [] Unit where

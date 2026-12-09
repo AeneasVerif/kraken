@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers, Invariants & `ArrSet` Carves for `Proofs.Analyze` (`Proofs.Analyze.Basic`)
@@ -1089,7 +1090,7 @@ public theorem analyzeReasonsMem_eq_arrSet (hp : BitVec 64) (h : FullHdr)
     AnalyzeReasonsMem hp h ext vs.mark vs.level vs.reason vs.tmp_lits vs.arena vs.work_stk1 =
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reasonsArrays vs) := by
   dsimp only [AnalyzeReasonsMem]
-  simp only [reasonsArrays, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [reasonsArrays, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem restoreBumpMem_carve_focus (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -1101,7 +1102,7 @@ public theorem restoreBumpMem_carve_focus (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := restoreBumpArrays) (vs := vs) restoreFocusTags
     (by decide) restoreBumpArrays_nodup (by decide)
   dsimp only [RestoreBumpMem]; rw [hc]
-  simp only [restoreFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, restoreRestTags,
+  simp only [restoreFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, restoreRestTags,
     sep_assoc]
 
 public theorem restoreBumpMem_carve_reset (hp : BitVec 64) (h : FullHdr)
@@ -1113,7 +1114,8 @@ public theorem restoreBumpMem_carve_reset (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := restoreBumpArrays) (vs := vs) resetFocusTags
     (by decide) restoreBumpArrays_nodup (by decide)
   dsimp only [RestoreBumpMem]; rw [hc]
-  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, restoreResetRestTags]
+  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    restoreResetRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 
@@ -1129,8 +1131,8 @@ public theorem failedLitMem_carve_focus (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := failedLitArrays) (vs := vs) failedLitFocusTags
     (by decide) failedLitArrays_nodup (by decide)
   dsimp only [FailedLitMem]; rw [hc]
-  simp only [failedLitFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, failedLitRestTags,
-    sep_assoc]
+  simp only [failedLitFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    failedLitRestTags, sep_assoc]
 
 public theorem failedLitMem_carve_bump (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -1150,7 +1152,8 @@ public theorem failedLitMem_carve_reset (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := failedLitArrays) (vs := vs) resetFocusTags
     (by decide) failedLitArrays_nodup (by decide)
   dsimp only [FailedLitMem]; rw [hc]
-  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, failedLitResetRestTags]
+  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    failedLitResetRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 
@@ -1185,8 +1188,8 @@ public theorem analyzeMem_carve_coreFocus (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := analyzeArrays) (vs := vs) analyzeCoreFocusTags
     (by decide) analyzeArrays_nodup (by decide)
   dsimp only [AnalyzeMem]; rw [hc]
-  simp only [analyzeCoreFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, analyzeCoreRestTags,
-    sep_assoc]
+  simp only [analyzeCoreFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    analyzeCoreRestTags, sep_assoc]
 
 public theorem analyzeMem_carve_oneLit (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -1250,7 +1253,8 @@ public theorem analyzeMem_carve_minShrink (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := analyzeArrays) (vs := vs) minShrinkTags
     minShrinkTags_subset_analyze analyzeArrays_nodup minShrinkTags_nodup
   dsimp only [AnalyzeMem]; rw [hc]
-  simp only [minShrinkTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, analyzeMinShrinkRestTags]
+  simp only [minShrinkTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    analyzeMinShrinkRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 
@@ -1263,7 +1267,8 @@ public theorem analyzeMem_carve_reset (hp : BitVec 64) (h : FullHdr)
   have hc := ArrSet.carve (h := h) (as := analyzeArrays) (vs := vs) resetFocusTags
     (by decide) analyzeArrays_nodup (by decide)
   dsimp only [AnalyzeMem]; rw [hc]
-  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, analyzeResetRestTags]
+  simp only [resetFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    analyzeResetRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 

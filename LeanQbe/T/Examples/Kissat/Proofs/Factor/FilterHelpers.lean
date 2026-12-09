@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.BvaHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc
 
@@ -713,7 +714,7 @@ public theorem filterMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorFilterRowArrs vs ⋆ R) m) :
     FilterMem hp h vs.lit_mark vs.watch_vec vs.repr vs.arena vs.watch_stk vs.scratch_buf R m := by
-  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrAtom, List.map] at hm
+  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
   dsimp only [FilterMem]
   framecalc
 
@@ -723,8 +724,8 @@ public theorem filterMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       vs.watch_stk sb R m) :
     (Eq ((h.set_ant_sz ant).At hp) ⋆
       ArrSet (h.set_ant_sz ant) factorFilterRowArrs (vs.set .scratch_buf sb) ⋆ R) m := by
-  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-    FullHdr.set_ant_sz, ArrVals.set]
+  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+    FullHdr.set_ant_sz]
   dsimp only [FilterMem, FullHdr.set_ant_sz] at hm
   framecalc
 
@@ -735,7 +736,7 @@ public theorem filterMem_to_matchLarge {hp : BitVec 64} {h : FullHdr} {vs : ArrV
       (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.repr vs.repr ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.scratch_buf sb ⋆
         R)) m := by
-  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, ArrVals.set]
+  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map]
   dsimp only [FilterMem] at hm
   framecalc
 
@@ -746,7 +747,7 @@ public theorem filterMem_from_matchLarge {hp : BitVec 64} {h : FullHdr} {vs : Ar
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.scratch_buf sb ⋆
         R)) m) :
     FilterMem hp h lm vs.watch_vec vs.repr ar vs.watch_stk sb R m := by
-  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, ArrVals.set] at hm
+  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
   dsimp only [FilterMem]
   framecalc
 

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_sort
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
@@ -119,7 +120,9 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
   have hmv := hb.max_vars_lt; unfold dimacsBound at hmv
   have hcv := hb.cur_vars_le
   have hws1_len0 : vs_c.work_stk1.length = 2 * h_c.max_vars.toNat := by
-    change (vs_c.get .work_stk1).length = _; rw [hl .work_stk1 (by decide)]; simp [expectedArrLen]
+    change (vs_c.get .work_stk1).length = _
+    rw [hl .work_stk1 (by decide)]
+    simp only [arrset_simp]
   dsimp only [trRedCollectSortExpr]
   refine wp_while_state
     (α := BitVec 64 × BitVec 64 × List (BitVec 32))
@@ -149,9 +152,10 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
     have hcx_cur : Ctx hp h_c (vs_c.set .work_stk1 ws1) R_ctx_c :=
       hCtx.set_work_stk1 hlen_ws1 hcx
     dsimp only [RedMem] at hmv_mem
-    rw [ArrSet.carve [.flags, .work_stk1] (by decide) transReductionArrs_nodup (by decide)]
-      at hmv_mem
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hmv_mem
+    rw [ArrSet.carve [.flags, .work_stk1] (by decide) transReductionArrs_nodup (by decide),
+      ArrSet.set_of_not_mem (as := transReductionArrs.filter (· ∉ [.flags, .work_stk1]))
+        (a := .work_stk1) (by decide) ws1] at hmv_mem
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hmv_mem
     rw [hflg_eq', hws1_eq'] at hmv_mem
     sym =>
       fsteps_nogrp
@@ -163,7 +167,7 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
           have hpn1_bv : (pn + 1#64).toNat = pn.toNat + 1 := tr_bv64_add1 (by omega)
           have hv_flen : v.toNat < vs_c.flags.length := by
             change v.toNat < (vs_c.get .flags).length
-            rw [hl .flags (by decide)]; simp [expectedArrLen]; omega
+            rw [hl .flags (by decide)]; simp only [arrset_simp]; omega
           have hv_idx : (v * 4#64).toNat / 4 = v.toNat := by bv_omega
           have hpn_wlen : pn.toNat < ws1.length := by omega
           have hpn_idx : (pn * 4#64).toNat / 4 = pn.toNat := by bv_omega
@@ -184,20 +188,12 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
             have h_mem_back : RedMem hp h_c ext0 (vs_c.set .work_stk1 ws1) R_ctx_c R mv := by
               dsimp only [RedMem]
               rw [ArrSet.carve [.flags, .work_stk1] (by decide) transReductionArrs_nodup
-                (by decide)]
-              simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+                (by decide),
+                ArrSet.set_of_not_mem (as := transReductionArrs.filter (· ∉ [.flags, .work_stk1]))
+                  (a := .work_stk1) (by decide) ws1]
+              simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
               rw [hflg_eq', hws1_eq']
               exact hmv_mem
-            have h_arr_f : (vs_c.set .work_stk1 ws1).flags = vs_c.flags := rfl
-            have h_arr_w : (vs_c.set .work_stk1 ws1).work_stk1 = ws1 := rfl
-            have h_arr_rest :
-                ArrSet h_c (transReductionArrs.filter (· ∉ [.flags, .work_stk1]))
-                  (vs_c.set .work_stk1 ws1) =
-                ArrSet h_c (transReductionArrs.filter (· ∉ [.flags, .work_stk1])) vs_c :=
-              ArrSet.set_of_not_mem (h := h_c)
-                (as := transReductionArrs.filter (· ∉ [.flags, .work_stk1]))
-                (vs := vs_c) (a := .work_stk1) (by decide) ws1
-            rw [h_arr_f, h_arr_w, h_arr_rest] at hmv_mem
             dsimp only
             sym =>
               fsteps_nogrp
@@ -228,19 +224,21 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
                   exact hJnext (pn + 1#64, ws1') m_w ⟨by rw [hpn1_bv]; omega, hlen', hlt', by
                     dsimp only [RedMem]
                     rw [ArrSet.carve [.flags, .work_stk1] (by decide)
-                      transReductionArrs_nodup (by decide)]
-                    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-                    rw [hflg_eq', hws1_eq', h_rest_w']
+                      transReductionArrs_nodup (by decide), h_rest_w']
+                    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+                    rw [hflg_eq', hws1_eq']
                     rw [hpk_eq] at hm_w'
-                    simp only [FullHdr.At, ArrVals.set] at hm_w' ⊢
+                    simp only [FullHdr.At, arrset_simp] at hm_w' ⊢
                     exact hm_w'⟩
               · ftactic =>
                   exact hJnext (pn, ws1) mv ⟨by omega, hlen_ws1, hlt_ws1, h_mem_back⟩
       · ftactic =>
           have h_mem_back : RedMem hp h_c ext0 (vs_c.set .work_stk1 ws1) R_ctx_c R mv := by
             dsimp only [RedMem]
-            rw [ArrSet.carve [.flags, .work_stk1] (by decide) transReductionArrs_nodup (by decide)]
-            simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+            rw [ArrSet.carve [.flags, .work_stk1] (by decide) transReductionArrs_nodup (by decide),
+              ArrSet.set_of_not_mem (as := transReductionArrs.filter (· ∉ [.flags, .work_stk1]))
+                (a := .work_stk1) (by decide) ws1]
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
             rw [hflg_eq', hws1_eq']
             exact hmv_mem
           have hv_eq : v.toNat = h_c.cur_vars.toNat := by

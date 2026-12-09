@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -146,8 +147,8 @@ public theorem propInnerInv_write_bin {mode : PropSearchMode} {F0 : CNF Nat}
         no_large := fun hnol => by
           simpa only [hp1, hq1] using
             innerNoLarge_bin_keep (inv.no_large hnol) inv.split_w inv.not_lt hp_lt hw0 hbin
-        split_w := by simpa only [ArrVals.set, hp1, hq1] using hsw'
-        split_pairs := by simpa only [ArrVals.set, hp1, hq1] using hsp'
+        split_w := by simpa only [arrset_simp, hp1, hq1] using hsw'
+        split_pairs := by simpa only [arrset_simp, hp1, hq1] using hsp'
         del_ok := inv.del_ok
         other_wlp := otherWlp_write_slice inv.split_w.layout inv.split_w.off_eq inv.split_w.sz_eq
           inv.not_lt inv.split_w.q_ge (by omega) inv.other_wlp
@@ -194,7 +195,7 @@ private theorem arrSet_carve_vals_wstk {ctx : PropStaticCtx} {hMem h : FullHdr} 
         R)) m := by
   rw [ArrSet.carve [.values, .watch_stk] (by decide) propSearchArrs_nodup (by decide)] at hm
   rw [ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [arrset_simp] at hm
   rw [← hvals, ← hwstk] at hm
   framecalc
 
@@ -210,7 +211,7 @@ private theorem arrSet_pack_vals_wstk {ctx : PropStaticCtx} {hMem h : FullHdr} {
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.values, .watch_stk]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
   rw [hrem, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [arrset_simp]
   rw [← hvals, ← hwstk]
   framecalc
 
@@ -664,7 +665,7 @@ public theorem innerBinStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                 have h0 := inv_w.no_large hnol
                 dsimp only [InnerNoLarge, vs_w] at h0 ⊢
                 rw [hend_eq] at h0
-                simpa only [show h'.cur_vars = h.cur_vars from rfl, ArrVals.set] using h0
+                simpa only [show h'.cur_vars = h.cur_vars from rfl, arrset_simp] using h0
               split_w := by
                 have hc_eq : h'.cur_vars = h.cur_vars := rfl
                 have ha_eq : h'.arena_len = h.arena_len := rfl

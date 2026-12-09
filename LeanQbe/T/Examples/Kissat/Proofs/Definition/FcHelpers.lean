@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure & Frame Helpers for Definition DFc (`Proofs.Definition.FcHelpers`)
@@ -155,7 +156,7 @@ public theorem arrSet_defExtract_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [defExtractArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [defExtractArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_carve_extract_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h defExtractArrs vs =

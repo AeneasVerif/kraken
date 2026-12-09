@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -50,7 +51,7 @@ private theorem pickMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorPickCandArrs vs ⋆ R) m) :
     PickMem hp h vs.repr vs.wsort vs.work_stk1 R m := by
-  simpa only [PickMem, factorPickCandArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [PickMem, factorPickCandArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 private theorem pickMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -60,7 +61,7 @@ private theorem pickMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have harr : ArrSet h factorPickCandArrs (vs.set .wsort ws') =
       (array (t := i32) h.repr vs.repr ⋆
         (array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 vs.work_stk1)) := by
-    simp only [factorPickCandArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [factorPickCandArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [PickMem, sep_assoc] using hm
 

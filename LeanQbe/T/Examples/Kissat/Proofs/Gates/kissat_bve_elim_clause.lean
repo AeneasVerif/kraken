@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -157,7 +158,7 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
   have hss_len : ss0.length = h.max_vars.toNat := hlen .sim_sig (by decide)
   have hscr_len : scr0.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
   rw [bveElimClauseArrs] at hm0
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
   unfold Func.wp kissat_bve_elim_clause_body
   sym =>
     fsteps_nogrp
@@ -166,7 +167,7 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
           (bveFlagsRel_refl vals0 fl0) (gateClausesMarkedGarb_refl _ ar0)
           ⟨rfl, fun _ _ _ => rfl⟩ hhidx ?_
         rw [bveElimClauseArrs]
-        simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+        simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
         framecalc
     · ftactic =>
         let hdr := ar0[cr.toNat]'(by omega)
@@ -459,7 +460,7 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
                           refine hQ h2f vsf _ hrel02_rest hlenf rfl rfl rfl rfl rfl hfl_rel hgarb
                             hscr_fr hhidx_le ?_
                           rw [bveElimClauseArrs]
-                          simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+                          simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
                           dsimp only [vsf, ArrVals.set, h2f]
                           framecalc
               · intro J hJ
