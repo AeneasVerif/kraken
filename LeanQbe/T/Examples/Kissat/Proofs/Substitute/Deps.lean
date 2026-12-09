@@ -570,8 +570,9 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substElimArrs vs ∧
       SubstCoreInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
-      ucnt.toNat ≤ h.max_vars.toNat ∧
-      UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
+      (ucnt ≠ 0xFFFFFFFFFFFFFFFF#64 →
+        ucnt.toNat ≤ h.max_vars.toNat ∧
+        UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat) ∧
       (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
@@ -600,8 +601,10 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
       SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.cur_level = 0#64 ∧
-      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧ ucnt.toNat ≤ h.max_vars.toNat ∧
-      UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      (ucnt ≠ 0xFFFFFFFFFFFFFFFF#64 →
+        ucnt.toNat ≤ h.max_vars.toNat ∧
+        UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat) ∧
       (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → HFr h h' → SubstHdrBounds h' →
@@ -692,6 +695,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
+        ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →
         ((∀ l < 2 * h.cur_vars.toNat,
           arenaWatchLargePairs vs.watch_stk
@@ -724,6 +728,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         ArrLensOk h' substArrs vs' →
         SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
         h'.cur_level = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
+        ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →
         ((∀ l < 2 * h.cur_vars.toNat,
           arenaWatchLargePairs vs.watch_stk

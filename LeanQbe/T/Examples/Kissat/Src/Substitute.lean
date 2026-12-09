@@ -150,6 +150,28 @@ u64 kissat_determine_representatives(FullHdr *h) {
 }
 
 bool kissat_substitute_eliminate_vars(FullHdr *h, u64 ucnt) {
+  u32 *repr = (u32 *)h->repr; u32 *fl = (u32 *)h->flags;
+  u64 cv = h->cur_vars;
+  if (ucnt == 0xFFFFFFFFFFFFFFFFULL) {
+    u64 v = 0ULL;
+    while (v < cv) {
+      if ((fl[v] & FL_ACTIVE) != 0u) {
+        u32 lit = (u32)(v << 1); u32 rep = repr[lit];
+        if (rep != lit) {
+          if (h->extend_len + 4ULL <= h->extend_cap) {
+            kissat_weaken_binary(h, lit ^ 1u, rep);
+            kissat_weaken_binary(h, lit, rep ^ 1u);
+            kissat_deactivate_variable(h, (u32)v, FL_SUBST);
+            h->subst_cnt = h->subst_cnt + 1ULL;
+          } else {
+            repr[lit] = lit; repr[lit ^ 1u] = lit ^ 1u;
+          }
+        }
+      }
+      v = v + 1ULL;
+    }
+    return true;
+  }
   u32 *units = (u32 *)h->shrink_stk;
   u64 k = 0ULL;
   while (k < ucnt) {
@@ -157,17 +179,14 @@ bool kissat_substitute_eliminate_vars(FullHdr *h, u64 ucnt) {
     k = k + 1ULL;
   }
   if (kissat_search_propagate(h) == 1ULL || h->inconsistent != 0ULL) { return false; }
-  u32 *repr = (u32 *)h->repr; u32 *fl = (u32 *)h->flags;
-  u64 cv = h->cur_vars; u64 v = 0ULL;
+  u64 rem = (h->extend_cap > h->extend_len) ? (h->extend_cap - h->extend_len) : 0ULL;
+  u64 eq_cnt = 0ULL; u64 v = 0ULL;
   while (v < cv) {
     if ((fl[v] & FL_ACTIVE) != 0u) {
       u32 lit = (u32)(v << 1); u32 rep = repr[lit];
       if (rep != lit) {
-        if (h->extend_len + 4ULL <= h->extend_cap) {
-          kissat_weaken_binary(h, lit ^ 1u, rep);
-          kissat_weaken_binary(h, lit, rep ^ 1u);
-          kissat_deactivate_variable(h, (u32)v, FL_SUBST);
-          h->subst_cnt = h->subst_cnt + 1ULL;
+        if (rem >= 4ULL) {
+          rem = rem - 4ULL; eq_cnt = eq_cnt + 1ULL;
         } else {
           repr[lit] = lit; repr[lit ^ 1u] = lit ^ 1u;
         }
@@ -175,6 +194,7 @@ bool kissat_substitute_eliminate_vars(FullHdr *h, u64 ucnt) {
     }
     v = v + 1ULL;
   }
+  h->res_sz = eq_cnt;
   return true;
 }
 
@@ -421,7 +441,7 @@ u64 kissat_substitute(FullHdr *h) {
     u64 r_ticks = h->ant_sz;
     if (h->inconsistent != 0ULL) { return 20ULL; }
     if (!kissat_substitute_eliminate_vars(h, ucnt)) { return 20ULL; }
-    bool any_sub = (ucnt > 0ULL || h->subst_cnt > before);
+    bool any_sub = (ucnt > 0ULL || h->res_sz > 0ULL);
     if (round > 0ULL && !any_sub) { break; }
     if (round == 0ULL || any_sub) {
       if (!kissat_substitute_binaries(h)) { return 20ULL; }
@@ -430,6 +450,7 @@ u64 kissat_substitute(FullHdr *h) {
     if (h->oom != 0ULL) { break; }
     if (!kissat_substitute_clauses(h)) { return 20ULL; }
     if (h->oom != 0ULL) { break; }
+    if (!kissat_substitute_eliminate_vars(h, 0xFFFFFFFFFFFFFFFFULL)) { return 20ULL; }
     if (h->subst_cnt == before && h->unassigned == before_unass) { break; }
     round = round + 1ULL;
     if (!complete && r_ticks > sub_lim) { break; }

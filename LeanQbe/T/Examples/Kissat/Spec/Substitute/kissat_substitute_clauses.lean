@@ -47,6 +47,7 @@ tautological, or `≤ 2`-literal clauses garbage (recording units and calling
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
+        ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →
         ((∀ l < 2 * h.cur_vars.toNat,
           arenaWatchLargePairs vs.watch_stk

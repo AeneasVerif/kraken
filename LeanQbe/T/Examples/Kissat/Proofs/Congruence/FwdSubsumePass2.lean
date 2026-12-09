@@ -98,30 +98,33 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
     (hp pW2 : V i64) (msz cref lr : V i32) (cRed canP anyP : V .bool)
     (wstkC : V i64) (Jo2 : L [i64, .bool, .bool]) : Expr V L [i64] :=
   .jnz (.var canP)
-    (.group (sig := [[i32]]) (fun _Jt => .cons (fun pt =>
-        .let_ ⟨.or i32, (.imm 536870912, (.var pt.1, ()))⟩ fun w1 =>
-        .let_ ⟨.and i32, (.var msz, (.imm 536870911, ()))⟩ fun w2 =>
-        .let_ ⟨.or i32, (.var w1.1, (.var w2.1, ()))⟩ fun w0p =>
-        .group (sig := [[i64, .bool, .bool]]) (fun _Jw => .cons (fun pw =>
-           .jump Jo2 (.var pw.1, (.var pw.2.1, (.var pw.2.2.1, ())))) .nil) fun Jw =>
-        .call "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-          (Arg.var hp, (Arg.var lr, (Arg.var w0p.1, (Arg.var cref, (Arg.imm 2, ())))))
-          fun pok =>
-        .jnz (.var pok.1)
-          (.let_ ⟨.add i64, (.var hp, (.imm 120, ()))⟩ fun pw1 =>
-           .load i64 (.var pw1.1) fun wstk' =>
-           .let_ ⟨.zext 32 64, (.var lr, ())⟩ fun pr1 =>
-           .let_ ⟨.mul i64, (.var pr1.1, (.imm 4, ()))⟩ fun pr2 =>
-           .let_ ⟨.add i64, (.var pW2, (.var pr2.1, ()))⟩ fun pr3 =>
-           .let_ ⟨.zext 32 64, (.var lr, ())⟩ fun pr4 =>
-           .let_ ⟨.mul i64, (.var pr4.1, (.imm 4, ()))⟩ fun pr5 =>
-           .let_ ⟨.add i64, (.var pW2, (.var pr5.1, ()))⟩ fun pr6 =>
-           .load i32 (.var pr6.1) fun oc =>
-           .let_ ⟨.add i32, (.var oc, (.imm 1, ()))⟩ fun oc1 =>
-           .store (t := i32) (.var oc1.1) (.var pr3.1)
-             (.jump Jw.1 (.var wstk', (.var canP, (.imm true, ())))))
-          (.jump Jw.1 (.var wstkC, (.imm false, (.var anyP, ()))))) .nil) fun Jt =>
-      .jnz (.var cRed) (.jump Jt.1 (.imm 1073741824, ())) (.jump Jt.1 (.imm 0, ())))
+    (.let_ ⟨.cmp .ne i32, (.var lr, (.imm 4294967295, ()))⟩ fun pne =>
+     .jnz (.var pne.1)
+       (.group (sig := [[i32]]) (fun _Jt => .cons (fun pt =>
+           .let_ ⟨.or i32, (.imm 536870912, (.var pt.1, ()))⟩ fun w1 =>
+           .let_ ⟨.and i32, (.var msz, (.imm 536870911, ()))⟩ fun w2 =>
+           .let_ ⟨.or i32, (.var w1.1, (.var w2.1, ()))⟩ fun w0p =>
+           .group (sig := [[i64, .bool, .bool]]) (fun _Jw => .cons (fun pw =>
+              .jump Jo2 (.var pw.1, (.var pw.2.1, (.var pw.2.2.1, ())))) .nil) fun Jw =>
+           .call "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+             (Arg.var hp, (Arg.var lr, (Arg.var w0p.1, (Arg.var cref, (Arg.imm 2, ())))))
+             fun pok =>
+           .jnz (.var pok.1)
+             (.let_ ⟨.add i64, (.var hp, (.imm 120, ()))⟩ fun pw1 =>
+              .load i64 (.var pw1.1) fun wstk' =>
+              .let_ ⟨.zext 32 64, (.var lr, ())⟩ fun pr1 =>
+              .let_ ⟨.mul i64, (.var pr1.1, (.imm 4, ()))⟩ fun pr2 =>
+              .let_ ⟨.add i64, (.var pW2, (.var pr2.1, ()))⟩ fun pr3 =>
+              .let_ ⟨.zext 32 64, (.var lr, ())⟩ fun pr4 =>
+              .let_ ⟨.mul i64, (.var pr4.1, (.imm 4, ()))⟩ fun pr5 =>
+              .let_ ⟨.add i64, (.var pW2, (.var pr5.1, ()))⟩ fun pr6 =>
+              .load i32 (.var pr6.1) fun oc =>
+              .let_ ⟨.add i32, (.var oc, (.imm 1, ()))⟩ fun oc1 =>
+              .store (t := i32) (.var oc1.1) (.var pr3.1)
+                (.jump Jw.1 (.var wstk', (.var canP, (.imm true, ())))))
+             (.jump Jw.1 (.var wstkC, (.imm false, (.var anyP, ()))))) .nil) fun Jt =>
+         .jnz (.var cRed) (.jump Jt.1 (.imm 1073741824, ())) (.jump Jt.1 (.imm 0, ())))
+       (.jump Jo2 (.var wstkC, (.var canP, (.var anyP, ())))))
     (.jump Jo2 (.var wstkC, (.var canP, (.var anyP, ()))))
 
 @[expose] public def fs_pass2_body_expr {V : Ty → Type} {L : List Ty → Type}
@@ -210,12 +213,8 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                         .jump Js (.var wstkC, (.var p57.1, (.var canP, (.var anyP,
                                           (.var pci1.1, ()))))))
                                        (.ret (.imm 20, ())))))
-                              (.let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun pl1 =>
-                               .let_ ⟨.mul i64, (.var pl1.1, (.imm 4, ()))⟩ fun pl2 =>
-                               .let_ ⟨.add i64, (.var pTmp, (.var pl2.1, ()))⟩ fun pl3 =>
-                               .load i32 (.var pl3.1) fun lr0 =>
-                               fs_subsumption_expr pRepr pArena pVals pLitMark pTmp pW2 pWvec
-                                 wstkC tl p57.1 p63.2.2.2.1 cref lr0 p62.1 fun p72 =>
+                              (fs_subsumption_expr pRepr pArena pVals pLitMark pTmp pW2 pWvec
+                                 wstkC tl p57.1 p63.2.2.2.1 cref csz p62.1 fun p72 =>
                                fs_clear_lm_expr pLitMark pTmp p63.2.2.2.1
                                  (.group (sig := [[i64, .bool, .bool]]) (fun _Jfin => .cons
                                     (fun pfin =>
@@ -253,7 +252,7 @@ private theorem fs_pass2_push_wp (Γ : Env) (hWatchPush : Γ.Has "kissat_push_wa
     {Jo2 : Cont [i64, .bool, .bool]}
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
     (hcr_ref : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
-    (hlr_lt : lr.toNat < 2 * h.cur_vars.toNat)
+    (hlr_ok : lr = 0xFFFFFFFF#32 ∨ lr.toNat < 2 * h.cur_vars.toNat)
     (hmc : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) mc)
     (hJo2 : ∀ (h' : FullHdr) (vs' : ArrVals) (canP' anyP' : Bool) (m' : Mem 64),
       h'.CfgEq h → h'.arena_len = h.arena_len →
@@ -280,133 +279,138 @@ private theorem fs_pass2_push_wp (Γ : Env) (hWatchPush : Γ.Has "kissat_push_wa
     · ftactic =>
         sym =>
           fsteps_nogrp
-          ftactic =>
-            refine wp_join_group (ts := [i32]) (fun (pt, ()) mt => mt = mc ∧
-                pt = if cRed then 0x40000000#32 else 0#32)
-              (fun _ ⟨pt, ⟨⟩⟩ mt ⟨hmt, hpt⟩ => by
-                subst mt
-                have hw0 := fs_w0_pack_props cRed msz
-                rw [← hpt] at hw0
-                let w0p := 536870912#32 ||| pt ||| (msz &&& 536870911#32)
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine wp_join_group (ts := [i64, .bool, .bool])
-                      (fun (wstk', canP', anyP', ()) mop => ∃ h' vs',
-                        wstk' = h'.watch_stk ∧ h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧
-                        CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' ∧
-                        vs'.lit_mark = vs.lit_mark ∧ vs'.arena = vs.arena ∧
-                        vs'.scratch_buf = vs.scratch_buf ∧
-                        (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) mop)
-                      (fun _ ⟨wstk', canP', anyP', ⟨⟩⟩ mop
-                        ⟨h', vs', hw_eq, hcfg', hal', hst', hlm', har', hsc', hmop⟩ => by
-                        subst hw_eq
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            exact hJo2 h' vs' canP' anyP' mop hcfg' hal' hst' hlm' har' hsc'
-                              hmop) ?_
-                    intro Jw hJw
-                    have hmc_wp : (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆
-                        (ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs ⋆ R)) mc := by
-                      rw [fs_carve_watchPush] at hmc; framecalc
-                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWatchPush
-                    refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hst.core.bounds,
-                      fun a ha => hst.arr_lens a (watchPushArrs_sub_fwdSubsume ha), hdw.layout,
-                      (fun h1 => absurd h1 (by decide)),
-                      fun _ => ⟨by simpa [w0p] using hw0.2.1, hcr_ne⟩,
-                      hmc_wp, ?_⟩
-                    intro ok wvec' wstk' wsort' wlen' wu' m_wp _h' _vs' hwb' hlen_wp hlay' hoth
-                      hok_t hok_f hm_wp
-                    let h' := pushWatchHdr h wlen' wu'
-                    let vs_wp := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
-                    let vs' := cgOverlay watchPushArrs vs_wp vs
-                    have hcfg' : h'.CfgEq h := rfl
-                    have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' :=
-                      fs_coreState_of_pushWatch hst hwb' hlen_wp hlay' hoth
-                        (fun ht => let ⟨h1, _, h3, h4, h5, h6⟩ := hok_t ht;
-                          ⟨h1, h3, h4, h5, h6 rfl⟩)
-                        (fun hf hl => (hok_f hf).1 hl)
-                        ⟨by simpa [w0p] using hw0.1, hcr_lt31, hcr_ref,
-                          by simpa [w0p] using hw0.2.2⟩
-                    have hlm' : vs'.lit_mark = vs.lit_mark :=
-                      cgOverlay_not_mem (a := .lit_mark) (by decide)
-                    have har' : vs'.arena = vs.arena :=
-                      cgOverlay_not_mem (a := .arena) (by decide)
-                    have hsc' : vs'.scratch_buf = vs.scratch_buf :=
-                      cgOverlay_not_mem (a := .scratch_buf) (by decide)
-                    have hm_pack : (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m_wp := by
-                      have hrest : ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs =
-                          ArrSet h' (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs :=
-                        ArrSet.congr_hdr (by rfl)
-                      rw [cgOverlay_arrSet watchPushArrs_sub_fwdSubsume congFwdSubsumeArrs_nodup
-                        (by decide), ← hrest]
-                      framecalc
-                    clear hmc hmc_wp hm_wp
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hmv' : h'.max_vars.toNat = h.max_vars.toNat :=
-                            congrArg (BitVec.toNat ∘ FullHdrCfg.max_vars) hcfg'
-                          have hw2_len' : vs'.work_stk2.length = 2 * h'.max_vars.toNat :=
-                            hst'.arr_lens .work_stk2 (by decide)
-                          have hlr_z : (lr.setWidth 64).toNat = lr.toNat :=
-                            BitVec.toNat_setWidth_of_le (by omega)
-                          have hm_w2 : (Eq (h'.At hp) ⋆
-                              array (t := i32) h'.work_stk2 vs'.work_stk2 ⋆
-                              ArrSet h' (congFwdSubsumeArrs.filter (· ∉ [.work_stk2])) vs' ⋆ R)
-                              m_wp := by
-                            rw [fs_carve_w2] at hm_pack; framecalc
-                          clear hm_pack
+          · ftactic =>
+              have hlr_ne : lr ≠ 0xFFFFFFFF#32 := by assumption
+              have hlr_lt : lr.toNat < 2 * h.cur_vars.toNat := hlr_ok.resolve_left hlr_ne
+              refine wp_join_group (ts := [i32]) (fun (pt, ()) mt => mt = mc ∧
+                  pt = if cRed then 0x40000000#32 else 0#32)
+                (fun _ ⟨pt, ⟨⟩⟩ mt ⟨hmt, hpt⟩ => by
+                  subst mt
+                  have hw0 := fs_w0_pack_props cRed msz
+                  rw [← hpt] at hw0
+                  let w0p := 536870912#32 ||| pt ||| (msz &&& 536870911#32)
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      refine wp_join_group (ts := [i64, .bool, .bool])
+                        (fun (wstk', canP', anyP', ()) mop => ∃ h' vs',
+                          wstk' = h'.watch_stk ∧ h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧
+                          CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' ∧
+                          vs'.lit_mark = vs.lit_mark ∧ vs'.arena = vs.arena ∧
+                          vs'.scratch_buf = vs.scratch_buf ∧
+                          (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) mop)
+                        (fun _ ⟨wstk', canP', anyP', ⟨⟩⟩ mop
+                          ⟨h', vs', hw_eq, hcfg', hal', hst', hlm', har', hsc', hmop⟩ => by
+                          subst hw_eq
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              let w2' := vs'.work_stk2.set lr.toNat
-                                ((vs'.work_stk2[lr.toNat]'(by omega)) + 1#32)
-                              let vs'' := vs'.set .work_stk2 w2'
-                              have hst'' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0
-                                  vs'' :=
-                                fs_coreState_set_arr hst' (a := .work_stk2) (by decide)
-                                  (by exact List.length_set.trans hw2_len')
-                              have hlm'' : vs''.lit_mark = vs.lit_mark :=
-                                (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .lit_mark)
-                                  (by decide) w2').trans hlm'
-                              have har'' : vs''.arena = vs.arena :=
-                                (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .arena)
-                                  (by decide) w2').trans har'
-                              have hsc'' : vs''.scratch_buf = vs.scratch_buf :=
-                                (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .scratch_buf)
-                                  (by decide) w2').trans hsc'
-                              refine ⟨h', vs'', rfl, hcfg', rfl, hst'', hlm'', har'', hsc'', ?_⟩
-                              rw [fs_carve_w2 h' vs'']
-                              have hrest2 : ArrSet h' (congFwdSubsumeArrs.filter
-                                  (· ∉ [.work_stk2])) vs'' =
-                                  ArrSet h' (congFwdSubsumeArrs.filter
-                                    (· ∉ [.work_stk2])) vs' :=
-                                ArrSet.congr_vals fun a ha => by
-                                  have hf := (List.mem_filter.mp ha).2
-                                  simp only [decide_eq_true_eq] at hf
-                                  exact ArrVals.get_set_ne vs' (a := .work_stk2) (b := a)
-                                    (fun he => hf (by subst he; decide)) w2'
-                              rw [hrest2]
-                              have hw2_e : vs''.work_stk2 = w2' :=
-                                ArrVals.get_set_self vs' .work_stk2 w2'
-                              have hlr_bv : (lr.setWidth 64).toNat = lr.toNat := hlr_z
-                              rw [hw2_e]
-                              dsimp only [w2']
-                              fold_pk
-                              framecalc
-                      · ftactic =>
-                          exact ⟨h', vs', rfl, hcfg', rfl, hst', hlm', har', hsc', hm_pack⟩)
-              (fun Jt hJt => by
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hcr : cRed = true := by assumption
-                      exact ⟨rfl, by rw [hcr]; decide⟩
-                  · ftactic =>
-                      have hcr : cRed = false := by assumption
-                      exact ⟨rfl, by rw [hcr]; decide⟩)
+                              exact hJo2 h' vs' canP' anyP' mop hcfg' hal' hst' hlm' har' hsc'
+                                hmop) ?_
+                      intro Jw hJw
+                      have hmc_wp : (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆
+                          (ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs ⋆ R)) mc :=
+                        by rw [fs_carve_watchPush] at hmc; framecalc
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWatchPush
+                      refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hst.core.bounds,
+                        fun a ha => hst.arr_lens a (watchPushArrs_sub_fwdSubsume ha), hdw.layout,
+                        (fun h1 => absurd h1 (by decide)),
+                        fun _ => ⟨by simpa [w0p] using hw0.2.1, hcr_ne⟩,
+                        hmc_wp, ?_⟩
+                      intro ok wvec' wstk' wsort' wlen' wu' m_wp _h' _vs' hwb' hlen_wp hlay' hoth
+                        hok_t hok_f hm_wp
+                      let h' := pushWatchHdr h wlen' wu'
+                      let vs_wp :=
+                        ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+                      let vs' := cgOverlay watchPushArrs vs_wp vs
+                      have hcfg' : h'.CfgEq h := rfl
+                      have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' :=
+                        fs_coreState_of_pushWatch hst hwb' hlen_wp hlay' hoth
+                          (fun ht => let ⟨h1, _, h3, h4, h5, h6⟩ := hok_t ht;
+                            ⟨h1, h3, h4, h5, h6 rfl⟩)
+                          (fun hf hl => (hok_f hf).1 hl)
+                          ⟨by simpa [w0p] using hw0.1, hcr_lt31, hcr_ref,
+                            by simpa [w0p] using hw0.2.2⟩
+                      have hlm' : vs'.lit_mark = vs.lit_mark :=
+                        cgOverlay_not_mem (a := .lit_mark) (by decide)
+                      have har' : vs'.arena = vs.arena :=
+                        cgOverlay_not_mem (a := .arena) (by decide)
+                      have hsc' : vs'.scratch_buf = vs.scratch_buf :=
+                        cgOverlay_not_mem (a := .scratch_buf) (by decide)
+                      have hm_pack : (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R)
+                          m_wp := by
+                        have hrest : ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs =
+                            ArrSet h' (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs :=
+                          ArrSet.congr_hdr (by rfl)
+                        rw [cgOverlay_arrSet watchPushArrs_sub_fwdSubsume congFwdSubsumeArrs_nodup
+                          (by decide), ← hrest]
+                        framecalc
+                      clear hmc hmc_wp hm_wp
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            have hmv' : h'.max_vars.toNat = h.max_vars.toNat :=
+                              congrArg (BitVec.toNat ∘ FullHdrCfg.max_vars) hcfg'
+                            have hw2_len' : vs'.work_stk2.length = 2 * h'.max_vars.toNat :=
+                              hst'.arr_lens .work_stk2 (by decide)
+                            have hlr_z : (lr.setWidth 64).toNat = lr.toNat :=
+                              BitVec.toNat_setWidth_of_le (by omega)
+                            have hm_w2 : (Eq (h'.At hp) ⋆
+                                array (t := i32) h'.work_stk2 vs'.work_stk2 ⋆
+                                ArrSet h' (congFwdSubsumeArrs.filter (· ∉ [.work_stk2])) vs' ⋆ R)
+                                m_wp := by
+                              rw [fs_carve_w2] at hm_pack; framecalc
+                            clear hm_pack
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                let w2' := vs'.work_stk2.set lr.toNat
+                                  ((vs'.work_stk2[lr.toNat]'(by omega)) + 1#32)
+                                let vs'' := vs'.set .work_stk2 w2'
+                                have hst'' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0
+                                    vs'' :=
+                                  fs_coreState_set_arr hst' (a := .work_stk2) (by decide)
+                                    (by exact List.length_set.trans hw2_len')
+                                have hlm'' : vs''.lit_mark = vs.lit_mark :=
+                                  (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .lit_mark)
+                                    (by decide) w2').trans hlm'
+                                have har'' : vs''.arena = vs.arena :=
+                                  (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .arena)
+                                    (by decide) w2').trans har'
+                                have hsc'' : vs''.scratch_buf = vs.scratch_buf :=
+                                  (ArrVals.get_set_ne vs' (a := .work_stk2) (b := .scratch_buf)
+                                    (by decide) w2').trans hsc'
+                                refine ⟨h', vs'', rfl, hcfg', rfl, hst'', hlm'', har'', hsc'', ?_⟩
+                                rw [fs_carve_w2 h' vs'']
+                                have hrest2 : ArrSet h' (congFwdSubsumeArrs.filter
+                                    (· ∉ [.work_stk2])) vs'' =
+                                    ArrSet h' (congFwdSubsumeArrs.filter
+                                      (· ∉ [.work_stk2])) vs' :=
+                                  ArrSet.congr_vals fun a ha => by
+                                    have hf := (List.mem_filter.mp ha).2
+                                    simp only [decide_eq_true_eq] at hf
+                                    exact ArrVals.get_set_ne vs' (a := .work_stk2) (b := a)
+                                      (fun he => hf (by subst he; decide)) w2'
+                                rw [hrest2]
+                                have hw2_e : vs''.work_stk2 = w2' :=
+                                  ArrVals.get_set_self vs' .work_stk2 w2'
+                                have hlr_bv : (lr.setWidth 64).toNat = lr.toNat := hlr_z
+                                rw [hw2_e]
+                                dsimp only [w2']
+                                fold_pk
+                                framecalc
+                        · ftactic =>
+                            exact ⟨h', vs', rfl, hcfg', rfl, hst', hlm', har', hsc', hm_pack⟩)
+                (fun Jt hJt => by
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hcr : cRed = true := by assumption
+                        exact ⟨rfl, by rw [hcr]; decide⟩
+                    · ftactic =>
+                        have hcr : cRed = false := by assumption
+                        exact ⟨rfl, by rw [hcr]; decide⟩)
+          · ftactic => exact hJo2 h vs canP anyP mc rfl rfl hst rfl rfl rfl hmc
     · ftactic =>
         sym =>
           fsteps_nogrp
@@ -877,52 +881,10 @@ private theorem fs_pass2_body_wp (Γ : Env)
                     · intro h' vs' m' hst' htail' hlm' hu hm'
                       exact hQ 20#64 h' vs' m' hst' htail' hlm' (Or.inr rfl) (fun _ => hu) hm'
                 · ftactic =>
-                    have htmp_k_len : vsk.tmp_lits.length = h.max_vars.toNat :=
-                      hstk.arr_lens .tmp_lits (by decide)
-                    have h0_tmp : 0 < vsk.tmp_lits.length := by
-                      have : 0 < h.cur_vars.toNat := by omega
-                      omega
-                    have hw2_k_len : vsk.work_stk2.length = 2 * h.max_vars.toNat :=
-                      hstk.arr_lens .work_stk2 (by decide)
-                    have h0_tmp_k : 0 < tmp_k.length := h0_tmp
-                    let lr0 := vsk.tmp_lits[0]'h0_tmp
-                    have hlr0_lt : lr0.toNat < 2 * h.cur_vars.toNat := by
-                      have h1 := hmk_ok.1 0 (by
-                        have hm0 : msz ≠ 0 := by assumption
-                        have hm1 : msz ≠ 1 := by assumption
-                        have : msz.toNat ≠ 0 := fun he => hm0 (BitVec.eq_of_toNat_eq he)
-                        have : msz.toNat ≠ 1 := fun he => hm1 (BitVec.eq_of_toNat_eq he)
-                        omega)
-                      cases htmp : tmp_k with
-                      | nil => simp [htmp] at h0_tmp_k
-                      | cons x0 xs =>
-                          rw [htmp] at h1
-                          change x0.toNat < 2 * h.cur_vars.toNat at h1
-                          have h2' : lr0 = x0 := by
-                            dsimp only [lr0]
-                            simp only [show vsk.tmp_lits = tmp_k from rfl, htmp]
-                            rfl
-                          rw [h2']; exact h1
-                    have hlr0_z : (lr0.setWidth 64).toNat < vsk.work_stk2.length := by
-                      rw [BitVec.toNat_setWidth_of_le (by omega), hw2_k_len]; omega
-                    have hm_tw : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vsk.tmp_lits ⋆
-                        array (t := i32) h.work_stk2 vsk.work_stk2 ⋆
-                        ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.tmp_lits, .work_stk2])) vsk ⋆
-                        R) mk := by
-                      have hc := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vsk)
-                        [.tmp_lits, .work_stk2] (by decide) congFwdSubsumeArrs_nodup (by decide)
-                      have hmk' := hmk
-                      rw [hc] at hmk'
-                      simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-                        sep_assoc] using hmk'
-                    sym =>
-                     fsteps_nogrp
-                     ftactic =>
-                      clear hm_tw
                       refine fs_subsumption_wp Γ hFind hstk
                         (tl := tl) (by rw [htk21]; omega)
-                        hlr0_lt hmsz_cv hmk_ok hmk ?_
-                      intro tk_k _ lr _ sub_k vs_cl m_cl htkk_le hlr_lt hst_cl hne_cl hm_cl
+                        hcr_ref_k (by rw [har_k]; exact hng_c) (by rw [har_k]; exact hcsz_eq) hmk ?_
+                      intro tk_k _ lr _ sub_k vs_cl m_cl htkk_le hlr_ok hst_cl hne_cl hm_cl
                       have hmk_cl : FsMarkOk h.max_vars.toNat h.cur_vars.toNat msz.toNat
                           vs_cl.tmp_lits vs_cl.lit_mark := by
                         rw [show vs_cl.tmp_lits = vsk.tmp_lits from hne_cl .tmp_lits (by decide),
@@ -1024,7 +986,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
                                     ftactic => exact ⟨h', vs', rfl, hcfg', hal', hst', htail',
                                       hlm', hsc', hmo⟩)
                                 (fun Jo2 hJo2 =>
-                                  fs_pass2_push_wp Γ hWatchPush hstc hcr_ref_c hlr_lt hmc
+                                  fs_pass2_push_wp Γ hWatchPush hstc hcr_ref_c hlr_ok hmc
                                     fun h' vs' canP' anyP' m' hcfg' hal' hst' hlm' har' hsc' hm' =>
                                     hJo2 (h'.watch_stk, canP', anyP', ()) m'
                                       ⟨h', vs', rfl, hcfg', hal', hst',

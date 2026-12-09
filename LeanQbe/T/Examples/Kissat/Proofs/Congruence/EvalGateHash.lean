@@ -186,13 +186,11 @@ private theorem evCoreOk_set_ht_keep {maxA : Nat} {F0 : CNF Nat} {F_cur : List (
 
 private theorem ev_hash_matched_wp (Γ : Env)
     (hEquiv : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
-    (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
-    {h0 hm0 hm_m : FullHdr} {vs0 vs_m : ArrVals} {hp ctrl64 : BitVec 64} {mm : Mem 64}
-    {next_ep htag' harity lhs' mlhs : BitVec 32} {tmp0 : List (BitVec 32)}
-    {chg_in ite_rw_and : Bool}
+    {h0 hm_m : FullHdr} {vs0 vs_m : ArrVals} {hp ctrl64 : BitVec 64} {mm : Mem 64}
+    {next_ep lhs' mlhs : BitVec 32} {tmp0 : List (BitVec 32)}
+    {chg_in : Bool}
     {J548 : Cont [.bool, .bool, i64, i64, .bool, i64]}
     {slot probes tomb : BitVec 64} {seen_self : Bool}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
@@ -200,13 +198,7 @@ private theorem ev_hash_matched_wp (Γ : Env)
     (hlhs'_lt : lhs'.toNat < 2 * h0.cur_vars.toNat)
     (hml_lt : mlhs.toNat < 2 * h0.cur_vars.toNat)
     (hl_eqv : LitEquiv (cnfOfClauses F_cur) lhs'.toNat mlhs.toNat)
-    (hhar_cv : harity.toNat ≤ h0.cur_vars.toNat)
-    (htmp_lt : ∀ k < harity.toNat, (tmp0[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
-    (hgat0 : htag' = 0#32 → ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
-      evalLitVal α lhs'.toNat =
-        (List.range harity.toNat).all fun k => evalLitVal α (tmp0[k]?.getD 0#32).toNat)
-    (hite_bin : ite_rw_and = true → htag' = 0#32 ∧ harity = 2#32)
-    (hcfgm : hm_m.CfgEq hm0) (htm_m : vs_m.tmp_lits = tmp0)
+    (htm_m : vs_m.tmp_lits = tmp0)
     (hokm : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in
       h0 hm_m vs0 vs_m)
     (hmm : EvHeap hm_m hp vs_m R mm)
@@ -216,115 +208,24 @@ private theorem ev_hash_matched_wp (Γ : Env)
       EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in h0 h' vs0 vs' →
       EvHeap h' hp vs' R m' → J548 (ch_o, false, slot, probes, seen_self, tomb, ()) m') :
     wp Γ Q X (
-      .group (sig := [[]]) (fun (_J872, ()) => .cons (fun () =>
       evEquivExpr hp ctrl64 lhs' mlhs next_ep (.var chg_in) fun p974_0 =>
       .jump J548 (.var p974_0, (.imm false, (.var slot, (.var probes, (.var seen_self,
-        (.var tomb, ()))))))) .nil) fun (J872, ()) =>
-      .jnz (.var ite_rw_and) (
-      evAddBinStepVoidExpr hp (hm0.tmp_lits) lhs' 0 (
-      evAddBinStepVoidExpr hp (hm0.tmp_lits) lhs' 1 (.jump J872 ()) ) ) (
-      .jump J872 () )) mm := by
-  refine wp_join_group (ts := []) (fun () mj => ∃ hj vsj,
-      vsj.tmp_lits = tmp0 ∧
-      EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz
-        scr0 scr_in h0 hj vs0 vsj ∧ EvHeap hj hp vsj R mj)
-    (fun _ () mj ⟨hj, vsj, htm_j, hokj, hmj⟩ => by
-      simp only [Blocks.get]
-      refine ev_equiv_wp Γ hEquiv hctrl hokj hlhs'_lt hml_lt hl_eqv hmj hQ2 ?_
-      intro ch' h' vs' m' _ htm' hok' hm'
-      sym =>
-        fsteps_nogrp
-        ftactic => exact hJ548 ch' h' vs' m' (htm'.trans htm_j) hok' hm')
-    (fun _ _ => by
-      cases ite_rw_and
-      · sym =>
-          fsteps_nogrp
-          ftactic => exact ⟨hm_m, vs_m, htm_m, hokm, hmm⟩
-      · obtain ⟨rfl, rfl⟩ := hite_bin rfl
-        have htm0_eq : hm0.tmp_lits = hm_m.tmp_lits :=
-          congrArg FullHdrCfg.tmp_lits hcfgm
-        change hm0.tmp_lits = hm_m.tmp_lits at htm0_eq
-        have htl_m : vs_m.tmp_lits.length = hm_m.max_vars.toNat :=
-          hokm.1.arr_lens .tmp_lits (by decide)
-        have h2_cv : 2 ≤ h0.cur_vars.toNat := hhar_cv
-        have hcv_mn : hm_m.cur_vars.toNat = h0.cur_vars.toNat :=
-          congrArg BitVec.toNat hokm.1.hdr.cur_vars
-        have hle_m := hokm.1.core.bounds.cur_vars_le
-        have h2_tl : 2 ≤ vs_m.tmp_lits.length := by rw [htl_m]; omega
-        have h0_tl : (0#32 : BitVec 32).toNat < vs_m.tmp_lits.length := by
-          rw [show (0#32 : BitVec 32).toNat = 0 from rfl]; omega
-        have h1_tl : (1#32 : BitVec 32).toNat < vs_m.tmp_lits.length := by
-          rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
-        have hb0_lt : (vs_m.tmp_lits[(0#32 : BitVec 32).toNat]'h0_tl).toNat <
-            2 * h0.cur_vars.toNat := by
-          have h := htmp_lt 0 (by decide)
-          have h0' : 0 < tmp0.length := by rw [← htm_m]; exact h0_tl
-          rw [List.getElem?_eq_getElem h0', Option.getD_some] at h
-          simpa only [htm_m, show (0#32 : BitVec 32).toNat = 0 from rfl] using h
-        have hb1_lt : (vs_m.tmp_lits[(1#32 : BitVec 32).toNat]'h1_tl).toNat <
-            2 * h0.cur_vars.toNat := by
-          have h := htmp_lt 1 (by decide)
-          have h1' : 1 < tmp0.length := by rw [← htm_m]; exact h1_tl
-          rw [List.getElem?_eq_getElem h1', Option.getD_some] at h
-          simpa only [htm_m, show (1#32 : BitVec 32).toNat = 1 from rfl] using h
-        have hand2 : ∀ α, (cnfOfClauses F_cur).Sat α →
-            evalLitVal α lhs'.toNat =
-              (evalLitVal α (tmp0[0]?.getD 0#32).toNat &&
-               evalLitVal α (tmp0[1]?.getD 0#32).toNat) := by
-          intro α hα; have h := hgat0 rfl α hα
-          rw [show List.range (2#32 : BitVec 32).toNat = [0, 1] from rfl] at h
-          simpa using h
-        have h0_eq : vs_m.tmp_lits[(0#32 : BitVec 32).toNat]'h0_tl = tmp0[0]?.getD 0#32 := by
-          have h0' : 0 < tmp0.length := by rw [← htm_m]; exact h0_tl
-          rw [List.getElem?_eq_getElem h0', Option.getD_some]
-          simp only [htm_m]; rfl
-        have h1_eq : vs_m.tmp_lits[(1#32 : BitVec 32).toNat]'h1_tl = tmp0[1]?.getD 0#32 := by
-          have h1' : 1 < tmp0.length := by rw [← htm_m]; exact h1_tl
-          rw [List.getElem?_eq_getElem h1', Option.getD_some]
-          simp only [htm_m]; rfl
-        have hent0 : (cnfOfClauses F_cur).EntailsClause (cnfClause
-            [(lhs' ^^^ 1#32).toNat, (vs_m.tmp_lits[(0#32 : BitVec 32).toNat]'h0_tl).toNat]) := by
-          rw [h0_eq]; exact ev_and2_entails_bin hand2 (Or.inl rfl)
-        have hent1 : (cnfOfClauses F_cur).EntailsClause (cnfClause
-            [(lhs' ^^^ 1#32).toNat, (vs_m.tmp_lits[(1#32 : BitVec 32).toNat]'h1_tl).toNat]) := by
-          rw [h1_eq]; exact ev_and2_entails_bin hand2 (Or.inr rfl)
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            rw [htm0_eq]
-            refine ev_add_bin_step_void_wp Γ hAddBin hDenseProp hokm h0_tl hlhs'_lt hb0_lt hent0 rfl
-              hmm hQ2 fun h1 vs1 m1 htm1 hok1 hm1_mem => ?_
-            have h1_tl1 : (1#32 : BitVec 32).toNat < vs1.tmp_lits.length := by
-              rw [htm1]; exact h1_tl
-            have hb1_1 : (vs1.tmp_lits[(1#32 : BitVec 32).toNat]'h1_tl1).toNat <
-                2 * h0.cur_vars.toNat := by
-              simpa only [htm1] using hb1_lt
-            have hent1_1 : (cnfOfClauses F_cur).EntailsClause (cnfClause
-                [(lhs' ^^^ 1#32).toNat,
-                  (vs1.tmp_lits[(1#32 : BitVec 32).toNat]'h1_tl1).toNat]) := by
-              simpa only [htm1] using hent1
-            have htm1_eq : hm_m.tmp_lits = h1.tmp_lits :=
-              (congrArg FullHdrCfg.tmp_lits hokm.1.hdr.cfg).trans
-                (congrArg FullHdrCfg.tmp_lits hok1.1.hdr.cfg).symm
-            change hm_m.tmp_lits = h1.tmp_lits at htm1_eq
-            rw [htm1_eq]
-            refine ev_add_bin_step_void_wp Γ hAddBin hDenseProp hok1 h1_tl1 hlhs'_lt hb1_1 hent1_1
-              rfl hm1_mem hQ2 fun h2 vs2 m2 htm2 hok2 hm2_mem => ?_
-            sym =>
-              fsteps_nogrp
-              ftactic => exact ⟨h2, vs2, htm2.trans (htm1.trans htm_m), hok2, hm2_mem⟩)
+        (.var tomb, ()))))))) mm := by
+  refine ev_equiv_wp Γ hEquiv hctrl hokm hlhs'_lt hml_lt hl_eqv hmm hQ2 ?_
+  intro ch' h' vs' m' _ htm' hok' hm'
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hJ548 ch' h' vs' m' (htm'.trans htm_m) hok' hm'
 
 private theorem ev_hash_match_body_wp (Γ : Env)
     (hEquiv : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
     (hAndMatch : Γ.Has "kissat_congruence_match_and" congMatchAndSpec)
     (hXorMatch : Γ.Has "kissat_congruence_match_xor" congMatchXorSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
-    (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 hm0 : FullHdr} {vs0 vsm0 : ArrVals} {hp ctrl64 ht_sz64 : BitVec 64} {m0 : Mem 64}
     {next_ep ent htag' harity lhs' emword elhs : BitVec 32} {tmp0 : List (BitVec 32)}
-    {chg_in ite_rw_and : Bool}
+    {chg_in : Bool}
     {J548 : Cont [.bool, .bool, i64, i64, .bool, i64]}
     {J549 : Cont [i64, i64, .bool, i64]}
     {slot probes tomb : BitVec 64} {seen_self : Bool}
@@ -348,7 +249,6 @@ private theorem ev_hash_match_body_wp (Γ : Env)
         if evalLitVal α (tmp0[0]?.getD 0#32).toNat
         then evalLitVal α (tmp0[1]?.getD 0#32).toNat
         else evalLitVal α (tmp0[2]?.getD 0#32).toNat)
-    (hite_bin : ite_rw_and = true → htag' = 0#32 ∧ harity = 2#32)
     (htmp_0 : vsm0.tmp_lits = tmp0)
     (hok0 : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in
       h0 hm0 vs0 vsm0)
@@ -375,14 +275,9 @@ private theorem ev_hash_match_body_wp (Γ : Env)
       evLd32 (hm0.scratch_buf) ent fun ld771 =>
       .group (sig := [[.bool, i32]]) (fun (_J772, ()) => .cons (fun (p772_0, (p772_1, ())) =>
       .jnz (.var p772_0) (
-      .group (sig := [[]]) (fun (_J872, ()) => .cons (fun () =>
       evEquivExpr hp ctrl64 lhs' p772_1 next_ep (.var chg_in) fun p974_0 =>
       .jump J548 (.var p974_0, (.imm false, (.var slot, (.var probes, (.var seen_self,
-        (.var tomb, ()))))))) .nil) fun (J872, ()) =>
-      .jnz (.var ite_rw_and) (
-      evAddBinStepVoidExpr hp (hm0.tmp_lits) lhs' 0 (
-      evAddBinStepVoidExpr hp (hm0.tmp_lits) lhs' 1 (.jump J872 ()) ) ) (
-      .jump J872 () ) ) ( .jump J766 (.var chg_in, (.imm true, ())) ) ) .nil)
+        (.var tomb, ())))))) ) ( .jump J766 (.var chg_in, (.imm true, ())) ) ) .nil)
         fun (J772, ()) =>
       evCmp32 .eq (.var htag') (.imm 0) fun v773 => .jnz (.var v773) (
       .call "kissat_congruence_match_and" (as := [i64, i32, i32, .bool]) (bs := [.bool])
@@ -486,13 +381,13 @@ private theorem ev_hash_match_body_wp (Γ : Env)
                 (by simpa only [arrset_simp] using hm_scr)
               clear hm_scr
               refine wp_join_group MatchP ?_ ?_
-              · rintro _ ⟨matched, mlhs, _⟩ mm ⟨hm_m, vs_m, hcfgm, htm_m, hokm, heqvm, hmm⟩
+              · rintro _ ⟨matched, mlhs, _⟩ mm ⟨hm_m, vs_m, _hcfgm, htm_m, hokm, heqvm, hmm⟩
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       obtain ⟨hml_lt, hl_eqv⟩ := heqvm hc
-                      exact ev_hash_matched_wp Γ hEquiv hAddBin hDenseProp hctrl hlhs'_lt hml_lt
-                        hl_eqv hhar_cv htmp_lt hgat0 hite_bin hcfgm htm_m hokm hmm hQ2 hJ548
+                      exact ev_hash_matched_wp Γ hEquiv hctrl hlhs'_lt hml_lt
+                        hl_eqv htm_m hokm hmm hQ2 hJ548
                   · ftactic => exact ⟨hm_m, vs_m, htm_m, hokm, hmm⟩
               · intro J772 hJ772
                 sym =>
@@ -700,8 +595,8 @@ public theorem ev_hash_wp (Γ : Env)
     (hEquiv : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
     (hAndMatch : Γ.Has "kissat_congruence_match_and" congMatchAndSpec)
     (hXorMatch : Γ.Has "kissat_congruence_match_xor" congMatchXorSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
-    (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
+    (_hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
+    (_hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 hi0 : FullHdr} {vs0 vsi0 : ArrVals}
@@ -717,7 +612,7 @@ public theorem ev_hash_wp (Γ : Env)
       h0 hi0 vs0 vsi0)
     (hgate0 : need_hash = true →
       EvHashGateOk maxA F_cur h0.cur_vars.toNat htag' htag' harity lhs' vsi0.tmp_lits)
-    (hite_bin : need_hash = true → ite_rw_and = true → htag' = 0#32 ∧ harity = 2#32)
+    (_hite_bin : need_hash = true → ite_rw_and = true → htag' = 0#32 ∧ harity = 2#32)
     (hm0 : EvHeap hi0 hp vsi0 R m0)
     (hQ2 : ∀ h' vs' m', EvCoreOk maxA F0 F_cur g_len g.toNat ctrl_off o b t i q ht_off ht_sz
       scr0 scr_in h0 h' vs0 vs' → F0.Unsat → EvHeap h' hp vs' R m' → Q (2#64, ()) m')
@@ -1096,10 +991,10 @@ public theorem ev_hash_wp (Γ : Env)
                                               simp only [hslot_ent, hst_e1']
                                               rw [← hsc_p_eq, ← htl_p_eq]
                                               exact ev_hash_match_body_wp Γ hEquiv hAndMatch
-                                                hXorMatch hAddBin hDenseProp hmaxA rfl
+                                                hXorMatch hmaxA rfl
                                                 (hscp_eq ▸ by omega) he0 he1 hng
                                                 (hcv_p ▸ hent_gate) hlhs'_lt hhar_cv htmp_lt
-                                                hgat0 hgat1 hgat2 (hite_bin hnh) htmp_p hokp
+                                                hgat0 hgat1 hgat2 htmp_p hokp
                                                 hm_p0 hQ2
                                                 (fun ch_o h' vs' m' htm' hok' hm' =>
                                                   hBp (ch_o, false, slot, probes, seen_self,

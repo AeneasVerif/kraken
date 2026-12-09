@@ -33,8 +33,9 @@ deactivates substituted non-representative active variables (weakening equivalen
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substElimArrs vs ∧
       SubstCoreInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
-      ucnt.toNat ≤ h.max_vars.toNat ∧
-      UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
+      (ucnt ≠ 0xFFFFFFFFFFFFFFFF#64 →
+        ucnt.toNat ≤ h.max_vars.toNat ∧
+        UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat) ∧
       (SubstM6Mem hp h ext substElimArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →

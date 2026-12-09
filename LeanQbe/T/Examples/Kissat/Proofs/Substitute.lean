@@ -114,13 +114,13 @@ private theorem tarjanSccCall_of_spec :
 private theorem substElimVarsCall_of_spec :
     (substElimVarsCallSpecWith substEmpFrame).Le substElimVarsSpec := by
   rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hsp, hwat, hl0, hrep, huc, hus, hm, hQ⟩
+    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hsp, hwat, hl0, hrep, huc, hm, hQ⟩
   have hm1 := substM6Mem_carve_sub substArrs_nodup substElim_sub_subst substElimArrs_nodup
     hp h ext vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (substArrs.filter (· ∉ substElimArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hm6, hb, arrLensOk_mono substElim_sub_subst hlen,
-    ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hwat, hrep, huc, hus,
+    ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hwat, hrep, huc,
     by simpa only [sep_assoc] using hm1, ?_⟩
   intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail
     hnol hgu hm'
@@ -216,7 +216,8 @@ private theorem substClausesCall_of_spec :
     hm6, hb, arrLensOk_mono substClauses_sub_subst hlen,
     ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hnol0, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hrefs' hfail hnol hgu hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hrefs' hrep' hfail hnol hgu
+    hm'
   let vs'' := mergeArrVals substClausesArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substClauses_sub_subst substClausesArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
@@ -234,6 +235,7 @@ private theorem substClausesCall_of_spec :
   have hlm'' : vs''.lit_mark = vs'.lit_mark := mergeArrVals_mem (a := .lit_mark) (by decide)
   have hll'' : vs''.last_learned = vs.last_learned :=
     mergeArrVals_not_mem (a := .last_learned) (by decide)
+  have hrp'' : vs''.repr = vs'.repr := mergeArrVals_mem (a := .repr) (by decide)
   have hgu'' : vs''.glue_used = vs'.glue_used := mergeArrVals_mem (a := .glue_used) (by decide)
   have hsp'' : SubstSparseInvW F0 F_cur h' vs'' :=
     { witness := hw''
@@ -244,7 +246,7 @@ private theorem substClausesCall_of_spec :
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' (substHdrFrame_of_dense hfr') hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
-    hrw'.core.cur_level_zero hfl' hfail
+    hrw'.core.cur_level_zero hfl' (by rw [hrp'']; exact hrep') hfail
     (fun hpre l hl => by rw [e_ws, e_wv]; exact hnol hpre l hl)
     (by rw [hgu'']; exact hgu) ?_
   dsimp only [substEmpFrame] at hm2 ⊢
