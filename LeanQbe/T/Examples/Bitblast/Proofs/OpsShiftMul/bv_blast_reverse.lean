@@ -17,6 +17,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
@@ -28,6 +30,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 /-- FrameCalc WP soundness proof for `bv_blast_reverse` against `bvBlastReverseSpec`. -/
 public theorem bv_blast_reverse_wp (Γ : Env)
@@ -51,13 +55,13 @@ public theorem bv_blast_reverse_wp (Γ : Env)
           fsteps
           ftactic =>
             exact pureOp_oom_close (ok := okFn) (pureOp_bad_decide_false hbad)
-              (by framecalc) hQ
+              (sep_cast ‹_› (by ac_rfl)) hQ
       · intro J_bad hJ_bad
         sym =>
           fsteps
-          · ftactic => exact ⟨rfl, Or.inl (by bv_omega)⟩
+          · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
           · ftactic =>
-              have hoom0 : hdr.oom = 0#32 := by bv_omega
+              have hoom0 : hdr.oom = 0#32 := by c0_grind
               fcall hSlice
               sym =>
                 fsteps
@@ -74,54 +78,57 @@ public theorem bv_blast_reverse_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         ftactic =>
+                          simp only [hcond] at hm; rw [← hoom0] at hm
                           refine wp_while_state (α := BitVec 32 × List (BitVec 32))
                             (fun (j, _) => (j, ())) (fun (j, _) => w.toNat - j.toNat)
                             (pureOpLoopInv h hdr1 hdr.lits_len.toNat w litsPool idxFn R) ?_ ?_
                           · intro J hJ
                             exact hJ (0#32, litsPool) _
                               ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
-                                fun _ hk => absurd hk (Nat.not_lt_zero _), by framecalc⟩
+                                fun _ hk => absurd hk (Nat.not_lt_zero _),
+                                by dsimp +zetaDelta only [hdr1]; exact sep_cast hm (by ac_rfl)⟩
                           · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hpre, hin, hml⟩ ih
                             have hout_nw : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
-                              have := hdr.lits_cap.isLt; omega
+                              have := hdr.lits_cap.isLt; c0_grind
                             sym =>
                               fsteps
                               · ftactic =>
-                                  have hj_lt : j.toNat < w.toNat := by bv_omega
-                                  have hsub1 : (w - 1#32).toNat = w.toNat - 1 := by
-                                    have := w.isLt; bv_omega
-                                  have hsub2 : (w - 1#32 - j).toNat = w.toNat - 1 - j.toNat := by
-                                    bv_omega
-                                  have hsrc_nw : aOff.toNat + (w - 1#32 - j).toNat < 2 ^ 32 := by
-                                    rw [hsub2]; have := hdr.lits_cap.isLt; omega
-                                  have hsrc_lt : (aOff + (w - 1#32 - j)).toNat < lp.length := by
-                                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsrc_nw, hlp_len]
-                                    rw [hsub2]; omega
-                                  have hout_lt : (hdr.lits_len + j).toNat < lp.length := by
-                                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hout_nw, hlp_len]
-                                    omega
+                                  have hj_lt : j.toNat < w.toNat := by c0_grind
+                                  let srcRaw : Nat :=
+                                    (aOff.toNat +
+                                      (4294967296 - j.toNat + (w.toNat - 1)) % 4294967296) %
+                                      4294967296
+                                  have hsrc_eq : srcRaw = idxFn j.toNat := by
+                                    dsimp only [srcRaw, idxFn]
+                                    have hsub :
+                                        (4294967296 - j.toNat + (w.toNat - 1)) % 4294967296 =
+                                          w.toNat - 1 - j.toNat := by
+                                      have := w.isLt
+                                      rw [show 4294967296 - j.toNat + (w.toNat - 1) =
+                                        (w.toNat - 1 - j.toNat) + 4294967296 by c0_grind,
+                                        Nat.add_mod_right, Nat.mod_eq_of_lt (by c0_grind)]
+                                    have := hdr.lits_cap.isLt
+                                    rw [hsub, Nat.mod_eq_of_lt (by c0_grind)]
+                                  have hsrc_c : srcRaw < lp.length := by
+                                    rw [hsrc_eq, hlp_len]; dsimp only [idxFn]; c0_grind
+                                  have hout_c : hdr.lits_len.toNat + j.toNat < lp.length := by
+                                    rw [hlp_len]; c0_grind
                                   sym =>
                                     fsteps
                                     ftactic =>
+                                      rename_i m_st pk pk_h _ hm_st
                                       have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                                        have := w.isLt; bv_omega
-                                      have hout_idx :
-                                          (hdr.lits_len + j).toNat = hdr.lits_len.toNat + j.toNat :=
-                                        by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hout_nw]
-                                      have hsrc_idx :
-                                          (aOff + (w - 1#32 - j)).toNat = idxFn j.toNat := by
-                                        rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsrc_nw, hsub2]
+                                        have := w.isLt; c0_grind
                                       have hstep := pureOp_loop_step (idxFn := idxFn)
-                                        (srcIdx := (aOff + (w - 1#32 - j)).toNat)
-                                        hlp_len hpre hin (by rw [hlp_len]; omega)
-                                        (by rw [hsrc_idx]; dsimp only [idxFn]; omega)
-                                        hsrc_lt hsrc_idx
-                                      rw [← hout_idx] at hstep
-                                      refine ih (j + 1#32, _) _ (by dsimp only; omega)
-                                        ⟨by omega, hstep.1, hstep.2.1, hj1 ▸ hstep.2.2,
-                                          by framecalc⟩
+                                        (srcIdx := srcRaw) hlp_len hpre hin hout_c
+                                        (by rw [hsrc_eq]; dsimp only [idxFn]; c0_grind)
+                                        hsrc_c hsrc_eq
+                                      refine ih (j + 1#32, pk) _ (by dsimp only; c0_grind)
+                                        ⟨by c0_grind, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
+                                          fun k hk => ?_, sep_cast hm_st (by ac_rfl)⟩
+                                      rw [pk_h]; rw [hj1] at hk; exact hstep.2.2 k hk
                               · ftactic =>
-                                  have hj_eq : j.toNat = w.toNat := by bv_omega
+                                  have hj_eq : j.toNat = w.toNat := by c0_grind
                                   exact pureOp_ok_close (ok := okFn) hok_t hoom0 hlp_len hpre
                                     (fun k hk => hin k (hj_eq ▸ hk)) hml hQ
                     · have hfail : okFn hdr = false := by simp [okFn, hoom0, hsl_t, hfit]
@@ -133,6 +140,7 @@ public theorem bv_blast_reverse_wp (Γ : Env)
                       sym =>
                         fsteps
                         ftactic =>
-                          exact pureOp_oom_close (ok := okFn) hfail (by framecalc) hQ
+                          simp only [hoom1] at hm
+                          exact pureOp_oom_close (ok := okFn) hfail (sep_cast hm (by ac_rfl)) hQ
                 · ftactic =>
                     exact ⟨rfl, Or.inr (by cases hok : sliceOkBool hdr aOff w <;> simp_all)⟩

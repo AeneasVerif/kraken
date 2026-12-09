@@ -17,6 +17,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
@@ -28,6 +30,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 /-- FrameCalc WP soundness proof for `bv_blast_ashrc` against `bvBlastAshrcSpec`. -/
 public theorem bv_blast_ashrc_wp (Γ : Env)
@@ -52,13 +56,13 @@ public theorem bv_blast_ashrc_wp (Γ : Env)
           fsteps
           ftactic =>
             exact pureOp_oom_close (ok := okFn) (pureOp_bad_decide_false hbad)
-              (by framecalc) hQ
+              (sep_cast ‹_› (by ac_rfl)) hQ
       · intro J_bad hJ_bad
         sym =>
           fsteps
-          · ftactic => exact ⟨rfl, Or.inl (by bv_omega)⟩
+          · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
           · ftactic =>
-              have hoom0 : hdr.oom = 0#32 := by bv_omega
+              have hoom0 : hdr.oom = 0#32 := by c0_grind
               fcall hSlice
               sym =>
                 fsteps
@@ -75,17 +79,16 @@ public theorem bv_blast_ashrc_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hw0 : w = 0#32 := by bv_omega
+                            have hw0 : w = 0#32 := by c0_grind
+                            simp only [hcond] at hm; rw [← hoom0] at hm
                             exact pureOp_ok_close (ok := okFn) hok_t hoom0 rfl (fun _ _ => rfl)
-                              (fun j hj => by rw [hw0] at hj; cases hj) (by framecalc) hQ
+                              (fun j hj => by rw [hw0] at hj; cases hj)
+                              (sep_cast hm (by ac_rfl)) hQ
                         · ftactic =>
-                            have hw_pos : 0 < w.toNat := by bv_omega
-                            have hsign_nw : aOff.toNat + (w.toNat - 1) < 2 ^ 32 := by
-                              have := hdr.lits_cap.isLt; omega
-                            have hsign_toNat :
-                                (aOff + (w - 1#32)).toNat = aOff.toNat + (w.toNat - 1) := by
-                              have hw1 : (w - 1#32).toNat = w.toNat - 1 := by bv_omega
-                              rw [BitVec.toNat_add, hw1, Nat.mod_eq_of_lt hsign_nw]
+                            simp only [hcond] at hm; rw [← hoom0] at hm
+                            have hw_pos : 0 < w.toNat := by c0_grind
+                            have hsign_nw : aOff.toNat + (w.toNat - 1) < 4294967296 := by
+                              have := hdr.lits_cap.isLt; c0_grind
                             refine wp_while_state
                               (α := BitVec 32 × List (BitVec 32))
                               (fun (j, _) => (j, ())) (fun (j, _) => w.toNat - j.toNat)
@@ -93,20 +96,17 @@ public theorem bv_blast_ashrc_wp (Γ : Env)
                             · intro J hJ
                               exact hJ (0#32, litsPool) _
                                 ⟨Nat.zero_le _, rfl, fun _ _ => rfl,
-                                  fun _ hk => absurd hk (Nat.not_lt_zero _), by framecalc⟩
+                                  fun _ hk => absurd hk (Nat.not_lt_zero _),
+                                  by dsimp +zetaDelta only [hdr1]; exact sep_cast hm (by ac_rfl)⟩
                             · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hpre, hin, hml⟩ ih
                               have hout_nw : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
-                                have := hdr.lits_cap.isLt; omega
+                                have := hdr.lits_cap.isLt; c0_grind
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hj_lt : j.toNat < w.toNat := by bv_omega
-                                    have hout_idx :
-                                        (hdr.lits_len + j).toNat =
-                                        hdr.lits_len.toNat + j.toNat := by
-                                      rw [BitVec.toNat_add, Nat.mod_eq_of_lt hout_nw]
+                                    have hj_lt : j.toNat < w.toNat := by c0_grind
                                     have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                                      have := w.isLt; bv_omega
+                                      have := w.isLt; c0_grind
                                     refine wp_join0 (fun m' => ∃ lp' : List (BitVec 32),
                                       lp'.length = litsPool.length ∧
                                       (∀ p < hdr.lits_len.toNat,
@@ -119,70 +119,54 @@ public theorem bv_blast_ashrc_wp (Γ : Env)
                                       sym =>
                                         fsteps
                                         ftactic =>
-                                          exact ih (j + 1#32, lp') _ (by dsimp only; omega)
-                                            ⟨by omega, hlen', hpre', hj1 ▸ hin', by framecalc⟩
+                                          exact ih (j + 1#32, lp') _ (by dsimp only; c0_grind)
+                                            ⟨by c0_grind, hlen', hpre', hj1 ▸ hin', hm'⟩
                                     · intro J_if hJ_if
+                                      have hwr_lt : hdr.lits_len.toNat + j.toNat < lp.length := by
+                                        rw [hlp_len]; c0_grind
                                       sym =>
-                                        fsteps
+                                        fsteps_nogrp
                                         · ftactic =>
-                                            have hnj : n.toNat + j.toNat < w.toNat := by bv_omega
-                                            have hidx : idxFn j.toNat =
-                                                aOff.toNat + (n.toNat + j.toNat) := by
-                                              dsimp only [idxFn]
-                                              split <;> first | rfl | contradiction
-                                            have hn64 : n.toNat < 2 ^ 64 :=
-                                              Nat.lt_trans n.isLt (by decide)
-                                            have hj64 : j.toNat < 2 ^ 64 :=
-                                              Nat.lt_trans j.isLt (by decide)
-                                            have hnj64 : n.toNat + j.toNat < 2 ^ 64 := by omega
-                                            have hnj32 : n.toNat + j.toNat < 2 ^ 32 := by
-                                              have := w.isLt; omega
-                                            have hsum32 :
-                                                ((n.setWidth 64 + j.setWidth 64).setWidth 32).toNat
-                                                  = n.toNat + j.toNat := by
-                                              rw [BitVec.toNat_setWidth, BitVec.toNat_add,
-                                                BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-                                                Nat.mod_eq_of_lt hn64, Nat.mod_eq_of_lt hj64,
-                                                Nat.mod_eq_of_lt hnj64, Nat.mod_eq_of_lt hnj32]
-                                            have hsrc_idx :
-                                                (aOff +
-                                                  (n.setWidth 64 + j.setWidth 64).setWidth 32).toNat
-                                                  = idxFn j.toNat := by
-                                              have hnw :
-                                                  aOff.toNat + (n.toNat + j.toNat) < 2 ^ 32 := by
-                                                have := hdr.lits_cap.isLt; omega
-                                              rw [BitVec.toNat_add, hsum32, Nat.mod_eq_of_lt hnw,
-                                                hidx]
-                                            have hsrc_lt :
-                                                (aOff +
-                                                  (n.setWidth 64 + j.setWidth 64).setWidth 32).toNat
-                                                  < lp.length := by
-                                              rw [hsrc_idx, hidx, hlp_len]; omega
-                                            have hstep := pureOp_loop_step (idxFn := idxFn)
-                                              (srcIdx := (aOff +
-                                                (n.setWidth 64 + j.setWidth 64).setWidth 32).toNat)
-                                              hlp_len hpre hin (by rw [hlp_len]; omega)
-                                              (by rw [hsrc_idx, hidx]; omega)
-                                              hsrc_lt hsrc_idx
-                                            rw [← hout_idx] at hstep
-                                            exact ⟨_, hstep.1, hstep.2.1, hstep.2.2, by framecalc⟩
+                                            have hnj : n.toNat + j.toNat < w.toNat := by c0_grind
+                                            have hrd1_lt :
+                                                aOff.toNat + (n.toNat + j.toNat) < lp.length := by
+                                              rw [hlp_len]; c0_grind
+                                            sym =>
+                                              fsteps
+                                              ftactic =>
+                                                rename_i m_st pk pk_h _ hm_st
+                                                have hidx : idxFn j.toNat =
+                                                    aOff.toNat + (n.toNat + j.toNat) := by
+                                                  dsimp only [idxFn]
+                                                  split <;> first | rfl | contradiction
+                                                have hstep := pureOp_loop_step (idxFn := idxFn)
+                                                  (srcIdx := aOff.toNat + (n.toNat + j.toNat))
+                                                  hlp_len hpre hin hwr_lt (by c0_grind)
+                                                  hrd1_lt hidx.symm
+                                                exact ⟨pk, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
+                                                  pk_h ▸ hstep.2.2, sep_cast hm_st (by ac_rfl)⟩
                                         · ftactic =>
-                                            have hnj : ¬ n.toNat + j.toNat < w.toNat := by bv_omega
-                                            have hidx : idxFn j.toNat =
-                                                aOff.toNat + (w.toNat - 1) := by
-                                              dsimp only [idxFn]
-                                              split <;> first | rfl | contradiction
-                                            have hv :
-                                                litsPool[(aOff + (w - 1#32)).toNat] =
-                                                litsPool.getD (idxFn j.toNat) 0#32 := by
-                                              rw [← ops_getD_eq_getElem litsPool 0#32, hsign_toNat,
-                                                hidx]
-                                            have hstep := pureOp_loop_step_val (idxFn := idxFn)
-                                              hlp_len hpre hin (by rw [hlp_len]; omega) hv
-                                            rw [← hout_idx] at hstep
-                                            exact ⟨_, hstep.1, hstep.2.1, hstep.2.2, by framecalc⟩
+                                            have hnj : ¬ n.toNat + j.toNat < w.toNat := by c0_grind
+                                            sym =>
+                                              fsteps
+                                              ftactic =>
+                                                rename_i m_st pk pk_h _ hm_st
+                                                have hidx : idxFn j.toNat =
+                                                    aOff.toNat + (w.toNat - 1) := by
+                                                  dsimp only [idxFn]
+                                                  split <;> first | rfl | contradiction
+                                                have hv :
+                                                    litsPool[(aOff.toNat + (w.toNat - 1)) %
+                                                      4294967296] =
+                                                    litsPool.getD (idxFn j.toNat) 0#32 := by
+                                                  rw [← ops_getD_eq_getElem litsPool 0#32,
+                                                    Nat.mod_eq_of_lt hsign_nw, hidx]
+                                                have hstep := pureOp_loop_step_val (idxFn := idxFn)
+                                                  hlp_len hpre hin hwr_lt hv
+                                                exact ⟨pk, pk_h ▸ hstep.1, pk_h ▸ hstep.2.1,
+                                                  pk_h ▸ hstep.2.2, sep_cast hm_st (by ac_rfl)⟩
                                 · ftactic =>
-                                    have hj_eq : j.toNat = w.toNat := by bv_omega
+                                    have hj_eq : j.toNat = w.toNat := by c0_grind
                                     exact pureOp_ok_close (ok := okFn) hok_t hoom0 hlp_len hpre
                                       (fun k hk => hin k (hj_eq ▸ hk)) hml hQ
                     · have hfail : okFn hdr = false := by simp [okFn, hoom0, hsl_t, hfit]
@@ -194,7 +178,8 @@ public theorem bv_blast_ashrc_wp (Γ : Env)
                       sym =>
                         fsteps
                         ftactic =>
-                          exact pureOp_oom_close (ok := okFn) hfail (by framecalc) hQ
+                          simp only [hoom1] at hm
+                          exact pureOp_oom_close (ok := okFn) hfail (sep_cast hm (by ac_rfl)) hQ
                 · ftactic =>
                     exact ⟨rfl, Or.inr (by cases hok : sliceOkBool hdr aOff w <;> simp_all)⟩
 

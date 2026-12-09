@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Loop
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -23,6 +24,8 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem list_eq_replicate_of_getD {xs : List (BitVec 32)} {n : Nat}
     (hlen : xs.length = n) (hz : ∀ k < n, xs.getD k 1#32 = 0#32) :
@@ -69,25 +72,25 @@ public theorem bv_aig_init_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hi_raw : i.toNat < (htMask.setWidth 64 + 1#64).toNat := by bv_omega
-              have hi_lt : i.toNat < cur.length := by omega
+              have hi_raw : i.toNat < (htMask.setWidth 64 + 1#64).toNat := by c0_grind
+              have hi_lt : i.toNat < cur.length := by c0_grind
             fsteps
             ftactic =>
-              have hi_lt_s : i.toNat < htSlots.length := by omega
+              have hi_lt_s : i.toNat < htSlots.length := by c0_grind
               have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
                 have := htMask.isLt
                 rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              refine ih (i + 1#64, cur.set i.toNat 0#32) _ (by dsimp only; omega)
-                ⟨by dsimp only; omega, by simpa using hcur_len, fun k hk => ?_⟩ (by framecalc)
+                  Nat.mod_eq_of_lt (by c0_grind)]
+              refine ih (i + 1#64, cur.set i.toNat 0#32) _ (by dsimp only; c0_grind)
+                ⟨by dsimp only; c0_grind, by simpa using hcur_len, fun k hk => ?_⟩ (by framecalc)
               dsimp only at hk ⊢
               by_cases hki : k = i.toNat
               · subst hki; simp [List.getD_eq_getElem?_getD, hi_lt]
-              · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega)]
-                exact hzero k (by omega)
+              · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind)]
+                exact hzero k (by c0_grind)
           · ftactic =>
-              have hi_ge : (htMask.setWidth 64 + 1#64).toNat ≤ i.toNat := by bv_omega
-              have hi_eq : i.toNat = htSlots.length := by omega
+              have hi_ge : (htMask.setWidth 64 + 1#64).toNat ≤ i.toNat := by c0_grind
+              have hi_eq : i.toNat = htSlots.length := by c0_grind
               have hrep := list_eq_replicate_of_getD hcur_len (by simpa [hi_eq] using hzero)
               dsimp only [hdr'] at hml
               rw [hrep, hlen, hna_eq] at hml

@@ -21,6 +21,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_solve_bytes_arisca_native` ag
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
@@ -33,6 +34,8 @@ open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 
+open scoped LeanQbe.T.C0Grind
+
 private theorem bv_native_ml0_le (wmemCap : BitVec 64) :
     ((wmemCap >>> (1 : Nat)) &&& 0xFFFFFFFFFFFF0000#64).toNat ≤ wmemCap.toNat := by
   have hand : ((wmemCap >>> (1 : Nat)) &&& 0xFFFFFFFFFFFF0000#64).toNat ≤
@@ -40,7 +43,7 @@ private theorem bv_native_ml0_le (wmemCap : BitVec 64) :
     rw [BitVec.toNat_and]; exact Nat.and_le_left
   have hshr : (wmemCap >>> (1 : Nat)).toNat = wmemCap.toNat / 2 := by
     simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  omega
+  c0_grind
 
 private theorem bv_native_u64max_sub_bv (p : BitVec 64) :
     (18446744073709551615 : BitVec 64) - p = BitVec.ofNat 64 (2 ^ 64 - 1 - p.toNat) := by
@@ -48,8 +51,8 @@ private theorem bv_native_u64max_sub_bv (p : BitVec 64) :
   have hp := p.isLt
   have hmax : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
   have hle : p ≤ (18446744073709551615 : BitVec 64) := by
-    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; omega
-  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; omega
+    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; c0_grind
+  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; c0_grind
   rw [BitVec.toNat_sub_of_le hle, hmax, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
 private theorem bv_native_pad_bv (workPtr : BitVec 64) :
@@ -64,8 +67,8 @@ private theorem bv_native_pad_bv (workPtr : BitVec 64) :
     have hlt8 : workPtr.toNat % 8 < 8 := Nat.mod_lt _ (by decide)
     have h8 : 8 < 2 ^ 64 := by decide
     have h1 : 2 ^ 64 - workPtr.toNat % 8 + 8 = 2 ^ 64 + (8 - workPtr.toNat % 8) := by
-      generalize (2 ^ 64 : Nat) = M at h8 ⊢; omega
-    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega : 8 - workPtr.toNat % 8 < 2 ^ 64)]
+      generalize (2 ^ 64 : Nat) = M at h8 ⊢; c0_grind
+    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by c0_grind : 8 - workPtr.toNat % 8 < 2 ^ 64)]
   rw [hmod, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
 
@@ -145,7 +148,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                 ftactic =>
                                   rename_i hc_wcap hc_min
                                   simp only [BitVec.reduceToNat] at hc_min
-                                  have hge_wmem : 0x120000 ≤ wmemCap.toNat := by omega
+                                  have hge_wmem : 0x120000 ≤ wmemCap.toNat := by c0_grind
                                   clear hc_wcap hc_min hc
                                   rw [bv_native_pad_bv workPtr]
                                   sym =>
@@ -167,7 +170,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                         have hpad_nat : pad.toNat = (8 - workPtr.toNat % 8) % 8 :=
                                           by dsimp only [pad]; exact Nat.mod_eq_of_lt hpad64
                                         have hwcap_ge : pad.toNat + 16384 ≤ workCap.toNat := by
-                                          rw [hpad_nat]; omega
+                                          rw [hpad_nat]; c0_grind
                                         clear hc hpad64 hpad16_lt
                                         let workBase : BitVec 64 := workPtr + pad
                                         let avail : BitVec 64 := workCap - pad
@@ -187,11 +190,11 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                             region wmemPtr wmemCap.toNat ⋆ R) mem := by
                                           dsimp only [workBase]
                                           framecalc using hm1 [-FC.region_open]
-                                        have hle1 : pad ≤ workCap := BitVec.le_def.mpr (by omega)
+                                        have hle1 : pad ≤ workCap := BitVec.le_def.mpr (by c0_grind)
                                         have hle2 : 32#64 ≤ avail := by
                                           dsimp only [avail]
                                           rw [BitVec.le_def, BitVec.toNat_sub_of_le hle1]
-                                          change 32 ≤ workCap.toNat - pad.toNat; omega
+                                          change 32 ≤ workCap.toNat - pad.toNat; c0_grind
                                         have hav_eq : (avail - (32 : BitVec 64)).toNat =
                                             workCap.toNat - pad.toNat - 32 := by
                                           dsimp only [avail]
@@ -246,7 +249,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                             · ftactic =>
                                                 rw [show (1179648 : BitVec 64).toNat = 0x120000
                                                   from rfl]
-                                                exact ⟨by omega, rfl⟩
+                                                exact ⟨by c0_grind, rfl⟩
                                             · ftactic =>
                                                 exact ⟨by simpa [BitVec.ushiftRight_eq] using
                                                   bv_native_ml0_le wmemCap, rfl⟩

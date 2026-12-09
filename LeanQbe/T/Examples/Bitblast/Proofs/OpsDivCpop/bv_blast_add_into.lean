@@ -22,6 +22,8 @@ Proves `bv_blast_add_into_wp` (`bvBlastAddIntoSpec.Le (Func.wp Γ bv_blast_add_i
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -33,6 +35,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+
+open scoped LeanQbe.T.C0Grind
 
 c0_subexpr! addLoopSub from bv_blast_add_into_body at
   [entry, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -94,14 +98,14 @@ private theorem bv_add_oom_post {h : Val i64} {a_off b_off out_off w : Val i32}
     (hpost : AddIntoPostFn h a_off b_off out_off w hdr g litsPool R Q) :
     Q (false, ⟨⟩) m' :=
   hpost false hdr' g' aw' ht' lp1 m' hf' hg' hsz' hinv' hlen1
-    (fun p hp => hagree1 p (hp.elim Or.inl fun h => Or.inr (by omega)))
+    (fun p hp => hagree1 p (hp.elim Or.inl fun h => Or.inr (by c0_grind)))
     (fun hne => absurd ho hne)
     ⟨fun htf => absurd htf (by decide), fun hz => absurd hz hoom'⟩
     (fun _ _ _ _ _ _ ha hb => by
       exfalso; apply hnofit
       · have hA : g.A = g_prev.A := hg_prev.1
-        rw [hf_prev.aig_cap, ← hA]; omega
-      · omega)
+        rw [hf_prev.aig_cap, ← hA]; c0_grind
+      · c0_grind)
     (fun htf => absurd htf (by decide)) hm'
 
 private abbrev addLoopInv (h : BitVec 64) (a_off b_off out_off w : BitVec 32)
@@ -168,12 +172,13 @@ private theorem add_join_step_inv {h : BitVec 64}
   have haig3' := aigLen_le_of_inv_le hinv3 hinv' hg3'
   have hg1' := Aig.extends_trans hg13 hg3'
   have haig1' := aigLen_le_of_inv_le hinv1 hinv' hg1'
-  refine ⟨hf', Aig.extends_trans hg1 hg1', hsz', hinv', hlen2, by omega, ho', hnc', hagree2,
+  refine ⟨hf', Aig.extends_trans hg1 hg1', hsz', hinv', hlen2, by c0_grind, ho', hnc', hagree2,
     ?_, ?_, hml⟩
   · intro k hk
     by_cases hkj : k = j
     · subst hkj; rw [getD_set_self lp1 0#32 sum ho_lp]; exact Nat.lt_of_lt_of_le hsum_wf haig3'
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact Nat.lt_of_lt_of_le (hwf1 k (by omega)) haig1'
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+      exact Nat.lt_of_lt_of_le (hwf1 k (by c0_grind)) haig1'
   · intro k hk ρ
     by_cases hkj : k = j
     · subst hkj
@@ -182,8 +187,9 @@ private theorem add_join_step_inv {h : BitVec 64}
         evalLit_extend_of_inv hinv hg1 (hb_wf.2 k hjlt),
         evalLit_extend_of_inv hinv1 hg12 hcarry_wf1, hcarry_eval1 ρ,
         bv_add_sum_getLsbD _ _ hjlt, sliceVal_getLsbD hjlt, sliceVal_getLsbD hjlt]
-    · rw [getD_set_ne _ _ _ _ _ (by omega), evalLit_extend_of_inv hinv1 hg1' (hwf1 k (by omega))]
-      exact heval1 k (by omega) ρ
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind), evalLit_extend_of_inv hinv1 hg1' (hwf1 k (by
+      c0_grind))]
+      exact heval1 k (by c0_grind) ρ
 
 private theorem add_carry_eval {a_off b_off w carry s0 cs ab carry' : BitVec 32} {j : Nat}
     {hdr hdr1 hdr2 hdr4 : BVHdrState} {g g1 g2 g3 g4 g5 g6 : Aig}
@@ -274,7 +280,7 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     wp Γ Q X (addCarrySub h w (J2, ()) carry
       (BitVec.ofNat 32 j) li ri s0) m_st := by
   have hw32 : w.toNat < 2 ^ 32 := w.isLt
-  have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by omega)
+  have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by c0_grind)
   have haig01 := aigLen_le_of_inv_le hinv hinv1 hg1
   have haig12 := aigLen_le_of_inv_le hinv1 hinv2 hg12
   have haig23 := aigLen_le_of_inv_le hinv2 hinv3 hg23
@@ -306,7 +312,7 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     sym =>
       fsteps_nogrp
       ftactic =>
-        erw [bv32_ofNat_add1 (by omega)]
+        erw [bv32_ofNat_add1 (by c0_grind)]
         exact hJ2_next nc hdr' g' aw' ht' ml hf' hg3' hsz' hinv' ho' hnc' hml
   · intro J1 hJ1
     sym =>
@@ -321,11 +327,11 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hne : hdr4.oom ≠ 0#32 := by bv_omega
-                exact bv_add_oom_post ho hf3 hg3 (by omega) hf4 hg4 (by omega)
-                  hinv4 hlen2 hagree2 (by omega) hne (fun ha hb => hne (hoom4 ha hb)) hm4 hpost
+                have hne : hdr4.oom ≠ 0#32 := by c0_grind
+                exact bv_add_oom_post ho hf3 hg3 (by c0_grind) hf4 hg4 (by c0_grind)
+                  hinv4 hlen2 hagree2 (by c0_grind) hne (fun ha hb => hne (hoom4 ha hb)) hm4 hpost
             · ftactic =>
-                have ho4 : hdr4.oom = 0#32 := by bv_omega
+                have ho4 : hdr4.oom = 0#32 := by c0_grind
                 rcases hres4 ho4 with ⟨hcs_wf, hcs_eval⟩
                 clear hoom4 hres4
                 have hg14 := Aig.extends_trans hg13 hg34
@@ -339,12 +345,12 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hne : hdr5.oom ≠ 0#32 := by bv_omega
-                      exact bv_add_oom_post ho hf4 hg4 (by omega) hf5 hg5 (by omega)
-                        hinv5 hlen2 hagree2 (by omega) hne
+                      have hne : hdr5.oom ≠ 0#32 := by c0_grind
+                      exact bv_add_oom_post ho hf4 hg4 (by c0_grind) hf5 hg5 (by c0_grind)
+                        hinv5 hlen2 hagree2 (by c0_grind) hne
                         (fun ha hb => hne (hoom5 ha hb)) hm5 hpost
                   · ftactic =>
-                      have ho5 : hdr5.oom = 0#32 := by bv_omega
+                      have ho5 : hdr5.oom = 0#32 := by c0_grind
                       rcases hres5 ho5 with ⟨hab_wf, hab_eval⟩
                       clear hoom5 hres5
                       have haig45 := aigLen_le_of_inv_le hinv4 hinv5 hg45
@@ -357,19 +363,19 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hne : hdr6.oom ≠ 0#32 := by bv_omega
-                            exact bv_add_oom_post ho hf5 hg5 (by omega) hf6 hg6 (by omega)
-                              hinv6 hlen2 hagree2 (by omega) hne
+                            have hne : hdr6.oom ≠ 0#32 := by c0_grind
+                            exact bv_add_oom_post ho hf5 hg5 (by c0_grind) hf6 hg6 (by c0_grind)
+                              hinv6 hlen2 hagree2 (by c0_grind) hne
                               (fun ha hb => hne (hoom6 ha hb)) hm6 hpost
                         · ftactic =>
-                            have ho6 : hdr6.oom = 0#32 := by bv_omega
+                            have ho6 : hdr6.oom = 0#32 := by c0_grind
                             rcases hres6 ho6 with ⟨hc'_wf, hc'_eval⟩
                             clear hoom6 hres6
                             rw [hli, hri] at hs0_eval
                             rw [hli, hri] at hab_eval
                             exact ⟨hdr6, g6, aw6, ht6, hf6,
                               Aig.extends_trans hg34 (Aig.extends_trans hg45 hg56),
-                              by omega, hinv6, ho6,
+                              by c0_grind, hinv6, ho6,
                               fun _ => ⟨hc'_wf,
                                 add_carry_eval hjlt hg1 hg4 hg12 hg23 hg45 hinv hinv1 hinv2
                                   hinv4 ha_wf hb_wf hcarry_wf1 hs0_wf hc_wf2 hcs_wf
@@ -377,9 +383,9 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                               hm6⟩
       · ftactic =>
           simp only [BitVec.reduceToNat] at hc
-          have hge1 : ¬ (j + 1 < w.toNat) := by omega
+          have hge1 : ¬ (j + 1 < w.toNat) := by c0_grind
           exact ⟨hdr3, g3, aw3, ht3, hf3, Aig.extends_rfl g3,
-            by omega, hinv3, ho3, fun hbad => False.elim (hge1 hbad), hm3_set⟩
+            by c0_grind, hinv3, ho3, fun hbad => False.elim (hge1 hbad), hm3_set⟩
 
 private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hΓ_xor : Γ.Has "bv_aig_xor" bvAigXorSpec)
@@ -416,44 +422,47 @@ private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     exact hJ2 (0, 0#32, hdr, g, aw, ht, litsPool) m
       ⟨Modifies.refl _ _, Aig.extends_rfl g, by simp, hinv, rfl,
         Nat.zero_le _, ho,
-        fun _ => ⟨by rw [hinv.aig_len_eq]; simp; omega,
+        fun _ => ⟨by rw [hinv.aig_len_eq]; simp; c0_grind,
           fun ρ => by rw [evalLit_zero, BitVec.carry_zero]⟩,
         fun _ _ => rfl, fun _ hk => False.elim (Nat.not_lt_zero _ hk),
         fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm⟩
   · rintro J2 ⟨j, carry, hdr1, g1, aw1, ht1, lp1⟩ m1
       ⟨hf1, hg1, hsz1, hinv1, hlen1, hjle, ho1, hc1, hagree1, hwf1, heval1, hm1⟩ hjind
     clear hm
-    have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by omega)
+    have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by c0_grind)
     have hlptr1 : hdr1.lits_ptr = hdr.lits_ptr := hf1.lits_ptr
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hjlt : j < w.toNat := by omega
+          have hjlt : j < w.toNat := by c0_grind
           obtain ⟨hcarry_wf1, hcarry_eval1⟩ := hc1 hjlt
           have ha_idx : (a_off + BitVec.ofNat 32 j).toNat = a_off.toNat + j :=
-            bv32_add_ofNat_toNat a_off (by omega)
+            bv32_add_ofNat_toNat a_off (by c0_grind)
           have hb_idx : (b_off + BitVec.ofNat 32 j).toNat = b_off.toNat + j :=
-            bv32_add_ofNat_toNat b_off (by omega)
+            bv32_add_ofNat_toNat b_off (by c0_grind)
           have ho_idx : (out_off + BitVec.ofNat 32 j).toNat = out_off.toNat + j :=
-            bv32_add_ofNat_toNat out_off (by omega)
-          have ha_lp_lt : (a_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
-          have hb_lp_lt : (b_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
-          have ho_lp_lt : (out_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
+            bv32_add_ofNat_toNat out_off (by c0_grind)
+          have ha_lp_lt : (a_off + BitVec.ofNat 32 j).toNat < lp1.length := by c0_grind
+          have hb_lp_lt : (b_off + BitVec.ofNat 32 j).toNat < lp1.length := by c0_grind
+          have ho_lp_lt : (out_off + BitVec.ofNat 32 j).toNat < lp1.length := by c0_grind
+          have _ : a_off.toNat + j < lp1.length := ha_idx ▸ ha_lp_lt
+          have _ : b_off.toNat + j < lp1.length := hb_idx ▸ hb_lp_lt
+          have _ : out_off.toNat + j < lp1.length := ho_idx ▸ ho_lp_lt
         fsteps_nogrp
         ftactic =>
-          have ha_get : lp1[(a_off + BitVec.ofNat 32 j).toNat] =
+          have ha_get : lp1[a_off.toNat + j]'(by rw [← ha_idx]; exact ha_lp_lt) =
               litsPool.getD (a_off.toNat + j) 0#32 := by
-            rw [getElem_eq_getD lp1 0#32 ha_lp_lt, ha_idx]
-            apply hagree1; unfold DisjointSlice at hdisj_a; omega
-          have hb_get : lp1[(b_off + BitVec.ofNat 32 j).toNat] =
+            rw [getElem_eq_getD lp1 0#32 (by rw [← ha_idx]; exact ha_lp_lt)]
+            apply hagree1; unfold DisjointSlice at hdisj_a; c0_grind
+          have hb_get : lp1[b_off.toNat + j]'(by rw [← hb_idx]; exact hb_lp_lt) =
               litsPool.getD (b_off.toNat + j) 0#32 := by
-            rw [getElem_eq_getD lp1 0#32 hb_lp_lt, hb_idx]
-            apply hagree1; unfold DisjointSlice at hdisj_b; omega
+            rw [getElem_eq_getD lp1 0#32 (by rw [← hb_idx]; exact hb_lp_lt)]
+            apply hagree1; unfold DisjointSlice at hdisj_b; c0_grind
           have haig01 := aigLen_le_of_inv_le hinv hinv1 hg1
-          have ha_lt1 : (lp1[(a_off + BitVec.ofNat 32 j).toNat] >>> 1).toNat <
+          have ha_lt1 : (lp1[a_off.toNat + j]'(by rw [← ha_idx]; exact ha_lp_lt) >>> 1).toNat <
               hdr1.aig_len.toNat := by
             rw [ha_get]; exact Nat.lt_of_lt_of_le (ha_wf.2 j hjlt) haig01
-          have hb_lt1 : (lp1[(b_off + BitVec.ofNat 32 j).toNat] >>> 1).toNat <
+          have hb_lt1 : (lp1[b_off.toNat + j]'(by rw [← hb_idx]; exact hb_lp_lt) >>> 1).toNat <
               hdr1.aig_len.toNat := by
             rw [hb_get]; exact Nat.lt_of_lt_of_le (hb_wf.2 j hjlt) haig01
           refine aigBin_step hΓ_xor hinv1 ho1 ha_lt1 hb_lt1 hm1
@@ -464,11 +473,11 @@ private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hne : hdr2.oom ≠ 0#32 := by bv_omega
-                exact bv_add_oom_post ho hf1 hg1 (by omega) hf2 hg2 (by omega)
-                  hinv2 hlen1 hagree1 (by omega) hne (fun ha hb => hne (hoom2 ha hb)) hm2 hpost
+                have hne : hdr2.oom ≠ 0#32 := by c0_grind
+                exact bv_add_oom_post ho hf1 hg1 (by c0_grind) hf2 hg2 (by c0_grind)
+                  hinv2 hlen1 hagree1 (by c0_grind) hne (fun ha hb => hne (hoom2 ha hb)) hm2 hpost
             · ftactic =>
-                have ho2 : hdr2.oom = 0#32 := by bv_omega
+                have ho2 : hdr2.oom = 0#32 := by c0_grind
                 rcases hres2 ho2 with ⟨hs0_wf, hs0_eval⟩
                 clear hoom2 hres2
                 have haig12 := aigLen_le_of_inv_le hinv1 hinv2 hg12
@@ -482,13 +491,13 @@ private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hne : hdr3.oom ≠ 0#32 := by bv_omega
-                      exact bv_add_oom_post ho hf2 hg2 (by omega) hf3 hg3 (by omega)
-                        hinv3 hlen1 hagree1 (by omega) hne
+                      have hne : hdr3.oom ≠ 0#32 := by c0_grind
+                      exact bv_add_oom_post ho hf2 hg2 (by c0_grind) hf3 hg3 (by c0_grind)
+                        hinv3 hlen1 hagree1 (by c0_grind) hne
                         (fun ha hb => hne (hoom3 ha hb)) hm3 hpost
                   · fsteps_nogrp
                     ftactic =>
-                      have ho3 : hdr3.oom = 0#32 := by bv_omega
+                      have ho3 : hdr3.oom = 0#32 := by c0_grind
                       rcases hres3 ho3 with ⟨hsum_wf, hsum_eval⟩
                       clear hoom3 hres3
                       let lp2 := lp1.set (out_off.toNat + j) sum
@@ -497,29 +506,29 @@ private theorem add_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       have hagree2 : ∀ p, p < out_off.toNat ∨ out_off.toNat + (j + 1) ≤ p →
                           lp2.getD p 0#32 = litsPool.getD p 0#32 := by
                         intro p hp; dsimp only [lp2]
-                        rw [getD_set_ne _ _ _ _ _ (by omega)]
-                        exact hagree1 p (hp.elim Or.inl fun h => Or.inr (by omega))
-                      have hset_eq : lp1.set (out_off + BitVec.ofNat 32 j).toNat sum = lp2 := by
-                        dsimp only [lp2]; rw [ho_idx]
+                        rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+                        exact hagree1 p (hp.elim Or.inl fun h => Or.inr (by c0_grind))
                       rename_i m_st pk pk_h hpk hm_st
                       have hm3_set : (bvHdrMem h hdr3 ⋆ array64 hdr3.aig_ptr aw3 ⋆
                           array (t := i32) hdr3.ht_ptr ht3 ⋆
                           array (t := i32) hdr3.lits_ptr lp2 ⋆ R) m_st := by
-                        rw [← hset_eq]; framecalc
-                      clear hm3 hm_st hpk pk_h pk hset_eq
+                        change pk = lp2 at pk_h
+                        rw [pk_h] at hm_st
+                        exact sep_cast hm_st (by ac_rfl)
+                      clear hm3 hm_st hpk pk_h pk
                       have hg13 : g1 ≤ g3 := Aig.extends_trans hg12 hg23
-                      exact add_carry_wp hΓ_and hΓ_or ho ho3 hjlt hf3 hg1 hg12 hg23 (by omega)
+                      exact add_carry_wp hΓ_and hΓ_or ho ho3 hjlt hf3 hg1 hg12 hg23 (by c0_grind)
                         hinv hinv1 hinv2 hinv3 hlen2 hagree2 ha_wf hb_wf ha_get hb_get
                         hcarry_wf1 hs0_wf hcarry_eval1 hs0_eval hm3_set hpost
                         fun nc hdr' g' aw' ht' ml hf' hg3' hsz' hinv' ho' hnc' hml => by
                           rw [ha_get, hb_get] at hs0_eval
-                          exact hjind (j + 1, nc, hdr', g', aw', ht', lp2) ml (by omega)
+                          exact hjind (j + 1, nc, hdr', g', aw', ht', lp2) ml (by c0_grind)
                             (add_join_step_inv hjlt (by rw [← ho_idx]; exact ho_lp_lt) hf'
                               hg1 hg12 hg13 hg3' hsz' hinv hinv1 hinv3 hinv' ho' hlen2
                               hagree2 hnc' ha_wf hb_wf hwf1 hcarry_wf1 hsum_wf
                               hcarry_eval1 heval1 hs0_eval hsum_eval hml)
       · ftactic =>
-          have hjge : j = w.toNat := by omega
+          have hjge : j = w.toNat := by c0_grind
           subst hjge
           refine hpost true hdr1 g1 aw1 ht1 lp1 m1 hf1 hg1 hsz1 hinv1 hlen1
             hagree1 (fun hne => absurd ho hne) ⟨fun _ => ho1, fun _ => rfl⟩
@@ -548,18 +557,18 @@ public theorem bv_blast_add_into_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         exact hpost false { hdr with oom := 1#32 } g aw ht litsPool _ hdr_with_oom_aigFrame
-          (Aig.extends_rfl g) (by omega) { hinv with } rfl
+          (Aig.extends_rfl g) (by c0_grind) { hinv with } rfl
           (fun _ _ => rfl) (fun _ => by simp) (by simp)
           (fun ho hl hc ha hb ho' _ _ => by
             exfalso; rcases hbad with hne | hnot
             · exact hne ho
             · exact hnot ⟨hl, hc, ha, hb, ho'⟩)
-          (fun h => by simp at h) (by framecalc)
+          (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))
   · intro J hJ
     sym =>
       fsteps_nogrp
-      · ftactic => exact ⟨rfl, Or.inl (by bv_omega)⟩
-      · ftactic => have ho : hdr.oom = 0#32 := by bv_omega
+      · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
+      · ftactic => have ho : hdr.oom = 0#32 := by c0_grind
         fcall! hΓ_ok
         fsteps_nogrp
         · fcall! hΓ_ok
@@ -569,17 +578,17 @@ public theorem bv_blast_add_into_wp (Γ : Env)
             · ftactic =>
                 have hlencap : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := by assumption
                 have hptr : 0 < w.toNat → hdr.lits_ptr ≠ 0#64 := by assumption
-                have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-                have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-                have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+                have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
+                have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
+                have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
                 obtain ⟨ha_wf, hb_wf, hdisj_a, hdisj_b⟩ := hwf ho hlencap hptr haw hbw how
                 exact add_loop_wp hΓ_xor hΓ_and hΓ_or ho hinv hlcap hlencap haw hbw how
                   ha_wf hb_wf hdisj_a hdisj_b hm hpost
             · ftactic =>
-                exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by omega, by omega⟩⟩
+                exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by c0_grind, by c0_grind⟩⟩
           · ftactic =>
-              exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by omega, by omega⟩⟩
+              exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by c0_grind, by c0_grind⟩⟩
         · ftactic =>
-            exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by omega, by omega⟩⟩
+            exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _, _⟩ => hc ⟨h1, h2, by c0_grind, by c0_grind⟩⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop

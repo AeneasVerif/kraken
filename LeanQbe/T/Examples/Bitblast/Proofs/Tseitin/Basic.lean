@@ -22,6 +22,7 @@ lemmas, and inline `detectIteExpr` WP lemma shared across `Proofs/Tseitin/*.lean
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -36,6 +37,8 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+
+open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `BitVec`, `natToBytes`, `encodeDimacsLit`, and `coiMark` Lemmas -/
 
@@ -84,16 +87,16 @@ public theorem encodeDimacsLit_length_bv (l : BitVec 32) :
   · have hne : (l &&& 1#32) ≠ 0#32 := beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr hc)
     have h1 : (l &&& 1#32).toNat = 1 := by
       have : (l &&& 1#32).toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq (by simpa using hz))
-      omega
-    simp [hc, h1]; omega
+      c0_grind
+    simp [hc, h1]; c0_grind
 
 public theorem encodeDimacsLit_length_le_bv (l : BitVec 32) :
     (encodeDimacsLit (litToDimacs (UInt32.ofBitVec l))).length ≤ 12 := by
   rw [encodeDimacsLit_length_bv]
   have ha := bv32_and1_le_one l
-  have hl : (l >>> 1).toNat + 1 < 2 ^ 32 := by rw [bv32_ushr1_eq_div2]; have := l.isLt; omega
+  have hl : (l >>> 1).toNat + 1 < 2 ^ 32 := by rw [bv32_ushr1_eq_div2]; have := l.isLt; c0_grind
   have hn := natToBytes_length_le_10 hl
-  omega
+  c0_grind
 
 public theorem marksToBool_getD (ms : List UInt8) {i : Nat} (hi : i < ms.length) :
     (marksToBool ms).getD i false = (ms[i] != 0) := by
@@ -166,13 +169,13 @@ public theorem litToDimacs_neg_out {n : Nat} (hn : n < 2 ^ 31) :
   have h1 :
       (UInt32.ofBitVec ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) >>> 1).toNat = n := by
     change (((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) >>> (1 : Nat)).toNat = n
-    rw [bv32_ushr1_eq_div2, hor]; omega
+    rw [bv32_ushr1_eq_div2, hor]; c0_grind
   have h2 :
       (UInt32.ofBitVec ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) &&& 1 == 0) = false := by
     rw [beq_eq_false_iff_ne]; intro hz
     have hbv := congrArg BitVec.toNat (congrArg UInt32.toBitVec hz)
     change (((BitVec.ofNat 32 n <<< (1 : BitVec 32)) ||| 1#32) &&& 1#32).toNat = 0 at hbv
-    rw [bv32_and1_toNat, hor] at hbv; omega
+    rw [bv32_and1_toNat, hor] at hbv; c0_grind
   rw [h1, h2]
 
 public theorem litToDimacs_pos_out {n : Nat} (hn : n < 2 ^ 31) :
@@ -181,11 +184,11 @@ public theorem litToDimacs_pos_out {n : Nat} (hn : n < 2 ^ 31) :
   have hshl : (BitVec.ofNat 32 n <<< (1 : BitVec 32)).toNat = 2 * n := by wnf_omega
   have h1 : (UInt32.ofBitVec (BitVec.ofNat 32 n <<< (1 : BitVec 32)) >>> 1).toNat = n := by
     change ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) >>> (1 : Nat)).toNat = n
-    rw [bv32_ushr1_eq_div2, hshl]; omega
+    rw [bv32_ushr1_eq_div2, hshl]; c0_grind
   have h2 : (UInt32.ofBitVec (BitVec.ofNat 32 n <<< (1 : BitVec 32)) &&& 1 == 0) = true := by
     rw [beq_iff_eq]; apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
     change ((BitVec.ofNat 32 n <<< (1 : BitVec 32)) &&& 1#32).toNat = 0
-    rw [bv32_and1_toNat, hshl]; omega
+    rw [bv32_and1_toNat, hshl]; c0_grind
   rw [h1, h2]
 
 public theorem litToDimacs_xor1 (l : BitVec 32) :
@@ -218,7 +221,7 @@ public theorem foldl_max_init {α : Type} (f : α → Nat) (xs : List α) (m0 : 
   induction xs generalizing m0 with
   | nil => simp
   | cons x xs ih =>
-    simp only [List.foldl_cons, Nat.zero_max]; rw [ih (max m0 (f x)), ih (f x)]; omega
+    simp only [List.foldl_cons, Nat.zero_max]; rw [ih (max m0 (f x)), ih (f x)]; c0_grind
 
 public theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 : Nat) :
     List.foldl clauseMaxVar m0 cs = max m0 (List.foldl clauseMaxVar 0 cs) := by
@@ -228,7 +231,7 @@ public theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 
     have hc : clauseMaxVar m0 cl = max m0 (clauseMaxVar 0 cl) := by
       unfold clauseMaxVar; exact foldl_max_init (fun l => l.1) cl.literals m0
     simp only [List.foldl_cons]; rw [hc, ih (max m0 (clauseMaxVar 0 cl)), ih (clauseMaxVar 0 cl)]
-    omega
+    c0_grind
 
 public theorem cnfMaxVar_eq_foldl (cnf : Std.Sat.CNF Nat) :
     cnfMaxVar cnf = List.foldl clauseMaxVar 0 cnf.clauses.toList := by
@@ -338,7 +341,7 @@ private theorem lit_pair_len (x : UInt32) :
     · have hb : x.toBitVec &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq hz; rw [hb]; decide
     · have hb : x.toBitVec &&& 1#32 = 1#32 := BitVec.eq_of_toNat_eq ho; rw [hb]; decide
   have hxshr : (x.toBitVec >>> 1).toNat = (x >>> 1).toNat := rfl
-  rw [h1, h2, hshr, hxshr]; omega
+  rw [h1, h2, hshr, hxshr]; c0_grind
 
 public theorem pass1_zero (g : Aig) (marks : Array Bool) (root : BitVec 32) :
     pass1Mv g marks root 0 = (root >>> 1).toNat + 1 ∧ pass1Nc g marks 0 = 1 ∧
@@ -396,9 +399,9 @@ public theorem pass1_succ_true_and (g : Aig) (marks : Array Bool) (root : BitVec
       simp [encodeDimacsLit, asciiMinus, asciiSpace]
     have hl2 : (encodeDimacsLit (g.A + 1 + k + 1, true)).length =
         (natToBytes (g.A + 1 + k + 1)).length + 1 := by simp [encodeDimacsLit, asciiSpace]
-    rw [hl1, hl2]; omega
+    rw [hl1, hl2]; c0_grind
   refine ⟨?_, by unfold pass1Nc; rw [hp, List.length_append]; simp [andClauses, Nat.add_assoc],
-    hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; omega⟩
+    hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; c0_grind⟩
   unfold pass1Mv; rw [hp, List.foldl_append]
   simp only [andClauses, List.foldl_cons, List.foldl_nil, clauseMaxVar,
     Std.Sat.CNF.Clause.literals_ofLiterals]
@@ -408,7 +411,7 @@ public theorem pass1_succ_true_and (g : Aig) (marks : Array Bool) (root : BitVec
   change max (max (max (max (max (max (max (List.foldl clauseMaxVar _ (prefixClauses g marks k))
     (g.A + 1 + k + 1)) (((g.nodes[k]'hk).1 >>> 1).toNat + 1)) (g.A + 1 + k + 1))
     (((g.nodes[k]'hk).2 >>> 1).toNat + 1)) (g.A + 1 + k + 1))
-    (((g.nodes[k]'hk).1 >>> 1).toNat + 1)) (((g.nodes[k]'hk).2 >>> 1).toNat + 1) = _; omega
+    (((g.nodes[k]'hk).1 >>> 1).toNat + 1)) (((g.nodes[k]'hk).2 >>> 1).toNat + 1) = _; c0_grind
 
 public theorem pass1_succ_true_ite (g : Aig) (marks : Array Bool) (root : BitVec 32) {k : Nat}
     (hk : k < g.nodes.size) (ht : marks.getD (g.A + 1 + k) false = true) {c t f : UInt32}
@@ -438,9 +441,9 @@ public theorem pass1_succ_true_ite (g : Aig) (marks : Array Bool) (root : BitVec
     have hl2 : (encodeDimacsLit (g.A + 1 + k + 1, true)).length =
         (natToBytes (g.A + 1 + k + 1)).length + 1 := by simp [encodeDimacsLit, asciiSpace]
     have hpc := lit_pair_len c; have hpt := lit_pair_len t; have hpf := lit_pair_len f
-    rw [hl1, hl2]; omega
+    rw [hl1, hl2]; c0_grind
   refine ⟨?_, by unfold pass1Nc; rw [hp, List.length_append]; simp [iteClauses, Nat.add_assoc],
-    hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; omega⟩
+    hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; c0_grind⟩
   unfold pass1Mv; rw [hp, List.foldl_append]
   simp only [iteClauses, List.foldl_cons, List.foldl_nil, clauseMaxVar,
     Std.Sat.CNF.Clause.literals_ofLiterals]
@@ -456,15 +459,15 @@ public theorem pass1_succ_true_ite (g : Aig) (marks : Array Bool) (root : BitVec
     ((c >>> 1).toNat + 1)) ((f >>> 1).toNat + 1)) (g.A + 1 + k + 1) = _
   have hdup (x u v w : Nat) :
       max (max (max (max (max (max x u) v) w) u) v) w = max (max (max x u) v) w := by
-    have h1 : max (max (max (max x u) v) w) u = max (max (max x u) v) w := by omega
-    have h2 : max (max (max (max x u) v) w) v = max (max (max x u) v) w := by omega
-    rw [h1, h2]; omega
+    have h1 : max (max (max (max x u) v) w) u = max (max (max x u) v) w := by c0_grind
+    have h2 : max (max (max (max x u) v) w) v = max (max (max x u) v) w := by c0_grind
+    rw [h1, h2]; c0_grind
   rw [hdup, hdup]
   have hdrop (x u v w z : Nat) :
       max (max (max (max (max (max x u) v) w) u) z) w = max (max (max (max x w) u) v) z := by
-    have h1 : max (max (max (max x u) v) w) u = max (max (max x u) v) w := by omega
-    have h2 : max (max (max x u) v) w = max (max (max x w) u) v := by omega
-    rw [h1, h2]; omega
+    have h1 : max (max (max (max x u) v) w) u = max (max (max x u) v) w := by c0_grind
+    have h2 : max (max (max x u) v) w = max (max (max x w) u) v := by c0_grind
+    rw [h1, h2]; c0_grind
   exact hdrop _ _ _ _ _
 
 public theorem pass1Bytes_len_mono {g : Aig} (marks : Array Bool) {root : BitVec 32}
@@ -473,22 +476,22 @@ public theorem pass1Bytes_len_mono {g : Aig} (marks : Array Bool) {root : BitVec
   have hb : ∀ {a b : Nat}, a ≤ b → b ≤ g.nodes.size →
       pass1BodyBytes g marks root a ≤ pass1BodyBytes g marks root b := by
     intro a b hab hb_sz; induction b with
-    | zero => simp [show a = 0 by omega]
+    | zero => simp [show a = 0 by c0_grind]
     | succ k ih =>
       by_cases hlt : a ≤ k
       · have hs : pass1BodyBytes g marks root k ≤ pass1BodyBytes g marks root (k + 1) := by
           by_cases hm : marks.getD (g.A + 1 + k) false = true
-          · cases hd : detectIte g k (by omega) with
+          · cases hd : detectIte g k (by c0_grind) with
             | none =>
-              have ⟨_, _, _, h⟩ := pass1_succ_true_and g marks root (by omega) hm hd; omega
+              have ⟨_, _, _, h⟩ := pass1_succ_true_and g marks root (by c0_grind) hm hd; c0_grind
             | some ctf =>
               rcases ctf with ⟨c, t, f⟩
-              have ⟨_, _, _, h⟩ := pass1_succ_true_ite g marks root (by omega) hm hd; omega
-          · have ⟨_, _, _, h⟩ := pass1_succ_false g marks root (by omega)
-              (Bool.eq_false_iff.mpr hm); omega
-        exact Nat.le_trans (ih hlt (by omega)) hs
-      · simp [show a = k + 1 by omega]
-  have hm := hb hle hk2; unfold pass1BodyBytes at hm; omega
+              have ⟨_, _, _, h⟩ := pass1_succ_true_ite g marks root (by c0_grind) hm hd; c0_grind
+          · have ⟨_, _, _, h⟩ := pass1_succ_false g marks root (by c0_grind)
+              (Bool.eq_false_iff.mpr hm); c0_grind
+        exact Nat.le_trans (ih hlt (by c0_grind)) hs
+      · simp [show a = k + 1 by c0_grind]
+  have hm := hb hle hk2; unfold pass1BodyBytes at hm; c0_grind
 
 public theorem pass1_end_eq (g : Aig) (marks : Array Bool) (root : BitVec 32)
     (hroot : root ≠ 0#32) :
@@ -518,7 +521,7 @@ public theorem pass1_end_eq (g : Aig) (marks : Array Bool) (root : BitVec 32)
     unfold pass1Mv; change List.foldl clauseMaxVar _ (tseitinClauses g marks) = _
     rw [foldl_clauseMaxVar_init]
     have hl1 : (litToDimacs (UInt32.ofBitVec root)).1 = (root >>> 1).toNat + 1 := rfl
-    rw [hl1]; omega
+    rw [hl1]; c0_grind
   have hnc : pass1Nc g marks g.nodes.size =
       (tseitin g marks (UInt32.ofBitVec root)).clauses.size := by
     rw [← Array.length_toList (xs := (tseitin g marks (UInt32.ofBitVec root)).clauses),
@@ -540,7 +543,7 @@ public theorem pass1BodyBytes_lt_pow64 {g : Aig} {marks : Array Bool} {root : Bi
     (hbd : g.A + 1 + g.nodes.size < bvDimacsBound) {k : Nat} :
     pass1BodyBytes g marks root k ≤ 14 + 40 * pass1Nc g marks k := by
   induction k with
-  | zero => have hz := pass1_zero g marks root; have := encodeDimacsLit_length_le_bv root; omega
+  | zero => have hz := pass1_zero g marks root; have := encodeDimacsLit_length_le_bv root; c0_grind
   | succ k ih =>
     by_cases hlt : k < g.nodes.size
     · by_cases hm : marks.getD (g.A + 1 + k) false = true
@@ -548,24 +551,24 @@ public theorem pass1BodyBytes_lt_pow64 {g : Aig} {marks : Array Bool} {root : Bi
         | none =>
           have ⟨_, hnc, _, hbb⟩ := pass1_succ_true_and g marks root hlt hm hd
           have h0 := natToBytes_length_le_10
-            (by unfold bvDimacsBound at hbd; omega : g.A + 1 + k + 1 < 2 ^ 32)
+            (by unfold bvDimacsBound at hbd; c0_grind : g.A + 1 + k + 1 < 2 ^ 32)
           have h1 := encodeDimacsLit_length_le_bv (g.nodes[k]'hlt).1.toBitVec
           have h2 := encodeDimacsLit_length_le_bv (g.nodes[k]'hlt).2.toBitVec
           have h3 := encodeDimacsLit_length_le_bv ((g.nodes[k]'hlt).1.toBitVec ^^^ 1#32)
           have h4 := encodeDimacsLit_length_le_bv ((g.nodes[k]'hlt).2.toBitVec ^^^ 1#32)
-          simp only [UInt32.ofBitVec_toBitVec] at h1 h2; omega
+          simp only [UInt32.ofBitVec_toBitVec] at h1 h2; c0_grind
         | some ctf =>
           rcases ctf with ⟨c, t, f⟩
           have ⟨_, hnc, _, hbb⟩ := pass1_succ_true_ite g marks root hlt hm hd
           have h0 := natToBytes_length_le_10
-            (by unfold bvDimacsBound at hbd; omega : g.A + 1 + k + 1 < 2 ^ 32)
+            (by unfold bvDimacsBound at hbd; c0_grind : g.A + 1 + k + 1 < 2 ^ 32)
           have hu32_lt : ∀ u : UInt32, (u >>> 1).toNat + 1 < 2 ^ 32 := fun u => by
             change (u.toBitVec >>> (1 : Nat)).toNat + 1 < 2 ^ 32
-            rw [bv32_ushr1_eq_div2]; have := u.toBitVec.isLt; omega
+            rw [bv32_ushr1_eq_div2]; have := u.toBitVec.isLt; c0_grind
           have hc := natToBytes_length_le_10 (hu32_lt c)
           have ht := natToBytes_length_le_10 (hu32_lt t)
           have hf := natToBytes_length_le_10 (hu32_lt f)
-          omega
+          c0_grind
       · have ⟨_, hnc, _, hbb⟩ := pass1_succ_false g marks root hlt (Bool.eq_false_iff.mpr hm); omega
     · have hp : prefixClauses g marks (k + 1) = prefixClauses g marks k := by
         unfold prefixClauses; rw [List.range_succ, List.flatMap_append]; simp [hlt]
@@ -605,7 +608,7 @@ public theorem bvCoiMemDataAt_to_hdrRegion
     (hm : bvCoiMemDataAt hp dataBase aigPtr marksPtr dataAvail hdr aigUsed marks m) :
     (bvHdrMem hp hdr ⋆ region dataBase dataAvail) m := by
   have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
-    rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
+    rw [hmptr]; exact bv64_add_ofNat_toNat (by c0_grind)
   framecalc [→ fc_array64_to_region]
 
 public theorem bvCoiMemDataAt_to_dimacsSep
@@ -627,7 +630,7 @@ public theorem bvCoiMemDataAt_to_dimacsSep
       region dataBase (dimacsStart.toNat - dataBase.toNat) ⋆
       bytes dimacsStart dbs ⋆ R) m := by
   have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
-    rw [hmptr]; exact bv64_add_ofNat_toNat (by omega)
+    rw [hmptr]; exact bv64_add_ofNat_toNat (by c0_grind)
   framecalc [→ fc_array64_to_region]
 
 /-! ## 4. Shared Inline `detectIteExpr` AST & WP Lemma -/
@@ -760,15 +763,23 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   have ⟨hln_lt_g, hrn_lt_g⟩ := hwf k hk
   have hln_aw : ((g.nodes[k]'hk).1.toBitVec >>> (1 : Nat)).toNat < aigUsed.length := by
-    rw [hshr1_eq]; omega
+    rw [hshr1_eq]; c0_grind
   have hrn_aw : ((g.nodes[k]'hk).2.toBitVec >>> (1 : Nat)).toNat < aigUsed.length := by
-    rw [hshr1_eq]; omega
+    rw [hshr1_eq]; c0_grind
   have hln_aw64 :
       (BitVec.setWidth 64 ((g.nodes[k]'hk).1.toBitVec >>> 1#32)).toNat < aigUsed.length := by
     rw [bv32_setWidth64_toNat]; exact hln_aw
   have hrn_aw64 :
       (BitVec.setWidth 64 ((g.nodes[k]'hk).2.toBitVec >>> 1#32)).toNat < aigUsed.length := by
     rw [bv32_setWidth64_toNat]; exact hrn_aw
+  have hln_div : (g.nodes[k]'hk).1.toNat / 2 < aigUsed.length := by
+    rw [show (g.nodes[k]'hk).1.toNat = (g.nodes[k]'hk).1.toBitVec.toNat from rfl, hshr1_div]
+    exact hln_aw
+  have hrn_div : (g.nodes[k]'hk).2.toNat / 2 < aigUsed.length := by
+    rw [show (g.nodes[k]'hk).2.toNat = (g.nodes[k]'hk).2.toBitVec.toNat from rfl, hshr1_div]
+    exact hrn_aw
+  have _ : (g.nodes[k]'hk).1.toBitVec.toNat / 2 < aigUsed.length := hln_div
+  have _ : (g.nodes[k]'hk).2.toBitVec.toNat / 2 < aigUsed.length := hrn_div
   unfold detectIteExpr
   refine wp_join_state_pure (ts := [i32, i32, i32, i32])
     (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
@@ -779,25 +790,31 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
       fsteps_nogrp
       · ftactic =>
           have hneg : (((g.nodes[k]'hk).1 &&& (g.nodes[k]'hk).2 &&& 1) != 0) = true :=
-            (h1ne _ _).mp (by bv_omega)
+            (h1ne _ _).mp (by c0_grind)
           have hln_gt : g.A < ((g.nodes[k]'hk).1 >>> 1).toNat := by
             rw [← hA, ← hshr1_div]; assumption
           have hrn_gt : g.A < ((g.nodes[k]'hk).2 >>> 1).toNat := by
             rw [← hA, ← hshr1_div]; assumption
-          have hln_sub : ((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1) < g.nodes.size := by omega
-          have hrn_sub : ((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1) < g.nodes.size := by omega
+          have hln_sub : ((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1) < g.nodes.size := by c0_grind
+          have hrn_sub : ((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1) < g.nodes.size := by c0_grind
           let l0 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1
           let l1 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2
           let r0 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1
           let r1 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2
-          have hlp_get : aigUsed[((g.nodes[k]'hk).1.toBitVec >>> (1 : Nat)).toNat]'hln_aw =
+          have hlp_get : aigUsed[(g.nodes[k]'hk).1.toNat / 2]'hln_div =
               packAigGate l0 l1 := by
-            simpa only [show g.A + 1 + (((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)) =
-              ((g.nodes[k]'hk).1 >>> 1).toNat by omega, hshr1_eq] using haig_w.gate_eq _ hln_sub
-          have hrp_get : aigUsed[((g.nodes[k]'hk).2.toBitVec >>> (1 : Nat)).toNat]'hrn_aw =
+            have hidx : g.A + 1 + (((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)) =
+                (g.nodes[k]'hk).1.toNat / 2 := by
+              rw [show (g.nodes[k]'hk).1.toNat = (g.nodes[k]'hk).1.toBitVec.toNat from rfl,
+                hshr1_div]; c0_grind
+            simpa only [hidx] using haig_w.gate_eq _ hln_sub
+          have hrp_get : aigUsed[(g.nodes[k]'hk).2.toNat / 2]'hrn_div =
               packAigGate r0 r1 := by
-            simpa only [show g.A + 1 + (((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)) =
-              ((g.nodes[k]'hk).2 >>> 1).toNat by omega, hshr1_eq] using haig_w.gate_eq _ hrn_sub
+            have hidx : g.A + 1 + (((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)) =
+                (g.nodes[k]'hk).2.toNat / 2 := by
+              rw [show (g.nodes[k]'hk).2.toNat = (g.nodes[k]'hk).2.toBitVec.toNat from rfl,
+                hshr1_div]; c0_grind
+            simpa only [hidx] using haig_w.gate_eq _ hrn_sub
           have hdet_eq : detectIte g k hk =
               if l0 == (r0 ^^^ 1) then some (l0, l1 ^^^ 1, r1 ^^^ 1)
               else if l0 == (r1 ^^^ 1) then some (l0, l1 ^^^ 1, r0 ^^^ 1)
@@ -854,19 +871,19 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
               simp only [hm1, hm2, hm3, hm4, Bool.false_eq_true, ↓reduceIte])
       · ftactic =>
           have hneg : (((g.nodes[k]'hk).1 &&& (g.nodes[k]'hk).2 &&& 1) != 0) = true :=
-            (h1ne _ _).mp (by bv_omega)
+            (h1ne _ _).mp (by c0_grind)
           have hln_gt : g.A < ((g.nodes[k]'hk).1 >>> 1).toNat := by
             rw [← hA, ← hshr1_div]; assumption
           have hrn_le : ¬ g.A < ((g.nodes[k]'hk).2 >>> 1).toNat := by
             rw [← hA, ← hshr1_eq]; exact hc
-          have hln_sub : ((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1) < g.nodes.size := by omega
+          have hln_sub : ((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1) < g.nodes.size := by c0_grind
           have hd_none : detectIte g k hk = none := by
             unfold detectIte; dsimp only
             simp only [hneg, ↓reduceIte, hln_gt, hln_sub, and_self, ↓reduceDIte, hrn_le, false_and]
           exact hJ0 _ (by dsimp only [P]; rw [hd_none])
       · ftactic =>
           have hneg : (((g.nodes[k]'hk).1 &&& (g.nodes[k]'hk).2 &&& 1) != 0) = true :=
-            (h1ne _ _).mp (by bv_omega)
+            (h1ne _ _).mp (by c0_grind)
           have hln_le : ¬ g.A < ((g.nodes[k]'hk).1 >>> 1).toNat := by
             rw [← hA, ← hshr1_eq]; exact hc
           have hd_none : detectIte g k hk = none := by
@@ -875,7 +892,7 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
           exact hJ0 _ (by dsimp only [P]; rw [hd_none])
     · ftactic =>
         have hneg : (((g.nodes[k]'hk).1 &&& (g.nodes[k]'hk).2 &&& 1) != 0) = false :=
-          Bool.eq_false_iff.mpr fun h => absurd ((h1ne _ _).mpr h) (by bv_omega)
+          Bool.eq_false_iff.mpr fun h => absurd ((h1ne _ _).mpr h) (by c0_grind)
         have hd_none : detectIte g k hk = none := by
           unfold detectIte; dsimp only; simp only [hneg, Bool.false_eq_true, ↓reduceIte]
         exact hJ0 _ (by dsimp only [P]; rw [hd_none])
@@ -905,21 +922,21 @@ public theorem detectIte_children_lt {g : Aig} (hwf : g.Wf) {k : Nat} (hk : k < 
         by_cases c1 : (g.nodes[(g.nodes[k].1 >>> 1).toNat - (g.A + 1)].1 ==
             g.nodes[(g.nodes[k].2 >>> 1).toNat - (g.A + 1)].1 ^^^ 1) = true
         · simp only [c1, ↓reduceIte] at hd; rcases hd with ⟨rfl, rfl, rfl⟩
-          simp only [u32_xor1_lsr1_toNat]; exact ⟨by omega, by omega, by omega⟩
+          simp only [u32_xor1_lsr1_toNat]; exact ⟨by c0_grind, by c0_grind, by c0_grind⟩
         · by_cases c2 : (g.nodes[(g.nodes[k].1 >>> 1).toNat - (g.A + 1)].1 ==
               g.nodes[(g.nodes[k].2 >>> 1).toNat - (g.A + 1)].2 ^^^ 1) = true
           · simp only [c1, Bool.false_eq_true, ↓reduceIte, c2] at hd; rcases hd with ⟨rfl, rfl, rfl⟩
-            simp only [u32_xor1_lsr1_toNat]; exact ⟨by omega, by omega, by omega⟩
+            simp only [u32_xor1_lsr1_toNat]; exact ⟨by c0_grind, by c0_grind, by c0_grind⟩
           · by_cases c3 : (g.nodes[(g.nodes[k].1 >>> 1).toNat - (g.A + 1)].2 ==
                 g.nodes[(g.nodes[k].2 >>> 1).toNat - (g.A + 1)].1 ^^^ 1) = true
             · simp only [c1, Bool.false_eq_true, ↓reduceIte, c2, c3] at hd
               rcases hd with ⟨rfl, rfl, rfl⟩
-              simp only [u32_xor1_lsr1_toNat]; exact ⟨by omega, by omega, by omega⟩
+              simp only [u32_xor1_lsr1_toNat]; exact ⟨by c0_grind, by c0_grind, by c0_grind⟩
             · by_cases c4 : (g.nodes[(g.nodes[k].1 >>> 1).toNat - (g.A + 1)].2 ==
                   g.nodes[(g.nodes[k].2 >>> 1).toNat - (g.A + 1)].2 ^^^ 1) = true
               · simp only [c1, Bool.false_eq_true, ↓reduceIte, c2, c3, c4] at hd
                 rcases hd with ⟨rfl, rfl, rfl⟩
-                simp only [u32_xor1_lsr1_toNat]; exact ⟨by omega, by omega, by omega⟩
+                simp only [u32_xor1_lsr1_toNat]; exact ⟨by c0_grind, by c0_grind, by c0_grind⟩
               · simp only [c1, Bool.false_eq_true, ↓reduceIte, c2, c3, c4] at hd; cases hd
       · simp only [h2] at hd; cases hd
     · simp only [h1] at hd; cases hd
@@ -931,8 +948,8 @@ public theorem bv32_lsr1_add1_lt {x : UInt32} {bd : Nat}
       (x.toBitVec >>> (1 : Nat) + 1#32).toNat < 268435456 := by
   have hshr : (x.toBitVec >>> (1 : Nat)).toNat = (x >>> 1).toNat := rfl
   have hadd : (x.toBitVec >>> (1 : Nat) + 1#32).toNat = (x >>> 1).toNat + 1 := by
-    rw [BitVec.toNat_add, hshr, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨hadd, by rw [hadd]; omega⟩
+    rw [BitVec.toNat_add, hshr, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by c0_grind)]
+  exact ⟨hadd, by rw [hadd]; c0_grind⟩
 
 public theorem bv32_max_toNat (x y : BitVec 32) :
     (BitVec.ofNat 32 (max x.toNat y.toNat)).toNat = max x.toNat y.toNat := by
@@ -963,13 +980,13 @@ public theorem pass1_ite_mv_fin {g : Aig} {msB : Array Bool} {root : BitVec 32} 
       mv_fin = BitVec.ofNat 32 (pass1Mv g msB root (k + 1)) := by
   have ⟨hmv1, _, _, _⟩ := pass1_succ_true_ite g msB root hk hmk hd
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
-  have ⟨hc_val, _⟩ := bv32_lsr1_add1_lt hc_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  have ⟨ht_val, _⟩ := bv32_lsr1_add1_lt ht_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  have ⟨hf_val, _⟩ := bv32_lsr1_add1_lt hf_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  refine ⟨by rw [hmv1]; omega, BitVec.eq_of_toNat_eq ?_⟩
+  have ⟨hc_val, _⟩ := bv32_lsr1_add1_lt hc_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  have ⟨ht_val, _⟩ := bv32_lsr1_add1_lt ht_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  have ⟨hf_val, _⟩ := bv32_lsr1_add1_lt hf_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  refine ⟨by rw [hmv1]; c0_grind, BitVec.eq_of_toNat_eq ?_⟩
   rw [bv32_max_toNat, bv32_max_toNat, bv32_max_toNat, bv32_max_toNat,
     hv39, hc_val, ht_val, hf_val, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), hmv1]; omega
+    Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind), hmv1]; c0_grind
 
 public theorem pass1_and_mv_fin {g : Aig} {msB : Array Bool} {root : BitVec 32} {k : Nat}
     (hk : k < g.nodes.size) (hmk : msB.getD (g.A + 1 + k) false = true)
@@ -987,12 +1004,12 @@ public theorem pass1_and_mv_fin {g : Aig} {msB : Array Bool} {root : BitVec 32} 
       mv_fin = BitVec.ofNat 32 (pass1Mv g msB root (k + 1)) := by
   have ⟨hmv1, _, _, _⟩ := pass1_succ_true_and g msB root hk hmk hd
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
-  have ⟨hl0_val, _⟩ := bv32_lsr1_add1_lt hl0_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  have ⟨hl1_val, _⟩ := bv32_lsr1_add1_lt hl1_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  refine ⟨by rw [hmv1]; omega, BitVec.eq_of_toNat_eq ?_⟩
+  have ⟨hl0_val, _⟩ := bv32_lsr1_add1_lt hl0_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  have ⟨hl1_val, _⟩ := bv32_lsr1_add1_lt hl1_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  refine ⟨by rw [hmv1]; c0_grind, BitVec.eq_of_toNat_eq ?_⟩
   rw [bv32_max_toNat, bv32_max_toNat, bv32_max_toNat,
     hv39, hl0_val, hl1_val, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), hmv1]; omega
+    Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind), hmv1]; c0_grind
 
 public theorem pass1_ite_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {k : Nat}
     (hk : k < g.nodes.size) {c t f : UInt32} (hmk : msB.getD (g.A + 1 + k) false = true)
@@ -1008,19 +1025,19 @@ public theorem pass1_ite_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {
       26#64) = BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)) := by
   have ⟨_, _, _, hbb1⟩ := pass1_succ_true_ite g msB root hk hmk hd
   have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by
-    have : bvDimacsBound = 2 ^ 28 := rfl; omega
+    have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
-  have ⟨hc_val, _⟩ := bv32_lsr1_add1_lt hc_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  have ⟨ht_val, _⟩ := bv32_lsr1_add1_lt ht_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  have ⟨hf_val, _⟩ := bv32_lsr1_add1_lt hf_lt (by omega : g.A + 1 + k < 2 ^ 28)
-  rw [bv64_shl_nat2 _ (natToBytes_length_le_10 (by omega)),
-    bv64_shl_nat2 _ (natToBytes_length_le_10 (by omega)),
-    bv64_shl_nat1 _ (natToBytes_length_le_10 (by omega)),
-    bv64_shl_nat1 _ (natToBytes_length_le_10 (by omega))]
+  have ⟨hc_val, _⟩ := bv32_lsr1_add1_lt hc_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  have ⟨ht_val, _⟩ := bv32_lsr1_add1_lt ht_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  have ⟨hf_val, _⟩ := bv32_lsr1_add1_lt hf_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
+  rw [bv64_shl_nat2 _ (natToBytes_length_le_10 (by c0_grind)),
+    bv64_shl_nat2 _ (natToBytes_length_le_10 (by c0_grind)),
+    bv64_shl_nat1 _ (natToBytes_length_le_10 (by c0_grind)),
+    bv64_shl_nat1 _ (natToBytes_length_le_10 (by c0_grind))]
   apply BitVec.eq_of_toNat_eq
   rw [hv39, hc_val, ht_val, hf_val]
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (26#64).toNat = 26 from rfl]
-  rw [hbb1]; omega
+  rw [hbb1]; c0_grind
 
 public theorem pass1_and_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {k : Nat}
     (hk : k < g.nodes.size) (hmk : msB.getD (g.A + 1 + k) false = true)
@@ -1041,12 +1058,12 @@ public theorem pass1_and_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {
       BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)) := by
   have ⟨_, _, _, hbb1⟩ := pass1_succ_true_and g msB root hk hmk hd
   have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by
-    have : bvDimacsBound = 2 ^ 28 := rfl; omega
+    have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
   apply BitVec.eq_of_toNat_eq; rw [hv39]
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
     show (1#64).toNat = 1 from rfl, show (2#64).toNat = 2 from rfl]
-  rw [hbb1]; omega
+  rw [hbb1]; c0_grind
 
 public theorem pass1_init_eqs (g : Aig) (msB : Array Bool) (root num_atoms : BitVec 32)
     (hnum : num_atoms.toNat = g.A) (hroot : (root >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -1082,27 +1099,27 @@ public theorem postPass1_hdr_eqs (g : Aig) (msB : Array Bool) (root : BitVec 32)
       BitVec.ofNat 64 (encodeDimacs (tseitin g msB { toBitVec := root })).length := by
   have ⟨hmv_end, hnc_end, hdbs_len, _⟩ := pass1_end_eq g msB root hrt0
   have hmv_to : (BitVec.ofNat 32 (pass1Mv g msB root g.nodes.size)).toNat =
-      pass1Mv g msB root g.nodes.size := Nat.mod_eq_of_lt (by omega)
+      pass1Mv g msB root g.nodes.size := Nat.mod_eq_of_lt (by c0_grind)
   have hnc_to : (BitVec.ofNat 32 (pass1Nc g msB g.nodes.size)).toNat =
-      pass1Nc g msB g.nodes.size := Nat.mod_eq_of_lt (by omega)
-  have hdmv := natToBytes_length_le_10 (n := pass1Mv g msB root g.nodes.size) (by omega)
-  have hdnc := natToBytes_length_le_10 (n := pass1Nc g msB g.nodes.size) (by omega)
+      pass1Nc g msB g.nodes.size := Nat.mod_eq_of_lt (by c0_grind)
+  have hdmv := natToBytes_length_le_10 (n := pass1Mv g msB root g.nodes.size) (by c0_grind)
+  have hdnc := natToBytes_length_le_10 (n := pass1Nc g msB g.nodes.size) (by c0_grind)
   have hbb := pass1BodyBytes_lt_pow64 (g := g) (marks := msB) (root := root) hbd
     (k := g.nodes.size)
-  refine ⟨hmv_to.trans hmv_end, hnc_to.trans hnc_end, by omega, ?_⟩
+  refine ⟨hmv_to.trans hmv_end, hnc_to.trans hnc_end, by c0_grind, ?_⟩
   rw [hmv_to, hnc_to]; apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show ((8 : BitVec 64)).toNat = 8 from rfl]
   change _ = (encodeDimacs (tseitin g msB { toBitVec := root })).length % 2 ^ 64
-  rw [← hdbs_len]; omega
+  rw [← hdbs_len]; c0_grind
 
 public theorem add_c3_assoc (a b c d r : Nat) :
-    ((a + b + c + 2) + d) + r = (a + (b + (c + 2))) + (d + r) := by omega
+    ((a + b + c + 2) + d) + r = (a + (b + (c + 2))) + (d + r) := by c0_grind
 
 public theorem add_c3_last (a b c r : Nat) :
-    (a + b + c + 2) + r = (a + (b + (c + 2))) + r := by omega
+    (a + b + c + 2) + r = (a + (b + (c + 2))) + r := by c0_grind
 
 public theorem add_c2_assoc (a b d r : Nat) :
-    ((a + b + 2) + d) + r = (a + (b + 2)) + (d + r) := by omega
+    ((a + b + 2) + d) + r = (a + (b + 2)) + (d + r) := by c0_grind
 
 public theorem cur_shift_add {base cur : BitVec 64} {pref : List UInt8} (n : Nat)
     (hcur : cur = base + BitVec.ofNat 64 pref.length) (hlt : cur.toNat + n < 2 ^ 64) :

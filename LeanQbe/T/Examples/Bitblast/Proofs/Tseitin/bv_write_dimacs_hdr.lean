@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -28,6 +29,8 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_write_dimacs_hdr` against `bvWriteDimacsHdrSpec`. -/
 public theorem bv_write_dimacs_hdr_wp (Γ : Env)
@@ -40,7 +43,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
   have hlen_tot :
       (dimacsHeaderPrefix ++ bs_mv ++ [asciiSpace] ++ bs_nc ++ [asciiNewline]).length =
       6 + bs_mv.length + 1 + bs_nc.length + 1 := by
-    simp [dimacsHeaderPrefix]; omega
+    simp [dimacsHeaderPrefix]; c0_grind
   have hmv_le := natToBytes_length_le_10 mv.isLt
   have hnc_le := natToBytes_length_le_10 nc.isLt
   rw [hlen_tot] at hfit hm
@@ -53,8 +56,8 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
         region (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64 +
           BitVec.ofNat 64 bs_nc.length) 1) := by
     rw [show 6 + bs_mv.length + 1 + bs_nc.length + 1 =
-      1 + (1 + (1 + (1 + (1 + (1 + (bs_mv.length + (1 + (bs_nc.length + 1)))))))) by omega]
-    repeat rw [region_split (by omega)]
+      1 + (1 + (1 + (1 + (1 + (1 + (bs_mv.length + (1 + (bs_nc.length + 1)))))))) by c0_grind]
+    repeat rw [region_split (by c0_grind)]
     simp only [ptr_add_ofNat, sep_assoc]
   rw [hsp1] at hm
   have hb112 : Int.toBytes 1 (112#8 : BitVec 8).toInt = [asciiP] := rfl
@@ -68,7 +71,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
     ftactic =>
       apply wp_call_of_spec; apply hWriteDec
       try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
-      refine ⟨_, by change (p + 6#64).toNat + bs_mv.length < 2 ^ 64; bv_omega,
+      refine ⟨_, by change (p + 6#64).toNat + bs_mv.length < 2 ^ 64; c0_grind,
         by change (region (p + 6#64) bs_mv.length ⋆ _) _; framecalc, fun m2 hm2 => ?_⟩
       try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm2 ⊢
     fsteps
@@ -76,7 +79,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
       apply wp_call_of_spec; apply hWriteDec
       try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
       refine ⟨_, by change (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64).toNat +
-          bs_nc.length < 2 ^ 64; bv_omega,
+          bs_nc.length < 2 ^ 64; c0_grind,
         by change (region (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64) bs_nc.length ⋆ _) _
            framecalc,
         fun m3 hm3 => ?_⟩
@@ -91,7 +94,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
             (dimacsHeaderPrefix ++ bs_mv ++ [asciiSpace] ++ bs_nc ++ [asciiNewline]).length := by
         rw [hlen_tot, show (6 : BitVec 64) = BitVec.ofNat 64 6 from rfl,
           show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ptr_add_ofNat]
-        bv_omega
+        c0_grind
       rw [hp_fin]; apply hQ
     framecalc
 

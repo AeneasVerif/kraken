@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 
@@ -27,6 +28,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.Validate
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
+
+open scoped LeanQbe.T.C0Grind
 
 c0_subexpr! vnMidSub from bv_validate_node_body at
   [letSkip 3, callSkip 1,
@@ -66,71 +69,55 @@ private theorem sub_nc_mod {a nc : Nat} (hle : a ≤ nc) (hnc : nc < 2 ^ 32) :
     (2 ^ 64 - a + nc) % 2 ^ 64 = nc - a := by
   have h64 : nc < 2 ^ 64 := Nat.lt_trans hnc (by decide)
   have h1 : 2 ^ 64 - a + nc = 2 ^ 64 + (nc - a) := by
-    generalize 2 ^ 64 = M at h64 ⊢; omega
-  have hlt : nc - a < 2 ^ 64 := Nat.lt_of_le_of_lt (by omega) h64
+    generalize 2 ^ 64 = M at h64 ⊢; c0_grind
+  have hlt : nc - a < 2 ^ 64 := Nat.lt_of_le_of_lt (by c0_grind) h64
   rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt hlt]
-
-local macro "vn_call_read" hRead:ident progBytes:ident R:ident hfit:ident hm:ident
-    hok:ident : tactic =>
-  `(tactic| (
-    refine wp_call_of_spec _ _ ($hRead _ _ _ _ ?_)
-    refine ⟨$progBytes, $R, $hfit, ($hok).2, $hm, ?_⟩
-    dsimp only [Arg.val]; rw [($hok).1]))
 
 private theorem bv_eq_toNat {w : Nat} (x y : BitVec w) : (x = y) ↔ (x.toNat = y.toNat) :=
   BitVec.toNat_eq
 
-local macro "vn_hc" hc:ident : tactic =>
-  `(tactic| (
-    have htmp_ := $hc
-    try simp only [bv_eq_toNat, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-      BitVec.toNat_add, BitVec.ult, BitVec.ule, beq_iff_eq, decide_eq_true_eq,
-      BitVec.reduceToNat] at htmp_
-    repeat rw [Nat.mod_eq_of_lt (by omega)] at htmp_
-    omega))
+private theorem vn_q_f {Q : Post [Ty.bool]} {m : Mem 64} {P : Prop} [Decidable P]
+    (h : ¬ P) (hQ : Q (decide P, ()) m) : Q (false, ()) m :=
+  decide_eq_false h ▸ hQ
 
-local macro "vn_rd1_k" hRead:ident progBytes:ident R:ident hfit:ident hnw:ident hlen':ident
-    hm:ident nVars:ident nCwords:ident hlt:ident child:ident ho:ident : tactic =>
-  `(tactic| (
-    have hc0_ := bv_child_word0_ok $hfit $hnw $hlen' $hlt
-    have $ho : u32At $progBytes (nodesOff ($nVars).toNat ($nCwords).toNat + 5 * $child) <
-        2 ^ 32 := u32At_lt ..
-    vn_call_read $hRead $progBytes $R $hfit $hm hc0_
-    clear hc0_))
+private theorem vn_q_t {Q : Post [Ty.bool]} {m : Mem 64} {P : Prop} [Decidable P]
+    (h : P) (hQ : Q (decide P, ()) m) : Q (true, ()) m :=
+  decide_eq_true h ▸ hQ
 
-open Lean.Parser.Tactic in
-local macro "vn_fin" hQ:ident m:ident Q:ident "[" lts:simpLemma,* "]" : tactic =>
-  `(tactic| (
-    sym =>
-      fsteps
-      all_goals
-        ftactic =>
-          first
-          | (change $Q (false, ()) $m
-             have hQf_ := $hQ
-             rw [decide_eq_false] at hQf_
-             · exact hQf_
-             · clear hQf_ $hQ
-               try simp only [bv_eq_toNat, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-                 BitVec.toNat_add, BitVec.ult, BitVec.ule, beq_iff_eq, BitVec.reduceToNat,
-                 $lts,*] at *
-               repeat rw [Nat.mod_eq_of_lt (by omega)] at *
-               omega)
-          | (change $Q (true, ()) $m
-             have hQt_ := $hQ
-             rw [decide_eq_true] at hQt_
-             · exact hQt_
-             · clear hQt_ $hQ
-               try simp only [bv_eq_toNat, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-                 BitVec.toNat_add, BitVec.ult, BitVec.ule, beq_iff_eq, BitVec.reduceToNat,
-                 $lts,*] at *
-               repeat rw [Nat.mod_eq_of_lt (by omega)] at *
-               omega)
-          | (refine bv_bool_q (bv_node_bool_iff ?_) $hQ
-             simp only [bv_eq_toNat, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-               BitVec.toNat_add, BitVec.ult, BitVec.ule, beq_iff_eq, decide_eq_true_eq,
-               BitVec.reduceToNat, $lts,*] at *
-             constructor <;> (intro _; repeat rw [Nat.mod_eq_of_lt (by omega)] at *; omega))))
+private theorem vn_q_iff {Q : Post [Ty.bool]} {m : Mem 64} {b : Bool} {c : Bool}
+    (h : b = true ↔ c = true) (hQ : Q (c, ()) m) : Q (b, ()) m :=
+  bv_bool_q (bv_node_bool_iff h) hQ
+
+private theorem vn_call_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {progPtr : BitVec 64} {progBytes : List UInt8}
+    {R : Mem 64 → Prop} {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]}
+    {cont : Tup Val [i32] → Expr Val Cont rs}
+    (hfit : progPtr.toNat + progBytes.length < 2 ^ 64)
+    (hok : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
+    (hm : (bytes progPtr progBytes ⋆ R) m)
+    (hcont : wp Γ Q X (cont (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
+    (hp : (vals args).1 = progPtr := by rfl) :
+    wp Γ Q X (.call "bv_read_u32" args cont) m := by
+  dsimp only [vals] at hp hok; subst hp
+  refine wp_call_of_spec args cont (hRead _ _ _ _ ⟨progBytes, R, hfit, hok.2, hm, ?_⟩)
+  rwa [hok.1]
+
+private theorem vn_rd1_k_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {progPtr nodesW : BitVec 64}
+    {nVars nCwords idx : BitVec 32} {progBytes : List UInt8} {R : Mem 64 → Prop}
+    {child : Nat} {args : Tup (Arg Val) [i64, i64]} {cont : Tup Val [i32] → Expr Val Cont rs}
+    (hfit : progPtr.toNat + progBytes.length < 2 ^ 64)
+    (hnw : nodesW.toNat = nodesOff nVars.toNat nCwords.toNat)
+    (hlen' : 4 * (nodesOff nVars.toNat nCwords.toNat + 5 * (idx.toNat + 1)) ≤ progBytes.length)
+    (hm : (bytes progPtr progBytes ⋆ R) m) (hlt : child < idx.toNat)
+    (hcont : u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * child) < 2 ^ 32 →
+      wp Γ Q X (cont (BitVec.ofNat 32
+        (u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * child)), ())) m)
+    (hp : (vals args).1 = progPtr := by rfl)
+    (ha2 : (vals args).2.1 = nodesW + (BitVec.ofNat 32 child).setWidth 64 * 5 := by rfl) :
+    wp Γ Q X (.call "bv_read_u32" args cont) m :=
+  vn_call_read_step hRead hfit (ha2 ▸ bv_child_word0_ok hfit hnw hlen' hlt) hm
+    (hcont (u32At_lt ..)) hp
 
 private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
     {progPtr nodesW : BitVec 64} {nVars nCwords idx : BitVec 32}
@@ -158,15 +145,15 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
     · fsteps
       ftactic =>
         rw [validNodeAt_w_ne1 (by unfold opAshr; exact hop_eq.symm ▸ hop_gt21)
-          (hop_eq.symm ▸ hop_lt32) (by rw [hw_eq]; vn_hc hc)] at hQ
+          (hop_eq.symm ▸ hop_lt32) (by rw [hw_eq]; wnf_omega)] at hQ
         exact hQ
     · ftactic =>
-        have hw1 : w = 1 := by vn_hc hc
+        have hw1 : w = 1 := by wnf_omega
         clear hc
         sym =>
           fstep; fstep
           · ftactic =>
-              have hop23 : op ≤ opUlt := by unfold opUlt; vn_hc hc
+              have hop23 : op ≤ opUlt := by unfold opUlt; wnf_omega
               clear hc
               rw [validNodeAt_cmp (by unfold opAshr; exact hop_eq.symm ▸ hop_gt21)
                 (hop_eq.symm ▸ hop23) (hw_eq.trans hw1)] at hQ
@@ -175,18 +162,18 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                 fsteps
                 · ftactic =>
                     rw [bv_ite_t (by
-                      simp only [Bool.or_eq_true, decide_eq_true_eq]; left; vn_hc hc)] at hQ
+                      simp only [Bool.or_eq_true, decide_eq_true_eq]; left; wnf_omega)] at hQ
                     exact hQ
                 · ftactic =>
                     rw [bv_ite_t (by
-                      simp only [Bool.or_eq_true, decide_eq_true_eq]; right; vn_hc hc)] at hQ
+                      simp only [Bool.or_eq_true, decide_eq_true_eq]; right; wnf_omega)] at hQ
                     exact hQ
                 · ftactic =>
                     rename_i hc_a
-                    have ha_lti : a < idx.toNat := by vn_hc hc_a
-                    have hb_lti : b < idx.toNat := by vn_hc hc
-                    clear hc hc_a; rw [bv_ite_f (by simp; omega)] at hQ
-                    vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords ha_lti a hoa
+                    have ha_lti : a < idx.toNat := by wnf_omega
+                    have hb_lti : b < idx.toNat := by wnf_omega
+                    clear hc hc_a; rw [bv_ite_f (by simp; c0_grind)] at hQ
+                    refine vn_rd1_k_step hRead hfit hnw hlen' hm ha_lti fun hoa => ?_
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -194,8 +181,8 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                         have hwa : u32At progBytes
                             (nodesOff nVars.toNat nCwords.toNat + 5 * a + 1) < 2 ^ 32 :=
                           u32At_lt ..
-                        vn_call_read hRead progBytes R hfit hm hc1a; clear hc1a
-                        vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords hb_lti b hob
+                        refine vn_call_read_step hRead hfit hc1a hm ?_; clear hc1a
+                        refine vn_rd1_k_step hRead hfit hnw hlen' hm hb_lti fun hob => ?_
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -203,37 +190,44 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                             have hwb : u32At progBytes
                                 (nodesOff nVars.toNat nCwords.toNat + 5 * b + 1) < 2 ^ 32 :=
                               u32At_lt ..
-                            vn_call_read hRead progBytes R hfit hm hc1b; clear hc1b
+                            refine vn_call_read_step hRead hfit hc1b hm ?_; clear hc1b
                             unfold opEq at hQ
                             clear hfit hnw hlen' hm hop_eq hw_eq ha_eq hb_eq hc_eq
-                            vn_fin hQ m Q [Nat.mod_eq_of_lt hoa, Nat.mod_eq_of_lt hwa,
-                              Nat.mod_eq_of_lt hob, Nat.mod_eq_of_lt hwb]
+                            sym =>
+                              fsteps
+                              all_goals
+                                ftactic =>
+                                  first
+                                  | exact vn_q_f (by wnf_omega) hQ
+                                  | exact vn_q_t (by wnf_omega) hQ
+                                  | exact vn_q_iff
+                                      (by constructor <;> (intro _; wnf_omega)) hQ
           · ftactic =>
-              have hop_gt23 : 23 < op := by vn_hc hc
+              have hop_gt23 : 23 < op := by wnf_omega
               clear hc
               sym =>
                 fstep; fstep
                 · ftactic =>
-                    have hop24 : op = opGetLsbD := by unfold opGetLsbD; vn_hc hc
+                    have hop24 : op = opGetLsbD := by unfold opGetLsbD; wnf_omega
                     clear hc; rw [validNodeAt_getlsbd (hop_eq.trans hop24) (hw_eq.trans hw1)] at hQ
                     dsimp only at hQ; rw [ha_eq] at hQ
                     sym =>
                       fsteps
-                      · ftactic => rw [bv_ite_t (by vn_hc hc)] at hQ; exact hQ
+                      · ftactic => rw [bv_ite_t (by wnf_omega)] at hQ; exact hQ
                       · ftactic =>
-                          have ha_lti : a < idx.toNat := by vn_hc hc
-                          clear hc; rw [bv_ite_f (by omega)] at hQ
-                          vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords ha_lti a hoa
+                          have ha_lti : a < idx.toNat := by wnf_omega
+                          clear hc; rw [bv_ite_f (by c0_grind)] at hQ
+                          refine vn_rd1_k_step hRead hfit hnw hlen' hm ha_lti fun hoa => ?_
                           unfold opEq at hQ
                           sym => fsteps; ftactic => exact bv_bool_q (bv32_ult_22 _ hoa) hQ
                 · ftactic =>
-                    have hop_ne24 : op ≠ 24 := by vn_hc hc
+                    have hop_ne24 : op ≠ 24 := by wnf_omega
                     clear hc
                     sym =>
                       fstep; fstep
                       · fsteps
                         ftactic =>
-                          have hop25 : op = opBConst := by unfold opBConst; vn_hc hc
+                          have hop25 : op = opBConst := by unfold opBConst; wnf_omega
                           clear hc
                           rw [validNodeAt_bconst (hop_eq.trans hop25) (hw_eq.trans hw1)] at hQ
                           dsimp only at hQ; rw [ha_eq] at hQ
@@ -241,23 +235,23 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                             simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha_lt,
                               bv32_lit_2, decide_eq_true_eq])) hQ
                       · ftactic =>
-                          have hop_ne25 : op ≠ 25 := by vn_hc hc
+                          have hop_ne25 : op ≠ 25 := by wnf_omega
                           clear hc
                           sym =>
                             fstep; fstep
                             · ftactic =>
-                                have hop26 : op = opBNot := by unfold opBNot; vn_hc hc
+                                have hop26 : op = opBNot := by unfold opBNot; wnf_omega
                                 clear hc
                                 rw [validNodeAt_bnot (hop_eq.trans hop26) (hw_eq.trans hw1)] at hQ
                                 dsimp only at hQ; rw [ha_eq] at hQ
                                 sym =>
                                   fsteps
-                                  · ftactic => rw [bv_ite_t (by vn_hc hc)] at hQ; exact hQ
+                                  · ftactic => rw [bv_ite_t (by wnf_omega)] at hQ; exact hQ
                                   · ftactic =>
-                                      have ha_lti : a < idx.toNat := by vn_hc hc
-                                      clear hc; rw [bv_ite_f (by omega)] at hQ
-                                      vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords
-                                        ha_lti a hoa
+                                      have ha_lti : a < idx.toNat := by wnf_omega
+                                      clear hc; rw [bv_ite_f (by c0_grind)] at hQ
+                                      refine vn_rd1_k_step hRead hfit hnw
+                                        hlen' hm ha_lti fun hoa => ?_
                                       unfold opEq at hQ
                                       sym =>
                                         fsteps
@@ -267,12 +261,12 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                                               Nat.mod_eq_of_lt hoa, bv32_lit_22,
                                               decide_eq_true_eq])) hQ
                             · ftactic =>
-                                have hop_gt26 : 26 < op := by vn_hc hc
+                                have hop_gt26 : 26 < op := by wnf_omega
                                 clear hc
                                 sym =>
                                   fstep; fstep
                                   · ftactic =>
-                                      have hop30 : op ≤ opGateOr := by unfold opGateOr; vn_hc hc
+                                      have hop30 : op ≤ opGateOr := by unfold opGateOr; wnf_omega
                                       clear hc
                                       rw [validNodeAt_gate
                                         (by unfold opBNot; exact hop_eq.symm ▸ hop_gt26)
@@ -283,32 +277,41 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                                         · ftactic =>
                                             rw [bv_ite_t (by
                                               simp only [Bool.or_eq_true, decide_eq_true_eq]
-                                              left; vn_hc hc)] at hQ
+                                              left; wnf_omega)] at hQ
                                             exact hQ
                                         · ftactic =>
                                             rw [bv_ite_t (by
                                               simp only [Bool.or_eq_true, decide_eq_true_eq]
-                                              right; vn_hc hc)] at hQ
+                                              right; wnf_omega)] at hQ
                                             exact hQ
                                         · ftactic =>
                                             rename_i hc_a
-                                            have ha_lti : a < idx.toNat := by vn_hc hc_a
-                                            have hb_lti : b < idx.toNat := by vn_hc hc
-                                            clear hc hc_a; rw [bv_ite_f (by simp; omega)] at hQ
-                                            vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                              nVars nCwords ha_lti a hoa
+                                            have ha_lti : a < idx.toNat := by wnf_omega
+                                            have hb_lti : b < idx.toNat := by wnf_omega
+                                            clear hc hc_a; rw [bv_ite_f (by simp; c0_grind)] at hQ
+                                            refine vn_rd1_k_step hRead hfit hnw
+                                              hlen' hm ha_lti fun hoa => ?_
                                             sym =>
                                               fsteps_nogrp
                                               ftactic =>
-                                                vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                                  nVars nCwords hb_lti b hob
+                                                refine vn_rd1_k_step hRead hfit hnw
+                                                  hlen' hm hb_lti fun hob => ?_
                                                 unfold opEq at hQ
                                                 clear hfit hnw hlen' hm hop_eq hw_eq
                                                   ha_eq hb_eq hc_eq
-                                                vn_fin hQ m Q
-                                                  [Nat.mod_eq_of_lt hoa, Nat.mod_eq_of_lt hob]
+                                                sym =>
+                                                  fsteps
+                                                  all_goals
+                                                    ftactic =>
+                                                      first
+                                                      | exact vn_q_f (by wnf_omega) hQ
+                                                      | exact vn_q_t (by wnf_omega) hQ
+                                                      | exact vn_q_iff
+                                                          (by constructor <;>
+                                                            (intro _; wnf_omega))
+                                                          hQ
                                   · ftactic =>
-                                      have hop_gt30 : opGateOr < op := by unfold opGateOr; vn_hc hc
+                                      have hop_gt30 : opGateOr < op := by unfold opGateOr; wnf_omega
                                       clear hc
                                       rw [validNodeAt_ite (hop_eq.symm ▸ hop_gt30)
                                         (hop_eq.symm ▸ hop_lt32) (hw_eq.trans hw1)] at hQ
@@ -318,42 +321,51 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                                         · ftactic =>
                                             rw [bv_ite_t (by
                                               simp only [Bool.or_eq_true, decide_eq_true_eq]
-                                              left; left; vn_hc hc)] at hQ
+                                              left; left; wnf_omega)] at hQ
                                             exact hQ
                                         · ftactic =>
                                             rw [bv_ite_t (by
                                               simp only [Bool.or_eq_true, decide_eq_true_eq]
-                                              left; right; vn_hc hc)] at hQ
+                                              left; right; wnf_omega)] at hQ
                                             exact hQ
                                         · ftactic =>
                                             rw [bv_ite_t (by
                                               simp only [Bool.or_eq_true, decide_eq_true_eq]
-                                              right; vn_hc hc)] at hQ
+                                              right; wnf_omega)] at hQ
                                             exact hQ
                                         · ftactic =>
                                             rename_i hc_a hc_b
-                                            have ha_lti : a < idx.toNat := by vn_hc hc_a
-                                            have hb_lti : b < idx.toNat := by vn_hc hc_b
-                                            have hc_lti : c < idx.toNat := by vn_hc hc
+                                            have ha_lti : a < idx.toNat := by wnf_omega
+                                            have hb_lti : b < idx.toNat := by wnf_omega
+                                            have hc_lti : c < idx.toNat := by wnf_omega
                                             clear hc hc_a hc_b
-                                            rw [bv_ite_f (by simp; omega)] at hQ
-                                            vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                              nVars nCwords ha_lti a hoa
+                                            rw [bv_ite_f (by simp; c0_grind)] at hQ
+                                            refine vn_rd1_k_step hRead hfit hnw
+                                              hlen' hm ha_lti fun hoa => ?_
                                             sym =>
                                               fsteps_nogrp
                                               ftactic =>
-                                                vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                                  nVars nCwords hb_lti b hob
+                                                refine vn_rd1_k_step hRead hfit hnw
+                                                  hlen' hm hb_lti fun hob => ?_
                                                 sym =>
                                                   fsteps_nogrp
                                                   ftactic =>
-                                                    vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                                      nVars nCwords hc_lti c hoc
+                                                    refine vn_rd1_k_step hRead hfit hnw
+                                                      hlen' hm hc_lti fun hoc => ?_
                                                     unfold opEq at hQ
                                                     clear hfit hnw hlen' hm hop_eq hw_eq
                                                       ha_eq hb_eq hc_eq
-                                                    vn_fin hQ m Q [Nat.mod_eq_of_lt hoa,
-                                                      Nat.mod_eq_of_lt hob, Nat.mod_eq_of_lt hoc]
+                                                    sym =>
+                                                      fsteps
+                                                      all_goals
+                                                        ftactic =>
+                                                          first
+                                                          | exact vn_q_f (by wnf_omega) hQ
+                                                          | exact vn_q_t (by wnf_omega) hQ
+                                                          | exact vn_q_iff
+                                                              (by constructor <;>
+                                                                (intro _; wnf_omega))
+                                                              hQ
 
 /-- WP soundness proof for `bv_validate_node` (`op > 16` middle dispatch). -/
 private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
@@ -380,66 +392,73 @@ private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
   sym =>
     fstep; fstep
     · ftactic =>
-        have hop17 : op = opAppend := by unfold opAppend; vn_hc hc
+        have hop17 : op = opAppend := by unfold opAppend; wnf_omega
         clear hc; rw [validNodeAt_append (hop_eq.trans hop17)] at hQ
         dsimp only at hQ; rw [hw_eq, ha_eq, hb_eq] at hQ
         sym =>
           fsteps
           · ftactic =>
               rw [bv_ite_t (by
-                simp only [Bool.or_eq_true, decide_eq_true_eq]; left; vn_hc hc)] at hQ
+                simp only [Bool.or_eq_true, decide_eq_true_eq]; left; wnf_omega)] at hQ
               exact hQ
           · ftactic =>
               rw [bv_ite_t (by
-                simp only [Bool.or_eq_true, decide_eq_true_eq]; right; vn_hc hc)] at hQ
+                simp only [Bool.or_eq_true, decide_eq_true_eq]; right; wnf_omega)] at hQ
               exact hQ
           · ftactic =>
               rename_i hc_a
-              have ha_lti : a < idx.toNat := by vn_hc hc_a
-              have hb_lti : b < idx.toNat := by vn_hc hc
-              clear hc hc_a; rw [bv_ite_f (by simp; omega)] at hQ
-              vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords ha_lti a hoa
+              have ha_lti : a < idx.toNat := by wnf_omega
+              have hb_lti : b < idx.toNat := by wnf_omega
+              clear hc hc_a; rw [bv_ite_f (by simp; c0_grind)] at hQ
+              refine vn_rd1_k_step hRead hfit hnw hlen' hm ha_lti fun hoa => ?_
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   have hc1a := bv_child_word1_ok hfit hnw hlen' ha_lti
                   have hwa : u32At progBytes
                       (nodesOff nVars.toNat nCwords.toNat + 5 * a + 1) < 2 ^ 32 := u32At_lt ..
-                  vn_call_read hRead progBytes R hfit hm hc1a; clear hc1a
-                  vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords hb_lti b hob
+                  refine vn_call_read_step hRead hfit hc1a hm ?_; clear hc1a
+                  refine vn_rd1_k_step hRead hfit hnw hlen' hm hb_lti fun hob => ?_
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       have hc1b := bv_child_word1_ok hfit hnw hlen' hb_lti
                       have hwb : u32At progBytes
                           (nodesOff nVars.toNat nCwords.toNat + 5 * b + 1) < 2 ^ 32 := u32At_lt ..
-                      vn_call_read hRead progBytes R hfit hm hc1b; clear hc1b
+                      refine vn_call_read_step hRead hfit hc1b hm ?_; clear hc1b
                       unfold opEq at hQ
-                      vn_fin hQ m Q [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt hoa,
-                        Nat.mod_eq_of_lt hwa, Nat.mod_eq_of_lt hob, Nat.mod_eq_of_lt hwb]
+                      sym =>
+                        fsteps
+                        all_goals
+                          ftactic =>
+                            first
+                            | exact vn_q_f (by wnf_omega) hQ
+                            | exact vn_q_t (by wnf_omega) hQ
+                            | exact vn_q_iff
+                                (by constructor <;> (intro _; wnf_omega)) hQ
     · ftactic =>
-        have hop_gt17 : 17 < op := by vn_hc hc
+        have hop_gt17 : 17 < op := by wnf_omega
         clear hc
         sym =>
           fstep; fstep
           · ftactic =>
-              have hop18 : op = opReplicate := by unfold opReplicate; vn_hc hc
+              have hop18 : op = opReplicate := by unfold opReplicate; wnf_omega
               clear hc; rw [validNodeAt_rep (hop_eq.trans hop18)] at hQ
               dsimp only at hQ; rw [hw_eq, ha_eq, hb_eq] at hQ
               sym =>
                 fsteps
-                · ftactic => rw [bv_ite_t (by vn_hc hc)] at hQ; exact hQ
+                · ftactic => rw [bv_ite_t (by wnf_omega)] at hQ; exact hQ
                 · ftactic =>
-                    have ha_lti : a < idx.toNat := by vn_hc hc
-                    clear hc; rw [bv_ite_f (by omega)] at hQ
-                    vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords ha_lti a hoa
+                    have ha_lti : a < idx.toNat := by wnf_omega
+                    clear hc; rw [bv_ite_f (by c0_grind)] at hQ
+                    refine vn_rd1_k_step hRead hfit hnw hlen' hm ha_lti fun hoa => ?_
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         have hc1a := bv_child_word1_ok hfit hnw hlen' ha_lti
                         have hwa : u32At progBytes
                             (nodesOff nVars.toNat nCwords.toNat + 5 * a + 1) < 2 ^ 32 := u32At_lt ..
-                        vn_call_read hRead progBytes R hfit hm hc1a; clear hc1a
+                        refine vn_call_read_step hRead hfit hc1a hm ?_; clear hc1a
                         unfold opEq at hQ
                         have hmul_lt : u32At progBytes
                             (nodesOff nVars.toNat nCwords.toNat + 5 * a + 1) * b < 2 ^ 64 :=
@@ -455,15 +474,23 @@ private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                           apply BitVec.eq_of_toNat_eq
                           simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                             Nat.mod_eq_of_lt hwa, Nat.mod_eq_of_lt hb_lt, Nat.mod_eq_of_lt hmul_lt]
-                        vn_fin hQ m Q [hmul64, Nat.mod_eq_of_lt hoa, Nat.mod_eq_of_lt hw_lt,
-                          Nat.mod_eq_of_lt hmul_lt]
+                        sym =>
+                          fsteps
+                          all_goals
+                            ftactic =>
+                              try rw [hmul64] at *
+                              first
+                              | exact vn_q_f (by wnf_omega) hQ
+                              | exact vn_q_t (by wnf_omega) hQ
+                              | exact vn_q_iff
+                                  (by constructor <;> (intro _; wnf_omega)) hQ
           · ftactic =>
-              have hop_gt18 : 18 < op := by vn_hc hc
+              have hop_gt18 : 18 < op := by wnf_omega
               clear hc
               sym =>
                 fstep; fstep
                 · ftactic =>
-                    have hop21 : op ≤ opAshr := by unfold opAshr; vn_hc hc
+                    have hop21 : op ≤ opAshr := by unfold opAshr; wnf_omega
                     clear hc
                     rw [validNodeAt_shift (by unfold opReplicate; exact hop_eq.symm ▸ hop_gt18)
                       (hop_eq.symm ▸ hop21)] at hQ
@@ -473,19 +500,19 @@ private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                       · ftactic =>
                           rw [bv_ite_t (by
                             simp only [Bool.or_eq_true, decide_eq_true_eq]
-                            left; vn_hc hc)] at hQ
+                            left; wnf_omega)] at hQ
                           exact hQ
                       · ftactic =>
                           rw [bv_ite_t (by
                             simp only [Bool.or_eq_true, decide_eq_true_eq]
-                            right; vn_hc hc)] at hQ
+                            right; wnf_omega)] at hQ
                           exact hQ
                       · ftactic =>
                           rename_i hc_a
-                          have ha_lti : a < idx.toNat := by vn_hc hc_a
-                          have hb_lti : b < idx.toNat := by vn_hc hc
-                          clear hc hc_a; rw [bv_ite_f (by simp; omega)] at hQ
-                          vn_rd1_k hRead progBytes R hfit hnw hlen' hm nVars nCwords ha_lti a hoa
+                          have ha_lti : a < idx.toNat := by wnf_omega
+                          have hb_lti : b < idx.toNat := by wnf_omega
+                          clear hc hc_a; rw [bv_ite_f (by simp; c0_grind)] at hQ
+                          refine vn_rd1_k_step hRead hfit hnw hlen' hm ha_lti fun hoa => ?_
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -493,14 +520,20 @@ private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
                               have hwa : u32At progBytes
                                   (nodesOff nVars.toNat nCwords.toNat + 5 * a + 1) < 2 ^ 32 :=
                                 u32At_lt ..
-                              vn_call_read hRead progBytes R hfit hm hc1a; clear hc1a
-                              vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                nVars nCwords hb_lti b hob
+                              refine vn_call_read_step hRead hfit hc1a hm ?_; clear hc1a
+                              refine vn_rd1_k_step hRead hfit hnw hlen' hm hb_lti fun hob => ?_
                               unfold opEq at hQ
-                              vn_fin hQ m Q [Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt hoa,
-                                Nat.mod_eq_of_lt hwa, Nat.mod_eq_of_lt hob]
+                              sym =>
+                                fsteps
+                                all_goals
+                                  ftactic =>
+                                    first
+                                    | exact vn_q_f (by wnf_omega) hQ
+                                    | exact vn_q_t (by wnf_omega) hQ
+                                    | exact vn_q_iff
+                                        (by constructor <;> (intro _; wnf_omega)) hQ
                 · ftactic =>
-                    have hop_gt21 : 21 < op := by vn_hc hc
+                    have hop_gt21 : 21 < op := by wnf_omega
                     exact bv_validate_node_bool_wp hRead hfit hnw hlen' hm hop_lt32 hop_gt21
                       hw_lt ha_lt hb_lt hc_lt hop_eq hw_eq ha_eq hb_eq hc_eq hQ
 
@@ -520,23 +553,23 @@ public theorem bv_validate_node_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      vn_call_read hRead progBytes R hfit hm hk0
+      refine vn_call_read_step hRead hfit hk0 hm ?_
       sym =>
         fsteps_nogrp
         ftactic =>
-          vn_call_read hRead progBytes R hfit hm hk1
+          refine vn_call_read_step hRead hfit hk1 hm ?_
           sym =>
             fsteps_nogrp
             ftactic =>
-              vn_call_read hRead progBytes R hfit hm hk2
+              refine vn_call_read_step hRead hfit hk2 hm ?_
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  vn_call_read hRead progBytes R hfit hm hk3
+                  refine vn_call_read_step hRead hfit hk3 hm ?_
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      vn_call_read hRead progBytes R hfit hm hk4
+                      refine vn_call_read_step hRead hfit hk4 hm ?_
                       clear hk0 hk1 hk2 hk3 hk4
                       generalize hop_eq :
                         u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat) = op
@@ -561,26 +594,26 @@ public theorem bv_validate_node_wp (Γ : Env)
                         fstep; fstep
                         · fsteps
                           ftactic =>
-                            rw [validNodeAt_ge32 (by rw [hop_eq]; vn_hc hc)] at hQ; exact hQ
+                            rw [validNodeAt_ge32 (by rw [hop_eq]; wnf_omega)] at hQ; exact hQ
                         · ftactic =>
-                            have hop_lt32 : op < 32 := by vn_hc hc
+                            have hop_lt32 : op < 32 := by wnf_omega
                             clear hc
                             sym =>
                               fstep; fstep
                               · ftactic =>
-                                  have hop0 : op = 0 := by vn_hc hc
+                                  have hop0 : op = 0 := by wnf_omega
                                   clear hc; rw [validNodeAt_var (hop_eq.trans hop0)] at hQ
                                   dsimp only at hQ; rw [ha_eq, hw_eq] at hQ
                                   sym =>
                                     fsteps
-                                    · ftactic => rw [bv_ite_t (by vn_hc hc)] at hQ; exact hQ
+                                    · ftactic => rw [bv_ite_t (by wnf_omega)] at hQ; exact hQ
                                     · ftactic =>
-                                        have ha_nv : a < nVars.toNat := by vn_hc hc
-                                        clear hc; rw [bv_ite_f (by omega)] at hQ
+                                        have ha_nv : a < nVars.toNat := by wnf_omega
+                                        clear hc; rw [bv_ite_f (by c0_grind)] at hQ
                                         have hvw := bv_var_width_idx_ok hlen' ha_nv
                                         have hvw_lt : u32At progBytes (8 + 2 * a + 1) < 2 ^ 32 :=
                                           u32At_lt ..
-                                        vn_call_read hRead progBytes R hfit hm hvw; clear hvw
+                                        refine vn_call_read_step hRead hfit hvw hm ?_; clear hvw
                                         sym =>
                                           fsteps
                                           ftactic =>
@@ -589,12 +622,12 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                 Nat.mod_eq_of_lt hw_lt, Nat.mod_eq_of_lt hvw_lt,
                                                 beq_iff_eq])) hQ
                               · ftactic =>
-                                  have hop_gt0 : 0 < op := by vn_hc hc
+                                  have hop_gt0 : 0 < op := by wnf_omega
                                   clear hc
                                   sym =>
                                     fstep; fstep
                                     · ftactic =>
-                                        have hop1 : op = 1 := by vn_hc hc
+                                        have hop1 : op = 1 := by wnf_omega
                                         clear hc
                                         rw [validNodeAt_const (hop_eq.trans hop1)] at hQ
                                         dsimp only at hQ; rw [hw_eq, ha_eq] at hQ
@@ -614,7 +647,7 @@ public theorem bv_validate_node_wp (Γ : Env)
                                               rw [bv_ite_t hnw_pos] at hQ
                                               rw [Nat.mod_eq_of_lt ha_lt,
                                                 Nat.mod_eq_of_lt ha64] at hc
-                                              rw [decide_eq_false (by omega)] at hQ; exact hQ
+                                              rw [decide_eq_false (by c0_grind)] at hQ; exact hQ
                                           · ftactic =>
                                               rename_i hc_nw hc_le
                                               have hnw_pos : 0 < (w + 31) / 32 := by
@@ -627,7 +660,7 @@ public theorem bv_validate_node_wp (Γ : Env)
                                               have ha_le : a ≤ nCwords.toNat :=
                                                 Nat.le_of_not_lt hc_le
                                               rw [sub_nc_mod ha_le hn_is, hnw_c] at hc
-                                              rw [decide_eq_false (by omega)] at hQ; exact hQ
+                                              rw [decide_eq_false (by c0_grind)] at hQ; exact hQ
                                           · ftactic =>
                                               rename_i hc_nw hc_le
                                               have hnw_pos : 0 < (w + 31) / 32 := by
@@ -640,44 +673,44 @@ public theorem bv_validate_node_wp (Γ : Env)
                                               have ha_le : a ≤ nCwords.toNat :=
                                                 Nat.le_of_not_lt hc_le
                                               rw [sub_nc_mod ha_le hn_is, hnw_c] at hc
-                                              rw [decide_eq_true (by omega)] at hQ; exact hQ
+                                              rw [decide_eq_true (by c0_grind)] at hQ; exact hQ
                                           · ftactic =>
                                               have hnw_z : ¬ 0 < (w + 31) / 32 := by
                                                 rw [hnw_c] at hc
                                                 simp only [BitVec.reduceToNat] at hc; exact hc
                                               rw [bv_ite_f hnw_z] at hQ; exact hQ
                                     · ftactic =>
-                                        have hop_gt1 : 1 < op := by vn_hc hc
+                                        have hop_gt1 : 1 < op := by wnf_omega
                                         clear hc
                                         sym =>
                                           fstep; fstep
                                           · ftactic =>
-                                              have hop2 : op = 2 := by vn_hc hc
+                                              have hop2 : op = 2 := by wnf_omega
                                               clear hc
                                               rw [validNodeAt_extract (hop_eq.trans hop2)] at hQ
                                               dsimp only at hQ; rw [hb_eq] at hQ
                                               sym =>
                                                 fsteps
                                                 · ftactic =>
-                                                    rw [bv_ite_t (by vn_hc hc)] at hQ; exact hQ
+                                                    rw [bv_ite_t (by wnf_omega)] at hQ; exact hQ
                                                 · ftactic =>
-                                                    have hb_lti : b < idx.toNat := by vn_hc hc
-                                                    clear hc; rw [bv_ite_f (by omega)] at hQ
-                                                    vn_rd1_k hRead progBytes R hfit hnw hlen' hm
-                                                      nVars nCwords hb_lti b hob_lt
+                                                    have hb_lti : b < idx.toNat := by wnf_omega
+                                                    clear hc; rw [bv_ite_f (by c0_grind)] at hQ
+                                                    refine vn_rd1_k_step hRead hfit hnw
+                                                      hlen' hm hb_lti fun hob_lt => ?_
                                                     unfold opEq at hQ
                                                     sym =>
                                                       fsteps
                                                       ftactic =>
                                                         exact bv_bool_q (bv32_ult_22 _ hob_lt) hQ
                                           · ftactic =>
-                                              have hop_gt2 : 2 < op := by vn_hc hc
+                                              have hop_gt2 : 2 < op := by wnf_omega
                                               clear hc
                                               sym =>
                                                 fstep; fstep
                                                 · ftactic =>
                                                     have hop9 : op ≤ opUmod := by
-                                                      unfold opUmod; vn_hc hc
+                                                      unfold opUmod; wnf_omega
                                                     clear hc
                                                     rw [validNodeAt_binop (hop_eq.symm ▸ hop_gt2)
                                                       (hop_eq.symm ▸ hop9)] at hQ
@@ -688,24 +721,24 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                           rw [bv_ite_t (by
                                                             simp only [Bool.or_eq_true,
                                                               decide_eq_true_eq]
-                                                            left; vn_hc hc)] at hQ
+                                                            left; wnf_omega)] at hQ
                                                           exact hQ
                                                       · ftactic =>
                                                           rw [bv_ite_t (by
                                                             simp only [Bool.or_eq_true,
                                                               decide_eq_true_eq]
-                                                            right; vn_hc hc)] at hQ
+                                                            right; wnf_omega)] at hQ
                                                           exact hQ
                                                       · ftactic =>
                                                           rename_i hc_a
                                                           have ha_lti : a < idx.toNat := by
-                                                            vn_hc hc_a
+                                                            wnf_omega
                                                           have hb_lti : b < idx.toNat := by
-                                                            vn_hc hc
+                                                            wnf_omega
                                                           clear hc hc_a
-                                                          rw [bv_ite_f (by simp; omega)] at hQ
-                                                          vn_rd1_k hRead progBytes R hfit hnw hlen'
-                                                            hm nVars nCwords ha_lti a hoa
+                                                          rw [bv_ite_f (by simp; c0_grind)] at hQ
+                                                          refine vn_rd1_k_step hRead hfit hnw
+                                                            hlen' hm ha_lti fun hoa => ?_
                                                           sym =>
                                                             fsteps_nogrp
                                                             ftactic =>
@@ -715,10 +748,10 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                                   (nodesOff nVars.toNat
                                                                     nCwords.toNat + 5 * a + 1) <
                                                                   2 ^ 32 := u32At_lt ..
-                                                              vn_call_read hRead progBytes R hfit
-                                                                hm hc1a; clear hc1a
-                                                              vn_rd1_k hRead progBytes R hfit hnw
-                                                                hlen' hm nVars nCwords hb_lti b hob
+                                                              refine vn_call_read_step hRead
+                                                                hfit hc1a hm ?_; clear hc1a
+                                                              refine vn_rd1_k_step hRead hfit hnw
+                                                                hlen' hm hb_lti fun hob => ?_
                                                               sym =>
                                                                 fsteps_nogrp
                                                                 ftactic =>
@@ -728,23 +761,30 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                                       (nodesOff nVars.toNat
                                                                         nCwords.toNat + 5 * b + 1) <
                                                                       2 ^ 32 := u32At_lt ..
-                                                                  vn_call_read hRead progBytes R
-                                                                    hfit hm hc1b; clear hc1b
+                                                                  refine vn_call_read_step hRead
+                                                                    hfit hc1b hm ?_; clear hc1b
                                                                   unfold opEq at hQ
-                                                                  vn_fin hQ m Q
-                                                                    [Nat.mod_eq_of_lt hw_lt,
-                                                                     Nat.mod_eq_of_lt hoa,
-                                                                     Nat.mod_eq_of_lt hwa,
-                                                                     Nat.mod_eq_of_lt hob,
-                                                                     Nat.mod_eq_of_lt hwb]
+                                                                  sym =>
+                                                                    fsteps
+                                                                    all_goals
+                                                                      ftactic =>
+                                                                        first
+                                                                        | exact vn_q_f
+                                                                            (by wnf_omega) hQ
+                                                                        | exact vn_q_t
+                                                                            (by wnf_omega) hQ
+                                                                        | exact vn_q_iff
+                                                                            (by constructor <;>
+                                                                              (intro _; wnf_omega))
+                                                                            hQ
                                                 · ftactic =>
-                                                    have hop_gt9 : 9 < op := by vn_hc hc
+                                                    have hop_gt9 : 9 < op := by wnf_omega
                                                     clear hc
                                                     sym =>
                                                       fstep; fstep
                                                       · ftactic =>
                                                           have hop16 : op ≤ opCpop := by
-                                                            unfold opCpop; vn_hc hc
+                                                            unfold opCpop; wnf_omega
                                                           clear hc
                                                           rw [validNodeAt_unop
                                                             (by unfold opUmod
@@ -754,16 +794,15 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                           sym =>
                                                             fsteps
                                                             · ftactic =>
-                                                                rw [bv_ite_t (by vn_hc hc)] at hQ
+                                                                rw [bv_ite_t (by wnf_omega)] at hQ
                                                                 exact hQ
                                                             · ftactic =>
                                                                 have ha_lti : a < idx.toNat := by
-                                                                  vn_hc hc
+                                                                  wnf_omega
                                                                 clear hc
-                                                                rw [bv_ite_f (by omega)] at hQ
-                                                                vn_rd1_k hRead progBytes R hfit hnw
-                                                                  hlen' hm nVars nCwords ha_lti a
-                                                                  hoa
+                                                                rw [bv_ite_f (by c0_grind)] at hQ
+                                                                refine vn_rd1_k_step hRead hfit hnw
+                                                                  hlen' hm ha_lti fun hoa => ?_
                                                                 sym =>
                                                                   fsteps_nogrp
                                                                   ftactic =>
@@ -774,15 +813,26 @@ public theorem bv_validate_node_wp (Γ : Env)
                                                                           nCwords.toNat +
                                                                           5 * a + 1) < 2 ^ 32 :=
                                                                       u32At_lt ..
-                                                                    vn_call_read hRead progBytes R
-                                                                      hfit hm hc1a; clear hc1a
+                                                                    refine vn_call_read_step hRead
+                                                                      hfit hc1a hm ?_; clear hc1a
                                                                     unfold opEq at hQ
-                                                                    vn_fin hQ m Q
-                                                                      [Nat.mod_eq_of_lt hw_lt,
-                                                                       Nat.mod_eq_of_lt hoa,
-                                                                       Nat.mod_eq_of_lt hwa]
+                                                                    sym =>
+                                                                      fsteps
+                                                                      all_goals
+                                                                        ftactic =>
+                                                                          first
+                                                                          | exact vn_q_f
+                                                                              (by wnf_omega) hQ
+                                                                          | exact vn_q_t
+                                                                              (by wnf_omega) hQ
+                                                                          | exact vn_q_iff
+                                                                              (by
+                                                                                constructor <;>
+                                                                                  intro _ <;>
+                                                                                  wnf_omega)
+                                                                              hQ
                                                       · ftactic =>
-                                                          have hop_gt16 : 16 < op := by vn_hc hc
+                                                          have hop_gt16 : 16 < op := by wnf_omega
                                                           exact bv_validate_node_mid_wp hRead hfit
                                                             hnw hlen' hm hop_lt32 hop_gt16 hw_lt
                                                             ha_lt hb_lt hc_lt hop_eq hw_eq ha_eq

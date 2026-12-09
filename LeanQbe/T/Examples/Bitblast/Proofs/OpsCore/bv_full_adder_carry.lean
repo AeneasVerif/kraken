@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
@@ -30,6 +31,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem fac_oom_exit {h : BitVec 64} {a b cin : BitVec 32}
     {hdr hdr1 : BVHdrState} {g g1 : Ref.Aig} {aig1 : List (BitVec 64)} {ht1 : List (BitVec 32)}
@@ -55,8 +58,8 @@ private theorem fac_oom_exit {h : BitVec 64} {a b cin : BitVec 32}
       (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aig' ⋆
         array (t := i32) hdr'.ht_ptr ht' ⋆ R) m' → Q (ret, ⟨⟩) m') :
     Q (0#32, ⟨⟩) m1 :=
-  hQ 0#32 hdr1 g1 aig1 ht1 m1 hfr hgg (by omega) hinv1 (fun _ => hne)
-    (fun h0 hcap hgmax => hok h0 (by omega) (by omega))
+  hQ 0#32 hdr1 g1 aig1 ht1 m1 hfr hgg (by c0_grind) hinv1 (fun _ => hne)
+    (fun h0 hcap hgmax => hok h0 (by c0_grind) (by c0_grind))
     (fun h0' => absurd h0' hne) (fun _ => rfl) hm1
 
 /-- WP soundness proof for `bv_full_adder_carry` against `bvFullAdderCarrySpec`. -/
@@ -94,11 +97,11 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
         fsteps
         · tactic =>
             refine fac_oom_exit (k := 4) (by decide) (hfr1.trans hfr2)
-              (Ref.Aig.extends_trans hgg1 hgg2) (by omega) hinv2 hc
+              (Ref.Aig.extends_trans hgg1 hgg2) (by c0_grind) hinv2 hc
               (fun _ hcap hmaxg => ?_) hm2 hQ
             apply hok2 h01
-            · rw [← hgg1.1, hfr1.aig_cap]; omega
-            · omega
+            · rw [← hgg1.1, hfr1.aig_cap]; c0_grind
+            · c0_grind
         · ftactic =>
             have h02 : hdr2.oom = 0#32 := hc; clear hc
             obtain ⟨hc2_lt, hc2_ev⟩ := hpost2 h02
@@ -113,11 +116,11 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
           · tactic =>
               have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
               refine fac_oom_exit (k := 5) (by decide) ((hfr1.trans hfr2).trans hfr3)
-                (Ref.Aig.extends_trans hgg12 hgg3) (by omega) hinv3 hc
+                (Ref.Aig.extends_trans hgg12 hgg3) (by c0_grind) hinv3 hc
                 (fun _ hcap hmaxg => ?_) hm3 hQ
               apply hok3 h02
-              · rw [← hgg12.1, (hfr1.trans hfr2).aig_cap]; omega
-              · omega
+              · rw [← hgg12.1, (hfr1.trans hfr2).aig_cap]; c0_grind
+              · c0_grind
           · ftactic =>
               have h03 : hdr3.oom = 0#32 := hc; clear hc
               obtain ⟨hc1_lt, hc1_ev⟩ := hpost3 h03
@@ -132,11 +135,11 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
                 have hgg123 := Ref.Aig.extends_trans (Ref.Aig.extends_trans hgg1 hgg2) hgg3
                 refine fac_oom_exit (k := 6) (by decide)
                   (((hfr1.trans hfr2).trans hfr3).trans hfr4)
-                  (Ref.Aig.extends_trans hgg123 hgg4) (by omega) hinv4 hc
+                  (Ref.Aig.extends_trans hgg123 hgg4) (by c0_grind) hinv4 hc
                   (fun _ hcap hmaxg => ?_) hm4 hQ
                 apply hok4 h03
-                · rw [← hgg123.1, ((hfr1.trans hfr2).trans hfr3).aig_cap]; omega
-                · omega
+                · rw [← hgg123.1, ((hfr1.trans hfr2).trans hfr3).aig_cap]; c0_grind
+                · c0_grind
             · tactic =>
                 have h04 : hdr4.oom = 0#32 := hc; clear hc
                 obtain ⟨hres_lt, hres_ev⟩ := hpost4 h04
@@ -144,7 +147,7 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
                 have hgg13 := Ref.Aig.extends_trans hgg12 hgg3
                 have hfr04 := ((hfr1.trans hfr2).trans hfr3).trans hfr4
                 have hgg04 := Ref.Aig.extends_trans hgg13 hgg4
-                refine hQ res hdr4 g4 aig4 ht4 m4 hfr04 hgg04 (by omega) hinv4
+                refine hQ res hdr4 g4 aig4 ht4 m4 hfr04 hgg04 (by c0_grind) hinv4
                   (fun hne => absurd h0 hne) (fun _ _ _ => h04) ?_
                   (fun hne => absurd h04 hne) hm4
                 refine fun _ => ⟨h0, hres_lt, fun ρ => ?_⟩

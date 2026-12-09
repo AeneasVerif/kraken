@@ -21,6 +21,7 @@ closers for `bv_blast_udiv_umod` (`0` hand-copied C0 ASTs).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -31,20 +32,22 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
+open scoped LeanQbe.T.C0Grind
+
 /-! ## Pure Arithmetic Helpers -/
 
 public theorem step_mul_12_add {base step w k : Nat}
     (h : k ≤ base + step * (12 * w) + 9 * w + 3 * w) :
     k ≤ base + (step + 1) * (12 * w) := by
   have hs : (step + 1) * (12 * w) = step * (12 * w) + 12 * w := Nat.succ_mul step (12 * w)
-  omega
+  c0_grind
 
 public theorem step_mul_12_le {step w : Nat} (hlt : step < w) :
     step * (12 * w) + 12 * w ≤ 12 * w * w := by
   have hs : step * (12 * w) + 12 * w = (step + 1) * (12 * w) := (Nat.succ_mul step (12 * w)).symm
   have h1 : (step + 1) * (12 * w) ≤ w * (12 * w) := Nat.mul_le_mul_right _ hlt
   have h2 : w * (12 * w) = 12 * w * w := by rw [Nat.mul_comm w (12 * w), Nat.mul_assoc]
-  omega
+  c0_grind
 
 public theorem udiv_w_sub1_eq {w : BitVec 32} (hw : 0 < w.toNat) :
     w - (1 : BitVec 32) = BitVec.ofNat 32 (w.toNat - 1) := by
@@ -72,9 +75,9 @@ public theorem udiv_alloc_next {w : BitVec 32} {c : Nat} {hdr0 hdrK : BVHdrState
       hdr0.DcBlastFrame hdrN := by
   have hcap : hdrK.lits_cap.toNat = hdr0.lits_cap.toNat := by rw [hfK.lits_cap]
   have hadd : (hdrK.lits_len + w).toNat = hdrK.lits_len.toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨by dsimp only; rw [hadd, hlK, Nat.succ_mul]; omega,
-    by dsimp only; rw [hadd]; omega, hfK.with_lits_len (hdrK.lits_len + w)⟩
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
+  exact ⟨by dsimp only; rw [hadd, hlK, Nat.succ_mul]; c0_grind,
+    by dsimp only; rw [hadd]; c0_grind, hfK.with_lits_len (hdrK.lits_len + w)⟩
 
 public theorem udiv_alloc5_facts {n_off d_off w : BitVec 32} {hdr0 : BVHdrState}
     {g0 : Aig} {aw0 : List (BitVec 64)} {ht0 lp0 : List (BitVec 32)}
@@ -106,19 +109,19 @@ public theorem udiv_alloc5_facts {n_off d_off w : BitVec 32} {hdr0 : BVHdrState}
   have := hwfn0.1
   have := hwfd0.1
   have h1 : (hdr0.lits_len + w).toNat = hdr0.lits_len.toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
   have h2 : (hdr0.lits_len + w + w).toNat = (hdr0.lits_len + w).toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
   have h3 : (hdr0.lits_len + w + w + w).toNat = (hdr0.lits_len + w + w).toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
   have h4 : (hdr0.lits_len + w + w + w + w).toNat =
       (hdr0.lits_len + w + w + w).toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
   have h5 : (hdr0.lits_len + w + w + w + w + w).toNat =
       (hdr0.lits_len + w + w + w + w).toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨by dsimp only; omega, blastFrame_with_lits_len hdr0 _, { hinv0 with },
-    ⟨by dsimp only; omega, hwfn0.2⟩, ⟨by dsimp only; omega, hwfd0.2⟩,
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by c0_grind)]
+  exact ⟨by dsimp only; c0_grind, blastFrame_with_lits_len hdr0 _, { hinv0 with },
+    ⟨by dsimp only; c0_grind, hwfn0.2⟩, ⟨by dsimp only; c0_grind, hwfd0.2⟩,
     h1, h2, h3, h4, h5.symm⟩
 
 /-! ## Postcondition Signature & OOM / Done Closers -/
@@ -194,7 +197,7 @@ public theorem udiv_alloc_oom_post {h : Val i64} {n_off d_off w want_rem : BitVe
   have hinvK := aigInv_of_dcBlastFrame hinv0 hfK haigK
   exact udiv_oom_ret_q hQ (hfK.with_lits_len_oom hdr0.lits_len 1#32) (Aig.extends_rfl g0)
     (by simp) { hinvK with } rfl (fun _ _ => rfl) (by simp) rfl
-    (fun _ _ _ _ _ h5 _ _ => hnofit (by omega)) hmF
+    (fun _ _ _ _ _ h5 _ _ => hnofit (by c0_grind)) hmF
 
 /-! ## Inner Array-Manipulation Loop Invariants & Pure Step Lemmas -/
 
@@ -226,22 +229,22 @@ public theorem udiv_zero_qr_step {h : BitVec 64} {w q_off r_off : BitVec 32} {id
     udivZeroQrInv h w q_off r_off hdr aw ht lp0 R
       (idx + 1, (lp.set (q_off.toNat + idx) 0#32).set (r_off.toNat + idx) 0#32) ml' := by
   unfold DisjointSlice at hdisj
-  refine ⟨by omega, by simp [hlen], ?_, ?_, ?_, hm'⟩
+  refine ⟨by c0_grind, by simp [hlen], ?_, ?_, ?_, hm'⟩
   · intro p hpq hpr
-    rw [getD_set_ne _ _ _ _ _ (by omega), getD_set_ne _ _ _ _ _ (by omega)]
-    exact hpres p (by omega) (by omega)
+    rw [getD_set_ne _ _ _ _ _ (by c0_grind), getD_set_ne _ _ _ _ _ (by c0_grind)]
+    exact hpres p (by c0_grind) (by c0_grind)
   · intro j hj
     by_cases hji : j = idx
     · subst hji
-      rw [getD_set_ne _ _ _ _ _ (by omega), getD_set_self lp 0#32 _ hqi_lt]
-    · rw [getD_set_ne _ _ _ _ _ (by omega), getD_set_ne _ _ _ _ _ (by omega)]
-      exact hqz j (by omega)
+      rw [getD_set_ne _ _ _ _ _ (by c0_grind), getD_set_self lp 0#32 _ hqi_lt]
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind), getD_set_ne _ _ _ _ _ (by c0_grind)]
+      exact hqz j (by c0_grind)
   · intro j hj
     by_cases hji : j = idx
     · subst hji
       exact getD_set_self _ 0#32 _ (by simp [hri_lt])
-    · rw [getD_set_ne _ _ _ _ _ (by omega), getD_set_ne _ _ _ _ _ (by omega)]
-      exact hrz j (by omega)
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind), getD_set_ne _ _ _ _ _ (by c0_grind)]
+      exact hrz j (by c0_grind)
 
 public theorem udiv_zero_qr_done {n_off d_off w q_off r_off : BitVec 32}
     {hdr5 : BVHdrState} {g0 : Aig} {aw0 : List (BitVec 64)} {ht0 lp0 lpz : List (BitVec 32)}
@@ -263,11 +266,11 @@ public theorem udiv_zero_qr_done {n_off d_off w q_off r_off : BitVec 32}
       (∀ ρ, sliceVal g0 ρ lpz q_off.toNat w.toNat = 0#w.toNat) ∧
       (∀ ρ, sliceVal g0 ρ lpz r_off.toNat w.toNat = 0#w.toNat) := by
   have hp0 : ∀ p, p < q_off.toNat → lpz.getD p 0#32 = lp0.getD p 0#32 :=
-    fun p hp => hz_pres p (by omega) (by omega)
+    fun p hp => hz_pres p (by c0_grind) (by c0_grind)
   exact ⟨hp0,
-    sliceLitsWf_of_agree (fun p _ _ => hp0 p (by omega)) hwfn5,
-    sliceLitsWf_of_agree (fun p _ _ => hp0 p (by omega)) hwfd5,
-    sliceLitsWf_zero_of_all (aig_len_pos_of_inv hinv5) (by omega) hqz,
+    sliceLitsWf_of_agree (fun p _ _ => hp0 p (by c0_grind)) hwfn5,
+    sliceLitsWf_of_agree (fun p _ _ => hp0 p (by c0_grind)) hwfd5,
+    sliceLitsWf_zero_of_all (aig_len_pos_of_inv hinv5) (by c0_grind) hqz,
     sliceLitsWf_zero_of_all (aig_len_pos_of_inv hinv5) hr_le hrz,
     fun _ => sliceVal_zero_of_all hqz,
     fun _ => sliceVal_zero_of_all hrz⟩
@@ -299,13 +302,13 @@ public theorem udiv_shift_rp_step {h : BitVec 64} {w r_off rp_off : BitVec 32} {
     udivShiftRpInv h w r_off rp_off hdr aw ht lp1 R
       (k + 1, lp.set (rp_off.toNat + k) (lp.getD (r_off.toNat + (k - 1)) 0#32)) ml' := by
   unfold DisjointSlice at hdisj
-  refine ⟨by omega, by omega, by simp [hlen], ?_, ?_, hm'⟩
-  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hpres p (by omega)
+  refine ⟨by c0_grind, by c0_grind, by simp [hlen], ?_, ?_, hm'⟩
+  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hpres p (by c0_grind)
   · intro j hj1 hj2
     by_cases hjk : j = k
     · subst hjk
-      rw [getD_set_self lp 0#32 _ hrpk_lt]; exact hpres _ (by omega)
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hsh j hj1 (by omega)
+      rw [getD_set_self lp 0#32 _ hrpk_lt]; exact hpres _ (by c0_grind)
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hsh j hj1 (by c0_grind)
 
 public theorem udiv_shift_rp_bounds {w r_off rp_off : BitVec 32} {k : Nat}
     {lpr : List (BitVec 32)}
@@ -321,9 +324,9 @@ public theorem udiv_shift_rp_bounds {w r_off rp_off : BitVec 32} {k : Nat}
       ∀ (hlt : (r_off + BitVec.ofNat 32 k - (1 : BitVec 32)).toNat < lpr.length),
         lpr[(r_off + BitVec.ofNat 32 k - (1 : BitVec 32)).toNat]'hlt =
           lpr.getD (r_off.toNat + (k - 1)) 0#32 := by
-  have hrk1 := udiv_off_add_sub1_toNat r_off hk1 (by omega)
-  have hrpk := bv32_add_ofNat_toNat rp_off (j := k) (by omega)
-  exact ⟨hrk1, hrpk, by omega, by omega,
+  have hrk1 := udiv_off_add_sub1_toNat r_off hk1 (by c0_grind)
+  have hrpk := bv32_add_ofNat_toNat rp_off (j := k) (by c0_grind)
+  exact ⟨hrk1, hrpk, by c0_grind, by c0_grind,
     fun hlt => by rw [getElem_eq_getD lpr 0#32 hlt, hrk1]⟩
 
 public abbrev udivShiftQInv (h : BitVec 64) (w q_off : BitVec 32)
@@ -351,13 +354,13 @@ public theorem udiv_shift_q_step {h : BitVec 64} {w q_off : BitVec 32} {k : Nat}
         (lp.set (q_off.toNat + k) (lp.getD (q_off.toNat + (k - 1)) 0#32)) ⋆ R) ml') :
     udivShiftQInv h w q_off hdr aw ht lp4 R
       (k - 1, lp.set (q_off.toNat + k) (lp.getD (q_off.toNat + (k - 1)) 0#32)) ml' := by
-  refine ⟨by omega, by simp [hlen], ?_, ?_, hm'⟩
-  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hpres p (by omega)
+  refine ⟨by c0_grind, by simp [hlen], ?_, ?_, hm'⟩
+  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hpres p (by c0_grind)
   · intro j hj1 hj2
     by_cases hjk : j = k
     · subst hjk
-      rw [getD_set_self lp 0#32 _ hqk_lt]; exact hpres _ (by omega)
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hsh j (by omega) hj2
+      rw [getD_set_self lp 0#32 _ hqk_lt]; exact hpres _ (by c0_grind)
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hsh j (by c0_grind) hj2
 
 public theorem udiv_shift_q_bounds {w q_off : BitVec 32} {kq : Nat}
     {lpq : List (BitVec 32)}
@@ -371,9 +374,9 @@ public theorem udiv_shift_q_bounds {w q_off : BitVec 32} {kq : Nat}
       ∀ (hlt : (q_off + BitVec.ofNat 32 kq - (1 : BitVec 32)).toNat < lpq.length),
         lpq[(q_off + BitVec.ofNat 32 kq - (1 : BitVec 32)).toNat]'hlt =
           lpq.getD (q_off.toNat + (kq - 1)) 0#32 := by
-  have hqk1 := udiv_off_add_sub1_toNat q_off hkq_pos (by omega)
-  have hqk := bv32_add_ofNat_toNat q_off (j := kq) (by omega)
-  exact ⟨hqk1, hqk, by omega, by omega,
+  have hqk1 := udiv_off_add_sub1_toNat q_off hkq_pos (by c0_grind)
+  have hqk := bv32_add_ofNat_toNat q_off (j := kq) (by c0_grind)
+  exact ⟨hqk1, hqk, by c0_grind, by c0_grind,
     fun hlt => by rw [getElem_eq_getD lpq 0#32 hlt, hqk1]⟩
 
 public abbrev udivZeroRpInv (h : BitVec 64) (w rp_off : BitVec 32)
@@ -397,12 +400,12 @@ public theorem udiv_zero_rp_step {h : BitVec 64} {w rp_off : BitVec 32} {k : Nat
     (hm' : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aw ⋆ array (t := i32) hdr.ht_ptr ht ⋆
       array (t := i32) hdr.lits_ptr (lp.set (rp_off.toNat + k) 0#32) ⋆ R) ml') :
     udivZeroRpInv h w rp_off hdr aw ht lpW R (k + 1, lp.set (rp_off.toNat + k) 0#32) ml' := by
-  refine ⟨by omega, by simp [hlen], ?_, ?_, hm'⟩
-  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hpres p (by omega)
+  refine ⟨by c0_grind, by simp [hlen], ?_, ?_, hm'⟩
+  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hpres p (by c0_grind)
   · intro j hj
     by_cases hjk : j = k
     · subst hjk; exact getD_set_self lp 0#32 _ hrpk_lt
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hrz j (by omega)
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hrz j (by c0_grind)
 
 /-! ## Main Division Step Loop State & Invariant Transitions -/
 
@@ -503,32 +506,32 @@ public theorem udiv_rp_wf_and_val {n_off d_off w q_off r_off rp_off : BitVec 32}
         (sliceVal g ρ lp r_off.toNat w.toNat).shiftConcat
           ((sliceVal gInit ρ lpInit n_off.toNat w.toNat).getLsbD (w.toNat - 1 - step))) := by
   have hpres_lt_rp : ∀ p, p < rp_off.toNat → lp2.getD p 0#32 = lp.getD p 0#32 := fun p hp => by
-    rw [hpres2 p (by omega)]; exact getD_set_ne _ _ _ _ _ (by omega)
+    rw [hpres2 p (by c0_grind)]; exact getD_set_ne _ _ _ _ _ (by c0_grind)
   refine ⟨hpres_lt_rp, ?_, ?_, ?_⟩
   · exact sliceLitsWf_of_inv_le hinv0 hinv hle (by rw [hlen_eq]; exact Nat.le_refl _) hwfd
-      fun p _ _ => by rw [hpres_lt_rp p (by omega), hpres0 p (by omega)]
+      fun p _ _ => by rw [hpres_lt_rp p (by c0_grind), hpres0 p (by c0_grind)]
   · refine ⟨hrp_len, fun j hj => ?_⟩
     by_cases hj0 : j = 0
     · subst hj0
-      rw [Nat.add_zero, hpres2 rp_off.toNat (by omega), getD_set_self lp 0#32 _ hrp0_lt,
-        hpres0 _ (by omega)]
+      rw [Nat.add_zero, hpres2 rp_off.toNat (by c0_grind), getD_set_self lp 0#32 _ hrp0_lt,
+        hpres0 _ (by c0_grind)]
       have := aigLen_le_of_inv_le hinv0 hinv hle
-      have := hwfn.2 (w.toNat - 1 - step) (by omega)
-      omega
-    · rw [hsh2 j (by omega) hj, getD_set_ne _ _ _ _ _ (by omega)]
-      exact hwfr.2 (j - 1) (by omega)
+      have := hwfn.2 (w.toNat - 1 - step) (by c0_grind)
+      c0_grind
+    · rw [hsh2 j (by c0_grind) hj, getD_set_ne _ _ _ _ _ (by c0_grind)]
+      exact hwfr.2 (j - 1) (by c0_grind)
   · intro ρ
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [sliceVal_getLsbD hj, divRec_rPrime_getLsbD _ _ j hj]
     by_cases hj0 : j = 0
     · subst hj0
       simp only [Nat.add_zero, ↓reduceIte]
-      rw [hpres2 rp_off.toNat (by omega), getD_set_self lp 0#32 _ hrp0_lt,
-        hpres0 _ (by omega), sliceVal_getLsbD (w := w.toNat) (by omega)]
-      exact evalLit_extend_of_inv hinv0 hle (hwfn.2 (w.toNat - 1 - step) (by omega))
+      rw [hpres2 rp_off.toNat (by c0_grind), getD_set_self lp 0#32 _ hrp0_lt,
+        hpres0 _ (by c0_grind), sliceVal_getLsbD (w := w.toNat) (by c0_grind)]
+      exact evalLit_extend_of_inv hinv0 hle (hwfn.2 (w.toNat - 1 - step) (by c0_grind))
     · simp only [hj0, ↓reduceIte]
-      rw [hsh2 j (by omega) hj, getD_set_ne _ _ _ _ _ (by omega),
-        sliceVal_getLsbD (w := w.toNat) (by omega)]
+      rw [hsh2 j (by c0_grind) hj, getD_set_ne _ _ _ _ _ (by c0_grind),
+        sliceVal_getLsbD (w := w.toNat) (by c0_grind)]
 
 public theorem udiv_step_next_inv {h : BitVec 64}
     {n_off d_off w q_off r_off rp_off diff_off dum' b_lit : BitVec 32} {step : Nat}
@@ -593,26 +596,26 @@ public theorem udiv_step_next_inv {h : BitVec 64}
   dsimp only [udivStepInv]
   have hle_init2 := Aig.extends_trans hle (Aig.extends_trans hle1 hle2)
   have hpres_lt_q4 : ∀ p, p < q_off.toNat → lp4.getD p 0#32 = lpInit.getD p 0#32 := fun p hp => by
-    rw [hpres4 p (Or.inl (by omega)), hpres3 p (Or.inl (by omega)),
-      hpres_lt_rp p (by omega), hpres0 p hp]
-  refine ⟨by omega, hframe.trans (hf1.mono.trans hf2.mono), hle_init2,
-    step_mul_12_add (by omega), hinv2, hoom2,
+    rw [hpres4 p (Or.inl (by c0_grind)), hpres3 p (Or.inl (by c0_grind)),
+      hpres_lt_rp p (by c0_grind), hpres0 p hp]
+  refine ⟨by c0_grind, hframe.trans (hf1.mono.trans hf2.mono), hle_init2,
+    step_mul_12_add (by c0_grind), hinv2, hoom2,
     by rw [hf2.lits_len, hf1.lits_len, hlen_eq], by simp [hlen5_init],
     fun p hp => by
-      rw [getD_set_ne _ _ _ _ _ (by omega), hpres5 p (by omega), hpres_lt_q4 p hp],
+      rw [getD_set_ne _ _ _ _ _ (by c0_grind), hpres5 p (by c0_grind), hpres_lt_q4 p hp],
     ?_, ?_, ?_, hm6⟩
-  · refine ⟨by rw [hf2.lits_len, hf1.lits_len, hlen_eq]; omega, fun j hj => ?_⟩
+  · refine ⟨by rw [hf2.lits_len, hf1.lits_len, hlen_eq]; c0_grind, fun j hj => ?_⟩
     by_cases hj0 : j = 0
     · subst hj0
       rw [Nat.add_zero, getD_set_self lp5 0#32 _ hq0_lt, aigLit_xor_one_shift]
-      have := aigLen_le_of_inv_le hinv1 hinv2 hle2; omega
-    · rw [getD_set_ne _ _ _ _ _ (by omega), hsh5 j (by omega) hj,
+      have := aigLen_le_of_inv_le hinv1 hinv2 hle2; c0_grind
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind), hsh5 j (by c0_grind) hj,
         hpres4 _ (Or.inl (by omega)), hpres3 _ (Or.inl (by omega)), hpres_lt_rp _ (by omega)]
       have := aigLen_le_of_inv_le hinv hinv2 (Aig.extends_trans hle1 hle2)
-      have := hwfq.2 (j - 1) (by omega)
-      omega
+      have := hwfq.2 (j - 1) (by c0_grind)
+      c0_grind
   · exact sliceLitsWf_of_agree
-      (fun p _ _ => by rw [getD_set_ne _ _ _ _ _ (by omega), hpres5 p (by omega)]) hwf_r4
+      (fun p _ _ => by rw [getD_set_ne _ _ _ _ _ (by c0_grind), hpres5 p (by c0_grind)]) hwf_r4
   · intro ρ
     let args : BitVec.DivModArgs w.toNat :=
       { n := sliceVal gInit ρ lpInit n_off.toNat w.toNat,
@@ -629,7 +632,7 @@ public theorem udiv_step_next_inv {h : BitVec 64}
         rw [hpres_lt_rp p (by omega), hpres0 p (by omega)]).trans (sliceVal_extend hinv0 hle hwfd)
     have hrp3 : sliceVal g1 ρ lp3 rp_off.toNat w.toNat =
         sliceVal g ρ lp2 rp_off.toNat w.toNat :=
-      (sliceVal_eq_of_agree fun p _ _ => hpres3 p (Or.inl (by omega))).trans
+      (sliceVal_eq_of_agree fun p _ _ => hpres3 p (Or.inl (by c0_grind))).trans
         (sliceVal_extend hinv hle1 hwf_rp2)
     constructor
     · apply BitVec.eq_of_getLsbD_eq; intro j hj
@@ -639,15 +642,15 @@ public theorem udiv_step_next_inv {h : BitVec 64}
         simp only [Nat.add_zero, ↓reduceIte, getD_set_self lp5 0#32 _ hq0_lt, evalLit_xor_one]
         rw [evalLit_extend_of_inv hinv1 hle2 hb_lt1, hstep_vals.2, hd2, hrp_ext]
       · simp only [hj0, ↓reduceIte]
-        rw [getD_set_ne _ _ _ _ _ (by omega), hsh5 j (by omega) hj,
+        rw [getD_set_ne _ _ _ _ _ (by c0_grind), hsh5 j (by c0_grind) hj,
           hpres4 _ (Or.inl (by omega)), hpres3 _ (Or.inl (by omega)), hpres_lt_rp _ (by omega),
           evalLit_extend_of_inv (ρ := ρ) hinv (Aig.extends_trans hle1 hle2)
-            (hwfq.2 (j - 1) (by omega)),
-          ← sliceVal_getLsbD (w := w.toNat) (off := q_off.toNat) (by omega), hdiv0.1]
+            (hwfq.2 (j - 1) (by c0_grind)),
+          ← sliceVal_getLsbD (w := w.toNat) (off := q_off.toNat) (by c0_grind), hdiv0.1]
     · have hr6_agree : sliceVal g2 ρ (lp5.set q_off.toNat (b_lit ^^^ 1#32)) r_off.toNat w.toNat =
           sliceVal g2 ρ lp4 r_off.toNat w.toNat :=
         sliceVal_eq_of_agree fun p _ _ => by
-          rw [getD_set_ne _ _ _ _ _ (by omega), hpres5 p (by omega)]
+          rw [getD_set_ne _ _ _ _ _ (by c0_grind), hpres5 p (by c0_grind)]
       rw [hr6_agree, hr4_val ρ, hrp3, hstep_vals.1, hd2, hstep_vals.2, hd2, hrp_ext, hst.1]
 
 public abbrev udivDoneJoinInv (h : BitVec 64) (n_off d_off w out_off want_rem : BitVec 32)
@@ -691,14 +694,14 @@ public theorem udiv_done_post {h : Val i64} {n_off d_off w want_rem : BitVec 32}
     Q (hdr0.lits_len, ()) m'' := by
   have hcap_eq : hdr'.lits_cap = hdrW.lits_cap := hf'.lits_cap.trans hframe0W.lits_cap.symm
   have hlen_nat : (hdr0.lits_len + w).toNat = hdr0.lits_len.toNat + w.toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by have := hdrW.lits_len.isLt; omega)]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by have := hdrW.lits_len.isLt; c0_grind)]
   exact hQ hdr0.lits_len { hdr' with lits_len := hdr0.lits_len + w } g' aw' ht' lp' m''
     (hf'.with_lits_len (hdr0.lits_len + w)) hle' hnd' { hinv' with } hlp' hpres'
     (fun hne0 => False.elim (hne0 hoom0))
     (fun _ _ _ _ _ _ _ _ => hoom')
     (fun hne => False.elim (hne hoom'))
     (fun _ => ⟨rfl, rfl, by dsimp only; rw [hcap_eq, hlen_nat]; exact Nat.le_trans hm1_le hlencapW,
-      ⟨by dsimp only; omega, hwf'.2⟩, hval'⟩) hm''
+      ⟨by dsimp only; c0_grind, hwf'.2⟩, hval'⟩) hm''
 
 public theorem udiv_after_steps_facts {n_off d_off w q_off r_off d_is_zero : BitVec 32}
     {hdr5 hdrEq hdrW : BVHdrState} {g0 gEq gW : Aig}
@@ -739,16 +742,16 @@ public theorem udiv_after_steps_facts {n_off d_off w q_off r_off d_is_zero : Bit
         sliceVal gW ρ lpW r_off.toNat w.toNat = out.r) := by
   have hd_agree : ∀ ρ, sliceVal g0 ρ lpZ d_off.toNat w.toNat =
       sliceVal g0 ρ lp0 d_off.toNat w.toNat := fun _ =>
-    sliceVal_eq_of_agree fun p _ _ => hpresZ p (by omega)
+    sliceVal_eq_of_agree fun p _ _ => hpresZ p (by c0_grind)
   have hn_agree0 : ∀ ρ, sliceVal g0 ρ lpZ n_off.toNat w.toNat =
       sliceVal g0 ρ lp0 n_off.toNat w.toNat := fun _ =>
-    sliceVal_eq_of_agree fun p _ _ => hpresZ p (by omega)
+    sliceVal_eq_of_agree fun p _ _ => hpresZ p (by c0_grind)
   refine ⟨sliceLitsWf_of_inv_le hinvEq hinvW hleW (by rw [hlenW]; exact Nat.le_refl _)
-      hwf_nEq (fun p _ _ => hpresW p (by omega)),
+      hwf_nEq (fun p _ _ => hpresW p (by c0_grind)),
     Nat.lt_of_lt_of_le hd0_lt (aigLen_le_of_inv_le hinvEq hinvW hleW),
     fun ρ => by rw [evalLit_extend_of_inv hinvEq hleW hd0_lt, hd0_val ρ, hqZ ρ, hd_agree ρ],
     fun ρ => (sliceVal_eq_of_agree fun p _ _ => by
-        rw [hpresW p (by omega), hpresZ p (by omega)]).trans
+        rw [hpresW p (by c0_grind), hpresZ p (by c0_grind)]).trans
       (sliceVal_extend hinv5 (Aig.extends_trans hleEq hleW) hwfn5),
     fun ρ => by
       have hn_eq : sliceVal gEq ρ lpZ n_off.toNat w.toNat =
@@ -787,7 +790,7 @@ public theorem udiv_rem_ok_inv {h : BitVec 64} {n_off d_off w want_rem d_is_zero
       array (t := i32) hdrF.ht_ptr htF ⋆ array (t := i32) hdrF.lits_ptr lpF ⋆ R) mF) :
     udivDoneJoinInv h n_off d_off w hdr0.lits_len want_rem hdr0 hdrW g0 lp0 R mF := by
   refine ⟨hdrF, gF, awF, htF, lpF, hframe0W.trans hfF.mono, Aig.extends_trans hle0W hleF,
-    by omega, hinvF, hoomF, hfF.lits_len, hlenF_0, hpresF_0, hwf_oF, fun ρ => ?_, hmemF⟩
+    by c0_grind, hinvF, hoomF, hfF.lits_len, hlenF_0, hpresF_0, hwf_oF, fun ρ => ?_, hmemF⟩
   simp only [hrem, ne_eq, not_false_eq_true, ↓reduceIte]
   rw [hout_vF ρ, hd0_valW ρ, hn_agreeW ρ, hr_valW ρ, umod_eq_of_divRec]
   simp only [decide_eq_true_eq]
@@ -822,10 +825,10 @@ public theorem udiv_quot_ok_inv {h : BitVec 64}
       array (t := i32) hdrF.ht_ptr htF ⋆ array (t := i32) hdrF.lits_ptr lpF ⋆ R) mF) :
     udivDoneJoinInv h n_off d_off w hdr0.lits_len want_rem hdr0 hdrW g0 lp0 R mF := by
   refine ⟨hdrF, gF, awF, htF, lpF, hframe0W.trans hfF.mono, Aig.extends_trans hle0W hleF,
-    by omega, hinvF, hoomF, hfF.lits_len, hlenF_0, hpresF_0, hwf_oF, fun ρ => ?_, hmemF⟩
+    by c0_grind, hinvF, hoomF, hfF.lits_len, hlenF_0, hpresF_0, hwf_oF, fun ρ => ?_, hmemF⟩
   simp only [hrem, ne_eq, not_true_eq_false, ↓reduceIte]
   rw [hout_vF ρ, hd0_valW ρ, sliceVal_zero_of_all hkz_z,
-    sliceVal_eq_of_agree (fun p _ _ => hkz_pres p (by omega)), hq_valW ρ, udiv_eq_of_divRec]
+    sliceVal_eq_of_agree (fun p _ _ => hkz_pres p (by c0_grind)), hq_valW ρ, udiv_eq_of_divRec]
   simp only [decide_eq_true_eq]
 
 public theorem udiv_op_oom_post {h : Val i64} {n_off d_off w want_rem : BitVec 32} {kGates : Nat}
@@ -849,7 +852,7 @@ public theorem udiv_op_oom_post {h : Val i64} {n_off d_off w want_rem : BitVec 3
     hoomF rfl ?_ hmR
   intro _ _ _ _ _ _ hc0 hm0
   have hA : g0.A = gPrev.A := hlePrev.1
-  exact hoomF (hnofit (by rw [← hA, hfPrev.aig_cap]; omega) (by omega))
+  exact hoomF (hnofit (by rw [← hA, hfPrev.aig_cap]; c0_grind) (by c0_grind))
 
 public theorem udiv_sub_step {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hsub : ∀ xs m' Q' X', bvBlastSubWithBorrowSpec xs m' Q' X' →

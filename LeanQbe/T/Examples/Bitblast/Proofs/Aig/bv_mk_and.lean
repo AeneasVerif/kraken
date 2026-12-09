@@ -24,6 +24,7 @@ Requires zero `Cache.WF` invariant on `htSlots`: relies solely on dynamic verifi
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -37,6 +38,8 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem packAigGate_zext_shl32 (l r : BitVec 32) :
     l.setWidth 64 ||| (r.setWidth 64 <<< 32) =
@@ -92,26 +95,26 @@ private theorem aigInv_pushNode {hdr : BVHdrState} {g : Aig} {aigWords : List (B
     rw [u32_ofBv_shr1_toNat, ← hlen_eq]; exact hr
   have hlen_lt_cap : len.toNat < aigWords.length := hinv.aig_cap_eq ▸ hcap
   have hdim : bvDimacsBound = 268435456 := rfl
-  have hlen_plus1_lt32 : len.toNat + 1 < 2 ^ 32 := by omega
+  have hlen_plus1_lt32 : len.toNat + 1 < 2 ^ 32 := by c0_grind
   refine ⟨Aig.pushNode_wf hinv.wf hl' hr', hinv.num_atoms_eq, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_⟩
   · simp [res, Aig.pushNode, hlen_eq, BitVec.toNat_add]
-    omega
+    c0_grind
   · simp [res, Aig.pushNode, List.length_set]
-    omega
+    c0_grind
   · simpa [List.length_set] using hinv.aig_cap_eq
   · simpa [List.length_set] using hinv.aig_cap_lt
   · simp [res, Aig.pushNode]
-    omega
-  · refine ⟨by simp [res, Aig.pushNode, List.length_set]; omega, fun i hi => ?_⟩
+    c0_grind
+  · refine ⟨by simp [res, Aig.pushNode, List.length_set]; c0_grind, fun i hi => ?_⟩
     simp only [res, Aig.pushNode, Array.size_push] at hi
     simp only [res, Aig.pushNode, Array.getElem_push]
     by_cases hlt : i < g.nodes.size
-    · have hne : len.toNat ≠ g.A + 1 + i := by omega
+    · have hne : len.toNat ≠ g.A + 1 + i := by c0_grind
       simp only [hlt, ↓reduceDIte]
       rw [List.getElem_set_ne hne]
       exact hinv.words_match.gate_eq i hlt
-    · have heq : i = g.nodes.size := by omega
+    · have heq : i = g.nodes.size := by c0_grind
       subst heq
       simp only [Nat.lt_irrefl, ↓reduceDIte, ← hlen_eq]
       rw [List.getElem_set_self (by simpa [List.length_set] using hlen_lt_cap)]
@@ -150,9 +153,9 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
     Q (hdr.aig_len <<< 1, ()) m := by
   have hdim_val : bvDimacsBound = 268435456 := rfl
   have hlen_plus1_lt32 : hdr.aig_len.toNat + 1 < 2 ^ 32 := by
-    rw [hdim_val] at hlen_dim; omega
+    rw [hdim_val] at hlen_dim; c0_grind
   have hlen_lt_31 : hdr.aig_len.toNat < 2 ^ 31 := by
-    rw [hdim_val] at hlen_dim; omega
+    rw [hdim_val] at hlen_dim; c0_grind
   let key := packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r)
   let res := g.pushNode (UInt32.ofBitVec l) (UInt32.ofBitVec r)
   have hinv' := aigInv_pushNode hinv wslot hl_lt hr_lt hcap_ok hng_max
@@ -165,13 +168,13 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
   · have : (hdr.aig_len <<< 1 >>> 1).toNat = hdr.aig_len.toNat :=
       bv32_shl1_shr1_toNat hlen_lt_31
     dsimp only
-    have h1 : (hdr.aig_len + 1#32).toNat = hdr.aig_len.toNat + 1 := by bv_omega
-    omega
+    have h1 : (hdr.aig_len + 1#32).toNat = hdr.aig_len.toNat + 1 := by c0_grind
+    c0_grind
   · have hres_eq : UInt32.ofBitVec (hdr.aig_len <<< 1) = res.2 := by
       rw [u32_ofBv_shl1 hlen_lt_31, hinv.aig_len_eq]
       rfl
     have hbound : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by
-      rw [← hinv.aig_len_eq]; omega
+      rw [← hinv.aig_len_eq]; c0_grind
     have hl' : ((UInt32.ofBitVec l) >>> 1).toNat < g.A + 1 + g.nodes.size := by
       rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact hl_lt
     have hr' : ((UInt32.ofBitVec r) >>> 1).toNat < g.A + 1 + g.nodes.size := by
@@ -207,7 +210,7 @@ private theorem bv_mk_and_oom_post {Q : Post [i32]} {h : Val i64} {lhs rhs : Bit
   · intro _ hcap_ok hmax_ok
     exfalso; apply hfail
     have := hinv.aig_len_eq
-    exact ⟨by omega, by omega⟩
+    exact ⟨by c0_grind, by c0_grind⟩
   · dsimp only
     exact sep_ac hm
 
@@ -239,20 +242,20 @@ private theorem bv_mk_and_hit_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r i
       Q (ret, ()) m') :
     Q (idx <<< 1, ()) m := by
   have hi_lt : idx.toNat - (g.A + 1) < g.nodes.size := by
-    have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
+    have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_grind
   have hidx_eq : idx.toNat = g.A + 1 + (idx.toNat - (g.A + 1)) := by
-    have := hinv.num_atoms_eq; omega
+    have := hinv.num_atoms_eq; c0_grind
   have hgate := hinv.words_match.gate_eq _ hi_lt
   simp only [← hidx_eq] at hgate
   rw [hgate] at hkey_eq
   have ⟨hl_eq, hr_eq⟩ := packAigGate_inj hkey_eq
   have hidx_31 : idx.toNat < 2 ^ 31 := by
-    have := hinv.aig_cap_lt; unfold bvDimacsBound at this; omega
+    have := hinv.aig_cap_lt; unfold bvDimacsBound at this; c0_grind
   refine hQ (idx <<< 1) hdr g aigWords htSlots m
     (Modifies.refl _ hdr) (Aig.extends_rfl g) (Nat.le_succ _) hinv
     (fun h => absurd hoom0 h) (fun _ _ _ => hoom0) (fun _ => ⟨?_, fun ρ => ?_⟩) hm
   · have hshr := bv32_shl1_shr1_toNat hidx_31
-    omega
+    c0_grind
   · rw [evalLit_hit_gate hinv.wf ρ hi_lt hidx_eq hidx_31 hl_eq hr_eq, heval_lr]
 
 /-- WP soundness proof for `bv_mk_and` against `bvMkAndSpec`. -/
@@ -266,61 +269,61 @@ public theorem bv_mk_and_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hoom_ne : hdr.oom ≠ 0#32 := by bv_omega
+        have hoom_ne : hdr.oom ≠ 0#32 := by c0_grind
         exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun _ => hoom_ne)
           (fun h0 => absurd h0 hoom_ne) (fun h0 => absurd h0 hoom_ne) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
-        have hl0 : lhs = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
+        have hl0 : lhs = 0#32 := by c0_grind
         subst hl0
-        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; c0_grind
         exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
-        have hr0 : rhs = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
+        have hr0 : rhs = 0#32 := by c0_grind
         subst hr0
-        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; c0_grind
         exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
         have ⟨_, hr_bd⟩ := hbd_in hoom0
-        have hl1 : lhs = 1#32 := by bv_omega
+        have hl1 : lhs = 1#32 := by c0_grind
         subst hl1
         exact hQ rhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨hr_bd, fun ρ => by simp⟩) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
         have ⟨hl_bd, _⟩ := hbd_in hoom0
-        have hr1 : rhs = 1#32 := by bv_omega
+        have hr1 : rhs = 1#32 := by c0_grind
         subst hr1
         exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
         have ⟨hl_bd, _⟩ := hbd_in hoom0
-        have hlr : lhs = rhs := by bv_omega
+        have hlr : lhs = rhs := by c0_grind
         subst hlr
         exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
-        have hcomp : lhs = rhs ^^^ 1#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
+        have hcomp : lhs = rhs ^^^ 1#32 := by c0_grind
         subst hcomp
-        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; c0_grind
         refine hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
           (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
           (fun _ => ⟨by simpa using hlen_pos, fun ρ => ?_⟩) hm
         rw [evalLit_ofBv_xor1]; simp
     · ftactic =>
-        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hoom0 : hdr.oom = 0#32 := by c0_grind
         have ⟨hl_bd, hr_bd⟩ := hbd_in hoom0
         refine wp_join_state_pure (α := BitVec 32 × BitVec 32)
           (fun lr => (lr.1, lr.2, ()))
@@ -334,7 +337,7 @@ public theorem bv_mk_and_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 have ha_lt_len : ¬ hdr.aig_len.toNat ≤ hdr.num_atoms.toNat := by
-                  have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; omega
+                  have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; c0_grind
                 refine wp_join0 (fun _ => False) (fun _ _ h => h.elim) (fun J' hJ' => ?_)
                 sym =>
                   fsteps_nogrp
@@ -361,7 +364,7 @@ public theorem bv_mk_and_wp (Γ : Env)
                             fsteps_nogrp
                             ftactic =>
                               have hlen_gt : hdr.num_atoms.toNat + 1 ≤ hdr.aig_len.toNat := by
-                                have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
+                                have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_grind
                               have hcap_lt_dim : hdr.aig_cap.toNat < bvDimacsBound :=
                                 hinv.aig_cap_eq ▸ hinv.aig_cap_lt
                               have hdim_val : bvDimacsBound = 268435456 := rfl
@@ -384,33 +387,33 @@ public theorem bv_mk_and_wp (Γ : Env)
                                   have hlt : hdr.aig_len.toNat < 2 ^ 32 := hdr.aig_len.isLt
                                   rw [h2] at hlt
                                   rw [h1, h2]
-                                  rw [Nat.mod_eq_of_lt (by omega : g.A + 1 < 2 ^ 32)]
+                                  rw [Nat.mod_eq_of_lt (by c0_grind : g.A + 1 < 2 ^ 32)]
                                   have he : 2 ^ 32 - (g.A + 1) + (g.A + 1 + g.nodes.size) =
-                                      g.nodes.size + 2 ^ 32 := by omega
-                                  rw [he, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+                                      g.nodes.size + 2 ^ 32 := by c0_grind
+                                  rw [he, Nat.add_mod_right, Nat.mod_eq_of_lt (by c0_grind)]
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       have hge :
-                                          ¬ hdr.aig_len.toNat < hdr.aig_cap.toNat := by bv_omega
+                                          ¬ hdr.aig_len.toNat < hdr.aig_cap.toNat := by c0_grind
                                       exact ⟨rfl, fun ⟨h1, _⟩ => hge h1⟩
                                   · ftactic =>
                                       have hng_lt : ¬ g.nodes.size < bvMaxGates := by
                                         simp only [BitVec.reduceToNat] at *
                                         rw [hsub_eq] at *
                                         unfold bvMaxGates
-                                        omega
+                                        c0_grind
                                       exact ⟨rfl, fun ⟨_, h2⟩ => hng_lt h2⟩
                                   · ftactic =>
                                       have hcap_ok :
-                                          hdr.aig_len.toNat < hdr.aig_cap.toNat := by bv_omega
+                                          hdr.aig_len.toNat < hdr.aig_cap.toNat := by c0_grind
                                       have hlen_dim : hdr.aig_len.toNat < bvDimacsBound := by
-                                        unfold bvDimacsBound; bv_omega
+                                        unfold bvDimacsBound; c0_grind
                                       have hng_max : g.nodes.size < bvMaxGates := by
                                         simp only [BitVec.reduceToNat] at *
                                         rw [hsub_eq] at *
                                         unfold bvMaxGates
-                                        omega
+                                        c0_grind
                                       clear hJoom
                                       have hlen_lt_aw : hdr.aig_len.toNat < aigWords.length :=
                                         hinv.aig_cap_eq ▸ hcap_ok
@@ -427,7 +430,7 @@ public theorem bv_mk_and_wp (Γ : Env)
                             · ftactic =>
                                 exact hB (slot, slot, probe) m ⟨rfl, hslot_lt⟩
                             · ftactic =>
-                                have hprobe_lt : probe.toNat < 64 := by bv_omega
+                                have hprobe_lt : probe.toNat < 64 := by c0_grind
                                 refine wp_join0 (fun ml' => ml' = m) ?_ ?_
                                 · intro _ ml' hml'
                                   subst ml'; rw [Blocks.get_here]
@@ -437,10 +440,10 @@ public theorem bv_mk_and_wp (Γ : Env)
                                       have hslot'_lt := hinv.ht_mask_lt (slot + (probe + 1#32))
                                       exact hL
                                         ((slot + (probe + 1#32)) &&& hdr.ht_mask, probe + 1#32)
-                                        m (by bv_omega) ⟨rfl, hslot'_lt, by bv_omega⟩
+                                        m (by c0_grind) ⟨rfl, hslot'_lt, by c0_grind⟩
                                 · intro Jmiss hJmiss
                                   have haig_len_aw : hdr.aig_len.toNat ≤ aigWords.length := by
-                                    have := hinv.aig_len_eq; omega
+                                    have := hinv.aig_len_eq; c0_grind
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
@@ -452,7 +455,7 @@ public theorem bv_mk_and_wp (Γ : Env)
                                           assumption
                                         have hidx_lt_aw :
                                             (htSlots[slot.toNat]).toNat < aigWords.length := by
-                                          omega
+                                          c0_grind
                                         have hkey_raw :
                                             aigWords[(htSlots[slot.toNat]).toNat]'hidx_lt_aw =
                                               BitVec.setWidth 64 l |||
