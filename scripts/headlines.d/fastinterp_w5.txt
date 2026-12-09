@@ -82,3 +82,17 @@ LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.checkAddMulBoundsU_spec
 LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.addMulDesc_eq_of_beq
 LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.checkAddMulSideTable_sound
 LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.checkAddMulAt_avm_sound
+# Superinstruction table (45 CFG-safe superops incl. Kissat-hot op 143..155) & pure stdlib kernel validators (0 @[extern], <= std3).
+# Note: Concrete ByteArrayLE-using superop/kernel executors (Pack64SuperChainLemmas2.execSup143..155_sound,
+# MemKernel/ScanKernel/IndirectScanKernel runtime lemmas) are #eval-audited in LeanQbeTest.T.FastInterp.Pack64.Kissat / Pack64.Axioms.
+LeanQbe.T.FastInterp.SuperOpSpec LeanQbe.T.FastInterp.superTable_wf
+LeanQbe.T.FastInterp.SuperOpSpec LeanQbe.T.FastInterp.superIdxOfOp?_spec
+LeanQbe.T.FastInterp.SuperOpSpec LeanQbe.T.FastInterp.superOp_baseOp_disjoint
+LeanQbe.T.FastInterp.SuperOpSpec LeanQbe.T.FastInterp.superFirstKind?_eq
+LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.computeSuperTargets_complete
+LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.verifySuperScan_sound
+LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.verifySuperWords_sound
+LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.verifySuperWords_chain_sound
+LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_addMul
+LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchCountAt_spec
+LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchSkipAt_spec

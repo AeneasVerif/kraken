@@ -47,8 +47,12 @@ class TestZeroConflictMetadata(unittest.TestCase):
 
         manifest, files, errs = crc.load_manifest(REPO_ROOT)
         self.assertEqual(errs, [])
-        self.assertGreaterEqual(len(manifest["claims"]), 142)
-        self.assertEqual(len(files), 1 + 18)  # claims_meta.json + 18 workstream files
+        self.assertGreaterEqual(len(manifest["claims"]), 159)
+        expected_groups = [
+            p for p in (REPO_ROOT / "docs/claims.d").glob("*.json") if not p.name.startswith(".")
+        ]
+        self.assertGreaterEqual(len(expected_groups), 21)
+        self.assertEqual(len(files), 1 + len(expected_groups))  # claims_meta.json + workstream files
         self.assertEqual(
             crc.default_headlines_file_for_path("LeanQbe/Claims/X64/Compiler.lean"),
             "scripts/headlines.d/claims/x64/Compiler.txt",
