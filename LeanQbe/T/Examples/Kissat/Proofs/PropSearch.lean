@@ -81,32 +81,32 @@ public theorem cert : SegCert deps Src.PropSearch.fns Spec.PropSearch.specs := b
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) (by unfold pushWatchSpec; xfree)
+      (List.mem_of_getElem? (i := 0) rfl) (by unfold pushWatchSpec; xfree)
   have hWm : Γ.Has "kissat_get_watermark4" getWatermark4Spec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_get_watermark4", [i64], [i64], getWatermark4Spec, true⟩)
-      (by simp [deps]) (by unfold getWatermark4Spec; xfree)
+      (List.mem_of_getElem? (i := 1) rfl) (by unfold getWatermark4Spec; xfree)
   have hExtGet : Γ.Has "kissat_ext_get64" extGet64Spec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩)
-      (by simp [deps]) (by unfold extGet64Spec; xfree)
+      (List.mem_of_getElem? (i := 2) rfl) (by unfold extGet64Spec; xfree)
   have hExtSet : Γ.Has "kissat_ext_set64" extSet64Spec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_ext_set64", [i64, i64, i64], [], extSet64Spec, true⟩)
-      (by simp [deps]) (by unfold extSet64Spec; xfree)
+      (List.mem_of_getElem? (i := 3) rfl) (by unfold extSet64Spec; xfree)
   have hAddTicks : Γ.Has "kissat_add_ticks" addTicksSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_add_ticks", [i64, i64], [], addTicksSpec, true⟩)
-      (by simp [deps]) (by unfold addTicksSpec; xfree)
+      (List.mem_of_getElem? (i := 4) rfl) (by unfold addTicksSpec; xfree)
   have hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_deactivate_variable", [i64, i32, i32], [],
         kissatDeactivateVariableSpec, true⟩)
-      (by simp [deps]) (by unfold kissatDeactivateVariableSpec; xfree)
+      (List.mem_of_getElem? (i := 5) rfl) (by unfold kissatDeactivateVariableSpec; xfree)
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-      (by simp [deps]) (by unfold backtrackSpec; xfree)
+      (List.mem_of_getElem? (i := 6) rfl) (by unfold backtrackSpec; xfree)
   have hPushOvf := has_kissat_propagate_watch_overflow hOwn
   have hFlushSlow := has_kissat_flush_delayed_slow hOwn
   have hFlushWatches := has_kissat_flush_delayed_watches hOwn

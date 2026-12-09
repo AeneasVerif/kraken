@@ -60,65 +60,65 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl he)
+  have hAr : Γ.Sat Spec.Arena.specs := hDeps.left
+  have hExt := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
-      (by simp [deps]) (by xfree)
+      (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-      (by simp [deps]) backtrackSpec_xfree
+      (List.mem_of_getElem? (i := 3) rfl) backtrackSpec_xfree
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-      (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+      (List.mem_of_getElem? (i := 6) rfl) Spec.PropSearch.flushTrailSpec_xfree
   have hFlushDense : Γ.Has "kissat_flush_trail" flushTrailSpec :=
     fun a m Q X hs => hFlush a m Q X (dense_flushTrail_le_propSearch a m Q X hs)
   have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
-      (by simp [deps]) sparseCollectSpec_xfree
+      (List.mem_of_getElem? (i := 12) rfl) sparseCollectSpec_xfree
   have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩)
-      (by simp [deps]) searchPropagateSpec_xfree
+      (List.mem_of_getElem? (i := 5) rfl) searchPropagateSpec_xfree
   have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩)
-      (by simp [deps]) flushBinaryWatchesSpec_xfree
+      (List.mem_of_getElem? (i := 11) rfl) flushBinaryWatchesSpec_xfree
   have hFlushDedup : Γ.Has "kissat_flush_large_watches_dedup"
       Spec.Collect.flushLargeWatchesDedupSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_flush_large_watches_dedup", [i64], [],
         Spec.Collect.flushLargeWatchesDedupSpec, true⟩)
-      (by simp [deps]) Spec.Collect.flushLargeWatchesDedupSpec_xfree
+      (List.mem_of_getElem? (i := 9) rfl) Spec.Collect.flushLargeWatchesDedupSpec_xfree
   have hFlushConn : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_flush_large_connected", [i64], [],
         Spec.Collect.flushLargeConnectedSpec, true⟩)
-      (by simp [deps]) Spec.Collect.flushLargeConnectedSpec_xfree
+      (List.mem_of_getElem? (i := 8) rfl) Spec.Collect.flushLargeConnectedSpec_xfree
   have hFlushElim : Γ.Has "kissat_flush_elim_large_clauses"
       Spec.Collect.flushElimLargeClausesSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_flush_elim_large_clauses", [i64], [],
         Spec.Collect.flushElimLargeClausesSpec, true⟩)
-      (by simp [deps]) Spec.Collect.flushElimLargeClausesSpec_xfree
+      (List.mem_of_getElem? (i := 10) rfl) Spec.Collect.flushElimLargeClausesSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_watch_large_clauses", [i64], [],
         Spec.Collect.watchLargeClausesSpec, true⟩)
-      (by simp [deps]) Spec.Collect.watchLargeClausesSpec_xfree
+      (List.mem_of_getElem? (i := 7) rfl) Spec.Collect.watchLargeClausesSpec_xfree
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
+      (List.mem_of_getElem? (i := 1) rfl) pushWatchSpec_xfree
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
-      (by simp [deps]) assignAtLevelSpec_xfree
+      (List.mem_of_getElem? (i := 2) rfl) assignAtLevelSpec_xfree
   have hOpts := Spec.Dense.has_kissat_enter_dense_mode_opts hOwn
   have hLit := Spec.Dense.has_kissat_dense_propagate_literal hOwn
   have hDenseProp := Spec.Dense.has_kissat_dense_propagate hOwn

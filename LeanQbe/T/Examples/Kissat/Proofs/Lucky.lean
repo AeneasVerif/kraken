@@ -42,24 +42,23 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl he))
-  have hAn : Γ.Sat Spec.Analyze.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+  have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left
+  have hAn : Γ.Sat Spec.Analyze.specs := hDeps.left.right
+  have hExt := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hAna := Spec.Analyze.has_kissat_analyze hAn
   have hAssign : Γ.Has "kissat_assign" luckyAssignSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_assign", [i64, i32, i32], [], luckyAssignSpec, true⟩)
-      (by simp [deps]) luckyAssignSpec_xfree
+      (List.mem_of_getElem? (i := 0) rfl) luckyAssignSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" luckyBacktrackSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_backtrack", [i64, i64], [], luckyBacktrackSpec, true⟩)
-      (by simp [deps]) luckyBacktrackSpec_xfree
+      (List.mem_of_getElem? (i := 1) rfl) luckyBacktrackSpec_xfree
   have hProp : Γ.Has "kissat_search_propagate" luckyPropagateSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_search_propagate", [i64], [i64], luckyPropagateSpec, true⟩)
-      (by simp [deps]) luckyPropagateSpec_xfree
+      (List.mem_of_getElem? (i := 2) rfl) luckyPropagateSpec_xfree
   have hOrd := Spec.Lucky.has_kissat_lucky_order hOwn
   have hScan := Spec.Lucky.has_kissat_lucky_scan hOwn
   have hPolar := Spec.Lucky.has_kissat_lucky_polar hOwn

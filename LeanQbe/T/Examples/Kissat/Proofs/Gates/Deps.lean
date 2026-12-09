@@ -40,24 +40,24 @@ public theorem has_f64u_from_u64 {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_from_u64" f64uFromU64Spec :=
   Env.Sat.has h
     (e := ⟨"f64u_from_u64", [i64], [i64], f64uFromU64Spec, true⟩)
-    (by simp [deps]) (by xfree)
+    (List.mem_of_getElem? (i := 1) rfl) (by xfree)
 
 public theorem has_f64s_add {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64s_add" f64sAddSpec :=
   Env.Sat.has h
     (e := ⟨"f64s_add", [i64, i64], [i64], f64sAddSpec, true⟩)
-    (by simp [deps]) (by xfree)
+    (List.mem_of_getElem? (i := 2) rfl) (by xfree)
 
 public theorem has_kissat_dec_clause_count {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
   Env.Sat.has h
     (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
-    (by simp [deps]) (by xfree)
+    (List.mem_of_getElem? (i := 3) rfl) (by xfree)
 
 public theorem has_kissat_count_watches {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_count_watches" countWatchesSpec :=
   Env.Sat.has h
     (e := ⟨"kissat_count_watches", [i64, i32], [i64], countWatchesSpec, true⟩)
-    (by simp [deps]) (by xfree)
+    (List.mem_of_getElem? (i := 0) rfl) (by xfree)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates
