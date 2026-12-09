@@ -353,10 +353,10 @@ theorem aig_array_setIfInBounds_getD {α : Type} {a : Array α} (i j : Nat) (v d
 /-- Closes multi-gate `Aig.Extends` transitivity, literal-bound monotonicity, and
 `Aig.evalLit_extend_node` goals using the `AigGrind` scoped rule pack. -/
 macro "aig_step_grind" : tactic =>
-  `(tactic| grind)
+  `(tactic| grind (ematch := 4))
 
 macro "aig_step_grind" "[" ts:Lean.Parser.Tactic.grindParam,* "]" : tactic =>
-  `(tactic| grind [$ts,*])
+  `(tactic| grind (ematch := 4) [$ts,*])
 
 end
 
