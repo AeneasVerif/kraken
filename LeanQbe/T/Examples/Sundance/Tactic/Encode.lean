@@ -1,0 +1,350 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Sundance.Tactic.Form
+public import LeanQbe.T.Examples.Sundance.Ref.Wire
+
+/-!
+# Encoder of reified goals into `CPC1` problems (`Sundance/Tactic/Encode.lean`)
+
+`encode g` turns the reified goal DAG `g` of a `by sundance` goal into a Sundance
+`SundanceProb`; `EncodeSound.lean` proves that it is satisfiable whenever `g.Holds c`.
+The encoder runs inside the kernel's final reflection check, so it is a single structural pass
+over `g.nodes` with `RArray` lookups of the sort hints `g.srts` and no searches. It checks the
+facts soundness needs (children before parents, children sorts, arities, nodes `0`/`1` are
+`tt`/`ff`, every table fits `u32` ids) and fails with `none` otherwise.
+
+Kernel evaluation is lazy and does not share the results of evaluating a term, so every step costs
+`O(log n)` only if the state stays small and evaluated:
+* tables are reversed lists (`Array.push` and `Array.size` are linear in the kernel), turned into
+  arrays once at the end, with their lengths kept as counters;
+* every operation pattern-matches its state (so the state is evaluated at each step instead of
+  building chains of projections);
+* counters are re-bound to numerals at each update (`withNat`), so they never become long chains
+  of additions (whose evaluation the kernel would repeat and compare structurally).
+
+Layout, following the conventions of the SMT-LIB2 front end (`sundance_frontend_bytes`):
+* sorts `0 = Bool`, `1 = Int`, `2 = Real`, then uninterpreted sort `j` at id `j + 3`, for every
+  `j` below `Goal.nU`;
+* nodes `0 = true`, `1 = false`, then one literal node per `mulLit` node of `g` (in order), then
+  one node per node `k ≥ 2` of `g`, at id `Goal.nid L k = k + L` (`L` the number of `mulLit`
+  nodes);
+* symbol `f` is function `f` of `g.funs` (argument sort ids in the pool), followed by one
+  nullary symbol per `atom` node; constants are `symRef` nodes and applications `symApp` nodes
+  (pool segment `[f, arg₁, …, argₖ]`);
+* `iff` and equality are `eq`, `imp` is `implies`, `neg` is `intNegOp`, `mulLit z a` is
+  `intMul` of its literal node and `a`; integer literals are `intPos`/`intNeg` with
+  little-endian `u64` limbs of the magnitude (no limbs for `0`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Sundance.Tactic
+
+open LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Sundance.Ref
+
+@[expose] public section
+
+/-- `CPC1` sort id of a goal sort. -/
+def Srt.sid : Srt → Nat
+  | .bool => 0
+  | .int => 1
+  | .usort j => j + 3
+
+/-- Number of uninterpreted sorts that must be declared for `s` to resolve. -/
+def Srt.need : Srt → Nat
+  | .usort j => j + 1
+  | _ => 0
+
+/-- Number of uninterpreted sorts that must be declared for all sorts of `sig` to resolve. -/
+def FnSig.need (sig : FnSig) : Nat :=
+  sig.args.foldr (fun s n => max s.need n) sig.ret.need
+
+/-- What a Sundance symbol stands for: function `f` of the goal, or the atom node `k`. -/
+inductive SymSrc where
+  | fn (f : Nat)
+  | atom (k : Nat)
+
+/-- An entry of the encoder's symbol table. -/
+structure SymEntry where
+  src : SymSrc
+  sig : FnSig
+  symRec : SymRec
+
+/-- Encoder state: the growing problem sections as reversed lists with their lengths, the number
+`nU` of declared uninterpreted sorts, and the constants `mls` of the remaining `mulLit` nodes,
+whose literal nodes start at `mi`. -/
+structure EncState where
+  symsR : List SymEntry
+  nSyms : Nat
+  nodesR : List NodeRec
+  nNodes : Nat
+  poolR : List UInt32
+  nPool : Nat
+  litsR : List UInt64
+  nLits : Nat
+  nU : Nat
+  mls : List Int
+  mi : Nat
+
+/-- The symbol table of `st`. -/
+def EncState.syms (st : EncState) : Array SymEntry := st.symsR.reverse.toArray
+
+/-- The node table of `st`. -/
+def EncState.nodes (st : EncState) : Array NodeRec := st.nodesR.reverse.toArray
+
+/-- The pool of `st`. -/
+def EncState.pool (st : EncState) : Array UInt32 := st.poolR.reverse.toArray
+
+/-- The literal table of `st`. -/
+def EncState.lits (st : EncState) : Array UInt64 := st.litsR.reverse.toArray
+
+/-- `f n`, with `n` evaluated to a numeral first when the kernel evaluates it. -/
+def withNat {α : Type} (n : Nat) (f : Nat → α) : α :=
+  match n with
+  | 0 => f 0
+  | m + 1 => f (m + 1)
+
+/-- Bound on all table sizes, so that every id fits in a `u32`. -/
+def sizeBound : Nat := 2 ^ 31
+
+/-- A node record of operator `op` and sort `s`. -/
+def mkNodeRec (op : NodeOp) (ar : ArityCode) (a0 a1 : Nat) (s : Srt) : NodeRec :=
+  { a0 := UInt32.ofNat a0, a1 := UInt32.ofNat a1, op := op.toUInt16, ar,
+    sortId := UInt32.ofNat s.sid }
+
+/-- Append node `r`. -/
+def EncState.push : EncState → NodeRec → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩, r =>
+    withNat (nn + 1) fun nn =>
+      if nn < sizeBound then some ⟨sy, nsy, r :: ns, nn, po, np, li, nl, nU, mls, mi⟩ else none
+
+/-- Register a symbol standing for `src` at signature `sig` (appending its argument sorts to the
+pool); its id is `st.nSyms`. -/
+def EncState.addSym : EncState → SymSrc → FnSig → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩, src, sig =>
+    let r : SymRec :=
+      { self := UInt32.ofNat nsy, kind := .funSym,
+        arity := UInt32.ofNat sig.args.length, retSort := UInt32.ofNat sig.ret.sid,
+        argPoolOff := UInt32.ofNat np }
+    withNat (nsy + 1) fun nsy' => withNat (np + sig.args.length) fun np' =>
+      if nsy' < sizeBound ∧ np' < sizeBound then
+        some ⟨{ src, sig, symRec := r } :: sy, nsy', ns, nn,
+          sig.args.foldl (fun po s => UInt32.ofNat s.sid :: po) po, np', li, nl, nU, mls, mi⟩
+      else none
+
+/-- Little-endian `u64` limbs of `n`, if it has at most `fuel` limbs. -/
+def limbsOf : Nat → Nat → Option (List UInt64)
+  | 0, n => if n = 0 then some [] else none
+  | fuel + 1, n =>
+    if n = 0 then some [] else (limbsOf fuel (n / 2 ^ 64)).map (UInt64.ofNat (n % 2 ^ 64) :: ·)
+
+/-- Maximal number of limbs of an encoded integer literal. -/
+def maxLimbs : Nat := 16
+
+/-- Append the integer literal node `z`. -/
+def EncState.pushLit : EncState → Int → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩, z =>
+    match limbsOf maxLimbs z.natAbs with
+    | some ls =>
+      withNat (nl + ls.length) fun nl' =>
+        if nl' < sizeBound then
+          EncState.push
+            ⟨sy, nsy, ns, nn, po, np, ls.foldl (fun li l => l :: li) li, nl', nU, mls, mi⟩
+            (mkNodeRec (if z < 0 then .intNeg else .intPos) .literal nl ls.length .int)
+        else none
+    | none => none
+
+/-- Append the application of symbol `m` to the nodes `ids` (pool segment `[m, ids…]`). -/
+def EncState.pushApp : EncState → Nat → List Nat → Srt → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩, m, ids, s =>
+    withNat (np + (ids.length + 1)) fun np' =>
+      if np' < sizeBound then
+        EncState.push
+          ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) (UInt32.ofNat m :: po),
+            np', li, nl, nU, mls, mi⟩
+          (mkNodeRec .symApp .symApp np (ids.length + 1) s)
+      else none
+
+/-- Append a unary node. -/
+def EncState.push1 (st : EncState) (op : NodeOp) (a : Nat) (s : Srt) : Option EncState :=
+  st.push (mkNodeRec op .inline1 a 0 s)
+
+/-- Append a binary node. -/
+def EncState.push2 (st : EncState) (op : NodeOp) (a b : Nat) (s : Srt) : Option EncState :=
+  st.push (mkNodeRec op .inline2 a b s)
+
+/-- Sundance node of goal node `k`, with `L` literal nodes for `mulLit` after nodes `0`/`1`. -/
+def Goal.nid (L k : Nat) : Nat :=
+  if k < 2 then k else k + L
+
+/-- Node `a` is a child of node `k` of sort `s`. -/
+def Goal.child (g : Goal) (k : Nat) (s : Srt) (a : Nat) : Bool :=
+  a < k && decide (g.srts.get a = s)
+
+/-- The nodes `args` are children of node `k` of sorts `ss`. -/
+def Goal.children (g : Goal) (k : Nat) : List Srt → List Nat → Bool
+  | [], [] => true
+  | s :: ss, a :: as => g.child k s a && g.children k ss as
+  | _, _ => false
+
+/-- Encode node `k` (`k ≥ 2`) of `g`, carrying operation `n`. -/
+def encNode (g : Goal) (L : Nat) (st : EncState) (k : Nat) : Node → Option EncState
+  | .atom s =>
+    if g.srts.get k = s then
+      match st.addSym (.atom k) ⟨[], s⟩ with
+      | some st' => st'.push (mkNodeRec .symRef .symRef st.nSyms 0 s)
+      | none => none
+    else none
+  | .app f args =>
+    match g.funs[f]? with
+    | some sig =>
+      if g.srts.get k = sig.ret ∧ g.children k sig.args args = true then
+        match args with
+        | [] => st.push (mkNodeRec .symRef .symRef f 0 sig.ret)
+        | _ :: _ => st.pushApp f (args.map (Goal.nid L)) sig.ret
+      else none
+    | none => none
+  | .tt => none
+  | .ff => none
+  | .not a =>
+    if g.srts.get k = .bool ∧ g.child k .bool a = true then
+      st.push1 .not (Goal.nid L a) .bool
+    else none
+  | .and a b =>
+    if g.srts.get k = .bool ∧ g.child k .bool a = true ∧ g.child k .bool b = true then
+      st.push2 .and (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .or a b =>
+    if g.srts.get k = .bool ∧ g.child k .bool a = true ∧ g.child k .bool b = true then
+      st.push2 .or (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .imp a b =>
+    if g.srts.get k = .bool ∧ g.child k .bool a = true ∧ g.child k .bool b = true then
+      st.push2 .implies (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .iff a b =>
+    if g.srts.get k = .bool ∧ g.child k .bool a = true ∧ g.child k .bool b = true then
+      st.push2 .eq (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .eq s a b =>
+    if g.srts.get k = .bool ∧ g.child k s a = true ∧ g.child k s b = true then
+      st.push2 .eq (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .intLit z => if g.srts.get k = .int then st.pushLit z else none
+  | .add a b =>
+    if g.srts.get k = .int ∧ g.child k .int a = true ∧ g.child k .int b = true then
+      st.push2 .intAdd (Goal.nid L a) (Goal.nid L b) .int
+    else none
+  | .sub a b =>
+    if g.srts.get k = .int ∧ g.child k .int a = true ∧ g.child k .int b = true then
+      st.push2 .intSub (Goal.nid L a) (Goal.nid L b) .int
+    else none
+  | .neg a =>
+    if g.srts.get k = .int ∧ g.child k .int a = true then
+      st.push1 .intNegOp (Goal.nid L a) .int
+    else none
+  | .mulLit z a =>
+    match st with
+    | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, z' :: mls, mi⟩ =>
+      if z' = z ∧ g.srts.get k = .int ∧ g.child k .int a = true then
+        withNat (mi + 1) fun mi' =>
+          EncState.push2 ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi'⟩ .intMul mi (Goal.nid L a)
+            .int
+      else none
+    | ⟨_, _, _, _, _, _, _, _, _, [], _⟩ => none
+  | .le a b =>
+    if g.srts.get k = .bool ∧ g.child k .int a = true ∧ g.child k .int b = true then
+      st.push2 .intLe (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+  | .lt a b =>
+    if g.srts.get k = .bool ∧ g.child k .int a = true ∧ g.child k .int b = true then
+      st.push2 .intLt (Goal.nid L a) (Goal.nid L b) .bool
+    else none
+
+/-- Encode the nodes `ns`, the first of which is node `k` of `g`; returns the final state and the
+index after the last node. -/
+def encNodes (g : Goal) (L : Nat) (st : EncState) (k : Nat) : List Node → Option (EncState × Nat)
+  | [] => some (st, k)
+  | n :: ns =>
+    match encNode g L st k n with
+    | some st => encNodes g L st (k + 1) ns
+    | none => none
+
+/-- Constants of the `mulLit` nodes of `ns`, in order. -/
+def mulLits : List Node → List Int
+  | [] => []
+  | .mulLit z _ :: ns => z :: mulLits ns
+  | _ :: ns => mulLits ns
+
+/-- Register the functions `sigs` as symbols `f, f + 1, …`. -/
+def EncState.addFuns (st : EncState) (f : Nat) : List FnSig → Option EncState
+  | [] => some st
+  | sig :: sigs =>
+    match st.addSym (.fn f) sig with
+    | some st => st.addFuns (f + 1) sigs
+    | none => none
+
+/-- Append the literal nodes `zs`. -/
+def EncState.addLits (st : EncState) : List Int → Option EncState
+  | [] => some st
+  | z :: zs =>
+    match st.pushLit z with
+    | some st => st.addLits zs
+    | none => none
+
+/-- The nodes `true` and `false` that start every node table. -/
+def initNodes : List NodeRec :=
+  [mkNodeRec .boolTrue .inline0 0 0 .bool, mkNodeRec .boolFalse .inline0 0 0 .bool]
+
+/-- Initial state: `nU` uninterpreted sorts, the functions `funs`, the nodes `true` and `false`,
+and the literal nodes of the `mulLit` constants `mls`. -/
+def EncState.start (nU : Nat) (funs : List FnSig) (mls : List Int) : Option EncState :=
+  match (EncState.mk [] 0 initNodes.reverse 2 [] 0 [] 0 nU mls 2).addFuns 0 funs with
+  | some st => st.addLits mls
+  | none => none
+
+/-- Number of uninterpreted sorts needed by the sorts of `a`. -/
+def srtsNeed : Lean.RArray Srt → Nat
+  | .leaf s => s.need
+  | .branch _ l r => max (srtsNeed l) (srtsNeed r)
+
+/-- Number of uninterpreted sorts that `g` declares: enough for all node sorts and signatures. -/
+def Goal.nU (g : Goal) : Nat :=
+  g.funs.foldl (fun n sig => max n sig.need) (srtsNeed g.srts)
+
+/-- Sort table declaring `nU` uninterpreted sorts. -/
+def mkSorts (nU : Nat) : Array SortRec :=
+  #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
+    ((List.range nU).map fun j =>
+      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray
+
+/-- The final checks of `encode`, with `n` the number of nodes of `g`. -/
+def Goal.finalOk (g : Goal) (n : Nat) : Bool :=
+  decide (g.srts.get 0 = .bool) && decide (g.srts.get 1 = .bool) &&
+    g.roots.all (g.child n .bool) && decide (g.nU < sizeBound)
+
+/-- The `CPC1` problem asserting the roots of `g` (`none` if `g` violates the conventions of
+`Goal`, a table would overflow `u32` ids, or an integer literal exceeds `maxLimbs` limbs). -/
+def encode (g : Goal) : Option SundanceProb :=
+  match g.nodes with
+  | .tt :: .ff :: rest =>
+    match EncState.start g.nU g.funs (mulLits rest) with
+    | some st0 =>
+      let L := st0.nNodes - 2
+      match encNodes g L st0 2 rest with
+      | some (st, n) =>
+        if g.finalOk n then
+          some (mkSundanceProb (mkSorts st.nU) (st.symsR.reverse.map (·.symRec)).toArray st.nodes
+            st.pool st.lits (g.roots.map fun r => UInt32.ofNat (Goal.nid L r)).toArray #[])
+        else none
+      | none => none
+    | none => none
+  | _ => none
+
+end
+
+end LeanQbe.T.Examples.Sundance.Tactic

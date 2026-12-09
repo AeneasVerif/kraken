@@ -112,7 +112,8 @@ end -- @[expose] public section
 
 public theorem nvAcceptProbBytes_length : nvAcceptProbBytes.length = 104 := rfl
 
-public theorem nvAcceptCertBytes_length : nvAcceptCertBytes.length = 88 := rfl
+public theorem nvAcceptCertBytes_length : nvAcceptCertBytes.length = 88 := by
+  decide +kernel
 
 public theorem nvRejectProbBytes_length : nvRejectProbBytes.length = 4 := rfl
 
