@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "base_commit": "9e797df49cf6",
+  "base_commit": "12dc1288b44c",
   "readme": "LeanQbe-README.md",
   "counts": {
     "kissat_src_files": "LeanQbe/T/Examples/Kissat/Src/**/*.lean",

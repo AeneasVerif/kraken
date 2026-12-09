@@ -12,23 +12,26 @@ two levels:
 
 | Level | Meaning | Where LeanQbe Stands |
 | :---: | :--- | :--- |
-| **`QBE`** | Typed QBE/SSA IR semantics, specifications, and pure mathematical/IR proofs (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI IR isolation, unified `292`-fn `CheckCoreExt` (`Cpc`/`Sundance`) SMT proof checker (`Unsat`/`UnsatDt`), `Quartz/Bao1x` whole-chip `11,548`-FF `RV32` refinement & `Cec/Netlist` (`SeqBridge`, `ReactiveSemantics`, `ReactiveElabSound`, `RMapBijectivity`) + `ShardCoverNative`/`MulCutNative`/`ElabAigNative` (`Emit`), `Vibesat` host `ModuleOk` & GF(2)/cardinality theory, `LCNF` Perceus/lowering IR proofs, flat-to-PHOAS IR parity, `GrindCheckers` (`LFK1`, `ORD1`, `AC`, `CC`, `Cutsat`, `CommRing`, `WasmHost`, `LinarithDirect`), `IndInv`/`WasmPdr`, `FastInterp` (`FuseAmode` CISC address-mode folding & narrow-store truncation elimination, `Pack64VM` superops & opcode-`130` stdlib kernels, `RB64` `checkBlockOpt`/lowering), `ExportCnf` (`ir_conditional`) |
-| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, `KissatFidelity`, `KissatPlain`, `kbCert`, standalone ARiSCA, `Cec`, `CecFrontDoor`, `CecFrontDoor19`, `CecHybridGuest`, `AigerWitness`, `AigerBmc`, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `LcnfRuntime` (runtime & composed E2E `∀ Host`), `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` & `runExec` bridges (incl. x86-64 `NativeHmacHkdf`, `NativeShardCover`, `NativeMulCut`, `NativeElabAig`); guest-parametric `baCert`, Wasm-ARiSCA host, `CecHybrid` host, and `Vibesat`; plus non-end-to-end `Xed` (`metatheory_only`) |
+| **`QBE`** | Typed QBE/SSA IR semantics, specifications, and pure mathematical/IR proofs (`Func.wp`, `ModuleOk`, `Env.semScc`) | Universal Wasm SFI IR isolation, unified `292`-fn `CheckCoreExt` (`Cpc`/`Sundance`) SMT proof checker (`Unsat`/`UnsatDt`, `SundanceProcBridge`) & `by sundance` reflection proofs (`Sundance/Tactic/{Refute,RefuteCheckCoreExt}`), `Quartz/Bao1x` whole-chip `11,548`-FF `RV32` refinement (`Baochip1xRefinesRv32`, `Baochip1xChipRams18`) & `Cec/Netlist` (`SeqBridge`, `ReactiveSemantics`, `ReactiveElabSound`, `RMapBijectivity`, `NativeWitnessEmit`) + `ShardCoverNative`/`MulCutNative`/`ElabAigNative` (`Emit`)/`WordAigNative`, `Vibesat` host `ModuleOk` & GF(2)/cardinality theory, `LCNF` Perceus/lowering IR proofs, flat-to-PHOAS IR parity, `GrindCheckers` (`LFK1`, `ORD1`, `AC`, `CC`, `Cutsat`, `CommRing`, `WasmHost`, `LinarithDirect`), `IndInv`/`WasmPdr`, `FastInterp` (`FuseAmode` CISC address-mode folding & narrow-store truncation elimination, `Pack64VM` superops & opcode-`130` stdlib kernels, `RB64` `checkBlockOpt`/lowering), `ExportCnf` (`ir_conditional`) |
+| **`Assembly`** | Target x86-64 / AArch64 assembly & machine-code certificates (`Eventually (step1 Host.exe)`, `FnSpec`, byte-image bridges, and vendor-ISA encoders/decoders) | Closed dual-arch compiler, `KissatFidelity`, `KissatPlain`, `kbCert`, standalone ARiSCA, `Cec`, `CecFrontDoor`, `CecFrontDoor19`, `CecHybridGuest`, `AigerWitness`, `AigerBmc`, full Binary LRAT (`RUP + RAT + deletion`), Wasm SFI certs, algorithmic kernels, `LcnfRuntime` (runtime & composed E2E `∀ Host`), `X64`/`Arm64` `AsmV2` vendor-table assemblers + `Native.{Spec,Portable}` & `runExec` bridges (incl. dual-arch `NativeSundanceCheck`, x86-64 `NativeHmacHkdf`, `NativeShardCover`, `NativeMulCut`, `NativeElabAig`, `NativeWordAig`); guest-parametric `baCert`, Wasm-ARiSCA host, `CecHybrid` host, and `Vibesat`; plus non-end-to-end `Xed` (`metatheory_only`) |
 
 Within **`Assembly`**, most `Claims/` execution theorems govern symbolic Kraken assembly directives
 (`step1 Host.exe`), while `AsmV2` grounds the encoded bytes in verbatim vendor ISA tables. Closed
 host-free `byteSem` realizations (the byte-fetching step `stepB`, with `abiClean` checking
 `DF`/`MXCSR`/`x18`/`d8–d15`) cover `Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`, and
-standalone `Arisca` in `Claims/{X64,Arm64}/ByteSem.lean`, as well as the `520`-fn `Cec` and
-`541`-fn `CecFrontDoor` native-execution images ([examples/native_cec](../examples/native_cec/README.md)),
+standalone `Arisca` in `Claims/{X64,Arm64}/ByteSem.lean`, as well as dual-arch `145`-fn
+`NativeSundanceCheck` ([X64](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean),
+[Arm64](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean)), the `520`-fn `Cec` and `541`-fn
+`CecFrontDoor` native-execution images ([examples/native_cec](../examples/native_cec/README.md)),
 x86-64 `shippedAriscaWasmUnit`, x86-64 `GrindCheckers.Linarith`
 ([NativeGrindLinarith.lean](../LeanQbe/T/Amd64/Examples/NativeGrindLinarith.lean)), dual-arch
 `FiatCrypto` P-256 (`P256Cert`), and x86-64 `NativeHmacHkdf` (SHA-256/HMAC/HKDF),
-`NativeShardCover`, `NativeMulCut`, and `NativeElabAig`
+`NativeShardCover`, `NativeMulCut`, `NativeElabAig`, and `NativeWordAig`
 ([NativeHmacHkdf.lean](../LeanQbe/T/Amd64/Examples/NativeHmacHkdf.lean),
 [NativeShardCover.lean](../LeanQbe/T/Amd64/Examples/NativeShardCover.lean),
 [NativeMulCut.lean](../LeanQbe/T/Amd64/Examples/NativeMulCut.lean),
-[NativeElabAig.lean](../LeanQbe/T/Amd64/Examples/NativeElabAig.lean)). The remaining
+[NativeElabAig.lean](../LeanQbe/T/Amd64/Examples/NativeElabAig.lean),
+[NativeWordAig.lean](../LeanQbe/T/Amd64/Examples/NativeWordAig.lean)). The remaining
 flagship `Claims/` certificates (`KissatFidelity`, `kbCert`, `baCert`, `AriscaCertWasmFull`,
 `CecHybrid`, `CecHybridGuest`, `AigerWitness`, `AigerBmc`, `Vibesat`, `LcnfRuntime`) currently stop
 at Kraken directives (with conditional `.o` `.text` `obj_sound` refinement for `KissatFidelity`,
@@ -46,7 +49,7 @@ All core theorems depend only on Lean's three standard axioms (`propext`, `Class
 | **Optimizing SSA Compiler & Linker** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | Total-correctness preservation from `Func.wp` to `FnSpec` across all 4 compiler stages + compositional multi-chunk/SCC linking | [Core/Compiler](../LeanQbe/Claims/Core/Compiler.lean), [X64/Compiler](../LeanQbe/Claims/X64/Compiler.lean), [Arm64/Compiler](../LeanQbe/Claims/Arm64/Compiler.lean) |
 | **Verified Kissat 4.0.4 (`KissatFidelity`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `418`-fn C0 CDCL solver (`1,768 B` / `1,600 B` stack): total termination, **dual SAT + UNSAT** (`20 → Unsat`, `10 → ∃ α, Sat α`) on parsed DIMACS bytes, framing, kernel `emit_eq`, conditional `.o` `.text` `obj_sound_aligned` (`lm.relocs = []`), unit, `PHP(3,2)`, genuine CDCL (`3v8c`) & SAT witnesses; intentional deviations tracked in [kissat_deviation_ledger.md](kissat_deviation_ledger.md) | [X64/KissatFidelity](../LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64/KissatFidelity](../LeanQbe/Claims/Arm64/KissatFidelity.lean) |
 | **Minimal CDCL Solver (`KissatPlain`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](../LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](../LeanQbe/Claims/Arm64/KissatPlain.lean) |
-| **Unified SMT Proof Checker (`CheckCoreExt`: `Cpc` & `Sundance`)** | **QBE** — closed `ModuleOk` + `@[interp_realization]` | Core | `292`-fn shared C0 checker (`147`-fn zero-reproof `SubLink` across `9` sub-checker engines + `145` CheckCore validation, `0x0081..0x0088` `SubDispatch`, & replay fns; `0` externs): `cpc_check_phase1_core_bytes` (`1 → Prob.Unsat`) & `cpc_check_sundance_core_bytes` (`1 → Prob.UnsatDt`), alongside `127`-fn standalone `sundanceCheckModule` | [SubLink](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean), [Sub/AcCrpLia](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean), [SubBridges](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubBridges.lean), [Sundance/CheckCert](../LeanQbe/T/Examples/Sundance/Proofs/CheckCert.lean) |
+| **Unified SMT Proof Checker (`CheckCoreExt`: `Cpc` & `Sundance`) & `by sundance` Tactic** | **QBE** (`CheckCoreExt` + tactic refutation `≤ std3`) + **Assembly** (`byteSem` dual-arch `sundanceCheckModule`) | Core, x86-64, Arm64 | `292`-fn shared C0 checker (`147`-fn zero-reproof `SubLink` across `9` sub-checker engines + `145` CheckCore validation, `0x0081..0x0088` `SubDispatch`, & replay fns; `0` externs): `cpc_check_phase1_core_bytes` (`1 → Prob.Unsat`), `cpc_check_sundance_core_bytes` (`1 → Prob.UnsatDt`), & `checkCoreExtSundanceProc`; alongside `145`-fn standalone `sundanceCheckModule` (closed dual-arch `byteSem` `NativeSundanceCheck`) and the `by sundance` reflection tactic (`sundance_tactic/`, `Prop + Int LIA + UF`, `≤ std3` refutation in `Refute`/`RefuteCheckCoreExt`, `1` `_interp_obs` or `_native_obs` axiom per invocation; open gaps in [sundance_deviation_ledger.md](sundance_deviation_ledger.md)) | [SubLink](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean), [SubBridges](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubBridges.lean), [SundanceProcBridge](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SundanceProcBridge.lean), [Refute](../LeanQbe/T/Examples/Sundance/Tactic/Refute.lean), [RefuteCheckCoreExt](../LeanQbe/T/Examples/Sundance/Tactic/RefuteCheckCoreExt.lean), [X64 NativeSundanceCheck](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean), [Arm64 NativeSundanceCheck](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean) |
 | **Bitblaster + Kissat (`kbCert`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `482` fns (`418` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, trivial, absorption & genuine CDCL (`bv2XorTwice`) UNSAT witnesses | [X64/Bitblast](../LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](../LeanQbe/Claims/Arm64/Bitblast.lean) |
 | **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`≤ 32,768 B` proved) + any validated acyclic `.wasm` guest (`wm.auxBytes = 0`, `≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, termination/framing witness | [X64/BitblastArisca](../LeanQbe/Claims/X64/BitblastArisca.lean), [Arm64/BitblastArisca](../LeanQbe/Claims/Arm64/BitblastArisca.lean) |
 | **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone + `byteSem` + `WasmGuest`) + guest-parametric (Wasm host) + **QBE** (`shippedAriscaWasmUnit`) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`800 B` / `720 B` stack), `byteSem` `Realization` (`20#64` / `0#64` `Returns`), cert-opaque multiplier corollaries; `47`-fn Wasm host (`≤ 32,768 B`) + materialized `310`-fn C++20 `WasmGuest` (`6,352 B` x86-64 / `5,440 B` Arm64 guest stack, `wm.auxBytes = 0`); kernel `.wasm → guestWm` (`coreNormCfg`) + closed `425`-fn QBE-IR/`.interp` `shippedAriscaWasmUnit` | [Core/Arisca](../LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](../LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](../LeanQbe/Claims/Arm64/Arisca.lean), [X64/AriscaWasm](../LeanQbe/Claims/X64/AriscaWasm.lean), [Arm64/AriscaWasm](../LeanQbe/Claims/Arm64/AriscaWasm.lean), [X64/ByteSem](../LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](../LeanQbe/Claims/Arm64/ByteSem.lean) |
@@ -55,7 +58,7 @@ All core theorems depend only on Lean's three standard axioms (`propext`, `Class
 | **Zero-LRAT CEC v2 (`Cec`, `CecHybrid`, `CecHybridGuest`)** | **Assembly** — closed (`∀ Host`, `Cec` + `CecHybridGuest`) + guest-parametric (`CecHybrid`) | Core, x86-64, Arm64 | `520`-fn Kitten+Kissat `cecCert` (`2,072 B` / `1,904 B` stack; `20 → MiterEquiv`, `10 → MiterNonEquiv`); `584`-fn Hybrid Kitten+Kissat+ARiSCA (`31,120 B` host stack) both guest-parametric and closed with the `310`-fn C++20 `WasmGuest` (`6,352 B` / `5,440 B` guest stack, `wm.auxBytes = 0`); plus QBE/`FastInterp` `547`-fn `IndInv` & `583`-fn Wasm-SFI `WasmPdr` | [Core/Cec](../LeanQbe/Claims/Core/Cec.lean), [X64/Cec](../LeanQbe/Claims/X64/Cec.lean), [Arm64/Cec](../LeanQbe/Claims/Arm64/Cec.lean), [X64/CecHybrid](../LeanQbe/Claims/X64/CecHybrid.lean), [Arm64/CecHybrid](../LeanQbe/Claims/Arm64/CecHybrid.lean), [X64/CecHybridGuest](../LeanQbe/Claims/X64/CecHybridGuest.lean), [Arm64/CecHybridGuest](../LeanQbe/Claims/Arm64/CecHybridGuest.lean) |
 | **AIGER+RMAP1 CEC Front Doors (`CecFrontDoor` & `CecFrontDoor19`)** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `540`-fn (`541` `cecFdUnit`) `CecFrontDoor` & `548`-fn AIGER 1.9 `CecFrontDoor19` (`2,120 B` / `1,952 B` stack; `CecFrontDoor19` enforces `ResetCompat` via `fd19_check_resets`, `20 → TraceEquiv`, `10 → MiterNonEquiv`, `emit_eq`, conditional `.o` `.text` `obj_sound` with `lm.relocs = []`) | [Core/CecFrontDoor](../LeanQbe/Claims/Core/CecFrontDoor.lean), [Core/CecFrontDoor19](../LeanQbe/Claims/Core/CecFrontDoor19.lean), [X64/CecFrontDoor19](../LeanQbe/Claims/X64/CecFrontDoor19.lean), [Arm64/CecFrontDoor19](../LeanQbe/Claims/Arm64/CecFrontDoor19.lean) |
 | **HWMCC Witness & `k`-Step BMC (`AigerWitness` & `AigerBmc`)** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `23`-fn standalone safety-witness checker (`192 B` / `192 B` stack; `10 → BadReachableAt`) and `544`-fn AIGER 1.9 `k`-step bounded model checker (`2,104 B` / `1,936 B` stack; `20 → SafeUpTo`, `10 → ∃ t ≤ k, BadReachableAt`), both with `emit_eq` & conditional `.text` `obj_sound` (`lm.relocs = []`) | [Core/AigerWitness](../LeanQbe/Claims/Core/AigerWitness.lean), [X64/AigerWitness](../LeanQbe/Claims/X64/AigerWitness.lean), [Arm64/AigerWitness](../LeanQbe/Claims/Arm64/AigerWitness.lean), [Core/AigerBmc](../LeanQbe/Claims/Core/AigerBmc.lean), [X64/AigerBmc](../LeanQbe/Claims/X64/AigerBmc.lean), [Arm64/AigerBmc](../LeanQbe/Claims/Arm64/AigerBmc.lean) |
-| **Hardware RTL-to-ISA Verification (`Quartz / Bao1x`)** | **QBE** — `239` root audited theorems (`≤ std3`) + `34` `Cec/Netlist` & native checker theorems + nested `Bao1x/Netlist/` TCB & JIT-CEC | Core, x86-64 | Whole-chip `11,548`-FF `qBaochip1xSiliconWrap → qVexRiscvCore → Rv32Trace` refinement (`4,625` core + `1,120` cache SRAM wrappers + `5,803` SoC) in a 3-directory `Bao1x/{Arch,Verify,Netlist}` layout, paired with `CellLibAudit`, `Sha256Attest`, `WholeAttest` (`baochip1x_silicon_correctness_native_layer4`), `Layer4ComposeTest`, `LiveWholeChip`, generic `Cec/Netlist/{ReactiveSemantics,ReactiveElabSound,SeqBridge,RMapBijectivity}`, and verified x86-64 `byteSem` checkers `NativeShardCover`, `NativeMulCut`, and `NativeElabAig` (+ `Emit`) | [WholeAttest](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeAttest.lean), [Sha256Attest](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sha256Attest.lean), [Layer4ComposeTest](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Layer4ComposeTest.lean), [Baochip1xRefinesRv32](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xRefinesRv32.lean), [ReactiveElabSound](../LeanQbe/T/Examples/Cec/Netlist/ReactiveElabSound.lean), [NativeElabAig](../LeanQbe/T/Amd64/Examples/NativeElabAig.lean) |
+| **Hardware RTL-to-ISA Verification (`Quartz / Bao1x`)** | **QBE** — `249` root audited theorems (`≤ std3`) + `38` `Cec/Netlist` & native checker theorems + nested `Bao1x/Netlist/` TCB & JIT-CEC | Core, x86-64 | Whole-chip `11,548`-FF `qBaochip1xSiliconWrap → qVexRiscvCore → Rv32Trace` refinement (`4,625` core + `1,120` cache SRAM wrappers + `5,803` SoC) and closed-loop `18`-SRAM bisimulation across all `5` clock domains (`Baochip1xChipRams18`) in a 3-directory `Bao1x/{Arch,Verify,Netlist}` layout, paired with `CellLibAudit`, `Sha256Attest`, crisp `291`-LOC `WholeAttest` (`Baochip1xSiliconCert`, `0` `MetaM`/`NativeObs`), `Layer4Bridge` (`baochip1x_silicon_correctness_native_layer4`), `Layer4ComposeTest`, `LiveWholeChip`, generic `Cec/Netlist/{ReactiveSemantics,ReactiveElabSound,SeqBridge,RMapBijectivity,NativeWitnessEmit}`, and verified x86-64 `byteSem` checkers `NativeShardCover`, `NativeMulCut`, `NativeElabAig` (+ `Emit`), and `NativeWordAig` (`WordAigNative`, all `20` `WordOp`s) | [WholeAttest](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeAttest.lean), [Layer4Bridge](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Layer4Bridge.lean), [Sha256Attest](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sha256Attest.lean), [Baochip1xRefinesRv32](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xRefinesRv32.lean), [Baochip1xChipRams18](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xChipRams18.lean), [NativeElabAig](../LeanQbe/T/Amd64/Examples/NativeElabAig.lean), [NativeWordAig](../LeanQbe/T/Amd64/Examples/NativeWordAig.lean) |
 | **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`296` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`173` Arm `ISA_A64_xml` rows across `19` groups), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` / `Arisca` realizations | [X64/AsmV2](../LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](../LeanQbe/Claims/Arm64/AsmV2.lean), [X64/ByteSem](../LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](../LeanQbe/Claims/Arm64/ByteSem.lean) |
 | **WP-Guarded Native Execution & `FastInterp`** | **Assembly** (`byteSem`) + **QBE** (`Pack64VM` + `RB64`) + `Std3Guard` | Core, x86-64, Arm64 | `23`-line W^X loader (`LeanQbeNative`), `runExec` + `0`-axiom `probeExec` dispatching `.auto` JIT (`byteSem`), verified flat-IR `interpFlatCallBA` (arbitrary `.interp` hooks sealed out), and `.kernelOnly` (`≤ std3`); plus `Pack64VM` (`FuseAmode` CISC address-mode folding & narrow-store truncation elimination, `45` CFG-safe superops incl. op `143..155`, `10` opcode-`130` stdlib kernel families incl. watch-list loops, `RB64` `checkBlockOpt` + truncated `st4` address-mode fusion, `[A7]` isolated), `NatBytes`, & `Std3Guard` | [ExecConfig](../LeanQbe/T/Native/ExecConfig.lean), [Portable](../LeanQbe/T/Native/Portable.lean), [FuseAmodeLemmas](../LeanQbe/T/FastInterp/FuseAmodeLemmas.lean), [SuperOpLemmas](../LeanQbe/T/FastInterp/SuperOpLemmas.lean), [Pack64StdKernel](../LeanQbe/T/FastInterp/Pack64StdKernel.lean), [RB64/BlockOptLemmas](../LeanQbe/T/FastInterp/RB64/BlockOptLemmas.lean), [RB64/E2ELemmas](../LeanQbe/T/FastInterp/RB64/E2ELemmas.lean) |
 | **Verified `grind` C0 Checkers (`Linarith`, `Order`, `AC`, `CC`, `WasmHost`, `LinarithDirect`)** | **QBE** (`ModuleOk` + `NativeProc` + `FastInterp`) + x86-64 `byteSem` (`Linarith`/`Order` + test-scoped `AC`/`CC`/`LinarithDirect`) | Core, x86-64 | Verified C0 Farkas checker (`LFK1`, `17` fns), Bellman-Ford solver (`ORD1`, `4` fns), AC normalizer/checker (`AC01`, `15` fns), congruence closure (`CC01`, `14` fns), reusable `1`-fn TOCTOU `WasmHost`, and `114`-fn Wasm-SFI `LinarithDirect` (`LFK1-Direct`), bridging to `Init.Grind` | [Linarith/Proc](../LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [NativeGrindLinarith](../LeanQbe/T/Amd64/Examples/NativeGrindLinarith.lean), [AC/Proc](../LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc](../LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [DirectProc](../LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean) |
@@ -380,27 +383,36 @@ variant described above).*
   - `IndInv` (`547` fns) & `WasmPdr` (`583` fns = `35`-fn Wasm-SFI C++20 IC3/PDR guest + `547` host
     + `1` wrapper; [WasmPdr/Bridge.lean](../LeanQbe/T/Examples/Cec/IndInv/WasmPdr/Bridge.lean)):
     unbounded AIGER safety (`SafeAlways`) at QBE-IR / Wasm-SFI / `FastInterp` level.
-  - **Gate-level netlist semantics & verified x86-64 native checkers (`Cec/Netlist/`, `ShardCoverNative`, `MulCutNative`, `ElabAigNative`):**
+  - **Gate-level netlist semantics & verified x86-64 native checkers (`Cec/Netlist/`, `ShardCoverNative`, `MulCutNative`, `ElabAigNative`, `WordAigNative`):**
     [ReactiveSemantics.lean](../LeanQbe/T/Examples/Cec/Netlist/ReactiveSemantics.lean) formalizes
     Alur–Henzinger reactive-round semantics for single- and multi-clock `ElabNetlist` and raw
     `NetlistModule` with AIG-lowering soundness;
     [ReactiveElabSound.lean](../LeanQbe/T/Examples/Cec/Netlist/ReactiveElabSound.lean) bridges raw
     structural Verilog AST rounds to elaborated netlists (with decidable structural validator
-    `checkElabMatchesRaw` and a parsed 2-gate + 1-DFF Verilog witness); and
+    `checkElabMatchesRaw` and a parsed 2-gate + 1-DFF Verilog witness);
     [RMapBijectivity.lean](../LeanQbe/T/Examples/Cec/Netlist/RMapBijectivity.lean) proves
     `BijectiveRMap` directly in Lean's kernel via `PackedPerm16k` and `rfl` (scaling to `11,548`
-    flip-flops). Three compact arch-free QBE-IR checkers with closed x86-64 `byteSem`
-    `@[native_realization]` images accelerate netlist composition via `runExec`:
-    `Cec/ShardCoverNative` ([Cert.lean](../LeanQbe/T/Examples/Cec/ShardCoverNative/Cert.lean)) +
+    flip-flops); and
+    [NativeWitnessEmit.lean](../LeanQbe/T/Examples/Cec/Netlist/NativeWitnessEmit.lean) provides
+    chip-agnostic `O(N)` `ByteArray` wire/witness emitters (`encodeCecProbBA`,
+    `buildFullMiterAndTrimShards`, `buildMulCutWitnessFromAigerSeq`) for `ShardCoverNative` and
+    `MulCutNative`. Four compact arch-free QBE-IR checkers with closed x86-64 `byteSem`
+    `@[native_realization]` images accelerate netlist and word-level hardware verification via
+    `runExec`: `Cec/ShardCoverNative`
+    ([Cert.lean](../LeanQbe/T/Examples/Cec/ShardCoverNative/Cert.lean)) +
     [NativeShardCover.lean](../LeanQbe/T/Amd64/Examples/NativeShardCover.lean) (`5`-fn COI-trim
     witness and mask-coverage checker), `Cec/MulCutNative`
     ([Cert.lean](../LeanQbe/T/Examples/Cec/MulCutNative/Cert.lean)) +
     [NativeMulCut.lean](../LeanQbe/T/Amd64/Examples/NativeMulCut.lean) (`10`-fn AIG sub-circuit
-    cut/substitution checker), and `Cec/ElabAigNative`
+    cut/substitution checker), `Cec/ElabAigNative`
     ([Cert.lean](../LeanQbe/T/Examples/Cec/ElabAigNative/Cert.lean),
     [Emit.lean](../LeanQbe/T/Examples/Cec/ElabAigNative/Emit.lean)) +
     [NativeElabAig.lean](../LeanQbe/T/Amd64/Examples/NativeElabAig.lean) (`9`-fn linear-pass
-    `ElabNetlist → AigerSeq` `ELAG` v1 lowering checker and verified linear-time witness emitter).
+    `ElabNetlist → AigerSeq` `ELAG` v1 lowering checker and verified linear-time witness emitter),
+    and `Quartz/Backend/WordAigNative`
+    ([Cert.lean](../LeanQbe/T/Examples/Quartz/Backend/WordAigNative/Cert.lean)) +
+    [NativeWordAig.lean](../LeanQbe/T/Amd64/Examples/NativeWordAig.lean) (`21`-fn `0`-scratch-byte
+    `WordNetlist → AigerSeq` lowering checker covering all `20` Quartz `WordOp`s).
   - *Measured CEC capabilities:* Parametric adder scaling through `w = 4096` (`9/9` through
     `w = 512`, `15/15` mutated carry/Trojan bugs caught), differential Yosys/ABC fuzzing (caught 2
     real soundness bugs in Yosys 0.65, both fixed upstream; ~5,956 follow-up checks with 0
@@ -448,42 +460,80 @@ variant described above).*
     rely on `4` `@[extern c inline]` `ByteArrayLE` polyfills (`26` C lines) and out-of-kernel
     `scripts/opt_pack64_c.py` 256-way computed-goto C rewrites (Clang dispatch sweep in
     [fi_clang_dispatch_sweep.md](reports/fi_clang_dispatch_sweep.md)).
-- **Unified SMT Proof Checking (`CheckCoreExt`: `Cpc` & `Sundance`):**
+- **Unified SMT Proof Checking (`CheckCoreExt`: `Cpc` & `Sundance`) & `by sundance` Tactic:**
   [CheckCore/Proofs/SubLink.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean) composes
   `9` already-verified C0 sub-checker engines (`147` deduplicated functions: `LcnfC0BigNum`,
   `lratBytesModule`, `cc_module`, `lfkCore`, `ordC0_module`, `bvpoly_module`, `ac_module`,
-  `Cutsat` LIA, and `CommRing` BV64/Int) with zero re-proofs (`sharedSubCheckersMod_ok`), and
+  `Cutsat` LIA, and `CommRing` BV64/Int) with zero re-proofs (`sharedSubCheckersMod_ok`),
   [Sub/AcCrpLia.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean) +
   [SubBridges.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubBridges.lean) prove whole-module
   `ModuleOk` (`checkCoreExtModule_ok`, `292` fns = `147` linked + `145` CheckCore),
   `0x0081..0x0088` `SubDispatch`, and byte-entry soundness (`cpc_check_phase1_core_bytes_unsat` →
-  `Prob.Unsat`, `cpc_check_sundance_core_bytes_unsatDt` → `Prob.UnsatDt`) alongside the standalone
-  `127`-fn Sundance checker
-  ([Sundance/Proofs/CheckCert.lean](../LeanQbe/T/Examples/Sundance/Proofs/CheckCert.lean)), all
-  `≤ std3` at the QBE-IR / `@[interp_realization]` level.
+  `Prob.Unsat`, `cpc_check_sundance_core_bytes_unsatDt` → `Prob.UnsatDt`), and
+  [SundanceProcBridge.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SundanceProcBridge.lean)
+  packages `cpc_check_sundance_core_bytes` as `checkCoreExtSundanceProc` (`≤ std3`, consistency,
+  totality, and `Prob.UnsatDt` soundness) at the QBE-IR / `@[interp_realization]` level. Alongside
+  it, the standalone `145`-fn Sundance checker
+  ([Sundance/Proofs/CheckCert.lean](../LeanQbe/T/Examples/Sundance/Proofs/CheckCert.lean)) has
+  closed host-free dual-arch `byteSem` `@[native_realization]`s
+  ([X64 NativeSundanceCheck](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean),
+  [Arm64 NativeSundanceCheck](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean)) with accepting
+  and rejecting `ByteSteps` `Returns` witnesses (`≤ std3`). Built on this infrastructure, the
+  standalone **`by sundance`** reflection tactic (`sundance_tactic/`:
+  [Tactic.lean](../sundance_tactic/SundanceTactic/Tactic.lean),
+  [Reify.lean](../sundance_tactic/SundanceTactic/Reify.lean),
+  [Solve.lean](../sundance_tactic/SundanceTactic/Solve.lean),
+  [Checker.lean](../sundance_tactic/SundanceTactic/Checker.lean)) closes goals in a `Prop` + `Int`
+  linear arithmetic (`LIA`) + uninterpreted-functions (`UF`) fragment (`bv_decide`-style) by
+  running the untrusted Sundance solver and checking the returned proof via `LeanQbe.Attest.runExec`
+  against `sundanceProc` (pre-encoded interpreter fast path `sundanceInterpRealLit` below `8,192` B
+  or x86-64 `sundanceCheckRealX64` for larger proofs, selectable via `sundance.checker`). Core
+  reflection and refutation soundness theorems in
+  [Sundance/Tactic/Refute.lean](../LeanQbe/T/Examples/Sundance/Tactic/Refute.lean)
+  (`sundance_refute`, `sundance_refute_sized`) and
+  [Sundance/Tactic/RefuteCheckCoreExt.lean](../LeanQbe/T/Examples/Sundance/Tactic/RefuteCheckCoreExt.lean)
+  (`checkCoreExt_refute`, `checkCoreExt_refute_sized` over unified `292`-fn
+  `checkCoreExtSundanceProc`) depend strictly on `≤ std3`, while each tactic invocation adds one
+  `_interp_obs` or `_native_obs` observation axiom. Current limitations include no mixed `UF + LIA`
+  theory combination yet, no `Nat → Int` translation, and no countermodel reconstruction; open
+  solver/checker gaps and fail-closed boundaries are tracked in
+  [sundance_deviation_ledger.md](sundance_deviation_ledger.md).
 - **Hardware RTL-to-ISA Verification (`Quartz / Bao1x`):**
   Organized in a 3-directory `Bao1x/{Arch,Verify,Netlist}` layout:
-  [WholeAttest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeAttest.lean),
-  [CellLibAudit.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/CellLibAudit.lean),
-  [Sha256Attest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sha256Attest.lean), and
-  [Layer4ComposeTest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Layer4ComposeTest.lean) unify
-  the auditable standard-cell TCB (`StdCells51`, `StdCellsSeq`, `CellLibAudit`, `Cells/*.v`),
-  verified native x86-64 `sha256HashProc` artifact checks (`NativeHmacHkdf.hmacHkdfReal`),
-  kernel-checked `BijectiveRMap 11548` (`RMapBijectivity`), `baochip1x_silicon_correctness` and
-  `baochip1x_silicon_correctness_native_layer4` (discharging shard coverage and `MulStage1` cuts
-  via `ShardCoverNative` and `MulCutNative`), self-contained live x86-64 composition in
-  `Layer4ComposeTest`, and zero-CLI JIT-CEC attestation (`LiveWholeChip`) inside the nested
-  `Bao1x/Netlist/` sub-package, while generic netlist infrastructure (`ReactiveSemantics`,
-  `ReactiveElabSound`, `SeqBridge`, `RMapBuilder`, `RMapBijectivity`, `SiliconAlign`) lives in
-  `LeanQbe/T/Examples/Cec/Netlist/`.
+  [WholeAttest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeAttest.lean) (`291` LOC, pure
+  `≤ std3`, `0` `MetaM`/`LeanQbeAttest`/`NativeObs`) provides the crisp auditor-facing
+  specification (`Baochip1xWholeShardPlan`, `13`-theorem `CellLibAuditBundle`, `FrontEndLowering`,
+  `Baochip1xSiliconCert`, `baochip1xSiliconCert_of_singleStep`), separated from the internal
+  Layer-4 witness stitching and `MetaM` builders in
+  [Layer4Bridge.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Layer4Bridge.lean) (`957` LOC,
+  `baochip1x_silicon_correctness_native_layer4`, `declareLiveWholeChipCertNativeLayer4`). Together
+  with [CellLibAudit.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/CellLibAudit.lean),
+  [Sha256Attest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sha256Attest.lean),
+  [Layer4ComposeTest.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Layer4ComposeTest.lean), and
+  [LiveWholeChip.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/LiveWholeChip.lean), the nested
+  `Bao1x/Netlist/` sub-package unifies the auditable standard-cell TCB (`StdCells51`,
+  `StdCellsSeq`, `CellLibAudit`, `Cells/*.v`), verified native x86-64 `sha256HashProc` artifact
+  checks (`NativeHmacHkdf.hmacHkdfReal`), kernel-checked `BijectiveRMap 11548`
+  (`RMapBijectivity`), Layer-4 shard-coverage and `MulStage1` cut attestation (`ShardCoverNative`,
+  `MulCutNative`, `ElabAigNative`), and zero-CLI JIT-CEC attestation, while generic netlist
+  infrastructure (`ReactiveSemantics`, `ReactiveElabSound`, `SeqBridge`, `RMapBuilder`,
+  `RMapBijectivity`, `SiliconAlign`, `NativeWitnessEmit`) lives in `LeanQbe/T/Examples/Cec/Netlist/`
+  and the `21`-fn verified x86-64 `WordNetlist → AigerSeq` lowering checker covering all `20`
+  `WordOp`s lives in `Quartz/Backend/WordAigNative` +
+  [NativeWordAig.lean](../LeanQbe/T/Amd64/Examples/NativeWordAig.lean).
   [Baochip1xRefinesRv32.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xRefinesRv32.lean)
-  proves whole-chip `11,548`-FF (`4,625` `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803`
+  and
+  [Baochip1xChipRams18.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xChipRams18.lean)
+  prove whole-chip `11,548`-FF (`4,625` `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803`
   `CramAxiSoc`) refinement (`baochip1x_refines_rv32_dispatch`,
-  `baochip1x_netlistTrace_refines_rv32_of_dispatch`, `239` audited root theorems in
-  `scripts/headlines.d/bao1x.txt` plus `34` generic netlist & native checker theorems in
-  `scripts/headlines.d/cec_netlist_native.txt`), parameterized explicitly over `SingleStepEquiv`,
-  `18` cut SRAM behavioral models (`SramModel.lean`), and `4` confirmed silicon caveats
-  (`NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`, `SiliconCsrSemantics` in
+  `baochip1x_netlistTrace_refines_rv32_of_dispatch`) and closed-loop multi-clock bisimulation +
+  `RV32` projection coupling all `18` behavioral cut SRAM macros (`16` cache + `2` `1024×32`
+  mailbox) across all `5` clock domains (`netlistWithChipRams18_bisim_siliconWrap`,
+  `netlistWithChipRams18_bisim_functional`, `netlistWithChipRams18_refines_rv32`; `249` audited
+  root theorems in `scripts/headlines.d/bao1x.txt` plus `38` generic netlist & native checker
+  theorems in `scripts/headlines.d/cec_netlist_native.txt`), parameterized explicitly over
+  `SingleStepEquiv`, `18` cut SRAM behavioral models (`SramModel.lean`), and `4` confirmed silicon
+  caveats (`NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`, `SiliconCsrSemantics` in
   [AuditCaveats.lean](../LeanQbe/T/Examples/Quartz/Bao1x/Verify/AuditCaveats.lean)).
 - **Verified `grind` C0 checkers (`LeanQbe/T/Examples/GrindCheckers/`):**
   - `Linarith` ([Linarith/Proc.lean](../LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean),
@@ -587,11 +637,12 @@ timeout 3600 bash scripts/check.sh
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. All `79` `LeanQbe/Claims/` modules
 (`19` Core = `18` + `Determinism`, `30` X64, `30` Arm64) are indexed in [claims.d/](claims.d/)
-(`21` group files, `170` formal claims, synced with `144` `scripts/headlines.d/` manifests /
-`6,228` audited theorems across `7,096` tracked `LeanQbe/` modules and `0/16` firewall leaks,
-alongside `MainLink`, `LeanLCNF.Sem.E2E`, `LcnfC0E2ECertX64`, `CheckCoreExt`, `FastInterp`/`RB64`,
-`Quartz/Bao1x`, `Cec/Netlist`, `Native{HmacHkdf,ShardCover,MulCut,ElabAig}`, `2` `T/` dev
-summaries, and `5` `LeanQbeTest/T/` audit modules):
+(`21` group files, `178` formal claims, synced with `144` `scripts/headlines.d/` manifests /
+`6,255` audited theorems across `7,117` tracked `LeanQbe/` modules and `0/16` firewall leaks,
+alongside `MainLink`, `LeanLCNF.Sem.E2E`, `LcnfC0E2ECertX64`, `CheckCoreExt`, `Sundance/Tactic`,
+`FastInterp`/`RB64`, `Quartz/Bao1x`, `Cec/Netlist`,
+`Native{SundanceCheck,HmacHkdf,ShardCover,MulCut,ElabAig,WordAig}`, `2` `T/` dev summaries, and
+`5` `LeanQbeTest/T/` audit modules):
 
 | Scope | Hub | Claim Modules |
 | :--- | :--- | :--- |

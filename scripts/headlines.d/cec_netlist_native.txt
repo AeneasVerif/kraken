@@ -1,6 +1,6 @@
 # One per line: <module to import> <fully qualified constant>.
 # Generic Cec/Netlist reactive semantics, Verilog elaboration bridge, kernel BijectiveRMap 11548,
-# and verified Layer-4 native x86-64 checkers (ShardCoverNative, MulCutNative, ElabAigNative, <= std3).
+# and verified Layer-4 native x86-64 checkers (ShardCoverNative, MulCutNative, ElabAigNative, WordAigNative, <= std3).
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_exists
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_unique_allDriven
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabDomainReactiveRound_unique_allDriven
@@ -35,3 +35,7 @@ LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.e
 LeanQbe.T.Examples.Cec.ElabAigNative.Emit LeanQbe.T.Examples.Cec.ElabAigNative.emitElabAigWitness_matches
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_spec
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_exists_returns
+LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAig_callSpec
+LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAigOk_of_post
+LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_spec
+LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_exists_returns
