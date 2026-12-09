@@ -9,10 +9,51 @@ automation. Our work on prover performance and automation has led to numerous
 improvements in upstream Lean, such as `SymM`, `grind hom`, and improvements in
 `vcgen` as well.
 
-The largest program we have processed to date is over 10,000 instructions, and
+The largest program we have processed to date is over 100,000 instructions, and
 we continue to scale up.
 
 Kraken is a joint project between the Lean FRO, Google, and INRIA.
+
+## Why Kraken
+
+You'd think writing semantics for an assembly language is easy. Think again.
+
+Whether it's discrepancies between CPUs
+([example](https://github.com/AeneasVerif/kraken/issues/252)), corner cases
+([example](https://github.com/AeneasVerif/kraken/issues/302)), Intel SDM
+providing contradictory or unclear
+documentation
+([example](https://github.com/intel/SDM/issues/131),
+[example](https://github.com/AeneasVerif/kraken/pull/89) which apparently also
+[confuses the NSA](https://github.com/NationalSecurityAgency/ghidra/issues/4282)),
+getting confidence in one's CPU semantics is completely
+nontrivial. We even found issues in QEMU
+([1](https://gitlab.com/qemu-project/qemu/-/work_items/4687),
+[2](https://gitlab.com/qemu-project/qemu/-/work_items/4688)), in ACL2's x86
+semantics
+([1](https://github.com/acl2/acl2/issues/2122),
+[2](https://github.com/acl2/acl2/issues/2123)), and in SAIL
+([1](https://github.com/rems-project/sail-x86-from-acl2/issues/9),
+[2](https://github.com/rems-project/sail-x86-from-acl2/issues/8)).
+
+To alleviate trust concerns, Kraken provides a high-quality semantics:
+- intensive fuzzing and testing against the reference Intel SDE
+- [soudness and completeness](https://github.com/AeneasVerif/kraken/pull/306)
+  with regards to the machine-readable semantics [provided by
+  Intel](https://intel.github.io/SDM/instruction/ADD.html)
+- manual review to ensure the semantics are crafted in a style that is readable
+  and maintainable.
+
+Several projects use Kraken already. Public ones include:
+- [con-agua](https://github.com/leanprover/con-agua), Lean's verified kernel
+  checker in ASM -- produces a verified .S that has > 350,000 instructions,
+  using the L intermediary language
+- [verification of BoringSSL
+  cryptography](https://github.com/AeneasVerif/kraken/pull/281)
+- [verification of memory safety in
+  FFmpeg](https://github.com/zrlk/kraken/blob/vcgen/Kraken/X64/Examples/FfScalarproductFloatFma3.lean)
+- [verification of LeanVM](https://github.com/leanEthereum/leanVM/issues/881), a
+  post-quantum zkVM.
 
 ## Design
 
@@ -33,11 +74,15 @@ The distinguishing features of Kraken are as follows.
 
 ## Status
 
-We are currently connecting Kraken to `mvcgen` to leverage the automation and
-program proof facilities provided by Lean itself. The latest snapshot is on
-[Sebastian Graf's branch](https://github.com/sgraf812/kraken/blob/vcgen/), and
-this is where we managed to scale past 10,000 instructions -- using agents, of
-course.
+Kraken is ready for experimental projects.
+
+We are actively preparing Kraken for an alpha release. To that end, our
+immediate goals are (as of Dec 2026):
+- complete support for all x64 user-mode instructions
+- connection to Sail and Intel SDM for increased confidence
+- a new integrations/ directory to connect Kraken to Lean's vcgen
+- reference examples that highlight our libraries for capturing ABI requirements
+- support for reading/writing to bss/data segments.
 
 ## X64 model scope
 
