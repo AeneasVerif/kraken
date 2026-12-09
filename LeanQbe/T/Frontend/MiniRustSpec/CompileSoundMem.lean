@@ -7,16 +7,12 @@ module
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 
 /-!
-# `BasicMem X86_64` ↔ `Kraken.Mem 64` Memory Refinement (`MiniRustSpec.CompileSoundMem`)
+# Stack-Slot Layout & Division/Remainder Lemmas (`MiniRustSpec.CompileSoundMem`)
 
-Proves the memory-level simulation lemmas connecting curated `MiniRustSpec` (`BasicMem X86_64`)
-to `Kraken.Mem 64`:
-- **Little-Endian Byte Codec Bridge**: connects `Endianness.LittleEndian.encode`/`decode` to
-  `Kraken.Mem 64`'s `loadVal` / `storeOk` / `storeMem` for `i8`/`i16`/`i32`/`i64` and `bool`.
-- **Fixed-Slot Demonic `pickInt` Witness**: assigns each scalar local `idx` a fixed 16-byte-spaced
-  aligned slot address `slotAddr extBound idx` above all live external allocations, proving
-  `BasicMemory.allocate` / `BasicMemory.deallocate` preserve `MemRelEx` across arbitrary loops.
-- **External Load & Store Refinement**: `memRel_load_ext` and `memRel_store_ext`.
+Provides supporting lemmas for `MiniRustSpec` compiler soundness:
+- **Fixed-Slot Demonic `pickInt` Layout**: `slotAddr`, `slotAddr_gt`, `slotAddr_aligned`,
+  `slotAddr_disjoint`, `slotAddr_ne` for instantiating `BasicMemory.allocate` across loops.
+- **Unsigned Division / Remainder BitVec Bridges**: `intToBitVec_udiv` and `intToBitVec_urem`.
 -/
 
 set_option autoImplicit false
@@ -60,130 +56,7 @@ theorem slotAddr_ne (extBound : Int) {i j : Nat} (hne : i ≠ j) :
     slotAddr extBound i ≠ slotAddr extBound j := by
   unfold slotAddr; simp only [Int.ofNat_eq_natCast]; omega
 
-/-! ## 2. Little-Endian `Endianness` ↔ `Kraken.Mem` Byte-Codec Lemmas -/
-
-/-- Pure unsigned byte-list decoding matching `Kraken.Mem.intOfBytes` (little-endian). -/
-@[expose] def leBytesToInt : List UInt8 → Int
-  | [] => 0
-  | b :: bs => Int.ofNat b.toNat + 256 * leBytesToInt bs
-
-theorem leBytesToInt_nonneg : ∀ (bs : List UInt8), 0 ≤ leBytesToInt bs
-  | [] => by simp [leBytesToInt]
-  | b :: bs => by
-      simp only [leBytesToInt, Int.ofNat_eq_natCast]
-      have := leBytesToInt_nonneg bs
-      omega
-
-theorem leBytesToInt_lt : ∀ (bs : List UInt8), leBytesToInt bs < (256 : Int) ^ bs.length
-  | [] => by simp [leBytesToInt]
-  | b :: bs => by
-      simp only [leBytesToInt, Int.ofNat_eq_natCast, List.length_cons, Int.pow_succ]
-      have h1 := leBytesToInt_lt bs
-      have h2 : b.toNat < 256 := b.toNat_lt
-      omega
-
-theorem mem_loadBytes_of_ext {km : Mem 64} {a : Allocation Unit Unit}
-    (href : AllocRefines a km) (hlive : a.live = true)
-    {off len : Nat} (hbound : off + len ≤ a.data.length) :
-    ∃ bs, km.loadBytes (BitVec.ofNat 64 (a.addr.toNat + off)) len = some bs ∧
-      bs.length = len ∧
-      (∀ i (hi : i < len) (hbi : i < bs.length),
-        ∀ b frag, a.data[off + i]'(by omega) = .Init b frag → bs[i]'hbi = b) := by
-  obtain ⟨hpos, hhi, hbytes⟩ := href hlive
-  have haddr_cast : (a.addr.toNat : Int) = a.addr := Int.toNat_of_nonneg (Int.le_of_lt hpos)
-  have hhi' : (a.addr.toNat : Int) + (a.data.length : Int) < 2 ^ 64 := by
-    rw [haddr_cast]; simpa only [Int.ofNat_eq_natCast] using hhi
-  have ha_nat : a.addr.toNat + a.data.length < 2 ^ 64 := by omega
-  have haddr_eq : ∀ i, i < len →
-      BitVec.ofNat 64 (a.addr.toNat + off) + BitVec.ofNat 64 i =
-        BitVec.ofNat 64 (a.addr.toNat + (off + i)) := by
-    intro i hi
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hmap : ∀ i (hi : i < len),
-      ∃ b : UInt8, km.get? (BitVec.ofNat 64 (a.addr.toNat + off) + BitVec.ofNat 64 i) = some b ∧
-        (∀ b0 frag, a.data[off + i]'(by omega) = .Init b0 frag → b = b0) := by
-    intro i hi
-    rw [haddr_eq i hi]
-    obtain ⟨⟨b, hb⟩, hinit⟩ := hbytes (off + i) (by omega)
-    refine ⟨b, hb, fun b0 frag h0 => ?_⟩
-    have h1 := hinit b0 frag h0
-    rw [hb] at h1
-    exact Option.some.inj h1
-  rw [LeanQbe.T.mem_loadBytes_def]
-  have go : ∀ (k : Nat) (hk : k ≤ len),
-      ∃ bs : List UInt8,
-        ((List.range k).map (fun i =>
-          km.get? (BitVec.ofNat 64 (a.addr.toNat + off) + BitVec.ofNat 64 i))).mapM id = some bs ∧
-        bs.length = k ∧
-        ∀ i (hi : i < k) (hbi : i < bs.length),
-          ∀ b0 frag, a.data[off + i]'(by omega) = .Init b0 frag → bs[i]'hbi = b0 := by
-    intro k hk
-    induction k with
-    | zero => exact ⟨[], rfl, rfl, fun _ hi => nomatch hi⟩
-    | succ k' ih =>
-        obtain ⟨bs, hbs, hlen, hget⟩ := ih (by omega)
-        obtain ⟨bk, hbk, hbk_init⟩ := hmap k' (by omega)
-        refine ⟨bs ++ [bk], ?_, by simp [hlen], ?_⟩
-        · rw [List.range_succ, List.map_append, List.map_cons, List.map_nil, List.mapM_append, hbs]
-          have hbk' : km[BitVec.ofNat 64 (a.addr.toNat + off) + BitVec.ofNat 64 k']? = some bk := by
-            rw [← Std.ExtHashMap.get?_eq_getElem?]; exact hbk
-          simp [hbk']
-        · intro i hi hbi b0 frag h0
-          by_cases hlt : i < k'
-          · rw [List.getElem_append_left (by omega)]
-            exact hget i hlt (by omega) b0 frag h0
-          · have heq : i = k' := by omega
-            subst heq
-            rw [List.getElem_append_right (by omega)]
-            simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
-            exact hbk_init b0 frag h0
-  exact go len (Nat.le_refl len)
-
-/-- `storeBytes` on `Kraken.Mem 64` preserves `AllocRefines` for any disjoint allocation. -/
-theorem allocRefines_storeBytes_disjoint {km : Mem 64} {a : Allocation Unit Unit}
-    {addr : BitVec 64} {bs : List UInt8}
-    (href : AllocRefines a km)
-    (hnowrap : addr.toNat + bs.length < 2 ^ 64)
-    (hdisj : a.live = true →
-      a.addr + Int.ofNat a.data.length ≤ Int.ofNat addr.toNat ∨
-      Int.ofNat (addr.toNat + bs.length) ≤ a.addr) :
-    AllocRefines a (km.storeBytes addr bs) := by
-  intro hlive
-  obtain ⟨hpos, hhi, hbytes⟩ := href hlive
-  have haddr_cast : (a.addr.toNat : Int) = a.addr := Int.toNat_of_nonneg (Int.le_of_lt hpos)
-  have hhi' : (a.addr.toNat : Int) + (a.data.length : Int) < 2 ^ 64 := by
-    rw [haddr_cast]; simpa only [Int.ofNat_eq_natCast] using hhi
-  have hd : (a.addr.toNat : Int) + (a.data.length : Int) ≤ (addr.toNat : Int) ∨
-      ((addr.toNat + bs.length : Nat) : Int) ≤ (a.addr.toNat : Int) := by
-    rw [haddr_cast]; simpa only [Int.ofNat_eq_natCast] using hdisj hlive
-  have ha_nat : a.addr.toNat + a.data.length < 2 ^ 64 := by omega
-  have hd_nat : a.addr.toNat + a.data.length ≤ addr.toNat ∨
-      addr.toNat + bs.length ≤ a.addr.toNat := by omega
-  refine ⟨hpos, hhi, fun i hi => ?_⟩
-  let p := BitVec.ofNat 64 (a.addr.toNat + i)
-  have hnotMem : ¬ p ∈ bs.At addr := by
-    rw [mem_At_iff]
-    rintro ⟨j, hj, hpj⟩
-    have htn := congrArg BitVec.toNat hpj
-    simp only [p, BitVec.toNat_ofNat, BitVec.toNat_add] at htn
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)] at htn
-    omega
-  have hp : (km.storeBytes addr bs).get? p = ((bs.At addr)[p]?).or (km.get? p) := by
-    rw [LeanQbe.T.mem_storeBytes_def]
-    simp only [Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
-      Std.ExtHashMap.getElem?_union]
-  have hnone : (bs.At addr)[p]? = none := Std.ExtHashMap.getElem?_eq_none hnotMem
-  have hget : (km.storeBytes addr bs).get? p = km.get? p := by
-    rw [hp, hnone, Option.none_or]
-  rw [hget]
-  exact hbytes i hi
-
-/-! ## 3. Unsigned & Signed Division / Remainder BitVec Lemmas -/
+/-! ## 2. Unsigned Division / Remainder BitVec Lemmas -/
 
 theorem intToBitVec_udiv (it : IntType) {l r : Int}
     (hs : it.signed = .Unsigned)

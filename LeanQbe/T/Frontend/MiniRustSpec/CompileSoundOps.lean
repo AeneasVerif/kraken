@@ -10,16 +10,15 @@ public import LeanQbe.T.WPLemmas
 /-!
 # Memory, Value & Operator Refinement (`MiniRustSpec.CompileSoundOps`)
 
-Establishes the simulation relation between curated `MiniRustSpec` (`BasicMem X86_64`) and
-`LeanQbe.T` (`Kraken.Mem 64`):
-- **`MemRel`**: partitions `BasicMem X86_64` live allocations into external allocations
-  (mirrored byte-for-byte in `Kraken.Mem 64` with pairwise disjointness) and frame-local
-  allocations (promoted to SSA registers in `SEnv`), plus `NoLocalProv` and `HasFreeAddr`.
-- **`ValRel` / `LocalEnvRel` / `FrameRel`**: relates `MiniRustSpec.Value BasicProv` to flat
-  `LeanQbe.T.Val` tuples and `BasicMem` local allocations to QBE SSA registers.
-- **Operator & Expression Refinement**: `emitIntUnOp_wp`, `emitIntBinOp_wp`, `compileUnOpVal_wp`,
-  `compileBinOpVal_wp`, `emitLoadScalar_wp`, `emitStoreScalar_wp`, and `compileExprAux_wp`,
-  using `dsimp only` (zero `OpCode.wp` simp bombs, zero split bombs).
+Establishes the value and memory simulation relations between curated `MiniRustSpec`
+(`BasicMem X86_64`) and `LeanQbe.T` (`Kraken.Mem 64`), plus core arithmetic/comparison
+bridge lemmas:
+- **`ValRel` / `ValsRel`**: relates `MiniRustSpec.Value BasicProv` to flat `LeanQbe.T.Val` tuples.
+- **`MemRel` / `AllocRefines` / `AllocsDisjoint` / `HasFreeAddr`**: byte-level refinement
+  between `BasicMem X86_64` and `Kraken.Mem 64`.
+- **Arithmetic & Comparison Bridges**: `intToBitVec_bringInBounds`, `canRepresent_bringInBounds`,
+  `intToBitVec_add`/`sub`/`neg`/`mul`, `intToBitVec_toNat_unsigned`, `intToBitVec_toInt_signed`,
+  `letOp1_wp`/`letOp2_wp`, `cmp_relOp_eq`, `cmp_relOp_ptr_eq`.
 -/
 
 set_option autoImplicit false
@@ -94,37 +93,6 @@ def MemRelEx (localIds : List AllocId) (mm : BasicMem X86_64) (km : Mem 64) : Pr
 /-- Whole-memory refinement at function boundaries (no active frame locals). -/
 abbrev MemRel (mm : BasicMem X86_64) (km : Mem 64) : Prop :=
   MemRelEx [] mm km
-
-/-- Pointer value does not carry provenance of any frame-local allocation. -/
-def NoLocalProvVal (localIds : List AllocId) : Value BasicProv → Prop
-  | .Ptr p =>
-      match p.thin_pointer.provenance with
-      | some (id, _) => id ∉ localIds
-      | none => True
-  | _ => True
-
-/-- Every live local `(nm, s)` at index `idx` in `pf.localEntries` whose `BasicMem` slot
-decodes to a value `mv` agrees with `qEnv.get idx` via `ValRel`, and carries no local
-provenance; moreover its `AllocId` is in `localIds` and distinct from other locals. -/
-def LocalEnvRel (pf : ParsedFn) (localIds : List AllocId)
-    (st : FrameState X86_64) (qEnv : SEnv QVal pf.localSTys) : Prop :=
-  (∀ nm ptr, st.locals.get nm = some ptr →
-    ∃ id, ptr.provenance = some (id, ()) ∧ id ∈ localIds ∧
-      0 ≤ id.id ∧ id.id.toNat < st.mem.allocations.length) ∧
-  (∀ nm ty ptr idx s,
-    pf.fn.locals.get nm = some ty →
-    st.locals.get nm = some ptr →
-    findLocalIdx pf.localEntries nm = some (idx, s) →
-    ∀ mv, memLoadVal X86_64 st.mem ⟨ptr.widen none, true⟩ ty = some mv →
-      NoLocalProvVal localIds mv ∧
-      ∃ sv : SVal QVal s, qEnv.get idx = some ⟨s, sv⟩ ∧ ValRel s mv sv.eval)
-
-/-- Full frame simulation invariant connecting `FrameState X86_64` to `(qEnv, km)`. -/
-def FrameRel (pf : ParsedFn) (st : FrameState X86_64)
-    (qEnv : SEnv QVal pf.localSTys) (km : Mem 64) : Prop :=
-  ∃ localIds : List AllocId,
-    MemRelEx localIds st.mem km ∧
-    LocalEnvRel pf localIds st qEnv
 
 end
 

@@ -128,27 +128,27 @@ structure TypedValue where
   ty : Ty
   deriving Repr
 
-/-- Load bytes from `BasicMem T` and decode as `ty` (returns `none` on UB/uninit/invalid). -/
+/-- Load bytes from `BasicMem T` and decode as `ty` (returns `none` on unaligned/UB/uninit). -/
 def memLoadVal (T : Type) [Target T] (mem : BasicMem T) (p : Place BasicProv) (ty : Ty) :
     Option (Value BasicProv) := do
+  if !p.aligned then none
   let lay ← ty.layout? T
   match lay with
   | .Sized sz al =>
-      let effAlign := if p.aligned then al else Align.ONE
-      match runPanic (mem.load p.ptr.thin_pointer sz effAlign).run with
+      match runPanic (mem.load p.ptr.thin_pointer sz al).run with
       | .ok (.ok bytes) => decodeVal T ty bytes
       | _ => none
   | _ => none
 
-/-- Encode `v : Value BasicProv` at `ty` and store into `BasicMem T`. -/
+/-- Encode `v : Value BasicProv` at `ty` and store into `BasicMem T` (requires `p.aligned`). -/
 def memStoreVal (T : Type) [Target T] (mem : BasicMem T) (p : Place BasicProv) (ty : Ty)
     (v : Value BasicProv) : Option (BasicMem T) := do
+  if !p.aligned then none
   let lay ← ty.layout? T
   match lay with
   | .Sized _ al =>
       let bytes ← encodeVal T ty v
-      let effAlign := if p.aligned then al else Align.ONE
-      match runPanic (mem.store p.ptr.thin_pointer bytes effAlign).run with
+      match runPanic (mem.store p.ptr.thin_pointer bytes al).run with
       | .ok (.ok mem') => some mem'
       | _ => none
   | _ => none
@@ -257,16 +257,20 @@ def evalExprAux (T : Type) [Target T] (fn : Function)
           let .inr lv ← evalExprAux T fn locals mem fuel (.inr lhs) | none
           let .inr rv ← evalExprAux T fn locals mem fuel (.inr rhs) | none
           match op, lv.val, lv.ty, rv.val, rv.ty with
-          | .Int iop, .Int l, .Int it, .Int r, .Int _ => do
-              let res ← evalIntBinOp iop it l r
-              some (.inr ⟨.Int res, .Int it⟩)
-          | .IntWithOverflow iop, .Int l, .Int it, .Int r, .Int _ =>
-              let (res, ov) := evalIntBinOpWithOverflow iop it l r
-              let ovTy : Ty := .Tuple [(Size.ZERO, .Int it), (it.size, .Bool)]
-                ⟨it.size + Size.fromBytesConst 1, Align.ONE, none⟩ none
-              some (.inr ⟨.Tuple [.Int res, .Bool ov], ovTy⟩)
-          | .Rel rop, .Int l, .Int _, .Int r, .Int _ =>
-              some (.inr ⟨.Bool (evalRelOp rop l r), .Bool⟩)
+          | .Int iop, .Int l, .Int it1, .Int r, .Int it2 => do
+              if it2 != it1 then none
+              let res ← evalIntBinOp iop it1 l r
+              some (.inr ⟨.Int res, .Int it1⟩)
+          | .IntWithOverflow iop, .Int l, .Int it1, .Int r, .Int it2 =>
+              if it2 != it1 then none
+              else
+                let (res, ov) := evalIntBinOpWithOverflow iop it1 l r
+                let ovTy : Ty := .Tuple [(Size.ZERO, .Int it1), (it1.size, .Bool)]
+                  ⟨it1.size + Size.fromBytesConst 1, Align.ONE, none⟩ none
+                some (.inr ⟨.Tuple [.Int res, .Bool ov], ovTy⟩)
+          | .Rel rop, .Int l, .Int it1, .Int r, .Int it2 =>
+              if it2 != it1 then none
+              else some (.inr ⟨.Bool (evalRelOp rop l r), .Bool⟩)
           | .Rel rop, .Ptr lp, .Ptr _, .Ptr rp, .Ptr _ =>
               some (.inr ⟨.Bool (evalRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr), .Bool⟩)
           | .PtrOffset inbounds, .Ptr lp, .Ptr pt, .Int off, .Int _ =>
@@ -341,40 +345,51 @@ def stepStmt (T : Type) [Target T] (fn : Function) (st : FrameState T) (s : Stat
             | throwUb "SetDiscriminant: tag write failed"
           return { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
       | _ => throwUb "SetDiscriminant: non-enum place"
-  | .Validate _ _ =>
-      -- On `BasicMem` (no Tree Borrows), `Validate` is a semantic no-op (matching
-      -- `minirust-lean/Proofs/LLBC/Adequacy.lean`).
+  | .Validate pe _ =>
+      -- On `BasicMem` (no Tree Borrows), `Validate` still checks place liveness, alignment,
+      -- initialization, and value validity via `memLoadVal` (matching upstream `LangStep.lean`).
+      let some tp := evalPlace T fn st.locals st.mem pe
+        | throwUb "Validate: invalid place"
+      let some _ := memLoadVal T st.mem tp.place tp.ty
+        | throwUb "Validate: invalid or uninitialized value"
       return { st with stmtIdx := st.stmtIdx + 1 }
   | .Deinit pe =>
       let some tp := evalPlace T fn st.locals st.mem pe
         | throwUb "Deinit: invalid place"
+      if !tp.place.aligned then
+        throwUb "Deinit: unaligned place"
       let some (.Sized sz al) := tp.ty.layout? T
         | throwUb "Deinit: unsized place"
-      let effAlign := if tp.place.aligned then al else Align.ONE
       let uninitBytes : SpecList (AbstractByte BasicProv) := List.replicate sz.bytesNat .Uninit
-      let mem' ← liftM (st.mem.store tp.place.ptr.thin_pointer uninitBytes effAlign)
+      let mem' ← liftM (st.mem.store tp.place.ptr.thin_pointer uninitBytes al)
       return { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
   | .StorageLive name =>
-      if st.locals.containsKey name then
-        throwUb "StorageLive: local already live"
       let some ty := fn.locals.get name
         | throwUb "StorageLive: unknown local"
       let some (.Sized sz al) := ty.layout? T
         | throwUb "StorageLive: unsized local"
-      let (ptr, mem') ← st.mem.allocate .Stack sz al () ()
+      let (mem0, locals0) ← match st.locals.remove name with
+        | (some oldPtr, locs') => do
+            let m' ← liftM (st.mem.deallocate oldPtr .Stack sz al)
+            pure (m', locs')
+        | (none, locs') => pure (st.mem, locs')
+      let (ptr, mem') ← mem0.allocate .Stack sz al () ()
       return { st with
         stmtIdx := st.stmtIdx + 1
-        locals := st.locals.insertOnly name ptr
+        locals := locals0.insertOnly name ptr
         mem := mem' }
   | .StorageDead name =>
-      let (some ptr, locals') := st.locals.remove name
-        | throwUb "StorageDead: local not live"
-      let some ty := fn.locals.get name
-        | throwUb "StorageDead: unknown local"
-      let some (.Sized sz al) := ty.layout? T
-        | throwUb "StorageDead: unsized local"
-      let mem' ← liftM (st.mem.deallocate ptr .Stack sz al)
-      return { st with stmtIdx := st.stmtIdx + 1, locals := locals', mem := mem' }
+      match st.locals.remove name with
+      | (none, _) =>
+          -- Upstream `storageDeadLang` is a no-op when the local is already dead.
+          return { st with stmtIdx := st.stmtIdx + 1 }
+      | (some ptr, locals') =>
+          let some ty := fn.locals.get name
+            | throwUb "StorageDead: unknown local"
+          let some (.Sized sz al) := ty.layout? T
+            | throwUb "StorageDead: unsized local"
+          let mem' ← liftM (st.mem.deallocate ptr .Stack sz al)
+          return { st with stmtIdx := st.stmtIdx + 1, locals := locals', mem := mem' }
 
 /-- Execute a basic-block `Terminator` in `NdResultM BasicProv`. -/
 def stepTerm (T : Type) [Target T] (fn : Function) (st : FrameState T) (t : Terminator) :
@@ -387,9 +402,8 @@ def stepTerm (T : Type) [Target T] (fn : Function) (st : FrameState T) (t : Term
         | throwUb "Switch: invalid discriminant expression"
       let some key := (match tv.val with
         | .Int i => some i
-        | .Bool b => some (if b then 1 else 0)
         | _ => none)
-        | throwUb "Switch: non-scalar discriminant"
+        | throwUb "Switch: non-integer discriminant"
       let target := match cases.get key with
         | some bb => bb
         | none => fallback

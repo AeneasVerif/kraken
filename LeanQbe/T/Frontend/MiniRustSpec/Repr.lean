@@ -9,14 +9,15 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Core
 /-!
 # Curated MiniRust Byte Representation (`MiniRustSpec.Repr`)
 
-Curated from `minirust-lean/tcb/MiniRustSpec/Lang/Representation.lean`:
-- `decodePtr` / `encodePtr` (thin pointer byte representation with per-byte `ProvenanceFrag`).
-- `decodeIntBytes` / `encodeIntBytes` (integer byte representation via `Endianness`).
+Minimal, trusted curation of `minirust-lean/tcb/MiniRustSpec/Lang/Representation.lean`:
+- `decodePtr` (thin pointer byte decoding with per-byte `ProvenanceFrag`).
 - `evalDiscriminator` (enum `Discriminator` decision tree).
 - `encodeVal` / `decodeVal` for scalars (`Int`, `Bool`, thin `Ptr`, `PatternedPrim`) and
   aggregates (`Tuple`, `Array`, `Enum`).
 
-Includes kernel-proved `rfl` round-trip checks for `X86_64` (`LittleEndian`).
+Note: `encodeVal`/`decodeVal`/`evalDiscriminator` use structural fuel `64` (sufficient for all
+realistic type nesting depths; upstream `Representation.lean` uses `sizeOf` recursion).
+Zero compiler- or Kraken-specific helpers live in this file.
 -/
 
 set_option autoImplicit false
@@ -27,7 +28,7 @@ open Specr
 
 @[expose] public section
 
-/-! ## 1. Primitive Byte Codecs (`decodePtr`, `encodePtr`, `decodeIntBytes`, `encodeIntBytes`) -/
+/-! ## 1. Primitive Byte Codecs (`decodePtr`, `encodeIntPure`, `applyEnumTagger`) -/
 
 def liftOpt {E : EffectSig} {α : Type} (o : Option α) : OptionM E α :=
   OptionT.mk (pure o)
@@ -48,57 +49,6 @@ def decodePtr (T : Type) [Target T] {Prov : Type} [BEq Prov]
     | _, _ => none
   return { addr := addr, provenance := provenance }
 
-/-- Encode a thin pointer into abstract bytes carrying per-byte provenance fragments. -/
-def encodePtr (T : Type) [Target T] {Prov : Type} (ptr : ThinPointer Prov) :
-    PanicM (SpecList (AbstractByte Prov)) := do
-  let bytes_data ←
-    unwrapOptM ((Target.endianness T).encode .Unsigned (Target.ptrSize T) ptr.addr)
-      "encode_ptr: address out of pointer bounds"
-  return SpecList.mapWithIdx bytes_data fun i b =>
-    .Init b (ptr.provenance.map (fun provenance => ⟨provenance, i⟩))
-
-/-- Decode an integer byte sequence directly (`Type::Int`). -/
-def decodeIntBytes (T : Type) [Target T] (int_ty : IntType) {Prov : Type}
-    (bytes : SpecList (AbstractByte Prov)) : OptionM PanicSig Int := do
-  if bytes.len != int_ty.size.bytes then
-    liftM (specPanic "decode of Type::Int with invalid length")
-  let bytes_data ← liftOpt (bytes.mapM AbstractByte.data)
-  liftM ((Target.endianness T).decode int_ty.signed bytes_data)
-
-/-- Encode an integer value directly (`Type::Int`). -/
-def encodeIntBytes (T : Type) [Target T] (int_ty : IntType) {Prov : Type} (i : Int) :
-    PanicM (SpecList (AbstractByte Prov)) := do
-  let bytes_data ←
-    unwrapOptM ((Target.endianness T).encode int_ty.signed int_ty.size i)
-      "encodeIntBytes: integer out of bounds"
-  return bytes_data.map (fun b => .Init b none)
-
-/-! ## 2. Pure Scalar & Aggregate Encoding/Decoding (`encodeVal`, `decodeVal`) -/
-
-/-- Pure little-endian `BitVec (n * 8)` to `List UInt8` (matching `Kraken.Mem` byte order). -/
-def bvToLeBytes : (n : Nat) → BitVec (n * 8) → List UInt8
-  | 0, _ => []
-  | k + 1, v =>
-      let lo : UInt8 := UInt8.ofNat (v.toNat % 256)
-      let hi : BitVec (k * 8) := BitVec.ofNat (k * 8) (v.toNat / 256)
-      lo :: bvToLeBytes k hi
-
-/-- Pure little-endian `List UInt8` to `Nat`. -/
-def leBytesToNat : List UInt8 → Nat
-  | [] => 0
-  | b :: bs => b.toNat + 256 * leBytesToNat bs
-
-/-- Convert an `IntType` value (in mathematical `Int`) to its `BitVec (size.raw * 8)`. -/
-def intToBitVec (it : IntType) (x : Int) : BitVec (it.size.raw * 8) :=
-  let m : Int := Int.ofNat (2 ^ (it.size.raw * 8))
-  BitVec.ofNat (it.size.raw * 8) (Int.emod x m).toNat
-
-/-- Convert a `BitVec (it.size.raw * 8)` to its canonical mathematical `Int` in `it`. -/
-def bitVecToInt (it : IntType) (v : BitVec (it.size.raw * 8)) : Int :=
-  match it.signed with
-  | .Unsigned => Int.ofNat v.toNat
-  | .Signed => v.toInt
-
 /-- Pure integer byte encoder returning `Option (SpecList (AbstractByte Prov))`. -/
 def encodeIntPure (T : Type) [Target T] {Prov : Type} (it : IntType) (x : Int) :
     Option (SpecList (AbstractByte Prov)) :=
@@ -115,6 +65,32 @@ def applyEnumTagger (T : Type) [Target T] {Prov : Type} :
         applyEnumTagger T ts
           (buf.take off.bytesNat ++ tbs ++ buf.drop (off.bytesNat + tbs.length))
       else none
+
+/-- Fuel-bounded `Discriminator` evaluator matching upstream `decodeDiscriminant`. -/
+def evalDiscriminatorAux (T : Type) [Target T] {Prov : Type}
+    (bytes : SpecList (AbstractByte Prov)) : Nat → Discriminator → Option Int
+  | 0, _ => none
+  | _ + 1, .Known d => some d
+  | _ + 1, .Invalid => none
+  | fuel + 1, .Branch off vty fallback children =>
+      if off.bytesNat + vty.size.bytesNat ≤ bytes.length then
+        let slice := (bytes.drop off.bytesNat).take vty.size.bytesNat
+        match slice.mapM AbstractByte.data with
+        | none => none
+        | some bs =>
+            match runPanic ((Target.endianness T).decode vty.signed bs) with
+            | .ok val =>
+                match children.entries.find? (fun ((lo, hi), _) => lo ≤ val && val < hi) with
+                | some (_, child) => evalDiscriminatorAux T bytes fuel child
+                | none => evalDiscriminatorAux T bytes fuel fallback
+            | .error _ => none
+      else none
+
+def evalDiscriminator (T : Type) [Target T] {Prov : Type}
+    (bytes : SpecList (AbstractByte Prov)) (d : Discriminator) : Option Int :=
+  evalDiscriminatorAux T bytes 64 d
+
+/-! ## 2. Value Encoding & Decoding (`encodeVal`, `decodeVal`) -/
 
 /-- Fuel-bounded total `encodeVal` for `MiniRustSpec.Ty` (matching upstream `Ty.encode` on
 scalars, tuples, arrays, and enums). -/
@@ -163,13 +139,13 @@ def encodeValAux (T : Type) [Target T] {Prov : Type} :
       else applyEnumTagger T vinfo.tagger.entries payloadBytes
   | _ + 1, _, _ => none
 
-/-- Pure total `encodeVal` with generous structural fuel (`64`, sufficient for all realistic
-type nesting depths). -/
+/-- Pure total `encodeVal` with structural fuel `64`. -/
 def encodeVal (T : Type) [Target T] {Prov : Type} (ty : Ty) (v : Value Prov) :
     Option (SpecList (AbstractByte Prov)) :=
   encodeValAux T 64 ty v
 
-/-- Fuel-bounded total `decodeVal` for `MiniRustSpec.Ty` (matching upstream `Ty.decode`). -/
+/-- Fuel-bounded total `decodeVal` for `MiniRustSpec.Ty` (matching upstream `Ty.decode` on
+scalars, tuples, arrays, and enums). -/
 def decodeValAux (T : Type) [Target T] {Prov : Type} [BEq Prov] :
     Nat → Ty → SpecList (AbstractByte Prov) → Option (Value Prov)
   | 0, _, _ => none
@@ -239,36 +215,18 @@ def decodeValAux (T : Type) [Target T] {Prov : Type} [BEq Prov] :
                     some (v :: rest)
               (goElems n bytes).map Value.Tuple
         | _ => none
+  | fuel + 1, .Enum variants _ discTree sz _, bytes => do
+      if bytes.length != sz.bytesNat then none
+      let disc ← evalDiscriminatorAux T bytes fuel discTree
+      let vinfo ← variants.get disc
+      let data ← decodeValAux T fuel vinfo.ty bytes
+      some (.Variant disc data)
   | _ + 1, _, _ => none
 
-/-- Pure total `decodeVal` with generous structural fuel (`64`). -/
+/-- Pure total `decodeVal` with structural fuel `64`. -/
 def decodeVal (T : Type) [Target T] {Prov : Type} [BEq Prov]
     (ty : Ty) (bytes : SpecList (AbstractByte Prov)) : Option (Value Prov) :=
   decodeValAux T 64 ty bytes
-
-/-- Fuel-bounded `Discriminator` evaluator matching upstream `decodeDiscriminant`. -/
-def evalDiscriminatorAux (T : Type) [Target T] {Prov : Type}
-    (bytes : SpecList (AbstractByte Prov)) : Nat → Discriminator → Option Int
-  | 0, _ => none
-  | _ + 1, .Known d => some d
-  | _ + 1, .Invalid => none
-  | fuel + 1, .Branch off vty fallback children =>
-      if off.bytesNat + vty.size.bytesNat ≤ bytes.length then
-        let slice := (bytes.drop off.bytesNat).take vty.size.bytesNat
-        match slice.mapM AbstractByte.data with
-        | none => none
-        | some bs =>
-            match runPanic ((Target.endianness T).decode vty.signed bs) with
-            | .ok val =>
-                match children.entries.find? (fun ((lo, hi), _) => lo ≤ val && val < hi) with
-                | some (_, child) => evalDiscriminatorAux T bytes fuel child
-                | none => evalDiscriminatorAux T bytes fuel fallback
-            | .error _ => none
-      else none
-
-def evalDiscriminator (T : Type) [Target T] {Prov : Type}
-    (bytes : SpecList (AbstractByte Prov)) (d : Discriminator) : Option Int :=
-  evalDiscriminatorAux T bytes 64 d
 
 end
 

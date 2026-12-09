@@ -7,20 +7,17 @@ module
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMem
 
 /-!
-# End-to-End Compiler Soundness (`MiniRustSpec.CompileSound`)
+# Promoted-Local Semantics, `BasicMem` Witness & `SafeSteps` Bridge (`MiniRustSpec.CompileSound`)
 
-Proves end-to-end demonic refinement from curated AeneasBelt-convergent `MiniRustSpec`
-semantics to `LeanQbe.T.WP` and `LeanQbe.T.ModuleOk` (`<= std3`, `0` sorry, `0` axiom,
-`0` `OpCode.wp` simp bombs, `0` split bombs):
-
-- **Layer 1 (`RegFrameState` / `RegSafeExec` / `RegFuncWp`)**: SSA-promoted frame semantics
-  over `BasicMem X86_64` (exact mirror of `Step.lean` for non-address-taken locals, with
-  `basicMem_slotAddr_valid` witnessing `BasicMemory.allocate`'s demonic `pickInt`).
-- **Layer 2 (`compileParsedBody_sound`, `compileFunc_sound`, `compileProgram_sound`)**:
-  Knaster-Tarski induction over `RegSafeExec` aligning with `LeanQbe.T.wp` `Expr.group` fixed
-  points, proving full `LeanQbe.T.Func.wp` and `LeanQbe.T.ModuleOk`.
-- **Layer 3 (`SafeExec_to_SafeSteps`)**: bridges `SafeExec` directly to upstream
-  `Specr.SafeSteps` (`minirust-lean/tcb/Specr/ITree.lean`).
+Connects curated `MiniRustSpec` (`BasicMem X86_64`) to the compiler soundness proofs
+(`<= std3`, `0` sorry, `0` axiom):
+- **`RegFrameState` / `RegSafeExec` / `RegFuncWp`**: promoted-local frame semantics
+  over `BasicMem X86_64` mirroring `Step.lean` for non-address-taken locals.
+- **`basicMem_slotAddr_valid`**: fixed-slot witness discharging `BasicMemory.allocate`'s
+  demonic `pickInt` predicate.
+- **`SafeExec.toSafeSteps`**: bridges `Step.lean`'s `SafeExec` directly to upstream
+  coinductive `Specr.SafeSteps` (`minirust-lean/tcb/Specr/ITree.lean`).
+- **`compileProgram_wf`**: proves `Fn.Wf` for every function produced by `compileProgram`.
 -/
 
 set_option autoImplicit false
@@ -106,16 +103,20 @@ inductive RegOutcome where
   | ub
   deriving Repr
 
-/-- Single statement transition on `RegFrameState`. -/
+/-- Single statement transition on `RegFrameState` (aligned with upstream `LangStep.lean`). -/
 def regStepStmt (fn : Function) (st : RegFrameState) : Statement → Option RegFrameState
   | .StorageLive nm =>
-      if st.locals.containsKey nm then none
+      if (fn.locals.get nm).isNone then none
       else some { st with stmtIdx := st.stmtIdx + 1, locals := st.locals.insertOnly nm none }
   | .StorageDead nm =>
-      let (opt, locals') := st.locals.remove nm
-      if opt.isSome then some { st with stmtIdx := st.stmtIdx + 1, locals := locals' } else none
-  | .Validate _ _ | .PlaceMention _ =>
-      some { st with stmtIdx := st.stmtIdx + 1 }
+      let (_, locals') := st.locals.remove nm
+      some { st with stmtIdx := st.stmtIdx + 1, locals := locals' }
+  | .Validate (.Local nm) _ =>
+      match st.locals.get nm with
+      | some (some _) => some { st with stmtIdx := st.stmtIdx + 1 }
+      | _ => none
+  | .PlaceMention (.Local nm) =>
+      if st.locals.containsKey nm then some { st with stmtIdx := st.stmtIdx + 1 } else none
   | .Deinit (.Local nm) =>
       if st.locals.containsKey nm then
         some { st with stmtIdx := st.stmtIdx + 1, locals := st.locals.insertOnly nm none }
@@ -133,17 +134,13 @@ def regStepStmt (fn : Function) (st : RegFrameState) : Statement → Option RegF
       some { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
   | _ => none
 
-/-- Single terminator transition on `RegFrameState`. -/
+/-- Single terminator transition on `RegFrameState` (aligned with upstream `LangStep.lean`). -/
 def regStepTerm (fn : Function) (st : RegFrameState) : Terminator → RegOutcome
   | .Goto target => .next { st with bb := target, stmtIdx := 0 }
   | .Switch val cases fallback =>
       match regEvalVal fn st.locals st.mem val with
       | some ⟨.Int i, .Int _⟩ =>
           let target := (cases.get i).getD fallback
-          .next { st with bb := target, stmtIdx := 0 }
-      | some ⟨.Bool b, .Bool⟩ =>
-          let key : Int := if b then 1 else 0
-          let target := (cases.get key).getD fallback
           .next { st with bb := target, stmtIdx := 0 }
       | _ => .ub
   | .Unreachable => .ub
@@ -253,7 +250,7 @@ theorem RegSafeExec.step_intro {calleeEnv : FnSpecEnv X86_64} {fn : Function}
 
 /-- Fixed-slot witness proving `slotAddr extBound idx` satisfies `BasicMemory.allocate`'s
 demonic `pickInt` predicate whenever all live allocations lie below `extBound` and
-`extBound + 16 * (idx + 1) + 16 < 2^64`. -/
+`extBound + 16 * idx + 24 < 2^64`. -/
 theorem basicMem_slotAddr_valid {mm : BasicMem X86_64} {extBound : Int} {idx : Nat}
     {sz : Size} {al : Align}
     (hpos : 0 ≤ extBound)

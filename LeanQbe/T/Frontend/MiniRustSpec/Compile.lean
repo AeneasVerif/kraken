@@ -37,6 +37,11 @@ open LeanQbe.T (Arg Tup TRel Sym CmpOp OpCode op1 op2 i8 i16 i32 i64)
 /-- Alias for `LeanQbe.T.Ty` to avoid shadowing `MiniRustSpec.Ty`. -/
 abbrev QTy := LeanQbe.T.Ty
 
+/-- Convert an `IntType` value (in mathematical `Int`) to its `BitVec (size.raw * 8)`. -/
+def intToBitVec (it : IntType) (x : Int) : BitVec (it.size.raw * 8) :=
+  let m : Int := Int.ofNat (2 ^ (it.size.raw * 8))
+  BitVec.ofNat (it.size.raw * 8) (Int.emod x m).toNat
+
 /-- Abort exit symbol emitted by `Terminator.Intrinsic .Abort`. -/
 def mrSpecAbortSym : Sym := "mr_abort"
 

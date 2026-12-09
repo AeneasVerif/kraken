@@ -7,18 +7,13 @@ module
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 
 /-!
-# End-to-End Refinement Theorem (`MiniRustSpec.CompileSoundMain`)
+# Environment, Operator & Control-Flow WP Lemmas (`MiniRustSpec.CompileSoundMain`)
 
-Proves end-to-end demonic refinement from curated AeneasBelt-convergent `MiniRustSpec`
-(`RegSafeExec` / `RegFuncWp`) to `LeanQbe.T.Func.wp` and `LeanQbe.T.ModuleOk`:
-- **`compileValue_wp`**: scalar constants, locals, unary `Neg`, binary arithmetic
-  (`Add`/`AddUnchecked`/`Sub`/`SubUnchecked`/`Mul`/`MulUnchecked`/unsigned `Div`/`DivExact`/
-  `Rem`), relational comparisons (`RelOp` on `Int` & `Ptr`).
-- **`compileStmt_wp` & `compileTerm_wp`**: `StorageLive`, `StorageDead`, `Validate` (no-op),
-  `PlaceMention`, `Deinit`, `Assign (.Local _)`, `Goto`, `Switch`, `Intrinsic .Abort`/`.Assume`,
-  `Return`.
-- **`compileParsedBody_sound` & `compileFunc_sound`**: full Knaster-Tarski induction over
-  `RegSafeExec` matching `Expr.group` `Closed` fixed points (`<= std3`, `0` sorry, `0` axiom).
+Core helper lemmas for `MiniRustSpec.CompileSoundThm` (`<= std3`, `0` sorry, `0` axiom):
+- **`SEnv` lemmas**: `senv_get_set_eq`, `senv_get_set_ne`, `regEnvRel_ofTup_toTup`,
+  `findLocalIdx_getElem_localSTys`.
+- **Operator WP**: `emitIntBinOp_wp` for `Add`/`Sub`/`Mul`/unsigned `Div`/`Rem`.
+- **Control-flow WP**: `closed_lookupRepLabel`, `findBbIdx_getElem`, `compileSwitchCases_wp`.
 -/
 
 set_option autoImplicit false
@@ -128,24 +123,7 @@ theorem findLocalIdx_getElem_localSTys {locs : List (LocalName × STy)} {nm : Lo
           exact hget
   simpa using (go 0 locs h).2
 
-/-! ## 2. Clean Core Expression & Operator Soundness (`compileValue_wp`) -/
-
-/-- Decidable syntactic predicate for the scalar arithmetic / comparison fragment proved
-sound in `compileValue_wp`. -/
-@[expose] def CoreValExpr : ValueExpr → Bool
-  | .Constant (.Int _) (.Int _) => true
-  | .Constant (.Bool _) .Bool => true
-  | .Constant (.PointerWithoutProvenance _) (.Ptr _) => true
-  | .Tuple [] _ => true
-  | .Load (.Local _) => true
-  | .UnOp (.Int .Neg) e => CoreValExpr e
-  | .BinOp (.Int .Add) l r | .BinOp (.Int .AddUnchecked) l r
-  | .BinOp (.Int .Sub) l r | .BinOp (.Int .SubUnchecked) l r
-  | .BinOp (.Int .Mul) l r | .BinOp (.Int .MulUnchecked) l r
-  | .BinOp (.Int .Div) l r | .BinOp (.Int .DivExact) l r
-  | .BinOp (.Int .Rem) l r
-  | .BinOp (.Rel _) l r => CoreValExpr l && CoreValExpr r
-  | _ => false
+/-! ## 2. Operator Refinement (`emitIntBinOp_wp`) -/
 
 /-- Unsigned-only guard for `Div`/`DivExact`/`Rem` (until signed `sdivDefined` bridge is added). -/
 @[expose] def CoreBinOpOk (op : IntBinOp) (it : IntType) : Prop :=

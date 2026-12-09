@@ -7,18 +7,16 @@ module
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
 
 /-!
-# End-to-End Function & Program Compiler Soundness (`MiniRustSpec.CompileSoundThm`)
+# End-to-End Function Compiler Soundness (`MiniRustSpec.CompileSoundThm`)
 
-Proves the top-level compiler soundness theorems for curated AeneasBelt-convergent
-`MiniRustSpec` → `LeanQbe.T`:
-- `compileValue_wp`: expression refinement for scalar constants, locals, unary `Neg`,
+Proves end-to-end demonic refinement from curated AeneasBelt-convergent `MiniRustSpec`
+to `LeanQbe.T` (`<= std3`, `0` sorry, `0` axiom):
+- `compileExprAux_val_wp`: expression refinement for scalar constants, locals, unary `Neg`,
   binary arithmetic (`Add`/`Sub`/`Mul`/unsigned `Div`/`Rem`), and comparisons (`RelOp`).
-- `compileStmt_wp` & `compileStmts_wp`: statement refinement for `StorageLive`, `StorageDead`,
-  `Validate` (no-op on `BasicMem`), `PlaceMention`, `Deinit`, and `Assign (.Local _)`.
-- `compileTerm_wp`: terminator refinement for `Goto`, `Switch`, `Unreachable`, `Intrinsic .Abort`
-  / `.Assume`, and `Return`.
+- `compileStmt_wp`: statement refinement for `StorageLive`, `StorageDead`, `Validate (.Local _)`,
+  `PlaceMention (.Local _)`, `Deinit (.Local _)`, and `Assign (.Local _)`.
 - **`compileParsedBody_sound`** & **`compileFunc_sound`**: full Knaster-Tarski refinement
-  from `RegFuncWp` to `LeanQbe.T.Func.wp` (`<= std3`, `0` sorry, `0` axiom).
+  from `RegFuncWp` to `LeanQbe.T.Func.wp`.
 -/
 
 set_option autoImplicit false
@@ -855,7 +853,8 @@ theorem compileExprAux_val_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPos
 
 /-- Decidable syntactic well-formedness for a statement in the core scalar fragment. -/
 @[expose] def CoreStmtWf : Statement → Bool
-  | .StorageLive _ | .StorageDead _ | .Validate _ _ | .PlaceMention _ | .Deinit (.Local _) => true
+  | .StorageLive _ | .StorageDead _ | .Validate (.Local _) _
+  | .PlaceMention (.Local _) | .Deinit (.Local _) => true
   | .Assign (.Local _) rhs => CoreExprWf 32 rhs
   | _ => false
 
@@ -914,16 +913,29 @@ theorem compileStmt_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
       split at hstep
       · cases hstep
       · cases hstep
-        exact hk qEnv (localKeysSorted_insertOnly hsort nm none) (regEnvRel_insert_none henv nm) rfl
+        exact hk qEnv (localKeysSorted_insertOnly hsort nm none)
+          (regEnvRel_insert_none henv nm) rfl
   | StorageDead nm =>
       dsimp only [regStepStmt] at hstep
-      split at hstep
-      · cases hstep
-        exact hk qEnv (localKeysSorted_remove hsort nm) (regEnvRel_remove hsort henv nm) rfl
-      · cases hstep
-  | Validate _ _ | PlaceMention _ =>
-      dsimp only [regStepStmt] at hstep; cases hstep
-      exact hk qEnv hsort henv rfl
+      cases hstep
+      exact hk qEnv (localKeysSorted_remove hsort nm) (regEnvRel_remove hsort henv nm) rfl
+  | Validate pe _ =>
+      cases pe with
+      | Local nm =>
+          dsimp only [regStepStmt] at hstep
+          cases hloc : st.locals.get nm <;> rw [hloc] at hstep
+          · cases hstep
+          · rename_i optV; cases optV <;> cases hstep
+            exact hk qEnv hsort henv rfl
+      | _ => cases hwf
+  | PlaceMention pe =>
+      cases pe with
+      | Local nm =>
+          dsimp only [regStepStmt] at hstep
+          split at hstep
+          · cases hstep; exact hk qEnv hsort henv rfl
+          · cases hstep
+      | _ => cases hwf
   | Deinit pe =>
       cases pe with
       | Local nm =>
@@ -979,8 +991,19 @@ private theorem regStepStmt_bb_stmtIdx {fn : Function} {st st' : RegFrameState} 
     st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 := by
   cases s with
   | StorageLive nm => dsimp only [regStepStmt] at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
-  | StorageDead nm => dsimp only [regStepStmt] at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
-  | Validate _ _ | PlaceMention _ => dsimp only [regStepStmt] at h; cases h; exact ⟨rfl, rfl⟩
+  | StorageDead nm => dsimp only [regStepStmt] at h; cases h; exact ⟨rfl, rfl⟩
+  | Validate pe _ =>
+      cases pe with
+      | Local nm =>
+          dsimp only [regStepStmt] at h
+          cases h1 : st.locals.get nm <;> rw [h1] at h
+          · cases h
+          · rename_i o; cases o <;> cases h; exact ⟨rfl, rfl⟩
+      | _ => cases h
+  | PlaceMention pe =>
+      cases pe with
+      | Local nm => dsimp only [regStepStmt] at h; split at h <;> cases h; exact ⟨rfl, rfl⟩
+      | _ => cases h
   | SetDiscriminant _ _ => cases h
   | Deinit pe =>
       cases pe with
@@ -1285,49 +1308,6 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
                                 rw [htGet] at htGet2; cases htGet2
                                 simpa using htWp2
                         | _ => simp at hstep
-                    | Bool b =>
-                        cases dty with
-                        | Bool =>
-                            dsimp only [compileTerm, compileValue]
-                            refine compileExprAux_val_wp hlocs henv 32 val hwfTerm hudVal hval
-                              rfl ?_
-                            intro sv hsv
-                            cases sv with
-                            | bool qbv =>
-                                apply letOp1_wp
-                                dsimp only [OpCode.wp]
-                                have hkeyRep : IntType.U8.canRepresent (if b then 1 else 0) =
-                                  true := by
-                                  cases b <;> decide
-                                have hbvEq : (Arg.var (BitVec.ofNat 8 qbv.val.toNat) :
-                                    Arg QVal (.bits (IntType.U8.size.raw * 8))).val =
-                                    intToBitVec IntType.U8 (if b then 1 else 0) := by
-                                  change BitVec.ofNat 8 qbv.val.toNat = _
-                                  rw [hsv]; cases b <;> rfl
-                                refine compileSwitchCases_wp pf Js qEnv km (Or.inl rfl) hkeyRep
-                                  hbvEq fallback
-                                  cases.entries (hcasesBool b hval) ?_
-                                dsimp only at hstep
-                                obtain ⟨tIdx, tBlk, htIdx, htGet, _⟩ := hstep hsort qEnv henv hmem
-                                have htargetEq : (cases.get (if b then 1 else 0)).getD fallback =
-                                    match cases.entries.find? (fun (ek,
-                                      _) => compare ek (if b then 1 else 0) == .eq) with
-                                    | some (_, bb) => bb | none => fallback := by
-                                  unfold SpecMap.get; cases cases.entries.find? _ <;> rfl
-                                dsimp only at htIdx htGet
-                                rw [htargetEq] at htIdx htGet
-                                obtain ⟨lbl, hlbl,
-                                  hlblClose⟩ := closed_lookupRepLabel sigs pf Js pf.bbEntries Js
-                                  tIdx _ tBlk hClosed htGet
-                                refine ⟨tIdx, lbl, htIdx, hlbl, hlblClose _ _ ?_⟩
-                                obtain ⟨tIdx2, tBlk2, htIdx2, htGet2, htWp2⟩ :=
-                                  hstep hsort (SEnv.ofTup pf.localSTys (vals qEnv.toTup))
-                                    (regEnvRel_ofTup_toTup henv) hmem
-                                dsimp only at htIdx2 htGet2; rw [htargetEq] at htIdx2 htGet2
-                                rw [htIdx] at htIdx2; cases htIdx2
-                                rw [htGet] at htGet2; cases htGet2
-                                simpa using htWp2
-                        | _ => simp at hstep
                     | _ => simp at hstep
             | Call _ _ _ _ _ => rw [ht] at hwfTerm; cases hwfTerm
             | Return =>
@@ -1359,6 +1339,34 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
   rw [hsIdx] at hsIdx2; cases hsIdx2
   rw [hsGet] at hsGet2; cases hsGet2
   simpa [initRegFrame] using hsWp2
+
+/-- Function-level compiler soundness theorem taking `compileFunc [] sym fn = some qfn`
+directly (unifying `parseFn` with `compileParsedBody_sound`). -/
+theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn} {qfn : Fn}
+    (hparse : parseFn sym fn = some pf)
+    (hcomp : compileFunc [] sym fn = some qfn)
+    (hok : CoreFnOk pf)
+    (hargsLen : pf.fn.args.length = pf.argIdxs.length)
+    (hargsMatch : ∀ i (h1 : i < pf.fn.args.length) (h2 : i < pf.argIdxs.length),
+      findLocalIdx pf.localEntries pf.fn.args[i] = some pf.argIdxs[i])
+    (hretIdx : findLocalIdx pf.localEntries pf.fn.ret = some (pf.retIdx, pf.retSTy))
+    (hstart : findBbIdx pf.bbEntries pf.fn.start = some pf.startBbIdx)
+    {args : List (Value BasicProv)} {qArgs : Tup QVal (flatTysList pf.argSTys)}
+    {mm : BasicMem X86_64} {km : Mem 64}
+    {Qmr : Value BasicProv → BasicMem X86_64 → Prop} {Amr : BasicMem X86_64 → Prop}
+    {Q : Post pf.retSTy.flatTys} {X : XPost}
+    (hArgsRel : ValsRel pf.argSTys args qArgs)
+    (hMem : MemRel mm km)
+    (hWp : RegFuncWp (FnSpecEnv.empty X86_64) pf.fn args mm Qmr Amr)
+    (hQ : ∀ mv mm' qr, ValRel pf.retSTy mv qr → MemRel mm' km → Qmr mv mm' → Q qr km)
+    (hA : ∀ mm', MemRel mm' km → Amr mm' → X mrSpecAbortSym [] () km) :
+    qfn = compileParsedFn [] pf ∧
+      LeanQbe.T.Func.wp Γ (compileParsedFn [] pf).body qArgs km Q X := by
+  have hq : qfn = compileParsedFn [] pf := by
+    unfold compileFunc at hcomp
+    rw [hparse] at hcomp
+    exact (Option.some.inj hcomp).symm
+  exact ⟨hq, compileParsedBody_sound hok hargsLen hargsMatch hretIdx hstart hArgsRel hMem hWp hQ hA⟩
 
 end
 

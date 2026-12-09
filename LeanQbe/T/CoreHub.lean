@@ -160,6 +160,7 @@ public import LeanQbe.T.Frontend.MiniRust.Examples
 public import LeanQbe.T.Frontend.MiniRust.Layout
 public import LeanQbe.T.Frontend.MiniRust.Sem
 public import LeanQbe.T.Frontend.MiniRust.Syntax
+public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge
 public import LeanQbe.T.Frontend.MiniRustSpec.Compile
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
