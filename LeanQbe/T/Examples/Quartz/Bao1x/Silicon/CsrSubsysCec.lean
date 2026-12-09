@@ -969,30 +969,30 @@ def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
   let lIrq16_19  ← IO.ofExcept (selectImplLatchesByGoldPred rm (isIrqGroup 16 19))
 
   let posShards : Array CecShardSpec :=
-    #[ { name := "v2_csr_bridge",        latchIdxs := lBridge,   notes := "21 FF CsrBridge" }
-     , { name := "v2_sysctrl",           latchIdxs := lSysCtrl,
+    #[ { name := "csr_bridge",        latchIdxs := lBridge,   notes := "21 FF CsrBridge" }
+     , { name := "sysctrl",           latchIdxs := lSysCtrl,
          notes := "143 FF csrWtest + resetStatus + debugResetSync + idleSleep" }
-     , { name := "v2_timers",            latchIdxs := lTimers,
+     , { name := "timers",            latchIdxs := lTimers,
          notes := "265 FF cramsocTimer (168) + d11cTime (97)" }
-     , { name := "v2_coreuser",          latchIdxs := lCoreUser,
+     , { name := "coreuser",          latchIdxs := lCoreUser,
          notes := "219 FF coreUser + readBank" }
-     , { name := "v2_mailbox",           latchIdxs := lMailbox,
+     , { name := "mailbox",           latchIdxs := lMailbox,
          notes := "250 FF mailbox + mbClient + SyncFIFOs + readBanks" }
-     , { name := "v2_ticktimer_sr_aclk", latchIdxs := lTtSrAclk,
+     , { name := "ticktimer_sr_aclk", latchIdxs := lTtSrAclk,
          notes := "238 FF ticktimer + susres aclk CSR + readBanks" }
-     , { name := "v2_ticktimer_sr_aon",  latchIdxs := lTtSrAon,
+     , { name := "ticktimer_sr_aon",  latchIdxs := lTtSrAon,
          notes := "688 FF ticktimer + susres aon + 588-FF Cdc MultiRegs" }
-     , { name := "v2_irq_banks_0_3",     latchIdxs := lIrq0_3,
+     , { name := "irq_banks_0_3",     latchIdxs := lIrq0_3,
          notes := "520 FF irqarray0..3 + readBanks" }
-     , { name := "v2_irq_banks_4_7",     latchIdxs := lIrq4_7,
+     , { name := "irq_banks_4_7",     latchIdxs := lIrq4_7,
          notes := "520 FF irqarray4..7 + readBanks" }
-     , { name := "v2_irq_banks_8_11",    latchIdxs := lIrq8_11,
+     , { name := "irq_banks_8_11",    latchIdxs := lIrq8_11,
          notes := "520 FF irqarray8..11 + readBanks" }
-     , { name := "v2_irq_banks_12_15",   latchIdxs := lIrq12_15,
+     , { name := "irq_banks_12_15",   latchIdxs := lIrq12_15,
          notes := "520 FF irqarray12..15 + readBanks" }
-     , { name := "v2_irq_banks_16_19",   latchIdxs := lIrq16_19,
+     , { name := "irq_banks_16_19",   latchIdxs := lIrq16_19,
          notes := "520 FF irqarray16..19 + readBanks" }
-     , { name := "v2_csr_boundary_pos",  poIdxs := allPoIdxs,
+     , { name := "csr_boundary_pos",  poIdxs := allPoIdxs,
          notes := "81 POs: csrRsp + extIrq + vexReset + coreuser + sleepReq + mbox" } ]
 
   let mut seenL : Std.HashSet Nat := {}

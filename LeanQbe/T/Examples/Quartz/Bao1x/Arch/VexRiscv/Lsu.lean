@@ -213,18 +213,13 @@ def lsuByteMaskMod : QCombModule LsuAddrSizeIn (.bits 4) :=
 def lsuIsMisalignedMod : QCombModule LsuAddrSizeIn .bool :=
   mkComb "lsuIsMisaligned" fun inp => lsuIsMisaligned (quartz| inp.vaLo2) (quartz| inp.size)
 
-theorem lsuStoreAlignMod_wf   : lsuStoreAlignMod.Wf   :=
-  by unfold QCombModule.Wf lsuStoreAlignMod lsuStoreAlignFn lsuStoreAlignBody; quartz_wf
-theorem lsuLoadFormatMod_wf   : lsuLoadFormatMod.Wf   :=
-  by unfold QCombModule.Wf lsuLoadFormatMod lsuLoadFormatFn lsuLoadFormatBody; quartz_wf
-theorem amoAluMod_wf          : amoAluMod.Wf          :=
-  by unfold QCombModule.Wf amoAluMod amoAluFn amoAluBody; quartz_wf
-theorem dcReqOfCtrlMod_wf     : dcReqOfCtrlMod.Wf     :=
-  by unfold QCombModule.Wf dcReqOfCtrlMod dcReqOfCtrlFn dcReqOfCtrlBody; quartz_wf
-theorem lsuByteMaskMod_wf     : lsuByteMaskMod.Wf     :=
-  by unfold QCombModule.Wf lsuByteMaskMod mkComb; quartz_wf
+theorem lsuStoreAlignMod_wf : lsuStoreAlignMod.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem lsuLoadFormatMod_wf : lsuLoadFormatMod.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem amoAluMod_wf : amoAluMod.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem dcReqOfCtrlMod_wf : dcReqOfCtrlMod.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem lsuByteMaskMod_wf : lsuByteMaskMod.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem lsuIsMisalignedMod_wf : lsuIsMisalignedMod.Wf :=
-  by unfold QCombModule.Wf lsuIsMisalignedMod mkComb; quartz_wf
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

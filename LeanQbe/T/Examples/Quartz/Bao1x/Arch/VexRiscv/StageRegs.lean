@@ -356,9 +356,8 @@ theorem stageRegsNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
     .letE _ (hd.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
   quartz_wf_core
 
-theorem qStageRegsStep_wf : qStageRegsStep.Wf := by
-  dsimp only [QSeqModule.Wf, qStageRegsStep, mkSeq, stageRegsNext, sliceMemInst, sliceWbInst]
-  quartz_wf
+theorem qStageRegsStep_wf : qStageRegsStep.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

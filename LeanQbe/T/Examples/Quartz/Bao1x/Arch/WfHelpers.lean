@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 
 /-!
@@ -57,23 +58,6 @@ theorem qMux3_rel {t : QType}
     QExprRel Γv Γf (qMux3 s1 v01 v11 v21) (qMux3 s2 v02 v12 v22) := by
   dsimp only [qMux3]
   exact .ite (.unop _ hs) h2 (.ite (.unop _ hs) h1 h0)
-
-theorem selectWay4_rel {t : QType}
-    {s1 : QExpr var1 fn1 (.bits 2)} {s2 : QExpr var2 fn2 (.bits 2)}
-    {w1 : QExpr var1 fn1 (Ways4 t)} {w2 : QExpr var2 fn2 (Ways4 t)}
-    (hs : QExprRel Γv Γf s1 s2) (hw : QExprRel Γv Γf w1 w2) :
-    QExprRel Γv Γf (selectWay4 s1 w1) (selectWay4 s2 w2) :=
-  qMux4_rel hs (.get _ hw (.const _)) (.get _ hw (.const _))
-    (.get _ hw (.const _)) (.get _ hw (.const _))
-
-theorem mkWays4_rel {t : QType}
-    {f1 : Fin 4 → QEExpr var1 fn1 t} {f2 : Fin 4 → QEExpr var2 fn2 t}
-    (hf : ∀ {Γv' : QVarCtx var1 var2} (i : Fin 4), QEExprRel Γv' Γf (f1 i) (f2 i)) :
-    QEExprRel Γv Γf (mkWays4 f1) (mkWays4 f2) := by
-  dsimp only [mkWays4]
-  refine .bind _ (hf 0) fun _ _ => .bind _ (hf 1) fun _ _ =>
-         .bind _ (hf 2) fun _ _ => .bind _ (hf 3) fun _ _ => ?_
-  quartz_wf_core
 
 theorem qMask_rel {w : Nat}
     {x1 : QExpr var1 fn1 (.bits w)} {x2 : QExpr var2 fn2 (.bits w)}

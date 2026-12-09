@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
-meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
@@ -44,56 +44,11 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend (QCombModule)
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
 
--- 1. Totalized Control Enumerations (Decision 8) & Decoded Control Struct (`quartz_struct!`)
-
-quartz_enum! (width := 2) AluCtrl where
-  | addSub    := 0
-  | sltSltu   := 1
-  | bitwise   := 2
-  | reserved3 := 3
-
-quartz_enum! (width := 2) AluBitwiseCtrl where
-  | xorOp     := 0
-  | orOp      := 1
-  | andOp     := 2
-  | reserved3 := 3
-
-quartz_enum! (width := 2) BranchCtrl where
-  | inc  := 0
-  | b    := 1
-  | jal  := 2
-  | jalr := 3
-
-quartz_enum! (width := 2) ShiftCtrl where
-  | disable := 0
-  | sll     := 1
-  | srl     := 2
-  | sra     := 3
-
-quartz_enum! (width := 2) Src1Ctrl where
-  | rs1   := 0
-  | imu   := 1
-  | pcInc := 2
-  | urs1  := 3
-
-quartz_enum! (width := 2) Src2Ctrl where
-  | rs2 := 0
-  | imi := 1
-  | ims := 2
-  | pc  := 3
-
-quartz_enum! (width := 3) EnvCtrl where
-  | none      := 0
-  | xret      := 1
-  | wfi       := 2
-  | ecall     := 3
-  | ebreak    := 4
-  | reserved5 := 5
-  | reserved6 := 6
-  | reserved7 := 7
+-- 1. Decoded Control Struct (`quartz_struct!`, using enums from `VexRiscv.Types`)
 
 quartz_struct! DecodedCtrlRec where
   aluBwCtrl     : AluBitwiseCtrl
@@ -161,18 +116,6 @@ quartz_struct! Rv32ClassRec where
 end
 
 @[expose] public section
-
-def AluCtrl.isArch : AluCtrl → Prop
-  | .reserved3 => False
-  | _ => True
-
-def AluBitwiseCtrl.isArch : AluBitwiseCtrl → Prop
-  | .reserved3 => False
-  | _ => True
-
-def EnvCtrl.isArch : EnvCtrl → Prop
-  | .reserved5 | .reserved6 | .reserved7 => False
-  | _ => True
 
 abbrev DecodedCtrl   : QType := DecodedCtrlRec.qtype
 abbrev Rv32Decoded : QType := Rv32DecodedRec.qtype
@@ -665,61 +608,14 @@ theorem rvcDecompBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
   refine .letE _ hc fun _ _ => ?_
   quartz_wf_core
 
-theorem rv32Classify_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (rv32Classify i1) (rv32Classify i2) := by
-  unfold rv32Classify
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
+theorem rvcDecomp_wf : rvcDecomp.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem rv32LegalOfClass_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {c1 c2 : _} (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (rv32LegalOfClass c1) (rv32LegalOfClass c2) := by
-  unfold rv32LegalOfClass
-  refine .letE _ hc fun _ _ => ?_
-  quartz_wf_core
+theorem rv32Legal_wf : rv32Legal.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem ctrlOf_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 c1 c2 : _} (hi : QExprRel Γv Γf i1 i2) (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (ctrlOf i1 c1) (ctrlOf i2 c2) := by
-  unfold ctrlOf
-  refine .letE _ hi fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem illegalFill_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (illegalFill i1) (illegalFill i2) := by
-  unfold illegalFill
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem rv32DecodeBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (rv32DecodeBody i1) (rv32DecodeBody i2) := by
-  unfold rv32DecodeBody
-  refine .letE _ hi fun _ _ =>
-    .bind _ (rv32Classify_rel (.var (.head _))) fun _ _ =>
-    .bind _ (rv32LegalOfClass_rel (.var (.head _))) fun _ _ =>
-    .ite (.var (.head _))
-      (ctrlOf_rel (.var (.tail _ (.tail _ (.head _)))) (.var (.tail _ (.head _))))
-      (illegalFill_rel (.var (.tail _ (.tail _ (.head _)))))
-
-theorem rvcDecomp_wf : rvcDecomp.Wf := by
-  dsimp only [QCombModule.Wf, rvcDecomp, rvcDecompBody]; quartz_wf
-
-theorem rv32Legal_wf : rv32Legal.Wf := by
-  dsimp only [QCombModule.Wf, rv32Legal, rv32Classify, rv32LegalOfClass]; quartz_wf
-
-theorem rv32Decode_wf : rv32Decode.Wf := by
-  intro _ _ _ _
-  dsimp only [rv32Decode]
-  constructor; intro _ _; exact rv32DecodeBody_rel (.var (.head _))
+theorem rv32Decode_wf : rv32Decode.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

@@ -354,14 +354,8 @@ def ticktimerSusresStepFn (var : QType → Type) (fn : QType → QType → Type)
         }
         (st', out))
 
-theorem ticktimerSusresStepFn_wf : QFns.Wf ticktimerSusresStepFn := by
-  unfold ticktimerSusresStepFn withTicktimerCdcFns stepBlindXferCore stepBusSync64Core
-    stepPulseSyncCore stepMultiReg1 stepMultiReg64
-    stepTicktimerSusresAclk stepSusresCsr stepTicktimerCsr stepCsrPulseReg
-    stepReadBankTable stepReadBankTableDyn muxReadBankTable
-    susresReadEntries ticktimerReadEntries
-    stepTicktimerSusresAon stepEventFlex
-  quartz_wf
+theorem ticktimerSusresStepFn_wf : QFns.Wf ticktimerSusresStepFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

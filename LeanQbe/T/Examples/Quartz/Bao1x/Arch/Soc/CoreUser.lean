@@ -209,11 +209,8 @@ theorem coreUser_layout_checks :
     CoreUserState.qtype.hasNoPadding = true := by
   decide
 
-theorem qCoreUser_wf : qCoreUser.Wf := by
-  dsimp only [QSeqModule.Wf, qCoreUser, mkSeq, stepCoreUser,
-    qMapArray, protNext, encodeCoreUser, lookupAsidCam,
-    stepReadBankTable, stepReadBankTableDyn, muxReadBankTable, rbEntry]
-  quartz_wf
+theorem qCoreUser_wf : qCoreUser.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

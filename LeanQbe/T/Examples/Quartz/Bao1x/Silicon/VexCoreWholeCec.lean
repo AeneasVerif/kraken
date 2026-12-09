@@ -1453,36 +1453,36 @@ def runAll : IO UInt32 := do
 
   -- 5. Build all 22 main parallel shards (15 FF shards = 4,493 FF + 7 PO shards = 1,077 POs)
   let mainShards : Array CecShardSpec :=
-    #[ { name := "v2_aes_rom_32",         latchIdxs := ← implIdxsFor ["cpuAclk", "aesZkn",
+    #[ { name := "aes_rom_32",         latchIdxs := ← implIdxsFor ["cpuAclk", "aesZkn",
       "romOut"],
          notes := "32 FF: Closed-loop AesZkn romOut" }
-     , { name := "v2_aes_calc_32",        latchIdxs := ← implIdxsFor ["cpuAclk", "aesZkn",
+     , { name := "aes_calc_32",        latchIdxs := ← implIdxsFor ["cpuAclk", "aesZkn",
        "m2wCalc"],
          notes := "32 FF: Closed-loop AesZkn m2wCalc" }
-     , { name := "v2_mul_wb_84",          latchIdxs := ← implIdxsFor ["cpuAclk", "mulDiv", "mulWb"],
+     , { name := "mul_wb_84",          latchIdxs := ← implIdxsFor ["cpuAclk", "mulDiv", "mulWb"],
          notes := "84 FF: Closed-loop MulDiv mulWb" }
-     , { name := "v2_div_136",            latchIdxs := ← implIdxsFor ["cpuAclk", "mulDiv", "div"],
+     , { name := "div_136",            latchIdxs := ← implIdxsFor ["cpuAclk", "mulDiv", "div"],
          notes := "136 FF: Closed-loop MulDiv div" }
-     , { name := "v2_regfile_1063",       latchIdxs := ← implIdxsFor ["cpuAclk", "regFile"],
+     , { name := "regfile_1063",       latchIdxs := ← implIdxsFor ["cpuAclk", "regFile"],
          notes := "1,063 FF: Closed-loop RegFile (bootX0Clr + wbBuf + 32x32)" }
-     , { name := "v2_fetch_decomp_120",   latchIdxs := (← implIdxsFor ["cpuAclk",
+     , { name := "fetch_decomp_120",   latchIdxs := (← implIdxsFor ["cpuAclk",
        "fetch"]) ++ (← implIdxsFor ["cpuAclk", "decomp"]),
          notes := "120 FF: Closed-loop Fetch (68) + Decomp (52)" }
-     , { name := "v2_stage_regs_508",     latchIdxs := ← implIdxsFor ["cpuAclk", "stages"],
+     , { name := "stage_regs_508",     latchIdxs := ← implIdxsFor ["cpuAclk", "stages"],
          notes := "508 FF: Closed-loop StageRegs (Ex 169 + Mem 221 + Wb 116 + PtwShare 2)" }
-     , { name := "v2_csr_trap_709",       latchIdxs := ← implIdxsFor ["cpuAclk", "csrTrap"],
+     , { name := "csr_trap_709",       latchIdxs := ← implIdxsFor ["cpuAclk", "csrTrap"],
          notes := "709 FF: Closed-loop CsrTrap (CsrFile 590 + CsrMicro 119)" }
-     , { name := "v2_mmu_831",            latchIdxs := ← implIdxsFor ["cpuAclk", "mmu"],
+     , { name := "mmu_831",            latchIdxs := ← implIdxsFor ["cpuAclk", "mmu"],
          notes := "831 FF: Closed-loop Mmu (ITLB 379 + DTLB 379 + PTW 73)" }
-     , { name := "v2_icache_114",         latchIdxs := ← implIdxsFor ["cpuAclk", "icache"],
+     , { name := "icache_114",         latchIdxs := ← implIdxsFor ["cpuAclk", "icache"],
          notes := "114 FF: Closed-loop ICache" }
-     , { name := "v2_dcache_264",         latchIdxs := ← implIdxsFor ["cpuAclk", "dcache"],
+     , { name := "dcache_264",         latchIdxs := ← implIdxsFor ["cpuAclk", "dcache"],
          notes := "264 FF: Closed-loop DataCache" }
-     , { name := "v2_dbus_axi_188",       latchIdxs := ← implIdxsFor ["cpuAclk", "dbusAxi"],
+     , { name := "dbus_axi_188",       latchIdxs := ← implIdxsFor ["cpuAclk", "dbusAxi"],
          notes := "188 FF: Closed-loop DbusAxi" }
-     , { name := "v2_debug_aclk_327",     latchIdxs := ← implIdxsFor ["debugAclk"],
+     , { name := "debug_aclk_327",     latchIdxs := ← implIdxsFor ["debugAclk"],
          notes := "327 FF: Closed-loop DebugAclk (incl. DebugInject 36)" }
-     , { name := "v2_jtag_tck_85",
+     , { name := "jtag_tck_85",
          latchIdxs := (← implIdxsFor ["jtagTckPos"]) ++ (← implIdxsFor ["jtagTckNeg"]),
          notes := "85 FF: Closed-loop JtagTckPos (84) + JtagTckNeg (1)" }
      -- 7 External Primary Output (PO) shards covering ALL 1,077 external VexCoreOut pins!
@@ -1527,16 +1527,16 @@ def runAll : IO UInt32 := do
     let mHL  ← goldIdxsFor ["cpuAclk", "mulDiv", "mulStage1", "mulHL"]
     let mHH  ← goldIdxsFor ["cpuAclk", "mulDiv", "mulStage1", "mulHH"]
     let runM := runMulStage1Shard wd nlVex flopBySpec netByKey nameByNid inLeaves stLeaves gCore
-    let tMEn ← IO.asTask (runM "v2_mul_stage1_en_132" false mAll [] mulZeroOps
+    let tMEn ← IO.asTask (runM "mul_stage1_en_132" false mAll [] mulZeroOps
       "132 FF (Enable/Shell): unconstrained 3-clock+stall enable equivalence")
         Task.Priority.dedicated
-    let tMLL ← IO.asTask (runM "v2_mul_stage1_ll_32"  true  mLL mulEn1Pis mulEn1Sts
+    let tMLL ← IO.asTask (runM "mul_stage1_ll_32"  true  mLL mulEn1Pis mulEn1Sts
       "32 FF: MulStage1 LL 16x16 multiplier via cec_hyb_cli --art-cut") Task.Priority.dedicated
-    let tMLH ← IO.asTask (runM "v2_mul_stage1_lh_34"  true  mLH mulEn1Pis mulEn1Sts
+    let tMLH ← IO.asTask (runM "mul_stage1_lh_34"  true  mLH mulEn1Pis mulEn1Sts
       "34 FF: MulStage1 LH 16x16 multiplier via cec_hyb_cli --art-cut") Task.Priority.dedicated
-    let tMHL ← IO.asTask (runM "v2_mul_stage1_hl_34"  true  mHL mulEn1Pis mulEn1Sts
+    let tMHL ← IO.asTask (runM "mul_stage1_hl_34"  true  mHL mulEn1Pis mulEn1Sts
       "34 FF: MulStage1 HL 16x16 multiplier via cec_hyb_cli --art-cut") Task.Priority.dedicated
-    let tMHH ← IO.asTask (runM "v2_mul_stage1_hh_32"  true  mHH mulEn1Pis mulEn1Sts
+    let tMHH ← IO.asTask (runM "mul_stage1_hh_32"  true  mHH mulEn1Pis mulEn1Sts
       "32 FF: MulStage1 HH 16x16 multiplier via cec_hyb_cli --art-cut") Task.Priority.dedicated
 
     let rfIdxs   ← implIdxsFor ["cpuAclk", "regFile"]
@@ -1586,7 +1586,7 @@ def runAll : IO UInt32 := do
   let posPass := (allPos.filter (·.passed)).size
   let mutPass := (mutResults.filter (·.passed)).size
   let verifiedFf : Nat :=
-    allPos.foldl (fun acc r => acc + (if r.name == "v2_mul_stage1_en_132" then 0 else r.latches)) 0
+    allPos.foldl (fun acc r => acc + (if r.name == "mul_stage1_en_132" then 0 else r.latches)) 0
   let verifiedPo : Nat := allPos.foldl (fun acc r => acc + r.pos) 0
   let allPassed :=
     posPass == allPos.size && mutPass == mutResults.size && verifiedFf == 4625 &&

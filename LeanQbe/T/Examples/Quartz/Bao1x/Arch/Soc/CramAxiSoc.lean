@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
@@ -254,9 +255,8 @@ def qCrossbarAsyncRst : QCombModule CrossbarState.qtype CrossbarState.qtype :=
       let wr' : CrossbarWrState.qtype := { const(wrDef) with bArb := cb.wr.bArb, masters := wrMs }
       { rd := rd', wr := wr' : CrossbarState.qtype })
 
-theorem qCrossbarAsyncRst_wf : qCrossbarAsyncRst.Wf := by
-  dsimp only [QCombModule.Wf, qCrossbarAsyncRst, mkCombE, qMapArray]
-  fast_quartz_wf
+theorem qCrossbarAsyncRst_wf : qCrossbarAsyncRst.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 /-- Convert a crossbar master `AxiAddrChan` to an adapter slave `AxiAdapterAddrChan`. -/
 def addrToAdapter {var fn} (c : QExpr var fn AxiAddrChan.qtype) :
@@ -551,8 +551,7 @@ via `FastWf.QFnsRel.bindClosed` (`<= std3`). -/
 theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine ⟨?_, QSeqModule.wf_bads_nil⟩
   intro var1 var2 fn1 fn2
-  dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn,
-    adapterCombOut, addrToAdapter, wToAdapter, mkMboxRamCmd]
+  dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn]
   refine FastWf.QFnsRel.bindClosed qAxiCrossbar_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qCrossbarAsyncRst_wf fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qAxiAxilAdapter_wf.1 fun _ _ => ?_
@@ -560,8 +559,7 @@ theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine FastWf.QFnsRel.bindClosed qRam1024x32Unmasked_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed csrBridgeFn_wf fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qCsrSubsys_wf.1 fun _ _ => ?_
-  refine .retFn _ _ fun _ _ => ?_
-  quartz_wf
+  fast_quartz_wf
 
 /-- Direct denotational equation for `qCramAxiSoc.stepFn`. -/
 theorem qCramAxiSoc_stepFn_eq (st : CramAxiSocState.interp)

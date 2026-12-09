@@ -243,17 +243,11 @@ theorem timers_layout_checks :
     D11cTimeState.qtype.hasNoPadding = true := by
   decide
 
-theorem qCramsocTimer_wf : qCramsocTimer.Wf := by
-  dsimp only [QSeqModule.Wf, qCramsocTimer, mkSeq, stepCramsocTimer,
-    stepCsrPulseReg, stepEventFlex, stepReadBankTable, stepReadBankTableDyn,
-    muxReadBankTable, rbEntry]
-  quartz_wf
+theorem qCramsocTimer_wf : qCramsocTimer.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qD11cTime_wf : qD11cTime.Wf := by
-  dsimp only [QSeqModule.Wf, qD11cTime, mkSeq, stepD11cTime,
-    stepD11cTimeCsr, stepD11cTimeAon, stepReadBankTable, stepReadBankTableDyn,
-    muxReadBankTable, rbEntry]
-  quartz_wf
+theorem qD11cTime_wf : qD11cTime.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

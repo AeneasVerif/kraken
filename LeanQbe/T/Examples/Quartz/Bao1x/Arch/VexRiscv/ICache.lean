@@ -134,6 +134,23 @@ quartz_struct! ICacheNextCtrlInRec where
   memRspData  : BitVec 64
   memRspError : BitVec 1
 
+-- Wave-2 `icacheLookup` input bundle (zero dependency on `fetchStuck`/`decodeStuck`).
+quartz_struct! ICacheLookupInRec where
+  state   : ICacheStateRec
+  flush   : BitVec 1
+  fetchPc : BitVec 32
+  mmu     : ICacheMmuLatchRec
+  banksRd : QVec (BitVec 64) 4
+  tagsRd  : QVec (BitVec 22) 4
+
+-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst : .bool`).
+quartz_struct! ICacheNextModInRec where
+  rst   : BitVec 1
+  state : ICacheStateRec
+  hit   : ICacheHitOutRec
+  mmu   : ICacheMmuLatchRec
+  ctrl  : ICacheNextCtrlInRec
+
 end
 
 @[expose] public section
@@ -158,17 +175,13 @@ abbrev ICacheBanksOut : QType := .array BankRamCmd 4
 abbrev ICacheTagsOut  : QType := .array TagRamCmd 4
 
 /-- Wave-2 `icacheLookup` input bundle (zero dependency on `fetchStuck`/`decodeStuck`). -/
-abbrev ICacheLookupIn : QType := .struct "ICacheLookupIn"
-  [ ("state", ICacheState), ("flush", .bool), ("fetchPc", .bits 32)
-  , ("mmu", ICacheMmuLatch), ("banksRd", .array (.bits 64) 4), ("tagsRd", .array (.bits 22) 4) ]
+abbrev ICacheLookupIn : QType := ICacheLookupInRec.qtype
 
 /-- Wave-4 `icacheNext` output tuple `(ICacheState, QVec BankRamCmd 4, QVec TagRamCmd 4)`. -/
 abbrev ICacheNextOut : QType := .pair ICacheState (.pair ICacheBanksOut ICacheTagsOut)
 
 /-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst : .bool`). -/
-abbrev ICacheNextModIn : QType := .struct "ICacheNextModIn"
-  [ ("rst", .bool), ("state", ICacheState), ("hit", ICacheHitOut)
-  , ("mmu", ICacheMmuLatch), ("ctrl", ICacheNextCtrlIn) ]
+abbrev ICacheNextModIn : QType := ICacheNextModInRec.qtype
 
 -- 2. Delegated Post-Latch Sv32 Fault Classifier (Decision 17: matches `Mmu.itlbFault`)
 
@@ -378,13 +391,8 @@ theorem icacheNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType �
       h)) fun _ _ => ?_
   quartz_wf_core
 
-theorem qICacheLookup_wf : qICacheLookup.Wf := by
-  dsimp only [QCombModule.Wf, qICacheLookup, mkCombE, icacheLookup, icacheWayHit, itlbFaultClass]
-  quartz_wf
-
-theorem qICacheNext_wf : qICacheNext.Wf := by
-  dsimp only [QCombModule.Wf, qICacheNext, mkCombE, icacheNext, mkWayRamFanout4, mkRamCmd]
-  quartz_wf
+theorem qICacheLookup_wf : qICacheLookup.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qICacheNext_wf : qICacheNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

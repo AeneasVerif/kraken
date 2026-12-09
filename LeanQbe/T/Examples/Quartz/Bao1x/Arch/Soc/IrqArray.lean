@@ -185,15 +185,8 @@ theorem stepIrqBankAon_rel
 
 end RelLemmas
 
-theorem irqBankStepFn_wf : QFns.Wf irqBankStepFn := by
-  intro _ _ _ _
-  refine .retFn _ _ fun _ _ => ?_
-  refine .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ => ?_
-  refine .bind _ (stepIrqBankAclk_rel (by quartz_wf) (by quartz_wf) (by quartz_wf)
-    (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ => ?_
-  refine .bind _ (stepIrqBankAon_rel (by quartz_wf) (by quartz_wf) (by quartz_wf)
-    (by quartz_wf) (by quartz_wf)) fun _ _ => ?_
-  quartz_wf
+theorem irqBankStepFn_wf : QFns.Wf irqBankStepFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

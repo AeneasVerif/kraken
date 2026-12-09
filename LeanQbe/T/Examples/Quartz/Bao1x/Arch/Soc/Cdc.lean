@@ -290,14 +290,14 @@ theorem stepBusSync64Core_rel
 
 end RelLemmas
 
-theorem pulseSyncFn_wf : QFns.Wf pulseSyncFn := by
-  unfold pulseSyncFn stepPulseSyncCore stepMultiReg1; quartz_wf
+theorem pulseSyncFn_wf : QFns.Wf pulseSyncFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem blindXferFn_wf : QFns.Wf blindXferFn := by
-  unfold blindXferFn stepBlindXferCore stepPulseSyncCore stepMultiReg1; quartz_wf
+theorem blindXferFn_wf : QFns.Wf blindXferFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem busSync64Fn_wf : QFns.Wf busSync64Fn := by
-  unfold busSync64Fn stepBusSync64Core stepPulseSyncCore stepMultiReg1 stepMultiReg64; quartz_wf
+theorem busSync64Fn_wf : QFns.Wf busSync64Fn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

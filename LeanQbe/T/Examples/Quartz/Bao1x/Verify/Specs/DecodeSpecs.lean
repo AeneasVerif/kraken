@@ -41,6 +41,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef hiding opLui opAuipc opJal opJalr

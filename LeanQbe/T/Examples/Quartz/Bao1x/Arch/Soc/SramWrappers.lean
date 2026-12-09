@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -248,29 +249,20 @@ theorem sramWrappers_dims_noPadding :
     RamMacroTrim.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem qRam512x64_wf : qRam512x64.Wf := by
-  dsimp only [QSeqModule.Wf, qRam512x64, qRam1w1rs, mkSeq, stepRamState, stepRamOut,
-    ramByteMask, qByteExpand4, qClockGate, geom512x64]
-  quartz_wf
+theorem qRam512x64_wf : qRam512x64.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qRam128x22_wf : qRam128x22.Wf := by
-  dsimp only [QSeqModule.Wf, qRam128x22, qRam1w1rs, mkSeq, stepRamState, stepRamOut,
-    ramByteMask, qByteExpand4, qClockGate, geom128x22]
-  quartz_wf
+theorem qRam128x22_wf : qRam128x22.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qRam1024x32Mask4_wf : qRam1024x32Mask4.Wf := by
-  dsimp only [QSeqModule.Wf, qRam1024x32Mask4, qRam1w1rs, mkSeq, stepRamState, stepRamOut,
-    ramByteMask, qByteExpand4, qClockGate, geom1024x32m4]
-  quartz_wf
+theorem qRam1024x32Mask4_wf : qRam1024x32Mask4.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qRam1024x32Unmasked_wf : qRam1024x32Unmasked.Wf := by
-  dsimp only [QSeqModule.Wf, qRam1024x32Unmasked, qRam1w1rs, mkSeq, stepRamState, stepRamOut,
-    ramByteMask, qByteExpand4, qClockGate, geom1024x32]
-  quartz_wf
+theorem qRam1024x32Unmasked_wf : qRam1024x32Unmasked.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qFdreCosim_wf : qFdreCosim.Wf := by
-  dsimp only [QSeqModule.Wf, qFdreCosim, mkSeq]
-  quartz_wf
+theorem qFdreCosim_wf : qFdreCosim.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

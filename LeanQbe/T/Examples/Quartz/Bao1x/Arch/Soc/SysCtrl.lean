@@ -279,24 +279,17 @@ theorem sysCtrl_layout_checks :
     CsrWtestState.qtype.size = 64 ∧ CsrWtestState.qtype.hasNoPadding = true := by
   decide
 
-theorem qIdleSleep_wf : qIdleSleep.Wf := by
-  dsimp only [QSeqModule.Wf, qIdleSleep, mkSeq, stepIdleSleep,
-    nextNoIrqPending, stepBurstRdMon, stepLiteRdMon, stepWrMon, qStepSrLatch]
-  quartz_wf
+theorem qIdleSleep_wf : qIdleSleep.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qResetStatus_wf : qResetStatus.Wf := by
-  dsimp only [QSeqModule.Wf, qResetStatus, mkSeq, stepResetStatus,
-    stepReadBankTable, stepReadBankTableDyn, muxReadBankTable, rbEntry]
-  quartz_wf
+theorem qResetStatus_wf : qResetStatus.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qDebugResetSync_wf : qDebugResetSync.Wf := by
-  dsimp only [QSeqModule.Wf, qDebugResetSync, mkSeq, stepDebugResetSync]
-  quartz_wf
+theorem qDebugResetSync_wf : qDebugResetSync.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-theorem qCsrWtest_wf : qCsrWtest.Wf := by
-  dsimp only [QSeqModule.Wf, qCsrWtest, mkSeq, stepCsrWtest,
-    stepReadBankTable, stepReadBankTableDyn, muxReadBankTable, rbEntry]
-  quartz_wf
+theorem qCsrWtest_wf : qCsrWtest.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

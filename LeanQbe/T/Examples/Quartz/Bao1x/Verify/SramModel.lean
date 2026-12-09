@@ -281,26 +281,6 @@ theorem funcWenBSpec_geom1024x32 (m : BitVec 0) :
 
 /-! ## 4. Composed `CacheRams16` (CPU) & `ChipRams18` (Whole-Chip) SRAM Arrays -/
 
-/-- Index into a Quartz `Ways4 T` bundle by `Fin 4`. -/
-def ways4Get {T : QType} (w : (Ways4 T).interp) : Fin 4 → T.interp
-  | ⟨0, _⟩ => w.1
-  | ⟨1, _⟩ => w.2.1
-  | ⟨2, _⟩ => w.2.2.1
-  | ⟨3, _⟩ => w.2.2.2.1
-
-/-- Build a Quartz `Ways4 T` bundle from a `Fin 4` function. -/
-def ways4OfFn {T : QType} (f : Fin 4 → T.interp) : (Ways4 T).interp :=
-  (f 0, f 1, f 2, f 3, ())
-
-/-- Index into a Quartz `Pair2 T` bundle by `Fin 2`. -/
-def pair2Get {T : QType} (p : (Pair2 T).interp) : Fin 2 → T.interp
-  | ⟨0, _⟩ => p.1
-  | ⟨1, _⟩ => p.2.1
-
-/-- Build a Quartz `Pair2 T` bundle from a `Fin 2` function. -/
-def pair2OfFn {T : QType} (f : Fin 2 → T.interp) : (Pair2 T).interp :=
-  (f 0, f 1, ())
-
 /-- State of the `16` cut cache SRAM macros attached to `VexRiscvAxi4` (`stepCpuAclk ⊗ 16 RAMs`):
 - `4×` ICache data banks (`512 × 64`, unmasked)
 - `4×` ICache tag banks (`128 × 22`, unmasked)

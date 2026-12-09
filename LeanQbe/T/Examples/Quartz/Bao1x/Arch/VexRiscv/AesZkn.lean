@@ -284,31 +284,14 @@ theorem aesZkn_layout_checks :
     AesZknState.qtype.hasNoPadding = true := by
   decide
 
-theorem qGfMul8_wf     : qGfMul8.Wf := by
-  dsimp only [QCombModule.Wf, qGfMul8,
-    withAesGf256]; quartz_wf
-theorem qGfInv8_wf     : qGfInv8.Wf := by
-  dsimp only [QCombModule.Wf, qGfInv8,
-    withAesGf256]; quartz_wf
-theorem qAesSBox_wf    : qAesSBox.Wf := by
-  dsimp only [QCombModule.Wf, qAesSBox, withAesGf256,
-    aesFwdAffBody]; quartz_wf
-theorem qAesInvSBox_wf : qAesInvSBox.Wf := by
-  dsimp only [QCombModule.Wf, qAesInvSBox,
-    withAesGf256]; quartz_wf
-theorem qRomAddr_wf    : qRomAddr.Wf := by
-  dsimp only [QCombModule.Wf, qRomAddr,
-    mkComb]; quartz_wf
-theorem qRomSeq_wf     : qRomSeq.Wf := by
-  dsimp only [QSeqModule.Wf, qRomSeq, mkSeq,
-    withAesGf256, aesRomWordBody, aesFwdAffBody, aesInvMixColWordBody]; quartz_wf
-theorem qAesPost_wf    : qAesPost.Wf := by
-  dsimp only [QCombModule.Wf, qAesPost,
-    withRotl32Bytes, aesPostBody]; quartz_wf
-theorem qAesZkn_wf     : qAesZkn.Wf := by
-  dsimp only [QSeqModule.Wf, qAesZkn, mkSeq,
-    withAesGf256, withRotl32Bytes, aesRomWordBody, aesFwdAffBody, aesInvMixColWordBody,
-      aesPostBody]; quartz_wf
+theorem qGfMul8_wf : qGfMul8.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qGfInv8_wf : qGfInv8.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qAesSBox_wf : qAesSBox.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qAesInvSBox_wf : qAesInvSBox.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qRomAddr_wf : qRomAddr.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qRomSeq_wf : qRomSeq.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qAesPost_wf : qAesPost.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qAesZkn_wf : qAesZkn.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

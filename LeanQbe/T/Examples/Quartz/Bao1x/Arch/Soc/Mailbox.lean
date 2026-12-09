@@ -494,53 +494,8 @@ private theorem stepMboxEndpoint_rel (bankId pendOff enOff : Nat)
     .bind _ (stepCsrPulseReg_rel _ _ (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ => ?_
   quartz_wf
 
-theorem mailboxSubsysFn_wf : QFns.Wf mailboxSubsysFn := by
-  intro _ _ _ _
-  unfold mailboxSubsysFn withAbortFsm withSyncFifo
-  refine .letFn _ _ (fun _ _ => by unfold stepAbortFsmCore; quartz_wf) fun _ _ =>
-    .letFn _ _ (fun _ _ => by unfold stepSyncFifoCore; quartz_wf) fun _ _ =>
-    .retFn _ _ fun _ _ => ?_
-  unfold stepMailboxSubsysBody
-  refine .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .bind _ (stepMboxEndpoint_rel _ _ _ (.tail _ (.head _)) (by quartz_wf) (by quartz_wf) (by
-      quartz_wf)
-      (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf))
-        fun _ _ =>
-    .bind _ (stepMboxEndpoint_rel _ _ _ (.tail _ (.head _)) (by quartz_wf) (by quartz_wf) (by
-      quartz_wf)
-      (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf))
-        fun _ _ =>
-    .bind _ (by quartz_wf) fun _ _ => .bind _ (by quartz_wf) fun _ _ =>
-    .letE _ (.call (.head _) (by quartz_wf)) fun _ _ =>
-    .letE _ (.call (.head _) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepReadBankTable_rel _ (by quartz_wf) (by quartz_wf)
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf))
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf))
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf))
-        .nil)))))))))) fun _ _ =>
-    .bind _ (stepReadBankTable_rel _ (by quartz_wf) (by quartz_wf)
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf))
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf))
-      (.cons (.mk (by quartz_wf)) (.cons (.mk (by quartz_wf)) .nil))))))))) fun _ _ => ?_
-  quartz_wf
+theorem mailboxSubsysFn_wf : QFns.Wf mailboxSubsysFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

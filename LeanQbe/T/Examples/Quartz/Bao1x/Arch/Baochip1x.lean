@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
@@ -468,15 +469,13 @@ def qStepVexCacheSrams : QCombModule VexCacheSramsStepIn VexCacheSramsStepOut wh
             dcacheData := dcDOut : VexCacheSramsOut }
           : VexCacheSramsStepOut })
 
-set_option maxHeartbeats 800000 in
 theorem qStepVexCacheSrams_wf : qStepVexCacheSrams.Wf := by
   intro var1 var2 fn1 fn2
   dsimp only [qStepVexCacheSrams]
   refine FastWf.QFnsRel.bindClosed qRam512x64_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qRam128x22_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qRam1024x32Mask4_wf.1 fun _ _ => ?_
-  refine .retFn _ _ fun _ _ => ?_
-  quartz_wf
+  fast_quartz_wf
 
 /-! ## 5. Closed-Loop Whole-Chip `qBaochip1x` & 5-Domain `qBaochip1xSiliconWrap` (`11,548` FF) -/
 
@@ -653,7 +652,6 @@ def qBaochip1xSiliconWrap : QSeqModule Baochip1xSiliconWrapIn Baochip1xState Bao
 
 /-! ## 6. O(1) Modular `.Wf`, `stepFn_eq` & Functional Transparency Theorems (`<= std3`) -/
 
-set_option maxHeartbeats 800000 in
 theorem baochip1xCoreStepFn_wf : QFns.Wf baochip1xCoreStepFn := by
   intro var1 var2 fn1 fn2
   dsimp only [baochip1xCoreStepFn]
@@ -662,8 +660,7 @@ theorem baochip1xCoreStepFn_wf : QFns.Wf baochip1xCoreStepFn := by
   refine FastWf.QFnsRel.bindClosed qCramAxiSoc_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qVexRiscvCore_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qStepVexCacheSrams_wf fun _ _ => ?_
-  refine .retFn _ _ fun _ _ => ?_
-  quartz_wf
+  fast_quartz_wf
 
 /-- O(1) modular `.Wf` certificate for `qBaochip1x` (`11,548` FF, `<= std3`). -/
 theorem qBaochip1x_wf : qBaochip1x.Wf := by
@@ -671,8 +668,7 @@ theorem qBaochip1x_wf : qBaochip1x.Wf := by
   intro var1 var2 fn1 fn2
   dsimp only [qBaochip1x, mkSeq]
   refine FastWf.QFnsRel.bindClosed baochip1xCoreStepFn_wf fun _ _ => ?_
-  refine .retFn _ _ fun _ _ => ?_
-  quartz_wf
+  fast_quartz_wf
 
 /-- O(1) modular `.Wf` certificate for `qBaochip1xSiliconWrap` (`11,548` FF, `<= std3`). -/
 theorem qBaochip1xSiliconWrap_wf : qBaochip1xSiliconWrap.Wf := by
@@ -680,8 +676,7 @@ theorem qBaochip1xSiliconWrap_wf : qBaochip1xSiliconWrap.Wf := by
   intro var1 var2 fn1 fn2
   dsimp only [qBaochip1xSiliconWrap, mkSeq]
   refine FastWf.QFnsRel.bindClosed baochip1xCoreStepFn_wf fun _ _ => ?_
-  refine .retFn _ _ fun _ _ => ?_
-  quartz_wf
+  fast_quartz_wf
 
 /-- Direct denotational equation for `qBaochip1x.stepFn`. -/
 theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :

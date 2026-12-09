@@ -972,21 +972,11 @@ theorem crossbarAsyncRst_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → Q
   refine .letE _ hs fun _ _ => ?_
   quartz_wf
 
-theorem qAxiAxilAdapter_wf : qAxiAxilAdapter.Wf := by
-  dsimp only [QSeqModule.Wf, qAxiAxilAdapter, mkSeq,
-    stepAdapterRd, stepAdapterWr, adapterCombOut, qResetIf, qBurstStepBytes]
-  quartz_wf
+theorem qAxiAxilAdapter_wf : qAxiAxilAdapter.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
-set_option maxHeartbeats 1200000 in
-set_option maxRecDepth 400000 in
-theorem qAxiCrossbar_wf : qAxiCrossbar.Wf := by
-  dsimp only [QSeqModule.Wf, qAxiCrossbar, mkSeq,
-    priEnc4Body, stepArbiter4, stepCrossbarRdMaster, stepCrossbarWrMaster,
-    stepCrossbarRd, stepCrossbarWr, stepCrossbarAddrRouter, stepCrossbarRespArb4,
-    stepMasterFanout3, stepArbiter1, stepAddrSimpleSlice, stepWSkidSlice,
-    mkCrossbarAddrPayload, decodeCrossbarAperture,
-    qResetIf, qStepUpDown, qMux4, qMux3]
-  quartz_wf
+theorem qAxiCrossbar_wf : qAxiCrossbar.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

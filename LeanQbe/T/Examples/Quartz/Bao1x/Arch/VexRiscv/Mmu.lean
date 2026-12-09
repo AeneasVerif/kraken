@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
-meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
@@ -45,30 +45,11 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
 
-/-! ## 1. Totalized Sv32 Enumerations (`quartz_enum!`, Decision 8) -/
-
--- Totalized RISC-V privilege levels (`reserved2` totalizes the 2-bit encoding).
-quartz_enum! (width := 2) PrivMode where
-  | user       := 0
-  | supervisor := 1
-  | reserved2  := 2
-  | machine    := 3
-
--- Totalized Sv32 Page-Table Walker FSM state (`reserved5..7` totalize the 3-bit encoding).
-quartz_enum! (width := 3) PtwState where
-  | idle      := 0
-  | l1Cmd     := 1
-  | l1Rsp     := 2
-  | l0Cmd     := 3
-  | l0Rsp     := 4
-  | reserved5 := 5
-  | reserved6 := 6
-  | reserved7 := 7
-
-/-! ## 2. Sv32 MMU State & IO Schemas (`831` FF, `quartz_struct!`, `QVec`) -/
+/-! ## 1. Sv32 MMU State & IO Schemas (`831` FF, `quartz_struct!`, `QVec`) -/
 
 -- 25-bit Sv32 PTE subset latched by PTW (`[24:15]=ppn1, [14:5]=ppn0, [4:0]=U,X,W,R,V`).
 quartz_struct! Sv32PteLite where
@@ -246,17 +227,7 @@ end
 
 @[expose] public section
 
-/-! ## 3. Architectural-Encoding Predicates (`isArch`, Decision 8) -/
-
-def PrivMode.isArch : PrivMode → Prop
-  | .reserved2 => False
-  | _          => True
-
-def PtwState.isArch : PtwState → Prop
-  | .reserved5 | .reserved6 | .reserved7 => False
-  | _                                    => True
-
-/-! ## 4. Pure Sv32 Combinators & Post-Latch Fault Classifiers (Decision 17) -/
+/-! ## 2. Pure Sv32 Combinators & Post-Latch Fault Classifiers -/
 
 section Combinators
 variable {var : QType → Type} {fn : QType → QType → Type}
@@ -572,24 +543,17 @@ def dtlbFaultMod :
         isAmo))))))) := inp
       $dtlbFault(wbValid, isPaging, isIo, allowRead, allowWrite, exception, isWrite, isAmo))
 
-theorem itlbFault_wf : itlbFaultMod.Wf := by
-  dsimp only [QCombModule.Wf, itlbFaultMod, mkCombE, itlbFault]
-  quartz_wf
+theorem itlbFault_wf : itlbFaultMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem dtlbFault_wf : dtlbFaultMod.Wf := by
-  dsimp only [QCombModule.Wf, dtlbFaultMod, mkCombE, dtlbFault]
-  quartz_wf
+theorem dtlbFault_wf : dtlbFaultMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem mmuLookup_wf : mmuLookup.Wf := by
-  dsimp only [QCombModule.Wf, mmuLookup, mkCombE, mmuLookupBody,
-    itlbRsp, dtlbRsp, sv32Translate, tlbMatch, sv32TagMatch, sv32PtwAddr, isIoRangeHi3]
-  quartz_wf
+theorem mmuLookup_wf : mmuLookup.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem mmuNext_wf : mmuNext.Wf := by
-  dsimp only [QCombModule.Wf, mmuNext, mmuNextFns,
-    updWayBody, updateBankBody, mkRefillEntBody, stepPtwBody,
-    sv32PteFault, sv32PtwArb, qMapArray]
-  quartz_wf
+theorem mmuNext_wf : mmuNext.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

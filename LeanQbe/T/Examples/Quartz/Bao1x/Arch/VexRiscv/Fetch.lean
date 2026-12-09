@@ -436,17 +436,11 @@ theorem decompNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType �
     .letE _ (hi.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
   quartz_wf_core
 
-theorem qIbusRspClass_wf : qIbusRspClass.Wf := by
-  dsimp only [QCombModule.Wf, qIbusRspClass, mkCombE, ibusRspClass]; quartz_wf
-
-theorem qNextPc_wf : qNextPc.Wf := by
-  dsimp only [QCombModule.Wf, qNextPc, mkCombE, nextPc]; quartz_wf
-
-theorem qFetchStep_wf : qFetchStep.Wf := by
-  dsimp only [QSeqModule.Wf, qFetchStep, mkSeq, fetchNext, nextPc]; quartz_wf
-
-theorem qDecompStep_wf : qDecompStep.Wf := by
-  dsimp only [QSeqModule.Wf, qDecompStep, mkSeq, decompNext]; quartz_wf
+theorem qIbusRspClass_wf : qIbusRspClass.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qNextPc_wf : qNextPc.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qFetchStep_wf : qFetchStep.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qDecompStep_wf : qDecompStep.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

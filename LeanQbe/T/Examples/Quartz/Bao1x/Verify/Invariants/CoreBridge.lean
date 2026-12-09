@@ -222,7 +222,7 @@ theorem qVexRiscvCore_debugIdle_decouples_cpu
       let _ := (ticks, debugReset, jtag)
       let cpuOut := combEval stepCpuAclk
         (st.1, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore, st.2.2.2.1.1, ()))
-      cpuOut.2.2.1.2.2.1.1 = 0#1) :
+      cpuOut.2.2.1.2.1.1 = 0#1) :
     let (st', out) := qVexRiscvCore.stepFn st inp
     let dbgMoore := combEval Debug.debugAclkMooreOut st.2.1
     let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := inp

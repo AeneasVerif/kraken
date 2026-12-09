@@ -303,17 +303,12 @@ theorem regFileNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType 
       h)) fun _ _ => ?_
   quartz_wf_core
 
-theorem qWbStageComb_wf : qWbStageComb.Wf := by
-  dsimp only [QCombModule.Wf, qWbStageComb, mkCombE, wbStageComb]; quartz_wf
-
-theorem resolveOperand_wf : resolveOperand.Wf := by
-  dsimp only [QCombModule.Wf, resolveOperand, resolveOperandBody]; quartz_wf
-
-theorem qRegFileNext_wf : qRegFileNext.Wf := by
-  dsimp only [QSeqModule.Wf, qRegFileNext, mkSeq, regFileNext]; quartz_wf
-
-theorem qRegFileStep_wf : qRegFileStep.Wf := by
-  dsimp only [QSeqModule.Wf, qRegFileStep, mkSeq, wbStageComb, regFileNext]; quartz_wf
+theorem qWbStageComb_wf : qWbStageComb.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem resolveOperand_wf : resolveOperand.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qRegFileNext_wf : qRegFileNext.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qRegFileStep_wf : qRegFileStep.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

@@ -322,18 +322,9 @@ theorem mulDiv_layout_checks :
     MulDivState.qtype.hasNoPadding = true := by
   decide
 
-theorem qMulWbResult_wf : qMulWbResult.Wf := by
-  dsimp only [QCombModule.Wf, qMulWbResult, mkCombE, mulWbResultCore]
-  quartz_wf
-
-theorem qDivRegs_wf : qDivRegs.Wf := by
-  dsimp only [QSeqModule.Wf, qDivRegs, mkSeq, stepDivRegs, divPhase, divSigns, divStep, divPost]
-  quartz_wf
-
-theorem qMulDiv_wf : qMulDiv.Wf := by
-  dsimp only [QSeqModule.Wf, qMulDiv, mkSeq, stepMulDiv, stepDivRegs,
-    divPhase, divSigns, divStep, divPost, mulStage1Next, mulStage2Next, mulWbResultCore]
-  quartz_wf
+theorem qMulWbResult_wf : qMulWbResult.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qDivRegs_wf : qDivRegs.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qMulDiv_wf : qMulDiv.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 
